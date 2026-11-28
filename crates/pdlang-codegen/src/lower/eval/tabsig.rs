@@ -1883,6 +1883,50 @@ fn cvtt_i32<'ctx>(
         .into_int_value()
 }
 
+/// The pd-mode `tabread4~` split of an f32 read position `x`: `(i, x - (float)i, low)`, bit-exact against Pd's
+/// `findex = (double)x; index = findex; if (index < 1) ...; frac = findex - index` as libpd.a computes it.
+///
+/// - `index`: cvttsd2si of `(double)x` (exact) is trunc(x) for |x| < 2^31 and INT_MIN for NaN and |x| >= 2^31, so
+///   Pd's `index < 1` holds exactly for x < 1, NaN and x >= 2^31. `i` is `fptoui.sat(x)` read as signed: 0 for
+///   x < 1 and NaN, trunc(x) for 1 <= x < 2^31, and for x >= 2^31 an unsigned value of 2^31 or more (UINT_MAX from
+///   2^32 up), negative as signed. So `low` is `i < 1`, and wherever it is false `i` is Pd's index.
+/// - `frac`: in the branch that uses it (1 <= i <= maxindex) `(float)i` is exact (`i` is the truncation of an f32)
+///   and `x - (float)i` is exact (its bits are a subset of x's), so it equals `(float)((double)x - i)`. Outside
+///   that branch the caller replaces it by 0 or 1.
+///
+/// On ARM the saturating conversion is the `vcvt` alone (no range compare, `vmrs` or INT_MIN select per sample),
+/// and `low` is the compare that clamps the index to 1: the two clamps are one compare each.
+fn tr4_split_f32<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    x: FloatValue<'ctx>,
+) -> (IntValue<'ctx>, FloatValue<'ctx>, IntValue<'ctx>) {
+    use inkwell::IntPredicate as I;
+    let sat = module
+        .get_function("llvm.fptoui.sat.i32.f32")
+        .unwrap_or_else(|| {
+            let ty = i32t.fn_type(&[f32t.into()], false);
+            module.add_function("llvm.fptoui.sat.i32.f32", ty, None)
+        });
+    let i = builder
+        .build_call(sat, &[x.into()], "tr4_i")
+        .unwrap()
+        .try_as_basic_value()
+        .basic()
+        .expect("a value")
+        .into_int_value();
+    let id = builder
+        .build_signed_int_to_float(i, f32t, "tr4_if")
+        .unwrap();
+    let fr = builder.build_float_sub(x, id, "tr4_fr").unwrap();
+    let low = builder
+        .build_int_compare(I::SLT, i, i32t.const_int(1, false), "tr4_lo")
+        .unwrap();
+    (i, fr, low)
+}
+
 fn load_at<'ctx>(
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
@@ -2042,30 +2086,20 @@ pub(in crate::lower) fn tabsig_sample_len<'ctx>(
             .into_int_value(),
         None => less(3, "tr4_max"),
     };
-    let (i, fr) = match onset {
-        // Cycle 159 (w3-tr4float, B125): no onset (the caller passes `None` for a constant +-0 onset) splits the
-        // read position in f32, bit-exact against Pd's double split: `(double)x` is exact, `(int)x` is the same
-        // truncation (cvttss2si / cvttsd2si agree on every f32, INT_MIN outside the int range and for NaN), and in
-        // the branch that uses `frac` (1 <= i <= n - 3) `(float)i` is exact (`i` is the truncation of an f32) and
-        // `x - (float)i` is exact (its bits are a subset of x's), so `(float)((double)x - i)` is the same value.
-        // Outside that branch `frac` is replaced by 0 or 1. Soft-double on thumbv7em was 7 calls per sample.
-        None => {
-            let i = cvtt_i32(builder, i32t, x, -2147483649.0, "tr4");
-            let id = builder
-                .build_signed_int_to_float(i, f32t, "tr4_if")
-                .unwrap();
-            (i, builder.build_float_sub(x, id, "tr4_fr").unwrap())
-        }
+    // `i`: Pd's `index` wherever `low` is false; `fr`: `frac` wherever neither clamp replaces it; `low`: Pd's
+    // `index < 1` branch.
+    let (i, fr, low) = match onset {
+        // No onset (the caller passes `None` for a constant +-0 onset) splits the read position in f32
+        // ([`tr4_split_f32`], bit-exact against Pd's double split). Soft-double on thumbv7em was 7 calls per sample.
+        None => tr4_split_f32(module, builder, f32t, i32t, x),
         // Under `-fprecision=single` Pd's `double findex = (double)in + (double)onset` is the float sum, split as
         // the no-onset case splits `x`.
         Some(o) if crate::lower::delay::single_precision() => {
             let fi = builder.build_float_add(x, o, "tr4_fi").unwrap();
-            let i = cvtt_i32(builder, i32t, fi, -2147483649.0, "tr4");
-            let id = builder
-                .build_signed_int_to_float(i, f32t, "tr4_if")
-                .unwrap();
-            (i, builder.build_float_sub(fi, id, "tr4_fr").unwrap())
+            tr4_split_f32(module, builder, f32t, i32t, fi)
         }
+        // A signal onset: Pd's double sum and split. A double can truncate to INT_MAX (2^31 - 0.5 does, and takes
+        // Pd's `index > maxindex` branch), so this split keeps x86's INT_MIN conversion and Pd's own `index < 1`.
         Some(o) => {
             let f64t = module.get_context().f64_type();
             let xd = builder.build_float_ext(x, f64t, "tr4_xd").unwrap();
@@ -2076,12 +2110,16 @@ pub(in crate::lower) fn tabsig_sample_len<'ctx>(
                 .build_signed_int_to_float(i, f64t, "tr4_id")
                 .unwrap();
             let fr = builder.build_float_sub(fi, id, "tr4_frd").unwrap();
-            (i, builder.build_float_trunc(fr, f32t, "tr4_fr").unwrap())
+            let low = builder
+                .build_int_compare(I::SLT, i, i32t.const_int(1, false), "tr4_lo")
+                .unwrap();
+            (
+                i,
+                builder.build_float_trunc(fr, f32t, "tr4_fr").unwrap(),
+                low,
+            )
         }
     };
-    let low = builder
-        .build_int_compare(I::SLT, i, i32t.const_int(1, false), "tr4_lo")
-        .unwrap();
     let high = builder
         .build_int_compare(I::SGT, i, maxi, "tr4_hi")
         .unwrap();
@@ -4872,3 +4910,7 @@ mod tabrecv_written_tests;
 #[cfg(test)]
 #[path = "setreach_cycle292_tests.rs"]
 mod setreach_cycle292_tests;
+
+#[cfg(test)]
+#[path = "tr4clamp_tests.rs"]
+mod tr4clamp_tests;

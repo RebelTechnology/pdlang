@@ -966,7 +966,7 @@ end, 3 message decoding at delivery, 4 32-bit counters).
 | vd~ / delread4~ | the tick position `63 - tick` as a float, the per-object tick counter (`and 63`, store) | tick start (a counter) | `%pdvd0_fni = sub i32 63, %pdvd_tick.v`, `%pdvd0_fnf = sitofp ..`, `%pdvd_tick.w = and i32 %pdvd_tick.n, 63`, `store i32 %pdvd_tick.w` | 1: start `fn` at the run's offset, decrement it |
 | vd~ / delread4~ | the clamp, index wrap and 4-point read (11 selects) | sample (Pd's sigvd_perform) | `%pdvd0_d1 = select ..`, `%pdvd0_cix = select i1 %pdvd0_cist.not, ..` | keep |
 | vd~, osc~ | no `fptosi .. to i64` in the loop at d2dfc976 (0 in every spec; `pd_osc1_inc`'s i64 conversion is a constant osc~'s init) | - | - | the operator's i64 rows are not reproduced here |
-| tabread4~ | the index clamp (2 compares, 4 selects) and the saturating conversion's range test | sample (Pd's own clamp, tabread4_tilde_perform) | `%tr4_lo = icmp slt i32 %tr4_cvt, 1`, `%tr4_frac = select i1 %tr4_lo, float 0.0, ..` | none: no tick or message work found |
+| tabread4~ | the index clamp (2 compares, 4 selects) on a saturating conversion with no range test since section 19 (`fptoui.sat` read as signed) | sample (Pd's own clamp, tabread4_tilde_perform) | `%tr4_i = tail call i32 @llvm.fptoui.sat.i32.f32(..)`, `%tr4_lo = icmp slt i32 %tr4_i, 1`, `%tr4_frac = select i1 %tr4_lo, float 0.0, ..` | none: no tick or message work found |
 | tabplay~ (every mode) | the play message decoded every sample: flag tests, 2 range tests, 2 `fptosi float .. to i64` (`__aeabi_f2lz`), `smax`, `umin`, an i64 add, 5 selects, the flag cleared (`store float 0.0`) | message | `%tabp0_s_i = fptosi float %tabp0_on to i64`, `%tabp0_l_i = fptosi float %tabp0_len to i64`, `store float 0.0, ptr %sunkaddr27` | 3: convert at delivery, keep i32 phase / limit |
 | tabplay~ | bounds test, read, phase step (`tp_*`) | sample | `%tp_on = and i1 %tp_nn, %tp_lt` | keep |
 | tabwrite~ (pd modes) | the start / stop message decoded every sample (`tabw0_st`, `tabw0_sp`, `tabw0_pos`, 3 selects, the flag cleared) and a tick counter (`tabw0_k`, `== 63`) | message; tick end | `%tabw0_ph1 = select i1 %tabw0_st, ..`, `%tabw0_last = icmp eq i32 %tabw0_k, 63` | 3; 2 |
@@ -1302,3 +1302,73 @@ ci/container.sh run python3 <dir>/bench_vd.py --bin <release pdlang> --log <log>
 The device cycles are the operator's to measure (D16): `plc_vd` and `plc_delread4` are on section 9.4's re-measure
 list, with the library rows with `vd~` (section 3's `_LICH_Margot_Chorus`, Granular_Delay, Cloud_Delay, PD_Phaser,
 Flanjoe), where a patch-level figure would show it.
+
+## 19. The pd modes' `tabread4~`: a saturating conversion with no range test (static and host, pdlang `a18854b8` -> this change)
+
+Before this change the pd-mode `tabread4~`'s f32 split (no onset, or a constant +-0 one; and the
+`-fprecision=single` onset sum) converted its read position as x86's `cvttss2si` does, INT_MIN for NaN and
+|x| >= 2^31: `fabs`, a compare against 2^31, `fptosi` and a select, then Pd's two clamps (`tr4_lo`, `tr4_hi`, the
+index's `smax` / `umin`, two float selects for `frac`). On the Cortex-M4 that conversion alone was a `vabs`, a
+`vcmp`, a `vmrs` and an IT block per sample. Pd takes its `index < 1` branch for x < 1, NaN and x >= 2^31, and that
+is exactly where `fptoui.sat(x)` read as signed is below 1 (0 for x < 1 and NaN, trunc(x) up to 2^31 - 128, the
+largest f32 below 2^31, and 2^31 or more, negative as signed, from 2^31 up). The split now converts with
+`llvm.fptoui.sat.i32.f32` and tests `i < 1` (`lower/eval/tabsig.rs` `tr4_split_f32`, whose comment gives the
+argument): on ARM the conversion is the saturating `vcvt.u32.f32` alone, and the compare that clamps the index to 1
+is the low test. Pd's clamps and its 14-flop cubic are unchanged; so is the double split of a signal onset in the
+default precision (a double can truncate to INT_MAX, which takes Pd's `index > maxindex` branch; no library box has
+a signal onset), and `tabread~` and hvcc mode's readers, which keep `cvtt_i32`.
+
+The output is unchanged, bit for bit: `lower/eval/tr4clamp_tests.rs` compares the JIT (-O0 and the host mid-end)
+with `tabsig_ref` at each side of both clamps, of the int range and of the unsigned range, the zeros, infinities and
+NaNs, over fixed tables (4, 5, 1024, 2^20 points), a resized table of capacity 16 at lengths 3, 4, 5 and 16, and
+the `-fprecision=single` onset sum; every earlier `tabread4~` test passes. `harness/plibpd.py`'s 54 gated rows move
+0 rows in both pd modes; hvcc mode's IR is identical on the irdiff's default rows (`differing=0`); libpd and pdlang
+mode differ on the same 47 rows, each holding a `tabread4~` (45 in the row's file, 2 through an abstraction).
+
+The per-sample loop census, before -> after (`harness/loop_census.py`, section 14.1; IR / asm instructions per
+sample; every iteration runs the whole loop, both loops unrolled twice):
+
+| Probe | CPU | hvcc | libpd | pdlang |
+|---|---|---|---|---|
+| `plc_tabread4` | M4 | 35/43 -> 35/43 | 48/49 -> 45/44 | 48/49 -> 45/44 |
+| `plc_tabread4` | M7 | 35/40.5 -> 35/40.5 | 48/42.5 -> 45/37.5 | 48/42.5 -> 45/37.5 |
+
+The device-flag specs (`-fmath=host -fprecision=single`) give the same numbers in each mode. No other probe of the
+27 moved, in any spec, on either CPU. On the M4 the clamp went from 21 instructions a sample to 16 (no `vabs`,
+`vcmp` or `vmrs`; IT blocks 5 -> 4). The same census of copies of the two library patches with `tabread4~`
+(`--probe <copy>`; the default specs; IR / asm per sample, every iteration in brackets where it differs):
+
+| Patch | CPU | hvcc | libpd | pdlang |
+|---|---|---|---|---|
+| MonoLooper `Looper2.pd` | M4 | 94/102 (72/83) -> the same | 83/92 -> 80/86 | 83/91 -> 80/85 |
+| MonoLooper `Looper2.pd` | M7 | 94/97 (72/79) -> the same | 83/85 -> 80/79 | 83/85 -> 80/79 |
+| GlitchyMonoLooper `simpleSampler3.pd` | M4 | 97/104 (75/85) -> the same | 84/93 -> 81/87 | 84/92 -> 81/86 |
+| GlitchyMonoLooper `simpleSampler3.pd` | M7 | 97/102 (75/83) -> the same | 84/84 -> 81/78 | 84/86 -> 81/80 |
+
+```sh
+ci/container.sh run python3 harness/loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --jobs 8 --mcpu cortex-m4
+python3 harness/loop_census.py --summary $SCRATCH_DIR/lc     # and the same with --mcpu cortex-m7
+# the library patches: copies under $SCRATCH_DIR, each passed as --probe <copy>
+```
+
+Host timings: no row of `harness/bench_pd.py`'s default list holds a `tabread4~`, so its columns and timing loop
+ran on two rows of their own (x86-64, ns per output frame, the minimum of 11 interleaved rounds; two runs each of
+base and branch, alternating, whose pd-mode columns agreed to 0.01 ns, the first of each shown; vanilla libpd's
+column is the range over the four runs): one moving reader over 1024 points (`ptr4b_one`) and three (`ptr4b_three`, one sweeping past both of
+Pd's clamps). `.text` is the thumbv7em object's.
+
+| Row | hvcc mode | libpd mode | pdlang mode | libpd (vanilla) | `.text` libpd / pdlang mode |
+|---|---|---|---|---|---|
+| `ptr4b_one` | 1.86 -> 1.86 | 5.48 -> 5.64 | 5.48 -> 5.64 | 8.07 .. 8.10 | 900 -> 868 / 900 -> 868 |
+| `ptr4b_three` | 3.85 -> 3.85 | 15.48 -> 14.72 | 15.49 -> 14.73 | 17.58 .. 17.63 | 1816 -> 1768 / 1816 -> 1768 |
+
+x86-64 has no saturating conversion, so the host's gain is mixed (one reader 3% slower, three 5% faster); the
+change is for the Cortex-M, where the conversion is one instruction.
+
+```sh
+# the rows and the wrapper: the loop's .10km/evidence/cycle317-worker3-mq1capcf/bench/ (bench_tr4.py sets bench_pd.PATCHES)
+ci/container.sh run python3 <dir>/bench_tr4.py --bin <release pdlang> --log <log> --json <json>
+```
+
+The device cycles are the operator's to measure (D16): `plc_tabread4`, MonoLooper and GlitchyMonoLooper are where
+a device figure would show it.
