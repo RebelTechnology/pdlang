@@ -322,7 +322,9 @@ harness's hvcc builds keep asserts, so a row whose events reach a 9th pending me
 As in the pd modes, a patch that built without the cap keeps its pools and IR, and a flushed delay no rule bounds, or one
 the walk cannot follow, keeps `QUEUE_SLOTS_REFUSAL` (`the run-time control queue cannot prove at most 8 pending messages
 on this delay (hvcc's `__delay` has 8 slots; a 9th trips hv_assert, HvControlDelay.c:61)`). The loadbang-only static
-timed path (`control/timed.rs`, `TIMED_SLOTS_REFUSAL`) is apart and still refuses a 9th pending message. Measured: the
+timed path (`control/timed.rs`) is apart: in hvcc mode it drops a 9th pending message on one delay, silently, with the
+same warning (`TimedPlan::capped_warnings`), and in the pd modes it keeps every pending one
+(docs/DESIGN-control-runtime.md section 13 "A full delay"). Measured: the
 OWL library's Fascination_II and TralfamadorianDelay MATCH hvcc under the plib events (both gated,
 `harness/plib/gate-patches.txt`); of the 11 hvcc-mode probes the 8-slot refusal pinned, 4 MATCH hvcc's trace and 7 abort
 hvcc's render on their 9th message (`harness/corpus-errors.txt`, the `RETIRED` rows naming `hvcc-delay-cap`). Measured

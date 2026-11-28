@@ -786,9 +786,13 @@ fn bgm_plans(patch: &Patch, abi: StateAbi) -> Result<SendRecvPlan, String> {
     // Cycle 52 (D102): one warning per receive name with no in-patch sender (the emitted module is unaffected).
     if let Some(c) = &ctl_plan {
         c.warnings.iter().cloned().for_each(warn::emit);
-        // One warning per delay box whose pool is the static capacity `delay-pool-cap` (pd modes).
+        // One warning per delay box whose pool is the static capacity `delay-pool-cap` (the run-time queue's capped
+        // pool; on the static timed path, a hvcc-mode `__delay` that drops a schedule when its 8 slots are taken).
         if let Some(q) = &c.queue {
             q.capped_warnings().into_iter().for_each(warn::emit);
+        }
+        if let Some(t) = &c.timed {
+            t.capped_warnings().into_iter().for_each(warn::emit);
         }
         // Cycle 93 (B-OP7 (c)): a receive nothing in the patch sends to is a HOST receiver on the ctx ABI
         // (`pdlang_send_message`); the render ABI (`pdlang_render`) has no host input, so there it never fires (D102's warning,

@@ -89,7 +89,7 @@ hvcc's C), predicted as x86-64 does it (INT_MIN); one whose hvcc native and emcc
 | 3 | `change` | 16 | 14 | 2 | 0 | 0 | 0 | no | [harness/forms/change.md](../harness/forms/change.md) |
 | 3 | `swap` | 15 | 12 | 3 | 0 | 0 | 0 | no | [harness/forms/swap.md](../harness/forms/swap.md) |
 | 3 | `clip` | 17 | 15 | 2 | 0 | 0 | 0 | no | [harness/forms/clip.md](../harness/forms/clip.md) |
-| 3 | `pipe` | 24 | 19 | 3 | 0 | 2 | 0 | no | [harness/forms/pipe.md](../harness/forms/pipe.md) |
+| 3 | `pipe` | 24 | 20 | 2 | 0 | 2 | 0 | no | [harness/forms/pipe.md](../harness/forms/pipe.md) |
 | 3 | `timer` | 16 | 15 | 1 | 0 | 0 | 0 | no | [harness/forms/timer.md](../harness/forms/timer.md) |
 | 3 | `sig~` | 13 | 10 | 2 | 0 | 1 | 0 | no | [harness/forms/sig.md](../harness/forms/sig.md) |
 | 3 | `hip~` | 15 | 7 | 8 | 0 | 0 | 0 | no | [harness/forms/hip.md](../harness/forms/hip.md) |
