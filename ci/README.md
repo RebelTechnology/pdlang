@@ -93,7 +93,8 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 | `plibpd-gate [--baseline FILE]` | The driven OWL library leg, per mode. | yes | ~7 s per mode |
 | `fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']` | The FascinationMachine vs libpd leg, per mode. The options are for testing the gate only. | yes | ~8 s per mode |
 | `ctlvec-pdlang`, `cyclone`, `ctlexpr`, `sigexpr` `[control_vectors.py args]` | The control-vector legs (below). | yes | ~26 s (`cyclone`) |
-| `ctlexpr-pd`, `sigexpr-pd`, `fexpr-pd` | The expr legs vs libpd. | yes | |
+| `ctlexpr-pd`, `sigexpr-pd` | The expr legs vs libpd. | yes | |
+| `tests` | The compliance test suite (`tests/README.md`): `make -C tests validate check` with the debug `pdlang`, the build in `$SCRATCH_DIR/pdlang_tests/` (fresh each run, its log `pdlang_tests.log`) and the goldens in `$SCRATCH_DIR/pdlang_tests_golden/` (kept). Fails on a validate error, a FAIL or a missing result. Leg of `full`. | yes | ~2 s warm (debug build) |
 | `tabsig-pd`, `tabsig-hv`, `vanobj-pd` | The table / vanilla-object legs. | yes | |
 | `blockunit-pd` | The block-unit leg (`fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`) vs libpd, >= 120 dB and the held dB. | yes | ~5 s warm (debug build) |
 | `extsig` | The signal-external leg (Pd's extra/ classes the compiler embeds, through the shim) vs the shim-hosted run of the same C, >= 120 dB (expected inf). | yes | ~7 s warm (debug build) |
@@ -150,7 +151,7 @@ In order, each leg failing the tier:
 8. `sweep-err`.
 9. For each mode of `PDREF_GATE_MODES` (`libpd pdlang`): `pdcheck --compat <mode>`, the pdref gate,
    the plibpd gate and the fmpd gate (see [Compatibility modes](#compatibility-modes)).
-10. `ctlvec-pdlang`, `cyclone`, `ctlexpr`, `sigexpr`, `ctlexpr-pd`, `sigexpr-pd`, `fexpr-pd`,
+10. `ctlvec-pdlang`, `cyclone`, `ctlexpr`, `sigexpr`, `ctlexpr-pd`, `sigexpr-pd`, `tests`,
     `tabsig-pd`, `tabsig-hv`, `vanobj-pd`, `blockunit-pd`, `extsig`, `externals-pd`, `extlib`, `midivec`, `paramvec`, `fm-gate`,
     `plib-gate`, `forms-gate`, `vanilla-inv`, `hvcc-scope` (below).
 
@@ -201,9 +202,9 @@ In order, each leg failing the tier:
   and pdlang vs `harness/baselines/fmpd-<mode>.json` (and `fmpd-deviations-<mode>.txt`). Fails on an
   unlisted row more than 0.1 dB below its baseline (a row that stays ≥ 90 dB is held) or below
   90 dB, a listed row below 80 dB, an error, a missing row or a row not in the baseline.
-- **ctlexpr-pd**, **sigexpr-pd**, **fexpr-pd**: control `expr`, `expr~` and `fexpr~` through
+- **ctlexpr-pd**, **sigexpr-pd**: control `expr` and `expr~` through
   `harness/plibpd.py --trace-list harness/baselines/<leg>-<mode>.txt` (hvcc's `control_expr` /
-  `signal_expr` patches and probes; `fexpr~` has probes only). A trace-list row is `<row> exact`
+  `signal_expr` patches and probes). A trace-list row is `<row> exact`
   (must stay line-exact), `<row> value <cause>` (must stay ≥ 90 dB by plibpd's by-value compare:
   same lines, labels and non-numeric atoms, each number scored as 20·log10(|ref| / |pdlang − ref|),
   NaN == NaN, Pd's console posts not compared) or `<row> differs|refused <cause>` (not gated beyond
@@ -212,7 +213,11 @@ In order, each leg failing the tier:
   `inf` stay so; a `<dB>` row may not fall below 90 dB if it was ≥ 90, else below `<dB>` − 0.1;
   `SIGEXPR_PD_AUDIO` / `CTLEXPR_PD_AUDIO` replace the list for testing). `sigexpr-pd` taps every
   top-level `expr~` outlet into a `dac~` first (`harness/testdata/exprleg-cycle145/tap.py`), since
-  its patches only print. Every `fexpr-pd` row must be `inf` dB.
+  its patches only print.
+- **tests**: the compliance test suite, `make -C tests validate check` (`tests/README.md`). Its rows
+  (`tests/cases/*.mk`) hold `fexpr~` in libpd and pdlang mode (`cases/fexpr.mk`: audio bit-identical
+  to libpd, print traces identical, one row's Pd console posts listed in `tests/deviations.tsv`), with
+  `adc~` fed the same deterministic input on both sides (`tests/input.h`).
 - **tabsig-pd**: the table signal objects (`tabread~`, `tabread4~`, `tabwrite~`, `tabosc4~`,
   `tabplay~`) on the probe dirs listed in `ci/run.sh`, each with a minimum row count: every row
   audible and `inf` dB vs libpd; the p150-p153 rows' traces line-exact too. hvcc mode lowers `tabplay~` as Pd's

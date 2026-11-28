@@ -82,6 +82,7 @@ files and baselines.
 | The quick gate (run before you report done); it does NOT build the debug `pdlang` a probe runner or pdref needs (`ci/container.sh run cargo build` or `pdref-gate` first) | `bash ci/gate.sh quick` | ~1 min |
 | The debug / release `pdlang` (into `$SCRATCH_DIR/pdlang_cargo_target/{debug,release}/pdlang`, the gates' target dir, unless you set `CARGO_TARGET_DIR`) | `ci/container.sh run cargo build [--release]` | seconds warm; ~15 s for a release build into an empty target dir |
 | The full gate (the Curator runs it; you only if your DoD asks) | `bash ci/gate.sh full` | ~11 min warm |
+| The compliance test suite (`tests/README.md`): every row's checks (`check`, exit 1 on a FAIL; also the gate tier `bash ci/gate.sh tests`, a leg of `full`), one check on one row printed (`try`), behaviour and code coverage (`coverage`, or `coverage-behaviour` / `coverage-code`; `coverage-code` also writes `$BUILD/cov/pdlang.lcov` for `tests/tools/coverage.py covdiff`) | `ci/container.sh run make -C tests validate check PDLANG=<pdlang> BUILD=$SCRATCH_DIR/tb GOLDEN=$SCRATCH_DIR/tg -j4`; `... make -C tests try ROW=<row> CHECK="<check> [args]" [REF=<file.out>] PDLANG=... BUILD=... GOLDEN=...` (REF: default the row's libpd golden; GOLDEN is the goldens' dir); `... make -C tests coverage BUILD=... GOLDEN=...` (Pd's source: `tests/README.md`) | check: seconds; coverage-code: ~30 s instrumented build, then the rows |
 | Unit tests, failures only; a filter that matches no test prints `error: no test matched` and exits 4 | `bash ci/test.sh [filter]` | under a minute warm |
 | pdlang vs hvcc on a few patches, native + wasm | `bash ci/probe.sh <rows-file \| patch.pd>...` | seconds to minutes |
 | pdlang vs vanilla Pd (libpd), gated per mode (`full`'s pdref leg vs `harness/baselines/pdref-pd.json`); alone, per-mode JSON under `$SCRATCH_DIR/pdlang_pdref_gate/` | `bash ci/gate.sh pdref-gate` | ~3 min with a cargo build, 10-12 s per mode warm |
@@ -161,6 +162,9 @@ Tests, probes and evidence:
   a change that does not own them declares its test module from a file it owns (e.g. `crates/pdlang-codegen/src/lower/delay.rs`
   declares the tests in `crates/pdlang-codegen/src/lower/delay/`).
 - Gate inputs go under `harness/testdata/<topic>/`, run results in the loop's evidence dir (section 3).
+- A new probe that needs no host message and no host receive (it runs from its own `loadbang`, `metro`, `adc~`, ...)
+  goes in the compliance test suite, not `harness/testdata/`: its patch in `tests/patches/`, its rows in
+  `tests/cases/<family>.mk`, a check below exact with its `tests/deviations.tsv` line (`tests/README.md`).
 - A runner under `harness/testdata/` that writes beside itself is not re-run by a later change: call the underlying runner
   with output in scratch.
 - Name a probe file with a prefix (`p<topic>_....pd`), never after an object: a probe dir is an abstraction search path

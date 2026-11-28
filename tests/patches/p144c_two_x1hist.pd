@@ -1,0 +1,16 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 loadbang;
+#X obj 20 40 metro 30;
+#X obj 220 20 adc~;
+#X obj 220 60 fexpr~ \$x1[-2] * 0.5 + \$y2 * 0.25 \; \$x1 * 0.25 + \$y[-1] * 0.5;
+#X obj 220 140 dac~;
+#X obj 20 120 snapshot~;
+#X obj 20 140 print a;
+#X obj 400 20 phasor~ 7;
+#X connect 0 0 1 0;
+#X connect 1 0 5 0;
+#X connect 2 0 3 0;
+#X connect 3 0 4 0;
+#X connect 3 0 4 1;
+#X connect 3 0 5 0;
+#X connect 5 0 6 0;

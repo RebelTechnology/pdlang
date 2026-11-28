@@ -91,7 +91,8 @@ row whose status you could not reproduce is a finding, not an accepted status.
   never bitwise comparisons (C1).
 - The ruling cites the gate logs, probe results and evidence by path.
 - A change's gate inputs (the probes, rows and expected outputs a gate or test reads) are under
-  `harness/testdata/<topic>/`; its evidence (results, logs, measurements) is in the loop's evidence
+  `harness/testdata/<topic>/`, or in `tests/` (`cases/<family>.mk`, `patches/`) for the compliance test suite's
+  rows; its evidence (results, logs, measurements) is in the loop's evidence
   dir, never the project tree.
 
 ## 8. LLVM tool checks (optional, by change)
@@ -125,3 +126,25 @@ that ran it on real builds, in `harness/testdata/llvm-tools/` (`README.md`: orde
 - **The mid-end's pipeline text** (a change to `crates/pdlang-codegen/src/midend.rs` or an LLVM pin): regenerate and compare with
   `harness/testdata/midend-cycle113/gen_pipelines.sh` (`opt -print-pipeline-passes`; `s2_pipeline.sh` compares
   `default<O2>` with pdlang's O2).
+
+## 9. A migration step into `tests/`
+
+A change that moves a gate leg's probes into the compliance test suite (`tests/`, `tests/README.md`) and deletes the
+leg must not lose what the leg checked. Besides `bash ci/gate.sh tests` (every row passes), check:
+
+- **The rows.** Every probe of the leg is a row in both modes the leg ran, with the leg's bar or a stricter one (the
+  leg's `inf` dB audio is `exact`, its line-exact trace is `trace`); a row below that has its `tests/deviations.tsv`
+  line, whose reason is the leg's own (its baseline's cause).
+- **Code coverage.** Build one instrumented pdlang from the change (`make -C tests coverage-code` builds it,
+  `$BUILD/cov/target/release/pdlang`, and writes the suite's per-line export `$BUILD/cov/pdlang.lcov`). Run the
+  base's leg with that binary in a detached worktree of the base (the leg's own runner and rows, each pdlang process
+  with `LLVM_PROFILE_FILE=<dir>/%p.profraw`), merge the profiles and export them with
+  `llvm-cov export -format=lcov` and the Makefile's `-ignore-filename-regex`. Then
+  `python3 tests/tools/coverage.py covdiff <leg>.lcov <suite>.lcov --only '^crates/pdlang-(front|control|codegen)/'`
+  lists the lines the leg covers and the suite does not. The step is safe when there are none, or each listed line
+  is either covered by a row the change adds or one only a driver path the suite does not take reaches (the suite
+  compiles with `-c`, the plibpd legs with `render-emit-ctx --host-receive-all`), named in the change's report.
+  One binary for both runs keeps the line numbers comparable; with no `crates/**` change the base's sources are the
+  change's.
+- **Behaviour and code coverage before and after** (`make -C tests coverage-behaviour coverage-code` in the base and in
+  the change, in the image): quote both; a step should not lower either.

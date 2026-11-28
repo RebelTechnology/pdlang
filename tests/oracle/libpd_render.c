@@ -2,13 +2,15 @@
  *
  * Usage: <exe> <patch.pd> <out.f32> <out.trace> <sample rate> <frames>
  *
- * Same output format as tests/host.c: stereo float32 interleaved, and one "<ms>\t<text>" line per
- * console line, <ms> being Pd's logical time when the line was posted.
+ * Same input and output format as tests/host.c: adc~ reads tests/input.h's two channels; the output is
+ * stereo float32 interleaved, and one "<ms>\t<text>" line per console line, <ms> being Pd's logical time
+ * when the line was posted.
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "z_libpd.h"
+#include "../input.h"
 
 #define TICK 64
 
@@ -48,7 +50,7 @@ int main(int argc, char **argv) {
   libpd_set_printhook(quiet_hook); /* libpd's start-up banner is not part of the trace */
   libpd_init();
   libpd_set_printhook(print_hook);
-  libpd_init_audio(0, 2, sr);
+  libpd_init_audio(2, 2, sr);
   char dir[4096], base[1024];
   const char *slash = strrchr(argv[1], '/');
   if (slash) {
@@ -63,8 +65,12 @@ int main(int argc, char **argv) {
   libpd_finish_message("pd", "dsp");
   void *patch = libpd_openfile(base, dir);
   if (!patch) { fprintf(stderr, "cannot open %s\n", argv[1]); return 4; }
-  float in[TICK * 2] = {0}, buf[TICK * 2];
+  float in[TICK * 2], buf[TICK * 2];
   for (long done = 0; done < frames; done += TICK) {
+    for (int i = 0; i < TICK; i++) { /* interleaved, as the output */
+      in[2 * i] = test_input(done + i, 0);
+      in[2 * i + 1] = test_input(done + i, 1);
+    }
     libpd_process_float(1, in, buf);
     long n = frames - done < TICK ? frames - done : TICK;
     fwrite(buf, sizeof(float), 2 * (size_t)n, out);

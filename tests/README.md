@@ -9,8 +9,8 @@ builds the goldens and the patches it needs, runs every check and reports each F
 `golden` (each golden is rendered twice when it is made, by `golden` or `check`, and kept only if the two renders
 are identical), `golden-check` (manual: render every existing golden again and compare, e.g. after a CI image
 change), `validate` (cases/*.mk against deviations.tsv and
-`checks/`), `try ROW=<row> CHECK="<check> [args]" [GOLDEN=<file>]` (one check on one row, printed, nothing
-recorded), `coverage` (behaviour and code coverage, each with an 80% target), `clean` and `realclean`. Builds and results go to `tests/build/`, goldens to `tests/golden/`;
+`checks/`), `try ROW=<row> CHECK="<check> [args]" [REF=<file>]` (one check on one row against REF, default its libpd golden,
+printed, nothing recorded), `coverage` (behaviour and code coverage, each with an 80% target), `clean` and `realclean`. Builds and results go to `tests/build/`, goldens to `tests/golden/`;
 neither is tracked; `make clean` keeps the goldens, `make realclean` removes them too.
 
 - `cases/*.mk`: the rows, one file per object family. One rule per patch; its targets are `<patch>-<mode>` for each
@@ -20,5 +20,29 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
 - `deviations.tsv`: every check below exact (`exact`, `trace`), with its reason. `make validate` fails on a missing
   or a stale line.
 - `checks/`: the checks, one script each, standard library only. A check measures, compares with the threshold it is
-  given and writes `build/results/<row>.<check>`; it exits 0 on a FAIL so the other checks still run.
-- `patches/`: the test patches. `host.c` runs a compiled patch; `oracle/libpd_render.c` renders the goldens.
+  given and writes `build/results/<row>.<check>`; it exits 0 on a FAIL so the other checks still run. `trace-except
+  <regex>` is `trace` with the golden's lines matching the regex left out (console posts Pd makes and pdlang does
+  not); it fails when no line matches.
+- `patches/`: the test patches, one folder for all (it is every patch's abstraction search path: name a patch with a
+  prefix, never after an object). `host.c` runs a compiled patch; `oracle/libpd_render.c` renders the goldens. Both
+  render `FRAMES` (48128, about 1 s at 48 kHz) stereo frames and feed an `adc~` the same two input channels,
+  `input.h` (4096 deterministic frames, then silence), so a patch reading `adc~` compares exactly.
+
+`ci/run.sh tests` (`bash ci/gate.sh tests`), a leg of the full gate, runs `validate check` with the gate's pdlang,
+building in `$SCRATCH_DIR`.
+
+## Coverage, and moving a gate leg into the suite
+
+`make coverage-behaviour` needs Pd's source: `PD_SRC=<dir>`, or `$SCRATCH_DIR/pdsrc` filled on the host with
+`PDLANG_PD_SRC=$SCRATCH_DIR/pdsrc sh harness/pd_src.sh` (the container sees the scratch dir), or `harness/pd_src.sh`'s
+cache. `make coverage-code` also writes the per-line export `$BUILD/cov/pdlang.lcov` of its instrumented pdlang
+(`$BUILD/cov/target/release/pdlang`).
+
+A probe leg of `ci/run.sh` moves here as rows (`cases/<family>.mk`, `patches/`), and the leg is deleted in the same
+change. The check that the rows lose nothing of the leg's code coverage:
+
+    python3 tests/tools/coverage.py covdiff <leg>.lcov <suite>.lcov --only '^crates/pdlang-(front|control|codegen)/'
+
+lists every line the leg's run covers and the suite's does not (exit 1 when there is one); `<leg>.lcov` comes from the
+base's leg run with the instrumented pdlang above. The whole method, with what a listed line needs: `docs/JUDGING.md`
+section 9. `python3 tests/tools/coverage.py --self-test` tests covdiff (the `tests` leg runs it).

@@ -5,12 +5,14 @@
 #                       renders differ fails and is not kept (make check builds goldens the same way)
 #   make golden-check   manual: render every existing golden a second time and fail on any difference (e.g. after
 #                       a CI image change)
-#   make try ROW=<row> CHECK="<check> [args]" [GOLDEN=<file>]   run one check on one row, print the result
+#   make try ROW=<row> CHECK="<check> [args]" [REF=<file>]   run one check on one row against REF (default: its
+#                       libpd golden), print the result
 #   make validate       check cases/*.mk and deviations.tsv against each other and tests/checks/
 #   make coverage       both coverage measures, each failing below COVERAGE_TARGET (default 80%):
 #                       behaviour (cells of the in-scope vanilla objects the rows exercise) and code (pdlang's
-#                       source lines, from a build of pdlang with -C instrument-coverage). Needs PD_SRC (Pd 0.56-5's
-#                       source; default: harness/pd_src.sh) and cargo, llvm-profdata, llvm-cov (the CI image).
+#                       source lines, from a build of pdlang with -C instrument-coverage; also exported per line,
+#                       $(BUILD)/cov/pdlang.lcov, for tools/coverage.py covdiff). Needs PD_SRC (Pd 0.56-5's source;
+#                       default below) and cargo, llvm-profdata, llvm-cov (the CI image).
 #   make clean          remove the build directory (patch builds and results)
 #   make realclean      remove the build directory and the goldens
 #
@@ -22,7 +24,13 @@ BUILD ?= $(TESTS)/build
 GOLDEN ?= $(TESTS)/golden
 
 COVERAGE_TARGET ?= 80
-PD_SRC ?= $(shell sh $(TESTS)/../harness/pd_src.sh 2>/dev/null)
+# Pd's source for coverage-behaviour: PD_SRC; else harness/pd_src.sh's cache when PDLANG_PD_SRC is set; else
+# $(SCRATCH_DIR)/pdsrc when it holds the tree (the path AGENTS.md section 6 fills on the host,
+# `PDLANG_PD_SRC=$SCRATCH_DIR/pdsrc sh harness/pd_src.sh`, and the one a container run can see: ci/container.sh
+# mounts the scratch dir, not the cache beside the reference store); else harness/pd_src.sh. Expanded only by
+# coverage-behaviour.
+PD_SRC ?= $(if $(PDLANG_PD_SRC),$(shell sh $(TESTS)/../harness/pd_src.sh 2>/dev/null),$(if \
+    $(wildcard $(SCRATCH_DIR)/pdsrc/src/m_pd.h),$(SCRATCH_DIR)/pdsrc,$(shell sh $(TESTS)/../harness/pd_src.sh 2>/dev/null)))
 LLVM_BIN ?= /opt/llvm/bin
 COV := $(BUILD)/cov
 
@@ -49,7 +57,8 @@ coverage-behaviour:
 	    --pd-src $(PD_SRC) --patches $(TESTS)/patches $(sort $(wildcard $(TESTS)/cases/*.mk))
 
 # An instrumented pdlang in its own target dir; every row compiled again with it in $(COV)/run (a fresh
-# directory, so nothing is skipped as up to date); the profiles merged and summarised.
+# directory, so nothing is skipped as up to date); the profiles merged and summarised, and exported per line as
+# $(COV)/pdlang.lcov (tools/coverage.py covdiff compares two runs' lines).
 coverage-code:
 	@mkdir -p $(COV) $(GOLDEN)
 	cd $(TESTS)/.. && LLVM_PROFILE_FILE=$(COV)/cargo-%p.profraw RUSTFLAGS="-C instrument-coverage" \
@@ -63,4 +72,8 @@ coverage-code:
 	@$(LLVM_BIN)/llvm-cov export -summary-only -instr-profile=$(COV)/pdlang.profdata \
 	    -ignore-filename-regex='(^|/)(tests?|.*_tests?)(/|\.rs$$)|/rustc/|\.cargo/|/registry/' \
 	    $(COV)/target/release/pdlang > $(COV)/summary.json
+	@$(LLVM_BIN)/llvm-cov export -format=lcov -instr-profile=$(COV)/pdlang.profdata \
+	    -ignore-filename-regex='(^|/)(tests?|.*_tests?)(/|\.rs$$)|/rustc/|\.cargo/|/registry/' \
+	    $(COV)/target/release/pdlang > $(COV)/pdlang.lcov
+	@echo "coverage code: per-line export $(COV)/pdlang.lcov"
 	@python3 $(TESTS)/tools/coverage.py code --target $(COVERAGE_TARGET) $(COV)/summary.json
