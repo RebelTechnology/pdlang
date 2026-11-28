@@ -35,7 +35,8 @@ def args(min_files, nparams):
 
 
 def num(s):
-    """A numeric check argument; anything else is a usage error (exit 2)."""
+    """For a check whose argument is a number: anything else is a usage error (exit 2). Each check parses its
+    own arguments; a check may take text (refused does) or any other form it documents."""
     try:
         return float(s)
     except ValueError:

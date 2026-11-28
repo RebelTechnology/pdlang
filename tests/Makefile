@@ -4,7 +4,7 @@
 #   make golden         render every golden the rows use (libpd)
 #   make golden-check   render every golden a second time and fail on any difference
 #   make try ROW=<row> CHECK="<check> [args]" [GOLDEN=<file>]   run one check on one row, print the result
-#   make validate       check cases.mk and deviations.tsv against each other and tests/checks/
+#   make validate       check cases/*.mk and deviations.tsv against each other and tests/checks/
 #   make clean          remove the build directory (goldens included)
 #
 # make -j N runs rows in parallel. Everything built goes to $(BUILD), which git ignores.

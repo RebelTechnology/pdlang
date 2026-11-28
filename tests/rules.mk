@@ -1,5 +1,5 @@
 # Build rules of the test suite, run by tests/Makefile inside the build directory.
-# The rows (one rule per patch and mode) are in cases.mk.
+# The rows are in cases/*.mk.
 
 PDLANG ?= pdlang
 LIBPD ?= /opt/libpd
@@ -18,16 +18,16 @@ export PATH := $(TESTS)/checks:$(PATH)
 
 VPATH := $(TESTS)/patches
 
-CASES := $(TESTS)/cases.mk
-ROWS := $(shell sed -n 's/^\([^#[:space:]][^:[:space:]]*\):.*/\1/p' $(CASES))
-GOLDENS := $(sort $(filter golden/%,$(shell sed -n 's/^[^#[:space:]][^:]*:\(.*\)/\1/p' $(CASES))))
+CASES := $(sort $(wildcard $(TESTS)/cases/*.mk))
+ROWS := $(shell python3 $(TESTS)/tools/cases.py --rows $(CASES))
+GOLDENS := $(shell python3 $(TESTS)/tools/cases.py --goldens $(CASES))
 
 .PHONY: check golden golden-check validate $(ROWS)
 .SILENT: $(ROWS)
 .DELETE_ON_ERROR:
 
 check: $(ROWS)
-	@python3 $(TESTS)/tools/report.py $(CASES) results
+	@python3 $(TESTS)/tools/report.py results $(CASES)
 
 golden: $(GOLDENS)
 
@@ -35,7 +35,7 @@ golden-check: $(GOLDENS:.out=.verify)
 	@echo "golden-check: $(words $(GOLDENS)) goldens rendered twice, identical"
 
 validate:
-	@python3 $(TESTS)/tools/validate.py $(CASES) $(TESTS)/deviations.tsv $(TESTS)/checks
+	@python3 $(TESTS)/tools/validate.py $(TESTS)/deviations.tsv $(TESTS)/checks $(CASES)
 
 # make try ROW=<row> CHECK="<check> [args]" [GOLDEN=<file>]: run one check on one row and print the result,
 # without touching results/. GOLDEN defaults to the row's libpd golden; any .out file works (another mode's
@@ -75,4 +75,7 @@ golden/libpd/%.verify: golden/libpd/%.out %.pd libpd_render
 	@cmp -s $< $(@:.verify=.out2) || { echo "golden-check: $<: audio differs on a second render"; exit 1; }
 	@cmp -s $(<:.out=.trace) $(@:.verify=.trace2) || { echo "golden-check: $(<:.out=.trace): trace differs on a second render"; exit 1; }
 
+# Each row's own output is its first prerequisite (before the golden its rule names), so a check gets
+# "$@ <row>.out <golden>".
+$(foreach r,$(ROWS),$(eval $(r): $(r).out))
 include $(CASES)

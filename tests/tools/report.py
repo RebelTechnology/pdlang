@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""report.py <cases.mk> <results dir>: one line per FAIL with its margin, then totals. Exit 1 on a FAIL or a
-missing result. Only the checks cases.mk lists now are read, so results of removed checks are ignored."""
+"""report.py <results dir> <cases/*.mk ...>: one line per FAIL with its margin, then totals. Exit 1 on a FAIL or a
+missing result. Only the checks the row files list now are read, so results of removed checks are ignored."""
 import os
 import sys
 
@@ -8,8 +8,8 @@ import cases
 
 AUDIO_BELOW_EXACT = {"snr", "xcorr", "spectral", "level"}
 
-rows, errors = cases.read(sys.argv[1])
-res = sys.argv[2]
+res = sys.argv[1]
+rows, errors = cases.read(sys.argv[2:])
 npass, fails, missing = 0, [], []
 for row, _, checks in sorted(rows):
     for check, args, _ in checks:
