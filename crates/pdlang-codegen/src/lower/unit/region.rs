@@ -84,7 +84,11 @@ fn sendrecv_of(n: &pdparse::Node) -> Option<(bool, &str)> {
 }
 
 /// The `send~` / `receive~` boxes of the patch that bind `name`, senders (`true`) or receivers.
-fn sendrecv_named<'a>(p: &'a Patch, name: &'a str, send: bool) -> impl Iterator<Item = &'a pdparse::Node> + 'a {
+fn sendrecv_named<'a>(
+    p: &'a Patch,
+    name: &'a str,
+    send: bool,
+) -> impl Iterator<Item = &'a pdparse::Node> + 'a {
     p.nodes.iter().filter(move |m| {
         m.kind == NodeKind::Object && sendrecv_of(m).is_some_and(|(s, nm)| s == send && nm == name)
     })
@@ -1635,3 +1639,7 @@ mod tabsub_tests;
 #[cfg(test)]
 #[path = "regionline_tests.rs"]
 mod regionline_tests;
+
+#[cfg(test)]
+#[path = "regionsr_tests.rs"]
+mod regionsr_tests;
