@@ -674,7 +674,7 @@ First refusal per object, pdlang mode (the tsv has every mode):
 - `snake_in~`: unsupported object class 'snake_in~': pdlang does not lower it yet
 - `snake_out~`: unsupported object class 'snake_out~': pdlang does not lower it yet
 - `snake~`: unsupported object class 'snake~': pdlang does not lower it yet
-- `phasor~`: `r` (object 0): runtime / host input is outside the static loadbang schedule; the run-time control queue refuses it: a control edge into a signal object the queue does not
+- `phasor~`: a control edge into a signal object the queue does not drive: `r` (object 0) outlet 0 -> `phasor~` (object 4) inlet 1
 - `noise~`: noise~ (object 4) inlet 0 is connected (from object 0); the "set state" control inlet is out of the signal-graph scope
 - `tabosc4~`: `tabosc4~` (object 4): pdlang lowers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` in libpd and pdlang mode only over a patch table that is read-only or written by one
 - `soundfiler`: `soundfiler` (object 4): class `soundfiler` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT:
@@ -789,7 +789,7 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `libpd_receive` (`libpd_receive`): refused: `libpd_receive` (object 4): is not a supported control target
 - `bonk~` (`bonk~`): refused: signal edge from `bonk~` (node 4) into the control object `print` (node 5) inlet 0: control that reads a signal is outside the static loadbang schedule
 - `fiddle~` (`fiddle~`): refused: signal edge from `fiddle~` (node 4) into the control object `print` (node 5) inlet 0: control that reads a signal is outside the static loadbang schedule
-- `fiddle` (`fiddle`): refused: signal edge from `sig~` (node 0) into the control object `fiddle` (node 4) inlet 0: control that reads a signal is outside the static loadbang schedule
+- `fiddle` (`fiddle`): refused: `fiddle` (object 4): class `fiddle` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
 - `loop~` (`loop~`): refused: unsupported object class 'loop~': pdlang does not lower it yet
 - `pd~` (`pd~`): refused: signal edge from `pd~` (node 4) into the control object `print` (node 5) inlet 0: control that reads a signal is outside the static loadbang schedule
 - `pique` (`pique`): refused: `pique` (object 4): is not a supported control target
