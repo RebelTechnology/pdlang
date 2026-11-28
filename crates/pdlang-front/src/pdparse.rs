@@ -194,10 +194,11 @@ pub struct Patch {
     /// `compat` is: the floating-point width of the maths the pd modes compute in double as Pd does.
     /// hvcc mode ignores it (it is single precision already).
     pub precision: Precision,
-    /// Cycle 153 (w1-taboscmark, B88): the indices of the `sig~ 0` nodes `lower::eval::tabsig::tabosc_scalar_inlets`
-    /// inserted in front of a pd-mode `tabosc4~` (Pd's scalar frequency inlet); empty for every other patch. Pd's
-    /// DSP-order model drops exactly these nodes (they are no Pd object), never a user's own `sig~ 0`. Every
-    /// later rewrite clones the patch, so the list reaches the DSP-order walks.
+    /// The indices of the `sig~ 0` nodes a rewrite inserted in front of a signal inlet Pd holds as a scalar: a
+    /// pd-mode `tabosc4~`'s frequency inlet (`lower::eval::tabsig::tabosc_scalar_inlets`) and a control-fed `lop~`'s
+    /// inlet 0 (`control::expand_lop_controls`; that one in every mode, read in the pd modes only); empty for every
+    /// other patch. Pd's DSP-order model drops exactly these nodes (they are no Pd object), never a user's own
+    /// `sig~ 0`. Every later rewrite clones the patch, so the list reaches the DSP-order walks.
     pub tabosc_scalar_sigs: Vec<usize>,
     /// Cycle 155 (w1-switch, D5): per switched canvas id (the root is 0), the index of the hidden `sig~` that
     /// `lower::switch::lower_switches` made of its `switch~` (libpd / pdlang mode); empty for every other patch.

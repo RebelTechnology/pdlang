@@ -451,8 +451,8 @@ pub(super) enum Signal {
     /// its inlet. Pd's `clip_perform` is `CLIP_DO(f, lo, hi) = f < lo ? lo : f > hi ? hi : f` (`src/d_math.c` 38-39);
     /// libpd's `-ffast-math` build of it computes `lo <= f ? (f < hi ? f : hi) : lo` (`minss` / `minps` under a
     /// `comiss` / `cmpleps` mask), which this lowers to two ordered compares and two selects: the same value for every
-    /// input, a NaN input giving `lo`. While `lo <= hi` it equals the `max(min(f, hi), lo)` nest; above it, an input at
-    /// or over `lo` gives `hi`. A constant `clip~` with `lo <= hi` keeps that nest (`Max` over `Min`).
+    /// input, a NaN input giving `lo`. Every pd-mode `clip~` lowers to it; the `max(min(f, hi), lo)` nest (`Max` over
+    /// `Min`, hvcc mode's) gives `lo` for an input at or over `lo` when `lo > hi`, and may differ for a NaN or a zero.
     PdClip(usize, Box<Signal>, BinRight, BinRight),
     /// hvcc's SignalMath unary objects (cycle 27) — `(memo key, op, input)`.
     /// `abs~` / `exp~` / `q8_sqrt~` are pd2hv one-object abstractions

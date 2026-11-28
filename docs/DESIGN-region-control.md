@@ -427,8 +427,9 @@ region. A bound that takes floats gets a message-driven `sig~` of its own (`expa
 for that bound becomes the marker `@pd clip~ cell`), read at the block start as `clip_perform` reads `x_lo` / `x_hi`,
 and the box becomes `Signal::PdClip`: libpd's `-ffast-math` `clip_perform`, `lo <= f ? (f < hi ? f : hi) : lo`, two
 ordered compares and two selects (the same values as `CLIP_DO`, a NaN input giving `lo`). A constant `clip~` with
-`lo > hi` (and a bare `clip~ 0.25`, `[0.25, 0]`) is `Signal::PdClip` too; a constant one with `lo <= hi` keeps the
-`min~` / `max~` nest and its IR; hvcc mode keeps the nest and every refusal. Rows `harness/testdata/clipctl-cycle282/
+`lo > hi` (and a bare `clip~ 0.25`, `[0.25, 0]`) is `Signal::PdClip` too, and so is a constant one with `lo <= hi`
+(the nest's `minnum` / `maxnum` differ from `clip_perform` for a NaN and a signed zero; rows `harness/testdata/
+simvalue-cycle285/probes/p348*`); hvcc mode keeps the nest and every refusal. Rows `harness/testdata/clipctl-cycle282/
 probes/p334*` (constant, one argument, equal bounds, loadbang floats in either order, a `metro` swap, host floats, a
 constant and a host-set `clip~` in a `block~ 256` region): inf and line-exact in both pd modes; the unit tests against
 a model of `CLIP_DO` are `lower/resolve/pdclip_tests.rs`.

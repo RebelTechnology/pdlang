@@ -1121,24 +1121,27 @@ either zero, and no libm call on any target. hvcc mode keeps hvcc's `fmaxf` / `f
 Call sites in the object of `osc~ 3 -> min~ 0.5 -> max~ -0.5 -> wrap~ -> clip~ -0.3 0.3 -> dac~` (`pdlang -c
 --target=thumbv7em-none-eabihf -mcpu=cortex-m4`, relocations counted):
 
-| mode | fminf / fmaxf / floorf, before | after |
-|---|---|---|
-| hvcc | 14 / 14 / 7 | 14 / 14 / 7 |
-| libpd, pdlang | 6 / 6 / 3 | 3 / 3 / 3 |
+| mode | fminf / fmaxf / floorf, before | `PdMax` / `PdMin` | and `PdClip` for every `clip~` |
+|---|---|---|---|
+| hvcc | 14 / 14 / 7 | 14 / 14 / 7 | 14 / 14 / 7 |
+| libpd, pdlang | 6 / 6 / 3 | 3 / 3 / 3 | 0 / 0 / 3 |
 
-The three left in the pd modes are the `clip~`: a pd-mode `clip~` whose bounds are constants in order is still the
-`min~` / `max~` nest of `Signal::Min` / `Max` (the nest's IR is pinned by
-`resolve/pdclip_tests.rs` `a_constant_clip_with_lo_at_most_hi_keeps_the_min_max_nest`); only bounds out of order or
-set by messages take Pd's `CLIP_DO` (`Signal::PdClip`). With `PdClip` for every pd-mode `clip~` (a measured
-experiment, not in this tree) the object has 0 / 0 / 3.
+The three left by `PdMax` / `PdMin` were the `clip~`: a pd-mode `clip~` whose bounds were constants in order was
+still the `min~` / `max~` nest of `Signal::Min` / `Max`. Every pd-mode `clip~` now lowers to Pd's `CLIP_DO`
+(`Signal::PdClip`, libpd's `clip_perform`: `lo <= f ? (f < hi ? f : hi) : lo`, read off the image's `d_math.o`,
+scalar `comiss` / `minss` and vector `cmpleps` / `minps`), which also gives Pd's value for a NaN (`lo`) and a zero at
+a bound (p348 probes, vanobj-pd); the last column is pdlang `f652cee1` -> the `PdClip` change
+(`-c --target=thumbv7em-none-eabihf -mcpu=cortex-m4`, relocations counted; the 3 `floorf` are the `wrap~`).
+`driver/mcpu_tests.rs` `pd_mode_constant_clip_has_no_libm_call_on_the_m4` pins the M4 asm of a constant `clip~`.
 
 The five library patches' sample loop in pdlang and libpd mode (`harness/loop_census.py --mcpu cortex-m4 --spec
 pdlang --spec libpd --probe ...`, the main files of `harness/plib/main-files.txt`): instructions per sample in the -O2
-IR / pdlang's assembly, and the loop's calls per sample (`calls.tsv`). Before and after this change are identical in
-every column: none of the five has a `max~` or `min~` in its signal path; their `fmaxf` / `fminf` calls are all
-constant `clip~`s (Wavefolder's ten, Kick Drum's `clip~ 50 10000`). The third column is the `PdClip` experiment.
+IR / pdlang's assembly, and the loop's calls per sample (`calls.tsv`). `PdMax` / `PdMin` changed no column: none of
+the five has a `max~` or `min~` in its signal path; their `fmaxf` / `fminf` calls were all constant `clip~`s
+(Wavefolder's ten, Kick Drum's `clip~ 50 10000`). The third column is pdlang `f652cee1` -> the `PdClip` change, both
+release builds (`census_m4.sh` in the evidence); it is the same as the experiment measured before that change.
 
-| Patch | mode | IR / asm, before = after | calls / sample, before = after | with `PdClip` for every `clip~` |
+| Patch | mode | IR / asm, before | calls / sample, before | with `PdClip` for every `clip~` |
 |---|---|---|---|---|
 | Wavefolder | pdlang, libpd | 67 / 99 | fmaxf 7, fminf 10 | 87 / 125, no calls |
 | Kick Drum | pdlang | 156 / 212 | fminf 1 | 158 / 209, no calls |
@@ -1163,7 +1166,7 @@ in double, `PEm::call_vals` and `pdlang_front::expr::pdfold`; neither calls `max
 | Site | mode | what Pd's C does there | switched? |
 |---|---|---|---|
 | `eval.rs` `Signal::Max` / `Min` (`max~`, `min~`) | hvcc | hvcc's `fmaxf` / `fminf` | no: hvcc mode is hvcc's |
-| `eval.rs` `Signal::Max` / `Min` from `resolve.rs` `clip~` | libpd, pdlang (constant bounds in order) | `clip_perform`, a compare and select (libpd: `lo <= f ? (f < hi ? f : hi) : lo`); for a NaN Pd gives `lo`, the nest `hi` | no: outside this change's files (the nest is pinned by a test it does not own); the `PdClip` experiment above |
+| `eval.rs` `Signal::Max` / `Min` from `resolve.rs` `clip~` | libpd, pdlang (constant bounds in order) | `clip_perform`, a compare and select (libpd: `lo <= f ? (f < hi ? f : hi) : lo`); for a NaN Pd gives `lo`, the nest `hi` | yes: `Signal::PdClip` (above) |
 | `resolve.rs` `clip~`, `wrap~` / `tabread~` / `tabread4~` / `ftom~` / `powtodb~` / `rmstodb~` / `vcf~` expansions | hvcc | hvcc's abstractions' `min~` / `max~` | no: the pd modes lower their own kernels |
 | `sigexpr.rs` `eval_sig_expr` / `CEm::ev` (`min`, `max`) | hvcc | hvcc's `fminf` / `fmaxf` | no |
 | `eval.rs` hvcc `vd~` / `delread4~` | hvcc | `libs/pd/vd~.pd`'s `fminf` / `fmaxf` | no (pd mode: `delay.rs` `pd_vd_ir`) |
