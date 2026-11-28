@@ -1462,6 +1462,10 @@ pub fn expand_lop_controls(patch: &Patch) -> Patch {
         if let Some(m) = patch.nesting.get(&lop).cloned() {
             p.nesting.insert(next, m);
         }
+        // The `sig~ 0` is no Pd object: Pd's `lop~` holds the float as its inlet's scalar (`CLASS_MAINSIGNALIN`), so
+        // the `lop~` is a source of Pd's DSP sort at its own place. The pd-mode DSP-order models drop the nodes this
+        // list marks (`codegen` lower/delay.rs, read through `tabosc_scalar_sigs` in pd modes only).
+        p.tabosc_scalar_sigs.push(next);
     }
     p
 }

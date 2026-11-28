@@ -515,6 +515,41 @@ models saw it as an object of that canvas, so its box looked like a box of many 
 none into a kept let) in its binop's canvas. The same fix at the source would be `desugar.rs` taking the next free index
 of the binop's own canvas in the pd modes, as it does for the root (not done here: that file is not this change's).
 
+**A delay line's feedback through `send~` / `receive~`.** Pd's sort has no connection from a `send~` to its `receive~`:
+the `receive~` is a source, and it reads this block's buffer when the sort reaches the `send~` first, the previous
+block's otherwise (`pd_reads`: `ReadKind::Alias` / `Block`). Pd's reader / writer order (`pd_writer_first`) follows from
+the same sort, so a loop `vd~ -> send~`, `receive~ -> ... -> delwrite~` has the reader first when the `send~` runs first
+(the `receive~` and the writer come after it), and the writer first when the `receive~` does. pdlang's per-sample body
+takes an aliased `receive~` as its `send~`'s input of the same sample, so there the `vd~` is evaluated inside its own
+writer's input, before the write, as in a direct feedback loop; the `written` flag of the flat pd order
+(`build_vd_order`) followed the patch's edges only and read one sample older than Pd. `DelayPlan::pd_link_reads`, run by
+`SendRecvPlan::build` once the reads are known, follows each this-block read (an alias, a `PdSum` element of this block)
+as a connection from the writer to the read: a `vd~` that reaches its own `delwrite~` through one is read before the
+write, and a `delread~` that reaches a `delwrite~` through one is loaded before the writes (it was evaluated inside the
+write's input, where it has no value: a compiler panic). A previous-block read is no connection (its value is loaded at
+the sample start). Only the flat pd order changes; hvcc mode and the per-graph order (a delay line in a sub-patch, where
+`hv_delay_seq` already places each pd-mode read by `pd_writer_first`) do not. Not covered: a `vd~` that reaches ANOTHER
+line's `delwrite~` only through an aliased `receive~` keeps the order of the lines' writes in the walk.
+
+**The `sig~ 0` in front of a control-fed `lop~`.** `expand_lop_controls` (control/desugar.rs) puts a message-driven `sig~
+0` in front of a `lop~` whose inlet 0 takes messages only, appended after the last box; Pd's `lop~` holds the float as its
+inlet's scalar (`CLASS_MAINSIGNALIN`), so the `lop~` is a source of the sort at its own place. The rewrite records the
+`sig~` in `Patch::tabosc_scalar_sigs` (the list of inserted nodes the DSP-order models drop, read in the pd modes only),
+as `tabosc4~`'s scalar `sig~` is; counted as a Pd object created last, it sorted a `lop~ -> vd~` chain as if created last
+(the reader first where Pd runs the writer first).
+
+Measured (`harness/plibpd.py` via `ci/gate.sh plibpd`, both pd modes; the loop's
+`.10km/evidence/cycle312-worker3-uj0mxqfy/plibpd/`): the p349 rows of `harness/testdata/delreadtime-cycle286` are inf and
+line-exact vs libpd in both modes (before: the reader-first loops 22.84-35.94 dB, the `delread~` loop a compiler panic,
+p349l 7.30 dB; the writer-first loops and p349m inf); the OWL library row TralfamadorianDelay (four lines, each closed
+through `send~ FB-xx` / `receive~ FB-xx`) rises from -2.61 dB to 165.38 dB in both modes, not inf: from frame 5250 the
+renders differ by one f32 ulp (1.46e-11 at 1.6e-4, `plibpd.py --first-diff`), no longer by a sample's lag; its
+libpd-mode host-send stamps still differ, a separate cause in `queue_gen.rs`. A loop with a `*~` gain and a delay below 2 samples (`vd~`'s 1.00001
+clamp, an inexact interpolation) is 388.73 dB, not inf, with the `send~` / `receive~` pair as with a direct edge.
+The `--all` irdiffs vs the base (release builds): hvcc mode identical; in both pd modes only the new rows and the four
+comparisons of `hpsig-cycle97` hp97k_lop_vd_host (a host-fed `lop~ 20 -> vd~` created before its `delwrite~`) differ,
+that row rising from 64.58 dB vs libpd to inf (libpd mode) and 164.19 dB (pdlang mode, `vd-float` on its gliding delay).
+
 **Measured** (release build; the loop's `.10km/evidence/cycle288-worker1-eewurg7l/`):
 - probes `harness/testdata/delreadtime-cycle286/probes/` p304 (10 rows, refusals 1-3 and 5) and p305 (9 rows, box
   outlet ranks: writer on outlet 0 / 1, ties in x, nested boxes, three outlets, five boxes of three, a control outlet,
