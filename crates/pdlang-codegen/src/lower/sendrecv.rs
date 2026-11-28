@@ -300,7 +300,8 @@ impl SendRecvPlan {
                 ReadKind::Mix(e) | ReadKind::PdSum(e) => {
                     out.extend(e.iter().filter(|(_, d)| !*d).map(|(s, _)| (*s, *r)))
                 }
-                ReadKind::Delayed(_) | ReadKind::Block(_) | ReadKind::Zero | ReadKind::Error(_) => {}
+                ReadKind::Delayed(_) | ReadKind::Block(_) | ReadKind::Zero | ReadKind::Error(_) => {
+                }
             }
         }
         out.sort_unstable();

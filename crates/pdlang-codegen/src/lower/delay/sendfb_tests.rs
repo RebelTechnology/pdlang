@@ -27,7 +27,11 @@ fn build(p: &Patch) -> Result<(), String> {
 fn loop_patch(reader: &str, rfirst: bool) -> String {
     let vd = reader.starts_with("vd~");
     let mut boxes: Vec<String> = Vec::new();
-    let src = if vd { "sig~ 0".to_string() } else { reader.to_string() };
+    let src = if vd {
+        "sig~ 0".to_string()
+    } else {
+        reader.to_string()
+    };
     if !rfirst {
         boxes.push(src.clone());
     }
@@ -46,7 +50,8 @@ fn loop_patch(reader: &str, rfirst: bool) -> String {
     for (i, b) in boxes.iter().enumerate() {
         s.push_str(&format!("#X obj 20 {} {};\n", 20 + 30 * i, b));
     }
-    let mut wire = |a: usize, b: usize, i: usize| s.push_str(&format!("#X connect {} 0 {} {};\n", a, b, i));
+    let mut wire =
+        |a: usize, b: usize, i: usize| s.push_str(&format!("#X connect {} 0 {} {};\n", a, b, i));
     if vd {
         wire(at("sig~"), r, 0);
     }
@@ -68,13 +73,31 @@ fn a_vd_in_its_send_loop_is_read_before_the_write() {
             // Pd: reader first iff `rfirst`; pdlang reads before the write only through the this-block receive
             assert_eq!(pd.writer_first, !rfirst, "{:?} rfirst={}", mode, rfirst);
             assert_eq!(pd.written, !rfirst, "{:?} rfirst={}", mode, rfirst);
-            let recv = p.nodes.iter().find(|n| n.name == "receive~").expect("receive~").index;
-            let send = p.nodes.iter().find(|n| n.name == "send~").expect("send~").index;
+            let recv = p
+                .nodes
+                .iter()
+                .find(|n| n.name == "receive~")
+                .expect("receive~")
+                .index;
+            let send = p
+                .nodes
+                .iter()
+                .find(|n| n.name == "send~")
+                .expect("send~")
+                .index;
             let kind = plan.reads.get(&recv).expect("a read");
             if rfirst {
-                assert!(matches!(kind, ReadKind::Alias(s) if *s == send), "{:?}", kind);
+                assert!(
+                    matches!(kind, ReadKind::Alias(s) if *s == send),
+                    "{:?}",
+                    kind
+                );
             } else {
-                assert!(matches!(kind, ReadKind::Block(s) if *s == send), "{:?}", kind);
+                assert!(
+                    matches!(kind, ReadKind::Block(s) if *s == send),
+                    "{:?}",
+                    kind
+                );
             }
             build(&p).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
         }
@@ -128,13 +151,30 @@ fn lop_patch(lop_first: bool) -> String {
 fn the_sig_in_front_of_a_control_fed_lop_is_no_pd_object() {
     for mode in PD_MODES {
         for lop_first in [true, false] {
-            let p = pdlang_control::control::expand_lop_controls(&loaded(&lop_patch(lop_first), mode));
-            let sig = p.nodes.iter().find(|n| n.name == "sig~").expect("the inserted sig~").index;
+            let p =
+                pdlang_control::control::expand_lop_controls(&loaded(&lop_patch(lop_first), mode));
+            let sig = p
+                .nodes
+                .iter()
+                .find(|n| n.name == "sig~")
+                .expect("the inserted sig~")
+                .index;
             assert_eq!(p.tabosc_scalar_sigs, vec![sig], "{:?}", mode);
-            let w = p.nodes.iter().find(|n| n.name == "delwrite~").expect("delwrite~").index;
+            let w = p
+                .nodes
+                .iter()
+                .find(|n| n.name == "delwrite~")
+                .expect("delwrite~")
+                .index;
             let r = p.nodes.iter().find(|n| n.name == "vd~").expect("vd~").index;
             // Pd: the lop~ is a source at its own place, so the line created after it is sorted first
-            assert_eq!(pd_writer_first(&p, w, r), Ok(lop_first), "{:?} lop_first={}", mode, lop_first);
+            assert_eq!(
+                pd_writer_first(&p, w, r),
+                Ok(lop_first),
+                "{:?} lop_first={}",
+                mode,
+                lop_first
+            );
         }
     }
 }
