@@ -95,10 +95,15 @@ fn corpus_paths() -> Vec<std::path::PathBuf> {
         }
     }
     // corpus.txt holds no `switch~`, `tabosc4~`, cyclone binop, user `[r __hv_init]` or warned patch: + the probe
-    // dirs of the cycles that built them (every .pd below each, sorted).
-    for dir in CARRIER_DIRS {
+    // dirs of the cycles that built them (every .pd below each whose file name starts with the dir's prefix, sorted).
+    for (dir, prefix) in CARRIER_DIRS {
         let mut v = Vec::new();
         walk_pd_files(&root.join(dir), &mut v);
+        v.retain(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with(prefix))
+        });
         v.sort();
         for p in v {
             if !out.contains(&p) {
@@ -109,13 +114,14 @@ fn corpus_paths() -> Vec<std::path::PathBuf> {
     out
 }
 
-const CARRIER_DIRS: &[&str] = &[
-    "harness/testdata/switch-cycle155/probes",
-    "harness/testdata/tabosc-cycle148/probes",
-    "harness/testdata/init-cycle85/ctl",
-    "harness/testdata/binop-cycle92/probes",
-    "harness/testdata/cycbit-cycle91/probes",
-    "harness/testdata/judge-probes-cycle82/probes",
+/// (dir, file-name prefix): the `tabosc4~` patches are the compliance suite's p148 rows.
+const CARRIER_DIRS: &[(&str, &str)] = &[
+    ("harness/testdata/switch-cycle155/probes", ""),
+    ("tests/patches", "p148"),
+    ("harness/testdata/init-cycle85/ctl", ""),
+    ("harness/testdata/binop-cycle92/probes", ""),
+    ("harness/testdata/cycbit-cycle91/probes", ""),
+    ("harness/testdata/judge-probes-cycle82/probes", ""),
 ];
 
 fn walk_pd_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {

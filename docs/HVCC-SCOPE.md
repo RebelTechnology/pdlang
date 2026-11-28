@@ -54,7 +54,7 @@ K = methods hvcc does not skip).
 
 Of the 206 lowered rows, 205 lower plainly (`noise~` and `random` with the default seeds) and `log` only on the
 run-time queue route. `tabplay~` lowers as Pd's class, an hvcc-mode vanilla row (D124, `docs/DESIGN-compat.md`):
-judged against libpd in `tabsig-pd`, not against hvcc. Cycle 164 (w1-hvtabread, D7 step 3) lowered `tabread~` and `tabread4~` (hvcc's own libs/pd graphs,
+judged against libpd in the compliance test suite (`tests/cases/tabsig.mk`), not against hvcc. Cycle 164 (w1-hvtabread, D7 step 3) lowered `tabread~` and `tabread4~` (hvcc's own libs/pd graphs,
 `lower/resolve.rs` `resolve_hv_tabread`; gated vs hvcc in `tabsig-hv`). Cycle 165 (w1-hvtabwrite, D7 step 3) lowered
 `tabwrite~` (libs/pd/tabwrite~.pd's control part on the run-time queue, `QSim::send_hv_tabw`, and
 `__tabwrite_stoppable~f` in the signal loop, `lower/eval/tabsig.rs` `hv_tabw_sample`; the two readers read the table it
@@ -132,8 +132,8 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    than 2 points, a signal into the phase inlet are refused, each with its cause). `tabplay~` is done as an
    hvcc-mode vanilla row (D124): hvcc mode reuses the pd modes' lowering (`q_tabplay_target`, `pd_tabplay`) over hvcc's
    own table rules, with a message into inlet 0 (`bang`, a float onset, `stop`) on the hvcc run-time queue plan
-   (`hv_tabw_queue_plan`) and its done outlet a control outlet as in Pd; it is judged against libpd in `tabsig-pd`
-   (12 rows, >= 90 dB), and its measured difference from hvcc and the six `p149` / `p150` rows hvcc mode does not pass
+   (`hv_tabw_queue_plan`) and its done outlet a control outlet as in Pd; it is judged against libpd in the compliance test
+   suite (`tests/cases/tabsig.mk`, 12 rows, bit-identical but one at 133.36 dB), and its measured difference from hvcc and the six `p149` / `p150` rows hvcc mode does not pass
    are listed in `docs/DESIGN-compat.md`. B-OP7's `tabwrite~`
    loopers: the plib report in 35ea9b65:harness/evidence/hvtabwrite-cycle165/RESULTS.md section 4.
 2. **The OWL library's host-input couplings** (B-OP7: MIDI couplings, host parameters beside a signal edge),

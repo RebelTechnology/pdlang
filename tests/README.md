@@ -37,6 +37,15 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   print), with those abstractions beside it; the file in `patches/` stays verbatim. `host.c` runs a compiled patch; `oracle/libpd_render.c` renders the goldens. Both
   render `FRAMES` (48128, about 1 s at 48 kHz) stereo frames and feed an `adc~` the same two input channels,
   `input.h` (4096 deterministic frames, then silence), so a patch reading `adc~` compares exactly.
+- Host events: a patch's optional `patches/<patch>.events` holds one event per line, `<frame> float <receive>
+  <value>` or `<frame> bang <receive>`, the frame a multiple of 64, the lines in order of frame (`events.h`;
+  `make validate` checks the form). Both renderers send each event before the 64-frame block (Pd's tick) that starts
+  at its frame, events of one frame in file order: the oracle with `libpd_float` / `libpd_bang`, `host.c` with
+  `pdlang_send_message(ctx, hash, 0, ...)`, the hash found by the name through `pdlang_param_info`. Such a patch is
+  compiled with `--host-receive-all`, so its plain receives take the events; a name the build does not expose (or
+  no object of the patch binds, on Pd's side) fails the render with a message naming it. The file is a prerequisite
+  of the patch's golden and of its rows' outputs. The `tabsig.mk` rows use it for the OWL channel names
+  (`Channel-Push`, `Channel-A`, `Channel-B`); `pevents_rprint` tests it.
 
 `ci/run.sh tests` (`bash ci/gate.sh tests`), a leg of the full gate, runs `validate check` with the gate's pdlang,
 building in `$SCRATCH_DIR`.

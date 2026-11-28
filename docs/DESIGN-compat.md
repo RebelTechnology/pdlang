@@ -42,8 +42,9 @@ message-driven `tabplay~` the queue is delivered a tick at a time, as Pd runs it
 applied at the tick's first sample (`emit_queue_delivery`, `tabplay_apply`), and the done bang is sent at the first sample
 of the tick after the play ends (`build_pd_tabpdone_kernel`). A patch without a queue-driven `tabplay~` is unchanged.
 
-Measured against libpd (`harness/plibpd.py --mode hvcc`, the `tabsig-pd` leg): 12 rows, all audible, inf dB except
-`p149g_host` (hvcc's `tabwrite~` writing the table `tabplay~` reads, 133.36 dB), the five `p150` print traces line-exact.
+Measured against libpd (the `-hvcc` rows of `tests/cases/tabsig.mk`, judged against the libpd golden): 12 rows, all
+audible, bit-identical except `p149g_host` (hvcc's `tabwrite~` writing the table `tabplay~` reads, 133.36 dB, its
+`tests/deviations.tsv` line), every print trace line-exact.
 
 Difference from hvcc (`ci/probe.sh`, dB of pdlang's hvcc mode against hvcc native and against hvcc under emcc: the same on
 both; the number of differing samples of 48128 in parentheses): hvcc starts a play at the message's own sample and fires its
@@ -59,7 +60,7 @@ done bang inside `process()`; Pd, and so hvcc mode, at the 64-sample tick start.
 | `p149g_host` | inf | `p149h_two` | 2.03 (53136) |
 
 The six probe rows of `p149` / `p150` that hvcc mode does not pass against libpd, none for a `tabplay~` cause (the
-`tabsig-pd` leg skips them: `TABPLAY_HV_SKIP` in `ci/run.sh`):
+suite has no `-hvcc` row for them, `tests/cases/tabsig.mk`):
 
 * `p149f_default`: hvcc's size-less `table` has 0 points, Pd's has 100; hvcc mode refuses a zero-length table.
 * `p150f_written`: the table is written from `osc~ 1234`, whose hvcc kernel is not Pd's (66.43 dB vs libpd).
