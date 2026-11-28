@@ -1079,3 +1079,69 @@ it may alias every other ctx cell. An experiment giving that ring a scope of its
 pdlang-mode loop's stores from 17 to 8, but the loads rise from 58 to 79 (register spills) and the instructions from 383
 to 386: no static gain on the M7. The renders and traces of tabsig-pd, vanobj-pd, plibpd-gate and fmpd-gate are byte
 for byte the base's. A CPU % needs the operator's pedal run (D7).
+
+## 16. max~ / min~ in the pd modes on the Cortex-M4 (static, pdlang `9f4b25a5` -> this change, `-mcpu=cortex-m4`)
+
+FPv4-SP has no min / max instruction, so every `llvm.maxnum.f32` / `llvm.minnum.f32` is a call to newlib's `fmaxf` /
+`fminf` on the M4F (each with two `__fpclassifyf` NaN tests); the M7's FPv5 has `vmaxnm` / `vminnm`. Pd's own
+`max~` / `min~` kernels are a compare and a select (`src/d_arithmetic.c` `max_perf8` / `scalarmax_perf8` `f > g ? f :
+g`, `min_perf8` / `scalarmin_perf8` `f < g ? f : g`), and libpd's `-ffast-math` `d_arithmetic.o` orders each as one
+`maxps` / `minps` (`maxss` / `minss`): two signals give `r > l ? r : l` (`r < l ? r : l`; inlet 0's value on a tie or
+a NaN), a scalar right operand (the creation argument, or nothing on the inlet) gives `l > k ? l : k` (`l < k ? l :
+k`; the scalar's). In libpd and pdlang mode `max~` / `min~` now lower to that `fcmp` and `select`
+(`Signal::PdMax` / `PdMin`): Pd's value for a NaN and a signed zero, where `maxnum` gives the non-NaN operand and
+either zero, and no libm call on any target. hvcc mode keeps hvcc's `fmaxf` / `fminf`. The p346 probes
+(`harness/testdata/simvalue-cycle285/probes/`, vanobj-pd) pin the values against libpd.
+
+Call sites in the object of `osc~ 3 -> min~ 0.5 -> max~ -0.5 -> wrap~ -> clip~ -0.3 0.3 -> dac~` (`pdlang -c
+--target=thumbv7em-none-eabihf -mcpu=cortex-m4`, relocations counted):
+
+| mode | fminf / fmaxf / floorf, before | after |
+|---|---|---|
+| hvcc | 14 / 14 / 7 | 14 / 14 / 7 |
+| libpd, pdlang | 6 / 6 / 3 | 3 / 3 / 3 |
+
+The three left in the pd modes are the `clip~`: a pd-mode `clip~` whose bounds are constants in order is still the
+`min~` / `max~` nest of `Signal::Min` / `Max` (the nest's IR is pinned by
+`resolve/pdclip_tests.rs` `a_constant_clip_with_lo_at_most_hi_keeps_the_min_max_nest`); only bounds out of order or
+set by messages take Pd's `CLIP_DO` (`Signal::PdClip`). With `PdClip` for every pd-mode `clip~` (a measured
+experiment, not in this tree) the object has 0 / 0 / 3.
+
+The five library patches' sample loop in pdlang and libpd mode (`harness/loop_census.py --mcpu cortex-m4 --spec
+pdlang --spec libpd --probe ...`, the main files of `harness/plib/main-files.txt`): instructions per sample in the -O2
+IR / pdlang's assembly, and the loop's calls per sample (`calls.tsv`). Before and after this change are identical in
+every column: none of the five has a `max~` or `min~` in its signal path; their `fmaxf` / `fminf` calls are all
+constant `clip~`s (Wavefolder's ten, Kick Drum's `clip~ 50 10000`). The third column is the `PdClip` experiment.
+
+| Patch | mode | IR / asm, before = after | calls / sample, before = after | with `PdClip` for every `clip~` |
+|---|---|---|---|---|
+| Wavefolder | pdlang, libpd | 67 / 99 | fmaxf 7, fminf 10 | 87 / 125, no calls |
+| Kick Drum | pdlang | 156 / 212 | fminf 1 | 158 / 209, no calls |
+| Kick Drum | libpd | 156 / 215 | fminf 1 | 158 / 226, no calls |
+| Flanjoe | pdlang | 315 / 488 | none | unchanged |
+| Flanjoe | libpd | 325 / 570 | `__aeabi_f2d` 8, `dmul` 6, `dadd` 4, `dsub` 2, `d2f` 2 | unchanged |
+| PD Phaser | pdlang | 251 / 340 | floorf 1 | unchanged |
+| PD Phaser | libpd | 261 / 433 | floorf 1, the same double helpers as Flanjoe | unchanged |
+| LICH Margot Chorus | pdlang | 561 / 871 | none | 565 / 871 |
+| LICH Margot Chorus | libpd | 581 / 1010 | `__aeabi_f2d` 16, `dmul` 12, `dadd` 8, `dsub` 4, `d2f` 4 | 585 / 1010 |
+
+Margot Chorus's asm loop is `map=mismatch` (llc's loop list differs from pdlang's; its asm column counts llc's loop).
+A static count weighs a 2-instruction `vcmp` / select and a `bl fminf` (a call, two classifications and a return)
+alike, so Wavefolder's 99 -> 125 trades 17 calls for 26 inline instructions. The per-sample `floorf` of PD Phaser
+and libpd mode's soft-double helpers (FPv4-SP has no double: a libpd-mode kernel that computes in double, as Pd's
+does, calls `__aeabi_d*`) are the remaining libcalls of these loops. The device cycles are the operator's (D16).
+
+Every other `llvm.maxnum.f32` / `llvm.minnum.f32` site (the pd-mode `expr~` `min` / `max` already lower to libpd's
+fast-math vector order, `sigexpr.rs` `VEm::ev`, and the pd-mode control `expr` to `x > y ? x : y` / `x > y ? y : x`
+in double, `PEm::call_vals` and `pdlang_front::expr::pdfold`; neither calls `maxnum`):
+
+| Site | mode | what Pd's C does there | switched? |
+|---|---|---|---|
+| `eval.rs` `Signal::Max` / `Min` (`max~`, `min~`) | hvcc | hvcc's `fmaxf` / `fminf` | no: hvcc mode is hvcc's |
+| `eval.rs` `Signal::Max` / `Min` from `resolve.rs` `clip~` | libpd, pdlang (constant bounds in order) | `clip_perform`, a compare and select (libpd: `lo <= f ? (f < hi ? f : hi) : lo`); for a NaN Pd gives `lo`, the nest `hi` | no: outside this change's files (the nest is pinned by a test it does not own); the `PdClip` experiment above |
+| `resolve.rs` `clip~`, `wrap~` / `tabread~` / `tabread4~` / `ftom~` / `powtodb~` / `rmstodb~` / `vcf~` expansions | hvcc | hvcc's abstractions' `min~` / `max~` | no: the pd modes lower their own kernels |
+| `sigexpr.rs` `eval_sig_expr` / `CEm::ev` (`min`, `max`) | hvcc | hvcc's `fminf` / `fmaxf` | no |
+| `eval.rs` hvcc `vd~` / `delread4~` | hvcc | `libs/pd/vd~.pd`'s `fminf` / `fmaxf` | no (pd mode: `delay.rs` `pd_vd_ir`) |
+| `filters.rs` `bp_coeffs_ir`, `build.rs` `bgm_filt_hv` / `bgm_delay_lines` | hvcc | hvcc's `max` / `min` | no |
+| `queue_gen.rs` `bin` `B::Max` / `Min` | hvcc | hvcc's control `max` / `min` | no (pd mode: `PdMax` / `PdMin`, `f > k ? f : k`) |
+| `delay.rs` `pd_head_ms_ir`; `queue_gen.rs` the `del` / `pipe` ms clamps and `ms_samples`; `queue_init.rs` `build_queue_send` | libpd, pdlang | control-rate clamps of a delay time (`if (f < 0) f = 0` and int clamps), once per message or tick | no: no per-sample cost, and a NaN delay time is not a case Pd defines (its int conversion is undefined) |

@@ -247,6 +247,36 @@ pub(super) fn eval_node<'ctx>(
             };
             build_fp_binop_intrinsic(module, builder, f32t, "llvm.minnum.f32", l, r, "min")
         }
+        Signal::PdMax(_, left, right) | Signal::PdMin(_, left, right) => {
+            // libpd's `max~` / `min~` (`Signal::PdMax`): one ordered compare and a select, its operands ordered as
+            // libpd's `-ffast-math` `maxps` / `minps`: two signals `r > l ? r : l` (`r < l` for min~), a scalar right
+            // operand `l > k ? l : k`. No fast-math flag (C2), no libm call.
+            let is_max = matches!(sig, Signal::PdMax(..));
+            let l = eval_node(
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
+            );
+            let (a, b) = match right {
+                BinRight::Scalar(s) => (l, f32t.const_float(*s)),
+                BinRight::Signal(rs) => (
+                    eval_node(
+                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt,
+                        cache,
+                    ),
+                    l,
+                ),
+            };
+            use inkwell::FloatPredicate as P;
+            let (pred, name) = if is_max {
+                (P::OGT, "pdmax")
+            } else {
+                (P::OLT, "pdmin")
+            };
+            let c = builder.build_float_compare(pred, a, b, name).unwrap();
+            builder
+                .build_select(c, a, b, name)
+                .unwrap()
+                .into_float_value()
+        }
         Signal::Pow(_, left, right) => {
             // Cycle 99 (w1-pow): `pow~` = hvcc's `__hv_pow_f` HV_SIMD_NONE `*bOut = hv_pow_f(bIn0, bIn1)` = `powf(base,
             // exponent)` (HvMath.h, HvUtils.h:258), no guard on either operand: a negative base with a fractional exponent

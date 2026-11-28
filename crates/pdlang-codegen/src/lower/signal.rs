@@ -308,6 +308,17 @@ pub(super) enum Signal {
     /// → `hv_min_f` → `fminf`, `HV_SIMD_NONE`), non-NaN-propagating, NOT an
     /// `fcmp olt + select`. Commutative, 0 fast-math, no new kernel.
     Min(usize, Box<Signal>, BinRight),
+    /// libpd / pdlang mode: a vanilla `max~` — `(node index, left signal = inlet 0, right operand)`, the operand shape
+    /// of [`Signal::Max`]. Pd's kernels are a compare and a select (`src/d_arithmetic.c` `max_perf8` / `scalarmax_perf8`:
+    /// `f > g ? f : g`), and libpd's `-ffast-math` build orders each as one `maxps` / `maxss`, read off its object
+    /// (`d_arithmetic.o`): two signals give `r > l ? r : l` (inlet 0's value on a tie or a NaN on either side), a
+    /// scalar right operand (the creation argument, or nothing on the inlet) `l > k ? l : k` (the scalar's). Lowered to
+    /// that `fcmp ogt` and `select`: Pd's value for a NaN and a signed zero, with no libm call on any target (the M4F
+    /// has no min / max instruction, so `llvm.maxnum.f32` is newlib's `fmaxf` there). No fast-math flag (C2).
+    PdMax(usize, Box<Signal>, BinRight),
+    /// libpd / pdlang mode: a vanilla `min~`, as [`Signal::PdMax`] with `fcmp olt` (`min_perf8` / `scalarmin_perf8`):
+    /// two signals `r < l ? r : l`, a scalar right operand `l < k ? l : k`.
+    PdMin(usize, Box<Signal>, BinRight),
     /// Cycle 99 (w1-pow, B-OP7; quotes `35ea9b65:harness/evidence/pow-cycle99/hvcc_quotes99.txt` PW01-PW18): a `pow~` node.
     /// `(source node index, left signal = the base, right operand = the exponent)`: the same operand shape as `Max` / `Min`
     /// (left inlet 0 a signal; right a scalar `pow~ <k>` argument or a signal on inlet 1). pd2hv's `pow~` is heavy `pow`
@@ -920,6 +931,8 @@ impl Signal {
             | Signal::Div(_, l, r)
             | Signal::Max(_, l, r)
             | Signal::Min(_, l, r)
+            | Signal::PdMax(_, l, r)
+            | Signal::PdMin(_, l, r)
             | Signal::Pow(_, l, r)
             | Signal::LogBin(_, l, r, _)
             | Signal::PdPow(_, l, r)
@@ -988,6 +1001,8 @@ impl Signal {
             Signal::Div(ni, _, _) => *ni,
             Signal::Max(ni, _, _) => *ni,
             Signal::Min(ni, _, _) => *ni,
+            Signal::PdMax(ni, _, _) => *ni,
+            Signal::PdMin(ni, _, _) => *ni,
             Signal::Pow(ni, _, _) => *ni,
             Signal::LogBin(ni, _, _, _) => *ni,
             Signal::PdPow(ni, _, _) => *ni,

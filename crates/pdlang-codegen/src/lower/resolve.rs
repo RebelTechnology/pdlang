@@ -1091,8 +1091,8 @@ fn resolve_binop(
         "max~" => {
             // `max~` is a comparison-min/max binop — the SAME operand shape as
             // `*~`/`+~` (left inlet 0 a signal; right a scalar `max~ <k>` arg or a
-            // second signal on inlet 1), differing ONLY in how it lowers: a call
-            // to `llvm.maxnum.f32` (= hvcc's `fmaxf`), emitted in eval_node.
+            // second signal on inlet 1), differing ONLY in how it lowers: in hvcc
+            // mode a call to `llvm.maxnum.f32` (= hvcc's `fmaxf`), emitted in eval_node.
             let left = resolve_signal(
                 patch,
                 src.index,
@@ -1111,11 +1111,16 @@ fn resolve_binop(
                 noises_order,
                 srp,
             )?;
+            // The pd modes: libpd's own compare-and-select (`Signal::PdMax`), not hvcc's `fmaxf`.
+            if patch.compat.follows_pd() {
+                return Ok(Signal::PdMax(src.index, Box::new(left), right));
+            }
             Ok(Signal::Max(src.index, Box::new(left), right))
         }
         "min~" => {
             // `min~` is the sibling comparison-min/max binop. Same operand shape;
-            // lowered to a call to `llvm.minnum.f32` (= hvcc's `fminf`).
+            // lowered to a call to `llvm.minnum.f32` (= hvcc's `fminf`) in hvcc mode, to libpd's compare-and-select
+            // (`Signal::PdMin`) in the pd modes.
             let left = resolve_signal(
                 patch,
                 src.index,
@@ -1134,6 +1139,9 @@ fn resolve_binop(
                 noises_order,
                 srp,
             )?;
+            if patch.compat.follows_pd() {
+                return Ok(Signal::PdMin(src.index, Box::new(left), right));
+            }
             Ok(Signal::Min(src.index, Box::new(left), right))
         }
         "pow~" => {
