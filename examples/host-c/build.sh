@@ -12,6 +12,8 @@
 # -fmath=host import, are compiled (not linked) in both languages too: a definition that does not match pdlang.h
 # stops the build. So is pdlang_soundfile.c, the reference pdlang_host_load a host links when its object reads a
 # sound file at load (a [soundfiler read] it does not embed; tone.pd reads none, so the host here does not link it).
+# Its chunk-walk test sf_chunk_test.c is built and run natively and on wasm32 (under $WASMTIME, when it is set; a
+# 32-bit size_t), where a failing case stops the build.
 #
 # Environment:
 #   PDLANG     the driver (default: pdlang on PATH)
@@ -63,6 +65,9 @@ native)
   "${CXX:-c++}" -O2 $warn -I"$dir" -I"$inc" -o "$dir/host-cxx" -x c++ "$here/main.c" -x none "$dir/tone.o" -lm
   check "${CC:-cc}"
   check "${CXX:-c++}" -x c++
+  # shellcheck disable=SC2086
+  "${CC:-cc}" -O2 $warn -I"$inc" -o "$dir/sf_chunk_test" "$here/sf_chunk_test.c" "$here/pdlang_soundfile.c"
+  "$dir/sf_chunk_test"
   ;;
 wasm32)
   wasi_sdk=${WASI_SDK:-/opt/wasi-sdk}
@@ -77,6 +82,10 @@ wasm32)
   check "$wasi_sdk/bin/clang" $wasi
   # shellcheck disable=SC2086
   check "$wasi_sdk/bin/clang++" $wasi -x c++
+  # shellcheck disable=SC2086
+  "$wasi_sdk/bin/clang" $wasi -O2 $warn -I"$inc" -o "$dir/sf_chunk_test.wasm" "$here/sf_chunk_test.c" \
+    "$here/pdlang_soundfile.c"
+  if [ -n "${WASMTIME:-}" ]; then "$WASMTIME" "$dir/sf_chunk_test.wasm"; fi
   ;;
 arm)
   gcc=arm-none-eabi-gcc

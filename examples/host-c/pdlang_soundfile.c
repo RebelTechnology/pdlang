@@ -85,6 +85,8 @@ static const char *sf_wave(const uint8_t *b, size_t n, sf_format *f) {
       f->byte_limit = size + (size & 1u);
       return NULL;
     }
+    /* A chunk past the end has no next chunk (and at + 8 + size could wrap a 32-bit size_t). */
+    if (size > n - at - 8) return SF_UNKNOWN;
     size_t next = at + 8 + size;
     at = next + (next & 1u);
   }
@@ -156,6 +158,8 @@ static const char *sf_aiff(const uint8_t *b, size_t n, sf_format *f) {
     } else if (!memcmp(id, "CSND", 4)) {
       return SF_SAMPLEFMT;
     }
+    /* As in sf_wave: a chunk past the end has no next chunk. */
+    if (size > n - at - 8) return SF_UNKNOWN;
     size_t next = at + 8 + size;
     at = next + (next & 1u);
   }
