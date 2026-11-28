@@ -35,13 +35,24 @@ const PHASE: &str = "#N canvas 0 0 400 300 10;\n#X obj 10 10 loadbang;\n#X obj 1
      #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n\
      #X connect 6 0 1 1;\n#X connect 6 0 7 0;\n#X connect 7 0 2 1;\n";
 
+/// The pipe `origin`'s hvcc-mode pool: hvcc's own 8 slots that drop when full (`QDelay::silent_cap`), the pool hvcc
+/// mode gives a delay no rule bounds by 8.
+fn hvcc_capped(pd: &str, origin: usize) {
+    let q = build(pd, CompatMode::Hvcc).unwrap_or_else(|e| panic!("hvcc caps: {}", e));
+    let d = q
+        .delays
+        .iter()
+        .find(|d| d.origin == origin)
+        .expect("the pipe");
+    assert_eq!((d.silent_cap.as_deref(), d.slots), (Some("pipe"), 8));
+}
+
 /// A pipe 95 behind a metro 10 holds 10 messages in Pd: pd modes size its pool to the proven bound (above 8), hvcc
-/// mode keeps hvcc's 8-slot refusal (C3).
+/// mode keeps hvcc's 8 slots (C3).
 #[test]
 fn pd_modes_size_a_pool_above_eight() {
     let pd = metro_pipe("10", "95");
-    let e = build(&pd, CompatMode::Hvcc).expect_err("hvcc refuses");
-    assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
+    hvcc_capped(&pd, 2);
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         let q = build(&pd, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
         let d = q
@@ -102,8 +113,8 @@ fn phase_split_bounds_fm2_shape() {
     }
 }
 
-/// No finite bound within the cap: hvcc mode keeps hvcc's refusal; pd modes give the delay the capped pool
-/// (`delay-pool-cap`, sprayloops_cycle287_tests.rs) and never the hvcc text.
+/// No finite bound within the cap: hvcc mode keeps hvcc's 8 slots; pd modes give the delay the capped pool of their
+/// cap (`delay-pool-cap`, sprayloops_cycle287_tests.rs).
 #[test]
 fn no_bound_is_capped_in_pd_modes() {
     // a pipe delay that grows without bound (a counter of the 1 ms metro's ticks) behind that metro
@@ -114,8 +125,7 @@ fn no_bound_is_capped_in_pd_modes() {
     // 1001 messages pending in the window of a pipe 1000 behind a metro 1: above the cap
     let wide = metro_pipe("1", "1000");
     for pd in [host.to_string(), wide] {
-        let e = build(&pd, CompatMode::Hvcc).expect_err("hvcc refuses");
-        assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
+        hvcc_capped(&pd, 2);
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             let q = build(&pd, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
             let d = q

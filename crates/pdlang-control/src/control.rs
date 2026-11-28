@@ -283,7 +283,9 @@ use t4::*;
 mod pipebound;
 pub use pipebound::delay_slot_base;
 pub(in crate::control) use pipebound::pd_windows;
-pub(crate) use pipebound::{delay_slot_count, pd_delay_slots_max, pend_walk_cap_pd};
+pub(crate) use pipebound::{
+    delay_slot_count, pd_delay_slots_max, pend_walk_cap_pd, queue_pd_slots_refusal,
+};
 pub use pipebound::{with_max_pending_messages, PD_DELAY_SLOTS_FLAG_MAX, PD_DELAY_SLOTS_MAX};
 pub(crate) mod build_queue;
 #[cfg(test)]

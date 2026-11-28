@@ -42,6 +42,12 @@ const ENV_PIPES: &str = "#N canvas 0 0 400 300 10;\n#X obj 10 10 osc~ 3;\n#X obj
                          #X obj 10 130 print a;\n#X obj 90 130 print b;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
                          #X connect 2 0 3 0;\n#X connect 2 0 4 0;\n#X connect 3 0 5 0;\n#X connect 4 0 6 0;\n";
 
+/// An unbounded pipe (metro 1 -> pipe 100, node 2) that a host-fed `flush` (`r fl`) also reaches.
+const FLUSHED_PIPE: &str = "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro 1;\n\
+                            #X obj 10 70 pipe 100;\n#X obj 10 100 print p;\n#X obj 120 10 r fl;\n\
+                            #X msg 120 40 flush;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+                            #X connect 4 0 5 0;\n#X connect 5 0 2 0;\n";
+
 /// The warnings as the lines the `render-emit-*` commands print.
 fn lines(w: &[Warning]) -> Vec<String> {
     w.iter().map(Warning::line).collect()
@@ -52,6 +58,16 @@ fn warning(node: usize) -> String {
     format!(
         "pdlang: warning: control: `pipe` (node {}): no rule bounds its pending messages, so it keeps at most 256 \
          (a schedule into a full pool is dropped and posts `pipe: pending capacity 256 full: message dropped` once)",
+        node
+    )
+}
+
+/// The hvcc-mode warning of a `pipe` given hvcc's 8-slot pool.
+fn hvcc_warning(node: usize) -> String {
+    format!(
+        "pdlang: warning: control: `pipe` (node {}): no rule bounds its pending messages by 8, so it keeps at most 8 \
+         as hvcc's `__delay` does (a schedule into a full pool is dropped silently; hvcc built with asserts aborts \
+         there instead)",
         node
     )
 }
@@ -67,7 +83,7 @@ fn post() -> Vec<TVal> {
 }
 
 /// An unbounded pipe (1001 pending behind a 1 ms metro, a host-fed one, two env~-fed ones) is capped at 256 in pd
-/// modes, each with its warning; hvcc mode keeps hvcc's 8-slot refusal.
+/// modes, each with its warning; hvcc mode gives the same pipes hvcc's 8-slot pool, silent at run time.
 #[test]
 fn unbounded_pipes_are_capped_in_pd_modes() {
     let cases: [(String, Vec<usize>); 3] = [
@@ -76,8 +92,17 @@ fn unbounded_pipes_are_capped_in_pd_modes() {
         (ENV_PIPES.to_string(), vec![3, 4]),
     ];
     for (pd, nodes) in &cases {
-        let e = build(pd, CompatMode::Hvcc).expect_err("hvcc refuses");
-        assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
+        let q = build(pd, CompatMode::Hvcc).unwrap_or_else(|e| panic!("hvcc caps: {}", e));
+        let silent: Vec<usize> = q
+            .delays
+            .iter()
+            .filter(|d| d.silent_cap.is_some())
+            .map(|d| d.origin)
+            .collect();
+        assert_eq!(&silent, nodes);
+        assert!(q.delays.iter().all(|d| d.capped.is_none() && d.slots == 8));
+        let want: Vec<String> = nodes.iter().map(|n| hvcc_warning(*n)).collect();
+        assert_eq!(lines(&q.capped_warnings()), want);
         for mode in PD_MODES {
             let q = build(pd, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
             let capped: Vec<usize> = q
@@ -184,10 +209,7 @@ fn under_the_cap_nothing_posts() {
 /// the pd refusal texts, and hvcc mode keeps hvcc's.
 #[test]
 fn a_flushed_unbounded_pipe_keeps_its_refusal() {
-    let pd = "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro 1;\n\
-              #X obj 10 70 pipe 100;\n#X obj 10 100 print p;\n#X obj 120 10 r fl;\n#X msg 120 40 flush;\n\
-              #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n\
-              #X connect 5 0 2 0;\n";
+    let pd = FLUSHED_PIPE;
     let e = build(pd, CompatMode::Hvcc).expect_err("hvcc refuses");
     assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
     for mode in PD_MODES {
@@ -201,21 +223,26 @@ fn a_flushed_unbounded_pipe_keeps_its_refusal() {
     }
 }
 
-/// hvcc mode's text of the refusal the cap replaces in pd modes, pinned byte for byte.
+/// hvcc mode's text of the refusal a flushed unbounded delay keeps (the cap takes every other), pinned byte for byte.
 #[test]
 fn hvcc_slots_text_is_unchanged() {
-    let e = build(&metro_pipe("1", "100"), CompatMode::Hvcc).expect_err("hvcc refuses");
+    let e = build(FLUSHED_PIPE, CompatMode::Hvcc).expect_err("hvcc refuses");
     assert_eq!(
         e,
         "control: `pipe` (node 2): the run-time control queue cannot prove at most 8 pending messages on this delay \
          (hvcc's `__delay` has 8 slots; a 9th trips hv_assert, HvControlDelay.c:61)"
     );
-    // and the pd text the cap replaces, for the shapes that keep it (a flushed delay)
-    assert_eq!(
-        QUEUE_PD_SLOTS_REFUSAL,
-        "the run-time control queue cannot prove a bound of at most 64 pending messages on this delay (Pd's `pipe` / \
-         `delay` keep any number; the queue gives each delay a fixed pool sized to a proven bound)"
-    );
+    // and the pd text, for the shapes that keep it (a flushed delay): it names the pool cap in force
+    let pd_text = |cap: u32| {
+        format!(
+            "the run-time control queue cannot prove a bound of at most {} pending messages on this delay (Pd's \
+             `pipe` / `delay` keep any number; the queue gives each delay a fixed pool sized to a proven bound)",
+            cap
+        )
+    };
+    assert_eq!(queue_pd_slots_refusal(), pd_text(256));
+    with_max_pending_messages(64, || assert_eq!(queue_pd_slots_refusal(), pd_text(64)));
+    assert!(pd_text(4096).ends_with(QUEUE_PD_SLOTS_REFUSAL));
 }
 
 /// The cap is the last resort: a receive with an in-patch sender (`s x` at load) into a pipe is a host receiver only
@@ -354,4 +381,62 @@ fn a_proven_bound_below_the_cap_keeps_its_pool() {
             }
         }
     }
+}
+
+/// hvcc mode: a metro 1 -> pipe 100 (101 pending) keeps hvcc's 8 slots and drops a schedule into a full pool
+/// silently, as hvcc's `__delay` (HvControlDelay.c:54-61, no slot free: nothing scheduled): the ticks at 0..=7 ms are
+/// kept (out at 100..=107 ms), the 9th (8 ms) and every later one before the first slot frees are dropped, and no
+/// run-time post enters the trace. Its warning names 8.
+#[test]
+fn hvcc_mode_drops_the_9th_silently() {
+    let q = build(&metro_pipe("1", "100"), CompatMode::Hvcc).expect("hvcc caps");
+    let d = pipe_of(&q);
+    assert_eq!(
+        (d.silent_cap.as_deref(), d.capped.is_none()),
+        (Some("pipe"), true)
+    );
+    assert_eq!((d.bound, d.slots), (8, 8));
+    assert_eq!(lines(&q.capped_warnings()), vec![hvcc_warning(2)]);
+    // the first 120 ms: the 8 kept messages, then (from 100 ms) the ticks the freed slots take, 20 ms later out
+    let tr = q.run(48000.0, 120 * 48);
+    let ps: Vec<u32> = tr
+        .iter()
+        .filter(|(_, l, _)| l == "p")
+        .map(|(t, _, _)| *t)
+        .collect();
+    let want: Vec<u32> = (0..8).map(|k| (100 + k) * 48).collect();
+    assert_eq!(ps, want);
+    assert!(tr.iter().all(|(_, l, _)| l == "p"), "{:?}", tr);
+    // a long run never overflows (the sim panics on a slot past the pool) and stays silent
+    let tr = q.run(48000.0, 48000);
+    assert!(tr.iter().all(|(_, l, _)| l == "p"));
+    assert!(count(&tr, "p") > 8);
+}
+
+/// hvcc mode ignores `--max-pending-messages`: its pool is hvcc's 8 at every cap, capped or proven.
+#[test]
+fn hvcc_mode_ignores_the_pool_cap() {
+    for pd in [metro_pipe("1", "100"), metro_pipe("10", "15")] {
+        let base = build_cap(&pd, CompatMode::Hvcc, PD_DELAY_SLOTS_MAX);
+        assert!(base.delays.iter().all(|d| d.slots == 8));
+        for cap in [1, 4, 64, 4096] {
+            let q = build_cap(&pd, CompatMode::Hvcc, cap);
+            assert_eq!(q, base, "cap {}: {}", cap, pd);
+        }
+    }
+}
+
+/// hvcc mode: a delay the rules bound by 8 keeps its proven pool and no cap (metro 10 -> pipe 15); a flushed
+/// unbounded one keeps hvcc's refusal (hvcc_slots_text_is_unchanged).
+#[test]
+fn hvcc_mode_caps_only_what_it_cannot_prove() {
+    let q = build(&metro_pipe("10", "15"), CompatMode::Hvcc).expect("hvcc proves it");
+    assert!(q
+        .delays
+        .iter()
+        .all(|d| d.silent_cap.is_none() && d.capped.is_none()));
+    assert!(q.capped_warnings().is_empty());
+    assert!(pipe_of(&q).bound <= 8);
+    let e = build(FLUSHED_PIPE, CompatMode::Hvcc).expect_err("hvcc refuses");
+    assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
 }

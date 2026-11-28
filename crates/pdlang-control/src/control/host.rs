@@ -27,10 +27,12 @@ pub(crate) const QUEUE_REMOTE_REFUSAL: &str =
 pub(crate) const QUEUE_SLOTS_REFUSAL: &str = "the run-time control queue cannot prove at most 8 \
      pending messages on this delay (hvcc's `__delay` has 8 slots; a 9th trips hv_assert, \
      HvControlDelay.c:61)";
-/// Cycle 125 (w2-pipebound, B77): libpd / pdlang mode, no finite bound proven (or one above the pool cap).
-pub(crate) const QUEUE_PD_SLOTS_REFUSAL: &str = "the run-time control queue cannot prove a bound of at most 64 \
-     pending messages on this delay (Pd's `pipe` / `delay` keep any number; the queue gives each delay a fixed pool \
-     sized to a proven bound)";
+/// Cycle 125 (w2-pipebound, B77): libpd / pdlang mode, no finite bound proven (or one above the pool cap): the tail
+/// of every such refusal, whose whole text ([`super::pipebound::queue_pd_slots_refusal`]) names the pool cap in
+/// force before it.
+pub(crate) const QUEUE_PD_SLOTS_REFUSAL: &str =
+    "pending messages on this delay (Pd's `pipe` / `delay` keep any \
+     number; the queue gives each delay a fixed pool sized to a proven bound)";
 /// Cycle 46: a flushed message that schedules on (or flushes) its own delay.
 pub(crate) const QUEUE_FLUSH_REFUSAL: &str =
     "a message flushed out of this delay can reach the same \

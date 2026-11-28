@@ -194,12 +194,28 @@ fn metro_pipe(period: &str, pipe: &str) -> String {
     )
 }
 
+/// A plan the bound rules prove without hvcc mode's capped pool, else the 8-slot refusal of its first capped delay
+/// (the refusal hvcc mode gives where no capped pool is allowed, `QDelay::silent_cap`): these tests pin the rules.
+fn proven(q: QueuePlan) -> Result<QueuePlan, String> {
+    match q.delays.iter().find(|d| d.silent_cap.is_some()) {
+        Some(d) => Err(format!(
+            "control: `{}` (node {}): {}",
+            d.silent_cap.as_deref().unwrap_or_default(),
+            d.origin,
+            QUEUE_SLOTS_REFUSAL
+        )),
+        None => Ok(q),
+    }
+}
+
 /// The proven pending bound of the `__delay` that belongs to user node `origin`.
 fn pipe_bound(pd: &str, origin: usize) -> Result<u32, String> {
-    let q = ControlPlan::build(&parse_patch(pd).expect("parses"))?
-        .expect("plan")
-        .queue
-        .expect("queue plan");
+    let q = proven(
+        ControlPlan::build(&parse_patch(pd).expect("parses"))?
+            .expect("plan")
+            .queue
+            .expect("queue plan"),
+    )?;
     Ok(q.delays
         .iter()
         .find(|d| d.origin == origin)
@@ -685,7 +701,7 @@ fn fm13_probe(stem: &str) -> Option<String> {
 fn qplan_sw(pd: &str, on: bool) -> Result<QueuePlan, String> {
     RANGE_SWITCH_TEST.with(|c| c.set(Some(on)));
     let r = ControlPlan::build(&parse_patch(pd).expect("parses"))
-        .map(|p| p.expect("plan").queue.expect("queue plan"));
+        .and_then(|p| proven(p.expect("plan").queue.expect("queue plan")));
     RANGE_SWITCH_TEST.with(|c| c.set(None));
     r
 }
