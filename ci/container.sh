@@ -129,7 +129,7 @@ run () {
   # must lie in the worktree or in $SCRATCH_DIR, the only host mounts that exist in the container: the evidence
   # dir is not mounted, and a host-only input (PDLANG_HVCC_SRC, PDLANG_FM_SRC, PDLANG_PLIB_SRC, PDLANG_OWLPROG_SRC,
   # PDLANG_REFCACHE_DIR, PDLANG_CYCLONE_SRC) has its own mount point above and is not listed here. The probe dirs of the timed, ctlvec,
-  # ctlexpr-pd, sigexpr-pd and fexpr-pd legs are assigned without an override in `ci/run.sh`, so they are not listed.
+  # ctlexpr-pd and sigexpr-pd legs are assigned without an override in `ci/run.sh`, so they are not listed.
   for v in CARGO_TARGET_DIR BENCH_WARMUP BENCH_REPS BENCH_ARGS PDLANG_CTX_PARTITION PDLANG_REFCACHE_STATS \
            SIGEXPR_PD_AUDIO CTLEXPR_PD_AUDIO \
            TABSIG_PD_PROBES TABWRITE_PD_PROBES TABOSC_PD_PROBES TABPLAY_PD_PROBES TABPLAYDONE_PD_PROBES \

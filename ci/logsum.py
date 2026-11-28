@@ -12,7 +12,8 @@ keeps its first, so a run of no test stays visible.
 Prints, in order: each tier / leg verdict line (`...: PASS`, `... tier: PASS`,
 `SWEEP PASS`, `test result:`), a report-only pdref run's band counts, the gated
 pdref leg's per-mode counts and FELL / MISSING rows, the driven OWL library leg's (plibpd, cycle 122) tallies,
-its `plibpd moved (<mode>): N row(s) changed` total and FELL / TRACE / NEWERR / MISSING rows, every failing cargo test name, the `failures:`
+its `plibpd moved (<mode>): N row(s) changed` total and FELL / TRACE / NEWERR / MISSING rows, the test suite's
+(`tests` leg) `validate:` / `check:` totals, validate errors and FAIL / MISSING rows, every failing cargo test name, the `failures:`
 details (panic location and message), compiler / clippy `error` blocks (first
 lines), sweep rows whose verdict is not ok/pass, and the `CI FAIL:` line. The raw
 log is never echoed, so a gate run costs a screen of context, not thousands of
@@ -40,11 +41,18 @@ VERDICT = re.compile(r"(: (PASS|FAIL)\b|tier: (PASS|FAIL)|SWEEP (PASS|FAIL)|^tes
                      r"^plibpd moved \(\S+\): \d+ row\(s\) changed vs |"
                      # the FascinationMachine vs libpd leg (harness/fmpd.py): moved total, failure count, time
                      r"^fmpd moved \(\S+\): \d+ row\(s\) changed vs |"
-                     r"^fmpd gate \(\S+\): \d+ failure|^fmpd gate wall time )")
-# a gated leg's per-mode total line (pdref held / fell counts, plibpd / fmpd moved and failure totals):
-# kept outside the cap, since a Definition of Done cites them and a `full` run's summary is longer than it
+                     r"^fmpd gate \(\S+\): \d+ failure|^fmpd gate wall time |"
+                     # the compliance test suite's leg (make -C tests validate check): its totals and time
+                     r"^validate: \d+ rows, |^check: \d+ passed, |^tests wall time: )")
+# a gated leg's per-mode total line (pdref held / fell counts, plibpd / fmpd moved and failure totals, the
+# test suite's validate and check totals): kept outside the cap, since a Definition of Done cites them and a
+# `full` run's summary is longer than it
 TOTAL = re.compile(r"^pdref-baseline mode=|^(plibpd|fmpd) moved \(\S+\): \d+ row\(s\) changed vs |"
-                   r"^plibpd \(\S+\): \d+ rows|^(plibpd|fmpd) gate \(\S+\): \d+ failure")
+                   r"^plibpd \(\S+\): \d+ rows|^(plibpd|fmpd) gate \(\S+\): \d+ failure|"
+                   r"^validate: \d+ rows, |^check: \d+ passed, ")
+# a row of the test suite that failed (tests/tools/report.py: `FAIL <row> <check> ...`, `MISSING <row> <check>`,
+# `ERROR ...`), or a validate error
+SUITE_ROW = re.compile(r"^(FAIL|MISSING) \S+-(libpd|pdlang|hvcc) \S+|^validate: (?!\d+ rows, )|^ERROR \S")
 # a pdcheck crash line: `<patch> crash <compat> <emit>: <first panic line>`, or a missing patch
 PDCHECK = re.compile(r"^\S+ (crash (libpd|pdlang|hvcc) (drv|mul|ctx): |MISSING \()")
 # a row a gated pdref / plibpd / fmpd leg failed on (harness/pdref_baseline.py, plibpd.py, fmpd.py)
@@ -86,7 +94,7 @@ def summarise(lines, cap=60, drop_empty=False):
         ln = lines[i]
         if PDCHECK.match(ln) or PDREF_ROW.match(ln):
             out.append(ln[:400])  # the patch path is long; keep the panic message after it
-        elif VERDICT.search(ln) or TEST_FAIL.match(ln) or ROW.match(ln):
+        elif VERDICT.search(ln) or TEST_FAIL.match(ln) or ROW.match(ln) or SUITE_ROW.match(ln):
             out.append(ln[:200])
         elif ln.startswith("CI FAIL:") or ln.startswith("RESULT "):  # any tier's `RESULT ...` line
             out.append(ln[:300])
@@ -209,6 +217,19 @@ def self_test():
          ["(no verdict lines found", "the log's last 15 non-empty line(s)", "line 17", "line 30",
           "docker: Error response from daemon: " + "x" * 164],
          ["line 16", "x" * 165]),
+        ("the test suite's leg: its totals, failing and missing rows, validate errors and time; make's noise not",
+         summarise(["=== tests: make -C tests validate check (-j 8) ===",
+                    "gcc -O2 -Wall -c tests/host.c -o host.o",
+                    "validate: tests/cases/x.mk:3: not a row or a check line: 'oops'",
+                    "validate: 55 rows, 94 checks, 5 deviations, 1 errors",
+                    "FAIL p142c_x64-pdlang trace : line 3: pdlang 50.000 'y64: 4608' / pd 1.333 'expr: x'",
+                    "MISSING osc-sweep-hvcc snr (the check did not run: see the make output above)",
+                    "check: 92 passed, 1 failed, 1 missing", "tests wall time: 3 s",
+                    "make[1]: *** [rules.mk:32: check] Error 1"]),
+         ["validate: tests/cases/x.mk:3: not a row", "validate: 55 rows, 94 checks, 5 deviations, 1 errors",
+          "FAIL p142c_x64-pdlang trace : line 3:", "MISSING osc-sweep-hvcc snr",
+          "check: 92 passed, 1 failed, 1 missing", "tests wall time: 3 s"],
+         ["gcc -O2", "make[1]"]),
         ("--drop-empty-results: six results of which one passes give that one line",
          summarise(empty_results[:2] + [passing] + empty_results[2:5], drop_empty=True),
          [passing], ["0 passed"]),
