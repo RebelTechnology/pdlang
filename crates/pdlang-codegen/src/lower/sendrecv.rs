@@ -113,6 +113,8 @@ impl SendRecvPlan {
             match Self::sub_graph_reads(patch, &mut plan, &objs) {
                 Ok(()) => {
                     Self::pd_reads(patch, &mut plan, &objs);
+                    let links = plan.this_block_links();
+                    plan.delay.pd_link_reads(patch, &links)?;
                     return Ok(plan);
                 }
                 Err(e) if !patch.compat.follows_pd() => return Err(e),
@@ -282,7 +284,27 @@ impl SendRecvPlan {
             plan.reads.insert(*ri, kind);
         }
         Self::pd_reads(patch, &mut plan, &objs);
+        let links = plan.this_block_links();
+        plan.delay.pd_link_reads(patch, &links)?;
         Ok(plan)
+    }
+
+    /// Every read that takes its writer's value of the same sample, as `(writer node, read node)`: an alias, each
+    /// writer of a `Sum2`, and each element of a `Mix` / `PdSum` that is not delayed. Sorted, for a stable order.
+    fn this_block_links(&self) -> Vec<(usize, usize)> {
+        let mut out: Vec<(usize, usize)> = Vec::new();
+        for (r, k) in &self.reads {
+            match k {
+                ReadKind::Alias(s) => out.push((*s, *r)),
+                ReadKind::Sum2(a, b) => out.extend([(*a, *r), (*b, *r)]),
+                ReadKind::Mix(e) | ReadKind::PdSum(e) => {
+                    out.extend(e.iter().filter(|(_, d)| !*d).map(|(s, _)| (*s, *r)))
+                }
+                ReadKind::Delayed(_) | ReadKind::Block(_) | ReadKind::Zero | ReadKind::Error(_) => {}
+            }
+        }
+        out.sort_unstable();
+        out
     }
 
     /// Cycle 125 (w1-pdsendrecv, D2, library cause 8): under `-fcompat=libpd` / `pdlang`, an `r~` / `receive~` with ONE

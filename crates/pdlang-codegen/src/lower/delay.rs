@@ -2383,6 +2383,66 @@ impl DelayPlan {
         Ok(())
     }
 
+    /// The pd modes' flat order (no `hv_seq`): an `r~` / `catch~` that reads its writer's CURRENT block (Pd's sort runs
+    /// the `s~` / `throw~` first: `ReadKind::Alias`, a this-block `PdSum` element) is that writer's input in pdlang's
+    /// per-sample body, so a `vd~` / `delread~` in the writer's input chain is evaluated inside the input chain of every
+    /// `delwrite~` the receive feeds. `links` holds one `(writer node, read node)` per such read. The reader / writer
+    /// order above follows the patch's edges only, which have no `s~` -> `r~` connection: a `vd~` that reaches its own
+    /// `delwrite~` through a link is read before that write (`written` false, as a direct feedback loop is), and a
+    /// `delread~` that reaches any line's `delwrite~` through one is loaded before the writes (it has no lazy value).
+    /// Pd's own sort is unchanged ([`pd_writer_first`] has no edge between the two halves either); [`Self::check_pd_order`]
+    /// then refuses a reader Pd runs after its writer. hvcc mode and the per-graph order are not touched.
+    pub(super) fn pd_link_reads(
+        &mut self,
+        patch: &Patch,
+        links: &[(usize, usize)],
+    ) -> Result<(), String> {
+        use std::collections::HashSet;
+        if links.is_empty() || self.hv_seq.is_some() || !patch.compat.follows_pd() {
+            return Ok(());
+        }
+        // Backward reachability from a writer over the patch's edges and each link (a read reaches its writer).
+        let reach = |start: usize| -> HashSet<usize> {
+            let mut seen: HashSet<usize> = HashSet::new();
+            let mut stack = vec![start];
+            while let Some(x) = stack.pop() {
+                let from_edges = patch
+                    .edges
+                    .iter()
+                    .filter(|e| e.dst_node == x)
+                    .map(|e| e.src_node);
+                let from_links = links.iter().filter(|l| l.1 == x).map(|l| l.0);
+                for s in from_edges.chain(from_links).collect::<Vec<_>>() {
+                    if seen.insert(s) {
+                        stack.push(s);
+                    }
+                }
+            }
+            seen
+        };
+        let anc: Vec<HashSet<usize>> = self
+            .tables
+            .iter()
+            .map(|t| match t.bare {
+                Some(_) => HashSet::new(),
+                None => reach(t.writer),
+            })
+            .collect();
+        for r in self.readers.iter_mut() {
+            if anc.iter().any(|a| a.contains(&r.node)) {
+                r.read_first = true;
+            }
+        }
+        for v in self.vds.iter_mut() {
+            if anc[v.table].contains(&v.node) {
+                if let Some(p) = v.pd.as_mut() {
+                    p.written = false;
+                }
+            }
+        }
+        self.check_pd_order()
+    }
+
     /// Cycle 105: a pd-mode reader whose writer Pd runs first may have a zero delay, which the per-sample body
     /// produces only when it reads after the write. pdlang's order puts a reader first only when it feeds its own
     /// writer, which Pd also sorts first, so this refusal guards the model rather than a known patch.
@@ -2476,6 +2536,9 @@ mod tabwrite_order_tests;
 // Cycle 123 (w3-adcorder, R1): an adc~ in Pd's delay-read order.
 #[cfg(test)]
 mod pdadc_cycle123_tests;
+// A delay line's feedback through `send~` / `receive~`, and a control-fed `lop~`'s `sig~ 0`, in Pd's order (pd modes).
+#[cfg(test)]
+mod sendfb_tests;
 
 mod unit_pairs;
 pub(in crate::lower) use unit_pairs::refuse_split_delay_pairs;
