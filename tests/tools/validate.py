@@ -9,7 +9,8 @@ Fails (exit 1) when
 - a line of deviations.tsv matches no check line (stale), or is malformed;
 - a line of tests/PROVENANCE is malformed, or its file is missing or has another sha256;
 - a tests/patches/<patch>.events file has no patch beside it, is empty, or has a line not in the form of
-  tests/events.h.
+  tests/events.h;
+- a tests/patches/<patch>.receive-all marker has no patch beside it, is not empty, or sits beside a .events file.
 """
 import hashlib
 import os
@@ -104,9 +105,25 @@ for name in sorted(os.listdir(patches)) if os.path.isdir(patches) else []:
     if last == 0 and os.path.getsize(path) == 0:
         errors.append(f"{path}: empty (a patch without host events has no .events file)")
 
+# tests/patches/<patch>.receive-all (rules.mk): an empty marker beside its patch, which has no .events file (a patch
+# with events is built with --host-receive-all already).
+nmarkers = 0
+for name in sorted(os.listdir(patches)) if os.path.isdir(patches) else []:
+    if not name.endswith(".receive-all"):
+        continue
+    path = os.path.join(patches, name)
+    stem = path[: -len(".receive-all")]
+    nmarkers += 1
+    if not os.path.isfile(stem + ".pd"):
+        errors.append(f"{path}: no patch {os.path.basename(stem)}.pd beside it")
+    if os.path.getsize(path) != 0:
+        errors.append(f"{path}: not empty (the marker holds nothing)")
+    if os.path.isfile(stem + ".events"):
+        errors.append(f"{path}: the patch has a .events file, which builds it with --host-receive-all already")
+
 for e in errors:
     print("validate:", e)
 nchecks = sum(len(c) for _, _, c in rows)
 print(f"validate: {len(rows)} rows, {nchecks} checks, {len(devs)} deviations, {nprov} vendored patches, "
-      f"{nevents} event files, {len(errors)} errors")
+      f"{nevents} event files, {nmarkers} receive-all markers, {len(errors)} errors")
 sys.exit(1 if errors else 0)

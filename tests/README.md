@@ -46,6 +46,12 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   no object of the patch binds, on Pd's side) fails the render with a message naming it. The file is a prerequisite
   of the patch's golden and of its rows' outputs. The `tabsig.mk` rows use it for the OWL channel names
   (`Channel-Push`, `Channel-A`, `Channel-B`); `pevents_rprint` tests it.
+- Receive-all marker: a patch without host events whose build without `--host-receive-all` differs from the one its
+  checks need (a plain receive that, only when exposed, sends a box the static schedule refuses to the run-time
+  queue: `p155e_inlet`, `p155g_abs`) has an empty `patches/<patch>.receive-all`; `tools/render.sh` then builds it
+  with `--host-receive-all` and no events. It is a prerequisite of the patch's rows' outputs (not of the golden:
+  Pd's side does not read it). `make validate` fails on a marker with no patch beside it, a marker that is not
+  empty, or one beside a `.events` file. A patch whose checks pass without the flag has no marker.
 
 `ci/run.sh tests` (`bash ci/gate.sh tests`), a leg of the full gate, runs `validate check` with the gate's pdlang,
 building in `$SCRATCH_DIR`.

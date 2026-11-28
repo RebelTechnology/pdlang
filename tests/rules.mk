@@ -78,16 +78,25 @@ patch_events = $(wildcard $(TESTS)/patches/$*.events)
 $(foreach e,$(EVENTS),$(eval golden/libpd/$(basename $(notdir $(e))).out \
     $(foreach m,libpd pdlang hvcc,$(basename $(notdir $(e)))-$(m).out): $(e)))
 
+# A patch without host events whose plain receives the build must still expose (a receive that otherwise keeps a
+# box off the run-time queue) has an empty marker patches/<patch>.receive-all: render.sh then builds it with
+# --host-receive-all, as a patch with events. Only pdlang's side reads it, so it is a prerequisite of the rows'
+# outputs, not of the golden. patch_receive_all is 1 for such a patch (empty otherwise).
+RECEIVE_ALL_MARKERS := $(wildcard $(TESTS)/patches/*.receive-all)
+patch_receive_all = $(if $(wildcard $(TESTS)/patches/$*.receive-all),1)
+$(foreach e,$(RECEIVE_ALL_MARKERS),$(eval \
+    $(foreach m,libpd pdlang hvcc,$(basename $(notdir $(e)))-$(m).out): $(e)))
+
 # pdlang side: compile in the mode the name ends with, link with the suite's host, render.
 host.o: $(TESTS)/host.c $(TESTS)/input.h $(TESTS)/events.h
 	$(CC) -O2 -Wall -c $< -o $@
 
 %-pdlang.out: %.pd $(PDLANG_BIN) host.o
-	@sh $(TESTS)/tools/render.sh pdlang $(patch_pd) $@ $(patch_events)
+	@RECEIVE_ALL=$(patch_receive_all) sh $(TESTS)/tools/render.sh pdlang $(patch_pd) $@ $(patch_events)
 %-libpd.out: %.pd $(PDLANG_BIN) host.o
-	@sh $(TESTS)/tools/render.sh libpd $(patch_pd) $@ $(patch_events)
+	@RECEIVE_ALL=$(patch_receive_all) sh $(TESTS)/tools/render.sh libpd $(patch_pd) $@ $(patch_events)
 %-hvcc.out: %.pd $(PDLANG_BIN) host.o
-	@sh $(TESTS)/tools/render.sh hvcc $(patch_pd) $@ $(patch_events)
+	@RECEIVE_ALL=$(patch_receive_all) sh $(TESTS)/tools/render.sh hvcc $(patch_pd) $@ $(patch_events)
 
 # Goldens: vanilla Pd through libpd.
 libpd_render: $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(TESTS)/events.h $(LIBPD)/lib/libpd.a
