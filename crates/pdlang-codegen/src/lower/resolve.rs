@@ -174,12 +174,26 @@ fn fold_fanin(
     srp: &SendRecvPlan,
 ) -> Result<Signal, String> {
     if order.is_empty() {
-        // Pd's signal inlet with no connection reads zeros: a block unit's unconnected inlet is the constant 0.
-        let is_unit = patch
-            .node(dst_node)
-            .is_some_and(|n| super::unit::unit_class(patch, &n.name).is_some());
-        if is_unit && patch.compat.follows_pd() {
-            return Ok(Signal::Sig(dst_node, 0.0));
+        // Pd's signal inlet with no connection reads zeros (a zero vector, or a main signal inlet's scalar, 0 while
+        // no float arrives): in the pd modes an inlet with no edge at all is the constant 0. An inlet fed only by
+        // messages (a main signal inlet's floats: its scalar changes) stays refused here, for the run-time queue's
+        // cells; a block unit's inlet with no signal reads 0 whatever else feeds it, keyed by its own node. Every other
+        // class's 0 is keyed by `zero_inlet_key` (one key per node: every unconnected inlet's value is the same 0).
+        // hvcc mode refuses it.
+        if patch.compat.follows_pd() {
+            let is_unit = patch
+                .node(dst_node)
+                .is_some_and(|n| super::unit::unit_class(patch, &n.name).is_some());
+            if is_unit {
+                return Ok(Signal::Sig(dst_node, 0.0));
+            }
+            if !patch
+                .edges
+                .iter()
+                .any(|e| e.dst_node == dst_node && e.dst_inlet == dst_inlet)
+            {
+                return Ok(Signal::Sig(zero_inlet_key(dst_node), 0.0));
+            }
         }
         return Err(format!(
             "no connection into node {} inlet {}",
@@ -3037,17 +3051,18 @@ fn resolve_vcf(
     // `[*~]` of the input path: hvcc removes them (DL12) and the cpole~ input reads ZERO; pdlang computes
     // (0 * omr) * amp through the same chain: the same 0 for the finite coefficients vcf~ computes. A
     // control-only inlet arrives here as a `sig~ 0` (control::drop_plain_inlet_messages: hvcc's zero
-    // buffer). An unconnected inlet 1 (`inlet~ f`) stays refused: hvcc then removes the centre-frequency
-    // chain of binops (DL26), which pdlang does not model.
+    // buffer). An unconnected inlet 1 (`inlet~ f`) stays refused in hvcc mode: hvcc then removes the
+    // centre-frequency chain of binops (DL26), which pdlang does not model. In the pd modes it reads Pd's zeros
+    // (a 0 Hz centre: Pd's sigvcf_perform holds its zero state).
     let has_x = patch
         .edges
         .iter()
         .any(|e| e.dst_node == src.index && e.dst_inlet == 0);
-    if !patch
+    let has_f = patch
         .edges
         .iter()
-        .any(|e| e.dst_node == src.index && e.dst_inlet == 1)
-    {
+        .any(|e| e.dst_node == src.index && e.dst_inlet == 1);
+    if !has_f && !patch.compat.follows_pd() {
         return Err(format!(
             "vcf~ (node {}) signal inlet 1 is unconnected: hvcc reduces the abstraction's inner \
                      graph differently for that shape and it is not verified (connect inlet 1)",
@@ -3610,3 +3625,7 @@ mod lopsig_tests;
 /// libpd / pdlang mode `clip~` with its bounds in either order (`Signal::PdClip`, `expand_clip_controls`).
 #[cfg(test)]
 mod pdclip_tests;
+
+/// libpd / pdlang mode: an unconnected signal inlet reads Pd's zeros (`fold_fanin`, `vcf~` inlet 1, `delwrite~`).
+#[cfg(test)]
+mod zero_inlet_tests;

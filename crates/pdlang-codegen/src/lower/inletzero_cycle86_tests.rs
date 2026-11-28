@@ -227,7 +227,10 @@ fn vcf_control_only_centre_is_the_zero_buffer() {
         assert!(z[..4800].iter().all(|v| *v == 0.0), "{:?}", mode);
         assert!(z[4800..].iter().any(|v| *v != 0.0), "{:?}", mode);
     }
-    let vc21 = load("harness/forms/probes/f82_vc21.pd");
+    // hvcc mode refuses an unconnected inlet 1 (hvcc reduces the abstraction's inner graph for it); the pd modes read
+    // Pd's zeros there (`zero_inlet_tests`).
+    let mut vc21 = load("harness/forms/probes/f82_vc21.pd");
+    vc21.compat = pdlang_front::pdparse::CompatMode::Hvcc;
     let ctx = Context::create();
     let e = build_module_from_graph(&ctx, "m", &vc21).unwrap_err();
     assert!(

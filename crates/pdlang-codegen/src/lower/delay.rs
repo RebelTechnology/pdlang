@@ -1869,8 +1869,10 @@ impl DelayPlan {
                     // (DF09 DF10), so a `delread~` / `vd~` among the sources is the "read before write" case
                     // `read_first` already marks. What stays refused: no connection at all, and a connection
                     // repeated from one source outlet (a repeated `#X connect`; hvcc's treatment is not proven).
+                    // In the pd modes an unconnected delwrite~ writes Pd's zeros (its inlet's zero vector,
+                    // `resolve_signal` of an inlet with no connection), so its readers read 0.
                     let ins = patch.edges.iter().filter(|e| e.dst_node == n.index).count();
-                    if ins == 0 {
+                    if ins == 0 && !patch.compat.follows_pd() {
                         return Err(format!(
                             "delwrite~ (node {}) has 0 connections into its inlet: an unconnected \
                              delwrite~ is unverified (exactly one connection, or a fan-in of \
