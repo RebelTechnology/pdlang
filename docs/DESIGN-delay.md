@@ -546,6 +546,9 @@ through `send~ FB-xx` / `receive~ FB-xx`) rises from -2.61 dB to 165.38 dB in bo
 renders differ by one f32 ulp (1.46e-11 at 1.6e-4, `plibpd.py --first-diff`), no longer by a sample's lag; its
 libpd-mode host-send stamps still differ, a separate cause in `queue_gen.rs`. A loop with a `*~` gain and a delay below 2 samples (`vd~`'s 1.00001
 clamp, an inexact interpolation) is 388.73 dB, not inf, with the `send~` / `receive~` pair as with a direct edge.
+The `--all` irdiffs vs the base (release builds): hvcc mode identical; in both pd modes only the new rows and the four
+comparisons of `hpsig-cycle97` hp97k_lop_vd_host (a host-fed `lop~ 20 -> vd~` created before its `delwrite~`) differ,
+that row rising from 64.58 dB vs libpd to inf (libpd mode) and 164.19 dB (pdlang mode, `vd-float` on its gliding delay).
 
 **Measured** (release build; the loop's `.10km/evidence/cycle288-worker1-eewurg7l/`):
 - probes `harness/testdata/delreadtime-cycle286/probes/` p304 (10 rows, refusals 1-3 and 5) and p305 (9 rows, box
