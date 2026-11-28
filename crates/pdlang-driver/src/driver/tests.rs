@@ -2956,9 +2956,18 @@ fn an_extra_word_on_a_send_is_warned_about_and_dropped_in_the_pd_modes() {
     }
     let (rc, _, err) = drive_in(&d, &["-fcompat=hvcc", "qa_sextra.pd", "-o", "h.o"]);
     assert_eq!(rc, EXIT_ERROR);
+    // The run-time queue's cause (the send's extra word) is the error; the receive the static route refused is a note.
     assert!(
         err.starts_with(
-            "qa_sextra.pd:5:15: error: `r` (object 3): runtime / host input is outside the static loadbang schedule"
+            "qa_sextra.pd:4:14: error: `s` (object 2): a control send / receive with more than one argument"
+        ),
+        "{}",
+        err
+    );
+    assert!(
+        err.contains(
+            "qa_sextra.pd:4:14: note: reached through `r` (object 3) at qa_sextra.pd:5:15: runtime / host input is \
+             outside the static loadbang schedule\n"
         ),
         "{}",
         err

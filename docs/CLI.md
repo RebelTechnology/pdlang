@@ -204,6 +204,24 @@ Positioned (`file:line:col`) today:
 
   A warning on a box of the top-level canvas of the patch file has no notes. With `-fdiagnostics-format=json` the `file`, `line`
   and `column` are the box's and the `notes` are these notes.
+* a patch that both routes refuse: the static loadbang schedule refuses a box it cannot run (a receive, a GUI, a timed or
+  table object: a text ending `outside the static loadbang schedule`), and the run-time control queue, the route such a
+  box puts the patch on, refuses it too. The error is the queue's cause, at the first box it names other than the static
+  refusal's (wherever that box is, with the notes above), and a last note names the box the static route refused, its place
+  and its text. A refusal the queue gives no such cause for (it builds the patch, or its cause names no other box) keeps the
+  static diagnostic. `[loadbang] -> [440( -> [s jf 3]` beside `[r jf c] -> [osc~] -> [dac~]` in libpd mode (the
+  `extra-arguments` warning on `[r jf c]` left out):
+
+  ```text
+  sa.pd:4:14: error: `s` (object 2): a control send / receive with more than one argument (`@hv_param`, `@hv_event`, a receiver priority) is not supported
+  #X obj 20 80 s jf 3;
+               ^
+  sa.pd:4:14: note: object 2 is [s jf 3] at canvas position (20, 80)
+  sa.pd:4:14: note: reached through `r` (object 3) at sa.pd:5:15: runtime / host input is outside the static loadbang schedule
+  ```
+
+  Only the driver's diagnostic is arranged so: the exit code is a refusal's, and the internal commands (`dev queue-diag`,
+  `render-emit-*`) print the lowering's own texts.
 
 Not positioned: a message about a node that has no box in the files (one the lowering inserts, such as the `sig~` in front of a
 binop's control inlet), a box whose class is not the one the message names, a bad connection inside a sub-patch or an

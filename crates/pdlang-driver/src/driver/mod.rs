@@ -342,6 +342,25 @@ fn refusal(file: &str, tree: &PdFile, s: &str) -> Diagnostic {
 }
 
 /// The stems of the abstraction files the loader read (they shadow the built-in classes).
+/// The run-time queue's refusal of the patch of `req` (`dev queue-diag`'s verdict on it, loaded again with the
+/// build's seeds, mode and exposed receives; its warnings dropped, the compile has reported its own); `None` when
+/// the queue builds the patch or the patch does not load.
+fn queue_refusal(req: &compile::Request) -> Option<String> {
+    let (mut patch, _) =
+        pdtree::load_patch_file_include(req.path, req.text, req.compat, req.include).ok()?;
+    patch.random_seeds = req.random_seeds.clone();
+    patch.compat = req.compat;
+    patch.precision = req.precision;
+    let exposed = req.host_receives.map(<[String]>::to_vec);
+    let (verdict, _) = warn::collect(|| {
+        let (patch, _) = pdlang_control::control::with_host_receives(exposed.clone(), || {
+            pdlang_control::control::without_unexposed_recvs(&patch)
+        });
+        crate::queue_verdict(&patch, exposed, req.text_line_cap, req.max_pending_messages)
+    });
+    verdict.err()
+}
+
 fn user_classes(info: &LoadInfo) -> Vec<String> {
     let mut out = Vec::new();
     for f in &info.files {
@@ -636,7 +655,14 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
             return EXIT_ERROR;
         }
         Err(Failure::Lower(e, _)) => {
-            let mut d = diag::from_lowering(&e, &w);
+            // A static-route refusal of a run-time input that names no cause of the queue's: ask the queue (only
+            // after a refusal, so a compile that succeeds never pays for it).
+            let cause = if diag::wants_queue_cause(&e) {
+                queue_refusal(&req)
+            } else {
+                None
+            };
+            let mut d = diag::from_lowering_queue(&e, cause.as_deref(), &w);
             // A class with no descriptor: say where the descriptors were looked for.
             if d.code == "unsupported-class" && !o.ext_path.is_empty() {
                 let cls = d.message.split('\'').nth(1).unwrap_or_default().to_string();
