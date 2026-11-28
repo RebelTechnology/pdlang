@@ -261,10 +261,14 @@ pub(super) fn emit_block_loop<'ctx>(
     let seg = g.seg;
     let pre = seg.first();
     let cut = seg != SegRole::Only;
+    // The sample counter is an i32 (the host's `n` is an `int32_t`; a render block is an i32 too): a 32-bit target
+    // then steps it with one add, where an i64 counter costs an adds / adc pair every sample. It is widened (`i.w`)
+    // only where an i64 index is wanted.
+    let bs32 = builder.build_int_truncate(bs64, i32t, "bs32").unwrap();
     let bs_loop = if cut {
-        i64t.const_int(PD_BLOCK, false)
+        i32t.const_int(PD_BLOCK, false)
     } else {
-        bs64
+        bs32
     };
     let icheck = ctx.append_basic_block(func, "i.check");
     let ibody = ctx.append_basic_block(func, "i.body");
@@ -278,11 +282,11 @@ pub(super) fn emit_block_loop<'ctx>(
     // already calls this from its `entry`: built in place, unchanged.
     let in_entry = builder.get_insert_block() == func.get_first_basic_block();
     let i_slot = if in_entry {
-        builder.build_alloca(i64t, "i").unwrap()
+        builder.build_alloca(i32t, "i").unwrap()
     } else {
-        entry_alloca(builder, i64t, "i")
+        entry_alloca(builder, i32t, "i")
     };
-    builder.build_store(i_slot, i64t.const_zero()).unwrap();
+    builder.build_store(i_slot, i32t.const_zero()).unwrap();
     // B111 step 1 (cycle 140, operator decision K7): block-rate control, then in libpd mode only. With a libpd-mode
     // control plan, an outer loop over Pd's 64-sample ticks (absolute time 0, 64, 128, ...) delivers control only at a
     // tick start, and an inner loop of up to 64 samples runs the per-sample body with no delivery branch and the
@@ -291,11 +295,21 @@ pub(super) fn emit_block_loop<'ctx>(
     // header delivers at every run start (`BlkKind::Pdlang`).
     let blk_k: Option<BlkKind> = ctl.and_then(block_loop_kind).filter(|_| pre);
     let blk_b: Option<u64> = blk_k.map(|_| PD_BLOCK);
+    // Tick runs for the pd filters with a block-end flush (`eval::PD_TICK_RUN_KEY`): the loop runs in runs that never
+    // cross a tick, and after a run that ends a tick flushes the state of every such filter the body stepped, so no
+    // sample tests its place in the tick. On the root canvas a filter's block count is the samples it ran since a tick
+    // start, which is the run's place in the tick: the block loop's (`blk.low`, from the clock), else the count of the
+    // first filter (`tr.pos`; every filter counts every sample from 0). A cut tick (a patch with a block unit) counts
+    // per sample as before.
+    let tr_on = !cut && lops.iter().any(|l| super::eval::pd_tick_flush_kind(l.kind));
+    // Without a block loop the tick-run header is a block of its own, filled once the body has shown which filters
+    // it steps.
+    let tr_hdr = (tr_on && blk_b.is_none()).then(|| ctx.append_basic_block(func, "tr.hdr"));
     let jend_slot = blk_b.map(|_| {
         if in_entry {
-            builder.build_alloca(i64t, "blk.jend").unwrap()
+            builder.build_alloca(i32t, "blk.jend").unwrap()
         } else {
-            entry_alloca(builder, i64t, "blk.jend")
+            entry_alloca(builder, i32t, "blk.jend")
         }
     });
     // Cycle 64 (B70): an env~ message's stamp is the process() call's START + 1 ([Q1]:
@@ -324,12 +338,15 @@ pub(super) fn emit_block_loop<'ctx>(
 
     builder.position_at_end(icheck);
     let i_cur = builder
-        .build_load(i64t, i_slot, "i.cur")
+        .build_load(i32t, i_slot, "i.cur")
         .unwrap()
         .into_int_value();
     let i_lt = builder
         .build_int_compare(IntPredicate::ULT, i_cur, bs_loop, "i.lt")
         .unwrap();
+    // The run's first sample and, once known, its place in the tick and its end (`tr_on`).
+    let i_hdr = i_cur;
+    let mut run_pos_end: Option<(IntValue<'ctx>, IntValue<'ctx>)> = None;
     // B111 prototype: the values the per-sample body reads from message-written cells, loaded once per block in
     // the block header (empty without a block loop).
     let mut h_qsig: Vec<FloatValue<'ctx>> = Vec::new();
@@ -486,8 +503,7 @@ pub(super) fn emit_block_loop<'ctx>(
             (Some(q), true) => emit_pdlang_host_run(ctx, builder, func, q, low, rem),
             _ => rem,
         };
-        let rem64 = builder.build_int_z_extend(rem, i64t, "blk.rem64").unwrap();
-        let jb = builder.build_int_add(i_cur, rem64, "blk.jb").unwrap();
+        let jb = builder.build_int_add(i_cur, rem, "blk.jb").unwrap();
         let jlt = builder
             .build_int_compare(IntPredicate::ULT, jb, bs_loop, "blk.jlt")
             .unwrap();
@@ -496,27 +512,36 @@ pub(super) fn emit_block_loop<'ctx>(
             .unwrap()
             .into_int_value();
         builder.build_store(js, jend).unwrap();
+        if tr_on {
+            run_pos_end = Some((low, jend));
+        }
         builder.build_unconditional_branch(ibody).unwrap();
     } else {
-        builder.build_conditional_branch(i_lt, ibody, iend).unwrap();
+        let to = tr_hdr.unwrap_or(ibody);
+        builder.build_conditional_branch(i_lt, to, iend).unwrap();
     }
     let blk_on = blk_b.is_some();
 
     builder.position_at_end(ibody);
     // B111 prototype: the inner loop's own counter (ibody is reached from the header and from i.inc).
-    let i_cur = if blk_on {
+    let i_cur = if blk_on || tr_hdr.is_some() {
         builder
-            .build_load(i64t, i_slot, "i.in")
+            .build_load(i32t, i_slot, "i.in")
             .unwrap()
             .into_int_value()
     } else {
         i_cur
     };
+    // The counter as an i64 index (buffer and channel pointers).
+    let i_w = builder.build_int_z_extend(i_cur, i64t, "i.w").unwrap();
     // One fresh value-cache per sample: every node is lowered at most once this
     // sample and its value shared by all consumers (an osc~ advances its phase
     // once; a *~ feeding both dac~ inlets multiplies once). L then R, matching
     // the hand-built osc~/dac~ emission order for byte-identity on test-osc.pd.
     let mut cache: std::collections::HashMap<usize, FloatValue> = std::collections::HashMap::new();
+    if tr_on {
+        cache.insert(super::eval::PD_TICK_RUN_KEY, f32t.const_zero());
+    }
     // Cycle 150 (w1-tabplaydone): per `g.sig_tabpd` entry, the player's phase before this sample's step.
     let mut tabpd_ph0: Vec<IntValue> = Vec::new();
     // Every reached `adc~` outlet reads `in[c][i]` at the START of the sample, before any output
@@ -526,7 +551,7 @@ pub(super) fn emit_block_loop<'ctx>(
         for (key, c) in g.srp.adc_used.borrow().iter() {
             let p = unsafe {
                 builder
-                    .build_in_bounds_gep(f32t, inp[*c], &[i_cur], "adc.p")
+                    .build_in_bounds_gep(f32t, inp[*c], &[i_w], "adc.p")
                     .unwrap()
             };
             let v = builder
@@ -542,9 +567,7 @@ pub(super) fn emit_block_loop<'ctx>(
     let early_seg = cut && !seg.last();
     let pd_tick_v: Option<IntValue<'ctx>> = dl.pd_tick.map(|p| {
         if early_seg {
-            builder
-                .build_int_truncate(i_cur, i32t, "pdvd_tick.seg")
-                .unwrap()
+            i_cur
         } else {
             builder
                 .build_load(i32t, p, "pdvd_tick.v")
@@ -573,8 +596,7 @@ pub(super) fn emit_block_loop<'ctx>(
         let now_v = if seg.last() {
             now_v
         } else {
-            let i32c = builder.build_int_truncate(i_cur, i32t, "seg.i").unwrap();
-            builder.build_int_add(now_v, i32c, "seg.now").unwrap()
+            builder.build_int_add(now_v, i_cur, "seg.now").unwrap()
         };
         now_cur = Some(now_v);
         if pre {
@@ -587,7 +609,7 @@ pub(super) fn emit_block_loop<'ctx>(
                 // Cycle 52: deferred (`list store` `send`) events, at a block's first sample.
                 if let Some(d) = &t.def {
                     let first = builder
-                        .build_int_compare(IntPredicate::EQ, i_cur, i64t.const_zero(), "tdv.i0")
+                        .build_int_compare(IntPredicate::EQ, i_cur, i32t.const_zero(), "tdv.i0")
                         .unwrap();
                     if let Some(th) = thr_flush {
                         // A held bang and the deferred events share the timestamp only after a 1-sample call (the
@@ -611,7 +633,7 @@ pub(super) fn emit_block_loop<'ctx>(
                 }
                 if let Some(th) = thr_flush {
                     let first = builder
-                        .build_int_compare(IntPredicate::EQ, i_cur, i64t.const_zero(), "thrf.i0")
+                        .build_int_compare(IntPredicate::EQ, i_cur, i32t.const_zero(), "thrf.i0")
                         .unwrap();
                     emit_thr_flush(ctx, module, builder, func, t, th, first);
                 }
@@ -1092,8 +1114,7 @@ pub(super) fn emit_block_loop<'ctx>(
             t
         } else {
             // The cell advances in the last segment: here the sample's place is the cell plus the loop counter.
-            let i32c = builder.build_int_truncate(i_cur, i32t, "seg.ti").unwrap();
-            let t1 = builder.build_int_add(t, i32c, "seg.tick").unwrap();
+            let t1 = builder.build_int_add(t, i_cur, "seg.tick").unwrap();
             builder
                 .build_and(t1, i32t.const_int(63, false), "seg.tick.w")
                 .unwrap()
@@ -1137,14 +1158,11 @@ pub(super) fn emit_block_loop<'ctx>(
     for (key, buf) in g.unit_seeds {
         cache.insert(
             *key,
-            seg_vec_load(builder, f32t, dl.unit_out[*buf], i_cur, "unit_out"),
+            seg_vec_load(builder, f32t, dl.unit_out[*buf], i_w, "unit_out"),
         );
     }
     for (key, tap) in g.tap_seeds {
-        cache.insert(
-            *key,
-            seg_vec_load(builder, f32t, dl.taps[*tap], i_cur, "tap"),
-        );
+        cache.insert(*key, seg_vec_load(builder, f32t, dl.taps[*tap], i_w, "tap"));
     }
     // Delay lines (cycle 32): hvcc's per-sample order (DelayPlan): readers that
     // feed their own writer first, then every table write, then the other
@@ -1369,7 +1387,7 @@ pub(super) fn emit_block_loop<'ctx>(
             }
             None => zero_out,
         };
-        let idx_l = builder.build_int_add(block_base, i_cur, "idx_l").unwrap();
+        let idx_l = builder.build_int_add(block_base, i_w, "idx_l").unwrap();
         let (out_l, out_r) = match out {
             OutBufs::Planar(p) => (p, p),
             OutBufs::Split(l, r) => (l, r),
@@ -1390,7 +1408,7 @@ pub(super) fn emit_block_loop<'ctx>(
         let idx_r = match out {
             OutBufs::Planar(_) => {
                 let idx_r0 = builder.build_int_add(block_base, bs64, "idx_r0").unwrap();
-                builder.build_int_add(idx_r0, i_cur, "idx_r").unwrap()
+                builder.build_int_add(idx_r0, i_w, "idx_r").unwrap()
             }
             OutBufs::Split(..) => idx_l,
         };
@@ -1547,7 +1565,7 @@ pub(super) fn emit_block_loop<'ctx>(
                 // is sent before the next sample, i.e. at the start of the NEXT process() call when this is the
                 // call's last sample: held in `pend` / `pts` then (emit_thr_flush), printed now otherwise.
                 let last_i = builder
-                    .build_int_sub(bs64, i64t.const_int(1, false), "thr.lasti")
+                    .build_int_sub(bs32, i32t.const_int(1, false), "thr.lasti")
                     .unwrap();
                 let is_last = builder
                     .build_int_compare(IntPredicate::EQ, i_cur, last_i, "thr.last")
@@ -1746,13 +1764,13 @@ pub(super) fn emit_block_loop<'ctx>(
         let v = eval_node(
             sig, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, &mut cache,
         );
-        seg_vec_store(builder, f32t, dl.unit_in[*buf], i_cur, v, "unit_in");
+        seg_vec_store(builder, f32t, dl.unit_in[*buf], i_w, v, "unit_in");
     }
     for (sig, tap) in g.tap_stores {
         let v = eval_node(
             sig, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, &mut cache,
         );
-        seg_vec_store(builder, f32t, dl.taps[*tap], i_cur, v, "tap");
+        seg_vec_store(builder, f32t, dl.taps[*tap], i_w, v, "tap");
     }
     // Delayed vars: evaluate each s~ input (memoised, once per sample) and
     // store it for the NEXT sample's read (hvcc's `__hv_varwrite_f`).
@@ -1930,28 +1948,144 @@ pub(super) fn emit_block_loop<'ctx>(
     }
     builder.build_unconditional_branch(iinc).unwrap();
 
+    // The pd filters the body stepped in tick runs (`tr_on`), by slot.
+    let mut tr_slots: Vec<usize> = cache
+        .keys()
+        .filter_map(|k| super::eval::pd_tick_run_slot(*k))
+        .collect();
+    tr_slots.sort_unstable();
+    if let Some(th) = tr_hdr {
+        // No block loop: the run ends at the tick's end (the first filter's count says where the run starts in it)
+        // or at the call's end, whichever comes first.
+        builder.position_at_end(th);
+        if let Some(&s0) = tr_slots.first() {
+            let (np, _) = super::eval::pd_tick_flush_cells(builder, i32t, &lops[s0])
+                .expect("a tick-run slot is a pd filter with a block-end flush");
+            let pos = builder
+                .build_load(i32t, np, "tr.pos")
+                .unwrap()
+                .into_int_value();
+            let rem = builder
+                .build_int_sub(i32t.const_int(PD_BLOCK, false), pos, "tr.rem")
+                .unwrap();
+            let jb = builder.build_int_add(i_hdr, rem, "tr.jb").unwrap();
+            let jlt = builder
+                .build_int_compare(IntPredicate::ULT, jb, bs_loop, "tr.jlt")
+                .unwrap();
+            let jend = builder
+                .build_select(jlt, jb, bs_loop, "tr.jend")
+                .unwrap()
+                .into_int_value();
+            run_pos_end = Some((pos, jend));
+        }
+        builder.build_unconditional_branch(ibody).unwrap();
+    }
+    if tr_slots.is_empty() {
+        run_pos_end = None;
+    }
+
     builder.position_at_end(iinc);
+    // `nuw`: the counter is below the loop's bound, an unsigned i32, so `i + 1` does not wrap (which also lets a 64-bit
+    // target widen the counter to its i64 index).
     let i_next = builder
-        .build_int_add(i_cur, i64t.const_int(1, false), "i.next")
+        .build_int_nuw_add(i_cur, i32t.const_int(1, false), "i.next")
         .unwrap();
     builder.build_store(i_slot, i_next).unwrap();
+    // After a tick run: the run-end block, else the loop check.
+    let run_end = run_pos_end.map(|_| ctx.append_basic_block(func, "tr.end"));
+    let after = run_end.unwrap_or(icheck);
     if let Some(js) = jend_slot {
         // B111 prototype: the inner loop runs to the block's end, then back to the header.
         let jend = builder
-            .build_load(i64t, js, "blk.jend.l")
+            .build_load(i32t, js, "blk.jend.l")
             .unwrap()
             .into_int_value();
         let more = builder
             .build_int_compare(IntPredicate::ULT, i_next, jend, "blk.more")
             .unwrap();
         builder
-            .build_conditional_branch(more, ibody, icheck)
+            .build_conditional_branch(more, ibody, after)
+            .unwrap();
+    } else if let Some((_, jend)) = run_pos_end {
+        let more = builder
+            .build_int_compare(IntPredicate::ULT, i_next, jend, "tr.more")
+            .unwrap();
+        builder
+            .build_conditional_branch(more, ibody, after)
             .unwrap();
     } else {
         builder.build_unconditional_branch(icheck).unwrap();
     }
+    if let (Some(bend), Some((pos, jend))) = (run_end, run_pos_end) {
+        emit_tick_run_end(
+            ctx, builder, func, lops, &tr_slots, pos, i_hdr, jend, bend, icheck,
+        );
+    }
 
     builder.position_at_end(iend);
+}
+
+/// The end of a tick run (`emit_block_loop`, `eval::PD_TICK_RUN_KEY`) at `bend`: the run held the samples
+/// `i_hdr..jend` from the place `pos` in the tick. Each stepped pd filter's block count advances by the run's length
+/// (0 at the tick's end), and when the run ends the tick each of its state words is stored as 0 if `PD_BIGORSMALL`
+/// (m_pd.h:940-945), as Pd's perform routines flush after their block's last sample. Then on to `next`.
+#[allow(clippy::too_many_arguments)]
+fn emit_tick_run_end<'ctx>(
+    ctx: &'ctx Context,
+    builder: &Builder<'ctx>,
+    func: FunctionValue<'ctx>,
+    lops: &[FilterInstance<'ctx>],
+    slots: &[usize],
+    pos: IntValue<'ctx>,
+    i_hdr: IntValue<'ctx>,
+    jend: IntValue<'ctx>,
+    bend: inkwell::basic_block::BasicBlock<'ctx>,
+    next: inkwell::basic_block::BasicBlock<'ctx>,
+) {
+    let f32t = ctx.f32_type();
+    let i32t = ctx.i32_type();
+    builder.position_at_end(bend);
+    let len = builder.build_int_sub(jend, i_hdr, "tr.len").unwrap();
+    let pend = builder.build_int_add(pos, len, "tr.pend").unwrap();
+    let tend = builder
+        .build_int_compare(
+            IntPredicate::EQ,
+            pend,
+            i32t.const_int(PD_BLOCK, false),
+            "tr.tend",
+        )
+        .unwrap();
+    let n2 = builder
+        .build_select(tend, i32t.const_zero(), pend, "tr.n")
+        .unwrap()
+        .into_int_value();
+    let cells: Vec<_> = slots
+        .iter()
+        .map(|s| {
+            super::eval::pd_tick_flush_cells(builder, i32t, &lops[*s])
+                .expect("a tick-run slot is a pd filter with a block-end flush")
+        })
+        .collect();
+    for (np, _) in &cells {
+        builder.build_store(*np, n2).unwrap();
+    }
+    let bfl = ctx.append_basic_block(func, "tr.flush");
+    builder.build_conditional_branch(tend, bfl, next).unwrap();
+    builder.position_at_end(bfl);
+    for (_, words) in &cells {
+        for w in words {
+            let v = builder
+                .build_load(f32t, *w, "tr.v")
+                .unwrap()
+                .into_float_value();
+            let big = super::eval::pd_cfilt_bigorsmall(builder, i32t, v, "tr");
+            let st = builder
+                .build_select(big, f32t.const_zero(), v, "tr.st")
+                .unwrap();
+            builder.build_store(*w, st).unwrap();
+        }
+    }
+    builder.build_unconditional_branch(next).unwrap();
 }
 
 /// The static schedule's dispatches due at `now_v` (moved out of `emit_block_loop` unchanged for the B111
