@@ -1,0 +1,13 @@
+#!/usr/bin/env python3
+"""trace-time <row> <out> <golden> <ms>: as trace, and each line's time within <ms> of Pd's."""
+import _dsp
+name, row, (out, gold), (bar,) = _dsp.args(2, 1)
+a, g = _dsp.trace(out), _dsp.trace(gold)
+if [t for _, t in a] != [t for _, t in g]:
+    _dsp.result(name, row, False, "text differs (see trace-text)")
+worst, at = 0.0, 0
+for i, (p, q) in enumerate(zip(a, g)):
+    if abs(p[0] - q[0]) > worst:
+        worst, at = abs(p[0] - q[0]), i + 1
+ok = worst <= _dsp.num(bar)
+_dsp.result(name, row, ok, f"{worst:.3f} ms {'<=' if ok else '>'} {bar} (line {at})")

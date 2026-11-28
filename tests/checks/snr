@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""snr <row> <out> <golden> <dB>: signal-to-error ratio against the golden, worst channel, at least <dB>."""
+import math
+import _dsp
+name, row, (out, gold), (bar,) = _dsp.args(2, 1)
+x, y = _dsp.audio(out), _dsp.audio(gold)
+if len(x[0]) != len(y[0]):
+    _dsp.result(name, row, False, f"{len(x[0])} frames != {len(y[0])} frames")
+worst = math.inf
+for c in range(2):
+    sig = _dsp.energy(y[c])
+    err = _dsp.energy([a - b for a, b in zip(x[c], y[c])])
+    if err == 0:
+        continue
+    worst = min(worst, _dsp.db(sig / err) if sig > 0 else -math.inf)
+ok = worst >= _dsp.num(bar)
+_dsp.result(name, row, ok, f"{_dsp.fmt(worst)} dB {'>=' if ok else '<'} {bar} ({_dsp.fmt(worst - _dsp.num(bar))})")

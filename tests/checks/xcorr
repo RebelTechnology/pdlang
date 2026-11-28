@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""xcorr <row> <out> <golden> <r>: peak normalised cross-correlation, worst channel, at least <r>, over lags of
+up to 64 frames either way. Reports the lag of the peak."""
+import math
+import _dsp
+MAXLAG = 64
+name, row, (out, gold), (bar,) = _dsp.args(2, 1)
+x, y = _dsp.audio(out), _dsp.audio(gold)
+n = min(len(x[0]), len(y[0]))
+worst, worst_lag = math.inf, 0
+for c in range(2):
+    a, b = x[c][:n], y[c][:n]
+    ea, eb = _dsp.energy(a), _dsp.energy(b)
+    if ea == 0 and eb == 0:
+        continue
+    if ea == 0 or eb == 0:
+        worst, worst_lag = 0.0, 0
+        continue
+    best, lag = -2.0, 0
+    for k in range(-MAXLAG, MAXLAG + 1):
+        s = sum(a[i + k] * b[i] for i in range(max(0, -k), min(n, n - k)))
+        r = s / math.sqrt(ea * eb)
+        if r > best:
+            best, lag = r, k
+    if best < worst:
+        worst, worst_lag = best, lag
+ok = worst >= _dsp.num(bar)
+_dsp.result(name, row, ok, f"{worst:.9f} {'>=' if ok else '<'} {bar} ({worst - _dsp.num(bar):+.9f}) at lag {worst_lag}")
