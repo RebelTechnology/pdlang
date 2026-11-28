@@ -124,13 +124,14 @@ entry:
   %bs32 = trunc i64 %bs64 to i32
   br label %i.check
 
-i.check:                                          ; preds = %i.inc, %entry
+i.check:                                          ; preds = %tr.flush, %tr.end, %entry
   %i.cur = load i32, ptr %i, align 4
   %i.lt = icmp ult i32 %i.cur, %bs32
-  br i1 %i.lt, label %i.body, label %i.end
+  br i1 %i.lt, label %tr.hdr, label %i.end
 
-i.body:                                           ; preds = %i.check
-  %i.w = zext i32 %i.cur to i64
+i.body:                                           ; preds = %i.inc, %tr.hdr
+  %i.in = load i32, ptr %i, align 4
+  %i.w = zext i32 %i.in to i64
   %delr0_r.v = load i32, ptr %delr0_r, align 4, !alias.scope !0, !noalias !3
   %delr0_p = getelementptr inbounds float, ptr %del0_buf, i32 %delr0_r.v
   %delr0_y = load float, ptr %delr0_p, align 4, !alias.scope !6, !noalias !7
@@ -162,23 +163,8 @@ i.body:                                           ; preds = %i.check
   %pdosc_lo2 = and i32 %pdosc_ls, 2047
   %pdosc_h1 = add i32 %pdosc_phase, %osc0_inc.v
   %pdosc_next = add i32 %pdosc_h1, %pdosc_carry
-  %pdosc_cntp = getelementptr inbounds i32, ptr %phase_l, i32 3
-  %pdosc_cnt = load i32, ptr %pdosc_cntp, align 4, !alias.scope !0, !noalias !3
-  %pdosc_cnt1 = add i32 %pdosc_cnt, 1
-  %pdosc_wrap = icmp eq i32 %pdosc_cnt1, 64
-  %pdosc_gt = icmp ugt i32 %pdosc_lo2, 1024
-  %pdosc_eq = icmp eq i32 %pdosc_lo2, 1024
-  %pdosc_odd = trunc i32 %pdosc_next to i1
-  %pdosc_tieup = and i1 %pdosc_eq, %pdosc_odd
-  %pdosc_up = or i1 %pdosc_gt, %pdosc_tieup
-  %pdosc_upi = zext i1 %pdosc_up to i32
-  %pdosc_rnd = add i32 %pdosc_next, %pdosc_upi
-  %pdosc_hi_out = select i1 %pdosc_wrap, i32 %pdosc_rnd, i32 %pdosc_next
-  %pdosc_lo_out = select i1 %pdosc_wrap, i32 0, i32 %pdosc_lo2
-  %pdosc_cnt_out = select i1 %pdosc_wrap, i32 0, i32 %pdosc_cnt1
-  store i32 %pdosc_hi_out, ptr %phase_l, align 4, !alias.scope !0, !noalias !3
-  store i32 %pdosc_lo_out, ptr %pdosc_lop, align 4, !alias.scope !0, !noalias !3
-  store i32 %pdosc_cnt_out, ptr %pdosc_cntp, align 4, !alias.scope !0, !noalias !3
+  store i32 %pdosc_next, ptr %phase_l, align 4, !alias.scope !0, !noalias !3
+  store i32 %pdosc_lo2, ptr %pdosc_lop, align 4, !alias.scope !0, !noalias !3
   %mul = fmul float %delr0_y, 5.000000e-01
   %add = fadd float %pdtab_out, %mul
   %del0_w.v = load i32, ptr %del0_w, align 4, !alias.scope !0, !noalias !3
@@ -197,12 +183,46 @@ i.body:                                           ; preds = %i.check
   br label %i.inc
 
 i.inc:                                            ; preds = %i.body
-  %i.next = add nuw i32 %i.cur, 1
+  %i.next = add nuw i32 %i.in, 1
   store i32 %i.next, ptr %i, align 4
-  br label %i.check
+  %tr.more = icmp ult i32 %i.next, %tr.jend
+  br i1 %tr.more, label %i.body, label %tr.end
 
 i.end:                                            ; preds = %i.check
   ret void
+
+tr.hdr:                                           ; preds = %i.check
+  %tr.oscnp = getelementptr inbounds i32, ptr %phase_l, i32 3
+  %tr.pos = load i32, ptr %tr.oscnp, align 4, !alias.scope !0, !noalias !3
+  %tr.rem = sub i32 64, %tr.pos
+  %tr.jb = add i32 %i.cur, %tr.rem
+  %tr.jlt = icmp ult i32 %tr.jb, %bs32
+  %tr.jend = select i1 %tr.jlt, i32 %tr.jb, i32 %bs32
+  br label %i.body
+
+tr.end:                                           ; preds = %i.inc
+  %tr.len = sub i32 %tr.jend, %i.cur
+  %tr.pend = add i32 %tr.pos, %tr.len
+  %tr.tend = icmp eq i32 %tr.pend, 64
+  %tr.n = select i1 %tr.tend, i32 0, i32 %tr.pend
+  %tr.oscnp3 = getelementptr inbounds i32, ptr %phase_l, i32 3
+  store i32 %tr.n, ptr %tr.oscnp3, align 4, !alias.scope !0, !noalias !3
+  br i1 %tr.tend, label %tr.flush, label %i.check
+
+tr.flush:                                         ; preds = %tr.end
+  %pdosc_tr_lop = getelementptr inbounds i32, ptr %phase_l, i32 1
+  %pdosc_tr_hi = load i32, ptr %phase_l, align 4, !alias.scope !0, !noalias !3
+  %pdosc_tr_lo = load i32, ptr %pdosc_tr_lop, align 4, !alias.scope !0, !noalias !3
+  %pdosc_tr_gt = icmp ugt i32 %pdosc_tr_lo, 1024
+  %pdosc_tr_eq = icmp eq i32 %pdosc_tr_lo, 1024
+  %pdosc_tr_odd = trunc i32 %pdosc_tr_hi to i1
+  %pdosc_tr_tieup = and i1 %pdosc_tr_eq, %pdosc_tr_odd
+  %pdosc_tr_up = or i1 %pdosc_tr_gt, %pdosc_tr_tieup
+  %pdosc_tr_upi = zext i1 %pdosc_tr_up to i32
+  %pdosc_tr_rnd = add i32 %pdosc_tr_hi, %pdosc_tr_upi
+  store i32 %pdosc_tr_rnd, ptr %phase_l, align 4, !alias.scope !0, !noalias !3
+  store i32 0, ptr %pdosc_tr_lop, align 4, !alias.scope !0, !noalias !3
+  br label %i.check
 }
 
 define i32 @pdlang_ctx_size() {

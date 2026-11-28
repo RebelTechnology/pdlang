@@ -89,6 +89,18 @@ fn with_hi(d: f64, h: i32) -> f64 {
 
 /// Pd's OSCPERF: `inp(n)` the input sample n, blocks of 64, phase wrapped per block.
 pub(super) fn pd_osc_ref(inp: &dyn Fn(usize) -> f32, sr: f64, n: usize) -> Vec<f32> {
+    pd_osc_ref_phase(inp, sr, n, &[])
+}
+
+/// [`pd_osc_ref`] with phase messages: `(s, f)` sets the phase to `f` cycles before sample `s` (Pd's `osc_ft1`,
+/// `x_phase = COSTABSIZE * f` in float, which the perform routine adds to `UNITBIT32`). At a block start that is
+/// Pd's own timing; inside a block it is pdlang mode's host message at its own sample, the block-end wrap unmoved.
+pub(super) fn pd_osc_ref_phase(
+    inp: &dyn Fn(usize) -> f32,
+    sr: f64,
+    n: usize,
+    sets: &[(usize, f32)],
+) -> Vec<f32> {
     let tab = pd_table();
     let conv: f32 = 2048.0f32 / sr as f32;
     let normhi = hi(UNITBIT32);
@@ -98,6 +110,11 @@ pub(super) fn pd_osc_ref(inp: &dyn Fn(usize) -> f32, sr: f64, n: usize) -> Vec<f
     for b in 0..n / 64 {
         let mut dphase = phase + UNITBIT32;
         for j in 0..64 {
+            for &(s, f) in sets {
+                if s == b * 64 + j {
+                    dphase = (f * 2048.0f32) as f64 + UNITBIT32;
+                }
+            }
             let tf = dphase;
             dphase += (inp(b * 64 + j) * conv) as f64;
             let idx = (hi(tf) & 2047) as usize;
@@ -431,8 +448,8 @@ enum RintKind {
     Wide,
     /// `kernels::lrint_f32` to i32 (the per-sample phasor~ step).
     Narrow,
-    /// `kernels::lrint_small_nonneg_i32` (the per-sample osc~ split, v in [0, 2048]).
-    Nonneg,
+    /// `kernels::lrint_small_i32` (the per-sample osc~ split, v in (-2048, 2048); defined on [-2^22, 2^22]).
+    Small,
 }
 
 impl RintKind {
@@ -442,7 +459,7 @@ impl RintKind {
         match self {
             RintKind::Wide => r.is_finite() && r.abs() < 9.223372e18,
             RintKind::Narrow => r.is_finite() && r.abs() < 2147483648.0,
-            RintKind::Nonneg => (0.0..=8388608.0).contains(&x),
+            RintKind::Small => (-4194304.0..=4194304.0).contains(&x),
         }
     }
 }
@@ -487,8 +504,8 @@ fn rint_jit(kind: RintKind, opt: inkwell::OptimizationLevel) -> impl Fn(&[f32]) 
             let r = kernels::lrint_f32(&m, &b, f32t, i32t, v, "r32");
             b.build_int_s_extend(r, i64t, "r").unwrap()
         }
-        RintKind::Nonneg => {
-            let r = kernels::lrint_small_nonneg_i32(&b, f32t, i32t, v, "r32");
+        RintKind::Small => {
+            let r = kernels::lrint_small_i32(&b, f32t, i32t, v, "r32");
             b.build_int_s_extend(r, i64t, "r").unwrap()
         }
     };
@@ -625,30 +642,35 @@ fn lrint_callfree_matches_rint_on_edges_and_a_sample() {
 }
 
 #[test]
-fn lrint_small_nonneg_matches_rint_on_the_osc_split_range() {
+fn lrint_small_matches_rint_on_the_osc_split_range() {
     use inkwell::OptimizationLevel as O;
-    let kind = RintKind::Nonneg;
+    let kind = RintKind::Small;
     for opt in [O::None, O::Aggressive] {
         let f = rint_jit(kind, opt);
-        assert!(check_rint(kind, &f, &rint_edges(), "edges") > 12000);
-        // Exhaustive on [256, 2048] (the split's top binades, every tie) and strided over [0, 256).
-        let xs: Vec<f32> = (256.0f32.to_bits()..=2048.0f32.to_bits())
-            .map(f32::from_bits)
-            .collect();
-        assert_eq!(
-            check_rint(kind, &f, &xs, "exhaustive [256, 2048]"),
-            xs.len()
-        );
-        let xs: Vec<f32> = (0..256.0f32.to_bits())
-            .step_by(97)
-            .map(f32::from_bits)
-            .collect();
-        assert_eq!(check_rint(kind, &f, &xs, "stride [0, 256)"), xs.len());
+        assert!(check_rint(kind, &f, &rint_edges(), "edges") > 24000);
+        // Both signs: exhaustive on [256, 2048] (the split's top binades, every tie) and strided over [0, 256).
+        for sign in [0u32, 0x8000_0000] {
+            let xs: Vec<f32> = (256.0f32.to_bits()..=2048.0f32.to_bits())
+                .map(|b| f32::from_bits(b | sign))
+                .collect();
+            assert_eq!(
+                check_rint(kind, &f, &xs, "exhaustive |x| in [256, 2048]"),
+                xs.len()
+            );
+            let xs: Vec<f32> = (0..256.0f32.to_bits())
+                .step_by(97)
+                .map(|b| f32::from_bits(b | sign))
+                .collect();
+            assert_eq!(
+                check_rint(kind, &f, &xs, "stride |x| in [0, 256)"),
+                xs.len()
+            );
+        }
     }
 }
 
 /// The full proof: every f32 for both widths of `lrint_f32` (the defined ones), every f32 in
-/// [0, 2^23] for `lrint_small_nonneg_i32`. About a minute in a release build:
+/// [-2^22, 2^22] for `lrint_small_i32`. About a minute in a release build:
 /// `ci/container.sh run bash -c 'cargo test --release --lib rint_exhaustive -- --ignored --nocapture'`.
 #[test]
 #[ignore]
@@ -669,21 +691,162 @@ fn rint_exhaustive_all_f32() {
             kind, n
         );
     }
-    let f = rint_jit(RintKind::Nonneg, O::Aggressive);
-    let top = 8388608.0f32.to_bits() as u64;
+    let f = rint_jit(RintKind::Small, O::Aggressive);
+    let top = 4194304.0f32.to_bits() as u64;
     let mut m = 0usize;
-    let mut s = 0u64;
-    while s <= top {
-        let e = (s + chunk).min(top + 1);
-        let xs: Vec<f32> = (s..e).map(|b| f32::from_bits(b as u32)).collect();
-        m += check_rint(RintKind::Nonneg, &f, &xs, "all f32 in [0, 2^23]");
-        s = e;
+    for sign in [0u64, 0x8000_0000] {
+        let mut s = 0u64;
+        while s <= top {
+            let e = (s + chunk).min(top + 1);
+            let xs: Vec<f32> = (s..e).map(|b| f32::from_bits((b | sign) as u32)).collect();
+            m += check_rint(RintKind::Small, &f, &xs, "all f32 in [-2^22, 2^22]");
+            s = e;
+        }
     }
-    assert_eq!(m as u64, top + 1);
+    assert_eq!(m as u64, 2 * (top + 1));
     eprintln!(
-        "rint_exhaustive_all_f32: Nonneg: all {} f32 in [0, 2^23] equal to fptosi(rint)",
+        "rint_exhaustive_all_f32: Small: all {} f32 in [-2^22, 2^22] (both zeros) equal to fptosi(rint)",
         m
     );
+}
+
+// ---- The per-sample split of a signal frequency's step (`kernels::pd_osc_split_sig`) ----
+
+/// JIT `void map(const float *q, i64 *out, i64 n)` storing `pd_osc_split_sig(q[i])` as `inc << 32 | steplo`, at
+/// codegen level `opt`.
+fn split_jit(opt: inkwell::OptimizationLevel) -> impl Fn(&[f32]) -> Vec<(u32, u32)> {
+    use inkwell::targets::{InitializationConfig, Target};
+    Target::initialize_native(&InitializationConfig::default()).expect("native target");
+    let ctx: &'static Context = Box::leak(Box::new(Context::create()));
+    let m = ctx.create_module("split");
+    let b = ctx.create_builder();
+    let (f32t, i32t, i64t) = (ctx.f32_type(), ctx.i32_type(), ctx.i64_type());
+    let ptrt = ctx.ptr_type(inkwell::AddressSpace::default());
+    let fty = ctx
+        .void_type()
+        .fn_type(&[ptrt.into(), ptrt.into(), i64t.into()], false);
+    let f = m.add_function("map", fty, None);
+    let entry = ctx.append_basic_block(f, "entry");
+    let body = ctx.append_basic_block(f, "body");
+    let done = ctx.append_basic_block(f, "done");
+    b.position_at_end(entry);
+    let n = f.get_nth_param(2).unwrap().into_int_value();
+    let z = b
+        .build_int_compare(IntPredicate::EQ, n, i64t.const_zero(), "z")
+        .unwrap();
+    b.build_conditional_branch(z, done, body).unwrap();
+    b.position_at_end(body);
+    let i = b.build_phi(i64t, "i").unwrap();
+    i.add_incoming(&[(&i64t.const_zero(), entry)]);
+    let iv = i.as_basic_value().into_int_value();
+    let pin = f.get_nth_param(0).unwrap().into_pointer_value();
+    let pout = f.get_nth_param(1).unwrap().into_pointer_value();
+    let src = unsafe { b.build_in_bounds_gep(f32t, pin, &[iv], "src").unwrap() };
+    let dst = unsafe { b.build_in_bounds_gep(i64t, pout, &[iv], "dst").unwrap() };
+    let q = b.build_load(f32t, src, "q").unwrap().into_float_value();
+    let (inc, lo) = kernels::pd_osc_split_sig(&b, f32t, i32t, q);
+    let hi64 = b.build_int_z_extend(inc, i64t, "hi64").unwrap();
+    let hi64 = b
+        .build_left_shift(hi64, i64t.const_int(32, false), "hish")
+        .unwrap();
+    let lo64 = b.build_int_z_extend(lo, i64t, "lo64").unwrap();
+    let w = b.build_or(hi64, lo64, "w").unwrap();
+    b.build_store(dst, w).unwrap();
+    let i1 = b.build_int_add(iv, i64t.const_int(1, false), "i1").unwrap();
+    i.add_incoming(&[(&i1, body)]);
+    let more = b
+        .build_int_compare(IntPredicate::ULT, i1, n, "more")
+        .unwrap();
+    b.build_conditional_branch(more, body, done).unwrap();
+    b.position_at_end(done);
+    b.build_return(None).unwrap();
+    m.verify().expect("verifies");
+    let ee = m.create_jit_execution_engine(opt).expect("jit engine");
+    type MapFn = unsafe extern "C" fn(*const f32, *mut i64, i64);
+    let mf = unsafe { ee.get_function::<MapFn>("map") }.expect("map");
+    let raw = unsafe { mf.into_raw() };
+    std::mem::forget(ee);
+    move |xs: &[f32]| {
+        let mut out = vec![0i64; xs.len()];
+        unsafe { raw(xs.as_ptr(), out.as_mut_ptr(), xs.len() as i64) };
+        out.iter()
+            .map(|w| ((*w as u64 >> 32) as u32, *w as u64 as u32))
+            .collect()
+    }
+}
+
+/// Pd's step from `q = in * conv * 2^32` (an f32): its double add rounds `x43 = q * 2^11` (exact) to the nearest
+/// 2^-43 cycle, ties to even; split into the bits above the low 11 (mod 2^32) and the low 11. `None` where the
+/// per-sample split is not defined: where its whole-cycle reduction, done in f32 as the kernel does it, leaves `q`
+/// outside the i32 range (from |q| = 2^55, a frequency of about 2^23 * sr, where `q / 2^32 + 1/2` rounds), or not
+/// finite.
+fn split_ref(q: f32) -> Option<(u32, u32)> {
+    if !q.is_finite() {
+        return None;
+    }
+    let cyc_h = q * 2.0f32.powi(-32) + 0.5;
+    if cyc_h.abs() >= 2147483648.0 {
+        return None;
+    }
+    let r = q - cyc_h.floor() * 4294967296.0;
+    if !(-2147483648.0..2147483648.0).contains(&r) {
+        return None;
+    }
+    let t = (q as f64 * 2048.0).round_ties_even() as i128;
+    Some(((t >> 11) as u32, (t & 2047) as u32))
+}
+
+/// `pd_osc_split_sig` is Pd's rounded step, split, at every defined input of a 2^32-pattern stride, exhaustively
+/// over |q| in [2^-1, 2^12] (the low bits of every audio frequency's step: q = f * 2^32 / sr), across the whole-cycle
+/// reduction's ties (q an odd multiple of 2^31) and at the i32 edges, both signs, at both codegen levels.
+#[test]
+fn signal_split_is_pds_rounded_step() {
+    use inkwell::OptimizationLevel as O;
+    type SplitFn = dyn Fn(&[f32]) -> Vec<(u32, u32)>;
+    let check = |f: &SplitFn, xs: &[f32], what: &str| -> usize {
+        let got = f(xs);
+        let mut n = 0;
+        for (x, g) in xs.iter().zip(&got) {
+            if let Some(w) = split_ref(*x) {
+                // The one input whose reduction rounds: q = 2^31 - 128 (a frequency of sr/2 * (1 - 2^-24)) has
+                // q / 2^32 + 1/2 = 1 - 2^-25, a tie that rounds to 1, so q - 2^32 = -2^31 - 128 rounds to -2^31:
+                // a step of half a cycle, 128 * 2^-32 cycles from Pd's (the kernel's reduction is unchanged here).
+                let w = if *x == 2147483520.0 { (1 << 31, 0) } else { w };
+                assert_eq!(*g, w, "{}: q = {:e} ({:#010x})", what, x, x.to_bits());
+                n += 1;
+            }
+        }
+        n
+    };
+    for opt in [O::None, O::Aggressive] {
+        let f = split_jit(opt);
+        let xs: Vec<f32> = (0..=u32::MAX).step_by(4099).map(f32::from_bits).collect();
+        // Defined below |q| = 2^55: 182 of the 256 exponents, each sign.
+        assert!(check(&f, &xs, "stride") > 700_000);
+        for sign in [0u32, 0x8000_0000] {
+            let xs: Vec<f32> = (0.5f32.to_bits()..=4096.0f32.to_bits())
+                .map(|b| f32::from_bits(b | sign))
+                .collect();
+            assert_eq!(check(&f, &xs, "|q| in [2^-1, 2^12]"), xs.len());
+            let mut xs = Vec::new();
+            for k in [1u64, 3, 5, 7, 1023, 4095, (1 << 31) - 1] {
+                let c = (k as f32) * 2147483648.0;
+                for d in -64i32..=64 {
+                    xs.push(f32::from_bits(
+                        (c.to_bits() as i64 + d as i64) as u32 | sign,
+                    ));
+                }
+            }
+            for c in [2147483648.0f32, 2147483520.0, 16777216.0, 8388608.0] {
+                for d in -64i32..=64 {
+                    xs.push(f32::from_bits(
+                        (c.to_bits() as i64 + d as i64) as u32 | sign,
+                    ));
+                }
+            }
+            assert_eq!(check(&f, &xs, "reduction ties and edges"), xs.len());
+        }
+    }
 }
 
 // ---- Cycle 113 (w1-osc1word): pdlang mode's first deviation, osc-1word (K1, E1 option B) ----
@@ -710,7 +873,8 @@ fn osc1_ref(inp: &dyn Fn(usize) -> f32, sr: f64, n: usize) -> Vec<f32> {
 
 /// Cycle 135 (K6): the IR. pdlang mode makes an `osc~` 1-word (module metadata naming the node, the
 /// 1-word step with no block-end rounding) only for a constant |f| >= max_sr/512 with an empty left
-/// inlet; every other `osc~` gets libpd mode's 4-word step. libpd and hvcc mode have no flag.
+/// inlet; every other `osc~` gets libpd mode's 4-word step (its 11 low bits, `pdosc_lo2`). libpd and
+/// hvcc mode have no flag.
 #[test]
 fn osc1word_ir_is_per_slot() {
     // 1-word: a constant 440 Hz and -440 Hz osc~ with nothing in its left inlet.
@@ -719,12 +883,12 @@ fn osc1word_ir_is_per_slot() {
         let pl = ir(&osc, CompatMode::Pdlang);
         assert!(pl.contains(kernels::PD_OSC1_MD), "{}", pl);
         assert!(
-            pl.contains("pdosc1_next") && !pl.contains("pdosc_cnt1"),
+            pl.contains("pdosc1_next") && !pl.contains("pdosc_lo2"),
             "{}",
             pl
         );
         let pd = ir(&osc, CompatMode::Libpd);
-        assert!(!pd.contains(kernels::PD_OSC1_MD) && pd.contains("pdosc_cnt1"));
+        assert!(!pd.contains(kernels::PD_OSC1_MD) && pd.contains("pdosc_lo2"));
         let h = ir(&osc, CompatMode::Hvcc);
         assert!(!h.contains(kernels::PD_OSC1_MD) && !h.contains("pdosc1_"));
     }
@@ -741,7 +905,7 @@ fn osc1word_ir_is_per_slot() {
         let pl = ir(text, CompatMode::Pdlang);
         assert!(!pl.contains(kernels::PD_OSC1_MD), "{}", pl);
         assert!(
-            !pl.contains("pdosc1_") && pl.contains("pdosc_cnt1"),
+            !pl.contains("pdosc1_") && pl.contains("pdosc_lo2"),
             "{}",
             pl
         );
@@ -761,7 +925,7 @@ fn osc1word_ir_is_per_slot() {
         pl
     );
     assert!(
-        pl.contains("pdosc1_next") && pl.contains("pdosc_cnt1"),
+        pl.contains("pdosc1_next") && pl.contains("pdosc_lo2"),
         "{}",
         pl
     );

@@ -151,7 +151,8 @@ pub(super) fn freq_to_inc<'ctx>(
 
 /// Emit one sample of a phasor+polynomial oscillator, advancing `phase_ptr`.
 /// Returns the f32 sample value. Reproduces hvcc exactly (SLICE0-OSC-NOTES §1-2).
-/// Cycle 135 (K6): `one_word` selects a pd slot's 1-word kernel ([`pd_osc_1word_node`]).
+/// Cycle 135 (K6): `one_word` selects a pd slot's 1-word kernel ([`pd_osc_1word_node`]); `run` is
+/// [`pd_osc_step`]'s (an exact pd slot in a tick-run loop rounds at the run's end).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn osc_sample<'ctx>(
     module: &Module<'ctx>,
@@ -162,6 +163,7 @@ pub(super) fn osc_sample<'ctx>(
     phase_ptr: PointerValue<'ctx>,
     inc: IntValue<'ctx>,
     one_word: bool,
+    run: bool,
 ) -> FloatValue<'ctx> {
     // Cycle 105 (B105 step 2): under -fcompat=libpd the module carries Pd's table (`PD_COSTAB`) and
     // every osc~ reads it: out = Pd's lerp at the phase, then phase += inc (Pd's d_osc.h order).
@@ -170,14 +172,16 @@ pub(super) fn osc_sample<'ctx>(
         // Cycle 113 (osc-1word); cycle 135 (K6): a 1-word slot ([`pd_osc_1word_node`]) has no low bits.
         if one_word {
             let z = i32t.const_zero();
-            return pd_osc_step(module, builder, f32t, i32t, phase_ptr, inc, z, true);
+            return pd_osc_step(module, builder, f32t, i32t, phase_ptr, inc, z, true, false);
         }
         let slp = pd_osc_word(builder, i32t, phase_ptr, 2, "pdosc_slp");
         let steplo = builder
             .build_load(i32t, slp, "pdosc_steplo.v")
             .unwrap()
             .into_int_value();
-        return pd_osc_step(module, builder, f32t, i32t, phase_ptr, inc, steplo, false);
+        return pd_osc_step(
+            module, builder, f32t, i32t, phase_ptr, inc, steplo, false, run,
+        );
     }
     // phasor: p = bitcast<f32>((phase>>9)|0x3F800000) - 1.0
     let phase = builder
@@ -967,6 +971,9 @@ pub(super) fn pd_vcf_step<'ctx>(
 /// the phase with `dphase + (UNITBIT32 * COSTABLESIZE - UNITBIT32)` (d_osc.h:121-125), a double
 /// near 3*2^30 whose ULP is 2^-21 table units, so the phase is rounded (nearest, ties to even) to
 /// 2^-32 cycles there. A phase message that writes only word 0 leaves word 1 (< 2^-32 cycles).
+/// In a tick-run loop (`abi::emit_block_loop`, `eval::PD_TICK_RUN_KEY`) the samples leave words 1
+/// and 3 to the run's end, which sets word 3 to the run's end place in the tick and rounds at a
+/// tick's end ([`pd_osc_tick_round`]); every other loop counts and rounds per sample.
 pub(super) const PD_OSC_WORDS: usize = 4;
 
 /// Cycle 113 (pdlang-mode deviation `osc-1word`, operator decision K1, E1 option B); cycle 135
@@ -1048,38 +1055,47 @@ pub(super) fn pd_conv43<'ctx>(
 
 /// Cycle 105: split a step `x43 = in * conv` in 2^-43-cycle units (f32) as Pd's double add rounds
 /// it (to the nearest unit, ties to even; call-free since cycle 108, [`lrint_f32`]) into (`inc` = the bits above the low
-/// 11, mod 2^32; `steplo` = the low 11 bits). `wide` (init / message time, any frequency) goes
-/// through i64; the per-sample form splits in float (exact: whole cycles removed, x43 / 2048 and
-/// its floor), with no 64-bit conversion, for any finite frequency below
-/// 2^31 * sr.
+/// 11, mod 2^32; `steplo` = the low 11 bits), at init and message time (any frequency), through
+/// i64. The per-sample form is [`pd_osc_split_sig`].
 pub(super) fn pd_osc_split<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
     i32t: inkwell::types::IntType<'ctx>,
     x43: FloatValue<'ctx>,
-    wide: bool,
 ) -> (IntValue<'ctx>, IntValue<'ctx>) {
     let m11 = i32t.const_int(2047, false);
-    if wide {
-        let i64t = i32t.get_context().i64_type();
-        let w = lrint_f32(module, builder, f32t, i64t, x43, "pdosc_w");
-        let hi = builder
-            .build_right_shift(w, i64t.const_int(11, false), true, "pdosc_wh")
-            .unwrap();
-        let inc = builder.build_int_truncate(hi, i32t, "pdosc_inc").unwrap();
-        let lo = builder.build_int_truncate(w, i32t, "pdosc_wl").unwrap();
-        let steplo = builder.build_and(lo, m11, "pdosc_steplo").unwrap();
-        return (inc, steplo);
-    }
-    // xh = floor(x43 / 2048) (exact division; floor = fptosi minus one when above),
-    // xl = x43 - xh * 2048 in [0, 2048), exact; rint(x43) = xh * 2048 + rint(xl).
-    // First reduce q = x43 / 2048 (2^-32 cycles) by whole cycles, q -= 2^32 * floor(q / 2^32 + 1/2),
-    // exact, so |q| < 2^31 for any frequency (Pd's double phase takes any step; a
-    // frequency at or above sr/2 would otherwise overflow the i32 conversion).
-    let q_in = builder
-        .build_float_mul(x43, f32t.const_float(1.0 / 2048.0), "pdoss_qin")
+    let i64t = i32t.get_context().i64_type();
+    let w = lrint_f32(module, builder, f32t, i64t, x43, "pdosc_w");
+    let hi = builder
+        .build_right_shift(w, i64t.const_int(11, false), true, "pdosc_wh")
         .unwrap();
+    let inc = builder.build_int_truncate(hi, i32t, "pdosc_inc").unwrap();
+    let lo = builder.build_int_truncate(w, i32t, "pdosc_wl").unwrap();
+    let steplo = builder.build_and(lo, m11, "pdosc_steplo").unwrap();
+    (inc, steplo)
+}
+
+/// The per-sample [`pd_osc_split`] of a signal frequency, from `q_in = in * f2sc` (2^-32 cycles; Pd's
+/// step on the 2^-43-cycle grid is `x43 = q_in * 2^11`, an exact scale wherever the split is defined), in
+/// float with no 64-bit conversion, for any finite frequency below about 2^23 * sr (|q_in| < 2^55; above,
+/// `q_in / 2^32 + 1/2` rounds and the conversion overflows). Bit for bit the split of `rint(x43)`:
+/// - whole cycles off: `q = q_in - 2^32 * floor(q_in / 2^32 + 1/2)`, exact, in [-2^31, 2^31) (Pd's double
+///   phase takes any step; a frequency at or above sr/2 would otherwise overflow the i32 conversion), and
+///   `q` is `q_in` mod 2^32. One input rounds: `q_in = 2^31 - 128` (sr/2 * (1 - 2^-24)) gives the f32 tie
+///   `q_in / 2^32 + 1/2 = 1 - 2^-25`, rounded to 1, and `q = -2^31`, 128 * 2^-32 cycles from Pd's step;
+/// - `q0 = trunc(q)` (fptosi), `d = q - q0` exact (Sterbenz for |q| >= 1, `q` itself below), in (-1, 1);
+///   `l = rint(d * 2^11)` in [-2048, 2048] ([`lrint_small_i32`]); `rint(q * 2^11) = q0 * 2^11 + l`, as
+///   `q0 * 2^11` is an even integer (a tie rounds alike);
+/// - `inc = q0 + (l >> 11)` (arithmetic: floor(l / 2^11), -1, 0 or 1) and `steplo = l & 2047`, the split
+///   of that sum, whatever the sign of `d`.
+pub(super) fn pd_osc_split_sig<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    q_in: FloatValue<'ctx>,
+) -> (IntValue<'ctx>, IntValue<'ctx>) {
+    let m11 = i32t.const_int(2047, false);
     let cyc = builder
         .build_float_mul(q_in, f32t.const_float(2.0f64.powi(-32)), "pdoss_cyc")
         .unwrap();
@@ -1112,36 +1128,18 @@ pub(super) fn pd_osc_split<'ctx>(
     let q0f = builder
         .build_signed_int_to_float(q0, f32t, "pdoss_q0f")
         .unwrap();
-    let above = builder
-        .build_float_compare(inkwell::FloatPredicate::OGT, q0f, q, "pdoss_above")
+    let d = builder.build_float_sub(q, q0f, "pdoss_d").unwrap();
+    let xl = builder
+        .build_float_mul(d, f32t.const_float(2048.0), "pdoss_xl")
         .unwrap();
-    let qm1 = builder
-        .build_int_sub(q0, i32t.const_int(1, false), "pdoss_qm1")
-        .unwrap();
-    let xh = builder
-        .build_select(above, qm1, q0, "pdoss_xh")
-        .unwrap()
-        .into_int_value();
-    let xhf = builder
-        .build_signed_int_to_float(xh, f32t, "pdoss_xhf")
-        .unwrap();
-    let base = builder
-        .build_float_mul(xhf, f32t.const_float(2048.0), "pdoss_base")
-        .unwrap();
-    let x43r = builder
-        .build_float_mul(q, f32t.const_float(2048.0), "pdoss_x43r")
-        .unwrap();
-    let xl = builder.build_float_sub(x43r, base, "pdoss_xl").unwrap();
-    // Cycle 108: xl is in [0, 2048] (q >= floor(q), and rounding is monotone, so the f32
-    // difference is >= +0 and at most 2048; NaN only for a non-finite step, where the old
-    // fptosi was poison too): the three-instruction
-    // integer-domain non-negative rint applies (lrint_small_nonneg_i32).
-    let l = lrint_small_nonneg_i32(builder, f32t, i32t, xl, "pdoss_l");
-    // rint(xl) can be 2048: carry it into the increment.
+    // xl is in (-2048, 2048), so the three-instruction integer-domain rint applies (NaN only for a
+    // non-finite step, where fptosi is poison too).
+    let l = lrint_small_i32(builder, f32t, i32t, xl, "pdoss_l");
+    // rint(xl) can be -2048 or 2048: the arithmetic shift carries it into the increment.
     let c = builder
-        .build_right_shift(l, i32t.const_int(11, false), false, "pdoss_lc")
+        .build_right_shift(l, i32t.const_int(11, false), true, "pdoss_lc")
         .unwrap();
-    let inc = builder.build_int_add(xh, c, "pdoss_inc").unwrap();
+    let inc = builder.build_int_add(q0, c, "pdoss_inc").unwrap();
     let steplo = builder.build_and(l, m11, "pdoss_steplo").unwrap();
     (inc, steplo)
 }
@@ -1191,12 +1189,14 @@ pub(super) fn freq_to_inc_pd_osc<'ctx>(
 ) -> (IntValue<'ctx>, IntValue<'ctx>) {
     let c = pd_conv43(builder, f32t, sr);
     let x = builder.build_float_mul(f, c, "pdosc_fx").unwrap();
-    pd_osc_split(module, builder, f32t, i32t, x, true)
+    pd_osc_split(module, builder, f32t, i32t, x)
 }
 
 /// Cycle 105: one sample of a pd-mode osc~ from its state at `phase_ptr` ([`PD_OSC_WORDS`]):
 /// out = Pd's lerp at the current 43-bit phase, then phase += (inc, steplo) (output before the
-/// advance, d_osc.h OSCPERF), the low 11 bits carrying into the uint32.
+/// advance, d_osc.h OSCPERF), the low 11 bits carrying into the uint32. With `run` (a tick-run loop,
+/// `eval::PD_TICK_RUN_KEY`) the sample stores the unrounded phase and leaves the block count and Pd's
+/// block-end rounding to the run's end ([`pd_osc_tick_round`]); else it counts and rounds itself.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn pd_osc_step<'ctx>(
     module: &Module<'ctx>,
@@ -1207,6 +1207,7 @@ pub(super) fn pd_osc_step<'ctx>(
     inc: IntValue<'ctx>,
     steplo: IntValue<'ctx>,
     one_word: bool,
+    run: bool,
 ) -> FloatValue<'ctx> {
     // Cycle 113 (osc-1word, [`PD_OSC1_MD`]); cycle 135 (K6): a 1-word slot runs hvcc's 1-word
     // phase (word 0 only, no block-end rounding): out = Pd's lerp at it, then phase += inc mod 2^32.
@@ -1240,6 +1241,11 @@ pub(super) fn pd_osc_step<'ctx>(
         .unwrap();
     let h1 = builder.build_int_add(hi, inc, "pdosc_h1").unwrap();
     let next = builder.build_int_add(h1, carry, "pdosc_next").unwrap();
+    if run {
+        builder.build_store(phase_ptr, next).unwrap();
+        builder.build_store(lop, lo2).unwrap();
+        return out;
+    }
     // Pd's block-end wrap (PD_OSC_WORDS): after the 64th sample of a block, round the 43-bit
     // phase to 2^-32 cycles, nearest, ties to even (the parity is word 0's low bit).
     let cp = pd_osc_word(builder, i32t, phase_ptr, 3, "pdosc_cntp");
@@ -1288,6 +1294,44 @@ pub(super) fn pd_osc_step<'ctx>(
     builder.build_store(lop, lo_out).unwrap();
     builder.build_store(cp, cnt_out).unwrap();
     out
+}
+
+/// Pd's block-end wrap of an exact pd `osc~` slot at `phase_ptr` ([`PD_OSC_WORDS`]), for a tick run that
+/// ends a tick (`abi::emit_tick_run_end`): the 43-bit phase rounded to 2^-32 cycles, nearest, ties to
+/// even (the parity is word 0's low bit), word 1 then 0. The same rounding [`pd_osc_step`] does after a
+/// block's 64th sample when it counts per sample.
+pub(super) fn pd_osc_tick_round<'ctx>(
+    builder: &Builder<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    phase_ptr: PointerValue<'ctx>,
+) {
+    let lop = pd_osc_word(builder, i32t, phase_ptr, 1, "pdosc_tr_lop");
+    let hi = builder
+        .build_load(i32t, phase_ptr, "pdosc_tr_hi")
+        .unwrap()
+        .into_int_value();
+    let lo = builder
+        .build_load(i32t, lop, "pdosc_tr_lo")
+        .unwrap()
+        .into_int_value();
+    let half = i32t.const_int(1024, false);
+    let gt = builder
+        .build_int_compare(IntPredicate::UGT, lo, half, "pdosc_tr_gt")
+        .unwrap();
+    let eq = builder
+        .build_int_compare(IntPredicate::EQ, lo, half, "pdosc_tr_eq")
+        .unwrap();
+    let odd = builder
+        .build_int_truncate(hi, i32t.get_context().bool_type(), "pdosc_tr_odd")
+        .unwrap();
+    let tie_up = builder.build_and(eq, odd, "pdosc_tr_tieup").unwrap();
+    let up = builder.build_or(gt, tie_up, "pdosc_tr_up").unwrap();
+    let upi = builder
+        .build_int_z_extend(up, i32t, "pdosc_tr_upi")
+        .unwrap();
+    let rounded = builder.build_int_add(hi, upi, "pdosc_tr_rnd").unwrap();
+    builder.build_store(phase_ptr, rounded).unwrap();
+    builder.build_store(lop, i32t.const_zero()).unwrap();
 }
 
 /// Cycle 105: Pd's `osc~` output at the phase (`hi` uint32 cycles on 2^-32, `lo` the 11 bits
@@ -1473,13 +1517,14 @@ pub(super) fn lrint_f32<'ctx>(
     builder.build_float_to_signed_int(r, ity, name).unwrap()
 }
 
-/// Cycle 108 (w3-osccost): `fptosi(rint(v))` as i32 for a `v` in [0, 2^23], in the integer domain:
-/// `bits(v + 2^23) - bits(2^23)`, one add, a move and an integer subtract. In [0, 2^23] the sum is
-/// in [2^23, 2^24] (unit 1), so it is `rint(v) + 2^23` exactly, and in that binade (and at 2^24,
-/// the next pattern) an f32's bit pattern is `bits(2^23) + (value - 2^23)`. Outside [0, 2^23] it
-/// is NOT rint (NaN gives garbage, as fptosi gives poison). The only caller is the per-sample
-/// osc~ split ([`pd_osc_split`]), whose `xl` is in [0, 2048] (see there).
-pub(super) fn lrint_small_nonneg_i32<'ctx>(
+/// `fptosi(rint(v))` as i32 for a `v` in [-2^22, 2^22], in the integer domain:
+/// `bits(v + 1.5 * 2^23) - bits(1.5 * 2^23)`, one add, a move and an integer subtract. In [-2^22, 2^22]
+/// the sum is in [2^23, 2^24] (unit 1), so it is `rint(v) + 1.5 * 2^23` exactly (the constant is even,
+/// so a tie rounds `v` to even), and in that binade (and at 2^24, the next pattern) an f32's bit
+/// pattern is `bits(2^23) + (value - 2^23)`. Outside [-2^22, 2^22] it is NOT rint (NaN gives garbage,
+/// as fptosi gives poison). The only caller is the per-sample osc~ split ([`pd_osc_split_sig`]), whose
+/// `xl` is in (-2048, 2048).
+pub(super) fn lrint_small_i32<'ctx>(
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
     i32t: inkwell::types::IntType<'ctx>,
@@ -1487,14 +1532,14 @@ pub(super) fn lrint_small_nonneg_i32<'ctx>(
     name: &str,
 ) -> IntValue<'ctx> {
     let s = builder
-        .build_float_add(v, f32t.const_float(RINT_MAGIC), "rintp_s")
+        .build_float_add(v, f32t.const_float(1.5 * RINT_MAGIC), "rintp_s")
         .unwrap();
     let b = builder
         .build_bit_cast(s, i32t, "rintp_b")
         .unwrap()
         .into_int_value();
     builder
-        .build_int_sub(b, i32t.const_int(0x4B00_0000, false), name)
+        .build_int_sub(b, i32t.const_int(0x4B40_0000, false), name)
         .unwrap()
 }
 

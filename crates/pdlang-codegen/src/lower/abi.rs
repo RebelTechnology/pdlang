@@ -422,8 +422,11 @@ pub(super) fn emit_block_loop<'ctx>(
     // sample tests its place in the tick. On the root canvas a filter's block count is the samples it ran since a tick
     // start, which is the run's place in the tick: the block loop's (`blk.low`, from the clock), else the count of the
     // first filter (`tr.pos`; every filter counts every sample from 0). A cut tick (a patch with a block unit) counts
-    // per sample as before.
-    let tr_on = !cut && lops.iter().any(|l| super::eval::pd_tick_flush_kind(l.kind));
+    // per sample as before. An exact pd `osc~` does Pd's block-end rounding of its phase at the same run ends, its
+    // block count (`kernels::PD_OSC_WORDS` word 3) the run's place as a filter's is.
+    let tr_on = !cut
+        && (lops.iter().any(|l| super::eval::pd_tick_flush_kind(l.kind))
+            || super::eval::pd_osc_tick_run_on(module, oscs));
     // Without a block loop the tick-run header is a block of its own, filled once the body has shown which filters
     // it steps.
     let tr_hdr = (tr_on && blk_b.is_none()).then(|| ctx.append_basic_block(func, "tr.hdr"));
@@ -885,6 +888,7 @@ pub(super) fn emit_block_loop<'ctx>(
                                 .into_int_value(),
                         };
                         // Cycle 135 (K6): a message-driven osc~ is always exact (pdlang mode too).
+                        let run = super::eval::pd_osc_runs(module, &cache, false);
                         let y = pd_osc_step(
                             module,
                             builder,
@@ -894,10 +898,15 @@ pub(super) fn emit_block_loop<'ctx>(
                             inc,
                             lo,
                             false,
+                            run,
                         );
+                        if run {
+                            cache.insert(super::eval::pd_tick_run_osc_key(*slot), y);
+                        }
                         cache.insert(*node, y);
                         continue;
                     }
+                    let run = super::eval::pd_osc_runs(module, &cache, false);
                     let y = osc_sample(
                         module,
                         builder,
@@ -907,7 +916,11 @@ pub(super) fn emit_block_loop<'ctx>(
                         oscs[*slot].phase_ptr,
                         inc,
                         false,
+                        run,
                     );
+                    if run {
+                        cache.insert(super::eval::pd_tick_run_osc_key(*slot), y);
+                    }
                     cache.insert(*node, y);
                 }
                 // Cycle 67 (w1-fm3, quotes fm3-cycle67 [P5]): a queue-driven phasor~ = __hv_phasor_k_f with the
@@ -1113,6 +1126,7 @@ pub(super) fn emit_block_loop<'ctx>(
                 // with only phase messages (an empty left inlet) can be a 1-word slot: its cell keeps the
                 // init step, and a phase message writes word 0 only, as in libpd mode.
                 let ow = pd_osc_1word_node(module, *node);
+                let run = super::eval::pd_osc_runs(module, &cache, ow);
                 let y = osc_sample(
                     module,
                     builder,
@@ -1122,7 +1136,11 @@ pub(super) fn emit_block_loop<'ctx>(
                     oscs[*slot].phase_ptr,
                     inc,
                     ow,
+                    run,
                 );
+                if run {
+                    cache.insert(super::eval::pd_tick_run_osc_key(*slot), y);
+                }
                 cache.insert(*node, y);
             }
             for (k, (node, vp)) in cl.sigs.iter().enumerate() {
@@ -2060,13 +2078,32 @@ pub(super) fn emit_block_loop<'ctx>(
         .filter_map(|k| super::eval::pd_tick_run_slot(*k))
         .collect();
     tr_slots.sort_unstable();
+    // The exact pd `osc~` slots the body stepped in tick runs, by slot.
+    let mut tr_oscs: Vec<usize> = cache
+        .keys()
+        .filter_map(|k| super::eval::pd_tick_run_osc(*k))
+        .collect();
+    tr_oscs.sort_unstable();
     if let Some(th) = tr_hdr {
-        // No block loop: the run ends at the tick's end (the first filter's count says where the run starts in it)
-        // or at the call's end, whichever comes first.
+        // No block loop: the run ends at the tick's end (the first filter's count, else the first osc~'s, says where
+        // the run starts in it) or at the call's end, whichever comes first.
         builder.position_at_end(th);
-        if let Some(&s0) = tr_slots.first() {
-            let (np, _) = super::eval::pd_tick_flush_cells(builder, i32t, &lops[s0])
-                .expect("a tick-run slot is a pd filter with a block-end flush");
+        let first_count = match (tr_slots.first(), tr_oscs.first()) {
+            (Some(&s0), _) => Some(
+                super::eval::pd_tick_flush_cells(builder, i32t, &lops[s0])
+                    .expect("a tick-run slot is a pd filter with a block-end flush")
+                    .0,
+            ),
+            (None, Some(&o0)) => Some(super::pd_osc_word(
+                builder,
+                i32t,
+                oscs[o0].phase_ptr,
+                3,
+                "tr.oscnp",
+            )),
+            (None, None) => None,
+        };
+        if let Some(np) = first_count {
             let pos = builder
                 .build_load(i32t, np, "tr.pos")
                 .unwrap()
@@ -2086,7 +2123,7 @@ pub(super) fn emit_block_loop<'ctx>(
         }
         builder.build_unconditional_branch(ibody).unwrap();
     }
-    if tr_slots.is_empty() {
+    if tr_slots.is_empty() && tr_oscs.is_empty() {
         run_pos_end = None;
     }
 
@@ -2163,7 +2200,7 @@ pub(super) fn emit_block_loop<'ctx>(
     }
     if let (Some(bend), Some((pos, jend))) = (run_end, run_pos_end) {
         emit_tick_run_end(
-            ctx, builder, func, lops, &tr_slots, pos, i_hdr, jend, bend, icheck,
+            ctx, builder, func, lops, &tr_slots, oscs, &tr_oscs, pos, i_hdr, jend, bend, icheck,
         );
     }
 
@@ -2173,7 +2210,9 @@ pub(super) fn emit_block_loop<'ctx>(
 /// The end of a tick run (`emit_block_loop`, `eval::PD_TICK_RUN_KEY`) at `bend`: the run held the samples
 /// `i_hdr..jend` from the place `pos` in the tick. Each stepped pd filter's block count advances by the run's length
 /// (0 at the tick's end), and when the run ends the tick each of its state words is stored as 0 if `PD_BIGORSMALL`
-/// (m_pd.h:940-945), as Pd's perform routines flush after their block's last sample. Then on to `next`.
+/// (m_pd.h:940-945), as Pd's perform routines flush after their block's last sample. Each stepped exact pd `osc~`
+/// (`osc_slots`) keeps its block count the same way and, when the run ends the tick, takes Pd's block-end rounding of
+/// its phase (`kernels::pd_osc_tick_round`). Then on to `next`.
 #[allow(clippy::too_many_arguments)]
 fn emit_tick_run_end<'ctx>(
     ctx: &'ctx Context,
@@ -2181,6 +2220,8 @@ fn emit_tick_run_end<'ctx>(
     func: FunctionValue<'ctx>,
     lops: &[FilterInstance<'ctx>],
     slots: &[usize],
+    oscs: &[OscInstance<'ctx>],
+    osc_slots: &[usize],
     pos: IntValue<'ctx>,
     i_hdr: IntValue<'ctx>,
     jend: IntValue<'ctx>,
@@ -2214,6 +2255,10 @@ fn emit_tick_run_end<'ctx>(
     for (np, _) in &cells {
         builder.build_store(*np, n2).unwrap();
     }
+    for s in osc_slots {
+        let np = super::pd_osc_word(builder, i32t, oscs[*s].phase_ptr, 3, "tr.oscnp");
+        builder.build_store(np, n2).unwrap();
+    }
     let bfl = ctx.append_basic_block(func, "tr.flush");
     builder.build_conditional_branch(tend, bfl, next).unwrap();
     builder.position_at_end(bfl);
@@ -2229,6 +2274,9 @@ fn emit_tick_run_end<'ctx>(
                 .unwrap();
             builder.build_store(*w, st).unwrap();
         }
+    }
+    for s in osc_slots {
+        super::pd_osc_tick_round(builder, i32t, oscs[*s].phase_ptr);
     }
     builder.build_unconditional_branch(next).unwrap();
 }
@@ -3438,6 +3486,9 @@ mod hdrtick_tests;
 
 #[cfg(test)]
 mod tickrun_tests;
+
+#[cfg(test)]
+mod osctick_tests;
 
 #[cfg(test)]
 mod tabwrun_tests;
