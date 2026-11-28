@@ -267,7 +267,7 @@ fn decide_le_rules() {
 }
 
 /// metro / control line / a self-rearming del get the NEW run-time-queue
-/// diagnostic; a 9th pending message, a timer into a binop are refused.
+/// diagnostic; a timer into a binop and the other timed-only forms are refused.
 #[test]
 fn timed_refusals() {
     // Cycle 46: what needs the run-time queue now lowers there (queue_tests).
@@ -285,7 +285,6 @@ fn timed_refusals() {
         assert!(p.queue.is_some(), "{}", f);
     }
     for (f, want) in [
-        ("r04_nine_pending_pipe.pd", TIMED_SLOTS_REFUSAL),
         ("r06_ts_2pow32.pd", TIMED_TS_REFUSAL),
         ("r07_timer_into_binop.pd", TIMED_TIMER_OUT),
         ("r08_timer_arg.pd", TIMED_TIMER_ARGS),
@@ -353,4 +352,75 @@ fn static_patches_keep_the_static_plan() {
         .unwrap();
     assert!(p.timed.is_none());
     assert_eq!(p.dispatches.len(), 1);
+}
+
+/// A timed plan of `pd` under `compat` (the timed path alone, as [`tplan`]).
+fn tplan_in(pd: &str, compat: crate::pdparse::CompatMode) -> TimedPlan {
+    let mut p = crate::pdparse::parse_patch(pd).expect("parses");
+    p.compat = compat;
+    ControlPlan::build_mode(&p, true)
+        .expect("lowers")
+        .expect("engaged")
+        .timed
+        .expect("a timed plan")
+}
+
+/// A schedule into a `__delay` with all 8 slots taken: hvcc mode drops it, as hvcc's `__delay` built without asserts
+/// does (HvControlDelay.c:51-62), and names the box for the `delay-pool-cap` warning; the pd modes keep every pending
+/// message, as Pd's `pipe` does. r04 sends 9 messages into `pipe 5` at once. pi22 (`pipe 10`, 8 messages at 0..7 ms,
+/// 8 more at 20..27 ms) has all 16 pending only on the orderings of a sample rate so low that every delay rounds to
+/// 0 samples; with those, the tree over every sr > 0 exceeds the leaf bound, so it is tabulated under the
+/// sample-rate floor, where at most 8 are pending: no drop, no warning, all 16 in every mode.
+#[test]
+fn full_delay_drops_in_hvcc_and_keeps_in_pd() {
+    use crate::pdparse::CompatMode;
+    let r04 = ev("ctltimed-cycle45/herr/r04_nine_pending_pipe.pd");
+    let pi22 = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../harness/forms/probes/f72_pi22.pd"
+    ))
+    .expect("pi22 probe");
+    let vals = |p: &TimedPlan| -> Vec<(u32, String)> {
+        tr(p, 48000.0, 1 << 20)
+            .into_iter()
+            .map(|(ts, _, v)| (ts, v))
+            .collect()
+    };
+    let ramp = |n: u32, ts: &dyn Fn(u32) -> u32| -> Vec<(u32, String)> {
+        (1..=n).map(|k| (ts(k), k.to_string())).collect()
+    };
+    let h = tplan_in(&r04, CompatMode::Hvcc);
+    assert_eq!(vals(&h), ramp(8, &|_| 240));
+    assert_eq!(h.capped, vec![(11, "pipe".to_string())]);
+    let w = h.capped_warnings();
+    assert_eq!(w.len(), 1);
+    assert_eq!(w[0].name, crate::control::warn::DELAY_POOL_CAP);
+    assert_eq!(w[0].node, Some(11));
+    assert!(
+        w[0].text.starts_with("control: `pipe` (node 11): "),
+        "{}",
+        w[0].text
+    );
+    // pi22's outputs at 48 kHz: 10..17 ms and 30..37 ms.
+    let at = |k: u32| {
+        if k <= 8 {
+            480 + 48 * (k - 1)
+        } else {
+            1440 + 48 * (k - 9)
+        }
+    };
+    let h = tplan_in(&pi22, CompatMode::Hvcc);
+    assert_eq!(vals(&h), ramp(16, &at));
+    assert_eq!(h.sr_floor, Some(TIMED_SR_FLOOR_HZ));
+    assert!(h.capped.is_empty());
+    assert!(h.leaves.iter().all(|l| l.len() == 16));
+    for m in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let p = tplan_in(&r04, m);
+        assert_eq!(vals(&p), ramp(9, &|_| 240), "{:?}", m);
+        assert!(p.capped.is_empty() && p.capped_warnings().is_empty());
+        let p = tplan_in(&pi22, m);
+        assert_eq!(vals(&p), ramp(16, &at), "{:?}", m);
+        assert!(p.leaves.iter().all(|l| l.len() == 16), "{:?}", m);
+        assert!(p.capped.is_empty());
+    }
 }

@@ -59,8 +59,6 @@ pub(crate) const TIMED_QUEUE_REFUSAL: &str =
     "needs hvcc's run-time message queue (a periodic `metro`, \
      a control `line`, or a `del` / `pipe` whose output re-arms its own left inlet): not lowered \
      yet (the static timed table covers only a finite message history)";
-pub(crate) const TIMED_SLOTS_REFUSAL: &str = "more than 8 messages pending on one delay (hvcc's \
-     `__delay` has 8 slots and `hv_assert`s on a ninth) is not supported";
 pub(crate) const TIMED_FLUSH_REFUSAL: &str =
     "a message flushed out of this delay reaches the same \
      delay again during the flush (hvcc's NOTE in HvControlDelay.c: its closing memclear orphans \
@@ -83,11 +81,10 @@ pub(crate) const TIMED_BOUND_REFUSAL: &str = "the timed schedule is too large to
      holds) and needs the run-time queue";
 pub(crate) const TIMED_INLET_REFUSAL: &str = "has no such inlet on the timed path";
 
-const TIMED_NEW: [&str; 14] = [
+const TIMED_NEW: [&str; 13] = [
     // Cycle 108 (w2-pipebang): pd mode's `pipe` (never produced in hvcc mode).
     PD_PIPE_MSG_REFUSAL,
     TIMED_QUEUE_REFUSAL,
-    TIMED_SLOTS_REFUSAL,
     TIMED_FLUSH_REFUSAL,
     TIMED_TS_REFUSAL,
     TIMED_MS_REFUSAL,
@@ -554,6 +551,10 @@ pub struct TimedPlan {
     /// [`TIMED_SR_FLOOR_HZ`] (the unrestricted tree exceeded [`MAX_TIMED_LEAVES`]); `None` on every
     /// plan the unrestricted exploration tabulates (unchanged trees and IR).
     pub(crate) sr_floor: Option<f64>,
+    /// hvcc mode: each box (the user's box, its class) whose `__delay` had all 8 slots taken on some ordering and
+    /// dropped a schedule there, in box order. Empty in the pd modes, which keep every pending message. Only the
+    /// `delay-pool-cap` warning reads it (no IR).
+    pub(crate) capped: Vec<(usize, String)>,
 }
 
 /// A value of the reference trace (`TimedPlan::trace_at`).
@@ -652,6 +653,26 @@ impl TimedPlan {
         out
     }
 
+    /// One `delay-pool-cap` warning per box whose `__delay` drops a schedule on some sample-rate ordering (hvcc
+    /// mode), worded as the run-time queue's capped pool (`QueuePlan::capped_warnings`).
+    pub fn capped_warnings(&self) -> Vec<super::Warning> {
+        self.capped
+            .iter()
+            .map(|(node, cls)| {
+                super::Warning::new(
+                    super::warn::DELAY_POOL_CAP,
+                    Some(*node),
+                    format!(
+                        "control: `{}` (node {}): more than {} of its messages can be pending at once (at some \
+                         sample rate), so it keeps at most {} as hvcc's `__delay` does (a schedule into a full \
+                         pool is dropped silently; hvcc built with asserts aborts there instead)",
+                        cls, node, HV_DELAY_SLOTS, HV_DELAY_SLOTS
+                    ),
+                )
+            })
+            .collect()
+    }
+
     /// The most events of any leaf (the ctx table capacity).
     pub fn capacity(&self) -> usize {
         self.leaves.iter().map(|l| l.len()).max().unwrap_or(0)
@@ -729,7 +750,9 @@ struct TDelay {
     ms: f32,
     /// The creation time unit ([`super::pd_creation_unit`]; 1.0 = none): a message is delayed `unit * ms`.
     unit: f32,
-    slots: [Option<usize>; HV_DELAY_SLOTS],
+    /// The pending messages' queue nodes by slot. hvcc mode: hvcc's 8 (`__HV_DELAY_MAX_MESSAGES`); the pd modes
+    /// start with 8 and add one whenever all are taken (Pd's `pipe` keeps any number).
+    slots: Vec<Option<usize>>,
     /// Cycle 108 (w2-pipebang): a pd-mode `pipe`'s stored float (`pipe_new`: 0, `x_time.c:458-463`).
     stored: f32,
 }
@@ -756,6 +779,8 @@ pub(super) struct TState {
     /// Cycle 53: the pending `snapshot~` read node (hvcc's single `o->i`, [N3]). Cycle 56: one
     /// per `snapshot~` node (its own sSample slot).
     snap_pending: HashMap<usize, usize>,
+    /// hvcc mode: the boxes (user box -> class) whose `__delay` dropped a schedule on this path.
+    capped: std::collections::BTreeMap<usize, String>,
 }
 
 impl<'a> Sim<'a> {
@@ -772,7 +797,7 @@ impl<'a> Sim<'a> {
         Ok(self.tq().delays.entry(n.index).or_insert(TDelay {
             ms,
             unit,
-            slots: [None; HV_DELAY_SLOTS],
+            slots: vec![None; HV_DELAY_SLOTS],
             stored: 0.0,
         }))
     }
@@ -875,16 +900,19 @@ impl<'a> Sim<'a> {
         if self.tq().flushing.contains(&n.index) {
             return Err(cerr(n, TIMED_FLUSH_REFUSAL));
         }
-        let slots = self.tdelay(n)?.slots;
+        let slots = self.tdelay(n)?.slots.clone();
         for q in slots.iter().flatten() {
             self.tq().q[*q].live = false; // hv_cancelMessage
         }
-        self.tdelay(n)?.slots = [None; HV_DELAY_SLOTS];
+        self.tdelay(n)?.slots = vec![None; HV_DELAY_SLOTS];
         Ok(())
     }
 
     /// `cDelay_onMessage` inlet 0, anything else (:51-62): a copy of the message
-    /// at `ts + delay` into the first free slot.
+    /// at `ts + delay` into the first free slot. With all 8 taken, hvcc's `hv_assert` fails; built without asserts
+    /// (`-DNDEBUG`, as OwlProgram builds it) the loop finds no slot and nothing is scheduled: hvcc mode drops the
+    /// message and records the box for the `delay-pool-cap` warning. The pd modes keep every pending message, as
+    /// Pd's `pipe` does (`x_time.c` `pipe_list`): a new slot.
     fn tschedule(&mut self, n: &Node, msg: &[MAtom]) -> Result<(), String> {
         if self.tq().flushing.contains(&n.index) {
             return Err(cerr(n, TIMED_FLUSH_REFUSAL));
@@ -895,7 +923,24 @@ impl<'a> Sim<'a> {
         };
         timed_ms_ok(n, ms)?;
         let free = self.tdelay(n)?.slots.iter().position(|s| s.is_none());
-        let slot = free.ok_or_else(|| cerr(n, TIMED_SLOTS_REFUSAL))?;
+        let slot = match free {
+            Some(i) => i,
+            None if self.patch.compat.follows_pd() => {
+                let d = self.tdelay(n)?;
+                d.slots.push(None);
+                d.slots.len() - 1
+            }
+            None => {
+                // The user's box: a makenote's `pipe` is reported as the `makenote`.
+                let (org, cls) = self
+                    .syn_origin
+                    .get(&n.index)
+                    .cloned()
+                    .unwrap_or_else(|| (n.index, n.name.clone()));
+                self.tq().capped.insert(org, cls);
+                return Ok(());
+            }
+        };
         // The symbolic timestamp holds the delay in ms: `unit * ms` (exact in f64, rounded to the f32 it holds).
         let eff = if unit == 1.0 {
             ms
@@ -932,11 +977,11 @@ impl<'a> Sim<'a> {
             return Err(cerr(n, TIMED_FLUSH_REFUSAL));
         }
         self.tq().flushing.insert(n.index);
-        let mut order: Vec<usize> = (0..HV_DELAY_SLOTS).collect();
+        let mut order: Vec<usize> = (0..self.tdelay(n)?.slots.len()).collect();
         if self.pd_pipe(n) {
             // Cycle 108 (w2-pipebang): Pd's `pipe_flush` (`x_time.c:618-621`) ticks the head of its hang list, the
             // NEWEST pending message first (`pipe_list` pushes at the head, `:610-611`).
-            let slots = self.tdelay(n)?.slots;
+            let slots = self.tdelay(n)?.slots.clone();
             let st = self.tq.as_ref().expect("timed state");
             let seqs: Vec<u64> = slots
                 .iter()
@@ -962,7 +1007,7 @@ impl<'a> Sim<'a> {
             }
         }
         self.tq().flushing.remove(&n.index);
-        self.tdelay(n)?.slots = [None; HV_DELAY_SLOTS];
+        self.tdelay(n)?.slots = vec![None; HV_DELAY_SLOTS];
         Ok(())
     }
 
@@ -1405,6 +1450,8 @@ struct TAcc {
     forks: usize,
     /// Cycle 52: the union over every leaf of the names `list store` `send` used.
     ls_sent: std::collections::BTreeSet<String>,
+    /// The union over every leaf of the boxes whose `__delay` dropped a schedule (hvcc mode).
+    capped: std::collections::BTreeMap<usize, String>,
 }
 
 fn explore(
@@ -1420,6 +1467,7 @@ fn explore(
         if live.is_empty() {
             let ev = std::mem::take(&mut sim.tq().events);
             acc.ls_sent.extend(sim.tq().ls_sent.iter().cloned());
+            acc.capped.append(&mut sim.tq().capped);
             if ev.len() > MAX_TIMED_EVENTS {
                 return Err(format!("control: {}", TIMED_BOUND_REFUSAL));
             }
@@ -1512,6 +1560,7 @@ fn explore_timed_at(sim: Sim) -> Result<(TimedPlan, std::collections::BTreeSet<S
         leaves: Vec::new(),
         forks: 0,
         ls_sent: Default::default(),
+        capped: Default::default(),
     };
     let tree = explore(sim, Vec::new(), &mut acc)?;
     let mut templates: Vec<(String, Vec<TAtom>)> = Vec::new();
@@ -1577,6 +1626,7 @@ fn explore_timed_at(sim: Sim) -> Result<(TimedPlan, std::collections::BTreeSet<S
             tree,
             acts,
             sr_floor: None,
+            capped: acc.capped.into_iter().collect(),
         },
         acc.ls_sent,
     ))
