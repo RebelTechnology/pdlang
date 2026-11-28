@@ -573,6 +573,9 @@ pub(super) enum QPhase {
     Bits,
     /// A pd-mode `osc~` (the slot's two phase words on Pd's 2^-43-cycle grid): the cell holds the message's float.
     PdOsc,
+    /// A pdlang-mode 1-word `osc~` slot (`kernels::PD_OSC1_MD`, one 2^-32-cycle phase word, no block-end rounding): the
+    /// cell holds the message's float, and Pd's 43-bit phase is rounded at once as Pd's block end rounds it.
+    PdOsc1,
     /// A pd-mode `phasor~` (one 2^-32-cycle phase word): the cell holds the message's float.
     PdPhasor,
 }

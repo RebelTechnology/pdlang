@@ -3062,6 +3062,8 @@ pub(super) fn build_ctl_rt<'ctx>(
                         QPhase::Bits
                     } else if q.phasor_nodes.contains(node) {
                         QPhase::PdPhasor
+                    } else if super::pd_osc_1word_node(module, *node) {
+                        QPhase::PdOsc1
                     } else {
                         QPhase::PdOsc
                     };

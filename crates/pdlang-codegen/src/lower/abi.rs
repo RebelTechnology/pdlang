@@ -180,8 +180,13 @@ fn block_loop_kind(cl: &CtlRt<'_>) -> Option<BlkKind> {
 /// the message's float and the phase is Pd's (`d_osc.c`): `phasor_ft1` stores `x_phase = f` and `phasor_perform` reads
 /// it as the low word of `f + UNITBIT32` in double (2^-32 cycles); `osc_ft1` stores `x_phase = COSTABLESIZE * f` and
 /// the perform routine reads the bits of `x_phase + UNITBIT32` below 2^43 (the table index above 32 bits, the fraction
-/// below), which are the slot's two words (hi = the bits above the low 11). Pd's first sample after the message reads
-/// exactly that phase for any float; a non-finite float reads phase 0 (an infinity's or a NaN's low bits are 0).
+/// below), which are the slot's two words (hi = the bits above the low 11); a pdlang-mode 1-word slot
+/// (`QPhase::PdOsc1`) takes them rounded to its one word as Pd's block end rounds them. Pd's first sample after the
+/// message reads exactly that phase for any float; a non-finite float reads phase 0 (an infinity's or a NaN's low bits
+/// are 0). Not modelled: for the rest of that tick Pd steps the unnormalised double, so after a non-finite float its
+/// phase stays 0 until the tick ends, and from a float outside [-256, 256) (`osc~`) / [-2^19, 2^19) (`phasor~`) it
+/// steps on a coarser grid, where pdlang steps the normal phase: a non-zero frequency then ends that tick at another
+/// phase (docs/DESIGN-control-runtime.md, "Phase messages in the pd modes").
 fn apply_queue_phase<'ctx>(
     builder: &Builder<'ctx>,
     base: PointerValue<'ctx>,
@@ -190,7 +195,12 @@ fn apply_queue_phase<'ctx>(
     pp: PointerValue<'ctx>,
 ) {
     let ctx = pp.get_type().get_context();
-    let (f32t, f64t, i32t, i64t) = (ctx.f32_type(), ctx.f64_type(), ctx.i32_type(), ctx.i64_type());
+    let (f32t, f64t, i32t, i64t) = (
+        ctx.f32_type(),
+        ctx.f64_type(),
+        ctx.i32_type(),
+        ctx.i64_type(),
+    );
     let fp = qwc(builder, base, w + 1, "qphs.fp");
     let flag = builder
         .build_load(f32t, fp, "qphs.f")
@@ -215,7 +225,8 @@ fn apply_queue_phase<'ctx>(
             .build_load(f32t, qwc(builder, base, w, "qphs.vp"), "qphs.v")
             .unwrap()
             .into_float_value();
-        let x = if kind == QPhase::PdOsc {
+        let osc = kind != QPhase::PdPhasor;
+        let x = if osc {
             builder
                 .build_float_mul(v, f32t.const_float(2048.0), "qphs.tab")
                 .unwrap()
@@ -240,6 +251,22 @@ fn apply_queue_phase<'ctx>(
                 .build_and(lo, i32t.const_int(2047, false), "qphs.lo")
                 .unwrap();
             vec![hi, lo]
+        } else if kind == QPhase::PdOsc1 {
+            // round to 2^-32 cycles, ties to even (the parity is bit 11), as Pd's block end does
+            let odd = builder
+                .build_right_shift(b, i64t.const_int(11, false), false, "qphs.p64")
+                .unwrap();
+            let odd = builder
+                .build_and(odd, i64t.const_int(1, false), "qphs.odd")
+                .unwrap();
+            let half = builder
+                .build_int_add(odd, i64t.const_int(1023, false), "qphs.half")
+                .unwrap();
+            let r = builder.build_int_add(b, half, "qphs.r").unwrap();
+            let hi = builder
+                .build_right_shift(r, i64t.const_int(11, false), false, "qphs.hi64")
+                .unwrap();
+            vec![builder.build_int_truncate(hi, i32t, "qphs.hi").unwrap()]
         } else {
             vec![builder.build_int_truncate(b, i32t, "qphs.b").unwrap()]
         }
@@ -3414,3 +3441,6 @@ mod tickrun_tests;
 
 #[cfg(test)]
 mod tabwrun_tests;
+
+#[cfg(test)]
+mod queuephase_tests;
