@@ -1,0 +1,17 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 osc~ 440;
+#N canvas 0 22 450 300 fx 0;
+#X obj 20 20 receive~ cur;
+#X obj 20 50 inlet~;
+#X obj 20 80 send~ cur;
+#X obj 20 110 *~ 0.5;
+#X obj 20 140 outlet~;
+#X obj 20 170 block~ 2048 4;
+#X connect 1 0 2 0;
+#X connect 0 0 3 0;
+#X connect 3 0 4 0;
+#X restore 20 50 pd fx;
+#X obj 20 80 dac~;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 1 0 2 1;
