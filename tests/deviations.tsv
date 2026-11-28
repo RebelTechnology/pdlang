@@ -2,5 +2,7 @@
 osc-sweep-hvcc	snr	hvcc mode's osc~ is hvcc's sine approximation, not Pd's table	G1 (hvcc mode matches hvcc)
 osc-sweep-hvcc	level	hvcc mode's osc~ is hvcc's sine approximation, not Pd's table	G1 (hvcc mode matches hvcc)
 netreceive-pdlang	refused	netreceive is excluded from DEL5 (network objects)	docs/VANILLA-SCOPE.md
+region-sendrecv-fft-libpd	snr	a reblocked transform's results that cancel to near zero round to other binary32 neighbours than Pd's	harness/baselines/blockunit-pd-libpd.txt
+region-sendrecv-fft-pdlang	snr	pdlang mode runs the reblocked rfft~ / rifft~ in binary32	docs/DESIGN-compat.md (fft-float)
 p142c_x64-libpd	trace-except	Pd posts "input vector index < -VectorSize" / "bad output index" to its console for $x1[-64] / $y1[-64] (cal_sigidx's out-of-bound path, whose value is the right one); pdlang posts nothing, the print lines match	src/x_vexp.c:1819-1821 at f009fd8d
 p142c_x64-pdlang	trace-except	Pd posts "input vector index < -VectorSize" / "bad output index" to its console for $x1[-64] / $y1[-64] (cal_sigidx's out-of-bound path, whose value is the right one); pdlang posts nothing, the print lines match	src/x_vexp.c:1819-1821 at f009fd8d
