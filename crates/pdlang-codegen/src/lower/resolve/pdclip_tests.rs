@@ -2,8 +2,8 @@
 //! `CLIP_DO(f, lo, hi) = f < lo ? lo : f > hi ? hi : f` (`src/d_math.c` 38-39), so with `lo > hi` a sample at or over
 //! `lo` gives `hi`, where hvcc's `min~` / `max~` nest gives `lo`. Constant bounds and bounds set by floats (the
 //! message-driven `sig~` of `expand_clip_controls`), at the root and inside a `block~` region, against a Rust model of
-//! `CLIP_DO`; a constant `clip~` with `lo <= hi` keeps the nest, hvcc mode keeps it always. The gated rows against libpd
-//! are `harness/testdata/clipctl-cycle282/probes/p334*`.
+//! `CLIP_DO`; hvcc mode keeps the nest. The gated rows against libpd are `harness/testdata/clipctl-cycle282/probes/p334*`
+//! and, for a NaN and signed zeros, `harness/testdata/simvalue-cycle285/probes/p348*`.
 
 use crate::lower::pdosc_cycle105_tests::ir;
 use crate::lower::*;
@@ -145,25 +145,28 @@ fn a_constant_clip_with_its_bounds_in_any_order_gives_clip_do_at_the_root() {
 }
 
 #[test]
-fn a_constant_clip_with_lo_at_most_hi_keeps_the_min_max_nest() {
-    // The pd modes keep the nest's IR for constant bounds in order (the same values as `CLIP_DO` there), and lower
-    // `CLIP_DO`'s compare-and-select only for bounds out of order; hvcc mode builds the nest for both.
+fn a_constant_clip_is_clip_do_in_the_pd_modes() {
+    // The pd modes lower `CLIP_DO`'s compare-and-select for constant bounds in order, equal or out of order (the
+    // nest's `minnum` / `maxnum` differ from it for a NaN and a signed zero); hvcc mode builds the min / max nest.
     let has = |ir: &str, what: &str| ir.contains(what);
+    let clips = ["clip~ -0.5 0.5", "clip~ 0 0", "clip~ 0.5 -0.25"];
     for mode in MODES {
-        let nest = ir(&root("clip~ -0.5 0.5", false), mode);
-        assert!(
-            has(&nest, "llvm.minnum.f32") && has(&nest, "llvm.maxnum.f32"),
-            "{:?}",
-            mode
-        );
-        assert!(!has(&nest, "pdclip"), "{:?}", mode);
-        let swapped = ir(&root("clip~ 0.5 -0.25", false), mode);
-        assert!(has(&swapped, "pdclip"), "{:?}", mode);
-        assert!(!has(&swapped, "llvm.minnum.f32"), "{:?}", mode);
+        for clip in clips {
+            let t = ir(&root(clip, false), mode);
+            assert!(has(&t, "pdclip"), "{:?} {}", mode, clip);
+            assert!(
+                !has(&t, "llvm.minnum.f32") && !has(&t, "llvm.maxnum.f32"),
+                "{:?} {}",
+                mode,
+                clip
+            );
+        }
     }
-    let hv = ir(&root("clip~ 0.5 -0.25", false), CompatMode::Hvcc);
-    assert!(has(&hv, "llvm.minnum.f32") && has(&hv, "llvm.maxnum.f32"));
-    assert!(!has(&hv, "pdclip"));
+    for clip in clips {
+        let hv = ir(&root(clip, false), CompatMode::Hvcc);
+        assert!(has(&hv, "llvm.minnum.f32") && has(&hv, "llvm.maxnum.f32"), "{}", clip);
+        assert!(!has(&hv, "pdclip"), "{}", clip);
+    }
 }
 
 #[test]
