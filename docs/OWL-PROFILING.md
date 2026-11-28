@@ -554,6 +554,17 @@ pdlang mode's `plc_oscconst` (a 1-word slot) unchanged.
 | `harness/testdata/loop-census/plc_oscconst.pd` | libpd | 36.5/39.5 -> 32/23 |
 | `harness/testdata/loop-census/plc_oscconst.pd` | pdlang (the control) | 20.25/17.5, unchanged |
 
+The pd modes' `vd~` / `delread4~` window over a guarded ring (section 18): re-measure both census probes in libpd and
+pdlang mode against hvcc mode, and the library rows with `vd~` (Granular_Delay, Cloud_Delay, Lich_Margot_Chorus,
+PD_Phaser, Flanjoe) in pdlang mode against section 8.1. Expected: lower in both pd modes; hvcc mode unchanged.
+
+| Probe | Mode | Static count per sample, M4 IR / asm (section 18) |
+|---|---|---|
+| `harness/testdata/loop-census/plc_vd.pd` | libpd | 92/137 -> 82/124 |
+| `harness/testdata/loop-census/plc_vd.pd` | pdlang | 87/98 -> 71/78 |
+| `harness/testdata/loop-census/plc_delread4.pd` | libpd, pdlang | as `plc_vd` |
+| `harness/testdata/loop-census/plc_vd.pd` | hvcc (the control) | 43/51.5, unchanged |
+
 Section 6's open questions, statically: Q1 (Kick_Drum, messydelay +45% / +19% over hvcc mode in pdlang mode) is not
 soft double per sample or per block: both have none in pdlang mode (14 and 135 message-rate sites). Q2 (Granular_Delay's
 13 per-sample soft-float calls in pdlang mode, cycle 139) is gone at 3e309732: no per-sample or per-block site (5
@@ -1231,3 +1242,63 @@ IT blocks 4.5 -> 1 per sample; libpd mode's `plc_oscconst` loses its 3 selects, 
 tick-run loops are no longer unrolled (2 and 4 before), so their loop control is counted once a sample where it was
 halved or quartered. pdlang mode's `plc_oscconst` (a 1-word slot, K6) and every hvcc-mode column are unchanged. The
 device cycles are the operator's to measure (D16): both probes are on section 9.4's re-measure list.
+
+## 18. The pd modes' `vd~` / `delread4~`: one wrap test for the 4-point window (static and host, pdlang `545ded72` -> this change)
+
+pdlang mode's `vd~` cost 87 IR instructions a sample against hvcc mode's 43 (section 14's census at `545ded72`), 69 of
+them its own: besides Pd's two delay clamps and the interpolation, each of the window's four ring indices was wrapped
+on its own (`b`'s with one test, `a`, `c` and `d` each a compare and a select against the ring's end), and with the
+reader first the two cause-A re-wraps of `c` and `d` (docs/DESIGN-delay.md section 9's band) went back two more
+samples, each step another compare and select: 11 selects and 11 compares a sample. Pd reads its window with one test
+because its line keeps 4 guard samples before the ring (`XTRASAMPS`, `src/d_delay.c` 125-170, 342-391). A line a
+pd-mode `vd~` reads now does the same (docs/DESIGN-delay.md section 14): the ring sits after 5 guard words holding
+copies of its last 5 samples, which the writer stores with each sample (one compare, one select, one sub, one store
+more a sample); the reader wraps the window's newest sample's index once and reads the other three, and cause A's two,
+at fixed offsets from it. Cause A keeps one compare and one select each for `c` and `d` (reader first only).
+
+The output is unchanged, bit for bit: the ring-edge tests (`lower/delay/pdvdguard_tests.rs`, against a port of Pd's
+block code at the canvas's block length) and every earlier `vd~` test pass; `harness/plibpd.py`'s 54 gated rows render
+byte-identical files in both pd modes, base against branch (108 of 108); hvcc mode's IR is identical on the irdiff's
+default rows (`differing=0`), libpd and pdlang mode differ on the same 87 rows, each holding a `delwrite~` (the 5 guard
+words are in every pd-mode line's buffer, so the ctx size moves even where no `vd~` reads the line).
+
+The per-sample loop census, before -> after (`harness/loop_census.py`, section 14.1; IR / asm instructions per
+sample; every iteration runs the whole loop; the device-flag specs, `-fmath=host -fprecision=single`, in brackets):
+
+```sh
+ci/container.sh run python3 harness/loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --jobs 8 --mcpu cortex-m4
+python3 harness/loop_census.py --summary $SCRATCH_DIR/lc     # and the same with --mcpu cortex-m7
+```
+
+| Probe | CPU | hvcc (+ device flags) | libpd (+ device flags) | pdlang (+ device flags) |
+|---|---|---|---|---|
+| `plc_vd` | M4 | 43/51.5 -> 43/51.5 | 92/137 -> 82/124 (87/98 -> 71/78) | 87/98 -> 71/78 (87/98 -> 71/78) |
+| `plc_vd` | M7 | 43/45.5 -> 43/45.5 | 92/99 -> 82/79 (87/94 -> 71/79) | 87/94 -> 71/79 (87/94 -> 71/79) |
+| `plc_delread4` | M4 | 43/51.5 -> 43/51.5 | 92/137 -> 82/124 (87/98 -> 71/78) | 87/98 -> 71/78 (87/98 -> 71/78) |
+| `plc_delread4` | M7 | 43/45.5 -> 43/45.5 | 92/99 -> 82/79 (87/94 -> 71/79) | 87/94 -> 71/79 (87/94 -> 71/79) |
+
+No other probe of the 27 moved, in any spec, on either CPU. In the pd modes' loop the selects go 11 -> 7 and the
+compares 12 -> 7.5 a sample (libpd mode's double interpolation: 8), the M4's IT blocks 11 -> 7 and its loads 10 ->
+5.5; the state stores go 3 -> 4 (the guard copy). The binary32 loops (pdlang mode, and libpd mode under the device
+flags) are now unrolled twice (they were not), so their loop control counts half a sample; libpd mode's default loop
+(the double interpolation) is still not unrolled. The 7 selects left: Pd's two delay clamps, the write head's wrap, the guard copy's index, the
+window's one wrap, cause A's two. The tick index (`fn = n - 1 - i` and its counter, 4 instructions) stays per sample.
+
+Host timings (`harness/bench_pd.py`'s columns and timing loop on two `vd~` rows, x86-64, ns per output frame, the
+minimum of 11 interleaved rounds; two runs each of base and branch, alternating, whose pdlang columns agreed to 0.01
+ns; vanilla libpd's column is the range over the four runs): a moving `vd~`
+on a 1 s line (`pvdg_one`) and three `vd~`s on one line (`pvdg_three`). `.text` is the thumbv7em object's.
+
+| Row | hvcc mode | libpd mode | pdlang mode | libpd (vanilla) | `.text` libpd / pdlang mode |
+|---|---|---|---|---|---|
+| `pvdg_one` | 6.23 -> 6.23 | 9.55 -> 9.15 | 8.80 -> 8.17 | 11.84 .. 11.90 | 1446 -> 1446 / 1606 -> 1574 |
+| `pvdg_three` | 13.23 -> 13.22 | 22.80 -> 19.69 | 20.28 -> 17.44 | 22.64 .. 22.75 | 2210 -> 2090 / 2094 -> 1982 |
+
+```sh
+# the rows and the wrapper: the loop's .10km/evidence/cycle316-worker3-f2bps2df/bench/ (bench_vd.py sets bench_pd.PATCHES)
+ci/container.sh run python3 <dir>/bench_vd.py --bin <release pdlang> --log <log> --json <json>
+```
+
+The device cycles are the operator's to measure (D16): `plc_vd` and `plc_delread4` are on section 9.4's re-measure
+list, with the library rows with `vd~` (section 3's `_LICH_Margot_Chorus`, Granular_Delay, Cloud_Delay, PD_Phaser,
+Flanjoe), where a patch-level figure would show it.
