@@ -5,6 +5,7 @@
 //! A refusal the queue gives no cause for (it builds the patch) keeps the static diagnostic.
 
 use super::super::{run_io, tests::CWD, EXIT_ERROR};
+use super::{from_lowering, from_lowering_queue, wants_queue_cause, Where};
 use std::path::PathBuf;
 
 struct Dir(PathBuf);
@@ -230,4 +231,65 @@ fn a_refusal_the_queue_gives_no_cause_for_keeps_the_static_diagnostic() {
                 \"message\":\"`tabread` (object 1): tables are outside the static loadbang schedule\",\
                 \"notes\":[\"object 1 is [tabread t7] at canvas position (20, 60)\"]}]";
     refused_with(&d, &["-fcompat=hvcc"], &[], "pq_tbl.pd", text, json);
+}
+
+/// A joined text whose cause keeps the queue's `control: ` prefix loses it; a cause that names only the static
+/// refusal's box, or no box, leaves the diagnostic [`from_lowering`]'s.
+#[test]
+fn a_joined_cause_loses_its_stage_prefix_and_a_cause_on_the_same_box_changes_nothing() {
+    let path = "pq_unit.pd";
+    let text = "#N canvas 0 0 900 700 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 440;\n#X obj 20 80 s jf 3;\n\
+                #X obj 20 110 r jf c;\n#X obj 20 140 osc~;\n#X obj 20 170 dac~;\n#X connect 0 0 1 0;\n\
+                #X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
+    let (_, info) = pdlang_front::pdtree::load_patch_file_mode(
+        path,
+        text,
+        pdlang_front::pdparse::CompatMode::Libpd,
+    )
+    .unwrap();
+    let tree = pdlang_front::pdtree::PdFile::parse(path, text);
+    let w = Where {
+        file: path,
+        tree: &tree,
+        flat: true,
+        places: &info.places,
+    };
+    let stat =
+        "control: `r` (node 3): runtime / host input is outside the static loadbang schedule";
+    let d = from_lowering_queue(
+        &format!(
+            "{stat}; the run-time control queue refuses it: control: `s` (node 2): it has a word"
+        ),
+        None,
+        &w,
+    );
+    assert_eq!(d.message, "`s` (object 2): it has a word");
+    assert_eq!(d.pos, Some((4, 14)));
+    assert_eq!(
+        d.notes.last().map(|n| n.message.as_str()),
+        Some(
+            "reached through `r` (object 3) at pq_unit.pd:5:15: runtime / host input is outside the static \
+             loadbang schedule"
+        )
+    );
+    // The queue's own refusal (asked for by the driver) is read the same way.
+    let q = from_lowering_queue(stat, Some("control: `s` (node 2): it has a word"), &w);
+    assert_eq!(q, d);
+    for msg in [
+        format!("{stat}; the run-time control queue refuses it: `r` (node 3): not on the queue"),
+        format!("{stat}; the run-time control queue refuses it: a MIDI object decouples the patch"),
+    ] {
+        assert_eq!(from_lowering_queue(&msg, None, &w), from_lowering(&msg, &w));
+    }
+    assert_eq!(
+        from_lowering_queue(stat, Some("`r` (node 3): not on the queue"), &w),
+        from_lowering(stat, &w)
+    );
+    assert!(wants_queue_cause(stat));
+    assert!(!wants_queue_cause(&format!(
+        "{stat}; the run-time control queue refuses it: x"
+    )));
+    assert!(!wants_queue_cause(
+        "lop~ (node 1) cutoff arg is not a number"
+    ));
 }

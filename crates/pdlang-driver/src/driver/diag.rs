@@ -597,7 +597,11 @@ pub(crate) fn from_lowering_queue(msg: &str, queue: Option<&str>, w: &Where) -> 
     let (text, _) = pdlang_front::expr::split_expr_at(msg);
     let first = lowering_first_line(&text);
     let pair = match first.find(QUEUE_REFUSES_IT) {
-        Some(i) => Some((&first[..i], &first[i + QUEUE_REFUSES_IT.len()..])),
+        // The cause keeps the queue's own stage prefix (`control: `), dropped as the whole text's is.
+        Some(i) => Some((
+            &first[..i],
+            lowering_first_line(&first[i + QUEUE_REFUSES_IT.len()..]),
+        )),
         None => queue.map(|q| (first, lowering_first_line(q))),
     };
     if let Some(mut d) = pair.and_then(|(t, c)| queue_cause_first(t, c, w)) {
