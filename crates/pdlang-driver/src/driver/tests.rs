@@ -513,8 +513,8 @@ fn emit_header_defines_the_block_table_for_a_ctx_module_only() {
     assert_eq!(size(1), 4096, "the table's 1024 float points");
     assert_eq!(size(2), 4096, "the table's init copy");
     assert!(!h.contains("PDLANG_BLOCK_3_SIZE"));
-    // The defines come before the declarations that use the block table.
-    assert!(h.find("PDLANG_NUM_BLOCKS").unwrap() < h.find("pdlang_block_info(").unwrap());
+    // The defines come after the shared header, which declares the block table's type and calls.
+    assert!(h.find("#include \"pdlang.h\"").unwrap() < h.find("PDLANG_BLOCKS_ABI").unwrap());
 
     // The render ABI has no block table, so none of the defines.
     let ctx = inkwell::context::Context::create();
@@ -577,16 +577,28 @@ fn symbol_prefix_header_declares_prefixed_exports_and_unprefixed_hooks() {
             h
         );
     }
-    // The host hook is declared, unprefixed.
+    // The prefixed entry points are listed under their names; the host hook is listed, unprefixed, and declared by
+    // pdlang.h only.
+    assert!(listed(&h, "foo_pdlang_process"), "{}", h);
+    assert!(listed(&h, "pdlang_host_print"), "{}", h);
     assert!(
-        decls.iter().any(|l| l.contains("pdlang_host_print(")),
+        decls.iter().all(|l| !l.contains("pdlang_host_print(")),
         "{}",
         h
     );
     assert!(!h.contains("foo_pdlang_host_print"), "{}", h);
+    // The declarations are C's, in one extern "C" block.
+    assert_eq!(h.matches("extern \"C\" {").count(), 1, "{}", h);
 }
 
-/// The default (no `--symbol-prefix`): the header declares the base names, bit-identical to today.
+/// Whether the per-patch header `h` lists `name` in one of its name lists (the entry points the object
+/// defines, the hooks and maths functions the host must define).
+fn listed(h: &str, name: &str) -> bool {
+    h.contains(&format!("\n *   {}\n", name))
+}
+
+/// The default (no `--symbol-prefix`): the header lists the base names and declares nothing itself (pdlang.h
+/// declares them).
 #[test]
 fn no_symbol_prefix_header_uses_base_names() {
     let d = Dir::new("symprefix_default");
@@ -594,9 +606,11 @@ fn no_symbol_prefix_header_uses_base_names() {
     let (rc, _, err) = drive(&["-emit-header", &pd, "-o", &d.p("p.o")]);
     assert_eq!(rc, 0, "{}", err);
     let h = std::fs::read_to_string(d.p("p.h")).unwrap();
-    assert!(h.contains("pdlang_init("), "{}", h);
-    assert!(h.contains("pdlang_process("), "{}", h);
-    assert!(h.contains("pdlang_host_print("), "{}", h);
+    assert!(listed(&h, "pdlang_init"), "{}", h);
+    assert!(listed(&h, "pdlang_process"), "{}", h);
+    assert!(listed(&h, "pdlang_host_print"), "{}", h);
+    assert!(!h.contains(");"), "a declaration\n{}", h);
+    assert!(!h.contains("extern \"C\""), "{}", h);
     assert!(!h.contains("foo_pdlang"), "a prefix leaked in\n{}", h);
 }
 
@@ -1230,8 +1244,8 @@ fn dependency_file_is_a_make_rule_for_the_output() {
     );
 }
 
-/// A patch with an `adc~` declares `pdlang_process_in` with its input and output channel-pointer arrays, and no
-/// `pdlang_process`.
+/// A patch with an `adc~` defines `pdlang_process_in` and `pdlang_num_inputs`, and no `pdlang_process`; pdlang.h
+/// declares `pdlang_process_in` with its input and output channel-pointer arrays.
 #[test]
 fn emit_header_declares_the_channel_pointer_process_in() {
     let d = Dir::new("header_in");
@@ -1243,13 +1257,13 @@ fn emit_header_declares_the_channel_pointer_process_in() {
     let (rc, out, err) = drive(&["-emit-header", &pd, "-o", &o]);
     assert_eq!((rc, out.as_str(), err.as_str()), (0, "", ""));
     let h = std::fs::read_to_string(d.p("thru.h")).unwrap();
-    assert!(
-        h.contains("void pdlang_process_in(void *ctx, const float *const *in, float *const *out, int32_t n);"),
-        "{}",
-        h
-    );
-    assert!(h.contains("int32_t pdlang_num_inputs(void);"), "{}", h);
-    assert!(!h.contains("void pdlang_process("), "{}", h);
+    assert!(listed(&h, "pdlang_process_in"), "{}", h);
+    assert!(listed(&h, "pdlang_num_inputs"), "{}", h);
+    assert!(!listed(&h, "pdlang_process"), "{}", h);
+    assert!(header::shared().contains(
+        "void pdlang_process_in(void *ctx, const float *const *in, float *const *out, int32_t n);"
+    ));
+    assert!(header::shared().contains("int32_t pdlang_num_inputs(void);"));
 }
 
 #[test]
@@ -1261,13 +1275,26 @@ fn emit_header_declares_exactly_what_the_object_defines() {
     assert_eq!((rc, out.as_str(), err.as_str()), (0, "", ""));
     let h = std::fs::read_to_string(d.p("native.h")).unwrap();
     assert!(h.contains("#ifndef PDLANG_A02_VOICE_H"));
-    assert!(h.contains("int32_t pdlang_ctx_size(void);"));
-    assert!(h.contains("void pdlang_init(void *ctx, double sr);"));
-    assert!(h.contains("void pdlang_process(void *ctx, float *const *out, int32_t n);"));
-    // The host-placed-block API is in every ctx module (DESIGN-memory.md B2, operator Q1a).
-    assert!(h.contains("void pdlang_init_blocks(void *const *blocks, double sr);"));
-    assert!(h.contains("int32_t pdlang_block_info(int32_t index, pdlang_block_info_t *info);"));
-    assert!(h.contains("pdlang_block_info_t"));
+    assert!(h.contains("\n#include \"pdlang.h\"\n"));
+    // The entry points every ctx module defines (the host-placed-block API too: DESIGN-memory.md B2), as the
+    // shared header names them.
+    let always = [
+        "pdlang_ctx_size",
+        "pdlang_init",
+        "pdlang_init_blocks",
+        "pdlang_process",
+        "pdlang_block_info",
+    ];
+    let list = format!(
+        "/* The object defines these entry points of pdlang.h: the host calls them.\n{} */\n",
+        always.map(|n| format!(" *   {}\n", n)).concat()
+    );
+    assert!(h.contains(&list), "{}", h);
+    let named: Vec<&str> = header::ALWAYS_DEFINED
+        .split([',', ';', ' '])
+        .filter(|w| w.starts_with("pdlang_"))
+        .collect();
+    assert_eq!(named, always);
     for absent in [
         "pdlang_send_message",
         "pdlang_param_info",
@@ -1332,7 +1359,8 @@ fn header_target_check_of_each_triple() {
     let arm = "thumbv7em-unknown-none-eabihf";
     let h = header_for(arm);
     assert!(h.contains(&format!("#define PDLANG_TARGET_TRIPLE \"{}\"", arm)));
-    assert!(h.find("PDLANG_NO_TARGET_CHECK") < h.find("#ifdef __cplusplus"));
+    assert!(h.find("#include \"pdlang.h\"") < h.find("PDLANG_NO_TARGET_CHECK"));
+    assert!(h.find("PDLANG_NO_TARGET_CHECK") < h.find("#endif /* PDLANG_P_H */"));
     let check = target_check_lines(&h);
     assert_eq!(
         check[..4],
@@ -1414,10 +1442,12 @@ fn emit_header_names_the_target_of_the_compile() {
                 h
             );
             // The whole target section of the triple, as the table writes it.
-            let want = header_for(triple);
-            let at = want.find("/* The target the object").unwrap();
-            let section = &want[at..want.find("#ifdef __cplusplus").unwrap()];
-            assert!(h.contains(section), "{:?}:\n{}", args, h);
+            assert!(
+                h.contains(&header::target_check(triple)),
+                "{:?}:\n{}",
+                args,
+                h
+            );
         }
     }
 }
@@ -1691,14 +1721,21 @@ fn fmath_host_calls_the_imports_and_the_header_declares_them() {
         let at = h
             .find("/* -fmath=host: the host must define these maths functions")
             .unwrap_or_else(|| panic!("{}", h));
-        assert!(h.find("void pdlang_process(").unwrap() < at, "{}", h);
+        assert!(h.find(" *   pdlang_process\n").unwrap() < at, "{}", h);
         let block: Vec<&str> = h[at..]
             .lines()
-            .skip_while(|l| !l.is_empty())
             .skip(1)
-            .take_while(|l| !l.is_empty())
+            .take_while(|l| *l != " */")
             .collect();
-        assert_eq!(block, imports, "{}: {}", mode, h);
+        let names: Vec<String> = imports
+            .iter()
+            .map(|p| format!(" *   {}", p.split(['(', ' ']).nth(1).unwrap()))
+            .collect();
+        assert_eq!(block, names, "{}: {}", mode, h);
+        // pdlang.h declares each with its libm prototype.
+        for p in imports {
+            assert!(header::shared().contains(&format!("\n{}\n", p)), "{}", p);
+        }
     }
     let (rc, _, err) = drive(&["-fmath=fastest", &pd, "-o", &d.p("x.o")]);
     assert_eq!(rc, 1);
@@ -2134,21 +2171,85 @@ fn tone_header(d: &Dir, target: &str) -> String {
     std::fs::read_to_string(h).unwrap()
 }
 
-/// A patch without externals gets a header without the externals block, byte for byte the committed headers of
-/// `examples/host-c/tone.pd`.
+/// The whole per-patch header of `examples/host-c/tone.pd` but its target check: it includes pdlang.h, has the
+/// block-size macros and lists what the object defines and calls, and declares nothing itself.
+const TONE_HEADER: [&str; 2] = [
+    "/* C interface of the object compiled from tone.pd.
+ * Generated by pdlang VERSION; the contract is docs/STATE-ABI.md. Do not edit. */
+#ifndef PDLANG_TONE_H
+#define PDLANG_TONE_H
+
+/* The ctx ABI every object shares: its types, entry points and host hooks, and PDLANG_CTX_ABI
+ * (compile with -I <pdlang>/include). */
+#include \"pdlang.h\"
+
+",
+    "/* The block table at compile time (the same values pdlang_block_info returns), for a host
+ * that places the blocks statically. PDLANG_BLOCKS_ABI is 1; a later, additive revision raises it. */
+#define PDLANG_BLOCKS_ABI 1
+#define PDLANG_NUM_BLOCKS 1
+#define PDLANG_BLOCK_0_SIZE 8336
+
+/* The object defines these entry points of pdlang.h: the host calls them.
+ *   pdlang_ctx_size
+ *   pdlang_init
+ *   pdlang_init_blocks
+ *   pdlang_process
+ *   pdlang_send_message
+ *   pdlang_param_info
+ *   pdlang_block_info
+ */
+
+/* The host must define these hooks of pdlang.h: the object calls them.
+ *   pdlang_host_print
+ */
+
+#endif /* PDLANG_TONE_H */
+",
+];
+
+/// A patch without externals gets a header without the externals block: `examples/host-c/tone.pd`'s, byte for byte,
+/// for two targets.
 #[test]
-fn a_patch_without_externals_gets_the_header_it_always_did() {
+fn a_patch_without_externals_gets_no_externals_block() {
     let d = Dir::new("header_tone");
-    assert_eq!(
-        tone_header(&d, "wasm32"),
-        include_str!("../../../../harness/testdata/extlib-cycle258/tone.wasm32.h")
-    );
-    assert_eq!(
-        tone_header(&d, "thumbv7em-none-eabihf"),
-        include_str!("../../../../harness/testdata/extlib-cycle258/tone.thumbv7em-none-eabihf.h")
-    );
+    for (target, triple) in [
+        ("wasm32", "wasm32-unknown-unknown"),
+        ("thumbv7em-none-eabihf", "thumbv7em-unknown-none-eabihf"),
+    ] {
+        let want = format!(
+            "{}{}{}",
+            TONE_HEADER[0].replace("VERSION", env!("CARGO_PKG_VERSION")),
+            header::target_check(triple),
+            TONE_HEADER[1]
+        );
+        assert_eq!(tone_header(&d, target), want, "{}", target);
+    }
     for absent in ["C externals", "pdlang_ext_", "libpdlang_ext"] {
         assert!(!tone_header(&d, "wasm32").contains(absent), "{}", absent);
+    }
+}
+
+/// A per-patch header named `pdlang.h` (by `-o pdlang.o` or `-emit-header=`) would include itself instead of the
+/// shared header: the compile is refused (exit 1) and writes nothing.
+#[test]
+fn a_header_named_pdlang_h_is_refused() {
+    let d = Dir::new("header_shadow");
+    d.write("p.pd", PRINTS_PATCH);
+    for args in [
+        vec!["-emit-header", "p.pd", "-o", "pdlang.o"],
+        vec!["-emit-header=pdlang.h", "p.pd", "-o", "p.o"],
+    ] {
+        let (rc, out, err) = drive_in(&d, &args);
+        assert_eq!((rc, out.as_str()), (EXIT_ERROR, ""), "{:?}", args);
+        assert!(
+            err.contains("pdlang.h': it has the name of the shared header it includes; name it with '-emit-header=<file>'"),
+            "{}",
+            err
+        );
+        let mut left = d.files();
+        left.retain(|f| f != "p.pd");
+        assert!(left.is_empty(), "{:?}: {:?}", args, left);
     }
 }
 
