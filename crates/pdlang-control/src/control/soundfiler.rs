@@ -25,6 +25,10 @@ use std::path::{Path, PathBuf};
 #[path = "soundfiler_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "sfhost_get_tests.rs"]
+mod sfhost_get_tests;
+
 /// The class an embedded `soundfiler` becomes (a name no patch can create: Pd's class names never start with `__`
 /// in a box this compile reads, and the lowering's own synthetic classes use the same prefix).
 pub const SF_EMBEDDED: &str = "__soundfiler_embedded";
