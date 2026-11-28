@@ -251,6 +251,7 @@ pub use queue::{
 };
 pub use queue::{ExtHost, QClockOp, QExt, QExtArm, QExtClock, EXT_CLOCK_METHOD, EXT_INLET_METHOD};
 pub use queue::{QBang, QDelay, QProc, QSnap, QTabDone, QTarget, QThr};
+pub use queue::{QHostLoad, HOST_LOAD_CELLS};
 mod queue_libs;
 use queue_libs::*;
 mod qsim;

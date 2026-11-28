@@ -32,6 +32,244 @@ pub(super) struct MtBlock {
     pub(super) ptr: usize,
 }
 
+/// Is `name` a table that a host-loaded `soundfiler read -resize` of the plan sizes ([`QueuePlan::host_loads`])?
+///
+/// [`QueuePlan::host_loads`]: pdlang_control::control::QueuePlan::host_loads
+fn host_resized(q: &pdlang_control::control::QueuePlan, name: &str) -> bool {
+    q.host_loads
+        .iter()
+        .any(|h| h.read.resize && h.read.tables.iter().any(|t| t == name))
+}
+
+/// The host import of a host-loaded `soundfiler read` (docs/STATE-ABI.md "Sound files"), declared on first use:
+/// `int32_t pdlang_host_load(void *ctx, const char *dir, const char *name, uint32_t skip, uint32_t max_frames,
+/// int32_t ntables, pdlang_table_buf *tables, pdlang_load_result *result)`. The host defines it, so
+/// `--symbol-prefix` never prefixes it.
+pub(super) const HOST_LOAD_FN: &str = "pdlang_host_load";
+
+/// `pdlang_init`'s calls of [`HOST_LOAD_FN`], one per [`QueuePlan::host_loads`] entry in the load cascade's order,
+/// after every cell is set: the tables (a fixed-size table's points and capacity; a `-resize` table's NULL, the host
+/// allocates), then the result into the read's cells (the return value, frames, rate, header size, channels, bytes
+/// per sample, big-endian flag, each an f32). A `-resize` table whose read returns 0 takes the host's buffer: its
+/// base-pointer word and its length cell (the table's readers load both). A failed read leaves it as it was.
+///
+/// [`QueuePlan::host_loads`]: pdlang_control::control::QueuePlan::host_loads
+fn build_host_loads<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    base: PointerValue<'ctx>,
+    lay: &QLayout,
+    q: &pdlang_control::control::QueuePlan,
+    ctx: PointerValue<'ctx>,
+    mtab_blocks: &[(String, PointerValue<'ctx>)],
+) {
+    if q.host_loads.is_empty() {
+        return;
+    }
+    let llctx = module.get_context();
+    let (i32t, f32t) = (llctx.i32_type(), llctx.f32_type());
+    let ptrt = llctx.ptr_type(AddressSpace::default());
+    let buf_ty = llctx.struct_type(&[ptrt.into(), i32t.into()], false);
+    let res_ty = llctx.struct_type(
+        &[
+            i32t.into(),
+            f32t.into(),
+            i32t.into(),
+            i32t.into(),
+            i32t.into(),
+            i32t.into(),
+        ],
+        false,
+    );
+    let f = module.get_function(HOST_LOAD_FN).unwrap_or_else(|| {
+        let ty = i32t.fn_type(
+            &[
+                ptrt.into(),
+                ptrt.into(),
+                ptrt.into(),
+                i32t.into(),
+                i32t.into(),
+                i32t.into(),
+                ptrt.into(),
+                ptrt.into(),
+            ],
+            false,
+        );
+        module.add_function(HOST_LOAD_FN, ty, Some(Linkage::External))
+    });
+    let cell_ptr = |c: u32, nm: &str| qwc(builder, base, lay.cw(c as usize), nm);
+    for (k, h) in q.host_loads.iter().enumerate() {
+        let nt = h.read.tables.len() as u32;
+        let tabs_ty = buf_ty.array_type(nt.max(1));
+        let tabs = builder
+            .build_alloca(tabs_ty, &format!("hl{}.tabs", k))
+            .unwrap();
+        let res = builder
+            .build_alloca(res_ty, &format!("hl{}.res", k))
+            .unwrap();
+        // Where each table's points are now: its block (a moved table) or its queue cells.
+        let mut slots: Vec<(Option<&MtBlock>, PointerValue<'ctx>, u32)> = Vec::new();
+        for (i, t) in h.read.tables.iter().enumerate() {
+            let (_, cell, len) = q
+                .mtabs
+                .iter()
+                .find(|(n, _, _)| n == t)
+                .expect("a host-loaded table is a run-time table");
+            let m = lay.mt.iter().find(|m| m.name == *t);
+            let pts = match m {
+                Some(m) => {
+                    mtab_blocks
+                        .iter()
+                        .find(|(n, _)| *n == m.name)
+                        .expect("a block per moved table")
+                        .1
+                }
+                None => cell_ptr(*cell, &format!("hl{}.pts", k)),
+            };
+            slots.push((m, pts, *len));
+            let ep = unsafe {
+                builder.build_in_bounds_gep(
+                    tabs_ty,
+                    tabs,
+                    &[i32t.const_zero(), i32t.const_int(i as u64, false)],
+                    &format!("hl{}.t", k),
+                )
+            }
+            .unwrap();
+            let dp = builder.build_struct_gep(buf_ty, ep, 0, "hl.data").unwrap();
+            let cp = builder.build_struct_gep(buf_ty, ep, 1, "hl.cap").unwrap();
+            if h.read.resize {
+                builder.build_store(dp, ptrt.const_null()).unwrap();
+                builder.build_store(cp, i32t.const_zero()).unwrap();
+            } else {
+                builder.build_store(dp, pts).unwrap();
+                builder
+                    .build_store(cp, i32t.const_int(*len as u64, false))
+                    .unwrap();
+            }
+        }
+        let dir = builder
+            .build_global_string_ptr(&h.read.dir, &format!("pdlang_hl{}_dir", k))
+            .unwrap();
+        let name = builder
+            .build_global_string_ptr(&h.read.file, &format!("pdlang_hl{}_name", k))
+            .unwrap();
+        let ret = builder
+            .build_call(
+                f,
+                &[
+                    ctx.into(),
+                    dir.as_pointer_value().into(),
+                    name.as_pointer_value().into(),
+                    i32t.const_int(h.read.skip as u64, false).into(),
+                    i32t.const_int(h.read.max_frames as u64, false).into(),
+                    i32t.const_int(nt as u64, false).into(),
+                    tabs.into(),
+                    res.into(),
+                ],
+                &format!("hl{}.ret", k),
+            )
+            .unwrap()
+            .try_as_basic_value()
+            .basic()
+            .expect("an i32")
+            .into_int_value();
+        let to_f = |v: IntValue<'ctx>, unsigned: bool, nm: &str| {
+            if unsigned {
+                builder.build_unsigned_int_to_float(v, f32t, nm).unwrap()
+            } else {
+                builder.build_signed_int_to_float(v, f32t, nm).unwrap()
+            }
+        };
+        builder
+            .build_store(cell_ptr(h.cell, "hl.c0"), to_f(ret, false, "hl.retf"))
+            .unwrap();
+        for j in 0..6u32 {
+            let p = builder.build_struct_gep(res_ty, res, j, "hl.rp").unwrap();
+            let v = if j == 1 {
+                builder
+                    .build_load(f32t, p, "hl.sr")
+                    .unwrap()
+                    .into_float_value()
+            } else {
+                let x = builder
+                    .build_load(i32t, p, "hl.r")
+                    .unwrap()
+                    .into_int_value();
+                to_f(x, j == 0, "hl.rf")
+            };
+            builder
+                .build_store(cell_ptr(h.cell + 1 + j, "hl.c"), v)
+                .unwrap();
+        }
+        if !h.read.resize {
+            continue;
+        }
+        // A `-resize` read that wrote its tables: each takes the host's buffer and length.
+        let func = builder
+            .get_insert_block()
+            .and_then(|bb| bb.get_parent())
+            .expect("pdlang_init");
+        let ok = builder
+            .build_int_compare(IntPredicate::EQ, ret, i32t.const_zero(), "hl.ok")
+            .unwrap();
+        let bset = llctx.append_basic_block(func, &format!("hl{}.set", k));
+        let bend = llctx.append_basic_block(func, &format!("hl{}.end", k));
+        builder.build_conditional_branch(ok, bset, bend).unwrap();
+        builder.position_at_end(bset);
+        for (i, (m, _, _)) in slots.iter().enumerate() {
+            let m = m.expect("a -resize table is a block of its own");
+            let ep = unsafe {
+                builder.build_in_bounds_gep(
+                    tabs_ty,
+                    tabs,
+                    &[i32t.const_zero(), i32t.const_int(i as u64, false)],
+                    "hl.t",
+                )
+            }
+            .unwrap();
+            let dp = builder.build_struct_gep(buf_ty, ep, 0, "hl.data").unwrap();
+            let cp = builder.build_struct_gep(buf_ty, ep, 1, "hl.cap").unwrap();
+            let d = builder.build_load(ptrt, dp, "hl.d").unwrap();
+            let st = builder
+                .build_store(qwc(builder, base, m.ptr, "hl.pw"), d)
+                .unwrap();
+            st.set_alignment(4).unwrap();
+            let c = builder
+                .build_load(i32t, cp, "hl.n")
+                .unwrap()
+                .into_int_value();
+            let key = pdlang_control::control::pd_mtab_len_key(&m.name);
+            let (_, lc, _) = q
+                .mtabs
+                .iter()
+                .find(|(n, _, _)| *n == key)
+                .expect("a -resize table's length cell");
+            builder
+                .build_store(cell_ptr(*lc, "hl.len"), to_f(c, true, "hl.nf"))
+                .unwrap();
+        }
+        builder.build_unconditional_branch(bend).unwrap();
+        builder.position_at_end(bend);
+    }
+}
+
+/// Is `name` a table host-loaded reads of the plan write, holding zeros at load? Its points block is cleared by a
+/// loop in `pdlang_init` (one store per point would make the function as long as the table).
+fn host_zero_table(
+    q: &pdlang_control::control::QueuePlan,
+    name: &str,
+    cell: u32,
+    len: u32,
+) -> bool {
+    q.host_loads
+        .iter()
+        .any(|h| h.read.tables.iter().any(|t| t == name))
+        && q.cells[cell as usize..(cell + len) as usize]
+            .iter()
+            .all(|v| v.to_bits() == 0)
+}
+
 /// The slot-name prefix of a run-time table's points block (`mtab_<table name>`), which the block table names
 /// `table <table name>`.
 pub(super) const MTAB_SLOT: &str = "mtab_";
@@ -182,11 +420,14 @@ impl QLayout {
         // Cycle 125 (w2-pipebound): every delay's pool, in delay order (8 slots each in hvcc mode).
         let msk = sl + pdlang_control::control::delay_slot_base(&q.delays, d);
         let cells = msk + nmsk;
-        // The run-time tables that are their own block (docs/DESIGN-memory.md 2.1's 1 KB rule).
+        // The run-time tables that are their own block (docs/DESIGN-memory.md 2.1's 1 KB rule), and every table a
+        // host-loaded `-resize` read sizes: `pdlang_init` points its base-pointer word at the host's buffer.
         let mut mt: Vec<MtBlock> = if split {
             q.mtabs
                 .iter()
-                .filter(|(_, _, n)| *n as usize >= super::BLOCK_MIN_WORDS)
+                .filter(|(name, _, n)| {
+                    *n as usize >= super::BLOCK_MIN_WORDS || host_resized(q, name)
+                })
                 .map(|(name, c, n)| MtBlock {
                     name: name.clone(),
                     cell: *c,
@@ -1082,8 +1323,28 @@ pub(super) fn build_queue_init<'ctx>(
             Some(from..(s.cell + pdlang_control::control::print_cells(label.len())) as usize)
         })
         .collect();
+    let zero_blocks: Vec<usize> = lay
+        .mt
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| host_zero_table(q, &m.name, m.cell, m.len))
+        .map(|(k, _)| k)
+        .collect();
+    for &k in &zero_blocks {
+        let (m, p) = (&lay.mt[k], mtab_blocks[k].1);
+        counted_loop(builder, m.len as u64, "q.hz", |i| {
+            builder
+                .build_store(qw(builder, p, i, "q.hzp"), f32t.const_zero())
+                .unwrap();
+        });
+    }
     for (c, v) in q.cells.iter().enumerate() {
         if print_scratch.iter().any(|r| r.contains(&c)) {
+            continue;
+        }
+        if zero_blocks.iter().any(|&k| {
+            (lay.mt[k].cell as usize..(lay.mt[k].cell + lay.mt[k].len) as usize).contains(&c)
+        }) {
             continue;
         }
         // Cycle 63 (B54): a `__random` state cell holds a u32, written by its bits.
@@ -1138,6 +1399,7 @@ pub(super) fn build_queue_init<'ctx>(
     if q.host_nodes > 0 {
         st_i(lay.hcnt, i32t.const_zero(), "q.hcnt");
     }
+    build_host_loads(module, builder, base, &lay, q, print_ctx, &mtab_blocks);
     if q.pd {
         // Cycle 106 (rule T): pmin 0 (the loadbang node at s = 0), cur 0, A 0, TPT = (double)((float)64 /
         // (float)sr) * 14112000 (m_sched.c:21-24), the same arithmetic as the static schedule's (rt.rs).

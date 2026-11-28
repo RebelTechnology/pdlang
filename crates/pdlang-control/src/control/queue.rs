@@ -20,6 +20,21 @@ pub enum QV {
     L(u32),
 }
 
+/// One host-loaded read ([`QueuePlan::host_loads`]; docs/DESIGN-soundfiler.md section 2, docs/STATE-ABI.md "Sound
+/// files"): the arguments of `pdlang_host_load` and where its result goes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct QHostLoad {
+    /// The soundfiler box.
+    pub node: usize,
+    pub read: crate::control::soundfiler::HostRead,
+    /// The first of the [`HOST_LOAD_CELLS`] result cells: the return value, then `pdlang_load_result`'s frames,
+    /// sample rate, header size, channels, bytes per sample and big-endian flag, each as an f32.
+    pub cell: u32,
+}
+
+/// The result cells of one [`QHostLoad`].
+pub const HOST_LOAD_CELLS: u32 = 7;
+
 /// One atom of a run-time message: its TYPE is known at compile time.
 #[derive(Clone, Debug, PartialEq)]
 pub enum QAtom {
@@ -794,6 +809,10 @@ pub struct QueuePlan {
     /// resizes at run time is followed by its length cell, `(pd_mtab_len_key(name), cell, 1)`. Empty on every earlier
     /// plan and in hvcc mode (unchanged layout and IR). The pd-mode signal table readers find their cells here.
     pub mtabs: Vec<(String, u32, u32)>,
+    /// libpd / pdlang mode: the host-loaded `soundfiler read`s (soundfiler.rs `host_reads`), in the load cascade's
+    /// order: `pdlang_init` calls `pdlang_host_load` for each, after the cells are set, and the init target sends the
+    /// result out of the box's outlets. Empty for every patch without one (no import, unchanged IR).
+    pub host_loads: Vec<QHostLoad>,
     /// Cycle 74 (w1-fm10, B77 (b)): the shared dispatch bodies the targets' `sbody` call. Empty (and every `sbody`
     /// None) when no (node, inlet, message) send is reached from two places: the plan is then the flat one.
     pub procs: Vec<QProc>,

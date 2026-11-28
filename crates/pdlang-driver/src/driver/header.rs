@@ -79,6 +79,19 @@ typedef struct {
 } pdlang_block_info_t;
 ";
 
+const LOAD_TYPE: &str = "\
+typedef struct {
+  float *data;         /* in: the table's own block (no -resize), or NULL (-resize: the host allocates)
+                          out: where the points are */
+  uint32_t capacity;   /* in: floats in data (0 when data is NULL); out: floats in data */
+} pdlang_table_buf;
+typedef struct {       /* what Pd's soundfiler outlets send; the host fills it on success and on failure */
+  uint32_t frames;     /* the frames outlet */
+  float sample_rate;   /* the info list: rate, header bytes, channels, bytes per sample, 1 = b / 0 = l */
+  int32_t header_size, channels, bytes_per_sample, big_endian;
+} pdlang_load_result;
+";
+
 const TABLE: &[Entry] = &[
     (
         "pdlang_ctx_size",
@@ -170,6 +183,13 @@ const TABLE: &[Entry] = &[
         "void pdlang_host_send(void *ctx, uint32_t send_hash, uint32_t ts_samples, const float *atoms, int32_t n);",
         "Called for each message the patch sends to the host (MIDI out, extern sends).",
         "",
+    ),
+    (
+        "pdlang_host_load",
+        Side::Import,
+        "int32_t pdlang_host_load(void *ctx, const char *dir, const char *name, uint32_t skip, uint32_t max_frames, int32_t ntables, pdlang_table_buf *tables, pdlang_load_result *result);",
+        "Called during pdlang_init for each load-time [soundfiler] read, in Pd's load order (dir: the canvas folder, \"\" at the root; skip: -skip; max_frames: -maxsize, UINT32_MAX if absent). Writes each table (a block: min(file, capacity) frames, the rest zeroed; NULL: allocates n = min(file, max_frames) floats and returns data and capacity = n), posts Pd's lines and sets result as Pd would; returns 0 if the tables were written, non-zero if nothing changed (docs/STATE-ABI.md \"Sound files\").",
+        LOAD_TYPE,
     ),
 ];
 
@@ -770,6 +790,50 @@ mod tests {
         assert!(shared().contains(
             "void pdlang_host_print_str(void *ctx, uint32_t ts_samples, const char *s);"
         ));
+    }
+
+    /// A module with a host-loaded `soundfiler read` imports `pdlang_host_load`: its header lists the hook and its two
+    /// structs, unprefixed whatever the prefix; a module without one has neither.
+    #[test]
+    fn the_host_load_hook_is_declared_when_imported_and_never_prefixed() {
+        use inkwell::context::Context;
+        use inkwell::AddressSpace;
+        let cx = Context::create();
+        let m = cx.create_module("load");
+        let ptr = cx.ptr_type(AddressSpace::default());
+        let i32t = cx.i32_type();
+        let ty = i32t.fn_type(
+            &[
+                ptr.into(),
+                ptr.into(),
+                ptr.into(),
+                i32t.into(),
+                i32t.into(),
+                i32t.into(),
+                ptr.into(),
+                ptr.into(),
+            ],
+            false,
+        );
+        m.add_function("pdlang_host_load", ty, Some(Linkage::External));
+        for prefix in ["", "foo_"] {
+            let h = generate(&m, "x86_64-unknown-linux-gnu", "p.pd", "p", prefix).unwrap();
+            assert!(
+                h.contains("hooks of pdlang.h: the object calls them.\n *   pdlang_host_load\n */"),
+                "{:?}: {}",
+                prefix,
+                h
+            );
+            assert!(!h.contains("foo_pdlang_host_load"), "{}", h);
+        }
+        let none = cx.create_module("plain");
+        let h = generate(&none, "x86_64-unknown-linux-gnu", "p.pd", "p", "").unwrap();
+        assert!(!h.contains("pdlang_host_load"), "{}", h);
+        let s = shared();
+        assert!(
+            s.contains("int32_t pdlang_host_load(void *ctx, const char *dir, const char *name,")
+        );
+        assert!(s.contains("} pdlang_table_buf;") && s.contains("} pdlang_load_result;"));
     }
 
     /// `include/pdlang.h` is the text [`shared`] generates. With `PDLANG_WRITE_SHARED_HEADER` set the test

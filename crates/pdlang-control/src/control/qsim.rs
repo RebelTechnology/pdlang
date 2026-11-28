@@ -282,6 +282,10 @@ pub(super) struct QSim<'a> {
     /// Cycle 122 (w3-tablelist): `true` while the init target (the loadbang chain) is generated: only there is a
     /// list sent to a table's name (libpd / pdlang, Pd's `garray_list`) folded into the table's contents.
     pub(super) init_gen: bool,
+    /// The host-loaded reads reached in the init target ([`QueuePlan::host_loads`]), and per host-loaded `soundfiler`
+    /// how many of its reads the cascade has sent so far.
+    pub(super) host_loads: Vec<super::QHostLoad>,
+    pub(super) host_hits: HashMap<usize, usize>,
     /// The static symbol table of the run-time symbols ([`super::SymTab`], the plan's `syms`); pass 1 starts from pass
     /// 0's, so both give every string the same id.
     pub(super) syms: super::SymTab,
@@ -1530,6 +1534,9 @@ impl<'a> QSim<'a> {
             info.push(QAtom::Sym(rd.endian));
             self.emit(node, 1, &info, out, depth)?;
             return self.emit(node, 0, &[QAtom::F(QV::K(rd.frames as f32))], out, depth);
+        }
+        if let Some(reads) = super::soundfiler::HostRead::of(n) {
+            return self.pd_host_load_q(node, n, reads, out, depth);
         }
         if n.kind == NodeKind::Placeholder {
             return self.send_msg_box(node, n, msg, out, depth);
@@ -4794,11 +4801,86 @@ fn pd_list_floats(msg: &[QAtom]) -> Option<Vec<QV>> {
 }
 
 impl<'a> QSim<'a> {
+    /// A host-loaded `soundfiler` reached by the load cascade (soundfiler.rs `host_reads`): its next read is one of
+    /// the plan's [`QueuePlan::host_loads`], which `pdlang_init` makes before the init target runs; the box sends the
+    /// result as Pd's `soundfiler_read` does at `done:` (`src/d_soundfile.c:1498-1503`): the info list (rate, header
+    /// size, channels, bytes per sample, `b` / `l`) out of outlet 1, then the frames out of outlet 0.
+    fn pd_host_load_q(
+        &mut self,
+        node: usize,
+        n: &Node,
+        reads: Vec<super::soundfiler::HostRead>,
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if !self.init_gen {
+            return Err(cerr(n, super::soundfiler::SF_HOST_RUNTIME_REFUSAL));
+        }
+        let k = self.host_hits.get(&node).copied().unwrap_or(0);
+        let Some(read) = reads.get(k).cloned() else {
+            return Err(cerr(
+                n,
+                "a host-loaded `soundfiler` that more load-time messages reach than the load cascade model found \
+                 (internal)",
+            ));
+        };
+        self.host_hits.insert(node, k + 1);
+        for t in &read.tables {
+            self.mtab_cells(n, t)?;
+        }
+        let cell = self.cells.len() as u32;
+        self.cells
+            .extend(std::iter::repeat_n(0.0, super::HOST_LOAD_CELLS as usize));
+        self.host_loads.push(super::QHostLoad { node, read, cell });
+        let sr = self.let_(out, QE::Load(cell + 2))?;
+        let hdr = self.let_(out, QE::Load(cell + 3))?;
+        let ch = self.let_(out, QE::Load(cell + 4))?;
+        let bps = self.let_(out, QE::Load(cell + 5))?;
+        let be = self.let_(out, QE::Load(cell + 6))?;
+        let info = |e: &str| {
+            vec![
+                QAtom::F(sr.clone()),
+                QAtom::F(hdr.clone()),
+                QAtom::F(ch.clone()),
+                QAtom::F(bps.clone()),
+                QAtom::Sym(e.to_string()),
+            ]
+        };
+        let mut big = Vec::new();
+        self.emit(node, 1, &info("b"), &mut big, depth)?;
+        let mut little = Vec::new();
+        self.emit(node, 1, &info("l"), &mut little, depth)?;
+        self.push(out, QStmt::If(QCond::NonZero(be), big, little))?;
+        let frames = self.let_(out, QE::Load(cell + 1))?;
+        self.emit(node, 0, &[QAtom::F(frames)], out, depth)
+    }
+
+    /// Is table `name` one that a host-loaded `-resize` read sizes (its length a run-time value, in a length cell)?
+    fn host_resized(&self, name: &str) -> bool {
+        self.p.nodes.iter().any(|x| {
+            super::soundfiler::HostRead::of(x).is_some_and(|rs| {
+                rs.iter()
+                    .any(|r| r.resize && r.tables.iter().any(|t| t == name))
+            })
+        })
+    }
+
     /// Cycle 158 (w1-mtab, B88): the cells of run-time-written table `name` (first cell, points), given its Pd
     /// load-time contents (`pd_mtab_init`) the first time it is reached. Cycle 166 (w1-arrsize): a table resized at
     /// run time has the points of the length the reader being generated runs at ([`QSim::pd_by_len`]).
     fn mtab(&mut self, n: &Node, name: &str) -> Result<(u32, u32), String> {
         let (base, cap) = self.mtab_cells(n, name)?;
+        if self.host_resized(name) {
+            return Err(cerr(
+                n,
+                &format!(
+                    "a control reader or writer of table `{}`, whose length and points a host-loaded `soundfiler read \
+                     -resize` sets at load, is not built (`array size` and the signal readers `tabread~` / \
+                     `tabread4~` are)",
+                    name
+                ),
+            ));
+        }
         if self.resize_of(name)?.is_none() {
             return Ok((base, cap));
         }
@@ -4849,6 +4931,12 @@ impl<'a> QSim<'a> {
             self.cells.push(r.load as f32);
             // The signal readers find the length cell under its own key (`pd_mtab_len_key`).
             self.mtabs.push((pd_mtab_len_key(name), lc, 1));
+        } else if self.host_resized(name) {
+            // A host-loaded `-resize` read sets the length (and the points' pointer) in `pdlang_init`.
+            let lc = self.cells.len() as u32;
+            self.mtab_lc.insert(name.to_string(), lc);
+            self.cells.push(len as f32);
+            self.mtabs.push((pd_mtab_len_key(name), lc, 1));
         }
         Ok((base, len))
     }
@@ -4862,7 +4950,7 @@ impl<'a> QSim<'a> {
         len: usize,
         out: &mut Vec<QStmt>,
     ) -> Result<QV, String> {
-        if self.resize_of(name)?.is_none() {
+        if self.resize_of(name)?.is_none() && !self.host_resized(name) {
             return Ok(QV::K(len as f32));
         }
         self.mtab_cells(n, name)?;

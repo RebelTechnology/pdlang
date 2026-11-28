@@ -1553,6 +1553,8 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         },
         pd_pipe: pd_pipe.clone(),
         init_gen: false,
+        host_loads: Vec::new(),
+        host_hits: HashMap::new(),
         syms: super::SymTab::default(),
         text_cells: HashMap::new(),
         mkfn: c.mkfn.clone(),
@@ -2824,6 +2826,7 @@ fn bq_plan(
         bangs: sim.bangs_plan,
         tables: sim.tables,
         mtabs,
+        host_loads: sim.host_loads,
         procs,
         sr_floor,
         // Cycle 106 (B105 step 3 part 2): pd mode's tick delivery on the run-time queue.

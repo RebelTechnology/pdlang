@@ -330,6 +330,9 @@ pub fn build<'ctx, E>(
         )
         .map_err(|why| Failure::Lower(why, info.clone()))?;
     }
+    // Every load-time read left (no embedding, or not selected) goes to the host (`pdlang_host_load`).
+    pdlang_control::control::soundfiler::host_reads(&mut patch, req.text)
+        .map_err(|why| Failure::Lower(why, info.clone()))?;
     let lower = match req.abi {
         Abi::Render => build_module_from_graph_opts,
         Abi::Ctx => build_ctx_module_from_graph_opts,
