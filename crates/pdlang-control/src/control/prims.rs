@@ -1711,12 +1711,14 @@ fn pd_array_spec_on(
         }
     }
     let data = pd_array_data(patch, n, &table, writable)?;
-    // Cycle 166 (w1-arrsize): a table `array size` resizes at run time is held in cells too.
+    // Cycle 166 (w1-arrsize): a table `array size` resizes at run time is held in cells too, and so is one a
+    // host-loaded `soundfiler read -resize` sizes (its block).
     let written = patch
         .nodes
         .iter()
         .any(|m| pd_ctl_writes(patch, m, table.as_str()))
-        || pd_resizer_tables(patch).contains(&table);
+        || pd_resizer_tables(patch).contains(&table)
+        || super::soundfiler::host_resized(patch, &table);
     if op == PdArrayOp::Set && data.len() > PD_MTAB_MAX_LEN {
         return Err(pd_array_refusal(n, &pd_mtab_cap_why(&table, data.len())));
     }

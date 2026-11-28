@@ -130,6 +130,18 @@ pub enum QE {
     /// Cycle 163: `array random`'s draw ([`super::pd_array_random_step`]) on cell `c` (`x_state`, u32 bits): the
     /// state advances and is stored back; the value is the quantile's f. Side-effecting, as [`QE::Rand`].
     PdArrRand(u32),
+    /// The control `tabread` (`tabread_float`, `d_array.c:804-821`) at the float `f` over the table at `base` whose
+    /// length is the run-time value `n` (a host-loaded `soundfiler read -resize` table: its length cell, and its
+    /// points the host's buffer, [`QueuePlan::mtabs`]): the index is [`QE::PdIdx`]'s, clamped to `0 .. n - 1`, and the
+    /// value the point there. `n >= 1` (the queue tests it first: Pd outputs 0 for an empty table).
+    CellAtL(u32, QV, QV),
+    /// [`QE::CellRange`] over the table at `base` whose length is the run-time value `n` (as [`QE::CellAtL`]'s): `o`
+    /// is clamped to `0 .. n` and `k` to `0 .. n - o` at run time, so `o` may be any onset at or above 0 and `k` any
+    /// count at or above 0 (`array_rangeop_getrange`'s negative count, the rest of the table, is a `k` of 2^31).
+    CellRangeL(CellOp, u32, QV, QV, QV),
+    /// [`QE::Cell4`] over the table at `base` whose length is the run-time value `n >= 4` (as [`QE::CellAtL`]'s; the
+    /// queue tests it first: Pd outputs 0 for fewer than 4 points).
+    Cell4L(u32, QV, QV),
 }
 
 /// Cycle 159 (w1-mtabrange): what a [`QE::CellRange`] computes over its points: `array sum`'s float (libpd.a's
@@ -2021,6 +2033,28 @@ impl<'a> QMachine<'a> {
                             Self::val(loc, o),
                             Self::val(loc, k),
                         ),
+                        // The readers of a table whose length is a run-time value (the test writes the host's points
+                        // into the table's cells, inside its block).
+                        QE::CellAtL(base, n, a) => {
+                            let n = Self::val(loc, n) as u32;
+                            self.cells[(*base + pd_tab_index(n, Self::val(loc, a))) as usize]
+                        }
+                        QE::CellRangeL(op, base, n, o, k) => {
+                            let n = Self::val(loc, n) as u32;
+                            cell_range_value(
+                                *op,
+                                &self.cells[*base as usize..(*base + n) as usize],
+                                Self::val(loc, o),
+                                Self::val(loc, k),
+                            )
+                        }
+                        QE::Cell4L(base, n, a) => {
+                            let n = Self::val(loc, n) as u32;
+                            pd_tabread4(
+                                &self.cells[*base as usize..(*base + n) as usize],
+                                Self::val(loc, a),
+                            )
+                        }
                         // Cycle 163 (w1-arrq): `array quantile` / `array random`'s walk and draw.
                         QE::CellQuant(base, len, o, k, f) => {
                             let d = &self.cells[*base as usize..(*base + *len) as usize];
