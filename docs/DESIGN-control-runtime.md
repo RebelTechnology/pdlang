@@ -475,7 +475,8 @@ refused; it is measured for twenty-one, which are lifted:
   compile time, where hvcc's switchcase compares its bits with each case's hash at run time (the same output but for a
   float whose bits are a hash). A `route` whose first argument is a float keeps the float rules above, and hvcc mode keeps hvcc's
   `__switchcase` (a hash of element 0, or of element 1 after `symbol`; `route float ...` wraps a lone float). Probes p341
-  (`harness/testdata/switch-cycle155`, `vanobj-pd`: inf and line-exact in both pd modes, the static schedule and the queue);
+  (`tests/patches`, rows of the compliance suite's `tests/cases/vanobj.mk`: exact and line-exact in both pd modes, the
+  static schedule and the queue);
   unit tests `routetype_tests.rs`.
   **Three control boxes in the pd modes** (Pd 0.56-5, src/x_connective.c; probes p332, `harness/testdata/noargs-cycle302`; unit
   tests `expand/ctlfid_tests.rs`, each row's trace the one vanilla Pd printed). hvcc mode keeps hvcc's expansions for all three.
@@ -3126,7 +3127,7 @@ How pdlang lowers it (hvcc mode keeps the class refused):
 6. **Layout.** New cells only for a patch that resizes a table; hvcc-mode release irdiff identical, and in libpd /
    pdlang mode only the new p166 probes differ (refused on master).
 
-Probes (`harness/testdata/arrsize-cycle166/probes`, the `vanobj-pd` leg of `full`): grow, shrink then grow, a size
+Probes (the p166 rows of the compliance suite, `tests/cases/vanobj.mk`): grow, shrink then grow, a size
 below 1, fractions, the same size twice, `array size` bangs, `tabread` / `tabread4` / `array sum` / `get` / `max` /
 `min` past the old end, `tabwrite` / `array set` cut at the length, an `#X array`, a `table`, an `array define`,
 resizes from a loadbang, a metro and host `[r pin]` / `[r pinb]`. Evidence: `35ea9b65:harness/evidence/arrsize-cycle166/RESULTS.md`.
@@ -3173,7 +3174,7 @@ How pdlang lowers it (hvcc mode is unchanged):
    fm9-cycle73's `e73b_queue_set_other_table` (refused on master) and `p73b_root_graph_queue_counter`, and the p167
    probes in the default rows.
 
-Probes (`harness/testdata/tabset-cycle167/probes`, the `vanobj-pd` leg of `full`): a `tabread` and a `tabread4`
+Probes (the p167 rows of the compliance suite, `tests/cases/vanobj.mk`): a `tabread` and a `tabread4`
 switched between tables of different lengths and back, a `tabwrite` switched and read back by `tabread`, `array sum` /
 `get` / `max`, three candidate tables (`#X array`, `table`, `array define`) with `set NAME, F` boxes, two boxes
 re-targeted to each other's table, the `set` from a loadbang, a metro and host `[r pin]` / `[r pinb]`. Evidence:
@@ -3217,7 +3218,7 @@ unchanged.
    a host message delivers inside a 64-sample tick is applied at its sample, as the other queue cells are (the
    probes' host messages arrive at block starts).
 
-Probes (`harness/testdata/sigset-cycle169/probes`, the `vanobj-pd` leg of `full`): 11 patches, `tabread~` and `tabread4~`
+Probes (the p169 rows of the compliance suite, `tests/cases/vanobj.mk`): 11 patches, `tabread~` and `tabread4~`
 over tables of 3 to 10 points switched and back from a loadbang, a metro and host `[r pin]` / `[r pinb]`, a `table`
 a control `tabwrite` fills, two readers, a box of two `set`s, a `set` of the reader's own table. Evidence:
 `35ea9b65:harness/evidence/sigset-cycle169/RESULTS.md`.
@@ -3270,7 +3271,7 @@ run-time slot the writer records into, and the write length follows the new tabl
    two-writer refusal. (Before this, the resumed implementation overflowed the stack on a reader over a re-targeted
    table; the regression test is `tabwset_cycle170_tests::reader_over_retargeted_table_lowers_no_recursion`.)
 
-Probes (`harness/testdata/tabwset-cycle170/probes`, the `vanobj-pd` leg of `full`): 8 patches, a `tabwrite~` switched
+Probes (the p170 rows of the compliance suite, `tests/cases/vanobj.mk`): 8 patches, a `tabwrite~` switched
 between tables of different lengths and back (and among three) from a loadbang, a metro and host `[r pin]` / `[r pinb]`,
 read back by a `tabread~` / `tabread4~` ordered before the writer; two independent writers, a one-box-two-`set`s, a
 length-clamp row. Each inf dB vs libpd with a line-exact trace in both pd modes, refused on master 8c492f12. Evidence:
@@ -3322,7 +3323,7 @@ How pdlang lowers it (hvcc mode keeps the class refused):
    rows plus `--sel array`): hvcc mode identical; in libpd / pdlang mode only the 12 p190 probes differ (refused on
    the base).
 
-Probes (`harness/testdata/arrname-cycle190/probes`, the `vanobj-pd` leg of `full`): `array size`, `sum` (with a
+Probes (the p190 rows of the compliance suite, `tests/cases/vanobj.mk`): `array size`, `sum` (with a
 run-time onset and count), `get`, `max` / `min` (one message box re-targeting both), `set` (writing the other table,
 read back by `array get` and `tabread`), `quantile` and `random` switched between tables of different lengths and
 back; three candidates (`#X array`, `table`, `array define`) from a loadbang; the `symbol` from a metro and from host
@@ -3373,7 +3374,7 @@ How pdlang lowers it (hvcc mode keeps `array` refused):
    8ac243bb, default rows, the p191 probes among them): hvcc mode identical; in libpd / pdlang mode only the 10 p191
    probes differ (refused on the base).
 
-Probes (`harness/testdata/arrsizesig-cycle191/probes`, written by its `gen_probes.py`, the `vanobj-pd` leg of `full`):
+Probes (the p191 rows of the compliance suite, `tests/cases/vanobj.mk`):
 `tabread~` over a table grown past its old end (an `array set` writing the new points), shrunk to 1 and grown back;
 `tabread4~` with and without a signal onset over lengths under 4 and back; `tabosc4~` running while its table takes 7,
 11, 19 and 35 points, and over a `table` a metro `tabwrite` writes while another metro resizes it; resizes from a

@@ -11,9 +11,10 @@ use crate::pdparse::CompatMode;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+/// The compliance suite's patches: the p154 rows (`tests/cases/vanobj.mk`) are the probes named here.
 const PROBES: &str = concat!(
     concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
-    "/harness/testdata/value-cycle154/probes"
+    "/tests/patches"
 );
 
 fn pt(body: &str, mode: CompatMode) -> Patch {
@@ -23,7 +24,7 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
 }
 
 fn probe(row: &str, mode: CompatMode) -> Patch {
-    let path = format!("{}/{}/{}.pd", PROBES, row, row);
+    let path = format!("{}/{}.pd", PROBES, row);
     let text = std::fs::read_to_string(&path).expect("probe file");
     let mut p = crate::pdtree::load_patch_file(&path, &text).expect("loads");
     p.compat = mode;
