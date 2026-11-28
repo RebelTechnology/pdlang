@@ -783,7 +783,7 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `snake_in~` (`snake_in~`): refused: unsupported object class 'snake_in~': pdlang does not lower it yet
 - `snake_out~` (`snake_out~`): refused: unsupported object class 'snake_out~': pdlang does not lower it yet
 - `snake~` (`snake~`): refused: unsupported object class 'snake~': pdlang does not lower it yet
-- `soundfiler` (`soundfiler`): refused: `soundfiler` (object 4): is not a supported control target
+- `soundfiler` (`soundfiler`): refused: `soundfiler` (object 4): `soundfiler` has no method for `bang` (Pd: "no method"; only `read` is built)
 - `readsf~` (`readsf~`): refused: signal edge from `readsf~` (node 4) into the control object `print` (node 5) inlet 0: control that reads a signal is outside the static loadbang schedule
 - `writesf~` (`writesf~`): refused: `writesf~` (object 4): class `writesf~` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
 - `libpd_receive` (`libpd_receive`): refused: `libpd_receive` (object 4): is not a supported control target

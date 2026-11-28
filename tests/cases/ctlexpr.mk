@@ -2,7 +2,7 @@
 # from its own loadbang and prints each expr's outlets; control expr has no signal output, so `exact` holds the
 # audio silent and `trace` holds the prints.
 
-# hvcc's tests/pd/control_expr patches, verbatim (externals/PROVENANCE): one expr operator or function each.
+# hvcc's tests/pd/control_expr patches, verbatim (tests/PROVENANCE): one expr operator or function each.
 ctlexpr-test-abs-libpd ctlexpr-test-abs-pdlang: golden/libpd/ctlexpr-test-abs.out
 	exact $@ $^
 	trace $@ $^
