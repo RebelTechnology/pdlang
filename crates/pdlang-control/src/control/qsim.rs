@@ -244,6 +244,8 @@ pub(super) struct QSim<'a> {
     pub(super) mtab_of: HashMap<String, (u32, u32)>,
     pub(super) mtabs: Vec<(String, u32, u32)>,
     pub(super) mtab_ix: HashMap<usize, u32>,
+    /// Each control `tabread4`'s value cell over a table a host-loaded `-resize` read sizes ([`QSim::pd_tab_host_q`]).
+    pub(super) host_tab_v: HashMap<usize, u32>,
     /// Cycle 166 (w1-arrsize, D5): the tables `array size` resizes at run time (`pd_resize_lens`, computed when first
     /// needed), each one's length cell (name -> cell, its load length at start), and the length the reader being
     /// generated runs at (set by [`QSim::pd_by_len`] for each length the table can take; cleared by a resize).
@@ -4875,9 +4877,12 @@ impl<'a> QSim<'a> {
             return Err(cerr(
                 n,
                 &format!(
-                    "a control reader or writer of table `{}`, whose length and points a host-loaded `soundfiler read \
-                     -resize` sets at load, is not built (`array size`, `array get` with a creation onset and count \
-                     and the signal readers `tabread~` / `tabread4~` are)",
+                    "a control writer or walk of table `{}` (`tabwrite`, `array set`, `array quantile`, `array \
+                     random`), whose length and points a host-loaded `soundfiler read -resize` sets at load, is not \
+                     built: its index or range is clamped to a compile-time length, and the table's is a run-time \
+                     value (its readers `array size`, `array get` with a creation onset and count, `array sum` / \
+                     `max` / `min`, the control `tabread` / `tabread4` and the signal `tabread~` / `tabread4~` are \
+                     built)",
                     name
                 ),
             ));
@@ -5302,6 +5307,10 @@ impl<'a> QSim<'a> {
         };
         // Cycle 162 (w1-ctltr4, D5 / B88): `tabread4` (`tabread4_float`, [`pd_tabread4`]; one inlet, as `tabread`).
         let four = n.name == "tabread4";
+        if self.host_resized(&t) {
+            let v = self.pd_tab_host_q(node, n, &t, four, f, out)?;
+            return self.emit(node, 0, &[QAtom::F(v)], out, depth);
+        }
         if self.mtab_init.contains_key(&t) {
             let (base, len) = self.mtab(n, &t)?;
             if four {
@@ -5498,6 +5507,9 @@ impl<'a> QSim<'a> {
             }
             return self.pd_array_get_host_q(node, n, spec, out, depth);
         }
+        if spec.op != PdArrayOp::Get && self.host_resized(&spec.table) {
+            return self.pd_array_range_host_q(node, n, spec, odyn, cdyn, c, out, depth);
+        }
         let (base, len32) = self.mtab(n, &spec.table)?;
         let len = len32 as usize;
         if spec.op == PdArrayOp::Get {
@@ -5611,6 +5623,116 @@ impl<'a> QSim<'a> {
         let full = get(self, c)?;
         let short = self.let_(out, QE::Bin(BinOp::Lt, lv, QV::K((o + c) as f32)))?;
         self.push(out, QStmt::If(QCond::NonZero(short), tail, full))
+    }
+
+    /// The current length of table `name`, which a host-loaded `soundfiler read -resize` sizes: its length cell (the
+    /// declared size before the read, the host's point count after one that returns 0, 1 after B13's failure: never
+    /// 0), and the table's first cell (the base of its block, whose points are then the host's buffer).
+    fn pd_host_len(
+        &mut self,
+        n: &Node,
+        name: &str,
+        out: &mut Vec<QStmt>,
+    ) -> Result<(u32, QV), String> {
+        let (base, _) = self.mtab_cells(n, name)?;
+        let lc = self.mtab_lc[name];
+        Ok((base, self.let_(out, QE::Load(lc))?))
+    }
+
+    /// `array sum` / `max` / `min` over table `spec.table`, whose length `L` a host-loaded `soundfiler read -resize`
+    /// sets at load: the range of [`QSim::pd_array_cells_q`] with `L` a run-time value ([`QE::CellRangeL`] clamps
+    /// the onset to `0 .. L` and the count to `0 .. L - onset`, `array_rangeop_getrange`, x_array.c:553-590). The
+    /// onset and count reach it as Pd converts them (`(int)` of the float: below 0, NaN and past the int range give
+    /// onset 0; a negative count is the rest of the table, a NaN or past-range one none): a creation onset and count
+    /// fold, a run-time one is clamped into the box's scratch cells (`pd_array_index`, at most 2^31). An empty
+    /// range gives Pd's sum 0, max / min index -1 and value -1e30 / 1e30.
+    #[allow(clippy::too_many_arguments)]
+    fn pd_array_range_host_q(
+        &mut self,
+        node: usize,
+        n: &'a Node,
+        spec: &PdArraySpec,
+        odyn: bool,
+        cdyn: bool,
+        c: u32,
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        // Every count `array_rangeop_getrange` can keep: more than any table's length.
+        const ALL: usize = 1 << 31;
+        let (base, lv) = self.pd_host_len(n, &spec.table, out)?;
+        let o = if odyn {
+            self.pd_array_index(out, c, c + 2, ALL, false)?
+        } else {
+            QV::K(pd_cvtt_i32(spec.onset).max(0) as f32)
+        };
+        let k = if cdyn {
+            self.pd_array_index(out, c + 1, c + 3, ALL, true)?
+        } else if spec.count < 0.0 {
+            QV::K(ALL as f32)
+        } else {
+            QV::K(pd_cvtt_i32(spec.count).max(0) as f32)
+        };
+        let res = match spec.op {
+            PdArrayOp::Sum => vec![(0, CellOp::Sum)],
+            PdArrayOp::Max => vec![(1, CellOp::MaxAt), (0, CellOp::Max)],
+            PdArrayOp::Min => vec![(1, CellOp::MinAt), (0, CellOp::Min)],
+            _ => {
+                return Err(cerr(
+                    n,
+                    "an `array` box that is not a range operation (internal)",
+                ))
+            }
+        };
+        let mut vals = Vec::new();
+        for (outlet, op) in res {
+            let v = self.let_(
+                out,
+                QE::CellRangeL(op, base, lv.clone(), o.clone(), k.clone()),
+            )?;
+            vals.push((outlet, v));
+        }
+        for (outlet, v) in vals {
+            self.emit(node, outlet, &[QAtom::F(v)], out, depth)?;
+        }
+        Ok(())
+    }
+
+    /// The control `tabread` / `tabread4` (`four`) at the float `f` over table `t`, whose length `L` a host-loaded
+    /// `soundfiler read -resize` sets at load (`tabread_float`, `tabread4_float`, d_array.c:804-821, :855-889): the
+    /// point at `(int) f` clamped to `0 .. L - 1` ([`QE::CellAtL`]; `L >= 1`, [`QSim::pd_host_len`]), or
+    /// [`pd_tabread4`] over the `L` points ([`QE::Cell4L`]), 0 when `L < 4`: a branch on the length cell that stores
+    /// the value in the box's value cell, read after it.
+    fn pd_tab_host_q(
+        &mut self,
+        node: usize,
+        n: &Node,
+        t: &str,
+        four: bool,
+        f: QV,
+        out: &mut Vec<QStmt>,
+    ) -> Result<QV, String> {
+        let (base, lv) = self.pd_host_len(n, t, out)?;
+        if !four {
+            return self.let_(out, QE::CellAtL(base, lv, f));
+        }
+        let vc = match self.host_tab_v.get(&node) {
+            Some(c) => *c,
+            None => {
+                let c = self.cells.len() as u32;
+                self.cells.push(0.0);
+                self.host_tab_v.insert(node, c);
+                c
+            }
+        };
+        let few = self.let_(out, QE::Bin(BinOp::Lt, lv.clone(), QV::K(4.0)))?;
+        let mut rd = Vec::new();
+        let v = self.let_(&mut rd, QE::Cell4L(base, lv, f))?;
+        self.push(&mut rd, QStmt::Store(vc, v))?;
+        let zero = vec![QStmt::Store(vc, QV::K(0.0))];
+        self.nstmt += 1;
+        self.push(out, QStmt::If(QCond::NonZero(few), zero, rd))?;
+        self.let_(out, QE::Load(vc))
     }
 
     /// Cycle 159 (w1-mtabrange): the range `array_rangeop_getrange` (x_array.c:553-593) selects over a table of `len`

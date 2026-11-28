@@ -145,8 +145,11 @@ into a 155944-point table, voice.wav 67569 into 62079), so the host sizes the ta
   So is `array get` with a creation onset `o` and count `c >= 0`: its list has `min(c, max(0, L - o))` points, one
   of `c + 1` lengths, so the queue generates it once per length under a branch on the length cell
   (`QSim::pd_array_get_host_q`); a count of -1 (the rest of the table) or a run-time onset or count is refused by
-  name. Every other reader of such a table (`array sum` / `max` / `min`, control `tabread`, `tabosc4~`,
-  `tabplay~`, ...) is refused by name (section 9).
+  name. `array sum` / `max` / `min` (any creation or run-time range) and the control `tabread` / `tabread4` read
+  the length cell as a run-time operand (`QE::CellRangeL`, `QE::CellAtL`, `QE::Cell4L`: Pd's clamps against it in
+  the IR; `QSim::pd_array_range_host_q`, `QSim::pd_tab_host_q`). A writer or walk of such a table (`tabwrite`,
+  `array set`, `array quantile`, `array random`) and the other signal readers (`tabosc4~`, `tabplay~`, ...) are
+  refused by name (section 9).
 - **B13** (an empty file under `-resize`): Pd resizes the table to 1 point (`garray_resize_long` clamps 0 to 1,
   keeping point 0) and fails; the host returns non-zero with the header's info. The module then sets each table's
   length cell to 1 and keeps its points (`lower/queue_init.rs` `build_host_loads`: a non-zero return whose
@@ -488,6 +491,43 @@ the file's end, so a 32-bit `size_t` cannot wrap (`examples/host-c/sf_chunk_test
 with a count of -1, and writers (`tabwrite`, `array set`). They take the table's length as a compile-time constant
 (`QSim::mtab`, which refuses them by name). Then the rest of step 2's list: a host read inside an abstraction,
 `tabosc4~` / `tabplay~` over a host-sized table, the render ABI's `-resize`, I05L on the host route, and gate rows.
+
+**Step 3b result** (the scalar control readers of a host-sized table, as built). `array sum` / `max` / `min` and
+the control `tabread` / `tabread4` over a table a host `-resize` read sizes are built in both pd modes. Three queue
+expressions take the table's length as a run-time operand, its length cell: `QE::CellRangeL` (the `CellRange` loop,
+the onset clamped to `0 .. L` and the count to `0 .. L - onset` in the IR, `array_rangeop_getrange`,
+`src/x_array.c:553-590`), `QE::CellAtL` (`tabread_float`'s `(int) f` clamped to `0 .. L - 1`, `src/d_array.c:804-821`)
+and `QE::Cell4L` (`tabread4_float`, its clamps against `L`; the queue branches to 0 when `L < 4`, the value through
+a cell of the box). Each reads the points from the table's block, whose base the host's read set. A creation onset
+and count fold to Pd's `(int)` values (a negative count is a count of 2^31, the rest of the table); a run-time one
+goes through `pd_array_index` with 2^31 as its bound, so the IR's clamps against `L` do the rest. The IR of a table
+no host read sizes is unchanged: it keeps `CellRange` / `CellAt` / `Cell4` with a constant length. Still refused by
+name, the text saying why (`QSim::mtab`): a writer or walk (`tabwrite`, `array set`, `array quantile`, `array
+random`), whose index or range is clamped to a compile-time length, and `array get` with a count of -1. Unit tests:
+`control/sfhost_range_tests.rs` (a file shorter than the range, an onset at or past the end: sum 0, max / min -1 and
+-1e30 / 1e30; the exact fit, a count of -1 and none, a run-time onset and count; `tabread` at -3, `L - 1`, `L` and a
+fraction, `tabread4` at its ends and over fewer than 4 points; the refusals; a declared table's plan has none of the
+three).
+
+New rows `psf_sum`, `psf_maxmin`, `psf_range_rt`, `psf_tabread` (`gen_probes.py` `readers_row`; Pd's console:
+`.10km/evidence/cycle317-worker2-n4w8d35v/pdref/`). The `psf_*` probes without embedding (setup script
+`.10km/evidence/cycle317-worker2-n4w8d35v/psf.sh`, `psf_reread` left out; `ci/container.sh run python3
+harness/plibpd.py --mode <mode> --bin <release pdlang> --rows <rows> --work <dir> --jobs 8`), libpd and pdlang mode
+alike (`plibpd-{libpd,pdlang}.log` there): `26 rows: 1 audible (1 >= 90 dB), 23 silent on both sides, 2 refused, 0
+error; traces 22 line-exact, 2 differ`. The four new rows are line-exact; the old 22 are as step 3a left them (18
+line-exact; `psf_difflen` B8 and `psf_resize_up` B18 differ; B6 and B14 refused). A module without a host read is
+unchanged: `irdiff_mode.sh` libpd and pdlang `--allow-lift` and hvcc, default rows, `differing-outside-new=0` with
+no differing row (`irdiff_{libpd,pdlang,hvcc}.log`); over `--sel 'soundfiler|tabread|tabread4|array'` the only
+differing rows are the four new ones (`irdiff_sel_{libpd,pdlang}.log`). `ci/gate.sh fmpd-gate` passes, 0 moved.
+The FFT corpus on the host route (`census_i.sh`, `census/`) stops where it did: I04, I05 and I06 at `__soundfiler_host`
+inside a signal sub-patch (a table written at run time is not built there), I07 at class `soundfiler` is not lowered
+(its read fed by `[r read-sample]`). None reaches a scalar reader.
+
+**The next blocker** is the corpus's read inside a signal sub-patch: I04-I06's `[pd insample]` holds the
+`soundfiler` beside an `adc~` -> `tabwrite~` of the same table (the record path, dead on a device), which
+`control/prims.rs` `pd_mtab_add` refuses; then I07's send-fed read. The other control readers stay as listed above:
+writers and walks of a host-sized table, `array get` with a count of -1, `tabosc4~` / `tabplay~` over it, a host read
+inside an abstraction, the render ABI's `-resize`, and gate rows.
 
 **Step 3: breadth (about 120).** I04L, I06L (two tables), I07L (a send-fed name) on both routes; the other readers
 over a length word (`tabread~`, `tabosc4~`, `tabplay~`, control `tabread`, `array size`); multi-table reads (B7,

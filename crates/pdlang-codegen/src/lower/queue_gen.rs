@@ -1115,7 +1115,61 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         }
                         // Cycle 159 (w1-mtabrange): a loop over a run-time-written table's points.
                         QE::CellRange(op, base, len, o, k) => {
-                            self.cell_range(*op, *base, *len, o, k, loc)
+                            let lenv = i32t.const_int(*len as u64, false);
+                            self.cell_range(*op, *base, lenv, o, k, loc)
+                        }
+                        // A host-loaded `-resize` table's readers: as `CellAt` / `CellRange` / `Cell4`, the length
+                        // the run-time value `n` (its length cell), the points the host's buffer (the block's base).
+                        QE::CellAtL(base, n, x) => {
+                            let n = self.fptosi_sat(self.v(n, loc));
+                            let i = self.x86_cvtt(self.v(x, loc));
+                            let top = b
+                                .build_int_sub(n, i32t.const_int(1, false), "ptl.top")
+                                .unwrap();
+                            let over = b
+                                .build_int_compare(IntPredicate::SGT, i, top, "ptl.over")
+                                .unwrap();
+                            let i = b
+                                .build_select(over, top, i, "ptl.hi")
+                                .unwrap()
+                                .into_int_value();
+                            let neg = b
+                                .build_int_compare(
+                                    IntPredicate::SLT,
+                                    i,
+                                    i32t.const_zero(),
+                                    "ptl.neg",
+                                )
+                                .unwrap();
+                            let i = b
+                                .build_select(neg, i32t.const_zero(), i, "ptl.lo")
+                                .unwrap()
+                                .into_int_value();
+                            let (rb, w0) = q_run(b, self.base, &self.lay, *base, "ptl.b");
+                            let w = b
+                                .build_int_add(i, i32t.const_int(w0 as u64, false), "ptl.w")
+                                .unwrap();
+                            b.build_load(f32t, qw(b, rb, w, "ptl.p"), "ptl.v")
+                                .unwrap()
+                                .into_float_value()
+                        }
+                        QE::CellRangeL(op, base, n, o, k) => {
+                            let lenv = self.fptosi_sat(self.v(n, loc));
+                            self.cell_range(*op, *base, lenv, o, k, loc)
+                        }
+                        QE::Cell4L(base, n, x) => {
+                            let n = self.fptosi_sat(self.v(n, loc));
+                            let x = self.v(x, loc);
+                            let (rb, w0) = q_run(b, self.base, &self.lay, *base, "tr4l.b");
+                            let w0 = w0 as u64;
+                            self.tab4(0, Some(n), x, &|j| {
+                                let w = b
+                                    .build_int_add(j, i32t.const_int(w0, false), "tr4l.w")
+                                    .unwrap();
+                                b.build_load(f32t, qw(b, rb, w, "tr4l.p"), "tr4l.v")
+                                    .unwrap()
+                                    .into_float_value()
+                            })
                         }
                         // Cycle 163 (w1-arrq): `array quantile` / `array random`'s walk over a table's cells.
                         QE::CellQuant(base, len, o, k, x) => {
@@ -1169,7 +1223,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             let g = self.table_global(*t).as_pointer_value();
                             let len = self.q.tables[*t as usize].len() as u32;
                             let aty = f32t.array_type(len);
-                            self.tab4(len, x, &|j| {
+                            self.tab4(len, None, x, &|j| {
                                 // SAFETY: tab4 passes j in 0 .. len.
                                 let p = unsafe {
                                     b.build_in_bounds_gep(aty, g, &[i32t.const_zero(), j], "tr4c.p")
@@ -1182,7 +1236,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             let x = self.v(x, loc);
                             let (rb, w0) = q_run(b, self.base, &self.lay, *base, "tr4m.b");
                             let w0 = w0 as u64;
-                            self.tab4(*len, x, &|j| {
+                            self.tab4(*len, None, x, &|j| {
                                 let w = b
                                     .build_int_add(j, i32t.const_int(w0, false), "tr4m.w")
                                     .unwrap();
@@ -2640,10 +2694,12 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
     /// Cycle 162 (w1-ctltr4, D5 / B88): Pd's control `tabread4` at `x` over a table of `len >= 4` points, `load(j)` the
     /// point `j` (an i32 in `0 .. len`): [`pdlang_control::control::pd_tabread4`]'s operations in its order, branch-free, with
     /// no fast-math flag (libpd.a's `tabread4_float`, 35ea9b65:harness/evidence/ctltr4-cycle162/tabread4_float.dis).
-    /// Under `-fprecision=single` the double tail is binary32, in the same order.
+    /// Under `-fprecision=single` the double tail is binary32, in the same order. `n`: the table's length as a
+    /// run-time i32 (`>= 4`) in place of `len` (a host-loaded `-resize` table's, [`pdlang_control::control::QE::Cell4L`]).
     fn tab4(
         &self,
         len: u32,
+        n: Option<inkwell::values::IntValue<'ctx>>,
         x: FloatValue<'ctx>,
         load: &dyn Fn(inkwell::values::IntValue<'ctx>) -> FloatValue<'ctx>,
     ) -> FloatValue<'ctx> {
@@ -2653,15 +2709,24 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         let i32t = llctx.i32_type();
         let f32t = llctx.f32_type();
         let k = |v: u64| i32t.const_int(v, false);
+        // The length minus `d`, as an i32.
+        let less = |d: u32, nm: &str| match n {
+            Some(n) => b.build_int_sub(n, k(d as u64), nm).unwrap(),
+            None => k((len - d) as u64),
+        };
         let le1 = b
             .build_float_compare(FP::OLE, x, f32t.const_float(1.0), "tr4.le1")
             .unwrap();
-        let ge = b
-            .build_float_compare(FP::OGE, x, f32t.const_float((len - 2) as f64), "tr4.ge")
-            .unwrap();
+        let n2 = match n {
+            Some(_) => b
+                .build_signed_int_to_float(less(2, "tr4.n2"), f32t, "tr4.n2f")
+                .unwrap(),
+            None => f32t.const_float((len - 2) as f64),
+        };
+        let ge = b.build_float_compare(FP::OGE, x, n2, "tr4.ge").unwrap();
         // i = (int) x, clamped to 1 .. len - 3 (a no-op wherever the formula's value is used but for NaN).
         let i = self.x86_cvtt(x);
-        let top = k(len as u64 - 3);
+        let top = less(3, "tr4.n3");
         let hi = b
             .build_int_compare(IntPredicate::SGT, i, top, "tr4.hi")
             .unwrap();
@@ -2716,7 +2781,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             self.tab4_tail_f64(t, cmb, pb, frac)
         };
         let v1 = load(k(1));
-        let vn = load(k(len as u64 - 2));
+        let vn = load(less(2, "tr4.jn"));
         let r = b
             .build_select(ge, vn, r, "tr4.sge")
             .unwrap()
@@ -2792,12 +2857,13 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
     /// group count is 3 mod 4, else 0.0), lane 1 + lane 0, then the remaining points in order; the f64 sum rounded to
     /// f32. `Max` / `Min` (`MaxAt` / `MinAt` the index): from -1e30 / 1e30 and index -1, the index moves on a strictly
     /// greater (smaller) point, the value is `best > v ? best : v` (`<` for min) ([`pdlang_control::control::pd_array_extreme`]).
-    /// No fast-math flag. Under `-fprecision=single` `Sum`'s lanes and sums are binary32, in the same order.
+    /// No fast-math flag. Under `-fprecision=single` `Sum`'s lanes and sums are binary32, in the same order. `lenv` is
+    /// `len` as an i32: a constant, or a host-loaded `-resize` table's run-time length ([`pdlang_control::control::QE::CellRangeL`]).
     fn cell_range(
         &self,
         op: pdlang_control::control::CellOp,
         base: u32,
-        len: u32,
+        lenv: inkwell::values::IntValue<'ctx>,
         o: &pdlang_control::control::QV,
         k: &pdlang_control::control::QV,
         loc: &std::collections::HashMap<u32, FloatValue<'ctx>>,
@@ -2818,7 +2884,6 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 b.build_float_ext(v, f64t, nm).unwrap()
             }
         };
-        let lenv = i32t.const_int(len as u64, false);
         // o, k: the f32 integers as i32, clamped (0 .. len, then 0 .. len - o).
         let clamp =
             |x: inkwell::values::IntValue<'ctx>, top: inkwell::values::IntValue<'ctx>, nm: &str| {

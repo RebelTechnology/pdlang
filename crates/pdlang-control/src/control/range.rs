@@ -347,6 +347,12 @@ pub(super) fn range_walk(
                     // Cycle 163 (w1-arrq): `array quantile`'s index (0 .. len - 1) and `array random`'s f in [0, 1].
                     QE::CellQuant(_, n, _, _, _) => Iv::range(0.0, ((*n).max(1) - 1) as f64),
                     QE::PdArrRand(_) => Iv::range(0.0, 1.0),
+                    // The readers of a table whose length is a run-time value: any float; the index outlet -1 (no
+                    // point) .. 2^31 - 1.
+                    QE::CellRangeL(CellOp::MaxAt | CellOp::MinAt, ..) => {
+                        Iv::range(-1.0, 2147483647.0)
+                    }
+                    QE::CellAtL(..) | QE::CellRangeL(..) | QE::Cell4L(..) => Iv::TOP,
                 };
                 loc.insert(*l, v);
             }

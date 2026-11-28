@@ -166,6 +166,8 @@ impl T4Walk<'_> {
             QE::Cell4(..) => true,
             // Cycle 163 (w1-arrq): `array quantile`'s walk over the cells (as `CellRange`).
             QE::CellQuant(..) => true,
+            // The readers of a table whose length is a run-time value (as `CellAt`).
+            QE::CellAtL(..) | QE::CellRangeL(..) | QE::Cell4L(..) => true,
             _ => false,
         };
         (self.on_let_v(e, st), d)
