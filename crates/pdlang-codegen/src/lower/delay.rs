@@ -1448,8 +1448,8 @@ pub(super) fn pd_vd_ir<'ctx>(
         .build_select(big, limit, d1, &nm("d2"))
         .unwrap()
         .into_float_value();
-    // `fn = n - 1 - i`, `i` the sample's index in its block: the tick index `t` modulo the block length. A tick run
-    // hands over `63 - t` itself; as `n` divides 64, `n - 1 - (t mod n)` is `(63 - t) mod n`.
+    // `fn = n - 1 - i`, `i` the sample's index in its block: the tick index `t` modulo the block length. Off a cut
+    // tick the loop hands over `63 - t` itself; as `n` divides 64, `n - 1 - (t mod n)` is `(63 - t) mod n`.
     let fni = match p.tick {
         PdTick::Index(t) => {
             let tick = if bs == 64 {

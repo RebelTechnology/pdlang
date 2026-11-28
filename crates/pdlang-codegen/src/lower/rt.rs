@@ -695,7 +695,7 @@ pub(super) struct PdVdInst<'ctx> {
 pub(super) enum PdTick<'ctx> {
     /// The sample's index `t` in the tick (0..=63): the tick cell's value, or a cut tick's loop counter.
     Index(IntValue<'ctx>),
-    /// `63 - t`, counted down from the place of a tick run's first sample (`abi.rs` `emit_block_loop`).
+    /// `fn = 63 - t` itself, the sample loop's down counter off a cut tick (`abi.rs` `emit_block_loop`, `vd_slot`).
     Down(IntValue<'ctx>),
 }
 
