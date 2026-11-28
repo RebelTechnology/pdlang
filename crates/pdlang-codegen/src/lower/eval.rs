@@ -5,7 +5,7 @@ use super::signal::TabFeed;
 use super::{
     bp_coef_key, build_fp_binop_intrinsic, cfilt_out1_key, cos_expansion_input, fabs_f32,
     floor_f32, libm_call_f32, log2_f32, lop_coef_key, osc_sample, pd_acoustic_f32, pd_bq_coef_key,
-    pd_cos_out, pd_log_tilde_f32, pd_osc_1word_node, pd_osc_split, pd_osc_step, pd_osc_word,
+    pd_cos_out, pd_log_tilde_f32, pd_osc_1word_node, pd_osc_split_sig, pd_osc_step, pd_osc_word,
     pd_phase_out, pd_pow_tilde_f32, pd_step, pd_vcf_step, pd_vd_ir, phasor_sample_mode, unary_f32,
     BinRight, BiquadState, Builder, CmpOp, ExprSem, FilterInstance, FilterKind, FloatValue,
     IntPredicate, LogBase, LogClass, Module, OscInstance, PointerValue, QueueRt, Signal, UnOp,
@@ -46,7 +46,22 @@ pub(super) fn eval_node<'ctx>(
             let o = &oscs[*i];
             // Cycle 135 (K6): a constant pdlang-mode slot may be 1-word (kernels.rs PD_OSC1_MD).
             let ow = pd_osc_1word_node(module, o.node_index);
-            osc_sample(module, builder, fma_fn, f32t, i32t, o.phase_ptr, o.inc, ow)
+            let run = pd_osc_runs(module, cache, ow);
+            let y = osc_sample(
+                module,
+                builder,
+                fma_fn,
+                f32t,
+                i32t,
+                o.phase_ptr,
+                o.inc,
+                ow,
+                run,
+            );
+            if run {
+                cache.insert(pd_tick_run_osc_key(*i), y);
+            }
+            y
         }
         Signal::Phasor(_, i) => {
             // `phasor~`: hvcc's `__hv_phasor_k_f` ramp — NO polynomial, NO fma.
@@ -653,14 +668,25 @@ pub(super) fn eval_node<'ctx>(
                 // table lerp at the phase; phase += in * conv on the 2^-32 grid (step 1's rule;
                 // f2sc is pd_conv32 on a pd slot).
                 // The step is on Pd's 2^-43-cycle grid (kernels.rs PD_OSC_WORDS): x43 = (in * f2sc)
-                // * 2^11, both scales exact.
+                // * 2^11, both scales exact; the split takes in * f2sc.
                 let xs = builder.build_float_mul(fin, f2sc, "pdoss_x").unwrap();
-                let x43 = builder
-                    .build_float_mul(xs, f32t.const_float(2048.0), "pdoss_x43")
-                    .unwrap();
                 // Cycle 135 (K6): a signal-driven osc~ is always exact.
-                let (inc, steplo) = pd_osc_split(module, builder, f32t, i32t, x43, false);
-                let out = pd_osc_step(module, builder, f32t, i32t, o.phase_ptr, inc, steplo, false);
+                let (inc, steplo) = pd_osc_split_sig(builder, f32t, i32t, xs);
+                let run = pd_osc_runs(module, cache, false);
+                let out = pd_osc_step(
+                    module,
+                    builder,
+                    f32t,
+                    i32t,
+                    o.phase_ptr,
+                    inc,
+                    steplo,
+                    false,
+                    run,
+                );
+                if run {
+                    cache.insert(pd_tick_run_osc_key(*i), out);
+                }
                 cache.insert(sig.node_index(), out);
                 return out;
             }
@@ -1572,6 +1598,41 @@ pub(super) fn pd_tick_run_slot(key: usize) -> Option<usize> {
 /// Does this sample's loop flush the pd filters at its runs' ends ([`PD_TICK_RUN_KEY`])?
 fn pd_tick_run(cache: &std::collections::HashMap<usize, FloatValue<'_>>) -> bool {
     cache.contains_key(&PD_TICK_RUN_KEY)
+}
+
+/// The memo key an exact pd `osc~` of [`PD_TICK_RUN_KEY`]'s loop records its osc slot under, so the loop advances
+/// its block count and does Pd's block-end rounding of its phase at a tick's end (`kernels::pd_osc_tick_round`; the
+/// value is the sample's output, unused). The 2^32 keys below the filter slots' ([`pd_tick_run_slot_key`]).
+pub(super) fn pd_tick_run_osc_key(slot: usize) -> usize {
+    PD_TICK_RUN_KEY - (1 << 32) - 1 - slot
+}
+
+/// The osc slot of a [`pd_tick_run_osc_key`] key, if it is one.
+pub(super) fn pd_tick_run_osc(key: usize) -> Option<usize> {
+    (PD_TICK_RUN_KEY - (1 << 33)..PD_TICK_RUN_KEY - (1 << 32))
+        .contains(&key)
+        .then(|| PD_TICK_RUN_KEY - (1 << 32) - 1 - key)
+}
+
+/// Does an `osc~` slot step in a tick run ([`PD_TICK_RUN_KEY`]), leaving its block count and rounding to the run's
+/// end? Only an exact pd slot (a pd module, whose `osc~` slots all hold [`kernels::PD_OSC_WORDS`] words, and not a
+/// 1-word slot) in a tick-run loop. The caller records the slot ([`pd_tick_run_osc_key`]) when it does.
+pub(super) fn pd_osc_runs(
+    module: &Module<'_>,
+    cache: &std::collections::HashMap<usize, FloatValue<'_>>,
+    one_word: bool,
+) -> bool {
+    !one_word && module.get_global(PD_COSTAB).is_some() && pd_tick_run(cache)
+}
+
+/// Can any of `oscs` be an exact pd `osc~` slot ([`pd_osc_runs`])? Then the sample loop runs in tick runs. A pd-mode
+/// `phasor~` slot counts too (the slots do not say which object they are): its loop then has the tick-run header
+/// and no run end.
+pub(super) fn pd_osc_tick_run_on(module: &Module<'_>, oscs: &[OscInstance<'_>]) -> bool {
+    module.get_global(PD_COSTAB).is_some()
+        && oscs
+            .iter()
+            .any(|o| o.pd && !pd_osc_1word_node(module, o.node_index))
 }
 
 /// Is this a pd filter kind with a block-end flush (the kinds [`pd_tick_flush_cells`] knows)?

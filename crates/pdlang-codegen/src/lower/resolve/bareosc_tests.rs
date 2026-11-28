@@ -150,7 +150,7 @@ fn a_bare_osc_takes_the_exact_kernel_in_pdlang_mode() {
         let pl = ir(&text, CompatMode::Pdlang);
         assert!(!pl.contains(kernels::PD_OSC1_MD), "{}", pl);
         assert!(
-            !pl.contains("pdosc1_") && pl.contains("pdosc_cnt1"),
+            !pl.contains("pdosc1_") && pl.contains("pdosc_lo2"),
             "{}",
             pl
         );
