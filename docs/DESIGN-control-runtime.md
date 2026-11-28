@@ -2531,8 +2531,10 @@ unchanged (C3): `pd = None` takes every hvcc path as before, and every hvcc pool
    delay's pool is `max(8, bound)` slots (`QDelay::slots`), its bound proven by the same rules, accepted up to
    the pool cap (`PD_DELAY_SLOTS_MAX`, 256 by default, `--max-pending-messages=<n>`). A delay that no timing rule
    bounds keeps its counting bound if that is at most the cap. A
-   flushed delay keeps 8 (the counting walk dispatches a flush 8 times). Above the cap, or with no bound, the patch is
-   refused with `QUEUE_PD_SLOTS_REFUSAL` (its own text; hvcc mode keeps `QUEUE_SLOTS_REFUSAL`). Every pool that fitted
+   flushed delay keeps 8 (the counting walk dispatches a flush 8 times). Above the cap, or with no bound, the delay
+   keeps a capped pool of the cap's slots (`delay-pool-cap`, docs/DESIGN-delay.md section 11), or, flushed, the patch
+   is refused with `QUEUE_PD_SLOTS_REFUSAL` (its own text, naming the cap in force; hvcc mode keeps
+   `QUEUE_SLOTS_REFUSAL` for a flushed delay and caps every other at hvcc's 8, dropping silently). Every pool that fitted
    in 8 keeps its layout: libpd mode's IR is byte-identical on every row master compiled.
 2. **Pd's periods.** A pd-mode `metro` (cycle 117's `pd_metro_text`) and `delay` set their period in ms (`SetMs`),
    not in metro.pd's `max(1, B * sr / 1000)` samples, and start at their creation ms `p0` (a bare `metro` is 1 ms,
