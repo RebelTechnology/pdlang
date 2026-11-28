@@ -3619,3 +3619,7 @@ mod lopsig_tests;
 /// libpd / pdlang mode `clip~` with its bounds in either order (`Signal::PdClip`, `expand_clip_controls`).
 #[cfg(test)]
 mod pdclip_tests;
+
+/// libpd / pdlang mode: an unconnected signal inlet reads Pd's zeros (`fold_fanin`, `vcf~` inlet 1, `delwrite~`).
+#[cfg(test)]
+mod zero_inlet_tests;
