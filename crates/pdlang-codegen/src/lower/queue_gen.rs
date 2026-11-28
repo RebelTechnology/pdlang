@@ -1428,7 +1428,8 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         let bgo = llctx.append_basic_block(self.f, "sched");
                         let bm = llctx.append_basic_block(self.f, "sched.end");
                         // A full queue / delay is excluded at compile time (QDelay::bound), except a capped pool
-                        // (`delay-pool-cap`, pd modes): there the schedule is dropped and the box's first drop posts.
+                        // (`delay-pool-cap`): there the schedule is dropped and, in the pd modes, the box's first drop
+                        // posts; hvcc mode's capped pool (`QDelay::silent_cap`) takes the silent branch below.
                         let dl = &self.q.delays[d];
                         if let Some((cell, _)) = &dl.capped {
                             let bdrop = llctx.append_basic_block(self.f, "sched.drop");

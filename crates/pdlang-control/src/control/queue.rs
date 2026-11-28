@@ -569,6 +569,12 @@ pub struct QDelay {
     /// "posted" flag cell (0 at creation) and its class (`pipe`); `None` for every proven pool (and always in hvcc
     /// mode).
     pub capped: Option<(u32, String)>,
+    /// In hvcc mode, a delay no rule bounds by 8 gets hvcc's own pool of 8 slots (`delay-pool-cap`): a schedule into
+    /// a full pool is dropped silently, as hvcc's `__delay` does when built without asserts (HvControlDelay.c:54-61
+    /// schedules nothing when no slot is free). `Some(class)` names its box's class (`pipe`) for the compile warning;
+    /// `None` for every proven pool and always in the pd modes. It needs no cell: the generated code's full-pool
+    /// branch skips the schedule, as it does for every pool.
+    pub silent_cap: Option<String>,
 }
 
 impl QDelay {
@@ -610,26 +616,37 @@ pub(crate) fn delay_pool_cap_post(class: &str, cap: u32) -> Vec<String> {
 }
 
 impl QueuePlan {
-    /// One compile warning per capped delay box (`QDelay::capped`), in delay order: the box, its node and the cap.
+    /// One compile warning per capped delay box (`QDelay::capped`, `QDelay::silent_cap`), in delay order: the box,
+    /// its node and the cap.
     pub fn capped_warnings(&self) -> Vec<super::Warning> {
         self.delays
             .iter()
-            .filter_map(|d| d.capped.as_ref().map(|(_, cls)| (d, cls)))
-            .map(|(d, cls)| {
-                super::Warning::new(
-                    super::warn::DELAY_POOL_CAP,
-                    Some(d.origin),
-                    format!(
-                        "control: `{}` (node {}): no rule bounds its pending messages, so it keeps \
-                         at most {} (a schedule into a full pool is dropped and posts `{}: pending capacity {} \
-                         full: message dropped` once)",
-                        cls,
-                        d.origin,
-                        d.slots,
-                        cls,
-                        d.slots
-                    ),
-                )
+            .filter_map(|d| {
+                if let Some((_, cls)) = &d.capped {
+                    Some(super::Warning::new(
+                        super::warn::DELAY_POOL_CAP,
+                        Some(d.origin),
+                        format!(
+                            "control: `{}` (node {}): no rule bounds its pending messages, so it keeps \
+                             at most {} (a schedule into a full pool is dropped and posts `{}: pending capacity {} \
+                             full: message dropped` once)",
+                            cls, d.origin, d.slots, cls, d.slots
+                        ),
+                    ))
+                } else {
+                    d.silent_cap.as_ref().map(|cls| {
+                        super::Warning::new(
+                            super::warn::DELAY_POOL_CAP,
+                            Some(d.origin),
+                            format!(
+                                "control: `{}` (node {}): no rule bounds its pending messages by {}, so it keeps \
+                                 at most {} as hvcc's `__delay` does (a schedule into a full pool is dropped \
+                                 silently; hvcc built with asserts aborts there instead)",
+                                cls, d.origin, d.slots, d.slots
+                            ),
+                        )
+                    })
+                }
             })
             .collect()
     }
@@ -2231,6 +2248,8 @@ impl<'a> QMachine<'a> {
                             }
                             continue;
                         }
+                        // hvcc mode's capped pool drops the schedule silently.
+                        (None, _) if p.delays[d].silent_cap.is_some() => continue,
                         // Proven unreachable at compile time (QDelay::bound, capacity).
                         _ => panic!(
                             "queue capacity / delay slots exceeded (compile-time bound broken)"

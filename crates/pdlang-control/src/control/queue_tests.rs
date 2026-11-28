@@ -270,14 +270,21 @@ fn rearm_and_capacity() {
     assert!(q.max_in_use(48000.0, n) <= q.capacity);
 }
 
-/// A `pipe` fed by a metro can accumulate without bound: refused at compile
-/// time (never a run-time overflow), keeping the cycle-45 text as the prefix.
+/// A `pipe` fed by a metro can accumulate without bound: it keeps hvcc's 8-slot pool, decided at compile time (a
+/// full pool drops, never a run-time overflow); flushed, it is refused, keeping the cycle-45 text as the prefix.
 #[test]
 fn capacity_refused_at_compile_time() {
     let pd = "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro 1;\n\
             #X obj 10 70 pipe 100;\n#X obj 10 100 print p;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
             #X connect 2 0 3 0;\n";
-    let e = qerr(pd);
+    let q = qplan(pd);
+    let d = q.delays.iter().find(|d| d.origin == 2).expect("the pipe");
+    assert_eq!((d.silent_cap.as_deref(), d.slots), (Some("pipe"), 8));
+    let flushed = format!(
+        "{}#X msg 120 40 flush;\n#X obj 120 10 r fl;\n#X connect 5 0 4 0;\n#X connect 4 0 2 0;\n",
+        pd
+    );
+    let e = qerr(&flushed);
     assert!(e.contains(TIMED_QUEUE_REFUSAL), "{}", e);
     assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
     // 2 pending (j12's `7 \, 8` into `pipe 3`) is fine

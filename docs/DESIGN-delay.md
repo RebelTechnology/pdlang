@@ -252,8 +252,8 @@ Not measured: a reader of a line a `vd~` also reads.
 
     coupling: a signal -> control edge: `env~` (node 88) outlet 0 -> `>` (node 99) inlet 0
     coupling: a signal -> control edge: `env~` (node 88) outlet 0 -> `mtof` (node 111) inlet 0
-    refusal: control: `pipe` (node 94): the run-time control queue cannot prove a bound of at most 64 pending messages ...
-    refusal: control: `pipe` (node 100): the run-time control queue cannot prove a bound of at most 64 pending messages ...
+    refusal: control: `pipe` (node 94): the run-time control queue cannot prove a bound of at most 256 pending messages ...
+    refusal: control: `pipe` (node 100): the run-time control queue cannot prove a bound of at most 256 pending messages ...
     queue: OK after the removals above
 
 (the two `env~` rows are the static route's coupling check; the queue lowers `env~`). Its next blocker, the first error
@@ -281,8 +281,8 @@ another by replacing each refused box in a scratch copy, were: (1) its two `pipe
 (2) three `tabreceive~ $0-hann` in `pd ifft`, beside delay lines inside signal sub-patches; (3) its 16 root delay-line
 names written with `$0`; (4) a `delread~` whose Pd order depends on the outlet order of 5 sub-patch boxes; (5) `pd ifft`
 (a `block~ 512 4` region holding `rifft~` and `tabreceive~`) and `pd resonator1/pd delayline` (a `block~ 1` canvas holding
-`vd~`, `lop~` and three control `inlet`s). Steps 1-3 are lifted in libpd / pdlang mode; hvcc mode keeps every refusal
-and its text (the hvcc-mode compile and `dev queue-diag` of sprayloops and clickstrings1 are byte-identical to the base's).
+`vd~`, `lop~` and three control `inlet`s). Steps 1-3 are lifted in libpd / pdlang mode; hvcc mode keeps the refusals of
+steps 2 and 3 and their texts, and has its own capped pool of hvcc's 8 slots for step 1 (below).
 
 **1. The capped pool** (`delay-pool-cap`, docs/DESIGN-compat.md "Static capacities"). Pd's `pipe` keeps any number of
 pending messages (`src/x_time.c` `pipe_list`: one hang per message). No compile-time bound exists for an `env~`-driven
@@ -304,8 +304,29 @@ cycle-94 fallback); only when both refuse is it built again, the same two ways, 
 built before changes (FascinationMachine II keeps its plan without those host receivers rather than capping two
 `pipe`s; unit test `a_plan_without_host_receivers_wins_over_a_capped_pool`). Still refused, with their texts: a flushed delay no rule
 bounds (a flush dispatches every pending message, so a drop would change what it sends:
-`QUEUE_PD_SLOTS_REFUSAL`, or `PD_PIPE_FLUSH_REFUSAL` for a `pipe`), a delay the counting walk cannot follow, and every
-hvcc-mode shape (`QUEUE_SLOTS_REFUSAL`, hvcc's 8 slots). Measured: the p299 rows (an `env~`-fed pipe, its floats, a host
+`QUEUE_PD_SLOTS_REFUSAL`, whose text names the cap in force, `the run-time control queue cannot prove a bound of at
+most 256 pending messages on this delay (...)`, or `PD_PIPE_FLUSH_REFUSAL` for a `pipe`), and a delay the counting walk
+cannot follow.
+
+hvcc mode has the same last resort with hvcc's own pool: a delay no rule bounds by 8 keeps exactly 8 slots, hvcc's
+`__HV_DELAY_MAX_MESSAGES` (`QDelay::silent_cap`; `--max-pending-messages` is ignored). hvcc's `__delay` puts a message
+into the first free of its 8 slots and schedules nothing when none is free (`HvControlDelay.c:54-61`), then
+`hv_assert`s: built without asserts (NDEBUG) it drops the message silently, which is what pdlang lowers -- the generated
+code's full-pool branch skips the schedule, with no post and no posted-flag cell, so traces stay comparable. The
+harness's hvcc builds keep asserts, so a row whose events reach a 9th pending message has no hvcc output to match
+(hvcc aborts, rc -6). The compile prints:
+
+    pdlang: warning: control: `pipe` (node 2): no rule bounds its pending messages by 8, so it keeps at most 8 as hvcc's
+    `__delay` does (a schedule into a full pool is dropped silently; hvcc built with asserts aborts there instead)
+
+As in the pd modes, a patch that built without the cap keeps its pools and IR, and a flushed delay no rule bounds, or one
+the walk cannot follow, keeps `QUEUE_SLOTS_REFUSAL` (`the run-time control queue cannot prove at most 8 pending messages
+on this delay (hvcc's `__delay` has 8 slots; a 9th trips hv_assert, HvControlDelay.c:61)`). The loadbang-only static
+timed path (`control/timed.rs`, `TIMED_SLOTS_REFUSAL`) is apart and still refuses a 9th pending message. Measured: the
+OWL library's Fascination_II and TralfamadorianDelay MATCH hvcc under the plib events (both gated,
+`harness/plib/gate-patches.txt`); of the 11 hvcc-mode probes the 8-slot refusal pinned, 4 MATCH hvcc's trace and 7 abort
+hvcc's render on their 9th message (`harness/corpus-errors.txt`, the `RETIRED` rows naming `hvcc-delay-cap`). Measured
+in the pd modes: the p299 rows (an `env~`-fed pipe, its floats, a host
 receive, a host-set delay, a provable pipe beside a capped one, two capped pipes behind one `env~`, sprayloops' own chain,
 host `clear`s), each under the cap: inf dB and line-exact vs libpd in both pd modes.
 

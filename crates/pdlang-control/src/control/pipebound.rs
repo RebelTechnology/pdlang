@@ -3,7 +3,8 @@
 //!
 //! Pd's `pipe` / `delay` keep any number of pending messages (`x_time.c`: `pipe` holds a list of `hang`s); the
 //! run-time queue gives each `__delay` a fixed slot pool, so a pd-mode delay needs a PROVEN finite bound, not hvcc's
-//! 8 slots (`HvControlDelay.c`). In pd modes (hvcc mode is unchanged, C3):
+//! 8 slots (`HvControlDelay.c`). In pd modes (hvcc mode keeps the 8 slots; a delay no rule bounds by 8 there keeps
+//! hvcc's own pool of 8 that drops silently when full, `QDelay::silent_cap`):
 //!
 //! 1. A delay's pool holds `max(8, bound)` slots, the bound proven by the same rules as in hvcc mode, accepted up to
 //!    the pool cap ([`pd_delay_slots_max`]: [`PD_DELAY_SLOTS_MAX`] by default, `--max-pending-messages`); above it, or
@@ -28,7 +29,7 @@
 
 use super::{
     decide_cond, BinOp, HashMap, HashSet, Iv, QCond, QDelay, QStmt, QTarget, HV_DELAY_SLOTS, QE,
-    QV, TIMED_SR_FLOOR_HZ,
+    QUEUE_PD_SLOTS_REFUSAL, QV, TIMED_SR_FLOOR_HZ,
 };
 
 /// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): REFUSES a plan body holding a [`QStmt::Loop`]. The pd-mode
@@ -70,6 +71,16 @@ pub(crate) fn pd_delay_slots_max() -> u32 {
 /// TralfamadorianDelay passes 4096).
 pub(crate) fn pend_walk_cap_pd() -> u32 {
     PEND_WALK_CAP_PD.max(pd_delay_slots_max().saturating_mul(16))
+}
+
+/// The pd-mode pending-bound refusal of the build on this thread: [`QUEUE_PD_SLOTS_REFUSAL`] after the pool cap in
+/// force ([`pd_delay_slots_max`]).
+pub(crate) fn queue_pd_slots_refusal() -> String {
+    format!(
+        "the run-time control queue cannot prove a bound of at most {} {}",
+        pd_delay_slots_max(),
+        QUEUE_PD_SLOTS_REFUSAL
+    )
 }
 
 /// Run `f` with [`pd_delay_slots_max`] = `n`, then restore the previous value (on a panic too).

@@ -13,17 +13,17 @@ use super::{
     pd_delay_slots_max, pd_mtab_init, pd_sigset_box, pd_tab_set_names_rt, pend_walk_cap,
     pend_walk_cap_pd, plain_host_recvs_all, q_biquad_target, q_bp_target, q_has_phase_edge,
     q_line_target, q_lop_target, q_osc_phase_target, q_print_class, q_print_label, q_sig_target,
-    q_snap_node, q_thr_source, q_vcf_target, q_vsnap_class, qbus_name, random_seed_map, recv_bound,
-    refused_reason, runtime_named_sender, snapshot_signal_order, split_sent_host, table_defs,
-    table_resolves, timing_bound, timing_bound_count, timing_bound_feeder, timing_bound_range,
-    timing_bound_rel, touches_delay, unop_of, uses_control_tables, vcf_q_values, Arg, Edge,
-    ExternKind, HashMap, HashSet, HostParam, InitRx, Node, NodeKind, Patch, PdArraySpec, QAtom,
-    QCond, QDelay, QEnv, QMemo, QProc, QShape, QSim, QSnap, QStmt, QTarget, QueuePlan, SynOrigin,
-    TableDef, HOST_MAX_FLOATS, HOST_NODES, HV_DELAY_SLOTS, HV_IF, MAX_QUEUE_FLAT_STMTS,
-    MAX_QUEUE_STMTS, MAX_QUEUE_TARGETS, MIDI_IN_RECEIVERS, PD_LINE_CELLS, PD_PIPE_FLUSH_REFUSAL,
-    QE, QUEUE_FLUSH_REFUSAL, QUEUE_HOST_REFUSAL, QUEUE_PD_SLOTS_REFUSAL, QUEUE_PERIOD_REFUSAL,
-    QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV, SYMBOLATOM_REFUSAL, TIMED_MS_REFUSAL,
-    TIMED_SR_FLOOR_HZ,
+    q_snap_node, q_thr_source, q_vcf_target, q_vsnap_class, qbus_name, queue_pd_slots_refusal,
+    random_seed_map, recv_bound, refused_reason, runtime_named_sender, snapshot_signal_order,
+    split_sent_host, table_defs, table_resolves, timing_bound, timing_bound_count,
+    timing_bound_feeder, timing_bound_range, timing_bound_rel, touches_delay, unop_of,
+    uses_control_tables, vcf_q_values, Arg, Edge, ExternKind, HashMap, HashSet, HostParam, InitRx,
+    Node, NodeKind, Patch, PdArraySpec, QAtom, QCond, QDelay, QEnv, QMemo, QProc, QShape, QSim,
+    QSnap, QStmt, QTarget, QueuePlan, SynOrigin, TableDef, HOST_MAX_FLOATS, HOST_NODES,
+    HV_DELAY_SLOTS, HV_IF, MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS, MAX_QUEUE_TARGETS,
+    MIDI_IN_RECEIVERS, PD_LINE_CELLS, PD_PIPE_FLUSH_REFUSAL, QE, QUEUE_FLUSH_REFUSAL,
+    QUEUE_HOST_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV,
+    SYMBOLATOM_REFUSAL, TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
 };
 
 #[cfg(test)]
@@ -698,13 +698,13 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     // left out the same way (named, answered 0). Measured: FascinationMachine V grows by 29 % on ARM with every one of its 18
     // internal `$0` buses admitted (harness/testdata/hostall-cycle94/).
     //
-    // The capped delay pool (pd modes, `delay-pool-cap`) is the last resort: the plan is first built with every delay's
-    // pool proven, as above, so no patch that built without a capped pool gets one (its receivers, pools and code are
-    // unchanged); only a patch both of those builds refuse is built again with the cap, the same two ways, and then
-    // reports that build's refusal (the cap took the first build's delay, so its refusal is the next one).
-    let r = build_queue_hosts(patch, false);
-    match r {
-        Err(_) if patch.compat.follows_pd() => build_queue_hosts(patch, true),
+    // The capped delay pool (`delay-pool-cap`: the pool cap in the pd modes, hvcc's 8 in hvcc mode) is the last
+    // resort: the plan is first built with every delay's pool proven, as above, so no patch that built without a
+    // capped pool gets one (its receivers, pools and code are unchanged); only a patch both of those builds refuse is
+    // built again with the cap, the same two ways, and then reports that build's refusal (the cap took the first
+    // build's delay, so its refusal is the next one).
+    match build_queue_hosts(patch, false) {
+        Err(_) => build_queue_hosts(patch, true),
         r => r,
     }
 }
@@ -788,8 +788,8 @@ struct BqCtx {
     mkfn: MkSim,
     /// The line shapes of the pd-mode texts written at run time ([`bq_text_shapes`]), probe or final.
     txt: super::symvals::text::TxSim,
-    /// Pd modes: a delay no rule bounds may take the capped pool ([`bq_delay_bounds`]); [`build_queue`] sets it only
-    /// after the builds without it refuse.
+    /// A delay no rule bounds may take the capped pool ([`bq_delay_bounds`]); [`build_queue`] sets it only after the
+    /// builds without it refuse.
     cap: bool,
 }
 
@@ -1170,6 +1170,7 @@ fn bq_delays(
                 slots: HV_DELAY_SLOTS as u32,
                 flushed: false,
                 capped: None,
+                silent_cap: None,
             });
         }
     }
@@ -2355,14 +2356,19 @@ fn bq_finish(
         &c.pd_pipe,
         c.cap,
     )?;
-    // Each capped delay's "posted" flag: a cell after every other, 0 at creation.
+    // Each capped delay's "posted" flag (pd modes): a cell after every other, 0 at creation. hvcc mode's capped pool
+    // drops silently and needs none.
     for d in capped {
         let class = patch
             .node(delays[d].origin)
             .map(|n| n.name.clone())
             .unwrap_or_default();
-        delays[d].capped = Some((sim.cells.len() as u32, class));
-        sim.cells.push(0.0);
+        if patch.compat.follows_pd() {
+            delays[d].capped = Some((sim.cells.len() as u32, class));
+            sim.cells.push(0.0);
+        } else {
+            delays[d].silent_cap = Some(class);
+        }
     }
     let params = bq_recv_in_params(c, params);
     bq_plan(
@@ -2506,25 +2512,30 @@ fn bq_delay_bounds(
     // Cycle 125 (w2-pipebound, B77): in libpd / pdlang mode a delay's pool is sized to its proven bound, up to
     // the pool cap (`pool_cap`: PD_DELAY_SLOTS_MAX, or `--max-pending-messages`; pipebound.rs): Rule I and T4 read
     // Pd's ms periods; a delay no timing rule bounds keeps its counting bound if that is at most the cap (`wide`).
-    // hvcc mode keeps the 8-slot rule exactly.
+    // hvcc mode keeps the 8-slot rule exactly, and its pool cap is hvcc's own 8 slots (`--max-pending-messages` is
+    // ignored there).
     let pd_mode = patch.compat.follows_pd();
-    let pool_cap = pd_delay_slots_max();
+    let pool_cap = if pd_mode {
+        pd_delay_slots_max()
+    } else {
+        HV_DELAY_SLOTS as u32
+    };
     let pdc: Option<bool> = if pd_mode {
         Some(patch.compat.deviates("sample-clock"))
     } else {
         None
     };
     let mut wide: HashSet<usize> = HashSet::new();
-    // In pd modes a delay no rule bounds by the cap (no bound, or one above it) keeps a pool of exactly `pool_cap`
-    // slots that drops a schedule when full (`delay-pool-cap`, docs/DESIGN-compat.md): its count is that cap by
-    // construction. A count the walk proves at most 8 is never capped (hvcc's 8-slot rule, below any cap's drop). A
-    // flushed delay is not capped (a flush dispatches every pending message, which the drop would
-    // change), nor one the walk cannot follow (`u32::MAX`).
+    // A delay no rule bounds by the cap (no bound, or one above it) keeps a pool of exactly `pool_cap` slots that
+    // drops a schedule when full (`delay-pool-cap`, docs/DESIGN-compat.md; in hvcc mode hvcc's own `__delay`, which
+    // drops silently): its count is that cap by construction. A count the walk proves at most 8 is never capped
+    // (hvcc's 8-slot rule, below any cap's drop). A flushed delay is not capped (a flush dispatches every pending
+    // message, which the drop would change), nor one the walk cannot follow (`u32::MAX`).
     let mut capped: Vec<usize> = Vec::new();
     let slots_refusal = if pd_mode {
-        QUEUE_PD_SLOTS_REFUSAL
+        queue_pd_slots_refusal()
     } else {
-        QUEUE_SLOTS_REFUSAL
+        QUEUE_SLOTS_REFUSAL.to_string()
     };
     'proof: loop {
         // Each round that does not converge raises a delay's count by at least one (or admits a delay to `wide`), and
@@ -2605,13 +2616,12 @@ fn bq_delay_bounds(
                         continue;
                     }
                 }
-                if cap && pd_mode && hi[d] != u32::MAX && !delays[d].flushed && !capped.contains(&d)
-                {
+                if cap && hi[d] != u32::MAX && !delays[d].flushed && !capped.contains(&d) {
                     capped.push(d);
                     continue 'proof;
                 }
                 let n = patch.node(delays[d].origin).expect("delay origin");
-                return Err(cerr(n, slots_refusal));
+                return Err(cerr(n, &slots_refusal));
             }
             if hi == bound {
                 converged = true;
@@ -2641,7 +2651,7 @@ fn bq_delay_bounds(
         // Cycle 125: the counting walk dispatches a flush 8 times (pend_walk), so a flushed delay keeps 8 slots.
         if delays[d].flushed && *b > HV_DELAY_SLOTS as u32 {
             let n = patch.node(delays[d].origin).expect("delay origin");
-            return Err(cerr(n, slots_refusal));
+            return Err(cerr(n, &slots_refusal));
         }
     }
     capped.sort_unstable();

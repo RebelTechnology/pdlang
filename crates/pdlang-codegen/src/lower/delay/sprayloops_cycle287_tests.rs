@@ -328,3 +328,26 @@ fn many_box_outlets_follow_their_ranks() {
         assert!(out.iter().any(|v| *v != 0.0), "{:?}: audible", mode);
     }
 }
+
+/// hvcc mode's capped pool (hvcc's 8-slot `__delay`, `QDelay::silent_cap`): the compiled queue of a metro 1 ->
+/// pipe 100 keeps the ticks at 0..=7 ms (out at 100..=107 ms), drops the 9th and every later one into a full pool
+/// silently (no `error` line, no post), and its whole trace is the queue's reference run's.
+#[test]
+fn compiled_hvcc_pool_drops_the_9th_silently() {
+    let p = loaded(&CAPPED.replace("pipe 1000", "pipe 100"), CompatMode::Hvcc);
+    let q = pdlang_control::control::build_queue(&p).expect("the queue takes it");
+    let d = q
+        .delays
+        .iter()
+        .find(|d| d.silent_cap.is_some())
+        .expect("the pipe");
+    assert_eq!((d.capped.is_none(), d.slots), (true, 8));
+    let n = 48000;
+    let (_, got) = render(&p, n);
+    assert_eq!(got, reference(&q, n));
+    assert!(got.iter().all(|x| x.1 == "p"), "{:?}", got);
+    let first: Vec<u32> = got.iter().take(8).map(|x| x.0).collect();
+    assert_eq!(first, (0..8).map(|k| (100 + k) * 48).collect::<Vec<u32>>());
+    // the 9th message out is a tick sent after the first slot freed (100 ms), not the dropped 8 ms one
+    assert!(got[8].0 >= 200 * 48, "{:?}", got[8]);
+}
