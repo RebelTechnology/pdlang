@@ -173,23 +173,47 @@ pdlang -c --target=thumbv7em-none-eabihf examples/host-c/tone.pd -o "$OUT/tone-t
   Give the seeds hvcc's generated C passes to `cRandom_init` to reproduce one hvcc build; a shorter list sets the first
   objects and leaves the rest at the default, a longer list is an error naming both counts.
 
-`-emit-header` also writes a C header with exactly the functions the object defines and the ones your program must define:
+The C interface of every object is one fixed header, `include/pdlang.h` in the pdlang repository: the types, every entry
+point an object may define and every function a host may have to define, each with its C declaration. Compile your
+program with `-I <pdlang>/include`. `-emit-header` writes the header of one object, which includes `pdlang.h` and adds
+what differs per patch: it lists the functions the object defines and the ones your program must define (a patch
+without host messages has no `pdlang_send_message`, a patch that prints needs `pdlang_host_print`):
 
 ```sh gate
 pdlang -c -emit-header examples/host-c/tone.pd -o "$OUT/tone-h.o"
-grep -E '^(int32_t|void) pdlang_' "$OUT/tone-h.h"
+grep -E '^ \*   pdlang_' "$OUT/tone-h.h"
+grep -E '^(int32_t|void) pdlang_(process|host_print)\(' include/pdlang.h
 ```
 
 ```text gate-expect
-int32_t pdlang_ctx_size(void);
-void pdlang_init(void *ctx, double sr);
-void pdlang_init_blocks(void *const *blocks, double sr);
+ *   pdlang_ctx_size
+ *   pdlang_init
+ *   pdlang_init_blocks
+ *   pdlang_process
+ *   pdlang_send_message
+ *   pdlang_param_info
+ *   pdlang_block_info
+ *   pdlang_host_print
 void pdlang_process(void *ctx, float *const *out, int32_t n);
-int32_t pdlang_send_message(void *ctx, uint32_t receiver_hash, double delay_ms, const float *atoms, int32_t n);
-int32_t pdlang_param_info(int32_t index, pdlang_param_info_t *info);
-int32_t pdlang_block_info(int32_t index, pdlang_block_info_t *info);
 void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples, const pdlang_atom *atoms, int32_t n);
 ```
+
+Your program includes the object's header, never declares a `pdlang_*` function itself, so a change to a signature or a
+struct is a compile error in your program rather than a silent mismatch at the link. `pdlang.h` defines `PDLANG_CTX_ABI`,
+the version of the ABI it declares (1), raised on every incompatible change to anything it declares (a signature, a
+struct's layout, a constant's value or meaning; an addition is compatible). A host written for one version can stop a
+build against another, as the example host does:
+
+```c from=examples/host-c/main.c
+#if PDLANG_CTX_ABI != 1
+#error "examples/host-c was written for pdlang ctx ABI 1"
+#endif
+```
+
+`pdlang.h` has an `extern "C"` block, so the headers compile as C and as C++; a C++ host defines the functions of its own
+in an `extern "C"` block too (else a definition that does not match the declaration is an overload and only the link
+fails). An object's header named `pdlang.h` (`-o pdlang.o`) would include itself instead of the shared header, so the
+driver refuses it; name it with `-emit-header=<file>`.
 
 The header also names the object's target, `PDLANG_TARGET_TRIPLE`, and stops a C compile for another architecture with an
 `#error` naming both: an object built without `--target` is a host object, and including its header in a Cortex-M build
@@ -209,7 +233,9 @@ $OUT/tone-dep.o: examples/host-c/tone.pd
 ## A host in C
 
 `examples/host-c/` holds a small program (`main.c`) that plays `tone.pd`. `build.sh` compiles the patch with the commands of the
-previous section and links the program for a target. It writes everything under the directory you give it.
+previous section and links the program for a target, as C and as C++, each with `-Wall -Werror` and
+`-I <repo>/include`; it also compiles `abi_check.c`, which defines every host function `pdlang.h` declares, in both
+languages. It writes everything under the directory you give it.
 
 ```sh gate
 bash examples/host-c/build.sh native "$OUT"
@@ -303,8 +329,8 @@ pdlang -c --ext-path=externals/descriptors -emit-header patch.pd -o patch.o   # 
 (`<outdir>/classes.txt` has one line per class; the script exits 1 and names the first error of a class that does not compile
 for the target, and leaves it out), and runs in the build container: `ci/container.sh run sh externals/build.sh native out`.
 The header of a patch with externals has a comment block that names each class and its setup symbol and says which library
-to link, and declares the `pdlang_ext_*` entry points and setup functions the object imports; a patch without externals gets
-the header it always did.
+to link, and declares the `pdlang_ext_*` entry points and setup functions the object imports (they stay out of `pdlang.h`:
+only a patch with externals links that library); a patch without externals gets no such block.
 
 Link the library after the object, with your host as in the previous section. The patch is compiled for the same target:
 
@@ -312,19 +338,22 @@ Link the library after the object, with your host as in the previous section. Th
 # native: compile for the baseline x86-64 if the render must match wasm32 bit for bit (a CPU with fused multiply-add
 # rounds the patch's own code differently)
 pdlang -c -march=x86-64 patch.pd -o patch.o
-cc -O2 -o host main.c patch.o <outdir>/libpdlang_ext.a -lm
+cc -O2 -I include -o host main.c patch.o <outdir>/libpdlang_ext.a -lm
 
 # wasm32: -lsetjmp, because the shim leaves a refused allocation by longjmp; the engine must run the exception-handling
 # proposal (wasmtime 50 does, with no option; the library is built for its new form, docs/TOOLCHAIN.md)
 pdlang -c --target=wasm32 patch.pd -o patch.o
-$WASI_SDK/bin/clang --target=wasm32-wasip1 --sysroot=$WASI_SDK/share/wasi-sysroot -O2 -o host.wasm main.c patch.o \
+$WASI_SDK/bin/clang --target=wasm32-wasip1 --sysroot=$WASI_SDK/share/wasi-sysroot -O2 -I include -o host.wasm main.c patch.o \
     <outdir>/libpdlang_ext.a -lsetjmp
 
 # thumbv7em: the OWL's device flags; the library needs newlib's libm, and -Wl,--gc-sections drops what the patch does not use
 pdlang -c --target=thumbv7em-none-eabihf -fmath=host -fprecision=single patch.pd -o patch.o
 arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs -O2 -Wl,--gc-sections \
-    -o host.elf main.c patch.o <outdir>/libpdlang_ext.a -lm
+    -I include -o host.elf main.c patch.o <outdir>/libpdlang_ext.a -lm
 ```
+
+Each host compile passes `-I include` (the repository's `include/`, where `pdlang.h` is) and finds `patch.h` beside
+`main.c`; the header's comment block names the classes and the library.
 
 `ci/run.sh extlib` builds and runs exactly these (with the project's test host in place of `main.c`) on `lrshift~` and
 `choice` patches (`harness/testdata/extlib-cycle258`), and `ci/run.sh cyclone-ext` on the pdlang-cyclone repository's `avg~`
@@ -385,7 +414,7 @@ and before `libpdlang_ext.a` (which holds the shim):
 
 ```sh
 cc -O2 -DPD -I externals/include -c 'externals/src/pd/loop~.c' -o loop.o
-cc -O2 -o host main.c patch.o loop.o <outdir>/libpdlang_ext.a -lm
+cc -O2 -I include -o host main.c patch.o loop.o <outdir>/libpdlang_ext.a -lm
 ```
 
 The folders are searched in order, before the built-in descriptors; a descriptor for a built-in class replaces it with an
@@ -403,7 +432,7 @@ PDLANG=<pdlang> O=<dir>` builds the classes alone; `sh externals/build.sh <targe
 links the library before the shim:
 
 ```sh
-cc -O2 -o host main.c patch.o <dir>/lib/native/libpdlang_cyclone.a <shimdir>/libpdlang_shim.a -lm
+cc -O2 -I include -o host main.c patch.o <dir>/lib/native/libpdlang_cyclone.a <shimdir>/libpdlang_shim.a -lm
 ```
 
 ## Maths from the host (`-fmath=host`)
@@ -417,7 +446,8 @@ calls functions of the host instead, so a device can use its own kernels: OWL's 
   `float pdlang_<name>f(float)` and the double one `double pdlang_<name>(double)` (`pow` and `atan2` take two arguments);
   each has the libm function's signature and meaning. hvcc mode computes in float (`pdlang_expf`, ...); `libpd` / `pdlang`
   mode also call double ones where vanilla Pd computes in double (`mtof~`, `ftom~`, `dbtorms~`, the control maths:
-  `pdlang_exp`, `pdlang_log`, `pdlang_pow`, ...). `-emit-header` declares every one the object calls, after the hooks.
+  `pdlang_exp`, `pdlang_log`, `pdlang_pow`, ...). `pdlang.h` declares them all; the object's header (`-emit-header`)
+  lists every one the object calls, after the hooks.
 * **What stays inline.** sqrt, fabs, floor, ceil, trunc, round, rint, nearbyint, copysign, fma, fmod and min / max: they
   are exact, so there is nothing for a host to do better.
 * **What the object assumes.** Each import is declared `nounwind willreturn nofree nosync memory(inaccessiblemem: read)`:
@@ -432,21 +462,27 @@ calls functions of the host instead, so a device can use its own kernels: OWL's 
 * Every mode and target accepts the flag. The OWL build uses it with the OWL wrapper's map ("Compiling for the OWL"
   above; [DESIGN-owl-mode.md](DESIGN-owl-mode.md) "Maths on the device").
 
-For example, the signal maths objects of a test probe in hvcc mode need two imports; the header lists them and the libm
-map compiles as plain C:
+For example, the signal maths objects of a test probe in hvcc mode need two imports; the header lists them, `pdlang.h`
+declares them (with every other import, float and double), and the libm map compiles as plain C, each definition
+checked against `pdlang.h`'s prototype:
 
 ```sh gate
 pdlang -c -fcompat=hvcc -fmath=host -emit-header harness/testdata/hostmath/phm_acoustic.pd -o "$OUT/acoustic.o"
-grep 'pdlang_.*(float' "$OUT/acoustic.h"
-cc -O2 -c -o "$OUT/hostmath_libm.o" examples/host-c/hostmath_libm.c
+grep -A3 'the host must define these maths functions' "$OUT/acoustic.h"
+grep -E '^float pdlang_(exp|log)f\(' include/pdlang.h
+cc -O2 -Wall -Werror -c -o "$OUT/hostmath_libm.o" examples/host-c/hostmath_libm.c
 ```
 
 ```text gate-expect
+/* -fmath=host: the host must define these maths functions of pdlang.h: the object calls them.
+ *   pdlang_expf
+ *   pdlang_logf
+ */
 float pdlang_expf(float);
 float pdlang_logf(float);
 ```
 
-Link the host program with both objects and `-lm`: `cc -o host main.c acoustic.o hostmath_libm.o -lm`.
+Link the host program with both objects and `-lm`: `cc -I include -o host main.c acoustic.o hostmath_libm.o -lm`.
 
 ## The ABI from the host's side
 

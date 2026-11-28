@@ -2536,7 +2536,8 @@ extlib_run () {  # $1 = pdlang binary
   "$bin" -c -emit-header -fcompat=pdlang -march=x86-64 "--ext-path=$EXT_CORE_DESCRIPTORS" "$p" -o "$w/ext_nat.o" \
     || fail "extlib: the native -emit-header failed"
   printf '#include "%s"\nint main(void) { return 0; }\n' "$w/ext_nat.h" > "$w/hdr.c"
-  gcc -fsyntax-only -Wall -Werror "$w/hdr.c" || fail "extlib: the header of the lrshift~ patch is not C"
+  gcc -fsyntax-only -Wall -Werror -I "$ROOT/include" "$w/hdr.c" || fail "extlib: the header of the lrshift~ patch is not C"
+  g++ -fsyntax-only -Wall -Werror -I "$ROOT/include" -x c++ "$w/hdr.c" || fail "extlib: the header of the lrshift~ patch is not C++"
   echo "extlib wall time: $(( $(date +%s) - t0 )) s"
   echo "extlib: PASS ($nprobe patches equal bit for bit native vs wasm32 under wasmtime; the library builds for native, wasm32 and arm; the arm library has no stdio, heap or syscall reference and its shim state is $s_size bytes; the built-in classes fit the arm pools (ext_pool_check.sh); the shim's formatter equals vsnprintf; the lrshift~ patch links for thumbv7em; -emit-header names the externals)"
 }
