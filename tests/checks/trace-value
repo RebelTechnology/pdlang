@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+"""trace-value <row> <out> <golden> <tol>: as trace (same lines, order and time; a NaN atom equals any NaN atom),
+except that two number atoms are equal when they differ by at most <tol> of the larger magnitude (relative; an integer
+and a float spelling of one value are equal). For a print whose value is a libm result one binary32 ulp from Pd's
+(Pd's vector loop calls glibc's libmvec, pdlang the scalar libm): Pd prints 6 significant digits (%g), so one ulp
+(about 1.2e-7 relative) can move the last printed digit by one, a step of at most 1e-5 of the value. A word, a
+print label or the spacing still compares as text (_dsp.same_value)."""
+import _dsp
+name, row, (out, gold), (tol,) = _dsp.args(2, 1)
+t = _dsp.num(tol)
+a, g = _dsp.trace(out), _dsp.trace(gold)
+for i, (p, q) in enumerate(zip(a, g)):
+    if p[0] != q[0] or not _dsp.same_value(p[1], q[1], t):
+        _dsp.result(name, row, False, f"line {i + 1}: pdlang {p[0]:.3f} {p[1]!r} / pd {q[0]:.3f} {q[1]!r} (tol {tol})")
+if len(a) != len(g):
+    _dsp.result(name, row, False, f"{len(a)} lines != {len(g)} lines")
+n = sum(p[1] != q[1] for p, q in zip(a, g))
+_dsp.result(name, row, True, f"{len(a)} lines equal, {n} within {tol} by value")
