@@ -1730,6 +1730,46 @@ fn pd_array_spec_on(
             "with a run-time onset or count (a float into inlet 0 or 1: the length of its list then varies)",
         ));
     }
+    // A table a host-loaded `soundfiler read -resize` sizes has its length only at run time: with a creation count
+    // c >= 0 the list has one of the c + 1 lengths 0 ..= c (`QSim::pd_array_get_host_q`); with a negative count (the
+    // rest of the table) its length is the table's, unbounded.
+    if op == PdArrayOp::Get && super::soundfiler::host_resized(patch, &table) {
+        let why = |w: String| {
+            Err(pd_array_refusal(
+                n,
+                &format!(
+                    "over table `{}`, whose length a host-loaded `soundfiler read -resize` sets at load, {}",
+                    table, w
+                ),
+            ))
+        };
+        if count < 0.0 {
+            return why(
+                "with no count or a negative one (the list's length is then the table's run-time length)"
+                    .to_string(),
+            );
+        }
+        let c = pd_cvtt_i32(count).max(0) as usize;
+        if c > PD_ARRAY_RANGE_MAX_LEN {
+            return why(format!(
+                "with a count of {} points (more than the {} pdlang lowers in one list)",
+                c, PD_ARRAY_RANGE_MAX_LEN
+            ));
+        }
+        if pd_cvtt_i32(onset).max(0) as usize + c >= 1 << 24 {
+            return why(format!(
+                "with an onset and count past 2^24 points (onset {}, count {})",
+                onset, c
+            ));
+        }
+        return Ok(PdArraySpec {
+            op,
+            table,
+            onset,
+            count,
+            data,
+        });
+    }
     if op == PdArrayOp::Get {
         let (_, k) = pd_array_range(data.len(), onset, count);
         if k == 0 {

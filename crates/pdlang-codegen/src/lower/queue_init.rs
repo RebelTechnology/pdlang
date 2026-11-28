@@ -51,7 +51,8 @@ pub(super) const HOST_LOAD_FN: &str = "pdlang_host_load";
 /// after every cell is set: the tables (a fixed-size table's points and capacity; a `-resize` table's NULL, the host
 /// allocates), then the result into the read's cells (the return value, frames, rate, header size, channels, bytes
 /// per sample, big-endian flag, each an f32). A `-resize` table whose read returns 0 takes the host's buffer: its
-/// base-pointer word and its length cell (the table's readers load both). A failed read leaves it as it was.
+/// base-pointer word and its length cell (the table's readers load both). A failed read leaves it as it was, except
+/// that a read whose header was read (an empty file, B13) sets its length cells to 1, as Pd's resize to 1 point.
 ///
 /// [`QueuePlan::host_loads`]: pdlang_control::control::QueuePlan::host_loads
 fn build_host_loads<'ctx>(
@@ -214,8 +215,36 @@ fn build_host_loads<'ctx>(
             .build_int_compare(IntPredicate::EQ, ret, i32t.const_zero(), "hl.ok")
             .unwrap();
         let bset = llctx.append_basic_block(func, &format!("hl{}.set", k));
+        let bfail = llctx.append_basic_block(func, &format!("hl{}.fail", k));
+        let bone = llctx.append_basic_block(func, &format!("hl{}.one", k));
         let bend = llctx.append_basic_block(func, &format!("hl{}.end", k));
-        builder.build_conditional_branch(ok, bset, bend).unwrap();
+        builder.build_conditional_branch(ok, bset, bfail).unwrap();
+        // B13: a failed read whose header was read (channels != 0) is an empty file, for which Pd resizes each
+        // table to 1 point (`garray_resize_long` clamps 0 to 1) and keeps its point 0: the length cells become 1,
+        // the points stay where they are. A failed host allocation reads the same here (Pd keeps the old size).
+        builder.position_at_end(bfail);
+        let chp = builder.build_struct_gep(res_ty, res, 3, "hl.chp").unwrap();
+        let ch = builder
+            .build_load(i32t, chp, "hl.ch")
+            .unwrap()
+            .into_int_value();
+        let hdr = builder
+            .build_int_compare(IntPredicate::NE, ch, i32t.const_zero(), "hl.hdr")
+            .unwrap();
+        builder.build_conditional_branch(hdr, bone, bend).unwrap();
+        builder.position_at_end(bone);
+        for t in &h.read.tables {
+            let key = pdlang_control::control::pd_mtab_len_key(t);
+            let (_, lc, _) = q
+                .mtabs
+                .iter()
+                .find(|(n, _, _)| *n == key)
+                .expect("a -resize table's length cell");
+            builder
+                .build_store(cell_ptr(*lc, "hl.len1"), f32t.const_float(1.0))
+                .unwrap();
+        }
+        builder.build_unconditional_branch(bend).unwrap();
         builder.position_at_end(bset);
         for (i, (m, _, _)) in slots.iter().enumerate() {
             let m = m.expect("a -resize table is a block of its own");

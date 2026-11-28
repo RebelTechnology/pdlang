@@ -25,6 +25,10 @@ use std::path::{Path, PathBuf};
 #[path = "soundfiler_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "sfhost_get_tests.rs"]
+mod sfhost_get_tests;
+
 /// The class an embedded `soundfiler` becomes (a name no patch can create: Pd's class names never start with `__`
 /// in a box this compile reads, and the lowering's own synthetic classes use the same prefix).
 pub const SF_EMBEDDED: &str = "__soundfiler_embedded";
@@ -224,6 +228,17 @@ impl HostRead {
         }
         Some(out)
     }
+}
+
+/// Is table `name` one that a host-loaded `-resize` read of `patch` sizes (its length a run-time value the host sets
+/// in `pdlang_init`, held in a length cell)?
+pub(crate) fn host_resized(patch: &Patch, name: &str) -> bool {
+    patch.nodes.iter().any(|x| {
+        HostRead::of(x).is_some_and(|rs| {
+            rs.iter()
+                .any(|r| r.resize && r.tables.iter().any(|t| t == name))
+        })
+    })
 }
 
 // ---- the load cascade model ------------------------------------------------------------------------------------

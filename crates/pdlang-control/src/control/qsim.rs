@@ -4863,12 +4863,7 @@ impl<'a> QSim<'a> {
 
     /// Is table `name` one that a host-loaded `-resize` read sizes (its length a run-time value, in a length cell)?
     fn host_resized(&self, name: &str) -> bool {
-        self.p.nodes.iter().any(|x| {
-            super::soundfiler::HostRead::of(x).is_some_and(|rs| {
-                rs.iter()
-                    .any(|r| r.resize && r.tables.iter().any(|t| t == name))
-            })
-        })
+        super::soundfiler::host_resized(self.p, name)
     }
 
     /// Cycle 158 (w1-mtab, B88): the cells of run-time-written table `name` (first cell, points), given its Pd
@@ -4881,8 +4876,8 @@ impl<'a> QSim<'a> {
                 n,
                 &format!(
                     "a control reader or writer of table `{}`, whose length and points a host-loaded `soundfiler read \
-                     -resize` sets at load, is not built (`array size` and the signal readers `tabread~` / \
-                     `tabread4~` are)",
+                     -resize` sets at load, is not built (`array size`, `array get` with a creation onset and count \
+                     and the signal readers `tabread~` / `tabread4~` are)",
                     name
                 ),
             ));
@@ -5497,6 +5492,12 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
+        if spec.op == PdArrayOp::Get && self.host_resized(&spec.table) {
+            if odyn || cdyn {
+                return Err(cerr(n, "a run-time `array get` range (internal)"));
+            }
+            return self.pd_array_get_host_q(node, n, spec, out, depth);
+        }
         let (base, len32) = self.mtab(n, &spec.table)?;
         let len = len32 as usize;
         if spec.op == PdArrayOp::Get {
@@ -5559,6 +5560,57 @@ impl<'a> QSim<'a> {
             self.emit(node, outlet, &[QAtom::F(v)], out, depth)?;
         }
         Ok(())
+    }
+
+    /// `array get` with a creation onset and a count `c >= 0` (`pd_array_spec` checked both) over table
+    /// `spec.table`, whose length `L` a host-loaded `soundfiler read -resize` sets at load (its length cell; the
+    /// points are the host's buffer, the table's block). Pd's range (`array_rangeop_getrange`, x_array.c:553-590,
+    /// onset `o` clamped at 0 and at `L`) holds `min(c, max(0, L - o))` points: one of the `c + 1` lengths `0 ..= c`.
+    /// The list is generated once per length, each under a branch on the length cell: `c` points when `L >= o + c`,
+    /// else `j` points when `L == o + j` (`j` from `c - 1` down to 1), else the empty list (a bang, as `outlet_list`
+    /// of no atom reaches a box). In the branch of `j` points the table holds at least `o + j`, so every point read
+    /// is inside the buffer; each branch reads its points before it emits.
+    fn pd_array_get_host_q(
+        &mut self,
+        node: usize,
+        n: &'a Node,
+        spec: &PdArraySpec,
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let (base, _) = self.mtab_cells(n, &spec.table)?;
+        let lc = self.mtab_lc[&spec.table];
+        let o = pd_cvtt_i32(spec.onset).max(0) as usize;
+        let c = pd_cvtt_i32(spec.count).max(0) as usize;
+        let mut tail = Vec::new();
+        self.emit(node, 0, &[QAtom::Bang], &mut tail, depth)?;
+        if c == 0 {
+            out.extend(tail);
+            return Ok(());
+        }
+        let lv = self.let_(out, QE::Load(lc))?;
+        let get = |s: &mut Self, j: usize| -> Result<Vec<QStmt>, String> {
+            let mut b = Vec::new();
+            let mut atoms = Vec::with_capacity(j);
+            for i in o..o + j {
+                let v = s.let_(&mut b, QE::CellAt(base, (o + j) as u32, QV::K(i as f32)))?;
+                atoms.push(QAtom::F(v));
+            }
+            s.emit(node, 0, &atoms, &mut b, depth)?;
+            Ok(b)
+        };
+        for j in 1..c {
+            let b = get(self, j)?;
+            self.nstmt += 1;
+            tail = vec![QStmt::If(
+                QCond::BitsEq(lv.clone(), ((o + j) as f32).to_bits()),
+                b,
+                tail,
+            )];
+        }
+        let full = get(self, c)?;
+        let short = self.let_(out, QE::Bin(BinOp::Lt, lv, QV::K((o + c) as f32)))?;
+        self.push(out, QStmt::If(QCond::NonZero(short), tail, full))
     }
 
     /// Cycle 159 (w1-mtabrange): the range `array_rangeop_getrange` (x_array.c:553-593) selects over a table of `len`
