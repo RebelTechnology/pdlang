@@ -3173,6 +3173,47 @@ fn resolve_receive_delay(
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, String> {
+    // A `receive~` of a reblocked canvas whose `send~` is in the same region (pd modes; `unit/region.rs`
+    // `region_receive`): Pd's `send~` stores the canvas's block, flushed as `tabsend~` stores it, and the `receive~`
+    // copies it whole, so the pair is a `tabreceive~` of an `N`-point table its `send~` writes: the sender's input of
+    // the same sample when the sender runs first, the ring of the previous run of the canvas otherwise.
+    if patch.compat.follows_pd() && matches!(src.name.as_str(), "r~" | "receive~") {
+        if let Some((s, first)) = super::unit::region::region_receive(patch, src)? {
+            let n = tabsig::tabrecv_block(patch, src).map_err(|b| {
+                format!(
+                    "{} (node {}): the block length of its canvas is not known (`{}`, node {})",
+                    src.name, src.index, b.name, b.index
+                )
+            })?;
+            let sender = patch
+                .node(s)
+                .ok_or_else(|| format!("`send~` (node {}) is missing", s))?;
+            let feed = if first {
+                TabFeed::Direct(Box::new(resolve_tabsend_input(
+                    patch,
+                    sender,
+                    oscs_order,
+                    lops_order,
+                    noises_order,
+                    srp,
+                )?))
+            } else {
+                TabFeed::Ring
+            };
+            return Ok(Signal::TabRecv(
+                src.index,
+                Box::new(tabsig::TabSig {
+                    interp: false,
+                    name: String::new(),
+                    data: vec![0.0f32; n].into(),
+                    slot: None,
+                    alts: Vec::new(),
+                }),
+                feed,
+                n,
+            ));
+        }
+    }
     match src.name.as_str() {
         "r~" | "receive~" | "catch~" => {
             // Signal receive (cycle 23, D47): resolved per the hvcc-derived
