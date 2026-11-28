@@ -175,6 +175,13 @@ fn block_loop_kind(cl: &CtlRt<'_>) -> Option<BlkKind> {
     }
 }
 
+/// A pd-mode `tabwrite~` the block loop steps by runs (one phase, its own slot): its command applies in the run
+/// header, its writes stage at the run's place in the tick and commit at the run end. A writer a `set` re-targets
+/// (`TabW::alts`) keeps its per-sample command and counter (`tabw_sample_sel`).
+fn tabw_run(tw: &super::eval::TabW) -> bool {
+    tw.hv.is_none() && tw.alts.is_empty()
+}
+
 /// A cut tick's vector (a unit buffer or a tap): the float at the sample's place `i` in the tick.
 fn seg_vec_load<'ctx>(
     builder: &Builder<'ctx>,
@@ -362,6 +369,9 @@ pub(super) fn emit_block_loop<'ctx>(
     // line (`cl.lines`, `None` for a line that is not pd-mode), computed once per run (`emit_pd_line_biginc`).
     let mut h_qln: Vec<FloatValue<'ctx>> = Vec::new();
     let mut h_kln: Vec<Option<FloatValue<'ctx>>> = Vec::new();
+    // The block loop's run: its place in the tick at its first sample and its end (`blk.low`, `blk.jend.v`).
+    let mut blk_low: Option<IntValue<'ctx>> = None;
+    let mut blk_jend: Option<IntValue<'ctx>> = None;
     if let (Some(b), Some(cl), Some(js)) = (blk_b, ctl, jend_slot) {
         let bhdr = ctx.append_basic_block(func, "blk.hdr");
         builder.build_conditional_branch(i_lt, bhdr, iend).unwrap();
@@ -431,6 +441,23 @@ pub(super) fn emit_block_loop<'ctx>(
         }
         builder.build_unconditional_branch(bjoin).unwrap();
         builder.position_at_end(bjoin);
+        // A pd-mode `tabwrite~`'s command, set only by the deliveries above, applies to its phase here, once per run
+        // (the run's samples then read the phase alone: `tabw_run`).
+        if let Some(q) = &cl.queue {
+            for (i, tw) in g.tab_ws.iter().enumerate().filter(|(_, tw)| tabw_run(tw)) {
+                if let Some((_, w)) = q.tabw_words.iter().find(|(n, _)| *n == tw.node) {
+                    let cp = qwc(builder, q.base, *w, &format!("tabw{}_cmd", i));
+                    super::eval::tabsig::tabw_apply(
+                        module,
+                        builder,
+                        lops[tw.slot].ym_ptr,
+                        cp,
+                        &format!("tabw{}", i),
+                    );
+                }
+            }
+        }
+        blk_low = Some(low);
         let ldf = |p: PointerValue<'ctx>, nm: &str| {
             builder.build_load(f32t, p, nm).unwrap().into_float_value()
         };
@@ -512,6 +539,7 @@ pub(super) fn emit_block_loop<'ctx>(
             .unwrap()
             .into_int_value();
         builder.build_store(js, jend).unwrap();
+        blk_jend = Some(jend);
         if tr_on {
             run_pos_end = Some((low, jend));
         }
@@ -1359,6 +1387,7 @@ pub(super) fn emit_block_loop<'ctx>(
         super::eval::tabsig::hv_tabw_sample(
             module,
             builder,
+            func,
             lops[tw.slot].ym_ptr,
             tw.data.len() as u64,
             lops[tw.slot].tabw_pts,
@@ -1845,13 +1874,27 @@ pub(super) fn emit_block_loop<'ctx>(
             &tw.input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt,
             &mut cache,
         );
-        let cmd = ctl.and_then(|cl| cl.queue.as_ref()).and_then(|q| {
-            q.tabw_words
-                .iter()
-                .find(|(n, _)| *n == tw.node)
-                .map(|(_, w)| qwc(builder, q.base, *w, &format!("tabw{}_cmd", i)))
-        });
+        // In the block loop the run header applied the command and the run's place in the tick gives the sample's
+        // (the run never crosses a tick); the run's end commits a tick it ends (`tabw.end` below).
+        let in_run = blk_low.filter(|_| tabw_run(tw));
+        let cmd = ctl
+            .and_then(|cl| cl.queue.as_ref())
+            .filter(|_| in_run.is_none())
+            .and_then(|q| {
+                q.tabw_words
+                    .iter()
+                    .find(|(n, _)| *n == tw.node)
+                    .map(|(_, w)| qwc(builder, q.base, *w, &format!("tabw{}_cmd", i)))
+            });
         if tw.alts.is_empty() {
+            let place = in_run.map(|low| {
+                let d = builder
+                    .build_int_sub(i_cur, i_hdr, &format!("tabw{}_d", i))
+                    .unwrap();
+                builder
+                    .build_int_add(low, d, &format!("tabw{}_k", i))
+                    .unwrap()
+            });
             super::eval::tabsig::tabw_sample(
                 module,
                 builder,
@@ -1862,6 +1905,7 @@ pub(super) fn emit_block_loop<'ctx>(
                 lops[tw.slot].pts_ptr,
                 x,
                 cmd,
+                place,
                 &format!("tabw{}", i),
             );
         } else {
@@ -1927,6 +1971,7 @@ pub(super) fn emit_block_loop<'ctx>(
         super::eval::tabsig::hv_tabw_sample(
             module,
             builder,
+            func,
             lops[tw.slot].ym_ptr,
             tw.data.len() as u64,
             lops[tw.slot].tabw_pts,
@@ -1993,7 +2038,46 @@ pub(super) fn emit_block_loop<'ctx>(
     builder.build_store(i_slot, i_next).unwrap();
     // After a tick run: the run-end block, else the loop check.
     let run_end = run_pos_end.map(|_| ctx.append_basic_block(func, "tr.end"));
-    let after = run_end.unwrap_or(icheck);
+    let mut after = run_end.unwrap_or(icheck);
+    // The block loop's run end: each pd-mode `tabwrite~` the run stepped (`tabw_run`) commits the writes it staged
+    // over a tick when the run ends that tick, then on to the tick-run end or the loop check.
+    let tabw_ends: Vec<(usize, &super::eval::TabW)> = g
+        .tab_ws
+        .iter()
+        .enumerate()
+        .filter(|(_, tw)| blk_low.is_some() && tabw_run(tw))
+        .collect();
+    if let (false, Some(low), Some(jend)) = (tabw_ends.is_empty(), blk_low, blk_jend) {
+        let bt = ctx.append_basic_block(func, "tabw.end");
+        let next = after;
+        after = bt;
+        let cur = builder.get_insert_block().expect("a block");
+        builder.position_at_end(bt);
+        let len = builder.build_int_sub(jend, i_hdr, "tabw.len").unwrap();
+        let pend = builder.build_int_add(low, len, "tabw.pend").unwrap();
+        let tend = builder
+            .build_int_compare(
+                IntPredicate::EQ,
+                pend,
+                i32t.const_int(PD_BLOCK, false),
+                "tabw.tend",
+            )
+            .unwrap();
+        for (i, tw) in tabw_ends {
+            super::eval::tabsig::tabw_commit(
+                module,
+                builder,
+                func,
+                lops[tw.slot].ym_ptr,
+                lops[tw.slot].tabw_pts,
+                lops[tw.slot].pts_ptr,
+                tend,
+                &format!("tabw{}", i),
+            );
+        }
+        builder.build_unconditional_branch(next).unwrap();
+        builder.position_at_end(cur);
+    }
     if let Some(js) = jend_slot {
         // B111 prototype: the inner loop runs to the block's end, then back to the header.
         let jend = builder
@@ -3293,3 +3377,6 @@ mod hdrtick_tests;
 
 #[cfg(test)]
 mod tickrun_tests;
+
+#[cfg(test)]
+mod tabwrun_tests;

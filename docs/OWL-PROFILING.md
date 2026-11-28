@@ -968,6 +968,31 @@ after the changes below (the census before the 2026-11-28 change, in brackets wh
 | no per-sample tick test or counter store in the pd filters | `tick` / `st_tick` of `plc_lop`, `plc_hip`, `plc_bp`, `plc_rpole`, `plc_cpole`, `plc_slop` | - / 0 / 0 each (`tick` 1 each in the pd modes; `st_tick` 0) |
 | no adds / adc sample counter in a per-sample loop | `a_adc` (IR `i64add` of class loop) of every probe | 0 / 0 / 0 (2 in every run-loop probe, 0.25-0.5 in an unrolled loop); the kernels' own i64 arithmetic stays: `plc_vcf` 9 (`i64add` 10, every=n) in the pd modes, `plc_tabplay` 1 (`%tabp0_sum`, every=n) in hvcc mode |
 | no `__aeabi_uldivmod` in a per-sample loop | `a_uldivmod`; `fn_uldivmod` for the whole function | 0 everywhere; `fn_uldivmod` 0 / 0 / 1 (`plc_lop`) |
+| no per-sample command decode or tick counter in tabwrite~ | `select` / `tick` / `st_tick` of `plc_tabwrite` | 0 / 3 / 3 `select`, - / 0 / 0 `tick` and `st_tick` (6 / 6 / 6, 2 and 1 before) |
+
+2026-11-28, `tabwrite~`'s command decode, idle path and tick counter off the sample loop's every-iteration path (no
+value changes; IR only; `eval/tabsig.rs` `hv_tabw_sample`, `hv_tabw_decode`, `tabw_sample`, `tabw_apply`,
+`tabw_commit`, `lower/abi.rs` `tabw_run`, `lower/queue_gen.rs`). hvcc mode: the queue decodes a command where it stores
+it (the value cell then holds the head the command sets: `f >= 0 ? trunc(f) : stopped`, or stopped; the last command of
+a sample wins as before), so a sample tests the pending flag only and loads the head behind it; the write, the step
+and the head store sit behind the `head < n` branch, and a stopped head writes nothing (it wrote the slot's unused
+word before). The pd modes: the block loop's run header applies a pending command to the phase (the run's
+deliveries are the only writes of its cells), a sample stages its write at the run's place in the tick (`blk.low`
+plus the run's sample index, no counter in the slot), and the run end (`tabw.end`) commits the tick's staged writes
+when the run ends the tick (a run never crosses one). A writer a `set` re-targets (`tabw_sample_sel`) and a writer in
+a segment with no block loop (a cut tick's later segment, a timed plan) keep the per-sample decode and counter.
+Per sample, IR/asm (every iteration in brackets), cortex-m7, all six specs alike:
+
+| probe | hvcc | libpd | pdlang |
+|---|---|---|---|
+| `plc_tabwrite` | 51/59 (43/51) -> 49/46 (28/24) | 52/54 (51/52) -> 35/34 (35/34) | 52/54 (51/52) -> 35/34 (35/34) |
+
+hvcc mode's `select` 6 -> 0 and `a_vsel` 5 -> 0; the pd modes' `tick` 2 -> 0, `st_tick` 1 -> 0, `select` 6 -> 3. No
+other default probe's count moved. The OWL Desktop Sampler (`Desktop_Sampler/sampletest.pd`, `--mcpu cortex-m4`):
+hvcc 75/94 (67/87) -> 73/75 (54/58), with `-ffinite-math-only` 75/97 (67/94) -> 73/81 (54/64), pdlang 112/141
+(111/139) -> 94/112 (94/112), libpd 112/142 (111/140) -> 95/112 (95/112); `truncf` per sample 1 -> 0 in every mode
+(hvcc keeps `tabread~`'s `fmaxf` / `fminf`, 1 each), pdlang `tick` 4 -> 2 (the rest is `line~`'s `%qpdln_lo`,
+`%qpdln_at63`) and `st_tick` 1 -> 0. Static counts only: no device figure was taken (D16).
 
 2026-11-28, the sample counter and the pd filters' tick test out of the sample loop (no value changes; IR only;
 `lower/abi.rs` `emit_block_loop`, `eval.rs` `PD_TICK_RUN_KEY`). The sample loop counts in i32 in every mode (the host's
@@ -1026,10 +1051,10 @@ values. `plc_lineramp` (libpd and pdlang, both precisions) goes from 50/53 and 5
 left in the loop. A `line~` in a `block~` region keeps its in-loop division. No other probe's count moved (the
 pd modes' `plc_tabplay` stays 22/27). Static counts only: no device figure was taken (D16).
 
-What is left of 763735ec after both (device specs, the census of 2026-11-28): `tabwrite~`'s tick counter in the pd
-modes (`plc_tabwrite` `st_tick` 1, `tick` 2: `%tabw0_k2 = and i32 %tabw0_k1, 63`, its store, `%tabw0_last = icmp eq
-i32 %tabw0_k, 63`, every=y); hvcc-mode `tabwrite~`'s idle path (`plc_tabwrite` 51/59 (43/51): `%hvtabw0_h1 = select`,
-`%hvtabw0_rec = fcmp olt`, `%hvtabw0_h2 = select`, every=y); hvcc-mode `tabplay~`'s two `fptosi .. to i64`
+What is left of 763735ec after these (device specs, the census after the `tabwrite~` change): hvcc-mode `tabwrite~`'s
+two per-sample tests (`%hvtabw0_pend = fcmp une` of the command flag, `%hvtabw0_rec = fcmp olt` of the head, with
+their two loads, every=y; the head lives in the ctx, so a run with no run header reloads it each sample);
+hvcc-mode `tabplay~`'s two `fptosi .. to i64`
 (`%tabp0_s_i`, `%tabp0_l_i`, `a_f2lz` 2, every=n), which need the queue to deliver the command as integers; the
 pdlang-mode run header's `__aeabi_uldivmod` (`fn_uldivmod` 1-3: `plc_biquad`, `plc_cpole`, `plc_hip`, `plc_lineramp`,
 `plc_lop`, `plc_rpole`, `plc_slop`, `plc_tabplay`, `plc_tabwrite`, `plc_vcf` 1, `plc_env`, `plc_threshold` 2,

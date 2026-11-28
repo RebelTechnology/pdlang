@@ -1197,6 +1197,26 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     let v = self.v(v, loc);
                     b.build_store(qwc(b, self.base, self.lay.cw(*c as usize), "cellp"), v)
                         .unwrap();
+                    // An hvcc-mode `tabwrite~`'s command: its value cell becomes the head the command sets, so the
+                    // sample loop only tests the flag (eval/tabsig.rs `hv_tabw_sample`).
+                    let hv_tabw_val = (!self.q.pd)
+                        .then(|| {
+                            self.q
+                                .tabw_cells
+                                .iter()
+                                .find(|(_, w)| *w + pdlang_control::control::HV_TABW_CMD == *c)
+                        })
+                        .flatten()
+                        .map(|(_, w)| *w + pdlang_control::control::HV_TABW_VAL);
+                    if let Some(vc) = hv_tabw_val {
+                        let vp = qwc(b, self.base, self.lay.cw(vc as usize), "hvtabw_vp");
+                        let val = b
+                            .build_load(f32t, vp, "hvtabw_v")
+                            .unwrap()
+                            .into_float_value();
+                        let h = super::eval::tabsig::hv_tabw_decode(self.module, b, v, val);
+                        b.build_store(vp, h).unwrap();
+                    }
                 }
                 QStmt::StoreAt { base, len, idx, v } => {
                     let v = self.v(v, loc);
