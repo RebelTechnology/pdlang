@@ -3,7 +3,7 @@
 import _dsp
 name, row, (out, gold), (bar,) = _dsp.args(2, 1)
 a, g = _dsp.trace(out), _dsp.trace(gold)
-if [t for _, t in a] != [t for _, t in g]:
+if len(a) != len(g) or not all(_dsp.same_text(p[1], q[1]) for p, q in zip(a, g)):
     _dsp.result(name, row, False, "text differs (see trace-text)")
 worst, at = 0.0, 0
 for i, (p, q) in enumerate(zip(a, g)):

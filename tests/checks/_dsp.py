@@ -5,10 +5,13 @@ Standard library only. A check is a pure function of its files and arguments: no
 Command line of every check:  <check> <row> <output.out> [<golden.out>] [args ...]
 It writes results/<row>.<check> (or, with RESULTS=-, stdout) with one line, "PASS|FAIL <measured> <op> <threshold>[ <detail>]",
 and exits 0 whether the check passed or failed. Exit 2 is a usage error (a suite error).
+
+`python3 _dsp.py --self-test` tests the trace text compare (same_text); the `tests` gate leg runs it.
 """
 import cmath
 import math
 import os
+import re
 import struct
 import sys
 
@@ -78,6 +81,25 @@ def trace(path):
     return lines
 
 
+# A NaN atom as Pd or the host's printf spells it: `nan`, `-nan`, `NaN`, `nan(0x8000)`, `-nan(ind)`.
+_NAN = re.compile(r"[-+]?nan(\([0-9A-Za-z_]*\))?", re.IGNORECASE)
+
+
+def same_text(a, b):
+    """Two print lines' texts are equal: atom for atom (split at each space, so the spacing is compared too) the
+    same text, or both NaN atoms. C1 (GOALS.md): a NaN equals any NaN, whatever its sign or payload. Every other
+    atom is compared as text: `-nan` is not `-inf`, a symbol ending in `-nan` is a symbol."""
+    if a == b:
+        return True
+    x, y = a.split(" "), b.split(" ")
+    return len(x) == len(y) and all(p == q or (_NAN.fullmatch(p) and _NAN.fullmatch(q)) for p, q in zip(x, y))
+
+
+def same_line(p, q):
+    """Two trace lines (ms, text) are equal: the same time and same_text."""
+    return p[0] == q[0] and same_text(p[1], q[1])
+
+
 def energy(x):
     return sum(s * s for s in x)
 
@@ -123,3 +145,35 @@ def spectrum_db(x):
     w = [0.5 - 0.5 * math.cos(2 * math.pi * i / (n - 1)) for i in range(n)]
     f = fft([x[i] * w[i] for i in range(n)])
     return [db(abs(c) ** 2) for c in f[: n // 2 + 1]]
+
+
+def self_test():
+    """The cases of same_text / same_line; True when all pass."""
+    cases = [
+        ("nan == -nan", same_text("o14: -nan", "o14: nan"), True),
+        ("a list of NaNs", same_text("x: nan -nan NaN", "x: -nan nan -nan(ind)"), True),
+        ("NaN payloads", same_text("x: nan(0x8000)", "x: -NAN"), True),
+        ("-nan != -inf", same_text("x: -nan", "x: -inf"), False),
+        ("nan != 0", same_text("x: nan", "x: 0"), False),
+        ("-1 != 1", same_text("x: -1", "x: 1"), False),
+        ("a symbol ending in -nan", same_text("s: x-nan", "s: xnan"), False),
+        ("a symbol ending in -nan is no NaN", same_text("s: x-nan", "s: nan"), False),
+        ("a symbol nan2 is no NaN", same_text("s: nan2", "s: nan"), False),
+        ("a print label is text", same_text("nan: 1", "-nan: 1"), False),
+        ("atom count", same_text("x: nan nan", "x: nan"), False),
+        ("spacing", same_text("x:  nan", "x: nan"), False),
+        ("equal text", same_text("x: 1 2 foo", "x: 1 2 foo"), True),
+        ("same time and NaN", same_line((5.0, "x: -nan"), (5.0, "x: nan")), True),
+        ("another time", same_line((5.0, "x: nan"), (5.001, "x: nan")), False),
+    ]
+    bad = [name for name, got, want in cases if bool(got) != want]
+    for name in bad:
+        print(f"_dsp self-test FAIL: {name}")
+    print(f"_dsp self-test: {len(cases) - len(bad)}/{len(cases)} passed")
+    return not bad
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] != ["--self-test"]:
+        sys.exit("usage: _dsp.py --self-test")
+    sys.exit(0 if self_test() else 1)

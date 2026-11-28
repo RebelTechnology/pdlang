@@ -1,5 +1,6 @@
 # One line per vendored file: path in this tree | upstream path | upstream commit | sha256 | licence. Every file is a verbatim copy.
 # Pd 0.56-5 is pure-data at f009fd8d7b537e209e09898d487fdf1bf547da2b (harness/pd_src.sh).
+# The compliance test suite's vendored test patches (hvcc's, GPL-3.0) have their lines in tests/PROVENANCE.
 externals/include/m_pd.h | src/m_pd.h | f009fd8d | 9c44369dcee604c929757d34765053fd8742a54815dade596c0485d0ea2685f3 | Standard Improved BSD (externals/licenses/PD-LICENSE.txt)
 externals/src/pd/lrshift~.c | extra/lrshift~/lrshift~.c | f009fd8d | 4e654d5537cb3bb94079d73b9119930baec42e55425fa795a9f4d4e00a3c2cb0 | Standard Improved BSD (externals/licenses/PD-LICENSE.txt)
 externals/src/pd/bob~.c | extra/bob~/bob~.c | f009fd8d | c613a6feb27c2961e34a5dfa03ab726eb9295c45c30f0564f933ad43a7ee1c98 | BSD (notice in the file; externals/licenses/PD-LICENSE.txt)
