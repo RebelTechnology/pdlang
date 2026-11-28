@@ -776,6 +776,8 @@ impl FmaPlan {
             Signal::Div(ni, l, r) => Signal::Div(ni, bx(l)?, br(r)?),
             Signal::Max(ni, l, r) => Signal::Max(ni, bx(l)?, br(r)?),
             Signal::Min(ni, l, r) => Signal::Min(ni, bx(l)?, br(r)?),
+            Signal::PdMax(ni, l, r) => Signal::PdMax(ni, bx(l)?, br(r)?),
+            Signal::PdMin(ni, l, r) => Signal::PdMin(ni, bx(l)?, br(r)?),
             Signal::Pow(ni, l, r) => Signal::Pow(ni, bx(l)?, br(r)?),
             Signal::LogBin(ni, l, r, class) => Signal::LogBin(ni, bx(l)?, br(r)?, class),
             Signal::PdPow(ni, l, r) => Signal::PdPow(ni, bx(l)?, br(r)?),

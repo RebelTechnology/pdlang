@@ -689,6 +689,16 @@ fn every_variant() -> Vec<(Signal, usize, Vec<usize>)> {
             51,
             vec![51_001, 51_003],
         ),
+        (
+            Signal::PdMax(52, bs(52_001), sig_r(52_002)),
+            52,
+            vec![52_001, 52_002],
+        ),
+        (
+            Signal::PdMin(53, bs(53_001), BinRight::Scalar(-0.0)),
+            53,
+            vec![53_001],
+        ),
     ]
 }
 

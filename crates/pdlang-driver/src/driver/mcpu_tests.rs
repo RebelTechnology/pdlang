@@ -193,15 +193,21 @@ const MINMAX_WRAP: &str = "#N canvas 0 0 450 300 12;\n#X obj 30 30 osc~ 440;\n\
 
 /// The thumbv7em assembly `pdlang -S -o - -fcompat=hvcc <flags>` writes for [`MINMAX_WRAP`].
 fn arm_asm(tag: &str, flags: &[&str]) -> String {
+    arm_asm_of(tag, "hvcc", MINMAX_WRAP, flags)
+}
+
+/// The thumbv7em assembly `pdlang -S -o - -fcompat=<mode> <flags>` writes for the patch `text`.
+fn arm_asm_of(tag: &str, mode: &str, text: &str, flags: &[&str]) -> String {
     let base = std::env::var_os("SCRATCH_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
     let dir = base.join(format!("pdlang_driver_mcpu_{}_{}", tag, std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let pd = dir.join("pmcpu_minmax.pd");
-    std::fs::write(&pd, MINMAX_WRAP).unwrap();
+    std::fs::write(&pd, text).unwrap();
     let pd = pd.to_string_lossy().to_string();
-    let mut args: Vec<String> = ["-S", "-o", "-", "-fcompat=hvcc", ARM]
+    let compat = format!("-fcompat={}", mode);
+    let mut args: Vec<String> = ["-S", "-o", "-", compat.as_str(), ARM]
         .iter()
         .map(|s| s.to_string())
         .collect();
@@ -233,4 +239,46 @@ fn mcpu_selects_the_cpu_the_code_is_generated_for() {
         assert!(!m4.contains(i), "cortex-m4: a {}\n{}", i, m4);
     }
     assert_eq!(arm_asm("m4x", &["-mcpu=cortex-m4"]), m4);
+}
+
+/// `osc~ -> max~ 0.2 / min~ 0.3` (a scalar right operand) and `max~` / `min~` over two osc~s -> dac~.
+const MINMAX_PD: &str =
+    "#N canvas 0 0 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 130 30 osc~ 330;\n\
+     #X obj 30 60 max~ 0.2;\n#X obj 130 60 min~ 0.3;\n#X obj 230 60 max~;\n#X obj 330 60 min~;\n\
+     #X obj 30 100 dac~;\n#X connect 0 0 2 0;\n#X connect 0 0 3 0;\n#X connect 0 0 4 0;\n\
+     #X connect 1 0 4 1;\n#X connect 1 0 5 0;\n#X connect 0 0 5 1;\n#X connect 2 0 6 0;\n\
+     #X connect 3 0 6 1;\n#X connect 4 0 6 0;\n#X connect 5 0 6 1;\n";
+
+/// The pd modes lower `max~` / `min~` as libpd's compare and select, inline on the M4F (no `fmaxf` / `fminf` call,
+/// which FPv4-SP needs for `llvm.maxnum` / `minnum`); hvcc mode keeps hvcc's `fmaxf` / `fminf`.
+#[test]
+fn pd_mode_minmax_has_no_libm_call_on_the_m4() {
+    for mode in ["libpd", "pdlang"] {
+        let m4 = arm_asm_of(
+            &format!("pd-{}", mode),
+            mode,
+            MINMAX_PD,
+            &["-mcpu=cortex-m4"],
+        );
+        assert!(
+            m4.contains(".cpu\tcortex-m4"),
+            "{}: not an M4 object\n{}",
+            mode,
+            m4
+        );
+        assert!(m4.contains("vcmp"), "{}: no vcmp\n{}", mode, m4);
+        for f in ["fmaxf", "fminf"] {
+            assert!(
+                !m4.contains(f),
+                "{} mode, cortex-m4: a {} call\n{}",
+                mode,
+                f,
+                m4
+            );
+        }
+    }
+    let hv = arm_asm_of("pd-hvcc", "hvcc", MINMAX_PD, &["-mcpu=cortex-m4"]);
+    for f in ["bl\tfmaxf", "bl\tfminf"] {
+        assert!(hv.contains(f), "hvcc mode, cortex-m4: no {}\n{}", f, hv);
+    }
 }
