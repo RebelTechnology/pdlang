@@ -11,7 +11,7 @@ entry:
   %del0_w = alloca i32, align 4
   %delr0_r = alloca i32, align 4
   %b = alloca i64, align 8
-  %i = alloca i64, align 8
+  %i = alloca i32, align 4
   %two32_over_sr = fdiv double f0x41F0000000000000, %1
   %freq_scaled = fmul double 4.400000e+02, %two32_over_sr
   %inc = fptosi double %freq_scaled to i32
@@ -47,7 +47,8 @@ b.check:                                          ; preds = %b.inc, %entry
 
 b.body:                                           ; preds = %b.check
   %block_base = mul i64 %b.cur, %two_bs
-  store i64 0, ptr %i, align 4
+  store i32 0, ptr %i, align 4
+  %bs32 = trunc i64 %bs64 to i32
   br label %i.check
 
 b.inc:                                            ; preds = %i.end
@@ -59,11 +60,12 @@ b.end:                                            ; preds = %b.check
   ret void
 
 i.check:                                          ; preds = %i.inc, %b.body
-  %i.cur = load i64, ptr %i, align 4
-  %i.lt = icmp ult i64 %i.cur, %bs64
+  %i.cur = load i32, ptr %i, align 4
+  %i.lt = icmp ult i32 %i.cur, %bs32
   br i1 %i.lt, label %i.body, label %i.end
 
 i.body:                                           ; preds = %i.check
+  %i.w = zext i32 %i.cur to i64
   %delr0_r.v = load i32, ptr %delr0_r, align 4
   %delr0_p = getelementptr inbounds float, ptr @pdlang_del0_buf, i32 %delr0_r.v
   %delr0_y = load float, ptr %delr0_p, align 4
@@ -96,18 +98,18 @@ i.body:                                           ; preds = %i.check
   %del0_w_next = select i1 %del0_w_wrap, i32 0, i32 %del0_w_nx
   store i32 %del0_w_next, ptr %del0_w, align 4
   %dac_l = fadd float %fma, 0.000000e+00
-  %idx_l = add i64 %block_base, %i.cur
+  %idx_l = add i64 %block_base, %i.w
   %gep = getelementptr float, ptr %0, i64 %idx_l
   store float %dac_l, ptr %gep, align 4
   %idx_r0 = add i64 %block_base, %bs64
-  %idx_r = add i64 %idx_r0, %i.cur
+  %idx_r = add i64 %idx_r0, %i.w
   %gep1 = getelementptr float, ptr %0, i64 %idx_r
   store float 0.000000e+00, ptr %gep1, align 4
   br label %i.inc
 
 i.inc:                                            ; preds = %i.body
-  %i.next = add i64 %i.cur, 1
-  store i64 %i.next, ptr %i, align 4
+  %i.next = add nuw i32 %i.cur, 1
+  store i32 %i.next, ptr %i, align 4
   br label %i.check
 
 i.end:                                            ; preds = %i.check

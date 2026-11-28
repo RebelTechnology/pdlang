@@ -22,7 +22,12 @@ const PDEL: &str = "#N canvas 0 0 900 700 10;\n#X obj 20 20 adc~;\n#X obj 20 50 
                     #X obj 20 80 delread~ dd 10;\n#X obj 20 110 lop~ 500;\n#X obj 20 140 dac~;\n\
                     #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 3 0 4 1;\n";
 
-fn ctx_module<'c>(c: &'c Context, text: &str, mode: CompatMode, max_sr: u32) -> Module<'c> {
+pub(super) fn ctx_module<'c>(
+    c: &'c Context,
+    text: &str,
+    mode: CompatMode,
+    max_sr: u32,
+) -> Module<'c> {
     // The file parser: a table's `#X array` sits in its graph's subcanvas.
     let mut patch = pdlang_front::pdtree::parse_patch_file("t.pd", text).expect("parses");
     patch.compat = mode;
