@@ -189,7 +189,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `array` (`define` `size` `set` `sum` `get` `max` `min` `quantile` `random`) | table declaration, reads and writes | subset | pd only | pd only |
 | `text` (`define` `d` `get` `size` `tolist` `search` `sequence` `set` `insert` `delete`) | text buffer | subset | pd only | pd only |
 | `makefilename` | symbol formatting (finite inputs) | subset | pd only | pd only |
-| `soundfiler` | `soundfiler read` at load, the file embedded at compile time (`--embed-file`, `-fembed-files`) | subset | pd only | pd only |
+| `soundfiler` | `soundfiler read` at load, by the host (`pdlang_host_load`) or embedded (`--embed-file`, `-fembed-files`) | subset | pd only | pd only |
 | `tabhead` | table I/O | none | — | — |
 | `makenote` `stripnote` | MIDI note helpers | subset | trace | trace |
 | `poly` | MIDI voice allocator (hvcc mode: hvcc's libs/pd/poly.pd; libpd / pdlang mode: Pd's, at most 16 voices) | subset | trace | trace |
@@ -589,6 +589,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Run-time queue (libpd / pdlang): `set` into a message box of floats as Pd's message_set, the atoms replaced, no output, sent by a later bang | PASS |
 | Run-time queue (libpd / pdlang): `add*` into a message box; `set` of another shape, or into a box with `$k`, a symbol, `,` `;` or a `send` | refused |
 | `soundfiler read` embedded (libpd / pdlang): Pd's flags, sizes, zeroing, info list, frames and posts at load, bit-exact floats | PASS |
+| `soundfiler read` by the host at load (libpd / pdlang, run-time queue): outlets, fixed tables, `-resize` into `tabread4~` / `array size` | PASS |
+| A control reader (`array get`, `tabread`, ...) of a table a host-loaded `-resize` read sizes; a host `-resize` read on the render ABI | refused |
 | `soundfiler` `write`, `-ascii`, `-raw`, a read after load, a usage error, no such table, CAF / NeXT / 8-bit / 64-bit files | refused |
 
 ## Rollup

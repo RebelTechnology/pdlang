@@ -1250,6 +1250,48 @@ thumbv7em: the firmware).
   other six, MO15: a user `s __hv_midiout @hv_param` was a descriptor entry before). Any other `s <name> @hv_param` is a host
   parameter send (until cycle 58 it kept an earlier refusal; "Host parameters" below).
 
+## Sound files: the `pdlang_host_load` import (libpd / pdlang mode)
+
+```c
+typedef struct { float *data; uint32_t capacity; } pdlang_table_buf;
+typedef struct { uint32_t frames; float sample_rate; int32_t header_size, channels, bytes_per_sample, big_endian; }
+    pdlang_load_result;
+int32_t pdlang_host_load(void *ctx, const char *dir, const char *name, uint32_t skip, uint32_t max_frames,
+                         int32_t ntables, pdlang_table_buf *tables, pdlang_load_result *result);
+```
+
+A load-time `soundfiler read` that is not embedded (`--embed-file`, `-fembed-files`) is made by the host. Only an
+object that holds one imports the hook (every other object is unchanged), the header (`include/pdlang.h`,
+`-emit-header`) declares it and its two structs, and `--symbol-prefix` never prefixes them: the host defines the hook,
+and `ctx` tells coexisting objects apart. docs/DESIGN-soundfiler.md sections 2-4 have the design.
+
+- **When.** Only during `pdlang_init` (and `pdlang_init_blocks`), once per read, in Pd's load order, after the ctx is
+  set and before the load cascade runs: the cascade then sends each soundfiler's info list and frames from the result
+  (Pd's `soundfiler_read` `done:`), whatever the return value. A read after load is refused at compile time.
+- **Arguments.** `dir` is the soundfiler's canvas folder relative to the root patch's (`""` at the root; a
+  soundfiler inside an abstraction is refused for now), `name` the file name after the fold of the load cascade
+  (`[read -resize $1 $2(` with its symbols), `skip` is `-skip` (0 if absent), `max_frames` `-maxsize` (`UINT32_MAX`
+  if absent). `tables[i]` is the `i`-th table the message names.
+- **Tables.** A read without `-resize` passes each table's own block (`data`, `capacity` = its points): the host
+  writes `min(file, capacity)` frames and zeroes the rest. A `-resize` read (or `-maxsize`, or tables of different
+  lengths, Pd's B8) passes `data = NULL`, `capacity = 0`: the host allocates `n = min(file, max_frames)` floats
+  (on wasm in the module's linear memory), writes them and returns `data` and `capacity = n`; it owns the buffer until
+  it releases the ctx. Such a table keeps a base-pointer word and a length cell in the queue block, which start as its
+  declared block and size; on a 0 return they become the host's `data` and `capacity`, and its readers (`array
+  size`, `tabread~`, `tabread4~`) load them once per block. A non-zero return leaves the table as it was. Channel `i`
+  goes to table `i`, extra channels are dropped, tables past the file's channels are zeroed (or allocated).
+- **Result and posts.** The host sets `result` as Pd's outlets would (a failed open: `0 0 0 0 l`, frames 0; B13's
+  empty `-resize` file: the header's info, frames 0) and posts Pd's lines itself: the open / header error (B4, B5),
+  `truncated to n elements` (B3), the short file warning (B12), `resize failed` (B13). It returns 0 if it wrote the
+  tables, non-zero if nothing changed.
+- **The reference host** is `examples/host-c/pdlang_soundfile.c`: `pdlang_sf_decode` decodes WAVE PCM 16 / 24 bit,
+  WAVE float 32 (and `WAVE_FORMAT_EXTENSIBLE`), AIFF 16 / 24 bit and AIFC `NONE` / `sowt` / `fl32` from memory with
+  Pd's arithmetic (the same floats as the compiler's embedding decoder, `driver/soundfile.rs`, unit-tested), and its
+  `pdlang_host_load` reads `$PDLANG_FILE_DIR/<dir><name>`, posts through `pdlang_host_print_str` and allocates with
+  `malloc` (`pdlang_sf_release` frees). `harness/plibpd.py` links it when an object imports the hook, with
+  `PDLANG_FILE_DIR` the row's folder.
+- **Render ABI.** A `-resize` host read is refused there (no blocks); the ctx ABI builds it.
+
 ## Host parameters: `pdlang_param_info`, extern receives and sends (cycle 58, B60 step 3)
 
 ```c
