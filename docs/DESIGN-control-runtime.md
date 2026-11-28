@@ -2869,6 +2869,9 @@ How pdlang lowers it (hvcc mode is unchanged: hvcc has no `array`):
    `Max` / `Min`: from -1e30 / 1e30 and index -1, `better = v > best` (`<`) moves the index to `o + i`, `best = best >
    v ? best : v` (`<`). No fast-math flag (C4). Every pass that matches all `QE` variants handles it: range.rs (`MaxAt`
    / `MinAt` in `-1 .. len - 1`, else any float), t4.rs (path-dependent, as `CellAt`), build_queue.rs (`map_qv`).
+   Over a table a host-loaded `soundfiler read -resize` sizes, whose length is a run-time value (its length cell),
+   `QE::CellRangeL(op, base, n, o, k)` is the same loop with the clamps against the value `n`; `QE::CellAtL` and
+   `QE::Cell4L` are the control `tabread` / `tabread4` there (DESIGN-soundfiler.md section 9, "Step 3b result").
 4. **Outputs.** `sum`: one float. `max` / `min`: both loops run (index and value) before anything is emitted, then
    outlet 1 (the index) and outlet 0 (the value), so a writer downstream of the index outlet cannot change the value
    Pd already computed. `get` (a creation range only): one `QE::CellAt` per point, the list emitted.
