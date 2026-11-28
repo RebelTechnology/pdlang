@@ -28,3 +28,8 @@ sigexpr-test-log10-libpd	snr	ulp-level sample differences vs libpd (not localise
 sigexpr-test-log10-pdlang	snr	ulp-level sample differences vs libpd (not localised), held at 159.69 dB less 0.1	35ea9b65:harness/evidence/exprleg-cycle145/RESULTS.md
 sigexpr-test-sqrt-libpd	snr	ulp-level sample differences vs libpd (not localised), held at 159.55 dB less 0.1	35ea9b65:harness/evidence/exprleg-cycle145/RESULTS.md
 sigexpr-test-sqrt-pdlang	snr	ulp-level sample differences vs libpd (not localised), held at 159.55 dB less 0.1	35ea9b65:harness/evidence/exprleg-cycle145/RESULTS.md
+p148c_default-libpd	trace-except	Pd posts "number of points (100) not a power of 2 plus three" to its console for tabosc4~ over a 100-point table; pdlang posts nothing, the audio matches	src/d_osc.c:523 at f009fd8d
+p148c_default-pdlang	trace-except	Pd posts "number of points (100) not a power of 2 plus three" to its console for tabosc4~ over a 100-point table; pdlang posts nothing, the audio matches	src/d_osc.c:523 at f009fd8d
+p148g_sizes-libpd	trace-except	Pd posts "number of points (3|6) not a power of 2 plus three" to its console for tabosc4~ over a 3- and a 6-point table; pdlang posts nothing, the audio matches	src/d_osc.c:523 at f009fd8d
+p148g_sizes-pdlang	trace-except	Pd posts "number of points (3|6) not a power of 2 plus three" to its console for tabosc4~ over a 3- and a 6-point table; pdlang posts nothing, the audio matches	src/d_osc.c:523 at f009fd8d
+p149g_host-hvcc	snr	hvcc mode's tabwrite~ (hvcc's kernel) writes the table tabplay~ plays, 133.36 dB vs libpd	docs/DESIGN-compat.md (tabplay~)

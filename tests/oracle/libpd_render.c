@@ -1,15 +1,17 @@
 /* tests/oracle/libpd_render.c: renders a patch with vanilla Pd (libpd) for the golden set.
  *
- * Usage: <exe> <patch.pd> <out.f32> <out.trace> <sample rate> <frames>
+ * Usage: <exe> <patch.pd> <out.f32> <out.trace> <sample rate> <frames> [<patch.events>]
  *
  * Same input and output format as tests/host.c: adc~ reads tests/input.h's two channels; the output is
  * stereo float32 interleaved, and one "<ms>\t<text>" line per console line, <ms> being Pd's logical time
- * when the line was posted.
+ * when the line was posted. Host events (tests/events.h): each is sent with libpd_float / libpd_bang
+ * before the tick that starts at its frame; a receive name no object binds fails the render (exit 3).
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "z_libpd.h"
+#include "../events.h"
 #include "../input.h"
 
 #define TICK 64
@@ -38,12 +40,14 @@ static void print_hook(const char *s) {
 }
 
 int main(int argc, char **argv) {
-  if (argc != 6) {
-    fprintf(stderr, "usage: %s <patch.pd> <out.f32> <out.trace> <sample rate> <frames>\n", argv[0]);
+  if (argc != 6 && argc != 7) {
+    fprintf(stderr, "usage: %s <patch.pd> <out.f32> <out.trace> <sample rate> <frames> [<patch.events>]\n", argv[0]);
     return 2;
   }
   int sr = atoi(argv[4]);
   long frames = atol(argv[5]);
+  int nev, next = 0;
+  test_event *ev = test_events_read(argc == 7 ? argv[6] : NULL, &nev);
   g_trace = fopen(argv[3], "w");
   FILE *out = fopen(argv[2], "wb");
   if (!out || !g_trace) { fprintf(stderr, "cannot open output\n"); return 2; }
@@ -67,6 +71,14 @@ int main(int argc, char **argv) {
   if (!patch) { fprintf(stderr, "cannot open %s\n", argv[1]); return 4; }
   float in[TICK * 2], buf[TICK * 2];
   for (long done = 0; done < frames; done += TICK) {
+    for (; next < nev && ev[next].frame <= done; next++) {
+      int rc = ev[next].bang ? libpd_bang(ev[next].name) : libpd_float(ev[next].name, ev[next].value);
+      if (rc != 0) {
+        fprintf(stderr, "libpd_render: no receive named '%s' in the patch (event %d, frame %ld)\n", ev[next].name,
+                next + 1, ev[next].frame);
+        return 3;
+      }
+    }
     for (int i = 0; i < TICK; i++) { /* interleaved, as the output */
       in[2 * i] = test_input(done + i, 0);
       in[2 * i + 1] = test_input(done + i, 1);
@@ -78,6 +90,7 @@ int main(int argc, char **argv) {
   libpd_closefile(patch);
   fclose(out);
   fclose(g_trace);
+  free(ev);
   if (g_errors) { fprintf(stderr, "%d objects could not be created\n", g_errors); return 5; }
   return 0;
 }

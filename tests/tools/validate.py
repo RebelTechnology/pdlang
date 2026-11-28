@@ -7,7 +7,9 @@ Fails (exit 1) when
 - a check line names a script that is not in tests/checks/;
 - a check below exact (anything but `exact` and `trace`) has no line in deviations.tsv;
 - a line of deviations.tsv matches no check line (stale), or is malformed;
-- a line of tests/PROVENANCE is malformed, or its file is missing or has another sha256.
+- a line of tests/PROVENANCE is malformed, or its file is missing or has another sha256;
+- a tests/patches/<patch>.events file has no patch beside it, is empty, or has a line not in the form of
+  tests/events.h.
 """
 import hashlib
 import os
@@ -70,8 +72,41 @@ for n, line in enumerate(open(prov) if os.path.isfile(prov) else [], 1):
         errors.append(f"{prov}:{n}: {f[0]}: sha256 differs (a vendored patch is a verbatim copy)")
     nprov += 1
 
+# tests/patches/<patch>.events (tests/events.h): beside its patch, one event per line, `<frame> float <receive>
+# <value>` or `<frame> bang <receive>`, the frame a multiple of 64, the lines in order of frame.
+patches = os.path.join(os.path.dirname(os.path.abspath(dev_tsv)), "patches")
+nevents = 0
+for name in sorted(os.listdir(patches)) if os.path.isdir(patches) else []:
+    if not name.endswith(".events"):
+        continue
+    path = os.path.join(patches, name)
+    nevents += 1
+    if not os.path.isfile(path[: -len(".events")] + ".pd"):
+        errors.append(f"{path}: no patch {name[: -len('.events')]}.pd beside it")
+    last = 0
+    for n, line in enumerate(open(path), 1):
+        f = line.split()
+        ok = len(f) in (3, 4) and f[0].isdigit() and int(f[0]) % 64 == 0 and int(f[0]) >= last
+        if ok and f[1] == "bang":
+            ok = len(f) == 3
+        elif ok and f[1] == "float":
+            try:
+                ok = len(f) == 4 and float(f[3]) == float(f[3])
+            except ValueError:
+                ok = False
+        else:
+            ok = False
+        if not ok:
+            errors.append(f"{path}:{n}: not '<frame> float <receive> <value>' or '<frame> bang <receive>', the frame a "
+                          f"multiple of 64 and not before the line above: {line.rstrip()!r}")
+            continue
+        last = int(f[0])
+    if last == 0 and os.path.getsize(path) == 0:
+        errors.append(f"{path}: empty (a patch without host events has no .events file)")
+
 for e in errors:
     print("validate:", e)
 nchecks = sum(len(c) for _, _, c in rows)
-print(f"validate: {len(rows)} rows, {nchecks} checks, {len(devs)} deviations, {nprov} vendored patches, {len(errors)} errors")
+print(f"validate: {len(rows)} rows, {nchecks} checks, {len(devs)} deviations, {nprov} vendored patches, "
+      f"{nevents} event files, {len(errors)} errors")
 sys.exit(1 if errors else 0)

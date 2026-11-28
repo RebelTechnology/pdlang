@@ -48,7 +48,7 @@ uid:gid with `HOME` in scratch, so nothing becomes root-owned. Passed into the c
 to `PDLANG_REFCACHE_STATS` and prints one per-kind summary line at exit: a path you set (inside the mounts) is
 used and left in place for `harness/refcache.py summary <file>`; unset, a temporary file in scratch is used and
 removed. Other knobs `ci/run.sh` reads (`BENCH_ARGS`, the probe-dir
-overrides `TABSIG_PD_PROBES`, `VANOBJ_PD_PROBES`, `TABSIG_HV_ROWS`, ...) take effect only when set
+overrides `VANOBJ_PD_PROBES`, `TABSIG_HV_ROWS`, ...) take effect only when set
 inside the container (`ci/container.sh run bash -c '... bash ci/run.sh <tier>'`).
 
 The central `.git` is not mounted, so `git` does not work inside the container from a linked
@@ -94,7 +94,7 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 | `fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']` | The FascinationMachine vs libpd leg, per mode. The options are for testing the gate only. | yes | ~8 s per mode |
 | `ctlvec-pdlang`, `cyclone`, `ctlexpr`, `sigexpr` `[control_vectors.py args]` | The control-vector legs (below). | yes | ~26 s (`cyclone`) |
 | `tests` | The compliance test suite (`tests/README.md`): `make -C tests validate check` with the debug `pdlang`, the build in `$SCRATCH_DIR/pdlang_tests/` (fresh each run, its log `pdlang_tests.log`) and the goldens in `$SCRATCH_DIR/pdlang_tests_golden/` (kept). Fails on a validate error, a FAIL or a missing result. Leg of `full`. | yes | ~2 s warm (debug build) |
-| `tabsig-pd`, `tabsig-hv`, `vanobj-pd` | The table / vanilla-object legs. | yes | |
+| `tabsig-hv`, `vanobj-pd` | The table / vanilla-object legs. | yes | |
 | `blockunit-pd` | The block-unit leg (`fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`) vs libpd, >= 120 dB and the held dB. | yes | ~5 s warm (debug build) |
 | `extsig` | The signal-external leg (Pd's extra/ classes the compiler embeds, through the shim) vs the shim-hosted run of the same C, >= 120 dB (expected inf). | yes | ~7 s warm (debug build) |
 | `externals-pd` | `lrshift~` (`p251`), `bob~` (`p252`), `choice` (`p259`) vs libpd running the real external, >= 90 dB and the held dB (expected inf); then its `extpath` sub-leg, Pd's `loop~` (`p301`) compiled from a descriptor loaded with `--ext-path`, the same bars. | yes | not timed here (40 + 12 rows) |
@@ -151,7 +151,7 @@ In order, each leg failing the tier:
 9. For each mode of `PDREF_GATE_MODES` (`libpd pdlang`): `pdcheck --compat <mode>`, the pdref gate,
    the plibpd gate and the fmpd gate (see [Compatibility modes](#compatibility-modes)).
 10. `ctlvec-pdlang`, `cyclone`, `ctlexpr`, `sigexpr`, `tests`,
-    `tabsig-pd`, `tabsig-hv`, `vanobj-pd`, `blockunit-pd`, `extsig`, `externals-pd`, `extlib`, `midivec`, `paramvec`, `fm-gate`,
+    `tabsig-hv`, `vanobj-pd`, `blockunit-pd`, `extsig`, `externals-pd`, `extlib`, `midivec`, `paramvec`, `fm-gate`,
     `plib-gate`, `forms-gate`, `vanilla-inv`, `hvcc-scope` (below).
 
 ### Legs vs hvcc
@@ -204,16 +204,13 @@ In order, each leg failing the tier:
   unlisted row more than 0.1 dB below its baseline (a row that stays ≥ 90 dB is held) or below
   90 dB, a listed row below 80 dB, an error, a missing row or a row not in the baseline.
 - **tests**: the compliance test suite, `make -C tests validate check` (`tests/README.md`). Its rows
-  (`tests/cases/*.mk`) hold `expr~`, `fexpr~` and control `expr` in libpd and pdlang mode (`cases/sigexpr.mk`,
-  `cases/fexpr.mk`, `cases/ctlexpr.mk`: audio bit-identical to libpd, print traces identical with a NaN equal to
-  any NaN, each row below that, e.g. a Pd console post or a libmvec ulp, listed in `tests/deviations.tsv`), with
-  `adc~` fed the same deterministic input on both sides (`tests/input.h`).
-- **tabsig-pd**: the table signal objects (`tabread~`, `tabread4~`, `tabwrite~`, `tabosc4~`,
-  `tabplay~`) on the probe dirs listed in `ci/run.sh`, each with a minimum row count: every row
-  audible and `inf` dB vs libpd; the p150-p153 rows' traces line-exact too. hvcc mode lowers `tabplay~` as Pd's
-  class (a vanilla row of `docs/DESIGN-compat.md`), so the p149 / p150 rows also run in hvcc mode, 12 of the 18
-  (the six in `TABPLAY_HV_SKIP` are left out: none is a `tabplay~` cause): audible and at least 90 dB vs libpd, the
-  five p150 traces line-exact.
+  (`tests/cases/*.mk`) hold `expr~`, `fexpr~`, control `expr` and the table signal objects (`tabread~`,
+  `tabread4~`, `tabwrite~`, `tabosc4~`, `tabplay~`) in libpd and pdlang mode (`cases/sigexpr.mk`,
+  `cases/fexpr.mk`, `cases/ctlexpr.mk`, `cases/tabsig.mk`: audio bit-identical to libpd, print traces identical
+  with a NaN equal to any NaN, each row below that, e.g. a Pd console post or a libmvec ulp, listed in
+  `tests/deviations.tsv`), with `adc~` fed the same deterministic input on both sides (`tests/input.h`) and a
+  patch's host events from its `tests/patches/<patch>.events`. The `tabsig-pd` leg moved there
+  (`tests/cases/tabsig.mk`, also the 12 `tabplay~` rows hvcc mode runs against libpd).
 - **vanobj-pd**: vanilla objects (`value`, `switch~`, the `array` subcommands, tables written at run
   time, `set` re-targeting, `bang~`, `vsnapshot~`, `print~` in the `p260` rows: its nine console lines
   per armed tick, line-exact with libpd's, and a table class inside a plain signal sub-patch in the `p286` rows:

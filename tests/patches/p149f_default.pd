@@ -1,0 +1,16 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 loadbang;
+#X obj 20 40 metro 7;
+#X obj 20 160 osc~ 1234;
+#X obj 20 230 tabwrite~ p149f;
+#X obj 300 20 table p149f;
+#X obj 400 40 metro 5;
+#X obj 400 170 dac~;
+#X obj 400 130 tabplay~ p149f;
+#X connect 0 0 1 0;
+#X connect 1 0 3 0;
+#X connect 2 0 3 0;
+#X connect 0 0 5 0;
+#X connect 5 0 7 0;
+#X connect 7 0 6 0;
+#X connect 7 0 6 1;

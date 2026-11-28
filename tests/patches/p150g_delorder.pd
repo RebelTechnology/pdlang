@@ -1,0 +1,17 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 loadbang;
+#X msg 20 50 733.7;
+#X obj 20 90 tabosc4~ p150g;
+#X obj 20 130 delwrite~ p150g_d 100;
+#X obj 200 130 delread~ p150g_d 0;
+#X obj 200 170 dac~;
+#N canvas 0 50 450 250 (subpatch) 0;
+#X array p150g 19 float 3;
+#A 0 0.1 0.9 -0.3 0.7 -0.8 0.2 0.6 -0.5 0.4 -0.9 0.3 0.8 -0.2 0.5 -0.7 0.1 0.9 -0.3 0.7;
+#X coords 0 1 19 -1 200 140 1 0 0;
+#X restore 20 400 graph;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 2 0 3 0;
+#X connect 4 0 5 0;
+#X connect 4 0 5 1;
