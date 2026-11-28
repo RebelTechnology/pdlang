@@ -131,7 +131,7 @@ run () {
   # PDLANG_REFCACHE_DIR, PDLANG_CYCLONE_SRC) has its own mount point above and is not listed here. The probe dirs of the timed, ctlvec
   # and sigexpr-pd legs are assigned without an override in `ci/run.sh`, so they are not listed.
   for v in CARGO_TARGET_DIR BENCH_WARMUP BENCH_REPS BENCH_ARGS PDLANG_CTX_PARTITION PDLANG_REFCACHE_STATS \
-           SIGEXPR_PD_AUDIO CTLEXPR_PD_AUDIO \
+           SIGEXPR_PD_AUDIO \
            TABSIG_PD_PROBES TABWRITE_PD_PROBES TABOSC_PD_PROBES TABPLAY_PD_PROBES TABPLAYDONE_PD_PROBES \
            TABOSCPHASE_PD_PROBES TABOSCWRITTEN_PD_PROBES TABOSCMARK_PD_PROBES TABSIG_HV_ROWS \
            VANOBJ_PD_PROBES \

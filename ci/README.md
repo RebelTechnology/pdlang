@@ -213,7 +213,7 @@ In order, each leg failing the tier:
   `inf` stay so; a `<dB>` row may not fall below 90 dB if it was ≥ 90, else below `<dB>` − 0.1;
   `SIGEXPR_PD_AUDIO` replaces the list for testing). The leg taps every
   top-level `expr~` outlet into a `dac~` first (`harness/testdata/exprleg-cycle145/tap.py`), since
-  its patches only print. Control `expr` vs libpd, once the `ctlexpr-pd` leg, moved to `tests`.
+  its patches only print. Control `expr` vs libpd is in `tests` (`tests/cases/ctlexpr.mk`).
 - **tests**: the compliance test suite, `make -C tests validate check` (`tests/README.md`). Its rows
   (`tests/cases/*.mk`) hold `fexpr~` and control `expr` in libpd and pdlang mode (`cases/fexpr.mk`,
   `cases/ctlexpr.mk`: audio bit-identical to libpd, print traces identical with a NaN equal to any NaN,

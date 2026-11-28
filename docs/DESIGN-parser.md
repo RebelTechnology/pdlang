@@ -981,7 +981,7 @@ The oracle and its source are §3.7's; the rules, each with its source line and 
 * **Refused in the pd modes, each named**: a `$f` / `$i` control inlet (`EXPR_SIG_PD_CONTROL_INLET`: a message-written
   cell read per sample is not built), a message connection into an inlet (`EXPR_SIG_PD_MESSAGE_REFUSAL`), and §3.7's
   `$s` / tables / strings / `drem` / unary `+` / Pd's functions the grammar lacks / a scalar `idiv` trap.
-* **Measured** (`ci/run.sh sigexpr-pd`, a gated leg of `full` after `ctlexpr-pd`; `harness/baselines/sigexpr-pd-<mode>.txt`):
+* **Measured** (`ci/run.sh sigexpr-pd`, a gated leg of `full` after `sigexpr`; `harness/baselines/sigexpr-pd-<mode>.txt`):
   45 of the 50 `tests/test_signal_expr.py` methods (48 run) line-exact vs libpd in both pd modes (test-cbrt and
   test-tan-atan-tanh-atanh: libmvec; test-div: Pd's divide-by-zero console post); 7 of the 8 p141 probes (`p141f_dz`:
   the post).
