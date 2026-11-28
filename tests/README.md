@@ -23,10 +23,18 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   given and writes `build/results/<row>.<check>`; it exits 0 on a FAIL so the other checks still run. `trace-except
   <regex>` is `trace` with the golden's lines matching the regex left out (console posts Pd makes and pdlang does
   not); it fails when no line matches. The trace checks compare each line atom for atom as text, except that a NaN
-  atom (`nan`, `-nan`, any case or payload) equals any NaN atom (C1); `python3 tests/checks/_dsp.py --self-test`
-  tests that compare (the `tests` leg runs it).
+  atom (`nan`, `-nan`, any case or payload) equals any NaN atom (C1). `trace-value <tol>` is `trace` with two number
+  atoms equal when they differ by at most `<tol>` of the larger (relative), for a print one binary32 ulp from Pd's
+  (Pd prints 6 significant digits, so an ulp can move the last digit: `1e-5`). The audio checks `exact` and `snr`
+  hold the same NaN rule: a NaN sample equals any NaN sample, an infinity only itself (`snr` is taken over the
+  samples finite on both sides). `python3 tests/checks/_dsp.py --self-test` tests these compares (the `tests` leg
+  runs it).
 - `patches/`: the test patches, one folder for all (it is every patch's abstraction search path: name a patch with a
-  prefix, never after an object). `host.c` runs a compiled patch; `oracle/libpd_render.c` renders the goldens. Both
+  prefix, never after an object; `t_delays.pd` / `t_delays_long.pd`, hvcc's abstractions, keep their names because
+  the `sigexpr-` patches name them). A patch with no `dac~` of its own whose audio a row checks (the `sigexpr-` and
+  `p141` rows: `expr~` printed through `snapshot~`) is rendered on both sides from a tapped copy, `$BUILD/tap/<patch>.pd`
+  (`tools/tap.py`, run by `rules.mk`: a `dac~` on every outlet of every top-level `expr~` / `fexpr~`, which changes no
+  print), with those abstractions beside it; the file in `patches/` stays verbatim. `host.c` runs a compiled patch; `oracle/libpd_render.c` renders the goldens. Both
   render `FRAMES` (48128, about 1 s at 48 kHz) stereo frames and feed an `adc~` the same two input channels,
   `input.h` (4096 deterministic frames, then silence), so a patch reading `adc~` compares exactly.
 

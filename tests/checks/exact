@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""exact <row> <out> <golden>: the audio is bit-identical to the golden."""
+"""exact <row> <out> <golden>: the audio is bit-identical to the golden, except that a NaN sample equals any NaN
+sample, whatever its sign or payload (C1)."""
+import struct
+
 import _dsp
 name, row, (out, gold), _ = _dsp.args(2, 0)
 a, g = open(out, "rb").read(), open(gold, "rb").read()
@@ -7,8 +10,18 @@ if a == g:
     _dsp.result(name, row, True, "identical")
 if len(a) != len(g):
     _dsp.result(name, row, False, f"{len(a) // 8} frames != {len(g) // 8} frames")
-x, y = _dsp.audio(out), _dsp.audio(gold)
-diff = [(i, c) for c in range(2) for i in range(len(x[c])) if x[c][i] != y[c][i]]
-i, c = min(diff)
-peak = max(abs(x[c][i] - y[c][i]) for i, c in diff)
-_dsp.result(name, row, False, f"{len(diff)} samples differ, first at frame {i} ch {c} ({x[c][i]!r} vs {y[c][i]!r}), max |diff| {peak:.3g}")
+n = len(a) // 4
+ba, bg = struct.unpack(f"<{n}I", a), struct.unpack(f"<{n}I", g)
+fa, fg = struct.unpack(f"<{n}f", a), struct.unpack(f"<{n}f", g)
+diff, nan = [], 0
+for i in range(n):
+    if ba[i] != bg[i]:
+        if fa[i] != fa[i] and fg[i] != fg[i]:
+            nan += 1
+        else:
+            diff.append(i)
+if not diff:
+    _dsp.result(name, row, True, f"identical but for {nan} NaN samples' sign or payload (C1)")
+i = diff[0]
+peak = max(abs(fa[j] - fg[j]) for j in diff)
+_dsp.result(name, row, False, f"{len(diff)} samples differ, first at frame {i // 2} ch {i % 2} ({fa[i]!r} vs {fg[i]!r}), max |diff| {peak:.3g}")

@@ -52,16 +52,34 @@ $(ROWS): | results
 results:
 	@mkdir -p $@
 
+# Tapped patches: the rows of cases/sigexpr.mk (prefixes sigexpr- and p141) print snapshot~ samples and have no dac~,
+# so pdlang and the libpd golden both render a copy, tap/<patch>.pd, that tools/tap.py gives a dac~ on every outlet of
+# every top-level expr~ / fexpr~ (it changes no print): the audio checks then see each expr~ output on every sample.
+# The abstractions the patches name are copied beside the copies (pdlang and Pd look for an abstraction in the
+# patch's own folder). patch_pd is the file a render reads: the tapped copy, else the patch ($<).
+TAPPED := $(sort $(foreach m,libpd pdlang hvcc,$(patsubst %-$(m),%,$(filter sigexpr-%-$(m) p141%-$(m),$(ROWS)))))
+TAP_ABS := tap/t_delays.pd tap/t_delays_long.pd
+patch_pd = $(if $(filter $*,$(TAPPED)),tap/$*.pd,$<)
+$(TAP_ABS): tap/%: %
+	@mkdir -p tap
+	@cp $< $@
+$(TAPPED:%=tap/%.pd): tap/%.pd: %.pd $(TESTS)/tools/tap.py $(TAP_ABS)
+	@python3 $(TESTS)/tools/tap.py $< $@ > /dev/null
+$(foreach p,$(TAPPED),$(eval $(p)-pdlang.out $(p)-libpd.out $(p)-hvcc.out: tap/$(p).pd))
+# A golden depends on the patch, tap.py and the abstractions, not on the copy (order-only), so it survives make clean.
+$(foreach p,$(TAPPED),$(eval golden/libpd/$(p).out: $(TESTS)/tools/tap.py $(TAP_ABS:tap/%=%) | tap/$(p).pd))
+$(foreach p,$(TAPPED),$(eval golden/libpd/$(p).verify: | tap/$(p).pd))
+
 # pdlang side: compile in the mode the name ends with, link with the suite's host, render.
 host.o: $(TESTS)/host.c $(TESTS)/input.h
 	$(CC) -O2 -Wall -c $< -o $@
 
 %-pdlang.out: %.pd $(PDLANG_BIN) host.o
-	@sh $(TESTS)/tools/render.sh pdlang $< $@
+	@sh $(TESTS)/tools/render.sh pdlang $(patch_pd) $@
 %-libpd.out: %.pd $(PDLANG_BIN) host.o
-	@sh $(TESTS)/tools/render.sh libpd $< $@
+	@sh $(TESTS)/tools/render.sh libpd $(patch_pd) $@
 %-hvcc.out: %.pd $(PDLANG_BIN) host.o
-	@sh $(TESTS)/tools/render.sh hvcc $< $@
+	@sh $(TESTS)/tools/render.sh hvcc $(patch_pd) $@
 
 # Goldens: vanilla Pd through libpd.
 libpd_render: $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(LIBPD)/lib/libpd.a
@@ -72,8 +90,8 @@ libpd_render: $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(LIBPD)/lib/libpd
 # is made and kept only if both renders are byte for byte equal (audio and trace); otherwise neither file is left.
 golden/libpd/%.out: %.pd $(LIBPD)/lib/libpd.a $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h | libpd_render
 	@mkdir -p $(dir $@)
-	@./libpd_render $< $@ $(@:.out=.trace) $(SR) $(FRAMES)
-	@./libpd_render $< $(@:.out=.out2) $(@:.out=.trace2) $(SR) $(FRAMES)
+	@./libpd_render $(patch_pd) $@ $(@:.out=.trace) $(SR) $(FRAMES)
+	@./libpd_render $(patch_pd) $(@:.out=.out2) $(@:.out=.trace2) $(SR) $(FRAMES)
 	@if ! cmp -s $@ $(@:.out=.out2); then echo "golden: $@: audio differs on a second render"; \
 	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2); exit 1; fi
 	@if ! cmp -s $(@:.out=.trace) $(@:.out=.trace2); then echo "golden: $(@:.out=.trace): trace differs on a second render"; \
@@ -83,7 +101,7 @@ golden/libpd/%.out: %.pd $(LIBPD)/lib/libpd.a $(TESTS)/oracle/libpd_render.c $(T
 # A manual re-check of every existing golden (e.g. after a CI image change): a second render, compared byte for byte
 # (audio and trace). Never a file, so always run.
 golden/libpd/%.verify: golden/libpd/%.out %.pd | libpd_render
-	@./libpd_render $(word 2,$^) $(@:.verify=.out2) $(@:.verify=.trace2) $(SR) $(FRAMES)
+	@./libpd_render $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(word 2,$^)) $(@:.verify=.out2) $(@:.verify=.trace2) $(SR) $(FRAMES)
 	@cmp -s $< $(@:.verify=.out2) || { echo "golden-check: $<: audio differs on a second render"; exit 1; }
 	@cmp -s $(<:.out=.trace) $(@:.verify=.trace2) || { echo "golden-check: $(<:.out=.trace): trace differs on a second render"; exit 1; }
 

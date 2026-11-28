@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""snr <row> <out> <golden> <dB>: signal-to-error ratio against the golden, worst channel, at least <dB>."""
+"""snr <row> <out> <golden> <dB>: signal-to-error ratio against the golden, worst channel, at least <dB>. A NaN
+sample equals any NaN sample and an infinity only itself (C1, _dsp.finite_pairs): the ratio is over the samples
+finite on both sides, and any other non-finite sample fails the check."""
 import math
 import _dsp
 name, row, (out, gold), (bar,) = _dsp.args(2, 1)
@@ -8,8 +10,11 @@ if len(x[0]) != len(y[0]):
     _dsp.result(name, row, False, f"{len(x[0])} frames != {len(y[0])} frames")
 worst = math.inf
 for c in range(2):
-    sig = _dsp.energy(y[c])
-    err = _dsp.energy([a - b for a, b in zip(x[c], y[c])])
+    fx, fy, bad, first = _dsp.finite_pairs(x[c], y[c])
+    if bad:
+        _dsp.result(name, row, False, f"{bad} non-finite samples unmatched in ch {c}, first at frame {first} ({x[c][first]!r} vs {y[c][first]!r})")
+    sig = _dsp.energy(fy)
+    err = _dsp.energy([a - b for a, b in zip(fx, fy)])
     if err == 0:
         continue
     worst = min(worst, _dsp.db(sig / err) if sig > 0 else -math.inf)

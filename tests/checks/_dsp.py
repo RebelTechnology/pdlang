@@ -6,7 +6,7 @@ Command line of every check:  <check> <row> <output.out> [<golden.out>] [args ..
 It writes results/<row>.<check> (or, with RESULTS=-, stdout) with one line, "PASS|FAIL <measured> <op> <threshold>[ <detail>]",
 and exits 0 whether the check passed or failed. Exit 2 is a usage error (a suite error).
 
-`python3 _dsp.py --self-test` tests the trace text compare (same_text); the `tests` gate leg runs it.
+`python3 _dsp.py --self-test` tests the trace compares (same_text, same_value); the `tests` gate leg runs it.
 """
 import cmath
 import math
@@ -70,6 +70,21 @@ def audio(path):
     return [list(v[0::2]), list(v[1::2])]
 
 
+def finite_pairs(x, y):
+    """C1 for audio (as harness/sweep.py snr_x): a NaN sample equals any NaN sample, whatever its sign or payload;
+    an infinity equals only itself. -> (x', y', mismatches, first): x' / y' the samples where both sides are finite,
+    mismatches the count of positions where a non-finite sample is not matched so, first the first one's index."""
+    fx, fy, bad, first = [], [], 0, None
+    for i, (p, q) in enumerate(zip(x, y)):
+        if math.isfinite(p) and math.isfinite(q):
+            fx.append(p)
+            fy.append(q)
+        elif not ((p != p and q != q) or p == q):
+            bad += 1
+            first = i if first is None else first
+    return fx, fy, bad, first
+
+
 def trace(path):
     """-> [(ms, text)]."""
     path = path[:-len(".out")] + ".trace"
@@ -93,6 +108,29 @@ def same_text(a, b):
         return True
     x, y = a.split(" "), b.split(" ")
     return len(x) == len(y) and all(p == q or (_NAN.fullmatch(p) and _NAN.fullmatch(q)) for p, q in zip(x, y))
+
+
+# A number atom as Pd prints it (%g: `3`, `-0.5`, `1e+06`, `.5`); `inf` and NaN are not numbers here.
+_NUMBER = re.compile(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?")
+
+
+def same_value(a, b, tol):
+    """As same_text, except that two number atoms are equal when |x - y| <= tol * max(|x|, |y|) (the trace-value
+    check). Anything that is not a number atom compares as same_text compares it."""
+    if same_text(a, b):
+        return True
+    x, y = a.split(" "), b.split(" ")
+    if len(x) != len(y):
+        return False
+    for p, q in zip(x, y):
+        if p == q or (_NAN.fullmatch(p) and _NAN.fullmatch(q)):
+            continue
+        if not (_NUMBER.fullmatch(p) and _NUMBER.fullmatch(q)):
+            return False
+        u, v = float(p), float(q)
+        if abs(u - v) > tol * max(abs(u), abs(v)):
+            return False
+    return True
 
 
 def same_line(p, q):
@@ -148,7 +186,7 @@ def spectrum_db(x):
 
 
 def self_test():
-    """The cases of same_text / same_line; True when all pass."""
+    """The cases of same_text / same_line / same_value; True when all pass."""
     cases = [
         ("nan == -nan", same_text("o14: -nan", "o14: nan"), True),
         ("a list of NaNs", same_text("x: nan -nan NaN", "x: -nan nan -nan(ind)"), True),
@@ -165,8 +203,27 @@ def self_test():
         ("equal text", same_text("x: 1 2 foo", "x: 1 2 foo"), True),
         ("same time and NaN", same_line((5.0, "x: -nan"), (5.0, "x: nan")), True),
         ("another time", same_line((5.0, "x: nan"), (5.001, "x: nan")), False),
+        ("value: equal text", same_value("x: 1 2 foo", "x: 1 2 foo", 1e-5), True),
+        ("value: 1 ulp printed", same_value("c: 0.793701", "c: 0.7937", 1e-5), True),
+        ("value: within tol", same_value("x: 1.00001 -3", "x: 1 -3", 1e-5), True),
+        ("value: past tol", same_value("x: 1.0001", "x: 1", 1e-5), False),
+        ("value: sign", same_value("x: -0.5", "x: 0.5", 1e-5), False),
+        ("value: int vs float spelling", same_value("x: 3", "x: 3.0", 1e-5), True),
+        ("value: exponent spelling", same_value("x: 1e+06", "x: 1000000", 1e-5), True),
+        ("value: NaN vs NaN", same_value("x: -nan 2", "x: nan 2.000001", 1e-5), True),
+        ("value: NaN vs a number", same_value("x: nan", "x: 0", 1e-5), False),
+        ("value: inf vs a number", same_value("x: inf", "x: 3.40282e+38", 1e-5), False),
+        ("value: a different word", same_value("x: 1 foo", "x: 1 bar", 1e-5), False),
+        ("value: a label is text", same_value("x1: 1", "x2: 1", 1e-5), False),
+        ("value: atom count", same_value("x: 1 1", "x: 1", 1e-5), False),
+        ("value: 1_0 is no number", same_value("x: 1_0", "x: 10", 1e-5), False),
+        ("audio: NaN vs -NaN", finite_pairs([1.0, math.nan], [1.0, -math.nan])[2:], (0, None)),
+        ("audio: finite kept", finite_pairs([1.0, math.nan, 2.0], [1.5, math.nan, 3.0])[:2], ([1.0, 2.0], [1.5, 3.0])),
+        ("audio: inf vs inf", finite_pairs([math.inf], [math.inf])[2], 0),
+        ("audio: inf vs -inf", finite_pairs([0.0, math.inf], [0.0, -math.inf])[2:], (1, 1)),
+        ("audio: NaN vs a number", finite_pairs([math.nan], [0.0])[2], 1),
     ]
-    bad = [name for name, got, want in cases if bool(got) != want]
+    bad = [name for name, got, want in cases if (bool(got) if isinstance(want, bool) else got) != want]
     for name in bad:
         print(f"_dsp self-test FAIL: {name}")
     print(f"_dsp self-test: {len(cases) - len(bad)}/{len(cases)} passed")
