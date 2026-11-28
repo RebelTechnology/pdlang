@@ -43,8 +43,8 @@ The five inputs above have no host defaults. Inside the container they are alway
 fixed paths (the `C_*` values at the top of `ci/container.sh`), which the harness, the corpus files
 and the baselines name; the repo root and the scratch are mounted at their host paths. The container runs as the host
 uid:gid with `HOME` in scratch, so nothing becomes root-owned. Passed into the container when set:
-`CARGO_TARGET_DIR`, `BENCH_WARMUP`, `BENCH_REPS`, `PDLANG_CTX_PARTITION`, `PDLANG_REFCACHE_STATS`,
-`SIGEXPR_PD_AUDIO`. `ci/run.sh` appends every harness process's hvcc reference-store events
+`CARGO_TARGET_DIR`, `BENCH_WARMUP`, `BENCH_REPS`, `PDLANG_CTX_PARTITION`, `PDLANG_REFCACHE_STATS`.
+`ci/run.sh` appends every harness process's hvcc reference-store events
 to `PDLANG_REFCACHE_STATS` and prints one per-kind summary line at exit: a path you set (inside the mounts) is
 used and left in place for `harness/refcache.py summary <file>`; unset, a temporary file in scratch is used and
 removed. Other knobs `ci/run.sh` reads (`BENCH_ARGS`, the probe-dir
@@ -93,7 +93,6 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 | `plibpd-gate [--baseline FILE]` | The driven OWL library leg, per mode. | yes | ~7 s per mode |
 | `fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']` | The FascinationMachine vs libpd leg, per mode. The options are for testing the gate only. | yes | ~8 s per mode |
 | `ctlvec-pdlang`, `cyclone`, `ctlexpr`, `sigexpr` `[control_vectors.py args]` | The control-vector legs (below). | yes | ~26 s (`cyclone`) |
-| `sigexpr-pd` | The `expr~` leg vs libpd (control `expr` vs libpd is in `tests`: `tests/cases/ctlexpr.mk`). | yes | |
 | `tests` | The compliance test suite (`tests/README.md`): `make -C tests validate check` with the debug `pdlang`, the build in `$SCRATCH_DIR/pdlang_tests/` (fresh each run, its log `pdlang_tests.log`) and the goldens in `$SCRATCH_DIR/pdlang_tests_golden/` (kept). Fails on a validate error, a FAIL or a missing result. Leg of `full`. | yes | ~2 s warm (debug build) |
 | `tabsig-pd`, `tabsig-hv`, `vanobj-pd` | The table / vanilla-object legs. | yes | |
 | `blockunit-pd` | The block-unit leg (`fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`) vs libpd, >= 120 dB and the held dB. | yes | ~5 s warm (debug build) |
@@ -151,7 +150,7 @@ In order, each leg failing the tier:
 8. `sweep-err`.
 9. For each mode of `PDREF_GATE_MODES` (`libpd pdlang`): `pdcheck --compat <mode>`, the pdref gate,
    the plibpd gate and the fmpd gate (see [Compatibility modes](#compatibility-modes)).
-10. `ctlvec-pdlang`, `cyclone`, `ctlexpr`, `sigexpr`, `sigexpr-pd`, `tests`,
+10. `ctlvec-pdlang`, `cyclone`, `ctlexpr`, `sigexpr`, `tests`,
     `tabsig-pd`, `tabsig-hv`, `vanobj-pd`, `blockunit-pd`, `extsig`, `externals-pd`, `extlib`, `midivec`, `paramvec`, `fm-gate`,
     `plib-gate`, `forms-gate`, `vanilla-inv`, `hvcc-scope` (below).
 
@@ -165,7 +164,9 @@ In order, each leg failing the tier:
   (`--probe-fail`, a deliberately wrong golden) must differ on native and wasm (`EXPECTED-FAIL ok`).
 - **cyclone**, **ctlexpr**, **sigexpr**: the same contract on hvcc's `test_signal_cyclone.py`,
   `test_control_expr.py` and `test_signal_expr.py` vectors (`control_vectors.py --suite ...`; the
-  supported and left-out lists are in `harness/control_vectors.py`) plus probe lists.
+  supported and left-out lists are in `harness/control_vectors.py`) plus probe lists. The same patches
+  vs libpd in libpd and pdlang mode are rows of `tests`: the `sigexpr-pd` leg moved there
+  (`tests/cases/sigexpr.mk`, `expr~`; `tests/cases/ctlexpr.mk`, control `expr`).
 - **midivec**: hvcc's `tests/test_midi.py` events (and the `test_midi_out` side through
   `pdlang_host_send`) into hvcc and pdlang, line-exact; `test_midiin` is oracle-blocked and runs
   only with `--all`.
@@ -202,22 +203,10 @@ In order, each leg failing the tier:
   and pdlang vs `harness/baselines/fmpd-<mode>.json` (and `fmpd-deviations-<mode>.txt`). Fails on an
   unlisted row more than 0.1 dB below its baseline (a row that stays ≥ 90 dB is held) or below
   90 dB, a listed row below 80 dB, an error, a missing row or a row not in the baseline.
-- **sigexpr-pd**: `expr~` through
-  `harness/plibpd.py --trace-list harness/baselines/sigexpr-pd-<mode>.txt` (hvcc's
-  `signal_expr` patches and probes). A trace-list row is `<row> exact`
-  (must stay line-exact), `<row> value <cause>` (must stay ≥ 90 dB by plibpd's by-value compare:
-  same lines, labels and non-numeric atoms, each number scored as 20·log10(|ref| / |pdlang − ref|),
-  NaN == NaN, Pd's console posts not compared) or `<row> differs|refused <cause>` (not gated beyond
-  error / refusal); an unlisted or missing row fails. Audio: each
-  row is held to `harness/baselines/sigexpr-pd-audio-<mode>.txt` (`<row> silent|inf|<dB> [cause]`: `silent` and
-  `inf` stay so; a `<dB>` row may not fall below 90 dB if it was ≥ 90, else below `<dB>` − 0.1;
-  `SIGEXPR_PD_AUDIO` replaces the list for testing). The leg taps every
-  top-level `expr~` outlet into a `dac~` first (`harness/testdata/exprleg-cycle145/tap.py`), since
-  its patches only print. Control `expr` vs libpd is in `tests` (`tests/cases/ctlexpr.mk`).
 - **tests**: the compliance test suite, `make -C tests validate check` (`tests/README.md`). Its rows
-  (`tests/cases/*.mk`) hold `fexpr~` and control `expr` in libpd and pdlang mode (`cases/fexpr.mk`,
-  `cases/ctlexpr.mk`: audio bit-identical to libpd, print traces identical with a NaN equal to any NaN,
-  three rows' Pd console posts listed in `tests/deviations.tsv`), with
+  (`tests/cases/*.mk`) hold `expr~`, `fexpr~` and control `expr` in libpd and pdlang mode (`cases/sigexpr.mk`,
+  `cases/fexpr.mk`, `cases/ctlexpr.mk`: audio bit-identical to libpd, print traces identical with a NaN equal to
+  any NaN, each row below that, e.g. a Pd console post or a libmvec ulp, listed in `tests/deviations.tsv`), with
   `adc~` fed the same deterministic input on both sides (`tests/input.h`).
 - **tabsig-pd**: the table signal objects (`tabread~`, `tabread4~`, `tabwrite~`, `tabosc4~`,
   `tabplay~`) on the probe dirs listed in `ci/run.sh`, each with a minimum row count: every row

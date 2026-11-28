@@ -981,10 +981,12 @@ The oracle and its source are §3.7's; the rules, each with its source line and 
 * **Refused in the pd modes, each named**: a `$f` / `$i` control inlet (`EXPR_SIG_PD_CONTROL_INLET`: a message-written
   cell read per sample is not built), a message connection into an inlet (`EXPR_SIG_PD_MESSAGE_REFUSAL`), and §3.7's
   `$s` / tables / strings / `drem` / unary `+` / Pd's functions the grammar lacks / a scalar `idiv` trap.
-* **Measured** (`ci/run.sh sigexpr-pd`, a gated leg of `full` after `sigexpr`; `harness/baselines/sigexpr-pd-<mode>.txt`):
-  45 of the 50 `tests/test_signal_expr.py` methods (48 run) line-exact vs libpd in both pd modes (test-cbrt and
-  test-tan-atan-tanh-atanh: libmvec; test-div: Pd's divide-by-zero console post); 7 of the 8 p141 probes (`p141f_dz`:
-  the post).
+* **Measured** (the compliance test suite's `tests/cases/sigexpr.mk`, a leg of `full`; each row's patch with a `dac~`
+  on every `expr~` outlet): of hvcc's 49 `signal_expr` test patches (test-var-types left out) and the 8 p141 probes,
+  every print trace identical to libpd's in both pd modes but four (`tests/deviations.tsv`: test-cbrt and
+  test-tan-atan-tanh-atanh, a libmvec ulp, `trace-value`; test-div and `p141f_dz`, Pd's divide-by-zero console post,
+  `trace-except`), and every row's audio bit-identical (a NaN equal to any NaN) but five held by `snr` at 142-219 dB
+  (test-cbrt, test-exp, test-expm1, test-log10, test-sqrt: ulp-level sample differences).
 
 ### 3.9 Built (cycle 142, D4 step 5): `fexpr~` with vanilla Pd's x_vexp semantics in libpd / pdlang mode
 
