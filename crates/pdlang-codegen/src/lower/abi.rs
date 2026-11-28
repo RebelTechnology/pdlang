@@ -3290,3 +3290,6 @@ mod noalias_tests;
 
 #[cfg(test)]
 mod hdrtick_tests;
+
+#[cfg(test)]
+mod tickrun_tests;

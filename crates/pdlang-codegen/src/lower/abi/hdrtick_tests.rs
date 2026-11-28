@@ -124,13 +124,18 @@ fn every_iteration(cfg: &Cfg, lat: &[String], b: &str) -> bool {
 /// The loop blocks of each sample-loop function of `ir` holding a line that contains `pat`, each with whether it runs
 /// on every iteration; and the count of such lines outside the loop.
 fn sites(ir: &str, pat: &str) -> (Vec<(String, bool)>, usize) {
+    sites_where(ir, |l| l.contains(pat))
+}
+
+/// [`sites`] of the lines `hit` accepts.
+pub(super) fn sites_where(ir: &str, hit: impl Fn(&str) -> bool) -> (Vec<(String, bool)>, usize) {
     let (mut inside, mut outside) = (Vec::new(), 0);
     for (f, cfg, entry) in loop_functions(ir) {
         let lat = latches(&cfg, &entry);
         assert!(!lat.is_empty(), "{}: no sample-loop latch", f);
         let lp = loop_blocks(&cfg, &lat);
         for (b, (lines, _)) in cfg.iter() {
-            let n = lines.iter().filter(|l| l.contains(pat)).count();
+            let n = lines.iter().filter(|l| hit(l)).count();
             if n == 0 {
                 continue;
             }
