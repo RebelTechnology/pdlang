@@ -216,3 +216,60 @@ fn a_clip_with_control_thresholds_takes_the_queue() {
         .expect("a queue plan");
     assert_eq!(q.sig_cells.len(), 2, "one message-driven var per threshold");
 }
+
+/// In the pd modes a float into a queue `phasor~` / `osc~` phase inlet is stored as it is (Pd's `phasor_ft1` /
+/// `osc_ft1` take any float; the codegen turns it into Pd's phase), with the pending flag: the constants hvcc mode
+/// refuses (a wrap to exactly 1.0) and a run-time value build, the flag a constant 1.
+#[test]
+fn the_pd_modes_store_any_phase_float() {
+    let wrap = "#X obj 0 0 r Go @hv_event;\n#X msg 0 0 2;\n#X obj 0 0 phasor~ 100;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n\
+                #X connect 1 0 2 1;\n#X connect 2 0 3 0;\n";
+    let rt = "#X obj 0 0 r Ph @hv_param 0 1 0.5;\n#X obj 0 0 phasor~ 100;\n#X obj 0 0 dac~;\n#X connect 0 0 1 1;\n\
+              #X connect 1 0 2 0;\n";
+    let rt_osc = rt.replace("phasor~ 100", "osc~ 100");
+    use pdlang_front::pdparse::CompatMode;
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for (text, k) in [(wrap, Some(2.0f32)), (rt, None), (rt_osc.as_str(), None)] {
+            let mut p = pp(text);
+            p.compat = mode;
+            let q = ControlPlan::build(&desugar_gui(&p))
+                .unwrap_or_else(|e| panic!("{:?} {}: {}", mode, text, e))
+                .expect("a plan")
+                .queue
+                .expect("a queue plan");
+            assert_eq!(q.phase_cells.len(), 1, "{:?} {}", mode, text);
+            let c = q.phase_cells[0].1;
+            let stores: Vec<&QStmt> = q
+                .targets
+                .iter()
+                .flat_map(|t| t.body.iter())
+                .filter(|s| matches!(s, QStmt::Store(x, _) if *x == c || *x == c + 1))
+                .collect();
+            assert!(
+                stores.contains(&&QStmt::Store(c + 1, QV::K(1.0))),
+                "{:?} {}: {:?}",
+                mode,
+                text,
+                stores
+            );
+            let value = stores.iter().find_map(|s| match s {
+                QStmt::Store(x, v) if *x == c => Some(v.clone()),
+                _ => None,
+            });
+            match k {
+                Some(k) => assert_eq!(value, Some(QV::K(k)), "{:?} {}", mode, text),
+                None => assert!(
+                    matches!(value, Some(QV::L(_))),
+                    "{:?} {}: {:?}",
+                    mode,
+                    text,
+                    value
+                ),
+            }
+            assert!(!q.targets.iter().any(|t| t
+                .body
+                .iter()
+                .any(|s| matches!(s, QStmt::SetBits { cell, .. } if *cell == c))));
+        }
+    }
+}
