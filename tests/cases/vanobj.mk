@@ -47,6 +47,12 @@ p154j_lists-libpd p154j_lists-pdlang: golden/libpd/p154j_lists.out
 	exact $@ $^
 	trace $@ $^
 
+# p154g_send's patch with host floats into the name its `[r]`s, `[s]` and `value`s share: the receives that have an
+# in-patch sender are host receivers too, and a host float sets the value (Pd's vcommon float method).
+p154k_hostsent-libpd p154k_hostsent-pdlang: golden/libpd/p154k_hostsent.out
+	exact $@ $^
+	trace $@ $^
+
 # p155: `switch~` without reblocking: off at load, on / off, a sub-patch control `inlet`, a bang while off, two
 # instances of one abstraction (p155gabs.pd) switched differently, two outlet~s, the root.
 p155a_off-libpd p155a_off-pdlang: golden/libpd/p155a_off.out
