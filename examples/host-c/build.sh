@@ -13,7 +13,8 @@
 # stops the build. So is pdlang_soundfile.c, the reference pdlang_host_load a host links when its object reads a
 # sound file at load (a [soundfiler read] it does not embed; tone.pd reads none, so the host here does not link it).
 # Its chunk-walk test sf_chunk_test.c is built and run natively and on wasm32 (under $WASMTIME, when it is set; a
-# 32-bit size_t), where a failing case stops the build.
+# 32-bit size_t), where a failing case stops the build; its output is in <out-dir>/<target>/sf_chunk_test.log,
+# printed only when it fails.
 #
 # Environment:
 #   PDLANG     the driver (default: pdlang on PATH)
@@ -54,6 +55,17 @@ check() {
   done
 }
 
+# quiet <log> <command...>: run a test with its output in <log>, printed only when it fails, so the script's own
+# output stays the one docs/USER-GUIDE.md shows.
+quiet() {
+  log_=$1
+  shift
+  if ! "$@" > "$log_" 2>&1; then
+    cat "$log_" >&2
+    exit 1
+  fi
+}
+
 case "$target" in
 native)
   # Compile the patch to an object and write the C header that lists its entry points (it includes pdlang.h).
@@ -67,7 +79,7 @@ native)
   check "${CXX:-c++}" -x c++
   # shellcheck disable=SC2086
   "${CC:-cc}" -O2 $warn -I"$inc" -o "$dir/sf_chunk_test" "$here/sf_chunk_test.c" "$here/pdlang_soundfile.c"
-  "$dir/sf_chunk_test"
+  quiet "$dir/sf_chunk_test.log" "$dir/sf_chunk_test"
   ;;
 wasm32)
   wasi_sdk=${WASI_SDK:-/opt/wasi-sdk}
@@ -85,7 +97,7 @@ wasm32)
   # shellcheck disable=SC2086
   "$wasi_sdk/bin/clang" $wasi -O2 $warn -I"$inc" -o "$dir/sf_chunk_test.wasm" "$here/sf_chunk_test.c" \
     "$here/pdlang_soundfile.c"
-  if [ -n "${WASMTIME:-}" ]; then "$WASMTIME" "$dir/sf_chunk_test.wasm"; fi
+  if [ -n "${WASMTIME:-}" ]; then quiet "$dir/sf_chunk_test.log" "$WASMTIME" "$dir/sf_chunk_test.wasm"; fi
   ;;
 arm)
   gcc=arm-none-eabi-gcc
