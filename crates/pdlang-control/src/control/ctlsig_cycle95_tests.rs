@@ -273,3 +273,25 @@ fn the_pd_modes_store_any_phase_float() {
         }
     }
 }
+
+/// A `metro` into the phase of an `osc~` whose frequency is a signal takes the run-time queue in the pd modes (Pd's
+/// `osc_ft1` takes the float whatever sends it); hvcc mode keeps the static schedule's refusal.
+#[test]
+fn a_metro_sets_a_signal_frequency_osc_phase_in_the_pd_modes() {
+    use pdlang_front::pdparse::CompatMode;
+    let text = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 100;\n#X msg 0 0 0.3;\n#X obj 0 0 sig~ 300;\n#X obj 0 0 osc~;\n\
+                #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 4 1;\n#X connect 3 0 4 0;\n\
+                #X connect 4 0 5 0;\n";
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let mut p = pp(text);
+        p.compat = mode;
+        let q = ControlPlan::build(&desugar_gui(&p))
+            .unwrap_or_else(|e| panic!("{:?}: {}", mode, e))
+            .expect("a plan")
+            .queue
+            .expect("a queue plan");
+        assert_eq!(q.phase_cells.len(), 1, "{:?}", mode);
+    }
+    let e = build(text).unwrap_err();
+    assert!(e.contains(STATIC_RUNTIME_TIMED_REFUSAL), "{}", e);
+}
