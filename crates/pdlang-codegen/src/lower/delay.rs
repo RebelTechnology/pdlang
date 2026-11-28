@@ -1,6 +1,7 @@
 //! The delay family (`delwrite~` / `delread~` / `delread4~` / `vd~`): tables, readers, `DelayPlan`.
 
 use super::pdparse;
+use super::rt::PdTick;
 use super::{
     arg_f32, build_fp_binop_intrinsic, hv_delay_seq, sendrecv_class, unary_f32, Builder, DelOp,
     FloatValue, IntPredicate, IntValue, Module, Patch, VdInst, HV_SEQ_OTHER_ORDER,
@@ -1447,16 +1448,24 @@ pub(super) fn pd_vd_ir<'ctx>(
         .build_select(big, limit, d1, &nm("d2"))
         .unwrap()
         .into_float_value();
-    // `fn = n - 1 - i`, `i` the sample's index in its block: the tick index modulo the block length
-    let tick = if bs == 64 {
-        p.tick
-    } else {
-        b.build_and(p.tick, i32t.const_int(bs - 1, false), &nm("tickb"))
-            .unwrap()
+    // `fn = n - 1 - i`, `i` the sample's index in its block: the tick index `t` modulo the block length. A tick run
+    // hands over `63 - t` itself; as `n` divides 64, `n - 1 - (t mod n)` is `(63 - t) mod n`.
+    let fni = match p.tick {
+        PdTick::Index(t) => {
+            let tick = if bs == 64 {
+                t
+            } else {
+                b.build_and(t, i32t.const_int(bs - 1, false), &nm("tickb"))
+                    .unwrap()
+            };
+            b.build_int_sub(i32t.const_int(bs - 1, false), tick, &nm("fni"))
+                .unwrap()
+        }
+        PdTick::Down(f) if bs == 64 => f,
+        PdTick::Down(f) => b
+            .build_and(f, i32t.const_int(bs - 1, false), &nm("fni"))
+            .unwrap(),
     };
-    let fni = b
-        .build_int_sub(i32t.const_int(bs - 1, false), tick, &nm("fni"))
-        .unwrap();
     let fnf = b.build_signed_int_to_float(fni, f32t, &nm("fnf")).unwrap();
     let d3 = b.build_float_add(d2, fnf, &nm("d3")).unwrap();
     let idel = b.build_float_to_signed_int(d3, i32t, &nm("idel")).unwrap();
@@ -1474,7 +1483,10 @@ pub(super) fn pd_vd_ir<'ctx>(
     // sample's own head is `w + tick` with nothing of it written (`m >= 65` there, `bgm_units`: b's index stays in
     // `[1, 2S - 3]`).
     let (w, written) = if p.ahead {
-        (b.build_int_add(w, p.tick, &nm("wseg")).unwrap(), false)
+        let PdTick::Index(t) = p.tick else {
+            unreachable!("a cut tick's vd~ takes its tick index from the loop counter")
+        };
+        (b.build_int_add(w, t, &nm("wseg")).unwrap(), false)
     } else {
         (w, p.mode.written)
     };

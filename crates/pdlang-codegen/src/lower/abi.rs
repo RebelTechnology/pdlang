@@ -1,5 +1,6 @@
 //! The two ABIs' process loops: `pdlang_render`'s block loop and the ctx ABI's `pdlang_process`.
 
+use super::rt::PdTick;
 use super::{
     bp_coef_key, build_param_info, ctl_elem, ctx_slot_ptr, dac_accumulate, emit_deferred_delivery,
     emit_pd_line_biginc, emit_pd_line_sample, emit_pdlang_host_run, emit_queue_delivery,
@@ -11,6 +12,20 @@ use super::{
     TimedRt,
 };
 use super::{BiquadState, DeferredRt, PdTickRt, QPhase, SigCtlRt, CTX_SLOT_BYTES, MTAB_SLOT};
+
+/// A tick run's `fn` plus the loop counter (`emit_block_loop`, `vd_run`): `63 - pos + i_hdr`, `pos` the run's place
+/// in the tick at its first sample `i_hdr`, so the run's sample `i` reads `fn = 63 - (pos + i - i_hdr)`.
+fn emit_vd_fn0<'ctx>(
+    builder: &Builder<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    pos: IntValue<'ctx>,
+    i_hdr: IntValue<'ctx>,
+) -> IntValue<'ctx> {
+    let up = builder
+        .build_int_sub(i32t.const_int(63, false), pos, "pdvd_fn.up")
+        .unwrap();
+    builder.build_int_add(up, i_hdr, "pdvd_fn0").unwrap()
+}
 
 /// A queue-driven bp~'s three coefficient values at word `w` of the queue (`bp_words`): hvcc's bp~ (`pd = None`)
 /// loads its three cells; Pd's (`Some((slot, q))`, `QueueRt::bp_pd`) computes `sigbp_docoef`'s gain / coef1 / coef2
@@ -427,6 +442,14 @@ pub(super) fn emit_block_loop<'ctx>(
     let tr_on = !cut
         && (lops.iter().any(|l| super::eval::pd_tick_flush_kind(l.kind))
             || super::eval::pd_osc_tick_run_on(module, oscs));
+    // A pd-mode `vd~` / `delread4~` reads `fn = 63 - t`, `t` the sample's place in the tick (`DelayRt::pd_tick`'s
+    // cell). In runs on the root canvas (`vd_run`: the block loop, or the tick runs of `tr_on`), which never cross a
+    // tick, `t` is the run's place at its first sample plus the samples since, so `fn` is the header's `pdvd_fn0` less
+    // the loop counter (one sub per sample, no mask). The run's place is the block loop's `blk.low` (the cell is then
+    // unused), else the cell, loaded in the run's header and advanced at its end. A cut tick, and a loop with no runs,
+    // read and advance the cell per sample: there `-O2` keeps the cell in a register (its add and its mask), and runs
+    // made for the vd~ alone would cost the loop its unrolling.
+    let vd_run = !cut && dl.pd_tick.is_some() && (blk_b.is_some() || tr_on);
     // Without a block loop the tick-run header is a block of its own, filled once the body has shown which filters
     // it steps.
     let tr_hdr = (tr_on && blk_b.is_none()).then(|| ctx.append_basic_block(func, "tr.hdr"));
@@ -490,6 +513,10 @@ pub(super) fn emit_block_loop<'ctx>(
     // The block loop's run: its place in the tick at its first sample and its end (`blk.low`, `blk.jend.v`).
     let mut blk_low: Option<IntValue<'ctx>> = None;
     let mut blk_jend: Option<IntValue<'ctx>> = None;
+    // `vd_run`: `fn` plus the loop counter over the run, and without a block loop the tick cell's value in the run's
+    // header, the run's place.
+    let mut vd_fn0: Option<IntValue<'ctx>> = None;
+    let mut vd_pos: Option<IntValue<'ctx>> = None;
     if let (Some(b), Some(cl), Some(js)) = (blk_b, ctl, jend_slot) {
         let bhdr = ctx.append_basic_block(func, "blk.hdr");
         builder.build_conditional_branch(i_lt, bhdr, iend).unwrap();
@@ -634,10 +661,23 @@ pub(super) fn emit_block_loop<'ctx>(
         if tr_on {
             run_pos_end = Some((low, jend));
         }
+        if vd_run {
+            vd_fn0 = Some(emit_vd_fn0(builder, i32t, low, i_hdr));
+        }
         builder.build_unconditional_branch(ibody).unwrap();
     } else {
         let to = tr_hdr.unwrap_or(ibody);
         builder.build_conditional_branch(i_lt, to, iend).unwrap();
+        // The vd~'s part of the tick-run header comes first, as the body reads it; the rest follows the body.
+        if let (true, Some(th), Some(p)) = (vd_run, tr_hdr, dl.pd_tick) {
+            builder.position_at_end(th);
+            let pos = builder
+                .build_load(i32t, p, "pdvd_tick.pos")
+                .unwrap()
+                .into_int_value();
+            vd_pos = Some(pos);
+            vd_fn0 = Some(emit_vd_fn0(builder, i32t, pos, i_hdr));
+        }
     }
     let blk_on = blk_b.is_some();
 
@@ -680,19 +720,20 @@ pub(super) fn emit_block_loop<'ctx>(
             cache.insert(*key, v);
         }
     }
-    // vd~ handles (cycle 33; empty without vd~). Cycle 117 (w1-pdvd): a pd-mode vd~ reads the tick index.
-    // A cut tick advances the tick cell in its last segment only: an earlier segment, whose loop starts at the tick's
-    // first sample, takes the index from its loop counter.
+    // vd~ handles (cycle 33; empty without vd~). Cycle 117 (w1-pdvd): a pd-mode vd~ reads its place in the tick.
+    // In runs (`vd_run`) that is `fn` itself, the run's `pdvd_fn0` less the loop counter. A cut tick advances the tick
+    // cell in its last segment only: an earlier segment, whose loop starts at the tick's first sample, takes the index
+    // from its loop counter.
     let early_seg = cut && !seg.last();
-    let pd_tick_v: Option<IntValue<'ctx>> = dl.pd_tick.map(|p| {
-        if early_seg {
-            i_cur
-        } else {
+    let pd_tick_v: Option<PdTick<'ctx>> = dl.pd_tick.map(|p| match vd_fn0 {
+        _ if early_seg => PdTick::Index(i_cur),
+        Some(f0) => PdTick::Down(builder.build_int_sub(f0, i_cur, "pdvd_fn").unwrap()),
+        None => PdTick::Index(
             builder
                 .build_load(i32t, p, "pdvd_tick.v")
                 .unwrap()
-                .into_int_value()
-        }
+                .into_int_value(),
+        ),
     });
     let vd_insts = dl.vd_insts(pd_tick_v, early_seg);
     let vds = &vd_insts[..];
@@ -2078,8 +2119,8 @@ pub(super) fn emit_block_loop<'ctx>(
             &format!("hvtabw{}", i),
         );
     }
-    // Cycle 117 (w1-pdvd): the next sample's tick index.
-    if let (true, Some(p), Some(t)) = (seg.last(), dl.pd_tick, pd_tick_v) {
+    // Cycle 117 (w1-pdvd): the next sample's tick index (in tick runs the run's end advances the cell, if anything).
+    if let (true, Some(p), Some(PdTick::Index(t))) = (seg.last(), dl.pd_tick, pd_tick_v) {
         let t1 = builder
             .build_int_add(t, i32t.const_int(1, false), "pdvd_tick.n")
             .unwrap();
@@ -2103,29 +2144,35 @@ pub(super) fn emit_block_loop<'ctx>(
         .collect();
     tr_oscs.sort_unstable();
     if let Some(th) = tr_hdr {
-        // No block loop: the run ends at the tick's end (the first filter's count, else the first osc~'s, says where
-        // the run starts in it) or at the call's end, whichever comes first.
+        // No block loop: the run ends at the tick's end (the vd~'s tick cell, else the first filter's count, else the
+        // first osc~'s, says where the run starts in it; each counts every sample from 0) or at the call's end,
+        // whichever comes first.
         builder.position_at_end(th);
-        let first_count = match (tr_slots.first(), tr_oscs.first()) {
-            (Some(&s0), _) => Some(
+        let first_count = match (vd_pos, tr_slots.first(), tr_oscs.first()) {
+            (Some(_), _, _) => None,
+            (None, Some(&s0), _) => Some(
                 super::eval::pd_tick_flush_cells(builder, i32t, &lops[s0])
                     .expect("a tick-run slot is a pd filter with a block-end flush")
                     .0,
             ),
-            (None, Some(&o0)) => Some(super::pd_osc_word(
+            (None, None, Some(&o0)) => Some(super::pd_osc_word(
                 builder,
                 i32t,
                 oscs[o0].phase_ptr,
                 3,
                 "tr.oscnp",
             )),
-            (None, None) => None,
+            (None, None, None) => None,
         };
-        if let Some(np) = first_count {
-            let pos = builder
-                .build_load(i32t, np, "tr.pos")
-                .unwrap()
-                .into_int_value();
+        let pos = vd_pos.or_else(|| {
+            first_count.map(|np| {
+                builder
+                    .build_load(i32t, np, "tr.pos")
+                    .unwrap()
+                    .into_int_value()
+            })
+        });
+        if let Some(pos) = pos {
             let rem = builder
                 .build_int_sub(i32t.const_int(PD_BLOCK, false), pos, "tr.rem")
                 .unwrap();
@@ -2141,7 +2188,13 @@ pub(super) fn emit_block_loop<'ctx>(
         }
         builder.build_unconditional_branch(ibody).unwrap();
     }
-    if tr_slots.is_empty() && tr_oscs.is_empty() {
+    // The tick cell the run's end advances: the vd~'s without a block loop (with one, the clock is the run's place).
+    let tr_counts: Vec<PointerValue<'ctx>> = dl
+        .pd_tick
+        .filter(|_| vd_pos.is_some())
+        .into_iter()
+        .collect();
+    if tr_slots.is_empty() && tr_oscs.is_empty() && tr_counts.is_empty() {
         run_pos_end = None;
     }
 
@@ -2218,7 +2271,8 @@ pub(super) fn emit_block_loop<'ctx>(
     }
     if let (Some(bend), Some((pos, jend))) = (run_end, run_pos_end) {
         emit_tick_run_end(
-            ctx, builder, func, lops, &tr_slots, oscs, &tr_oscs, pos, i_hdr, jend, bend, icheck,
+            ctx, builder, func, lops, &tr_slots, oscs, &tr_oscs, &tr_counts, pos, i_hdr, jend,
+            bend, icheck,
         );
     }
 
@@ -2230,7 +2284,8 @@ pub(super) fn emit_block_loop<'ctx>(
 /// (0 at the tick's end), and when the run ends the tick each of its state words is stored as 0 if `PD_BIGORSMALL`
 /// (m_pd.h:940-945), as Pd's perform routines flush after their block's last sample. Each stepped exact pd `osc~`
 /// (`osc_slots`) keeps its block count the same way and, when the run ends the tick, takes Pd's block-end rounding of
-/// its phase (`kernels::pd_osc_tick_round`). Then on to `next`.
+/// its phase (`kernels::pd_osc_tick_round`). Each of `counts` (a pd-mode vd~'s tick cell) is a count cell alone. Then
+/// on to `next`.
 #[allow(clippy::too_many_arguments)]
 fn emit_tick_run_end<'ctx>(
     ctx: &'ctx Context,
@@ -2240,6 +2295,7 @@ fn emit_tick_run_end<'ctx>(
     slots: &[usize],
     oscs: &[OscInstance<'ctx>],
     osc_slots: &[usize],
+    counts: &[PointerValue<'ctx>],
     pos: IntValue<'ctx>,
     i_hdr: IntValue<'ctx>,
     jend: IntValue<'ctx>,
@@ -2276,6 +2332,13 @@ fn emit_tick_run_end<'ctx>(
     for s in osc_slots {
         let np = super::pd_osc_word(builder, i32t, oscs[*s].phase_ptr, 3, "tr.oscnp");
         builder.build_store(np, n2).unwrap();
+    }
+    for np in counts {
+        builder.build_store(*np, n2).unwrap();
+    }
+    if cells.is_empty() && osc_slots.is_empty() {
+        builder.build_unconditional_branch(next).unwrap();
+        return;
     }
     let bfl = ctx.append_basic_block(func, "tr.flush");
     builder.build_conditional_branch(tend, bfl, next).unwrap();
