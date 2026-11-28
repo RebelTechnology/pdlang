@@ -2388,7 +2388,9 @@ fn pd_mtab_add(
     out: &mut HashMap<String, Vec<f32>>,
 ) -> Result<(), String> {
     {
-        if pd_in_sig_subpatch(patch, n) {
+        // A host-loaded `soundfiler` writes its tables only during `pdlang_init`, before any DSP tick, so a nested
+        // canvas's place in the DSP sort cannot order its writes wrongly; its outlets send in the load cascade.
+        if pd_in_sig_subpatch(patch, n) && super::soundfiler::HostRead::of(n).is_none() {
             return Err(cerr(
                 n,
                 &pd_reader_refusal(
