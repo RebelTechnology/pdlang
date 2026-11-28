@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+"""refused <row> <out> <text>: pdlang refused the patch with a diagnostic containing <text>."""
+import _dsp
+name, row, (out,), (text,) = _dsp.args(1, 1)
+log = open(out[:-len(".out")] + ".log").read()
+rc = int(log.rsplit("pdlang-rc ", 1)[1])
+if rc == 0:
+    _dsp.result(name, row, False, "compiled (rc 0)")
+if text not in log:
+    first = log.strip().splitlines()[0] if log.strip() else ""
+    _dsp.result(name, row, False, f"rc {rc}, diagnostic lacks {text!r}: {first!r}")
+_dsp.result(name, row, True, f"rc {rc}, diagnostic has {text!r}")

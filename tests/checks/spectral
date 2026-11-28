@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+"""spectral <row> <out> <golden> <dB>: log-spectral distance (RMS of the dB difference of the Hann-windowed power
+spectra, over bins within 100 dB of the golden's peak), worst channel, at most <dB>."""
+import math
+import _dsp
+FLOOR = 100.0
+name, row, (out, gold), (bar,) = _dsp.args(2, 1)
+x, y = _dsp.audio(out), _dsp.audio(gold)
+worst = 0.0
+for c in range(2):
+    if _dsp.energy(x[c]) == 0 and _dsp.energy(y[c]) == 0:
+        continue
+    sx, sy = _dsp.spectrum_db(x[c]), _dsp.spectrum_db(y[c])
+    top = max(sy)
+    bins = [(p, q) for p, q in zip(sx, sy) if q > top - FLOOR or p > top - FLOOR]
+    if not bins:
+        continue
+    clip = lambda v: max(v, top - FLOOR)
+    d = math.sqrt(sum((clip(p) - clip(q)) ** 2 for p, q in bins) / len(bins))
+    worst = max(worst, d)
+ok = worst <= _dsp.num(bar)
+_dsp.result(name, row, ok, f"{worst:.3f} dB {'<=' if ok else '>'} {bar} ({worst - _dsp.num(bar):+.3f})")

@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""validate.py <deviations.tsv> <checks dir> <cases/*.mk ...>: the suite is consistent.
+
+Fails (exit 1) when
+- a line of a row file is not a row or a check line, or a row has no check;
+- a target is not <patch>-<mode> with mode libpd, pdlang or hvcc, or appears in two rules;
+- a check line names a script that is not in tests/checks/;
+- a check below exact (anything but `exact` and `trace`) has no line in deviations.tsv;
+- a line of deviations.tsv matches no check line (stale), or is malformed.
+"""
+import os
+import sys
+
+import cases
+
+EXACT = {"exact", "trace"}
+MODES = ("libpd", "pdlang", "hvcc")
+
+dev_tsv, checks_dir = sys.argv[1:3]
+rows, errors = cases.read(sys.argv[3:])
+used = set()
+seen = {}
+for row, _, checks in rows:
+    if row in seen:
+        errors.append(f"{row}: in two rules ({seen[row]}, {checks[0][2] if checks else '?'})")
+    seen[row] = checks[0][2] if checks else "?"
+for row, pre, checks in rows:
+    if not row.rsplit("-", 1)[-1] in MODES:
+        errors.append(f"{row}: the name must end in -libpd, -pdlang or -hvcc")
+    if len(pre) > 2:
+        errors.append(f"{row}: at most one prerequisite, the golden")
+    if not checks:
+        errors.append(f"{row}: no check")
+    for check, args, n in checks:
+        if check.startswith("_") or not os.path.isfile(os.path.join(checks_dir, check)):
+            errors.append(f"{n}: {row}: no check script tests/checks/{check}")
+        if check not in EXACT:
+            used.add((row, check))
+
+devs = {}
+for n, line in enumerate(open(dev_tsv), 1):
+    if not line.strip() or line.startswith("#"):
+        continue
+    f = line.rstrip("\n").split("\t")
+    if len(f) != 4 or not all(f):
+        errors.append(f"{dev_tsv}:{n}: needs 4 tab-separated fields: row, check, reason, reference")
+        continue
+    devs[(f[0], f[1])] = n
+for key in sorted(used - devs.keys()):
+    errors.append(f"{key[0]} {key[1]}: below exact, but not in deviations.tsv")
+for key in sorted(devs.keys() - used):
+    errors.append(f"{dev_tsv}:{devs[key]}: {key[0]} {key[1]}: matches no check in cases/")
+
+for e in errors:
+    print("validate:", e)
+nchecks = sum(len(c) for _, _, c in rows)
+print(f"validate: {len(rows)} rows, {nchecks} checks, {len(devs)} deviations, {len(errors)} errors")
+sys.exit(1 if errors else 0)

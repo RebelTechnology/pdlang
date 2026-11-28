@@ -1,0 +1,5 @@
+#N canvas 0 0 450 300 12;
+#X obj 10 10 netreceive 3000;
+#X obj 10 40 osc~ 100;
+#X obj 10 70 dac~;
+#X connect 1 0 2 0;

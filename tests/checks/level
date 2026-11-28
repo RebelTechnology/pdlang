@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""level <row> <out> <golden> <dB>: RMS and peak of each channel within <dB> of the golden's."""
+import math
+import _dsp
+name, row, (out, gold), (bar,) = _dsp.args(2, 1)
+x, y = _dsp.audio(out), _dsp.audio(gold)
+worst, what = 0.0, "rms"
+for c in range(2):
+    for kind, f in (("rms", lambda v: math.sqrt(_dsp.energy(v) / max(len(v), 1))), ("peak", lambda v: max((abs(s) for s in v), default=0.0))):
+        a, b = f(x[c]), f(y[c])
+        if a == b:
+            continue
+        d = math.inf if a == 0 or b == 0 else abs(20 * math.log10(a / b))
+        if d > worst:
+            worst, what = d, f"{kind} ch {c}"
+ok = worst <= _dsp.num(bar)
+_dsp.result(name, row, ok, f"{_dsp.fmt(worst, 3)} dB {'<=' if ok else '>'} {bar} ({what})")

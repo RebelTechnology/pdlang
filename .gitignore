@@ -12,3 +12,7 @@ __pycache__/
 
 # harness/testdata/* IS tracked: the gate inputs (probes, rows, expected outputs, committed references; its
 # *.f32 inputs are force-added past the rule above). A run's output never goes there.
+
+# Test suite build output and goldens (tests/Makefile)
+tests/build/
+tests/golden/

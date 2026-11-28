@@ -1,0 +1,4 @@
+# row	check	reason	reference (tab-separated). Every check below exact in cases/*.mk needs a line here.
+osc-sweep-hvcc	snr	hvcc mode's osc~ is hvcc's sine approximation, not Pd's table	G1 (hvcc mode matches hvcc)
+osc-sweep-hvcc	level	hvcc mode's osc~ is hvcc's sine approximation, not Pd's table	G1 (hvcc mode matches hvcc)
+netreceive-pdlang	refused	netreceive is excluded from DEL5 (network objects)	docs/VANILLA-SCOPE.md
