@@ -22,6 +22,16 @@ const PARTS: [usize; 3] = [64, 37, 1];
 const SR: f64 = 48000.0;
 const TICKS: u32 = 60;
 
+/// The ctx module's IR before optimisation. (The binding drops the module's temporaries before `ctx`: a tail
+/// expression would outlive it.)
+#[allow(clippy::let_and_return)]
+fn ctx_ir(text: &str, mode: CompatMode) -> String {
+    let ctx = Context::create();
+    let m = build_ctx_module_from_graph_seeded(&ctx, "t", &tree(text, mode), None).expect("builds");
+    let s = m.print_to_string().to_string();
+    s
+}
+
 /// The ctx ABI at `SR` driven by `ev` (`Err(n)`: n samples in host buffers of up to `part`; `Ok`:
 /// `pdlang_send_message`): (left, right).
 fn render(text: &str, mode: CompatMode, ev: &[Ev], part: usize) -> (Vec<f32>, Vec<f32>) {
@@ -149,13 +159,7 @@ fn check(text: &str, tap: &str, wms: f32, wf: bool, n: usize) {
     );
     let ev = events();
     for mode in MODES {
-        let ir = {
-            let ctx = Context::create();
-            let m = build_ctx_module_from_graph_seeded(&ctx, "t", &tree(text, mode), None)
-                .expect("builds");
-            let s = m.print_to_string().to_string();
-            s
-        };
+        let ir = ctx_ir(text, mode);
         assert!(
             ir.contains("%pdvd_fn.v"),
             "{:?}: the loop's fn counter",
