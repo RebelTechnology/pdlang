@@ -164,7 +164,11 @@ fn a_constant_clip_is_clip_do_in_the_pd_modes() {
     }
     for clip in clips {
         let hv = ir(&root(clip, false), CompatMode::Hvcc);
-        assert!(has(&hv, "llvm.minnum.f32") && has(&hv, "llvm.maxnum.f32"), "{}", clip);
+        assert!(
+            has(&hv, "llvm.minnum.f32") && has(&hv, "llvm.maxnum.f32"),
+            "{}",
+            clip
+        );
         assert!(!has(&hv, "pdclip"), "{}", clip);
     }
 }
