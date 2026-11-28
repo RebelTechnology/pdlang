@@ -73,16 +73,18 @@ entry:
   %osc0_inc.v = load i32, ptr %osc0_inc, align 4, !alias.scope !0, !noalias !3
   %del0_size.v = load i32, ptr %del0_size, align 4, !alias.scope !0, !noalias !3
   %bs64 = zext i32 %n to i64
-  %i = alloca i64, align 8
-  store i64 0, ptr %i, align 4
+  %i = alloca i32, align 4
+  store i32 0, ptr %i, align 4
+  %bs32 = trunc i64 %bs64 to i32
   br label %i.check
 
 i.check:                                          ; preds = %i.inc, %entry
-  %i.cur = load i64, ptr %i, align 4
-  %i.lt = icmp ult i64 %i.cur, %bs64
+  %i.cur = load i32, ptr %i, align 4
+  %i.lt = icmp ult i32 %i.cur, %bs32
   br i1 %i.lt, label %i.body, label %i.end
 
 i.body:                                           ; preds = %i.check
+  %i.w = zext i32 %i.cur to i64
   %delr0_r.v = load i32, ptr %delr0_r, align 4, !alias.scope !0, !noalias !3
   %delr0_p = getelementptr inbounds float, ptr %del0_buf, i32 %delr0_r.v
   %delr0_y = load float, ptr %delr0_p, align 4, !alias.scope !6, !noalias !7
@@ -115,7 +117,7 @@ i.body:                                           ; preds = %i.check
   %del0_w_next = select i1 %del0_w_wrap, i32 0, i32 %del0_w_nx
   store i32 %del0_w_next, ptr %del0_w, align 4, !alias.scope !0, !noalias !3
   %dac_l = fadd float %fma, 0.000000e+00
-  %idx_l = add i64 0, %i.cur
+  %idx_l = add i64 0, %i.w
   %gep = getelementptr float, ptr %out.l, i64 %idx_l
   store float %dac_l, ptr %gep, align 4, !alias.scope !8, !noalias !9
   %gep2 = getelementptr float, ptr %out.r, i64 %idx_l
@@ -123,8 +125,8 @@ i.body:                                           ; preds = %i.check
   br label %i.inc
 
 i.inc:                                            ; preds = %i.body
-  %i.next = add i64 %i.cur, 1
-  store i64 %i.next, ptr %i, align 4
+  %i.next = add nuw i32 %i.cur, 1
+  store i32 %i.next, ptr %i, align 4
   br label %i.check
 
 i.end:                                            ; preds = %i.check

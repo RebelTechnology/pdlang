@@ -29,16 +29,18 @@ entry:
   %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 4
   %osc0_inc.v = load i32, ptr %osc0_inc, align 4, !alias.scope !0, !noalias !3
   %bs64 = zext i32 %n to i64
-  %i = alloca i64, align 8
-  store i64 0, ptr %i, align 4
+  %i = alloca i32, align 4
+  store i32 0, ptr %i, align 4
+  %bs32 = trunc i64 %bs64 to i32
   br label %i.check
 
 i.check:                                          ; preds = %i.inc, %entry
-  %i.cur = load i64, ptr %i, align 4
-  %i.lt = icmp ult i64 %i.cur, %bs64
+  %i.cur = load i32, ptr %i, align 4
+  %i.lt = icmp ult i32 %i.cur, %bs32
   br i1 %i.lt, label %i.body, label %i.end
 
 i.body:                                           ; preds = %i.check
+  %i.w = zext i32 %i.cur to i64
   %phase = load i32, ptr %phase_l, align 4, !alias.scope !0, !noalias !3
   %phase_sh = lshr i32 %phase, 9
   %phase_or = or i32 %phase_sh, 1065353216
@@ -57,7 +59,7 @@ i.body:                                           ; preds = %i.check
   %s2 = call float @llvm.fma.f32(float %x5, float f0x3C005762, float %s1)
   %mul = fmul float %s2, 5.000000e-01
   %dac_l = fadd float %mul, 0.000000e+00
-  %idx_l = add i64 0, %i.cur
+  %idx_l = add i64 0, %i.w
   %gep = getelementptr float, ptr %out.l, i64 %idx_l
   store float %dac_l, ptr %gep, align 4, !alias.scope !3, !noalias !0
   %dac_r = fadd float %mul, 0.000000e+00
@@ -66,8 +68,8 @@ i.body:                                           ; preds = %i.check
   br label %i.inc
 
 i.inc:                                            ; preds = %i.body
-  %i.next = add i64 %i.cur, 1
-  store i64 %i.next, ptr %i, align 4
+  %i.next = add nuw i32 %i.cur, 1
+  store i32 %i.next, ptr %i, align 4
   br label %i.check
 
 i.end:                                            ; preds = %i.check
