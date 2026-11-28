@@ -8,7 +8,8 @@ libpd at `/opt/libpd`, a C compiler and Python 3.
 builds the goldens and the patches it needs, runs every check and reports each FAIL with its margin. Other targets:
 `golden`, `golden-check` (render every golden twice and compare), `validate` (cases/*.mk against deviations.tsv and
 `checks/`), `try ROW=<row> CHECK="<check> [args]" [GOLDEN=<file>]` (one check on one row, printed, nothing
-recorded) and `clean`. Everything built, goldens included, goes to `tests/build/` (not tracked).
+recorded), `clean` and `clean-golden`. Builds and results go to `tests/build/`, goldens to `tests/golden/`;
+neither is tracked, and `make clean` keeps the goldens.
 
 - `cases/*.mk`: the rows, one file per object family. One rule per patch; its targets are `<patch>-<mode>` for each
   mode (`libpd`, `pdlang`, `hvcc`) the checks apply to, its prerequisite is the golden, and each recipe line is one

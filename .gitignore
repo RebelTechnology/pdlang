@@ -15,3 +15,4 @@ __pycache__/
 
 # Test suite build output and goldens (tests/Makefile)
 tests/build/
+tests/golden/
