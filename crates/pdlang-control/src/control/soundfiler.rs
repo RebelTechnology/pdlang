@@ -33,6 +33,10 @@ mod sfhost_get_tests;
 #[path = "sfhost_range_tests.rs"]
 mod sfhost_range_tests;
 
+#[cfg(test)]
+#[path = "sfhost_sigsub_tests.rs"]
+mod sfhost_sigsub_tests;
+
 /// The class an embedded `soundfiler` becomes (a name no patch can create: Pd's class names never start with `__`
 /// in a box this compile reads, and the lowering's own synthetic classes use the same prefix).
 pub const SF_EMBEDDED: &str = "__soundfiler_embedded";
@@ -603,8 +607,7 @@ impl<'a> Cascade<'a> {
 /// a `;` or `,` glued to another atom (a symbol atom `;`), or a receiver name holding a `$` or a backslash.
 fn pd_msg_parts(n: &Node) -> Option<super::msg::MsgSplit> {
     let sep = |t: &String| t == "\\;" || t == "\\,";
-    if n
-        .body
+    if n.body
         .iter()
         .any(|t| (t.contains(';') || t.contains(',')) && !sep(t))
     {
