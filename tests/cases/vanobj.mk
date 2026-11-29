@@ -2283,7 +2283,8 @@ p275n_makenote-libpd p275n_makenote-pdlang: golden/libpd/p275n_makenote.out
 # p276: `delay` / `metro` / `timer` with a creation tempo and unit (`sec`, `min`, `msec`, `persec`, `permin`, `permsec`;
 # from a loadbang): the unit's product / quotient, tempo 0, an amount <= 0, the right inlet in the unit, a value that is
 # not exact in binary32, a metro stepped through a counter, a timer's two inlets, two units in one tick, the static
-# schedule.
+# schedule. p276a..p276i and p276n have a receive-all marker: their idle `[r pin]` only when exposed sends the patch to
+# the run-time queue; the default build refuses a `print` reached from a scheduled `del` bang.
 p276a_sec-libpd p276a_sec-pdlang: golden/libpd/p276a_sec.out
 	exact $@ $^
 	trace $@ $^
@@ -2404,7 +2405,8 @@ p277l_noprint_float-libpd p277l_noprint_float-pdlang: golden/libpd/p277l_noprint
 # the seven message shapes from the host (`3 4`, `5`, `bang`, `symbol hi`, `foo 2`, `1 foo 2`, `foo`) and from a loadbang
 # (the static schedule and the queue's init target), a host float, the right inlet set by a loadbang's message (a list, a
 # symbol, a bang) with the left one fed from the host or the loadbang, and the clone router written out by hand (`route`
-# / `t a a a` and three `list prepend $1` abstractions, p278_c.pd).
+# / `t a a a` and three `list prepend $1` abstractions, p278_c.pd). p279i_loadbang_q has a receive-all marker: without
+# its exposed `[r pin]` the patch stays on the static loadbang schedule, which does not model the value computation.
 p279a_one-libpd p279a_one-pdlang: golden/libpd/p279a_one.out
 	exact $@ $^
 	trace $@ $^
@@ -2843,7 +2845,9 @@ p294h_n16_signal_ms-libpd p294h_n16_signal_ms-pdlang: golden/libpd/p294h_n16_sig
 # p315: what a reblocked canvas and a table take from load time: a nameless `floatatom` passing its float on to a
 # block~'s `set`, two receives of one name (a block~ `set` and a `*~` right inlet), an array `resize`d at load (shrunk,
 # grown, shrunk to 1 then grown, read by `tabreceive~` and written by `tabwrite~`, the compressor's Hann shape), a `set`
-# into a named `nbx` (stored without output, then a bang; a run-time `set` between bangs).
+# into a named `nbx` (stored without output, then a bang; a run-time `set` between bangs). p315g_nbx_set_bang has a
+# receive-all marker: without its exposed receives (`[r p315g-hsl]`, `[r p315g-n]`) the patch stays on the static
+# loadbang schedule, which does not model the value computation.
 p315a_atom_set_queue-libpd p315a_atom_set_queue-pdlang: golden/libpd/p315a_atom_set_queue.out
 	exact $@ $^
 	trace $@ $^
