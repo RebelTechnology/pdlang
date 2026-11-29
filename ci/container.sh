@@ -36,7 +36,7 @@
 # CARGO_TARGET_DIR (passed in when set; `run` defaults it to $SCRATCH_DIR/pdlang_cargo_target, or with
 # PDLANG_CARGO_CACHE to the cache's target), PDLANG_CARGO_CACHE (unset: no cache),
 # BENCH_WARMUP, BENCH_REPS, BENCH_ARGS, PDLANG_CTX_PARTITION, PDLANG_REFCACHE_STATS (passed in when set),
-# the leg overrides `ci/run.sh` reads (the *_PD_PROBES / *_PROBES dirs, *_PD_BASELINES, *_BAR, TABSIG_HV_ROWS,
+# the leg overrides `ci/run.sh` reads (the *_PD_PROBES / *_PROBES dirs, *_PD_BASELINES, *_BAR,
 # PDLANG_EXT_SETUPS; passed in when set, any path in the worktree or $SCRATCH_DIR; the list is in `run` below),
 # PDLANG_COMMIT (not a knob: set in the container to the host's `git -C <worktree root> rev-parse HEAD`,
 # unset when that fails; harness/owl/devtest/build.sh writes it to its manifest),
@@ -128,7 +128,6 @@ run () {
   # PDLANG_REFCACHE_DIR, PDLANG_CYCLONE_SRC) has its own mount point above and is not listed here. The probe dirs of the timed and ctlvec
   # legs are assigned without an override in `ci/run.sh`, so they are not listed.
   for v in CARGO_TARGET_DIR BENCH_WARMUP BENCH_REPS BENCH_ARGS PDLANG_CTX_PARTITION PDLANG_REFCACHE_STATS \
-           TABSIG_HV_ROWS \
            EXTSIG_PROBES EXTSIG_BAR \
            EXT_PD_BAR PDLANG_EXT_SETUPS \
            EXTLIB_PROBES; do

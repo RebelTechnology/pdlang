@@ -111,6 +111,7 @@ files and baselines.
   usage alternatives or printed values. A release `pdlang` built in the container needs its libc (on the
   host: `GLIBC_2.27 not found`): run it only through `ci/container.sh run`. The container does not mount the evidence dir: copy a
   helper script into scratch, run it there, copy its output back.
+- Several `--all` irdiffs run detached in parallel (each awaited with `sh ci/waitrc.sh`) take about 45 min wall for three, not 3 x 27 min.
 - plibpd's work dir for a row is `<work>/<mode>/<row>/` (`harness/plibpd.py` `one` and `main`; default `--work` `$SCRATCH_DIR/plibpd`;
   `<row>` is the `.pd`'s folder name, section 6).
 
@@ -197,6 +198,7 @@ Tests, probes and evidence:
 - A unit test that calls `ControlPlan` / `build_queue` internals directly on a patch with a looping `until` overflows the 2 MB
   test thread: run its body on a thread of `CTL_STACK_BYTES` (`crates/pdlang-control/src/control/sim.rs`; pattern:
   `crates/pdlang-control/src/control/qloop_real_tests.rs`).
+- Debug output from inside the control-plan thread (`build_queue`, `ControlPlan::build`) goes to a file, never `eprintln!`: one there hung a compile for 30 min.
 - A gated probe row must be audible: a spec copied from a non-gated probe dir has no sound, so add one (and the idle `[r pin]`
   where the static schedule needs it, template above); on the static loadbang schedule it is a constant tone (a list
   object's output is not modelled there).

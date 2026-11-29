@@ -134,7 +134,9 @@ leg must not lose what the leg checked. Besides `bash ci/gate.sh tests` (every r
 
 - **The rows.** Every probe of the leg is a row in both modes the leg ran, with the leg's bar or a stricter one (the
   leg's `inf` dB audio is `exact`, its line-exact trace is `trace`); a row below that has its `tests/deviations.tsv`
-  line, whose reason is the leg's own (its baseline's cause).
+  line, whose reason is the leg's own (its baseline's cause). A leg against hvcc (`harness/sweep.py`) moves as
+  `-hvcc` rows against hvcc goldens (`golden/hvcc/<patch>.out`, mainline hvcc's own C); the suite renders native
+  code only, so the report names the leg's wasm32 and thumbv7em checks it does not carry over.
 - **Code coverage.** Build one instrumented pdlang from the change (`make -C tests coverage-code` builds it,
   `$BUILD/cov/target/release/pdlang`, and writes the suite's per-line export `$BUILD/cov/pdlang.lcov`). Run the
   base's leg with that binary in a detached worktree of the base (the leg's own runner and rows, each pdlang process
@@ -145,7 +147,8 @@ leg must not lose what the leg checked. Besides `bash ci/gate.sh tests` (every r
   `python3 tests/tools/coverage.py covdiff <leg>.lcov <suite>.lcov --only '^crates/pdlang-(front|control|codegen)/'`
   lists the lines the leg covers and the suite does not. The step is safe when there are none, or each listed line
   is either covered by a row the change adds or one only a driver path the suite does not take reaches (the suite
-  compiles with `-c`, the plibpd legs with `render-emit-ctx --host-receive-all`), named in the change's report.
+  compiles with `-c`, the plibpd legs with `render-emit-ctx --host-receive-all`, a sweep leg also its wasm32 and
+  thumbv7em emits), named in the change's report.
   One binary for both runs keeps the line numbers comparable; with no `crates/**` change the base's sources are the
   change's.
 - **Behaviour and code coverage before and after** (`make -C tests coverage-behaviour coverage-code` in the base and in

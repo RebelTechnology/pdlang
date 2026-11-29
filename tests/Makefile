@@ -1,7 +1,8 @@
 # The pdlang compliance test suite (contributors only; see tests/README.md).
 #
 #   make check          build missing goldens and patches, run every check, report (exit 1 on a FAIL)
-#   make golden         render every missing or stale golden the rows use (libpd), each twice: a golden whose two
+#   make golden         render every missing or stale golden the rows use (libpd, or hvcc's own C for the
+#                       golden/hvcc/ ones; tests/README.md), each twice: a golden whose two
 #                       renders differ fails and is not kept (make check builds goldens the same way)
 #   make golden-check   manual: render every existing golden a second time and fail on any difference (e.g. after
 #                       a CI image change)
@@ -35,6 +36,9 @@ LLVM_BIN ?= /opt/llvm/bin
 COV := $(BUILD)/cov
 
 .PHONY: check golden golden-check validate try clean realclean coverage coverage-behaviour coverage-code
+# The goals run one after another (`make golden golden-check -j4`: two sub-makes at once would each build a missing
+# golden, both writing its files and its hvcc work dir); each sub-make still runs its own rules with -j.
+.NOTPARALLEL:
 check golden golden-check validate try:
 	@mkdir -p $(BUILD) $(GOLDEN)
 	@ln -sfn $(GOLDEN) $(BUILD)/golden

@@ -125,6 +125,11 @@ p165k_sr-hvcc: golden/hvcc/p165k_sr.out
 	exact $@ $^
 	trace $@ $^
 
+# p165k_sr48: a copy of p165k_sr with no rate marker, the same patch at 48 kHz.
+p165k_sr48-hvcc: golden/hvcc/p165k_sr48.out
+	exact $@ $^
+	trace $@ $^
+
 # p165l: the readers before the writer in the file (lower node numbers) but after it in hvcc's order.
 p165l_order-hvcc: golden/hvcc/p165l_order.out
 	exact $@ $^
