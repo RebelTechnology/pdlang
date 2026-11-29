@@ -1512,8 +1512,11 @@ fn table_of_skip(
         data.iter_mut().for_each(|p| *p = v);
     }
     // The control layer folds a control `tabread` of a table at compile time with hvcc's table (prims.rs
-    // `table_defs`); where that is not Pd's table both cannot be right at once.
-    let ctl_reads = patch.nodes.iter().any(|n| {
+    // `table_defs`); where that is not Pd's table both cannot be right at once. A table one `tabsend~` writes is queue
+    // cells holding Pd's load-time points for its control `tabread` (`pd_sendtab_init`), which then folds nothing.
+    let sent_cells = pdlang_control::control::pd_sendtab_sender(patch, &name).is_some();
+    let ctl_reads = !sent_cells
+        && patch.nodes.iter().any(|n| {
         n.kind == NodeKind::Object
             && n.name == "tabread"
             && matches!(n.args.first(), Some(Arg::Sym(s)) if *s == name)
