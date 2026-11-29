@@ -382,6 +382,16 @@ pub(in crate::lower) fn build_plan(
                         .into_iter()
                         .zip(inputs[ui][class.n_in + class.n_out..].iter().cloned())
                         .collect();
+                // Then the input of each `tabsend~` that stores into its table's queue cells.
+                let stores: Vec<(region::TabStore, Signal)> =
+                    region::tab_stores(patch, region::canvas_of(b.index))
+                        .into_iter()
+                        .zip(
+                            inputs[ui][class.n_in + class.n_out + rings.len()..]
+                                .iter()
+                                .cloned(),
+                        )
+                        .collect();
                 // A `lrshift~` of the canvas runs Pd's kernel over the canvas's block length, not the external's
                 // perform over the tick.
                 let members: Vec<(usize, Option<UnitClass>, &[Signal])> = (0..nodes.len())
@@ -395,9 +405,13 @@ pub(in crate::lower) fn build_plan(
                     })
                     .collect();
                 // The rings' stores are roots of the inner cut's last segment beside the outlets' trees.
-                let sinks: Vec<&Signal> = trees.iter().chain(rings.iter().map(|r| &r.1)).collect();
+                let sinks: Vec<&Signal> = trees
+                    .iter()
+                    .chain(rings.iter().map(|r| &r.1))
+                    .chain(stores.iter().map(|s| &s.1))
+                    .collect();
                 let plan = inner_plan(patch, &members, &sinks, (float, sh.n))?;
-                Some(region::Body::new(patch, &sh, trees, plan, rings)?)
+                Some(region::Body::new(patch, &sh, trees, plan, rings, stores)?)
             }
             _ => None,
         };

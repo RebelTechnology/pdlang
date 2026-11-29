@@ -5052,6 +5052,11 @@ impl<'a> QSim<'a> {
         self.cells.extend_from_slice(&data);
         self.mtab_of.insert(name.to_string(), (base, len));
         self.mtabs.push((name.to_string(), base, len));
+        // A table a `tabsend~` writes: the sender's lowering finds the cells under its own key and stores its samples
+        // there at each run of its canvas. The reference machine keeps the load-time points (it runs no signal object).
+        if let Some(s) = super::pd_sendtab_sender(self.p, name) {
+            self.mtabs.push((super::pd_mtab_send_key(s), base, 0));
+        }
         if let Some(r) = self.resize_of(name)? {
             let lc = self.cells.len() as u32;
             self.mtab_lc.insert(name.to_string(), lc);

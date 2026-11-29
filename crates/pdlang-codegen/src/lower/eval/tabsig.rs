@@ -4674,7 +4674,10 @@ pub(in crate::lower) fn pd_tabrecv(
     // `min(points, N)` points as they stand at each run of the receiver's canvas, so the copy is the cells at the
     // sample's place in the block, in a canvas of 64 or a reblocked one, and zeros past the table's end. The control
     // layer (`pd_mtab_init`) refused a second writer of the table (`tabwrite~` / `tabsend~` / `soundfiler`) first.
-    if let Some((_, _, len)) = mtabs.iter().find(|(t, _, _)| *t == name) {
+    // A table whose cells its one `tabsend~` stores into, for a control `tabread` (`pd_mtab_send_key`), is read
+    // through the sender as below: the cells hold the sender's last run only between ticks.
+    let send_cells = sender.is_some_and(|s| tabsend_in_cells(mtabs, s));
+    if let (Some((_, _, len)), false) = (mtabs.iter().find(|(t, _, _)| *t == name), send_cells) {
         if let Some(s) = sender {
             return Err(refuse(
                 src,
@@ -4910,7 +4913,10 @@ pub(in crate::lower) fn pd_tabsend(
     let Some(name) = name else {
         return Ok(None);
     };
-    if mtabs.iter().any(|(t, _, _)| *t == name) {
+    // A table a control `tabread` reads: the queue plan lists its cells, which this sender stores into
+    // (`tabsend_store`); the control layer (`pd_sendtab_init`) refused every other writer and reader shape.
+    let cells = tabsend_in_cells(mtabs, src.index);
+    if !cells && mtabs.iter().any(|(t, _, _)| *t == name) {
         return Err(refuse(
             src,
             &format!(
@@ -4929,7 +4935,7 @@ pub(in crate::lower) fn pd_tabsend(
             ),
         ));
     }
-    if let Some((n, class)) = non_receive_reader(patch, &name, src.index) {
+    if let Some((n, class)) = non_receive_reader(patch, &name, src.index, cells) {
         return Err(refuse(
             src,
             &format!(
@@ -4953,8 +4959,15 @@ pub(in crate::lower) fn pd_tabsend(
 
 /// The first object or message box of `patch` (other than `skip`) that reads or addresses the table `name` and is not a
 /// `tabreceive~` / `tabsend~` / `table`, with its class: any box that names it, a table reader that names no table (a `set`
-/// may point it at this one), or a message box that holds its name. [`writer_of`] finds the writers.
-fn non_receive_reader(patch: &Patch, name: &str, skip: usize) -> Option<(usize, String)> {
+/// may point it at this one), or a message box that holds its name. [`writer_of`] finds the writers. With `ctl_read`
+/// (the table is queue cells the sender stores into, [`tabsend_in_cells`]) a control `tabread` naming it is no such
+/// reader: it reads the cells at message time.
+fn non_receive_reader(
+    patch: &Patch,
+    name: &str,
+    skip: usize,
+    ctl_read: bool,
+) -> Option<(usize, String)> {
     const READERS: &[&str] = &[
         "tabread~",
         "tabread4~",
@@ -4969,7 +4982,11 @@ fn non_receive_reader(patch: &Patch, name: &str, skip: usize) -> Option<(usize, 
         }
         match n.kind {
             NodeKind::Object => {
-                if matches!(n.name.as_str(), "tabreceive~" | "tabsend~" | "table") {
+                if matches!(n.name.as_str(), "tabreceive~" | "tabsend~" | "table")
+                    || (ctl_read
+                        && n.name == "tabread"
+                        && matches!(n.args.as_slice(), [Arg::Sym(s)] if s == name))
+                {
                     continue;
                 }
                 let names_it = n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name));
@@ -4991,6 +5008,78 @@ fn non_receive_reader(patch: &Patch, name: &str, skip: usize) -> Option<(usize, 
         }
     }
     None
+}
+
+/// Does the queue plan (`mtabs`) hold the table of `tabsend~` node `sender` as cells the sender stores into (a control
+/// `tabread` reads the table: `pdlang_control::control::pd_mtab_send_key`)?
+pub(in crate::lower) fn tabsend_in_cells(mtabs: &[(String, u32, u32)], sender: usize) -> bool {
+    let key = pdlang_control::control::pd_mtab_send_key(sender);
+    mtabs.iter().any(|(k, _, _)| *k == key)
+}
+
+/// The first point of table `t`'s queue cells when the `tabsend~` node `sender` stores into them (a control `tabread`
+/// reads the table between ticks, [`tabsend_in_cells`]), `None` for every other sender and without a run-time queue.
+pub(in crate::lower) fn tabsend_cells<'ctx>(
+    builder: &Builder<'ctx>,
+    qrt: Option<&QueueRt<'ctx>>,
+    sender: usize,
+    t: &TabSig,
+) -> Option<PointerValue<'ctx>> {
+    let q = qrt?;
+    let key = pdlang_control::control::pd_mtab_send_key(sender);
+    q.mtab_words.iter().find(|(k, _, _)| *k == key)?;
+    mtab_buf(builder, Some(q), t)
+}
+
+/// Pd's `tabsend_perform` store of one flushed sample `v` at the block position `at` (an i32 in 0 .. `cap` - 1, `cap`
+/// the block length of the sender's canvas) into the table's cells `buf` of `points` points: point `at` when `at <
+/// min(points, cap)`; past that the points keep their values (the store rewrites the last stored point with itself,
+/// so a sample needs no branch).
+pub(in crate::lower) fn tabsend_store<'ctx>(
+    builder: &Builder<'ctx>,
+    buf: PointerValue<'ctx>,
+    at: IntValue<'ctx>,
+    v: FloatValue<'ctx>,
+    points: usize,
+    cap: usize,
+    tag: &str,
+) {
+    use inkwell::IntPredicate as I;
+    let lim = points.min(cap) as u64;
+    if lim == 0 {
+        return;
+    }
+    let f32t = v.get_type();
+    let it = at.get_type();
+    if lim >= cap as u64 {
+        let p = unsafe { builder.build_in_bounds_gep(f32t, buf, &[at], &format!("{}_p", tag)) }
+            .unwrap();
+        builder.build_store(p, v).unwrap();
+        return;
+    }
+    let inside = builder
+        .build_int_compare(I::ULT, at, it.const_int(lim, false), &format!("{}_in", tag))
+        .unwrap();
+    let j = builder
+        .build_select(
+            inside,
+            at,
+            it.const_int(lim - 1, false),
+            &format!("{}_j", tag),
+        )
+        .unwrap()
+        .into_int_value();
+    // SAFETY: `j` lies in 0 .. lim - 1, inside the table's points.
+    let p = unsafe { builder.build_in_bounds_gep(f32t, buf, &[j], &format!("{}_p", tag)) }.unwrap();
+    let old = builder
+        .build_load(f32t, p, &format!("{}_old", tag))
+        .unwrap()
+        .into_float_value();
+    let w = builder
+        .build_select(inside, v, old, &format!("{}_w", tag))
+        .unwrap()
+        .into_float_value();
+    builder.build_store(p, w).unwrap();
 }
 
 /// Pd's `tabsend_perform` store of one input sample: 0 for a value `PD_BIGORSMALL` flags (very large or very small in
