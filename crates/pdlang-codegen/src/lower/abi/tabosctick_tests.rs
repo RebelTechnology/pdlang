@@ -8,9 +8,10 @@
 //! the block loop of a patch with a control plan), every split of the samples into host calls, beside a `lop~` and
 //! alone, and with phase messages at a tick start and, in pdlang mode, inside a tick.
 //!
-//! A mutant that renormalises `x_phase` at every run end (not only a tick's) fails
-//! `the_tabosc_is_pds_for_any_call_sizes` on a split with calls that end mid-tick; one that drops the run start's
-//! tick test (recomputing `dphase` at every run start) fails it too.
+//! A mutant that drops the run start's tick test (recomputing `dphase` from `x_phase` at every run start) fails
+//! `the_tabosc_is_pds_for_any_call_sizes` on a split with calls that end mid-tick, and one that drops the run
+//! start's phase message fails `phase_messages_are_pds_at_the_next_tick_start`. Renormalising `x_phase` at every run
+//! end is no mutant: nothing reads `x_phase` before the tick's last run end rewrites it.
 use super::super::eval::tabsig::tabosc_ref_tick;
 use super::super::pdosc_cycle105_tests::assert_bits;
 use super::super::*;
