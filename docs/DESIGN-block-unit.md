@@ -1493,7 +1493,8 @@ signal sub-patch order text in a sub-patch).
   pass): the root over 64, 200 (its first 66 points filled at load) and 40 points, `1e-25` / `1e25` inputs stored as 0
   and `1e-15` kept, a `loadbang` reader before the first run, a `$0` name read in a sub-patch; `block~ 256 4 1` with a
   `bang~` reader in the canvas, the blur's `bang~ -> until` loop, a reader at the root, tables of 600 (260 filled) and
-  100 points. `plibpd-gate` and `fmpd-gate` PASS (0 rows moved). Release irdiffs vs the base: IRDIFF_RESULTS.
+  100 points. `plibpd-gate` and `fmpd-gate` PASS (0 rows moved). Release irdiffs vs the base: hvcc `differing=0`; libpd and pdlang `--all --base-tree --allow-lift`
+  `differing-outside-new=0`, `lifted=0`, `moved=0` (no irdiff row reads a `tabsend~` table with a control `tabread`).
 - **The next blocker** (both pd modes alike). `abs_monoblur4096` alone (the scratch wrapper of BT5b18, `blockers.py
   --queue`): its first row is now the inlet message `[; $1-spect const 0(` (msg node 1048597): "`tabsend~` (object 9):
   ... table `1004-spect` has a second writer: a message box sends to a receiver named at run time (node 1048597)"; then
