@@ -464,8 +464,9 @@ pub(super) fn pd_garray_list(
 
 /// Cycle 122: the static / timed simulation's view of a message sent to a table's name: `Some((first, vals))`
 /// when Pd's `garray_list` writes it (a list of at least two atoms, an explicit `list` selector dropped; a
-/// symbol element reads as 0, `atom_getfloat`). A bang, a single float or a message with another selector
-/// writes nothing (a selector is a `garray` method, not modelled here).
+/// symbol element reads as 0, `atom_getfloat`). A bang, a single float or a message with another selector is
+/// `None`: a bang and a float write nothing, a selector is a `garray` method (`const`, or a refusal by name: the
+/// "Pd's `garray` method messages" section below).
 pub(super) fn pd_table_list_atoms(msg: &[MAtom]) -> Option<(f32, Vec<f32>)> {
     let atoms = match msg {
         [MAtom::Sym(s), rest @ ..] if s == "list" => rest,
@@ -2300,8 +2301,9 @@ const PD_MTAB_UNBUILT_READERS: &[&str] = &["tabwrite~", "tabsend~", "soundfiler"
 /// argument, a connection out of its two inlets or from it; a table of more than
 /// [`PD_MTAB_MAX_LEN`] points; a written table that a second writer (`tabwrite~` / `tabsend~` / `soundfiler`) also
 /// writes (the signal readers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` / `tabreceive~` and the control
-/// `tabread4` are built), or a message / `send` addresses. (`array set`'s
-/// own shape is `pd_array_spec`'s, checked before the queue is built.)
+/// `tabread4` are built), or a message / `send` addresses other than the sends of a table a `const` writes
+/// ([`pd_table_send_writes_cells`]). A table a `const` message box sends to ([`pd_const_tables`]) is listed too, its
+/// send the writer. (`array set`'s own shape is `pd_array_spec`'s, checked before the queue is built.)
 pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> {
     let mut out: HashMap<String, Vec<f32>> = HashMap::new();
     // Cycle 166 (w1-arrsize): the tables `array size` resizes at run time, their constant sizes checked first.
@@ -2501,7 +2503,8 @@ pub fn pd_mtab_send_key(sender: usize) -> String {
 /// with its contents as Pd holds them after the load (as [`pd_mtab_init`]'s), or the refusal naming the first shape
 /// that is not built: two `tabsend~` boxes of the table, a `tabsend~` beside another writer or addresser (a control
 /// `tabwrite` / `array set`, which [`pd_mtab_init`] names first, a `tabwrite~`, a `soundfiler`, a message box or a
-/// `send` to the table), a control `tabread4` over the table, or a table of more than [`PD_MTAB_MAX_LEN`] points. (The
+/// `send` to the table other than the sends of a table a `const` writes, [`pd_table_send_writes_cells`], which write the
+/// cells at message time), a control `tabread4` over the table, or a table of more than [`PD_MTAB_MAX_LEN`] points. (The
 /// `array` readers of such a table are refused by [`pd_array_spec`], the signal readers other than `tabreceive~` by
 /// the lowering.)
 pub fn pd_sendtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> {
