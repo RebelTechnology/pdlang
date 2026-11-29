@@ -6,6 +6,7 @@
 # (tests/events.h) is built with --host-receive-all, so its plain receives take them, and host.o sends
 # them; a receive the build does not expose fails the render. RECEIVE_ALL non-empty (the patch's
 # patches/<patch>.receive-all marker, rules.mk) builds a patch without events with --host-receive-all too.
+# A patch whose sound file the host loads (pdlang_host_load) is linked with the reference host's loader (below).
 mode=$1 pd=$2 out=$3 events=$4
 base=${out%.out}
 mkdir -p "$(dirname "$out")"
@@ -44,5 +45,14 @@ if printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
     ext="$ext $base.ext_$s.o"
   done
 fi
+# A patch with a load-time `soundfiler read` the object does not embed imports `pdlang_host_load`: link the reference
+# host's (examples/host-c/pdlang_soundfile.c), as harness/plibpd.py's `host_load_objects` does. It reads
+# `$PDLANG_FILE_DIR/<dir><name>`, so PDLANG_FILE_DIR is the patch's own folder: a relative name is found from there,
+# as Pd finds it from the soundfiler's canvas.
+if printf '%s\n' "$undef" | grep -qx 'pdlang_host_load'; then
+  "$CC" -O2 -std=c99 -D_POSIX_C_SOURCE=200809L -I "$root/include" -c "$root/examples/host-c/pdlang_soundfile.c" \
+    -o "$base.soundfile.o" || exit 1
+  ext="$ext $base.soundfile.o"
+fi
 "$CC" "$base.o" $ext host.o -lm -o "$base.exe" || exit 1
-"./$base.exe" "$out" "$base.trace" "$SR" "$FRAMES" $events
+PDLANG_FILE_DIR=$(cd "$(dirname "$pd")" && pwd) "./$base.exe" "$out" "$base.trace" "$SR" "$FRAMES" $events
