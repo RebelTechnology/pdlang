@@ -2,6 +2,12 @@
 
 use super::params::extern_decl;
 use super::samplerate::PD_SAMPLERATE;
+use super::symvals::makefilename::{box_format, is_pd_mkfn_box, parse_format, MkFmt};
+use super::symvals::text::seq_g_targets;
+
+#[cfg(test)]
+#[path = "semirecv_tests.rs"]
+mod semirecv_tests;
 use super::warn::{self, Warning};
 use super::{
     bus_name, hv_hash_str, is_list_store, is_recv_obj, is_send_obj, is_seq_msg, qbus_name,
@@ -237,11 +243,121 @@ fn unexposed_recvs(p: &Patch) -> Vec<(usize, String)> {
     if host_receives().is_none() {
         return Vec::new();
     }
+    let reach = RtReach::of(p);
     connected_plain_recvs(p)
         .into_iter()
-        .filter(|(i, nm, sent)| !*sent && !recv_exposed(p, *i, nm, *sent))
+        .filter(|(i, nm, sent)| !*sent && !recv_exposed(p, *i, nm, *sent) && !reach.reaches(nm))
         .map(|(i, nm, _)| (i, nm))
         .collect()
+}
+
+/// The receive names a pd-mode in-patch sender whose target is chosen at run time may reach, as Pd binds them: a
+/// message box's `;` part whose target holds a `$` (`binbuf_eval` reads the target from the incoming message), and a
+/// `text sequence -g` line (sent to the name its first symbol names). [`unexposed_recvs`] keeps such a receive: it
+/// fires in Pd. This is not D102's proof rule ([`connected_plain_recvs`]'s `sent`): it changes no host entry.
+///
+/// The names are counted where the patch fixes them: a `$1` target fed only by `makefilename` boxes is a string one
+/// of their formats can make, a constant text's `-g` lines name their first symbols. Any other run-time target (a
+/// `$1` from a `pack`, a written text) may reach every receive. hvcc mode reaches none (its `;` targets are literal
+/// names, PdMessageObject.py).
+pub(super) struct RtReach {
+    /// Any name may be reached.
+    any: bool,
+    /// The names a constant text's `-g` lines send to.
+    names: HashSet<String>,
+    /// The formats of the `makefilename` boxes whose strings a `$1` target may be.
+    formats: Vec<MkFmt>,
+}
+
+impl RtReach {
+    /// What the run-time targets of `p` may reach.
+    pub(super) fn of(p: &Patch) -> RtReach {
+        let mut r = RtReach {
+            any: false,
+            names: HashSet::new(),
+            formats: Vec::new(),
+        };
+        if !p.compat.follows_pd() {
+            return r;
+        }
+        match seq_g_targets(p) {
+            Some(names) => r.names = names,
+            None => r.any = true,
+        }
+        // `binbuf_eval`'s reading: the box's atoms up to its first `;` go out of its outlet, and the first atom after
+        // each `;` is the target of what follows (a box that starts with `;` has no local message).
+        for n in p.nodes.iter().filter(|n| is_seq_msg(n)) {
+            for part in n.body.split(|t| t == "\\;").skip(1) {
+                let Some(to) = part.first().map(|t| t.replace("\\$", "$")) else {
+                    continue;
+                };
+                if !to.contains('$') {
+                    continue;
+                }
+                match mkfn_feeds(p, n) {
+                    Some(fs) if to == "$1" => r.formats.extend(fs),
+                    _ => r.any = true,
+                }
+            }
+        }
+        r
+    }
+
+    /// May a run-time target be `nm`?
+    pub(super) fn reaches(&self, nm: &str) -> bool {
+        self.any || self.names.contains(nm) || self.formats.iter().any(|f| fmt_may_make(f, nm))
+    }
+}
+
+/// The formats of the `makefilename` boxes that feed message box `n`, when only such boxes feed it (each box's
+/// creation format and the constant `set <format>` messages wired into it, as `makefilename_set` takes them); `None`
+/// when anything else feeds it or a format does not read.
+fn mkfn_feeds(p: &Patch, n: &Node) -> Option<Vec<MkFmt>> {
+    let mut out = Vec::new();
+    for e in p.edges.iter().filter(|e| e.dst_node == n.index) {
+        let m = p.node(e.src_node).filter(|m| is_pd_mkfn_box(m))?;
+        out.push(box_format(m).ok()?);
+        for f in p
+            .edges
+            .iter()
+            .filter(|f| f.dst_node == m.index && f.dst_inlet == 0)
+        {
+            if let Some(s) = p.node(f.src_node) {
+                if let ([set, x], NodeKind::Placeholder) = (s.body.as_slice(), &s.kind) {
+                    if s.name == "msg" && set == "set" {
+                        out.push(parse_format(x).ok()?);
+                    }
+                }
+            }
+        }
+    }
+    Some(out)
+}
+
+/// Can a `makefilename` of format `f` output `nm`? Its text around the conversion is `f`'s own; an integer
+/// conversion writes digits, a sign and padding (hex digits and `x` for `%x` / `%X`), every other one any text.
+/// A format with no conversion outputs itself.
+fn fmt_may_make(f: &MkFmt, nm: &str) -> bool {
+    let Some(sp) = &f.spec else {
+        return nm == f.raw || nm == f.raw.replace("%%", "%");
+    };
+    let Some(mid) = nm
+        .strip_prefix(f.pre.as_str())
+        .and_then(|r| r.strip_suffix(f.post.as_str()))
+    else {
+        return false;
+    };
+    let pad = |c: char| c.is_ascii_digit() || matches!(c, ' ' | '+' | '-');
+    match sp.conv {
+        b'd' | b'i' | b'u' | b'o' => !mid.is_empty() && mid.chars().all(pad),
+        b'x' | b'X' => {
+            !mid.is_empty()
+                && mid
+                    .chars()
+                    .all(|c| pad(c) || c.is_ascii_hexdigit() || c == 'x' || c == 'X')
+        }
+        _ => true,
+    }
 }
 
 thread_local! {

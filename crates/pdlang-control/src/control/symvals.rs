@@ -1511,9 +1511,10 @@ impl<'a> QSim<'a> {
         }
     }
 
-    /// Pd's "%s: no such object" post of `binbuf_eval` for a `;` target nobody binds, as a print line.
+    /// Pd's "%s: no such object " post of `binbuf_eval` for a `;` target nobody binds (src/m_binbuf.c, with its
+    /// trailing space), as a print line: the empty last atom is that space, as the line joins its atoms with one.
     fn semi_post(&mut self, name: &str, out: &mut Vec<QStmt>) -> Result<(), String> {
-        let atoms = [&format!("{}:", name), "no", "such", "object"]
+        let atoms = [&format!("{}:", name), "no", "such", "object", ""]
             .iter()
             .map(|s| QAtom::Sym(s.to_string()))
             .collect();

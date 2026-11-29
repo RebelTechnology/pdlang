@@ -161,7 +161,7 @@ fn a_semicolon_dollar_target_sends_to_the_named_receive_or_posts() {
                 "f: 5",
                 "f: last",
                 "loc: nobody",
-                "error: nobody: no such object",
+                "error: nobody: no such object ",
                 "f: last",
             ],
             "{:?}",
