@@ -177,8 +177,9 @@ Tests, probes and evidence:
   and sends 0), while pdlang reads it as a message-time `$1`. `harness/mkprobe.py` escapes it.
 - A static-path probe needs an idle `[r pin]` and a `[*~ 0]` carrier (template: `harness/testdata/pdmtof-cycle127/gen_probes.py`).
   The lowering folds `*~ 0` and drops what feeds only it: a probe of code upstream of the carrier also wires it to `dac~`.
-  A loadbang-only `line -> sig~` or `env~ -> sig~` probe is refused by the static route although the queue builds it
-  (`dev queue-diag`: `queue: OK`). An unconnected `[r pin]` sends neither to the queue; `[r pin] -> [print]` sends the `line`
+  A loadbang-only `env~ -> sig~` probe (and, in hvcc mode, a loadbang-only `line -> sig~`) is refused by the static
+  route although the queue builds it (`dev queue-diag`: `queue: OK`); the pd modes build a loadbang-only `line` into a
+  signal object on the static schedule (`tests/cases/linestatic.mk`). An unconnected `[r pin]` sends neither to the queue; `[r pin] -> [print]` sends the `line`
   probe, and only an `[r pin]` feeding a `sig~` sends the `env~` probe, in both pd modes (measured: the loop repo's
   `evidence/cycle201/w3-owlharn/rpin/`).
 - A probe that must be line-exact vs libpd (`harness/plibpd.py`'s trace) must not make Pd post an error: console posts enter

@@ -3463,12 +3463,12 @@ pdlang mode keep Pd's `tabosc4~`, sections 53 and 61):
    goes to the phasor only, and the table is not re-pointed as hvcc's `__switchcase` would: not detected. A diagnostic of the phasor's
    own (e.g. the queue's) names a `phasor~` with a node number past the patch's boxes.
 
-Probes (`harness/testdata/hvtabosc-cycle192/probes`, written by its `gen_probes.py`, rows in
-`harness/rows-tabsig-hv.txt`, the `tabsig-hv` leg of `full`): a frequency message at load, a signal, an FM signal over a
+Probes (the `p192` rows of the compliance test suite, `tests/cases/tabsighv.mk`, against hvcc's own C, the hvcc
+goldens of `tests/README.md`): a frequency message at load, a signal, an FM signal over a
 37-point table, a receive sent at load and changed twice, a negative frequency, 4- and 5-point tables, a 2-point table, a
 1000-point table at 5 kHz, the last points (a phase just below 1), a table a `metro`-restarted `tabwrite~` writes, the
-phase inlet, and a mix (a user's `*~` -> `+~` after two oscillators, an unconnected frequency inlet). Each inf dB vs
-hvcc native and wasm. Unit tests: `crates/pdlang-codegen/src/lower/eval/hvtabosc_tests.rs` (the JIT against the model
+phase inlet, and a mix (a user's `*~` -> `+~` after two oscillators, an unconnected frequency inlet). Each is bit-identical to hvcc's
+native build (`exact`); each was inf dB vs hvcc native and wasm when lowered. Unit tests: `crates/pdlang-codegen/src/lower/eval/hvtabosc_tests.rs` (the JIT against the model
 of hvcc's graph for both phasor forms and five table sizes, the fused interpolation, the split's shape, each refusal).
 
 ## 63. Run-time symbol values in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S1 part 1)
