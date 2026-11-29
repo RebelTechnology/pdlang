@@ -400,7 +400,7 @@ what the shim does not provide (files, the GUI, threads), naming the symbol. The
 methods, the object size and the heap; the file is named `<class>.desc`. Then compile with the folder and read the header:
 
 ```sh gate
-pdlang -c --ext-path=harness/testdata/extpath-cycle287/descriptors -emit-header harness/testdata/extpath-cycle287/probes/p301a_float_window/p301a_float_window.pd -o "$OUT/loop.o"
+pdlang -c --ext-path=harness/testdata/extpath-cycle287/descriptors -emit-header tests/patches/extpath/p301a_float_window.pd -o "$OUT/loop.o"
 grep -E 'loop' "$OUT/loop.h"
 ```
 
@@ -422,8 +422,8 @@ The folders are searched in order, before the built-in descriptors; a descriptor
 which leaves the class built in. A box `cyclone/<class>` finds the descriptor `<class>.desc`. A folder that does not exist, a descriptor that fails validation (the error names the file,
 the class and the key) and a class the descriptor describes as one pdlang cannot build are errors; a class with no
 descriptor anywhere keeps its `unsupported object class` error, with a note naming the folders searched. `-fcompat=hvcc`
-reads no descriptor. The rows of the `extpath` leg (`harness/testdata/extpath-cycle287`) render such a `loop~` patch as libpd
-does. A message that calls a method of a class with signal outlets (`loop~`'s `set` and `bang`) is not lowered yet.
+reads no descriptor. The compliance suite's rows `tests/cases/extpath.mk` (patches in `tests/patches/extpath/`) render such a
+`loop~` patch as libpd does. A message that calls a method of a class with signal outlets (`loop~`'s `set` and `bang`) is not lowered yet.
 
 A whole library of externals is kept the same way in a repository of its own: `pdlang-cyclone` holds cyclone's classes, a
 manifest of them, their descriptors and a Makefile (its README has the commands). Its `make lib TARGET=native|wasm32|arm

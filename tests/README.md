@@ -22,7 +22,9 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
 - `checks/`: the checks, one script each, standard library only. A check measures, compares with the threshold it is
   given and writes `build/results/<row>.<check>`; it exits 0 on a FAIL so the other checks still run. `trace-except
   <regex>` is `trace` with the golden's lines matching the regex left out (console posts Pd makes and pdlang does
-  not); it fails when no line matches. `trace-trim` is `trace` with the spaces at the end of each line not compared
+  not); it fails when no line matches. `trace-extra <regex>` is its mirror: `trace` with pdlang's lines matching the
+  regex left out (a post of pdlang's own, a documented limit such as `ext-heap-cap`); it fails when no line of
+  pdlang's matches. `trace-trim` is `trace` with the spaces at the end of each line not compared
   (Pd's `binbuf_eval` post `NAME: no such object ` ends in one, pdlang's does not); it fails when no golden line
   ends in a space. The trace checks compare each line atom for atom as text, except that a NaN
   atom (`nan`, `-nan`, any case or payload) equals any NaN atom (C1). `trace-value <tol>` is `trace` with two number
@@ -72,6 +74,13 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   with `--host-receive-all` and no events. It is a prerequisite of the patch's rows' outputs (not of the golden:
   Pd's side does not read it). `make validate` fails on a marker with no patch beside it, a marker that is not
   empty, or one beside a `.events` file. A patch whose checks pass without the flag has no marker.
+- Descriptor-path marker: a patch with a class pdlang has no built-in descriptor for (Pd's `loop~`, the
+  `cases/extpath.mk` rows) has a `patches/<family>/<patch>.ext-path` holding one line, the descriptor folder relative to
+  the repository root (`harness/testdata/extpath-cycle287/descriptors`); `tools/render.sh` then builds it with
+  `--ext-path=<that folder>` and links the class's C as for a built-in external (above). It is a prerequisite of the
+  patch's rows' outputs, not of the golden: libpd carries the class itself. A marker per patch, not per family, as the
+  other switches are, so a row of any family can load a descriptor. `make validate` fails on a marker with no patch
+  beside it, or one that is not one line naming a folder of the repository.
 
 `ci/run.sh tests` (`bash ci/gate.sh tests`), a leg of the full gate, runs `validate check` with the gate's pdlang,
 building in `$SCRATCH_DIR`.
@@ -94,9 +103,10 @@ row's trace line-exact. The check that the rows lose nothing of the leg's code c
     python3 tests/tools/coverage.py covdiff <leg>.lcov <suite>.lcov --only '^crates/pdlang-(front|control|codegen)/'
 
 lists every line the leg's run covers and the suite's does not (exit 1 when there is one); `<leg>.lcov` comes from the
-base's leg run with the instrumented pdlang above. For a plibpd leg (`harness/plibpd.py`; its compiles take no extra pdlang argument)
+base's leg run with the instrumented pdlang above. For a plibpd leg (`harness/plibpd.py`; each ARG is passed to every compile as plibpd's
+`--pdlang-arg`, e.g. the `extpath` rows' `--ext-path=<dir>`)
 
-    ci/container.sh run sh tests/tools/legcov.sh ROWS OUT BIN
+    ci/container.sh run sh tests/tools/legcov.sh ROWS OUT BIN [ARG...]
 
 makes it: plibpd in both pd modes on the rows file ROWS (the leg's `<row>/<row>.pd` paths, from a detached worktree of
 the base under the scratch dir) with BIN, that instrumented pdlang, every process writing a profile, merged and

@@ -316,8 +316,10 @@ admitted set serves all three. The libm the external links (`log`, `sqrt`, `cos`
 refusal and has no row. The built-in classes' rows (`lrshift~` `p251`, `bob~` `p252`, `choice` `p259`) are the compliance
 suite's `tests/cases/externals.mk`: every row `exact` (bit for bit) with a line-exact trace in both pd modes, against the
 suite's libpd oracle (`tests/oracle/`), the compiled patch linked with the shim and the class's C by `tests/tools/render.sh`.
-A class compiled from a descriptor loaded with `--ext-path` (the leg `extpath`, `loop~`; an externals library's rows,
-`cyclone-ext`) goes through `harness/plibpd.py` (`pd_leg_run` in `ci/run.sh`, `pd_leg_check` its checker). Bar there: every
+A class compiled from a descriptor loaded with `--ext-path` and carried by libpd (`loop~`) is a row family of the suite
+too, `tests/cases/extpath.mk`, held to the same `exact` and line-exact trace (each patch's `.ext-path` marker gives the
+descriptor folder, `tests/README.md`). An externals library's rows (`cyclone-ext`), whose classes libpd lacks, go
+through `harness/plibpd.py` (`pd_leg_run` in `ci/run.sh`, `pd_leg_check` its checker). Bar there: every
 row **>= 90 dB** vs libpd (DEL8a's acceptance), not below the dB its held list holds for it (`inf` held means inf), audible,
 with the print trace line-exact except Pd's console posts, which the by-value compare drops as for every object
 (`plibpd.py`'s `is_console` / `value_compare`, D116). At least 8 rows per prefix (the existing leg rule).
@@ -653,8 +655,9 @@ A user's own external reaches the compiler as a descriptor file, without a chang
 - **The test external.** Pd's `extra/loop~/loop~.c`, vendored unmodified as `externals/src/pd/loop~.c` (a PROVENANCE line)
   but in neither `externals/descriptors/` nor `externals/build.sh`; its descriptor is
   `harness/testdata/extpath-cycle287/descriptors/loop~.desc`, written by `ext_descgen.py --class 'loop~' --setup
-  loop_tilde_setup --src externals/src/pd/loop~.c` (`test_ext_descgen.py` checks it byte for byte). The 12 `p301` rows of
-  the leg `extpath` (`ci/run.sh`) render it inf dB vs libpd with a line-exact trace in both pd modes.
+  loop_tilde_setup --src externals/src/pd/loop~.c` (`test_ext_descgen.py` checks it byte for byte). The 12 `p301` patches
+  of the suite's `tests/cases/extpath.mk` (`tests/patches/extpath/`) render it bit for bit as libpd does (`exact`) with a
+  line-exact trace in both pd modes.
 - **Not done.** A message that calls a method of a unit with signal outlets (`loop~`'s `set` and `bang`) is refused as for
   every unit (only a float, the inlet's scalar, is lowered; 2.5): the mixed path treats every outlet of its class as a
   message one, so it does not serve such a class. `dev queue-diag` does not take `--ext-path`.
@@ -663,14 +666,14 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   `PROVENANCE` and `licenses/` (the repo's own files are GPL-3.0-or-later), `manifest.txt` (one row per class: setup, source,
   upstream path, licence, kind, `heap_msg`, creation-argument vectors; and the library's include directories, cross-target
   flags and library name: everything library-specific), `descriptors/` (committed), `tests/signal` and `tests/pd` (the rows of
-  `extsig`'s and `extpath`'s checks whose patches create a cyclone class, with their baselines) and a Makefile with no cyclone
+  `extsig`'s check and of `pd_leg_run`'s vs libpd, whose patches create a cyclone class, with their baselines) and a Makefile with no cyclone
   logic. Its targets run in this project's image with `PDLANG=<checkout>` and write only under `O=`: `descriptors`
   (`harness/ext_descgen.py --manifest`, the bring-your-own path over a whole manifest: the 65 descriptors equal
   `externals/descriptors/` byte for byte), `check-descriptors`, `check-lets` (`ext_descgen.py --check --manifest`), `lib
   TARGET=native|wasm32|arm` (`externals/build.sh --classes`: the classes alone, linked beside the shim alone, `build.sh
   --shim-only`), `check-provenance` and `check`. This tree pins the repo's git tree in `ci/cyclone.pin` and mounts it
   read-only from `PDLANG_CYCLONE_SRC`; the leg `cyclone-ext` (not in `quick` or `full`, which never read the repo) checks the
-  pin, runs `make check`, its tests through extsig's and extpath's checks with `--ext-path=<repo>/descriptors` and the
+  pin, runs `make check`, its tests through extsig's check and `pd_leg_run`'s with `--ext-path=<repo>/descriptors` and the
   repo's C, and links the repo's `tests/lib` patches with its library and the shim alone (`ci/README.md`). The repo also
   holds cyclone's census (`census/ext_census.py`, its `docs/EXTERNALS.md`) and the tests of its classes through the shim.
   Pd's `extra/` classes (`lrshift~`, `bob~`, `loop~`, `choice`) stay here: they are vanilla Pd's and the core's test

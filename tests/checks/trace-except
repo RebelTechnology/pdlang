@@ -11,8 +11,7 @@ try:
 except re.error as e:
     _dsp.usage(f"bad regex {pattern!r}: {e}")
 a, g = _dsp.trace(out), _dsp.trace(gold)
-kept = [q for q in g if not rx.search(q[1])]
-dropped = len(g) - len(kept)
+kept, dropped = _dsp.without(g, rx)
 if dropped == 0:
     _dsp.result(name, row, False, f"no golden line matches {pattern!r}: use trace")
 for i, (p, q) in enumerate(zip(a, kept)):

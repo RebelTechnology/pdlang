@@ -184,8 +184,9 @@ p259o_host_float-libpd p259o_host_float-pdlang: golden/libpd/p259o_host_float.ou
 
 # p259z: choice's heap cap (docs/DESIGN-compat.md `ext-heap-cap`; libpd has none): a [metro 1] sends about 750 adds,
 # the shim's heap holds 372 templates, and the `list 1 0` at 800 ms answers from them (`idx: 0`). The audio, whose wet
-# channel follows the index, matches Pd bit for bit. The trace is not checked: pdlang posts one line Pd does not
-# (`pdlang: choice heap full (16412 bytes requested), message dropped`, at 372 ms), and the trace checks only leave out
-# lines of the golden.
+# channel follows the index, matches Pd bit for bit. The trace is checked with pdlang's one line Pd does not post
+# (`pdlang: choice heap full (16412 bytes requested), message dropped`, at 372 ms) left out (`trace-extra`); the
+# rest, `idx: 0` at 800 ms, is line-exact.
 p259z_heap_cap-libpd p259z_heap_cap-pdlang: golden/libpd/p259z_heap_cap.out
 	exact $@ $^
+	trace-extra $@ $^ "^pdlang: choice heap full \(16412 bytes requested\), message dropped"
