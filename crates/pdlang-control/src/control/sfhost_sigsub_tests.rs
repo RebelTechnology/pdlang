@@ -236,8 +236,7 @@ fn a_run_time_sender_keeps_the_run_time_refusal() {
         ),
         CompatMode::Libpd,
     )
-    .err()
-    .expect("refused");
+    .expect_err("refused");
     assert!(
         e.contains(SF_HOST_RUNTIME_REFUSAL)
             && e.contains("(`metro`, node 12, may send it a message after load)"),
