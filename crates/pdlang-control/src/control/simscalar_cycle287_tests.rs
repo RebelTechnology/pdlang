@@ -341,6 +341,12 @@ fn the_classes_not_lifted_keep_their_text() {
             ("line", "line"),
         ] {
             let p = pt(&chain(class, "1", 0), mode);
+            // The pd modes' lifted build models a control `line` the loadbang instant feeds (`pdctlline.rs`): the
+            // float is a jump.
+            if name == "line" && mode != CompatMode::Hvcc {
+                assert_eq!(sig_values(&static_plan(&p)), [1.0], "{:?}", mode);
+                continue;
+            }
             assert_eq!(lifted(&p), base(&p), "{:?} {}", mode, class);
             let e = ControlPlan::build(&p).unwrap_err();
             assert!(
@@ -378,8 +384,18 @@ fn a_lifted_class_that_reaches_a_refused_class_moves_no_text() {
                     ),
                     mode,
                 );
-                // a value class downstream drops the lift (`observable_values`); `line` is not one, so the lifted
-                // build refuses at `line` and the public build reports the first build's text
+                // a value class downstream drops the lift (`observable_values`); `line` is not one: in hvcc mode the
+                // lifted build refuses at `line` and the public build reports the first build's text, and in the pd
+                // modes the lifted build models the line (`pdctlline.rs`), so the public build takes that build's
+                // plan, or the first build's text where it refuses
+                if refused == "line" && mode != CompatMode::Hvcc {
+                    let want = lifted(&p).or_else(|_| base(&p));
+                    assert_eq!(ControlPlan::build(&p), want, "{:?} {}", mode, class);
+                    if class == "clip 0 1" {
+                        assert_eq!(sig_values(&static_plan(&p)), [1.0], "{:?}", mode);
+                    }
+                    continue;
+                }
                 if refused != "line" {
                     assert_eq!(lifted(&p), base(&p), "{:?} {} {}", mode, class, refused);
                 }

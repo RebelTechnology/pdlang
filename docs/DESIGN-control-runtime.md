@@ -429,6 +429,23 @@ refused; it is measured for twenty-one, which are lifted:
   `-0`, which hvcc mode keeps), and a list or a symbol into one is refused with the old text (Pd outputs the first atom, hvcc the
   whole message: no row measures either). A lifted object reached from a scheduled `del` bang gives `VALUE_DEL_REFUSAL` in the
   static build, and the patch is refused with its old text.
+- **Control `line` (the pd modes).** The same lifted build also models, in libpd and pdlang mode, a control `line` with Pd's
+  creation arguments (`line_new`: two floats at most) that only the loadbang instant feeds, whatever it reaches (`Sim::pd_line_send`,
+  `pdctlline.rs`, over the run-time queue's own `pd_line_value` / `pd_line_done` / `pd_line_go`; src/x_time.c 241-335): `line_float`
+  (a jump outputs the float; a ramp outputs the value at the instant and arms `min(grain, ramp time)`, a grain `<= 0` becoming 20),
+  `line_ft1`, the grain inlet, `line_stop`, `line_set` and Pd's `obj_list` (a list's second atom into the ramp time, its third into
+  the grain). Each grain tick is a scheduled dispatch of the schedule (its `del_node` the line, its parent the instant that armed it),
+  and its ops are what the tick's value does to the signal graph, so a ramp into a `*~` / `sig~` / `osc~` inlet is Pd's per-grain
+  steps, in Pd time units at compile time; the last tick's re-arm is the queue's rounded-up f32 ms. A plan with a modelled line fires
+  its dispatches in Pd's order (time, the parent's rank, the insertion rank: `pd_order`'s key) rather than in creation order, and a
+  tick folds the control binops / unops it reaches. What the del dispatches do not fold stays refused at a tick (a lifted class gives
+  `VALUE_DEL_REFUSAL`, a `print` its del text) and so does a message into the line from a scheduled instant (`LINE_DEL_REFUSAL`), one
+  Pd has no method for (a bang, another symbol, `set` without a float: `LINE_MSG_REFUSAL`) and a ramp of more ticks than the
+  schedule's 64 dispatches (`LINE_TICKS_REFUSAL`); each such patch reports its old text ("value computation is not modelled ...").
+  A patch an earlier route builds keeps it (`line -> print` and a `metro`-fed line are the queue's). hvcc mode keeps the refusal.
+  Rows `tests/cases/linestatic.mk` (exact and line-exact in both pd modes); unit tests `desugar/linestatic_tests.rs`. Still refused
+  on the static schedule: `vline~` (the queue's, `vline.rs`), and hvcc mode's `value` / `v` / `makefilename`, which hvcc rejects
+  itself (`ERROR_UNKNOWN_OBJECT`).
   `sel` / `select` / `route` / `spigot` / `moses` (rows p295 / p296, `tests/cases/vanobj.mk`): a match bangs the case
   outlet, a reject sends the input out of the last outlet, `route` sends a list's rest (a lone float's empty rest is a bang) and a bang
   out of its reject outlet, `spigot` passes while its state (creation argument, right inlet) is nonzero, `moses` sends below its

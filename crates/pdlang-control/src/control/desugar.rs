@@ -3287,3 +3287,7 @@ mod noarg_tests;
 #[cfg(test)]
 #[path = "desugar/sigscalar_tests.rs"]
 mod sigscalar_tests;
+
+#[cfg(test)]
+#[path = "desugar/linestatic_tests.rs"]
+mod linestatic_tests;

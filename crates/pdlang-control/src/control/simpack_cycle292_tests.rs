@@ -425,6 +425,12 @@ fn the_classes_not_lifted_keep_their_text() {
             ("line", "line"),
         ] {
             let p = pt(&chain(class, "1", 0), mode);
+            // The pd modes' lifted build models a control `line` the loadbang instant feeds (`pdctlline.rs`): the
+            // float is a jump.
+            if name == "line" && mode != CompatMode::Hvcc {
+                assert_eq!(sig_values(&static_plan(&p)), [1.0], "{:?}", mode);
+                continue;
+            }
             assert_eq!(lifted(&p), base(&p), "{:?} {}", mode, class);
             let e = ControlPlan::build(&p).unwrap_err();
             assert!(
@@ -462,6 +468,12 @@ fn pack_or_unpack_that_reaches_a_refused_class_moves_no_text() {
                     ),
                     mode,
                 );
+                // The pd modes model a control `line` at load (`pdctlline.rs`): `pack 0 0`'s list `1 0` is a ramp
+                // time of 0 (a jump to 1), `unpack 0 0`'s float 1 a jump.
+                if refused == "line" && mode != CompatMode::Hvcc {
+                    assert_eq!(sig_values(&static_plan(&p)), [1.0], "{:?} {}", mode, class);
+                    continue;
+                }
                 if refused != "line" {
                     assert_eq!(lifted(&p), base(&p), "{:?} {} {}", mode, class, refused);
                 }

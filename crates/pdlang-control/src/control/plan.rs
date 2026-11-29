@@ -50,6 +50,8 @@ struct BmcPre {
     init_bound0: usize,
     /// The user's value objects `observable_values` kept only because they reach a signal object.
     lifted: HashSet<usize>,
+    /// The static schedule models a pd-mode control `line` (`Sim::line_static`).
+    line_static: bool,
 }
 
 impl ControlPlan {
@@ -814,6 +816,7 @@ impl ControlPlan {
             sigctl,
             init_bound0,
             lifted,
+            line_static,
         } = pre;
         let patch = &exp;
         let (out, phasor_mode) = Self::bmc_edges(patch, timed, sigctl)?;
@@ -839,7 +842,7 @@ impl ControlPlan {
             phasor_mode,
             print_only,
             syn_origin,
-            lifted,
+            (lifted, line_static),
             sigctl_plan,
             defs,
             loadbangs,
@@ -901,7 +904,21 @@ impl ControlPlan {
         // Refused classes anywhere in a control patch (section 5). Cycle 41: an
         // `r` / `receive` whose name has an internal sender is an internal control
         // bus (hvcc `group_control_receivers`); without one it stays host input.
+        // The build that models the lifted classes also models, in the pd modes, a control `line` with Pd's creation
+        // arguments on the static schedule (`pdctlline.rs`): a deterministic value class whose grain ticks are
+        // scheduled dispatches. Only that build, which runs once every route refused, so no patch changes route.
+        let line_static = lift && !timed && patch.compat.follows_pd();
+        let static_line = |n: &Node| {
+            line_static
+                && n.kind == NodeKind::Object
+                && n.name == "line"
+                && n.args.len() <= 2
+                && super::pd_line_creation(n).is_some()
+        };
         for n in &patch.nodes {
+            if static_line(n) {
+                continue;
+            }
             Self::bmc_class_refusal(patch, n, timed, &senders, &observable, &aug_res, hl)?;
         }
         let (aug, origin) = aug_res?;
@@ -937,6 +954,7 @@ impl ControlPlan {
             sigctl,
             init_bound0,
             lifted,
+            line_static,
         }))
     }
 
@@ -1223,8 +1241,12 @@ impl ControlPlan {
             }
             return Ok(());
         }
-        // A control (message) edge.
-        if !is_ctl_supported_m(s, timed) {
+        // A control (message) edge. A pd-mode control `line` reaches here on the static schedule only where the
+        // class refusal let it through (the build that models it, `bmc_prescan`).
+        let static_line = |n: &Node| {
+            !timed && patch.compat.follows_pd() && n.kind == NodeKind::Object && n.name == "line"
+        };
+        if !is_ctl_supported_m(s, timed) && !static_line(s) {
             return Err(cerr(
                 s,
                 "is not a supported control source (loadbang, msg, t, del, bng)",
@@ -1299,7 +1321,7 @@ impl ControlPlan {
                 s.name, s.index, d.name, d.index, e.dst_inlet
             ));
         }
-        if !is_signal_obj(d) && !is_ctl_supported_m(d, timed) {
+        if !is_signal_obj(d) && !is_ctl_supported_m(d, timed) && !static_line(d) {
             return Err(cerr(d, "is not a supported control target"));
         }
         if d.name == "loadbang" || d.name == "bng" {
@@ -1555,12 +1577,30 @@ impl ControlPlan {
             }
         }
         // A `,` / `;` message whose output can reach a signal object (line~,
-        // phasor~, sig~, osc~) keeps the pre-cycle-41 refusal (TASKS 41.2 item 1).
+        // phasor~, sig~, osc~) keeps the pre-cycle-41 refusal (TASKS 41.2 item 1). A path through a control `line`
+        // the static schedule models (the pd modes; any `line` here is one, `bmc_prescan`) does not count: the line
+        // takes the parts in order at the loadbang instant, as Pd's.
         {
+            let line_out;
+            let out_seq = if !timed && patch.compat.follows_pd() {
+                let is_line = |i: usize| {
+                    patch
+                        .node(i)
+                        .is_some_and(|n| n.kind == NodeKind::Object && n.name == "line")
+                };
+                line_out = out
+                    .iter()
+                    .filter(|((s, _), _)| !is_line(*s))
+                    .map(|(k, v)| (*k, v.clone()))
+                    .collect::<HashMap<_, _>>();
+                &line_out
+            } else {
+                out
+            };
             let mut seqs: Vec<(usize, usize)> = seq_origin.iter().map(|(a, b)| (*b, *a)).collect();
             seqs.sort_unstable();
             for (org, start) in seqs {
-                if reaches_signal(patch, out, send_name, bus, start) {
+                if reaches_signal(patch, out_seq, send_name, bus, start) {
                     return Err(cerr(node(org)?, SEQ_REFUSAL));
                 }
             }
@@ -1757,7 +1797,7 @@ impl ControlPlan {
         phasor_mode: HashMap<usize, PhasorMode>,
         print_only: HashSet<usize>,
         syn_origin: HashMap<usize, (usize, String)>,
-        lifted: HashSet<usize>,
+        (lifted, line_static): (HashSet<usize>, bool),
         sigctl_plan: Option<SigCtl>,
         defs: Vec<TableDef>,
         loadbangs: Vec<&Node>,
@@ -1803,6 +1843,8 @@ impl ControlPlan {
                 .unwrap_or_default(),
             expr_args: HashMap::new(),
             msg_set: HashMap::new(),
+            line_static,
+            pd_lines: HashMap::new(),
         };
         let mut root_ops = Vec::new();
         for lb in &loadbangs {
@@ -1882,20 +1924,67 @@ impl ControlPlan {
     /// Every dispatch in creation order (parents first), the cancelled ones compacted away (the
     /// dispatch emit loop and compaction of `bmc_assemble`).
     fn bmc_dispatches(sim: &mut Sim) -> Result<Vec<Dispatch>, String> {
+        // A plan with a modelled control `line` fires its dispatches in Pd's order (`pd_order`'s key: time, the
+        // parent's rank, the insertion rank), as Pd's scheduler does: a line's ticks and the dels interleave in
+        // time, and an object two of them reach sees their messages in that order. Every other plan fires them in
+        // creation order, where a del's state is touched from one dispatch only.
+        let pd_timed = !sim.pd_lines.is_empty();
+        let mut fired: Vec<Option<u32>> = Vec::new();
+        let mut s: Vec<f64> = Vec::new();
         let mut k = 0;
-        while k < sim.disp.len() {
-            if !sim.disp[k].1 {
-                let dn = sim.disp[k].0.del_node;
-                if let Some(st) = sim.dels.get_mut(&dn) {
-                    if st.pending == Some(k) {
-                        st.pending = None; // cDelay_clearExecutingMessage
+        loop {
+            let next = if pd_timed {
+                fired.resize(sim.disp.len(), None);
+                while s.len() < sim.disp.len() {
+                    let d = &sim.disp[s.len()].0;
+                    let p = d.parent.map(|p| s[p]).unwrap_or(0.0);
+                    s.push(pd_time_u(p, d.ms, d.unit));
+                }
+                let mut best: Option<(f64, u32, u32, usize)> = None;
+                for (i, (d, cancelled)) in sim.disp.iter().enumerate() {
+                    if *cancelled || fired[i].is_some() {
+                        continue;
+                    }
+                    let pr = match d.parent {
+                        None => 0,
+                        Some(p) => match fired[p] {
+                            Some(r) => r,
+                            None => continue,
+                        },
+                    };
+                    let key = (s[i], pr, d.dfs, i);
+                    if best.is_none_or(|b| {
+                        key.0 < b.0 || (key.0 == b.0 && (key.1, key.2) < (b.1, b.2))
+                    }) {
+                        best = Some(key);
                     }
                 }
-                let mut ops = Vec::new();
-                sim.emit(dn, 0, &[MAtom::Bang], Some(k), &mut ops, 0)?;
-                sim.disp[k].0.ops = ops;
-            }
+                best.map(|b| b.3)
+            } else {
+                (k < sim.disp.len()).then_some(k)
+            };
+            let Some(k1) = next else {
+                break;
+            };
             k += 1;
+            if pd_timed {
+                fired[k1] = Some(k as u32);
+            }
+            if !sim.disp[k1].1 {
+                let dn = sim.disp[k1].0.del_node;
+                let mut ops = Vec::new();
+                if sim.is_pd_line(dn) {
+                    sim.pd_line_tick(dn, k1, &mut ops)?;
+                } else {
+                    if let Some(st) = sim.dels.get_mut(&dn) {
+                        if st.pending == Some(k1) {
+                            st.pending = None; // cDelay_clearExecutingMessage
+                        }
+                    }
+                    sim.emit(dn, 0, &[MAtom::Bang], Some(k1), &mut ops, 0)?;
+                }
+                sim.disp[k1].0.ops = ops;
+            }
         }
         // Compact the cancelled entries away.
         let mut remap: Vec<Option<usize>> = vec![None; sim.disp.len()];
