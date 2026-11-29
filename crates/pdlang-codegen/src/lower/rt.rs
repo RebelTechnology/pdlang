@@ -679,8 +679,8 @@ pub(super) struct PdVdInst<'ctx> {
     pub(super) size: IntValue<'ctx>,
     pub(super) srv: FloatValue<'ctx>,
     pub(super) limit: FloatValue<'ctx>,
-    /// This sample's index in the tick (0..=63).
-    pub(super) tick: IntValue<'ctx>,
+    /// This sample's place in the tick.
+    pub(super) tick: PdTick<'ctx>,
     pub(super) mode: PdVd,
     /// The block length the vd~ runs at: 64, or the `N` of a canvas below one tick (its sample index in the block is
     /// `tick mod N`).
@@ -690,10 +690,19 @@ pub(super) struct PdVdInst<'ctx> {
     pub(super) ahead: bool,
 }
 
+/// A pd-mode vd~'s place in Pd's 64-sample tick, as the sample loop knows it.
+#[derive(Clone, Copy)]
+pub(super) enum PdTick<'ctx> {
+    /// The sample's index `t` in the tick (0..=63): the tick cell's value, or a cut tick's loop counter.
+    Index(IntValue<'ctx>),
+    /// `fn = 63 - t` itself, the sample loop's down counter off a cut tick (`abi.rs` `emit_block_loop`, `vd_slot`).
+    Down(IntValue<'ctx>),
+}
+
 impl<'ctx> DelayRt<'ctx> {
-    /// The per-vd~ handles, in `Signal::VdRead` index order. `tick`: this sample's tick index (with a pd-mode vd~);
-    /// `early`: the loop is a cut tick's segment before the last.
-    pub(super) fn vd_insts(&self, tick: Option<IntValue<'ctx>>, early: bool) -> Vec<VdInst<'ctx>> {
+    /// The per-vd~ handles, in `Signal::VdRead` index order. `tick`: this sample's place in the tick (with a pd-mode
+    /// vd~); `early`: the loop is a cut tick's segment before the last.
+    pub(super) fn vd_insts(&self, tick: Option<PdTick<'ctx>>, early: bool) -> Vec<VdInst<'ctx>> {
         self.vds
             .iter()
             .enumerate()
