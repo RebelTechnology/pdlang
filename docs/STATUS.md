@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 321
+Last updated: cycle 322
 
 ## Legend
 
@@ -448,6 +448,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A sub-patch box's connected signal outlets walked in outlet order in Pd's DSP sort, ties and nesting too (libpd / pdlang) | PASS |
 | Pd's DSP order for `throw~` `catch~` `s~` `r~` queue `snapshot~` `tabreceive~` in or beside a signal sub-patch (libpd / pdlang) | PASS |
 | `tabwrite~` `tabsend~` beside a delay line in a sub-patch, in Pd's DSP order, coupled by a signal path too (libpd / pdlang) | PASS |
+| A control `tabwrite` / `array set` in a sub-patch or abstraction of a patch with a signal sub-patch, read by `tabread~` too (libpd / pdlang) | PASS |
 | A plain sub-patch `tabsend~` (libpd / pdlang) | refused |
 | A pd-mode `vd~` that reads its tick's samples in a cut tick's segment 0: its line written there (writer reads no unit) | PASS |
 | That `vd~` when its line's writer reads a unit, another `vd~` of the line is later, or it is in a later segment | refused |

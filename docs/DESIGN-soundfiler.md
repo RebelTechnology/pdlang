@@ -532,10 +532,11 @@ inside an abstraction, the render ABI's `-resize`, and gate rows.
 **Step 4 result** (the FFT corpus's reads on the host route, as built). Two refusals are lifted, libpd and pdlang
 mode; hvcc mode is unchanged.
 
-- A host-loaded read inside a sub-patch of a patch with a signal sub-patch is built: `control/prims.rs`
-  `pd_mtab_add` skips its nesting test (`pd_in_sig_subpatch`) for a `__soundfiler_host` box, whose tables the host writes
-  during `pdlang_init`, before any DSP tick, so a nested canvas's place in Pd's DSP sort cannot order its writes; its
-  outlets send in the load cascade, in Pd's order. Every other table writer there keeps its text, and a live second
+- A host-loaded read inside a sub-patch of a patch with a signal sub-patch is built: a `__soundfiler_host` box's tables
+  the host writes during `pdlang_init`, before any DSP tick, so a nested canvas's place in Pd's DSP sort cannot order
+  its writes; its outlets send in the load cascade, in Pd's order. A control table writer there is built as at the
+  root (`control/prims.rs` `pd_mtab_add` has no nesting test: a control write runs between DSP ticks wherever its box
+  sits, `DESIGN-control-runtime.md` section 50, `sfhost_sigsub_tests.rs` `another_writer_there_is_built`), and a live second
   writer of the same table (a `tabwrite~` a `loadbang` starts) keeps the second-writer refusal; I04's record chain (a
   `bng` nothing feeds into `tabwrite~`, with `adc~ 1`) never fires and is dropped with its `never-fires` warning, as
   before.
@@ -572,10 +573,9 @@ trace is line-exact. I07L under `--host-receive-all` (plibpd's default) is refus
 queue's `tabwrite~` coupling of its `window-size` receive (docs/DESIGN-region-control.md, BT5b14): a region
 refusal, not a read.
 
-**The next blocker** of the reads is no corpus patch: the four render. Still refused, by name: an `array` reader
-(`array size`, `array get`, ...) inside a sub-patch of a patch with a signal sub-patch (`control/prims.rs`
-`pd_array_spec`: "inside a signal sub-patch (its queue lowering is not built there)"; the rows above read the table
-from the root), and the list of step 3b (writers and walks of a host-sized table, `array get` with a count of -1,
+**The next blocker** of the reads is no corpus patch: the four render. An `array` reader (`array size`, `array get`,
+...) inside a sub-patch of a patch with a signal sub-patch is built as at the root (`control/prims.rs` `pd_array_specs`
+has no nesting test, `DESIGN-control-runtime.md` section 50). Still refused, by name: the list of step 3b (writers and walks of a host-sized table, `array get` with a count of -1,
 `tabosc4~` / `tabplay~` over it, a host read inside an abstraction, the render ABI's `-resize`, gate rows).
 
 **Step 5 result** (one receive reached by several load-time reads). A `;` message box that names one `[r]` more than
