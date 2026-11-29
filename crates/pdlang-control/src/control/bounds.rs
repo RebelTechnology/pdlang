@@ -93,6 +93,7 @@ fn loop_body_queues(body: &[QStmt]) -> bool {
         | QStmt::StoreAt { .. }
         | QStmt::Fill { .. }
         | QStmt::SetBits { .. }
+        | QStmt::PdSeed { .. }
         | QStmt::SetInc { .. }
         | QStmt::Print { .. }
         | QStmt::HostSend { .. }
@@ -464,7 +465,9 @@ pub(super) fn non_store_cells(body: &[QStmt], out: &mut HashSet<u32>) {
             QStmt::Let(_, QE::Rand(c) | QE::PdRand(c) | QE::PdArrRand(c)) => {
                 out.insert(*c);
             }
-            QStmt::SetBits { cell, .. } | QStmt::SetInc { cell, .. } => {
+            QStmt::SetBits { cell, .. }
+            | QStmt::PdSeed { cell, .. }
+            | QStmt::SetInc { cell, .. } => {
                 out.insert(*cell);
             }
             QStmt::PdTimerSet(c) => {
@@ -684,9 +687,9 @@ pub(super) fn sched_count_ps(body: &[QStmt], x: u32, pairs: &HashMap<u32, Vec<u3
                     }
                     sts = norm(sts);
                 }
-                QStmt::SetBits { cell, .. } | QStmt::SetInc { cell, .. } => {
-                    sts.iter_mut().for_each(|(f, _)| f.forget(*cell))
-                }
+                QStmt::SetBits { cell, .. }
+                | QStmt::PdSeed { cell, .. }
+                | QStmt::SetInc { cell, .. } => sts.iter_mut().for_each(|(f, _)| f.forget(*cell)),
                 QStmt::PdTimerSet(c) => sts.iter_mut().for_each(|(f, _)| {
                     f.forget(*c);
                     f.forget(c + 1)
@@ -1161,7 +1164,9 @@ impl RelCtx<'_> {
                 QStmt::Let(_, QE::Rand(c) | QE::PdRand(c) | QE::PdArrRand(c)) => {
                     self.stored.insert(*c);
                 }
-                QStmt::SetBits { cell, .. } | QStmt::SetInc { cell, .. } => {
+                QStmt::SetBits { cell, .. }
+                | QStmt::PdSeed { cell, .. }
+                | QStmt::SetInc { cell, .. } => {
                     self.stored.insert(*cell);
                 }
                 QStmt::PdTimerSet(c) => {

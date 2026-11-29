@@ -2493,7 +2493,8 @@ impl<'a> QSim<'a> {
         let nm = n.name.as_str();
         // Cycle 116 (w1-pdrandom, D2): Pd's `random` (`pdrandom.rs`) on the queue: two cells, `x_state` (u32 bits,
         // one of `rand_cells`) and `x_f` (f32) right after it; its state starts at the box's `random_seed_map` entry.
-        // A run-time `seed` value is refused (QUEUE_VALUE_REFUSAL); a run-time range is stored.
+        // A constant `seed` is a `SetBits` of Pd's converted state, a run-time one a `PdSeed` (the conversion at run
+        // time); a run-time range is stored.
         // Cycle 117 (w2-pdmetro, D2): Pd's `timer` (`pdmetro.rs`) on the queue: inlet 0 (any message; Pd's only
         // method there is bang) is `timer_bang`, inlet 1 `timer_bang2`; the start is an f64 in two cells (0 =
         // `timer_new`'s logical time 0).
@@ -2578,7 +2579,7 @@ impl<'a> QSim<'a> {
                         bits: pd_random_seed_of(f),
                     },
                 ),
-                PdRandomMsg::Seed(QV::L(_)) => Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                PdRandomMsg::Seed(f) => self.push(out, QStmt::PdSeed { cell: c, f }),
                 PdRandomMsg::SetRange(f) => self.push(out, QStmt::Store(c + 1, f)),
                 PdRandomMsg::Ignore => Ok(()),
             };
@@ -6025,7 +6026,7 @@ impl<'a> QSim<'a> {
     /// into inlet 1 sets `x_onset`, into inlet 2 `x_n` (the box's cells, as the range operations'). `random`: a bang
     /// draws ([`QE::PdArrRand`] on the box's `x_state` cell, which starts at Pd's creation-order seed,
     /// [`pd_array_random_init_state`]) and outputs the walk's index at the draw; a float sets `x_onset` and draws;
-    /// `seed f` (a constant) sets the state; a float into inlet 1 sets `x_n`. Any other message is refused
+    /// `seed f` sets the state (a constant `f` as a [`QStmt::SetBits`], a run-time one as a [`QStmt::PdSeed`]); a float into inlet 1 sets `x_n`. Any other message is refused
     /// ([`PD_ARRAY_WALK_MSG_REFUSAL`]: Pd posts an error for most of them).
     #[allow(clippy::too_many_arguments)]
     fn pd_array_walk_q(
@@ -6135,8 +6136,14 @@ impl<'a> QSim<'a> {
                         },
                     );
                 }
-                (0, [QAtom::Sym(s), QAtom::F(QV::L(_))]) if s == "seed" => {
-                    return Err(cerr(n, QUEUE_VALUE_REFUSAL))
+                (0, [QAtom::Sym(s), QAtom::F(f @ QV::L(_))]) if s == "seed" => {
+                    return self.push(
+                        out,
+                        QStmt::PdSeed {
+                            cell: sc,
+                            f: f.clone(),
+                        },
+                    );
                 }
                 _ => {}
             }

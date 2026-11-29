@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 325
+Last updated: cycle 326
 
 ## Legend
 
@@ -336,7 +336,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 
 | Behaviour | Status |
 |---|---|
-| `random` as Pd's: its generator, seeds in creation order without a seed flag, `seed`, the range inlet, a float sets the range | PASS |
+| `random` as Pd's: its generator, creation-order seeds, `seed` (a run-time value too), the range inlet, a float sets the range | PASS |
 | `vd~` / `delread4~` as Pd's `sigvd_perform` on Pd's `c_n`-sample ring; a delay reader's DSP order vs its `delwrite~`, sub-patches too | PASS |
 | `vd~` / `delread4~` in `pdlang` mode: deviation `vd-float`, Pd's interpolation in binary32, >= 148.91 dB vs libpd | PASS |
 | `metro` as Pd's: a missing or <= 0 period is 1 ms, exact ms, output before the re-arm (a period or `stop` from its own output applies at once) | PASS |
@@ -570,7 +570,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabread~` `tabread4~` over a table a control `tabwrite` / `array set` writes at run time: read from its cells, Pd's index rules | PASS |
 | `tabosc4~` `tabplay~` over a table a control `tabwrite` / `array set` writes at run time: read from its cells, Pd's play rules | PASS |
 | Control `tabread4` as Pd's d_array.c, read-only or written at run time: x86 truncation, both clamps, libpd.a's 4-point order | PASS |
-| `array` `quantile` `random` as Pd's x_array.c, read-only or written at run time: the weighted walk, its own creation-order seeds | PASS |
+| `array` `quantile` `random` as Pd's x_array.c, read-only or written at run time: the weighted walk, its own creation-order seeds, `seed` | PASS |
 | `array size` with a constant float as Pd's garray_resize_long: a length cell, old points kept, new ones 0, every control reader cut | PASS |
 | `tabread~` `tabread4~` `tabosc4~` over a table `array size` resizes (libpd / pdlang): each tick at the table's current length | PASS |
 | Over a resized table: `tabplay~`, `tabwrite~`; `tabosc4~` at a length not 2^k + 3 or beside `block~` / `pd-dsp-started` | refused |

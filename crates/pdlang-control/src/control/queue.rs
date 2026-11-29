@@ -256,6 +256,13 @@ pub enum QStmt {
         cell: u32,
         bits: u32,
     },
+    /// A pd-mode `seed f` into `random` or `array random` whose `f` may be a run-time value: the u32 state held as
+    /// BITS in `cell` becomes Pd's conversion of `f` ([`super::pd_random_seed_of`]: the low 32 bits of a 64-bit
+    /// truncation, 0 for NaN or `|f| >= 2^63`). A compile-time `f` is lowered as a [`QStmt::SetBits`] instead.
+    PdSeed {
+        cell: u32,
+        f: QV,
+    },
     /// Cycle 117 (w2-pdmetro, D2): Pd's `timer_bang` (`x_time.c:362-366`) in a pd-mode plan: the dispatched node's Pd
     /// time `cur` (f64) into cells `c` (low word of its bits) and `c + 1` (high word).
     PdTimerSet(u32),
@@ -2118,6 +2125,10 @@ impl<'a> QMachine<'a> {
                 }
                 QStmt::Store(c, v) => self.cells[*c as usize] = Self::val(loc, v),
                 QStmt::SetBits { cell, bits } => self.cells[*cell as usize] = f32::from_bits(*bits),
+                QStmt::PdSeed { cell, f } => {
+                    self.cells[*cell as usize] =
+                        f32::from_bits(super::pd_random_seed_of(Self::val(loc, f)))
+                }
                 QStmt::PdLineRamp { cell, f } => {
                     let c = *cell as usize;
                     let f = Self::val(loc, f);

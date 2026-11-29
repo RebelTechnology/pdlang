@@ -1872,6 +1872,30 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     )
                     .unwrap();
                 }
+                // Pd's `random_seed` / `array_random_seed` (`x_state = f`): gcc's 64-bit truncation keeps the low 32
+                // bits, and NaN or |f| >= 2^63 gives 0x8000000000000000 (low half 0). LLVM's fptosi is poison
+                // outside i64's range, so a value the ordered compare rejects (NaN included) is replaced by 0.0
+                // before it.
+                QStmt::PdSeed { cell, f } => {
+                    let x = self.v(f, loc);
+                    let ax = self.intr1("llvm.fabs.f32", x);
+                    let ok = b
+                        .build_float_compare(
+                            inkwell::FloatPredicate::OLT,
+                            ax,
+                            f32t.const_float(9_223_372_036_854_775_808.0),
+                            "seedok",
+                        )
+                        .unwrap();
+                    let xs = b
+                        .build_select(ok, x, f32t.const_float(0.0), "seedx")
+                        .unwrap()
+                        .into_float_value();
+                    let w = b.build_float_to_signed_int(xs, i64t, "seed64").unwrap();
+                    let s = b.build_int_truncate(w, i32t, "seed32").unwrap();
+                    b.build_store(qwc(b, self.base, self.lay.cw(*cell as usize), "seedp"), s)
+                        .unwrap();
+                }
                 // Cycle 137 (w1-pdline, D2): a pd-mode control `line`'s state statements (control::QStmt docs).
                 QStmt::PdLineRamp { cell, f } => {
                     use pdlang_control::control::{PL_IN1, PL_PREV, PL_SET, PL_TARGET, PL_TTIME};
