@@ -4,6 +4,10 @@ use super::params::extern_decl;
 use super::samplerate::PD_SAMPLERATE;
 use super::symvals::makefilename::{box_format, is_pd_mkfn_box, parse_format, MkFmt};
 use super::symvals::text::seq_g_targets;
+
+#[cfg(test)]
+#[path = "semirecv_tests.rs"]
+mod semirecv_tests;
 use super::warn::{self, Warning};
 use super::{
     bus_name, hv_hash_str, is_list_store, is_recv_obj, is_send_obj, is_seq_msg, qbus_name,
