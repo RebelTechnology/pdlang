@@ -73,7 +73,7 @@ change. The check that the rows lose nothing of the leg's code coverage:
     python3 tests/tools/coverage.py covdiff <leg>.lcov <suite>.lcov --only '^crates/pdlang-(front|control|codegen)/'
 
 lists every line the leg's run covers and the suite's does not (exit 1 when there is one); `<leg>.lcov` comes from the
-base's leg run with the instrumented pdlang above. For a plibpd leg (`harness/plibpd.py`, e.g. `vanobj-pd`)
+base's leg run with the instrumented pdlang above. For a plibpd leg (`harness/plibpd.py`, e.g. `blockunit-pd`)
 
     ci/container.sh run sh tests/tools/legcov.sh ROWS OUT BIN
 

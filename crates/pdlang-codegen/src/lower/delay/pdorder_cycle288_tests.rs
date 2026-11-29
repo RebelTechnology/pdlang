@@ -3,7 +3,7 @@
 //! section 12). Each lifted shape builds in both pd modes and keeps its hvcc-mode refusal, text unchanged, except the
 //! shapes hvcc mode compiles in an assumed order with an `unproven-signal-order` warning (signal sends of two names in
 //! a sub-patch, two queue `snapshot~`s in one, a signal bus object on the path of a sub-patch delay line). The renders
-//! against libpd: the p304 / p305 rows of harness/testdata/delreadtime-cycle286.
+//! against libpd: the p304 / p305 rows of `tests/cases/vanobj.mk`.
 
 use crate::lower::*;
 use inkwell::context::Context;

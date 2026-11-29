@@ -2,7 +2,7 @@
 //! `sigdelread_float`): every route (a loadbang message, a host receive, a `metro` chain) goes to the run-time queue,
 //! which keeps the reader's delay and a pending flag in two cells (`QueuePlan::delr_cells`); the signal side re-seeks
 //! the reader at the next tick start (lower/delay.rs `pd_delread_apply`). hvcc mode keeps its three refusals. The
-//! renders against libpd: the p297 / p298 rows of harness/testdata/delreadtime-cycle286.
+//! renders against libpd: the p297 / p298 rows of `tests/cases/vanobj.mk`.
 
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};

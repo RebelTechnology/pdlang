@@ -6,7 +6,7 @@
 //! * a signal table reader beside a delay line inside a sub-patch builds in the pd modes, beside a signal table
 //!   writer too (`lower/delay/tabwrite_order_tests.rs`); hvcc mode keeps its per-graph order refusal.
 //!
-//! The renders against libpd: the p299 / p300 / p301 rows of harness/testdata/delreadtime-cycle286.
+//! The renders against libpd: the p299 / p300 / p301 rows of `tests/cases/vanobj.mk`.
 
 use crate::lower::*;
 use inkwell::context::Context;

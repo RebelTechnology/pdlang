@@ -3635,7 +3635,7 @@ fn resolve_sig_let(
         }
     }
     // libpd / pdlang mode: an `outlet~` with nothing connected inside its canvas gives its parent zeros (measured
-    // equal to libpd: probe p311h, harness/testdata/delreadtime-cycle286).
+    // equal to libpd: row p311h of tests/cases/vanobj.mk).
     if patch.compat.follows_pd()
         && n == pdparse::SIG_LET_OUT
         && !patch.edges.iter().any(|e| e.dst_node == src.index)

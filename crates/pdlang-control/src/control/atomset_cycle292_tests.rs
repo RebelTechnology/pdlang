@@ -1,8 +1,8 @@
 //! A `set` message into a `floatatom` on the pd-mode run-time queue (`QSim::pd_atom_box_set`, src/g_text.c
 //! `gatom_set`): the value is stored and nothing is output; a later bang or float outputs as Pd does. A `set` into a
 //! plain `[f]` (Pd's `float` class has no `set` method) and every hvcc-mode `set` keep the queue's value refusal. Run
-//! through `desugar_gui` and the queue's reference machine; the renders against libpd are the `vanobj-pd` leg's p313
-//! probes (harness/testdata/delreadtime-cycle286/probes).
+//! through `desugar_gui` and the queue's reference machine; the renders against libpd are the p313 rows of
+//! `tests/cases/vanobj.mk`, whose patches (`tests/patches`) these tests also load.
 use super::super::*;
 use crate::pdparse::CompatMode;
 
@@ -10,7 +10,7 @@ const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 const PROBES: &str = concat!(
     concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
-    "/harness/testdata/delreadtime-cycle286/probes"
+    "/tests/patches"
 );
 
 fn pt(body: &str, mode: CompatMode) -> Patch {
@@ -20,7 +20,7 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
 }
 
 fn probe(row: &str, mode: CompatMode) -> Patch {
-    let path = format!("{}/{}/{}.pd", PROBES, row, row);
+    let path = format!("{}/{}.pd", PROBES, row);
     let text = std::fs::read_to_string(&path).expect("probe file");
     let mut p = crate::pdtree::load_patch_file(&path, &text).expect("loads");
     p.compat = mode;
