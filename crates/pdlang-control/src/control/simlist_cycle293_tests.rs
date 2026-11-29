@@ -6,7 +6,7 @@
 //! has Pd's meaning. `list store` / `fromsymbol` / `tosymbol`, a symbol, a list or an empty list into a signal object
 //! (the pd modes), a bang into `split` / `length` (hvcc mode), creation arguments (hvcc mode) and a `del` dispatch stay
 //! refused, and the public build keeps the old text for each. The renders against libpd and hvcc:
-//! `harness/testdata/simvalue-cycle285/probes` (`vanobj-pd` prefix p316, the hvcc rows of `harness/corpus.txt`).
+//! `tests/patches/p316*` (rows of `tests/cases/vanobj.mk`; the hvcc rows of `harness/corpus.txt`).
 use crate::control::*;
 use crate::pdparse::CompatMode;
 

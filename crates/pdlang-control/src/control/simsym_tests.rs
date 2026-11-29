@@ -1,8 +1,7 @@
 //! Symbol values on the static loadbang schedule in the pd modes: `symbol` (a word, a `$0-` word, `set`, its right
 //! inlet, bare), `pack` with symbol slots (`s s`, `0 s`, an anything), symbol message boxes (`symbol x`, an anything,
 //! `set`), `trigger`'s `a` / `s` outlets and `$k` of a symbol, and `list prepend` / `append` on a symbol. Each expected
-//! print is libpd's trace of the probe of the same shape (`harness/testdata/simvalue-cycle285/probes/p339*`, rows of
-//! `vanobj-pd`). A symbol into a box that takes numbers, a generic message into a `trigger` float / symbol outlet and a
+//! print is libpd's trace of the patch of the same shape (`tests/patches/p339*`, rows of `tests/cases/vanobj.mk`). A symbol into a box that takes numbers, a generic message into a `trigger` float / symbol outlet and a
 //! message box's editing methods are refused by name; hvcc mode keeps every hash refusal and its text.
 use crate::control::*;
 use crate::pdparse::CompatMode;

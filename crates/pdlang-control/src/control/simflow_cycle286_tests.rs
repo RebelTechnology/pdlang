@@ -2,8 +2,8 @@
 //! object, in every compat mode: a match, a reject, a list's rest, an open and a closed `spigot`, `moses` around its
 //! threshold, the right inlets, and in the pd modes Pd's own `sel` / `route` right inlet and float compare (where hvcc
 //! differs). The messages a class has no Pd method for, symbol cases and a `del` dispatch stay refused, and the public
-//! build keeps the old text for each. The renders against libpd and hvcc: `harness/testdata/simvalue-cycle285/probes`
-//! (`vanobj-pd` prefixes p295 / p296, the hvcc rows of `harness/corpus.txt`).
+//! build keeps the old text for each. The renders against libpd and hvcc: `tests/patches/p295*` / `p296*` (rows of
+//! `tests/cases/vanobj.mk`; the hvcc rows of `harness/corpus.txt`).
 use crate::control::*;
 use crate::pdparse::CompatMode;
 

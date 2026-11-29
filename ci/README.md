@@ -217,10 +217,13 @@ In order, each leg failing the tier:
   and its signal-object (`log~`, `slop~`, `pow~`, `lop~`, `samplerate~`, `tabreceive~` / `tabsend~`, `bang~`,
   `vsnapshot~`, `print~`, `clip~`'s inlets, table classes in sub-patches and reblocked canvases, a sub-tick delay
   loop), `vu`, `bag`, `poly`, tempo-unit clock, `list prepend`, queue `list`, `until` and let-order rows, prefixes
-  `p235`-`p290`, `p293`, `p294`, `p315`, `p333`, `p334`, `p336` and `p343` (`tests/cases/vanobj.mk`).
-- **vanobj-pd**: vanilla objects (in the `p291` / `p292` rows `f` / `float` /
-  `i` / `int` fed from `loadbang` that reach `sig~`, `osc~`, a `*~` right inlet or `line~` on the static loadbang schedule:
-  bang, float, right inlet, creation argument, truncation, counters; in the `p297` / `p298` rows a float into `delread~`'s
+  `p235`-`p290`, `p293`, `p294`, `p315`, `p333`, `p334`, `p336` and `p343`, and its static-schedule value, switch,
+  acoustics, `pack` and `list` class, extra send-word, dropped-box, host-fed GUI, never-fires, bare `osc~`, `bp~`,
+  no-argument control box, symbol value, signal-inlet scalar, message-box `set`, NaN / signed-zero, many-pending
+  `pipe`, queue phase and unconnected-inlet rows, prefixes `p291`, `p292`, `p295`, `p296`, `p302`, `p303`, `p306`,
+  `p308`, `p310`, `p312`, `p314`, `p316`, `p322`, `p324`, `p330`, `p332`, `p339`, `p340`, `p342`, `p346`-`p348`,
+  `p350` and `p351` (`tests/cases/vanobj.mk`).
+- **vanobj-pd**: vanilla objects (in the `p297` / `p298` rows a float into `delread~`'s
   delay-time inlet from a loadbang message, a host receive or a `metro` chain, and Pd's delay rule: delay 0 in both sort
   orders, a negative delay, one past the line, the half-sample rounding, a reader in an abstraction, two readers of a line) on the probe dirs listed in `ci/run.sh` (`VANOBJ_PD_PROBES`), at least 8
   rows per prefix (the prefixes are every leading `p<digits>` of the probe files, so a new probe dir

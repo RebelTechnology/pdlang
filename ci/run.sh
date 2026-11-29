@@ -1431,20 +1431,12 @@ tabsig_hv () {
 # and run-time table / text name probes (p193-p216) are rows of the compliance test suite (tests/cases/vanobj.mk), as
 # are the signal-object, `vu`, `bag`, `poly`, tempo-unit clock, `list prepend` / `list` on the queue, `until`, let-order,
 # table-in-sub-patch, `clip~` inlet, sub-tick delay-loop and load-time reblock probes (p235-p290, p293, p294, p315,
-# p333, p334, p336, p343).
+# p333, p334, p336, p343), and the static-schedule value, switch, acoustics, pack and list class, extra-send-word,
+# dropped-box, host-fed GUI, never-fires, bare `osc~`, `bp~`, no-argument control box, symbol-value, signal-scalar,
+# message-box `set`, NaN / signed-zero, many-pending `pipe`, queue phase and unconnected-inlet probes (p291, p292,
+# p295, p296, p302, p303, p306, p308, p310, p312, p314, p316, p322, p324, p330, p332, p339, p340, p342, p346-p348,
+# p350, p351).
 # The prefixes (all driven from loadbang, metro and host `[r]` chains unless noted):
-#   p291  `f` / `float` / `i` / `int` fed from `loadbang` that reach a signal object on the static loadbang schedule:
-#         `sig~`, `osc~` (frequency and phase), a `*~` right inlet, `line~`; a bang and a float, a creation argument
-#         (`i 2.7` truncates), a negative fraction through `int`
-#   p292  the same classes' semantics there: a right-inlet float stores without output, a left float replaces the
-#         value, `[f]` / `[+ 1]` and `[i]` / `[+ 1]` counters, two messages into one box, `f` into `i`, one value to a
-#         signal object and two prints, a control binop between them, a negative zero through `i`, one `f` into two
-#         signal objects
-#   p295  `sel` / `select`, `route`, `spigot` and `moses` fed from `loadbang` that reach a signal object on the static
-#         loadbang schedule: `sig~`, an `osc~` inlet, a `*~` right inlet; matching and rejected floats, the thresholds
-#   p296  the same classes' semantics there: a right inlet that sets the case, opens the gate or moves the threshold,
-#         several cases, `sel 0` and -0, a fan-out of two classes, a list into a two-case `route`, a bang `route`
-#         rejects, a chain through `f`, `moses`, `sel` and `spigot`
 #   p297  a float into `delread~`'s delay-time inlet on every route: a loadbang message (a float, a list, `float 40`,
 #         over a creation delay), a host receive (straight, through `* 2`, two floats in one block), a `metro` counter,
 #         a `del`, a metro and a host receive into one reader
@@ -1456,11 +1448,6 @@ tabsig_hv () {
 #   p300  `$0` delay-line names in the root file: `delwrite~` / `delread~` / `vd~` at the root, in a sub-patch, beside an
 #         abstraction's own `$0` line
 #   p301  `tabreceive~` / `tabread~` / `tabread4~` / `tabosc4~` beside a delay line inside a sub-patch, no table writer
-#   p302  `clip`, `mtof`, `ftom`, `dbtopow`, `dbtorms`, `powtodb`, `rmstodb`, `change` and `swap` fed from `loadbang` that
-#         reach a signal object on the static loadbang schedule: `sig~`, an `osc~` frequency, a `*~` right inlet
-#   p303  the same classes' semantics there: `clip` with lo above hi, its right inlets and a bang, the acoustics clamps
-#         and floors, round trips, `change` dropping a repeat and a bang, `swap`'s right inlet and a bang, a chain of
-#         the classes and a fan-out of two into one `sig~`
 #   p304  Pd's DSP sort order where hvcc mode refuses a shape inside a sub-patch for hvcc's per-graph schedule: a
 #         throw~ / catch~ beside a sub-patch delay line, inside it or at the root; signal sends of two names in one
 #         sub-patch, an `s~` fed by a delay read, a root `s~` into a sub-patch `r~`; two queue snapshot~s in a
@@ -1468,47 +1455,16 @@ tabsig_hv () {
 #   p305  a sub-patch box's connected signal outlets walked in outlet order (x, Pd's tie rule) beside a delay line:
 #         the writer on outlet 0 or 1, ties in x, nested boxes, three outlets, five boxes of three, a control outlet
 #         ranked among them, three throw~s of one catch~
-#   p306  extra words after a send / receive name, which Pd never reads and the pd modes drop with an `extra-arguments`
-#         warning: `s` / `send` / `r` / `receive` on the static schedule and on the run-time queue (a `del`, a `metro`
-#         counter), beside an `@hv_param` receive, and the signal buses `throw~` / `r~` / `receive~`
-#   p308  an unconnected, unnamed box with no effect without input beside a tone (`openpanel`, `key`, `pdcontrol`, `env~`,
-#         `vu`, `hdl`, `nbx`, a Pd 0.56 `floatatom`, `print~`, `sigmund~`; beside the run-time queue too): the pd modes drop
-#         one pdlang does not lower with a `dropped-box` warning
-#   p310  a value GUI whose receive name has no in-patch sender fed by the host (`floatatom` with and without limits and
-#         with a send name, `tgl` 0 / 1 / a nonzero value / a bang, `bng` a bang and a float) driving a signal object; a
-#         `symbolatom` / `listbox` whose receive never fires
 #   p311  messages into a signal sub-patch's `inlet~` as Pd delivers them: a float as the inlet's constant (with and
 #         without a signal connected, from inside at load), `level` / a bang / a symbol out of its right outlet into a
 #         `route`, an `inlet~` straight to an `outlet~`, an empty `outlet~`, `extra/output~.pd`'s switch and front
-#   p312  a chain that never sends on a headless device (an unfed `hsl` / `bng` / message box, `openpanel`, `key`; Pd's
-#         extra/output~.pd `pd color` verbatim) or a display chain (`env~` only displayed) holding a box pdlang does not
-#         lower, beside a tone: the pd modes drop it with a `never-fires` / `display-chain` warning; an init-set `hsl` and
-#         a box with a live input as well stay
 #   p313  a `set` into a `floatatom` as Pd's gatom_set (stored without output, a symbol 0, an empty `set` nothing; output~'s set-gain
 #         shape, a run-time `set` between bangs), `set` boxes that reach no table object beside a `tabwrite~` / `tabreceive~` pair, a `[set tab(` into `tabread~`
-#   p314  `pack` / `unpack` with float slots fed from `loadbang` that reach a signal object on the static loadbang
-#         schedule: unpack's right-to-left outlets, a truncated and a short list, pack's right inlets, a bang, a spread
-#         list, the default slots, chains through both into `sig~`, an `osc~` frequency, a `*~` right inlet; `pack 0 50`
-#         into `line~` (the run-time queue's)
-#   p316  `list append` / `prepend` / `split` / `trim` / `length` and `[list <float>...]` fed from `loadbang` that reach a
-#         signal object on the static loadbang schedule: Pd's creation arguments (pd modes), the right inlets, split's three
-#         outlets (a shorter list, a negative point), the length of a bang, into `sig~`, an `osc~` frequency, a `*~` right inlet
 #   p318  a float into a reblocked `block~` canvas's scalar inlet (`*~`'s right inlet, `clip~`'s lower bound, I05 / I06's
 #         `[r] -> [expr] -> clip~` upper bound) at `block~ 1024 4`, `1024 1` and `256 1`: at load and from the host before
 #         ticks 0, 8 and 24, and through a root number box with receive and send names (I05's squelch): Pd applies it
 #         from the region's first run at or after the tick it precedes
-#   p324  `bp~` as Pd's sigbp (`harness/testdata/bpsig-cycle299`): noise~ / osc~ sources at fc 100..15000 and q 3, 5, 30,
-#         no arguments, q 0 and negative, and a run-time centre frequency from metro / random, line, a list and the host
-#   p339  symbol values at load on the static schedule (`harness/testdata/simvalue-cycle285`): `symbol` (a word, a `$0-`
-#         word, `set`, its right inlet, bare), `pack s s` / `pack 0 s` / an anything into pack, symbol and `set`
-#         message boxes, `t a b` / `t s b`, `$1` of a symbol, `list prepend` / `append` on a symbol, the corpus read chain
-#   p340  a control float into a signal inlet with no signal there is the inlet's Pd scalar, from 0
-#         (`harness/testdata/bpsig-cycle299`): `vcf~` inlets 0 / 1 (not its creation argument), `samphold~` inlets 0 / 1,
-#         `bp~` inlet 0, each at load then from a `delay`, and from a `metro` on the run-time queue
-#   p342  `set` into a message box of floats on the run-time queue (`harness/testdata/simvalue-cycle285`): one and two
-#         floats, the box's output into another box, the corpus clickstrings1 shapes into `line~`, a `set` at load
-#         before the first bang, several sets between bangs, one setter into two boxes
-VANOBJ_PD_PROBES="${VANOBJ_PD_PROBES:-$HARNESS/testdata/simvalue-cycle285/probes $HARNESS/testdata/delreadtime-cycle286/probes $HARNESS/testdata/regionctl-cycle295/probes $HARNESS/testdata/bpsig-cycle299/probes $HARNESS/testdata/noargs-cycle302/probes}"
+VANOBJ_PD_PROBES="${VANOBJ_PD_PROBES:-$HARNESS/testdata/delreadtime-cycle286/probes $HARNESS/testdata/regionctl-cycle295/probes}"
 vanobj_pd_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc mode w rows d f r n na nt p pn pa pt prefixes pre
   t0=$(date +%s)

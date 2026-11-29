@@ -1,9 +1,13 @@
 # Pd's vanilla control objects (value, switch~, the array subcommands, tables written at run time, set re-targets,
 # route with symbol arguments, run-time symbol values, text, makefilename and run-time send names, the GUI aliases,
 # table and text names chosen at run time, `vu`, `bag`, `poly`, clocks with a tempo unit, `list prepend`, `until`, the
-# order of lets at one x) and signal objects (`log~`, `slop~`, `pow~`, `lop~` with a signal cutoff, `samplerate~`,
-# `tabreceive~` / `tabsend~`, `bang~`, `vsnapshot~`, `print~`, `clip~`'s inlets, table classes in sub-patches and
-# reblocked canvases, a delay loop in a sub-tick `block~` canvas) in libpd and pdlang mode vs libpd. Same row form as
+# order of lets at one x, the value, switch, acoustics, list and pack classes on the static loadbang schedule, extra
+# words after a send name, boxes the pd modes drop, host-fed GUIs, boxes with no creation argument, symbol values at
+# load, `set` into a message box, `pipe` / `makenote` with many pending) and signal objects (`log~`, `slop~`, `pow~`,
+# `lop~` with a signal cutoff, `samplerate~`, `tabreceive~` / `tabsend~`, `bang~`, `vsnapshot~`, `print~`, `clip~`'s
+# inlets, table classes in sub-patches and reblocked canvases, a delay loop in a sub-tick `block~` canvas, `bp~`, a
+# float into a signal inlet, NaN and signed zeros through `max~` / `min~` / `clip~`, a phase float into `osc~` /
+# `phasor~`, unconnected signal inlets) in libpd and pdlang mode vs libpd. Same row form as
 # signal.mk. Every patch has its own dac~ and is driven from loadbang, metro and host [r] chains; each row checks the
 # audio and the print trace. A patch with a patches/<patch>.events file gets those host events into its plain receives
 # (tests/events.h); a patch with a patches/<patch>.receive-all marker is built with --host-receive-all without events
@@ -3054,5 +3058,1289 @@ p343h_right_load-libpd p343h_right_load-pdlang: golden/libpd/p343h_right_load.ou
 	trace $@ $^
 
 p343i_noargs-libpd p343i_noargs-pdlang: golden/libpd/p343i_noargs.out
+	exact $@ $^
+	trace $@ $^
+
+# p291: `f` / `float` / `i` / `int` fed from `loadbang` that reach a signal object on the static loadbang schedule:
+# `sig~`, `osc~` (frequency and phase), a `*~` right inlet, `line~`; a bang and a float, a creation argument (`i 2.7`
+# truncates), a negative fraction through `int`.
+p291a_f_sig-libpd p291a_f_sig-pdlang: golden/libpd/p291a_f_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p291b_float_sig-libpd p291b_float_sig-pdlang: golden/libpd/p291b_float_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p291c_i_sig-libpd p291c_i_sig-pdlang: golden/libpd/p291c_i_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p291d_int_sig_neg-libpd p291d_int_sig_neg-pdlang: golden/libpd/p291d_int_sig_neg.out
+	exact $@ $^
+	trace $@ $^
+
+p291e_f_osc_left-libpd p291e_f_osc_left-pdlang: golden/libpd/p291e_f_osc_left.out
+	exact $@ $^
+	trace $@ $^
+
+p291f_f_osc_right-libpd p291f_f_osc_right-pdlang: golden/libpd/p291f_f_osc_right.out
+	exact $@ $^
+	trace $@ $^
+
+p291g_f_mul_right-libpd p291g_f_mul_right-pdlang: golden/libpd/p291g_f_mul_right.out
+	exact $@ $^
+	trace $@ $^
+
+p291h_f_line-libpd p291h_f_line-pdlang: golden/libpd/p291h_f_line.out
+	exact $@ $^
+	trace $@ $^
+
+p291i_f_arg_bang-libpd p291i_f_arg_bang-pdlang: golden/libpd/p291i_f_arg_bang.out
+	exact $@ $^
+	trace $@ $^
+
+p291j_i_arg_bang-libpd p291j_i_arg_bang-pdlang: golden/libpd/p291j_i_arg_bang.out
+	exact $@ $^
+	trace $@ $^
+
+# p292: the same classes' semantics there: a right-inlet float stores without output, a left float replaces the value,
+# `[f]` / `[+ 1]` and `[i]` / `[+ 1]` counters, two messages into one box, `f` into `i`, one value to a signal object
+# and two prints, a control binop between them, a negative zero through `i`, one `f` into two signal objects, an `[f 3]`
+# nothing feeds.
+p292a_right_then_bang-libpd p292a_right_then_bang-pdlang: golden/libpd/p292a_right_then_bang.out
+	exact $@ $^
+	trace $@ $^
+
+p292b_left_replaces-libpd p292b_left_replaces-pdlang: golden/libpd/p292b_left_replaces.out
+	exact $@ $^
+	trace $@ $^
+
+p292c_f_counter-libpd p292c_f_counter-pdlang: golden/libpd/p292c_f_counter.out
+	exact $@ $^
+	trace $@ $^
+
+p292d_i_counter-libpd p292d_i_counter-pdlang: golden/libpd/p292d_i_counter.out
+	exact $@ $^
+	trace $@ $^
+
+p292e_two_sends_fanout-libpd p292e_two_sends_fanout-pdlang: golden/libpd/p292e_two_sends_fanout.out
+	exact $@ $^
+	trace $@ $^
+
+p292f_f_into_i-libpd p292f_f_into_i-pdlang: golden/libpd/p292f_f_into_i.out
+	exact $@ $^
+	trace $@ $^
+
+p292g_f_sig_and_print-libpd p292g_f_sig_and_print-pdlang: golden/libpd/p292g_f_sig_and_print.out
+	exact $@ $^
+	trace $@ $^
+
+p292h_binop_chain-libpd p292h_binop_chain-pdlang: golden/libpd/p292h_binop_chain.out
+	exact $@ $^
+	trace $@ $^
+
+p292i_right_twice_bang_twice-libpd p292i_right_twice_bang_twice-pdlang: golden/libpd/p292i_right_twice_bang_twice.out
+	exact $@ $^
+	trace $@ $^
+
+p292j_int_zero_neg-libpd p292j_int_zero_neg-pdlang: golden/libpd/p292j_int_zero_neg.out
+	exact $@ $^
+	trace $@ $^
+
+p292k_f_fanout_two_signals-libpd p292k_f_fanout_two_signals-pdlang: golden/libpd/p292k_f_fanout_two_signals.out
+	exact $@ $^
+	trace $@ $^
+
+p292l_unfed_f-libpd p292l_unfed_f-pdlang: golden/libpd/p292l_unfed_f.out
+	exact $@ $^
+	trace $@ $^
+
+# p295: `sel` / `select`, `route`, `spigot` and `moses` fed from `loadbang` that reach a signal object on the static
+# loadbang schedule: `sig~`, an `osc~` inlet, a `*~` right inlet; matching and rejected floats, the thresholds.
+p295a_sel_match_sig-libpd p295a_sel_match_sig-pdlang: golden/libpd/p295a_sel_match_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p295b_sel_reject_sig-libpd p295b_sel_reject_sig-pdlang: golden/libpd/p295b_sel_reject_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p295c_select_reject_osc-libpd p295c_select_reject_osc-pdlang: golden/libpd/p295c_select_reject_osc.out
+	exact $@ $^
+	trace $@ $^
+
+p295d_route_match_osc_phase-libpd p295d_route_match_osc_phase-pdlang: golden/libpd/p295d_route_match_osc_phase.out
+	exact $@ $^
+	trace $@ $^
+
+p295e_route_list_rest_osc-libpd p295e_route_list_rest_osc-pdlang: golden/libpd/p295e_route_list_rest_osc.out
+	exact $@ $^
+	trace $@ $^
+
+p295f_route_reject_sig-libpd p295f_route_reject_sig-pdlang: golden/libpd/p295f_route_reject_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p295g_spigot_open_mul_right-libpd p295g_spigot_open_mul_right-pdlang: golden/libpd/p295g_spigot_open_mul_right.out
+	exact $@ $^
+	trace $@ $^
+
+p295h_spigot_closed_sig-libpd p295h_spigot_closed_sig-pdlang: golden/libpd/p295h_spigot_closed_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p295i_moses_below_sig-libpd p295i_moses_below_sig-pdlang: golden/libpd/p295i_moses_below_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p295j_moses_above_osc-libpd p295j_moses_above_osc-pdlang: golden/libpd/p295j_moses_above_osc.out
+	exact $@ $^
+	trace $@ $^
+
+p295k_moses_at_threshold-libpd p295k_moses_at_threshold-pdlang: golden/libpd/p295k_moses_at_threshold.out
+	exact $@ $^
+	trace $@ $^
+
+# p296: the same classes' semantics there: a right inlet that sets the case, opens the gate or moves the threshold,
+# several cases, `sel 0` and -0, a fan-out of two classes, a list into a two-case `route`, a bang `route` rejects, a
+# chain through `f`, `moses`, `sel` and `spigot`.
+p296a_sel_right_inlet_sets_case-libpd p296a_sel_right_inlet_sets_case-pdlang: golden/libpd/p296a_sel_right_inlet_sets_case.out
+	exact $@ $^
+	trace $@ $^
+
+p296b_route_right_inlet_sets_case-libpd p296b_route_right_inlet_sets_case-pdlang: golden/libpd/p296b_route_right_inlet_sets_case.out
+	exact $@ $^
+	trace $@ $^
+
+p296c_sel_cases_middle-libpd p296c_sel_cases_middle-pdlang: golden/libpd/p296c_sel_cases_middle.out
+	exact $@ $^
+	trace $@ $^
+
+p296d_sel_cases_reject-libpd p296d_sel_cases_reject-pdlang: golden/libpd/p296d_sel_cases_reject.out
+	exact $@ $^
+	trace $@ $^
+
+p296e_spigot_right_inlet_opens-libpd p296e_spigot_right_inlet_opens-pdlang: golden/libpd/p296e_spigot_right_inlet_opens.out
+	exact $@ $^
+	trace $@ $^
+
+p296f_spigot_open_pass_close_block-libpd p296f_spigot_open_pass_close_block-pdlang: golden/libpd/p296f_spigot_open_pass_close_block.out
+	exact $@ $^
+	trace $@ $^
+
+p296g_moses_right_inlet-libpd p296g_moses_right_inlet-pdlang: golden/libpd/p296g_moses_right_inlet.out
+	exact $@ $^
+	trace $@ $^
+
+p296h_sel_zero_matches_minus_zero-libpd p296h_sel_zero_matches_minus_zero-pdlang: golden/libpd/p296h_sel_zero_matches_minus_zero.out
+	exact $@ $^
+	trace $@ $^
+
+p296i_fanout_two_classes_one_sig-libpd p296i_fanout_two_classes_one_sig-pdlang: golden/libpd/p296i_fanout_two_classes_one_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p296j_route_two_cases_list-libpd p296j_route_two_cases_list-pdlang: golden/libpd/p296j_route_two_cases_list.out
+	exact $@ $^
+	trace $@ $^
+
+p296k_route_bang_rejects-libpd p296k_route_bang_rejects-pdlang: golden/libpd/p296k_route_bang_rejects.out
+	exact $@ $^
+	trace $@ $^
+
+p296l_chain_f_moses_sel_spigot-libpd p296l_chain_f_moses_sel_spigot-pdlang: golden/libpd/p296l_chain_f_moses_sel_spigot.out
+	exact $@ $^
+	trace $@ $^
+
+# p302: `clip`, `mtof`, `ftom`, `dbtopow`, `dbtorms`, `powtodb`, `rmstodb`, `change` and `swap` fed from `loadbang` that
+# reach a signal object on the static loadbang schedule: `sig~`, an `osc~` frequency, a `*~` right inlet.
+p302a_clip_hi_sig-libpd p302a_clip_hi_sig-pdlang: golden/libpd/p302a_clip_hi_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p302b_clip_lo_osc-libpd p302b_clip_lo_osc-pdlang: golden/libpd/p302b_clip_lo_osc.out
+	exact $@ $^
+	trace $@ $^
+
+p302c_clip_pass_mul_right-libpd p302c_clip_pass_mul_right-pdlang: golden/libpd/p302c_clip_pass_mul_right.out
+	exact $@ $^
+	trace $@ $^
+
+p302d_mtof_osc-libpd p302d_mtof_osc-pdlang: golden/libpd/p302d_mtof_osc.out
+	exact $@ $^
+	trace $@ $^
+
+p302e_mtof_floor_sig-libpd p302e_mtof_floor_sig-pdlang: golden/libpd/p302e_mtof_floor_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p302f_mtof_fraction_mul_right-libpd p302f_mtof_fraction_mul_right-pdlang: golden/libpd/p302f_mtof_fraction_mul_right.out
+	exact $@ $^
+	trace $@ $^
+
+p302g_ftom_sig-libpd p302g_ftom_sig-pdlang: golden/libpd/p302g_ftom_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p302h_ftom_osc-libpd p302h_ftom_osc-pdlang: golden/libpd/p302h_ftom_osc.out
+	exact $@ $^
+	trace $@ $^
+
+p302i_dbtorms_mul_right-libpd p302i_dbtorms_mul_right-pdlang: golden/libpd/p302i_dbtorms_mul_right.out
+	exact $@ $^
+	trace $@ $^
+
+p302j_rmstodb_sig-libpd p302j_rmstodb_sig-pdlang: golden/libpd/p302j_rmstodb_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p302k_dbtopow_mul_right-libpd p302k_dbtopow_mul_right-pdlang: golden/libpd/p302k_dbtopow_mul_right.out
+	exact $@ $^
+	trace $@ $^
+
+p302l_powtodb_osc-libpd p302l_powtodb_osc-pdlang: golden/libpd/p302l_powtodb_osc.out
+	exact $@ $^
+	trace $@ $^
+
+p302m_change_sig-libpd p302m_change_sig-pdlang: golden/libpd/p302m_change_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p302n_change_osc-libpd p302n_change_osc-pdlang: golden/libpd/p302n_change_osc.out
+	exact $@ $^
+	trace $@ $^
+
+p302o_swap_left_osc-libpd p302o_swap_left_osc-pdlang: golden/libpd/p302o_swap_left_osc.out
+	exact $@ $^
+	trace $@ $^
+
+p302p_swap_right_mul_right-libpd p302p_swap_right_mul_right-pdlang: golden/libpd/p302p_swap_right_mul_right.out
+	exact $@ $^
+	trace $@ $^
+
+# p303: the same classes' semantics there: `clip` with lo above hi, its right inlets and a bang, the acoustics clamps
+# and floors, round trips, `change` dropping a repeat and a bang, `swap`'s right inlet and a bang, a chain of the
+# classes and a fan-out of two into one `sig~`.
+p303a_clip_lo_above_hi_sig-libpd p303a_clip_lo_above_hi_sig-pdlang: golden/libpd/p303a_clip_lo_above_hi_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p303b_clip_right_inlets_then_bang-libpd p303b_clip_right_inlets_then_bang-pdlang: golden/libpd/p303b_clip_right_inlets_then_bang.out
+	exact $@ $^
+	trace $@ $^
+
+p303c_clip_bang_repeats_stored-libpd p303c_clip_bang_repeats_stored-pdlang: golden/libpd/p303c_clip_bang_repeats_stored.out
+	exact $@ $^
+	trace $@ $^
+
+p303d_mtof_clamp_ftom_sig-libpd p303d_mtof_clamp_ftom_sig-pdlang: golden/libpd/p303d_mtof_clamp_ftom_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p303e_ftom_negative_floor-libpd p303e_ftom_negative_floor-pdlang: golden/libpd/p303e_ftom_negative_floor.out
+	exact $@ $^
+	trace $@ $^
+
+p303f_rmstodb_powtodb_floor-libpd p303f_rmstodb_powtodb_floor-pdlang: golden/libpd/p303f_rmstodb_powtodb_floor.out
+	exact $@ $^
+	trace $@ $^
+
+p303g_dbtorms_clamp_rmstodb-libpd p303g_dbtorms_clamp_rmstodb-pdlang: golden/libpd/p303g_dbtorms_clamp_rmstodb.out
+	exact $@ $^
+	trace $@ $^
+
+p303h_dbtopow_dbtorms_floor-libpd p303h_dbtopow_dbtorms_floor-pdlang: golden/libpd/p303h_dbtopow_dbtorms_floor.out
+	exact $@ $^
+	trace $@ $^
+
+p303i_dbtopow_round_trip-libpd p303i_dbtopow_round_trip-pdlang: golden/libpd/p303i_dbtopow_round_trip.out
+	exact $@ $^
+	trace $@ $^
+
+p303j_change_drops_repeat-libpd p303j_change_drops_repeat-pdlang: golden/libpd/p303j_change_drops_repeat.out
+	exact $@ $^
+	trace $@ $^
+
+p303k_change_bang_outputs_stored-libpd p303k_change_bang_outputs_stored-pdlang: golden/libpd/p303k_change_bang_outputs_stored.out
+	exact $@ $^
+	trace $@ $^
+
+p303l_change_arg_drops_equal-libpd p303l_change_arg_drops_equal-pdlang: golden/libpd/p303l_change_arg_drops_equal.out
+	exact $@ $^
+	trace $@ $^
+
+p303m_swap_right_then_bang-libpd p303m_swap_right_then_bang-pdlang: golden/libpd/p303m_swap_right_then_bang.out
+	exact $@ $^
+	trace $@ $^
+
+p303n_swap_bang_first-libpd p303n_swap_bang_first-pdlang: golden/libpd/p303n_swap_bang_first.out
+	exact $@ $^
+	trace $@ $^
+
+p303o_chain_clip_mtof_change_swap-libpd p303o_chain_clip_mtof_change_swap-pdlang: golden/libpd/p303o_chain_clip_mtof_change_swap.out
+	exact $@ $^
+	trace $@ $^
+
+p303p_fanout_clip_mtof_one_sig-libpd p303p_fanout_clip_mtof_one_sig-pdlang: golden/libpd/p303p_fanout_clip_mtof_one_sig.out
+	exact $@ $^
+	trace $@ $^
+
+# p306: extra words after a send / receive name, which Pd never reads and the pd modes drop with an `extra-arguments`
+# warning: `s` / `send` / `r` / `receive` on the static schedule and on the run-time queue (a `del`, a `metro` counter),
+# beside an `@hv_param` receive, and the signal buses `throw~` / `r~` / `receive~`. p306e_queue_del_s_extra_word_osc
+# has a receive-all marker: its idle `[r pin]` only when exposed sends the patch to the run-time queue; the default
+# build refuses a control send reached from a scheduled `del` bang.
+p306a_s_extra_word_osc-libpd p306a_s_extra_word_osc-pdlang: golden/libpd/p306a_s_extra_word_osc.out
+	exact $@ $^
+	trace $@ $^
+
+p306b_send_two_extra_words_osc-libpd p306b_send_two_extra_words_osc-pdlang: golden/libpd/p306b_send_two_extra_words_osc.out
+	exact $@ $^
+	trace $@ $^
+
+p306c_r_extra_word_osc-libpd p306c_r_extra_word_osc-pdlang: golden/libpd/p306c_r_extra_word_osc.out
+	exact $@ $^
+	trace $@ $^
+
+p306d_both_extra_words_mul_right-libpd p306d_both_extra_words_mul_right-pdlang: golden/libpd/p306d_both_extra_words_mul_right.out
+	exact $@ $^
+	trace $@ $^
+
+p306e_queue_del_s_extra_word_osc-libpd p306e_queue_del_s_extra_word_osc-pdlang: golden/libpd/p306e_queue_del_s_extra_word_osc.out
+	exact $@ $^
+	trace $@ $^
+
+p306f_queue_metro_counter_s_extra_word-libpd p306f_queue_metro_counter_s_extra_word-pdlang: golden/libpd/p306f_queue_metro_counter_s_extra_word.out
+	exact $@ $^
+	trace $@ $^
+
+p306g_extra_word_beside_hv_param-libpd p306g_extra_word_beside_hv_param-pdlang: golden/libpd/p306g_extra_word_beside_hv_param.out
+	exact $@ $^
+	trace $@ $^
+
+p306h_throw_extra_word-libpd p306h_throw_extra_word-pdlang: golden/libpd/p306h_throw_extra_word.out
+	exact $@ $^
+	trace $@ $^
+
+p306i_r_tilde_extra_word-libpd p306i_r_tilde_extra_word-pdlang: golden/libpd/p306i_r_tilde_extra_word.out
+	exact $@ $^
+	trace $@ $^
+
+p306j_receive_tilde_extra_words_beside_s-libpd p306j_receive_tilde_extra_words_beside_s-pdlang: golden/libpd/p306j_receive_tilde_extra_words_beside_s.out
+	exact $@ $^
+	trace $@ $^
+
+# p308: an unconnected, unnamed box with no effect without input beside a tone (`openpanel`, `key`, `pdcontrol`, `env~`,
+# `vu`, `hdl`, `nbx`, a Pd 0.56 `floatatom`, `print~`, `sigmund~`; beside the run-time queue too): the pd modes drop one
+# pdlang does not lower with a `dropped-box` warning.
+p308a_openpanel-libpd p308a_openpanel-pdlang: golden/libpd/p308a_openpanel.out
+	exact $@ $^
+	trace $@ $^
+
+p308b_key-libpd p308b_key-pdlang: golden/libpd/p308b_key.out
+	exact $@ $^
+	trace $@ $^
+
+p308c_pdcontrol-libpd p308c_pdcontrol-pdlang: golden/libpd/p308c_pdcontrol.out
+	exact $@ $^
+	trace $@ $^
+
+p308d_env-libpd p308d_env-pdlang: golden/libpd/p308d_env.out
+	exact $@ $^
+	trace $@ $^
+
+p308e_vu-libpd p308e_vu-pdlang: golden/libpd/p308e_vu.out
+	exact $@ $^
+	trace $@ $^
+
+p308f_hdl-libpd p308f_hdl-pdlang: golden/libpd/p308f_hdl.out
+	exact $@ $^
+	trace $@ $^
+
+p308g_nbx-libpd p308g_nbx-pdlang: golden/libpd/p308g_nbx.out
+	exact $@ $^
+	trace $@ $^
+
+p308h_floatatom-libpd p308h_floatatom-pdlang: golden/libpd/p308h_floatatom.out
+	exact $@ $^
+	trace $@ $^
+
+p308i_print_tilde-libpd p308i_print_tilde-pdlang: golden/libpd/p308i_print_tilde.out
+	exact $@ $^
+	trace $@ $^
+
+p308j_sigmund-libpd p308j_sigmund-pdlang: golden/libpd/p308j_sigmund.out
+	exact $@ $^
+	trace $@ $^
+
+p308k_queue_beside_env_and_openpanel-libpd p308k_queue_beside_env_and_openpanel-pdlang: golden/libpd/p308k_queue_beside_env_and_openpanel.out
+	exact $@ $^
+	trace $@ $^
+
+p308l_listbox-libpd p308l_listbox-pdlang: golden/libpd/p308l_listbox.out
+	exact $@ $^
+	trace $@ $^
+
+# p310: a value GUI whose receive name has no in-patch sender fed by the host (patches/<patch>.events: `floatatom` with
+# and without limits and with a send name, `tgl` 0 / 1 / a nonzero value / a bang, `bng` a bang and a float) driving a
+# signal object; a `symbolatom` / `listbox` whose receive never fires (no events: the host sends no symbol or list).
+p310a_floatatom_osc-libpd p310a_floatatom_osc-pdlang: golden/libpd/p310a_floatatom_osc.out
+	exact $@ $^
+	trace $@ $^
+
+p310b_floatatom_limits-libpd p310b_floatatom_limits-pdlang: golden/libpd/p310b_floatatom_limits.out
+	exact $@ $^
+	trace $@ $^
+
+p310c_tgl_on_off-libpd p310c_tgl_on_off-pdlang: golden/libpd/p310c_tgl_on_off.out
+	exact $@ $^
+	trace $@ $^
+
+p310d_tgl_float_value-libpd p310d_tgl_float_value-pdlang: golden/libpd/p310d_tgl_float_value.out
+	exact $@ $^
+	trace $@ $^
+
+p310e_tgl_bang_nonzero-libpd p310e_tgl_bang_nonzero-pdlang: golden/libpd/p310e_tgl_bang_nonzero.out
+	exact $@ $^
+	trace $@ $^
+
+p310f_bng_bang-libpd p310f_bng_bang-pdlang: golden/libpd/p310f_bng_bang.out
+	exact $@ $^
+	trace $@ $^
+
+p310g_bng_float-libpd p310g_bng_float-pdlang: golden/libpd/p310g_bng_float.out
+	exact $@ $^
+	trace $@ $^
+
+p310h_symbolatom_print-libpd p310h_symbolatom_print-pdlang: golden/libpd/p310h_symbolatom_print.out
+	exact $@ $^
+	trace $@ $^
+
+p310i_listbox_print-libpd p310i_listbox_print-pdlang: golden/libpd/p310i_listbox_print.out
+	exact $@ $^
+	trace $@ $^
+
+p310j_floatatom_send_name-libpd p310j_floatatom_send_name-pdlang: golden/libpd/p310j_floatatom_send_name.out
+	exact $@ $^
+	trace $@ $^
+
+# p312: a chain that never sends on a headless device (an unfed `hsl` / `bng` / message box, `openpanel`, `key`; Pd's
+# extra/output~.pd `pd color` verbatim) or a display chain (`env~` only displayed) holding a box pdlang does not lower,
+# beside a tone: the pd modes drop it with a `never-fires` / `display-chain` warning; an init-set `hsl` and a box with a
+# live input as well stay.
+p312a_hsl_chain_listbox-libpd p312a_hsl_chain_listbox-pdlang: golden/libpd/p312a_hsl_chain_listbox.out
+	exact $@ $^
+	trace $@ $^
+
+p312b_msg_chain_listbox-libpd p312b_msg_chain_listbox-pdlang: golden/libpd/p312b_msg_chain_listbox.out
+	exact $@ $^
+	trace $@ $^
+
+p312c_env_display-libpd p312c_env_display-pdlang: golden/libpd/p312c_env_display.out
+	exact $@ $^
+	trace $@ $^
+
+p312d_openpanel_and_key-libpd p312d_openpanel_and_key-pdlang: golden/libpd/p312d_openpanel_and_key.out
+	exact $@ $^
+	trace $@ $^
+
+p312e_output_pd_color-libpd p312e_output_pd_color-pdlang: golden/libpd/p312e_output_pd_color.out
+	exact $@ $^
+	trace $@ $^
+
+p312f_hsl_init_stays-libpd p312f_hsl_init_stays-pdlang: golden/libpd/p312f_hsl_init_stays.out
+	exact $@ $^
+	trace $@ $^
+
+p312g_live_and_dead_fan_in-libpd p312g_live_and_dead_fan_in-pdlang: golden/libpd/p312g_live_and_dead_fan_in.out
+	exact $@ $^
+	trace $@ $^
+
+p312h_openpanel_fed-libpd p312h_openpanel_fed-pdlang: golden/libpd/p312h_openpanel_fed.out
+	exact $@ $^
+	trace $@ $^
+
+p312i_env_display_chain-libpd p312i_env_display_chain-pdlang: golden/libpd/p312i_env_display_chain.out
+	exact $@ $^
+	trace $@ $^
+
+p312j_dead_send-libpd p312j_dead_send-pdlang: golden/libpd/p312j_dead_send.out
+	exact $@ $^
+	trace $@ $^
+
+# p314: `pack` / `unpack` with float slots fed from `loadbang` that reach a signal object on the static loadbang
+# schedule: unpack's right-to-left outlets, a truncated and a short list, pack's right inlets, a bang, a spread list,
+# the default slots, chains through both into `sig~`, an `osc~` frequency, a `*~` right inlet; `pack 0 50` into `line~`
+# (the run-time queue's). The hvcc-mode rows of these shapes are harness/corpus.txt's.
+p314a_unpack_right_sig-libpd p314a_unpack_right_sig-pdlang: golden/libpd/p314a_unpack_right_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p314b_unpack_left_osc-libpd p314b_unpack_left_osc-pdlang: golden/libpd/p314b_unpack_left_osc.out
+	exact $@ $^
+	trace $@ $^
+
+p314c_unpack_mul_right-libpd p314c_unpack_mul_right-pdlang: golden/libpd/p314c_unpack_mul_right.out
+	exact $@ $^
+	trace $@ $^
+
+p314d_unpack_order_into_plus-libpd p314d_unpack_order_into_plus-pdlang: golden/libpd/p314d_unpack_order_into_plus.out
+	exact $@ $^
+	trace $@ $^
+
+p314e_unpack_order_last_wins-libpd p314e_unpack_order_last_wins-pdlang: golden/libpd/p314e_unpack_order_last_wins.out
+	exact $@ $^
+	trace $@ $^
+
+p314f_unpack_float-libpd p314f_unpack_float-pdlang: golden/libpd/p314f_unpack_float.out
+	exact $@ $^
+	trace $@ $^
+
+p314g_unpack_long_list_truncated-libpd p314g_unpack_long_list_truncated-pdlang: golden/libpd/p314g_unpack_long_list_truncated.out
+	exact $@ $^
+	trace $@ $^
+
+p314h_unpack_short_list_right_silent-libpd p314h_unpack_short_list_right_silent-pdlang: golden/libpd/p314h_unpack_short_list_right_silent.out
+	exact $@ $^
+	trace $@ $^
+
+p314i_pack_right_then_left_sig-libpd p314i_pack_right_then_left_sig-pdlang: golden/libpd/p314i_pack_right_then_left_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p314j_pack_unpack_osc-libpd p314j_pack_unpack_osc-pdlang: golden/libpd/p314j_pack_unpack_osc.out
+	exact $@ $^
+	trace $@ $^
+
+p314k_pack_bang_outputs_stored-libpd p314k_pack_bang_outputs_stored-pdlang: golden/libpd/p314k_pack_bang_outputs_stored.out
+	exact $@ $^
+	trace $@ $^
+
+p314l_pack_list_spreads-libpd p314l_pack_list_spreads-pdlang: golden/libpd/p314l_pack_list_spreads.out
+	exact $@ $^
+	trace $@ $^
+
+p314m_pack_default_two_slots-libpd p314m_pack_default_two_slots-pdlang: golden/libpd/p314m_pack_default_two_slots.out
+	exact $@ $^
+	trace $@ $^
+
+p314n_pack_long_list_truncated-libpd p314n_pack_long_list_truncated-pdlang: golden/libpd/p314n_pack_long_list_truncated.out
+	exact $@ $^
+	trace $@ $^
+
+p314o_unpack_into_pack_order-libpd p314o_unpack_into_pack_order-pdlang: golden/libpd/p314o_unpack_into_pack_order.out
+	exact $@ $^
+	trace $@ $^
+
+p314p_pack_line_ramp-libpd p314p_pack_line_ramp-pdlang: golden/libpd/p314p_pack_line_ramp.out
+	exact $@ $^
+	trace $@ $^
+
+p314q_pack_unpack_sig_and_osc-libpd p314q_pack_unpack_sig_and_osc-pdlang: golden/libpd/p314q_pack_unpack_sig_and_osc.out
+	exact $@ $^
+	trace $@ $^
+
+# p316: `list append` / `prepend` / `split` / `trim` / `length` and `[list <float>...]` fed from `loadbang` that reach a
+# signal object on the static loadbang schedule: Pd's creation arguments, the right inlets, split's three outlets (a
+# shorter list, a negative point), the length of a bang, into `sig~`, an `osc~` frequency, a `*~` right inlet.
+p316a_append_args_sig-libpd p316a_append_args_sig-pdlang: golden/libpd/p316a_append_args_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p316b_append_noarg_osc-libpd p316b_append_noarg_osc-pdlang: golden/libpd/p316b_append_noarg_osc.out
+	exact $@ $^
+	trace $@ $^
+
+p316c_append_right_then_bang_mul-libpd p316c_append_right_then_bang_mul-pdlang: golden/libpd/p316c_append_right_then_bang_mul.out
+	exact $@ $^
+	trace $@ $^
+
+p316d_prepend_args_sig-libpd p316d_prepend_args_sig-pdlang: golden/libpd/p316d_prepend_args_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p316e_prepend_right_osc-libpd p316e_prepend_right_osc-pdlang: golden/libpd/p316e_prepend_right_osc.out
+	exact $@ $^
+	trace $@ $^
+
+p316f_split_head_sig-libpd p316f_split_head_sig-pdlang: golden/libpd/p316f_split_head_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p316g_split_tail_osc-libpd p316g_split_tail_osc-pdlang: golden/libpd/p316g_split_tail_osc.out
+	exact $@ $^
+	trace $@ $^
+
+p316h_split_short_third_outlet-libpd p316h_split_short_third_outlet-pdlang: golden/libpd/p316h_split_short_third_outlet.out
+	exact $@ $^
+	trace $@ $^
+
+p316i_split_right_inlet_point-libpd p316i_split_right_inlet_point-pdlang: golden/libpd/p316i_split_right_inlet_point.out
+	exact $@ $^
+	trace $@ $^
+
+p316j_split_negative_point-libpd p316j_split_negative_point-pdlang: golden/libpd/p316j_split_negative_point.out
+	exact $@ $^
+	trace $@ $^
+
+p316k_split_noarg_mul-libpd p316k_split_noarg_mul-pdlang: golden/libpd/p316k_split_noarg_mul.out
+	exact $@ $^
+	trace $@ $^
+
+p316l_trim_sig-libpd p316l_trim_sig-pdlang: golden/libpd/p316l_trim_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p316m_length_osc-libpd p316m_length_osc-pdlang: golden/libpd/p316m_length_osc.out
+	exact $@ $^
+	trace $@ $^
+
+p316n_length_bang_zero-libpd p316n_length_bang_zero-pdlang: golden/libpd/p316n_length_bang_zero.out
+	exact $@ $^
+	trace $@ $^
+
+p316o_list_bare_sig-libpd p316o_list_bare_sig-pdlang: golden/libpd/p316o_list_bare_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p316p_list_bare_two_mul-libpd p316p_list_bare_two_mul-pdlang: golden/libpd/p316p_list_bare_two_mul.out
+	exact $@ $^
+	trace $@ $^
+
+p316q_float_into_list_bare-libpd p316q_float_into_list_bare-pdlang: golden/libpd/p316q_float_into_list_bare.out
+	exact $@ $^
+	trace $@ $^
+
+p316r_split_three_outlets-libpd p316r_split_three_outlets-pdlang: golden/libpd/p316r_split_three_outlets.out
+	exact $@ $^
+	trace $@ $^
+
+p316s_list_chain_osc-libpd p316s_list_chain_osc-pdlang: golden/libpd/p316s_list_chain_osc.out
+	exact $@ $^
+	trace $@ $^
+
+# p322: a bare `osc~` (no creation argument): frequency 0 and phase 0 until a float sets it: unconnected (DC 1), set at
+# load by a message, through `unpack`'s left outlet, a nameless `floatatom` or `[f]`, its phase only, both, two bare
+# `osc~`s into one `+~`, and set by host floats into `[r freq]` (patches/<patch>.events) after or without a load-time
+# value.
+p322a_bare_unconnected_dc-libpd p322a_bare_unconnected_dc-pdlang: golden/libpd/p322a_bare_unconnected_dc.out
+	exact $@ $^
+	trace $@ $^
+
+p322b_bare_msg_osc-libpd p322b_bare_msg_osc-pdlang: golden/libpd/p322b_bare_msg_osc.out
+	exact $@ $^
+	trace $@ $^
+
+p322c_bare_unpack_osc-libpd p322c_bare_unpack_osc-pdlang: golden/libpd/p322c_bare_unpack_osc.out
+	exact $@ $^
+	trace $@ $^
+
+p322d_bare_floatatom_osc-libpd p322d_bare_floatatom_osc-pdlang: golden/libpd/p322d_bare_floatatom_osc.out
+	exact $@ $^
+	trace $@ $^
+
+p322e_bare_load_then_host-libpd p322e_bare_load_then_host-pdlang: golden/libpd/p322e_bare_load_then_host.out
+	exact $@ $^
+	trace $@ $^
+
+p322f_bare_phase_dc-libpd p322f_bare_phase_dc-pdlang: golden/libpd/p322f_bare_phase_dc.out
+	exact $@ $^
+	trace $@ $^
+
+p322g_bare_freq_and_phase-libpd p322g_bare_freq_and_phase-pdlang: golden/libpd/p322g_bare_freq_and_phase.out
+	exact $@ $^
+	trace $@ $^
+
+p322h_two_bare_osc-libpd p322h_two_bare_osc-pdlang: golden/libpd/p322h_two_bare_osc.out
+	exact $@ $^
+	trace $@ $^
+
+p322i_bare_host_only-libpd p322i_bare_host_only-pdlang: golden/libpd/p322i_bare_host_only.out
+	exact $@ $^
+	trace $@ $^
+
+p322j_bare_f_store_osc-libpd p322j_bare_f_store_osc-pdlang: golden/libpd/p322j_bare_f_store_osc.out
+	exact $@ $^
+	trace $@ $^
+
+# p324: `bp~` as Pd's sigbp: `noise~` / `osc~` sources at fc 100..15000 and q 3, 5, 30, no arguments, q 0 and negative,
+# and a run-time centre frequency from `metro` / `random`, `line`, a list and the host (p324p_host.events).
+p324a_n100_q3-libpd p324a_n100_q3-pdlang: golden/libpd/p324a_n100_q3.out
+	exact $@ $^
+	trace $@ $^
+
+p324b_n1000_q3-libpd p324b_n1000_q3-pdlang: golden/libpd/p324b_n1000_q3.out
+	exact $@ $^
+	trace $@ $^
+
+p324c_n3000_q3-libpd p324c_n3000_q3-pdlang: golden/libpd/p324c_n3000_q3.out
+	exact $@ $^
+	trace $@ $^
+
+p324d_n6000_q3-libpd p324d_n6000_q3-pdlang: golden/libpd/p324d_n6000_q3.out
+	exact $@ $^
+	trace $@ $^
+
+p324e_n10000_q3-libpd p324e_n10000_q3-pdlang: golden/libpd/p324e_n10000_q3.out
+	exact $@ $^
+	trace $@ $^
+
+p324f_n10000_q30-libpd p324f_n10000_q30-pdlang: golden/libpd/p324f_n10000_q30.out
+	exact $@ $^
+	trace $@ $^
+
+p324g_o1000_q5-libpd p324g_o1000_q5-pdlang: golden/libpd/p324g_o1000_q5.out
+	exact $@ $^
+	trace $@ $^
+
+p324h_o10000_q3-libpd p324h_o10000_q3-pdlang: golden/libpd/p324h_o10000_q3.out
+	exact $@ $^
+	trace $@ $^
+
+p324i_n15000_q3-libpd p324i_n15000_q3-pdlang: golden/libpd/p324i_n15000_q3.out
+	exact $@ $^
+	trace $@ $^
+
+p324j_noargs-libpd p324j_noargs-pdlang: golden/libpd/p324j_noargs.out
+	exact $@ $^
+	trace $@ $^
+
+p324k_q0-libpd p324k_q0-pdlang: golden/libpd/p324k_q0.out
+	exact $@ $^
+	trace $@ $^
+
+p324l_qneg-libpd p324l_qneg-pdlang: golden/libpd/p324l_qneg.out
+	exact $@ $^
+	trace $@ $^
+
+p324m_metro-libpd p324m_metro-pdlang: golden/libpd/p324m_metro.out
+	exact $@ $^
+	trace $@ $^
+
+p324n_line-libpd p324n_line-pdlang: golden/libpd/p324n_line.out
+	exact $@ $^
+	trace $@ $^
+
+p324o_list-libpd p324o_list-pdlang: golden/libpd/p324o_list.out
+	exact $@ $^
+	trace $@ $^
+
+p324p_host-libpd p324p_host-pdlang: golden/libpd/p324p_host.out
+	exact $@ $^
+	trace $@ $^
+
+# p330: the control boxes with no creation argument (Pd's `select_new` / `route_new`: a one-case box over the float 0,
+# its right inlet the compared value; `unpack_new`: two float outlets): a bare `sel`, `select`, `route` and `unpack` fed
+# at load and by host floats (patches/<patch>.events), a long and a float input to `unpack`, and each on the run-time
+# queue from a `metro` counter.
+p330a_sel-libpd p330a_sel-pdlang: golden/libpd/p330a_sel.out
+	exact $@ $^
+	trace $@ $^
+
+p330b_sel_right-libpd p330b_sel_right-pdlang: golden/libpd/p330b_sel_right.out
+	exact $@ $^
+	trace $@ $^
+
+p330c_select-libpd p330c_select-pdlang: golden/libpd/p330c_select.out
+	exact $@ $^
+	trace $@ $^
+
+p330d_route-libpd p330d_route-pdlang: golden/libpd/p330d_route.out
+	exact $@ $^
+	trace $@ $^
+
+p330f_unpack-libpd p330f_unpack-pdlang: golden/libpd/p330f_unpack.out
+	exact $@ $^
+	trace $@ $^
+
+p330g_unpack_long-libpd p330g_unpack_long-pdlang: golden/libpd/p330g_unpack_long.out
+	exact $@ $^
+	trace $@ $^
+
+p330h_unpack_float-libpd p330h_unpack_float-pdlang: golden/libpd/p330h_unpack_float.out
+	exact $@ $^
+	trace $@ $^
+
+p330i_metro_sel-libpd p330i_metro_sel-pdlang: golden/libpd/p330i_metro_sel.out
+	exact $@ $^
+	trace $@ $^
+
+p330j_metro_route-libpd p330j_metro_route-pdlang: golden/libpd/p330j_metro_route.out
+	exact $@ $^
+	trace $@ $^
+
+p330k_metro_unpack-libpd p330k_metro_unpack-pdlang: golden/libpd/p330k_metro_unpack.out
+	exact $@ $^
+	trace $@ $^
+
+# p332: a bang into `unpack` (Pd's empty list: nothing out), a one-case `route`'s float right inlet (it sets the case)
+# and a host float through `[f]` into a one-case `sel` whose right inlet is connected, on the static schedule and on the
+# run-time queue (host events into `[r pin]`, `[r go]`, `[r rset]`); a list `3 4` into `f`, `hsl`, `vsl`, `nbx`, `tgl`,
+# `hradio` and a float atom (Pd outputs the first float alone).
+p332a_unpack_bang-libpd p332a_unpack_bang-pdlang: golden/libpd/p332a_unpack_bang.out
+	exact $@ $^
+	trace $@ $^
+
+p332b_unpack_bang_route-libpd p332b_unpack_bang_route-pdlang: golden/libpd/p332b_unpack_bang_route.out
+	exact $@ $^
+	trace $@ $^
+
+p332c_unpack_bang_sel-libpd p332c_unpack_bang_sel-pdlang: golden/libpd/p332c_unpack_bang_sel.out
+	exact $@ $^
+	trace $@ $^
+
+p332d_unpack_bang_q-libpd p332d_unpack_bang_q-pdlang: golden/libpd/p332d_unpack_bang_q.out
+	exact $@ $^
+	trace $@ $^
+
+p332e_metro_unpack_bang-libpd p332e_metro_unpack_bang-pdlang: golden/libpd/p332e_metro_unpack_bang.out
+	exact $@ $^
+	trace $@ $^
+
+p332f_route_right-libpd p332f_route_right-pdlang: golden/libpd/p332f_route_right.out
+	exact $@ $^
+	trace $@ $^
+
+p332g_route_right_lift-libpd p332g_route_right_lift-pdlang: golden/libpd/p332g_route_right_lift.out
+	exact $@ $^
+	trace $@ $^
+
+p332h_route_right_q-libpd p332h_route_right_q-pdlang: golden/libpd/p332h_route_right_q.out
+	exact $@ $^
+	trace $@ $^
+
+p332i_route_right_host-libpd p332i_route_right_host-pdlang: golden/libpd/p332i_route_right_host.out
+	exact $@ $^
+	trace $@ $^
+
+p332j_sel_right_before-libpd p332j_sel_right_before-pdlang: golden/libpd/p332j_sel_right_before.out
+	exact $@ $^
+	trace $@ $^
+
+p332k_sel_right_after-libpd p332k_sel_right_after-pdlang: golden/libpd/p332k_sel_right_after.out
+	exact $@ $^
+	trace $@ $^
+
+p332l_list_f-libpd p332l_list_f-pdlang: golden/libpd/p332l_list_f.out
+	exact $@ $^
+	trace $@ $^
+
+p332m_list_hsl-libpd p332m_list_hsl-pdlang: golden/libpd/p332m_list_hsl.out
+	exact $@ $^
+	trace $@ $^
+
+p332n_list_vsl-libpd p332n_list_vsl-pdlang: golden/libpd/p332n_list_vsl.out
+	exact $@ $^
+	trace $@ $^
+
+p332o_list_nbx-libpd p332o_list_nbx-pdlang: golden/libpd/p332o_list_nbx.out
+	exact $@ $^
+	trace $@ $^
+
+p332p_list_tgl-libpd p332p_list_tgl-pdlang: golden/libpd/p332p_list_tgl.out
+	exact $@ $^
+	trace $@ $^
+
+p332q_list_hradio-libpd p332q_list_hradio-pdlang: golden/libpd/p332q_list_hradio.out
+	exact $@ $^
+	trace $@ $^
+
+p332r_list_atom-libpd p332r_list_atom-pdlang: golden/libpd/p332r_list_atom.out
+	exact $@ $^
+	trace $@ $^
+
+# p339: symbol values at load on the static schedule: `symbol` (a word, a `$0-` word, `set`, its right inlet, bare),
+# `pack s s` / `pack 0 s` / an anything into pack, symbol and `set` message boxes, `t a b` / `t s b`, `$1` of a symbol,
+# `list prepend` / `append` on a symbol, the corpus read chain.
+p339a_symbol_word_bang-libpd p339a_symbol_word_bang-pdlang: golden/libpd/p339a_symbol_word_bang.out
+	exact $@ $^
+	trace $@ $^
+
+p339b_symbol_dollar0_arg-libpd p339b_symbol_dollar0_arg-pdlang: golden/libpd/p339b_symbol_dollar0_arg.out
+	exact $@ $^
+	trace $@ $^
+
+p339c_symbol_set_is_anything-libpd p339c_symbol_set_is_anything-pdlang: golden/libpd/p339c_symbol_set_is_anything.out
+	exact $@ $^
+	trace $@ $^
+
+p339d_symbol_right_inlet-libpd p339d_symbol_right_inlet-pdlang: golden/libpd/p339d_symbol_right_inlet.out
+	exact $@ $^
+	trace $@ $^
+
+p339e_symbol_bare_and_float-libpd p339e_symbol_bare_and_float-pdlang: golden/libpd/p339e_symbol_bare_and_float.out
+	exact $@ $^
+	trace $@ $^
+
+p339f_pack_s_s-libpd p339f_pack_s_s-pdlang: golden/libpd/p339f_pack_s_s.out
+	exact $@ $^
+	trace $@ $^
+
+p339g_pack_0_s-libpd p339g_pack_0_s-pdlang: golden/libpd/p339g_pack_0_s.out
+	exact $@ $^
+	trace $@ $^
+
+p339h_symbol_message_and_anything-libpd p339h_symbol_message_and_anything-pdlang: golden/libpd/p339h_symbol_message_and_anything.out
+	exact $@ $^
+	trace $@ $^
+
+p339i_set_then_bang-libpd p339i_set_then_bang-pdlang: golden/libpd/p339i_set_then_bang.out
+	exact $@ $^
+	trace $@ $^
+
+p339j_trigger_a_b-libpd p339j_trigger_a_b-pdlang: golden/libpd/p339j_trigger_a_b.out
+	exact $@ $^
+	trace $@ $^
+
+p339k_trigger_s_b-libpd p339k_trigger_s_b-pdlang: golden/libpd/p339k_trigger_s_b.out
+	exact $@ $^
+	trace $@ $^
+
+p339l_dollar_from_symbol-libpd p339l_dollar_from_symbol-pdlang: golden/libpd/p339l_dollar_from_symbol.out
+	exact $@ $^
+	trace $@ $^
+
+p339m_list_prepend_symbol-libpd p339m_list_prepend_symbol-pdlang: golden/libpd/p339m_list_prepend_symbol.out
+	exact $@ $^
+	trace $@ $^
+
+p339n_list_append_symbol-libpd p339n_list_append_symbol-pdlang: golden/libpd/p339n_list_append_symbol.out
+	exact $@ $^
+	trace $@ $^
+
+p339o_pack_anything-libpd p339o_pack_anything-pdlang: golden/libpd/p339o_pack_anything.out
+	exact $@ $^
+	trace $@ $^
+
+p339p_read_message_chain-libpd p339p_read_message_chain-pdlang: golden/libpd/p339p_read_message_chain.out
+	exact $@ $^
+	trace $@ $^
+
+# p340: a control float into a signal inlet with no signal there is the inlet's Pd scalar, from 0: `vcf~` inlets 0 / 1
+# (not its creation argument), `samphold~` inlets 0 / 1, `bp~` inlet 0, each at load then from a `delay`, and from a
+# `metro` on the run-time queue.
+p340a_vcf0c-libpd p340a_vcf0c-pdlang: golden/libpd/p340a_vcf0c.out
+	exact $@ $^
+	trace $@ $^
+
+p340b_vcf0m-libpd p340b_vcf0m-pdlang: golden/libpd/p340b_vcf0m.out
+	exact $@ $^
+	trace $@ $^
+
+p340c_vcf1c-libpd p340c_vcf1c-pdlang: golden/libpd/p340c_vcf1c.out
+	exact $@ $^
+	trace $@ $^
+
+p340d_vcf1m-libpd p340d_vcf1m-pdlang: golden/libpd/p340d_vcf1m.out
+	exact $@ $^
+	trace $@ $^
+
+p340e_vcf1z-libpd p340e_vcf1z-pdlang: golden/libpd/p340e_vcf1z.out
+	exact $@ $^
+	trace $@ $^
+
+p340f_sh0c-libpd p340f_sh0c-pdlang: golden/libpd/p340f_sh0c.out
+	exact $@ $^
+	trace $@ $^
+
+p340g_sh0m-libpd p340g_sh0m-pdlang: golden/libpd/p340g_sh0m.out
+	exact $@ $^
+	trace $@ $^
+
+p340h_sh1c-libpd p340h_sh1c-pdlang: golden/libpd/p340h_sh1c.out
+	exact $@ $^
+	trace $@ $^
+
+p340i_sh1m-libpd p340i_sh1m-pdlang: golden/libpd/p340i_sh1m.out
+	exact $@ $^
+	trace $@ $^
+
+p340j_bp0c-libpd p340j_bp0c-pdlang: golden/libpd/p340j_bp0c.out
+	exact $@ $^
+	trace $@ $^
+
+p340k_bp0m-libpd p340k_bp0m-pdlang: golden/libpd/p340k_bp0m.out
+	exact $@ $^
+	trace $@ $^
+
+# p342: `set` into a message box of floats on the run-time queue: one and two floats, the box's output into another box,
+# the corpus clickstrings1 shapes into `line~`, a `set` at load before the first bang, several sets between bangs, one
+# setter into two boxes.
+p342a_set_one_float-libpd p342a_set_one_float-pdlang: golden/libpd/p342a_set_one_float.out
+	exact $@ $^
+	trace $@ $^
+
+p342b_set_two_floats-libpd p342b_set_two_floats-pdlang: golden/libpd/p342b_set_two_floats.out
+	exact $@ $^
+	trace $@ $^
+
+p342c_set_retriggers_box-libpd p342c_set_retriggers_box-pdlang: golden/libpd/p342c_set_retriggers_box.out
+	exact $@ $^
+	trace $@ $^
+
+p342d_cs1_jump_and_ramp-libpd p342d_cs1_jump_and_ramp-pdlang: golden/libpd/p342d_cs1_jump_and_ramp.out
+	exact $@ $^
+	trace $@ $^
+
+p342e_cs1_ramp_down-libpd p342e_cs1_ramp_down-pdlang: golden/libpd/p342e_cs1_ramp_down.out
+	exact $@ $^
+	trace $@ $^
+
+p342f_set_before_first_bang-libpd p342f_set_before_first_bang-pdlang: golden/libpd/p342f_set_before_first_bang.out
+	exact $@ $^
+	trace $@ $^
+
+p342g_sets_between_bangs-libpd p342g_sets_between_bangs-pdlang: golden/libpd/p342g_sets_between_bangs.out
+	exact $@ $^
+	trace $@ $^
+
+p342h_set_two_boxes-libpd p342h_set_two_boxes-pdlang: golden/libpd/p342h_set_two_boxes.out
+	exact $@ $^
+	trace $@ $^
+
+# p346: `max~` / `min~` and `expr~` max / min over a NaN (inf - inf) and signed zeros, as libpd's -ffast-math object
+# computes them (two signals: inlet 0's value on a tie or a NaN; a scalar right operand); a `metro` prints each result's
+# `snapshot~` (`-0`, `nan` exact in the trace).
+p346a_max_nan_left-libpd p346a_max_nan_left-pdlang: golden/libpd/p346a_max_nan_left.out
+	exact $@ $^
+	trace $@ $^
+
+p346b_max_zeros-libpd p346b_max_zeros-pdlang: golden/libpd/p346b_max_zeros.out
+	exact $@ $^
+	trace $@ $^
+
+p346c_min_nan_left-libpd p346c_min_nan_left-pdlang: golden/libpd/p346c_min_nan_left.out
+	exact $@ $^
+	trace $@ $^
+
+p346d_min_zeros-libpd p346d_min_zeros-pdlang: golden/libpd/p346d_min_zeros.out
+	exact $@ $^
+	trace $@ $^
+
+p346e_max_arg_zeros-libpd p346e_max_arg_zeros-pdlang: golden/libpd/p346e_max_arg_zeros.out
+	exact $@ $^
+	trace $@ $^
+
+p346f_min_arg_zeros-libpd p346f_min_arg_zeros-pdlang: golden/libpd/p346f_min_arg_zeros.out
+	exact $@ $^
+	trace $@ $^
+
+p346g_arg_nan-libpd p346g_arg_nan-pdlang: golden/libpd/p346g_arg_nan.out
+	exact $@ $^
+	trace $@ $^
+
+p346h_right_unconnected-libpd p346h_right_unconnected-pdlang: golden/libpd/p346h_right_unconnected.out
+	exact $@ $^
+	trace $@ $^
+
+p346i_expr_sig-libpd p346i_expr_sig-pdlang: golden/libpd/p346i_expr_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p346j_expr_sig_rev-libpd p346j_expr_sig_rev-pdlang: golden/libpd/p346j_expr_sig_rev.out
+	exact $@ $^
+	trace $@ $^
+
+p346k_expr_sig_const-libpd p346k_expr_sig_const-pdlang: golden/libpd/p346k_expr_sig_const.out
+	exact $@ $^
+	trace $@ $^
+
+# p347: `pipe` / `makenote` with many messages pending at once (the run-time queue's timed pool), loadbang-driven, each
+# output printed, beside a tone: a fan-out into `pipe 5`, messages a ms apart into `pipe 10` / `30` / `100`, more
+# pending than hvcc's 8, `makenote`, a `flush` and a `clear` with messages pending.
+p347a_r04-libpd p347a_r04-pdlang: golden/libpd/p347a_r04.out
+	exact $@ $^
+	trace $@ $^
+
+p347b_pi18-libpd p347b_pi18-pdlang: golden/libpd/p347b_pi18.out
+	exact $@ $^
+	trace $@ $^
+
+p347c_pi22-libpd p347c_pi22-pdlang: golden/libpd/p347c_pi22.out
+	exact $@ $^
+	trace $@ $^
+
+p347d_mk24-libpd p347d_mk24-pdlang: golden/libpd/p347d_mk24.out
+	exact $@ $^
+	trace $@ $^
+
+p347e_v2-libpd p347e_v2-pdlang: golden/libpd/p347e_v2.out
+	exact $@ $^
+	trace $@ $^
+
+p347f_v3-libpd p347f_v3-pdlang: golden/libpd/p347f_v3.out
+	exact $@ $^
+	trace $@ $^
+
+p347g_twelve-libpd p347g_twelve-pdlang: golden/libpd/p347g_twelve.out
+	exact $@ $^
+	trace $@ $^
+
+p347h_flush-libpd p347h_flush-pdlang: golden/libpd/p347h_flush.out
+	exact $@ $^
+	trace $@ $^
+
+p347i_clear-libpd p347i_clear-pdlang: golden/libpd/p347i_clear.out
+	exact $@ $^
+	trace $@ $^
+
+# p348: `clip~` over a NaN (inf - inf) and signed zeros, as libpd's -ffast-math `clip_perform` computes it (a NaN gives
+# lo, a zero at the lower bound keeps its sign, a zero at the upper bound takes the bound's), printed through
+# `snapshot~` and heard as `expr~ atan2($v1, -1)`.
+p348a_nan-libpd p348a_nan-pdlang: golden/libpd/p348a_nan.out
+	exact $@ $^
+	trace $@ $^
+
+p348b_zero_at_lo-libpd p348b_zero_at_lo-pdlang: golden/libpd/p348b_zero_at_lo.out
+	exact $@ $^
+	trace $@ $^
+
+p348c_zero_at_hi-libpd p348c_zero_at_hi-pdlang: golden/libpd/p348c_zero_at_hi.out
+	exact $@ $^
+	trace $@ $^
+
+p348d_zero_between-libpd p348d_zero_between-pdlang: golden/libpd/p348d_zero_between.out
+	exact $@ $^
+	trace $@ $^
+
+p348e_equal_zero-libpd p348e_equal_zero-pdlang: golden/libpd/p348e_equal_zero.out
+	exact $@ $^
+	trace $@ $^
+
+p348f_equal_signed-libpd p348f_equal_signed-pdlang: golden/libpd/p348f_equal_signed.out
+	exact $@ $^
+	trace $@ $^
+
+p348g_msg_hi-libpd p348g_msg_hi-pdlang: golden/libpd/p348g_msg_hi.out
+	exact $@ $^
+	trace $@ $^
+
+p348h_msg_lo-libpd p348h_msg_lo-pdlang: golden/libpd/p348h_msg_lo.out
+	exact $@ $^
+	trace $@ $^
+
+# p350: a float into the phase inlet of an `osc~` / `phasor~` on the run-time queue (a `metro 100` sends it every 100
+# ms; Pd stores any float), beside nothing else.
+p350a_osc_one-libpd p350a_osc_one-pdlang: golden/libpd/p350a_osc_one.out
+	exact $@ $^
+	trace $@ $^
+
+p350b_osc_frac-libpd p350b_osc_frac-pdlang: golden/libpd/p350b_osc_frac.out
+	exact $@ $^
+	trace $@ $^
+
+p350c_osc_neg-libpd p350c_osc_neg-pdlang: golden/libpd/p350c_osc_neg.out
+	exact $@ $^
+	trace $@ $^
+
+p350d_osc_wide-libpd p350d_osc_wide-pdlang: golden/libpd/p350d_osc_wide.out
+	exact $@ $^
+	trace $@ $^
+
+p350e_phasor_one-libpd p350e_phasor_one-pdlang: golden/libpd/p350e_phasor_one.out
+	exact $@ $^
+	trace $@ $^
+
+p350f_phasor_wide-libpd p350f_phasor_wide-pdlang: golden/libpd/p350f_phasor_wide.out
+	exact $@ $^
+	trace $@ $^
+
+p350g_osc_counter-libpd p350g_osc_counter-pdlang: golden/libpd/p350g_osc_counter.out
+	exact $@ $^
+	trace $@ $^
+
+p350h_phasor_counter-libpd p350h_phasor_counter-pdlang: golden/libpd/p350h_phasor_counter.out
+	exact $@ $^
+	trace $@ $^
+
+p350i_osc_sigfreq-libpd p350i_osc_sigfreq-pdlang: golden/libpd/p350i_osc_sigfreq.out
+	exact $@ $^
+	trace $@ $^
+
+p350j_osc_sigfreq_counter-libpd p350j_osc_sigfreq_counter-pdlang: golden/libpd/p350j_osc_sigfreq_counter.out
+	exact $@ $^
+	trace $@ $^
+
+p350k_phase_then_freq-libpd p350k_phase_then_freq-pdlang: golden/libpd/p350k_phase_then_freq.out
+	exact $@ $^
+	trace $@ $^
+
+p350l_freq_then_phase-libpd p350l_freq_then_phase-pdlang: golden/libpd/p350l_freq_then_phase.out
+	exact $@ $^
+	trace $@ $^
+
+p350m_osc_small-libpd p350m_osc_small-pdlang: golden/libpd/p350m_osc_small.out
+	exact $@ $^
+	trace $@ $^
+
+p350n_osc_small_neg-libpd p350n_osc_small_neg-pdlang: golden/libpd/p350n_osc_small_neg.out
+	exact $@ $^
+	trace $@ $^
+
+# p351: a signal inlet with no connection reads zeros, as in Pd: `lop~`, `hip~`, `abs~`, `wrap~`, `sqrt~`, `clip~`,
+# `cos~`, `mtof~`, `biquad~`, `vcf~` (its inlets, its q, outlet 1), `delread~` / `vd~` of an unfed `delwrite~` and a
+# `[pd]` whose `inlet~` the parent does not feed, each into the right inlet of a `+~` under an `osc~ 220`.
+p351a_zero_lop-libpd p351a_zero_lop-pdlang: golden/libpd/p351a_zero_lop.out
+	exact $@ $^
+	trace $@ $^
+
+p351b_zero_hip-libpd p351b_zero_hip-pdlang: golden/libpd/p351b_zero_hip.out
+	exact $@ $^
+	trace $@ $^
+
+p351c_zero_abs-libpd p351c_zero_abs-pdlang: golden/libpd/p351c_zero_abs.out
+	exact $@ $^
+	trace $@ $^
+
+p351d_zero_wrap-libpd p351d_zero_wrap-pdlang: golden/libpd/p351d_zero_wrap.out
+	exact $@ $^
+	trace $@ $^
+
+p351e_zero_sqrt-libpd p351e_zero_sqrt-pdlang: golden/libpd/p351e_zero_sqrt.out
+	exact $@ $^
+	trace $@ $^
+
+p351f_zero_clip-libpd p351f_zero_clip-pdlang: golden/libpd/p351f_zero_clip.out
+	exact $@ $^
+	trace $@ $^
+
+p351g_zero_cos-libpd p351g_zero_cos-pdlang: golden/libpd/p351g_zero_cos.out
+	exact $@ $^
+	trace $@ $^
+
+p351h_zero_mtof-libpd p351h_zero_mtof-pdlang: golden/libpd/p351h_zero_mtof.out
+	exact $@ $^
+	trace $@ $^
+
+p351i_zero_biquad-libpd p351i_zero_biquad-pdlang: golden/libpd/p351i_zero_biquad.out
+	exact $@ $^
+	trace $@ $^
+
+p351j_zero_vcf-libpd p351j_zero_vcf-pdlang: golden/libpd/p351j_zero_vcf.out
+	exact $@ $^
+	trace $@ $^
+
+p351k_zero_vcf_q-libpd p351k_zero_vcf_q-pdlang: golden/libpd/p351k_zero_vcf_q.out
+	exact $@ $^
+	trace $@ $^
+
+p351l_zero_vcf_noq-libpd p351l_zero_vcf_noq-pdlang: golden/libpd/p351l_zero_vcf_noq.out
+	exact $@ $^
+	trace $@ $^
+
+p351m_zero_vcf_out1-libpd p351m_zero_vcf_out1-pdlang: golden/libpd/p351m_zero_vcf_out1.out
+	exact $@ $^
+	trace $@ $^
+
+p351n_zero_delread-libpd p351n_zero_delread-pdlang: golden/libpd/p351n_zero_delread.out
+	exact $@ $^
+	trace $@ $^
+
+p351o_zero_vd-libpd p351o_zero_vd-pdlang: golden/libpd/p351o_zero_vd.out
+	exact $@ $^
+	trace $@ $^
+
+p351p_zero_sub-libpd p351p_zero_sub-pdlang: golden/libpd/p351p_zero_sub.out
 	exact $@ $^
 	trace $@ $^

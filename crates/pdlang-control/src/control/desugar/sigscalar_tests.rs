@@ -1,8 +1,8 @@
 //! A control float into a signal inlet of `vcf~` (inlets 0 / 1), `samphold~` (inlets 0 / 1) or `bp~` (inlet 0)
 //! ([`pd_sigscalar_inlet`]): libpd / pdlang mode keep it as the inlet's Pd scalar, a message-driven `sig~ 0` that
 //! [`insert_binop_vars`] puts in front of the inlet, when no signal is connected there; with a signal connected the
-//! float is ignored (dropped, with its warning), as in Pd; hvcc mode drops it as before. The probes:
-//! `harness/testdata/bpsig-cycle299/probes/p340*` (vs libpd).
+//! float is ignored (dropped, with its warning), as in Pd; hvcc mode drops it as before. The rows vs libpd: the
+//! compliance suite's p340 rows (`tests/cases/vanobj.mk`, `tests/patches/p340*`).
 
 use super::*;
 use crate::pdparse::CompatMode;

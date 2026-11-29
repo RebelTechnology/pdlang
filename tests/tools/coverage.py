@@ -112,7 +112,7 @@ def patch_boxes(path):
             continue
         if depth != 1 or a[0] != "#X":
             continue
-        if a[1] in ("obj", "msg", "floatatom", "symbolatom", "text"):
+        if a[1] in ("obj", "msg", "floatatom", "symbolatom", "listbox", "text"):
             boxes.append((a[1], a[4:]))
         elif a[1] == "connect":
             conns.append(tuple(int(x) for x in a[2:6]))
@@ -282,6 +282,13 @@ def self_test():
         miss, na = covdiff_lines(la, lb, r"^crates/pdlang-(front|control|codegen)/")
         checks.append(("--only keeps the matching files", miss == [("crates/pdlang-front/src/x.rs", 4)] and na == 3))
         checks.append(("B covering all of A's lines gives none", covdiff_lines(lb, lb)[0] == []))
+        pp = os.path.join(d, "p.pd")
+        with open(pp, "w") as f:
+            f.write("#N canvas 0 0 400 300 12;\n#X listbox 10 10 20 0 0 0 - - - 0;\n#X obj 10 40 print L;\n"
+                    "#X connect 0 0 1 0;\n")
+        checks.append(("a listbox is a box (the connection's ordinals count it)",
+                       patch_boxes(pp) == ([("listbox", ["20", "0", "0", "0", "-", "-", "-", "0"]),
+                                            ("obj", ["print", "L"])], [(0, 0, 1, 0)])))
     bad = 0
     for name, ok in checks:
         print(("ok   " if ok else "FAIL ") + name)
