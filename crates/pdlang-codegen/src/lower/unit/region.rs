@@ -49,12 +49,14 @@ use pdlang_front::pdparse::{self, Arg, NodeKind};
 /// value cell, a `set` its table-select cell), and `line~` steps its ramp once a run of the canvas
 /// ([`Body::lines`]). `send~` / `receive~` (and `s~` / `r~`) pair inside the region only ([`region_receive`]: a
 /// receiver reads its sender's window of the same run or of the previous one); [`check`] refuses a pair across the
-/// region's edge.
+/// region's edge. `cos~` is Pd's per-sample table lookup with no state and no use of the rate or the block length
+/// (`src/d_osc.c` 159-170, `src/d_osc.h` 22-47), so it runs in a canvas of any overlap.
 pub(in crate::lower) fn region_signal_ok(name: &str) -> bool {
     SWITCH_SIGNAL_OK.contains(&name)
         || matches!(
             name,
-            "sqrt~"
+            "cos~"
+                | "sqrt~"
                 | "q8_sqrt~"
                 | "rsqrt~"
                 | "q8_rsqrt~"

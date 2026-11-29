@@ -4,7 +4,7 @@
 //! never sends, and neither does a message box nothing is wired into. Whatever only such a box can reach is dead too: a
 //! control box of a reactive class (one that sends only when a message reaches it) fires only if one of its sources can.
 //! Every box of any other class (`loadbang`, `metro`, `r`, `inlet`, a signal object with a control outlet, ...) is live.
-//! Three things are then taken out of the patch before the reblocking check sees it, and only where a refusal would
+//! Four things are then taken out of the patch before the reblocking check sees it, and only where a refusal would
 //! follow from them:
 //!
 //! - a dead box inside a reblocking `block~` canvas that has a connection, with its connections (the check refuses a
@@ -12,7 +12,11 @@
 //! - a `tabwrite~` whose control connections all come from dead boxes (nothing starts it, so it writes nothing: it is not
 //!   a writer of its table), with its connections;
 //! - a reblocking `block~` canvas with no `outlet~` whose `tabsend~` tables nothing else names: its work has no effect
-//!   anywhere, so the whole canvas is dropped.
+//!   anywhere, so the whole canvas is dropped;
+//! - in a reblocking canvas the check still refuses, every box inside it that the never-fires drop (the control
+//!   layer's `desugar/neverfire.rs`, which runs after the check) takes out, with its connections: such a box is not a
+//!   member of its region ([`never_fire_drops`]). A dead chain there (`bng -> samplerate~ -> / 1024 -> osc~ ->
+//!   tabwrite~`) would otherwise be refused for its `osc~`.
 //!
 //! A box that stays is exactly as before: a patch with none of the three shapes comes out unchanged.
 
@@ -236,7 +240,7 @@ pub(in crate::lower) fn prune(p: &Patch) -> Patch {
         .retain(|e| !drop.contains(&e.src_node) && !drop.contains(&e.dst_node));
     q.nodes.retain(|n| !drop.contains(&n.index));
     // The region check runs on the pruned patch: a dead box no longer counts as a reader, nor as a message into the canvas.
-    for b in regions {
+    for b in &regions {
         if let Some(all) = effectless_region(&q, b) {
             let all: HashSet<usize> = all.into_iter().collect();
             q.edges
@@ -244,5 +248,45 @@ pub(in crate::lower) fn prune(p: &Patch) -> Patch {
             q.nodes.retain(|n| !all.contains(&n.index));
         }
     }
+    let mut never: Option<HashSet<usize>> = None;
+    for b in &regions {
+        let c = canvas_of(b.index);
+        if c == 0 || super::region::check(&q, b).is_ok() {
+            continue;
+        }
+        let all = never.get_or_insert_with(|| never_fire_drops(p));
+        let own: HashSet<usize> = all
+            .iter()
+            .copied()
+            .filter(|&i| strictly_within(p, canvas_of(i), c))
+            .collect();
+        q.edges
+            .retain(|e| !own.contains(&e.src_node) && !own.contains(&e.dst_node));
+        q.nodes.retain(|n| !own.contains(&n.index));
+    }
     q
 }
+
+/// The boxes of `p` that the never-fires drop takes out (`desugar_gui`, the control layer's `desugar/neverfire.rs`):
+/// the objects with a connection that it turns into comments (a box with none is `drop_inert_boxes`', not the drop's).
+/// The drop runs after the reblocking check, so [`prune`] asks for it here, on its own input (the patch before the
+/// dead boxes above are taken out, whose chains the drop's rule starts from), and only for a canvas whose check
+/// refuses. Its warnings are not printed here: the compile's own `desugar_gui` prints them.
+pub(in crate::lower) fn never_fire_drops(p: &Patch) -> HashSet<usize> {
+    let (out, _) =
+        pdlang_control::control::warn::collect(|| pdlang_control::control::desugar_gui(p));
+    let connected = |i: usize| p.edges.iter().any(|e| e.src_node == i || e.dst_node == i);
+    p.nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && connected(n.index))
+        .filter(|n| {
+            out.node(n.index)
+                .is_some_and(|m| m.kind == NodeKind::Placeholder && m.name == "text")
+        })
+        .map(|n| n.index)
+        .collect()
+}
+
+#[cfg(test)]
+#[path = "monoblur_tests.rs"]
+mod monoblur_tests;
