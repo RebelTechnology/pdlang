@@ -600,8 +600,8 @@ left out), both pd modes alike (`psf_br_{libpd,pdlang}.log` there): `31 rows: 6 
 both sides, 2 refused, 0 error; traces 27 line-exact, 2 differ`; the two new rows render at inf dB, line-exact
 (`5/5 same`); the old 29 are as step 4 left them. A module without a second host read through one send is
 unchanged: `irdiff_mode.sh` libpd and pdlang over `--sel 'soundfiler|tabread|tabread4|array'` with `--allow-lift`
-(`new-rows=2 differing-new=8 lifted=0 moved=0 differing-outside-new=0`) and hvcc on the default rows
-(`irdiff_sel_{libpd,pdlang}.log`, `irdiff_hvcc.log`); `ci/gate.sh fmpd-gate` and `plibpd-gate` pass, 0 moved.
+(`new-rows=2 differing-new=8 lifted=0 moved=0 differing-outside-new=0`) and hvcc on the default rows (`differing=0`;
+`irdiff_sel_{libpd,pdlang}.log`, `irdiff_hvcc.log`); `ci/gate.sh fmpd-gate` and `plibpd-gate` pass, 0 moved.
 
 Still refused, by name: a read into such a receive that a run-time source may send (`SF_HOST_RUNTIME_REFUSAL`,
 naming the source), an unfed receive's `soundfiler` (class `soundfiler` is not lowered: no read reaches it), and the
