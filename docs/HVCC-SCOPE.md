@@ -55,14 +55,14 @@ K = methods hvcc does not skip).
 Of the 206 lowered rows, 205 lower plainly (`noise~` and `random` with the default seeds) and `log` only on the
 run-time queue route. `tabplay~` lowers as Pd's class, an hvcc-mode vanilla row (D124, `docs/DESIGN-compat.md`):
 judged against libpd in the compliance test suite (`tests/cases/tabsig.mk`), not against hvcc. Cycle 164 (w1-hvtabread, D7 step 3) lowered `tabread~` and `tabread4~` (hvcc's own libs/pd graphs,
-`lower/resolve.rs` `resolve_hv_tabread`; gated vs hvcc in `tabsig-hv`). Cycle 165 (w1-hvtabwrite, D7 step 3) lowered
+`lower/resolve.rs` `resolve_hv_tabread`; gated vs hvcc's own C in the compliance test suite, `tests/cases/tabsighv.mk`). Cycle 165 (w1-hvtabwrite, D7 step 3) lowered
 `tabwrite~` (libs/pd/tabwrite~.pd's control part on the run-time queue, `QSim::send_hv_tabw`, and
 `__tabwrite_stoppable~f` in the signal loop, `lower/eval/tabsig.rs` `hv_tabw_sample`; the two readers read the table it
-writes; gated in `tabsig-hv`, 35ea9b65:harness/evidence/hvtabwrite-cycle165/RESULTS.md). `tabosc4~` lowers as
+writes; gated in `tests/cases/tabsighv.mk`, 35ea9b65:harness/evidence/hvtabwrite-cycle165/RESULTS.md). `tabosc4~` lowers as
 libs/pd/tabosc4~.pd builds it (a front-end split into the abstraction's `phasor~` and a reader of `phase * (n - 2)`
 with linear interpolation, `lower/eval/tabsig.rs` `expand_hv_tabosc`; over a table nothing writes or one top-level
-`tabwrite~` writes; the frequency as a message, a signal or a receive, the phase inlet; gated in `tabsig-hv` by the
-`harness/testdata/hvtabosc-cycle192/` probes, inf dB native and wasm). `bitsafe~` / `cyclone/bitsafe~`
+`tabwrite~` writes; the frequency as a message, a signal or a receive, the phase inlet; gated in `tests/cases/tabsighv.mk` by
+its `p192` rows, bit-identical to hvcc's own C natively; inf dB native and wasm when lowered). `bitsafe~` / `cyclone/bitsafe~`
 lower as their libs/cyclone/bitsafe~.pd body's one op, `__bitsafe~f` (`lower/resolve.rs` `cyclone_un`; hvcc mode only;
 gated by test_bitsafe and the `harness/testdata/bitsafe-cycle191/` probes, NaN / +-inf / denormal / after `/~ 0`, inf dB
 native and wasm). `popmenu` / `else/popmenu` lower as libs/else/popmenu.pd builds them (`inlet -> float 0 -> outlet`,

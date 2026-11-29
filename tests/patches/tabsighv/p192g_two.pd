@@ -1,0 +1,12 @@
+#N canvas 0 0 450 300 10;
+#X obj 10 10 sig~ 500;
+#X obj 10 30 tabosc4~ t;
+#X obj 10 50 dac~;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 1 0 2 1;
+#N canvas 0 0 450 250 (subpatch) 0;
+#X array t 2 float 3;
+#A 0 0.37 -0.81;
+#X coords 0 1 7 -1 200 140 1 0 0;
+#X restore 0 0 graph;

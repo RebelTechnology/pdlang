@@ -6,11 +6,11 @@ libpd at `/opt/libpd`, a C compiler and Python 3.
     make -C tests check PDLANG=<path to pdlang> [-j N]
 
 builds the goldens and the patches it needs, runs every check and reports each FAIL with its margin. Other targets:
-`golden` (each golden is rendered twice when it is made, by `golden` or `check`, and kept only if the two renders
-are identical), `golden-check` (manual: render every existing golden again and compare, e.g. after a CI image
-change), `validate` (cases/*.mk against deviations.tsv and
-`checks/`), `try ROW=<row> CHECK="<check> [args]" [REF=<file>]` (one check on one row against REF, default its libpd golden,
-printed, nothing recorded), `coverage` (behaviour and code coverage, each with an 80% target), `clean` and `realclean`. Builds and results go to `tests/build/`, goldens to `tests/golden/`;
+`golden` (each golden, libpd's or hvcc's, is rendered twice when it is made, by `golden` or `check`, and kept only if
+the two renders are identical), `golden-check` (manual: render every existing golden again and compare, e.g. after a
+CI image change), `validate` (cases/*.mk against deviations.tsv and
+`checks/`), `try ROW=<row> CHECK="<check> [args]" [REF=<file>]` (one check on one row against REF, default its libpd
+golden, `REF=golden/hvcc/<patch>.out` for an hvcc one, printed, nothing recorded), `coverage` (behaviour and code coverage, each with an 80% target), `clean` and `realclean`. Builds and results go to `tests/build/`, goldens to `tests/golden/`;
 neither is tracked; `make clean` keeps the goldens, `make realclean` removes them too.
 
 - `cases/*.mk`: the rows, one file per object family. One rule per patch; its targets are `<patch>-<mode>` for each
@@ -50,9 +50,11 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   (`patches/soundfiler/`, `cases/soundfiler.mk`, written by `tools/gen_probes.py`) read `../snd/<file>`: no sound file is
   committed, `tools/gen_sounds.py` writes them from formulas into `$BUILD/snd/`, and both sides render a copy,
   `$BUILD/sf/<patch>.pd`, so `snd/` is the folder beside the copy's; their goldens depend on `gen_sounds.py` too.
+  The six `t101_` patches of the hvcc-mode table rows (`cases/tabsighv.mk`, `patches/tabsighv/`) are copies of
+  `harness/testdata/tabw-cycle101/probes/`, which other gates read.
   A compiled patch that imports `pdlang_host_load` (a load-time read the object does not embed) is linked by
   `tools/render.sh` with the reference host's loader, `examples/host-c/pdlang_soundfile.c`, which reads
-  `$PDLANG_FILE_DIR/<name>`, PDLANG_FILE_DIR the copy's folder. `host.c` runs a compiled patch; `oracle/libpd_render.c` renders the goldens.
+  `$PDLANG_FILE_DIR/<name>`, PDLANG_FILE_DIR the copy's folder. `host.c` runs a compiled patch; `oracle/libpd_render.c` renders the libpd goldens (the hvcc goldens: below).
   A patch pdlang builds with a hosted C external (`lrshift~` in the `p331` rows; Pd's built-in externals `lrshift~`,
   `bob~` and `choice` are the family `cases/externals.mk`) is linked by `tools/render.sh` with the
   pd shim and the external's own C from `externals/src/`, built with libpd.a's flags when libpd.a has the class. A C
@@ -81,6 +83,28 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   patch's rows' outputs, not of the golden: libpd carries the class itself. A marker per patch, not per family, as the
   other switches are, so a row of any family can load a descriptor. `make validate` fails on a marker with no patch
   beside it, or one that is not one line naming a folder of the repository.
+- Rate marker: a patch whose checks need a sample rate other than 48000 (its timing is bound to the rate:
+  `p165k_sr`, a 441-point table written every 7 ms at 44.1 kHz) has a `patches/<family>/<patch>.sr` holding one line,
+  the rate in Hz. Every render of the patch runs at that rate, FRAMES frames as any patch: its goldens (libpd and
+  hvcc) and its rows' outputs, so it is a prerequisite of all of them. `make validate` fails on a marker with no
+  patch beside it, or one that is not one line holding a positive integer.
+- hvcc goldens: a `-hvcc` row is judged against libpd's golden (`golden/libpd/<patch>.out`) when hvcc mode lowers
+  the object as Pd's class (the `tabplay~` rows of `cases/tabsig.mk`), and against mainline hvcc's own C when hvcc
+  mode matches hvcc (`cases/tabsighv.mk`): its prerequisite is then `golden/hvcc/<patch>.out` (+ `.trace`), and
+  `rules.mk` builds its patch with `--host-receive-all`, as every hvcc parity run builds (decision D102); a `-hvcc`
+  row against libpd keeps the build it had. The hvcc oracle is `oracle/hvcc_gen.py` (runs hvcc on the patch with the
+  hvcc venv's Python, `$PDLANG_HVCC_PY`, which the CI image sets; standard library otherwise), `oracle/hvcc_render.c`
+  (the host linked with hvcc's generated C: hv_processInline in 64-frame calls, the input, output, trace and
+  `.events` formats of `libpd_render.c`; a print line is `<ms>\t<name>: <text>`, hvcc's `hv_msg_toString`) and
+  `oracle/hvcc_render.sh` (builds them as `harness/harness.py` does: gcc -O2, `-DHV_SIMD_NONE`, C11 / C++11, linked
+  with g++, in `$BUILD/hvcc/<patch>/`). hvcc gives every object a fresh random id per build, so each of a golden's two
+  renders is its own hvcc build, and the golden is kept only when both are byte for byte identical (`golden-check`
+  renders each a third time). An hvcc golden depends on the patch, the oracle's files and hvcc's own files (the
+  checkout at `$PDLANG_HVCC_SRC`). The oracle does not use the hvcc reference store (`harness/refcache.py`). hvcc
+  takes a host event only for a receive it lists (`[r NAME @hv_param]` or `@hv_event`): an event to any other name
+  fails the golden. The suite renders native code only: these rows check neither pdlang's wasm32 build against an
+  emcc build of hvcc's C nor a thumbv7em link. `make validate` fails on an hvcc golden named by a row that is not a
+  `-hvcc` row or by a row of another patch, and its summary line counts the hvcc goldens.
 
 `ci/run.sh tests` (`bash ci/gate.sh tests`), a leg of the full gate, runs `validate check` with the gate's pdlang,
 building in `$SCRATCH_DIR`.
