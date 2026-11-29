@@ -828,7 +828,7 @@ hvcc mode keeps every refusal.
   `p283` rows); the rows `p288a` .. `p288n` (a receiver in `block~ 512`, `512 4`, `256 2`, a 1000-point table cut at 512, the Hann shape of
   I03, a `metro`, two receivers, a `start` / `stop`, a plain sub-patch receiver, a sub-patch writer, a host bang, two regions, a region
   beside a root receiver, a writer two sub-patches deep) and `p289a` .. `p289k` (the fills) are `inf` dB, line-exact, in both modes
-  (`harness/testdata/hannreblock-cycle283/`, `vanobj-pd`).
+  (`tests/cases/vanobj.mk`, the same rows).
 - **Refused by name.** Receivers on both sides of the writer (a writer sorted before every receiver is the early writer of
   BT5b12); a table shorter than the
   region's block (Pd zero-pads the copy); a `set` re-targeting the writer or the receiver; a `tabwrite~` in a region (its refusal is the
@@ -882,7 +882,7 @@ sub-patches no one fires (`pd graph` holds `pd fft`, a `block~ 512` canvas endin
   the writer, a reader of another class (`tabosc4~`, `tabplay~`) after it, and a writer whose own input reads a reader of
   an early writer's table (it would be evaluated in segment 0, before the stores). A `tabreceive~` reader and a patch that
   also holds a block unit build since BT5b12.
-- **Probes** (`harness/testdata/bandlimited-cycle284/`, prefix `p290`, `vanobj-pd`): the early writer in `p290a` .. `p290j`; the
+- **Probes** (`tests/cases/vanobj.mk`, prefix `p290`): the early writer in `p290a` .. `p290j`; the
   dropped canvas in `p290k` (J09's `pd g { pd fft }` shape, the unfired atoms and `tabread` beside it); the unfired cluster in a
   live `block~ 256` canvas in `p290l` (atoms and a `tabread`) and `p290m` (a `bng -> msg -> bng` chain); `p290e` adds the writer
   nothing starts. Unit tests: `unit/dead_tests.rs` (the dead set, the three removals, what a live source keeps refused) and
@@ -946,7 +946,8 @@ DSP chain (`sigdelwrite_check`), which sets the line's length `c_n = ceil4(ms * 
   is the canvas's `N` (64 elsewhere), carried into `pd_size_ir` (`c_n = ceil4 + N`, the ring `S = c_n + 2`), the capacity
   (`pd_cap_at`), the `vd~` limit (`S - 1 - N`) and `pd_vd_ir` (`zerodel = N`, `fn = N - 1 - (tick mod N)`). A plain canvas keeps
   `bs` 64 and its IR byte for byte. The allowed signal classes are the `switch~` set (`osc~ phasor~ noise~ sig~ *~ +~ -~ /~
-  max~ min~`) with `lop~`, `vd~` / `delread4~` and `delwrite~` (`region::sub_tick_signal_ok`).
+  max~ min~`) with `lop~`, `vd~` / `delread4~` and `delwrite~` (`region::sub_tick_signal_ok`; BT5b16 adds `cos~`, `wrap~`,
+  `samphold~` and `delread~`).
 - **The control side** (a patch, not in this task's files: `control-vd-float.patch` in the cycle's evidence). Pd's `vd~` has a
   main signal inlet, so a float into it is the delay (a constant signal); the control layer dropped every message into
   `vd~` / `delread4~` in every mode (hvcc's behaviour: the plain `[inlet~]` of its abstraction), so a canvas with the corpus's
@@ -956,9 +957,8 @@ DSP chain (`sigdelwrite_check`), which sets the line's length `c_n = ceil4(ms * 
 - **Refused, each with a unit test naming the box and the cause** (`unit/subtick_tests.rs`, both pd modes): a class whose Pd code
   reads the block length (`line~`, `env~`, `tabsend~`, `tabreceive~`, a transform, `dac~`: "reads the block length"); a signal
   object in a sub-patch of the canvas; two `block~` / `switch~` in one canvas; the canvas inside another `block~` canvas (its block
-  to divide); a message into the `block~`; a root-canvas `block~ N` (the toplevel's tick); a `delread~` in the canvas (its
-  minimum lag is modelled for `vd~` only); a delay line named also outside the canvas (Pd takes the larger block among its
-  boxes); a `vd~` with no `delwrite~` of the canvas; a `vd~` Pd sorts after its writer (`DelayPlan::build_vds`: the writer-first
+  to divide); a message into the `block~`; a root-canvas `block~ N` (the toplevel's tick); a delay line named also outside the
+  canvas (Pd takes the larger block among its boxes); a `vd~` (or, BT5b16, a `delread~`) with no `delwrite~` of the canvas; a `vd~` Pd sorts after its writer (`DelayPlan::build_vds`: the writer-first
   order of a non-feedback `vd~` measures 54..93 dB against libpd, at N = 64 as well, and is not built); a block that is not a
   power of two below 64, or an overlap, resampling or offset argument (`block~ 100`, `96`, `63`, `3`, `32 2`: "multiple of 64").
   A patch that also holds a block unit builds such a canvas's `vd~` when the cut's last segment evaluates it and refuses it by
@@ -1183,7 +1183,7 @@ hvcc-mode patch as it is, and the queue's `nbx` rule reads only pd-mode origins)
   whose generated `receive` / `send` boxes carry its index; a `set` with no float is refused by name
   (`PD_NBX_SET_REFUSAL`, pdlang prints no console post). An `nbx` with no name is not told apart from a plain `float` and keeps
   the queue's value refusal.
-- **Probes** p315a-i (`harness/testdata/hannreblock-cycle283`): the number box into a block~'s `set` (queue), two receives
+- **Probes** p315a-i (`tests/cases/vanobj.mk`): the number box into a block~'s `set` (queue), two receives
   (static and queue), a table resized at load read by `tabreceive~` and written by `tabwrite~`, shrunk and grown, a `set` then
   a bang into a named `nbx`, a metro counter `set`ting it between the bangs of a second metro, and the compressor's load side
   (a number box into a sub-patch that resizes the Hann table and sets the region's `block~`). All 9 inf dB and line-exact vs
@@ -1346,6 +1346,48 @@ table of `N` points:
   irdiff row holds the pair). I07L (`blockers.py`, both pd modes, with and without `-fembed-files`): the `send~` row is
   gone; its only row is `soundfiler` in `pd insample` (with `-fembed-files` the run-time `soundfiler read`), then it
   compiles; the queue route (`--queue`) builds (`queue: OK`, its two couplings unchanged).
+
+*BT5b16 (`cos~`, `wrap~`, `samphold~` and `delread~` in a canvas below one tick: the FFT corpus patch `qtfm1`'s feedback FM
+operator).* Lifted in libpd and pdlang mode; hvcc mode unchanged (it never reads `block~`; its irdiff is 0 rows). The corpus
+abstraction `abs_fm_op1fb` is a `block~ 1` canvas: `phasor~`, a `samphold~` sync, `-~`, `+~` (phase modulation), `*~`
+(feedback gain), `wrap~`, `cos~`, and a one-sample feedback `cos~ -> delwrite~`, `delread~ -> *~ -> +~ -> wrap~ -> cos~` whose
+delay `samplerate~` sets at load (`1000 / sr` ms).
+- **Pd's rule** (source at f009fd8d). The three classes are per-sample loops with no use of the block length beyond the loop
+  count: `cos~` (`src/d_osc.h` 22-71, `COSPERF`: its hand-unrolled loop computes one sample at its head and tail, so `n` = 1
+  gives one), `wrap~` (`src/d_math.c` 373-403, `sigwrap_perform` / `sigwrap_perform8`, the same per-sample expression; the
+  8-way one only when `n` is a multiple of 8), `samphold~` (`src/d_filter.c` 523-543: `x_lastin` / `x_lastout` carried in the
+  object from run to run). A canvas of `block~ N` runs them `64 / N` times a tick on consecutive samples, so their output is
+  their output at 64. `delread~` (`src/d_delay.c` 236-249, 274-300) computes `delsamps = (int)(0.5 + sr_ms * ms) + x_n -
+  zerodel`, clamped to `[x_n, c_n]`, and reads `delsamps` behind the write phase; `x_n` is the canvas's block length and
+  `zerodel` is 0 when the writer's `dsp` already ran in this sort (284-285) and else the line's vector size (`N`, every box
+  of the line in the canvas, `sigdelwrite_check` 62-79). So the lag is `clamp(R, 0, c_n - N)` for a writer first and `clamp(R,
+  N, c_n)` for a reader first, `R` the rounded delay: `delay::pd_delay_samples` with 64 replaced by `N`. The op1fb reader
+  feeds its writer, so Pd sorts it first: `zerodel = 1`, `R = 1`, a lag of one sample at `block~ 1` (the abstraction's own
+  comment).
+- **What is built.** `region::sub_tick_signal_ok` admits the four classes; the canvas lowers as a plain sub-patch (BT5b4d).
+  `PdRead::bs` carries the table's `DelayTable::bs` (`N`) into the reader's clamp at init (`pd_head_ir`) and at a queue
+  message's tick-start re-seek (`pd_delread_apply`; Pd delivers messages between ticks, before the canvas's first run of the
+  tick, as at the root): `delay::pd_delay_samples_bs`. Every other canvas keeps `bs` 64 and its IR.
+- **Stays refused**, each with a unit test (`unit/subtick_tests.rs`, `delay/delreadq_cycle286_tests.rs`): a `delread~` with no
+  `delwrite~` of the canvas ("no `delwrite~` of the canvas writes"), a line also named outside the canvas (a `delread~` outside
+  reading it: "name one delay line"), the classes that read the block length (`line~`, `env~`, `tabsend~`, `tabreceive~`,
+  transforms, `dac~`), and a `vd~` Pd sorts after its writer (BT5b4d).
+- **Measured.** `tests/cases/subtick.mk` (`make -C tests check`, both pd modes, `exact` + `trace`, every row): the operator
+  (`psub_fmfb`: sync, gain 0.3; `psub_fmfb0`: gain 0; `psub_fmns`: no sync, gain 0.7, the delay its creation argument 0 ms),
+  each class alone at `block~ 1` and `8` (`psub_cos1/8`, `psub_wrap1/8`, `psub_samphold1/8`), and `delread~`: a reader feeding
+  its writer (`psub_delfb1/8`, 0 ms), a reader sorted first (`psub_del0b1`, `psub_del0a8` 0 ms; `psub_del3a1/8` 3 samples), a
+  reader sorted after its writer (`psub_delwf1` 0 ms, `psub_delwf8` 3 samples) and a delay a metro changes every 7 ms
+  (`psub_delmsg1`). Unit tests: the lag against the source's formula for N = 1 .. 64 and both orders, the rendered lag of
+  both orders at N = 1 .. 32 and 0, 3 and 24 samples, each class's samples under `block~ 1`, `8`, `32` equal to `block~ 64`'s.
+  The corpus operator beside its driver (`q1_op1fb`, the planner's probe in the cycle's evidence): inf dB, trace line-exact,
+  both pd modes. `plibpd-gate` and `blockunit-pd` PASS (0 rows moved); release irdiffs vs the base: hvcc `differing=0`,
+  libpd and pdlang `--sel 'block~'` `differing-outside-new=0`, `lifted=0` (no irdiff row holds these classes in a canvas below
+  one tick).
+- **The next blocker** (`blockers.py --queue`, both pd modes alike): `qtfm1`'s first row is now `block~` (object 45) in
+  `root/pd monoblur4096/abs_monoblur4096`, `block~ 4096 4 1`: "reblocks its canvas (...), which is not built; it would reblock
+  the signal object `cos~`" (the region's class rule: `cos~` is not a region class), then `tabsend~` there and `vline~`
+  message refusals in `pd randomloopfm` (four up to the census's `--max 6`); the queue route refuses the same `block~ 4096 4 1` with the same text
+  (`dev queue-diag`).
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the

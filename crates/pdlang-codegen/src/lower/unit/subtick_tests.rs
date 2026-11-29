@@ -1,8 +1,9 @@
 //! A canvas whose `block~ N` is below one tick (`unit/region.rs` `sub_tick_n`): Pd runs it `64 / N` times a tick with no
-//! latency, so it lowers as a plain sub-patch, and its delay lines (`delwrite~` / `vd~`) take the block length `N`:
-//! a `vd~` sorted before its `delwrite~` reads at least `N + 1` samples back (`docs/DESIGN-block-unit.md` "BT5b4d"). Each
-//! shape that stays refused names the `block~` and the cause, in both pd modes. The gated probes against libpd are
-//! `harness/testdata/bandlimited-cycle284/probes/p293*` and `p294*`.
+//! latency, so it lowers as a plain sub-patch, and its delay lines (`delwrite~` / `vd~` / `delread~`) take the block
+//! length `N`: a `vd~` sorted before its `delwrite~` reads at least `N + 1` samples back (`docs/DESIGN-block-unit.md`
+//! "BT5b4d"), a `delread~` lags by Pd's `delsamps` at `x_n` = N ("BT5b16"); the per-sample `cos~` / `wrap~` / `samphold~`
+//! render as in a canvas of one tick. Each shape that stays refused names the `block~` and the cause, in both pd modes.
+//! The probes against libpd are `tests/cases/vanobj.mk`'s p293 / p294 rows and `tests/cases/subtick.mk`.
 use super::super::*;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
@@ -275,16 +276,139 @@ fn a_delay_line_the_canvas_shares_with_another_is_refused() {
     }
 }
 
+/// The ramp into `delwrite~ d 100` and a `delread~ d <ms>` to the outlet in a canvas of `block`. `writer_first`: the
+/// reader is created before the `inlet~` that feeds the writer (inner node 0), so Pd, sorting from the newest box, runs
+/// the writer first; else it is created last (inner node 4) and runs first.
+fn delread_canvas(block: &str, ms: &str, writer_first: bool) -> String {
+    let inner = if writer_first {
+        format!(
+            "#X obj 100 70 delread~ d {};\n#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n#X obj 100 10 {};\n\
+             #X obj 10 70 delwrite~ d 100;\n#X connect 1 0 4 0;\n#X connect 0 0 2 0;\n",
+            ms, block
+        )
+    } else {
+        format!(
+            "#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n#X obj 100 10 {};\n#X obj 10 70 delwrite~ d 100;\n\
+             #X obj 100 70 delread~ d {};\n#X connect 0 0 3 0;\n#X connect 4 0 1 0;\n",
+            block, ms
+        )
+    };
+    text(RAMP_TOP, &inner, RAMP_OUT)
+}
+
+/// Pd's `delread~` lag in samples as its source computes it (src/d_delay.c:236-249, 274-300 at f009fd8d): `delsamps =
+/// clamp((int)(0.5 + sr_ms * ms) + n - zerodel, n, c_n)` read behind the write phase, which holds this block's samples
+/// when the writer ran first (`zerodel` 0) and not yet otherwise (`zerodel` the writer's vector size, `n` here).
+fn pd_lag(r: i64, n: i64, cn: i64, writer_first: bool) -> i64 {
+    let zerodel = if writer_first { 0 } else { n };
+    (r + n - zerodel).clamp(n, cn) - (n - zerodel)
+}
+
 #[test]
-fn a_delread_in_the_canvas_is_refused() {
+fn the_delread_lag_follows_pds_formula_at_the_block_length() {
+    for n in [1u32, 2, 4, 8, 16, 32, 64] {
+        let cn = crate::lower::delay::pd_cn_bs(48000.0, 100.0, n) as i64;
+        for ms in [0.0f32, 0.0625, 0.5, 2.0, 99.0, 150.0] {
+            let r = crate::lower::delay::pd_round_ms(48000.0, ms);
+            for wf in [false, true] {
+                assert_eq!(
+                    crate::lower::delay::pd_delay_samples_bs(48000.0, ms, 100.0, wf, n) as i64,
+                    pd_lag(r, i64::from(n), cn, wf),
+                    "block {} {} ms writer_first {}",
+                    n,
+                    ms,
+                    wf
+                );
+            }
+        }
+    }
+    // At 64 the rule is the root block's.
+    for ms in [0.0f32, 3.0, 50.0] {
+        for wf in [false, true] {
+            assert_eq!(
+                crate::lower::delay::pd_delay_samples_bs(48000.0, ms, 20.0, wf, 64),
+                crate::lower::delay::pd_delay_samples(48000.0, ms, 20.0, wf)
+            );
+        }
+    }
+}
+
+#[test]
+fn a_delread_in_the_canvas_lags_by_pds_rule() {
+    // 0.0625 ms is 3 samples at 48 kHz, 0.5 ms 24: a reader sorted first lags `max(R, N)`, one sorted after its writer `R`.
+    for mode in MODES {
+        for n in [1usize, 2, 4, 8, 16, 32] {
+            for (ms, r) in [("0", 0i64), ("0.0625", 3), ("0.5", 24)] {
+                for wf in [false, true] {
+                    let got = lag(
+                        &delread_canvas(&format!("block~ {}", n), ms, wf),
+                        mode,
+                        3000,
+                    );
+                    let cn = crate::lower::delay::pd_cn_bs(48000.0, 100.0, n as u32) as i64;
+                    let want = pd_lag(r, n as i64, cn, wf) as f32;
+                    assert!(
+                        (got - want).abs() < 0.02,
+                        "{:?} block~ {} {} ms writer_first {}: lag {} want {}",
+                        mode,
+                        n,
+                        ms,
+                        wf,
+                        got,
+                        want
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_per_sample_class_renders_as_in_a_canvas_of_one_tick() {
+    // cos~, wrap~ and samphold~ (sampling the input at each wrap of a 900 Hz phasor~ in the canvas) give the same samples
+    // under `block~ N` as under `block~ 64`.
+    for mode in MODES {
+        for class in ["cos~", "wrap~", "samphold~"] {
+            let canvas = |block: &str| {
+                text(
+                    RAMP_TOP,
+                    &format!(
+                        "#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n#X obj 100 10 {};\n#X obj 10 70 *~ 7.3;\n\
+                         #X obj 10 100 -~ 3.1;\n#X obj 10 130 {};\n#X obj 100 100 phasor~ 900;\n\
+                         #X connect 0 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 1 0;\n{}",
+                        block,
+                        class,
+                        if class == "samphold~" {
+                            "#X connect 6 0 5 1;\n"
+                        } else {
+                            ""
+                        }
+                    ),
+                    RAMP_OUT,
+                )
+            };
+            let (want, _) = render(&canvas("block~ 64"), mode, 2048);
+            assert!(want.iter().any(|v| *v != 0.0), "{:?} {}", mode, class);
+            for n in [1, 8, 32] {
+                let (got, _) = render(&canvas(&format!("block~ {}", n)), mode, 2048);
+                assert_eq!(got, want, "{:?} {} block~ {}", mode, class, n);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_delread_without_a_writer_in_the_canvas_is_refused() {
     for mode in MODES {
         let t = text(
             RAMP_TOP,
-            "#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n#X obj 100 10 block~ 8;\n#X obj 10 70 delwrite~ d 100;\n\
-             #X obj 100 70 delread~ d 5;\n#X connect 0 0 3 0;\n#X connect 4 0 1 0;\n",
+            "#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n#X obj 100 10 block~ 8;\n#X obj 100 70 delread~ d 5;\n\
+             #X connect 3 0 1 0;\n",
             RAMP_OUT,
         );
-        assert_named(&refusal(&t, mode), "`delread~` (node");
+        let e = refusal(&t, mode);
+        assert_named(&e, "no `delwrite~` of the canvas writes");
+        assert!(e.contains("`delread~` (node"), "{}", e);
     }
 }
 

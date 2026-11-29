@@ -855,11 +855,23 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
 }
 
 /// The signal classes a canvas below one tick may hold, with its `inlet~` / `outlet~`: the per-sample classes of a
-/// `switch~` canvas ([`SWITCH_SIGNAL_OK`]), `lop~`, and the delay line `delwrite~` / `vd~` (`delread4~`), whose lag
-/// depends on the block size (`lower/delay.rs`, [`sub_tick_of_canvas`]). Every class whose Pd code reads the block length
-/// (a transform, `line~`, `tabreceive~` / `tabsend~`, `env~`, a `delread~`) is refused by name.
+/// `switch~` canvas ([`SWITCH_SIGNAL_OK`]), `lop~`, `cos~`, `wrap~`, `samphold~` (Pd's kernels are per-sample loops,
+/// `samphold~`'s state carried in the object), and the delay line `delwrite~` / `vd~` (`delread4~`) / `delread~`, whose
+/// lag depends on the block size (`lower/delay.rs`, [`sub_tick_of_canvas`]). Every class whose Pd code reads the block
+/// length (a transform, `line~`, `tabreceive~` / `tabsend~`, `env~`) is refused by name.
 pub(in crate::lower) fn sub_tick_signal_ok(name: &str) -> bool {
-    SWITCH_SIGNAL_OK.contains(&name) || matches!(name, "lop~" | "vd~" | "delread4~" | "delwrite~")
+    SWITCH_SIGNAL_OK.contains(&name)
+        || matches!(
+            name,
+            "lop~"
+                | "vd~"
+                | "delread4~"
+                | "delwrite~"
+                | "delread~"
+                | "cos~"
+                | "wrap~"
+                | "samphold~"
+        )
 }
 
 /// Is `name` a delay-line class: its box names the table in its first argument.
@@ -985,17 +997,6 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
     // length and every reader's lag follow it: a table is lowered at this canvas's block only when no box outside the
     // canvas names it, and every `vd~` has its `delwrite~` here.
     for d in signal.iter().filter(|n| is_delay_class(&n.name)) {
-        if d.name == "delread~" {
-            return Err(err(
-                b,
-                &format!(
-                    "`delread~` (node {}) in a canvas below one tick (`block~ {}`) is not built (its minimum lag follows the block \
-                     size, which is modelled for `vd~` only)",
-                    d.index,
-                    sub_tick_n(b).unwrap_or(0)
-                ),
-            ));
-        }
         let name = delay_table_name(d);
         if let Some(o) = p.nodes.iter().find(|o| {
             o.kind == NodeKind::Object
@@ -1016,7 +1017,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
                 ),
             ));
         }
-        if matches!(d.name.as_str(), "vd~" | "delread4~")
+        if matches!(d.name.as_str(), "vd~" | "delread4~" | "delread~")
             && !signal
                 .iter()
                 .any(|w| w.name == "delwrite~" && delay_table_name(w) == name)

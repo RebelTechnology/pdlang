@@ -1,8 +1,9 @@
 //! A queue-driven pd-mode `delread~` (a control message into its delay-time inlet, `PdRead::queued`): the head is
 //! re-seeked at the tick start after the message (`pd_delread_apply`), so a reader whose delay a loadbang message sets
 //! renders what a reader created with that delay renders, and a metro's change takes effect at the tick of its
-//! message. What stays refused: a delay line in a `block~` below 64 samples, and every hvcc-mode shape. The renders
-//! against libpd: the p297 / p298 rows of harness/testdata/delreadtime-cycle286.
+//! message, also in a canvas below one tick. What stays refused: a line a canvas below one tick shares with a reader
+//! outside it, and every hvcc-mode shape. The renders against libpd: the p297 / p298 rows of
+//! harness/testdata/delreadtime-cycle286, and `tests/cases/subtick.mk`'s `psub_delmsg1`.
 
 use super::*;
 use crate::lower::*;
@@ -107,41 +108,42 @@ fn a_later_message_takes_effect_at_its_tick() {
     }
 }
 
-/// A queue-driven reader on a line below one tick keeps the canvas's refusals (the tick-start re-seek models Pd's
-/// 64-sample block only): a reader inside a `block~ 32` canvas (its Pd code reads the block length), and a reader
-/// outside one of a line written inside it.
+/// A queue-driven reader inside a `block~ 32` canvas: Pd delivers the message between ticks and computes the delay at
+/// the canvas's block length (`x_n` 32), so it renders what a reader created with that delay renders (the tick-start
+/// re-seek takes the reader's block length, `PdRead::bs`). A reader outside the canvas of a line written inside it
+/// keeps the canvas's refusal.
 #[test]
-fn a_queued_reader_below_one_tick_keeps_the_canvas_refusal() {
-    let inside = "#N canvas 0 0 450 300 12;\n#N canvas 0 0 450 300 r 0;\n#X obj 10 10 phasor~ 50;\n\
-                  #X obj 10 40 delwrite~ d 100;\n#X obj 10 70 delread~ d 10;\n#X obj 10 100 outlet~;\n\
-                  #X obj 100 10 block~ 32;\n#X obj 100 40 loadbang;\n#X msg 100 70 20;\n#X connect 0 0 1 0;\n\
-                  #X connect 2 0 3 0;\n#X connect 5 0 6 0;\n#X connect 6 0 2 0;\n#X restore 10 50 pd r;\n\
-                  #X obj 10 130 dac~;\n#X connect 0 0 1 0;\n";
+fn a_queued_reader_below_one_tick() {
+    let inside = |rd: &str, ctl: &str| {
+        format!(
+            "#N canvas 0 0 450 300 12;\n#N canvas 0 0 450 300 r 0;\n#X obj 10 10 phasor~ 50;\n\
+             #X obj 10 40 delwrite~ d 100;\n#X obj 10 70 delread~ d {rd};\n#X obj 10 100 outlet~;\n\
+             #X obj 100 10 block~ 32;\n{ctl}#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X restore 10 50 pd r;\n\
+             #X obj 10 130 dac~;\n#X connect 0 0 1 0;\n"
+        )
+    };
+    let ctl =
+        "#X obj 100 40 loadbang;\n#X msg 100 70 20;\n#X connect 5 0 6 0;\n#X connect 6 0 2 0;\n";
     let outside = "#N canvas 0 0 450 300 12;\n#N canvas 0 0 450 300 r 0;\n#X obj 10 10 phasor~ 50;\n\
                    #X obj 10 40 delwrite~ d 100;\n#X obj 100 10 block~ 32;\n#X connect 0 0 1 0;\n\
                    #X restore 10 50 pd r;\n#X obj 10 70 delread~ d 10;\n#X obj 10 130 dac~;\n\
                    #X obj 100 40 loadbang;\n#X msg 100 70 20;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n\
                    #X connect 4 0 1 0;\n";
     for mode in PD_MODES {
-        for (t, cause) in [
-            (
-                inside,
-                "holds `delread~` (node 1048578), whose Pd code reads the block length: not built",
-            ),
-            (
-                outside,
-                "and `delread~` (node 1) outside it name one delay line",
-            ),
-        ] {
-            let ctx = Context::create();
-            let e = build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(t, mode), None)
-                .map(|_| ())
-                .expect_err("refused");
-            assert!(
-                e.contains("below one tick (`block~ 32`)") && e.contains(cause),
-                "{mode:?}: {e}"
-            );
-        }
+        let q = render(&inside("10", ctl), mode, 4096);
+        let c = render(&inside("20", ""), mode, 4096);
+        let d = render(&inside("10", ""), mode, 4096);
+        assert_eq!(q, c, "{mode:?}");
+        assert_ne!(q, d, "{mode:?}");
+        let ctx = Context::create();
+        let e = build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(outside, mode), None)
+            .map(|_| ())
+            .expect_err("refused");
+        assert!(
+            e.contains("below one tick (`block~ 32`)")
+                && e.contains("and `delread~` (node 1) outside it name one delay line"),
+            "{mode:?}: {e}"
+        );
     }
 }
 
