@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""relocate.py [--check] [--skip PATH]...: keep tests/patches/ one folder per row family.
+
+Each file of tests/patches/ belongs in a folder: a row's patch in tests/patches/<family>/, the family being the row
+file tests/cases/<family>.mk that names it (a row target is <patch>-<mode>); its <patch>.events, .receive-all and
+.default-receive files beside it; an abstraction in the folder of the one family whose patches load it, or in
+tests/patches/shared/ when several families do, with a symbolic link to it in each of those families' folders (Pd and
+pdlang look for an abstraction in the patch's own folder). An abstraction is a .pd file no row names; a patch or
+abstraction loads it when one of its atoms is the abstraction's name, as a box class or as an argument (`clone N
+<name>`), and an abstraction loaded by an abstraction belongs to the families that load the first.
+
+Without --check, moves every file that is not in its folder with `git mv` (a flat file, or an abstraction a second
+family now loads), adds the missing links with `git add`, and rewrites each `tests/patches/<file>` reference in the
+tracked text files outside tests/patches/ to `tests/patches/<folder>/<file>`. A reference may be a glob
+(`tests/patches/p330*`, `tests/patches/p279{a,b}_*.pd`): it is rewritten when every file it matches is in one folder.
+A second run changes nothing.
+
+--check changes nothing: it lists each file that is not in its folder, each missing link and each stale reference
+(also one it cannot resolve: no file or several folders match it), and exits 1 if there is any. --skip PATH (a file
+relative to the repository root, repeatable) leaves that file's references alone: they are listed as `skipped:` and do
+not count towards the exit status. A file no row loads, or a patch two families name, is an error (exit 2) in both forms.
+"""
+import fnmatch
+import os
+import re
+import subprocess
+import sys
+from collections import defaultdict
+
+import cases
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+TESTS = os.path.join(ROOT, "tests")
+PATCHES = os.path.join(TESTS, "patches")
+SHARED = "shared"
+BESIDE = (".pd", ".events", ".receive-all", ".default-receive")
+REF = re.compile(r"tests/patches/([A-Za-z0-9_+~*?{},.-]+)")
+
+
+def families():
+    """-> ({patch: family}, [error])."""
+    fam_of, errors = {}, []
+    for mk in sorted(os.listdir(os.path.join(TESTS, "cases"))):
+        if not mk.endswith(".mk"):
+            continue
+        fam = mk[: -len(".mk")]
+        rows, _ = cases.read([os.path.join(TESTS, "cases", mk)])
+        for row, _, _ in rows:
+            patch = row.rsplit("-", 1)[0]
+            if fam_of.setdefault(patch, fam) != fam:
+                errors.append(f"{patch}: rows in two families, {fam_of[patch]} and {fam}")
+    return fam_of, errors
+
+
+def inventory():
+    """-> {name: folder ('' for a flat file)} of the files (not links) and [(folder, name, target)] of the links."""
+    where, links = {}, []
+    for name in sorted(os.listdir(PATCHES)):
+        path = os.path.join(PATCHES, name)
+        if os.path.isdir(path) and not os.path.islink(path):
+            for sub in sorted(os.listdir(path)):
+                p = os.path.join(path, sub)
+                if os.path.islink(p):
+                    links.append((name, sub, os.readlink(p)))
+                elif sub in where:
+                    sys.exit(f"relocate: {sub}: in two folders, {where[sub] or '.'} and {name}")
+                else:
+                    where[sub] = name
+        else:
+            if name in where:
+                sys.exit(f"relocate: {name}: in two folders, {where[name]} and .")
+            where[name] = ""
+    return where, links
+
+
+def atoms(path):
+    out = set()
+    for line in open(path, errors="replace"):
+        for a in line.split():
+            out.add(a.rstrip(";,"))
+    return out
+
+
+def placement(fam_of, where):
+    """-> ({name: folder}, {shared abstraction: [families]}, [error])."""
+    want, errors = {}, []
+    abstractions = []
+    for name in where:
+        stem, ext = os.path.splitext(name)
+        if ext in BESIDE and stem in fam_of:
+            want[name] = fam_of[stem]
+        elif ext == ".pd":
+            abstractions.append(name)
+        else:
+            errors.append(f"{name}: not a row's patch or its .events / marker, and not an abstraction")
+    abs_stems = {os.path.splitext(n)[0]: n for n in abstractions}
+    loads = {}
+    for name in where:
+        if name.endswith(".pd"):
+            loads[name] = {abs_stems[a] for a in atoms(os.path.join(PATCHES, where[name], name)) if a in abs_stems}
+    users = defaultdict(set)
+    for name, fam in want.items():
+        if name.endswith(".pd"):
+            for a in loads[name]:
+                users[a].add(fam)
+    changed = True
+    while changed:
+        changed = False
+        for name in abstractions:
+            for a in loads[name]:
+                if not users[name] <= users[a]:
+                    users[a] |= users[name]
+                    changed = True
+    shared = {}
+    for name in abstractions:
+        fams = sorted(users[name])
+        if not fams:
+            if where[name]:
+                want[name] = where[name]
+            else:
+                errors.append(f"{name}: an abstraction no row's patch loads")
+        elif len(fams) == 1:
+            want[name] = fams[0]
+        else:
+            want[name] = SHARED
+            shared[name] = fams
+    return want, shared, errors
+
+
+def resolve(token, want):
+    """-> the folder every file the reference matches is in, or None."""
+    pats = [token]
+    while any("{" in p for p in pats):
+        nxt = []
+        for p in pats:
+            m = re.search(r"\{([^{}]*)\}", p)
+            if not m:
+                nxt.append(p.replace("{", ""))
+                continue
+            nxt.extend(p[: m.start()] + alt + p[m.end():] for alt in m.group(1).split(","))
+        pats = nxt
+    folders = set()
+    for p in pats:
+        hits = [n for n in want if fnmatch.fnmatchcase(n, p)] if any(c in p for c in "*?") else (
+            [p] if p in want else [])
+        if not hits:
+            return None
+        folders |= {want[n] for n in hits}
+    return folders.pop() if len(folders) == 1 else None
+
+
+def references(want, skip):
+    """-> [(path, line number, token, folder or None, skipped)] of the stale references."""
+    folders = set(want.values()) | {SHARED}
+    files = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout
+    out = []
+    for rel in sorted(files.decode().split("\0")):
+        if not rel or rel.startswith("tests/patches/"):
+            continue
+        path = os.path.join(ROOT, rel)
+        if os.path.islink(path) or not os.path.isfile(path):
+            continue
+        data = open(path, "rb").read()
+        if b"tests/patches/" not in data or b"\0" in data:
+            continue
+        try:
+            text = data.decode()
+        except UnicodeDecodeError:
+            continue
+        for n, line in enumerate(text.split("\n"), 1):
+            for m in REF.finditer(line):
+                token = m.group(1).rstrip(".,")
+                if token.split("/")[0] in folders or not token:
+                    continue
+                out.append((rel, n, m.start(1), token, resolve(token, want), rel in skip))
+    return out
+
+
+def rewrite(stale):
+    by_file = defaultdict(list)
+    for rel, n, col, token, folder, skipped in stale:
+        if folder and not skipped:
+            by_file[rel].append((n, col, token, folder))
+    for rel, edits in by_file.items():
+        path = os.path.join(ROOT, rel)
+        lines = open(path).read().split("\n")
+        for n, col, token, folder in sorted(edits, reverse=True):
+            line = lines[n - 1]
+            assert line[col: col + len(token)] == token, (rel, n, token)
+            lines[n - 1] = line[:col] + folder + "/" + line[col:]
+        with open(path, "w") as f:
+            f.write("\n".join(lines))
+    return sum(len(e) for e in by_file.values())
+
+
+def main(argv):
+    check = "--check" in argv
+    skip = {argv[i + 1] for i, a in enumerate(argv) if a == "--skip" and i + 1 < len(argv)}
+    fam_of, errors = families()
+    where, links = inventory()
+    want, shared, errs = placement(fam_of, where)
+    errors += errs
+    if errors:
+        for e in errors:
+            print("relocate:", e)
+        return 2
+    moves = [(n, where[n], want[n]) for n in sorted(want) if where[n] != want[n]]
+    have = {(folder, name) for folder, name, _ in links}
+    missing = [(f, n) for n, fams in sorted(shared.items()) for f in fams if (f, n) not in have]
+    bad_links = [(f, n, t) for f, n, t in links if t != f"../{SHARED}/{n}" or f not in shared.get(n, ())]
+    if check:
+        stale = references(want, skip)
+        for name, old, new in moves:
+            print(f"relocate: tests/patches/{old + '/' if old else ''}{name}: belongs in tests/patches/{new}/")
+        for f, n in missing:
+            print(f"relocate: tests/patches/{f}/{n}: missing link to ../{SHARED}/{n}")
+        for f, n, t in bad_links:
+            print(f"relocate: tests/patches/{f}/{n}: a link to {t}, not a shared abstraction its family loads")
+        for rel, n, _, token, folder, skipped in stale:
+            what = f"tests/patches/{folder}/{token}" if folder else "no single folder matches it"
+            print(f"relocate: {'skipped: ' if skipped else ''}{rel}:{n}: tests/patches/{token}: {what}")
+        bad = len(moves) + len(missing) + len(bad_links) + sum(1 for s in stale if not s[5])
+        print(f"relocate: {len(want)} files, {len(moves)} to move, {len(missing)} links missing, "
+              f"{len(bad_links)} bad links, {sum(1 for s in stale if not s[5])} stale references, "
+              f"{sum(1 for s in stale if s[5])} skipped")
+        return 1 if bad else 0
+    if bad_links:
+        for f, n, t in bad_links:
+            print(f"relocate: tests/patches/{f}/{n}: a link to {t}, not a shared abstraction its family loads (fix by hand)")
+        return 2
+    for name, old, new in moves:
+        os.makedirs(os.path.join(PATCHES, new), exist_ok=True)
+        subprocess.run(["git", "mv", os.path.join(PATCHES, old, name), os.path.join(PATCHES, new, name)],
+                       cwd=ROOT, check=True)
+    for f, n in missing:
+        link = os.path.join(PATCHES, f, n)
+        os.makedirs(os.path.dirname(link), exist_ok=True)
+        os.symlink(f"../{SHARED}/{n}", link)
+        subprocess.run(["git", "add", link], cwd=ROOT, check=True)
+    stale = references(want, skip)
+    nref = rewrite(stale)
+    for rel, n, _, token, folder, skipped in stale:
+        if not folder and not skipped:
+            print(f"relocate: {rel}:{n}: tests/patches/{token}: no single folder matches it (fix by hand)")
+    print(f"relocate: moved {len(moves)} files, added {len(missing)} links, rewrote {nref} references")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
