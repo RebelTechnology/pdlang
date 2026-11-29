@@ -5,6 +5,7 @@ use super::signal::TabFeed;
 use super::{
     adc_channels, sendrecv_class, sendrecv_ns, ControlPlan, DelayPlan, GateSpec, Patch, Signal,
 };
+use std::rc::Rc;
 
 /// The right operand of a signal binop (`*~` or `+~`): a scalar creation-arg,
 /// or a second signal. Shared by `Mul` and `Add` — both have the identical
@@ -12,7 +13,7 @@ use super::{
 #[derive(Clone)]
 pub(super) enum BinRight {
     Scalar(f64),
-    Signal(Box<Signal>),
+    Signal(Rc<Signal>),
 }
 
 /// Which of vanilla Pd's two `log~` perform routines a `Signal::LogBin` is (`src/d_arithmetic.c`): the class follows
@@ -137,6 +138,23 @@ pub(super) struct SendRecvPlan {
     /// libpd / pdlang mode: the block units a resolved tree reached (`lower/unit.rs`), first-encounter order. Each
     /// unit's input is resolved after the output trees, as the `s~` vars' are.
     pub(super) units: std::cell::RefCell<Vec<usize>>,
+    /// The value of every `(source node, outlet)` the graph walk resolved (`resolve::resolve_edge`).
+    pub(super) resolved: ResolvedEdges,
+}
+
+/// `resolve::resolve_edge`'s memo: per `(source node, outlet)`, the signal it carries. A node's value does not depend
+/// on which consumer reads it, so every consumer of a fanned-out outlet gets the one resolved tree, whose operands
+/// (`Rc`) it shares: a patch whose signal graph fans out and reconverges resolves in time and memory linear in its
+/// edges, not in the number of paths through it.
+#[derive(Default)]
+pub(super) struct ResolvedEdges(
+    pub(super) std::cell::RefCell<std::collections::HashMap<(usize, usize), Signal>>,
+);
+
+impl std::fmt::Debug for ResolvedEdges {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ResolvedEdges({} outlets)", self.0.borrow().len())
+    }
 }
 
 /// Pseudo-inlet holding the REST of an identity binop's split left-inlet list
@@ -385,6 +403,8 @@ pub(super) struct FmaPlan {
     /// pass-through of a `*~`'s connection (HP52, FM07, FM08). `apply` removes them from the tree, as hvcc removes
     /// them from the graph; only identities fed by a `*~` are listed, so no other patch's IR moves.
     unwrap: std::collections::HashSet<usize>,
+    /// Every operand `apply` rewrote, over all the trees it was given: an operand two roots share stays shared.
+    memo: ApplyMemo,
 }
 
 /// What a `*~`'s single hvcc outlet connection lands on.
@@ -527,6 +547,10 @@ impl HvReduce {
             .collect()
     }
 }
+
+/// [`FmaPlan::apply`]'s memo: per input operand's address, the operand (kept alive) and its rewrite.
+type ApplyMemo =
+    std::cell::RefCell<std::collections::HashMap<*const Signal, (Rc<Signal>, Rc<Signal>)>>;
 
 impl FmaPlan {
     pub(super) fn build(patch: &Patch, srp: &SendRecvPlan) -> FmaPlan {
@@ -713,22 +737,42 @@ impl FmaPlan {
                 | Signal::Div(ni, l, BinRight::Scalar(_))
                     if self.unwrap.contains(&ni) =>
                 {
-                    *l
+                    Rc::unwrap_or_clone(l)
                 }
                 other => return other,
             };
         }
     }
 
+    /// Rewrite the resolved tree `sig` (see [`FmaPlan::strip`] and the fused adds above). A sub-tree shared by several
+    /// consumers is rewritten once and stays shared in the result.
     pub(super) fn apply(&self, sig: Signal) -> Result<Signal, String> {
+        self.apply_in(sig, &self.memo)
+    }
+
+    /// [`FmaPlan::apply`] of a shared operand, memoised by its address: the memo keeps the input alive, so no other
+    /// operand can take its address while the rewrite runs.
+    fn apply_rc(&self, s: Rc<Signal>, memo: &ApplyMemo) -> Result<Rc<Signal>, String> {
+        let p = Rc::as_ptr(&s);
+        if let Some((_, r)) = memo.borrow().get(&p) {
+            return Ok(r.clone());
+        }
+        let r = Rc::new(self.apply_in((*s).clone(), memo)?);
+        memo.borrow_mut().insert(p, (s, r.clone()));
+        Ok(r)
+    }
+
+    fn apply_br(&self, r: BinRight, memo: &ApplyMemo) -> Result<BinRight, String> {
+        Ok(match r {
+            BinRight::Scalar(k) => BinRight::Scalar(k),
+            BinRight::Signal(s) => BinRight::Signal(self.apply_rc(s, memo)?),
+        })
+    }
+
+    fn apply_in(&self, sig: Signal, memo: &ApplyMemo) -> Result<Signal, String> {
         let sig = self.strip(sig);
-        let bx = |s: Box<Signal>| -> Result<Box<Signal>, String> { Ok(Box::new(self.apply(*s)?)) };
-        let br = |r: BinRight| -> Result<BinRight, String> {
-            Ok(match r {
-                BinRight::Scalar(k) => BinRight::Scalar(k),
-                BinRight::Signal(s) => BinRight::Signal(Box::new(self.apply(*s)?)),
-            })
-        };
+        let bx = |s: Rc<Signal>| self.apply_rc(s, memo);
+        let br = |r: BinRight| self.apply_br(r, memo);
         Ok(match sig {
             Signal::Mul(ni, l, r) => {
                 if let Some(msg) = self.errors.get(&ni) {
@@ -740,16 +784,18 @@ impl FmaPlan {
                 None => Signal::Add(key, bx(l)?, br(r)?),
                 Some(&m) => {
                     // The `*~` may reach the add through identity binops hvcc removed (cycle 98): look through them.
-                    let l = self.strip(*l);
+                    let l = self.strip(Rc::unwrap_or_clone(l));
                     let r = match r {
-                        BinRight::Signal(rs) => BinRight::Signal(Box::new(self.strip(*rs))),
+                        BinRight::Signal(rs) => {
+                            BinRight::Signal(Rc::new(self.strip(Rc::unwrap_or_clone(rs))))
+                        }
                         scalar => scalar,
                     };
                     let (a, b, c) = match (l, r) {
                         (Signal::Mul(mi, a, b), c) if mi == m => (a, b, c),
-                        (l, BinRight::Signal(rs)) => match *rs {
+                        (l, BinRight::Signal(rs)) => match Rc::unwrap_or_clone(rs) {
                             Signal::Mul(mi, a, b) if mi == m => {
-                                (a, b, BinRight::Signal(Box::new(l)))
+                                (a, b, BinRight::Signal(Rc::new(l)))
                             }
                             _ => {
                                 return Err(format!(
@@ -810,14 +856,14 @@ impl FmaPlan {
                 kind,
                 outlet,
                 ins.into_iter()
-                    .map(|s| s.map(|s| self.apply(s)).transpose())
+                    .map(|s| s.map(|s| self.apply_in(s, memo)).transpose())
                     .collect::<Result<Vec<_>, String>>()?,
             ),
             Signal::Expr(key, e, ins, sem) => Signal::Expr(
                 key,
                 e,
                 ins.into_iter()
-                    .map(|s| self.apply(s))
+                    .map(|s| self.apply_in(s, memo))
                     .collect::<Result<Vec<_>, String>>()?,
                 sem,
             ),
@@ -828,7 +874,7 @@ impl FmaPlan {
                 outlet,
                 b,
                 ins.into_iter()
-                    .map(|s| self.apply(s))
+                    .map(|s| self.apply_in(s, memo))
                     .collect::<Result<Vec<_>, String>>()?,
             ),
             Signal::TabRead(ni, t, x, o) => Signal::TabRead(ni, t, bx(x)?, o.map(bx).transpose()?),
@@ -842,16 +888,16 @@ impl FmaPlan {
                     key,
                     Box::new(GateSpec {
                         canvas: g.canvas,
-                        flag: self.apply(g.flag)?,
+                        flag: self.apply_in(g.flag, memo)?,
                         exits: g
                             .exits
                             .into_iter()
-                            .map(|(k, s)| Ok((k, self.apply(s)?)))
+                            .map(|(k, s)| Ok((k, self.apply_in(s, memo)?)))
                             .collect::<Result<_, String>>()?,
                         inputs: g
                             .inputs
                             .into_iter()
-                            .map(|s| self.apply(s))
+                            .map(|s| self.apply_in(s, memo))
                             .collect::<Result<_, String>>()?,
                     }),
                 )

@@ -21,8 +21,8 @@ fn s(k: usize) -> Signal {
     Signal::Sig(k, 0.0)
 }
 
-fn bs(k: usize) -> Box<Signal> {
-    Box::new(s(k))
+fn bs(k: usize) -> Rc<Signal> {
+    Rc::new(s(k))
 }
 
 fn sig_r(k: usize) -> BinRight {
@@ -752,9 +752,9 @@ fn signal_find() {
     // A deep chain: the leaf four levels down, and a scalar right operand holds nothing.
     let chain = Signal::Mul(
         1,
-        Box::new(Signal::Add(
+        Rc::new(Signal::Add(
             2,
-            Box::new(Signal::Floor(3, bs(4))),
+            Rc::new(Signal::Floor(3, bs(4))),
             BinRight::Scalar(4.0),
         )),
         BinRight::Scalar(4.0),

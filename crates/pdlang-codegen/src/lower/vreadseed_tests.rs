@@ -142,7 +142,11 @@ fn an_unseeded_delayed_read_is_refused_at_build_time() {
     let p = loop_patch();
     let srp = SendRecvPlan::build(&p).expect("plans");
     assert_eq!(srp.reads.get(&0), Some(&ReadKind::Delayed(4)));
-    let tree = Signal::Mul(1, Box::new(Signal::VarRead(0, 0)), BinRight::Scalar(0.5));
+    let tree = Signal::Mul(
+        1,
+        std::rc::Rc::new(Signal::VarRead(0, 0)),
+        BinRight::Scalar(0.5),
+    );
     // The writer is in neither list: nothing seeds node 0.
     assert!(srp.seeded_reads(&[], &[]).is_empty());
     assert_eq!(

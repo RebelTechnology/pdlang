@@ -1554,6 +1554,29 @@ libpd and pdlang mode; hvcc mode unchanged (hvcc's `table` has no receiver).
   inlet unconnected, and fed by a `metro 500`: 141.9 dB libpd mode, 135.0 dB pdlang mode, traces line-exact). `qtfm1`'s
   census is unchanged: its one row is the root's `@hv __pd_random` ("a symbol stored by a value object (hvcc stores
   its hash) is not lowered by the run-time queue").
+- **Past the `seed`: the signal tree.** A copy of `qtfm1` with its 13 `[seed \$1(` boxes turned into comments passes the
+  run-time queue (`dev queue-diag --all`: `queue: OK`), and its compile then grew without bound (past 8 GB in 29 s,
+  both pd modes). The shape that grew: a signal outlet read by several consumers whose paths meet again. The graph walk
+  (`lower/resolve.rs` `resolve_edge`) built a fresh tree for each consumer of an outlet, and `cos_expansion` copied its
+  input and the series' `x` / `x2` into every product, so the tree grew by a constant factor per stage: about 60 per
+  chained `cos~` (the FM operators chain `cos~`, `wrap~` and feedback), 2 per `+~` fed on both inlets by one box. The
+  emitted IR was already linear (emission is memoised per key), only the Rust-side tree was not. The fix: a `Signal`'s
+  operands are shared (`Rc<Signal>`); `resolve_edge` resolves each (source node, outlet) once
+  (`SendRecvPlan::resolved`) and hands every consumer that value; `cos_expansion` builds each node once;
+  `FmaPlan::apply` rewrites a shared operand once (a memo by address over all the roots); the walks over a tree
+  (`Signal::find`, `unit_reads`, `ctl_leaves`, `holds_tabrecv`) go through `Signal::visit_once`, which visits a node
+  once. Measured (release, every mode, a 4 GB address-space cap): 16 chained `cos~` compile in 0.04-0.2 s at 60 MB peak
+  (the base aborted at the cap with 4), 64 stacked `+~` diamonds in 45 ms at 52 MB (the base took 10 s and 2.7 GB with
+  24); the IR of every irdiff row is unchanged in the three modes; `lower/resolve/sharing_tests.rs` counts the distinct
+  nodes of the trees.
+- **The next blocker** (the no-seed copy, both pd modes alike; its compile takes 9.9 s at 105 MB peak, most of it in
+  the control layer's `build_queue` (`queue_libs::expand_queue`, run for `ControlPlan`'s `tabw_queue_plan` and
+  `check_pd_table_lists`), not in the signal tree): a refusal, `*~` (object 41 of `pd ddly1` in `pd chorus2`,
+  `qtfm1.pd:4350`) "has no scalar arg and no signal on inlet 1: `*~` (node 106954798) is deleted by hvcc with its
+  connections (its k is 0 and nothing is connected to its right inlet): the effect on node 106954778 inlet 0 (*~) is not
+  modelled". The right inlet's signal reaches a `*~` with no argument and nothing on its right inlet; hvcc deletes such
+  a box with its connections, and `InletOrder::dropped` (`lower/plans.rs`), which carries that rule, is built in every
+  mode, so the pd modes refuse it too, where Pd's `*~` reads its unconnected right inlet as zeros and outputs 0.
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
