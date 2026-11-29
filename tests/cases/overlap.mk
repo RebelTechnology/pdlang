@@ -22,8 +22,8 @@ pov_deadosc_1-libpd pov_deadosc_1-pdlang: golden/libpd/pov_deadosc_1.out
 pov_deadosc_nest-libpd pov_deadosc_nest-pdlang: golden/libpd/pov_deadosc_nest.out
 	exact $@ $^
 
-# pdlang mode runs the reblocked rfft~ / rifft~ in binary32 (`fft-float`): an SNR bar, measured 135.2 dB (1024) and
-# 133.9 dB (4096); libpd mode is exact.
+# pdlang mode runs the reblocked rfft~ / rifft~ in binary32 (`fft-float`): an SNR bar, measured 135.1 dB (1024) and
+# 133.7 dB (4096); libpd mode is exact.
 pov_blurlite_1024-libpd: golden/libpd/pov_blurlite_1024.out
 	exact $@ $^
 
