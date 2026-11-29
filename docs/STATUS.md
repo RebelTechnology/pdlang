@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 324
+Last updated: cycle 325
 
 ## Legend
 
@@ -516,6 +516,11 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabreceive~` in a `block~ N` canvas or a plain sub-patch over a `tabwrite~`-written table: the first min(points, N) as at the tick's start | PASS |
 | `tabreceive~` over a table a control `tabwrite` / `array set` writes, at the root or in a `block~ N O` canvas: min(points, N) current points | PASS |
 | `tabreceive~` and its readers over a table `loadbang -> [const V( -> [s NAME]` fills at load: every point V from the first tick | PASS |
+| `const [g]` sent to a table something reads (libpd / pdlang): every point g (0 with none) at message time, queue and loadbang routes | PASS |
+| `const` into a table a control `tabwrite` or one `tabsend~` (with a control `tabread`) writes: one more writer of its cells, in message order | PASS |
+| A `[$0] -> [; $1-NAME ...(` message box whose `[$0]` only bangs reach (libpd / pdlang): its `$1-NAME` is `<$0>-NAME` | PASS |
+| Another garray method (`normalize`, `sinesum`, `resize`, `read`, ...) sent to a table something reads (libpd / pdlang) | refused |
+| `const` with a run-time or symbol argument, or into a table two `tabsend~` / a `tabwrite~` / a `soundfiler` write (libpd / pdlang) | refused |
 | An `#X array` only load-time `resize N` sends (`s NAME`) reach (libpd / pdlang): N points from the first tick, the first saved ones kept | PASS |
 | `tabwrite~` in a patch with a block unit (a `block~ N` canvas, FFT): staged per tick, committed after the units; readers run first | PASS |
 | `tabreceive~` (libpd / pdlang): a second writer or a run-time resize, two names, no such table, a message into it, a `tabwrite~` sorted first | refused |
@@ -525,7 +530,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabsend~` / `tabreceive~` in plain sub-patches of a `block~ N` canvas, beside a transform: members of its region, in Pd's DSP order | PASS |
 | `tabsend~` (libpd / pdlang): two names, no such table, a second writer, a reader but `tabreceive~` / `tabread`, a message in, a root sub-patch | refused |
 | A control `tabread` of a table one `tabsend~` writes (root or `block~ N O`): the min(N, points) points the canvas's last run stored | PASS |
-| A control `tabread` of a `tabsend~` table (libpd / pdlang): two `tabsend~`, another writer or a message to it, `tabread4` / `array` readers | refused |
+| A control `tabread` of a `tabsend~` table (libpd / pdlang): two `tabsend~`, another writer or a non-`const` message, `tabread4` / `array` readers | refused |
 | `tabsend~` in a `block~ N` region read outside it (measured orders: DESIGN-block-unit) | refused |
 | A `block~ N` canvas with no `outlet~` whose `tabsend~` tables nothing names elsewhere: no effect, dropped; control boxes no source can fire | PASS |
 | A `block~ N` canvas with no `outlet~` over a table read elsewhere, or a message into it from a live source (`loadbang`, a named receive) | refused |

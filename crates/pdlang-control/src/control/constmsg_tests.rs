@@ -287,3 +287,31 @@ fn dollar0_box_realises_its_receiver() {
     let h = patch(&pd("\\; \\$1-ts const 0", "loadbang"), CompatMode::Hvcc);
     assert!(sends(&h).is_empty());
 }
+
+/// A run-time `const` whose table is not queue cells is refused: one built by a box other than a `[const ...(` message
+/// box (a `[r cc] -> [s tl]` relay of a `; cc const 0.5`), and one into a table a `tabsend~` writes and only a
+/// `tabreceive~` reads.
+#[test]
+fn a_run_time_const_into_a_table_without_cells_is_refused() {
+    let listed = "#N canvas 0 0 450 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro 10;\n#X msg 10 70 3;\n\
+                  #X obj 10 100 tabread tl;\n#X obj 10 130 print rd;\n#X obj 200 40 metro 35;\n\
+                  #X msg 200 70 \\; cc const 0.5;\n#X obj 200 100 r cc;\n#X obj 200 130 s tl;\n\
+                  #X obj 300 10 table tl 8;\n\
+                  #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n\
+                  #X connect 0 0 5 0;\n#X connect 5 0 6 0;\n#X connect 7 0 8 0;\n";
+    let recv = "#N canvas 0 0 450 300 10;\n#X obj 10 10 osc~ 100;\n#X obj 10 40 tabsend~ ts;\n\
+                #X obj 10 70 table ts 128;\n#X obj 10 100 tabreceive~ ts;\n#X obj 10 130 dac~;\n\
+                #X obj 100 10 loadbang;\n#X obj 100 40 metro 35;\n#X msg 100 70 \\; ts const 0.25;\n\
+                #X connect 0 0 1 0;\n#X connect 3 0 4 0;\n#X connect 5 0 6 0;\n#X connect 6 0 7 0;\n";
+    for m in PD_MODES {
+        assert!(pd_const_tables(&patch(listed, m)).is_empty(), "{m:?}");
+        let e = refusal(listed, m);
+        assert!(e.contains(PD_TABCONST_RUNTIME_WHY), "{m:?}: {e}");
+        // No control reader: the table is no queue cells, and the lowering's `tabsend~` check refuses the send
+        // ("`s` sends a message to it").
+        let p = patch(recv, m);
+        assert_eq!(pd_const_tables(&p), vec!["ts".to_string()], "{m:?}");
+        assert!(!pd_mtab_init(&p).unwrap().contains_key("ts"), "{m:?}");
+        assert!(pd_sendtab_init(&p).unwrap().is_empty(), "{m:?}");
+    }
+}

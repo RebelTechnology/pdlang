@@ -5604,11 +5604,9 @@ impl<'a> QSim<'a> {
             )?;
             return Ok(true);
         }
-        if !mtab && self.init_gen {
-            // A load-time `const` (cycle 122's fold, as a list's): the table's contents from the first tick.
-            if self.tab_idx.contains_key(nm) {
-                return Err(cerr(n, PD_TABLIST_READ_REFUSAL));
-            }
+        if !mtab && self.init_gen && !self.tab_idx.contains_key(nm) {
+            // A load-time `const` before any read (cycle 122's fold, as a list's): the table's contents from the first
+            // tick. After a read at load the fold would change what that read saw: refused below with a run-time one.
             if let Some(t) = self.tab_defs.get_mut(nm) {
                 t.iter_mut().for_each(|p| *p = g);
             }
