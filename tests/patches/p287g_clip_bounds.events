@@ -1,0 +1,7 @@
+0 float lo 0.1
+0 float hi 0.8
+10240 float lo 0.6
+20480 float hi 0.9
+30720 float lo 0.3
+30720 float hi 0.4
+40960 float hi 1.0

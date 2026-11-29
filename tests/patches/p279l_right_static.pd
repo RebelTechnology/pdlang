@@ -1,0 +1,18 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 list prepend 1;
+#X obj 20 50 print OUT;
+#X obj 20 80 dac~;
+#X obj 20 110 loadbang;
+#X obj 20 140 t b b;
+#X msg 20 170 7 8;
+#X msg 20 200 3 4;
+#X obj 20 230 sig~ 0.5;
+#X obj 20 260 *~ 0.3;
+#X connect 3 0 4 0;
+#X connect 4 1 5 0;
+#X connect 4 0 6 0;
+#X connect 5 0 0 1;
+#X connect 6 0 0 0;
+#X connect 0 0 1 0;
+#X connect 7 0 8 0;
+#X connect 8 0 2 0;
