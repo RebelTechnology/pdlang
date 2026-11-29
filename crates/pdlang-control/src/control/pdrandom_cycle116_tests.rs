@@ -187,8 +187,8 @@ fn queue_draws_follow_pd() {
     assert_eq!(got, model(pd_random_init_state(0), &fs));
 }
 
-/// A run-time `seed` value is refused on the queue (QUEUE_VALUE_REFUSAL); a constant one is a SetBits of Pd's
-/// unsigned conversion.
+/// A constant `seed` value is a SetBits of Pd's unsigned conversion; a run-time one is a `PdSeed` on the random's
+/// state cell.
 #[test]
 fn queue_seed_values() {
     let k =
@@ -206,7 +206,97 @@ fn queue_seed_values() {
              #X obj 0 0 random 9;\n#X obj 0 0 print R;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
              #X connect 2 0 3 0;\n#X connect 3 0 2 1;\n#X connect 2 0 4 0;\n#X connect 4 0 5 0;\n\
              #X connect 5 0 6 0;\n";
-    let e = build_queue(&pp(l, CompatMode::Libpd, None)).unwrap_err();
+    for m in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let q = build_queue(&pp(l, m, None)).unwrap();
+        assert_eq!(q.rand_cells.len(), 1);
+        let c = q.rand_cells[0];
+        let seeds: Vec<&QStmt> = q
+            .targets
+            .iter()
+            .flat_map(|t| t.body.iter())
+            .filter(|s| matches!(s, QStmt::PdSeed { .. }))
+            .collect();
+        assert!(!seeds.is_empty(), "{:?}", m);
+        for s in seeds {
+            assert!(
+                matches!(s, QStmt::PdSeed { cell, f: QV::L(_) } if *cell == c),
+                "{:?}",
+                s
+            );
+        }
+    }
+}
+
+/// Replace the run-time value of every `PdSeed` in `body` (If arms included) by the constant `v`.
+fn set_seed_value(body: &mut [QStmt], v: f32) {
+    for s in body {
+        match s {
+            QStmt::PdSeed { f, .. } => *f = QV::K(v),
+            QStmt::If(_, a, b) => {
+                set_seed_value(a, v);
+                set_seed_value(b, v);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The queue interpreter's `PdSeed` conversion is Pd's (`pd_random_seed_of`) on the edge values: each tick reseeds
+/// with `v` and then draws once, so every print is the first draw from `pd_random_seed_of(v)`.
+#[test]
+fn queue_seed_conversion() {
+    let body = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 t b b;\n#X obj 0 0 f;\n\
+                #X obj 0 0 + 7;\n#X msg 0 0 seed \\$1;\n#X obj 0 0 random 1000000;\n#X obj 0 0 print R;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 1 3 0;\n#X connect 3 0 4 0;\n\
+                #X connect 4 0 3 1;\n#X connect 3 0 5 0;\n#X connect 5 0 6 0;\n#X connect 2 0 6 0;\n\
+                #X connect 6 0 7 0;\n";
+    let two63 = 9_223_372_036_854_775_808.0f32;
+    let vals = [
+        f32::NAN,
+        0.0,
+        -0.0,
+        -1.0,
+        0.5,
+        4_294_967_296.0,
+        two63,
+        -two63,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        -3.75,
+        123_456_789.0,
+    ];
+    let base = build_queue(&pp(body, CompatMode::Libpd, None)).unwrap();
+    for v in vals {
+        let mut q = base.clone();
+        for t in q.targets.iter_mut() {
+            set_seed_value(&mut t.body, v);
+            if let Some(sb) = t.sbody.as_mut() {
+                set_seed_value(sb, v);
+            }
+        }
+        for p in q.procs.iter_mut() {
+            set_seed_value(&mut p.body, v);
+        }
+        let pr = q.run(48000.0, 48 * 4);
+        assert!(pr.len() >= 3, "{}: {:?}", v, pr);
+        let want = pd_random_step(pd_random_seed_of(v), 1_000_000.0).1;
+        for (_, _, a) in &pr {
+            match a[0] {
+                TVal::F(x) => assert_eq!(x, want, "seed {}", v),
+                _ => panic!("{}: {:?}", v, a),
+            }
+        }
+    }
+}
+
+/// A symbol stored by a value object (`[symbol]`'s right inlet) keeps the queue's value refusal in hvcc mode: the
+/// run-time `seed` does not lift it.
+#[test]
+fn queue_value_symbol_still_refused() {
+    let body = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 t b b;\n#X msg 0 0 symbol foo;\n\
+                #X obj 0 0 symbol;\n#X obj 0 0 print V;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                #X connect 2 1 3 0;\n#X connect 3 0 4 1;\n#X connect 2 0 4 0;\n#X connect 4 0 5 0;\n";
+    let e = build_queue(&pp(body, CompatMode::Hvcc, None)).unwrap_err();
     assert!(e.contains(QUEUE_VALUE_REFUSAL), "{}", e);
 }
 
