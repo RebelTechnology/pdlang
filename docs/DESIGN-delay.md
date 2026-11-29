@@ -220,7 +220,7 @@ when DSP starts. The perform routine reads `delsamps` once per block, `c_phase -
 message (in Pd's scheduler, before the tick's DSP) takes effect for the whole next 64-sample tick. A list is its first
 float (`m_obj.c` `obj_list`: `delread~` has no other inlet), `float f` / `list f` are the float, and a bang posts "no
 method for 'bang'" and changes nothing. Measured against libpd (the p297 / p298 rows of
-`harness/testdata/delreadtime-cycle286/`, gated in `vanobj-pd`, inf dB and line-exact in both pd modes): delay 0 with the
+`tests/cases/vanobj.mk`, inf dB and line-exact in both pd modes): delay 0 with the
 writer and with the reader sorted first, a negative delay, one past the line, the half-sample rounding (a counter walking
 48 + k / 4 samples), a reader in an abstraction, two readers of one line, a 1 ms metro (the last float of a tick wins),
 a 1000 ms line, an `env~` of the reader.
@@ -480,7 +480,7 @@ and a cut tick records it first, `tabw_early_readers`), and a `tabreceive~` take
 tick late (`tabsend_runs_first`). Both orders come from Pd's one sort, so where a signal path couples them (a delay read
 into the `tabwrite~`, a table reader into the `delwrite~`) the data dependence orders them in the sample as Pd does,
 and where none does neither can change a value the other reads within the tick. Measured: the p335 rows of
-`harness/testdata/delreadtime-cycle286` (a writer with no path, each coupling in both creation orders of the delay pair,
+`tests/cases/vanobj.mk` (a writer with no path, each coupling in both creation orders of the delay pair,
 both couplings in one sub-patch, across two sub-patches, a `tabsend~` / `tabreceive~` pair) are inf and line-exact vs
 libpd in both pd modes; `lower/delay/tabwrite_order_tests.rs` renders the coupled shapes as their flattened copies. A
 `tabsend~` inside a plain sub-patch keeps the control layer's refusal (`check_sig_subpatch`); a writer and a delay line
@@ -540,7 +540,7 @@ as `tabosc4~`'s scalar `sig~` is; counted as a Pd object created last, it sorted
 (the reader first where Pd runs the writer first).
 
 Measured (`harness/plibpd.py` via `ci/gate.sh plibpd`, both pd modes; the loop's
-`.10km/evidence/cycle312-worker3-uj0mxqfy/plibpd/`): the p349 rows of `harness/testdata/delreadtime-cycle286` are inf and
+`.10km/evidence/cycle312-worker3-uj0mxqfy/plibpd/`): the p349 rows (now `tests/cases/vanobj.mk`) are inf and
 line-exact vs libpd in both modes (before: the reader-first loops 22.84-35.94 dB, the `delread~` loop a compiler panic,
 p349l 7.30 dB; the writer-first loops and p349m inf); the OWL library row TralfamadorianDelay (four lines, each closed
 through `send~ FB-xx` / `receive~ FB-xx`) rises from -2.61 dB to 165.38 dB in both modes, not inf: from frame 5250 the
@@ -552,9 +552,9 @@ comparisons of `hpsig-cycle97` hp97k_lop_vd_host (a host-fed `lop~ 20 -> vd~` cr
 that row rising from 64.58 dB vs libpd to inf (libpd mode) and 164.19 dB (pdlang mode, `vd-float` on its gliding delay).
 
 **Measured** (release build; the loop's `.10km/evidence/cycle288-worker1-eewurg7l/`):
-- probes `harness/testdata/delreadtime-cycle286/probes/` p304 (10 rows, refusals 1-3 and 5) and p305 (9 rows, box
+- probes p304 (rows of `tests/cases/vanobj.mk`; 10 rows, refusals 1-3 and 5) and p305 (9 rows, box
   outlet ranks: writer on outlet 0 / 1, ties in x, nested boxes, three outlets, five boxes of three, a control outlet,
-  three throws of one catch): `ci/gate.sh vanobj-pd` PASS, every row inf dB and line-exact vs libpd in both pd modes.
+  three throws of one catch): the vanilla-object leg PASS, every row inf dB and line-exact vs libpd in both pd modes.
   Every row was refused in both pd modes before this change (p304 with the hvcc texts above, p305 with "pdlang does not
   know their order", "too many orders" or the catch~'s undecided read); the p304 rows stay refused in hvcc mode.
 - `fmpd-gate` PASS in both pd modes, FascinationMachineIV@1s 146.53 dB -> inf; `plibpd-gate` PASS, 0 fell.

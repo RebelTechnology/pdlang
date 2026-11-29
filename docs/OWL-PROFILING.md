@@ -1125,7 +1125,7 @@ not the ctx / block / buffer overlap: with live receives the control queue runs 
 code reads and writes the ctx), and in pd mode a `block~` region's 64-word ring in the ctx is indexed at run time, so
 it may alias every other ctx cell. An experiment giving that ring a scope of its own (opt + llc on the IR) takes the
 pdlang-mode loop's stores from 17 to 8, but the loads rise from 58 to 79 (register spills) and the instructions from 383
-to 386: no static gain on the M7. The renders and traces of tabsig-pd, vanobj-pd, plibpd-gate and fmpd-gate are byte
+to 386: no static gain on the M7. The renders and traces of the table and vanilla-object rows, plibpd-gate and fmpd-gate are byte
 for byte the base's. A CPU % needs the operator's pedal run (D7).
 
 ## 16. max~ / min~ in the pd modes on the Cortex-M4 (static, pdlang `9f4b25a5` -> this change, `-mcpu=cortex-m4`)
@@ -1405,7 +1405,7 @@ code (`pdvdguard_tests::pd_ref_n`) with a host message into the delay time at sa
 first, 1 ms and 10 ms lines swept through both clamps and across many ticks, on the root canvas and in `block~ 32` and
 `block~ 16` canvases, at host blocks of 64, 37 and 1 samples; a mutant that restarts `fn` at each block-loop run
 fails 3 of its 4 tests and no earlier one. Every earlier `vd~` test passes. `bash ci/gate.sh plibpd-gate`: 0 rows
-moved in both pd modes; `fmpd-gate`: 0 moved in both; `vanobj-pd`, `blockunit-pd`, `pdref-gate` and `tests` pass.
+moved in both pd modes; `fmpd-gate`: 0 moved in both; the vanilla-object leg, `blockunit-pd`, `pdref-gate` and `tests` pass.
 hvcc mode's IR is identical on the irdiff's default rows (`differing=0`); libpd and pdlang mode differ on the same 33
 rows (131 comparisons each), every one holding a `vd~` or `delread4~` (29 in the row's file, the 4 FascinationMachine
 patches through an abstraction: `harness/irdiff_mode.sh --tag --sel 'vd~|delread4~'`).

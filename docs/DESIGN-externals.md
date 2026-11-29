@@ -744,7 +744,7 @@ device. The `bob~` SER of 1.6 is host `cc` against host `cc`, not against libpd.
 Sizes are the spike's estimate in tool calls (none measured). Each task: one topic, at most five Definition-of-Done items, the
 Pd rule or source it implements, the files it owns (`plan_files_check.sh`: every file named as existing exists, every file named
 "new" does not; the `unit_class(` callers and the nine `QStmt` files are the `git grep` lists of 2.5 and 2.6). Every task runs
-`python3 harness/check_layers.py` and `gate worker`; a codegen task also `tests`, `vanobj-pd`, `blockunit-pd`, `plibpd-gate`
+`python3 harness/check_layers.py` and `gate worker`; a codegen task also `tests`, `blockunit-pd`, `plibpd-gate`
 and an irdiff of the default rows in all three modes, **0 differing rows** (a patch without an external emits today's IR).
 
 **DE1 (~130): the shim, the generator, the five descriptors, the vendored sources.** Tooling only: no compiler file.

@@ -461,8 +461,8 @@ plibpd, fmpd, plib and fm legs keep their baselines) and, where named, by a rele
   reader change (three lines, `lops[s].ym_ptr` -> `lops[s].pts_ptr.unwrap_or(lops[s].ym_ptr)`) ships as
   `eval.rs-nonowned.patch` (eval.rs was not in the task's owned files).
 - **B3. Run-time tables out of the queue block.** `QueuePlan::mtabs` cells become table blocks (`mtab_buf`, the
-  queue's `StoreAt` / `CellAt` through the hot word). Check: the vanobj-pd and tabsig-pd legs keep inf dB and their
-  traces; B2's placement test on a run-time-table probe.
+  queue's `StoreAt` / `CellAt` through the hot word). Check: the vanilla-object and table rows of `tests` keep inf dB
+  and their traces; B2's placement test on a run-time-table probe.
   **Done.** In the ctx ABI each run-time table (`QueuePlan::mtabs`: a table a control `tabwrite` / `array set`
   writes) of `BLOCK_MIN_WORDS` (256) points or more leaves the queue block's `cells` region for a block of its own,
   the slot `mtab_<name>` (`QLayout::mt`, `StateAlloc::alloc_block_in`, lower/queue_init.rs and lower/rt.rs). Its
@@ -485,8 +485,8 @@ plibpd, fmpd, plib and fm legs keep their baselines) and, where named, by a rele
   `lower/rt/layout_tests.rs` `rt_table_points_are_their_own_block` (the 1024-point table plus an 8-point table
   whose cells follow it, written by `tabwrite`, read by `tabread~`, a control `tabread4` and `array sum`: the large
   table is its own block, the small one stays in `q_state`, and the ctx module renders the render module's output
-  bit for bit); both fail on the parent commit, where the table's 4096 bytes are inside `q_state`. The tabsig-pd and
-  vanobj-pd legs pass (their run-time-table probes with 259 to 1024 points among them), and plibpd moves 0 rows in
+  bit for bit); both fail on the parent commit, where the table's 4096 bytes are inside `q_state`. The table and
+  vanilla-object rows pass (their run-time-table probes with 259 to 1024 points among them), and plibpd moves 0 rows in
   both pd modes. Release `irdiff_mode.sh` vs 0ee6cb52, default rows (1752 rows, 7046 comparisons per mode): hvcc 0
   differing (no run-time table in hvcc mode); libpd and pdlang 18 differing each, `drv` / `ctx` / `arm` of exactly
   the 6 rows with a run-time table of 256 points or more (`p159g_long`, `p160g_big`, `p161a_float`,

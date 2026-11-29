@@ -364,7 +364,7 @@ BT5b12), libpd / pdlang mode; hvcc mode unchanged. `pd hann-window` is created a
 Hann `tabwrite~` before the region and the region's two `tabreceive~` copy the tick's writes. The early writer (its input
 and stores segment 0 of the cut tick, committed before the units of level 0 run) now takes `tabreceive~` readers, in the
 root and in a region, and a patch with block units; readers on both sides of the writer keep the order refusal. Rows
-`p323a` .. `p323l` (`harness/testdata/regionctl-cycle295/probes`): inf dB, line-exact in both pd modes; `p323m` .. `p323t`
+`p323a` .. `p323l` (`tests/cases/vanobj.mk`): inf dB, line-exact in both pd modes; `p323m` .. `p323t`
 (`fftprobes/`, I05L's windows around `rfft~ -> rifft~` at eight block sizes): `blockunit-pd` baselines. I05L (unedited,
 `-fembed-files`) renders at 128.85 dB (libpd) and 117.27 dB (pdlang) vs libpd: its `squelch` comes from the load-time
 `[; squelch-set 10(` through the root number box, so the unedited copy is audible. I06L's corpus copy is silent on both
@@ -381,8 +381,8 @@ load-time `set 2048 4` with no warning (`unit/loadfix.rs`, which asks `pdlang_co
 rule, whether a GUI's receive is a host source). Under `--host-receive-all`, or with `--host-receive=window-size`, the
 `block~` keeps its message and its refusal text (the queue's `tabwrite~` coupling). `lrshift~` inside a region runs Pd's
 kernel (`extra/lrshift~/lrshift~.c`) over the canvas's block length as an emitted unit (`unit/lrshift.rs`); at the root
-it stays the shim-run external. Rows `p331a` .. `p331r` (`harness/testdata/regionctl-cycle295/probes`, vanobj-pd: the
-fold at `256 1`, `1024 4`, `2048 4` under the default rule, plibpd's `<row>.default-receive` marker; `lrshift~` 1, -1, 0,
+it stays the shim-run external. Rows `p331a` .. `p331r` (`tests/cases/vanobj.mk`: the
+fold at `256 1`, `1024 4`, `2048 4` under the default rule, as the suite builds every patch without host events; `lrshift~` 1, -1, 0,
 N, -N - 5 at `256 1`, `512 2`, `1024 4`): inf dB and line-exact in both pd modes. `p331s` .. `p331z` (`fftprobes/`, I07L's
 lock shape: each part of `rfft~`'s spectrum plus its `lrshift~ 1` and `lrshift~ -1` into `rifft~`, eight block sizes):
 libpd 293.8 dB .. inf, pdlang 133.4-137.2 dB (`fft-float`), held in `blockunit-pd`'s baselines. The base refuses all 26.
