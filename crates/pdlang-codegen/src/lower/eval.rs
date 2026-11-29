@@ -1132,7 +1132,11 @@ pub(super) fn eval_node<'ctx>(
             };
             // A table `array size` resizes at run time is read at its current length (its length cell).
             let len = tabsig::mtab_len(builder, qrt, t);
-            tabsig::tabosc_sample(
+            // A fixed-length table's object in a tabosc tick-run loop leaves the tick's start and end to the run's.
+            let np = tabsig::tabosc_npoints(t.data.len()).filter(|_| {
+                len.is_none() && pd_tick_run(cache) && cache.contains_key(&PD_TABOSC_RUN_KEY)
+            });
+            let y = tabsig::tabosc_sample(
                 module,
                 builder,
                 f32t,
@@ -1142,7 +1146,12 @@ pub(super) fn eval_node<'ctx>(
                 fv,
                 buf,
                 len,
-            )
+                np.is_some(),
+            );
+            if let Some(np) = np {
+                cache.insert(pd_tick_run_tabosc_key(*slot), f32t.const_float(np as f64));
+            }
+            y
         }
         Signal::TabPlay(_, slot, t) => {
             // Cycle 149 (w1-tabplay, D5 step 2b): Pd's tabplay~ (eval/tabsig.rs `tabplay_sample`); its queue command
@@ -1613,6 +1622,33 @@ pub(super) fn pd_tick_run_osc(key: usize) -> Option<usize> {
         .contains(&key)
         .then(|| PD_TICK_RUN_KEY - (1 << 32) - 1 - key)
 }
+
+/// The memo key a pd-mode `tabosc4~` of [`PD_TICK_RUN_KEY`]'s loop records its slot under when it steps in tick runs
+/// ([`PD_TABOSC_RUN_KEY`]), so the run's start computes its `dphase` and the run's end keeps its tick index and, at a
+/// tick's end, renormalises its phase (`tabsig::tabosc_run_start`, `tabosc_run_end`). The value is the table's
+/// accepted point count (`tabsig::tabosc_npoints`) as a float constant. The 2^32 keys below the osc slots'.
+pub(super) fn pd_tick_run_tabosc_key(slot: usize) -> usize {
+    PD_TICK_RUN_KEY - (2 << 32) - 1 - slot
+}
+
+/// The slot and point count of a [`pd_tick_run_tabosc_key`] entry, if it is one.
+pub(super) fn pd_tick_run_tabosc(key: usize, v: FloatValue<'_>) -> Option<(usize, u32)> {
+    (PD_TICK_RUN_KEY - (3 << 32)..PD_TICK_RUN_KEY - (2 << 32))
+        .contains(&key)
+        .then(|| {
+            let np = v
+                .get_constant()
+                .expect("a tabosc tick-run entry holds its point count")
+                .0;
+            (PD_TICK_RUN_KEY - (2 << 32) - 1 - key, np as u32)
+        })
+}
+
+/// The memo key whose presence (beside [`PD_TICK_RUN_KEY`], which a switched canvas removes) lets a pd-mode
+/// `tabosc4~` of a fixed-length table step in tick runs: set by `abi::emit_block_loop` when the run's start sees
+/// every message that reaches the object before the run's first sample (a block loop, whose header delivers them,
+/// or a loop with no run-time queue). Just below the tabosc slots' keys.
+pub(super) const PD_TABOSC_RUN_KEY: usize = PD_TICK_RUN_KEY - (3 << 32) - 1;
 
 /// Does an `osc~` slot step in a tick run ([`PD_TICK_RUN_KEY`]), leaving its block count and rounding to the run's
 /// end? Only an exact pd slot (a pd module, whose `osc~` slots all hold [`kernels::PD_OSC_WORDS`] words, and not a

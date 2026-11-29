@@ -1449,3 +1449,50 @@ ci/container.sh run python3 <dir>/bench_vd.py --bin <release pdlang> --log <log>
 
 The device cycles are the operator's to measure (D16): `plc_vd`, `plc_delread4`, `plc_vdpin` and the library rows
 with `vd~` (section 18's list) are where a device figure would show it.
+
+## 21. The pd modes' `tabosc4~`: the tick start and end at the tick-run's (static, pdlang `321ccf92` -> this change)
+
+Pd's `tabosc4_tilde_perform` (`d_osc.c`) computes `dphase = fnpoints * x_phase + UNITBIT32` in double at a tick's
+start and renormalises `x_phase` from `dphase` after its last sample. The pd modes' kernel (`eval/tabsig.rs`
+`tabosc_sample`) did both in every sample: it loaded the slot's tick index and `x_phase`, computed the tick start's
+`dphase` and the tick end's `x_phase` and chose them with three `select`s, and on the Cortex-M4 the tick start's two
+double operations and the tick end's three were soft-double calls each sample. Now a `tabosc4~` on the root canvas
+over a fixed-length table joins the tick runs (section 17's mechanism; `abi.rs` `emit_block_loop`,
+`eval::PD_TABOSC_RUN_KEY`), and turns them on by itself: the run that starts a tick computes `dphase` from `x_phase`
+(`tabsig::tabosc_run_start`; in a block loop after the phase a message left, `tabosc_apply`), each sample steps
+`dphase` alone, and the run's end stores the run's place in the tick as the tick index and, after a tick's last
+sample, renormalises `x_phase` (`tabosc_run_end`). Both precisions; the binary32 kernel (`-fprecision=single`) moves
+the same way. A cut tick (a patch with a block unit), a table `array size` resizes (its length is a queue cell, read
+per sample) and a loop with a run-time queue but no block loop (its messages arrive inside a run) keep the per-sample
+tick test (a `tabosc4~` in a `switch~` canvas is refused).
+
+What stays per sample: the phase step (`in * fnpoints * x_conv`, widened, added to `dphase`), the index and fraction
+from `dphase`'s bits, and the 4-point interpolation, whose last terms Pd computes in double (`(1 - frac) *
+0.1666667f` and the two products and sums after it, widened from and rounded back to float): on the M4 these are the
+15 soft-double calls a sample that are left.
+
+The output is unchanged: Pd's bit for bit (`lower/abi/tabosctick_tests.rs`: both pd modes, both precisions, both
+loops, host calls of 1 to 768 frames, phase messages at a tick start and, in pdlang mode, inside one, beside a `lop~`
+and alone, a resized table, a cut tick); the same output tests pass on the old kernel.
+
+The per-sample loop census, before -> after (`harness/loop_census.py`, section 14.1; IR / asm instructions per
+sample; the device-flag specs, `-fmath=host -fprecision=single`, in brackets):
+
+| Probe | CPU | hvcc (+ device flags) | libpd (+ device flags) | pdlang (+ device flags) |
+|---|---|---|---|---|
+| `plc_tabosc4` | M4 | 41.5/48.5 -> the same | 76/132 -> 59/97 (69.5/76 -> 55/50) | 76/132 -> 59/97 (69.5/76 -> 55/50) |
+| `plc_tabosc4` | M7 | 41.5/47.5 -> the same | 69.5/56 -> 59/40 (69.5/68.5 -> 55/45) | 69.5/56 -> 59/40 (69.5/68.5 -> 55/45) |
+
+In both pd modes' default loop the selects go 3 -> 0, the compares 3 -> 1, the tick tests 1 -> 0 and the M4's IT
+blocks 4 -> 0 a sample; under the device flags the selects 5 -> 1, the compares 6.5 -> 3 and the M4's IT blocks 7 ->
+2. The M4's soft-double calls a sample (`calls.tsv`), both pd modes at the default precision: 20 -> 15
+(`__aeabi_dadd` 7 -> 4, `__aeabi_dmul` 5 -> 3; `__aeabi_f2d` 5, `__aeabi_d2f` 2 and `__aeabi_dsub` 1 stay). No other
+probe of the 29 moved, in any spec, on either CPU.
+
+```sh
+ci/container.sh run python3 harness/loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --jobs 8 --mcpu cortex-m4
+python3 harness/loop_census.py --summary $SCRATCH_DIR/lc     # and the same with --mcpu cortex-m7
+```
+
+The device cycles are the operator's to measure (D16): `plc_tabosc4` and the library rows with `tabosc4~` are where
+a device figure would show it.

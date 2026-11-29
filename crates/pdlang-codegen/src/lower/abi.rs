@@ -424,13 +424,25 @@ pub(super) fn emit_block_loop<'ctx>(
     // start, which is the run's place in the tick: the block loop's (`blk.low`, from the clock), else the count of the
     // first filter (`tr.pos`; every filter counts every sample from 0). A cut tick (a patch with a block unit) counts
     // per sample as before. An exact pd `osc~` does Pd's block-end rounding of its phase at the same run ends, its
-    // block count (`kernels::PD_OSC_WORDS` word 3) the run's place as a filter's is.
+    // block count (`kernels::PD_OSC_WORDS` word 3) the run's place as a filter's is. A pd-mode `tabosc4~` of a
+    // fixed-length table does Pd's tick start (its `dphase` from `x_phase`) at the start of a run that starts a tick
+    // and Pd's tick end (`x_phase` renormalised) after a run that ends one, its tick index (`TABOSC_TICK`) the run's
+    // place: only where the run's start sees every message that reaches it before the run's first sample (a block
+    // loop's header delivers them; a loop with a run-time queue and no block loop delivers in each sample, and its
+    // `tabosc4~` keeps the per-sample tick test).
+    let tabo_run = !cut
+        && (blk_b.is_some() || ctl.and_then(|c| c.queue.as_ref()).is_none())
+        && lops.iter().any(|l| l.kind == FilterKind::PdTabOsc);
     let tr_on = !cut
         && (lops.iter().any(|l| super::eval::pd_tick_flush_kind(l.kind))
-            || super::eval::pd_osc_tick_run_on(module, oscs));
+            || super::eval::pd_osc_tick_run_on(module, oscs)
+            || tabo_run);
     // Without a block loop the tick-run header is a block of its own, filled once the body has shown which filters
     // it steps.
     let tr_hdr = (tr_on && blk_b.is_none()).then(|| ctx.append_basic_block(func, "tr.hdr"));
+    // With a block loop, the `tabosc4~`s' run start: a block between the header and the body, filled once the body
+    // has shown which of them step in runs.
+    let tr_start = (tabo_run && blk_b.is_some()).then(|| ctx.append_basic_block(func, "tr.start"));
     // A pd-mode `vd~` / `delread4~` reads `fn = 63 - t`, `t` the sample's index in the tick (`DelayRt::pd_tick`'s
     // cell). Off a cut tick the loop keeps `fn` itself in a slot (a register after mem2reg): `63 - t` of the cell at
     // the call's first sample, stepped down by 1 mod 64 after each sample (as the cell steps up), and written back to
@@ -661,7 +673,9 @@ pub(super) fn emit_block_loop<'ctx>(
         if tr_on {
             run_pos_end = Some((low, jend));
         }
-        builder.build_unconditional_branch(ibody).unwrap();
+        builder
+            .build_unconditional_branch(tr_start.unwrap_or(ibody))
+            .unwrap();
     } else {
         let to = tr_hdr.unwrap_or(ibody);
         builder.build_conditional_branch(i_lt, to, iend).unwrap();
@@ -687,6 +701,9 @@ pub(super) fn emit_block_loop<'ctx>(
     let mut cache: std::collections::HashMap<usize, FloatValue> = std::collections::HashMap::new();
     if tr_on {
         cache.insert(super::eval::PD_TICK_RUN_KEY, f32t.const_zero());
+    }
+    if tabo_run {
+        cache.insert(super::eval::PD_TABOSC_RUN_KEY, f32t.const_zero());
     }
     // Cycle 150 (w1-tabplaydone): per `g.sig_tabpd` entry, the player's phase before this sample's step.
     let mut tabpd_ph0: Vec<IntValue> = Vec::new();
@@ -2141,30 +2158,79 @@ pub(super) fn emit_block_loop<'ctx>(
         .filter_map(|k| super::eval::pd_tick_run_osc(*k))
         .collect();
     tr_oscs.sort_unstable();
+    // The pd-mode `tabosc4~` slots the body stepped in tick runs, by slot, with their tables' point counts.
+    let mut tr_tabos: Vec<(usize, u32)> = cache
+        .iter()
+        .filter_map(|(k, v)| super::eval::pd_tick_run_tabosc(*k, *v))
+        .collect();
+    tr_tabos.sort_unstable();
+    let tabo_tick = |s: usize, nm: &str| {
+        super::eval::tabsig::tabw_word(
+            builder,
+            i32t,
+            lops[s].ym_ptr,
+            i32t.const_int(super::eval::tabsig::TABOSC_TICK as u64, false),
+            nm,
+        )
+    };
+    // Each such `tabosc4~`'s run start, once its place in the tick (`pos`) is known: in a block loop the phase the
+    // header's deliveries left for it first (`tabosc_apply`; a sample of the run then finds no pending phase).
+    let tabo_starts = |pos: IntValue<'ctx>| {
+        if tr_tabos.is_empty() {
+            return;
+        }
+        let at0 = builder
+            .build_int_compare(IntPredicate::EQ, pos, i32t.const_zero(), "tos.at0")
+            .unwrap();
+        for (k, (s, np)) in tr_tabos.iter().enumerate() {
+            if let Some(q) = ctl.and_then(|c| c.queue.as_ref()) {
+                let node = g.tab_ps.iter().find(|(_, sl)| sl == s).map(|(n, _)| *n);
+                let w = node.and_then(|n| q.tabo_words.iter().find(|(m, _)| *m == n));
+                if let Some((_, w)) = w {
+                    let cp = qwc(builder, q.base, *w, &format!("tos{}_ph", k));
+                    super::eval::tabsig::tabosc_apply(
+                        module,
+                        builder,
+                        lops[*s].ym_ptr,
+                        cp,
+                        &format!("tos{}", k),
+                    );
+                }
+            }
+            super::eval::tabsig::tabosc_run_start(builder, i32t, lops[*s].ym_ptr, *np, at0);
+        }
+    };
+    if let (Some(ts), Some(low)) = (tr_start, blk_low) {
+        builder.position_at_end(ts);
+        tabo_starts(low);
+        builder.build_unconditional_branch(ibody).unwrap();
+    }
     if let Some(th) = tr_hdr {
-        // No block loop: the run ends at the tick's end (the first filter's count, else the first osc~'s, says where
-        // the run starts in it) or at the call's end, whichever comes first.
+        // No block loop: the run ends at the tick's end (the first filter's count, else the first osc~'s, else the
+        // first tabosc4~'s, says where the run starts in it) or at the call's end, whichever comes first.
         builder.position_at_end(th);
-        let first_count = match (tr_slots.first(), tr_oscs.first()) {
-            (Some(&s0), _) => Some(
+        let first_count = match (tr_slots.first(), tr_oscs.first(), tr_tabos.first()) {
+            (Some(&s0), _, _) => Some(
                 super::eval::pd_tick_flush_cells(builder, i32t, &lops[s0])
                     .expect("a tick-run slot is a pd filter with a block-end flush")
                     .0,
             ),
-            (None, Some(&o0)) => Some(super::pd_osc_word(
+            (None, Some(&o0), _) => Some(super::pd_osc_word(
                 builder,
                 i32t,
                 oscs[o0].phase_ptr,
                 3,
                 "tr.oscnp",
             )),
-            (None, None) => None,
+            (None, None, Some(&(t0, _))) => Some(tabo_tick(t0, "tr.tabonp")),
+            (None, None, None) => None,
         };
         if let Some(np) = first_count {
             let pos = builder
                 .build_load(i32t, np, "tr.pos")
                 .unwrap()
                 .into_int_value();
+            tabo_starts(pos);
             let rem = builder
                 .build_int_sub(i32t.const_int(PD_BLOCK, false), pos, "tr.rem")
                 .unwrap();
@@ -2180,7 +2246,7 @@ pub(super) fn emit_block_loop<'ctx>(
         }
         builder.build_unconditional_branch(ibody).unwrap();
     }
-    if tr_slots.is_empty() && tr_oscs.is_empty() {
+    if tr_slots.is_empty() && tr_oscs.is_empty() && tr_tabos.is_empty() {
         run_pos_end = None;
     }
 
@@ -2257,7 +2323,8 @@ pub(super) fn emit_block_loop<'ctx>(
     }
     if let (Some(bend), Some((pos, jend))) = (run_end, run_pos_end) {
         emit_tick_run_end(
-            ctx, builder, func, lops, &tr_slots, oscs, &tr_oscs, pos, i_hdr, jend, bend, icheck,
+            ctx, builder, func, lops, &tr_slots, oscs, &tr_oscs, &tr_tabos, pos, i_hdr, jend, bend,
+            icheck,
         );
     }
 
@@ -2280,7 +2347,9 @@ pub(super) fn emit_block_loop<'ctx>(
 /// (0 at the tick's end), and when the run ends the tick each of its state words is stored as 0 if `PD_BIGORSMALL`
 /// (m_pd.h:940-945), as Pd's perform routines flush after their block's last sample. Each stepped exact pd `osc~`
 /// (`osc_slots`) keeps its block count the same way and, when the run ends the tick, takes Pd's block-end rounding of
-/// its phase (`kernels::pd_osc_tick_round`). Then on to `next`.
+/// its phase (`kernels::pd_osc_tick_round`). Each stepped pd-mode `tabosc4~` (`tabo_slots`: its slot and its
+/// table's point count) keeps its tick index the same way and, when the run ends the tick, renormalises its phase
+/// (`tabsig::tabosc_run_end`). Then on to `next`.
 #[allow(clippy::too_many_arguments)]
 fn emit_tick_run_end<'ctx>(
     ctx: &'ctx Context,
@@ -2290,6 +2359,7 @@ fn emit_tick_run_end<'ctx>(
     slots: &[usize],
     oscs: &[OscInstance<'ctx>],
     osc_slots: &[usize],
+    tabo_slots: &[(usize, u32)],
     pos: IntValue<'ctx>,
     i_hdr: IntValue<'ctx>,
     jend: IntValue<'ctx>,
@@ -2327,6 +2397,16 @@ fn emit_tick_run_end<'ctx>(
         let np = super::pd_osc_word(builder, i32t, oscs[*s].phase_ptr, 3, "tr.oscnp");
         builder.build_store(np, n2).unwrap();
     }
+    for (s, _) in tabo_slots {
+        let tp = super::eval::tabsig::tabw_word(
+            builder,
+            i32t,
+            lops[*s].ym_ptr,
+            i32t.const_int(super::eval::tabsig::TABOSC_TICK as u64, false),
+            "tr.tabonp",
+        );
+        builder.build_store(tp, n2).unwrap();
+    }
     let bfl = ctx.append_basic_block(func, "tr.flush");
     builder.build_conditional_branch(tend, bfl, next).unwrap();
     builder.position_at_end(bfl);
@@ -2345,6 +2425,9 @@ fn emit_tick_run_end<'ctx>(
     }
     for s in osc_slots {
         super::pd_osc_tick_round(builder, i32t, oscs[*s].phase_ptr);
+    }
+    for (s, np) in tabo_slots {
+        super::eval::tabsig::tabosc_run_end(builder, i32t, lops[*s].ym_ptr, *np);
     }
     builder.build_unconditional_branch(next).unwrap();
 }
@@ -3557,6 +3640,9 @@ mod tickrun_tests;
 
 #[cfg(test)]
 mod osctick_tests;
+
+#[cfg(test)]
+mod tabosctick_tests;
 
 #[cfg(test)]
 mod tabwrun_tests;
