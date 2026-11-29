@@ -21,7 +21,7 @@
 //! values from point 0, the rest 0 and any surplus dropped (`garray_list`); a `table NAME SIZE` is `(int)SIZE` zeros (100
 //! when < 1 or absent, x_array.c `table_donew`). A value atom is read as Pd's binbuf does (decimal -> double -> float).
 
-use super::super::{Builder, FilterKind, FloatValue, Module, PointerValue, QueueRt, Signal};
+use super::super::{Builder, FilterKind, FloatValue, MemoKey, Module, PointerValue, QueueRt, Signal};
 use inkwell::module::Linkage;
 use inkwell::values::{FunctionValue, IntValue};
 use pdlang_front::pdparse::{self, Arg, NodeKind, Patch};
@@ -1925,7 +1925,7 @@ pub(in crate::lower) fn tabsig_read_sel<'ctx>(
     onset: Option<FloatValue<'ctx>>,
     buf: Option<PointerValue<'ctx>>,
     qrt: Option<&QueueRt<'ctx>>,
-    node: usize,
+    node: MemoKey,
 ) -> FloatValue<'ctx> {
     use inkwell::FloatPredicate as F;
     // A table `array size` resizes at run time is read at its current length.
@@ -1938,7 +1938,7 @@ pub(in crate::lower) fn tabsig_read_sel<'ctx>(
     let (_, w) = q
         .tabo_words
         .iter()
-        .find(|(n, _)| *n == node)
+        .find(|(n, _)| MemoKey::node(*n) == node)
         .expect("a re-targeted reader has a selector cell");
     let sp = super::super::queue_init::qwc(builder, q.base, *w, "tabsel_p");
     let sel = builder
@@ -4334,7 +4334,7 @@ pub(in crate::lower) fn tabplay_signal(
     let npts = data.len();
     Ok((
         Signal::TabPlay(
-            n.index,
+            MemoKey::node(n.index),
             slot,
             Box::new(TabSig {
                 interp: false,
@@ -4423,8 +4423,8 @@ pub(in crate::lower) fn tabplay_sample<'ctx>(
 
 /// The memo key under which the per-sample body seeds the sample's index in Pd's 64-sample tick (an f32 holding 0..63;
 /// abi.rs `emit_block_loop`, from the tick cell `bgm_blk_rings` allocates for a patch with a `tabreceive~`), read by
-/// [`tabrecv_sample`]. A region no other key uses (`zero_inlet_key` is MAX/2048, `sigexpr_out_key` MAX/16384).
-pub(in crate::lower) const TABRECV_TICK_KEY: usize = usize::MAX / 131072;
+/// [`tabrecv_sample`].
+pub(in crate::lower) const TABRECV_TICK_KEY: MemoKey = MemoKey::TabrecvTick;
 
 /// Pd's `block_set` arguments (d_ugen.c) of a `block~` / `switch~` box that leave the block length at the parent's
 /// 64: block size 0 or 64, overlap 0 or 1, up-sampling 0 or 1 (a non-positive one is 1), offset 0.
@@ -4806,11 +4806,6 @@ pub(in crate::lower) fn tabsend_runs_first(
     }
 }
 
-/// The memo key under which the sample start seeds the point a `tabsend~` that runs after the `tabreceive~` `recv` stored
-/// one tick ago ([`TabFeed::Ring`](crate::lower::signal::TabFeed)); a region no other key uses (below [`TABRECV_TICK_KEY`]).
-pub(in crate::lower) fn tabrecv_ring_key(recv: usize) -> usize {
-    usize::MAX / 262144 + recv
-}
 
 /// A pd-mode `tabsend~`'s table: `Ok(Some(points))` for the patch table it writes (as Pd loads it, which a ring seeds with
 /// its first `min(points, 64)`), `Ok(None)` for a box with no argument (Pd's empty array name: it writes nothing and posts

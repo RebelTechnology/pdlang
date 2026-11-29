@@ -33,6 +33,7 @@ pub(in crate::lower) mod region;
 
 use super::abi::{emit_block_loop, OutBufs, SampleGraph, SegRole};
 use super::eval::TabW;
+use super::memo::*;
 use super::{
     entry_alloca, Builder, Context, CtlRt, DelayRt, FilterInstance, FunctionValue, IntPredicate,
     IntValue, Module, OscInstance, Patch, PointerValue, Signal, StateAlloc, CTX_SLOT_BYTES,
@@ -156,11 +157,6 @@ pub(in crate::lower) fn as_known_class(patch: &Patch) -> Patch {
     p
 }
 
-/// The memo key of output `port` of the unit at `node`: a region of its own, apart from the other synthetic keys.
-pub(in crate::lower) fn unit_out_key(node: usize, port: usize) -> usize {
-    usize::MAX / 3 - 16 * node - port
-}
-
 /// A leaf the first segment's sample start seeds into the memo (its value is not computed from a tree).
 fn is_seeded_leaf(s: &Signal) -> bool {
     matches!(
@@ -200,9 +196,9 @@ pub(in crate::lower) struct SegPlan {
     /// The nodes this segment evaluates (or finds seeded) that a later segment reads: `(signal, tap)`.
     pub(in crate::lower) tap_stores: Vec<(Signal, usize)>,
     /// The memo keys this segment seeds from a tap at the sample start: `(key, tap)`.
-    pub(in crate::lower) tap_seeds: Vec<(usize, usize)>,
+    pub(in crate::lower) tap_seeds: Vec<(MemoKey, usize)>,
     /// The unit outputs this segment reads: `(memo key, flat output buffer)`.
-    pub(in crate::lower) unit_seeds: Vec<(usize, usize)>,
+    pub(in crate::lower) unit_seeds: Vec<(MemoKey, usize)>,
     /// The units that run after this segment (their level is its index).
     pub(in crate::lower) calls: Vec<usize>,
     /// The `vd~` boxes this segment evaluates: `(node, index of its Signal::VdRead)`, in node order.
@@ -226,15 +222,15 @@ pub(in crate::lower) struct UnitPlan {
 struct Walk {
     segs: Vec<SegPlan>,
     /// Per memo key: the segment that evaluates it (0 for a seeded leaf) and its signal.
-    evaluated: HashMap<usize, (usize, Signal)>,
-    taps: HashMap<usize, usize>,
+    evaluated: HashMap<MemoKey, (usize, Signal)>,
+    taps: HashMap<MemoKey, usize>,
     /// The flat output buffer of each unit output key.
-    outs: HashMap<usize, usize>,
-    visited: HashSet<usize>,
+    outs: HashMap<MemoKey, usize>,
+    visited: HashSet<MemoKey>,
 }
 
 impl Walk {
-    fn tap_use(&mut self, key: usize, seg: usize) {
+    fn tap_use(&mut self, key: MemoKey, seg: usize) {
         let ti = match self.taps.get(&key) {
             Some(t) => *t,
             None => {
@@ -250,7 +246,7 @@ impl Walk {
 
     /// Visit the tree `sig` as a root of segment `seg`.
     fn visit(&mut self, sig: &Signal, seg: usize) {
-        let key = sig.node_index();
+        let key = sig.memo_key();
         if let Signal::UnitOut(..) = sig {
             if self.visited.insert(key) {
                 if let Some(o) = self.outs.get(&key) {
@@ -643,10 +639,10 @@ pub(in crate::lower) fn early_vds(
                 ),
             };
             // Reached through no unit input of this segment: segment 0's early table writer whose input holds it.
-            let via_unit = seg.feeds.iter().any(|(_, f)| f.find(node).is_some());
+            let via_unit = seg.feeds.iter().any(|(_, f)| f.find(node_key(node)).is_some());
             let writer = writers
                 .iter()
-                .find(|(_, i)| s == 0 && !via_unit && i.find(node).is_some());
+                .find(|(_, i)| s == 0 && !via_unit && i.find(node_key(node)).is_some());
             if let Some((w, _)) = writer {
                 let wname = patch.node(*w).map_or("tabwrite~", |b| b.name.as_str());
                 // A cut tick with no unit (an early writer alone) has its readers in the last segment.
@@ -767,7 +763,7 @@ fn segment(
     }
     for (e, sig) in w.evaluated.values() {
         if let Signal::VdRead(node, k, _) = sig {
-            w.segs[*e].vds.push((*node, *k));
+            w.segs[*e].vds.push((node.expect_node(), *k));
         }
     }
     for s in w.segs.iter_mut() {

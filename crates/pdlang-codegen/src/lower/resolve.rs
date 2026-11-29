@@ -5,8 +5,9 @@ use super::{
     adc_channels, adc_out_key, arg_f32, biquad_args, bp_args_mode, catch_elem_key, cfilt_out1_key,
     clip_inner_key, cos_expansion, cyclone_binop, cyclone_unop, fanin_add_key, hip_inner_key,
     is_cyclone_bitnot, is_cyclone_trig2, log2_family_checks, osc_signal_driven, q_lop_driven,
-    q_phase_driven, q_vcf_driven, resolve_binop_right, unop_abs_key, unop_inlet_check,
-    vcf_inner_key, wrap_inner_key, zero_inlet_key, BinRight, FilterKind, LogClass, Patch,
+    hv_tab_key, node_key, pd_coef_key, pd_slop_key, q_phase_driven, q_vcf_driven,
+    resolve_binop_right, unop_abs_key, unop_inlet_check, vcf_inner_key, wrap_inner_key,
+    zero_inlet_key, BinRight, FilterKind, LogClass, Patch,
     PhasorMode, ReadKind, SendRecvPlan, Signal, UnOp, IDENT_REST_INLET,
 };
 use super::{pdparse, sigexpr, tabsig};
@@ -36,14 +37,6 @@ pub(super) fn resolve_tabsend_input(
     } else {
         Ok(Signal::Sig(zero_inlet_key(sender.index), 0.0))
     }
-}
-
-/// Cycle 123 (w2-pdrpole): the memo key of the `Signal::Sig` that carries a libpd / pdlang-mode `rpole~` /
-/// `rzero~` / `rzero_rev~` creation arg into its unconnected coefficient inlet. `usize::MAX / 4096` downward,
-/// below `zero_inlet_key`'s region (`usize::MAX / 2048`), the lowest other synthetic key range. Also the scalars of
-/// a libpd / pdlang-mode `cpole~` / `czero~` / `czero_rev~`'s unconnected inlets (`inlet` < 4).
-fn pd_coef_key(node: usize, inlet: usize) -> usize {
-    usize::MAX / 4096 - 4 * node - inlet
 }
 
 /// Resolve the `Signal` feeding `(dst_node, dst_inlet)` by walking the parsed
@@ -186,7 +179,7 @@ fn fold_fanin(
                 .node(dst_node)
                 .is_some_and(|n| super::unit::unit_class(patch, &n.name).is_some());
             if is_unit {
-                return Ok(Signal::Sig(dst_node, 0.0));
+                return Ok(Signal::Sig(node_key(dst_node), 0.0));
             }
             if !patch
                 .edges
@@ -321,7 +314,7 @@ fn resolve_ident_split(
         srp,
     )?;
     Ok(Signal::Add(
-        src.index,
+        node_key(src.index),
         Rc::new(c0),
         BinRight::Signal(Rc::new(rest)),
     ))
@@ -429,7 +422,7 @@ fn resolve_edge_class(
                     src.index, edge.src_outlet
                 ));
             }
-            Ok(Signal::Ctl(src.index))
+            Ok(Signal::Ctl(node_key(src.index)))
         }
         "osc~" | "phasor~" | "line~" => resolve_source(
             patch,
@@ -751,7 +744,7 @@ fn resolve_osc(
                 oscs_order.len() - 1
             }
         };
-        return Ok(Signal::OscSig(src.index, idx, Rc::new(input)));
+        return Ok(Signal::OscSig(node_key(src.index), idx, Rc::new(input)));
     }
     let idx = match oscs_order.iter().position(|(ni, _)| *ni == src.index) {
         Some(i) => i,
@@ -763,9 +756,9 @@ fn resolve_osc(
     if msg_driven {
         // Pre-seeded each sample after the due control events, from the
         // slot's phase and a mutable increment cell (emit_block_loop).
-        return Ok(Signal::Ctl(src.index));
+        return Ok(Signal::Ctl(node_key(src.index)));
     }
-    Ok(Signal::Osc(src.index, idx))
+    Ok(Signal::Osc(node_key(src.index), idx))
 }
 
 /// `phasor~` (`resolve_source`'s arm).
@@ -809,7 +802,7 @@ fn resolve_phasor(
         if !oscs_order.iter().any(|(ni, _)| *ni == src.index) {
             oscs_order.push((src.index, arg_f32(freq) as f64));
         }
-        return Ok(Signal::Ctl(src.index));
+        return Ok(Signal::Ctl(node_key(src.index)));
     }
     if let Some(mode) = mode {
         if let Some(e) = patch.edges.iter().find(|e| {
@@ -849,7 +842,7 @@ fn resolve_phasor(
                     srp,
                 )?;
                 let idx = intern(oscs_order, 0.0);
-                Ok(Signal::PhasorSig(src.index, idx, Rc::new(input)))
+                Ok(Signal::PhasorSig(node_key(src.index), idx, Rc::new(input)))
             }
             PhasorMode::Control => {
                 // `__phasor_k~f` with message-driven frequency / phase: the
@@ -862,7 +855,7 @@ fn resolve_phasor(
                     })?,
                 };
                 intern(oscs_order, arg_f32(freq) as f64);
-                Ok(Signal::Ctl(src.index))
+                Ok(Signal::Ctl(node_key(src.index)))
             }
         };
     }
@@ -900,7 +893,7 @@ fn resolve_phasor(
             oscs_order.len() - 1
         }
     };
-    Ok(Signal::Phasor(src.index, idx))
+    Ok(Signal::Phasor(node_key(src.index), idx))
 }
 
 /// `line~` (`resolve_source`'s arm).
@@ -922,7 +915,7 @@ fn resolve_line(
             src.index, edge.src_outlet
         ));
     }
-    Ok(Signal::Ctl(src.index))
+    Ok(Signal::Ctl(node_key(src.index)))
 }
 
 /// `adc~` (`resolve_source`'s arm, taken only when `srp.adc_ok`).
@@ -1026,10 +1019,10 @@ fn resolve_sig(patch: &Patch, src: &pdparse::Node, srp: &SendRecvPlan) -> Result
         ));
     }
     if msg_driven {
-        return Ok(Signal::Ctl(src.index));
+        return Ok(Signal::Ctl(node_key(src.index)));
     }
     let k = arg_f32(src.args.first().and_then(|a| a.as_num()).unwrap_or(0.0));
-    Ok(Signal::Sig(src.index, k))
+    Ok(Signal::Sig(node_key(src.index), k))
 }
 
 /// `noise~` (`resolve_source`'s arm).
@@ -1069,7 +1062,7 @@ fn resolve_noise(
             noises_order.len() - 1
         }
     };
-    Ok(Signal::Noise(src.index, slot))
+    Ok(Signal::Noise(node_key(src.index), slot))
 }
 
 /// The vanilla signal binops: `*~`, `+~`, `-~`, `/~`, `max~`, `min~` and `pow~` (`resolve_edge`'s arms).
@@ -1097,7 +1090,7 @@ fn resolve_binop(
             // signal on inlet 1 (the two-signal form).
             let right =
                 resolve_binop_right(patch, src, "*~", oscs_order, lops_order, noises_order, srp)?;
-            Ok(Signal::Mul(src.index, Rc::new(left), right))
+            Ok(Signal::Mul(node_key(src.index), Rc::new(left), right))
         }
         "+~" => {
             // `+~` is the sibling of `*~`: identical two-signal / signal×scalar
@@ -1114,7 +1107,7 @@ fn resolve_binop(
             )?;
             let right =
                 resolve_binop_right(patch, src, "+~", oscs_order, lops_order, noises_order, srp)?;
-            Ok(Signal::Add(src.index, Rc::new(left), right))
+            Ok(Signal::Add(node_key(src.index), Rc::new(left), right))
         }
         "-~" => {
             // `-~` is the NON-COMMUTATIVE sibling: same operand shape as `*~`/`+~`
@@ -1133,7 +1126,7 @@ fn resolve_binop(
             )?;
             let right =
                 resolve_binop_right(patch, src, "-~", oscs_order, lops_order, noises_order, srp)?;
-            Ok(Signal::Sub(src.index, Rc::new(left), right))
+            Ok(Signal::Sub(node_key(src.index), Rc::new(left), right))
         }
         "/~" => {
             // `/~` is the NON-COMMUTATIVE sibling: same operand shape. Lowered to
@@ -1152,7 +1145,7 @@ fn resolve_binop(
             )?;
             let right =
                 resolve_binop_right(patch, src, "/~", oscs_order, lops_order, noises_order, srp)?;
-            Ok(Signal::Div(src.index, Rc::new(left), right))
+            Ok(Signal::Div(node_key(src.index), Rc::new(left), right))
         }
         "max~" => {
             // `max~` is a comparison-min/max binop — the SAME operand shape as
@@ -1179,9 +1172,9 @@ fn resolve_binop(
             )?;
             // The pd modes: libpd's own compare-and-select (`Signal::PdMax`), not hvcc's `fmaxf`.
             if patch.compat.follows_pd() {
-                return Ok(Signal::PdMax(src.index, Rc::new(left), right));
+                return Ok(Signal::PdMax(node_key(src.index), Rc::new(left), right));
             }
-            Ok(Signal::Max(src.index, Rc::new(left), right))
+            Ok(Signal::Max(node_key(src.index), Rc::new(left), right))
         }
         "min~" => {
             // `min~` is the sibling comparison-min/max binop. Same operand shape;
@@ -1206,9 +1199,9 @@ fn resolve_binop(
                 srp,
             )?;
             if patch.compat.follows_pd() {
-                return Ok(Signal::PdMin(src.index, Rc::new(left), right));
+                return Ok(Signal::PdMin(node_key(src.index), Rc::new(left), right));
             }
-            Ok(Signal::Min(src.index, Rc::new(left), right))
+            Ok(Signal::Min(node_key(src.index), Rc::new(left), right))
         }
         "pow~" => {
             // The same PdBinopObject as the other vanilla binops, so the same operand shape (left inlet 0 the base, a signal;
@@ -1236,9 +1229,9 @@ fn resolve_binop(
             )?;
             // libpd / pdlang mode computes Pd's guarded `pow~` (`Signal::PdPow`); hvcc mode keeps hvcc's unguarded `powf`.
             if patch.compat.follows_pd() {
-                Ok(Signal::PdPow(src.index, Rc::new(left), right))
+                Ok(Signal::PdPow(node_key(src.index), Rc::new(left), right))
             } else {
-                Ok(Signal::Pow(src.index, Rc::new(left), right))
+                Ok(Signal::Pow(node_key(src.index), Rc::new(left), right))
             }
         }
         _ => unreachable!("resolve_edge sends only vanilla binop classes to resolve_binop"),
@@ -1391,18 +1384,12 @@ fn resolve_log(
         (BinRight::Signal(_), false) => LogClass::Vector,
         _ => LogClass::Scalar,
     };
-    Ok(Signal::LogBin(src.index, Rc::new(left), right, class))
+    Ok(Signal::LogBin(node_key(src.index), Rc::new(left), right, class))
 }
 
 /// The number of signal inlets of vanilla Pd's `slop~`: the input, then the frequency, the negative limit, the negative
 /// frequency, the positive limit and the positive frequency (`slop_tilde_perform`'s `sp[0]`..`sp[5]`).
 const SLOP_INLETS: usize = 6;
-
-/// The memo key of the `Signal::Sig` that carries the scalar of an unconnected inlet of a libpd / pdlang-mode `slop~`
-/// (`inlet` < [`SLOP_INLETS`]): `usize::MAX / 65536` downward, below every other synthetic key range.
-fn pd_slop_key(node: usize, inlet: usize) -> usize {
-    usize::MAX / 65536 - SLOP_INLETS * node - inlet
-}
 
 /// Pd's initial scalar of inlet `k` of a `slop~`: inlet 0 is the main signal inlet's `x_f` (0); inlet `k >= 1` takes
 /// creation argument `k - 1` through `signalinlet_new(.., atom_getfloatarg(k - 1, ..))`, so a missing or symbol argument
@@ -1581,7 +1568,7 @@ fn resolve_lop_sig(
         }
     };
     Ok(Signal::CFilt(
-        src.index,
+        node_key(src.index),
         src.index,
         slot,
         FilterKind::PdLopSig,
@@ -1646,7 +1633,7 @@ fn resolve_slop(
         }
     };
     Ok(Signal::CFilt(
-        src.index,
+        node_key(src.index),
         src.index,
         slot,
         FilterKind::PdSlop,
@@ -1657,12 +1644,6 @@ fn resolve_slop(
 
 /// The pd-mode table readers: `tabread~`, `tabread4~`, `tabosc4~` and `tabplay~` (`resolve_edge`'s arms; libpd /
 /// pdlang mode only).
-/// Cycle 164 (w1-hvtabread): the memo key of the `j`-th internal op (j < 8) of an hvcc-mode `tabread~` / `tabread4~`
-/// expansion (the last op keeps the reader's own index). `usize::MAX / 32768` downward: below `sigexpr_out_key`'s
-/// MAX/16384, the lowest other synthetic key range.
-fn hv_tab_key(node: usize, j: usize) -> usize {
-    usize::MAX / 32768 - 8 * node - j
-}
 
 /// Cycle 164 (w1-hvtabread, D7 step 3): hvcc's `tabread~` / `tabread4~` (libs/pd/tabread~.pd, tabread4~.pd; quotes
 /// in 35ea9b65:harness/evidence/hvtabread-cycle164/RESULTS.md) over a table nothing writes, `n` = its hvcc length (the
@@ -1741,7 +1722,7 @@ fn resolve_hv_tabread(
         Signal::Max(k(1), Rc::new(lo), BinRight::Scalar(0.0))
     };
     if !interp {
-        return Ok(Signal::TabRead(src.index, Box::new(ts()), Rc::new(c), None));
+        return Ok(Signal::TabRead(node_key(src.index), Box::new(ts()), Rc::new(c), None));
     }
     let f = Signal::Floor(k(2), Rc::new(c.clone()));
     let a = Signal::TabRead(k(3), Box::new(ts()), Rc::new(f.clone()), None);
@@ -1750,7 +1731,7 @@ fn resolve_hv_tabread(
     let d = Signal::Sub(k(6), Rc::new(b1), BinRight::Signal(Rc::new(a.clone())));
     let fr = Signal::Sub(k(7), Rc::new(c), BinRight::Signal(Rc::new(f)));
     Ok(Signal::Fma(
-        src.index,
+        node_key(src.index),
         Rc::new(d),
         BinRight::Signal(Rc::new(fr)),
         BinRight::Signal(Rc::new(a)),
@@ -1834,7 +1815,7 @@ fn resolve_table(
                 None
             };
             Ok(Signal::TabRead(
-                src.index,
+                node_key(src.index),
                 Box::new(tabsig::TabSig {
                     interp,
                     name: match src.args.first() {
@@ -1892,7 +1873,7 @@ fn resolve_table(
             };
             let slot = slot_of(lops_order, src.index, 0.0, FilterKind::PdTabOsc);
             Ok(Signal::TabOsc(
-                src.index,
+                node_key(src.index),
                 slot,
                 Box::new(tabsig::TabSig {
                     interp: true,
@@ -1937,7 +1918,7 @@ fn resolve_table(
             let tslot = writer.map(|(w, disc)| slot_of(lops_order, w, disc, FilterKind::PdTab));
             let slot = slot_of(lops_order, src.index, 0.0, FilterKind::PdTabPlay);
             Ok(Signal::TabPlay(
-                src.index,
+                node_key(src.index),
                 slot,
                 Box::new(tabsig::TabSig {
                     interp: false,
@@ -1963,7 +1944,7 @@ fn resolve_table(
                 .map(|q| q.mtabs.as_slice())
                 .unwrap_or(&[]);
             Ok(match tabsig::pd_tabrecv(patch, src, mtabs)? {
-                None => Signal::Sig(src.index, 0.0),
+                None => Signal::Sig(node_key(src.index), 0.0),
                 // A message-driven `tabwrite~` writes the table after this receiver in Pd's DSP order (`tabw_writer`
                 // checked it), so the receiver copies the table as it stood at the tick's start, which the writer's
                 // staged writes leave until the tick's end: the writer's slot read at the sample's place in the tick,
@@ -1980,7 +1961,7 @@ fn resolve_table(
                         }
                     };
                     Signal::TabRead(
-                        src.index,
+                        node_key(src.index),
                         Box::new(tabsig::TabSig {
                             interp: false,
                             name: match src.args.first() {
@@ -2022,7 +2003,7 @@ fn resolve_table(
                         }
                     };
                     Signal::TabRecv(
-                        src.index,
+                        node_key(src.index),
                         Box::new(tabsig::TabSig {
                             interp: false,
                             name: match src.args.first() {
@@ -2145,7 +2126,7 @@ fn resolve_range(
                 };
                 let l = operand(0, lo)?;
                 let h = operand(1, hi)?;
-                return Ok(Signal::PdClip(src.index, Rc::new(input), l, h));
+                return Ok(Signal::PdClip(node_key(src.index), Rc::new(input), l, h));
             }
             // Inner `min~ $2` gets a SYNTHETIC memo key distinct from the clip~
             // node's own index (which the outer `max~ $1` — the clip~ output —
@@ -2157,7 +2138,7 @@ fn resolve_range(
                 BinRight::Scalar(hi),
             );
             Ok(Signal::Max(
-                src.index,
+                node_key(src.index),
                 Rc::new(inner_min),
                 BinRight::Scalar(lo),
             ))
@@ -2204,7 +2185,7 @@ fn resolve_range(
             )?;
             let floor = Signal::Floor(wrap_inner_key(src.index), Rc::new(input.clone()));
             Ok(Signal::Sub(
-                src.index,
+                node_key(src.index),
                 Rc::new(input),
                 BinRight::Signal(Rc::new(floor)),
             ))
@@ -2298,7 +2279,7 @@ fn resolve_simple_filter(
                     lops_order.len() - 1
                 }
             };
-            Ok(Signal::RPole(src.index, slot, Rc::new(input)))
+            Ok(Signal::RPole(node_key(src.index), slot, Rc::new(input)))
         }
         "hip~" => {
             // `hip~ <f>` is hvcc's fourth COMPOSITE abstraction (cycle 20, D44) and
@@ -2357,7 +2338,7 @@ fn resolve_simple_filter(
                         lops_order.len() - 1
                     }
                 };
-                return Ok(Signal::HipGain(src.index, slot, Rc::new(input)));
+                return Ok(Signal::HipGain(node_key(src.index), slot, Rc::new(input)));
             }
             // One filter slot (RPole ym + Del1 x1) per hip~, first-encounter order,
             // shared with lop~'s slot table (centralised state allocation, R13).
@@ -2370,7 +2351,7 @@ fn resolve_simple_filter(
             };
             let rpole = Signal::RPole(hip_inner_key(src.index, 1), slot, Rc::new(input));
             let rzero = Signal::RZero(hip_inner_key(src.index, 0), slot, Rc::new(rpole));
-            Ok(Signal::HipGain(src.index, slot, Rc::new(rzero)))
+            Ok(Signal::HipGain(node_key(src.index), slot, Rc::new(rzero)))
         }
         "bp~" => {
             // `bp~ <fc> <q>` is hvcc's sixth COMPOSITE abstraction (cycle 22, D46).
@@ -2436,7 +2417,7 @@ fn resolve_simple_filter(
                     lops_order.len() - 1
                 }
             };
-            Ok(Signal::Biquad(src.index, slot, Rc::new(input)))
+            Ok(Signal::Biquad(node_key(src.index), slot, Rc::new(input)))
         }
         _ => unreachable!("resolve_edge sends only lop~ / hip~ / bp~ to resolve_simple_filter"),
     }
@@ -2475,7 +2456,7 @@ fn resolve_math(
                 noises_order,
                 srp,
             )?;
-            Ok(Signal::Unary(src.index, op, Rc::new(input)))
+            Ok(Signal::Unary(node_key(src.index), op, Rc::new(input)))
         }
         "mtof~" | "dbtopow~" | "dbtorms~" => {
             // Cycle 38: hvcc's `libs/pd/<name>.pd` bodies, over primitives
@@ -2515,7 +2496,7 @@ fn resolve_math(
                     "dbtopow~" => UnOp::PdDbtopow,
                     _ => UnOp::PdDbtorms,
                 };
-                return Ok(Signal::Unary(src.index, op, Rc::new(x)));
+                return Ok(Signal::Unary(node_key(src.index), op, Rc::new(x)));
             }
             let k = |j: usize| unop_abs_key(src.index, j);
             let sc = |v: f64| BinRight::Scalar(arg_f32(v) as f64);
@@ -2523,7 +2504,7 @@ fn resolve_math(
                 "mtof~" => {
                     let m = Signal::Mul(k(0), Rc::new(x), sc(0.057762265046662));
                     let e = Signal::Unary(k(1), UnOp::Exp, Rc::new(m));
-                    Signal::Mul(src.index, Rc::new(e), sc(8.175798915643707))
+                    Signal::Mul(node_key(src.index), Rc::new(e), sc(8.175798915643707))
                 }
                 nm => {
                     let c = if nm == "dbtopow~" {
@@ -2533,7 +2514,7 @@ fn resolve_math(
                     };
                     let d = Signal::Sub(k(0), Rc::new(x), sc(100.0));
                     let m = Signal::Mul(k(1), Rc::new(d), sc(c));
-                    Signal::Unary(src.index, UnOp::Exp, Rc::new(m))
+                    Signal::Unary(node_key(src.index), UnOp::Exp, Rc::new(m))
                 }
             })
         }
@@ -2567,7 +2548,7 @@ fn resolve_math(
                     "powtodb~" => UnOp::PdPowtodb,
                     _ => UnOp::PdRmstodb,
                 };
-                return Ok(Signal::Unary(src.index, op, Rc::new(x)));
+                return Ok(Signal::Unary(node_key(src.index), op, Rc::new(x)));
             }
             let k = |j: usize| unop_abs_key(src.index, j);
             let sc = |v: f64| BinRight::Scalar(arg_f32(v) as f64);
@@ -2576,7 +2557,7 @@ fn resolve_math(
                 "ftom~" => {
                     let m = Signal::Mul(k(1), Rc::new(m0), sc(0.122312205855086));
                     let l = Signal::Unary(k(2), UnOp::Log2, Rc::new(m));
-                    Signal::Mul(src.index, Rc::new(l), sc(12.0))
+                    Signal::Mul(node_key(src.index), Rc::new(l), sc(12.0))
                 }
                 nm => {
                     let c = if nm == "powtodb~" {
@@ -2586,7 +2567,7 @@ fn resolve_math(
                     };
                     let l = Signal::Unary(k(1), UnOp::Log2, Rc::new(m0));
                     let f = Signal::Fma(k(2), Rc::new(l), sc(c), sc(100.0));
-                    Signal::Max(src.index, Rc::new(f), sc(0.0))
+                    Signal::Max(node_key(src.index), Rc::new(f), sc(0.0))
                 }
             })
         }
@@ -2649,7 +2630,7 @@ fn resolve_math(
                     lops_order.len() - 1
                 }
             };
-            Ok(Signal::Samphold(src.index, slot, Rc::new(x), Rc::new(c)))
+            Ok(Signal::Samphold(node_key(src.index), slot, Rc::new(x), Rc::new(c)))
         }
         "cos~" => {
             unop_inlet_check(patch, src)?;
@@ -2679,7 +2660,7 @@ fn resolve_math(
                 noises_order,
                 srp,
             )?;
-            Ok(Signal::SqrtPos(src.index, Rc::new(input)))
+            Ok(Signal::SqrtPos(node_key(src.index), Rc::new(input)))
         }
         "rsqrt~" | "q8_rsqrt~" => {
             // B131 (cycle 168). Pd's `sigrsqrt` is ONE class (both creator
@@ -2703,9 +2684,9 @@ fn resolve_math(
             // (the `x>0 ? r : 0` partition = `RSqrtPos`). hvcc mode: `rsqrt~`
             // masked, `q8_rsqrt~` unmasked.
             if patch.compat.follows_pd() || src.name == "rsqrt~" {
-                Ok(Signal::RSqrtPos(src.index, Rc::new(input)))
+                Ok(Signal::RSqrtPos(node_key(src.index), Rc::new(input)))
             } else {
-                Ok(Signal::RSqrtRaw(src.index, Rc::new(input)))
+                Ok(Signal::RSqrtRaw(node_key(src.index), Rc::new(input)))
             }
         }
         _ => unreachable!(
@@ -2845,10 +2826,10 @@ fn resolve_real_filter(
     };
     Ok(match kind {
         FilterKind::RPoleSig | FilterKind::PdRPole => {
-            Signal::RPoleSig(src.index, slot, Rc::new(x), coef)
+            Signal::RPoleSig(node_key(src.index), slot, Rc::new(x), coef)
         }
         _ => Signal::RZeroSig(
-            src.index,
+            node_key(src.index),
             slot,
             Rc::new(x),
             coef,
@@ -2921,7 +2902,7 @@ fn resolve_biquad(
             lops_order.len() - 1
         }
     };
-    Ok(Signal::Biquad(src.index, slot, Rc::new(input)))
+    Ok(Signal::Biquad(node_key(src.index), slot, Rc::new(input)))
 }
 
 /// `cpole~`, `czero~` and `czero_rev~` (`resolve_raw_filter`'s arm).
@@ -3038,7 +3019,7 @@ fn resolve_complex_filter(
         }
     };
     let key = if edge.src_outlet == 0 {
-        src.index
+        node_key(src.index)
     } else {
         cfilt_out1_key(src.index)
     };
@@ -3159,7 +3140,7 @@ fn resolve_vcf(
             }
         };
         let key = if edge.src_outlet == 0 {
-            src.index
+            node_key(src.index)
         } else {
             cfilt_out1_key(src.index)
         };
@@ -3197,7 +3178,7 @@ fn resolve_vcf(
     let coefr = Signal::Mul(k(12), Rc::new(negr.clone()), sig(&c));
     let coefi = Signal::Mul(k(13), Rc::new(negr), sig(&s));
     let key = if edge.src_outlet == 0 {
-        src.index
+        node_key(src.index)
     } else {
         cfilt_out1_key(src.index)
     };
@@ -3249,7 +3230,7 @@ fn resolve_receive_delay(
                 TabFeed::Ring
             };
             return Ok(Signal::TabRecv(
-                src.index,
+                node_key(src.index),
                 Box::new(tabsig::TabSig {
                     interp: false,
                     name: String::new(),
@@ -3291,7 +3272,7 @@ fn resolve_receive_delay(
                         );
                     }
                     Ok(Signal::Add(
-                        src.index,
+                        node_key(src.index),
                         Rc::new(r0),
                         BinRight::Signal(Rc::new(rest)),
                     ))
@@ -3305,14 +3286,14 @@ fn resolve_receive_delay(
                     let b =
                         resolve_signal(patch, *s1, 0, oscs_order, lops_order, noises_order, srp)?;
                     Ok(Signal::Add(
-                        src.index,
+                        node_key(src.index),
                         Rc::new(a),
                         BinRight::Signal(Rc::new(b)),
                     ))
                 }
-                Some(ReadKind::Delayed(s)) => Ok(Signal::VarRead(src.index, srp.var_slot(*s))),
+                Some(ReadKind::Delayed(s)) => Ok(Signal::VarRead(node_key(src.index), srp.var_slot(*s))),
                 // Cycle 125 (pd modes): the writer's previous block, pre-seeded at the sample start like `Delayed`.
-                Some(ReadKind::Block(s)) => Ok(Signal::VarRead(src.index, srp.block_slot(*s))),
+                Some(ReadKind::Block(s)) => Ok(Signal::VarRead(node_key(src.index), srp.block_slot(*s))),
                 Some(ReadKind::PdSum(elems)) => {
                     // Pd's catch~ buffer: the left fold of the throws in the order they add into it.
                     let mut vals: Vec<Signal> = Vec::new();
@@ -3328,7 +3309,7 @@ fn resolve_receive_delay(
                     let mut acc = it.next().expect("PdSum has >= 2 elements");
                     for (j, v) in it.enumerate() {
                         let key = if j + 2 == n {
-                            src.index
+                            node_key(src.index)
                         } else {
                             catch_elem_key(src.index, 2 * (j + 1) + 1)
                         };
@@ -3337,7 +3318,7 @@ fn resolve_receive_delay(
                     Ok(acc)
                 }
                 // Cycle 132 (pd modes): a duplicate name's unbound catch~, or an r~ bound to an s~ with no input.
-                Some(ReadKind::Zero) => Ok(Signal::Sig(src.index, 0.0)),
+                Some(ReadKind::Zero) => Ok(Signal::Sig(node_key(src.index), 0.0)),
                 Some(ReadKind::Error(msg)) => Err(msg.clone()),
                 None => Err(format!(
                     "{} (node {}) was not planned (internal error)",
@@ -3354,7 +3335,7 @@ fn resolve_receive_delay(
                     src.index
                 )
             })?;
-            Ok(Signal::DelRead(src.index, k))
+            Ok(Signal::DelRead(node_key(src.index), k))
         }
         "vd~" | "delread4~" => {
             // Variable delay (cycle 33): validated by `DelayPlan::build` (one
@@ -3382,7 +3363,7 @@ fn resolve_receive_delay(
             } else {
                 Signal::Sig(zero_inlet_key(src.index), 0.0)
             };
-            Ok(Signal::VdRead(src.index, k, Rc::new(input)))
+            Ok(Signal::VdRead(node_key(src.index), k, Rc::new(input)))
         }
         _ => unreachable!(
             "resolve_edge sends only receive and delay-read classes to resolve_receive_delay"
@@ -3458,7 +3439,7 @@ fn resolve_cyclone(
             } else {
                 resolve_binop_right(patch, src, name, oscs_order, lops_order, noises_order, srp)?
             };
-            Ok(Signal::Cmp(src.index, op, Rc::new(left), right))
+            Ok(Signal::Cmp(node_key(src.index), op, Rc::new(left), right))
         }
         name if is_cyclone_bitnot(name) => {
             // Cycle 91 (B78 BF-7 / BF-24 / BF-25, quotes91 BT07 BT08 BT09 BT13-BT16 BT20): bitnot~.pd reads no
@@ -3480,7 +3461,7 @@ fn resolve_cyclone(
             } else {
                 Signal::Sig(zero_inlet_key(src.index), 0.0)
             };
-            Ok(Signal::BitNot(src.index, Rc::new(input)))
+            Ok(Signal::BitNot(node_key(src.index), Rc::new(input)))
         }
         // Cycle 57 (w1-cyclone2): the cyclone transcendental abstractions (quotes [L1]-[L15]):
         // `inlet~ -> pd @hv_obj __<op>~f [-> pd @hv_obj __bitsafe~f] -> outlet~`, `atan2~`,
@@ -3551,9 +3532,9 @@ fn resolve_cyclone(
                     srp,
                 )?;
                 return Ok(if safe {
-                    Signal::Unary(src.index, UnOp::Bitsafe, b(Signal::Unary(k(0), op, b(x))))
+                    Signal::Unary(node_key(src.index), UnOp::Bitsafe, b(Signal::Unary(k(0), op, b(x))))
                 } else {
-                    Signal::Unary(src.index, op, b(x))
+                    Signal::Unary(node_key(src.index), op, b(x))
                 });
             }
             let in0 = resolve_signal(
@@ -3576,7 +3557,7 @@ fn resolve_cyclone(
             )?;
             // Outlet 1 of a two-outlet object is memoised under its own key (as CFilt).
             let key = if edge.src_outlet == 0 {
-                src.index
+                node_key(src.index)
             } else {
                 cfilt_out1_key(src.index)
             };
@@ -3641,7 +3622,7 @@ fn resolve_sig_let(
                 noises_order,
                 srp,
             )?;
-            return Ok(Signal::Gate(src.index, Box::new(spec)));
+            return Ok(Signal::Gate(node_key(src.index), Box::new(spec)));
         }
     }
     // A reblocked canvas (`unit/region.rs`): its `outlet~` is the unit's output port (the unit's inputs and inner trees are
@@ -3671,7 +3652,7 @@ fn resolve_sig_let(
         && n == pdparse::SIG_LET_OUT
         && !patch.edges.iter().any(|e| e.dst_node == src.index)
     {
-        return Ok(Signal::Sig(src.index, 0.0));
+        return Ok(Signal::Sig(node_key(src.index), 0.0));
     }
     resolve_signal(
         patch,

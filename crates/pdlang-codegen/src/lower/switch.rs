@@ -22,6 +22,7 @@
 //! a source that may send one is accepted only into a canvas with no state to advance (and, on the root canvas, only
 //! from the host), see [`bang_safe`].
 
+use super::memo::*;
 use super::{pdparse, resolve};
 use super::{FilterKind, GateSpec, Patch, SendRecvPlan, Signal};
 use pdlang_front::pdparse::{Arg, NodeKind};
@@ -59,11 +60,6 @@ pub(crate) const SWITCH_MSG_REFUSAL: &str =
     "a message into it inside a `switch~` canvas is not built (its kernel runs outside the switch)";
 pub(crate) const SWITCH_BANG_REFUSAL: &str = "a source that can send `bang` into a `switch~` whose canvas holds state (or \
      into a root-canvas `switch~`, unless the host sends it) is not built (Pd runs the canvas once at the bang)";
-
-/// The root-canvas gate keys (one per output channel), below `catch_elem_key`'s range and above the filter keys'.
-pub(super) fn root_gate_key(j: usize) -> usize {
-    usize::MAX / 64 - j
-}
 
 fn canvas_of(i: usize) -> usize {
     i / pdparse::SUB_BASE
@@ -340,7 +336,7 @@ pub(super) fn gate_spec(
                 noises_order,
                 srp,
             )?;
-            exits.push((n.index, s));
+            exits.push((node_key(n.index), s));
         } else if n.name == pdparse::SIG_LET_IN
             && patch
                 .edges

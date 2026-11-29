@@ -1,8 +1,9 @@
 //! The signal send / receive plan (`s~` / `r~` / `throw~` / `catch~`).
 
+use super::memo::*;
 use super::pdparse;
 use super::{
-    catch_elem_key, pd_writer_first, sendrecv_class, sendrecv_ns, DelayPlan, HvGraphs, InletOrder,
+    pd_writer_first, sendrecv_class, sendrecv_ns, DelayPlan, HvGraphs, InletOrder,
     Patch, ReadKind, SendRecvPlan,
 };
 
@@ -709,16 +710,16 @@ impl SendRecvPlan {
         &self,
         var_sends: &[usize],
         blk_sends: &[usize],
-    ) -> Vec<(usize, bool, usize)> {
+    ) -> Vec<(MemoKey, bool, usize)> {
         let mut reads: Vec<(&usize, &ReadKind)> = self.reads.iter().collect();
         reads.sort_by_key(|x| *x.0);
-        let mut out: Vec<(usize, bool, usize)> = Vec::new();
+        let mut out: Vec<(MemoKey, bool, usize)> = Vec::new();
         let slot_of = |sends: &[usize], s: usize| sends.iter().position(|x| *x == s);
         for (r, kind) in reads {
             match kind {
                 ReadKind::Delayed(s) => {
                     if let Some(slot) = slot_of(var_sends, *s) {
-                        out.push((*r, false, slot));
+                        out.push((node_key(*r), false, slot));
                     }
                 }
                 // The delayed per-throw reads of a catch~ sum.
@@ -731,7 +732,7 @@ impl SendRecvPlan {
                 }
                 ReadKind::Block(s) => {
                     if let Some(slot) = slot_of(blk_sends, *s) {
-                        out.push((*r, true, slot));
+                        out.push((node_key(*r), true, slot));
                     }
                 }
                 ReadKind::PdSum(elems) => {
@@ -758,23 +759,27 @@ impl SendRecvPlan {
         trees: impl IntoIterator<Item = &'a super::Signal>,
     ) -> Result<(), String> {
         use std::collections::HashSet;
-        let seeded: HashSet<usize> = self
+        let seeded: HashSet<MemoKey> = self
             .seeded_reads(var_sends, blk_sends)
             .into_iter()
             .map(|(key, _, _)| key)
             .collect();
-        // A `VarRead`'s memo key is its read node or one of that read's element keys (`resolve_receive_delay`).
-        let mut keys: Vec<(usize, usize)> = Vec::new();
+        // A `VarRead`'s memo key is its read node or one of that read's element keys (`resolve_receive_delay`). The
+        // check order: the read nodes' own keys by node, then the element keys by node and element, both descending.
+        let mut nodes: Vec<usize> = Vec::new();
+        let mut elems: Vec<(usize, usize)> = Vec::new();
         for (r, kind) in &self.reads {
             match kind {
-                ReadKind::Delayed(_) | ReadKind::Block(_) => keys.push((*r, *r)),
-                ReadKind::Mix(e) | ReadKind::PdSum(e) => {
-                    keys.extend((0..e.len()).map(|i| (catch_elem_key(*r, 2 * i), *r)))
-                }
+                ReadKind::Delayed(_) | ReadKind::Block(_) => nodes.push(*r),
+                ReadKind::Mix(e) | ReadKind::PdSum(e) => elems.extend((0..e.len()).map(|i| (*r, 2 * i))),
                 _ => {}
             }
         }
-        keys.sort_unstable();
+        nodes.sort_unstable();
+        elems.sort_unstable_by(|a, b| b.cmp(a));
+        let keys: Vec<(MemoKey, usize)> = (nodes.into_iter().map(|r| (node_key(r), r)))
+            .chain(elems.into_iter().map(|(r, j)| (catch_elem_key(r, j), r)))
+            .collect();
         for t in trees {
             for (key, r) in &keys {
                 if let Some(super::Signal::VarRead(_, _)) = t.find(*key) {

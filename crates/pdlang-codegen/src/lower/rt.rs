@@ -3066,7 +3066,7 @@ pub(super) fn build_ctl_rt<'ctx>(
                 }
             }
             for (node, c) in &q.sig_cells {
-                qr.sig_words.push((*node, qr.lay.cw(*c as usize)));
+                qr.sig_words.push((super::node_key(*node), qr.lay.cw(*c as usize)));
             }
             // Cycle 68 (w1-fm4, Rule E): an osc~ / phasor~ whose phase the queue sets: its (value, flag) cells (both 0
             // at init). A pd-mode slot's value is the message's float (the queue's `phase_msg`).
