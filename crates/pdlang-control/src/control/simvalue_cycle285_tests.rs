@@ -1,6 +1,6 @@
 //! The static loadbang schedule models `f` / `float` / `i` / `int` whose output reaches a signal object (a bang, a float,
 //! the right inlet, a creation argument, truncation, a `[f]` / `[+ 1]` counter), in every compat mode, and keeps every other
-//! value class refused with its text. The renders against libpd and hvcc: `tests/patches/p291*` / `p292*` (rows of
+//! value class refused with its text. The renders against libpd and hvcc: `tests/patches/vanobj/p291*` / `p292*` (rows of
 //! `tests/cases/vanobj.mk`; the hvcc rows of `harness/corpus.txt`).
 use super::desugar::SIGNAL_LIFTED_VALUE_CLASSES;
 use super::*;

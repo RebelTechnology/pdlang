@@ -4,7 +4,7 @@
 //! without output, a bang sending the stored list and a list spread over the inlets. A symbol or pointer slot, the
 //! messages where Pd and hvcc differ, a list into a signal object that Pd spreads over its inlets (the pd modes) and a
 //! `del` dispatch stay refused, and the public build keeps the old text for each. The renders against libpd and
-//! hvcc: `tests/patches/p314*` (rows of `tests/cases/vanobj.mk`; the hvcc rows of `harness/corpus.txt`).
+//! hvcc: `tests/patches/vanobj/p314*` (rows of `tests/cases/vanobj.mk`; the hvcc rows of `harness/corpus.txt`).
 use crate::control::*;
 use crate::pdparse::CompatMode;
 

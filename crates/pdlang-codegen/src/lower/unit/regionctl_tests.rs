@@ -347,7 +347,7 @@ fn prints(text: &str, mode: CompatMode, ticks: usize) -> Vec<(u32, String, f32)>
 
 /// A sub-patch `pd <name>` reblocked by `block~ <block>`: `inlet~ -> *~ -> outlet~`, with `bang~ -> [f] x [+ 1]`
 /// printed as `<name>` and into the `*~`'s right inlet (the `p319ab_bang` abstraction of
-/// `tests/patches/`, box for box).
+/// `tests/patches/vanobj/`, box for box).
 fn bang_region(name: &str, block: &str) -> String {
     format!(
         "#N canvas 0 0 450 300 {name} 0;\n#X obj 10 10 inlet~;\n#X obj 10 40 *~;\n#X obj 10 200 outlet~;\n\

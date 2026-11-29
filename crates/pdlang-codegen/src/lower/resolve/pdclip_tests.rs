@@ -3,8 +3,8 @@
 //! `lo` gives `hi`, where hvcc's `min~` / `max~` nest gives `lo`. Constant bounds and bounds set by floats (the
 //! message-driven `sig~` of `expand_clip_controls`), at the root and inside a `block~` region, against a Rust model of
 //! `CLIP_DO`; hvcc mode keeps the nest. The gated rows against libpd are the compliance suite's `p334` rows
-//! (`tests/cases/vanobj.mk`, `tests/patches/p334*`) and, for a NaN and signed zeros, its `p348` rows
-//! (`tests/patches/p348*`).
+//! (`tests/cases/vanobj.mk`, `tests/patches/vanobj/p334*`) and, for a NaN and signed zeros, its `p348` rows
+//! (`tests/patches/vanobj/p348*`).
 
 use crate::lower::pdosc_cycle105_tests::ir;
 use crate::lower::*;

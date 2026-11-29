@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Write the soundfiler patches of the test suite, tests/patches/psf_*.pd (each from a spec through harness/mkprobe.py,
-the spec in a temporary folder) and tests/patches/psf_reread.events. Re-run to regenerate; the patches and the events
+"""Write the soundfiler patches of the test suite, tests/patches/soundfiler/psf_*.pd (each from a spec through harness/mkprobe.py,
+the spec in a temporary folder) and tests/patches/soundfiler/psf_reread.events. Re-run to regenerate; the patches and the events
 file are committed, the rows are tests/cases/soundfiler.mk. The sound files they read come from gen_sounds.py, which
 the suite runs at build time (tests/rules.mk "Sound-file patches").
 

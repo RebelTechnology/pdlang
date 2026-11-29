@@ -3,7 +3,7 @@
 //! state cell each; a `set` of as many floats replaces them with no output, and any later message makes the box output
 //! them. The `add*` methods, a `set` of another shape and a `set` into any other box are refused by name; hvcc mode
 //! keeps its output (the box's own atoms). The renders against libpd are the compliance test suite's p342 rows
-//! (tests/patches/p342*, tests/cases/vanobj.mk).
+//! (tests/patches/vanobj/p342*, tests/cases/vanobj.mk).
 use super::super::*;
 use super::{QUEUE_MSG_EDIT_REFUSAL, QUEUE_MSG_SET_BOX_REFUSAL, QUEUE_MSG_SET_SHAPE_REFUSAL};
 use crate::pdparse::CompatMode;
@@ -12,7 +12,7 @@ const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 const PROBES: &str = concat!(
     concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
-    "/tests/patches"
+    "/tests/patches/vanobj"
 );
 /// harness/plibpd.py's render length (94 blocks of 512 frames): the metro ticks at 0 .. 1000 ms.
 const SAMPLES: u64 = 94 * 512;

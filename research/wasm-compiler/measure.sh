@@ -23,7 +23,7 @@ stats() { # a list of numbers on stdin -> "median=.. min=.. max=.."
   sort -n | awk '{a[NR]=$1} END {m=(NR%2)?a[(NR+1)/2]:(a[NR/2]+a[NR/2+1])/2; printf "median_ms=%.1f min_ms=%.1f max_ms=%.1f", m, a[1], a[NR]}'
 }
 
-for p in tests/patches/p141a_nan.pd research/wasm-compiler/patch100.pd \
+for p in tests/patches/sigexpr/p141a_nan.pd research/wasm-compiler/patch100.pd \
          harness/testdata/fire2-cycle64/test-00-fire.pd harness/testdata/fire1-cycle63/test-01-fire.pd; do
   d=$OUT/$(basename "$(dirname "$p")")
   mkdir -p "$d"

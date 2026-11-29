@@ -117,9 +117,9 @@ fn corpus_paths() -> Vec<std::path::PathBuf> {
 /// (dir, file-name prefix): the `switch~` / `route` patches (with the `p155gabs.pd` abstraction) are the
 /// compliance suite's p155 and p341 rows, the `tabosc4~` patches its p148 rows.
 const CARRIER_DIRS: &[(&str, &str)] = &[
-    ("tests/patches", "p155"),
-    ("tests/patches", "p341"),
-    ("tests/patches", "p148"),
+    ("tests/patches/vanobj", "p155"),
+    ("tests/patches/vanobj", "p341"),
+    ("tests/patches/tabsig", "p148"),
     ("harness/testdata/init-cycle85/ctl", ""),
     ("harness/testdata/binop-cycle92/probes", ""),
     ("harness/testdata/cycbit-cycle91/probes", ""),

@@ -4,7 +4,7 @@
 //! `floatinlet_new`); `[f]` outputs a host list's first float alone, so a host list through it reaches a one-case
 //! `sel` whose right inlet is connected (`pd_defaultlist`, `obj_list`). hvcc mode keeps hvcc's expansions. Each row's
 //! trace is the one vanilla Pd printed for the patch (both pd modes); the patches are the compliance test suite's p332
-//! rows (`tests/patches/p332*`, `tests/cases/vanobj.mk`), their host events `tests/patches/<row>.events`.
+//! rows (`tests/patches/vanobj/p332*`, `tests/cases/vanobj.mk`), their host events `tests/patches/vanobj/<row>.events`.
 use super::super::*;
 use super::*;
 use crate::pdparse::CompatMode;
@@ -13,7 +13,7 @@ const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 const PROBES: &str = concat!(
     concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
-    "/tests/patches"
+    "/tests/patches/vanobj"
 );
 /// The suite's render length in host blocks of 512 frames (tests/host.c `FRAMES`, 48128).
 const HOST_BLOCKS: u32 = 94;
@@ -32,7 +32,7 @@ fn probe(row: &str, mode: CompatMode) -> Patch {
     p
 }
 
-/// A patch's host events (`tests/patches/<row>.events`: `<frame> float NAME v` / `<frame> bang NAME` lines, the
+/// A patch's host events (`tests/patches/vanobj/<row>.events`: `<frame> float NAME v` / `<frame> bang NAME` lines, the
 /// frames at host block starts here), as the queue's host events: each block's sends, then its 512 frames. No file:
 /// the blocks alone.
 fn events(row: &str) -> Vec<HostEvent> {

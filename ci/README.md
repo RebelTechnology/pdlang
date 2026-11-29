@@ -208,7 +208,7 @@ In order, each leg failing the tier:
   `cases/fexpr.mk`, `cases/ctlexpr.mk`, `cases/tabsig.mk`: audio bit-identical to libpd, print traces identical
   with a NaN equal to any NaN, each row below that, e.g. a Pd console post or a libmvec ulp, listed in
   `tests/deviations.tsv`), with `adc~` fed the same deterministic input on both sides (`tests/input.h`) and a
-  patch's host events from its `tests/patches/<patch>.events`. The `tabsig-pd` leg moved there
+  patch's host events from its `tests/patches/<family>/<patch>.events`. The `tabsig-pd` leg moved there
   (`tests/cases/tabsig.mk`, also the 12 `tabplay~` rows hvcc mode runs against libpd), and so did every row of the
   vanilla-object leg: its `value`, `switch~`, `array` subcommand, run-time table, constant `set` / `symbol` re-target and
   symbol-argument `route` rows, prefixes `p154`-`p191` and `p341`, and its run-time symbol value, `text`,

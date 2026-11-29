@@ -1139,7 +1139,7 @@ a NaN), a scalar right operand (the creation argument, or nothing on the inlet) 
 k`; the scalar's). In libpd and pdlang mode `max~` / `min~` now lower to that `fcmp` and `select`
 (`Signal::PdMax` / `PdMin`): Pd's value for a NaN and a signed zero, where `maxnum` gives the non-NaN operand and
 either zero, and no libm call on any target. hvcc mode keeps hvcc's `fmaxf` / `fminf`. The p346 rows
-(`tests/patches/p346*`, `tests/cases/vanobj.mk`) pin the values against libpd.
+(`tests/patches/vanobj/p346*`, `tests/cases/vanobj.mk`) pin the values against libpd.
 
 Call sites in the object of `osc~ 3 -> min~ 0.5 -> max~ -0.5 -> wrap~ -> clip~ -0.3 0.3 -> dac~` (`pdlang -c
 --target=thumbv7em-none-eabihf -mcpu=cortex-m4`, relocations counted):

@@ -288,7 +288,7 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
      comparable to shape B (cycles 229-230).
    - **Shape D — the voice-scan spigot loop** (1 `@hv __if` refusal): the per-voice scan fans a `spigot`-gated message
      loop across the N voices, reported then with the single size-or-loop text on the `spigot`'s `@hv __if` (node
-     8388663). With the causes split, the poly probes that still meet it (`tests/patches/`
+     8388663). With the causes split, the poly probes that still meet it (`tests/patches/vanobj/`
      `p275g_clear.pd`, hvcc mode) read "the run-time control queue's message chain is nested more than 256 boxes deep
      here: a synchronous message loop through `f` (node 5242885), entered 46 times, that the queue cannot bound
      (inside `spigot`, node 4194314)": an unrolled loop, not `MAX_QUEUE_STMTS` (`docs/DESIGN-control-runtime.md`

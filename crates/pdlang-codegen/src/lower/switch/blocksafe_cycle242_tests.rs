@@ -243,8 +243,8 @@ fn the_gated_probes_that_reblock_control_objects_are_not_refused() {
     // `p155gabs.pd` abstraction): none trips the new refusal.
     let root = env!("CARGO_MANIFEST_DIR");
     let mut files = Vec::new();
-    let suite = format!("{}/../../tests/patches", root);
-    for f in std::fs::read_dir(&suite).expect("tests/patches") {
+    let suite = format!("{}/../../tests/patches/vanobj", root);
+    for f in std::fs::read_dir(&suite).expect("tests/patches/vanobj") {
         let f = f.expect("entry").path();
         let name = f.file_name().and_then(|n| n.to_str()).unwrap_or("");
         if name.starts_with("p238") || name.starts_with("p155") || name.starts_with("p341") {

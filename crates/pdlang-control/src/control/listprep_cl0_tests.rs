@@ -121,7 +121,7 @@ fn go(k: usize) -> (&'static str, Option<f32>) {
     )
 }
 
-/// The libpd lines of the seven shapes for each object (`tests/patches/p279{a,b,c,d,j}_*.pd`).
+/// The libpd lines of the seven shapes for each object (`tests/patches/vanobj/p279{a,b,c,d,j}_*.pd`).
 fn expected(obj: &str) -> Vec<&'static str> {
     match obj {
         "list prepend 7" => vec![

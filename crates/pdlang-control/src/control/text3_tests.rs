@@ -2,7 +2,7 @@
 //! each writer's lowering (`text set` / `insert` / `delete`, `text define`'s `clear` / `set` / `addline`) and the
 //! readers over the cells, on the queue's reference machine, the line capacity's drop and its one post, and every
 //! refusal by name. The renders against libpd are the p199 rows of the compliance test suite
-//! (tests/cases/vanobj.mk, the patches in tests/patches).
+//! (tests/cases/vanobj.mk, the patches in tests/patches/vanobj).
 use super::super::super::*;
 use super::*;
 use crate::pdparse::CompatMode;
@@ -18,7 +18,7 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
 
 fn probe(name: &str, mode: CompatMode) -> Patch {
     let path = format!(
-        "{}/../../tests/patches/{}.pd",
+        "{}/../../tests/patches/vanobj/{}.pd",
         env!("CARGO_MANIFEST_DIR"),
         name
     );
