@@ -93,7 +93,7 @@ pedal's remaining 117,000 B allow. A patch whose externals need more heap than t
 is not refused at compile time: `pdlang_ext_set_heap` gives it the whole heap, posts once `pdlang: the patch's externals need <n>
 bytes of heap, the library holds <m>` and counts it in `pdlang_ext_failed()`, and a `choice` that then runs out of heap drops its
 message as in 1.1. The tables of the native and wasm32 libraries and these pools hold the same gated rows: `extsig` and
-`externals-pd` give the same results with the arm values as the defaults of a native build.
+the compliance suite's `tests/cases/externals.mk` rows give the same results with the arm values as the defaults of a native build.
 
 The arm shim formats its posts with its own formatter (`pdshim_vformat`, compiled with `-DPDSHIM_NO_STDIO`) in place of
 `vsnprintf`, so the library references no libc stdio, heap or syscall; native and wasm32 keep `vsnprintf`, whose lines are gated
@@ -312,13 +312,15 @@ admitted set serves all three. The libm the external links (`log`, `sqrt`, `cos`
 
 ### 1.6 The oracle: libpd with the real external, and the leg
 
-**Decision.** The leg is **`externals-pd`**, a `pd_leg_run` leg in `ci/run.sh` with its own
-probe dir and held lists (`pd_leg_check` is its checker), running
-`harness/plibpd.py` over a probe directory in `-fcompat=libpd` and `-fcompat=pdlang`. Bar: every row **>= 90 dB** vs libpd
-(DEL8a's acceptance), not below the dB `harness/baselines/externals-pd-<mode>.txt` holds for it (`inf` held means inf), audible,
+**Decision.** The oracle is libpd running the real external, in `-fcompat=libpd` and `-fcompat=pdlang`; hvcc mode keeps its
+refusal and has no row. The built-in classes' rows (`lrshift~` `p251`, `bob~` `p252`, `choice` `p259`) are the compliance
+suite's `tests/cases/externals.mk`: every row `exact` (bit for bit) with a line-exact trace in both pd modes, against the
+suite's libpd oracle (`tests/oracle/`), the compiled patch linked with the shim and the class's C by `tests/tools/render.sh`.
+A class compiled from a descriptor loaded with `--ext-path` (the leg `extpath`, `loop~`; an externals library's rows,
+`cyclone-ext`) goes through `harness/plibpd.py` (`pd_leg_run` in `ci/run.sh`, `pd_leg_check` its checker). Bar there: every
+row **>= 90 dB** vs libpd (DEL8a's acceptance), not below the dB its held list holds for it (`inf` held means inf), audible,
 with the print trace line-exact except Pd's console posts, which the by-value compare drops as for every object
-(`plibpd.py`'s `is_console` / `value_compare`, D116). At least 8 rows per prefix (the existing leg rule). hvcc mode keeps its
-refusal and has no row.
+(`plibpd.py`'s `is_console` / `value_compare`, D116). At least 8 rows per prefix (the existing leg rule).
 
 How libpd gets the real external: three of the five (`lrshift~`, `bob~`, `choice`) are **already in the image's libpd**
 (`libpd_init` runs their `*_setup`), so their oracle needs nothing. For a cyclone class (`avg~`, `peakamp~`, and every DEL8b
@@ -652,7 +654,7 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   but in neither `externals/descriptors/` nor `externals/build.sh`; its descriptor is
   `harness/testdata/extpath-cycle287/descriptors/loop~.desc`, written by `ext_descgen.py --class 'loop~' --setup
   loop_tilde_setup --src externals/src/pd/loop~.c` (`test_ext_descgen.py` checks it byte for byte). The 12 `p301` rows of
-  the `extpath` sub-leg of `externals-pd` (`ci/run.sh`) render it inf dB vs libpd with a line-exact trace in both pd modes.
+  the leg `extpath` (`ci/run.sh`) render it inf dB vs libpd with a line-exact trace in both pd modes.
 - **Not done.** A message that calls a method of a unit with signal outlets (`loop~`'s `set` and `bang`) is refused as for
   every unit (only a float, the inlet's scalar, is lowered; 2.5): the mixed path treats every outlet of its class as a
   message one, so it does not serve such a class. `dev queue-diag` does not take `--ext-path`.
@@ -661,14 +663,14 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   `PROVENANCE` and `licenses/` (the repo's own files are GPL-3.0-or-later), `manifest.txt` (one row per class: setup, source,
   upstream path, licence, kind, `heap_msg`, creation-argument vectors; and the library's include directories, cross-target
   flags and library name: everything library-specific), `descriptors/` (committed), `tests/signal` and `tests/pd` (the rows of
-  `extsig` and `externals-pd` whose patches create a cyclone class, with their baselines) and a Makefile with no cyclone
+  `extsig`'s and `extpath`'s checks whose patches create a cyclone class, with their baselines) and a Makefile with no cyclone
   logic. Its targets run in this project's image with `PDLANG=<checkout>` and write only under `O=`: `descriptors`
   (`harness/ext_descgen.py --manifest`, the bring-your-own path over a whole manifest: the 65 descriptors equal
   `externals/descriptors/` byte for byte), `check-descriptors`, `check-lets` (`ext_descgen.py --check --manifest`), `lib
   TARGET=native|wasm32|arm` (`externals/build.sh --classes`: the classes alone, linked beside the shim alone, `build.sh
   --shim-only`), `check-provenance` and `check`. This tree pins the repo's git tree in `ci/cyclone.pin` and mounts it
   read-only from `PDLANG_CYCLONE_SRC`; the leg `cyclone-ext` (not in `quick` or `full`, which never read the repo) checks the
-  pin, runs `make check`, its tests through extsig's and externals-pd's checks with `--ext-path=<repo>/descriptors` and the
+  pin, runs `make check`, its tests through extsig's and extpath's checks with `--ext-path=<repo>/descriptors` and the
   repo's C, and links the repo's `tests/lib` patches with its library and the shim alone (`ci/README.md`). The repo also
   holds cyclone's census (`census/ext_census.py`, its `docs/EXTERNALS.md`) and the tests of its classes through the shim.
   Pd's `extra/` classes (`lrshift~`, `bob~`, `loop~`, `choice`) stay here: they are vanilla Pd's and the core's test
@@ -677,7 +679,7 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   `choice`, `lrshift~`; `externals/descriptors/` holds those three and `externals/build.sh` builds them): a cyclone class
   lowers only from a descriptor loaded with `--ext-path` (the pdlang-cyclone repo's `descriptors/`), and a box of one
   without it is an `unknown object class`. The core's tests and legs create no cyclone class: the unit tests use the
-  built-ins, `loop~` and the fixture descriptors (above), and `extsig`, `externals-pd` and `extlib` the built-ins. The
+  built-ins, `loop~` and the fixture descriptors (above), and `extsig`, `extlib` and the compliance suite's `tests/cases/externals.mk` the built-ins. The
   compiler reads no class name of an externals library: a method a descriptor lists is a call (`scale`'s `classic`
   among them, measured against libpd by the repo's `p273a33_scale_classic` row). The class lists of `classes.rs`
   (`PD_LOWERED_EXTERNALS`, `PD_LOWERED_CONTROL_EXTERNALS`, `PD_LOWERED_MIXED_EXTERNALS`) are read by no test, harness
@@ -897,13 +899,13 @@ labelled `pdlang_post` (`ext-post`). `pdlang_init` makes the instances (`unit/ex
 per box; a patch that also holds a signal external is refused by name. A patch with no external emits today's IR. (5) The
 shim gained `pdlang_ext_call_f`, `pdlang_ext_set_heap` and an in-place `resizebytes` (a growth takes the free chunk after the
 block, so `choice`'s 372 templates fit the 16400 bytes it is given; the old copy needed the old block and the new one at
-once, and 126 fitted). Evidence: `p259` holds 15 rows of the leg `externals-pd`, each inf dB vs libpd running the real `choice`
+once, and 126 fitted). Evidence: `p259` holds 15 rows of the compliance suite (`tests/cases/externals.mk`), each exact vs libpd running the real `choice`
 with a line-exact trace in both pd modes: three `add`s (one short list), lists from `[loadbang]` steps, no template, `clear`,
 `print`, `choice 1` and the same list repeated, two boxes, a bang and floats (the default rules), a `[metro]` counter through
 `[t f f f]` / `[pack]` and through a message box, the outlet into two `[print]`s in both connection orders, the same with a
 `[del 12]` and a `[del 30]` chain between them in both orders (Pd's depth-first order), and host floats into the inlet (they
-arrive at host block starts, tick starts, so both modes agree). The heap cap is a by-hand check, not a leg row
-(`harness/testdata/externals-pd/heapcap`, `docs/DESIGN-compat.md` `ext-heap-cap`).
+arrive at host block starts, tick starts, so both modes agree). The heap cap is the row `p259z_heap_cap` there, its
+audio exact and its trace not checked (pdlang posts the drop, Pd has no cap: `docs/DESIGN-compat.md` `ext-heap-cap`).
 
 **DE6 (~110): a mixed external and perform-context emission: `avg~`.** Needs DE5. Owned: `lower/unit/ext.rs`,
 `lower/queue_gen/ext.rs`, `lower/queue_init.rs`, `control/ext_q.rs`, probes, baselines. DoD: (1) `avg~` and a `[metro]` driven
@@ -1357,8 +1359,9 @@ abstraction file `cyclone/<class>.pd` found on `-I` wins: the loader inlines it 
 DE5 (the baselines), any two owners of `docs/DESIGN-compat.md`, `lower.rs`, `control.rs`. **The first DEL8 build task, DE1, shares
 no file with BT3 and may run beside it; nothing that edits `lower/unit.rs` (DE3) starts before BT3 lands.**
 
-**DEL8a's acceptance leg:** `externals-pd` (DE4 for the signal rows; DE5, DE6, DE7 add their classes' rows), bar >= 90 dB vs libpd
-with the real external loaded, per row, in `libpd` and `pdlang` mode, held in `harness/baselines/externals-pd-<mode>.txt`. DEL8a is
+**DEL8a's acceptance:** the rows of the built-in classes vs libpd with the real external loaded (DE4 for the signal rows; DE5,
+DE6, DE7 add their classes' rows), per row, in `libpd` and `pdlang` mode: the compliance suite's `tests/cases/externals.mk`,
+every row exact (above the bar of >= 90 dB); an externals library's rows are `cyclone-ext`'s, >= 90 dB and its held lists. DEL8a is
 met when the five classes have their rows, DE8 has linked the device image and the operator has run it.
 
 ## 6. Escalations (for the Curator)

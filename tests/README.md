@@ -43,8 +43,10 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   A compiled patch that imports `pdlang_host_load` (a load-time read the object does not embed) is linked by
   `tools/render.sh` with the reference host's loader, `examples/host-c/pdlang_soundfile.c`, which reads
   `$PDLANG_FILE_DIR/<name>`, PDLANG_FILE_DIR the copy's folder. `host.c` runs a compiled patch; `oracle/libpd_render.c` renders the goldens.
-  A patch pdlang builds with a hosted C external (`lrshift~` in the `p331` rows) is linked by `tools/render.sh` with the
-  pd shim and the external's own C from `externals/src/`, built with libpd.a's flags when libpd.a has the class. Both
+  A patch pdlang builds with a hosted C external (`lrshift~` in the `p331` rows; Pd's built-in externals `lrshift~`,
+  `bob~` and `choice` are the family `cases/externals.mk`) is linked by `tools/render.sh` with the
+  pd shim and the external's own C from `externals/src/`, built with libpd.a's flags when libpd.a has the class. A C
+  external's post reaches `host.c` as a print labelled `pdlang_post`, written as the console line Pd's trace holds. Both
   render `FRAMES` (48128, about 1 s at 48 kHz) stereo frames and feed an `adc~` the same two input channels,
   `input.h` (4096 deterministic frames, then silence), so a patch reading `adc~` compares exactly.
 - Host events: a patch's optional `patches/<patch>.events` holds one event per line, `<frame> float <receive>
@@ -84,7 +86,7 @@ row's trace line-exact. The check that the rows lose nothing of the leg's code c
     python3 tests/tools/coverage.py covdiff <leg>.lcov <suite>.lcov --only '^crates/pdlang-(front|control|codegen)/'
 
 lists every line the leg's run covers and the suite's does not (exit 1 when there is one); `<leg>.lcov` comes from the
-base's leg run with the instrumented pdlang above. For a plibpd leg (`harness/plibpd.py`, e.g. `externals-pd`)
+base's leg run with the instrumented pdlang above. For a plibpd leg (`harness/plibpd.py`; its compiles take no extra pdlang argument)
 
     ci/container.sh run sh tests/tools/legcov.sh ROWS OUT BIN
 

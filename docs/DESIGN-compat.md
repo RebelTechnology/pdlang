@@ -370,7 +370,7 @@ Not a kernel deviation (`PDLANG_DEVIATIONS`) and not a capacity: a choice of the
 
 This is not a `pdlang`-mode kernel deviation (`PDLANG_DEVIATIONS`) and no kernel is involved: it is the lowering's, and
 `libpd` and `pdlang` mode do the same. It is not a leg row either: a leg row's print trace is line-exact, and this one's
-differs, so no `externals-pd` row sends such a float.
+differs, so no row of the compliance suite's `tests/cases/externals.mk` or of `cyclone-ext` sends such a float.
 
 | Deviation | Object | Pd | `libpd` / `pdlang` mode | Pinned by | Evidence |
 |---|---|---|---|---|---|
@@ -381,12 +381,13 @@ differs, so no `externals-pd` row sends such a float.
 `choice` and `avg~` are called as method calls from the run-time queue (`docs/DESIGN-externals.md` 1.2); their outlet runs the
 downstream at once, depth first, as Pd's `outlet_float` does. These are the lowering's rows, the same in `libpd` and
 `pdlang` mode, and none is a `PDLANG_DEVIATIONS` kernel deviation. Only `ext-heap-cap` makes the patch send something
-libpd does not (libpd has no cap), so it is the one that is not a leg row; `ext-post` is carried by `p259d_print`.
+libpd does not (libpd has no cap), so it is the one whose row (`p259z_heap_cap`, `tests/cases/externals.mk`) checks
+the audio alone; `ext-post` is carried by `p259d_print`.
 
 | Deviation | Object | Pd | `libpd` / `pdlang` mode | Pinned by | Evidence |
 |---|---|---|---|---|---|
-| `ext-heap-cap` | a C external that allocates when a message arrives (`choice`'s `add` grows its template vector with `resizebytes`) | allocation never fails: `add` keeps every template | the shim's heap holds the descriptor's `heap_ctor` plus `heap_msg` bytes per patch (`choice`: 16 + 16384, 44 bytes a template, so 372 templates); an `add` that needs more is dropped with one post `pdlang: choice heap full (16412 bytes requested), message dropped` and the earlier templates stay, so a later `list` still answers from them; nothing crashes | `harness/testdata/externals-pd/heapcap/p259z_heap_cap` (a `[metro 1]` sends about 750 `add`s; run by hand through `plibpd.py --mode pdlang`: the post at 372 ms, then `idx: 0` at 800 ms, audio inf dB vs libpd), `externals/shim/pdshim.c` `heap_alloc` | the loop's `evidence/cycle255/` (`heapcap/`) |
-| `ext-post` | `post` / `pd_error` text of a C external (`choice`'s `print`) | one console line per call | the line reaches the host's print hook as a print labelled `pdlang_post` whose one atom is the line, at the dispatch's time; `plibpd.py` reads it back as the console line, so the trace is line-exact | `p259d_print` (3 lines, line-exact in both modes) | `harness/testdata/externals-pd/probes/p259d_print` |
+| `ext-heap-cap` | a C external that allocates when a message arrives (`choice`'s `add` grows its template vector with `resizebytes`) | allocation never fails: `add` keeps every template | the shim's heap holds the descriptor's `heap_ctor` plus `heap_msg` bytes per patch (`choice`: 16 + 16384, 44 bytes a template, so 372 templates); an `add` that needs more is dropped with one post `pdlang: choice heap full (16412 bytes requested), message dropped` and the earlier templates stay, so a later `list` still answers from them; nothing crashes | `p259z_heap_cap` (`tests/cases/externals.mk`; a `[metro 1]` sends about 750 `add`s: the post at 372 ms, then `idx: 0` at 800 ms; the row checks the audio, `exact` vs libpd in both pd modes, and not the trace, which holds the post Pd does not make), `externals/shim/pdshim.c` `heap_alloc` | the loop's `evidence/cycle255/` (`heapcap/`) |
+| `ext-post` | `post` / `pd_error` text of a C external (`choice`'s `print`) | one console line per call | the line reaches the host's print hook as a print labelled `pdlang_post` whose one atom is the line, at the dispatch's time; `plibpd.py` reads it back as the console line, so the trace is line-exact | `p259d_print` (3 lines, line-exact in both modes; `tests/host.c` writes a `pdlang_post` print as the console line) | `tests/cases/externals.mk` |
 | `ext-no-reentry` | a feedback path from a C external's outlet back to the same instance through control objects | Pd recurses until its stack limit | refused at build time naming the class: `a message reaching a C external again from its own outlet ... is not lowered in libpd / pdlang mode` | `control/ext_q_tests.rs` `a_feedback_path_into_the_same_instance_is_refused_by_name` | |
 | `ext-outlet-shape` | a C external that sends a message of a shape the queue does not build (a symbol, `anything`, a list) out of an outlet | the message reaches the downstream | the message is dropped with one post `pdlang: <class> outlet <n> emitted a message of an undeclared shape, dropped`; a connection from an outlet whose descriptor type is not `float` is refused at build time | `control/ext_q.rs` `PD_EXT_OUTLET_REFUSAL`; `choice` sends floats only | |
 
