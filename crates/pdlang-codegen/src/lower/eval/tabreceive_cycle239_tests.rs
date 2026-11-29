@@ -636,7 +636,7 @@ fn hvcc_mode_keeps_the_signal_sub_patch_refusal_of_a_tabwrite() {
     let e = refusal(&shape.text(), pdparse::CompatMode::Hvcc);
     assert!(
         e.contains("inside a signal sub-patch: hvcc runs a sub-graph at its own place in its parent's signal order")
-            && e.contains("order-dependent class (B-OP3 S5)"),
+            && e.ends_with("order-dependent class"),
         "{e}"
     );
 }
