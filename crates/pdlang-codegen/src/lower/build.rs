@@ -1328,10 +1328,11 @@ fn bgm_sc_input(
         // (`resolve_fanin`); hvcc mode keeps `InletOrder`.
         let order = super::resolve::pd_fanin_order(patch, &srp, order);
         if order.len() > 1 {
-            if let Some(&i) = order
-                .iter()
-                .find(|&&i| srp.inlet_order.dropped.contains(&patch.edges[i].src_node))
-            {
+            // hvcc mode only: in the pd modes a `*~ 0` source is Pd's `x * 0` (`resolve_edge`).
+            if let Some(&i) = order.iter().find(|&&i| {
+                !patch.compat.follows_pd()
+                    && srp.inlet_order.dropped.contains(&patch.edges[i].src_node)
+            }) {
                 return Err(format!(
                         "control: node {} inlet 0 has {} signal connections and one comes from `*~ 0` (node {}), which hvcc \
                          deletes with its connections: that fan-in is not verified",

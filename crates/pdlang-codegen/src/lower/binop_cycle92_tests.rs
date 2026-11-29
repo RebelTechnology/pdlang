@@ -8,6 +8,7 @@
 //! (`own/hvcc_check.txt`, `logs/`).
 
 use super::*;
+use pdlang_front::pdparse::CompatMode;
 
 fn load(rel: &str) -> Patch {
     let path = format!("{}/{}", concat!(env!("CARGO_MANIFEST_DIR"), "/../.."), rel);
@@ -55,6 +56,18 @@ fn refusal(rel: &str) -> String {
     let r = build_module_from_graph(&ctx, "m", &load(rel));
     match r {
         Ok(_) => panic!("{}: lowers, expected a refusal", rel),
+        Err(e) => e,
+    }
+}
+
+/// [`refusal`] with `rel` loaded in `mode`.
+fn refusal_in(rel: &str, mode: CompatMode) -> String {
+    let mut p = load(rel);
+    p.compat = mode;
+    let ctx = Context::create();
+    let r = build_module_from_graph(&ctx, "m", &p);
+    match r {
+        Ok(_) => panic!("{} ({:?}): lowers, expected a refusal", rel, mode),
         Err(e) => e,
     }
 }
@@ -130,20 +143,26 @@ fn dac_ref_arg(obj: &str) -> Patch {
 }
 
 /// BN08: a deleted `*~` is a `+0` source for a `dac~`, whatever its input is (hvcc removes it): a +inf input (bz05, the
-/// `x * 0` of master was NaN) renders +0. A `*~` feeding the RIGHT inlet of `+~` leaves `0 + 0` (bs15).
+/// `x * 0` of master was NaN) renders +0. A `*~` feeding the RIGHT inlet of `+~` leaves `0 + 0` (bs15). The pd modes keep
+/// that +0 for a lone connection into a `dac~` or a right inlet (Pd's `x * 0` is NaN for bz05's inf: a known difference,
+/// docs/DESIGN-compat.md "A `*~` whose k is 0").
 #[test]
 fn deleted_mul_is_plus_zero() {
-    for rel in [
-        "harness/testdata/binop-cycle92/probes/f92_bz05.pd",
-        "harness/testdata/binop-cycle92/probes/f92_bs15.pd",
-    ] {
-        let (l, _) = render(&load(rel), BS, BLOCKS);
-        assert!(l.iter().all(|x| x.to_bits() == 0), "{}", rel);
+    for mode in [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang] {
+        for rel in [
+            "harness/testdata/binop-cycle92/probes/f92_bz05.pd",
+            "harness/testdata/binop-cycle92/probes/f92_bs15.pd",
+        ] {
+            let mut p = load(rel);
+            p.compat = mode;
+            let (l, _) = render(&p, BS, BLOCKS);
+            assert!(l.iter().all(|x| x.to_bits() == 0), "{:?} {}", mode, rel);
+        }
     }
 }
 
-/// BN05: a deleted `*~` into a binop's LEFT inlet removes that binop in turn (hvcc: silence); pdlang does not model the
-/// cascade and refuses (master computed `0 * x + 3` = 3, a wrong output).
+/// BN05: a deleted `*~` into a binop's LEFT inlet removes that binop in turn (hvcc: silence); hvcc mode does not model
+/// the cascade and refuses (master computed `0 * x + 3` = 3, a wrong output).
 #[test]
 fn deleted_mul_into_a_left_inlet_is_refused() {
     for rel in [
@@ -151,11 +170,78 @@ fn deleted_mul_into_a_left_inlet_is_refused() {
         "harness/testdata/binop-cycle92/probes/f92_bz02.pd",
         "harness/testdata/binop-cycle92/probes/f92_bz03.pd",
     ] {
-        let e = refusal(rel);
+        let e = refusal_in(rel, CompatMode::Hvcc);
         assert!(
             e.contains("is deleted by hvcc with its connections"),
             "{}: {}",
             rel,
+            e
+        );
+    }
+}
+
+/// The pd modes: vanilla Pd keeps a `*~` whose k is 0 and reads its unconnected right inlet as 0 (d_arithmetic.c
+/// `times_new`), so into a LEFT inlet it is `x * 0`: bz01 / bz02 (`[*~]` / `[*~ 0]` -> `+~ 3`) are `x * 0 + 3`, bz03
+/// (`-> *~ 2`) is `(x * 0) * 2`, -0 wherever the oscillator is negative, which the `dac~`'s add into the zeroed output
+/// (`+ 0`, as Pd's) makes +0. The right channel is the oscillator itself.
+#[test]
+fn pd_modes_mul_into_a_left_inlet_is_x_times_0() {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for (rel, f) in [
+            (
+                "harness/testdata/binop-cycle92/probes/f92_bz01.pd",
+                (|x: f32| x * 0.0 + 3.0) as fn(f32) -> f32,
+            ),
+            (
+                "harness/testdata/binop-cycle92/probes/f92_bz02.pd",
+                |x: f32| x * 0.0 + 3.0,
+            ),
+            (
+                "harness/testdata/binop-cycle92/probes/f92_bz03.pd",
+                |x: f32| (x * 0.0) * 2.0,
+            ),
+        ] {
+            let mut p = load(rel);
+            p.compat = mode;
+            let (l, r) = render(&p, BS, BLOCKS);
+            assert!(r.iter().any(|v| *v < 0.0), "{:?} {}", mode, rel);
+            let want: Vec<f32> = r.iter().map(|x| f(*x) + 0.0).collect();
+            assert_eq!(bits(&l), bits(&want), "{:?} {}", mode, rel);
+        }
+    }
+}
+
+/// The pd modes: an infinite input makes Pd's `x * 0` NaN (`3e38 + 3e38` is +inf), through a `*~ 0.5`; and a `[*~]`
+/// beside its own source in a fan-in into one `dac~` inlet adds `x * 0` (hvcc mode refuses both).
+#[test]
+fn pd_modes_mul_of_inf_is_nan_and_a_fanin_adds_it() {
+    let inf = "#N canvas 0 0 900 700 10;\n#X obj 20 20 sig~ 3e38;\n#X obj 20 50 +~ 3e38;\n#X obj 20 80 *~;\n\
+               #X obj 20 110 *~ 0.5;\n#X obj 20 140 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+               #X connect 3 0 4 0;\n";
+    let fanin = "#N canvas 0 0 900 700 10;\n#X obj 20 20 osc~ 300;\n#X obj 20 60 *~;\n#X obj 20 100 dac~;\n\
+                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 0 0 2 0;\n#X connect 0 0 2 1;\n";
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let mut p = from_text(inf);
+        p.compat = mode;
+        let (l, _) = render(&p, BS, BLOCKS);
+        assert!(l.iter().all(|x| x.is_nan()), "{:?}: inf * 0 is NaN", mode);
+        let mut p = from_text(fanin);
+        p.compat = mode;
+        let (l, r) = render(&p, BS, BLOCKS);
+        assert!(r.iter().any(|v| *v != 0.0));
+        assert_eq!(bits(&l), bits(&r), "{:?}: x + x * 0 is x", mode);
+    }
+    for text in [inf, fanin] {
+        let p = pdlang_front::pdparse::hvcc_mode(from_text(text));
+        let ctx = Context::create();
+        let e = match build_module_from_graph(&ctx, "m", &p) {
+            Ok(_) => panic!("hvcc mode lowers, expected a refusal"),
+            Err(e) => e,
+        };
+        assert!(
+            e.contains("is deleted by hvcc with its connections")
+                || e.contains("which hvcc deletes with its connections"),
+            "{}",
             e
         );
     }

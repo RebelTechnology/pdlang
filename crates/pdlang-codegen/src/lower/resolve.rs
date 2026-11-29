@@ -194,7 +194,8 @@ fn fold_fanin(
             dst_node, dst_inlet
         ));
     }
-    if order.len() > 1 {
+    // hvcc mode only: in the pd modes such a source is Pd's `x * 0` (`resolve_edge`).
+    if order.len() > 1 && !patch.compat.follows_pd() {
         for &i in order {
             let s = patch.edges[i].src_node;
             if srp.inlet_order.dropped.contains(&s) {
@@ -346,6 +347,11 @@ pub(super) fn resolve_edge(
     // `__hv_zero_f` as the exponent). Into a LEFT inlet it removes the destination in turn
     // (BN05), into anything else the effect is not modelled: refused, never a wrong output (master computed `x * 0` there,
     // 0 * inf = NaN and `+~ 3` = 3 where hvcc outputs 0). The value is +0 whatever the removed node's input is.
+    // libpd / pdlang mode: vanilla Pd keeps the box, and its unconnected right inlet reads 0 (d_arithmetic.c `times_new`),
+    // so the output is `x * 0` (-0 for a negative x, NaN for a non-finite one). The single connection into a `dac~` or a
+    // right inlet above keeps hvcc's +0 (every static probe's `[*~ 0]` carrier is that shape): the same value for every
+    // finite x up to the sign of a zero (docs/DESIGN-compat.md "A `*~` whose k is 0"). Every other consumer, and a fan-in,
+    // falls through to the product below.
     if srp.inlet_order.dropped.contains(&src.index) {
         let dst = patch.node(dst_node);
         let ok = dst
@@ -358,17 +364,21 @@ pub(super) fn resolve_edge(
                         ))
             })
             .unwrap_or(false);
-        if !ok {
-            return Err(format!(
-                "`*~` (node {}) is deleted by hvcc with its connections (its k is 0 and nothing is connected to its right \
-                 inlet): the effect on node {} inlet {} ({}) is not modelled",
-                src.index,
-                dst_node,
-                dst_inlet,
-                dst.map(|d| d.name.as_str()).unwrap_or("?")
-            ));
+        let pd_product = patch.compat.follows_pd()
+            && !(ok && srp.inlet_order.edges(dst_node, dst_inlet).len() == 1);
+        if !pd_product {
+            if !ok {
+                return Err(format!(
+                    "`*~` (node {}) is deleted by hvcc with its connections (its k is 0 and nothing is connected to its \
+                     right inlet): the effect on node {} inlet {} ({}) is not modelled",
+                    src.index,
+                    dst_node,
+                    dst_inlet,
+                    dst.map(|d| d.name.as_str()).unwrap_or("?")
+                ));
+            }
+            return Ok(Signal::Sig(zero_inlet_key(src.index), 0.0));
         }
-        return Ok(Signal::Sig(zero_inlet_key(src.index), 0.0));
     }
     // Every consumer of one outlet reads the same value: resolve it once (`SendRecvPlan::resolved`). Only the checks
     // above and the refusals below name the consumer, and a refusal is never memoised.
