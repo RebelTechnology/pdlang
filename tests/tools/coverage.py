@@ -161,8 +161,11 @@ def behaviour(argv):
         if mode in ("libpd", "pdlang") and any(c != "refused" for c, _, _ in checks):
             used.add(row.rsplit("-", 1)[0])
     covered = set()
+    # The patches are in one folder per row family (tests/patches/<family>/); a patch's name is unique across them.
+    path_of = {f: os.path.join(patches, d, f) for d in os.listdir(patches) if os.path.isdir(os.path.join(patches, d))
+               for f in os.listdir(os.path.join(patches, d))}
     for p in sorted(used):
-        boxes, conns = patch_boxes(os.path.join(patches, p + ".pd"))
+        boxes, conns = patch_boxes(path_of[p + ".pd"])
         for s, so, d, di in conns:
             kind, atoms = boxes[d]
             if kind != "obj" or not atoms:

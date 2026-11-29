@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-PATCHES = HERE.parent / "patches"
+PATCHES = HERE.parent / "patches" / "soundfiler"
 MKPROBE = HERE.parent.parent / "harness" / "mkprobe.py"
 
 

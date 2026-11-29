@@ -18,7 +18,8 @@ A second run changes nothing.
 --check changes nothing: it lists each file that is not in its folder, each missing link and each stale reference
 (also one it cannot resolve: no file or several folders match it), and exits 1 if there is any. --skip PATH (a file
 relative to the repository root, repeatable) leaves that file's references alone: they are listed as `skipped:` and do
-not count towards the exit status. A file no row loads, or a patch two families name, is an error (exit 2) in both forms.
+not count towards the exit status. A file no row loads, or a patch two families name, is an error (exit 2) in both
+forms.
 """
 import fnmatch
 import os
@@ -172,7 +173,8 @@ def references(want, skip):
         for n, line in enumerate(text.split("\n"), 1):
             for m in REF.finditer(line):
                 token = m.group(1).rstrip(".,")
-                if token.split("/")[0] in folders or not token:
+                # A token that starts with `{` is a format placeholder (`tests/patches/{folder}/`), not a glob.
+                if not token or token.startswith("{") or token.split("/")[0] in folders:
                     continue
                 out.append((rel, n, m.start(1), token, resolve(token, want), rel in skip))
     return out

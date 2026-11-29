@@ -18,11 +18,18 @@ endif
 export PDLANG_BIN CC SR FRAMES LIBPD
 export PATH := $(TESTS)/checks:$(PATH)
 
-VPATH := $(TESTS)/patches
+# The patches are in one folder per row family, patches/<family>/ beside cases/<family>.mk (tools/relocate.py keeps
+# them there, make validate checks it), plus patches/shared/ for an abstraction several families load (each of their
+# folders holds a link to it). A patch's name is unique across the folders, so a row <patch>-<mode> finds its patch
+# through VPATH.
+VPATH := $(patsubst %/,%,$(sort $(dir $(wildcard $(TESTS)/patches/*/*.pd))))
 
 CASES := $(sort $(wildcard $(TESTS)/cases/*.mk))
 ROWS := $(shell python3 $(TESTS)/tools/cases.py --rows $(CASES))
 GOLDENS := $(shell python3 $(TESTS)/tools/cases.py --goldens $(CASES))
+# The patches the rows name, and $(call family_patches,<family>): those whose file is in patches/<family>/.
+ROW_PATCHES := $(sort $(foreach m,libpd pdlang hvcc,$(patsubst %-$(m),%,$(filter %-$(m),$(ROWS)))))
+family_patches = $(filter $(ROW_PATCHES),$(basename $(notdir $(wildcard $(TESTS)/patches/$(1)/*.pd))))
 
 .PHONY: check golden golden-check validate $(ROWS)
 .SILENT: $(ROWS)
@@ -52,14 +59,15 @@ $(ROWS): | results
 results:
 	@mkdir -p $@
 
-# Tapped patches: the rows of cases/sigexpr.mk (prefixes sigexpr- and p141) print snapshot~ samples and have no dac~,
-# so pdlang and the libpd golden both render a copy, tap/<patch>.pd, that tools/tap.py gives a dac~ on every outlet of
-# every top-level expr~ / fexpr~ (it changes no print): the audio checks then see each expr~ output on every sample.
-# The abstractions the patches name are copied beside the copies (pdlang and Pd look for an abstraction in the
-# patch's own folder). patch_pd is the file a render reads: the tapped copy, the sound-file copy (below), else the
-# patch ($<).
-TAPPED := $(sort $(foreach m,libpd pdlang hvcc,$(patsubst %-$(m),%,$(filter sigexpr-%-$(m) p141%-$(m),$(ROWS)))))
-TAP_ABS := tap/t_delays.pd tap/t_delays_long.pd
+# Tapped patches: the rows of cases/sigexpr.mk (the patches in patches/sigexpr/) print snapshot~ samples and have no
+# dac~, so pdlang and the libpd golden both render a copy, tap/<patch>.pd, that tools/tap.py gives a dac~ on every
+# outlet of every top-level expr~ / fexpr~ (it changes no print): the audio checks then see each expr~ output on every
+# sample. The abstractions in patches/sigexpr/ (the files no row names) are copied beside the copies (pdlang and Pd
+# look for an abstraction in the patch's own folder). patch_pd is the file a render reads: the tapped copy, the
+# sound-file copy (below), else the patch ($<).
+TAPPED := $(call family_patches,sigexpr)
+TAP_ABS := $(addprefix tap/,$(filter-out $(addsuffix .pd,$(ROW_PATCHES)),$(notdir \
+    $(wildcard $(TESTS)/patches/sigexpr/*.pd))))
 patch_pd = $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$<))
 $(TAP_ABS): tap/%: %
 	@mkdir -p tap
@@ -71,11 +79,12 @@ $(foreach p,$(TAPPED),$(eval $(p)-pdlang.out $(p)-libpd.out $(p)-hvcc.out: tap/$
 $(foreach p,$(TAPPED),$(eval golden/libpd/$(p).out: $(TESTS)/tools/tap.py $(TAP_ABS:tap/%=%) | tap/$(p).pd))
 $(foreach p,$(TAPPED),$(eval golden/libpd/$(p).verify: | tap/$(p).pd))
 
-# Sound-file patches: the rows of cases/soundfiler.mk (prefix psf_) read `../snd/<file>`, sound files that
-# tools/gen_sounds.py writes from formulas at build time into snd/ (none is committed). Both sides render a copy,
+# Sound-file patches: the rows of cases/soundfiler.mk (the patches in patches/soundfiler/) read `../snd/<file>`,
+# sound files that tools/gen_sounds.py writes from formulas at build time into snd/ (none is committed). Both sides
+# render a copy,
 # sf/<patch>.pd, so snd/ is the folder beside the copy's and a relative name finds it as in Pd; tools/render.sh
 # points the reference pdlang_host_load at the copy's folder. snd/.made stamps the sounds.
-SOUNDED := $(sort $(foreach m,libpd pdlang hvcc,$(patsubst %-$(m),%,$(filter psf_%-$(m),$(ROWS)))))
+SOUNDED := $(call family_patches,soundfiler)
 snd/.made: $(TESTS)/tools/gen_sounds.py
 	@python3 $< snd > /dev/null
 	@touch $@
@@ -88,20 +97,20 @@ $(foreach p,$(SOUNDED),$(eval $(p)-pdlang.out $(p)-libpd.out $(p)-hvcc.out: sf/$
 $(foreach p,$(SOUNDED),$(eval golden/libpd/$(p).out: $(TESTS)/tools/gen_sounds.py | sf/$(p).pd snd/.made))
 $(foreach p,$(SOUNDED),$(eval golden/libpd/$(p).verify: | sf/$(p).pd snd/.made))
 
-# Host events: a patch's optional patches/<patch>.events (tests/events.h) is read by both renderers, so it is a
-# prerequisite of the patch's golden and of each of its rows' outputs. patch_events is the file a render passes
+# Host events: a patch's optional patches/<family>/<patch>.events (tests/events.h) is read by both renderers, so it
+# is a prerequisite of the patch's golden and of each of its rows' outputs. patch_events is the file a render passes
 # (empty for a patch without one).
-EVENTS := $(wildcard $(TESTS)/patches/*.events)
-patch_events = $(wildcard $(TESTS)/patches/$*.events)
+EVENTS := $(wildcard $(TESTS)/patches/*/*.events)
+patch_events = $(wildcard $(TESTS)/patches/*/$*.events)
 $(foreach e,$(EVENTS),$(eval golden/libpd/$(basename $(notdir $(e))).out \
     $(foreach m,libpd pdlang hvcc,$(basename $(notdir $(e)))-$(m).out): $(e)))
 
 # A patch without host events whose plain receives the build must still expose (a receive that otherwise keeps a
-# box off the run-time queue) has an empty marker patches/<patch>.receive-all: render.sh then builds it with
+# box off the run-time queue) has an empty marker patches/<family>/<patch>.receive-all: render.sh then builds it with
 # --host-receive-all, as a patch with events. Only pdlang's side reads it, so it is a prerequisite of the rows'
 # outputs, not of the golden. patch_receive_all is 1 for such a patch (empty otherwise).
-RECEIVE_ALL_MARKERS := $(wildcard $(TESTS)/patches/*.receive-all)
-patch_receive_all = $(if $(wildcard $(TESTS)/patches/$*.receive-all),1)
+RECEIVE_ALL_MARKERS := $(wildcard $(TESTS)/patches/*/*.receive-all)
+patch_receive_all = $(if $(wildcard $(TESTS)/patches/*/$*.receive-all),1)
 $(foreach e,$(RECEIVE_ALL_MARKERS),$(eval \
     $(foreach m,libpd pdlang hvcc,$(basename $(notdir $(e)))-$(m).out): $(e)))
 
