@@ -52,8 +52,10 @@ pub(super) struct PdRead {
     #[allow(dead_code)] // read by `pd_head_ir`
     pub(super) ms: f32,
     /// Pd's DSP chain runs the table's `delwrite~` before this reader (`zerodel` 0, minimum delay 0);
-    /// false: after it (`zerodel` 64, minimum delay 64). `pd_writer_first`.
+    /// false: after it (`zerodel` = `bs`, minimum delay `bs`). `pd_writer_first`.
     pub(super) writer_first: bool,
+    /// The block length Pd runs the reader at, its `x_n` (`DelayTable::bs`: 64, or `N` in a canvas below one tick).
+    pub(super) bs: u32,
     /// The run-time queue drives the delay-time inlet ([`pdlang_control::control::q_delread_target`]): a float
     /// re-seeks the reader at the next tick start ([`pd_delread_apply`]).
     pub(super) queued: bool,
@@ -1100,10 +1102,17 @@ pub(super) fn pd_round_ms(sr: f32, ms: f32) -> i64 {
 /// first and `clamp(R, 64, c_n)` when it runs after (n = 64, the root block).
 #[allow(dead_code)] // read by build.rs once build-rs-hook.patch is applied (and by the tests)
 pub(super) fn pd_delay_samples(sr: f32, ms: f32, wms: f32, writer_first: bool) -> u64 {
-    let cn = pd_cn_at(sr, wms) as i64;
-    let zerodel = if writer_first { 0 } else { 64 };
-    let del = (pd_round_ms(sr, ms) + 64 - zerodel).clamp(64, cn);
-    (del - (64 - zerodel)) as u64
+    pd_delay_samples_bs(sr, ms, wms, writer_first, 64)
+}
+
+/// [`pd_delay_samples`] for a reader and its line run at block length `bs` (`x_n`, and the writer's `x_vecsize` that
+/// `zerodel` takes, d_delay.c:276-285): `clamp(R, 0, c_n - bs)` when the writer runs first, `clamp(R, bs, c_n)` after.
+pub(super) fn pd_delay_samples_bs(sr: f32, ms: f32, wms: f32, writer_first: bool, bs: u32) -> u64 {
+    let n = i64::from(bs);
+    let cn = pd_cn_bs(sr, wms, bs) as i64;
+    let zerodel = if writer_first { 0 } else { n };
+    let del = (pd_round_ms(sr, ms) + n - zerodel).clamp(n, cn);
+    (del - (n - zerodel)) as u64
 }
 
 /// Cycle 105 (B105 step 4): the init IR of a pd-mode table's ring size `S = min(c_n + 2, cap - PD_VD_GUARD)`
@@ -1213,14 +1222,15 @@ pub(super) fn pd_head_ir<'ctx>(
         i32t,
         srms,
         ms,
-        rd.writer_first,
+        rd,
         size,
         &format!("pdelr{}", k),
     )
 }
 
 /// [`pd_head_ir`]'s offset `r0` for a delay `ms` (a constant at init, or a queue cell at a tick start,
-/// [`pd_delread_apply`]): `srms` is Pd's `x_sr`, `nm` the prefix of the instruction names.
+/// [`pd_delread_apply`]): `srms` is Pd's `x_sr`, `nm` the prefix of the instruction names. The clamp is
+/// [`pd_delay_samples_bs`]'s at the reader's order and block length (`rd.writer_first`, `rd.bs`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn pd_head_ms_ir<'ctx>(
     module: &Module<'ctx>,
@@ -1229,11 +1239,12 @@ pub(super) fn pd_head_ms_ir<'ctx>(
     i32t: inkwell::types::IntType<'ctx>,
     srms: FloatValue<'ctx>,
     ms: FloatValue<'ctx>,
-    writer_first: bool,
+    rd: PdRead,
     size: IntValue<'ctx>,
     nm: &str,
 ) -> IntValue<'ctx> {
     let b = builder;
+    let bs = u64::from(rd.bs);
     let y = b.build_float_mul(srms, ms, &format!("{}_y", nm)).unwrap();
     let y0 = build_fp_binop_intrinsic(
         module,
@@ -1277,14 +1288,14 @@ pub(super) fn pd_head_ms_ir<'ctx>(
             &format!("{}_cn", nm),
         )
         .unwrap();
-    let (lo, hi) = if writer_first {
+    let (lo, hi) = if rd.writer_first {
         (
             i32t.const_zero(),
-            b.build_int_sub(cn, i32t.const_int(64, false), &format!("{}_hi", nm))
+            b.build_int_sub(cn, i32t.const_int(bs, false), &format!("{}_hi", nm))
                 .unwrap(),
         )
     } else {
-        (i32t.const_int(64, false), cn)
+        (i32t.const_int(bs, false), cn)
     };
     let ge = b
         .build_int_compare(IntPredicate::UGE, r, lo, &format!("{}_ge", nm))
@@ -1360,7 +1371,7 @@ pub(super) fn pd_delread_apply<'ctx>(
         )
         .unwrap();
     let set = b.build_and(tick0, pend, &format!("{}_set", nm)).unwrap();
-    let r0 = pd_head_ms_ir(module, b, f32t, i32t, srms, ms, rd.writer_first, size, nm);
+    let r0 = pd_head_ms_ir(module, b, f32t, i32t, srms, ms, rd, size, nm);
     let w = b
         .build_load(i32t, wp, &format!("{}_w", nm))
         .unwrap()
@@ -2071,6 +2082,7 @@ impl DelayPlan {
                 Some(PdRead {
                     ms: rms,
                     writer_first: pd_writer_first(patch, plan.tables[table].writer, n.index)?,
+                    bs: plan.tables[table].bs,
                     queued,
                 })
             } else {
