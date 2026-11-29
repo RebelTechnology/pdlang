@@ -31,7 +31,7 @@ Everything below was measured on pdlang `ed054a21` plus the spike's commits (no 
 
 ```sh
 export SCRATCH_DIR=<session>/scratch
-sh research/wasm-compiler/build.sh all                       # ~11 min warm, ~14 min from an empty scratch
+sh research/wasm-compiler/build.sh all                       # 8 min 49 s from an empty scratch (clean-build.log)
 ci/container.sh run sh research/wasm-compiler/measure.sh <native pdlang> $SCRATCH_DIR/measure 10
 ```
 
@@ -51,7 +51,10 @@ ci/container.sh run sh research/wasm-compiler/measure.sh <native pdlang> $SCRATC
   libraries the compiler links are built: the image's native `llvm-config --libnames` closure of `core analysis
   bitreader bitwriter irreader linker passes target mc object asmparser webassembly executionengine` (64 archives,
   1.0 GB of `.a`). `executionengine` is there only because inkwell's `Module` drop names
-  `LLVMDisposeExecutionEngine`; the compiler never makes an engine. With 8 jobs the build took ~10 minutes.
+  `LLVMDisposeExecutionEngine`; the compiler never makes an engine. With 8 jobs, configuring takes 72 s and the whole `build.sh all` from an
+  empty scratch takes 8 min 49 s (the downloads, the LLVM libraries, then 1 min 30 s of cargo). That build's
+  `pdlang.wasm` is 195 bytes larger than the measured one (25,970,034 bytes), because the scratch path is embedded in
+  the panic locations of the dependency crates (`.../cargo_home/registry/src/.../inkwell-0.11.0/src/context.rs`).
 - **llvm-sys:** it finds LLVM by running `$LLVM_SYS_231_PREFIX/bin/llvm-config`. A native `llvm-config` for the wasm
   build does not exist (with `LLVM_INCLUDE_TOOLS=OFF` LLVM does not build one, and one built for wasm would not run on
   the host), so `build.sh llvm` writes a small shell `llvm-config` that answers exactly what llvm-sys's build script
