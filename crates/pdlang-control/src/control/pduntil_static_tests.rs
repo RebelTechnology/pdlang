@@ -2,7 +2,7 @@
 //! `expand::pd_until_static_tmpl`, `Sim::pd_until`): the plan's prints for counts, a bang stopped through the right
 //! inlet, nested and re-entered loops, and the refusals of a loop the schedule cannot finish and of the messages
 //! Pd posts an error for. Each expected print list is libpd 0.56-5's for the row of the same shape in
-//! `harness/testdata/vsnaptilde-cycle258/probes/p336*` (line-exact there in both pd modes). hvcc mode keeps
+//! `tests/patches/p336*` (the `p336` rows of `tests/cases/vanobj.mk`, line-exact in both pd modes). hvcc mode keeps
 //! libs/pd/until.pd (`tests.rs` `until_counts_and_error_print`).
 use crate::control::*;
 use crate::pdparse::CompatMode;

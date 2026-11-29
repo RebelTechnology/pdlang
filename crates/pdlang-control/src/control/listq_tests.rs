@@ -1,7 +1,7 @@
 //! Pd's `list append` / `split` / `trim` / `length` on the run-time queue in the libpd / pdlang modes
 //! (`QSim::pd_list_q`, after x_list.c at f009fd8d), symbol creation atoms of `list append` and `[list <float> ...]`
 //! on both schedules, the right-inlet refusals by name, and hvcc mode's refusals unchanged. The metro-driven rows of
-//! harness/testdata/listprep-cl0 (p343) check the same objects line by line against libpd.
+//! tests/cases/vanobj.mk (p343) check the same objects line by line against libpd.
 use crate::control::*;
 use crate::pdparse::CompatMode;
 

@@ -1428,112 +1428,11 @@ tabsig_hv () {
 # trace in both pd modes, with at least 8 rows per prefix. hvcc mode keeps its refusals and has no
 # row here. The value / v, switch~, array subcommand, run-time table, constant set / symbol re-target and
 # symbol-argument route probes (p154-p191, p341) and the run-time symbol, text, makefilename / send-name, GUI alias
-# and run-time table / text name probes (p193-p216) are rows of the compliance test suite (tests/cases/vanobj.mk).
+# and run-time table / text name probes (p193-p216) are rows of the compliance test suite (tests/cases/vanobj.mk), as
+# are the signal-object, `vu`, `bag`, `poly`, tempo-unit clock, `list prepend` / `list` on the queue, `until`, let-order,
+# table-in-sub-patch, `clip~` inlet, sub-tick delay-loop and load-time reblock probes (p235-p290, p293, p294, p315,
+# p333, p334, p336, p343).
 # The prefixes (all driven from loadbang, metro and host `[r]` chains unless noted):
-#   p235  the signal `log~` (no argument, a base 2 / 10 / 0.5 / 1 / 0 / -3 / near 1 / huge / denormal, a base
-#         sent to the right inlet by a message at load and by a metro counter, a `sig~` or a ramp into the
-#         right inlet with bases above 1, equal to 1, below 1 and at most 0), over a ramp through zero and
-#         negatives, `log~` into `log~`, huge and tiny inputs, two `log~` on one input
-#   p236  the signal `slop~` (no argument and five zeros; a plain low-pass over a square wave, noise and a step;
-#         each of the five inlets set by a creation argument, by a float message every 90 ms and by a signal
-#         (`phasor~`, `line~`, `sig~`); the positive and the negative slew branches alone and together; a
-#         frequency whose increment passes 1 and negative frequencies and limits; huge and tiny inputs
-#         (the block-end flush); two `slop~` in series; a float into the left inlet; a float into an inlet that
-#         has a signal), and the fan-in of three `slop~` and of three `log~` outputs into one inlet (Pd's DSP order)
-#   p237  the `vu` meter (a bare `vu`, a bang before any input, floats of both signs and of rounding cases and of
-#         the int range into each inlet, the two inlets interleaved, a denormal and an infinity ignored, a 12-atom
-#         record, an `empty` receive name and a receive name fed by a `send`, a `vu` between `f` and `+`, three `vu`
-#         in one patch, and a `vu` inside an abstraction with `$0` in its receive name)
-#   p238  `samplerate~` (banged from loadbang, from a message box by a host event and from a step counter; its output
-#         as a value: `/ 1000` into a print and a `sig~`, `* 0.001` into a `line~`, a `f` right inlet, an `expr` and a
-#         `makefilename`; several in one patch; in an abstraction, a `pd` sub-patch and nested sub-patches; behind
-#         `t b b`, `spigot` and `select`; with an argument list; under a `block~` / `switch~` whose up-sampling is 1,
-#         2, 4 or whose down-sampling is 2, 4, in its own canvas and in owner canvases)
-#   p239  `tabreceive~` over a read-only table (64, 16, 100 and 200 points, a `table` of zeros beside an `#X array`, two
-#         `tabreceive~` of one table, a `tabread~` of the same table, no argument, a `$0-` table in an abstraction, a
-#         `pd` sub-patch, `env~` and `snapshot~` readers, a host float into the gain, three tables summed)
-#   p240  `tabsend~` over a table only `tabreceive~` reads, the sender before and after the receiver in Pd's DSP order (64,
-#         16 and 200 points, samples Pd flushes to 0 above 2^65 and below 2^-63, two receivers of one table, a sender
-#         nothing reads and a nameless one, a `$0-` table in an abstraction of each order, `env~` and `snapshot~` readers, a
-#         host float into the sender's input, a sender with no input, a sender in a `pd` sub-patch)
-#   p241  the signal `pow~` and Pd's guard (`0 ^ negative` and a negative base to a non-integer exponent are 0): a zero
-#         base against negative exponents, a ramp over [-1, 1) to integer and to fractional exponents, a base ramp
-#         against an exponent ramp over [-3, 3), a positive base, a bare `pow~` and an unconnected left inlet, a float
-#         message into the exponent inlet at load and every 40 ms, `*~` / `+~` chains, exponents of magnitude 2^31 and
-#         more with a negative base, tiny exponents, a base of +0 and -0, `pow~ 0.5`, a `sig~` exponent
-#   p245  `bag` (control, every step from a metro): a float added with the right inlet's velocity and read by bang,
-#         the first match removed at velocity 0 (a miss does nothing), duplicates removed and counted one by one,
-#         `bag -u` (a duplicate bangs the right outlet), `count`, `flush` and `clear`, `unique 1` mid-stream with
-#         duplicates already in, a bang feeding a `delay` and a `pipe`, lists (`x v` sets the velocity from atom 1),
-#         two bags in a chain, a fraction / negative / zero velocity, `-0` equal to 0, one element through a fan-out
-#         before the next
-#   p246  `lop~` with a signal on its cutoff inlet (Pd's per-sample coefficient): a constant, swept, negative, zero,
-#         above-Nyquist and noise cutoff, a creation argument and none, noise through a swept cutoff, two in series,
-#         a float beside the signal edge (ignored), a cutoff that changes on a tick edge, mid-tick and by message,
-#         the block-end flush, a float into the input inlet
-#   p247  `bang~` (Pd's per-tick bang, a control message at each tick start after the first): one line per tick, a
-#         loadbang line before the first, a bang into a `snapshot~` and a `tabwrite~` (the last sample of the tick
-#         before, the tick after), two `bang~` (the last created first), with an `env~` and a `threshold~` created in
-#         either order, into `del 0` and `del 1`, with a host bang at a block start, a `t b b` chain, a fan-out, a
-#         message box, a counter beside a loadbang `[; pd dsp 1(`
-#   p258  `vsnapshot~` (the previous tick's block read at the message's own offset in its tick): a loadbang bang
-#         (0), `metro 1` and `metro 0.75`, three `del`s at fractional samples, two bangs in one tick, a `snapshot~`
-#         on the same bang, a host bang at a block start and into a `del`, a float beside the bang, two of them
-#   p260  `print~` (nine console lines per armed tick: `label:` and eight rows of eight `%.4g  `, stamped with the
-#         tick end, after every control line of the tick): a `del` bang, two bangs in one tick (one post), two ticks,
-#         the float 3 (three ticks), 2.7, a negative and 0.5, a float set over a count, no label (`print~`), `print~ 0`,
-#         `print~ A B` and a 64-byte label, no signal (zeros), three `print~` in Pd's order, a control print before and
-#         after, a host bang at a block start, and a block of the shapes `%.4g` is hard on (negative, -0, subnormal,
-#         inf, nan, ...)
-#   p274  a sub-patch's or abstraction's `inlet` / `outlet` objects at one x (Pd numbers the one later in the file
-#         first): two and three outlets at one x, two inlets, a tie among distinct x on both sides, `inlet~` /
-#         `outlet~` beside `inlet` / `outlet`, a nested sub-patch, an abstraction file, an unconnected let in the
-#         tie, a tie whose file order is not its y order
-#   p275  `poly` (control, every step from a metro; voices in queue cells, at most 16): notes taking the vacant voice
-#         freed longest ago (a never-used voice first), `poly 2 1` stealing the oldest voice (a flush, then the note),
-#         `poly 2 0` dropping the extra note, the same pitch held twice and an off taking the older one, an off for a
-#         pitch not held, `stop` in voice order, `clear` (silent, serials reset), `steal` mid-stream, a bare `poly`
-#         (one voice), a list `x v`, the right inlet's velocity (a fraction, a negative one is an off), truncated
-#         voice counts and a third creation argument, one outlet's fan-out before the next, `makenote` into a
-#         stealing `poly`
-#   p276  `delay` / `metro` / `timer` with a creation tempo and unit (`sec`, `min`, `msec`, `persec`, `permin`,
-#         `permsec`; from a loadbang): the unit's product / quotient, tempo 0, an amount <= 0, the right inlet in the
-#         unit, a value that is not exact in binary32, a metro stepped through a counter, a timer's two inlets, two
-#         units in one tick, the static schedule
-#   p277  the same clocks started by a HOST message (an `[r]` the host sends to, events at block starts): a float
-#         and a bang into a delay's left inlet, the right inlet then a bang, a re-arm before the firing (a bang and
-#         a float), `stop` before it fires, a float 1 / 0 / 3 into a metro, its right inlet changing the period, a
-#         timer's left and right bangs, a row with no print and no `[r pin]`
-#   p279  `list prepend <atoms>` (the creation atoms are the stored list): one, two and symbol atoms, none, a `stop`
-#         atom, the seven message shapes from the host (`3 4`, `5`, `bang`, `symbol hi`, `foo 2`, `1 foo 2`, `foo`)
-#         and from a loadbang (the static schedule and the queue's init target), a host float, the right inlet set
-#         by a loadbang's message (a list, a symbol, a bang) with the left one fed from the host or the loadbang,
-#         and the clone router written out by hand (`route` / `t a a a` and three `list prepend $1` abstractions)
-#   p286  a table class inside a plain signal `pd` sub-patch (Pd runs a sub-patch as one box of its parent's sort, at its
-#         `#N canvas` line; the reader runs before the writer in every row): a `tabwrite~` in a sub-patch read by `tabread~`
-#         / `tabread4~` of the root over 64, 200 and 1000 points, a `tabread~` / `tabread4~` in a sub-patch with an
-#         `outlet~` over a root writer's table, a writer fed through an `inlet~` and a reader indexed through one, both
-#         in sub-patches, two readers of one table, a writer two sub-patches deep, a metro re-starting the writer, and a
-#         `tabreceive~` of a read-only table in a sub-patch with signal lets
-#   p287  two lifts: (A) a float into the main (signal) inlet 0 of `clip~` when no signal reaches it (a `sig~`): from a
-#         loadbang in range, above and below the bounds and in J09's `clip~ 1 999999` shape, from the host (`[r pin]`
-#         events), from both, with host floats into the bounds, from a `metro` counter; (B) a `tabreceive~` over a table
-#         one message-driven top-level `tabwrite~` writes, the receiver sorted before the writer: 64, 200 and 1000
-#         points, a `metro` re-starting the writer, two receivers, a `start 10` and a `stop`, a host bang re-starting it
-#   p288  a `tabreceive~` over a table one `tabwrite~` writes, the receiver sorted before the writer, in a reblocked
-#         `block~` canvas (512, 512 4, 256 2, a 1000-point table cut at 512, two receivers, two regions, a region beside a
-#         root receiver) or a plain sub-patch, and the writer in the root or in a sub-patch (also two deep, and the Hann
-#         window shape `loadbang -> bng -> samplerate~ -> / 512 -> osc~`); a `metro`, a `start` / `stop` and a host bang
-#         re-starting the writer
-#   p289  a table filled once at load by `[loadbang] -> [const V( -> [s NAME]` (Pd's array method `const`), read by a
-#         root and a region `tabreceive~` (a table shorter than the block: zeros after it), `tabread~`, `tabread4~`; a bare
-#         `const` (zeros), two sends, two chains of one value, the fill then written by a `tabwrite~`, and the corpus
-#         patch I03's shape (a Hann table and a filled gain table read by one `block~ 512 4` canvas)
-#   p290  three lifts: (A) a `tabread~` / `tabread4~` over a table one `tabwrite~` writes, the writer sorted BEFORE the
-#         reader (root or sub-patch writer, `loadbang -> bng` chains, a dead second writer of the table, a `metro`, a
-#         `start` / `stop`, a host bang, two readers, 1000 points); (B) a reblocked `block~ 512` canvas with no `outlet~`
-#         whose `tabsend~` table nothing reads (the corpus patch J09's `pd fft`); (C) control boxes no source can fire
-#         inside a live `block~ 256` canvas (atoms and a `tabread`, a `bng` -> `msg` -> `bng` chain)
 #   p291  `f` / `float` / `i` / `int` fed from `loadbang` that reach a signal object on the static loadbang schedule:
 #         `sig~`, `osc~` (frequency and phase), a `*~` right inlet, `line~`; a bang and a float, a creation argument
 #         (`i 2.7` truncates), a negative fraction through `int`
@@ -1591,10 +1490,6 @@ tabsig_hv () {
 #         schedule: unpack's right-to-left outlets, a truncated and a short list, pack's right inlets, a bang, a spread
 #         list, the default slots, chains through both into `sig~`, an `osc~` frequency, a `*~` right inlet; `pack 0 50`
 #         into `line~` (the run-time queue's)
-#   p315  what a reblocked canvas and a table take from load time: a nameless `floatatom` passing its float on to a
-#         block~'s `set`, two receives of one name (a block~ `set` and a `*~` right inlet), an array `resize`d at load
-#         (shrunk, grown, shrunk to 1 then grown, read by `tabreceive~` and written by `tabwrite~`, the compressor's Hann
-#         shape), a `set` into a named `nbx` (stored without output, then a bang; a run-time `set` between bangs)
 #   p316  `list append` / `prepend` / `split` / `trim` / `length` and `[list <float>...]` fed from `loadbang` that reach a
 #         signal object on the static loadbang schedule: Pd's creation arguments (pd modes), the right inlets, split's three
 #         outlets (a shorter list, a negative point), the length of a bang, into `sig~`, an `osc~` frequency, a `*~` right inlet
@@ -1613,11 +1508,7 @@ tabsig_hv () {
 #   p342  `set` into a message box of floats on the run-time queue (`harness/testdata/simvalue-cycle285`): one and two
 #         floats, the box's output into another box, the corpus clickstrings1 shapes into `line~`, a `set` at load
 #         before the first bang, several sets between bangs, one setter into two boxes
-#   p343  `list append` / `split` / `trim` / `length` on the run-time queue (`harness/testdata/listprep-cl0`), each
-#         driven by a `metro` counter: append of a float, a list and a message, split longer than, equal to and
-#         shorter than its point, trim to a selector, length of each shape, symbol creation atoms, constants into the
-#         right inlets at load, `[list]` and `[list split]` with no atom
-VANOBJ_PD_PROBES="${VANOBJ_PD_PROBES:-$HARNESS/testdata/logsig-cycle235/probes $HARNESS/testdata/slopsig-cycle236/probes $HARNESS/testdata/vu-cycle237/probes $HARNESS/testdata/samplerate-cycle238/probes $HARNESS/testdata/tabreceive-cycle239/probes $HARNESS/testdata/tabsend-cycle240/probes $HARNESS/testdata/powsig-cycle241/probes $HARNESS/testdata/bag-cycle245/probes $HARNESS/testdata/lopsig-cycle246/probes $HARNESS/testdata/bangtilde-cycle247/probes $HARNESS/testdata/vsnaptilde-cycle258/probes $HARNESS/testdata/printtilde-cycle260/probes $HARNESS/testdata/letorder-cycle269/probes $HARNESS/testdata/poly-cycle273/probes $HARNESS/testdata/units-cycle274/probes $HARNESS/testdata/units-cycle275/probes $HARNESS/testdata/listprep-cl0/probes $HARNESS/testdata/subtab-cycle281/probes $HARNESS/testdata/clipctl-cycle282/probes $HARNESS/testdata/hannreblock-cycle283/probes $HARNESS/testdata/bandlimited-cycle284/probes $HARNESS/testdata/simvalue-cycle285/probes $HARNESS/testdata/delreadtime-cycle286/probes $HARNESS/testdata/regionctl-cycle295/probes $HARNESS/testdata/bpsig-cycle299/probes $HARNESS/testdata/noargs-cycle302/probes}"
+VANOBJ_PD_PROBES="${VANOBJ_PD_PROBES:-$HARNESS/testdata/simvalue-cycle285/probes $HARNESS/testdata/delreadtime-cycle286/probes $HARNESS/testdata/regionctl-cycle295/probes $HARNESS/testdata/bpsig-cycle299/probes $HARNESS/testdata/noargs-cycle302/probes}"
 vanobj_pd_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc mode w rows d f r n na nt p pn pa pt prefixes pre
   t0=$(date +%s)

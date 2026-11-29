@@ -1,0 +1,3 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 p239_tababs 1;
+#X obj 20 50 p239_tababs 2;

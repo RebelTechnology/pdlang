@@ -2,8 +2,8 @@
 //! text) when no `poly.pd` is found, so the control layer sees the body and never a `poly` box; a `poly.pd` on `-I`
 //! wins, as in hvcc. libpd and pdlang mode lower the box on the run-time queue (`poly.rs`, pure-data f009fd8d
 //! src/x_midi.c:981-1139): the lowering run through `desugar_gui` and `ControlPlan::build` on the queue's reference
-//! machine, and every refusal. The renders against libpd are the `p275` probes (`harness/testdata/poly-cycle273/`,
-//! `ci/gate.sh vanobj-pd`).
+//! machine, and every refusal. The renders against libpd are the compliance suite's `p275` rows
+//! (`tests/cases/vanobj.mk`).
 use super::super::*;
 use super::{
     PD_POLY_ARGS_REFUSAL, PD_POLY_CAP_REFUSAL, PD_POLY_INLET1_REFUSAL, PD_POLY_MSG_REFUSAL,

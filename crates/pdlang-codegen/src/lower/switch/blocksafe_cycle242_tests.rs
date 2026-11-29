@@ -238,23 +238,16 @@ fn hvcc_mode_ignores_block_as_before() {
 
 #[test]
 fn the_gated_probes_that_reblock_control_objects_are_not_refused() {
-    // Every `samplerate~` probe of the gated `vanobj-pd` rows and every `switch~` / `route` patch of the compliance
-    // suite's p155 and p341 rows (`tests/cases/vanobj.mk`, with the `p155gabs.pd` abstraction): none trips the new
-    // refusal.
+    // Every `samplerate~` patch of the compliance suite's p238 rows (with the `p238_srabs.pd` / `p238_srblk.pd`
+    // abstractions) and every `switch~` / `route` patch of its p155 and p341 rows (`tests/cases/vanobj.mk`, with the
+    // `p155gabs.pd` abstraction): none trips the new refusal.
     let root = env!("CARGO_MANIFEST_DIR");
     let mut files = Vec::new();
-    let top = format!("{}/../../harness/testdata/samplerate-cycle238/probes", root);
-    for d in std::fs::read_dir(&top).expect("probe dir") {
-        let d = d.expect("entry").path();
-        for f in std::fs::read_dir(&d).expect("probe subdir") {
-            files.push(f.expect("entry").path());
-        }
-    }
     let suite = format!("{}/../../tests/patches", root);
     for f in std::fs::read_dir(&suite).expect("tests/patches") {
         let f = f.expect("entry").path();
         let name = f.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        if name.starts_with("p155") || name.starts_with("p341") {
+        if name.starts_with("p238") || name.starts_with("p155") || name.starts_with("p341") {
             files.push(f);
         }
     }

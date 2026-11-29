@@ -1,0 +1,6 @@
+6144 float cut 400
+10240 float gain 0.9
+15360 float cut 9000
+20480 float gain -0.3
+25600 float cut 100
+30720 float gain 0.75

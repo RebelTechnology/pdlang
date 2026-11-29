@@ -1,0 +1,3 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 p240_abse 1 441;
+#X obj 20 50 p240_absl 2 660;

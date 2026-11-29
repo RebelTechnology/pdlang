@@ -213,15 +213,12 @@ In order, each leg failing the tier:
   (`tests/cases/tabsig.mk`, also the 12 `tabplay~` rows hvcc mode runs against libpd), and so did the `vanobj-pd`
   leg's `value`, `switch~`, `array` subcommand, run-time table, constant `set` / `symbol` re-target and
   symbol-argument `route` rows, prefixes `p154`-`p191` and `p341`, and its run-time symbol value, `text`,
-  `makefilename` / run-time send name, GUI alias and run-time table / text name rows, prefixes `p193`-`p216`
-  (`tests/cases/vanobj.mk`).
-- **vanobj-pd**: vanilla objects (`bang~`, `vsnapshot~`, `print~` in the `p260` rows: its nine console lines
-  per armed tick, line-exact with libpd's, and a table class inside a plain signal sub-patch in the `p286` rows:
-  `tabwrite~`, `tabread~`, `tabread4~`, `tabreceive~`, the reader run before the writer; and in the `p287` rows a float into
-  the main inlet of `clip~` and a `tabreceive~` over a table a `tabwrite~` writes; in the `p288` rows the receiver in a
-  reblocked `block~` canvas or a plain sub-patch and the writer in a sub-patch, in the `p289` rows a table filled at
-  load by `[loadbang] -> [const V( -> [s NAME]`, and in the `p290` rows a `tabwrite~` Pd runs before the readers of its
-  table, a `block~` canvas with no `outlet~` and control boxes no source can fire; in the `p291` / `p292` rows `f` / `float` /
+  `makefilename` / run-time send name, GUI alias and run-time table / text name rows, prefixes `p193`-`p216`,
+  and its signal-object (`log~`, `slop~`, `pow~`, `lop~`, `samplerate~`, `tabreceive~` / `tabsend~`, `bang~`,
+  `vsnapshot~`, `print~`, `clip~`'s inlets, table classes in sub-patches and reblocked canvases, a sub-tick delay
+  loop), `vu`, `bag`, `poly`, tempo-unit clock, `list prepend`, queue `list`, `until` and let-order rows, prefixes
+  `p235`-`p290`, `p293`, `p294`, `p315`, `p333`, `p334`, `p336` and `p343` (`tests/cases/vanobj.mk`).
+- **vanobj-pd**: vanilla objects (in the `p291` / `p292` rows `f` / `float` /
   `i` / `int` fed from `loadbang` that reach `sig~`, `osc~`, a `*~` right inlet or `line~` on the static loadbang schedule:
   bang, float, right inlet, creation argument, truncation, counters; in the `p297` / `p298` rows a float into `delread~`'s
   delay-time inlet from a loadbang message, a host receive or a `metro` chain, and Pd's delay rule: delay 0 in both sort

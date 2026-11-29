@@ -3925,7 +3925,7 @@ to A or B:
 
 - **Shape D — the voice-scan spigot loop.** The per-voice scan fans a `spigot`-gated message loop across the N voices.
   It was refused with the single size-or-loop text of then on the `spigot`'s `@hv __if`. With the causes split
-  (section 86) the poly probes that still meet it (`harness/testdata/poly-cycle273/probes/` `p275g_clear`,
+  (section 86) the poly probes that still meet it (`tests/patches/` `p275g_clear`,
   `p275m_fanout`, `p275n_makenote`, hvcc mode) show it is the depth cause, not `MAX_QUEUE_STMTS`: "the run-time control
   queue's message chain is nested more than 256 boxes deep here: a synchronous message loop through `f` (node
   5242885), entered 46 times, that the queue cannot bound (inside `spigot`, node 4194314)".
@@ -4095,7 +4095,7 @@ a pair whose DSP order is not modelled. `tabreceive~`'s refusal over a written t
 writer except the one `tabsend~`; a table with two `tabsend~`, or a `tabsend~` and another writer, is refused by the
 receiver too with both named.
 
-**Measured** (`harness/testdata/tabsend-cycle240/`, `bash ci/gate.sh vanobj-pd`): 16 probes, each audible, inf dB vs
+**Measured** (the p240 rows of `tests/cases/vanobj.mk`, on plibpd): 16 probes, each audible, inf dB vs
 libpd and line-exact in its print trace in libpd and pdlang mode, both DSP orders in each of a table of 64, 16 and 200
 points, the flush above 2^65 and below 2^-63, two receivers of one table, a sender nothing reads and a nameless one, a
 `$0-` table in two abstractions of opposite order, `env~` and `snapshot~` readers, a host float into the sender's input
@@ -4166,7 +4166,7 @@ creation); a message into the left inlet other than a bang, a float, a list of f
 `flush`, a symbol); a symbol or selector into the right inlet (`PD_BAG_INLET1_REFUSAL`); the re-entry above. A bang or a
 list into the right inlet is lowered as `inlet_wrong`'s post (the unit test; the `p245` probes keep Pd's console clean).
 
-**Measured** (`harness/testdata/bag-cycle245/`, `bash ci/gate.sh vanobj-pd`): 14 probes, each audible, inf dB vs libpd
+**Measured** (the p245 rows of `tests/cases/vanobj.mk`, on plibpd): 14 probes, each audible, inf dB vs libpd
 and line-exact in its print trace in libpd and pdlang mode, every step from a `[metro 65]`: add then bang (the list is
 kept), the first match removed and a miss, duplicates removed and counted one by one, `bag -u`, `count`, `flush`,
 `clear`, `unique 1` mid-stream with duplicates already in, a bang feeding a `[delay]` and a `[pipe]`, lists (`x v`),
@@ -4290,7 +4290,7 @@ list of floats, `stop`, `clear` or `steal <f>` (`PD_POLY_MSG_REFUSAL`; a bang, a
 into the right inlet (`PD_POLY_INLET1_REFUSAL`); the re-entry above. A bang or a list of floats into the right inlet is
 lowered as `inlet_wrong`'s post (as `bag`; the unit test, the `p275` probes keep Pd's console clean).
 
-**Measured.** `harness/testdata/poly-cycle273/` (`bash ci/gate.sh vanobj-pd`): 14 probes, each audible, inf dB vs libpd
+**Measured.** The p275 rows of `tests/cases/vanobj.mk` (on plibpd): 14 probes, each audible, inf dB vs libpd
 and line-exact in its print trace in libpd and pdlang mode, every step from a `[metro 65]`: notes into `poly 4` below the
 cap, `poly 2 1` stealing, `poly 2 0` full, the same pitch twice and an off taking the older, an off for a pitch not held,
 `stop`, `clear`, `steal` mid-stream, bare `poly`, a list `x v`, the right inlet's velocity (fraction, negative), a
@@ -4359,13 +4359,13 @@ the unit `ms` after a nonzero tempo (Pd reports it unknown: the static and timed
 `tempo` message into any clock (`PD_TEMPO_METHOD_REFUSAL`, it rescales a pending timeout). A `timer` or `delay`
 whose tempo is 0 accepts any unit name, as Pd reads none (`timer 0` is accepted: hvcc mode still refuses it).
 
-**Measured.** `harness/testdata/units-cycle274/` (`bash ci/gate.sh vanobj-pd`, 536 of 536 in both pd modes): 16 probes,
+**Measured.** The p276 rows of `tests/cases/vanobj.mk` (on plibpd, 536 of 536 in both pd modes): 16 probes,
 each audible, inf dB vs libpd and line-exact in its print trace in libpd and pdlang mode: `delay 0.25 1 sec`, `delay
 0.005 1 min`, `delay 1 4 persec`, `delay 1 120 permin`, `delay 2 100 msec`, `delay 100 0 sec`, `delay 0.1 -3 sec`, a
 right-inlet value in the unit, `delay 0.3 1 sec`, `metro 0.05 1 sec` and `metro 1 0.1 permsec` stepped through a counter,
 `timer 100 msec` / `timer 1 sec` with the bang and bang2 inlets, two clocks of different units in the same tick order,
 and two static-schedule rows. `pdctlfix_cycle138_tests.rs` pins the accepted and the still-refused lists and the static,
-queue, metro and timer paths. `harness/testdata/units-cycle275/` (548 of 548 in both pd modes): 12 probes (p277) with the
+queue, metro and timer paths. The p277 rows (548 of 548 in both pd modes): 12 probes with the
 clock started by a host message (`.events.txt` at block starts), each inf dB and line-exact in libpd and pdlang mode: a host
 float and a bang into a `delay`'s left inlet (`sec`, `min`), the right inlet then a bang (`persec`), a re-arm by a second bang
 and by a second float (`msec`), `stop` before the firing, a host float 1 / 0 / 3 into a `metro` (`sec`) and its right inlet
@@ -4409,7 +4409,7 @@ run-time length, which no object has today; it is not claimed.
 libpd line for line, and so do a host float (`7 5`, `7 -2.5`; with no atom, the float alone), the right inlet set by a
 list, a symbol and a bang, and a `stop` creation atom (a symbol like any other here).
 
-**Measured.** `harness/testdata/listprep-cl0/` (`bash ci/gate.sh vanobj-pd`, 563 of 563 in both pd modes, 548 before):
+**Measured.** The p279 rows of `tests/cases/vanobj.mk` (on plibpd, 563 of 563 in both pd modes, 548 before):
 15 probes (p279), each audible, inf dB vs libpd and line-exact in its print trace in libpd and pdlang mode:
 
 | Row | Feeds | Result |
@@ -4558,7 +4558,7 @@ run-time count. No exact attempt runs first, so a body that allocates queue stat
 in `pd seq16-d`) cannot block a rollback. A re-entrant float into `until`'s left inlet from its own body is refused with
 the loop cause (a recursion before the last step); a float into its right inlet stops it (Pd posts "no method").
 
-**Measured** (release builds; rows `harness/testdata/vsnaptilde-cycle258/probes/p333a-j`, `vanobj-pd`): every row inf dB
+**Measured** (release builds; rows p333a-j of `tests/cases/vanobj.mk`, on plibpd): every row inf dB
 and line-exact vs libpd in both pd modes; the base refuses all ten. Unit tests: `control/snapenv_until_tests.rs`.
 clickstrings1 now gets past both blockers in both pd modes (`dev queue-diag --all`: `queue: OK`); its first rows are
 `tabwrite~` (node 112): "under -fcompat=libpd or pdlang, a patch with a delay line inside a signal sub-patch AND a signal
@@ -4592,7 +4592,7 @@ inlet, a `bang` inlet that posts an inlet error), and anything but a bang into t
 a count (`pd_defaultlist`). hvcc mode keeps libs/pd/until.pd on the static schedule (unit test
 `until_counts_and_error_print`); the run-time queue keeps `pd_until_tmpl` above.
 
-**Measured** (release builds; rows `harness/testdata/vsnaptilde-cycle258/probes/p336a-j`, `vanobj-pd`): every row
+**Measured** (release builds; rows p336a-j of `tests/cases/vanobj.mk`, on plibpd): every row
 inf dB and line-exact vs libpd in both pd modes. The base gives five rows hvcc's until.pd output (`a_counts`,
 `d_bangsel`, `e_stopnew`, `h_spigot`: the `(heavy)` error print; `j_reenter`: until.pd's own count runs on after the
 re-entry, 10 lines where Pd prints 7), refuses two (`c_k1000`, `i_k4096`: the recursion) and passes three
@@ -4629,7 +4629,7 @@ message box only `loadbang`s feed, before the left inlet is used); a split point
 feed, is refused by `` `list <type>`: a run-time right inlet is not lowered by pdlang `` (`queue_list_right_refusal`).
 `list store` and every type in hvcc mode keep their refusals.
 
-**Measured.** `harness/testdata/listprep-cl0/` (`bash ci/gate.sh vanobj-pd`, 1128 of 1128 in both pd modes): 9 probes
+**Measured.** The p343 rows of `tests/cases/vanobj.mk` (on plibpd, 1128 of 1128 in both pd modes): 9 probes
 (p343), each driven by a `metro` counter (so it builds only on the queue), audible through a value of the object's output
 into a `sig~`, inf dB vs libpd and line-exact in its print trace in libpd and pdlang mode:
 

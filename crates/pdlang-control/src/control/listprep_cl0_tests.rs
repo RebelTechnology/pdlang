@@ -1,7 +1,7 @@
 //! `list prepend <atoms>` in the libpd / pdlang modes (x_list.c `list_prepend_new`: the creation atoms are the stored
 //! list): the static schedule and the run-time queue send stored ++ message, the queue takes a right-inlet message
 //! only from a constant a loadbang sends, and hvcc mode keeps its refusals (the pd modes' other `list` types on the
-//! queue: listq_tests.rs). Expected lines are libpd 0.56-5's (the p279 probes, harness/testdata/listprep-cl0).
+//! queue: listq_tests.rs). Expected lines are libpd 0.56-5's (the p279 rows of tests/cases/vanobj.mk).
 use crate::control::*;
 use crate::pdparse::CompatMode;
 
@@ -121,7 +121,7 @@ fn go(k: usize) -> (&'static str, Option<f32>) {
     )
 }
 
-/// The libpd lines of the seven shapes for each object (`harness/testdata/listprep-cl0/probes/p279{a,b,c,d,j}`).
+/// The libpd lines of the seven shapes for each object (`tests/patches/p279{a,b,c,d,j}_*.pd`).
 fn expected(obj: &str) -> Vec<&'static str> {
     match obj {
         "list prepend 7" => vec![
