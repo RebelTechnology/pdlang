@@ -515,7 +515,7 @@ full () {
   sigexpr_run "$BIN"
   tests_run "$BIN"  # the compliance test suite (tests/): make -C tests validate check
   tabsig_hv_run "$BIN"  # hvcc-mode tabread~ / tabread4~ / tabwrite~ vs hvcc, >= 90 dB
-  vanobj_pd_run "$BIN"  # run-time symbols, text, tabsend~ / tabreceive~ and the other vanilla probe dirs vs libpd, inf dB, traces line-exact
+  vanobj_pd_run "$BIN"  # log~, slop~, tabsend~ / tabreceive~ and the other vanilla probe dirs vs libpd, inf dB, traces line-exact
   blockunit_pd_run "$BIN"  # block units (fft~, ifft~, rfft~, rifft~, framp~) vs libpd, >= 120 dB and the held dB, traces line-exact
   extsig_run "$BIN"  # the embedded C externals (lrshift~, bob~, choice) through the shim vs the shim-hosted C on the same input, >= 120 dB (inf)
   externals_pd_run "$BIN"  # the embedded classes of the leg's rows (lrshift~, bob~, choice) vs libpd running the real external, >= 90 dB and the held dB, traces line-exact
@@ -1427,70 +1427,9 @@ tabsig_hv () {
 # goes through harness/plibpd.py and must be audible, inf dB vs libpd and line-exact in its print
 # trace in both pd modes, with at least 8 rows per prefix. hvcc mode keeps its refusals and has no
 # row here. The value / v, switch~, array subcommand, run-time table, constant set / symbol re-target and
-# symbol-argument route probes (p154-p191, p341) are rows of the compliance test suite (tests/cases/vanobj.mk).
+# symbol-argument route probes (p154-p191, p341) and the run-time symbol, text, makefilename / send-name, GUI alias
+# and run-time table / text name probes (p193-p216) are rows of the compliance test suite (tests/cases/vanobj.mk).
 # The prefixes (all driven from loadbang, metro and host `[r]` chains unless noted):
-#   p193  run-time symbol values (docs/DESIGN-symbols.md S1 part 1): `symbol X` message boxes
-#         chosen by a metro counter's `sel`, a `spigot` or a second metro, stored in `[symbol]`
-#         cells (left and right inlet, Pd's float / anything / list methods, the empty symbol),
-#         banged later, compared by `sel` (a made symbol equal to a constant takes its case, the
-#         reject outlet passes it on, a float `sel`, `t b f`), passed between cells and through
-#         `send`, printed
-#   p194  run-time symbol values (docs/DESIGN-symbols.md S1 part 2): `t s` / `t a` of an id, a
-#         bang, a float and a list; `pack` symbol slots (left, right, one slot, the initial
-#         `symbol`); `$k` relays of a symbol message and of a list holding an id; a run-time
-#         selector into `route`, `[symbol]`, `t b a` and print; `route` on a symbol message
-#         (`route symbol`, a symbol `route` rejecting it, a float `route`); a one-argument
-#         `sel`'s right inlet set by floats, constant symbols and ids
-#   p195  read-only `text` (docs/DESIGN-symbols.md S2 part 1): `text define -k` contents of
-#         several line shapes (`;` / `,` ends, an empty line, an unterminated last line) read
-#         by `text get` at run-time and constant line numbers (whole lines, out of range lines,
-#         field arguments and the field number / count inlets), `text size` (bang and float,
-#         an empty text), `text d`, `click` / `close`, the pointer into `print`, a note-name
-#         table (an ELSE pattern) and the lines' symbols relayed through `$k`, `t a` and `route`
-#   p196  read-only `text`'s whole-text clients (docs/DESIGN-symbols.md S2 part 2): `text tolist`
-#         (`;` / `,` as `\;` / `\,`, an empty and a one-symbol text); `text search` at constant and
-#         run-time keys (`=`, `>`, `<`, `near`, two keys, a symbol key from `pack s f`, `range`
-#         constant and run-time); `text sequence` without `-g` (`line`, `step`, `bang`, `stop`,
-#         `args`, a `,` line, run-time `line $1`), with `-g` (receivers in bus order, waits) and
-#         `-w sym` / `-w n`; a note-name lookup by `text search` + `text get` (an ELSE pattern)
-#   p197  `makefilename` over finite input sets (docs/DESIGN-symbols.md S5 part 1): ELSE chrono's
-#         clock digits (`%.2d` of `% 60` / `div 60`, `%.3d` of `mod 1000`), colour bytes (`%02x`,
-#         `0x%X`, `%#o`), constant floats, symbols and bangs into every conversion kind and a plain
-#         format, a made symbol taking a constant's `sel` case, a `%s` chain over ids, `%s-sr` of a
-#         `[symbol]` cell into `t s` / `pack s` / `$1` / `route`, negative and fractional inputs
-#         (`%+d`, `%03d|`, `%u`), empty strings (`%.0d`), a run-time id into number conversions
-#   p198  the send-name switches and `makefilename`'s `set` (docs/DESIGN-symbols.md S5 part 2a): a
-#         nameless `[s]`'s right inlet over a `makefilename` domain, constant symbols and a stored
-#         `[symbol]` (a name no receive binds: silent), a `;` target `$1` / `$2` (several parts, `,`
-#         messages, a run-time selector), a nameless `[v]`'s name inlet over named values and its own
-#         cell, ELSE's `%s-$1` send name in an abstraction, `set` among constant `%d` and `%s` formats
-#   p199  written `text` (docs/DESIGN-symbols.md S3): ELSE stack.pd's push / pop (`text insert` from a
-#         `v` line number, `text get` gating `text delete` on `!= 2`), a deque of mixed shapes,
-#         `text set` (whole line, field writes, past the end, a run-time line), `text delete` (a line,
-#         -1), `text define`'s `clear`, a ring and a copy through `text get` -> writer chains, field
-#         reads, run-time symbols written and read back into `sel`
-#   p200  written `text` from message boxes and its readers (docs/DESIGN-symbols.md S4): `text define`'s
-#         `set` / `addline` of lines ending in the symbol atom `;` / `,` (`\\\;` / `\\\,` in the file),
-#         `$1` beside one, an ELSE-style queue and a `pack` store, a printed message holding one; `text
-#         search` over a written text (`=`, `>`, `near`, a run-time symbol key, two keys, `range`), `text
-#         get` with its field number and count from its inlets
-#   p202  vanilla Pd's GUI and control aliases (`toggle` `hslider` `vslider` `my_numbox` `my_canvas` `rdb`
-#         `radiobut` `radiobutton` `fswap`, a `page` sub-canvas), bare and with saved records (the init flag
-#         included), and bare `tgl` `hsl` `vsl` `nbx` `hradio` `vradio` boxes (Pd's defaults), from message
-#         boxes, host floats and bangs, values past a slider's range or a radio's last cell
-#   p205  a run-time table name into an `array` subcommand's name inlet (docs/DESIGN-symbols.md S5
-#         part 2b): `makefilename` ids over a counter (and a `[symbol]` box through `t a`) into
-#         `array size` / `sum` / `get` / `max` / `min` / `set` / `quantile` / `random`, one id naming
-#         no table (Pd's "array: couldn't find named array" line), a constant `symbol` beside the ids
-#   p206  a run-time text name into a `text` client's name inlet (docs/DESIGN-symbols.md S5 part 2b):
-#         `makefilename` ids over a counter (and a `[symbol]` box through `t a`) into `text size` /
-#         `get` / `tolist` / `search` / `set` / `insert` / `delete`, one id naming no text (Pd's "text:
-#         couldn't find text buffer" line), a constant `symbol` beside the ids, two clients of one name
-#   p207  the fed-name ordering trap: a run-time name switch (a counter-driven
-#         `makefilename` naming a `send`, a `;` target, a nameless `value`, or a `text` client's name
-#         inlet) together with a `text` client or a `makefilename` in one patch -- a constant-named
-#         `text insert` / `set` / `size` / `delete` beside the switch, and a run-time text name beside a
-#         written text; all must lower (the insert's line shift once opened the makefilename domain)
 #   p235  the signal `log~` (no argument, a base 2 / 10 / 0.5 / 1 / 0 / -3 / near 1 / huge / denormal, a base
 #         sent to the right inlet by a message at load and by a metro counter, a `sig~` or a ramp into the
 #         right inlet with bases above 1, equal to 1, below 1 and at most 0), over a ramp through zero and
@@ -1678,7 +1617,7 @@ tabsig_hv () {
 #         driven by a `metro` counter: append of a float, a list and a message, split longer than, equal to and
 #         shorter than its point, trim to a selector, length of each shape, symbol creation atoms, constants into the
 #         right inlets at load, `[list]` and `[list split]` with no atom
-VANOBJ_PD_PROBES="${VANOBJ_PD_PROBES:-$HARNESS/testdata/symvalues-cycle193/probes $HARNESS/testdata/symvalues-cycle194/probes $HARNESS/testdata/text-cycle195/probes $HARNESS/testdata/text-cycle196/probes $HARNESS/testdata/mkfn-cycle197/probes $HARNESS/testdata/mkfn-cycle198/probes $HARNESS/testdata/text-cycle199/probes $HARNESS/testdata/text-cycle200/probes $HARNESS/testdata/guialias-cycle202/probes $HARNESS/testdata/tabname-cycle204/probes $HARNESS/testdata/arrname-cycle205/probes $HARNESS/testdata/textname-cycle206/probes $HARNESS/testdata/nametrap-cycle207/probes $HARNESS/testdata/tabsigname-cycle208/probes $HARNESS/testdata/tabwsetrt-cycle209/probes $HARNESS/testdata/tabwsetrt-narrow-cycle210/probes $HARNESS/testdata/text-cycle216/probes $HARNESS/testdata/logsig-cycle235/probes $HARNESS/testdata/slopsig-cycle236/probes $HARNESS/testdata/vu-cycle237/probes $HARNESS/testdata/samplerate-cycle238/probes $HARNESS/testdata/tabreceive-cycle239/probes $HARNESS/testdata/tabsend-cycle240/probes $HARNESS/testdata/powsig-cycle241/probes $HARNESS/testdata/bag-cycle245/probes $HARNESS/testdata/lopsig-cycle246/probes $HARNESS/testdata/bangtilde-cycle247/probes $HARNESS/testdata/vsnaptilde-cycle258/probes $HARNESS/testdata/printtilde-cycle260/probes $HARNESS/testdata/letorder-cycle269/probes $HARNESS/testdata/poly-cycle273/probes $HARNESS/testdata/units-cycle274/probes $HARNESS/testdata/units-cycle275/probes $HARNESS/testdata/listprep-cl0/probes $HARNESS/testdata/subtab-cycle281/probes $HARNESS/testdata/clipctl-cycle282/probes $HARNESS/testdata/hannreblock-cycle283/probes $HARNESS/testdata/bandlimited-cycle284/probes $HARNESS/testdata/simvalue-cycle285/probes $HARNESS/testdata/delreadtime-cycle286/probes $HARNESS/testdata/regionctl-cycle295/probes $HARNESS/testdata/bpsig-cycle299/probes $HARNESS/testdata/noargs-cycle302/probes}"
+VANOBJ_PD_PROBES="${VANOBJ_PD_PROBES:-$HARNESS/testdata/logsig-cycle235/probes $HARNESS/testdata/slopsig-cycle236/probes $HARNESS/testdata/vu-cycle237/probes $HARNESS/testdata/samplerate-cycle238/probes $HARNESS/testdata/tabreceive-cycle239/probes $HARNESS/testdata/tabsend-cycle240/probes $HARNESS/testdata/powsig-cycle241/probes $HARNESS/testdata/bag-cycle245/probes $HARNESS/testdata/lopsig-cycle246/probes $HARNESS/testdata/bangtilde-cycle247/probes $HARNESS/testdata/vsnaptilde-cycle258/probes $HARNESS/testdata/printtilde-cycle260/probes $HARNESS/testdata/letorder-cycle269/probes $HARNESS/testdata/poly-cycle273/probes $HARNESS/testdata/units-cycle274/probes $HARNESS/testdata/units-cycle275/probes $HARNESS/testdata/listprep-cl0/probes $HARNESS/testdata/subtab-cycle281/probes $HARNESS/testdata/clipctl-cycle282/probes $HARNESS/testdata/hannreblock-cycle283/probes $HARNESS/testdata/bandlimited-cycle284/probes $HARNESS/testdata/simvalue-cycle285/probes $HARNESS/testdata/delreadtime-cycle286/probes $HARNESS/testdata/regionctl-cycle295/probes $HARNESS/testdata/bpsig-cycle299/probes $HARNESS/testdata/noargs-cycle302/probes}"
 vanobj_pd_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc mode w rows d f r n na nt p pn pa pt prefixes pre
   t0=$(date +%s)
@@ -1695,7 +1634,7 @@ vanobj_pd_run () {  # $1 = pdlang binary
         [ -f "$f$r.pd" ] && { echo "$f$r.pd" >> "$rows"; n=$((n + 1)); }
       done
     done
-    # the probe prefixes (`p193`, ...): every leading `p<digits>` of a probe file in $VANOBJ_PD_PROBES, so a new
+    # the probe prefixes (`p235`, ...): every leading `p<digits>` of a probe file in $VANOBJ_PD_PROBES, so a new
     # probe dir is counted without a list to edit
     prefixes=$(sed 's|.*/||; s|^\(p[0-9]*\).*|\1|' "$rows" | sort -u | tr '\n' ' ')
     prefixes=${prefixes% }

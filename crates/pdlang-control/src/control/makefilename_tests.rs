@@ -1,7 +1,7 @@
 //! `makefilename` over finite input sets (symvals/makefilename.rs): the format scan, every conversion's strings
 //! against the image's glibc (harness/testdata/mkfn-cycle197/glibc_rows.tsv, made by `glibc_rows.c` beside it),
 //! the lookup over an analysed range on the queue's reference machine, and each refusal. The renders against
-//! libpd are the `vanobj-pd` leg's p197 probes (harness/testdata/mkfn-cycle197/probes).
+//! libpd are the p197 rows of the compliance test suite (tests/cases/vanobj.mk).
 use super::super::super::*;
 use super::*;
 use crate::pdparse::CompatMode;

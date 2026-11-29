@@ -1,7 +1,7 @@
 //! The pd-mode send-name switches (symvals.rs: a nameless `send`'s right inlet, a message box `;` target `$k`, a
 //! nameless `value`'s name inlet) and `makefilename`'s `set` among constant formats (symvals/makefilename.rs), on the
-//! queue's reference machine, and each refusal. The renders against libpd are the `vanobj-pd` leg's p198 probes
-//! (harness/testdata/mkfn-cycle198/probes).
+//! queue's reference machine, and each refusal. The renders against libpd are the p198 rows of the compliance test
+//! suite (tests/cases/vanobj.mk).
 use super::super::*;
 use super::makefilename::{PD_MKFN_SET_ARG_REFUSAL, PD_MKFN_SET_RT_REFUSAL};
 use super::*;

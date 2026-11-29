@@ -12,7 +12,7 @@
 //! * the plan routing (plan.rs) runs the `text` and `makefilename` branches for a name-switch patch too, so a
 //!   `text` client's own shape refusal names the `text`, not a misleading reason.
 //!
-//! The renders against libpd are the `vanobj-pd` leg's p207 probes (harness/testdata/nametrap-cycle207/probes).
+//! The renders against libpd are the p207 rows of the compliance test suite (tests/cases/vanobj.mk).
 use super::symvals::makefilename::PD_MKFN_OPEN_REFUSAL;
 use super::*;
 use crate::pdparse::CompatMode;

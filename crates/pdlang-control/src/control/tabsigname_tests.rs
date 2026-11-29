@@ -7,9 +7,8 @@
 //! and an id no declared table binds posts `error: NAME: no such array` once at the `set` (not per sample, unlike
 //! the control reader) and then the object reads 0. The refusals that stay: an open id range
 //! (`PD_TAB_NAME_OPEN_REFUSAL`) and `pd_tab_set_names`' own `set $k` refusal (the non-run-time helper). The
-//! per-sample read and its 0-for-unknown are the `vanobj-pd` leg's p208 probes
-//! (harness/testdata/tabsigname-cycle208/probes), the writer's per-sample write the p209 probes
-//! (harness/testdata/tabwsetrt-cycle209/probes); the writer's full-graph lowering is tested in
+//! per-sample read and its 0-for-unknown are the p208 rows of the compliance test suite (tests/cases/vanobj.mk),
+//! the writer's per-sample write its p209 rows; the writer's full-graph lowering is tested in
 //! src/control_lowering_cycle184_tests.rs (`tabwsetrt`), which links the codegen.
 use super::super::*;
 use super::*;

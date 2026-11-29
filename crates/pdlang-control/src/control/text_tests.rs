@@ -1,7 +1,7 @@
 //! Read-only `text` on the pd-mode queue (text.rs): the contents the front end reads from `#A`, their lines and
 //! shapes, the rodata a run-time read builds, what a read prints on the queue's reference machine, the shape cap and
-//! every refusal by name. The renders against libpd are the `vanobj-pd` leg's p195 probes
-//! (harness/testdata/text-cycle195/probes).
+//! every refusal by name. The renders against libpd are the p195 rows of the
+//! compliance test suite (tests/cases/vanobj.mk).
 use super::super::super::*;
 use super::*;
 use crate::pdparse::CompatMode;

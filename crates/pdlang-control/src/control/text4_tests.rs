@@ -1,8 +1,8 @@
 //! Written `text` from patch files and its run-time readers on the pd-mode queue (text.rs, "Written texts"): a
 //! message box's symbol atom `;` / `,` (`\\\;` / `\\\,` in the file) is one atom of its message in the pd modes, so
 //! `text define`'s `set` / `addline` from a box writes lines; `text search` over the cells; `text get` with its field
-//! number and count from its inlets. The renders against libpd are the `vanobj-pd` leg's p200 probes
-//! (harness/testdata/text-cycle200/probes).
+//! number and count from its inlets. The renders against libpd are the p200 rows of the
+//! compliance test suite (tests/cases/vanobj.mk).
 use super::super::super::*;
 use crate::pdparse::CompatMode;
 

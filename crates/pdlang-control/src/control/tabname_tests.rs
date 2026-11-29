@@ -1,8 +1,8 @@
 //! A run-time table name (`makefilename` -> `[set $1(`) into the control `tabread` / `tabread4` / `tabwrite`
 //! (symvals.rs `pd_tab_names_q` / `pd_tab_set_rt`; docs/DESIGN-control-runtime.md section 71) on the queue's reference
 //! machine: the lowering over the tables the id range names, Pd's "no such array" post for an id no table binds, the
-//! open-set refusal, and the signal reader's unchanged refusal. The renders against libpd are the `vanobj-pd` leg's
-//! p204 probes (harness/testdata/tabname-cycle204/probes).
+//! open-set refusal, and the signal reader's unchanged refusal. The renders against libpd are the p204 rows of
+//! the compliance test suite (tests/cases/vanobj.mk).
 use super::super::*;
 use super::*;
 use crate::pdparse::CompatMode;
