@@ -1550,7 +1550,7 @@ pub(crate) fn pd_table_list_written_only(patch: &Patch, name: &str) -> bool {
 }
 
 /// Cycle 157: may the source of edge `e` send only bangs (so the `array` box it feeds never sets its onset)?
-fn pd_bang_only_src(patch: &Patch, e: &Edge) -> bool {
+pub(crate) fn pd_bang_only_src(patch: &Patch, e: &Edge) -> bool {
     let Some(s) = patch.node(e.src_node) else {
         return false;
     };

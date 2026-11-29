@@ -870,6 +870,9 @@ mod pdpipe_cycle108_tests;
 mod named_warnings_tests;
 #[cfg(test)]
 mod pdtablelist_cycle122_tests;
+/// Pd's `garray` method messages to a table's name (`const`, the refused selectors) and the `[$0] -> [; $1-NAME(` box.
+#[cfg(test)]
+mod constmsg_tests;
 /// `f` / `float` / `i` / `int` whose output reaches a signal object, on the static loadbang schedule.
 #[cfg(test)]
 mod simvalue_cycle285_tests;

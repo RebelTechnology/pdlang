@@ -1821,8 +1821,84 @@ fn desugar_gui_rewrites(patch: &Patch) -> Patch {
     let p = drop_unfed_symbol_atoms(p, &unfed);
     super::vu::lower_pd_vu_receive(&lower_pd_values(&lower_iemgui_init(
         patch,
-        &lower_pd_sends(&p),
+        &lower_pd_sends(&lower_pd_dollar0_msgs(&p)),
     )))
+}
+
+/// The value a `[$0]` box (an object box whose text is its canvas's `$0`, which the loader resolved: Pd's `[float]` of
+/// that value) sends to message box `m` when it is `m`'s every source: `Some(v)` when every connection into `m` comes
+/// from outlet 0 of one such box `z` and every connection into `z` (none at all included) reaches its inlet 0 from a
+/// box that sends only bangs (`prims::pd_bang_only_src`), so `z` sends `v` every time it sends.
+fn pd_dollar0_src(patch: &Patch, m: &Node) -> Option<f32> {
+    let mut src: Option<usize> = None;
+    for e in patch.edges.iter().filter(|e| e.dst_node == m.index) {
+        if e.dst_inlet != 0 || e.src_outlet != 0 || src.is_some_and(|s| s != e.src_node) {
+            return None;
+        }
+        src = Some(e.src_node);
+    }
+    let z = patch.node(src?)?;
+    if !z.args.is_empty() {
+        return None;
+    }
+    let v = super::float_obj_value(z)?;
+    // A `[$0]` nothing feeds never sends (nor does the box): the realised name is still the one Pd would use.
+    patch
+        .edges
+        .iter()
+        .filter(|e| e.dst_node == z.index)
+        .all(|e| e.dst_inlet == 0 && super::prims::pd_bang_only_src(patch, e))
+        .then_some(v)
+}
+
+/// libpd / pdlang mode: a message box `m` whose every source is a `[$0]` box fed only by bangs ([`pd_dollar0_src`])
+/// receives that canvas's `$0` as its `$1` each time, so a symbol atom holding `$1` inside a longer token (`$1-NAME`,
+/// a `;` part's receiver `\; $1-NAME const 0` included) is that symbol with `$1` realised (Pd's
+/// `binbuf_realizedollsym`, `src/m_binbuf.c` ~530, at message time): the box is rewritten with the name, so the
+/// `;` part becomes a constant send ([`lower_pd_sends`]). A box with any other dollar symbol (`$2-x`, `$0-x`) is left
+/// as it is (the message-box refusal names it). Every other patch is returned unchanged.
+fn lower_pd_dollar0_msgs(patch: &Patch) -> Patch {
+    if patch.compat.follows_hvcc() {
+        return patch.clone();
+    }
+    let embedded = |t: &str| {
+        let d = t.strip_prefix('\\').unwrap_or(t);
+        d != "$1" && d.contains('$')
+    };
+    let mut out: Option<Patch> = None;
+    for (k, m) in patch.nodes.iter().enumerate() {
+        if m.kind != NodeKind::Placeholder || m.name != "msg" || !m.body.iter().any(|t| embedded(t))
+        {
+            continue;
+        }
+        // Only `$1` may be realised: every `$` of an embedded token is a `$1` not followed by a digit.
+        let only_one = m.body.iter().filter(|t| embedded(t)).all(|t| {
+            let d = t.replace("\\$", "$");
+            d.match_indices('$').all(|(i, _)| {
+                d[i + 1..].starts_with('1') && !d[i + 2..].starts_with(|c: char| c.is_ascii_digit())
+            })
+        });
+        if !only_one {
+            continue;
+        }
+        let Some(v) = pd_dollar0_src(patch, m) else {
+            continue;
+        };
+        let text = num_token(v as f64);
+        let p = out.get_or_insert_with(|| patch.clone());
+        p.nodes[k].body = m
+            .body
+            .iter()
+            .map(|t| {
+                if embedded(t) {
+                    t.replace("\\$1", &text).replace("$1", &text)
+                } else {
+                    t.clone()
+                }
+            })
+            .collect();
+    }
+    out.unwrap_or_else(|| patch.clone())
 }
 
 /// The `symbolatom` / `listbox` boxes whose receive name never fires: a plain name nothing in the patch sends to (no
