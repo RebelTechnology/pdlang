@@ -1,7 +1,7 @@
 //! libpd / pdlang-mode `vsnapshot~` (Pd's block snapshot read at a message's own time, on the run-time queue): the
 //! queue's value against Pd's own arithmetic (`d_ctl.c:535-577`, `m_sched.c:147-159`, 21-24), and what it is not built
 //! with, refused by a text that names it, in both modes. The lowering itself is checked against libpd by the `p258`
-//! rows of the compliance suite (`tests/cases/vanobj.mk`, patches in `tests/patches`).
+//! rows of the compliance suite (`tests/cases/vanobj.mk`, patches in `tests/patches/vanobj`).
 use super::*;
 use pdlang_control::control::{hv_hash_str, ControlPlan, QueuePlan, TVal};
 use pdlang_front::pdparse::CompatMode;

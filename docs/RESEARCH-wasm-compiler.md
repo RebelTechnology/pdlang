@@ -133,7 +133,7 @@ Module start, the same on every row (± 5 ms): `WebAssembly.compile` 51 ms, fact
 
 | Patch (boxes) | Mode | Native median (min-max) ms | Wasm cold 1st ms | Wasm median (min-max) ms, 10 runs | Ratio | Object vs native |
 |---|---|---:|---:|---:|---:|---|
-| `tests/patches/p141a_nan.pd` (64) | pdlang | 35.8 (34.2-37.0) | 395 | 65.9 (53.7-67.8) | 1.8x | identical |
+| `tests/patches/sigexpr/p141a_nan.pd` (64) | pdlang | 35.8 (34.2-37.0) | 395 | 65.9 (53.7-67.8) | 1.8x | identical |
 | | hvcc | 43.2 (42.4-44.2) | 387 | 75.5 (57.5-80.9) | 1.7x | **differs** (7,052 vs 7,300 bytes; cause 5b) |
 | **`patch100.pd` (101)** | **pdlang** | **77.9 (76.2-78.6)** | **542** | **137.6 (133.1-191.2)** | **1.8x** | **identical** (20,480 bytes) |
 | | **hvcc** | **62.0 (61.2-63.1)** | **457** | **94.7 (90.3-125.7)** | **1.5x** | **identical** (9,424 bytes) |

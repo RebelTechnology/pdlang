@@ -3,7 +3,7 @@
 //! modes) and hvcc's abstractions (hvcc mode), the right inlets, `change`'s dropped repeat and `swap`'s order. The
 //! messages a class has no Pd method for and a `del` dispatch stay refused, the classes not lifted keep their text,
 //! and the public build keeps the old text for each. The renders against libpd and hvcc:
-//! `tests/patches/p302*` / `p303*` (rows of `tests/cases/vanobj.mk`; the hvcc rows of `harness/corpus.txt`).
+//! `tests/patches/vanobj/p302*` / `p303*` (rows of `tests/cases/vanobj.mk`; the hvcc rows of `harness/corpus.txt`).
 use crate::control::*;
 use crate::pdparse::CompatMode;
 

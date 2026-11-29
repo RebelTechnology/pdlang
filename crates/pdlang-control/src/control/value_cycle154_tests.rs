@@ -14,7 +14,7 @@ const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 /// The compliance suite's patches: the p154 rows (`tests/cases/vanobj.mk`) are the probes named here.
 const PROBES: &str = concat!(
     concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
-    "/tests/patches"
+    "/tests/patches/vanobj"
 );
 
 fn pt(body: &str, mode: CompatMode) -> Patch {

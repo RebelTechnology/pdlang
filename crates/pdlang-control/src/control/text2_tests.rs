@@ -2,7 +2,7 @@
 //! relations, best-match rule and `range`) and `text sequence` (`-g`, `-w`, `line` / `step` / `bang` / `stop`):
 //! their compile-time models against Pd's rules, what each prints on the queue's reference machine (in output order),
 //! and every refusal by name. The renders against libpd are the p196 rows of the compliance test suite
-//! (tests/cases/vanobj.mk, the patches in tests/patches), whose libpd traces the probe tests below quote.
+//! (tests/cases/vanobj.mk, the patches in tests/patches/vanobj), whose libpd traces the probe tests below quote.
 use super::super::super::*;
 use super::*;
 use crate::pdparse::CompatMode;
@@ -18,7 +18,7 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
 
 fn probe(name: &str, mode: CompatMode) -> Patch {
     let path = format!(
-        "{}/../../tests/patches/{}.pd",
+        "{}/../../tests/patches/vanobj/{}.pd",
         env!("CARGO_MANIFEST_DIR"),
         name
     );

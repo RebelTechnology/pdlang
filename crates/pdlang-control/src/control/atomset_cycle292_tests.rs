@@ -2,7 +2,7 @@
 //! `gatom_set`): the value is stored and nothing is output; a later bang or float outputs as Pd does. A `set` into a
 //! plain `[f]` (Pd's `float` class has no `set` method) and every hvcc-mode `set` keep the queue's value refusal. Run
 //! through `desugar_gui` and the queue's reference machine; the renders against libpd are the p313 rows of
-//! `tests/cases/vanobj.mk`, whose patches (`tests/patches`) these tests also load.
+//! `tests/cases/vanobj.mk`, whose patches (`tests/patches/vanobj`) these tests also load.
 use super::super::*;
 use crate::pdparse::CompatMode;
 
@@ -10,7 +10,7 @@ const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 const PROBES: &str = concat!(
     concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
-    "/tests/patches"
+    "/tests/patches/vanobj"
 );
 
 fn pt(body: &str, mode: CompatMode) -> Patch {

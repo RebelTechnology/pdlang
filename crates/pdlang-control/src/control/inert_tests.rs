@@ -1,7 +1,7 @@
 //! Unconnected inert boxes (classes.rs `dropped_box`, desugar.rs `drop_inert_boxes`): a box the class check would
 //! refuse is dropped with a `dropped-box` warning when it has no connection, no name and no effect without input, in
 //! every mode; every other box keeps the result it had. The renders against libpd are the compliance suite's p308
-//! rows (tests/patches/p308*, tests/cases/vanobj.mk); the driver's tests cover the flags and the unknown classes.
+//! rows (tests/patches/vanobj/p308*, tests/cases/vanobj.mk); the driver's tests cover the flags and the unknown classes.
 use super::super::desugar::drop_inert_boxes;
 use super::super::*;
 use super::*;

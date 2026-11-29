@@ -31,13 +31,21 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   hold the same NaN rule: a NaN sample equals any NaN sample, an infinity only itself (`snr` is taken over the
   samples finite on both sides). `python3 tests/checks/_dsp.py --self-test` tests these compares (the `tests` leg
   runs it).
-- `patches/`: the test patches, one folder for all (it is every patch's abstraction search path: name a patch with a
-  prefix, never after an object; `t_delays.pd` / `t_delays_long.pd`, hvcc's abstractions, keep their names because
-  the `sigexpr-` patches name them). A patch with no `dac~` of its own whose audio a row checks (the `sigexpr-` and
-  `p141` rows: `expr~` printed through `snapshot~`) is rendered on both sides from a tapped copy, `$BUILD/tap/<patch>.pd`
+- `patches/`: the test patches, one folder per row family: `patches/<family>/` holds the patches of
+  `cases/<family>.mk`, their `.events` files and `.receive-all` markers and the abstractions they load (Pd and pdlang
+  look for an abstraction in the patch's own folder). An abstraction several families load is in `patches/shared/`,
+  with a link `../shared/<name>` to it in each of their folders. A name is unique across the folders (a row
+  `<patch>-<mode>` finds its patch through `rules.mk`'s VPATH over them): name a patch with a prefix, never after an
+  object; `t_delays.pd` / `t_delays_long.pd`, hvcc's abstractions, keep their names because the `sigexpr-` patches
+  name them. A new patch goes in its family's folder; `python3 tests/tools/relocate.py` moves a file that is not
+  there (a flat file, or an abstraction a second family now loads) with `git mv` and rewrites the `tests/patches/`
+  paths that name it in the tracked files; `--check` lists both and exits 1 (`relocate.py`'s docstring). `make
+  validate` fails on a file directly in `patches/`, a folder of no family, a name in two folders or a row's patch
+  outside its family's folder. A patch with no `dac~` of its own whose audio a row checks (`patches/sigexpr/`:
+  `expr~` printed through `snapshot~`) is rendered on both sides from a tapped copy, `$BUILD/tap/<patch>.pd`
   (`tools/tap.py`, run by `rules.mk`: a `dac~` on every outlet of every top-level `expr~` / `fexpr~`, which changes no
-  print), with those abstractions beside it; the file in `patches/` stays verbatim. The soundfiler patches
-  (`psf_*`, `cases/soundfiler.mk`, written by `tools/gen_probes.py`) read `../snd/<file>`: no sound file is
+  print), with that folder's abstractions beside it; the file in `patches/` stays verbatim. The soundfiler patches
+  (`patches/soundfiler/`, `cases/soundfiler.mk`, written by `tools/gen_probes.py`) read `../snd/<file>`: no sound file is
   committed, `tools/gen_sounds.py` writes them from formulas into `$BUILD/snd/`, and both sides render a copy,
   `$BUILD/sf/<patch>.pd`, so `snd/` is the folder beside the copy's; their goldens depend on `gen_sounds.py` too.
   A compiled patch that imports `pdlang_host_load` (a load-time read the object does not embed) is linked by
@@ -49,7 +57,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   external's post reaches `host.c` as a print labelled `pdlang_post`, written as the console line Pd's trace holds. Both
   render `FRAMES` (48128, about 1 s at 48 kHz) stereo frames and feed an `adc~` the same two input channels,
   `input.h` (4096 deterministic frames, then silence), so a patch reading `adc~` compares exactly.
-- Host events: a patch's optional `patches/<patch>.events` holds one event per line, `<frame> float <receive>
+- Host events: a patch's optional `patches/<family>/<patch>.events` holds one event per line, `<frame> float <receive>
   <value>` or `<frame> bang <receive>`, the frame a multiple of 64, the lines in order of frame (`events.h`;
   `make validate` checks the form). Both renderers send each event before the 64-frame block (Pd's tick) that starts
   at its frame, events of one frame in file order: the oracle with `libpd_float` / `libpd_bang`, `host.c` with
@@ -60,7 +68,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   (`Channel-Push`, `Channel-A`, `Channel-B`); `pevents_rprint` tests it.
 - Receive-all marker: a patch without host events whose build without `--host-receive-all` differs from the one its
   checks need (a plain receive that, only when exposed, sends a box the static schedule refuses to the run-time
-  queue: `p155e_inlet`, `p155g_abs`, and the `vanobj.mk` rows its comments name) has an empty `patches/<patch>.receive-all`; `tools/render.sh` then builds it
+  queue: `p155e_inlet`, `p155g_abs`, and the `vanobj.mk` rows its comments name) has an empty `patches/<family>/<patch>.receive-all`; `tools/render.sh` then builds it
   with `--host-receive-all` and no events. It is a prerequisite of the patch's rows' outputs (not of the golden:
   Pd's side does not read it). `make validate` fails on a marker with no patch beside it, a marker that is not
   empty, or one beside a `.events` file. A patch whose checks pass without the flag has no marker.
@@ -75,7 +83,7 @@ building in `$SCRATCH_DIR`.
 cache. `make coverage-code` also writes the per-line export `$BUILD/cov/pdlang.lcov` of its instrumented pdlang
 (`$BUILD/cov/target/release/pdlang`).
 
-A probe leg of `ci/run.sh` moves here as rows (`cases/<family>.mk`, `patches/`), and the leg is deleted in the same
+A probe leg of `ci/run.sh` moves here as rows (`cases/<family>.mk`, `patches/<family>/`), and the leg is deleted in the same
 change. `tools/mkrows.py` writes the rows from the leg's rows file (`exact` and `trace`, or with `--held` an `snr` bar
 per pd mode from a list of each row's dB, and with `--reasons` the `deviations.tsv` lines of those bars). The
 block units and reblocked canvases (`fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`, `block~ N [overlap]` and what runs

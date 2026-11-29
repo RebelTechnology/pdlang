@@ -58,7 +58,10 @@ coverage-behaviour:
 
 # An instrumented pdlang in its own target dir; every row compiled again with it in $(COV)/run (a fresh
 # directory, so nothing is skipped as up to date); the profiles merged and summarised, and exported per line as
-# $(COV)/pdlang.lcov (tools/coverage.py covdiff compares two runs' lines).
+# $(COV)/pdlang.lcov (tools/coverage.py covdiff compares two runs' lines). The rows' compiles write into a pool of 8
+# profiles that LLVM's runtime merges into under a lock (`%8m`): a per-process name (`%p`) is reused when the
+# container's pids wrap (pid_max 32768) over a run's thousands of processes, and the later compile overwrote the
+# earlier one's profile (about 100 of 3460 lost a run, so the line count moved from run to run).
 coverage-code:
 	@mkdir -p $(COV) $(GOLDEN)
 	cd $(TESTS)/.. && LLVM_PROFILE_FILE=$(COV)/cargo-%p.profraw RUSTFLAGS="-C instrument-coverage" \
@@ -66,7 +69,7 @@ coverage-code:
 	rm -rf $(COV)/run $(COV)/prof
 	@mkdir -p $(COV)/run
 	@ln -sfn $(GOLDEN) $(COV)/run/golden
-	-@LLVM_PROFILE_FILE=$(COV)/prof/pdlang-%p.profraw $(MAKE) --no-print-directory -C $(COV)/run \
+	-@LLVM_PROFILE_FILE=$(COV)/prof/pdlang-%8m.profraw $(MAKE) --no-print-directory -C $(COV)/run \
 	    -f $(TESTS)/rules.mk TESTS=$(TESTS) PDLANG=$(COV)/target/release/pdlang check > $(COV)/run.log 2>&1
 	@$(LLVM_BIN)/llvm-profdata merge -sparse -o $(COV)/pdlang.profdata $(COV)/prof/*.profraw
 	@$(LLVM_BIN)/llvm-cov export -summary-only -instr-profile=$(COV)/pdlang.profdata \

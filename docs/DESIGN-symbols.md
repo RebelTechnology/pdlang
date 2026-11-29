@@ -177,7 +177,7 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
 
 ## 4. How each step is checked
 
-- **Probes vs libpd**: rows of `tests/cases/vanobj.mk` (`tests/patches/p<topic>_....pd`, never an object's name), in
+- **Probes vs libpd**: rows of `tests/cases/vanobj.mk` (`tests/patches/vanobj/p<topic>_....pd`, never an object's name), in
   the `tests` leg of `full`: inf dB vs libpd with a line-exact `print` trace in both pd modes. Every step's probes print
   the symbols they make, so the trace checks the strings, the ids' identity (a made symbol equal to a constant takes
   the constant's branch of a `sel`) and the order. A probe must not make Pd post (the trace would hold the post),

@@ -1,14 +1,14 @@
 //! Run-time symbol values on the pd-mode queue (symvals.rs): the static table, `[symbol]`'s cell, `sel` on ids and
 //! the refusals that name every other consumer. Run through `desugar_gui` and `ControlPlan::build` on the queue's
 //! reference machine; the renders against libpd are the p193 rows of the compliance test suite
-//! (tests/cases/vanobj.mk, the patches in tests/patches).
+//! (tests/cases/vanobj.mk, the patches in tests/patches/vanobj).
 use super::super::*;
 use super::*;
 use crate::pdparse::CompatMode;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
-const PROBES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/patches");
+const PROBES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/patches/vanobj");
 
 fn pt(body: &str, mode: CompatMode) -> Patch {
     let mut p = crate::pdtree::parse_patch_file("t.pd", &format!("{}{}", H, body)).expect("parses");

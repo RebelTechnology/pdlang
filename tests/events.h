@@ -1,6 +1,6 @@
 /* tests/events.h: a patch's host events, read by tests/host.c and tests/oracle/libpd_render.c.
  *
- * tests/patches/<patch>.events holds one event per line, either
+ * tests/patches/<family>/<patch>.events holds one event per line, either
  *   <frame> float <receive> <value>
  *   <frame> bang <receive>
  * <frame> a multiple of 64, the lines in order of frame (tools/validate.py checks the form). Both

@@ -1,7 +1,7 @@
 //! Pd's `route` with a symbol first argument in libpd / pdlang mode (prims.rs `pd_route_types`): `float`, `symbol`,
 //! `list` and `bang` cases route by type (`route_list`), any other case by selector (`route_anything`), the reject
 //! outlet sends the whole message, on the static loadbang schedule (sim.rs) and on the run-time queue (symvals.rs).
-//! Each expected print is libpd's trace of the probe of the same shape (`tests/patches/p341*.pd`, rows of the
+//! Each expected print is libpd's trace of the probe of the same shape (`tests/patches/vanobj/p341*.pd`, rows of the
 //! compliance suite's `tests/cases/vanobj.mk`). hvcc mode keeps hvcc's `__switchcase` (a hash of element 0, or of element 1 after a
 //! `symbol`); a message into a one-case symbol box's right inlet and a `float` message without a float are refused.
 use crate::control::*;

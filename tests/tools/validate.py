@@ -8,9 +8,13 @@ Fails (exit 1) when
 - a check below exact (anything but `exact` and `trace`) has no line in deviations.tsv;
 - a line of deviations.tsv matches no check line (stale), or is malformed;
 - a line of tests/PROVENANCE is malformed, or its file is missing or has another sha256;
-- a tests/patches/<patch>.events file has no patch beside it, is empty, or has a line not in the form of
+- a file is directly in tests/patches/, or a folder there is neither a row family's (tests/cases/<family>.mk) nor
+  shared/, or a link is not one to ../shared/<its name>;
+- a file's name is in two folders of tests/patches/, or a row's patch is not in its family's folder;
+- a tests/patches/<family>/<patch>.events file has no patch beside it, is empty, or has a line not in the form of
   tests/events.h;
-- a tests/patches/<patch>.receive-all marker has no patch beside it, is not empty, or sits beside a .events file.
+- a tests/patches/<family>/<patch>.receive-all marker has no patch beside it, is not empty, or sits beside a .events
+  file.
 """
 import hashlib
 import os
@@ -73,14 +77,51 @@ for n, line in enumerate(open(prov) if os.path.isfile(prov) else [], 1):
         errors.append(f"{prov}:{n}: {f[0]}: sha256 differs (a vendored patch is a verbatim copy)")
     nprov += 1
 
-# tests/patches/<patch>.events (tests/events.h): beside its patch, one event per line, `<frame> float <receive>
-# <value>` or `<frame> bang <receive>`, the frame a multiple of 64, the lines in order of frame.
+# tests/patches/: one folder per row family, tests/patches/<family>/ for tests/cases/<family>.mk, plus
+# tests/patches/shared/ for an abstraction several families load, with a link ../shared/<name> to it in each of their
+# folders (tools/relocate.py moves a file to its folder). A name is in one folder only, and a row's patch is in its
+# own family's folder.
 patches = os.path.join(os.path.dirname(os.path.abspath(dev_tsv)), "patches")
+SHARED = "shared"
+family_of = {os.path.splitext(os.path.basename(mk))[0]: mk for mk in sys.argv[3:]}
+located = {}
+files = []
+for folder in sorted(os.listdir(patches)) if os.path.isdir(patches) else []:
+    fpath = os.path.join(patches, folder)
+    if not os.path.isdir(fpath) or os.path.islink(fpath):
+        errors.append(f"{fpath}: directly in tests/patches/, not in its family's folder (tests/tools/relocate.py moves it)")
+        continue
+    if folder not in family_of and folder != SHARED:
+        errors.append(f"{fpath}/: a folder of no row family (no tests/cases/{folder}.mk)")
+    for name in sorted(os.listdir(fpath)):
+        path = os.path.join(fpath, name)
+        if os.path.islink(path):
+            if folder == SHARED or os.readlink(path) != f"../{SHARED}/{name}" or not os.path.isfile(path):
+                errors.append(f"{path}: a link, but not one to an abstraction ../{SHARED}/{name}")
+            continue
+        located.setdefault(name, []).append(folder)
+        files.append((folder, name, path))
+for name, folders in sorted(located.items()):
+    if len(folders) > 1:
+        errors.append(f"{name}: in {len(folders)} folders, "
+                      + ", ".join(f"tests/patches/{f}/" for f in folders) + " (a name is unique in the suite)")
+for fam, mk in sorted(family_of.items()):
+    done = set()
+    for row, _, _ in cases.read([mk])[0]:
+        patch = row.rsplit("-", 1)[0]
+        folders = located.get(patch + ".pd", [])
+        if fam in folders or patch in done:
+            continue
+        done.add(patch)
+        where = ", ".join(f"tests/patches/{f}/" for f in folders) or "no folder"
+        errors.append(f"{row}: its patch {patch}.pd is in {where}, not in its family's folder tests/patches/{fam}/ ({mk})")
+
+# tests/patches/<family>/<patch>.events (tests/events.h): beside its patch, one event per line, `<frame> float
+# <receive> <value>` or `<frame> bang <receive>`, the frame a multiple of 64, the lines in order of frame.
 nevents = 0
-for name in sorted(os.listdir(patches)) if os.path.isdir(patches) else []:
+for _, name, path in files:
     if not name.endswith(".events"):
         continue
-    path = os.path.join(patches, name)
     nevents += 1
     if not os.path.isfile(path[: -len(".events")] + ".pd"):
         errors.append(f"{path}: no patch {name[: -len('.events')]}.pd beside it")
@@ -105,13 +146,12 @@ for name in sorted(os.listdir(patches)) if os.path.isdir(patches) else []:
     if last == 0 and os.path.getsize(path) == 0:
         errors.append(f"{path}: empty (a patch without host events has no .events file)")
 
-# tests/patches/<patch>.receive-all (rules.mk): an empty marker beside its patch, which has no .events file (a patch
-# with events is built with --host-receive-all already).
+# tests/patches/<family>/<patch>.receive-all (rules.mk): an empty marker beside its patch, which has no .events file
+# (a patch with events is built with --host-receive-all already).
 nmarkers = 0
-for name in sorted(os.listdir(patches)) if os.path.isdir(patches) else []:
+for _, name, path in files:
     if not name.endswith(".receive-all"):
         continue
-    path = os.path.join(patches, name)
     stem = path[: -len(".receive-all")]
     nmarkers += 1
     if not os.path.isfile(stem + ".pd"):
