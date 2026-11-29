@@ -4784,4 +4784,35 @@ point to `g`, 0 with no argument. The signal side is `docs/DESIGN-block-unit.md`
    size` resizes (`pd_tabconst_runtime_refusal`). The second writers sections 50 and 90 refuse keep their texts (two
    `tabsend~`, a `tabwrite~`, a `soundfiler`). hvcc mode is unchanged.
 
+## 92. Run-time seed: a `seed` whose value is known only at run time, libpd / pdlang mode (G6)
+
+Pd's `random_seed` (`src/x_misc.c:86-89`) and `array_random_seed` (`src/x_array.c`) set `x_state = f`, a `t_float`
+into an `unsigned int`. gcc x86-64 converts it through a 64-bit `cvttss2si` and keeps the low 32 bits: `-1` gives
+4294967295, `0.5` gives 0, `2^32` gives 0, and NaN or `|f| >= 2^63` (the infinities included) gives
+0x8000000000000000, low half 0. `pdrandom.rs` `pd_random_seed_of` is that conversion.
+
+1. **The statement.** A constant `seed f` into a queue-lowered Pd `random` or `array random` stays a
+   `QStmt::SetBits` of `pd_random_seed_of(f)`. A run-time `f` (`[f] -> [seed $1(`, a counter, a float atom, an nbx)
+   is `QStmt::PdSeed { cell, f }` on the box's state cell (`qsim.rs` `send_pd_prim`, the `PD_RANDOM` arm, and
+   `pd_array_walk_q`'s `seed`): the state cell holds the u32 as bits, as for `SetBits`, and every walker that reads a
+   `SetBits` as a non-`Store` write of its cell (`bounds.rs`, `t4.rs`, `range.rs` through `non_store_cells`) reads a
+   `PdSeed` so; `build_queue.rs` renames its value.
+2. **The conversion at run time.** `queue.rs` (the reference machine) applies `pd_random_seed_of` to the value.
+   `queue_gen.rs` emits `fabs(f) < 2^63` (ordered, so false for NaN), a `select` of `f` or 0.0, `fptosi` to i64 and a
+   truncation to i32, stored into the cell's word. The guard is needed: LLVM's `fptosi` is poison outside i64's range,
+   and `llvm.fptosi.sat.i64` gives `i64::MAX` (low half 0xFFFFFFFF, not 0) for a large positive value.
+3. **Tests.** `pdrandom_cycle116_tests.rs` `queue_seed_values` (the run-time form is a `PdSeed` on the random's cell,
+   both pd modes) and `queue_seed_conversion` (the interpreter's draws after a seed of NaN, +-0, -1, 0.5, 2^32, 2^63,
+   -2^63, +-inf equal the model's); the rows `tests/cases/randseed.mk` (`prs_*`: a counter, the conversion's cases on
+   run-time values, two `random`s seeded from one value, a float atom, an nbx, `array random`, a load-time computed
+   seed), `exact` + `trace` vs libpd in both pd modes. A loadbang-only `[f 13] -> [* -2.5] -> [seed $1(` is not on the
+   static loadbang schedule (it refuses the value computation, "value computation is not modelled by the static
+   loadbang schedule"), so it builds on the queue too.
+4. **What is left.** A symbol into a value object keeps `QUEUE_VALUE_REFUSAL`. hvcc mode is unchanged: its `random`
+   is hvcc's `__random`, whose run-time seed is still refused. The corpus patch qtfm1 (13 `[seed $1(` boxes fed by an
+   nbx-loaded `[f]`, into `random 128` sequencers) stopped at this refusal only; with it lifted, `harness/blockers.py
+   --queue` finds no refusal in either pd mode (`queue: OK`; the one `bang~ -> t` coupling stays), and the compile of
+   the unedited patch grows in the codegen's signal lowering until an 8 GB address-space cap aborts it (exit -6 with no
+   error line, 40-50 s): that growth is the lowering's, not the queue's.
+
 
