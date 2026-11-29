@@ -1,8 +1,8 @@
 //! Written `text` on the pd-mode queue (text.rs, "Written texts"): the shape fixpoint (finite, capped, refused),
 //! each writer's lowering (`text set` / `insert` / `delete`, `text define`'s `clear` / `set` / `addline`) and the
 //! readers over the cells, on the queue's reference machine, the line capacity's drop and its one post, and every
-//! refusal by name. The renders against libpd are the `vanobj-pd` leg's p199 probes
-//! (harness/testdata/text-cycle199/probes).
+//! refusal by name. The renders against libpd are the p199 rows of the compliance test suite
+//! (tests/cases/vanobj.mk, the patches in tests/patches).
 use super::super::super::*;
 use super::*;
 use crate::pdparse::CompatMode;
@@ -18,9 +18,8 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
 
 fn probe(name: &str, mode: CompatMode) -> Patch {
     let path = format!(
-        "{}/../../harness/testdata/text-cycle199/probes/{}/{}.pd",
+        "{}/../../tests/patches/{}.pd",
         env!("CARGO_MANIFEST_DIR"),
-        name,
         name
     );
     let src = std::fs::read_to_string(&path).expect("probe");

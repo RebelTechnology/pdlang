@@ -1,6 +1,6 @@
 //! `text sequence` over a written text on the pd-mode queue (text.rs, "Written texts"): the onset is an atom index
 //! into a binbuf the writers reshape, read back through the line layout at run time. The renders against libpd are
-//! the `vanobj-pd` leg's p216 probes (harness/testdata/text-cycle216/probes).
+//! the p216 rows of the compliance test suite (tests/cases/vanobj.mk).
 use super::super::super::*;
 use super::*;
 use crate::pdparse::CompatMode;

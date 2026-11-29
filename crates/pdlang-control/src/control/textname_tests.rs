@@ -3,7 +3,7 @@
 //! inlet stores it (a constant one, or an id the symbol-value analysis bounds), and a message into inlet 0
 //! dispatches on it, each case the client's own code over that text; a name that is no `text define` posts "text:
 //! couldn't find text buffer 'NAME'" and does nothing more (`text_client_getbuf`, x_text.c:658-672). The renders
-//! against libpd are the `vanobj-pd` leg's p206 probes (harness/testdata/textname-cycle206/probes).
+//! against libpd are the p206 rows of the compliance test suite (tests/cases/vanobj.mk).
 use super::super::super::*;
 use super::*;
 use crate::pdparse::CompatMode;

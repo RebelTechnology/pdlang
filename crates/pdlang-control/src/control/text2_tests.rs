@@ -1,8 +1,8 @@
 //! Read-only `text`'s whole-text clients on the pd-mode queue (text.rs): `text tolist`, `text search` (its keys,
 //! relations, best-match rule and `range`) and `text sequence` (`-g`, `-w`, `line` / `step` / `bang` / `stop`):
 //! their compile-time models against Pd's rules, what each prints on the queue's reference machine (in output order),
-//! and every refusal by name. The renders against libpd are the `vanobj-pd` leg's p196 probes
-//! (harness/testdata/text-cycle196/probes), whose libpd traces the probe tests below quote.
+//! and every refusal by name. The renders against libpd are the p196 rows of the compliance test suite
+//! (tests/cases/vanobj.mk, the patches in tests/patches), whose libpd traces the probe tests below quote.
 use super::super::super::*;
 use super::*;
 use crate::pdparse::CompatMode;
@@ -18,9 +18,8 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
 
 fn probe(name: &str, mode: CompatMode) -> Patch {
     let path = format!(
-        "{}/../../harness/testdata/text-cycle196/probes/{}/{}.pd",
+        "{}/../../tests/patches/{}.pd",
         env!("CARGO_MANIFEST_DIR"),
-        name,
         name
     );
     let src = std::fs::read_to_string(&path).expect("probe");

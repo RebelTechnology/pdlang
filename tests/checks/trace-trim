@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+"""trace-trim <row> <out> <golden>: as trace (text, order and time; a NaN atom equals any NaN atom), with the spaces at
+the end of each line's text left out on both sides: a console post Pd ends in a space (binbuf_eval's
+"NAME: no such object ") that pdlang's print line does not. Fails when no golden line ends in a space, so a deviation
+that no longer happens is noticed (then the row's check is trace)."""
+import _dsp
+name, row, (out, gold), _ = _dsp.args(2, 0)
+a, g = _dsp.trace(out), _dsp.trace(gold)
+if not any(q[1].endswith(" ") for q in g):
+    _dsp.result(name, row, False, "no golden line ends in a space: use trace")
+a = [(ms, text.rstrip(" ")) for ms, text in a]
+g = [(ms, text.rstrip(" ")) for ms, text in g]
+for i, (p, q) in enumerate(zip(a, g)):
+    if not _dsp.same_line(p, q):
+        _dsp.result(name, row, False, f"line {i + 1}: pdlang {p[0]:.3f} {p[1]!r} / pd {q[0]:.3f} {q[1]!r}")
+if len(a) != len(g):
+    _dsp.result(name, row, False, f"{len(a)} lines != {len(g)} lines")
+_dsp.result(name, row, True, f"{len(a)} lines identical, trailing spaces left out")

@@ -1575,8 +1575,8 @@ mod tabwset_cycle170 {
 
 /// A run-time `set $k` (a `set $1` box fed `makefilename` ids) into a `tabwrite~` in libpd / pdlang mode: the whole
 /// lowering (control plan, then the signal module) builds the writer's candidate slots, the declared tables in
-/// `pd_tab_set_names_rt` order, and keeps the open-id-range refusal. The per-sample write is the p209 probes'
-/// (harness/testdata/tabwsetrt-cycle209/probes); the queue side is `control/tabsigname_tests.rs`.
+/// `pd_tab_set_names_rt` order, and keeps the open-id-range refusal. The per-sample write is the p209 rows'
+/// (tests/cases/vanobj.mk); the queue side is `control/tabsigname_tests.rs`.
 mod tabwsetrt {
     use crate::control::*;
     use crate::pdparse::CompatMode;

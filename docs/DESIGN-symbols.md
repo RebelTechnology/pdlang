@@ -210,7 +210,7 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     the reject outlet passes the id on); `print` of an id (`type 2`, the string from the table); an id passed on
     through `trigger`'s bang and float outlets (a symbol is 0), `spigot`, `send` and a message box without `$`. Every
     other object refuses a run-time symbol with `QUEUE_SYMID_REFUSAL`, `route` with its own text. Probes:
-    `harness/testdata/symvalues-cycle193/probes` (p193, the `vanobj-pd` leg); unit tests:
+    the p193 rows of `tests/cases/vanobj.mk` (the compliance test suite); unit tests:
     `control/symvals_tests.rs`. A printed empty symbol ends Pd's line with the separator before it (`symbol `);
     `harness/plibpd.py` strips the trailing space on both sides of the trace.
   - **Part 2 (done).** `t s` (`trigger_list`: `atom_getsymbol` of the first atom, `float` for a float, `symbol` for
@@ -225,8 +225,7 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     reject outlet); a pd-mode one-argument `sel` with its right inlet connected (`@hv __pd_sel1`: a cell holding the
     compared float or id that inlet sets, `select_new`'s `floatinlet_new` / `symbolinlet_new`). No lowered object
     schedules a message holding an id: `del` / `metro` send bangs, a symbol `pipe` stays refused (backlog B105), so
-    `QShape::I` is still built only. Probes: `harness/testdata/symvalues-cycle194/probes` (p194, the `vanobj-pd`
-    leg). Left: a run-time id into `unpack`, `f` / `float`, a float `pack` slot, `list` objects, `value`, a send name
+    `QShape::I` is still built only. Probes: the p194 rows of `tests/cases/vanobj.mk`. Left: a run-time id into `unpack`, `f` / `float`, a float `pack` slot, `list` objects, `value`, a send name
     or a table name (S5) stays refused (`QUEUE_SYMID_REFUSAL`); a run-time selector into `sel` or a `trigger` float
     or symbol outlet (Pd posts) is refused; a run-time symbol spelling `bang`, `float`, `symbol` or `list` used as a
     selector is an ordinary selector here, where Pd's `pd_typedmess` calls that method; a constant message with
@@ -248,7 +247,7 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     `clear` / `set` / `addline` / `sort` / `read` / `write`, `text set` / `insert` / `delete` / `fromlist`, a send
     to the text's name), the pointer outside `print` and `-s` clients, the name inlets, a client of no text or of a
     name two texts define, `$` contents, every message Pd posts for (a bang into `text get`, a constant field
-    request past a line's end). Probes: `harness/testdata/text-cycle195/probes` (p195, the `vanobj-pd` leg); unit
+    request past a line's end). Probes: the p195 rows of `tests/cases/vanobj.mk`; unit
     tests: `control/text_tests.rs`. Left: a whole-line read at a run-time line also builds the past-the-end path
     (2 and an empty list), so a consumer that refuses a bang (`[$2 $1(`) refuses the reader; a field request past
     a line's end from a run-time field inlet outputs nothing as Pd does but without Pd's error post.
@@ -263,7 +262,7 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     name: `auto`, `tempo` and `-t` (the clock `auto` plays on), a sequence whose line output reaches it again in
     one message, a `-g` name without a `receive` or bound by another object, a constant `line` past the end,
     fewer search atoms than keys, a relation on a symbol field, a float into `text tolist`. Probes:
-    `harness/testdata/text-cycle196/probes` (p196, the `vanobj-pd` leg); unit tests: `control/text2_tests.rs`.
+    the p196 rows of `tests/cases/vanobj.mk`; unit tests: `control/text2_tests.rs`.
     Left: `auto` / `tempo` (a clock on the queue, as `del`'s, with `x_nextdelay`); a run-time `line` past the end
     moves to the end without Pd's post; every writer (S3 / S4).
 - **S3 written `text`, one shape set (done).** The operator's answer to Q1, Q3-Q5 and Q7 (2026-11-17): every mode
@@ -285,8 +284,8 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
   set`'s field inlet, a constant line number below 0, `-k` contents with an unterminated last line or more than 64
   lines, a `set` / `addline` leaving an unterminated line or holding a run-time symbol, `sort`, `read`, `write`.
   Without Pd's post, otherwise as Pd: a run-time line number below 0 into `text set` / `insert`, a field write past
-  a line's end, a `text delete` or field write past the end. Probes: `harness/testdata/text-cycle199/probes`
-  (p199, the `vanobj-pd` leg; `p199a_stack` copies ELSE stack.pd's push / pop pattern); unit tests:
+  a line's end, a `text delete` or field write past the end. Probes: the p199 rows of
+  `tests/cases/vanobj.mk` (`p199a_stack` copies ELSE stack.pd's push / pop pattern); unit tests:
   `control/text3_tests.rs`. Left (S4): `text tolist` over a written text, a run-time field
   number into `text get` / `text set`, `sort`. The line capacity is `--text-line-cap=<n>` (1..1024, default 64,
   docs/CLI.md; the `text-line-cap` row of docs/DESIGN-compat.md). A message box
@@ -299,10 +298,10 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
   `text search` over a written text (every match form: `=`, `>`, `>=`, `<`, `<=`, `near`, symbol keys constant or
   run-time, several keys, `range`), the line slots unrolled with a shape dispatch each; `text get` of a written
   text with its field number and count from its inlets (a count chain, a window table per count). Probes:
-  `harness/testdata/text-cycle200/probes` (p200, the `vanobj-pd` leg; ELSE-style queue and store patterns); unit
+  the p200 rows of `tests/cases/vanobj.mk` (ELSE-style queue and store patterns); unit
   tests: `control/text4_tests.rs`. `text sequence` over a written text (with and without `-g`, `-w`, `line` /
   `step` / `bang`): the onset is an atom index in a cell, found in the line layout at run time; probes
-  `harness/testdata/text-cycle216/probes` (p216), tests `control/text5_tests.rs`. Left: `text tolist` /
+  the p216 rows of `tests/cases/vanobj.mk`, tests `control/text5_tests.rs`. Left: `text tolist` /
   `fromlist` over a written text (run-time length, K8), `text sequence -g` over a written text whose line has two
   symbols in a row or ends in `,` (`PD_TEXT_SEQ_WRITTEN_G_REFUSAL`), a run-time field number into `text set`,
   `sort`, and a `;` remote part whose receiver is the symbol `;` / `,`; each keeps its named refusal
@@ -324,7 +323,7 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     conversion or `%s` of a run-time float (S7 / S6), `%p`, `%a`, a format glibc reads apart from Pd's scan, an
     input past the int range, a string past 1000 bytes or with a byte past ASCII, a run-time string `print` would
     escape (a space, `;`, `,`, `\`, `$` and a digit), another selector. Probes:
-    `harness/testdata/mkfn-cycle197/probes` (p197, the `vanobj-pd` leg); unit tests: `control/makefilename_tests.rs`.
+    the p197 rows of `tests/cases/vanobj.mk`; unit tests: `control/makefilename_tests.rs`.
     Left (part 2 and later): a run-time string `print` escapes (a second, escaped copy in the table, section 1); a
     domain through `div` or a value object; open inputs (S6) and run-time float formats (S7).
   - **Part 2a (done).** docs/DESIGN-control-runtime.md section 68; `control/symvals.rs`'s module doc. The send-name
@@ -339,15 +338,14 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     non-symbol into the right inlet or name inlet, a `;` target `$k` that is no symbol, a `value` re-bind another
     object sees (a send to a name the box can take that no named `value` binds, two such boxes), a format `set`
     from a non-constant source, `set` without one symbol. A run-time re-bind of `throw~` stays refused (the queue
-    drives no `throw~`). Probes: `harness/testdata/mkfn-cycle198/probes` (p198, the `vanobj-pd` leg, one copying
+    drives no `throw~`). Probes: the p198 rows of `tests/cases/vanobj.mk` (one copying
     ELSE pvoc~'s `%s-$1` send name in an abstraction); unit tests: `control/sendname_tests.rs`.
   - **Part 2b, control readers (built); the rest left.** A run-time `set $k` into the control `tabread`, `tabread4`
     and `tabwrite` (`symvals.rs` `pd_tab_names_q`, `pd_tab_set_rt`; `prims.rs` `pd_tab_set_names_rt`):
     the box's candidate tables are its own, its constant `set` names and the declared tables the analysed id range
     names; the `set` is a `QCond::BitsEq` chain on the id storing the table's index, an id of the range no
     declared table binds is Pd's `error: NAME: no such array` print on each float, an id range that is open is
-    refused (`PD_TAB_NAME_OPEN_REFUSAL`). Probes: `harness/testdata/tabname-cycle204/probes` (p204, eight, the
-    `vanobj-pd` leg); unit tests: `control/tabname_tests.rs`. docs/DESIGN-control-runtime.md section 71.
+    refused (`PD_TAB_NAME_OPEN_REFUSAL`). Probes: the eight p204 rows of `tests/cases/vanobj.mk`; unit tests: `control/tabname_tests.rs`. docs/DESIGN-control-runtime.md section 71.
     **Built too: the `array` subcommands' name inlet** (`symvals.rs` `pd_array_rt_init`, `pd_array_name_rt_q`;
     `prims.rs` `pd_array_names_rt`, `pd_array_specs_rt`): a name reaching an `array size` / `sum` / `get` / `max` /
     `min` / `set` / `quantile` / `random` box's name inlet at run time (a `symbol <id>` from `makefilename`, a
@@ -355,7 +353,7 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     tables and the declared tables the analysed id range names, each checked as a candidate (`pd_array_specs`); an id
     of the range no declared table binds is Pd's `error: array: couldn't find named array 'NAME'` print on the
     operation (`QSim::pd_array_missing_q`), and an open or over-cap range is refused (`PD_ARRAY_NAME_OPEN_REFUSAL`).
-    Probes: `harness/testdata/arrname-cycle205/probes` (p205, ten); unit tests: `control/arrname_tests.rs`.
+    Probes: the ten p205 rows of `tests/cases/vanobj.mk`; unit tests: `control/arrname_tests.rs`.
     docs/DESIGN-control-runtime.md section 71.
     **Built too: the signal readers `tabread~`, `tabread4~`** (`symvals.rs` `pd_sig_tab_set_rt`;
     `eval/tabsig.rs` `pd_table_w`, the run-time candidate alts and the no-such-array sentinel). A run-time `set $k`
@@ -366,16 +364,15 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     declared table outside the range no longer refuses the reader when another object writes it; codegen's alts read
     that one list. Unlike the control readers, the signal readers post `error: NAME: no such array` once at
     the `set` (Pd's `arrayvec_set` -> `arrayvec_testvec`, d_array.c) and then read 0, not on each sample. Probes:
-    `harness/testdata/tabsigname-cycle208/probes` (p208, eight) and `harness/testdata/tabwsetrt-narrow-cycle210/probes`
-    (p210, the narrowing); unit tests: `control/tabsigname_tests.rs`. docs/DESIGN-control-runtime.md section 71.
+    the eight p208 rows and the p210 rows (the narrowing) of `tests/cases/vanobj.mk`; unit tests: `control/tabsigname_tests.rs`. docs/DESIGN-control-runtime.md section 71.
     **Built too: the signal writer `tabwrite~`** (`eval/tabsig.rs` `tabw_alts` / `tabw_sample_sel`). A run-time
     `set $k` re-targets it the same way: one `PdTab` slot per declared table of the narrowed candidate list
     (`QueuePlan::tabsel_names`, the queue's selector indices), and the sentinel `names.len()` records nothing after
     Pd's one `no such array` post at the `set`. A table outside the id range is not a candidate (cycle 210), so a
     control `tabwrite` on such a table no longer refuses the writer; an in-range candidate another `tabwrite~` writes
     or `array size` resizes stays refused. Every `set` also stops the writer (Pd's `arrayvec_set` sets the phase to
-    MAX_PHASE) until its next `bang` / `start`. Probes: `harness/testdata/tabwsetrt-cycle209/probes` (p209, eight) and
-    `harness/testdata/tabwsetrt-narrow-cycle210/probes` (p210). `vanilla-inv` is unchanged:
+    MAX_PHASE) until its next `bang` / `start`. Probes: the eight p209 rows and the p210 rows of
+    `tests/cases/vanobj.mk`. `vanilla-inv` is unchanged:
     the table objects are already lowered (209 of 241).
   - **S5 part 2b, `text` client name inlet.** A `text get` / `size` / `tolist` / `search` / `set` / `insert` /
     `delete` whose name inlet (its rightmost) is fed holds its current text in a cell: a `symbol <id>` (bounded by the
@@ -384,7 +381,7 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     id naming no `text define` posts `error: text: couldn't find text buffer 'NAME'` and does nothing more
     (`QSim::pd_text_rt_q`). Any fed writer makes every text of the patch written (a name the analysis cannot narrow
     would otherwise decide a text's cells at run time). An open or over-cap range is refused
-    (`PD_TEXT_NAME_OPEN_REFUSAL`). Probes: `harness/testdata/textname-cycle206/probes` (p206, ten); unit tests:
+    (`PD_TEXT_NAME_OPEN_REFUSAL`). Probes: the ten p206 rows of `tests/cases/vanobj.mk`; unit tests:
     `control/textname_tests.rs`. docs/DESIGN-control-runtime.md section 72. **Left:** `text sequence`'s name inlet
     (its onset state belongs to one text), a non-`symbol` message into a name inlet, the `-s` struct-pointer client and
     the pointer outlet (`PD_TEXT_NAME_INLET_REFUSAL`, `PD_TEXT_POINTER_REFUSAL`). A `text insert` (or any `text`
@@ -393,7 +390,7 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     drove Rule I's interval analysis into a widening oscillation that never settled, so it gave up and opened every
     `makefilename` input, refusing a bounded counter with "the interval analysis does not bound". A `StoreAt` span is
     wild in Rule I now (`range_wild_cells`, `crates/pdlang-control/src/control/range.rs`), so the analysis settles and
-    the counter keeps its bound. Probes: `harness/testdata/nametrap-cycle207/probes` (p207); unit tests:
+    the counter keeps its bound. Probes: the p207 rows of `tests/cases/vanobj.mk`; unit tests:
     `control/nametrap_tests.rs`. (p206f uses `text set`, `size` and `delete`; `insert` beside a `makefilename` is a
     p207 probe and a unit test.)
 - **S6 open symbols.** The pool and the run-time interner, the run-time integer and `%s` formatter (makefilename

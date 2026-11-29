@@ -22,7 +22,9 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
 - `checks/`: the checks, one script each, standard library only. A check measures, compares with the threshold it is
   given and writes `build/results/<row>.<check>`; it exits 0 on a FAIL so the other checks still run. `trace-except
   <regex>` is `trace` with the golden's lines matching the regex left out (console posts Pd makes and pdlang does
-  not); it fails when no line matches. The trace checks compare each line atom for atom as text, except that a NaN
+  not); it fails when no line matches. `trace-trim` is `trace` with the spaces at the end of each line not compared
+  (Pd's `binbuf_eval` post `NAME: no such object ` ends in one, pdlang's does not); it fails when no golden line
+  ends in a space. The trace checks compare each line atom for atom as text, except that a NaN
   atom (`nan`, `-nan`, any case or payload) equals any NaN atom (C1). `trace-value <tol>` is `trace` with two number
   atoms equal when they differ by at most `<tol>` of the larger (relative), for a print one binary32 ulp from Pd's
   (Pd prints 6 significant digits, so an ulp can move the last digit: `1e-5`). The audio checks `exact` and `snr`
@@ -48,7 +50,9 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   (`Channel-Push`, `Channel-A`, `Channel-B`); `pevents_rprint` tests it.
 - Receive-all marker: a patch without host events whose build without `--host-receive-all` differs from the one its
   checks need (a plain receive that, only when exposed, sends a box the static schedule refuses to the run-time
-  queue: `p155e_inlet`, `p155g_abs`) has an empty `patches/<patch>.receive-all`; `tools/render.sh` then builds it
+  queue: `p155e_inlet`, `p155g_abs`; a `text sequence -g` line or a `;` message whose receiver is a plain receive of
+  the patch, which the default build refuses or sends elsewhere: `p196f_seqg`, `p198c_semi`, `p198h_semi2`,
+  `p207f_semiinsert`, `p216e_global`) has an empty `patches/<patch>.receive-all`; `tools/render.sh` then builds it
   with `--host-receive-all` and no events. It is a prerequisite of the patch's rows' outputs (not of the golden:
   Pd's side does not read it). `make validate` fails on a marker with no patch beside it, a marker that is not
   empty, or one beside a `.events` file. A patch whose checks pass without the flag has no marker.
@@ -69,5 +73,11 @@ change. The check that the rows lose nothing of the leg's code coverage:
     python3 tests/tools/coverage.py covdiff <leg>.lcov <suite>.lcov --only '^crates/pdlang-(front|control|codegen)/'
 
 lists every line the leg's run covers and the suite's does not (exit 1 when there is one); `<leg>.lcov` comes from the
-base's leg run with the instrumented pdlang above. The whole method, with what a listed line needs: `docs/JUDGING.md`
+base's leg run with the instrumented pdlang above. For a plibpd leg (`harness/plibpd.py`, e.g. `vanobj-pd`)
+
+    ci/container.sh run sh tests/tools/legcov.sh ROWS OUT BIN
+
+makes it: plibpd in both pd modes on the rows file ROWS (the leg's `<row>/<row>.pd` paths, from a detached worktree of
+the base under the scratch dir) with BIN, that instrumented pdlang, every process writing a profile, merged and
+exported to `OUT/leg.lcov` with the Makefile's `-ignore-filename-regex`. The whole method, with what a listed line needs: `docs/JUDGING.md`
 section 9. `python3 tests/tools/coverage.py --self-test` tests covdiff (the `tests` leg runs it).

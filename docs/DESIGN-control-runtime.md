@@ -1115,7 +1115,7 @@ arguments). An iemgui box with no creation arguments then takes the record of th
 `#X restore x y page` as a `pd` one (`pdtree::pd_page_restores`). `hdl` / `vdl` (`dial_new`: the radio with `x_compat`,
 whose bang / float send `(index, 1)` lists, after an `(old index, 0)` list when the index changes) keep their names and
 are refused with `HDL_VDL_REFUSAL`. hvcc mode keeps every such box as written (hvcc has none of these names). Probes:
-`harness/testdata/guialias-cycle202/` (the `vanobj-pd` leg).
+the p202 rows of `tests/cases/vanobj.mk` (the compliance test suite).
 
 ## 20. Receives with no in-patch sender (D102), `list store` `send`, the `symbol` hash name (cycle 52, B19 step 15)
 
@@ -3461,8 +3461,8 @@ irdiff, hvcc mode: 0 differing). In `QSim` (`control/qsim.rs`, the code in `cont
   keeps its expansion, so their IR is unchanged.
 
 No new state kind: the cells are ordinary 4r cells holding an f32 (a float or an id's value), and no queue payload
-changes, since none of these objects schedules a message. Probes: `harness/testdata/symvalues-cycle194/probes`
-(p194, `vanobj-pd`); unit tests: `control/symvals_tests.rs`.
+changes, since none of these objects schedules a message. Probes: the p194 rows of
+`tests/cases/vanobj.mk`; unit tests: `control/symvals_tests.rs`.
 
 ## 65. Read-only `text` in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S2 part 1)
 
@@ -3482,8 +3482,8 @@ admits the class in the pd modes only, so hvcc mode is unchanged (release irdiff
   A field request computes `startfield + nfield <= length` at run time; a run-time count dispatches on the count
   first. `TEXT_SHAPE_CAP` bounds the shapes of a text and of one reader's dispatch.
 
-Semantics, refusals and Pd citations: `control/text.rs`'s module doc. Probes: `harness/testdata/text-cycle195/probes`
-(p195, `vanobj-pd`); unit tests: `control/text_tests.rs`.
+Semantics, refusals and Pd citations: `control/text.rs`'s module doc. Probes: the p195 rows of
+`tests/cases/vanobj.mk`; unit tests: `control/text_tests.rs`.
 
 ## 66. Whole-text clients of a read-only `text` in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S2 part 2)
 
@@ -3514,8 +3514,8 @@ unchanged: release irdiff, hvcc mode, 0 differing).
   end's port table (`pdtree::vanilla_ports`) gives `text sequence` its outlets from its flags, so a wire from a
   `-w` box's end outlet is no bad connect.
 
-Semantics, refusals and Pd citations: `control/text.rs`'s module doc. Probes: `harness/testdata/text-cycle196/probes`
-(p196, `vanobj-pd`); unit tests: `control/text2_tests.rs`.
+Semantics, refusals and Pd citations: `control/text.rs`'s module doc. Probes: the p196 rows of
+`tests/cases/vanobj.mk`; unit tests: `control/text2_tests.rs`.
 
 ## 67. `makefilename` over finite input sets in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S5 part 1)
 
@@ -3544,7 +3544,7 @@ stays refused; release irdiff, hvcc mode, 0 differing).
   sends under `QCond::BitsEq` on id 0.
 
 Semantics, refusals and Pd citations: `control/makefilename.rs`'s module doc. Probes:
-`harness/testdata/mkfn-cycle197/probes` (p197, `vanobj-pd`); unit tests: `control/makefilename_tests.rs` and the
+the p197 rows of `tests/cases/vanobj.mk`; unit tests: `control/makefilename_tests.rs` and the
 glibc table `harness/testdata/mkfn-cycle197/glibc_rows.tsv` (made by `glibc_rows.c` beside it).
 
 ## 68. Send-name switches and `makefilename`'s `set` in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S5 part 2a)
@@ -3580,7 +3580,7 @@ mode is unchanged (release irdiff, hvcc mode, 0 differing).
   constant message or lookup table. Any other `set` (a run-time format) is `PD_MKFN_SET_RT_REFUSAL`.
 
 Semantics, refusals and Pd citations: `control/symvals.rs` and `control/makefilename.rs`'s module docs. Probes:
-`harness/testdata/mkfn-cycle198/probes` (p198, `vanobj-pd`); unit tests: `control/sendname_tests.rs`.
+the p198 rows of `tests/cases/vanobj.mk`; unit tests: `control/sendname_tests.rs`.
 
 ## 69. Written `text` in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S3)
 
@@ -3612,8 +3612,8 @@ refused); a plan with no written text is unchanged (no cell, no table).
   `addline` restore their constant atoms' lines (`;` / `,` symbols end them) and append them. A write that would make
   a 65th line does nothing and the first one posts (docs/DESIGN-compat.md "Static capacities").
 
-Semantics, refusals and Pd citations: `control/text.rs`'s module doc. Probes: `harness/testdata/text-cycle199/probes`
-(p199, `vanobj-pd`); unit tests: `control/text3_tests.rs`.
+Semantics, refusals and Pd citations: `control/text.rs`'s module doc. Probes: the p199 rows of
+`tests/cases/vanobj.mk`; unit tests: `control/text3_tests.rs`.
 
 ## 70. Symbol separators in message boxes and the readers of a written `text` (D5, docs/DESIGN-symbols.md step S4)
 
@@ -3662,8 +3662,7 @@ Semantics, refusals and Pd citations: `control/text.rs`'s module doc. Probes: `h
   (`PD_TEXT_SEQ_WRITTEN_G_REFUSAL`). `auto`, `tempo`, `-t` and a sequence whose output reaches itself keep their
   refusals. `text tolist` stays refused (a list of run-time length, K8: `PD_TEXT_WRITTEN_READER_REFUSAL`).
 
-Probes: `harness/testdata/text-cycle200/probes` (p200, `vanobj-pd`; specs in `harness/testdata/text-cycle200/specs`,
-written by `harness/mkprobe.py`); unit tests: `control/text4_tests.rs`, `pdlex.rs`, `pdtree/escsep_tests.rs`.
+Probes: the p200 rows of `tests/cases/vanobj.mk`; unit tests: `control/text4_tests.rs`, `pdlex.rs`, `pdtree/escsep_tests.rs`.
 
 ## 71. Run-time table-name switches for the control readers in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S5 part 2b)
 
@@ -3693,7 +3692,7 @@ box fed a symbol: `makefilename`, a `[symbol]` box, a relay such as `t a`).
   symbol"; the run-time callers (the control path, and the signal readers and writer of class (3) below) call the
   `_rt` variant. Pinned by `tabname_tests::a_signal_reader_keeps_its_refusal_for_a_run_time_set`.
 
-Probes (`harness/testdata/tabname-cycle204/probes`, the `vanobj-pd` leg): p204a `tabread`, b `tabread4` with an id
+Probes (the p204 rows of `tests/cases/vanobj.mk`): p204a `tabread`, b `tabread4` with an id
 no table binds, c `tabwrite` read back, d a `t a` relay, e a constant `set` beside the id, f `tabwrite` list with an
 unknown name, g ids from a `[symbol]` box, h one `set` box into `tabread` and `tabread4`; each inf dB with a
 line-exact trace (including the `no such array` lines) in both pd modes. Unit tests: `control/tabname_tests.rs`.
@@ -3727,7 +3726,7 @@ wired to it (`makefilename`, a `[symbol]` box, a relay such as `t a`) or a messa
   size` resizes (section 60). A box whose name comes from an object that can only send floats is refused when the
   queue lowers that message, not when the box is built.
 
-Probes (`harness/testdata/arrname-cycle205/probes`, the `vanobj-pd` leg): p205a `array size`, b `sum` with an onset, c
+Probes (the p205 rows of `tests/cases/vanobj.mk`): p205a `array size`, b `sum` with an onset, c
 `get`, d `max` and `min` sharing the id, e `array set` read back by `array get` of each table, f `quantile`, g seeded
 `random`, h ids from a `[symbol]` box through `t a`, i a constant `symbol` beside the ids, j two ids; a to g and i
 include an id no table binds (the `couldn't find named array` line); each inf dB with a line-exact trace in both pd
@@ -3757,7 +3756,7 @@ into their inlet 0 re-targets them, through the same candidate set and id analys
   table outside the range stops mattering, cycle 210); `pd_tab_set_names` (the constant-only helper) keeps its
   `set $k` refusal.
 
-Probes (`harness/testdata/tabsigname-cycle208/probes`, the `vanobj-pd` leg): p208a `tabread~`, b `tabread4~` with an
+Probes (the p208 rows of `tests/cases/vanobj.mk`): p208a `tabread~`, b `tabread4~` with an
 id no table binds, c a `t a` relay, d a `[symbol]` box, e a constant `set` beside the id, f a `[symbol]` box with an
 unknown name, g candidates of different lengths, h one `set` box into `tabread~` and `tabread4~`; each inf dB with a
 line-exact trace (including the `no such array` lines) in both pd modes. Unit tests: `control/tabsigname_tests.rs`.
@@ -3785,7 +3784,7 @@ same candidate list and switch as the signal readers.
   210): a control `tabwrite` on such a table no longer refuses the writer. hvcc mode keeps its `set` refusal
   (`corpus-errors.txt` row `tabw101_set`).
 
-Probes (`harness/testdata/tabwsetrt-cycle209/probes`, the `vanobj-pd` leg): p209a three tables from `makefilename`,
+Probes (the p209 rows of `tests/cases/vanobj.mk`): p209a three tables from `makefilename`,
 each read back by a `tabread~`, b a `t a` relay, c an id no table binds, d a `[symbol]` box, e `tabread4~` readers, f a
 constant `set` beside the id (a `set` after the `bang`: the stop), g long tables with the `set` and the `bang` on
 separate metros, h `start 5`; each inf dB with a line-exact trace in both pd modes. Unit tests:
@@ -3800,8 +3799,8 @@ exactly as the control readers' `pd_tab_names_q` is (`QSim::pd_sig_tab_names`, t
 and carried to codegen on `QueuePlan::tabsel_names`; the reader alts, the writer slots and `tabw_set_writer` all read
 that one list, so the queue's selector index and codegen's candidate never diverge. A box with only constant `set`s
 keeps every declared table (no id range to narrow by). An in-range candidate another `tabwrite~` writes, or that
-`array size` resizes, is still refused. Probes (`harness/testdata/tabwsetrt-narrow-cycle210/probes`, the `vanobj-pd`
-leg): p210a the writer with an out-of-range control `tabwrite`, b `tabread~` and c `tabread4~` likewise, d an
+`array size` resizes, is still refused. Probes (the p210 rows of
+`tests/cases/vanobj.mk`): p210a the writer with an out-of-range control `tabwrite`, b `tabread~` and c `tabread4~` likewise, d an
 in-range control-written table (still lowered), e / f ids over a 4-wide range read and written, g an unbound id with
 an out-of-range control `tabwrite`, h a `tabread4~`; each inf dB with a line-exact trace in both pd modes.
 
@@ -3833,7 +3832,7 @@ text buffer 'NAME'` and does nothing more. The mechanism copies section 71's `ar
 - **hvcc** keeps its refusal of the whole class; the hvcc-mode release irdiff over the default rows is 0 differing of 7126
   comparisons; libpd and pdlang differ only on the ten p206 probes (40 comparisons), which master refuses.
 
-Probes (`harness/testdata/textname-cycle206/probes`, generated by `gen_probes.py`, the `vanobj-pd` leg): p206a `size`,
+Probes (the p206 rows of `tests/cases/vanobj.mk`): p206a `size`,
 b `get`, c `tolist`, d `search`, e `set` read back by `get`, f `set` / `size` / `delete` of one id, g ids from a
 `[symbol]` box through `t a`, h an id naming no text (Pd's `couldn't find text buffer` line), i a constant `symbol`
 beside the ids, j `size` and `get` of one id; each inf dB with a line-exact trace in both pd modes. Unit tests:
@@ -3863,7 +3862,7 @@ sections 68, 71, 72) together with a `text` client or a `makefilename` (section 
   matches the rule's documented intent (a cell something other than `Store` writes is TOP) and leaves every other
   patch's IR unchanged (the release irdiff over the default rows is 0 differing in hvcc, libpd and pdlang mode).
 
-Probes: `harness/testdata/nametrap-cycle207/probes` (p207, nine; the `vanobj-pd` leg), a counter-driven `makefilename`
+Probes: the nine p207 rows of `tests/cases/vanobj.mk`, a counter-driven `makefilename`
 naming a `send` / a `;` target / a nameless `value` / a `text` client's name inlet, each beside a constant-named
 `text insert` / `set` / `size` / `delete`; each inf dB with a line-exact trace in both pd modes. Unit tests:
 `control/nametrap_tests.rs` (a constant-named `text insert` beside a counter-driven `makefilename` lowers now and

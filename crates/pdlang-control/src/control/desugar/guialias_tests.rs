@@ -1,5 +1,5 @@
 //! Vanilla Pd's class aliases and the bare iemgui boxes in libpd / pdlang mode ([`pd_class_aliases`], run by
-//! [`else_knob_as_knob`]); hvcc mode keeps every box as written. Probes: `harness/testdata/guialias-cycle202/`.
+//! [`else_knob_as_knob`]); hvcc mode keeps every box as written. Probes: the p202 rows of `tests/cases/vanobj.mk`.
 use super::*;
 use crate::control::*;
 use crate::pdparse::CompatMode;

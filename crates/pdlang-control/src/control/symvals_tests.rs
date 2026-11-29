@@ -1,17 +1,14 @@
 //! Run-time symbol values on the pd-mode queue (symvals.rs): the static table, `[symbol]`'s cell, `sel` on ids and
 //! the refusals that name every other consumer. Run through `desugar_gui` and `ControlPlan::build` on the queue's
-//! reference machine; the renders against libpd are the `vanobj-pd` leg's p193 probes
-//! (harness/testdata/symvalues-cycle193/probes).
+//! reference machine; the renders against libpd are the p193 rows of the compliance test suite
+//! (tests/cases/vanobj.mk, the patches in tests/patches).
 use super::super::*;
 use super::*;
 use crate::pdparse::CompatMode;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
-const PROBES: &str = concat!(
-    concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
-    "/harness/testdata/symvalues-cycle193/probes"
-);
+const PROBES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/patches");
 
 fn pt(body: &str, mode: CompatMode) -> Patch {
     let mut p = crate::pdtree::parse_patch_file("t.pd", &format!("{}{}", H, body)).expect("parses");
@@ -20,19 +17,16 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
 }
 
 fn probe(row: &str, mode: CompatMode) -> Patch {
-    let path = format!("{}/{}/{}.pd", PROBES, row, row);
+    let path = format!("{}/{}.pd", PROBES, row);
     let text = std::fs::read_to_string(&path).expect("probe file");
     let mut p = crate::pdtree::load_patch_file(&path, &text).expect("loads");
     p.compat = mode;
     p
 }
 
-/// A probe of step S1 part 2 (harness/testdata/symvalues-cycle194/probes).
+/// A probe of step S1 part 2 (a p194 row of tests/cases/vanobj.mk).
 fn probe194(row: &str, mode: CompatMode) -> Patch {
-    let path = format!(
-        "{}/../../symvalues-cycle194/probes/{}/{}.pd",
-        PROBES, row, row
-    );
+    let path = format!("{}/{}.pd", PROBES, row);
     let text = std::fs::read_to_string(&path).expect("probe file");
     let mut p = crate::pdtree::load_patch_file(&path, &text).expect("loads");
     p.compat = mode;
