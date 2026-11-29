@@ -4340,7 +4340,35 @@ fn bgm_units<'ctx>(
     if srp.ctl.as_ref().is_some_and(|c| c.timed.is_some()) {
         unsupported.push("a timed control plan");
     }
-    super::delay::refuse_split_delay_pairs(&srp.delay, patch, &sigs.unit_nodes)?;
+    // A `delread~` that reads its line in the same tick (Pd runs the writer first, a delay below a tick) needs the line
+    // written beside it in segment 0, which `plan_lines` does when the line's `delwrite~` input reads no unit output:
+    // refused here otherwise (`want` holds the others, as `DelayRt` line indices).
+    let unit_label = |u: usize| {
+        format!(
+            "the block unit {} (node {})",
+            patch.node(u).map_or("block unit", |b| b.name.as_str()),
+            u
+        )
+    };
+    let line_of = |pt: usize| del_rt.plan_tables.iter().position(|t| *t == pt);
+    let line_unit = |t: usize| {
+        let mut reads = Vec::new();
+        if let Some(Some(input)) = del_rt.inputs.get(t) {
+            super::unit::unit_reads(input, &mut reads);
+        }
+        reads.first().copied()
+    };
+    super::delay::refuse_split_delay_pairs(&srp.delay, patch, &sigs.unit_nodes, |pt| {
+        let u = line_unit(line_of(pt)?)?;
+        Some(format!(
+            "its `delwrite~` reads {}, so pdlang writes the line in the tick's last segment",
+            unit_label(u)
+        ))
+    })?;
+    let want: Vec<usize> = super::delay::same_tick_tables(&srp.delay)
+        .into_iter()
+        .filter_map(line_of)
+        .collect();
     let unit_inputs = std::mem::take(&mut sigs.unit_inputs);
     // The plan with the delay lines `first` written in segment 0: their inputs are roots there, the other lines' inputs
     // sinks of the last segment.
@@ -4391,7 +4419,27 @@ fn bgm_units<'ctx>(
             .unwrap_or(64);
         mode.writer_first || bs < 64
     };
-    let (plan, kept) = super::unit::plan_lines(build, &del_rt.inputs, &del_rt.vds, same_tick)?;
+    let (plan, kept) =
+        super::unit::plan_lines(build, &del_rt.inputs, &del_rt.vds, same_tick, &want)?;
+    // A wanted line `plan_lines` kept in the last segment (a `vd~` of it is evaluated in a later segment).
+    super::delay::refuse_split_delay_pairs(&srp.delay, patch, &sigs.unit_nodes, |pt| {
+        let t = line_of(pt)?;
+        if plan.del_first.get(t).copied().unwrap_or(false) {
+            return None;
+        }
+        Some(match kept.get(t).copied().flatten() {
+            Some(super::unit::LastWrite::UnitInput(u)) => format!(
+                "its `delwrite~` reads {}, so pdlang writes the line in the tick's last segment",
+                unit_label(u)
+            ),
+            Some(super::unit::LastWrite::LaterVd(v)) => format!(
+                "its `vd~` (node {}) is evaluated in a later segment, so pdlang writes the line in the tick's last \
+                 segment",
+                v
+            ),
+            None => String::new(),
+        })
+    })?;
     // A line written in segment 0 whose input reads an early writer's table would read it before the writer's stores
     // commit at that loop's last sample.
     for (t, _) in plan.del_first.iter().enumerate().filter(|(_, f)| **f) {

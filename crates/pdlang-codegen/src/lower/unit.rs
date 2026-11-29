@@ -491,21 +491,35 @@ pub(in crate::lower) enum LastWrite {
 /// reads no unit output (segment 0 runs before every unit) and every `vd~` of it stays in segment 0 once its input is
 /// a root there (a `vd~` of a later segment would read after the whole tick's writes). The `vd~`s then read as on a
 /// patch without a unit. Moving a line's input into segment 0 can bring another line's `vd~` there, so the walk repeats
-/// until no line moves. Returns the plan (its `del_first` set) and, per line, why it stays in the last segment.
+/// until no line moves. The lines `want` are written there on the same condition: a `delread~` of each reads the
+/// tick's own samples (Pd sorts it after its writer and its delay is below a tick, `delay::same_tick_tables`), and a cut
+/// tick loads every `delread~` in segment 0. Returns the plan (its `del_first` set) and, per line, why it stays in the
+/// last segment.
 pub(in crate::lower) fn plan_lines(
     build: impl Fn(&[usize]) -> Result<UnitPlan, String>,
     inputs: &[Option<Signal>],
     vds: &[usize],
     same_tick: impl Fn(usize) -> bool,
+    want: &[usize],
 ) -> Result<(UnitPlan, Vec<Option<LastWrite>>), String> {
     let mut plan = build(&[])?;
     let mut first: Vec<usize> = Vec::new();
     let mut kept: Vec<Option<LastWrite>> = vec![None; inputs.len()];
     while plan.segs.len() > 1 {
         let mut grew = false;
-        for &(_, k) in &plan.segs[0].vds {
-            let t = vds[k];
-            if !same_tick(k) || first.contains(&t) || kept[t].is_some() {
+        let lines: Vec<usize> = want
+            .iter()
+            .copied()
+            .chain(
+                plan.segs[0]
+                    .vds
+                    .iter()
+                    .filter(|(_, k)| same_tick(*k))
+                    .map(|&(_, k)| vds[k]),
+            )
+            .collect();
+        for t in lines {
+            if first.contains(&t) || kept[t].is_some() {
                 continue;
             }
             let Some(Some(input)) = inputs.get(t) else {
