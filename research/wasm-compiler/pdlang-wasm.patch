@@ -1,0 +1,273 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 4f511ecf..2b91e1da 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -30,7 +30,8 @@ pdlang-driver = { path = "crates/pdlang-driver" }
+ # inkwell feature flag MUST match the container's LLVM major (ci/Dockerfile: LLVM 23.1.4,
+ # `llvm-config --version` => 23.1.4, LLVM_SYS_231_PREFIX=/opt/llvm). See docs/TOOLCHAIN.md.
+ # Change this flag only alongside the container's LLVM. Exact version pin (=) on purpose.
+-inkwell = { version = "=0.11.0", features = ["llvm23-1"] }
++# The wasm-hosted build has no libffi (LLVM's interpreter, which the compiler never runs, is its only user).
++inkwell = { version = "=0.11.0", features = ["llvm23-1", "no-libffi-linking"] }
+ 
+ [lints.rust]
+ # M8 O13 (cycle 176): a `pub` item must be reachable from outside the crate, so the
+diff --git a/crates/pdlang-codegen/src/lib.rs b/crates/pdlang-codegen/src/lib.rs
+index e199f095..0a3abaec 100644
+--- a/crates/pdlang-codegen/src/lib.rs
++++ b/crates/pdlang-codegen/src/lib.rs
+@@ -24,6 +24,10 @@ pub use lower::{
+ 
+ /// Initialize every target backend LLVM was built with.
+ pub fn init_all_targets() {
++    // The wasm-hosted compiler links a WebAssembly-only LLVM: initialize that backend alone.
++    #[cfg(target_family = "wasm")]
++    Target::initialize_webassembly(&InitializationConfig::default());
++    #[cfg(not(target_family = "wasm"))]
+     Target::initialize_all(&InitializationConfig::default());
+ }
+ 
+diff --git a/crates/pdlang-codegen/src/lower/eval.rs b/crates/pdlang-codegen/src/lower/eval.rs
+index 51da4394..617be064 100644
+--- a/crates/pdlang-codegen/src/lower/eval.rs
++++ b/crates/pdlang-codegen/src/lower/eval.rs
+@@ -1613,6 +1613,13 @@ const PD_FILT_BLOCK: u64 = 64;
+ /// `usize::MAX / 524288` and the slot keys below it: a region no other key uses.
+ pub(super) const PD_TICK_RUN_KEY: usize = usize::MAX / 524288;
+ 
++/// The width of each slot-key region below [`PD_TICK_RUN_KEY`] (filters, then osc~, then tabosc4~ slots): 2^32 keys,
++/// or 2^10 on a 32-bit host (the wasm32-hosted compiler), where 2^32 does not fit under the base key.
++#[cfg(target_pointer_width = "64")]
++const TICK_SLOT_SPAN: usize = 1 << 32;
++#[cfg(not(target_pointer_width = "64"))]
++const TICK_SLOT_SPAN: usize = 1 << 10;
++
+ /// The memo key a pd filter of [`PD_TICK_RUN_KEY`]'s loop records its filter slot under, so the loop flushes it at
+ /// a tick's end (the value is the sample's unflushed state, unused).
+ pub(super) fn pd_tick_run_slot_key(slot: usize) -> usize {
+@@ -1621,7 +1628,7 @@ pub(super) fn pd_tick_run_slot_key(slot: usize) -> usize {
+ 
+ /// The filter slot of a [`pd_tick_run_slot_key`] key, if it is one.
+ pub(super) fn pd_tick_run_slot(key: usize) -> Option<usize> {
+-    (PD_TICK_RUN_KEY - (1 << 32)..PD_TICK_RUN_KEY)
++    (PD_TICK_RUN_KEY - TICK_SLOT_SPAN..PD_TICK_RUN_KEY)
+         .contains(&key)
+         .then(|| PD_TICK_RUN_KEY - 1 - key)
+ }
+@@ -1635,14 +1642,14 @@ fn pd_tick_run(cache: &std::collections::HashMap<usize, FloatValue<'_>>) -> bool
+ /// its block count and does Pd's block-end rounding of its phase at a tick's end (`kernels::pd_osc_tick_round`; the
+ /// value is the sample's output, unused). The 2^32 keys below the filter slots' ([`pd_tick_run_slot_key`]).
+ pub(super) fn pd_tick_run_osc_key(slot: usize) -> usize {
+-    PD_TICK_RUN_KEY - (1 << 32) - 1 - slot
++    PD_TICK_RUN_KEY - TICK_SLOT_SPAN - 1 - slot
+ }
+ 
+ /// The osc slot of a [`pd_tick_run_osc_key`] key, if it is one.
+ pub(super) fn pd_tick_run_osc(key: usize) -> Option<usize> {
+-    (PD_TICK_RUN_KEY - (1 << 33)..PD_TICK_RUN_KEY - (1 << 32))
++    (PD_TICK_RUN_KEY - (2 * TICK_SLOT_SPAN)..PD_TICK_RUN_KEY - TICK_SLOT_SPAN)
+         .contains(&key)
+-        .then(|| PD_TICK_RUN_KEY - (1 << 32) - 1 - key)
++        .then(|| PD_TICK_RUN_KEY - TICK_SLOT_SPAN - 1 - key)
+ }
+ 
+ /// The memo key a pd-mode `tabosc4~` of [`PD_TICK_RUN_KEY`]'s loop records its slot under when it steps in tick runs
+@@ -1650,19 +1657,19 @@ pub(super) fn pd_tick_run_osc(key: usize) -> Option<usize> {
+ /// tick's end, renormalises its phase (`tabsig::tabosc_run_start`, `tabosc_run_end`). The value is the table's
+ /// accepted point count (`tabsig::tabosc_npoints`) as a float constant. The 2^32 keys below the osc slots'.
+ pub(super) fn pd_tick_run_tabosc_key(slot: usize) -> usize {
+-    PD_TICK_RUN_KEY - (2 << 32) - 1 - slot
++    PD_TICK_RUN_KEY - (2 * TICK_SLOT_SPAN) - 1 - slot
+ }
+ 
+ /// The slot and point count of a [`pd_tick_run_tabosc_key`] entry, if it is one.
+ pub(super) fn pd_tick_run_tabosc(key: usize, v: FloatValue<'_>) -> Option<(usize, u32)> {
+-    (PD_TICK_RUN_KEY - (3 << 32)..PD_TICK_RUN_KEY - (2 << 32))
++    (PD_TICK_RUN_KEY - (3 * TICK_SLOT_SPAN)..PD_TICK_RUN_KEY - (2 * TICK_SLOT_SPAN))
+         .contains(&key)
+         .then(|| {
+             let np = v
+                 .get_constant()
+                 .expect("a tabosc tick-run entry holds its point count")
+                 .0;
+-            (PD_TICK_RUN_KEY - (2 << 32) - 1 - key, np as u32)
++            (PD_TICK_RUN_KEY - (2 * TICK_SLOT_SPAN) - 1 - key, np as u32)
+         })
+ }
+ 
+@@ -1670,7 +1677,7 @@ pub(super) fn pd_tick_run_tabosc(key: usize, v: FloatValue<'_>) -> Option<(usize
+ /// `tabosc4~` of a fixed-length table step in tick runs: set by `abi::emit_block_loop` when the run's start sees
+ /// every message that reaches the object before the run's first sample (a block loop, whose header delivers them,
+ /// or a loop with no run-time queue). Just below the tabosc slots' keys.
+-pub(super) const PD_TABOSC_RUN_KEY: usize = PD_TICK_RUN_KEY - (3 << 32) - 1;
++pub(super) const PD_TABOSC_RUN_KEY: usize = PD_TICK_RUN_KEY - (3 * TICK_SLOT_SPAN) - 1;
+ 
+ /// Does an `osc~` slot step in a tick run ([`PD_TICK_RUN_KEY`]), leaving its block count and rounding to the run's
+ /// end? Only an exact pd slot (a pd module, whose `osc~` slots all hold [`kernels::PD_OSC_WORDS`] words, and not a
+diff --git a/crates/pdlang-control/src/control/desugar.rs b/crates/pdlang-control/src/control/desugar.rs
+index 9f2c7e7f..559caa0f 100644
+--- a/crates/pdlang-control/src/control/desugar.rs
++++ b/crates/pdlang-control/src/control/desugar.rs
+@@ -40,6 +40,13 @@ pub(super) const GUI_FLOAT_LIBS: &[&str] =
+ /// object, not an abstraction: it keeps its "not lowered" refusal there.
+ const GUI_HVCC_ONLY: &[&str] = &["popmenu"];
+ 
++/// The nesting-serial offset that orders a box the desugaring adds after every file object: above any
++/// patch's box count, and within a 32-bit `usize` on a wasm32 host.
++#[cfg(target_pointer_width = "64")]
++const AFTER_FILE_SERIAL: usize = 1 << 40;
++#[cfg(not(target_pointer_width = "64"))]
++const AFTER_FILE_SERIAL: usize = 1 << 28;
++
+ /// One GUI name as pd2hv reads it: the "no name" token (`empty` for an IEM GUI, `-` for a
+ /// floatatom) -> `Ok(None)`; a plain symbol -> `Ok(Some)`; anything pdlang does not prove (a
+ /// number, `$`, a backslash, a quote, a space, a missing atom) -> `Err(())`.
+@@ -464,8 +471,8 @@ pub(crate) fn lower_midi_remote_sends(patch: &Patch) -> Patch {
+             });
+             if let Some((d, _)) = nest {
+                 // After every file object (a send has no priority; only a receive's position is read).
+-                p.nesting.insert(mi, (d, (1usize << 40) + mi));
+-                p.nesting.insert(si, (d, (1usize << 40) + si));
++                p.nesting.insert(mi, (d, AFTER_FILE_SERIAL + mi));
++                p.nesting.insert(si, (d, AFTER_FILE_SERIAL + si));
+             }
+             for &u in &ups {
+                 extra_edges.push(Edge {
+@@ -2503,7 +2510,7 @@ pub(crate) fn lower_pd_sends(patch: &Patch) -> Patch {
+     let mut next = patch.nodes.iter().map(|n| n.index).max().unwrap_or(0) + 1;
+     let nest_new = |p: &mut Patch, orig: usize, i: usize| {
+         if let Some((d, _)) = patch.nesting.get(&orig).cloned() {
+-            p.nesting.insert(i, (d, (1usize << 40) + i));
++            p.nesting.insert(i, (d, AFTER_FILE_SERIAL + i));
+         }
+     };
+     let push_send = |p: &mut Patch, next: &mut usize, orig: usize, name: &str| -> usize {
+diff --git a/crates/pdlang-control/src/control/plan.rs b/crates/pdlang-control/src/control/plan.rs
+index 206f64a0..dafc7bec 100644
+--- a/crates/pdlang-control/src/control/plan.rs
++++ b/crates/pdlang-control/src/control/plan.rs
+@@ -71,43 +71,51 @@ impl ControlPlan {
+         let cap = text_line_cap();
+         let pool_cap = super::pd_delay_slots_max();
+         let exposed = super::host_receives();
+-        std::thread::scope(|s| {
++        let body = move || {
++            #[cfg(test)]
++            RANGE_SWITCH_TEST.with(|c| c.set(sw));
++            #[cfg(test)]
++            super::build_queue::LOOPS_TEST.with(|c| c.set(loops));
++            with_text_line_cap(cap, || {
++                super::with_max_pending_messages(pool_cap, || {
++                    super::with_host_receives(exposed, || {
++                        Self::build_on_stack(patch)
++                            .and_then(|p| Self::check_pd_table_lists(patch, p))
++                    })
++                })
++            })
++        };
++        // A wasm host built without threads cannot spawn one: the build runs on the main stack,
++        // which the wasm link sizes (`-sSTACK_SIZE`, research/wasm-compiler/build.sh).
++        #[cfg(target_family = "wasm")]
++        let started: Result<Result<Option<ControlPlan>, String>, String> = Ok(body());
++        #[cfg(not(target_family = "wasm"))]
++        let started = std::thread::scope(|s| {
+             match std::thread::Builder::new()
+                 .stack_size(CTL_STACK_BYTES)
+-                .spawn_scoped(s, move || {
+-                    #[cfg(test)]
+-                    RANGE_SWITCH_TEST.with(|c| c.set(sw));
+-                    #[cfg(test)]
+-                    super::build_queue::LOOPS_TEST.with(|c| c.set(loops));
+-                    with_text_line_cap(cap, || {
+-                        super::with_max_pending_messages(pool_cap, || {
+-                            super::with_host_receives(exposed, || {
+-                                Self::build_on_stack(patch)
+-                                    .and_then(|p| Self::check_pd_table_lists(patch, p))
+-                            })
+-                        })
+-                    })
+-                }) {
+-                Ok(h) => h
+-                    .join()
+-                    .unwrap_or_else(|p| std::panic::resume_unwind(p))
+-                    .map(|p| {
+-                        // Cycle 81 (B78 BF-5): hvcc's warning for each non-number binop arg
+-                        // (lowered with k = 0), first, in node order.
+-                        p.map(|mut p| {
+-                            let mut w: Vec<super::Warning> =
+-                                patch.nodes.iter().filter_map(binop_arg_warning).collect();
+-                            w.append(&mut p.warnings);
+-                            p.warnings = w;
+-                            p
+-                        })
+-                    }),
++                .spawn_scoped(s, body)
++            {
++                Ok(h) => Ok(h.join().unwrap_or_else(|p| std::panic::resume_unwind(p))),
+                 Err(e) => Err(format!(
+                     "control: could not start the control-plan thread: {}",
+                     e
+                 )),
+             }
+-        })
++        });
++        match started {
++            Ok(r) => r.map(|p| {
++                // Cycle 81 (B78 BF-5): hvcc's warning for each non-number binop arg
++                // (lowered with k = 0), first, in node order.
++                p.map(|mut p| {
++                    let mut w: Vec<super::Warning> =
++                        patch.nodes.iter().filter_map(binop_arg_warning).collect();
++                    w.append(&mut p.warnings);
++                    p.warnings = w;
++                    p
++                })
++            }),
++            Err(e) => Err(e),
++        }
+     }
+ 
+     /// Cycle 122 (w3-tablelist, D2 library cause 4): under libpd / pdlang a list sent to a table's name is Pd's
+diff --git a/crates/pdlang-driver/src/lib.rs b/crates/pdlang-driver/src/lib.rs
+index 30a776af..03ee29b7 100644
+--- a/crates/pdlang-driver/src/lib.rs
++++ b/crates/pdlang-driver/src/lib.rs
+@@ -54,6 +54,13 @@ pub fn main_entry() -> ExitCode {
+     ExitCode::from(run(&args))
+ }
+ 
++/// The driver on explicit arguments (`args[0]` the program name): the wasm-hosted compiler's entry,
++/// which a page calls once per compile on one instance.
++#[cfg(target_family = "wasm")]
++pub fn run_args(args: &[String]) -> u8 {
++    run(args)
++}
++
+ /// The usage text of the internal commands (printed to stderr on a usage error of `dev` or of a
+ /// `render-emit-*` command; the public `--help` is `driver::opts::HELP`).
+ fn usage() -> String {
+diff --git a/src/main.rs b/src/main.rs
+index 8581fd9b..c9749d75 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -9,3 +9,20 @@
+ fn main() -> std::process::ExitCode {
+     pdlang_driver::main_entry()
+ }
++
++/// The wasm-hosted compiler's export: one driver run on `argc` / `argv` (C strings, `argv[0]` the program
++/// name), returning its exit code. A page calls it once per compile on one instance; `main` would keep
++/// the first call's arguments (the Rust runtime reads argv once).
++#[cfg(target_family = "wasm")]
++#[no_mangle]
++pub extern "C" fn pdlang_run(argc: i32, argv: *const *const std::ffi::c_char) -> i32 {
++    let args: Vec<String> = (0..argc.max(0) as usize)
++        .map(|i| {
++            // SAFETY: the caller passes argc valid NUL-terminated strings.
++            unsafe { std::ffi::CStr::from_ptr(*argv.add(i)) }
++                .to_string_lossy()
++                .into_owned()
++        })
++        .collect();
++    i32::from(pdlang_driver::run_args(&args))
++}
