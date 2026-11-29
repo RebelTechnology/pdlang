@@ -33,6 +33,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 TESTS = os.path.join(ROOT, "tests")
 PATCHES = os.path.join(TESTS, "patches")
 SHARED = "shared"
+# This script's own text names references as examples and formats them: it is never rewritten.
+SELF = "tests/tools/relocate.py"
 BESIDE = (".pd", ".events", ".receive-all", ".default-receive")
 REF = re.compile(r"tests/patches/([A-Za-z0-9_+~*?{},.-]+)")
 
@@ -155,7 +157,7 @@ def references(want, skip):
     files = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout
     out = []
     for rel in sorted(files.decode().split("\0")):
-        if not rel or rel.startswith("tests/patches/"):
+        if not rel or rel.startswith("tests/patches/") or rel == SELF:
             continue
         path = os.path.join(ROOT, rel)
         if os.path.islink(path) or not os.path.isfile(path):
