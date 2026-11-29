@@ -1484,7 +1484,7 @@ signal sub-patch order text in a sub-patch).
   100-point table stored, a 40-point table whole) and in a `block~ 128` canvas (`lower/eval/tabsendread_tests.rs`), and
   the suite rows judge the values against libpd.
 - **Stays refused**, each with a unit test: two `tabsend~` of one table, a `tabsend~` beside any other writer (a control
-  `tabwrite` / `array set`, a `tabwrite~`, a message or `send` to the table such as `[; ts const 0(`), a control `tabread4`
+  `tabwrite` / `array set`, a `tabwrite~`, a message or `send` to the table other than a `const`, which BT5b20 builds), a control `tabread4`
   and the `array` readers of the table, a signal reader other than `tabreceive~` beside it, and the static schedule (a
   `loadbang` reader builds on the run-time queue, reading the load-time points). A root `tabsend~` in a patch with a
   block unit keeps the cut tick's "table writers or `tabreceive~`" refusal.
@@ -1503,6 +1503,57 @@ signal sub-patch order text in a sub-patch).
   run's store then overwrites the first `min(N, points)` points, so building it needs the message as a second writer of
   the sender's cells (a queue `StoreAt` loop over the table at the message's time). `qtfm1`'s census is unchanged: its
   one row is the root's `@hv __pd_random`.
+
+*BT5b20 (Pd's array method `const` sent to a table's name, and the blur's `[$0] -> [; $1-NAME const 0(` clear).* Lifted in
+libpd and pdlang mode; hvcc mode unchanged (hvcc's `table` has no receiver).
+- **Pd's rule** (`src/g_array.c` at f009fd8d, `garray_const` ~942): a `const [g]` message sent to a table's name (a `;`
+  part of a message box, `[s NAME]`, `[send NAME]`) sets every point to `g` (0 with none) at message time, between DSP
+  ticks. A `tabsend~` of the table then overwrites points 0 .. `min(N, points) - 1` at the next run of its canvas
+  (BT5b19), so the constant lasts until that run on those points and for good on the points past them.
+- **What writes the cells, when.** A table a `[const ...(` message box sends to and something reads is run-time queue
+  cells (control `prims.rs` `pd_const_tables`, listed by `pd_mtab_init`; a table one `tabsend~` writes and a control
+  `tabread` reads is already cells, `pd_sendtab_init`), and the queue lowers the message to one statement,
+  `QStmt::Fill` (every point of the cells set to `g`, a loop in `queue_gen.rs`), where the message arrives: on the
+  loadbang chain before the first tick, at a `metro`'s time after it. So the cells have, in message order, the control
+  writers (a `tabwrite`, an `array set`, the `const`) between ticks and the one `tabsend~` at each run of its canvas
+  (its stores, BT5b19); a `tabreceive~` copies them at its own place in the DSP order (BT5b18), a control `tabread`
+  reads them at message time. A list into such a table is `garray_list` on the cells (a `StoreAt` per point, from a
+  constant start index). A `loadbang`-only fill (`[loadbang] -> [const V( -> [s NAME]`, `pd_loadfill_of`) keeps its
+  constant table (the rows `p289*`). The signal side changes in one place: the writer scans (`tabsig.rs`
+  `writer_of_fill`, `pd_tabsend`, `non_receive_reader`) take a send of such a table as a writer of the cells
+  (`pd_table_send_writes_cells`), not a second writer.
+- **The blur's clear.** `[bang( -> [$0] -> [; $1-spect const 0(`: a `[$0]` box is Pd's `[float]` of its canvas's `$0`,
+  which the loader resolves. A message box whose every source is one such box that only bangs reach (or nothing) gets
+  that value as its `$1`, so a symbol token holding `$1` (`$1-spect`) is the name realised (`binbuf_realizedollsym`,
+  `src/m_binbuf.c` ~530): `desugar.rs` `lower_pd_dollar0_msgs` rewrites the box before `lower_pd_sends`, and its `;`
+  part becomes a constant send. Any other dollar symbol keeps the message-box refusal ("message atom `$2-x` ($0 /
+  non-numeric $) is not supported").
+- **The reference machine** runs `Fill` on its cells (`queue.rs`), so a control `tabread` after the `const` reads the
+  constant there too (`control/constmsg_tests.rs`); a `tabsend~`'s stores are not modelled there (BT5b19).
+- **Stays refused**, each with a unit test (`control/constmsg_tests.rs`, `lower/eval/tabrecv_written_tests.rs`,
+  `lower/unit/loadfix_tests.rs`): any other `garray` method into a table something reads ("a `normalize` message sent to
+  table `tl` (Pd's garray method changes the table's points at message time) is not lowered in libpd / pdlang mode (a
+  list and `const` are)", the public diagnostic too, whatever route the patch took); a `const` whose argument is not
+  one constant float; two `tabsend~` of the table or a `tabwrite~` beside it (their BT5b19 texts; a `soundfiler` keeps
+  section 50's); a `const` into a `tabsend~` table no control `tabread` reads (the lowering's `tabsend~` check: "`s`
+  sends a message to it"); a run-time `const` from a box other than a `[const ...(` message box ("a `const` sent at run
+  time to table `tl` is not lowered ..."). Before, a `const` / `normalize` into a load-time table a
+  control `tabread` reads was dropped silently (the reader kept the load points).
+- **Measured.** The planner's probes `pcm_*` (both pd modes): `pcm_plainr`, `pcm_ldc`, `pcm_root`, `pcm_sconst`,
+  `pcm_blk`, `pcm_ctl`, `pcm_ctlrv`, `pcm_plain`, `pcm_dolblk` compile and render inf dB / >= 90 dB with traces line-exact
+  vs libpd; `pcm_plainn` and `pcm_ldn` are refused naming `normalize`; `pcm_plainl` (a run-time list into a load-time
+  table) keeps its `garray_list` refusal and `pcm_dol` its plain-sub-patch `tabsend~` refusal. `tests/cases/constmsg.mk`
+  (`make -C tests validate check`, both pd modes, `exact` + `trace` each, 18 rows pass; the `p289*` rows pass): a
+  load-time table on the queue (a bare `const`, a list fill at load beside it, `[send NAME]`) and on the static loadbang
+  schedule, one a `tabreceive~` copies, a control `tabwrite` table, a root `tabsend~` table of 200 points (`;` and `[s
+  NAME]`, a read right after the `const`), a `block~ 256 4 1` sender over 600 points, the blur's clear in its shape.
+  `plibpd-gate`, `fmpd-gate` and `vanilla-inv` PASS (0 rows moved). Release irdiffs vs the base: hvcc `differing=0`;
+  libpd and pdlang `--all --base-tree --allow-lift` `differing=0`, `lifted=0`, `moved=0` (no irdiff row sends a `garray`
+  method message to a table something reads).
+- **The next blocker.** `abs_monoblur4096` compiles both ways in both pd modes (the scratch wrapper with its clear
+  inlet unconnected, and fed by a `metro 500`: 141.9 dB libpd mode, 135.0 dB pdlang mode, traces line-exact). `qtfm1`'s
+  census is unchanged: its one row is the root's `@hv __pd_random` ("a symbol stored by a value object (hvcc stores
+  its hash) is not lowered by the run-time queue").
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the

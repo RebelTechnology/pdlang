@@ -3762,6 +3762,18 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         let rs = self.bus.get(nm).cloned().unwrap_or_default();
+        // Pd's `garray` methods (prims.rs, "Pd's `garray` method messages"): `const` fills a run-time-written table's
+        // cells, or folds into a load-time table's contents at load; a list into a run-time-written table writes its
+        // cells; any other selector into a table something reads is refused by name.
+        if self.p.compat.follows_pd()
+            && self.tab_defs.contains_key(nm)
+            && self.pd_garray_method_q(n, nm, msg, &rs, out)?
+        {
+            for r in rs {
+                self.emit(r, 0, msg, out, depth)?;
+            }
+            return Ok(());
+        }
         // Cycle 122 (w3-tablelist): under libpd / pdlang a list sent to a table's name is Pd's
         // `garray_list`. A list of constants in the loadbang chain is folded into the table's contents
         // (the run-time copy is taken at its first run-time read, after init); any other form is refused.
@@ -5495,6 +5507,115 @@ impl<'a> QSim<'a> {
         let v = self.let_(&mut a, QE::TabRead(ti, i.clone()))?;
         self.emit(node, 0, &[QAtom::F(v)], &mut a, depth)?;
         self.push(out, QStmt::If(QCond::TabIn(i, len), a, Vec::new()))
+    }
+
+    /// A message `msg` sent by `n` to the name of table `nm` (libpd / pdlang mode), as Pd's `garray` methods run it
+    /// (prims.rs, "Pd's `garray` method messages"): `true` when it is lowered here, `false` when the cycle-122 list
+    /// path (or nothing: a bang, a float, a symbol) takes it.
+    /// - `const [g]`: into a run-time-written table ([`QSim::mtab`]) a [`QStmt::Fill`] of its cells with `g` (0 with
+    ///   none); into a load-time table at load, folded into its contents (as a list is); else refused.
+    /// - a list into a run-time-written table: Pd's `garray_list` on its cells, from a constant start index.
+    /// - any other selector into a table something reads: refused by name.
+    fn pd_garray_method_q(
+        &mut self,
+        n: &Node,
+        nm: &str,
+        msg: &[QAtom],
+        rs: &[usize],
+        out: &mut Vec<QStmt>,
+    ) -> Result<bool, String> {
+        let mtab = self.mtab_init.contains_key(nm);
+        let (sel, args) = match msg {
+            [QAtom::Sym(s), rest @ ..]
+                if !matches!(s.as_str(), "list" | "float" | "bang" | "symbol") =>
+            {
+                (s.as_str(), rest)
+            }
+            _ => {
+                let Some(atoms) = q_table_list_atoms(msg) else {
+                    return Ok(false);
+                };
+                if !mtab {
+                    return Ok(false);
+                }
+                if !rs.is_empty() {
+                    return Err(cerr(n, PD_TABLIST_ORDER_REFUSAL));
+                }
+                let first = match atoms[0] {
+                    Some(f) => f,
+                    None => return Err(cerr(n, PD_TABLIST_RUNTIME_REFUSAL)),
+                };
+                let vals: Vec<QV> = msg
+                    .iter()
+                    .skip_while(|a| matches!(a, QAtom::Sym(s) if s == "list"))
+                    .skip(1)
+                    .map(|a| match a {
+                        QAtom::F(v) => v.clone(),
+                        _ => QV::K(0.0),
+                    })
+                    .collect();
+                if self.resize_of(nm)?.is_some() {
+                    return Err(cerr(n, &super::pd_tabconst_runtime_refusal(nm)));
+                }
+                let (base, len) = self.mtab(n, nm)?;
+                // `pd_garray_list` on the value numbers: point `p` gets value `k`, clipped at both ends (-1: kept).
+                let mut marks = vec![-1.0f32; len as usize];
+                let ks: Vec<f32> = (0..vals.len()).map(|k| k as f32).collect();
+                pd_garray_list(&mut marks, first, &ks).map_err(|w| cerr(n, w))?;
+                for (p, k) in marks.iter().enumerate() {
+                    if *k >= 0.0 {
+                        self.push(
+                            out,
+                            QStmt::StoreAt {
+                                base,
+                                len,
+                                idx: QV::K(p as f32),
+                                v: vals[*k as usize].clone(),
+                            },
+                        )?;
+                    }
+                }
+                return Ok(true);
+            }
+        };
+        if sel != "const" {
+            if super::pd_table_read(self.p, nm) {
+                return Err(cerr(n, &super::pd_garray_method_refusal(sel, nm)));
+            }
+            return Ok(false);
+        }
+        if !rs.is_empty() {
+            return Err(cerr(n, PD_TABLIST_ORDER_REFUSAL));
+        }
+        let g = match args {
+            [] => 0.0,
+            [QAtom::F(QV::K(g))] => *g,
+            _ => return Err(cerr(n, super::PD_TABCONST_ARG_REFUSAL)),
+        };
+        if mtab && self.resize_of(nm)?.is_none() && !self.host_resized(nm) {
+            let (base, len) = self.mtab(n, nm)?;
+            self.push(
+                out,
+                QStmt::Fill {
+                    base,
+                    len,
+                    v: QV::K(g),
+                },
+            )?;
+            return Ok(true);
+        }
+        if !mtab && self.init_gen && !self.tab_idx.contains_key(nm) {
+            // A load-time `const` before any read (cycle 122's fold, as a list's): the table's contents from the first
+            // tick. After a read at load the fold would change what that read saw: refused below with a run-time one.
+            if let Some(t) = self.tab_defs.get_mut(nm) {
+                t.iter_mut().for_each(|p| *p = g);
+            }
+            return Ok(true);
+        }
+        if !super::pd_table_read(self.p, nm) {
+            return Ok(true);
+        }
+        Err(cerr(n, &super::pd_tabconst_runtime_refusal(nm)))
     }
 
     /// Cycle 158: `tabwrite_float`'s store of `v` at the clamped `(int) x_ft1` (cell `ix`).

@@ -296,6 +296,14 @@ pub enum QStmt {
         idx: QV,
         v: QV,
     },
+    /// Pd's `garray_const` (`src/g_array.c` ~942) on a run-time-written table: store `v` into every point of the cells
+    /// `base .. base + len` ([`QueuePlan::mtabs`]), at message time. Every walker that treats a [`QStmt::StoreAt`] as a
+    /// write of its whole span treats this one so too.
+    Fill {
+        base: u32,
+        len: u32,
+        v: QV,
+    },
     /// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): a bounded tail-recursive loop (poly.pd's `pd count`
     /// through a `spigot`, hvcc's C recursion). `carried` names the loop's carried-value locals (the message floats
     /// the recursion re-sends, the count); the body runs the loop iteration. A path that reaches a [`QStmt::Recur`]
@@ -2429,6 +2437,10 @@ impl<'a> QMachine<'a> {
                 QStmt::StoreAt { base, len, idx, v } => {
                     let i = (Self::val(loc, idx) as u32).min(len.saturating_sub(1));
                     self.cells[(*base + i) as usize] = Self::val(loc, v);
+                }
+                QStmt::Fill { base, len, v } => {
+                    let x = Self::val(loc, v);
+                    self.cells[*base as usize..(*base + *len) as usize].fill(x);
                 }
                 // Cycle 225 (w1-poly-loop-plan): a bounded tail-recursive loop. Run the body; a `Recur` on a path
                 // sets `self.recur` with the new carried values and unwinds back to here (no statement after it

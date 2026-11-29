@@ -91,6 +91,7 @@ fn loop_body_queues(body: &[QStmt]) -> bool {
         QStmt::Let(..)
         | QStmt::Store(..)
         | QStmt::StoreAt { .. }
+        | QStmt::Fill { .. }
         | QStmt::SetBits { .. }
         | QStmt::SetInc { .. }
         | QStmt::Print { .. }

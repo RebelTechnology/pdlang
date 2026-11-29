@@ -787,7 +787,7 @@ fn a_shrink_then_a_grow_at_load_keeps_only_the_points_below_the_smaller_size() {
 #[test]
 fn any_other_message_to_the_table_keeps_its_text() {
     // A `resize` a host receive can fire after load, and a `const` beside the load-time `resize`: the table is still
-    // written at run time by `s`, and the reader says so.
+    // written at run time by `s`, and the refusal names the `resize` (control prims.rs `pd_garray_method_refusal`).
     let host = [
         "#X obj 0 0 r pin;",
         "#X msg 0 0 resize \\$1;",
@@ -813,7 +813,12 @@ fn any_other_message_to_the_table_keeps_its_text() {
             let p = parsed(&t, mode);
             assert_eq!(super::loadfix::fold(&p).arrays[0].size, "8", "{:?}", mode);
             let e = refusal(&t, mode);
-            assert!(e.contains("`s` sends a message to it"), "{:?}: {}", mode, e);
+            assert!(
+                e.contains("a `resize` message sent to table `tbl`"),
+                "{:?}: {}",
+                mode,
+                e
+            );
         }
     }
 }

@@ -4743,6 +4743,45 @@ the table's load-time points before the first run (a `loadbang` reader). The sig
    whose receiver is named at run time (`[; $1-spect const 0(`) the lowering's `pd_tabsend` text, and the signal readers
    other than `tabreceive~` (`tabread~`, `tabread4~`, `tabosc4~`, `tabplay~`) theirs. The static schedule keeps its
    refusal of the reader (`pd_table_contents`); a `loadbang` reader is built on the run-time queue instead, its message
-   reading the cells before the first tick. hvcc mode is unchanged.
+   reading the cells before the first tick. hvcc mode is unchanged. A `const` sent to such a table is one more writer of
+   its cells (section 91).
+
+## 91. Pd's array methods sent to a table's name, libpd / pdlang mode (G6, DEL5)
+
+Pd 0.56-5 binds every `table` / `#X array` to its name, so a message sent there (a `;` part of a message box, `[s
+NAME]`, `[send NAME]`) runs the `garray` method of its selector at message time (`src/g_array.c` at f009fd8d
+~1382-1426). A list is `garray_list` (`prims.rs` `pd_garray_list`: a loadbang list of constants folds into the table,
+the other forms are refused, `PD_TABLIST_*`); `const [g]` (`garray_const` ~942) sets every
+point to `g`, 0 with no argument. The signal side is `docs/DESIGN-block-unit.md` BT5b20.
+
+1. **Which tables are cells.** `prims.rs` `pd_const_tables`: a declared table something reads (`pd_table_read`: a
+   control or signal reader, an `array` box) that a `[s NAME]` / `[send NAME]` fed by a message box starting with `const`
+   sends to (`pd_const_sender`), unless every message sent to it is the same `const` from `[loadbang]` alone
+   (`pd_loadfill_of`: that table keeps its constant points, the lowering's load-time fill). `pd_mtab_init` lists each one
+   with its load-time points (a table one `tabsend~` writes is `pd_sendtab_init`'s); every send of the table is then a
+   writer of those cells (`pd_table_send_writes_cells`), not a second writer, beside a control `tabwrite` / `array set`
+   or the one `tabsend~`. A patch with such a table builds on the run-time queue (`plan.rs`, beside the `tabwrite` rule).
+2. **The statement.** `qsim.rs` `pd_garray_method_q`, from `send_to_name`: a `const` with no argument or one constant
+   float into cells is `QStmt::Fill { base, len, v }` (`queue.rs`: every cell of the run set to `v`; `queue_gen.rs`
+   `mtab_fill`: a loop of stores from point 0); a list into cells is `garray_list` on them, one `QStmt::StoreAt` per
+   point it reaches from a constant start index. Every walker that reads a `StoreAt` as a write of its whole span
+   (`range.rs`, `bounds.rs`, `build_queue.rs`'s renaming) reads a `Fill` so. A `const` into a load-time table that is
+   not cells, on the loadbang chain before any read of it, folds into the table's contents as a list does. On the static
+   loadbang schedule (`sim.rs`) a `const` sets the simulation's copy.
+3. **The reference machine** runs `Fill` on its cells, so a control `tabread` after the message reads the constant
+   (`control/constmsg_tests.rs`, on `QueuePlan::run`).
+4. **`[$0] -> [; $1-NAME ...(`.** `desugar.rs` `lower_pd_dollar0_msgs` (libpd / pdlang mode, before `lower_pd_sends`): a
+   message box whose every source is one `[$0]` box (an object box whose text the loader resolved to its canvas's `$0`,
+   Pd's `[float]` of it) that only bangs reach, or nothing, gets that number as its `$1`, so each token holding `$1`
+   inside a longer symbol is rewritten with it (`binbuf_realizedollsym`, `src/m_binbuf.c` ~530); a `;` part to
+   `$1-NAME` becomes a constant send. A box with any other dollar symbol is left as it is (`msg.rs`'s "message atom ...
+   ($0 / non-numeric $) is not supported").
+5. **What is refused**, by name, in both pd modes (`pd_garray_method_err` makes it the patch's diagnostic whatever route
+   the patch took): any other selector into a table something reads (`pd_garray_method_refusal`: "a `normalize` message
+   sent to table `tl` (Pd's garray method changes the table's points at message time) ..."; before, a `const` or another
+   method into a load-time table a control `tabread` reads was dropped silently); a `const` whose argument is not one
+   constant float (`PD_TABCONST_ARG_REFUSAL`); a `const` at run time into a table that is not cells, or into one `array
+   size` resizes (`pd_tabconst_runtime_refusal`). The second writers sections 50 and 90 refuse keep their texts (two
+   `tabsend~`, a `tabwrite~`, a `soundfiler`). hvcc mode is unchanged.
 
 

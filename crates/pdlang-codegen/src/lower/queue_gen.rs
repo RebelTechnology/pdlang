@@ -1277,6 +1277,10 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     let p = self.mtab_ptr(*base, *len, idx, loc);
                     b.build_store(p, v).unwrap();
                 }
+                QStmt::Fill { base, len, v } => {
+                    let v = self.v(v, loc);
+                    self.mtab_fill(*base, *len, v);
+                }
                 QStmt::If(c, x, y) => {
                     let cond = match c {
                         QCond::BitsEq(v, h) => {
@@ -2947,6 +2951,43 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             .build_int_add(n, i32t.const_int(w0 as u64, false), "mtab.w")
             .unwrap();
         qw(b, rb, w, "mtab.p")
+    }
+
+    /// A [`pdlang_control::control::QStmt::Fill`]: `v` stored into each of the `len` points of the run-time-written
+    /// table in cells `base .. base + len`, in a loop from point 0 (Pd's `garray_const`).
+    fn mtab_fill(&self, base: u32, len: u32, v: FloatValue<'ctx>) {
+        if len == 0 {
+            return;
+        }
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let (rb, w0) = q_run(b, self.base, &self.lay, base, "fill.b");
+        let entry = b.get_insert_block().expect("block");
+        let body = llctx.append_basic_block(self.f, "fill.body");
+        let done = llctx.append_basic_block(self.f, "fill.done");
+        b.build_unconditional_branch(body).unwrap();
+        b.position_at_end(body);
+        let pi = b.build_phi(i32t, "fill.i").unwrap();
+        let i = pi.as_basic_value().into_int_value();
+        let w = b
+            .build_int_add(i, i32t.const_int(w0 as u64, false), "fill.w")
+            .unwrap();
+        b.build_store(qw(b, rb, w, "fill.p"), v).unwrap();
+        let next = b
+            .build_int_add(i, i32t.const_int(1, false), "fill.n")
+            .unwrap();
+        let more = b
+            .build_int_compare(
+                IntPredicate::ULT,
+                next,
+                i32t.const_int(len as u64, false),
+                "fill.more",
+            )
+            .unwrap();
+        b.build_conditional_branch(more, body, done).unwrap();
+        pi.add_incoming(&[(&i32t.const_zero(), entry), (&next, body)]);
+        b.position_at_end(done);
     }
 
     /// Cycle 159 (w1-mtabrange, D5 / B88): a [`pdlang_control::control::QE::CellRange`]: a loop over the `k` points from point

@@ -278,8 +278,11 @@ fn a_const_sent_at_load_fills_the_table_for_every_reader() {
     }
 }
 
-/// Two sends fed by one message, and two `loadbang -> const` chains of one value, are one fill; anything else sent to the
-/// table keeps the refusal that names the `s` box.
+/// Two sends fed by one message, and two `loadbang -> const` chains of one value, are one fill. Any other `const` shape
+/// makes the table run-time queue cells the `const` fills at message time (control prims.rs `pd_const_tables`): two
+/// values (the later `loadbang` in Pd's order wins), a second source of the message, a float beside it (one atom:
+/// `garray_list` writes nothing); a message of another `garray` method is refused by name, and a `const` from a `metro`
+/// nothing starts (no queue holds the cells) keeps the refusal that names the `s` box.
 #[test]
 fn only_a_const_from_loadbang_alone_is_a_fill() {
     for mode in MODES {
@@ -301,7 +304,7 @@ fn only_a_const_from_loadbang_alone_is_a_fill() {
             &format!("{mode:?} two chains"),
         );
     }
-    let cases = [
+    let cells = [
         (
             "two values",
             filled(
@@ -309,30 +312,51 @@ fn only_a_const_from_loadbang_alone_is_a_fill() {
                 64,
                 "#X obj 0 0 loadbang;\n#X msg 0 0 const 2;\n#X connect 5 0 6 0;\n#X connect 6 0 2 0;\n",
             ),
+            2.0f32,
         ),
         (
             "a second source of the message",
             filled("1", 64, "#X obj 0 0 r host;\n#X connect 5 0 1 0;\n"),
+            1.0,
         ),
         (
             "a message that is not const",
-            filled("1", 64, "#X msg 0 0 1;\n#X connect 0 0 5 0;\n#X connect 5 0 2 0;\n"),
-        ),
-        (
-            "a const from a metro",
-            filled("1", 64, "#X obj 0 0 metro 100;\n#X connect 5 0 1 0;\n").replace(
-                "#X connect 0 0 1 0;\n",
-                "",
+            filled(
+                "1",
+                64,
+                "#X msg 0 0 1;\n#X connect 0 0 5 0;\n#X connect 5 0 2 0;\n",
             ),
+            1.0,
         ),
     ];
     for mode in MODES {
-        for (what, text) in &cases {
-            let e = refusal(text, mode);
-            assert!(
-                e.contains("`s` sends a message to it") || e.contains("sends a message to it"),
-                "{mode:?} {what}: {e}"
+        for (what, text, v) in &cells {
+            let w: Vec<f32> = (0..128).map(|_| *v).collect();
+            assert_bits(
+                &run(text, mode, 48000.0, None, 64, 128),
+                &w,
+                &format!("{mode:?} {what}"),
             );
         }
+        let metro = filled("1", 64, "#X obj 0 0 metro 100;\n#X connect 5 0 1 0;\n")
+            .replace("#X connect 0 0 1 0;\n", "");
+        // An unfed `metro` never fires: no run-time queue holds the table's cells, so the send keeps its refusal.
+        let e = refusal(&metro, mode);
+        assert!(
+            e.contains("`s` sends a message to it"),
+            "{mode:?} a const from a metro: {e}"
+        );
+        let e = refusal(
+            &filled(
+                "1",
+                64,
+                "#X msg 0 0 normalize 1;\n#X connect 0 0 5 0;\n#X connect 5 0 2 0;\n",
+            ),
+            mode,
+        );
+        assert!(
+            e.contains("a `normalize` message sent to table `tt`"),
+            "{mode:?} normalize: {e}"
+        );
     }
 }

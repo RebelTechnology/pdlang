@@ -87,11 +87,15 @@ pub(in crate::control) use prims::{
     PD_LINE, PD_MTOF, PD_POWTODB, PD_RANDOM, PD_RMSTODB, PD_TIMER, TABLE_REFUSAL,
 };
 pub use prims::{
-    hv_hash_str, pd_mtab_init, pd_mtab_len_key, pd_mtab_send_key, pd_sendtab_init,
-    pd_sendtab_sender, pd_sigset_box, pd_tab_set_names, table_defs, uses_control_tables,
-    MAX_TABLE_LEN,
+    hv_hash_str, pd_const_sender, pd_const_tables, pd_loadfill_of, pd_mtab_init, pd_mtab_len_key,
+    pd_mtab_send_key, pd_sendtab_init, pd_sendtab_sender, pd_sigset_box, pd_tab_set_names,
+    pd_table_send_writes_cells, table_defs, uses_control_tables, MAX_TABLE_LEN,
 };
 pub use prims::{pd_array_extreme, pd_array_range, pd_array_sum};
+pub(crate) use prims::{
+    pd_garray_method_refusal, pd_tabconst_runtime_refusal, pd_table_read, PD_GARRAY_METHOD_WHY,
+    PD_TABCONST_ARG_REFUSAL, PD_TABCONST_RUNTIME_WHY,
+};
 #[cfg(test)]
 pub(crate) use prims::{
     switchcase_key, DEL_LONE_SYMBOL_REFUSAL, PD_ARRAY_KEEP_REFUSAL, PD_ARRAY_POINTER_REFUSAL,
@@ -861,6 +865,9 @@ mod pdqticks_cycle106_tests;
 #[cfg(test)]
 mod pdpipe_cycle108_tests;
 // Cycle 122 (w3-tablelist, D2 library cause 4): a list sent to a table's name writes it in libpd / pdlang mode.
+/// Pd's `garray` method messages to a table's name (`const`, the refused selectors) and the `[$0] -> [; $1-NAME(` box.
+#[cfg(test)]
+mod constmsg_tests;
 /// Every warning's name, the `collect` / `emit` sink, and the extra words of a send / receive.
 #[cfg(test)]
 mod named_warnings_tests;

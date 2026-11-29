@@ -83,6 +83,7 @@ impl ControlPlan {
                         super::with_max_pending_messages(pool_cap, || {
                             super::with_host_receives(exposed, || {
                                 Self::build_on_stack(patch)
+                                    .map_err(|e| Self::pd_garray_method_err(patch, e))
                                     .and_then(|p| Self::check_pd_table_lists(patch, p))
                             })
                         })
@@ -133,6 +134,10 @@ impl ControlPlan {
                     PD_TABLIST_ORDER_REFUSAL,
                     PD_TABLIST_INDEX_REFUSAL,
                     PD_TABLIST_READ_REFUSAL,
+                    // Pd's other `garray` methods (prims.rs): `const` and the refused selectors.
+                    super::PD_GARRAY_METHOD_WHY,
+                    super::PD_TABCONST_ARG_REFUSAL,
+                    super::PD_TABCONST_RUNTIME_WHY,
                 ]
                 .iter()
                 .any(|w| e.contains(w)) =>
@@ -140,6 +145,29 @@ impl ControlPlan {
                 Err(e)
             }
             _ => Ok(plan),
+        }
+    }
+
+    /// A patch that no route builds and that sends a `garray` method message to a table's name: the queue's refusal
+    /// of that message (prims.rs, "Pd's `garray` method messages") when it has one, so the diagnostic names the
+    /// selector rather than the first refusal of the route the patch took; else the route's refusal `e`.
+    fn pd_garray_method_err(patch: &Patch, e: String) -> String {
+        if !patch.compat.follows_pd() || !uses_control_tables(patch) || !pd_sends_to_table(patch) {
+            return e;
+        }
+        match build_queue(patch) {
+            Err(q)
+                if [
+                    super::PD_GARRAY_METHOD_WHY,
+                    super::PD_TABCONST_ARG_REFUSAL,
+                    super::PD_TABCONST_RUNTIME_WHY,
+                ]
+                .iter()
+                .any(|w| q.contains(w)) =>
+            {
+                q
+            }
+            _ => e,
         }
     }
 
@@ -399,13 +427,15 @@ impl ControlPlan {
         // ("tables are outside the static loadbang schedule"). A patch that does keeps its route (cycle 122's fold).
         // Cycle 162 (w1-ctltr4, D5 / B88): a control `tabread4` always goes to the queue (`QSim::pd_tab_q`; no other
         // route builds it).
+        // So does one that sends `const` to a table something reads (`pd_const_tables`: the table is queue cells the
+        // `const` fills at message time).
         if patch.compat.follows_pd()
-            && patch.nodes.iter().any(|n| {
+            && (patch.nodes.iter().any(|n| {
                 n.kind == NodeKind::Object
                     && (n.name == "tabwrite"
                         || n.name == "tabread4"
                         || (n.name == "tabread" && !pd_sends_to_table(patch)))
-            })
+            }) || !super::pd_const_tables(patch).is_empty())
         {
             return tabw_queue_plan(patch);
         }

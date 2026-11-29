@@ -205,6 +205,11 @@ fn map_stmt(s: &QStmt, f: &dyn Fn(u32) -> QV, def: &dyn Fn(u32) -> u32) -> QStmt
             idx: map_qv(idx, f),
             v: map_qv(v, f),
         },
+        QStmt::Fill { base, len, v } => QStmt::Fill {
+            base: *base,
+            len: *len,
+            v: map_qv(v, f),
+        },
         // Cycle 225 (w1-poly-loop-plan): the carried locals are mapped through `f` (which handles both a body-local
         // and a proc parameter) and the `QV::L` is extracted; the body recurses, a `Recur`'s values read locals
         // (mapped by `f`). Reasons soundly: a structural rename of the loop. Using `f` (not `def`, which assumes a

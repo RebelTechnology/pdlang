@@ -8,15 +8,15 @@ use super::{
     float_obj_value, has_sigctl, hash_atom, hash_refusal, hv_hash_str, is_bang_obj, is_expr_obj,
     is_hv_prim, is_recv_obj, is_send_obj, list_combine, list_i32, list_int_at, list_slice,
     list_trim, list_untrim, parse_msg_body_opts, parse_msg_tokens, pd_atom_of, pd_binop,
-    pd_garray_list, pd_random_msg, pd_random_seed_of, pd_random_step, pd_table_list_atoms, pd_unop,
-    phasor_phase_bits, print_label, random_seed_of, random_step, split_msg, substitute, sym_of,
-    trigger_casts, trigger_casts_s, trigger_s_to_print, unop_eval, unop_of, Arg, BinOp, Cast,
-    CtlOp, Dispatch, HashMap, HashSet, MAtom, Node, NodeKind, Patch, PdAtom, PdRandomMsg,
-    PhasorMode, RawAtom, RawEv, TAct, TState, UnOp, HASH_TAG, HV_CAST_B, HV_IF, HV_LIST, HV_PACK,
-    HV_RANDOM, HV_SLICE, HV_SWITCH, HV_SYMHASH, HV_TABLEN, HV_TABREAD, HV_TABWRITE,
-    HV_UNUSED_INLET, HV_VAR, LIST_DEL_REFUSAL, LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL,
-    PD_RANDOM, PD_TABLIST_ORDER_REFUSAL, RANDOM_SEED_RANGE_REFUSAL, RANDOM_SEED_REFUSAL,
-    SEQ_REFUSAL, TABLE_REFUSAL, VALUE_DEL_REFUSAL,
+    pd_garray_list, pd_garray_method_refusal, pd_random_msg, pd_random_seed_of, pd_random_step,
+    pd_table_list_atoms, pd_table_read, pd_unop, phasor_phase_bits, print_label, random_seed_of,
+    random_step, split_msg, substitute, sym_of, trigger_casts, trigger_casts_s, trigger_s_to_print,
+    unop_eval, unop_of, Arg, BinOp, Cast, CtlOp, Dispatch, HashMap, HashSet, MAtom, Node, NodeKind,
+    Patch, PdAtom, PdRandomMsg, PhasorMode, RawAtom, RawEv, TAct, TState, UnOp, HASH_TAG,
+    HV_CAST_B, HV_IF, HV_LIST, HV_PACK, HV_RANDOM, HV_SLICE, HV_SWITCH, HV_SYMHASH, HV_TABLEN,
+    HV_TABREAD, HV_TABWRITE, HV_UNUSED_INLET, HV_VAR, LIST_DEL_REFUSAL, LS_SEND_NAME_REFUSAL,
+    LS_SEND_RECV_REFUSAL, PD_RANDOM, PD_TABCONST_ARG_REFUSAL, PD_TABLIST_ORDER_REFUSAL,
+    RANDOM_SEED_RANGE_REFUSAL, RANDOM_SEED_REFUSAL, SEQ_REFUSAL, TABLE_REFUSAL, VALUE_DEL_REFUSAL,
 };
 
 #[derive(Clone, Default)]
@@ -1979,6 +1979,28 @@ impl<'a> Sim<'a> {
                 if self.patch.compat.follows_pd() {
                     let nm = self.send_name.get(&node).cloned().unwrap_or_default();
                     if self.tables.contains_key(&nm) {
+                        // Pd's other `garray` methods (prims.rs, "Pd's `garray` method messages"): a load-time
+                        // `const [g]` sets every point; any other selector into a table something reads is refused.
+                        if let [MAtom::Sym(sel), args @ ..] = msg {
+                            if !matches!(sel.as_str(), "list" | "float" | "bang" | "symbol") {
+                                if sel != "const" {
+                                    if pd_table_read(self.patch, &nm) {
+                                        return Err(cerr(n, &pd_garray_method_refusal(sel, &nm)));
+                                    }
+                                } else {
+                                    if !rs.is_empty() {
+                                        return Err(cerr(n, PD_TABLIST_ORDER_REFUSAL));
+                                    }
+                                    let g = match args {
+                                        [] => 0.0,
+                                        [MAtom::F(g)] => *g,
+                                        _ => return Err(cerr(n, PD_TABCONST_ARG_REFUSAL)),
+                                    };
+                                    let t = self.tables.get_mut(&nm).expect("table");
+                                    t.iter_mut().for_each(|p| *p = g);
+                                }
+                            }
+                        }
                         if let Some((first, vals)) = pd_table_list_atoms(msg) {
                             if !rs.is_empty() {
                                 return Err(cerr(n, PD_TABLIST_ORDER_REFUSAL));
