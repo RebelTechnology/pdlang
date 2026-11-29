@@ -855,14 +855,22 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
 }
 
 /// The signal classes a canvas below one tick may hold, with its `inlet~` / `outlet~`: the per-sample classes of a
-/// `switch~` canvas ([`SWITCH_SIGNAL_OK`]), `lop~`, and the delay line `delwrite~` / `vd~` (`delread4~`), whose lag
-/// depends on the block size (`lower/delay.rs`, [`sub_tick_of_canvas`]). Every class whose Pd code reads the block length
-/// (a transform, `line~`, `tabreceive~` / `tabsend~`, `env~`, a `delread~`) is refused by name.
+/// `switch~` canvas ([`SWITCH_SIGNAL_OK`]), `lop~`, `cos~`, `wrap~`, `samphold~` (Pd's kernels are per-sample loops,
+/// `samphold~`'s state carried in the object), and the delay line `delwrite~` / `vd~` (`delread4~`) / `delread~`, whose
+/// lag depends on the block size (`lower/delay.rs`, [`sub_tick_of_canvas`]). Every class whose Pd code reads the block
+/// length (a transform, `line~`, `tabreceive~` / `tabsend~`, `env~`) is refused by name.
 pub(in crate::lower) fn sub_tick_signal_ok(name: &str) -> bool {
     SWITCH_SIGNAL_OK.contains(&name)
         || matches!(
             name,
-            "lop~" | "vd~" | "delread4~" | "delwrite~" | "delread~" | "cos~" | "wrap~" | "samphold~"
+            "lop~"
+                | "vd~"
+                | "delread4~"
+                | "delwrite~"
+                | "delread~"
+                | "cos~"
+                | "wrap~"
+                | "samphold~"
         )
 }
 
