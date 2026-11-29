@@ -515,7 +515,7 @@ full () {
   sigexpr_run "$BIN"
   tests_run "$BIN"  # the compliance test suite (tests/): make -C tests validate check
   tabsig_hv_run "$BIN"  # hvcc-mode tabread~ / tabread4~ / tabwrite~ vs hvcc, >= 90 dB
-  vanobj_pd_run "$BIN"  # value / v, switch~, array, run-time tables and symbols vs libpd, inf dB, traces line-exact
+  vanobj_pd_run "$BIN"  # run-time symbols, text, tabsend~ / tabreceive~ and the other vanilla probe dirs vs libpd, inf dB, traces line-exact
   blockunit_pd_run "$BIN"  # block units (fft~, ifft~, rfft~, rifft~, framp~) vs libpd, >= 120 dB and the held dB, traces line-exact
   extsig_run "$BIN"  # the embedded C externals (lrshift~, bob~, choice) through the shim vs the shim-hosted C on the same input, >= 120 dB (inf)
   externals_pd_run "$BIN"  # the embedded classes of the leg's rows (lrshift~, bob~, choice) vs libpd running the real external, >= 90 dB and the held dB, traces line-exact
@@ -529,7 +529,7 @@ full () {
   fm_gate_run "$BIN"
   plib_gate_run "$BIN"
   forms_gate_run "$BIN"
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; every check of the compliance test suite (tests/: expr~, fexpr~, control expr and the table signal objects tabread~ / tabread4~ / tabwrite~ / tabosc4~ / tabplay~ vs libpd among its rows) passes; hvcc-mode tabread~ / tabread4~, tabwrite~ and tabosc4~ probes (tabsig-hv) >= 90 dB vs hvcc native and wasm; value / v probes and switch~ probes and the reading array subcommand probes and the run-time table (tabwrite / array set / tabread / array size) probes and the run-time table range (array sum / get / max / min) probes and the signal readers (tabread~ / tabread4~) over run-time tables probes and tabosc4~ / tabplay~ over run-time tables probes and the control tabread4 probes and the array quantile / array random probes and the array size resize probes and the constant set re-target probes and the array name-inlet symbol re-target probes and the signal readers over an array size resize probes and the run-time symbol value probes and the tabsend~ / tabreceive~ pair probes (a table only tabreceive~ reads, the sender before and after the receiver in Pd's DSP order) and the vsnapshot~ probes (the previous tick's block at a message's own offset: metro, del, host bangs) and the print~ probes (the nine console lines of each armed tick, in Pd's order, after the tick's control lines: bang, float counts, labels, the shapes %.4g is hard on) (vanobj-pd) audible and inf dB vs libpd with a line-exact trace in both pd modes; fft~ / ifft~ probes (blockunit-pd) audible, >= 120 dB vs libpd, not below the dB harness/baselines/blockunit-pd-<mode>.txt holds, with a line-exact trace in both pd modes; probes of the classes the lowering builds as units, PD_LOWERED_EXTERNALS, (extsig) audible and >= 120 dB vs the shim-hosted external in both pd modes; probes of the classes of the leg's rows, lrshift~, bob~ and the cyclone ones, (externals-pd) audible, >= 90 dB vs libpd running the real external, not below the dB harness/baselines/externals-pd-<mode>.txt holds, with a line-exact trace in both pd modes; the C externals library of externals/build.sh builds for native, wasm32 and thumbv7em, its avg~ / lrshift~ / choice patches render bit for bit equal natively and on wasm32 under wasmtime (the choice patch reaches the shim's heap-full exit there too), an avg~ patch links for thumbv7em with the OWL flags and its -emit-header names the library and the setup symbols (extlib); MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv; every row of mainline hvcc's supported.md keeps hvcc's verdict and pdlang's hvcc-mode result in harness/hvcc-scope.tsv)"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; every check of the compliance test suite (tests/: expr~, fexpr~, control expr and the table signal objects tabread~ / tabread4~ / tabwrite~ / tabosc4~ / tabplay~, value / v, switch~, the array subcommands, run-time tables, constant set / symbol re-targets and route with symbol arguments vs libpd among its rows) passes; hvcc-mode tabread~ / tabread4~, tabwrite~ and tabosc4~ probes (tabsig-hv) >= 90 dB vs hvcc native and wasm; the run-time symbol value probes and the tabsend~ / tabreceive~ pair probes (a table only tabreceive~ reads, the sender before and after the receiver in Pd's DSP order) and the vsnapshot~ probes (the previous tick's block at a message's own offset: metro, del, host bangs) and the print~ probes (the nine console lines of each armed tick, in Pd's order, after the tick's control lines: bang, float counts, labels, the shapes %.4g is hard on) (vanobj-pd) audible and inf dB vs libpd with a line-exact trace in both pd modes; fft~ / ifft~ probes (blockunit-pd) audible, >= 120 dB vs libpd, not below the dB harness/baselines/blockunit-pd-<mode>.txt holds, with a line-exact trace in both pd modes; probes of the classes the lowering builds as units, PD_LOWERED_EXTERNALS, (extsig) audible and >= 120 dB vs the shim-hosted external in both pd modes; probes of the classes of the leg's rows, lrshift~, bob~ and the cyclone ones, (externals-pd) audible, >= 90 dB vs libpd running the real external, not below the dB harness/baselines/externals-pd-<mode>.txt holds, with a line-exact trace in both pd modes; the C externals library of externals/build.sh builds for native, wasm32 and thumbv7em, its avg~ / lrshift~ / choice patches render bit for bit equal natively and on wasm32 under wasmtime (the choice patch reaches the shim's heap-full exit there too), an avg~ patch links for thumbv7em with the OWL flags and its -emit-header names the library and the setup symbols (extlib); MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv; every row of mainline hvcc's supported.md keeps hvcc's verdict and pdlang's hvcc-mode result in harness/hvcc-scope.tsv)"
 }
 
 # bench tier: MEASUREMENT, not a pass/fail gate. harness/bench_pd.py (hvcc speed patches + kernel
@@ -1426,40 +1426,9 @@ tabsig_hv () {
 # may hold the row's abstractions; VANOBJ_PD_PROBES, a space-separated list of dirs, overrides them)
 # goes through harness/plibpd.py and must be audible, inf dB vs libpd and line-exact in its print
 # trace in both pd modes, with at least 8 rows per prefix. hvcc mode keeps its refusals and has no
-# row here. The prefixes (all driven from loadbang, metro and host `[r]` chains unless noted):
-#   p154  `value` / `v`: one name across sub-patches and abstractions, `$0-` names per instance, a
-#         bang before any set (0), a float from `[s]` and a `;` part in Pd's bind order, lists
-#   p155  `switch~` without reblocking: off at load, on / off, a sub-patch control `inlet`, a bang
-#         while off, two instances of one abstraction switched differently, two outlet~s, the root
-#   p157  the reading `array` subcommands (`define`, `size`, `sum`, `get`, `max`, `min`) over an
-#         `#X array` with saved contents, a `table` and an `array define`; onset / count in and out
-#         of range; a 64-point table's vectorised double sum
-#   p158  tables written at run time (control `tabwrite`, `array set` with an onset and a list cut
-#         at the end) read by `tabread` and `array size`; Pd's index clamps (negative, past the end,
-#         a fraction, +-1e10; NaN only in the unit tests); `#A` contents; a `table` without a size
-#   p159  `array sum` / `get` / `max` / `min` over a run-time-written table: run-time onsets
-#         (negative, past the end) and counts, a range cut at the end, max / min ties (the first
-#         index), libpd's vector sum order, a 1024-point table
-#   p160  `tabread~` / `tabread4~` (no onset and a signal onset) over a run-time-written table
-#   p161  `tabosc4~` (float and signal frequency, phase messages) and `tabplay~` (bang, a float
-#         start, a (start, length) list, its done outlet re-starting it) over a run-time-written
-#         table; a write in the same tick as a start
-#   p162  the control `tabread4` over read-only and run-time-written tables: indices below 1, at 1,
-#         inside, at and past n - 2, negative, +-1e10, +-inf; tables under 4 points; two readers
-#   p163  `array quantile` and `array random` (a `seed` message, beside a `random`) over read-only
-#         and run-time-written tables
-#   p166  a constant float into `array size` resizing its table (grow, shrink then grow, a size
-#         below 1, fractions); the control readers and writers past the old end
-#   p167  a constant `set NAME` re-targeting a control `tabread` / `tabread4` / `tabwrite` between
-#         tables of different lengths and back
-#   p169  a constant `set NAME` re-targeting a signal `tabread~` / `tabread4~` likewise
-#   p170  a constant `set NAME` re-targeting a signal `tabwrite~` (the write length follows the
-#         re-targeted table), read back by a `tabread~` of each table
-#   p190  a constant `symbol NAME` into an `array` subcommand's table-name inlet re-targeting
-#         `array size` / `sum` / `get` / `max` / `min` / `set` / `quantile` / `random`
-#   p191  `tabread~` / `tabread4~` / `tabosc4~` over a table `array size` grows and shrinks at run
-#         time (reads past the old end, lengths under 4, a `tabosc4~` running through the resize,
-#         a written table read after a resize)
+# row here. The value / v, switch~, array subcommand, run-time table, constant set / symbol re-target and
+# symbol-argument route probes (p154-p191, p341) are rows of the compliance test suite (tests/cases/vanobj.mk).
+# The prefixes (all driven from loadbang, metro and host `[r]` chains unless noted):
 #   p193  run-time symbol values (docs/DESIGN-symbols.md S1 part 1): `symbol X` message boxes
 #         chosen by a metro counter's `sel`, a `spigot` or a second metro, stored in `[symbol]`
 #         cells (left and right inlet, Pd's float / anything / list methods, the empty symbol),
@@ -1702,9 +1671,6 @@ tabsig_hv () {
 #   p340  a control float into a signal inlet with no signal there is the inlet's Pd scalar, from 0
 #         (`harness/testdata/bpsig-cycle299`): `vcf~` inlets 0 / 1 (not its creation argument), `samphold~` inlets 0 / 1,
 #         `bp~` inlet 0, each at load then from a `delay`, and from a `metro` on the run-time queue
-#   p341  `route` with symbol arguments (`harness/testdata/switch-cycle155`): `float`, `symbol`, `list` and `bang` cases
-#         by type, `route float foo`, a 1-atom `list 5` into `route list`, a symbol message into a selector box, the
-#         reject outlet's whole message, on the static schedule and on the run-time queue (metro)
 #   p342  `set` into a message box of floats on the run-time queue (`harness/testdata/simvalue-cycle285`): one and two
 #         floats, the box's output into another box, the corpus clickstrings1 shapes into `line~`, a `set` at load
 #         before the first bang, several sets between bangs, one setter into two boxes
@@ -1712,7 +1678,7 @@ tabsig_hv () {
 #         driven by a `metro` counter: append of a float, a list and a message, split longer than, equal to and
 #         shorter than its point, trim to a selector, length of each shape, symbol creation atoms, constants into the
 #         right inlets at load, `[list]` and `[list split]` with no atom
-VANOBJ_PD_PROBES="${VANOBJ_PD_PROBES:-$HARNESS/testdata/value-cycle154/probes $HARNESS/testdata/switch-cycle155/probes $HARNESS/testdata/array-cycle157/probes $HARNESS/testdata/mtab-cycle158/probes $HARNESS/testdata/mtabrange-cycle159/probes $HARNESS/testdata/mtabsig-cycle160/probes $HARNESS/testdata/mtabosc-cycle161/probes $HARNESS/testdata/ctltr4-cycle162/probes $HARNESS/testdata/arrq-cycle163/probes $HARNESS/testdata/arrsize-cycle166/probes $HARNESS/testdata/tabset-cycle167/probes $HARNESS/testdata/sigset-cycle169/probes $HARNESS/testdata/tabwset-cycle170/probes $HARNESS/testdata/arrname-cycle190/probes $HARNESS/testdata/arrsizesig-cycle191/probes $HARNESS/testdata/symvalues-cycle193/probes $HARNESS/testdata/symvalues-cycle194/probes $HARNESS/testdata/text-cycle195/probes $HARNESS/testdata/text-cycle196/probes $HARNESS/testdata/mkfn-cycle197/probes $HARNESS/testdata/mkfn-cycle198/probes $HARNESS/testdata/text-cycle199/probes $HARNESS/testdata/text-cycle200/probes $HARNESS/testdata/guialias-cycle202/probes $HARNESS/testdata/tabname-cycle204/probes $HARNESS/testdata/arrname-cycle205/probes $HARNESS/testdata/textname-cycle206/probes $HARNESS/testdata/nametrap-cycle207/probes $HARNESS/testdata/tabsigname-cycle208/probes $HARNESS/testdata/tabwsetrt-cycle209/probes $HARNESS/testdata/tabwsetrt-narrow-cycle210/probes $HARNESS/testdata/text-cycle216/probes $HARNESS/testdata/logsig-cycle235/probes $HARNESS/testdata/slopsig-cycle236/probes $HARNESS/testdata/vu-cycle237/probes $HARNESS/testdata/samplerate-cycle238/probes $HARNESS/testdata/tabreceive-cycle239/probes $HARNESS/testdata/tabsend-cycle240/probes $HARNESS/testdata/powsig-cycle241/probes $HARNESS/testdata/bag-cycle245/probes $HARNESS/testdata/lopsig-cycle246/probes $HARNESS/testdata/bangtilde-cycle247/probes $HARNESS/testdata/vsnaptilde-cycle258/probes $HARNESS/testdata/printtilde-cycle260/probes $HARNESS/testdata/letorder-cycle269/probes $HARNESS/testdata/poly-cycle273/probes $HARNESS/testdata/units-cycle274/probes $HARNESS/testdata/units-cycle275/probes $HARNESS/testdata/listprep-cl0/probes $HARNESS/testdata/subtab-cycle281/probes $HARNESS/testdata/clipctl-cycle282/probes $HARNESS/testdata/hannreblock-cycle283/probes $HARNESS/testdata/bandlimited-cycle284/probes $HARNESS/testdata/simvalue-cycle285/probes $HARNESS/testdata/delreadtime-cycle286/probes $HARNESS/testdata/regionctl-cycle295/probes $HARNESS/testdata/bpsig-cycle299/probes $HARNESS/testdata/noargs-cycle302/probes}"
+VANOBJ_PD_PROBES="${VANOBJ_PD_PROBES:-$HARNESS/testdata/symvalues-cycle193/probes $HARNESS/testdata/symvalues-cycle194/probes $HARNESS/testdata/text-cycle195/probes $HARNESS/testdata/text-cycle196/probes $HARNESS/testdata/mkfn-cycle197/probes $HARNESS/testdata/mkfn-cycle198/probes $HARNESS/testdata/text-cycle199/probes $HARNESS/testdata/text-cycle200/probes $HARNESS/testdata/guialias-cycle202/probes $HARNESS/testdata/tabname-cycle204/probes $HARNESS/testdata/arrname-cycle205/probes $HARNESS/testdata/textname-cycle206/probes $HARNESS/testdata/nametrap-cycle207/probes $HARNESS/testdata/tabsigname-cycle208/probes $HARNESS/testdata/tabwsetrt-cycle209/probes $HARNESS/testdata/tabwsetrt-narrow-cycle210/probes $HARNESS/testdata/text-cycle216/probes $HARNESS/testdata/logsig-cycle235/probes $HARNESS/testdata/slopsig-cycle236/probes $HARNESS/testdata/vu-cycle237/probes $HARNESS/testdata/samplerate-cycle238/probes $HARNESS/testdata/tabreceive-cycle239/probes $HARNESS/testdata/tabsend-cycle240/probes $HARNESS/testdata/powsig-cycle241/probes $HARNESS/testdata/bag-cycle245/probes $HARNESS/testdata/lopsig-cycle246/probes $HARNESS/testdata/bangtilde-cycle247/probes $HARNESS/testdata/vsnaptilde-cycle258/probes $HARNESS/testdata/printtilde-cycle260/probes $HARNESS/testdata/letorder-cycle269/probes $HARNESS/testdata/poly-cycle273/probes $HARNESS/testdata/units-cycle274/probes $HARNESS/testdata/units-cycle275/probes $HARNESS/testdata/listprep-cl0/probes $HARNESS/testdata/subtab-cycle281/probes $HARNESS/testdata/clipctl-cycle282/probes $HARNESS/testdata/hannreblock-cycle283/probes $HARNESS/testdata/bandlimited-cycle284/probes $HARNESS/testdata/simvalue-cycle285/probes $HARNESS/testdata/delreadtime-cycle286/probes $HARNESS/testdata/regionctl-cycle295/probes $HARNESS/testdata/bpsig-cycle299/probes $HARNESS/testdata/noargs-cycle302/probes}"
 vanobj_pd_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc mode w rows d f r n na nt p pn pa pt prefixes pre
   t0=$(date +%s)
@@ -1729,7 +1695,7 @@ vanobj_pd_run () {  # $1 = pdlang binary
         [ -f "$f$r.pd" ] && { echo "$f$r.pd" >> "$rows"; n=$((n + 1)); }
       done
     done
-    # the probe prefixes (`p154`, ...): every leading `p<digits>` of a probe file in $VANOBJ_PD_PROBES, so a new
+    # the probe prefixes (`p193`, ...): every leading `p<digits>` of a probe file in $VANOBJ_PD_PROBES, so a new
     # probe dir is counted without a list to edit
     prefixes=$(sed 's|.*/||; s|^\(p[0-9]*\).*|\1|' "$rows" | sort -u | tr '\n' ' ')
     prefixes=${prefixes% }

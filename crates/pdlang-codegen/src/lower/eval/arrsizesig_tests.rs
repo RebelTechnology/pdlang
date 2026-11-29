@@ -2,7 +2,7 @@
 //! length cell (eval/tabsig.rs `mtab_len`, docs/DESIGN-control-runtime.md section 61). The JIT of the ctx module
 //! against the scalar models (`tabsig_ref`, `tabosc_ref_tick`) on the table's points up to its current length as the
 //! queue's reference machine holds them (`QueuePlan::run_cell` of each point and of the length cell), sample for sample
-//! in both pd modes. The renders against libpd: the p191 probes (harness/testdata/arrsizesig-cycle191).
+//! in both pd modes. The renders against libpd: the p191 rows of the compliance suite (tests/cases/vanobj.mk).
 use super::*;
 use crate::lower::*;
 

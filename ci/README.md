@@ -210,9 +210,10 @@ In order, each leg failing the tier:
   with a NaN equal to any NaN, each row below that, e.g. a Pd console post or a libmvec ulp, listed in
   `tests/deviations.tsv`), with `adc~` fed the same deterministic input on both sides (`tests/input.h`) and a
   patch's host events from its `tests/patches/<patch>.events`. The `tabsig-pd` leg moved there
-  (`tests/cases/tabsig.mk`, also the 12 `tabplay~` rows hvcc mode runs against libpd).
-- **vanobj-pd**: vanilla objects (`value`, `switch~`, the `array` subcommands, tables written at run
-  time, `set` re-targeting, `bang~`, `vsnapshot~`, `print~` in the `p260` rows: its nine console lines
+  (`tests/cases/tabsig.mk`, also the 12 `tabplay~` rows hvcc mode runs against libpd), and so did the `vanobj-pd`
+  leg's `value`, `switch~`, `array` subcommand, run-time table, constant `set` / `symbol` re-target and
+  symbol-argument `route` rows, prefixes `p154`-`p191` and `p341` (`tests/cases/vanobj.mk`).
+- **vanobj-pd**: vanilla objects (run-time symbol values, `text`, `bang~`, `vsnapshot~`, `print~` in the `p260` rows: its nine console lines
   per armed tick, line-exact with libpd's, and a table class inside a plain signal sub-patch in the `p286` rows:
   `tabwrite~`, `tabread~`, `tabread4~`, `tabreceive~`, the reader run before the writer; and in the `p287` rows a float into
   the main inlet of `clip~` and a `tabreceive~` over a table a `tabwrite~` writes; in the `p288` rows the receiver in a

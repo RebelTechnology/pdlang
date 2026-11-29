@@ -1,0 +1,26 @@
+0 bang Channel-A
+0 float Channel-B -0.25
+3584 bang Channel-A
+3584 float Channel-B 0
+7168 bang Channel-A
+7168 float Channel-B 0.1
+10752 bang Channel-A
+10752 float Channel-B 0.35
+14336 bang Channel-A
+14336 float Channel-B 0.5
+17920 bang Channel-A
+17920 float Channel-B 0.6789
+21504 bang Channel-A
+21504 float Channel-B 0.9
+25088 bang Channel-A
+25088 float Channel-B 1
+28672 bang Channel-A
+28672 float Channel-B 1.5
+32256 bang Channel-A
+32256 float Channel-B 0.2
+35840 bang Channel-A
+35840 float Channel-B 0.75
+39424 bang Channel-A
+39424 float Channel-B 0.123
+43008 bang Channel-A
+43008 float Channel-B 0.99
