@@ -1547,7 +1547,9 @@ libpd and pdlang mode; hvcc mode unchanged (hvcc's `table` has no receiver).
   load-time table on the queue (a bare `const`, a list fill at load beside it, `[send NAME]`) and on the static loadbang
   schedule, one a `tabreceive~` copies, a control `tabwrite` table, a root `tabsend~` table of 200 points (`;` and `[s
   NAME]`, a read right after the `const`), a `block~ 256 4 1` sender over 600 points, the blur's clear in its shape.
-  `plibpd-gate`, `fmpd-gate` and `vanilla-inv` PASS (0 rows moved).
+  `plibpd-gate`, `fmpd-gate` and `vanilla-inv` PASS (0 rows moved). Release irdiffs vs the base: hvcc `differing=0`;
+  libpd and pdlang `--all --base-tree --allow-lift` `differing=0`, `lifted=0`, `moved=0` (no irdiff row sends a `garray`
+  method message to a table something reads).
 - **The next blocker.** `abs_monoblur4096` compiles both ways in both pd modes (the scratch wrapper with its clear
   inlet unconnected, and fed by a `metro 500`: 141.9 dB libpd mode, 135.0 dB pdlang mode, traces line-exact). `qtfm1`'s
   census is unchanged: its one row is the root's `@hv __pd_random` ("a symbol stored by a value object (hvcc stores
