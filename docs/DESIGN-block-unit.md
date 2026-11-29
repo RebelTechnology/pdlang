@@ -526,7 +526,7 @@ the cycle check, one test-only unit class, and byte-identical IR for every patch
 emitter, double (libpd mode) and float (pdlang mode); the signal inlets' scalar form (a float into inlet 0 is a constant signal,
 `CLASS_MAINSIGNALIN`, `:158`) is the existing machinery. Owned: `lower/unit/fft.rs`, `lower/resolve.rs` (class table), `delay.rs`
 (`pd_order_src`), `harness/forms/vanilla-0.56-5.tsv` (rows 196, 197), `docs/STATUS.md`, `docs/OBJECTS.md` (regenerated),
-`docs/DESIGN-compat.md` (the float-kernel row), the block-unit rows (`tests/cases/blockunit.mk`, `tests/patches/`,
+`docs/DESIGN-compat.md` (the float-kernel row), the block-unit rows (`tests/cases/blockunit.mk`, `tests/patches/blockunit/`,
 `tests/deviations.tsv`). Probes (>= 8, prefix `p<n>`): fft of an `osc~` at 64; fft -> ifft round trip (gain
 1/64); fft with a signal in the imaginary inlet; ifft of `phasor~` / `osc~` spectra; fft of a `hann`-windowed sine (a `cos~` of a
 `phasor~`); fft feeding both `dac~` channels (re, im); a fan-out (the same `osc~` into the unit and `dac~`, the tap); two `fft~`
@@ -1866,7 +1866,7 @@ Sizes are the spike's estimate (tool calls), none measured; the precedent for CT
 least 8 per `p<digits>` prefix, the measured ones of 8.2 are the starting set; a probe with no signal path to a sink also
 needs the `[r pin]` and `[*~ 0]` carrier of `AGENTS.md` section 6, and a `dac~`), owned files. Every task runs
 `python3 harness/check_layers.py`, `gate worker`, the probes as rows of the `tests` leg in both pd modes
-(`tests/cases/vanobj.mk`, the patches in `tests/patches`), `plibpd-gate`, `fmpd-gate` (queue cells
+(`tests/cases/vanobj.mk`, the patches in `tests/patches/vanobj/`), `plibpd-gate`, `fmpd-gate` (queue cells
 are added) and an irdiff of the default rows in hvcc mode, **0 differing rows** (a patch without these classes emits today's
 IR; hvcc mode lowers none of the three differently).
 

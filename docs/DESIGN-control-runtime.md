@@ -475,7 +475,7 @@ refused; it is measured for twenty-one, which are lifted:
   compile time, where hvcc's switchcase compares its bits with each case's hash at run time (the same output but for a
   float whose bits are a hash). A `route` whose first argument is a float keeps the float rules above, and hvcc mode keeps hvcc's
   `__switchcase` (a hash of element 0, or of element 1 after `symbol`; `route float ...` wraps a lone float). Probes p341
-  (`tests/patches`, rows of the compliance suite's `tests/cases/vanobj.mk`: exact and line-exact in both pd modes, the
+  (`tests/patches/vanobj/`, rows of the compliance suite's `tests/cases/vanobj.mk`: exact and line-exact in both pd modes, the
   static schedule and the queue);
   unit tests `routetype_tests.rs`.
   **Three control boxes in the pd modes** (Pd 0.56-5, src/x_connective.c; rows p332, `tests/cases/vanobj.mk`; unit
@@ -1096,7 +1096,7 @@ toggles on a bang (src/g_toggle.c `toggle_float` / `toggle_bang`; hvcc's tgl.pd 
 `bng` bangs on anything (src/g_bang.c `bng_float`). A `symbolatom` / `listbox` receive nothing sends to cannot be fed (the
 host sends floats and bangs): with no incoming connection the box never outputs, the pd modes make it a comment and hvcc
 mode builds a `symbolatom` as pd2hv does, each with the `host-symbol-receive` warning. Rows:
-`tests/patches/p310*` (vs libpd, `tests/cases/vanobj.mk`, host events `tests/patches/<row>.events`); vs hvcc through
+`tests/patches/vanobj/p310*` (vs libpd, `tests/cases/vanobj.mk`, host events `tests/patches/vanobj/<row>.events`); vs hvcc through
 `harness/param_vectors.py`, with the hand-checked goldens in `harness/testdata/simvalue-cycle285/goldens/`: a manual run
 copies a row's `.pd` and its `<row>.golden.txt` into one dir, with the row's events as `<row>.events.txt` in
 param_vectors' form (`send NAME 0 v` before the `process 512` of the host block each event's frame starts).
@@ -3950,7 +3950,7 @@ to A or B:
 
 - **Shape D — the voice-scan spigot loop.** The per-voice scan fans a `spigot`-gated message loop across the N voices.
   It was refused with the single size-or-loop text of then on the `spigot`'s `@hv __if`. With the causes split
-  (section 86) the poly probes that still meet it (`tests/patches/` `p275g_clear`,
+  (section 86) the poly probes that still meet it (`tests/patches/vanobj/` `p275g_clear`,
   `p275m_fanout`, `p275n_makenote`, hvcc mode) show it is the depth cause, not `MAX_QUEUE_STMTS`: "the run-time control
   queue's message chain is nested more than 256 boxes deep here: a synchronous message loop through `f` (node
   5242885), entered 46 times, that the queue cannot bound (inside `spigot`, node 4194314)".
@@ -4709,7 +4709,7 @@ texts.
    modes, at 0 and 440 Hz, constants and host floats incl. 1.0, 2.5, -1.7, 1e-05 and the non-finite ones at rest),
    `control/ctlsig_cycle95_tests.rs` (`the_pd_modes_store_any_phase_float`,
    `a_metro_sets_a_signal_frequency_osc_phase_in_the_pd_modes`), `pdsample_cycle124_tests.rs`
-   `host_output_reports_its_own_time`; rows `tests/patches/p350*` (`tests/cases/vanobj.mk`: exact and line-exact vs
+   `host_output_reports_its_own_time`; rows `tests/patches/vanobj/p350*` (`tests/cases/vanobj.mk`: exact and line-exact vs
    libpd in both pd modes).
 
 ## 90. A control `tabread` of a table one `tabsend~` writes, libpd / pdlang mode (G6, DEL5)
@@ -4803,7 +4803,7 @@ into an `unsigned int`. gcc x86-64 converts it through a 64-bit `cvttss2si` and 
    and `llvm.fptosi.sat.i64` gives `i64::MAX` (low half 0xFFFFFFFF, not 0) for a large positive value.
 3. **Tests.** `pdrandom_cycle116_tests.rs` `queue_seed_values` (the run-time form is a `PdSeed` on the random's cell,
    both pd modes) and `queue_seed_conversion` (the interpreter's draws after a seed of NaN, +-0, -1, 0.5, 2^32, 2^63,
-   -2^63, +-inf equal the model's); the rows `tests/cases/randseed.mk` (`prs_*`: a counter, the conversion's cases on
+   -2^63, +-inf equal the model's); the rows `tests/cases/randseed.mk` (`tests/patches/randseed/prs_*`: a counter, the conversion's cases on
    run-time values, two `random`s seeded from one value, a float atom, an nbx, `array random`, a load-time computed
    seed), `exact` + `trace` vs libpd in both pd modes. A loadbang-only `[f 13] -> [* -2.5] -> [seed $1(` is not on the
    static loadbang schedule (it refuses the value computation, "value computation is not modelled by the static
