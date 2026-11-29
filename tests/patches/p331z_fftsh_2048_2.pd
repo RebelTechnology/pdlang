@@ -1,0 +1,12 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 osc~ 330;
+#X obj 20 50 dac~ 1 2;
+#X obj 20 80 p331r_fft 2048 2 p331z-t 0.000108506944;
+#N canvas 0 0 450 300 (subpatch) 0;
+#X array p331z-t 2048 float 1;
+#X coords 0 1 2048 -1 200 140 1 0 0;
+#X restore 20 110 graph;
+#X obj 20 140 p323s_hann p331z-t 23.4375;
+#X connect 0 0 2 0;
+#X connect 2 0 1 0;
+#X connect 2 0 1 1;
