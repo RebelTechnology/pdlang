@@ -1,8 +1,7 @@
 //! A host-loaded `soundfiler read` inside a sub-patch of a patch with a signal sub-patch (the FFT corpus's
 //! `[pd insample]` beside `[pd fft-analysis]`), and a load-time read sent through a message box's `;` part into an
 //! `[r]` (I07's `[; read-sample ../sound/voice.wav(`). The host writes its tables during `pdlang_init`, before any DSP
-//! tick, so the nesting test of the queue's table writers does not apply to it; every other writer there keeps its
-//! refusal. The host is played by the test: it writes the read's result cells before the queue's reference machine
+//! tick; a control writer there is built as at the root. The host is played by the test: it writes the read's result cells before the queue's reference machine
 //! runs. Run in both pd modes.
 use super::*;
 use crate::control::{desugar_gui, warn, ControlPlan, QueuePlan, TVal};
@@ -151,10 +150,10 @@ fn a_live_tabwrite_of_the_table_is_refused() {
     }
 }
 
-/// Any other table writer in that sub-patch keeps the nesting refusal's text: a control `tabwrite` of a table
-/// beside the read.
+/// A control `tabwrite` of another table beside the read in that sub-patch is built too: it writes a queue table of
+/// its own (a control write runs between DSP ticks wherever its box sits), and the read's outlets still send.
 #[test]
-fn another_writer_there_keeps_its_refusal() {
+fn another_writer_there_is_built() {
     let text = patch(
         "#X obj 0 0 table b 4;\n#X msg 0 0 3;\n#X obj 0 0 tabwrite b;\n",
         "#X connect 1 0 7 0;\n#X connect 7 0 8 0;\n",
@@ -163,14 +162,20 @@ fn another_writer_there_keeps_its_refusal() {
     );
     for mode in PD_MODES {
         let p = load(&text, mode).expect("host reads");
-        let e = refusal(&p);
-        assert!(
-            e.contains(
-                "`tabwrite` inside a signal sub-patch (a table written at run time is not built there)"
-            ),
-            "{}",
-            e
+        let (q, w) = build(&p);
+        let q = q.unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+        assert!(w.is_empty(), "{:?}", w);
+        // The read's table `a` with its length cell (a `-resize` read), then `b`.
+        assert_eq!(
+            q.mtabs
+                .iter()
+                .map(|m| (m.0.as_str(), m.2))
+                .collect::<Vec<_>>(),
+            vec![("a", 10), ("\0len a", 1), ("b", 4)],
+            "{:?}",
+            mode
         );
+        assert_eq!(prints(q, 5.0).last().map(|s| s.as_str()), Some("f: 5"));
     }
 }
 
