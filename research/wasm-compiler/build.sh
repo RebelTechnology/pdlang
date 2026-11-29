@@ -44,8 +44,9 @@ FAKE=$W/fake-llvm
 TREE=$W/pdlang-src
 EMSCRIPTEN=/opt/emsdk/upstream/emscripten
 # The LLVM components the compiler links (llvm-config component names; their closure comes from the image's
-# native llvm-config, which has the same component graph).
-COMPONENTS="core analysis bitreader bitwriter irreader linker passes target mc object asmparser webassembly"
+# native llvm-config, which has the same component graph). executionengine: inkwell's Module drop names
+# LLVMDisposeExecutionEngine (the compiler never makes an engine, but the symbol must resolve).
+COMPONENTS="core analysis bitreader bitwriter irreader linker passes target mc object asmparser webassembly executionengine"
 
 fetch_one() { # url file sha
   if [ -f "$DL/$2" ] && echo "$3  $DL/$2" | sha256sum -c - >/dev/null 2>&1; then
@@ -136,16 +137,20 @@ stage_pdlang() {
   export CC_wasm32_unknown_emscripten=$EMSCRIPTEN/emcc
   export CXX_wasm32_unknown_emscripten=$EMSCRIPTEN/em++
   export AR_wasm32_unknown_emscripten=$EMSCRIPTEN/emar
+  # em++, not emcc: the link needs libc++abi (LLVM's C++ runtime: __cxa_guard_*, __cxa_pure_virtual).
+  export CARGO_TARGET_WASM32_UNKNOWN_EMSCRIPTEN_LINKER=$EMSCRIPTEN/em++
   export CARGO_TARGET_DIR=$W/target
-  # emcc links: a modular ES-free factory (createPdlang) for node and the web, main not run at load
-  # (the runner calls callMain per compile), an in-memory file system (FS) the page fills, and a
+  # emcc links: a factory function (createPdlang) for node and the web, main not run at load
+  # (the runner calls the exported pdlang_run per compile: pdlang-wasm.patch, src/main.rs), an in-memory
+  # file system (FS) the page fills, and a
   # stack big enough for the control simulation, which runs on it (pdlang-wasm.patch).
   init_mb=$((STACK_MB + 64))
   export CARGO_TARGET_WASM32_UNKNOWN_EMSCRIPTEN_RUSTFLAGS="-C link-arg=-sSTACK_SIZE=${STACK_MB}MB \
 -C link-arg=-sINITIAL_MEMORY=${init_mb}MB -C link-arg=-sALLOW_MEMORY_GROWTH=1 -C link-arg=-sMAXIMUM_MEMORY=4GB \
 -C link-arg=-sMODULARIZE=1 -C link-arg=-sEXPORT_NAME=createPdlang -C link-arg=-sENVIRONMENT=node,web \
 -C link-arg=-sINVOKE_RUN=0 -C link-arg=-sEXIT_RUNTIME=0 -C link-arg=-sFORCE_FILESYSTEM=1 \
--C link-arg=-sEXPORTED_RUNTIME_METHODS=callMain,FS -C link-arg=-Oz"
+-C link-arg=-sEXPORTED_FUNCTIONS=_main,_pdlang_run,_malloc,_free \
+-C link-arg=-sEXPORTED_RUNTIME_METHODS=callMain,FS,stringToNewUTF8,setValue -C link-arg=-Oz"
   (cd "$TREE" && cargo build --release --locked --target $TRIPLE --bin pdlang)
   mkdir -p "$W/out"
   cp "$W/target/$TRIPLE/release/pdlang.js" "$W/target/$TRIPLE/release/pdlang.wasm" "$W/out/"
