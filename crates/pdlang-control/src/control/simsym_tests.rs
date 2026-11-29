@@ -260,5 +260,5 @@ fn hvcc_mode_keeps_the_hash_refusals() {
         CompatMode::Hvcc,
     )
     .unwrap_err();
-    assert!(e.contains("hvcc's `__var` stores its hash"), "{}", e);
+    assert!(e.contains("hvcc stores the symbol's hash"), "{}", e);
 }

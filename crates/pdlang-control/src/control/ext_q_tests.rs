@@ -616,8 +616,7 @@ fn a_loaded_control_class_is_refused_by_name_in_hvcc_mode() {
         assert_eq!(
             check_lowered_classes_env(&p, false, false),
             Err(format!(
-                "control: `{c}` (node 2): class `{c}` is not lowered by pdlang (an unconnected or unreachable box is not \
-                 dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object \"{c}\")",
+                "control: `{c}` (node 2): class `{c}` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object \"{c}\")",
                 c = class
             ))
         );
@@ -897,8 +896,7 @@ fn each_table_method_control_class_is_refused_by_name_in_hvcc_mode() {
         assert_eq!(
             check_lowered_classes_env(&p, false, false),
             Err(format!(
-                "control: `{c}` (node 2): class `{c}` is not lowered by pdlang (an unconnected or unreachable box is not \
-                 dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object \"{c}\")",
+                "control: `{c}` (node 2): class `{c}` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object \"{c}\")",
                 c = class
             ))
         );
@@ -1200,8 +1198,7 @@ fn each_write_inlet_control_class_is_refused_by_name_in_hvcc_mode() {
         assert_eq!(
             check_lowered_classes_env(&p, false, false),
             Err(format!(
-                "control: `{c}` (node 2): class `{c}` is not lowered by pdlang (an unconnected or unreachable box is not \
-                 dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object \"{c}\")",
+                "control: `{c}` (node 2): class `{c}` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object \"{c}\")",
                 c = class
             ))
         );

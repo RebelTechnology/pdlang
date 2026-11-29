@@ -494,7 +494,7 @@ pub(super) fn raw_reaches_signal(patch: &Patch, start: usize) -> bool {
 /// HV_SYMHASH `symbol` sends into a `list store`): the timed path lowers or names the cause.
 pub(super) fn static_ls_artifact(patch: &Patch, e: &str) -> bool {
     patch.nodes.iter().any(is_list_store)
-        && (e.contains("the `send` message (hvcc's `hv_sendMessageToReceiver`")
+        && (e.contains("the `send` message (hvcc delivers the stored list")
             || (e.contains(SYMBOL_HASH_ARG_REFUSAL)
                 && patch.nodes.iter().any(|n| symhash_ok(patch, n))))
 }

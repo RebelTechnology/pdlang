@@ -638,8 +638,7 @@ fn hvcc_mode_keeps_every_chain_and_refusal() {
              #X obj 20 140 int;\n#X floatatom 20 170 5 0 0 0 - - - 0;\n#X listbox 20 200 20 0 0 0 - - - 0;\n\
              #X obj 20 230 makefilename %02x;\n",
             "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 7 0;\n#X connect 7 0 6 0;\n",
-            "control: `listbox` (node 6): the `#X listbox` record is not lowered by pdlang (an unconnected or \
-             unreachable box is not dropped silently); hvcc rejects it too (\"Don't know how to parse line\")",
+            "control: `listbox` (node 6): the `#X listbox` record is not lowered by pdlang; hvcc rejects it too (\"Don't know how to parse line\")",
         ),
         (
             "#X msg 20 110 245;\n#X floatatom 20 140 5 0 0 0 - - - 0;\n#X obj 20 170 t f f;\n\
