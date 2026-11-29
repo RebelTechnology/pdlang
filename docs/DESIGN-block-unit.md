@@ -118,8 +118,8 @@ A **unit** is a node class whose body is a block-rate function over vectors, not
    it: an `osc~` that feeds both an `fft~` and the `dac~`) is evaluated once, in the earlier segment, and its value stored in a
    64-float tap buffer `tap[node][tick]`; the later segment seeds its memo from the tap at the sample start
    (`cache.insert(key, tap[tick])`, exactly the `srblk` seeding at `abi.rs:866-872`). This keeps the one-advance-per-sample rule
-   of 2.1 across segments. The resolver computes the tap set from the `Signal` trees' node keys (memo keys are node
-   indices).
+   of 2.1 across segments. The resolver computes the tap set from the `Signal` trees' memo keys (`lower/memo.rs`
+   `MemoKey`: a node's own output, or a family of its own for a value a lowering adds).
 4. **Unit call.** Between segment `k` and segment `k + 1`, the emitter inlines a call of the unit's body over the 64-sample
    tick (`fft_body(ctx, in_bufs, out_bufs)`), at the tick boundary only.
 5. **Driver.** For a patch with units, `emit_ctx_process` emits

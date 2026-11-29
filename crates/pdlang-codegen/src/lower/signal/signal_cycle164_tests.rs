@@ -4,7 +4,7 @@
 //! hvcc's `libs/cyclone/*.pd` and `PdBinopObject.py` (the cyclone names and which abstraction ends in
 //! `__bitsafe~f`), Pd 0.56-5's d_math.c (which double libm function each signal `mtof~` .. `rmstodb~` calls), hvcc's
 //! `adc~` channel rule (pd2hv `PdAudioIoObject.to_hv`: Python `int()` of every arg, default `[1, 2]`) and the
-//! memo-key regions the key functions' doc comments state. `TabSig` / `TabW` values are never constructed here:
+//! memo-key families of `lower/memo.rs`. `TabSig` / `TabW` values are never constructed here:
 //! the table readers' `Signal`s are resolved from parsed libpd-mode patches.
 use super::*;
 use crate::lower::*;
