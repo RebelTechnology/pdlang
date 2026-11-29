@@ -1,0 +1,12 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 inlet;
+#X obj 120 20 inlet;
+#X obj 220 20 inlet;
+#X obj 320 20 table \$0-t 16;
+#X obj 20 100 tabwrite \$0-t;
+#X obj 220 100 tabread \$0-t;
+#X obj 220 200 outlet;
+#X connect 0 0 4 0;
+#X connect 1 0 4 1;
+#X connect 2 0 5 0;
+#X connect 5 0 6 0;

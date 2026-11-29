@@ -1606,7 +1606,8 @@ pub(crate) const PD_ARRAY_RANGE_MAX_LEN: usize = 255;
 /// its arguments, its table (`pd_array_data`), its connections (into the name inlet other than the constant `symbol
 /// NAME` re-targets [`pd_array_names`] builds; from `array define`'s pointer outlet; out of range), `array get` with a
 /// run-time onset or count (its list length would vary), a run-time count over a table of more than
-/// [`PD_ARRAY_RANGE_MAX_LEN`] points, a box inside a signal sub-patch. The spec is over the box's own table; every
+/// [`PD_ARRAY_RANGE_MAX_LEN`] points. A box's canvas does not matter: it runs at message time, between DSP ticks,
+/// wherever it sits (a `block~` / `switch~` canvas keeps its region's checks). The spec is over the box's own table; every
 /// table a re-target can point it at is checked the same way ([`pd_array_specs`]).
 pub(crate) fn pd_array_spec(patch: &Patch, n: &Node) -> Result<PdArraySpec, String> {
     let mut specs = pd_array_specs(patch, n)?;
@@ -1670,21 +1671,6 @@ pub(crate) fn pd_array_specs_rt(
         if op == PdArrayOp::Define && e.src_node == n.index {
             return Err(PD_ARRAY_POINTER_REFUSAL.to_string());
         }
-    }
-    if patch
-        .nodes
-        .iter()
-        .any(|m| crate::pdparse::is_sig_let(&m.name))
-        && patch
-            .nesting
-            .get(&n.index)
-            .map(|d| d.0 > 1)
-            .unwrap_or(false)
-    {
-        return Err(pd_array_refusal(
-            n,
-            "inside a signal sub-patch (its queue lowering is not built there)",
-        ));
     }
     pd_array_names_rt(patch, n, rt_ok)?
         .0
@@ -2291,25 +2277,11 @@ pub(crate) fn pd_reader_refusal(n: &Node, why: &str) -> String {
 /// `tabplay~` too. Cycle 162 (w1-ctltr4): the control `tabread4` (it reads the cells, `QE::Cell4`).
 const PD_MTAB_UNBUILT_READERS: &[&str] = &["tabreceive~", "tabwrite~", "tabsend~", "soundfiler"];
 
-/// Cycle 158: is node `n` inside a sub-patch of a patch with a signal sub-patch (`inlet~` / `outlet~`)? The queue's
-/// table objects are not built there (as `pd_array_spec`'s rule).
-fn pd_in_sig_subpatch(patch: &Patch, n: &Node) -> bool {
-    patch
-        .nodes
-        .iter()
-        .any(|m| crate::pdparse::is_sig_let(&m.name))
-        && patch
-            .nesting
-            .get(&n.index)
-            .map(|d| d.0 > 1)
-            .unwrap_or(false)
-}
-
 /// Cycle 158 (w1-mtab, B88): every table a control `tabwrite` / `array set` writes at run time in libpd / pdlang mode,
 /// with its contents as Pd holds them after the load (`pd_array_data`: one `#X array` with its `#A` values, the rest
 /// 0; `table NAME [SIZE]` / `array define NAME [SIZE]` zeros, 100 points when SIZE is absent or < 1), or the refusal
 /// of the first shape that is not built, naming it: a `tabwrite` with no table name, a `$` / quoted name, an extra
-/// argument, a connection out of its two inlets or from it; a writer inside a signal sub-patch; a table of more than
+/// argument, a connection out of its two inlets or from it; a table of more than
 /// [`PD_MTAB_MAX_LEN`] points; a written table that `tabreceive~` also reads, or a second
 /// writer (`tabwrite~` / `tabsend~` / `soundfiler`) also writes (cycle 160: `tabread~` / `tabread4~` are built; cycle
 /// 161: `tabosc4~` / `tabplay~`; cycle 162: the control `tabread4`), or a message / `send` addresses. (`array set`'s
@@ -2388,17 +2360,9 @@ fn pd_mtab_add(
     out: &mut HashMap<String, Vec<f32>>,
 ) -> Result<(), String> {
     {
-        // A host-loaded `soundfiler` writes its tables only during `pdlang_init`, before any DSP tick, so a nested
-        // canvas's place in the DSP sort cannot order its writes wrongly; its outlets send in the load cascade.
-        if pd_in_sig_subpatch(patch, n) && super::soundfiler::HostRead::of(n).is_none() {
-            return Err(cerr(
-                n,
-                &pd_reader_refusal(
-                    n,
-                    "inside a signal sub-patch (a table written at run time is not built there)",
-                ),
-            ));
-        }
+        // The writer's canvas does not matter: a control write runs at message time, between DSP ticks, so a signal
+        // reader sees the same points wherever the writer's box sits (in a sub-patch, an abstraction, beside a signal
+        // sub-patch). A host-loaded `soundfiler` writes during `pdlang_init`, before any tick.
         if out.contains_key(&name) {
             return Ok(());
         }
@@ -2706,6 +2670,9 @@ mod arrsize_cycle166_tests;
 #[path = "arrsizesig_tests.rs"]
 mod arrsizesig_tests;
 
+#[cfg(test)]
+#[path = "nestwrite_tests.rs"]
+mod nestwrite_tests;
 #[cfg(test)]
 #[path = "sigset_cycle169_tests.rs"]
 mod sigset_cycle169_tests;

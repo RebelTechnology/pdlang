@@ -2828,12 +2828,27 @@ refusals):
    built, section 57, and `PD_TAB_SET_REFUSAL` is left for one relayed any other way) and a connection into an `array`
    box's name inlet (a re-target; a constant `symbol NAME` from a message box is built, section 60); two tables of one
    name (the table-namespace check); a `tabwrite` with no name, a `$` / quoted name, an extra argument, a connection
-   from it or into an inlet past 1; a written table that a message box or a `send` also addresses; a writer inside a
-   sub-patch of a patch with a signal sub-patch (`pd_in_sig_subpatch`); a table above the cap.
-7. **Limits.** A written table's size is fixed (no resize; cycle 166: a constant resize is built, section 56). `pd_in_sig_subpatch` is coarse: a writer in ANY sub-patch of
-   a patch that has a signal sub-patch somewhere is refused, also when its own sub-patch is control-only. A list into
+   from it or into an inlet past 1; a written table that a message box or a `send` also addresses; a table above the
+   cap.
+7. **Limits.** A written table's size is fixed (no resize; cycle 166: a constant resize is built, section 56). A list into
    `tabwrite` with a symbol element stores it as 0 where Pd posts an error for the float inlet. A table only a
    loadbang list fills keeps cycle 122's folded contents for `tabread`.
+8. **Canvas.** A writer's canvas does not matter, nor an `array` box's: a control `tabwrite` / `array set` (and
+   every `array` subcommand) inside a sub-patch or an abstraction of a patch that has a signal sub-patch is built as
+   at the root (`pd_mtab_add`, `pd_array_specs_rt` have no nesting test). Pd runs a control write at message time,
+   between DSP ticks, wherever its box sits (`tabwrite_float` and `array_set_list` write the garray's points with no
+   DSP-sort dependence), so a signal reader in any canvas sees the points the queue cells hold. A writer or reader in
+   a `block~` / `switch~` canvas keeps its region's checks (a `tabread~` there under a `block~ 1024` is refused by
+   the reblocking rule, docs/DESIGN-block-unit.md), and a reader `PD_MTAB_UNBUILT_READERS` lists keeps its own
+   refusal in any canvas. Rows: `tests/cases/nestwrite.mk` (`pnw_*`: a metro writer in a control-only sub-patch
+   beside a signal sub-patch read there and by a root `tabread~`; a writer and its reader in an abstraction
+   instanced twice over `$0` tables; a loadbang `until` fill in a signal abstraction read by `tabread4~` and
+   `tabread~`; an `array set` in a signal sub-patch read by `tabread~`; a writer in a signal sub-patch read at the
+   root), each `exact` + `trace` in both pd modes; unit tests `control/nestwrite_tests.rs`. The FFT corpus's qtfm1
+   (brinkmann): its `abs_table1` and `abs_tanhdist1` writers are built (each in a wrapper vs libpd: inf dB, traces
+   line-exact, both pd modes); its next table blocker is `abs_monoblur4096`'s `tabreceive~` over `$0-spectsum`,
+   which the abstraction's own `tabwrite` writes (`PD_MTAB_UNBUILT_READERS`), then the queue coupling of its
+   `bang~ -> t` (a signal -> control edge in its `block~ 4096 4 1` canvas).
 
 Evidence: `35ea9b65:harness/evidence/mtab-cycle158/RESULTS.md` (the p158 probes vs libpd in the `vanobj-pd` leg of `full`, its
 mutant, the unit tests `crates/pdlang-control/src/control/mtab_cycle158_tests.rs`, the tests that fail on f91522b6).

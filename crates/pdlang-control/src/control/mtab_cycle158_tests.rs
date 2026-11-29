@@ -204,21 +204,21 @@ fn each_unbuilt_shape_is_refused_by_name() {
     }
 }
 
+/// A `tabwrite` inside a signal sub-patch writes the table as one at the root does: a control write runs between DSP
+/// ticks wherever its box sits. The root reads the point back after the load.
 #[test]
-fn a_written_table_in_a_signal_subpatch_is_refused() {
+fn a_written_table_in_a_signal_subpatch_is_built() {
     let body = "#X obj 0 0 table tt 8;\n#N canvas 0 0 400 300 s 0;\n#X obj 0 0 inlet~;\n#X obj 0 0 *~ 1;\n\
-                #X obj 0 0 outlet~;\n#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 tabwrite tt;\n\
+                #X obj 0 0 outlet~;\n#X obj 0 0 loadbang;\n#X msg 0 0 0.5 3;\n#X obj 0 0 tabwrite tt;\n\
                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n\
                 #X restore 0 0 pd s;\n#X obj 0 0 osc~ 100;\n\
-                #X obj 0 0 dac~;\n#X connect 2 0 1 0;\n#X connect 1 0 3 0;\n";
+                #X obj 0 0 dac~;\n#X obj 0 0 loadbang;\n#X obj 0 0 del 1;\n#X msg 0 0 2 \\, 3;\n\
+                #X obj 0 0 tabread tt;\n#X obj 0 0 print rd;\n#X connect 2 0 1 0;\n#X connect 1 0 3 0;\n\
+                #X connect 4 0 5 0;\n#X connect 5 0 6 0;\n#X connect 6 0 7 0;\n#X connect 7 0 8 0;\n";
     for m in PD_MODES {
-        let e = refusal(&pt(body, m));
-        assert!(
-            e.contains("`tabwrite`") && e.contains("inside a signal sub-patch"),
-            "{:?}: {}",
-            m,
-            e
-        );
+        let p = pt(body, m);
+        assert_eq!(qprints(&p, 4800), ["rd: 0", "rd: 0.5"], "{:?}", m);
+        assert_eq!(queue(&p).mtabs.len(), 1, "{:?}", m);
     }
 }
 
