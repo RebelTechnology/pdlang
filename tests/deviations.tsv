@@ -33,3 +33,7 @@ p148c_default-pdlang	trace-except	Pd posts "number of points (100) not a power o
 p148g_sizes-libpd	trace-except	Pd posts "number of points (3|6) not a power of 2 plus three" to its console for tabosc4~ over a 3- and a 6-point table; pdlang posts nothing, the audio matches	src/d_osc.c:523 at f009fd8d
 p148g_sizes-pdlang	trace-except	Pd posts "number of points (3|6) not a power of 2 plus three" to its console for tabosc4~ over a 3- and a 6-point table; pdlang posts nothing, the audio matches	src/d_osc.c:523 at f009fd8d
 p149g_host-hvcc	snr	hvcc mode's tabwrite~ (hvcc's kernel) writes the table tabplay~ plays, 133.36 dB vs libpd	docs/DESIGN-compat.md (tabplay~)
+pov_blurlite_1024-pdlang	snr	pdlang mode runs the reblocked rfft~ / rifft~ in binary32, 135.1 dB vs libpd	docs/DESIGN-compat.md (fft-float)
+pov_blurlite_4096-pdlang	snr	pdlang mode runs the reblocked rfft~ / rifft~ in binary32, 133.7 dB vs libpd	docs/DESIGN-compat.md (fft-float)
+pvl_metro-pdlang	snr	vline~ segments start at the sample clock's exact message times, a few double ulps from Pd's rounded clock_delay sums; ramp samples move in the last binary32 bit, 148.40 dB vs libpd	docs/DESIGN-compat.md (vline-time)
+pvl_del-pdlang	snr	vline~ segments start at the sample clock's exact message times, a few double ulps from Pd's rounded clock_delay sums; ramp samples move in the last binary32 bit, 196.85 dB vs libpd	docs/DESIGN-compat.md (vline-time)
