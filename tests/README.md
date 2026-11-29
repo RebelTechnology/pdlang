@@ -36,7 +36,13 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   the `sigexpr-` patches name them). A patch with no `dac~` of its own whose audio a row checks (the `sigexpr-` and
   `p141` rows: `expr~` printed through `snapshot~`) is rendered on both sides from a tapped copy, `$BUILD/tap/<patch>.pd`
   (`tools/tap.py`, run by `rules.mk`: a `dac~` on every outlet of every top-level `expr~` / `fexpr~`, which changes no
-  print), with those abstractions beside it; the file in `patches/` stays verbatim. `host.c` runs a compiled patch; `oracle/libpd_render.c` renders the goldens.
+  print), with those abstractions beside it; the file in `patches/` stays verbatim. The soundfiler patches
+  (`psf_*`, `cases/soundfiler.mk`, written by `tools/gen_probes.py`) read `../snd/<file>`: no sound file is
+  committed, `tools/gen_sounds.py` writes them from formulas into `$BUILD/snd/`, and both sides render a copy,
+  `$BUILD/sf/<patch>.pd`, so `snd/` is the folder beside the copy's; their goldens depend on `gen_sounds.py` too.
+  A compiled patch that imports `pdlang_host_load` (a load-time read the object does not embed) is linked by
+  `tools/render.sh` with the reference host's loader, `examples/host-c/pdlang_soundfile.c`, which reads
+  `$PDLANG_FILE_DIR/<name>`, PDLANG_FILE_DIR the copy's folder. `host.c` runs a compiled patch; `oracle/libpd_render.c` renders the goldens.
   A patch pdlang builds with a hosted C external (`lrshift~` in the `p331` rows) is linked by `tools/render.sh` with the
   pd shim and the external's own C from `externals/src/`, built with libpd.a's flags when libpd.a has the class. Both
   render `FRAMES` (48128, about 1 s at 48 kHz) stereo frames and feed an `adc~` the same two input channels,

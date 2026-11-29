@@ -268,7 +268,7 @@ fn aiff(b: &[u8]) -> Result<Format, DecodeError> {
 
 #[cfg(test)]
 mod tests {
-    //! The decoder on the probes' own files, `harness/testdata/soundfiler-cycle293/gen_sounds.py`'s, made here by
+    //! The decoder on the probes' own files, `tests/tools/gen_sounds.py`'s, made here by
     //! the same formulas: every value is the one libpd 0.56-5 printed for the probe (the loop's
     //! `.10km/evidence/cycle293-worker3-lklr70jq/probes-libpd/<row>.txt`), compared as bits.
     use super::*;
@@ -403,10 +403,7 @@ mod tests {
     #[test]
     fn gen_sounds_files_are_the_tests_files() {
         let root = env!("CARGO_MANIFEST_DIR");
-        let script = format!(
-            "{}/../../harness/testdata/soundfiler-cycle293/gen_sounds.py",
-            root
-        );
+        let script = format!("{}/../../tests/tools/gen_sounds.py", root);
         let dir = std::env::temp_dir().join(format!("pdlang_sf_{}", std::process::id()));
         let st = std::process::Command::new("python3")
             .arg(&script)

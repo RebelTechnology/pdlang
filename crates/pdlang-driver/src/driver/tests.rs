@@ -3090,7 +3090,7 @@ fn an_unconnected_inert_box_is_dropped_with_a_warning() {
     }
 }
 
-/// `harness/testdata/soundfiler-cycle293/gen_sounds.py`'s `m16.wav`: WAVE PCM, 1 channel, 16 bit, 44100 Hz, 1000
+/// `tests/tools/gen_sounds.py`'s `m16.wav`: WAVE PCM, 1 channel, 16 bit, 44100 Hz, 1000
 /// frames of `(i % 200 - 100) * 256`.
 fn m16_wav() -> Vec<u8> {
     let data: Vec<u8> = (0..1000i32)
