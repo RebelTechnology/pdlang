@@ -1102,7 +1102,13 @@ fn bgm_feedback_close(
             let sink = n.kind == pdparse::NodeKind::Object
                 && patch.compat.follows_pd()
                 && super::unit::unit_class(patch, &n.name).is_some_and(|c| c.n_out == 0);
-            if sink && !srp.units.borrow().contains(&n.index) {
+            // So is a reblocked canvas whose `tabsend~` stores into a table a control `tabread` reads: Pd runs it
+            // whether or not its `outlet~`s are read.
+            let stores = n.kind == pdparse::NodeKind::Object
+                && super::unit::region::shape_of(patch, n).is_some()
+                && !super::unit::region::tab_stores(patch, super::unit::region::canvas_of(n.index))
+                    .is_empty();
+            if (sink || stores) && !srp.units.borrow().contains(&n.index) {
                 srp.units.borrow_mut().push(n.index);
             }
         }

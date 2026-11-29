@@ -5186,6 +5186,10 @@ mod tabrecv_written_tests;
 mod tabrecv_ctl_tests;
 
 #[cfg(test)]
+#[path = "tabsendread_tests.rs"]
+mod tabsendread_tests;
+
+#[cfg(test)]
 #[path = "setreach_cycle292_tests.rs"]
 mod setreach_cycle292_tests;
 
