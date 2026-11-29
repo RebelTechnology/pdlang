@@ -31,15 +31,16 @@ use inkwell::IntPredicate;
 use pdlang_control::control::{ControlPlan, CtlOp, PhasorMode};
 use pdlang_front::pdparse::{self, Patch};
 
+mod memo;
+pub(in crate::lower) use memo::*;
 mod signal;
 #[cfg(test)]
 pub(crate) use signal::is_cyclone_comparison;
 pub(crate) use signal::{adc_channels, ExprSem};
 pub use signal::{adc_num_inputs, queue_diag, queue_refusal_census};
 pub(in crate::lower) use signal::{
-    adc_out_key, cfilt_out1_key, cyclone_binop, cyclone_unop, is_cyclone_bitnot, is_cyclone_trig2,
-    BiquadState, CmpOp, FilterInstance, FilterKind, GateSpec, OscInstance, Signal, UnOp,
-    PD_CFILT_WORDS, PD_FILT_WORDS,
+    cyclone_binop, cyclone_unop, is_cyclone_bitnot, is_cyclone_trig2, BiquadState, CmpOp,
+    FilterInstance, FilterKind, GateSpec, OscInstance, Signal, UnOp, PD_CFILT_WORDS, PD_FILT_WORDS,
 };
 mod plans;
 use plans::*;

@@ -1,5 +1,6 @@
 //! `eval_node`: one node's per-sample lowering to IR.
 
+use super::memo::*;
 use super::sigexpr;
 use super::signal::TabFeed;
 use super::{
@@ -34,11 +35,11 @@ pub(super) fn eval_node<'ctx>(
     noises: &[PointerValue<'ctx>],
     vds: &[VdInst<'ctx>],
     qrt: Option<&QueueRt<'ctx>>,
-    cache: &mut std::collections::HashMap<usize, FloatValue<'ctx>>,
+    cache: &mut std::collections::HashMap<MemoKey, FloatValue<'ctx>>,
 ) -> FloatValue<'ctx> {
     // One value per node per sample: if this node was already lowered this
     // sample, reuse it (do NOT re-advance an osc~ / re-multiply a *~).
-    if let Some(v) = cache.get(&sig.node_index()) {
+    if let Some(v) = cache.get(&sig.memo_key()) {
         return *v;
     }
     let val = match sig {
@@ -383,7 +384,7 @@ pub(super) fn eval_node<'ctx>(
                     if run {
                         cache.insert(pd_tick_run_slot_key(*slot), y);
                     }
-                    cache.insert(sig.node_index(), y);
+                    cache.insert(sig.memo_key(), y);
                     y
                 };
             }
@@ -494,7 +495,7 @@ pub(super) fn eval_node<'ctx>(
                 if run {
                     cache.insert(pd_tick_run_slot_key(*slot), y);
                 }
-                cache.insert(sig.node_index(), y);
+                cache.insert(sig.memo_key(), y);
                 return y;
             }
             let g = lops[*slot]
@@ -544,7 +545,7 @@ pub(super) fn eval_node<'ctx>(
                     .build_int_add(mul, i32t.const_int(PD_NOISE_ADD, false), "pdnoise_next")
                     .unwrap();
                 builder.build_store(x, next).unwrap();
-                cache.insert(sig.node_index(), out);
+                cache.insert(sig.memo_key(), out);
                 return out;
             }
             let s2 = builder
@@ -558,7 +559,8 @@ pub(super) fn eval_node<'ctx>(
                 .build_float_mul(f, f32t.const_float(HV_NOISE_OUT_SCALE as f64), "noise_out")
                 .unwrap()
         }
-        Signal::Biquad(ni, slot, input) => {
+        Signal::Biquad(key, slot, input) => {
+            let ni = &key.expect_node();
             // bp~ = hvcc `__hv_biquad_k_f` HV_SIMD_NONE, C left-to-right:
             //   y = ((((b0*x + b1*xm1) + b2*xm2) - a1*ym1) - a2*ym2)
             //   xm2 = xm1; xm1 = x; ym2 = ym1; ym1 = y;
@@ -687,7 +689,7 @@ pub(super) fn eval_node<'ctx>(
                 if run {
                     cache.insert(pd_tick_run_osc_key(*i), out);
                 }
-                cache.insert(sig.node_index(), out);
+                cache.insert(sig.memo_key(), out);
                 return out;
             }
             let phase = builder
@@ -763,7 +765,7 @@ pub(super) fn eval_node<'ctx>(
                 let step = pd_step(module, builder, f32t, i32t, xs, Some(odd));
                 let next = builder.build_int_add(phase, step, "pdphs_next").unwrap();
                 builder.build_store(o.phase_ptr, next).unwrap();
-                cache.insert(sig.node_index(), out);
+                cache.insert(sig.memo_key(), out);
                 return out;
             }
             let phase = builder
@@ -961,7 +963,7 @@ pub(super) fn eval_node<'ctx>(
                 a, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             let operand = |r: &BinRight,
-                           cache: &mut std::collections::HashMap<usize, FloatValue<'ctx>>|
+                           cache: &mut std::collections::HashMap<MemoKey, FloatValue<'ctx>>|
              -> FloatValue<'ctx> {
                 match r {
                     BinRight::Scalar(s) => f32t.const_float(*s),
@@ -988,7 +990,7 @@ pub(super) fn eval_node<'ctx>(
                 x, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             let operand = |r: &BinRight,
-                           cache: &mut std::collections::HashMap<usize, FloatValue<'ctx>>|
+                           cache: &mut std::collections::HashMap<MemoKey, FloatValue<'ctx>>|
              -> FloatValue<'ctx> {
                 match r {
                     BinRight::Scalar(s) => f32t.const_float(*s),
@@ -1078,9 +1080,9 @@ pub(super) fn eval_node<'ctx>(
                 .collect();
             let outs = sigexpr::eval_pd_fexpr(b, lops[*slot].ym_ptr, &vals, module, builder);
             for (j, v) in outs.iter().enumerate().skip(1) {
-                cache.insert(sigexpr::sigexpr_out_key(*ni, j), *v);
+                cache.insert(sigexpr_out_key(*ni, j), *v);
             }
-            cache.insert(*ni, outs[0]);
+            cache.insert(node_key(*ni), outs[0]);
             outs[*outlet]
         }
         Signal::TabRead(ni, t, x, onset) => {
@@ -1169,7 +1171,8 @@ pub(super) fn eval_node<'ctx>(
             };
             tabsig::tabplay_sample(module, builder, t, lops[*slot].ym_ptr, buf)
         }
-        Signal::TabRecv(ni, t, feed, cap) => {
+        Signal::TabRecv(key, t, feed, cap) => {
+            let ni = &key.expect_node();
             // Pd's tabreceive~ (eval/tabsig.rs `tabrecv_sample`): the sample's index in the block, seeded into the memo
             // at the sample's start by the per-sample body (abi.rs) or, in a reblocked canvas, by the region's loop.
             let tick = *cache
@@ -1210,7 +1213,7 @@ pub(super) fn eval_node<'ctx>(
                 }
                 // A `tabsend~` that runs after it: the point stored a tick ago, seeded at the sample's start.
                 TabFeed::Ring => {
-                    let v = *cache.get(&tabsig::tabrecv_ring_key(*ni)).expect(
+                    let v = *cache.get(&tabrecv_ring_key(*ni)).expect(
                         "a tabreceive~ over a ring has its point seeded at the sample start",
                     );
                     tabsig::tabrecv_fed(builder, t, tick, v, *cap)
@@ -1246,8 +1249,8 @@ pub(super) fn eval_node<'ctx>(
             // A filter in the canvas runs only while it is on, so its block count is not the loop's place in the
             // tick: it counts and flushes per sample ([`PD_TICK_RUN_KEY`] off inside the branch).
             let tick_run = cache.remove(&PD_TICK_RUN_KEY);
-            let before: std::collections::HashSet<usize> = cache.keys().copied().collect();
-            let vals: Vec<(usize, FloatValue<'ctx>)> = g
+            let before: std::collections::HashSet<MemoKey> = cache.keys().copied().collect();
+            let vals: Vec<(MemoKey, FloatValue<'ctx>)> = g
                 .exits
                 .iter()
                 .map(|(k, s)| {
@@ -1270,7 +1273,7 @@ pub(super) fn eval_node<'ctx>(
                 cache.insert(k, phi.as_basic_value().into_float_value());
             }
             *cache
-                .get(&sig.node_index())
+                .get(&sig.memo_key())
                 .expect("the gate's own exit is one of its exits")
         }
         Signal::Atan2(_, left, right) => {
@@ -1370,7 +1373,7 @@ pub(super) fn eval_node<'ctx>(
                 if run {
                     cache.insert(pd_tick_run_slot_key(*slot), y);
                 }
-                cache.insert(sig.node_index(), y);
+                cache.insert(sig.memo_key(), y);
                 return y;
             }
             let b = match coef {
@@ -1586,7 +1589,7 @@ pub(super) fn eval_node<'ctx>(
             {
                 cache.insert(pd_tick_run_slot_key(*slot), re);
             }
-            cache.insert(*ni, re);
+            cache.insert(node_key(*ni), re);
             cache.insert(cfilt_out1_key(*ni), im);
             if *outlet == 0 {
                 re
@@ -1595,7 +1598,7 @@ pub(super) fn eval_node<'ctx>(
             }
         }
     };
-    cache.insert(sig.node_index(), val);
+    cache.insert(sig.memo_key(), val);
     val
 }
 
@@ -1610,74 +1613,61 @@ const PD_FILT_BLOCK: u64 = 64;
 /// cpole~, bp~) that the sample loop runs in runs that never cross a tick and flushes their state after a run that
 /// ends a tick (`abi::emit_block_loop`): the sample then stores the unflushed state and leaves the block count to
 /// the run's end. Without it (a cut tick, a `block~` region, a switched canvas) each sample counts and flushes.
-/// `usize::MAX / 524288` and the slot keys below it: a region no other key uses.
-pub(super) const PD_TICK_RUN_KEY: usize = usize::MAX / 524288;
-
-/// The memo key a pd filter of [`PD_TICK_RUN_KEY`]'s loop records its filter slot under, so the loop flushes it at
-/// a tick's end (the value is the sample's unflushed state, unused).
-pub(super) fn pd_tick_run_slot_key(slot: usize) -> usize {
-    PD_TICK_RUN_KEY - 1 - slot
-}
+/// A pd filter of such a loop records its filter slot under [`pd_tick_run_slot_key`], so the loop flushes it at a
+/// tick's end (the value is the sample's unflushed state, unused). An exact pd `osc~` records its osc slot under
+/// [`pd_tick_run_osc_key`], so the loop advances its block count and does Pd's block-end rounding of its phase at a
+/// tick's end (`kernels::pd_osc_tick_round`; the value is the sample's output, unused). A pd-mode `tabosc4~` that
+/// steps in tick runs ([`PD_TABOSC_RUN_KEY`]) records its slot under [`pd_tick_run_tabosc_key`], so the run's start
+/// computes its `dphase` and the run's end keeps its tick index and, at a tick's end, renormalises its phase
+/// (`tabsig::tabosc_run_start`, `tabosc_run_end`); that value is the table's accepted point count
+/// (`tabsig::tabosc_npoints`) as a float constant.
+pub(super) const PD_TICK_RUN_KEY: MemoKey = MemoKey::TickRun;
 
 /// The filter slot of a [`pd_tick_run_slot_key`] key, if it is one.
-pub(super) fn pd_tick_run_slot(key: usize) -> Option<usize> {
-    (PD_TICK_RUN_KEY - (1 << 32)..PD_TICK_RUN_KEY)
-        .contains(&key)
-        .then(|| PD_TICK_RUN_KEY - 1 - key)
+pub(super) fn pd_tick_run_slot(key: MemoKey) -> Option<usize> {
+    match key {
+        MemoKey::TickRunSlot { slot } => Some(slot as usize),
+        _ => None,
+    }
 }
 
 /// Does this sample's loop flush the pd filters at its runs' ends ([`PD_TICK_RUN_KEY`])?
-fn pd_tick_run(cache: &std::collections::HashMap<usize, FloatValue<'_>>) -> bool {
+fn pd_tick_run(cache: &std::collections::HashMap<MemoKey, FloatValue<'_>>) -> bool {
     cache.contains_key(&PD_TICK_RUN_KEY)
 }
 
-/// The memo key an exact pd `osc~` of [`PD_TICK_RUN_KEY`]'s loop records its osc slot under, so the loop advances
-/// its block count and does Pd's block-end rounding of its phase at a tick's end (`kernels::pd_osc_tick_round`; the
-/// value is the sample's output, unused). The 2^32 keys below the filter slots' ([`pd_tick_run_slot_key`]).
-pub(super) fn pd_tick_run_osc_key(slot: usize) -> usize {
-    PD_TICK_RUN_KEY - (1 << 32) - 1 - slot
-}
-
 /// The osc slot of a [`pd_tick_run_osc_key`] key, if it is one.
-pub(super) fn pd_tick_run_osc(key: usize) -> Option<usize> {
-    (PD_TICK_RUN_KEY - (1 << 33)..PD_TICK_RUN_KEY - (1 << 32))
-        .contains(&key)
-        .then(|| PD_TICK_RUN_KEY - (1 << 32) - 1 - key)
-}
-
-/// The memo key a pd-mode `tabosc4~` of [`PD_TICK_RUN_KEY`]'s loop records its slot under when it steps in tick runs
-/// ([`PD_TABOSC_RUN_KEY`]), so the run's start computes its `dphase` and the run's end keeps its tick index and, at a
-/// tick's end, renormalises its phase (`tabsig::tabosc_run_start`, `tabosc_run_end`). The value is the table's
-/// accepted point count (`tabsig::tabosc_npoints`) as a float constant. The 2^32 keys below the osc slots'.
-pub(super) fn pd_tick_run_tabosc_key(slot: usize) -> usize {
-    PD_TICK_RUN_KEY - (2 << 32) - 1 - slot
+pub(super) fn pd_tick_run_osc(key: MemoKey) -> Option<usize> {
+    match key {
+        MemoKey::TickRunOsc { slot } => Some(slot as usize),
+        _ => None,
+    }
 }
 
 /// The slot and point count of a [`pd_tick_run_tabosc_key`] entry, if it is one.
-pub(super) fn pd_tick_run_tabosc(key: usize, v: FloatValue<'_>) -> Option<(usize, u32)> {
-    (PD_TICK_RUN_KEY - (3 << 32)..PD_TICK_RUN_KEY - (2 << 32))
-        .contains(&key)
-        .then(|| {
-            let np = v
-                .get_constant()
-                .expect("a tabosc tick-run entry holds its point count")
-                .0;
-            (PD_TICK_RUN_KEY - (2 << 32) - 1 - key, np as u32)
-        })
+pub(super) fn pd_tick_run_tabosc(key: MemoKey, v: FloatValue<'_>) -> Option<(usize, u32)> {
+    let MemoKey::TickRunTabosc { slot } = key else {
+        return None;
+    };
+    let np = v
+        .get_constant()
+        .expect("a tabosc tick-run entry holds its point count")
+        .0;
+    Some((slot as usize, np as u32))
 }
 
 /// The memo key whose presence (beside [`PD_TICK_RUN_KEY`], which a switched canvas removes) lets a pd-mode
 /// `tabosc4~` of a fixed-length table step in tick runs: set by `abi::emit_block_loop` when the run's start sees
 /// every message that reaches the object before the run's first sample (a block loop, whose header delivers them,
-/// or a loop with no run-time queue). Just below the tabosc slots' keys.
-pub(super) const PD_TABOSC_RUN_KEY: usize = PD_TICK_RUN_KEY - (3 << 32) - 1;
+/// or a loop with no run-time queue).
+pub(super) const PD_TABOSC_RUN_KEY: MemoKey = MemoKey::TaboscRun;
 
 /// Does an `osc~` slot step in a tick run ([`PD_TICK_RUN_KEY`]), leaving its block count and rounding to the run's
 /// end? Only an exact pd slot (a pd module, whose `osc~` slots all hold [`kernels::PD_OSC_WORDS`] words, and not a
 /// 1-word slot) in a tick-run loop. The caller records the slot ([`pd_tick_run_osc_key`]) when it does.
 pub(super) fn pd_osc_runs(
     module: &Module<'_>,
-    cache: &std::collections::HashMap<usize, FloatValue<'_>>,
+    cache: &std::collections::HashMap<MemoKey, FloatValue<'_>>,
     one_word: bool,
 ) -> bool {
     !one_word && module.get_global(PD_COSTAB).is_some() && pd_tick_run(cache)
@@ -2079,7 +2069,7 @@ fn pd_biquad_sample<'ctx>(
     q: &BiquadState<'ctx>,
     ni: usize,
     x: FloatValue<'ctx>,
-    cache: &std::collections::HashMap<usize, FloatValue<'ctx>>,
+    cache: &std::collections::HashMap<MemoKey, FloatValue<'ctx>>,
 ) -> FloatValue<'ctx> {
     let c = |j: usize, k: FloatValue<'ctx>| cache.get(&pd_bq_coef_key(ni, j)).copied().unwrap_or(k);
     let (fb1, fb2, ff1, ff2, ff3) = (c(0, q.a1), c(1, q.a2), c(2, q.b0), c(3, q.b1), c(4, q.b2));
@@ -2130,7 +2120,7 @@ fn pd_bp_sample<'ctx>(
     q: &BiquadState<'ctx>,
     ni: usize,
     x: FloatValue<'ctx>,
-    cache: &std::collections::HashMap<usize, FloatValue<'ctx>>,
+    cache: &std::collections::HashMap<MemoKey, FloatValue<'ctx>>,
     run: bool,
 ) -> FloatValue<'ctx> {
     let c = |j: usize, k: FloatValue<'ctx>| cache.get(&bp_coef_key(ni, j)).copied().unwrap_or(k);

@@ -427,8 +427,8 @@ fn pd_mode_fm_osc_matches_pd() {
     assert_bits(&got, &want, "pdlang osc~ 3 FM");
 }
 
-/// Judge 105: pd mode must not panic on an `Fma` keyed by a synthetic key (here the `ftom~` /
-/// `powtodb~` expansions of corpus row l3_nonpos_osc); `cos_expansion_input` overflowed on it.
+/// Pd mode must not panic on an `Fma` keyed by an expansion's inner key, not a node's (here the `ftom~` /
+/// `powtodb~` expansions of corpus row l3_nonpos_osc): `cos_expansion_input` takes it for no cos~ root.
 #[test]
 fn pd_mode_synthetic_fma_key_is_not_a_cos_root() {
     let text = "#N canvas 0 0 400 300 10;\n#X obj 10 10 osc~ 2.5;\n#X obj 10 40 *~ 3000;\n\

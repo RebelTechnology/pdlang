@@ -27,126 +27,11 @@ index e199f095..0a3abaec 100644
      Target::initialize_all(&InitializationConfig::default());
  }
  
-diff --git a/crates/pdlang-codegen/src/lower/eval.rs b/crates/pdlang-codegen/src/lower/eval.rs
-index 51da4394..617be064 100644
---- a/crates/pdlang-codegen/src/lower/eval.rs
-+++ b/crates/pdlang-codegen/src/lower/eval.rs
-@@ -1613,6 +1613,13 @@ const PD_FILT_BLOCK: u64 = 64;
- /// `usize::MAX / 524288` and the slot keys below it: a region no other key uses.
- pub(super) const PD_TICK_RUN_KEY: usize = usize::MAX / 524288;
- 
-+/// The width of each slot-key region below [`PD_TICK_RUN_KEY`] (filters, then osc~, then tabosc4~ slots): 2^32 keys,
-+/// or 2^10 on a 32-bit host (the wasm32-hosted compiler), where 2^32 does not fit under the base key.
-+#[cfg(target_pointer_width = "64")]
-+const TICK_SLOT_SPAN: usize = 1 << 32;
-+#[cfg(not(target_pointer_width = "64"))]
-+const TICK_SLOT_SPAN: usize = 1 << 10;
-+
- /// The memo key a pd filter of [`PD_TICK_RUN_KEY`]'s loop records its filter slot under, so the loop flushes it at
- /// a tick's end (the value is the sample's unflushed state, unused).
- pub(super) fn pd_tick_run_slot_key(slot: usize) -> usize {
-@@ -1621,7 +1628,7 @@ pub(super) fn pd_tick_run_slot_key(slot: usize) -> usize {
- 
- /// The filter slot of a [`pd_tick_run_slot_key`] key, if it is one.
- pub(super) fn pd_tick_run_slot(key: usize) -> Option<usize> {
--    (PD_TICK_RUN_KEY - (1 << 32)..PD_TICK_RUN_KEY)
-+    (PD_TICK_RUN_KEY - TICK_SLOT_SPAN..PD_TICK_RUN_KEY)
-         .contains(&key)
-         .then(|| PD_TICK_RUN_KEY - 1 - key)
- }
-@@ -1635,14 +1642,14 @@ fn pd_tick_run(cache: &std::collections::HashMap<usize, FloatValue<'_>>) -> bool
- /// its block count and does Pd's block-end rounding of its phase at a tick's end (`kernels::pd_osc_tick_round`; the
- /// value is the sample's output, unused). The 2^32 keys below the filter slots' ([`pd_tick_run_slot_key`]).
- pub(super) fn pd_tick_run_osc_key(slot: usize) -> usize {
--    PD_TICK_RUN_KEY - (1 << 32) - 1 - slot
-+    PD_TICK_RUN_KEY - TICK_SLOT_SPAN - 1 - slot
- }
- 
- /// The osc slot of a [`pd_tick_run_osc_key`] key, if it is one.
- pub(super) fn pd_tick_run_osc(key: usize) -> Option<usize> {
--    (PD_TICK_RUN_KEY - (1 << 33)..PD_TICK_RUN_KEY - (1 << 32))
-+    (PD_TICK_RUN_KEY - (2 * TICK_SLOT_SPAN)..PD_TICK_RUN_KEY - TICK_SLOT_SPAN)
-         .contains(&key)
--        .then(|| PD_TICK_RUN_KEY - (1 << 32) - 1 - key)
-+        .then(|| PD_TICK_RUN_KEY - TICK_SLOT_SPAN - 1 - key)
- }
- 
- /// The memo key a pd-mode `tabosc4~` of [`PD_TICK_RUN_KEY`]'s loop records its slot under when it steps in tick runs
-@@ -1650,19 +1657,19 @@ pub(super) fn pd_tick_run_osc(key: usize) -> Option<usize> {
- /// tick's end, renormalises its phase (`tabsig::tabosc_run_start`, `tabosc_run_end`). The value is the table's
- /// accepted point count (`tabsig::tabosc_npoints`) as a float constant. The 2^32 keys below the osc slots'.
- pub(super) fn pd_tick_run_tabosc_key(slot: usize) -> usize {
--    PD_TICK_RUN_KEY - (2 << 32) - 1 - slot
-+    PD_TICK_RUN_KEY - (2 * TICK_SLOT_SPAN) - 1 - slot
- }
- 
- /// The slot and point count of a [`pd_tick_run_tabosc_key`] entry, if it is one.
- pub(super) fn pd_tick_run_tabosc(key: usize, v: FloatValue<'_>) -> Option<(usize, u32)> {
--    (PD_TICK_RUN_KEY - (3 << 32)..PD_TICK_RUN_KEY - (2 << 32))
-+    (PD_TICK_RUN_KEY - (3 * TICK_SLOT_SPAN)..PD_TICK_RUN_KEY - (2 * TICK_SLOT_SPAN))
-         .contains(&key)
-         .then(|| {
-             let np = v
-                 .get_constant()
-                 .expect("a tabosc tick-run entry holds its point count")
-                 .0;
--            (PD_TICK_RUN_KEY - (2 << 32) - 1 - key, np as u32)
-+            (PD_TICK_RUN_KEY - (2 * TICK_SLOT_SPAN) - 1 - key, np as u32)
-         })
- }
- 
-@@ -1670,7 +1677,7 @@ pub(super) fn pd_tick_run_tabosc(key: usize, v: FloatValue<'_>) -> Option<(usize
- /// `tabosc4~` of a fixed-length table step in tick runs: set by `abi::emit_block_loop` when the run's start sees
- /// every message that reaches the object before the run's first sample (a block loop, whose header delivers them,
- /// or a loop with no run-time queue). Just below the tabosc slots' keys.
--pub(super) const PD_TABOSC_RUN_KEY: usize = PD_TICK_RUN_KEY - (3 << 32) - 1;
-+pub(super) const PD_TABOSC_RUN_KEY: usize = PD_TICK_RUN_KEY - (3 * TICK_SLOT_SPAN) - 1;
- 
- /// Does an `osc~` slot step in a tick run ([`PD_TICK_RUN_KEY`]), leaving its block count and rounding to the run's
- /// end? Only an exact pd slot (a pd module, whose `osc~` slots all hold [`kernels::PD_OSC_WORDS`] words, and not a
-diff --git a/crates/pdlang-control/src/control/desugar.rs b/crates/pdlang-control/src/control/desugar.rs
-index 9f2c7e7f..559caa0f 100644
---- a/crates/pdlang-control/src/control/desugar.rs
-+++ b/crates/pdlang-control/src/control/desugar.rs
-@@ -40,6 +40,13 @@ pub(super) const GUI_FLOAT_LIBS: &[&str] =
- /// object, not an abstraction: it keeps its "not lowered" refusal there.
- const GUI_HVCC_ONLY: &[&str] = &["popmenu"];
- 
-+/// The nesting-serial offset that orders a box the desugaring adds after every file object: above any
-+/// patch's box count, and within a 32-bit `usize` on a wasm32 host.
-+#[cfg(target_pointer_width = "64")]
-+const AFTER_FILE_SERIAL: usize = 1 << 40;
-+#[cfg(not(target_pointer_width = "64"))]
-+const AFTER_FILE_SERIAL: usize = 1 << 28;
-+
- /// One GUI name as pd2hv reads it: the "no name" token (`empty` for an IEM GUI, `-` for a
- /// floatatom) -> `Ok(None)`; a plain symbol -> `Ok(Some)`; anything pdlang does not prove (a
- /// number, `$`, a backslash, a quote, a space, a missing atom) -> `Err(())`.
-@@ -464,8 +471,8 @@ pub(crate) fn lower_midi_remote_sends(patch: &Patch) -> Patch {
-             });
-             if let Some((d, _)) = nest {
-                 // After every file object (a send has no priority; only a receive's position is read).
--                p.nesting.insert(mi, (d, (1usize << 40) + mi));
--                p.nesting.insert(si, (d, (1usize << 40) + si));
-+                p.nesting.insert(mi, (d, AFTER_FILE_SERIAL + mi));
-+                p.nesting.insert(si, (d, AFTER_FILE_SERIAL + si));
-             }
-             for &u in &ups {
-                 extra_edges.push(Edge {
-@@ -2503,7 +2510,7 @@ pub(crate) fn lower_pd_sends(patch: &Patch) -> Patch {
-     let mut next = patch.nodes.iter().map(|n| n.index).max().unwrap_or(0) + 1;
-     let nest_new = |p: &mut Patch, orig: usize, i: usize| {
-         if let Some((d, _)) = patch.nesting.get(&orig).cloned() {
--            p.nesting.insert(i, (d, (1usize << 40) + i));
-+            p.nesting.insert(i, (d, AFTER_FILE_SERIAL + i));
-         }
-     };
-     let push_send = |p: &mut Patch, next: &mut usize, orig: usize, name: &str| -> usize {
 diff --git a/crates/pdlang-control/src/control/plan.rs b/crates/pdlang-control/src/control/plan.rs
-index 206f64a0..dafc7bec 100644
+index 1f727548..d959e2c3 100644
 --- a/crates/pdlang-control/src/control/plan.rs
 +++ b/crates/pdlang-control/src/control/plan.rs
-@@ -71,43 +71,51 @@ impl ControlPlan {
+@@ -71,44 +71,52 @@ impl ControlPlan {
          let cap = text_line_cap();
          let pool_cap = super::pd_delay_slots_max();
          let exposed = super::host_receives();
@@ -160,6 +45,7 @@ index 206f64a0..dafc7bec 100644
 +                super::with_max_pending_messages(pool_cap, || {
 +                    super::with_host_receives(exposed, || {
 +                        Self::build_on_stack(patch)
++                            .map_err(|e| Self::pd_garray_method_err(patch, e))
 +                            .and_then(|p| Self::check_pd_table_lists(patch, p))
 +                    })
 +                })
@@ -182,6 +68,7 @@ index 206f64a0..dafc7bec 100644
 -                        super::with_max_pending_messages(pool_cap, || {
 -                            super::with_host_receives(exposed, || {
 -                                Self::build_on_stack(patch)
+-                                    .map_err(|e| Self::pd_garray_method_err(patch, e))
 -                                    .and_then(|p| Self::check_pd_table_lists(patch, p))
 -                            })
 -                        })

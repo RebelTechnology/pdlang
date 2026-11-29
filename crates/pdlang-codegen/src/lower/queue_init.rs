@@ -862,8 +862,9 @@ pub(super) struct QueueRt<'ctx> {
     pub(super) params: Vec<pdlang_control::control::HostParam>,
     /// The queue block's layout, for the word of a plan cell ([`QLayout::cw`]).
     pub(super) lay: QLayout,
-    /// Cycle 59: per queue-driven sig~: (node, word of its f32 value cell).
-    pub(super) sig_words: Vec<(usize, usize)>,
+    /// Cycle 59: per queue-driven sig~: (its memo key, word of its f32 value cell); also a queue-driven pd-mode
+    /// biquad~'s coefficient cells, under [`pd_bq_coef_key`](super::pd_bq_coef_key).
+    pub(super) sig_words: Vec<(super::MemoKey, usize)>,
     /// Cycle 59: per queue-driven osc~: (node, phase slot, word of its i32 increment cell). Cycle 126
     /// (w1-pdoscmsg): then the word of the cell with the low 11 bits of Pd's step (libpd mode,
     /// `QueuePlan::pd_osc_lo`), `None` otherwise.
@@ -963,38 +964,6 @@ fn queue_ms_consts(q: &pdlang_control::control::QueuePlan) -> Vec<f32> {
         walk(&t.body, &mut out);
     }
     out
-}
-
-/// Cycle 63 (B70): the per-sample memo key of a queue-driven bp~'s coefficient `j` (0 = b0, 1 = a1,
-/// 2 = a2): far above every node index, so it never meets a node's own memo entry.
-pub(super) fn bp_coef_key(node: usize, j: usize) -> usize {
-    usize::MAX - (node * 3 + j)
-}
-
-/// Cycle 68 (w1-fm4, Rule D): the per-sample cache key of a queue-driven lop~ / hip~'s cell `j` (0 = gain, 1 = b),
-/// by its FILTER SLOT (the RPole / HipGain kernels know the slot; hip~'s RPole carries an inner key, not the node).
-/// `usize::MAX / 256` is a region no other key uses (hip_inner_key is MAX/2, adc MAX/128, unop MAX/64, ...).
-pub(super) fn lop_coef_key(slot: usize, j: usize) -> usize {
-    usize::MAX / 256 - (slot * 2 + j)
-}
-
-/// Cycle 69 (w1-fm5): the memo key of the `j`-th inner node of a `vcf~` composite (j < 32). `usize::MAX / 512`
-/// downward: a region no other key uses (lop_coef_key is MAX/256, adc MAX/128, unop MAX/64, ...).
-pub(super) fn vcf_inner_key(node: usize, j: usize) -> usize {
-    usize::MAX / 512 - (node * 32 + j)
-}
-
-/// Cycle 69 (w1-fm5): the memo / per-sample cache key of a vcf~'s k-rate value `j` (see `Signal::VcfCoef`), by its
-/// FILTER SLOT. `usize::MAX / 1024` downward, below `vcf_inner_key`'s region.
-pub(super) fn vcf_coef_key(slot: usize, j: usize) -> usize {
-    usize::MAX / 1024 - (slot * 4 + j)
-}
-
-/// Cycle 134 (w1-pdfiltcoef): the per-sample cache key of a queue-driven pd-mode biquad~'s coefficient `j` (0 fb1, 1 fb2,
-/// 2 ff1, 3 ff2, 4 ff3), by its node. `usize::MAX / 8192` downward: below `pd_coef_key`'s MAX/4096 and every other
-/// synthetic key region.
-pub(super) fn pd_bq_coef_key(node: usize, j: usize) -> usize {
-    usize::MAX / 8192 - (node * 8 + j)
 }
 
 /// Cycle 69 (w1-fm5): does the run-time queue drive this vcf~'s q (inlet 2)?

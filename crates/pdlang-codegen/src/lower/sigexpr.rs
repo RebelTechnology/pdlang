@@ -20,10 +20,11 @@
 //! libpd / pdlang mode (cycle 141, w1-pdsigexpr, D4 step 4b): vanilla Pd's x_vexp semantics ([`eval_pd_sig_expr`],
 //! the section at the end of this file); `$f` / `$i` control inlets and message connections are refused by name.
 
+use super::memo::*;
 use super::pdparse;
 use super::{
-    build_fp_binop_intrinsic, libm_call_f32, resolve_signal, unary_f32, zero_inlet_key, Builder,
-    ExprSem, FilterKind, FloatValue, IntPredicate, IntValue, Linkage, Module, Patch, PointerValue,
+    build_fp_binop_intrinsic, libm_call_f32, resolve_signal, unary_f32, Builder, ExprSem,
+    FilterKind, FloatValue, IntPredicate, IntValue, Linkage, Module, Patch, PointerValue,
     SendRecvPlan, Signal,
 };
 use inkwell::FloatPredicate as P;
@@ -54,12 +55,6 @@ mod sigexpr_cycle157_tests;
 /// The refusal of a message connection into an `expr~` inlet (hvcc mode).
 pub(crate) const EXPR_SIG_MESSAGE_REFUSAL: &str = "hvcc's expr~ has no message inlet (every `$v` / `$f` inlet is a signal \
      buffer; hvcc's C generator fails: SignalExpr has no get_C_onMessage); feed the value through `sig~`";
-
-/// The memo key of `expr~` node `node`'s outlet `outlet` >= 1 (outlet 0 keeps the node's own index). A region
-/// (`usize::MAX / 16384` downward) below every other synthetic key range, distinct per (node, outlet < 128).
-pub(super) fn sigexpr_out_key(node: usize, outlet: usize) -> usize {
-    usize::MAX / 16384 - 128 * node - outlet
-}
 
 /// Whether node `src`'s outlets carry messages (a message box or atom, a control object, or a `~` object whose
 /// outlet is a control outlet), not a signal.
@@ -188,7 +183,7 @@ pub(super) fn resolve_sig_expr(
         });
     }
     let key = if outlet == 0 {
-        src.index
+        node_key(src.index)
     } else {
         sigexpr_out_key(src.index, outlet)
     };
@@ -1900,7 +1895,7 @@ pub(super) fn resolve_pd_fexpr(
         }
     };
     let key = if outlet == 0 {
-        src.index
+        node_key(src.index)
     } else {
         sigexpr_out_key(src.index, outlet)
     };

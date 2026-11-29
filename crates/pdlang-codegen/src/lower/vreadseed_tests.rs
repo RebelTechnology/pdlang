@@ -143,8 +143,8 @@ fn an_unseeded_delayed_read_is_refused_at_build_time() {
     let srp = SendRecvPlan::build(&p).expect("plans");
     assert_eq!(srp.reads.get(&0), Some(&ReadKind::Delayed(4)));
     let tree = Signal::Mul(
-        1,
-        std::rc::Rc::new(Signal::VarRead(0, 0)),
+        node_key(1),
+        std::rc::Rc::new(Signal::VarRead(node_key(0), 0)),
         BinRight::Scalar(0.5),
     );
     // The writer is in neither list: nothing seeds node 0.
@@ -158,10 +158,10 @@ fn an_unseeded_delayed_read_is_refused_at_build_time() {
         )
     );
     // Interned as var slot 0: node 0 is seeded from it.
-    assert_eq!(srp.seeded_reads(&[4], &[]), vec![(0, false, 0)]);
+    assert_eq!(srp.seeded_reads(&[4], &[]), vec![(node_key(0), false, 0)]);
     assert_eq!(srp.check_seeded(&p, &[4], &[], [&tree]), Ok(()));
     // A tree with no delayed read passes whatever is seeded.
-    let plain = Signal::Sig(7, 1.0);
+    let plain = Signal::Sig(node_key(7), 1.0);
     assert_eq!(srp.check_seeded(&p, &[], &[], [&plain]), Ok(()));
 }
 

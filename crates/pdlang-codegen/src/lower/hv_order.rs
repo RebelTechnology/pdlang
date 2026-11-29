@@ -959,13 +959,3 @@ pub(super) fn sendrecv_ns(name: &str) -> &'static str {
         _ => "sndrcv_sig_",
     }
 }
-
-/// Memo key of element `i` of a `catch~` sum (cycle 38, `ReadKind::Mix`): the
-/// delayed var read of the `i`-th throw~ (`2 * i`) or the `i`-th inner cascade
-/// `__add~f` (`2 * i + 1`). A region (`usize::MAX / 32` downward) disjoint from
-/// `cfilt_out1_key` (`usize::MAX / 16`), `cos_inner_key` (`usize::MAX / 8`),
-/// `fanin_add_key` (`usize::MAX / 4`) and `hip_inner_key` for any realistic node
-/// index and fewer than 2^15 throws.
-pub(super) fn catch_elem_key(catch_node: usize, j: usize) -> usize {
-    usize::MAX / 32 - (catch_node << 16) - j
-}

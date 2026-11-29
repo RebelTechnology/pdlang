@@ -386,6 +386,18 @@ pub(crate) fn pd_class_aliases(patch: &Patch) -> Patch {
     p
 }
 
+/// The nesting serial a box the desugaring adds starts from: one past every serial in `patch` (the file objects' and
+/// any an earlier rewrite added), so `after + index` orders the added boxes after all of them, among themselves by
+/// node index. Computed from the patch rather than a wide constant, so it fits a 32-bit `usize`.
+fn after_file_serial(patch: &Patch) -> usize {
+    patch
+        .nesting
+        .values()
+        .map(|&(_, s)| s + 1)
+        .max()
+        .unwrap_or(0)
+}
+
 /// Cycle 87 (B39, its MIDI half): a message box's `;` remote messages to one of hvcc's 8 MIDI input receiver names,
 /// as pd2hv builds them (quotes midirecv-cycle87 RV19-RV21): each remote part becomes a NEW message box (the part's
 /// atoms) -> a NEW `[s <receiver>]`, and every connection into the ORIGINAL box's inlet 0 is copied, from its source's
@@ -430,6 +442,7 @@ pub(crate) fn lower_midi_remote_sends(patch: &Patch) -> Patch {
     }
     let mut p = patch.clone();
     let mut next = patch.nodes.iter().map(|n| n.index).max().unwrap_or(0) + 1;
+    let after = after_file_serial(patch);
     let mut extra_edges = Vec::new();
     for k in 0..patch.nodes.len() {
         let n = &patch.nodes[k];
@@ -464,8 +477,8 @@ pub(crate) fn lower_midi_remote_sends(patch: &Patch) -> Patch {
             });
             if let Some((d, _)) = nest {
                 // After every file object (a send has no priority; only a receive's position is read).
-                p.nesting.insert(mi, (d, (1usize << 40) + mi));
-                p.nesting.insert(si, (d, (1usize << 40) + si));
+                p.nesting.insert(mi, (d, after + mi));
+                p.nesting.insert(si, (d, after + si));
             }
             for &u in &ups {
                 extra_edges.push(Edge {
@@ -2577,9 +2590,10 @@ pub(crate) fn lower_pd_sends(patch: &Patch) -> Patch {
     }
     let mut p = patch.clone();
     let mut next = patch.nodes.iter().map(|n| n.index).max().unwrap_or(0) + 1;
+    let after = after_file_serial(patch);
     let nest_new = |p: &mut Patch, orig: usize, i: usize| {
         if let Some((d, _)) = patch.nesting.get(&orig).cloned() {
-            p.nesting.insert(i, (d, (1usize << 40) + i));
+            p.nesting.insert(i, (d, after + i));
         }
     };
     let push_send = |p: &mut Patch, next: &mut usize, orig: usize, name: &str| -> usize {

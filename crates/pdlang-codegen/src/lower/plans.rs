@@ -1,5 +1,6 @@
 //! Per-patch lowering plans: binop right operands, inlet order, send / receive and FMA plans.
 
+use super::memo::*;
 use super::pdparse;
 use super::signal::TabFeed;
 use super::{
@@ -129,7 +130,7 @@ pub(super) struct SendRecvPlan {
     pub(super) adc_ok: bool,
     /// Cycle 61: every reached `adc~` outlet `(memo key, input buffer index)`, first-encounter
     /// order; each is loaded at the start of every sample (`emit_block_loop`).
-    pub(super) adc_used: std::cell::RefCell<Vec<(usize, usize)>>,
+    pub(super) adc_used: std::cell::RefCell<Vec<(MemoKey, usize)>>,
     /// Cycle 61: hvcc's numInputBuffers (`adc_num_inputs`); 0 = no `adc~` (or the render ABI).
     pub(super) num_inputs: usize,
     /// Cycle 132 (libpd / pdlang mode only): each `~` object's position in Pd's DSP chain (`delay::pd_dsp_order`), the
@@ -161,15 +162,6 @@ impl std::fmt::Debug for ResolvedEdges {
 /// (`+~ 0` / `-~ 0` / `*~ 1` / `/~ 1` with >1 left connections, see
 /// `InletOrder`). No supported object has an inlet this high.
 pub(super) const IDENT_REST_INLET: usize = 7;
-
-/// Memo key of the `j`-th (j >= 1) implicit `__add~f` hvcc's `cascade_expansion`
-/// builds for the fan-in into `(dst, inlet)` (cycle 25, R18). A region
-/// (`usize::MAX / 4` downward) disjoint from `hip_inner_key` (`usize::MAX / 2`
-/// downward) and `clip_inner_key`/`wrap_inner_key` (`usize::MAX` downward) for
-/// any realistic node index, and distinct per (dst, inlet, j) for j < 2^16.
-pub(super) fn fanin_add_key(dst: usize, inlet: usize, j: usize) -> usize {
-    usize::MAX / 4 - ((dst * 8 + inlet) << 16) - j
-}
 
 /// hvcc's effective order of the signal connections into every inlet (cycle 25,
 /// R18). Pd sums every signal connection into one inlet; hvcc makes that sum
@@ -395,7 +387,7 @@ impl InletOrder {
 pub(super) struct FmaPlan {
     /// add memo key (`+~` node index, identity-split node index, or
     /// `fanin_add_key`) -> the `*~` node fused into it.
-    fused: std::collections::HashMap<usize, usize>,
+    fused: std::collections::HashMap<MemoKey, usize>,
     /// `*~` nodes whose hvcc behaviour on THIS shape is unverified: lowering one
     /// is a hard error (C6), never a silent mismatch.
     errors: std::collections::HashMap<usize, String>,
@@ -412,7 +404,7 @@ enum FmaTarget {
     /// An `__add~f` with this memo key: hvcc builds `__fma~f`. The second field is the node (a `+~` or an identity
     /// split) whose own outlet connections must be >= 1 when fma_replacement runs (FM07); `None` for a cascade add of
     /// a fan-in, which always feeds its inlet.
-    Add(usize, Option<usize>),
+    Add(MemoKey, Option<usize>),
     /// `__sub~f` inlet 0: hvcc builds `__fms~f` = `(a*b)-c`, value-identical to
     /// pdlang's `fmul`+`fsub` (no rewrite).
     Fms,
@@ -703,7 +695,7 @@ impl FmaPlan {
             return FmaTarget::Add(fanin_add_key(e.dst_node, li, j), None);
         }
         if io.ident_split.contains(&e.dst_node) {
-            return FmaTarget::Add(e.dst_node, Some(e.dst_node));
+            return FmaTarget::Add(node_key(e.dst_node), Some(e.dst_node));
         }
         let d = match patch.node(e.dst_node) {
             Some(d) => d,
@@ -712,10 +704,10 @@ impl FmaPlan {
         let k = binop_scalar_arg(patch, d);
         match d.name.as_str() {
             "+~" => match k {
-                Some(k) if k != 0.0 => FmaTarget::Add(d.index, Some(d.index)),
+                Some(k) if k != 0.0 => FmaTarget::Add(node_key(d.index), Some(d.index)),
                 // An identity `+~ 0`: the connection never lands here, `HvReduce` re-routed it past the node.
                 Some(_) => FmaTarget::None,
-                None if d.args.is_empty() => FmaTarget::Add(d.index, Some(d.index)),
+                None if d.args.is_empty() => FmaTarget::Add(node_key(d.index), Some(d.index)),
                 None => FmaTarget::None,
             },
             "-~" if e.dst_inlet == 0 => FmaTarget::Fms,
@@ -735,7 +727,7 @@ impl FmaPlan {
                 | Signal::Sub(ni, l, BinRight::Scalar(_))
                 | Signal::Mul(ni, l, BinRight::Scalar(_))
                 | Signal::Div(ni, l, BinRight::Scalar(_))
-                    if self.unwrap.contains(&ni) =>
+                    if ni.as_node().is_some_and(|n| self.unwrap.contains(&n)) =>
                 {
                     Rc::unwrap_or_clone(l)
                 }
@@ -775,7 +767,7 @@ impl FmaPlan {
         let br = |r: BinRight| self.apply_br(r, memo);
         Ok(match sig {
             Signal::Mul(ni, l, r) => {
-                if let Some(msg) = self.errors.get(&ni) {
+                if let Some(msg) = ni.as_node().and_then(|n| self.errors.get(&n)) {
                     return Err(msg.clone());
                 }
                 Signal::Mul(ni, bx(l)?, br(r)?)
@@ -792,9 +784,9 @@ impl FmaPlan {
                         scalar => scalar,
                     };
                     let (a, b, c) = match (l, r) {
-                        (Signal::Mul(mi, a, b), c) if mi == m => (a, b, c),
+                        (Signal::Mul(mi, a, b), c) if mi == node_key(m) => (a, b, c),
                         (l, BinRight::Signal(rs)) => match Rc::unwrap_or_clone(rs) {
-                            Signal::Mul(mi, a, b) if mi == m => {
+                            Signal::Mul(mi, a, b) if mi == node_key(m) => {
                                 (a, b, BinRight::Signal(Rc::new(l)))
                             }
                             _ => {

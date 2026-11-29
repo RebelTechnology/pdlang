@@ -1,5 +1,6 @@
 //! Filter / unop creation args, inner state keys, `cos~` expansion and the binop right operand.
 
+use super::memo::*;
 use super::pdparse;
 use super::{
     arg_f32, build_fp_binop_intrinsic, resolve_signal, BinRight, Builder, FilterKind, FloatValue,
@@ -290,57 +291,6 @@ pub(super) fn bp_coeffs_ir<'ctx>(
     (b0, a1, a2)
 }
 
-/// Memo keys for the two INNER nodes of a `hip~` composite expansion (cycle 20):
-/// `j = 0` the fused `rzero~`, `j = 1` the `__rpole~f` (the outer gain keeps the
-/// hip~ node's own index). Drawn from a region (`usize::MAX / 2` downward) that
-/// cannot meet `clip_inner_key`/`wrap_inner_key` (`usize::MAX` downward) for any
-/// realistic node index, and distinct per (hip~, j).
-/// Cycle 82 (B78 BF-24): the memo key of the ZERO buffer an unconnected signal inlet 0 of `rpole~` / `rzero~` /
-/// `rzero_rev~` / `bp~` reads (a `Signal::Sig` of 0). `usize::MAX / 2048` is below every other synthetic key range.
-pub(super) fn zero_inlet_key(node: usize) -> usize {
-    usize::MAX / 2048 - node
-}
-
-pub(super) fn hip_inner_key(hip_index: usize, j: usize) -> usize {
-    usize::MAX / 2 - 2 * hip_index - j
-}
-
-/// Memo key for the INNER `min~ $2` of a `clip~` composite expansion. The outer
-/// `max~ $1` keeps the clip~ node's own parsed index (it IS the clip~ output, so
-/// any consumer of the clip~ node shares it); the inner node is not a parsed node,
-/// so it needs a key that can never collide with a real node index. Real indices
-/// are small (line positions in a .pd file), so counting down from `usize::MAX`
-/// is collision-free in practice and deterministic.
-pub(super) fn clip_inner_key(clip_index: usize) -> usize {
-    usize::MAX - clip_index
-}
-
-/// Memo key for the INNER `__floor~f` of a `wrap~` composite expansion (the outer
-/// `-~` keeps the wrap~ node's own index). Same synthetic key space as
-/// `clip_inner_key`: a parsed node is exactly ONE object class, so a given
-/// index is never both a clip~ and a wrap~ — the keys cannot collide.
-pub(super) fn wrap_inner_key(wrap_index: usize) -> usize {
-    clip_inner_key(wrap_index)
-}
-
-/// Memo key of the `j`-th INNER node of a `cos~` composite expansion (cycle 27;
-/// the final `+~`, here an fma, keeps the cos~ node's own index). A region
-/// (`usize::MAX / 8` downward) disjoint from `fanin_add_key` (`usize::MAX / 4`
-/// downward), `hip_inner_key` and `clip_inner_key` for any realistic node
-/// index; distinct per (cos~, j) for j < 16.
-fn cos_inner_key(cos_index: usize, j: usize) -> usize {
-    usize::MAX / 8 - 16 * cos_index - j
-}
-
-/// Memo key of the `j`-th internal op of a `mtof~` / `dbtopow~` / `dbtorms~`
-/// expansion (cycle 38; the last op keeps the node's own index). A region
-/// (`usize::MAX / 64` downward) below `catch_elem_key` (`usize::MAX / 32`
-/// downward, < 2^36 wide for any realistic node) and above every small node
-/// index; distinct per (node, j) for j < 8.
-pub(super) fn unop_abs_key(node: usize, j: usize) -> usize {
-    usize::MAX / 64 - 8 * node - j
-}
-
 /// Shapes of `ftom~` / `powtodb~` / `rmstodb~` (cycle 41) that pdlang still
 /// refuses, each under its own diagnostic (B26: sweep-err matches this text).
 /// The three bodies have ONE `inlet~` and read no `$N`; pdlang lowers only the
@@ -445,7 +395,7 @@ pub(super) fn cos_expansion(cos_index: usize, input: Signal) -> Signal {
     let s2 = b(Signal::Fma(k(13), x5, sc(0.00833333_f32), sig(&s1)));
     let t7 = b(Signal::Mul(k(14), x7, sc(0.000198413_f32)));
     let s3 = b(Signal::Sub(k(15), s2, sig(&t7)));
-    Signal::Fma(cos_index, x9, sc(2.75573e-06_f32), sig(&s3))
+    Signal::Fma(node_key(cos_index), x9, sc(2.75573e-06_f32), sig(&s3))
 }
 
 /// Cycle 105 (B105 step 2): if `sig` is the root of a [`cos_expansion`] (its last `Fma`, keyed by
@@ -456,20 +406,16 @@ pub(super) fn cos_expansion_input<'a>(sig: &'a Signal) -> Option<&'a Signal> {
     let Signal::Fma(ci, x9, _, _) = sig else {
         return None;
     };
-    let ci = *ci;
-    // Judge 105: an Fma keyed by a synthetic key (fan-in adds, unop expansions, near usize::MAX) is
-    // never a cos~ root, and `cos_inner_key` of such a key overflows (pd-mode panic on 10 corpus
-    // patches). A cos~ root keeps the cos~ node's own (small) parse index.
-    if ci >= usize::MAX / 256 {
-        return None;
-    }
-    if x9.node_index() != cos_inner_key(ci, 10) {
+    // An Fma keyed by anything but a node (a fan-in add, an expansion's inner node) is never a cos~ root: a cos~
+    // root keeps the cos~ node's own key.
+    let ci = ci.as_node()?;
+    if x9.memo_key() != cos_inner_key(ci, 10) {
         return None;
     }
     // x9 = x7 * x2, x7 = x5 * x2, x5 = x3 * x2, x3 = x * x2, x = c * 6.28319,
     // c = |a| - 0.25, |a| = abs(a), a = w - 0.5, w = input - floor(input).
-    fn left(s: &Signal, key: usize) -> Option<&Signal> {
-        if s.node_index() != key {
+    fn left(s: &Signal, key: MemoKey) -> Option<&Signal> {
+        if s.memo_key() != key {
             return None;
         }
         match s {

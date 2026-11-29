@@ -1,5 +1,6 @@
 //! The public module builders and the graph walk (`build_graph_module_inner`).
 
+use super::memo::*;
 use super::{
     adc_num_inputs, arg_f32, biquad_args_mode, bp_args, bp_args_mode, bp_coeffs_ir, build_ctl_rt,
     build_fp_binop_intrinsic, ctx_slot_ptr_elem, delay_size_at, emit_block_loop, emit_ctx_process,
@@ -651,7 +652,7 @@ struct BgmSigs {
     tabrecv: bool,
     /// Each `tabreceive~` that runs before the `tabsend~` writing its table: `(the memo key its point is seeded under,
     /// the sender's ring in blk_sends)`.
-    tab_rings: Vec<(usize, usize)>,
+    tab_rings: Vec<(MemoKey, usize)>,
     /// Each such ring's load-time contents: `(its ring in blk_sends, the table's first 64 points, zero-padded)`.
     tab_seeds: Vec<(usize, Vec<f32>)>,
     /// The block units the trees reached and their resolved inlets; `unit` is their cut ([`bgm_units`]).
@@ -1033,7 +1034,7 @@ fn root_tabsend_store(
         _ => String::new(),
     };
     Ok(Signal::TabRecv(
-        n.index,
+        node_key(n.index),
         Box::new(TabSig {
             interp: false,
             name,
@@ -1188,7 +1189,7 @@ fn bgm_feedback_close(
                             &srp,
                         )?
                     } else {
-                        Signal::Sig(*idx, 0.0)
+                        Signal::Sig(node_key(*idx), 0.0)
                     });
                 }
                 // Then the sender's input of each ring of the canvas (a `tabreceive~` that runs before its `tabsend~`, a
@@ -1826,7 +1827,7 @@ fn bgm_tabs(
             // A writer emitted before the outputs evaluates its input there: a reader in it of a table whose own
             // writer is emitted there too may be read before that write (refused; not ordered this cycle).
             if early {
-                if let Some(r) = written.iter().find(|r| input.find(**r).is_some()) {
+                if let Some(r) = written.iter().find(|r| input.find(node_key(**r)).is_some()) {
                     return Err(format!(
                         "`tabwrite~` (node {}): {}: its input reads a table (reader node {}) whose writer also runs \
                          before its readers (two such writers are not ordered this cycle)",
@@ -2028,11 +2029,11 @@ fn bgm_fma(
     // The `tabsend~` rings (interned in `blk_sends` while the receivers resolved): where each receiver's point is seeded
     // from and what each ring holds at load.
     let ring_of = |sender: usize| blk_sends.iter().position(|x| *x == sender);
-    let tab_rings: Vec<(usize, usize)> = srp
+    let tab_rings: Vec<(MemoKey, usize)> = srp
         .tab_rings
         .borrow()
         .iter()
-        .filter_map(|(r, s)| ring_of(*s).map(|slot| (tabsig::tabrecv_ring_key(*r), slot)))
+        .filter_map(|(r, s)| ring_of(*s).map(|slot| (tabrecv_ring_key(*r), slot)))
         .collect();
     let tab_seeds: Vec<(usize, Vec<f32>)> = srp
         .tab_seeds
@@ -4227,7 +4228,7 @@ fn bgm_units<'ctx>(
         })
         .collect();
     for &(w, r) in &early_readers {
-        if early.iter().any(|(_, s)| s.find(r).is_some()) {
+        if early.iter().any(|(_, s)| s.find(node_key(r)).is_some()) {
             return Err(format!(
                 "`tabwrite~` (node {}): the signal it records reads the table (reader node {}) of an early writer, which a \
                  cut tick would evaluate before the writer's stores",
@@ -4396,7 +4397,10 @@ fn bgm_units<'ctx>(
         let Some(Some(input)) = del_rt.inputs.get(t) else {
             continue;
         };
-        if let Some(&(w, r)) = early_readers.iter().find(|(_, r)| input.find(*r).is_some()) {
+        if let Some(&(w, r)) = early_readers
+            .iter()
+            .find(|(_, r)| input.find(node_key(*r)).is_some())
+        {
             return Err(format!(
                 "`tabwrite~` (node {}) runs before the readers of its table in Pd's DSP order, and its reader (node {}) \
                  feeds a delay line a cut tick writes in its first segment, before the writer's stores: not built",
@@ -4408,7 +4412,11 @@ fn bgm_units<'ctx>(
     // writer's stores commit at that loop's last sample.
     if let Some(seg0) = plan.segs.first() {
         for &(w, r) in &early_readers {
-            if seg0.feeds.iter().any(|(_, s)| s.find(r).is_some()) {
+            if seg0
+                .feeds
+                .iter()
+                .any(|(_, s)| s.find(node_key(r)).is_some())
+            {
                 return Err(format!(
                     "`tabwrite~` (node {}) runs before the readers of its table in Pd's DSP order, and its reader (node {}) \
                      feeds a block unit, which a cut tick evaluates before the writer's stores: not built",

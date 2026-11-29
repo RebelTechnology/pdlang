@@ -30,6 +30,7 @@
 //! block of the canvas and its `receive~` copies it ([`region_receive`]).
 
 use super::super::eval::tabsig::{self, TABRECV_TICK_KEY};
+use super::super::memo::*;
 use super::super::queue_init::qwc;
 use super::super::switch::{args_ok, BLOCK_REBLOCK_REFUSAL, SWITCH_SIGNAL_OK, SWITCH_TWO_REFUSAL};
 use super::super::{
@@ -37,7 +38,7 @@ use super::super::{
     PointerValue, Signal,
 };
 use super::fft::{elem, for_range, load_f, store_f};
-use super::{unit_out_key, TickEnv, UnitBody, UnitCall, UnitClass, UnitPlan, TICK};
+use super::{TickEnv, UnitBody, UnitCall, UnitClass, UnitPlan, TICK};
 use pdlang_front::pdparse::{self, Arg, NodeKind};
 
 /// The signal classes an inner graph may hold, with the canvas's own `inlet~` / `outlet~`.
@@ -1189,7 +1190,7 @@ pub(in crate::lower) fn alloc<'ctx>(
 /// One ring of a region's `tabreceive~` that runs before its `tabsend~`: the memo key the loop seeds with the ring's
 /// word at the sample's index, the sender's input stored there after the sample, and the ring's load-time points.
 pub(in crate::lower) struct RingBody {
-    pub(in crate::lower) key: usize,
+    pub(in crate::lower) key: MemoKey,
     pub(in crate::lower) store: Signal,
     pub(in crate::lower) init: Vec<f32>,
 }
@@ -1199,7 +1200,7 @@ pub(in crate::lower) struct RingBody {
 pub(in crate::lower) struct Body {
     pub(in crate::lower) n: usize,
     pub(in crate::lower) period: usize,
-    pub(in crate::lower) in_keys: Vec<usize>,
+    pub(in crate::lower) in_keys: Vec<MemoKey>,
     pub(in crate::lower) trees: Vec<Signal>,
     pub(in crate::lower) plan: Option<UnitPlan>,
     /// The canvas's [`TabRing`]s, one entry per ring in the order of [`tab_rings`].
@@ -1225,8 +1226,9 @@ pub(in crate::lower) struct Body {
 fn ctl_leaves(sig: &Signal, out: &mut Vec<usize>) {
     sig.visit_once(&mut |s| {
         if let Signal::Ctl(ni) = s {
-            if !out.contains(ni) {
-                out.push(*ni);
+            let n = ni.expect_node();
+            if !out.contains(&n) {
+                out.push(n);
             }
         }
         true
@@ -1241,7 +1243,7 @@ fn seed_ctl<'ctx>(
     body: &Body,
     s: IntValue<'ctx>,
     lines: &[usize],
-    cache: &mut std::collections::HashMap<usize, inkwell::values::FloatValue<'ctx>>,
+    cache: &mut std::collections::HashMap<MemoKey, inkwell::values::FloatValue<'ctx>>,
 ) {
     let Some(cl) = env.ctl else {
         return;
@@ -1254,7 +1256,11 @@ fn seed_ctl<'ctx>(
     };
     // A run-time queue plan keeps the values in the queue's state words, a static one in its own cells.
     if let Some(q) = &cl.queue {
-        for (node, w) in q.sig_words.iter().filter(|(n, _)| body.ctl.contains(n)) {
+        for (node, w) in q
+            .sig_words
+            .iter()
+            .filter(|(n, _)| n.as_node().is_some_and(|n| body.ctl.contains(&n)))
+        {
             cache.insert(*node, ld(qwc(env.builder, q.base, *w, "reg.qsig.p")));
         }
         let (f32t, i32t) = (env.ctx.f32_type(), env.ctx.i32_type());
@@ -1263,15 +1269,15 @@ fn seed_ctl<'ctx>(
                 std::array::from_fn(|i| qwc(env.builder, q.base, *w + i, "reg.ln.p"));
             let lo = env.builder.build_int_truncate(s, i32t, "reg.ln.s").unwrap();
             let y = emit_pd_line_step(env.builder, f32t, i32t, lo, *n as u64, c, None, "reg.ln");
-            cache.insert(*node, y);
+            cache.insert(node_key(*node), y);
         }
         // A `line~` no message reaches outputs Pd's initial 0.
         for node in q.zero_lines.iter().filter(|n| body.ctl.contains(n)) {
-            cache.insert(*node, f32t.const_float(0.0));
+            cache.insert(node_key(*node), f32t.const_float(0.0));
         }
     }
     for (node, vp) in cl.sigs.iter().filter(|(n, _)| body.ctl.contains(n)) {
-        cache.insert(*node, ld(*vp));
+        cache.insert(node_key(*node), ld(*vp));
     }
 }
 
@@ -1282,7 +1288,7 @@ fn holds_tabrecv(sig: &Signal) -> bool {
     sig.visit_once(&mut |s| {
         held = held
             || matches!(s, Signal::TabRecv(..))
-            || matches!(s, Signal::TabRead(_, _, x, _) if x.node_index() == TABRECV_TICK_KEY);
+            || matches!(s, Signal::TabRead(_, _, x, _) if x.memo_key() == TABRECV_TICK_KEY);
         !held
     });
     held
@@ -1303,7 +1309,7 @@ impl Body {
         let tab_rings: Vec<RingBody> = rings
             .into_iter()
             .map(|(t, store)| RingBody {
-                key: tabsig::tabrecv_ring_key(t.recv),
+                key: tabrecv_ring_key(t.recv),
                 store,
                 init: t.init,
             })
@@ -1386,7 +1392,7 @@ fn seed_tabrecv<'ctx>(
     ctx: &'ctx Context,
     builder: &Builder<'ctx>,
     s: IntValue<'ctx>,
-    cache: &mut std::collections::HashMap<usize, inkwell::values::FloatValue<'ctx>>,
+    cache: &mut std::collections::HashMap<MemoKey, inkwell::values::FloatValue<'ctx>>,
 ) {
     let idx = builder
         .build_unsigned_int_to_float(s, ctx.f32_type(), "reg.tabrecv")
@@ -1472,7 +1478,7 @@ pub(in crate::lower) fn emit<'ctx>(
             .unwrap();
         builder.build_conditional_branch(more, sbody, send).unwrap();
         builder.position_at_end(sbody);
-        let mut cache: std::collections::HashMap<usize, inkwell::values::FloatValue<'ctx>> =
+        let mut cache: std::collections::HashMap<MemoKey, inkwell::values::FloatValue<'ctx>> =
             std::collections::HashMap::new();
         if body.tabrecv {
             seed_tabrecv(ctx, builder, s, &mut cache);
@@ -1651,8 +1657,10 @@ fn emit_cut<'ctx>(
             i32t.const_int(n, false),
             &mut |smp| {
                 let s64 = builder.build_int_z_extend(smp, i64t, "reg.smp").unwrap();
-                let mut cache: std::collections::HashMap<usize, inkwell::values::FloatValue<'ctx>> =
-                    std::collections::HashMap::new();
+                let mut cache: std::collections::HashMap<
+                    MemoKey,
+                    inkwell::values::FloatValue<'ctx>,
+                > = std::collections::HashMap::new();
                 if body.tabrecv {
                     seed_tabrecv(ctx, builder, s64, &mut cache);
                 }
