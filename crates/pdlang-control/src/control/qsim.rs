@@ -3765,13 +3765,14 @@ impl<'a> QSim<'a> {
         // Pd's `garray` methods (prims.rs, "Pd's `garray` method messages"): `const` fills a run-time-written table's
         // cells, or folds into a load-time table's contents at load; a list into a run-time-written table writes its
         // cells; any other selector into a table something reads is refused by name.
-        if self.p.compat.follows_pd() && self.tab_defs.contains_key(nm) {
-            if self.pd_garray_method_q(n, nm, msg, &rs, out)? {
-                for r in rs {
-                    self.emit(r, 0, msg, out, depth)?;
-                }
-                return Ok(());
+        if self.p.compat.follows_pd()
+            && self.tab_defs.contains_key(nm)
+            && self.pd_garray_method_q(n, nm, msg, &rs, out)?
+        {
+            for r in rs {
+                self.emit(r, 0, msg, out, depth)?;
             }
+            return Ok(());
         }
         // Cycle 122 (w3-tablelist): under libpd / pdlang a list sent to a table's name is Pd's
         // `garray_list`. A list of constants in the loadbang chain is folded into the table's contents

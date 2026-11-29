@@ -1740,7 +1740,10 @@ fn writer_of_fill(
             NodeKind::Object if matches!(n.name.as_str(), "s" | "send") => {
                 if matches!(n.args.first(), Some(Arg::Sym(s)) if s == name) {
                     // A run-time queue table's `const` send fills its cells at message time (the queue's `Fill`).
-                    if fill || (ctl && pdlang_control::control::pd_const_sender(patch, n, name)) {
+                    if fill
+                        || (ctl
+                            && pdlang_control::control::pd_table_send_writes_cells(patch, n, name))
+                    {
                         continue;
                     }
                     return Some((n.index, format!("`{}` sends a message to it", n.name)));
@@ -4902,7 +4905,7 @@ pub(in crate::lower) fn pd_tabsend(
             patch
                 .nodes
                 .iter()
-                .filter(|n| pdlang_control::control::pd_const_sender(patch, n, &name))
+                .filter(|n| pdlang_control::control::pd_table_send_writes_cells(patch, n, &name))
                 .map(|n| n.index),
         );
     }
@@ -4966,7 +4969,8 @@ fn non_receive_reader(
                     || (ctl_read
                         && n.name == "tabread"
                         && matches!(n.args.as_slice(), [Arg::Sym(s)] if s == name))
-                    || (ctl_read && pdlang_control::control::pd_const_sender(patch, n, name))
+                    || (ctl_read
+                        && pdlang_control::control::pd_table_send_writes_cells(patch, n, name))
                 {
                     continue;
                 }

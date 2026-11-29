@@ -127,7 +127,10 @@ fn other_methods_are_refused_by_name() {
                   #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n\
                   #X connect 1 1 5 0;\n";
         let e = refusal(ld, m);
-        assert!(e.contains("a `normalize` message sent to table `tl`"), "{m:?}: {e}");
+        assert!(
+            e.contains("a `normalize` message sent to table `tl`"),
+            "{m:?}: {e}"
+        );
     }
 }
 

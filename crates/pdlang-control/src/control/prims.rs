@@ -1421,10 +1421,8 @@ fn pd_array_data_skip(
                 ) && names_table(m, name))
                     || (matches!(m.name.as_str(), "s" | "send")
                         && matches!(m.args.first(), Some(Arg::Sym(s)) if s == name)
-                        // A `const` send writes a run-time table's cells too (`QStmt::Fill`, [`pd_const_tables`]).
-                        && !((writable || skip.is_some())
-                            && pd_const_sender(patch, m, name)
-                            && pd_loadfill_of(patch, name).is_none()))
+                        // A send of a table a `const` writes writes its run-time cells too (`QStmt::Fill`).
+                        && !((writable || skip.is_some()) && pd_table_send_writes_cells(patch, m, name)))
             }
             // Cycle 167 (w1-tabset): a `set NAME` message re-targets a box; it writes nothing.
             NodeKind::Placeholder => m.name == "msg" && pd_msg_may_write(patch, m, name),
@@ -2546,9 +2544,8 @@ pub fn pd_sendtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, Strin
                             && names_table(m, name))
                         || (matches!(m.name.as_str(), "s" | "send")
                             && matches!(m.args.first(), Some(Arg::Sym(t)) if t == name)
-                            // A `const` send is one more writer of the cells, at message time.
-                            && !(pd_const_sender(patch, m, name)
-                                && pd_loadfill_of(patch, name).is_none()))
+                            // A send of a table a `const` writes is one more writer of the cells, at message time.
+                            && !pd_table_send_writes_cells(patch, m, name))
                 }
                 NodeKind::Placeholder => m.name == "msg" && pd_msg_may_write(patch, m, name),
             };
@@ -2615,6 +2612,21 @@ pub fn pd_const_sender(patch: &Patch, n: &Node, name: &str) -> bool {
                         && m.body.first().map(String::as_str) == Some("const")
                 })
         })
+}
+
+/// Is `n` a `[s NAME]` / `[send NAME]` of table `name` (its inlet 1 unconnected) that writes the table's run-time cells:
+/// the table has a `const` send ([`pd_const_sender`]) and is no load-time fill ([`pd_loadfill_of`])? Every message such
+/// a send carries is lowered at message time or refused by name (`QSim::pd_garray_method_q`), so it is no second writer.
+pub fn pd_table_send_writes_cells(patch: &Patch, n: &Node, name: &str) -> bool {
+    n.kind == NodeKind::Object
+        && matches!(n.name.as_str(), "s" | "send")
+        && matches!(n.args.as_slice(), [Arg::Sym(s)] if s == name)
+        && !patch
+            .edges
+            .iter()
+            .any(|e| e.dst_node == n.index && e.dst_inlet != 0)
+        && patch.nodes.iter().any(|s| pd_const_sender(patch, s, name))
+        && pd_loadfill_of(patch, name).is_none()
 }
 
 /// The value table `name` holds from the first tick when the only messages sent to it are `const` from message
