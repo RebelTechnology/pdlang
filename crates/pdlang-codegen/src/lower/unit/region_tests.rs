@@ -1250,7 +1250,7 @@ fn written_region(writer_first: bool, len: usize) -> String {
 /// region runs in, when Pd sorts the region before the writer: the writer's stores are committed after the tick's region
 /// run. Measured against libpd (`block~ 128`, the writer started at tick 96: nothing written is seen at tick 96, the
 /// first 128 points at tick 98; the carrier created before the writer shows the first 64 points already at tick 96,
-/// `harness/testdata/hannreblock-cycle283/`, docs/DESIGN-block-unit.md BT5b4b). The region's input is a step of ones, so
+/// `tests/cases/vanobj.mk`'s p288 / p289 rows, docs/DESIGN-block-unit.md BT5b4b). The region's input is a step of ones, so
 /// the output of the run at tick `t` is `1 * table[s]` at frame `64 t + s` (the `N - 64` frames of delay put the window's
 /// own first samples at its input's start).
 #[test]

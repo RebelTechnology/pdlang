@@ -1,5 +1,5 @@
 //! Control boxes nothing can fire (`lower/unit/dead.rs`): which boxes are dead, what the lowering then lets through and
-//! what stays refused. The gated probes against libpd are `harness/testdata/bandlimited-cycle284/`.
+//! what stays refused. The probes against libpd are `tests/cases/vanobj.mk`'s p290 rows.
 use super::super::*;
 use super::dead::{dead_nodes, prune};
 use pdlang_front::pdparse::{CompatMode, SUB_BASE};

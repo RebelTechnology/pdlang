@@ -564,7 +564,7 @@ that row rising from 64.58 dB vs libpd to inf (libpd mode) and 164.19 dB (pdlang
   `fm7-cycle71` e71b; inf dB vs libpd) and 12 rows that compiled before move: FascinationMachine I-V (inf dB vs libpd,
   IV up from 146.53 dB; for I / II / V the box outlet ranks together with the desugared-var placement move them), the six
   cycle-70 nested `snapshot~` probes (the plan order; driven by a `metro` they stay line-exact vs libpd before and after)
-  and `bandlimited-cycle284` p294g (inf dB before and after).
+  and `tests/cases/vanobj.mk`'s p294g (inf dB before and after).
 
 **The patches** (`harness/plibpd.py`, 94 x 512 frames, both pd modes):
 
