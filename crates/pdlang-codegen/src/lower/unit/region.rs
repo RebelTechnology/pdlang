@@ -30,6 +30,7 @@
 //! block of the canvas and its `receive~` copies it ([`region_receive`]).
 
 use super::super::eval::tabsig::{self, TABRECV_TICK_KEY};
+use super::super::memo::*;
 use super::super::queue_init::qwc;
 use super::super::switch::{args_ok, BLOCK_REBLOCK_REFUSAL, SWITCH_SIGNAL_OK, SWITCH_TWO_REFUSAL};
 use super::super::{
@@ -37,7 +38,6 @@ use super::super::{
     PointerValue, Signal,
 };
 use super::fft::{elem, for_range, load_f, store_f};
-use super::super::memo::*;
 use super::{TickEnv, UnitBody, UnitCall, UnitClass, UnitPlan, TICK};
 use pdlang_front::pdparse::{self, Arg, NodeKind};
 
@@ -1657,8 +1657,10 @@ fn emit_cut<'ctx>(
             i32t.const_int(n, false),
             &mut |smp| {
                 let s64 = builder.build_int_z_extend(smp, i64t, "reg.smp").unwrap();
-                let mut cache: std::collections::HashMap<MemoKey, inkwell::values::FloatValue<'ctx>> =
-                    std::collections::HashMap::new();
+                let mut cache: std::collections::HashMap<
+                    MemoKey,
+                    inkwell::values::FloatValue<'ctx>,
+                > = std::collections::HashMap::new();
                 if body.tabrecv {
                     seed_tabrecv(ctx, builder, s64, &mut cache);
                 }

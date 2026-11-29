@@ -699,7 +699,8 @@ pub(super) fn emit_block_loop<'ctx>(
     // sample and its value shared by all consumers (an osc~ advances its phase
     // once; a *~ feeding both dac~ inlets multiplies once). L then R, matching
     // the hand-built osc~/dac~ emission order for byte-identity on test-osc.pd.
-    let mut cache: std::collections::HashMap<MemoKey, FloatValue> = std::collections::HashMap::new();
+    let mut cache: std::collections::HashMap<MemoKey, FloatValue> =
+        std::collections::HashMap::new();
     if tr_on {
         cache.insert(super::eval::PD_TICK_RUN_KEY, f32t.const_zero());
     }
@@ -948,7 +949,7 @@ pub(super) fn emit_block_loop<'ctx>(
                         if run {
                             cache.insert(pd_tick_run_osc_key(*slot), y);
                         }
-                        cache.insert(node_key(*node),y);
+                        cache.insert(node_key(*node), y);
                         continue;
                     }
                     let run = super::eval::pd_osc_runs(module, &cache, false);
@@ -966,7 +967,7 @@ pub(super) fn emit_block_loop<'ctx>(
                     if run {
                         cache.insert(pd_tick_run_osc_key(*slot), y);
                     }
-                    cache.insert(node_key(*node),y);
+                    cache.insert(node_key(*node), y);
                 }
                 // Cycle 67 (w1-fm3, quotes fm3-cycle67 [P5]): a queue-driven phasor~ = __hv_phasor_k_f with the
                 // cell's increment (read after this sample's due messages, [Q1]); no cosine stage.
@@ -987,7 +988,7 @@ pub(super) fn emit_block_loop<'ctx>(
                         inc,
                         oscs[*slot].pd,
                     );
-                    cache.insert(node_key(*node),y);
+                    cache.insert(node_key(*node), y);
                 }
                 // Cycle 63 (B70): __hv_line_f HV_SIMD_NONE (quotes fire1-cycle63 [L5]) on a queue-driven
                 // line~'s cells: out = (n < 0) ? t : x; n -= 1; x += m.
@@ -999,7 +1000,7 @@ pub(super) fn emit_block_loop<'ctx>(
                             std::array::from_fn(|i| qwc(builder, q.base, *w + i, "qpdln.p"));
                         let bin = h_qln.get(k).copied();
                         let y = emit_pd_line_sample(builder, f32t, i32t, now_v, c, bin, "qpdln");
-                        cache.insert(node_key(*node),y);
+                        cache.insert(node_key(*node), y);
                         continue;
                     }
                     let np = qwc(builder, q.base, *w, "qln.np");
@@ -1033,7 +1034,7 @@ pub(super) fn emit_block_loop<'ctx>(
                     builder.build_store(np, n1).unwrap();
                     let x1 = builder.build_float_add(x, m, "qln.x1").unwrap();
                     builder.build_store(xp, x1).unwrap();
-                    cache.insert(node_key(*node),y);
+                    cache.insert(node_key(*node), y);
                 }
                 // A pd-mode `vline~`'s perform, one sample (eval/vline.rs), after this sample's due messages. At a tick's
                 // first sample its time restarts from the tick's logical time, the queue's tick end `A` in ms (Pd's
@@ -1125,12 +1126,12 @@ pub(super) fn emit_block_loop<'ctx>(
                             .basic()
                             .expect("float")
                             .into_float_value();
-                        cache.insert(node_key(*node),y);
+                        cache.insert(node_key(*node), y);
                     }
                 }
                 // A pd-mode `line~` no message reaches outputs Pd's initial 0 (`QueueRt::zero_lines`).
                 for node in &q.zero_lines {
-                    cache.insert(node_key(*node),f32t.const_float(0.0));
+                    cache.insert(node_key(*node), f32t.const_float(0.0));
                 }
                 // Cycle 63 (B70): a queue-driven bp~'s coefficients, read after this sample's due messages
                 // ([Q1], [B5]: __hv_biquad_k_f reads them from the struct every sample).
@@ -1192,7 +1193,7 @@ pub(super) fn emit_block_loop<'ctx>(
                         h_kln.get(li).copied().flatten(),
                         &format!("pdline{}", li),
                     );
-                    cache.insert(node_key(*node),y);
+                    cache.insert(node_key(*node), y);
                     continue;
                 }
                 // __hv_line_f HV_SIMD_NONE (HvSignalLine.h:74-78):
@@ -1227,7 +1228,7 @@ pub(super) fn emit_block_loop<'ctx>(
                 builder.build_store(*np, n1).unwrap();
                 let x1 = builder.build_float_add(x, m, &nm("x1")).unwrap();
                 builder.build_store(*xp, x1).unwrap();
-                cache.insert(node_key(*node),y);
+                cache.insert(node_key(*node), y);
             }
             for (k, (node, slot, incp)) in cl.kph.iter().enumerate() {
                 // __hv_phasor_k_f with the increment read from its cell.
@@ -1247,7 +1248,7 @@ pub(super) fn emit_block_loop<'ctx>(
                     inc,
                     oscs[*slot].pd,
                 );
-                cache.insert(node_key(*node),y);
+                cache.insert(node_key(*node), y);
             }
             for (k, (node, slot, incp)) in cl.kosc.iter().enumerate() {
                 // Cycle 36: a message-driven osc~ = the osc~ kernel (phasor + cosine
@@ -1279,7 +1280,7 @@ pub(super) fn emit_block_loop<'ctx>(
                 if run {
                     cache.insert(pd_tick_run_osc_key(*slot), y);
                 }
-                cache.insert(node_key(*node),y);
+                cache.insert(node_key(*node), y);
             }
             for (k, (node, vp)) in cl.sigs.iter().enumerate() {
                 // Cycle 36: `__hv_varread_f` of a message-driven sig~'s value.
@@ -1291,7 +1292,7 @@ pub(super) fn emit_block_loop<'ctx>(
                         .unwrap()
                         .into_float_value()
                 };
-                cache.insert(node_key(*node),y);
+                cache.insert(node_key(*node), y);
             }
         } else if let Some(q) = &cl.queue {
             // A later segment of a cut tick: the queue-driven filter coefficients are no tree's nodes, so no tap
@@ -1583,7 +1584,9 @@ pub(super) fn emit_block_loop<'ctx>(
                                 if pre {
                                     read(k, &mut cache);
                                 }
-                            } else if let Some(s) = roots.iter().find_map(|r| r.find(node_key(*node))) {
+                            } else if let Some(s) =
+                                roots.iter().find_map(|r| r.find(node_key(*node)))
+                            {
                                 eval_node(
                                     s, module, builder, fma_fn, f32t, i32t, oscs, lops, noises,
                                     vds, qrt, &mut cache,

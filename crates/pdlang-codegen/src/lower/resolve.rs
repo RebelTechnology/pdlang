@@ -4,11 +4,11 @@ use super::signal::TabFeed;
 use super::{
     adc_channels, adc_out_key, arg_f32, biquad_args, bp_args_mode, catch_elem_key, cfilt_out1_key,
     clip_inner_key, cos_expansion, cyclone_binop, cyclone_unop, fanin_add_key, hip_inner_key,
-    is_cyclone_bitnot, is_cyclone_trig2, log2_family_checks, osc_signal_driven, q_lop_driven,
-    hv_tab_key, node_key, pd_coef_key, pd_slop_key, q_phase_driven, q_vcf_driven,
+    hv_tab_key, is_cyclone_bitnot, is_cyclone_trig2, log2_family_checks, node_key,
+    osc_signal_driven, pd_coef_key, pd_slop_key, q_lop_driven, q_phase_driven, q_vcf_driven,
     resolve_binop_right, unop_abs_key, unop_inlet_check, vcf_inner_key, wrap_inner_key,
-    zero_inlet_key, BinRight, FilterKind, LogClass, Patch,
-    PhasorMode, ReadKind, SendRecvPlan, Signal, UnOp, IDENT_REST_INLET,
+    zero_inlet_key, BinRight, FilterKind, LogClass, Patch, PhasorMode, ReadKind, SendRecvPlan,
+    Signal, UnOp, IDENT_REST_INLET,
 };
 use super::{pdparse, sigexpr, tabsig};
 use std::rc::Rc;
@@ -1384,7 +1384,12 @@ fn resolve_log(
         (BinRight::Signal(_), false) => LogClass::Vector,
         _ => LogClass::Scalar,
     };
-    Ok(Signal::LogBin(node_key(src.index), Rc::new(left), right, class))
+    Ok(Signal::LogBin(
+        node_key(src.index),
+        Rc::new(left),
+        right,
+        class,
+    ))
 }
 
 /// The number of signal inlets of vanilla Pd's `slop~`: the input, then the frequency, the negative limit, the negative
@@ -1722,7 +1727,12 @@ fn resolve_hv_tabread(
         Signal::Max(k(1), Rc::new(lo), BinRight::Scalar(0.0))
     };
     if !interp {
-        return Ok(Signal::TabRead(node_key(src.index), Box::new(ts()), Rc::new(c), None));
+        return Ok(Signal::TabRead(
+            node_key(src.index),
+            Box::new(ts()),
+            Rc::new(c),
+            None,
+        ));
     }
     let f = Signal::Floor(k(2), Rc::new(c.clone()));
     let a = Signal::TabRead(k(3), Box::new(ts()), Rc::new(f.clone()), None);
@@ -2630,7 +2640,12 @@ fn resolve_math(
                     lops_order.len() - 1
                 }
             };
-            Ok(Signal::Samphold(node_key(src.index), slot, Rc::new(x), Rc::new(c)))
+            Ok(Signal::Samphold(
+                node_key(src.index),
+                slot,
+                Rc::new(x),
+                Rc::new(c),
+            ))
         }
         "cos~" => {
             unop_inlet_check(patch, src)?;
@@ -3291,9 +3306,13 @@ fn resolve_receive_delay(
                         BinRight::Signal(Rc::new(b)),
                     ))
                 }
-                Some(ReadKind::Delayed(s)) => Ok(Signal::VarRead(node_key(src.index), srp.var_slot(*s))),
+                Some(ReadKind::Delayed(s)) => {
+                    Ok(Signal::VarRead(node_key(src.index), srp.var_slot(*s)))
+                }
                 // Cycle 125 (pd modes): the writer's previous block, pre-seeded at the sample start like `Delayed`.
-                Some(ReadKind::Block(s)) => Ok(Signal::VarRead(node_key(src.index), srp.block_slot(*s))),
+                Some(ReadKind::Block(s)) => {
+                    Ok(Signal::VarRead(node_key(src.index), srp.block_slot(*s)))
+                }
                 Some(ReadKind::PdSum(elems)) => {
                     // Pd's catch~ buffer: the left fold of the throws in the order they add into it.
                     let mut vals: Vec<Signal> = Vec::new();
@@ -3532,7 +3551,11 @@ fn resolve_cyclone(
                     srp,
                 )?;
                 return Ok(if safe {
-                    Signal::Unary(node_key(src.index), UnOp::Bitsafe, b(Signal::Unary(k(0), op, b(x))))
+                    Signal::Unary(
+                        node_key(src.index),
+                        UnOp::Bitsafe,
+                        b(Signal::Unary(k(0), op, b(x))),
+                    )
                 } else {
                     Signal::Unary(node_key(src.index), op, b(x))
                 });

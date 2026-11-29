@@ -23,8 +23,8 @@
 use super::memo::*;
 use super::pdparse;
 use super::{
-    build_fp_binop_intrinsic, libm_call_f32, resolve_signal, unary_f32, Builder,
-    ExprSem, FilterKind, FloatValue, IntPredicate, IntValue, Linkage, Module, Patch, PointerValue,
+    build_fp_binop_intrinsic, libm_call_f32, resolve_signal, unary_f32, Builder, ExprSem,
+    FilterKind, FloatValue, IntPredicate, IntValue, Linkage, Module, Patch, PointerValue,
     SendRecvPlan, Signal,
 };
 use inkwell::FloatPredicate as P;

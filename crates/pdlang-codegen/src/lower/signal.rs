@@ -521,7 +521,14 @@ pub(super) enum Signal {
     /// state update per sample). `inputs` = the four signal inlets in hvcc's
     /// inlet order (`None` = unconnected; only cpole~ inlets 1..3 may be). See
     /// `eval_node` for the per-sample recurrences read from hvcc's generated C.
-    CFilt(MemoKey, usize, usize, FilterKind, usize, Vec<Option<Signal>>),
+    CFilt(
+        MemoKey,
+        usize,
+        usize,
+        FilterKind,
+        usize,
+        Vec<Option<Signal>>,
+    ),
     /// A fixed-delay `delread~` (cycle 32) — `(delread~ node index, index into
     /// the delay plan's `used` readers)`. Like a delayed `r~` it is loaded from
     /// its table at a fixed point of each sample (before or after the table's

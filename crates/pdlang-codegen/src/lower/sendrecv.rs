@@ -3,8 +3,8 @@
 use super::memo::*;
 use super::pdparse;
 use super::{
-    pd_writer_first, sendrecv_class, sendrecv_ns, DelayPlan, HvGraphs, InletOrder,
-    Patch, ReadKind, SendRecvPlan,
+    pd_writer_first, sendrecv_class, sendrecv_ns, DelayPlan, HvGraphs, InletOrder, Patch, ReadKind,
+    SendRecvPlan,
 };
 
 impl SendRecvPlan {
@@ -771,7 +771,9 @@ impl SendRecvPlan {
         for (r, kind) in &self.reads {
             match kind {
                 ReadKind::Delayed(_) | ReadKind::Block(_) => nodes.push(*r),
-                ReadKind::Mix(e) | ReadKind::PdSum(e) => elems.extend((0..e.len()).map(|i| (*r, 2 * i))),
+                ReadKind::Mix(e) | ReadKind::PdSum(e) => {
+                    elems.extend((0..e.len()).map(|i| (*r, 2 * i)))
+                }
                 _ => {}
             }
         }

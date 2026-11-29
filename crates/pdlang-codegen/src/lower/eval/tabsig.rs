@@ -21,7 +21,9 @@
 //! values from point 0, the rest 0 and any surplus dropped (`garray_list`); a `table NAME SIZE` is `(int)SIZE` zeros (100
 //! when < 1 or absent, x_array.c `table_donew`). A value atom is read as Pd's binbuf does (decimal -> double -> float).
 
-use super::super::{Builder, FilterKind, FloatValue, MemoKey, Module, PointerValue, QueueRt, Signal};
+use super::super::{
+    Builder, FilterKind, FloatValue, MemoKey, Module, PointerValue, QueueRt, Signal,
+};
 use inkwell::module::Linkage;
 use inkwell::values::{FunctionValue, IntValue};
 use pdlang_front::pdparse::{self, Arg, NodeKind, Patch};
@@ -4805,7 +4807,6 @@ pub(in crate::lower) fn tabsend_runs_first(
         _ => Err(what("one of the two is not scheduled (a DSP loop)")),
     }
 }
-
 
 /// A pd-mode `tabsend~`'s table: `Ok(Some(points))` for the patch table it writes (as Pd loads it, which a ring seeds with
 /// its first `min(points, 64)`), `Ok(None)` for a box with no argument (Pd's empty array name: it writes nothing and posts

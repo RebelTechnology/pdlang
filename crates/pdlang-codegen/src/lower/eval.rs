@@ -1082,7 +1082,7 @@ pub(super) fn eval_node<'ctx>(
             for (j, v) in outs.iter().enumerate().skip(1) {
                 cache.insert(sigexpr_out_key(*ni, j), *v);
             }
-            cache.insert(node_key(*ni),outs[0]);
+            cache.insert(node_key(*ni), outs[0]);
             outs[*outlet]
         }
         Signal::TabRead(ni, t, x, onset) => {
@@ -1589,7 +1589,7 @@ pub(super) fn eval_node<'ctx>(
             {
                 cache.insert(pd_tick_run_slot_key(*slot), re);
             }
-            cache.insert(node_key(*ni),re);
+            cache.insert(node_key(*ni), re);
             cache.insert(cfilt_out1_key(*ni), im);
             if *outlet == 0 {
                 re

@@ -4412,7 +4412,11 @@ fn bgm_units<'ctx>(
     // writer's stores commit at that loop's last sample.
     if let Some(seg0) = plan.segs.first() {
         for &(w, r) in &early_readers {
-            if seg0.feeds.iter().any(|(_, s)| s.find(node_key(r)).is_some()) {
+            if seg0
+                .feeds
+                .iter()
+                .any(|(_, s)| s.find(node_key(r)).is_some())
+            {
                 return Err(format!(
                     "`tabwrite~` (node {}) runs before the readers of its table in Pd's DSP order, and its reader (node {}) \
                      feeds a block unit, which a cut tick evaluates before the writer's stores: not built",

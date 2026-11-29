@@ -639,7 +639,10 @@ pub(in crate::lower) fn early_vds(
                 ),
             };
             // Reached through no unit input of this segment: segment 0's early table writer whose input holds it.
-            let via_unit = seg.feeds.iter().any(|(_, f)| f.find(node_key(node)).is_some());
+            let via_unit = seg
+                .feeds
+                .iter()
+                .any(|(_, f)| f.find(node_key(node)).is_some());
             let writer = writers
                 .iter()
                 .find(|(_, i)| s == 0 && !via_unit && i.find(node_key(node)).is_some());
