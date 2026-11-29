@@ -3,8 +3,8 @@
 //! (`unpack_list`); a float into a one-case float `route`'s right inlet sets its case (`route_new`'s
 //! `floatinlet_new`); `[f]` outputs a host list's first float alone, so a host list through it reaches a one-case
 //! `sel` whose right inlet is connected (`pd_defaultlist`, `obj_list`). hvcc mode keeps hvcc's expansions. Each row's
-//! trace is the one vanilla Pd printed for the probe (`harness/plibpd.py`'s `pd.trace.txt`, both pd modes); the probes
-//! are the `vanobj-pd` leg's p332 rows (`harness/testdata/noargs-cycle302/probes`).
+//! trace is the one vanilla Pd printed for the patch (both pd modes); the patches are the compliance test suite's p332
+//! rows (`tests/patches/p332*`, `tests/cases/vanobj.mk`), their host events `tests/patches/<row>.events`.
 use super::super::*;
 use super::*;
 use crate::pdparse::CompatMode;
@@ -13,8 +13,10 @@ const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 const PROBES: &str = concat!(
     concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
-    "/harness/testdata/noargs-cycle302/probes"
+    "/tests/patches"
 );
+/// The suite's render length in host blocks of 512 frames (tests/host.c `FRAMES`, 48128).
+const HOST_BLOCKS: u32 = 94;
 
 fn pt(body: &str, mode: CompatMode) -> Patch {
     let mut p = crate::pdtree::parse_patch_file("t.pd", &format!("{}{}", H, body)).expect("parses");
@@ -23,32 +25,49 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
 }
 
 fn probe(row: &str, mode: CompatMode) -> Patch {
-    let path = format!("{}/{}/{}.pd", PROBES, row, row);
+    let path = format!("{}/{}.pd", PROBES, row);
     let text = std::fs::read_to_string(&path).expect("probe file");
     let mut p = crate::pdtree::load_patch_file(&path, &text).expect("loads");
     p.compat = mode;
     p
 }
 
-/// A probe's host events (`send NAME 0 v...` / `process n` lines; plibpd's list), as the queue's host events.
+/// A patch's host events (`tests/patches/<row>.events`: `<frame> float NAME v` / `<frame> bang NAME` lines, the
+/// frames at host block starts here), as the queue's host events: each block's sends, then its 512 frames. No file:
+/// the blocks alone.
 fn events(row: &str) -> Vec<HostEvent> {
-    let path = format!("{}/{}/{}.events.txt", PROBES, row, row);
+    let path = format!("{}/{}.events", PROBES, row);
     let text = std::fs::read_to_string(&path).unwrap_or_default();
-    let mut v = Vec::new();
+    let mut sends: Vec<(u32, HostEvent)> = Vec::new();
     for l in text.lines() {
         let t: Vec<&str> = l.split_whitespace().collect();
-        match t.first() {
-            Some(&"send") => v.push(Ok((
-                hv_hash_str(t[1]),
-                t[2].parse().unwrap(),
-                t[3..].iter().map(|x| x.parse().unwrap()).collect(),
-            ))),
-            Some(&"process") => v.push(Err(t[1].parse().unwrap())),
-            _ => {}
+        if t.len() < 3 {
+            continue;
         }
+        let frame: u32 = t[0].parse().unwrap();
+        assert_eq!(
+            frame % 512,
+            0,
+            "{}: an event inside a host block: {}",
+            path,
+            l
+        );
+        let vals = match t[1] {
+            "float" => vec![t[3].parse().unwrap()],
+            "bang" => vec![],
+            k => panic!("{}: event kind {}", path, k),
+        };
+        sends.push((frame / 512, Ok((hv_hash_str(t[2]), 0.0, vals))));
     }
-    if v.is_empty() {
-        v = (0..94).map(|_| Err(512)).collect();
+    let mut v = Vec::new();
+    for blk in 0..HOST_BLOCKS {
+        v.extend(
+            sends
+                .iter()
+                .filter(|(b, _)| *b == blk)
+                .map(|(_, e)| e.clone()),
+        );
+        v.push(Err(512));
     }
     v
 }

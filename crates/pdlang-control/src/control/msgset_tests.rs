@@ -2,8 +2,8 @@
 //! `message_set`): a box of float atoms alone, wired from a message box starting with `set`, holds its atoms in one
 //! state cell each; a `set` of as many floats replaces them with no output, and any later message makes the box output
 //! them. The `add*` methods, a `set` of another shape and a `set` into any other box are refused by name; hvcc mode
-//! keeps its output (the box's own atoms). The renders against libpd are the `vanobj-pd` leg's p342 probes
-//! (harness/testdata/simvalue-cycle285/probes).
+//! keeps its output (the box's own atoms). The renders against libpd are the compliance test suite's p342 rows
+//! (tests/patches/p342*, tests/cases/vanobj.mk).
 use super::super::*;
 use super::{QUEUE_MSG_EDIT_REFUSAL, QUEUE_MSG_SET_BOX_REFUSAL, QUEUE_MSG_SET_SHAPE_REFUSAL};
 use crate::pdparse::CompatMode;
@@ -12,7 +12,7 @@ const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 const PROBES: &str = concat!(
     concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
-    "/harness/testdata/simvalue-cycle285/probes"
+    "/tests/patches"
 );
 /// harness/plibpd.py's render length (94 blocks of 512 frames): the metro ticks at 0 .. 1000 ms.
 const SAMPLES: u64 = 94 * 512;
@@ -24,7 +24,7 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
 }
 
 fn probe(row: &str, mode: CompatMode) -> Patch {
-    let path = format!("{}/{}/{}.pd", PROBES, row, row);
+    let path = format!("{}/{}.pd", PROBES, row);
     let text = std::fs::read_to_string(&path).expect("probe file");
     let mut p = crate::pdtree::load_patch_file(&path, &text).expect("loads");
     p.compat = mode;
@@ -80,8 +80,7 @@ fn counter_patch(set_text: &str, box_text: &str, via: Option<&str>, mode: Compat
     pt(&(body + &wires), mode)
 }
 
-/// Pd 0.56-5's console for each probe without times (libpd's trace: `harness/plibpd.py` on the p342 rows, both pd
-/// modes, identical).
+/// Pd 0.56-5's console for each patch without times (libpd's trace of the p342 rows, both pd modes, identical).
 const PD_PRINTS: [(&str, &[&str]); 6] = [
     // qms1: a same-shape `set`, then the bang
     (

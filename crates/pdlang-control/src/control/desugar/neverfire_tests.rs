@@ -1,8 +1,8 @@
 //! The chains that never send on a headless device and the display chains ([`neverfire::never_fires`], run by
 //! [`desugar_gui`]): libpd / pdlang mode drop one that holds a box pdlang refuses, with one `never-fires` /
 //! `display-chain` warning per chain; a chain with a live source, a box with a live input as well and every chain of a
-//! patch that compiles stay as they were; hvcc mode is untouched. The probes:
-//! `harness/testdata/simvalue-cycle285/probes/p312*` (vs libpd).
+//! patch that compiles stay as they were; hvcc mode is untouched. The rows vs libpd: the compliance suite's p312
+//! rows (`tests/cases/vanobj.mk`, `tests/patches/p312*`).
 
 use super::*;
 use crate::control::{check_lowered_classes, warn, ControlPlan};

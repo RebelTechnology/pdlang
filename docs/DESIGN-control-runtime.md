@@ -429,7 +429,7 @@ refused; it is measured for twenty-one, which are lifted:
   `-0`, which hvcc mode keeps), and a list or a symbol into one is refused with the old text (Pd outputs the first atom, hvcc the
   whole message: no row measures either). A lifted object reached from a scheduled `del` bang gives `VALUE_DEL_REFUSAL` in the
   static build, and the patch is refused with its old text.
-  `sel` / `select` / `route` / `spigot` / `moses` (probes p295 / p296, `harness/testdata/simvalue-cycle285`): a match bangs the case
+  `sel` / `select` / `route` / `spigot` / `moses` (rows p295 / p296, `tests/cases/vanobj.mk`): a match bangs the case
   outlet, a reject sends the input out of the last outlet, `route` sends a list's rest (a lone float's empty rest is a bang) and a bang
   out of its reject outlet, `spigot` passes while its state (creation argument, right inlet) is nonzero, `moses` sends below its
   threshold left and at or above it right, and the right inlets act in message order. Where hvcc differs, the pd modes model Pd
@@ -438,7 +438,7 @@ refused; it is measured for twenty-one, which are lifted:
   patch keeps its old text): a bang, a list or a symbol into `sel` / `select` / `moses` (Pd has no method for them), a list or a
   symbol into `spigot`, a symbol into `route`, a non-float into a right inlet, and in the pd modes a message into the right inlet of
   a `sel` / `route` with several cases (Pd's has none). Unit tests: `simflow_cycle286_tests.rs`.
-  A `sel` / `select` / `route` with no argument (probes p330, `harness/testdata/noargs-cycle302`): in the pd modes it is the box
+  A `sel` / `select` / `route` with no argument (rows p330, `tests/cases/vanobj.mk`): in the pd modes it is the box
   Pd's `select_new` / `route_new` make, one case over the float 0 with its float right inlet (x_connective.c; Pd posts
   nothing): the front end writes in the argument `0` (`PD_BARE_CONTROL`, `desugar.rs`, before every other rewrite), so every
   route lowers it as `sel 0` / `route 0`. hvcc mode keeps hvcc's refusal ("At least one argument is required."). Its right
@@ -457,7 +457,7 @@ refused; it is measured for twenty-one, which are lifted:
   a symbol-slot `pack`, the `list` objects, `sel` / `route`, Pd's `random` and `until`, and an embedded `soundfiler`; a symbol into
   any other box is refused naming it (a box that takes numbers: Pd posts "no method" or "inlet: expected 'float'"). A message box
   whose direct target is not one of them (nor a box every path of which reaches a `print`) keeps its old refusal. hvcc mode keeps
-  every hash rule and text. Probes p339 (`harness/testdata/simvalue-cycle285`, `vanobj-pd`: inf and line-exact in both pd modes);
+  every hash rule and text. Rows p339 (`tests/cases/vanobj.mk`: exact and line-exact in both pd modes);
   unit tests `simsym_tests.rs`. pdlang's root `$0` is hvcc's 1001 where libpd's is 1003, so a printed `$0-` symbol differs.
   **`route` with symbol arguments in the pd modes** (Pd 0.56-5 src/x_connective.c `route_list` / `route_anything`;
   `pd_route_types`, `prims.rs`, called by the static schedule's `Sim::pd_route_static` and the queue's
@@ -478,7 +478,7 @@ refused; it is measured for twenty-one, which are lifted:
   (`tests/patches`, rows of the compliance suite's `tests/cases/vanobj.mk`: exact and line-exact in both pd modes, the
   static schedule and the queue);
   unit tests `routetype_tests.rs`.
-  **Three control boxes in the pd modes** (Pd 0.56-5, src/x_connective.c; probes p332, `harness/testdata/noargs-cycle302`; unit
+  **Three control boxes in the pd modes** (Pd 0.56-5, src/x_connective.c; rows p332, `tests/cases/vanobj.mk`; unit
   tests `expand/ctlfid_tests.rs`, each row's trace the one vanilla Pd printed). hvcc mode keeps hvcc's expansions for all three.
   (1) A bang into `unpack` outputs nothing: `unpack` has only a list method (`unpack_list`) and a bang is the empty list, where
   hvcc's `__slice` passes the bang on. The static schedule (print-only or lifted) and the run-time queue drop it at each of the
@@ -682,7 +682,7 @@ t1 2, t3 6. At most 64 leaves, 256 events per leaf, 1024 dispatches per path, el
 leaf of the tree dropped it. In libpd / pdlang mode a delay keeps every pending message, as Pd's `pipe` does (a new slot
 whenever all are taken; the dispatch bound above still holds). Measured: r04 (9 messages at once into `pipe 5`), forms
 pi18 and mk24 MATCH hvcc built with `-DNDEBUG` and their goldens, native + wasm (their 9th dropped); their pd-mode copies
-and 5 more (12 pending, a `flush` and a `clear` of 10) are the vanobj-pd rows p347, inf dB and line-exact vs libpd.
+and 5 more (12 pending, a `flush` and a `clear` of 10) are the p347 rows of `tests/cases/vanobj.mk`, exact and line-exact vs libpd.
 Forms pi22 (`pipe 10`: 8 messages at 0..7 ms, 8 more at 20..27 ms) never has 8 pending at a practical rate, but at a rate
 so low that every delay rounds to 0 samples all 16 tie at ts 0 and are pending at once: the exploration over every sr > 0
 reached that ordering, and the 8-slot refusal stopped it before its leaf count passed 64, so the sample-rate floor (8 kHz,
@@ -1095,9 +1095,11 @@ leaves it (an outgoing connection or a send name) is rewritten as above whatever
 toggles on a bang (src/g_toggle.c `toggle_float` / `toggle_bang`; hvcc's tgl.pd outputs 1, ignoring the nonzero value),
 `bng` bangs on anything (src/g_bang.c `bng_float`). A `symbolatom` / `listbox` receive nothing sends to cannot be fed (the
 host sends floats and bangs): with no incoming connection the box never outputs, the pd modes make it a comment and hvcc
-mode builds a `symbolatom` as pd2hv does, each with the `host-symbol-receive` warning. Probes:
-`harness/testdata/simvalue-cycle285/probes/p310*` (vs libpd in the `vanobj-pd` leg; vs hvcc through
-`harness/param_vectors.py`, their goldens beside them).
+mode builds a `symbolatom` as pd2hv does, each with the `host-symbol-receive` warning. Rows:
+`tests/patches/p310*` (vs libpd, `tests/cases/vanobj.mk`, host events `tests/patches/<row>.events`); vs hvcc through
+`harness/param_vectors.py`, with the hand-checked goldens in `harness/testdata/simvalue-cycle285/goldens/`: a manual run
+copies a row's `.pd` and its `<row>.golden.txt` into one dir, with the row's events as `<row>.events.txt` in
+param_vectors' form (`send NAME 0 v` before the `process 512` of the host block each event's frame starts).
 
 **Measured** (`35ea9b65:harness/evidence/gui-cycle51.txt`): test_float and test_gui MATCH all 7 columns + ARM. test_gui_send_receive
 is refused for ONE reason: `r nine_s` (node 40) has no in-patch sender (its only would-be sender is the symbolatom's
@@ -4684,7 +4686,7 @@ texts.
    modes, at 0 and 440 Hz, constants and host floats incl. 1.0, 2.5, -1.7, 1e-05 and the non-finite ones at rest),
    `control/ctlsig_cycle95_tests.rs` (`the_pd_modes_store_any_phase_float`,
    `a_metro_sets_a_signal_frequency_osc_phase_in_the_pd_modes`), `pdsample_cycle124_tests.rs`
-   `host_output_reports_its_own_time`; probes `harness/testdata/simvalue-cycle285/probes/p350*` (inf and line-exact vs
+   `host_output_reports_its_own_time`; rows `tests/patches/p350*` (`tests/cases/vanobj.mk`: exact and line-exact vs
    libpd in both pd modes).
 
 

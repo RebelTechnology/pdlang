@@ -1,7 +1,7 @@
 //! libpd / pdlang mode: a signal inlet with no connection reads zeros, as in Pd (a zero vector; a main signal
 //! inlet's scalar, 0 while no float arrives): `fold_fanin`'s empty fan-in, `vcf~`'s inlet 1 (the centre) and an
-//! unconnected `delwrite~`. hvcc mode keeps each refusal. The gated rows against libpd are
-//! `harness/testdata/noargs-cycle302/probes/p351*`.
+//! unconnected `delwrite~`. hvcc mode keeps each refusal. The gated rows against libpd are the compliance suite's
+//! p351 rows (`tests/cases/vanobj.mk`, `tests/patches/p351*`).
 
 use crate::lower::*;
 use inkwell::context::Context;

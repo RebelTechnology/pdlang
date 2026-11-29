@@ -1,7 +1,7 @@
 //! A `sel` / `select` / `route` / `unpack` with no creation argument ([`PD_BARE_CONTROL`], run by
 //! [`else_knob_as_knob`]): in libpd / pdlang mode each is the box Pd's `select_new` / `route_new` / `unpack_new` make
-//! (src/x_connective.c), a one-case box over the float 0 or `unpack 0 0`; hvcc mode keeps hvcc's refusal. Probes:
-//! `harness/testdata/noargs-cycle302/`.
+//! (src/x_connective.c), a one-case box over the float 0 or `unpack 0 0`; hvcc mode keeps hvcc's refusal. The rows
+//! vs libpd: the compliance suite's p330 / p332 rows (`tests/cases/vanobj.mk`, `tests/patches/p330*`, `p332*`).
 use super::*;
 use crate::control::*;
 use crate::pdparse::CompatMode;
@@ -105,7 +105,7 @@ fn the_bare_boxes_take_pds_arguments_in_the_pd_modes_only() {
 #[test]
 fn a_bare_box_runs_as_its_written_out_form_in_the_pd_modes() {
     // (bare, Pd's form, left messages, right message, outlets, prints): Pd's prints (the probes
-    // `harness/testdata/noargs-cycle302/` measure them vs libpd); a right message sets the one case first.
+    // `tests/patches/p330*` measure them vs libpd); a right message sets the one case first.
     type Case<'a> = (
         &'a str,
         &'a str,

@@ -1138,8 +1138,8 @@ g`, `min_perf8` / `scalarmin_perf8` `f < g ? f : g`), and libpd's `-ffast-math` 
 a NaN), a scalar right operand (the creation argument, or nothing on the inlet) gives `l > k ? l : k` (`l < k ? l :
 k`; the scalar's). In libpd and pdlang mode `max~` / `min~` now lower to that `fcmp` and `select`
 (`Signal::PdMax` / `PdMin`): Pd's value for a NaN and a signed zero, where `maxnum` gives the non-NaN operand and
-either zero, and no libm call on any target. hvcc mode keeps hvcc's `fmaxf` / `fminf`. The p346 probes
-(`harness/testdata/simvalue-cycle285/probes/`, vanobj-pd) pin the values against libpd.
+either zero, and no libm call on any target. hvcc mode keeps hvcc's `fmaxf` / `fminf`. The p346 rows
+(`tests/patches/p346*`, `tests/cases/vanobj.mk`) pin the values against libpd.
 
 Call sites in the object of `osc~ 3 -> min~ 0.5 -> max~ -0.5 -> wrap~ -> clip~ -0.3 0.3 -> dac~` (`pdlang -c
 --target=thumbv7em-none-eabihf -mcpu=cortex-m4`, relocations counted):
@@ -1153,7 +1153,7 @@ The three left by `PdMax` / `PdMin` were the `clip~`: a pd-mode `clip~` whose bo
 still the `min~` / `max~` nest of `Signal::Min` / `Max`. Every pd-mode `clip~` now lowers to Pd's `CLIP_DO`
 (`Signal::PdClip`, libpd's `clip_perform`: `lo <= f ? (f < hi ? f : hi) : lo`, read off the image's `d_math.o`,
 scalar `comiss` / `minss` and vector `cmpleps` / `minps`), which also gives Pd's value for a NaN (`lo`) and a zero at
-a bound (p348 probes, vanobj-pd); the last column is pdlang `f652cee1` -> the `PdClip` change
+a bound (p348 rows, `tests/cases/vanobj.mk`); the last column is pdlang `f652cee1` -> the `PdClip` change
 (`-c --target=thumbv7em-none-eabihf -mcpu=cortex-m4`, relocations counted; the 3 `floorf` are the `wrap~`).
 `driver/mcpu_tests.rs` `pd_mode_constant_clip_has_no_libm_call_on_the_m4` pins the M4 asm of a constant `clip~`.
 
