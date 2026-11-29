@@ -5,7 +5,7 @@
 # error: it leaves empty audio and trace and exits 0, so the checks still run. A patch with host events
 # (tests/events.h) is built with --host-receive-all, so its plain receives take them, and host.o sends
 # them; a receive the build does not expose fails the render. RECEIVE_ALL non-empty (the patch's
-# patches/<patch>.receive-all marker, rules.mk) builds a patch without events with --host-receive-all too.
+# patches/<family>/<patch>.receive-all marker, rules.mk) builds a patch without events with --host-receive-all too.
 # A patch whose sound file the host loads (pdlang_host_load) is linked with the reference host's loader (below).
 mode=$1 pd=$2 out=$3 events=$4
 base=${out%.out}
