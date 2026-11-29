@@ -2746,7 +2746,10 @@ pub(in crate::lower) fn tabw_ref_tick(t: &mut [f32], ph: &mut Option<i64>, input
 //
 // pdlang keeps Pd's state in one slot (`FilterKind::PdTabOsc`, [`TABOSC_WORDS`] words, zeroed at init, then
 // `x_conv`): the tick start recomputes `dphase` from `x_phase` and the tick end renormalises `x_phase`, so every
-// sample follows Pd's arithmetic bit for bit.
+// sample follows Pd's arithmetic bit for bit. In a tick-run loop (`abi::emit_block_loop`; a root-canvas object of a
+// fixed-length table) the run's start and end do that work ([`tabosc_run_start`], [`tabosc_run_end`]) and keep the
+// tick index at the run's place in the tick, so a sample only steps `dphase`; every other loop tests the tick index
+// in each sample.
 
 /// Cycle 148: the words of a `FilterKind::PdTabOsc` slot: 0-1 Pd's `x_phase` (f64), 2-3 the running `dphase` (f64),
 /// 4 the sample's index in Pd's 64-sample tick (i32), 5 `x_conv` (f32, `1.0f / sr`, set at init). Under
@@ -3298,6 +3301,10 @@ fn bits_f64<'ctx>(
 /// reads the constant global. A table Pd does not accept ([`tabosc_npoints`]) outputs zeros. `len`: the current
 /// length of a table `array size` resizes at run time ([`mtab_len`]; `pdlang_control::control::pd_resize_lens` checked
 /// every length it can take is one Pd accepts), `None` for `t.data`'s.
+///
+/// `run`: the sample is one of a tick run (`abi::emit_block_loop`, `eval::PD_TABOSC_RUN_KEY`; a fixed length only,
+/// `len` is `None`): it steps the running `dphase` alone, and the run's start and end do the tick's
+/// ([`tabosc_run_start`], [`tabosc_run_end`]). Else the sample tests its place in the tick itself.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::lower) fn tabosc_sample<'ctx>(
     module: &Module<'ctx>,
@@ -3309,14 +3316,19 @@ pub(in crate::lower) fn tabosc_sample<'ctx>(
     freq: FloatValue<'ctx>,
     buf: Option<PointerValue<'ctx>>,
     len: Option<IntValue<'ctx>>,
+    run: bool,
 ) -> FloatValue<'ctx> {
     use crate::lower::rt::{load_f64, store_f64};
     use inkwell::IntPredicate as I;
     let Some(np) = tabosc_npoints(t.data.len()) else {
         return f32t.const_zero();
     };
+    assert!(
+        !run || len.is_none(),
+        "a tick-run tabosc4~ has a fixed length"
+    );
     if crate::lower::delay::single_precision() {
-        return tabosc_sample_single(module, builder, f32t, i32t, t, st, freq, buf, len, np);
+        return tabosc_sample_single(module, builder, f32t, i32t, t, st, freq, buf, len, np, run);
     }
     let llctx = module.get_context();
     let f64t = llctx.f64_type();
@@ -3355,24 +3367,29 @@ pub(in crate::lower) fn tabosc_sample<'ctx>(
     let dphp = word(TABOSC_DPH, "to_dphp");
     let tickp = word(TABOSC_TICK, "to_tickp");
     let convp = word(TABOSC_CONV, "to_convp");
-    let tick = builder
-        .build_load(i32t, tickp, "to_tick")
-        .unwrap()
-        .into_int_value();
-    let xph = load_f64(builder, xphp, "to_xph");
     let dph_run = load_f64(builder, dphp, "to_dphr");
-    // The tick start: `dphase = fnpoints * x_phase + UNITBIT32` (mulsd, addsd).
-    let d0 = builder.build_float_mul(xph, fnp_d, "to_d0m").unwrap();
-    let d0 = builder
-        .build_float_add(d0, f64t.const_float(UNITBIT32), "to_d0")
-        .unwrap();
-    let start = builder
-        .build_int_compare(I::EQ, tick, i32t.const_zero(), "to_start")
-        .unwrap();
-    let dph = builder
-        .build_select(start, d0, dph_run, "to_dph")
-        .unwrap()
-        .into_float_value();
+    // The tick start: `dphase = fnpoints * x_phase + UNITBIT32` (mulsd, addsd); a tick run's start did it.
+    let tick_xph = (!run).then(|| {
+        let tick = builder
+            .build_load(i32t, tickp, "to_tick")
+            .unwrap()
+            .into_int_value();
+        let xph = load_f64(builder, xphp, "to_xph");
+        (tick, xph)
+    });
+    let dph = match tick_xph {
+        None => dph_run,
+        Some((tick, xph)) => {
+            let d0 = tabosc_d0(builder, f64t, xph, fnp_d);
+            let start = builder
+                .build_int_compare(I::EQ, tick, i32t.const_zero(), "to_start")
+                .unwrap();
+            builder
+                .build_select(start, d0, dph_run, "to_dph")
+                .unwrap()
+                .into_float_value()
+        }
+    };
     // The index and the fraction from the bits of `dphase`.
     let bits = f64_bits(builder, i64t, dph, "to_bits");
     let hi = builder
@@ -3437,6 +3454,10 @@ pub(in crate::lower) fn tabosc_sample<'ctx>(
     );
     let o = fadd(fmul(o, fracd, "to_o2"), ext(b, "to_bd"), "to_o3");
     let out = builder.build_float_trunc(o, f32t, "to_out").unwrap();
+    store_f64(builder, dphp, dph1);
+    let Some((tick, xph)) = tick_xph else {
+        return out;
+    };
     // The tick end: renormalise `x_phase` (Pd's tabfudge), then the next sample starts a new tick.
     let tick1 = builder
         .build_int_add(tick, i32t.const_int(1, false), "to_tick1")
@@ -3444,14 +3465,8 @@ pub(in crate::lower) fn tabosc_sample<'ctx>(
     let end = builder
         .build_int_compare(I::EQ, tick1, i32t.const_int(64, false), "to_end")
         .unwrap();
-    let uf = UNITBIT32 * fnp;
     let (ufv, ufm1, ufhi, finv) = match len {
-        None => (
-            f64t.const_float(uf),
-            f64t.const_float((fnp - 1.0) * UNITBIT32),
-            i64t.const_int(uf.to_bits() & 0xffff_ffff_0000_0000, false),
-            ext(f32t.const_float((1.0 / fnp) as f32 as f64), "to_finv"),
-        ),
+        None => tabosc_renorm_consts(f64t, i64t, np),
         Some(_) => {
             let ufv = fmul(f64t.const_float(UNITBIT32), fnp_d, "to_uf");
             let ufhi = builder
@@ -3473,7 +3488,72 @@ pub(in crate::lower) fn tabosc_sample<'ctx>(
             )
         }
     };
-    let y = fadd(ufm1, dph1, "to_y");
+    let xn = tabosc_renorm(builder, f64t, i64t, dph1, (ufv, ufm1, ufhi, finv));
+    let xph1 = builder
+        .build_select(end, xn, xph, "to_xph1")
+        .unwrap()
+        .into_float_value();
+    store_f64(builder, xphp, xph1);
+    let tick2 = builder
+        .build_select(end, i32t.const_zero(), tick1, "to_tick2")
+        .unwrap()
+        .into_int_value();
+    builder.build_store(tickp, tick2).unwrap();
+    out
+}
+
+/// Pd's tick start in double: `dphase = fnpoints * x_phase + UNITBIT32` (mulsd, addsd).
+fn tabosc_d0<'ctx>(
+    builder: &Builder<'ctx>,
+    f64t: inkwell::types::FloatType<'ctx>,
+    xph: FloatValue<'ctx>,
+    fnp_d: FloatValue<'ctx>,
+) -> FloatValue<'ctx> {
+    let d0 = builder.build_float_mul(xph, fnp_d, "to_d0m").unwrap();
+    builder
+        .build_float_add(d0, f64t.const_float(UNITBIT32), "to_d0")
+        .unwrap()
+}
+
+/// The constants of Pd's tick-end renormalisation for a table of `np` accepted points: `UNITBIT32 * fnpoints`,
+/// `(fnpoints - 1) * UNITBIT32`, the high word of the first and `x_finvnpoints` (`(t_float)(1. / npoints)`, widened).
+fn tabosc_renorm_consts<'ctx>(
+    f64t: inkwell::types::FloatType<'ctx>,
+    i64t: inkwell::types::IntType<'ctx>,
+    np: u32,
+) -> (
+    FloatValue<'ctx>,
+    FloatValue<'ctx>,
+    IntValue<'ctx>,
+    FloatValue<'ctx>,
+) {
+    let fnp = np as f64;
+    let uf = UNITBIT32 * fnp;
+    (
+        f64t.const_float(uf),
+        f64t.const_float((fnp - 1.0) * UNITBIT32),
+        i64t.const_int(uf.to_bits() & 0xffff_ffff_0000_0000, false),
+        f64t.const_float((1.0 / fnp) as f32 as f64),
+    )
+}
+
+/// Pd's tick end in double: `x_phase` from the tick's last `dphase` (`dph1`): `y = (fnpoints - 1) * UNITBIT32 +
+/// dphase`, its high word replaced by that of `UNITBIT32 * fnpoints`, less that, times `x_finvnpoints` (`c`:
+/// [`tabosc_renorm_consts`]' four values, or the same computed from a run-time length).
+fn tabosc_renorm<'ctx>(
+    builder: &Builder<'ctx>,
+    f64t: inkwell::types::FloatType<'ctx>,
+    i64t: inkwell::types::IntType<'ctx>,
+    dph1: FloatValue<'ctx>,
+    c: (
+        FloatValue<'ctx>,
+        FloatValue<'ctx>,
+        IntValue<'ctx>,
+        FloatValue<'ctx>,
+    ),
+) -> FloatValue<'ctx> {
+    let (ufv, ufm1, ufhi, finv) = c;
+    let y = builder.build_float_add(ufm1, dph1, "to_y").unwrap();
     let yb = builder
         .build_and(
             f64_bits(builder, i64t, y, "to_yb0"),
@@ -3482,20 +3562,109 @@ pub(in crate::lower) fn tabosc_sample<'ctx>(
         )
         .unwrap();
     let yb = builder.build_or(yb, ufhi, "to_yb").unwrap();
-    let xn = fsub(bits_f64(builder, f64t, yb, "to_yd"), ufv, "to_xn0");
-    let xn = fmul(xn, finv, "to_xn");
-    let xph1 = builder
-        .build_select(end, xn, xph, "to_xph1")
-        .unwrap()
-        .into_float_value();
-    store_f64(builder, xphp, xph1);
-    store_f64(builder, dphp, dph1);
-    let tick2 = builder
-        .build_select(end, i32t.const_zero(), tick1, "to_tick2")
-        .unwrap()
-        .into_int_value();
-    builder.build_store(tickp, tick2).unwrap();
-    out
+    let xn = builder
+        .build_float_sub(bits_f64(builder, f64t, yb, "to_yd"), ufv, "to_xn0")
+        .unwrap();
+    builder.build_float_mul(xn, finv, "to_xn").unwrap()
+}
+
+/// The start of a tick run (`abi::emit_block_loop`) for a pd-mode `tabosc4~` of `np` accepted points, a fixed
+/// length, whose slot is at `st`: when the run starts a tick (`at0`, its place in the tick is 0) the running
+/// `dphase` is Pd's tick start from `x_phase` ([`tabosc_sample`]'s, after the queue's phase: [`tabosc_apply`] runs
+/// first), else it keeps the slot's. The run's samples then step it alone.
+pub(in crate::lower) fn tabosc_run_start<'ctx>(
+    builder: &Builder<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    st: PointerValue<'ctx>,
+    np: u32,
+    at0: IntValue<'ctx>,
+) {
+    use crate::lower::rt::{load_f64, store_f64};
+    let llctx = i32t.get_context();
+    let word =
+        |w: usize, nm: &str| tabw_word(builder, i32t, st, i32t.const_int(w as u64, false), nm);
+    let xphp = word(TABOSC_XPH, "tos_xphp");
+    let dphp = word(TABOSC_DPH, "tos_dphp");
+    if crate::lower::delay::single_precision() {
+        let f32t = llctx.f32_type();
+        let ld = |p: PointerValue<'ctx>, nm: &str| {
+            builder.build_load(f32t, p, nm).unwrap().into_float_value()
+        };
+        let xph = ld(xphp, "tos_xph");
+        let dph_run = ld(dphp, "tos_dphr");
+        let d0 = builder
+            .build_float_mul(f32t.const_float(np as f64), xph, "to_d0")
+            .unwrap();
+        let dph = builder.build_select(at0, d0, dph_run, "tos_dph").unwrap();
+        builder.build_store(dphp, dph).unwrap();
+    } else {
+        let f64t = llctx.f64_type();
+        let xph = load_f64(builder, xphp, "tos_xph");
+        let dph_run = load_f64(builder, dphp, "tos_dphr");
+        let d0 = tabosc_d0(builder, f64t, xph, f64t.const_float(np as f64));
+        let dph = builder
+            .build_select(at0, d0, dph_run, "tos_dph")
+            .unwrap()
+            .into_float_value();
+        store_f64(builder, dphp, dph);
+    }
+}
+
+/// The end of a tick run that ends a tick (`abi::emit_tick_run_end`) for the `tabosc4~` of [`tabosc_run_start`]:
+/// `x_phase` renormalised from the tick's last `dphase`, as the per-sample kernel does after a tick's last sample.
+/// (The run's end also stores the slot's place in the tick, the caller's.)
+pub(in crate::lower) fn tabosc_run_end<'ctx>(
+    builder: &Builder<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    st: PointerValue<'ctx>,
+    np: u32,
+) {
+    use crate::lower::rt::{load_f64, store_f64};
+    let llctx = i32t.get_context();
+    let f32t = llctx.f32_type();
+    let word =
+        |w: usize, nm: &str| tabw_word(builder, i32t, st, i32t.const_int(w as u64, false), nm);
+    let xphp = word(TABOSC_XPH, "toe_xphp");
+    let dphp = word(TABOSC_DPH, "toe_dphp");
+    if crate::lower::delay::single_precision() {
+        let dph1 = builder
+            .build_load(f32t, dphp, "toe_dph")
+            .unwrap()
+            .into_float_value();
+        let mask = i32t.const_int(np as u64 - 1, false);
+        let xn = tabosc_renorm_single(builder, f32t, i32t, dph1, f32t.const_float(np as f64), mask);
+        builder.build_store(xphp, xn).unwrap();
+    } else {
+        let f64t = llctx.f64_type();
+        let i64t = llctx.i64_type();
+        let dph1 = load_f64(builder, dphp, "toe_dph");
+        let c = tabosc_renorm_consts(f64t, i64t, np);
+        let xn = tabosc_renorm(builder, f64t, i64t, dph1, c);
+        store_f64(builder, xphp, xn);
+    }
+}
+
+/// [`tabosc_renorm`] under `-fprecision=single`: `x_phase` is `dphase` (`dph1`) less its whole turns of `fnp` points
+/// (`mask` = `fnp - 1`), times `1.0f / fnp`.
+fn tabosc_renorm_single<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    dph1: FloatValue<'ctx>,
+    fnp: FloatValue<'ctx>,
+    mask: IntValue<'ctx>,
+) -> FloatValue<'ctx> {
+    let (jp, _) = floor_split(builder, f32t, i32t, dph1, "to_jp");
+    let jm = builder.build_and(jp, mask, "to_jm").unwrap();
+    let turns = builder.build_int_sub(jp, jm, "to_turns").unwrap();
+    let turnsf = builder
+        .build_signed_int_to_float(turns, f32t, "to_turnsf")
+        .unwrap();
+    let finv = builder
+        .build_float_div(f32t.const_float(1.0), fnp, "to_finv")
+        .unwrap();
+    let xn = builder.build_float_sub(dph1, turnsf, "to_xn0").unwrap();
+    builder.build_float_mul(xn, finv, "to_xn").unwrap()
 }
 
 /// `floor(x)` as an i32 and `x - (float) floor(x)`, in float: the truncation stepped down by one where it lies above
@@ -3549,6 +3718,7 @@ fn tabosc_sample_single<'ctx>(
     buf: Option<PointerValue<'ctx>>,
     len: Option<IntValue<'ctx>>,
     np: u32,
+    run: bool,
 ) -> FloatValue<'ctx> {
     use inkwell::IntPredicate as I;
     let g = buf.unwrap_or_else(|| table_global(module, f32t, t));
@@ -3580,21 +3750,28 @@ fn tabosc_sample_single<'ctx>(
     let dphp = word(TABOSC_DPH, "to_dphp");
     let tickp = word(TABOSC_TICK, "to_tickp");
     let convp = word(TABOSC_CONV, "to_convp");
-    let tick = builder
-        .build_load(i32t, tickp, "to_tick")
-        .unwrap()
-        .into_int_value();
-    let xph = ld(xphp, "to_xph");
     let dph_run = ld(dphp, "to_dphr");
-    // The tick start: `dphase = fnpoints * x_phase`.
-    let d0 = builder.build_float_mul(fnp, xph, "to_d0").unwrap();
-    let start = builder
-        .build_int_compare(I::EQ, tick, i32t.const_zero(), "to_start")
-        .unwrap();
-    let dph = builder
-        .build_select(start, d0, dph_run, "to_dph")
-        .unwrap()
-        .into_float_value();
+    // The tick start: `dphase = fnpoints * x_phase`; a tick run's start did it ([`tabosc_run_start`]).
+    let tick_xph = (!run).then(|| {
+        let tick = builder
+            .build_load(i32t, tickp, "to_tick")
+            .unwrap()
+            .into_int_value();
+        (tick, ld(xphp, "to_xph"))
+    });
+    let dph = match tick_xph {
+        None => dph_run,
+        Some((tick, xph)) => {
+            let d0 = builder.build_float_mul(fnp, xph, "to_d0").unwrap();
+            let start = builder
+                .build_int_compare(I::EQ, tick, i32t.const_zero(), "to_start")
+                .unwrap();
+            builder
+                .build_select(start, d0, dph_run, "to_dph")
+                .unwrap()
+                .into_float_value()
+        }
+    };
     let (ip, frac) = floor_split(builder, f32t, i32t, dph, "to_ip");
     let idx = builder.build_and(ip, mask, "to_idx").unwrap();
     // `dphase += *in * conv` (conv = fnpoints * x_conv).
@@ -3629,6 +3806,10 @@ fn tabosc_sample_single<'ctx>(
     );
     let o = fadd(fmul(t3, k, "to_t3k"), cmb, "to_o1");
     let out = fadd(fmul(o, frac, "to_o2"), b, "to_out");
+    builder.build_store(dphp, dph1).unwrap();
+    let Some((tick, xph)) = tick_xph else {
+        return out;
+    };
     // The tick end: `x_phase` from `dphase` less its whole turns.
     let tick1 = builder
         .build_int_add(tick, i32t.const_int(1, false), "to_tick1")
@@ -3636,22 +3817,12 @@ fn tabosc_sample_single<'ctx>(
     let end = builder
         .build_int_compare(I::EQ, tick1, i32t.const_int(64, false), "to_end")
         .unwrap();
-    let (jp, _) = floor_split(builder, f32t, i32t, dph1, "to_jp");
-    let jm = builder.build_and(jp, mask, "to_jm").unwrap();
-    let turns = builder.build_int_sub(jp, jm, "to_turns").unwrap();
-    let turnsf = builder
-        .build_signed_int_to_float(turns, f32t, "to_turnsf")
-        .unwrap();
-    let finv = builder
-        .build_float_div(f32t.const_float(1.0), fnp, "to_finv")
-        .unwrap();
-    let xn = fmul(fsub(dph1, turnsf, "to_xn0"), finv, "to_xn");
+    let xn = tabosc_renorm_single(builder, f32t, i32t, dph1, fnp, mask);
     let xph1 = builder
         .build_select(end, xn, xph, "to_xph1")
         .unwrap()
         .into_float_value();
     builder.build_store(xphp, xph1).unwrap();
-    builder.build_store(dphp, dph1).unwrap();
     let tick2 = builder
         .build_select(end, i32t.const_zero(), tick1, "to_tick2")
         .unwrap()
