@@ -671,8 +671,9 @@ the binary64 transforms in pdlang mode as before. Unlike the transforms, `framp~
   (zeros after it) inf / inf, `p284j` a table of 100 points at `block~ 256` inf / inf, `p284k` no argument inf / inf, `p284l` a
   region and a plain canvas reading one table inf / inf, `p284m` `clip~ -0.5` at `block~ 512 2` inf / inf. The `framp~` rows sit
   below inf by the amplitude outlet's `sqrt` (libpd.a's vectorised `rsqrtps`, as in `p244`) and are equal in the two modes.
-- **Refused by name** (unit tests per pd mode in `unit/region_tests.rs`): a `tabreceive~` over a table a `tabsend~`, a `tabwrite~` or a
-  control `tabwrite` / `array set` writes (the region's own refusals, BT5b2), a pd-mode `clip~` with its lower bound above the
+- **Refused by name** (unit tests per pd mode in `unit/region_tests.rs`): a `tabreceive~` over a table a `tabsend~` or a `tabwrite~`
+  writes (the region's own refusals, BT5b2; over a table a control `tabwrite` / `array set` writes it is built, BT5b18), a pd-mode
+  `clip~` with its lower bound above the
   upper one, a float or message into a region's `clip~` (the existing rule and text), and the classes of BT5b2 (`tabsend~`,
   `tabwrite~`, `expr~`, `tabread4~`) by the `block~` refusal, as before.
 
@@ -1420,17 +1421,39 @@ window's saved data and a rebuild chain (`bng -> samplerate~ -> / 1024 -> osc~ -
   and `blockunit-pd` PASS (0 rows moved); release irdiffs vs the base: hvcc `differing=0`, libpd and pdlang `--sel
   'block~'` `differing-outside-new=0`, `lifted=0` (no irdiff row holds these shapes).
 - **Stays refused.** A live `osc~` / `phasor~` at an overlap above 1 and a live float into one at overlap 1 (a chain a
-  receive can feed is not dropped); the blur's frame loop itself: a `tabreceive~` of a table a control `tabwrite`
-  writes (`PD_MTAB_UNBUILT_READERS`; the control `tabwrite` in a signal sub-patch is built as at the root,
-  docs/DESIGN-control-runtime.md section 50 point 8). The monoblur-like rows with that loop
-  are not in `overlap.mk`.
-- **The next blocker** (`blockers.py --queue`, both pd modes alike): the `abs_monoblur4096` `block~` row is gone; `qtfm1`'s
-  first row is `vline~` (object 17, `qtfm1.pd:297`, "a message into this signal object ... is not lowered in a patch the
-  run-time queue lowers"), four `vline~` rows in `pd randomloopfm` up to `--max 6`. The abstraction alone (a scratch
-  wrapper `osc~ -> [abs_monoblur4096] -> dac~`) now stops at its frame loop's `tabwrite` (object 17,
-  `abs_monoblur4096.pd:19`), and the queue route (`dev queue-diag --all`) refuses that `tabwrite` (node 124780561) after
-  the `vline~` rows, with a `bang~ -> t` signal-to-control coupling there: the run-time table write in a signal sub-patch is
-  the canvas's next step.
+  receive can feed is not dropped); the blur's frame loop itself (BT5b18 builds its `tabreceive~`; its `tabread` of the
+  `tabsend~` table stays refused). The monoblur-like rows with that loop are not in `overlap.mk`.
+
+*BT5b18 (a `tabreceive~` over a table a control `tabwrite` / `array set` writes, at the root and in a region).* Lifted in
+libpd and pdlang mode; hvcc mode unchanged (`unsupported object class 'tabreceive~'` at the root, the signal sub-patch order
+text in a sub-patch).
+- **Pd's rule** (`src/d_array.c` at f009fd8d, `tabreceive_perform`): at each run of its canvas the receiver copies the first
+  `min(points, N)` of the table's CURRENT points and writes zeros after them, `N` the canvas's block length; a control write
+  (`tabwrite_float`, `array_set_list`) runs at message time, between DSP ticks, so it changes what the next run copies.
+- **What is built.** The control layer (`pd_mtab_init`, `PD_MTAB_UNBUILT_READERS`, prims.rs) no longer refuses the receiver;
+  `pd_tabrecv` (eval/tabsig.rs) returns the table's load-time points for a table of the queue plan's `mtabs`, and
+  `tabrecv_sample` reads the table's queue cells (`mtab_buf`: the run of cells, or the table's own block from 1 KB) at the
+  sample's place in the block, the region's loop index in a reblocked canvas (64 at the root). The cells change only between
+  ticks, so a region's run (one point in time) copies the table as that tick holds it. A second writer (`tabwrite~`,
+  `tabsend~`, `soundfiler`) of such a table keeps its refusal, as does a resize (`array size`) and an `array set` no queue
+  schedules.
+- **Measured.** `tests/cases/tabrecv.mk` (`make -C tests validate check`, both pd modes, `exact` + `trace` each): the root over
+  64, 40 and 200 points and an `array set` writer; `block~ 256 4 1` over 256, 100 and 600 points with the writer at the root,
+  the writer and an `array set` inside the canvas, and a `bang~ -> until` writer there (the blur's shape, small);
+  `block~ 1024 2 1` over 1024 points. Unit tests: `eval/tabrecv_ctl_tests.rs` (the JIT against the queue's reference machine,
+  both pd modes; the shapes still refused; hvcc mode).
+- **The next blocker** (both pd modes alike). `qtfm1`'s census (`blockers.py --queue`) has no `tabreceive~` row: its one row
+  is the root's `@hv __pd_random`. `abs_monoblur4096` alone (a scratch wrapper `osc~ -> *~ 0.5 -> [abs_monoblur4096] -> dac~`)
+  stops at its frame loop's control `tabread $0-spect` (object 14, `abs_monoblur4096.pd:16`): "`tabread` over table `N-spect`:
+  `tabsend~` (object 9) may write it (a second writer ...)". The table a `tabsend~` writes is no queue cell run: the
+  lowering feeds each `tabreceive~` from the sender's input or a ring (BT5b2) and stores no table, so a control reader has
+  nothing to read. Lifting it needs the sender's last stored window kept as cells the queue reads at message time (Pd's
+  `tabsend~` stores `min(N, points)` points at each run of its canvas): a new cell kind in the queue plan (`plan.rs`,
+  `build_queue.rs`, `qsim.rs`, `queue.rs`, `lower/queue_gen.rs`) whose values a signal object writes and the control
+  reference machine cannot model, a design step. After it (`blockers.py` on the wrapper, the `tabread` turned into a
+  comment): the two inlet messages `[; $1-spect const 0(` and `[; $1-spectsum const 0(` (a message addressing the
+  `tabsend~` table and the control-written one; docs/DESIGN-control-runtime.md section 50 point 6), then the wrapper
+  compiles (the `pd tables` rebuild chain is dropped, BT5b17).
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the

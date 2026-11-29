@@ -2820,9 +2820,10 @@ refusals):
    table emits its length (a constant: the size never changes, a resize is refused).
 6. **Refused**, control layer first, each text naming the box (cycle 159: `array sum` / `get` / `max` / `min` over a
    written table are built, section 51; cycle 160: `tabread~` / `tabread4~`, section 52; cycle 161: `tabosc4~` /
-   `tabplay~`, section 53); `tabreceive~` / `tabwrite~` / `tabsend~` / `soundfiler` / control `tabread4` over a written
-   table
-   (`PD_MTAB_UNBUILT_READERS`; `tabreceive~` / `tabsend~` / `tabread4` are refused by the class check first); a float
+   `tabplay~`, section 53; `tabreceive~`, below); a second writer `tabwrite~` / `tabsend~` / `soundfiler` of a written
+   table (`PD_MTAB_UNBUILT_READERS`; the control writer's own check in `pd_array_data` names it first: "`tabwrite~`
+   (node N) may write it (a second writer, ..."), and a control `tabread` / `tabread4` over a table a `tabsend~` /
+   `tabwrite~` writes (the same text: those tables are no queue cells); a float
    into `array size` (a resize); a `set` naming another table into `tabwrite` /
    `tabread` (`PD_TAB_SET_REFUSAL`; cycle 167: a constant `set` from a message box wired to the box's inlet 0 is
    built, section 57, and `PD_TAB_SET_REFUSAL` is left for one relayed any other way) and a connection into an `array`
@@ -2839,16 +2840,23 @@ refusals):
    between DSP ticks, wherever its box sits (`tabwrite_float` and `array_set_list` write the garray's points with no
    DSP-sort dependence), so a signal reader in any canvas sees the points the queue cells hold. A writer or reader in
    a `block~` / `switch~` canvas keeps its region's checks (a `tabread~` there under a `block~ 1024` is refused by
-   the reblocking rule, docs/DESIGN-block-unit.md), and a reader `PD_MTAB_UNBUILT_READERS` lists keeps its own
-   refusal in any canvas. Rows: `tests/cases/nestwrite.mk` (`pnw_*`: a metro writer in a control-only sub-patch
+   the reblocking rule, docs/DESIGN-block-unit.md), and a second writer `PD_MTAB_UNBUILT_READERS` lists keeps its own
+   refusal in any canvas. A `tabreceive~` over a written table is built at the root and in a reblocked canvas
+   (`block~ N O`, the writer outside it or inside, a `bang~ -> until` writer there): Pd's `tabreceive_perform` copies
+   the first `min(points, N)` of the table's current points at each run of its canvas, and the lowering reads the
+   queue cells at the sample's place in the block (`pd_tabrecv`, `tabrecv_sample` over `mtab_buf`, eval/tabsig.rs),
+   which change only between DSP ticks, zeros past the table's end; a table shorter or longer than the block, an
+   `array set` writer. Rows `tests/cases/tabrecv.mk` (`ptr_*`, `exact` + `trace`, both pd modes); unit tests
+   `lower/eval/tabrecv_ctl_tests.rs`. (A host message pdlang mode delivers inside a tick reaches the cells there, as
+   for `tabread~`.) Rows: `tests/cases/nestwrite.mk` (`pnw_*`: a metro writer in a control-only sub-patch
    beside a signal sub-patch read there and by a root `tabread~`; a writer and its reader in an abstraction
    instanced twice over `$0` tables; a loadbang `until` fill in a signal abstraction read by `tabread4~` and
    `tabread~`; an `array set` in a signal sub-patch read by `tabread~`; a writer in a signal sub-patch read at the
    root), each `exact` + `trace` in both pd modes; unit tests `control/nestwrite_tests.rs`. The FFT corpus's qtfm1
    (brinkmann): its `abs_table1` and `abs_tanhdist1` writers are built (each in a wrapper vs libpd: inf dB, traces
-   line-exact, both pd modes); its next table blocker is `abs_monoblur4096`'s `tabreceive~` over `$0-spectsum`,
-   which the abstraction's own `tabwrite` writes (`PD_MTAB_UNBUILT_READERS`), then the queue coupling of its
-   `bang~ -> t` (a signal -> control edge in its `block~ 4096 4 1` canvas).
+   line-exact, both pd modes); `abs_monoblur4096`'s `tabreceive~` over `$0-spectsum` (which its own `bang~ ->
+   until` loop `tabwrite` writes) is built, and its next table blocker is the control `tabread $0-spect` of that loop
+   over the table its `tabsend~` writes (docs/DESIGN-block-unit.md names it and the ones after it).
 
 Evidence: `35ea9b65:harness/evidence/mtab-cycle158/RESULTS.md` (the p158 probes vs libpd, rows of `tests/cases/vanobj.mk`, its
 mutant, the unit tests `crates/pdlang-control/src/control/mtab_cycle158_tests.rs`, the tests that fail on f91522b6).

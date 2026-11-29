@@ -119,7 +119,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabwrite~` | table write (message-driven, one writer per table) | subset | inf | inf |
 | `tabosc4~` | wavetable oscillator (hvcc: linear over n - 2 segments; Pd: a table of 2^k + 3 points) | subset | inf | inf |
 | `tabplay~` | table playback (message-driven, readers first in Pd's DSP order; Pd's class in hvcc mode too) | subset | pd only | pd only |
-| `tabreceive~` | table copy (first 64 points a tick, N in a `block~ N` canvas; read-only or one `tabsend~` / `tabwrite~` writes) | subset | pd only | pd only |
+| `tabreceive~` | table copy (first 64 points a tick, N in `block~ N`; read-only, one `tabsend~` / `tabwrite~`, control writes) | subset | pd only | pd only |
 | `tabsend~` | table write (the first 64 samples a tick, N in a `block~ N` canvas, over a table only `tabreceive~` reads) | subset | pd only | pd only |
 | `switch~` | canvas DSP on / off (no reblocking) | subset | pd only | pd only |
 | `expr~` | signal expression | subset | trace | trace |
@@ -514,11 +514,12 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabreceive~` over a read-only table in a signal sub-patch of a patch with no `tabsend~`: the first min(points, 64) each tick | PASS |
 | `tabreceive~` over a table one message-driven `tabwrite~` writes after it in Pd's DSP order (root or sub-patch): the table as at the tick's start | PASS |
 | `tabreceive~` in a `block~ N` canvas or a plain sub-patch over a `tabwrite~`-written table: the first min(points, N) as at the tick's start | PASS |
+| `tabreceive~` over a table a control `tabwrite` / `array set` writes, at the root or in a `block~ N O` canvas: min(points, N) current points | PASS |
 | `tabreceive~` and its readers over a table `loadbang -> [const V( -> [s NAME]` fills at load: every point V from the first tick | PASS |
 | An `#X array` only load-time `resize N` sends (`s NAME`) reach (libpd / pdlang): N points from the first tick, the first saved ones kept | PASS |
 | `tabwrite~` in a patch with a block unit (a `block~ N` canvas, FFT): staged per tick, committed after the units; readers run first | PASS |
 | `tabreceive~` (libpd / pdlang): a second writer or a run-time resize, two names, no such table, a message into it, a `tabwrite~` sorted first | refused |
-| `tabreceive~` in a `block~ N` canvas over a table a `tabsend~` outside its region or a control `tabwrite` writes, or a table shorter than N | refused |
+| `tabreceive~` in a `block~ N` canvas over a table a `tabsend~` outside its region writes, or a `tabwrite~`-written table shorter than N | refused |
 | `tabsend~` as Pd's d_array.c: first min(n, points) samples a tick, 0 for `PD_BIGORSMALL`; a `tabreceive~` sees this tick's or the last by DSP order | PASS |
 | `tabsend~` and `tabreceive~` of one `block~ N` canvas: min(N, points) a window, the receiver sees this window's or the last by the canvas's sort | PASS |
 | `tabsend~` / `tabreceive~` in plain sub-patches of a `block~ N` canvas, beside a transform: members of its region, in Pd's DSP order | PASS |
@@ -569,7 +570,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A constant `set` into a control `tabread` `tabread4` `tabwrite` (libpd / pdlang): a current-table cell, each float dispatched | PASS |
 | A constant `symbol` into an `array` box's name inlet (libpd / pdlang): a current-table cell, each message into inlet 0 dispatched | PASS |
 | An `array` re-target in libpd / pdlang mode: from a non-message box, a non-`symbol`, no table, a resized table, a `-s` struct box | refused |
-| A run-time-written table (libpd / pdlang): `tabreceive~` / `tabsend~` over it, a relayed `set`, a signal object over a resize, a signal sub-patch | refused |
+| A run-time-written table (libpd / pdlang): a `tabsend~` / `tabwrite~` over it, a relayed `set`, a signal object over a resize, a signal sub-patch | refused |
 | A run-time symbol (libpd / pdlang): an id into a static table, held by `symbol`, compared by `sel`, printed, through `t b` `t f` `spigot` `s` | PASS |
 | A run-time symbol (libpd / pdlang) through `t s` `t a`, `pack s`, a `$1` message box, `route` (also a run-time selector) | PASS |
 | `$1` of a constant `symbol x`, `route` on a symbol message, a one-argument `sel`'s right inlet (libpd / pdlang), as Pd's | PASS |

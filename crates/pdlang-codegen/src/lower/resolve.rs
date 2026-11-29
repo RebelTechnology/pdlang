@@ -1921,9 +1921,10 @@ fn resolve_table(
                 }),
             ))
         }
-        // libpd / pdlang mode's `tabreceive~` over a read-only patch table (eval/tabsig.rs `pd_tabrecv`): the table's
-        // first 64 points (a reblocked canvas's `N`) by the sample's index in Pd's block; with no argument Pd's empty
-        // array name outputs zeros.
+        // libpd / pdlang mode's `tabreceive~` over a read-only patch table or one a control object writes at run time
+        // (eval/tabsig.rs `pd_tabrecv`; the latter read from its queue cells, `mtab_buf`): the table's first 64 points
+        // (a reblocked canvas's `N`) by the sample's index in Pd's block; with no argument Pd's empty array name
+        // outputs zeros.
         "tabreceive~" => {
             let mtabs: &[(String, u32, u32)] = srp
                 .ctl
