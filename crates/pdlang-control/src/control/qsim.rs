@@ -1113,7 +1113,8 @@ impl<'a> QSim<'a> {
                 let p = m.procs.len() as u32;
                 m.procs.push(QProc::default());
                 m.busy.push(true);
-                m.keys.insert(key, p);
+                m.keys.insert(key.clone(), p);
+                let loads0 = self.host_loads.len();
                 let pmsg: Vec<QAtom> = msg
                     .iter()
                     .map(|a| match a {
@@ -1144,6 +1145,12 @@ impl<'a> QSim<'a> {
                     body,
                 };
                 m.busy[p as usize] = false;
+                // A body that reached a host-loaded `soundfiler` made that box's next read (`pd_host_load_q`): the
+                // next equal send makes the read after it, so it gets a body of its own (one proc per call, as the
+                // flat pass generates it), never this one.
+                if self.host_loads.len() != loads0 {
+                    m.keys.remove(&key);
+                }
                 p
             }
         };

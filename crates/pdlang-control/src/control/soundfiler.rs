@@ -37,6 +37,10 @@ mod sfhost_range_tests;
 #[path = "sfhost_sigsub_tests.rs"]
 mod sfhost_sigsub_tests;
 
+#[cfg(test)]
+#[path = "sfhost_semi_tests.rs"]
+mod sfhost_semi_tests;
+
 /// The class an embedded `soundfiler` becomes (a name no patch can create: Pd's class names never start with `__`
 /// in a box this compile reads, and the lowering's own synthetic classes use the same prefix).
 pub const SF_EMBEDDED: &str = "__soundfiler_embedded";
