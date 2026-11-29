@@ -2006,7 +2006,12 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             );
                             let ov = b.build_load(i32t, ovp, "vl.ov").unwrap().into_int_value();
                             let first = b
-                                .build_int_compare(IntPredicate::EQ, ov, i32t.const_zero(), "vl.first")
+                                .build_int_compare(
+                                    IntPredicate::EQ,
+                                    ov,
+                                    i32t.const_zero(),
+                                    "vl.first",
+                                )
                                 .unwrap();
                             let post = b.build_and(dropped, first, "vl.post").unwrap();
                             let func = b.get_insert_block().unwrap().get_parent().unwrap();
@@ -2015,10 +2020,11 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             b.build_conditional_branch(post, bpost, bcont).unwrap();
                             b.position_at_end(bpost);
                             b.build_store(ovp, i32t.const_int(1, false)).unwrap();
-                            let consts: Vec<pdlang_control::control::MAtom> = vl::VLINE_OVERFLOW_TEXT
-                                .iter()
-                                .map(|s| pdlang_control::control::MAtom::Sym(s.to_string()))
-                                .collect();
+                            let consts: Vec<pdlang_control::control::MAtom> =
+                                vl::VLINE_OVERFLOW_TEXT
+                                    .iter()
+                                    .map(|s| pdlang_control::control::MAtom::Sym(s.to_string()))
+                                    .collect();
                             let pts = self.print_ts();
                             let (pf, lab, arr, n) =
                                 print_call_args(self.module, vl::VLINE_OVERFLOW_LABEL, &consts);

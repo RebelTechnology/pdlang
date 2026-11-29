@@ -7,25 +7,36 @@ use inkwell::module::{Linkage, Module};
 use inkwell::values::{BasicValue, FloatValue, FunctionValue, IntValue, PointerValue};
 use inkwell::{AddressSpace, FloatPredicate as FP, IntPredicate as IP};
 use pdlang_control::control::vline::{
-    VL_CNT, VL_HEAD, VL_IN1, VL_IN2, VL_INC, VL_NEVER, VL_SEGS, VL_SEG_WORDS, VL_TARGET, VL_TNOW, VL_TTIME,
-    VL_VALUE, VS_STIME, VS_TARGET, VS_TTIME,
+    VL_CNT, VL_HEAD, VL_IN1, VL_IN2, VL_INC, VL_NEVER, VL_SEGS, VL_SEG_WORDS, VL_TARGET, VL_TNOW,
+    VL_TTIME, VL_VALUE, VS_STIME, VS_TARGET, VS_TTIME,
 };
 
 /// The word `k` of the cells at `c`.
-fn wp<'ctx>(b: &Builder<'ctx>, c: PointerValue<'ctx>, k: IntValue<'ctx>, nm: &str) -> PointerValue<'ctx> {
+fn wp<'ctx>(
+    b: &Builder<'ctx>,
+    c: PointerValue<'ctx>,
+    k: IntValue<'ctx>,
+    nm: &str,
+) -> PointerValue<'ctx> {
     let i32t = c.get_type().get_context().i32_type();
     // SAFETY: every index is inside the box's `vline_words(cap)` cells (the ring index is below `cap`).
     unsafe { b.build_in_bounds_gep(i32t, c, &[k], nm) }.unwrap()
 }
 
 fn kw<'ctx>(c: PointerValue<'ctx>, k: u32) -> IntValue<'ctx> {
-    c.get_type().get_context().i32_type().const_int(k as u64, false)
+    c.get_type()
+        .get_context()
+        .i32_type()
+        .const_int(k as u64, false)
 }
 
 fn ld64<'ctx>(b: &Builder<'ctx>, p: PointerValue<'ctx>, nm: &str) -> FloatValue<'ctx> {
     let f64t = p.get_type().get_context().f64_type();
     let v = b.build_load(f64t, p, nm).unwrap();
-    v.as_instruction_value().expect("a load").set_alignment(4).unwrap();
+    v.as_instruction_value()
+        .expect("a load")
+        .set_alignment(4)
+        .unwrap();
     v.into_float_value()
 }
 
@@ -57,10 +68,17 @@ fn seg_word<'ctx>(
     let m = b
         .build_int_mul(ix, i32t.const_int(VL_SEG_WORDS as u64, false), nm)
         .unwrap();
-    b.build_int_add(m, i32t.const_int(VL_SEGS as u64, false), nm).unwrap()
+    b.build_int_add(m, i32t.const_int(VL_SEGS as u64, false), nm)
+        .unwrap()
 }
 
-fn seg_f64<'ctx>(b: &Builder<'ctx>, c: PointerValue<'ctx>, s: IntValue<'ctx>, off: u32, nm: &str) -> FloatValue<'ctx> {
+fn seg_f64<'ctx>(
+    b: &Builder<'ctx>,
+    c: PointerValue<'ctx>,
+    s: IntValue<'ctx>,
+    off: u32,
+    nm: &str,
+) -> FloatValue<'ctx> {
     let k = b.build_int_add(s, kw(c, off), nm).unwrap();
     ld64(b, wp(b, c, k, nm), nm)
 }
@@ -69,15 +87,24 @@ fn seg_f64<'ctx>(b: &Builder<'ctx>, c: PointerValue<'ctx>, s: IntValue<'ctx>, of
 fn emit_stop<'ctx>(b: &Builder<'ctx>, c: PointerValue<'ctx>) {
     let llctx = c.get_type().get_context();
     let (i32t, f32t, f64t) = (llctx.i32_type(), llctx.f32_type(), llctx.f64_type());
-    b.build_store(wp(b, c, kw(c, VL_CNT), "vl.cntp"), i32t.const_zero()).unwrap();
-    b.build_store(wp(b, c, kw(c, VL_HEAD), "vl.headp"), i32t.const_zero()).unwrap();
+    b.build_store(wp(b, c, kw(c, VL_CNT), "vl.cntp"), i32t.const_zero())
+        .unwrap();
+    b.build_store(wp(b, c, kw(c, VL_HEAD), "vl.headp"), i32t.const_zero())
+        .unwrap();
     st64(b, wp(b, c, kw(c, VL_INC), "vl.incp"), f64t.const_zero());
-    b.build_store(wp(b, c, kw(c, VL_IN1), "vl.in1p"), f32t.const_zero()).unwrap();
-    b.build_store(wp(b, c, kw(c, VL_IN2), "vl.in2p"), f32t.const_zero()).unwrap();
+    b.build_store(wp(b, c, kw(c, VL_IN1), "vl.in1p"), f32t.const_zero())
+        .unwrap();
+    b.build_store(wp(b, c, kw(c, VL_IN2), "vl.in2p"), f32t.const_zero())
+        .unwrap();
     let v = ld64(b, wp(b, c, kw(c, VL_VALUE), "vl.vp"), "vl.v");
     let t = b.build_float_trunc(v, f32t, "vl.vt").unwrap();
-    b.build_store(wp(b, c, kw(c, VL_TARGET), "vl.tgp"), t).unwrap();
-    st64(b, wp(b, c, kw(c, VL_TTIME), "vl.ttp"), f64t.const_float(VL_NEVER));
+    b.build_store(wp(b, c, kw(c, VL_TARGET), "vl.tgp"), t)
+        .unwrap();
+    st64(
+        b,
+        wp(b, c, kw(c, VL_TTIME), "vl.ttp"),
+        f64t.const_float(VL_NEVER),
+    );
 }
 
 /// `void pdlang_vline_stop(ptr cells)`.
@@ -104,7 +131,12 @@ pub(in crate::lower) fn vline_float_fn<'ctx>(module: &Module<'ctx>) -> FunctionV
         return f;
     }
     let llctx = module.get_context();
-    let (i1t, i32t, f32t, f64t) = (llctx.bool_type(), llctx.i32_type(), llctx.f32_type(), llctx.f64_type());
+    let (i1t, i32t, f32t, f64t) = (
+        llctx.bool_type(),
+        llctx.i32_type(),
+        llctx.f32_type(),
+        llctx.f64_type(),
+    );
     let ptrt = llctx.ptr_type(AddressSpace::default());
     let ty = i1t.fn_type(&[ptrt.into(), i32t.into(), f32t.into(), f64t.into()], false);
     let func = module.add_function("pdlang_vline_float", ty, Some(Linkage::Internal));
@@ -130,19 +162,38 @@ pub(in crate::lower) fn vline_float_fn<'ctx>(module: &Module<'ctx>) -> FunctionV
     b.position_at_end(entry);
     let zf = f32t.const_zero();
     let in1 = ld32f(&b, wp(&b, c, kw(c, VL_IN1), "vl.in1p"), "vl.in1");
-    let pos = b.build_float_compare(FP::OGT, in1, zf, "vl.in1pos").unwrap();
-    let inlet1 = b.build_select(pos, in1, zf, "vl.inlet1").unwrap().into_float_value();
+    let pos = b
+        .build_float_compare(FP::OGT, in1, zf, "vl.in1pos")
+        .unwrap();
+    let inlet1 = b
+        .build_select(pos, in1, zf, "vl.inlet1")
+        .unwrap()
+        .into_float_value();
     let inlet2 = ld32f(&b, wp(&b, c, kw(c, VL_IN2), "vl.in2p"), "vl.inlet2");
     let in2d = b.build_float_ext(inlet2, f64t, "vl.in2d").unwrap();
     let start = b.build_float_add(in2d, now, "vl.start").unwrap();
     // PD_BIGORSMALL(f): bit 29 equal to bit 30 -> 0.
-    let bits = b.build_bit_cast(f_in, i32t, "vl.fb").unwrap().into_int_value();
-    let sh = b.build_right_shift(bits, i32t.const_int(1, false), false, "vl.fsh").unwrap();
+    let bits = b
+        .build_bit_cast(f_in, i32t, "vl.fb")
+        .unwrap()
+        .into_int_value();
+    let sh = b
+        .build_right_shift(bits, i32t.const_int(1, false), false, "vl.fsh")
+        .unwrap();
     let x = b.build_xor(sh, bits, "vl.fx").unwrap();
-    let m = b.build_and(x, i32t.const_int(0x2000_0000, false), "vl.fm").unwrap();
-    let ok = b.build_int_compare(IP::NE, m, i32t.const_zero(), "vl.fok").unwrap();
-    let f = b.build_select(ok, f_in, zf, "vl.f").unwrap().into_float_value();
-    let neg = b.build_float_compare(FP::OLT, inlet2, zf, "vl.neg").unwrap();
+    let m = b
+        .build_and(x, i32t.const_int(0x2000_0000, false), "vl.fm")
+        .unwrap();
+    let ok = b
+        .build_int_compare(IP::NE, m, i32t.const_zero(), "vl.fok")
+        .unwrap();
+    let f = b
+        .build_select(ok, f_in, zf, "vl.f")
+        .unwrap()
+        .into_float_value();
+    let neg = b
+        .build_float_compare(FP::OLT, inlet2, zf, "vl.neg")
+        .unwrap();
     b.build_conditional_branch(neg, bneg, bins).unwrap();
 
     b.position_at_end(bneg);
@@ -155,7 +206,9 @@ pub(in crate::lower) fn vline_float_fn<'ctx>(module: &Module<'ctx>) -> FunctionV
     let head = ld32i(&b, wp(&b, c, kw(c, VL_HEAD), "vl.headp"), "vl.head");
     let cnt = ld32i(&b, wp(&b, c, kw(c, VL_CNT), "vl.cntp"), "vl.cnt");
     let pos1 = b.build_float_compare(FP::OGT, inlet1, zf, "vl.p1").unwrap();
-    let empty = b.build_int_compare(IP::EQ, cnt, i32t.const_zero(), "vl.empty").unwrap();
+    let empty = b
+        .build_int_compare(IP::EQ, cnt, i32t.const_zero(), "vl.empty")
+        .unwrap();
     b.build_conditional_branch(empty, bdone, btail).unwrap();
     // A segment k is "later" than the new one (the supplant / replace tests of d_ctl.c:352-373).
     let later = |s: IntValue<'ctx>, nm: &str| {
@@ -172,13 +225,19 @@ pub(in crate::lower) fn vline_float_fn<'ctx>(module: &Module<'ctx>) -> FunctionV
 
     // Append after the tail: an earlier start, or an equal start after an instantaneous tail for a ramp.
     b.position_at_end(btail);
-    let last = b.build_int_sub(cnt, i32t.const_int(1, false), "vl.last").unwrap();
+    let last = b
+        .build_int_sub(cnt, i32t.const_int(1, false), "vl.last")
+        .unwrap();
     let ls = seg_word(&b, cap, head, last, "vl.ls");
     let lst = seg_f64(&b, c, ls, VS_STIME, "vl.lst");
     let ltt = seg_f64(&b, c, ls, VS_TTIME, "vl.ltt");
     let lt = b.build_float_compare(FP::OLT, lst, start, "vl.lt").unwrap();
-    let leq = b.build_float_compare(FP::OEQ, lst, start, "vl.leq").unwrap();
-    let linst = b.build_float_compare(FP::OLE, ltt, lst, "vl.linst").unwrap();
+    let leq = b
+        .build_float_compare(FP::OEQ, lst, start, "vl.leq")
+        .unwrap();
+    let linst = b
+        .build_float_compare(FP::OLE, ltt, lst, "vl.linst")
+        .unwrap();
     let a = b.build_and(leq, linst, "vl.a1").unwrap();
     let a = b.build_and(a, pos1, "vl.a2").unwrap();
     let app = b.build_or(lt, a, "vl.app").unwrap();
@@ -202,7 +261,9 @@ pub(in crate::lower) fn vline_float_fn<'ctx>(module: &Module<'ctx>) -> FunctionV
     let lk = later(ks, "vl.lk");
     b.build_conditional_branch(lk, bdone, bnext).unwrap();
     b.position_at_end(bnext);
-    let k1 = b.build_int_add(kv, i32t.const_int(1, false), "vl.k1").unwrap();
+    let k1 = b
+        .build_int_add(kv, i32t.const_int(1, false), "vl.k1")
+        .unwrap();
     k.add_incoming(&[(&k1, bnext)]);
     b.build_unconditional_branch(bloop).unwrap();
 
@@ -216,8 +277,10 @@ pub(in crate::lower) fn vline_float_fn<'ctx>(module: &Module<'ctx>) -> FunctionV
         (&kv, blook),
     ]);
     let keep = keep.as_basic_value().into_int_value();
-    b.build_store(wp(&b, c, kw(c, VL_IN1), "vl.in1p0"), zf).unwrap();
-    b.build_store(wp(&b, c, kw(c, VL_IN2), "vl.in2p0"), zf).unwrap();
+    b.build_store(wp(&b, c, kw(c, VL_IN1), "vl.in1p0"), zf)
+        .unwrap();
+    b.build_store(wp(&b, c, kw(c, VL_IN2), "vl.in2p0"), zf)
+        .unwrap();
     let full = b.build_int_compare(IP::UGE, keep, cap, "vl.full").unwrap();
     b.build_conditional_branch(full, bfull, bput).unwrap();
     b.position_at_end(bfull);
@@ -234,8 +297,11 @@ pub(in crate::lower) fn vline_float_fn<'ctx>(module: &Module<'ctx>) -> FunctionV
     st64(&b, at(VS_TTIME, "vl.nttp"), tt);
     st64(&b, at(VS_STIME, "vl.nstp"), start);
     b.build_store(at(VS_TARGET, "vl.ntgp"), f).unwrap();
-    let n1 = b.build_int_add(keep, i32t.const_int(1, false), "vl.ncnt").unwrap();
-    b.build_store(wp(&b, c, kw(c, VL_CNT), "vl.cntp2"), n1).unwrap();
+    let n1 = b
+        .build_int_add(keep, i32t.const_int(1, false), "vl.ncnt")
+        .unwrap();
+    b.build_store(wp(&b, c, kw(c, VL_CNT), "vl.cntp2"), n1)
+        .unwrap();
     b.build_return(Some(&i1t.const_zero())).unwrap();
     func
 }
@@ -248,10 +314,21 @@ pub(in crate::lower) fn vline_sample_fn<'ctx>(module: &Module<'ctx>) -> Function
         return f;
     }
     let llctx = module.get_context();
-    let (i1t, i32t, f32t, f64t) = (llctx.bool_type(), llctx.i32_type(), llctx.f32_type(), llctx.f64_type());
+    let (i1t, i32t, f32t, f64t) = (
+        llctx.bool_type(),
+        llctx.i32_type(),
+        llctx.f32_type(),
+        llctx.f64_type(),
+    );
     let ptrt = llctx.ptr_type(AddressSpace::default());
     let ty = f32t.fn_type(
-        &[ptrt.into(), i32t.into(), i1t.into(), f64t.into(), f64t.into()],
+        &[
+            ptrt.into(),
+            i32t.into(),
+            i1t.into(),
+            f64t.into(),
+            f64t.into(),
+        ],
         false,
     );
     let func = module.add_function("pdlang_vline_sample", ty, Some(Linkage::Internal));
@@ -277,7 +354,9 @@ pub(in crate::lower) fn vline_sample_fn<'ctx>(module: &Module<'ctx>) -> Function
     let tnp = wp(&b, c, kw(c, VL_TNOW), "vl.tnp");
     b.build_conditional_branch(tick, btick, bgo).unwrap();
     b.position_at_end(btick);
-    let blk = b.build_float_mul(f64t.const_float(64.0), msp, "vl.blk").unwrap();
+    let blk = b
+        .build_float_mul(f64t.const_float(64.0), msp, "vl.blk")
+        .unwrap();
     let t0 = b.build_float_sub(ltm, blk, "vl.t0").unwrap();
     st64(&b, tnp, t0);
     b.build_unconditional_branch(bgo).unwrap();
@@ -299,14 +378,18 @@ pub(in crate::lower) fn vline_sample_fn<'ctx>(module: &Module<'ctx>) -> Function
     let cntp = wp(&b, c, kw(c, VL_CNT), "vl.cntp");
     let headp = wp(&b, c, kw(c, VL_HEAD), "vl.headp");
     let cnt = ld32i(&b, cntp, "vl.cnt");
-    let some = b.build_int_compare(IP::NE, cnt, i32t.const_zero(), "vl.some").unwrap();
+    let some = b
+        .build_int_compare(IP::NE, cnt, i32t.const_zero(), "vl.some")
+        .unwrap();
     b.build_conditional_branch(some, bhave, bafter).unwrap();
 
     b.position_at_end(bhave);
     let head = ld32i(&b, headp, "vl.head");
     let s = seg_word(&b, cap, head, i32t.const_zero(), "vl.s");
     let st = seg_f64(&b, c, s, VS_STIME, "vl.st");
-    let due = b.build_float_compare(FP::OLT, st, timenext, "vl.due").unwrap();
+    let due = b
+        .build_float_compare(FP::OLT, st, timenext, "vl.due")
+        .unwrap();
     b.build_conditional_branch(due, btake, bafter).unwrap();
 
     b.position_at_end(btake);
@@ -317,10 +400,15 @@ pub(in crate::lower) fn vline_sample_fn<'ctx>(module: &Module<'ctx>) -> Function
     let ttp = wp(&b, c, kw(c, VL_TTIME), "vl.xttp");
     let xtgp = wp(&b, c, kw(c, VL_TARGET), "vl.xtgp");
     let xtt = ld64(&b, ttp, "vl.xtt");
-    let reached = b.build_float_compare(FP::OLE, xtt, timenext, "vl.rch").unwrap();
+    let reached = b
+        .build_float_compare(FP::OLE, xtt, timenext, "vl.rch")
+        .unwrap();
     let xtg = ld32f(&b, xtgp, "vl.xtg");
     let xtgd = b.build_float_ext(xtg, f64t, "vl.xtgd").unwrap();
-    let fa = b.build_select(reached, xtgd, fv, "vl.fa").unwrap().into_float_value();
+    let fa = b
+        .build_select(reached, xtgd, fv, "vl.fa")
+        .unwrap()
+        .into_float_value();
     let zero = b.build_float_compare(FP::OLE, tt, st, "vl.zero").unwrap();
     let dv = b.build_float_sub(targetd, fa, "vl.dv").unwrap();
     let dt = b.build_float_sub(tt, st, "vl.dt").unwrap();
@@ -329,7 +417,10 @@ pub(in crate::lower) fn vline_sample_fn<'ctx>(module: &Module<'ctx>) -> Function
     let mv = b.build_float_mul(el, ipm, "vl.mv").unwrap();
     let fr = b.build_float_add(mv, fa, "vl.fr").unwrap();
     let ir = b.build_float_mul(ipm, msp, "vl.ir").unwrap();
-    let f1 = b.build_select(zero, targetd, fr, "vl.f1").unwrap().into_float_value();
+    let f1 = b
+        .build_select(zero, targetd, fr, "vl.f1")
+        .unwrap()
+        .into_float_value();
     let i1 = b
         .build_select(zero, f64t.const_zero(), ir, "vl.i1")
         .unwrap()
@@ -337,14 +428,18 @@ pub(in crate::lower) fn vline_sample_fn<'ctx>(module: &Module<'ctx>) -> Function
     st64(&b, wp(&b, c, kw(c, VL_INC), "vl.incp1"), i1);
     b.build_store(xtgp, target).unwrap();
     st64(&b, ttp, tt);
-    let h1 = b.build_int_add(head, i32t.const_int(1, false), "vl.h1").unwrap();
+    let h1 = b
+        .build_int_add(head, i32t.const_int(1, false), "vl.h1")
+        .unwrap();
     let wrap = b.build_int_compare(IP::UGE, h1, cap, "vl.wrap").unwrap();
     let h1 = b
         .build_select(wrap, i32t.const_zero(), h1, "vl.h2")
         .unwrap()
         .into_int_value();
     b.build_store(headp, h1).unwrap();
-    let c1 = b.build_int_sub(cnt, i32t.const_int(1, false), "vl.c1").unwrap();
+    let c1 = b
+        .build_int_sub(cnt, i32t.const_int(1, false), "vl.c1")
+        .unwrap();
     b.build_store(cntp, c1).unwrap();
     fphi.add_incoming(&[(&f1, btake)]);
     iphi.add_incoming(&[(&i1, btake)]);
@@ -352,14 +447,20 @@ pub(in crate::lower) fn vline_sample_fn<'ctx>(module: &Module<'ctx>) -> Function
 
     b.position_at_end(bafter);
     let xtt = ld64(&b, wp(&b, c, kw(c, VL_TTIME), "vl.ttp2"), "vl.xtt2");
-    let done = b.build_float_compare(FP::OLE, xtt, timenext, "vl.done").unwrap();
+    let done = b
+        .build_float_compare(FP::OLE, xtt, timenext, "vl.done")
+        .unwrap();
     b.build_conditional_branch(done, bdone, bnorm).unwrap();
 
     b.position_at_end(bdone);
     let t = ld32f(&b, wp(&b, c, kw(c, VL_TARGET), "vl.tgp2"), "vl.t");
     let td = b.build_float_ext(t, f64t, "vl.td").unwrap();
     st64(&b, wp(&b, c, kw(c, VL_INC), "vl.incp2"), f64t.const_zero());
-    st64(&b, wp(&b, c, kw(c, VL_TTIME), "vl.ttp3"), f64t.const_float(VL_NEVER));
+    st64(
+        &b,
+        wp(&b, c, kw(c, VL_TTIME), "vl.ttp3"),
+        f64t.const_float(VL_NEVER),
+    );
     st64(&b, wp(&b, c, kw(c, VL_VALUE), "vl.vp2"), td);
     st64(&b, tnp, timenext);
     b.build_return(Some(&t)).unwrap();

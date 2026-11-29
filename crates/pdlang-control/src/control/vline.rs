@@ -81,7 +81,11 @@ pub fn q_vline_target(p: &Patch, n: &Node) -> bool {
     if !p.compat.follows_pd() || n.kind != NodeKind::Object || n.name != "vline~" {
         return false;
     }
-    let is_sig = |e: &Edge| p.node(e.src_node).map(super::is_signal_obj).unwrap_or(false);
+    let is_sig = |e: &Edge| {
+        p.node(e.src_node)
+            .map(super::is_signal_obj)
+            .unwrap_or(false)
+    };
     p.edges
         .iter()
         .filter(|e| e.dst_node == n.index)
@@ -93,7 +97,11 @@ pub fn vline_shape_refusal(p: &Patch, n: &Node) -> Option<String> {
     if n.kind != NodeKind::Object || n.name != "vline~" || !p.compat.follows_pd() {
         return None;
     }
-    let is_sig = |e: &Edge| p.node(e.src_node).map(super::is_signal_obj).unwrap_or(false);
+    let is_sig = |e: &Edge| {
+        p.node(e.src_node)
+            .map(super::is_signal_obj)
+            .unwrap_or(false)
+    };
     let ins = p.edges.iter().filter(|e| e.dst_node == n.index);
     for e in ins {
         if is_sig(e) {
@@ -103,7 +111,10 @@ pub fn vline_shape_refusal(p: &Patch, n: &Node) -> Option<String> {
             ));
         }
         if e.dst_inlet > 2 {
-            return Some(format!("`vline~` (node {}) has no inlet {}", n.index, e.dst_inlet));
+            return Some(format!(
+                "`vline~` (node {}) has no inlet {}",
+                n.index, e.dst_inlet
+            ));
         }
     }
     None
@@ -224,7 +235,8 @@ pub fn vline_sample(c: &mut [f32], cap: u32, tick: Option<f64>, msecpersamp: f64
         }
         let s = seg(cap, head, 0);
         let st = rd64(c, s + VS_STIME as usize);
-        if !(st < timenext) {
+        // Taken only when `st < timenext` (ordered).
+        if st.partial_cmp(&timenext) != Some(std::cmp::Ordering::Less) {
             break;
         }
         let tt = rd64(c, s + VS_TTIME as usize);
@@ -237,7 +249,7 @@ pub fn vline_sample(c: &mut [f32], cap: u32, tick: Option<f64>, msecpersamp: f64
             inc = 0.0;
         } else {
             let incpermsec = (target as f64 - f) / (tt - st);
-            f = (timenext - st) * incpermsec + f;
+            f += (timenext - st) * incpermsec;
             inc = incpermsec * msecpersamp;
         }
         wr64(c, VL_INC as usize, inc);

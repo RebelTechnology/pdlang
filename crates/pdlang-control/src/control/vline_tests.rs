@@ -95,7 +95,7 @@ impl RefVline {
         for _ in 0..64 {
             let timenext = timenow + msecpersamp;
             while let Some(s) = self.list.first().copied() {
-                if !(s.st < timenext) {
+                if s.st.partial_cmp(&timenext) != Some(std::cmp::Ordering::Less) {
                     break;
                 }
                 if self.targettime <= timenext {
@@ -106,7 +106,7 @@ impl RefVline {
                     inc = 0.0;
                 } else {
                     let incpermsec = (s.target as f64 - f) / (s.tt - s.st);
-                    f = (timenext - s.st) * incpermsec + f;
+                    f += (timenext - s.st) * incpermsec;
                     inc = incpermsec * msecpersamp;
                 }
                 self.inc = inc;
@@ -135,7 +135,7 @@ impl RefVline {
 #[derive(Clone, Copy, Debug)]
 enum Ev {
     F(u32, f64, u32, f32),
-    Stop(u32, f64),
+    Stop(u32),
 }
 
 const SR: f64 = 48000.0;
@@ -173,7 +173,7 @@ fn run(cap: u32, evs: &[Ev], ticks: u32) -> (Vec<f32>, Vec<f32>, bool) {
                         }
                     }
                 }
-                Ev::Stop(t, _) if t == k => {
+                Ev::Stop(t) if t == k => {
                     r.stop();
                     vline_stop(&mut c);
                 }
@@ -195,7 +195,11 @@ fn bits(v: &[f32]) -> Vec<u32> {
 
 /// A float with its ramp time and delay (`<f> <ramp> <delay>` as a list: the right inlets first).
 fn seg3(t: u32, ms: f64, f: f32, ramp: f32, delay: f32) -> [Ev; 3] {
-    [Ev::F(t, ms, 2, delay), Ev::F(t, ms, 1, ramp), Ev::F(t, ms, 0, f)]
+    [
+        Ev::F(t, ms, 2, delay),
+        Ev::F(t, ms, 1, ramp),
+        Ev::F(t, ms, 0, f),
+    ]
 }
 
 fn same(evs: &[Ev], ticks: u32) -> Vec<f32> {
@@ -272,7 +276,7 @@ fn negative_delay_and_stop_match_pd() {
     evs.extend(seg3(0, 0.0, 0.4, 5.0, 20.0));
     evs.extend(seg3(10, 0.5, 0.3, 0.0, -1.0));
     evs.extend(seg3(12, 0.0, 1.0, 30.0, 0.0));
-    evs.push(Ev::Stop(20, 0.0));
+    evs.push(Ev::Stop(20));
     same(&evs, 30);
 }
 
@@ -349,4 +353,62 @@ fn libpd_patch(src: &str) -> pdlang_front::pdparse::Patch {
     let mut p = pdlang_front::pdparse::parse_patch(src).expect("parses");
     p.compat = pdlang_front::pdparse::CompatMode::Libpd;
     p
+}
+
+const LOAD_SEQ: &str = "#N canvas 0 0 450 300 12;\n#X obj 10 10 loadbang;\n#X msg 10 40 0 \\, 1 20 \\, 0.5 10 5 \\, stop;\n\
+#X obj 10 70 vline~;\n#X obj 10 100 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
+
+#[test]
+fn a_load_time_sequence_builds_on_the_queue_in_the_pd_modes_only() {
+    use crate::control::{ControlPlan, QStmt};
+    for mode in [
+        pdlang_front::pdparse::CompatMode::Libpd,
+        pdlang_front::pdparse::CompatMode::Pdlang,
+    ] {
+        let mut p = pdlang_front::pdparse::parse_patch(LOAD_SEQ).expect("parses");
+        p.compat = mode;
+        let q = ControlPlan::build(&p)
+            .expect("lowers")
+            .expect("engaged")
+            .queue
+            .expect("a run-time queue plan");
+        assert_eq!(q.vline_cells.len(), 1, "{:?}", mode);
+        let (_, c, cap) = q.vline_cells[0];
+        assert_eq!(cap, VLINE_MIN_CAP);
+        let init = &q.cells[c as usize..(c + vline_words(cap)) as usize];
+        assert_eq!(init, &vline_init_cells(cap)[..]);
+        // The loadbang's body: three floats (the list's right atoms stored first) and a stop, in order.
+        fn walk(b: &[QStmt], out: &mut Vec<Option<()>>) {
+            for s in b {
+                match s {
+                    QStmt::PdVline { f, .. } => out.push(f.as_ref().map(|_| ())),
+                    QStmt::If(_, a, b) => {
+                        walk(a, out);
+                        walk(b, out);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut seen = Vec::new();
+        for t in &q.targets {
+            walk(&t.body, &mut seen);
+        }
+        assert_eq!(seen, vec![Some(()), Some(()), Some(()), None], "{:?}", mode);
+    }
+    let mut p = pdlang_front::pdparse::parse_patch(LOAD_SEQ).expect("parses");
+    p.compat = pdlang_front::pdparse::CompatMode::Hvcc;
+    let e = crate::control::ControlPlan::build(&p).expect_err("hvcc mode refuses vline~");
+    assert!(e.contains("vline~"), "{}", e);
+}
+
+#[test]
+fn a_signal_into_vline_is_refused_by_name() {
+    let src = "#N canvas 0 0 450 300 12;\n#X obj 10 10 sig~ 1;\n#X obj 10 70 vline~;\n#X obj 10 100 dac~;\n\
+#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    let p = libpd_patch(src);
+    let n = p.nodes.iter().find(|n| n.name == "vline~").unwrap();
+    assert!(!q_vline_target(&p, n));
+    let e = vline_shape_refusal(&p, n).expect("refused");
+    assert!(e.contains("a signal into inlet 0"), "{}", e);
 }
