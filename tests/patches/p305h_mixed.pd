@@ -1,0 +1,8 @@
+#N canvas 0 0 900 700 10;
+#X obj 150 10 phasor~ 50;
+#X obj 60 10 sig~ 1;
+#X obj 10 100 outlet;
+#X obj 150 100 outlet~;
+#X obj 60 100 outlet~;
+#X connect 0 0 3 0;
+#X connect 1 0 4 0;

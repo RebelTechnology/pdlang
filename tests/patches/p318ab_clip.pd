@@ -1,0 +1,9 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 inlet~;
+#X obj 20 50 clip~ -1 1;
+#X obj 20 80 outlet~;
+#X obj 20 110 r \$3;
+#X obj 20 140 block~ \$1 \$2;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 3 0 1 1;

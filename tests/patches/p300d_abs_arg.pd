@@ -1,0 +1,10 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 phasor~ 50;
+#X obj 20 50 delwrite~ \$0-d 100;
+#X obj 20 80 p300d_rd \$0-d;
+#X obj 20 110 *~ 0.1;
+#X obj 20 140 dac~;
+#X connect 0 0 1 0;
+#X connect 2 0 3 0;
+#X connect 3 0 4 0;
+#X connect 3 0 4 1;
