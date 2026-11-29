@@ -331,6 +331,7 @@ pub(in crate::control) use ctlexpr::{check_expr_boxes, expr_connected_in, is_exp
 pub(crate) use ctlexpr::{expr_box_in, EXPR_QUEUE_REFUSAL};
 /// Cycle 107 (w1-linel): Pd's `line~` (rule L) for `-fcompat=libpd`.
 mod pdline;
+pub mod vline;
 pub use pdline::pd_line_is_ramp;
 pub use pdline::{line_block, pd_line_dtm_at, pd_line_nticks_at, LineBlock};
 pub use pdline::{pd_bigorsmall, pd_line_nticks, PdLine};
