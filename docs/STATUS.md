@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 317
+Last updated: cycle 318
 
 ## Legend
 
@@ -590,6 +590,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Run-time queue (libpd / pdlang): `add*` into a message box; `set` of another shape, or into a box with `$k`, a symbol, `,` `;` or a `send` | refused |
 | `soundfiler read` embedded (libpd / pdlang): Pd's flags, sizes, zeroing, info list, frames and posts at load, bit-exact floats | PASS |
 | `soundfiler read` by the host at load (libpd / pdlang, queue): outlets, fixed tables, `-resize` into `tabread4~`, `array size`, `array get o c` | PASS |
+| A host read in a sub-patch beside a signal sub-patch, or sent through a `;` message into `[r]` (libpd / pdlang, queue) | PASS |
 | Readers of a host-loaded `-resize` table (libpd / pdlang, queue): `array sum` / `max` / `min` (any range), control `tabread` / `tabread4` | PASS |
 | A writer or walk (`tabwrite`, `array set` / `quantile` / `random`), `array get` with no count, of a host-sized table; `-resize` on the render ABI | refused |
 | `soundfiler` `write`, `-ascii`, `-raw`, a read after load, a usage error, no such table, CAF / NeXT / 8-bit / 64-bit files | refused |
