@@ -1,6 +1,6 @@
 //! libpd / pdlang-mode `bang~` (Pd's per-tick clock on the run-time queue): what it is not built with is refused by a
-//! text that names it, in both modes. The lowering itself is checked against libpd by the `p247` probes of
-//! `harness/testdata/bangtilde-cycle247/` (`ci/run.sh vanobj-pd`).
+//! text that names it, in both modes. The lowering itself is checked against libpd by the compliance suite's `p247`
+//! rows (`tests/cases/vanobj.mk`, patches in `tests/patches`).
 use super::*;
 use pdlang_front::pdparse::CompatMode;
 

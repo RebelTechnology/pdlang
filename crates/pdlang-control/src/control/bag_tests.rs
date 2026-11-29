@@ -1,6 +1,6 @@
 //! Vanilla Pd's `bag` in libpd / pdlang mode (pure-data f009fd8d src/x_midi.c:1152-1309): the lowering in `bag.rs` run
 //! through `desugar_gui` and `ControlPlan::build` on the queue's reference machine, the capacity overflow and every
-//! refusal. The renders against libpd are the `p245` probes (`harness/testdata/bag-cycle245/`, `ci/gate.sh vanobj-pd`).
+//! refusal. The renders against libpd are the compliance suite's `p245` rows (`tests/cases/vanobj.mk`).
 use super::super::*;
 use super::{BAG_CAP, PD_BAG_ARGS_REFUSAL, PD_BAG_FLAG_REFUSAL, PD_BAG_INLET1_REFUSAL};
 use super::{PD_BAG_MSG_REFUSAL, PD_BAG_REENTER_REFUSAL};

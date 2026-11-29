@@ -2,8 +2,8 @@
 //! `my_numbox_set`): the float is stored and nothing is output, atoms after it are not read; a later bang outputs it.
 //! A `set` with no float (Pd posts "bad arguments for message 'set' to object 'nbx'", measured on libpd) is refused by
 //! name; an `nbx` with no name and every hvcc-mode `set` keep the queue's value refusal. Run through `desugar_gui` and
-//! the queue's reference machine; the renders against libpd are the `vanobj-pd` leg's p315 probes
-//! (harness/testdata/hannreblock-cycle283/probes).
+//! the queue's reference machine; the renders against libpd are the compliance suite's p315 rows
+//! (tests/cases/vanobj.mk).
 use super::super::host::PD_NBX_SET_REFUSAL;
 use super::super::*;
 use crate::pdparse::CompatMode;

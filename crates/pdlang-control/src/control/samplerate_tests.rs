@@ -1,6 +1,6 @@
 //! `samplerate~` (samplerate.rs): the host's rate at every rate, the canvas factor of `block~` / `switch~`, the bang-only
 //! inlet, the ignored arguments, the refusals and hvcc mode's unchanged route. The renders against libpd are the
-//! `vanobj-pd` leg's p238 probes (harness/testdata/samplerate-cycle238/probes).
+//! compliance suite's p238 rows (tests/cases/vanobj.mk).
 use super::super::*;
 use super::*;
 use crate::pdparse::CompatMode;

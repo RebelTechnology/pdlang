@@ -1,6 +1,6 @@
 //! `vu` (vu.rs): the quantiser against a Rust model of libpd.a's `vu_float`, the ignore rule, the bang order, the
 //! receive name, the draw-state messages, the refusals and hvcc mode's unchanged refusal. The renders against
-//! libpd are the `vanobj-pd` leg's p237 probes (harness/testdata/vu-cycle237/probes).
+//! libpd are the compliance suite's p237 rows (tests/cases/vanobj.mk).
 use super::super::*;
 use super::*;
 use crate::pdparse::CompatMode;

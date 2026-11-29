@@ -1,7 +1,7 @@
 //! libpd / pdlang-mode `print~` (Pd's block post, `d_misc.c:22-85`, on the run-time queue): the text the module hands
 //! the host against glibc's `%.4g` in Pd's layout, the count rule, the order of several `print~`, the symbols a patch
 //! gains, and what is not built, refused by a text that names it, in both modes. The lowering itself is checked against
-//! libpd by the `p260` probes of `harness/testdata/printtilde-cycle260/` (`ci/run.sh vanobj-pd`).
+//! libpd by the compliance suite's `p260` rows (`tests/cases/vanobj.mk`, patches in `tests/patches`).
 use super::*;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
