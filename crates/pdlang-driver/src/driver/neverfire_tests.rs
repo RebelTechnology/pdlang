@@ -65,10 +65,20 @@ fn never_fires_and_display_chain_take_the_w_options() {
             TONE, TONE_EDGES
         ),
     );
+    // A `symbolatom` display (no send name, outlet unconnected) a `loadbang` sets through `[symbol ionian(`.
+    let atom = d.write(
+        "a.pd",
+        &format!(
+            "{}#X obj 20 20 loadbang;\n#X msg 20 60 symbol ionian;\n#X symbolatom 20 100 7 0 0 0 - - - 0;\n{}\
+             #X connect 3 0 4 0;\n#X connect 4 0 5 0;\n",
+            TONE, TONE_EDGES
+        ),
+    );
     let o = d.p("x.o");
     for (pd, name, text) in [
         (&hsl, "never-fires", "the chain of 3 boxes is dropped"),
         (&env, "display-chain", "the box is dropped"),
+        (&atom, "display-chain", "the chain of 2 boxes is dropped"),
     ] {
         for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
             let (rc, err) = drive(&[mode, "-c", pd, "-o", &o]);

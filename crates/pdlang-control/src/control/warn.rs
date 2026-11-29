@@ -126,7 +126,7 @@ pub const NAMES: &[(&str, &str)] = &[
     ),
     (
         DISPLAY_CHAIN,
-        "a box pdlang does not lower whose output only reaches display boxes is dropped",
+        "a box pdlang does not lower (an atom box among them) whose output only reaches display boxes is dropped",
     ),
     (
         SOUNDFILE_EMBEDDED,
