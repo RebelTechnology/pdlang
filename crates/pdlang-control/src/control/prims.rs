@@ -1386,8 +1386,20 @@ fn pd_array_data(
     name: &str,
     writable: bool,
 ) -> Result<Vec<f32>, String> {
+    pd_array_data_skip(patch, reader, name, writable, None)
+}
+
+/// [`pd_array_data`] that does not count node `skip` (the one `tabsend~` of a table [`pd_sendtab_init`] lists) as a
+/// writer of the table.
+fn pd_array_data_skip(
+    patch: &Patch,
+    reader: &Node,
+    name: &str,
+    writable: bool,
+    skip: Option<usize>,
+) -> Result<Vec<f32>, String> {
     let tref = |why: String| pd_reader_refusal(reader, &format!("over table `{}`: {}", name, why));
-    for m in &patch.nodes {
+    for m in patch.nodes.iter().filter(|m| Some(m.index) != skip) {
         // Cycle 167 (w1-tabset): a `tabwrite` a constant `set` points at the table writes it too.
         if pd_ctl_writes(patch, m, name) {
             if writable {
@@ -2419,6 +2431,141 @@ fn pd_mtab_add(
     Ok(())
 }
 
+// ---- a table one `tabsend~` writes, read by a control `tabread` ----
+//
+// Pd 0.56-5 (src/d_array.c at f009fd8d, `tabsend_perform`): at each run of its canvas a `tabsend~` stores `n = min(N,
+// points)` samples of its input into points 0 .. n - 1 (N the canvas's block length), a sample `PD_BIGORSMALL` flags as
+// 0; the points from n on keep their values. A control `tabread` runs at message time, between DSP ticks, so it reads
+// the points the sender stored at the last run of its canvas (the load-time points before the first). In libpd /
+// pdlang mode such a table is queue cells, as a table a control object writes is ([`pd_mtab_init`]): the queue's
+// `tabread` reads them, and the sender's lowering stores its samples there at each run of its canvas (its plan entry
+// [`pd_mtab_send_key`]). docs/DESIGN-control-runtime.md, the last section.
+
+/// The `tabsend~` boxes of the patch whose one argument is table `name`.
+fn pd_tabsends<'a>(patch: &'a Patch, name: &'a str) -> impl Iterator<Item = &'a Node> + 'a {
+    patch.nodes.iter().filter(move |m| {
+        m.kind == NodeKind::Object
+            && m.name == "tabsend~"
+            && matches!(m.args.as_slice(), [Arg::Sym(s)] if s == name)
+    })
+}
+
+/// Does a control `tabread` name table `name` as its own table?
+fn pd_tabread_names(patch: &Patch, name: &str) -> bool {
+    patch.nodes.iter().any(|m| {
+        m.kind == NodeKind::Object
+            && m.name == "tabread"
+            && matches!(m.args.as_slice(), [Arg::Sym(s)] if s == name)
+    })
+}
+
+/// The node of the one `tabsend~` that writes table `name`, when a control `tabread` reads the table by its own
+/// argument (libpd / pdlang mode): the table is then queue cells the sender stores into ([`pd_sendtab_init`] refused
+/// every other writer). `None` for every other table, and for one that two `tabsend~` boxes name.
+pub fn pd_sendtab_sender(patch: &Patch, name: &str) -> Option<usize> {
+    if !patch.compat.follows_pd() || !pd_tabread_names(patch, name) {
+        return None;
+    }
+    let mut s = pd_tabsends(patch, name);
+    match (s.next(), s.next()) {
+        (Some(n), None) => Some(n.index),
+        _ => None,
+    }
+}
+
+/// The key under which [`QueuePlan::mtabs`] lists `(key, the table's first cell, 0)` for the `tabsend~` `sender` that
+/// stores into the cells of a table a control `tabread` reads ([`pd_sendtab_sender`]): the sender's lowering stores
+/// its samples there. A Pd symbol holds no NUL byte, so the key names no table.
+pub fn pd_mtab_send_key(sender: usize) -> String {
+    format!("\u{0}tabsend~ {}", sender)
+}
+
+/// Every table that one `tabsend~` writes and a control `tabread` reads by its own argument (libpd / pdlang mode),
+/// with its contents as Pd holds them after the load (as [`pd_mtab_init`]'s), or the refusal naming the first shape
+/// that is not built: two `tabsend~` boxes of the table, a `tabsend~` beside another writer or addresser (a control
+/// `tabwrite` / `array set`, which [`pd_mtab_init`] names first, a `tabwrite~`, a `soundfiler`, a message box or a
+/// `send` to the table), a control `tabread4` over the table, or a table of more than [`PD_MTAB_MAX_LEN`] points. (The
+/// `array` readers of such a table are refused by [`pd_array_spec`], the signal readers other than `tabreceive~` by
+/// the lowering.)
+pub fn pd_sendtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> {
+    let mut out: HashMap<String, Vec<f32>> = HashMap::new();
+    if !patch.compat.follows_pd() {
+        return Ok(out);
+    }
+    for r in patch
+        .nodes
+        .iter()
+        .filter(|r| r.kind == NodeKind::Object && r.name == "tabread")
+    {
+        let name = match r.args.as_slice() {
+            [Arg::Sym(s)] => s.as_str(),
+            _ => continue,
+        };
+        if out.contains_key(name) {
+            continue;
+        }
+        let senders: Vec<&Node> = pd_tabsends(patch, name).collect();
+        let Some(s) = senders.first() else {
+            continue;
+        };
+        let refuse = |at: &Node, why: String| Err(cerr(at, &pd_reader_refusal(at, &why)));
+        if let Some(t) = senders.get(1) {
+            return refuse(
+                r,
+                format!(
+                    "over table `{}`, which `tabsend~` (node {}) and `tabsend~` (node {}) both write (a table two \
+                     `tabsend~` objects write is not built)",
+                    name, s.index, t.index
+                ),
+            );
+        }
+        for m in patch.nodes.iter().filter(|m| m.index != s.index) {
+            let other = match m.kind {
+                NodeKind::Object => {
+                    pd_ctl_writes(patch, m, name)
+                        || (matches!(m.name.as_str(), "tabwrite~" | "soundfiler")
+                            && names_table(m, name))
+                        || (matches!(m.name.as_str(), "s" | "send")
+                            && matches!(m.args.first(), Some(Arg::Sym(t)) if t == name))
+                }
+                NodeKind::Placeholder => m.name == "msg" && pd_msg_may_write(patch, m, name),
+            };
+            if other {
+                let what = if m.kind == NodeKind::Placeholder {
+                    "a message box".to_string()
+                } else {
+                    format!("`{}`", pd_writer_label(m))
+                };
+                return refuse(
+                    r,
+                    format!(
+                        "over table `{}`, which `tabsend~` (node {}) writes at run time and {} (node {}) may write \
+                         too (a table a `tabsend~` writes beside another writer is not built)",
+                        name, s.index, what, m.index
+                    ),
+                );
+            }
+            if m.kind == NodeKind::Object && m.name == "tabread4" && names_table(m, name) {
+                return refuse(
+                    m,
+                    format!(
+                        "over table `{}`, which `tabsend~` (node {}) writes at run time (over such a table only a \
+                         control `tabread` is built)",
+                        name, s.index
+                    ),
+                );
+            }
+        }
+        let data =
+            pd_array_data_skip(patch, r, name, false, Some(s.index)).map_err(|w| cerr(r, &w))?;
+        if data.len() > PD_MTAB_MAX_LEN {
+            return refuse(r, pd_mtab_cap_why(name, data.len()));
+        }
+        out.insert(name.to_string(), data);
+    }
+    Ok(out)
+}
+
 // ---- cycle 166 (w1-arrsize, D5 / B-OP10 step 3c): `array size` with a float resizes its table ----
 //
 // Pd 0.56-5 (pure-data f009fd8d src/x_array.c:425 `array_size_float`): a float into a named `array size` calls
@@ -2683,6 +2830,9 @@ mod tabreceive_tests;
 #[cfg(test)]
 #[path = "tabsend_tests.rs"]
 mod tabsend_tests;
+#[cfg(test)]
+#[path = "tabsendread_tests.rs"]
+mod tabsendread_tests;
 #[cfg(test)]
 #[path = "tabset_cycle167_tests.rs"]
 mod tabset_cycle167_tests;

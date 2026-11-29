@@ -1189,6 +1189,23 @@ pub(super) fn eval_node<'ctx>(
                         cache,
                     );
                     let v = tabsig::tabsend_flush(builder, i32t, v, &format!("tsd{}", ni));
+                    // The node is a root `tabsend~` itself (build.rs `root_tabsend_stores`) when its table is queue
+                    // cells a control `tabread` reads: the sample is stored at its place in the tick, where the
+                    // queue finds the points of the tick's run between ticks.
+                    if let Some(buf) = tabsig::tabsend_cells(builder, qrt, *ni, t) {
+                        let at = builder
+                            .build_float_to_signed_int(tick, i32t, &format!("tss{}_at", ni))
+                            .unwrap();
+                        tabsig::tabsend_store(
+                            builder,
+                            buf,
+                            at,
+                            v,
+                            t.data.len(),
+                            *cap,
+                            &format!("tss{}", ni),
+                        );
+                    }
                     tabsig::tabrecv_fed(builder, t, tick, v, *cap)
                 }
                 // A `tabsend~` that runs after it: the point stored a tick ago, seeded at the sample's start.

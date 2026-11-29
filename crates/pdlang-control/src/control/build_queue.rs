@@ -1295,8 +1295,14 @@ fn bq_tables(
     // Cycle 158 (w1-mtab, D5 / B88): the tables a control `tabwrite` / `array set` writes at run time (libpd / pdlang
     // mode), each with Pd's load-time contents; every shape not built is refused here (`pd_mtab_init`).
     // hvcc mode: the tables a control `tabwrite` writes (`bq_hv_mtab_init`), in cells too.
+    // A table one `tabsend~` writes and a control `tabread` reads is cells too, the sender storing into them
+    // (`pd_sendtab_init`; a control writer beside the sender was refused by `pd_mtab_init`).
     let mtab_init: HashMap<String, Vec<f32>> = if patch.compat.follows_pd() {
-        pd_mtab_init(patch)?
+        let mut m = pd_mtab_init(patch)?;
+        for (t, d) in super::pd_sendtab_init(patch)? {
+            m.entry(t).or_insert(d);
+        }
+        m
     } else {
         bq_hv_mtab_init(patch)?
     };

@@ -1421,8 +1421,8 @@ window's saved data and a rebuild chain (`bng -> samplerate~ -> / 1024 -> osc~ -
   and `blockunit-pd` PASS (0 rows moved); release irdiffs vs the base: hvcc `differing=0`, libpd and pdlang `--sel
   'block~'` `differing-outside-new=0`, `lifted=0` (no irdiff row holds these shapes).
 - **Stays refused.** A live `osc~` / `phasor~` at an overlap above 1 and a live float into one at overlap 1 (a chain a
-  receive can feed is not dropped); the blur's frame loop itself (BT5b18 builds its `tabreceive~`; its `tabread` of the
-  `tabsend~` table stays refused). The monoblur-like rows with that loop are not in `overlap.mk`.
+  receive can feed is not dropped); the blur's frame loop itself (BT5b18 builds its `tabreceive~`, BT5b19 its `tabread`
+  of the `tabsend~` table). The monoblur-like rows with that loop are not in `overlap.mk`.
 
 *BT5b18 (a `tabreceive~` over a table a control `tabwrite` / `array set` writes, at the root and in a region).* Lifted in
 libpd and pdlang mode; hvcc mode unchanged (`unsupported object class 'tabreceive~'` at the root, the signal sub-patch order
@@ -1454,6 +1454,55 @@ text in a sub-patch).
   comment): the two inlet messages `[; $1-spect const 0(` and `[; $1-spectsum const 0(` (a message addressing the
   `tabsend~` table and the control-written one; docs/DESIGN-control-runtime.md section 50 point 6), then the wrapper
   compiles (the `pd tables` rebuild chain is dropped, BT5b17).
+
+*BT5b19 (a control `tabread` of a table one `tabsend~` writes, at the root and in a region: the blur's frame loop).*
+Lifted in libpd and pdlang mode; hvcc mode unchanged (`*~ feeds tabsend~ which has no outgoing edge` at the root, the
+signal sub-patch order text in a sub-patch).
+- **Pd's rule** (`src/d_array.c` at f009fd8d, `tabsend_perform`): at each run of its canvas the sender stores `n = min(N,
+  points)` samples of its input into points 0 .. n - 1, `N` the canvas's block length, each `PD_BIGORSMALL` sample as 0;
+  points from n on keep their old values. A control `tabread` runs at message time, between DSP ticks, so it reads the
+  points the last run stored (the load-time points before the first run). A `bang~` of a reblocked canvas fires after the
+  tick in which the canvas ran (its clock is set in the run), so a frame loop it starts reads the window that run stored.
+- **The store.** The table is queue cells, as one a control `tabwrite` writes (BT5b18; the queue side is
+  `docs/DESIGN-control-runtime.md` section 90): the control layer lists it with its load-time points
+  (`pd_sendtab_init`), the queue plan holds its cells and, under `pd_mtab_send_key(sender)`, the sender's entry for them.
+  The sender writes the cells (`tabsig::mtab_buf`: the run of cells, or the table's own block from 1 KB), sample by
+  sample, where the canvas's run computes its input; the queue reads them only between ticks, so it sees the last run's
+  points, and the store needs no ring of its own:
+  - **at the root** (a canvas of 64) the sender is a block-ring writer (`build.rs` `root_tabsend_stores`, interned
+    before the rings' inputs resolve) whose ring input is the sender's own `Signal::TabRecv` fed its input: its
+    evaluation (eval.rs) stores the flushed sample at the sample's place in the tick (`TABRECV_TICK_KEY`, which such a
+    patch seeds), and yields what a `tabreceive~` after it would copy, which the ring then keeps for one before it;
+  - **in a region** (`block~ N [O]`, no resampling) each `tabsend~` of the canvas or a plain sub-patch below it whose
+    table a control `tabread` reads is a `region::TabStore`: its input is one more resolved input of the region after the
+    rings' (`tab_stores`), a sink of the inner cut's last segment, stored at window sample `s` of each run (every `N /
+    O` samples) into point `s`. A region holding such a store runs whether or not its `outlet~`s are read (Pd runs it).
+  - `tabsig::tabsend_store` writes point `s` while `s < min(N, points)` and rewrites the last stored point with itself
+    past that, so a sample needs no branch.
+- **The reference machine** keeps the load-time points (no signal object runs there): the unit tests check the plan and
+  the refusals (`control/tabsendread_tests.rs`), the JIT against Pd's rule on a constant input at the root (64 points of a
+  100-point table stored, a 40-point table whole) and in a `block~ 128` canvas (`lower/eval/tabsendread_tests.rs`), and
+  the suite rows judge the values against libpd.
+- **Stays refused**, each with a unit test: two `tabsend~` of one table, a `tabsend~` beside any other writer (a control
+  `tabwrite` / `array set`, a `tabwrite~`, a message or `send` to the table such as `[; ts const 0(`), a control `tabread4`
+  and the `array` readers of the table, a signal reader other than `tabreceive~` beside it, and the static schedule (a
+  `loadbang` reader builds on the run-time queue, reading the load-time points). A root `tabsend~` in a patch with a
+  block unit keeps the cut tick's "table writers or `tabreceive~`" refusal.
+- **Measured.** The planner's four probes (`pts_root`, `pts_blk`, `pts_loop`, `pts_out`): inf dB, traces line-exact, both
+  pd modes. `tests/cases/tabsendread.mk` (`make -C tests validate check`, both pd modes, `exact` + `trace` each, 22 rows
+  pass): the root over 64, 200 (its first 66 points filled at load) and 40 points, `1e-25` / `1e25` inputs stored as 0
+  and `1e-15` kept, a `loadbang` reader before the first run, a `$0` name read in a sub-patch; `block~ 256 4 1` with a
+  `bang~` reader in the canvas, the blur's `bang~ -> until` loop, a reader at the root, tables of 600 (260 filled) and
+  100 points. `plibpd-gate` and `fmpd-gate` PASS (0 rows moved). Release irdiffs vs the base: hvcc `differing=0`; libpd and pdlang `--all --base-tree --allow-lift`
+  `differing-outside-new=0`, `lifted=0`, `moved=0` (no irdiff row reads a `tabsend~` table with a control `tabread`).
+- **The next blocker** (both pd modes alike). `abs_monoblur4096` alone (the scratch wrapper of BT5b18, `blockers.py
+  --queue`): its first row is now the inlet message `[; $1-spect const 0(` (msg node 1048597): "`tabsend~` (object 9):
+  ... table `1004-spect` has a second writer: a message box sends to a receiver named at run time (node 1048597)"; then
+  `[; $1-spectsum const 0(` (1048599), then the wrapper compiles; the queue route is `queue: OK` (its `bang~` coupling).
+  Pd's `const` message to a garray sets every point at message time, between ticks; for the `tabsend~` table the next
+  run's store then overwrites the first `min(N, points)` points, so building it needs the message as a second writer of
+  the sender's cells (a queue `StoreAt` loop over the table at the message's time). `qtfm1`'s census is unchanged: its
+  one row is the root's `@hv __pd_random`.
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the

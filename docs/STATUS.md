@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 322
+Last updated: cycle 324
 
 ## Legend
 
@@ -120,7 +120,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabosc4~` | wavetable oscillator (hvcc: linear over n - 2 segments; Pd: a table of 2^k + 3 points) | subset | inf | inf |
 | `tabplay~` | table playback (message-driven, readers first in Pd's DSP order; Pd's class in hvcc mode too) | subset | pd only | pd only |
 | `tabreceive~` | table copy (first 64 points a tick, N in `block~ N`; read-only, one `tabsend~` / `tabwrite~`, control writes) | subset | pd only | pd only |
-| `tabsend~` | table write (the first 64 samples a tick, N in a `block~ N` canvas, over a table only `tabreceive~` reads) | subset | pd only | pd only |
+| `tabsend~` | table write (64 samples a tick, N in `block~ N`; a table only `tabreceive~` / a control `tabread` reads) | subset | pd only | pd only |
 | `switch~` | canvas DSP on / off (no reblocking) | subset | pd only | pd only |
 | `expr~` | signal expression | subset | trace | trace |
 | `fexpr~` | signal expression with history | subset | pd only | pd only |
@@ -523,7 +523,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabsend~` as Pd's d_array.c: first min(n, points) samples a tick, 0 for `PD_BIGORSMALL`; a `tabreceive~` sees this tick's or the last by DSP order | PASS |
 | `tabsend~` and `tabreceive~` of one `block~ N` canvas: min(N, points) a window, the receiver sees this window's or the last by the canvas's sort | PASS |
 | `tabsend~` / `tabreceive~` in plain sub-patches of a `block~ N` canvas, beside a transform: members of its region, in Pd's DSP order | PASS |
-| `tabsend~` in libpd / pdlang mode: two names, no such table, a second writer, a reader but `tabreceive~`, a message into it, a root sub-patch | refused |
+| `tabsend~` (libpd / pdlang): two names, no such table, a second writer, a reader but `tabreceive~` / `tabread`, a message in, a root sub-patch | refused |
+| A control `tabread` of a table one `tabsend~` writes (root or `block~ N O`): the min(N, points) points the canvas's last run stored | PASS |
+| A control `tabread` of a `tabsend~` table (libpd / pdlang): two `tabsend~`, another writer or a message to it, `tabread4` / `array` readers | refused |
 | `tabsend~` in a `block~ N` region read outside it (measured orders: DESIGN-block-unit) | refused |
 | A `block~ N` canvas with no `outlet~` whose `tabsend~` tables nothing names elsewhere: no effect, dropped; control boxes no source can fire | PASS |
 | A `block~ N` canvas with no `outlet~` over a table read elsewhere, or a message into it from a live source (`loadbang`, a named receive) | refused |

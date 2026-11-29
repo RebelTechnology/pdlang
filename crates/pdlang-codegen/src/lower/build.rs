@@ -981,6 +981,70 @@ fn bgm_roots(
     Ok((sig_l, sig_r))
 }
 
+/// The queue plan's run-time tables (`QueuePlan::mtabs`), empty without a run-time queue.
+fn plan_mtabs(srp: &SendRecvPlan) -> &[(String, u32, u32)] {
+    srp.ctl
+        .as_ref()
+        .and_then(|c| c.queue.as_ref())
+        .map(|q| q.mtabs.as_slice())
+        .unwrap_or(&[])
+}
+
+/// The libpd / pdlang-mode `tabsend~` boxes outside every region (a canvas of 64 samples) that store into their table's
+/// queue cells, which a control `tabread` reads between ticks (eval/tabsig.rs `tabsend_in_cells`). Pd's
+/// `tabsend_perform` stores `min(64, points)` points of its input at each tick, so the cells hold the last tick's.
+fn root_tabsend_stores(patch: &Patch, srp: &SendRecvPlan) -> Vec<usize> {
+    if !patch.compat.follows_pd() {
+        return Vec::new();
+    }
+    let mtabs = plan_mtabs(srp);
+    patch
+        .nodes
+        .iter()
+        .filter(|n| {
+            n.kind == pdparse::NodeKind::Object
+                && n.name == "tabsend~"
+                && tabsig::tabsend_in_cells(mtabs, n.index)
+                && matches!(tabsig::tabrecv_block(patch, n), Ok(64))
+        })
+        .map(|n| n.index)
+        .collect()
+}
+
+/// A root `tabsend~` `n`'s block ring input `input`, made its store into the table's queue cells when it is one of
+/// [`root_tabsend_stores`]: the sender's own `Signal::TabRecv` (keyed by the sender, fed its input), whose evaluation
+/// stores the flushed sample at its place in the tick (eval.rs) and yields what a `tabreceive~` that runs after it
+/// would copy, which the ring then holds for one that runs before it.
+fn root_tabsend_store(
+    patch: &Patch,
+    srp: &SendRecvPlan,
+    n: &pdparse::Node,
+    input: Signal,
+) -> Result<Signal, String> {
+    if !root_tabsend_stores(patch, srp).contains(&n.index) {
+        return Ok(input);
+    }
+    let Some(data) = tabsig::pd_tabsend(patch, n, plan_mtabs(srp))? else {
+        return Ok(input);
+    };
+    let name = match n.args.first() {
+        Some(pdparse::Arg::Sym(s)) => s.clone(),
+        _ => String::new(),
+    };
+    Ok(Signal::TabRecv(
+        n.index,
+        Box::new(TabSig {
+            interp: false,
+            name,
+            data,
+            slot: None,
+            alts: Vec::new(),
+        }),
+        super::signal::TabFeed::Direct(Box::new(input)),
+        64,
+    ))
+}
+
 /// Phase 4: each interned s~ var's and block ring's input and each used delay table's writer input, repeated until
 /// none grows; then the interned lists.
 fn bgm_feedback(
@@ -1038,9 +1102,20 @@ fn bgm_feedback_close(
             let sink = n.kind == pdparse::NodeKind::Object
                 && patch.compat.follows_pd()
                 && super::unit::unit_class(patch, &n.name).is_some_and(|c| c.n_out == 0);
-            if sink && !srp.units.borrow().contains(&n.index) {
+            // So is a reblocked canvas whose `tabsend~` stores into a table a control `tabread` reads: Pd runs it
+            // whether or not its `outlet~`s are read.
+            let stores = n.kind == pdparse::NodeKind::Object
+                && super::unit::region::shape_of(patch, n).is_some()
+                && !super::unit::region::tab_stores(patch, super::unit::region::canvas_of(n.index))
+                    .is_empty();
+            if (sink || stores) && !srp.units.borrow().contains(&n.index) {
                 srp.units.borrow_mut().push(n.index);
             }
+        }
+        // A root `tabsend~` that stores into its table's queue cells is a block ring writer: its store is that ring's
+        // input ([`root_tabsend_stores`]), evaluated each sample of the tick.
+        for s in root_tabsend_stores(patch, srp) {
+            srp.block_slot(s);
         }
         while fb.var_inputs.len() < srp.vars.borrow().len() {
             let s = srp.vars.borrow()[fb.var_inputs.len()];
@@ -1059,14 +1134,17 @@ fn bgm_feedback_close(
             let s = srp.blocks.borrow()[fb.blk_inputs.len()];
             // A `tabsend~`'s ring (a `tabreceive~` that runs before it reads it): its input, or the zero scalar.
             let input = match patch.node(s).filter(|n| n.name == "tabsend~") {
-                Some(n) => resolve_tabsend_input(
-                    patch,
-                    n,
-                    &mut oscs_order,
-                    &mut lops_order,
-                    &mut noises_order,
-                    &srp,
-                )?,
+                Some(n) => {
+                    let input = resolve_tabsend_input(
+                        patch,
+                        n,
+                        &mut oscs_order,
+                        &mut lops_order,
+                        &mut noises_order,
+                        &srp,
+                    )?;
+                    root_tabsend_store(patch, srp, n, input)?
+                }
                 None => resolve_signal(
                     patch,
                     s,
@@ -1119,6 +1197,22 @@ fn bgm_feedback_close(
                     let sender = patch
                         .node(ring.sender)
                         .ok_or_else(|| format!("`tabsend~` (node {}) is missing", ring.sender))?;
+                    ins.push(resolve_tabsend_input(
+                        patch,
+                        sender,
+                        &mut oscs_order,
+                        &mut lops_order,
+                        &mut noises_order,
+                        &srp,
+                    )?);
+                }
+                // Then the input of each `tabsend~` there that stores into its table's queue cells, which a control
+                // `tabread` reads (`unit/region.rs` `tab_stores`), stored at each sample of a run.
+                for st in super::unit::region::tab_stores(patch, super::unit::region::canvas_of(u))
+                {
+                    let sender = patch
+                        .node(st.sender)
+                        .ok_or_else(|| format!("`tabsend~` (node {}) is missing", st.sender))?;
                     ins.push(resolve_tabsend_input(
                         patch,
                         sender,
@@ -1969,11 +2063,13 @@ fn bgm_fma(
             sig_tabpd,
             tab_ws,
             tab_ps,
+            // A root `tabsend~` that stores into queue cells reads the sample's place in the tick too.
             tabrecv: patch.compat.follows_pd()
-                && patch
+                && (patch
                     .nodes
                     .iter()
-                    .any(|n| n.kind == pdparse::NodeKind::Object && n.name == "tabreceive~"),
+                    .any(|n| n.kind == pdparse::NodeKind::Object && n.name == "tabreceive~")
+                    || !root_tabsend_stores(patch, srp).is_empty()),
             tab_rings,
             tab_seeds,
             unit_nodes,

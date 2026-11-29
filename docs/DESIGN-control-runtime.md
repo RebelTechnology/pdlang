@@ -4712,4 +4712,37 @@ texts.
    `host_output_reports_its_own_time`; rows `tests/patches/p350*` (`tests/cases/vanobj.mk`: exact and line-exact vs
    libpd in both pd modes).
 
+## 90. A control `tabread` of a table one `tabsend~` writes, libpd / pdlang mode (G6, DEL5)
+
+Pd 0.56-5 (`src/d_array.c` at f009fd8d, `tabsend_perform`): at each run of its canvas a `tabsend~` stores `n = min(N,
+points)` samples of its input into points 0 .. n - 1 (`N` the canvas's block length: 64 at the root, the `block~` length
+in a reblocked canvas), a sample `PD_BIGORSMALL` flags as 0; the points from n on keep their values. A control `tabread`
+runs at message time, between DSP ticks, so it reads the points the sender stored at the last run of its canvas, and
+the table's load-time points before the first run (a `loadbang` reader). The signal side is
+`docs/DESIGN-block-unit.md` BT5b19.
+
+1. **The cells.** `prims.rs` `pd_sendtab_init` lists every table a control `tabread` names by its own argument and one
+   `tabsend~` writes, with Pd's load-time contents (`pd_array_data` with the sender skipped); `build_queue.rs`
+   `bq_tables` adds them to the run-time-written tables (`mtab_init`), so the queue's `tabread` reads the table's cells
+   (`QE::CellAt`) exactly as over a table a control `tabwrite` writes (section 50). When `qsim.rs` `mtab_cells` makes
+   the cells it also lists `(pd_mtab_send_key(sender), first cell, 0)` in `QueuePlan::mtabs`: the lowering finds the
+   cells the sender stores into under that key (`pd_sendtab_sender` names the sender). No new `QE` / `QStmt`: the queue
+   only reads the cells.
+2. **The reference machine.** The cells hold the load-time points in `qsim.rs` / `queue.rs` (`QueuePlan::run_cell`): no
+   signal object runs there, so a value a `tabsend~` stores is not modelled. The unit tests check the plan (the cells,
+   their load-time points, the sender's entry) and the refusals (`control/tabsendread_tests.rs`); the JIT's values are
+   checked against a model of Pd's rule in `lower/eval/tabsendread_tests.rs` and against libpd by the suite's
+   `tests/cases/tabsendread.mk` rows.
+3. **What stays refused**, each naming the shape (`pd_sendtab_init`, before the queue is built): two `tabsend~` boxes of
+   the table ("both write ... a table two `tabsend~` objects write is not built"); a `tabsend~` beside another writer or
+   addresser ("... and `X` (node M) may write too (a table a `tabsend~` writes beside another writer is not built)": a
+   `tabwrite~`, a `soundfiler`, a `send` to the table, a message box naming it, a `;` message, which the queue sees as
+   a message box into an `s NAME`); a control `tabread4` ("over such a table only a control `tabread` is built"); a
+   table of more than `PD_MTAB_MAX_LEN` points. A control `tabwrite` / `array set` beside the sender keeps section 50's
+   refusal of the second writer, the `array` readers `pd_array_spec`'s ("`tabsend~` (node N) may write it"), a message
+   whose receiver is named at run time (`[; $1-spect const 0(`) the lowering's `pd_tabsend` text, and the signal readers
+   other than `tabreceive~` (`tabread~`, `tabread4~`, `tabosc4~`, `tabplay~`) theirs. The static schedule keeps its
+   refusal of the reader (`pd_table_contents`); a `loadbang` reader is built on the run-time queue instead, its message
+   reading the cells before the first tick. hvcc mode is unchanged.
+
 

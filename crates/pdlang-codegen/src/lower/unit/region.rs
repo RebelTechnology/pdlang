@@ -285,6 +285,60 @@ pub(in crate::lower) fn tab_rings(patch: &Patch, c: usize) -> Vec<TabRing> {
     rings
 }
 
+/// A `tabsend~` of a region whose table a control `tabread` reads (`pdlang_control::control::pd_sendtab_sender`): Pd's
+/// `tabsend_perform` stores `min(N, points)` samples of its input from point 0 at each run of the canvas, and the
+/// `tabread` reads them at message time, between ticks. The table is queue cells (the queue plan's
+/// `pd_mtab_send_key` entry), which the last segment of each run stores the sender's flushed input into.
+pub(in crate::lower) struct TabStore {
+    /// The `tabsend~`.
+    pub(in crate::lower) sender: usize,
+    /// Its table, with the points as loaded (their count sets how many the run stores).
+    pub(in crate::lower) table: tabsig::TabSig,
+}
+
+/// The [`TabStore`]s of region canvas `c`: its `tabsend~` boxes and those of the plain sub-patches below it, by node.
+pub(in crate::lower) fn tab_stores(patch: &Patch, c: usize) -> Vec<TabStore> {
+    let senders: Vec<(usize, String)> = patch
+        .nodes
+        .iter()
+        .filter(|n| {
+            n.kind == NodeKind::Object
+                && n.name == "tabsend~"
+                && tabsig::region_canvas(patch, n.index) == Some(c)
+        })
+        .filter_map(|n| match n.args.as_slice() {
+            [Arg::Sym(t)]
+                if pdlang_control::control::pd_sendtab_sender(patch, t) == Some(n.index) =>
+            {
+                Some((n.index, t.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    if senders.is_empty() {
+        return Vec::new();
+    }
+    let Ok(init) = pdlang_control::control::pd_sendtab_init(patch) else {
+        return Vec::new();
+    };
+    senders
+        .into_iter()
+        .filter_map(|(sender, name)| {
+            let data = init.get(&name)?;
+            Some(TabStore {
+                sender,
+                table: tabsig::TabSig {
+                    interp: false,
+                    name,
+                    data: data.clone().into(),
+                    slot: None,
+                    alts: Vec::new(),
+                },
+            })
+        })
+        .collect()
+}
+
 /// A region's receiver that runs before its sender needs the previous window's samples in a ring of its region
 /// ([`tab_rings`]): every segment of the region's run reads the ring, and its last stores the sender's input. `Ok` when
 /// the receiver is tied to a region ([`tabsig::region_canvas`]), the refusal otherwise.
@@ -1150,6 +1204,9 @@ pub(in crate::lower) struct Body {
     pub(in crate::lower) plan: Option<UnitPlan>,
     /// The canvas's [`TabRing`]s, one entry per ring in the order of [`tab_rings`].
     pub(in crate::lower) tab_rings: Vec<RingBody>,
+    /// The canvas's [`TabStore`]s in the order of [`tab_stores`], each with the sender's input: the last segment of a
+    /// run stores it into the table's queue cells.
+    cell_stores: Vec<(TabStore, Signal)>,
     /// The graph holds a `tabreceive~`: each sample's loop seeds the sample's index in the window under
     /// [`TABRECV_TICK_KEY`].
     tabrecv: bool,
@@ -1228,14 +1285,15 @@ fn holds_tabrecv(sig: &Signal) -> bool {
 
 impl Body {
     /// `rings` are the canvas's [`tab_rings`] with the sender's input of each (the resolver's extra inputs after the
-    /// outlets' trees). A `line~` steps once a sample of the run, so with a transform the refusal of one that segments
-    /// on both sides of a unit read.
+    /// outlets' trees), `stores` its [`tab_stores`] with theirs (after the rings'). A `line~` steps once a sample of the
+    /// run, so with a transform the refusal of one that segments on both sides of a unit read.
     pub(in crate::lower) fn new(
         patch: &Patch,
         sh: &Shape,
         trees: Vec<Signal>,
         plan: Option<UnitPlan>,
         rings: Vec<(TabRing, Signal)>,
+        stores: Vec<(TabStore, Signal)>,
     ) -> Result<Body, String> {
         let tab_rings: Vec<RingBody> = rings
             .into_iter()
@@ -1259,6 +1317,9 @@ impl Body {
         for r in &tab_rings {
             ctl_leaves(&r.store, &mut ctl);
         }
+        for (_, s) in &stores {
+            ctl_leaves(s, &mut ctl);
+        }
         let mut seg_ctl = Vec::new();
         if let Some(p) = &plan {
             for (k, s) in p.segs.iter().enumerate() {
@@ -1275,6 +1336,9 @@ impl Body {
                     }
                     for r in &tab_rings {
                         ctl_leaves(&r.store, &mut here);
+                    }
+                    for (_, s) in &stores {
+                        ctl_leaves(s, &mut here);
                     }
                 }
                 for n in &here {
@@ -1303,6 +1367,7 @@ impl Body {
             trees,
             plan,
             tab_rings,
+            cell_stores: stores,
             tabrecv,
             ctl,
             seg_ctl,
@@ -1468,6 +1533,23 @@ pub(in crate::lower) fn emit<'ctx>(
             let v = tabsig::tabsend_flush(builder, i32t, v, &format!("reg.tsf{}", k));
             builder.build_store(gep(rt.tab_rings[k], s), v).unwrap();
         }
+        let mut eval = |sig: &Signal| {
+            eval_node(
+                sig,
+                env.module,
+                builder,
+                env.fma_fn,
+                f32t,
+                i32t,
+                env.oscs,
+                env.lops,
+                env.noises,
+                &[],
+                qrt,
+                &mut cache,
+            )
+        };
+        store_cells(builder, i32t, body, qrt, s, &mut eval);
         let s_next = builder.build_int_add(s, c64(1), "reg.s.next").unwrap();
         builder.build_store(s_slot, s_next).unwrap();
         builder.build_unconditional_branch(check).unwrap();
@@ -1493,6 +1575,35 @@ pub(in crate::lower) fn emit<'ctx>(
         .into_int_value();
     let nxt32 = builder.build_int_truncate(nxt, i32t, "reg.nxt32").unwrap();
     builder.build_store(rt.slot, nxt32).unwrap();
+}
+
+/// The stores of `body`'s [`TabStore`]s at window sample `s` (an int below `N`) of a run, in the run's last segment: each
+/// sender's flushed input into its table's queue cells (`tabsig::tabsend_store`: point `s` while `s < min(N, points)`).
+/// A sender the queue plan holds no cells for (its `tabread` not built on the queue) stores nothing.
+fn store_cells<'ctx>(
+    builder: &Builder<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    body: &Body,
+    qrt: Option<&super::super::QueueRt<'ctx>>,
+    s: IntValue<'ctx>,
+    eval: &mut dyn FnMut(&Signal) -> inkwell::values::FloatValue<'ctx>,
+) {
+    for (k, (st, input)) in body.cell_stores.iter().enumerate() {
+        let Some(buf) = tabsig::tabsend_cells(builder, qrt, st.sender, &st.table) else {
+            continue;
+        };
+        let v = eval(input);
+        let v = tabsig::tabsend_flush(builder, i32t, v, &format!("reg.tcf{}", k));
+        tabsig::tabsend_store(
+            builder,
+            buf,
+            s,
+            v,
+            st.table.data.len(),
+            body.n,
+            &format!("reg.tcs{}", k),
+        );
+    }
 }
 
 /// One run of a region whose canvas holds units, at the builder's position, which is left after it: per segment of the
@@ -1608,6 +1719,7 @@ fn emit_cut<'ctx>(
                         let p = elem(builder, f32t, rt.tab_rings[k], smp, "reg.tsr");
                         store_f(builder, p, v);
                     }
+                    store_cells(builder, i32t, body, qrt, smp, &mut eval);
                 }
             },
         );
