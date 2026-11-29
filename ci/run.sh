@@ -14,7 +14,7 @@
 #                     # leg (harness/plibpd.py vs harness/baselines/plibpd-<mode>.json) and the
 #                     # FascinationMachine vs libpd leg (harness/fmpd.py vs harness/baselines/fmpd-<mode>.json);
 #                     # then the legs ctlvec-pdlang, cyclone, ctlexpr, sigexpr,
-#                     # tests, tabsig-hv, extsig, externals-pd, extlib, midivec, paramvec, fm-gate,
+#                     # tests, tabsig-hv, extsig, extpath, extlib, midivec, paramvec, fm-gate,
 #                     # plib-gate, forms-gate, vanilla-inv and hvcc-scope, in that order
 #   ci/run.sh sweep-err [sweep.py args]
 #                     # cargo build, then sweep.py on harness/corpus-errors.txt: every row is
@@ -93,23 +93,22 @@
 #                     # GATED, legs of `full`: hvcc's test_signal_cyclone / test_control_expr / test_signal_expr
 #                     # vectors + probes, with ctlvec-pdlang's contract
 #   ci/run.sh tests   # GATED, also a leg of `full`: the compliance test suite, make -C tests validate check
-#                     # (tests/README.md; expr~, fexpr~, control expr and Pd's table signal objects in libpd /
-#                     # pdlang mode are its tests/cases/sigexpr.mk, fexpr.mk, ctlexpr.mk and tabsig.mk);
+#                     # (tests/README.md; expr~, fexpr~, control expr, Pd's table signal objects and the built-in
+#                     # C externals in libpd / pdlang mode are its tests/cases/sigexpr.mk, fexpr.mk, ctlexpr.mk,
+#                     # tabsig.mk and externals.mk);
 #                     # FAIL on a validate error, a FAIL or a missing result
 #   ci/run.sh tabsig-hv
 #                     # GATED, a leg of `full`: Pd's table signal objects in hvcc mode vs hvcc (>= 90 dB)
 #   ci/run.sh extsig  # GATED, a leg of `full` after tabsig-hv: the C externals lowered as signal units
 #                     # (Pd's extra/ classes the compiler embeds; `choice` is compiled and linked with them) in the pd modes, compiled and linked with the shim and the external's own C,
 #                     # vs the same C run by the shim-hosted driver on the same input (harness/ext_signal_check.py)
-#   ci/run.sh externals-pd
-#                     # GATED, a leg of `full` after extsig: the same externals (`lrshift~` p251 rows, `bob~` p252 rows,
-#                     # `choice` p259 rows) in the pd modes vs libpd
-#                     # running the real external (harness/plibpd.py): every row >= 90 dB with a line-exact trace and not
-#                     # below the dB held in harness/baselines/externals-pd-<mode>.txt (an externals library's rows are
-#                     # cyclone-ext's). Then its sub-leg extpath (extpath_run): Pd's `loop~` p301 rows compiled from the
-#                     # descriptor harness/testdata/extpath-cycle287/descriptors/loop~.desc loaded with --ext-path, the
-#                     # same bars against harness/testdata/extpath-cycle287/extpath-<mode>.txt
-#   ci/run.sh extlib  # GATED, a leg of `full` after externals-pd: the library a user links with a patch that has C externals
+#   ci/run.sh extpath # GATED, a leg of `full` after extsig: Pd's `loop~` p301 rows compiled from the descriptor
+#                     # harness/testdata/extpath-cycle287/descriptors/loop~.desc loaded with --ext-path, in the pd modes
+#                     # vs libpd running the real external (harness/plibpd.py): every row >= 90 dB with a line-exact trace
+#                     # and not below the dB held in harness/testdata/extpath-cycle287/extpath-<mode>.txt (the built-in
+#                     # externals vs libpd are the compliance suite's tests/cases/externals.mk; an externals library's
+#                     # rows are cyclone-ext's)
+#   ci/run.sh extlib  # GATED, a leg of `full` after extpath: the library a user links with a patch that has C externals
 #                     # (`externals/build.sh native|wasm32|arm <outdir>`: the shim and the 3 built-in classes). Each patch of
 #                     # harness/testdata/extlib-cycle258 (`lrshift~`, `choice`) is compiled, linked with it and rendered
 #                     # natively and on wasm32 under wasmtime: the renders equal bit for bit, both channels audible; an `lrshift~`
@@ -120,7 +119,7 @@
 #   ci/run.sh cyclone-ext
 #                     # GATED, NOT a leg of quick or full: the cyclone externals library (the pdlang-cyclone repo,
 #                     # mounted from PDLANG_CYCLONE_SRC) at the tree ci/cyclone.pin names: its `make check`, its
-#                     # tests/signal rows through extsig's check and its tests/pd rows through externals-pd's (the same
+#                     # tests/signal rows through extsig's check and its tests/pd rows through extpath's (the same
 #                     # bars, its baselines), every compile with --ext-path=<repo>/descriptors, and its tests/lib patches
 #                     # linked with its library and the shim alone, native == wasm32 bit for bit, one linked for thumbv7em
 #   ci/run.sh inexact [--spec SPEC] [--rows FILE] [leg.py args]
@@ -510,7 +509,7 @@ full () {
   tests_run "$BIN"  # the compliance test suite (tests/): make -C tests validate check
   tabsig_hv_run "$BIN"  # hvcc-mode tabread~ / tabread4~ / tabwrite~ vs hvcc, >= 90 dB
   extsig_run "$BIN"  # the embedded C externals (lrshift~, bob~, choice) through the shim vs the shim-hosted C on the same input, >= 120 dB (inf)
-  externals_pd_run "$BIN"  # the embedded classes of the leg's rows (lrshift~, bob~, choice) vs libpd running the real external, >= 90 dB and the held dB, traces line-exact
+  extpath_run "$BIN"  # loop~ from a descriptor loaded with --ext-path vs libpd running the real external, >= 90 dB and the held dB, traces line-exact
   extlib_run "$BIN"  # externals/build.sh for native, wasm32 and arm; the arm pools hold the classes; lrshift~ / choice patches equal bit for bit native vs wasm32 under wasmtime; an lrshift~ patch links for thumbv7em
   # Cheap legs before the forms gate (~31 min, the longest leg), so a failure in one
   # of them shows within minutes rather than after it (operator 2026-11-25).
@@ -521,7 +520,7 @@ full () {
   fm_gate_run "$BIN"
   plib_gate_run "$BIN"
   forms_gate_run "$BIN"
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; every check of the compliance test suite (tests/: expr~, fexpr~, control expr and the table signal objects tabread~ / tabread4~ / tabwrite~ / tabosc4~ / tabplay~, value / v, switch~, the array subcommands, run-time tables, constant set / symbol re-targets, route with symbol arguments, tabsend~ / tabreceive~, vsnapshot~, print~, delread~'s delay time and live control in reblocked canvases vs libpd among its rows) passes; hvcc-mode tabread~ / tabread4~, tabwrite~ and tabosc4~ probes (tabsig-hv) >= 90 dB vs hvcc native and wasm; probes of the classes the lowering builds as units, PD_LOWERED_EXTERNALS, (extsig) audible and >= 120 dB vs the shim-hosted external in both pd modes; probes of the classes of the leg's rows, lrshift~, bob~ and the cyclone ones, (externals-pd) audible, >= 90 dB vs libpd running the real external, not below the dB harness/baselines/externals-pd-<mode>.txt holds, with a line-exact trace in both pd modes; the C externals library of externals/build.sh builds for native, wasm32 and thumbv7em, its avg~ / lrshift~ / choice patches render bit for bit equal natively and on wasm32 under wasmtime (the choice patch reaches the shim's heap-full exit there too), an avg~ patch links for thumbv7em with the OWL flags and its -emit-header names the library and the setup symbols (extlib); MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv; every row of mainline hvcc's supported.md keeps hvcc's verdict and pdlang's hvcc-mode result in harness/hvcc-scope.tsv)"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; every check of the compliance test suite (tests/: expr~, fexpr~, control expr and the table signal objects tabread~ / tabread4~ / tabwrite~ / tabosc4~ / tabplay~, value / v, switch~, the array subcommands, run-time tables, constant set / symbol re-targets, route with symbol arguments, tabsend~ / tabreceive~, vsnapshot~, print~, delread~'s delay time and live control in reblocked canvases, the built-in C externals lrshift~ / bob~ / choice vs libpd among its rows) passes; hvcc-mode tabread~ / tabread4~, tabwrite~ and tabosc4~ probes (tabsig-hv) >= 90 dB vs hvcc native and wasm; probes of the classes the lowering builds as units, PD_LOWERED_EXTERNALS, (extsig) audible and >= 120 dB vs the shim-hosted external in both pd modes; probes of loop~ compiled from a descriptor loaded with --ext-path (extpath) audible, >= 90 dB vs libpd running the real external, not below the dB harness/testdata/extpath-cycle287/extpath-<mode>.txt holds, with a line-exact trace in both pd modes; the C externals library of externals/build.sh builds for native, wasm32 and thumbv7em, its avg~ / lrshift~ / choice patches render bit for bit equal natively and on wasm32 under wasmtime (the choice patch reaches the shim's heap-full exit there too), an avg~ patch links for thumbv7em with the OWL flags and its -emit-header names the library and the setup symbols (extlib); MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv; every row of mainline hvcc's supported.md keeps hvcc's verdict and pdlang's hvcc-mode result in harness/hvcc-scope.tsv)"
 }
 
 # bench tier: MEASUREMENT, not a pass/fail gate. harness/bench_pd.py (hvcc speed patches + kernel
@@ -1417,7 +1416,7 @@ tabsig_hv () {
 # plibpd's line of it (`<row> <dB|inf> audible <n>/<n> same ...`) and HELD-LIST (`<row> <dB|inf>`, `#` comments). A
 # row fails when it is missing, unlisted, not audible, has no line-exact trace, is below BAR dB, or is below its held dB
 # (held `inf`: not inf); a row above its held dB is reported as improved. Prints the counts, each line led by the leg's
-# name LEG (e.g. externals-pd); exit 1 on a failure.
+# name LEG (e.g. extpath); exit 1 on a failure.
 pd_leg_check () {
   local r
   : > "$3.names"
@@ -1455,6 +1454,16 @@ pd_leg_check () {
       exit (bad > 0)
     }' "$3"
 }
+
+# The dB bar of the pd_leg_run legs (extpath, and cyclone-ext's tests/pd rows) vs libpd running the real external: 90,
+# replaced by the caller's value for testing the check. The expected result is inf: the compiled unit calls the
+# external's own C. A class the image's libpd lacks (an externals library's, cyclone-ext) is linked into the oracle
+# driver through the environment variable PDLANG_EXT_SETUPS (harness/plibpd.py `build_driver`); that C is built with the
+# same flags on both sides, the driver's and the pdlang side's (plibpd.py `EXT_LINKED_FLAGS`, IEEE -O2, so a NaN stays a
+# NaN). The driver (harness/pd_io_driver.c) drops the console posts the *_setup calls make: a class's own setup-time
+# posts belong to loading the class, not to a patch's behaviour, and pdlang runs no setup, so the trace compared is what
+# the patch itself posts, line-exact. Posts made after the setup calls (object creation, a method, the DSP) are kept.
+EXT_PD_BAR="${EXT_PD_BAR:-90}"
 
 # pd_leg_run LEG PROBES BASELINES BAR BIN [PDLANG-ARG]: the rows of every folder of PROBES (a space-separated list of
 # dirs) through harness/plibpd.py in libpd and pdlang mode, each judged by pd_leg_check against BASELINES/LEG-<mode>.txt
@@ -1507,7 +1516,7 @@ pd_leg_run () {
 EXTSIG_PROBES="${EXTSIG_PROBES:-$HARNESS/testdata/externals-signal}"
 EXTSIG_BAR="${EXTSIG_BAR:-120}"
 # The descriptors of the classes externals/build.sh builds (externals/descriptors/): the ones the compiler embeds (bob~,
-# choice, lrshift~). Every compile of extsig, externals-pd and extlib passes the dir with --ext-path, as a user of a
+# choice, lrshift~). Every compile of extsig and extlib passes the dir with --ext-path, as a user of a
 # library does (docs/DESIGN-externals.md 2.10): a copy of a built-in descriptor in the dir leaves that class built in.
 EXT_CORE_DESCRIPTORS="${EXT_CORE_DESCRIPTORS:-$ROOT/externals/descriptors}"
 
@@ -1541,60 +1550,17 @@ extsig () {
   say "extsig tier: PASS"
 }
 
-# externals-pd: GATED, a leg of `full` after extsig. The C externals the lowering builds as signal units, in libpd and
-# pdlang mode, vs libpd RUNNING THE REAL EXTERNAL: extsig's reference is the same C under the shim, so a wrong shim or a
-# wrong descriptor passes it; this leg's reference is Pd itself. Every probe of $EXTERNALS_PD_PROBES (one folder per row,
-# its main file <row>/<row>.pd, a host event list beside it as <row>.events.txt) goes through harness/plibpd.py and must be
-# audible with a line-exact print trace, at least 8 rows per prefix, and each row's dB vs libpd must be at least
-# $EXTERNALS_PD_BAR (90) and not below the dB harness/baselines/externals-pd-<mode>.txt holds for it (`inf` held means
-# inf). The expected result is inf: the compiled unit calls the external's own C. lrshift~, bob~ and choice are Pd's own
-# and exist in the image's libpd. A class the image's libpd lacks (an externals library's, cyclone-ext) is linked into
-# the oracle driver through the environment variable PDLANG_EXT_SETUPS (harness/plibpd.py `build_driver`); that C is
-# built with the same flags on both sides, the driver's and the pdlang side's (plibpd.py `EXT_LINKED_FLAGS`, IEEE -O2, so
-# a NaN stays a NaN). The driver (harness/pd_io_driver.c) drops the console posts the *_setup calls make: a class's own
-# setup-time posts belong to loading the class, not to a patch's behaviour, and pdlang runs no setup, so the trace
-# compared is what the patch itself posts, line-exact. Posts made after the setup calls (object creation, a method, the
-# DSP) are kept.
-# EXTERNALS_PD_PROBES (a space-separated list of dirs)
-# and EXTERNALS_PD_BASELINES (the directory of the lists) replace the defaults, for testing the check. hvcc mode keeps
-# its refusal and has no row here. The prefix:
-#   p251  lrshift~: shifts 0, 1, 16, 63 (the largest in a block), 64 and 100 (past it), -5 and -64, no argument, a chain
-#         of two, a host message ([r fq]) driving the source's frequency and the unit inside a [pd sub] sub-patch; the
-#         sources are phasor~, osc~ and noise~, the source on the dac~'s left inlet and the unit's output on the right
-#   p252  bob~: noise~ / phasor~ through cutoff and resonance floats (0.3 / 0.5, a resonance of 3.9 near self-oscillation,
-#         resonance 0 with the cutoff at 0 and at 100000), a swept cutoff (phasor~) and a swept resonance (line~), two in
-#         series, after lrshift~ 5, no inlet connected, signals into all three inlets, a host message ([r fq]) driving the
-#         source, the unit inside a [pd sub] sub-patch and an extra creation argument (dropped as Pd does). The class's C
-#         is built with the flags libpd.a was built with (-O3 -ffast-math, harness/plibpd.py `ext_link_objects`): bob~
-#         is a double-precision solver whose last bits differ between a fast-math and an IEEE build
-#   p259  choice (15 rows; a control-only class the image's libpd carries, so no setup is linked in; each row's wet channel
-#         is osc~ 330 times a sig~ of (the last index + 1.5) * 0.25): three adds (one short list) then lists, no template,
-#         clear, print, choice 1 and the same list repeated, two boxes, a bang and floats, a [metro] counter through
-#         [pack] and a message box, the outlet into two [print]s in both orders and with a [del] chain between them in
-#         both orders, and host floats into the inlet. The heap cap (libpd has none) is not a row:
-#         harness/testdata/externals-pd/heapcap
-# The rows of another externals library (cyclone's, the pdlang-cyclone repo) are that library's tests, run by cyclone-ext.
-EXTERNALS_PD_PROBES="${EXTERNALS_PD_PROBES:-$HARNESS/testdata/externals-pd/probes}"
-EXTERNALS_PD_BASELINES="${EXTERNALS_PD_BASELINES:-$HARNESS/baselines}"
-EXTERNALS_PD_BAR="${EXTERNALS_PD_BAR:-90}"
-
-externals_pd_run () {  # $1 = pdlang binary
-  # the image's libpd defines every class of the rows, so the oracle driver links none; a value the caller exported is
-  # used (a self-test of the check that needs another set), for this leg's call only
-  local setups="${PDLANG_EXT_SETUPS:-}"
-  say "externals-pd: PDLANG_EXT_SETUPS=${setups:-(none)}"
-  PDLANG_EXT_SETUPS="$setups" pd_leg_run externals-pd "$EXTERNALS_PD_PROBES" "$EXTERNALS_PD_BASELINES" "$EXTERNALS_PD_BAR" "$1" \
-    "--ext-path=$EXT_CORE_DESCRIPTORS"
-  extpath_run "$1"
-}
-
-# extpath: GATED, a sub-leg of externals-pd (so of `full`): a class with no built-in descriptor, compiled from a
-# descriptor loaded with `--ext-path` (docs/DESIGN-externals.md, "The descriptor path"). The p301 rows of
+# extpath: GATED, a leg of `full` after extsig: a class with no built-in descriptor, compiled from a
+# descriptor loaded with `--ext-path` (docs/DESIGN-externals.md, "The descriptor path"), in libpd and pdlang mode vs libpd
+# RUNNING THE REAL EXTERNAL (extsig's reference is the same C under the shim, so a wrong shim or a wrong descriptor
+# passes it; this leg's reference is Pd itself). The built-in classes (lrshift~, bob~, choice) vs libpd are the
+# compliance suite's rows, tests/cases/externals.mk; the rows of another externals library (cyclone's, the pdlang-cyclone
+# repo) are that library's tests, run by cyclone-ext through the same pd_leg_run. The p301 rows of
 # $EXTPATH_PROBES use Pd's `loop~` (externals/src/pd/loop~.c, which no built-in descriptor and no externals/build.sh
 # class names); every compile gets `--ext-path=$EXTPATH_DESCRIPTORS`, which holds the descriptor harness/ext_descgen.py
 # writes for it, and plibpd.py links the real loop~.c (ext_link_objects, -DPD as Pd builds it). The image's libpd
 # defines `loop~` itself, so the oracle driver links nothing more (no PDLANG_EXT_SETUPS). Each row must be audible,
-# >= $EXTERNALS_PD_BAR dB vs libpd, not below the dB its list in $EXTPATH_BASELINES (extpath-<mode>.txt) holds, with a
+# >= $EXT_PD_BAR dB vs libpd, not below the dB its list in $EXTPATH_BASELINES (extpath-<mode>.txt) holds, with a
 # line-exact trace, in libpd and pdlang mode. The rows: harness/testdata/extpath-cycle287/gen_probes.py.
 EXTPATH_DIR="$HARNESS/testdata/extpath-cycle287"
 EXTPATH_PROBES="${EXTPATH_PROBES:-$EXTPATH_DIR/probes}"
@@ -1602,11 +1568,11 @@ EXTPATH_BASELINES="${EXTPATH_BASELINES:-$EXTPATH_DIR}"
 EXTPATH_DESCRIPTORS="${EXTPATH_DESCRIPTORS:-$EXTPATH_DIR/descriptors}"
 
 extpath_run () {  # $1 = pdlang binary
-  PDLANG_EXT_SETUPS="" pd_leg_run extpath "$EXTPATH_PROBES" "$EXTPATH_BASELINES" "$EXTERNALS_PD_BAR" "$1" \
+  PDLANG_EXT_SETUPS="" pd_leg_run extpath "$EXTPATH_PROBES" "$EXTPATH_BASELINES" "$EXT_PD_BAR" "$1" \
     "--ext-path=$EXTPATH_DESCRIPTORS"
 }
 
-externals_pd () {
+extpath () {
   versions
   cd "$SRC" || fail "cannot cd to $SRC"
   say "cargo build"
@@ -1614,11 +1580,11 @@ externals_pd () {
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
   [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
   cd "$ROOT" || fail "no repo root"
-  externals_pd_run "$BIN"
-  say "externals-pd tier: PASS"
+  extpath_run "$BIN"
+  say "extpath tier: PASS"
 }
 
-# extlib: GATED, a leg of `full` after externals-pd. The library a user links with a patch that has C externals
+# extlib: GATED, a leg of `full` after extpath. The library a user links with a patch that has C externals
 # (externals/build.sh) for the three targets: `native`, `wasm32` and `arm` each build the shim and every built-in class
 # (3; the list `build.sh classes` prints is checked against the descriptors of externals/descriptors/). Every patch of
 # $EXTLIB_PROBES (harness/testdata/extlib-cycle258: `lrshift~` driven from phasor~ / noise~ / sig~, and a `choice` patch
@@ -1639,7 +1605,7 @@ externals_pd () {
 # externals/build.sh; its table is in the leg's output, and its --self-test (a pool one below its use, a class of size 900)
 # must fail naming the pool. harness/test_pdshim_fmt.c compiles
 # the shim's own formatter on the host and compares it with vsnprintf. Not a vs-libpd leg: the classes' own audio
-# against libpd is externals-pd's.
+# against libpd is the compliance suite's (tests/cases/externals.mk).
 EXTLIB_PROBES="${EXTLIB_PROBES:-$HARNESS/testdata/extlib-cycle258}"
 
 # extlib_audible FILE: both channels of a 94 x 512 render hold a sample above 1e-3
@@ -1781,8 +1747,8 @@ extlib () {
 #      pool outgrown, or a known one grown past its recorded use, fails naming the pool, which a tampered copy of the
 #      descriptors (the object pool) and of externals/build.sh (MAX_SIG one below the use) must show.
 #   3. Its tests/signal probes through harness/ext_signal_check.py --manifest (extsig's check: the self-test, each row
-#      audible and >= $EXTSIG_BAR dB vs the shim-hosted external), its tests/pd rows through pd_leg_run (externals-pd's
-#      check: >= $EXTERNALS_PD_BAR dB vs libpd running the real external, line-exact traces, not below the dB of
+#      audible and >= $EXTSIG_BAR dB vs the shim-hosted external), its tests/pd rows through pd_leg_run (extpath's
+#      check: >= $EXT_PD_BAR dB vs libpd running the real external, line-exact traces, not below the dB of
 #      tests/baselines/ext-pd-<mode>.txt), in libpd and pdlang mode. Every pdlang compile reads the repo's descriptors
 #      (--ext-path=<repo>/descriptors), and the externals' C, the oracle driver's and the linked side's, is the repo's
 #      (PDLANG_EXT_SETUPS from its manifest, PDLANG_EXT_SRC / PDLANG_EXT_INC: harness/plibpd.py).
@@ -1885,10 +1851,10 @@ cyclone_ext () {
   grep -E ' (ERROR|SILENT) ' "$w/extsig.log"
   [ $rc -eq 0 ] || fail "cyclone-ext: the tests/signal rows failed extsig's check (rc=$rc, $w/extsig.log)"
 
-  say "cyclone-ext: the cyclone repo's tests/pd rows (externals-pd's check, --ext-path=<repo>/descriptors)"
+  say "cyclone-ext: the cyclone repo's tests/pd rows (extpath's check, --ext-path=<repo>/descriptors)"
   inc=$(awk '$1 == "include" && !/\|/ { printf "%s%s/%s", sep, root, $2; sep = ":" }' root="$c" "$c/manifest.txt")
   PDLANG_EXT_SETUPS="$(cyclone_ext_setups "$c")" PDLANG_EXT_SRC="$c/src" PDLANG_EXT_INC="$inc" \
-    pd_leg_run ext-pd "$c/tests/pd" "$c/tests/baselines" "$EXTERNALS_PD_BAR" "$BIN" "--ext-path=$c/descriptors"
+    pd_leg_run ext-pd "$c/tests/pd" "$c/tests/baselines" "$EXT_PD_BAR" "$BIN" "--ext-path=$c/descriptors"
 
   say "cyclone-ext: the cyclone repo's tests/lib patches, its library + the shim alone, native vs wasm32 (bit for bit)"
   for t in native wasm32 arm; do
@@ -2426,11 +2392,11 @@ case "${1:-}" in
   tests) tests ;;
   tabsig-hv) shift; tabsig_hv "$@" ;;
   extsig) shift; extsig "$@" ;;
-  externals-pd) shift; externals_pd "$@" ;;
+  extpath) shift; extpath "$@" ;;
   extlib) shift; extlib "$@" ;;
   cyclone-ext) shift; cyclone_ext "$@" ;;
   inexact) shift; inexact "$@" ;;
   inexact-gate) shift; inexact_gate "$@" ;;
   paramvec) shift; paramvec "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|vanilla-inv|hvcc-scope|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|ctlexpr [control_vectors.py args]|sigexpr [control_vectors.py args]|tests|tabsig-hv|extsig|externals-pd|extlib|cyclone-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|vanilla-inv|hvcc-scope|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|ctlexpr [control_vectors.py args]|sigexpr [control_vectors.py args]|tests|tabsig-hv|extsig|extpath|extlib|cyclone-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
 esac
