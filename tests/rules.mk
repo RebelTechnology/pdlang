@@ -56,10 +56,11 @@ results:
 # so pdlang and the libpd golden both render a copy, tap/<patch>.pd, that tools/tap.py gives a dac~ on every outlet of
 # every top-level expr~ / fexpr~ (it changes no print): the audio checks then see each expr~ output on every sample.
 # The abstractions the patches name are copied beside the copies (pdlang and Pd look for an abstraction in the
-# patch's own folder). patch_pd is the file a render reads: the tapped copy, else the patch ($<).
+# patch's own folder). patch_pd is the file a render reads: the tapped copy, the sound-file copy (below), else the
+# patch ($<).
 TAPPED := $(sort $(foreach m,libpd pdlang hvcc,$(patsubst %-$(m),%,$(filter sigexpr-%-$(m) p141%-$(m),$(ROWS)))))
 TAP_ABS := tap/t_delays.pd tap/t_delays_long.pd
-patch_pd = $(if $(filter $*,$(TAPPED)),tap/$*.pd,$<)
+patch_pd = $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$<))
 $(TAP_ABS): tap/%: %
 	@mkdir -p tap
 	@cp $< $@
@@ -69,6 +70,23 @@ $(foreach p,$(TAPPED),$(eval $(p)-pdlang.out $(p)-libpd.out $(p)-hvcc.out: tap/$
 # A golden depends on the patch, tap.py and the abstractions, not on the copy (order-only), so it survives make clean.
 $(foreach p,$(TAPPED),$(eval golden/libpd/$(p).out: $(TESTS)/tools/tap.py $(TAP_ABS:tap/%=%) | tap/$(p).pd))
 $(foreach p,$(TAPPED),$(eval golden/libpd/$(p).verify: | tap/$(p).pd))
+
+# Sound-file patches: the rows of cases/soundfiler.mk (prefix psf_) read `../snd/<file>`, sound files that
+# tools/gen_sounds.py writes from formulas at build time into snd/ (none is committed). Both sides render a copy,
+# sf/<patch>.pd, so snd/ is the folder beside the copy's and a relative name finds it as in Pd; tools/render.sh
+# points the reference pdlang_host_load at the copy's folder. snd/.made stamps the sounds.
+SOUNDED := $(sort $(foreach m,libpd pdlang hvcc,$(patsubst %-$(m),%,$(filter psf_%-$(m),$(ROWS)))))
+snd/.made: $(TESTS)/tools/gen_sounds.py
+	@python3 $< snd > /dev/null
+	@touch $@
+$(SOUNDED:%=sf/%.pd): sf/%.pd: %.pd
+	@mkdir -p sf
+	@cp $< $@
+$(foreach p,$(SOUNDED),$(eval $(p)-pdlang.out $(p)-libpd.out $(p)-hvcc.out: sf/$(p).pd snd/.made))
+# A golden depends on the patch, gen_sounds.py and the oracle, not on the copy or the sounds (order-only), so it
+# survives make clean.
+$(foreach p,$(SOUNDED),$(eval golden/libpd/$(p).out: $(TESTS)/tools/gen_sounds.py | sf/$(p).pd snd/.made))
+$(foreach p,$(SOUNDED),$(eval golden/libpd/$(p).verify: | sf/$(p).pd snd/.made))
 
 # Host events: a patch's optional patches/<patch>.events (tests/events.h) is read by both renderers, so it is a
 # prerequisite of the patch's golden and of each of its rows' outputs. patch_events is the file a render passes
@@ -118,7 +136,7 @@ golden/libpd/%.out: %.pd $(LIBPD)/lib/libpd.a $(TESTS)/oracle/libpd_render.c $(T
 # A manual re-check of every existing golden (e.g. after a CI image change): a second render, compared byte for byte
 # (audio and trace). Never a file, so always run.
 golden/libpd/%.verify: golden/libpd/%.out %.pd | libpd_render
-	@./libpd_render $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(word 2,$^)) $(@:.verify=.out2) $(@:.verify=.trace2) $(SR) $(FRAMES) $(patch_events)
+	@./libpd_render $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$(word 2,$^))) $(@:.verify=.out2) $(@:.verify=.trace2) $(SR) $(FRAMES) $(patch_events)
 	@cmp -s $< $(@:.verify=.out2) || { echo "golden-check: $<: audio differs on a second render"; exit 1; }
 	@cmp -s $(<:.out=.trace) $(@:.verify=.trace2) || { echo "golden-check: $(<:.out=.trace): trace differs on a second render"; exit 1; }
 

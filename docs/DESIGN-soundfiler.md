@@ -9,9 +9,11 @@ design follows the operator's requirements for this case (tolerant accept, stric
 - the object imports the host function only when the patch reads a file.
 
 hvcc mode keeps its refusal: hvcc rejects `soundfiler` (ERROR_UNKNOWN_OBJECT). `write` is out of scope here. Pd's
-source is cited as `src/<file>.c` at f009fd8d (`sh harness/pd_src.sh`). The probes are in
-`harness/testdata/soundfiler-cycle293/` (README there). Their libpd results are in the loop's
-`.10km/evidence/cycle293-worker3-lklr70jq/probes-libpd/` (`<row>.txt` is Pd's console, `<row>.f32` the render).
+source is cited as `src/<file>.c` at f009fd8d (`sh harness/pd_src.sh`). The probes are the `psf_*` rows of the
+compliance test suite, `tests/cases/soundfiler.mk` (what each pins is in its comments; the patches
+`tests/patches/psf_*.pd` from `tests/tools/gen_probes.py`, the sound files from `tests/tools/gen_sounds.py` at build
+time). Their first libpd results are in the loop's `.10km/evidence/cycle293-worker3-lklr70jq/probes-libpd/`
+(`<row>.txt` is Pd's console, `<row>.f32` the render).
 
 ## 1. Pd's behaviour
 
@@ -292,9 +294,11 @@ Refusals (errors), each naming the soundfiler and the reason:
   `sound/` is never a row. I05's `declare -stdpath ./` comes before the canvas folder in B15's order. It names
   Pd's library folder, which holds no `../sound/`, so it does not change what is found (measured: no post in libpd
   with this layout).
-- **Gate rows.** The `psf_*` probes become plibpd rows (`harness/testdata/soundfiler-pd/`, step 2), with `snd/`
-  generated into the work folder by `gen_sounds.py` before the run. A committed rows file then cannot hold a
-  recorded sound. Their prints are line-exact with libpd, and `psf_play` renders the table.
+- **Gate rows.** The `psf_*` probes are rows of the compliance test suite (`tests/cases/soundfiler.mk`, the host
+  route in libpd and pdlang mode), with `snd/` generated under the suite's build folder by `tests/tools/gen_sounds.py`
+  and each patch rendered on both sides from a copy beside it (`tests/rules.mk` "Sound-file patches"), so no
+  recorded sound is committed. `tests/tools/render.sh` links the reference `pdlang_host_load` and sets
+  `PDLANG_FILE_DIR` to the copy's folder, as plibpd does.
 
 ## 8. The OWL host
 
@@ -606,6 +610,13 @@ unchanged: `irdiff_mode.sh` libpd and pdlang over `--sel 'soundfiler|tabread|tab
 Still refused, by name: a read into such a receive that a run-time source may send (`SF_HOST_RUNTIME_REFUSAL`,
 naming the source), an unfed receive's `soundfiler` (class `soundfiler` is not lowered: no read reaches it), and the
 list of step 4.
+
+**Gate rows** (as built). The 32 `psf_*` probes are rows of the compliance test suite, `tests/cases/soundfiler.mk`,
+on the host route in libpd and pdlang mode (`make -C tests check`, the `tests` gate leg): 27 rows `exact` and
+`trace` (6 audible), `psf_difflen` (B8) and `psf_resize_up` (B18) `trace-except` Pd's one post, and `psf_nosuchtable`
+(B6), `psf_usage` (B14) and `psf_reread` (B16) `refused` by name; the suite's oracle writes Pd's posts, the
+`verbose(2)` line too, into the golden trace as plibpd's driver does. The embedded route stays covered by the
+driver's unit tests.
 
 **Step 3: breadth (about 120).** I04L, I06L (two tables), I07L (a send-fed name) on both routes; the other readers
 over a length word (`tabread~`, `tabosc4~`, `tabplay~`, control `tabread`, `array size`); multi-table reads (B7,
