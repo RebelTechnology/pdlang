@@ -1389,6 +1389,47 @@ delay `samplerate~` sets at load (`1000 / sr` ms).
   message refusals in `pd randomloopfm` (four up to the census's `--max 6`); the queue route refuses the same `block~ 4096 4 1` with the same text
   (`dev queue-diag`).
 
+*BT5b17 (`cos~` and the never-fires drop in a reblocked canvas: `qtfm1`'s spectral blur `abs_monoblur4096`).* Lifted in
+libpd and pdlang mode; hvcc mode unchanged (it never reads `block~`). The abstraction is a `block~ 4096 4 1` canvas: a
+windowed `rfft~ -> /~ -> tabsend~`, a `bang~ -> t b b b -> until` loop over the frame (`tabread`, a running sum
+`tabwrite`n into a second table, a `max` -> `* 100` -> `max 1` -> `$1 200` -> `line~` gain), `tabreceive~` of the sum times
+the `line~` times `cos~` of `noise~` phases -> `rifft~` -> the window -> `outlet~`; its `pd tables` sub-patch holds the
+window's saved data and a rebuild chain (`bng -> samplerate~ -> / 1024 -> osc~ -> *~ -> +~ -> tabwrite~`) that never fires.
+- **Pd's rule** (source at f009fd8d). `cos~` is one perform over the canvas's vector (`src/d_osc.c` 159-170, `cos_dsp`),
+  a table lookup per sample with no state and no use of the sample rate (`src/d_osc.h` 22-71, `COSPERF`), so a canvas run
+  at overlap times the rate (`src/d_ugen.c` 1143) leaves its output unchanged: it is a region class at any overlap
+  (`region::region_signal_ok`). The rebuild chain never sends on a headless device: an IEM `bng` with no receive name and
+  its init flag clear never sends (`src/g_all_guis.c` `iem_inttosymargs`), `samplerate~` sends only when a bang reaches it,
+  and the `tabwrite~` it ends in writes only after a `bang` / `start` (`src/d_array.c`), which never comes: the chain has no
+  effect in Pd, so taking it out is exact.
+- **What is built.** The never-fires drop (`desugar_gui`, the control layer's `desugar/neverfire.rs`) runs after the
+  reblocking check, and `unit/dead.rs`'s `prune` (before the check) deletes the dead `bng` and writer first, so the check
+  saw `samplerate~ -> / 1024 -> osc~` as members and refused the `osc~` (overlap above 1, or a float into it at overlap 1).
+  Now `prune`, for a reblocking canvas whose check still refuses, asks the drop for its boxes on its own input
+  (`dead::never_fire_drops`: the connected objects `desugar_gui` turns into comments, its warnings not printed twice) and
+  takes those inside the canvas out with their connections: a box the drop removes is not a member of its region. A
+  canvas the check passes is never desugared there, so its IR is unchanged; the drop's own rule, warning text and hvcc
+  mode are unchanged.
+- **Measured.** `tests/cases/overlap.mk` (`make -C tests validate check`, both pd modes): `cos~` alone at `block~ 256 4`,
+  `1024 4` and `512 2` (with a quarter-phase second `cos~`), the dead chain beside a live `*~` path at `256 4`
+  (`pov_deadosc_4`) and `256` (`pov_deadosc_1`), and in a plain sub-patch below a `1024 4` canvas whose live path reads the
+  table it would rebuild (`pov_deadosc_nest`): exact vs libpd (inf dB). The blur's signal half (window, `rfft~`,
+  `tabsend~` -> `tabreceive~`, `cos~` of a `noise~` phase and of that phase minus 0.25, `rifft~`, a loadbang `line~`
+  gain) at `1024 4` and, with the dead `pd tables` chain, `4096 4` (`pov_blurlite_*`): libpd exact; pdlang 135.1 and
+  133.7 dB (`snr 120`: the transforms run in binary32, `fft-float`). Unit tests: `unit/monoblur_tests.rs`.
+- **Stays refused.** A live `osc~` / `phasor~` at an overlap above 1 and a live float into one at overlap 1 (a chain a
+  receive can feed is not dropped); the blur's frame loop itself: a control `tabwrite` in a signal sub-patch ("`tabwrite`
+  inside a signal sub-patch (a table written at run time is not built there)", `control/prims.rs` `pd_mtab_add`), and a
+  `tabreceive~` of a table a control `tabwrite` writes (`PD_MTAB_UNBUILT_READERS`). The monoblur-like rows with that loop
+  are not in `overlap.mk`.
+- **The next blocker** (`blockers.py --queue`, both pd modes alike): the `abs_monoblur4096` `block~` row is gone; `qtfm1`'s
+  first row is `vline~` (object 17, `qtfm1.pd:297`, "a message into this signal object ... is not lowered in a patch the
+  run-time queue lowers"), four `vline~` rows in `pd randomloopfm` up to `--max 6`. The abstraction alone (a scratch
+  wrapper `osc~ -> [abs_monoblur4096] -> dac~`) now stops at its frame loop's `tabwrite` (object 17,
+  `abs_monoblur4096.pd:19`), and the queue route (`dev queue-diag --all`) refuses that `tabwrite` (node 124780561) after
+  the `vline~` rows, with a `bang~ -> t` signal-to-control coupling there: the run-time table write in a signal sub-patch is
+  the canvas's next step.
+
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
 `blockunit-pd` rows rerun at `--pd-host-block` 37, 32 and 480; a host message mid-tick in both pd modes. Codegen step.
