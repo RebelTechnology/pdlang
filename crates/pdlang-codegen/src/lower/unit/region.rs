@@ -1223,14 +1223,14 @@ pub(in crate::lower) struct Body {
 
 /// The [`Signal::Ctl`] leaves of `sig`, into `out`.
 fn ctl_leaves(sig: &Signal, out: &mut Vec<usize>) {
-    if let Signal::Ctl(ni) = sig {
-        if !out.contains(ni) {
-            out.push(*ni);
+    sig.visit_once(&mut |s| {
+        if let Signal::Ctl(ni) = s {
+            if !out.contains(ni) {
+                out.push(*ni);
+            }
         }
-    }
-    for k in sig.kids() {
-        ctl_leaves(k, out);
-    }
+        true
+    });
 }
 
 /// Seed the memo with the value cell of each of `body`'s message-driven `sig~` nodes, and with the output at the
@@ -1278,9 +1278,14 @@ fn seed_ctl<'ctx>(
 /// Does `sig` or a tree under it hold a `tabreceive~`?
 fn holds_tabrecv(sig: &Signal) -> bool {
     // A receiver over a written table is the writer's slot read at the sample's index (`resolve.rs`).
-    matches!(sig, Signal::TabRecv(..))
-        || matches!(sig, Signal::TabRead(_, _, x, _) if x.node_index() == TABRECV_TICK_KEY)
-        || sig.kids().into_iter().any(holds_tabrecv)
+    let mut held = false;
+    sig.visit_once(&mut |s| {
+        held = held
+            || matches!(s, Signal::TabRecv(..))
+            || matches!(s, Signal::TabRead(_, _, x, _) if x.node_index() == TABRECV_TICK_KEY);
+        !held
+    });
+    held
 }
 
 impl Body {

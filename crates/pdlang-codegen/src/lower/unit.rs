@@ -281,13 +281,12 @@ impl Walk {
 
 /// Every unit the tree `sig` reads, by node.
 pub(in crate::lower) fn unit_reads(sig: &Signal, out: &mut Vec<usize>) {
-    if let Signal::UnitOut(node, _) = sig {
-        out.push(*node);
-        return;
-    }
-    for k in sig.kids() {
-        unit_reads(k, out);
-    }
+    sig.visit_once(&mut |s| {
+        if let Signal::UnitOut(node, _) = s {
+            out.push(*node);
+        }
+        true
+    });
 }
 
 /// The cut of a patch whose resolved trees reach the units `nodes` (inputs `inputs`, one tree per signal inlet),

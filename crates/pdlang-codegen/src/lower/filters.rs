@@ -5,6 +5,7 @@ use super::{
     arg_f32, build_fp_binop_intrinsic, resolve_signal, BinRight, Builder, FilterKind, FloatValue,
     Module, Patch, SendRecvPlan, Signal, UnOp, HV_BP_Q_MIN, HV_LOP_TWO_PI,
 };
+use std::rc::Rc;
 
 /// `bp~`'s creation args (cycle 22): `$1` = fc (default 22050, hvcc `@hv_arg $1
 /// fc float 22050`), `$2` = q (default 1, `@hv_arg $2 q float 1`). hvcc's values
@@ -421,27 +422,30 @@ pub(super) fn unop_inlet_check(patch: &Patch, src: &pdparse::Node) -> Result<(),
 #[allow(clippy::approx_constant)]
 pub(super) fn cos_expansion(cos_index: usize, input: Signal) -> Signal {
     let k = |j: usize| cos_inner_key(cos_index, j);
-    let b = Box::new;
-    let sig = |s: &Signal| BinRight::Signal(Box::new(s.clone()));
+    // Each node is built once and every use shares it (`Rc`): the series reads `x` and `x2` many times, and a tree
+    // copy per use would multiply the input's size by about 60 per chained `cos~`.
+    let b = Rc::new;
+    let sig = |s: &Rc<Signal>| BinRight::Signal(s.clone());
     let sc = |v: f32| BinRight::Scalar(v as f64);
+    let input = b(input);
     // wrap~ (wrap~.pd): x - floor(x).
-    let floor = Signal::Floor(k(0), b(input.clone()));
-    let w = Signal::Sub(k(1), b(input), sig(&floor));
-    let a = Signal::Sub(k(2), b(w), sc(0.5));
-    let ab = Signal::Unary(k(3), UnOp::Abs, b(a));
-    let c = Signal::Sub(k(4), b(ab), sc(0.25));
-    let x = Signal::Mul(k(5), b(c), sc(6.28319_f32));
-    let x2 = Signal::Mul(k(6), b(x.clone()), sig(&x));
-    let x3 = Signal::Mul(k(7), b(x.clone()), sig(&x2));
-    let x5 = Signal::Mul(k(8), b(x3.clone()), sig(&x2));
-    let x7 = Signal::Mul(k(9), b(x5.clone()), sig(&x2));
-    let x9 = Signal::Mul(k(10), b(x7.clone()), sig(&x2));
-    let t3 = Signal::Mul(k(11), b(x3), sc(0.166667_f32));
-    let s1 = Signal::Sub(k(12), b(x), sig(&t3));
-    let s2 = Signal::Fma(k(13), b(x5), sc(0.00833333_f32), sig(&s1));
-    let t7 = Signal::Mul(k(14), b(x7), sc(0.000198413_f32));
-    let s3 = Signal::Sub(k(15), b(s2), sig(&t7));
-    Signal::Fma(cos_index, b(x9), sc(2.75573e-06_f32), sig(&s3))
+    let floor = b(Signal::Floor(k(0), input.clone()));
+    let w = b(Signal::Sub(k(1), input, sig(&floor)));
+    let a = b(Signal::Sub(k(2), w, sc(0.5)));
+    let ab = b(Signal::Unary(k(3), UnOp::Abs, a));
+    let c = b(Signal::Sub(k(4), ab, sc(0.25)));
+    let x = b(Signal::Mul(k(5), c, sc(6.28319_f32)));
+    let x2 = b(Signal::Mul(k(6), x.clone(), sig(&x)));
+    let x3 = b(Signal::Mul(k(7), x.clone(), sig(&x2)));
+    let x5 = b(Signal::Mul(k(8), x3.clone(), sig(&x2)));
+    let x7 = b(Signal::Mul(k(9), x5.clone(), sig(&x2)));
+    let x9 = b(Signal::Mul(k(10), x7.clone(), sig(&x2)));
+    let t3 = b(Signal::Mul(k(11), x3, sc(0.166667_f32)));
+    let s1 = b(Signal::Sub(k(12), x, sig(&t3)));
+    let s2 = b(Signal::Fma(k(13), x5, sc(0.00833333_f32), sig(&s1)));
+    let t7 = b(Signal::Mul(k(14), x7, sc(0.000198413_f32)));
+    let s3 = b(Signal::Sub(k(15), s2, sig(&t7)));
+    Signal::Fma(cos_index, x9, sc(2.75573e-06_f32), sig(&s3))
 }
 
 /// Cycle 105 (B105 step 2): if `sig` is the root of a [`cos_expansion`] (its last `Fma`, keyed by
@@ -546,7 +550,7 @@ pub(super) fn resolve_binop_right(
                     class, src.index, e
                 )
             })?;
-            Ok(BinRight::Signal(Box::new(sig)))
+            Ok(BinRight::Signal(Rc::new(sig)))
         }
     }
 }

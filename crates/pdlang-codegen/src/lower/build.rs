@@ -19,6 +19,7 @@ use super::{pdparse, sigexpr, tabsig};
 use super::{BiquadState, OutBufs, SampleGraph, SegRole, TabSig};
 use inkwell::types::{FloatType, IntType, PointerType, VoidType};
 use pdlang_control::control::warn::{self, Warning};
+use std::rc::Rc;
 
 /// Build the `pdlang_render` module for an arbitrary (in-scope) patch by WALKING
 /// THE PARSED GRAPH — the single lowering pass that replaces the two cycle-10
@@ -902,8 +903,8 @@ fn bgm_roots(
                     None => s,
                     Some(acc) => Signal::Add(
                         fanin_add_key(dacs[0].index, DAC_SUM_INLET + c, j),
-                        Box::new(s),
-                        BinRight::Signal(Box::new(acc)),
+                        Rc::new(s),
+                        BinRight::Signal(Rc::new(acc)),
                     ),
                 });
             }
@@ -1040,7 +1041,7 @@ fn root_tabsend_store(
             slot: None,
             alts: Vec::new(),
         }),
-        super::signal::TabFeed::Direct(Box::new(input)),
+        super::signal::TabFeed::Direct(Rc::new(input)),
         64,
     ))
 }
@@ -1361,8 +1362,8 @@ fn bgm_sc_input(
                 )?;
                 acc = Signal::Add(
                     fanin_add_key(node, 0, j),
-                    Box::new(acc),
-                    BinRight::Signal(Box::new(next)),
+                    Rc::new(acc),
+                    BinRight::Signal(Rc::new(next)),
                 );
             }
             return Ok(Some(acc));
