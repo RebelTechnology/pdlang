@@ -1,0 +1,191 @@
+# Pd's own C externals of extra/ the compiler builds in (`lrshift~`, `bob~`, `choice`: externals/descriptors/) in libpd
+# and pdlang mode, vs libpd running the real external (the image's libpd.a carries all three). The compiled patch calls
+# the external's own C: tools/render.sh links the pd shim (externals/shim/pdshim.c) and, for each `<class>_setup` the
+# object leaves undefined, the class's C from externals/src/<library>/, built with libpd.a's flags (-O3 -ffast-math)
+# when libpd.a defines the class, so every row matches Pd bit for bit. One rule per patch; each row checks the audio
+# (`exact`) and the print trace (`trace`). No row needs --ext-path. hvcc mode refuses these classes and has no row here.
+# The externals of another library (cyclone's, the pdlang-cyclone repo) are that library's tests (ci/run.sh cyclone-ext).
+
+# p251: lrshift~: shifts 0, 1, 16, 63 (the largest in a block), 64 and 100 (past it), -5 and -64, no argument, a chain
+# of two, a host message ([r fq], p251k_hostfreq.events) driving the source's frequency and the unit inside a [pd sub]
+# sub-patch; the sources are phasor~, osc~ and noise~, the source on the dac~'s left inlet and the unit's output on the
+# right.
+p251a_shift0-libpd p251a_shift0-pdlang: golden/libpd/p251a_shift0.out
+	exact $@ $^
+	trace $@ $^
+
+p251b_shift1-libpd p251b_shift1-pdlang: golden/libpd/p251b_shift1.out
+	exact $@ $^
+	trace $@ $^
+
+p251c_shift16-libpd p251c_shift16-pdlang: golden/libpd/p251c_shift16.out
+	exact $@ $^
+	trace $@ $^
+
+p251d_shift63-libpd p251d_shift63-pdlang: golden/libpd/p251d_shift63.out
+	exact $@ $^
+	trace $@ $^
+
+p251e_shift64-libpd p251e_shift64-pdlang: golden/libpd/p251e_shift64.out
+	exact $@ $^
+	trace $@ $^
+
+p251f_shift100-libpd p251f_shift100-pdlang: golden/libpd/p251f_shift100.out
+	exact $@ $^
+	trace $@ $^
+
+p251g_shiftm5-libpd p251g_shiftm5-pdlang: golden/libpd/p251g_shiftm5.out
+	exact $@ $^
+	trace $@ $^
+
+p251h_shiftm64-libpd p251h_shiftm64-pdlang: golden/libpd/p251h_shiftm64.out
+	exact $@ $^
+	trace $@ $^
+
+p251i_noarg-libpd p251i_noarg-pdlang: golden/libpd/p251i_noarg.out
+	exact $@ $^
+	trace $@ $^
+
+p251j_chain-libpd p251j_chain-pdlang: golden/libpd/p251j_chain.out
+	exact $@ $^
+	trace $@ $^
+
+p251k_hostfreq-libpd p251k_hostfreq-pdlang: golden/libpd/p251k_hostfreq.out
+	exact $@ $^
+	trace $@ $^
+
+p251l_subpatch-libpd p251l_subpatch-pdlang: golden/libpd/p251l_subpatch.out
+	exact $@ $^
+	trace $@ $^
+
+# p252: bob~: noise~ / phasor~ through cutoff and resonance floats (0.3 / 0.5, a resonance of 3.9 near self-oscillation,
+# resonance 0 with the cutoff at 0 and at 100000), a swept cutoff (phasor~) and a swept resonance (line~), two in
+# series, after lrshift~ 5, no inlet connected, signals into all three inlets, a host message ([r fq],
+# p252j_hostfreq.events) driving the source, the unit inside a [pd sub] sub-patch and an extra creation argument
+# (dropped as Pd does). bob~ is a double-precision solver whose last bits differ between a fast-math and an IEEE build,
+# so its C is built with libpd.a's flags (-O3 -ffast-math).
+p252a_noise_floats-libpd p252a_noise_floats-pdlang: golden/libpd/p252a_noise_floats.out
+	exact $@ $^
+	trace $@ $^
+
+p252b_highres-libpd p252b_highres-pdlang: golden/libpd/p252b_highres.out
+	exact $@ $^
+	trace $@ $^
+
+p252c_cut0_res0-libpd p252c_cut0_res0-pdlang: golden/libpd/p252c_cut0_res0.out
+	exact $@ $^
+	trace $@ $^
+
+p252d_sweepcut-libpd p252d_sweepcut-pdlang: golden/libpd/p252d_sweepcut.out
+	exact $@ $^
+	trace $@ $^
+
+p252e_sweepres-libpd p252e_sweepres-pdlang: golden/libpd/p252e_sweepres.out
+	exact $@ $^
+	trace $@ $^
+
+p252f_series-libpd p252f_series-pdlang: golden/libpd/p252f_series.out
+	exact $@ $^
+	trace $@ $^
+
+p252g_lrshift_bob-libpd p252g_lrshift_bob-pdlang: golden/libpd/p252g_lrshift_bob.out
+	exact $@ $^
+	trace $@ $^
+
+p252h_unconnected-libpd p252h_unconnected-pdlang: golden/libpd/p252h_unconnected.out
+	exact $@ $^
+	trace $@ $^
+
+p252i_threesignals-libpd p252i_threesignals-pdlang: golden/libpd/p252i_threesignals.out
+	exact $@ $^
+	trace $@ $^
+
+p252j_hostfreq-libpd p252j_hostfreq-pdlang: golden/libpd/p252j_hostfreq.out
+	exact $@ $^
+	trace $@ $^
+
+p252k_subpatch-libpd p252k_subpatch-pdlang: golden/libpd/p252k_subpatch.out
+	exact $@ $^
+	trace $@ $^
+
+p252l_extraarg-libpd p252l_extraarg-pdlang: golden/libpd/p252l_extraarg.out
+	exact $@ $^
+	trace $@ $^
+
+p252m_cutbig_res0-libpd p252m_cutbig_res0-pdlang: golden/libpd/p252m_cutbig_res0.out
+	exact $@ $^
+	trace $@ $^
+
+# p259: choice, a control-only class: the run-time queue calls its methods and its outlet runs the downstream at once.
+# Each row's wet channel is osc~ 330 times a sig~ of (the last index + 1.5) * 0.25: three adds (one short list) then
+# lists, no template, clear, print (its posts are trace lines), choice 1 and the same list repeated, two boxes, a bang
+# and floats, a [metro] counter through [pack] and through a message box, the outlet into two [print]s in both orders
+# and with a [del] chain between them in both orders, and host floats into the inlet (p259o_host_float.events, at tick
+# starts, so both modes agree).
+p259a_add3_lists-libpd p259a_add3_lists-pdlang: golden/libpd/p259a_add3_lists.out
+	exact $@ $^
+	trace $@ $^
+
+p259b_no_template-libpd p259b_no_template-pdlang: golden/libpd/p259b_no_template.out
+	exact $@ $^
+	trace $@ $^
+
+p259c_clear-libpd p259c_clear-pdlang: golden/libpd/p259c_clear.out
+	exact $@ $^
+	trace $@ $^
+
+p259d_print-libpd p259d_print-pdlang: golden/libpd/p259d_print.out
+	exact $@ $^
+	trace $@ $^
+
+p259e_nonrepeat-libpd p259e_nonrepeat-pdlang: golden/libpd/p259e_nonrepeat.out
+	exact $@ $^
+	trace $@ $^
+
+p259f_repeat-libpd p259f_repeat-pdlang: golden/libpd/p259f_repeat.out
+	exact $@ $^
+	trace $@ $^
+
+p259g_two_boxes-libpd p259g_two_boxes-pdlang: golden/libpd/p259g_two_boxes.out
+	exact $@ $^
+	trace $@ $^
+
+p259h_bang_float-libpd p259h_bang_float-pdlang: golden/libpd/p259h_bang_float.out
+	exact $@ $^
+	trace $@ $^
+
+p259i_metro_pack-libpd p259i_metro_pack-pdlang: golden/libpd/p259i_metro_pack.out
+	exact $@ $^
+	trace $@ $^
+
+p259j_metro_msgbox-libpd p259j_metro_msgbox-pdlang: golden/libpd/p259j_metro_msgbox.out
+	exact $@ $^
+	trace $@ $^
+
+p259k_order_ab-libpd p259k_order_ab-pdlang: golden/libpd/p259k_order_ab.out
+	exact $@ $^
+	trace $@ $^
+
+p259l_order_ba-libpd p259l_order_ba-pdlang: golden/libpd/p259l_order_ba.out
+	exact $@ $^
+	trace $@ $^
+
+p259m_delay_chain-libpd p259m_delay_chain-pdlang: golden/libpd/p259m_delay_chain.out
+	exact $@ $^
+	trace $@ $^
+
+p259n_delay_chain_ba-libpd p259n_delay_chain_ba-pdlang: golden/libpd/p259n_delay_chain_ba.out
+	exact $@ $^
+	trace $@ $^
+
+p259o_host_float-libpd p259o_host_float-pdlang: golden/libpd/p259o_host_float.out
+	exact $@ $^
+	trace $@ $^
+
+# p259z: choice's heap cap (docs/DESIGN-compat.md `ext-heap-cap`; libpd has none): a [metro 1] sends about 750 adds,
+# the shim's heap holds 372 templates, and the `list 1 0` at 800 ms answers from them (`idx: 0`). The audio, whose wet
+# channel follows the index, matches Pd bit for bit. The trace is not checked: pdlang posts one line Pd does not
+# (`pdlang: choice heap full (16412 bytes requested), message dropped`, at 372 ms), and the trace checks only leave out
+# lines of the golden.
+p259z_heap_cap-libpd p259z_heap_cap-pdlang: golden/libpd/p259z_heap_cap.out
+	exact $@ $^

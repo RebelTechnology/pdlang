@@ -1,0 +1,16 @@
+#N canvas 0 50 450 300 12;
+#X obj 30 30 noise~;
+#X obj 30 70 bob~;
+#X obj 30 110 dac~;
+#X obj 30 150 loadbang;
+#X msg 30 190 0 \, 3.9 1000;
+#X obj 30 230 line~;
+#X msg 30 270 800;
+#X connect 0 0 1 0;
+#X connect 0 0 2 0;
+#X connect 1 0 2 1;
+#X connect 3 0 4 0;
+#X connect 4 0 5 0;
+#X connect 5 0 1 2;
+#X connect 3 0 6 0;
+#X connect 6 0 1 1;
