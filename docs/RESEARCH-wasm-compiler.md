@@ -5,16 +5,18 @@ WebAssembly backend? The bar: the module (plus its JS glue) at most 15 MB compre
 in under 500 ms in a browser-class wasm engine (the median of several runs after a warm-up, download and instantiation
 excluded and reported apart).
 
-Answer: **yes on both numbers, but not yet a usable compiler.** The module is 7.2 MB with brotli (10.0 MB with
-`gzip -9`), and it compiles the measured 101-box patch in a median 138 ms (pdlang mode) / 95 ms (hvcc mode) in Node's
-V8, with an object byte-identical to the native compiler's. On the other patches measured, though, it emits wrong objects
-or stops with an internal error, because the compiler assumes a 64-bit `usize` (section 5). That fix is a refactor of
-the lowering's memo keys, and until it lands the wasm-hosted compiler cannot be trusted on patches that hold
-abstractions or sub-patches.
+Answer: **yes on both numbers.** The module is 7.2 MB with brotli (10.0 MB with `gzip -9`), and it compiles the
+measured 101-box patch in a median 137 ms (pdlang mode) / 97 ms (hvcc mode) in Node's V8, with an object byte-identical
+to the native compiler's. Every object measured, on four patches in both modes, is byte-identical to the native
+compiler's but one, a different fold of NaN maths by the wasm-hosted LLVM (section 5b). The spike's first measurement
+found wrong objects on the patches with sub-patches, because the lowering's memo keys assumed a 64-bit `usize`; the
+keys are structured now (section 5a), and those patches build identical objects.
 
-Everything below was measured on pdlang `ed054a21` plus the spike's commits (no file under `crates/`, `src/`, `ci/`,
-`harness/` or `tests/` changes). The logs are in the loop's evidence dir `.10km/evidence/cycle325-worker3-il4daomq/`
-(`measure.log`, `objdiff.log`, `llvm-build.log`, `clean-build.log`).
+The first measurement (sections 2 and 3 as the spike left them, the "spike" columns of section 4) was on pdlang
+`ed054a21` plus the spike's commits; its logs are in the loop's evidence dir `.10km/evidence/cycle325-worker3-il4daomq/`
+(`measure.log`, `objdiff.log`, `llvm-build.log`, `clean-build.log`). The re-measurement with structured memo keys (section
+4's main columns, section 5a) is on pdlang `f59c6b0a`; its logs are in `.10km/evidence/cycle327-worker1-bbz8zg6l/`
+(`measure.log`, `wasm-llvm.log`, `wasm-pdlang.log`).
 
 ## 1. Recipe
 
@@ -97,8 +99,6 @@ amount.
 | `Cargo.toml` | inkwell feature `no-libffi-linking` | inkwell's build script links `-lffi` on every non-Windows target, but emscripten has no libffi. Only LLVM's interpreter needs it, and the compiler never runs that. |
 | `crates/pdlang-codegen/src/lib.rs` `init_all_targets` | `Target::initialize_webassembly` on `target_family = "wasm"` | The wasm build has only the WebAssembly backend. |
 | `crates/pdlang-control/src/control/plan.rs` `ControlPlan::build` | On wasm, the control-plan build runs as a direct call on the main stack, not on a `CTL_STACK_BYTES` (1 GiB) thread | Emscripten without `-pthread` cannot spawn a thread. The main stack is 128 MiB (`WASMC_STACK_MB`), so a patch whose synchronous message recursion needs more than that overflows it. This was not exercised by the measured patches. |
-| `crates/pdlang-control/src/control/desugar.rs` | `1usize << 40` becomes `AFTER_FILE_SERIAL` (2^40 on 64-bit, 2^28 on 32-bit) | `1usize << 40` does not compile for a 32-bit `usize`. |
-| `crates/pdlang-codegen/src/lower/eval.rs` | the `1 << 32` / `2 << 32` / `3 << 32` slot spans below `PD_TICK_RUN_KEY` become `TICK_SLOT_SPAN` (2^32 on 64-bit, 2^10 on 32-bit) | They do not compile (const-eval overflow) for a 32-bit `usize`. This is a stopgap: see section 5. |
 | `crates/pdlang-driver/src/lib.rs`, `src/main.rs` | `run_args` and an exported `extern "C" pdlang_run(argc, argv)` | A page compiles many patches on one instance. `main` cannot be called again, because Rust's runtime reads `argv` once and a second `callMain` sees the first call's freed argument strings. |
 
 What else was not exercised: `-fmath=host`, `--ext-path` (C external descriptors), `soundfiler` reads of host sound
@@ -106,8 +106,10 @@ files, and the `render-emit-*` / `dev` commands. All file access goes through st
 so any file a patch reads must be written into the module's file system first (`run.cjs` copies the patch's folder).
 Nothing in the shipping `-c` path spawns a process or loads a JIT.
 
-The native build is unaffected: every change is gated on `target_family = "wasm"` or `target_pointer_width`, applies
-only to the scratch tree, and this commit has no file under `crates/` or `src/`.
+The native build is unaffected: every change is gated on `target_family = "wasm"` and applies only to the scratch
+tree. The spike's patch also carried two stopgaps that only made the code compile for a 32-bit `usize` (a smaller
+tick-run slot span in `lower/eval.rs`, a smaller nesting-serial offset in `control/desugar.rs`); the tree needs neither
+now (section 5a).
 
 ## 4. Times
 
@@ -128,52 +130,56 @@ the patch 12 times: the first (cold) run, a second warm-up, then 10 timed runs. 
 reads the patch from MEMFS and writes the object there. The native time includes process start and LLVM's
 initialisation, which the wasm time does not, so the ratio below slightly understates the per-compile cost.
 
-Module start, the same on every row (± 5 ms): `WebAssembly.compile` 51 ms, factory (compile + instantiate + start)
-101-114 ms.
+Module start, the same on every row (± 5 ms): `WebAssembly.compile` 52-53 ms, factory (compile + instantiate + start)
+105-110 ms. The re-measured module (structured memo keys, `f59c6b0a`) is 26,033,266 bytes raw, 10,000,642 with
+`gzip -9` and 7,179,948 with brotli q11 (glue unchanged), within 0.3 % of section 2's.
 
-| Patch (boxes) | Mode | Native median (min-max) ms | Wasm cold 1st ms | Wasm median (min-max) ms, 10 runs | Ratio | Object vs native |
-|---|---|---:|---:|---:|---:|---|
-| `tests/patches/sigexpr/p141a_nan.pd` (64) | pdlang | 35.8 (34.2-37.0) | 395 | 65.9 (53.7-67.8) | 1.8x | identical |
-| | hvcc | 43.2 (42.4-44.2) | 387 | 75.5 (57.5-80.9) | 1.7x | **differs** (7,052 vs 7,300 bytes; cause 5b) |
-| **`patch100.pd` (101)** | **pdlang** | **77.9 (76.2-78.6)** | **542** | **137.6 (133.1-191.2)** | **1.8x** | **identical** (20,480 bytes) |
-| | **hvcc** | **62.0 (61.2-63.1)** | **457** | **94.7 (90.3-125.7)** | **1.5x** | **identical** (9,424 bytes) |
-| `harness/testdata/fire2-cycle64/test-00-fire.pd` (154) | pdlang | 111.7 (111.0-114.1) | 637 | 187.7 (180.2-263.4) | 1.7x | **differs** (11,721 vs 14,940 bytes; cause 5a) |
-| | hvcc | 77.4 (76.6-78.1) | — | — | — | **fails**: `error: internal: fma plan fuses *~ (node 1048585) into add 1070596093 but the tree does not have it as an operand` (5a) |
-| `harness/testdata/fire1-cycle63/test-01-fire.pd` (174) | pdlang | 93.3 (92.0-94.4) | 591 | 155.7 (149.0-211.3) | 1.7x | **differs** (10,372 vs 13,834 bytes; 5a) |
-| | hvcc | 84.2 (83.7-87.2) | — | — | — | **fails**, as fire2 (5a) |
+| Patch (boxes) | Mode | Native median (min-max) ms | Wasm cold 1st ms | Wasm median (min-max) ms, 10 runs | Ratio | Object vs native | Spike's object (`ed054a21`) |
+|---|---|---:|---:|---:|---:|---|---|
+| `tests/patches/sigexpr/p141a_nan.pd` (64) | pdlang | 35.6 (35.2-36.2) | 394 | 66.1 (55.4-67.4) | 1.9x | identical (6,454 bytes) | identical |
+| | hvcc | 42.5 (42.1-43.1) | 398 | 78.5 (58.1-80.2) | 1.8x | **differs** (7,052 vs 7,300 bytes; cause 5b) | differs, the same |
+| **`patch100.pd` (101)** | **pdlang** | **76.2 (75.6-78.2)** | **533** | **136.7 (132.8-188.8)** | **1.8x** | **identical** (20,480 bytes) | identical |
+| | **hvcc** | **60.4 (59.5-63.0)** | **458** | **97.1 (89.8-122.7)** | **1.6x** | **identical** (9,424 bytes) | identical |
+| `harness/testdata/fire2-cycle64/test-00-fire.pd` (154) | pdlang | 110.3 (109.1-112.1) | 674 | 212.0 (205.5-248.4) | 1.9x | identical (14,940 bytes) | differed (11,721 bytes; 5a) |
+| | hvcc | 75.9 (74.7-76.9) | 558 | 132.9 (128.6-179.9) | 1.8x | identical (10,115 bytes) | failed: `error: internal: fma plan fuses *~ (node 1048585) into add 1070596093 but the tree does not have it as an operand` (5a) |
+| `harness/testdata/fire1-cycle63/test-01-fire.pd` (174) | pdlang | 91.3 (89.5-92.1) | 622 | 170.6 (166.5-219.1) | 1.9x | identical (13,834 bytes) | differed (10,372 bytes; 5a) |
+| | hvcc | 83.0 (82.2-84.5) | 571 | 153.2 (148.7-195.9) | 1.8x | identical (11,541 bytes) | failed, as fire2 (5a) |
 
-The fire rows' wasm times are for wrong (smaller) objects, so they only show the trend.
+The spike's own times (`ed054a21`, its `measure.log`) for the rows it built right were within 3 % of these; its fire
+rows were faster because their objects were wrong (22-34 % smaller).
 
-Against the bar (under 500 ms for a 100-object patch, median after a warm-up): **yes**. It is 138 ms in pdlang mode and
-95 ms in hvcc mode, 3.6x and 5.3x inside the bar, and 1.5-1.8x the native time (the planner guessed 1.5-3x and
-150-300 ms). The cold first compile on a fresh instance is slower: 457-542 ms for the measured patch. V8 starts on its
+Against the bar (under 500 ms for a 100-object patch, median after a warm-up): **yes**. It is 137 ms in pdlang mode and
+97 ms in hvcc mode, 3.7x and 5.2x inside the bar, and 1.6-1.9x the native time (the planner guessed 1.5-3x and
+150-300 ms). The cold first compile on a fresh instance is slower: 458-533 ms for the measured patch. V8 starts on its
 baseline (Liftoff) code and tiers up to TurboFan in the background, so the first compile in a page lands near the bar.
 A page that compiles one throwaway patch at load, or uses V8's code cache for the module, avoids that.
 
-## 5. Blockers: why other patches go wrong
+## 5. Blockers: why other patches went wrong
 
-### 5a. The lowering assumes a 64-bit `usize` (blocks a usable wasm32 compiler)
+### 5a. The lowering assumed a 64-bit `usize` (fixed: structured memo keys)
 
-The lowering memoises IR values in `HashMap<usize, FloatValue>` caches. The keys are node indices or synthetic keys in
+The lowering memoises IR values in per-sample caches. The spike found their keys were node indices or synthetic keys in
 disjoint regions carved from `usize::MAX`: about 25 key functions such as `fanin_add_key` (`usize::MAX / 4 -
-((dst * 8 + inlet) << 16) - j`, `crates/pdlang-codegen/src/lower/plans.rs:153`), `hip_inner_key` (`MAX / 2`),
-`pd_slop_key` (`MAX / 65536 - 6 * node - inlet`) and `PD_TICK_RUN_KEY` (`MAX / 524288`). Node indices of the k-th
-flattened sub-patch are `SUB_BASE * k + ordinal` with `SUB_BASE = 2^20` (`crates/pdlang-front/src/pdparse.rs:516`).
-This works in a 64-bit space but cannot fit in 32 bits. For example, `(dst * 8 + inlet) << 16` loses its high bits for
-any node of a sub-patch, so keys of different nodes collide and a cache lookup returns another node's value. The fire
-patches' failure decodes to exactly that. Key 1070596093 = `MAX/4 - (48 << 16) - 2`, and `48 = (8 * 1048582) mod
-2^16`, so node 1048582's key landed where the fma plan looked for node 1048585's operand. Release builds wrap silently.
-A build with overflow checks (`WASMC_OVERFLOW_CHECKS=1`) panics nowhere, because a lossy `<<` and a key that lands
-inside another region are not overflow panics. The objects are 22-34 % smaller (`objdiff.log`: 2,812-3,301 differing
-disassembly lines), which fits values reused across nodes.
+((dst * 8 + inlet) << 16) - j`), `hip_inner_key` (`MAX / 2`), `pd_slop_key` (`MAX / 65536 - 6 * node - inlet`) and
+the tick-run flag (`MAX / 524288`). Node indices of the k-th flattened sub-patch are `SUB_BASE * k + ordinal` with
+`SUB_BASE = 2^20` (`crates/pdlang-front/src/pdparse.rs:516`). That worked in a 64-bit space but could not fit in 32
+bits: `(dst * 8 + inlet) << 16` lost its high bits for any node of a sub-patch, so keys of different nodes collided and
+a cache lookup returned another node's value. The fire patches' failure decoded to exactly that. Key 1070596093 =
+`MAX/4 - (48 << 16) - 2`, and `48 = (8 * 1048582) mod 2^16`, so node 1048582's key landed where the fma plan looked
+for node 1048585's operand. Release builds wrapped silently, and a build with overflow checks (`WASMC_OVERFLOW_CHECKS=1`)
+panicked nowhere, because a lossy `<<` and a key that lands inside another region are not overflow panics. The objects
+were 22-34 % smaller (`objdiff.log`: 2,812-3,301 differing disassembly lines), which fits values reused across nodes.
 
-The patch's `TICK_SLOT_SPAN` and `AFTER_FILE_SERIAL` stopgaps only make the code compile. A correct fix gives the
-lowering 64-bit memo keys on every host: a `MemoKey = u64` type for the caches and every key function, with node
-indices widened where they become keys. It is mechanical but wide: 80 cache `get` / `insert` / `contains_key` / `remove`
-/ `entry` sites, about 25 key functions in `crates/pdlang-codegen/src/lower/`, and the 11 cache signatures. It needs
-the native IR unchanged (an irdiff on every mode). Estimate: one Worker task. A wasm64 host (memory64) would avoid it,
-but Rust has no `wasm64-unknown-emscripten` target. `wasm64-unknown-unknown` is tier 3, has no libc for LLVM's C++,
-and needs nightly `build-std`.
+The fix (operator decision 2026-11-29) is a key type that names what it caches, not a wider integer:
+`crates/pdlang-codegen/src/lower/memo.rs` `MemoKey`, one variant per family (`Node(NodeId)` for a node's own output,
+`NodeId` a `u32`; `FaninAdd { dst, inlet, j }`, `HipInner { hip, j }`, `TickRun`, ...), derived `Hash` / `Eq` and no
+`Ord`. Every cache is a `HashMap<MemoKey, FloatValue>` and `Signal`'s first field is the `MemoKey`, so two keys are
+equal only when their family and every field are, on any host. The nesting serial the desugaring gives an added box is
+one past the patch's own largest serial (`control/desugar.rs` `after_file_serial`), not `2^40 + index`. Only cache
+identity changed, not the order the lowering emits IR in: the release irdiffs of every mode against the parent
+(`--all`, 5487 rows, 22018 comparisons each) are `differing=0` for hvcc, libpd and pdlang mode
+(`.10km/evidence/cycle327-worker1-bbz8zg6l/irdiff_*.log`). The wasm-hosted compiler now builds both fire patches in
+both modes, each object byte-identical to the native one (section 4).
 
 ### 5b. LLVM folds invalid FP operations on a wasm host (objects differ; the outputs are likely equivalent)
 
@@ -193,11 +199,12 @@ patch the build would carry.
 
 | Bar | Result | Verdict |
 |---|---|---|
-| Module + glue at most 15 MB compressed | 7.19 MB brotli q11, 9.99 MB `gzip -9` (26.0 MB raw) | **yes** |
-| 100-object patch under 500 ms (median after a warm-up, Node V8) | 137.6 ms pdlang mode, 94.7 ms hvcc mode; instantiation 101-114 ms apart; the cold first compile 457-542 ms | **yes** |
+| Module + glue at most 15 MB compressed | 7.20 MB brotli q11, 10.02 MB `gzip -9` (26.1 MB raw) | **yes** |
+| 100-object patch under 500 ms (median after a warm-up, Node V8) | 136.7 ms pdlang mode, 97.1 ms hvcc mode; instantiation 105-110 ms apart; the cold first compile 458-533 ms | **yes** |
 | WebAssembly backend only | the module holds only LLVM's WebAssembly target | **yes** |
-| Correct objects | identical on the measured patch (both modes) and on `p141a_nan` in pdlang mode; wrong or refused on the fire patches (5a); a different fold of NaN maths on `p141a_nan` hvcc (5b) | **no, until 5a is fixed** |
+| Correct objects | identical on 7 of the 8 measured objects (4 patches, both modes, the two fire patches included); a different fold of NaN maths on `p141a_nan` hvcc (5b) | **yes but 5b** |
 
-The size and speed bars are met with room to spare. What stops a shippable in-browser compiler is the 32-bit `usize`
-in the lowering's key scheme (5a), not LLVM, wasm or the browser. Untested: a real browser page (no Chromium here),
-deep-recursion patches against the 128 MiB stack, and the reads that `-fmath=host`, `--ext-path` and `soundfiler` do.
+The size and speed bars are met with room to spare, and with structured memo keys (5a) the measured objects match the
+native compiler's but for 5b's NaN folding, an LLVM host difference. Untested: a real browser page (no Chromium here),
+patches beyond the four measured, deep-recursion patches against the 128 MiB stack, and the reads that `-fmath=host`,
+`--ext-path` and `soundfiler` do.
