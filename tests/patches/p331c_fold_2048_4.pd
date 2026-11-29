@@ -1,0 +1,14 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 osc~ 330;
+#X obj 20 50 dac~ 1 2;
+#X obj 20 80 p331ab_fold4 p331c-sz;
+#X obj 20 110 loadbang;
+#X msg 20 140 \; p331c-sz 2048;
+#X msg 20 170 512;
+#X obj 20 200 s p331c-sz;
+#X floatatom 20 230 7 0 0 0 - p331c-sz - 0;
+#X connect 0 0 2 0;
+#X connect 2 0 1 0;
+#X connect 2 0 1 1;
+#X connect 3 0 4 0;
+#X connect 5 0 6 0;

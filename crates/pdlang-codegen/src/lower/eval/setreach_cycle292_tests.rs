@@ -2,7 +2,7 @@
 //! ([`set_box_may_retarget`] in `writer_of_fill`): a box whose messages reach a table object along its wires, its
 //! `s` / `send` and `;` names, or a path not known at compile time, counts; a box whose every path ends at a box that
 //! outputs nothing of a `set` (a `floatatom`, a binop, ...) or at a `print` does not. The renders against libpd are
-//! the `vanobj-pd` leg's p313g / p313i probes (harness/testdata/delreadtime-cycle286/probes).
+//! the p313g / p313i rows of `tests/cases/vanobj.mk`.
 use super::tabreceive_cycle239_tests::{array, pp, refusal, MODES};
 use super::*;
 use crate::lower::*;

@@ -1,0 +1,14 @@
+#N canvas 0 0 900 700 10;
+#X obj 38 67 inlet~ fwd;
+#X obj 98 81 inlet~;
+#X obj 98 30 loadbang;
+#X msg 98 54 10000;
+#X obj 38 181 p311_switch;
+#X obj 38 255 outlet~;
+#X obj 98 255 outlet~;
+#X connect 2 0 3 0;
+#X connect 3 0 1 0;
+#X connect 0 0 4 0;
+#X connect 1 0 4 1;
+#X connect 4 0 5 0;
+#X connect 4 1 6 0;

@@ -1,0 +1,9 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 osc~ 330;
+#X obj 20 50 dac~ 1 2;
+#X obj 20 80 p331ab_shift 512 2 1;
+#X obj 20 110 *~ 0.25;
+#X connect 0 0 2 0;
+#X connect 2 0 1 0;
+#X connect 0 0 3 0;
+#X connect 3 0 1 1;

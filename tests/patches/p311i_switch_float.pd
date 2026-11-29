@@ -1,0 +1,15 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 loadbang;
+#X msg 20 50 10000;
+#X obj 20 80 osc~ 220;
+#X obj 20 110 p311_switch;
+#X obj 20 140 *~ 0.1;
+#X obj 20 170 *~ 0.1;
+#X obj 20 200 dac~;
+#X connect 0 0 1 0;
+#X connect 2 0 3 0;
+#X connect 1 0 3 1;
+#X connect 3 0 4 0;
+#X connect 3 1 5 0;
+#X connect 4 0 6 0;
+#X connect 5 0 6 1;

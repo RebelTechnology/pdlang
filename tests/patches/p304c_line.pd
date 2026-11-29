@@ -1,0 +1,7 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 catch~ t;
+#X obj 20 50 delwrite~ \$0-l 100;
+#X obj 20 80 delread~ \$0-l 15;
+#X obj 20 110 outlet~;
+#X connect 0 0 1 0;
+#X connect 2 0 3 0;

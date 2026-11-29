@@ -4,7 +4,7 @@
 //! into the `tabwrite~`, a `tabread4~` of its table into the `delwrite~` -- the per-sample body follows both. Each
 //! coupled shape renders the bits of the same boxes flattened into the root, whose sort is the same, in both creation
 //! orders of the delay pair; hvcc mode keeps its per-graph order refusal (`pdorder_cycle288_tests.rs`). The renders
-//! against libpd: the p335 rows of harness/testdata/delreadtime-cycle286.
+//! against libpd: the p335 rows of `tests/cases/vanobj.mk`.
 
 use crate::lower::*;
 use inkwell::context::Context;

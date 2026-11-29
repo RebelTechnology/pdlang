@@ -21,5 +21,28 @@ if [ "$rc" -ne 0 ]; then
   : > "$out"
   exit 0
 fi
-"$CC" "$base.o" host.o -lm -o "$base.exe" || exit 1
+# A patch that hosts a C external (an import `pdlang_ext_*`: Pd's `lrshift~`, ...) links the pd shim and, for each
+# undefined `<class>_setup`, the external's own C from externals/src/<library>/, as harness/plibpd.py's
+# `ext_link_objects` does: a class libpd.a defines is built with libpd.a's flags (-O3 -ffast-math), so both sides run
+# one build of the same C; any other with -O2.
+root=$(cd "$(dirname "$0")/../.." && pwd)
+undef=$(nm -u "$base.o" | awk '{print $NF}')
+ext=
+if printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
+  "$CC" -std=c99 -O2 -I "$root/externals/include" -c "$root/externals/shim/pdshim.c" -o "$base.pdshim.o" || exit 1
+  ext="$base.pdshim.o"
+  for s in $(printf '%s\n' "$undef" | grep '_setup$' | grep -v '^pdlang_ext_'); do
+    src=$(grep -lE "^[[:space:]]*([A-Za-z_]+[[:space:]]+)*void[[:space:]]+$s[[:space:]]*\([[:space:]]*void[[:space:]]*\)" \
+      "$root"/externals/src/*/*.c | head -n 1)
+    [ -n "$src" ] || { echo "render.sh: no C source under externals/src defines $s" >&2; exit 1; }
+    if nm -g --defined-only "${LIBPD:-/opt/libpd}/lib/libpd.a" 2> /dev/null | grep -q " $s\$"; then
+      flags="-O3 -ffast-math"
+    else
+      flags="-O2"
+    fi
+    "$CC" -w -DPD $flags -I "$root/externals/include" -c "$src" -o "$base.ext_$s.o" || exit 1
+    ext="$ext $base.ext_$s.o"
+  done
+fi
+"$CC" "$base.o" $ext host.o -lm -o "$base.exe" || exit 1
 "./$base.exe" "$out" "$base.trace" "$SR" "$FRAMES" $events

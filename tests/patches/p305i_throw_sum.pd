@@ -1,0 +1,14 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 p305i_three;
+#X obj 20 50 throw~ t;
+#X obj 20 80 throw~ t;
+#X obj 20 110 throw~ t;
+#X obj 20 140 catch~ t;
+#X obj 20 170 *~ 0.1;
+#X obj 20 200 dac~;
+#X connect 0 2 1 0;
+#X connect 0 0 2 0;
+#X connect 0 1 3 0;
+#X connect 4 0 5 0;
+#X connect 5 0 6 0;
+#X connect 5 0 6 1;

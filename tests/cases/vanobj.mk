@@ -7,9 +7,12 @@
 # `lop~` with a signal cutoff, `samplerate~`, `tabreceive~` / `tabsend~`, `bang~`, `vsnapshot~`, `print~`, `clip~`'s
 # inlets, table classes in sub-patches and reblocked canvases, a delay loop in a sub-tick `block~` canvas, `bp~`, a
 # float into a signal inlet, NaN and signed zeros through `max~` / `min~` / `clip~`, a phase float into `osc~` /
-# `phasor~`, unconnected signal inlets) in libpd and pdlang mode vs libpd. Same row form as
-# signal.mk. Every patch has its own dac~ and is driven from loadbang, metro and host [r] chains; each row checks the
-# audio and the print trace. A patch with a patches/<patch>.events file gets those host events into its plain receives
+# `phasor~`, unconnected signal inlets, a control float into `delread~`'s delay time, a capped `pipe` pool, `$0`
+# delay-line names, Pd's DSP sort order around sub-patch delay lines and table writers, messages into an `inlet~`, `set`
+# into a `floatatom`, live control in a reblocked canvas: floats into its scalar inlets, `bang~`, `tabsend~` in its
+# sub-canvas, an early table writer, `line~` / `tabread4~`, a `block~` set at load and `lrshift~`, and a delay loop
+# through `send~` / `receive~`) in libpd and pdlang mode vs libpd. Same row form as signal.mk. Every patch has its own
+# dac~ and is driven from loadbang, metro and host [r] chains; each row checks the audio and the print trace. A patch with a patches/<patch>.events file gets those host events into its plain receives
 # (tests/events.h); a patch with a patches/<patch>.receive-all marker is built with --host-receive-all without events
 # (tests/README.md).
 
@@ -4342,5 +4345,838 @@ p351o_zero_vd-libpd p351o_zero_vd-pdlang: golden/libpd/p351o_zero_vd.out
 	trace $@ $^
 
 p351p_zero_sub-libpd p351p_zero_sub-pdlang: golden/libpd/p351p_zero_sub.out
+	exact $@ $^
+	trace $@ $^
+
+# p297: a float into `delread~`'s delay-time inlet on every route: a loadbang message (a float, a list, `float 40`, over
+# a creation delay), a host receive (straight, through `* 2`, two floats in one block), a `metro` counter, a `del`, a
+# metro and a host receive into one reader. Pd's rule (src/d_delay.c `sigdelread_float`): the delay is read once a
+# block, so a message takes effect at the next 64-sample tick.
+p297a_lb_msg-libpd p297a_lb_msg-pdlang: golden/libpd/p297a_lb_msg.out
+	exact $@ $^
+	trace $@ $^
+
+p297b_lb_msg_arg-libpd p297b_lb_msg_arg-pdlang: golden/libpd/p297b_lb_msg_arg.out
+	exact $@ $^
+	trace $@ $^
+
+p297c_lb_list-libpd p297c_lb_list-pdlang: golden/libpd/p297c_lb_list.out
+	exact $@ $^
+	trace $@ $^
+
+p297d_lb_float-libpd p297d_lb_float-pdlang: golden/libpd/p297d_lb_float.out
+	exact $@ $^
+	trace $@ $^
+
+p297e_host-libpd p297e_host-pdlang: golden/libpd/p297e_host.out
+	exact $@ $^
+	trace $@ $^
+
+p297f_host_mul-libpd p297f_host_mul-pdlang: golden/libpd/p297f_host_mul.out
+	exact $@ $^
+	trace $@ $^
+
+p297g_metro-libpd p297g_metro-pdlang: golden/libpd/p297g_metro.out
+	exact $@ $^
+	trace $@ $^
+
+p297h_lb_del-libpd p297h_lb_del-pdlang: golden/libpd/p297h_lb_del.out
+	exact $@ $^
+	trace $@ $^
+
+p297i_metro_host-libpd p297i_metro_host-pdlang: golden/libpd/p297i_metro_host.out
+	exact $@ $^
+	trace $@ $^
+
+p297j_host_two-libpd p297j_host_two-pdlang: golden/libpd/p297j_host_two.out
+	exact $@ $^
+	trace $@ $^
+
+# p298: Pd's delay rule (d_delay.c `sigdelread_float`): delay 0 with the writer and with the reader sorted first, a
+# negative delay, one past the line, the half-sample rounding, a reader in an abstraction (p298f_rd.pd), two readers of
+# one line, a reader-first reader stepped by a metro, a 1 ms metro (the last float of a tick wins), a 1000 ms line, an
+# `env~` of a metro-stepped reader.
+p298a_zero_wfirst-libpd p298a_zero_wfirst-pdlang: golden/libpd/p298a_zero_wfirst.out
+	exact $@ $^
+	trace $@ $^
+
+p298b_zero_rfirst-libpd p298b_zero_rfirst-pdlang: golden/libpd/p298b_zero_rfirst.out
+	exact $@ $^
+	trace $@ $^
+
+p298c_negative-libpd p298c_negative-pdlang: golden/libpd/p298c_negative.out
+	exact $@ $^
+	trace $@ $^
+
+p298d_beyond-libpd p298d_beyond-pdlang: golden/libpd/p298d_beyond.out
+	exact $@ $^
+	trace $@ $^
+
+p298e_round-libpd p298e_round-pdlang: golden/libpd/p298e_round.out
+	exact $@ $^
+	trace $@ $^
+
+p298f_sub-libpd p298f_sub-pdlang: golden/libpd/p298f_sub.out
+	exact $@ $^
+	trace $@ $^
+
+p298g_two_readers-libpd p298g_two_readers-pdlang: golden/libpd/p298g_two_readers.out
+	exact $@ $^
+	trace $@ $^
+
+p298h_rfirst_metro-libpd p298h_rfirst_metro-pdlang: golden/libpd/p298h_rfirst_metro.out
+	exact $@ $^
+	trace $@ $^
+
+p298i_metro_fast-libpd p298i_metro_fast-pdlang: golden/libpd/p298i_metro_fast.out
+	exact $@ $^
+	trace $@ $^
+
+p298j_long_line-libpd p298j_long_line-pdlang: golden/libpd/p298j_long_line.out
+	exact $@ $^
+	trace $@ $^
+
+p298k_env-libpd p298k_env-pdlang: golden/libpd/p298k_env.out
+	exact $@ $^
+	trace $@ $^
+
+# p299: a `pipe` whose pending bound no rule proves, on the capped pool of 64 slots (`delay-pool-cap`): `env~`- or
+# host-fed, its delay set by the host, beside a provable `pipe`, two capped boxes, sprayloops' `env~ -> change -> moses
+# -> random -> route` chain into two pipes, host `clear`s.
+p299a_env_pipe-libpd p299a_env_pipe-pdlang: golden/libpd/p299a_env_pipe.out
+	exact $@ $^
+	trace $@ $^
+
+p299b_env_float-libpd p299b_env_float-pdlang: golden/libpd/p299b_env_float.out
+	exact $@ $^
+	trace $@ $^
+
+p299c_host-libpd p299c_host-pdlang: golden/libpd/p299c_host.out
+	exact $@ $^
+	trace $@ $^
+
+p299d_env_ms-libpd p299d_env_ms-pdlang: golden/libpd/p299d_env_ms.out
+	exact $@ $^
+	trace $@ $^
+
+p299e_beside-libpd p299e_beside-pdlang: golden/libpd/p299e_beside.out
+	exact $@ $^
+	trace $@ $^
+
+p299f_two-libpd p299f_two-pdlang: golden/libpd/p299f_two.out
+	exact $@ $^
+	trace $@ $^
+
+p299g_spray-libpd p299g_spray-pdlang: golden/libpd/p299g_spray.out
+	exact $@ $^
+	trace $@ $^
+
+p299h_clear-libpd p299h_clear-pdlang: golden/libpd/p299h_clear.out
+	exact $@ $^
+	trace $@ $^
+
+# p300: `$0` delay-line names in the root file: `delwrite~` / `delread~` / `vd~` / `delread4~` at the root, inside a
+# name, two root lines, a root `$1-d` line, an abstraction reading or writing the root's line through its argument,
+# beside an abstraction's own `$0` line, a reader a loadbang message sets.
+p300a_root-libpd p300a_root-pdlang: golden/libpd/p300a_root.out
+	exact $@ $^
+	trace $@ $^
+
+p300b_root_vd-libpd p300b_root_vd-pdlang: golden/libpd/p300b_root_vd.out
+	exact $@ $^
+	trace $@ $^
+
+p300c_root_d4-libpd p300c_root_d4-pdlang: golden/libpd/p300c_root_d4.out
+	exact $@ $^
+	trace $@ $^
+
+p300d_abs_arg-libpd p300d_abs_arg-pdlang: golden/libpd/p300d_abs_arg.out
+	exact $@ $^
+	trace $@ $^
+
+p300e_abs_own-libpd p300e_abs_own-pdlang: golden/libpd/p300e_abs_own.out
+	exact $@ $^
+	trace $@ $^
+
+p300f_two_lines-libpd p300f_two_lines-pdlang: golden/libpd/p300f_two_lines.out
+	exact $@ $^
+	trace $@ $^
+
+p300g_infix-libpd p300g_infix-pdlang: golden/libpd/p300g_infix.out
+	exact $@ $^
+	trace $@ $^
+
+p300h_msg_delay-libpd p300h_msg_delay-pdlang: golden/libpd/p300h_msg_delay.out
+	exact $@ $^
+	trace $@ $^
+
+p300i_abs_writer-libpd p300i_abs_writer-pdlang: golden/libpd/p300i_abs_writer.out
+	exact $@ $^
+	trace $@ $^
+
+p300j_root_dollar1-libpd p300j_root_dollar1-pdlang: golden/libpd/p300j_root_dollar1.out
+	exact $@ $^
+	trace $@ $^
+
+# p301: `tabreceive~` / `tabread~` / `tabread4~` / `tabosc4~` beside a delay line inside a sub-patch (an abstraction),
+# no table writer: the reader inside the abstraction, two abstraction lines, a `tabread4~` indexed by the delay read, a
+# `tabosc4~` whose frequency it is.
+p301a_tabreceive-libpd p301a_tabreceive-pdlang: golden/libpd/p301a_tabreceive.out
+	exact $@ $^
+	trace $@ $^
+
+p301b_tabread4-libpd p301b_tabread4-pdlang: golden/libpd/p301b_tabread4.out
+	exact $@ $^
+	trace $@ $^
+
+p301c_tabosc4-libpd p301c_tabosc4-pdlang: golden/libpd/p301c_tabosc4.out
+	exact $@ $^
+	trace $@ $^
+
+p301d_tabread-libpd p301d_tabread-pdlang: golden/libpd/p301d_tabread.out
+	exact $@ $^
+	trace $@ $^
+
+p301e_inside-libpd p301e_inside-pdlang: golden/libpd/p301e_inside.out
+	exact $@ $^
+	trace $@ $^
+
+p301f_two_lines-libpd p301f_two_lines-pdlang: golden/libpd/p301f_two_lines.out
+	exact $@ $^
+	trace $@ $^
+
+p301g_read_index-libpd p301g_read_index-pdlang: golden/libpd/p301g_read_index.out
+	exact $@ $^
+	trace $@ $^
+
+p301h_osc_freq-libpd p301h_osc_freq-pdlang: golden/libpd/p301h_osc_freq.out
+	exact $@ $^
+	trace $@ $^
+
+# p304: Pd's DSP sort order where hvcc mode refuses a shape inside a sub-patch for hvcc's per-graph schedule: a throw~ /
+# catch~ beside a sub-patch delay line, inside it or at the root; signal sends of two names in one sub-patch, an `s~`
+# fed by a delay read, a root `s~` into a sub-patch `r~`; two queue snapshot~s in a sub-patch; a sub-patch tabreceive~,
+# catch~, and a throw~ and catch~ in two sub-patches.
+p304a_throw_root-libpd p304a_throw_root-pdlang: golden/libpd/p304a_throw_root.out
+	exact $@ $^
+	trace $@ $^
+
+p304b_throw_inside-libpd p304b_throw_inside-pdlang: golden/libpd/p304b_throw_inside.out
+	exact $@ $^
+	trace $@ $^
+
+p304c_catch_inside-libpd p304c_catch_inside-pdlang: golden/libpd/p304c_catch_inside.out
+	exact $@ $^
+	trace $@ $^
+
+p304d_two_names-libpd p304d_two_names-pdlang: golden/libpd/p304d_two_names.out
+	exact $@ $^
+	trace $@ $^
+
+p304e_send_chain-libpd p304e_send_chain-pdlang: golden/libpd/p304e_send_chain.out
+	exact $@ $^
+	trace $@ $^
+
+p304f_root_send-libpd p304f_root_send-pdlang: golden/libpd/p304f_root_send.out
+	exact $@ $^
+	trace $@ $^
+
+p304g_two_snaps-libpd p304g_two_snaps-pdlang: golden/libpd/p304g_two_snaps.out
+	exact $@ $^
+	trace $@ $^
+
+p304h_tabreceive_sub-libpd p304h_tabreceive_sub-pdlang: golden/libpd/p304h_tabreceive_sub.out
+	exact $@ $^
+	trace $@ $^
+
+p304i_catch_sub-libpd p304i_catch_sub-pdlang: golden/libpd/p304i_catch_sub.out
+	exact $@ $^
+	trace $@ $^
+
+p304j_throw_catch_subs-libpd p304j_throw_catch_subs-pdlang: golden/libpd/p304j_throw_catch_subs.out
+	exact $@ $^
+	trace $@ $^
+
+# p305: a sub-patch box's connected signal outlets walked in outlet order (x, Pd's tie rule) beside a delay line: the
+# writer on outlet 0 or 1, ties in x, nested boxes, three outlets, five boxes of three, a control outlet ranked among
+# them, three throw~s of one catch~.
+p305a_writer_rank0-libpd p305a_writer_rank0-pdlang: golden/libpd/p305a_writer_rank0.out
+	exact $@ $^
+	trace $@ $^
+
+p305b_writer_rank1-libpd p305b_writer_rank1-pdlang: golden/libpd/p305b_writer_rank1.out
+	exact $@ $^
+	trace $@ $^
+
+p305c_tie_writer-libpd p305c_tie_writer-pdlang: golden/libpd/p305c_tie_writer.out
+	exact $@ $^
+	trace $@ $^
+
+p305d_tie_reader-libpd p305d_tie_reader-pdlang: golden/libpd/p305d_tie_reader.out
+	exact $@ $^
+	trace $@ $^
+
+p305e_nested-libpd p305e_nested-pdlang: golden/libpd/p305e_nested.out
+	exact $@ $^
+	trace $@ $^
+
+p305f_three-libpd p305f_three-pdlang: golden/libpd/p305f_three.out
+	exact $@ $^
+	trace $@ $^
+
+p305g_many_boxes-libpd p305g_many_boxes-pdlang: golden/libpd/p305g_many_boxes.out
+	exact $@ $^
+	trace $@ $^
+
+p305h_ctl_outlet-libpd p305h_ctl_outlet-pdlang: golden/libpd/p305h_ctl_outlet.out
+	exact $@ $^
+	trace $@ $^
+
+p305i_throw_sum-libpd p305i_throw_sum-pdlang: golden/libpd/p305i_throw_sum.out
+	exact $@ $^
+	trace $@ $^
+
+# p311: messages into a signal sub-patch's `inlet~` as Pd delivers them (src/m_obj.c `inlet_float`, src/g_io.c
+# `vinlet_fwd`): a float as the inlet's constant (with and without a signal connected, from inside at load), `level` / a
+# bang / a symbol out of its right outlet into a `route`, an `inlet~` straight to an `outlet~`, an empty `outlet~`,
+# `extra/output~.pd`'s switch and front.
+p311a_float_nosig-libpd p311a_float_nosig-pdlang: golden/libpd/p311a_float_nosig.out
+	exact $@ $^
+	trace $@ $^
+
+p311b_float_sig-libpd p311b_float_sig-pdlang: golden/libpd/p311b_float_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p311c_inner_float-libpd p311c_inner_float-pdlang: golden/libpd/p311c_inner_float.out
+	exact $@ $^
+	trace $@ $^
+
+p311d_fwd_level-libpd p311d_fwd_level-pdlang: golden/libpd/p311d_fwd_level.out
+	exact $@ $^
+	trace $@ $^
+
+p311e_fwd_bang-libpd p311e_fwd_bang-pdlang: golden/libpd/p311e_fwd_bang.out
+	exact $@ $^
+	trace $@ $^
+
+p311f_fwd_symbol-libpd p311f_fwd_symbol-pdlang: golden/libpd/p311f_fwd_symbol.out
+	exact $@ $^
+	trace $@ $^
+
+p311g_straight-libpd p311g_straight-pdlang: golden/libpd/p311g_straight.out
+	exact $@ $^
+	trace $@ $^
+
+p311h_empty_outlet-libpd p311h_empty_outlet-pdlang: golden/libpd/p311h_empty_outlet.out
+	exact $@ $^
+	trace $@ $^
+
+p311i_switch_float-libpd p311i_switch_float-pdlang: golden/libpd/p311i_switch_float.out
+	exact $@ $^
+	trace $@ $^
+
+p311j_switch_sig-libpd p311j_switch_sig-pdlang: golden/libpd/p311j_switch_sig.out
+	exact $@ $^
+	trace $@ $^
+
+p311k_front-libpd p311k_front-pdlang: golden/libpd/p311k_front.out
+	exact $@ $^
+	trace $@ $^
+
+# p313: a `set` into a `floatatom` as Pd's gatom_set (stored without output, a symbol 0, an empty `set` nothing;
+# output~'s set-gain shape, a run-time `set` between bangs), `set` boxes that reach no table object beside a `tabwrite~`
+# / `tabreceive~` pair, a `[set tab(` into `tabread~`. p313a..p313e have a receive-all marker: their atom's receive
+# name, only when exposed, sends the patch to the run-time queue; the default build refuses the atom (`f`: its value
+# computation is not modelled by the static loadbang schedule).
+p313a_set_bang-libpd p313a_set_bang-pdlang: golden/libpd/p313a_set_bang.out
+	exact $@ $^
+	trace $@ $^
+
+p313b_set_float-libpd p313b_set_float-pdlang: golden/libpd/p313b_set_float.out
+	exact $@ $^
+	trace $@ $^
+
+p313c_set_empty-libpd p313c_set_empty-pdlang: golden/libpd/p313c_set_empty.out
+	exact $@ $^
+	trace $@ $^
+
+p313d_set_symbol-libpd p313d_set_symbol-pdlang: golden/libpd/p313d_set_symbol.out
+	exact $@ $^
+	trace $@ $^
+
+p313e_set_gain-libpd p313e_set_gain-pdlang: golden/libpd/p313e_set_gain.out
+	exact $@ $^
+	trace $@ $^
+
+p313f_set_runtime-libpd p313f_set_runtime-pdlang: golden/libpd/p313f_set_runtime.out
+	exact $@ $^
+	trace $@ $^
+
+p313g_set_beside_tabs-libpd p313g_set_beside_tabs-pdlang: golden/libpd/p313g_set_beside_tabs.out
+	exact $@ $^
+	trace $@ $^
+
+p313h_set_tabread-libpd p313h_set_tabread-pdlang: golden/libpd/p313h_set_tabread.out
+	exact $@ $^
+	trace $@ $^
+
+p313i_set_to_route-libpd p313i_set_to_route-pdlang: golden/libpd/p313i_set_to_route.out
+	exact $@ $^
+	trace $@ $^
+
+# p318: a float into a reblocked `block~` canvas's scalar inlet (`*~`'s right inlet, `clip~`'s lower bound, I05 / I06's
+# `[r] -> [expr] -> clip~` upper bound) at `block~ 1024 4`, `1024 1` and `256 1`: at load and from the host before ticks
+# 0, 8 and 24, and through a root number box with receive and send names (I05's squelch): Pd applies it from the
+# region's first run at or after the tick it precedes. Each region is an abstraction (`p318ab_<kind>.pd`, `block~ $1 $2`
+# inside).
+p318a_mul_1024_4a-libpd p318a_mul_1024_4a-pdlang: golden/libpd/p318a_mul_1024_4a.out
+	exact $@ $^
+	trace $@ $^
+
+p318b_mul_1024_4c-libpd p318b_mul_1024_4c-pdlang: golden/libpd/p318b_mul_1024_4c.out
+	exact $@ $^
+	trace $@ $^
+
+p318c_mul_1024_1a-libpd p318c_mul_1024_1a-pdlang: golden/libpd/p318c_mul_1024_1a.out
+	exact $@ $^
+	trace $@ $^
+
+p318d_mul_1024_1c-libpd p318d_mul_1024_1c-pdlang: golden/libpd/p318d_mul_1024_1c.out
+	exact $@ $^
+	trace $@ $^
+
+p318e_mul_256_1a-libpd p318e_mul_256_1a-pdlang: golden/libpd/p318e_mul_256_1a.out
+	exact $@ $^
+	trace $@ $^
+
+p318f_mul_256_1c-libpd p318f_mul_256_1c-pdlang: golden/libpd/p318f_mul_256_1c.out
+	exact $@ $^
+	trace $@ $^
+
+p318g_clip_1024_4a-libpd p318g_clip_1024_4a-pdlang: golden/libpd/p318g_clip_1024_4a.out
+	exact $@ $^
+	trace $@ $^
+
+p318h_clip_1024_4c-libpd p318h_clip_1024_4c-pdlang: golden/libpd/p318h_clip_1024_4c.out
+	exact $@ $^
+	trace $@ $^
+
+p318i_clip_1024_1a-libpd p318i_clip_1024_1a-pdlang: golden/libpd/p318i_clip_1024_1a.out
+	exact $@ $^
+	trace $@ $^
+
+p318j_clip_1024_1c-libpd p318j_clip_1024_1c-pdlang: golden/libpd/p318j_clip_1024_1c.out
+	exact $@ $^
+	trace $@ $^
+
+p318k_clip_256_1a-libpd p318k_clip_256_1a-pdlang: golden/libpd/p318k_clip_256_1a.out
+	exact $@ $^
+	trace $@ $^
+
+p318l_clip_256_1c-libpd p318l_clip_256_1c-pdlang: golden/libpd/p318l_clip_256_1c.out
+	exact $@ $^
+	trace $@ $^
+
+p318m_expr_1024_4a-libpd p318m_expr_1024_4a-pdlang: golden/libpd/p318m_expr_1024_4a.out
+	exact $@ $^
+	trace $@ $^
+
+p318n_expr_1024_4c-libpd p318n_expr_1024_4c-pdlang: golden/libpd/p318n_expr_1024_4c.out
+	exact $@ $^
+	trace $@ $^
+
+p318o_expr_1024_1a-libpd p318o_expr_1024_1a-pdlang: golden/libpd/p318o_expr_1024_1a.out
+	exact $@ $^
+	trace $@ $^
+
+p318p_expr_1024_1c-libpd p318p_expr_1024_1c-pdlang: golden/libpd/p318p_expr_1024_1c.out
+	exact $@ $^
+	trace $@ $^
+
+p318q_expr_256_1a-libpd p318q_expr_256_1a-pdlang: golden/libpd/p318q_expr_256_1a.out
+	exact $@ $^
+	trace $@ $^
+
+p318r_expr_256_1c-libpd p318r_expr_256_1c-pdlang: golden/libpd/p318r_expr_256_1c.out
+	exact $@ $^
+	trace $@ $^
+
+p318s_expr_atom-libpd p318s_expr_atom-pdlang: golden/libpd/p318s_expr_atom.out
+	exact $@ $^
+	trace $@ $^
+
+# p319: `bang~` in a region (`p319ab_bang`: `bang~ -> [f] x [+ 1] -> print` and into the region's argument-less `*~`,
+# over a `sig~ 1` carrier) at `block~` 256 1, 1024 4, 512 2, 2048 4 and 64 1 (no region: a bang a tick); I04's mask loop
+# (`p319ab_i04`) restarted by host floats; two regions in one patch; a root `bang~` counter beside a region; the counter
+# in a plain sub-canvas (`p319nb`) inside a region, out through a control `outlet` (I04L's `pd calculate-mask`). Pd's
+# rule: one bang per run, at the start of the tick after it.
+p319a_bang_256_1-libpd p319a_bang_256_1-pdlang: golden/libpd/p319a_bang_256_1.out
+	exact $@ $^
+	trace $@ $^
+
+p319b_bang_1024_4-libpd p319b_bang_1024_4-pdlang: golden/libpd/p319b_bang_1024_4.out
+	exact $@ $^
+	trace $@ $^
+
+p319c_bang_64_1-libpd p319c_bang_64_1-pdlang: golden/libpd/p319c_bang_64_1.out
+	exact $@ $^
+	trace $@ $^
+
+p319d_bang_512_2-libpd p319d_bang_512_2-pdlang: golden/libpd/p319d_bang_512_2.out
+	exact $@ $^
+	trace $@ $^
+
+p319e_bang_2048_4-libpd p319e_bang_2048_4-pdlang: golden/libpd/p319e_bang_2048_4.out
+	exact $@ $^
+	trace $@ $^
+
+p319f_bang_i04-libpd p319f_bang_i04-pdlang: golden/libpd/p319f_bang_i04.out
+	exact $@ $^
+	trace $@ $^
+
+p319g_bang_two-libpd p319g_bang_two-pdlang: golden/libpd/p319g_bang_two.out
+	exact $@ $^
+	trace $@ $^
+
+p319h_bang_root-libpd p319h_bang_root-pdlang: golden/libpd/p319h_bang_root.out
+	exact $@ $^
+	trace $@ $^
+
+p319i_bang_nest-libpd p319i_bang_nest-pdlang: golden/libpd/p319i_bang_nest.out
+	exact $@ $^
+	trace $@ $^
+
+# p321: a `tabsend~` in a plain sub-canvas of a region, the region reading its table with `tabreceive~`: `*~ 0.5 ->
+# tabsend~` (`p321s_send`) at `block~` 1024 4, 256 1, 2048 4, I04's ring (`p321s_ring`, the `tabreceive~` before the
+# `tabsend~`) at 1024 4 and at 512 2 over a table shorter than the block, both two sub-canvases down (`p321s_mid`); and
+# the chains that never fire: I04L's recorder `p321s_rec` fed by an unnamed `bng` only (its `tabwrite~` over `adc~ 1`
+# and its `samplerate~` resize dropped) beside a root `tabread4~`, and the resize chain alone at the root. The transform
+# rows of this shape are blockunit-pd rows (`harness/testdata/regionctl-cycle295/fftprobes`).
+p321a_send_1024_4-libpd p321a_send_1024_4-pdlang: golden/libpd/p321a_send_1024_4.out
+	exact $@ $^
+	trace $@ $^
+
+p321b_ring_1024_4-libpd p321b_ring_1024_4-pdlang: golden/libpd/p321b_ring_1024_4.out
+	exact $@ $^
+	trace $@ $^
+
+p321d_nest_1024_4-libpd p321d_nest_1024_4-pdlang: golden/libpd/p321d_nest_1024_4.out
+	exact $@ $^
+	trace $@ $^
+
+p321e_send_256_1-libpd p321e_send_256_1-pdlang: golden/libpd/p321e_send_256_1.out
+	exact $@ $^
+	trace $@ $^
+
+p321f_ring_512_2-libpd p321f_ring_512_2-pdlang: golden/libpd/p321f_ring_512_2.out
+	exact $@ $^
+	trace $@ $^
+
+p321h_rec-libpd p321h_rec-pdlang: golden/libpd/p321h_rec.out
+	exact $@ $^
+	trace $@ $^
+
+p321i_sr-libpd p321i_sr-pdlang: golden/libpd/p321i_sr.out
+	exact $@ $^
+	trace $@ $^
+
+p321j_ringnest_256_1-libpd p321j_ringnest_256_1-pdlang: golden/libpd/p321j_ringnest_256_1.out
+	exact $@ $^
+	trace $@ $^
+
+p321k_send_2048_4-libpd p321k_send_2048_4-pdlang: golden/libpd/p321k_send_2048_4.out
+	exact $@ $^
+	trace $@ $^
+
+# p323: the early writer: a `tabwrite~` Pd runs before every `tabreceive~` reader of its table in a region (`p323r_win`,
+# or `p323r_win2`: I05L's window twice), its boxes or its sub-canvas box created after the region and its carrier:
+# I05L's Hann chain at the root and in a plain sub-canvas (`p323s_hann`) at `block~` 1024 4, 512 1, 256 2, 2048 4, a
+# `metro` re-starting the writer (in a sub-canvas and at the root), host bangs starting it, two receivers, a root
+# `tabread~` of the region's table, a root `tabreceive~` with no region, two regions over one table.
+p323a_root_1024_4-libpd p323a_root_1024_4-pdlang: golden/libpd/p323a_root_1024_4.out
+	exact $@ $^
+	trace $@ $^
+
+p323b_sub_1024_4-libpd p323b_sub_1024_4-pdlang: golden/libpd/p323b_sub_1024_4.out
+	exact $@ $^
+	trace $@ $^
+
+p323c_sub_512_1-libpd p323c_sub_512_1-pdlang: golden/libpd/p323c_sub_512_1.out
+	exact $@ $^
+	trace $@ $^
+
+p323d_sub_256_2-libpd p323d_sub_256_2-pdlang: golden/libpd/p323d_sub_256_2.out
+	exact $@ $^
+	trace $@ $^
+
+p323e_metro_1024_4-libpd p323e_metro_1024_4-pdlang: golden/libpd/p323e_metro_1024_4.out
+	exact $@ $^
+	trace $@ $^
+
+p323f_rootmetro_256_2-libpd p323f_rootmetro_256_2-pdlang: golden/libpd/p323f_rootmetro_256_2.out
+	exact $@ $^
+	trace $@ $^
+
+p323g_host_1024_4-libpd p323g_host_1024_4-pdlang: golden/libpd/p323g_host_1024_4.out
+	exact $@ $^
+	trace $@ $^
+
+p323h_win2_1024_4-libpd p323h_win2_1024_4-pdlang: golden/libpd/p323h_win2_1024_4.out
+	exact $@ $^
+	trace $@ $^
+
+p323i_rootread_1024_4-libpd p323i_rootread_1024_4-pdlang: golden/libpd/p323i_rootread_1024_4.out
+	exact $@ $^
+	trace $@ $^
+
+p323j_rootrecv-libpd p323j_rootrecv-pdlang: golden/libpd/p323j_rootrecv.out
+	exact $@ $^
+	trace $@ $^
+
+p323k_two_1024_4_256_1-libpd p323k_two_1024_4_256_1-pdlang: golden/libpd/p323k_two_1024_4_256_1.out
+	exact $@ $^
+	trace $@ $^
+
+p323l_sub_2048_4-libpd p323l_sub_2048_4-pdlang: golden/libpd/p323l_sub_2048_4.out
+	exact $@ $^
+	trace $@ $^
+
+# p329: `line~` and `tabread4~` in a region: a region `line~` steps once a run of its canvas, its ramp counted in runs;
+# a `set` and an onset float into a region `tabread4~` apply from its next run (`p329ab_line`, `p329ab_jump`: a jump and
+# `stop` mid-ramp, `p329ab_tab`, `p329ab_tabline`: clickstrings1's `[0, 12 <ms>( -> line~ -> tabread4~`, `p329ab_i07`:
+# I07's read-windows counted); a root `tabread4~` whose onset a host float sets.
+p329a_line_256_1-libpd p329a_line_256_1-pdlang: golden/libpd/p329a_line_256_1.out
+	exact $@ $^
+	trace $@ $^
+
+p329b_line_1024_4-libpd p329b_line_1024_4-pdlang: golden/libpd/p329b_line_1024_4.out
+	exact $@ $^
+	trace $@ $^
+
+p329c_line_2048_4-libpd p329c_line_2048_4-pdlang: golden/libpd/p329c_line_2048_4.out
+	exact $@ $^
+	trace $@ $^
+
+p329d_line_512_2-libpd p329d_line_512_2-pdlang: golden/libpd/p329d_line_512_2.out
+	exact $@ $^
+	trace $@ $^
+
+p329e_lineshort_1024_4-libpd p329e_lineshort_1024_4-pdlang: golden/libpd/p329e_lineshort_1024_4.out
+	exact $@ $^
+	trace $@ $^
+
+p329f_linelong_1024_1-libpd p329f_linelong_1024_1-pdlang: golden/libpd/p329f_linelong_1024_1.out
+	exact $@ $^
+	trace $@ $^
+
+p329g_jump_1024_4-libpd p329g_jump_1024_4-pdlang: golden/libpd/p329g_jump_1024_4.out
+	exact $@ $^
+	trace $@ $^
+
+p329h_jump_256_1-libpd p329h_jump_256_1-pdlang: golden/libpd/p329h_jump_256_1.out
+	exact $@ $^
+	trace $@ $^
+
+p329i_tab_256_1-libpd p329i_tab_256_1-pdlang: golden/libpd/p329i_tab_256_1.out
+	exact $@ $^
+	trace $@ $^
+
+p329j_tab_1024_4-libpd p329j_tab_1024_4-pdlang: golden/libpd/p329j_tab_1024_4.out
+	exact $@ $^
+	trace $@ $^
+
+p329k_tabline_1024_4-libpd p329k_tabline_1024_4-pdlang: golden/libpd/p329k_tabline_1024_4.out
+	exact $@ $^
+	trace $@ $^
+
+p329l_tabline_2048_4-libpd p329l_tabline_2048_4-pdlang: golden/libpd/p329l_tabline_2048_4.out
+	exact $@ $^
+	trace $@ $^
+
+p329m_i07_1024_4-libpd p329m_i07_1024_4-pdlang: golden/libpd/p329m_i07_1024_4.out
+	exact $@ $^
+	trace $@ $^
+
+p329n_rootonset-libpd p329n_rootonset-pdlang: golden/libpd/p329n_rootonset.out
+	exact $@ $^
+	trace $@ $^
+
+# p331: I07L: the block size a `set` at load gives (`[r NAME] -> [set $1 O( -> [block~]` in `p331ab_fold<O>`, NAME sent
+# by a root `[loadbang] -> [; NAME N(` and a click-only `[512( -> [s NAME]`, a root number box receiving NAME) at 256 1,
+# 1024 4, 2048 4, built without `--host-receive-all` as every patch without host events is (nothing the host can send
+# reaches NAME, so the `block~` is `block~ N O` throughout); `lrshift~ S` in a region (`p331ab_shift`) for S = 1, -1, 0,
+# N and -N - 5 (clamped to -N) at `block~` 256 1, 512 2, 1024 4 (pdlang hosts `lrshift~` as a C external:
+# tools/render.sh links Pd's own C of it, externals/src/pd/lrshift~.c).
+p331a_fold_256_1-libpd p331a_fold_256_1-pdlang: golden/libpd/p331a_fold_256_1.out
+	exact $@ $^
+	trace $@ $^
+
+p331b_fold_1024_4-libpd p331b_fold_1024_4-pdlang: golden/libpd/p331b_fold_1024_4.out
+	exact $@ $^
+	trace $@ $^
+
+p331c_fold_2048_4-libpd p331c_fold_2048_4-pdlang: golden/libpd/p331c_fold_2048_4.out
+	exact $@ $^
+	trace $@ $^
+
+p331d_shift_256_1_p1-libpd p331d_shift_256_1_p1-pdlang: golden/libpd/p331d_shift_256_1_p1.out
+	exact $@ $^
+	trace $@ $^
+
+p331e_shift_256_1_m1-libpd p331e_shift_256_1_m1-pdlang: golden/libpd/p331e_shift_256_1_m1.out
+	exact $@ $^
+	trace $@ $^
+
+p331f_shift_256_1_z-libpd p331f_shift_256_1_z-pdlang: golden/libpd/p331f_shift_256_1_z.out
+	exact $@ $^
+	trace $@ $^
+
+p331g_shift_256_1_n-libpd p331g_shift_256_1_n-pdlang: golden/libpd/p331g_shift_256_1_n.out
+	exact $@ $^
+	trace $@ $^
+
+p331h_shift_256_1_mn5-libpd p331h_shift_256_1_mn5-pdlang: golden/libpd/p331h_shift_256_1_mn5.out
+	exact $@ $^
+	trace $@ $^
+
+p331i_shift_512_2_p1-libpd p331i_shift_512_2_p1-pdlang: golden/libpd/p331i_shift_512_2_p1.out
+	exact $@ $^
+	trace $@ $^
+
+p331j_shift_512_2_m1-libpd p331j_shift_512_2_m1-pdlang: golden/libpd/p331j_shift_512_2_m1.out
+	exact $@ $^
+	trace $@ $^
+
+p331k_shift_512_2_z-libpd p331k_shift_512_2_z-pdlang: golden/libpd/p331k_shift_512_2_z.out
+	exact $@ $^
+	trace $@ $^
+
+p331l_shift_512_2_n-libpd p331l_shift_512_2_n-pdlang: golden/libpd/p331l_shift_512_2_n.out
+	exact $@ $^
+	trace $@ $^
+
+p331m_shift_512_2_mn5-libpd p331m_shift_512_2_mn5-pdlang: golden/libpd/p331m_shift_512_2_mn5.out
+	exact $@ $^
+	trace $@ $^
+
+p331n_shift_1024_4_p1-libpd p331n_shift_1024_4_p1-pdlang: golden/libpd/p331n_shift_1024_4_p1.out
+	exact $@ $^
+	trace $@ $^
+
+p331o_shift_1024_4_m1-libpd p331o_shift_1024_4_m1-pdlang: golden/libpd/p331o_shift_1024_4_m1.out
+	exact $@ $^
+	trace $@ $^
+
+p331p_shift_1024_4_z-libpd p331p_shift_1024_4_z-pdlang: golden/libpd/p331p_shift_1024_4_z.out
+	exact $@ $^
+	trace $@ $^
+
+p331q_shift_1024_4_n-libpd p331q_shift_1024_4_n-pdlang: golden/libpd/p331q_shift_1024_4_n.out
+	exact $@ $^
+	trace $@ $^
+
+p331r_shift_1024_4_mn5-libpd p331r_shift_1024_4_mn5-pdlang: golden/libpd/p331r_shift_1024_4_mn5.out
+	exact $@ $^
+	trace $@ $^
+
+# p335: a signal table writer (`tabwrite~` / `tabsend~`) beside a delay line inside a sub-patch (an abstraction), in
+# Pd's DSP order: a root tabwrite~ with no signal path to the line, the abstraction's delay read into its own tabwrite~
+# and a tabread4~ into its delwrite~ (either box created first), both couplings in one abstraction (`delread~ 0` sorted
+# after and before its writer), across two abstractions, a root tabsend~ / tabreceive~ pair beside the line, a root
+# tabsend~ whose tabreceive~ feeds the abstraction's delwrite~.
+p335a_no_path-libpd p335a_no_path-pdlang: golden/libpd/p335a_no_path.out
+	exact $@ $^
+	trace $@ $^
+
+p335b_rd2tw_wfirst-libpd p335b_rd2tw_wfirst-pdlang: golden/libpd/p335b_rd2tw_wfirst.out
+	exact $@ $^
+	trace $@ $^
+
+p335c_rd2tw_rfirst-libpd p335c_rd2tw_rfirst-pdlang: golden/libpd/p335c_rd2tw_rfirst.out
+	exact $@ $^
+	trace $@ $^
+
+p335d_tr2dw_wfirst-libpd p335d_tr2dw_wfirst-pdlang: golden/libpd/p335d_tr2dw_wfirst.out
+	exact $@ $^
+	trace $@ $^
+
+p335e_tr2dw_rfirst-libpd p335e_tr2dw_rfirst-pdlang: golden/libpd/p335e_tr2dw_rfirst.out
+	exact $@ $^
+	trace $@ $^
+
+p335f_coupled_wfirst-libpd p335f_coupled_wfirst-pdlang: golden/libpd/p335f_coupled_wfirst.out
+	exact $@ $^
+	trace $@ $^
+
+p335g_coupled_rfirst-libpd p335g_coupled_rfirst-pdlang: golden/libpd/p335g_coupled_rfirst.out
+	exact $@ $^
+	trace $@ $^
+
+p335h_two_canvases-libpd p335h_two_canvases-pdlang: golden/libpd/p335h_two_canvases.out
+	exact $@ $^
+	trace $@ $^
+
+p335i_tabsend_root-libpd p335i_tabsend_root-pdlang: golden/libpd/p335i_tabsend_root.out
+	exact $@ $^
+	trace $@ $^
+
+p335j_tabreceive_inside-libpd p335j_tabreceive_inside-pdlang: golden/libpd/p335j_tabreceive_inside.out
+	exact $@ $^
+	trace $@ $^
+
+# p349: a delay line's feedback loop closed through a `send~` / `receive~` pair (the `receive~` is a source in Pd's
+# sort): `vd~` at 0 ms, 1, 64 and 120 samples with the reader or the writer sorted first, a `*~ 0.5` in the loop,
+# `delread~ 0` / `delread~ 1` in place of the `vd~`, two lines each with its own loop; and `[r p349-len] -> [lop~ 0.6]
+# -> vd~` created before and after the line's `delwrite~` (the `lop~` a source at its own place).
+p349a_rfirst_0ms-libpd p349a_rfirst_0ms-pdlang: golden/libpd/p349a_rfirst_0ms.out
+	exact $@ $^
+	trace $@ $^
+
+p349b_wfirst_0ms-libpd p349b_wfirst_0ms-pdlang: golden/libpd/p349b_wfirst_0ms.out
+	exact $@ $^
+	trace $@ $^
+
+p349c_rfirst_1samp-libpd p349c_rfirst_1samp-pdlang: golden/libpd/p349c_rfirst_1samp.out
+	exact $@ $^
+	trace $@ $^
+
+p349d_rfirst_64samp-libpd p349d_rfirst_64samp-pdlang: golden/libpd/p349d_rfirst_64samp.out
+	exact $@ $^
+	trace $@ $^
+
+p349e_rfirst_120samp-libpd p349e_rfirst_120samp-pdlang: golden/libpd/p349e_rfirst_120samp.out
+	exact $@ $^
+	trace $@ $^
+
+p349f_wfirst_120samp-libpd p349f_wfirst_120samp-pdlang: golden/libpd/p349f_wfirst_120samp.out
+	exact $@ $^
+	trace $@ $^
+
+p349g_rfirst_gain-libpd p349g_rfirst_gain-pdlang: golden/libpd/p349g_rfirst_gain.out
+	exact $@ $^
+	trace $@ $^
+
+p349h_wfirst_gain-libpd p349h_wfirst_gain-pdlang: golden/libpd/p349h_wfirst_gain.out
+	exact $@ $^
+	trace $@ $^
+
+p349i_delread_rfirst-libpd p349i_delread_rfirst-pdlang: golden/libpd/p349i_delread_rfirst.out
+	exact $@ $^
+	trace $@ $^
+
+p349j_delread_wfirst-libpd p349j_delread_wfirst-pdlang: golden/libpd/p349j_delread_wfirst.out
+	exact $@ $^
+	trace $@ $^
+
+p349k_two_lines-libpd p349k_two_lines-pdlang: golden/libpd/p349k_two_lines.out
+	exact $@ $^
+	trace $@ $^
+
+p349l_lop_before_writer-libpd p349l_lop_before_writer-pdlang: golden/libpd/p349l_lop_before_writer.out
+	exact $@ $^
+	trace $@ $^
+
+p349m_lop_after_writer-libpd p349m_lop_after_writer-pdlang: golden/libpd/p349m_lop_after_writer.out
 	exact $@ $^
 	trace $@ $^

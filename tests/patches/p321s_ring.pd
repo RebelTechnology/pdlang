@@ -1,0 +1,12 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 inlet~;
+#X obj 20 50 tabreceive~ \$1;
+#X obj 20 80 *~ 0.9;
+#X obj 20 110 *~ 0.1;
+#X obj 20 140 +~;
+#X obj 20 170 tabsend~ \$1;
+#X connect 1 0 2 0;
+#X connect 0 0 3 0;
+#X connect 2 0 4 0;
+#X connect 3 0 4 1;
+#X connect 4 0 5 0;

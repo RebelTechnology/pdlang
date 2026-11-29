@@ -1,0 +1,14 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 inlet;
+#X obj 20 50 adc~ 1;
+#X obj 20 80 tabwrite~ \$1;
+#X obj 20 110 samplerate~;
+#X obj 20 140 * 2;
+#X msg 20 170 resize \$1;
+#X obj 20 200 s \$1;
+#X connect 0 0 2 0;
+#X connect 1 0 2 0;
+#X connect 0 0 3 0;
+#X connect 3 0 4 0;
+#X connect 4 0 5 0;
+#X connect 5 0 6 0;

@@ -386,7 +386,7 @@ fn the_shape_fixpoint_closes_through_reader_writer_chains() {
     );
     assert!(text_written(&p, "t"));
     // Finite: a ring (`text get` -> `text insert` of the same text) and a copy into a second text, both
-    // line-exact vs libpd (p199e_closure, the `vanobj-pd` leg).
+    // line-exact vs libpd (p199e_closure, a `tests/cases/vanobj.mk` row).
     for mode in PD_MODES {
         let q = queue(&probe("p199e_closure", mode));
         let out = prints(&q, 48 * 45);

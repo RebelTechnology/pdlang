@@ -3,7 +3,7 @@
 //! renders what a reader created with that delay renders, and a metro's change takes effect at the tick of its
 //! message, also in a canvas below one tick. What stays refused: a line a canvas below one tick shares with a reader
 //! outside it, and every hvcc-mode shape. The renders against libpd: the p297 / p298 rows of
-//! harness/testdata/delreadtime-cycle286, and `tests/cases/subtick.mk`'s `psub_delmsg1`.
+//! `tests/cases/vanobj.mk`, and `tests/cases/subtick.mk`'s `psub_delmsg1`.
 
 use super::*;
 use crate::lower::*;

@@ -354,7 +354,7 @@ fn sequence_steps_follow_text_sequence_doit() {
     assert_eq!(o, SeqOut::Send("foo".into(), vec![QAtom::Bang]));
 }
 
-/// The first `n` lines of a probe's libpd trace (pd.trace.txt of the `vanobj-pd` run), without times.
+/// The first `n` lines of a probe's libpd trace (its `tests/cases/vanobj.mk` row's golden), without times.
 fn trace(lines: &[&str]) -> Vec<String> {
     lines.iter().map(|x| x.to_string()).collect()
 }

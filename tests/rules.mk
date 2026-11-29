@@ -15,7 +15,7 @@ ifeq ($(PDLANG_BIN),)
 $(error pdlang not found: set PDLANG=<path to the compiler>)
 endif
 endif
-export PDLANG_BIN CC SR FRAMES
+export PDLANG_BIN CC SR FRAMES LIBPD
 export PATH := $(TESTS)/checks:$(PATH)
 
 VPATH := $(TESTS)/patches

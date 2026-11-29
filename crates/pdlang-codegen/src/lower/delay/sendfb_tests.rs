@@ -2,7 +2,7 @@
 //! control-fed `lop~` (docs/DESIGN-delay.md section 12). Pd's sort has no connection from a `send~` to its `receive~`;
 //! when it runs the `send~` first the `receive~` reads this block, which in pdlang's per-sample body is the `send~`'s
 //! input of the same sample: a reader in that input chain is then evaluated inside its own writer's input, before the
-//! write. The renders against libpd: the p349 rows of harness/testdata/delreadtime-cycle286.
+//! write. The renders against libpd: the p349 rows of `tests/cases/vanobj.mk`.
 
 use crate::lower::*;
 use inkwell::context::Context;

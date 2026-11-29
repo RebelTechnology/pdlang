@@ -422,8 +422,8 @@ pdlang mode too (`-fprecision=single` keeps the float kernel). On
 Cortex-M the libpd mode double kernel works (soft double) but is slow; the float kernel is the pedal's. One generic emitter
 parameterised by the internal float type produces both.
 
-**The leg.** `vanobj-pd` (`ci/run.sh:1675-1850`, probe dirs in `VANOBJ_PD_PROBES` `:1802`) requires every probe inf dB vs libpd
-with a line-exact trace, at least 8 probes per prefix (`:1827`), in both pd modes. The libpd-mode double kernel meets that
+**The leg.** The vanilla-object rows of the compliance test suite (`tests/cases/vanobj.mk`, the `tests` leg) require every
+row inf dB vs libpd (`exact`) with a line-exact trace (`trace`), in both pd modes. The libpd-mode double kernel meets that
 today, the pdlang-mode float kernel cannot. So the first FFT task adds a sibling leg `blockunit-pd` (same runner,
 `harness/plibpd.py`, own probe dirs `harness/testdata/blockunit-<n>/probes/`) with the bar **>= 120 dB and a line-exact trace**
 in both modes, the libpd-mode rows expected at inf; a baseline file keeps each row's measured value. Probe prefixes must
@@ -489,7 +489,7 @@ The probes of the first FFT task and of the others are in section 6.
 
 Sizes are the spike's estimate (tool calls): none is measured. Each task: one topic, a Definition of Done of at most five
 items, probes named, the Pd rule it implements. Every task runs `python3 harness/check_layers.py`, `gate worker`, and, as a
-codegen step, `tabsig-pd`, `vanobj-pd` and `plibpd-gate` (PLAN.md "Ctx blocks").
+codegen step, `tests` (the table and vanilla-object rows) and `plibpd-gate` (PLAN.md "Ctx blocks").
 
 **BT0 (independent of the seam, small, ~40 calls): refuse what is not built.** Two defects found while measuring (section 7, D1
 and D2): a reblocking `block~` in a non-switch canvas is silently accepted in libpd and pdlang mode, and a signal cycle
@@ -516,8 +516,8 @@ the cycle check, one test-only unit class, and byte-identical IR for every patch
   `ci/container.sh run bash harness/irdiff_mode.sh <mode> <base-bin> <branch-bin> <out>` for `hvcc`, `libpd`, `pdlang` on the default
   rows, each **0 differing rows** (copies of both binaries in the scratch, each run detached, about 12 minutes, log in the evidence
   dir, polled by its `.rc`); (3) `docs/STATE-ABI.md` documents the slot names and the `n % 64 == 0` requirement of a unit patch
-  (a call with another `n` writes nothing; BT6 lifts it); (4) `check_layers.py` exit 0; (5) `gate worker` plus the full gate's `tabsig-pd`,
-  `vanobj-pd`, `plibpd-gate` unchanged.
+  (a call with another `n` writes nothing; BT6 lifts it); (4) `check_layers.py` exit 0; (5) `gate worker` plus the full gate's `tests`
+  and `plibpd-gate` unchanged.
 - Irdiff plan in one line: three runs of `irdiff_mode.sh`, one per mode, expected 0 differing rows because no default row holds a
   unit and the new `SampleGraph` fields are empty; any differing row is a refactor error, fixed before anything else.
 
@@ -757,8 +757,8 @@ writer had not stored when the reader read it.
 - **Built:** the writer-in-a-sub-patch refusal of `tabw_writer` (`w.index >= SUB_BASE`) is gone; `control/classes.rs` lets `tabwrite~`,
   `tabread~` and `tabread4~` through the signal-sub-patch order-class check in the pd modes (`pd_ordered_tab_class`: the lowering
   orders them), and a `tabreceive~` too when no `tabsend~` is in the patch (it copies a table nothing writes, or `pd_tabrecv`
-  refuses the table). Every shape with the reader first lowers at **inf dB** in both pd modes (rows `p286a` .. `p286n` of `vanobj-pd`,
-  `harness/testdata/subtab-cycle281/`: 64, 200 and 1000 points, `tabread~` / `tabread4~`, a writer or a reader in a sub-patch, signal lets,
+  refuses the table). Every shape with the reader first lowers at **inf dB** in both pd modes (rows `p286a` .. `p286n` of
+  `tests/cases/vanobj.mk`: 64, 200 and 1000 points, `tabread~` / `tabread4~`, a writer or a reader in a sub-patch, signal lets,
   two readers, a writer two sub-patches deep, a metro re-starting the writer, a `tabreceive~` over a read-only table in a sub-patch
   with lets). hvcc mode keeps its refusal byte for byte.
 - **Refused by name:** the writer sorted before its reader (`wsub_*_subafter`, `rsub_*_wafter`, ...), the pd-mode refusal of backlog `41da4592` /
@@ -901,7 +901,7 @@ sub-patches no one fires (`pd graph` holds `pd fft`, a `block~ 512` canvas endin
   the sum with the first step lands just below 1.0 and rounds to `1.0f`. `p290d` / `p290e` use the exact phase `-0.25` and match
   at `inf`. A phase message computed in the double for `phasor~` in the pd modes (the fraction of the float times `2^32`,
   rounded to nearest even, in the static schedule of `sim.rs` and the queue of `qsim.rs`) makes J09 `inf` dB in both modes,
-  measured on a build with that change, with `quick`, `plibpd-gate` and `vanobj-pd` green.
+  measured on a build with that change, with `quick`, `plibpd-gate` and the vanilla-object rows green.
 - **The next blockers** (first refusal of each corpus patch after this change, libpd and pdlang mode; `harness/blockers.py`):
   `I02.Hann.window` `block~` (node 1048586): reblocks `tabwrite~` (node 1048583), a writer inside a region (a window-length store:
   Pd's `tabwrite~` records `N` samples a run of its canvas), then `pdcontrol` (node 5242881) of `set-dsp-tgl.pd`;
@@ -963,12 +963,12 @@ DSP chain (`sigdelwrite_check`), which sets the line's length `c_n = ceil4(ms * 
   power of two below 64, or an overlap, resampling or offset argument (`block~ 100`, `96`, `63`, `3`, `32 2`: "multiple of 64").
   A patch that also holds a block unit builds such a canvas's `vd~` when the cut's last segment evaluates it and refuses it by
   name when its signal reaches a unit (2.2 "`vd~` in a cut tick").
-- **Measured** (`vanobj-pd`, both pd modes, **inf dB and line-exact**, the cycle's `vanobj-pd.summary.txt`): `p293` 11 rows (`n1` ..
+- **Measured** (rows of `tests/cases/vanobj.mk`, both pd modes, **inf dB and line-exact**): `p293` 11 rows (`n1` ..
   `n32` of the corpus shape, a delay below the minimum lag, at it, past the line, a `noise~` source, a negative gain) and `p294` 8
   rows (no `lop~`, the outlet from the `lop~`, the delay changed by host floats every 8 blocks, cutoff and gain changed, a 20 ms
   line under a 50 ms delay, two canvases of N = 1 and 2 in series, a plain canvas of N = 64 beside, a delay from a signal chain).
   Every delay of these rows is a whole number of samples: in pdlang mode a fractional delay runs `vd-float`'s binary32
-  interpolation (the same shape with a flanger's `osc~`-modulated delay renders 168 dB), which `vanobj-pd`'s bar of `inf` leaves to
+  interpolation (the same shape with a flanger's `osc~`-modulated delay renders 168 dB), which the suite's `exact` bar (`inf`) leaves to
   `blockunit-pd`.
 - **The first refusal after this change** (`ci/container.sh run python3 harness/blockers.py sprayloops.pd clickstrings1.pd -I ...
   --mode pdlang --bin <pdlang> --max 8`): `sprayloops.pd` `int` (node 4), `random` (node 12), `pack` (node 16): "value
@@ -1076,7 +1076,7 @@ pdlang mode; hvcc mode keeps every S5 refusal (no text or IR change).
   (`SIGSUB_PD_MIXED_MESSAGE_REFUSAL`). The S5 splice keeps an `inlet~` its parent does not feed when a box inside feeds it
   (output~'s right inlet: `[loadbang] -> [10000(`); a sub-patch with no signal object keeps a plain `outlet~` (Pd runs it);
   an `outlet~` with nothing connected inside is the constant 0 (`resolve_sig_let`; measured equal to libpd, p311h).
-- **Probes** p311a-k (`harness/testdata/delreadtime-cycle286`): a float with and without a signal connected, a float into the
+- **Probes** p311a-k (`tests/cases/vanobj.mk`): a float with and without a signal connected, a float into the
   `inlet~` from inside at load, `level 0.5` / a bang / a symbol out of the right outlet into a `route` (behind a `metro`: the
   static schedule does not lower `route`), a straight `inlet~ -> outlet~`, an empty `outlet~`, output~'s `pd switch` with a
   float and with a signal in its right inlet, output~'s two-inlet front. All 11 are inf dB and line-exact vs libpd in both pd
@@ -1121,7 +1121,7 @@ the end of BT5b6 names. Lifted in libpd and pdlang mode; hvcc mode is not touche
   send whose name is chosen at run time (no name, a `$` name, its right inlet connected), a name another box binds (a table, a
   `value`), and `qlist` / `textfile` count as a reach. The `[set tab(` boxes wired only to signal readers / `tabwrite~`
   (`pd_sigset_box`) keep their own path.
-- **Probes** p313a-i (`harness/testdata/delreadtime-cycle286`): `set` then a bang; `set`, a float, `set`, a bang; an empty
+- **Probes** p313a-i (`tests/cases/vanobj.mk`): `set` then a bang; `set`, a float, `set`, a bang; an empty
   `set`; `set foo` (stores 0; Pd posts nothing); output~'s set-gain shape with the atom's send name read back; a metro counter
   `set`ting the atom between the bangs of a second metro; a `set` box into a floatatom beside a `tabreceive~` table and a
   loadbang-started `tabwrite~` of another table; the same tables beside a `set` box whose only path is `[r] -> [route set] ->
@@ -1270,7 +1270,7 @@ libpd and pdlang mode; hvcc mode unchanged. I05L's and I06L's Hann `tabwrite~` (
   another class (`tabosc4~`, `tabplay~`), an early writer whose recorded signal reads a block unit (`bgm_units`: "reads the
   block unit"), a reader of its table that feeds a block unit ("feeds a block unit", both evaluated in segment 0 before the
   stores), a writer whose input reads its own table's reader (as before), a table shorter than the region's block.
-- **Probes** (`harness/testdata/regionctl-cycle295/probes`, prefix `p323`, `vanobj-pd`): 12 rows, inf dB and line-exact in
+- **Probes** (`tests/cases/vanobj.mk`, prefix `p323`): 12 rows, inf dB and line-exact in
   both pd modes, all refused by the base: I05L's Hann chain at the root and in a sub-patch at `block~ 1024 4`, `512 1`,
   `256 2`, `2048 4`; a `metro` writer (sub-patch and root), a host bang, the window applied twice (I05L's two receivers),
   a root `tabread~` beside the region, a root `tabreceive~` with no region, two regions over one table; and 8 FFT rows
@@ -1304,9 +1304,9 @@ receive atoms are not told apart). `lrshift~` in a region is an emitted unit (`U
 at init (its number is shared with the queue's `ExtCall`) that nothing performs. Unit tests: `unit/lrshift_tests.rs` (the
 kernel bit for bit against a model of Pd's at 64 .. 2048 points, left, right, 0, clamped; a region against its
 `lrshift~ 0` copy shifted per window), `unit/loadfix_tests.rs`
-`a_gui_receive_the_patch_also_sends_to_is_no_host_entry_under_the_default_rule`. Probes p331
-(`harness/testdata/regionctl-cycle295`): 18 vanobj-pd rows inf and line-exact in both pd modes, 8 lock-shape rows in
-`fftprobes/` held in `blockunit-pd`'s baselines; the base refuses all 26. Release irdiffs vs the base (default rows,
+`a_gui_receive_the_patch_also_sends_to_is_no_host_entry_under_the_default_rule`. Probes p331: 18
+rows of `tests/cases/vanobj.mk` inf and line-exact in both pd modes, 8 lock-shape rows in
+`harness/testdata/regionctl-cycle295/fftprobes/` held in `blockunit-pd`'s baselines; the base refuses all 26. Release irdiffs vs the base (default rows,
 `--base-tree`): hvcc `differing-outside-new=0`; libpd and pdlang (`--allow-lift`) `lifted=0` and 4 differing comparisons,
 `p330a_sel` / `p330c_select` (mul, ctx), which differ only in LLVM value numbering and differ run to run on the base
 binary alone (a hash-order iteration, backlog `8aedb89b`).
@@ -1673,8 +1673,8 @@ None is a block unit (8.3). `print~` is the only one that needs a new host-facin
   `q_snap_node`), `classes.rs` (the shape, argument and label refusals), `plan.rs` (the queue entry); codegen `queue_init.rs`
   (`build_print_kernel`), `abi.rs` (the kernel's ctx argument), `build.rs` (the call order of several `print~`, the named
   block-unit refusal), `rt.rs` (the hook's declaration), `fmt_g.rs`; `driver/header.rs` (the hook list of `-emit-header`);
-  `harness/pdlang_param_shim.c` and the other hosts' shims; the probes `harness/testdata/printtilde-cycle260/` (`p260a_one` ..
-  `p260o_override`, vanobj-pd).
+  `harness/pdlang_param_shim.c` and the other hosts' shims; the probes `p260a_one` ..
+  `p260o_override` (rows of `tests/cases/vanobj.mk`).
 - **Stays refused.** Multichannel (a `channel N:` line per channel); a patch with a block unit; a reblocked or `switch~` canvas
   (not measured); a `; pd dsp` message in the patch; a message other than a bang or floats; a creation argument Pd refuses (a
   float other than 0: libpd posts `bad arguments for message 'print~' to object 'objectmaker'` and `couldn't create`) and a
@@ -1719,8 +1719,8 @@ Sizes are the spike's estimate (tool calls), none measured; the precedent for CT
 (14 files, 891 changed lines, 355 of them tests). Each task: one topic, at most five Definition-of-Done items, the probes (at
 least 8 per `p<digits>` prefix, the measured ones of 8.2 are the starting set; a probe with no signal path to a sink also
 needs the `[r pin]` and `[*~ 0]` carrier of `AGENTS.md` section 6, and a `dac~`), owned files. Every task runs
-`python3 harness/check_layers.py`, `gate worker`, the probes' `vanobj-pd` leg in both pd modes (a new
-`harness/testdata/ctlunit-<n>/probes` dir in `VANOBJ_PD_PROBES`, `ci/run.sh:1818`), `plibpd-gate`, `fmpd-gate` (queue cells
+`python3 harness/check_layers.py`, `gate worker`, the probes as rows of the `tests` leg in both pd modes
+(`tests/cases/vanobj.mk`, the patches in `tests/patches`), `plibpd-gate`, `fmpd-gate` (queue cells
 are added) and an irdiff of the default rows in hvcc mode, **0 differing rows** (a patch without these classes emits today's
 IR; hvcc mode lowers none of the three differently).
 

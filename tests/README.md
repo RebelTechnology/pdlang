@@ -36,7 +36,9 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   the `sigexpr-` patches name them). A patch with no `dac~` of its own whose audio a row checks (the `sigexpr-` and
   `p141` rows: `expr~` printed through `snapshot~`) is rendered on both sides from a tapped copy, `$BUILD/tap/<patch>.pd`
   (`tools/tap.py`, run by `rules.mk`: a `dac~` on every outlet of every top-level `expr~` / `fexpr~`, which changes no
-  print), with those abstractions beside it; the file in `patches/` stays verbatim. `host.c` runs a compiled patch; `oracle/libpd_render.c` renders the goldens. Both
+  print), with those abstractions beside it; the file in `patches/` stays verbatim. `host.c` runs a compiled patch; `oracle/libpd_render.c` renders the goldens.
+  A patch pdlang builds with a hosted C external (`lrshift~` in the `p331` rows) is linked by `tools/render.sh` with the
+  pd shim and the external's own C from `externals/src/`, built with libpd.a's flags when libpd.a has the class. Both
   render `FRAMES` (48128, about 1 s at 48 kHz) stereo frames and feed an `adc~` the same two input channels,
   `input.h` (4096 deterministic frames, then silence), so a patch reading `adc~` compares exactly.
 - Host events: a patch's optional `patches/<patch>.events` holds one event per line, `<frame> float <receive>
@@ -71,7 +73,7 @@ change. The check that the rows lose nothing of the leg's code coverage:
     python3 tests/tools/coverage.py covdiff <leg>.lcov <suite>.lcov --only '^crates/pdlang-(front|control|codegen)/'
 
 lists every line the leg's run covers and the suite's does not (exit 1 when there is one); `<leg>.lcov` comes from the
-base's leg run with the instrumented pdlang above. For a plibpd leg (`harness/plibpd.py`, e.g. `vanobj-pd`)
+base's leg run with the instrumented pdlang above. For a plibpd leg (`harness/plibpd.py`, e.g. `blockunit-pd`)
 
     ci/container.sh run sh tests/tools/legcov.sh ROWS OUT BIN
 

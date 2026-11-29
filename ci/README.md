@@ -48,7 +48,7 @@ uid:gid with `HOME` in scratch, so nothing becomes root-owned. Passed into the c
 to `PDLANG_REFCACHE_STATS` and prints one per-kind summary line at exit: a path you set (inside the mounts) is
 used and left in place for `harness/refcache.py summary <file>`; unset, a temporary file in scratch is used and
 removed. Other knobs `ci/run.sh` reads (`BENCH_ARGS`, the probe-dir
-overrides `VANOBJ_PD_PROBES`, `TABSIG_HV_ROWS`, ...) take effect only when set
+overrides `BLOCKUNIT_PD_PROBES`, `TABSIG_HV_ROWS`, ...) take effect only when set
 inside the container (`ci/container.sh run bash -c '... bash ci/run.sh <tier>'`).
 
 The central `.git` is not mounted, so `git` does not work inside the container from a linked
@@ -94,7 +94,7 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 | `fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']` | The FascinationMachine vs libpd leg, per mode. The options are for testing the gate only. | yes | ~8 s per mode |
 | `ctlvec-pdlang`, `cyclone`, `ctlexpr`, `sigexpr` `[control_vectors.py args]` | The control-vector legs (below). | yes | ~26 s (`cyclone`) |
 | `tests` | The compliance test suite (`tests/README.md`): `make -C tests validate check` with the debug `pdlang`, the build in `$SCRATCH_DIR/pdlang_tests/` (fresh each run, its log `pdlang_tests.log`) and the goldens in `$SCRATCH_DIR/pdlang_tests_golden/` (kept). Fails on a validate error, a FAIL or a missing result. Leg of `full`. | yes | ~2 s warm (debug build) |
-| `tabsig-hv`, `vanobj-pd` | The table / vanilla-object legs. | yes | |
+| `tabsig-hv` | The hvcc-mode table leg. | yes | |
 | `blockunit-pd` | The block-unit leg (`fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`) vs libpd, >= 120 dB and the held dB. | yes | ~5 s warm (debug build) |
 | `extsig` | The signal-external leg (Pd's extra/ classes the compiler embeds, through the shim) vs the shim-hosted run of the same C, >= 120 dB (expected inf). | yes | ~7 s warm (debug build) |
 | `externals-pd` | `lrshift~` (`p251`), `bob~` (`p252`), `choice` (`p259`) vs libpd running the real external, >= 90 dB and the held dB (expected inf); then its `extpath` sub-leg, Pd's `loop~` (`p301`) compiled from a descriptor loaded with `--ext-path`, the same bars. | yes | not timed here (40 + 12 rows) |
@@ -151,7 +151,7 @@ In order, each leg failing the tier:
 9. For each mode of `PDREF_GATE_MODES` (`libpd pdlang`): `pdcheck --compat <mode>`, the pdref gate,
    the plibpd gate and the fmpd gate (see [Compatibility modes](#compatibility-modes)).
 10. `ctlvec-pdlang`, `cyclone`, `ctlexpr`, `sigexpr`, `tests`,
-    `tabsig-hv`, `vanobj-pd`, `blockunit-pd`, `extsig`, `externals-pd`, `extlib`, `midivec`, `paramvec`, `fm-gate`,
+    `tabsig-hv`, `blockunit-pd`, `extsig`, `externals-pd`, `extlib`, `midivec`, `paramvec`, `fm-gate`,
     `plib-gate`, `forms-gate`, `vanilla-inv`, `hvcc-scope` (below).
 
 ### Legs vs hvcc
@@ -210,8 +210,8 @@ In order, each leg failing the tier:
   with a NaN equal to any NaN, each row below that, e.g. a Pd console post or a libmvec ulp, listed in
   `tests/deviations.tsv`), with `adc~` fed the same deterministic input on both sides (`tests/input.h`) and a
   patch's host events from its `tests/patches/<patch>.events`. The `tabsig-pd` leg moved there
-  (`tests/cases/tabsig.mk`, also the 12 `tabplay~` rows hvcc mode runs against libpd), and so did the `vanobj-pd`
-  leg's `value`, `switch~`, `array` subcommand, run-time table, constant `set` / `symbol` re-target and
+  (`tests/cases/tabsig.mk`, also the 12 `tabplay~` rows hvcc mode runs against libpd), and so did every row of the
+  vanilla-object leg: its `value`, `switch~`, `array` subcommand, run-time table, constant `set` / `symbol` re-target and
   symbol-argument `route` rows, prefixes `p154`-`p191` and `p341`, and its run-time symbol value, `text`,
   `makefilename` / run-time send name, GUI alias and run-time table / text name rows, prefixes `p193`-`p216`,
   and its signal-object (`log~`, `slop~`, `pow~`, `lop~`, `samplerate~`, `tabreceive~` / `tabsend~`, `bang~`,
@@ -222,12 +222,11 @@ In order, each leg failing the tier:
   no-argument control box, symbol value, signal-inlet scalar, message-box `set`, NaN / signed-zero, many-pending
   `pipe`, queue phase and unconnected-inlet rows, prefixes `p291`, `p292`, `p295`, `p296`, `p302`, `p303`, `p306`,
   `p308`, `p310`, `p312`, `p314`, `p316`, `p322`, `p324`, `p330`, `p332`, `p339`, `p340`, `p342`, `p346`-`p348`,
-  `p350` and `p351` (`tests/cases/vanobj.mk`).
-- **vanobj-pd**: vanilla objects (in the `p297` / `p298` rows a float into `delread~`'s
-  delay-time inlet from a loadbang message, a host receive or a `metro` chain, and Pd's delay rule: delay 0 in both sort
-  orders, a negative delay, one past the line, the half-sample rounding, a reader in an abstraction, two readers of a line) on the probe dirs listed in `ci/run.sh` (`VANOBJ_PD_PROBES`), at least 8
-  rows per prefix (the prefixes are every leading `p<digits>` of the probe files, so a new probe dir
-  needs no list edit): every row audible, `inf` dB vs libpd and line-exact.
+  `p350` and `p351`, and its `delread~` delay-time, capped `pipe`, `$0` delay-line name, sub-patch DSP-order,
+  `inlet~` message, `floatatom` `set`, region-control (scalar inlets, `bang~`, `tabsend~` in a sub-canvas, the early
+  table writer, `line~` / `tabread4~`, a `block~` set at load, `lrshift~`) and `send~` / `receive~` delay-loop rows,
+  prefixes `p297`-`p301`, `p304`, `p305`, `p311`, `p313`, `p318`, `p319`, `p321`, `p323`, `p329`, `p331`, `p335` and
+  `p349` (`tests/cases/vanobj.mk`).
 - **blockunit-pd**: the block units `fft~`, `ifft~`, `rfft~`, `rifft~` and `framp~` (`crates/pdlang-codegen/src/lower/unit.rs`) and
   the reblocked canvases `block~ N [overlap]` (`lower/unit/region.rs`, prefix `p280`) and the transforms over their block
   length (prefix `p283`), `sqrt~`, `clip~`, `framp~` and `tabreceive~` inside them (prefix `p284`), and `expr~` and
@@ -237,7 +236,7 @@ In order, each leg failing the tier:
   `harness/testdata/blockunit-cycle280/probes` (`BLOCKUNIT_PD_PROBES`), at least 8 rows per prefix, in
   libpd and pdlang mode. Every row audible, line-exact in its print trace, at least 120 dB vs libpd
   (`BLOCKUNIT_PD_BAR`) and not below the dB `harness/baselines/blockunit-pd-<mode>.txt` holds for it
-  (`inf` held: inf). `vanobj-pd`'s inf bar does not fit: pdlang mode's kernel is binary32 (the
+  (`inf` held: inf). The suite's `exact` bar (inf dB) does not fit: pdlang mode's kernel is binary32 (the
   deviation `fft-float`, `docs/DESIGN-compat.md`) and libpd mode's binary64 kernel is not Ooura's own,
   so a few results that cancel to near zero round to a neighbouring binary32; and `framp~`'s amplitude outlet
   takes libpd.a's vectorised `rsqrtps` square root (one binary32 ulp off the IEEE one the unit emits). A row above its held dB is
