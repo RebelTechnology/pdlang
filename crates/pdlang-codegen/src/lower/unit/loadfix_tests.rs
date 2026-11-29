@@ -1,7 +1,7 @@
 //! What a reblocked canvas takes from load time (`lower/unit/loadfix.rs`): a `set` into its `block~` and a float into
 //! a signal binop inside it that only load time sends build the same IR (so render the same bits) as the copy with those
 //! values written as arguments; a message that can come after load keeps its refusal; the square-root classes run in a
-//! region. The gated probes against libpd are `harness/testdata/blockunit-cycle280/` rows `p309*`.
+//! region. The gated probes against libpd are `tests/cases/blockunit.mk` rows `p309*`.
 use super::super::*;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;

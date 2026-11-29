@@ -3,7 +3,7 @@
 //! of the canvas, and every other message into a signal object keeps its refusal text
 //! (docs/DESIGN-region-control.md 2.2 items 1-2, section 3). A `bang~` of the canvas fires once per tick its region
 //! ran, at the next tick start, in Pd's clock order (2.2 item 4). The gated rows against libpd are
-//! `harness/testdata/regionctl-cycle295/`.
+//! `tests/cases/vanobj.mk`'s `p318*` and `p319*`.
 use super::super::super::switch::BLOCK_REBLOCK_REFUSAL;
 use super::super::super::*;
 use super::canvas_of;
@@ -347,7 +347,7 @@ fn prints(text: &str, mode: CompatMode, ticks: usize) -> Vec<(u32, String, f32)>
 
 /// A sub-patch `pd <name>` reblocked by `block~ <block>`: `inlet~ -> *~ -> outlet~`, with `bang~ -> [f] x [+ 1]`
 /// printed as `<name>` and into the `*~`'s right inlet (the `p319ab_bang` abstraction of
-/// `harness/testdata/regionctl-cycle295`, box for box).
+/// `tests/patches/`, box for box).
 fn bang_region(name: &str, block: &str) -> String {
     format!(
         "#N canvas 0 0 450 300 {name} 0;\n#X obj 10 10 inlet~;\n#X obj 10 40 *~;\n#X obj 10 200 outlet~;\n\

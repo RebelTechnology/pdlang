@@ -2,7 +2,7 @@
 //! (docs/DESIGN-region-control.md 2.2 items 5-6): a region's `line~` steps once a run of its canvas, its ramp counted in
 //! runs at `sr * overlap / (1000 N)` ticks a ms (`src/d_ctl.c:186-194`); a `tabread4~` reads its table per sample, its
 //! onset float a value cell (also at the root) and a `set` its table-select cell. The gated rows against libpd are
-//! `harness/testdata/regionctl-cycle295/` p329.
+//! `tests/cases/vanobj.mk`'s p329.
 use super::super::super::switch::SWITCH_CLASS_REFUSAL;
 use super::super::super::*;
 use inkwell::targets::{InitializationConfig, Target};

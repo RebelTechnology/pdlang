@@ -213,7 +213,7 @@ pdlang writes a delay line before the last segment only in the first ...". A `vd
 canvas below a tick keeps its own refusal (`unit/subtick_tests.rs`). Tests: `lower/unit/vdline_tests.rs` (the lifted
 shapes against the same patch without the unit and against Pd's read: `sig~ 0.5` at 48 kHz is 24 samples, read exactly;
 `sig~ 0` reads `1` back with the writer first, `N + 1` back first in a `block~ N` canvas) and `sigctl_tests.rs`; gated
-rows p337 (blockunit-pd).
+rows p337 (`tests/cases/blockunit.mk`).
 
 The earlier segment need not be a unit's input. A `tabwrite~` Pd runs before every reader of its table is recorded in
 segment 0 (so the readers, in a unit or the last segment, see the tick's writes), and its input is evaluated there: a
@@ -424,9 +424,9 @@ parameterised by the internal float type produces both.
 
 **The leg.** The vanilla-object rows of the compliance test suite (`tests/cases/vanobj.mk`, the `tests` leg) require every
 row inf dB vs libpd (`exact`) with a line-exact trace (`trace`), in both pd modes. The libpd-mode double kernel meets that
-today, the pdlang-mode float kernel cannot. So the first FFT task adds a sibling leg `blockunit-pd` (same runner,
-`harness/plibpd.py`, own probe dirs `harness/testdata/blockunit-<n>/probes/`) with the bar **>= 120 dB and a line-exact trace**
-in both modes, the libpd-mode rows expected at inf; a baseline file keeps each row's measured value. Probe prefixes must
+today, the pdlang-mode float kernel cannot. So the block-unit rows (`tests/cases/blockunit.mk`) have the bar **`exact`, or
+an `snr` bar >= 120 dB with its `tests/deviations.tsv` line, and a line-exact trace** in both modes, the libpd-mode rows
+expected at inf; each `snr` bar is the row's measured dB rounded down to 0.01. Probe prefixes must
 not repeat an object's name (`AGENTS.md` section 6).
 
 **Latency probes** read both renders at the first non-zero sample and compare (the harness's first non-zero check is
@@ -526,8 +526,8 @@ the cycle check, one test-only unit class, and byte-identical IR for every patch
 emitter, double (libpd mode) and float (pdlang mode); the signal inlets' scalar form (a float into inlet 0 is a constant signal,
 `CLASS_MAINSIGNALIN`, `:158`) is the existing machinery. Owned: `lower/unit/fft.rs`, `lower/resolve.rs` (class table), `delay.rs`
 (`pd_order_src`), `harness/forms/vanilla-0.56-5.tsv` (rows 196, 197), `docs/STATUS.md`, `docs/OBJECTS.md` (regenerated),
-`docs/DESIGN-compat.md` (the float-kernel row), `ci/run.sh` (the `blockunit-pd` leg), `harness/testdata/blockunit-<n>/probes/`,
-`harness/baselines/blockunit-pd-<mode>.txt`. Probes (>= 8, prefix `p<n>`): fft of an `osc~` at 64; fft -> ifft round trip (gain
+`docs/DESIGN-compat.md` (the float-kernel row), the block-unit rows (`tests/cases/blockunit.mk`, `tests/patches/`,
+`tests/deviations.tsv`). Probes (>= 8, prefix `p<n>`): fft of an `osc~` at 64; fft -> ifft round trip (gain
 1/64); fft with a signal in the imaginary inlet; ifft of `phasor~` / `osc~` spectra; fft of a `hann`-windowed sine (a `cos~` of a
 `phasor~`); fft feeding both `dac~` channels (re, im); a fan-out (the same `osc~` into the unit and `dac~`, the tap); two `fft~`
 in series (levels 0, 1); the unit behind a `delwrite~` / `delread~` loop of 128 samples; a refused cycle (negative); a refused
@@ -552,7 +552,7 @@ loop over samples 1..=30 with selects for the two branches, `pow > 1e-19` compar
 float deviation, so it is the same code in every mode. `fft-float` covers `rfft~` / `rifft~`, except in a patch that holds a
 `framp~`: its threshold tests (`pow <= 1e-19`, `|detune| > 2`) flip on a binary32 spectrum, so `build_plan` runs every transform of
 that patch in binary64 in pdlang mode too (rows `p244n` .. `p244r`). A float on inlet 0 (and inlet 1) of
-all five classes becomes a message-fed `sig~` in `insert_binop_vars`. Measured on `blockunit-pd` (13 `p244` rows and
+all five classes becomes a message-fed `sig~` in `insert_binop_vars`. Measured on `tests/cases/blockunit.mk` (13 `p244` rows and
 `p243m_floatleft`): pdlang mode 137.26 .. 147.97 dB (`p244g_frampsilent` inf); libpd mode 2 rows inf (`p244a_rfftosc`,
 `p244g_frampsilent`), the rows with a transform 176.94 .. 324.68 dB (an ulp where a result cancels: the radix-2 kernel is not
 Ooura's `rdft`), and the three rows through `framp~`'s amplitude outlet 144.78 .. 147.03 dB: libpd.a's `-ffast-math` `sigsqrt_perform`
@@ -562,7 +562,7 @@ is vectorised with `rsqrtps` and a Newton step, one binary32 ulp from the IEEE s
 **BT4 (~150 calls): the reblocked canvas.** Static `block~ N [overlap]` / `switch~ N [overlap]` regions (`N` a multiple of 64,
 `>= 64 * overlap`, no resampling, no offset, no run-time `set`; a load-time constant `set N O` folds in). Rule: `src/d_ugen.c:1113-1162`,
 `:1217-1246`, `:1259-1280`, `:1333-1334`, `src/g_io.c:198-309`, `:457-666`. Codegen step (rings): `abi.rs`, `rt.rs`, `build.rs`, `eval.rs`,
-`unit/region.rs`, `STATE-ABI.md`. Probes (>= 8, `blockunit-pd`): the `platency` rows (`block~ 256`, `block~ 1024 4`, `block~ 128`,
+`unit/region.rs`, `STATE-ABI.md`. Probes (>= 8, `tests/cases/blockunit.mk`): the `platency` rows (`block~ 256`, `block~ 1024 4`, `block~ 128`,
 `switch~ 256`) with their `N - B` start; an inner gain; an inner stateful object (`osc~` phase advancing `N` per run); the
 overlap-add of `block~ 512 4`; two regions in series; a region inside a region; refusals (`block~ 32`, `block~ 128 4`, `block~ 100`,
 overlap 3, a run-time `set`, a root `block~ 1024`). DoD: Pd's `N - B` delay and overlap-add matched in both modes at >= 120 dB; the
@@ -579,7 +579,7 @@ machinery, and `eval_node` over a fresh memo per sample is the same lowering the
 ctx cell it always is, advancing `N` samples a run). The inner trees travel as extra entries after the parent's inputs in
 `unit_inputs` (so the FMA pass sees them) and are never visited by the outer segments. Pd's start-up (phase 0 at the first
 tick, the window the first run sees is zeros then the first 64 samples) is the model, and the 13 `p280` rows of
-`blockunit-pd` (`harness/testdata/blockunit-cycle277/`) match libpd in both pd modes, **inf dB** each, line-exact:
+`tests/cases/blockunit.mk` match libpd in both pd modes, **inf dB** each, line-exact:
 `p280a` pass-through at `block~ 256`, `p280b` `1024`, `p280c` `128`, `p280d` an inner `osc~` (no inlet: no delay), `p280e` an
 inner `phasor~` plus a scaled input, `p280f` `block~ 512 2`, `p280g` `512 4`, `p280h` `256 4`, `p280i` two regions in series,
 `p280j` two `inlet~` and two `outlet~`, `p280k` the tap beside the direct `osc~`, `p280l` a plain sub-patch inside the
@@ -625,7 +625,7 @@ mode under `fft-float`). A canvas without a transform keeps BT4's single loop, b
   after another) instead of a stack array: 24576 words (96 KB) for a binary64 `rifft~` at `N` = 4096, 16384 words in binary32.
   `N` up to 4096 builds (a unit test), and the `N` = 2048 row (`p283c_rt2048`) compiles for `thumbv7em-none-eabihf` (31920
   bytes) and `wasm32` (29204 bytes) with no stack array of work vectors. The patch's own 64-point units keep the stack array.
-- **Measured** (`blockunit-pd`, 11 rows, `harness/testdata/blockunit-cycle278/`, worst channel dB vs libpd, libpd mode / pdlang
+- **Measured** (11 `p283` rows, `tests/cases/blockunit.mk`, worst channel dB vs libpd, libpd mode / pdlang
   mode, every row line-exact): `p283a` `rfft~ -> rifft~ * 1/N` of a non-aligned `osc~` at `block~ 512` 335.29 / 136.83, `p283b`
   `128` 200.34 / 137.65, `p283c` `2048` 332.95 / 135.62, `p283d` `block~ 1024 4` (scale 1 / 4N) 330.89 / 139.26, `p283e` a
   spectral gain of 0.5 on each outlet 335.29 / 136.83, `p283f` the packed half spectrum straight to two `outlet~`s inf / 139.03,
@@ -663,7 +663,7 @@ the binary64 transforms in pdlang mode as before. Unlike the transforms, `framp~
   (a mismatch of -3 dB for no argument, measured against libpd outside a region too); the pd modes now default to 0. Pd's
   `x < lo ? lo : x > hi ? hi : x` equals the min / max pair only while `lo <= hi`, so a pd-mode `clip~` with a lower bound above
   the upper one (`clip~ 0.25`) is refused by name.
-- **Measured** (`blockunit-pd`, 13 `p284` rows, `harness/testdata/blockunit-cycle279/`, worst channel dB vs libpd, libpd mode /
+- **Measured** (13 `p284` rows, `tests/cases/blockunit.mk`, worst channel dB vs libpd, libpd mode /
   pdlang mode, every row line-exact): `p284a` `sqrt~` of a squared signal at `block~ 512` inf / inf, `p284b` `sqrt~` of negative
   samples inf / inf, `p284c` `clip~ -0.5 0.5` of a loud oscillator at `block~ 256` inf / inf, `p284d` `clip~` with no argument
   inf / inf, `p284e` `rfft~ -> framp~` at `block~ 512` 149.19 / 149.19, `p284f` at `block~ 1024 2` 147.33 / 147.33, `p284g`
@@ -711,7 +711,7 @@ both creation orders. What each reader sees:
   the canvas's signals, a constant expression, `;`-separated outlets), delivered `N - 64` frames late; an unconnected `$v` inlet is
   the zero buffer. The root's refusal of a `$f` / `$i` inlet holds in a region with its text (unit test per pd mode in
   `unit/region_tests.rs`; a message connection and the other forms the root refuses go through the same resolver). Measured
-  `blockunit-pd` rows `p285a` .. `p285h`: J09's `expr~ 50 + 20 * log($v1)/log(10)` then `max~ 0` at `block~ 512` 150.15 dB in both
+  `tests/cases/blockunit.mk` rows `p285a` .. `p285h`: J09's `expr~ 50 + 20 * log($v1)/log(10)` then `max~ 0` at `block~ 512` 150.15 dB in both
   modes (libm's `log` in binary32), every other row inf. `switch~` keeps its own class list.
 - **`tabsend~` and `tabreceive~` in one region** (stage B, rows (i) and (iv)): `tabsig::pd_tabsend` / `pd_tabrecv` place both by
   their canvas's block length (`tabrecv_block`) and take a pair only in ONE canvas of one block length; a pair in the same canvas
@@ -722,8 +722,8 @@ both creation orders. What each reader sees:
   which is the previous run's sample at the next run. The ring starts as the table's loaded points. The receiver's zeros after
   `min(points, N)` come from `tabrecv_fed` with the canvas's block length (it was fixed at 64). The sender's input rides as an
   extra `unit_inputs` entry after the outlet trees. `control/classes.rs` lets both classes into a reblocking canvas of the pd modes
-  and the bgm gate (`bgm_units`) no longer counts a `tabsend~` inside a region. Rows `p285i` .. `p285q` of `blockunit-pd`
-  (`harness/testdata/blockunit-cycle280/`) match libpd at **inf dB** in both modes, line-exact.
+  and the bgm gate (`bgm_units`) no longer counts a `tabsend~` inside a region. Rows `p285i` .. `p285q` of
+  `tests/cases/blockunit.mk` match libpd at **inf dB** in both modes, line-exact.
 - **Refused by name, with what Pd does** (unit tests per pd mode): a region's `tabsend~` read outside its canvas or a reader of a
   `tabsend~` outside its canvas (`pd_tabrecv`: "written by `tabsend~` ... in a canvas of N samples and read in a canvas of N'"):
   the plain reader would hold the first 64 points of the last window for `N / 64` ticks, and the order across canvases is the
@@ -970,7 +970,7 @@ DSP chain (`sigdelwrite_check`), which sets the line's length `c_n = ceil4(ms * 
   line under a 50 ms delay, two canvases of N = 1 and 2 in series, a plain canvas of N = 64 beside, a delay from a signal chain).
   Every delay of these rows is a whole number of samples: in pdlang mode a fractional delay runs `vd-float`'s binary32
   interpolation (the same shape with a flanger's `osc~`-modulated delay renders 168 dB), which the suite's `exact` bar (`inf`) leaves to
-  `blockunit-pd`.
+  an `snr` bar (`tests/cases/blockunit.mk`'s `p307` / `p337` rows).
 - **The first refusal after this change** (`ci/container.sh run python3 harness/blockers.py sprayloops.pd clickstrings1.pd -I ...
   --mode pdlang --bin <pdlang> --max 8`): `sprayloops.pd` `int` (node 4), `random` (node 12), `pack` (node 16): "value
   computation is not modelled by the static loadbang" (the value classes of the `sim-value-fi` task); none of the 60 rows
@@ -986,7 +986,7 @@ and writes now keep the segment rule (a `delread~` loaded in the first segment, 
 segment whose roots reach it); a queue-driven `bp~` / `lop~` / `hip~` / `vcf~` coefficient, which no tap carries (it is no
 tree's node), is loaded from its queue cell in each later segment (the queue delivers only at the tick start). Unit tests
 `lower/unit/sigctl_tests.rs` (each lifted shape renders the bits and prints of the same patch with the identity unit replaced
-by `+~ 0`, both pd modes; each kept refusal's text). Probes `p307` (11 rows, `harness/testdata/blockunit-cycle280`, `blockunit-pd`):
+by `+~ 0`, both pd modes; each kept refusal's text). Probes `p307` (11 rows, `tests/cases/blockunit.mk`):
 `env~` beside / after a `block~ 256` canvas and after a root transform, `threshold~`, a metro-banged `snapshot~`, a `vd~`
 sorted before its writer into the canvas, into a transform and with a moving delay, a `vd~` sorted after its writer beside the
 canvas, a `vd~` resonator in a `block~ 1` canvas beside a transform, and `env~` plus `vd~` in one patch: libpd mode inf or
@@ -1028,7 +1028,7 @@ of libpd / pdlang mode; hvcc mode is untouched (the pass returns its patch as it
   reblocked canvas"; read-windows' live control (`bang~ -> f -> + 1`) keeps the `block~`'s refusal; a load-time float into a
   root binop and every hvcc-mode patch come out of the pass unchanged. The folded shapes build the IR of their literal copy
   (`block~ N O`, `*~ C`, `sig~ C`; a comment box in place of each dropped box), so they render its bits.
-- **Measured** (`blockunit-pd`, `p309` 9 rows, `harness/testdata/blockunit-cycle280`): set at load with overlap 1 and 4, through
+- **Measured** (`p309` 9 rows, `tests/cases/blockunit.mk`): set at load with overlap 1 and 4, through
   `s` / `r` and a `;` message, the `expr` float into an argument-less `*~`, floats into `*~ 0.9` and `+~` of a literal canvas, a
   `tabsend~` / `tabreceive~` pair in a set-at-load canvas: inf dB in both pd modes; `rsqrt~` / `q8_rsqrt~` / `q8_sqrt~` 146.71 dB
   in both (the same chain on the root canvas measures 146.70: libpd.a's -ffast-math kernels); the phase vocoder's load chain
@@ -1230,7 +1230,7 @@ hvcc-mode patch as it is, and the queue's `nbx` rule reads only pd-mode origins)
 (`docs/DESIGN-region-control.md` section 5 "Step 1"): a run-time float into a region binop's right inlet or `clip~`'s bounds
 reaches the region through the binop's message-driven `sig~`, whose value cell the region's run reads (the queue writes it
 only at a tick start, so a value applies from the first run at or after the tick it precedes: Pd's rule), and the canvas's
-control boxes (`r`, `expr`, `f`, `+`, `t`, a number box) build as at the root. Probes p318 (`harness/testdata/regionctl-cycle295`),
+control boxes (`r`, `expr`, `f`, `+`, `t`, a number box) build as at the root. Probes p318 (`tests/cases/vanobj.mk`),
 inf dB and line-exact in both pd modes. I05L and I06L now stop at `soundfiler`; `bang~` beside output~'s `; pd dsp 1` builds
 (row p247l), so I04L's and I07L's `dsp 1` rows are gone.
 
@@ -1238,7 +1238,7 @@ inf dB and line-exact in both pd modes. I05L and I06L now stop at `soundfiler`; 
 (`docs/DESIGN-region-control.md` section 5 "Step 2"): a `bang~` of a region (or of a plain sub-patch inside it) is a member
 that emits no sample; its clock kernel stays in the last segment's `pd_sigctl_order` (Pd's DSP order, after the tick's
 units) and queues only in a tick its region ran, so it bangs once per run at the next tick start. A `bang~` beside any
-block unit builds too (the clocks run in the last segment). Probes p319 (`harness/testdata/regionctl-cycle295`), inf dB and
+block unit builds too (the clocks run in the last segment). Probes p319 (`tests/cases/vanobj.mk`), inf dB and
 line-exact in both pd modes; I04L's first refusal is now its `tabsend~` (node 2097174).
 
 *BT5b11 (I04L renders: `tabsend~` in a region's plain sub-patch, the dead recorder).* Lifted in libpd and pdlang mode
@@ -1247,8 +1247,8 @@ member of the region, ordered by Pd's DSP sort against its table's `tabreceive~`
 it); a receiver sorted before its sender reads the region's ring of `N` words, which a canvas with a transform now carries
 too (every segment of the cut reads it, the last stores the sender's input). A `tabwrite~` no message can start is dropped
 with its never-firing chain (the `adc~` that feeds only it, the `samplerate~` resize chain), with one `never-fires`
-warning naming it. Probes p321 (`harness/testdata/regionctl-cycle295`): 9 rows inf dB and line-exact in both pd modes, 8
-FFT rows in `fftprobes/` (line-exact; libpd 141.6-148.5 dB, pdlang 123.0-134.3 dB). I04L compiles in both pd modes with `-fembed-files`
+warning naming it. Probes p321 (`tests/cases/vanobj.mk`): 9 rows inf dB and line-exact in both pd modes, 8
+FFT rows in `tests/cases/blockunit.mk` (line-exact; libpd 141.6-148.5 dB, pdlang 123.0-134.3 dB). I04L compiles in both pd modes with `-fembed-files`
 (without it, its first refusal is `soundfiler`); an audible copy (the sample at 80 dB, a load-time `make-mask 300`, masking 1) renders at 127 dB (libpd)
 and 123 dB (pdlang) vs libpd. With its noise source on, both modes measure 70.9 dB: `noise~ -> bp~ 10000 3` alone at the
 root measures the same (a `bp~` gap, not the region).
@@ -1275,8 +1275,8 @@ libpd and pdlang mode; hvcc mode unchanged. I05L's and I06L's Hann `tabwrite~` (
   both pd modes, all refused by the base: I05L's Hann chain at the root and in a sub-patch at `block~ 1024 4`, `512 1`,
   `256 2`, `2048 4`; a `metro` writer (sub-patch and root), a host bang, the window applied twice (I05L's two receivers),
   a root `tabread~` beside the region, a root `tabreceive~` with no region, two regions over one table; and 8 FFT rows
-  `p323m` .. `p323t` in `fftprobes/` (I05L's two windows around `rfft~ -> rifft~`, the Hann writer created after the
-  region, `block~` 1024 4, 512 2, 2048 4, 256 1, 512 1, 1024 1, 1024 2, 2048 2; `blockunit-pd`, line-exact, libpd
+  `p323m` .. `p323t` in `tests/cases/blockunit.mk` (I05L's two windows around `rfft~ -> rifft~`, the Hann writer created after the
+  region, `block~` 1024 4, 512 2, 2048 4, 256 1, 512 1, 1024 1, 1024 2, 2048 2; line-exact, libpd
   323.6 dB .. inf, pdlang 137.9-139.3 dB), also refused by the base. Unit tests:
   `eval/tabreceive_cycle239_tests.rs` (a block unit beside an early `tabread~` reader; the two segment-0 refusals),
   `eval/tabrecv_written_tests.rs` (a root receiver after its writer; receivers on both sides), `unit/region_tests.rs`.
@@ -1291,7 +1291,7 @@ libpd and pdlang mode; hvcc mode unchanged. I05L's and I06L's Hann `tabwrite~` (
 (`docs/DESIGN-region-control.md` section 5 "Step 3"); hvcc mode unchanged. A region's `line~` is a member stepped once a
 sample of the region's run on its queue cells, its ramp counted in runs of the canvas (`x_dspticktomsec = sr * overlap /
 (1000 N)`, `inc = biginc / N`), not in the block loop; a `tabread4~` is a member read per sample, its message-only onset a
-`sig~` value cell (at the root too) and a `set` its table-select cell. Probes p329 (`harness/testdata/regionctl-cycle295`):
+`sig~` value cell (at the root too) and a `set` its table-select cell. Probes p329 (`tests/cases/vanobj.mk`):
 14 rows inf dB and line-exact in both pd modes, all refused by the base. clickstrings1's and euclidean_patterns1's
 read-windows rows are gone (`snapshot~` and a no-argument `select` are now their first refusals).
 
@@ -1307,7 +1307,7 @@ kernel bit for bit against a model of Pd's at 64 .. 2048 points, left, right, 0,
 `lrshift~ 0` copy shifted per window), `unit/loadfix_tests.rs`
 `a_gui_receive_the_patch_also_sends_to_is_no_host_entry_under_the_default_rule`. Probes p331: 18
 rows of `tests/cases/vanobj.mk` inf and line-exact in both pd modes, 8 lock-shape rows in
-`harness/testdata/regionctl-cycle295/fftprobes/` held in `blockunit-pd`'s baselines; the base refuses all 26. Release irdiffs vs the base (default rows,
+`tests/cases/blockunit.mk` (an `snr` bar where below inf); the base refuses all 26. Release irdiffs vs the base (default rows,
 `--base-tree`): hvcc `differing-outside-new=0`; libpd and pdlang (`--allow-lift`) `lifted=0` and 4 differing comparisons,
 `p330a_sel` / `p330c_select` (mul, ctx), which differ only in LLVM value numbering and differ run to run on the base
 binary alone (a hash-order iteration, backlog `8aedb89b`).
@@ -1381,7 +1381,7 @@ delay `samplerate~` sets at load (`1000 / sr` ms).
   (`psub_delmsg1`). Unit tests: the lag against the source's formula for N = 1 .. 64 and both orders, the rendered lag of
   both orders at N = 1 .. 32 and 0, 3 and 24 samples, each class's samples under `block~ 1`, `8`, `32` equal to `block~ 64`'s.
   The corpus operator beside its driver (`q1_op1fb`, the planner's probe in the cycle's evidence): inf dB, trace line-exact,
-  both pd modes. `plibpd-gate` and `blockunit-pd` PASS (0 rows moved); release irdiffs vs the base: hvcc `differing=0`,
+  both pd modes. `plibpd-gate` and the block-unit rows PASS (0 rows moved); release irdiffs vs the base: hvcc `differing=0`,
   libpd and pdlang `--sel 'block~'` `differing-outside-new=0`, `lifted=0` (no irdiff row holds these classes in a canvas below
   one tick).
 - **The next blocker** (`blockers.py --queue`, both pd modes alike): `qtfm1`'s first row is now `block~` (object 45) in
@@ -1418,7 +1418,7 @@ window's saved data and a rebuild chain (`bng -> samplerate~ -> / 1024 -> osc~ -
   `tabsend~` -> `tabreceive~`, `cos~` of a `noise~` phase and of that phase minus 0.25, `rifft~`, a loadbang `line~`
   gain) at `1024 4` and, with the dead `pd tables` chain, `4096 4` (`pov_blurlite_*`): libpd exact; pdlang 135.1 and
   133.7 dB (`snr 120`: the transforms run in binary32, `fft-float`). Unit tests: `unit/monoblur_tests.rs`. `plibpd-gate`
-  and `blockunit-pd` PASS (0 rows moved); release irdiffs vs the base: hvcc `differing=0`, libpd and pdlang `--sel
+  and the block-unit rows PASS (0 rows moved); release irdiffs vs the base: hvcc `differing=0`, libpd and pdlang `--sel
   'block~'` `differing-outside-new=0`, `lifted=0` (no irdiff row holds these shapes).
 - **Stays refused.** A live `osc~` / `phasor~` at an overlap above 1 and a live float into one at overlap 1 (a chain a
   receive can feed is not dropped); the blur's frame loop itself (BT5b18 builds its `tabreceive~`, BT5b19 its `tabread`
@@ -1506,7 +1506,7 @@ signal sub-patch order text in a sub-patch).
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
-`blockunit-pd` rows rerun at `--pd-host-block` 37, 32 and 480; a host message mid-tick in both pd modes. Codegen step.
+`tests/cases/blockunit.mk` rows rerun at host blocks of 37, 32 and 480 frames; a host message mid-tick in both pd modes. Codegen step.
 
 Order: BT0 first or alongside BT1 (no shared file except `switch.rs` / `classes.rs`); BT1 -> BT2 -> BT3 (close the five FFT rows,
 G6); BT4 needs BT1 only; BT5 needs BT3 and BT4; BT6 needs BT1 and is needed before any unit patch runs on a host with a block size

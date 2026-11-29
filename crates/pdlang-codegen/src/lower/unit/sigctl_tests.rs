@@ -298,7 +298,7 @@ pub(super) fn early_writer_vd(region: bool) -> (String, usize) {
 }
 
 /// The `vd~` reaches the early writer, not a unit's input: its line is written in segment 0, before the writer records
-/// it (the render against libpd: the blockunit-pd rows `p337a_pvdtw_region` / `p337b_pvdtw_root`).
+/// it (the render against libpd: the tests/cases/blockunit.mk rows `p337a_pvdtw_region` / `p337b_pvdtw_root`).
 #[test]
 fn a_block_1_vd_into_an_early_table_writer_is_built() {
     for region in [true, false] {

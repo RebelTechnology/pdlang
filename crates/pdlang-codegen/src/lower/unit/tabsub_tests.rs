@@ -2,7 +2,7 @@
 //! it is a member of the region, ordered by Pd's DSP sort against the region's `tabreceive~` of its table, in the
 //! region's canvas or in the sub-patch, one level of plain sub-patch down or two, in a canvas with a transform or
 //! without. A `tabsend~` in a plain sub-patch of the root keeps its refusal text. The gated rows against libpd are
-//! `harness/testdata/regionctl-cycle295/`'s `p321*`.
+//! the `p321*` rows of `tests/cases/vanobj.mk` and `tests/cases/blockunit.mk`.
 use super::super::super::*;
 use pdlang_front::pdparse::{CompatMode, SUB_BASE};
 

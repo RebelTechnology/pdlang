@@ -1,7 +1,7 @@
 //! `lrshift~` inside a reblocked canvas (`lower/unit/lrshift.rs`): the emitted kernel against a Rust model of Pd's
 //! `leftshift_perform` / `rightshift_perform` over the window (left, right, 0, clamped), and a region holding one,
 //! bit for bit against the same region with `lrshift~ 0` (the window itself) shifted by the model. The gated probes
-//! against libpd are `harness/testdata/regionctl-cycle295/` rows `p331*`.
+//! against libpd are rows `p331*` (`tests/cases/vanobj.mk`, and the transform rows in `tests/cases/blockunit.mk`).
 use super::super::super::build_ctx_module_from_graph_seeded;
 use super::super::unit_tests::{bits, HEAD, MODES, SR};
 use super::super::{KernelFloat, UnitCall};

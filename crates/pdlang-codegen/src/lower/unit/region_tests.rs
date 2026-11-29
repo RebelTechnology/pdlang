@@ -1,6 +1,6 @@
 //! A reblocked canvas (`block~ N [overlap]` in a sub-patch, `lower/unit/region.rs`): what it renders (Pd's `N - 64` delay,
 //! the overlap-add, state advancing `N` samples a run) and what it refuses, each refusal by a text naming `block~` and
-//! the cause, in both pd modes. The gated probes against libpd are `harness/testdata/blockunit-cycle277/`.
+//! the cause, in both pd modes. The gated probes against libpd are `tests/cases/blockunit.mk`'s `p280*`.
 use super::super::switch::{BLOCK_REBLOCK_REFUSAL, SWITCH_ARGS_REFUSAL, SWITCH_TWO_REFUSAL};
 use super::super::*;
 use inkwell::targets::{InitializationConfig, Target};
@@ -915,7 +915,7 @@ fn a_tabsend_and_tabreceive_of_one_region_follow_pds_order() {
 #[test]
 fn a_receiver_before_its_sender_in_a_region_with_a_transform_builds() {
     // The previous window's samples are kept in a ring every segment of the canvas's cut around its `fft~` reads, and
-    // the last stores (the values are gated by harness/testdata/regionctl-cycle295's p321 rows).
+    // the last stores (the values are gated by tests/cases/blockunit.mk's p321 rows).
     let t = text(
         "#X obj 10 10 sig~ 1;\n",
         "#X obj 10 10 inlet~;\n#X obj 10 40 tabsend~ tt;\n#X obj 10 70 tabreceive~ tt;\n#X obj 10 100 fft~;\n\
