@@ -312,8 +312,8 @@ admitted set serves all three. The libm the external links (`log`, `sqrt`, `cos`
 
 ### 1.6 The oracle: libpd with the real external, and the leg
 
-**Decision.** The leg is **`externals-pd`**, a sibling of `blockunit-pd` (both are `pd_leg_run` in `ci/run.sh` with their own
-probe dirs and held lists; `pd_leg_check` is the one checker), running
+**Decision.** The leg is **`externals-pd`**, a `pd_leg_run` leg in `ci/run.sh` with its own
+probe dir and held lists (`pd_leg_check` is its checker), running
 `harness/plibpd.py` over a probe directory in `-fcompat=libpd` and `-fcompat=pdlang`. Bar: every row **>= 90 dB** vs libpd
 (DEL8a's acceptance), not below the dB `harness/baselines/externals-pd-<mode>.txt` holds for it (`inf` held means inf), audible,
 with the print trace line-exact except Pd's console posts, which the by-value compare drops as for every object
@@ -744,7 +744,7 @@ device. The `bob~` SER of 1.6 is host `cc` against host `cc`, not against libpd.
 Sizes are the spike's estimate in tool calls (none measured). Each task: one topic, at most five Definition-of-Done items, the
 Pd rule or source it implements, the files it owns (`plan_files_check.sh`: every file named as existing exists, every file named
 "new" does not; the `unit_class(` callers and the nine `QStmt` files are the `git grep` lists of 2.5 and 2.6). Every task runs
-`python3 harness/check_layers.py` and `gate worker`; a codegen task also `tests`, `blockunit-pd`, `plibpd-gate`
+`python3 harness/check_layers.py` and `gate worker`; a codegen task also `tests`, `plibpd-gate`
 and an irdiff of the default rows in all three modes, **0 differing rows** (a patch without an external emits today's IR).
 
 **DE1 (~130): the shim, the generator, the five descriptors, the vendored sources.** Tooling only: no compiler file.
@@ -814,7 +814,7 @@ except the first three), `docs/DESIGN-compat.md` (the `ext-*` rows, the one owne
 `docs/OBJECTS.md` (regenerated). DoD: (1) leg `externals-pd`: every row audible, >= 90 dB vs libpd, not below its held dB, trace
 by value, >= 8 rows per prefix; (2) `lrshift~` (shift 0, 1, 16, 63, 64, 100, -5, -64) and `bob~` (constant cutoff, swept cutoff,
 `saturation`, `oversample`, `clear`, `print`, a host message, two in series) rows pass in both pd modes; (3) a tampered-descriptor
-negative row fails; (4) the leg is in `full` after `blockunit-pd`; (5) `gate worker` + `bash ci/gate.sh quick`.
+negative row fails; (4) the leg is in `full` after `extsig`; (5) `gate worker` + `bash ci/gate.sh quick`.
 
 *Built (cycle 251).* Leg `externals-pd` holds 13 `bob~` rows (prefix `p252`) beside the 12 `lrshift~` rows: `noise~` / `phasor~`
 through cutoff and resonance floats (resonance 0, 0.5, 3.9; cutoff 0, 0.3, 100000), a swept cutoff (`phasor~`) and resonance

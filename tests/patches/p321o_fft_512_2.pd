@@ -1,0 +1,16 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 p321s_hann p321o-h 93.75;
+#X obj 20 50 osc~ 330;
+#X obj 20 80 dac~ 1 2;
+#X obj 20 110 p321r_fft 512 2 p321o-m p321o-h;
+#N canvas 0 0 450 300 (subpatch) 0;
+#X array p321o-m 256 float 1;
+#X coords 0 1 256 -1 200 140 1 0 0;
+#X restore 20 140 graph;
+#N canvas 0 0 450 300 (subpatch) 0;
+#X array p321o-h 512 float 1;
+#X coords 0 1 512 -1 200 140 1 0 0;
+#X restore 20 170 graph;
+#X connect 1 0 3 0;
+#X connect 3 0 2 0;
+#X connect 3 0 2 1;

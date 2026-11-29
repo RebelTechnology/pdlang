@@ -48,7 +48,7 @@ uid:gid with `HOME` in scratch, so nothing becomes root-owned. Passed into the c
 to `PDLANG_REFCACHE_STATS` and prints one per-kind summary line at exit: a path you set (inside the mounts) is
 used and left in place for `harness/refcache.py summary <file>`; unset, a temporary file in scratch is used and
 removed. Other knobs `ci/run.sh` reads (`BENCH_ARGS`, the probe-dir
-overrides `BLOCKUNIT_PD_PROBES`, `TABSIG_HV_ROWS`, ...) take effect only when set
+overrides `EXTSIG_PROBES`, `TABSIG_HV_ROWS`, ...) take effect only when set
 inside the container (`ci/container.sh run bash -c '... bash ci/run.sh <tier>'`).
 
 The central `.git` is not mounted, so `git` does not work inside the container from a linked
@@ -95,7 +95,6 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 | `ctlvec-pdlang`, `cyclone`, `ctlexpr`, `sigexpr` `[control_vectors.py args]` | The control-vector legs (below). | yes | ~26 s (`cyclone`) |
 | `tests` | The compliance test suite (`tests/README.md`): `make -C tests validate check` with the debug `pdlang`, the build in `$SCRATCH_DIR/pdlang_tests/` (fresh each run, its log `pdlang_tests.log`) and the goldens in `$SCRATCH_DIR/pdlang_tests_golden/` (kept). Fails on a validate error, a FAIL or a missing result. Leg of `full`. | yes | ~2 s warm (debug build) |
 | `tabsig-hv` | The hvcc-mode table leg. | yes | |
-| `blockunit-pd` | The block-unit leg (`fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`) vs libpd, >= 120 dB and the held dB. | yes | ~5 s warm (debug build) |
 | `extsig` | The signal-external leg (Pd's extra/ classes the compiler embeds, through the shim) vs the shim-hosted run of the same C, >= 120 dB (expected inf). | yes | ~7 s warm (debug build) |
 | `externals-pd` | `lrshift~` (`p251`), `bob~` (`p252`), `choice` (`p259`) vs libpd running the real external, >= 90 dB and the held dB (expected inf); then its `extpath` sub-leg, Pd's `loop~` (`p301`) compiled from a descriptor loaded with `--ext-path`, the same bars. | yes | not timed here (40 + 12 rows) |
 | `extlib` | The C externals library (`externals/build.sh native\|wasm32\|arm <outdir>`: the shim and the 3 built-in classes): `harness/testdata/extlib-cycle258`'s `lrshift~` / `choice` patches render bit for bit equal natively and on wasm32 under wasmtime, an `lrshift~` patch links for thumbv7em, its `-emit-header` names the library; the arm library has no stdio / heap / syscall reference (`nm -u`), its shim state is below 100,000 B, the lowered classes fit the arm pools (`harness/ext_pool_check.sh`), and the shim's formatter equals `vsnprintf` (`harness/test_pdshim_fmt.c`). | yes | ~1 min warm (debug build) |
@@ -151,7 +150,7 @@ In order, each leg failing the tier:
 9. For each mode of `PDREF_GATE_MODES` (`libpd pdlang`): `pdcheck --compat <mode>`, the pdref gate,
    the plibpd gate and the fmpd gate (see [Compatibility modes](#compatibility-modes)).
 10. `ctlvec-pdlang`, `cyclone`, `ctlexpr`, `sigexpr`, `tests`,
-    `tabsig-hv`, `blockunit-pd`, `extsig`, `externals-pd`, `extlib`, `midivec`, `paramvec`, `fm-gate`,
+    `tabsig-hv`, `extsig`, `externals-pd`, `extlib`, `midivec`, `paramvec`, `fm-gate`,
     `plib-gate`, `forms-gate`, `vanilla-inv`, `hvcc-scope` (below).
 
 ### Legs vs hvcc
@@ -226,23 +225,10 @@ In order, each leg failing the tier:
   `inlet~` message, `floatatom` `set`, region-control (scalar inlets, `bang~`, `tabsend~` in a sub-canvas, the early
   table writer, `line~` / `tabread4~`, a `block~` set at load, `lrshift~`) and `send~` / `receive~` delay-loop rows,
   prefixes `p297`-`p301`, `p304`, `p305`, `p311`, `p313`, `p318`, `p319`, `p321`, `p323`, `p329`, `p331`, `p335` and
-  `p349` (`tests/cases/vanobj.mk`).
-- **blockunit-pd**: the block units `fft~`, `ifft~`, `rfft~`, `rifft~` and `framp~` (`crates/pdlang-codegen/src/lower/unit.rs`) and
-  the reblocked canvases `block~ N [overlap]` (`lower/unit/region.rs`, prefix `p280`) and the transforms over their block
-  length (prefix `p283`), `sqrt~`, `clip~`, `framp~` and `tabreceive~` inside them (prefix `p284`), and `expr~` and
-  `tabsend~` with its `tabreceive~` readers of the same canvas (prefix `p285`) on
-  `harness/testdata/blockunit-cycle243/probes`, `harness/testdata/blockunit-cycle277/probes`,
-  `harness/testdata/blockunit-cycle278/probes`, `harness/testdata/blockunit-cycle279/probes` and
-  `harness/testdata/blockunit-cycle280/probes` (`BLOCKUNIT_PD_PROBES`), at least 8 rows per prefix, in
-  libpd and pdlang mode. Every row audible, line-exact in its print trace, at least 120 dB vs libpd
-  (`BLOCKUNIT_PD_BAR`) and not below the dB `harness/baselines/blockunit-pd-<mode>.txt` holds for it
-  (`inf` held: inf). The suite's `exact` bar (inf dB) does not fit: pdlang mode's kernel is binary32 (the
-  deviation `fft-float`, `docs/DESIGN-compat.md`) and libpd mode's binary64 kernel is not Ooura's own,
-  so a few results that cancel to near zero round to a neighbouring binary32; and `framp~`'s amplitude outlet
-  takes libpd.a's vectorised `rsqrtps` square root (one binary32 ulp off the IEEE one the unit emits). A row above its held dB is
-  reported as `improved`; raise the list by hand, never to hide a fall. `BLOCKUNIT_PD_BASELINES`
-  replaces the lists' directory, for testing the check (pass it inside the container:
-  `ci/container.sh run env BLOCKUNIT_PD_BASELINES=<dir> bash ci/run.sh blockunit-pd`).
+  `p349` (`tests/cases/vanobj.mk`). So did the block-unit leg: the units `fft~`, `ifft~`, `rfft~`, `rifft~` and
+  `framp~` and the reblocked canvases (`block~ N [overlap]`) with the transforms and other classes inside them, prefixes
+  `p243`, `p244`, `p280`, `p283`-`p285`, `p307`, `p309`, `p321`, `p323`, `p331` and `p337`
+  (`tests/cases/blockunit.mk`: `exact` or an `snr` bar of at least 120 dB, every row's trace line-exact).
 - **extsig**: the C externals the compiler embeds (Pd's extra/ classes, `harness/ext_descgen.py` `MANIFEST` by kind;
   `crates/pdlang-codegen/src/lower/unit/ext.rs`) on `harness/testdata/externals-signal` (`EXTSIG_PROBES`, the `p249_*.pd` files for `lrshift~`, the `p250_*.pd` files
   for `bob~`, and the `_zz` patches that between them hold every lowered class: `p249_zz_core_units.pd` the two units and `p250_zzz_core_control.pd` `choice` (compiled and linked with no signal reference, so only its dry channel is audible); an externals library's probes are `cyclone-ext`'s; each `_zz` patch must stay within the shim's 32 instances, 32 classes and 64 inlets / outlets (the check refuses one that does not), and `harness/ext_signal_check.py --self-test` (run first) checks that leaving a `_zz` patch out makes the check name the classes it alone holds, at least 8 per prefix), in libpd and pdlang mode.
@@ -275,8 +261,8 @@ In order, each leg failing the tier:
   an IEEE build of the same source differs from the fast-math one in the last bits, 160 to 186 dB on most rows and 11.8 dB
   with the cutoff at 100000 (a step past the stability of its Runge-Kutta). The C of a class `libpd.a` lacks is built with
   the same flags on both sides (`EXT_LINKED_FLAGS` in `harness/plibpd.py`, IEEE `-O2`: a fast-math build folds `atodb~`'s
-  NaN into -999, and the leg is to exercise the NaN). The same checker as
-  `blockunit-pd` (`pd_leg_check` in `ci/run.sh`): every row audible, line-exact in its print trace, at least 90 dB vs libpd
+  NaN into -999, and the leg is to exercise the NaN). The checker is
+  `pd_leg_check` in `ci/run.sh`: every row audible, line-exact in its print trace, at least 90 dB vs libpd
   (`EXTERNALS_PD_BAR`) and not below the dB `harness/baselines/externals-pd-<mode>.txt` holds for it (`inf` held: inf).
   The expected result is inf, since the compiled unit calls the external's own C; a row below inf dB is a defect or a
   deviation row in `docs/DESIGN-compat.md`. `harness/plibpd.py` links the pdlang side with `externals/shim/pdshim.c` and the

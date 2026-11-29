@@ -21,7 +21,7 @@ region-sendrecv-cur-2048-4-libpd region-sendrecv-cur-2048-4-pdlang: golden/libpd
 	exact $@ $^
 
 # Two pairs beside an rfft~ / rifft~ (I07's shape). A reblocked transform's results that cancel to near zero round to
-# other binary32 neighbours than Pd's (harness/baselines/blockunit-pd-libpd.txt), and pdlang mode's run in binary32
+# other binary32 neighbours than Pd's (tests/cases/blockunit.mk), and pdlang mode's run in binary32
 # (`fft-float`): an SNR bar, measured 318.7 dB (libpd) and 138.8 dB (pdlang).
 region-sendrecv-fft-libpd region-sendrecv-fft-pdlang: golden/libpd/region-sendrecv-fft.out
 	snr $@ $^ 120
