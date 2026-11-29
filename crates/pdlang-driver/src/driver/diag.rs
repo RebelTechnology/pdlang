@@ -694,6 +694,10 @@ pub(crate) fn from_warning(
 }
 
 #[cfg(test)]
+#[path = "diag_refs_tests.rs"]
+mod diag_refs_tests;
+
+#[cfg(test)]
 #[path = "hostfed_gui_tests.rs"]
 mod hostfed_gui_tests;
 

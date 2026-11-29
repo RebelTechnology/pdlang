@@ -566,7 +566,7 @@ fn canon_text(b: &[QStmt]) -> String {
 fn share_plan(s0: &QSim, s1: &QSim, o0: PassSide, o1: PassSide) -> Result<SharedPlan, String> {
     let internal = |w: &str| {
         format!(
-            "control: internal: the shared run-time queue dispatch program {} (cycle 74)",
+            "control: internal: the shared run-time queue dispatch program {}",
             w
         )
     };

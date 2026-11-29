@@ -667,11 +667,10 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Strin
                     return Err(cerr(
                         n,
                         &format!(
-                            "`list {}`: hvcc upper-cases the list type (HV_LIST_{}) and compiles it as \
+                            "`list {}`: hvcc upper-cases the list type and compiles it as \
                              `list {}`, but Pd's list sub-selectors are lower case and vanilla Pd does not \
                              accept `list {}`, so pdlang does not support it",
                             s,
-                            s.to_uppercase(),
                             s.to_lowercase(),
                             s
                         ),
@@ -685,8 +684,8 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Strin
                     return Err(cerr(
                         n,
                         &format!(
-                            "`list {}`: hvcc's `__list` has no type `{}` (HvControlList.h \
-                             hvListType: append prepend split store trim length), so it is not \
+                            "`list {}`: hvcc's `__list` has no type `{}` (its types: \
+                             append prepend split store trim length), so it is not \
                              supported",
                             t, t
                         ),

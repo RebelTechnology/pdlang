@@ -465,7 +465,7 @@ impl QMemo {
 /// Cycle 73 (w1-fm9, B-OP5 step 9): a `set` (a symbol on `__tabread` inlet 1, quotes fm9-cycle73 [C3] [C4]) on the
 /// run-time queue: the read-only table lowering does not re-target a table at run time.
 pub(crate) const QUEUE_TABSET_REFUSAL: &str = "a `set` naming another table into `tabread` on the run-time control \
-     queue (it re-targets the table at run time) is not lowered (cycle 73 lowers `tabread` of its own read-only \
+     queue (it re-targets the table at run time) is not lowered (the queue lowers `tabread` of its own read-only \
      table only)";
 
 /// A `set` naming another table (or a run-time symbol) into an hvcc-mode control `tabwrite` on the run-time queue:
@@ -972,7 +972,7 @@ impl<'a> QSim<'a> {
                             _ => {
                                 return Err(cerr(
                                     self.node(node)?,
-                                    "a `threshold~` `set` whose arguments are not constants is not lowered (cycle 115)",
+                                    "a `threshold~` `set` whose arguments are not constants is not lowered",
                                 ))
                             }
                         }
@@ -1898,10 +1898,10 @@ impl<'a> QSim<'a> {
                         return Err(cerr(
                             n,
                             &format!(
-                                "`${}` beyond the incoming {}-atom message (hv_assert in hvcc)",
-                                k,
-                                args.len()
-                            ),
+                            "`${}` beyond the incoming {}-atom message (hvcc stops its run there)",
+                            k,
+                            args.len()
+                        ),
                         ))
                     }
                 },
@@ -3942,7 +3942,7 @@ impl<'a> QSim<'a> {
                 if idx >= msg.len() {
                     return Err(cerr(
                         n,
-                        "a lone `symbol` atom into `sel` / `route` / `swap`: hvcc reads element 1 of a 1-element message (msg_getHash past the end, undefined)",
+                        "a lone `symbol` atom into `sel` / `route` / `swap`: hvcc reads element 1 of a 1-element message (past its end: undefined)",
                     ));
                 }
                 self.switch_at(n, msg, idx, route, out, depth)

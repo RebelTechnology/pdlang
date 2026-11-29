@@ -118,7 +118,7 @@ fn pd_modes_pass_the_table_classes_hvcc_keeps_the_refusal() {
         let e = check_sig_subpatch(&with_mode(&text, CompatMode::Hvcc)).unwrap_err();
         assert!(
             e.contains("inside a signal sub-patch: hvcc runs a sub-graph at its own place")
-                && e.contains("order-dependent class (B-OP3 S5)"),
+                && e.ends_with("order-dependent class"),
             "{obj}: {e}"
         );
     }

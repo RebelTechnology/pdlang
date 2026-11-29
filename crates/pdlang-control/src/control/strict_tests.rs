@@ -1475,7 +1475,7 @@ fn bang_tilde_lowered_in_every_mode_its_own_way() {
         );
         let why = if c == "threshold~" {
             "a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are \
-             run-time signal events (cycle 53)"
+             run-time signal events"
         } else {
             "control that reads a signal is outside the static loadbang schedule"
         };

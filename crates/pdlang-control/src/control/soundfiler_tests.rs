@@ -253,9 +253,12 @@ fn refusals_name_their_cause() {
         ("write x.snd t", SF_WRITE_REFUSAL),
         ("read -ascii x.snd t", "a `-ascii` read is not built"),
         ("read -raw 0 1 2 l x.snd t", "a `-raw` read is not built"),
-        ("read", "(B14: no file name)"),
-        ("read -bogus x.snd t", "(B14: the unknown flag `-bogus`)"),
-        ("read x.snd nope", "B6"),
+        ("read", "usage error (no file name)"),
+        (
+            "read -bogus x.snd t",
+            "usage error (the unknown flag `-bogus`)",
+        ),
+        ("read x.snd nope", "(Pd posts \"no such table\""),
     ];
     for (m, want) in cases {
         let (_d, path, text) = tmp("refuse", &direct(m, 4), &[("x.snd", "F 6 6 1")]);

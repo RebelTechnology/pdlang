@@ -240,7 +240,7 @@ fn the_coupled_shape_stays_refused_in_hvcc_mode() {
     assert!(
         e.starts_with(
             "control: `tabwrite~` (node 1048578): inside a signal sub-patch: hvcc runs a sub-graph at its own place in \
-             its parent's signal order (HeavyGraph.order_signal_objects), which pdlang does not model"
+             its parent's signal order, which pdlang does not model"
         ),
         "{}",
         e

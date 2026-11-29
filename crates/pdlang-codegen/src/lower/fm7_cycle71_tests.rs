@@ -59,7 +59,11 @@ fn sub_graph_refusals() {
         "#X obj 10 90 dac~;\n#X obj 200 10 r~ z;\n",
     );
     let e = SendRecvPlan::build(&parse(&root)).unwrap_err();
-    assert!(e.contains("at the root") && e.contains("cycle 71"), "{}", e);
+    assert!(
+        e.contains("at the root") && e.contains("their order across graphs is not modelled"),
+        "{}",
+        e
+    );
     let two = format!(
             "{}#N canvas 0 0 100 100 b 0;\n#X obj 0 0 r~ q;\n#X obj 0 30 outlet~;\n#X connect 0 0 1 0;\n\
              #X restore 0 0 pd b;\n#X connect 3 0 2 1;\n",
@@ -84,7 +88,7 @@ fn sub_graph_refusals() {
         );
     let e = SendRecvPlan::build(&parse(&ext)).unwrap_err();
     assert!(
-        e.contains("sends a message out of it") && e.contains("cycle 71"),
+        e.contains("sends a message out of it on the path of a signal `r~`"),
         "{}",
         e
     );

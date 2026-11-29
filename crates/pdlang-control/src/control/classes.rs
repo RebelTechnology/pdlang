@@ -18,21 +18,21 @@ mod sigsub_pd_msg_tests;
 /// (pd2hv / the hvcc stage), so pdlang's refusal is hvcc's own verdict.
 pub const HVCC_REJECTS: &str = "hvcc rejects it too";
 
-/// Cycle 62 (S5): a signal sub-patch with no signal object ([V14]).
+/// Cycle 62 (S5): a signal sub-patch with no signal object ([V14]; hvcc's `HeavyGraph.does_process_signal`).
 pub(crate) const SIGSUB_ZERO_REFUSAL: &str =
     "this sub-patch holds no signal object (e.g. an `inlet~` wired \
      straight to an `outlet~`): hvcc leaves such a sub-graph out of the signal order \
-     (HeavyGraph.does_process_signal) and its outlet~ delivers hvcc's zero buffer; pdlang does not \
-     lower that silence (B-OP3 S5)";
+     and its outlet~ delivers hvcc's zero buffer; pdlang does not \
+     lower that silence";
 /// Cycle 62 (S5): an `outlet~` with nothing connected inside, read by the parent.
 pub(crate) const SIGSUB_EMPTY_OUTLET_REFUSAL: &str =
     "this sub-patch `outlet~` has no signal connection \
      inside its sub-patch: hvcc's parent reads its zero buffer there; pdlang does not lower that \
-     silence (B-OP3 S5)";
+     silence";
 /// Cycle 62 (S5): a message through a kept signal let.
 pub(crate) const SIGSUB_MESSAGE_REFUSAL: &str =
     "a message through a signal sub-patch's `inlet~` / \
-     `outlet~` is not lowered (B-OP3 S5 lowers its signal connections only)";
+     `outlet~` is not lowered (only its signal connections are)";
 /// libpd / pdlang mode: a message source that may send a float or another message into a signal sub-patch
 /// inlet whose `inlet~` right outlet is connected (`pdparse::pd_sig_let_messages` rewrites the other shapes).
 pub(crate) const SIGSUB_PD_MIXED_MESSAGE_REFUSAL: &str =
@@ -42,7 +42,7 @@ pub(crate) const SIGSUB_PD_MIXED_MESSAGE_REFUSAL: &str =
 /// Cycle 62 (S5): a connection into an `inlet~` object from inside its own sub-patch.
 pub(crate) const SIGSUB_INNER_INLET_REFUSAL: &str =
     "a connection into an `inlet~` object from inside its \
-     own sub-patch is not lowered (B-OP3 S5)";
+     own sub-patch is not lowered";
 
 /// Cycle 62 (S5): the signal classes whose result depends on the ORDER signal objects run in (a
 /// shared delay line, signal send / receive / throw / catch, a table read or written by signal):
@@ -239,11 +239,11 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
                  patch's signal table writers (`tabwrite~` / `tabsend~`) is not modelled for this class",
             ));
         }
+        // hvcc's `HeavyGraph.order_signal_objects` (B-OP3 S5).
         return Err(cerr(
             n,
             "inside a signal sub-patch: hvcc runs a sub-graph at its own place in its parent's signal \
-             order (HeavyGraph.order_signal_objects), which pdlang does not model for this \
-             order-dependent class (B-OP3 S5)",
+             order, which pdlang does not model for this order-dependent class",
         ));
     }
     // Cycle 84 (B92): several `dac~` (also inside sub-patches) are summed in hvcc's order by
