@@ -1416,7 +1416,9 @@ window's saved data and a rebuild chain (`bng -> samplerate~ -> / 1024 -> osc~ -
   table it would rebuild (`pov_deadosc_nest`): exact vs libpd (inf dB). The blur's signal half (window, `rfft~`,
   `tabsend~` -> `tabreceive~`, `cos~` of a `noise~` phase and of that phase minus 0.25, `rifft~`, a loadbang `line~`
   gain) at `1024 4` and, with the dead `pd tables` chain, `4096 4` (`pov_blurlite_*`): libpd exact; pdlang 135.1 and
-  133.7 dB (`snr 120`: the transforms run in binary32, `fft-float`). Unit tests: `unit/monoblur_tests.rs`.
+  133.7 dB (`snr 120`: the transforms run in binary32, `fft-float`). Unit tests: `unit/monoblur_tests.rs`. `plibpd-gate`
+  and `blockunit-pd` PASS (0 rows moved); release irdiffs vs the base: hvcc `differing=0`, libpd and pdlang `--sel
+  'block~'` `differing-outside-new=0`, `lifted=0` (no irdiff row holds these shapes).
 - **Stays refused.** A live `osc~` / `phasor~` at an overlap above 1 and a live float into one at overlap 1 (a chain a
   receive can feed is not dropped); the blur's frame loop itself: a control `tabwrite` in a signal sub-patch ("`tabwrite`
   inside a signal sub-patch (a table written at run time is not built there)", `control/prims.rs` `pd_mtab_add`), and a
