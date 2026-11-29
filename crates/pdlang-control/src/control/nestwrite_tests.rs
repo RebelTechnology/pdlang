@@ -137,23 +137,30 @@ fn array_set_and_its_readers_in_a_signal_sub_patch_are_built() {
     }
 }
 
-/// A reader the queue does not build over a written table keeps its refusal inside a sub-patch: `tabreceive~` in the
-/// signal sub-patch over a table a control `tabwrite` there writes (the reader's text, not a nesting one).
+/// Inside a sub-patch, `tabreceive~` over a table a control `tabwrite` there writes passes the control layer (it copies
+/// the table's cells, lower eval/tabsig.rs `pd_tabrecv`), and a second writer the queue does not build keeps its own
+/// refusal: `tabwrite~` in the place of the `tabreceive~` (the writer's text, not a nesting one).
 #[test]
-fn an_unbuilt_reader_there_keeps_its_own_refusal() {
+fn a_tabreceive_there_passes_and_a_second_writer_keeps_its_own_refusal() {
     let text = "#N canvas 0 0 400 300 10;\n#X obj 0 0 osc~ 220;\n#N canvas 0 0 400 300 sig 0;\n\
                 #X obj 0 0 inlet~;\n#X obj 0 0 *~ 0.5;\n#X obj 0 0 outlet~;\n#X obj 0 0 loadbang;\n\
                 #X msg 0 0 0.75 1;\n#X obj 0 0 tabwrite tq;\n#X obj 0 0 tabreceive~ tq;\n#X obj 0 0 +~;\n\
                 #X connect 0 0 1 0;\n#X connect 1 0 7 0;\n#X connect 6 0 7 1;\n#X connect 7 0 2 0;\n\
                 #X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X restore 0 0 pd sig;\n#X obj 0 0 dac~;\n\
                 #X obj 0 0 table tq 64;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    let second = text
+        .replace("#X obj 0 0 tabreceive~ tq;", "#X obj 0 0 tabwrite~ tq;")
+        .replace("#X connect 6 0 7 1;", "#X connect 1 0 6 0;");
     for m in PD_MODES {
-        let e = match build(&pt(text, m)) {
+        build(&pt(text, m)).unwrap_or_else(|e| panic!("{:?}: {}", m, e));
+        let e = match build(&pt(&second, m)) {
             Err(e) => e,
             Ok(_) => panic!("{:?}: expected a refusal", m),
         };
         assert!(
-            e.contains("`tabreceive~`") && !e.contains("inside a signal sub-patch"),
+            e.contains("`tabwrite~` (node")
+                && e.contains("a second writer")
+                && !e.contains("inside a signal sub-patch"),
             "{:?}: {}",
             m,
             e

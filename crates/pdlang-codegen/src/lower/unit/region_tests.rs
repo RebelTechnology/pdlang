@@ -1024,9 +1024,11 @@ fn a_tabreceive_takes_the_block_length_of_its_canvas() {
 }
 
 #[test]
-fn a_region_tabreceive_of_a_written_table_is_refused_by_name() {
-    // A table a `tabsend~`, a `tabwrite~` or a control `tabwrite` writes keeps its refusal for a region's `tabreceive~`,
-    // naming the writer.
+fn a_region_tabreceive_of_a_signal_written_table_is_refused_by_name_and_of_a_control_written_one_reads_it(
+) {
+    // A table a `tabsend~` in another canvas or a `tabwrite~` writes keeps its refusal for a region's `tabreceive~`,
+    // naming the writer. A table a control `tabwrite` writes is read: its load-time points, the lowering reads its
+    // queue cells.
     use super::super::eval::tabsig::pd_tabrecv;
     let base = |extra: &str| {
         text(
@@ -1064,16 +1066,19 @@ fn a_region_tabreceive_of_a_written_table_is_refused_by_name() {
                 e
             );
         }
-        // a control `tabwrite` / `array set` writes it at run time: the queue plan's cell names the table
-        let p = parsed(&base(""), mode);
+        // a control `tabwrite` writes it at run time (the queue plan's cells name the table): its load-time points
+        let p = parsed(&base("#X obj 10 60 tabwrite tt;\n"), mode);
         let tr = p.node(SUB_BASE).unwrap();
-        let e = pd_tabrecv(&p, tr, &[("tt".to_string(), 0, 8)]).expect_err("written by control");
-        assert!(
-            e.contains("`tabreceive~`") && e.contains("control `tabwrite`"),
-            "{:?}: {}",
-            mode,
-            e
+        let (data, sender, writer) = pd_tabrecv(&p, tr, &[("tt".to_string(), 0, 8)])
+            .unwrap_or_else(|e| panic!("{:?}: {}", mode, e))
+            .expect("a table");
+        assert_eq!(
+            &data[..],
+            &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
+            "{:?}",
+            mode
         );
+        assert!(sender.is_none() && writer.is_none(), "{:?}", mode);
     }
 }
 

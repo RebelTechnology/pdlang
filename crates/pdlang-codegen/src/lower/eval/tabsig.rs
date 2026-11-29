@@ -4548,7 +4548,8 @@ pub(in crate::lower) fn region_canvas(patch: &Patch, i: usize) -> Option<usize> 
 type RecvTable = (Rc<[f32]>, Option<usize>, WriterSlot);
 
 /// The table a pd-mode `tabreceive~` copies each tick, as Pd loads it, and the node that writes it, if one:
-/// `Ok(Some((points, sender, writer)))` for a patch table that nothing writes, that one `tabsend~` writes (`sender`) or
+/// `Ok(Some((points, sender, writer)))` for a patch table that nothing writes or that a control `tabwrite` / `array set`
+/// writes at run time (its load-time points; the lowering reads its queue cells), that one `tabsend~` writes (`sender`) or
 /// that one message-driven top-level `tabwrite~` writes after the receiver in Pd's DSP order (`writer`), `Ok(None)` for a
 /// box with no argument (Pd's empty array name: it outputs zeros and posts no error), or the refusal naming `tabreceive~`
 /// and why the shape is not lowered. `mtabs` is the queue plan's run-time-written tables.
@@ -4668,6 +4669,25 @@ pub(in crate::lower) fn pd_tabrecv(
         ));
     }
     let sender = senders.first().map(|s| s.index);
+    // A table a control `tabwrite` / `array set` writes at run time: its points are the queue's cells
+    // (`mtab_buf`), which change only between DSP ticks. Pd's `tabreceive_perform` copies the first
+    // `min(points, N)` points as they stand at each run of the receiver's canvas, so the copy is the cells at the
+    // sample's place in the block, in a canvas of 64 or a reblocked one, and zeros past the table's end. The control
+    // layer (`pd_mtab_init`) refused a second writer of the table (`tabwrite~` / `tabsend~` / `soundfiler`) first.
+    if let Some((_, _, len)) = mtabs.iter().find(|(t, _, _)| *t == name) {
+        if let Some(s) = sender {
+            return Err(refuse(
+                src,
+                &format!(
+                    "table `{}` is written at run time by a control `tabwrite` / `array set` and by `tabsend~` (node \
+                     {}): two writers of one table are not lowered",
+                    name, s
+                ),
+            ));
+        }
+        let (data, _) = mtab_table(patch, src, &name, *len as usize)?;
+        return Ok(Some((data, None, None)));
+    }
     if let Some(s) = senders.first() {
         // Pd's `tabsend~` stores `min(N, points)` points at each run of its own canvas and a `tabreceive~` copies
         // `min(N', points)` at each run of its own, in the order of the whole patch's DSP sort. Only a sender and a
@@ -4736,15 +4756,6 @@ pub(in crate::lower) fn pd_tabrecv(
             &format!(
                 "table `{}` is written at run time: {} (node {}){}",
                 name, why, n, also
-            ),
-        ));
-    }
-    if mtabs.iter().any(|(t, _, _)| *t == name) {
-        return Err(refuse(
-            src,
-            &format!(
-                "table `{}` is written at run time by a control `tabwrite` / `array set`",
-                name
             ),
         ));
     }
@@ -5028,13 +5039,16 @@ pub(in crate::lower) fn tabrecv_fed<'ctx>(
 
 /// A pd-mode `tabreceive~`'s output at the block position `tick` (an f32 holding 0..`cap`-1, [`TABRECV_TICK_KEY`]): Pd's
 /// `tabreceive_perform` copies the table's first `min(points, cap)` points each block and writes zeros after them, `cap`
-/// the block length of the box's canvas (64, or `N` in a reblocked canvas).
+/// the block length of the box's canvas (64, or `N` in a reblocked canvas). `buf` is the first point of a table a
+/// control object writes at run time ([`mtab_buf`]: its queue cells, as they stand during the tick), `None` for a
+/// read-only table (its constant global).
 pub(in crate::lower) fn tabrecv_sample<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     t: &TabSig,
     tick: FloatValue<'ctx>,
     cap: usize,
+    buf: Option<PointerValue<'ctx>>,
 ) -> FloatValue<'ctx> {
     use inkwell::IntPredicate as I;
     let llctx = module.get_context();
@@ -5043,7 +5057,7 @@ pub(in crate::lower) fn tabrecv_sample<'ctx>(
     let idx = builder
         .build_float_to_signed_int(tick, i32t, "trc_idx")
         .unwrap();
-    let g = table_global(module, f32t, t);
+    let g = buf.unwrap_or_else(|| table_global(module, f32t, t));
     let lim = t.data.len().min(cap) as u64;
     if lim >= cap as u64 {
         return load_at(builder, f32t, g, idx, "trc_v");
@@ -5077,6 +5091,10 @@ mod tabsend_cycle240_tests;
 #[cfg(test)]
 #[path = "tabrecv_written_tests.rs"]
 mod tabrecv_written_tests;
+
+#[cfg(test)]
+#[path = "tabrecv_ctl_tests.rs"]
+mod tabrecv_ctl_tests;
 
 #[cfg(test)]
 #[path = "setreach_cycle292_tests.rs"]
