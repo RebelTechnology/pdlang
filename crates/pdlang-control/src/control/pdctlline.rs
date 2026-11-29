@@ -23,8 +23,14 @@
 //! or just after Pd's (within half an f32 ulp of a ms below the grain: 0.013 Pd units for a 20 ms grain), so it
 //! outputs `targetval` exactly as Pd's; it lands in a later 64-sample tick than Pd's only when the target time lies
 //! that close below a tick end.
+//!
+//! The static loadbang schedule (`Sim`, the pd modes) models the same object as a value class: a `line` that only the
+//! loadbang instant feeds outputs Pd's values at compile time ([`PdLineSt`], the same functions), and each grain tick
+//! is a scheduled dispatch of the schedule (as a `del` bang is) whose ops carry what the tick's value does to the
+//! signal graph. A tick's re-arm ms is the same rounded-up f32 as the queue's.
 
-use super::{Arg, Node};
+use super::sim::Sim;
+use super::{cerr, pd_time_u, Arg, CtlOp, Dispatch, MAtom, Node, MAX_DISPATCHES, PD_UNITS_PER_MS};
 
 /// The cells of one pd-mode control `line`, from its first cell.
 pub(crate) const PD_LINE_CELLS: u32 = 11;
@@ -129,4 +135,305 @@ pub(super) fn pd_line_text(f: f32, grain: f32) -> String {
 #X connect 5 0 4 3;
 "
     )
+}
+
+/// Pd's `DEFAULTLINEGRAIN` (`x_time.c`): the grain a `line` arms its clock with when its own is `<= 0`.
+const PD_LINE_DEFAULT_GRAIN: f32 = 20.0;
+
+/// The refusal of a message into a `line` on the static schedule from a scheduled instant (a `del` bang or a line's
+/// grain tick): only the loadbang instant feeds one there, so each line's state is touched by its own ticks alone.
+pub(super) const LINE_DEL_REFUSAL: &str =
+    "a control `line` reached from a scheduled del bang or grain tick is not modelled by the static \
+     loadbang schedule (only the loadbang instant feeds one)";
+
+/// The refusal of a message a static-schedule `line` has no method for (Pd posts an error).
+pub(super) const LINE_MSG_REFUSAL: &str =
+    "a bang, a symbol other than `stop` / `set <f>`, or a list holding one into `line` (vanilla Pd posts \
+     \"no method\" or \"inlet: expected 'float'\"), is not modelled by the static loadbang schedule";
+
+/// The refusal of a ramp whose grain ticks the static schedule cannot hold.
+pub(super) const LINE_TICKS_REFUSAL: &str =
+    "a control `line` ramp of more grain ticks than the static loadbang schedule holds (64 scheduled \
+     dispatches) is not modelled by it";
+
+/// A pd-mode control `line`'s `t_line` on the static loadbang schedule (`Sim`, compile time): the fields
+/// [`pd_line_init`] gives the queue's cells, Pd times in Pd's own units (14112 per ms, f64), and the dispatch its clock
+/// has pending.
+#[derive(Clone, Debug)]
+pub(super) struct PdLineSt {
+    target: f32,
+    set: f32,
+    prev: f64,
+    ttime: f64,
+    inv: f64,
+    in1: f64,
+    grain: f32,
+    got: bool,
+    pending: Option<usize>,
+}
+
+impl PdLineSt {
+    /// `line_new(f, grain)`, read from [`pd_line_init`]'s cells.
+    fn new(f: f32, grain: f32) -> Self {
+        let c = pd_line_init(f, grain);
+        let word = |k: u32| {
+            f64::from_bits(
+                c[k as usize].to_bits() as u64 | ((c[k as usize + 1].to_bits() as u64) << 32),
+            )
+        };
+        PdLineSt {
+            target: c[PL_TARGET as usize],
+            set: c[PL_SET as usize],
+            prev: word(PL_PREV),
+            ttime: word(PL_TTIME),
+            inv: word(PL_INV),
+            in1: c[PL_IN1 as usize] as f64,
+            grain: c[PL_GRAIN as usize],
+            got: c[PL_GOT as usize] != 0.0,
+            pending: None,
+        }
+    }
+
+    /// The value at Pd time `now` ([`pd_line_value`]).
+    fn value(&self, now: f64) -> f32 {
+        pd_line_value(self.set, self.target, self.inv, now - self.prev)
+    }
+}
+
+impl Sim<'_> {
+    /// The Pd time (Pd units) of the instant `cur`: 0 for the loadbang instant, else the dispatch's [`pd_time_u`]
+    /// over its parents (as `plan::pd_order` times it).
+    pub(super) fn pd_now(&self, cur: Option<usize>) -> f64 {
+        match cur {
+            None => 0.0,
+            Some(k) => {
+                let d = &self.disp[k].0;
+                pd_time_u(self.pd_now(d.parent), d.ms, d.unit)
+            }
+        }
+    }
+
+    /// Is the instant `cur` a modelled `line`'s grain tick? A control binop / unop it reaches is folded there as at
+    /// the loadbang instant: a plan with a modelled line fires every dispatch in Pd's order (`bmc_dispatches`), so
+    /// the operands it stores are Pd's at each tick.
+    pub(super) fn at_line_tick(&self, cur: Option<usize>) -> bool {
+        cur.is_some_and(|k| self.is_pd_line(self.disp[k].0.del_node))
+    }
+
+    /// Is `node` a `line` the static schedule models (one a message reached)?
+    pub(super) fn is_pd_line(&self, node: usize) -> bool {
+        self.pd_lines.contains_key(&node)
+    }
+
+    fn pd_line_st(&mut self, node: usize) -> &mut PdLineSt {
+        self.pd_lines.get_mut(&node).expect("a modelled line")
+    }
+
+    /// `clock_unset`: the pending tick, if any, is cancelled.
+    fn pd_line_unset(&mut self, node: usize) {
+        if let Some(p) = self.pd_line_st(node).pending.take() {
+            self.disp[p].1 = true;
+        }
+    }
+
+    /// `clock_delay(ms)` from the instant `cur`: the pending tick is cancelled and a new one scheduled (a dispatch
+    /// whose `del_node` is the line), inserted after the instant's earlier ones as `clock_set` inserts it.
+    fn pd_line_arm(
+        &mut self,
+        n: &Node,
+        node: usize,
+        ms: f32,
+        cur: Option<usize>,
+    ) -> Result<(), String> {
+        self.pd_line_unset(node);
+        let dfs = self.next_dfs.entry(cur).or_insert(0);
+        let d = Dispatch {
+            parent: cur,
+            dfs: *dfs,
+            del_node: node,
+            ms,
+            unit: 1.0,
+            ops: Vec::new(),
+        };
+        *dfs += 1;
+        self.disp.push((d, false));
+        let id = self.disp.len() - 1;
+        self.pd_line_st(node).pending = Some(id);
+        if self.disp.iter().filter(|(_, c)| !c).count() > MAX_DISPATCHES
+            || self.disp.len() > MAX_DISPATCHES * 4
+        {
+            return Err(cerr(n, LINE_TICKS_REFUSAL));
+        }
+        Ok(())
+    }
+
+    /// A message into inlet `inlet` of `line` node `n` on the static schedule: `line_float`, `line_ft1`, the grain's
+    /// float inlet, `line_stop`, `line_set` and Pd's `obj_list` (a list's second atom into the ramp time, its third
+    /// into the grain, then its first into `line_float`; further atoms are dropped).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn pd_line_send(
+        &mut self,
+        n: &Node,
+        node: usize,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if cur.is_some() {
+            return Err(cerr(n, LINE_DEL_REFUSAL));
+        }
+        if let std::collections::hash_map::Entry::Vacant(e) = self.pd_lines.entry(node) {
+            let (f, grain) = pd_line_creation(n).ok_or_else(|| cerr(n, LINE_MSG_REFUSAL))?;
+            e.insert(PdLineSt::new(f, grain));
+        }
+        let refuse = || Err(cerr(n, LINE_MSG_REFUSAL));
+        match inlet {
+            0 => {
+                let atoms: &[MAtom] = match msg {
+                    [MAtom::Stop, ..] => {
+                        // `line_stop` (compatibility >= 48).
+                        let now = self.pd_now(cur);
+                        let st = self.pd_line_st(node);
+                        st.set = if now >= st.ttime {
+                            st.target
+                        } else {
+                            st.value(now)
+                        };
+                        st.target = st.set;
+                        self.pd_line_unset(node);
+                        return Ok(());
+                    }
+                    [MAtom::Sym(s), rest @ ..] if s == "set" => {
+                        // `line_set` is `A_FLOAT`: without a float Pd posts "bad arguments".
+                        let Some(MAtom::F(v)) = rest.first() else {
+                            return refuse();
+                        };
+                        self.pd_line_unset(node);
+                        let st = self.pd_line_st(node);
+                        st.target = *v;
+                        st.set = *v;
+                        return Ok(());
+                    }
+                    [MAtom::Sym(s), rest @ ..] if s == "list" || s == "float" => rest,
+                    [MAtom::F(_), ..] => msg,
+                    _ => return refuse(),
+                };
+                let used = &atoms[..atoms.len().min(3)];
+                if used.is_empty() || !used.iter().all(|a| matches!(a, MAtom::F(_))) {
+                    return refuse();
+                }
+                for (k, a) in used.iter().enumerate().skip(1) {
+                    self.pd_line_send(n, node, k, std::slice::from_ref(a), cur, ops, depth)?;
+                }
+                let MAtom::F(f) = used[0] else {
+                    unreachable!("checked above")
+                };
+                self.pd_line_float(n, node, f, cur, ops, depth)
+            }
+            1 => {
+                let [MAtom::F(v)] = msg else {
+                    return refuse();
+                };
+                let st = self.pd_line_st(node);
+                st.in1 = *v as f64;
+                st.got = true;
+                Ok(())
+            }
+            2 => {
+                let [MAtom::F(v)] = msg else {
+                    return refuse();
+                };
+                self.pd_line_st(node).grain = *v;
+                Ok(())
+            }
+            _ => Err(cerr(n, &format!("`line` has no inlet {}", inlet))),
+        }
+    }
+
+    /// `line_float(f)` at the instant `cur`. A ramp outputs as `line_tick` does (the segment starts at `now`, so its
+    /// value is `setval` unless the ramp time is below Pd's done margin), then arms `min(grain, ramp time)`; the
+    /// tick's own re-arm is replaced by that one, as in Pd (`clock_delay` re-sets the clock).
+    fn pd_line_float(
+        &mut self,
+        n: &Node,
+        node: usize,
+        f: f32,
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let now = self.pd_now(cur);
+        let st = self.pd_line_st(node);
+        if st.got && st.in1 > 0.0 {
+            st.set = if now > st.ttime {
+                st.target
+            } else {
+                st.value(now)
+            };
+            st.prev = now;
+            st.ttime = now + PD_UNITS_PER_MS * st.in1;
+            st.target = f;
+            let v = if pd_line_done((now - st.ttime) / PD_UNITS_PER_MS) {
+                st.target
+            } else {
+                st.value(now)
+            };
+            self.emit(node, 0, &[MAtom::F(v)], cur, ops, depth)?;
+            let st = self.pd_line_st(node);
+            st.got = false;
+            st.inv = 1.0 / (st.ttime - now);
+            if st.grain <= 0.0 {
+                st.grain = PD_LINE_DEFAULT_GRAIN;
+            }
+            let ms = if st.grain as f64 > st.in1 {
+                st.in1 as f32
+            } else {
+                st.grain
+            };
+            self.pd_line_arm(n, node, ms, cur)?;
+        } else {
+            st.target = f;
+            st.set = f;
+            self.pd_line_unset(node);
+            self.emit(node, 0, &[MAtom::F(f)], cur, ops, depth)?;
+        }
+        self.pd_line_st(node).got = false;
+        Ok(())
+    }
+
+    /// `line_tick` of `line` node `node` as dispatch `k` fires: `targetval` once the segment is done, else the value
+    /// at the tick's time and a re-arm of `min(grain, msectogo)` (msectogo taken before the output, the grain after
+    /// it; [`pd_line_go`] rounds msectogo up to the delay's f32).
+    pub(super) fn pd_line_tick(
+        &mut self,
+        node: usize,
+        k: usize,
+        ops: &mut Vec<CtlOp>,
+    ) -> Result<(), String> {
+        let n = self.node(node)?;
+        let now = self.pd_now(Some(k));
+        let st = self.pd_line_st(node);
+        if st.pending == Some(k) {
+            st.pending = None;
+        }
+        let since = (now - st.ttime) / PD_UNITS_PER_MS;
+        if pd_line_done(since) {
+            let t = st.target;
+            return self.emit(node, 0, &[MAtom::F(t)], Some(k), ops, 0);
+        }
+        let v = st.value(now);
+        self.emit(node, 0, &[MAtom::F(v)], Some(k), ops, 0)?;
+        let st = self.pd_line_st(node);
+        if st.grain <= 0.0 {
+            st.grain = PD_LINE_DEFAULT_GRAIN;
+        }
+        let ms = if st.grain as f64 > -since {
+            pd_line_go(since)
+        } else {
+            st.grain
+        };
+        self.pd_line_arm(n, node, ms, Some(k))
+    }
 }

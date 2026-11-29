@@ -114,6 +114,11 @@ pub(super) struct Sim<'a> {
     /// In the pd modes, each message box whose contents a `set` message replaced (`message_set`, src/g_text.c):
     /// its atoms now, every one a constant.
     pub(super) msg_set: HashMap<usize, Vec<MAtom>>,
+    /// In the pd modes, on the build that models the lifted classes, the static schedule also models a control
+    /// `line` the loadbang instant feeds (`pdctlline.rs`); `false` everywhere else, where the class is refused.
+    pub(super) line_static: bool,
+    /// Each modelled `line`'s state, from the first message into it.
+    pub(super) pd_lines: HashMap<usize, super::pdctlline::PdLineSt>,
 }
 
 pub(super) const MAX_DEPTH: usize = 256;
@@ -296,7 +301,8 @@ impl<'a> Sim<'a> {
         ops: &mut Vec<CtlOp>,
         depth: usize,
     ) -> Result<(), String> {
-        if cur.is_some() {
+        // A modelled `line`'s grain tick folds one too (its plan fires every dispatch in Pd's order).
+        if cur.is_some() && !self.at_line_tick(cur) {
             return Err(cerr(
                 n,
                 "a control binop reached from a scheduled del bang is not supported (only the \
@@ -410,7 +416,7 @@ impl<'a> Sim<'a> {
         ops: &mut Vec<CtlOp>,
         depth: usize,
     ) -> Result<(), String> {
-        if cur.is_some() {
+        if cur.is_some() && !self.at_line_tick(cur) {
             return Err(cerr(
                 n,
                 "a control unop reached from a scheduled del bang is not supported (only the \
@@ -1925,6 +1931,7 @@ impl<'a> Sim<'a> {
             return Ok(());
         }
         match n.name.as_str() {
+            "line" if self.line_static => self.pd_line_send(n, node, inlet, msg, cur, ops, depth),
             "t" | "trigger" if self.pd_static() => self.pd_trigger(n, msg, cur, ops, depth),
             "t" | "trigger" => {
                 let casts = if trigger_s_to_print(self.patch, &self.out, n) {
@@ -2435,7 +2442,8 @@ pub(super) fn pd_has_sym(msg: &[MAtom]) -> bool {
 
 /// Can `n` take a message holding a symbol on the static schedule (`pd_has_sym`)? A message box, `print`,
 /// `trigger`, `send`, `bang`, Pd's `symbol`, a `pack` with a symbol slot, the list objects, `sel` / `route`, Pd's
-/// `random` and `until`, and `soundfiler` (each models Pd's methods for it, or refuses by its own text).
+/// `random` and `until`, `soundfiler` and a control `line` (`set`; each models Pd's methods for it, or refuses by its
+/// own text).
 pub(super) fn pd_sym_ready(n: &Node) -> bool {
     if n.kind == NodeKind::Placeholder {
         return n.name == "msg";
@@ -2443,7 +2451,7 @@ pub(super) fn pd_sym_ready(n: &Node) -> bool {
     n.kind == NodeKind::Object
         && (matches!(
             n.name.as_str(),
-            "print" | "t" | "trigger" | "s" | "send" | "soundfiler"
+            "print" | "t" | "trigger" | "s" | "send" | "soundfiler" | "line"
         ) || n.name == super::PD_SYMBOL
             || n.name == HV_LIST
             || n.name == HV_CAST_B
