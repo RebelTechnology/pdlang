@@ -386,7 +386,7 @@ fn the_tabosc_is_pds_for_any_call_sizes() {
                     let runs: Vec<(&[Step], &[usize])> =
                         sp.iter().map(|s| (&steps[..], &s[..])).collect();
                     for mode in PD_MODES {
-                        let got = render(&text, mode, p, phase, sr, &input, &runs);
+                        let got = render(&text, mode, p, phase, sr, input, &runs);
                         for (g, split) in got.iter().zip(&sp) {
                             let what = format!(
                                 "{:?} phase {:?} {:?} {:?} sr {} split {:?}",
