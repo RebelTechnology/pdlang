@@ -2617,7 +2617,7 @@ How pdlang lowers it (hvcc mode keeps its refusal: hvcc has no `value`):
    a named box's inlet 1 (`PD_VALUE_INLET_REFUSAL`), a `send` message (`PD_VALUE_SEND_REFUSAL`) and a symbol or any
    other selector, `symbol2` included (`PD_VALUE_SYMBOL_REFUSAL`).
 
-Evidence: `35ea9b65:harness/evidence/value-cycle154/RESULTS.md` (the p154 probes vs libpd, the `vanobj-pd` leg of `full`, its
+Evidence: `35ea9b65:harness/evidence/value-cycle154/RESULTS.md` (the p154 probes vs libpd, rows of `tests/cases/vanobj.mk`, its
 mutant, the unit tests `crates/pdlang-control/src/control/value_cycle154_tests.rs`).
 
 ## 48. Vanilla Pd's `switch~` without reblocking in libpd / pdlang mode (cycle 155, D5 / B-OP10 step 2)
@@ -2706,7 +2706,7 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
    Over control objects only, or with arguments that keep 64, it is lowered as before, and hvcc mode (which ignores
    `block~`) is untouched.
 
-Evidence: `35ea9b65:harness/evidence/switch-cycle155/RESULTS.md` (the p155 probes vs libpd, the `vanobj-pd` leg of `full`, the
+Evidence: `35ea9b65:harness/evidence/switch-cycle155/RESULTS.md` (the p155 probes vs libpd, rows of `tests/cases/vanobj.mk`, the
 always-on mutant, the unit tests `crates/pdlang-codegen/src/lower/switch_cycle155_tests.rs`).
 
 ## 49. Vanilla Pd's reading `array` subcommands in libpd / pdlang mode (cycle 157, D5 / B-OP10 step 3)
@@ -2769,7 +2769,7 @@ How pdlang lowers it (hvcc mode keeps its refusal: hvcc has no `array`):
    table (undefined); pdlang reads to the end instead. A sum of points whose signed zeros differ only in sign follows
    the vector order modelled above; `maxss` / `minss` of +0 and -0 return the point as libpd does.
 
-Evidence: `35ea9b65:harness/evidence/array-cycle157/RESULTS.md` (the p157 probes vs libpd, the `vanobj-pd` leg of `full`, its
+Evidence: `35ea9b65:harness/evidence/array-cycle157/RESULTS.md` (the p157 probes vs libpd, rows of `tests/cases/vanobj.mk`, its
 mutant, the unit tests `crates/pdlang-control/src/control/array_cycle157_tests.rs`).
 
 ## 50. Tables written at run time by control objects in libpd / pdlang mode (cycle 158, D5 / B-OP10 step 3, B88 part 1)
@@ -2850,7 +2850,7 @@ refusals):
    which the abstraction's own `tabwrite` writes (`PD_MTAB_UNBUILT_READERS`), then the queue coupling of its
    `bang~ -> t` (a signal -> control edge in its `block~ 4096 4 1` canvas).
 
-Evidence: `35ea9b65:harness/evidence/mtab-cycle158/RESULTS.md` (the p158 probes vs libpd in the `vanobj-pd` leg of `full`, its
+Evidence: `35ea9b65:harness/evidence/mtab-cycle158/RESULTS.md` (the p158 probes vs libpd, rows of `tests/cases/vanobj.mk`, its
 mutant, the unit tests `crates/pdlang-control/src/control/mtab_cycle158_tests.rs`, the tests that fail on f91522b6).
 
 ## 51. `array sum` / `get` / `max` / `min` over a table written at run time in libpd / pdlang mode (cycle 159, D5 / B-OP10 step 3, B88 part 2)
@@ -2909,7 +2909,7 @@ How pdlang lowers it (hvcc mode is unchanged: hvcc has no `array`):
    for a NaN point or a +0 / -0 tie; pdlang follows section 49's model there (as for read-only tables). A -0 sum
    cannot be seen at `dac~` (the output adds the signal to 0.0); the unit tests check it on the reference machine.
 
-Evidence: `35ea9b65:harness/evidence/mtabrange-cycle159/RESULTS.md` (the p159 probes vs libpd in the `vanobj-pd` leg of `full`,
+Evidence: `35ea9b65:harness/evidence/mtabrange-cycle159/RESULTS.md` (the p159 probes vs libpd, rows of `tests/cases/vanobj.mk`,
 its mutant, the unit tests `crates/pdlang-control/src/control/mtabrange_cycle159_tests.rs`, the tests that fail on e7821f2c).
 
 ## 52. `tabread~` / `tabread4~` over a table written at run time in libpd / pdlang mode (cycle 160, D5 / B-OP10 step 3 part 3a, B88)
@@ -2958,7 +2958,7 @@ How pdlang lowers it (hvcc mode is unchanged: hvcc's walk refuses the class ther
    reader keeps cycle 146's refusal (`` `tabwrite` writes it ``). The plan.rs text for a `set` into the reader
    names a `value` box (the queue-coupling text cycle 158 reuses), which a later change to plan.rs should reword.
 
-Evidence: `35ea9b65:harness/evidence/mtabsig-cycle160/RESULTS.md` (the p160 probes vs libpd in the `vanobj-pd` leg of `full`,
+Evidence: `35ea9b65:harness/evidence/mtabsig-cycle160/RESULTS.md` (the p160 probes vs libpd, rows of `tests/cases/vanobj.mk`,
 its mutant, the unit tests `crates/pdlang-codegen/src/lower/eval/mtabsig_cycle160_tests.rs`, the tests that fail on fdecbc33).
 
 ## 53. `tabosc4~` / `tabplay~` over a table written at run time in libpd / pdlang mode (cycle 161, D5 / B-OP10 step 3 part 3b first half, B88)
@@ -3004,7 +3004,7 @@ How pdlang lowers it (hvcc mode is unchanged: hvcc's walk refuses the classes th
    `PD_MTAB_UNBUILT_READERS` text lists `tabreceive~`, a control `tabread4` and the second
    writers.
 
-Evidence: `35ea9b65:harness/evidence/mtabosc-cycle161/RESULTS.md` (the p161 probes vs libpd in the `vanobj-pd` leg of `full`,
+Evidence: `35ea9b65:harness/evidence/mtabosc-cycle161/RESULTS.md` (the p161 probes vs libpd, rows of `tests/cases/vanobj.mk`,
 its mutant, the unit tests, the tests that fail on bd1136a2, the gates and the release irdiff).
 
 ## 54. The control `tabread4` in libpd / pdlang mode (cycle 162, D5 / B-OP10 step 3, B88)
@@ -3048,7 +3048,7 @@ How pdlang lowers it (hvcc mode is unchanged: hvcc has no control `tabread4`, an
    output to match); pdlang clamps the point into the table and outputs NaN (`frac` is NaN). This is a deliberate
    deviation where Pd has no defined result, not a parity claim.
 
-Evidence: `35ea9b65:harness/evidence/ctltr4-cycle162/RESULTS.md` (the p162 probes vs libpd in the `vanobj-pd` leg of `full`,
+Evidence: `35ea9b65:harness/evidence/ctltr4-cycle162/RESULTS.md` (the p162 probes vs libpd, rows of `tests/cases/vanobj.mk`,
 the unit tests `crates/pdlang-control/src/control/ctltr4_cycle162_tests.rs` and the ones that fail on b63cd4d7, the gates and the release
 irdiff).
 
@@ -3099,7 +3099,7 @@ How pdlang lowers them (hvcc mode keeps the class refused):
 5. **Layout.** New cells only for a patch with one of these boxes (the four range cells, one state cell per `array
    random`, a read-only table's copy); every other patch keeps its IR (hvcc-mode release irdiff identical).
 
-Evidence: `35ea9b65:harness/evidence/arrq-cycle163/RESULTS.md` (the p163 probes vs libpd in the `vanobj-pd` leg of `full`, the
+Evidence: `35ea9b65:harness/evidence/arrq-cycle163/RESULTS.md` (the p163 probes vs libpd, rows of `tests/cases/vanobj.mk`, the
 unit tests `crates/pdlang-control/src/control/arrq_cycle163_tests.rs` and the two that fail on 5c27b418, the gates and the release
 irdiff).
 

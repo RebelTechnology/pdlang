@@ -430,13 +430,13 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `bang~` beside a `; pd dsp 1` (a no-op while DSP runs) | PASS |
 | `bang~` beside a block unit; in a `block~` region (also in a plain sub-patch of it): once per run, at the next tick start, in DSP order | PASS |
 | `bang~` in a `switch~` canvas, a region of hop below one tick, or beside another message to `pd` (`; pd dsp 0`); a connection into it | refused |
-| `vsnapshot~` as Pd's: the previous tick's block at the message's own time; a host bang at its own sample in pdlang mode (`vanobj-pd`) | PASS |
+| `vsnapshot~` as Pd's: the previous tick's block at the message's own time; a host bang at its own sample in pdlang mode (`tests`) | PASS |
 | `vsnapshot~` in hvcc mode, beside a block unit, in a `block~` / `switch~` canvas, or beside `; pd dsp`; a symbol into it | refused |
 | `vline~` as Pd's: float, list, `stop`, the right inlets, delays at sub-sample times, Pd's insertion rules (`pvl_*` rows) | PASS |
 | `vline~` in `pdlang` mode: deviation `vline-time`, segment starts at the sample clock's message times, >= 148.40 dB | PASS |
 | `vline~` past its segment cap: the new segment dropped, one post (deviation `vline-cap`) | PASS |
 | `vline~` in hvcc mode, in a `block~` / `switch~` canvas, with a signal into it | refused |
-| `print~` as Pd's: `label:` and 8 rows of `%.4g` at the tick end, count by bang or float, Pd's DSP order, a host hook (`vanobj-pd`) | PASS |
+| `print~` as Pd's: `label:` and 8 rows of `%.4g` at the tick end, count by bang or float, Pd's DSP order, a host hook (`tests`) | PASS |
 | `print~` in hvcc mode, beside a block unit, in a `block~` / `switch~` canvas, or beside `; pd dsp`; a symbol, a label over 64 bytes or with a `$` | refused |
 | `framp~` frequency outlet over an `rfft~` in pdlang mode (a patch with `framp~` keeps binary64 transforms; a 777 Hz sine, a sweep): inf dB | PASS |
 | A float on a signal inlet of `fft~` `ifft~` `rfft~` `rifft~` `framp~` is a constant signal (libpd / pdlang) | PASS |

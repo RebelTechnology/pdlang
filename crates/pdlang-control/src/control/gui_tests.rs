@@ -98,7 +98,9 @@ fn unproven_shapes_are_left_alone() {
         class(&d, 1),
         (NodeKind::Object, "@hv __symatom".into(), vec![])
     );
-    let mut pd = pp(sa);
+    // libpd mode: wired to a `print`, so it is not a display box that
+    // desugar/neverfire.rs drops with its chain
+    let mut pd = pp(&format!("{}#X obj 0 0 print s;\n#X connect 1 0 2 0;\n", sa));
     pd.compat = crate::pdparse::CompatMode::Libpd;
     assert_eq!(class(&desugar_gui(&pd), 1).1, "symbolatom");
 }

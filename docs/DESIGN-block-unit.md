@@ -1420,9 +1420,9 @@ window's saved data and a rebuild chain (`bng -> samplerate~ -> / 1024 -> osc~ -
   and `blockunit-pd` PASS (0 rows moved); release irdiffs vs the base: hvcc `differing=0`, libpd and pdlang `--sel
   'block~'` `differing-outside-new=0`, `lifted=0` (no irdiff row holds these shapes).
 - **Stays refused.** A live `osc~` / `phasor~` at an overlap above 1 and a live float into one at overlap 1 (a chain a
-  receive can feed is not dropped); the blur's frame loop itself: a control `tabwrite` in a signal sub-patch ("`tabwrite`
-  inside a signal sub-patch (a table written at run time is not built there)", `control/prims.rs` `pd_mtab_add`), and a
-  `tabreceive~` of a table a control `tabwrite` writes (`PD_MTAB_UNBUILT_READERS`). The monoblur-like rows with that loop
+  receive can feed is not dropped); the blur's frame loop itself: a `tabreceive~` of a table a control `tabwrite`
+  writes (`PD_MTAB_UNBUILT_READERS`; the control `tabwrite` in a signal sub-patch is built as at the root,
+  docs/DESIGN-control-runtime.md section 50 point 8). The monoblur-like rows with that loop
   are not in `overlap.mk`.
 - **The next blocker** (`blockers.py --queue`, both pd modes alike): the `abs_monoblur4096` `block~` row is gone; `qtfm1`'s
   first row is `vline~` (object 17, `qtfm1.pd:297`, "a message into this signal object ... is not lowered in a patch the
