@@ -327,7 +327,7 @@ fn hvcc_mode_keeps_its_refusals_byte_for_byte() {
     let e = queue_err(&host_body("list prepend", &["3 4"]), CompatMode::Hvcc);
     assert!(
         e.contains("`@hv __list`")
-            && e.contains("is not lowered by the run-time control queue (cycle 46)"),
+            && e.contains("is not lowered by the run-time control queue (inside `list`"),
         "{}",
         e
     );
@@ -340,7 +340,7 @@ fn hvcc_mode_keeps_its_refusals_byte_for_byte() {
         );
         assert!(
             e.contains("`@hv __list`")
-                && e.contains("is not lowered by the run-time control queue (cycle 46)"),
+                && e.contains("is not lowered by the run-time control queue (inside `list`"),
             "{}: {}",
             t,
             e

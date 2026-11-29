@@ -17,8 +17,7 @@ use super::{
 // ---- the queue path: diagnostics ---------------------------------------------
 
 /// Cycle 46: a class the run-time queue path does not lower.
-pub(crate) const QUEUE_OBJ_REFUSAL: &str =
-    "is not lowered by the run-time control queue (cycle 46)";
+pub(crate) const QUEUE_OBJ_REFUSAL: &str = "is not lowered by the run-time control queue";
 /// Cycle 46: a binop the run-time dispatch does not evaluate on a run-time value.
 pub(crate) const QUEUE_BINOP_REFUSAL: &str =
     "a control binop on a run-time value that the run-time \
@@ -28,29 +27,29 @@ pub(crate) const QUEUE_UNOP_REFUSAL: &str =
     "a control unop on a run-time value is not lowered by the run-time control queue";
 /// Cycle 46: `;` remote sends from a dispatch (B39).
 pub(crate) const QUEUE_REMOTE_REFUSAL: &str =
-    "a `;` remote send on the run-time control queue path is not lowered (B39)";
-/// Cycle 46: more than 8 pending messages cannot be excluded.
+    "a `;` remote send on the run-time control queue path is not lowered";
+/// Cycle 46: more than 8 pending messages cannot be excluded (hvcc's `__delay` has 8 slots; a 9th trips its
+/// `hv_assert`, HvControlDelay.c:61).
 pub(crate) const QUEUE_SLOTS_REFUSAL: &str = "the run-time control queue cannot prove at most 8 \
-     pending messages on this delay (hvcc's `__delay` has 8 slots; a 9th trips hv_assert, \
-     HvControlDelay.c:61)";
+     pending messages on this delay (hvcc's delay holds 8 pending messages; a 9th stops hvcc's run)";
 /// Cycle 125 (w2-pipebound, B77): libpd / pdlang mode, no finite bound proven (or one above the pool cap): the tail
 /// of every such refusal, whose whole text ([`super::pipebound::queue_pd_slots_refusal`]) names the pool cap in
 /// force before it.
 pub(crate) const QUEUE_PD_SLOTS_REFUSAL: &str =
     "pending messages on this delay (Pd's `pipe` / `delay` keep any \
      number; the queue gives each delay a fixed pool sized to a proven bound)";
-/// Cycle 46: a flushed message that schedules on (or flushes) its own delay.
+/// Cycle 46: a flushed message that schedules on (or flushes) its own delay (hvcc's closing memclear orphans what it
+/// scheduled, HvControlDelay.c:37-41).
 pub(crate) const QUEUE_FLUSH_REFUSAL: &str =
     "a message flushed out of this delay can reach the same \
-     delay during the flush (hvcc's closing memclear orphans what it scheduled, \
-     HvControlDelay.c:37-41)";
-/// Cycle 46: a delay in samples that is not a `hv_uint32_t` (`metro` period).
+     delay during the flush (hvcc then drops the messages it scheduled during the flush)";
+/// Cycle 46: a delay in samples that is not a `hv_uint32_t` (`metro` period; the cast is C UB).
 pub(crate) const QUEUE_PERIOD_REFUSAL: &str =
     "a delay period whose sample count is not representable \
-     as hvcc's hv_uint32_t for some sample rate <= 192 kHz (C UB in the cast)";
+     as hvcc's 32-bit unsigned sample count for some sample rate <= 192 kHz (hvcc's conversion is undefined there)";
 /// Cycle 46: host-fed receivers.
 pub(crate) const QUEUE_HOST_REFUSAL: &str =
-    "host / runtime input is outside the run-time control queue (cycle 46)";
+    "host / runtime input is outside the run-time control queue";
 // The run-time control queue's size and loop refusals, one per cause. Each keeps "run-time control queue" so a reader
 // can tell the route, and names its limit with the number (`qsize_causes_tests.rs` checks each number against the
 // constant it reads: `MAX_QUEUE_FLAT_STMTS`, `MAX_QUEUE_STMTS`, `MAX_QUEUE_TARGETS` in params.rs, `MAX_DEPTH` in
@@ -137,25 +136,25 @@ pub const HOST_NODES: u32 = 256;
 /// Cycle 88 (B99 (b)): such a patch is lowered when every coupling is one the host-parameter path lowers
 /// (`control::plan::midi_signal_plan`); the text names the rest, and the failing coupling is appended.
 pub(crate) const MIDI_SIGNAL_REFUSAL: &str = "a MIDI input object in a patch whose control part meets the signal \
-     graph through a coupling the run-time control queue does not lower (B99 (b): host MIDI input drives the signal \
+     graph through a coupling the run-time control queue does not lower (host MIDI input drives the signal \
      graph only through the couplings a host parameter does; hvcc accepts it)";
 /// Cycle 55: the same for a patch whose only MIDI objects are output objects (cycle 88: the same rule).
 pub(crate) const MIDI_OUT_SIGNAL_REFUSAL: &str = "a MIDI output object in a patch whose control part meets the signal \
-     graph through a coupling the run-time control queue does not lower (B99 (b): a patch with host MIDI output \
+     graph through a coupling the run-time control queue does not lower (a patch with host MIDI output \
      drives the signal graph only through the couplings a host parameter does; hvcc accepts it)";
 
 /// Cycle 89 (B99 (c)): the same for a patch whose only MIDI object is a USER `s __hv_<x>out @hv_param` (no MIDI output
 /// object, so the text above would be false for it). The same rule as cycle 88's.
 pub(crate) const MIDI_SEND_SIGNAL_REFUSAL: &str = "a user extern MIDI output send (`s __hv_<x>out @hv_param`) in a patch \
-     whose control part meets the signal graph through a coupling the run-time control queue does not lower (B99 \
-     (b): a patch with host MIDI output drives the signal graph only through the couplings a host parameter does; \
+     whose control part meets the signal graph through a coupling the run-time control queue does not lower \
+     (a patch with host MIDI output drives the signal graph only through the couplings a host parameter does; \
      hvcc accepts it)";
 
 /// Cycle 87 (B98): the same for a patch whose MIDI input is a user receive of one of the 8 receiver names and that
 /// has NO MIDI input object (the object's text above would be false for it). Cycle 88: the same rule.
 pub(crate) const MIDI_RECV_SIGNAL_REFUSAL: &str = "a receive of a MIDI input receiver name (`r __hv_<x>in`, a host \
      receiver) in a patch whose control part meets the signal graph through a coupling the run-time control queue \
-     does not lower (B99 (b): host MIDI input drives the signal graph only through the couplings a host parameter \
+     does not lower (host MIDI input drives the signal graph only through the couplings a host parameter \
      does; hvcc accepts it)";
 
 /// Cycle 54: is `n` one of hvcc's MIDI input objects?
@@ -175,7 +174,7 @@ pub(crate) fn is_midi_in_recv(n: &Node) -> bool {
 /// coupling the run-time queue does not lower (the cause is appended). Only ever the TAIL of another refusal.
 pub(crate) const HOST_RECV_SIGNAL_REFUSAL: &str = "a receive no object of the patch sends to (a plain `r NAME`, a host receiver) \
      in a patch whose control part meets the signal graph through a coupling the run-time control queue does not lower \
-     (B-OP7 (c): host messages run on the run-time control queue; hvcc accepts it)";
+     (host messages run on the run-time control queue; hvcc accepts it)";
 
 /// Cycle 93 (B-OP7 (c)): D102's proof rule, the negative half: can anything in `p` send to a name chosen at run time? A
 /// `list store` object (its `send` message hashes a symbol into a receiver name, HvControlList.c cList_store_send), an `s` /
@@ -795,12 +794,12 @@ pub(crate) const MIDI_OUT_SENDS: [(&str, u32); 8] = [
 ];
 /// Cycle 55: a message into a host-output send that has fewer floats than its send hook reads.
 /// Cycle 89 (B99 (c)): a LIST of at least that many floats is lowered (the hook reads the first ones, quotes89 MO05
-/// MO10); this text is only for what stays refused: a message that is not all floats, or too short.
+/// MO10); this text is only for what stays refused: a message that is not all floats, or too short (hvcc's hook
+/// reads fixed float indices, test_midi_out.cpp:66-117; a shorter message trips an `hv_assert` in `msg_getFloat`).
 pub(crate) const HOST_SEND_SHAPE_REFUSAL: &str = "a message into an extern MIDI output send (`s __hv_<x>out \
      @hv_param`) with fewer floats than its send hook reads, or with an element that is not a float, is not \
-     lowered (hvcc's hook reads fixed float indices, test_midi_out.cpp:66-117: a shorter message aborts hvcc's run \
-     on an hv_assert in msg_getFloat; a symbol or a mixed message cannot be passed, `pdlang_host_send` gives the \
-     host floats only)";
+     lowered (hvcc's send hook reads the floats at fixed places: a shorter message stops hvcc's run; a symbol or a \
+     mixed message cannot be passed, `pdlang_host_send` gives the host floats only)";
 /// Cycle 89: a message into `__hv_midiout` / `__hv_midioutport` that is neither a bang nor all floats.
 pub(crate) const HOST_SEND_ANY_SHAPE_REFUSAL: &str = "a message into an extern MIDI output send that takes any message \
      (`midiout`'s `s __hv_midiout @hv_param` / `s __hv_midioutport @hv_param`) that is not a bang or a list of \

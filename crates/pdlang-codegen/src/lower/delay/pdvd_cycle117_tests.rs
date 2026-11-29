@@ -351,7 +351,11 @@ fn order_model_across_canvases_and_refusals() {
     // without the ranks every order is tried, and these two disagree
     p.outlet_ranks.clear();
     let e = pd_writer_first(&p, w, r).expect_err("ambiguous");
-    assert!(e.contains("outlets") && e.contains("B105"), "{}", e);
+    assert!(
+        e.contains("outlets") && e.contains("pdlang does not know their order"),
+        "{}",
+        e
+    );
 }
 
 #[test]

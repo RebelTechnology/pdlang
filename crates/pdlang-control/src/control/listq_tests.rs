@@ -320,12 +320,12 @@ fn hvcc_mode_keeps_its_texts() {
         (
             "list trim",
             1,
-            "is not lowered by the run-time control queue (cycle 46)".to_string(),
+            "is not lowered by the run-time control queue".to_string(),
         ),
         (
             "list length",
             1,
-            "is not lowered by the run-time control queue (cycle 46)".to_string(),
+            "is not lowered by the run-time control queue".to_string(),
         ),
     ] {
         let e = build_queue(&pt(&host_body(obj, outlets, &["1 2 3"]), CompatMode::Hvcc))

@@ -149,7 +149,7 @@ fn table_object_beside_a_sub_patch_delay_line_stays_refused_in_hvcc_mode() {
         e.contains(
             "tabwrite~ (node 2): a patch with a delay line inside a signal sub-patch AND a signal send / receive / \
              throw / catch / table object is not lowered: their relative order in hvcc's per-graph schedule is not \
-             modelled (B-OP3 S5, cycle 66)"
+             modelled"
         ),
         "{}",
         e
@@ -198,7 +198,7 @@ fn root_send_into_a_sub_patch_receive() {
     lifted(
         t,
         "s~ (node 1): a signal send / receive at the root of a patch that has one inside a signal sub-patch: their \
-         order across graphs is not modelled (B-OP3 S5, cycle 71)",
+         order across graphs is not modelled",
     );
 }
 
@@ -244,8 +244,7 @@ fn catch_inside_a_sub_patch() {
     lifted(
         t,
         "control: `catch~` (node 1048576): inside a signal sub-patch: hvcc runs a sub-graph at its own place in its \
-         parent's signal order (HeavyGraph.order_signal_objects), which pdlang does not model for this \
-         order-dependent class (B-OP3 S5)",
+         parent's signal order, which pdlang does not model for this order-dependent class",
     );
 }
 

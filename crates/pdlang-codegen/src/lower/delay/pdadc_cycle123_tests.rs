@@ -204,7 +204,7 @@ fn other_refusals_keep_their_text() {
     );
     let e = order(&p, "vd~").expect_err("refused");
     assert!(
-        e.contains("the connection from loop~ (node 0) into node 1 is not modelled (B105 step 4, cycle 105)"),
+        e.ends_with("the connection from loop~ (node 0) into node 1 is not modelled"),
         "{}",
         e
     );

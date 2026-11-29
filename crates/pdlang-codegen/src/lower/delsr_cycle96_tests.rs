@@ -335,7 +335,10 @@ fn cascade_with_sends() {
         Err(e) => e,
     };
     assert!(
-        e.contains("its input chain holds the delay-line object") && e.contains("(B15, cycle 96)"),
+        e.contains("its input chain holds the delay-line object")
+            && e.ends_with(
+                "the order of that read against the signal send's var read is not modelled"
+            ),
         "{}",
         e
     );

@@ -347,7 +347,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
         _ => {
             return Err(format!(
                 "{} (node {}): under -fcompat=libpd or pdlang its delay follows Pd's DSP sort order; the canvas tree of \
-                 delwrite~ (node {}) and this reader is not known (B105, cycle 117)",
+                 delwrite~ (node {}) and this reader is not known",
                 rname, reader, writer
             ))
         }
@@ -395,7 +395,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
         if !let_src && s != "adc~" && !pd_order_src(patch, s, true) {
             return Err(format!(
                 "{} (node {}): under -fcompat=libpd or pdlang its minimum delay follows Pd's DSP sort order; the \
-                 connection from {} (node {}) into node {} is not modelled (B105 step 4, cycle 105)",
+                 connection from {} (node {}) into node {} is not modelled",
                 rname, reader, s, e.src_node, e.dst_node
             ));
         }
@@ -482,7 +482,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
     if total > 720 {
         return Err(format!(
             "{} (node {}): under -fcompat=libpd or pdlang its delay follows Pd's DSP sort order, which depends here on the \
-             order of the signal outlets of {} sub-patch boxes; too many orders to check (B105, cycle 117)",
+             order of the signal outlets of {} sub-patch boxes; too many orders to check",
             rname,
             reader,
             boxes.len()
@@ -522,7 +522,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
             Some(a) if a != wf => {
                 return Err(format!(
                     "{} (node {}): under -fcompat=libpd or pdlang its delay follows Pd's DSP sort order, which depends here on \
-                     the order of a sub-patch box's signal outlets; pdlang does not know their order (B105, cycle 117)",
+                     the order of a sub-patch box's signal outlets; pdlang does not know their order",
                     rname, reader
                 ))
             }
@@ -1640,6 +1640,11 @@ pub(super) fn delread_dropped_signal_edge(patch: &Patch, e: &pdparse::Edge) -> b
     }
 }
 
+/// The cause a refusal of the per-graph retry gives when a signal send's input chain holds a delay-line object in a
+/// patch with cascaded delay lines (B15); [`DelayPlan::build`] keeps that refusal over the first pass's by this text.
+const CASCADE_SEND_READ_CAUSE: &str =
+    "the order of that read against the signal send's var read is not modelled";
+
 impl DelayPlan {
     pub(super) fn build(patch: &Patch) -> Result<DelayPlan, String> {
         match Self::build_in(patch, false) {
@@ -1651,7 +1656,7 @@ impl DelayPlan {
                 // Cycle 96: a refusal of the retry that names its own cause (an `s~` chain holding a delay-line object) is
                 // the more specific text; every other failure keeps the historical one.
                 Self::build_in(patch, true).map_err(|e2| {
-                    if e2.contains("(B15, cycle 96)") {
+                    if e2.contains(CASCADE_SEND_READ_CAUSE) {
                         e2
                     } else {
                         e
@@ -1779,7 +1784,7 @@ impl DelayPlan {
                     return Err(format!(
                         "{} (node {}): a patch with a delay line inside a signal sub-patch AND a signal \
                          send / receive / throw / catch / table object is not lowered: their relative order \
-                         in hvcc's per-graph schedule is not modelled (B-OP3 S5, cycle 66)",
+                         in hvcc's per-graph schedule is not modelled",
                         x.name, x.index
                     ));
                 }
@@ -1901,9 +1906,8 @@ impl DelayPlan {
             }) {
                 return Err(format!(
                             "{} (node {}): its input chain holds the delay-line object node {} in a patch with cascaded \
-                             delay lines: the order of that read against the signal send's var read is not modelled \
-                             (B15, cycle 96)",
-                            s.name, s.index, d.index
+                             delay lines: {}",
+                            s.name, s.index, d.index, CASCADE_SEND_READ_CAUSE
                         ));
             }
         }
@@ -2526,7 +2530,7 @@ impl DelayPlan {
                 if p.writer_first && r.read_first {
                     return Err(format!(
                         "delread~ (node {}): under -fcompat=libpd or pdlang Pd runs its delwrite~ `{}` first but pdlang reads \
-                         the line before the write: that order is not modelled (B105 step 4, cycle 105)",
+                         the line before the write: that order is not modelled",
                         r.node, self.tables[r.table].name
                     ));
                 }
@@ -2539,7 +2543,7 @@ impl DelayPlan {
                 if p.writer_first && !p.written {
                     return Err(format!(
                         "vd~ (node {}): under -fcompat=libpd or pdlang Pd runs its delwrite~ `{}` first but pdlang reads \
-                         the line before the write: that order is not modelled (B105, cycle 117)",
+                         the line before the write: that order is not modelled",
                         v.node, self.tables[v.table].name
                     ));
                 }

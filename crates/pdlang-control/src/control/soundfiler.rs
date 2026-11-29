@@ -108,7 +108,7 @@ pub const SF_ABSTRACTION_REFUSAL: &str =
      is embedded)";
 /// The refusal of a `soundfiler` that the load cascade does not send a read.
 pub const SF_RUNTIME_REFUSAL: &str =
-    "a `soundfiler read` at run time is not built (only a read the load cascade sends is embedded, B16)";
+    "a `soundfiler read` at run time is not built (only a read the load cascade sends is embedded)";
 /// The refusal of a read that is not `read` (`write` and Pd's other methods).
 pub const SF_WRITE_REFUSAL: &str = "`soundfiler write` is not built (only `read` is)";
 
@@ -732,7 +732,7 @@ fn parse_read(n: &Node, atoms: &[A]) -> Result<ReadSpec, String> {
         cerr(
             n,
             &format!(
-                "a `read` that Pd answers with its usage error (B14: {}) is refused: Pd reads nothing, so the patch \
+                "a `read` that Pd answers with its usage error ({}) is refused: Pd reads nothing, so the patch \
                  is a mistake",
                 why
             ),
@@ -861,7 +861,7 @@ fn find_table(p: &Patch, n: &Node, name: &str) -> Result<Table, String> {
         return Err(cerr(
             n,
             &format!(
-                "a `read` into `{}`, which is not a table of the patch, is refused (B6: Pd posts \"no such table\" \
+                "a `read` into `{}`, which is not a table of the patch, is refused (Pd posts \"no such table\" \
                  and reads nothing, so the patch is a mistake)",
                 name
             ),
@@ -1456,7 +1456,7 @@ pub fn host_reads(patch: &mut Patch, root_text: &str) -> Result<(), String> {
 /// The refusal of a host-loaded `soundfiler` that may get a message after load (B16).
 pub const SF_HOST_RUNTIME_REFUSAL: &str =
     "a `soundfiler read` at run time is not built (only a read the load cascade sends is loaded through the host, \
-     during `pdlang_init`, B16)";
+     during `pdlang_init`)";
 
 /// The `soundfiler` boxes the root file's text creates.
 fn root_soundfilers(root_text: &str) -> usize {

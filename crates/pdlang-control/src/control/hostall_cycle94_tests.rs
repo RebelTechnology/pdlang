@@ -104,7 +104,11 @@ fn a_remote_sender_keeps_the_static_plan_and_is_named() {
     assert_eq!(p.no_host_input.len(), 1, "{:?}", p.no_host_input);
     let (i, name, cause) = &p.no_host_input[0];
     assert_eq!((*i, name.as_str()), (3, "hostN"));
-    assert!(cause.contains("B39"), "{}", cause);
+    assert!(
+        cause.contains("a `;` remote send on the run-time control queue path is not lowered"),
+        "{}",
+        cause
+    );
     // the static plan is the one it was: both prints in its schedule, no warning of D102 (the receive HAS a sender)
     assert!(p.warnings.is_empty(), "{:?}", p.warnings);
 }

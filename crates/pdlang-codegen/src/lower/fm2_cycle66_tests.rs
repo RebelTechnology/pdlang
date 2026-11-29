@@ -80,7 +80,11 @@ fn hv_mode_refusals() {
         "#X obj 10 90 dac~;\n#X obj 200 10 tabwrite~ q;\n",
     );
     let e = DelayPlan::build(&parse(&table)).expect_err("refused");
-    assert!(e.contains("cycle 66") && e.contains("tabwrite~"), "{}", e);
+    assert!(
+        e.contains("a delay line inside a signal sub-patch AND") && e.contains("tabwrite~"),
+        "{}",
+        e
+    );
     assert!(pdlang_control::control::check_sig_subpatch(&parse(SUB_READ_FIRST)).is_ok());
     // Cycle 71: `s~` inside a sub-patch passes the S5 check (SendRecvPlan::sub_graph_reads orders it);
     // `throw~` keeps the order-class refusal.

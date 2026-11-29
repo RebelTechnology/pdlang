@@ -322,7 +322,8 @@ harness's hvcc builds keep asserts, so a row whose events reach a 9th pending me
 
 As in the pd modes, a patch that built without the cap keeps its pools and IR, and a flushed delay no rule bounds, or one
 the walk cannot follow, keeps `QUEUE_SLOTS_REFUSAL` (`the run-time control queue cannot prove at most 8 pending messages
-on this delay (hvcc's `__delay` has 8 slots; a 9th trips hv_assert, HvControlDelay.c:61)`). The loadbang-only static
+on this delay (hvcc's delay holds 8 pending messages; a 9th stops hvcc's run)`: hvcc's `__delay` has 8 slots, a 9th
+trips `hv_assert`, HvControlDelay.c:61). The loadbang-only static
 timed path (`control/timed.rs`) is apart: in hvcc mode it drops a 9th pending message on one delay, silently, with the
 same warning (`TimedPlan::capped_warnings`), and in the pd modes it keeps every pending one
 (docs/DESIGN-control-runtime.md section 13 "A full delay"). Measured: the
@@ -448,11 +449,11 @@ in a region is refused by name).
 and its public compile: the two capped-pool warnings (nodes 94, 100), then
 
     sprayloops.pd: error: delread~ (node 3): under -fcompat=libpd or pdlang its delay follows Pd's DSP sort order, which
-    depends here on the order of the signal outlets of 5 sub-patch boxes; too many orders to check (B105, cycle 117)
+    depends here on the order of the signal outlets of 5 sub-patch boxes; too many orders to check
 
 clickstrings1's first public-compile error (unchanged): `` `tabreceive~` (node 2097177): inside a signal sub-patch: hvcc
-runs a sub-graph at its own place in its parent's signal order (HeavyGraph.order_signal_objects), which pdlang does not
-model for this order-dependent class (B-OP3 S5)``. Section 12 moves both patches on.
+runs a sub-graph at its own place in its parent's signal order, which pdlang does not model for this order-dependent
+class``. Section 12 moves both patches on.
 
 ## 12. Pd's DSP order in the pd modes, not hvcc's per-graph schedule; a sub-patch box's outlet ranks
 

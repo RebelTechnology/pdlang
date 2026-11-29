@@ -196,8 +196,10 @@ fn hvcc_mode_keeps_its_refusals() {
         "{rows:?}"
     );
     assert!(
-        rows.iter().any(|r| r
-            == "refusal: control: `delread~` (node 2): is not lowered by the run-time control queue (cycle 46)"),
+        rows.iter().any(|r| {
+            r
+            == "refusal: control: `delread~` (node 2): is not lowered by the run-time control queue"
+        }),
         "{rows:?}"
     );
     let h = patch(&host_rx(), CompatMode::Hvcc);

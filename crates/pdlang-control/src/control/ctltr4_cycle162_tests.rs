@@ -152,6 +152,6 @@ fn hvcc_mode_keeps_its_refusal() {
 const HVCC_TEXTS: [&str; 2] = [
     "control: `metro` (node 2): a periodic / runtime-timed control object is outside the static loadbang schedule; \
      the run-time control queue refuses it: control: `tabread4` (node 8): is not lowered by the run-time control \
-     queue (cycle 46)",
+     queue",
     "control: `tabread4` (node 3): is not a supported control target",
 ];

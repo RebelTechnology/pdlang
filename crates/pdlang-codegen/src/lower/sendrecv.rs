@@ -326,7 +326,7 @@ impl SendRecvPlan {
         let undecided = |cls: &str, ri: usize, nm: &str, cause: String| {
             ReadKind::Error(format!(
                 "{} (node {}) `{}`: under -fcompat=libpd or pdlang it reads its writer's current or previous block by \
-                 Pd's DSP sort order, which pdlang cannot decide here: {} (cycle 125)",
+                 Pd's DSP sort order, which pdlang cannot decide here: {}",
                 cls, ri, nm, cause
             ))
         };
@@ -366,7 +366,7 @@ impl SendRecvPlan {
                             disp,
                             format!(
                                 "its name has {} {} in different canvases, and which one Pd creates first is not \
-                                 modelled (cycle 132)",
+                                 modelled",
                                 dups.len(),
                                 if is_catch { "catch~" } else { "s~" }
                             ),
@@ -483,7 +483,7 @@ impl SendRecvPlan {
         if let Some((ni, _, _)) = objs.iter().find(|(ni, _, _)| cv(*ni) == 0) {
             return Err(format!(
                 "{} (node {}): a signal send / receive at the root of a patch that has one inside a signal \
-                 sub-patch: their order across graphs is not modelled (B-OP3 S5, cycle 71)",
+                 sub-patch: their order across graphs is not modelled",
                 nm_of(*ni),
                 ni
             ));
@@ -494,7 +494,7 @@ impl SendRecvPlan {
                 if c != cv(*ni) {
                     return Err(format!(
                         "{} (node {}): the signal send / receive name is used in two graphs (sub-canvases {} and \
-                         {}): hvcc's order of its var across graphs is not modelled (B-OP3 S5, cycle 71)",
+                         {}): hvcc's order of its var across graphs is not modelled",
                         nm_of(*ni),
                         ni,
                         c,
@@ -601,8 +601,7 @@ impl SendRecvPlan {
                     }) {
                         return Err(format!(
                             "{} (node {}): its input chain holds the delay-line object node {}: the order of a \
-                             __varwrite~f against the delay line's reads and writes is not modelled (B-OP3 S5, \
-                             cycle 71)",
+                             signal send against the delay line's reads and writes is not modelled",
                             nm_of(*ri),
                             ri,
                             d
@@ -646,8 +645,7 @@ impl SendRecvPlan {
                 }
                 _ => {
                     return Err(format!(
-                        "{} (node {}) `{}` inside a signal sub-patch has {} connected s~: only one is modelled \
-                         (B-OP3 S5, cycle 71)",
+                        "{} (node {}) `{}` inside a signal sub-patch has {} connected s~: only one is modelled",
                         nm_of(*ri),
                         ri,
                         disp,

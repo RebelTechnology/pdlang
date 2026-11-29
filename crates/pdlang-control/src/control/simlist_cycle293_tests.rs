@@ -404,8 +404,8 @@ fn hvcc_mode_keeps_both_creation_argument_texts() {
         ),
         (
             "list 9",
-            "`list 9`: hvcc's `__list` has no type `9` (HvControlList.h hvListType: append prepend split store trim \
-             length), so it is not supported",
+            "`list 9`: hvcc's `__list` has no type `9` (its types: append prepend split store trim length), so it \
+             is not supported",
         ),
     ] {
         let body = format!(

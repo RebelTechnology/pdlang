@@ -276,9 +276,9 @@ fn list_type_case_variants_are_refused_with_the_true_text() {
         let e = build_module_from_graph(&ctx, "m", &load(rel)).unwrap_err();
         assert!(
             e.contains(&format!(
-                "`list {}`: hvcc upper-cases the list type (HV_LIST_{})",
+                "`list {}`: hvcc upper-cases the list type and compiles it as `list {}`",
                 t,
-                t.to_uppercase()
+                t.to_lowercase()
             )),
             "{}",
             e

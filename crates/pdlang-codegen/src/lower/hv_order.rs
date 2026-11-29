@@ -106,8 +106,8 @@ enum HvItem {
     Graph(usize),
 }
 
-/// The words a refusal of [`HvGraphs::before`] uses for the objects it orders (cycle 70: the delay-line texts of
-/// cycle 66 are kept byte for byte, B26).
+/// The words a refusal of [`HvGraphs::before`] uses for the objects it orders. The texts name no tracking id;
+/// the plan items behind each limit are given beside each set of words.
 struct HvWhat {
     /// "on the path of <path>", "ends a path through <path> inside a signal sub-patch"
     path: &'static str,
@@ -115,37 +115,34 @@ struct HvWhat {
     pair: &'static str,
     /// "(<one>) is reached from no leaf"
     one: &'static str,
-    /// the closing tag, e.g. "(B-OP3 S5, cycle 66)"
-    tag: &'static str,
 }
 
+/// The nested-graph delay-line order (B-OP3 S5).
 const HV_WHAT_DELAY: HvWhat = HvWhat {
     path: "a delay-line read / write",
     pair: "a delay-line read and write in a signal sub-patch",
     one: "a delay-line read / write in a signal sub-patch",
-    tag: "(B-OP3 S5, cycle 66)",
 };
 
+/// The nested-graph run-time-queue `snapshot~` order (B-OP3 S5).
 const HV_WHAT_SNAP: HvWhat = HvWhat {
     path: "a run-time-queue `snapshot~`",
     pair: "two run-time-queue `snapshot~`s in nested graphs",
     one: "a run-time-queue `snapshot~` in nested graphs",
-    tag: "(B-OP3 S5, cycle 70)",
 };
 
-/// Cycle 165 (w1-hvtabwrite): the words for an hvcc-mode `tabwrite~` and its readers.
+/// The words for an hvcc-mode `tabwrite~` and its readers (D7 step 3).
 const HV_WHAT_TABLE: HvWhat = HvWhat {
     path: "a written table's `tabwrite~` and reader",
     pair: "a `tabwrite~` and a reader of its table",
     one: "a `tabwrite~` or a reader of its table",
-    tag: "(D7 step 3, cycle 165)",
 };
 
+/// The order of `dac~` adds into a shared output buffer (B92).
 const HV_WHAT_DAC: HvWhat = HvWhat {
     path: "a `dac~` that adds into a shared output buffer",
     pair: "two `dac~`s adding into one output buffer",
     one: "a `dac~` adding into a shared output buffer",
-    tag: "(B92, cycle 84)",
 };
 
 /// The canvas tree of an S5-flattened patch (`Patch::canvases`) and the per-graph order queries.
@@ -356,10 +353,9 @@ impl<'p> HvGraphs<'p> {
                 return Err(format!(
                     "`{}` inside the sub-patch sends a message out of it on the path of {}: hvcc's \
                      leaf there is the sub-patch's `outlet`, whose place in the signal order pdlang \
-                     does not model {}",
+                     does not model",
                     name(it),
-                    self.what.path,
-                    self.what.tag
+                    self.what.path
                 ));
             }
             if has_out.contains(&it) {
@@ -379,8 +375,8 @@ impl<'p> HvGraphs<'p> {
                         return Err(format!(
                             "`{}` ends a path through {} inside a signal sub-patch: whether hvcc \
                              keeps it in place or re-adds it at the end of its graph (reduce) is \
-                             not modelled {}",
-                            nm, self.what.path, self.what.tag
+                             not modelled",
+                            nm, self.what.path
                         ));
                     } else {
                         continue;
@@ -396,19 +392,17 @@ impl<'p> HvGraphs<'p> {
             (Some(fa), Some(fb)) if fa > fb => Ok(false),
             (Some(_), Some(_)) => Err(format!(
                 "`{}` and `{}` ({}) are first reached from the same leaf: their order depends on \
-                 hvcc's connection order there, which is not modelled {}",
+                 hvcc's connection order there, which is not modelled",
                 name(a),
                 name(b),
-                self.what.pair,
-                self.what.tag
+                self.what.pair
             )),
             _ => Err(format!(
                 "`{}` or `{}` ({}) is reached from no leaf of its graph: hvcc's signal order for it \
-                 is not modelled {}",
+                 is not modelled",
                 name(a),
                 name(b),
-                self.what.one,
-                self.what.tag
+                self.what.one
             )),
         }
     }
@@ -504,7 +498,7 @@ impl<'p> HvGraphs<'p> {
                 return Err(format!(
                     "`{}` inside the sub-patch sends a message out of it on the path of a signal `r~`: hvcc's \
                      leaf there is the sub-patch's `outlet`, whose place in the signal order pdlang does not \
-                     model (B-OP3 S5, cycle 71)",
+                     model",
                     nm
                 ));
             }
@@ -528,7 +522,7 @@ impl<'p> HvGraphs<'p> {
                 HvItem::Node(_) => {
                     return Err(format!(
                         "`{}` ends a path from a signal `r~` inside a signal sub-patch: whether hvcc keeps it in \
-                         place or re-adds it at the end of its graph (reduce) is not modelled (B-OP3 S5, cycle 71)",
+                         place or re-adds it at the end of its graph (reduce) is not modelled",
                         nm
                     ))
                 }
@@ -539,7 +533,7 @@ impl<'p> HvGraphs<'p> {
             (false, true) => Ok(false),
             (false, false) => Err(
                 "a signal `r~` inside a signal sub-patch is reached from no leaf of its graph: hvcc's signal \
-                 order for it is not modelled (B-OP3 S5, cycle 71)"
+                 order for it is not modelled"
                     .to_string(),
             ),
         }
@@ -621,7 +615,7 @@ impl<'p> HvGraphs<'p> {
                 return Err(format!(
                     "`{}` inside a sub-patch sends a message out of it on the path of a signal receive: hvcc's \
                      leaf there is the sub-patch's `outlet`, whose place in the signal order pdlang does not \
-                     model (B15, cycle 96)",
+                     model",
                     nm
                 ));
             }
@@ -638,7 +632,7 @@ impl<'p> HvGraphs<'p> {
                 HvItem::Node(_) => {
                     return Err(format!(
                         "`{}` ends a path from a signal receive in a patch with delay lines: whether hvcc keeps it \
-                         in place or re-adds it at the end of its graph (reduce) is not modelled (B15, cycle 96)",
+                         in place or re-adds it at the end of its graph (reduce) is not modelled",
                         nm
                     ))
                 }
@@ -687,7 +681,7 @@ pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>
                 Err(cause) if cause.contains("internal") => {
                     return Err(format!(
                         "control: `snapshot~` (node {}): two run-time-queue snapshot~s (nodes {} and {}) in a \
-                         nested patch whose hvcc signal order pdlang cannot prove: {} (B-OP3 S5; hvcc accepts it)",
+                         nested patch whose hvcc signal order pdlang cannot prove: {} (hvcc accepts it)",
                         a, a, b, cause
                     ))
                 }
@@ -716,18 +710,14 @@ pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>
     if order.len() != n {
         return Err(format!(
             "control: `snapshot~` (node {}): the run-time-queue snapshot~s of this nested patch have no signal \
-             order consistent with hvcc's per-graph order (a cycle in pdlang's model) (B-OP3 S5; hvcc accepts it)",
+             order consistent with hvcc's per-graph order (a cycle in pdlang's model) (hvcc accepts it)",
             nodes[0]
         ));
     }
     if let Some((i, j, cause)) = unproven {
         let pos = |k: usize| order.iter().position(|x| *x == k).unwrap_or(usize::MAX);
         let (x, y) = if pos(i) < pos(j) { (i, j) } else { (j, i) };
-        let why = cause
-            .trim_end()
-            .strip_suffix(HV_WHAT_SNAP.tag)
-            .unwrap_or(&cause)
-            .trim_end();
+        let why = cause.trim_end();
         warn::emit(warn::Warning::new(
             warn::UNPROVEN_SIGNAL_ORDER,
             Some(nodes[x]),
@@ -809,7 +799,7 @@ pub(super) fn hv_dac_order(
             .map_err(|cause| {
                 format!(
                     "`dac~` (node {}): {} signal connections add into output channel {} and pdlang cannot \
-                     prove hvcc's order of the adds (the sum is not associative): {} (B92; hvcc accepts it)",
+                     prove hvcc's order of the adds (the sum is not associative): {} (hvcc accepts it)",
                     adds[0].0,
                     n,
                     channel + 1,
@@ -836,7 +826,7 @@ pub(super) fn hv_dac_order(
     if order.len() != n {
         return Err(format!(
             "`dac~` (node {}): the dac~s adding into output channel {} have no order consistent with hvcc's \
-             per-graph signal order (a cycle in pdlang's model) (B92; hvcc accepts it)",
+             per-graph signal order (a cycle in pdlang's model) (hvcc accepts it)",
             adds[0].0,
             channel + 1
         ));
@@ -929,9 +919,11 @@ pub(super) fn hv_delay_seq(
         }
     }
     if seq.len() != ops.len() {
-        return Err("the delay-line reads and writes of this patch have no order consistent with \
-                    hvcc's schedule and their input chains (a cycle): not lowered (B-OP3 S5, cycle 66)"
-            .to_string());
+        return Err(
+            "the delay-line reads and writes of this patch have no order consistent with \
+                    hvcc's schedule and their input chains (a cycle): not lowered"
+                .to_string(),
+        );
     }
     Ok(seq)
 }

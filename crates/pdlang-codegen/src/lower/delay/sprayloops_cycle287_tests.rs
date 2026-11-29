@@ -263,7 +263,7 @@ fn sub_line_beside(extra: &str) -> String {
 
 const ORDER_TEXT: &str = "a patch with a delay line inside a signal sub-patch AND a signal send / receive / throw / \
                           catch / table object is not lowered: their relative order in hvcc's per-graph schedule is \
-                          not modelled (B-OP3 S5, cycle 66)";
+                          not modelled";
 
 /// A table reader beside a sub-patch delay line builds in the pd modes, with no signal object that writes a table and
 /// with a `tabsend~` of its table (no signal path from it to the delay line: the reader sees the sender's samples

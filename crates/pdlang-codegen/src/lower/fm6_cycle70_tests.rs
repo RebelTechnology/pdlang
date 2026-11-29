@@ -74,7 +74,7 @@ fn pd_modes_keep_the_plan_order_of_nested_snapshots() {
     }
 }
 
-/// The delay-line model keeps its cycle-66 texts byte for byte (HvWhat, B26).
+/// The delay-line model's texts, byte for byte (HvWhat).
 #[test]
 fn delay_texts_unchanged() {
     let p = parse(P70C);
@@ -82,8 +82,7 @@ fn delay_texts_unchanged() {
     assert_eq!(
             e,
             "`snapshot~` inside the sub-patch sends a message out of it on the path of a delay-line read / write: \
-             hvcc's leaf there is the sub-patch's `outlet`, whose place in the signal order pdlang does not model \
-             (B-OP3 S5, cycle 66)"
+             hvcc's leaf there is the sub-patch's `outlet`, whose place in the signal order pdlang does not model"
         );
     // p70a's chronos-free shape without the `+ 1`: the cycle-66 "same" text for a leaf of unknown class.
     let q = parse(
@@ -95,6 +94,6 @@ fn delay_texts_unchanged() {
     assert_eq!(
             HvGraphs::delay(&q).before(B + 1, B + 3).unwrap_err(),
             "`+` ends a path through a delay-line read / write inside a signal sub-patch: whether hvcc keeps it \
-             in place or re-adds it at the end of its graph (reduce) is not modelled (B-OP3 S5, cycle 66)"
+             in place or re-adds it at the end of its graph (reduce) is not modelled"
         );
 }

@@ -448,16 +448,17 @@ pub(super) struct HostLess {
 /// host-less receive's pre-cycle-52 refusal).
 pub(super) const C52_NEW: [&str; 2] = [LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL];
 
-/// Cycle 52: `list store` `send` with a name element that is not a symbol.
+/// Cycle 52: `list store` `send` with a name element that is not a symbol (HvControlList.c cList_store_send).
 pub(crate) const LS_SEND_NAME_REFUSAL: &str =
     "a `list store` `send` whose name element is not a symbol \
-     (hvcc hashes a symbol; any other atom gives hash 0, HvControlList.c cList_store_send) is not \
+     (hvcc hashes a symbol; any other atom gives hash 0) is not \
      supported";
-/// Cycle 52: a receiver of a `list store` `send` must feed only `print` inlets directly.
+/// Cycle 52: a receiver of a `list store` `send` must feed only `print` inlets directly (HeavyContext.cpp
+/// sendMessageToReceiver).
 pub(crate) const LS_SEND_RECV_REFUSAL: &str =
     "a receive reached by `list store` `send` (delivered through \
      hvcc's input queue at the start of the NEXT process() call, stamped with the current call's \
-     start: HeavyContext.cpp sendMessageToReceiver) must connect only to `print` inlets: any \
+     start) must connect only to `print` inlets: any \
      other object would run at a host-block-dependent time, which pdlang does not model";
 
 /// Cycle 52 (D102): can a message out of `start` reach a signal object, following the raw
@@ -629,7 +630,7 @@ pub(super) fn substitute(n: &Node, body: &[BoxAtom], msg: &[MAtom]) -> Result<Ve
                     return Err(cerr(
                         n,
                         &format!(
-                            "`${}` beyond the incoming {}-atom message (hv_assert in hvcc)",
+                            "`${}` beyond the incoming {}-atom message (hvcc stops its run there)",
                             k,
                             msg.len()
                         ),

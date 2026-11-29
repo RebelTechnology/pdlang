@@ -59,14 +59,14 @@ pub(crate) const TIMED_QUEUE_REFUSAL: &str =
     "needs hvcc's run-time message queue (a periodic `metro`, \
      a control `line`, or a `del` / `pipe` whose output re-arms its own left inlet): not lowered \
      yet (the static timed table covers only a finite message history)";
+/// hvcc's NOTE in HvControlDelay.c: its closing memclear orphans what was just scheduled.
 pub(crate) const TIMED_FLUSH_REFUSAL: &str =
     "a message flushed out of this delay reaches the same \
-     delay again during the flush (hvcc's NOTE in HvControlDelay.c: its closing memclear orphans \
-     what was just scheduled) is not supported";
+     delay again during the flush (hvcc then drops what the flush just scheduled) is not supported";
 pub(crate) const TIMED_TS_REFUSAL: &str = "a timed message whose timestamp can reach 2^32 samples \
-     (hvcc's hv_uint32_t timestamps wrap) is not supported";
+     (hvcc's 32-bit sample timestamps wrap) is not supported";
 pub(crate) const TIMED_MS_REFUSAL: &str = "a non-finite delay time on the timed path (hvcc's \
-     `(hv_uint32_t)` conversion of it is undefined) is not supported";
+     conversion of it to a sample count is undefined) is not supported";
 pub(crate) const TIMED_TIMER_OUT: &str =
     "a `timer` output that reaches anything but a `print` inlet \
      directly is not lowered (its value is computed at init from the run-time sample rate)";
@@ -100,21 +100,22 @@ const TIMED_NEW: [&str; 13] = [
 ];
 
 /// A `__random` output that depends on hvcc's compile-time seed. Every user `random` box has a seed (supplied or
-/// default, `random_seed_map`), so this is left for a `__random` with no user box behind it.
+/// default, `random_seed_map`), so this is left for a `__random` with no user box behind it (hvcc's seed:
+/// `HLangRandom.reduce`).
 pub(crate) const RANDOM_SEED_REFUSAL: &str =
     "a `random` that outputs before a `seed` message has set \
      its state: hvcc seeds every `__random` at compile time with Python's unseeded \
-     `random.uniform(-2147483647, 2147483648)` (HLangRandom.reduce), a different value on every \
+     `random.uniform(-2147483647, 2147483648)`, a different value on every \
      build, so that output cannot be reproduced";
 /// Cycle 47: `o->state = (hv_uint32_t) msg_getFloat(m, 0)` (HvControlRandom.c:40) is
 /// undefined in C unless the float's integral part fits a `hv_uint32_t`.
 pub(crate) const RANDOM_SEED_RANGE_REFUSAL: &str =
-    "a `random` seed whose `(hv_uint32_t)` conversion \
+    "a `random` seed whose conversion to hvcc's 32-bit unsigned state \
      is undefined in C (NaN, or not in (-1, 2^32)), so it is not supported";
 /// Cycle 49: `symbol <word>` initialises hvcc's `__var` with `cVar_init_s` (a hash).
 pub(crate) const SYMBOL_HASH_ARG_REFUSAL: &str =
     "a `symbol` whose creation arg is a symbol: hvcc's \
-     `__var` stores it as a hash (cVar_init_s, HV_MSG_HASH) and outputs that hash, which pdlang \
+     `__var` stores it as a hash and outputs that hash, which pdlang \
      does not lower, so it is not supported (a numeric arg is lowered)";
 /// Cycle 49: hvcc's `depth * 1000 - instance` priority stops ordering by depth past 1000 receivers.
 pub(crate) const LOADBANG_1000_REFUSAL: &str =
@@ -280,20 +281,21 @@ pub(super) fn has_sigctl(patch: &Patch) -> bool {
 }
 
 /// Cycle 70 (w1-fm6): a q message into `vcf~`'s control inlet 2 outside the run-time control queue.
-pub(crate) const VCF_Q_STATIC_REFUSAL: &str = "the q inlet of `vcf~` is a control inlet (libs/pd vcf~.pd `inlet \
-     q`); pdlang lowers a q message only on the run-time control queue (cycle 69 / 70), not on the static \
+pub(crate) const VCF_Q_STATIC_REFUSAL: &str =
+    "the q inlet of `vcf~` is a control inlet (libs/pd vcf~.pd `inlet \
+     q`); pdlang lowers a q message only on the run-time control queue, not on the static \
      loadbang schedule";
 
 /// Cycle 53: the NEW diagnostics of the signal -> control objects (reported as they are, B26).
 pub(crate) const SIGCTL_MANY_REFUSAL: &str =
     "more than one `snapshot~` / more than one `threshold~` in a \
      patch: the order of their outputs within one sample follows hvcc's signal-function order, \
-     which pdlang does not model (cycle 53)";
+     which pdlang does not model";
 pub(crate) const SIGCTL_SNAP_OUT_REFUSAL: &str =
     "a `snapshot~` output that reaches anything but a \
-     `print` inlet directly: its value is a run-time signal sample (cycle 53, like `timer`)";
+     `print` inlet directly: its value is a run-time signal sample (like `timer`'s)";
 pub const SIGCTL_THR_OUT_REFUSAL: &str = "a `threshold~` output that reaches anything but `print` \
-     (directly or through a `bng`): its bangs are run-time signal events (cycle 53)";
+     (directly or through a `bng`): its bangs are run-time signal events";
 pub(crate) const SIGCTL_ARGS_REFUSAL: &str =
     "creation args of a signal -> control object that hvcc's \
      libs/pd abstraction does not take as numbers (`snapshot~` takes none, `threshold~` at most \
@@ -305,8 +307,7 @@ pub(crate) const SIGCTL_INLET_REFUSAL: &str =
     "a signal into a signal -> control object inlet other \
      than its left (signal) inlet";
 pub(crate) const SIGCTL_LET_ORDER_REFUSAL: &str = "a message into a sub-patch `inlet~` that has no signal \
-     connection while its left outlet is connected: whether hvcc sends the message there is not modelled \
-     (cycle 53, probe p53e: it did not)";
+     connection while its left outlet is connected: whether hvcc sends the message there is not modelled";
 pub(super) const SIGCTL_NEW: [&str; 7] = [
     SIGCTL_LET_ORDER_REFUSAL,
     SIGCTL_MANY_REFUSAL,

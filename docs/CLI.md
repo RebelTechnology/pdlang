@@ -127,7 +127,8 @@ c02_typo.pd:2:14: note: object 1 at canvas position (30, 30)
 * No line is longer than 200 characters. A longer message continues in `note:` lines.
 * A class that pdlang knows and does not compile (`unsupported object class`) gets the note `see docs/OBJECTS.md for the objects
   pdlang compiles`.
-* Messages name no internal stage (there is no "GRAPH LOWERING FAILED").
+* Messages name no internal stage (there is no "GRAPH LOWERING FAILED"), and no internal tracking id or hvcc source file:
+  they give the reason in words.
 * `-fdiagnostics-format=json` prints one line on standard error: a JSON array with one object per diagnostic
   (`file`, `line`, `column`, `severity`, `code`, `message`, `notes`; `line` and `column` are `null` without a position). A
   warning's `severity` is `"warning"` (`"error"` when `-Werror` made it one) and its `code` is its name; the warnings come first.

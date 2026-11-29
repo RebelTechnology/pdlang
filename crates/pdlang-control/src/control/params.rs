@@ -75,7 +75,7 @@ pub struct HostParam {
 /// Cycle 58: an extern receive / send in a patch whose control part touches the signal graph.
 pub(crate) const PARAM_SIGNAL_REFUSAL: &str = "a host parameter (an `@hv_param` / `@hv_event` / `@raw` / \
      `@owl` receive or send) in a patch whose control part has an edge to or from a signal object is \
-     not lowered (B60 step 3: host parameters run on the control-only run-time queue; hvcc accepts it)";
+     not lowered (host parameters run on the control-only run-time queue; hvcc accepts it)";
 /// Cycle 58: an extern receive / send shape pdlang does not reproduce (the cause follows).
 pub(crate) const PARAM_SHAPE_REFUSAL: &str = "this host parameter declaration is not lowered";
 /// Cycle 58: a message into an extern parameter send that is neither 1..=4 floats nor a bang.
@@ -723,8 +723,9 @@ pub(super) fn midi_decoupled(patch: &Patch) -> bool {
 /// Cycle 59 (B67): a run-time message into an `osc~`'s PHASE inlet (sPhasor_k_onMessage inlet 1, quotes
 /// paramsig-cycle59 [S4]: `phase = (hv_uint32_t)(wrap01(p) * 2^32)` with hvcc's while-loop wrap) is not
 /// lowered on the run-time queue (hvcc accepts it).
-pub(crate) const QUEUE_OSC_PHASE_REFUSAL: &str = "a run-time message into the phase inlet of `osc~` is not \
-     lowered (B67: the run-time control queue drives an osc~'s frequency inlet only; hvcc accepts it)";
+pub(crate) const QUEUE_OSC_PHASE_REFUSAL: &str =
+    "a run-time message into the phase inlet of `osc~` is not \
+     lowered (the run-time control queue drives an osc~'s frequency inlet only; hvcc accepts it)";
 
 /// Cycle 95 (w1-ctlsig, B70): the same for a `phasor~`'s phase inlet 1 (`sPhasor_k_onMessage`, quotes `ctlsig-cycle95` CS05): a
 /// message whose value is only known at run time needs hvcc's unbounded `while (p < 0) p += 1; while (p > 1) p -= 1;` loops
@@ -735,13 +736,13 @@ pub(crate) const QUEUE_PHASOR_PHASE_REFUSAL: &str = "a run-time message into the
 
 /// Cycle 95 (w1-ctlsig, B70): the `phasor~` twin of [`QUEUE_OSC_PHASE_WRAP_REFUSAL`].
 pub(crate) const QUEUE_PHASOR_PHASE_WRAP_REFUSAL: &str = "a run-time-queue message into the phase inlet of `phasor~` whose phase \
-     wraps to exactly 1.0 or is not finite ((hv_uint32_t)(p * 2^32) is undefined in C) is not lowered";
+     wraps to exactly 1.0 or is not finite (hvcc's conversion of it to a 32-bit phase is undefined in C) is not lowered";
 
 /// Cycle 68 (w1-fm4, Rule E): a CONSTANT phase on the run-time queue whose hvcc wrap (`while (p < 0) p += 1; while
 /// (p > 1) p -= 1;`, quotes fm4-cycle68 [O4] [O5]) ends at exactly 1.0 or is not finite: `(hv_uint32_t)(p * 2^32)` is
 /// undefined in C there.
 pub(crate) const QUEUE_OSC_PHASE_WRAP_REFUSAL: &str = "a run-time-queue message into the phase inlet of `osc~` whose phase \
-     wraps to exactly 1.0 or is not finite ((hv_uint32_t)(p * 2^32) is undefined in C) is not lowered";
+     wraps to exactly 1.0 or is not finite (hvcc's conversion of it to a 32-bit phase is undefined in C) is not lowered";
 
 /// Cycle 67 (w1-fm3, Rule C): a queue-lowered `snapshot~` in a patch that also has an `env~` (their joint signal
 /// order on the queue is not modelled).
@@ -803,7 +804,7 @@ pub(super) fn mixed_binop_inlet(p: &Patch) -> Option<&Node> {
 /// misread lines (FmPerc `fmperc.pd` and Kick_Drum `Kick.pd`: hvcc, which numbers each canvas on its own, BC10 BC13, sees no mixed
 /// inlet and compiles both, logs/shapes99b_*.txt), so [`MIXED_INLET_REFUSAL`]'s claim "hvcc rejects it" is not made for them.
 pub(crate) const FLAT_SUBPATCH_REFUSAL: &str = "the patch has a `pd` sub-patch that pdlang's front end reads flat (a file whose `~` \
-     objects are all in the root canvas: docs/DESIGN-parser.md D3), so the sub-patch's objects take root node numbers and its \
+     objects are all in the root canvas), so the sub-patch's objects take root node numbers and its \
      connections are read as root connections; the signal / control mix found at this inlet may be that misreading (hvcc reads \
      each canvas on its own and is not shown to reject the patch), and the patch is not lowered";
 
@@ -1214,7 +1215,7 @@ pub(crate) fn param_coupling_failures(patch: &Patch) -> Vec<String> {
 /// fixed at init (`docs/DESIGN-delay.md`) with no read-head cell the queue could set, and a delay beyond the line reads outside the
 /// table in hvcc.
 pub(super) const DELREAD_TIME_REFUSAL: &str = " (its delay-time inlet re-seeks the read head from the table's write head and re-arms two `__delay` \
-     timers in hvcc, libs/pd/delread~.pd; pdlang's delay lines are a static schedule fixed at init, so a run-time delay time is not lowered: B86 (b))";
+     timers in hvcc, libs/pd/delread~.pd; pdlang's delay lines are a static schedule fixed at init, so a run-time delay time is not lowered)";
 
 /// Cycle 67 (w1-fm3 step 1): [`PARAM_SIGNAL_REFUSAL`] (kept, B26) with the true cause appended: `cause` is the
 /// failing coupling ([`param_coupling_failures`]'s first) or the class check's / queue's own refusal.
@@ -1432,7 +1433,7 @@ pub fn env_args(n: &Node) -> Result<(u32, u32), String> {
     if w > ENV_MAX_WINDOW as f64 {
         return Err(cerr(
             n,
-            "an `env~` window above 16384 samples is not supported (cycle 64)",
+            "an `env~` window above 16384 samples is not supported",
         ));
     }
     let w = if w <= 1.0 { 1u32 } else { w as u32 };
@@ -1481,7 +1482,7 @@ pub fn pd_env_args(n: &Node) -> Result<(u32, u32), String> {
     if w as u32 > ENV_MAX_WINDOW {
         return Err(cerr(
             n,
-            "an `env~` window above 16384 samples is not supported (cycle 64)",
+            "an `env~` window above 16384 samples is not supported",
         ));
     }
     let mut p = arg(1)?;
@@ -1658,7 +1659,7 @@ pub(crate) fn random_seed_map(patch: &Patch) -> Result<HashMap<usize, u32>, Stri
             }
             Some(s) => hv_random_init(i32::try_from(*s).map_err(|_| {
                 format!(
-                    "random seed {} is not a C int (cRandom_init takes an int)",
+                    "random seed {} is not a C int (hvcc's random generator takes an int seed)",
                     s
                 )
             })?),

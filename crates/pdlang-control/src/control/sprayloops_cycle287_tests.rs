@@ -230,7 +230,7 @@ fn hvcc_slots_text_is_unchanged() {
     assert_eq!(
         e,
         "control: `pipe` (node 2): the run-time control queue cannot prove at most 8 pending messages on this delay \
-         (hvcc's `__delay` has 8 slots; a 9th trips hv_assert, HvControlDelay.c:61)"
+         (hvcc's delay holds 8 pending messages; a 9th stops hvcc's run)"
     );
     // and the pd text, for the shapes that keep it (a flushed delay): it names the pool cap in force
     let pd_text = |cap: u32| {
