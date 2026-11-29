@@ -61,7 +61,15 @@ static uint32_t receiver_hash(const char *name) {
 static FILE *g_trace;
 static double g_sr;
 
+void pdlang_host_print_str(void *ctx, uint32_t ts, const char *s);
+
 void pdlang_host_print(void *ctx, const char *label, uint32_t ts, const pdlang_atom *a, int32_t n) {
+  /* A C external's post (docs/STATE-ABI.md: a print labelled pdlang_post, the line its one symbol atom) is the
+   * console line Pd's trace holds, so it is written as one, without the label. */
+  if (strcmp(label, "pdlang_post") == 0 && n == 1 && a[0].type == 2 && a[0].s) {
+    pdlang_host_print_str(ctx, ts, a[0].s);
+    return;
+  }
   (void)ctx;
   fprintf(g_trace, "%.3f\t%s:", 1000.0 * ts / g_sr, label);
   for (int32_t i = 0; i < n; i++) {

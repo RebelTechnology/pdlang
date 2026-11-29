@@ -384,8 +384,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` vs the shim-hosted C: ramps, `osc~`, noise, floats, clamps, series (evidence is the C, not libpd) | inf dB |
 | The ten third-batch cyclone classes vs the shim-hosted C: arguments, defaults, signal or float over an argument, series (21 rows; not libpd) | inf dB |
 | The eight fourth-batch cyclone classes vs the shim-hosted C: arguments, defaults, signal or float over an argument, series (41 rows; not libpd) | inf dB |
-| `lrshift~` as Pd's own C through the shim: 12 rows inf dB vs libpd running the real external, traces line-exact, both pd modes (leg `externals-pd`) | PASS |
-| `bob~` as Pd's own C through the shim: 13 rows inf dB vs libpd running the real external, traces line-exact, both pd modes (leg `externals-pd`) | PASS |
+| `lrshift~` as Pd's own C through the shim: 12 rows exact vs libpd with the real C, traces line-exact, both pd modes (`tests/cases/externals.mk`) | PASS |
+| `bob~` as Pd's own C through the shim: 13 rows exact vs libpd with the real C, traces line-exact, both pd modes (`tests/cases/externals.mk`) | PASS |
 | `zerox~` as cyclone's own C: 21 rows inf dB vs libpd running the real C, both outlets, a first-sample hit, volumes, both pd modes (`cyclone-ext`) | PASS |
 | `avg~` as cyclone's own C, a sink unit called by a `bang`: 16 rows inf dB vs libpd, bang timing, outlet order, beside `choice`, both pd modes | PASS |
 | `choice` as Pd's own C on the queue: 15 rows inf dB vs libpd, add / list / clear / print / `choice 1`, outlet order, `[delay]`, both pd modes | PASS |
