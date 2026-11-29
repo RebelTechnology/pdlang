@@ -1517,10 +1517,10 @@ fn table_of_skip(
     let sent_cells = pdlang_control::control::pd_sendtab_sender(patch, &name).is_some();
     let ctl_reads = !sent_cells
         && patch.nodes.iter().any(|n| {
-        n.kind == NodeKind::Object
-            && n.name == "tabread"
-            && matches!(n.args.first(), Some(Arg::Sym(s)) if *s == name)
-    });
+            n.kind == NodeKind::Object
+                && n.name == "tabread"
+                && matches!(n.args.first(), Some(Arg::Sym(s)) if *s == name)
+        });
     if ctl_reads {
         let same = pdlang_control::control::table_defs(patch)
             .ok()
