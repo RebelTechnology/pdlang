@@ -254,7 +254,9 @@ pub(super) fn range_wild_cells(targets: &[QTarget], ext: &HashSet<u32>) -> HashS
 fn store_at_cells(body: &[QStmt], out: &mut HashSet<u32>) {
     for s in body {
         match s {
-            QStmt::StoreAt { base, len, .. } => out.extend(*base..base + len),
+            QStmt::StoreAt { base, len, .. } | QStmt::Fill { base, len, .. } => {
+                out.extend(*base..base + len)
+            }
             QStmt::If(_, a, b) => {
                 store_at_cells(a, out);
                 store_at_cells(b, out);

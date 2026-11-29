@@ -1420,7 +1420,11 @@ fn pd_array_data_skip(
                     "tabwrite" | "tabwrite~" | "tabsend~" | "soundfiler"
                 ) && names_table(m, name))
                     || (matches!(m.name.as_str(), "s" | "send")
-                        && matches!(m.args.first(), Some(Arg::Sym(s)) if s == name))
+                        && matches!(m.args.first(), Some(Arg::Sym(s)) if s == name)
+                        // A `const` send writes a run-time table's cells too (`QStmt::Fill`, [`pd_const_tables`]).
+                        && !((writable || skip.is_some())
+                            && pd_const_sender(patch, m, name)
+                            && pd_loadfill_of(patch, name).is_none()))
             }
             // Cycle 167 (w1-tabset): a `set NAME` message re-targets a box; it writes nothing.
             NodeKind::Placeholder => m.name == "msg" && pd_msg_may_write(patch, m, name),
@@ -2362,6 +2366,21 @@ pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> 
             pd_mtab_add(patch, n, name, &rsz, &mut out)?;
         }
     }
+    // A table a `const` message box sends to is written at run time too, by the send ([`pd_const_tables`]); one a
+    // `tabsend~` writes is [`pd_sendtab_init`]'s.
+    for name in pd_const_tables(patch) {
+        if pd_tabsends(patch, &name).next().is_some() {
+            continue;
+        }
+        let Some(s) = patch
+            .nodes
+            .iter()
+            .find(|s| pd_const_sender(patch, s, &name))
+        else {
+            continue;
+        };
+        pd_mtab_add(patch, s, name, &rsz, &mut out)?;
+    }
     Ok(out)
 }
 
@@ -2526,7 +2545,10 @@ pub fn pd_sendtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, Strin
                         || (matches!(m.name.as_str(), "tabwrite~" | "soundfiler")
                             && names_table(m, name))
                         || (matches!(m.name.as_str(), "s" | "send")
-                            && matches!(m.args.first(), Some(Arg::Sym(t)) if t == name))
+                            && matches!(m.args.first(), Some(Arg::Sym(t)) if t == name)
+                            // A `const` send is one more writer of the cells, at message time.
+                            && !(pd_const_sender(patch, m, name)
+                                && pd_loadfill_of(patch, name).is_none()))
                 }
                 NodeKind::Placeholder => m.name == "msg" && pd_msg_may_write(patch, m, name),
             };
@@ -2564,6 +2586,161 @@ pub fn pd_sendtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, Strin
         out.insert(name.to_string(), data);
     }
     Ok(out)
+}
+
+// ---- Pd's `garray` method messages sent to a table's name ----
+//
+// Pd binds every `table` / `#X array` to its name, so a message sent there (a `;` part of a message box, `[s NAME]`,
+// `[send NAME]`) runs the `garray` method of its selector at message time (`src/g_array.c` at f009fd8d ~1382-1426).
+// `const [g]` (`garray_const` ~942) sets every point to `g` (0 with none). In libpd / pdlang mode a table that a
+// `[const ...(` message box sends to ([`pd_const_tables`]) is run-time queue cells, as a table a control `tabwrite`
+// writes ([`pd_mtab_init`]), and the queue fills them when the message arrives (`QStmt::Fill`); every other selector
+// into a table something reads is refused by name ([`pd_garray_method_refusal`]). A list is Pd's `garray_list`, above.
+
+/// Is `n` a `[s NAME]` / `[send NAME]` of table `name` that a message box starting with `const` feeds (its inlet 1
+/// unconnected)? Such a send is one more writer of the table's run-time cells, in message order.
+pub fn pd_const_sender(patch: &Patch, n: &Node, name: &str) -> bool {
+    n.kind == NodeKind::Object
+        && matches!(n.name.as_str(), "s" | "send")
+        && matches!(n.args.as_slice(), [Arg::Sym(s)] if s == name)
+        && !patch
+            .edges
+            .iter()
+            .any(|e| e.dst_node == n.index && e.dst_inlet != 0)
+        && patch.edges.iter().any(|e| {
+            e.dst_node == n.index
+                && patch.node(e.src_node).is_some_and(|m| {
+                    m.kind == NodeKind::Placeholder
+                        && m.name == "msg"
+                        && m.body.first().map(String::as_str) == Some("const")
+                })
+        })
+}
+
+/// The value table `name` holds from the first tick when the only messages sent to it are `const` from message
+/// boxes fed by `[loadbang]` alone, through `[s NAME]` / `[send NAME]` boxes that all send the same value: `loadbang`
+/// runs before the first DSP tick, so no reader sees the loaded points. `None` when no such send names the table or
+/// one of them is anything else (a message that is not `const`, a second source, another sender).
+pub fn pd_loadfill_of(patch: &Patch, name: &str) -> Option<f32> {
+    let mut value: Option<f32> = None;
+    for n in patch.nodes.iter().filter(|n| {
+        n.kind == NodeKind::Object
+            && matches!(n.name.as_str(), "s" | "send")
+            && matches!(n.args.as_slice(), [Arg::Sym(s)] if s == name)
+    }) {
+        let mut fed = false;
+        for e in patch.edges.iter().filter(|e| e.dst_node == n.index) {
+            let m = patch.node(e.src_node)?;
+            let v = match m.body.as_slice() {
+                [c] if c == "const" => 0.0,
+                [c, a] if c == "const" => pd_text_f32(a)?,
+                _ => return None,
+            };
+            if e.dst_inlet != 0
+                || m.kind != NodeKind::Placeholder
+                || m.name != "msg"
+                || value.is_some_and(|w| w.to_bits() != v.to_bits())
+            {
+                return None;
+            }
+            let mut starts = false;
+            for f in patch.edges.iter().filter(|f| f.dst_node == m.index) {
+                let l = patch.node(f.src_node)?;
+                if l.kind != NodeKind::Object || l.name != "loadbang" || f.dst_inlet != 0 {
+                    return None;
+                }
+                starts = true;
+            }
+            if !starts {
+                return None;
+            }
+            value = Some(v);
+            fed = true;
+        }
+        if !fed {
+            return None;
+        }
+    }
+    value
+}
+
+/// The tables (libpd / pdlang mode) that a `const` message box sends to ([`pd_const_sender`]) and something reads
+/// ([`pd_table_read`]), other than a load-time fill ([`pd_loadfill_of`], whose table keeps its constant points): their
+/// points are run-time queue cells that the `const` fills. Empty in hvcc mode.
+pub fn pd_const_tables(patch: &Patch) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    if !patch.compat.follows_pd() {
+        return out;
+    }
+    for n in &patch.nodes {
+        let Some(Arg::Sym(name)) = n.args.first() else {
+            continue;
+        };
+        if out.contains(name)
+            || !pd_const_sender(patch, n, name)
+            || !pd_table_defined(patch, name)
+            || !pd_table_read(patch, name)
+            || pd_loadfill_of(patch, name).is_some()
+        {
+            continue;
+        }
+        out.push(name.clone());
+    }
+    out
+}
+
+/// Does an object other than a writer or a send name table `name`: a control or signal reader (`tabread`,
+/// `tabread4`, `tabread~`, `tabread4~`, `tabosc4~`, `tabplay~`, `tabreceive~`) or an `array` box (Pd's `array get`,
+/// `array sum`, ... read it)?
+pub(crate) fn pd_table_read(patch: &Patch, name: &str) -> bool {
+    patch.nodes.iter().any(|m| {
+        m.kind == NodeKind::Object
+            && (matches!(
+                m.name.as_str(),
+                "tabread"
+                    | "tabread4"
+                    | "tabread~"
+                    | "tabread4~"
+                    | "tabosc4~"
+                    | "tabplay~"
+                    | "tabreceive~"
+            ) || is_pd_array_box(m))
+            && m.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name))
+    })
+}
+
+/// The refusal of a `garray` method message other than a list or `const` (`normalize`, `sinesum`, `resize`, `read`,
+/// ...) sent to table `name`, which something reads: Pd changes the table's points at message time, which is not
+/// modelled.
+pub(crate) fn pd_garray_method_refusal(sel: &str, name: &str) -> String {
+    format!(
+        "a `{}` message sent to table `{}` {} is not lowered in libpd / pdlang mode (a list and `const` are)",
+        sel, name, PD_GARRAY_METHOD_WHY
+    )
+}
+
+/// The part of every [`pd_garray_method_refusal`] that names the cause (the plan's diagnostic check finds it).
+pub(crate) const PD_GARRAY_METHOD_WHY: &str =
+    "(Pd's garray method changes the table's points at message time)";
+
+/// The part of every [`pd_tabconst_runtime_refusal`] that names the cause.
+pub(crate) const PD_TABCONST_RUNTIME_WHY: &str = "a `const` sent at run time to table";
+
+/// The refusal of a `const` whose argument is not one constant float (a run-time value, a symbol, a second atom).
+pub(crate) const PD_TABCONST_ARG_REFUSAL: &str =
+    "a `const` sent to a table's name with an argument other than one constant float (a run-time value, a symbol, a \
+     second atom) is not lowered in libpd / pdlang mode";
+
+/// The refusal of a `const` that reaches a table whose points are not run-time cells, after the load (a table a
+/// `tabsend~` writes and no control `tabread` reads, a table the `const` reaches from a box other than a message box
+/// starting with `const`, a table `array size` resizes at run time).
+pub(crate) fn pd_tabconst_runtime_refusal(name: &str) -> String {
+    format!(
+        "{} `{}` is not lowered in libpd / pdlang mode here (it is for a table a \
+         `[const ...(` message box sends to through `[s NAME]` or a `;` part, a load-time table or one a control \
+         `tabwrite` / `array set` or one `tabsend~` with a control `tabread` writes, not resized at run time)",
+        PD_TABCONST_RUNTIME_WHY, name
+    )
 }
 
 // ---- cycle 166 (w1-arrsize, D5 / B-OP10 step 3c): `array size` with a float resizes its table ----

@@ -1344,17 +1344,17 @@ fn table_of(
     name: &str,
     tabsel_names: &[(usize, Vec<String>)],
 ) -> Result<TableData, String> {
-    table_of_skip(patch, reader, name, tabsel_names, None)
+    table_of_skip(patch, reader, name, tabsel_names, &[])
 }
 
-/// [`table_of`] that does not count the `tabsend~` node `sent_by` as a writer of the table (the caller, a `tabsend~` or a
-/// `tabreceive~` of the table it writes, checks it).
+/// [`table_of`] that does not count the nodes `sent_by` as writers of the table (the `tabsend~` the caller, a `tabsend~`
+/// or a `tabreceive~` of the table it writes, checks, and the `const` sends into the sender's queue cells).
 fn table_of_skip(
     patch: &Patch,
     reader: &pdparse::Node,
     name: &str,
     tabsel_names: &[(usize, Vec<String>)],
-    sent_by: Option<usize>,
+    sent_by: &[usize],
 ) -> Result<TableData, String> {
     let name = name.to_string();
     let writer = tabw_writer(patch, reader, &name, tabsel_names)?;
@@ -1372,7 +1372,10 @@ fn table_of_skip(
     let writes = pd_writer_of_skip(
         patch,
         &name,
-        &skip.into_iter().chain(sent_by).collect::<Vec<_>>(),
+        &skip
+            .into_iter()
+            .chain(sent_by.iter().copied())
+            .collect::<Vec<_>>(),
     );
     if let Some((n, why)) = writes {
         // A `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` over a table a `tabsend~` writes would see all 64 new points
@@ -1570,48 +1573,10 @@ fn pd_writer_of_skip(patch: &Patch, name: &str, skip: &[usize]) -> Option<(usize
 /// `const` (`g_array.c` `garray_const`: every point set to the argument, 0 with none) from a `[msg( ` box fed by
 /// `[loadbang]` alone through `[s NAME]` / `[send NAME]` boxes, which all send the same value. `loadbang` runs before the
 /// first DSP tick, so no reader sees the loaded points. `None` when no such send names the table or one of them is
-/// anything else (a message that is not `const`, a second source, a placeholder for another sender).
+/// anything else (a message that is not `const`, a second source, a placeholder for another sender). The control layer
+/// decides it (`pdlang_control::control::pd_loadfill_of`), so a table it fills is no run-time queue table there.
 pub(in crate::lower) fn loadfill_of(patch: &Patch, name: &str) -> Option<f32> {
-    let mut value: Option<f32> = None;
-    for n in patch.nodes.iter().filter(|n| {
-        n.kind == NodeKind::Object
-            && matches!(n.name.as_str(), "s" | "send")
-            && matches!(n.args.as_slice(), [Arg::Sym(s)] if s == name)
-    }) {
-        let mut fed = false;
-        for e in patch.edges.iter().filter(|e| e.dst_node == n.index) {
-            let m = patch.node(e.src_node)?;
-            let v = match m.body.as_slice() {
-                [c] if c == "const" => 0.0,
-                [c, a] if c == "const" => pd_atom_f32(a)?,
-                _ => return None,
-            };
-            if e.dst_inlet != 0
-                || m.kind != NodeKind::Placeholder
-                || m.name != "msg"
-                || value.is_some_and(|w| w.to_bits() != v.to_bits())
-            {
-                return None;
-            }
-            let mut starts = false;
-            for f in patch.edges.iter().filter(|f| f.dst_node == m.index) {
-                let l = patch.node(f.src_node)?;
-                if l.kind != NodeKind::Object || l.name != "loadbang" || f.dst_inlet != 0 {
-                    return None;
-                }
-                starts = true;
-            }
-            if !starts {
-                return None;
-            }
-            value = Some(v);
-            fed = true;
-        }
-        if !fed {
-            return None;
-        }
-    }
-    value
+    pdlang_control::control::pd_loadfill_of(patch, name)
 }
 
 /// Vanilla control classes that output nothing of a `set` message (none has a `set` or `anything` method: Pd posts
@@ -1774,7 +1739,8 @@ fn writer_of_fill(
             }
             NodeKind::Object if matches!(n.name.as_str(), "s" | "send") => {
                 if matches!(n.args.first(), Some(Arg::Sym(s)) if s == name) {
-                    if fill {
+                    // A run-time queue table's `const` send fills its cells at message time (the queue's `Fill`).
+                    if fill || (ctl && pdlang_control::control::pd_const_sender(patch, n, name)) {
                         continue;
                     }
                     return Some((n.index, format!("`{}` sends a message to it", n.name)));
@@ -4777,7 +4743,7 @@ pub(in crate::lower) fn pd_tabrecv(
     }
     // `table_of` reads the patch's `#X array` / `table` as Pd sizes and fills it, and finds the one `tabwrite~` writer
     // (refusing a second one, and a writer Pd runs before this receiver: `tabw_writer` checks the DSP order).
-    let (data, writer) = table_of_skip(patch, src, &name, &[], sender)?;
+    let (data, writer) = table_of_skip(patch, src, &name, &[], sender.as_slice())?;
     if let Some((w, disc)) = writer {
         if disc != 0.0 {
             return Err(refuse(
@@ -4929,7 +4895,18 @@ pub(in crate::lower) fn pd_tabsend(
             ),
         ));
     }
-    if let Some((n, why)) = writer_of_skip(patch, &name, &[src.index], false) {
+    // In the cells, a `const` send is one more writer at message time (the queue's `Fill`), between the sender's runs.
+    let mut skip = vec![src.index];
+    if cells {
+        skip.extend(
+            patch
+                .nodes
+                .iter()
+                .filter(|n| pdlang_control::control::pd_const_sender(patch, n, &name))
+                .map(|n| n.index),
+        );
+    }
+    if let Some((n, why)) = writer_of_skip(patch, &name, &skip, false) {
         return Err(refuse(
             src,
             &format!(
@@ -4950,7 +4927,7 @@ pub(in crate::lower) fn pd_tabsend(
             ),
         ));
     }
-    let (data, writer) = table_of_skip(patch, src, &name, &[], Some(src.index))?;
+    let (data, writer) = table_of_skip(patch, src, &name, &[], &skip)?;
     if writer.is_some() {
         return Err(refuse(
             src,
@@ -4989,6 +4966,7 @@ fn non_receive_reader(
                     || (ctl_read
                         && n.name == "tabread"
                         && matches!(n.args.as_slice(), [Arg::Sym(s)] if s == name))
+                    || (ctl_read && pdlang_control::control::pd_const_sender(patch, n, name))
                 {
                     continue;
                 }
