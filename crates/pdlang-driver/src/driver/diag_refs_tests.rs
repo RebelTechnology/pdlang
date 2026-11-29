@@ -14,8 +14,9 @@ use std::path::{Path, PathBuf};
 const ALLOWED: &[(&str, &str)] = &[
     // A CPU feature name in the `-mcpu` help (`FPv4-SP-D16`), not a decision id.
     ("crates/pdlang-driver/src/driver/opts.rs", "D16"),
-    // The texts below are in files this check's change did not own; they wait for a later step.
+    // The `--noise-seed` help names the call a user reads the seeds from in hvcc's generated C (docs/CLI.md).
     ("crates/pdlang-driver/src/driver/opts.rs", "cRandom_init"),
+    // The texts below are in a file this check's change did not own; they wait for a later step.
     (
         "crates/pdlang-control/src/control/sim.rs",
         "hv_sendMessageToReceiver",

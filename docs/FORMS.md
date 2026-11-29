@@ -815,8 +815,8 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `file splitname` (`file splitname`): refused: `file` (object 4): is not a supported control target
 - `file isabsolute` (`file isabsolute`): refused: `file` (object 4): is not a supported control target
 - `file normalize` (`file normalize`): refused: `file` (object 4): is not a supported control target
-- `list fromsymbol` (`list fromsymbol`): refused: `list` (object 4): `list fromsymbol`: hvcc's `__list` has no type `fromsymbol` (HvControlList.h hvListType: append prepend split store trim length), so it is not supported
-- `list tosymbol` (`list tosymbol`): refused: `list` (object 4): `list tosymbol`: hvcc's `__list` has no type `tosymbol` (HvControlList.h hvListType: append prepend split store trim length), so it is not supported
+- `list fromsymbol` (`list fromsymbol`): refused: `list` (object 4): `list fromsymbol`: hvcc's `__list` has no type `fromsymbol` (its types: append prepend split store trim length), so it is not supported
+- `list tosymbol` (`list tosymbol`): refused: `list` (object 4): `list tosymbol`: hvcc's `__list` has no type `tosymbol` (its types: append prepend split store trim length), so it is not supported
 - `list store` (`list store 1`): refused: `list` (object 4): `list store` with creation args after the sub-selector: hvcc's libs/pd/list.pd passes only `$1` to `__list` and drops the rest (Pd would use them), so it
 - `scalar define` (`scalar define`): refused: `scalar` (object 4): is not a supported control target
 - `scalar d` (`scalar d`): refused: `scalar` (object 4): is not a supported control target
