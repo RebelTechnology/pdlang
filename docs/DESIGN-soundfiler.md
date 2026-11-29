@@ -578,6 +578,35 @@ refusal, not a read.
 from the root), and the list of step 3b (writers and walks of a host-sized table, `array get` with a count of -1,
 `tabosc4~` / `tabplay~` over it, a host read inside an abstraction, the render ABI's `-resize`, gate rows).
 
+**Step 5 result** (one receive reached by several load-time reads). A `;` message box that names one `[r]` more than
+once (`[; ra m16.wav; rb s16.wav; ra s16.wav(`, the same table read with `-resize` again through one chain) builds
+in libpd and pdlang mode; hvcc mode is unchanged. The run-time queue generates its program twice (`build_queue.rs`
+`bq_passes`): a flat pass, and a shared pass where each (node, inlet, message) send is generated once as a proc and
+called from every place that sends it. The second read reached a send of the chain under a key the first had
+already generated (the same file sent twice always does), so the shared pass called that body again: one host load
+where the flat pass made two, refused as `the shared run-time queue dispatch program allocated other cells / targets / delays than the
+flat one`. Now a proc whose body made a host load (`QSim::pd_host_load_q`, which takes the box's next read) is not
+kept under its key (`control/qsim.rs` `send`): the next equal send generates a body of its own, which makes the
+read after it, as the flat pass does; the enclosing sends' procs are not kept either, since their bodies made the
+load too. Each read is then one of the plan's host loads, in the box's order, and each run of the chain sends its
+own load's info list, then its frames.
+
+Unit tests: `control/sfhost_semi_tests.rs` (two reads of table `a` through `[r ra]` with one of `b` between: the
+loads' order and files, and both outlets' values per read; three reads; the same file twice is two loads; a `metro`
+into a `;` box naming `ra` keeps the run-time refusal, naming the `metro`). New rows `psf_semi_two` (the
+`[pd insample]` shape, `tA` played through the signal sub-patch) and `psf_semi_nosig` (a root `[*~ 0.5]` in its
+place). The `psf_*` probes without embedding (setup `.10km/evidence/cycle319-worker2-govate53/psf.sh`, `psf_reread`
+left out), both pd modes alike (`psf_br_{libpd,pdlang}.log` there): `31 rows: 6 audible (6 >= 90 dB), 23 silent on
+both sides, 2 refused, 0 error; traces 27 line-exact, 2 differ`; the two new rows render at inf dB, line-exact
+(`5/5 same`); the old 29 are as step 4 left them. A module without a second host read through one send is
+unchanged: `irdiff_mode.sh` libpd and pdlang over `--sel 'soundfiler|tabread|tabread4|array'` with `--allow-lift`
+(`new-rows=2 differing-new=8 lifted=0 moved=0 differing-outside-new=0`) and hvcc on the default rows
+(`irdiff_sel_{libpd,pdlang}.log`, `irdiff_hvcc.log`); `ci/gate.sh fmpd-gate` and `plibpd-gate` pass, 0 moved.
+
+Still refused, by name: a read into such a receive that a run-time source may send (`SF_HOST_RUNTIME_REFUSAL`,
+naming the source), an unfed receive's `soundfiler` (class `soundfiler` is not lowered: no read reaches it), and the
+list of step 4.
+
 **Step 3: breadth (about 120).** I04L, I06L (two tables), I07L (a send-fed name) on both routes; the other readers
 over a length word (`tabread~`, `tabosc4~`, `tabplay~`, control `tabread`, `array size`); multi-table reads (B7,
 B8); `pdlang_host_error` once `3350024b` has landed; the OWL wrapper's code as a patch in the evidence for the
