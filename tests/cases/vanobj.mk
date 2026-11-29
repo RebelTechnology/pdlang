@@ -1191,7 +1191,7 @@ p207e_sendall-libpd p207e_sendall-pdlang: golden/libpd/p207e_sendall.out
 
 p207f_semiinsert-libpd p207f_semiinsert-pdlang: golden/libpd/p207f_semiinsert.out
 	exact $@ $^
-	trace-trim $@ $^
+	trace $@ $^
 
 p207g_valsize-libpd p207g_valsize-pdlang: golden/libpd/p207g_valsize.out
 	exact $@ $^

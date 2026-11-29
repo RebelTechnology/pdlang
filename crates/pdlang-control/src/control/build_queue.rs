@@ -979,6 +979,10 @@ fn bq_buses(g: &BqGraph) -> Result<(BqBuses, Vec<HostParam>), String> {
     if p.compat.follows_pd() && super::symvals::pd_name_switches(p) {
         senders.extend(bus.keys().cloned());
     }
+    // So may a pd-mode `text sequence -g` line, to the names its text can start a line with, and a `;` target `$k`
+    // (host.rs `RtReach`; none in hvcc mode).
+    let reach = super::host::RtReach::of(p);
+    senders.extend(bus.keys().filter(|k| reach.reaches(k)).cloned());
     Ok((
         BqBuses {
             send_name,
