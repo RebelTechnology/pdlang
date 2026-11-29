@@ -1647,9 +1647,6 @@ fn resolve_slop(
     ))
 }
 
-/// The pd-mode table readers: `tabread~`, `tabread4~`, `tabosc4~` and `tabplay~` (`resolve_edge`'s arms; libpd /
-/// pdlang mode only).
-
 /// Cycle 164 (w1-hvtabread, D7 step 3): hvcc's `tabread~` / `tabread4~` (libs/pd/tabread~.pd, tabread4~.pd; quotes
 /// in 35ea9b65:harness/evidence/hvtabread-cycle164/RESULTS.md) over a table nothing writes, `n` = its hvcc length (the
 /// loadbang `table $1 size` query, `hTable_getSize` = the length under HV_SIMD_NONE):
@@ -1748,6 +1745,8 @@ fn resolve_hv_tabread(
     ))
 }
 
+/// The pd-mode table readers: `tabread~`, `tabread4~`, `tabosc4~` and `tabplay~` (`resolve_edge`'s arms; libpd /
+/// pdlang mode only).
 fn resolve_table(
     patch: &Patch,
     src: &pdparse::Node,
