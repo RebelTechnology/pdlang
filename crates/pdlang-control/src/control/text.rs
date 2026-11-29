@@ -97,7 +97,7 @@
 //! moves `text sequence` to the end (a constant request or line that can be past the end is refused).
 
 use super::super::{
-    cerr, x86_cvtt, Arg, BinOp, Node, NodeKind, Patch, QAtom, QCond, QSim, QStmt, QE, QV,
+    cerr, x86_cvtt, Arg, BinOp, HashSet, Node, NodeKind, Patch, QAtom, QCond, QSim, QStmt, QE, QV,
 };
 
 #[cfg(test)]
@@ -830,6 +830,37 @@ pub(crate) fn text_written(patch: &Patch, name: &str) -> bool {
             })
         })
     })
+}
+
+/// The names the `text sequence -g` boxes of `patch` may send a line to (`text_sequence_doit`: the line's first
+/// symbol after its leading numbers, a wait; a `,` keeps the target to the next `;`): the first symbol of each `;`
+/// line of each such box's text. `None` (any name) when a sequenced text is written or named at run time, or its
+/// text is not found or does not read.
+pub(crate) fn seq_g_targets(patch: &Patch) -> Option<HashSet<String>> {
+    let mut out = HashSet::new();
+    for n in patch.nodes.iter().filter(|n| is_pd_text_box(n)) {
+        let Ok(TextBox::Sequence { name, cfg }) = text_box(n) else {
+            continue;
+        };
+        if !cfg.global {
+            continue;
+        }
+        if text_rt_name_inlet(patch, n).is_some() || text_written(patch, &name) {
+            return None;
+        }
+        let mut first = true;
+        for a in text_named_raw(patch, &name).ok()? {
+            match a {
+                Raw::Semi => first = true,
+                Raw::A(TxAtom::S(s)) if first => {
+                    out.insert(s);
+                    first = false;
+                }
+                _ => {}
+            }
+        }
+    }
+    Some(out)
 }
 
 /// Does outlet `so` of `s` send only bangs and floats (never a `clear`, `set` or `addline`)? A `trigger` outlet
