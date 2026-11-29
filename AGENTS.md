@@ -164,8 +164,8 @@ Tests, probes and evidence:
   declares the tests in `crates/pdlang-codegen/src/lower/delay/`).
 - Gate inputs go under `harness/testdata/<topic>/`, run results in the loop's evidence dir (section 3).
 - A new probe that runs from its own `loadbang`, `metro`, `adc~`, ... or from host bangs and floats into its plain
-  receives goes in the compliance test suite, not `harness/testdata/`: its patch in `tests/patches/` (its host
-  events in `tests/patches/<patch>.events`), its rows in `tests/cases/<family>.mk`, a check below exact with its
+  receives goes in the compliance test suite, not `harness/testdata/`: its patch in `tests/patches/<family>/` (its host
+  events in `tests/patches/<family>/<patch>.events`), its rows in `tests/cases/<family>.mk`, a check below exact with its
   `tests/deviations.tsv` line (`tests/README.md`).
 - A runner under `harness/testdata/` that writes beside itself is not re-run by a later change: call the underlying runner
   with output in scratch.

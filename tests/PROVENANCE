@@ -1,5 +1,5 @@
 # One line per vendored test patch, as externals/PROVENANCE: path in this tree | upstream path | upstream commit | sha256 | licence.
-# Every file is a verbatim copy, renamed with a prefix (tests/README.md: one folder, prefixed names), except the
+# Every file is a verbatim copy, renamed with a prefix (tests/README.md: names unique across the family folders), except the
 # abstractions t_delays.pd / t_delays_long.pd, which keep their names because the sigexpr- patches name them.
 # `make validate` checks each line's sha256. hvcc is https://github.com/Wasted-Audio/hvcc at 6fa166d06370833ccb97e851cf78d7d43532194a.
 tests/patches/ctlexpr/ctlexpr-test-abs.pd | tests/pd/control_expr/test-abs.pd | 6fa166d0 | 2e14f9257d213c03f4a9d362d4647966c83aaadd9c6e0ff0cfdf33aa40c0f5e7 | GPL-3.0 (hvcc LICENSE)
