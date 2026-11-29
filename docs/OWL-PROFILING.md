@@ -877,7 +877,8 @@ figures quoted beside them are the operator's (OWL Genius, pdlang 669738c2, D16)
   (osc~ with a signal frequency and constant, line~, vd~, tabread4~, the pd filters, mtof~, biquad~, snapshot~,
   tabosc4~, vcf~, tabplay~, tabwrite~) plus every other kernel a grep of the lowering finds with a tick counter, a
   tick-position test or a 64-bit conversion (slop~, delread4~, phasor~ with a signal input, env~, threshold~), and
-  delread~, tabread~, samphold~, noise~ as controls. Not covered: `vline~` (this form is refused in every mode:
+  delread~, tabread~, samphold~, noise~ as controls; since section 20 also `plc_vdpin` and `plc_vdlop`, a `vd~` in the
+  pd modes' block loop (a parameter-set gain after it) and in their tick runs (a `lop~` after it): 29. Not covered: `vline~` (this form is refused in every mode:
   docs/FORMS.md), `slop~` in hvcc mode (unsupported).
 - Builds: `pdlang -S -emit-llvm` and `pdlang -S`, both `-O2 --host-receive-all` (an `[r pin]` stays a live input, as
   an OWL parameter does), in six specs: each mode at the default precision and with the device flags `-fmath=host
@@ -963,7 +964,7 @@ end, 3 message decoding at delivery, 4 32-bit counters).
 | line~ ramping | the tick-start flush and snap (`qpdln_flush`, `qpdln_snap`), `at0` tests, the kernel's 7 state loads and 6 stores | tick start (+ aliasing) | `%qpdln_at0 = icmp eq i32 %qpdln_lo, 0`, `%qpdln_v2 = select i1 %qpdln_snap, ..` | 1 |
 | line~ ramping | the tick-end update (`at63`, `qpdln_vb = fadd`, select, the counter `tl2`) | tick end | `%qpdln_upd = and i1 %qpdln_at63, %qpdln_has`, `%qpdln_v3 = select i1 %qpdln_upd, ..` | 2 |
 | line~ ramping | `f += inc`, the output select | sample | `%qpdln_f1 = fadd float %qpdln_f, %qpdln_inc` | keep |
-| vd~ / delread4~ | the tick position `63 - tick` as a float, the per-object tick counter (`and 63`, store) | tick start (a counter) | `%pdvd0_fni = sub i32 63, %pdvd_tick.v`, `%pdvd0_fnf = sitofp ..`, `%pdvd_tick.w = and i32 %pdvd_tick.n, 63`, `store i32 %pdvd_tick.w` | 1: start `fn` at the run's offset, decrement it |
+| vd~ / delread4~ | the tick position `fn` as a float, its counter (`sub 1`, `and 63`; a register, the cell loaded and stored once per call) and `fn - 64` for the ring index, since section 20 (was `63 - tick`, `~tick` and the tick counter) | tick start (a counter) | `%pdvd0_fnf = sitofp i32 %pdvd_fn ..`, `%pdvd_fn.w = and i32 %pdvd_fn.n, 63`, `%pdvd0_m0.neg = add i32 %pdvd_fn, -64` | section 20: `fn` counts down itself; from the run's offset with no mask costs more (LSR) |
 | vd~ / delread4~ | the clamp, index wrap and 4-point read (11 selects) | sample (Pd's sigvd_perform) | `%pdvd0_d1 = select ..`, `%pdvd0_cix = select i1 %pdvd0_cist.not, ..` | keep |
 | vd~, osc~ | no `fptosi .. to i64` in the loop at d2dfc976 (0 in every spec; `pd_osc1_inc`'s i64 conversion is a constant osc~'s init) | - | - | the operator's i64 rows are not reproduced here |
 | tabread4~ | the index clamp (2 compares, 4 selects) on a saturating conversion with no range test since section 19 (`fptoui.sat` read as signed) | sample (Pd's own clamp, tabread4_tilde_perform) | `%tr4_i = tail call i32 @llvm.fptoui.sat.i32.f32(..)`, `%tr4_lo = icmp slt i32 %tr4_i, 1`, `%tr4_frac = select i1 %tr4_lo, float 0.0, ..` | none: no tick or message work found |
@@ -1282,7 +1283,8 @@ compares 12 -> 7.5 a sample (libpd mode's double interpolation: 8), the M4's IT 
 5.5; the state stores go 3 -> 4 (the guard copy). The binary32 loops (pdlang mode, and libpd mode under the device
 flags) are now unrolled twice (they were not), so their loop control counts half a sample; libpd mode's default loop
 (the double interpolation) is still not unrolled. The 7 selects left: Pd's two delay clamps, the write head's wrap, the guard copy's index, the
-window's one wrap, cause A's two. The tick index (`fn = n - 1 - i` and its counter, 4 instructions) stays per sample.
+window's one wrap, cause A's two. The tick index (`fn = n - 1 - i` and its counter, 4 instructions) stays per sample;
+section 20 takes it to 3.
 
 Host timings (`harness/bench_pd.py`'s columns and timing loop on two `vd~` rows, x86-64, ns per output frame, the
 minimum of 11 interleaved rounds; two runs each of base and branch, alternating, whose pdlang columns agreed to 0.01
@@ -1372,3 +1374,78 @@ ci/container.sh run python3 <dir>/bench_tr4.py --bin <release pdlang> --log <log
 
 The device cycles are the operator's to measure (D16): `plc_tabread4`, MonoLooper and GlitchyMonoLooper are where
 a device figure would show it.
+
+## 20. The pd modes' `vd~` / `delread4~`: the tick index as a down counter (static and host, pdlang `f4d469ad` -> this change)
+
+Pd's `sigvd_perform` adds `fn = n - 1 - i` to each sample's delay, `i` the sample's index in its block. pdlang kept
+the index `t` in a state cell, which `-O2` already holds in a register across the loop (one load before it, one store
+after): per sample the step `(t + 1) & 63`, the kernel's `63 - t` for `fn` and a `~t` for the ring index `w - m`
+(section 18's 4 instructions). Off a cut tick the loop now keeps `fn` itself (`lower/abi.rs` `emit_block_loop`,
+`vd_slot`): `63 - t` of the cell at the call's first sample, stepped `(fn - 1) & 63`, written back as `63 - fn` at the
+call's end; the kernel takes it as it is (`rt.rs` `PdTick::Down`; in a `block~ N` canvas below one tick, `fn & (N -
+1)`). Per sample that leaves the step (a sub and the mask) and `fn - 64` in the ring index (the reader-first
+`zerodel`): 3 instructions. The cell's meaning in the state (docs/STATE-ABI.md) is unchanged. A cut tick (a patch
+with a block unit) reads and advances the cell per sample as before (`PdTick::Index`).
+
+Tried and measured on the census, not kept (`.10km/evidence/cycle318-worker3-71jimm7e/census/rejected/`):
+- `fn` from the run's start: in the block loop the header's `63 - blk.low`, in the pd filters' tick runs the cell
+  loaded in the run's header, then the run's samples count down by the loop counter with no mask (a run never crosses
+  a tick). LLVM's loop strength reduction sees through that counter and rewrites the ring index around it into two
+  more loop invariants, which spill on the M4: `plc_vdpin` pdlang 80/84 -> 78/86, `plc_vdlop` 81/87 -> 80/84. A
+  loop-carried `fn` in a slot stepped by 1 gives the same IR (SCEV reads it as the same recurrence); a `freeze`
+  around it is folded away. The mask (`and 63`) is what keeps the counter opaque, as it kept the old cell.
+- Tick runs made for `vd~` alone in a loop with none (no control plan, no pd filter): the inner loop's trip count is
+  no longer the call's, so the loop loses its 2x unrolling: `plc_vd` pdlang 71/78 -> 76/83.
+- `fn` over the whole call as `(63 - t0 - i) & 63`: InstCombine turns it back into `((t0 + i) & 63) ^ 63`, no fewer
+  instructions, asm 78 -> 80.
+
+The output is unchanged, bit for bit: `lower/delay/pdvdrun_tests.rs` compares the JIT with the port of Pd's block
+code (`pdvdguard_tests::pd_ref_n`) with a host message into the delay time at samples 1, 31, 63 and 64 of a tick
+(pdlang mode's block loop splits at each; libpd mode delivers at the tick's start), the reader first and the writer
+first, 1 ms and 10 ms lines swept through both clamps and across many ticks, on the root canvas and in `block~ 32` and
+`block~ 16` canvases, at host blocks of 64, 37 and 1 samples; a mutant that restarts `fn` at each block-loop run
+fails 3 of its 4 tests and no earlier one. Every earlier `vd~` test passes. `bash ci/gate.sh plibpd-gate`: 0 rows
+moved in both pd modes; `fmpd-gate`: 0 moved in both; `vanobj-pd`, `blockunit-pd`, `pdref-gate` and `tests` pass.
+hvcc mode's IR is identical on the irdiff's default rows (`differing=0`); libpd and pdlang mode differ on the same 33
+rows (131 comparisons each), every one holding a `vd~` or `delread4~` (29 in the row's file, the 4 FascinationMachine
+patches through an abstraction: `harness/irdiff_mode.sh --tag --sel 'vd~|delread4~'`).
+
+The per-sample loop census, before -> after (`harness/loop_census.py`, section 14.1; IR / asm instructions per
+sample; the device-flag specs, `-fmath=host -fprecision=single`, in brackets). `plc_vdpin` and `plc_vdlop` are new
+probes (`gen_probes.py`): a `vd~` in the pd modes' block loop (a parameter-set `*~` after it) and in their tick runs
+(a `lop~ 500` after it, no control).
+
+| Probe | CPU | hvcc | libpd (+ device flags) | pdlang (+ device flags) |
+|---|---|---|---|---|
+| `plc_vd`, `plc_delread4` | M4 | 43/51.5 -> the same | 82/124 -> 81/123 (71/78 -> 70/77) | 71/78 -> 70/77 (71/78 -> 70/77) |
+| `plc_vd`, `plc_delread4` | M7 | 43/45.5 -> the same | 82/79 -> 81/78 (71/79 -> 70/75) | 71/79 -> 70/75 (71/79 -> 70/75) |
+| `plc_vdpin` | M4 | 64/75 -> the same | 85/127 -> 84/127 (80/84 -> 79/83) | 80/84 -> 79/83 (80/84 -> 79/83) |
+| `plc_vdpin` | M7 | 64/72 -> the same | 85/83 -> 84/82 (80/78 -> 79/77) | 80/78 -> 79/78 (80/78 -> 79/78) |
+| `plc_vdlop` | M4 | 46.5/54 -> the same | 86/127 -> 85/127 (81/87 -> 80/84) | 81/87 -> 80/84 (81/87 -> 80/84) |
+| `plc_vdlop` | M7 | 46.5/47.5 -> the same | 86/89 -> 85/90 (81/92 -> 80/84) | 81/92 -> 80/84 (81/92 -> 80/84) |
+
+No other probe of the 29 moved, in any spec, on either CPU. The one rise is libpd mode's default `plc_vdlop` asm on
+the M7 (89 -> 90; the double interpolation's loop, register allocation).
+
+```sh
+ci/container.sh run python3 harness/loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --jobs 8 --mcpu cortex-m4
+python3 harness/loop_census.py --summary $SCRATCH_DIR/lc     # and the same with --mcpu cortex-m7
+```
+
+Host timings with section 18's rows and wrapper (`harness/bench_pd.py`'s columns and timing loop, x86-64, ns per
+output frame, the minimum of 11 interleaved rounds; three runs each of base and branch, alternating, whose pd-mode
+columns agreed to 0.01 ns; vanilla libpd's column is the range over the six runs). `.text` is the thumbv7em object's.
+
+| Row | hvcc mode | libpd mode | pdlang mode | libpd (vanilla) | `.text` libpd / pdlang mode |
+|---|---|---|---|---|---|
+| `pvdg_one` | 6.23 -> 6.23 | 9.15 -> 8.92 | 8.18 -> 8.04 .. 8.05 | 11.82 .. 11.90 | 1446 -> 1446 / 1574 -> 1574 |
+| `pvdg_three` | 13.23 .. 13.25 -> 13.23 | 19.69 .. 19.70 -> 19.51 | 17.43 .. 17.44 -> 17.36 .. 17.37 | 22.66 .. 22.74 | 2090 -> 2114 / 1982 -> 1982 |
+
+```sh
+# the rows and the wrapper: the loop's .10km/evidence/cycle316-worker3-f2bps2df/bench/ (bench_vd.py sets bench_pd.PATCHES);
+# this run's copy and logs: .10km/evidence/cycle318-worker3-71jimm7e/bench/ (run.sh)
+ci/container.sh run python3 <dir>/bench_vd.py --bin <release pdlang> --log <log> --json <json>
+```
+
+The device cycles are the operator's to measure (D16): `plc_vd`, `plc_delread4`, `plc_vdpin` and the library rows
+with `vd~` (section 18's list) are where a device figure would show it.

@@ -670,10 +670,19 @@ are at `a - 4` and `a - 5`, still inside the guard, chosen per sample by one com
 sample there is `x[t + 63]`, which a per-sample body has not computed, so that order reads the in-time sample (the known
 deviation of `pdvdband_cycle132_tests` `writer_first_band_differs_only_at_tick_zero`).
 
+**The tick index.** `fn` needs the sample's index `t` in Pd's 64-sample tick, kept across calls in one state cell
+(`pdvd_tick`). Off a cut tick the sample loop holds `fn = 63 - t` itself in a register: `63 - t` of the cell at the
+call's first sample, stepped `(fn - 1) & 63` after each sample, written back as `63 - fn` at the call's end; the read
+takes it as it is (`PdTick::Down`; in a `block~ N` canvas below one tick, `fn & (N - 1)`, as `N` divides 64). The mask
+keeps the counter exact across ticks, host calls and runs of any length, and opaque to LLVM's loop strength
+reduction. A cut tick reads and advances the cell per sample (`PdTick::Index`, its early segments the loop counter).
+
 **Cut ticks.** A `vd~` that a cut tick's segment before the last evaluates (`PdVdInst::ahead`) reads before the tick's
 writes, from the tick start's head plus the sample's place in the tick; the same index range and the same guard hold.
 
 **Checked.** `lower/delay/pdvdguard_tests.rs`: rings of 82, 114 and 210 samples, delays swept through both clamps and
 the band, both orders, a `vd~` in its own writer's chain, a `block~ 32` canvas and a cut tick, through the ctx ABI at
 host blocks of 64, 512 and 37 samples, each bit for bit against a port of Pd's `sigdelwrite_perform` +
-`sigvd_perform` at the canvas's block length.
+`sigvd_perform` at the canvas's block length. `lower/delay/pdvdrun_tests.rs`: the same reference with a host message
+into the delay time at samples 1, 31, 63 and 64 of a tick (pdlang mode's block loop splits there), both orders, 1 ms
+and 10 ms lines, the root canvas and `block~ 32` / `block~ 16` canvases, host blocks of 64, 37 and 1 samples.
