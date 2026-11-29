@@ -139,7 +139,8 @@ leg must not lose what the leg checked. Besides `bash ci/gate.sh tests` (every r
   `$BUILD/cov/target/release/pdlang`, and writes the suite's per-line export `$BUILD/cov/pdlang.lcov`). Run the
   base's leg with that binary in a detached worktree of the base (the leg's own runner and rows, each pdlang process
   with `LLVM_PROFILE_FILE=<dir>/%p.profraw`), merge the profiles and export them with
-  `llvm-cov export -format=lcov` and the Makefile's `-ignore-filename-regex`. Then
+  `llvm-cov export -format=lcov` and the Makefile's `-ignore-filename-regex` (for a plibpd leg,
+  `tests/tools/legcov.sh ROWS OUT BIN` does all three: `tests/README.md`). Then
   `python3 tests/tools/coverage.py covdiff <leg>.lcov <suite>.lcov --only '^crates/pdlang-(front|control|codegen)/'`
   lists the lines the leg covers and the suite does not. The step is safe when there are none, or each listed line
   is either covered by a row the change adds or one only a driver path the suite does not take reaches (the suite

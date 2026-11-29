@@ -73,5 +73,11 @@ change. The check that the rows lose nothing of the leg's code coverage:
     python3 tests/tools/coverage.py covdiff <leg>.lcov <suite>.lcov --only '^crates/pdlang-(front|control|codegen)/'
 
 lists every line the leg's run covers and the suite's does not (exit 1 when there is one); `<leg>.lcov` comes from the
-base's leg run with the instrumented pdlang above. The whole method, with what a listed line needs: `docs/JUDGING.md`
+base's leg run with the instrumented pdlang above. For a plibpd leg (`harness/plibpd.py`, e.g. `vanobj-pd`)
+
+    ci/container.sh run sh tests/tools/legcov.sh ROWS OUT BIN
+
+makes it: plibpd in both pd modes on the rows file ROWS (the leg's `<row>/<row>.pd` paths, from a detached worktree of
+the base under the scratch dir) with BIN, that instrumented pdlang, every process writing a profile, merged and
+exported to `OUT/leg.lcov` with the Makefile's `-ignore-filename-regex`. The whole method, with what a listed line needs: `docs/JUDGING.md`
 section 9. `python3 tests/tools/coverage.py --self-test` tests covdiff (the `tests` leg runs it).
