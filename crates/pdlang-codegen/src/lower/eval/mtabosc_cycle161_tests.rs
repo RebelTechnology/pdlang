@@ -323,15 +323,16 @@ fn each_unbuilt_shape_keeps_its_refusal() {
             ),
             mode,
         );
+        // `tabreceive~` copies the written table's cells each tick (tabsig/tabrecv_ctl_tests.rs).
+        lowers(
+            &written(
+                "#X obj 0 0 tabreceive~ tt;\n#X obj 0 0 dac~;\n",
+                "#X connect 8 0 9 0;\n",
+            ),
+            mode,
+        );
     }
     let cases: Vec<(String, String)> = vec![
-        (
-            written("#X obj 0 0 tabreceive~ tt;\n#X obj 0 0 dac~;\n", "#X connect 8 0 9 0;\n"),
-            // `tabreceive~` is lowered over a read-only table only: over a table a control `tabwrite` writes at run
-            // time the refusal names `tabreceive~` and the written table.
-            "`tabreceive~` (node 8): `tabreceive~` over table `tt`, which `tabwrite` (node 5) writes at run time"
-                .to_string(),
-        ),
         (
             written(&format!("#X obj 0 0 tabwrite~ tt;\n{sig}"), "#X connect 10 0 8 0;\n"),
             "`tabwrite~` (node 8) may write it (a second writer".to_string(),

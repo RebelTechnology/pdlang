@@ -1176,7 +1176,12 @@ pub(super) fn eval_node<'ctx>(
                 .get(&tabsig::TABRECV_TICK_KEY)
                 .expect("a patch with a tabreceive~ seeds the tick index");
             match feed {
-                TabFeed::Table => tabsig::tabrecv_sample(module, builder, t, tick, *cap),
+                // A table a control object writes at run time is copied from its queue cells, which change only
+                // between ticks (`mtab_buf`); a read-only table from its constant global.
+                TabFeed::Table => {
+                    let buf = tabsig::mtab_buf(builder, qrt, t);
+                    tabsig::tabrecv_sample(module, builder, t, tick, *cap, buf)
+                }
                 // A `tabsend~` that runs first has stored this sample's input by the time the receiver copies it.
                 TabFeed::Direct(input) => {
                     let v = eval_node(

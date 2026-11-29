@@ -2274,17 +2274,19 @@ pub(crate) fn pd_reader_refusal(n: &Node, why: &str) -> String {
 /// Cycle 158: the signal-rate and control classes that read a table by name and are not built over a table written
 /// at run time (the signal readers are part 2 of B88). Cycle 160 (w1-mtabsig): `tabread~` / `tabread4~` are built
 /// (they read the table's queue cells, lower eval/tabsig.rs `mtab_buf`). Cycle 161 (w1-mtabosc): `tabosc4~` /
-/// `tabplay~` too. Cycle 162 (w1-ctltr4): the control `tabread4` (it reads the cells, `QE::Cell4`).
-const PD_MTAB_UNBUILT_READERS: &[&str] = &["tabreceive~", "tabwrite~", "tabsend~", "soundfiler"];
+/// `tabplay~` too. Cycle 162 (w1-ctltr4): the control `tabread4` (it reads the cells, `QE::Cell4`). `tabreceive~`
+/// is built too: it copies the table's current points each tick of its canvas from the cells (lower eval/tabsig.rs
+/// `pd_tabrecv`). What is left are the second writers of a table a control object writes.
+const PD_MTAB_UNBUILT_READERS: &[&str] = &["tabwrite~", "tabsend~", "soundfiler"];
 
 /// Cycle 158 (w1-mtab, B88): every table a control `tabwrite` / `array set` writes at run time in libpd / pdlang mode,
 /// with its contents as Pd holds them after the load (`pd_array_data`: one `#X array` with its `#A` values, the rest
 /// 0; `table NAME [SIZE]` / `array define NAME [SIZE]` zeros, 100 points when SIZE is absent or < 1), or the refusal
 /// of the first shape that is not built, naming it: a `tabwrite` with no table name, a `$` / quoted name, an extra
 /// argument, a connection out of its two inlets or from it; a table of more than
-/// [`PD_MTAB_MAX_LEN`] points; a written table that `tabreceive~` also reads, or a second
-/// writer (`tabwrite~` / `tabsend~` / `soundfiler`) also writes (cycle 160: `tabread~` / `tabread4~` are built; cycle
-/// 161: `tabosc4~` / `tabplay~`; cycle 162: the control `tabread4`), or a message / `send` addresses. (`array set`'s
+/// [`PD_MTAB_MAX_LEN`] points; a written table that a second writer (`tabwrite~` / `tabsend~` / `soundfiler`) also
+/// writes (the signal readers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` / `tabreceive~` and the control
+/// `tabread4` are built), or a message / `send` addresses. (`array set`'s
 /// own shape is `pd_array_spec`'s, checked before the queue is built.)
 pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> {
     let mut out: HashMap<String, Vec<f32>> = HashMap::new();
@@ -2404,8 +2406,7 @@ fn pd_mtab_add(
                     r,
                     &format!(
                         "over table `{}`, which `{}` (node {}) writes at run time (over a table written at run time, \
-                         `tabreceive~` and a second writer `tabwrite~` / `tabsend~` / \
-                         `soundfiler` are not built yet, B88)",
+                         a second writer `tabwrite~` / `tabsend~` / `soundfiler` is not built yet, B88)",
                         name,
                         pd_writer_label(n),
                         n.index

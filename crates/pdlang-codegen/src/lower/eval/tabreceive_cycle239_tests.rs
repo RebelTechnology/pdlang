@@ -281,9 +281,10 @@ fn each_unlowered_shape_is_refused_naming_tabreceive() {
         ),
         (
             "an array set writes it",
+            // Nothing schedules the `array set`, so no queue holds the table's cells (over a queue the receiver reads
+            // them: tabrecv_ctl_tests.rs).
             shape("tt", "#X obj 0 0 array set tt;\n", ""),
-            // The control layer's own text (an `array set` is a run-time table writer it owns).
-            "which `array set` (node 2) writes at run time",
+            "table `tt` is written at run time: `array` writes it (node 2)",
         ),
         (
             "a float into the inlet",
@@ -640,14 +641,14 @@ fn hvcc_mode_keeps_the_signal_sub_patch_refusal_of_a_tabwrite() {
     );
 }
 
-/// The two writer shapes the control layer owns name `tabreceive~` and the table: a control `tabwrite` and an
-/// `array size` resize.
+/// Of the two writer shapes the control layer owns, a control `tabwrite` lowers (the receiver copies the table's queue
+/// cells, tabrecv_ctl_tests.rs) and an `array size` resize is refused, naming `tabreceive~`.
 #[test]
-fn a_table_the_control_layer_writes_or_resizes_is_refused() {
+fn a_table_the_control_layer_writes_lowers_and_one_it_resizes_is_refused() {
     let tw = shape(
         "tt",
-        "#X obj 0 0 loadbang;\n#X obj 0 0 tabwrite tt;\n",
-        "#X connect 2 0 3 0;\n",
+        "#X obj 0 0 loadbang;\n#X msg 0 0 0.5;\n#X obj 0 0 tabwrite tt;\n",
+        "#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
     );
     let rs = shape(
         "tt",
@@ -655,11 +656,11 @@ fn a_table_the_control_layer_writes_or_resizes_is_refused() {
         "#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
     );
     for mode in MODES {
-        let e = refusal(&tw, mode);
-        assert!(
-            e.contains("`tabreceive~`") && e.contains("`tt`") && e.contains("writes"),
-            "{mode:?}: {e}"
-        );
+        let ctx = Context::create();
+        let r = build_ctx_module_from_graph_seeded(&ctx, "t", &pp(&tw, mode), None).err();
+        if let Some(e) = r {
+            panic!("{mode:?}: refused: {e}");
+        }
         let e = refusal(&rs, mode);
         assert!(
             e.contains("`tabreceive~`") && e.contains("resized at run time"),

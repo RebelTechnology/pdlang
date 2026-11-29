@@ -39,21 +39,30 @@ fn the_class_check_lets_it_through_in_the_pd_modes() {
     }
 }
 
-/// A control `tabwrite` writes the table at run time: the refusal names `tabreceive~`, the table and the writer.
+/// A control `tabwrite` writes the table at run time: the control layer passes the `tabreceive~` (it copies the table's
+/// cells each tick, lower eval/tabsig.rs `pd_tabrecv`) and lists the table among the written ones; a second writer
+/// `tabwrite~` beside it is refused, naming it, the table and the control writer.
 #[test]
-fn a_table_a_control_tabwrite_writes_is_refused_naming_tabreceive() {
+fn a_table_a_control_tabwrite_writes_passes_and_a_second_writer_is_refused() {
     let text = patch(
-        "#X obj 0 0 loadbang;\n#X obj 0 0 tabwrite tt;\n",
-        "#X connect 2 0 3 0;\n",
+        "#X obj 0 0 loadbang;\n#X msg 0 0 0.5;\n#X obj 0 0 tabwrite tt;\n",
+        "#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+    );
+    let second = patch(
+        "#X obj 0 0 loadbang;\n#X msg 0 0 0.5;\n#X obj 0 0 tabwrite tt;\n#X obj 0 0 tabwrite~ tt;\n",
+        "#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 0 0 5 0;\n",
     );
     for mode in PD_MODES {
-        let e = build(&pt(&text, mode)).expect_err("refused");
-        assert!(
-            e.contains("`tabreceive~` (node 0)")
-                && e.contains("table `tt`")
-                && e.contains("`tabwrite` (node 3) writes at run time"),
-            "{mode:?}: {e}"
-        );
+        let p = pt(&text, mode);
+        build(&p).unwrap_or_else(|e| panic!("{mode:?}: {e}"));
+        let m = pd_mtab_init(&p).unwrap_or_else(|e| panic!("{mode:?}: {e}"));
+        assert_eq!(m.get("tt").map(|v| v.len()), Some(8), "{mode:?}");
+        // The control writer's check names the second writer.
+        let want = "`tabwrite` over table `tt`: `tabwrite~` (node 5) may write it (a second writer";
+        let e = build(&pt(&second, mode)).expect_err("refused");
+        assert!(e.contains(want), "{mode:?}: {e}");
+        let e = pd_mtab_init(&pt(&second, mode)).expect_err("refused");
+        assert!(e.contains(want), "{mode:?}: {e}");
     }
 }
 
