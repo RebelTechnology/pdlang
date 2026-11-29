@@ -101,7 +101,9 @@ steps are `docs/DESIGN-symbols.md`.
 
 Then `clone` (18), `tabsend~` / `tabreceive~` (18: done over a table that nothing else writes and only `tabreceive~`
 reads, the sender before or after the receiver in Pd's DSP order; a table another object also writes or reads stays
-refused), `vline~`. (`bang~` is lowered in libpd / pdlang mode as Pd's per-tick clock on the run-time queue; beside
+refused). `vline~` is lowered in libpd / pdlang mode on the run-time queue (`docs/DESIGN-vline.md`): Pd's float,
+list, `stop` and right-inlet rules on a segment list of at least 32 segments per box, its perform per sample; it is
+refused in a `switch~` or reblocked canvas, with a signal into it, and in hvcc mode. (`bang~` is lowered in libpd / pdlang mode as Pd's per-tick clock on the run-time queue; beside
 a block unit, in a `block~` / `switch~` canvas or beside a `; pd dsp` message it is refused by name. `vsnapshot~` is
 lowered in libpd / pdlang mode on the run-time queue too: the block each tick publishes, a bang reading it at the
 message's own offset in its tick; it is refused by the same four shapes, in hvcc mode, and for a message that is

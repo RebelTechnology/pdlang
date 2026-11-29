@@ -858,6 +858,7 @@ pub(super) fn binop_mix_refusal(p: &Patch, n: &Node) -> String {
 pub(super) fn q_sig_target(p: &Patch, n: &Node) -> bool {
     q_sig_target_c62(p, n)
         || q_line_target(p, n)
+        || super::vline::q_vline_target(p, n)
         || q_bp_target(p, n)
         || q_phasor_target(p, n)
         || q_lop_target(p, n)

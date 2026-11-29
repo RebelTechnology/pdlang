@@ -1034,6 +1034,99 @@ pub(super) fn emit_block_loop<'ctx>(
                     builder.build_store(xp, x1).unwrap();
                     cache.insert(*node, y);
                 }
+                // A pd-mode `vline~`'s perform, one sample (eval/vline.rs), after this sample's due messages. At a tick's
+                // first sample its time restarts from the tick's logical time, the queue's tick end `A` in ms (Pd's
+                // `clock_gettimesince(x_referencetime)` at the perform, the box made at time 0).
+                if !cl.vlines.is_empty() {
+                    let f64t = ctx.f64_type();
+                    let low = builder
+                        .build_and(now_v, i32t.const_int(63, false), "vl.low")
+                        .unwrap();
+                    let tick = builder
+                        .build_int_compare(IntPredicate::EQ, low, i32t.const_zero(), "vl.tick")
+                        .unwrap();
+                    let units = f64t.const_float(pdlang_control::control::PD_UNITS_PER_MS);
+                    let sr = builder
+                        .build_load(f32t, qwc(builder, q.base, q.lay.sr, "vl.srp"), "vl.sr")
+                        .unwrap()
+                        .into_float_value();
+                    let srd = builder.build_float_ext(sr, f64t, "vl.srd").unwrap();
+                    let msp = builder
+                        .build_float_div(f64t.const_float(1000.0), srd, "vl.msp")
+                        .unwrap();
+                    // libpd mode: `A` is Pd's f64 logical time. pdlang mode: the sample clock's tick end is exact, so
+                    // each box keeps Pd's own sum (`VL_SYS`), grown by `SYSTIMEPERTICK` = `(double)(64.0f / sr) *
+                    // 14112000` (the queue's TPT arithmetic) at the tick start.
+                    let lt_a = if q.lay.sc.is_none() {
+                        let a = super::qt_load(
+                            builder,
+                            qwc(builder, q.base, q.lay.pd + super::QP_A, "vl.ap"),
+                            &q.lay,
+                            "vl.a",
+                        );
+                        Some(
+                            builder
+                                .build_float_div(a.into_float_value(), units, "vl.lt")
+                                .unwrap(),
+                        )
+                    } else {
+                        None
+                    };
+                    let tpt = {
+                        let q64 = builder
+                            .build_float_div(f32t.const_float(64.0), sr, "vl.q64")
+                            .unwrap();
+                        let qd = builder.build_float_ext(q64, f64t, "vl.q64d").unwrap();
+                        builder
+                            .build_float_mul(
+                                qd,
+                                f64t.const_float(pdlang_control::control::PD_UNITS_PER_MS * 1000.0),
+                                "vl.tpt",
+                            )
+                            .unwrap()
+                    };
+                    let sf = super::eval::vline::vline_sample_fn(module);
+                    for (node, w, cap) in cl.vlines.iter() {
+                        let cp = qwc(builder, q.base, *w, "vl.cp");
+                        let lt = match lt_a {
+                            Some(lt) => lt,
+                            None => {
+                                let sp = qwc(
+                                    builder,
+                                    q.base,
+                                    *w + pdlang_control::control::vline::VL_SYS as usize,
+                                    "vl.sysp",
+                                );
+                                let s0 = load_f64(builder, sp, "vl.sys");
+                                let s1 = builder.build_float_add(s0, tpt, "vl.sys1").unwrap();
+                                let s = builder
+                                    .build_select(tick, s1, s0, "vl.sys2")
+                                    .unwrap()
+                                    .into_float_value();
+                                store_f64(builder, sp, s);
+                                builder.build_float_div(s, units, "vl.lt").unwrap()
+                            }
+                        };
+                        let y = builder
+                            .build_call(
+                                sf,
+                                &[
+                                    cp.into(),
+                                    i32t.const_int(*cap as u64, false).into(),
+                                    tick.into(),
+                                    lt.into(),
+                                    msp.into(),
+                                ],
+                                "vl.y",
+                            )
+                            .unwrap()
+                            .try_as_basic_value()
+                            .basic()
+                            .expect("float")
+                            .into_float_value();
+                        cache.insert(*node, y);
+                    }
+                }
                 // A pd-mode `line~` no message reaches outputs Pd's initial 0 (`QueueRt::zero_lines`).
                 for node in &q.zero_lines {
                     cache.insert(*node, f32t.const_float(0.0));
@@ -3104,6 +3197,7 @@ pub(super) fn emit_ctx_process<'ctx>(
                 pd_snap: sc.pd_snap,
             }),
         }),
+        vlines: cl.vlines.clone(),
         queue: cl.queue.as_ref().map(|q| QueueRt {
             base: remap(q.base),
             run: q.run,

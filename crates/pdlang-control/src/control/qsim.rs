@@ -186,6 +186,8 @@ pub(super) struct QSim<'a> {
     /// Cycle 63 (B70): queue-driven `line~` -> its first state cell; `bp~` -> (first coefficient cell, its
     /// q clamped as the loadbang chain's `[max 0.001]`, quotes [B1]).
     pub(super) line_cell: HashMap<usize, u32>,
+    /// A pd-mode queue-driven `vline~` -> (its first cell, its segment cap) ([`super::vline`]).
+    pub(super) vline_cell: HashMap<usize, (u32, u32)>,
     pub(super) bp_cell: HashMap<usize, (u32, f32)>,
     /// Cycle 67 (w1-fm3, Rule C): queue-lowered `snapshot~` -> its armed cell.
     pub(super) snap_cell: HashMap<usize, u32>,
@@ -1640,6 +1642,9 @@ impl<'a> QSim<'a> {
         }
         if is_hv_prim(n) {
             return Err(cerr(n, QUEUE_OBJ_REFUSAL));
+        }
+        if let Some((c, cap)) = self.vline_cell.get(&node).cloned() {
+            return self.send_vline(n, inlet, msg, out, c, cap);
         }
         if self.line_cell.contains_key(&node) {
             return self.send_sig_source(node, n, inlet, msg, out, first_f);
@@ -3308,6 +3313,115 @@ impl<'a> QSim<'a> {
             return self.push(out, QStmt::If(QCond::NonZero(ge), hi, lo));
         }
         unreachable!("send_sig_raw_filter: no biquad~ / vcf~ cell")
+    }
+
+    /// A message into a pd-mode `vline~` (cells from `c`, `cap` segments; `d_ctl.c:310-425`): a float into inlet 1
+    /// or 2 sets the ramp time or the delay (its float inlet); into inlet 0 a float is `vline_tilde_float`, a list
+    /// sets inlets 1 and 2 from its second and third atoms (Pd's `obj_list`, later atoms dropped) and then floats its
+    /// first, `stop` is `vline_tilde_stop`. Anything else makes Pd post an error and is refused.
+    fn send_vline(
+        &mut self,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        c: u32,
+        cap: u32,
+    ) -> Result<(), String> {
+        use super::vline::{VL_IN1, VL_IN2};
+        let refuse = |what: &str| {
+            Err(cerr(
+                n,
+                &format!(
+                    "{} into `vline~` inlet {} is not lowered (Pd posts an error for it)",
+                    what, inlet
+                ),
+            ))
+        };
+        let kind = |a: &QAtom| match a {
+            QAtom::Bang => "a bang",
+            QAtom::Sym(_) | QAtom::Id(_) => "a symbol",
+            QAtom::F(_) => "a float",
+        };
+        // Pd's console posts, which enter a trace as an `error` print: `pd_defaultanything`'s (m_class.c) for a message
+        // the class has no method for, `inlet_wrong`'s (m_obj.c) for a non-float into a float inlet.
+        let post = |sel: &str, inlet_wrong: bool| {
+            let text: Vec<String> = if inlet_wrong {
+                ["inlet:", "expected", "'float'", "but", "got"]
+                    .iter()
+                    .map(|s| s.to_string())
+                    .chain([format!("'{}'", sel)])
+                    .collect()
+            } else {
+                ["vline~:", "no", "method", "for"]
+                    .iter()
+                    .map(|s| s.to_string())
+                    .chain([format!("'{}'", sel)])
+                    .collect()
+            };
+            QStmt::Print {
+                label: "error".to_string(),
+                atoms: text.into_iter().map(QAtom::Sym).collect(),
+            }
+        };
+        if inlet == 1 || inlet == 2 {
+            return match msg {
+                [QAtom::F(v)] => {
+                    let cell = c + if inlet == 1 { VL_IN1 } else { VL_IN2 };
+                    self.push(out, QStmt::Store(cell, v.clone()))
+                }
+                [QAtom::Bang] => self.push(out, post("bang", true)),
+                [QAtom::Sym(s), ..] => self.push(out, post(s, true)),
+                [QAtom::F(_), _, ..] => self.push(out, post("list", true)),
+                [a, ..] => refuse(kind(a)),
+                [] => refuse("an empty message"),
+            };
+        }
+        if inlet != 0 {
+            return Err(cerr(n, &format!("`vline~` has no inlet {}", inlet)));
+        }
+        match msg {
+            [QAtom::Sym(s)] if s == "stop" => self.push(
+                out,
+                QStmt::PdVline {
+                    cell: c,
+                    cap,
+                    f: None,
+                },
+            ),
+            [QAtom::F(f), rest @ ..] => {
+                for (k, a) in rest.iter().take(2).enumerate() {
+                    let cell = c + if k == 0 { VL_IN1 } else { VL_IN2 };
+                    match a {
+                        QAtom::F(v) => self.push(out, QStmt::Store(cell, v.clone()))?,
+                        a => {
+                            return Err(cerr(
+                                n,
+                                &format!(
+                                    "{} at atom {} of a list into `vline~` is not lowered (Pd posts an error for it)",
+                                    kind(a),
+                                    k + 2
+                                ),
+                            ))
+                        }
+                    }
+                }
+                self.push(
+                    out,
+                    QStmt::PdVline {
+                        cell: c,
+                        cap,
+                        f: Some(f.clone()),
+                    },
+                )
+            }
+            [QAtom::Bang] => self.push(out, post("bang", false)),
+            [QAtom::Sym(s), ..] if s != "stop" && s != "float" && s != "list" && s != "symbol" => {
+                self.push(out, post(s, false))
+            }
+            [a, ..] => refuse(kind(a)),
+            [] => refuse("an empty message"),
+        }
     }
 
     /// A message into a queue-driven signal source: `line~`, an `osc~`'s phase inlet, a message-driven `sig~`, a

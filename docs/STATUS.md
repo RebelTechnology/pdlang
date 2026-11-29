@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 320
+Last updated: cycle 321
 
 ## Legend
 
@@ -88,6 +88,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `sig~` | constant to signal | subset | inf | inf |
 | `noise~` | white noise | subset | inf | inf |
 | `line~` | ramp generator | subset | inf | inf |
+| `vline~` | sub-sample ramp generator, a list of delayed segments | subset | pd only | pd only |
 | `lop~` `hip~` | low-pass / high-pass | subset | inf | inf |
 | `bp~` | band-pass (hvcc mode bp~.pd's biquad chain; libpd / pdlang mode Pd's `sigbp`, a float into inlet 0 its scalar, p340) | subset | inf | inf |
 | `rpole~` `rzero~` `rzero_rev~` | raw real filters | full | inf | inf |
@@ -431,6 +432,10 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `bang~` in a `switch~` canvas, a region of hop below one tick, or beside another message to `pd` (`; pd dsp 0`); a connection into it | refused |
 | `vsnapshot~` as Pd's: the previous tick's block at the message's own time; a host bang at its own sample in pdlang mode (`vanobj-pd`) | PASS |
 | `vsnapshot~` in hvcc mode, beside a block unit, in a `block~` / `switch~` canvas, or beside `; pd dsp`; a symbol into it | refused |
+| `vline~` as Pd's: float, list, `stop`, the right inlets, delays at sub-sample times, Pd's insertion rules (`pvl_*` rows) | PASS |
+| `vline~` in `pdlang` mode: deviation `vline-time`, segment starts at the sample clock's message times, >= 148.40 dB | PASS |
+| `vline~` past its segment cap: the new segment dropped, one post (deviation `vline-cap`) | PASS |
+| `vline~` in hvcc mode, in a `block~` / `switch~` canvas, with a signal into it | refused |
 | `print~` as Pd's: `label:` and 8 rows of `%.4g` at the tick end, count by bang or float, Pd's DSP order, a host hook (`vanobj-pd`) | PASS |
 | `print~` in hvcc mode, beside a block unit, in a `block~` / `switch~` canvas, or beside `; pd dsp`; a symbol, a label over 64 bytes or with a `$` | refused |
 | `framp~` frequency outlet over an `rfft~` in pdlang mode (a patch with `framp~` keeps binary64 transforms; a 777 Hz sine, a sweep): inf dB | PASS |
@@ -599,7 +604,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 
 | Metric | Count |
 |---|---|
-| Signal objects whose Parser cell is not `none` | 89 of 90 listed |
+| Signal objects whose Parser cell is not `none` | 90 of 91 listed |
 | Signal objects `inf` on native and wasm | 62 |
 | Signal objects with a `FAIL` cell | 0 |
 | Control objects whose Parser cell is not `none` | 141 of 144 listed |

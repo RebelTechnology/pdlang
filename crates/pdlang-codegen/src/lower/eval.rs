@@ -2320,6 +2320,7 @@ mod pdcpole_cycle124_tests;
 
 /// Cycle 146 (w2-tabsig): the pd-mode `tabread~` / `tabread4~` (its resolve-time table and per-sample kernel).
 pub(super) mod tabsig;
+pub(super) mod vline;
 pub(super) use tabsig::TabSig;
 pub(super) use tabsig::TabW;
 

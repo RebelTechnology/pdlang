@@ -95,6 +95,7 @@ fn loop_body_queues(body: &[QStmt]) -> bool {
         | QStmt::SetInc { .. }
         | QStmt::Print { .. }
         | QStmt::HostSend { .. }
+        | QStmt::PdVline { .. }
         | QStmt::Recur(_) => false,
         QStmt::Sched { .. }
         | QStmt::Clear(_)

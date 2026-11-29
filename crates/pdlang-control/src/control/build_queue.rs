@@ -190,6 +190,11 @@ fn map_stmt(s: &QStmt, f: &dyn Fn(u32) -> QV, def: &dyn Fn(u32) -> u32) -> QStmt
         },
         QStmt::PdLineInv(c) => QStmt::PdLineInv(*c),
         QStmt::PdLineStop(c) => QStmt::PdLineStop(*c),
+        QStmt::PdVline { cell, cap, f: x } => QStmt::PdVline {
+            cell: *cell,
+            cap: *cap,
+            f: x.as_ref().map(|v| map_qv(v, f)),
+        },
         QStmt::Call { proc, args } => QStmt::Call {
             proc: *proc,
             args: vs(args),
@@ -1518,6 +1523,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         pdtimer_units: Vec::new(),
         pdline_cells: Vec::new(),
         line_cell: HashMap::new(),
+        vline_cell: HashMap::new(),
         bp_cell: HashMap::new(),
         snap_cell: HashMap::new(),
         thr_cell: HashMap::new(),
@@ -1694,6 +1700,15 @@ fn bq_sig_cells(
             let w = line_words(patch.compat.follows_pd());
             sim.cells.extend(std::iter::repeat_n(0.0f32, w as usize));
             sim.line_cell.insert(n.index, c);
+            continue;
+        }
+        if crate::control::vline::q_vline_target(p, n) {
+            // vline_tilde_new: all zero but `x_targettime = 1e20`.
+            let c = sim.cells.len() as u32;
+            let cap = crate::control::vline::vline_cap(p, n);
+            sim.cells
+                .extend(crate::control::vline::vline_init_cells(cap));
+            sim.vline_cell.insert(n.index, (c, cap));
             continue;
         }
         if bq_filter_cells(sim, n)? {
@@ -2428,6 +2443,9 @@ fn bq_ext_cells(
     for c in sim.line_cell.values() {
         span(&mut ext, *c, line_words(patch.compat.follows_pd()));
     }
+    for (c, cap) in sim.vline_cell.values() {
+        span(&mut ext, *c, crate::control::vline::vline_words(*cap));
+    }
     for c in sim.bp_cell.values() {
         span(&mut ext, c.0, 3);
     }
@@ -2763,6 +2781,12 @@ fn bq_plan(
         .iter()
         .filter_map(|(n, c)| crate::control::line_block(p, *n).map(|b| (*c, b)))
         .collect();
+    let mut vline_cells: Vec<(usize, u32, u32)> = sim
+        .vline_cell
+        .iter()
+        .map(|(n, (c, cap))| (*n, *c, *cap))
+        .collect();
+    vline_cells.sort_unstable();
     let mut bp_cells: Vec<(usize, u32)> = sim.bp_cell.iter().map(|(n, c)| (*n, c.0)).collect();
     bp_cells.sort_unstable();
     let mut rand_cells = sim.rand_cells.clone();
@@ -2819,6 +2843,7 @@ fn bq_plan(
         rand_cells,
         line_cells,
         line_blocks,
+        vline_cells,
         bp_cells,
         envs,
         snaps,
