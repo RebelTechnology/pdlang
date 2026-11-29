@@ -1086,9 +1086,8 @@ impl<'a> Sim<'a> {
                 Ok(())
             }
             Some("send") if self.tq.is_none() => Err(e(
-                "the `send` message (hvcc's `hv_sendMessageToReceiver` enqueues the stored list \
-                 on the input message queue for a later block, a runtime-timed dispatch) is not \
-                 supported"
+                "the `send` message (hvcc delivers the stored list to the named receive at a later \
+                 block, a run-time-timed dispatch this schedule does not build) is not supported"
                     .to_string(),
             )),
             // Cycle 52, timed path: cList_store_send (HvControlList.c:376-386): element 1 a
@@ -1201,7 +1200,7 @@ impl<'a> Sim<'a> {
                 Err(cerr(
                     n,
                     &format!(
-                        "{}: index {} is outside hv_uint32_t (hvcc's `(hv_uint32_t)` cast is undefined in C)",
+                        "{}: index {} is 2^32 or more (hvcc's conversion of such an index to an unsigned 32-bit integer is undefined)",
                         TABLE_REFUSAL, f
                     ),
                 ))
@@ -1381,7 +1380,7 @@ impl<'a> Sim<'a> {
             match (inlet, msg.first()) {
                 (_, Some(MAtom::Sym(_))) | (_, Some(MAtom::Stop)) => Err(cerr(
                     n,
-                    "a symbol into `f` / `float` (hvcc's `__var` stores its hash, HV_MSG_HASH, and outputs it) is not supported",
+                    "a symbol into `f` / `float` (hvcc stores the symbol's hash and outputs that number) is not supported",
                 )),
                 (0, Some(MAtom::Bang)) => {
                     self.emit(node, 0, &[MAtom::F(v)], cur, ops, depth)?;
@@ -1474,7 +1473,7 @@ impl<'a> Sim<'a> {
             if idx >= msg.len() {
                 return Err(cerr(
                     n,
-                    "a lone `symbol` atom into `sel` / `route` / `swap`: hvcc reads element 1 of a 1-element message (msg_getHash past the end, undefined)",
+                    "a lone `symbol` atom into `sel` / `route` / `swap`: hvcc reads a second atom the message does not have (past its end, undefined)",
                 ));
             }
             if route

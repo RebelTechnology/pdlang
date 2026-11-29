@@ -386,8 +386,7 @@ fn a_vu_between_two_objects() {
 /// hvcc has no `vu`: its refusal text is the class check's, connected or not.
 #[test]
 fn hvcc_mode_keeps_the_refusal_byte_for_byte() {
-    let want = "control: `vu` (node 1): class `vu` is not lowered by pdlang (an unconnected or unreachable box is not \
-dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object \"vu\")";
+    let want = "control: `vu` (node 1): class `vu` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object \"vu\")";
     let connected = patch("vu", &["1"], CompatMode::Hvcc);
     assert_eq!(
         check_lowered_classes_env(&connected, false, false),

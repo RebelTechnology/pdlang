@@ -563,8 +563,7 @@ fn hvcc_mode_keeps_refusing_the_class() {
     let e = refusal(&t, CompatMode::Hvcc);
     assert_eq!(
         e,
-        "control: `print~` (node 1): class `print~` is not lowered by pdlang (an unconnected or unreachable box is not \
-         dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object \"print~\")"
+        "control: `print~` (node 1): class `print~` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object \"print~\")"
     );
     // a message into it: the signal-only object takes none
     let e = refusal(&ph_patch("loadbang"), CompatMode::Hvcc);

@@ -16,19 +16,6 @@ const ALLOWED: &[(&str, &str)] = &[
     ("crates/pdlang-driver/src/driver/opts.rs", "D16"),
     // The `--noise-seed` help names the call a user reads the seeds from in hvcc's generated C (docs/CLI.md).
     ("crates/pdlang-driver/src/driver/opts.rs", "cRandom_init"),
-    // The texts below are in a file this check's change did not own; they wait for a later step.
-    (
-        "crates/pdlang-control/src/control/sim.rs",
-        "hv_sendMessageToReceiver",
-    ),
-    ("crates/pdlang-control/src/control/sim.rs", "hv_uint32_t"),
-    ("crates/pdlang-control/src/control/sim.rs", "HV_MSG_HASH"),
-    ("crates/pdlang-control/src/control/sim.rs", "msg_getHash"),
-    // The match of `sim.rs`'s `send` text above; it changes with that text.
-    (
-        "crates/pdlang-control/src/control/msg.rs",
-        "hv_sendMessageToReceiver",
-    ),
 ];
 
 /// Whole files whose texts wait for a later step (another change owns them).

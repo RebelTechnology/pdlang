@@ -354,8 +354,7 @@ pub(crate) const PRINT_LABEL_REFUSAL: &str =
      from a text buffer sized from the label)";
 
 /// The class marker of the B50 diagnostic.
-pub const B50_NOT_LOWERED: &str = "is not lowered by pdlang (an unconnected or unreachable box is \
-     not dropped silently)";
+pub const B50_NOT_LOWERED: &str = "is not lowered by pdlang";
 
 /// pdlang's signal classes (the `lower::resolve_edge` arms + its sinks).
 pub(super) const LOWERED_SIGNAL: &[&str] = &[

@@ -594,59 +594,59 @@ Class gaps (83): `savestate`, `hdl`, `vdl`, `struct`, `template`, `drawpolygon`,
 
 First refusal per object, pdlang mode (the tsv has every mode):
 
-- `pd`: `pd` (object 4): class `pd` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc knows the class (PdParser.__PD_CLASSES /
+- `pd`: `pd` (object 4): class `pd` is not lowered by pdlang; hvcc knows the class (PdParser.__PD_CLASSES / PdBinopObject), pdlang does not lower it yet
 - `page`: `page` (object 4): an unconnected, unnamed `page` box has no effect without input: dropped [-Werror,-Wdropped-box]
-- `savestate`: `savestate` (object 4): class `savestate` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT:
+- `savestate`: `savestate` (object 4): class `savestate` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "savestate")
 - `hdl`: `hdl` (object 4): is vanilla Pd's old dial (`dial_new`, src/g_radio.c: a radio with `x_compat` set, which sends an (index, 1) list, after an (old index, 0) list when the
 - `vdl`: `vdl` (object 4): is vanilla Pd's old dial (`dial_new`, src/g_radio.c: a radio with `x_compat` set, which sends an (index, 1) list, after an (old index, 0) list when the
 - `vu`: `vu` (object 4): a message `vu` has no method for (Pd posts an error) is not lowered
-- `inlet`: `inlet` (object 4): class `inlet` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc knows the class (PdParser.__PD_CLASSES /
+- `inlet`: `inlet` (object 4): class `inlet` is not lowered by pdlang; hvcc knows the class (PdParser.__PD_CLASSES / PdBinopObject), pdlang does not lower it yet
 - `inlet~`: `inlet~` (object 4): top-level graphs may not contain inlet~ or outlet~ objects (use adc~ and dac~): hvcc rejects it too (ERROR_NO_TOPLEVEL_SIGNAL_LETS)
-- `outlet`: `outlet` (object 4): class `outlet` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc knows the class (PdParser.__PD_CLASSES /
+- `outlet`: `outlet` (object 4): class `outlet` is not lowered by pdlang; hvcc knows the class (PdParser.__PD_CLASSES / PdBinopObject), pdlang does not lower it yet
 - `outlet~`: `outlet~` (object 4): top-level graphs may not contain inlet~ or outlet~ objects (use adc~ and dac~): hvcc rejects it too (ERROR_NO_TOPLEVEL_SIGNAL_LETS)
-- `struct`: `struct` (object 4): class `struct` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
-- `template`: `template` (object 4): class `template` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
-- `drawpolygon`: `drawpolygon` (object 4): class `drawpolygon` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT:
-- `drawcurve`: `drawcurve` (object 4): class `drawcurve` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT:
-- `filledpolygon`: `filledpolygon` (object 4): class `filledpolygon` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too
-- `filledcurve`: `filledcurve` (object 4): class `filledcurve` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT:
-- `plot`: `plot` (object 4): class `plot` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `drawtext`: `drawtext` (object 4): class `drawtext` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
-- `drawsymbol`: `drawsymbol` (object 4): class `drawsymbol` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT:
-- `drawnumber`: `drawnumber` (object 4): class `drawnumber` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT:
-- `pointer`: `pointer` (object 4): class `pointer` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
-- `vpointer`: `vpointer` (object 4): class `vpointer` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
-- `get`: `get` (object 4): class `get` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how
-- `set`: `set` (object 4): class `set` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how
-- `element`: `element` (object 4): class `element` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
-- `getsize`: `getsize` (object 4): class `getsize` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
-- `setsize`: `setsize` (object 4): class `setsize` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
-- `append`: `append` (object 4): class `append` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
-- `clone`: `clone` (object 4): class `clone` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `trace`: `trace` (object 4): class `trace` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
+- `struct`: `struct` (object 4): class `struct` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "struct")
+- `template`: `template` (object 4): class `template` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "template")
+- `drawpolygon`: `drawpolygon` (object 4): class `drawpolygon` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "drawpolygon")
+- `drawcurve`: `drawcurve` (object 4): class `drawcurve` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "drawcurve")
+- `filledpolygon`: `filledpolygon` (object 4): class `filledpolygon` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "filledpolygon")
+- `filledcurve`: `filledcurve` (object 4): class `filledcurve` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "filledcurve")
+- `plot`: `plot` (object 4): class `plot` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "plot")
+- `drawtext`: `drawtext` (object 4): class `drawtext` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "drawtext")
+- `drawsymbol`: `drawsymbol` (object 4): class `drawsymbol` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "drawsymbol")
+- `drawnumber`: `drawnumber` (object 4): class `drawnumber` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "drawnumber")
+- `pointer`: `pointer` (object 4): class `pointer` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "pointer")
+- `vpointer`: `vpointer` (object 4): class `vpointer` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "vpointer")
+- `get`: `get` (object 4): class `get` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "get")
+- `set`: `set` (object 4): class `set` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "set")
+- `element`: `element` (object 4): class `element` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "element")
+- `getsize`: `getsize` (object 4): class `getsize` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "getsize")
+- `setsize`: `setsize` (object 4): class `setsize` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "setsize")
+- `append`: `append` (object 4): class `append` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "append")
+- `clone`: `clone` (object 4): class `clone` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "clone")
+- `trace`: `trace` (object 4): class `trace` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "trace")
 - `makefilename`: `makefilename` (object 4): a run-time input into `makefilename` whose values the queue's interval analysis does not bound to a finite set (a float that may be unbounded, NaN
 - `value`: `value` (object 4): a message other than a symbol into a nameless `value`'s name inlet is not lowered in libpd / pdlang mode
 - `v`: `v` (object 4): a message other than a symbol into a nameless `value`'s name inlet is not lowered in libpd / pdlang mode
 - `array`: `array` (object 4): `array define` with no table name (Pd names it `table<k>`, which no reader can name) is not lowered in libpd / pdlang mode
-- `table`: `table` (object 4): class `table` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently) except as an unconnected box with a name
-- `sysexin`: `sysexin` (object 4): class `sysexin` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
+- `table`: `table` (object 4): class `table` is not lowered by pdlang except as an unconnected box with a name (output-neutral in hvcc)
+- `sysexin`: `sysexin` (object 4): class `sysexin` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "sysexin")
 - `poly`: `poly` (object 4): a message into `poly` other than a float, a list of floats, `stop`, `clear` or `steal <f>` (Pd posts an error and changes nothing) is not lowered in libpd
-- `namecanvas`: `namecanvas` (object 4): class `namecanvas` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT:
-- `cputime`: `cputime` (object 4): class `cputime` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
-- `realtime`: `realtime` (object 4): class `realtime` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
-- `oscparse`: `oscparse` (object 4): class `oscparse` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
-- `oscformat`: `oscformat` (object 4): class `oscformat` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT:
-- `fudiparse`: `fudiparse` (object 4): class `fudiparse` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT:
-- `fudiformat`: `fudiformat` (object 4): class `fudiformat` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT:
-- `netsend`: `netsend` (object 4): class `netsend` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
-- `netreceive`: `netreceive` (object 4): class `netreceive` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT:
-- `file`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
+- `namecanvas`: `namecanvas` (object 4): class `namecanvas` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "namecanvas")
+- `cputime`: `cputime` (object 4): class `cputime` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "cputime")
+- `realtime`: `realtime` (object 4): class `realtime` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "realtime")
+- `oscparse`: `oscparse` (object 4): class `oscparse` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "oscparse")
+- `oscformat`: `oscformat` (object 4): class `oscformat` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "oscformat")
+- `fudiparse`: `fudiparse` (object 4): class `fudiparse` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "fudiparse")
+- `fudiformat`: `fudiformat` (object 4): class `fudiformat` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "fudiformat")
+- `netsend`: `netsend` (object 4): class `netsend` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "netsend")
+- `netreceive`: `netreceive` (object 4): class `netreceive` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "netreceive")
+- `file`: `file` (object 4): class `file` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "file")
 - `text`: `text` (object 4): a message into a `text` box that vanilla Pd has no method for (it posts an error; `text get` takes only a float, its field inlets a float, `text size` a
-- `qlist`: `qlist` (object 4): class `qlist` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `textfile`: `textfile` (object 4): class `textfile` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
-- `savepanel`: `savepanel` (object 4): class `savepanel` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT:
-- `pdcontrol`: `pdcontrol` (object 4): class `pdcontrol` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT:
-- `scalar`: `scalar` (object 4): class `scalar` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
+- `qlist`: `qlist` (object 4): class `qlist` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "qlist")
+- `textfile`: `textfile` (object 4): class `textfile` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "textfile")
+- `savepanel`: `savepanel` (object 4): class `savepanel` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "savepanel")
+- `pdcontrol`: `pdcontrol` (object 4): class `pdcontrol` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "pdcontrol")
+- `scalar`: `scalar` (object 4): class `scalar` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "scalar")
 - `expr`: `expr` (object 4): expr: an empty expression
 - `expr~`: `expr~` (object 4): an empty expression
 - `fexpr~`: `fexpr~` (object 4): an empty expression
@@ -676,20 +676,20 @@ First refusal per object, pdlang mode (the tsv has every mode):
 - `phasor~`: a control edge into a signal object the queue does not drive: `r` (object 0) outlet 0 -> `phasor~` (object 4) inlet 1
 - `noise~`: noise~ (object 4) inlet 0 is connected (from object 0); the "set state" control inlet is out of the signal-graph scope
 - `tabosc4~`: `tabosc4~` (object 4): pdlang lowers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` in libpd and pdlang mode only over a patch table that is read-only or written by one
-- `soundfiler`: `soundfiler` (object 4): class `soundfiler` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT:
+- `soundfiler`: `soundfiler` (object 4): class `soundfiler` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "soundfiler")
 - `readsf~`: unsupported object class 'readsf~': pdlang does not lower it yet
-- `writesf~`: `writesf~` (object 4): class `writesf~` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
-- `block~`: `block~` (object 4): class `block~` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently) except as an unconnected box (output-neutral in hvcc)
+- `writesf~`: `writesf~` (object 4): class `writesf~` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "writesf~")
+- `block~`: `block~` (object 4): class `block~` is not lowered by pdlang except as an unconnected box (output-neutral in hvcc)
 - `samplerate~`: `samplerate~` (object 4): takes a bang only: a float, symbol or list message into it (Pd posts an error) is not lowered
-- `libpd_receive`: `libpd_receive` (object 4): class `libpd_receive` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too
-- `bonk~`: `bonk~` (object 4): class `bonk~` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `fiddle~`: `fiddle~` (object 4): class `fiddle~` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
-- `fiddle`: `fiddle` (object 4): class `fiddle` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
+- `libpd_receive`: `libpd_receive` (object 4): class `libpd_receive` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "libpd_receive")
+- `bonk~`: `bonk~` (object 4): class `bonk~` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "bonk~")
+- `fiddle~`: `fiddle~` (object 4): class `fiddle~` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "fiddle~")
+- `fiddle`: `fiddle` (object 4): class `fiddle` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "fiddle")
 - `loop~`: unsupported object class 'loop~': pdlang does not lower it yet
 - `pd~`: unsupported object class 'pd~': pdlang does not lower it yet
-- `pique`: `pique` (object 4): class `pique` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `sigmund~`: `sigmund~` (object 4): class `sigmund~` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
-- `stdout`: `stdout` (object 4): class `stdout` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
+- `pique`: `pique` (object 4): class `pique` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "pique")
+- `sigmund~`: `sigmund~` (object 4): class `sigmund~` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "sigmund~")
+- `stdout`: `stdout` (object 4): class `stdout` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "stdout")
 - `array define`: `array` (object 4): `array define` with no table name (Pd names it `table<k>`, which no reader can name) is not lowered in libpd / pdlang mode
 - `array d`: `array` (object 4): `array define` with no table name (Pd names it `table<k>`, which no reader can name) is not lowered in libpd / pdlang mode
 - `array size`: `array` (object 4): `array size` with no table name (Pd's box then finds no table) is not lowered in libpd / pdlang mode
@@ -700,28 +700,28 @@ First refusal per object, pdlang mode (the tsv has every mode):
 - `array random`: `array` (object 4): `array random` with no table name (Pd's box then finds no table) is not lowered in libpd / pdlang mode
 - `array max`: `array` (object 4): `array max` with no table name (Pd's box then finds no table) is not lowered in libpd / pdlang mode
 - `array min`: `array` (object 4): `array min` with no table name (Pd's box then finds no table) is not lowered in libpd / pdlang mode
-- `file define`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `file handle`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `file which`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `file patchpath`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `file glob`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `file stat`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `file size`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `file isfile`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `file isdirectory`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `file mkdir`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `file delete`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `file copy`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `file move`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `file cwd`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `file split`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `file join`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `file splitext`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `file splitname`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `file isabsolute`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `file normalize`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `scalar define`: `scalar` (object 4): class `scalar` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
-- `scalar d`: `scalar` (object 4): class `scalar` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
+- `file define`: `file` (object 4): class `file` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "file")
+- `file handle`: `file` (object 4): class `file` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "file")
+- `file which`: `file` (object 4): class `file` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "file")
+- `file patchpath`: `file` (object 4): class `file` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "file")
+- `file glob`: `file` (object 4): class `file` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "file")
+- `file stat`: `file` (object 4): class `file` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "file")
+- `file size`: `file` (object 4): class `file` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "file")
+- `file isfile`: `file` (object 4): class `file` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "file")
+- `file isdirectory`: `file` (object 4): class `file` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "file")
+- `file mkdir`: `file` (object 4): class `file` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "file")
+- `file delete`: `file` (object 4): class `file` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "file")
+- `file copy`: `file` (object 4): class `file` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "file")
+- `file move`: `file` (object 4): class `file` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "file")
+- `file cwd`: `file` (object 4): class `file` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "file")
+- `file split`: `file` (object 4): class `file` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "file")
+- `file join`: `file` (object 4): class `file` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "file")
+- `file splitext`: `file` (object 4): class `file` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "file")
+- `file splitname`: `file` (object 4): class `file` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "file")
+- `file isabsolute`: `file` (object 4): class `file` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "file")
+- `file normalize`: `file` (object 4): class `file` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "file")
+- `scalar define`: `scalar` (object 4): class `scalar` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "scalar")
+- `scalar d`: `scalar` (object 4): class `scalar` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "scalar")
 - `snake~ in`: unsupported object class 'snake~': pdlang does not lower it yet
 - `snake~ out`: unsupported object class 'snake~': pdlang does not lower it yet
 - `text define`: `text` (object 4): a message into a `text` box that vanilla Pd has no method for (it posts an error; `text get` takes only a float, its field inlets a float, `text size` a
@@ -759,11 +759,11 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `getsize` (`getsize`): refused: `getsize` (object 4): is not a supported control target
 - `setsize` (`setsize`): refused: `setsize` (object 4): is not a supported control target
 - `append` (`append`): refused: `append` (object 4): is not a supported control target
-- `clone` (`clone`): refused: `clone` (object 4): class `clone` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
+- `clone` (`clone`): refused: `clone` (object 4): class `clone` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "clone")
 - `trace` (`trace`): refused: `trace` (object 4): is not a supported control target
 - `array` (`array`): refused: `array` (object 4): `array define` with no table name (Pd names it `table<k>`, which no reader can name) is not lowered in libpd / pdlang mode
 - `sysexin` (`sysexin`): refused: `sysexin` (object 4): is not a supported control source (loadbang, msg, t, del, bng)
-- `namecanvas` (`namecanvas p145n`): refused: `namecanvas` (object 4): class `namecanvas` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT:
+- `namecanvas` (`namecanvas p145n`): refused: `namecanvas` (object 4): class `namecanvas` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "namecanvas")
 - `cputime` (`cputime`): refused: `cputime` (object 4): a periodic / runtime-timed control object is outside the static loadbang schedule
 - `realtime` (`realtime`): refused: `realtime` (object 4): a periodic / runtime-timed control object is outside the static loadbang schedule
 - `oscparse` (`oscparse`): refused: `oscparse` (object 4): is not a supported control target
@@ -783,11 +783,11 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `snake~` (`snake~`): refused: unsupported object class 'snake~': pdlang does not lower it yet
 - `soundfiler` (`soundfiler`): refused: `soundfiler` (object 4): `soundfiler` has no method for `bang` (Pd: "no method"; only `read` is built)
 - `readsf~` (`readsf~`): refused: signal edge from `readsf~` (node 4) into the control object `print` (node 5) inlet 0: control that reads a signal is outside the static loadbang schedule
-- `writesf~` (`writesf~`): refused: `writesf~` (object 4): class `writesf~` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
+- `writesf~` (`writesf~`): refused: `writesf~` (object 4): class `writesf~` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "writesf~")
 - `libpd_receive` (`libpd_receive`): refused: `libpd_receive` (object 4): is not a supported control target
 - `bonk~` (`bonk~`): refused: signal edge from `bonk~` (node 4) into the control object `print` (node 5) inlet 0: control that reads a signal is outside the static loadbang schedule
 - `fiddle~` (`fiddle~`): refused: signal edge from `fiddle~` (node 4) into the control object `print` (node 5) inlet 0: control that reads a signal is outside the static loadbang schedule
-- `fiddle` (`fiddle`): refused: `fiddle` (object 4): class `fiddle` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
+- `fiddle` (`fiddle`): refused: `fiddle` (object 4): class `fiddle` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "fiddle")
 - `loop~` (`loop~`): refused: unsupported object class 'loop~': pdlang does not lower it yet
 - `pd~` (`pd~`): refused: signal edge from `pd~` (node 4) into the control object `print` (node 5) inlet 0: control that reads a signal is outside the static loadbang schedule
 - `pique` (`pique`): refused: `pique` (object 4): is not a supported control target
@@ -795,7 +795,7 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `stdout` (`stdout`): refused: `stdout` (object 4): is not a supported control target
 - `array define` (`array define p145a 64`): refused: `array` (object 4): a connection from `array define`'s outlet (a bang outputs a pointer to its table) is not lowered in libpd / pdlang mode
 - `array d` (`array d p145a 64`): refused: `array` (object 4): a connection from `array define`'s outlet (a bang outputs a pointer to its table) is not lowered in libpd / pdlang mode
-- `file define` (`file define`): refused: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
+- `file define` (`file define`): refused: `file` (object 4): class `file` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "file")
 - `file handle` (`file handle`): refused: `file` (object 4): is not a supported control target
 - `file which` (`file which`): refused: `file` (object 4): is not a supported control target
 - `file patchpath` (`file patchpath`): refused: `file` (object 4): is not a supported control target
