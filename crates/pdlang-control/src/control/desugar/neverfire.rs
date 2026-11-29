@@ -34,9 +34,11 @@
 //! only), and its chain gets one warning: [`super::super::warn::NEVER_FIRES`] at its first source, naming the chain's
 //! box count and each `tabwrite~` it holds, or [`super::super::warn::DISPLAY_CHAIN`] at its first refused box, naming
 //! the chain's box count. A chain with no
-//! connection at all (one lone box) is left to [`super::drop_inert_boxes`]. A display chain needs a refused box that
-//! is not an atom box (a live-fed atom box keeps its refusal), and one refused only for an `env~` is dropped only when
-//! the patch without it builds on the static schedule (the run-time queue lowers `env~`). hvcc mode never comes here.
+//! connection at all (one lone box) is left to [`super::drop_inert_boxes`]. A display chain's refused box may be an
+//! atom box a live box feeds (with no send name and every wire out into the chain, what it displays reaches nothing:
+//! `gatom_bang`, src/g_text.c, sends to its outlet and its send name only); an atom box with a send name or a wire to
+//! an observable box is no member and keeps its refusal. A chain refused only for an `env~` is dropped only when the
+//! patch without it builds on the static schedule (the run-time queue lowers `env~`). hvcc mode never comes here.
 
 use super::{cerr, Arg, HashMap, HashSet, Node, NodeKind, Patch, Warning};
 use crate::control::host::{PURE, REACTIVE};
@@ -108,12 +110,6 @@ pub(crate) fn never_fire_sources(patch: &Patch) -> Vec<(usize, String)> {
         })
         .filter_map(|n| source_reason(n).map(|why| (n.index, why)))
         .collect()
-}
-
-/// Is `n` an atom box (`#X floatatom` / `symbolatom` / `listbox`)?
-fn is_atom_box(n: &Node) -> bool {
-    n.kind == NodeKind::Placeholder
-        && matches!(n.name.as_str(), "floatatom" | "symbolatom" | "listbox")
 }
 
 /// Is `n` a comment (a `#X text` placeholder: what a dropped box becomes)?
@@ -419,13 +415,11 @@ fn drop_display_chains(mut p: Patch) -> Patch {
     }
     let mut drop: HashSet<usize> = HashSet::new();
     for c in droppable(&p, &disp, None) {
-        // An atom box a live box feeds keeps its refusal (its in-patch behaviour is not lowered): the chain needs a
-        // refused box of another kind.
-        let Some(n) = c
-            .iter()
-            .filter_map(|&i| p.node(i))
-            .find(|n| refused(&p, n) && !is_atom_box(n))
-        else {
+        // An atom box counts like any other refused box: a member of the set has no send name and every wire out of it
+        // goes to another member, so what it displays reaches nothing (Pd's `gatom_bang`, src/g_text.c, sends to its
+        // outlet and its send name only). An atom box with a send name, or one wired to an observable box, is no member
+        // and keeps its refusal.
+        let Some(n) = c.iter().filter_map(|&i| p.node(i)).find(|n| refused(&p, n)) else {
             continue;
         };
         // An `env~` is refused only on the static schedule: the run-time queue lowers it (`check_lowered_classes_env`'s

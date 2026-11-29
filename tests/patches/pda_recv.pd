@@ -1,0 +1,15 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 loadbang;
+#X msg 20 60 symbol ionian;
+#X obj 20 90 s shown;
+#X symbolatom 20 130 7 0 0 0 - shown - 0;
+#X obj 150 60 print L;
+#X obj 300 20 osc~ 220;
+#X obj 300 60 *~ 0.1;
+#X obj 300 100 dac~;
+#X connect 0 0 1 0;
+#X connect 0 0 4 0;
+#X connect 1 0 2 0;
+#X connect 5 0 6 0;
+#X connect 6 0 7 0;
+#X connect 6 0 7 1;

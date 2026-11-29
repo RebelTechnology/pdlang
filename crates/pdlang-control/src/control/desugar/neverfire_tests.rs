@@ -272,27 +272,118 @@ fn an_env_tilde_display_beside_the_queue_stays() {
     }
 }
 
-/// An atom box a live box feeds, displaying what it gets, keeps its refusal: `[loadbang] -> [5( -> listbox`, and
-/// through `makefilename` too.
+/// The `display-chain` warning at `class` (node `at`) for a chain of `len` boxes.
+fn display_warning(class: &str, at: usize, len: usize) -> (&'static str, Option<usize>, String) {
+    let words = if len == 1 {
+        "the box is".to_string()
+    } else {
+        format!("the chain of {} boxes is", len)
+    };
+    (
+        warn::DISPLAY_CHAIN,
+        Some(at),
+        format!(
+            "control: `{}` (node {}): pdlang does not lower this box and its output reaches only display boxes \
+             (nothing audible, sent, written or printed): {} dropped",
+            class, at, words
+        ),
+    )
+}
+
+/// An atom box with no send name a live box feeds, its outlet unconnected, only displays what it gets: a display
+/// chain, dropped at the atom box with the boxes that feed only it. `[loadbang] -> [5( -> listbox`; through
+/// `makefilename` into a `symbolatom`; `[loadbang] -> [symbol ionian( -> symbolatom`; and a `metro`-driven counter whose
+/// `select` picks one of three `[symbol ...(` boxes into a `symbolatom` (the queue's patch), its `mod 3` printed.
 #[test]
-fn a_live_fed_atom_box_keeps_its_refusal() {
-    for (boxes, edges, at) in [
+fn a_live_fed_display_atom_box_is_a_display_chain() {
+    let counter = "#X obj 20 110 loadbang;\n#X obj 20 140 metro 100;\n#X obj 20 170 f;\n#X obj 60 170 + 1;\n\
+                   #X obj 20 200 mod 3;\n#X obj 20 230 select 0 1 2;\n#X msg 20 260 symbol ionian;\n\
+                   #X msg 120 260 symbol aeol;\n#X msg 220 260 symbol dorian;\n\
+                   #X symbolatom 20 290 7 0 0 0 - - - 0;\n#X obj 200 230 print n;\n";
+    let counter_edges = "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n#X connect 6 0 5 1;\n\
+                         #X connect 5 0 7 0;\n#X connect 7 0 8 0;\n#X connect 7 0 13 0;\n#X connect 8 0 9 0;\n\
+                         #X connect 8 1 10 0;\n#X connect 8 2 11 0;\n#X connect 9 0 12 0;\n#X connect 10 0 12 0;\n\
+                         #X connect 11 0 12 0;\n";
+    for (boxes, edges, class, at, dropped) in [
         (
             "#X obj 20 110 loadbang;\n#X msg 20 140 5;\n#X listbox 20 170 20 0 0 0 - - - 0;\n",
             "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n",
+            "listbox",
             5,
+            vec![4, 5],
         ),
         (
             "#X obj 20 110 loadbang;\n#X msg 20 140 5;\n#X obj 20 170 makefilename %02x;\n\
              #X symbolatom 20 200 10 0 0 0 - - - 0;\n",
             "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n",
+            "symbolatom",
             6,
+            vec![4, 5, 6],
+        ),
+        (
+            "#X obj 20 110 loadbang;\n#X msg 20 140 symbol ionian;\n#X symbolatom 20 170 7 0 0 0 - - - 0;\n",
+            "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n",
+            "symbolatom",
+            5,
+            vec![4, 5],
+        ),
+        (counter, counter_edges, "symbolatom", 12, vec![8, 9, 10, 11, 12]),
+    ] {
+        for mode in PD_MODES {
+            let (d, w) = desugar(boxes, edges, mode);
+            assert_eq!(
+                chain_warnings(&w),
+                vec![display_warning(class, at, dropped.len())],
+                "{:?}",
+                mode
+            );
+            assert!(
+                dropped.iter().all(|&i| is_comment(&d, i) && unwired(&d, i)),
+                "{:?}",
+                mode
+            );
+            assert!(!is_comment(&d, 3), "{:?}", mode);
+            tone_kept(&d);
+            ControlPlan::build(&d).expect("the control plan builds");
+        }
+    }
+    // The counter keeps its `mod 3 -> print n`.
+    for mode in PD_MODES {
+        let (d, _) = desugar(counter, counter_edges, mode);
+        assert!(d.edges.iter().any(|e| (e.src_node, e.dst_node) == (7, 13)));
+    }
+}
+
+/// An atom box a live box feeds whose output is observable keeps its refusal: one with a send name, one wired to a
+/// `print`.
+#[test]
+fn a_live_fed_atom_box_that_sends_keeps_its_refusal() {
+    for (boxes, edges, class, at) in [
+        (
+            "#X obj 20 110 loadbang;\n#X msg 20 140 symbol ionian;\n#X symbolatom 20 170 7 0 0 0 - - out 0;\n\
+             #X obj 20 200 r out;\n#X obj 20 230 print S;\n",
+            "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 6 0 7 0;\n",
+            "symbolatom",
+            5,
+        ),
+        (
+            "#X obj 20 110 loadbang;\n#X msg 20 140 5;\n#X listbox 20 170 20 0 0 0 - - - 0;\n\
+             #X obj 20 200 print L;\n",
+            "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n",
+            "listbox",
+            5,
         ),
     ] {
         for mode in PD_MODES {
             let (d, w) = desugar(boxes, edges, mode);
             assert!(chain_warnings(&w).is_empty(), "{:?}: {:?}", mode, w);
-            assert!(!is_comment(&d, at), "{:?}", mode);
+            assert!(!is_comment(&d, at) && !is_comment(&d, 4), "{:?}", mode);
+            assert!(
+                d.node(at).is_some_and(|n| n.name == class),
+                "{:?}: {:?}",
+                mode,
+                d.node(at)
+            );
         }
     }
 }

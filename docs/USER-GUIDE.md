@@ -715,7 +715,8 @@ the chain's first box and how many boxes it drops. `never-fires`: a chain that n
 file dialog, started by a slider, toggle, bang or number box with no receive name, no init value and nothing wired into it, a
 message box nothing is wired into, an `openpanel` or a `key` (the `pd color` sub-patch of Pd's own `output~` is one). A box
 that also gets a message from elsewhere stays. `display-chain`: a box such as `env~` whose output only reaches number, list or
-message boxes and the arithmetic between them, nothing audible, sent, written or printed. A chain that compiles as it is
+message boxes and the arithmetic between them, nothing audible, sent, written or printed, or a symbol or list box with no
+send name that only displays what a live box sends it. A chain that compiles as it is
 stays, with no warning; both warnings obey `-Wno-<name>` and `-Werror=<name>`.
 
 [CLI.md](CLI.md) has the full list of options and warnings, the exit codes (0 for success, 1 for any error) and what is
