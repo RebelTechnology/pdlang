@@ -71,6 +71,12 @@ pvl_del-pdlang: golden/libpd/pvl_del.out
 	snr $@ $^ 196
 	trace $@ $^
 
+# Messages `vline~` has no method for: a bang into inlet 0 and a `foo` message (Pd posts "no method"), a bang into
+# the float inlet 1 (Pd posts "inlet: expected 'float' but got 'bang'"); the ramp beside them is unchanged.
+pvl_nomethod-libpd pvl_nomethod-pdlang: golden/libpd/pvl_nomethod.out
+	exact $@ $^
+	trace $@ $^
+
 # The segment cap: 42 segments pending at load in a box of 32; the 33rd and later are dropped and pdlang posts once
 # (Pd's list is unbounded). The dropped segments start after the render ends, so the audio is Pd's; the trace has the
 # post.

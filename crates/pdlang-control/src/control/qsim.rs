@@ -3343,14 +3343,38 @@ impl<'a> QSim<'a> {
             QAtom::Sym(_) | QAtom::Id(_) => "a symbol",
             QAtom::F(_) => "a float",
         };
+        // Pd's console posts, which enter a trace as an `error` print: `pd_defaultanything`'s (m_class.c) for a message
+        // the class has no method for, `inlet_wrong`'s (m_obj.c) for a non-float into a float inlet.
+        let post = |sel: &str, inlet_wrong: bool| {
+            let text: Vec<String> = if inlet_wrong {
+                ["inlet:", "expected", "'float'", "but", "got"]
+                    .iter()
+                    .map(|s| s.to_string())
+                    .chain([format!("'{}'", sel)])
+                    .collect()
+            } else {
+                ["vline~:", "no", "method", "for"]
+                    .iter()
+                    .map(|s| s.to_string())
+                    .chain([format!("'{}'", sel)])
+                    .collect()
+            };
+            QStmt::Print {
+                label: "error".to_string(),
+                atoms: text.into_iter().map(QAtom::Sym).collect(),
+            }
+        };
         if inlet == 1 || inlet == 2 {
             return match msg {
                 [QAtom::F(v)] => {
                     let cell = c + if inlet == 1 { VL_IN1 } else { VL_IN2 };
                     self.push(out, QStmt::Store(cell, v.clone()))
                 }
-                [a] => refuse(kind(a)),
-                _ => refuse("a list"),
+                [QAtom::Bang] => self.push(out, post("bang", true)),
+                [QAtom::Sym(s), ..] => self.push(out, post(s, true)),
+                [QAtom::F(_), _, ..] => self.push(out, post("list", true)),
+                [a, ..] => refuse(kind(a)),
+                [] => refuse("an empty message"),
             };
         }
         if inlet != 0 {
@@ -3390,6 +3414,10 @@ impl<'a> QSim<'a> {
                         f: Some(f.clone()),
                     },
                 )
+            }
+            [QAtom::Bang] => self.push(out, post("bang", false)),
+            [QAtom::Sym(s), ..] if s != "stop" && s != "float" && s != "list" && s != "symbol" => {
+                self.push(out, post(s, false))
             }
             [a, ..] => refuse(kind(a)),
             [] => refuse("an empty message"),
