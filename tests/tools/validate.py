@@ -16,7 +16,9 @@ Fails (exit 1) when
 - a tests/patches/<family>/<patch>.receive-all marker has no patch beside it, is not empty, or sits beside a .events
   file;
 - a tests/patches/<family>/<patch>.ext-path marker has no patch beside it, or is not one line naming a folder of the
-  repository by a path relative to its root.
+  repository by a path relative to its root;
+- a tests/patches/<family>/<patch>.sr marker has no patch beside it, or is not one line holding a positive integer;
+- a row names an hvcc golden (golden/hvcc/...) but is not a -hvcc row, or the golden is not its own patch's.
 """
 import hashlib
 import os
@@ -40,6 +42,9 @@ for row, pre, checks in rows:
         errors.append(f"{row}: the name must end in -libpd, -pdlang or -hvcc")
     if len(pre) > 2:
         errors.append(f"{row}: at most one prerequisite, the golden")
+    for g in pre[1:]:
+        if g.startswith("golden/hvcc/") and (not row.endswith("-hvcc") or g != f"golden/hvcc/{row[:-5]}.out"):
+            errors.append(f"{row}: an hvcc golden is golden/hvcc/<patch>.out of a -hvcc row's own patch, not {g}")
     if not checks:
         errors.append(f"{row}: no check")
     for check, args, n in checks:
@@ -181,9 +186,27 @@ for _, name, path in files:
     elif not os.path.isdir(os.path.join(root, lines[0])):
         errors.append(f"{path}: {lines[0]}: no such folder in the repository")
 
+# tests/patches/<family>/<patch>.sr (rules.mk): beside its patch, one line, the sample rate in Hz every render of the
+# patch uses (a positive integer).
+nsr = 0
+for _, name, path in files:
+    if not name.endswith(".sr"):
+        continue
+    stem = path[: -len(".sr")]
+    nsr += 1
+    if not os.path.isfile(stem + ".pd"):
+        errors.append(f"{path}: no patch {os.path.basename(stem)}.pd beside it")
+    lines = open(path).read().split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    if len(lines) != 1 or not lines[0].isdigit() or int(lines[0]) <= 0:
+        errors.append(f"{path}: not one line holding the sample rate in Hz, a positive integer")
+
+nhvcc = len({p for _, pre, _ in rows for p in pre[1:] if p.startswith("golden/hvcc/")})
 for e in errors:
     print("validate:", e)
 nchecks = sum(len(c) for _, _, c in rows)
 print(f"validate: {len(rows)} rows, {nchecks} checks, {len(devs)} deviations, {nprov} vendored patches, "
-      f"{nevents} event files, {nmarkers} receive-all markers, {nextpath} ext-path markers, {len(errors)} errors")
+      f"{nevents} event files, {nmarkers} receive-all markers, {nextpath} ext-path markers, {nsr} rate markers, "
+      f"{nhvcc} hvcc goldens, {len(errors)} errors")
 sys.exit(1 if errors else 0)

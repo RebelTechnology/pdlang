@@ -124,17 +124,36 @@ patch_ext_path = $(if $(wildcard $(TESTS)/patches/*/$*.ext-path),$(strip $(shell
 $(foreach e,$(EXT_PATH_MARKERS),$(eval \
     $(foreach m,libpd pdlang hvcc,$(basename $(notdir $(e)))-$(m).out): $(e)))
 
+# A patch whose checks need a sample rate other than SR (its timing is bound to the rate: p165k_sr's table of 441
+# points is 10 ms at 44.1 kHz) has a marker patches/<family>/<patch>.sr holding one line, the rate in Hz: every render
+# of the patch, its goldens and its rows' outputs alike, runs at that rate (FRAMES frames, as every patch), so the
+# marker is a prerequisite of all of them. patch_sr is the rate a render of the patch uses.
+SR_MARKERS := $(wildcard $(TESTS)/patches/*/*.sr)
+patch_sr = $(if $(wildcard $(TESTS)/patches/*/$*.sr),$(strip $(shell cat $(wildcard $(TESTS)/patches/*/$*.sr))),$(SR))
+$(foreach e,$(SR_MARKERS),$(eval golden/libpd/$(basename $(notdir $(e))).out golden/hvcc/$(basename $(notdir $(e))).out \
+    $(foreach m,libpd pdlang hvcc,$(basename $(notdir $(e)))-$(m).out): $(e)))
+
+# hvcc goldens: a -hvcc row whose prerequisite is golden/hvcc/<patch>.out is judged against mainline hvcc's own C
+# (the hvcc oracle below) instead of the libpd golden. Its patch is then built with --host-receive-all, as every hvcc
+# parity run builds (decision D102); a -hvcc row against the libpd golden keeps the build it had. patch_hvcc_ref is 1
+# for such a patch (empty otherwise). The switch is read from the patch's row file, so the row's output depends on it.
+HVCC_REF := $(patsubst golden/hvcc/%.out,%,$(filter golden/hvcc/%,$(GOLDENS)))
+patch_hvcc_ref = $(if $(filter $*,$(HVCC_REF)),1)
+patch_family = $(notdir $(patsubst %/,%,$(dir $(firstword $(wildcard $(TESTS)/patches/*/$(1).pd)))))
+$(foreach p,$(HVCC_REF),$(eval $(p)-hvcc.out: $(TESTS)/cases/$(call patch_family,$(p)).mk))
+
 # pdlang side: compile in the mode the name ends with, link with the suite's host, render.
 host.o: $(TESTS)/host.c $(TESTS)/input.h $(TESTS)/events.h
 	$(CC) -O2 -Wall -c $< -o $@
 
-render_env = RECEIVE_ALL=$(patch_receive_all) EXT_PATH=$(patch_ext_path)
+render_env = RECEIVE_ALL=$(patch_receive_all) EXT_PATH=$(patch_ext_path) SR=$(patch_sr)
 %-pdlang.out: %.pd $(PDLANG_BIN) host.o
 	@$(render_env) sh $(TESTS)/tools/render.sh pdlang $(patch_pd) $@ $(patch_events)
 %-libpd.out: %.pd $(PDLANG_BIN) host.o
 	@$(render_env) sh $(TESTS)/tools/render.sh libpd $(patch_pd) $@ $(patch_events)
 %-hvcc.out: %.pd $(PDLANG_BIN) host.o
-	@$(render_env) sh $(TESTS)/tools/render.sh hvcc $(patch_pd) $@ $(patch_events)
+	@$(render_env) RECEIVE_ALL=$(patch_receive_all)$(patch_hvcc_ref) sh $(TESTS)/tools/render.sh hvcc $(patch_pd) $@ \
+	    $(patch_events)
 
 # Goldens: vanilla Pd through libpd.
 libpd_render: $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(TESTS)/events.h $(LIBPD)/lib/libpd.a
@@ -145,8 +164,8 @@ libpd_render: $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(TESTS)/events.h 
 # is made and kept only if both renders are byte for byte equal (audio and trace); otherwise neither file is left.
 golden/libpd/%.out: %.pd $(LIBPD)/lib/libpd.a $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(TESTS)/events.h | libpd_render
 	@mkdir -p $(dir $@)
-	@./libpd_render $(patch_pd) $@ $(@:.out=.trace) $(SR) $(FRAMES) $(patch_events)
-	@./libpd_render $(patch_pd) $(@:.out=.out2) $(@:.out=.trace2) $(SR) $(FRAMES) $(patch_events)
+	@./libpd_render $(patch_pd) $@ $(@:.out=.trace) $(patch_sr) $(FRAMES) $(patch_events)
+	@./libpd_render $(patch_pd) $(@:.out=.out2) $(@:.out=.trace2) $(patch_sr) $(FRAMES) $(patch_events)
 	@if ! cmp -s $@ $(@:.out=.out2); then echo "golden: $@: audio differs on a second render"; \
 	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2); exit 1; fi
 	@if ! cmp -s $(@:.out=.trace) $(@:.out=.trace2); then echo "golden: $(@:.out=.trace): trace differs on a second render"; \
@@ -156,7 +175,33 @@ golden/libpd/%.out: %.pd $(LIBPD)/lib/libpd.a $(TESTS)/oracle/libpd_render.c $(T
 # A manual re-check of every existing golden (e.g. after a CI image change): a second render, compared byte for byte
 # (audio and trace). Never a file, so always run.
 golden/libpd/%.verify: golden/libpd/%.out %.pd | libpd_render
-	@./libpd_render $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$(word 2,$^))) $(@:.verify=.out2) $(@:.verify=.trace2) $(SR) $(FRAMES) $(patch_events)
+	@./libpd_render $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$(word 2,$^))) $(@:.verify=.out2) $(@:.verify=.trace2) $(patch_sr) $(FRAMES) $(patch_events)
+	@cmp -s $< $(@:.verify=.out2) || { echo "golden-check: $<: audio differs on a second render"; exit 1; }
+	@cmp -s $(<:.out=.trace) $(@:.verify=.trace2) || { echo "golden-check: $(<:.out=.trace): trace differs on a second render"; exit 1; }
+
+# hvcc goldens: mainline hvcc's own C. tests/oracle/hvcc_render.sh runs hvcc on the patch (tests/oracle/hvcc_gen.py,
+# with the hvcc venv's Python, $PDLANG_HVCC_PY), builds its C with the host tests/oracle/hvcc_render.c in
+# hvcc/<patch>/<n>/ and renders: the format, FRAMES, rate, input and host events of libpd_render. A golden depends
+# on the patch, the oracle's files and hvcc's own (the checkout at $PDLANG_HVCC_SRC). Each render is a separate hvcc
+# build (hvcc gives every object a fresh random id per build): the golden is rendered twice and kept only if both
+# renders are byte for byte equal, as a libpd golden. The hvcc reference store (harness/refcache.py) is not used.
+HVCC_ORACLE := $(TESTS)/oracle/hvcc_render.c $(TESTS)/oracle/hvcc_render.sh $(TESTS)/oracle/hvcc_gen.py \
+    $(TESTS)/input.h $(TESTS)/events.h
+HVCC_FILES := $(if $(HVCC_REF),$(if $(PDLANG_HVCC_SRC),$(shell find $(PDLANG_HVCC_SRC)/hvcc -type f \
+    -not -path '*/__pycache__/*' 2> /dev/null)))
+hvcc_render = sh $(TESTS)/oracle/hvcc_render.sh
+golden/hvcc/%.out: %.pd $(HVCC_ORACLE) $(HVCC_FILES)
+	@mkdir -p $(dir $@)
+	@$(hvcc_render) $(patch_pd) $@ $(@:.out=.trace) $(patch_sr) $(FRAMES) hvcc/$*/1 $(patch_events)
+	@$(hvcc_render) $(patch_pd) $(@:.out=.out2) $(@:.out=.trace2) $(patch_sr) $(FRAMES) hvcc/$*/2 $(patch_events)
+	@if ! cmp -s $@ $(@:.out=.out2); then echo "golden: $@: audio differs on a second render"; \
+	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2); exit 1; fi
+	@if ! cmp -s $(@:.out=.trace) $(@:.out=.trace2); then echo "golden: $(@:.out=.trace): trace differs on a second render"; \
+	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2); exit 1; fi
+	@rm -f $(@:.out=.out2) $(@:.out=.trace2)
+
+golden/hvcc/%.verify: golden/hvcc/%.out %.pd
+	@$(hvcc_render) $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$(word 2,$^))) $(@:.verify=.out2) $(@:.verify=.trace2) $(patch_sr) $(FRAMES) hvcc/$*/v $(patch_events)
 	@cmp -s $< $(@:.verify=.out2) || { echo "golden-check: $<: audio differs on a second render"; exit 1; }
 	@cmp -s $(<:.out=.trace) $(@:.verify=.trace2) || { echo "golden-check: $(<:.out=.trace): trace differs on a second render"; exit 1; }
 

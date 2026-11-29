@@ -1,0 +1,17 @@
+#N canvas 0 0 600 400 10;
+#X obj 10 10 loadbang;
+#X msg 10 40 start 300;
+#X obj 60 40 phasor~ 1000;
+#X obj 10 80 tabwrite~ t101f;
+#X obj 300 10 table t101f 2000;
+#X obj 200 120 phasor~ 24;
+#X obj 200 150 *~ 2000;
+#X obj 200 180 tabread~ t101f;
+#X obj 200 210 dac~;
+#X connect 0 0 1 0;
+#X connect 1 0 3 0;
+#X connect 2 0 3 0;
+#X connect 5 0 6 0;
+#X connect 6 0 7 0;
+#X connect 7 0 8 0;
+#X connect 7 0 8 1;
