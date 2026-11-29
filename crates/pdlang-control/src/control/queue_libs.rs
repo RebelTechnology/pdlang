@@ -14,6 +14,16 @@ use super::{
 /// [`QUEUE_EXPAND_REFUSAL`] (a template that expands into itself would otherwise never finish).
 pub(crate) const MAX_EXPAND_ROUNDS: usize = 10_000;
 
+#[cfg(test)]
+#[path = "qexpand_scan_tests.rs"]
+mod qexpand_scan_tests;
+
+#[cfg(test)]
+thread_local! {
+    /// Test-only: how many times [`expand_queue`] scanned the edge list for a node's input on this thread.
+    static INPUT_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 // ---- the queue path: libs/pd abstractions -----------------------------------------
 
 /// Cycle 97 (w2-hpsig): the libs/pd abstractions on the run-time queue path whose creation args past the highest `\$k` /
@@ -290,10 +300,16 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             if queue_tabread(&p, n, &tdefs) || queue_tabwrite(&p, n, &tdefs) {
                 return Some((n.clone(), true));
             }
-            let has_input = p.edges.iter().any(|e| e.dst_node == n.index);
+            // Whether `n` has an incoming edge: a scan of every edge, so it is asked only of a node the
+            // round picks (asked of every node scanned, the expansion is quadratic in the patch size).
+            let has_input = || {
+                #[cfg(test)]
+                INPUT_SCANS.with(|c| c.set(c.get() + 1));
+                p.edges.iter().any(|e| e.dst_node == n.index)
+            };
             if n.name == "bng" {
-                return if has_input && bng_names_empty(n) {
-                    Some((n.clone(), has_input))
+                return if bng_names_empty(n) && has_input() {
+                    Some((n.clone(), true))
                 } else {
                     None
                 };
@@ -303,10 +319,10 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             // Cycle 68 (w1-fm4, Rule F): so is an UNFED unnamed tgl -- tgl.pd has no loadbang, so with nothing into
             // its inlet hvcc's graph never outputs (inert); e.g. chronos.pd's tgl behind an unconnected inlet.
             if n.name == "tgl" {
-                return tgl_names_empty(n).then(|| (n.clone(), has_input));
+                return tgl_names_empty(n).then(|| (n.clone(), has_input()));
             }
             if is_value_obj(n) || queue_lib(&n.name).is_some() || midi_lib(&n.name).is_some() {
-                Some((n.clone(), has_input))
+                Some((n.clone(), has_input()))
             } else {
                 None
             }

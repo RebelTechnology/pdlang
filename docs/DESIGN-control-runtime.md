@@ -4815,4 +4815,25 @@ into an `unsigned int`. gcc x86-64 converts it through a 64-bit `cvttss2si` and 
    the unedited patch grows in the codegen's signal lowering until an 8 GB address-space cap aborts it (exit -6 with no
    error line, 40-50 s): that growth is the lowering's, not the queue's.
 
+## 93. What one compile spends on the run-time queue plan
+
+A compile builds the queue plan (`build_queue`) more than once: in the pd modes a patch that sends to a table's
+name builds it on its route (`plan::tabw_queue_plan`) and again in `ControlPlan::check_pd_table_lists`, and the codegen
+and `params.rs`'s coupling check call it again. Each build is not memoised; it is kept cheap instead.
+
+1. **Where the time went.** Each build's cost was the expansion (`queue_libs::expand_queue`), which replaces one value
+   or library box per round, picking the first such box in node order. Every round asked every object it passed over
+   whether it had an incoming edge, a scan of the whole edge list, before it looked at the box's class: O(rounds x
+   nodes x edges). The corpus patch qtfm1 (4137 nodes after the front end) spent 3.6 s of its 3.9 s build there, and its
+   libpd-mode compile built the plan twice (8.5 s in all).
+2. **Now.** The input scan is asked only of a box the round picks (and of an unnamed `bng`, whose pick depends on it),
+   so a round costs one pass over the nodes and one over the edges. Every pick, and so every expanded patch, is the
+   same. qtfm1's build takes 0.43 s (0.16 s of it the expansion); its `-c` compile 1.9 s in both pd modes, `dev
+   queue-diag --all` 0.76 s.
+3. **Test.** `qexpand_scan_tests.rs`: an expansion of a patch with 2000 plain boxes asks for an input fewer than 100
+   times (the old loop asked 10015 times) and expands the same boxes.
+4. **What is left.** The second build of the same plan (about 0.4 s for qtfm1) stays: memoising it needs a key over
+   the patch and every per-thread setting the build reads (`text_line_cap`, `--max-pending-messages`,
+   `--host-receive`, the test switches), for a saving smaller than the remaining rest of the compile.
+
 
