@@ -2,8 +2,8 @@
 """relocate.py [--check] [--skip PATH]...: keep tests/patches/ one folder per row family.
 
 Each file of tests/patches/ belongs in a folder: a row's patch in tests/patches/<family>/, the family being the row
-file tests/cases/<family>.mk that names it (a row target is <patch>-<mode>); its <patch>.events, .receive-all and
-.default-receive files beside it; an abstraction in the folder of the one family whose patches load it, or in
+file tests/cases/<family>.mk that names it (a row target is <patch>-<mode>); its <patch>.events, .receive-all,
+.ext-path and .default-receive files beside it; an abstraction in the folder of the one family whose patches load it, or in
 tests/patches/shared/ when several families do, with a symbolic link to it in each of those families' folders (Pd and
 pdlang look for an abstraction in the patch's own folder). An abstraction is a .pd file no row names; a patch or
 abstraction loads it when one of its atoms is the abstraction's name, as a box class or as an argument (`clone N
@@ -36,7 +36,7 @@ PATCHES = os.path.join(TESTS, "patches")
 SHARED = "shared"
 # This script's own text names references as examples and formats them: it is never rewritten.
 SELF = "tests/tools/relocate.py"
-BESIDE = (".pd", ".events", ".receive-all", ".default-receive")
+BESIDE = (".pd", ".events", ".receive-all", ".ext-path", ".default-receive")
 REF = re.compile(r"tests/patches/([A-Za-z0-9_+~*?{},.-]+)")
 
 

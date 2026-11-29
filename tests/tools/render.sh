@@ -6,15 +6,22 @@
 # (tests/events.h) is built with --host-receive-all, so its plain receives take them, and host.o sends
 # them; a receive the build does not expose fails the render. RECEIVE_ALL non-empty (the patch's
 # patches/<family>/<patch>.receive-all marker, rules.mk) builds a patch without events with --host-receive-all too.
+# EXT_PATH non-empty (the contents of the patch's patches/<family>/<patch>.ext-path marker, rules.mk: a descriptor
+# folder relative to the repository root) builds it with --ext-path=<that folder>.
 # A patch whose sound file the host loads (pdlang_host_load) is linked with the reference host's loader (below).
 mode=$1 pd=$2 out=$3 events=$4
 base=${out%.out}
+root=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$(dirname "$out")"
+recv=
 if [ -n "$events" ] || [ -n "$RECEIVE_ALL" ]; then
-  "$PDLANG_BIN" "$pd" -fcompat="$mode" --host-receive-all -c -o "$base.o" 2> "$base.log"
-else
-  "$PDLANG_BIN" "$pd" -fcompat="$mode" -c -o "$base.o" 2> "$base.log"
+  recv=--host-receive-all
 fi
+extpath=
+if [ -n "$EXT_PATH" ]; then
+  extpath="--ext-path=$root/$EXT_PATH"
+fi
+"$PDLANG_BIN" "$pd" -fcompat="$mode" ${recv:+"$recv"} ${extpath:+"$extpath"} -c -o "$base.o" 2> "$base.log"
 rc=$?
 echo "pdlang-rc $rc" >> "$base.log"
 if [ "$rc" -ne 0 ]; then
@@ -26,7 +33,6 @@ fi
 # undefined `<class>_setup`, the external's own C from externals/src/<library>/, as harness/plibpd.py's
 # `ext_link_objects` does: a class libpd.a defines is built with libpd.a's flags (-O3 -ffast-math), so both sides run
 # one build of the same C; any other with -O2.
-root=$(cd "$(dirname "$0")/../.." && pwd)
 undef=$(nm -u "$base.o" | awk '{print $NF}')
 ext=
 if printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then

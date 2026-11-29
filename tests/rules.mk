@@ -114,16 +114,27 @@ patch_receive_all = $(if $(wildcard $(TESTS)/patches/*/$*.receive-all),1)
 $(foreach e,$(RECEIVE_ALL_MARKERS),$(eval \
     $(foreach m,libpd pdlang hvcc,$(basename $(notdir $(e)))-$(m).out): $(e)))
 
+# A patch whose classes come from descriptors pdlang does not build in (a class with no built-in descriptor, Pd's
+# loop~ in patches/extpath/) has a marker patches/<family>/<patch>.ext-path holding one line, the descriptor folder
+# relative to the repository root: render.sh then builds it with --ext-path=<that folder>. Only pdlang's side reads
+# it (libpd carries the class itself), so it is a prerequisite of the rows' outputs, not of the golden.
+# patch_ext_path is the folder for such a patch (empty otherwise).
+EXT_PATH_MARKERS := $(wildcard $(TESTS)/patches/*/*.ext-path)
+patch_ext_path = $(if $(wildcard $(TESTS)/patches/*/$*.ext-path),$(strip $(shell cat $(wildcard $(TESTS)/patches/*/$*.ext-path))))
+$(foreach e,$(EXT_PATH_MARKERS),$(eval \
+    $(foreach m,libpd pdlang hvcc,$(basename $(notdir $(e)))-$(m).out): $(e)))
+
 # pdlang side: compile in the mode the name ends with, link with the suite's host, render.
 host.o: $(TESTS)/host.c $(TESTS)/input.h $(TESTS)/events.h
 	$(CC) -O2 -Wall -c $< -o $@
 
+render_env = RECEIVE_ALL=$(patch_receive_all) EXT_PATH=$(patch_ext_path)
 %-pdlang.out: %.pd $(PDLANG_BIN) host.o
-	@RECEIVE_ALL=$(patch_receive_all) sh $(TESTS)/tools/render.sh pdlang $(patch_pd) $@ $(patch_events)
+	@$(render_env) sh $(TESTS)/tools/render.sh pdlang $(patch_pd) $@ $(patch_events)
 %-libpd.out: %.pd $(PDLANG_BIN) host.o
-	@RECEIVE_ALL=$(patch_receive_all) sh $(TESTS)/tools/render.sh libpd $(patch_pd) $@ $(patch_events)
+	@$(render_env) sh $(TESTS)/tools/render.sh libpd $(patch_pd) $@ $(patch_events)
 %-hvcc.out: %.pd $(PDLANG_BIN) host.o
-	@RECEIVE_ALL=$(patch_receive_all) sh $(TESTS)/tools/render.sh hvcc $(patch_pd) $@ $(patch_events)
+	@$(render_env) sh $(TESTS)/tools/render.sh hvcc $(patch_pd) $@ $(patch_events)
 
 # Goldens: vanilla Pd through libpd.
 libpd_render: $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(TESTS)/events.h $(LIBPD)/lib/libpd.a

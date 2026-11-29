@@ -14,7 +14,9 @@ Fails (exit 1) when
 - a tests/patches/<family>/<patch>.events file has no patch beside it, is empty, or has a line not in the form of
   tests/events.h;
 - a tests/patches/<family>/<patch>.receive-all marker has no patch beside it, is not empty, or sits beside a .events
-  file.
+  file;
+- a tests/patches/<family>/<patch>.ext-path marker has no patch beside it, or is not one line naming a folder of the
+  repository by a path relative to its root.
 """
 import hashlib
 import os
@@ -161,9 +163,27 @@ for _, name, path in files:
     if os.path.isfile(stem + ".events"):
         errors.append(f"{path}: the patch has a .events file, which builds it with --host-receive-all already")
 
+# tests/patches/<family>/<patch>.ext-path (rules.mk): beside its patch, one line naming a folder of the repository
+# (relative to its root), which tools/render.sh passes as --ext-path.
+nextpath = 0
+for _, name, path in files:
+    if not name.endswith(".ext-path"):
+        continue
+    stem = path[: -len(".ext-path")]
+    nextpath += 1
+    if not os.path.isfile(stem + ".pd"):
+        errors.append(f"{path}: no patch {os.path.basename(stem)}.pd beside it")
+    lines = open(path).read().split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    if len(lines) != 1 or not lines[0] or lines[0] != lines[0].strip() or os.path.isabs(lines[0]):
+        errors.append(f"{path}: not one line naming a descriptor folder relative to the repository root")
+    elif not os.path.isdir(os.path.join(root, lines[0])):
+        errors.append(f"{path}: {lines[0]}: no such folder in the repository")
+
 for e in errors:
     print("validate:", e)
 nchecks = sum(len(c) for _, _, c in rows)
 print(f"validate: {len(rows)} rows, {nchecks} checks, {len(devs)} deviations, {nprov} vendored patches, "
-      f"{nevents} event files, {nmarkers} receive-all markers, {len(errors)} errors")
+      f"{nevents} event files, {nmarkers} receive-all markers, {nextpath} ext-path markers, {len(errors)} errors")
 sys.exit(1 if errors else 0)

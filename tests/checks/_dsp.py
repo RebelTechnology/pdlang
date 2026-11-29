@@ -6,7 +6,8 @@ Command line of every check:  <check> <row> <output.out> [<golden.out>] [args ..
 It writes results/<row>.<check> (or, with RESULTS=-, stdout) with one line, "PASS|FAIL <measured> <op> <threshold>[ <detail>]",
 and exits 0 whether the check passed or failed. Exit 2 is a usage error (a suite error).
 
-`python3 _dsp.py --self-test` tests the trace compares (same_text, same_value); the `tests` gate leg runs it.
+`python3 _dsp.py --self-test` tests the trace compares (same_text, same_value), the lines trace-except and trace-extra
+leave out (without) and the audio NaN rule (finite_pairs); the `tests` gate leg runs it.
 """
 import cmath
 import math
@@ -138,6 +139,13 @@ def same_line(p, q):
     return p[0] == q[0] and same_text(p[1], q[1])
 
 
+def without(lines, rx):
+    """-> (the trace lines (ms, text) whose text the compiled regex rx does not match (re.search), how many it
+    matched): the lines trace-except leaves out of the golden and trace-extra out of pdlang's output."""
+    kept = [p for p in lines if not rx.search(p[1])]
+    return kept, len(lines) - len(kept)
+
+
 def energy(x):
     return sum(s * s for s in x)
 
@@ -222,6 +230,12 @@ def self_test():
         ("audio: inf vs inf", finite_pairs([math.inf], [math.inf])[2], 0),
         ("audio: inf vs -inf", finite_pairs([0.0, math.inf], [0.0, -math.inf])[2:], (1, 1)),
         ("audio: NaN vs a number", finite_pairs([math.nan], [0.0])[2], 1),
+        ("without: one line out", without([(1.0, "a: 1"), (372.0, "pdlang: choice heap full"), (800.0, "idx: 0")],
+                                          re.compile(r"^pdlang: choice heap full")),
+         ([(1.0, "a: 1"), (800.0, "idx: 0")], 1)),
+        ("without: none matches", without([(1.0, "a: 1")], re.compile("heap"))[1], 0),
+        ("without: search, not match", without([(1.0, "x: heap full")], re.compile("heap"))[1], 1),
+        ("without: every line", without([(1.0, "e: 1"), (2.0, "e: 2")], re.compile("^e:")), ([], 2)),
     ]
     bad = [name for name, got, want in cases if (bool(got) if isinstance(want, bool) else got) != want]
     for name in bad:

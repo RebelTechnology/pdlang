@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+"""trace-extra <row> <out> <golden> <regex>: as trace (a NaN atom equals any NaN atom), with pdlang's lines whose text
+matches <regex> (Python re.search) left out: console posts pdlang makes and Pd does not (a limit of pdlang's own, a
+documented deviation). Fails when no line of pdlang's matches, so a deviation that no longer happens is noticed (then
+the row's check is trace)."""
+import re
+
+import _dsp
+name, row, (out, gold), (pattern,) = _dsp.args(2, 1)
+try:
+    rx = re.compile(pattern)
+except re.error as e:
+    _dsp.usage(f"bad regex {pattern!r}: {e}")
+a, g = _dsp.trace(out), _dsp.trace(gold)
+kept, dropped = _dsp.without(a, rx)
+if dropped == 0:
+    _dsp.result(name, row, False, f"no line of pdlang's matches {pattern!r}: use trace")
+for i, (p, q) in enumerate(zip(kept, g)):
+    if not _dsp.same_line(p, q):
+        _dsp.result(name, row, False, f"line {i + 1}: pdlang {p[0]:.3f} {p[1]!r} / pd {q[0]:.3f} {q[1]!r}")
+if len(kept) != len(g):
+    _dsp.result(name, row, False, f"{len(kept)} lines != {len(g)} lines ({dropped} of pdlang's left out)")
+_dsp.result(name, row, True, f"{len(kept)} lines identical, {dropped} of pdlang's left out")
