@@ -2625,6 +2625,6 @@ mod pdadc_cycle123_tests;
 mod sendfb_tests;
 
 mod unit_pairs;
-pub(in crate::lower) use unit_pairs::{refuse_split_delay_pairs, same_tick_tables};
+pub(in crate::lower) use unit_pairs::refuse_split_delay_pairs;
 #[cfg(test)]
 mod unit_pairs_tests;

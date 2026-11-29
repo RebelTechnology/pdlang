@@ -32,12 +32,6 @@ fn pair(ms: &str, writer_first: bool, unit: bool) -> String {
     pair_with(ms, "100", writer_first, unit)
 }
 
-/// [`pair_with`] with the unit (writer first) and the `delwrite~` fed by the unit's output instead of the `osc~`: the
-/// line's input exists only after the unit runs. Nodes: 0 `delread~`, 1 `osc~`, 2 the unit, 3 `delwrite~`, 4 `dac~`.
-fn fed_by_unit(ms: &str, line: &str) -> String {
-    pair_with(ms, line, true, true).replace("#X connect 1 0 3 0;", "#X connect 2 0 3 0;")
-}
-
 fn pair_with(ms: &str, line: &str, writer_first: bool, unit: bool) -> String {
     let rd = ("r", format!("delread~ d {}", ms));
     let mut objs = vec![
@@ -149,31 +143,11 @@ fn the_creation_order_makes_the_sort_order_libpd_measures() {
     }
 }
 
-/// A reader after its writer with a delay below a tick: the cut writes the line in its first segment, beside the read,
-/// so the patch renders what the same patch without the unit renders (a lag of 0 to 63 samples at 48 kHz), the line
-/// shorter than a tick too.
-#[test]
-fn a_reader_after_its_writer_with_a_delay_below_a_tick_is_built() {
-    for mode in MODES {
-        for ms in ["0", "0.5", "1", "2", "7.9"] {
-            assert_same(ms, true, mode);
-        }
-        for n in [64, 512] {
-            let u = render(&pair_with("10", "1", true, true), mode, n);
-            let p = render(&pair_with("10", "1", true, false), mode, n);
-            assert_eq!(bits(&u.0), bits(&p.0), "{:?} short line {}: left", mode, n);
-            assert_eq!(bits(&u.1), bits(&p.1), "{:?} short line {}: right", mode, n);
-        }
-    }
-}
-
-/// The same pair with the `delwrite~` fed by the unit's output: the line can only be written in the last segment, after
-/// every read, so it is refused by name.
 #[test]
 fn a_reader_after_its_writer_with_a_delay_below_a_tick_is_refused_by_name() {
     for mode in MODES {
         for ms in ["0", "0.5", "1", "2", "7.9"] {
-            let e = refusal(&fed_by_unit(ms, "100"), mode);
+            let e = refusal(&pair(ms, true, true), mode);
             // nodes: 0 delread~, 1 osc~, 2 the unit, 3 delwrite~, 4 dac~
             assert!(
                 e.starts_with("delread~ (node 0) reads delwrite~ (node 3) in the same tick: Pd runs the writer first, and the delay of "),
@@ -197,12 +171,11 @@ fn a_reader_after_its_writer_with_a_delay_below_a_tick_is_refused_by_name() {
 fn the_refusal_text_is_pinned() {
     for mode in MODES {
         assert_eq!(
-            refusal(&fed_by_unit("1", "100"), mode),
+            refusal(&pair("1", true, true), mode),
             "delread~ (node 0) reads delwrite~ (node 3) in the same tick: Pd runs the writer first, and the delay of 1 ms is \
              8 samples at 8000 Hz, below one tick (64 samples); the block unit block_unit_copy~ (node 2) cuts the tick and \
              runs every delay read before every delay write, so the read would miss the samples the writer stores in that \
-             tick (a delay of at least one tick, or a reader Pd runs before its writer, is built); its `delwrite~` reads \
-             the block unit block_unit_copy~ (node 2), so pdlang writes the line in the tick's last segment",
+             tick (a delay of at least one tick, or a reader Pd runs before its writer, is built)",
             "{:?}",
             mode
         );
@@ -213,7 +186,7 @@ fn the_refusal_text_is_pinned() {
 fn a_delay_line_shorter_than_a_tick_is_refused_too() {
     // `delwrite~ d 1` holds 8 samples at 8 kHz: Pd clamps the reader to the line, below a tick whatever its argument.
     for mode in MODES {
-        let e = refusal(&fed_by_unit("10", "1"), mode);
+        let e = refusal(&pair_with("10", "1", true, true), mode);
         assert!(
             e.starts_with("delread~ (node 0) reads delwrite~ (node 3) in the same tick")
                 && e.contains(" is 8 samples at 8000 Hz"),
