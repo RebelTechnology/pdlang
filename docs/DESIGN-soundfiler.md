@@ -523,11 +523,60 @@ The FFT corpus on the host route (`census_i.sh`, `census/`) stops where it did: 
 inside a signal sub-patch (a table written at run time is not built there), I07 at class `soundfiler` is not lowered
 (its read fed by `[r read-sample]`). None reaches a scalar reader.
 
-**The next blocker** is the corpus's read inside a signal sub-patch: I04-I06's `[pd insample]` holds the
+**The next blocker** (lifted by step 4, below) was the corpus's read inside a signal sub-patch: I04-I06's `[pd insample]` holds the
 `soundfiler` beside an `adc~` -> `tabwrite~` of the same table (the record path, dead on a device), which
 `control/prims.rs` `pd_mtab_add` refuses; then I07's send-fed read. The other control readers stay as listed above:
 writers and walks of a host-sized table, `array get` with a count of -1, `tabosc4~` / `tabplay~` over it, a host read
 inside an abstraction, the render ABI's `-resize`, and gate rows.
+
+**Step 4 result** (the FFT corpus's reads on the host route, as built). Two refusals are lifted, libpd and pdlang
+mode; hvcc mode is unchanged.
+
+- A host-loaded read inside a sub-patch of a patch with a signal sub-patch is built: `control/prims.rs`
+  `pd_mtab_add` skips its nesting test (`pd_in_sig_subpatch`) for a `__soundfiler_host` box, whose tables the host writes
+  during `pdlang_init`, before any DSP tick, so a nested canvas's place in Pd's DSP sort cannot order its writes; its
+  outlets send in the load cascade, in Pd's order. Every other table writer there keeps its text, and a live second
+  writer of the same table (a `tabwrite~` a `loadbang` starts) keeps the second-writer refusal; I04's record chain (a
+  `bng` nothing feeds into `tabwrite~`, with `adc~ 1`) never fires and is dropped with its `never-fires` warning, as
+  before.
+- The load cascade reads a message box as Pd's `binbuf_eval` does (`control/soundfiler.rs` `pd_msg_parts`): the
+  messages before the first `;` leave its outlet, and after each `;` the first atom names the receiver of the
+  messages up to the next one. hvcc's split (`split_msg`) read a box that starts with `;` (I07's
+  `[; read-sample ../sound/voice.wav(`) as a local message, so the read never reached `[r read-sample]` and the
+  `soundfiler` kept its class refusal. `runtime_feeder` takes the same receivers as the box's senders, so I07's root
+  `[../sound/*.aiff|wav( -> [s read-sample]` boxes, which nothing feeds, are no run-time source. A remote message the
+  model cannot resolve leaves each read behind its receivers unresolved.
+
+Unit tests: `control/sfhost_sigsub_tests.rs` (the read in `[pd x]` beside an `inlet~` sub-patch and its outlets'
+values, the never-firing `tabwrite~` dropped, a live `tabwrite~` of the table and a control `tabwrite` there refused;
+a `;` send into `[r]` through `[t a b]` and `[pack s s]`, a second sender nothing feeds, a `metro`-fed sender's
+run-time refusal naming it; Pd's split of `,` and `;`). New rows `psf_sigsub` (a read in a sub-patch beside a signal
+sub-patch), `psf_sigsub_chain` (I04's shape: the name through `[pd insample]`'s inlet and `[route bang]`, its dead
+record inlet) and `psf_semi` (I07's shape), each audible through the signal sub-patch. The `psf_*` probes without
+embedding (setup `.10km/evidence/cycle318-worker2-gzmg87zl/psf.sh`, `psf_reread` left out), both pd modes alike
+(`psf_branch_{libpd,pdlang}.log` there): `29 rows: 4 audible (4 >= 90 dB), 23 silent on both sides, 2 refused, 0
+error; traces 25 line-exact, 2 differ`; the three new rows render at inf dB, line-exact; the old 26 are as step 3b
+left them. The base refuses the three (`psf_base_*.log`). A module without a host read is unchanged:
+`irdiff_mode.sh` libpd and pdlang over `--sel 'soundfiler|tabread|tabread4|array'` with `--allow-lift`
+(`new-rows=3 differing-new=12 lifted=0 moved=0 differing-outside-new=0`) and hvcc on the default rows (`differing=0`,
+`differing-outside-new=0`; `irdiff_{libpd,pdlang,hvcc}.log`); `ci/gate.sh fmpd-gate` passes, 0 moved.
+
+The corpus on the host route (`census_i.sh` with this build, `census1/ceni_{libpd,pdlang}.txt`): I04, I05, I06 and
+I07 compile in both pd modes (`0 row(s) ... stop: compiles`). Through `harness/plibpd.py` without embedding
+(`outcome.sh`, `outcome_branch_{libpd,pdlang}.log`; the copies as section 7, `output~.pd` beside each row, `sound/`
+beside the rows): I04L's audible copy `vs1` 126.99 dB (libpd) / 122.95 dB (pdlang), I05L 128.85 / 117.27, I06L (its
+two appended connects renumbered) 126.71 / 119.81, the dB of the `-fembed-files` route; I07L (its appended
+`[loadbang] -> [level 1(` connects renumbered too: `fix_i07.py`, the copy script counted the root's `#X f` record as a
+box) under the default receive rule (plibpd's `<stem>.default-receive` marker, D102) 105.01 / 104.83 dB. Every
+trace is line-exact. I07L under `--host-receive-all` (plibpd's default) is refused at `block~` (node 1048600), the
+queue's `tabwrite~` coupling of its `window-size` receive (docs/DESIGN-region-control.md, BT5b14): a region
+refusal, not a read.
+
+**The next blocker** of the reads is no corpus patch: the four render. Still refused, by name: an `array` reader
+(`array size`, `array get`, ...) inside a sub-patch of a patch with a signal sub-patch (`control/prims.rs`
+`pd_array_spec`: "inside a signal sub-patch (its queue lowering is not built there)"; the rows above read the table
+from the root), and the list of step 3b (writers and walks of a host-sized table, `array get` with a count of -1,
+`tabosc4~` / `tabplay~` over it, a host read inside an abstraction, the render ABI's `-resize`, gate rows).
 
 **Step 3: breadth (about 120).** I04L, I06L (two tables), I07L (a send-fed name) on both routes; the other readers
 over a length word (`tabread~`, `tabosc4~`, `tabplay~`, control `tabread`, `array size`); multi-table reads (B7,

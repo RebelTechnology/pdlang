@@ -33,6 +33,10 @@ mod sfhost_get_tests;
 #[path = "sfhost_range_tests.rs"]
 mod sfhost_range_tests;
 
+#[cfg(test)]
+#[path = "sfhost_sigsub_tests.rs"]
+mod sfhost_sigsub_tests;
+
 /// The class an embedded `soundfiler` becomes (a name no patch can create: Pd's class names never start with `__`
 /// in a box this compile reads, and the lowering's own synthetic classes use the same prefix).
 pub const SF_EMBEDDED: &str = "__soundfiler_embedded";
@@ -572,7 +576,7 @@ impl<'a> Cascade<'a> {
     /// A message box: each local part with its `$N` from `m`'s arguments, in order; each `;` part sent to its
     /// receivers.
     fn msg_box(&mut self, n: &Node, m: &M, depth: usize) {
-        let Ok(split) = split_msg(n) else {
+        let Some(split) = pd_msg_parts(n) else {
             self.unknown_downstream(n.index);
             return;
         };
@@ -583,11 +587,53 @@ impl<'a> Cascade<'a> {
             }
         }
         for (to, part) in &split.remote {
-            if let Some(atoms) = subst(part, &m.args) {
-                self.send(to, &M::of_atoms(atoms), depth);
+            match subst(part, &m.args) {
+                Some(atoms) => self.send(to, &M::of_atoms(atoms), depth),
+                // A remote message the model cannot resolve leaves each read behind its receivers unresolved.
+                None => {
+                    for r in self.recv.get(to).cloned().unwrap_or_default() {
+                        self.unknown_downstream(r);
+                    }
+                }
             }
         }
     }
+}
+
+/// A message box's messages as Pd's `binbuf_eval` reads them (`src/m_binbuf.c`): the messages before the first `;`
+/// go out of its outlet (`,` between them), and after each `;` the first atom names the receiver of the messages that
+/// follow up to the next `;`. A box that starts with `;` sends nothing out of its outlet: hvcc's
+/// [`split_msg`] reads its first remote part as the local one, Pd does not. `None` for a box the model does not read:
+/// a `;` or `,` glued to another atom (a symbol atom `;`), or a receiver name holding a `$` or a backslash.
+fn pd_msg_parts(n: &Node) -> Option<super::msg::MsgSplit> {
+    let sep = |t: &String| t == "\\;" || t == "\\,";
+    if n.body
+        .iter()
+        .any(|t| (t.contains(';') || t.contains(',')) && !sep(t))
+    {
+        return None;
+    }
+    let msgs = |g: &[String]| -> Vec<Vec<String>> {
+        g.split(|t| t == "\\,")
+            .filter(|m| !m.is_empty())
+            .map(|m| m.to_vec())
+            .collect()
+    };
+    let mut groups = n.body.split(|t| t == "\\;");
+    let local = msgs(groups.next().unwrap_or(&[]));
+    let mut remote = Vec::new();
+    for g in groups {
+        let Some((to, rest)) = g.split_first() else {
+            continue;
+        };
+        if to.contains('$') || to.contains('\\') {
+            return None;
+        }
+        for m in msgs(rest) {
+            remote.push((to.clone(), m));
+        }
+    }
+    Some(super::msg::MsgSplit { local, remote })
 }
 
 fn sym_msg(s: &str) -> M {
@@ -1244,7 +1290,7 @@ fn runtime_feeder(p: &Patch, sf: usize) -> Option<usize> {
             }
         }
         if n.kind == NodeKind::Placeholder && n.name == "msg" {
-            if let Ok(split) = split_msg(n) {
+            if let Some(split) = pd_msg_parts(n).or_else(|| split_msg(n).ok()) {
                 for (to, _) in split.remote {
                     senders.entry(to).or_default().push(n.index);
                 }
