@@ -258,7 +258,7 @@ index (`desugar.rs` `region_canvases`, `next_in_canvas`); every other sub-patch 
 those vars' value cells into its memo (`region.rs` `seed_ctl`: the queue's words, or a static plan's cells), read once a
 sample, written only at the tick start. The new text of section 3 for a signal -> control object was not needed: none of
 `snapshot~`, `env~`, `threshold~`, `vsnapshot~`, `print~` is a region member (`region_signal_ok`), so each keeps
-`BLOCK_REBLOCK_REFUSAL`, as `bang~`, `line~` and `tabread4~` do. Rows `harness/testdata/regionctl-cycle295/` (p318, 19: the
+`BLOCK_REBLOCK_REFUSAL`, as `bang~`, `line~` and `tabread4~` do. Rows `tests/cases/vanobj.mk` (p318, 19: the
 18 of section 4 and `p318s_expr_atom`, I05's number box) are inf dB and line-exact in both pd modes; the base refuses each.
 `blockers.py` (both pd modes): I05L's and I06L's first refusal is `soundfiler`, with `-fembed-files` their `tabread4~` over a
 run-time-written table; I04L's is its `bang~` (step 2), then `tabsend~` (its `*~` 1048577 row is gone); I07L's the host-set
@@ -280,7 +280,7 @@ members of the region; each keeps its queue target and kernel and its call in th
 `abi.rs` gates on `region::ran_this_tick` (the region's slot after its run is a multiple of the period plus 1), so the
 clock is queued at the end of each tick the region ran and fires at the next tick start, in Pd's DSP order among the
 tick's clocks. The cut tick's refusal of `bang~` beside a block unit is lifted (its clocks already ran in the last
-segment). Rows `harness/testdata/regionctl-cycle295/` p319 (9: `bang_{256_1,1024_4,64_1,512_2,2048_4}`, `bang_i04` with
+segment). Rows `tests/cases/vanobj.mk` p319 (9: `bang_{256_1,1024_4,64_1,512_2,2048_4}`, `bang_i04` with
 host floats at 512 and 19968, two regions of periods 4 and 16, a root `bang~` beside a region, a `bang~` in a plain
 sub-canvas of a region) are inf dB and line-exact in both pd modes; the base refuses the 8 region rows. `blockers.py`
 (both pd modes, with and without `-fembed-files`): I04L's first refusal is its `tabsend~` (node 2097174); I05L-I07L
@@ -314,7 +314,7 @@ ones for Pd's DSP-order model; the region's run seeds its value cell as a binop'
 table-select cell as at the root. Unit tests (`lower/unit/regionline_tests.rs`): the JIT'd region `line~` equals the
 `PdLine` model over the ring bit for bit at `256 1`, `1024 4` and `2048 4` (9, 9 and 4 runs for 50 ms; the root's 37
 ticks unchanged), a jump, a ramp below one run, a load-time ramp; `tabread4~` builds with each form, its onset var in
-its canvas; a root onset float on both routes; the kept texts. Rows `harness/testdata/regionctl-cycle295/` p329 (14):
+its canvas; a root onset float on both routes; the kept texts. Rows `tests/cases/vanobj.mk` p329 (14):
 `line_{256_1,1024_4,2048_4,512_2}`, `lineshort_1024_4` (2 ms), `linelong_1024_1` (400 ms), `jump_{1024_4,256_1}` (a
 ramp, `[0, 1 50(`, `stop`), `tab_{256_1,1024_4}` (`set` at 512, onset 2 at 1536), `tabline_{1024_4,2048_4}`
 (clickstrings1's `line~ -> tabread4~`), `i07_1024_4` (I07's read-windows, counted) and `rootonset` (a root onset set by
@@ -346,12 +346,12 @@ section 3) where it named its `line~` (object 2).
    message box starts it (a message box stands for its author's click), a `tabwrite~` or a send to a table's name
    (`neverfire.rs`); its `never-fires` warning names each `tabwrite~`. I04L's chain is the root
    `bng` (box 30) into `pd insample`'s record inlet: 12 boxes.
-Rows `harness/testdata/regionctl-cycle295/` p321: `send_{1024_4,256_1,2048_4}`, `ring_{1024_4,512_2}` (the second over a
+Rows `tests/cases/vanobj.mk` p321: `send_{1024_4,256_1,2048_4}`, `ring_{1024_4,512_2}` (the second over a
 table shorter than the block), `nest_1024_4`, `ringnest_256_1`, `rec` and `sr` (the dead recorder and `samplerate~` chains
 beside a load-time table read) inf dB and line-exact in both pd modes; 8 FFT rows `i04_1024_4` and
 `fft_{512_1,1024_1,2048_4,256_1,512_2,1024_2,2048_2}` (I04L's fft-analysis beside a Hann `tabwrite~` set at load) in
-`fftprobes/`, line-exact, libpd 141.6-148.5 dB, pdlang 123.0-134.3 dB (the transform chain without the mask measures
-140.6 dB in libpd mode: the window and transform, not the ring), for `blockunit-pd`'s dB baselines (a `ci/run.sh` patch).
+`tests/cases/blockunit.mk`, line-exact, libpd 141.6-148.5 dB, pdlang 123.0-134.3 dB (the transform chain without the mask
+measures 140.6 dB in libpd mode: the window and transform, not the ring), each an `snr` bar there.
 The base refuses all 17. I04L (unedited, `-fembed-files`) compiles in both pd modes; an audible copy (the sample at 80 dB through
 `pd test-signal`'s inlet, a load-time `make-mask 300` and masking level 1) renders at 127 dB (libpd) and 123 dB (pdlang).
 With the noise source on, both modes measure 70.9 dB, as `noise~ -> bp~ 10000 3` alone at the root does: a `bp~` gap
@@ -365,7 +365,7 @@ Hann `tabwrite~` before the region and the region's two `tabreceive~` copy the t
 and stores segment 0 of the cut tick, committed before the units of level 0 run) now takes `tabreceive~` readers, in the
 root and in a region, and a patch with block units; readers on both sides of the writer keep the order refusal. Rows
 `p323a` .. `p323l` (`tests/cases/vanobj.mk`): inf dB, line-exact in both pd modes; `p323m` .. `p323t`
-(`fftprobes/`, I05L's windows around `rfft~ -> rifft~` at eight block sizes): `blockunit-pd` baselines. I05L (unedited,
+(`tests/cases/blockunit.mk`, I05L's windows around `rfft~ -> rifft~` at eight block sizes): an `snr` bar each. I05L (unedited,
 `-fembed-files`) renders at 128.85 dB (libpd) and 117.27 dB (pdlang) vs libpd: its `squelch` comes from the load-time
 `[; squelch-set 10(` through the root number box, so the unedited copy is audible. I06L's corpus copy is silent on both
 sides (its appended `[loadbang] -> [level 1(` connects name root boxes 39 / 40 of a canvas of 38: Pd posts "connection
@@ -383,9 +383,9 @@ rule, whether a GUI's receive is a host source). Under `--host-receive-all`, or 
 kernel (`extra/lrshift~/lrshift~.c`) over the canvas's block length as an emitted unit (`unit/lrshift.rs`); at the root
 it stays the shim-run external. Rows `p331a` .. `p331r` (`tests/cases/vanobj.mk`: the
 fold at `256 1`, `1024 4`, `2048 4` under the default rule, as the suite builds every patch without host events; `lrshift~` 1, -1, 0,
-N, -N - 5 at `256 1`, `512 2`, `1024 4`): inf dB and line-exact in both pd modes. `p331s` .. `p331z` (`fftprobes/`, I07L's
+N, -N - 5 at `256 1`, `512 2`, `1024 4`): inf dB and line-exact in both pd modes. `p331s` .. `p331z` (`tests/cases/blockunit.mk`, I07L's
 lock shape: each part of `rfft~`'s spectrum plus its `lrshift~ 1` and `lrshift~ -1` into `rifft~`, eight block sizes):
-libpd 293.8 dB .. inf, pdlang 133.4-137.2 dB (`fft-float`), held in `blockunit-pd`'s baselines. The base refuses all 26.
+libpd 293.8 dB .. inf, pdlang 133.4-137.2 dB (`fft-float`), an `snr` bar where below inf. The base refuses all 26.
 `blockers.py` on I07L (both pd modes): without `-fembed-files` its first row is now `block~` (object 24) naming `send~`
 (node 1048631), the `send~ prev-real` / `receive~ prev-real` feedback of the previous window in `pd fft-analysis`, then
 `soundfiler`; with `-fembed-files` the first row is the run-time `soundfiler read` (unchanged) and the second the same

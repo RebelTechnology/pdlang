@@ -74,12 +74,17 @@ cache. `make coverage-code` also writes the per-line export `$BUILD/cov/pdlang.l
 (`$BUILD/cov/target/release/pdlang`).
 
 A probe leg of `ci/run.sh` moves here as rows (`cases/<family>.mk`, `patches/`), and the leg is deleted in the same
-change. The check that the rows lose nothing of the leg's code coverage:
+change. `tools/mkrows.py` writes the rows from the leg's rows file (`exact` and `trace`, or with `--held` an `snr` bar
+per pd mode from a list of each row's dB, and with `--reasons` the `deviations.tsv` lines of those bars). The
+block units and reblocked canvases (`fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`, `block~ N [overlap]` and what runs
+inside it) are `cases/blockunit.mk`: a row matching Pd bit for bit is `exact`, one below it an `snr` bar of at least
+120 dB (pdlang mode's binary32 transforms, `fft-float`; a binary64 transform's results that cancel to near zero), every
+row's trace line-exact. The check that the rows lose nothing of the leg's code coverage:
 
     python3 tests/tools/coverage.py covdiff <leg>.lcov <suite>.lcov --only '^crates/pdlang-(front|control|codegen)/'
 
 lists every line the leg's run covers and the suite's does not (exit 1 when there is one); `<leg>.lcov` comes from the
-base's leg run with the instrumented pdlang above. For a plibpd leg (`harness/plibpd.py`, e.g. `blockunit-pd`)
+base's leg run with the instrumented pdlang above. For a plibpd leg (`harness/plibpd.py`, e.g. `externals-pd`)
 
     ci/container.sh run sh tests/tools/legcov.sh ROWS OUT BIN
 

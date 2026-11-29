@@ -14,7 +14,7 @@
 #                     # leg (harness/plibpd.py vs harness/baselines/plibpd-<mode>.json) and the
 #                     # FascinationMachine vs libpd leg (harness/fmpd.py vs harness/baselines/fmpd-<mode>.json);
 #                     # then the legs ctlvec-pdlang, cyclone, ctlexpr, sigexpr,
-#                     # tests, tabsig-hv, blockunit-pd, extsig, externals-pd, extlib, midivec, paramvec, fm-gate,
+#                     # tests, tabsig-hv, extsig, externals-pd, extlib, midivec, paramvec, fm-gate,
 #                     # plib-gate, forms-gate, vanilla-inv and hvcc-scope, in that order
 #   ci/run.sh sweep-err [sweep.py args]
 #                     # cargo build, then sweep.py on harness/corpus-errors.txt: every row is
@@ -98,11 +98,7 @@
 #                     # FAIL on a validate error, a FAIL or a missing result
 #   ci/run.sh tabsig-hv
 #                     # GATED, a leg of `full`: Pd's table signal objects in hvcc mode vs hvcc (>= 90 dB)
-#   ci/run.sh blockunit-pd
-#                     # GATED, a leg of `full` after tabsig-hv: the block units (fft~, ifft~, rfft~, rifft~, framp~) in the pd modes vs
-#                     # libpd: every row >= 120 dB with a line-exact trace and not below the dB held in
-#                     # harness/baselines/blockunit-pd-<mode>.txt
-#   ci/run.sh extsig  # GATED, a leg of `full` after blockunit-pd: the C externals lowered as signal units
+#   ci/run.sh extsig  # GATED, a leg of `full` after tabsig-hv: the C externals lowered as signal units
 #                     # (Pd's extra/ classes the compiler embeds; `choice` is compiled and linked with them) in the pd modes, compiled and linked with the shim and the external's own C,
 #                     # vs the same C run by the shim-hosted driver on the same input (harness/ext_signal_check.py)
 #   ci/run.sh externals-pd
@@ -513,7 +509,6 @@ full () {
   sigexpr_run "$BIN"
   tests_run "$BIN"  # the compliance test suite (tests/): make -C tests validate check
   tabsig_hv_run "$BIN"  # hvcc-mode tabread~ / tabread4~ / tabwrite~ vs hvcc, >= 90 dB
-  blockunit_pd_run "$BIN"  # block units (fft~, ifft~, rfft~, rifft~, framp~) vs libpd, >= 120 dB and the held dB, traces line-exact
   extsig_run "$BIN"  # the embedded C externals (lrshift~, bob~, choice) through the shim vs the shim-hosted C on the same input, >= 120 dB (inf)
   externals_pd_run "$BIN"  # the embedded classes of the leg's rows (lrshift~, bob~, choice) vs libpd running the real external, >= 90 dB and the held dB, traces line-exact
   extlib_run "$BIN"  # externals/build.sh for native, wasm32 and arm; the arm pools hold the classes; lrshift~ / choice patches equal bit for bit native vs wasm32 under wasmtime; an lrshift~ patch links for thumbv7em
@@ -526,7 +521,7 @@ full () {
   fm_gate_run "$BIN"
   plib_gate_run "$BIN"
   forms_gate_run "$BIN"
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; every check of the compliance test suite (tests/: expr~, fexpr~, control expr and the table signal objects tabread~ / tabread4~ / tabwrite~ / tabosc4~ / tabplay~, value / v, switch~, the array subcommands, run-time tables, constant set / symbol re-targets, route with symbol arguments, tabsend~ / tabreceive~, vsnapshot~, print~, delread~'s delay time and live control in reblocked canvases vs libpd among its rows) passes; hvcc-mode tabread~ / tabread4~, tabwrite~ and tabosc4~ probes (tabsig-hv) >= 90 dB vs hvcc native and wasm; fft~ / ifft~ probes (blockunit-pd) audible, >= 120 dB vs libpd, not below the dB harness/baselines/blockunit-pd-<mode>.txt holds, with a line-exact trace in both pd modes; probes of the classes the lowering builds as units, PD_LOWERED_EXTERNALS, (extsig) audible and >= 120 dB vs the shim-hosted external in both pd modes; probes of the classes of the leg's rows, lrshift~, bob~ and the cyclone ones, (externals-pd) audible, >= 90 dB vs libpd running the real external, not below the dB harness/baselines/externals-pd-<mode>.txt holds, with a line-exact trace in both pd modes; the C externals library of externals/build.sh builds for native, wasm32 and thumbv7em, its avg~ / lrshift~ / choice patches render bit for bit equal natively and on wasm32 under wasmtime (the choice patch reaches the shim's heap-full exit there too), an avg~ patch links for thumbv7em with the OWL flags and its -emit-header names the library and the setup symbols (extlib); MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv; every row of mainline hvcc's supported.md keeps hvcc's verdict and pdlang's hvcc-mode result in harness/hvcc-scope.tsv)"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; every check of the compliance test suite (tests/: expr~, fexpr~, control expr and the table signal objects tabread~ / tabread4~ / tabwrite~ / tabosc4~ / tabplay~, value / v, switch~, the array subcommands, run-time tables, constant set / symbol re-targets, route with symbol arguments, tabsend~ / tabreceive~, vsnapshot~, print~, delread~'s delay time and live control in reblocked canvases vs libpd among its rows) passes; hvcc-mode tabread~ / tabread4~, tabwrite~ and tabosc4~ probes (tabsig-hv) >= 90 dB vs hvcc native and wasm; probes of the classes the lowering builds as units, PD_LOWERED_EXTERNALS, (extsig) audible and >= 120 dB vs the shim-hosted external in both pd modes; probes of the classes of the leg's rows, lrshift~, bob~ and the cyclone ones, (externals-pd) audible, >= 90 dB vs libpd running the real external, not below the dB harness/baselines/externals-pd-<mode>.txt holds, with a line-exact trace in both pd modes; the C externals library of externals/build.sh builds for native, wasm32 and thumbv7em, its avg~ / lrshift~ / choice patches render bit for bit equal natively and on wasm32 under wasmtime (the choice patch reaches the shim's heap-full exit there too), an avg~ patch links for thumbv7em with the OWL flags and its -emit-header names the library and the setup symbols (extlib); MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv; every row of mainline hvcc's supported.md keeps hvcc's verdict and pdlang's hvcc-mode result in harness/hvcc-scope.tsv)"
 }
 
 # bench tier: MEASUREMENT, not a pass/fail gate. harness/bench_pd.py (hvcc speed patches + kernel
@@ -1418,73 +1413,11 @@ tabsig_hv () {
   say "tabsig-hv tier: PASS"
 }
 
-# blockunit-pd: GATED, a leg of `full` after tabsig-hv. The block units (`fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`:
-# lower/unit.rs) in libpd / pdlang mode vs libpd. Every probe of $BLOCKUNIT_PD_PROBES (one folder per row, its main file <row>/<row>.pd, a host
-# event list beside it as <row>.events.txt) goes through harness/plibpd.py and must be audible with a line-exact print
-# trace, at least 8 rows per prefix, and each row's dB vs libpd must be at least $BLOCKUNIT_PD_BAR (120) and not below
-# the dB harness/baselines/blockunit-pd-<mode>.txt holds for it (`inf` held means inf). The suite's `exact` bar (inf dB) does
-# not fit: pdlang mode's kernel computes in binary32 (the deviation `fft-float`, docs/DESIGN-compat.md), and a
-# binary64 kernel that is not Ooura's own differs from libpd's in an ulp of results that cancel to near zero.
-# BLOCKUNIT_PD_PROBES (a space-separated list of dirs) and BLOCKUNIT_PD_BASELINES (the directory of the lists) replace
-# the defaults, for testing the check. hvcc mode keeps its refusal and has no row here. The prefix:
-#   p243  fft~ / ifft~ over the 64-point tick: a sine between bins, fft -> ifft (gain 1/64), a signal in the imaginary
-#         inlet, the inverse of a ramp and a sine spectrum, a Hann-windowed sine, both outlets on both channels, the
-#         tap (an osc~ into the unit and the dac~), two units in series (levels 0 and 1), the unit inside a
-#         delwrite~ / delread~ loop of 128 samples, a sig~ constant, a host message ([r fq]) and a metro driving the
-#         osc~ frequency into the unit, and a float (a message box) on the left inlet
-#   p244  rfft~ / rifft~ / framp~: the half spectrum of a sine, rfft~ -> rifft~ (gain 1/64), the inverse of a ramp and a
-#         sine half spectrum, the packed layout at bin 0 and bin 32, framp~ of an rfft~ (both outlets), of a faint
-#         spectrum (both sides of its `pow > 1e-19` test), of silence and of two oscillators, a spectral gain, a signal
-#         in the imaginary inlet, the pair inside a delwrite~ / delread~ loop of 128 samples, a host message into the
-#         osc~ frequency and a float on rifft~'s left inlet
-#   p280  reblocked canvases (`block~ N [overlap]` in a sub-patch: lower/unit/region.rs): a non-aligned osc~ through
-#         `block~ 256`, `1024` and `128` (the output N - 64 frames late), an osc~ and a phasor~ inside (state advancing N
-#         a run), `block~ 512 2`, `512 4` and `256 4` (overlap-add), two regions in series, two inlet~ and two outlet~,
-#         the region beside the direct osc~ on the other channel (the tap), a plain sub-patch inside the region and the
-#         region as an abstraction
-#   p283  the transforms over a reblocked canvas's block length (`fft~` / `ifft~` / `rfft~` / `rifft~` inside a `block~ N
-#         [overlap]` sub-patch: the inner graph cut around them, lower/unit/region.rs): rfft~ -> rifft~ (gain 1 / N) of a
-#         non-aligned osc~ at N = 512, 128 and 2048 (the output N - 64 frames late), `block~ 1024 4`, a spectral gain, the
-#         packed half spectrum straight to two outlet~s, fft~ -> ifft~ with a sig~ 0 imaginary input, two pairs in series, a
-#         noise~ read by the transform and directly (the tap), the region beside the direct osc~ and an outer 64-point
-#         rfft~ -> rifft~, and `block~ 512 2` with fft~ -> ifft~
-#   p284  `sqrt~`, `clip~`, `framp~` and `tabreceive~` over a reblocked canvas's block length: `sqrt~` of a squared signal
-#         and of one with negative samples, `clip~ -0.5 0.5` of a loud oscillator and `clip~` with no argument, `rfft~ ->
-#         framp~` at `block~ 512` and `1024 2` (frequency and amplitude out), `framp~` into `rifft~`, a 512-point Hann
-#         table at `block~ 512` and `1024` (zeros after its points), a table of 100 points at `block~ 256`, a `tabreceive~`
-#         with no argument, and a region beside a plain 64-sample canvas each holding a `tabreceive~` of one table
-#   p285  `expr~` and `tabsend~` over a reblocked canvas's block length: `expr~ 50 + 20 * log($v1)/log(10)` of a squared
-#         signal then `max~ 0` at `block~ 512`, two and three `$v` inlets, `block~ 1024 2` and `512 4`, a constant
-#         expression, a `;`-separated box with two outlets, a comparison with `abs`; a region's `inlet~ -> tabsend~` and
-#         `tabreceive~` of one table with the receiver sorted before and after the sender (the previous window's samples
-#         and the window's own), a table of 100 points in a block of 256, `block~ 512 2`, a table longer than the block,
-#         two receivers on both sides of the sender, and a sample `tabsend~` flushes to 0
-#   p307  signal -> control objects and `vd~` in a cut tick (`env~`, `threshold~`, `snapshot~` beside and after a region)
-#   p309  what a reblocked canvas takes from load time (lower/unit/loadfix.rs): an argument-less `block~` a loadbang sets
-#         (overlap 1 and 4, through `s` / `r` and a `;` message), a load-time float into an argument-less `*~` and into
-#         `*~ 0.9` / `+~`, `tabsend~` / `tabreceive~` in a set-at-load canvas, the phase vocoder's load chain around
-#         `rfft~ -> rifft~`; and `rsqrt~` / `q8_rsqrt~` / `q8_sqrt~` in a region
-#   p321  I04L's fft-analysis (`harness/testdata/regionctl-cycle295/fftprobes`, committed files no generator writes;
-#         the region-control rows beside them are tests/cases/vanobj.mk's p318-p331): a `tabsend~` in a plain sub-canvas of a
-#         region with `rfft~` / `rifft~`, its `tabreceive~` before it (the ring), beside a Hann `tabwrite~` set at load,
-#         at `block~` 1024 4, 512 1, 1024 1, 2048 4, 256 1, 512 2, 1024 2 and 2048 2
-#   p323  I05L's fft-analysis without its gain (the same fftprobes dir): two `tabreceive~` windows around `rfft~ ->
-#         rifft~` in a region whose Hann `tabwrite~` (a sub-canvas created after it) Pd runs first, at `block~` 1024 4,
-#         512 2, 2048 4, 256 1, 512 1, 1024 1, 1024 2 and 2048 2
-#   p337  a delay line a cut tick writes in its first segment (lower/unit.rs `plan_lines`), beside a `vd~` that reads
-#         the tick's own samples there: a `block~ 1` resonator recorded by an early `tabwrite~` read by a `block~ 128`
-#         region and at the root, a root `vd~` sorted after its writer into a region and into a transform, `block~ 1` /
-#         `2` / `4` resonators into a region or a transform (one created in the reverse order), a line with two `vd~`s
-#         in a `block~ 1` canvas and at the root on both sides of its writer
-BLOCKUNIT_PD_PROBES="${BLOCKUNIT_PD_PROBES:-$HARNESS/testdata/blockunit-cycle243/probes $HARNESS/testdata/blockunit-cycle277/probes $HARNESS/testdata/blockunit-cycle278/probes $HARNESS/testdata/blockunit-cycle279/probes $HARNESS/testdata/blockunit-cycle280/probes $HARNESS/testdata/regionctl-cycle295/fftprobes}"
-BLOCKUNIT_PD_BASELINES="${BLOCKUNIT_PD_BASELINES:-$HARNESS/baselines}"
-BLOCKUNIT_PD_BAR="${BLOCKUNIT_PD_BAR:-120}"
-
 # pd_leg_check LEG MODE PLIBPD-LOG ROWS-FILE HELD-LIST BAR: each row of ROWS-FILE (named by its .pd's folder) against
 # plibpd's line of it (`<row> <dB|inf> audible <n>/<n> same ...`) and HELD-LIST (`<row> <dB|inf>`, `#` comments). A
 # row fails when it is missing, unlisted, not audible, has no line-exact trace, is below BAR dB, or is below its held dB
 # (held `inf`: not inf); a row above its held dB is reported as improved. Prints the counts, each line led by the leg's
-# name LEG (blockunit-pd, externals-pd); exit 1 on a failure.
+# name LEG (e.g. externals-pd); exit 1 on a failure.
 pd_leg_check () {
   local r
   : > "$3.names"
@@ -1564,23 +1497,7 @@ pd_leg_run () {
   echo "$leg: PASS (every probe audible, >= $bar dB vs libpd, not below its held dB and line-exact in its print trace in libpd and pdlang mode, at least 8 per prefix; the prefixes counted, from the probe files: $prefixes)"
 }
 
-blockunit_pd_run () {  # $1 = pdlang binary
-  pd_leg_run blockunit-pd "$BLOCKUNIT_PD_PROBES" "$BLOCKUNIT_PD_BASELINES" "$BLOCKUNIT_PD_BAR" "$1"
-}
-
-blockunit_pd () {
-  versions
-  cd "$SRC" || fail "cannot cd to $SRC"
-  say "cargo build"
-  cargo build || fail "cargo build failed"
-  BIN="$CARGO_TARGET_DIR/debug/pdlang"
-  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
-  cd "$ROOT" || fail "no repo root"
-  blockunit_pd_run "$BIN"
-  say "blockunit-pd tier: PASS"
-}
-
-# extsig: GATED, a leg of `full` after blockunit-pd. The C externals the compiler embeds (Pd's extra/ classes, harness/ext_descgen.py
+# extsig: GATED, a leg of `full` after tabsig-hv. The C externals the compiler embeds (Pd's extra/ classes, harness/ext_descgen.py
 # `MANIFEST`; lower/unit/ext.rs) in libpd and pdlang mode. harness/ext_signal_check.py compiles each probe of $EXTSIG_PROBES
 # (`p249_*.pd` for lrshift~, `p250_*.pd` for bob~, `p249_zz_core_units.pd` with both units and `p250_zzz_core_control.pd`
 # with `choice` (linked, no signal reference, only the dry channel audible): every lowered class is in a probe named with `_zz`, and each stays within the shim's 32 instances, 32 classes and 64 inlets / outlets, which `--self-test` checks too; at least 8 per prefix; an externals library's probes are cyclone-ext's), links the object with harness/pdlang_param_shim.c, externals/shim/pdshim.c and the
@@ -2508,7 +2425,6 @@ case "${1:-}" in
   sigexpr) shift; sigexpr "$@" ;;
   tests) tests ;;
   tabsig-hv) shift; tabsig_hv "$@" ;;
-  blockunit-pd) shift; blockunit_pd "$@" ;;
   extsig) shift; extsig "$@" ;;
   externals-pd) shift; externals_pd "$@" ;;
   extlib) shift; extlib "$@" ;;
@@ -2516,5 +2432,5 @@ case "${1:-}" in
   inexact) shift; inexact "$@" ;;
   inexact-gate) shift; inexact_gate "$@" ;;
   paramvec) shift; paramvec "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|vanilla-inv|hvcc-scope|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|ctlexpr [control_vectors.py args]|sigexpr [control_vectors.py args]|tests|tabsig-hv|blockunit-pd|extsig|externals-pd|extlib|cyclone-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|vanilla-inv|hvcc-scope|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|ctlexpr [control_vectors.py args]|sigexpr [control_vectors.py args]|tests|tabsig-hv|extsig|externals-pd|extlib|cyclone-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
 esac

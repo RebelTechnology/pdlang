@@ -1405,7 +1405,7 @@ code (`pdvdguard_tests::pd_ref_n`) with a host message into the delay time at sa
 first, 1 ms and 10 ms lines swept through both clamps and across many ticks, on the root canvas and in `block~ 32` and
 `block~ 16` canvases, at host blocks of 64, 37 and 1 samples; a mutant that restarts `fn` at each block-loop run
 fails 3 of its 4 tests and no earlier one. Every earlier `vd~` test passes. `bash ci/gate.sh plibpd-gate`: 0 rows
-moved in both pd modes; `fmpd-gate`: 0 moved in both; the vanilla-object leg, `blockunit-pd`, `pdref-gate` and `tests` pass.
+moved in both pd modes; `fmpd-gate`: 0 moved in both; the vanilla-object leg, the block-unit leg (now `tests/cases/blockunit.mk`), `pdref-gate` and `tests` pass.
 hvcc mode's IR is identical on the irdiff's default rows (`differing=0`); libpd and pdlang mode differ on the same 33
 rows (131 comparisons each), every one holding a `vd~` or `delread4~` (29 in the row's file, the 4 FascinationMachine
 patches through an abstraction: `harness/irdiff_mode.sh --tag --sel 'vd~|delread4~'`).

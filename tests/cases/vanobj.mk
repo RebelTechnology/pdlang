@@ -4852,7 +4852,7 @@ p319i_bang_nest-libpd p319i_bang_nest-pdlang: golden/libpd/p319i_bang_nest.out
 # `tabsend~`) at 1024 4 and at 512 2 over a table shorter than the block, both two sub-canvases down (`p321s_mid`); and
 # the chains that never fire: I04L's recorder `p321s_rec` fed by an unnamed `bng` only (its `tabwrite~` over `adc~ 1`
 # and its `samplerate~` resize dropped) beside a root `tabread4~`, and the resize chain alone at the root. The transform
-# rows of this shape are blockunit-pd rows (`harness/testdata/regionctl-cycle295/fftprobes`).
+# rows of this shape are tests/cases/blockunit.mk's p321 rows.
 p321a_send_1024_4-libpd p321a_send_1024_4-pdlang: golden/libpd/p321a_send_1024_4.out
 	exact $@ $^
 	trace $@ $^
