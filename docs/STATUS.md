@@ -535,7 +535,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `poly` in libpd / pdlang mode: 17 voices or more, `resize`, a bang, a symbol into inlet 1, a message reaching the poly from its own output | refused |
 | `switch~` as Pd's d_ugen.c: off at load, a float at a tick start, off = zero `outlet~`s and no state advance; sub-patch, abstraction, root | PASS |
 | `switch~` in libpd / pdlang mode: reblocking, `set`, two per canvas, nested, an unmodelled class or message inside, a bang into state | refused |
-| `block~ N [overlap]` in pd modes over `osc~` `phasor~` `noise~` `sig~`, binops, `sqrt~` `rsqrt~` `clip~` `expr~`, FFT family, `framp~`: N-64 delay | PASS |
+| `block~ N [overlap]` in pd modes over `osc~` `phasor~` `noise~` `sig~` `cos~`, binops, `sqrt~` `rsqrt~` `clip~` `expr~`, FFTs, `framp~`: N-64 delay | PASS |
 | A `set` into a sub-canvas `block~`, a float into a region binop's right inlet, only load time sends (`loadbang` `s` `r` `;`): as arguments | PASS |
 | The same through a nameless `floatatom` or two `r` of one name that reach apart (libpd / pdlang; a static-route `floatatom` stays refused) | PASS |
 | The same with a number box receiving the name the patch also sends to, under the default receive rule (a readout, I07L) | PASS |
