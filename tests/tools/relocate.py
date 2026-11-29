@@ -198,8 +198,19 @@ def rewrite(stale):
 
 
 def main(argv):
-    check = "--check" in argv
-    skip = {argv[i + 1] for i, a in enumerate(argv) if a == "--skip" and i + 1 < len(argv)}
+    check, skip, i = False, set(), 0
+    while i < len(argv):
+        if argv[i] == "--check":
+            check = True
+        elif argv[i] == "--skip" and i + 1 < len(argv):
+            i += 1
+            skip.add(argv[i])
+        else:
+            # Any other argument (`--help` too) stops before anything moves.
+            print(__doc__.strip().splitlines()[0])
+            print(f"relocate: unknown argument {argv[i]!r}", file=sys.stderr)
+            return 2
+        i += 1
     fam_of, errors = families()
     where, links = inventory()
     want, shared, errs = placement(fam_of, where)
