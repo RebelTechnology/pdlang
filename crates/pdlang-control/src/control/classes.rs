@@ -998,6 +998,14 @@ pub(crate) fn check_node_class(
         if super::ext_q::is_pd_ext_box(n) && patch.compat.follows_pd() {
             return Ok(());
         }
+        // libpd / pdlang mode lower `vline~` on the run-time queue (vline.rs), which refuses a signal into it by name;
+        // hvcc mode keeps the class refused.
+        if n.kind == NodeKind::Object && n.name == "vline~" && patch.compat.follows_pd() {
+            return match super::vline::vline_shape_refusal(patch, n) {
+                Some(e) => Err(e),
+                None => Ok(()),
+            };
+        }
         // libpd / pdlang mode lower the vanilla `vu` meter on the run-time queue (vu.rs); hvcc has no `vu`, so hvcc mode
         // keeps the class refused.
         if super::vu::is_pd_vu_box(n) && patch.compat.follows_pd() {

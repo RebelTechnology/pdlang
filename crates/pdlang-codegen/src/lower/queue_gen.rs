@@ -1945,6 +1945,100 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     b.build_store(w(PL_SET, "pls.sp"), s).unwrap();
                     b.build_store(w(PL_TARGET, "pls.tp2"), s).unwrap();
                 }
+                // A pd-mode `vline~`'s float / stop (d_ctl.c:310-385, eval/vline.rs) on its cells. The float's time is
+                // `clock_gettimesince(x_referencetime)`, the box made at time 0: `cur / 14112` (the sample clock's i64
+                // over `14112 << k`). A segment dropped at the cap posts once per box.
+                QStmt::PdVline { cell, cap, f } => {
+                    use pdlang_control::control::vline as vl;
+                    let cp = qwc(b, self.base, self.lay.cw(*cell as usize), "vl.cp");
+                    match f {
+                        None => {
+                            let sf = super::eval::vline::vline_stop_fn(self.module);
+                            b.build_call(sf, &[cp.into()], "").unwrap();
+                        }
+                        Some(fv) => {
+                            let cur = qt_load(
+                                b,
+                                qwc(b, self.base, self.lay.pd + QP_CUR, "vl.curp"),
+                                &self.lay,
+                                "vl.cur",
+                            );
+                            let (curd, unit) = match self.lay.sc {
+                                Some(k) => (
+                                    b.build_signed_int_to_float(
+                                        cur.into_int_value(),
+                                        f64t,
+                                        "vl.curd",
+                                    )
+                                    .unwrap(),
+                                    pdlang_control::control::sclock_ms_unit(k) as f64,
+                                ),
+                                None => (
+                                    cur.into_float_value(),
+                                    pdlang_control::control::PD_UNITS_PER_MS,
+                                ),
+                            };
+                            let now = b
+                                .build_float_div(curd, f64t.const_float(unit), "vl.now")
+                                .unwrap();
+                            let ff = super::eval::vline::vline_float_fn(self.module);
+                            let dropped = b
+                                .build_call(
+                                    ff,
+                                    &[
+                                        cp.into(),
+                                        i32t.const_int(*cap as u64, false).into(),
+                                        self.v(fv, loc).into(),
+                                        now.into(),
+                                    ],
+                                    "vl.drop",
+                                )
+                                .unwrap()
+                                .try_as_basic_value()
+                                .basic()
+                                .expect("i1")
+                                .into_int_value();
+                            let ovp = qwc(
+                                b,
+                                self.base,
+                                self.lay.cw((*cell + vl::VL_OVF) as usize),
+                                "vl.ovp",
+                            );
+                            let ov = b.build_load(i32t, ovp, "vl.ov").unwrap().into_int_value();
+                            let first = b
+                                .build_int_compare(IntPredicate::EQ, ov, i32t.const_zero(), "vl.first")
+                                .unwrap();
+                            let post = b.build_and(dropped, first, "vl.post").unwrap();
+                            let func = b.get_insert_block().unwrap().get_parent().unwrap();
+                            let bpost = llctx.append_basic_block(func, "vl.postb");
+                            let bcont = llctx.append_basic_block(func, "vl.cont");
+                            b.build_conditional_branch(post, bpost, bcont).unwrap();
+                            b.position_at_end(bpost);
+                            b.build_store(ovp, i32t.const_int(1, false)).unwrap();
+                            let consts: Vec<pdlang_control::control::MAtom> = vl::VLINE_OVERFLOW_TEXT
+                                .iter()
+                                .map(|s| pdlang_control::control::MAtom::Sym(s.to_string()))
+                                .collect();
+                            let pts = self.print_ts();
+                            let (pf, lab, arr, n) =
+                                print_call_args(self.module, vl::VLINE_OVERFLOW_LABEL, &consts);
+                            b.build_call(
+                                pf,
+                                &[
+                                    self.pctx.into(),
+                                    lab.into(),
+                                    pts.into(),
+                                    arr.into(),
+                                    i32t.const_int(n as u64, false).into(),
+                                ],
+                                "",
+                            )
+                            .unwrap();
+                            b.build_unconditional_branch(bcont).unwrap();
+                            b.position_at_end(bcont);
+                        }
+                    }
+                }
                 // Cycle 117 (w2-pdmetro, D2): Pd's timer_bang (x_time.c:362-366): cells c, c + 1 = cur (f64).
                 // Cycle 123 (sample clock): the i64 `cur` in the same two cells.
                 QStmt::PdTimerSet(c) => {

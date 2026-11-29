@@ -825,6 +825,9 @@ pub(super) struct CtlRt<'ctx> {
     /// Cycle 46: the run-time control queue (docs/STATE-ABI.md 4r); `None` on every
     /// patch without a queue plan (unchanged IR).
     pub(super) queue: Option<QueueRt<'ctx>>,
+    /// Per queue-driven pd-mode `vline~` (`QueuePlan::vline_cells`): (node, word of its first cell in the queue
+    /// block, segment cap); `emit_block_loop` runs its perform each sample (eval/vline.rs).
+    pub(super) vlines: Vec<(usize, usize, u32)>,
     /// Cycle 105 (B105 step 3 part 1): `-fcompat=libpd`'s tick delivery of the static schedule
     /// (`ControlPlan::pd_ticks`). Then `sts` is a private constant `[ndisp x double]` of Pd times and
     /// `ord` a private constant `[ndisp x i32]` (globals, not state). `None`: hvcc mode (unchanged IR).
@@ -3084,6 +3087,14 @@ pub(super) fn build_ctl_rt<'ctx>(
         }
         qr
     });
+    let vlines = match (&queue, cp.queue.as_ref()) {
+        (Some(qr), Some(q)) => q
+            .vline_cells
+            .iter()
+            .map(|(n, c, cap)| (*n, qr.lay.cw(*c as usize), *cap))
+            .collect(),
+        _ => Vec::new(),
+    };
     let rt = CtlRt {
         now,
         ev,
@@ -3099,6 +3110,7 @@ pub(super) fn build_ctl_rt<'ctx>(
         k,
         timed,
         queue,
+        vlines,
         pd: pd_rt,
         mode,
     };

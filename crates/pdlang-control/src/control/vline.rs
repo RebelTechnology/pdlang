@@ -35,8 +35,12 @@ pub const VL_HEAD: u32 = 11;
 pub const VL_CNT: u32 = 12;
 /// 1 (u32 bits) once the dropped-segment post was made (it is made once per box).
 pub const VL_OVF: u32 = 13;
+/// pdlang mode only (the sample clock): Pd's logical time in Pd units (f64), grown by Pd's `SYSTIMEPERTICK` at each
+/// tick start as `sched_tick` grows `pd_systime` (`src/m_sched.c:367-386`), so the perform's time is Pd's double; the
+/// sample clock holds the tick end exactly, which differs from Pd's rounded sum in the last bits.
+pub const VL_SYS: u32 = 14;
 /// The first segment's cells.
-pub const VL_SEGS: u32 = 14;
+pub const VL_SEGS: u32 = 16;
 /// One segment: `s_targettime` (f64), `s_starttime` (f64), `s_target` (f32).
 pub const VL_SEG_WORDS: u32 = 5;
 pub const VS_TTIME: u32 = 0;

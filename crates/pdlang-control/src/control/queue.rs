@@ -273,6 +273,14 @@ pub enum QStmt {
     /// Cycle 137: `line_stop`'s state (compatibility >= 48, `0x190-0x1f9`): `setval` = `targetval` if `cur >=
     /// targettime`, else the value at `cur`; then `targetval = setval` (the clock is unset by a `Clear`).
     PdLineStop(u32),
+    /// A pd-mode `vline~`'s method on its cells from `cell` (a box of `cap` segments, [`crate::control::vline`]):
+    /// `Some(f)` is `vline_tilde_float` of `f` at the dispatched node's time `cur` (it reads and clears the box's
+    /// inlet 1 and 2 cells), `None` is `vline_tilde_stop`.
+    PdVline {
+        cell: u32,
+        cap: u32,
+        f: Option<QV>,
+    },
     /// Cycle 74 (w1-fm10, B77 (b)): run shared dispatch body [`QueuePlan::procs`]`[proc]` to completion here, its
     /// parameter `i` = `args[i]` (docs/DESIGN-control-runtime.md section 39). Only in [`QTarget::sbody`] and in
     /// the procs; never in a flat [`QTarget::body`].
@@ -734,6 +742,9 @@ pub struct QueuePlan {
     /// a ramp's tick count is in runs of the canvas ([`crate::control::pd_line_nticks_at`]) and its kernel steps
     /// once a run. Empty for every patch without one.
     pub line_blocks: Vec<(u32, crate::control::LineBlock)>,
+    /// libpd / pdlang mode: each queue-driven `vline~` as (node, first cell, segment cap), node order; the signal
+    /// loop runs its perform on the cells each sample after the due messages ([`crate::control::vline`]).
+    pub vline_cells: Vec<(usize, u32, u32)>,
     /// Cycle 63 (B70): the `bp~` whose centre frequency the queue sets, as (node, first of its three
     /// coefficient cells b0 a1 a2; their init values are written by the signal lowering's init from the
     /// loadbang chain); the biquad reads them each sample. Empty on every earlier queue plan.
@@ -2150,6 +2161,35 @@ impl<'a> QMachine<'a> {
                     };
                     self.cells[c + PL_SET as usize] = s;
                     self.cells[c + PL_TARGET as usize] = s;
+                }
+                QStmt::PdVline { cell, cap, f } => {
+                    let c = *cell as usize;
+                    let cells = &mut self.cells[c..c + super::vline::vline_words(*cap) as usize];
+                    match f {
+                        Some(f) => {
+                            let now = match self.sc {
+                                Some(k) => self.pcur as i64 as f64 / sclock_ms_unit(k) as f64,
+                                None => self.pcur / super::PD_UNITS_PER_MS,
+                            };
+                            let f = Self::val(loc, f);
+                            if super::vline::vline_float(cells, *cap, f, now)
+                                && cells[super::vline::VL_OVF as usize].to_bits() == 0
+                            {
+                                cells[super::vline::VL_OVF as usize] = f32::from_bits(1);
+                                let pts = match self.sc {
+                                    Some(_) => sclock_sample(self.pcur as i64, self.us),
+                                    None => super::pd_print_ts(self.pcur, self.sr),
+                                };
+                                let text = super::vline::VLINE_OVERFLOW_TEXT;
+                                self.prints.push((
+                                    pts,
+                                    super::vline::VLINE_OVERFLOW_LABEL.to_string(),
+                                    text.iter().map(|s| TVal::S(s.to_string())).collect(),
+                                ));
+                            }
+                        }
+                        None => super::vline::vline_stop(cells),
+                    }
                 }
                 QStmt::PdTimerSet(c) => {
                     // Cycle 123 (sample clock): the i64 `cur` itself.

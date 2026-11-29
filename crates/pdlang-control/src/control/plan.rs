@@ -567,6 +567,21 @@ impl ControlPlan {
         // classified, so its `~` never makes it a signal object there. A patch the queue does not take keeps the flow
         // below and its text unchanged (B26). The pd modes keep the class refused (Pd's `samplerate~` is not
         // measured against libpd here).
+        // libpd / pdlang mode: a patch with a `vline~` the run-time queue drives builds on the queue (vline.rs), its
+        // load-time messages at logical time 0 as Pd's; the static schedule does not model `vline~`. A queue refusal
+        // that names `vline~` is the patch's; any other refusal keeps the flow below and its text.
+        if patch
+            .nodes
+            .iter()
+            .any(|n| super::vline::q_vline_target(patch, n))
+            && check_lowered_classes_env(patch, true, true).is_ok()
+        {
+            match build_queue(patch) {
+                Ok(q) => return Ok(Some(queue_plan_with_signal_cells(patch, q))),
+                Err(qe) if qe.contains("vline~") => return Err(qe),
+                Err(_) => {}
+            }
+        }
         if hv_samplerate_entry(patch) {
             if let Ok(q) = build_queue(patch) {
                 return Ok(Some(queue_plan_with_signal_cells(patch, q)));

@@ -379,6 +379,23 @@ pub(super) fn resolve_edge(
     // Cycle 159 (w2-resolve, M8 O7): the class is matched once, here, in the walk's arm order with every guard; each
     // family function below holds its arms' bodies unchanged (docs/ARCHITECTURE.md section 4 lists the families).
     match src.name.as_str() {
+        // A pd-mode `vline~` the run-time queue drives: its perform runs on its queue cells each sample
+        // (`emit_block_loop`, eval/vline.rs), seeded into the memo as a queue `line~` is.
+        "vline~"
+            if srp
+                .ctl
+                .as_ref()
+                .and_then(|c| c.queue.as_ref())
+                .is_some_and(|q| q.vline_cells.iter().any(|(n, _, _)| *n == src.index)) =>
+        {
+            if edge.src_outlet != 0 {
+                return Err(format!(
+                    "vline~ (node {}) has no outlet {}",
+                    src.index, edge.src_outlet
+                ));
+            }
+            Ok(Signal::Ctl(src.index))
+        }
         "osc~" | "phasor~" | "line~" => resolve_source(
             patch,
             edge,
