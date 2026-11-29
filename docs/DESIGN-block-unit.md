@@ -1575,8 +1575,42 @@ libpd and pdlang mode; hvcc mode unchanged (hvcc's `table` has no receiver).
   `qtfm1.pd:4350`) "has no scalar arg and no signal on inlet 1: `*~` (node 106954798) is deleted by hvcc with its
   connections (its k is 0 and nothing is connected to its right inlet): the effect on node 106954778 inlet 0 (*~) is not
   modelled". The right inlet's signal reaches a `*~` with no argument and nothing on its right inlet; hvcc deletes such
-  a box with its connections, and `InletOrder::dropped` (`lower/plans.rs`), which carries that rule, is built in every
-  mode, so the pd modes refuse it too, where Pd's `*~` reads its unconnected right inlet as zeros and outputs 0.
+  a box with its connections, which hvcc mode keeps; the pd modes lower Pd's `x * 0` there (docs/DESIGN-compat.md "A `*~`
+  whose k is 0"), and that refusal is gone.
+- **Past the `*~`: a same-tick `delread~` beside the unit** (the unedited copy, its `seed` boxes as saved, both pd modes
+  alike, capped at 8 GB: the static route's one refusal, and `dev queue-diag --all` says `queue: OK`): `rev3~.pd:412`, `[delread~
+  $0-early1 1.42763]` in `pd early` / `pd read1` of `[rev3~ 100 90 3000 20]` (`qtfm1.pd:4163`), "delread~ (object 1)
+  reads delwrite~ (node 67108865) in the same tick: Pd runs the writer first, and the delay of 1.42763 ms is 11 samples at
+  8000 Hz, below one tick (64 samples); the block unit block~ (node 124780589) cuts the tick ..." (section "What the cut
+  keeps and what it refuses"). rev3~'s early reflections are four such pairs (lines `$0-early1` .. `$0-early4`, each
+  written in `pd write<k>` and read in `pd read<k>` 1.42763, 3.23873, 5.2345 and 7.82312 ms later, each line as long as
+  its delay; Pd sorts each writer first, and every delay is below a tick at 8000 Hz), and no line's `delwrite~` input
+  reads a unit output (the change below moves all four).
+  - *The design that lifts it.* A cut tick already writes a line in its first segment beside its reads when a same-tick
+    `vd~` needs it (`unit::plan_lines`, `UnitPlan::del_first`, section "A line written in segment 0"), and a cut tick loads
+    every `delread~` in that segment, after the line's write when Pd sorts the writer first (`lower/abi.rs`'s delay block,
+    `writes_here`). The same move lifts a same-tick `delread~`: `plan_lines` takes the lines such a reader reads
+    (`delay::unit_pairs`: Pd sorts the writer first, a delay below a tick at 8000 Hz) as lines that want segment 0, writes
+    them there on the `vd~`'s condition (the `delwrite~` input reads no unit output; no `vd~` of the line is evaluated in a
+    later segment), and `refuse_split_delay_pairs` refuses only a pair whose line stays in the last segment, naming why
+    ("its `delwrite~` reads the block unit ... (node N), so pdlang writes the line in the tick's last segment").
+  - *Measured.* That change (the loop's `.10km/evidence/cycle328-worker1-f5vzpzgz/qtfm1/lift-same-tick-delread.patch`)
+    builds the simple pair bit for bit as the same patch without the unit, in both pd modes: `osc~ 440 -> delwrite~ d 100`,
+    `delread~ d <ms> -> dac~` right, `osc~ -> block_unit_copy~ -> dac~` left, `<ms>` 0, 0.5, 1, 2 and 7.9, and the
+    clamped short line (`delwrite~ d 1`, `delread~ d 10`); and the pair whose writer reads the unit stays refused with the
+    reason. A message-driven `phasor~` / `osc~` / `line~` / `sig~` into the moved line builds too (`rfft~` as the unit). On
+    qtfm1 it moves rev3~'s four lines into segment 0 and the compile then panics in the last segment's emission,
+    "control-driven node 115343367 must be pre-seeded in the sample" (`lower/eval.rs`): that node is a queue-driven
+    `phasor~` (`[+ ] -> [phasor~]`, the reverb's modulation) in the four lines' inputs and in both output trees, and the
+    cut plan's walk (`unit::segment`) gives the last segment no tap for it although the emission there evaluates it.
+    Why the walk does not reach it from the last segment's roots is not known; until it is, a moved line can make the
+    emission read a leaf the plan does not carry, so the change is not in the tree and the pair stays refused. Evidence:
+    `qtfm1_lift_panic_libpd.log`, `qtfm1_lift_panic_backtrace.log`, `qtfm1_lift_diag.log` (the instrumented build's lines,
+    `lift-diag-instrumentation.diff`) in the same folder.
+  - *Next step.* Find which of the last segment's evaluations reaches the `phasor~` past the walk (compare the roots
+    `lower/abi.rs` `emit_block_loop` evaluates in a `SegRole::Last` segment with `build_plan`'s `sinks`, and the
+    operands `Signal::kids` lists with those `eval_node` evaluates), make the walk see it, then apply the patch, rerun
+    qtfm1 and quote its next refusal.
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the

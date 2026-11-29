@@ -202,7 +202,9 @@ pub(super) struct InletOrder {
     /// Identity binops hvcc split into `c0 + fold(rest)` (see above).
     pub(super) ident_split: std::collections::HashSet<usize>,
     /// `*~ 0` nodes: hvcc removes them AND their connections (HLangBinop.py:
-    /// "this object does nothing at all"). Feeding a fan-in is a hard error.
+    /// "this object does nothing at all"). Feeding a fan-in is a hard error in hvcc mode; the pd modes, where Pd keeps
+    /// the box, read it as hvcc's +0 only for a lone connection into a `dac~` or a binop's right inlet and as `x * 0`
+    /// everywhere else (`resolve_edge`).
     pub(super) dropped: std::collections::HashSet<usize>,
 }
 

@@ -8,6 +8,7 @@
 //! `harness/forms/sweep-rows-pow99.txt` (harness/sweep.py), this module checks the lowering itself in the JIT.
 
 use super::*;
+use pdlang_front::pdparse::CompatMode;
 
 fn load(rel: &str) -> Patch {
     let path = format!(
@@ -324,6 +325,30 @@ fn deleted_mul_into_the_exponent_is_zero() {
         "{}",
         e
     );
+}
+
+/// pw27 in the pd modes: vanilla Pd keeps the `*~`, so the base is `x * 0` (+0 or -0) and `(+-0) ^ 2 * 0.3` is +0: the
+/// left channel is the other chain, `osc~ 220` times 0.2, alone (pw26's right-inlet form keeps its 1 there too).
+#[test]
+fn pd_modes_mul_into_the_base_is_x_times_0() {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let mut p = load("pw27_deleted_mul_left.pd");
+        p.compat = mode;
+        let (l, _) = render(&p, BS, BLOCKS);
+        let mut want = chain_ref(&["osc~ 220", "*~ 0.2"]);
+        want.compat = mode;
+        let (w, _) = render(&want, BS, BLOCKS);
+        assert!(w.iter().any(|v| *v != 0.0));
+        assert_eq!(bits(&l), bits(&w), "{:?}", mode);
+        let mut p = load("pw26_deleted_mul_right.pd");
+        p.compat = mode;
+        let (l, _) = render(&p, BS, BLOCKS);
+        assert!(
+            l.iter().all(|x| *x == 0.3f32),
+            "{:?}: x ^ +0 = 1, times 0.3",
+            mode
+        );
+    }
 }
 
 /// pw22: a `pow~` with no outlet connection is removed by hv2ir (quotes99 PW06); the `*~ 0.5` that fed it keeps its other consumer

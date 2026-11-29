@@ -1,0 +1,14 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 sig~ -1;
+#X obj 20 50 *~;
+#X obj 20 80 *~ 0.5;
+#X obj 20 110 osc~ 440;
+#X obj 20 140 dac~;
+#X obj 20 170 r pin;
+#X obj 20 200 loadbang;
+#X obj 20 230 print pmz;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 2 0 4 0;
+#X connect 3 0 4 1;
+#X connect 6 0 7 0;
