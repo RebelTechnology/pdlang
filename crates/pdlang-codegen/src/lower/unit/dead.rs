@@ -286,3 +286,7 @@ pub(in crate::lower) fn never_fire_drops(p: &Patch) -> HashSet<usize> {
         .map(|n| n.index)
         .collect()
 }
+
+#[cfg(test)]
+#[path = "monoblur_tests.rs"]
+mod monoblur_tests;
