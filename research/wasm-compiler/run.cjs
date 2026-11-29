@@ -7,7 +7,8 @@
 // OUTDIR holds pdlang.js and pdlang.wasm. Every `.pd` in PATCH's folder is copied into the module's file
 // system beside it (the abstraction search path). Prints one line of key=value timings in milliseconds:
 // the standalone WebAssembly.compile of the bytes, the factory's compile + instantiate + runtime start,
-// then each timed compile's wall time (after the warm-up runs), their median, min and max. --obj writes
+// the first (cold) compile, then each timed compile's wall time (after the warm-up runs), their median,
+// min and max. --obj writes
 // the object of the last run to FILE (for `cmp` with the native compiler's).
 'use strict';
 const fs = require('fs');
@@ -66,6 +67,7 @@ async function main() {
   args.forEach((s, i) => M.setValue(argv + 4 * i, M.stringToNewUTF8(s), 'i32'));
   const times = [];
   let rc = 0;
+  let firstMs = 0;
   for (let i = 0; i < a.warmup + a.runs; i++) {
     out.length = 0;
     t = performance.now();
@@ -75,12 +77,14 @@ async function main() {
       console.error(`run ${i}: exit ${rc}\n${out.join('\n')}`);
       process.exit(1);
     }
+    if (i === 0) firstMs = ms;
     if (i >= a.warmup) times.push(ms);
   }
   if (a.obj) fs.writeFileSync(a.obj, M.FS.readFile('/work/out.o'));
   const f = (x) => x.toFixed(1);
   console.log(
     `patch=${patch} mode=${a.mode} wasm_compile_ms=${f(wasmCompileMs)} instantiate_ms=${f(instantiateMs)} ` +
+      `first_compile_ms=${f(firstMs)} ` +
       `runs=${times.length} warmup=${a.warmup} median_ms=${f(median(times))} min_ms=${f(Math.min(...times))} ` +
       `max_ms=${f(Math.max(...times))} obj_bytes=${M.FS.stat('/work/out.o').size} all_ms=${times.map(f).join(',')}`
   );

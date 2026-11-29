@@ -14,7 +14,8 @@
 #
 # The container stages run in pdlang-wasmc:spike (`PDLANG_IMAGE=pdlang-wasmc:spike ci/container.sh run ...`, which
 # `all` does). Knobs: SCRATCH_DIR (required), WASMC_JOBS (parallel make jobs, default 8),
-# WASMC_STACK_MB (the module's stack, which the control simulation runs on: default 128).
+# WASMC_STACK_MB (the module's stack, which the control simulation runs on: default 128),
+# WASMC_OVERFLOW_CHECKS=1 (`pdlang` stage: a build with Rust's overflow checks on, into $W/out-ovf).
 set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -151,10 +152,17 @@ stage_pdlang() {
 -C link-arg=-sINVOKE_RUN=0 -C link-arg=-sEXIT_RUNTIME=0 -C link-arg=-sFORCE_FILESYSTEM=1 \
 -C link-arg=-sEXPORTED_FUNCTIONS=_main,_pdlang_run,_malloc,_free \
 -C link-arg=-sEXPORTED_RUNTIME_METHODS=callMain,FS,stringToNewUTF8,setValue -C link-arg=-Oz"
+  out=$W/out
+  if [ "${WASMC_OVERFLOW_CHECKS:-0}" = 1 ]; then
+    # A diagnostic build: integer overflow panics (with its source line) instead of wrapping.
+    export CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true
+    export CARGO_TARGET_DIR=$W/target-ovf
+    out=$W/out-ovf
+  fi
   (cd "$TREE" && cargo build --release --locked --target $TRIPLE --bin pdlang)
-  mkdir -p "$W/out"
-  cp "$W/target/$TRIPLE/release/pdlang.js" "$W/target/$TRIPLE/release/pdlang.wasm" "$W/out/"
-  ls -l "$W/out"
+  mkdir -p "$out"
+  cp "$CARGO_TARGET_DIR/$TRIPLE/release/pdlang.js" "$CARGO_TARGET_DIR/$TRIPLE/release/pdlang.wasm" "$out/"
+  ls -l "$out"
 }
 
 in_image() { # stage
