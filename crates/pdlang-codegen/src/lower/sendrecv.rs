@@ -765,7 +765,8 @@ impl SendRecvPlan {
             .map(|(key, _, _)| key)
             .collect();
         // A `VarRead`'s memo key is its read node or one of that read's element keys (`resolve_receive_delay`). The
-        // check order: the read nodes' own keys by node, then the element keys by node and element, both descending.
+        // check order: the read nodes' own keys by ascending node, then the element keys by node and element,
+        // descending.
         let mut nodes: Vec<usize> = Vec::new();
         let mut elems: Vec<(usize, usize)> = Vec::new();
         for (r, kind) in &self.reads {
