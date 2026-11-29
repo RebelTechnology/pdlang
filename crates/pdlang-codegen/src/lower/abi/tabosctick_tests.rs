@@ -147,7 +147,8 @@ fn the_root_tabosc_tests_no_tick_place_per_sample() {
 }
 
 /// The root `tabosc4~` (alone, beside a `lop~`, with a phase receive) does its tick start and end at the run's; with
-/// a cut tick, or over a table `array size` resizes, it tests its place in each sample.
+/// a cut tick, or over a table `array size` resizes, it tests its place in each sample. (A `tabosc4~` inside a
+/// `switch~` canvas is refused.)
 #[test]
 fn only_the_root_fixed_table_moves_the_tick_work() {
     for mode in PD_MODES {
