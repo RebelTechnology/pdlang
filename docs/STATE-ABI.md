@@ -1027,7 +1027,12 @@ void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples,
 - **Cycle 46:** a `print` reached from a run-time-queue dispatch (`metro`, control `line`, a self-rearming
   `del` / `pipe`; cell group 4r) is called from `pdlang_process` with the message's own `ts_samples`; its float
   atoms are run-time f32 values (an entry-block `pdlang_atom` array filled per call).
-- **Scope (refused, hard errors):** a `print` reached from a scheduled `del` bang in a patch the
+- **The static schedule's dispatches (libpd / pdlang mode):** a `print` a scheduled `del` bang or a control
+  `line`'s grain tick reaches, in a patch no other route lowers (e.g. a dispatch that also drives a signal object), is
+  called from `pdlang_process` by the dispatch's case of the dispatch switch, its `ts_samples` the dispatch's own
+  (rule P: libpd mode the sample of its Pd time, pdlang mode of its sample-clock time), set at init in one i32 state
+  cell per dispatch that prints (`ctl_pts<d>`; docs/DESIGN-control-runtime.md, the static schedule's print rule).
+- **Scope (refused, hard errors):** a `print` reached from a scheduled `del` bang in an hvcc-mode patch the
   timed path does not lower (cycle 39 text, e.g. a dispatch that also drives a signal object), a label with `$`, backslash or quote
   (`herr39_e04`), a symbol atom in a message box that can reach anything but a `print`
   (`herr39_e03`, the pre-cycle-39 text), and everything the static schedule already refused.

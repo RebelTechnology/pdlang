@@ -2645,7 +2645,14 @@ fn emit_static_dispatch<'ctx>(
     builder.build_switch(d, bcheck, &cases).unwrap();
     for (k, (_, bb)) in cases.iter().enumerate() {
         builder.position_at_end(*bb);
-        emit_rt_ops(builder, f32t, i32t, &cl.disp_ops[k], cl, oscs);
+        // A dispatch that prints (libpd / pdlang mode) reports the sample init computed for it.
+        let ts = cl.disp_pts[k].map(|p| {
+            builder
+                .build_load(i32t, p, &format!("ev.d{}.pts", k))
+                .unwrap()
+                .into_int_value()
+        });
+        emit_rt_ops(builder, f32t, i32t, &cl.disp_ops[k], cl, oscs, ts);
         builder.build_unconditional_branch(bcheck).unwrap();
     }
     builder.position_at_end(bdone);
@@ -3165,7 +3172,33 @@ pub(super) fn emit_ctx_process<'ctx>(
             tpt: remap(p.tpt),
         }),
         ndisp: cl.ndisp,
-        disp_ops: cl.disp_ops.clone(),
+        // A dispatch's print runs here: its ctx argument is this function's (init's is init's own parameter); the
+        // render ABI's NULL stays NULL.
+        disp_ops: cl
+            .disp_ops
+            .iter()
+            .map(|ops| {
+                ops.iter()
+                    .map(|op| match *op {
+                        super::RtOp::Print {
+                            f,
+                            ctxp,
+                            label,
+                            atoms,
+                            n,
+                        } if !ctxp.is_null() => super::RtOp::Print {
+                            f,
+                            ctxp: pctx,
+                            label,
+                            atoms,
+                            n,
+                        },
+                        o => o,
+                    })
+                    .collect()
+            })
+            .collect(),
+        disp_pts: cl.disp_pts.iter().map(|p| p.map(remap)).collect(),
         lines: cl
             .lines
             .iter()

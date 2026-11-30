@@ -2291,7 +2291,8 @@ p275n_makenote-libpd p275n_makenote-pdlang: golden/libpd/p275n_makenote.out
 # from a loadbang): the unit's product / quotient, tempo 0, an amount <= 0, the right inlet in the unit, a value that is
 # not exact in binary32, a metro stepped through a counter, a timer's two inlets, two units in one tick, the static
 # schedule. p276a..p276i and p276n have a receive-all marker: their idle `[r pin]` only when exposed sends the patch to
-# the run-time queue; the default build refuses a `print` reached from a scheduled `del` bang.
+# the run-time queue; the default build takes the static schedule, where the `del` bang's `print` is an op of its
+# dispatch (docs/DESIGN-control-runtime.md, the static schedule's print rule).
 p276a_sec-libpd p276a_sec-pdlang: golden/libpd/p276a_sec.out
 	exact $@ $^
 	trace $@ $^

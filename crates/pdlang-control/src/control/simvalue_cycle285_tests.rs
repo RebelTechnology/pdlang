@@ -341,20 +341,49 @@ fn every_other_value_class_reaching_a_signal_object_keeps_its_text() {
 
 #[test]
 fn a_patch_with_a_timing_class_keeps_the_classes_refused() {
-    // a `del` elsewhere makes the patch a timed one: the loadbang schedule's lift does not apply
+    // A `del` bang into a print beside a lifted `f` at the loadbang instant: hvcc mode keeps the class refused; the
+    // pd modes' lifted build models both (the `f` folded at load, the bang printed by its dispatch).
+    let beside = "#X obj 0 0 loadbang;\n#X msg 0 0 5;\n#X obj 0 0 f;\n#X obj 0 0 sig~;\n#X obj 0 0 del 10;\n\
+         #X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+         #X connect 0 0 4 0;\n#X connect 4 0 5 0;\n";
+    // A lifted `f` a `del` bang reaches: refused in every mode, with the class's text.
+    let reached = "#X obj 0 0 loadbang;\n#X obj 0 0 del 10;\n#X obj 0 0 f 5;\n#X obj 0 0 sig~;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
     for mode in MODES {
-        let p = pt(
-            "#X obj 0 0 loadbang;\n#X msg 0 0 5;\n#X obj 0 0 f;\n#X obj 0 0 sig~;\n#X obj 0 0 del 10;\n\
-             #X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
-             #X connect 0 0 4 0;\n#X connect 4 0 5 0;\n",
-            mode,
-        );
-        let e = ControlPlan::build(&p).unwrap_err();
+        let e = ControlPlan::build(&pt(reached, mode)).unwrap_err();
         assert!(
             e.contains(&format!("`f` (node 2): {}", NOT_MODELLED)),
             "{:?}: {}",
             mode,
             e
+        );
+        let p = pt(beside, mode);
+        if mode == CompatMode::Hvcc {
+            let e = ControlPlan::build(&p).unwrap_err();
+            assert!(
+                e.contains(&format!("`f` (node 2): {}", NOT_MODELLED)),
+                "{}",
+                e
+            );
+            continue;
+        }
+        let plan = ControlPlan::build(&p).expect("lowers").expect("engaged");
+        assert!(plan.queue.is_none() && plan.timed.is_none(), "{:?}", mode);
+        assert_eq!(
+            plan.root_ops,
+            vec![CtlOp::SigSet { node: 3, v: 5.0 }],
+            "{:?}",
+            mode
+        );
+        assert_eq!(plan.dispatches.len(), 1, "{:?}", mode);
+        assert_eq!(
+            plan.dispatches[0].ops,
+            vec![CtlOp::Print {
+                label: "print".to_string(),
+                atoms: vec![MAtom::Bang],
+            }],
+            "{:?}",
+            mode
         );
     }
 }

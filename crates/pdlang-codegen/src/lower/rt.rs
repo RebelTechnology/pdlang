@@ -805,6 +805,9 @@ pub(super) struct CtlRt<'ctx> {
     pub(super) ndisp: usize,
     /// Per dispatch index: its updates in order.
     pub(super) disp_ops: Vec<Vec<RtOp<'ctx>>>,
+    /// Per dispatch index: the i32 cell holding the sample its prints report (set at init, [`dispatch_print_ts`]);
+    /// `Some` only for a dispatch with a print (libpd / pdlang mode), so every other plan's IR is unchanged.
+    pub(super) disp_pts: Vec<Option<PointerValue<'ctx>>>,
     /// Per `line~` (file order): (node, [n, x, m, t] cells). In pd mode (`pd` is `Some`) the four
     /// cells are Pd's ticksleft, value, inc, target (`pdlang_control::control::PdLine`).
     pub(super) lines: Vec<(usize, [PointerValue<'ctx>; 4])>,
@@ -1507,6 +1510,7 @@ pub(super) fn emit_pd_line_step<'ctx>(
 
 /// Apply control updates (cycle 35), every op in hvcc's type and order
 /// (HvSignalLine.c:76-81 / 99-104 / 132-137, HvSignalPhasor.c:74-77 / 102-115).
+/// `ts` is the sample a print reports: `None` at the loadbang instant (0), else a scheduled dispatch's.
 pub(super) fn emit_rt_ops<'ctx>(
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
@@ -1514,6 +1518,7 @@ pub(super) fn emit_rt_ops<'ctx>(
     ops: &[RtOp<'ctx>],
     cl: &CtlRt<'ctx>,
     oscs: &[OscInstance<'ctx>],
+    ts: Option<IntValue<'ctx>>,
 ) {
     let zf = f32t.const_float(0.0);
     // `(o->n > 0) ? (o->x + o->m) : o->t` — the current output value.
@@ -1650,14 +1655,15 @@ pub(super) fn emit_rt_ops<'ctx>(
                 atoms,
                 n,
             } => {
-                // The loadbang instant: hvcc's message timestamp is 0.
+                // The loadbang instant: hvcc's message timestamp is 0. A scheduled dispatch's print (libpd /
+                // pdlang mode only) reports the dispatch's sample.
                 builder
                     .build_call(
                         f,
                         &[
                             ctxp.into(),
                             label.into(),
-                            i32t.const_zero().into(),
+                            ts.unwrap_or(i32t.const_zero()).into(),
                             atoms.into(),
                             i32t.const_int(n as u64, false).into(),
                         ],
@@ -2571,6 +2577,121 @@ pub(super) fn ctl_elem<'ctx>(
     unsafe { builder.build_in_bounds_gep(i32t, base, &[idx], nm) }.unwrap()
 }
 
+/// The sample a print of each scheduled dispatch reports (libpd / pdlang mode: hvcc mode refuses such a print), as
+/// the queue's prints report a dispatched node's time: libpd mode `control::pd_print_ts` of the dispatch's Pd time
+/// (`floor(s * 64 / TPT + PD_PRINT_EPS)`), pdlang mode `control::sclock_sample` of its sample-clock time (`(t + (us
+/// >> 7)) / us`, `us` = `control::sclock_us`). Both depend on the rate, so each is computed here at init into an i32
+/// cell of its own, one per dispatch that prints; every other dispatch gets `None` (no cell, unchanged IR).
+fn dispatch_print_ts<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    st: &StateAlloc<'ctx>,
+    sr: FloatValue<'ctx>,
+    cp: &ControlPlan,
+    disp_ops: &[Vec<RtOp<'ctx>>],
+) -> Vec<Option<PointerValue<'ctx>>> {
+    let prints: Vec<bool> = disp_ops
+        .iter()
+        .map(|ops| ops.iter().any(|op| matches!(op, RtOp::Print { .. })))
+        .collect();
+    let Some(t) = cp.pd_ticks.as_ref().filter(|_| prints.contains(&true)) else {
+        return vec![None; disp_ops.len()];
+    };
+    let llctx = module.get_context();
+    let (i32t, i64t, f32t, f64t) = (
+        llctx.i32_type(),
+        llctx.i64_type(),
+        llctx.f32_type(),
+        llctx.f64_type(),
+    );
+    // Per dispatch: its time, `s` in Pd units (libpd mode) or the sample clock's units (pdlang mode).
+    let sc_ts = t.sclock.then(|| cp.sclock_order().0);
+    let mut pd_s = vec![0.0f64; disp_ops.len()];
+    for (s, d) in t.s.iter().zip(&t.ord) {
+        pd_s[*d] = *s;
+    }
+    let calc: Box<dyn Fn(usize) -> IntValue<'ctx>> = if let Some(ts) = sc_ts {
+        let c = pdlang_control::control::sclock_rule();
+        let sat = module
+            .get_function("llvm.fptoui.sat.i32.f64")
+            .unwrap_or_else(|| {
+                module.add_function(
+                    "llvm.fptoui.sat.i32.f64",
+                    i32t.fn_type(&[f64t.into()], false),
+                    None,
+                )
+            });
+        let s = builder
+            .build_call(sat, &[sr.into()], "ctl_pts_sr")
+            .unwrap()
+            .try_as_basic_value()
+            .basic()
+            .expect("i32")
+            .into_int_value();
+        let s = builder.build_int_z_extend(s, i64t, "ctl_pts_sr64").unwrap();
+        let one = i64t.const_int(1, false);
+        let lt1 = builder
+            .build_int_compare(IntPredicate::ULT, s, one, "ctl_pts_srlt1")
+            .unwrap();
+        let s = builder
+            .build_select(lt1, one, s, "ctl_pts_sr1")
+            .unwrap()
+            .into_int_value();
+        let n = i64t.const_int(
+            pdlang_control::control::PD_UNITS_PER_SEC << c.frac_bits,
+            false,
+        );
+        let q = builder.build_int_unsigned_div(n, s, "ctl_pts_usq").unwrap();
+        let mx = i64t.const_int(u32::MAX as u64, false);
+        let big = builder
+            .build_int_compare(IntPredicate::UGT, q, mx, "ctl_pts_usbig")
+            .unwrap();
+        let us = builder
+            .build_select(big, mx, q, "ctl_pts_us")
+            .unwrap()
+            .into_int_value();
+        let eps = builder
+            .build_right_shift(us, i64t.const_int(7, false), false, "ctl_pts_eps")
+            .unwrap();
+        Box::new(move |d: usize| {
+            let nm = |x: &str| format!("ctl_pts{}_{}", d, x);
+            let t = i64t.const_int(ts[d] as u64, true);
+            let x = builder.build_int_add(t, eps, &nm("x")).unwrap();
+            let smp = builder.build_int_unsigned_div(x, us, &nm("q")).unwrap();
+            builder.build_int_truncate(smp, i32t, &nm("v")).unwrap()
+        })
+    } else {
+        // TPT = (double)((float)64 / (float)sr) * 14112000 (m_sched.c:21-24), as the dispatch table's.
+        let srf = builder.build_float_trunc(sr, f32t, "ctl_pts_srf").unwrap();
+        let q = builder
+            .build_float_div(f32t.const_float(64.0), srf, "ctl_pts_tick")
+            .unwrap();
+        let qd = builder.build_float_ext(q, f64t, "ctl_pts_tickd").unwrap();
+        let tpt = builder
+            .build_float_mul(
+                qd,
+                f64t.const_float(pdlang_control::control::PD_UNITS_PER_MS * 1000.0),
+                "ctl_pts_tpt",
+            )
+            .unwrap();
+        Box::new(move |d: usize| {
+            let s = f64t.const_float(pd_s[d]);
+            pd_print_ts_ir(module, builder, s, tpt, &format!("ctl_pts{}", d))
+        })
+    };
+    prints
+        .iter()
+        .enumerate()
+        .map(|(d, p)| {
+            p.then(|| {
+                let cell = st.alloc(builder, i32t.into(), &format!("ctl_pts{}", d));
+                builder.build_store(cell, calc(d)).unwrap();
+                cell
+            })
+        })
+        .collect()
+}
+
 /// The most dispatches pdlang mode's static schedule orders by the unrolled selection at init (O(D^2) code); a plan
 /// with more (only one with a modelled control `line`, whose bound is the control crate's `MAX_LINE_DISPATCHES`)
 /// takes [`sclock_table_init`]. The same 64 as the control crate's bound on a plan without one.
@@ -2963,6 +3084,7 @@ pub(super) fn build_ctl_rt<'ctx>(
     };
     let root_ops = conv(&cp.root_ops, &mut k);
     let disp_ops: Vec<Vec<RtOp>> = cp.dispatches.iter().map(|d| conv(&d.ops, &mut k)).collect();
+    let disp_pts = dispatch_print_ts(module, builder, st, sr, cp, &disp_ops);
     // Dispatch timestamps: ts(parent) + ms2samples(ms), u32 wrapping (hvcc's
     // `msg_setTimestamp(m, ts + o->delay)`).
     // Cycle 105: in pd mode the order and the times are the compile-time table above (none of this).
@@ -3201,6 +3323,7 @@ pub(super) fn build_ctl_rt<'ctx>(
         ord,
         ndisp: nd,
         disp_ops,
+        disp_pts,
         lines,
         line_pd,
         kph,
@@ -3214,7 +3337,7 @@ pub(super) fn build_ctl_rt<'ctx>(
         mode,
     };
     // The loadbang instant (ts 0): delivered before sample 0.
-    emit_rt_ops(builder, f32t, i32t, &root_ops, &rt, oscs);
+    emit_rt_ops(builder, f32t, i32t, &root_ops, &rt, oscs, None);
     rt
 }
 
