@@ -13,6 +13,11 @@ run under wasmtime, with the row's own checks against the same golden) and `<pat
 thumbv7em build, linked with the suite's host, never run: the one check `link`). Each derived row keeps the file:line
 of the row it comes from. read(paths, derived=True) returns them after the rows of the files.
 
+A check argument naming a golden (`golden/libpd/<patch>.out` or `golden/hvcc/<patch>.out`, after `$^`) is a second
+golden of its row, the one that check compares with (`trace-differs` on a negative row): goldens() lists it with the
+row's own, and the rules derived.mk holds give the row an order-only prerequisite on it (it is made before the
+checks run, and stays out of `$^`). arg_goldens(checks) -> those arguments.
+
 matching(rows, patterns) keeps the rows whose target matches one of the space-separated shell patterns in
 `patterns` (fnmatch: `*`, `?`, `[...]`; make's `%` is read as `*`, so `p301%` and `p301*` are one pattern).
 
@@ -67,17 +72,29 @@ def derived_rows(rows):
     return out
 
 
+def arg_goldens(checks):
+    return [a for _, args, _ in checks for a in args if a.startswith("golden/") and a.endswith(".out")]
+
+
+def goldens(rows):
+    return sorted({p for _, pre, checks in rows for p in pre[1:] + arg_goldens(checks) if p.startswith("golden/")})
+
+
 def matching(rows, patterns):
     pats = [p.replace("%", "*") for p in patterns.split()]
     return [r for r in rows if any(fnmatch.fnmatchcase(r[0], p) for p in pats)]
 
 
-def make_rules(rows):
-    """The derived rows as row-file text: `<row>: [<golden>]` and a `<check> $@ $^ [args]` line per check."""
+def make_rules(rows, others=()):
+    """The derived rows as row-file text: `<row>: [<golden>]` and a `<check> $@ $^ [args]` line per check; then, for
+    each row of `rows` and `others` whose checks name a golden (arg_goldens), `<row>: | <golden>...`."""
     lines = []
     for row, pre, checks in rows:
         lines.append(f"{row}:{''.join(' ' + p for p in pre[1:])}")
         lines.extend(f"\t{c} $@ $^{''.join(' ' + shlex.quote(a) for a in args)}" for c, args, _ in checks)
+    for row, _, checks in [*others, *rows]:
+        if arg_goldens(checks):
+            lines.append(f"{row}: | {' '.join(sorted(set(arg_goldens(checks))))}")
     return "\n".join(lines) + "\n"
 
 
@@ -87,13 +104,14 @@ if __name__ == "__main__":
     if args[:1] == ["--match"]:
         match, args = args[1], args[2:]
     rows, _ = read(args, derived=True)
+    written = read(args)[0]
     if sys.argv[1] == "--derived-mk":
-        rows = derived_rows(read(args)[0])
+        rows = derived_rows(written)
     if match is not None:
         rows = matching(rows, match)
     if sys.argv[1] == "--rows":
         print(" ".join(r for r, _, _ in rows))
     elif sys.argv[1] == "--derived-mk":
-        sys.stdout.write(make_rules(rows))
+        sys.stdout.write(make_rules(rows, written))
     else:
-        print(" ".join(sorted({p for _, pre, _ in rows for p in pre[1:] if p.startswith("golden/")})))
+        print(" ".join(goldens(rows)))

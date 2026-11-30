@@ -29,7 +29,12 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   <regex>` is `trace` with the golden's lines matching the regex left out (console posts Pd makes and pdlang does
   not); it fails when no line matches. `trace-extra <regex>` is its mirror: `trace` with pdlang's lines matching the
   regex left out (a post of pdlang's own, a documented limit such as `ext-heap-cap`); it fails when no line of
-  pdlang's matches. `link` (the thumbv7em rows, below) passes when the compile and the link both exited 0, from the
+  pdlang's matches. `trace-differs` is a negative row's check, `trace` negated: it passes iff the row's trace differs
+  from the golden's (a line's text or time, or the count), and is written `trace-differs $@ $^ golden/<oracle>/<patch>.out`
+  with the other oracle's golden of the row's own patch after `$^`, the golden it compares with (`tools/cases.py`:
+  such an argument is made before the row's checks run, as an order-only prerequisite, and `make validate` fails on
+  one of another patch); `n136_pd_outlet_order-hvcc` holds that hvcc mode does not give Pd's outlet order (vs
+  libpd's golden) beside its `trace` against hvcc's. It needs no `deviations.tsv` line. `link` (the thumbv7em rows, below) passes when the compile and the link both exited 0, from the
   row's `.log`. `trace-trim` is `trace` with the spaces at the end of each line not compared
   (Pd's `binbuf_eval` post `NAME: no such object ` ends in one, pdlang's does not); it fails when no golden line
   ends in a space. The trace checks compare each line atom for atom as text, except that a NaN
@@ -96,7 +101,8 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   patch beside it, or one that is not one line holding a positive integer.
 - hvcc goldens: a `-hvcc` row is judged against libpd's golden (`golden/libpd/<patch>.out`) when hvcc mode lowers
   the object as Pd's class (the `tabplay~` rows of `cases/tabsig.mk`), and against mainline hvcc's own C when hvcc
-  mode matches hvcc (`cases/tabsighv.mk`): its prerequisite is then `golden/hvcc/<patch>.out` (+ `.trace`), and
+  mode matches hvcc (`cases/tabsighv.mk`; the `-hvcc` rows of `cases/ctlexpr.mk`, control `expr`: hvcc's
+  `tests/test_control_expr.py` vectors and pdlang's own hvcc-mode probes): its prerequisite is then `golden/hvcc/<patch>.out` (+ `.trace`), and
   `rules.mk` builds its patch with `--host-receive-all`, as every hvcc parity run builds (decision D102); a `-hvcc`
   row against libpd keeps the build it had. The hvcc oracle is `oracle/hvcc_gen.py` (runs hvcc on the patch with the
   hvcc venv's Python, `$PDLANG_HVCC_PY`, which the CI image sets; standard library otherwise), `oracle/hvcc_render.c`
@@ -124,8 +130,11 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   native hvcc golden stands for the wasm oracle of decision D54 (hvcc's C built with emscripten and run under
   wasmtime): `make golden-wasm-check` builds hvcc's C with `em++ -O2 -sSTANDALONE_WASM` (`oracle/hvcc_render.sh` with
   `HVCC_TARGET=wasm32`; `oracle/hvcc_wasm_stdio.h` gives its renderer the standard streams for files, which
-  STANDALONE_WASM's libc cannot open), runs it under wasmtime and fails on any golden it does not reproduce byte for
-  byte, audio and trace: all 45 `cases/tabsighv.mk` goldens are reproduced. pdlang's wasm32 objects of these rows
+  STANDALONE_WASM's libc cannot open), runs it under wasmtime and fails on any golden it does not reproduce, the audio
+  byte for byte and the trace as `trace` compares it (a NaN atom equals any NaN atom, C1): all 45 `cases/tabsighv.mk`
+  goldens and all 60 of `cases/ctlexpr.mk` are reproduced, 56 byte for byte and 4 (`ctlexpr-test-cos-acos-cosh-acosh`,
+  `-log10`, `-sin-asin-sinh-asinh`, `-tan-atan-tanh-atanh`) with a NaN printed with the other sign by hvcc's emcc
+  build. pdlang's wasm32 objects of these rows
   import no libm function but `fmaf`, `fminf` and `fmaxf`, which are exact, so wasi-libc and glibc cannot part
   them; each wasm32 render equals its native one byte for byte. A row whose emcc build differs from its native golden
   would need a wasm golden of its own.

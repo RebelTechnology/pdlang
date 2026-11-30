@@ -123,7 +123,8 @@ fn hvcc_outlet_order_is_the_reversed_split_in_order() {
         ["o0: 6", "o1: 20", "o2: 2"]
     );
     // Each split object is evaluated when the message reaches it: outlet 0's 6 is stored into $f2 before outlets 1
-    // and 2 are evaluated (hvcc's own trace of the same shape: probes/p138h_feedback.pd).
+    // and 2 are evaluated (hvcc's own trace of the same shape: tests/patches/ctlexpr/p138h_feedback.pd, its
+    // p138h_feedback-hvcc row).
     assert_eq!(
         qprints(&multi_patch(true), CompatMode::Hvcc),
         ["o0: 6", "o1: 20", "o2: 8"]
@@ -156,7 +157,7 @@ fn a_metro_or_del_patch_takes_the_queue() {
     let metro = "#X obj 30 20 loadbang;\n#X obj 30 50 metro 10;\n#X obj 30 90 expr $f1 + 1;\n\
                  #X obj 30 130 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
     let del = metro.replace("metro 10", "del 10");
-    // probes/p138c_bus.pd: a loadbang message through a bus (`s` / `r`) into the expr.
+    // tests/patches/ctlexpr/p138c_bus.pd: a loadbang message through a bus (`s` / `r`) into the expr.
     let bus =
         "#X obj 30 20 loadbang;\n#X msg 30 50 3;\n#X obj 30 80 s qx138;\n#X obj 200 20 r qx138;\n\
                #X obj 200 60 expr $f1 * $f1 - 1;\n#X obj 200 100 print bus;\n#X connect 0 0 1 0;\n\

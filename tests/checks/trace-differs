@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+"""trace-differs <row> <out> [<row's golden>] <golden>: the print lines differ from the golden's in text, order, count
+or time (the negation of `trace`): a negative row, which holds that the row does NOT give that golden's trace (an
+hvcc-mode row that must not print in Pd's order). The golden compared is the last one given: on a row line, the
+other oracle's golden written after `$^` (`trace-differs $@ $^ golden/libpd/<patch>.out`, tools/cases.py)."""
+import _dsp
+name, row, files, _ = _dsp.args(2, 0)
+out, gold = files[0], files[-1]
+a, g = _dsp.trace(out), _dsp.trace(gold)
+if len(a) != len(g):
+    _dsp.result(name, row, True, f"{len(a)} lines != {len(g)} lines")
+for i, (p, q) in enumerate(zip(a, g)):
+    if not _dsp.same_line(p, q):
+        _dsp.result(name, row, True, f"line {i + 1}: pdlang {p[0]:.3f} {p[1]!r} / golden {q[0]:.3f} {q[1]!r}")
+_dsp.result(name, row, False, f"{len(a)} lines identical to the golden's")

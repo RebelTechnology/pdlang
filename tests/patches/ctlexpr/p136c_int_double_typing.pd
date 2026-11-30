@@ -1,0 +1,16 @@
+#N canvas 0 50 700 400 12;
+#X obj 30 20 loadbang;
+#X msg 30 60 7.9;
+#X obj 30 120 expr $i1/2 \; $f1/2 \; ($f1 + 16777217.0) - 16777216 \; ($f1 + 16777217) - 16777216 \; -$i1%3;
+#X obj 30 200 print o0;
+#X obj 120 200 print o1;
+#X obj 210 200 print o2;
+#X obj 300 200 print o3;
+#X obj 390 200 print o4;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 2 0 3 0;
+#X connect 2 1 4 0;
+#X connect 2 2 5 0;
+#X connect 2 3 6 0;
+#X connect 2 4 7 0;

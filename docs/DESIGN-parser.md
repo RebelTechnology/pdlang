@@ -853,9 +853,12 @@ table.
   then outlet k = expression k from the last outlet to the first). Pd's own `x_vexp` semantics (its number and integer
   rules, `$s`, tables, strings, its function set) are **D4 step 4**; `expr~` (step 2, hvcc mode since cycle 137: §3.5),
   the run-time queue (step 3, cycle 138: §3.6) and `fexpr~` (step 5) are later steps.
-* **Measured**: `ci/run.sh ctlexpr` (a `full` leg): 40 of hvcc's 47 run vectors (48 methods, `test_complex_expr2`
-  commented out upstream) line-exact native + wasm vs the golden and hvcc, ARM links; the 7 left out print a NaN.
-  `35ea9b65:harness/evidence/ctlexpr-cycle136/RESULTS.md` holds every command and row.
+* **Measured**: 40 of hvcc's 47 run vectors (48 methods, `test_complex_expr2` commented out upstream) line-exact
+  native + wasm vs the golden and hvcc, ARM links; the 7 left out print a NaN (since gated, C1's NaN rule).
+  `35ea9b65:harness/evidence/ctlexpr-cycle136/RESULTS.md` holds every command and row. All 47 are now the
+  `ctlexpr-test-*-hvcc` rows of the compliance suite's `tests/cases/ctlexpr.mk` (the `tests` leg of `full`), each
+  line-exact vs hvcc's own C (HV_SIMD_NONE, gcc; the hvcc goldens of `tests/README.md`), natively and as a wasm32
+  render, and linked for thumbv7em.
 
 ### 3.5 Built (cycle 137, D4 step 2): `expr~` in hvcc mode
 
@@ -874,7 +877,7 @@ table.
   (hvcc's expr~ build fails), a message connection into an inlet (hvcc's C generator fails: `SignalExpr` has no
   `get_C_onMessage`), a let the box does not have. `fexpr~` keeps its "unsupported object class" text in hvcc mode
   (the pd modes lower it since cycle 142, §3.9).
-* **Measured**: `ci/run.sh sigexpr` (a `full` leg after `ctlexpr`): 43 of the 50 methods of hvcc's
+* **Measured**: `ci/run.sh sigexpr` (a `full` leg): 43 of the 50 methods of hvcc's
   `tests/test_signal_expr.py` (48 run) line-exact native + wasm vs the golden and hvcc, ARM links, plus 4 probes and one
   negative; the 7 left out and their causes, every command and row: `35ea9b65:harness/evidence/sigexpr-cycle137/RESULTS.md`.
   Cycle 138: `test_isnan` joins them (its `expr log(-1)` is fired from a `del`, §3.6): 44 of 50.
@@ -887,7 +890,7 @@ table.
   evaluates; a cold inlet stores a float and outputs nothing. Each evaluation is a `QE::Expr` of `Load`s of those cells,
   emitted where the message reaches it (`QSim::expr_q`, `crates/pdlang-control/src/control/ctlexpr.rs`): in hvcc mode split object j
   (expression n-1-j) is evaluated and output before split object j+1 is reached (an outlet fed back into a cold inlet
-  reaches the later split objects: `harness/testdata/qexpr-cycle138/probes/p138h_feedback.pd`); in libpd / pdlang mode
+  reaches the later split objects: `tests/patches/ctlexpr/p138h_feedback.pd`); in libpd / pdlang mode
   every expression is evaluated first, then output from the last outlet (K2: hvcc's values, Pd's outlet order; cycle
   139 replaces both in the pd modes with Pd's semantics, §3.7). The IR
   (`emit_ctl_expr`, `crates/pdlang-codegen/src/lower/sigexpr.rs`) computes hvcc's C typing exactly as the fold (§3.4): ints, floats and
@@ -908,7 +911,8 @@ table.
 * **Refused, each named** (`EXPR_QUEUE_REFUSAL`, "the run-time control queue refuses this `expr`", then the construct):
   a variable-free subexpression the strict fold refuses (an int overflow, a conversion out of range, ...), an int `/` or
   `%` by a constant 0 and a shift by a constant count outside 0..31, whatever the other operand.
-* **Measured**: `ci/run.sh ctlexpr` 53 rows (40 hvcc vectors, the cycle-136 probes and negative, 8 `p138` probes) and
+* **Measured**: the control `expr` rows (hvcc's vectors, the `p136` probes and the `n136` negative, the 8 `p138`
+  probes: now the `-hvcc` rows of `tests/cases/ctlexpr.mk`, vs hvcc's own C, native, wasm32 and a thumbv7em link) and
   `ci/run.sh sigexpr` 49 rows, every row line-exact native + wasm, ARM links; no OWL library patch and no
   `harness/corpus.txt` row holds an `expr`. Commands and rows: `35ea9b65:harness/evidence/qexpr-cycle138/RESULTS.md`.
 
