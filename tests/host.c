@@ -1,6 +1,6 @@
 /* tests/host.c: the test suite's host for a compiled patch object.
  *
- * Usage: <exe> <out.f32> <out.trace> <sample rate> <frames> [<patch.events>]
+ * Usage: <exe> [--sends] <out.f32> <out.trace> <sample rate> <frames> [<patch.events>]
  *
  * Renders <frames> stereo frames in 64-frame blocks and writes them as little-endian float32,
  * interleaved (L R L R ...). A patch with an adc~ exports pdlang_process_in (and pdlang_num_inputs)
@@ -11,8 +11,16 @@
  *
  * Host events (tests/events.h): each is sent with pdlang_send_message(ctx, hash, 0, ...) before the
  * 64-frame block that starts at its frame, the hash found by the receive's name through
- * pdlang_param_info (docs/STATE-ABI.md "Host message input"). A name the module does not expose, or
- * a send it refuses, fails the render (exit 3).
+ * pdlang_param_info (docs/STATE-ABI.md "Host message input"), a list with its delay. A name the module
+ * does not expose, or a send it refuses, fails the render (exit 3). A list to an hvcc receiver hash is
+ * sent to that hash as hvcc's hv_sendMessageToReceiver takes it, and a send the module refuses (a hash
+ * no receive of the patch binds, or a module with no host receiver at all) is dropped, as hvcc drops
+ * a message to a hash it has no receiver for.
+ *
+ * --sends (the patch's patches/<family>/<patch>.host-sends marker, tools/render.sh): every host send
+ * (pdlang_host_send: a MIDI output object, an `s NAME @hv_param`) is also a trace line,
+ * "<ms>\tsend 0x<hash>: <floats>" (%08x, %g), as tests/oracle/hvcc_render.c prints hvcc's send hook.
+ * Without it a send prints nothing.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -91,13 +99,25 @@ void pdlang_host_print_str(void *ctx, uint32_t ts, const char *s) {
   }
 }
 
+static int g_sends;
+
 void pdlang_host_send(void *ctx, uint32_t hash, uint32_t ts, const float *atoms, int32_t n) {
-  (void)ctx; (void)hash; (void)ts; (void)atoms; (void)n;
+  (void)ctx;
+  if (!g_sends) return;
+  fprintf(g_trace, "%.3f\tsend 0x%08x:", 1000.0 * ts / g_sr, (unsigned)hash);
+  for (int32_t i = 0; i < n; i++) fprintf(g_trace, " %g", (double)atoms[i]);
+  fputc('\n', g_trace);
 }
 
 int main(int argc, char **argv) {
+  if (argc > 1 && strcmp(argv[1], "--sends") == 0) {
+    g_sends = 1;
+    argv[1] = argv[0];
+    argv++;
+    argc--;
+  }
   if (argc != 5 && argc != 6) {
-    fprintf(stderr, "usage: %s <out.f32> <out.trace> <sample rate> <frames> [<patch.events>]\n", argv[0]);
+    fprintf(stderr, "usage: %s [--sends] <out.f32> <out.trace> <sample rate> <frames> [<patch.events>]\n", argv[0]);
     return 2;
   }
   g_sr = atof(argv[3]);
@@ -106,7 +126,7 @@ int main(int argc, char **argv) {
   test_event *ev = test_events_read(argc == 6 ? argv[5] : NULL, &nev);
   uint32_t *hash = malloc(((size_t)nev + 1) * sizeof *hash);
   if (!hash) { fprintf(stderr, "out of memory\n"); return 2; }
-  for (int i = 0; i < nev; i++) hash[i] = receiver_hash(ev[i].name);
+  for (int i = 0; i < nev; i++) hash[i] = ev[i].by_hash ? ev[i].hash : receiver_hash(ev[i].name);
   FILE *out = fopen(argv[1], "wb");
   g_trace = fopen(argv[2], "w");
   if (!out || !g_trace) { fprintf(stderr, "cannot open output\n"); return 2; }
@@ -124,7 +144,9 @@ int main(int argc, char **argv) {
   for (long done = 0; done < frames; done += BLOCK) {
     int n = frames - done < BLOCK ? (int)(frames - done) : BLOCK;
     for (; next < nev && ev[next].frame <= done; next++) {
-      if (!pdlang_send_message(ctx, hash[next], 0.0, &ev[next].value, ev[next].bang ? 0 : 1)) {
+      if (ev[next].by_hash) {
+        if (pdlang_send_message) (void)pdlang_send_message(ctx, hash[next], ev[next].delay_ms, ev[next].value, ev[next].n);
+      } else if (!pdlang_send_message(ctx, hash[next], ev[next].delay_ms, ev[next].value, ev[next].n)) {
         fprintf(stderr, "host: pdlang_send_message refused event %d (frame %ld, '%s')\n", next + 1, ev[next].frame,
                 ev[next].name);
         return 3;

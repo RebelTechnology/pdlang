@@ -14,6 +14,8 @@ Fails (exit 1) when
 - a file's name is in two folders of tests/patches/, or a row's patch is not in its family's folder;
 - a tests/patches/<family>/<patch>.events file has no patch beside it, is empty, or has a line not in the form of
   tests/events.h;
+- a tests/patches/<family>/<patch>.host-sends marker has no patch beside it, is not empty, or its patch has a row
+  that is not a -hvcc row against the patch's hvcc golden;
 - a tests/patches/<family>/<patch>.receive-all marker has no patch beside it, is not empty, or sits beside a .events
   file;
 - a tests/patches/<family>/<patch>.ext-path marker has no patch beside it, or is not one line naming a folder of the
@@ -31,9 +33,22 @@ a check below exact in a derived row is covered by its row's deviations.tsv line
 """
 import hashlib
 import os
+import re
 import sys
 
 import cases
+
+# tests/events.h's TEST_EVENT_MAX: the most values a list event holds.
+EVENT_MAX = 16
+
+
+def is_number(s):
+    """A value C's strtof reads whole: a decimal or exponent form (not NaN, which a host event never holds)."""
+    try:
+        v = float(s)
+    except ValueError:
+        return False
+    return v == v
 
 # The checks that need no deviations.tsv line: the exact ones, and `trace-differs` (a negative row's check, which
 # holds that a row does not give another oracle's trace; no bar below exact).
@@ -151,21 +166,25 @@ for _, name, path in files:
     last = 0
     for n, line in enumerate(open(path), 1):
         f = line.split()
-        ok = len(f) in (3, 4) and f[0].isdigit() and int(f[0]) % 64 == 0 and int(f[0]) >= last
+        at, _, delay = (f[0] if f else "").partition("+")
+        ok = len(f) >= 3 and at.isdigit() and int(at) % 64 == 0 and int(at) >= last
+        if ok and delay:
+            ok = f[1] == "list" and re.fullmatch(r"[0-9]+(\.[0-9]*)?|\.[0-9]+", delay) is not None
         if ok and f[1] == "bang":
             ok = len(f) == 3
         elif ok and f[1] == "float":
-            try:
-                ok = len(f) == 4 and float(f[3]) == float(f[3])
-            except ValueError:
-                ok = False
+            ok = len(f) == 4 and is_number(f[3])
+        elif ok and f[1] == "list":
+            ok = (4 <= len(f) <= 3 + EVENT_MAX and all(is_number(v) for v in f[3:])
+                  and (not f[2].startswith("0x") or re.fullmatch(r"0x[0-9a-fA-F]{1,8}", f[2]) is not None))
         else:
             ok = False
         if not ok:
-            errors.append(f"{path}:{n}: not '<frame> float <receive> <value>' or '<frame> bang <receive>', the frame a "
-                          f"multiple of 64 and not before the line above: {line.rstrip()!r}")
+            errors.append(f"{path}:{n}: not '<frame> float <receive> <value>', '<frame> bang <receive>' or "
+                          f"'<frame>[+<delay ms>] list <receive | 0xHASH> <value>...' (1 to {EVENT_MAX} values), the "
+                          f"frame a multiple of 64 and not before the line above: {line.rstrip()!r}")
             continue
-        last = int(f[0])
+        last = int(at)
     if last == 0 and os.path.getsize(path) == 0:
         errors.append(f"{path}: empty (a patch without host events has no .events file)")
 
@@ -183,6 +202,28 @@ for _, name, path in files:
         errors.append(f"{path}: not empty (the marker holds nothing)")
     if os.path.isfile(stem + ".events"):
         errors.append(f"{path}: the patch has a .events file, which builds it with --host-receive-all already")
+
+# tests/patches/<family>/<patch>.host-sends (rules.mk): an empty marker beside its patch, every row of which is a -hvcc
+# row against the patch's hvcc golden (Pd's side has no host send to trace, so a libpd golden cannot judge one).
+nsends = 0
+hvcc_judged = {}
+for row, pre, _ in rows:
+    patch = row.rsplit("-", 1)[0]
+    ok = row.endswith("-hvcc") and f"golden/hvcc/{patch}.out" in pre[1:]
+    hvcc_judged[patch] = hvcc_judged.get(patch, True) and ok
+for _, name, path in files:
+    if not name.endswith(".host-sends"):
+        continue
+    stem = path[: -len(".host-sends")]
+    nsends += 1
+    patch = os.path.basename(stem)
+    if not os.path.isfile(stem + ".pd"):
+        errors.append(f"{path}: no patch {patch}.pd beside it")
+    if os.path.getsize(path) != 0:
+        errors.append(f"{path}: not empty (the marker holds nothing)")
+    if not hvcc_judged.get(patch, False):
+        errors.append(f"{path}: the patch has a row that is not a -hvcc row against its hvcc golden "
+                      f"(golden/hvcc/{patch}.out), or no row")
 
 # tests/patches/<family>/<patch>.ext-path (rules.mk): beside its patch, one line naming a folder of the repository
 # (relative to its root), which tools/render.sh passes as --ext-path.
@@ -247,6 +288,7 @@ nwasm = sum(r.endswith(cases.WASM32) for r, _, _ in derived)
 nchecks = sum(len(c) for _, _, c in rows + derived)
 print(f"validate: {len(rows) + len(derived)} rows ({nwasm} wasm32 renders and {len(derived) - nwasm} thumbv7em links "
       f"derived from the hvcc-golden rows), {nchecks} checks, {len(devs)} deviations, {nprov} vendored patches, "
-      f"{nevents} event files, {nmarkers} receive-all markers, {nextpath} ext-path markers, {nsr} rate markers, "
+      f"{nevents} event files, {nmarkers} receive-all markers, {nsends} host-sends markers, {nextpath} ext-path "
+      f"markers, {nsr} rate markers, "
       f"{nframes} frames markers, {nhvcc} hvcc goldens, {len(errors)} errors")
 sys.exit(1 if errors else 0)

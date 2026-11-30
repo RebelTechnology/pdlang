@@ -178,6 +178,16 @@ patch_frames = $(if $(wildcard $(TESTS)/patches/*/$*.frames),$(strip $(shell cat
 $(foreach e,$(FRAMES_MARKERS),$(eval golden/libpd/$(basename $(notdir $(e))).out golden/hvcc/$(basename $(notdir $(e))).out \
     $(foreach m,$(OUT_MODES),$(basename $(notdir $(e)))-$(m).out): $(e)))
 
+# A patch whose host sends its checks judge (a MIDI output object, an `s NAME @hv_param`: patches/hvmidi/) has an
+# empty marker patches/<family>/<patch>.host-sends: both its hvcc golden's render (oracle/hvcc_render.sh, hvcc's send
+# hook) and its rows' (render.sh, pdlang_host_send) then write each host send as a trace line. Only an hvcc-golden
+# patch has one (make validate), so it is a prerequisite of the hvcc golden and of the rows' outputs.
+# patch_host_sends is 1 for such a patch (empty otherwise).
+HOST_SENDS_MARKERS := $(wildcard $(TESTS)/patches/*/*.host-sends)
+patch_host_sends = $(if $(wildcard $(TESTS)/patches/*/$*.host-sends),1)
+$(foreach e,$(HOST_SENDS_MARKERS),$(eval golden/hvcc/$(basename $(notdir $(e))).out \
+    $(foreach m,$(OUT_MODES),$(basename $(notdir $(e)))-$(m).out): $(e)))
+
 # hvcc goldens: a -hvcc row whose prerequisite is golden/hvcc/<patch>.out is judged against mainline hvcc's own C
 # (the hvcc oracle below) instead of the libpd golden. Its patch is then built with --host-receive-all, as every hvcc
 # parity run builds (decision D102); a -hvcc row against the libpd golden keeps the build it had. patch_hvcc_ref is 1
@@ -198,7 +208,8 @@ host-wasm32.o: $(HOST_SRC)
 host-thumbv7em.o: $(HOST_SRC)
 	$(ARM_CC) -O2 -Wall -c $< -o $@
 
-render_env = RECEIVE_ALL=$(patch_receive_all) EXT_PATH=$(patch_ext_path) SR=$(patch_sr) FRAMES=$(patch_frames)
+render_env = RECEIVE_ALL=$(patch_receive_all) EXT_PATH=$(patch_ext_path) SR=$(patch_sr) FRAMES=$(patch_frames) \
+    HOST_SENDS=$(patch_host_sends)
 %-pdlang.out: %.pd $(PDLANG_BIN) host.o
 	@$(render_env) sh $(TESTS)/tools/render.sh pdlang $(patch_pd) $@ $(patch_events)
 %-libpd.out: %.pd $(PDLANG_BIN) host.o
@@ -247,7 +258,7 @@ HVCC_ORACLE := $(TESTS)/oracle/hvcc_render.c $(TESTS)/oracle/hvcc_render.sh $(TE
     $(TESTS)/input.h $(TESTS)/events.h
 HVCC_FILES := $(if $(HVCC_REF),$(if $(PDLANG_HVCC_SRC),$(shell find $(PDLANG_HVCC_SRC)/hvcc -type f \
     -not -path '*/__pycache__/*' 2> /dev/null)))
-hvcc_render = sh $(TESTS)/oracle/hvcc_render.sh
+hvcc_render = HOST_SENDS=$(patch_host_sends) sh $(TESTS)/oracle/hvcc_render.sh
 golden/hvcc/%.out: %.pd $(HVCC_ORACLE) $(HVCC_FILES)
 	@mkdir -p $(dir $@)
 	@$(hvcc_render) $(patch_pd) $@ $(@:.out=.trace) $(patch_sr) $(patch_frames) hvcc/$*/1 $(patch_events)

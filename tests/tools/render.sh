@@ -7,7 +7,8 @@
 # them; a receive the build does not expose fails the render. RECEIVE_ALL non-empty (the patch's
 # patches/<family>/<patch>.receive-all marker, rules.mk) builds a patch without events with --host-receive-all too.
 # EXT_PATH non-empty (the contents of the patch's patches/<family>/<patch>.ext-path marker, rules.mk: a descriptor
-# folder relative to the repository root) builds it with --ext-path=<that folder>.
+# folder relative to the repository root) builds it with --ext-path=<that folder>. HOST_SENDS non-empty (the patch's
+# patches/<family>/<patch>.host-sends marker) runs the host with --sends: each host send is a trace line too.
 # A patch whose sound file the host loads (pdlang_host_load) is linked with the reference host's loader (below).
 #
 # TARGET (rules.mk) is the build's target, with the same flags otherwise:
@@ -33,6 +34,12 @@ esac
 recv=
 if [ -n "$events" ] || [ -n "$RECEIVE_ALL" ]; then
   recv=--host-receive-all
+fi
+# HOST_SENDS non-empty (the patch's patches/<family>/<patch>.host-sends marker, rules.mk): the host also traces each
+# host send (host.c --sends).
+sends=
+if [ -n "$HOST_SENDS" ]; then
+  sends=--sends
 fi
 extpath=
 if [ -n "$EXT_PATH" ]; then
@@ -93,7 +100,7 @@ case $target in
   native)
     # shellcheck disable=SC2086
     $tcc "$base.o" $ext "$host" -lm -o "$base.exe" || exit 1
-    PDLANG_FILE_DIR=$filedir "./$base.exe" "$out" "$base.trace" "$SR" "$FRAMES" $events ;;
+    PDLANG_FILE_DIR=$filedir "./$base.exe" $sends "$out" "$base.trace" "$SR" "$FRAMES" $events ;;
   wasm32)
     # shellcheck disable=SC2086
     $tcc "$base.o" $ext "$host" -lm -o "$base.wasm" || exit 1
@@ -103,8 +110,8 @@ case $target in
     case $out in /*) aout=$out ;; *) aout=$here/$out ;; esac
     case $base in /*) abase=$base ;; *) abase=$here/$base ;; esac
     case $events in /*|'') aev=$events ;; *) aev=$here/$events ;; esac
-    "$WASMTIME" run --dir / --env "PDLANG_FILE_DIR=$filedir" "$base.wasm" "$aout" "$abase.trace" "$SR" "$FRAMES" \
-      $aev ;;
+    "$WASMTIME" run --dir / --env "PDLANG_FILE_DIR=$filedir" "$base.wasm" $sends "$aout" "$abase.trace" "$SR" \
+      "$FRAMES" $aev ;;
   thumbv7em)
     : > "$base.trace"
     : > "$out"

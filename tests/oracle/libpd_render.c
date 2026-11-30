@@ -4,8 +4,9 @@
  *
  * Same input and output format as tests/host.c: adc~ reads tests/input.h's two channels; the output is
  * stereo float32 interleaved, and one "<ms>\t<text>" line per console line, <ms> being Pd's logical time
- * when the line was posted. Host events (tests/events.h): each is sent with libpd_float / libpd_bang
- * before the tick that starts at its frame; a receive name no object binds fails the render (exit 3).
+ * when the line was posted. Host events (tests/events.h): each is sent with libpd_float / libpd_bang (a list:
+ * libpd_finish_list) before the tick that starts at its frame; a receive name no object binds fails the render
+ * (exit 3), as does a list to an hvcc receiver hash or one with a delay, which Pd has no meaning for.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -72,7 +73,22 @@ int main(int argc, char **argv) {
   float in[TICK * 2], buf[TICK * 2];
   for (long done = 0; done < frames; done += TICK) {
     for (; next < nev && ev[next].frame <= done; next++) {
-      int rc = ev[next].bang ? libpd_bang(ev[next].name) : libpd_float(ev[next].name, ev[next].value);
+      if (ev[next].by_hash || ev[next].delay_ms != 0) {
+        fprintf(stderr, "libpd_render: event %d (frame %ld): %s, which only hvcc's API takes: Pd names a receive and "
+                "sends at the tick\n", next + 1, ev[next].frame,
+                ev[next].by_hash ? "a list to an hvcc receiver hash" : "a list with a delay");
+        return 3;
+      }
+      int rc;
+      if (ev[next].kind == 0) {
+        rc = libpd_bang(ev[next].name);
+      } else if (ev[next].kind == 1) {
+        rc = libpd_float(ev[next].name, ev[next].value[0]);
+      } else {
+        libpd_start_message(ev[next].n);
+        for (int i = 0; i < ev[next].n; i++) libpd_add_float(ev[next].value[i]);
+        rc = libpd_finish_list(ev[next].name);
+      }
       if (rc != 0) {
         fprintf(stderr, "libpd_render: no receive named '%s' in the patch (event %d, frame %ld)\n", ev[next].name,
                 next + 1, ev[next].frame);

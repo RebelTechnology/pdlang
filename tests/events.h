@@ -1,23 +1,36 @@
-/* tests/events.h: a patch's host events, read by tests/host.c and tests/oracle/libpd_render.c.
+/* tests/events.h: a patch's host events, read by tests/host.c, tests/oracle/libpd_render.c and
+ * tests/oracle/hvcc_render.c.
  *
- * tests/patches/<family>/<patch>.events holds one event per line, either
+ * tests/patches/<family>/<patch>.events holds one event per line, one of
  *   <frame> float <receive> <value>
  *   <frame> bang <receive>
- * <frame> a multiple of 64, the lines in order of frame (tools/validate.py checks the form). Both
- * renderers send an event before processing the 64-frame block (Pd's tick) that starts at its frame,
- * events of one frame in file order.
+ *   <frame>[+<delay ms>] list <receive> <value> [<value> ...]
+ * <frame> a multiple of 64, the lines in order of frame (tools/validate.py checks the form). Every renderer sends
+ * an event before processing the 64-frame block (Pd's tick) that starts at its frame, events of one frame in file
+ * order. A list holds 1 to TEST_EVENT_MAX floats; its <receive> is a name or an hvcc receiver hash, `0x` and up to
+ * eight hex digits (hvcc's hv_string_to_hash of the name: `0x67e37ca3` is `__hv_notein`), and its optional
+ * `+<delay ms>` is the delay argument of hvcc's hv_sendMessageToReceiver and pdlang_send_message: the message's
+ * time is the block's start plus that delay, truncated to a sample (a sub-tick time, which the frame alone cannot
+ * give). The bang and float forms take a name only and no delay.
  */
 #ifndef TESTS_EVENTS_H
 #define TESTS_EVENTS_H
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#define TEST_EVENT_MAX 16
+
 typedef struct {
   long frame;
-  int bang;      /* 1: a bang, 0: a float */
-  float value;   /* the float's value */
+  int kind;        /* 0 bang, 1 float, 2 list */
+  int n;           /* the values: 0 for a bang, 1 for a float, 1..TEST_EVENT_MAX for a list */
+  float value[TEST_EVENT_MAX];
+  double delay_ms; /* a list's delay, else 0 */
+  int by_hash;     /* 1: a list to an hvcc receiver hash (`hash`), not a name */
+  uint32_t hash;
   char name[256];
 } test_event;
 
@@ -32,8 +45,8 @@ static test_event *test_events_read(const char *path, int *n) {
   char line[1024];
   while (fgets(line, sizeof line, f)) {
     lineno++;
-    char kind[16], name[256], extra[2];
-    long frame;
+    char at[64], kind[16], name[256], extra[2];
+    int pos = 0;
     float value;
     if (line[0] == '\n') continue;
     if (*n == cap) {
@@ -42,15 +55,43 @@ static test_event *test_events_read(const char *path, int *n) {
       if (!ev) { fprintf(stderr, "events: out of memory\n"); exit(2); }
     }
     test_event *e = &ev[*n];
-    if (sscanf(line, "%ld %15s %255s", &frame, kind, name) != 3) goto bad;
+    memset(e, 0, sizeof *e);
+    if (sscanf(line, "%63s %15s %255s%n", at, kind, name, &pos) != 3) goto bad;
+    char *end;
+    long frame = strtol(at, &end, 10);
+    if (end == at) goto bad;
+    if (*end == '+') {
+      char *dend;
+      e->delay_ms = strtod(end + 1, &dend);
+      if (dend == end + 1 || *dend || !(e->delay_ms >= 0) || strcmp(kind, "list") != 0) goto bad;
+    } else if (*end) {
+      goto bad;
+    }
     if (strcmp(kind, "bang") == 0) {
-      if (sscanf(line, "%*d %*s %*s %1s", extra) == 1) goto bad;
-      e->bang = 1;
-      e->value = 0;
+      if (sscanf(line, "%*s %*s %*s %1s", extra) == 1) goto bad;
+      e->kind = 0;
     } else if (strcmp(kind, "float") == 0) {
-      if (sscanf(line, "%*d %*s %*s %f %1s", &value, extra) != 1) goto bad;
-      e->bang = 0;
-      e->value = value;
+      if (sscanf(line, "%*s %*s %*s %f %1s", &value, extra) != 1) goto bad;
+      e->kind = 1;
+      e->n = 1;
+      e->value[0] = value;
+    } else if (strcmp(kind, "list") == 0) {
+      const char *p = line + pos;
+      int used;
+      e->kind = 2;
+      while (sscanf(p, "%f%n", &value, &used) == 1) {
+        if (e->n == TEST_EVENT_MAX) goto bad;
+        e->value[e->n++] = value;
+        p += used;
+      }
+      if (e->n == 0 || sscanf(p, "%1s", extra) == 1) goto bad;
+      if (name[0] == '0' && name[1] == 'x') {
+        char *hend;
+        unsigned long h = strtoul(name + 2, &hend, 16);
+        if (hend == name + 2 || *hend || hend - (name + 2) > 8) goto bad;
+        e->by_hash = 1;
+        e->hash = (uint32_t)h;
+      }
     } else {
       goto bad;
     }
@@ -62,8 +103,9 @@ static test_event *test_events_read(const char *path, int *n) {
   fclose(f);
   return ev;
 bad:
-  fprintf(stderr, "events: %s:%d: not '<frame> float <receive> <value>' or '<frame> bang <receive>' "
-          "with frame a multiple of 64, in order: %s", path, lineno, line);
+  fprintf(stderr, "events: %s:%d: not '<frame> float <receive> <value>', '<frame> bang <receive>' or "
+          "'<frame>[+<delay ms>] list <receive | 0xHASH> <value>...' with frame a multiple of 64, in order: %s",
+          path, lineno, line);
   exit(2);
 }
 
