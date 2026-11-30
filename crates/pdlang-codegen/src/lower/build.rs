@@ -402,8 +402,9 @@ fn build_graph_module<'ctx>(
     // Cycle 158 (w2-passes, O5): the front-end rewrites (`front_end_passes`) with the graph walk's three
     // let / box checks and its two warnings at the points they always had.
     let desugared = front_end_passes(patch, &graph_checks, &mut warn::emit)?;
+    let div_scalar = pd_div_scalar_nodes(patch, &desugared);
     let patch = &desugared;
-    let m = build_graph_module_inner(ctx, name, patch, noise_seeds, abi, max_sr)?;
+    let m = build_graph_module_inner(ctx, name, patch, noise_seeds, abi, max_sr, &div_scalar)?;
     // The control crate's class table does not know the test-only identity unit: it is checked as the signal class
     // it stands in for.
     #[cfg(test)]
@@ -419,6 +420,23 @@ fn build_graph_module<'ctx>(
     Ok(m)
 }
 
+/// libpd / pdlang mode: the `/~` boxes of `original` (the patch before [`front_end_passes`]) that Pd makes its scalar
+/// class, those with a creation argument (`over_new`, `src/d_arithmetic.c`), and that are still a `/~` of the same
+/// index in `desugared`. Empty in hvcc mode. [`eval::PD_DIV_SCALAR_MD`](super::eval::PD_DIV_SCALAR_MD) carries them to
+/// the lowering, since the passes clear the argument of one whose right inlet takes messages.
+pub(super) fn pd_div_scalar_nodes(original: &Patch, desugared: &Patch) -> Vec<usize> {
+    if !original.compat.follows_pd() {
+        return Vec::new();
+    }
+    original
+        .nodes
+        .iter()
+        .filter(|n| n.kind == pdparse::NodeKind::Object && n.name == "/~" && !n.args.is_empty())
+        .map(|n| n.index)
+        .filter(|i| desugared.node(*i).is_some_and(|d| d.name == "/~"))
+        .collect()
+}
+
 fn build_graph_module_inner<'ctx>(
     ctx: &'ctx Context,
     name: &str,
@@ -426,6 +444,7 @@ fn build_graph_module_inner<'ctx>(
     noise_seeds: Option<&[i64]>,
     abi: StateAbi,
     max_sr: u32,
+    div_scalar: &[usize],
 ) -> Result<Module<'ctx>, String> {
     // ---- cycle 162 (w2-bgmi, M8 O7): build_graph_module_inner's phases ----------------------------------------------
     // `build_graph_module_inner` was one ~2380-line function; it is now the sequence of its phases, each a function
@@ -506,6 +525,13 @@ fn build_graph_module_inner<'ctx>(
 
     let module = ctx.create_module(name);
     let builder = ctx.create_builder();
+    // libpd / pdlang mode: the scalar-class `/~` boxes, before any signal is lowered (eval.rs `PD_DIV_SCALAR_MD`).
+    for ni in div_scalar {
+        let md = ctx.metadata_node(&[ctx.metadata_string(&ni.to_string()).into()]);
+        module
+            .add_global_metadata(super::eval::PD_DIV_SCALAR_MD, &md)
+            .map_err(|e| format!("pd /~ metadata: {e}"))?;
+    }
 
     let f32t = ctx.f32_type();
     let f64t = ctx.f64_type();

@@ -138,6 +138,42 @@ pub(super) fn eval_node<'ctx>(
                 }
             }
         }
+        Signal::Div(key, left, right) if pd_div_scalar_node(module, *key) => {
+            // libpd / pdlang mode, a `/~` of Pd's scalar class ([`PD_DIV_SCALAR_MD`]): `scalarover_perform`
+            // (`src/d_arithmetic.c`) takes the reciprocal of the float `g` once (`if (f) f = 1./f;`, rounded to
+            // float: the same value as the float division `1.f / g` its perf8 twin takes) and multiplies every
+            // sample by it, so `x / g` is `x * (1/g)`, not the correctly rounded quotient, and a `g` of 0 is a
+            // multiply by 0. `g` is the creation argument or the float last sent to the right inlet (the
+            // message-driven `sig~` of `insert_binop_vars`, constant over the tick).
+            let l = eval_node(
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
+            );
+            let recip = match right {
+                BinRight::Scalar(s) => {
+                    let g = *s as f32;
+                    let inv: f32 = if g != 0.0 { 1.0 / g } else { 0.0 };
+                    f32t.const_float(inv as f64)
+                }
+                BinRight::Signal(rs) => {
+                    let g = eval_node(
+                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt,
+                        cache,
+                    );
+                    let zero = f32t.const_float(0.0);
+                    let inv = builder
+                        .build_float_div(f32t.const_float(1.0), g, "pdover_inv")
+                        .unwrap();
+                    let is_zero = builder
+                        .build_float_compare(inkwell::FloatPredicate::OEQ, g, zero, "pdover_z")
+                        .unwrap();
+                    builder
+                        .build_select(is_zero, zero, inv, "pdover_g")
+                        .unwrap()
+                        .into_float_value()
+                }
+            };
+            builder.build_float_mul(l, recip, "pdover").unwrap()
+        }
         Signal::Div(_, left, right) => {
             // `/~`: a plain `fdiv float` (0 fast-math, C2) — `left / right`,
             // NON-COMMUTATIVE (`l` = inlet 0 dividend, right = divisor) — WRAPPED
@@ -1691,6 +1727,35 @@ pub(super) fn pd_tick_run_tabosc(key: MemoKey, v: FloatValue<'_>) -> Option<(usi
 /// every message that reaches the object before the run's first sample (a block loop, whose header delivers them,
 /// or a loop with no run-time queue).
 pub(super) const PD_TABOSC_RUN_KEY: MemoKey = MemoKey::TaboscRun;
+
+/// Name of the module named metadata listing (one string node each) the `/~` boxes of Pd's scalar class in a libpd /
+/// pdlang module: `over_new` (`src/d_arithmetic.c`) makes a `/~` with any creation argument the scalar class, whose
+/// right inlet takes floats and whose perform routine multiplies by the reciprocal ([`eval_node`]'s `Signal::Div`).
+/// A `/~` without one is the vector class, a division per sample with a 0 for a divisor of 0. The front-end passes
+/// clear the argument of a `/~` whose right inlet takes messages (`insert_binop_vars` puts a message-driven `sig~`
+/// there), so the class is read off the patch before them (`build::pd_div_scalar_nodes`) and travels here. Absent in
+/// hvcc mode, which divides.
+pub(super) const PD_DIV_SCALAR_MD: &str = "pdlang.pd_div_scalar";
+
+/// Is the `Signal::Div` of memo key `key` a `/~` of Pd's scalar class ([`PD_DIV_SCALAR_MD`])?
+pub(super) fn pd_div_scalar_node(module: &Module<'_>, key: MemoKey) -> bool {
+    let Some(node) = key.as_node() else {
+        return false;
+    };
+    if module.get_global_metadata_size(PD_DIV_SCALAR_MD) == 0 {
+        return false;
+    }
+    let key = node.to_string();
+    module
+        .get_global_metadata(PD_DIV_SCALAR_MD)
+        .iter()
+        .any(|md| {
+            md.get_node_values().unwrap_or_default().iter().any(|v| {
+                v.is_metadata_value()
+                    && v.into_metadata_value().get_string_value() == Some(key.as_bytes())
+            })
+        })
+}
 
 /// Does an `osc~` slot step in a tick run ([`PD_TICK_RUN_KEY`]), leaving its block count and rounding to the run's
 /// end? Only an exact pd slot (a pd module, whose `osc~` slots all hold [`kernels::PD_OSC_WORDS`] words, and not a
