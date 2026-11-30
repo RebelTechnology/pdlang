@@ -9,6 +9,8 @@ use super::super::*;
 use super::noalias_tests::ctx_module;
 use pdlang_front::pdparse::CompatMode;
 
+/// The ctx module's IR (the module borrows the context, so its text is taken before the context drops).
+#[allow(clippy::let_and_return)]
 fn ctx_text(text: &str, mode: CompatMode) -> String {
     let c = Context::create();
     let m = pdlang_control::control::with_host_receives(Some(vec!["pin".to_string()]), || {
