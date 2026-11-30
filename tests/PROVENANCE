@@ -1,7 +1,8 @@
 # One line per vendored test patch, as externals/PROVENANCE: path in this tree | upstream path | upstream commit | sha256 | licence.
 # Every file is a verbatim copy, renamed with a prefix (tests/README.md: names unique across the family folders), except the
 # abstractions t_delays.pd / t_delays_long.pd, which keep their names because the sigexpr- patches name them, and the
-# ctlvec- patches' variable_args.pd and abs/ folder (hvcc's own layout), which keep theirs for the same reason.
+# ctlvec- patches' variable_args.pd and abs/ folder (hvcc's own layout), which keep theirs for the same reason. The four
+# ctlprobe- copies of hvcc patches are second copies of ctlvec- ones, rendered at other lengths (their .frames markers).
 # `make validate` checks each line's sha256. hvcc is https://github.com/Wasted-Audio/hvcc at 6fa166d06370833ccb97e851cf78d7d43532194a.
 tests/patches/ctlexpr/ctlexpr-test-abs.pd | tests/pd/control_expr/test-abs.pd | 6fa166d0 | 2e14f9257d213c03f4a9d362d4647966c83aaadd9c6e0ff0cfdf33aa40c0f5e7 | GPL-3.0 (hvcc LICENSE)
 tests/patches/ctlexpr/ctlexpr-test-add-sub.pd | tests/pd/control_expr/test-add-sub.pd | 6fa166d0 | 8e8a57ac53e8cdd09c983cabc7192b88a2a19cd671a4afcfd8d5a08a69ba6b2f | GPL-3.0 (hvcc LICENSE)
@@ -214,3 +215,7 @@ tests/patches/ctlvec/ctlvec-test-variable_args.pd | tests/pd/control/test-variab
 tests/patches/ctlvec/ctlvec-test-width.pd | tests/pd/control/test-width.pd | 6fa166d0 | 9f38c34727f6c0f4370d1ad35202805c0841fdbb67fb61f388cccc57e259ef51 | GPL-3.0 (hvcc LICENSE)
 tests/patches/ctlvec/ctlvec-test-wrap.pd | tests/pd/control/test-wrap.pd | 6fa166d0 | 336b9145cfd2271baba4c507a43f7a0eabf30d21fcf27593c772e5c1aa4d60ba | GPL-3.0 (hvcc LICENSE)
 tests/patches/ctlvec/variable_args.pd | tests/pd/control/variable_args.pd | 6fa166d0 | 7b5afaca884bda65774779e04ad8a6a5687a93fd82d7cf8bd56cdcdc4e75b2e0 | GPL-3.0 (hvcc LICENSE)
+tests/patches/ctlprobe/ctlprobe-test-line.pd | tests/pd/control/test-line.pd | 6fa166d0 | 8682eb297e412c38fc9e0b6f524f18fd3a6b0ff51105e21bc7e1ab9747f7c00a | GPL-3.0 (hvcc LICENSE)
+tests/patches/ctlprobe/ctlprobe-test-makenote.pd | tests/pd/control/test-makenote.pd | 6fa166d0 | 8345ae6a4b5ccfcf67aa7444889db66e8bc8947a5977a15318c7abcea6fa5978 | GPL-3.0 (hvcc LICENSE)
+tests/patches/ctlprobe/ctlprobe-test-metro.pd | tests/pd/control/test-metro.pd | 6fa166d0 | b9368ce810e09c3941c463397e6b4e4235de9103c210590aa2ebcba36c9b7cf5 | GPL-3.0 (hvcc LICENSE)
+tests/patches/ctlprobe/ctlprobe-variable_args.pd | tests/pd/control/variable_args.pd | 6fa166d0 | 7b5afaca884bda65774779e04ad8a6a5687a93fd82d7cf8bd56cdcdc4e75b2e0 | GPL-3.0 (hvcc LICENSE)

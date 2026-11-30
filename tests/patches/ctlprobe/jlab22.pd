@@ -1,0 +1,4 @@
+#N canvas 0 0 300 300 10;
+#X obj 10 10 inlet;
+#X obj 10 40 print p-\$1;
+#X connect 0 0 1 0;
