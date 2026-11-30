@@ -2,16 +2,16 @@
  * tests/oracle/hvcc_render.c.
  *
  * tests/patches/<family>/<patch>.events holds one event per line, one of
- *   <frame> float <receive> <value>
- *   <frame> bang <receive>
+ *   <frame>[+<delay ms>] float <receive> <value>
+ *   <frame>[+<delay ms>] bang <receive>
  *   <frame>[+<delay ms>] list <receive> <value> [<value> ...]
  * <frame> a multiple of 64, the lines in order of frame (tools/validate.py checks the form). Every renderer sends
  * an event before processing the 64-frame block (Pd's tick) that starts at its frame, events of one frame in file
  * order. A list holds 1 to TEST_EVENT_MAX floats; its <receive> is a name or an hvcc receiver hash, `0x` and up to
- * eight hex digits (hvcc's hv_string_to_hash of the name: `0x67e37ca3` is `__hv_notein`), and its optional
- * `+<delay ms>` is the delay argument of hvcc's hv_sendMessageToReceiver and pdlang_send_message: the message's
- * time is the block's start plus that delay, truncated to a sample (a sub-tick time, which the frame alone cannot
- * give). The bang and float forms take a name only and no delay.
+ * eight hex digits (hvcc's hv_string_to_hash of the name: `0x67e37ca3` is `__hv_notein`); the bang and float forms
+ * take a name only. The optional `+<delay ms>` of any form is the delay argument of hvcc's hv_sendMessageToReceiver
+ * and pdlang_send_message: the message's time is the block's start plus that delay, truncated to a sample (a
+ * sub-tick time, which the frame alone cannot give).
  */
 #ifndef TESTS_EVENTS_H
 #define TESTS_EVENTS_H
@@ -28,7 +28,7 @@ typedef struct {
   int kind;        /* 0 bang, 1 float, 2 list */
   int n;           /* the values: 0 for a bang, 1 for a float, 1..TEST_EVENT_MAX for a list */
   float value[TEST_EVENT_MAX];
-  double delay_ms; /* a list's delay, else 0 */
+  double delay_ms; /* the event's delay, else 0 */
   int by_hash;     /* 1: a list to an hvcc receiver hash (`hash`), not a name */
   uint32_t hash;
   char name[256];
@@ -63,7 +63,7 @@ static test_event *test_events_read(const char *path, int *n) {
     if (*end == '+') {
       char *dend;
       e->delay_ms = strtod(end + 1, &dend);
-      if (dend == end + 1 || *dend || !(e->delay_ms >= 0) || strcmp(kind, "list") != 0) goto bad;
+      if (dend == end + 1 || *dend || !(e->delay_ms >= 0)) goto bad;
     } else if (*end) {
       goto bad;
     }
@@ -103,8 +103,9 @@ static test_event *test_events_read(const char *path, int *n) {
   fclose(f);
   return ev;
 bad:
-  fprintf(stderr, "events: %s:%d: not '<frame> float <receive> <value>', '<frame> bang <receive>' or "
-          "'<frame>[+<delay ms>] list <receive | 0xHASH> <value>...' with frame a multiple of 64, in order: %s",
+  fprintf(stderr, "events: %s:%d: not '<frame>[+<delay ms>] float <receive> <value>', '<frame>[+<delay ms>] bang "
+          "<receive>' or '<frame>[+<delay ms>] list <receive | 0xHASH> <value>...' with frame a multiple of 64, in "
+          "order: %s",
           path, lineno, line);
   exit(2);
 }

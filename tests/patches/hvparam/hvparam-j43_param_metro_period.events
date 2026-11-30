@@ -1,0 +1,4 @@
+0 float Rate 2
+0 bang Go
+256 bang Stop
+256+1 bang Go

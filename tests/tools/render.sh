@@ -45,10 +45,21 @@ extpath=
 if [ -n "$EXT_PATH" ]; then
   extpath="--ext-path=$root/$EXT_PATH"
 fi
+# PARAM_INFO non-empty (the patch's patches/<family>/<patch>.param-info marker, rules.mk): two descriptor files for
+# the `param-info` check, <name-mode>.devinfo (`pdlang dev param-info`, the front end's) and, from a compiled and run
+# build (native or wasm32), <name-mode>.info (the module's pdlang_param_info, host.c --info).
+info=
+if [ -n "$PARAM_INFO" ] && [ "$target" != thumbv7em ]; then
+  info=1
+fi
+rm -f "$base.info" "$base.devinfo"
 "$PDLANG_BIN" "$pd" -fcompat="$mode" ${recv:+"$recv"} ${extpath:+"$extpath"} ${tflag:+"$tflag"} -c -o "$base.o" \
   2> "$base.log"
 rc=$?
 echo "pdlang-rc $rc" >> "$base.log"
+if [ -n "$info" ]; then
+  "$PDLANG_BIN" dev param-info "$pd" > "$base.devinfo" 2>> "$base.log" || echo "dev-param-info-rc $?" >> "$base.log"
+fi
 if [ "$rc" -ne 0 ]; then
   : > "$base.trace"
   : > "$out"
@@ -100,6 +111,9 @@ case $target in
   native)
     # shellcheck disable=SC2086
     $tcc "$base.o" $ext "$host" -lm -o "$base.exe" || exit 1
+    if [ -n "$info" ]; then
+      "./$base.exe" --info "$base.info" || exit 1
+    fi
     PDLANG_FILE_DIR=$filedir "./$base.exe" $sends "$out" "$base.trace" "$SR" "$FRAMES" $events ;;
   wasm32)
     # shellcheck disable=SC2086
@@ -110,6 +124,9 @@ case $target in
     case $out in /*) aout=$out ;; *) aout=$here/$out ;; esac
     case $base in /*) abase=$base ;; *) abase=$here/$base ;; esac
     case $events in /*|'') aev=$events ;; *) aev=$here/$events ;; esac
+    if [ -n "$info" ]; then
+      "$WASMTIME" run --dir / "$base.wasm" --info "$abase.info" || exit 1
+    fi
     "$WASMTIME" run --dir / --env "PDLANG_FILE_DIR=$filedir" "$base.wasm" $sends "$aout" "$abase.trace" "$SR" \
       "$FRAMES" $aev ;;
   thumbv7em)

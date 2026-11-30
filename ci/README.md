@@ -170,7 +170,10 @@ In order, each leg failing the tier:
   reversed one.
 - **paramvec**: `@hv_param` / `@hv_event` / `@raw` / `@owl` receives and sends vs hvcc driven by the
   same host sends, the parameter descriptor vs hvcc's metadata (`descN` / `descW` / `descD`), and
-  `--probe-audio` rows (`aN` / `aW` = SNR cluster vs hvcc native / emcc).
+  `--probe-audio` rows (`aN` / `aW` = SNR cluster vs hvcc native / emcc). The first host-parameter, audio-input
+  (`adc~`) and signal sub-patch probes and the OWL patches HeavyTest.pd, witch-template.pd and template.pd are rows
+  of `tests` instead: the `-hvcc` rows of `tests/cases/hvparam.mk`, vs mainline hvcc's own C (trace, audio and the
+  descriptor, `param-info`), each also as a wasm32 render and a thumbv7em link.
 - **fm-gate**: FascinationMachine I-V, each with its committed parameter events, must stay
   `PARITY MATCH` (native + wasm vs hvcc native + emcc, trace + descriptor, ARM link).
 - **plib-gate**: every patch of `harness/plib/gate-patches.txt` keeps its `MATCH` / `MATCH-SILENT`

@@ -1,0 +1,6 @@
+0 float Osc1 0.2
+0 float Osc2 0.6
+0 float Osc3 800
+64+1 float Osc1 0.3
+64+2 float Osc3 1200
+192 float Osc2 0.4

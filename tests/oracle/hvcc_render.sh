@@ -19,8 +19,15 @@ sends=
 if [ -n "$HOST_SENDS" ]; then
   sends=--sends
 fi
+# PARAM_INFO non-empty (the patch's patches/<family>/<patch>.param-info marker, rules.mk): the path of a third
+# output, the patch's host-parameter descriptor. hvcc_meta.py then writes param_meta.h from hvcc's IR json,
+# hvcc_render.c is built with -DHVCC_RENDER_INFO, and a first run, `--info`, writes the descriptor before the render.
+info=
+if [ -n "$PARAM_INFO" ]; then
+  info=-DHVCC_RENDER_INFO
+fi
 : "${PDLANG_HVCC_PY:?hvcc_render.sh: set PDLANG_HVCC_PY (the hvcc venv's python; the CI image sets it)}"
-fail () { rm -f "$out" "$trace"; echo "hvcc_render.sh: $pd: $1" >&2; exit 1; }
+fail () { rm -f "$out" "$trace" ${PARAM_INFO:+"$PARAM_INFO"}; echo "hvcc_render.sh: $pd: $1" >&2; exit 1; }
 case ${HVCC_TARGET:-native} in
   native)
     CXX=${CXX:-g++}
@@ -33,6 +40,9 @@ esac
 rm -rf "$work"
 mkdir -p "$work/obj" || fail "cannot make $work"
 "$PDLANG_HVCC_PY" "$here/hvcc_gen.py" "$pd" "$work" > "$work/hvcc.log" 2>&1 || { cat "$work/hvcc.log" >&2; fail "hvcc failed"; }
+if [ -n "$info" ]; then
+  "$PDLANG_HVCC_PY" "$here/hvcc_meta.py" "$work" || fail "hvcc_meta.py failed"
+fi
 objs=
 for s in "$work"/c/*.c "$work"/c/*.cpp "$here/hvcc_render.c"; do
   [ -f "$s" ] || continue
@@ -40,6 +50,9 @@ for s in "$work"/c/*.c "$work"/c/*.cpp "$here/hvcc_render.c"; do
   glue=
   if [ "$s" = "$here/hvcc_render.c" ] && [ "${HVCC_TARGET:-native}" = wasm32 ]; then
     glue="-include $here/hvcc_wasm_stdio.h"
+  fi
+  if [ "$s" = "$here/hvcc_render.c" ]; then
+    glue="$glue $info"
   fi
   case "$s" in
     *.cpp) $cxx -c -O2 -std=c++11 -DHV_SIMD_NONE -Wno-unused-function -I "$work/c" -o "$o" "$s" || fail "cannot compile $s" ;;
@@ -51,10 +64,18 @@ done
 if [ "${HVCC_TARGET:-native}" = native ]; then
   # shellcheck disable=SC2086
   $link -o "$work/render" $objs -lm || fail "cannot link"
+  if [ -n "$info" ]; then
+    "$work/render" --info "$PARAM_INFO" "$sr" || fail "the descriptor run failed (rc=$?)"
+  fi
   "$work/render" ${sends:+"$sends"} "$out" "$trace" "$sr" "$frames" ${events:+"$events"} || fail "the render failed (rc=$?)"
 else
   # shellcheck disable=SC2086
   $link -o "$work/render.wasm" $objs || fail "cannot link"
+  if [ -n "$info" ]; then
+    # The descriptor is the first file the run writes, which the glue makes stdout.
+    "${WASMTIME:-/opt/wasmtime/wasmtime}" run "$work/render.wasm" --info "$PARAM_INFO" "$sr" > "$PARAM_INFO" ||
+      fail "the descriptor run failed (rc=$?)"
+  fi
   "${WASMTIME:-/opt/wasmtime/wasmtime}" run "$work/render.wasm" ${sends:+"$sends"} "$out" "$trace" "$sr" "$frames" \
     ${events:+"$events"} \
     < "${events:-/dev/null}" > "$out" 2> "$trace" || { rc=$?; tail -n 5 "$trace" >&2; fail "the render failed (rc=$rc)"; }

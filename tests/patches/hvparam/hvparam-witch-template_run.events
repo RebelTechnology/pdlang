@@ -1,0 +1,5 @@
+64 float GainL 0.5
+64 float GainR 0.75
+128 float OscGain 0.25
+128 float Osc 69
+256 float Button2 1

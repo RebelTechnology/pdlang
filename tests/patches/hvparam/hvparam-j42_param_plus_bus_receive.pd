@@ -1,0 +1,14 @@
+#N canvas 0 0 400 300 10;
+#X obj 10 10 r Gain @hv_param 0 2 1;
+#X obj 10 40 * 10;
+#X obj 10 70 s Out @hv_param;
+#X obj 150 10 r Gain;
+#X obj 150 40 print G;
+#X obj 250 10 r Trig @hv_event;
+#X msg 250 40 0.25;
+#X obj 250 70 s Gain;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 3 0 4 0;
+#X connect 5 0 6 0;
+#X connect 6 0 7 0;
