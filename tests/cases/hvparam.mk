@@ -5,7 +5,9 @@
 # mode vs mainline hvcc's own C (the hvcc goldens, golden/hvcc/; tests/README.md). Every row's trace is line-exact, its
 # audio exact and its host-parameter descriptor hvcc's line for line (`param-info`: the module's, native and wasm32, and
 # the front end's), and each also runs on wasm32 and thumbv7em (the derived rows). Every patch has a .host-sends marker,
-# so each extern send is a trace line (`send 0x<hash>: <values>`) on both sides, and a .param-info marker.
+# so each extern send is a trace line (`send 0x<hash>: <values>`) on both sides, and a .param-info marker. j44 and
+# j44b have a .wasm-golden marker: their osc~ (libm cosf) at frequencies a counter raises parts glibc from emscripten
+# by an ulp, so their wasm32 rows are judged against hvcc's emcc build (tests/README.md, "Targets").
 #
 # The probes: p58a-f (two receivers in one instant, a del into an extern send before the in-patch receive, OWL's
 # default quirk, a digit-led event name, HeavyTest's control part, unconnected externs), j42-j43 (a parameter beside a

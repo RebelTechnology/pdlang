@@ -22,7 +22,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   mode (`libpd`, `pdlang`, `hvcc`) the checks apply to, its prerequisite is the golden, and each recipe line is one
   check with its threshold. A mode that needs other checks (a deviation) gets its own rule for that patch. The
   thresholds live here and nowhere else.
-- `deviations.tsv`: every check below exact (`exact`, `trace`), with its reason. `make validate` fails on a missing
+- `deviations.tsv`: every check below exact (`exact`, `trace`, `param-info`), with its reason. `make validate` fails on a missing
   or a stale line.
 - `checks/`: the checks, one script each, standard library only. A check measures, compares with the threshold it is
   given and writes `build/results/<row>.<check>`; it exits 0 on a FAIL so the other checks still run. `trace-except
@@ -35,7 +35,8 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   such an argument is made before the row's checks run, as an order-only prerequisite, and `make validate` fails on
   one of another patch); `n136_pd_outlet_order-hvcc` holds that hvcc mode does not give Pd's outlet order (vs
   libpd's golden) beside its `trace` against hvcc's. It needs no `deviations.tsv` line. `link` (the thumbv7em rows, below) passes when the compile and the link both exited 0, from the
-  row's `.log`. `refused <text>` passes when pdlang refused the patch with a diagnostic holding `<text>`; `warned
+  row's `.log`. `param-info` compares the row's host-parameter descriptors with hvcc's (the parameter-info marker,
+  below). `refused <text>` passes when pdlang refused the patch with a diagnostic holding `<text>`; `warned
   <text>` is its mirror for a box pdlang drops instead (the `dropped-box` warning): it passes when the patch compiled
   with a warning holding `<text>` (`ctlvec-test-tabread_no_args-hvcc`). Both read the row's `.log` and take a
   `deviations.tsv` line. `trace-trim` is `trace` with the spaces at the end of each line not compared
@@ -76,8 +77,9 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   external's post reaches `host.c` as a print labelled `pdlang_post`, written as the console line Pd's trace holds. Both
   render `FRAMES` (48128, about 1 s at 48 kHz) stereo frames and feed an `adc~` the same two input channels,
   `input.h` (4096 deterministic frames, then silence), so a patch reading `adc~` compares exactly.
-- Host events: a patch's optional `patches/<family>/<patch>.events` holds one event per line, `<frame> float <receive>
-  <value>`, `<frame> bang <receive>` or `<frame>[+<delay ms>] list <receive> <value> [<value> ...]` (1 to 16 values),
+- Host events: a patch's optional `patches/<family>/<patch>.events` holds one event per line, `<frame>[+<delay ms>] float
+  <receive> <value>`, `<frame>[+<delay ms>] bang <receive>` or `<frame>[+<delay ms>] list <receive> <value> [<value>
+  ...]` (1 to 16 values),
   the frame a multiple of 64, the lines in order of frame (`events.h`; `make validate` checks the form). Every
   renderer sends each event before the 64-frame block (Pd's tick) that starts at its frame, events of one frame in
   file order: the libpd oracle with `libpd_float` / `libpd_bang` / `libpd_finish_list`, the hvcc oracle with
@@ -87,10 +89,11 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   no object of the patch binds, on Pd's side) fails the render with a message naming it. A list's receive may
   instead be an hvcc receiver hash, `0x` and up to eight hex digits (hvcc's hash of the name: `0x67e37ca3` is
   `__hv_notein`, as hvcc's own `tests/src/test_midi.cpp` addresses the MIDI receivers): both hvcc's side and `host.c`
-  send to that hash unchecked, and a send no receiver takes is dropped, as hvcc drops it. A list's `+<delay ms>` is
-  the delay argument of `hv_sendMessageToReceiver` and `pdlang_send_message`: the message runs at the block's start
-  plus that delay, truncated to a sample, a time inside a tick. Pd has neither (`libpd_render.c` fails on a hash or
-  a delay), so only an hvcc-golden row's patch uses them (`cases/hvmidi.mk`). The file is a prerequisite of the
+  send to that hash unchecked, and a send no receiver takes is dropped, as hvcc drops it. An event's `+<delay ms>` is
+  the delay argument of `hv_sendMessageToReceiver` and `pdlang_send_message` (hvcc's side sends a delayed bang or
+  float as the one-element message `hv_sendBangToReceiver` / `hv_sendFloatToReceiver` builds): the message runs at
+  the block's start plus that delay, truncated to a sample, a time inside a tick. Pd has neither (`libpd_render.c`
+  fails on a hash or a delay), so only an hvcc-golden row's patch uses them (`cases/hvmidi.mk`, `cases/hvparam.mk`). The file is a prerequisite of the
   patch's golden and of its rows' outputs. The `tabsig.mk` rows use it for the OWL channel names (`Channel-Push`,
   `Channel-A`, `Channel-B`); `pevents_rprint` tests it.
 - Host-sends marker: a patch whose host sends its checks judge (MIDI output objects, `noteout` ... `polytouchout`,
@@ -101,6 +104,21 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   as before. It is a prerequisite of the patch's hvcc golden and of its rows' outputs. `make validate` fails on a
   marker with no patch beside it, a marker that is not empty, or one whose patch has a row not judged against its
   hvcc golden (Pd's side has no host send to trace).
+  A bang to an `s NAME @hv_event` (no value) is the line `send 0x<hash>: bang` on both sides.
+- Parameter-info marker: a patch whose host-parameter descriptor its checks judge (the `cases/hvparam.mk` rows) has an
+  empty `patches/<family>/<patch>.param-info`. Its hvcc golden's renders then also write hvcc's descriptor,
+  `golden/hvcc/<patch>.info` (`oracle/hvcc_meta.py` writes `param_meta.h` from hvcc's IR json beside its C and
+  `oracle/hvcc_render.c`, built with `-DHVCC_RENDER_INFO`, prints it with `--info`, as `harness/param_hv_main.c`'s
+  `info` does: `hv_getParameterInfo` for the extern receivers with the IR's raw / type strings, then the IR's out
+  parameters and out events, floats as IEEE-754 bits, a `# inputs <n>` line first for a patch with input channels),
+  kept only when both renders write the same one, and its rows' renders write pdlang's, `<row>.info` (the module's
+  `pdlang_param_info`, `host.c --info`, native and wasm32) and `<row>.devinfo` (`pdlang dev param-info`, the front
+  end's). The check `param-info` compares both with hvcc's line for line: `<row>.info` after pdlang's own type-4
+  entries are dropped (the plain receives a `--host-receive-all` build exposes, listed after hvcc's entries; decision
+  D122), `<row>.devinfo` as it is; a refused compile fails it. It is a prerequisite of the hvcc golden and of the
+  rows' outputs. `make validate` fails on a marker with no patch beside it, a marker that is not empty, one whose
+  patch has a row that is not a `-hvcc` row against its hvcc golden with a `param-info` check, or a `param-info`
+  check whose patch has no marker.
 - Receive-all marker: a patch without host events whose build without `--host-receive-all` differs from the one its
   checks need (a plain receive that, only when exposed, sends a box the static schedule refuses to the run-time
   queue: `p155e_inlet`, `p155g_abs`, and the `vanobj.mk` rows its comments name) has an empty `patches/<family>/<patch>.receive-all`; `tools/render.sh` then builds it
@@ -143,7 +161,10 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `tests/test_midi_out.py` vectors, every call but `test_midiin` and `test_midiout`, which hvcc's own tests skip,
   driven by the host calls of hvcc's `tests/src/test_midi.cpp` as list events to the MIDI receivers' hashes, and
   pdlang's own MIDI probes, each golden's trace over the 1024 frames hvcc's test renders equal to hvcc's
-  `.golden.txt` or the probe's hand-written trace line for line, the host sends as the test's send hook prints them):
+  `.golden.txt` or the probe's hand-written trace line for line, the host sends as the test's send hook prints them;
+  the `-hvcc` rows of `cases/hvparam.mk`: pdlang's own host-parameter, run-time control, `adc~` and signal sub-patch
+  probes and OwlProgram's HeavyTest.pd, witch-template.pd and template.pd, each golden's trace over the frames the
+  probe's event list ran equal to its hand-written trace line for line, and its descriptor checked by `param-info`):
   its prerequisite is then `golden/hvcc/<patch>.out` (+ `.trace`), and
   `rules.mk` builds its patch with `--host-receive-all`, as every hvcc parity run builds (decision D102); a `-hvcc`
   row against libpd keeps the build it had. The hvcc oracle is `oracle/hvcc_gen.py` (runs hvcc on the patch with the
@@ -179,9 +200,10 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `HVCC_TARGET=wasm32`; `oracle/hvcc_wasm_stdio.h` gives its renderer the standard streams for files, which
   STANDALONE_WASM's libc cannot open), runs it under wasmtime and fails on any golden it does not reproduce, the audio
   as `exact` compares it and the trace as `trace` does (a NaN sample equals any NaN sample, a NaN atom any NaN atom,
-  C1): all 484 hvcc goldens (45 of `cases/tabsighv.mk`, 60 of `cases/ctlexpr.mk`, 53 of `cases/sigexpr.mk`, 101 of
-  `cases/ctlvec.mk`, 154 of `cases/ctlprobe.mk`, 4 of `cases/ctlabs.mk`, 26 of `cases/hvcyclone.mk`, 41 of
-  `cases/hvmidi.mk`) are reproduced, 476 byte for byte and 8 (`ctlexpr-` and `sigexpr-test-cos-acos-cosh-acosh`, `-log10`,
+  C1), and on any descriptor (`.info`) it does not write byte for byte: all 529 hvcc goldens (45 of
+  `cases/tabsighv.mk`, 60 of `cases/ctlexpr.mk`, 53 of `cases/sigexpr.mk`, 101 of `cases/ctlvec.mk`, 154 of
+  `cases/ctlprobe.mk`, 4 of `cases/ctlabs.mk`, 26 of `cases/hvcyclone.mk`, 41 of `cases/hvmidi.mk`, 45 of
+  `cases/hvparam.mk`) are reproduced, 519 byte for byte, 2 by their own emcc goldens (below) and 8 (`ctlexpr-` and `sigexpr-test-cos-acos-cosh-acosh`, `-log10`,
   `-sin-asin-sinh-asinh`, `-tan-atan-tanh-atanh`) with NaNs of the other sign from hvcc's emcc build, printed (control
   `expr`) or as samples (`expr~`). pdlang's wasm32 objects of the `tabsighv.mk` and `ctlexpr.mk` rows
   import no libm function but `fmaf`, `fminf` and `fmaxf`, which are exact, so wasi-libc and glibc cannot part
@@ -189,8 +211,17 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   float libm (`sinf`, `powf`, `erff`, ...), as hvcc's emcc build calls emscripten's: on these rows' inputs every result
   equals glibc's, so 49 of the 53 wasm32 renders equal their native ones byte for byte and the other 4 (the same 4
   patches) differ only in NaN samples' signs. Each wasm32 render of a `ctlvec.mk`, `ctlprobe.mk`, `ctlabs.mk`, `hvcyclone.mk` or `hvmidi.mk` row equals its
-  native one byte for byte. A row whose emcc build differs from its native golden beyond C1's NaN
-  rule would need a wasm golden of its own.
+  native one byte for byte, and so do 43 of the 45 of `hvparam.mk`. A patch whose emcc build differs from its native
+  golden beyond C1's NaN rule has an empty marker `patches/<family>/<patch>.wasm-golden`: its wasm32 row is judged
+  against `golden/hvcc-wasm32/<patch>.out` (+ `.trace`, `.info`), the render of hvcc's emcc build, made as a golden is
+  (twice, kept only when the two are identical; it depends on the native golden, so it is made again with it), in
+  place of the native golden (`tools/cases.py` `derived_rows`), and `golden-wasm-check` compares a third emcc render
+  with it. Two have one, `hvparam-j44_metro_counter_into_signal` and `hvparam-j44b_metro_counter_with_param`: their
+  `osc~` (hvcc's `cos~` of a phasor, libm `cosf`) runs at frequencies a counter raises, where glibc's and
+  emscripten's `cosf` part by an ulp (43239 samples differ, at most 3.6e-7, from frame 1817 on); pdlang's wasm32
+  render equals hvcc's emcc render byte for byte, as its native render equals the native golden. `make validate`
+  fails on a marker with no patch beside it, one that is not empty, or one whose patch has no `-hvcc` row against its
+  hvcc golden.
 
 `ci/run.sh tests` (`bash ci/gate.sh tests`), a leg of the full gate, runs `validate check` with the gate's pdlang,
 building in `$SCRATCH_DIR`.
