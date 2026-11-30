@@ -1,5 +1,5 @@
 # Pd's control `line` (src/x_time.c:241-335 at f009fd8d) on the static loadbang schedule in libpd and pdlang mode
-# (docs/DESIGN-control-runtime.md, "Scope rule (B26)"): a `line` only the loadbang instant feeds, whose output
+# (docs/DESIGN-control-runtime.md, "Scope rule (B26)"): a `line` the loadbang instant and `del` bangs feed, whose output
 # reaches a signal object, outputs Pd's per-grain values, each grain tick a scheduled dispatch. Each patch drives an
 # `osc~`'s gain or frequency into both `dac~` channels; each row checks the audio and the trace in libpd and pdlang
 # mode vs libpd. Same row form as signal.mk.
@@ -77,5 +77,45 @@ pls_p_tworamps-libpd pls_p_tworamps-pdlang: golden/libpd/pls_p_tworamps.out
 	trace $@ $^
 
 pls_q_longdel-libpd pls_q_longdel-pdlang: golden/libpd/pls_q_longdel.out
+	exact $@ $^
+	trace $@ $^
+
+# Messages from `del` bangs into a line: a delayed start, a second del's ramp after the first ends, a retarget
+# mid-ramp, `stop`, a second ramp past the render's end, del bangs at the same Pd time as a grain tick (one before
+# the tick, one after), a retarget after 120 grain ticks, a jump and ramps into an `osc~`'s frequency, and `set`, a
+# jump and a ramp after the first ends.
+pls_r_delonly-libpd pls_r_delonly-pdlang: golden/libpd/pls_r_delonly.out
+	exact $@ $^
+	trace $@ $^
+
+pls_s_twodel-libpd pls_s_twodel-pdlang: golden/libpd/pls_s_twodel.out
+	exact $@ $^
+	trace $@ $^
+
+pls_t_retarget-libpd pls_t_retarget-pdlang: golden/libpd/pls_t_retarget.out
+	exact $@ $^
+	trace $@ $^
+
+pls_u_stop-libpd pls_u_stop-pdlang: golden/libpd/pls_u_stop.out
+	exact $@ $^
+	trace $@ $^
+
+pls_v_seq-libpd pls_v_seq-pdlang: golden/libpd/pls_v_seq.out
+	exact $@ $^
+	trace $@ $^
+
+pls_w_sametime-libpd pls_w_sametime-pdlang: golden/libpd/pls_w_sametime.out
+	exact $@ $^
+	trace $@ $^
+
+pls_x_retargetlong-libpd pls_x_retargetlong-pdlang: golden/libpd/pls_x_retargetlong.out
+	exact $@ $^
+	trace $@ $^
+
+pls_y_delfreq-libpd pls_y_delfreq-pdlang: golden/libpd/pls_y_delfreq.out
+	exact $@ $^
+	trace $@ $^
+
+pls_z_setjump-libpd pls_z_setjump-pdlang: golden/libpd/pls_z_setjump.out
 	exact $@ $^
 	trace $@ $^

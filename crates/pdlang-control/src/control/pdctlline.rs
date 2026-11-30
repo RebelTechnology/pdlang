@@ -24,8 +24,8 @@
 //! outputs `targetval` exactly as Pd's; it lands in a later 64-sample tick than Pd's only when the target time lies
 //! that close below a tick end.
 //!
-//! The static loadbang schedule (`Sim`, the pd modes) models the same object as a value class: a `line` that only the
-//! loadbang instant feeds outputs Pd's values at compile time ([`PdLineSt`], the same functions), and each grain tick
+//! The static loadbang schedule (`Sim`, the pd modes) models the same object as a value class: a `line` that the
+//! loadbang instant and `del` bangs feed outputs Pd's values at compile time ([`PdLineSt`], the same functions), and each grain tick
 //! is a scheduled dispatch of the schedule (as a `del` bang is) whose ops carry what the tick's value does to the
 //! signal graph. A tick's re-arm ms is the same rounded-up f32 as the queue's.
 
@@ -140,11 +140,11 @@ pub(super) fn pd_line_text(f: f32, grain: f32) -> String {
 /// Pd's `DEFAULTLINEGRAIN` (`x_time.c`): the grain a `line` arms its clock with when its own is `<= 0`.
 const PD_LINE_DEFAULT_GRAIN: f32 = 20.0;
 
-/// The refusal of a message into a `line` on the static schedule from a scheduled instant (a `del` bang or a line's
-/// grain tick): only the loadbang instant feeds one there, so each line's state is touched by its own ticks alone.
+/// The refusal of a message into a `line` on the static schedule from a line's grain tick (a line's output fed into
+/// a line, itself or another): only the loadbang instant and `del` bangs feed one there.
 pub(super) const LINE_DEL_REFUSAL: &str =
-    "a control `line` reached from a scheduled del bang or grain tick is not modelled by the static \
-     loadbang schedule (only the loadbang instant feeds one)";
+    "a control `line` reached from a line's grain tick is not modelled by the static loadbang schedule \
+     (only the loadbang instant and del bangs feed one)";
 
 /// The refusal of a message a static-schedule `line` has no method for (Pd posts an error).
 pub(super) const LINE_MSG_REFUSAL: &str =
@@ -225,7 +225,7 @@ impl Sim<'_> {
         cur.is_some_and(|k| self.is_pd_line(self.disp[k].0.del_node))
     }
 
-    /// Is `node` a `line` the static schedule models (one a message reached)?
+    /// Is `node` a `line` the static schedule models (one a message reached so far)?
     pub(super) fn is_pd_line(&self, node: usize) -> bool {
         self.pd_lines.contains_key(&node)
     }
@@ -284,7 +284,11 @@ impl Sim<'_> {
         ops: &mut Vec<CtlOp>,
         depth: usize,
     ) -> Result<(), String> {
-        if cur.is_some() {
+        // A `del` bang's instant feeds a line as the loadbang's does: the plan fires its dispatches in Pd's order
+        // (`bmc_dispatches`), so every tick before the bang has fired and the line's pending tick is the one Pd's
+        // `clock_delay` / `clock_unset` would cancel. A grain tick's instant does not (a line's output fed back into
+        // a line: a chain the schedule does not bound).
+        if self.at_line_tick(cur) {
             return Err(cerr(n, LINE_DEL_REFUSAL));
         }
         if let std::collections::hash_map::Entry::Vacant(e) = self.pd_lines.entry(node) {

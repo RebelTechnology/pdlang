@@ -1,4 +1,4 @@
-//! The pd modes' static loadbang schedule models a control `line` the loadbang instant feeds (`pdctlline.rs`,
+//! The pd modes' static loadbang schedule models a control `line` the loadbang instant and `del` bangs feed (`pdctlline.rs`,
 //! `Sim::pd_line_send`): its outputs are Pd's per-grain values, each grain tick a scheduled dispatch, on the build
 //! that models the lifted classes (so no patch an earlier route builds changes route). hvcc mode keeps the class
 //! refused, and so does every shape a tick reaches that the del dispatches do not fold. The renders against libpd:
@@ -269,14 +269,21 @@ fn a_class_the_del_dispatch_does_not_fold_keeps_its_refusal() {
             "{}",
             e
         );
-        // A line fed from a del dispatch: only the loadbang instant feeds one.
+        // A line fed from a line's grain tick (the first line's values into a second): only the loadbang instant
+        // and del bangs feed one. The loadbang instant's own output into the second line is modelled; the first
+        // tick's is refused.
         let p = pt(
-            "#X obj 0 0 loadbang;\n#X obj 0 0 del 10;\n#X msg 0 0 1 50;\n#X obj 0 0 line 0 10;\n\
+            "#X obj 0 0 loadbang;\n#X msg 0 0 0 \\, 1 50;\n#X obj 0 0 line 0 10;\n#X obj 0 0 line 0 10;\n\
              #X obj 0 0 sig~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
              #X connect 3 0 4 0;\n#X connect 4 0 5 0;\n",
             mode,
         );
-        assert!(lifted(&p).expect_err("refused").contains(LINE_DEL_REFUSAL));
+        let e = lifted(&p).expect_err("refused");
+        assert!(
+            e.contains(LINE_DEL_REFUSAL) && e.contains("(node 3)"),
+            "{}",
+            e
+        );
         assert!(ControlPlan::build(&p)
             .expect_err("refused")
             .contains(NOT_MODELLED));
@@ -404,5 +411,167 @@ fn two_long_ramps_and_a_del_are_in_pds_order_in_both_clocks() {
         assert_eq!(ticks.s[del + 1], ticks.s[del], "{:?}", mode);
         assert_eq!(plan.dispatches[ticks.ord[del + 1]].ms, 20.0, "{:?}", mode);
         assert!(ticks.s[del - 1] < ticks.s[del], "{:?}", mode);
+    }
+}
+
+/// Pd's value of a segment from `s` at `t0` ms to `t` over `ramp` ms, at `now` ms ([`pd_line_value`] in Pd units).
+fn seg(s: f32, t: f32, t0: f64, ramp: f64, now: f64) -> f32 {
+    pd_line_value(
+        s,
+        t,
+        1.0 / (ramp * PD_UNITS_PER_MS),
+        (now - t0) * PD_UNITS_PER_MS,
+    )
+}
+
+/// The ticks of a segment from `s` at `t0` ms to `t` over `ramp` ms, every `grain` ms from `from` ms, the last one
+/// re-armed with the ms left (a whole ms here) and outputting the target: (ms, values) per tick, as [`timeline`]
+/// lists them.
+fn seg_ticks(s: f32, t: f32, t0: f64, ramp: f64, grain: f32, from: f64) -> Vec<(f32, Vec<f32>)> {
+    let mut v = Vec::new();
+    let mut now = from;
+    let end = t0 + ramp;
+    while now < end {
+        let ms = if now + (grain as f64) > end {
+            (end - now) as f32
+        } else {
+            grain
+        };
+        now += ms as f64;
+        let x = if now >= end {
+            t
+        } else {
+            seg(s, t, t0, ramp, now)
+        };
+        v.push((ms, vec![x]));
+    }
+    v
+}
+
+#[test]
+fn a_del_bang_starts_a_ramp() {
+    for mode in PD_MODES {
+        // loadbang -> [del 200] -> [0.2 400( -> [line 0 20]: nothing at load; at 200 ms the ramp's start (0), then
+        // a value per 20 ms grain from that tick, the last at 600 ms the target.
+        let plan = static_plan(&row("pls_r_delonly", mode));
+        let (root, disp) = timeline(&plan);
+        assert!(root.is_empty(), "{:?}", mode);
+        let mut want = vec![(200.0, vec![0.0])];
+        want.extend(seg_ticks(0.0, 0.2, 200.0, 400.0, 20.0, 200.0));
+        assert_eq!(disp, want, "{:?}", mode);
+        assert_eq!(disp.len(), 21);
+        let want_ms: Vec<f64> = (0..21).map(|k| 200.0 + 20.0 * k as f64).collect();
+        assert_eq!(times_ms(&plan), want_ms, "{:?}", mode);
+        // The first tick is armed by the del's bang: its parent is the del's dispatch.
+        assert_eq!(plan.dispatches[1].parent, Some(0));
+    }
+}
+
+#[test]
+fn a_del_bang_retargets_a_ramp_and_cancels_the_tick_of_its_time() {
+    for mode in PD_MODES {
+        // [0, 1 600( at load into [line 0 20]; [del 200] -> [0.2 400(. The bang's clock was set at load, before the
+        // tick of 200 ms (set at 180 ms), so it comes first: the new segment starts from the value at 200 ms, and
+        // the tick of 200 ms is cancelled (clock_delay re-sets the line's clock).
+        let plan = static_plan(&row("pls_t_retarget", mode));
+        let (root, disp) = timeline(&plan);
+        assert_eq!(root, [0.0, 0.0], "{:?}", mode);
+        let mut want = seg_ticks(0.0, 1.0, 0.0, 600.0, 20.0, 0.0);
+        want.truncate(9);
+        let v200 = seg(0.0, 1.0, 0.0, 600.0, 200.0);
+        want.push((200.0, vec![v200]));
+        want.extend(seg_ticks(v200, 0.2, 200.0, 400.0, 20.0, 200.0));
+        assert_eq!(disp, want, "{:?}", mode);
+        let ms = times_ms(&plan);
+        assert_eq!(ms.len(), 30);
+        assert_eq!(ms[8..11], [180.0, 200.0, 220.0], "{:?}", mode);
+        assert_eq!(*ms.last().unwrap(), 600.0);
+    }
+}
+
+#[test]
+fn a_del_bang_stops_a_ramp() {
+    for mode in PD_MODES {
+        // [0, 1 200( into [line 0 5]; [del 100] -> [stop(: the ticks of 5 .. 95 ms, then the bang (no output), and
+        // no tick after it: `line_stop` unsets the clock.
+        let plan = static_plan(&row("pls_u_stop", mode));
+        let (root, disp) = timeline(&plan);
+        assert_eq!(root, [0.0, 0.0], "{:?}", mode);
+        let mut want = seg_ticks(0.0, 1.0, 0.0, 200.0, 5.0, 0.0);
+        want.truncate(19);
+        want.push((100.0, vec![]));
+        assert_eq!(disp, want, "{:?}", mode);
+        let ms = times_ms(&plan);
+        assert_eq!((ms[18], ms[19], ms.len()), (95.0, 100.0, 20), "{:?}", mode);
+    }
+}
+
+#[test]
+fn del_bangs_set_jump_and_ramp_in_sequence() {
+    for mode in PD_MODES {
+        // Two dels at load: [del 100] -> [1 300( (a ramp from 0 to 1, ending at 400 ms), [del 1000] -> [0.2 400(:
+        // the first segment is over, so the second starts from its target.
+        let plan = static_plan(&row("pls_s_twodel", mode));
+        let (root, disp) = timeline(&plan);
+        assert!(root.is_empty(), "{:?}", mode);
+        let mut want = vec![(100.0, vec![0.0])];
+        want.extend(seg_ticks(0.0, 1.0, 100.0, 300.0, 20.0, 100.0));
+        want.push((1000.0, vec![1.0]));
+        want.extend(seg_ticks(1.0, 0.2, 1000.0, 400.0, 20.0, 1000.0));
+        assert_eq!(disp, want, "{:?}", mode);
+        // [set 0.5( at 100 ms (no output), [1 200( at 120 ms (a ramp from 0.5), [0.25( at 200 ms (a jump: the
+        // pending tick of 200 ms, armed at 180 ms after the bang's clock, is cancelled), [0.8 150( at 500 ms (a ramp
+        // from the jump's value).
+        let plan = static_plan(&row("pls_z_setjump", mode));
+        let (root, disp) = timeline(&plan);
+        assert!(root.is_empty(), "{:?}", mode);
+        let mut want = vec![(100.0, vec![]), (120.0, vec![0.5])];
+        want.extend(seg_ticks(0.5, 1.0, 120.0, 200.0, 20.0, 120.0));
+        want.truncate(2 + 3);
+        want.push((200.0, vec![0.25]));
+        want.push((500.0, vec![0.25]));
+        want.extend(seg_ticks(0.25, 0.8, 500.0, 150.0, 20.0, 500.0));
+        assert_eq!(disp, want, "{:?}", mode);
+    }
+}
+
+#[test]
+fn a_del_bang_at_a_ticks_time_comes_in_pds_order() {
+    for mode in PD_MODES {
+        // [0, 1 200( into [line 0 20]; [del 100] -> [0.5 300( (its clock set at load, before the tick of 100 ms:
+        // the bang first, the tick cancelled); [del 290] -> [del 10] -> [0 100( (its clock set at 290 ms, after the
+        // tick of 300 ms, set at 280 ms: the tick first, then the bang, which retargets from the value at 300 ms).
+        let plan = static_plan(&row("pls_w_sametime", mode));
+        let (_, disp) = timeline(&plan);
+        let ms = times_ms(&plan);
+        let at = |t: f64| ms.iter().position(|m| *m == t).expect("a dispatch at t");
+        // 100 ms: the del's bang only (the tick of that time cancelled), the segment's start.
+        let k = at(100.0);
+        assert_eq!(
+            disp[k],
+            (100.0, vec![seg(0.0, 1.0, 0.0, 200.0, 100.0)]),
+            "{:?}",
+            mode
+        );
+        assert_ne!(ms[k + 1], 100.0);
+        // 290 ms: del 290's bang (no output); 300 ms: the tick, then del 10's bang.
+        let k = at(290.0);
+        assert_eq!(disp[k], (290.0, vec![]), "{:?}", mode);
+        let v100 = seg(0.0, 1.0, 0.0, 200.0, 100.0);
+        let v300 = seg(v100, 0.5, 100.0, 300.0, 300.0);
+        assert_eq!(ms[k + 1..k + 3], [300.0, 300.0], "{:?}", mode);
+        assert_eq!(disp[k + 1], (20.0, vec![v300]), "{:?}", mode);
+        assert_eq!(disp[k + 2], (10.0, vec![v300]), "{:?}", mode);
+        assert_eq!(*disp.last().unwrap(), (20.0, vec![0.0]), "{:?}", mode);
+        assert_eq!(*ms.last().unwrap(), 400.0);
+    }
+}
+
+#[test]
+fn hvcc_mode_keeps_the_refusal_of_a_del_fed_line() {
+    for name in ["pls_r_delonly", "pls_t_retarget", "pls_u_stop"] {
+        let p = row(name, CompatMode::Hvcc);
+        let e = ControlPlan::build(&p).expect_err("hvcc mode refuses");
+        assert!(e.contains(NOT_MODELLED) && e.contains("`line`"), "{}", e);
     }
 }

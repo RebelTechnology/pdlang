@@ -1935,15 +1935,23 @@ impl ControlPlan {
     /// Every dispatch in creation order (parents first), the cancelled ones compacted away (the
     /// dispatch emit loop and compaction of `bmc_assemble`).
     fn bmc_dispatches(sim: &mut Sim) -> Result<Vec<Dispatch>, String> {
-        // A plan with a modelled control `line` fires its dispatches in Pd's order (`pd_order`'s key: time, the
-        // parent's rank, the insertion rank), as Pd's scheduler does: a line's ticks and the dels interleave in
-        // time, and an object two of them reach sees their messages in that order. Every other plan fires them in
+        // A plan that may model a control `line` (the build models the class and the patch has one, whether the
+        // loadbang instant or only a `del` bang reaches it) fires its dispatches in Pd's order (`pd_order`'s key:
+        // time, the parent's rank, the insertion rank), as Pd's scheduler does: a line's ticks and the dels
+        // interleave in time, an object two of them reach sees their messages in that order, and a `del` bang into
+        // a line finds every earlier tick fired and cancels the one pending. Every other plan fires them in
         // creation order, where a del's state is touched from one dispatch only.
         // In Pd's order the eligible dispatches (the root's and those of a fired parent, not cancelled) are kept in
         // a min-heap of that key: each one is pushed as it becomes eligible (when its parent fires, with the
         // parent's rank) and a cancelled one is dropped as it is popped, so a long ramp's tick chain is ordered in
         // O(D log D).
-        let pd_timed = !sim.pd_lines.is_empty();
+        let pd_timed = !sim.pd_lines.is_empty()
+            || (sim.line_static
+                && sim
+                    .patch
+                    .nodes
+                    .iter()
+                    .any(|n| n.kind == NodeKind::Object && n.name == "line"));
         let mut heap: std::collections::BinaryHeap<std::cmp::Reverse<(u64, u32, u32, usize)>> =
             Default::default();
         let mut pushed = 0;
@@ -2014,14 +2022,16 @@ impl ControlPlan {
             remap[i] = Some(dispatches.len());
             dispatches.push(d);
         }
-        if pd_timed && dispatches.len() > MAX_LINE_DISPATCHES {
+        // The bound is the line plan's once a message reached a line (the loadbang's or a del bang's).
+        let line_plan = !sim.pd_lines.is_empty();
+        if line_plan && dispatches.len() > MAX_LINE_DISPATCHES {
             return Err(format!(
                 "control: {} scheduled dispatches: {}",
                 dispatches.len(),
                 LINE_TICKS_REFUSAL
             ));
         }
-        if !pd_timed && dispatches.len() > MAX_DISPATCHES {
+        if !line_plan && dispatches.len() > MAX_DISPATCHES {
             return Err(format!(
                 "control: {} scheduled del bangs: more than the {} supported",
                 dispatches.len(),
