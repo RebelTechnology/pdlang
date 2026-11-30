@@ -2436,6 +2436,9 @@ pub(super) fn pd_cfilt_step<'ctx>(
 
 #[cfg(test)]
 mod pdcpole_cycle124_tests;
+// libpd / pdlang mode: the scalar-class `/~` ([`PD_DIV_SCALAR_MD`]) against Pd's model.
+#[cfg(test)]
+mod pdover_tests;
 
 /// Cycle 146 (w2-tabsig): the pd-mode `tabread~` / `tabread4~` (its resolve-time table and per-sample kernel).
 pub(super) mod tabsig;

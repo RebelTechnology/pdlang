@@ -650,3 +650,28 @@ most 21 fraction bits (`control::sclock_units`); a finer ms could put an event o
 static schedule's own sum, a tick off only when that unit straddles a tick end (nothing measured reaches it). The
 delivery stays in table order (hvcc's): where a leaf orders an event of a later tick before one of an earlier tick, the
 second waits for the first (no row shows such a leaf). libpd mode's init counts ticks from 0 per event (O(s / TPT)).
+
+## The scalar-class `/~` as built (libpd and pdlang mode)
+
+Rule (`src/d_arithmetic.c`, `over_new`, `scalarover_perform`, `scalarover_perf8`): a `/~` with a creation argument (any
+atom; a symbol is 0) is Pd's scalar class. Its right inlet takes floats; the divisor `g` is the argument, then the
+float last sent there, read once per tick. The perform routine takes the reciprocal once, `if (f) f = 1./f;` rounded to
+float (`scalarover_perf8`'s `1.f / g`, the `divss` in libpd.a, gives the same value), and multiplies every sample by it.
+So the output is `x * (1/g)`, which on most inputs is an ulp from the correctly rounded `x / g`; a `g` of 0 is a multiply
+by 0 (an infinite or NaN sample gives NaN). A `/~` without an argument is the vector class: the right inlet is a signal
+(a float there sets that signal), `over_perform` divides per sample, 0 where the divisor is 0.
+
+Code: `lower/build.rs` `pd_div_scalar_nodes` lists the scalar-class `/~` boxes of the patch before the front-end passes
+(`insert_binop_vars` clears the argument of one whose right inlet takes messages and puts a message-driven `sig~`
+there, which on its own would read as the vector class) and `build_graph_module_inner` writes them as the module
+metadata `pdlang.pd_div_scalar`; `eval.rs` lowers a listed `Signal::Div` to the reciprocal (a constant for an argument,
+`g == 0 ? 0 : 1/g` from the `sig~` cell otherwise) and an `fmul`. hvcc mode writes no metadata and keeps hvcc's guarded
+division. Tests: `lower/eval/pdover_tests.rs` (the JIT against the model, both classes, both pd modes, hvcc mode); suite
+rows `tests/cases/qtick.mk` `pqtick_a` .. `pqtick_c` exact in both pd modes.
+
+Not modelled (C6), both from libpd.a's `-ffast-math` x86-64 build: the vector class's `over_perf8` is `rcpps` and one
+Newton step (`(r + r - (g * r) * r) * x`, masked to 0 where `g == 0`), not a division; and `expr~`'s vector loop calls
+glibc libmvec's `_ZGVbN4v_<f>f` (here `tanf`), not the scalar `<f>f`. Both were checked bit for bit against Pd's renders
+of the FFT corpus patch qtfm1's filter coefficients (every one of 48128 samples). The lowering's IR is target-neutral
+until emit, so an `rcpps` or a libmvec call (x86-64 only) is a target-dependent lowering not attempted here; row
+`pqtick_d` holds the measure.
