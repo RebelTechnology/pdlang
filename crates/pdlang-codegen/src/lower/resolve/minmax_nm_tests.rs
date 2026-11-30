@@ -66,6 +66,35 @@ fn pdlang_mode_marks_each_compare_and_select_nnan_nsz() {
 }
 
 #[test]
+fn pdlang_mode_compares_constant_bounds_in_order_with_the_upper_select() {
+    // `lo <= f` and `lo <= min(f, hi)` agree for every non-NaN input when `lo <= hi`, so pdlang mode tests the
+    // lower bound on the inner select there (a plain max); bounds out of order keep Pd's `lo <= f`, as libpd mode.
+    let ge = |t: &str| -> String {
+        t.lines()
+            .map(str::trim)
+            .find(|l| l.starts_with("%pdclip_ge"))
+            .expect("the lower-bound compare")
+            .to_string()
+    };
+    let t = ir(&patch("clip~ -0.5 0.5", false), CompatMode::Pdlang);
+    assert!(ge(&t).ends_with("%pdclip_min"), "{}", ge(&t));
+    for (obj, mode) in [
+        ("clip~ 0.5 -0.25", CompatMode::Pdlang),
+        ("clip~ -0.5 0.5", CompatMode::Libpd),
+        ("clip~ 0.5 -0.25", CompatMode::Libpd),
+    ] {
+        let t = ir(&patch(obj, false), mode);
+        assert!(
+            !ge(&t).contains("%pdclip_min"),
+            "{:?} {}: {}",
+            mode,
+            obj,
+            ge(&t)
+        );
+    }
+}
+
+#[test]
 fn libpd_mode_keeps_the_compare_and_select_unflagged() {
     for (obj, two) in CASES {
         let t = ir(&patch(obj, two), CompatMode::Libpd);

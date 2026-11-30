@@ -1016,8 +1016,17 @@ pub(super) fn eval_node<'ctx>(
                 .build_select(below_hi, f, h, "pdclip_min")
                 .unwrap()
                 .into_float_value();
+            // `minmax-nm` with constant bounds in order compares the lower bound with `upper` instead of `f`: for every
+            // non-NaN input `lo <= f` and `lo <= min(f, hi)` agree when `lo <= hi`, and the select is then the plain
+            // max of `upper` and `lo`, which LLVM folds to one max before it can merge it into the arithmetic after it.
+            let in_order = matches!((lo, hi), (BinRight::Scalar(a), BinRight::Scalar(b)) if a <= b);
             let at_lo = builder
-                .build_float_compare(P::OLE, l, f, "pdclip_ge")
+                .build_float_compare(
+                    P::OLE,
+                    l,
+                    if *nm && in_order { upper } else { f },
+                    "pdclip_ge",
+                )
                 .unwrap();
             let v = builder
                 .build_select(at_lo, upper, l, "pdclip")
