@@ -256,19 +256,6 @@ fn a_class_the_del_dispatch_does_not_fold_keeps_its_refusal() {
             let e = ControlPlan::build(&p).expect_err("refused");
             assert!(e.contains(NOT_MODELLED) && e.contains("`line`"), "{}", e);
         }
-        // A print a tick reaches keeps the del dispatch's refusal (`line -> print` alone is the queue's).
-        let p = pt(
-            "#X obj 0 0 loadbang;\n#X msg 0 0 0 \\, 1 50;\n#X obj 0 0 line 0 10;\n#X obj 0 0 print L;\n\
-             #X obj 0 0 sig~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
-             #X connect 2 0 4 0;\n#X connect 4 0 5 0;\n",
-            mode,
-        );
-        let e = lifted(&p).expect_err("refused");
-        assert!(
-            e.contains("a `print` reached from a scheduled del bang"),
-            "{}",
-            e
-        );
         // A line fed from a line's grain tick (the first line's values into a second): only the loadbang instant
         // and del bangs feed one. The loadbang instant's own output into the second line is modelled; the first
         // tick's is refused.
@@ -288,6 +275,68 @@ fn a_class_the_del_dispatch_does_not_fold_keeps_its_refusal() {
             .expect_err("refused")
             .contains(NOT_MODELLED));
     }
+}
+
+/// `loadbang -> [0, 1 50( -> [line 0 10]`, the line into a `[print L]` and a `sig~` -> `dac~`.
+const TICK_PRINT: &str = "#X obj 0 0 loadbang;\n#X msg 0 0 0 \\, 1 50;\n#X obj 0 0 line 0 10;\n\
+     #X obj 0 0 print L;\n#X obj 0 0 sig~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+     #X connect 2 0 3 0;\n#X connect 2 0 4 0;\n#X connect 4 0 5 0;\n";
+
+/// The `print` values of one instant's ops, in order.
+fn prints(ops: &[CtlOp]) -> Vec<Vec<MAtom>> {
+    ops.iter()
+        .filter_map(|o| match o {
+            CtlOp::Print { label, atoms } if label == "L" => Some(atoms.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_print_a_grain_tick_reaches_prints_each_ticks_value() {
+    for mode in PD_MODES {
+        // The public build lifts it onto the static schedule: each print is an op of its instant (the loadbang's,
+        // then each grain tick's), its value the one the tick also sends the `sig~`.
+        let plan = static_plan(&pt(TICK_PRINT, mode));
+        // The loadbang instant: the jump to 0, then the ramp's first output (its start, 0).
+        assert_eq!(
+            prints(&plan.root_ops),
+            vec![vec![MAtom::F(0.0)], vec![MAtom::F(0.0)]],
+            "{:?}",
+            mode
+        );
+        assert_eq!(plan.dispatches.len(), 5, "{:?}", mode);
+        for (k, d) in plan.dispatches.iter().enumerate() {
+            let sig: Vec<f32> = d.ops.iter().filter_map(op_value).collect();
+            assert_eq!(sig.len(), 1, "{:?} tick {}", mode, k);
+            assert_eq!(
+                prints(&d.ops),
+                vec![vec![MAtom::F(sig[0])]],
+                "{:?} tick {}",
+                mode,
+                k
+            );
+        }
+        assert_eq!(prints(&plan.dispatches[4].ops), vec![vec![MAtom::F(1.0)]]);
+        // A print after a `[+ 0.5]` and through a `[t f f]` at each tick prints the folded value.
+        let p = pt(
+            "#X obj 0 0 loadbang;\n#X msg 0 0 0 \\, 1 50;\n#X obj 0 0 line 0 10;\n#X obj 0 0 + 0.5;\n\
+             #X obj 0 0 t f f;\n#X obj 0 0 print L;\n#X obj 0 0 sig~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 1 5 0;\n\
+             #X connect 4 0 6 0;\n#X connect 6 0 7 0;\n",
+            mode,
+        );
+        let plan = static_plan(&p);
+        assert_eq!(
+            prints(&plan.dispatches[4].ops),
+            vec![vec![MAtom::F(1.5)]],
+            "{:?}",
+            mode
+        );
+    }
+    // hvcc mode keeps the class refused.
+    let e = ControlPlan::build(&pt(TICK_PRINT, CompatMode::Hvcc)).expect_err("refused");
+    assert!(e.contains(NOT_MODELLED) && e.contains("`line`"), "{}", e);
 }
 
 #[test]

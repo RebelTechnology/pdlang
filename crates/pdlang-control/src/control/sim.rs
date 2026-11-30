@@ -2181,7 +2181,10 @@ impl<'a> Sim<'a> {
                 Ok(())
             }
             "print" => {
-                if cur.is_some() {
+                // libpd / pdlang mode: a print a scheduled dispatch reaches (a `del` bang, a control `line`'s
+                // grain tick) is an op of that dispatch, printed at the dispatch's Pd time as Pd's print is. hvcc
+                // mode keeps the refusal.
+                if cur.is_some() && !self.pd_static() {
                     return Err(cerr(
                         n,
                         "a `print` reached from a scheduled del bang is not supported (only the \

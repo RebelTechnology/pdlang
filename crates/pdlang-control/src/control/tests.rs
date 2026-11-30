@@ -382,13 +382,36 @@ fn print_refusals() {
     .unwrap()
     .unwrap();
     assert!(q.queue.is_some());
-    // print reached from a del dispatch
-    let e = plan_static(&format!(
+    // print reached from a del dispatch: refused in hvcc mode; libpd / pdlang mode print it as an op of the
+    // dispatch (the static schedule's print rule)
+    let del_print = format!(
         "{}#X obj 0 0 del 10;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
         head
-    ))
-    .unwrap_err();
+    );
+    let e = plan_static(&del_print).unwrap_err();
     assert!(e.contains("reached from a scheduled del bang"), "{}", e);
+    for mode in [
+        crate::pdparse::CompatMode::Libpd,
+        crate::pdparse::CompatMode::Pdlang,
+    ] {
+        let mut p = parse_patch(&del_print).expect("parses");
+        p.compat = mode;
+        let plan = ControlPlan::build_mode(&p, false)
+            .expect("lowers")
+            .expect("engaged");
+        assert!(plan.queue.is_none() && plan.timed.is_none(), "{:?}", mode);
+        assert!(plan.root_ops.is_empty(), "{:?}", mode);
+        assert_eq!(plan.dispatches.len(), 1, "{:?}", mode);
+        assert_eq!(
+            plan.dispatches[0].ops,
+            vec![CtlOp::Print {
+                label: "print".to_string(),
+                atoms: vec![MAtom::Bang],
+            }],
+            "{:?}",
+            mode
+        );
+    }
     // a `$` in the label
     let e = plan(&format!(
         "{}#X obj 0 0 print \\$0-x;\n#X connect 0 0 1 0;\n",

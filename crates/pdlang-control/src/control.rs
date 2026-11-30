@@ -449,8 +449,11 @@ pub enum CtlOp {
     /// Cycle 39: hvcc's `print` (`HLangPrint.py` -> `__print`, `ControlPrint.py:46-47`
     /// `cPrint_onMessage(_c, m, "<label>")`): the host hook receives the label and
     /// the message atoms (compile-time constants). Emitted as a call to the
-    /// imported `pdlang_host_print` (docs/STATE-ABI.md); only at the loadbang
-    /// instant (a print reached from a `del` dispatch is refused).
+    /// imported `pdlang_host_print` (docs/STATE-ABI.md). At the loadbang instant
+    /// the timestamp is 0; in libpd / pdlang mode an op of a scheduled dispatch (a
+    /// `del` bang, a control `line`'s grain tick) is stamped with the dispatch's
+    /// Pd time on the sample clock (`pd_print_ts`). hvcc mode refuses a print a
+    /// dispatch reaches.
     Print { label: String, atoms: Vec<MAtom> },
 }
 
