@@ -18,7 +18,9 @@
 //! C) is given the x86 `cvttss2si` value INT_MIN (what hvcc's native build computes), never LLVM poison.
 //!
 //! libpd / pdlang mode (cycle 141, w1-pdsigexpr, D4 step 4b): vanilla Pd's x_vexp semantics ([`eval_pd_sig_expr`],
-//! the section at the end of this file); `$f` / `$i` control inlets and message connections are refused by name.
+//! the section at the end of this file). A message-fed inlet is its Pd scalar, a `sig~` in front of it, and a `$f`
+//! read only as a vector operator's operand a `$v` ([`pd_sig_expr_inlets`], `sigexpr/inlets.rs`, before the checks);
+//! every other `$f` / `$i` control inlet and message connection is refused by name.
 
 use super::memo::*;
 use super::pdparse;
@@ -52,6 +54,9 @@ mod fexpr_pd_cycle144_tests;
 
 #[cfg(test)]
 mod sigexpr_cycle157_tests;
+
+mod inlets;
+pub(super) use inlets::pd_sig_expr_inlets;
 /// The refusal of a message connection into an `expr~` inlet (hvcc mode).
 pub(crate) const EXPR_SIG_MESSAGE_REFUSAL: &str = "hvcc's expr~ has no message inlet (every `$v` / `$f` inlet is a signal \
      buffer; hvcc's C generator fails: SignalExpr has no get_C_onMessage); feed the value through `sig~`";
