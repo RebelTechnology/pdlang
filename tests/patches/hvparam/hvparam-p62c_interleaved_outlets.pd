@@ -1,0 +1,18 @@
+#N canvas 0 0 400 300 10;
+#N canvas 0 0 300 200 both 0;
+#X obj 10 10 adc~ 1 2;
+#X obj 120 80 outlet~;
+#X obj 10 80 outlet~;
+#X obj 200 10 loadbang;
+#X obj 60 80 outlet;
+#X obj 120 40 *~ -1;
+#X connect 0 0 2 0;
+#X connect 0 1 5 0;
+#X connect 5 0 1 0;
+#X connect 3 0 4 0;
+#X restore 10 10 pd both;
+#X obj 10 60 dac~;
+#X obj 200 60 print C;
+#X connect 0 0 1 0;
+#X connect 0 2 1 1;
+#X connect 0 1 2 0;

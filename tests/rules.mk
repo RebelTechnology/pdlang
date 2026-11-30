@@ -138,7 +138,7 @@ $(foreach p,$(SOUNDED),$(eval golden/libpd/$(p).verify: | sf/$(p).pd snd/.made))
 # (empty for a patch without one).
 EVENTS := $(wildcard $(TESTS)/patches/*/*.events)
 patch_events = $(wildcard $(TESTS)/patches/*/$*.events)
-$(foreach e,$(EVENTS),$(eval golden/libpd/$(basename $(notdir $(e))).out \
+$(foreach e,$(EVENTS),$(eval $(foreach g,libpd hvcc,golden/$(g)/$(basename $(notdir $(e))).out) \
     $(foreach m,$(OUT_MODES),$(basename $(notdir $(e)))-$(m).out): $(e)))
 
 # A patch without host events whose plain receives the build must still expose (a receive that otherwise keeps a
@@ -188,6 +188,17 @@ patch_host_sends = $(if $(wildcard $(TESTS)/patches/*/$*.host-sends),1)
 $(foreach e,$(HOST_SENDS_MARKERS),$(eval golden/hvcc/$(basename $(notdir $(e))).out \
     $(foreach m,$(OUT_MODES),$(basename $(notdir $(e)))-$(m).out): $(e)))
 
+# A patch whose host-parameter descriptor a `param-info` check judges (patches/hvparam/) has an empty marker
+# patches/<family>/<patch>.param-info: its hvcc golden's renders (oracle/hvcc_render.sh) then also write hvcc's
+# descriptor, golden/hvcc/<patch>.info, and its rows' renders (render.sh) pdlang's, <row>.info (the module's
+# pdlang_param_info, native and wasm32) and <row>.devinfo (`pdlang dev param-info`). Only an hvcc-golden patch has
+# one (make validate), so it is a prerequisite of the hvcc golden and of the rows' outputs. patch_param_info is 1 for
+# such a patch (empty otherwise).
+PARAM_INFO_MARKERS := $(wildcard $(TESTS)/patches/*/*.param-info)
+patch_param_info = $(if $(wildcard $(TESTS)/patches/*/$*.param-info),1)
+$(foreach e,$(PARAM_INFO_MARKERS),$(eval golden/hvcc/$(basename $(notdir $(e))).out \
+    $(foreach m,$(OUT_MODES),$(basename $(notdir $(e)))-$(m).out): $(e)))
+
 # hvcc goldens: a -hvcc row whose prerequisite is golden/hvcc/<patch>.out is judged against mainline hvcc's own C
 # (the hvcc oracle below) instead of the libpd golden. Its patch is then built with --host-receive-all, as every hvcc
 # parity run builds (decision D102); a -hvcc row against the libpd golden keeps the build it had. patch_hvcc_ref is 1
@@ -209,7 +220,7 @@ host-thumbv7em.o: $(HOST_SRC)
 	$(ARM_CC) -O2 -Wall -c $< -o $@
 
 render_env = RECEIVE_ALL=$(patch_receive_all) EXT_PATH=$(patch_ext_path) SR=$(patch_sr) FRAMES=$(patch_frames) \
-    HOST_SENDS=$(patch_host_sends)
+    HOST_SENDS=$(patch_host_sends) PARAM_INFO=$(patch_param_info)
 %-pdlang.out: %.pd $(PDLANG_BIN) host.o
 	@$(render_env) sh $(TESTS)/tools/render.sh pdlang $(patch_pd) $@ $(patch_events)
 %-libpd.out: %.pd $(PDLANG_BIN) host.o
@@ -255,37 +266,82 @@ golden/libpd/%.verify: golden/libpd/%.out %.pd | libpd_render
 # build (hvcc gives every object a fresh random id per build): the golden is rendered twice and kept only if both
 # renders are byte for byte equal, as a libpd golden. The hvcc reference store (harness/refcache.py) is not used.
 HVCC_ORACLE := $(TESTS)/oracle/hvcc_render.c $(TESTS)/oracle/hvcc_render.sh $(TESTS)/oracle/hvcc_gen.py \
-    $(TESTS)/input.h $(TESTS)/events.h
+    $(TESTS)/oracle/hvcc_meta.py $(TESTS)/input.h $(TESTS)/events.h
 HVCC_FILES := $(if $(HVCC_REF),$(if $(PDLANG_HVCC_SRC),$(shell find $(PDLANG_HVCC_SRC)/hvcc -type f \
     -not -path '*/__pycache__/*' 2> /dev/null)))
 hvcc_render = HOST_SENDS=$(patch_host_sends) sh $(TESTS)/oracle/hvcc_render.sh
+# $(call hvcc_info,<path>): the PARAM_INFO setting of an hvcc render whose descriptor goes to <path> (a patch with a
+# .param-info marker; empty otherwise, so no descriptor is written).
+hvcc_info = PARAM_INFO=$(if $(patch_param_info),$(1))
 golden/hvcc/%.out: %.pd $(HVCC_ORACLE) $(HVCC_FILES)
 	@mkdir -p $(dir $@)
-	@$(hvcc_render) $(patch_pd) $@ $(@:.out=.trace) $(patch_sr) $(patch_frames) hvcc/$*/1 $(patch_events)
-	@$(hvcc_render) $(patch_pd) $(@:.out=.out2) $(@:.out=.trace2) $(patch_sr) $(patch_frames) hvcc/$*/2 $(patch_events)
+	@$(call hvcc_info,$(@:.out=.info)) $(hvcc_render) $(patch_pd) $@ $(@:.out=.trace) $(patch_sr) $(patch_frames) \
+	    hvcc/$*/1 $(patch_events)
+	@$(call hvcc_info,$(@:.out=.info2)) $(hvcc_render) $(patch_pd) $(@:.out=.out2) $(@:.out=.trace2) $(patch_sr) \
+	    $(patch_frames) hvcc/$*/2 $(patch_events)
 	@if ! cmp -s $@ $(@:.out=.out2); then echo "golden: $@: audio differs on a second render"; \
-	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2); exit 1; fi
+	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2) $(@:.out=.info) $(@:.out=.info2); exit 1; fi
 	@if ! cmp -s $(@:.out=.trace) $(@:.out=.trace2); then echo "golden: $(@:.out=.trace): trace differs on a second render"; \
-	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2); exit 1; fi
-	@rm -f $(@:.out=.out2) $(@:.out=.trace2)
+	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2) $(@:.out=.info) $(@:.out=.info2); exit 1; fi
+	@if [ -n "$(patch_param_info)" ] && ! cmp -s $(@:.out=.info) $(@:.out=.info2); then \
+	  echo "golden: $(@:.out=.info): descriptor differs on a second render"; \
+	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2) $(@:.out=.info) $(@:.out=.info2); exit 1; fi
+	@rm -f $(@:.out=.out2) $(@:.out=.trace2) $(@:.out=.info2)
 
 golden/hvcc/%.verify: golden/hvcc/%.out %.pd
-	@$(hvcc_render) $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$(word 2,$^))) $(@:.verify=.out2) $(@:.verify=.trace2) $(patch_sr) $(patch_frames) hvcc/$*/v $(patch_events)
+	@$(call hvcc_info,$(@:.verify=.info2)) $(hvcc_render) $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$(word 2,$^))) $(@:.verify=.out2) $(@:.verify=.trace2) $(patch_sr) $(patch_frames) hvcc/$*/v $(patch_events)
 	@cmp -s $< $(@:.verify=.out2) || { echo "golden-check: $<: audio differs on a second render"; exit 1; }
 	@cmp -s $(<:.out=.trace) $(@:.verify=.trace2) || { echo "golden-check: $(<:.out=.trace): trace differs on a second render"; exit 1; }
+	@[ -z "$(patch_param_info)" ] || cmp -s $(<:.out=.info) $(@:.verify=.info2) || \
+	    { echo "golden-check: $(<:.out=.info): descriptor differs on a second render"; exit 1; }
 
 # The wasm oracle (decision D54) for the hvcc goldens: hvcc's C built with emscripten and run under wasmtime
 # (hvcc_render.sh with HVCC_TARGET=wasm32) into hvcc-wasm32/<patch>.out (+ .trace), compared with the native golden
 # the patch's wasm32 rows are judged against (below): the audio as the `exact` check compares it and the trace as the
 # `trace` check does (a NaN sample equals any NaN sample, a NaN atom any NaN atom, C1: hvcc's emcc build gives some
 # NaNs the other sign). Manual, as golden-check: `make golden-wasm-check`.
+#
+# A patch with a marker patches/<family>/<patch>.wasm-golden is one whose emcc build hvcc renders otherwise than its
+# native build (a libm result: wasm's libm and glibc's part on its input). Its wasm32 row is then judged against
+# golden/hvcc-wasm32/<patch>.out (+ .trace, .info), hvcc's emcc build's own render (tools/cases.py derived_rows), made
+# as the other goldens are, rendered twice and kept only when both renders are identical; it depends on the native
+# golden, so it is made again whenever that is. Its golden-wasm-check compares a third emcc render with it.
+WASM_GOLDEN := $(basename $(notdir $(wildcard $(TESTS)/patches/*/*.wasm-golden)))
+patch_wasm_golden = $(filter $*,$(WASM_GOLDEN))
 golden-wasm-check: $(HVCC_REF:%=hvcc-wasm32/%.verify)
-	@echo "golden-wasm-check: $(words $(HVCC_REF)) hvcc goldens, each reproduced by hvcc's emcc build under wasmtime"
+	@echo "golden-wasm-check: $(words $(HVCC_REF)) hvcc goldens, each reproduced by hvcc's emcc build under wasmtime" \
+	    "($(words $(WASM_GOLDEN)) of them by its own emcc golden)"
+$(foreach p,$(WASM_GOLDEN),$(eval hvcc-wasm32/$(p).verify: golden/hvcc-wasm32/$(p).out))
 hvcc-wasm32/%.verify: golden/hvcc/%.out %.pd
 	@mkdir -p hvcc-wasm32
-	@HVCC_TARGET=wasm32 $(hvcc_render) $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$(word 2,$^))) $(@:.verify=.out) $(@:.verify=.trace) $(patch_sr) $(patch_frames) hvcc/$*/w $(patch_events)
-	@RESULTS=- $(TESTS)/checks/exact $* $(@:.verify=.out) $< | grep -q ': PASS ' || { echo "golden-wasm-check: $<: audio differs from hvcc's emcc build"; exit 1; }
-	@RESULTS=- $(TESTS)/checks/trace $* $(@:.verify=.out) $< | grep -q ': PASS ' || { echo "golden-wasm-check: $(<:.out=.trace): trace differs from hvcc's emcc build"; exit 1; }
+	@HVCC_TARGET=wasm32 $(call hvcc_info,$(@:.verify=.info)) $(hvcc_render) $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$(word 2,$^))) $(@:.verify=.out) $(@:.verify=.trace) $(patch_sr) $(patch_frames) hvcc/$*/w $(patch_events)
+	@g=$(if $(patch_wasm_golden),golden/hvcc-wasm32/$*.out,$<); \
+	  RESULTS=- $(TESTS)/checks/exact $* $(@:.verify=.out) $$g | grep -q ': PASS ' || { echo "golden-wasm-check: $$g: audio differs from hvcc's emcc build"; exit 1; }; \
+	  RESULTS=- $(TESTS)/checks/trace $* $(@:.verify=.out) $$g | grep -q ': PASS ' || { echo "golden-wasm-check: $${g%.out}.trace: trace differs from hvcc's emcc build"; exit 1; }; \
+	  [ -z "$(patch_param_info)" ] || cmp -s $${g%.out}.info $(@:.verify=.info) || \
+	    { echo "golden-wasm-check: $${g%.out}.info: descriptor differs from hvcc's emcc build"; exit 1; }
+
+# The patch file these renders read: the tapped or sound-file copy, else the patch (the rules' second prerequisite).
+golden_pd = $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$(word 2,$^)))
+golden/hvcc-wasm32/%.out: golden/hvcc/%.out %.pd $(HVCC_ORACLE) $(HVCC_FILES)
+	@mkdir -p $(dir $@)
+	@HVCC_TARGET=wasm32 $(call hvcc_info,$(@:.out=.info)) $(hvcc_render) $(golden_pd) $@ $(@:.out=.trace) $(patch_sr) \
+	    $(patch_frames) hvcc/$*/w1 $(patch_events)
+	@HVCC_TARGET=wasm32 $(call hvcc_info,$(@:.out=.info2)) $(hvcc_render) $(golden_pd) $(@:.out=.out2) $(@:.out=.trace2) \
+	    $(patch_sr) $(patch_frames) hvcc/$*/w2 $(patch_events)
+	@if ! cmp -s $@ $(@:.out=.out2) || ! cmp -s $(@:.out=.trace) $(@:.out=.trace2) || \
+	  { [ -n "$(patch_param_info)" ] && ! cmp -s $(@:.out=.info) $(@:.out=.info2); }; then \
+	  echo "golden: $@: a second emcc render differs"; \
+	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2) $(@:.out=.info) $(@:.out=.info2); exit 1; fi
+	@rm -f $(@:.out=.out2) $(@:.out=.trace2) $(@:.out=.info2)
+
+golden/hvcc-wasm32/%.verify: golden/hvcc-wasm32/%.out %.pd
+	@HVCC_TARGET=wasm32 $(call hvcc_info,$(@:.verify=.info2)) $(hvcc_render) $(golden_pd) $(@:.verify=.out2) \
+	    $(@:.verify=.trace2) $(patch_sr) $(patch_frames) hvcc/$*/wv $(patch_events)
+	@cmp -s $< $(@:.verify=.out2) && cmp -s $(<:.out=.trace) $(@:.verify=.trace2) || \
+	    { echo "golden-check: $<: a second emcc render differs"; exit 1; }
+	@[ -z "$(patch_param_info)" ] || cmp -s $(<:.out=.info) $(@:.verify=.info2) || \
+	    { echo "golden-check: $(<:.out=.info): descriptor differs on a second emcc render"; exit 1; }
 
 # Each row's own output is a prerequisite besides the golden its rule names. make's $^ lists the golden first
 # (the prerequisites of the rule with the recipe come first); the checks put <row>.out first (checks/_dsp.py args).

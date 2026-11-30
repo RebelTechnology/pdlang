@@ -1,0 +1,13 @@
+#N canvas 0 0 400 300 10;
+#X obj 10 10 adc~;
+#X obj 10 70 *~ 1;
+#X obj 10 130 dac~;
+#X obj 120 10 r Gain @hv_param 0 1 1;
+#X obj 120 40 t f f;
+#X obj 200 70 print G;
+#X connect 0 0 1 0;
+#X connect 3 0 4 0;
+#X connect 4 0 1 1;
+#X connect 4 1 5 0;
+#X connect 1 0 2 0;
+#X connect 0 1 2 1;

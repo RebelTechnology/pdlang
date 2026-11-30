@@ -18,11 +18,16 @@ Fails (exit 1) when
   that is not a -hvcc row against the patch's hvcc golden;
 - a tests/patches/<family>/<patch>.receive-all marker has no patch beside it, is not empty, or sits beside a .events
   file;
+- a tests/patches/<family>/<patch>.param-info marker has no patch beside it, is not empty, or its patch has a row
+  that is not a -hvcc row against the patch's hvcc golden with a `param-info` check; or a row has a `param-info`
+  check and its patch no marker;
 - a tests/patches/<family>/<patch>.ext-path marker has no patch beside it, or is not one line naming a folder of the
   repository by a path relative to its root;
 - a tests/patches/<family>/<patch>.sr marker has no patch beside it, or is not one line holding a positive integer;
 - a tests/patches/<family>/<patch>.frames marker has no patch beside it, or is not one line holding a positive
   integer;
+- a tests/patches/<family>/<patch>.wasm-golden marker has no patch beside it, is not empty, or its patch has no -hvcc
+  row against its hvcc golden;
 - a row names an hvcc golden (golden/hvcc/...) but is not a -hvcc row, or the golden is not its own patch's;
 - a check argument names a golden (cases.arg_goldens) that is not the row's own patch's libpd or hvcc golden, or is
   the row's prerequisite already.
@@ -50,9 +55,10 @@ def is_number(s):
         return False
     return v == v
 
-# The checks that need no deviations.tsv line: the exact ones, and `trace-differs` (a negative row's check, which
-# holds that a row does not give another oracle's trace; no bar below exact).
-EXACT = {"exact", "trace", "trace-differs"}
+# The checks that need no deviations.tsv line: the exact ones (`param-info`: the descriptor line for line), and
+# `trace-differs` (a negative row's check, which holds that a row does not give another oracle's trace; no bar below
+# exact).
+EXACT = {"exact", "trace", "trace-differs", "param-info"}
 MODES = ("libpd", "pdlang", "hvcc")
 
 dev_tsv, checks_dir = sys.argv[1:3]
@@ -155,7 +161,8 @@ for fam, mk in sorted(family_of.items()):
         errors.append(f"{row}: its patch {patch}.pd is in {where}, not in its family's folder tests/patches/{fam}/ ({mk})")
 
 # tests/patches/<family>/<patch>.events (tests/events.h): beside its patch, one event per line, `<frame> float
-# <receive> <value>` or `<frame> bang <receive>`, the frame a multiple of 64, the lines in order of frame.
+# <receive> <value>`, `<frame> bang <receive>` or `<frame> list <receive | 0xHASH> <value>...`, each frame with an
+# optional `+<delay ms>`, the frame a multiple of 64, the lines in order of frame.
 nevents = 0
 for _, name, path in files:
     if not name.endswith(".events"):
@@ -169,7 +176,7 @@ for _, name, path in files:
         at, _, delay = (f[0] if f else "").partition("+")
         ok = len(f) >= 3 and at.isdigit() and int(at) % 64 == 0 and int(at) >= last
         if ok and delay:
-            ok = f[1] == "list" and re.fullmatch(r"[0-9]+(\.[0-9]*)?|\.[0-9]+", delay) is not None
+            ok = re.fullmatch(r"[0-9]+(\.[0-9]*)?|\.[0-9]+", delay) is not None
         if ok and f[1] == "bang":
             ok = len(f) == 3
         elif ok and f[1] == "float":
@@ -180,9 +187,10 @@ for _, name, path in files:
         else:
             ok = False
         if not ok:
-            errors.append(f"{path}:{n}: not '<frame> float <receive> <value>', '<frame> bang <receive>' or "
-                          f"'<frame>[+<delay ms>] list <receive | 0xHASH> <value>...' (1 to {EVENT_MAX} values), the "
-                          f"frame a multiple of 64 and not before the line above: {line.rstrip()!r}")
+            errors.append(f"{path}:{n}: not '<frame>[+<delay ms>] float <receive> <value>', '<frame>[+<delay ms>] "
+                          f"bang <receive>' or '<frame>[+<delay ms>] list <receive | 0xHASH> <value>...' (1 to "
+                          f"{EVENT_MAX} values), the frame a multiple of 64 and not before the line above: "
+                          f"{line.rstrip()!r}")
             continue
         last = int(at)
     if last == 0 and os.path.getsize(path) == 0:
@@ -224,6 +232,34 @@ for _, name, path in files:
     if not hvcc_judged.get(patch, False):
         errors.append(f"{path}: the patch has a row that is not a -hvcc row against its hvcc golden "
                       f"(golden/hvcc/{patch}.out), or no row")
+
+# tests/patches/<family>/<patch>.param-info (rules.mk): an empty marker beside its patch, every row of which is a
+# -hvcc row against the patch's hvcc golden with a `param-info` check (the descriptor files only such a row's renders
+# write); and every row with a `param-info` check has the marker.
+ninfo = 0
+info_rows = {}
+for row, pre, checks in rows:
+    patch = row.rsplit("-", 1)[0]
+    ok = hvcc_judged.get(patch, False) and any(c == "param-info" for c, _, _ in checks)
+    info_rows[patch] = info_rows.get(patch, True) and ok
+marked = {os.path.basename(path[: -len(".param-info")]) for _, name, path in files if name.endswith(".param-info")}
+for _, name, path in files:
+    if not name.endswith(".param-info"):
+        continue
+    stem = path[: -len(".param-info")]
+    ninfo += 1
+    patch = os.path.basename(stem)
+    if not os.path.isfile(stem + ".pd"):
+        errors.append(f"{path}: no patch {patch}.pd beside it")
+    if os.path.getsize(path) != 0:
+        errors.append(f"{path}: not empty (the marker holds nothing)")
+    if not info_rows.get(patch, False):
+        errors.append(f"{path}: the patch has a row that is not a -hvcc row against its hvcc golden "
+                      f"(golden/hvcc/{patch}.out) with a param-info check, or no row")
+for row, _, checks in rows:
+    for check, _, n in checks:
+        if check == "param-info" and row.rsplit("-", 1)[0] not in marked:
+            errors.append(f"{n}: {row}: a param-info check, but its patch has no .param-info marker")
 
 # tests/patches/<family>/<patch>.ext-path (rules.mk): beside its patch, one line naming a folder of the repository
 # (relative to its root), which tools/render.sh passes as --ext-path.
@@ -275,7 +311,23 @@ for _, name, path in files:
     if len(lines) != 1 or not lines[0].isdigit() or int(lines[0]) <= 0:
         errors.append(f"{path}: not one line holding the render's length in frames, a positive integer")
 
-derived = cases.derived_rows(rows)
+# tests/patches/<family>/<patch>.wasm-golden (rules.mk, cases.wasm_golden_patches): an empty marker beside its patch,
+# which has a -hvcc row against its hvcc golden (the row whose wasm32 row the marker judges by hvcc's emcc build).
+nwasmg = 0
+for _, name, path in files:
+    if not name.endswith(".wasm-golden"):
+        continue
+    stem = path[: -len(".wasm-golden")]
+    nwasmg += 1
+    patch = os.path.basename(stem)
+    if not os.path.isfile(stem + ".pd"):
+        errors.append(f"{path}: no patch {patch}.pd beside it")
+    if os.path.getsize(path) != 0:
+        errors.append(f"{path}: not empty (the marker holds nothing)")
+    if not any(r == f"{patch}-hvcc" and f"golden/hvcc/{patch}.out" in pre[1:] for r, pre, _ in rows):
+        errors.append(f"{path}: the patch has no -hvcc row against its hvcc golden (golden/hvcc/{patch}.out)")
+
+derived = cases.derived_rows(rows, cases.wasm_golden_patches(sys.argv[3:]))
 for row, _, checks in derived:
     for check, _, n in checks:
         if not os.path.isfile(os.path.join(checks_dir, check)):
@@ -288,7 +340,8 @@ nwasm = sum(r.endswith(cases.WASM32) for r, _, _ in derived)
 nchecks = sum(len(c) for _, _, c in rows + derived)
 print(f"validate: {len(rows) + len(derived)} rows ({nwasm} wasm32 renders and {len(derived) - nwasm} thumbv7em links "
       f"derived from the hvcc-golden rows), {nchecks} checks, {len(devs)} deviations, {nprov} vendored patches, "
-      f"{nevents} event files, {nmarkers} receive-all markers, {nsends} host-sends markers, {nextpath} ext-path "
+      f"{nevents} event files, {nmarkers} receive-all markers, {nsends} host-sends markers, {ninfo} param-info "
+      f"markers, {nextpath} ext-path "
       f"markers, {nsr} rate markers, "
-      f"{nframes} frames markers, {nhvcc} hvcc goldens, {len(errors)} errors")
+      f"{nframes} frames markers, {nhvcc} hvcc goldens ({nwasmg} with an emcc golden), {len(errors)} errors")
 sys.exit(1 if errors else 0)

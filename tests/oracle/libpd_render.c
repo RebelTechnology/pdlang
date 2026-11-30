@@ -6,7 +6,7 @@
  * stereo float32 interleaved, and one "<ms>\t<text>" line per console line, <ms> being Pd's logical time
  * when the line was posted. Host events (tests/events.h): each is sent with libpd_float / libpd_bang (a list:
  * libpd_finish_list) before the tick that starts at its frame; a receive name no object binds fails the render
- * (exit 3), as does a list to an hvcc receiver hash or one with a delay, which Pd has no meaning for.
+ * (exit 3), as does a list to an hvcc receiver hash or an event with a delay, which Pd has no meaning for.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -76,7 +76,7 @@ int main(int argc, char **argv) {
       if (ev[next].by_hash || ev[next].delay_ms != 0) {
         fprintf(stderr, "libpd_render: event %d (frame %ld): %s, which only hvcc's API takes: Pd names a receive and "
                 "sends at the tick\n", next + 1, ev[next].frame,
-                ev[next].by_hash ? "a list to an hvcc receiver hash" : "a list with a delay");
+                ev[next].by_hash ? "a list to an hvcc receiver hash" : "an event with a delay");
         return 3;
       }
       int rc;

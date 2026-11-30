@@ -1,6 +1,7 @@
 /* tests/host.c: the test suite's host for a compiled patch object.
  *
  * Usage: <exe> [--sends] <out.f32> <out.trace> <sample rate> <frames> [<patch.events>]
+ *        <exe> --info <out.info>   (the module's host-parameter descriptor, write_info below)
  *
  * Renders <frames> stereo frames in 64-frame blocks and writes them as little-endian float32,
  * interleaved (L R L R ...). A patch with an adc~ exports pdlang_process_in (and pdlang_num_inputs)
@@ -9,9 +10,9 @@
  * formatted as Pd's console does (%g floats). Same input and output format as
  * tests/oracle/libpd_render.c, so a check compares the two files directly.
  *
- * Host events (tests/events.h): each is sent with pdlang_send_message(ctx, hash, 0, ...) before the
+ * Host events (tests/events.h): each is sent with pdlang_send_message(ctx, hash, delay, ...) before the
  * 64-frame block that starts at its frame, the hash found by the receive's name through
- * pdlang_param_info (docs/STATE-ABI.md "Host message input"), a list with its delay. A name the module
+ * pdlang_param_info (docs/STATE-ABI.md "Host message input"), the delay the event's (0 without one). A name the module
  * does not expose, or a send it refuses, fails the render (exit 3). A list to an hvcc receiver hash is
  * sent to that hash unchecked, as hvcc's hv_sendMessageToReceiver takes it: the module queues a message
  * to a hash no receive of the patch binds and drops it, as hvcc does (docs/STATE-ABI.md "Host message
@@ -20,7 +21,8 @@
  *
  * --sends (the patch's patches/<family>/<patch>.host-sends marker, tools/render.sh): every host send
  * (pdlang_host_send: a MIDI output object, an `s NAME @hv_param`) is also a trace line,
- * "<ms>\tsend 0x<hash>: <floats>" (%08x, %g), as tests/oracle/hvcc_render.c prints hvcc's send hook.
+ * "<ms>\tsend 0x<hash>: <floats>" (%08x, %g; a send of no float, a bang, `bang`), as tests/oracle/hvcc_render.c
+ * prints hvcc's send hook.
  * Without it a send prints nothing.
  */
 #include <stdint.h>
@@ -106,11 +108,40 @@ void pdlang_host_send(void *ctx, uint32_t hash, uint32_t ts, const float *atoms,
   (void)ctx;
   if (!g_sends) return;
   fprintf(g_trace, "%.3f\tsend 0x%08x:", 1000.0 * ts / g_sr, (unsigned)hash);
+  if (n == 0) fputs(" bang", g_trace); /* a bang to an `s NAME @hv_event`: hvcc's hook sees a one-bang message */
   for (int32_t i = 0; i < n; i++) fprintf(g_trace, " %g", (double)atoms[i]);
   fputc('\n', g_trace);
 }
 
+static uint32_t f32_bits(float f) {
+  uint32_t u;
+  memcpy(&u, &f, sizeof u);
+  return u;
+}
+
+/* --info <file> (the patch's .param-info marker, tools/render.sh): the module's host-parameter descriptor,
+ * every pdlang_param_info entry in the line format harness/pdlang_param_shim.c's `info` prints (floats as IEEE-754
+ * bits), after a `# inputs <n>` line for a module with input channels; `# no host parameters` for none. */
+static int write_info(const char *path) {
+  FILE *f = fopen(path, "w");
+  if (!f) { fprintf(stderr, "cannot open %s\n", path); return 2; }
+  int nin = pdlang_process_in ? (int)pdlang_num_inputs() : 0;
+  if (nin > 0) fprintf(f, "# inputs %d\n", nin);
+  int32_t k = pdlang_param_info ? pdlang_param_info(0, NULL) : 0;
+  for (int32_t i = 0; i < k; i++) {
+    pdlang_param_info_t p;
+    if (pdlang_param_info(i, &p) != k) { fprintf(stderr, "host: pdlang_param_info(%d) != %d\n", (int)i, (int)k); return 5; }
+    fprintf(f, "param %d %s hash=0x%08X type=%d min=0x%08X max=0x%08X def=0x%08X raw=%s vtype=%s\n", (int)i, p.name,
+            (unsigned)p.hash, (int)p.type, (unsigned)f32_bits(p.min), (unsigned)f32_bits(p.max),
+            (unsigned)f32_bits(p.def), p.raw, p.vtype);
+  }
+  if (k == 0) fputs("# no host parameters\n", f);
+  fclose(f);
+  return 0;
+}
+
 int main(int argc, char **argv) {
+  if (argc == 3 && strcmp(argv[1], "--info") == 0) return write_info(argv[2]);
   if (argc > 1 && strcmp(argv[1], "--sends") == 0) {
     g_sends = 1;
     argv[1] = argv[0];
