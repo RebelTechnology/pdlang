@@ -283,6 +283,9 @@ pub(crate) struct Deviation {
 /// term (docs/DESIGN-compat.md; 35ea9b65:harness/evidence/vdfloat-cycle139/RESULTS.md).
 /// `fft-float`: the block units `fft~` / `ifft~` / `rfft~` / `rifft~` transform in binary32 where Pd (and libpd mode) use double
 /// (docs/DESIGN-compat.md).
+/// `minmax-nm`: `max~` / `min~` / `clip~` keep Pd's compare-and-select with `nnan nsz` on the compares and selects, so
+/// LLVM may pick the target's single min / max instruction (Cortex-M7 `vmaxnm` / `vminnm`); it differs from Pd only
+/// where a NaN or a signed zero reaches one of them (docs/DESIGN-compat.md).
 pub(crate) const PDLANG_DEVIATIONS: &[Deviation] = &[
     Deviation {
         name: "osc-1word",
@@ -299,6 +302,10 @@ pub(crate) const PDLANG_DEVIATIONS: &[Deviation] = &[
     Deviation {
         name: "fft-float",
         kernel: "fft~ / ifft~ / rfft~ / rifft~",
+    },
+    Deviation {
+        name: "minmax-nm",
+        kernel: "max~ / min~ / clip~",
     },
 ];
 
@@ -1547,9 +1554,17 @@ mod tests {
                 Deviation {
                     name: "fft-float",
                     kernel: "fft~ / ifft~ / rfft~ / rifft~"
+                },
+                Deviation {
+                    name: "minmax-nm",
+                    kernel: "max~ / min~ / clip~"
                 }
             ]
         );
+        // minmax-nm, on only in pdlang mode.
+        assert!(CompatMode::Pdlang.deviates("minmax-nm"));
+        assert!(!CompatMode::Libpd.deviates("minmax-nm"));
+        assert!(!CompatMode::Hvcc.deviates("minmax-nm"));
         // fft-float, on only in pdlang mode.
         assert!(CompatMode::Pdlang.deviates("fft-float"));
         assert!(!CompatMode::Libpd.deviates("fft-float"));
