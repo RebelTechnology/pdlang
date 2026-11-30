@@ -1,6 +1,7 @@
 # The pdlang compliance test suite (contributors only; see tests/README.md).
 #
-#   make check          build missing goldens and patches, run every check, report (exit 1 on a FAIL)
+#   make check          build missing goldens and patches, run every check, report (exit 1 on a FAIL);
+#                       ROWS=<pattern> (below): the matching rows only
 #   make golden         render every missing or stale golden the rows use (libpd, or hvcc's own C for the
 #                       golden/hvcc/ ones; tests/README.md), each twice: a golden whose two
 #                       renders differ fails and is not kept (make check builds goldens the same way)
@@ -18,7 +19,12 @@
 #   make realclean      remove the build directory and the goldens
 #
 # make -j N runs rows in parallel. Builds and results go to $(BUILD), goldens to $(GOLDEN); git ignores both.
-# Variables: PDLANG (the compiler, default: pdlang on PATH), LIBPD (default /opt/libpd), CC.
+# Variables: PDLANG (the compiler, default: pdlang on PATH), LIBPD (default /opt/libpd), CC, ROWS.
+# ROWS="<pattern> ..." runs `check` and `golden` on the rows whose name (`<patch>-<mode>`) matches one of the
+# space-separated shell patterns (`*`, `?`, `[...]`, or make's `%` for `*`): `make check ROWS='p301*'`,
+# `ROWS='%-hvcc'`, `ROWS='p164a_ramp-hvcc p301*-pdlang'`; their goldens only, and the report counts only them. A
+# ROWS that matches no row is an error. `validate` always checks every file (its checks are between the files), `try`
+# takes its one ROW whatever ROWS is.
 
 TESTS := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 BUILD ?= $(TESTS)/build

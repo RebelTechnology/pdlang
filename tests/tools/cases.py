@@ -7,8 +7,13 @@
 and applies its checks to each target. read() -> ([(target, [prerequisites], [(check, [args], file:line)])], errors);
 the prerequisites start with <target>.out, which rules.mk adds. A line in no such form is an error.
 
-Command line (for rules.mk): cases.py --rows|--goldens FILE...
+matching(rows, patterns) keeps the rows whose target matches one of the space-separated shell patterns in
+`patterns` (fnmatch: `*`, `?`, `[...]`; make's `%` is read as `*`, so `p301%` and `p301*` are one pattern).
+
+Command line (for rules.mk): cases.py --rows|--goldens [--match PATTERNS] FILE...: the rows' targets, or the goldens
+they name, of the matching rows only with --match.
 """
+import fnmatch
 import re
 import shlex
 import sys
@@ -40,8 +45,19 @@ def read(paths):
     return rows, errors
 
 
+def matching(rows, patterns):
+    pats = [p.replace("%", "*") for p in patterns.split()]
+    return [r for r in rows if any(fnmatch.fnmatchcase(r[0], p) for p in pats)]
+
+
 if __name__ == "__main__":
-    rows, _ = read(sys.argv[2:])
+    args = sys.argv[2:]
+    match = None
+    if args[:1] == ["--match"]:
+        match, args = args[1], args[2:]
+    rows, _ = read(args)
+    if match is not None:
+        rows = matching(rows, match)
     if sys.argv[1] == "--rows":
         print(" ".join(r for r, _, _ in rows))
     else:

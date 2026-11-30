@@ -5,7 +5,11 @@ libpd at `/opt/libpd`, a C compiler and Python 3.
 
     make -C tests check PDLANG=<path to pdlang> [-j N]
 
-builds the goldens and the patches it needs, runs every check and reports each FAIL with its margin. Other targets:
+builds the goldens and the patches it needs, runs every check and reports each FAIL with its margin.
+`ROWS="<pattern> ..."` limits `check` and `golden` to the rows whose name (`<patch>-<mode>`) matches one of the
+space-separated shell patterns (`*`, `?`, `[...]`; make's `%` reads as `*`), and their goldens: `make -C tests check
+ROWS='p301*'`, `ROWS='%-hvcc'`; the report then counts those rows only, and a pattern that matches no row is an
+error. `validate` always checks every file, whatever `ROWS` is. Other targets:
 `golden` (each golden, libpd's or hvcc's, is rendered twice when it is made, by `golden` or `check`, and kept only if
 the two renders are identical), `golden-check` (manual: render every existing golden again and compare, e.g. after a
 CI image change), `validate` (cases/*.mk against deviations.tsv and
