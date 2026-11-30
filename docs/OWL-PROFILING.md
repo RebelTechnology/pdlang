@@ -1029,7 +1029,7 @@ sample; the loop runs in runs that never cross a tick (the block loop's, or for 
 header keyed on the first filter's block count) and after a run that ends a tick flushes each stepped filter's state
 (`PD_BIGORSMALL`) and stores its count once (`tr.end`, `tr.flush`). On the root canvas a filter's count is the run's
 place in the tick; a cut tick (a patch with a block unit) and a filter in a `switch~`-ed canvas (it runs only while on)
-keep the per-sample count. vcf~ (its count is in `kernels.rs`) is not changed: `plc_vcf` keeps `tick` 1. Per sample,
+keep the per-sample count. vcf~ (its count is in `kernels.rs`) joined the tick runs later (section 22). Per sample,
 IR/asm on every iteration, device specs (libpd / pdlang; the `fprecision=single` specs the same unless said):
 
 | probe | hvcc | libpd | pdlang |
@@ -1497,3 +1497,39 @@ python3 harness/loop_census.py --summary $SCRATCH_DIR/lc     # and the same with
 
 The device cycles are the operator's to measure (D16): `plc_tabosc4` and the library rows with `tabosc4~` are where
 a device figure would show it.
+
+## 22. The pd modes' `vcf~`: the block-end flush at the tick-run end (static, pdlang `2d441ce8` -> this change)
+
+Pd's `sigvcf_perform` (`d_osc.h` 131-192) flushes its stored `c_re` / `c_im` to 0 after a block's last sample when
+`PD_BIGORSMALL` (185-188). The pd modes' kernel (`kernels.rs` `pd_vcf_step`) counted its place in Pd's 64-sample
+block every sample (slot word 2: a load, an add, the `== 64` test, a select and a store) and computed both
+`PD_BIGORSMALL` tests and the two flush selects every sample. A `vcf~` on the root canvas now steps in the tick runs
+as section 14's pd filters do (`eval::pd_tick_flush_kind`, `pd_tick_flush_cells`; its slot has `cpole~`'s layout, re,
+im, then the count): the sample stores the unflushed re / im, and the run's end stores the run's place in the tick as
+the count and, after a tick's last sample, flushes the two words (`abi.rs` `tr.end` / `tr.flush`). A cut tick (a patch
+with a block unit) keeps the per-sample count (a `vcf~` in a `switch~` canvas is refused). hvcc mode's `vcf~` is
+another kernel and does not move.
+
+The output is unchanged: Pd's bit for bit (`lower/pdvcf_cycle120_tests.rs`, the sample loop, host calls of 64 and 37
+frames; `lower/abi/vcftick_tests.rs`, the block loop, host calls of 1 to 100 frames, with a state the flush changes).
+
+The per-sample loop census, before -> after (`harness/loop_census.py`, section 14.1, `-mcpu=cortex-m7`; IR / asm
+instructions per sample, those on every iteration in brackets; the device-flag specs, `-fmath=host
+-fprecision=single`, after the slash in each cell):
+
+| Probe | hvcc | libpd | pdlang |
+|---|---|---|---|
+| `plc_vcf` | 60/48 (52/45) -> the same | 155/230 (90/70) -> 137/211 (72/51); 155/230 (90/70) -> 137/211 (72/51) | 155/231 (90/70) -> 137/209 (72/52); 155/231 (90/70) -> 137/211 (72/52) |
+
+`tick` goes 1 -> 0 in both pd modes and every spec, the M7's `vsel` 6 -> 4 a sample; 18 IR instructions leave every
+iteration (the count's 5, the two `PD_BIGORSMALL` tests and the flush's `and`s and selects). What stays is the
+recurrence and the tabfudge; its integer arm (`kernels::pd_vcf_tabfudge_int`, behind a branch: `i64add` 10 and the
+M7's `adc` 9, none on every iteration) builds the 53-bit significand of Pd's `(double)cfindx + UNITBIT32`, so its adds
+are 64-bit by construction, and pdlang mode's one `__aeabi_uldivmod` call is outside the sample loop.
+
+```sh
+ci/container.sh run python3 harness/loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --probe harness/testdata/loop-census/plc_vcf.pd --jobs 8
+```
+
+The device cycles are the operator's to measure (D16): `plc_vcf` and the library rows with `vcf~` (Jet_Engine,
+ACID_Groovebox, Fascination_III) are where a device figure would show it.
