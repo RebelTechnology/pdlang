@@ -1303,7 +1303,27 @@ fn a_resize_before_every_load_time_use_is_the_tables_size() {
     let b = semi_patch("tbl", 64, &refs(&jtsb(&SEMI, true)));
     let d = semi_patch("tbl", 64, &refs(&jtsb(&SEND, true)));
     let c = semi_patch("tbl", 64, &JTSC);
-    for (t, size) in [(b, "4"), (d, "4"), (c, "8")] {
+    // A store into a cold inlet before the resize is no use of the table (timbrestamp1's `[0(` into the fill's
+    // `[int]` right inlet): `[3(` into `tabwrite`'s index inlet, then the resize, then `[7(` written at 3.
+    let cold = semi_patch(
+        "tbl",
+        64,
+        &[
+            "#X obj 0 0 loadbang;",
+            "#X obj 0 0 t b b b;",
+            "#X msg 0 0 3;",
+            "#X obj 0 0 tabwrite tbl;",
+            "#X msg 0 0 \\; tbl resize 4;",
+            "#X msg 0 0 7;",
+            "#X connect 1 0 2 0;",
+            "#X connect 2 2 3 0;",
+            "#X connect 3 0 4 1;",
+            "#X connect 2 1 5 0;",
+            "#X connect 2 0 6 0;",
+            "#X connect 6 0 4 0;",
+        ],
+    );
+    for (t, size) in [(b, "4"), (d, "4"), (c, "8"), (cold, "4")] {
         for mode in MODES {
             let q = super::loadfix::fold(&parsed(&t, mode));
             assert_eq!(q.arrays[0].size, size, "{:?}\n{}", mode, t);

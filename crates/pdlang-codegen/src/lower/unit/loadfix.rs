@@ -503,11 +503,32 @@ fn accessors(p: &Patch, nm: &str) -> HashSet<usize> {
         .collect()
 }
 
+/// The classes whose every inlet but the first only stores what it gets (or, `until`'s, stops the loop) and sends
+/// nothing: Pd makes them with `floatinlet_new` / `symbolinlet_new` (`int` / `float`, `select` of one argument,
+/// `pack`, `spigot`, `moses`, `src/x_connective.c` :34, :84, :472, :731, :1134, :1195; the binops,
+/// `src/x_arithmetic.c`; `tabwrite`, `src/d_array.c:956`; `array get|set|size|sum ...`, `src/x_array.c` :412-547) or,
+/// for `until`, a `bang2` inlet that clears its loop (`src/x_connective.c:1229`).
+const STORE_INLETS: &[&str] = &[
+    "i", "int", "f", "float", "sel", "select", "pack", "spigot", "moses", "+", "-", "*", "/",
+    "pow", "max", "min", "==", "!=", ">", "<", ">=", "<=", "&", "&&", "|", "||", "<<", ">>", "%",
+    "mod", "div", "tabwrite", "array", "until",
+];
+
+/// A message into inlet `inlet` of `n` only stores (or stops), so it is no use of a table ([`STORE_INLETS`]; a
+/// `select` of more than one argument has no store inlet).
+fn stores_only(n: &Node, inlet: usize) -> bool {
+    inlet > 0
+        && n.kind == NodeKind::Object
+        && STORE_INLETS.contains(&n.name.as_str())
+        && (!matches!(n.name.as_str(), "sel" | "select") || n.args.len() <= 1)
+}
+
 /// Where load time can first reach a use of table `nm` (`access`, [`accessors`]): an inlet of a load-only box that
 /// uses it; an inlet a load-only box feeds of a box that is not load-only (an `until`, a `tabwrite`) and that uses
 /// the table or reaches a use (through connections and sends, short of a signal object); a load-only `s` or `;`
-/// message box one of whose receives is such a box. Each message into one of these comes after every message that
-/// reached the table before it, as Pd sends depth first. The table's own senders (`senders`) are left out.
+/// message box one of whose receives is such a box. An inlet that only stores ([`stores_only`]) is none. Each message
+/// into one of these comes after every message that reached the table before it, as Pd sends depth first. The
+/// table's own senders (`senders`) are left out.
 fn access_sinks(
     p: &Patch,
     live: &HashSet<usize>,
@@ -528,6 +549,9 @@ fn access_sinks(
     };
     for e in p.edges.iter().filter(|e| live.contains(&e.src_node)) {
         let d = e.dst_node;
+        if p.node(d).is_some_and(|n| stores_only(n, e.dst_inlet)) {
+            continue;
+        }
         if (live.contains(&d) && access.contains(&d)) || (!live.contains(&d) && reaches(d)) {
             add((d, e.dst_inlet), &mut out);
         }

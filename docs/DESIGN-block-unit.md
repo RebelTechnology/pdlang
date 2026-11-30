@@ -1776,12 +1776,15 @@ size or an `array size` before the resize saw the new size where Pd's saw the ol
   have every message to a sender before the first message to a use, else the table stays unfolded (the build then
   refuses the second writer as before the fold). A sender that itself reaches a use (a `;` part to a receive that
   writes the table) keeps it unfolded too: the order of its own parts is not in the trace. A use only run time reaches
-  (a host receive, a clock, DSP) comes after load. A load-time message into a use's cold inlet, or into a `delay` that
-  writes the table later, counts as a use (conservative: the table stays unfolded and refused).
+  (a host receive, a clock, DSP) comes after load. A message into an inlet that only stores (`STORE_INLETS`: the inlets
+  after the first of `int`, `float`, `pack`, the binops, `tabwrite`, `array get|set|...`, Pd's `floatinlet_new` /
+  `symbolinlet_new`, and `until`'s stop inlet) is no use: timbrestamp1 sends `[0(` into its fill's `[int]` right inlet
+  before the resize. A load-time message into a `delay` or `metro` that writes the table later counts as a use
+  (conservative: the table stays unfolded and refused).
 - **Measured.** Unit tests `unit/loadfix_tests.rs`: `a_load_time_use_of_the_table_before_its_resize_keeps_it_unfolded`
   (a `tabwrite` before the resize, an `array size` before a `;` resize and before an `[s NAME]` one; fails on the
   base) and `a_resize_before_every_load_time_use_is_the_tables_size` (those shapes with the resize first, two resizes
-  in one box, timbrestamp1's resize-then-fill order).
+  in one box, a store into `tabwrite`'s index inlet before the resize, timbrestamp1's resize-then-fill order).
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
