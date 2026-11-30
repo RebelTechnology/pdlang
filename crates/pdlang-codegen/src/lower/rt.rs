@@ -655,6 +655,9 @@ pub(super) struct DelayRt<'ctx> {
     pub(super) taps: Vec<PointerValue<'ctx>>,
     /// The ring state of each reblocked canvas (`lower/unit/region.rs`), in the order of the plan's region units.
     pub(super) regions: Vec<super::unit::region::RegionRt<'ctx>>,
+    /// A patch with block units: the staging that lets `pdlang_process` take any `n` (`lower/unit.rs`
+    /// [`super::unit::Stage`]); `None` for every other patch.
+    pub(super) stage: Option<super::unit::Stage<'ctx>>,
 }
 
 /// What one `vd~` needs in the per-sample body (cycle 33): its table's buffer,
