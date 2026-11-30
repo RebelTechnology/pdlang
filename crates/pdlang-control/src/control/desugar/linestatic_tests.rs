@@ -290,11 +290,119 @@ fn a_message_pd_has_no_method_for_and_a_long_ramp_are_refused() {
             let e = lifted(&pt(&chain("0 10", msg), mode)).expect_err("refused");
             assert!(e.contains(LINE_MSG_REFUSAL), "{}: {}", msg, e);
         }
-        // 1000 ms at a 10 ms grain: 100 ticks, more than the schedule's 64 dispatches.
-        let e = lifted(&pt(&chain("0 10", "0 \\, 1 1000"), mode)).expect_err("refused");
+        // 50 s at a 10 ms grain: 5000 ticks, more than the schedule's 4096 dispatches; the public build names the
+        // limit too (not the first build's class refusal).
+        let p = pt(&chain("0 10", "0 \\, 1 50000"), mode);
+        let e = lifted(&p).expect_err("refused");
         assert!(e.contains(LINE_TICKS_REFUSAL), "{}", e);
+        let e = ControlPlan::build(&p).expect_err("refused");
+        assert!(
+            e.contains(LINE_TICKS_REFUSAL) && !e.contains(NOT_MODELLED),
+            "{}",
+            e
+        );
         // A symbol creation argument keeps the class refusal.
         let e = lifted(&pt(&chain("foo", "1 50"), mode)).expect_err("refused");
         assert!(e.contains(NOT_MODELLED), "{}", e);
+    }
+    // The refusal names the bound.
+    assert!(LINE_TICKS_REFUSAL.contains(&format!(" {} ", super::super::sim::MAX_LINE_DISPATCHES)));
+}
+
+#[test]
+fn a_ramp_of_a_thousand_ticks_is_pds_per_grain_values() {
+    for mode in PD_MODES {
+        // [0, 1 20000( -> [line 0 20]: 1000 grain ticks, each Pd's value at its time, the last the target.
+        let plan = static_plan(&pt(&chain("0 20", "0 \\, 1 20000"), mode));
+        let (root, disp) = timeline(&plan);
+        assert_eq!(root, [0.0, 0.0], "{:?}", mode);
+        assert_eq!(disp.len(), 1000, "{:?}", mode);
+        let inv = 1.0 / (PD_UNITS_PER_MS * 20000.0);
+        for (k, (ms, vals)) in disp.iter().enumerate() {
+            let want = if k == 999 {
+                1.0
+            } else {
+                super::super::pdctlline::pd_line_value(
+                    0.0,
+                    1.0,
+                    inv,
+                    PD_UNITS_PER_MS * 20.0 * (k + 1) as f64,
+                )
+            };
+            assert_eq!(
+                (*ms, vals.as_slice()),
+                (20.0, &[want][..]),
+                "{:?} tick {}",
+                mode,
+                k
+            );
+        }
+        let want_ms: Vec<f64> = (1..=1000).map(|k| 20.0 * k as f64).collect();
+        assert_eq!(times_ms(&plan), want_ms, "{:?}", mode);
+    }
+}
+
+/// The selection `pd_order` and `ControlPlan::sclock_order` make, done the O(D^2) way: repeatedly the smallest
+/// `(key, rank(parent), dfs, index)` among the unranked dispatches whose parent is ranked.
+fn brute_order<T: PartialOrd + Copy>(plan: &ControlPlan, key: &[T]) -> Vec<usize> {
+    let n = plan.dispatches.len();
+    let mut rank: Vec<Option<u32>> = vec![None; n];
+    let mut ord = Vec::new();
+    for r in 0..n {
+        let mut best: Option<(T, u32, u32, usize)> = None;
+        for (i, d) in plan.dispatches.iter().enumerate() {
+            let pr = match (rank[i], d.parent) {
+                (Some(_), _) => continue,
+                (None, None) => 0,
+                (None, Some(p)) => match rank[p] {
+                    Some(x) => x,
+                    None => continue,
+                },
+            };
+            let less =
+                best.is_none_or(|b| key[i] < b.0 || (key[i] == b.0 && (pr, d.dfs) < (b.1, b.2)));
+            if less {
+                best = Some((key[i], pr, d.dfs, i));
+            }
+        }
+        let b = best.expect("eligible");
+        rank[b.3] = Some(r as u32 + 1);
+        ord.push(b.3);
+    }
+    ord
+}
+
+#[test]
+fn two_long_ramps_and_a_del_are_in_pds_order_in_both_clocks() {
+    // Two ramps (150 ticks at 20 ms, 67 at 30 ms) and a del at 1000 ms into the first ramp's `sig~`.
+    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 0 \\, 1 3000;\n#X obj 0 0 line 0 20;\n#X obj 0 0 sig~;\n\
+                #X obj 0 0 dac~;\n#X msg 0 0 0 \\, 1 2000;\n#X obj 0 0 line 0 30;\n#X obj 0 0 sig~;\n\
+                #X obj 0 0 del 1000;\n#X msg 0 0 0.5;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n\
+                #X connect 0 0 5 0;\n#X connect 5 0 6 0;\n#X connect 6 0 7 0;\n#X connect 7 0 4 1;\n\
+                #X connect 0 0 8 0;\n#X connect 8 0 9 0;\n#X connect 9 0 3 0;\n";
+    for mode in PD_MODES {
+        let plan = static_plan(&pt(body, mode));
+        assert_eq!(plan.dispatches.len(), 150 + 67 + 1, "{:?}", mode);
+        let ticks = plan.pd_ticks.as_ref().expect("pd ticks");
+        let mut s = vec![0.0f64; plan.dispatches.len()];
+        for (i, d) in plan.dispatches.iter().enumerate() {
+            s[i] = pd_time_u(d.parent.map_or(0.0, |p| s[p]), d.ms, d.unit);
+        }
+        assert_eq!(ticks.ord, brute_order(&plan, &s), "{:?}", mode);
+        let (ts, ord) = plan.sclock_order();
+        let keys: Vec<u64> = ts.iter().map(|t| *t as u64).collect();
+        assert_eq!(ord, brute_order(&plan, &keys), "{:?}", mode);
+        // The del's bang at 1000 ms comes before the 20 ms ramp's tick of the same time: its clock was set first
+        // (at the loadbang; the tick's at 980 ms), and `clock_set` inserts after every clock of the same time.
+        let del = ticks
+            .ord
+            .iter()
+            .position(|i| plan.dispatches[*i].ms == 1000.0)
+            .expect("the del");
+        assert_eq!(ticks.s[del], PD_UNITS_PER_MS * 1000.0, "{:?}", mode);
+        assert_eq!(ticks.s[del + 1], ticks.s[del], "{:?}", mode);
+        assert_eq!(plan.dispatches[ticks.ord[del + 1]].ms, 20.0, "{:?}", mode);
+        assert!(ticks.s[del - 1] < ticks.s[del], "{:?}", mode);
     }
 }

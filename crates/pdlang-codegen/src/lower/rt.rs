@@ -2571,6 +2571,94 @@ pub(super) fn ctl_elem<'ctx>(
     unsafe { builder.build_in_bounds_gep(i32t, base, &[idx], nm) }.unwrap()
 }
 
+/// The most dispatches pdlang mode's static schedule orders by the unrolled selection at init (O(D^2) code); a plan
+/// with more (only one with a modelled control `line`, whose bound is the control crate's `MAX_LINE_DISPATCHES`)
+/// takes [`sclock_table_init`]. The same 64 as the control crate's bound on a plan without one.
+const SCLOCK_UNROLL_MAX: usize = 64;
+
+/// pdlang mode's (`sample-clock`) dispatch order from compile-time tables, for a plan past [`SCLOCK_UNROLL_MAX`]
+/// dispatches. The sample-clock times are exact constants, so `ControlPlan::sclock_order` sorts them at compile time
+/// in the order the unrolled selection computes; two private constants hold, per rank, the dispatch's time and index.
+/// An internal function `pdlang_ctl_sc_init(sts, ord, ti, tf)`, called once here, loops over the ranks and stores in
+/// the state's `ord` the index and in `sts` the start of the tick that holds the time on Pd's tick `(ti, tf)`
+/// ([`pd_tick_start_ir`], the unrolled path's arithmetic). Code O(1), tables O(D).
+fn sclock_table_init<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    cp: &ControlPlan,
+    tick: (IntValue<'ctx>, IntValue<'ctx>),
+    sts: PointerValue<'ctx>,
+    ord: PointerValue<'ctx>,
+) {
+    let llctx = module.get_context();
+    let (i32t, i64t) = (llctx.i32_type(), llctx.i64_type());
+    let ptrt = llctx.ptr_type(AddressSpace::default());
+    let (ts, order) = cp.sclock_order();
+    let nd = order.len() as u32;
+    let table = |name: &str, ty: inkwell::types::IntType<'ctx>, v: Vec<u64>| {
+        let vals: Vec<IntValue> = v.into_iter().map(|x| ty.const_int(x, false)).collect();
+        let g = module.add_global(ty.array_type(nd), None, name);
+        g.set_linkage(Linkage::Private);
+        g.set_constant(true);
+        g.set_initializer(&ty.const_array(&vals));
+        g.as_pointer_value()
+    };
+    let gts = table(
+        "ctl_sc_ts",
+        i64t,
+        order.iter().map(|d| ts[*d] as u64).collect(),
+    );
+    let gord = table(
+        "ctl_sc_ord",
+        i32t,
+        order.iter().map(|d| *d as u64).collect(),
+    );
+    let fty = llctx
+        .void_type()
+        .fn_type(&[ptrt.into(), ptrt.into(), i64t.into(), i64t.into()], false);
+    let f = module.add_function("pdlang_ctl_sc_init", fty, Some(Linkage::Private));
+    let b = llctx.create_builder();
+    let entry = llctx.append_basic_block(f, "entry");
+    let body = llctx.append_basic_block(f, "loop");
+    let done = llctx.append_basic_block(f, "done");
+    b.position_at_end(entry);
+    b.build_unconditional_branch(body).unwrap();
+    b.position_at_end(body);
+    let r = b.build_phi(i32t, "r").unwrap();
+    let ri = r.as_basic_value().into_int_value();
+    let arg = |k: u32| f.get_nth_param(k).expect("param");
+    let (psts, pord) = (arg(0).into_pointer_value(), arg(1).into_pointer_value());
+    let ftick = (arg(2).into_int_value(), arg(3).into_int_value());
+    // SAFETY: 0 <= r < nd, inside the two constant tables and the state's two tables of nd cells.
+    let tp = unsafe { b.build_in_bounds_gep(i64t, gts, &[ri], "tsp") }.unwrap();
+    let s = b.build_load(i64t, tp, "ts").unwrap().into_int_value();
+    let op = unsafe { b.build_in_bounds_gep(i32t, gord, &[ri], "ordp") }.unwrap();
+    let o = b.build_load(i32t, op, "ord").unwrap().into_int_value();
+    let smp = pd_tick_start_ir(&b, ftick, s, &|x: &str| format!("sc_{}", x));
+    b.build_store(ctl_elem(&b, psts, ri, "sts"), smp).unwrap();
+    b.build_store(ctl_elem(&b, pord, ri, "ordc"), o).unwrap();
+    let r1 = b.build_int_add(ri, i32t.const_int(1, false), "r1").unwrap();
+    let more = b
+        .build_int_compare(
+            IntPredicate::ULT,
+            r1,
+            i32t.const_int(nd as u64, false),
+            "more",
+        )
+        .unwrap();
+    b.build_conditional_branch(more, body, done).unwrap();
+    r.add_incoming(&[(&i32t.const_zero(), entry), (&r1, body)]);
+    b.position_at_end(done);
+    b.build_return(None).unwrap();
+    builder
+        .build_call(
+            f,
+            &[sts.into(), ord.into(), tick.0.into(), tick.1.into()],
+            "",
+        )
+        .unwrap();
+}
+
 /// Build the control schedule's cells, sr-dependent constants and dispatch
 /// order in the init path (render entry / `pdlang_init`), and apply the
 /// loadbang instant (cycle 35, R26; DESIGN-control section 4.2-4.3).
@@ -2580,7 +2668,9 @@ pub(super) fn ctl_elem<'ctx>(
 /// parent is ranked (the root has rank 0). That is exactly the queue's pop
 /// order — sorted by timestamp, FIFO by insertion, a child inserted during its
 /// parent's dispatch in depth-first order — at the RUNTIME sample rate
-/// (`ControlPlan::order_at` is the same algorithm in Rust). Unrolled, O(D^2).
+/// (`ControlPlan::order_at` is the same algorithm in Rust). Unrolled, O(D^2). libpd mode takes Pd's order from a
+/// compile-time table instead (`ControlPlan::pd_ticks`), and so does pdlang mode past [`SCLOCK_UNROLL_MAX`]
+/// dispatches ([`sclock_table_init`]).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_ctl_rt<'ctx>(
     module: &Module<'ctx>,
@@ -2610,6 +2700,9 @@ pub(super) fn build_ctl_rt<'ctx>(
     // (`(double)((float)64 / (float)sr) * 14112000`, m_sched.c:21-24) in their place.
     // Cycle 124: not in pdlang mode (`sample-clock`), which sorts the sample clock's times at init (below).
     let pd_tbl = cp.pd_ticks.as_ref().filter(|t| nd > 0 && !t.sclock);
+    // pdlang mode past `SCLOCK_UNROLL_MAX` dispatches (a long control `line` ramp's grain ticks): the order is sorted
+    // at compile time and an init loop fills the state's tables ([`sclock_table_init`]).
+    let sc_tbl = cp.pd_ticks.as_ref().is_some_and(|t| t.sclock) && nd > SCLOCK_UNROLL_MAX;
     let mut pd_rt: Option<PdTickRt> = None;
     let (sts, ord) = if let Some(t) = pd_tbl {
         let a = st.alloc_f64(builder, "ctl_pd_a");
@@ -2879,7 +2972,7 @@ pub(super) fn build_ctl_rt<'ctx>(
     // rank, dfs)` sort, and stores in `sts` the start of the tick that holds each
     // rank's time (cycle 129, B122, K4: Pd's tick rule; cycle 124 stored its own sample), delivered by the hvcc-mode
     // compare `sts <= now`.
-    let nsort = if pd_rt.is_some() { 0 } else { nd };
+    let nsort = if pd_rt.is_some() || sc_tbl { 0 } else { nd };
     let sc = cp
         .pd_ticks
         .as_ref()
@@ -2999,6 +3092,11 @@ pub(super) fn build_ctl_rt<'ctx>(
                 .unwrap()
                 .into_int_value();
         }
+    }
+    if sc_tbl {
+        let c = sc.expect("a sample-clock plan");
+        let tick = pd_sclock_tick_ir(module, builder, sr, c, "ctl_sc");
+        sclock_table_init(module, builder, cp, tick, sts, ord);
     }
     // Cycle 45: the timed event table (appended after every earlier cell).
     let timed = cp.timed.as_ref().map(|tp| {

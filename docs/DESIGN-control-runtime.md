@@ -440,12 +440,42 @@ refused; it is measured for twenty-one, which are lifted:
   its dispatches in Pd's order (time, the parent's rank, the insertion rank: `pd_order`'s key) rather than in creation order, and a
   tick folds the control binops / unops it reaches. What the del dispatches do not fold stays refused at a tick (a lifted class gives
   `VALUE_DEL_REFUSAL`, a `print` its del text) and so does a message into the line from a scheduled instant (`LINE_DEL_REFUSAL`), one
-  Pd has no method for (a bang, another symbol, `set` without a float: `LINE_MSG_REFUSAL`) and a ramp of more ticks than the
-  schedule's 64 dispatches (`LINE_TICKS_REFUSAL`); each such patch reports its old text ("value computation is not modelled ...").
+  Pd has no method for (a bang, another symbol, `set` without a float: `LINE_MSG_REFUSAL`); each such patch reports its old text
+  ("value computation is not modelled ..."). A ramp whose ticks, with the plan's other dispatches, pass the schedule's 4096
+  (`LINE_TICKS_REFUSAL`, next item) is refused with that text, which the public build reports in place of the old one.
   A patch an earlier route builds keeps it (`line -> print` and a `metro`-fed line are the queue's). hvcc mode keeps the refusal.
   Rows `tests/cases/linestatic.mk` (exact and line-exact in both pd modes); unit tests `desugar/linestatic_tests.rs`. Still refused
   on the static schedule: `vline~` (the queue's, `vline.rs`), and hvcc mode's `value` / `v` / `makefilename`, which hvcc rejects
   itself (`ERROR_UNKNOWN_OBJECT`).
+- **Long control `line` ramps.** A ramp's grain ticks form a chain (each tick armed by the one before, as `line_tick`'s
+  `clock_delay`), every tick one dispatch. A plan with a modelled line holds up to `MAX_LINE_DISPATCHES` = 4096 dispatches (its
+  ticks and its `del` bangs together, cancelled ones included; `sim.rs`), a plan without one keeps `MAX_DISPATCHES` = 64. Nothing
+  in the build is quadratic in the count at the default level: the compile-time firing (`bmc_dispatches`) and `pd_order` keep the
+  eligible dispatches in a min-heap of Pd's key (time, the parent's rank, the insertion rank), each pushed when its parent fires,
+  and a dispatch's Pd time is computed once (`Sim::disp_now`). libpd mode already took the order from two compile-time tables (Pd
+  times, dispatch indices). pdlang mode (`sample-clock`) sorted at init by an unrolled selection, O(D^2) code; past 64 dispatches
+  it now takes `ControlPlan::sclock_order`, the same sort at compile time (the sample-clock times are exact constants, so it does
+  not depend on the sample rate), and an init loop (`pdlang_ctl_sc_init`, `lower/rt.rs` `sclock_table_init`) fills the state's
+  `sts` (the start of the tick that holds each time, the unrolled path's arithmetic) and `ord` from two constant tables. A plan of
+  at most 64 dispatches is built as before, so no earlier row's IR moves. Each dispatch stays one case of the run-time dispatch
+  switch (`lower/abi.rs` `emit_static_dispatch`); at the default level LLVM turns a ramp's cases into a lookup table, so `.text`
+  stays constant and `.rodata` grows by about 16 bytes a tick. A ramp of `[0, 1 T(` into `[line 0 20] -> [sig~] -> [*~]` (`T/20`
+  ticks), release build, best of three (loop repo evidence `cycle329-worker3-zti6l1nh/sizes.log`):
+
+  | ticks | libpd `.text` / `.rodata` / time | pdlang `.text` / `.rodata` / time | libpd `-O0` | pdlang `-O0` |
+  |---|---|---|---|---|
+  | 63 | 916 / 9340 / 25 ms | 6180 / 8700 / 59 ms | 1524 / 17 ms | 5956 / 37 ms |
+  | 500 | 964 / 16324 / 34 ms | 3046 / 16472 / 49 ms | 6740 / 56 ms | 6880 / 55 ms |
+  | 1000 | 964 / 24324 / 49 ms | 3046 / 24472 / 64 ms | 12740 / 214 ms | 12880 / 214 ms |
+  | 2000 | 964 / 40324 / 97 ms | 3046 / 40472 / 111 ms | 24740 / 1295 ms | 24880 / 1294 ms |
+  | 4000 | 964 / 72324 / 272 ms | 3046 / 72472 / 279 ms | 48740 / 9404 ms | 48880 / 9391 ms |
+
+  (63 ticks is the base's build, unchanged; pdlang mode's `.text` falls past 64 as the unrolled selection goes.) At the default
+  level size and time grow linearly up to 2000 ticks and a little faster past it. At `-O0` `.text` is linear (one switch case a
+  tick) but LLVM's `-O0` back end takes worse than quadratic time on the switch (4000 ticks: 9.4 s), which is what the 4096 bound
+  keeps near 10 s; one switch case for a whole tick chain, walking a compile-time value table, would lift it. A ramp's values in
+  pdlang mode equal libpd mode's over the whole render (rows `pls_l_65` .. `pls_q_longdel`: 65, 100, 300 and 1000 ticks, two long
+  ramps at once, a long ramp beside a `del`, exact and line-exact in both pd modes).
   `sel` / `select` / `route` / `spigot` / `moses` (rows p295 / p296, `tests/cases/vanobj.mk`): a match bangs the case
   outlet, a reject sends the input out of the last outlet, `route` sends a list's rest (a lone float's empty rest is a bang) and a bang
   out of its reject outlet, `spigot` passes while its state (creation argument, right inlet) is nonzero, `moses` sends below its

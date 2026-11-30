@@ -29,8 +29,8 @@
 //! is a scheduled dispatch of the schedule (as a `del` bang is) whose ops carry what the tick's value does to the
 //! signal graph. A tick's re-arm ms is the same rounded-up f32 as the queue's.
 
-use super::sim::Sim;
-use super::{cerr, pd_time_u, Arg, CtlOp, Dispatch, MAtom, Node, MAX_DISPATCHES, PD_UNITS_PER_MS};
+use super::sim::{Sim, MAX_LINE_DISPATCHES};
+use super::{cerr, pd_time_u, Arg, CtlOp, Dispatch, MAtom, Node, PD_UNITS_PER_MS};
 
 /// The cells of one pd-mode control `line`, from its first cell.
 pub(crate) const PD_LINE_CELLS: u32 = 11;
@@ -151,10 +151,12 @@ pub(super) const LINE_MSG_REFUSAL: &str =
     "a bang, a symbol other than `stop` / `set <f>`, or a list holding one into `line` (vanilla Pd posts \
      \"no method\" or \"inlet: expected 'float'\"), is not modelled by the static loadbang schedule";
 
-/// The refusal of a ramp whose grain ticks the static schedule cannot hold.
+/// The refusal of a ramp whose grain ticks the static schedule cannot hold: more than [`MAX_LINE_DISPATCHES`]
+/// dispatches scheduled in all (every line's ticks and every `del` bang, cancelled ones included). The public build
+/// reports it in place of the first build's class refusal (`ControlPlan::build_on_stack`).
 pub(super) const LINE_TICKS_REFUSAL: &str =
-    "a control `line` ramp of more grain ticks than the static loadbang schedule holds (64 scheduled \
-     dispatches) is not modelled by it";
+    "a control `line` ramp whose grain ticks, with the patch's other scheduled dispatches, number more than \
+     the 4096 the static loadbang schedule holds is not modelled by it";
 
 /// A pd-mode control `line`'s `t_line` on the static loadbang schedule (`Sim`, compile time): the fields
 /// [`pd_line_init`] gives the queue's cells, Pd times in Pd's own units (14112 per ms, f64), and the dispatch its clock
@@ -203,14 +205,17 @@ impl PdLineSt {
 impl Sim<'_> {
     /// The Pd time (Pd units) of the instant `cur`: 0 for the loadbang instant, else the dispatch's [`pd_time_u`]
     /// over its parents (as `plan::pd_order` times it).
-    pub(super) fn pd_now(&self, cur: Option<usize>) -> f64 {
-        match cur {
-            None => 0.0,
-            Some(k) => {
-                let d = &self.disp[k].0;
-                pd_time_u(self.pd_now(d.parent), d.ms, d.unit)
-            }
+    /// Each dispatch's time is computed once, parents first (a parent is pushed before its children).
+    pub(super) fn pd_now(&mut self, cur: Option<usize>) -> f64 {
+        let Some(k) = cur else {
+            return 0.0;
+        };
+        while self.disp_now.len() <= k {
+            let d = &self.disp[self.disp_now.len()].0;
+            let p = d.parent.map_or(0.0, |p| self.disp_now[p]);
+            self.disp_now.push(pd_time_u(p, d.ms, d.unit));
         }
+        self.disp_now[k]
     }
 
     /// Is the instant `cur` a modelled `line`'s grain tick? A control binop / unop it reaches is folded there as at
@@ -259,9 +264,7 @@ impl Sim<'_> {
         self.disp.push((d, false));
         let id = self.disp.len() - 1;
         self.pd_line_st(node).pending = Some(id);
-        if self.disp.iter().filter(|(_, c)| !c).count() > MAX_DISPATCHES
-            || self.disp.len() > MAX_DISPATCHES * 4
-        {
+        if self.disp.len() > MAX_LINE_DISPATCHES {
             return Err(cerr(n, LINE_TICKS_REFUSAL));
         }
         Ok(())

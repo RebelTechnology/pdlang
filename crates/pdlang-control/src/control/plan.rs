@@ -1,7 +1,9 @@
 //! Building the `ControlPlan` (static, timed, sig->ctl and queue paths) and its shared helpers.
 
+use super::pdctlline::LINE_TICKS_REFUSAL;
 #[cfg(test)]
 use super::range::RANGE_SWITCH_TEST;
+use super::sim::MAX_LINE_DISPATCHES;
 use super::symvals::text::{text_line_cap, with_text_line_cap};
 use super::{
     augment_remote, binop_always_stateful, binop_arg, binop_arg_warning, binop_inlet_is_mixed,
@@ -176,10 +178,18 @@ impl ControlPlan {
     /// The plan of every route. A patch no route takes is built once more with the static schedule modelling the
     /// `SIGNAL_LIFTED_VALUE_CLASSES` objects that reach a signal object: what builds that way is lifted, and every
     /// patch that still fails reports the refusal of the first build, so no refusal's text moves and no patch a route
-    /// took before takes another.
+    /// took before takes another. The one exception is a modelled control `line` ramp past the schedule's dispatch
+    /// bound ([`LINE_TICKS_REFUSAL`]): the second build's refusal names that limit, so it is reported.
     fn build_on_stack(patch: &Patch) -> Result<Option<ControlPlan>, String> {
-        Self::build_on_stack_lift(patch, false)
-            .or_else(|e| Self::build_on_stack_lift(patch, true).map_err(|_| e))
+        Self::build_on_stack_lift(patch, false).or_else(|e| {
+            Self::build_on_stack_lift(patch, true).map_err(|le| {
+                if le.contains(LINE_TICKS_REFUSAL) {
+                    le
+                } else {
+                    e
+                }
+            })
+        })
     }
 
     fn build_on_stack_lift(patch: &Patch, lift: bool) -> Result<Option<ControlPlan>, String> {
@@ -1845,6 +1855,7 @@ impl ControlPlan {
             msg_set: HashMap::new(),
             line_static,
             pd_lines: HashMap::new(),
+            disp_now: Vec::new(),
         };
         let mut root_ops = Vec::new();
         for lb in &loadbangs {
@@ -1928,38 +1939,34 @@ impl ControlPlan {
         // parent's rank, the insertion rank), as Pd's scheduler does: a line's ticks and the dels interleave in
         // time, and an object two of them reach sees their messages in that order. Every other plan fires them in
         // creation order, where a del's state is touched from one dispatch only.
+        // In Pd's order the eligible dispatches (the root's and those of a fired parent, not cancelled) are kept in
+        // a min-heap of that key: each one is pushed as it becomes eligible (when its parent fires, with the
+        // parent's rank) and a cancelled one is dropped as it is popped, so a long ramp's tick chain is ordered in
+        // O(D log D).
         let pd_timed = !sim.pd_lines.is_empty();
-        let mut fired: Vec<Option<u32>> = Vec::new();
-        let mut s: Vec<f64> = Vec::new();
+        let mut heap: std::collections::BinaryHeap<std::cmp::Reverse<(u64, u32, u32, usize)>> =
+            Default::default();
+        let mut pushed = 0;
         let mut k = 0;
         loop {
             let next = if pd_timed {
-                fired.resize(sim.disp.len(), None);
-                while s.len() < sim.disp.len() {
-                    let d = &sim.disp[s.len()].0;
-                    let p = d.parent.map(|p| s[p]).unwrap_or(0.0);
-                    s.push(pd_time_u(p, d.ms, d.unit));
-                }
-                let mut best: Option<(f64, u32, u32, usize)> = None;
-                for (i, (d, cancelled)) in sim.disp.iter().enumerate() {
-                    if *cancelled || fired[i].is_some() {
-                        continue;
-                    }
-                    let pr = match d.parent {
-                        None => 0,
-                        Some(p) => match fired[p] {
-                            Some(r) => r,
-                            None => continue,
-                        },
-                    };
-                    let key = (s[i], pr, d.dfs, i);
-                    if best.is_none_or(|b| {
-                        key.0 < b.0 || (key.0 == b.0 && (key.1, key.2) < (b.1, b.2))
-                    }) {
-                        best = Some(key);
+                if k == 0 {
+                    // The loadbang instant's dispatches, before anything fired.
+                    while pushed < sim.disp.len() {
+                        let dfs = sim.disp[pushed].0.dfs;
+                        let key = pd_order_key(sim.pd_now(Some(pushed)));
+                        heap.push(std::cmp::Reverse((key, 0, dfs, pushed)));
+                        pushed += 1;
                     }
                 }
-                best.map(|b| b.3)
+                let mut b = None;
+                while let Some(std::cmp::Reverse(e)) = heap.pop() {
+                    if !sim.disp[e.3].1 {
+                        b = Some(e.3);
+                        break;
+                    }
+                }
+                b
             } else {
                 (k < sim.disp.len()).then_some(k)
             };
@@ -1967,9 +1974,6 @@ impl ControlPlan {
                 break;
             };
             k += 1;
-            if pd_timed {
-                fired[k1] = Some(k as u32);
-            }
             if !sim.disp[k1].1 {
                 let dn = sim.disp[k1].0.del_node;
                 let mut ops = Vec::new();
@@ -1984,6 +1988,16 @@ impl ControlPlan {
                     sim.emit(dn, 0, &[MAtom::Bang], Some(k1), &mut ops, 0)?;
                 }
                 sim.disp[k1].0.ops = ops;
+            }
+            if pd_timed {
+                // The dispatches `k1`'s propagation scheduled: eligible now, after the parent's rank `k`.
+                while pushed < sim.disp.len() {
+                    debug_assert_eq!(sim.disp[pushed].0.parent, Some(k1));
+                    let dfs = sim.disp[pushed].0.dfs;
+                    let key = pd_order_key(sim.pd_now(Some(pushed)));
+                    heap.push(std::cmp::Reverse((key, k as u32, dfs, pushed)));
+                    pushed += 1;
+                }
             }
         }
         // Compact the cancelled entries away.
@@ -2000,7 +2014,14 @@ impl ControlPlan {
             remap[i] = Some(dispatches.len());
             dispatches.push(d);
         }
-        if dispatches.len() > MAX_DISPATCHES {
+        if pd_timed && dispatches.len() > MAX_LINE_DISPATCHES {
+            return Err(format!(
+                "control: {} scheduled dispatches: {}",
+                dispatches.len(),
+                LINE_TICKS_REFUSAL
+            ));
+        }
+        if !pd_timed && dispatches.len() > MAX_DISPATCHES {
             return Err(format!(
                 "control: {} scheduled del bangs: more than the {} supported",
                 dispatches.len(),
@@ -2203,36 +2224,69 @@ pub(super) fn pd_order(dispatches: &[Dispatch]) -> PdTicks {
         let p = d.parent.map(|p| s[p]).unwrap_or(0.0);
         s[i] = pd_time_u(p, d.ms, d.unit);
     }
-    let mut rank: Vec<Option<u32>> = vec![None; dispatches.len()];
-    let mut out = PdTicks::default();
-    for r in 0..dispatches.len() {
-        let mut best: Option<(f64, u32, u32, usize)> = None;
-        for (i, d) in dispatches.iter().enumerate() {
-            if rank[i].is_some() {
-                continue;
-            }
-            let pr = match d.parent {
-                None => 0,
-                Some(p) => match rank[p] {
-                    Some(x) => x,
-                    None => continue,
-                },
-            };
-            let key = (s[i], pr, d.dfs, i);
-            let less = match best {
-                None => true,
-                Some(b) => key.0 < b.0 || (key.0 == b.0 && (key.1, key.2) < (b.1, b.2)),
-            };
-            if less {
-                best = Some(key);
-            }
-        }
-        let b = best.expect("a dispatch is always eligible");
-        rank[b.3] = Some(r as u32 + 1);
-        out.s.push(b.0);
-        out.ord.push(b.3);
+    let keys: Vec<u64> = s.iter().map(|v| pd_order_key(*v)).collect();
+    let ord = sched_order(dispatches, &keys);
+    PdTicks {
+        s: ord.iter().map(|i| s[*i]).collect(),
+        ord,
+        ..PdTicks::default()
     }
-    out
+}
+
+/// A Pd time as a `u64` that sorts as the time does (`f64::total_cmp`'s order: a time here is never NaN, and
+/// never below zero, where `-0.0 < 0.0` would differ from `<`).
+pub(super) fn pd_order_key(s: f64) -> u64 {
+    let b = s.to_bits();
+    if b >> 63 == 1 {
+        !b
+    } else {
+        b | (1 << 63)
+    }
+}
+
+/// The delivery order of `dispatches` by `key` (one per dispatch, its time): repeatedly the smallest `(key,
+/// rank(parent), dfs, index)` among the not-yet-ranked dispatches whose parent is ranked, the root's rank 0 and the
+/// first chosen rank 1 (as [`ControlPlan::order_at`] selects). A min-heap holds the eligible ones, each pushed
+/// when its parent is ranked: O(D log D).
+fn sched_order(dispatches: &[Dispatch], key: &[u64]) -> Vec<usize> {
+    use std::cmp::Reverse;
+    let mut kids: Vec<Vec<usize>> = vec![Vec::new(); dispatches.len()];
+    let mut heap = std::collections::BinaryHeap::new();
+    for (i, d) in dispatches.iter().enumerate() {
+        match d.parent {
+            None => heap.push(Reverse((key[i], 0u32, d.dfs, i))),
+            Some(p) => kids[p].push(i),
+        }
+    }
+    let mut ord = Vec::with_capacity(dispatches.len());
+    while let Some(Reverse((_, _, _, i))) = heap.pop() {
+        ord.push(i);
+        let r = ord.len() as u32;
+        for &c in &kids[i] {
+            heap.push(Reverse((key[c], r, dispatches[c].dfs, c)));
+        }
+    }
+    assert_eq!(ord.len(), dispatches.len(), "a dispatch is always eligible");
+    ord
+}
+
+impl ControlPlan {
+    /// pdlang mode's (`sample-clock`) dispatch order, sorted at compile time: per dispatch its sample-clock time
+    /// (`s(parent) + sclock_units_u(pd_ms(ms), unit)`, exact constants, so the order does not depend on the sample
+    /// rate), then the dispatch indices in delivery order (`sched_order`, the key compared unsigned as the IR's
+    /// unrolled selection compares it). `lower/rt.rs` takes it past [`MAX_DISPATCHES`] dispatches, where the
+    /// unrolled O(D^2) selection at init would grow too large.
+    pub fn sclock_order(&self) -> (Vec<i64>, Vec<usize>) {
+        let c = super::sclock_rule();
+        let mut ts = vec![0i64; self.dispatches.len()];
+        for (i, d) in self.dispatches.iter().enumerate() {
+            let p = d.parent.map_or(0, |p| ts[p]);
+            ts[i] = p.wrapping_add(super::sclock_units_u(super::pd_ms(d.ms), d.unit, c));
+        }
+        let keys: Vec<u64> = ts.iter().map(|t| *t as u64).collect();
+        let ord = sched_order(&self.dispatches, &keys);
+        (ts, ord)
+    }
 }
 
 /// Cycle 88 (B99 (b)): the plan of a MIDI patch (a MIDI input object, a user `[r __hv_<x>in]` or a MIDI output
