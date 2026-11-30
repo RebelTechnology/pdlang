@@ -94,7 +94,7 @@ results:
 	@mkdir -p $@
 
 # Tapped patches: the rows of cases/sigexpr.mk (the patches in patches/sigexpr/) print snapshot~ samples and have no
-# dac~, so pdlang and the libpd golden both render a copy, tap/<patch>.pd, that tools/tap.py gives a dac~ on every
+# dac~, so pdlang and the goldens (libpd's and hvcc's) all render a copy, tap/<patch>.pd, that tools/tap.py gives a dac~ on every
 # outlet of every top-level expr~ / fexpr~ (it changes no print): the audio checks then see each expr~ output on every
 # sample. The abstractions in patches/sigexpr/ (the files no row names) are copied beside the copies (pdlang and Pd
 # look for an abstraction in the patch's own folder). patch_pd is the file a render reads: the tapped copy, the
@@ -109,9 +109,11 @@ $(TAP_ABS): tap/%: %
 $(TAPPED:%=tap/%.pd): tap/%.pd: %.pd $(TESTS)/tools/tap.py $(TAP_ABS)
 	@python3 $(TESTS)/tools/tap.py $< $@ > /dev/null
 $(foreach p,$(TAPPED),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out): tap/$(p).pd))
-# A golden depends on the patch, tap.py and the abstractions, not on the copy (order-only), so it survives make clean.
-$(foreach p,$(TAPPED),$(eval golden/libpd/$(p).out: $(TESTS)/tools/tap.py $(TAP_ABS:tap/%=%) | tap/$(p).pd))
-$(foreach p,$(TAPPED),$(eval golden/libpd/$(p).verify: | tap/$(p).pd))
+# A golden, libpd's or hvcc's, depends on the patch, tap.py and the abstractions, not on the copy (order-only), so it
+# survives make clean.
+$(foreach p,$(TAPPED),$(eval golden/libpd/$(p).out golden/hvcc/$(p).out: $(TESTS)/tools/tap.py $(TAP_ABS:tap/%=%) \
+    | tap/$(p).pd))
+$(foreach p,$(TAPPED),$(eval golden/libpd/$(p).verify golden/hvcc/$(p).verify hvcc-wasm32/$(p).verify: | tap/$(p).pd))
 
 # Sound-file patches: the rows of cases/soundfiler.mk (the patches in patches/soundfiler/) read `../snd/<file>`,
 # sound files that tools/gen_sounds.py writes from formulas at build time into snd/ (none is committed). Both sides
