@@ -1747,9 +1747,8 @@ unchanged (`fold_resizes` returns an hvcc-mode patch as it is). timbrestamp1's a
 - **Stays refused** (unit test `a_semicolon_resize_that_is_no_load_time_size_keeps_its_refusal`): a `;` resize a host
   receive can fire after load, a `;` part with another garray method beside a load-time resize, two load-time resizes
   that disagree (which comes last is not known to the fold), a box whose part goes to the table for one load message and
-  elsewhere for another, or a message box that may name the table and gets no message at load. The fold does not order
-  the resize against the table's other load-time readers and writers: it is the table's size from the start, as Pd's
-  is once the resize has run (timbrestamp1 resizes before its fill).
+  elsewhere for another, or a message box that may name the table and gets no message at load. The resize is ordered
+  against the table's other load-time readers and writers by BT5b25 (timbrestamp1 resizes before its fill).
 - **Measured.** Unit tests `unit/loadfix_tests.rs` (`a_load_time_semicolon_resize_is_the_tables_size`: the literal, the
   `[$0] -> pack` dollar and timbrestamp1's fill-and-read shapes build the IR of the copy with the size written in;
   `a_semicolon_resize_beside_a_part_to_a_receive_keeps_that_part`; both fail on the base). Suite rows
@@ -1761,6 +1760,28 @@ unchanged (`fold_resizes` returns an hvcc-mode patch as it is). timbrestamp1's a
   (`harness/plibpd.py`, `adc~` fed on both sides): 148.00 dB in libpd mode, 122.12 dB in pdlang mode (`fft-float`),
   its trace line-exact (the numbers of the literal-name variant without the `;` part, which kept the table at 4096
   points: a `tabreceive~` reads one block either way).
+
+*BT5b25 (a folded resize runs before the table's other load-time uses).* libpd and pdlang mode; hvcc mode is unchanged.
+BT5b24 sized a table from its load-time `resize` whatever came before it at load, so a load-time `tabwrite` past the new
+size or an `array size` before the resize saw the new size where Pd's saw the old one (built and wrong).
+- **Pd's rule.** `resize N` resizes the array when the message arrives (`garray_resize_long`, `src/g_array.c:1327` at
+  f009fd8d); a `trigger` sends right to left (`trigger_list`, `src/x_connective.c` ~1040-1060) and each message runs
+  depth first before the next, so a use of the table on an outlet right of the resize's sees the old size and contents.
+- **The rule** (`unit/loadfix.rs` `fold_resizes`, `accessors`, `access_sinks`, `load_trace`): a use of the table is a
+  control object (no `s` / `r`, no signal object) with the name as an argument (`expr`: a `NAME[` in one), or a message
+  box whose outlet part holds the name (`[read f.wav NAME(` into `soundfiler`). Load time reaches a use at an inlet of
+  a load-only use, at an inlet a load-only box feeds of a box that is not load-only and uses the table or reaches a use
+  (an `until` of a fill loop, a `tabwrite`), or at a load-only `s` / `;` box one of whose receives does. The static
+  loadbang schedule is run once with the table's senders and these inlets as sinks; its one trace across the sinks must
+  have every message to a sender before the first message to a use, else the table stays unfolded (the build then
+  refuses the second writer as before the fold). A sender that itself reaches a use (a `;` part to a receive that
+  writes the table) keeps it unfolded too: the order of its own parts is not in the trace. A use only run time reaches
+  (a host receive, a clock, DSP) comes after load. A load-time message into a use's cold inlet, or into a `delay` that
+  writes the table later, counts as a use (conservative: the table stays unfolded and refused).
+- **Measured.** Unit tests `unit/loadfix_tests.rs`: `a_load_time_use_of_the_table_before_its_resize_keeps_it_unfolded`
+  (a `tabwrite` before the resize, an `array size` before a `;` resize and before an `[s NAME]` one; fails on the
+  base) and `a_resize_before_every_load_time_use_is_the_tables_size` (those shapes with the resize first, two resizes
+  in one box, timbrestamp1's resize-then-fill order).
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
