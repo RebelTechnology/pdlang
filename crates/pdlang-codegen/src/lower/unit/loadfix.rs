@@ -34,8 +34,12 @@
 //! it is a readout). A host, any other GUI, a clock or a signal fires nothing in that set. Every other connection is kept,
 //! so the checks refuse it as before; a patch without a `block~` in a sub-canvas or an array comes out unchanged.
 //!
-//! The fold does not order a folded `resize` against the table's other load-time readers and writers: it takes the
-//! size as the table's from the start, as Pd's is once the load-time `resize` has run.
+//! A folded `resize` is the table's size from the start, so the fold takes it only when, in Pd's load order, it runs
+//! before every other load-time message that reaches a use of the table ([`accessors`], [`access_sinks`]): the static
+//! loadbang schedule run once with the table's senders and those uses as sinks gives one trace ([`load_trace`]), and
+//! a use in it before the last message to the table keeps the table unfolded (a `tabwrite` or an `array size` before
+//! the resize sees the old size in Pd). A use that only run time reaches (a host receive, a clock, DSP) comes after
+//! load and so after the resize.
 
 use super::dead::dead_nodes;
 use super::region::{canvas_of, is_region_block, strictly_within};
@@ -273,6 +277,20 @@ type Sink = (usize, usize);
 /// reach a sink (their connections, each sink's connections into a `print` of its own). `None` when that schedule
 /// does not build or schedules anything after load.
 fn load_messages(p: &Patch, live: &HashSet<usize>, sinks: &[Sink]) -> Option<Vec<Vec<Vec<MAtom>>>> {
+    let mut out = vec![Vec::new(); sinks.len()];
+    for (k, m) in load_trace(p, live, sinks)? {
+        out[k].push(m);
+    }
+    Some(out)
+}
+
+/// [`load_messages`] as one trace across the sinks: each message a sink gets at load, with the sink's position in
+/// `sinks`, in the order the static loadbang schedule sends them (Pd's depth-first order).
+fn load_trace(
+    p: &Patch,
+    live: &HashSet<usize>,
+    sinks: &[Sink],
+) -> Option<Vec<(usize, Vec<MAtom>)>> {
     // The load-only boxes upstream of a sink: through connections and from a receive to its senders.
     let sink_set: HashSet<Sink> = sinks.iter().copied().collect();
     let mut keep: HashSet<usize> = HashSet::new();
@@ -418,21 +436,19 @@ fn load_messages(p: &Patch, live: &HashSet<usize>, sinks: &[Sink]) -> Option<Vec
     if !plan.dispatches.is_empty() || plan.timed.is_some() || plan.queue.is_some() {
         return None;
     }
-    let mut out = vec![Vec::new(); all.len()];
+    let mut out: Vec<(usize, Vec<MAtom>)> = Vec::new();
     for op in &plan.root_ops {
         if let CtlOp::Print { label: l, atoms } = op {
             let k = (0..all.len()).find(|k| *l == label(*k))?;
-            out[k].push(atoms.clone());
+            if k >= sinks.len() {
+                if !matches!(atoms.as_slice(), [MAtom::F(_)]) {
+                    return None;
+                }
+            } else {
+                out.push((k, atoms.clone()));
+            }
         }
     }
-    if out[sinks.len()..]
-        .iter()
-        .flatten()
-        .any(|m| !matches!(m.as_slice(), [MAtom::F(_)]))
-    {
-        return None;
-    }
-    out.truncate(sinks.len());
     Some(out)
 }
 
@@ -460,6 +476,95 @@ fn downstream(p: &Patch, from: usize, sinks: &HashSet<Sink>) -> HashSet<usize> {
         stack.extend(receivers(p, n).iter().map(|r| r.index));
     }
     seen
+}
+
+/// The boxes that may read or write table `nm` when a message reaches them: a control object (no `s` / `r`, no signal
+/// object, whose table access waits for DSP) with an argument that is the name or, as `expr` writes a table, holds
+/// `nm[`; and a message box whose outlet part holds the name (it makes the box it feeds use the table: `[read f.wav
+/// nm(` into `soundfiler`, `[set nm(` into `tabread`).
+fn accessors(p: &Patch, nm: &str) -> HashSet<usize> {
+    let indexed = format!("{}[", nm);
+    p.nodes
+        .iter()
+        .filter(|n| match n.kind {
+            NodeKind::Object => {
+                !is_send(n)
+                    && !is_recv(n)
+                    && !is_signal(n)
+                    && n.args
+                        .iter()
+                        .any(|a| matches!(a, Arg::Sym(s) if s == nm || s.contains(&indexed)))
+            }
+            NodeKind::Placeholder => {
+                is_msg(n) && msg_parts(n).is_some_and(|parts| parts[0].iter().any(|t| t == nm))
+            }
+        })
+        .map(|n| n.index)
+        .collect()
+}
+
+/// The classes whose every inlet but the first only stores what it gets (or, `until`'s, stops the loop) and sends
+/// nothing: Pd makes them with `floatinlet_new` / `symbolinlet_new` (`int` / `float`, `select` of one argument,
+/// `pack`, `spigot`, `moses`, `src/x_connective.c` :34, :84, :472, :731, :1134, :1195; the binops,
+/// `src/x_arithmetic.c`; `tabwrite`, `src/d_array.c:956`; `array get|set|size|sum ...`, `src/x_array.c` :412-547) or,
+/// for `until`, a `bang2` inlet that clears its loop (`src/x_connective.c:1229`).
+const STORE_INLETS: &[&str] = &[
+    "i", "int", "f", "float", "sel", "select", "pack", "spigot", "moses", "+", "-", "*", "/",
+    "pow", "max", "min", "==", "!=", ">", "<", ">=", "<=", "&", "&&", "|", "||", "<<", ">>", "%",
+    "mod", "div", "tabwrite", "array", "until",
+];
+
+/// A message into inlet `inlet` of `n` only stores (or stops), so it is no use of a table ([`STORE_INLETS`]; a
+/// `select` of more than one argument has no store inlet).
+fn stores_only(n: &Node, inlet: usize) -> bool {
+    inlet > 0
+        && n.kind == NodeKind::Object
+        && STORE_INLETS.contains(&n.name.as_str())
+        && (!matches!(n.name.as_str(), "sel" | "select") || n.args.len() <= 1)
+}
+
+/// Where load time can first reach a use of table `nm` (`access`, [`accessors`]): an inlet of a load-only box that
+/// uses it; an inlet a load-only box feeds of a box that is not load-only (an `until`, a `tabwrite`) and that uses
+/// the table or reaches a use (through connections and sends, short of a signal object); a load-only `s` or `;`
+/// message box one of whose receives is such a box. An inlet that only stores ([`stores_only`]) is none. Each message
+/// into one of these comes after every message that reached the table before it, as Pd sends depth first. The
+/// table's own senders (`senders`) are left out.
+fn access_sinks(
+    p: &Patch,
+    live: &HashSet<usize>,
+    access: &HashSet<usize>,
+    senders: &[usize],
+) -> Vec<Sink> {
+    let none: HashSet<Sink> = HashSet::new();
+    let reaches = |x: usize| {
+        p.node(x)
+            .is_some_and(|n| !is_signal(n) || access.contains(&x))
+            && downstream(p, x, &none).iter().any(|y| access.contains(y))
+    };
+    let mut out: Vec<Sink> = Vec::new();
+    let add = |s: Sink, out: &mut Vec<Sink>| {
+        if !senders.contains(&s.0) && !out.contains(&s) {
+            out.push(s);
+        }
+    };
+    for e in p.edges.iter().filter(|e| live.contains(&e.src_node)) {
+        let d = e.dst_node;
+        if p.node(d).is_some_and(|n| stores_only(n, e.dst_inlet)) {
+            continue;
+        }
+        if (live.contains(&d) && access.contains(&d)) || (!live.contains(&d) && reaches(d)) {
+            add((d, e.dst_inlet), &mut out);
+        }
+    }
+    for n in p.nodes.iter().filter(|n| live.contains(&n.index)) {
+        if receivers(p, n)
+            .iter()
+            .any(|r| !live.contains(&r.index) && reaches(r.index))
+        {
+            add((n.index, 0), &mut out);
+        }
+    }
+    out
 }
 
 /// The creation arguments a load-time `set` gives a `block~`: the last message's floats (up to Pd's four).
@@ -628,8 +733,9 @@ fn msg_to_table(n: &Node, msgs: &[Vec<MAtom>], nm: &str) -> Option<(Vec<Vec<MAto
 /// from their message boxes (a box left with no part and an empty outlet part is dropped): Pd resizes the array
 /// before the first DSP tick, so it is that size throughout and nothing writes it at run time by a message. A message
 /// box any of whose `;` parts may name the table (a dollar symbol that can realise to it) and whose load-time
-/// messages are not known keeps the table unfolded. Every other array, and every other message to one, is left as it
-/// is.
+/// messages are not known keeps the table unfolded, and so does a load-time use of the table (its readers and writers,
+/// [`access_sinks`]) that Pd runs before a message to it, or a sender that itself reaches a use. Every other array, and
+/// every other message to one, is left as it is.
 fn fold_resizes(p: &Patch) -> Patch {
     if !p.compat.follows_pd() || p.arrays.is_empty() {
         return p.clone();
@@ -682,10 +788,38 @@ fn fold_resizes(p: &Patch) -> Patch {
         }) {
             continue;
         }
-        let sinks: Vec<Sink> = sends.iter().chain(&boxes).map(|s| (*s, 0)).collect();
-        let Some(msgs) = load_messages(p, &live, &sinks) else {
+        let senders: Vec<usize> = sends.iter().chain(&boxes).copied().collect();
+        let access = accessors(p, &nm);
+        // A sender that also reaches a use of the table (a `;` part to a receive that writes it) orders its own parts,
+        // which the trace below does not see.
+        let none: HashSet<Sink> = HashSet::new();
+        if senders.iter().any(|s| {
+            downstream(p, *s, &none)
+                .iter()
+                .any(|y| y != s && access.contains(y))
+        }) {
+            continue;
+        }
+        let mut sinks: Vec<Sink> = senders.iter().map(|s| (*s, 0)).collect();
+        sinks.extend(access_sinks(p, &live, &access, &senders));
+        let Some(trace) = load_trace(p, &live, &sinks) else {
             continue;
         };
+        // The resize is the table's size from the start only when every message to it at load comes before every
+        // message that reaches a use of it (Pd's `garray_resize_long` runs when its message arrives).
+        let last_sent = trace.iter().rposition(|(k, _)| *k < senders.len());
+        let first_use = trace.iter().position(|(k, _)| *k >= senders.len());
+        if let (Some(l), Some(u)) = (last_sent, first_use) {
+            if u < l {
+                continue;
+            }
+        }
+        let mut msgs = vec![Vec::new(); senders.len()];
+        for (k, m) in trace {
+            if k < senders.len() {
+                msgs[k].push(m);
+            }
+        }
         // What each sender sends the table at load: an `s` all it gets; a message box its parts to the table. A
         // message box that gets nothing at load is not known not to send to it.
         let mut sent: Vec<Vec<Vec<MAtom>>> = msgs[..sends.len()].to_vec();

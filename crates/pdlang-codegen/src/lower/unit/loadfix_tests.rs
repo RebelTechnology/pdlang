@@ -1205,3 +1205,134 @@ fn a_semicolon_resize_that_is_no_load_time_size_keeps_its_refusal() {
         }
     }
 }
+
+/// jtsa: an 8-point table written at 2 and 6 by load-time `tabwrite`, then `[4( -> [; tbl resize $1(`, then `array
+/// get` (Pd: the first 4 points, `0 0 33 0`), the `[t b b b]` outlets right to left.
+const JTSA: [&str; 18] = [
+    "#X obj 0 0 loadbang;",
+    "#X obj 0 0 t b b b;",
+    "#X msg 0 0 33 2;",
+    "#X msg 0 0 77 6;",
+    "#X obj 0 0 tabwrite tbl;",
+    "#X msg 0 0 4;",
+    "#X msg 0 0 \\; tbl resize \\$1;",
+    "#X obj 0 0 array get tbl;",
+    "#X obj 0 0 print pts;",
+    "#X connect 1 0 2 0;",
+    "#X connect 2 2 3 0;",
+    "#X connect 2 2 4 0;",
+    "#X connect 3 0 5 0;",
+    "#X connect 4 0 5 0;",
+    "#X connect 2 1 6 0;",
+    "#X connect 6 0 7 0;",
+    "#X connect 2 0 8 0;",
+    "#X connect 8 0 9 0;",
+];
+
+/// jtsb (`route` the resize box): `array size` printed, then the resize `[4( -> route`, then `array size` again (Pd:
+/// 64, then 4), the `[t b b b]` outlets right to left; `first` swaps the first `array size` and the resize.
+fn jtsb(route: &[&str], first: bool) -> Vec<String> {
+    let (a, b) = if first { (1, 2) } else { (2, 1) };
+    let mut v = vec![
+        "#X obj 0 0 loadbang;".to_string(),
+        "#X obj 0 0 t b b b;".to_string(),
+        "#X obj 0 0 array size tbl;".to_string(),
+        "#X msg 0 0 4;".to_string(),
+    ];
+    v.extend(route.iter().map(|s| s.to_string()));
+    let k = 4 + route.len();
+    v.extend([
+        "#X obj 0 0 array size tbl;".to_string(),
+        "#X obj 0 0 print before;".to_string(),
+        "#X obj 0 0 print after;".to_string(),
+        "#X connect 1 0 2 0;".to_string(),
+        format!("#X connect 2 {} 3 0;", a),
+        format!("#X connect 3 0 {} 0;", k + 2),
+        format!("#X connect 2 {} 4 0;", b),
+        "#X connect 4 0 5 0;".to_string(),
+        format!("#X connect 2 0 {} 0;", k + 1),
+        format!("#X connect {} 0 {} 0;", k + 1, k + 3),
+    ]);
+    if route.len() == 2 {
+        v.push("#X connect 5 0 6 0;".to_string());
+    }
+    v
+}
+
+const SEMI: [&str; 1] = ["#X msg 0 0 \\; tbl resize \\$1;"];
+const SEND: [&str; 2] = ["#X msg 0 0 resize \\$1;", "#X obj 0 0 s tbl;"];
+
+/// jtsc: two load-time `;` resizes in one box, 16 then 8, then `array size` (Pd: 8).
+const JTSC: [&str; 9] = [
+    "#X obj 0 0 loadbang;",
+    "#X obj 0 0 t b b;",
+    "#X msg 0 0 \\; tbl resize 16 \\; tbl resize 8;",
+    "#X obj 0 0 array size tbl;",
+    "#X obj 0 0 print sz;",
+    "#X connect 1 0 2 0;",
+    "#X connect 2 1 3 0;",
+    "#X connect 2 0 4 0;",
+    "#X connect 4 0 5 0;",
+];
+
+#[test]
+fn a_load_time_use_of_the_table_before_its_resize_keeps_it_unfolded() {
+    // In Pd's load order a `tabwrite` (jtsa) or an `array size` (jtsb through a `;` part, jtsd through `[s tbl]`)
+    // reaches the table before the resize, so Pd's table has its old size then: the fold leaves the table and its
+    // senders as they are, and the build keeps the second-writer refusal.
+    let a = semi_patch("tbl", 8, &JTSA);
+    let b = semi_patch("tbl", 64, &refs(&jtsb(&SEMI, false)));
+    let d = semi_patch("tbl", 64, &refs(&jtsb(&SEND, false)));
+    for (t, size) in [(a, "8"), (b, "64"), (d, "64")] {
+        for mode in MODES {
+            let p = parsed(&t, mode);
+            let q = super::loadfix::fold(&p);
+            assert_eq!(q.arrays[0].size, size, "{:?}\n{}", mode, t);
+            assert_eq!(q.nodes, p.nodes, "{:?}\n{}", mode, t);
+            let e = refusal(&t, mode);
+            assert!(e.contains("second writer"), "{:?}: {}\n{}", mode, e, t);
+        }
+    }
+}
+
+#[test]
+fn a_resize_before_every_load_time_use_is_the_tables_size() {
+    // The resize first in the load order: jtsb's shape with the resize before both `array size` boxes, through a `;`
+    // part and through `[s tbl]`; jtsc's two resizes before its `array size` (the last, 8); timbrestamp1's order (the
+    // resize, then the `until` -> `tabwrite` fill) is tsc of `a_load_time_semicolon_resize_is_the_tables_size`.
+    let b = semi_patch("tbl", 64, &refs(&jtsb(&SEMI, true)));
+    let d = semi_patch("tbl", 64, &refs(&jtsb(&SEND, true)));
+    let c = semi_patch("tbl", 64, &JTSC);
+    // A store into a cold inlet before the resize is no use of the table (timbrestamp1's `[0(` into the fill's
+    // `[int]` right inlet): `[3(` into `tabwrite`'s index inlet, then the resize, then `[7(` written at 3.
+    let cold = semi_patch(
+        "tbl",
+        64,
+        &[
+            "#X obj 0 0 loadbang;",
+            "#X obj 0 0 t b b b;",
+            "#X msg 0 0 3;",
+            "#X obj 0 0 tabwrite tbl;",
+            "#X msg 0 0 \\; tbl resize 4;",
+            "#X msg 0 0 7;",
+            "#X connect 1 0 2 0;",
+            "#X connect 2 2 3 0;",
+            "#X connect 3 0 4 1;",
+            "#X connect 2 1 5 0;",
+            "#X connect 2 0 6 0;",
+            "#X connect 6 0 4 0;",
+        ],
+    );
+    for (t, size) in [(b, "4"), (d, "4"), (c, "8"), (cold, "4")] {
+        for mode in MODES {
+            let q = super::loadfix::fold(&parsed(&t, mode));
+            assert_eq!(q.arrays[0].size, size, "{:?}\n{}", mode, t);
+            ir(&t, mode);
+        }
+    }
+    let t = tsc("1024", TSC_RESIZE);
+    for mode in MODES {
+        let q = super::loadfix::fold(&loaded(&t, mode));
+        assert_eq!(q.arrays[0].size, "256", "{:?}", mode);
+    }
+}

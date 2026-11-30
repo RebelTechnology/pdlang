@@ -217,3 +217,9 @@ pqtick_d-pdlang	snr	libpd's expr~ vector loop calls glibc libmvec _ZGVbN4v_tanf,
 pmorf_e_fftsel-pdlang	snr	pdlang mode runs fft~ / ifft~ / rfft~ / rifft~ in binary32	docs/DESIGN-compat.md (fft-float)
 ptimbre_d_nbxfft-libpd	snr	a reblocked transform's results that cancel to near zero round to other binary32 neighbours than Pd's	tests/cases/timbre.mk
 ptimbre_d_nbxfft-pdlang	snr	pdlang mode runs fft~ / ifft~ / rfft~ / rifft~ in binary32	docs/DESIGN-compat.md (fft-float)
+prsorder_c_writefirst-libpd	refused	a load-time tabwrite before the table's load-time resize: the table is not sized from the resize, and its second writer is refused	docs/DESIGN-block-unit.md (BT5b25)
+prsorder_c_writefirst-pdlang	refused	a load-time tabwrite before the table's load-time resize: the table is not sized from the resize, and its second writer is refused	docs/DESIGN-block-unit.md (BT5b25)
+prsorder_d_sizefirst-libpd	refused	a load-time array size before the table's load-time `;` resize: the table is not sized from the resize, and its second writer is refused	docs/DESIGN-block-unit.md (BT5b25)
+prsorder_d_sizefirst-pdlang	refused	a load-time array size before the table's load-time `;` resize: the table is not sized from the resize, and its second writer is refused	docs/DESIGN-block-unit.md (BT5b25)
+prsorder_e_sendfirst-libpd	refused	a load-time array size before the table's load-time resize through an s box: the table is not sized from the resize, and its second writer is refused	docs/DESIGN-block-unit.md (BT5b25)
+prsorder_e_sendfirst-pdlang	refused	a load-time array size before the table's load-time resize through an s box: the table is not sized from the resize, and its second writer is refused	docs/DESIGN-block-unit.md (BT5b25)
