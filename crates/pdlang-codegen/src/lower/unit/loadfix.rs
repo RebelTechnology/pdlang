@@ -286,7 +286,11 @@ fn load_messages(p: &Patch, live: &HashSet<usize>, sinks: &[Sink]) -> Option<Vec
 
 /// [`load_messages`] as one trace across the sinks: each message a sink gets at load, with the sink's position in
 /// `sinks`, in the order the static loadbang schedule sends them (Pd's depth-first order).
-fn load_trace(p: &Patch, live: &HashSet<usize>, sinks: &[Sink]) -> Option<Vec<(usize, Vec<MAtom>)>> {
+fn load_trace(
+    p: &Patch,
+    live: &HashSet<usize>,
+    sinks: &[Sink],
+) -> Option<Vec<(usize, Vec<MAtom>)>> {
     // The load-only boxes upstream of a sink: through connections and from a receive to its senders.
     let sink_set: HashSet<Sink> = sinks.iter().copied().collect();
     let mut keep: HashSet<usize> = HashSet::new();
@@ -504,14 +508,20 @@ fn accessors(p: &Patch, nm: &str) -> HashSet<usize> {
 /// the table or reaches a use (through connections and sends, short of a signal object); a load-only `s` or `;`
 /// message box one of whose receives is such a box. Each message into one of these comes after every message that
 /// reached the table before it, as Pd sends depth first. The table's own senders (`senders`) are left out.
-fn access_sinks(p: &Patch, live: &HashSet<usize>, access: &HashSet<usize>, senders: &[usize]) -> Vec<Sink> {
+fn access_sinks(
+    p: &Patch,
+    live: &HashSet<usize>,
+    access: &HashSet<usize>,
+    senders: &[usize],
+) -> Vec<Sink> {
     let none: HashSet<Sink> = HashSet::new();
     let reaches = |x: usize| {
-        p.node(x).is_some_and(|n| !is_signal(n) || access.contains(&x))
+        p.node(x)
+            .is_some_and(|n| !is_signal(n) || access.contains(&x))
             && downstream(p, x, &none).iter().any(|y| access.contains(y))
     };
     let mut out: Vec<Sink> = Vec::new();
-    let mut add = |s: Sink, out: &mut Vec<Sink>| {
+    let add = |s: Sink, out: &mut Vec<Sink>| {
         if !senders.contains(&s.0) && !out.contains(&s) {
             out.push(s);
         }
