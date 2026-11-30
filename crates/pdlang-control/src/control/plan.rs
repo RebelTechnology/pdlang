@@ -758,10 +758,7 @@ impl ControlPlan {
                     // keep the cycle-45 text as the prefix (no corpus-errors row moves,
                     // B26) and name the new reason after it.
                     Err(te) if te.contains(TIMED_QUEUE_REFUSAL) => match build_queue(patch) {
-                        Ok(q) => Ok(Some(ControlPlan {
-                            queue: Some(q),
-                            ..ControlPlan::default()
-                        })),
+                        Ok(q) => Ok(Some(queue_only_plan(patch, q))),
                         Err(qe) if is_new_queue_refusal(&qe) => Err(format!(
                             "{}; the run-time control queue refuses it: {}",
                             te, qe
@@ -2163,6 +2160,28 @@ pub(crate) fn random_seed_of(f: f32) -> Option<u32> {
         return None;
     }
     Some(f.trunc() as u32)
+}
+
+/// The plan of a run-time queue entry that takes the patch as decoupled from the signal graph. In libpd / pdlang mode
+/// a decoupled patch can still hold a message-driven `sig~` the queue gives a cell: one the lowering synthesizes for a
+/// message-fed `clip~` bound (`expand_clip_controls`), which the entry's coupling test reads as part of the signal
+/// graph. Its cell is the plan's `sigs` entry, as on the coupled entries (`queue_plan_with_signal_cells`), so the
+/// lowering reads that `sig~` from its cell. hvcc mode, and a queue with no such cell, give the plan with no `sigs`
+/// (the lowering refuses a connected `sig~` it does not list).
+pub(super) fn queue_only_plan(patch: &Patch, q: super::QueuePlan) -> ControlPlan {
+    let sigs = if patch.compat.follows_pd() {
+        q.sig_cells
+            .iter()
+            .map(|(node, c)| (*node, q.cells[*c as usize]))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    ControlPlan {
+        queue: Some(q),
+        sigs,
+        ..ControlPlan::default()
+    }
 }
 
 /// hvcc's `(hv_uint32_t)(hv_max_f(0.0f, ms) * sampleRate / 1000.0)`
