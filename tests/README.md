@@ -12,7 +12,8 @@ ROWS='p301*'`, `ROWS='%-hvcc'`; the report then counts those rows only, and a pa
 error. `validate` always checks every file, whatever `ROWS` is. Other targets:
 `golden` (each golden, libpd's or hvcc's, is rendered twice when it is made, by `golden` or `check`, and kept only if
 the two renders are identical), `golden-check` (manual: render every existing golden again and compare, e.g. after a
-CI image change), `validate` (cases/*.mk against deviations.tsv and
+CI image change), `golden-wasm-check` (manual: each hvcc golden against hvcc's emcc build under wasmtime, below),
+`validate` (cases/*.mk against deviations.tsv and
 `checks/`), `try ROW=<row> CHECK="<check> [args]" [REF=<file>]` (one check on one row against REF, default its libpd
 golden, `REF=golden/hvcc/<patch>.out` for an hvcc one, printed, nothing recorded), `coverage` (behaviour and code coverage, each with an 80% target), `clean` and `realclean`. Builds and results go to `tests/build/`, goldens to `tests/golden/`;
 neither is tracked; `make clean` keeps the goldens, `make realclean` removes them too.
@@ -28,7 +29,8 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   <regex>` is `trace` with the golden's lines matching the regex left out (console posts Pd makes and pdlang does
   not); it fails when no line matches. `trace-extra <regex>` is its mirror: `trace` with pdlang's lines matching the
   regex left out (a post of pdlang's own, a documented limit such as `ext-heap-cap`); it fails when no line of
-  pdlang's matches. `trace-trim` is `trace` with the spaces at the end of each line not compared
+  pdlang's matches. `link` (the thumbv7em rows, below) passes when the compile and the link both exited 0, from the
+  row's `.log`. `trace-trim` is `trace` with the spaces at the end of each line not compared
   (Pd's `binbuf_eval` post `NAME: no such object ` ends in one, pdlang's does not); it fails when no golden line
   ends in a space. The trace checks compare each line atom for atom as text, except that a NaN
   atom (`nan`, `-nan`, any case or payload) equals any NaN atom (C1). `trace-value <tol>` is `trace` with two number
@@ -106,9 +108,27 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   renders each a third time). An hvcc golden depends on the patch, the oracle's files and hvcc's own files (the
   checkout at `$PDLANG_HVCC_SRC`). The oracle does not use the hvcc reference store (`harness/refcache.py`). hvcc
   takes a host event only for a receive it lists (`[r NAME @hv_param]` or `@hv_event`): an event to any other name
-  fails the golden. The suite renders native code only: these rows check neither pdlang's wasm32 build against an
-  emcc build of hvcc's C nor a thumbv7em link. `make validate` fails on an hvcc golden named by a row that is not a
-  `-hvcc` row or by a row of another patch, and its summary line counts the hvcc goldens.
+  fails the golden. `make validate` fails on an hvcc golden named by a row that is not a `-hvcc` row or by a row of
+  another patch, and its summary line counts the hvcc goldens.
+- Targets: every row renders pdlang's native build, and each hvcc-golden row (a `-hvcc` row whose prerequisite is
+  `golden/hvcc/<patch>.out`) also runs on the two other targets, as rows no row file writes (`tools/cases.py`
+  `derived_rows`; `rules.mk` includes their rules from `$BUILD/derived.mk`, written from `cases/*.mk`), so a new
+  hvcc-golden row gets both with no extra line. `<patch>-hvcc-wasm32` builds the patch with the row's flags and
+  `--target=wasm32`, links it with `host.c` by wasi-sdk's clang (`wasm32-wasip1`), runs it under wasmtime and is
+  judged by the row's own checks against the same golden. `<patch>-hvcc-thumbv7em` builds it with
+  `--target=thumbv7em-none-eabihf` and links it with `host.c` by `arm-none-eabi-gcc` for the Cortex-M4 with its FPU
+  (`-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs -lm`); it is never run (the operator
+  runs the pedal, decision D16), and its one check, `link`, fails on a refused compile or a failed link (its `.log`).
+  `make validate` and the report count them (`ROWS='%-hvcc-*'` selects them). A C external is linked for the native
+  target only (`tools/render.sh` fails the wasm32 or thumbv7em render of a patch hosting one: hvcc hosts none). The
+  native hvcc golden stands for the wasm oracle of decision D54 (hvcc's C built with emscripten and run under
+  wasmtime): `make golden-wasm-check` builds hvcc's C with `em++ -O2 -sSTANDALONE_WASM` (`oracle/hvcc_render.sh` with
+  `HVCC_TARGET=wasm32`; `oracle/hvcc_wasm_stdio.h` gives its renderer the standard streams for files, which
+  STANDALONE_WASM's libc cannot open), runs it under wasmtime and fails on any golden it does not reproduce byte for
+  byte, audio and trace: all 45 `cases/tabsighv.mk` goldens are reproduced. pdlang's wasm32 objects of these rows
+  import no libm function but `fmaf`, `fminf` and `fmaxf`, which are exact, so wasi-libc and glibc cannot part
+  them; each wasm32 render equals its native one byte for byte. A row whose emcc build differs from its native golden
+  would need a wasm golden of its own.
 
 `ci/run.sh tests` (`bash ci/gate.sh tests`), a leg of the full gate, runs `validate check` with the gate's pdlang,
 building in `$SCRATCH_DIR`.
