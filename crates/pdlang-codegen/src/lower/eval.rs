@@ -1019,12 +1019,18 @@ pub(super) fn eval_node<'ctx>(
             // `minmax-nm` with constant bounds in order compares the lower bound with `upper` instead of `f`: for every
             // non-NaN input `lo <= f` and `lo <= min(f, hi)` agree when `lo <= hi`, and the select is then the plain
             // max of `upper` and `lo`, which LLVM folds to one max before it can merge it into the arithmetic after it.
-            let in_order = matches!((lo, hi), (BinRight::Scalar(a), BinRight::Scalar(b)) if a <= b);
+            // Equal constant bounds give the bound for every input, NaN and signed zeros included, and keep libpd
+            // mode's unflagged form, which LLVM folds to that constant (the flagged min / max pair it does not fold).
+            let (in_order, equal) = match (lo, hi) {
+                (BinRight::Scalar(a), BinRight::Scalar(b)) => (a < b, a == b),
+                _ => (false, false),
+            };
+            let nm = *nm && !equal;
             let at_lo = builder
                 .build_float_compare(
                     P::OLE,
                     l,
-                    if *nm && in_order { upper } else { f },
+                    if nm && in_order { upper } else { f },
                     "pdclip_ge",
                 )
                 .unwrap();
@@ -1032,7 +1038,7 @@ pub(super) fn eval_node<'ctx>(
                 .build_select(at_lo, upper, l, "pdclip")
                 .unwrap()
                 .into_float_value();
-            if *nm {
+            if nm {
                 mark_nnan_nsz(&[
                     below_hi.as_instruction(),
                     upper.as_instruction(),

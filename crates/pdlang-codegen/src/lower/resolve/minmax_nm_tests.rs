@@ -95,6 +95,18 @@ fn pdlang_mode_compares_constant_bounds_in_order_with_the_upper_select() {
 }
 
 #[test]
+fn pdlang_mode_keeps_a_clip_with_equal_bounds_unflagged() {
+    // `clip~ k k` is `k` for every input in Pd, NaN and signed zeros included: pdlang mode keeps libpd mode's
+    // unflagged compares and selects, which LLVM folds to the constant.
+    for obj in ["clip~ 0.3 0.3", "clip~ 0 0"] {
+        let t = ir(&patch(obj, false), CompatMode::Pdlang);
+        let lines = minmax_lines(&t);
+        assert_eq!(lines.len(), 4, "{}: {:?}", obj, lines);
+        assert!(!t.contains("nnan") && !t.contains("nsz"), "{}", obj);
+    }
+}
+
+#[test]
 fn libpd_mode_keeps_the_compare_and_select_unflagged() {
     for (obj, two) in CASES {
         let t = ir(&patch(obj, two), CompatMode::Libpd);
