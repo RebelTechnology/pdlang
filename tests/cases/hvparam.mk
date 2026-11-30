@@ -4,7 +4,9 @@
 # signal sub-patches, and OwlProgram's HeavyTest.pd, witch-template.pd (as witch-template_run) and template.pd, in hvcc
 # mode vs mainline hvcc's own C (the hvcc goldens, golden/hvcc/; tests/README.md). Every row's trace is line-exact, its
 # audio exact and its host-parameter descriptor hvcc's line for line (`param-info`: the module's, native and wasm32, and
-# the front end's), and each also runs on wasm32 and thumbv7em (the derived rows). Every patch has a .host-sends marker,
+# the front end's), and each also runs on wasm32 and thumbv7em (the derived rows). hvcc's speed patches and the
+# run-time control probes with no host parameter that came after these (env~, GOP / `$N` abstractions, delay lines in
+# signal sub-patches) are cases/hvctl.mk's. Every patch has a .host-sends marker,
 # so each extern send is a trace line (`send 0x<hash>: <values>`) on both sides, and a .param-info marker. j44 and
 # j44b have a .wasm-golden marker: their osc~ (libm cosf) at frequencies a counter raises parts glibc from emscripten
 # by an ulp, so their wasm32 rows are judged against hvcc's emcc build (tests/README.md, "Targets").
