@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 326
+Last updated: cycle 338
 
 ## Legend
 
@@ -98,8 +98,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `samphold~` | sample and hold (libpd / pdlang mode: a float into inlet 0 / 1 is its scalar, p340) | full | inf | inf |
 | `delwrite~` `delread~` | delay line, the delay a creation argument (or a message in libpd / pdlang mode) | subset | inf | inf |
 | `vd~` `delread4~` | variable delay | full | inf | inf |
-| `s~` `r~` | signal bus | subset | inf | inf |
-| `throw~` `catch~` | summing bus | subset | inf | inf |
+| `s~` `r~` | signal bus; an `r~` with no connected `s~` reads zero in the pd modes | subset | inf | inf |
+| `throw~` `catch~` | summing bus; a `catch~` with no connected `throw~` outputs zero in the pd modes | subset | inf | inf |
 | `mtof~` `dbtopow~` `dbtorms~` | unit conversion | subset | inf | inf |
 | `ftom~` `powtodb~` `rmstodb~` | unit conversion (log2) | subset | inf | inf |
 | `dac~` | audio output | subset | inf | inf |
@@ -351,6 +351,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `rpole~` `rzero~` `rzero_rev~` as Pd's: a creation arg is the coefficient while inlet 1 has no signal, `rpole~`'s block-end flush | PASS |
 | `cpole~` `czero~` `czero_rev~` as Pd's kernels: their operation order, the creation args, `cpole~`'s block-end flush | PASS |
 | An `r~` / `catch~` that Pd's DSP order runs before its `s~` / `throw~` reads the previous block | PASS |
+| An `r~` / `catch~` with no connected `s~` / `throw~` of its name reads zero, an `unsent-receive` warning at the box (hvcc mode: refused) | PASS |
 | An init `hsl` `vsl` `tgl` `nbx` `hradio` `vradio` starts at its saved value, sends its current value at load (cross-canvas order: open) | PASS |
 | `biquad~` as Pd's `sigbiquad_list`: a missing creation-arg coefficient is 0 (hvcc mode keeps ff1's default 1) | PASS |
 | `mtof` as Pd's: 0 at <= -1500, clamped to 1499, `exp` in double, static and run-time | PASS |
