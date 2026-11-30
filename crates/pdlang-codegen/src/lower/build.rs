@@ -2313,6 +2313,33 @@ fn bgm_osc_steps<'ctx>(
             pd_slot[i] && patch.node(*ni).map(|n| n.name == "osc~").unwrap_or(false)
         })
         .collect();
+    // A pd slot in a reblocked canvas with an overlap `O` steps at the canvas's rate, `O` times the patch's
+    // (`unit::region::rate_factor`): its step and the 1-word bound below take `sr * O`, as Pd's `osc_dsp` /
+    // `phasor_dsp` read the canvas's `s_sr` (`src/d_osc.c` 116, 254).
+    let rate: Vec<usize> = oscs_order
+        .iter()
+        .enumerate()
+        .map(|(i, (ni, _))| {
+            if pd_slot[i] {
+                super::unit::region::rate_factor(patch, *ni)
+            } else {
+                1
+            }
+        })
+        .collect();
+    let slot_sr = |i: usize| {
+        if rate[i] > 1 {
+            builder
+                .build_float_mul(
+                    sr,
+                    sr.get_type().const_float(rate[i] as f64),
+                    "osc_canvas_sr",
+                )
+                .unwrap()
+        } else {
+            sr
+        }
+    };
     // Cycle 113 (pdlang-mode deviation `osc-1word`, E1 option B); cycle 135 (operator decision K6,
     // E5 answer (a)): in pdlang mode a pd osc~ slot runs the 1-word kernel only when nothing is
     // connected to its frequency inlet and its constant step has no bits below 2^-32 cycles at any
@@ -2331,7 +2358,7 @@ fn bgm_osc_steps<'ctx>(
                     .edges
                     .iter()
                     .any(|e| e.dst_node == *ni && e.dst_inlet == 0)
-                && pd_osc_1word_exact(*freq, max_sr)
+                && pd_osc_1word_exact(*freq, max_sr.saturating_mul(rate[i] as u32))
         })
         .collect();
     if pd_osc1.iter().any(|b| *b) {
@@ -2352,14 +2379,20 @@ fn bgm_osc_steps<'ctx>(
             if pd_osc1[i] {
                 // Cycle 135 (K6): the 1-word slot's step (no low bits).
                 steplos[i] = Some(i32t.const_zero());
-                freq_to_inc_pd_osc1(&builder, f32t, i32t, sr, f32t.const_float(*freq))
+                freq_to_inc_pd_osc1(&builder, f32t, i32t, slot_sr(i), f32t.const_float(*freq))
             } else if pd_osc[i] {
-                let (inc, lo) =
-                    freq_to_inc_pd_osc(&module, &builder, f32t, i32t, sr, f32t.const_float(*freq));
+                let (inc, lo) = freq_to_inc_pd_osc(
+                    &module,
+                    &builder,
+                    f32t,
+                    i32t,
+                    slot_sr(i),
+                    f32t.const_float(*freq),
+                );
                 steplos[i] = Some(lo);
                 inc
             } else if pd_slot[i] {
-                freq_to_inc_pd(&module, &builder, f32t, i32t, sr, f32t.const_float(*freq))
+                freq_to_inc_pd(&module, &builder, f32t, i32t, slot_sr(i), f32t.const_float(*freq))
             } else {
                 freq_to_inc(&builder, f64t, i32t, sr, two32, *freq)
             }
