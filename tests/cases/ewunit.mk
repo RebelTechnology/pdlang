@@ -1,5 +1,5 @@
 # An early `tabwrite~` (one Pd runs before every reader of its table) whose recorded signal reads a block unit, in
-# libpd and pdlang mode vs libpd (docs/DESIGN-block-unit.md BT5b14): euclidean_patterns1's `[pd bufferfx1s]` seam.
+# libpd and pdlang mode vs libpd (docs/DESIGN-block-unit.md BT5b21): euclidean_patterns1's `[pd bufferfx1s]` seam.
 # `osc~ 440` into a `block~ N O` region (`rfft~ -> rifft~ -> *~ 1/(N O)`), whose output goes into `[pd looper]`: the
 # reader's `phasor~ -> *~ 4000` chain is created first, then the `inlet~`, then the writer and its reader, so Pd runs
 # the region, then the writer, then the reader. The cut tick records the writer in the segment after the region.
