@@ -464,8 +464,8 @@ refused; it is measured for twenty-one, which are lifted:
   codegen is the one a dispatch's `sig~` / `osc~` value or `print` already has. A `,` box whose parts reach a signal object counts
   only when each reaches a scalar input (a `sig~`, an `osc~` / `phasor~` frequency: the last part of an instant is the value the
   signal reads, Pd's `sig_tilde_float`); one into any other signal object (a `line~`'s jump and ramp) keeps `SEQ_REFUSAL`. Still
-  refused at a dispatch in the pd modes, each with its text: a control send / `s` ("a control send reached from a scheduled del
-  bang ..."), a control `expr` (`EXPR_STATIC_ONLY`), an embedded `soundfiler read`, a message into a line from a grain tick
+  refused at a dispatch in the pd modes, each with its text (a control send is routed there: section 95): a control `expr`
+  (`EXPR_STATIC_ONLY`), an embedded `soundfiler read`, a message into a line from a grain tick
   (`LINE_DEL_REFUSAL`), and a value class outside the lifted classes whose output reaches a signal object (`random`, `value`,
   `until`, ...: "value computation is not modelled ..."), and the patch reports the first build's text. hvcc mode keeps every del refusal
   (`VALUE_DEL_REFUSAL`, `LIST_DEL_REFUSAL`, `SEQ_REFUSAL`, the binop / unop / number-object texts). A patch an earlier route builds
@@ -4957,5 +4957,33 @@ loadbang schedule, at the loadbang instant and at the dispatches of the build th
    destination, each refusal, hvcc mode); the compliance suite's `tests/cases/dollsym.mk` (`pdollsym_*`: the resize,
    arguments into `print`, a destination into `[r 7-x]`, two abstraction instances each resizing its `$0` table, one
    from a `del` bang), `exact` + `trace` vs libpd in both pd modes.
+
+## 95. A control send at a scheduled dispatch, libpd / pdlang mode (G6, DEL5)
+
+In libpd and pdlang mode the build that models the lifted classes (`Sim::line_static`, section 2's dispatch rule) routes
+a control send that a scheduled dispatch reaches (a `del` bang, a modelled control `line`'s grain tick) as the loadbang
+instant routes it. hvcc mode keeps the refusal "a control send reached from a scheduled del bang is not supported (only
+the loadbang instant routes control buses)" (C3), and a patch an earlier route builds keeps it.
+
+1. **The rule.** Pd's `[s NAME]` calls what the name is bound to at once (`send_float` / `send_bang`,
+   `src/x_connective.c` at f009fd8d ~256-264); a message box's `;` part does the same from `binbuf_eval` (`target =
+   s->s_thing`, `src/m_binbuf.c` ~674). Several receives of one name are a bindlist, which calls them in list order
+   (`bindlist_float` and the other methods, `src/m_pd.c` ~80-110), and `pd_bind` puts each new receive first (~129-154):
+   the receive created last is called first. So the receives take the message at the dispatch's instant, in that order,
+   and what they reach is folded there (`Sim::folds_at`: a binop, a lifted value object, a `print`, a `sig~` value) with
+   the state each object carries from the loadbang instant and the earlier dispatches. `Sim::send`'s `s` / `send` arm
+   walks the same receive list (`Sim::bus`) at a dispatch as at the loadbang instant; the `;` parts are the sends
+   `lower_pd_sends` makes of them, so both forms take that arm. The dispatch's ops stay constants: no codegen changes.
+2. **Kept refusals.** A send to a table's name at a dispatch: `PD_TABLIST_RUNTIME_REFUSAL` (the static schedule writes a
+   table's contents at load only; Pd's `garray` methods at load: section 91). A message into a `block~` through a
+   receive keeps the edge refusal ("message edge from `r` ... into the signal-only object `block~`"). A receive the build
+   exposes to the host (`--host-receive-all`, or `--host-receive NAME`) is not modelled on the static schedule: the host
+   may send between two dispatches, so the patch takes the run-time queue first, as one with only a load-time sender
+   does (`ControlPlan::build_on_stack_lift`'s host-receiver entry, `host.rs` `plain_host_recvs_all`). A `,` message box into a control `line` keeps its refusal
+   at the loadbang instant, with or without a send after the line.
+3. **Tests.** `control/simdelsend_tests.rs` (a send and a `;` part from a `del` bang, a counter two dels send, three
+   receives in Pd's order, a `line`'s ticks into a send, a receive sent at load and at a dispatch, and the kept
+   refusals); the compliance suite's `tests/cases/delsend.mk` (`pdelsend_*`: the same shapes), `exact` + `trace` vs libpd
+   in both pd modes.
 
 
