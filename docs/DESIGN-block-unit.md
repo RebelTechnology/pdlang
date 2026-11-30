@@ -1662,6 +1662,36 @@ whose recorded signal is the output of the `block~ 4096 4` region of `[pd pvoclo
   tick 1 (ch0, frame 95, 1.9e-9 of 0.018), long before the `block~ 4096 4` region's first output (its latency is
   4032 samples); what differs there is not known yet.
 
+*BT5b22 (morf2 renders: `abs~` in a region, a message-fed `expr~` inlet, an `adc~` beside a block unit).* Three lifts of
+libpd / pdlang mode; hvcc mode is unchanged.
+- **The region class list** (`region_signal_ok`, `unit/region.rs`) takes `abs~`: Pd's kernel is a per-sample `fabs` with no
+  state and no use of the rate or the block length (`abs_tilde_perform`, `src/d_math.c` 802-836), so the inner loop's
+  `eval_node` runs it as at the root, in a canvas of any overlap.
+- **A float into a signal inlet in a region: an `expr~`'s.** Pd makes each `$vN` inlet of an `expr~` a signal inlet
+  (`src/x_vexp_if.c` 391-399; the first is `CLASS_MAINSIGNALIN`): a float into one is its scalar (`iu_floatsignalvalue`,
+  `src/m_obj.c` 80, 131), copied into the inlet's vector at every run of its canvas when no signal is connected
+  (`dsp_add_scalarcopy`, `src/d_ugen.c` 900-912). A `$fN` inlet (N > 1) is a float inlet whose value the expression reads as an
+  `ET_FLT` scalar; where every `$fN` of the box is a direct operand of a binary operator whose other operand reads a `$v`,
+  Pd's `EVAL` (`src/x_vexp.c` 859-1020) computes `scalar OP element`, the value of the float broadcast to a vector. The
+  pd-mode rewrite `sigexpr::pd_sig_expr_inlets` (`sigexpr/inlets.rs`, in `front_end_passes` before the region and `expr~`
+  checks) reads each such `$fN` as `$vN` and puts a `sig~ 0` in front of each message-fed inlet, its message edges moved
+  into it and the `sig~` listed in `tabosc_scalar_sigs` (Pd's DSP-order model drops it). In a region, `check` carries a
+  float into such an inserted `sig~` as a value cell the region's run reads at its tick (as for the binop rewrite's
+  `sig~`, BT5b9), so a load-time float, a GUI init through the canvas's control inlets and a `metro`'s counter all apply
+  from the region's first run at or after the tick they precede. A user's own `sig~` fed by a message in a region keeps
+  its refusal; a `$f` in a scalar subtree, an `if` condition, a function argument or a unary operand, a `$i`, a `$f1`, a
+  signal into a `$f` inlet and an inlet fed by both signals and messages keep the box's refusal (outside a region the
+  `$f` text, in one the region's message text).
+- **An `adc~` in a patch whose tick a block unit cuts.** `build_plan` no longer refuses it: the tick loop passes the
+  input channels to the first segment only (`TickEnv::inp`), which reads the tick's sample at `block_base + i`; a later
+  segment reads the `adc~` value from its tap (`is_seeded_leaf`).
+
+Unit tests `unit/regionexpr_tests.rs` (each fails on the base: the `block~` / `$f` / `adc~` refusals) and
+`sigexpr/inlets_tests.rs`. Suite rows `tests/cases/morf.mk` (`pmorf_a` .. `pmorf_h`, hand-written shapes): every row exact
+and line-exact in both pd modes except `pmorf_e_fftsel-pdlang` (two `rfft~`, `abs~`, the `expr~` mask, `rifft~` at `block~
+1024 4`: `fft-float`, 129.37 dB, bar 120). The FFT corpus patch morf2 compiles on both routes and renders (`harness/plibpd.py`,
+`adc~` fed on both sides) at 397.9 dB vs libpd in libpd mode and 137.3 dB in pdlang mode, its trace line-exact.
+
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
 `tests/cases/blockunit.mk` rows rerun at host blocks of 37, 32 and 480 frames; a host message mid-tick in both pd modes. Codegen step.
