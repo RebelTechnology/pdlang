@@ -25,20 +25,36 @@ export PATH := $(TESTS)/checks:$(PATH)
 VPATH := $(patsubst %/,%,$(sort $(dir $(wildcard $(TESTS)/patches/*/*.pd))))
 
 CASES := $(sort $(wildcard $(TESTS)/cases/*.mk))
-ROWS := $(shell python3 $(TESTS)/tools/cases.py --rows $(CASES))
+ALL_ROWS := $(shell python3 $(TESTS)/tools/cases.py --rows $(CASES))
 GOLDENS := $(shell python3 $(TESTS)/tools/cases.py --goldens $(CASES))
+# ROWS=<patterns> (the make command line; tests/Makefile passes it on): `check` and `golden` run only the rows whose
+# name matches one of the space-separated shell patterns (`*`, `?`, `[...]`; `%` reads as `*`: tools/cases.py
+# matching), and their goldens; a ROWS that matches no row is an error. Without ROWS, every row. The rules below are
+# defined for every row (ALL_ROWS), so `try` takes any row whatever ROWS is.
+ifneq ($(ROWS),)
+SEL_ROWS := $(shell python3 $(TESTS)/tools/cases.py --rows --match '$(ROWS)' $(CASES))
+SEL_GOLDENS := $(shell python3 $(TESTS)/tools/cases.py --goldens --match '$(ROWS)' $(CASES))
+ifneq ($(filter check golden,$(MAKECMDGOALS)),)
+ifeq ($(SEL_ROWS),)
+$(error ROWS='$(ROWS)' matches no row of cases/*.mk)
+endif
+endif
+else
+SEL_ROWS := $(ALL_ROWS)
+SEL_GOLDENS := $(GOLDENS)
+endif
 # The patches the rows name, and $(call family_patches,<family>): those whose file is in patches/<family>/.
-ROW_PATCHES := $(sort $(foreach m,libpd pdlang hvcc,$(patsubst %-$(m),%,$(filter %-$(m),$(ROWS)))))
+ROW_PATCHES := $(sort $(foreach m,libpd pdlang hvcc,$(patsubst %-$(m),%,$(filter %-$(m),$(ALL_ROWS)))))
 family_patches = $(filter $(ROW_PATCHES),$(basename $(notdir $(wildcard $(TESTS)/patches/$(1)/*.pd))))
 
-.PHONY: check golden golden-check validate $(ROWS)
-.SILENT: $(ROWS)
+.PHONY: check golden golden-check validate $(ALL_ROWS)
+.SILENT: $(ALL_ROWS)
 .DELETE_ON_ERROR:
 
-check: $(ROWS)
-	@python3 $(TESTS)/tools/report.py results $(CASES)
+check: $(SEL_ROWS)
+	@python3 $(TESTS)/tools/report.py results $(if $(ROWS),--match '$(ROWS)') $(CASES)
 
-golden: $(GOLDENS)
+golden: $(SEL_GOLDENS)
 
 golden-check: $(GOLDENS:.out=.verify)
 	@echo "golden-check: $(words $(GOLDENS)) goldens rendered twice, identical"
@@ -55,7 +71,7 @@ REF ?= golden/libpd/$(PATCH).out
 try: $(ROW).out $(REF)
 	@RESULTS=- $(firstword $(CHECK)) $(ROW) $^ $(wordlist 2,99,$(CHECK))
 
-$(ROWS): | results
+$(ALL_ROWS): | results
 results:
 	@mkdir -p $@
 
@@ -207,5 +223,5 @@ golden/hvcc/%.verify: golden/hvcc/%.out %.pd
 
 # Each row's own output is a prerequisite besides the golden its rule names. make's $^ lists the golden first
 # (the prerequisites of the rule with the recipe come first); the checks put <row>.out first (checks/_dsp.py args).
-$(foreach r,$(ROWS),$(eval $(r): $(r).out))
+$(foreach r,$(ALL_ROWS),$(eval $(r): $(r).out))
 include $(CASES)

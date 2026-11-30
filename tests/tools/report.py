@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""report.py <results dir> <cases/*.mk ...>: one line per FAIL with its margin, then totals. Exit 1 on a FAIL or a
-missing result. Only the checks the row files list now are read, so results of removed checks are ignored."""
+"""report.py <results dir> [--match PATTERNS] <cases/*.mk ...>: one line per FAIL with its margin, then totals. Exit 1
+on a FAIL or a missing result. Only the checks the row files list now are read, so results of removed checks are
+ignored. With --match (make check ROWS=...) only the rows matching PATTERNS (cases.matching) are reported."""
 import os
 import sys
 
@@ -9,7 +10,13 @@ import cases
 AUDIO_BELOW_EXACT = {"snr", "xcorr", "spectral", "level"}
 
 res = sys.argv[1]
-rows, errors = cases.read(sys.argv[2:])
+args = sys.argv[2:]
+match = None
+if args[:1] == ["--match"]:
+    match, args = args[1], args[2:]
+rows, errors = cases.read(args)
+if match is not None:
+    rows = cases.matching(rows, match)
 npass, fails, missing = 0, [], []
 for row, _, checks in sorted(rows):
     for check, args, _ in checks:
