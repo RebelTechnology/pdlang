@@ -133,13 +133,17 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   wasmtime): `make golden-wasm-check` builds hvcc's C with `em++ -O2 -sSTANDALONE_WASM` (`oracle/hvcc_render.sh` with
   `HVCC_TARGET=wasm32`; `oracle/hvcc_wasm_stdio.h` gives its renderer the standard streams for files, which
   STANDALONE_WASM's libc cannot open), runs it under wasmtime and fails on any golden it does not reproduce, the audio
-  byte for byte and the trace as `trace` compares it (a NaN atom equals any NaN atom, C1): all 45 `cases/tabsighv.mk`
-  goldens and all 60 of `cases/ctlexpr.mk` are reproduced, 56 byte for byte and 4 (`ctlexpr-test-cos-acos-cosh-acosh`,
-  `-log10`, `-sin-asin-sinh-asinh`, `-tan-atan-tanh-atanh`) with a NaN printed with the other sign by hvcc's emcc
-  build. pdlang's wasm32 objects of these rows
+  as `exact` compares it and the trace as `trace` does (a NaN sample equals any NaN sample, a NaN atom any NaN atom,
+  C1): all 159 hvcc goldens (45 of `cases/tabsighv.mk`, 60 of `cases/ctlexpr.mk`, 54 of `cases/sigexpr.mk`) are
+  reproduced, 151 byte for byte and 8 (`ctlexpr-` and `sigexpr-test-cos-acos-cosh-acosh`, `-log10`,
+  `-sin-asin-sinh-asinh`, `-tan-atan-tanh-atanh`) with NaNs of the other sign from hvcc's emcc build, printed (control
+  `expr`) or as samples (`expr~`). pdlang's wasm32 objects of the `tabsighv.mk` and `ctlexpr.mk` rows
   import no libm function but `fmaf`, `fminf` and `fmaxf`, which are exact, so wasi-libc and glibc cannot part
-  them; each wasm32 render equals its native one byte for byte. A row whose emcc build differs from its native golden
-  would need a wasm golden of its own.
+  them; each wasm32 render equals its native one byte for byte. Those of the `sigexpr.mk` `-hvcc` rows call wasi-libc's
+  float libm (`sinf`, `powf`, `erff`, ...), as hvcc's emcc build calls emscripten's: on these rows' inputs every result
+  equals glibc's, so 50 of the 54 wasm32 renders equal their native ones byte for byte and the other 4 (the same 4
+  patches) differ only in NaN samples' signs. A row whose emcc build differs from its native golden beyond C1's NaN
+  rule would need a wasm golden of its own.
 
 `ci/run.sh tests` (`bash ci/gate.sh tests`), a leg of the full gate, runs `validate check` with the gate's pdlang,
 building in `$SCRATCH_DIR`.
