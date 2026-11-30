@@ -83,3 +83,9 @@ pov_phasorsig_512_4-libpd pov_phasorsig_512_4-pdlang: golden/libpd/pov_phasorsig
 
 pov_phasorsig_1024_2-libpd pov_phasorsig_1024_2-pdlang: golden/libpd/pov_phasorsig_1024_2.out
 	exact $@ $^
+
+# `samplerate~` in a canvas with an overlap reports the patch's rate: Pd's `canvas_getsr` scales it by the canvas's
+# resampling only, not by its overlap (`src/d_ugen.c` 222-240).
+pov_sr_256_4-libpd pov_sr_256_4-pdlang: golden/libpd/pov_sr_256_4.out
+	exact $@ $^
+	trace $@ $^

@@ -2392,7 +2392,14 @@ fn bgm_osc_steps<'ctx>(
                 steplos[i] = Some(lo);
                 inc
             } else if pd_slot[i] {
-                freq_to_inc_pd(&module, &builder, f32t, i32t, slot_sr(i), f32t.const_float(*freq))
+                freq_to_inc_pd(
+                    &module,
+                    &builder,
+                    f32t,
+                    i32t,
+                    slot_sr(i),
+                    f32t.const_float(*freq),
+                )
             } else {
                 freq_to_inc(&builder, f64t, i32t, sr, two32, *freq)
             }

@@ -83,18 +83,16 @@ fn cos_alone_lowers_in_a_reblocked_canvas_of_any_overlap() {
 }
 
 #[test]
-fn a_live_osc_beside_cos_stays_refused_at_an_overlap_above_1() {
+fn a_live_osc_beside_cos_lowers_at_an_overlap_above_1() {
+    // The `osc~` steps at the canvas's rate (`region_tests.rs`
+    // `an_oscillator_in_an_overlapped_region_steps_at_the_canvas_rate`).
     let text = reblocked(
         "256 4",
         "#X obj 10 40 cos~;\n#X obj 10 70 osc~ 100;\n#X obj 10 100 *~;\n",
         "#X connect 0 0 3 0;\n#X connect 3 0 5 0;\n#X connect 4 0 5 1;\n#X connect 5 0 1 0;\n",
     );
     for mode in MODES {
-        let e = lower(&text, mode).expect_err("refused");
-        assert!(
-            e.contains("`osc~`") && e.contains("with an overlap above 1"),
-            "{mode:?}: {e}"
-        );
+        lower(&text, mode).unwrap_or_else(|e| panic!("{mode:?}: {e}"));
     }
 }
 
