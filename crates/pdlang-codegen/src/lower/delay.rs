@@ -2661,6 +2661,8 @@ mod sendfb_tests;
 // A signal fan-in beside a table reader or an `adc~`, summed in Pd's order (pd modes).
 #[cfg(test)]
 mod fanin_tabsrc_tests;
+#[cfg(test)]
+mod fanin_walk_tests;
 
 mod unit_pairs;
 pub(in crate::lower) use unit_pairs::{refuse_split_delay_pairs, same_tick_tables};
