@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""refused <row> <out> <text>: pdlang refused the patch with a diagnostic containing <text>."""
+"""refused <row> <out> <text>: pdlang refused the patch with a diagnostic containing <text>. Each whitespace run of
+the log and of <text> (a line break included) reads as one space: the driver wraps a long diagnostic, and a long
+patch path moves where the line breaks."""
 import _dsp
 name, row, (out,), (text,) = _dsp.args(1, 1)
 log = open(out[:-len(".out")] + ".log").read()
 rc = int(log.rsplit("pdlang-rc ", 1)[1])
 if rc == 0:
     _dsp.result(name, row, False, "compiled (rc 0)")
-if text not in log:
+if " ".join(text.split()) not in " ".join(log.split()):
     first = log.strip().splitlines()[0] if log.strip() else ""
     _dsp.result(name, row, False, f"rc {rc}, diagnostic lacks {text!r}: {first!r}")
 _dsp.result(name, row, True, f"rc {rc}, diagnostic has {text!r}")

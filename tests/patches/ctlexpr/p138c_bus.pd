@@ -1,0 +1,11 @@
+#N canvas 0 50 600 400 12;
+#X obj 30 20 loadbang;
+#X msg 30 50 3;
+#X obj 30 80 s qx138;
+#X obj 200 20 r qx138;
+#X obj 200 60 expr $f1 * $f1 - 1;
+#X obj 200 100 print bus;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 3 0 4 0;
+#X connect 4 0 5 0;

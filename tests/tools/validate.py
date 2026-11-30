@@ -5,7 +5,8 @@ Fails (exit 1) when
 - a line of a row file is not a row or a check line, or a row has no check;
 - a target is not <patch>-<mode> with mode libpd, pdlang or hvcc, or appears in two rules;
 - a check line names a script that is not in tests/checks/;
-- a check below exact (anything but `exact` and `trace`) has no line in deviations.tsv;
+- a check below exact (anything but `exact`, `trace` and the negative `trace-differs`) has no line in
+  deviations.tsv;
 - a line of deviations.tsv matches no check line (stale), or is malformed;
 - a line of tests/PROVENANCE is malformed, or its file is missing or has another sha256;
 - a file is directly in tests/patches/, or a folder there is neither a row family's (tests/cases/<family>.mk) nor
@@ -18,7 +19,9 @@ Fails (exit 1) when
 - a tests/patches/<family>/<patch>.ext-path marker has no patch beside it, or is not one line naming a folder of the
   repository by a path relative to its root;
 - a tests/patches/<family>/<patch>.sr marker has no patch beside it, or is not one line holding a positive integer;
-- a row names an hvcc golden (golden/hvcc/...) but is not a -hvcc row, or the golden is not its own patch's.
+- a row names an hvcc golden (golden/hvcc/...) but is not a -hvcc row, or the golden is not its own patch's;
+- a check argument names a golden (cases.arg_goldens) that is not the row's own patch's libpd or hvcc golden, or is
+  the row's prerequisite already.
 
 The rows the suite derives from the hvcc-golden rows (cases.derived_rows: `<patch>-hvcc-wasm32`, the row's checks,
 and `<patch>-hvcc-thumbv7em`, the check `link`) are counted in the summary line, and their check scripts must exist;
@@ -30,7 +33,9 @@ import sys
 
 import cases
 
-EXACT = {"exact", "trace"}
+# The checks that need no deviations.tsv line: the exact ones, and `trace-differs` (a negative row's check, which
+# holds that a row does not give another oracle's trace; no bar below exact).
+EXACT = {"exact", "trace", "trace-differs"}
 MODES = ("libpd", "pdlang", "hvcc")
 
 dev_tsv, checks_dir = sys.argv[1:3]
@@ -49,6 +54,11 @@ for row, pre, checks in rows:
     for g in pre[1:]:
         if g.startswith("golden/hvcc/") and (not row.endswith("-hvcc") or g != f"golden/hvcc/{row[:-5]}.out"):
             errors.append(f"{row}: an hvcc golden is golden/hvcc/<patch>.out of a -hvcc row's own patch, not {g}")
+    patch = row.rsplit("-", 1)[0]
+    for g in cases.arg_goldens(checks):
+        if g not in (f"golden/libpd/{patch}.out", f"golden/hvcc/{patch}.out") or g in pre[1:]:
+            errors.append(f"{row}: a check's golden is the other oracle's golden of the row's own patch "
+                          f"(golden/libpd/ or golden/hvcc/{patch}.out, not the row's prerequisite), not {g}")
     if not checks:
         errors.append(f"{row}: no check")
     for check, args, n in checks:
