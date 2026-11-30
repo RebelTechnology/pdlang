@@ -7,6 +7,10 @@ use super::{
     SendRecvPlan,
 };
 
+#[cfg(test)]
+#[path = "sendrecv_tests.rs"]
+mod sendrecv_tests;
+
 impl SendRecvPlan {
     pub(super) fn build(patch: &Patch) -> Result<SendRecvPlan, String> {
         use std::collections::{HashMap, HashSet};
@@ -331,8 +335,11 @@ impl SendRecvPlan {
     /// (`pd_writer_first`, delay.rs): when the sort reaches it before the writer, it reads the writer's PREVIOUS
     /// 64-sample block (zero in the first one, `ReadKind::Block`), otherwise the current block. A shape the sort model
     /// cannot decide becomes that read's own error, never a guessed order. Cycle 132: a name with 2+ `s~` or 2+
-    /// `catch~` binds the first-created one, as Pd does (`ReadKind::Zero` for the reads that get nothing). Every other
-    /// read (no connected send) keeps the plan built above, and hvcc mode is untouched.
+    /// `catch~` binds the first-created one, as Pd does (`ReadKind::Zero` for the reads that get nothing). A read with
+    /// no connected writer of its name reads zero, as in Pd (`sigreceive_perform` with no sender, or an `s~` /
+    /// `throw~` whose input is zero; `catch~`'s buffer with nothing added), with an `unsent-receive` warning
+    /// (`unmatched_warning`); every other read keeps the plan built above, and hvcc mode is untouched (there such a
+    /// read stays refused: hvcc drops the box and its connections).
     fn pd_reads(patch: &Patch, plan: &mut SendRecvPlan, objs: &[(usize, bool, String)]) {
         if !patch.compat.follows_pd() {
             return;
@@ -411,7 +418,12 @@ impl SendRecvPlan {
                     .map(|(ni, _, _)| *ni)
                     .collect(),
             };
-            if sends.is_empty() || (!is_catch && sends.len() != 1) {
+            if sends.is_empty() {
+                plan.reads.insert(*ri, ReadKind::Zero);
+                pdlang_control::control::warn::emit(unmatched_warning(objs, *ri, &cls, nm, disp));
+                continue;
+            }
+            if !is_catch && sends.len() != 1 {
                 continue;
             }
             // Per writer: does Pd's sort run it before this read?
@@ -816,4 +828,44 @@ impl SendRecvPlan {
         }
         Ok(())
     }
+}
+
+/// The `unsent-receive` warning of a pd-mode signal read `ri` (class `cls`, namespaced name `nm`, shown as `disp`) that
+/// no connected writer feeds, so it reads zero. With no writer of the name at all Pd says so: `receive~` posts
+/// "receive~ NAME: no matching send" (`sigreceive_set`, d_global.c), `catch~` posts nothing; with writers of the name
+/// whose inputs are all unconnected, each writes its zero input.
+fn unmatched_warning(
+    objs: &[(usize, bool, String)],
+    ri: usize,
+    cls: &str,
+    nm: &str,
+    disp: &str,
+) -> pdlang_control::control::warn::Warning {
+    let is_catch = cls == "catch~";
+    let writer = if is_catch { "throw~" } else { "s~" };
+    let any_writer = objs.iter().any(|(_, s, n)| *s && n == nm);
+    let text = match (any_writer, is_catch) {
+        (false, false) => format!(
+            "`{}` (node {}): no s~ is named `{}`: it reads zero, as in Pd (which posts \"receive~ {}: no matching \
+             send\")",
+            cls, ri, disp, disp
+        ),
+        (false, true) => format!(
+            "`catch~` (node {}): no throw~ is named `{}`: it outputs zero, as in Pd",
+            ri, disp
+        ),
+        (true, _) => format!(
+            "`{}` (node {}): no {} named `{}` has a connected input: it {} zero, as in Pd",
+            cls,
+            ri,
+            writer,
+            disp,
+            if is_catch { "outputs" } else { "reads" }
+        ),
+    };
+    pdlang_control::control::warn::Warning::new(
+        pdlang_control::control::warn::UNSENT_RECEIVE,
+        Some(ri),
+        text,
+    )
 }
