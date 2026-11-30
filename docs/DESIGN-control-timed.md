@@ -187,8 +187,9 @@ Each is a model `ModelError` today and should get a NEW pdlang diagnostic (B26):
 - A self-rearming delay keeps a NEW diagnostic ("a periodic `metro` / control `line` needs the run-time queue").
 - Targets: test_delay, test_timer, test_pipe (test_loadbang additionally needs abstraction search + `declare -path` in
   `pdparse.rs`; it is loadbang-only and could ride w1's parser work).
-- **Gate:** these rows in `control_vectors.PDLANG_SUPPORTED` (7 columns + ARM). Probes t1 / t3 in `ctlvec-pdlang`, with
-  their committed goldens. A pdlang-side negative (n1). `--compare-bin` 0 differing on the three corpora. This model's
+- **Gate:** these rows in `control_vectors.PDLANG_SUPPORTED` (7 columns + ARM). Probes t1 / t3 in the control-vector leg, with
+  their committed goldens (today the `-hvcc` rows `ctlprobe-t1_del_same_sample_fifo` and
+  `ctlprobe-t3_pipe_pending_flush_slots` of `tests/cases/ctlprobe.mk`, vs hvcc's own C). A pdlang-side negative (n1). `--compare-bin` 0 differing on the three corpora. This model's
   `ci/run.sh model` leg stays green as the spec.
 
 **Step 2 (cycle 46).** The ctx queue of §2/§3 (capacity 8·D + 1, FIFO-on-ties insertion, per-sample head dispatch in

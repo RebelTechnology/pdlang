@@ -1,0 +1,11 @@
+#N canvas 0 0 500 300 10;
+#X obj 300 10 jab21 7;
+#X obj 10 10 jab21 4;
+#X obj 120 10 loadbang;
+#X msg 120 40 1;
+#X obj 120 70 print root;
+#N canvas 0 0 300 200 sub 0;
+#X obj 10 10 jab21 9;
+#X restore 200 120 pd sub;
+#X connect 2 0 3 0;
+#X connect 3 0 4 0;

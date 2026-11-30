@@ -13,7 +13,7 @@
 #                     # harness/baselines/pdref-pd.json and pdref-held-<mode>.json), the driven OWL library
 #                     # leg (harness/plibpd.py vs harness/baselines/plibpd-<mode>.json) and the
 #                     # FascinationMachine vs libpd leg (harness/fmpd.py vs harness/baselines/fmpd-<mode>.json);
-#                     # then the legs ctlvec-pdlang, cyclone,
+#                     # then the legs cyclone,
 #                     # tests, extsig, extlib, midivec, paramvec, fm-gate,
 #                     # plib-gate, forms-gate, vanilla-inv and hvcc-scope, in that order
 #   ci/run.sh sweep-err [sweep.py args]
@@ -85,14 +85,12 @@
 #                     # (6 timed tests/pd/control vectors + 8 probes line-exact vs golden + hvcc native + emcc,
 #                     # a negative row rejected, 6 mutants discriminated): FAIL on any non-zero differing count
 #                     # or a missing MODEL EXACT. ~100 s, so NOT in `full`.
-#   ci/run.sh ctlvec-pdlang [control_vectors.py args]
-#                     # GATED, also a leg of `full`: the pdlang print traces of the print probes LINE-EXACT
-#                     # vs golden AND hvcc HV_SIMD_NONE (native gcc; wasm wasi-sdk/wasmtime vs emcc hvcc); ARM
-#                     # link; reversed-golden negative rows must be rejected (hvcc's test_control.py vectors:
-#                     # the `tests` leg's tests/cases/ctlvec.mk).
 #   ci/run.sh cyclone [control_vectors.py args]
-#                     # GATED, a leg of `full`: hvcc's test_signal_cyclone vectors + probes, with ctlvec-pdlang's
-#                     # contract
+#                     # GATED, a leg of `full`: hvcc's test_signal_cyclone vectors + probes, pdlang's print
+#                     # traces LINE-EXACT vs golden AND hvcc HV_SIMD_NONE (native gcc; wasm wasi-sdk/wasmtime vs
+#                     # emcc hvcc); ARM link; reversed-golden negative rows must be rejected (hvcc's
+#                     # test_control.py vectors and pdlang's own hvcc-mode control probes: the `tests` leg's
+#                     # tests/cases/ctlvec.mk, ctlprobe.mk and ctlabs.mk)
 #   ci/run.sh tests   # GATED, also a leg of `full`: the compliance test suite, make -C tests validate check
 #                     # (tests/README.md; expr~, fexpr~, control expr, Pd's table signal objects and the built-in
 #                     # C externals in libpd / pdlang mode are its tests/cases/sigexpr.mk, fexpr.mk, ctlexpr.mk,
@@ -497,7 +495,6 @@ full () {
     plibpd_gate_run "$BIN" "$mode"  # the driven OWL library patches vs libpd
     fmpd_gate_run "$BIN" "$mode"    # FascinationMachine I-V vs libpd
   done
-  ctlvec_pdlang_run "$BIN"
   cyclone_run "$BIN"
   tests_run "$BIN"  # the compliance test suite (tests/): make -C tests validate check
   extsig_run "$BIN"  # the embedded C externals (lrshift~, bob~, choice) through the shim vs the shim-hosted C on the same input, >= 120 dB (inf)
@@ -957,216 +954,6 @@ model () {
   say "model tier: PASS (delay + control models sample-exact vs native and emcc hvcc; timed control model line-exact)"
 }
 
-# ctlvec-pdlang: the pdlang leg of the control-vector oracle, GATED, a leg of `full`. The probes below
-# (each with a golden beside it) + NEGATIVE probes (--probe-fail) whose golden is deliberately wrong;
-# hvcc's tests/test_control.py vectors themselves are the compliance suite's tests/cases/ctlvec.mk rows
-# (the `tests` leg), so the leg runs no upstream row (the control suite's default list is empty). Per row:
-# pdlang's print trace (ctx ABI + harness/pdlang_print_shim.c) LINE-EXACT vs the golden AND vs hvcc
-# HV_SIMD_NONE stdout, native (gcc) and wasm (wasi-sdk + wasmtime, hvcc side built with emcc);
-# thumbv7em hard-float link. FAILS on any mismatch, and if a negative row is not rejected.
-# --probe-sr SR:FILE, --probe-hvcc ITERS:FILE and --probe-it ITERS:FILE: see harness/control_vectors.py.
-# The probe dirs below are gate inputs: *_JUDGE* hold the jN review probes, *_RETIRED* former
-# corpus-errors rows that now compile.
-CTLVEC_PROBES="$HARNESS/testdata/print-cycle39/probes"
-CTLVEC_PROBES40="$HARNESS/testdata/ctlbinop-cycle40/probes"   # fan-out + binop probes
-CTLVEC_JUDGE39="$HARNESS/testdata/judge-probes-cycle39/probes"  # j1 / j2
-CTLVEC_PROBES41="$HARNESS/testdata/ctlmsg-cycle41/probes"      # ',' / ';' / s-r bus / sub-patch probes
-CTLVEC_JUDGE40="$HARNESS/testdata/judge-probes-cycle40/probes"  # j5 / j6
-CTLVEC_PROBES42="$HARNESS/testdata/ctlmath-cycle42/probes"     # binop / unop / bang / number probes
-CTLVEC_JUDGE41="$HARNESS/testdata/judge-probes-cycle41/probes"  # j7 / j8
-CTLVEC_PROBES43="$HARNESS/testdata/ctlvalue-cycle43/probes"    # value / routing / conversion probes
-CTLVEC_JUDGE42="$HARNESS/testdata/judge-probes-cycle42/probes"  # j9
-CTLVEC_JUDGE43="$HARNESS/testdata/judge-probes-cycle43/probes"  # j10
-CTLVEC_PROBES44="$HARNESS/testdata/ctllist-cycle44/probes"     # list family / pack s / until probes
-CTLVEC_JUDGE44="$HARNESS/testdata/judge-probes-cycle44/probes"  # j11
-CTLVEC_PROBES45="$HARNESS/testdata/ctltimed-cycle45/probes"    # static timed class (del / pipe / timer)
-CTLVEC_RETIRED45="$HARNESS/testdata/ctltimed-cycle45/retired"  # former corpus-errors rows (now lowered)
-CTLVEC_JUDGE45="$HARNESS/testdata/judge-probes-cycle45/probes"  # j13 / j14
-CTLVEC_PROBES46="$HARNESS/testdata/ctlqueue-cycle46/probes"    # run-time control queue (metro / control line)
-CTLVEC_RETIRED46="$HARNESS/testdata/ctlqueue-cycle46/retired"  # former corpus-errors rows (now lowered)
-CTLVEC_JUDGE46="$HARNESS/testdata/judge-probes-cycle46/probes"  # j15 / j16
-CTLVEC_PROBES47="$HARNESS/testdata/ctlmisc-cycle47/probes"     # stripnote / random / makenote / tgl probes
-CTLVEC_JUDGE47="$HARNESS/testdata/judge-probes-cycle47/probes"  # j17b / j18
-CTLVEC_PROBES48="$HARNESS/testdata/ctlstrict-cycle48/probes"   # metro-fed pipe / timer, escaped-space labels
-CTLVEC_RETIRED48="$HARNESS/testdata/ctlstrict-cycle48/retired" # former corpus-errors rows (now lowered)
-CTLVEC_LABELS48="$HARNESS/testdata/ctlstrict-cycle48/labels"   # print labels vs hvcc (no golden)
-CTLVEC_JUDGE48="$HARNESS/testdata/judge-probes-cycle48/probes"  # j19
-CTLVEC_ABS48="$HARNESS/testdata/abstractions-cycle48/probes"    # user abstractions, $0 / $N
-CTLVEC_ABS49="$HARNESS/testdata/abstractions2-cycle49/probes"   # loadbang order, symbol, $ labels
-CTLVEC_JUDGE49="$HARNESS/testdata/judge-probes-cycle49/probes"  # j21 / j22
-CTLVEC_TAB50="$HARNESS/testdata/tables-cycle50/probes"          # control tables
-CTLVEC_JUDGE50="$HARNESS/testdata/judge-probes-cycle50/probes"  # j23 / j24
-CTLVEC_GUI51="$HARNESS/testdata/gui-cycle51/probes"             # GUI value objects
-CTLVEC_JUDGE51="$HARNESS/testdata/judge-probes-cycle51/probes"  # j25 / j26
-CTLVEC_HR52="$HARNESS/testdata/hostrecv-cycle52/probes"         # host-less receives, list store send
-CTLVEC_RETIRED52="$HARNESS/testdata/hostrecv-cycle52/retired"   # former corpus-errors rows (now lowered)
-CTLVEC_JUDGE52="$HARNESS/testdata/judge-probes-cycle52/probes"  # j27b / j28
-CTLVEC_SC53="$HARNESS/testdata/sigctl-cycle53/probes"           # signal -> control (snapshot~, inlet~, threshold~)
-CTLVEC_JUDGE53="$HARNESS/testdata/judge-probes-cycle53/probes"  # j29 / j30b / j31
-CTLVEC_FM71="$HARNESS/testdata/fm7-cycle71/probes"              # `symbol stop` into del / metro, sel of a symbol
-CTLVEC_JUDGE71="$HARNESS/testdata/judge-probes-cycle71/probes"  # j71a / j71b / jn71 (`symbol stop` order, metro-fed del)
-CTLVEC_FM72="$HARNESS/testdata/fm8-cycle72/probes"              # `t s` into print, a symbol into pack's left inlet
-CTLVEC_JUDGE72="$HARNESS/testdata/judge-probes-cycle72/probes"  # j72a / j72b / jn72 (timed `t s f b`, pack symbol then right inlet)
-CTLVEC_JUDGE73="$HARNESS/testdata/judge-probes-cycle73/probes"  # j73a / j73b / jn73 (queue tabread of a fractional / negative index, del into two root array graphs)
-CTLVEC_FM73="$HARNESS/testdata/fm9-cycle73/probes"              # root `#X array` graphs with a user abstraction, read-only tabread on the queue
-CTLVEC_FM74="$HARNESS/testdata/fm10-cycle74/probes"             # shared run-time queue dispatch bodies (one receiver from two places, a re-entered body, timed paths into one)
-CTLVEC_JUDGE74="$HARNESS/testdata/judge-probes-cycle74/probes"  # j74a / j74b / nj74 (a shared queue body called with different run-time floats; a branch on that parameter)
-CTLVEC_FM75="$HARNESS/testdata/fm11-cycle75/probes"             # the pending proof's Rules P / R (exclusive spigot pair, a run-time metro period, a pipe delay and a metro period from one value; s48_r11's shape)
-CTLVEC_JUDGE75="$HARNESS/testdata/judge-probes-cycle75/probes"  # j75b (Rule R with a `* 0.75` scale, two messages per tick, the period changed at run time)
-HVCC_CONTROL="$HVCC_ROOT/tests/pd/control"
-ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py args
-  local bin="$1" t0 rc; shift
-  t0=$(date +%s)
-  cd "$ROOT" || fail "no repo root"
-  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (probes only: 145 probes + 2 sample-rate rows + 25 negatives + 21 long-render rows; hvcc's test_control.py vectors are tests/cases/ctlvec.mk's rows)"
-  python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 \
-    --scratch "$SCRATCH_DIR/pdlang_ctlvec_pdlang" \
-    --probe "$CTLVEC_PROBES/p1_g_floats.pd" --probe "$CTLVEC_PROBES/p2_symbols_dollar.pd" \
-    --probe "$CTLVEC_PROBES/p3_order_width_dac.pd" --probe-fail "$CTLVEC_PROBES/n1_order_reversed.pd" \
-    --probe "$CTLVEC_PROBES40/f1_fanout_msgs.pd" --probe "$CTLVEC_PROBES40/f2_fanout_hot_cold.pd" \
-    --probe "$CTLVEC_PROBES40/f3_binop_semantics.pd" --probe "$CTLVEC_PROBES40/f4_fanout_div_abs.pd" \
-    --probe "$CTLVEC_JUDGE39/j1_g_lists_nested.pd" --probe "$CTLVEC_JUDGE39/j2_multi_label_tfab.pd" \
-    --probe-fail "$CTLVEC_PROBES40/n2_fanout_reversed.pd" \
-    --probe "$CTLVEC_PROBES41/c1_bus_recv_order.pd" --probe "$CTLVEC_PROBES41/c2_remote_after_fanout_dollar_cold.pd" \
-    --probe "$CTLVEC_PROBES41/c3_subpatch_depth_xsort.pd" --probe "$CTLVEC_PROBES41/c4_comma_dollar_parts_bus_sym.pd" \
-    --probe "$CTLVEC_PROBES41/c5_leading_semi_empty_remote.pd" \
-    --probe "$CTLVEC_JUDGE40/j5_fanout_nested_tfeedback.pd" --probe "$CTLVEC_JUDGE40/j6_list_cold_k_div_trunc.pd" \
-    --probe-fail "$CTLVEC_PROBES41/n3_recv_order_reversed.pd" \
-    --probe "$CTLVEC_PROBES42/g1_intcast_mod_shift_bits.pd" --probe "$CTLVEC_PROBES42/g2_pow_defaults_logic.pd" \
-    --probe "$CTLVEC_PROBES42/g3_unop_edges_lists.pd" --probe "$CTLVEC_PROBES42/g4_cmp_cold_hot_bang_number.pd" \
-    --probe "$CTLVEC_JUDGE41/j7_leading_semi_local_bus.pd" --probe "$CTLVEC_JUDGE41/j8_remote_parts_after_siblings.pd" \
-    --probe-fail "$CTLVEC_PROBES42/n4_mod_as_c_remainder.pd" \
-    --probe "$CTLVEC_PROBES43/v1_f_i_cold_hot_lists.pd" --probe "$CTLVEC_PROBES43/v2_change_moses_spigot_edges.pd" \
-    --probe "$CTLVEC_PROBES43/v3_sel_route_pack_unpack_mixed.pd" --probe "$CTLVEC_PROBES43/v4_swap_clip_conversions.pd" \
-    --probe "$CTLVEC_JUDGE42/j9_binop_unop_mix.pd" --probe "$CTLVEC_JUDGE43/j10_value_route_mix.pd" \
-    --probe-fail "$CTLVEC_PROBES43/n5_change_repeat_wrong.pd" \
-    --probe "$CTLVEC_PROBES44/l1_append_prepend_mixed_empty.pd" --probe "$CTLVEC_PROBES44/l2_split_at_below_above.pd" \
-    --probe "$CTLVEC_PROBES44/l3_trim_float_vs_symbol_length.pd" --probe "$CTLVEC_PROBES44/l5_store_ranges_literal_symbols.pd" \
-    --probe "$CTLVEC_PROBES44/l6_until_count_error_pack_symbols.pd" \
-    --probe "$CTLVEC_JUDGE44/j11_list_prepend_length_trim_store.pd" \
-    --probe-fail "$CTLVEC_PROBES44/n6_split_outlet_order_wrong.pd" \
-    --probe "$TIMED_PROBES/t1_del_same_sample_fifo.pd" --probe "$TIMED_PROBES/t3_pipe_pending_flush_slots.pd" \
-    --probe "$CTLVEC_PROBES45/c1_del_retrigger_rightinlet.pd" --probe "$CTLVEC_PROBES45/c2_pipe_clear_between.pd" \
-    --probe "$CTLVEC_PROBES45/c3_timer_two_dels_restart.pd" --probe "$CTLVEC_PROBES45/c4_value_objects_in_del_dispatch.pd" \
-    --probe "$CTLVEC_PROBES45/c5_horizon_edge.pd" --probe "$CTLVEC_PROBES45/c6_sr_dependent_order.pd" \
-    --probe-sr "44100:$CTLVEC_PROBES45/c6_sr_dependent_order.pd" \
-    --probe "$CTLVEC_PROBES45/c7_comma_msg_in_del_dispatch.pd" \
-    --probe-fail "$CTLVEC_PROBES45/n7_retrigger_order_wrong.pd" --probe-fail "$TIMED_PROBES/n1_del_fifo_reversed.pd" \
-    --probe "$CTLVEC_RETIRED45/ctl41_e03_send_from_del.pd" --probe "$CTLVEC_RETIRED45/ctl42_e01_unop_from_del.pd" \
-    --probe "$CTLVEC_RETIRED45/ctl42_e09_number_obj_from_del.pd" --probe "$CTLVEC_RETIRED45/herr39_e01_print_after_del.pd" \
-    --probe "$CTLVEC_RETIRED45/herr39_e05_print_retrigger_del.pd" --probe "$CTLVEC_RETIRED45/herr43_e01_value_from_del.pd" \
-    --probe "$CTLVEC_RETIRED45/herr44_e01_list_from_del.pd" \
-    --probe "$CTLVEC_JUDGE45/j13_del_float_left_pipe_list_timer.pd" \
-    --probe "$CTLVEC_JUDGE45/j14_pipe_flush_slot_order_timer.pd" \
-    --probe "$TIMED_PROBES/t2_metro_stopped_by_del_timer.pd" --probe "$CTLVEC_JUDGE44/j12_metro_stop_pipe_del_trunc.pd" \
-    --probe "$CTLVEC_PROBES46/q1_metro_period_inlet_change.pd" \
-    --probe-sr "44100:$CTLVEC_PROBES46/q1_metro_period_inlet_change.pd" \
-    --probe "$CTLVEC_PROBES46/q2_metro_stop_restart_by_dels.pd" --probe "$CTLVEC_PROBES46/q4_line_ramp_stopped_on_tick.pd" \
-    --probe-fail "$CTLVEC_PROBES46/n46_metro_stop_restart_wrong.pd" \
-    --probe "$CTLVEC_RETIRED46/ctl45_r01_metro_print.pd" --probe "$CTLVEC_RETIRED46/ctl45_r02_control_line.pd" \
-    --probe "$CTLVEC_RETIRED46/ctl45_r03_self_rearming_del.pd" --probe "$CTLVEC_RETIRED46/ctl45_r05_flush_reenters_pipe.pd" \
-    --probe-hvcc "1000:$HVCC_CONTROL/test-metro.pd" --probe-hvcc "200:$HVCC_CONTROL/test-line.pd" \
-    --probe-hvcc "1000:$TIMED_PROBES/t2_metro_stopped_by_del_timer.pd" \
-    --probe-hvcc "1000:$CTLVEC_PROBES46/q5_free_metros_counter_line.pd" \
-    --probe-hvcc "1000:$CTLVEC_JUDGE44/j12_metro_stop_pipe_del_trunc.pd" \
-    --probe "$CTLVEC_JUDGE46/j15_metro_float_start_stop0_period_tie.pd" \
-    --probe-hvcc "1000:$CTLVEC_JUDGE46/j15_metro_float_start_stop0_period_tie.pd" \
-    --probe-hvcc "1000:$CTLVEC_JUDGE46/j16_line_retarget_set_ramp_nogolden.pd" \
-    --probe "$CTLVEC_PROBES47/p47a_stripnote_offs_lists.pd" --probe "$CTLVEC_PROBES47/p47b_random_seeds.pd" \
-    --probe "$CTLVEC_PROBES47/p47c_makenote_overlap_durations.pd" --probe "$CTLVEC_PROBES47/p47d_tgl_bang_float_list.pd" \
-    --probe-fail "$CTLVEC_PROBES47/n47_makenote_offs_reversed.pd" \
-    --probe-hvcc "1000:$CTLVEC_PROBES47/p47c_makenote_overlap_durations.pd" \
-    --probe-hvcc "100:$HVCC_CONTROL/test-makenote.pd" \
-    --probe "$CTLVEC_JUDGE47/j17b_declare_f_ordinals.pd" \
-    --probe "$CTLVEC_JUDGE47/j18_makenote_vel0_dur_change_stripnote.pd" \
-    --probe-hvcc "1000:$CTLVEC_JUDGE47/j18_makenote_vel0_dur_change_stripnote.pd" \
-    --probe "$CTLVEC_PROBES48/p48a_metro_fed_pipe_shorter.pd" --probe "$CTLVEC_PROBES48/p48b_metro_fed_timer_pipe.pd" \
-    --probe "$CTLVEC_PROBES48/p48c_print_label_escaped_space.pd" --probe "$CTLVEC_PROBES48/p48d_metro_fed_pipe_ties.pd" \
-    --probe-fail "$CTLVEC_PROBES48/n48_metro_fed_pipe_wrong.pd" \
-    --probe "$CTLVEC_PROBES46/q3_metro_pipe_timer.pd" --probe "$CTLVEC_RETIRED48/q46_r02_metro_fed_pipe.pd" \
-    --probe-hvcc "1000:$CTLVEC_PROBES46/q3_metro_pipe_timer.pd" --probe-hvcc "1000:$CTLVEC_RETIRED48/q46_r02_metro_fed_pipe.pd" \
-    --probe-hvcc "1000:$CTLVEC_PROBES48/p48d_metro_fed_pipe_ties.pd" --probe-hvcc "1000:$CTLVEC_PROBES48/p48b_metro_fed_timer_pipe.pd" \
-    --probe-hvcc "1:$CTLVEC_LABELS48/l1_space.pd" --probe-hvcc "1:$CTLVEC_LABELS48/l2_two_spaces.pd" \
-    --probe-hvcc "1:$CTLVEC_LABELS48/l4_backslash.pd" --probe-hvcc "1:$CTLVEC_LABELS48/l8_lead_space.pd" \
-    --probe "$CTLVEC_JUDGE47/j17_declare_f_ordinals_escaped_space.pd" \
-    --probe "$CTLVEC_JUDGE48/j19_metro_two_pipes_escaped_label.pd" \
-    --probe-hvcc "1000:$CTLVEC_JUDGE48/j19_metro_two_pipes_escaped_label.pd" \
-    --probe "$CTLVEC_ABS48/p48a_two_instances_dollar0_local.pd" --probe "$CTLVEC_ABS48/p48b_nested_dollar2_symbol_missing.pd" \
-    --probe "$CTLVEC_ABS48/p48c_shadow_builtin_mtof.pd" --probe "$CTLVEC_ABS48/p48d_declare_order_dollar0_value.pd" \
-    --probe-fail "$CTLVEC_ABS48/n48_two_instances_reversed.pd" \
-    --probe "$CTLVEC_ABS49/q49a_loadbang_three_depths.pd" --probe "$CTLVEC_ABS49/q49b_symbol_dollar1_two_instances.pd" \
-    --probe "$CTLVEC_ABS49/q49c_dollar0_print_labels.pd" --probe "$CTLVEC_ABS49/e04c49_print_label_dollar0.pd" \
-    --probe-fail "$CTLVEC_ABS49/n49_loadbang_root_first.pd" \
-    --probe "$CTLVEC_JUDGE49/j21_two_instances_one_depth_loadbang.pd" \
-    --probe "$CTLVEC_JUDGE49/j22_dollar1_symbol_label_two_instances.pd" \
-    --probe "$CTLVEC_TAB50/p50a_read_edges.pd" --probe "$CTLVEC_TAB50/p50b_write_edges_set.pd" \
-    --probe "$CTLVEC_TAB50/p50c_dollar0_two_instances.pd" --probe "$CTLVEC_TAB50/p50d_tabread_set_clamp.pd" \
-    --probe "$CTLVEC_TAB50/p50e_timed_write_read.pd" --probe-fail "$CTLVEC_TAB50/n50_tabread_set_reclamp.pd" \
-    --probe-hvcc "1:$HVCC_CONTROL/variable_args.pd" \
-    --probe "$CTLVEC_JUDGE50/j24_public_table_two_writers.pd" \
-    --probe "$CTLVEC_JUDGE50/j23_array_finalize_sizes.pd" \
-    --probe "$CTLVEC_GUI51/g51a_floatatom_send_recv.pd" --probe "$CTLVEC_GUI51/g51b_iem_out_of_range_tgl.pd" \
-    --probe "$CTLVEC_GUI51/g51c_gui_dollar0_abstraction.pd" --probe "$CTLVEC_GUI51/g51d_b59_root_arrays.pd" \
-    --probe "$CTLVEC_GUI51/g51e_gui_send_receive_no_host_r.pd" --probe-fail "$CTLVEC_GUI51/n51_gui_send_before_outlet.pd" \
-    --probe "$CTLVEC_JUDGE51/j25_gui_subcanvas_floatatom_init.pd" --probe "$CTLVEC_JUDGE51/j26_nbx_bang_tgl_zero.pd" \
-    --probe "$CTLVEC_HR52/p52a_hostless_r_beside_bus.pd" --probe "$CTLVEC_HR52/p52b_gui_recv_no_sender.pd" \
-    --probe-it "3:$CTLVEC_HR52/p52c_list_store_send_next_block.pd" \
-    --probe-it "2:$CTLVEC_HR52/p52d_list_store_send_symbol_hash_two_r.pd" \
-    --probe-it "11:$CTLVEC_HR52/p52e_list_store2_numeric.pd" \
-    --probe-it-fail "3:$CTLVEC_HR52/n52_list_store_send_same_block.pd" \
-    --probe "$CTLVEC_RETIRED52/r51_04_gui_recv_host_input.pd" --probe "$CTLVEC_RETIRED52/e02_print_host_r.pd" \
-    --probe-it "2:$CTLVEC_RETIRED52/e05_list_store_send.pd" \
-    --probe-it "2:$CTLVEC_JUDGE52/j27b_list_store_send_plus_inpatch_s_outlet.pd" \
-    --probe "$CTLVEC_JUDGE52/j28_hostless_dollar0_in_two_instances.pd" \
-    --probe-it "2:$CTLVEC_SC53/p53a_snapshot_phasor_times.pd" --probe "$CTLVEC_SC53/p53b_threshold_phasor_debounce.pd" \
-    --probe "$CTLVEC_SC53/p53c_threshold_state_set_noop.pd" --probe "$CTLVEC_SC53/p53d_subpatch_inlet_phasor.pd" \
-    --probe-it-fail "2:$CTLVEC_SC53/n53_snapshot_stamped_same_sample.pd" \
-    --probe-it "2:$CTLVEC_JUDGE53/j29_snapshot_phasor440_blocks.pd" \
-    --probe "$CTLVEC_JUDGE53/j30b_threshold_snapshot_four_dels.pd" \
-    --probe "$CTLVEC_JUDGE53/j31_snapshot_sig_same_instant_float_msg.pd" \
-    --probe-it "2:$CTLVEC_FM71/p71a_del_symstop_same_instant.pd" --probe-it "4:$CTLVEC_FM71/p71b_del_symdog_sym7_retrigger.pd" \
-    --probe-it "2:$CTLVEC_FM71/p71c_metro_symstop.pd" --probe-it "1:$CTLVEC_FM71/p71e_sel_symbol_prefix.pd" \
-    --probe-it-fail "2:$CTLVEC_FM71/n71_del_symstop_as_default.pd" \
-    --probe-it "3:$CTLVEC_JUDGE71/j71a_del_comma_symstop_order.pd" --probe-it "6:$CTLVEC_JUDGE71/j71b_metro_fed_del_symstop.pd" \
-    --probe-it-fail "6:$CTLVEC_JUDGE71/jn71_metro_fed_del_symstop_as_default.pd" \
-    --probe "$CTLVEC_FM72/p72d_trigger_s_casts.pd" --probe "$CTLVEC_FM72/p72e_trigger_mixed_s_symbol.pd" \
-    --probe "$CTLVEC_FM72/p72f_pack_symbol_left.pd" --probe "$CTLVEC_FM72/p72g_timed_trigger_s_pack.pd" \
-    --probe-fail "$CTLVEC_FM72/n72a_trigger_s_as_anything.pd" \
-    --probe "$CTLVEC_JUDGE72/j72a_del_trigger_s_f_b.pd" --probe "$CTLVEC_JUDGE72/j72b_pack_symbol_then_right_then_bang.pd" \
-    --probe-fail "$CTLVEC_JUDGE72/jn72_pack_symbol_kept_as_text.pd" \
-    --probe "$CTLVEC_FM73/p73a_root_graph_static_read.pd" --probe-it "2:$CTLVEC_FM73/p73b_root_graph_queue_counter.pd" \
-    --probe "$CTLVEC_FM73/p73c_two_arrays_one_graph_flag0.pd" --probe-fail "$CTLVEC_FM73/n73a_tabread_without_clamp.pd" \
-    --probe-it "2:$CTLVEC_JUDGE73/j73a_queue_fractional_index.pd" --probe "$CTLVEC_JUDGE73/j73b_del_two_graphs_short_A.pd" \
-    --probe-fail "$CTLVEC_JUDGE73/jn73_declared_size_kept.pd" \
-    --probe "$CTLVEC_FM74/p74a_two_dels_one_receiver_same_instant.pd" --probe "$CTLVEC_FM74/p74b_tbb_same_send_twice.pd" \
-    --probe "$CTLVEC_FM74/p74c_del_metro_shared_body_rearm.pd" --probe "$CTLVEC_FM74/p74d_two_metros_one_receiver_same_instant.pd" \
-    --probe-fail "$CTLVEC_FM74/n74_tbb_shared_body_state_not_kept.pd" \
-    --probe "$CTLVEC_JUDGE74/j74a_shared_body_runtime_float_param.pd" --probe "$CTLVEC_JUDGE74/j74b_shared_body_branch_on_param.pd" \
-    --probe-fail "$CTLVEC_JUDGE74/nj74_shared_body_param_frozen.pd" \
-    --probe-it "3:$CTLVEC_FM75/p75a_metro_pipe_burst3_period_changed.pd" --probe "$CTLVEC_FM75/p75b_pair_gated_pipe.pd" \
-    --probe-it "3:$CTLVEC_FM75/p75c_runtime_tempo_pipe_metro.pd" --probe "$CTLVEC_FM75/p75d_s48_r11_metro_period_changed.pd" \
-    --probe-it "3:$CTLVEC_JUDGE75/j75b_pipe_three_quarter_period_two_per_tick.pd" \
-    --probe-hvcc "1:$HARNESS/testdata/fm9-cycle73/herr/e73a_array_graph_in_pd_sub.pd" "$@"  # a former sweep-err row, now a MATCH
-  rc=$?
-  echo "ctlvec-pdlang wall time: $(( $(date +%s) - t0 )) s"
-  [ $rc -eq 0 ] || fail "ctlvec-pdlang: a pdlang print trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"
-  echo "ctlvec-pdlang: PASS (every row line-exact native + wasm; ARM links; the negative row rejected)"
-}
-
-ctlvec_pdlang () {
-  versions
-  cd "$SRC" || fail "cannot cd to $SRC"
-  say "cargo build"
-  cargo build || fail "cargo build failed"
-  BIN="$CARGO_TARGET_DIR/debug/pdlang"
-  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
-  cd "$ROOT" || fail "no repo root"
-  say "ctlvec-pdlang: harness/test_control_vectors.py (runner self-test)"
-  python3 "$HARNESS/test_control_vectors.py" || fail "harness/test_control_vectors.py failed"
-  ctlvec_pdlang_run "$BIN" "$@"
-  say "ctlvec-pdlang tier: PASS"
-}
-
 # midivec: the MIDI host-input and host-output oracle, GATED, a leg of `full`.
 # harness/midi_vectors.py feeds hvcc's tests/test_midi.py event list (harness/midi_test_events.txt) to
 # hvcc (native gcc + emcc, hvN / hvE vs golden) and to pdlang through pdlang_send_message (natG natH
@@ -1206,10 +993,12 @@ midivec () {
   say "midivec tier: PASS"
 }
 
-# cyclone: hvcc's tests/test_signal_cyclone.py vectors, GATED, a leg of `full` (after ctlvec-pdlang).
-# harness/control_vectors.py --suite signal_cyclone runs the 13 supported vectors (CYCLONE_SUPPORTED:
-# comparison, bitwise, transcendental objects and bitsafe~) with the same 7-column + ARM contract as
-# ctlvec-pdlang, plus the probes and negatives of CYCLONE_LISTS. ~26 s.
+# cyclone: hvcc's tests/test_signal_cyclone.py vectors, GATED, a leg of `full` (after the fmpd legs).
+# harness/control_vectors.py --suite signal_cyclone --pdlang runs the 13 supported vectors (CYCLONE_SUPPORTED:
+# comparison, bitwise, transcendental objects and bitsafe~), plus the probes and negatives of CYCLONE_LISTS. Per
+# row: pdlang's print trace (ctx ABI + harness/pdlang_print_shim.c) LINE-EXACT vs the golden AND vs hvcc
+# HV_SIMD_NONE stdout, native (gcc) and wasm (wasi-sdk + wasmtime, hvcc side built with emcc); thumbv7em
+# hard-float link. FAILS on any mismatch, and if a negative row is not rejected. ~26 s.
 CYCLONE_LISTS=("$HARNESS/testdata/cyclone-cycle56/ctlvec-probes.txt" "$HARNESS/testdata/judge-probes-cycle56/ctlvec-probes.txt"
                "$HARNESS/testdata/cyclone2-cycle57/ctlvec-probes.txt" "$HARNESS/testdata/judge-probes-cycle57/ctlvec-probes.txt")
 cyclone_run () {
@@ -2220,7 +2009,6 @@ case "${1:-}" in
   sweep-err) shift; sweep_err "$@" ;;
   model) model ;;
   ctlvec) shift; ctlvec "$@" ;;
-  ctlvec-pdlang) shift; ctlvec_pdlang "$@" ;;
   midivec) shift; midivec "$@" ;;
   cyclone) shift; cyclone "$@" ;;
   tests) tests ;;
@@ -2230,5 +2018,5 @@ case "${1:-}" in
   inexact) shift; inexact "$@" ;;
   inexact-gate) shift; inexact_gate "$@" ;;
   paramvec) shift; paramvec "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|vanilla-inv|hvcc-scope|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|tests|extsig|extlib|cyclone-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|vanilla-inv|hvcc-scope|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|cyclone [control_vectors.py args]|tests|extsig|extlib|cyclone-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
 esac

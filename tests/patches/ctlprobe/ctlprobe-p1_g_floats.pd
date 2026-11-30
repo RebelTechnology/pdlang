@@ -1,0 +1,16 @@
+#N canvas 0 0 400 300 10;
+#X obj 10 10 loadbang;
+#X obj 10 40 t b b b;
+#X msg 10 70 0.1 1e+06 -0 123456789 1.100005 1.100035;
+#X obj 10 100 print 12;
+#X msg 120 70 16777217 3.4028235e+38 1e-45 -1e-40 0.30000001;
+#X obj 120 100 print f32;
+#X msg 230 70 1.000000059604644775390625 100000 1e+06 0.0001 1e-05 2.5e-07 65536.5 1234567 999999.5;
+#X obj 230 100 print 0.5;
+#X connect 0 0 1 0;
+#X connect 1 2 2 0;
+#X connect 2 0 3 0;
+#X connect 1 1 4 0;
+#X connect 4 0 5 0;
+#X connect 1 0 6 0;
+#X connect 6 0 7 0;

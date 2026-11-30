@@ -1,0 +1,8 @@
+#N canvas 0 0 300 200 10;
+#X obj 10 10 inlet;
+#X obj 10 40 s \$0-i;
+#X obj 10 70 hsl 128 15 0 127 0 0 \$0-o \$0-i empty -2 -8 0 10 #fcfcfc #000000 #000000 0 1;
+#X obj 10 100 r \$0-o;
+#X obj 10 130 print \$1;
+#X connect 0 0 1 0;
+#X connect 3 0 4 0;

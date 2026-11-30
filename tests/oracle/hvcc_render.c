@@ -7,7 +7,10 @@
  * tests/host.c and tests/oracle/libpd_render.c: adc~ reads tests/input.h's two channels (any further channel
  * zero); the output is stereo float32 interleaved, hvcc's first two output channels (a channel the patch does not
  * have is zero, a third and later one is not written), and one "<ms>\t<name>: <text>" line per [print] message,
- * <ms> the message's timestamp and <text> hvcc's hv_msg_toString. The patch runs in hv_processInline calls of 64
+ * <ms> the message's timestamp and <text> hvcc's hv_msg_toString. <ms> is 1000 x the timestamp in samples / the
+ * rate in double, as tests/host.c prints it: hvcc's own hv_samplesToMilliseconds rounds it to float, which moves
+ * the third decimal from about 16 s on at 48 kHz (and earlier at 44.1 kHz), a host's printing and not a time of
+ * the message. The patch runs in hv_processInline calls of 64
  * frames (Pd's tick), the input and output non-interleaved, as hvcc lays them out.
  *
  * Host events (tests/events.h): each is sent with hv_sendBangToReceiver / hv_sendFloatToReceiver before the
@@ -27,7 +30,7 @@
 static FILE *g_trace;
 
 static void print_hook(HeavyContextInterface *c, const char *name, const char *s, const HvMessage *m) {
-  fprintf(g_trace, "%.3f\t%s: %s\n", (double)hv_samplesToMilliseconds(c, hv_msg_getTimestamp(m)), name, s);
+  fprintf(g_trace, "%.3f\t%s: %s\n", 1000.0 * (double)hv_msg_getTimestamp(m) / hv_getSampleRate(c), name, s);
 }
 
 /* The hash of receive `name`, from hvcc's parameter list; exits 3 when hvcc does not list it. */

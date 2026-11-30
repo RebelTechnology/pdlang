@@ -1,0 +1,8 @@
+#N canvas 0 0 600 400 10;
+#X obj 10 10 loadbang;
+#X msg 10 40 bang \, 7 \, symbol dog \, foo bar \, stop;
+#X obj 10 70 t s;
+#X obj 10 100 print S;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 2 0 3 0;

@@ -117,12 +117,17 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   as their libpd goldens do; the `-hvcc` rows of `cases/ctlvec.mk`: hvcc's `tests/test_control.py` vectors, every
   call of it but `test_select`, which hvcc's own test skips, and `test_list_store2`, for which hvcc's own emcc build
   prints garbage (`docs/HVCC-SCOPE.md`); each golden's trace equals hvcc's own `.golden.txt` of the patch line for
-  line, and its expect-error vectors are `refused` rows, `test_tabread_no_args` a `warned` one): its prerequisite is then `golden/hvcc/<patch>.out` (+ `.trace`), and
+  line, and its expect-error vectors are `refused` rows, `test_tabread_no_args` a `warned` one; the `-hvcc` rows of
+  `cases/ctlprobe.mk` and `cases/ctlabs.mk`: pdlang's own hvcc-mode control probes, whose goldens' traces equal the
+  probes' hand-written traces over the frames those covered, but for two `list store` sends hvcc stamps with the
+  start of the host call, 64 frames here and 1024 there): its prerequisite is then `golden/hvcc/<patch>.out` (+ `.trace`), and
   `rules.mk` builds its patch with `--host-receive-all`, as every hvcc parity run builds (decision D102); a `-hvcc`
   row against libpd keeps the build it had. The hvcc oracle is `oracle/hvcc_gen.py` (runs hvcc on the patch with the
   hvcc venv's Python, `$PDLANG_HVCC_PY`, which the CI image sets; standard library otherwise), `oracle/hvcc_render.c`
   (the host linked with hvcc's generated C: hv_processInline in 64-frame calls, the input, output, trace and
-  `.events` formats of `libpd_render.c`; a print line is `<ms>\t<name>: <text>`, hvcc's `hv_msg_toString`) and
+  `.events` formats of `libpd_render.c`; a print line is `<ms>\t<name>: <text>`, hvcc's `hv_msg_toString`, `<ms>` the
+  message's timestamp in samples as milliseconds in double, as `host.c` prints it: hvcc's `hv_samplesToMilliseconds`
+  rounds to float, which moves the third decimal of a late print) and
   `oracle/hvcc_render.sh` (builds them as `harness/harness.py` does: gcc -O2, `-DHV_SIMD_NONE`, C11 / C++11, linked
   with g++, in `$BUILD/hvcc/<patch>/`). hvcc gives every object a fresh random id per build, so each of a golden's two
   renders is its own hvcc build, and the golden is kept only when both are byte for byte identical (`golden-check`
@@ -147,16 +152,16 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `HVCC_TARGET=wasm32`; `oracle/hvcc_wasm_stdio.h` gives its renderer the standard streams for files, which
   STANDALONE_WASM's libc cannot open), runs it under wasmtime and fails on any golden it does not reproduce, the audio
   as `exact` compares it and the trace as `trace` does (a NaN sample equals any NaN sample, a NaN atom any NaN atom,
-  C1): all 259 hvcc goldens (45 of `cases/tabsighv.mk`, 60 of `cases/ctlexpr.mk`, 53 of `cases/sigexpr.mk`, 101 of
-  `cases/ctlvec.mk`) are reproduced, 251 byte for byte and 8 (`ctlexpr-` and `sigexpr-test-cos-acos-cosh-acosh`, `-log10`,
+  C1): all 417 hvcc goldens (45 of `cases/tabsighv.mk`, 60 of `cases/ctlexpr.mk`, 53 of `cases/sigexpr.mk`, 101 of
+  `cases/ctlvec.mk`, 154 of `cases/ctlprobe.mk`, 4 of `cases/ctlabs.mk`) are reproduced, 409 byte for byte and 8 (`ctlexpr-` and `sigexpr-test-cos-acos-cosh-acosh`, `-log10`,
   `-sin-asin-sinh-asinh`, `-tan-atan-tanh-atanh`) with NaNs of the other sign from hvcc's emcc build, printed (control
   `expr`) or as samples (`expr~`). pdlang's wasm32 objects of the `tabsighv.mk` and `ctlexpr.mk` rows
   import no libm function but `fmaf`, `fminf` and `fmaxf`, which are exact, so wasi-libc and glibc cannot part
   them; each wasm32 render equals its native one byte for byte. Those of the `sigexpr.mk` `-hvcc` rows call wasi-libc's
   float libm (`sinf`, `powf`, `erff`, ...), as hvcc's emcc build calls emscripten's: on these rows' inputs every result
   equals glibc's, so 49 of the 53 wasm32 renders equal their native ones byte for byte and the other 4 (the same 4
-  patches) differ only in NaN samples' signs. Each wasm32 render of a `ctlvec.mk` row equals its native one byte for
-  byte. A row whose emcc build differs from its native golden beyond C1's NaN
+  patches) differ only in NaN samples' signs. Each wasm32 render of a `ctlvec.mk`, `ctlprobe.mk` or `ctlabs.mk` row equals its
+  native one byte for byte. A row whose emcc build differs from its native golden beyond C1's NaN
   rule would need a wasm golden of its own.
 
 `ci/run.sh tests` (`bash ci/gate.sh tests`), a leg of the full gate, runs `validate check` with the gate's pdlang,

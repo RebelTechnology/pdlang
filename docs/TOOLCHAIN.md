@@ -106,7 +106,7 @@ render) for every row of every run. `harness/refcache.py` keeps what the harness
 content-addressed store, so a later run with an identical key reuses it. Step 1 (cycle 89) covers the **sweep
 route** (`harness.render_n`, `emcc_oracle.render_n_emcc`, `harness.gen_info`: `ci/run.sh sweep`, `sweep-neg`, the
 quick sweep of `full`, forms `sig`, the two parity legs) and the **control route**
-(`control_vectors.hvcc_ctl_ref`: `ctlvec-pdlang`, `cyclone`, forms `ctl`). Step 2 (cycle 90) covers the **param
+(`control_vectors.hvcc_ctl_ref`: `cyclone`, forms `ctl`). Step 2 (cycle 90) covers the **param
 route** (`param_vectors.hvcc_param_ref` for every probe / fail / audio / audiofail row, `hvcc_desc_ref` for the
 descriptor-only rows: `paramvec`, forms `par`, and the `--audio-probe` / `--audio-out-probe` rows of the midi leg),
 the **midi route** (`midi_vectors.hvcc_midi_ref`: `midivec`, forms `midi`) and the **FascinationMachine report**
@@ -175,7 +175,7 @@ Not cached: the hvcc-only `ctlvec` tier, `control_model.py`, `delay_model.py`, `
   (`python3 harness/refcache.py summary <stats file> --by-kind` adds the per-kind split; the stats file is
   `$SCRATCH_DIR/refcache-stats.<pid>`, one line per event, appended by every harness process).
 - **The Curator's cold check.** After any hvcc, toolchain, image, harness or shim change, and every few cycles:
-  `PDLANG_REFCACHE=verify bash ci/run.sh full` (or `sweep`, `ctlvec-pdlang`, `cyclone`, `forms-gate`). Every cached
+  `PDLANG_REFCACHE=verify bash ci/run.sh full` (or `sweep`, `cyclone`, `forms-gate`). Every cached
   reference is rebuilt from scratch and compared with the store; exit non-zero names the key of any difference.
   Then the store is wrong: remove the named `entries/<key>` (or the whole store) and find out why before trusting
   any cached run. A store that has never been verified after a toolchain change is not evidence.

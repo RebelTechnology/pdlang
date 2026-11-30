@@ -1,0 +1,16 @@
+#N canvas 0 0 400 300 10;
+#X declare -path nowhere;
+#X obj 10 10 loadbang;
+#X f 12;
+#X msg 10 40 3 \, 7;
+#X declare -path alsonowhere;
+#X obj 10 70 + 10;
+#X f 30;
+#X obj 10 100 t f f;
+#X obj 10 130 print out;
+#X obj 100 130 print ab;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 2 0 3 0;
+#X connect 3 1 5 0;
+#X connect 3 0 4 0;
