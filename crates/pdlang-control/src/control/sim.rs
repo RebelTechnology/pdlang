@@ -115,7 +115,8 @@ pub(super) struct Sim<'a> {
     /// its atoms now, every one a constant.
     pub(super) msg_set: HashMap<usize, Vec<MAtom>>,
     /// In the pd modes, on the build that models the lifted classes, the static schedule also models a control
-    /// `line` the loadbang instant and `del` bangs feed (`pdctlline.rs`); `false` everywhere else, where the class is refused.
+    /// `line` the loadbang instant and `del` bangs feed (`pdctlline.rs`) and a `print` a scheduled dispatch reaches;
+    /// `false` everywhere else, where both are refused.
     pub(super) line_static: bool,
     /// Each modelled `line`'s state, from the first message into it.
     pub(super) pd_lines: HashMap<usize, super::pdctlline::PdLineSt>,
@@ -2181,7 +2182,11 @@ impl<'a> Sim<'a> {
                 Ok(())
             }
             "print" => {
-                if cur.is_some() {
+                // libpd / pdlang mode, on the build that models the lifted classes (the one a patch no route
+                // takes gets): a print a scheduled dispatch reaches (a `del` bang, a control `line`'s grain tick)
+                // is an op of that dispatch, printed at the dispatch's Pd time as Pd's print is. Every earlier
+                // build keeps the refusal, so a patch another route takes keeps it; hvcc mode keeps it too.
+                if cur.is_some() && !(self.line_static && self.pd_static()) {
                     return Err(cerr(
                         n,
                         "a `print` reached from a scheduled del bang is not supported (only the \
