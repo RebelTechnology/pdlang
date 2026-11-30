@@ -1695,10 +1695,12 @@ witch-template.pd, template.pd and six shapes `gen/g1..g6`: `hvcc_gen_C.txt` (`g
 2. **pdlang (lower.rs).** `Signal::Adc(key, c)` is a leaf reached only on the ctx ABI (`SendRecvPlan::adc_ok`); every
    reached outlet is loaded once per sample from `in[c * n + i]` and pre-seeded into the per-sample memo (like the
    delayed `r~` and the control-driven sources), so the rest of the graph (binops, the FMA plan, fan-in, dac~) is the
-   existing lowering. `pdlang_process_in` + `pdlang_num_inputs` replace `pdlang_process` for such a module. The fan-in
-   order replays HLangAdc.reduce in `InletOrder` (its connections move to their destination list's end, outlet by
-   outlet, in object order with the binops [V6]): measured on g5 (adc~ before the `*~`) and g6 (after it), unit test
-   `adc_fanin_order_is_hvcc_reduce_order` discriminates the two orders.
+   existing lowering. `pdlang_process_in` + `pdlang_num_inputs` replace `pdlang_process` for such a module. In hvcc
+   mode the fan-in order replays HLangAdc.reduce in `InletOrder` (its connections move to their destination list's end,
+   outlet by outlet, in object order with the binops [V6]): measured on g5 (adc~ before the `*~`) and g6 (after it).
+   In libpd / pdlang mode an `adc~` is a source of Pd's DSP sort like any `~` object, and a fan-in adds in that order
+   (docs/DESIGN-delay.md section 12); unit test `lower/delay/fanin_tabsrc_tests.rs` `adc_fanin_adds_in_each_modes_order`
+   discriminates the orders on g6 in every mode.
 3. **Front end / control.** pdparse.rs and pdtree.rs keep `adc~`'s raw arg tokens (`Node::body`, like `dac~`: hvcc's
    `int()` refuses `2.0`); control.rs drops `adc~` from the static path's host-input refusal list (it has no control
    let) and `check_lowered_classes_opts` admits it on the ctx ABI (an unconnected `adc~` still counts as input).

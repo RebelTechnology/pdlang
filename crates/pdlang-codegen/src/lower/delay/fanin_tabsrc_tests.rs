@@ -113,3 +113,59 @@ fn adc_is_a_source_of_the_order() {
         );
     }
 }
+
+/// The first left sample of one 64-frame block of `p` with input channel 0 all `i0` and channel 1 all `i1`.
+fn first_left_with_input(p: &Patch, i0: f32, i1: f32) -> f32 {
+    use inkwell::targets::{InitializationConfig, Target};
+    use inkwell::OptimizationLevel;
+    Target::initialize_native(&InitializationConfig::default()).expect("native target");
+    let ctx = Context::create();
+    let m = build_ctx_module_from_graph_seeded(&ctx, "t", p, None).expect("builds");
+    m.verify().expect("verifies");
+    let ee = m
+        .create_jit_execution_engine(OptimizationLevel::None)
+        .expect("jit");
+    type InitFn = unsafe extern "C" fn(*mut u8, f64);
+    let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+    let pr = crate::lower::abi::test_proc::PlanarProcIn::get(&ee).unwrap();
+    let mut st = vec![0u128; 64];
+    let mut inp = vec![i0; 64];
+    inp.extend(std::iter::repeat_n(i1, 64));
+    let mut out = vec![0f32; 2 * 64];
+    unsafe {
+        init.call(st.as_mut_ptr() as *mut u8, 48000.0);
+        pr.call(
+            st.as_mut_ptr() as *mut u8,
+            inp.as_ptr(),
+            2,
+            out.as_mut_ptr(),
+            64,
+        );
+    }
+    out[0]
+}
+
+/// A `dac~` inlet fed by `adc~` outlet 0, a `*~ 0.5` of `sig~ -2` and `adc~` outlet 1, in that file order, the `*~`
+/// before the `adc~` in object order (hvcc's generated C for it: `__hv_fma_f(-2, 0.5, I0); __hv_add_f(.., I1)`). With
+/// I0 = 1, I1 = 1e-8: hvcc mode keeps hvcc's reduce order, `fma(-2, 0.5, I0) + I1 = 1e-8`; the pd modes add as Pd's
+/// sort walks the connections (`ugen_doit`: the `adc~`, the newest source, first, its outlets in order, then the `sig~`
+/// -> `*~`): `(I0 + I1) + -1 = 0`.
+#[test]
+fn adc_fanin_adds_in_each_modes_order() {
+    let t = "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ -2;\n#X obj 0 0 *~ 0.5;\n#X obj 0 0 adc~;\n#X obj 0 0 dac~;\n\
+             #X connect 2 0 3 0;\n#X connect 1 0 3 0;\n#X connect 0 0 1 0;\n#X connect 2 1 3 0;\n";
+    let hv = first_left_with_input(&loaded(t, CompatMode::Hvcc), 1.0, 1e-8);
+    assert_eq!(
+        hv.to_bits(),
+        ((-2.0f32).mul_add(0.5, 1.0) + 1e-8f32).to_bits()
+    );
+    for mode in PD_MODES {
+        let pd = first_left_with_input(&loaded(t, mode), 1.0, 1e-8);
+        assert_eq!(
+            pd.to_bits(),
+            ((1.0f32 + 1e-8f32) + -1.0f32).to_bits(),
+            "{mode:?}"
+        );
+        assert_eq!(pd, 0.0, "{mode:?}");
+    }
+}
