@@ -437,9 +437,8 @@ sigexpr-test-unary-tilde-hvcc: golden/hvcc/sigexpr-test-unary-tilde.out
 	trace $@ $^
 
 # pdlang's own hvcc-mode probes: nested operators and if(), several outlets, a float inlet ($f2) set twice, every
-# function hvcc's expr~ has. p137_neg_reversed is a copy of p137_outlets, kept for the order its row holds: expr~
-# prints its outlets in hvcc's order (o0 the first outlet's 7), not control expr's reversed one (o0: 3.65625), which
-# its trace against hvcc's golden fails.
+# function hvcc's expr~ has. p137_outlets' trace also holds the outlets' order: expr~ prints them in hvcc's order (o0
+# the first outlet's 7), not control expr's reversed one (o0: 3.65625), which its trace against hvcc's golden fails.
 p137_nested-hvcc: golden/hvcc/p137_nested.out
 	exact $@ $^
 	trace $@ $^
@@ -453,9 +452,5 @@ p137_finlet-hvcc: golden/hvcc/p137_finlet.out
 	trace $@ $^
 
 p137_funcs-hvcc: golden/hvcc/p137_funcs.out
-	exact $@ $^
-	trace $@ $^
-
-p137_neg_reversed-hvcc: golden/hvcc/p137_neg_reversed.out
 	exact $@ $^
 	trace $@ $^

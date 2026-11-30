@@ -105,7 +105,7 @@ refuses are HoldStill, Grost2, 1927v13, Dustbowl13 and SlowCollapse11.
 
 | tests/*.py | methods | hvcc skips / comments out | D103 oracle-blocked | leg | in `full` | native | wasm |
 |---|---|---|---|---|---|---|---|
-| test_control.py | 108 | test_select | test_list_store2 (documented, not run: hvcc's own emcc build prints garbage, hvN = G, hvE != G; `docs/DESIGN-control-runtime.md`; p52e, the same patch with numeric lists, is a row) | ctlvec-pdlang | yes | 106 of 108 (107 run) | 106 of 108 (107 run) |
+| test_control.py | 108 | test_select | test_list_store2 (documented, not run: hvcc's own emcc build prints garbage, hvN = G, hvE != G; `docs/DESIGN-control-runtime.md`; p52e, the same patch with numeric lists, is a row of `ctlvec-pdlang`) | tests (the `ctlvec-test-*-hvcc` rows of `tests/cases/ctlvec.mk`, vs hvcc's own C; HV_SIMD_NONE, gcc; the 5 expect-error vectors `refused` / `warned` rows, test_empty_message a trace row) | yes | 106 of 108 (107 run) | 106 of 108 (107 run) |
 | test_control_expr.py | 48 | test_complex_expr2 (commented out) | - | tests (the `ctlexpr-test-*-hvcc` rows of `tests/cases/ctlexpr.mk`, vs hvcc's own C; HV_SIMD_NONE, gcc) | yes | 47 of 48 (47 run) | 47 of 48 (47 run) |
 | test_midi.py | 14 | test_midiin | test_midiin (`midivec --all`: hvcc's native build prints 0 of the golden's 465 lines) | midivec | yes | 13 of 14 (13 run) | 13 of 14 (13 run) |
 | test_midi_out.py | 14 | test_midiout (no golden file) | - | midivec | yes | 13 of 14 (13 run) | 13 of 14 (13 run) |
@@ -117,7 +117,7 @@ refuses are HoldStill, Grost2, 1927v13, Dustbowl13 and SlowCollapse11.
 | **total** (without the speed files) | **250** | | | | | **242 of 250 (243 run)** | **242 of 250 (243 run)** |
 
 The 1 method hvcc runs that no gated leg passes: **test_list_store2** (oracle-blocked, above); **test_poly** (`poly`,
-lowered from hvcc's libs/pd/poly.pd, embedded in the front end) is in `ctlvec-pdlang`. The `ctlvec` leg (hvcc's side
+lowered from hvcc's libs/pd/poly.pd, embedded in the front end) is the row `ctlvec-test-poly-hvcc`. The `ctlvec` leg (hvcc's side
 only, not in `full`) also finds hvcc defects: test_inlet DIFF on HV_SIMD_SSE, test_array_long and test_threshold
 crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIMD_NONE, where all three MATCH.
 
@@ -163,7 +163,7 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    front end builds the box from hvcc's libs/pd/poly.pd, embedded verbatim (`crates/pdlang-front/src/hvcc_poly.pd`; a
    `poly.pd` found in the file's dir or on `-I` wins, as in hvcc), and the run-time queue lowers its body (a synchronous
    counting loop through a `spigot`, `$0-` voice tables written and read by control `tabwrite` / `tabread` across
-   canvases). test_poly is in `ctlvec-pdlang` and the 16 rows of `harness/testdata/poly-cycle270/` (voice allocation with
+   canvases). test_poly is the suite row `ctlvec-test-poly-hvcc` (`tests/cases/ctlvec.mk`) and the 16 rows of `harness/testdata/poly-cycle270/` (voice allocation with
    and without stealing, a repeated pitch, a note-off of a pitch not held, velocity 0, `stop`, `clear`, `poly 1 1`,
    `poly 64 1`, `poly` and `poly 3` with fewer arguments, two boxes, one inside an abstraction used twice, one fed from
    host parameters and an event) are gated against hvcc's own traces in `paramvec`; the libpd and pdlang modes refuse
