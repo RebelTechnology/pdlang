@@ -263,10 +263,11 @@ pub(super) fn eval_node<'ctx>(
             };
             build_fp_binop_intrinsic(module, builder, f32t, "llvm.minnum.f32", l, r, "min")
         }
-        Signal::PdMax(_, left, right) | Signal::PdMin(_, left, right) => {
+        Signal::PdMax(_, left, right, nm) | Signal::PdMin(_, left, right, nm) => {
             // libpd's `max~` / `min~` (`Signal::PdMax`): one ordered compare and a select, its operands ordered as
             // libpd's `-ffast-math` `maxps` / `minps`: two signals `r > l ? r : l` (`r < l` for min~), a scalar right
-            // operand `l > k ? l : k`. No fast-math flag (C2), no libm call.
+            // operand `l > k ? l : k`. No libm call. No fast-math flag in libpd mode (C2); pdlang mode's `minmax-nm`
+            // (`nm`) marks the compare and the select `nnan nsz`.
             let is_max = matches!(sig, Signal::PdMax(..));
             let l = eval_node(
                 left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
@@ -288,10 +289,14 @@ pub(super) fn eval_node<'ctx>(
                 (P::OLT, "pdmin")
             };
             let c = builder.build_float_compare(pred, a, b, name).unwrap();
-            builder
+            let v = builder
                 .build_select(c, a, b, name)
                 .unwrap()
-                .into_float_value()
+                .into_float_value();
+            if *nm {
+                mark_nnan_nsz(&[c.as_instruction(), v.as_instruction()]);
+            }
+            v
         }
         Signal::Pow(_, left, right) => {
             // Cycle 99 (w1-pow): `pow~` = hvcc's `__hv_pow_f` HV_SIMD_NONE `*bOut = hv_pow_f(bIn0, bIn1)` = `powf(base,
@@ -983,9 +988,10 @@ pub(super) fn eval_node<'ctx>(
                 .unwrap()
                 .into_float_value()
         }
-        Signal::PdClip(_, x, lo, hi) => {
+        Signal::PdClip(_, x, lo, hi, nm) => {
             // libpd's `clip_perform` (`-ffast-math`): `lo <= f ? (f < hi ? f : hi) : lo`, two ordered compares (a NaN
-            // input gives `lo`), no fast-math flag (C2).
+            // input gives `lo`), no fast-math flag in libpd mode (C2); pdlang mode's `minmax-nm` (`nm`) marks both
+            // compares and selects `nnan nsz`.
             let f = eval_node(
                 x, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
@@ -1013,10 +1019,19 @@ pub(super) fn eval_node<'ctx>(
             let at_lo = builder
                 .build_float_compare(P::OLE, l, f, "pdclip_ge")
                 .unwrap();
-            builder
+            let v = builder
                 .build_select(at_lo, upper, l, "pdclip")
                 .unwrap()
-                .into_float_value()
+                .into_float_value();
+            if *nm {
+                mark_nnan_nsz(&[
+                    below_hi.as_instruction(),
+                    upper.as_instruction(),
+                    at_lo.as_instruction(),
+                    v.as_instruction(),
+                ]);
+            }
+            v
         }
         Signal::Unary(_, op, input) => {
             // hvcc `__hv_abs_f` / `__hv_exp_f` / `__hv_sqrt_f` HV_SIMD_NONE =
@@ -1722,6 +1737,18 @@ pub(super) fn pd_tick_flush_cells<'ctx>(
         )),
         FilterKind::PdBp => l.bq.as_ref().map(|q| (q.ym1, vec![q.xm1, q.xm2])),
         _ => None,
+    }
+}
+
+/// pdlang mode's `minmax-nm`: add `nnan nsz` to each compare and select of a `max~` / `min~` / `clip~`, so LLVM may
+/// turn the pair into the target's own min / max (Cortex-M7 `vmaxnm` / `vminnm`, x86 `maxss`); the value then differs
+/// from Pd's only for a NaN or a signed zero. A value the builder folded to a constant has no instruction to mark.
+fn mark_nnan_nsz(insts: &[Option<inkwell::values::InstructionValue<'_>>]) {
+    use inkwell::values::FastMathFlags as F;
+    for inst in insts.iter().flatten() {
+        if let Ok(flags) = inst.get_fast_math_flags() {
+            let _ = inst.set_fast_math_flags(flags | F::NoNaNs | F::NoSignedZeros);
+        }
     }
 }
 

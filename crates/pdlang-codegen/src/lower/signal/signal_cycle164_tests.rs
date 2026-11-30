@@ -700,22 +700,34 @@ fn every_variant() -> Vec<(Signal, MemoKey, Vec<usize>)> {
             vec![44_001, 44_002, 44_003, 44_004],
         ),
         (
-            Signal::PdClip(n(50), bs(50_001), sig_r(50_002), BinRight::Scalar(0.0)),
+            Signal::PdClip(
+                n(50),
+                bs(50_001),
+                sig_r(50_002),
+                BinRight::Scalar(0.0),
+                false,
+            ),
             n(50),
             vec![50_001, 50_002],
         ),
         (
-            Signal::PdClip(n(51), bs(51_001), BinRight::Scalar(0.5), sig_r(51_003)),
+            Signal::PdClip(
+                n(51),
+                bs(51_001),
+                BinRight::Scalar(0.5),
+                sig_r(51_003),
+                true,
+            ),
             n(51),
             vec![51_001, 51_003],
         ),
         (
-            Signal::PdMax(n(52), bs(52_001), sig_r(52_002)),
+            Signal::PdMax(n(52), bs(52_001), sig_r(52_002), false),
             n(52),
             vec![52_001, 52_002],
         ),
         (
-            Signal::PdMin(n(53), bs(53_001), BinRight::Scalar(-0.0)),
+            Signal::PdMin(n(53), bs(53_001), BinRight::Scalar(-0.0), true),
             n(53),
             vec![53_001],
         ),

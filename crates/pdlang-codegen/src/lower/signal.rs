@@ -315,11 +315,14 @@ pub(super) enum Signal {
     /// (`d_arithmetic.o`): two signals give `r > l ? r : l` (inlet 0's value on a tie or a NaN on either side), a
     /// scalar right operand (the creation argument, or nothing on the inlet) `l > k ? l : k` (the scalar's). Lowered to
     /// that `fcmp ogt` and `select`: Pd's value for a NaN and a signed zero, with no libm call on any target (the M4F
-    /// has no min / max instruction, so `llvm.maxnum.f32` is newlib's `fmaxf` there). No fast-math flag (C2).
-    PdMax(MemoKey, Rc<Signal>, BinRight),
+    /// has no min / max instruction, so `llvm.maxnum.f32` is newlib's `fmaxf` there). No fast-math flag in libpd
+    /// mode (C2). The last field is pdlang mode's `minmax-nm` deviation: `nnan nsz` on the compare and the select, so
+    /// LLVM may pick the target's own min / max instruction (Cortex-M7 `vmaxnm`); it then differs from Pd only for a
+    /// NaN or a signed zero.
+    PdMax(MemoKey, Rc<Signal>, BinRight, bool),
     /// libpd / pdlang mode: a vanilla `min~`, as [`Signal::PdMax`] with `fcmp olt` (`min_perf8` / `scalarmin_perf8`):
-    /// two signals `r < l ? r : l`, a scalar right operand `l < k ? l : k`.
-    PdMin(MemoKey, Rc<Signal>, BinRight),
+    /// two signals `r < l ? r : l`, a scalar right operand `l < k ? l : k`. The last field is `minmax-nm`, as `PdMax`'s.
+    PdMin(MemoKey, Rc<Signal>, BinRight, bool),
     /// Cycle 99 (w1-pow, B-OP7; quotes `35ea9b65:harness/evidence/pow-cycle99/hvcc_quotes99.txt` PW01-PW18): a `pow~` node.
     /// `(source node index, left signal = the base, right operand = the exponent)`: the same operand shape as `Max` / `Min`
     /// (left inlet 0 a signal; right a scalar `pow~ <k>` argument or a signal on inlet 1). pd2hv's `pow~` is heavy `pow`
@@ -454,7 +457,9 @@ pub(super) enum Signal {
     /// `comiss` / `cmpleps` mask), which this lowers to two ordered compares and two selects: the same value for every
     /// input, a NaN input giving `lo`. Every pd-mode `clip~` lowers to it; the `max(min(f, hi), lo)` nest (`Max` over
     /// `Min`, hvcc mode's) gives `lo` for an input at or over `lo` when `lo > hi`, and may differ for a NaN or a zero.
-    PdClip(MemoKey, Rc<Signal>, BinRight, BinRight),
+    /// The last field is pdlang mode's `minmax-nm` deviation (`nnan nsz` on both compares and selects), as
+    /// [`Signal::PdMax`]'s.
+    PdClip(MemoKey, Rc<Signal>, BinRight, BinRight, bool),
     /// hvcc's SignalMath unary objects (cycle 27) — `(memo key, op, input)`.
     /// `abs~` / `exp~` / `q8_sqrt~` are pd2hv one-object abstractions
     /// (`libs/pd/abs~.pd:5` `pd @hv_obj __abs~f`, `exp~.pd:7` `__exp~f`,
@@ -923,13 +928,13 @@ impl Signal {
             | Signal::Div(_, l, r)
             | Signal::Max(_, l, r)
             | Signal::Min(_, l, r)
-            | Signal::PdMax(_, l, r)
-            | Signal::PdMin(_, l, r)
+            | Signal::PdMax(_, l, r, _)
+            | Signal::PdMin(_, l, r, _)
             | Signal::Pow(_, l, r)
             | Signal::LogBin(_, l, r, _)
             | Signal::PdPow(_, l, r)
             | Signal::Cmp(_, _, l, r) => std::iter::once(&**l).chain(br(r)).collect(),
-            Signal::Fma(_, a, b, c) | Signal::PdClip(_, a, b, c) => {
+            Signal::Fma(_, a, b, c) | Signal::PdClip(_, a, b, c, _) => {
                 std::iter::once(&**a).chain(br(b)).chain(br(c)).collect()
             }
             Signal::Atan2(_, a, b) | Signal::Samphold(_, _, a, b) => vec![&**a, &**b],
@@ -1016,8 +1021,8 @@ impl Signal {
             Signal::Div(ni, _, _) => *ni,
             Signal::Max(ni, _, _) => *ni,
             Signal::Min(ni, _, _) => *ni,
-            Signal::PdMax(ni, _, _) => *ni,
-            Signal::PdMin(ni, _, _) => *ni,
+            Signal::PdMax(ni, _, _, _) => *ni,
+            Signal::PdMin(ni, _, _, _) => *ni,
             Signal::Pow(ni, _, _) => *ni,
             Signal::LogBin(ni, _, _, _) => *ni,
             Signal::PdPow(ni, _, _) => *ni,
@@ -1033,7 +1038,7 @@ impl Signal {
             Signal::VarRead(ni, _) => *ni,
             Signal::UnitOut(ni, port) => super::unit_out_key(*ni, *port),
             Signal::Fma(ni, _, _, _) => *ni,
-            Signal::PdClip(ni, _, _, _) => *ni,
+            Signal::PdClip(ni, _, _, _, _) => *ni,
             Signal::Unary(ni, _, _) => *ni,
             Signal::SqrtPos(ni, _) => *ni,
             Signal::RSqrtRaw(ni, _) => *ni,

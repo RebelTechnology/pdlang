@@ -1180,9 +1180,11 @@ fn resolve_binop(
                 noises_order,
                 srp,
             )?;
-            // The pd modes: libpd's own compare-and-select (`Signal::PdMax`), not hvcc's `fmaxf`.
+            // The pd modes: libpd's own compare-and-select (`Signal::PdMax`), not hvcc's `fmaxf`; pdlang mode marks it
+            // `nnan nsz` (`minmax-nm`).
             if patch.compat.follows_pd() {
-                return Ok(Signal::PdMax(node_key(src.index), Rc::new(left), right));
+                let nm = patch.compat.deviates("minmax-nm");
+                return Ok(Signal::PdMax(node_key(src.index), Rc::new(left), right, nm));
             }
             Ok(Signal::Max(node_key(src.index), Rc::new(left), right))
         }
@@ -1209,7 +1211,8 @@ fn resolve_binop(
                 srp,
             )?;
             if patch.compat.follows_pd() {
-                return Ok(Signal::PdMin(node_key(src.index), Rc::new(left), right));
+                let nm = patch.compat.deviates("minmax-nm");
+                return Ok(Signal::PdMin(node_key(src.index), Rc::new(left), right, nm));
             }
             Ok(Signal::Min(node_key(src.index), Rc::new(left), right))
         }
@@ -2127,6 +2130,8 @@ fn resolve_range(
             // over `lo`), for a NaN (Pd gives `lo`, `maxnum` its other operand) and for a zero sample at a zero bound
             // (Pd keeps the sample's sign or takes the bound's, `minnum` / `maxnum` may give either); and on the
             // Cortex-M4F, which has no min / max instruction, the nest is a newlib `fminf` / `fmaxf` call per sample.
+            // pdlang mode marks the compares and selects `nnan nsz` (`minmax-nm`), which keeps the out-of-order bounds'
+            // value and lets the Cortex-M7 use `vminnm` / `vmaxnm` where LLVM can prove the select is one.
             if pd {
                 let mut operand = |i: usize, v: f64| -> Result<BinRight, String> {
                     if !cell(i) {
@@ -2145,7 +2150,14 @@ fn resolve_range(
                 };
                 let l = operand(0, lo)?;
                 let h = operand(1, hi)?;
-                return Ok(Signal::PdClip(node_key(src.index), Rc::new(input), l, h));
+                let nm = patch.compat.deviates("minmax-nm");
+                return Ok(Signal::PdClip(
+                    node_key(src.index),
+                    Rc::new(input),
+                    l,
+                    h,
+                    nm,
+                ));
             }
             // Inner `min~ $2` gets a SYNTHETIC memo key distinct from the clip~
             // node's own index (which the outer `max~ $1` — the clip~ output —
@@ -3727,6 +3739,10 @@ mod lopsig_tests;
 /// libpd / pdlang mode `clip~` with its bounds in either order (`Signal::PdClip`, `expand_clip_controls`).
 #[cfg(test)]
 mod pdclip_tests;
+
+/// pdlang mode's `minmax-nm`: `nnan nsz` on `max~` / `min~` / `clip~`'s compares and selects, none in libpd mode.
+#[cfg(test)]
+mod minmax_nm_tests;
 
 /// libpd / pdlang mode: an unconnected signal inlet reads Pd's zeros (`fold_fanin`, `vcf~` inlet 1, `delwrite~`).
 #[cfg(test)]
