@@ -90,8 +90,12 @@ def pin_seeds(pd, cpp_path):
     edits = []
     for (kind, rng), m in zip(boxes, inits):
         oid = m.group(1)
-        k = re.search(r"cRandom_" + oid + r"_sendMessage\(HeavyContextInterface \*_c, int letIn, "
-                      r"const HvMessage \*m\) \{\s*cBinop_k_onMessage\(_c, NULL, HV_BINOP_MULTIPLY, ([-0-9.e+]+)f", cpp)
+        head = r"cRandom_" + oid + r"_sendMessage\(HeavyContextInterface \*_c, int letIn, const HvMessage \*m\) \{\s*"
+        k = re.search(head + r"cBinop_k_onMessage\(_c, NULL, HV_BINOP_MULTIPLY, ([-0-9.e+]+)f", cpp)
+        if not k:
+            # a range the right inlet can set: a stateful multiply, its range the cBinop's initial value
+            v = re.search(head + r"cBinop_onMessage\(_c, &Context\(_c\)->cBinop_(\w+), HV_BINOP_MULTIPLY, 0,", cpp)
+            k = v and re.search(r"cBinop_init\(&cBinop_" + v.group(1) + r", ([-0-9.e+]+)f\)", cpp)
         if not k or f32(float(k.group(1))) != f32(rng):
             raise SystemExit(f"hvcc_gen: {pd}: cRandom_{oid} multiplies by {k.group(1) if k else '?'}, the box in "
                              f"file order is a {kind} with range {rng}")
