@@ -2786,11 +2786,6 @@ impl<'a> Sim<'a> {
         Ok(())
     }
 
-    /// A `;` part whose destination is the dollar symbol `pat` (libpd / pdlang mode, `lower_pd_sends`): Pd's
-    /// `binbuf_eval` realises it from the box's incoming message `args` (`src/m_binbuf.c` ~663-672) and sends `m` to
-    /// what the name is bound to. The box is wired to one `[s NAME]` per name it can realise to
-    /// (`dollsym::pd_dollsym_candidates`); the message goes to the one of the realised name. A reference the message
-    /// does not supply, or a name no receive or table of the patch has, is refused (Pd posts an error).
     /// Is `node` a send only boxes with a dollar-symbol destination feed ([`Self::pd_dollsym_send`]'s candidates)?
     fn dollsym_part_send(&self, node: usize) -> bool {
         let mut ins = self.patch.edges.iter().filter(|e| e.dst_node == node);
@@ -2802,6 +2797,11 @@ impl<'a> Sim<'a> {
             })
     }
 
+    /// A `;` part whose destination is the dollar symbol `pat` (libpd / pdlang mode, `lower_pd_sends`): Pd's
+    /// `binbuf_eval` realises it from the box's incoming message `args` (`src/m_binbuf.c` ~663-672) and sends `m` to
+    /// what the name is bound to. The box is wired to one `[s NAME]` per name it can realise to
+    /// (`dollsym::pd_dollsym_candidates`); the message goes to the one of the realised name. A reference the message
+    /// does not supply, or a name no receive or table of the patch has, is refused (Pd posts an error).
     #[allow(clippy::too_many_arguments)]
     fn pd_dollsym_send(
         &mut self,
