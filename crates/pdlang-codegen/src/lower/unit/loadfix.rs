@@ -3,9 +3,15 @@
 //! Pd stores a `set N O U F` into a `block~` with DSP suspended (`block_set`, `src/d_ugen.c:169-216` at f009fd8d, the
 //! method's four `A_DEFFLOAT` atoms, `:351`) and builds the chain with that size when DSP starts, so a `set` that only
 //! load time sends is the same as those creation arguments. A float that only load time sends into a signal object's
-//! scalar inlet is likewise that inlet's constant for the whole run. [`fold`] writes both into the patch before any
-//! check reads it:
+//! scalar inlet is likewise that inlet's constant for the whole run, and a `resize N` that only load time sends to an
+//! array is its size before the first tick. [`fold`] writes these into the patch before any check reads it:
 //!
+//! - an `#X array` whose only messages are load-time `resize N` takes the last N as its size ([`fold_resizes`]); they
+//!   may come through `s NAME` boxes and through `;` parts of message boxes, a part's destination a literal name or a
+//!   dollar symbol (`\; \$1-tbl resize \$2`, `$1` from `[$0] -> [pack f f]`) realised from each message the box gets
+//!   at load as Pd's `binbuf_realizedollsym` does (`src/m_binbuf.c`). The `s` boxes go, and the parts are cut from
+//!   their boxes (a box left sending nothing goes), so the table's readers and load-time writers see no run-time
+//!   writer;
 //! - a `block~` of a sub-canvas whose every message source is load-only ([`load_only`]) and whose messages at load (the
 //!   static loadbang schedule's, [`load_messages`]) are all `set` with up to four float atoms takes the last one's atoms
 //!   as its arguments, and its message connections are dropped;
@@ -20,13 +26,16 @@
 //!
 //! A box is load-only when nothing but load time fires it: a `loadbang`; an IEM GUI that sends its saved value at load
 //! and has no receive name ([`is_init_gui`]), with every source, if any, load-only or one that never sends; or a
-//! message box, a number box with no receive or send name ([`is_plain_atom`]) or a box of [`LOAD_CLASSES`] with at
-//! least one load-only source and every other source one that never sends ([`dead_nodes`]); for an `r NAME`, the
+//! message box, a number box with no receive or send name ([`is_plain_atom`]), a `[float]` written as its value
+//! (`[$0]`, [`is_number_box`]) or a box of [`LOAD_CLASSES`] with at least one load-only source and every other source one that never sends ([`dead_nodes`]); for an `r NAME`, the
 //! sources are the `s NAME` boxes and `;` messages to NAME (of which the patch must have one), no live GUI or other
 //! box may send to NAME, and no GUI may receive on it when the build exposes NAME to the host ([`gui_receives`],
 //! `name_exposed`: under the default receive rule a GUI's receive that the patch also sends to is no host entry, so
 //! it is a readout). A host, any other GUI, a clock or a signal fires nothing in that set. Every other connection is kept,
-//! so the checks refuse it as before; a patch without a `block~` in a sub-canvas comes out unchanged.
+//! so the checks refuse it as before; a patch without a `block~` in a sub-canvas or an array comes out unchanged.
+//!
+//! The fold does not order a folded `resize` against the table's other load-time readers and writers: it takes the
+//! size as the table's from the start, as Pd's is once the load-time `resize` has run.
 
 use super::dead::dead_nodes;
 use super::region::{canvas_of, is_region_block, strictly_within};

@@ -1110,14 +1110,26 @@ fn a_load_time_semicolon_resize_is_the_tables_size() {
         for mode in MODES {
             let q = super::loadfix::fold(&loaded(&set, mode));
             let t = q.arrays.iter().find(|x| x.name == nm).expect("the table");
-            assert_eq!(t.size, loaded(&lit, mode).arrays[0].size, "{:?} {}", mode, nm);
+            assert_eq!(
+                t.size,
+                loaded(&lit, mode).arrays[0].size,
+                "{:?} {}",
+                mode,
+                nm
+            );
             assert!(
                 !q.nodes.iter().any(|x| x.body.iter().any(|b| b == "\\;")),
                 "{:?} {}",
                 mode,
                 nm
             );
-            assert_eq!(loaded_ir(&set, mode), loaded_ir(&lit, mode), "{:?} {}", mode, nm);
+            assert_eq!(
+                loaded_ir(&set, mode),
+                loaded_ir(&lit, mode),
+                "{:?} {}",
+                mode,
+                nm
+            );
         }
         let h = loaded(&set, CompatMode::Hvcc);
         assert_eq!(super::loadfix::fold(&h), h);
