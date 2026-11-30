@@ -1,5 +1,5 @@
 //! The sample loop's own costs on thumbv7em -O2 (the OWL build): the counter is an i32, so no i64 add is left in
-//! the loop; and the pd filters with a block-end flush (lop~, hip~, slop~, rpole~, cpole~, bp~) take no per-sample
+//! the loop; and the pd filters with a block-end flush (lop~, hip~, slop~, rpole~, cpole~, vcf~, bp~) take no per-sample
 //! test of their place in the tick, the loop flushing them after a run that ends a tick (`eval::PD_TICK_RUN_KEY`).
 //! The flush still lands after each tick's last sample, whatever the host's call sizes.
 use super::super::*;
@@ -40,11 +40,18 @@ fn filter_probes() -> Vec<(&'static str, bool, String)> {
         ("cpole~", "cpole~ 0.9 0", 2),
         ("slop~", "slop~ 1000 0.5 0.5 0.5 0.5", 1),
         ("bp~", "bp~ 1000 10", 1),
+        ("vcf~", "vcf~ 2", 2),
     ];
     let mut v = Vec::new();
     for (name, obj, inlet) in objs {
-        v.push((name, false, probe(obj, None)));
-        v.push((name, true, probe(obj, Some(inlet))));
+        // vcf~'s centre inlet is wired too (`plc_vcf`: the build refuses it unconnected)
+        let extra = if name == "vcf~" {
+            "#X connect 0 0 3 1;\n"
+        } else {
+            ""
+        };
+        v.push((name, false, probe(obj, None) + extra));
+        v.push((name, true, probe(obj, Some(inlet)) + extra));
     }
     v
 }
@@ -66,6 +73,11 @@ fn the_sample_loop_steps_an_i32_counter() {
     for (name, blk, text) in filter_probes() {
         for mode in [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang] {
             if name == "slop~" && mode == CompatMode::Hvcc {
+                continue;
+            }
+            // the pd vcf~'s tabfudge has i64 adds of its own, in its integer arm behind a branch
+            // (`kernels::pd_vcf_tabfudge_int`): not the loop's counter
+            if name == "vcf~" && mode != CompatMode::Hvcc {
                 continue;
             }
             let ir = with_pin(|| m7_o2(&text, mode));

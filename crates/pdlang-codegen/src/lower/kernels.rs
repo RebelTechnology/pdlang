@@ -398,7 +398,8 @@ fn pd_tab_lerp<'ctx>(
 }
 
 /// Cycle 120 (w1-pdvcf): the words of a pd-mode `vcf~` slot (`FilterKind::PdVcf`): 0 = re, 1 = im (f32,
-/// Pd's `c_re` / `c_im`), 2 = the sample count in Pd's 64-sample block (i32, 0..63). Cycle 138 (w3-vcfamp,
+/// Pd's `c_re` / `c_im`), 2 = the sample count in Pd's 64-sample block (i32, 0..63; in a tick-run loop the run's end
+/// sets it, [`pd_vcf_step`]). Cycle 138 (w3-vcfamp,
 /// B123): 3 = the bits of the q the cache below was computed from (i32), 4 = that q's qinv (f32), 5 = its
 /// ampcorrect (f32) ([`pd_vcf_qcoefs`]). build.rs starts them at (+0's bits, 0, 1.0f): exactly what q = +0 gives,
 /// so the cache is always consistent and any other first q recomputes on the first sample.
@@ -853,7 +854,10 @@ pub(super) fn pd_vcf_qcoefs<'ctx>(
 /// `q` is Pd's `c_q` (read each sample: it changes only between blocks; qinv / ampcorrect come from
 /// [`pd_vcf_qcoefs`], recomputed only when q's bits change, cycle 138), `isr` its `c_isr`. `base` is the slot
 /// ([`PD_VCF_WORDS`]); after the 64th sample of each block the stored re / im are flushed to 0 when
-/// PD_BIGORSMALL (d_osc.h:185-188); the outputs are the unflushed values. Returns (out1, out2).
+/// PD_BIGORSMALL (d_osc.h:185-188); the outputs are the unflushed values. In a tick-run loop (`run`,
+/// `eval::PD_TICK_RUN_KEY`) the sample stores the unflushed re / im and leaves the block count and the flush to the
+/// run's end (`abi::emit_block_loop`), as a pd `cpole~`'s does: word 2 is then the run's place in the tick. Every
+/// other loop (a cut tick, a `block~` region) counts and flushes per sample. Returns (out1, out2).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn pd_vcf_step<'ctx>(
     module: &Module<'ctx>,
@@ -865,6 +869,7 @@ pub(super) fn pd_vcf_step<'ctx>(
     q: FloatValue<'ctx>,
     isr: FloatValue<'ctx>,
     base: PointerValue<'ctx>,
+    run: bool,
 ) -> (FloatValue<'ctx>, FloatValue<'ctx>) {
     let zero = f32t.const_float(0.0);
     let one = f32t.const_float(1.0);
@@ -931,6 +936,12 @@ pub(super) fn pd_vcf_step<'ctx>(
     // q <= 0 (or NaN): the reference's second loop, r = 0 folded: out1 = in1 * ampcorrect, out2 = +0
     let ore = sel(qpos, fre, a0, "pdvcf_re");
     let oim = sel(qpos, fim, zero, "pdvcf_imo");
+    if run {
+        // a tick-run loop counts and flushes at its runs' ends
+        builder.build_store(base, ore).unwrap();
+        builder.build_store(pim, oim).unwrap();
+        return (ore, oim);
+    }
     // the block count and the once-per-block flush of the stored state
     let n = builder
         .build_load(i32t, pn, "pdvcf_n")
