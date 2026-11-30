@@ -1037,8 +1037,9 @@ void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples,
   (`herr39_e04`), a symbol atom in a message box that can reach anything but a `print`
   (`herr39_e03`, the pre-cycle-39 text), and everything the static schedule already refused.
 - **Known gap:** the signal sweep's render shims do not define the hook, so a print + signal patch
-  is not a `harness/corpus.txt` row (its link would fail); its trace is gated by `ctlvec-pdlang`
-  (`p3_order_width_dac`), its audio is not.
+  is not a `harness/corpus.txt` row (its link would fail); its trace and its audio are gated by the
+  compliance suite's row `ctlprobe-p3_order_width_dac-hvcc` (`tests/cases/ctlprobe.mk`, `trace` and `exact` vs
+  hvcc's own C, through `tests/host.c`, which defines the hook).
 
 ## `print~`: the `pdlang_host_print_str` import (libpd / pdlang mode)
 

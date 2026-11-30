@@ -117,12 +117,17 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   as their libpd goldens do; the `-hvcc` rows of `cases/ctlvec.mk`: hvcc's `tests/test_control.py` vectors, every
   call of it but `test_select`, which hvcc's own test skips, and `test_list_store2`, for which hvcc's own emcc build
   prints garbage (`docs/HVCC-SCOPE.md`); each golden's trace equals hvcc's own `.golden.txt` of the patch line for
-  line, and its expect-error vectors are `refused` rows, `test_tabread_no_args` a `warned` one): its prerequisite is then `golden/hvcc/<patch>.out` (+ `.trace`), and
+  line, and its expect-error vectors are `refused` rows, `test_tabread_no_args` a `warned` one; the `-hvcc` rows of
+  `cases/ctlprobe.mk` and `cases/ctlabs.mk`: pdlang's own hvcc-mode control probes, whose goldens' traces equal the
+  probes' hand-written traces over the frames those covered, but for two `list store` sends hvcc stamps with the
+  start of the host call, 64 frames here and 1024 there): its prerequisite is then `golden/hvcc/<patch>.out` (+ `.trace`), and
   `rules.mk` builds its patch with `--host-receive-all`, as every hvcc parity run builds (decision D102); a `-hvcc`
   row against libpd keeps the build it had. The hvcc oracle is `oracle/hvcc_gen.py` (runs hvcc on the patch with the
   hvcc venv's Python, `$PDLANG_HVCC_PY`, which the CI image sets; standard library otherwise), `oracle/hvcc_render.c`
   (the host linked with hvcc's generated C: hv_processInline in 64-frame calls, the input, output, trace and
-  `.events` formats of `libpd_render.c`; a print line is `<ms>\t<name>: <text>`, hvcc's `hv_msg_toString`) and
+  `.events` formats of `libpd_render.c`; a print line is `<ms>\t<name>: <text>`, hvcc's `hv_msg_toString`, `<ms>` the
+  message's timestamp in samples as milliseconds in double, as `host.c` prints it: hvcc's `hv_samplesToMilliseconds`
+  rounds to float, which moves the third decimal of a late print) and
   `oracle/hvcc_render.sh` (builds them as `harness/harness.py` does: gcc -O2, `-DHV_SIMD_NONE`, C11 / C++11, linked
   with g++, in `$BUILD/hvcc/<patch>/`). hvcc gives every object a fresh random id per build, so each of a golden's two
   renders is its own hvcc build, and the golden is kept only when both are byte for byte identical (`golden-check`

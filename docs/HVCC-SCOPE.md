@@ -105,7 +105,7 @@ refuses are HoldStill, Grost2, 1927v13, Dustbowl13 and SlowCollapse11.
 
 | tests/*.py | methods | hvcc skips / comments out | D103 oracle-blocked | leg | in `full` | native | wasm |
 |---|---|---|---|---|---|---|---|
-| test_control.py | 108 | test_select | test_list_store2 (documented, not run: hvcc's own emcc build prints garbage, hvN = G, hvE != G; `docs/DESIGN-control-runtime.md`; p52e, the same patch with numeric lists, is a row of `ctlvec-pdlang`) | tests (the `ctlvec-test-*-hvcc` rows of `tests/cases/ctlvec.mk`, vs hvcc's own C; HV_SIMD_NONE, gcc; the 5 expect-error vectors `refused` / `warned` rows, test_empty_message a trace row) | yes | 106 of 108 (107 run) | 106 of 108 (107 run) |
+| test_control.py | 108 | test_select | test_list_store2 (documented, not run: hvcc's own emcc build prints garbage, hvN = G, hvE != G; `docs/DESIGN-control-runtime.md`; p52e, the same patch with numeric lists, is a row of `tests/cases/ctlprobe.mk`, `ctlprobe-p52e_list_store2_numeric-hvcc`) | tests (the `ctlvec-test-*-hvcc` rows of `tests/cases/ctlvec.mk`, vs hvcc's own C; HV_SIMD_NONE, gcc; the 5 expect-error vectors `refused` / `warned` rows, test_empty_message a trace row) | yes | 106 of 108 (107 run) | 106 of 108 (107 run) |
 | test_control_expr.py | 48 | test_complex_expr2 (commented out) | - | tests (the `ctlexpr-test-*-hvcc` rows of `tests/cases/ctlexpr.mk`, vs hvcc's own C; HV_SIMD_NONE, gcc) | yes | 47 of 48 (47 run) | 47 of 48 (47 run) |
 | test_midi.py | 14 | test_midiin | test_midiin (`midivec --all`: hvcc's native build prints 0 of the golden's 465 lines) | midivec | yes | 13 of 14 (13 run) | 13 of 14 (13 run) |
 | test_midi_out.py | 14 | test_midiout (no golden file) | - | midivec | yes | 13 of 14 (13 run) | 13 of 14 (13 run) |
