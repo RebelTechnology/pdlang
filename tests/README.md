@@ -52,8 +52,8 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   look for an abstraction in the patch's own folder). An abstraction several families load is in `patches/shared/`,
   with a link `../shared/<name>` to it in each of their folders. A name is unique across the folders (a row
   `<patch>-<mode>` finds its patch through `rules.mk`'s VPATH over them): name a patch with a prefix, never after an
-  object; `t_delays.pd` / `t_delays_long.pd`, hvcc's abstractions, keep their names because the `sigexpr-` patches
-  name them, as do `variable_args.pd` and the sub-folder `patches/ctlvec/abs/` the `ctlvec-` patches load (hvcc's
+  object; `t_delays.pd` / `t_delays_long.pd`, hvcc's abstractions, keep their names because the `sigexpr-` and
+  `hvcyclone-` patches name them (in `patches/shared/`), as do `variable_args.pd` and the sub-folder `patches/ctlvec/abs/` the `ctlvec-` patches load (hvcc's
   own layout: `declare -path abs`, a box `abs/load_another`). A new patch goes in its family's folder; `python3 tests/tools/relocate.py` moves a file that is not
   there (a flat file, or an abstraction a second family now loads) with `git mv` and rewrites the `tests/patches/`
   paths that name it in the tracked files; `--check` lists both and exits 1 (`relocate.py`'s docstring). `make
@@ -120,7 +120,10 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   line, and its expect-error vectors are `refused` rows, `test_tabread_no_args` a `warned` one; the `-hvcc` rows of
   `cases/ctlprobe.mk` and `cases/ctlabs.mk`: pdlang's own hvcc-mode control probes, whose goldens' traces equal the
   probes' hand-written traces over the frames those covered, but for two `list store` sends hvcc stamps with the
-  start of the host call, 64 frames here and 1024 there): its prerequisite is then `golden/hvcc/<patch>.out` (+ `.trace`), and
+  start of the host call, 64 frames here and 1024 there; the `-hvcc` rows of `cases/hvcyclone.mk`: hvcc's
+  `tests/test_signal_cyclone.py` vectors, every call but `test_bit_shift`, which hvcc's own test skips, and pdlang's
+  own probes of the cyclone signal objects hvcc ships, each golden's trace equal to hvcc's `.golden.txt` or the
+  probe's hand-written trace line for line): its prerequisite is then `golden/hvcc/<patch>.out` (+ `.trace`), and
   `rules.mk` builds its patch with `--host-receive-all`, as every hvcc parity run builds (decision D102); a `-hvcc`
   row against libpd keeps the build it had. The hvcc oracle is `oracle/hvcc_gen.py` (runs hvcc on the patch with the
   hvcc venv's Python, `$PDLANG_HVCC_PY`, which the CI image sets; standard library otherwise), `oracle/hvcc_render.c`
@@ -152,15 +155,16 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `HVCC_TARGET=wasm32`; `oracle/hvcc_wasm_stdio.h` gives its renderer the standard streams for files, which
   STANDALONE_WASM's libc cannot open), runs it under wasmtime and fails on any golden it does not reproduce, the audio
   as `exact` compares it and the trace as `trace` does (a NaN sample equals any NaN sample, a NaN atom any NaN atom,
-  C1): all 417 hvcc goldens (45 of `cases/tabsighv.mk`, 60 of `cases/ctlexpr.mk`, 53 of `cases/sigexpr.mk`, 101 of
-  `cases/ctlvec.mk`, 154 of `cases/ctlprobe.mk`, 4 of `cases/ctlabs.mk`) are reproduced, 409 byte for byte and 8 (`ctlexpr-` and `sigexpr-test-cos-acos-cosh-acosh`, `-log10`,
+  C1): all 443 hvcc goldens (45 of `cases/tabsighv.mk`, 60 of `cases/ctlexpr.mk`, 53 of `cases/sigexpr.mk`, 101 of
+  `cases/ctlvec.mk`, 154 of `cases/ctlprobe.mk`, 4 of `cases/ctlabs.mk`, 26 of `cases/hvcyclone.mk`) are reproduced,
+  435 byte for byte and 8 (`ctlexpr-` and `sigexpr-test-cos-acos-cosh-acosh`, `-log10`,
   `-sin-asin-sinh-asinh`, `-tan-atan-tanh-atanh`) with NaNs of the other sign from hvcc's emcc build, printed (control
   `expr`) or as samples (`expr~`). pdlang's wasm32 objects of the `tabsighv.mk` and `ctlexpr.mk` rows
   import no libm function but `fmaf`, `fminf` and `fmaxf`, which are exact, so wasi-libc and glibc cannot part
   them; each wasm32 render equals its native one byte for byte. Those of the `sigexpr.mk` `-hvcc` rows call wasi-libc's
   float libm (`sinf`, `powf`, `erff`, ...), as hvcc's emcc build calls emscripten's: on these rows' inputs every result
   equals glibc's, so 49 of the 53 wasm32 renders equal their native ones byte for byte and the other 4 (the same 4
-  patches) differ only in NaN samples' signs. Each wasm32 render of a `ctlvec.mk`, `ctlprobe.mk` or `ctlabs.mk` row equals its
+  patches) differ only in NaN samples' signs. Each wasm32 render of a `ctlvec.mk`, `ctlprobe.mk`, `ctlabs.mk` or `hvcyclone.mk` row equals its
   native one byte for byte. A row whose emcc build differs from its native golden beyond C1's NaN
   rule would need a wasm golden of its own.
 
