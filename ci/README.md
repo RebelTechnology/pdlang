@@ -92,7 +92,7 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 | `pdref-gate [--baseline FILE]` | The gated pdref leg, per mode of `PDREF_GATE_MODES` (see [Compatibility modes](#compatibility-modes)). `--baseline` is for testing the gate only. | yes | 10-16 s per mode; ~3 min with a cold cargo build |
 | `plibpd-gate [--baseline FILE]` | The driven OWL library leg, per mode. | yes | ~7 s per mode |
 | `fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']` | The FascinationMachine vs libpd leg, per mode. The options are for testing the gate only. | yes | ~8 s per mode |
-| `ctlvec-pdlang`, `cyclone`, `ctlexpr`, `sigexpr` `[control_vectors.py args]` | The control-vector legs (below). | yes | ~26 s (`cyclone`) |
+| `ctlvec-pdlang`, `cyclone`, `sigexpr` `[control_vectors.py args]` | The control-vector legs (below). | yes | ~26 s (`cyclone`) |
 | `tests` | The compliance test suite (`tests/README.md`): `make -C tests validate check` with the debug `pdlang`, the build in `$SCRATCH_DIR/pdlang_tests/` (fresh each run, its log `pdlang_tests.log`) and the goldens in `$SCRATCH_DIR/pdlang_tests_golden/` (kept). Fails on a validate error, a FAIL or a missing result. Leg of `full`. | yes | ~2 s warm (debug build) |
 | `extsig` | The signal-external leg (Pd's extra/ classes the compiler embeds, through the shim) vs the shim-hosted run of the same C, >= 120 dB (expected inf). | yes | ~7 s warm (debug build) |
 | `extlib` | The C externals library (`externals/build.sh native\|wasm32\|arm <outdir>`: the shim and the 3 built-in classes): `harness/testdata/extlib-cycle258`'s `lrshift~` / `choice` patches render bit for bit equal natively and on wasm32 under wasmtime, an `lrshift~` patch links for thumbv7em, its `-emit-header` names the library; the arm library has no stdio / heap / syscall reference (`nm -u`), its shim state is below 100,000 B, the lowered classes fit the arm pools (`harness/ext_pool_check.sh`), and the shim's formatter equals `vsnprintf` (`harness/test_pdshim_fmt.c`). | yes | ~1 min warm (debug build) |
@@ -147,7 +147,7 @@ In order, each leg failing the tier:
 8. `sweep-err`.
 9. For each mode of `PDREF_GATE_MODES` (`libpd pdlang`): `pdcheck --compat <mode>`, the pdref gate,
    the plibpd gate and the fmpd gate (see [Compatibility modes](#compatibility-modes)).
-10. `ctlvec-pdlang`, `cyclone`, `ctlexpr`, `sigexpr`, `tests`,
+10. `ctlvec-pdlang`, `cyclone`, `sigexpr`, `tests`,
     `extsig`, `extlib`, `midivec`, `paramvec`, `fm-gate`,
     `plib-gate`, `forms-gate`, `vanilla-inv`, `hvcc-scope` (below).
 
@@ -159,11 +159,15 @@ In order, each leg failing the tier:
   HV_SIMD_NONE built with gcc (`hvN`) and with emcc under wasmtime (`hvE`): columns `hvN=G`,
   `hvE=G`, `natG`, `natH`, `wasmG`, `wasmE`, `wasmH`, plus a thumbv7em link. Negative rows
   (`--probe-fail`, a deliberately wrong golden) must differ on native and wasm (`EXPECTED-FAIL ok`).
-- **cyclone**, **ctlexpr**, **sigexpr**: the same contract on hvcc's `test_signal_cyclone.py`,
-  `test_control_expr.py` and `test_signal_expr.py` vectors (`control_vectors.py --suite ...`; the
+- **cyclone**, **sigexpr**: the same contract on hvcc's `test_signal_cyclone.py` and
+  `test_signal_expr.py` vectors (`control_vectors.py --suite ...`; the
   supported and left-out lists are in `harness/control_vectors.py`) plus probe lists. The same patches
   vs libpd in libpd and pdlang mode are rows of `tests`: the `sigexpr-pd` leg moved there
-  (`tests/cases/sigexpr.mk`, `expr~`; `tests/cases/ctlexpr.mk`, control `expr`).
+  (`tests/cases/sigexpr.mk`, `expr~`; `tests/cases/ctlexpr.mk`, control `expr`). hvcc's
+  `test_control_expr.py` vectors and the hvcc-mode control `expr` probes are rows of `tests` too: the `-hvcc` rows
+  of `tests/cases/ctlexpr.mk`, vs mainline hvcc's own C (the hvcc goldens, HV_SIMD_NONE built with gcc), each also
+  as a wasm32 render and a thumbv7em link, with a negative row (`n136_pd_outlet_order-hvcc`, `trace-differs` vs
+  libpd's golden: hvcc mode must not give Pd's outlet order).
 - **midivec**: hvcc's `tests/test_midi.py` events (and the `test_midi_out` side through
   `pdlang_host_send`) into hvcc and pdlang, line-exact; `test_midiin` is oracle-blocked and runs
   only with `--all`.
@@ -207,7 +211,8 @@ In order, each leg failing the tier:
   (`tests/cases/tabsig.mk`, also the 12 `tabplay~` rows hvcc mode runs against libpd), and so did the hvcc-mode
   table leg (`tests/cases/tabsighv.mk`: `tabread~` / `tabread4~` / `tabwrite~` / `tabosc4~` in hvcc mode
   vs mainline hvcc's own C, the hvcc goldens; each row also as pdlang's wasm32 build under wasmtime against the same
-  golden and its thumbv7em build linked, `tests/README.md` "Targets"), and so did every row of the
+  golden and its thumbv7em build linked, `tests/README.md` "Targets"), and so did the hvcc-mode control `expr` leg
+(the `-hvcc` rows of `tests/cases/ctlexpr.mk`, above), and so did every row of the
   vanilla-object leg: its `value`, `switch~`, `array` subcommand, run-time table, constant `set` / `symbol` re-target and
   symbol-argument `route` rows, prefixes `p154`-`p191` and `p341`, and its run-time symbol value, `text`,
   `makefilename` / run-time send name, GUI alias and run-time table / text name rows, prefixes `p193`-`p216`,
@@ -326,7 +331,7 @@ In order, each leg failing the tier:
 ## Compatibility modes
 
 pdlang's default is `-fcompat=pdlang`. Every leg that compares pdlang with hvcc (the emit / link
-candidates, parity, sweep, sweep-err, ctlvec-pdlang, cyclone, ctlexpr, sigexpr, tests (its hvcc goldens), midivec,
+candidates, parity, sweep, sweep-err, ctlvec-pdlang, cyclone, sigexpr, tests (its hvcc goldens), midivec,
 paramvec, fm, plib, forms, hvcc-scope) passes `-fcompat=hvcc` explicitly. The legs against libpd pass
 `-fcompat=<mode>` for each mode they cover: pdcheck and the pdref / plibpd / fmpd gates for each mode
 of `PDREF_GATE_MODES` (one list in `ci/run.sh`; adding a mode is one word there), the other libpd

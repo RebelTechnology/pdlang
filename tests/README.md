@@ -29,7 +29,12 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   <regex>` is `trace` with the golden's lines matching the regex left out (console posts Pd makes and pdlang does
   not); it fails when no line matches. `trace-extra <regex>` is its mirror: `trace` with pdlang's lines matching the
   regex left out (a post of pdlang's own, a documented limit such as `ext-heap-cap`); it fails when no line of
-  pdlang's matches. `link` (the thumbv7em rows, below) passes when the compile and the link both exited 0, from the
+  pdlang's matches. `trace-differs` is a negative row's check, `trace` negated: it passes iff the row's trace differs
+  from the golden's (a line's text or time, or the count), and is written `trace-differs $@ $^ golden/<oracle>/<patch>.out`
+  with the other oracle's golden of the row's own patch after `$^`, the golden it compares with (`tools/cases.py`:
+  such an argument is made before the row's checks run, as an order-only prerequisite, and `make validate` fails on
+  one of another patch); `n136_pd_outlet_order-hvcc` holds that hvcc mode does not give Pd's outlet order (vs
+  libpd's golden) beside its `trace` against hvcc's. It needs no `deviations.tsv` line. `link` (the thumbv7em rows, below) passes when the compile and the link both exited 0, from the
   row's `.log`. `trace-trim` is `trace` with the spaces at the end of each line not compared
   (Pd's `binbuf_eval` post `NAME: no such object ` ends in one, pdlang's does not); it fails when no golden line
   ends in a space. The trace checks compare each line atom for atom as text, except that a NaN
@@ -96,7 +101,8 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   patch beside it, or one that is not one line holding a positive integer.
 - hvcc goldens: a `-hvcc` row is judged against libpd's golden (`golden/libpd/<patch>.out`) when hvcc mode lowers
   the object as Pd's class (the `tabplay~` rows of `cases/tabsig.mk`), and against mainline hvcc's own C when hvcc
-  mode matches hvcc (`cases/tabsighv.mk`): its prerequisite is then `golden/hvcc/<patch>.out` (+ `.trace`), and
+  mode matches hvcc (`cases/tabsighv.mk`; the `-hvcc` rows of `cases/ctlexpr.mk`, control `expr`: hvcc's
+  `tests/test_control_expr.py` vectors and pdlang's own hvcc-mode probes): its prerequisite is then `golden/hvcc/<patch>.out` (+ `.trace`), and
   `rules.mk` builds its patch with `--host-receive-all`, as every hvcc parity run builds (decision D102); a `-hvcc`
   row against libpd keeps the build it had. The hvcc oracle is `oracle/hvcc_gen.py` (runs hvcc on the patch with the
   hvcc venv's Python, `$PDLANG_HVCC_PY`, which the CI image sets; standard library otherwise), `oracle/hvcc_render.c`

@@ -1,6 +1,6 @@
-# Control expr in libpd and pdlang mode (Pd's x_vexp semantics: docs/DESIGN-parser.md section 3.7). Every patch runs
-# from its own loadbang and prints each expr's outlets; control expr has no signal output, so `exact` holds the
-# audio silent and `trace` holds the prints.
+# Control expr in libpd and pdlang mode (Pd's x_vexp semantics: docs/DESIGN-parser.md section 3.7) and, at the end,
+# in hvcc mode vs hvcc's own C (section 3.4). Every patch runs from its own loadbang and prints each expr's outlets;
+# control expr has no signal output, so `exact` holds the audio silent and `trace` holds the prints.
 
 # hvcc's tests/pd/control_expr patches, verbatim (tests/PROVENANCE): one expr operator or function each.
 ctlexpr-test-abs-libpd ctlexpr-test-abs-pdlang: golden/libpd/ctlexpr-test-abs.out
@@ -300,7 +300,7 @@ p139qm_fact-libpd p139qm_fact-pdlang: golden/libpd/p139qm_fact.out
 
 # hvcc mode vs mainline hvcc's own C (the hvcc goldens, golden/hvcc/; tests/README.md): hvcc's control expr
 # semantics (C typing, an outlet order of its own), every row line-exact, and each also on wasm32 and thumbv7em
-# (the derived rows). hvcc's tests/test_control_expr.py vectors (every patch of hvcc's tests/pd/control_expr but
+# (the derived rows). The golden is hvcc's HV_SIMD_NONE build by gcc only (no other SIMD flavour, no clang build). hvcc's tests/test_control_expr.py vectors (every patch of hvcc's tests/pd/control_expr but
 # complex-expr2, which hvcc's own test leaves out) first.
 ctlexpr-test-abs-hvcc: golden/hvcc/ctlexpr-test-abs.out
 	exact $@ $^
