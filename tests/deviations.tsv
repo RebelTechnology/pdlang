@@ -214,3 +214,4 @@ pewh_root2-libpd	snr	a transform's results that cancel to near zero round to oth
 pewh_root2-pdlang	snr	pdlang mode runs fft~ / ifft~ / rfft~ / rifft~ in binary32	docs/DESIGN-compat.md (fft-float)
 pqtick_d-libpd	snr	libpd's expr~ vector loop calls glibc libmvec _ZGVbN4v_tanf, pdlang the scalar tanf, and libpd's -ffast-math vector /~ (over_perf8) is rcpps and one Newton step, pdlang a division: ulps on most samples	tests/cases/qtick.mk
 pqtick_d-pdlang	snr	libpd's expr~ vector loop calls glibc libmvec _ZGVbN4v_tanf, pdlang the scalar tanf, and libpd's -ffast-math vector /~ (over_perf8) is rcpps and one Newton step, pdlang a division: ulps on most samples	tests/cases/qtick.mk
+pmorf_e_fftsel-pdlang	snr	pdlang mode runs fft~ / ifft~ / rfft~ / rifft~ in binary32	docs/DESIGN-compat.md (fft-float)

@@ -880,11 +880,11 @@ table.
 * **Measured**: 43 of the 50 methods of hvcc's `tests/test_signal_expr.py` (48 run) line-exact native + wasm vs the
   golden and hvcc, ARM links, plus 4 probes and one negative; the 7 left out and their causes, every command and row:
   `35ea9b65:harness/evidence/sigexpr-cycle137/RESULTS.md`. Cycle 138: `test_isnan` joins them (its `expr log(-1)` is
-  fired from a `del`, §3.6): 44 of 50. All 48 run methods (and `test-add`, which no method runs) and the 5 `p137`
+  fired from a `del`, §3.6): 44 of 50. All 48 run methods (and `test-add`, which no method runs) and the 4 `p137`
   probes are now the `-hvcc` rows of the compliance suite's `tests/cases/sigexpr.mk` (the `tests` leg of `full`), each
   rendered from the tapped copy (a `dac~` on every `expr~` outlet), its audio exact and its trace line-exact vs hvcc's
   own C (HV_SIMD_NONE, gcc; the hvcc goldens of `tests/README.md`), natively and as a wasm32 render, and linked for
-  thumbv7em; `p137_neg_reversed-hvcc` holds that the outlets print in hvcc's order, not control `expr`'s reversed one.
+  thumbv7em; `p137_outlets-hvcc` also holds that the outlets print in hvcc's order, not control `expr`'s reversed one.
 
 ### 3.6 Built (cycle 138, D4 step 3): control `expr` on the run-time control queue
 
