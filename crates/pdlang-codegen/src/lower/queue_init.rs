@@ -918,6 +918,8 @@ pub(super) struct QueueRt<'ctx> {
     pub(super) snap_fns: Vec<(usize, FunctionValue<'ctx>)>,
     /// Cycle 115 (w1-envthr, D2): per pd-mode queue-lowered threshold~ (plan order), its `pdlang_qthr<k>` kernel.
     pub(super) thr_fns: Vec<FunctionValue<'ctx>>,
+    /// The parts of the pd-mode env~ / threshold~ / snapshot~ kernels a block loop's run calls apart.
+    pub(super) pd_tick_parts: PdTickParts<'ctx>,
     /// Cycle 150 (w1-tabplaydone): per done-connected pd-mode queue-driven tabplay~ (`QueuePlan::tabp_dones` order):
     /// (node, its `pdlang_qtpdone<k>` kernel).
     pub(super) tabpd_fns: Vec<(usize, FunctionValue<'ctx>)>,
@@ -930,6 +932,19 @@ pub(super) struct QueueRt<'ctx> {
     pub(super) pd: Option<usize>,
     /// Cycle 123: [`QLayout::sc`], pdlang mode's sample clock (`None` in hvcc and libpd mode).
     pub(super) sc: Option<pdlang_control::control::SClock>,
+}
+
+/// The pd-mode env~ / threshold~ / snapshot~ kernels split at the tick's start and end, for a block loop's run, which
+/// never crosses a tick and knows its place in it (abi.rs `emit_block_loop`): the run calls the per-sample part each
+/// sample and the tick parts once, so no sample tests its place in the tick. Empty in hvcc mode.
+#[derive(Clone, Default)]
+pub(super) struct PdTickParts<'ctx> {
+    /// Per env~ (`QueuePlan::envs` order): `pdlang_envin<k>`, `pdlang_envend<k>`.
+    pub(super) env: Vec<[FunctionValue<'ctx>; 2]>,
+    /// Per threshold~ (`QueuePlan::thrs` order): `pdlang_qthrstart<k>`, `pdlang_qthrscan<k>`, `pdlang_qthrend<k>`.
+    pub(super) thr: Vec<[FunctionValue<'ctx>; 3]>,
+    /// Per snapshot~ (`QueuePlan::snaps` order): `pdlang_qsnapend<k>` for a pd-mode `snapshot~`, else `None`.
+    pub(super) snap: Vec<Option<FunctionValue<'ctx>>>,
 }
 
 /// Every constant ms a `SetMs` statement uses (their samples are computed by init).
@@ -1519,6 +1534,30 @@ pub(super) fn build_queue_init<'ctx>(
     let thr_fns: Vec<FunctionValue<'ctx>> = (0..q.thrs.len())
         .map(|k| build_pd_thr_kernel(module, builder, q, &lay, k))
         .collect();
+    let pd_tick_parts = if q.pd {
+        PdTickParts {
+            env: (0..q.envs.len())
+                .map(|k| {
+                    [
+                        build_pd_env_in_kernel(module, builder, q, &lay, k),
+                        build_pd_env_end_kernel(module, builder, q, &lay, k),
+                    ]
+                })
+                .collect(),
+            thr: (0..q.thrs.len())
+                .map(|k| build_pd_thr_part_kernels(module, builder, q, &lay, k))
+                .collect(),
+            snap: (0..q.snaps.len())
+                .map(|k| {
+                    let s = &q.snaps[k];
+                    (!s.vsnap && s.print.is_none())
+                        .then(|| build_pd_snap_end_kernel(module, builder, q, &lay, k))
+                })
+                .collect(),
+        }
+    } else {
+        PdTickParts::default()
+    };
     let tabpd_fns: Vec<(usize, FunctionValue<'ctx>)> = (0..q.tabp_dones.len())
         .map(|k| {
             (
@@ -1600,6 +1639,7 @@ pub(super) fn build_queue_init<'ctx>(
             .collect(),
         snap_fns,
         thr_fns,
+        pd_tick_parts,
         tabpd_fns,
         bang_fns,
         ext_clocks: q.ext_clocks.clone(),
@@ -2520,17 +2560,8 @@ fn build_pd_env_kernel<'ctx>(
     let llctx = module.get_context();
     let i32t = llctx.i32_type();
     let f32t = llctx.f32_type();
-    let f64t = llctx.f64_type();
     let ptrt = llctx.ptr_type(AddressSpace::default());
-    let e = &q.envs[k];
     let w0 = pd_env_base(q, lay, k);
-    let npts = i32t.const_int(e.window as u64, false);
-    let rp = if !e.period.is_multiple_of(64) {
-        e.period + 64 - e.period % 64
-    } else {
-        e.period
-    };
-    let rpv = i32t.const_int(rp as u64, false);
     let f = module.add_function(
         &format!("pdlang_env{}", k),
         llctx
@@ -2543,25 +2574,10 @@ fn build_pd_env_kernel<'ctx>(
     let ts = f.get_nth_param(2).unwrap().into_int_value();
     let entry = llctx.append_basic_block(f, "entry");
     let blk = llctx.append_basic_block(f, "blk");
-    let sc = llctx.append_basic_block(f, "slot.check");
-    let sb = llctx.append_basic_block(f, "slot.body");
-    let vc = llctx.append_basic_block(f, "v.check");
-    let vb = llctx.append_basic_block(f, "v.body");
-    let vd = llctx.append_basic_block(f, "v.done");
-    let sd = llctx.append_basic_block(f, "slot.done");
-    let out = llctx.append_basic_block(f, "out");
-    let mc = llctx.append_basic_block(f, "mv.check");
-    let mb = llctx.append_basic_block(f, "mv.body");
-    let md = llctx.append_basic_block(f, "mv.done");
     let ret = llctx.append_basic_block(f, "ret");
     let c = |v: usize| i32t.const_int(v as u64, false);
     builder.position_at_end(entry);
-    let cp = builder.build_alloca(i32t, "count").unwrap();
-    let jp = builder.build_alloca(i32t, "j").unwrap();
-    let vp = builder.build_alloca(i32t, "v").unwrap();
-    let ap: Vec<PointerValue> = (0..4)
-        .map(|l| builder.build_alloca(f32t, &format!("a{}", l)).unwrap())
-        .collect();
+    let slots = PdEnvSlots::new(builder, i32t, f32t);
     // in[(ts - 1) & 63] = x
     let sm1 = builder.build_int_sub(ts, c(1), "sm1").unwrap();
     let low = builder.build_and(sm1, c(63), "low").unwrap();
@@ -2575,8 +2591,151 @@ fn build_pd_env_kernel<'ctx>(
         .build_int_compare(IntPredicate::EQ, low, c(63), "last")
         .unwrap();
     builder.build_conditional_branch(last, blk, ret).unwrap();
-    // the block: for (count = phase, j = 0; count < npoints; count += rp, j++)
     builder.position_at_end(blk);
+    emit_pd_env_tick(module, builder, q, lay, k, f, base, &slots, ret);
+    builder.position_at_end(ret);
+    builder.build_return(None).unwrap();
+    f
+}
+
+/// `pdlang_envin<k>(base, x, i)`: the per-sample half of `pdlang_env<k>` in a block loop's run (abi.rs
+/// `emit_block_loop`, `QueueRt::pd_tick_parts`): `x` into the tick's input at `i`, the sample's place in the tick
+/// (the run's place plus the sample's in the run), with no test of that place; `pdlang_envend<k>` runs the block.
+fn build_pd_env_in_kernel<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    q: &pdlang_control::control::QueuePlan,
+    lay: &QLayout,
+    k: usize,
+) -> FunctionValue<'ctx> {
+    let llctx = module.get_context();
+    let i32t = llctx.i32_type();
+    let f32t = llctx.f32_type();
+    let ptrt = llctx.ptr_type(AddressSpace::default());
+    let w0 = pd_env_base(q, lay, k);
+    let f = module.add_function(
+        &format!("pdlang_envin{}", k),
+        llctx
+            .void_type()
+            .fn_type(&[ptrt.into(), f32t.into(), i32t.into()], false),
+        Some(Linkage::Internal),
+    );
+    let base = f.get_nth_param(0).unwrap().into_pointer_value();
+    let x = f.get_nth_param(1).unwrap().into_float_value();
+    let i = f.get_nth_param(2).unwrap().into_int_value();
+    builder.position_at_end(llctx.append_basic_block(f, "entry"));
+    let iidx = builder
+        .build_int_add(i32t.const_int((w0 + PDENV_IN) as u64, false), i, "iidx")
+        .unwrap();
+    builder
+        .build_store(qw(builder, base, iidx, "inp"), x)
+        .unwrap();
+    builder.build_return(None).unwrap();
+    f
+}
+
+/// `pdlang_envend<k>(base)`: the tick-end half of `pdlang_env<k>`, Pd's `env_tilde_perform` over the tick's input
+/// (`emit_pd_env_tick`), called after a block loop's run that ends a tick, where the per-sample kernel runs it after
+/// the tick's last sample. Its message keeps its queue time: it is queued at Pd's time `A`, which only a tick start
+/// advances, and the block loop delivers only in a run's header, so nothing between the tick's last sample and the
+/// run's end reads or writes the queue.
+fn build_pd_env_end_kernel<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    q: &pdlang_control::control::QueuePlan,
+    lay: &QLayout,
+    k: usize,
+) -> FunctionValue<'ctx> {
+    let llctx = module.get_context();
+    let i32t = llctx.i32_type();
+    let f32t = llctx.f32_type();
+    let ptrt = llctx.ptr_type(AddressSpace::default());
+    let f = module.add_function(
+        &format!("pdlang_envend{}", k),
+        llctx.void_type().fn_type(&[ptrt.into()], false),
+        Some(Linkage::Internal),
+    );
+    let base = f.get_nth_param(0).unwrap().into_pointer_value();
+    let entry = llctx.append_basic_block(f, "entry");
+    let blk = llctx.append_basic_block(f, "blk");
+    let ret = llctx.append_basic_block(f, "ret");
+    builder.position_at_end(entry);
+    let slots = PdEnvSlots::new(builder, i32t, f32t);
+    builder.build_unconditional_branch(blk).unwrap();
+    builder.position_at_end(blk);
+    emit_pd_env_tick(module, builder, q, lay, k, f, base, &slots, ret);
+    builder.position_at_end(ret);
+    builder.build_return(None).unwrap();
+    f
+}
+
+/// The pd `env~` kernels' loop slots, allocas in the function's entry block (so `mem2reg` promotes them).
+struct PdEnvSlots<'ctx> {
+    count: PointerValue<'ctx>,
+    j: PointerValue<'ctx>,
+    v: PointerValue<'ctx>,
+    a: Vec<PointerValue<'ctx>>,
+}
+
+impl<'ctx> PdEnvSlots<'ctx> {
+    fn new(
+        builder: &Builder<'ctx>,
+        i32t: inkwell::types::IntType<'ctx>,
+        f32t: inkwell::types::FloatType<'ctx>,
+    ) -> Self {
+        PdEnvSlots {
+            count: builder.build_alloca(i32t, "count").unwrap(),
+            j: builder.build_alloca(i32t, "j").unwrap(),
+            v: builder.build_alloca(i32t, "v").unwrap(),
+            a: (0..4)
+                .map(|l| builder.build_alloca(f32t, &format!("a{}", l)).unwrap())
+                .collect(),
+        }
+    }
+}
+
+/// Pd's `env_tilde_perform` over the tick's 64 stored inputs (`build_pd_env_kernel`'s doc), emitted into `f` from the
+/// builder's block, then on to `ret`: the window sums, and when `x_phase` goes below 0 the slot shift and the
+/// `powtodb` message queued at Pd's time `A`.
+#[allow(clippy::too_many_arguments)]
+fn emit_pd_env_tick<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    q: &pdlang_control::control::QueuePlan,
+    lay: &QLayout,
+    k: usize,
+    f: FunctionValue<'ctx>,
+    base: PointerValue<'ctx>,
+    slots: &PdEnvSlots<'ctx>,
+    ret: inkwell::basic_block::BasicBlock<'ctx>,
+) {
+    let llctx = module.get_context();
+    let i32t = llctx.i32_type();
+    let f32t = llctx.f32_type();
+    let f64t = llctx.f64_type();
+    let e = &q.envs[k];
+    let w0 = pd_env_base(q, lay, k);
+    let npts = i32t.const_int(e.window as u64, false);
+    let rp = if !e.period.is_multiple_of(64) {
+        e.period + 64 - e.period % 64
+    } else {
+        e.period
+    };
+    let rpv = i32t.const_int(rp as u64, false);
+    let sc = llctx.append_basic_block(f, "slot.check");
+    let sb = llctx.append_basic_block(f, "slot.body");
+    let vc = llctx.append_basic_block(f, "v.check");
+    let vb = llctx.append_basic_block(f, "v.body");
+    let vd = llctx.append_basic_block(f, "v.done");
+    let sd = llctx.append_basic_block(f, "slot.done");
+    let out = llctx.append_basic_block(f, "out");
+    let mc = llctx.append_basic_block(f, "mv.check");
+    let mb = llctx.append_basic_block(f, "mv.body");
+    let md = llctx.append_basic_block(f, "mv.done");
+    let c = |v: usize| i32t.const_int(v as u64, false);
+    let (cp, jp, vp) = (slots.count, slots.j, slots.v);
+    let ap = slots.a.clone();
+    // the block: for (count = phase, j = 0; count < npoints; count += rp, j++)
     let php = qwc(builder, base, w0, "ph.p");
     let phase = builder
         .build_load(i32t, php, "phase")
@@ -2760,9 +2919,7 @@ fn build_pd_env_kernel<'ctx>(
         );
         pd_queue_now(module, builder, f, base, lay, e.target, &[db]);
         builder.build_unconditional_branch(ret).unwrap();
-        builder.position_at_end(ret);
-        builder.build_return(None).unwrap();
-        return f;
+        return;
     }
     // powtodb(result)
     let pos = builder
@@ -2802,9 +2959,6 @@ fn build_pd_env_kernel<'ctx>(
         .into_float_value();
     pd_queue_now(module, builder, f, base, lay, e.target, &[db]);
     builder.build_unconditional_branch(ret).unwrap();
-    builder.position_at_end(ret);
-    builder.build_return(None).unwrap();
-    f
 }
 
 /// Cycle 115 (w1-envthr, D2): `pdlang_qthr<k>(base, x, ts)`, Pd 0.56-5's `threshold_tilde_perform` (`d_ctl.c:804-840`)
@@ -2822,13 +2976,9 @@ fn build_pd_thr_kernel<'ctx>(
     lay: &QLayout,
     k: usize,
 ) -> FunctionValue<'ctx> {
-    use pdlang_control::control::{
-        THR_ACTIVE, THR_FIRED, THR_HI, THR_HIDEAD, THR_LO, THR_LODEAD, THR_STATE, THR_WAIT,
-    };
     let llctx = module.get_context();
     let i32t = llctx.i32_type();
     let f32t = llctx.f32_type();
-    let f64t = llctx.f64_type();
     let ptrt = llctx.ptr_type(AddressSpace::default());
     let t = &q.thrs[k];
     let f = module.add_function(
@@ -2841,22 +2991,9 @@ fn build_pd_thr_kernel<'ctx>(
     let base = f.get_nth_param(0).unwrap().into_pointer_value();
     let x = f.get_nth_param(1).unwrap().into_float_value();
     let ts = f.get_nth_param(2).unwrap().into_int_value();
-    let cell = |o: u32, nm: &str| qwc(builder, base, lay.cw((t.cell + o) as usize), nm);
-    let ld = |o: u32, nm: &str| {
-        builder
-            .build_load(f32t, cell(o, nm), nm)
-            .unwrap()
-            .into_float_value()
-    };
     let entry = llctx.append_basic_block(f, "entry");
     let first = llctx.append_basic_block(f, "first");
-    let dead = llctx.append_basic_block(f, "dead");
-    let live = llctx.append_basic_block(f, "live");
     let look = llctx.append_basic_block(f, "look");
-    let scan = llctx.append_basic_block(f, "scan");
-    let high = llctx.append_basic_block(f, "high");
-    let lowb = llctx.append_basic_block(f, "low");
-    let fire = llctx.append_basic_block(f, "fire");
     let ret = llctx.append_basic_block(f, "ret");
     builder.position_at_end(entry);
     let sm1 = builder
@@ -2873,6 +3010,65 @@ fn build_pd_thr_kernel<'ctx>(
         .unwrap();
     // the tick's start: the dead-time check
     builder.position_at_end(first);
+    emit_thr_start(module, builder, f, base, lay, t, look, ret);
+    // looking for a crossing in this tick?
+    builder.position_at_end(look);
+    emit_thr_scan(module, builder, f, base, lay, t, x, ret);
+    // the tick's last sample: queue a marked clock now, in the per-sample call order (Pd's DSP order)
+    builder.position_at_end(ret);
+    let tail_q = llctx.append_basic_block(f, "tail.q");
+    let done = llctx.append_basic_block(f, "done");
+    let is_last = builder
+        .build_int_compare(IntPredicate::EQ, lo6, i32t.const_int(63, false), "islast")
+        .unwrap();
+    builder
+        .build_conditional_branch(is_last, tail_q, done)
+        .unwrap();
+    builder.position_at_end(tail_q);
+    emit_thr_end(module, builder, f, base, lay, t, done);
+    builder.position_at_end(done);
+    builder.build_return(None).unwrap();
+    f
+}
+
+/// The pd `threshold~` kernels' parts (`build_pd_thr_kernel`, `build_pd_thr_part_kernels`): one of its state cells.
+fn thr_cell<'ctx>(
+    builder: &Builder<'ctx>,
+    base: PointerValue<'ctx>,
+    lay: &QLayout,
+    t: &pdlang_control::control::QThr,
+    o: u32,
+    nm: &str,
+) -> PointerValue<'ctx> {
+    qwc(builder, base, lay.cw((t.cell + o) as usize), nm)
+}
+
+/// `threshold~`'s tick start, from the builder's block: with dead time left it loses `x_msecpertick` and the tick
+/// looks for no crossing (on to `dead_to`); else the tick looks (on to `live_to`).
+#[allow(clippy::too_many_arguments)]
+fn emit_thr_start<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f: FunctionValue<'ctx>,
+    base: PointerValue<'ctx>,
+    lay: &QLayout,
+    t: &pdlang_control::control::QThr,
+    live_to: inkwell::basic_block::BasicBlock<'ctx>,
+    dead_to: inkwell::basic_block::BasicBlock<'ctx>,
+) {
+    use pdlang_control::control::{THR_ACTIVE, THR_WAIT};
+    let llctx = module.get_context();
+    let f32t = llctx.f32_type();
+    let f64t = llctx.f64_type();
+    let cell = |o: u32, nm: &str| thr_cell(builder, base, lay, t, o, nm);
+    let ld = |o: u32, nm: &str| {
+        builder
+            .build_load(f32t, cell(o, nm), nm)
+            .unwrap()
+            .into_float_value()
+    };
+    let dead = llctx.append_basic_block(f, "dead");
+    let live = llctx.append_basic_block(f, "live");
     let dw = ld(THR_WAIT, "dw");
     let isdead = builder
         .build_float_compare(
@@ -2900,14 +3096,45 @@ fn build_pd_thr_kernel<'ctx>(
     builder
         .build_store(cell(THR_ACTIVE, "actp"), f32t.const_float(0.0))
         .unwrap();
-    builder.build_unconditional_branch(ret).unwrap();
+    builder.build_unconditional_branch(dead_to).unwrap();
     builder.position_at_end(live);
     builder
         .build_store(cell(THR_ACTIVE, "actp1"), f32t.const_float(1.0))
         .unwrap();
-    builder.build_unconditional_branch(look).unwrap();
-    // looking for a crossing in this tick?
-    builder.position_at_end(look);
+    builder.build_unconditional_branch(live_to).unwrap();
+}
+
+/// `threshold~`'s sample `x`, from the builder's block, then on to `next`: while the tick looks, high state and
+/// `x < lo`, or low state and `x >= hi`, flips the state, sets the dead time, stops the tick's looking and marks the
+/// clock (one per tick at most, Pd's `goto done`).
+#[allow(clippy::too_many_arguments)]
+fn emit_thr_scan<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f: FunctionValue<'ctx>,
+    base: PointerValue<'ctx>,
+    lay: &QLayout,
+    t: &pdlang_control::control::QThr,
+    x: FloatValue<'ctx>,
+    next: inkwell::basic_block::BasicBlock<'ctx>,
+) {
+    use pdlang_control::control::{
+        THR_ACTIVE, THR_FIRED, THR_HI, THR_HIDEAD, THR_LO, THR_LODEAD, THR_STATE, THR_WAIT,
+    };
+    let llctx = module.get_context();
+    let f32t = llctx.f32_type();
+    let cell = |o: u32, nm: &str| thr_cell(builder, base, lay, t, o, nm);
+    let ld = |o: u32, nm: &str| {
+        builder
+            .build_load(f32t, cell(o, nm), nm)
+            .unwrap()
+            .into_float_value()
+    };
+    let scan = llctx.append_basic_block(f, "scan");
+    let high = llctx.append_basic_block(f, "high");
+    let lowb = llctx.append_basic_block(f, "low");
+    let fire = llctx.append_basic_block(f, "fire");
+    let ret = next;
     let act = ld(THR_ACTIVE, "act");
     let on = builder
         .build_float_compare(
@@ -2970,18 +3197,30 @@ fn build_pd_thr_kernel<'ctx>(
         .build_store(cell(THR_FIRED, "firedp"), f32t.const_float(1.0))
         .unwrap();
     builder.build_unconditional_branch(ret).unwrap();
-    // the tick's last sample: queue a marked clock now, in the per-sample call order (Pd's DSP order)
-    builder.position_at_end(ret);
-    let tail_q = llctx.append_basic_block(f, "tail.q");
+}
+
+/// `threshold~`'s tick end, from the builder's block, then on to `done`: a marked clock is cleared and queued at Pd's
+/// time `A` (it runs at the next tick start).
+fn emit_thr_end<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f: FunctionValue<'ctx>,
+    base: PointerValue<'ctx>,
+    lay: &QLayout,
+    t: &pdlang_control::control::QThr,
+    done: inkwell::basic_block::BasicBlock<'ctx>,
+) {
+    use pdlang_control::control::THR_FIRED;
+    let llctx = module.get_context();
+    let f32t = llctx.f32_type();
+    let cell = |o: u32, nm: &str| thr_cell(builder, base, lay, t, o, nm);
+    let ld = |o: u32, nm: &str| {
+        builder
+            .build_load(f32t, cell(o, nm), nm)
+            .unwrap()
+            .into_float_value()
+    };
     let tail_go = llctx.append_basic_block(f, "tail.go");
-    let done = llctx.append_basic_block(f, "done");
-    let is_last = builder
-        .build_int_compare(IntPredicate::EQ, lo6, i32t.const_int(63, false), "islast")
-        .unwrap();
-    builder
-        .build_conditional_branch(is_last, tail_q, done)
-        .unwrap();
-    builder.position_at_end(tail_q);
     let fired = ld(THR_FIRED, "fired");
     let isf = builder
         .build_float_compare(
@@ -3000,7 +3239,81 @@ fn build_pd_thr_kernel<'ctx>(
         .unwrap();
     pd_queue_now(module, builder, f, base, lay, t.target, &[]);
     builder.build_unconditional_branch(done).unwrap();
-    builder.position_at_end(done);
+}
+
+/// The parts of `pdlang_qthr<k>` a block loop's run calls apart (abi.rs `emit_block_loop`, `QueueRt::pd_tick_parts`),
+/// so no sample tests its place in the tick: `pdlang_qthrstart<k>(base)`, the tick start, after the run header's
+/// deliveries of a run that starts a tick (they are every message that reaches it before the tick's first sample);
+/// `pdlang_qthrscan<k>(base, x)`, each sample; `pdlang_qthrend<k>(base)`, the tick end, after a run that ends a tick.
+/// The clock keeps its queue time (Pd's `A`, which only a tick start advances) and its place among the tick's other
+/// env~ / threshold~ clocks, which the run's end queues in the per-sample call order.
+fn build_pd_thr_part_kernels<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    q: &pdlang_control::control::QueuePlan,
+    lay: &QLayout,
+    k: usize,
+) -> [FunctionValue<'ctx>; 3] {
+    let llctx = module.get_context();
+    let f32t = llctx.f32_type();
+    let ptrt = llctx.ptr_type(AddressSpace::default());
+    let t = &q.thrs[k];
+    let mk = |nm: &str, with_x: bool| {
+        let ps: Vec<inkwell::types::BasicMetadataTypeEnum> = if with_x {
+            vec![ptrt.into(), f32t.into()]
+        } else {
+            vec![ptrt.into()]
+        };
+        let f = module.add_function(
+            &format!("pdlang_qthr{}{}", nm, k),
+            llctx.void_type().fn_type(&ps, false),
+            Some(Linkage::Internal),
+        );
+        builder.position_at_end(llctx.append_basic_block(f, "entry"));
+        let ret = llctx.append_basic_block(f, "ret");
+        (f, f.get_nth_param(0).unwrap().into_pointer_value(), ret)
+    };
+    let (fs, base, ret) = mk("start", false);
+    emit_thr_start(module, builder, fs, base, lay, t, ret, ret);
+    builder.position_at_end(ret);
+    builder.build_return(None).unwrap();
+    let (fc, base, ret) = mk("scan", true);
+    let x = fc.get_nth_param(1).unwrap().into_float_value();
+    emit_thr_scan(module, builder, fc, base, lay, t, x, ret);
+    builder.position_at_end(ret);
+    builder.build_return(None).unwrap();
+    let (fe, base, ret) = mk("end", false);
+    emit_thr_end(module, builder, fe, base, lay, t, ret);
+    builder.position_at_end(ret);
+    builder.build_return(None).unwrap();
+    [fs, fc, fe]
+}
+
+/// `pdlang_qsnapend<k>(base, x)` for a pd-mode `snapshot~` (not `vsnapshot~` or `print~`): `x`, the tick's last sample,
+/// into the value cell. A block loop's run keeps its last input and calls this after a run that ends a tick (abi.rs
+/// `emit_block_loop`), where `pdlang_qsnap<k>` selects per sample; a bang reads the cell only in a run's header.
+fn build_pd_snap_end_kernel<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    q: &pdlang_control::control::QueuePlan,
+    lay: &QLayout,
+    k: usize,
+) -> FunctionValue<'ctx> {
+    let llctx = module.get_context();
+    let f32t = llctx.f32_type();
+    let ptrt = llctx.ptr_type(AddressSpace::default());
+    let f = module.add_function(
+        &format!("pdlang_qsnapend{}", k),
+        llctx
+            .void_type()
+            .fn_type(&[ptrt.into(), f32t.into()], false),
+        Some(Linkage::Internal),
+    );
+    let base = f.get_nth_param(0).unwrap().into_pointer_value();
+    let x = f.get_nth_param(1).unwrap().into_float_value();
+    builder.position_at_end(llctx.append_basic_block(f, "entry"));
+    let vp = qwc(builder, base, lay.cw(q.snaps[k].cell as usize), "snap.vp");
+    builder.build_store(vp, x).unwrap();
     builder.build_return(None).unwrap();
     f
 }
