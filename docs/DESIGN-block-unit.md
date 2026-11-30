@@ -165,22 +165,26 @@ A delay below a tick is therefore clamped to one tick only when the reader is so
 has any lag from 0, and at a lag `d < 64` the sample it reads at frame `i` of a tick is the writer's input at frame `i - d`,
 which is in the same tick for every `i >= d`.
 
-**What the cut keeps and what it refuses.** A cut tick runs every delay read in segment 0 and every write in the last
-segment, so every read of a patch with a unit sees the previous ticks only. That equals Pd's read exactly when the read reaches
+**What the cut keeps and what it refuses.** A cut tick runs every delay read in segment 0 and writes a line in the last
+segment unless the plan writes it in segment 0 (below), so a read of a line written last sees the previous ticks only. That
+equals Pd's read exactly when the read reaches
 no further forward than the last tick: a reader sorted first (lag `>= 64`) and any delay of at least a tick (the reader's
-samples were all written before this tick starts). The only pair the cut changes is a `delread~` that Pd sorts after its
-`delwrite~` with a lag below a tick, and `bgm_units` refuses it before the plan is built (`lower/delay/unit_pairs.rs`), in
+samples were all written before this tick starts). The pair the cut changes is a `delread~` that Pd sorts after its
+`delwrite~` with a lag below a tick: the cut writes its line in segment 0, before the read, when the `delwrite~`'s input
+reads no unit output ("Past the `*~`: a same-tick `delread~` beside the unit", section 6, and "A line written in segment
+0" below); otherwise `bgm_units` refuses it (`lower/delay/unit_pairs.rs`), in
 `-fcompat=libpd` and `-fcompat=pdlang`, naming the `delread~` and `delwrite~` nodes, the delay and the first unit
 (`delread~ (node 0) reads delwrite~ (node 3) in the same tick: Pd runs the writer first, and the delay of 1 ms is 8 samples
 at 8000 Hz, below one tick (64 samples); the block unit ... (node 2) cuts the tick ...`). The lag in samples grows with the
 sample rate, which `pdlang_init` gives at run time, so the pair is judged at 8000 Hz, the lowest rate a delay is judged at
 (`UNIT_PAIR_SR_FLOOR_HZ`): a delay of 8 ms or more is a tick at every rate. A `delwrite~` line shorter than a tick clamps the
-lag below a tick (`c_n - 64`), so it is refused too. Legal, built and bit-equal to the same patch without the unit: a reader
+lag below a tick (`c_n - 64`), so it is judged the same way (written in segment 0, or refused). Legal, built and bit-equal
+to the same patch without the unit: a reader
 Pd sorts before its writer at any delay (so a feedback loop through `delwrite~ d 100` / `delread~ d 2.6666667`, 128 samples,
-as in `unit_inside_a_delay_feedback_renders_the_same`), and a reader after its writer with a delay of at least a tick. A
-reader the graph never reaches is not checked. Because the cut puts all reads in the first segment and all writes in the
-last, no pair shares a segment: a patch with a unit has no pair the cut leaves whole, and the rule above is the whole
-condition. The tests are `lower/delay/unit_pairs_tests.rs`.
+as in `unit_inside_a_delay_feedback_renders_the_same`), a reader after its writer with a delay of at least a tick, and one
+below a tick whose line segment 0 writes. A reader the graph never reaches is not checked. A refused pair's text ends with
+why its line stays in the last segment ("its `delwrite~` reads the block unit ... (node N), so pdlang writes the line in the
+tick's last segment"). The tests are `lower/delay/unit_pairs_tests.rs`.
 
 **`vd~` in a cut tick.** A `vd~` reads at a run-time delay, so its pair is judged by where the cut evaluates it, not by its
 delay. Pd's `sigvd_perform` (`src/d_delay.c` at f009fd8d) reads its interpolation point `b` `m = idel - fn + zerodel` samples
@@ -374,8 +378,9 @@ a new body kind and the ctx slot sizes it asks for. Nothing in 2.2-2.5 names `ff
   one keeps today's behaviour until the same check is made unconditional: see section 7, defect D2).
 - **A unit behind a delay or a send / receive is legal**: `delwrite~` / `delread~` (a reader Pd sorts first, or a delay of at
   least a tick) and a previous-block `r~` / `catch~` read are values from an earlier tick (2.2 "Ordering inside one tick"), so
-  the loop's tick edge breaks the cycle. A `delread~` Pd sorts after its `delwrite~` with a delay below a tick is refused by
-  name (2.2, `lower/delay/unit_pairs.rs`). A same-tick `r~` read whose writer Pd sorts earlier cannot sit across a segment
+  the loop's tick edge breaks the cycle. A `delread~` Pd sorts after its `delwrite~` with a delay below a tick has its line
+  written in segment 0 when the `delwrite~`'s input reads no unit output, and is refused by name otherwise (2.2,
+  `lower/delay/unit_pairs.rs`). A same-tick `r~` read whose writer Pd sorts earlier cannot sit across a segment
   boundary: refused by name.
 - **Latency.** `fft~` / `ifft~` / `rfft~` / `rifft~` / `framp~` at the root's 64-point block add none: Pd runs them in the same
   tick (`src/d_fft.c:102-141` performs in place on the tick's vectors). A reblocked canvas adds `N - B` (table in 2.4; Pd's
@@ -1594,23 +1599,32 @@ libpd and pdlang mode; hvcc mode unchanged (hvcc's `table` has no receiver).
     them there on the `vd~`'s condition (the `delwrite~` input reads no unit output; no `vd~` of the line is evaluated in a
     later segment), and `refuse_split_delay_pairs` refuses only a pair whose line stays in the last segment, naming why
     ("its `delwrite~` reads the block unit ... (node N), so pdlang writes the line in the tick's last segment").
-  - *Measured.* That change (the loop's `.10km/evidence/cycle328-worker1-f5vzpzgz/qtfm1/lift-same-tick-delread.patch`)
-    builds the simple pair bit for bit as the same patch without the unit, in both pd modes: `osc~ 440 -> delwrite~ d 100`,
-    `delread~ d <ms> -> dac~` right, `osc~ -> block_unit_copy~ -> dac~` left, `<ms>` 0, 0.5, 1, 2 and 7.9, and the
-    clamped short line (`delwrite~ d 1`, `delread~ d 10`); and the pair whose writer reads the unit stays refused with the
-    reason. A message-driven `phasor~` / `osc~` / `line~` / `sig~` into the moved line builds too (`rfft~` as the unit). On
-    qtfm1 it moves rev3~'s four lines into segment 0 and the compile then panics in the last segment's emission,
-    "control-driven node 115343367 must be pre-seeded in the sample" (`lower/eval.rs`): that node is a queue-driven
-    `phasor~` (`[+ ] -> [phasor~]`, the reverb's modulation) in the four lines' inputs and in both output trees, and the
-    cut plan's walk (`unit::segment`) gives the last segment no tap for it although the emission there evaluates it.
-    Why the walk does not reach it from the last segment's roots is not known; until it is, a moved line can make the
-    emission read a leaf the plan does not carry, so the change is not in the tree and the pair stays refused. Evidence:
-    `qtfm1_lift_panic_libpd.log`, `qtfm1_lift_panic_backtrace.log`, `qtfm1_lift_diag.log` (the instrumented build's lines,
-    `lift-diag-instrumentation.diff`) in the same folder.
-  - *Next step.* Find which of the last segment's evaluations reaches the `phasor~` past the walk (compare the roots
-    `lower/abi.rs` `emit_block_loop` evaluates in a `SegRole::Last` segment with `build_plan`'s `sinks`, and the
-    operands `Signal::kids` lists with those `eval_node` evaluates), make the walk see it, then apply the patch, rerun
-    qtfm1 and quote its next refusal.
+  - *Measured.* The change builds the simple pair bit for bit as the same patch without the unit, in both pd modes
+    (`lower/delay/unit_pairs_tests.rs`): `osc~ 440 -> delwrite~ d 100`, `delread~ d <ms> -> dac~` right, `osc~ ->
+    block_unit_copy~ -> dac~` left, `<ms>` 0, 0.5, 1, 2 and 7.9, and the clamped short line (`delwrite~ d 1`, `delread~ d
+    10`); the pair whose writer reads the unit stays refused with the reason. The suite's `tests/cases/revlift.mk` holds
+    the pairs on the root canvas and in sub-patches, rev3~'s four cascaded lines and a message-driven `phasor~` into a
+    moved line through a `vd~`, each beside a `block~ 128` canvas: exact vs libpd in both pd modes, but for the `vd~` row
+    in pdlang mode (`vd-float`, 152.37 dB, as the same patch without the `block~`).
+  - *The panic the move exposed, and its cause.* With the lines moved, qtfm1's compile panicked in the last segment's
+    emission, "control-driven node 115343367 must be pre-seeded in the sample" (`lower/eval.rs`), node 115343367 being
+    rev3~'s queue-driven modulation `phasor~` (`[+ ] -> [phasor~]`). The evaluation that reached it was not one of the
+    segment's own: the pd modes run a patch whose delay objects sit in a sub-patch in the per-graph order
+    (`DelayPlan::hv_seq`, `lower/abi.rs` `emit_block_loop`), and at each `vd~`'s place in that order the emission
+    looked the `vd~` up in the segment's roots with `Signal::find`, which descends through every node. In the last
+    segment the roots reach rev3~'s modulated `vd~` only under nodes the segment takes from a tap (they feed the moved
+    lines, so segment 0 evaluates them, the `vd~` and its `phasor~` with them); the walk (`unit::segment`) rightly gives
+    the segment no tap for the `vd~` or the `phasor~`, but the lookup found the `vd~` below the tapped node and evaluated
+    it again, down to a leaf only segment 0 seeds. The lookup now stops at a node the sample's memo already holds
+    (`find_unmemoised`): the `vd~` is evaluated at its place only where the segment's evaluation would reach it. In a
+    tick that is not cut, a memoised node with operands was evaluated with them (a `vd~` below it is memoised too), so
+    the lookup's result evaluates nothing new there and the IR is unchanged. `lower/unit/movedline_tests.rs`
+    holds the shape (a moved line's input over a `vd~` a message-driven `phasor~` drives, in a sub-patch): it panics with
+    the move alone and renders the bits of the patch without the unit with the fix.
+  - *qtfm1 now.* Its census (the unedited copy, both pd modes, capped at 8 GB) stops at "compiles"; the queue route
+    says `queue: OK`, with the `bang~` -> `t` coupling in `abs_monoblur4096`. Rendered by `harness/plibpd.py` (pdref
+    cannot: hvcc's generation fails on the patch) it is 117.95 dB vs libpd in libpd mode and 117.96 dB in pdlang mode
+    (worst channel; 121.02 dB on the other), its trace line-exact.
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the

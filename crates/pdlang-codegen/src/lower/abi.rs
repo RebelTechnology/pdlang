@@ -125,6 +125,29 @@ impl SegRole {
 /// B111 step 1 (K7): the block loop's length, Pd's tick (fixed; no build setting yet).
 const PD_BLOCK: u64 = 64;
 
+/// The sub-tree of `root` whose memo key is `key`, on a path the sample's evaluation of `root` takes: the search stops
+/// at a node `cache` already holds (a value seeded at the sample start or evaluated before), whose operands the
+/// evaluation does not read. A cut tick seeds a node an earlier segment evaluated from its tap, and a `vd~` under it
+/// was evaluated there too: evaluating it again would read leaves the later segment does not carry.
+fn find_unmemoised<'s, V>(
+    root: &'s Signal,
+    key: MemoKey,
+    cache: &std::collections::HashMap<MemoKey, V>,
+) -> Option<&'s Signal> {
+    let mut found = None;
+    root.visit_once(&mut |s| {
+        if found.is_some() {
+            return false;
+        }
+        if s.memo_key() == key {
+            found = Some(s);
+            return false;
+        }
+        !cache.contains_key(&s.memo_key())
+    });
+    found
+}
+
 /// Cycle 150 (w1-tabplaydone): one pd-mode signal -> control clock kernel in the per-sample order
 /// ([`SampleGraph::pd_sigctl_order`]): an `env~` (index into `QueuePlan::envs`), a `threshold~` (into `thrs`) or a
 /// done-connected `tabplay~` (into `tabp_dones`) or a `bang~` (into `bangs`, which reads no signal).
@@ -1584,8 +1607,9 @@ pub(super) fn emit_block_loop<'ctx>(
                                 if pre {
                                     read(k, &mut cache);
                                 }
-                            } else if let Some(s) =
-                                roots.iter().find_map(|r| r.find(node_key(*node)))
+                            } else if let Some(s) = roots
+                                .iter()
+                                .find_map(|r| find_unmemoised(r, node_key(*node), &cache))
                             {
                                 eval_node(
                                     s, module, builder, fma_fn, f32t, i32t, oscs, lops, noises,
