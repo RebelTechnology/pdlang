@@ -1784,7 +1784,13 @@ size or an `array size` before the resize saw the new size where Pd's saw the ol
 - **Measured.** Unit tests `unit/loadfix_tests.rs`: `a_load_time_use_of_the_table_before_its_resize_keeps_it_unfolded`
   (a `tabwrite` before the resize, an `array size` before a `;` resize and before an `[s NAME]` one; fails on the
   base) and `a_resize_before_every_load_time_use_is_the_tables_size` (those shapes with the resize first, two resizes
-  in one box, a store into `tabwrite`'s index inlet before the resize, timbrestamp1's resize-then-fill order).
+  in one box, a store into `tabwrite`'s index inlet before the resize, timbrestamp1's resize-then-fill order). Suite
+  rows `tests/cases/rsorder.mk` (hand-written, both pd modes): the resize first through a `;` part (then two
+  `tabwrite`, one past the new size, `array size`, `array get`) and through `[s NAME]`, exact and line-exact; the
+  `tabwrite`-first, `array size`-before-`;`-resize and `array size`-before-`s`-resize shapes `refused` (each built by
+  the base, its trace not Pd's). irdiff in libpd and pdlang mode over every row: those three patches are the only
+  differing rows; hvcc mode identical. timbrestamp1 keeps 148.00 dB (libpd mode) and 122.12 dB (pdlang mode), its
+  trace line-exact.
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
