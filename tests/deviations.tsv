@@ -2,6 +2,11 @@
 osc-sweep-hvcc	snr	hvcc mode's osc~ is hvcc's sine approximation, not Pd's table	G1 (hvcc mode matches hvcc)
 osc-sweep-hvcc	level	hvcc mode's osc~ is hvcc's sine approximation, not Pd's table	G1 (hvcc mode matches hvcc)
 netreceive-pdlang	refused	netreceive is excluded from DEL5 (network objects)	docs/VANILLA-SCOPE.md
+ctlvec-test-pack_wrong_args-hvcc	refused	hvcc refuses a `pack s` argument (ERROR_PACK_FLOAT_ARGUMENTS, hvcc's test_pack_wrong_args); hvcc mode refuses it too	docs/HVCC-SCOPE.md
+ctlvec-test-trigger_invalid_args-hvcc	refused	hvcc refuses a trigger cast other than a, f, s, b (ERROR_TRIGGER_ABFS, hvcc's test_trigger_invalid_args); hvcc mode refuses it too	docs/HVCC-SCOPE.md
+ctlvec-test-extern_names_capitals-hvcc	refused	hvcc refuses two parameter names that differ only in capitals (its extern enums are capitalised; hvcc's test_extern_names_capitals); hvcc mode refuses them too	docs/HVCC-SCOPE.md
+ctlvec-test-top_level_lets-hvcc	refused	hvcc refuses a top-level inlet~ / outlet~ (ERROR_NO_TOPLEVEL_SIGNAL_LETS, hvcc's test_top_level_lets); hvcc mode refuses it too	docs/HVCC-SCOPE.md
+ctlvec-test-tabread_no_args-hvcc	warned	hvcc refuses an argless tabread (ERROR_MISSING_REQUIRED_ARGUMENT, hvcc's test_tabread_no_args); the box has no connection and no name, so pdlang drops it with a dropped-box warning and compiles the patch (no golden: hvcc builds no C)	docs/CLI.md (Warnings)
 region-sendrecv-fft-libpd	snr	a reblocked transform's results that cancel to near zero round to other binary32 neighbours than Pd's	tests/cases/blockunit.mk
 region-sendrecv-fft-pdlang	snr	pdlang mode runs the reblocked rfft~ / rifft~ in binary32	docs/DESIGN-compat.md (fft-float)
 p142c_x64-libpd	trace-except	Pd posts "input vector index < -VectorSize" / "bad output index" to its console for $x1[-64] / $y1[-64] (cal_sigidx's out-of-bound path, whose value is the right one); pdlang posts nothing, the print lines match	src/x_vexp.c:1819-1821 at f009fd8d

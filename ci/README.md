@@ -154,11 +154,14 @@ In order, each leg failing the tier:
 ### Legs vs hvcc
 
 - **ctlvec-pdlang**: pdlang's print traces (`render-emit-ctx[-wasm|-arm]` + `harness/pdlang_print_shim.c`)
-  of the hvcc control tests pdlang supports (`control_vectors.PDLANG_SUPPORTED`) and of the probes
-  listed in `ci/run.sh` (each with a `<stem>.golden.txt`), line-exact vs the golden and vs hvcc
+  of the probes listed in `ci/run.sh` (each with a `<stem>.golden.txt`), line-exact vs the golden and vs hvcc
   HV_SIMD_NONE built with gcc (`hvN`) and with emcc under wasmtime (`hvE`): columns `hvN=G`,
   `hvE=G`, `natG`, `natH`, `wasmG`, `wasmE`, `wasmH`, plus a thumbv7em link. Negative rows
   (`--probe-fail`, a deliberately wrong golden) must differ on native and wasm (`EXPECTED-FAIL ok`).
+  hvcc's `test_control.py` vectors are no rows of the leg: they are the `-hvcc` rows of `tests`'
+  `tests/cases/ctlvec.mk`, vs mainline hvcc's own C (the hvcc goldens), each also as a wasm32 render and a
+  thumbv7em link, the expect-error vectors as `refused` rows (`test_tabread_no_args`, whose box pdlang drops,
+  `warned`).
 - **cyclone**: the same contract on hvcc's `test_signal_cyclone.py` vectors (`control_vectors.py --suite
   signal_cyclone`; the supported list is in `harness/control_vectors.py`) plus probe lists. `expr~` and control
   `expr` vs libpd in libpd and pdlang mode are rows of `tests` (`tests/cases/sigexpr.mk`, `expr~`;
@@ -166,8 +169,8 @@ In order, each leg failing the tier:
   hvcc-mode `expr` / `expr~` probes are rows of `tests` too: the `-hvcc` rows of `tests/cases/ctlexpr.mk` and
   `tests/cases/sigexpr.mk`, vs mainline hvcc's own C (the hvcc goldens, HV_SIMD_NONE built with gcc), each also as a
   wasm32 render and a thumbv7em link; `n136_pd_outlet_order-hvcc` (`trace-differs` vs libpd's golden) holds that hvcc
-  mode does not give Pd's control outlet order, and `p137_neg_reversed-hvcc` that `expr~` does not give control
-  `expr`'s reversed one.
+  mode does not give Pd's control outlet order, and `p137_outlets-hvcc` that `expr~` does not give control `expr`'s
+  reversed one.
 - **midivec**: hvcc's `tests/test_midi.py` events (and the `test_midi_out` side through
   `pdlang_host_send`) into hvcc and pdlang, line-exact; `test_midiin` is oracle-blocked and runs
   only with `--all`.

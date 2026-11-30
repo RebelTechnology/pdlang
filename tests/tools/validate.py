@@ -19,6 +19,8 @@ Fails (exit 1) when
 - a tests/patches/<family>/<patch>.ext-path marker has no patch beside it, or is not one line naming a folder of the
   repository by a path relative to its root;
 - a tests/patches/<family>/<patch>.sr marker has no patch beside it, or is not one line holding a positive integer;
+- a tests/patches/<family>/<patch>.frames marker has no patch beside it, or is not one line holding a positive
+  integer;
 - a row names an hvcc golden (golden/hvcc/...) but is not a -hvcc row, or the golden is not its own patch's;
 - a check argument names a golden (cases.arg_goldens) that is not the row's own patch's libpd or hvcc golden, or is
   the row's prerequisite already.
@@ -216,6 +218,22 @@ for _, name, path in files:
     if len(lines) != 1 or not lines[0].isdigit() or int(lines[0]) <= 0:
         errors.append(f"{path}: not one line holding the sample rate in Hz, a positive integer")
 
+# tests/patches/<family>/<patch>.frames (rules.mk): beside its patch, one line, the number of frames every render of
+# the patch takes in place of FRAMES (a positive integer).
+nframes = 0
+for _, name, path in files:
+    if not name.endswith(".frames"):
+        continue
+    stem = path[: -len(".frames")]
+    nframes += 1
+    if not os.path.isfile(stem + ".pd"):
+        errors.append(f"{path}: no patch {os.path.basename(stem)}.pd beside it")
+    lines = open(path).read().split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    if len(lines) != 1 or not lines[0].isdigit() or int(lines[0]) <= 0:
+        errors.append(f"{path}: not one line holding the render's length in frames, a positive integer")
+
 derived = cases.derived_rows(rows)
 for row, _, checks in derived:
     for check, _, n in checks:
@@ -230,5 +248,5 @@ nchecks = sum(len(c) for _, _, c in rows + derived)
 print(f"validate: {len(rows) + len(derived)} rows ({nwasm} wasm32 renders and {len(derived) - nwasm} thumbv7em links "
       f"derived from the hvcc-golden rows), {nchecks} checks, {len(devs)} deviations, {nprov} vendored patches, "
       f"{nevents} event files, {nmarkers} receive-all markers, {nextpath} ext-path markers, {nsr} rate markers, "
-      f"{nhvcc} hvcc goldens, {len(errors)} errors")
+      f"{nframes} frames markers, {nhvcc} hvcc goldens, {len(errors)} errors")
 sys.exit(1 if errors else 0)

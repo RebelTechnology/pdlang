@@ -86,9 +86,10 @@
 #                     # a negative row rejected, 6 mutants discriminated): FAIL on any non-zero differing count
 #                     # or a missing MODEL EXACT. ~100 s, so NOT in `full`.
 #   ci/run.sh ctlvec-pdlang [control_vectors.py args]
-#                     # GATED, also a leg of `full`: the pdlang print traces of the hvcc control tests pdlang
-#                     # supports + print probes LINE-EXACT vs golden AND hvcc HV_SIMD_NONE (native gcc; wasm
-#                     # wasi-sdk/wasmtime vs emcc hvcc); ARM link; reversed-golden negative rows must be rejected.
+#                     # GATED, also a leg of `full`: the pdlang print traces of the print probes LINE-EXACT
+#                     # vs golden AND hvcc HV_SIMD_NONE (native gcc; wasm wasi-sdk/wasmtime vs emcc hvcc); ARM
+#                     # link; reversed-golden negative rows must be rejected (hvcc's test_control.py vectors:
+#                     # the `tests` leg's tests/cases/ctlvec.mk).
 #   ci/run.sh cyclone [control_vectors.py args]
 #                     # GATED, a leg of `full`: hvcc's test_signal_cyclone vectors + probes, with ctlvec-pdlang's
 #                     # contract
@@ -97,8 +98,8 @@
 #                     # C externals in libpd / pdlang mode are its tests/cases/sigexpr.mk, fexpr.mk, ctlexpr.mk,
 #                     # tabsig.mk and externals.mk; the table signal objects in hvcc mode vs hvcc's own C,
 #                     # tabsighv.mk, and control expr and expr~ in hvcc mode, hvcc's test_control_expr and
-#                     # test_signal_expr vectors and probes, the -hvcc rows of ctlexpr.mk and sigexpr.mk);
-#                     # FAIL on a validate error, a FAIL or a missing result
+#                     # test_signal_expr vectors and probes, the -hvcc rows of ctlexpr.mk and sigexpr.mk, and
+#                     # hvcc's test_control.py vectors, ctlvec.mk); FAIL on a validate error, a FAIL or a missing result
 #   ci/run.sh extsig  # GATED, a leg of `full` after tests: the C externals lowered as signal units
 #                     # (Pd's extra/ classes the compiler embeds; `choice` is compiled and linked with them) in the pd modes, compiled and linked with the shim and the external's own C,
 #                     # vs the same C run by the shim-hosted driver on the same input (harness/ext_signal_check.py)
@@ -956,9 +957,10 @@ model () {
   say "model tier: PASS (delay + control models sample-exact vs native and emcc hvcc; timed control model line-exact)"
 }
 
-# ctlvec-pdlang: the pdlang leg of the control-vector oracle, GATED, a leg of `full`. The hvcc
-# control tests pdlang supports (control_vectors.PDLANG_SUPPORTED) + the probes below (each with a
-# golden beside it) + NEGATIVE probes (--probe-fail) whose golden is deliberately wrong. Per row:
+# ctlvec-pdlang: the pdlang leg of the control-vector oracle, GATED, a leg of `full`. The probes below
+# (each with a golden beside it) + NEGATIVE probes (--probe-fail) whose golden is deliberately wrong;
+# hvcc's tests/test_control.py vectors themselves are the compliance suite's tests/cases/ctlvec.mk rows
+# (the `tests` leg), so the leg runs no upstream row (the control suite's default list is empty). Per row:
 # pdlang's print trace (ctx ABI + harness/pdlang_print_shim.c) LINE-EXACT vs the golden AND vs hvcc
 # HV_SIMD_NONE stdout, native (gcc) and wasm (wasi-sdk + wasmtime, hvcc side built with emcc);
 # thumbv7em hard-float link. FAILS on any mismatch, and if a negative row is not rejected.
@@ -1016,7 +1018,7 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (99 hvcc control tests + 6 expect-error/-warning + 129 probes + 21 negatives + 20 long-render rows; cycle 73: + 5 probes + 2 negatives; cycle 74: + 6 probes + 2 negatives; cycle 75: + 5 probes)"
+  say "ctlvec-pdlang: harness/control_vectors.py --pdlang (probes only: 145 probes + 2 sample-rate rows + 25 negatives + 21 long-render rows; hvcc's test_control.py vectors are tests/cases/ctlvec.mk's rows)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 \
     --scratch "$SCRATCH_DIR/pdlang_ctlvec_pdlang" \
     --probe "$CTLVEC_PROBES/p1_g_floats.pd" --probe "$CTLVEC_PROBES/p2_symbols_dollar.pd" \

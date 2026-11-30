@@ -35,7 +35,10 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   such an argument is made before the row's checks run, as an order-only prerequisite, and `make validate` fails on
   one of another patch); `n136_pd_outlet_order-hvcc` holds that hvcc mode does not give Pd's outlet order (vs
   libpd's golden) beside its `trace` against hvcc's. It needs no `deviations.tsv` line. `link` (the thumbv7em rows, below) passes when the compile and the link both exited 0, from the
-  row's `.log`. `trace-trim` is `trace` with the spaces at the end of each line not compared
+  row's `.log`. `refused <text>` passes when pdlang refused the patch with a diagnostic holding `<text>`; `warned
+  <text>` is its mirror for a box pdlang drops instead (the `dropped-box` warning): it passes when the patch compiled
+  with a warning holding `<text>` (`ctlvec-test-tabread_no_args-hvcc`). Both read the row's `.log` and take a
+  `deviations.tsv` line. `trace-trim` is `trace` with the spaces at the end of each line not compared
   (Pd's `binbuf_eval` post `NAME: no such object ` ends in one, pdlang's does not); it fails when no golden line
   ends in a space. The trace checks compare each line atom for atom as text, except that a NaN
   atom (`nan`, `-nan`, any case or payload) equals any NaN atom (C1). `trace-value <tol>` is `trace` with two number
@@ -50,7 +53,8 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   with a link `../shared/<name>` to it in each of their folders. A name is unique across the folders (a row
   `<patch>-<mode>` finds its patch through `rules.mk`'s VPATH over them): name a patch with a prefix, never after an
   object; `t_delays.pd` / `t_delays_long.pd`, hvcc's abstractions, keep their names because the `sigexpr-` patches
-  name them. A new patch goes in its family's folder; `python3 tests/tools/relocate.py` moves a file that is not
+  name them, as do `variable_args.pd` and the sub-folder `patches/ctlvec/abs/` the `ctlvec-` patches load (hvcc's
+  own layout: `declare -path abs`, a box `abs/load_another`). A new patch goes in its family's folder; `python3 tests/tools/relocate.py` moves a file that is not
   there (a flat file, or an abstraction a second family now loads) with `git mv` and rewrites the `tests/patches/`
   paths that name it in the tracked files; `--check` lists both and exits 1 (`relocate.py`'s docstring). `make
   validate` fails on a file directly in `patches/`, a folder of no family, a name in two folders or a row's patch
@@ -99,12 +103,21 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   the rate in Hz. Every render of the patch runs at that rate, FRAMES frames as any patch: its goldens (libpd and
   hvcc) and its rows' outputs, so it is a prerequisite of all of them. `make validate` fails on a marker with no
   patch beside it, or one that is not one line holding a positive integer.
+- Frames marker: a patch whose checks need a render longer than FRAMES (a print that comes later:
+  `ctlvec-test-metro`, `-pipe` and `-threshold`, which hvcc's own test runs for 100, 100 and 120 blocks of 1024
+  frames) has a `patches/<family>/<patch>.frames` holding one line, the number of frames. Every render of the patch
+  is that long, its goldens (libpd and hvcc) and its rows' outputs, so it is a prerequisite of all of them, as the
+  rate marker is. `make validate` fails on a marker with no patch beside it, or one that is not one line holding a
+  positive integer.
 - hvcc goldens: a `-hvcc` row is judged against libpd's golden (`golden/libpd/<patch>.out`) when hvcc mode lowers
   the object as Pd's class (the `tabplay~` rows of `cases/tabsig.mk`), and against mainline hvcc's own C when hvcc
   mode matches hvcc (`cases/tabsighv.mk`; the `-hvcc` rows of `cases/ctlexpr.mk`, control `expr`: hvcc's
   `tests/test_control_expr.py` vectors and pdlang's own hvcc-mode probes; the `-hvcc` rows of `cases/sigexpr.mk`,
   `expr~`: hvcc's `tests/test_signal_expr.py` vectors and the `p137` probes, whose hvcc goldens render the tapped copy
-  as their libpd goldens do): its prerequisite is then `golden/hvcc/<patch>.out` (+ `.trace`), and
+  as their libpd goldens do; the `-hvcc` rows of `cases/ctlvec.mk`: hvcc's `tests/test_control.py` vectors, every
+  call of it but `test_select`, which hvcc's own test skips, and `test_list_store2`, for which hvcc's own emcc build
+  prints garbage (`docs/HVCC-SCOPE.md`); each golden's trace equals hvcc's own `.golden.txt` of the patch line for
+  line, and its expect-error vectors are `refused` rows, `test_tabread_no_args` a `warned` one): its prerequisite is then `golden/hvcc/<patch>.out` (+ `.trace`), and
   `rules.mk` builds its patch with `--host-receive-all`, as every hvcc parity run builds (decision D102); a `-hvcc`
   row against libpd keeps the build it had. The hvcc oracle is `oracle/hvcc_gen.py` (runs hvcc on the patch with the
   hvcc venv's Python, `$PDLANG_HVCC_PY`, which the CI image sets; standard library otherwise), `oracle/hvcc_render.c`
@@ -134,15 +147,16 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `HVCC_TARGET=wasm32`; `oracle/hvcc_wasm_stdio.h` gives its renderer the standard streams for files, which
   STANDALONE_WASM's libc cannot open), runs it under wasmtime and fails on any golden it does not reproduce, the audio
   as `exact` compares it and the trace as `trace` does (a NaN sample equals any NaN sample, a NaN atom any NaN atom,
-  C1): all 159 hvcc goldens (45 of `cases/tabsighv.mk`, 60 of `cases/ctlexpr.mk`, 54 of `cases/sigexpr.mk`) are
-  reproduced, 151 byte for byte and 8 (`ctlexpr-` and `sigexpr-test-cos-acos-cosh-acosh`, `-log10`,
+  C1): all 259 hvcc goldens (45 of `cases/tabsighv.mk`, 60 of `cases/ctlexpr.mk`, 53 of `cases/sigexpr.mk`, 101 of
+  `cases/ctlvec.mk`) are reproduced, 251 byte for byte and 8 (`ctlexpr-` and `sigexpr-test-cos-acos-cosh-acosh`, `-log10`,
   `-sin-asin-sinh-asinh`, `-tan-atan-tanh-atanh`) with NaNs of the other sign from hvcc's emcc build, printed (control
   `expr`) or as samples (`expr~`). pdlang's wasm32 objects of the `tabsighv.mk` and `ctlexpr.mk` rows
   import no libm function but `fmaf`, `fminf` and `fmaxf`, which are exact, so wasi-libc and glibc cannot part
   them; each wasm32 render equals its native one byte for byte. Those of the `sigexpr.mk` `-hvcc` rows call wasi-libc's
   float libm (`sinf`, `powf`, `erff`, ...), as hvcc's emcc build calls emscripten's: on these rows' inputs every result
-  equals glibc's, so 50 of the 54 wasm32 renders equal their native ones byte for byte and the other 4 (the same 4
-  patches) differ only in NaN samples' signs. A row whose emcc build differs from its native golden beyond C1's NaN
+  equals glibc's, so 49 of the 53 wasm32 renders equal their native ones byte for byte and the other 4 (the same 4
+  patches) differ only in NaN samples' signs. Each wasm32 render of a `ctlvec.mk` row equals its native one byte for
+  byte. A row whose emcc build differs from its native golden beyond C1's NaN
   rule would need a wasm golden of its own.
 
 `ci/run.sh tests` (`bash ci/gate.sh tests`), a leg of the full gate, runs `validate check` with the gate's pdlang,
