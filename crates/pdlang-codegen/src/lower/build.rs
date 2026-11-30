@@ -1573,8 +1573,8 @@ fn bgm_pd_sigctl_order(
         .filter(|q| q.pd)
         .map(|q| q.envs.iter().map(|e| e.node).collect())
         .unwrap_or_default();
-    // Cycle 150 (w1-tabplaydone): the done-connected tabplay~s' clocks too, in Pd's DSP order with the table
-    // readers known as sources (`pd_dsp_order_tab`); unmodelled with 2+ clocks: refused.
+    // Cycle 150 (w1-tabplaydone): the done-connected tabplay~s' clocks too, in Pd's DSP order (`pd_dsp_order`, which
+    // knows the table readers as sources); unmodelled with 2+ clocks: refused.
     let tpdn: Vec<usize> = srp
         .ctl
         .as_ref()
@@ -1606,12 +1606,7 @@ fn bgm_pd_sigctl_order(
         .chain(bgn.iter().enumerate().map(|(k, n)| (SigCtl::Bang(k), *n)))
         .collect();
     if !v.is_empty() {
-        let ord = if tpdn.is_empty() && bgn.is_empty() {
-            super::delay::pd_dsp_order(patch)
-        } else {
-            super::delay::pd_dsp_order_tab(patch)
-        };
-        match ord {
+        match super::delay::pd_dsp_order(patch) {
             Some(ord) => {
                 let pos = |n: usize| ord.iter().position(|x| *x == n).unwrap_or(usize::MAX);
                 v.sort_by_key(|x| pos(x.1));
