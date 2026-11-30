@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""warned <row> <out> <text>: pdlang compiled the patch (exit 0) with a warning containing <text>.
+
+The mirror of `refused` for a box pdlang drops instead of refusing (docs/CLI.md "Warnings": an unconnected, unnamed
+box with no effect is dropped with a `dropped-box` warning): <text> is looked for in the warning lines of the log
+(those with a `<file>[:<line>:<col>]: warning: ` prefix, and the `note: ` lines that go on with them), with the
+prefixes dropped and the lines joined; every whitespace run (a line break included) reads as one space."""
+import re
+import _dsp
+
+# A diagnostic line's prefix (crates/pdlang-driver/src/driver/diag.rs `prefix`).
+PREFIX = re.compile(r"^(?:.*?:\d+:\d+|.*?): (warning|note|error): ")
+
+
+def flat(s):
+    return " ".join(s.split())
+
+
+name, row, (out,), (text,) = _dsp.args(1, 1)
+log = open(out[:-len(".out")] + ".log").read()
+rc = int(log.rsplit("pdlang-rc ", 1)[1])
+if rc != 0:
+    first = log.strip().splitlines()[0] if log.strip() else ""
+    _dsp.result(name, row, False, f"refused (rc {rc}): {first!r}")
+diag, kind = [], None
+for line in log.splitlines():
+    m = PREFIX.match(line)
+    if m:
+        kind = m.group(1) if m.group(1) != "note" else kind
+        if kind == "warning":
+            diag.append(PREFIX.sub("", line))
+want = flat(text)
+if want not in flat(" ".join(diag)):
+    _dsp.result(name, row, False, f"compiled, no warning has {text!r}")
+_dsp.result(name, row, True, f"compiled, a warning has {text!r}")

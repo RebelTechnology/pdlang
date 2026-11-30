@@ -169,6 +169,15 @@ patch_sr = $(if $(wildcard $(TESTS)/patches/*/$*.sr),$(strip $(shell cat $(wildc
 $(foreach e,$(SR_MARKERS),$(eval golden/libpd/$(basename $(notdir $(e))).out golden/hvcc/$(basename $(notdir $(e))).out \
     $(foreach m,$(OUT_MODES),$(basename $(notdir $(e)))-$(m).out): $(e)))
 
+# A patch whose checks need a render longer than FRAMES (a print that comes later: hvcc's test-metro.pd, run by
+# hvcc's own test for 100 blocks of 1024 frames) has a marker patches/<family>/<patch>.frames holding one line, the
+# number of frames: every render of the patch, its goldens and its rows' outputs alike, is that long, so the marker
+# is a prerequisite of all of them. patch_frames is the length a render of the patch uses.
+FRAMES_MARKERS := $(wildcard $(TESTS)/patches/*/*.frames)
+patch_frames = $(if $(wildcard $(TESTS)/patches/*/$*.frames),$(strip $(shell cat $(wildcard $(TESTS)/patches/*/$*.frames))),$(FRAMES))
+$(foreach e,$(FRAMES_MARKERS),$(eval golden/libpd/$(basename $(notdir $(e))).out golden/hvcc/$(basename $(notdir $(e))).out \
+    $(foreach m,$(OUT_MODES),$(basename $(notdir $(e)))-$(m).out): $(e)))
+
 # hvcc goldens: a -hvcc row whose prerequisite is golden/hvcc/<patch>.out is judged against mainline hvcc's own C
 # (the hvcc oracle below) instead of the libpd golden. Its patch is then built with --host-receive-all, as every hvcc
 # parity run builds (decision D102); a -hvcc row against the libpd golden keeps the build it had. patch_hvcc_ref is 1
@@ -189,7 +198,7 @@ host-wasm32.o: $(HOST_SRC)
 host-thumbv7em.o: $(HOST_SRC)
 	$(ARM_CC) -O2 -Wall -c $< -o $@
 
-render_env = RECEIVE_ALL=$(patch_receive_all) EXT_PATH=$(patch_ext_path) SR=$(patch_sr)
+render_env = RECEIVE_ALL=$(patch_receive_all) EXT_PATH=$(patch_ext_path) SR=$(patch_sr) FRAMES=$(patch_frames)
 %-pdlang.out: %.pd $(PDLANG_BIN) host.o
 	@$(render_env) sh $(TESTS)/tools/render.sh pdlang $(patch_pd) $@ $(patch_events)
 %-libpd.out: %.pd $(PDLANG_BIN) host.o
@@ -213,8 +222,8 @@ libpd_render: $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(TESTS)/events.h 
 # is made and kept only if both renders are byte for byte equal (audio and trace); otherwise neither file is left.
 golden/libpd/%.out: %.pd $(LIBPD)/lib/libpd.a $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(TESTS)/events.h | libpd_render
 	@mkdir -p $(dir $@)
-	@./libpd_render $(patch_pd) $@ $(@:.out=.trace) $(patch_sr) $(FRAMES) $(patch_events)
-	@./libpd_render $(patch_pd) $(@:.out=.out2) $(@:.out=.trace2) $(patch_sr) $(FRAMES) $(patch_events)
+	@./libpd_render $(patch_pd) $@ $(@:.out=.trace) $(patch_sr) $(patch_frames) $(patch_events)
+	@./libpd_render $(patch_pd) $(@:.out=.out2) $(@:.out=.trace2) $(patch_sr) $(patch_frames) $(patch_events)
 	@if ! cmp -s $@ $(@:.out=.out2); then echo "golden: $@: audio differs on a second render"; \
 	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2); exit 1; fi
 	@if ! cmp -s $(@:.out=.trace) $(@:.out=.trace2); then echo "golden: $(@:.out=.trace): trace differs on a second render"; \
@@ -224,7 +233,7 @@ golden/libpd/%.out: %.pd $(LIBPD)/lib/libpd.a $(TESTS)/oracle/libpd_render.c $(T
 # A manual re-check of every existing golden (e.g. after a CI image change): a second render, compared byte for byte
 # (audio and trace). Never a file, so always run.
 golden/libpd/%.verify: golden/libpd/%.out %.pd | libpd_render
-	@./libpd_render $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$(word 2,$^))) $(@:.verify=.out2) $(@:.verify=.trace2) $(patch_sr) $(FRAMES) $(patch_events)
+	@./libpd_render $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$(word 2,$^))) $(@:.verify=.out2) $(@:.verify=.trace2) $(patch_sr) $(patch_frames) $(patch_events)
 	@cmp -s $< $(@:.verify=.out2) || { echo "golden-check: $<: audio differs on a second render"; exit 1; }
 	@cmp -s $(<:.out=.trace) $(@:.verify=.trace2) || { echo "golden-check: $(<:.out=.trace): trace differs on a second render"; exit 1; }
 
@@ -241,8 +250,8 @@ HVCC_FILES := $(if $(HVCC_REF),$(if $(PDLANG_HVCC_SRC),$(shell find $(PDLANG_HVC
 hvcc_render = sh $(TESTS)/oracle/hvcc_render.sh
 golden/hvcc/%.out: %.pd $(HVCC_ORACLE) $(HVCC_FILES)
 	@mkdir -p $(dir $@)
-	@$(hvcc_render) $(patch_pd) $@ $(@:.out=.trace) $(patch_sr) $(FRAMES) hvcc/$*/1 $(patch_events)
-	@$(hvcc_render) $(patch_pd) $(@:.out=.out2) $(@:.out=.trace2) $(patch_sr) $(FRAMES) hvcc/$*/2 $(patch_events)
+	@$(hvcc_render) $(patch_pd) $@ $(@:.out=.trace) $(patch_sr) $(patch_frames) hvcc/$*/1 $(patch_events)
+	@$(hvcc_render) $(patch_pd) $(@:.out=.out2) $(@:.out=.trace2) $(patch_sr) $(patch_frames) hvcc/$*/2 $(patch_events)
 	@if ! cmp -s $@ $(@:.out=.out2); then echo "golden: $@: audio differs on a second render"; \
 	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2); exit 1; fi
 	@if ! cmp -s $(@:.out=.trace) $(@:.out=.trace2); then echo "golden: $(@:.out=.trace): trace differs on a second render"; \
@@ -250,7 +259,7 @@ golden/hvcc/%.out: %.pd $(HVCC_ORACLE) $(HVCC_FILES)
 	@rm -f $(@:.out=.out2) $(@:.out=.trace2)
 
 golden/hvcc/%.verify: golden/hvcc/%.out %.pd
-	@$(hvcc_render) $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$(word 2,$^))) $(@:.verify=.out2) $(@:.verify=.trace2) $(patch_sr) $(FRAMES) hvcc/$*/v $(patch_events)
+	@$(hvcc_render) $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$(word 2,$^))) $(@:.verify=.out2) $(@:.verify=.trace2) $(patch_sr) $(patch_frames) hvcc/$*/v $(patch_events)
 	@cmp -s $< $(@:.verify=.out2) || { echo "golden-check: $<: audio differs on a second render"; exit 1; }
 	@cmp -s $(<:.out=.trace) $(@:.verify=.trace2) || { echo "golden-check: $(<:.out=.trace): trace differs on a second render"; exit 1; }
 
@@ -263,7 +272,7 @@ golden-wasm-check: $(HVCC_REF:%=hvcc-wasm32/%.verify)
 	@echo "golden-wasm-check: $(words $(HVCC_REF)) hvcc goldens, each reproduced by hvcc's emcc build under wasmtime"
 hvcc-wasm32/%.verify: golden/hvcc/%.out %.pd
 	@mkdir -p hvcc-wasm32
-	@HVCC_TARGET=wasm32 $(hvcc_render) $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$(word 2,$^))) $(@:.verify=.out) $(@:.verify=.trace) $(patch_sr) $(FRAMES) hvcc/$*/w $(patch_events)
+	@HVCC_TARGET=wasm32 $(hvcc_render) $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$(word 2,$^))) $(@:.verify=.out) $(@:.verify=.trace) $(patch_sr) $(patch_frames) hvcc/$*/w $(patch_events)
 	@RESULTS=- $(TESTS)/checks/exact $* $(@:.verify=.out) $< | grep -q ': PASS ' || { echo "golden-wasm-check: $<: audio differs from hvcc's emcc build"; exit 1; }
 	@RESULTS=- $(TESTS)/checks/trace $* $(@:.verify=.out) $< | grep -q ': PASS ' || { echo "golden-wasm-check: $(<:.out=.trace): trace differs from hvcc's emcc build"; exit 1; }
 
