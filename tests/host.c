@@ -13,9 +13,10 @@
  * 64-frame block that starts at its frame, the hash found by the receive's name through
  * pdlang_param_info (docs/STATE-ABI.md "Host message input"), a list with its delay. A name the module
  * does not expose, or a send it refuses, fails the render (exit 3). A list to an hvcc receiver hash is
- * sent to that hash as hvcc's hv_sendMessageToReceiver takes it, and a send the module refuses (a hash
- * no receive of the patch binds, or a module with no host receiver at all) is dropped, as hvcc drops
- * a message to a hash it has no receiver for.
+ * sent to that hash unchecked, as hvcc's hv_sendMessageToReceiver takes it: the module queues a message
+ * to a hash no receive of the patch binds and drops it, as hvcc does (docs/STATE-ABI.md "Host message
+ * input"), and a module with no host receiver at all, which has no pdlang_send_message, drops it here.
+ * A send it refuses (a message shape it does not take) still fails the render.
  *
  * --sends (the patch's patches/<family>/<patch>.host-sends marker, tools/render.sh): every host send
  * (pdlang_host_send: a MIDI output object, an `s NAME @hv_param`) is also a trace line,
@@ -144,9 +145,8 @@ int main(int argc, char **argv) {
   for (long done = 0; done < frames; done += BLOCK) {
     int n = frames - done < BLOCK ? (int)(frames - done) : BLOCK;
     for (; next < nev && ev[next].frame <= done; next++) {
-      if (ev[next].by_hash) {
-        if (pdlang_send_message) (void)pdlang_send_message(ctx, hash[next], ev[next].delay_ms, ev[next].value, ev[next].n);
-      } else if (!pdlang_send_message(ctx, hash[next], ev[next].delay_ms, ev[next].value, ev[next].n)) {
+      if (ev[next].by_hash && !pdlang_send_message) continue;
+      if (!pdlang_send_message(ctx, hash[next], ev[next].delay_ms, ev[next].value, ev[next].n)) {
         fprintf(stderr, "host: pdlang_send_message refused event %d (frame %ld, '%s')\n", next + 1, ev[next].frame,
                 ev[next].name);
         return 3;

@@ -77,14 +77,30 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   render `FRAMES` (48128, about 1 s at 48 kHz) stereo frames and feed an `adc~` the same two input channels,
   `input.h` (4096 deterministic frames, then silence), so a patch reading `adc~` compares exactly.
 - Host events: a patch's optional `patches/<family>/<patch>.events` holds one event per line, `<frame> float <receive>
-  <value>` or `<frame> bang <receive>`, the frame a multiple of 64, the lines in order of frame (`events.h`;
-  `make validate` checks the form). Both renderers send each event before the 64-frame block (Pd's tick) that starts
-  at its frame, events of one frame in file order: the oracle with `libpd_float` / `libpd_bang`, `host.c` with
-  `pdlang_send_message(ctx, hash, 0, ...)`, the hash found by the name through `pdlang_param_info`. Such a patch is
-  compiled with `--host-receive-all`, so its plain receives take the events; a name the build does not expose (or
-  no object of the patch binds, on Pd's side) fails the render with a message naming it. The file is a prerequisite
-  of the patch's golden and of its rows' outputs. The `tabsig.mk` rows use it for the OWL channel names
-  (`Channel-Push`, `Channel-A`, `Channel-B`); `pevents_rprint` tests it.
+  <value>`, `<frame> bang <receive>` or `<frame>[+<delay ms>] list <receive> <value> [<value> ...]` (1 to 16 values),
+  the frame a multiple of 64, the lines in order of frame (`events.h`; `make validate` checks the form). Every
+  renderer sends each event before the 64-frame block (Pd's tick) that starts at its frame, events of one frame in
+  file order: the libpd oracle with `libpd_float` / `libpd_bang` / `libpd_finish_list`, the hvcc oracle with
+  `hv_sendFloatToReceiver` / `hv_sendBangToReceiver` / `hv_sendMessageToReceiver`, `host.c` with
+  `pdlang_send_message(ctx, hash, delay, ...)`, the hash found by the name through `pdlang_param_info`. Such a patch
+  is compiled with `--host-receive-all`, so its plain receives take the events; a name the build does not expose (or
+  no object of the patch binds, on Pd's side) fails the render with a message naming it. A list's receive may
+  instead be an hvcc receiver hash, `0x` and up to eight hex digits (hvcc's hash of the name: `0x67e37ca3` is
+  `__hv_notein`, as hvcc's own `tests/src/test_midi.cpp` addresses the MIDI receivers): both hvcc's side and `host.c`
+  send to that hash unchecked, and a send no receiver takes is dropped, as hvcc drops it. A list's `+<delay ms>` is
+  the delay argument of `hv_sendMessageToReceiver` and `pdlang_send_message`: the message runs at the block's start
+  plus that delay, truncated to a sample, a time inside a tick. Pd has neither (`libpd_render.c` fails on a hash or
+  a delay), so only an hvcc-golden row's patch uses them (`cases/hvmidi.mk`). The file is a prerequisite of the
+  patch's golden and of its rows' outputs. The `tabsig.mk` rows use it for the OWL channel names (`Channel-Push`,
+  `Channel-A`, `Channel-B`); `pevents_rprint` tests it.
+- Host-sends marker: a patch whose host sends its checks judge (MIDI output objects, `noteout` ... `polytouchout`,
+  whose messages leave the patch through the host hook, not a print: `cases/hvmidi.mk`) has an empty
+  `patches/<family>/<patch>.host-sends`. Its hvcc golden's renders then set hvcc's send hook and its rows' renders run
+  `host.c --sends`, and each host send is a trace line on both sides, `<ms>\tsend 0x<hash>: <values>` (the send name's
+  hvcc hash, `%08x`; each value `%g`), in its place among the print lines. A patch without the marker traces no send,
+  as before. It is a prerequisite of the patch's hvcc golden and of its rows' outputs. `make validate` fails on a
+  marker with no patch beside it, a marker that is not empty, or one whose patch has a row not judged against its
+  hvcc golden (Pd's side has no host send to trace).
 - Receive-all marker: a patch without host events whose build without `--host-receive-all` differs from the one its
   checks need (a plain receive that, only when exposed, sends a box the static schedule refuses to the run-time
   queue: `p155e_inlet`, `p155g_abs`, and the `vanobj.mk` rows its comments name) has an empty `patches/<family>/<patch>.receive-all`; `tools/render.sh` then builds it
@@ -123,21 +139,29 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   start of the host call, 64 frames here and 1024 there; the `-hvcc` rows of `cases/hvcyclone.mk`: hvcc's
   `tests/test_signal_cyclone.py` vectors, every call but `test_bit_shift`, which hvcc's own test skips, and pdlang's
   own probes of the cyclone signal objects hvcc ships, each golden's trace equal to hvcc's `.golden.txt` or the
-  probe's hand-written trace line for line): its prerequisite is then `golden/hvcc/<patch>.out` (+ `.trace`), and
+  probe's hand-written trace line for line; the `-hvcc` rows of `cases/hvmidi.mk`: hvcc's `tests/test_midi.py` and
+  `tests/test_midi_out.py` vectors, every call but `test_midiin` and `test_midiout`, which hvcc's own tests skip,
+  driven by the host calls of hvcc's `tests/src/test_midi.cpp` as list events to the MIDI receivers' hashes, and
+  pdlang's own MIDI probes, each golden's trace over the 1024 frames hvcc's test renders equal to hvcc's
+  `.golden.txt` or the probe's hand-written trace line for line, the host sends as the test's send hook prints them):
+  its prerequisite is then `golden/hvcc/<patch>.out` (+ `.trace`), and
   `rules.mk` builds its patch with `--host-receive-all`, as every hvcc parity run builds (decision D102); a `-hvcc`
   row against libpd keeps the build it had. The hvcc oracle is `oracle/hvcc_gen.py` (runs hvcc on the patch with the
   hvcc venv's Python, `$PDLANG_HVCC_PY`, which the CI image sets; standard library otherwise), `oracle/hvcc_render.c`
   (the host linked with hvcc's generated C: hv_processInline in 64-frame calls, the input, output, trace and
   `.events` formats of `libpd_render.c`; a print line is `<ms>\t<name>: <text>`, hvcc's `hv_msg_toString`, `<ms>` the
   message's timestamp in samples as milliseconds in double, as `host.c` prints it: hvcc's `hv_samplesToMilliseconds`
-  rounds to float, which moves the third decimal of a late print) and
+  rounds to float, which moves the third decimal of a late print; the context made with the sizes `test_midi.cpp`
+  gives it, `hv_heavy_new_with_options(sr, 10, 11, 0)`: an input queue of 11 KB, which holds that test's 164 sends
+  before the first call, where `hv_heavy_new`'s 2 KB holds a few dozen, and no output queue, so a send hook runs at the
+  dispatch) and
   `oracle/hvcc_render.sh` (builds them as `harness/harness.py` does: gcc -O2, `-DHV_SIMD_NONE`, C11 / C++11, linked
   with g++, in `$BUILD/hvcc/<patch>/`). hvcc gives every object a fresh random id per build, so each of a golden's two
   renders is its own hvcc build, and the golden is kept only when both are byte for byte identical (`golden-check`
   renders each a third time). An hvcc golden depends on the patch, the oracle's files and hvcc's own files (the
   checkout at `$PDLANG_HVCC_SRC`). The oracle does not use the hvcc reference store (`harness/refcache.py`). hvcc
-  takes a host event only for a receive it lists (`[r NAME @hv_param]` or `@hv_event`): an event to any other name
-  fails the golden. `make validate` fails on an hvcc golden named by a row that is not a `-hvcc` row or by a row of
+  takes a host event by name only for a receive it lists (`[r NAME @hv_param]` or `@hv_event`): an event to any
+  other name fails the golden (a list to a hash goes unchecked, above). `make validate` fails on an hvcc golden named by a row that is not a `-hvcc` row or by a row of
   another patch, and its summary line counts the hvcc goldens.
 - Targets: every row renders pdlang's native build, and each hvcc-golden row (a `-hvcc` row whose prerequisite is
   `golden/hvcc/<patch>.out`) also runs on the two other targets, as rows no row file writes (`tools/cases.py`
@@ -155,16 +179,16 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `HVCC_TARGET=wasm32`; `oracle/hvcc_wasm_stdio.h` gives its renderer the standard streams for files, which
   STANDALONE_WASM's libc cannot open), runs it under wasmtime and fails on any golden it does not reproduce, the audio
   as `exact` compares it and the trace as `trace` does (a NaN sample equals any NaN sample, a NaN atom any NaN atom,
-  C1): all 443 hvcc goldens (45 of `cases/tabsighv.mk`, 60 of `cases/ctlexpr.mk`, 53 of `cases/sigexpr.mk`, 101 of
-  `cases/ctlvec.mk`, 154 of `cases/ctlprobe.mk`, 4 of `cases/ctlabs.mk`, 26 of `cases/hvcyclone.mk`) are reproduced,
-  435 byte for byte and 8 (`ctlexpr-` and `sigexpr-test-cos-acos-cosh-acosh`, `-log10`,
+  C1): all 484 hvcc goldens (45 of `cases/tabsighv.mk`, 60 of `cases/ctlexpr.mk`, 53 of `cases/sigexpr.mk`, 101 of
+  `cases/ctlvec.mk`, 154 of `cases/ctlprobe.mk`, 4 of `cases/ctlabs.mk`, 26 of `cases/hvcyclone.mk`, 41 of
+  `cases/hvmidi.mk`) are reproduced, 476 byte for byte and 8 (`ctlexpr-` and `sigexpr-test-cos-acos-cosh-acosh`, `-log10`,
   `-sin-asin-sinh-asinh`, `-tan-atan-tanh-atanh`) with NaNs of the other sign from hvcc's emcc build, printed (control
   `expr`) or as samples (`expr~`). pdlang's wasm32 objects of the `tabsighv.mk` and `ctlexpr.mk` rows
   import no libm function but `fmaf`, `fminf` and `fmaxf`, which are exact, so wasi-libc and glibc cannot part
   them; each wasm32 render equals its native one byte for byte. Those of the `sigexpr.mk` `-hvcc` rows call wasi-libc's
   float libm (`sinf`, `powf`, `erff`, ...), as hvcc's emcc build calls emscripten's: on these rows' inputs every result
   equals glibc's, so 49 of the 53 wasm32 renders equal their native ones byte for byte and the other 4 (the same 4
-  patches) differ only in NaN samples' signs. Each wasm32 render of a `ctlvec.mk`, `ctlprobe.mk`, `ctlabs.mk` or `hvcyclone.mk` row equals its
+  patches) differ only in NaN samples' signs. Each wasm32 render of a `ctlvec.mk`, `ctlprobe.mk`, `ctlabs.mk`, `hvcyclone.mk` or `hvmidi.mk` row equals its
   native one byte for byte. A row whose emcc build differs from its native golden beyond C1's NaN
   rule would need a wasm golden of its own.
 

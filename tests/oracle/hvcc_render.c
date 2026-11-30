@@ -20,7 +20,7 @@
  * hvcc's own tests/src/test_midi.cpp sends to HV_HASH_NOTEIN and the other MIDI receivers (a hash no receiver of
  * the patch has is dropped by hvcc). The context is made with the pool and queue sizes test_midi.cpp gives it
  * (hv_heavy_new_with_options 10, 11, 0): the input queue holds every message sent before a call (test_midi.cpp's
- * 164 at frame 0; hv_heavy_new's 2 KB holds about 50), and no output queue, so a send hook runs at the dispatch.
+ * 164 at frame 0; hv_heavy_new's 2 KB holds a few dozen), and no output queue, so a send hook runs at the dispatch.
  *
  * --sends (the patch's .host-sends marker, tests/oracle/hvcc_render.sh): hvcc's send hook (every extern send: a MIDI
  * output object, an `s NAME @hv_param`) also writes a trace line, "<ms>\tsend 0x<hash>: <atoms>" (%08x; a float

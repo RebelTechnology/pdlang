@@ -618,8 +618,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Signal objects with a `FAIL` cell | 0 |
 | Control objects whose Parser cell is not `none` | 141 of 144 listed |
 | hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 99 of 108 |
-| hvcc verbatim `tests/test_midi.py` vectors passing native + wasm (trace) | 13 of 14 |
-| hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace) | 13 of 13 |
+| hvcc verbatim `tests/test_midi.py` vectors passing native + wasm (trace; `tests/cases/hvmidi.mk`) | 13 of 14 |
+| hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace; `tests/cases/hvmidi.mk`) | 13 of 13 |
 | hvcc verbatim `tests/test_signal_cyclone.py` non-skipped vectors passing native + wasm (trace; `tests/cases/hvcyclone.mk`) | 13 of 13 |
 | hvcc verbatim `tests/test_control_expr.py` vectors passing native + wasm (trace) | 47 of 48 (47 run) |
 | hvcc verbatim `tests/test_signal_expr.py` vectors passing native + wasm (trace) | 48 of 50 (48 run) |
