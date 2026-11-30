@@ -182,8 +182,13 @@ impl ControlPlan {
     /// bound ([`LINE_TICKS_REFUSAL`]): the second build's refusal names that limit, so it is reported.
     fn build_on_stack(patch: &Patch) -> Result<Option<ControlPlan>, String> {
         Self::build_on_stack_lift(patch, false).or_else(|e| {
-            Self::build_on_stack_lift(patch, true)
-                .map_err(|le| if le.contains(LINE_TICKS_REFUSAL) { le } else { e })
+            Self::build_on_stack_lift(patch, true).map_err(|le| {
+                if le.contains(LINE_TICKS_REFUSAL) {
+                    le
+                } else {
+                    e
+                }
+            })
         })
     }
 

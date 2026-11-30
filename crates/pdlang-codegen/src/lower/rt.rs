@@ -2613,10 +2613,9 @@ fn sclock_table_init<'ctx>(
         i32t,
         order.iter().map(|d| *d as u64).collect(),
     );
-    let fty = llctx.void_type().fn_type(
-        &[ptrt.into(), ptrt.into(), i64t.into(), i64t.into()],
-        false,
-    );
+    let fty = llctx
+        .void_type()
+        .fn_type(&[ptrt.into(), ptrt.into(), i64t.into(), i64t.into()], false);
     let f = module.add_function("pdlang_ctl_sc_init", fty, Some(Linkage::Private));
     let b = llctx.create_builder();
     let entry = llctx.append_basic_block(f, "entry");
@@ -2638,11 +2637,14 @@ fn sclock_table_init<'ctx>(
     let smp = pd_tick_start_ir(&b, ftick, s, &|x: &str| format!("sc_{}", x));
     b.build_store(ctl_elem(&b, psts, ri, "sts"), smp).unwrap();
     b.build_store(ctl_elem(&b, pord, ri, "ordc"), o).unwrap();
-    let r1 = b
-        .build_int_add(ri, i32t.const_int(1, false), "r1")
-        .unwrap();
+    let r1 = b.build_int_add(ri, i32t.const_int(1, false), "r1").unwrap();
     let more = b
-        .build_int_compare(IntPredicate::ULT, r1, i32t.const_int(nd as u64, false), "more")
+        .build_int_compare(
+            IntPredicate::ULT,
+            r1,
+            i32t.const_int(nd as u64, false),
+            "more",
+        )
         .unwrap();
     b.build_conditional_branch(more, body, done).unwrap();
     r.add_incoming(&[(&i32t.const_zero(), entry), (&r1, body)]);

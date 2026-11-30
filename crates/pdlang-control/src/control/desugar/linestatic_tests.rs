@@ -296,7 +296,11 @@ fn a_message_pd_has_no_method_for_and_a_long_ramp_are_refused() {
         let e = lifted(&p).expect_err("refused");
         assert!(e.contains(LINE_TICKS_REFUSAL), "{}", e);
         let e = ControlPlan::build(&p).expect_err("refused");
-        assert!(e.contains(LINE_TICKS_REFUSAL) && !e.contains(NOT_MODELLED), "{}", e);
+        assert!(
+            e.contains(LINE_TICKS_REFUSAL) && !e.contains(NOT_MODELLED),
+            "{}",
+            e
+        );
         // A symbol creation argument keeps the class refusal.
         let e = lifted(&pt(&chain("foo", "1 50"), mode)).expect_err("refused");
         assert!(e.contains(NOT_MODELLED), "{}", e);
@@ -318,9 +322,20 @@ fn a_ramp_of_a_thousand_ticks_is_pds_per_grain_values() {
             let want = if k == 999 {
                 1.0
             } else {
-                super::super::pdctlline::pd_line_value(0.0, 1.0, inv, PD_UNITS_PER_MS * 20.0 * (k + 1) as f64)
+                super::super::pdctlline::pd_line_value(
+                    0.0,
+                    1.0,
+                    inv,
+                    PD_UNITS_PER_MS * 20.0 * (k + 1) as f64,
+                )
             };
-            assert_eq!((*ms, vals.as_slice()), (20.0, &[want][..]), "{:?} tick {}", mode, k);
+            assert_eq!(
+                (*ms, vals.as_slice()),
+                (20.0, &[want][..]),
+                "{:?} tick {}",
+                mode,
+                k
+            );
         }
         let want_ms: Vec<f64> = (1..=1000).map(|k| 20.0 * k as f64).collect();
         assert_eq!(times_ms(&plan), want_ms, "{:?}", mode);
@@ -344,7 +359,8 @@ fn brute_order<T: PartialOrd + Copy>(plan: &ControlPlan, key: &[T]) -> Vec<usize
                     None => continue,
                 },
             };
-            let less = best.is_none_or(|b| key[i] < b.0 || (key[i] == b.0 && (pr, d.dfs) < (b.1, b.2)));
+            let less =
+                best.is_none_or(|b| key[i] < b.0 || (key[i] == b.0 && (pr, d.dfs) < (b.1, b.2)));
             if less {
                 best = Some((key[i], pr, d.dfs, i));
             }
@@ -379,7 +395,11 @@ fn two_long_ramps_and_a_del_are_in_pds_order_in_both_clocks() {
         assert_eq!(ord, brute_order(&plan, &keys), "{:?}", mode);
         // The del's bang at 1000 ms comes before the 20 ms ramp's tick of the same time: its clock was set first
         // (at the loadbang; the tick's at 980 ms), and `clock_set` inserts after every clock of the same time.
-        let del = ticks.ord.iter().position(|i| plan.dispatches[*i].ms == 1000.0).expect("the del");
+        let del = ticks
+            .ord
+            .iter()
+            .position(|i| plan.dispatches[*i].ms == 1000.0)
+            .expect("the del");
         assert_eq!(ticks.s[del], PD_UNITS_PER_MS * 1000.0, "{:?}", mode);
         assert_eq!(ticks.s[del + 1], ticks.s[del], "{:?}", mode);
         assert_eq!(plan.dispatches[ticks.ord[del + 1]].ms, 20.0, "{:?}", mode);
