@@ -206,7 +206,8 @@ In order, each leg failing the tier:
   patch's host events from its `tests/patches/<family>/<patch>.events`. The `tabsig-pd` leg moved there
   (`tests/cases/tabsig.mk`, also the 12 `tabplay~` rows hvcc mode runs against libpd), and so did the hvcc-mode
   table leg (`tests/cases/tabsighv.mk`: `tabread~` / `tabread4~` / `tabwrite~` / `tabosc4~` in hvcc mode
-  vs mainline hvcc's own C, the hvcc goldens, native only), and so did every row of the
+  vs mainline hvcc's own C, the hvcc goldens; each row also as pdlang's wasm32 build under wasmtime against the same
+  golden and its thumbv7em build linked, `tests/README.md` "Targets"), and so did every row of the
   vanilla-object leg: its `value`, `switch~`, `array` subcommand, run-time table, constant `set` / `symbol` re-target and
   symbol-argument `route` rows, prefixes `p154`-`p191` and `p341`, and its run-time symbol value, `text`,
   `makefilename` / run-time send name, GUI alias and run-time table / text name rows, prefixes `p193`-`p216`,
