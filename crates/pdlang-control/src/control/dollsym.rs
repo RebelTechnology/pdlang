@@ -97,7 +97,7 @@ fn atom_text(a: &MAtom) -> Option<String> {
 /// that no digit follows kept. `Err(N)` for the first `$N` out of range (N < 1 or past `args`; Pd returns no symbol
 /// then), a bang argument, or `$0` (the canvas's `$0`, which a message box's symbol does not take here:
 /// [`pd_dollsym`] keeps such a token out).
-pub(crate) fn pd_realize_dollsym(s: &str, args: &[MAtom]) -> Result<String, i64> {
+pub fn pd_realize_dollsym(s: &str, args: &[MAtom]) -> Result<String, i64> {
     let mut out: Vec<u8> = Vec::new();
     for p in pieces(s) {
         match p {
@@ -116,7 +116,7 @@ pub(crate) fn pd_realize_dollsym(s: &str, args: &[MAtom]) -> Result<String, i64>
 
 /// The atom a realised dollar symbol is, as the message-box parse reads the same text (`bang` and `stop` are
 /// [`MAtom::Bang`] / [`MAtom::Stop`]; every other text, a number's included, stays a symbol, as Pd's `gensym` keeps it).
-pub(crate) fn dollsym_atom(text: String) -> MAtom {
+pub fn dollsym_atom(text: String) -> MAtom {
     match text.as_str() {
         "bang" => MAtom::Bang,
         "stop" => MAtom::Stop,
@@ -147,7 +147,7 @@ pub(crate) fn pd_dollsym_dest(n: &Node) -> Option<&str> {
 
 /// Can dollar symbol `pat` realise to `name`? Each `$N` reference stands for any text (a symbol argument may be any
 /// name, a float's `%g` text any of its digits, signs, `e`, `inf`, `nan`); the rest must match as it is.
-pub(crate) fn pd_dollsym_matches(pat: &str, name: &str) -> bool {
+pub fn pd_dollsym_matches(pat: &str, name: &str) -> bool {
     // Glob matching of the pieces against the name: `Arg` is `*`.
     fn go(ps: &[Piece], s: &[u8]) -> bool {
         match ps.split_first() {

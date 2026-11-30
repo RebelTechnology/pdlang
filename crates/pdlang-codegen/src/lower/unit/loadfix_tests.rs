@@ -957,3 +957,239 @@ fn a_gui_without_init_or_with_a_receive_name_keeps_the_refusal() {
     let p = parsed(&into_block(&refs(&src)), CompatMode::Hvcc);
     assert_eq!(super::loadfix::fold(&p), p);
 }
+
+/// `text` as the driver loads it in `mode` (its `$0` resolved: the root's is 1001).
+fn loaded(text: &str, mode: CompatMode) -> pdlang_front::pdparse::Patch {
+    let (mut p, _) = pdlang_front::pdtree::load_patch_file_mode("t.pd", text, mode).expect("loads");
+    p.compat = mode;
+    p
+}
+
+fn loaded_ir(text: &str, mode: CompatMode) -> String {
+    let ctx = Context::create();
+    let m =
+        build_ctx_module_from_graph_seeded(&ctx, "t", &loaded(text, mode), None).expect("builds");
+    m.verify().expect("verifies");
+    m.print_to_string().to_string()
+}
+
+/// A root patch: the graph `#X array NAME SIZE` (node 0), the `top` boxes (nodes 1..) and their connections (numbered
+/// from 1), then `osc~ 440 -> dac~` (the patch's sound).
+fn semi_patch(name: &str, size: usize, top: &[&str]) -> String {
+    let (conns, boxes): (Vec<&str>, Vec<&str>) =
+        top.iter().partition(|l| l.starts_with("#X connect"));
+    let mut s = format!(
+        "#N canvas 0 0 450 300 12;\n#N canvas 0 0 450 300 (subpatch) 0;\n#X array {} {} float 0;\n\
+         #X restore 0 0 graph;\n",
+        name, size
+    );
+    for b in &boxes {
+        s.push_str(b);
+        s.push('\n');
+    }
+    let o = boxes.len() + 1;
+    s.push_str(&format!(
+        "#X obj 0 0 osc~ 440;\n#X obj 0 0 dac~;\n#X connect {o} 0 {d} 0;\n#X connect {o} 0 {d} 1;\n",
+        o = o,
+        d = o + 1
+    ));
+    for c in &conns {
+        s.push_str(c);
+        s.push('\n');
+    }
+    s
+}
+
+/// `top` with the boxes at the 1-based positions `gone` made comments and every connection of theirs left out (the
+/// patch the fold should make, its other boxes at their ordinals).
+fn without(top: &[&str], gone: &[usize]) -> Vec<String> {
+    let mut k = 0;
+    top.iter()
+        .filter_map(|l| {
+            if let Some(c) = l.strip_prefix("#X connect ") {
+                let v: Vec<usize> = c
+                    .trim_end_matches(';')
+                    .split(' ')
+                    .map(|x| x.parse().unwrap())
+                    .collect();
+                return (!gone.contains(&v[0]) && !gone.contains(&v[2])).then(|| l.to_string());
+            }
+            k += 1;
+            Some(if gone.contains(&k) {
+                "#X text 0 0 dropped;".to_string()
+            } else {
+                l.to_string()
+            })
+        })
+        .collect()
+}
+
+/// tsa: `loadbang -> [t b b]`, its right outlet `[32( -> [; tsa-tbl resize $1(`, its left `array size` -> `print`.
+const TSA: [&str; 11] = [
+    "#X obj 0 0 loadbang;",
+    "#X obj 0 0 t b b;",
+    "#X msg 0 0 32;",
+    "#X msg 0 0 \\; tsa-tbl resize \\$1;",
+    "#X obj 0 0 array size tsa-tbl;",
+    "#X obj 0 0 print sz;",
+    "#X connect 1 0 2 0;",
+    "#X connect 2 1 3 0;",
+    "#X connect 3 0 4 0;",
+    "#X connect 2 0 5 0;",
+    "#X connect 5 0 6 0;",
+];
+
+/// tsb: the size from `[32(` and the name from `[$0]` through `[pack f f]` into `[; $1-tbl resize $2(`, after which
+/// `array size` prints the size.
+const TSB: [&str; 18] = [
+    "#X obj 0 0 loadbang;",
+    "#X obj 0 0 t b b;",
+    "#X obj 0 0 array size \\$0-tbl;",
+    "#X obj 0 0 print sz;",
+    "#X obj 0 0 t b b;",
+    "#X obj 0 0 \\$0;",
+    "#X msg 0 0 32;",
+    "#X obj 0 0 pack f f;",
+    "#X msg 0 0 \\; \\$1-tbl resize \\$2;",
+    "#X connect 1 0 2 0;",
+    "#X connect 2 1 5 0;",
+    "#X connect 2 0 3 0;",
+    "#X connect 3 0 4 0;",
+    "#X connect 5 1 7 0;",
+    "#X connect 7 0 8 1;",
+    "#X connect 5 0 6 0;",
+    "#X connect 6 0 8 0;",
+    "#X connect 8 0 9 0;",
+];
+
+/// tsc (timbrestamp1's table): `[256( -> [t f b f]`: the size into `pack`'s right inlet, `[$0]` -> `pack` ->
+/// `[; $1-tbl resize $2(`, then an `until` loop writing `i / 256` at each `i` (`tabwrite`); a `tabreceive~` in a
+/// `block~ 256` canvas reads the table into `dac~` (the boxes after the `top` ones: no `osc~`).
+fn tsc(sizes: &str, resize: &str) -> String {
+    format!(
+        "#N canvas 0 0 450 300 12;\n#N canvas 0 0 450 300 (subpatch) 0;\n#X array \\$0-tbl {sizes} float 0;\n\
+         #X restore 0 0 graph;\n#X obj 0 0 loadbang;\n#X msg 0 0 256;\n#X obj 0 0 t f b f;\n{resize}\
+         #X obj 0 0 until;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 t f f;\n#X obj 0 0 / 256;\n\
+         #X obj 0 0 tabwrite \\$0-tbl;\n#N canvas 0 0 450 300 blk 0;\n#X obj 0 0 block~ 256;\n\
+         #X obj 0 0 tabreceive~ \\$0-tbl;\n#X obj 10 200 outlet~;\n#X connect 1 0 2 0;\n#X restore 0 0 pd blk;\n\
+         #X obj 0 0 dac~;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 7 0;\n#X connect 7 0 8 0;\n\
+         #X connect 8 0 9 0;\n#X connect 9 0 8 1;\n#X connect 8 0 10 0;\n#X connect 10 1 12 1;\n\
+         #X connect 10 0 11 0;\n#X connect 11 0 12 0;\n#X connect 13 0 14 0;\n#X connect 13 0 14 1;\n{wires}",
+        sizes = sizes,
+        resize = resize,
+        wires = if resize.starts_with("#X text") {
+            ""
+        } else {
+            "#X connect 3 2 5 1;\n#X connect 3 1 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n"
+        }
+    )
+}
+
+const TSC_RESIZE: &str =
+    "#X obj 0 0 \\$0;\n#X obj 0 0 pack f f;\n#X msg 0 0 \\; \\$1-tbl resize \\$2;\n";
+const TSC_GONE: &str = "#X text 0 0 dropped;\n#X text 0 0 dropped;\n#X text 0 0 dropped;\n";
+
+#[test]
+fn a_load_time_semicolon_resize_is_the_tables_size() {
+    // A `;` part `resize N` that only load time sends to a table, by a literal name (tsa) or a dollar symbol realised
+    // from the box's load message (tsb, tsc: `$1` the `[$0]` value through `pack`), is folded as a `[s NAME]` one is:
+    // the patch builds as the copy with the size written in and the boxes that only fed the part gone, so `array
+    // size` prints the new size and the load-time `tabwrite` fill is the table's only writer. hvcc mode folds nothing.
+    let a = (
+        semi_patch("tsa-tbl", 64, &TSA),
+        semi_patch("tsa-tbl", 32, &refs(&without(&TSA, &[3, 4]))),
+        "tsa-tbl",
+    );
+    let b = (
+        semi_patch("\\$0-tbl", 64, &TSB),
+        semi_patch("\\$0-tbl", 32, &refs(&without(&TSB, &[5, 6, 7, 8, 9]))),
+        "1001-tbl",
+    );
+    let c = (tsc("1024", TSC_RESIZE), tsc("256", TSC_GONE), "1001-tbl");
+    for (set, lit, nm) in [a, b, c] {
+        for mode in MODES {
+            let q = super::loadfix::fold(&loaded(&set, mode));
+            let t = q.arrays.iter().find(|x| x.name == nm).expect("the table");
+            assert_eq!(t.size, loaded(&lit, mode).arrays[0].size, "{:?} {}", mode, nm);
+            assert!(
+                !q.nodes.iter().any(|x| x.body.iter().any(|b| b == "\\;")),
+                "{:?} {}",
+                mode,
+                nm
+            );
+            assert_eq!(loaded_ir(&set, mode), loaded_ir(&lit, mode), "{:?} {}", mode, nm);
+        }
+        let h = loaded(&set, CompatMode::Hvcc);
+        assert_eq!(super::loadfix::fold(&h), h);
+    }
+}
+
+#[test]
+fn a_semicolon_resize_beside_a_part_to_a_receive_keeps_that_part() {
+    // `[; tbl resize 32; out 7(` at load: the resize is the table's size, the part to `r out` stays, so the box is
+    // `[; out 7(` and `r out` still gets 7.
+    let top = [
+        "#X obj 0 0 loadbang;",
+        "#X msg 0 0 \\; tbl resize 32 \\; out 7;",
+        "#X obj 0 0 r out;",
+        "#X obj 0 0 print got;",
+        "#X connect 1 0 2 0;",
+        "#X connect 3 0 4 0;",
+    ];
+    let mut kept = top;
+    kept[1] = "#X msg 0 0 \\; out 7;";
+    let set = semi_patch("tbl", 64, &top);
+    let lit = semi_patch("tbl", 32, &kept);
+    for mode in MODES {
+        let q = super::loadfix::fold(&parsed(&set, mode));
+        assert_eq!(q.arrays[0].size, "32", "{:?}", mode);
+        assert_eq!(
+            q.node(2).expect("kept").body,
+            ["\\;", "out", "7"],
+            "{:?}",
+            mode
+        );
+        assert_eq!(ir(&set, mode), ir(&lit, mode), "{:?}", mode);
+    }
+}
+
+#[test]
+fn a_semicolon_resize_that_is_no_load_time_size_keeps_its_refusal() {
+    // A `;` resize a host receive can fire after load; a `;` part with another garray method beside a load-time
+    // resize; two load-time `;` resizes that disagree (which comes last is not known to the fold): the table keeps its
+    // size and each `;` box its body, and the build is refused as before.
+    let host = [
+        "#X obj 0 0 r pin;",
+        "#X msg 0 0 \\; tbl resize \\$1;",
+        "#X connect 1 0 2 0;",
+    ];
+    let other = [
+        "#X obj 0 0 loadbang;",
+        "#X msg 0 0 \\; tbl resize 32 \\; tbl normalize 1;",
+        "#X connect 1 0 2 0;",
+    ];
+    let two = [
+        "#X obj 0 0 loadbang;",
+        "#X msg 0 0 \\; tbl resize 32;",
+        "#X msg 0 0 \\; tbl resize 16;",
+        "#X connect 1 0 2 0;",
+        "#X connect 1 0 3 0;",
+    ];
+    for top in [&host[..], &other[..], &two[..]] {
+        let mut v: Vec<&str> = top.to_vec();
+        v.push("#X obj 0 0 tabread tbl;");
+        v.push("#X obj 0 0 loadbang;");
+        let r = v.iter().filter(|l| !l.starts_with("#X connect")).count();
+        let w = format!("#X connect {} 0 {} 0;", r, r - 1);
+        v.push(&w);
+        let t = semi_patch("tbl", 64, &v);
+        for mode in MODES {
+            let p = parsed(&t, mode);
+            let q = super::loadfix::fold(&p);
+            assert_eq!(q.arrays[0].size, "64", "{:?} {:?}", mode, top);
+            assert_eq!(q.nodes, p.nodes, "{:?} {:?}", mode, top);
+            let e = refusal(&t, mode);
+            assert!(e.contains("tbl"), "{:?} {:?}: {}", mode, top, e);
+        }
+    }
+}

@@ -30,18 +30,32 @@
 
 use super::dead::dead_nodes;
 use super::region::{canvas_of, is_region_block, strictly_within};
-use pdlang_control::control::{name_exposed, warn, ControlPlan, CtlOp, MAtom};
+use pdlang_control::control::{
+    dollsym_atom, name_exposed, pd_dollsym_matches, pd_realize_dollsym, warn, ControlPlan, CtlOp,
+    MAtom,
+};
+use pdlang_front::pdlex::{restore_raw, Restored};
 use pdlang_front::pdparse::{Arg, Edge, Node, NodeKind, Patch, SUB_BASE};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// The control classes a load-only chain may pass through (besides `loadbang`, its root, and `msg`): each sends only
 /// when a message reaches it, and what it sends is a function of the messages it got.
 /// `select` sends a bang from the outlet of the argument a float matches, else the float on from its last outlet
-/// (`sel1_float` / `sel2_float`, `src/x_connective.c:388`, `:419` at f009fd8d).
+/// (`sel1_float` / `sel2_float`, `src/x_connective.c:388`, `:419` at f009fd8d). `pack` sends its list when its left
+/// inlet gets a message, the other inlets only store (`pack_float` / `pack_list`, `src/x_connective.c`).
 const LOAD_CLASSES: &[&str] = &[
     "t", "trigger", "f", "float", "i", "int", "expr", "+", "-", "*", "/", "s", "send", "r",
-    "receive", "sel", "select",
+    "receive", "sel", "select", "pack",
 ];
+
+/// A box whose class is a number and which has no argument: Pd's `[float]` with that initial value, as the loader
+/// writes `[$0]` (the canvas's `$0`, e.g. `[1001]`); a bang sends the value, a float sets and sends it.
+fn is_number_box(n: &Node) -> bool {
+    n.kind == NodeKind::Object
+        && n.args.is_empty()
+        && !pdlang_front::pdparse::is_nonfinite_text(&n.name)
+        && n.name.parse::<f64>().is_ok_and(f64::is_finite)
+}
 
 /// An IEM GUI that sends its saved value at load (its init flag set: bit 0 of the integer at `init`, Pd's
 /// `iem_inttosymargs`, `src/g_all_guis.c:901-905`; `radio_loadbang`, `src/g_radio.c:524`) and has no receive name
@@ -219,6 +233,7 @@ pub(in crate::lower) fn load_only(p: &Patch) -> HashSet<usize> {
                 })
             } else if is_msg(n)
                 || is_plain_atom(n)
+                || is_number_box(n)
                 || (n.kind == NodeKind::Object && LOAD_CLASSES.contains(&n.name.as_str()))
             {
                 // A send's name inlet would change where it sends: such a box is no part of a fixed chain.
@@ -518,27 +533,129 @@ fn resize_points(msgs: &[Vec<MAtom>]) -> Option<(i64, i64)> {
     n
 }
 
-/// libpd / pdlang mode: an `#X array` whose only messages are `resize N` that load time sends through `s NAME` boxes
-/// (each fed by load-only boxes alone, no `;` message naming the table) takes the last N as its size and keeps only
-/// the points below the smallest N (Pd's `garray_resize_long` keeps the first points and zeroes the new ones at each
-/// resize, `src/g_array.c`), and those `s` boxes are
-/// dropped with their connections: Pd resizes the array before the first DSP tick, so it is that size throughout and
-/// nothing writes it at run time by a message. Every other array, and every other message to one, is left as it is.
+/// A message box's body cut at its `;` separators (the body's `\;` tokens): the outlet part, then each `;` part (its
+/// first token the destination). `None` when a token holds a separator inside other text, or a part holds a `,`
+/// (several messages to one destination are not modelled here).
+fn msg_parts(n: &Node) -> Option<Vec<Vec<String>>> {
+    let mut parts: Vec<Vec<String>> = vec![Vec::new()];
+    for t in &n.body {
+        if t == "\\;" {
+            parts.push(Vec::new());
+        } else if t.contains("\\;") || t.contains("\\,") {
+            return None;
+        } else {
+            parts.last_mut()?.push(t.clone());
+        }
+    }
+    Some(parts)
+}
+
+/// Can the raw destination token `raw` of a `;` part name `nm`? A plain symbol when it is `nm`, a dollar symbol
+/// (`\$1-tbl`) when one of its realisations can be ([`pd_dollsym_matches`]: each `$N` any text), a whole `$N` always.
+fn may_name(raw: &str, nm: &str) -> bool {
+    match restore_raw(raw) {
+        Some(Restored::Symbol(s)) => s == nm,
+        Some(Restored::DollSym(pat)) => pd_dollsym_matches(&pat, nm),
+        Some(Restored::Dollar(_)) => true,
+        _ => false,
+    }
+}
+
+/// The atom raw message-box token `raw` is when the box evaluates with arguments `args` (Pd's `binbuf_eval`,
+/// `src/m_binbuf.c`): a float, a symbol, `$N` argument N, a dollar symbol realised (`binbuf_realizedollsym`). `None`
+/// for a reference the arguments do not supply (Pd posts an error), `$0`, or a separator.
+fn realize(raw: &str, args: &[MAtom]) -> Option<MAtom> {
+    match restore_raw(raw)? {
+        Restored::Float(v) => Some(MAtom::F(v as f32)),
+        Restored::Symbol(s) => Some(dollsym_atom(s)),
+        Restored::Dollar(k) => args.get((k as usize).checked_sub(1)?).cloned(),
+        Restored::DollSym(s) => pd_realize_dollsym(&s, args).ok().map(dollsym_atom),
+        _ => None,
+    }
+}
+
+/// What load time makes message box `n` send to table `nm`, from the messages it gets at load (`msgs`): per message
+/// in order, the messages of its `;` parts whose realised destination is `nm`, and the parts that do. `None` when a
+/// message is no bang or list of floats (its arguments are then not modelled), a part's destination does not realise
+/// to a symbol, a part to `nm` does not realise, or a part goes to `nm` for one message and elsewhere for another.
+fn msg_to_table(n: &Node, msgs: &[Vec<MAtom>], nm: &str) -> Option<(Vec<Vec<MAtom>>, Vec<usize>)> {
+    let parts = msg_parts(n)?;
+    let mut out: Vec<Vec<MAtom>> = Vec::new();
+    let mut to: Option<Vec<usize>> = None;
+    for m in msgs {
+        let args: &[MAtom] = match m.as_slice() {
+            [] | [MAtom::Bang] => &[],
+            v if v.iter().all(|a| matches!(a, MAtom::F(_))) => v,
+            _ => return None,
+        };
+        let mut here: Vec<usize> = Vec::new();
+        for (k, part) in parts.iter().enumerate().skip(1) {
+            let Some(MAtom::Sym(dest)) = realize(part.first()?, args) else {
+                return None;
+            };
+            if dest == nm {
+                here.push(k);
+                out.push(
+                    part[1..]
+                        .iter()
+                        .map(|t| realize(t, args))
+                        .collect::<Option<Vec<_>>>()?,
+                );
+            }
+        }
+        if to.as_ref().is_some_and(|t| *t != here) {
+            return None;
+        }
+        to = Some(here);
+    }
+    Some((out, to.unwrap_or_default()))
+}
+
+/// libpd / pdlang mode: an `#X array` whose only messages are `resize N` that load time sends, through `s NAME` boxes
+/// and `;` parts of message boxes (each such box fed by load-only boxes alone; a part's destination may be a dollar
+/// symbol, `\; \$1-tbl resize \$2`, realised from each message the box gets at load), takes the last N as its size and
+/// keeps only the points below the smallest N (Pd's `garray_resize_long` keeps the first points and zeroes the new
+/// ones at each resize, `src/g_array.c`). Those `s` boxes are dropped with their connections, and those `;` parts cut
+/// from their message boxes (a box left with no part and an empty outlet part is dropped): Pd resizes the array
+/// before the first DSP tick, so it is that size throughout and nothing writes it at run time by a message. A message
+/// box any of whose `;` parts may name the table (a dollar symbol that can realise to it) and whose load-time
+/// messages are not known keeps the table unfolded. Every other array, and every other message to one, is left as it
+/// is.
 fn fold_resizes(p: &Patch) -> Patch {
     if !p.compat.follows_pd() || p.arrays.is_empty() {
         return p.clone();
     }
-    let mut targets: Vec<(String, Vec<usize>)> = Vec::new();
+    // Per table: its `s` boxes and the message boxes with a `;` part that may name it.
+    let mut targets: Vec<(String, Vec<usize>, Vec<usize>)> = Vec::new();
     for a in &p.arrays {
         let nm = a.name.as_str();
         if p.arrays.iter().filter(|b| b.name == nm).count() != 1
-            || targets.iter().any(|(t, _)| t == nm)
+            || targets.iter().any(|(t, _, _)| t == nm)
         {
             continue;
         }
-        let ss = senders(p, nm);
-        if !ss.is_empty() && ss.iter().all(|n| is_send(n)) {
-            targets.push((nm.to_string(), ss.iter().map(|n| n.index).collect()));
+        let sends: Vec<usize> = p
+            .nodes
+            .iter()
+            .filter(|n| is_send(n) && bus(n) == Some(nm))
+            .map(|n| n.index)
+            .collect();
+        let msgs: Vec<usize> = p
+            .nodes
+            .iter()
+            .filter(|n| is_msg(n))
+            .filter(|n| {
+                let s = n.body.join(" ");
+                s.split("\\;").skip(1).any(|part| {
+                    part.split_whitespace()
+                        .next()
+                        .is_some_and(|d| may_name(d, nm))
+                })
+            })
+            .map(|n| n.index)
+            .collect();
+        if !sends.is_empty() || !msgs.is_empty() {
+            targets.push((nm.to_string(), sends, msgs));
         }
     }
     if targets.is_empty() {
@@ -547,20 +664,41 @@ fn fold_resizes(p: &Patch) -> Patch {
     let live = load_only(p);
     let dead = dead_nodes(p);
     let mut q = p.clone();
-    for (nm, sends) in targets {
-        if !sends.iter().all(|s| {
+    // The `;` parts cut, per message box.
+    let mut cut: BTreeMap<usize, HashSet<usize>> = BTreeMap::new();
+    for (nm, sends, boxes) in targets {
+        if !sends.iter().chain(&boxes).all(|s| {
             all_live(p, &live, &dead, *s, 0)
                 && !p.edges.iter().any(|e| e.dst_node == *s && e.dst_inlet > 0)
         }) {
             continue;
         }
-        let sinks: Vec<Sink> = sends.iter().map(|s| (*s, 0)).collect();
+        let sinks: Vec<Sink> = sends.iter().chain(&boxes).map(|s| (*s, 0)).collect();
         let Some(msgs) = load_messages(p, &live, &sinks) else {
             continue;
         };
-        // The sends run one after another in the load schedule; with more than one, which comes last is not known
+        // What each sender sends the table at load: an `s` all it gets; a message box its parts to the table. A
+        // message box that gets nothing at load is not known not to send to it.
+        let mut sent: Vec<Vec<Vec<MAtom>>> = msgs[..sends.len()].to_vec();
+        let mut parts: Vec<(usize, Vec<usize>)> = Vec::new();
+        let mut known = true;
+        for (b, m) in boxes.iter().zip(&msgs[sends.len()..]) {
+            match p.node(*b).and_then(|n| msg_to_table(n, m, &nm)) {
+                Some((to_tbl, ks)) if !m.is_empty() => {
+                    if !ks.is_empty() {
+                        sent.push(to_tbl);
+                        parts.push((*b, ks));
+                    }
+                }
+                _ => known = false,
+            }
+        }
+        if !known {
+            continue;
+        }
+        // The senders run one after another in the load schedule; with more than one, which comes last is not known
         // here, so they must agree.
-        let sizes: Vec<Option<(i64, i64)>> = msgs.iter().map(|m| resize_points(m)).collect();
+        let sizes: Vec<Option<(i64, i64)>> = sent.iter().map(|m| resize_points(m)).collect();
         let Some(Some((n, least))) = sizes.first().copied() else {
             continue;
         };
@@ -574,6 +712,28 @@ fn fold_resizes(p: &Patch) -> Patch {
         q.edges
             .retain(|e| !sends.contains(&e.src_node) && !sends.contains(&e.dst_node));
         q.nodes.retain(|x| !sends.contains(&x.index));
+        for (b, ks) in parts {
+            cut.entry(b).or_default().extend(ks);
+        }
+    }
+    // Each message box without its cut parts; one left sending nothing goes with its connections.
+    for (b, ks) in &cut {
+        let Some(parts) = p.node(*b).and_then(msg_parts) else {
+            continue;
+        };
+        let mut body: Vec<String> = parts[0].clone();
+        for (k, part) in parts.iter().enumerate().skip(1) {
+            if !ks.contains(&k) {
+                body.push("\\;".to_string());
+                body.extend(part.iter().cloned());
+            }
+        }
+        if body.is_empty() {
+            q.edges.retain(|e| e.src_node != *b && e.dst_node != *b);
+            q.nodes.retain(|x| x.index != *b);
+        } else if let Some(x) = q.nodes.iter_mut().find(|x| x.index == *b) {
+            x.body = body;
+        }
     }
     // The load-only boxes that fed only what was dropped (a connection out before, none now, no `;` part) go too.
     loop {
