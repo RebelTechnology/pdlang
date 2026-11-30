@@ -14,14 +14,18 @@
 //!   floats takes the last one: as the box's argument when it has one (its right inlet is then Pd's scalar), else as a
 //!   `sig~ C` wired into that signal inlet (Pd's scalar of an unconnected signal inlet);
 //! - a load-only box of such a canvas left with no connection out (and no send whose receivers stay) is dropped with
-//!   its connections, so the region check sees no control of it there.
+//!   its connections, so the region check sees no control of it there; so is a load-only box on any canvas all of
+//!   whose connections went into a folded sink or a dropped box (a `select` chain left feeding nothing would be
+//!   refused by the static schedule).
 //!
-//! A box is load-only when nothing but load time fires it: a `loadbang`, or a message box, a number box with no receive
-//! or send name ([`is_plain_atom`]) or a box of [`LOAD_CLASSES`] with at least one load-only source and every other source one that never sends ([`dead_nodes`]); for an `r NAME`, the
+//! A box is load-only when nothing but load time fires it: a `loadbang`; an IEM GUI that sends its saved value at load
+//! and has no receive name ([`is_init_gui`]), with every source, if any, load-only or one that never sends; or a
+//! message box, a number box with no receive or send name ([`is_plain_atom`]) or a box of [`LOAD_CLASSES`] with at
+//! least one load-only source and every other source one that never sends ([`dead_nodes`]); for an `r NAME`, the
 //! sources are the `s NAME` boxes and `;` messages to NAME (of which the patch must have one), no live GUI or other
 //! box may send to NAME, and no GUI may receive on it when the build exposes NAME to the host ([`gui_receives`],
 //! `name_exposed`: under the default receive rule a GUI's receive that the patch also sends to is no host entry, so
-//! it is a readout). A host, a GUI, a clock or a signal fires nothing in that set. Every other connection is kept,
+//! it is a readout). A host, any other GUI, a clock or a signal fires nothing in that set. Every other connection is kept,
 //! so the checks refuse it as before; a patch without a `block~` in a sub-canvas comes out unchanged.
 
 use super::dead::dead_nodes;
@@ -32,10 +36,34 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// The control classes a load-only chain may pass through (besides `loadbang`, its root, and `msg`): each sends only
 /// when a message reaches it, and what it sends is a function of the messages it got.
+/// `select` sends a bang from the outlet of the argument a float matches, else the float on from its last outlet
+/// (`sel1_float` / `sel2_float`, `src/x_connective.c:388`, `:419` at f009fd8d).
 const LOAD_CLASSES: &[&str] = &[
     "t", "trigger", "f", "float", "i", "int", "expr", "+", "-", "*", "/", "s", "send", "r",
-    "receive",
+    "receive", "sel", "select",
 ];
+
+/// An IEM GUI that sends its saved value at load (its init flag set: bit 0 of the integer at `init`, Pd's
+/// `iem_inttosymargs`, `src/g_all_guis.c:901-905`; `radio_loadbang`, `src/g_radio.c:524`) and has no receive name
+/// (its atom at `receive` is `empty`, `iemgui_new_dogetname`, `src/g_all_guis.c:211-226`): a compiled patch has no GUI to click, so nothing fires it after load. The static schedule
+/// sends that value (the control layer's `lower_iemgui_init`). `(class, init, receive)`: the atoms' positions.
+const INIT_GUIS: &[(&str, usize, usize)] = &[
+    ("hsl", 5, 7),
+    ("vsl", 5, 7),
+    ("nbx", 5, 7),
+    ("tgl", 1, 3),
+    ("hradio", 2, 5),
+    ("vradio", 2, 5),
+];
+
+fn is_init_gui(n: &Node) -> bool {
+    n.kind == NodeKind::Object
+        && INIT_GUIS.iter().any(|(c, init, recv)| {
+            *c == n.name
+                && matches!(n.args.get(*init), Some(Arg::Num(v)) if (*v as i64) & 1 == 1)
+                && matches!(n.args.get(*recv), Some(Arg::Sym(s)) if s == "empty")
+        })
+}
 
 /// The signal binops whose inlet 1 takes a load-time float as its constant: Pd's scalar inlet when the box has an
 /// argument, else a signal inlet whose unconnected scalar the float sets (`src/d_arithmetic.c`).
@@ -163,6 +191,10 @@ pub(in crate::lower) fn load_only(p: &Patch) -> HashSet<usize> {
             }
             let ok = if n.kind == NodeKind::Object && n.name == "loadbang" {
                 !srcs.contains_key(&n.index)
+            } else if is_init_gui(n) {
+                // Its own init is a load-time root; a message into it sets and sends the value again.
+                srcs.get(&n.index)
+                    .is_none_or(|v| v.iter().all(|s| set.contains(s) || dead.contains(s)))
             } else if is_recv(n) {
                 bus(n).is_some_and(|nm| {
                     // An `s` that nothing live feeds never sends.
@@ -351,6 +383,11 @@ fn load_messages(p: &Patch, live: &HashSet<usize>, sinks: &[Sink]) -> Option<Vec
                 dst_inlet: 0,
             });
         }
+    }
+    // An init GUI's load-time send is the control layer's GUI rewrite (`desugar_gui`, as the build applies it after
+    // this fold); a copy without one is built as it is.
+    if q.nodes.iter().any(is_init_gui) {
+        q = pdlang_control::control::desugar_gui(&q);
     }
     let (plan, _) = warn::collect(|| ControlPlan::build(&q));
     let plan = plan.ok()??;
@@ -693,10 +730,18 @@ fn fold_blocks(p: &Patch) -> Patch {
             .nodes
             .iter()
             .filter(|n| {
+                // Anywhere else, a box goes when all it fed was a folded sink or a box that went (a `select`
+                // chain left feeding nothing is no static schedule: it would be refused for that).
+                let outs: Vec<&Edge> = p.edges.iter().filter(|e| e.src_node == n.index).collect();
+                let fed_cut = !outs.is_empty()
+                    && outs.iter().all(|e| {
+                        cut.contains(&(e.dst_node, e.dst_inlet)) || dropped.contains(&e.dst_node)
+                    });
                 live.contains(&n.index)
-                    && folded
-                        .iter()
-                        .any(|c| strictly_within(p, canvas_of(n.index), *c))
+                    && (fed_cut
+                        || folded
+                            .iter()
+                            .any(|c| strictly_within(p, canvas_of(n.index), *c)))
                     && !q.edges.iter().any(|e| e.src_node == n.index)
                     && receivers(&q, n).iter().all(|r| dropped.contains(&r.index))
             })

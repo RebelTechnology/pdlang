@@ -822,3 +822,138 @@ fn any_other_message_to_the_table_keeps_its_text() {
         }
     }
 }
+
+/// The region of [`gain`] with a control `inlet` (box 4, right of the `inlet~`: the sub-patch's inlet 1) into its
+/// `block~`, or, with `wired` false, the same boxes and no connection from the inlet.
+fn gain_in(block: &str, wired: bool) -> String {
+    let w = if wired { "#X connect 4 0 3 0;\n" } else { "" };
+    gain("0.2", block, &format!("#X obj 200 10 inlet;\n{}", w))
+}
+
+/// `src` (root boxes from node 0 up, the last of them the `[set $1 4(`, and their connections) wired into the region's
+/// `block~` through the sub-patch's inlet 1.
+fn into_block(src: &[&str]) -> String {
+    let k = src.iter().filter(|l| !l.starts_with("#X connect")).count();
+    let last = format!("#X connect {} 0 {} 1;", k - 1, k + 1);
+    let mut top: Vec<&str> = src.to_vec();
+    top.push(&last);
+    patch(&top, &gain_in("", true))
+}
+
+/// The literal copy of [`into_block`]: `k` root comment boxes and `block~ ARGS`.
+fn into_block_lit(k: usize, args: &str) -> String {
+    let fill: Vec<&str> = vec![FILL.trim_end(); k];
+    patch(&fill, &gain_in(args, false))
+}
+
+/// `[select 0 1 2 3]` -> `[256(` ... `[2048(` -> `[set $1 4(`, its source connected into the select (node `src`).
+fn select_chain(src: usize) -> Vec<String> {
+    let mut v: Vec<String> = [
+        "#X obj 0 0 select 0 1 2 3;",
+        "#X msg 0 0 256;",
+        "#X msg 0 0 512;",
+        "#X msg 0 0 1024;",
+        "#X msg 0 0 2048;",
+        "#X msg 0 0 set \\$1 4;",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let sel = src + 1;
+    v.push(format!("#X connect {} 0 {} 0;", src, sel));
+    for k in 0..4 {
+        v.push(format!("#X connect {} {} {} 0;", sel, k, sel + 1 + k));
+        v.push(format!("#X connect {} 0 {} 0;", sel + 1 + k, sel + 5));
+    }
+    v
+}
+
+const GUI_FLOAT_REFUSAL: &str =
+    "`float` (node 0): value computation is not modelled by the static loadbang schedule";
+const QUEUE_BLOCK_REFUSAL: &str =
+    "a control edge into a signal object the queue does not drive: `msg` (node 6) outlet 0 -> `block~`";
+
+#[test]
+fn a_select_at_load_passes_its_case_on_to_the_set() {
+    // `loadbang -> [1( -> [select 0 1 2 3] -> [512( -> [set $1 4(` from the root through the sub-patch's inlet: the
+    // `select` bangs its outlet 1 (Pd's `sel2_float`), so the `block~` is `block~ 512 4`, and the whole chain, which
+    // fed only it, is dropped (the same IR as the copy with comments in its place). On main the `block~` refuses it.
+    let mut src: Vec<String> = vec!["#X obj 0 0 loadbang;".into(), "#X msg 0 0 1;".into()];
+    src.push("#X connect 0 0 1 0;".into());
+    src.extend(select_chain(1));
+    let t = into_block(&refs(&src));
+    for mode in MODES {
+        assert_eq!(
+            ir(&t, mode),
+            ir(&into_block_lit(8, " 512 4"), mode),
+            "{:?}",
+            mode
+        );
+    }
+}
+
+/// An init `hradio` with value `v` (15 atoms; init flag at atom 2, receive name at atom 5).
+fn hradio(init: u8, recv: &str, v: u8) -> String {
+    format!(
+        "#X obj 0 0 hradio 15 1 {} 4 empty {} empty 0 -8 0 10 -262144 -1 -1 {};",
+        init, recv, v
+    )
+}
+
+#[test]
+fn an_init_gui_at_load_is_a_load_time_root() {
+    // A nameless `hradio` with its init flag sends its saved value at load (Pd's `radio_loadbang`) and nothing after:
+    // value 2 through the select is `block~ 1024 4`. An init `nbx` (value 512) and an init `tgl` (its nonzero value
+    // 2048) straight into the `set` likewise.
+    for (gui, size, n) in [
+        (hradio(1, "empty", 2), " 1024 4", 7),
+        (
+            "#X obj 0 0 nbx 5 14 -1e+37 1e+37 0 1 empty empty empty 0 -8 0 10 -262144 -1 -1 512 256;".into(),
+            " 512 4",
+            2,
+        ),
+        (
+            "#X obj 0 0 tgl 15 1 empty empty empty 17 7 0 10 -262144 -1 -1 1 2048;".into(),
+            " 2048 4",
+            2,
+        ),
+    ] {
+        let mut src = vec![gui];
+        if n == 7 {
+            src.extend(select_chain(0));
+        } else {
+            src.push("#X msg 0 0 set \\$1 4;".into());
+            src.push("#X connect 0 0 1 0;".into());
+        }
+        let t = into_block(&refs(&src));
+        for mode in MODES {
+            assert_eq!(ir(&t, mode), ir(&into_block_lit(n, size), mode), "{:?} {}", mode, src[0]);
+        }
+    }
+}
+
+#[test]
+fn a_gui_without_init_or_with_a_receive_name_keeps_the_refusal() {
+    // Without the init flag the `hradio` sends nothing at load; with a receive name the host can set it after load. Either
+    // way the `set` is no load-time value: the fold leaves the patch as it is and the build refuses it (the static
+    // schedule names the GUI's `float` body, or for the named GUI the `select`, with the queue's `block~` text).
+    // hvcc mode folds nothing.
+    for (gui, why) in [
+        (hradio(0, "empty", 2), GUI_FLOAT_REFUSAL),
+        (hradio(1, "hr", 2), QUEUE_BLOCK_REFUSAL),
+    ] {
+        let mut src = vec![gui.clone()];
+        src.extend(select_chain(0));
+        let t = into_block(&refs(&src));
+        for mode in MODES {
+            let p = parsed(&t, mode);
+            assert_eq!(super::loadfix::fold(&p), p, "{:?} {}", mode, gui);
+            let e = refusal(&t, mode);
+            assert!(e.contains(why), "{:?} {}: {}", mode, gui, e);
+        }
+    }
+    let mut src = vec![hradio(1, "empty", 2)];
+    src.extend(select_chain(0));
+    let p = parsed(&into_block(&refs(&src)), CompatMode::Hvcc);
+    assert_eq!(super::loadfix::fold(&p), p);
+}

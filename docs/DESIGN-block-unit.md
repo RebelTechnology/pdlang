@@ -1014,15 +1014,22 @@ of libpd / pdlang mode; hvcc mode is untouched (the pass returns its patch as it
   inlet its scalar: constant for the run when only load time sends it.
 - **What is built** (`lower/unit/loadfix.rs`, the first pass of `front_end_passes` after the bus-word drop, so every check that
   reads a `block~`'s arguments sees them, `classes.rs` `pd_ordered_tab_class` among them). A box is *load-only* when nothing but
-  load time fires it: a `loadbang`, or a message box, `t`, `f`, `i`, `expr`, `+ - * /`, `s` or `r` with at least one load-only
+  load time fires it: a `loadbang`; an `hsl` `vsl` `nbx` `tgl` `hradio` `vradio` with its init flag set and no receive name
+  (`empty`), whose every source, if any, is load-only or dead (Pd sends its saved value at load, `radio_loadbang`
+  `src/g_radio.c:524`, and a compiled patch has no GUI to click: `loadfix::is_init_gui`); or a message box, `t`, `f`, `i`,
+  `expr`, `+ - * /`, `select` / `sel` (a bang from the matching case's outlet, else the float on, `sel2_float`
+  `src/x_connective.c:419`), `s` or `r` with at least one load-only
   source and every source load-only or dead (`unit/dead.rs`: a box with no GUI to fire it never sends); an `r NAME` through its
   `s NAME` boxes and `;` messages to NAME, when no live GUI or other box sends to NAME. (1) A sub-canvas `block~` whose every
   message source is load-only takes the last of its load-time messages, when each is `set` with up to four floats, as its
   arguments, and its message connections are dropped. (2) In a canvas that is then a region, inlet 1 of a `*~ +~ -~ /~ max~
   min~` whose every source is load-only (no signal) takes the last load-time float: as the box's argument when it has one, else
-  as a `sig~ C` wired into that inlet. (3) The load-only boxes of such a canvas left with no connection out are dropped. The
+  as a `sig~ C` wired into that inlet. (3) The load-only boxes of such a canvas left with no connection out are dropped, and
+  on any canvas a load-only box all of whose connections went into a folded sink or a dropped box (a root `select` chain
+  left feeding nothing is no static schedule: it would be refused for its `select`). The
   messages are the static loadbang schedule's (`control/sim.rs`): `ControlPlan::build` runs on the load-only boxes upstream of
-  the sinks, each sink's connections into a `print` of its own, each kept bus wired from its senders to its one kept receive
+  the sinks (through `desugar_gui` when an init GUI is among them, as the build applies it later), each sink's connections
+  into a `print` of its own, each kept bus wired from its senders to its one kept receive
   (the static schedule sends a patch with a receive to the run-time queue); a plan with any dispatch, timed plan or queue folds
   nothing. Two kept receives of one name (their order is Pd's binding order) and a `;` message whose outlet or second part
   also reaches a sink are not modelled. The region set (`region_signal_ok`) also takes `rsqrt~`, `q8_rsqrt~` and `q8_sqrt~`,
@@ -1692,6 +1699,31 @@ Unit tests `unit/regionexpr_tests.rs` (each fails on the base: the `block~` / `$
 and line-exact in both pd modes except `pmorf_e_fftsel-pdlang` (two `rfft~`, `abs~`, the `expr~` mask, `rifft~` at `block~
 1024 4`: `fft-float`, 129.37 dB, bar 120). The FFT corpus patch morf2 compiles on both routes and renders (`harness/plibpd.py`,
 `adc~` fed on both sides) at 397.9 dB vs libpd in libpd mode and 137.3 dB in pdlang mode, its trace line-exact.
+
+*BT5b23 (timbrestamp1's load side: a `select` and an init GUI on the way to a `block~`'s `set`).* Lifted in libpd and pdlang
+mode; hvcc mode is unchanged (`loadfix::fold` returns an hvcc-mode patch as it is). timbrestamp1 sends a nameless `hradio`'s
+saved value (init flag set) through `[select 0 1 2 3]` -> `[1024(` ... `[8192(` -> `[set $1 4(` into its FFT canvas's `block~`.
+- **The rule** (BT5b5's load-only set, `unit/loadfix.rs`): `select` / `sel` passes a load-only message on (Pd's `sel2_float`,
+  `src/x_connective.c:419`, bangs the matching case's outlet, else sends the float from the last one), and an `hsl` `vsl`
+  `nbx` `tgl` `hradio` `vradio` with its init flag and no receive name is a load-only root (`is_init_gui`): Pd sends its
+  value at load (`radio_loadbang`, `src/g_radio.c:524`; the flag is bit 0, `iem_inttosymargs`, `src/g_all_guis.c:901`) and a
+  compiled patch has no GUI to click. The load schedule takes the GUI through `desugar_gui` (the control layer's
+  `lower_iemgui_init` sends the value). A load-only box whose every connection went into a folded sink or a dropped box is
+  dropped on any canvas (a root `select` left feeding nothing is refused by the static schedule). A GUI without the init
+  flag, or with a receive name (the host sets it), keeps the patch unfolded and refused.
+- **Measured.** Unit tests `unit/loadfix_tests.rs` (`a_select_at_load_passes_its_case_on_to_the_set`,
+  `an_init_gui_at_load_is_a_load_time_root`: each fails on the base; `a_gui_without_init_or_with_a_receive_name_keeps_the_refusal`).
+  Suite rows `tests/cases/timbre.mk` (hand-written; each refused by the base in both pd modes): the `select` chain at `block~
+  256` set to `1024 4`, an init `hradio` through a `select` at `block~ 128` set to `512 2`, an init `tgl` (nonzero 512) at
+  `block~ 64` set to `512 4`, each exact and line-exact in both pd modes; an init `nbx` (512) at `block~ 1024` set to `512 4`
+  around `rfft~` -> `rifft~`: 335.65 dB libpd, 140.73 dB pdlang (`fft-float`), line-exact.
+- **timbrestamp1** (`harness/blockers.py --queue`, both pd modes): the `block~` row is gone; the first stop is the `msg`
+  `[; $1-hannts1 resize $2(` (node 2097179, "message atom `$1-hannts1` ($0 / non-numeric $) is not supported"), then the
+  patch compiles. A Pd-equivalent copy with `$0-hannts1` / `$1-hannts1` one literal name (`[$0]` kept; the table is local
+  either way) stops at its window table: "`tabwrite` (node 2097164): `tabwrite` over table `tmbrhann`: `s` (node 3145765)
+  may write it (a second writer ... of a table written at run time is not built yet, B88)", the `;` `resize` beside the
+  `until` -> `tabwrite` Hann fill (the queue adds "a `resize` message sent to table `tmbrhann`"). Both run at load only;
+  folding them (a `;` resize fed by `[$0] -> [pack f f]`, a table written by a load-time `until` loop) is the next step.
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
