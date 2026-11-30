@@ -456,7 +456,7 @@ fn a_list_that_reaches_a_refused_class_moves_no_text() {
 }
 
 #[test]
-fn a_list_reached_from_a_del_dispatch_gives_the_del_refusal() {
+fn a_list_reached_from_a_del_dispatch_folds_in_the_pd_modes_only() {
     for mode in MODES {
         for class in ["list append", "list split", "list length"] {
             // loadbang -> del 10 -> [3( -> class -> sig~
@@ -468,6 +468,26 @@ fn a_list_reached_from_a_del_dispatch_gives_the_del_refusal() {
                 ),
                 mode,
             );
+            if mode != CompatMode::Hvcc {
+                // The dispatch folds the class as the loadbang instant folds `loadbang -> [3( -> class -> sig~`.
+                let at_load = pt(
+                    &format!(
+                        "#X obj 0 0 loadbang;\n#X obj 0 0 t b;\n#X msg 0 0 3;\n#X obj 0 0 {};\n#X obj 0 0 sig~;\n\
+                         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+                        class
+                    ),
+                    mode,
+                );
+                // (or refuses it with the loadbang instant's text: `list split`'s empty list into a signal object)
+                assert_eq!(
+                    lifted(&p).map(|pl| pl.expect("engaged").dispatches[0].ops.clone()),
+                    lifted(&at_load).map(|pl| pl.expect("engaged").root_ops),
+                    "{:?} {}",
+                    mode,
+                    class
+                );
+                continue;
+            }
             let e = lifted(&p).unwrap_err();
             assert!(e.contains(VALUE_DEL_REFUSAL), "{:?} {}: {}", mode, class, e);
             assert!(e.contains("(inside `list`, node 3)"), "{}", e);

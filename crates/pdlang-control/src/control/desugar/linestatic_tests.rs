@@ -246,14 +246,28 @@ fn through(class: &str, msg: &str) -> String {
 }
 
 #[test]
-fn a_class_the_del_dispatch_does_not_fold_keeps_its_refusal() {
+fn a_lifted_class_a_grain_tick_reaches_is_folded_at_the_tick() {
     for mode in PD_MODES {
-        // A lifted class a tick reaches: VALUE_DEL_REFUSAL in the lifted build, the old text from the public one.
+        // A lifted class a tick reaches folds the tick's value as the loadbang instant folds the jump's: the last
+        // tick sends the class's output for the ramp's target, the value `[70(` gives it at the loadbang instant.
         for class in ["mtof", "f", "clip 0 1"] {
-            let p = pt(&through(class, "60 \\, 70 50"), mode);
-            let e = lifted(&p).expect_err("refused");
-            assert!(e.contains(VALUE_DEL_REFUSAL), "{}: {}", class, e);
-            let e = ControlPlan::build(&p).expect_err("refused");
+            let plan = static_plan(&pt(&through(class, "60 \\, 70 50"), mode));
+            let at_load = static_plan(&pt(&through(class, "70"), mode));
+            let last = plan.dispatches.last().expect("the ramp's ticks");
+            assert_eq!(
+                last.ops.iter().filter_map(op_value).collect::<Vec<_>>(),
+                at_load
+                    .root_ops
+                    .iter()
+                    .filter_map(op_value)
+                    .collect::<Vec<_>>(),
+                "{}",
+                class
+            );
+            assert_eq!(plan.dispatches.len(), 5, "{}", class);
+            // hvcc mode keeps the class refused.
+            let e = ControlPlan::build(&pt(&through(class, "60 \\, 70 50"), CompatMode::Hvcc))
+                .expect_err("refused");
             assert!(e.contains(NOT_MODELLED) && e.contains("`line`"), "{}", e);
         }
         // A line fed from a line's grain tick (the first line's values into a second): only the loadbang instant

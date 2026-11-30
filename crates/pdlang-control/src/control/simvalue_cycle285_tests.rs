@@ -256,9 +256,9 @@ fn a_list_or_a_symbol_into_a_lifted_class_stays_refused_with_the_old_text() {
 }
 
 #[test]
-fn f_and_int_reached_from_a_del_dispatch_give_the_del_refusal() {
+fn f_and_int_reached_from_a_del_dispatch_fold_in_the_pd_modes_only() {
     for mode in MODES {
-        for class in ["f", "int"] {
+        for (class, v) in [("f 3", 3.0), ("int 3.7", 3.0)] {
             let p = pt(
                 &format!(
                     "#X obj 0 0 loadbang;\n#X obj 0 0 del 10;\n#X obj 0 0 {};\n#X obj 0 0 sig~;\n\
@@ -267,14 +267,25 @@ fn f_and_int_reached_from_a_del_dispatch_give_the_del_refusal() {
                 ),
                 mode,
             );
-            // a bang through a `del` reaches the class at a scheduled instant, which the loadbang schedule cannot fold
+            // A bang through a `del` reaches the class at a scheduled instant: the pd modes' lifted build folds it
+            // there (the dispatch's `sig~` value); hvcc mode keeps the del refusal.
+            if mode != CompatMode::Hvcc {
+                let plan = static_plan(&p);
+                assert!(plan.root_ops.is_empty(), "{:?} {}", mode, class);
+                assert_eq!(plan.dispatches.len(), 1);
+                assert_eq!(
+                    plan.dispatches[0].ops,
+                    vec![CtlOp::SigSet { node: 3, v }],
+                    "{:?} {}",
+                    mode,
+                    class
+                );
+                continue;
+            }
             let e = lifted(&p).unwrap_err();
             assert!(e.contains(VALUE_DEL_REFUSAL), "{:?} {}: {}", mode, class, e);
-            assert!(
-                e.contains(&format!("(inside `{}`, node 2)", class)),
-                "{}",
-                e
-            );
+            let name = class.split(' ').next().expect("a class");
+            assert!(e.contains(&format!("(inside `{}`, node 2)", name)), "{}", e);
         }
     }
 }
@@ -346,17 +357,31 @@ fn a_patch_with_a_timing_class_keeps_the_classes_refused() {
     let beside = "#X obj 0 0 loadbang;\n#X msg 0 0 5;\n#X obj 0 0 f;\n#X obj 0 0 sig~;\n#X obj 0 0 del 10;\n\
          #X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
          #X connect 0 0 4 0;\n#X connect 4 0 5 0;\n";
-    // A lifted `f` a `del` bang reaches: refused in every mode, with the class's text.
+    // A lifted `f` a `del` bang reaches: hvcc mode refuses it with the class's text; the pd modes' public build lifts
+    // it (folded at the dispatch).
     let reached = "#X obj 0 0 loadbang;\n#X obj 0 0 del 10;\n#X obj 0 0 f 5;\n#X obj 0 0 sig~;\n\
          #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
     for mode in MODES {
-        let e = ControlPlan::build(&pt(reached, mode)).unwrap_err();
-        assert!(
-            e.contains(&format!("`f` (node 2): {}", NOT_MODELLED)),
-            "{:?}: {}",
-            mode,
-            e
-        );
+        if mode == CompatMode::Hvcc {
+            let e = ControlPlan::build(&pt(reached, mode)).unwrap_err();
+            assert!(
+                e.contains(&format!("`f` (node 2): {}", NOT_MODELLED)),
+                "{:?}: {}",
+                mode,
+                e
+            );
+        } else {
+            let plan = ControlPlan::build(&pt(reached, mode))
+                .expect("lowers")
+                .expect("engaged");
+            assert!(plan.root_ops.is_empty() && plan.queue.is_none() && plan.timed.is_none());
+            assert_eq!(
+                plan.dispatches[0].ops,
+                vec![CtlOp::SigSet { node: 3, v: 5.0 }],
+                "{:?}",
+                mode
+            );
+        }
         let p = pt(beside, mode);
         if mode == CompatMode::Hvcc {
             let e = ControlPlan::build(&p).unwrap_err();
