@@ -486,8 +486,8 @@ fn fmt_float(sp: &Spec, x: f64) -> String {
     pad_num(sp, sign, "", body, true)
 }
 
-/// glibc's `%g` of `f` (Pd's `%s` of a float).
-fn g_text(f: f32) -> String {
+/// glibc's `%g` of `f` (Pd's `%s` of a float, and `atom_string`'s text of a float atom).
+pub(crate) fn g_text(f: f32) -> String {
     let sp = Spec {
         minus: false,
         plus: false,

@@ -17,7 +17,7 @@ use super::{
     is_pd_array_box, is_pd_value_box, is_recv_obj, is_send_obj, is_seq_msg, is_signal_obj,
     is_table_obj, is_value_obj, list_fed_inlets, lower_hv_init, midi_decoupled, mixed_binop_inlet,
     observable_values, order_init, param_coupling_failures, param_coupling_ok_c62,
-    param_coupling_ok_c67, param_signal_refusal_with, parse_msg_body_opts, parse_msg_tokens,
+    param_coupling_ok_c67, param_signal_refusal_with,
     pd_array_shape_refusal, pd_ctl_edge, pd_ctl_outlet, pd_tgl_nonzero, pd_value_shape_refusal,
     pipe_arg_ms, plain_host_recvs_all, print_label, print_only_nodes, q_bang_node, q_biquad_target,
     q_bp_target, q_delread_target, q_hv_tabw_target, q_line_target, q_lop_target,
@@ -1665,15 +1665,17 @@ impl ControlPlan {
                     && !timed
                     && super::sim::pd_box_targets_ready(patch, out, n))
                     || print_only.contains(&n.index);
+                // A dollar symbol (`$1-x`) is a symbol the simulation realises from the message: read where symbols are.
+                let dollsym = allow && patch.compat.follows_pd() && !timed;
                 match seq_origin.get(&n.index) {
                     Some(org) => {
                         let on = node(*org)?;
                         for part in split_msg(n)?.local {
-                            parse_msg_tokens(on, &part, allow)?;
+                            super::msg::parse_msg_tokens_pd(on, &part, allow, dollsym)?;
                         }
                     }
                     None => {
-                        parse_msg_body_opts(n, allow)?;
+                        super::msg::parse_msg_body_pd(n, allow, dollsym)?;
                     }
                 }
             }

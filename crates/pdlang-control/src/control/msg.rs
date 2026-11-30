@@ -197,9 +197,14 @@ pub(super) fn c_literal_label(t: &str) -> Option<String> {
 /// token (`symbol`, `dog`) and a naked `$` as [`MAtom::Sym`] — for a message box
 /// whose every path reaches a `print` (hvcc: `msg_setSymbol(m, i, "<token>")`).
 /// Tokens with a backslash or an embedded `$` (other than `$N` / `\$N`) keep their
-/// refusal.
-pub(crate) fn parse_msg_body_opts(n: &Node, allow_sym: bool) -> Result<Vec<BoxAtom>, String> {
-    parse_msg_tokens(n, &n.body, allow_sym)
+/// refusal, except, with `dollsym` (the pd modes' static schedule, where symbols are accepted), a dollar symbol, read
+/// as [`BoxAtom::DollSym`] ([`parse_msg_tokens_pd`]).
+pub(crate) fn parse_msg_body_pd(
+    n: &Node,
+    allow_sym: bool,
+    dollsym: bool,
+) -> Result<Vec<BoxAtom>, String> {
+    parse_msg_tokens_pd(n, &n.body, allow_sym, dollsym)
 }
 
 /// The atoms of one message (part): the cycle-35 / 39 token rules.
@@ -208,8 +213,24 @@ pub(super) fn parse_msg_tokens(
     toks: &[String],
     allow_sym: bool,
 ) -> Result<Vec<BoxAtom>, String> {
+    parse_msg_tokens_pd(n, toks, allow_sym, false)
+}
+
+/// [`parse_msg_tokens`]; with `dollsym` (libpd / pdlang mode's static schedule) a token that is a dollar symbol
+/// whose references are all `$N`, N >= 1 (`\$1-tbl`, `pre\$2`, `\$1-\$2`: [`super::dollsym::pd_dollsym`]) is a
+/// [`BoxAtom::DollSym`]; one holding `$0` keeps its refusal.
+pub(super) fn parse_msg_tokens_pd(
+    n: &Node,
+    toks: &[String],
+    allow_sym: bool,
+    dollsym: bool,
+) -> Result<Vec<BoxAtom>, String> {
     let mut out = Vec::new();
     for t in toks {
+        if let Some(s) = super::dollsym::pd_dollsym(t).filter(|_| dollsym) {
+            out.push(BoxAtom::DollSym(s));
+            continue;
+        }
         // A symbol atom `;` / `,`: only [`split_msg_in`]'s libpd / pdlang-mode split keeps one whole.
         if let Some(s) = pd_sep_symbol(t).filter(|_| allow_sym) {
             out.push(BoxAtom::Lit(MAtom::Sym(s.to_string())));
@@ -624,7 +645,8 @@ pub(super) fn augment_remote(patch: &Patch) -> Result<(Patch, HashMap<usize, usi
 pub(crate) const SEQ_REFUSAL: &str =
     "message boxes with `,` or `;` are not supported by the static schedule";
 
-/// `$N` substitution of one message (part): hvcc's `msg_setElementToFrom(m, i, n, N-1)`.
+/// `$N` substitution of one message (part): hvcc's `msg_setElementToFrom(m, i, n, N-1)`. A dollar symbol (the pd
+/// modes) is realised from the same message (Pd's `binbuf_eval`, `src/m_binbuf.c` ~738-747).
 pub(super) fn substitute(n: &Node, body: &[BoxAtom], msg: &[MAtom]) -> Result<Vec<MAtom>, String> {
     let mut m = Vec::with_capacity(body.len());
     for a in body {
@@ -640,6 +662,15 @@ pub(super) fn substitute(n: &Node, body: &[BoxAtom], msg: &[MAtom]) -> Result<Ve
                             k,
                             msg.len()
                         ),
+                    ))
+                }
+            },
+            BoxAtom::DollSym(s) => match super::dollsym::pd_realize_dollsym(s, msg) {
+                Ok(t) => m.push(super::dollsym::dollsym_atom(t)),
+                Err(k) => {
+                    return Err(cerr(
+                        n,
+                        &super::dollsym::dollsym_range_refusal(s, k, msg.len()),
                     ))
                 }
             },

@@ -120,6 +120,7 @@ pub(crate) use desugar::{
 };
 #[cfg(test)]
 pub(crate) use desugar::{lower_pd_sends, symbol_led_msg, BF5_SIG_BINOPS, PD_VALUE_RENAME_REFUSAL};
+mod dollsym;
 mod msg;
 pub(in crate::control) use msg::{
     augment_remote, bng_names_empty, cast_s, cerr, ctl_succ, del_args, is_list_store, is_recv_obj,
@@ -129,7 +130,7 @@ pub(in crate::control) use msg::{
     TRIGGER_S_REFUSAL, VALUE_DEL_REFUSAL,
 };
 pub(crate) use msg::{
-    bus_name, is_seq_msg, parse_msg_body_opts, phasor_phase_bits, print_label, split_msg,
+    bus_name, is_seq_msg, phasor_phase_bits, print_label, split_msg,
     LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL, SEQ_REFUSAL, SYMBOLATOM_REFUSAL,
 };
 pub use msg::{c_float_literal, HV_TABREAD_REFUSAL};
@@ -426,6 +427,9 @@ pub(crate) enum BoxAtom {
     Lit(MAtom),
     /// `$N` (N >= 1): element N-1 of the incoming message.
     Dollar(usize),
+    /// libpd / pdlang mode: a dollar symbol (Pd's `A_DOLLSYM`, e.g. `$1-tbl`), its text with `$` unescaped: the
+    /// symbol with each `$N` realised from the incoming message ([`msg::pd_realize_dollsym`]).
+    DollSym(String),
 }
 
 /// A state update applied to a `line~` / `phasor~` cell (DESIGN-control 4.4-4.5),
