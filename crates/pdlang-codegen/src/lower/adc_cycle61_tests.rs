@@ -262,19 +262,6 @@ fn channel_pointers_load_in_the_entry_block_only() {
 }
 
 #[test]
-fn adc_fanin_order_is_hvcc_reduce_order() {
-    // gen_c g6 (hvcc's generated C: `__hv_fma_f(-2, 0.5, I0); __hv_add_f(.., I1)`): dac~ inlet 0 <- adc~ out 0,
-    // `*~ 0.5`, adc~ out 1 in file order, with the `*~` BEFORE the adc~ in object order. hvcc's reduce moves the
-    // `*~`'s connection first, then the adc~'s two (outlet order): ((s*0.5 + I0) + I1), the mul fused. With
-    // s = -2, I0 = 1, I1 = 1e-8: fma(-2, 0.5, 1) + 1e-8 = 1e-8, while the connect order (I0 + I1) + .. gives 0.
-    let t = "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ -2;\n#X obj 0 0 *~ 0.5;\n#X obj 0 0 adc~;\n#X obj 0 0 dac~;\n#X connect 2 0 3 0;\n#X connect 1 0 3 0;\n#X connect 0 0 1 0;\n#X connect 2 1 3 0;\n";
-    let o = run(t, 2, 1, 1, &|ch, _| if ch == 0 { 1.0 } else { 1e-8 });
-    let want = (-2.0f32).mul_add(0.5, 1.0) + 1e-8f32 + 0.0;
-    assert_eq!(o[0].to_bits(), want.to_bits());
-    assert_eq!(o[0], 1e-8f32);
-}
-
-#[test]
 fn adc_with_static_control_part_lowers() {
     // Cycle 61: adc~ left control.rs's host-input refusal list (it has no control let).
     let t = "#N canvas 0 0 1 1 10;\n#X obj 0 0 adc~;\n#X obj 0 0 dac~;\n#X obj 0 0 loadbang;\n#X obj 0 0 print P;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";

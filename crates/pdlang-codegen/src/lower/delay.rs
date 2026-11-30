@@ -392,7 +392,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
         };
         // Cycle 123 (w3-adcorder, R1): `adc~` is a DSP object with no signal inlet (d_dac.c `adc_new`), so it
         // is a source of its canvas's sort in creation order like any `~` object; every outlet is a signal.
-        if !let_src && s != "adc~" && !pd_order_src(patch, s, true) {
+        if !let_src && !pd_order_src(patch, s) {
             return Err(format!(
                 "{} (node {}): under -fcompat=libpd or pdlang its minimum delay follows Pd's DSP sort order; the \
                  connection from {} (node {}) into node {} is not modelled",
@@ -671,20 +671,19 @@ pub(super) fn signal_loop_check(patch: &Patch) -> Result<(), String> {
     ))
 }
 
-/// Cycle 147 (w2-tabwrite): a class whose outlets [`pd_dsp_order`] knows as signal-only: pdlang's signal-only classes,
-/// and with `tab` (the `tabwrite~` order check, [`pd_dsp_order_tab`]) also `adc~` and the pd-mode table readers
-/// `tabread~` / `tabread4~` (one signal outlet each). Every other caller keeps its order (no other row moves).
-/// Cycle 148 (w1-tabosc): and `tabosc4~` (one signal outlet). Cycle 149 (w1-tabplay): and `tabplay~` (its signal
-/// outlet; a connected right outlet is refused before any order is asked for). And `tabreceive~` (one signal outlet).
-fn pd_order_src(patch: &Patch, s: &str, tab: bool) -> bool {
+/// A class whose outlets [`pd_dsp_order`] knows as signal-only: pdlang's signal-only classes, `adc~` and the pd-mode
+/// table readers `tabread~` / `tabread4~` / `tabosc4~` / `tabreceive~` (one signal outlet each) and `tabplay~` (its
+/// signal outlet; a connected right outlet is refused before any order is asked for). Each is an ordinary ugen of
+/// Pd's sort, so every caller (the fan-in sum order, the `tabwrite~` order check, the signal -> control clocks, the
+/// unit segments) sees the same order: a patch holding one of them is modelled, not left to the caller's own order.
+fn pd_order_src(patch: &Patch, s: &str) -> bool {
     pdlang_control::control::is_signal_only_outlet_class(s)
         || matches!(s, "log~" | "slop~")
         || super::unit::unit_class(patch, s).is_some()
-        || (tab
-            && matches!(
-                s,
-                "adc~" | "tabread~" | "tabread4~" | "tabosc4~" | "tabplay~" | "tabreceive~"
-            ))
+        || matches!(
+            s,
+            "adc~" | "tabread~" | "tabread4~" | "tabosc4~" | "tabplay~" | "tabreceive~"
+        )
 }
 
 /// Cycle 150 (w1-tabplaydone): outlet `o` of the `~` class `s` is a control outlet (a message, no DSP connection):
@@ -700,10 +699,11 @@ fn ctl_outlet(s: &str, o: usize) -> bool {
             .is_some_and(pdlang_control::control::ExtClass::is_mixed)
 }
 
-/// Cycle 147 (w2-tabwrite): [`pd_dsp_order`] that also knows `adc~` / `tabread~` / `tabread4~` outlets (measured on the
-/// p147 probes and four OWL loopers vs libpd: 35ea9b65:harness/evidence/tabwrite-cycle147/RESULTS.md).
+/// [`pd_dsp_order`] under the name the table-order callers use (the order is the same; the table readers' and
+/// `adc~`'s outlets were measured on the p147 probes and four OWL loopers vs libpd:
+/// 35ea9b65:harness/evidence/tabwrite-cycle147/RESULTS.md).
 pub(super) fn pd_dsp_order_tab(patch: &Patch) -> Option<Vec<usize>> {
-    pd_dsp_order_with(patch, true)
+    pd_dsp_order(patch)
 }
 
 /// Cycle 115 (w1-envthr, D2): Pd 0.56-5's DSP chain order of a flat patch's `~` objects (d_ugen.c `ugen_done_graph` /
@@ -714,16 +714,12 @@ pub(super) fn pd_dsp_order_tab(patch: &Patch) -> Option<Vec<usize>> {
 /// connections. `None` for a patch with sub-patches or abstractions, or a signal edge from a class whose outlets
 /// pdlang does not know as signal-only (the caller keeps its own order then).
 pub(super) fn pd_dsp_order(patch: &Patch) -> Option<Vec<usize>> {
-    pd_dsp_order_with(patch, false)
-}
-
-fn pd_dsp_order_with(patch: &Patch, tab: bool) -> Option<Vec<usize>> {
     use std::collections::HashMap;
     let flat = patch.nesting.is_empty()
         && patch.canvases.is_empty()
         && patch.nodes.iter().all(|n| n.index < pdparse::SUB_BASE);
     if !flat {
-        return pd_dsp_order_nested(patch, tab);
+        return pd_dsp_order_nested(patch);
     }
     let name_of = |i: usize| patch.node(i).map(|n| n.name.as_str()).unwrap_or("");
     let is_dsp = |i: usize| name_of(i).ends_with('~');
@@ -741,7 +737,7 @@ fn pd_dsp_order_with(patch: &Patch, tab: bool) -> Option<Vec<usize>> {
         if !s.ends_with('~') || ctl_outlet(s, e.src_outlet) {
             continue;
         }
-        if !pd_order_src(patch, s, tab) || !is_dsp(e.dst_node) {
+        if !pd_order_src(patch, s) || !is_dsp(e.dst_node) {
             return None;
         }
         if name_of(e.dst_node) == "delread~" {
@@ -785,7 +781,7 @@ fn pd_dsp_order_with(patch: &Patch, tab: bool) -> Option<Vec<usize>> {
 /// has 2+ connected signal outlets whose outlet numbers are not known (a box's outlets are walked in outlet order,
 /// `Patch::outlet_ranks`, which the S5 flattening fills). An `inlet~` the
 /// parent does not feed is dropped by the S5 flattening (Pd keeps it as a source): not modelled.
-fn pd_dsp_order_nested(patch: &Patch, tab: bool) -> Option<Vec<usize>> {
+fn pd_dsp_order_nested(patch: &Patch) -> Option<Vec<usize>> {
     use std::collections::HashMap;
     let name_of = |i: usize| patch.node(i).map(|n| n.name.as_str()).unwrap_or("");
     let is_let = |i: usize| pdparse::is_sig_let(name_of(i));
@@ -836,7 +832,7 @@ fn pd_dsp_order_nested(patch: &Patch, tab: bool) -> Option<Vec<usize>> {
         if !let_src && (!s.ends_with('~') || ctl_outlet(s, e.src_outlet)) {
             continue;
         }
-        if (!let_src && !pd_order_src(patch, s, tab)) || !is_dsp(e.dst_node) {
+        if (!let_src && !pd_order_src(patch, s)) || !is_dsp(e.dst_node) {
             return None;
         }
         if name_of(e.dst_node) == "delread~" {
@@ -2623,6 +2619,9 @@ mod pdadc_cycle123_tests;
 // A delay line's feedback through `send~` / `receive~`, and a control-fed `lop~`'s `sig~ 0`, in Pd's order (pd modes).
 #[cfg(test)]
 mod sendfb_tests;
+// A signal fan-in beside a table reader or an `adc~`, summed in Pd's order (pd modes).
+#[cfg(test)]
+mod fanin_tabsrc_tests;
 
 mod unit_pairs;
 pub(in crate::lower) use unit_pairs::{refuse_split_delay_pairs, same_tick_tables};
