@@ -443,7 +443,7 @@ refused; it is measured for twenty-one, which are lifted:
   time first only when its clock was set before the del's: `clock_set` inserts after every clock of the same time), so the line's
   pending tick is the one Pd's `clock_delay` (a ramp) or `clock_unset` (a jump, `stop`, `set`) cancels; a delayed start, a retarget
   mid-ramp, a second ramp after the first ends, `stop`, `set` and a jump all follow. What the del dispatches do not fold stays
-  refused at a tick (a lifted class gives `VALUE_DEL_REFUSAL`, a `print` its del text) and so does a message into a line from a
+  refused at a tick (a lifted class gives `VALUE_DEL_REFUSAL`) and so does a message into a line from a
   line's grain tick (a line's output fed into a line: `LINE_DEL_REFUSAL`), a `,` message box from a del bang (`SEQ_REFUSAL`), one
   Pd has no method for (a bang, another symbol, `set` without a float: `LINE_MSG_REFUSAL`); each such patch reports its old text
   ("value computation is not modelled ..."). A ramp whose ticks, with the plan's other dispatches, pass the schedule's 4096
@@ -452,6 +452,16 @@ refused; it is measured for twenty-one, which are lifted:
   Rows `tests/cases/linestatic.mk` (exact and line-exact in both pd modes); unit tests `desugar/linestatic_tests.rs`. Still refused
   on the static schedule: `vline~` (the queue's, `vline.rs`), and hvcc mode's `value` / `v` / `makefilename`, which hvcc rejects
   itself (`ERROR_UNKNOWN_OBJECT`).
+- **A `print` a scheduled dispatch reaches (the pd modes).** The same lifted build prints, in libpd and pdlang mode, a `print` that
+  a `del` bang or a control `line`'s grain tick reaches (directly, or through what the dispatch folds: a `[t f f]`, a binop / unop
+  at a tick): it is an op of the dispatch (`CtlOp::Print`), its atoms the dispatch's values, and it prints at the dispatch's time as
+  Pd's print does (the queue's rule P): libpd mode the sample of its Pd time (`pd_print_ts`), pdlang mode the sample of its
+  sample-clock time (`sclock_sample`, K4), each computed at init into a cell of its own (`lower/rt.rs` `dispatch_print_ts`) and
+  passed to the print hook by the dispatch's case of `emit_static_dispatch`. Every earlier build refuses it with its del text, so a
+  patch another route takes keeps that route (a control-only `del -> print` is the timed path's, `line -> print` alone the
+  queue's), and a patch the lifted build still refuses reports that text. hvcc mode keeps the refusal. Rows
+  `tests/cases/lineprint.mk` (exact and line-exact in both pd modes); unit tests `control/tests.rs` `print_refusals`,
+  `desugar/linestatic_tests.rs` `a_print_a_grain_tick_reaches_prints_each_ticks_value`.
 - **Long control `line` ramps.** A ramp's grain ticks form a chain (each tick armed by the one before, as `line_tick`'s
   `clock_delay`), every tick one dispatch. A plan with a modelled line holds up to `MAX_LINE_DISPATCHES` = 4096 dispatches (its
   ticks and its `del` bangs together, cancelled ones included; `sim.rs`), a plan without one keeps `MAX_DISPATCHES` = 64. Nothing
