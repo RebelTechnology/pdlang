@@ -1533,3 +1533,56 @@ ci/container.sh run python3 harness/loop_census.py --pdlang <release pdlang> --o
 
 The device cycles are the operator's to measure (D16): `plc_vcf` and the library rows with `vcf~` (Jet_Engine,
 ACID_Groovebox, Fascination_III) are where a device figure would show it.
+
+## 23. The pd modes' `env~`, `threshold~` and `snapshot~`: the tick's start and end at the block loop's run (static, pdlang `04e40577` -> this change)
+
+On the run-time queue the pd modes' signal -> control kernels (`queue_init.rs`) were called once per sample with the
+sample's time and tested their place in the tick there: `env~` (`pdlang_env<k>`) stored the sample at `in[(ts - 1) &
+63]` and, at `low == 63`, ran Pd's `env_tilde_perform` over the tick (`d_ctl.c:654-690`); `threshold~`
+(`pdlang_qthr<k>`) ran its dead-time check at `lo6 == 0` and queued a marked clock at `lo6 == 63`; `snapshot~`
+(`pdlang_qsnap<k>`) selected the sample into its value cell at `ts & 63 == 0`. A block loop's run never crosses a
+tick and knows its place in it (`blk.low`), so each kernel is now split (`queue_init::PdTickParts`; `abi.rs`
+`emit_block_loop`, `pd_parts`): each sample calls only the per-sample part (`pdlang_envin<k>` stores at the sample's
+place, the run's place plus its place in the run; `pdlang_qthrscan<k>` looks for a crossing; a snapshot~ keeps the
+sample in a register), the header of a run that starts a tick runs `threshold~`'s dead-time check after its
+deliveries (`pdlang_qthrstart<k>`), and the end of a run that ends a tick (`sc.end`) stores `snapshot~`'s value
+(`pdlang_qsnapend<k>`) and runs `env~`'s window sum and `threshold~`'s clock (`pdlang_envend<k>`,
+`pdlang_qthrend<k>`) in the per-sample call order. The messages keep their queue time (Pd's `A`, which only a tick
+start advances; the block loop delivers only in a header) and their order among the tick's env~ / threshold~ clocks.
+
+What keeps the per-sample kernels and their tick tests: a cut tick (a patch with a block unit); the env~ and
+threshold~ of a patch whose signal -> control order list also holds a `tabplay~` done clock or a `bang~` (both queue
+at the tick's last sample, so moving only some clocks would reorder them; its snapshot~ still splits); a loop with a
+queue and no block loop (a queue beside a timed plan or a static schedule the block loop does not take: its queue
+delivers in each sample, so a run's start does not see a tick's messages); the static route's pd `snapshot~`
+(`abi.rs`, `sc.pd_snap`, a timed plan: never a block loop); `vsnapshot~` and `print~`, other kernels; hvcc mode,
+whose kernels are hvcc's.
+
+The output is unchanged: the per-sample kernels' prints line for line (`lower/abi/sctick_tests.rs`: both pd modes,
+host calls of 1 to 512 frames, env~ windows of one and several ticks and a period over a tick, threshold~ dead times
+and crossings at a tick's first and last samples beside an env~, against the same patch with a `bang~`, which keeps
+the per-sample kernels), a snapshot~ of an exact ramp banged inside ticks, and `envthr_cycle115_tests`' libpd values.
+
+The per-sample loop census, before -> after (`harness/loop_census.py`, section 14.1, `-mcpu=cortex-m7`; IR / asm
+instructions per sample, those on every iteration in brackets; the device-flag specs, `-fmath=host
+-fprecision=single`, after the semicolon in each cell):
+
+| Probe | hvcc | libpd | pdlang |
+|---|---|---|---|
+| `plc_snapshot` | 39/39 (21/23) -> the same | 24/14 (24/14) -> 15/9 (15/9); the same | 24/14 (24/14) -> 15/9.25 (15/9.25); the same |
+| `plc_env` | 55/80 (28/33) -> the same | 66/67 (20/18) -> 24/16 (24/16); 64/65 (20/18) -> 24/16 (24/16) | 65/65 (20/18) -> 24/16 (24/16); 63/64 (20/18) -> 24/16 (24/16) |
+| `plc_threshold` | 84/109 (49/61) -> the same | 80/74 (20/15) -> 45/41 (20/14); the same | 80/72 (20/15) -> 45/42 (20/14); the same |
+
+`tick` goes 1 -> 0 (`plc_snapshot`) and 2 -> 0 (`plc_env`, `plc_threshold`) in both pd modes and every spec; the
+selects 1 -> 0 and 2 -> 0, the M7's `vsel` 1 -> 0 (`plc_snapshot`, `plc_env`). What left the sample loop is mostly
+code behind a branch: `env~`'s window sum, its `log` call and its queue insert, and `threshold~`'s dead-time check,
+whose `fdiv` (`64 * 1000 / sr`, `a_vdiv` on the M7) is now in the header of a run that starts a tick (`fdiv` 1 -> 0
+in both pd modes), and its queue insert. On every iteration `env~` trades the `and` / compare / branch for the
+place's sub and add (IR 20 -> 24, asm 18 -> 16).
+
+```sh
+ci/container.sh run python3 harness/loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --probe harness/testdata/loop-census/plc_env.pd --jobs 8
+```
+
+The device cycles are the operator's to measure (D16): `plc_env`, `plc_threshold`, `plc_snapshot` and the library
+rows with these classes are where a device figure would show it.
