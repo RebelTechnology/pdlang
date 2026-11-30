@@ -519,7 +519,9 @@ p62e_fanin_inlet_fanout}.pd` (input 0 into `*~ 1048576` and `*~ -1048576`, both 
 Pd's `(b + a) + y` is y exactly) went from 37.08 dB to inf vs libpd in both pd modes, traces line-exact; the
 `tests/cases/fanin.mk` rows (those three, a sub-patch box's two `outlet~` as the sources, the shape two canvases down)
 are exact and line-exact in both pd modes and fail exact on the chain-position order;
-`lower/delay/fanin_walk_tests.rs` renders the same shapes and checks the walk of the flat one.
+`lower/delay/fanin_walk_tests.rs` renders the same shapes and checks the walk of the flat one. Seven OWL library rows
+of the plibpd gate rose to inf in both pd modes (Cloud_Delay 128.51, sawcv8stamp 145.86, sawcvstnoamp 145.87,
+5_oscillator 147.03, Filtremolo 150.20, Harmonic_Sweep 166.21, messydelay 195.64 dB before).
 
 **hvcc mode: an assumed order, warned.** hvcc compiles both of the first two shapes (Quad_LFO's lfo-lich.pd and
 EggBeater's grindy-lich.pd hit them), so hvcc mode compiles them in pdlang's best model of hvcc's schedule and emits the
