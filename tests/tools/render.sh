@@ -1,18 +1,35 @@
 #!/bin/sh
 # render.sh <mode> <patch.pd> <name-mode.out> [<patch.events>]: compile the patch with pdlang in <mode>,
-# link it with host.o and render it. Writes <name-mode>.out (audio), .trace (prints) and .log (the
+# link it with the suite's host and render it. Writes <name-mode>.out (audio), .trace (prints) and .log (the
 # compiler's stderr and exit code, read by the `refused` check). A refused compile is a result, not an
 # error: it leaves empty audio and trace and exits 0, so the checks still run. A patch with host events
-# (tests/events.h) is built with --host-receive-all, so its plain receives take them, and host.o sends
+# (tests/events.h) is built with --host-receive-all, so its plain receives take them, and the host sends
 # them; a receive the build does not expose fails the render. RECEIVE_ALL non-empty (the patch's
 # patches/<family>/<patch>.receive-all marker, rules.mk) builds a patch without events with --host-receive-all too.
 # EXT_PATH non-empty (the contents of the patch's patches/<family>/<patch>.ext-path marker, rules.mk: a descriptor
 # folder relative to the repository root) builds it with --ext-path=<that folder>.
 # A patch whose sound file the host loads (pdlang_host_load) is linked with the reference host's loader (below).
+#
+# TARGET (rules.mk) is the build's target, with the same flags otherwise:
+# - native (the default): linked with host.o by $CC and run.
+# - wasm32: built with --target=wasm32, linked with host-wasm32.o by $WASM_CC (wasi-sdk's clang for wasm32-wasip1)
+#   and run under $WASMTIME (the host's root preopened, the files named by absolute paths).
+# - thumbv7em: built with --target=thumbv7em-none-eabihf and linked with host-thumbv7em.o by $ARM_CC
+#   (arm-none-eabi-gcc for the Cortex-M4 with its FPU, newlib's nosys stubs), never run (decision D16: the operator
+#   runs the pedal). The link's output and a `link-rc N` line follow the compiler's in .log (the `link` check reads
+#   them); .out and .trace are left empty. A failed link is a result, as a refused compile.
+# The reference host's sound-file loader (below) is built by the target's compiler; a C external, native only.
 mode=$1 pd=$2 out=$3 events=$4
 base=${out%.out}
 root=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$(dirname "$out")"
+target=${TARGET:-native}
+case $target in
+  native) tflag= tcc=$CC nm=nm host=host.o ;;
+  wasm32) tflag=--target=wasm32 tcc=$WASM_CC nm=$WASM_NM host=host-wasm32.o ;;
+  thumbv7em) tflag=--target=thumbv7em-none-eabihf tcc=$ARM_CC nm=$ARM_NM host=host-thumbv7em.o ;;
+  *) echo "render.sh: TARGET must be native, wasm32 or thumbv7em, not '$target'" >&2; exit 2 ;;
+esac
 recv=
 if [ -n "$events" ] || [ -n "$RECEIVE_ALL" ]; then
   recv=--host-receive-all
@@ -21,7 +38,8 @@ extpath=
 if [ -n "$EXT_PATH" ]; then
   extpath="--ext-path=$root/$EXT_PATH"
 fi
-"$PDLANG_BIN" "$pd" -fcompat="$mode" ${recv:+"$recv"} ${extpath:+"$extpath"} -c -o "$base.o" 2> "$base.log"
+"$PDLANG_BIN" "$pd" -fcompat="$mode" ${recv:+"$recv"} ${extpath:+"$extpath"} ${tflag:+"$tflag"} -c -o "$base.o" \
+  2> "$base.log"
 rc=$?
 echo "pdlang-rc $rc" >> "$base.log"
 if [ "$rc" -ne 0 ]; then
@@ -33,10 +51,18 @@ fi
 # undefined `<class>_setup`, the external's own C from externals/src/<library>/, as harness/plibpd.py's
 # `ext_link_objects` does: a class libpd.a defines is built with libpd.a's flags (-O3 -ffast-math), so both sides run
 # one build of the same C; any other with -O2.
-undef=$(nm -u "$base.o" | awk '{print $NF}')
+undef=$($nm -u "$base.o" | awk '{print $NF}')
 ext=
 if printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
-  "$CC" -std=c99 -O2 -I "$root/externals/include" -c "$root/externals/shim/pdshim.c" -o "$base.pdshim.o" || exit 1
+  # The shim's wasm32 and thumbv7em builds take their own flags (externals/build.sh: setjmp through wasm exception
+  # handling; the device's stdio-free formatter and pools). Only an hvcc-golden row builds for those targets, and hvcc
+  # hosts no C external, so none is built here.
+  if [ "$target" != native ]; then
+    echo "render.sh: $pd: a C external (pdlang_ext_*) is linked for the native target only, not $target" >&2
+    exit 1
+  fi
+  # shellcheck disable=SC2086
+  $tcc -std=c99 -O2 -I "$root/externals/include" -c "$root/externals/shim/pdshim.c" -o "$base.pdshim.o" || exit 1
   ext="$base.pdshim.o"
   for s in $(printf '%s\n' "$undef" | grep '_setup$' | grep -v '^pdlang_ext_'); do
     src=$(grep -lE "^[[:space:]]*([A-Za-z_]+[[:space:]]+)*void[[:space:]]+$s[[:space:]]*\([[:space:]]*void[[:space:]]*\)" \
@@ -47,7 +73,8 @@ if printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
     else
       flags="-O2"
     fi
-    "$CC" -w -DPD $flags -I "$root/externals/include" -c "$src" -o "$base.ext_$s.o" || exit 1
+    # shellcheck disable=SC2086
+    $tcc -w -DPD $flags -I "$root/externals/include" -c "$src" -o "$base.ext_$s.o" || exit 1
     ext="$ext $base.ext_$s.o"
   done
 fi
@@ -56,9 +83,32 @@ fi
 # `$PDLANG_FILE_DIR/<dir><name>`, so PDLANG_FILE_DIR is the patch's own folder: a relative name is found from there,
 # as Pd finds it from the soundfiler's canvas.
 if printf '%s\n' "$undef" | grep -qx 'pdlang_host_load'; then
-  "$CC" -O2 -std=c99 -D_POSIX_C_SOURCE=200809L -I "$root/include" -c "$root/examples/host-c/pdlang_soundfile.c" \
+  # shellcheck disable=SC2086
+  $tcc -O2 -std=c99 -D_POSIX_C_SOURCE=200809L -I "$root/include" -c "$root/examples/host-c/pdlang_soundfile.c" \
     -o "$base.soundfile.o" || exit 1
   ext="$ext $base.soundfile.o"
 fi
-"$CC" "$base.o" $ext host.o -lm -o "$base.exe" || exit 1
-PDLANG_FILE_DIR=$(cd "$(dirname "$pd")" && pwd) "./$base.exe" "$out" "$base.trace" "$SR" "$FRAMES" $events
+filedir=$(cd "$(dirname "$pd")" && pwd)
+case $target in
+  native)
+    # shellcheck disable=SC2086
+    $tcc "$base.o" $ext "$host" -lm -o "$base.exe" || exit 1
+    PDLANG_FILE_DIR=$filedir "./$base.exe" "$out" "$base.trace" "$SR" "$FRAMES" $events ;;
+  wasm32)
+    # shellcheck disable=SC2086
+    $tcc "$base.o" $ext "$host" -lm -o "$base.wasm" || exit 1
+    # The host's root is preopened as the module's, and every path is passed absolute: a sound file's name relative
+    # to the patch's folder (`../snd/<file>`) may lead out of that folder, which a narrower preopen refuses.
+    here=$(pwd)
+    case $out in /*) aout=$out ;; *) aout=$here/$out ;; esac
+    case $base in /*) abase=$base ;; *) abase=$here/$base ;; esac
+    case $events in /*|'') aev=$events ;; *) aev=$here/$events ;; esac
+    "$WASMTIME" run --dir / --env "PDLANG_FILE_DIR=$filedir" "$base.wasm" "$aout" "$abase.trace" "$SR" "$FRAMES" \
+      $aev ;;
+  thumbv7em)
+    : > "$base.trace"
+    : > "$out"
+    # shellcheck disable=SC2086
+    $tcc "$base.o" $ext "$host" -lm -o "$base.elf" >> "$base.log" 2>&1
+    echo "link-rc $?" >> "$base.log" ;;
+esac

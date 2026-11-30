@@ -7,6 +7,13 @@
 #                       renders differ fails and is not kept (make check builds goldens the same way)
 #   make golden-check   manual: render every existing golden a second time and fail on any difference (e.g. after
 #                       a CI image change)
+#   make golden-wasm-check   manual: build hvcc's C of each hvcc golden with emscripten, run it under wasmtime (the
+#                       wasm oracle, decision D54) and fail on any golden it does not reproduce byte for byte
+#
+# Each row renders pdlang's native build; each hvcc-golden row (a -hvcc row against golden/hvcc/) also runs as two
+# derived rows no row file writes: <row>-wasm32 (built with --target=wasm32, linked with host.c by wasi-sdk's clang,
+# run under wasmtime, judged by the row's checks against the same golden) and <row>-thumbv7em (built for
+# thumbv7em-none-eabihf and linked with host.c by arm-none-eabi-gcc, never run: the check `link`). tests/README.md.
 #   make try ROW=<row> CHECK="<check> [args]" [REF=<file>]   run one check on one row against REF (default: its
 #                       libpd golden), print the result
 #   make validate       check cases/*.mk and deviations.tsv against each other and tests/checks/
@@ -41,11 +48,11 @@ PD_SRC ?= $(if $(PDLANG_PD_SRC),$(shell sh $(TESTS)/../harness/pd_src.sh 2>/dev/
 LLVM_BIN ?= /opt/llvm/bin
 COV := $(BUILD)/cov
 
-.PHONY: check golden golden-check validate try clean realclean coverage coverage-behaviour coverage-code
+.PHONY: check golden golden-check golden-wasm-check validate try clean realclean coverage coverage-behaviour coverage-code
 # The goals run one after another (`make golden golden-check -j4`: two sub-makes at once would each build a missing
 # golden, both writing its files and its hvcc work dir); each sub-make still runs its own rules with -j.
 .NOTPARALLEL:
-check golden golden-check validate try:
+check golden golden-check golden-wasm-check validate try:
 	@mkdir -p $(BUILD) $(GOLDEN)
 	@ln -sfn $(GOLDEN) $(BUILD)/golden
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(TESTS)/rules.mk TESTS=$(TESTS) $@

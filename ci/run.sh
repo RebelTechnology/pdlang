@@ -1322,7 +1322,8 @@ sigexpr () {
 # with the leg's pdlang. validate checks the row files
 # (tests/cases/*.mk) against tests/deviations.tsv and tests/checks/; check renders each golden with
 # libpd, or an hvcc golden with mainline hvcc's own C (twice, kept only when both renders agree), compiles and
-# renders each row with pdlang and runs its checks. FAILS on a validate error, a FAIL or a missing result. The
+# renders each row with pdlang and runs its checks; each hvcc-golden row also as pdlang's wasm32 build under wasmtime
+# and its thumbv7em build linked (tests/README.md "Targets"). FAILS on a validate error, a FAIL or a missing result. The
 # build and the goldens go to $SCRATCH_DIR (the build dir fresh each run, the goldens kept: make re-renders one
 # whose patch, oracle, libpd or hvcc changed); nothing is written in the tree.
 tests_run () {  # $1 = pdlang binary
