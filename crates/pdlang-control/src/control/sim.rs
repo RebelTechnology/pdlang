@@ -15,8 +15,8 @@ use super::{
     PhasorMode, RawAtom, RawEv, TAct, TState, UnOp, HASH_TAG, HV_CAST_B, HV_IF, HV_LIST, HV_PACK,
     HV_RANDOM, HV_SLICE, HV_SWITCH, HV_SYMHASH, HV_TABLEN, HV_TABREAD, HV_TABWRITE,
     HV_UNUSED_INLET, HV_VAR, LIST_DEL_REFUSAL, LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL,
-    PD_RANDOM, PD_TABCONST_ARG_REFUSAL, PD_TABLIST_ORDER_REFUSAL, RANDOM_SEED_RANGE_REFUSAL,
-    RANDOM_SEED_REFUSAL, SEQ_REFUSAL, TABLE_REFUSAL, VALUE_DEL_REFUSAL,
+    PD_RANDOM, PD_TABCONST_ARG_REFUSAL, PD_TABLIST_ORDER_REFUSAL, PD_TABLIST_RUNTIME_REFUSAL,
+    RANDOM_SEED_RANGE_REFUSAL, RANDOM_SEED_REFUSAL, SEQ_REFUSAL, TABLE_REFUSAL, VALUE_DEL_REFUSAL,
 };
 
 #[derive(Clone, Default)]
@@ -1995,10 +1995,13 @@ impl<'a> Sim<'a> {
             "s" | "send" => {
                 // Cycle 41: `cSend_*_sendMessage` calls the grouped receiver,
                 // which calls every receiver's connections in hvcc's order.
-                // The pd modes' lifted build (`folds_at`) routes, at a scheduled dispatch, a `;` part whose
-                // destination is a dollar symbol (the sends `lower_pd_sends` wires to a box `pd_dollsym_dest` marks):
-                // the run-time queue, which routes the other sends there, refuses that box.
-                if cur.is_some() && !(self.line_static && self.dollsym_part_send(node)) {
+                // The pd modes' lifted build (`line_static`) also routes a send a scheduled dispatch (a `del` bang, a
+                // modelled `line`'s grain tick) reaches, `[s NAME]` and a `;` part alike: Pd's `send_float` /
+                // `binbuf_eval` call what the name is bound to at once (`pd_typedmess`, src/m_pd.c `bindlist_*`), so
+                // the receives take the message at the dispatch's instant, in the order the loadbang instant uses,
+                // and what they reach folds there (`folds_at`). A send to a table's name at a dispatch stays
+                // refused: the static schedule writes a table's contents at load only.
+                if cur.is_some() && !self.line_static {
                     return Err(cerr(
                         n,
                         "a control send reached from a scheduled del bang is not supported (only \
@@ -2011,6 +2014,14 @@ impl<'a> Sim<'a> {
                     .and_then(|nm| self.bus.get(nm))
                     .cloned()
                     .unwrap_or_default();
+                if cur.is_some()
+                    && self
+                        .send_name
+                        .get(&node)
+                        .is_some_and(|nm| self.tables.contains_key(nm))
+                {
+                    return Err(cerr(n, PD_TABLIST_RUNTIME_REFUSAL));
+                }
                 // Cycle 122 (w3-tablelist): under libpd / pdlang a list sent to a table's name is Pd's
                 // `garray_list`, folded into the simulation's copy of the table.
                 if self.patch.compat.follows_pd() {
@@ -2420,6 +2431,11 @@ pub(super) fn pd_trigger_f(msg: &[MAtom]) -> Option<f32> {
 #[path = "simflow_cycle286_tests.rs"]
 mod simflow_cycle286_tests;
 
+/// A control send a scheduled dispatch reaches, on the static loadbang schedule in the pd modes.
+#[cfg(test)]
+#[path = "simdelsend_tests.rs"]
+mod simdelsend_tests;
+
 /// `clip`, the six acoustics classes, `change` and `swap` whose output reaches a signal object, on the static
 /// loadbang schedule.
 #[cfg(test)]
@@ -2784,17 +2800,6 @@ impl<'a> Sim<'a> {
             }
         }
         Ok(())
-    }
-
-    /// Is `node` a send only boxes with a dollar-symbol destination feed ([`Self::pd_dollsym_send`]'s candidates)?
-    fn dollsym_part_send(&self, node: usize) -> bool {
-        let mut ins = self.patch.edges.iter().filter(|e| e.dst_node == node);
-        ins.clone().next().is_some()
-            && ins.all(|e| {
-                self.patch
-                    .node(e.src_node)
-                    .is_some_and(|s| super::dollsym::pd_dollsym_dest(s).is_some())
-            })
     }
 
     /// A `;` part whose destination is the dollar symbol `pat` (libpd / pdlang mode, `lower_pd_sends`): Pd's
