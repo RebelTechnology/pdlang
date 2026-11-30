@@ -15,8 +15,10 @@
 //! element, as the `ET_VEC` / `ET_VEC` arm does with two elements), the same value as the inlet's float broadcast
 //! to a vector: there the `$fN` is read as a `$vN` fed by a `sig~`. Any other use of a `$f` (a scalar subtree, an
 //! `if` condition, a function argument, a unary operand), a `$i`, a signal into a `$f` inlet, an inlet that takes both
-//! signals and messages, and hvcc mode keep the box as it is (and its refusal).
+//! signals and messages or a message other than a float (`unit::region::sends_non_float`), and hvcc mode keep the box
+//! as it is (and its refusal).
 
+use super::super::unit::region::sends_non_float;
 use super::super::Patch;
 use super::{has_vec, is_message_source};
 use pdlang_front::expr::{self, Ex, Profile, VarKind};
@@ -107,9 +109,15 @@ fn plan(patch: &Patch, n: &pdparse::Node) -> Option<(Vec<usize>, Vec<usize>)> {
             .filter(|e| e.dst_node == n.index && e.dst_inlet == k)
             .collect()
     };
+    // Every edge into inlet `k` a message that can only be a float (a bang, a symbol, a list or a selector is Pd's
+    // "no method" for the inlet, which the `sig~` does not model).
     let messages_only = |k: usize| {
-        let es = into(k);
-        es.iter().all(|e| is_message_source(patch, e.src_node))
+        into(k).iter().all(|e| {
+            is_message_source(patch, e.src_node)
+                && patch
+                    .node(e.src_node)
+                    .is_some_and(|s| !sends_non_float(s, e.src_outlet))
+        })
     };
     let kind_of = |k: usize| {
         let mut ks = kinds.iter().filter(|(i, _)| *i == k).map(|(_, kd)| *kd);

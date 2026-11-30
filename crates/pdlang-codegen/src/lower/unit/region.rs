@@ -649,7 +649,7 @@ fn scalar_cell_inlet(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
 /// Can outlet `o` of the control box `s` send something other than a float (a bang, a symbol, a list or a selector,
 /// which a scalar inlet does not take: Pd posts "no method")? A message box other than one number or `$1`, a bang
 /// source, a `symbol` / `list` box, a `trigger` outlet other than `f` / `a`.
-fn sends_non_float(s: &pdparse::Node, o: usize) -> bool {
+pub(in crate::lower) fn sends_non_float(s: &pdparse::Node, o: usize) -> bool {
     if s.name == "msg" {
         return !matches!(s.body.as_slice(), [t] if t.parse::<f64>().is_ok() || t == "\\$1" || t == "$1");
     }
