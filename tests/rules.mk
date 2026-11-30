@@ -253,15 +253,16 @@ golden/hvcc/%.verify: golden/hvcc/%.out %.pd
 	@cmp -s $(<:.out=.trace) $(@:.verify=.trace2) || { echo "golden-check: $(<:.out=.trace): trace differs on a second render"; exit 1; }
 
 # The wasm oracle (decision D54) for the hvcc goldens: hvcc's C built with emscripten and run under wasmtime
-# (hvcc_render.sh with HVCC_TARGET=wasm32) into hvcc-wasm32/<patch>.out (+ .trace), compared byte for byte with the
-# native golden the patch's wasm32 rows are judged against (below). Manual, as golden-check: `make golden-wasm-check`.
+# (hvcc_render.sh with HVCC_TARGET=wasm32) into hvcc-wasm32/<patch>.out (+ .trace), compared with the native golden
+# the patch's wasm32 rows are judged against (below): the audio byte for byte, the trace as the `trace` check
+# compares it (a NaN atom equals any NaN atom, C1: hvcc's emcc build prints some NaNs with the other sign). Manual, as golden-check: `make golden-wasm-check`.
 golden-wasm-check: $(HVCC_REF:%=hvcc-wasm32/%.verify)
-	@echo "golden-wasm-check: $(words $(HVCC_REF)) hvcc goldens, each identical to hvcc's emcc build under wasmtime"
+	@echo "golden-wasm-check: $(words $(HVCC_REF)) hvcc goldens, each reproduced by hvcc's emcc build under wasmtime"
 hvcc-wasm32/%.verify: golden/hvcc/%.out %.pd
 	@mkdir -p hvcc-wasm32
 	@HVCC_TARGET=wasm32 $(hvcc_render) $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$(word 2,$^))) $(@:.verify=.out) $(@:.verify=.trace) $(patch_sr) $(FRAMES) hvcc/$*/w $(patch_events)
 	@cmp -s $< $(@:.verify=.out) || { echo "golden-wasm-check: $<: audio differs from hvcc's emcc build"; exit 1; }
-	@cmp -s $(<:.out=.trace) $(@:.verify=.trace) || { echo "golden-wasm-check: $(<:.out=.trace): trace differs from hvcc's emcc build"; exit 1; }
+	@RESULTS=- $(TESTS)/checks/trace $* $(@:.verify=.out) $< | grep -q ': PASS ' || { echo "golden-wasm-check: $(<:.out=.trace): trace differs from hvcc's emcc build"; exit 1; }
 
 # Each row's own output is a prerequisite besides the golden its rule names. make's $^ lists the golden first
 # (the prerequisites of the rule with the recipe come first); the checks put <row>.out first (checks/_dsp.py args).

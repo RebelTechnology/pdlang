@@ -130,8 +130,11 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   native hvcc golden stands for the wasm oracle of decision D54 (hvcc's C built with emscripten and run under
   wasmtime): `make golden-wasm-check` builds hvcc's C with `em++ -O2 -sSTANDALONE_WASM` (`oracle/hvcc_render.sh` with
   `HVCC_TARGET=wasm32`; `oracle/hvcc_wasm_stdio.h` gives its renderer the standard streams for files, which
-  STANDALONE_WASM's libc cannot open), runs it under wasmtime and fails on any golden it does not reproduce byte for
-  byte, audio and trace: all 45 `cases/tabsighv.mk` goldens are reproduced. pdlang's wasm32 objects of these rows
+  STANDALONE_WASM's libc cannot open), runs it under wasmtime and fails on any golden it does not reproduce, the audio
+  byte for byte and the trace as `trace` compares it (a NaN atom equals any NaN atom, C1): all 45 `cases/tabsighv.mk`
+  goldens and all 60 of `cases/ctlexpr.mk` are reproduced, 56 byte for byte and 4 (`ctlexpr-test-cos-acos-cosh-acosh`,
+  `-log10`, `-sin-asin-sinh-asinh`, `-tan-atan-tanh-atanh`) with a NaN printed with the other sign by hvcc's emcc
+  build. pdlang's wasm32 objects of these rows
   import no libm function but `fmaf`, `fminf` and `fmaxf`, which are exact, so wasi-libc and glibc cannot part
   them; each wasm32 render equals its native one byte for byte. A row whose emcc build differs from its native golden
   would need a wasm golden of its own.

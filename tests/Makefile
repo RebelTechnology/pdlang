@@ -8,7 +8,8 @@
 #   make golden-check   manual: render every existing golden a second time and fail on any difference (e.g. after
 #                       a CI image change)
 #   make golden-wasm-check   manual: build hvcc's C of each hvcc golden with emscripten, run it under wasmtime (the
-#                       wasm oracle, decision D54) and fail on any golden it does not reproduce byte for byte
+#                       wasm oracle, decision D54) and fail on any golden it does not reproduce (audio byte for
+#                       byte, trace line-exact with a NaN equal to any NaN)
 #
 # Each row renders pdlang's native build; each hvcc-golden row (a -hvcc row against golden/hvcc/) also runs as two
 # derived rows no row file writes: <row>-wasm32 (built with --target=wasm32, linked with host.c by wasi-sdk's clang,
