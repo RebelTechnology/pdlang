@@ -1,7 +1,7 @@
 //! Cycle 136 (w1-ctlexpr, D4 step 1): control `expr` on the static schedule (hvcc's C semantics),
 //! its outlet order in hvcc mode (pd2hv's reversed split) and the pd modes (Pd's `expr_bang`), and
 //! the refusals of what it does not lower yet. The vectors are hvcc's tests/test_control_expr.py
-//! (`ci/run.sh ctlexpr`).
+//! (the `ctlexpr-test-*-hvcc` rows of tests/cases/ctlexpr.mk).
 use super::*;
 use crate::control::*;
 use crate::pdparse::CompatMode;

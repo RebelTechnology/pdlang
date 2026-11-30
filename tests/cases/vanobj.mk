@@ -4190,8 +4190,9 @@ p347i_clear-libpd p347i_clear-pdlang: golden/libpd/p347i_clear.out
 
 # p348: `clip~` over a NaN (inf - inf) and signed zeros, as libpd's -ffast-math `clip_perform` computes it (a NaN gives
 # lo, a zero at the lower bound keeps its sign, a zero at the upper bound takes the bound's), printed through
-# `snapshot~` and heard as `expr~ atan2($v1, -1)`.
-p348a_nan-libpd p348a_nan-pdlang: golden/libpd/p348a_nan.out
+# `snapshot~` and heard as `expr~ atan2($v1, -1)`. The NaN row runs in libpd mode only: pdlang mode's `clip~` assumes no
+# NaN (docs/DESIGN-compat.md `minmax-nm`), so its value for one is not Pd's.
+p348a_nan-libpd: golden/libpd/p348a_nan.out
 	exact $@ $^
 	trace $@ $^
 
