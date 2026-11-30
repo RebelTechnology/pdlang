@@ -1884,10 +1884,20 @@ impl<'a> QSim<'a> {
         part: &[String],
         args: &[QAtom],
     ) -> Result<Vec<QAtom>, String> {
+        if super::dollsym::pd_dollsym_dest(n).is_some() {
+            return Err(cerr(n, super::dollsym::DOLLSYM_DEST_QUEUE_REFUSAL));
+        }
         let body = parse_msg_tokens(n, part, true)?;
         let mut m = Vec::with_capacity(body.len());
         for a in body {
             match a {
+                // Never read here: the queue's parse keeps a dollar symbol's refusal.
+                BoxAtom::DollSym(s) => {
+                    return Err(cerr(
+                        n,
+                        &format!("message atom `{}` (a dollar symbol) is not supported on the run-time queue", s),
+                    ))
+                }
                 BoxAtom::Lit(MAtom::F(v)) => m.push(QAtom::F(QV::K(v))),
                 BoxAtom::Lit(MAtom::Bang) => m.push(QAtom::Bang),
                 BoxAtom::Lit(MAtom::Stop) => m.push(QAtom::Sym("stop".into())),

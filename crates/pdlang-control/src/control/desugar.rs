@@ -2482,7 +2482,8 @@ type PdListSends = (Vec<f64>, Vec<(usize, String)>);
 /// (local tokens, [(receiver, message tokens)]), split as Pd's `binbuf_eval` reads the box: the tokens before the first
 /// `\;` are the local part (possibly empty: hvcc's [`split_msg`] then reads the first remote part as the local one, Pd
 /// does not). `None` for every box it leaves as it is: no remote part, a `;` glued to another token, a receiver name
-/// that is a number or holds `$` / `\` / `"`, or an empty remote message.
+/// that is a number or holds `$` / `\` / `"` (other than a dollar symbol, [`super::dollsym::pd_dollsym`]), or an
+/// empty remote message.
 fn pd_remote_parts(n: &Node) -> Option<PdRemoteParts> {
     if !is_seq_msg(n)
         || !n.body.iter().any(|t| t == "\\;")
@@ -2498,7 +2499,8 @@ fn pd_remote_parts(n: &Node) -> Option<PdRemoteParts> {
         let Some((r, m)) = g.split_first() else {
             continue;
         };
-        if !plain_symbol(r) || r.parse::<f64>().is_ok() || m.is_empty() {
+        let named = plain_symbol(r) && r.parse::<f64>().is_err();
+        if !(named || super::dollsym::pd_dollsym(r).is_some()) || m.is_empty() {
             return None;
         }
         rem.push((r.clone(), m.to_vec()));
@@ -2570,7 +2572,9 @@ fn num_token(v: f64) -> String {
 ///   SAME outlet, into the new boxes, placed right after that connection in the edge list (an outlet fires its
 ///   connections in edge order, as Pd's `obj_connect` appends them). hvcc mode instead wires the parts from outlet 0
 ///   after every connection of the file (augment_remote), and the run-time queue refuses them (B39). A box whose local
-///   part is empty becomes its first remote part's box.
+///   part is empty becomes its first remote part's box. A part whose receiver is a dollar symbol (`\; $1-tbl resize
+///   $2`) is sent where the message names (`dollsym.rs`): its box is marked with the symbol and wired to one `[s NAME]`
+///   per receive or table name the symbol can realise to.
 /// * `list store`'s `send <name>` calls `pd_list` on the receiver at once (`x_list.c:373-397`); for the shape
 ///   [`pd_list_store_sends`] accepts (a constant stored list) each `[send <name>(` box becomes a box holding the stored
 ///   list -> a NEW `[s <name>]`, and the `list store` becomes a comment. hvcc mode delivers that send at the next
@@ -2609,6 +2613,30 @@ pub(crate) fn lower_pd_sends(patch: &Patch) -> Patch {
         nest_new(p, orig, s);
         s
     };
+    // Box `b`'s `[s <r>]`, from its outlet 0. A dollar-symbol receiver (`\; $1-tbl resize $2`) is a name only the
+    // message gives: `b` is marked with it (`dollsym::pd_dollsym_dest`) and wired to one `[s NAME]` per receive or
+    // table name it can realise to (`dollsym::pd_dollsym_candidates`), of which the simulation sends to the realised one.
+    let wire = |p: &mut Patch, next: &mut usize, orig: usize, b: usize, r: &str| {
+        let names = match super::dollsym::pd_dollsym(r) {
+            Some(pat) => {
+                let cands = super::dollsym::pd_dollsym_candidates(patch, &pat);
+                if let Some(bn) = p.nodes.iter_mut().find(|x| x.index == b) {
+                    bn.args = vec![Arg::Sym(pat)];
+                }
+                cands
+            }
+            None => vec![r.to_string()],
+        };
+        for nm in names {
+            let s = push_send(p, next, orig, &nm);
+            p.edges.push(Edge {
+                src_node: b,
+                src_outlet: 0,
+                dst_node: s,
+                dst_inlet: 0,
+            });
+        }
+    };
     // `list store` sends first: a `[send <name>(` box is never a `;` box, so the two rewrites touch different boxes.
     for (li, (list, boxes)) in &lists {
         let toks: Vec<String> = list.iter().map(|v| num_token(*v)).collect();
@@ -2646,13 +2674,7 @@ pub(crate) fn lower_pd_sends(patch: &Patch) -> Patch {
             p.nodes[k].body = m.clone();
             // Pd sends nothing to the outlet of a box with no local part.
             p.edges.retain(|e| e.src_node != n.index);
-            let s = push_send(&mut p, &mut next, n.index, r);
-            p.edges.push(Edge {
-                src_node: n.index,
-                src_outlet: 0,
-                dst_node: s,
-                dst_inlet: 0,
-            });
+            wire(&mut p, &mut next, n.index, n.index, r);
             rest = &rem[1..];
         } else {
             p.nodes[k].body = local;
@@ -2668,13 +2690,7 @@ pub(crate) fn lower_pd_sends(patch: &Patch) -> Patch {
                 body: m.clone(),
             });
             nest_new(&mut p, n.index, mi);
-            let s = push_send(&mut p, &mut next, n.index, r);
-            p.edges.push(Edge {
-                src_node: mi,
-                src_outlet: 0,
-                dst_node: s,
-                dst_inlet: 0,
-            });
+            wire(&mut p, &mut next, n.index, mi, r);
             new_boxes.push(mi);
         }
         if !new_boxes.is_empty() {
@@ -3191,6 +3207,10 @@ pub(super) fn observable_values(
             || (n.name == "tgl" && is_fed_gui_lib(n, fed))
     };
     let mut ok = HashSet::new();
+    let pd_tables: Option<Vec<String>> = patch
+        .compat
+        .follows_pd()
+        .then(|| super::prims::pd_declared_tables(patch));
     // The lifted-class objects that reach a signal object, with every node each one reaches.
     let mut lifted: HashMap<usize, HashSet<usize>> = HashMap::new();
     for n in &patch.nodes {
@@ -3218,6 +3238,14 @@ pub(super) fn observable_values(
                     sig = true;
                 }
                 if d.kind == NodeKind::Object && d.name == "print" {
+                    print = true;
+                }
+                // The pd modes: a send to a declared table is observed through the table (the simulation applies
+                // a list, a `const`, and refuses any other method into a table something reads).
+                if pd_tables
+                    .as_ref()
+                    .is_some_and(|t| is_send_obj(d) && bus_name(d).is_ok_and(|nm| t.contains(&nm)))
+                {
                     print = true;
                 }
                 // Cycle 56: a message into a timed `sig~` ends there (its value cell, an

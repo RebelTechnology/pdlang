@@ -7,16 +7,16 @@ use super::{
     binop_of, c_float_literal, case_hash, cast_s, cerr, ctl_succ, del_args, del_is_stop, exp_clamp,
     float_obj_value, has_sigctl, hash_atom, hash_refusal, hv_hash_str, is_bang_obj, is_expr_obj,
     is_hv_prim, is_recv_obj, is_send_obj, list_combine, list_i32, list_int_at, list_slice,
-    list_trim, list_untrim, parse_msg_body_opts, parse_msg_tokens, pd_atom_of, pd_binop,
-    pd_garray_list, pd_garray_method_refusal, pd_random_msg, pd_random_seed_of, pd_random_step,
-    pd_table_list_atoms, pd_table_read, pd_unop, phasor_phase_bits, print_label, random_seed_of,
-    random_step, split_msg, substitute, sym_of, trigger_casts, trigger_casts_s, trigger_s_to_print,
-    unop_eval, unop_of, Arg, BinOp, Cast, CtlOp, Dispatch, HashMap, HashSet, MAtom, Node, NodeKind,
-    Patch, PdAtom, PdRandomMsg, PhasorMode, RawAtom, RawEv, TAct, TState, UnOp, HASH_TAG,
-    HV_CAST_B, HV_IF, HV_LIST, HV_PACK, HV_RANDOM, HV_SLICE, HV_SWITCH, HV_SYMHASH, HV_TABLEN,
-    HV_TABREAD, HV_TABWRITE, HV_UNUSED_INLET, HV_VAR, LIST_DEL_REFUSAL, LS_SEND_NAME_REFUSAL,
-    LS_SEND_RECV_REFUSAL, PD_RANDOM, PD_TABCONST_ARG_REFUSAL, PD_TABLIST_ORDER_REFUSAL,
-    RANDOM_SEED_RANGE_REFUSAL, RANDOM_SEED_REFUSAL, SEQ_REFUSAL, TABLE_REFUSAL, VALUE_DEL_REFUSAL,
+    list_trim, list_untrim, pd_atom_of, pd_binop, pd_garray_list, pd_garray_method_refusal,
+    pd_random_msg, pd_random_seed_of, pd_random_step, pd_table_list_atoms, pd_table_read, pd_unop,
+    phasor_phase_bits, print_label, random_seed_of, random_step, split_msg, substitute, sym_of,
+    trigger_casts, trigger_casts_s, trigger_s_to_print, unop_eval, unop_of, Arg, BinOp, Cast,
+    CtlOp, Dispatch, HashMap, HashSet, MAtom, Node, NodeKind, Patch, PdAtom, PdRandomMsg,
+    PhasorMode, RawAtom, RawEv, TAct, TState, UnOp, HASH_TAG, HV_CAST_B, HV_IF, HV_LIST, HV_PACK,
+    HV_RANDOM, HV_SLICE, HV_SWITCH, HV_SYMHASH, HV_TABLEN, HV_TABREAD, HV_TABWRITE,
+    HV_UNUSED_INLET, HV_VAR, LIST_DEL_REFUSAL, LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL,
+    PD_RANDOM, PD_TABCONST_ARG_REFUSAL, PD_TABLIST_ORDER_REFUSAL, RANDOM_SEED_RANGE_REFUSAL,
+    RANDOM_SEED_REFUSAL, SEQ_REFUSAL, TABLE_REFUSAL, VALUE_DEL_REFUSAL,
 };
 
 #[derive(Clone, Default)]
@@ -1938,16 +1938,19 @@ impl<'a> Sim<'a> {
                     return Err(cerr(on, SEQ_REFUSAL));
                 }
                 for part in split_msg(n)?.local {
-                    let body = parse_msg_tokens(on, &part, allow)?;
+                    let body = super::msg::parse_msg_tokens_pd(on, &part, allow, pd)?;
                     let m = substitute(on, &body, msg)?;
                     self.emit(node, 0, &m, cur, ops, depth)?;
                 }
                 return Ok(());
             }
-            let body = parse_msg_body_opts(n, allow)?;
+            let body = super::msg::parse_msg_body_pd(n, allow, pd)?;
             let m = substitute(n, &body, msg)?;
             if m.is_empty() {
                 return Err(cerr(n, "an empty message box is not supported"));
+            }
+            if let Some(pat) = super::dollsym::pd_dollsym_dest(n) {
+                return self.pd_dollsym_send(n, node, pat, msg, &m, cur, ops, depth);
             }
             return self.emit(node, 0, &m, cur, ops, depth);
         }
@@ -1992,7 +1995,10 @@ impl<'a> Sim<'a> {
             "s" | "send" => {
                 // Cycle 41: `cSend_*_sendMessage` calls the grouped receiver,
                 // which calls every receiver's connections in hvcc's order.
-                if cur.is_some() {
+                // The pd modes' lifted build (`folds_at`) routes, at a scheduled dispatch, a `;` part whose
+                // destination is a dollar symbol (the sends `lower_pd_sends` wires to a box `pd_dollsym_dest` marks):
+                // the run-time queue, which routes the other sends there, refuses that box.
+                if cur.is_some() && !(self.line_static && self.dollsym_part_send(node)) {
                     return Err(cerr(
                         n,
                         "a control send reached from a scheduled del bang is not supported (only \
@@ -2780,6 +2786,62 @@ impl<'a> Sim<'a> {
         Ok(())
     }
 
+    /// A `;` part whose destination is the dollar symbol `pat` (libpd / pdlang mode, `lower_pd_sends`): Pd's
+    /// `binbuf_eval` realises it from the box's incoming message `args` (`src/m_binbuf.c` ~663-672) and sends `m` to
+    /// what the name is bound to. The box is wired to one `[s NAME]` per name it can realise to
+    /// (`dollsym::pd_dollsym_candidates`); the message goes to the one of the realised name. A reference the message
+    /// does not supply, or a name no receive or table of the patch has, is refused (Pd posts an error).
+    /// Is `node` a send only boxes with a dollar-symbol destination feed ([`Self::pd_dollsym_send`]'s candidates)?
+    fn dollsym_part_send(&self, node: usize) -> bool {
+        let mut ins = self.patch.edges.iter().filter(|e| e.dst_node == node);
+        ins.clone().next().is_some()
+            && ins.all(|e| {
+                self.patch
+                    .node(e.src_node)
+                    .is_some_and(|s| super::dollsym::pd_dollsym_dest(s).is_some())
+            })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn pd_dollsym_send(
+        &mut self,
+        n: &'a Node,
+        node: usize,
+        pat: &str,
+        args: &[MAtom],
+        m: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let name = super::dollsym::pd_realize_dollsym(pat, args).map_err(|k| {
+            cerr(
+                n,
+                &super::dollsym::dollsym_dest_range_refusal(pat, k, args.len()),
+            )
+        })?;
+        let dsts: Vec<(usize, usize)> = self
+            .out
+            .get(&(node, 0))
+            .map(|v| {
+                v.iter()
+                    .filter(|(d, _)| self.send_name.get(d) == Some(&name))
+                    .copied()
+                    .collect()
+            })
+            .unwrap_or_default();
+        if dsts.is_empty() {
+            return Err(cerr(
+                n,
+                &super::dollsym::dollsym_dest_none_refusal(pat, &name),
+            ));
+        }
+        for (d, di) in dsts {
+            self.send(d, di, m, cur, ops, depth + 1)?;
+        }
+        Ok(())
+    }
+
     /// A pd-mode message box's own methods (src/g_text.c): `set` replaces its contents with the message's atoms
     /// (`message_set`), with no output; `add`, `add2`, `addcomma`, `addsemi`, `adddollar`, `adddollsym` and `click`
     /// are refused by name, as is a `set` into a box with `,` / `;` parts. `true` when the message was one of them.
@@ -2794,7 +2856,9 @@ impl<'a> Sim<'a> {
             Some(MAtom::Sym(s)) if inlet == 0 => s.as_str(),
             _ => return Ok(false),
         };
-        let seq = self.seq_origin.contains_key(&node) || super::msg::is_seq_msg(n);
+        let seq = self.seq_origin.contains_key(&node)
+            || super::msg::is_seq_msg(n)
+            || super::dollsym::pd_dollsym_dest(n).is_some();
         match sel {
             "set" if !seq => {
                 self.msg_set.insert(node, msg[1..].to_vec());

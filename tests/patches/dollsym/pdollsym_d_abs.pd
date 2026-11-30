@@ -1,0 +1,6 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 pdollsym_tbl 16;
+#X obj 20 50 pdollsym_tbl 48;
+#X obj 20 80 osc~ 440;
+#X obj 20 110 dac~;
+#X connect 2 0 3 0;
