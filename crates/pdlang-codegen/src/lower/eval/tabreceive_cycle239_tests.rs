@@ -542,17 +542,13 @@ fn an_early_writer_beside_a_block_unit_lowers_and_its_reader_sees_the_ticks_writ
     }
 }
 
-/// Beside a block unit, what segment 0 would evaluate before the early writer's stores stays refused by name: a reader
-/// of its table feeding a unit, and a writer whose recorded signal reads a unit.
+/// Beside a block unit, a reader of the early writer's table that feeds a unit (evaluated in segment 0, before the
+/// writer's stores) stays refused by name.
 #[test]
-fn an_early_writer_beside_a_unit_that_reads_its_table_or_feeds_it_is_refused() {
+fn an_early_writer_beside_a_unit_its_reader_feeds_is_refused() {
     let reader_into_unit = early_beside(
         "#X obj 0 0 rfft~;\n",
         "#X connect 3 0 7 0;\n#X connect 7 0 4 1;\n",
-    );
-    let unit_into_writer = early_beside(
-        "#X obj 0 0 osc~ 100;\n#X obj 0 0 rfft~;\n",
-        "#X connect 7 0 8 0;\n#X connect 8 0 6 0;\n",
     );
     for mode in MODES {
         let e = refusal(&reader_into_unit, mode);
@@ -561,11 +557,125 @@ fn an_early_writer_beside_a_unit_that_reads_its_table_or_feeds_it_is_refused() {
                 && e.contains("its reader (node 3) feeds a block unit"),
             "{mode:?}: {e}"
         );
-        let e = refusal(&unit_into_writer, mode);
+    }
+}
+
+/// The identity unit (`unit::COPY_UNIT`).
+const COPY: &str = crate::lower::unit::COPY_UNIT;
+
+/// An early writer whose recorded signal reads a block unit: the reader's ramp (node 1) also goes through the identity
+/// unit (node 7) into the writer, so the writer records `2 j / 64` at point `j`. Pd runs the unit, then the writer, then
+/// the reader; the cut tick records the writer in the segment after the unit (a segment of its own before the last),
+/// so the reader sees the whole tick's writes from tick 0 on.
+#[test]
+fn an_early_writer_whose_input_reads_a_block_unit_records_after_the_unit() {
+    let text = early_beside(
+        &format!("#X obj 0 0 {COPY};\n"),
+        "#X connect 1 0 7 0;\n#X connect 7 0 6 0;\n",
+    );
+    let want: Vec<f32> = (0..512).map(|j| (j % 64) as f32 / 32.0).collect();
+    for mode in MODES {
+        let got = run(&text, mode, 48000.0, None, 64, 512);
+        assert_bits(&got, &want, &format!("{mode:?}"));
+    }
+}
+
+/// What a cut tick evaluates before such a writer's stores (its segment follows an identity unit) stays refused by
+/// name: a reader that feeds a second unit (node 8) of the writer's level (it also reads unit 7), and a reader inside
+/// a `block~` region of level 0 (`[pd r]`, node 1, created before the writer so Pd sorts it after), which runs after
+/// segment 0.
+#[test]
+fn readers_before_a_writer_that_reads_a_unit_are_refused() {
+    let into_unit = early_beside(
+        &format!("#X obj 0 0 {COPY};\n#X obj 0 0 {COPY};\n"),
+        "#X connect 1 0 7 0;\n#X connect 7 0 6 0;\n#X connect 3 0 8 0;\n#X connect 7 0 8 0;\n#X connect 8 0 4 1;\n",
+    );
+    let in_region = format!(
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#N canvas 0 0 1 1 r 0;\n#X obj 0 0 block~ 128 1;\n\
+         #X obj 0 0 tabreceive~ tt;\n#X obj 0 0 outlet~;\n#X connect 1 0 2 0;\n#X restore 0 0 pd r;\n\
+         #X obj 0 0 dac~;\n#X obj 0 0 {RAMP};\n#X obj 0 0 {COPY};\n#X obj 0 0 tabwrite~ tt;\n{}\
+         #X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 0 0 5 0;\n",
+        array("tt", 128)
+    );
+    for mode in MODES {
+        let e = refusal(&into_unit, mode);
         assert!(
-            e.contains("`tabwrite~` (node 6)") && e.contains("reads the block unit rfft~ (node 8)"),
+            e.contains("`tabwrite~` (node 6)")
+                && e.contains("its reader (node 3) feeds a block unit"),
             "{mode:?}: {e}"
         );
+        let e = refusal(&in_region, mode);
+        assert!(
+            e.contains("`tabwrite~` (node 5)")
+                && e.contains("is in the region of `block~`")
+                && e.contains("runs before the writer's stores"),
+            "{mode:?}: {e}"
+        );
+    }
+}
+
+/// L and R of `text` in `mode` at 48 kHz over `total` samples in host calls of 64.
+fn run_lr(text: &str, mode: pdparse::CompatMode, total: usize) -> (Vec<f32>, Vec<f32>) {
+    use inkwell::targets::{InitializationConfig, Target};
+    use inkwell::OptimizationLevel;
+    Target::initialize_native(&InitializationConfig::default()).expect("native target");
+    let ctx = Context::create();
+    let m = build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None).expect("lowers");
+    m.verify().expect("verifies");
+    let ee = m
+        .create_jit_execution_engine(OptimizationLevel::None)
+        .expect("jit");
+    type SizeFn = unsafe extern "C" fn() -> i32;
+    type InitFn = unsafe extern "C" fn(*mut u8, f64);
+    let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+    let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+    let proc_ = crate::lower::abi::test_proc::PlanarProc::get(&ee).unwrap();
+    let sz = unsafe { size.call() } as usize;
+    let mut ctxbuf = vec![0u128; sz / 16 + 1];
+    let cp = ctxbuf.as_mut_ptr() as *mut u8;
+    unsafe { init.call(cp, 48000.0) };
+    let mut out = vec![0f32; 128];
+    let (mut l, mut r) = (Vec::new(), Vec::new());
+    for _ in 0..total / 64 {
+        unsafe { proc_.call(cp, out.as_mut_ptr(), 64) };
+        l.extend_from_slice(&out[..64]);
+        r.extend_from_slice(&out[64..]);
+    }
+    (l, r)
+}
+
+/// euclidean_patterns1's `[pd bufferfx1s]` seam: `osc~ 440` into a `block~ N O` region (`rfft~ -> rifft~ -> *~`),
+/// whose output goes into `[pd looper]` and to the right channel. In the looper the reader's `phasor~ -> *~ 2048 ->
+/// tabread~ tt` chain is created first, then the `inlet~`, the `loadbang` writer `tabwrite~ tt` and the reader, so Pd
+/// runs the writer before the reader, after the region. The reader reads point `j` at sample `j` (`phasor~ 23.4375` is
+/// one ramp per 2048 samples), which the writer recorded in the same tick: the left channel is the right one.
+fn region_seam(block: usize, overlap: usize) -> String {
+    format!(
+        "#N canvas 0 0 900 700 10;\n#X obj 20 20 osc~ 440;\n#N canvas 0 22 450 300 fx 0;\n#X obj 20 20 inlet~;\n\
+         #X obj 20 50 block~ {block} {overlap};\n#X obj 20 80 rfft~;\n#X obj 20 110 rifft~;\n#X obj 20 140 *~ {};\n\
+         #X obj 20 170 outlet~;\n#X connect 0 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 1 3 1;\n#X connect 3 0 4 0;\n\
+         #X connect 4 0 5 0;\n#X restore 20 50 pd fx;\n#N canvas 0 22 450 300 looper 0;\n#X obj 20 20 outlet~;\n\
+         #X obj 20 50 phasor~ 23.4375;\n#X obj 20 80 *~ 2048;\n#X obj 20 110 loadbang;\n#X obj 20 140 inlet~;\n\
+         #X obj 20 170 tabwrite~ tt;\n#X obj 20 200 tabread~ tt;\n#X obj 20 230 table tt 2048;\n#X connect 1 0 2 0;\n\
+         #X connect 2 0 6 0;\n#X connect 3 0 5 0;\n#X connect 4 0 5 0;\n#X connect 6 0 0 0;\n\
+         #X restore 20 80 pd looper;\n#X obj 20 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+         #X connect 2 0 3 0;\n#X connect 1 0 3 1;\n",
+        1.0 / (block * overlap) as f64
+    )
+}
+
+#[test]
+fn an_early_writer_after_a_regions_output_lowers_and_its_reader_sees_the_ticks_writes() {
+    for (block, overlap) in [(256, 2), (1024, 4)] {
+        let text = region_seam(block, overlap);
+        for mode in MODES {
+            let (l, r) = run_lr(&text, mode, 2048);
+            assert!(
+                r.iter().any(|v| *v != 0.0),
+                "{mode:?} {block} {overlap}: audible"
+            );
+            assert_bits(&l, &r, &format!("{mode:?} block~ {block} {overlap}"));
+        }
     }
 }
 

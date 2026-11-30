@@ -4199,8 +4199,9 @@ fn bgm_units<'ctx>(
     sigs: &mut BgmSigs,
     del_rt: &mut DelayRt<'ctx>,
 ) -> Result<(), String> {
-    // The `tabwrite~` boxes Pd runs before every reader of their table: their inputs and stores are segment 0 of a cut
-    // tick (`unit::build_plan`), also in a patch with no unit.
+    // The `tabwrite~` boxes Pd runs before every reader of their table: their inputs and stores are a segment of a cut
+    // tick before the last (segment 0, or the one after the deepest unit the input reads: `unit::build_plan`), also in a
+    // patch with no unit.
     let early: Vec<(usize, &Signal)> = sigs
         .tab_ws
         .iter()
@@ -4210,9 +4211,9 @@ fn bgm_units<'ctx>(
     if sigs.unit_nodes.is_empty() && early.is_empty() {
         return Ok(());
     }
-    // A reader of an early writer's table is evaluated in the last segment, or inside a region (a unit's call, after
-    // segment 0's loop), after the writer's stores. A reader that an early writer's own input reads would be evaluated
-    // in segment 0, before them.
+    // A reader of an early writer's table is evaluated in the last segment, or inside a region (a unit's call, after a
+    // segment's loop), after the writer's stores (checked against the plan below). A reader that an early writer's own
+    // input reads would be evaluated in the writer's segment, before them.
     let early_readers: Vec<(usize, usize)> = early
         .iter()
         .filter_map(|(w, _)| Some((*w, patch.node(*w)?.args.first()?)))
@@ -4237,21 +4238,8 @@ fn bgm_units<'ctx>(
             ));
         }
     }
-    // Segment 0 also evaluates the inputs of the units of level 0, beside the early writers: an early writer's input
-    // that reads a unit's output (computed after that loop) is not built.
-    for (w, s) in &early {
-        let mut reads = Vec::new();
-        super::unit::unit_reads(s, &mut reads);
-        if let Some(u) = reads.first() {
-            return Err(format!(
-                "`tabwrite~` (node {}) runs before the readers of its table in Pd's DSP order, and the signal it records \
-                 reads the block unit {} (node {}), which a cut tick runs after the writer's stores: not built",
-                w,
-                patch.node(*u).map(|n| n.name.as_str()).unwrap_or("?"),
-                u
-            ));
-        }
-    }
+    // An early writer whose input reads a unit's output records in the segment after that unit (`unit::build_plan`);
+    // its readers are checked against that segment below.
     let mut unsupported: Vec<&str> = Vec::new();
     if matches!(abi, StateAbi::Render) {
         unsupported.push("the render ABI (use the ctx ABI)");
@@ -4457,21 +4445,44 @@ fn bgm_units<'ctx>(
             ));
         }
     }
-    // A reader of an early writer's table that feeds a unit of level 0 is evaluated in segment 0's loop, before the
-    // writer's stores commit at that loop's last sample.
-    if let Some(seg0) = plan.segs.first() {
-        for &(w, r) in &early_readers {
-            if seg0
-                .feeds
-                .iter()
-                .any(|(_, s)| s.find(node_key(r)).is_some())
-            {
-                return Err(format!(
-                    "`tabwrite~` (node {}) runs before the readers of its table in Pd's DSP order, and its reader (node {}) \
-                     feeds a block unit, which a cut tick evaluates before the writer's stores: not built",
-                    w, r
-                ));
-            }
+    // An early writer records in segment `ws` (after the deepest unit its input reads) and commits at that loop's last
+    // sample. A reader of its table that feeds a unit of level `ws` or below is evaluated in that loop or an earlier
+    // one, and a reader inside a region of a level below `ws` runs in that region's call, after an earlier loop: both
+    // before the stores.
+    let regions: Vec<(usize, usize)> = plan
+        .units
+        .iter()
+        .filter(|u| u.region.is_some())
+        .map(|u| (u.node, u.level))
+        .collect();
+    for &(w, r) in &early_readers {
+        let Some(ws) = plan.segs.iter().position(|s| s.tabws.contains(&w)) else {
+            continue;
+        };
+        if plan.segs[..=ws]
+            .iter()
+            .any(|seg| seg.feeds.iter().any(|(_, s)| s.find(node_key(r)).is_some()))
+        {
+            return Err(format!(
+                "`tabwrite~` (node {}) runs before the readers of its table in Pd's DSP order, and its reader (node {}) \
+                 feeds a block unit, which a cut tick evaluates before the writer's stores: not built",
+                w, r
+            ));
+        }
+        let canvas = super::unit::region::canvas_of(r);
+        if let Some((u, _)) = regions.iter().find(|(u, lvl)| {
+            *lvl < ws
+                && super::unit::region::strictly_within(
+                    patch,
+                    canvas,
+                    super::unit::region::canvas_of(*u),
+                )
+        }) {
+            return Err(format!(
+                "`tabwrite~` (node {}) runs before the readers of its table in Pd's DSP order, and its reader (node {}) \
+                 is in the region of `block~` (node {}), which a cut tick runs before the writer's stores: not built",
+                w, r, u
+            ));
         }
     }
     let vd_order = |k: usize| {
