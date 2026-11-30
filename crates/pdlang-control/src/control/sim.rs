@@ -1995,7 +1995,10 @@ impl<'a> Sim<'a> {
             "s" | "send" => {
                 // Cycle 41: `cSend_*_sendMessage` calls the grouped receiver,
                 // which calls every receiver's connections in hvcc's order.
-                if cur.is_some() {
+                // The pd modes' lifted build (`folds_at`) routes, at a scheduled dispatch, a `;` part whose
+                // destination is a dollar symbol (the sends `lower_pd_sends` wires to a box `pd_dollsym_dest` marks):
+                // the run-time queue, which routes the other sends there, refuses that box.
+                if cur.is_some() && !(self.line_static && self.dollsym_part_send(node)) {
                     return Err(cerr(
                         n,
                         "a control send reached from a scheduled del bang is not supported (only \
@@ -2788,6 +2791,17 @@ impl<'a> Sim<'a> {
     /// what the name is bound to. The box is wired to one `[s NAME]` per name it can realise to
     /// (`dollsym::pd_dollsym_candidates`); the message goes to the one of the realised name. A reference the message
     /// does not supply, or a name no receive or table of the patch has, is refused (Pd posts an error).
+    /// Is `node` a send only boxes with a dollar-symbol destination feed ([`Self::pd_dollsym_send`]'s candidates)?
+    fn dollsym_part_send(&self, node: usize) -> bool {
+        let mut ins = self.patch.edges.iter().filter(|e| e.dst_node == node);
+        ins.clone().next().is_some()
+            && ins.all(|e| {
+                self.patch
+                    .node(e.src_node)
+                    .is_some_and(|s| super::dollsym::pd_dollsym_dest(s).is_some())
+            })
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn pd_dollsym_send(
         &mut self,
