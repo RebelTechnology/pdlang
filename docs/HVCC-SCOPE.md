@@ -110,7 +110,7 @@ refuses are HoldStill, Grost2, 1927v13, Dustbowl13 and SlowCollapse11.
 | test_midi.py | 14 | test_midiin | test_midiin (`midivec --all`: hvcc's native build prints 0 of the golden's 465 lines) | midivec | yes | 13 of 14 (13 run) | 13 of 14 (13 run) |
 | test_midi_out.py | 14 | test_midiout (no golden file) | - | midivec | yes | 13 of 14 (13 run) | 13 of 14 (13 run) |
 | test_signal.py | 2 | - | - | sweep (corpus rows verbatim_test-line, verbatim_test-phasor-control; SNR vs hvcc, not vs hvcc's golden .wav) | yes (`sweep_quick`) | 2 of 2 (2 run) | 2 of 2 (2 run) |
-| test_signal_cyclone.py | 14 | test_bit_shift | - | cyclone | yes | 13 of 14 (13 run) | 13 of 14 (13 run) |
+| test_signal_cyclone.py | 14 | test_bit_shift | - | tests (the `hvcyclone-test-*-hvcc` rows of `tests/cases/hvcyclone.mk`, vs hvcc's own C; HV_SIMD_NONE, gcc) | yes | 13 of 14 (13 run) | 13 of 14 (13 run) |
 | test_signal_expr.py | 50 | test_var_types, test_complex_expr2 (commented out) | - | tests (the `sigexpr-test-*-hvcc` rows of `tests/cases/sigexpr.mk`, vs hvcc's own C; HV_SIMD_NONE, gcc) | yes | 48 of 50 (48 run) | 48 of 50 (48 run) |
 | test_speed.py | 2 | the whole module (`raise unittest.SkipTest()`) | - | bench (bench_pd.py's speed/ rows, a number, not a pass) | no | - | - |
 | test_speed_avx.py | 1 | the whole module | - | bench (the same tests/pd/speed patches) | no | - | - |
@@ -159,7 +159,7 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    changes the filter at run time, stays refused (B13; `philbert_floatmsg` / `philbert_listmsg`), as does every
    message into another signal-only object; the pd modes keep their `set` / `clear` refusal. Still open: `lop~`'s
    signal right inlet (B70).
-5. **The small classes**: `bitsafe~` is done (test_bitsafe is in the `cyclone` leg). `poly` is done in hvcc mode: the
+5. **The small classes**: `bitsafe~` is done (test_bitsafe is the row `hvcyclone-test-bitsafe-hvcc` of `tests/cases/hvcyclone.mk`). `poly` is done in hvcc mode: the
    front end builds the box from hvcc's libs/pd/poly.pd, embedded verbatim (`crates/pdlang-front/src/hvcc_poly.pd`; a
    `poly.pd` found in the file's dir or on `-I` wins, as in hvcc), and the run-time queue lowers its body (a synchronous
    counting loop through a `spigot`, `$0-` voice tables written and read by control `tabwrite` / `tabread` across
