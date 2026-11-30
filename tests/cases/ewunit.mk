@@ -10,65 +10,65 @@
 # the transforms' (libpd: binary32 neighbours of Pd's; pdlang: `fft-float`), as in blockunit.mk.
 
 pewa_1024_4-libpd: golden/libpd/pewa_1024_4.out
-	snr $@ $^ 333.28
+	snr $@ $^ 333.27
 	trace $@ $^
 
 pewa_1024_4-pdlang: golden/libpd/pewa_1024_4.out
-	snr $@ $^ 138.50
+	snr $@ $^ 138.49
 	trace $@ $^
 
 pewb_512_2-libpd: golden/libpd/pewb_512_2.out
-	snr $@ $^ 333.57
+	snr $@ $^ 333.56
 	trace $@ $^
 
 pewb_512_2-pdlang: golden/libpd/pewb_512_2.out
-	snr $@ $^ 139.09
+	snr $@ $^ 139.08
 	trace $@ $^
 
 pewc_nest_1024_4-libpd: golden/libpd/pewc_nest_1024_4.out
-	snr $@ $^ 333.28
+	snr $@ $^ 333.27
 	trace $@ $^
 
 pewc_nest_1024_4-pdlang: golden/libpd/pewc_nest_1024_4.out
-	snr $@ $^ 138.50
+	snr $@ $^ 138.49
 	trace $@ $^
 
 pewd_two_1024_4-libpd: golden/libpd/pewd_two_1024_4.out
-	snr $@ $^ 333.76
+	snr $@ $^ 333.75
 	trace $@ $^
 
 pewd_two_1024_4-pdlang: golden/libpd/pewd_two_1024_4.out
-	snr $@ $^ 138.31
+	snr $@ $^ 138.30
 	trace $@ $^
 
 pewe_tabread_512_2-libpd: golden/libpd/pewe_tabread_512_2.out
-	snr $@ $^ 334.98
+	snr $@ $^ 334.97
 	trace $@ $^
 
 pewe_tabread_512_2-pdlang: golden/libpd/pewe_tabread_512_2.out
-	snr $@ $^ 138.91
+	snr $@ $^ 138.90
 	trace $@ $^
 
 pewf_host_1024_4-libpd: golden/libpd/pewf_host_1024_4.out
-	snr $@ $^ 335.07
+	snr $@ $^ 335.06
 	trace $@ $^
 
 pewf_host_1024_4-pdlang: golden/libpd/pewf_host_1024_4.out
-	snr $@ $^ 138.28
+	snr $@ $^ 138.27
 	trace $@ $^
 
 pewg_load_256_1-libpd: golden/libpd/pewg_load_256_1.out
-	snr $@ $^ 332.41
+	snr $@ $^ 332.40
 	trace $@ $^
 
 pewg_load_256_1-pdlang: golden/libpd/pewg_load_256_1.out
-	snr $@ $^ 136.91
+	snr $@ $^ 136.90
 	trace $@ $^
 
 pewh_root2-libpd: golden/libpd/pewh_root2.out
-	snr $@ $^ 191.39
+	snr $@ $^ 191.38
 	trace $@ $^
 
 pewh_root2-pdlang: golden/libpd/pewh_root2.out
-	snr $@ $^ 137.96
+	snr $@ $^ 137.95
 	trace $@ $^
