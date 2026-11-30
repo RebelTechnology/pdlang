@@ -41,8 +41,11 @@ CASES := $(sort $(wildcard $(TESTS)/cases/*.mk))
 # build, run under wasmtime, with the row's checks against the same golden) and `<patch>-hvcc-thumbv7em` (pdlang's
 # thumbv7em build, linked, never run: the check `link`). derived.mk holds their rules, written from cases/*.mk.
 ALL_ROWS := $(shell python3 $(TESTS)/tools/cases.py --rows $(CASES))
+# The host blocks of the derived `<row>-hb<N>` rows (tools/cases.py host_block_rows: a unit patch called in blocks of
+# N frames, the markers patches/hostblock/<name>.host-blocks).
+HOST_BLOCKS := $(shell python3 $(TESTS)/tools/cases.py --host-blocks $(CASES))
 # The suffixes of the rows' outputs, <patch>-<suffix>.out: a patch's markers are prerequisites of each.
-OUT_MODES := libpd pdlang hvcc hvcc-wasm32 hvcc-thumbv7em
+OUT_MODES := libpd pdlang hvcc hvcc-wasm32 hvcc-thumbv7em $(foreach b,$(HOST_BLOCKS),libpd-hb$(b) pdlang-hb$(b))
 GOLDENS := $(shell python3 $(TESTS)/tools/cases.py --goldens $(CASES))
 # ROWS=<patterns> (the make command line; tests/Makefile passes it on): `check` and `golden` run only the rows whose
 # name matches one of the space-separated shell patterns (`*`, `?`, `[...]`; `%` reads as `*`: tools/cases.py
@@ -83,7 +86,7 @@ validate:
 # without touching results/. REF defaults to the row's libpd golden; any .out file works (another mode's
 # output, an hvcc golden). (Not GOLDEN: tests/Makefile's GOLDEN is the goldens' directory.)
 PATCH = $(patsubst %-hvcc,%,$(patsubst %-libpd,%,$(patsubst %-pdlang,%,$(patsubst %-wasm32,%,$(patsubst \
-    %-thumbv7em,%,$(ROW))))))
+    %-thumbv7em,%,$(firstword $(subst -hb, ,$(ROW))))))))
 REF ?= golden/libpd/$(PATCH).out
 .PHONY: try
 try: $(ROW).out $(REF)
@@ -234,6 +237,14 @@ render_env = RECEIVE_ALL=$(patch_receive_all) EXT_PATH=$(patch_ext_path) SR=$(pa
 %-hvcc-thumbv7em.out: %.pd $(PDLANG_BIN) host-thumbv7em.o
 	@$(render_env) RECEIVE_ALL=$(patch_receive_all)$(patch_hvcc_ref) TARGET=thumbv7em sh $(TESTS)/tools/render.sh hvcc \
 	    $(patch_pd) $@ $(patch_events)
+# A derived `<row>-hb<N>` row (tools/cases.py host_block_rows): the row's build, the host calling in blocks of N frames.
+define host_block_rules
+%-libpd-hb$(1).out: %.pd $$(PDLANG_BIN) host.o
+	@$$(render_env) HOST_BLOCK=$(1) sh $$(TESTS)/tools/render.sh libpd $$(patch_pd) $$@ $$(patch_events)
+%-pdlang-hb$(1).out: %.pd $$(PDLANG_BIN) host.o
+	@$$(render_env) HOST_BLOCK=$(1) sh $$(TESTS)/tools/render.sh pdlang $$(patch_pd) $$@ $$(patch_events)
+endef
+$(foreach b,$(HOST_BLOCKS),$(eval $(call host_block_rules,$(b))))
 
 # Goldens: vanilla Pd through libpd.
 libpd_render: $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(TESTS)/events.h $(LIBPD)/lib/libpd.a
@@ -251,6 +262,31 @@ golden/libpd/%.out: %.pd $(LIBPD)/lib/libpd.a $(TESTS)/oracle/libpd_render.c $(T
 	@if ! cmp -s $(@:.out=.trace) $(@:.out=.trace2); then echo "golden: $(@:.out=.trace): trace differs on a second render"; \
 	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2); exit 1; fi
 	@rm -f $(@:.out=.out2) $(@:.out=.trace2)
+
+# The goldens of a derived `<row>-hb<N>` row whose patch has host events or an adc~ (tools/cases.py host_block_rows):
+# Pd's buffered render at host block N (libpd_render --host-block N), computed ahead (golden/libpd-hb<N>/) or, for an
+# adc~, with its input 64 frames late (golden/libpd-hb<N>-in/, --in). Rendered twice and kept only when both agree,
+# as a libpd golden; golden-check renders each again.
+define host_block_goldens
+golden/libpd-hb$(1)$(2)/%.out: %.pd $$(LIBPD)/lib/libpd.a $$(TESTS)/oracle/libpd_render.c $$(TESTS)/input.h \
+    $$(TESTS)/events.h | libpd_render
+	@mkdir -p $$(dir $$@)
+	@./libpd_render --host-block $(1) $(3) $$(patch_pd) $$@ $$(@:.out=.trace) $$(patch_sr) $$(patch_frames) $$(patch_events)
+	@./libpd_render --host-block $(1) $(3) $$(patch_pd) $$(@:.out=.out2) $$(@:.out=.trace2) $$(patch_sr) \
+	    $$(patch_frames) $$(patch_events)
+	@if ! cmp -s $$@ $$(@:.out=.out2) || ! cmp -s $$(@:.out=.trace) $$(@:.out=.trace2); then \
+	  echo "golden: $$@: a second render differs"; \
+	  rm -f $$@ $$(@:.out=.trace) $$(@:.out=.out2) $$(@:.out=.trace2); exit 1; fi
+	@rm -f $$(@:.out=.out2) $$(@:.out=.trace2)
+golden/libpd-hb$(1)$(2)/%.verify: golden/libpd-hb$(1)$(2)/%.out %.pd | libpd_render
+	@./libpd_render --host-block $(1) $(3) $$(word 2,$$^) $$(@:.verify=.out2) $$(@:.verify=.trace2) $$(patch_sr) \
+	    $$(patch_frames) $$(patch_events)
+	@cmp -s $$< $$(@:.verify=.out2) && cmp -s $$(<:.out=.trace) $$(@:.verify=.trace2) || \
+	    { echo "golden-check: $$<: a second render differs"; exit 1; }
+endef
+$(foreach b,$(HOST_BLOCKS),$(eval $(call host_block_goldens,$(b),,))$(eval $(call host_block_goldens,$(b),-in,--in)))
+$(foreach e,$(EVENTS),$(eval $(foreach b,$(HOST_BLOCKS),golden/libpd-hb$(b)/$(basename $(notdir $(e))).out \
+    golden/libpd-hb$(b)-in/$(basename $(notdir $(e))).out): $(e)))
 
 # A manual re-check of every existing golden (e.g. after a CI image change): a second render, compared byte for byte
 # (audio and trace). Never a file, so always run.

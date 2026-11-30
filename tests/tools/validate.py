@@ -28,6 +28,8 @@ Fails (exit 1) when
   integer;
 - a tests/patches/<family>/<patch>.wasm-golden marker has no patch beside it, is not empty, or its patch has no -hvcc
   row against its hvcc golden;
+- a tests/patches/hostblock/<name>.host-blocks marker is not one line of distinct positive integers, or `name` is
+  neither a row family nor a patch with a libpd or pdlang row; or tests/patches/hostblock/ holds another file;
 - a row names an hvcc golden (golden/hvcc/...) but is not a -hvcc row, or the golden is not its own patch's;
 - a check argument names a golden (cases.arg_goldens) that is not the row's own patch's libpd or hvcc golden, or is
   the row's prerequisite already.
@@ -327,7 +329,27 @@ for _, name, path in files:
     if not any(r == f"{patch}-hvcc" and f"golden/hvcc/{patch}.out" in pre[1:] for r, pre, _ in rows):
         errors.append(f"{path}: the patch has no -hvcc row against its hvcc golden (golden/hvcc/{patch}.out)")
 
+# tests/patches/hostblock/<name>.host-blocks (cases.host_block_rows): one line of host blocks (positive integers, none
+# twice), `name` a row family (tests/cases/<name>.mk) or a patch with a libpd or pdlang row; every other file in
+# tests/patches/hostblock/ is an error (the family reuses the other families' patches by name).
+nhb = 0
+hb_dir = os.path.join(patches, cases.HOSTBLOCK)
+pd_rows = {row.rsplit("-", 1)[0] for row, _, _ in rows if row.rsplit("-", 1)[-1] in ("libpd", "pdlang")}
+markers = cases.host_block_markers(sys.argv[3:])
+for name, (path, blocks) in markers.items():
+    nhb += 1
+    if blocks is None or len(set(blocks)) != len(blocks):
+        errors.append(f"{path}: not one line of host blocks, distinct positive integers")
+    if name not in family_of and name not in pd_rows:
+        errors.append(f"{path}: {name} is neither a row family (tests/cases/{name}.mk) nor a patch with a libpd or "
+                      f"pdlang row")
+for _, name, path in files:
+    if os.path.dirname(path) == hb_dir and not name.endswith(".host-blocks"):
+        errors.append(f"{path}: tests/patches/{cases.HOSTBLOCK}/ holds only .host-blocks markers")
+
 derived = cases.derived_rows(rows, cases.wasm_golden_patches(sys.argv[3:]))
+hb_rows = cases.host_block_rows(rows, sys.argv[3:])
+derived += hb_rows
 for row, _, checks in derived:
     for check, _, n in checks:
         if not os.path.isfile(os.path.join(checks_dir, check)):
@@ -338,8 +360,9 @@ for e in errors:
     print("validate:", e)
 nwasm = sum(r.endswith(cases.WASM32) for r, _, _ in derived)
 nchecks = sum(len(c) for _, _, c in rows + derived)
-print(f"validate: {len(rows) + len(derived)} rows ({nwasm} wasm32 renders and {len(derived) - nwasm} thumbv7em links "
-      f"derived from the hvcc-golden rows), {nchecks} checks, {len(devs)} deviations, {nprov} vendored patches, "
+print(f"validate: {len(rows) + len(derived)} rows ({nwasm} wasm32 renders and {len(derived) - nwasm - len(hb_rows)} "
+      f"thumbv7em links derived from the hvcc-golden rows, {len(hb_rows)} host-block rows from {nhb} markers), "
+      f"{nchecks} checks, {len(devs)} deviations, {nprov} vendored patches, "
       f"{nevents} event files, {nmarkers} receive-all markers, {nsends} host-sends markers, {ninfo} param-info "
       f"markers, {nextpath} ext-path "
       f"markers, {nsr} rate markers, "
