@@ -5,7 +5,10 @@
 # did; the abstractions a probe loads keep their names (the patches name them). Every row's trace is line-exact and
 # its audio exact, each also on wasm32 and thumbv7em (the derived rows). Each probe had a hand-written trace beside it
 # covering its first 1024 frames (2 to 11 x 1024 for the `list store` sends, snapshots and symbol-stopped timers that
-# print in a later block); each golden's trace equals it over those frames, and the golden renders FRAMES frames.
+# print in a later block); each golden's trace equals it over those frames, and the golden renders FRAMES frames,
+# but for p52c and p52e: hvcc stamps their `list store` sends with the start of the host call that makes them, and
+# the hand traces' host called hvcc with 1024 frames, the suite's with 64 (hvcc's C at 1024-frame calls gives the
+# hand traces line for line; pdlang matches hvcc at both sizes).
 # The rows whose print continues past FRAMES (free-running metros, makenote and pipe chains) render 1000 x 1024 frames
 # (their .frames markers), hvcc's `test-line` and `test-makenote` 200 and 100 x 1024: capacity and drift over a long
 # render. `-sr44100` copies render at 44.1 kHz (their .sr markers), for orders that move with the rate. The
