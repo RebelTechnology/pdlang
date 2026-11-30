@@ -502,6 +502,25 @@ vocoder that amplifies the ulp, went from 88.45 dB to 139.24 dB vs libpd in libp
 line-exact in both pd modes (112-148 dB before); `lower/delay/fanin_tabsrc_tests.rs` renders a fan-in that cancels
 exactly in Pd's order beside each reader.
 
+**A fan-in sums in the order the sort walks its connections.** Pd adds a connection into a fanned-in inlet when
+`ugen_doit` walks it (d_ugen.c ~1003-1050: the first sets the inlet's signal, each later one is `dsp_add_plus`ed onto
+it), and the walk is depth first: a scheduled object walks its outlets in order, each outlet's connections newest first
+(`ugen_connect` puts a new connection at the head of its outlet's list), and a destination whose last connection in is
+walked is scheduled at once, its own connections walked before its source's next one. So when a source feeds a fan-in
+from outlet 1 and, through objects its outlet 0 schedules, from outlet 0 too, the outlet-0 subtrees add first: keying
+the sum by when each source is scheduled (`(chain position, outlet)`) put the outlet-1 add before them.
+`delay::pd_dsp_walk` returns the chain order with the connections' walk order (`PdDspWalk::edges`, each canvas's walk
+whole, then its sub-canvases' as their boxes are scheduled: every connection into one inlet is walked by the canvas
+holding that inlet, so the list orders one fan-in's connections as Pd adds them); `SendRecvPlan::pd_walk` holds it and
+`resolve::pd_fanin_order` sorts a fan-in by it, in both pd modes only (hvcc mode keeps `InletOrder`). A box's outlets are
+walked in outlet order (`Patch::outlet_ranks`), so a sub-patch box with two `outlet~` behaves as an object with two
+outlets. Measured: `harness/testdata/sigsub-cycle62/probes/{n62_fanin_wrong_order,p62b_fanin_inlet_fanout,
+p62e_fanin_inlet_fanout}.pd` (input 0 into `*~ 1048576` and `*~ -1048576`, both and input 1 into one `[pd mix]` inlet~:
+Pd's `(b + a) + y` is y exactly) went from 37.08 dB to inf vs libpd in both pd modes, traces line-exact; the
+`tests/cases/fanin.mk` rows (those three, a sub-patch box's two `outlet~` as the sources, the shape two canvases down)
+are exact and line-exact in both pd modes and fail exact on the chain-position order;
+`lower/delay/fanin_walk_tests.rs` renders the same shapes and checks the walk of the flat one.
+
 **hvcc mode: an assumed order, warned.** hvcc compiles both of the first two shapes (Quad_LFO's lfo-lich.pd and
 EggBeater's grindy-lich.pd hit them), so hvcc mode compiles them in pdlang's best model of hvcc's schedule and emits the
 `unproven-signal-order` warning (docs/CLI.md "Warnings"), which names the boxes and the order assumed; `-Werror=` of it
