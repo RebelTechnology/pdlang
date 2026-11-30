@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+"""link <row> <out>: pdlang compiled the patch for the row's target and the object linked with the suite's host
+(tools/render.sh's thumbv7em build: arm-none-eabi-gcc, never run). Reads <row>.log: the compiler's stderr and its
+`pdlang-rc N` line, then the linker's output and its `link-rc N` line."""
+import _dsp
+name, row, (out,), _ = _dsp.args(1, 0)
+log = open(out[:-len(".out")] + ".log").read()
+rc = int(log.split("pdlang-rc ", 1)[1].split()[0])
+if rc != 0:
+    first = log.strip().splitlines()[0] if log.strip() else ""
+    _dsp.result(name, row, False, f"pdlang rc {rc}: {first!r}")
+if "link-rc " not in log:
+    _dsp.result(name, row, False, "no link-rc line (the link did not run)")
+lrc = int(log.rsplit("link-rc ", 1)[1].split()[0])
+if lrc != 0:
+    errs = [x for x in log.split("pdlang-rc ", 1)[1].splitlines()[1:] if "error" in x or "undefined" in x]
+    _dsp.result(name, row, False, f"link rc {lrc}: {errs[0].strip() if errs else '(no error line)'!r}")
+_dsp.result(name, row, True, "compiled and linked")

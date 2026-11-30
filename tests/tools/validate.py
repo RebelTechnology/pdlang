@@ -19,6 +19,10 @@ Fails (exit 1) when
   repository by a path relative to its root;
 - a tests/patches/<family>/<patch>.sr marker has no patch beside it, or is not one line holding a positive integer;
 - a row names an hvcc golden (golden/hvcc/...) but is not a -hvcc row, or the golden is not its own patch's.
+
+The rows the suite derives from the hvcc-golden rows (cases.derived_rows: `<patch>-hvcc-wasm32`, the row's checks,
+and `<patch>-hvcc-thumbv7em`, the check `link`) are counted in the summary line, and their check scripts must exist;
+a check below exact in a derived row is covered by its row's deviations.tsv line.
 """
 import hashlib
 import os
@@ -202,11 +206,19 @@ for _, name, path in files:
     if len(lines) != 1 or not lines[0].isdigit() or int(lines[0]) <= 0:
         errors.append(f"{path}: not one line holding the sample rate in Hz, a positive integer")
 
+derived = cases.derived_rows(rows)
+for row, _, checks in derived:
+    for check, _, n in checks:
+        if not os.path.isfile(os.path.join(checks_dir, check)):
+            errors.append(f"{n}: {row} (derived): no check script tests/checks/{check}")
+
 nhvcc = len({p for _, pre, _ in rows for p in pre[1:] if p.startswith("golden/hvcc/")})
 for e in errors:
     print("validate:", e)
-nchecks = sum(len(c) for _, _, c in rows)
-print(f"validate: {len(rows)} rows, {nchecks} checks, {len(devs)} deviations, {nprov} vendored patches, "
+nwasm = sum(r.endswith(cases.WASM32) for r, _, _ in derived)
+nchecks = sum(len(c) for _, _, c in rows + derived)
+print(f"validate: {len(rows) + len(derived)} rows ({nwasm} wasm32 renders and {len(derived) - nwasm} thumbv7em links "
+      f"derived from the hvcc-golden rows), {nchecks} checks, {len(devs)} deviations, {nprov} vendored patches, "
       f"{nevents} event files, {nmarkers} receive-all markers, {nextpath} ext-path markers, {nsr} rate markers, "
       f"{nhvcc} hvcc goldens, {len(errors)} errors")
 sys.exit(1 if errors else 0)

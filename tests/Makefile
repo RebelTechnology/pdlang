@@ -41,11 +41,11 @@ PD_SRC ?= $(if $(PDLANG_PD_SRC),$(shell sh $(TESTS)/../harness/pd_src.sh 2>/dev/
 LLVM_BIN ?= /opt/llvm/bin
 COV := $(BUILD)/cov
 
-.PHONY: check golden golden-check validate try clean realclean coverage coverage-behaviour coverage-code
+.PHONY: check golden golden-check golden-wasm-check validate try clean realclean coverage coverage-behaviour coverage-code
 # The goals run one after another (`make golden golden-check -j4`: two sub-makes at once would each build a missing
 # golden, both writing its files and its hvcc work dir); each sub-make still runs its own rules with -j.
 .NOTPARALLEL:
-check golden golden-check validate try:
+check golden golden-check golden-wasm-check validate try:
 	@mkdir -p $(BUILD) $(GOLDEN)
 	@ln -sfn $(GOLDEN) $(BUILD)/golden
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(TESTS)/rules.mk TESTS=$(TESTS) $@

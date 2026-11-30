@@ -5,11 +5,25 @@
 # tests/oracle/hvcc_render.c as harness/harness.py's compile_renderer does (-O2, -DHV_SIMD_NONE, C11 / C++11, linked
 # with the C++ compiler), all in <work dir> (emptied first), and runs it. Exits non-zero, leaving no output, when a
 # step fails.
+#
+# HVCC_TARGET=wasm32 builds the same sources with emscripten instead (the wasm oracle of decision D54, as
+# harness/emcc_oracle.py builds it: emcc / em++ -O2, linked with em++ -O2 -sSTANDALONE_WASM; $EMCC / $EMXX, default
+# the image's /opt/emsdk) and runs the module under wasmtime ($WASMTIME, default /opt/wasmtime/wasmtime).
+# STANDALONE_WASM's libc opens no file, so hvcc_render.c alone is compiled with -include hvcc_wasm_stdio.h, which
+# makes its audio stdout, its trace stderr and its events stdin; this script redirects them to the same files.
 pd=$1 out=$2 trace=$3 sr=$4 frames=$5 work=$6 events=$7
 here=$(cd "$(dirname "$0")" && pwd)
 : "${PDLANG_HVCC_PY:?hvcc_render.sh: set PDLANG_HVCC_PY (the hvcc venv's python; the CI image sets it)}"
-CXX=${CXX:-g++}
 fail () { rm -f "$out" "$trace"; echo "hvcc_render.sh: $pd: $1" >&2; exit 1; }
+case ${HVCC_TARGET:-native} in
+  native)
+    CXX=${CXX:-g++}
+    cc=$CC cxx=$CXX link="$CXX -O2" ;;
+  wasm32)
+    cc=${EMCC:-/opt/emsdk/upstream/emscripten/emcc} cxx=${EMXX:-/opt/emsdk/upstream/emscripten/em++}
+    link="$cxx -O2 -sSTANDALONE_WASM" ;;
+  *) fail "HVCC_TARGET must be native or wasm32, not '$HVCC_TARGET'" ;;
+esac
 rm -rf "$work"
 mkdir -p "$work/obj" || fail "cannot make $work"
 "$PDLANG_HVCC_PY" "$here/hvcc_gen.py" "$pd" "$work" > "$work/hvcc.log" 2>&1 || { cat "$work/hvcc.log" >&2; fail "hvcc failed"; }
@@ -17,12 +31,24 @@ objs=
 for s in "$work"/c/*.c "$work"/c/*.cpp "$here/hvcc_render.c"; do
   [ -f "$s" ] || continue
   o="$work/obj/$(basename "$s").o"
+  glue=
+  if [ "$s" = "$here/hvcc_render.c" ] && [ "${HVCC_TARGET:-native}" = wasm32 ]; then
+    glue="-include $here/hvcc_wasm_stdio.h"
+  fi
   case "$s" in
-    *.cpp) "$CXX" -c -O2 -std=c++11 -DHV_SIMD_NONE -Wno-unused-function -I "$work/c" -o "$o" "$s" || fail "cannot compile $s" ;;
-    *) "$CC" -c -O2 -std=c11 -DHV_SIMD_NONE -Wno-unused-function -I "$work/c" -I "$here/.." -o "$o" "$s" || fail "cannot compile $s" ;;
+    *.cpp) $cxx -c -O2 -std=c++11 -DHV_SIMD_NONE -Wno-unused-function -I "$work/c" -o "$o" "$s" || fail "cannot compile $s" ;;
+    # shellcheck disable=SC2086
+    *) $cc -c -O2 -std=c11 -DHV_SIMD_NONE -Wno-unused-function $glue -I "$work/c" -I "$here/.." -o "$o" "$s" || fail "cannot compile $s" ;;
   esac
   objs="$objs $o"
 done
-# shellcheck disable=SC2086
-"$CXX" -O2 -o "$work/render" $objs -lm || fail "cannot link"
-"$work/render" "$out" "$trace" "$sr" "$frames" ${events:+"$events"} || fail "the render failed (rc=$?)"
+if [ "${HVCC_TARGET:-native}" = native ]; then
+  # shellcheck disable=SC2086
+  $link -o "$work/render" $objs -lm || fail "cannot link"
+  "$work/render" "$out" "$trace" "$sr" "$frames" ${events:+"$events"} || fail "the render failed (rc=$?)"
+else
+  # shellcheck disable=SC2086
+  $link -o "$work/render.wasm" $objs || fail "cannot link"
+  "${WASMTIME:-/opt/wasmtime/wasmtime}" run "$work/render.wasm" "$out" "$trace" "$sr" "$frames" ${events:+"$events"} \
+    < "${events:-/dev/null}" > "$out" 2> "$trace" || { rc=$?; tail -n 5 "$trace" >&2; fail "the render failed (rc=$rc)"; }
+fi

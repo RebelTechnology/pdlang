@@ -16,6 +16,17 @@ $(error pdlang not found: set PDLANG=<path to the compiler>)
 endif
 endif
 export PDLANG_BIN CC SR FRAMES LIBPD
+# The other targets' toolchains (the CI image's; its environment sets WASI_SDK, WASMTIME and ARM_GNU_BIN): wasm32
+# linked by wasi-sdk's clang and run by wasmtime, thumbv7em linked by arm-none-eabi-gcc for the Cortex-M4 with its
+# FPU (harness/control_vectors.py's ARM_FLAGS), each with its own nm for tools/render.sh's import scan.
+WASI_SDK ?= /opt/wasi-sdk
+WASMTIME ?= /opt/wasmtime/wasmtime
+ARM_GNU_BIN ?= /opt/arm-gnu/bin
+WASM_CC := $(WASI_SDK)/bin/clang --target=wasm32-wasip1 --sysroot=$(WASI_SDK)/share/wasi-sysroot
+WASM_NM := $(WASI_SDK)/bin/llvm-nm
+ARM_CC := $(ARM_GNU_BIN)/arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs
+ARM_NM := $(ARM_GNU_BIN)/arm-none-eabi-nm
+export WASMTIME WASM_CC WASM_NM ARM_CC ARM_NM
 export PATH := $(TESTS)/checks:$(PATH)
 
 # The patches are in one folder per row family, patches/<family>/ beside cases/<family>.mk (tools/relocate.py keeps
@@ -25,7 +36,13 @@ export PATH := $(TESTS)/checks:$(PATH)
 VPATH := $(patsubst %/,%,$(sort $(dir $(wildcard $(TESTS)/patches/*/*.pd))))
 
 CASES := $(sort $(wildcard $(TESTS)/cases/*.mk))
+# The rows of cases/*.mk and those the suite derives from its hvcc-golden rows (tools/cases.py derived_rows): each
+# `<patch>-hvcc` row judged against golden/hvcc/<patch>.out also runs as `<patch>-hvcc-wasm32` (pdlang's wasm32
+# build, run under wasmtime, with the row's checks against the same golden) and `<patch>-hvcc-thumbv7em` (pdlang's
+# thumbv7em build, linked, never run: the check `link`). derived.mk holds their rules, written from cases/*.mk.
 ALL_ROWS := $(shell python3 $(TESTS)/tools/cases.py --rows $(CASES))
+# The suffixes of the rows' outputs, <patch>-<suffix>.out: a patch's markers are prerequisites of each.
+OUT_MODES := libpd pdlang hvcc hvcc-wasm32 hvcc-thumbv7em
 GOLDENS := $(shell python3 $(TESTS)/tools/cases.py --goldens $(CASES))
 # ROWS=<patterns> (the make command line; tests/Makefile passes it on): `check` and `golden` run only the rows whose
 # name matches one of the space-separated shell patterns (`*`, `?`, `[...]`; `%` reads as `*`: tools/cases.py
@@ -47,7 +64,7 @@ endif
 ROW_PATCHES := $(sort $(foreach m,libpd pdlang hvcc,$(patsubst %-$(m),%,$(filter %-$(m),$(ALL_ROWS)))))
 family_patches = $(filter $(ROW_PATCHES),$(basename $(notdir $(wildcard $(TESTS)/patches/$(1)/*.pd))))
 
-.PHONY: check golden golden-check validate $(ALL_ROWS)
+.PHONY: check golden golden-check golden-wasm-check validate $(ALL_ROWS)
 .SILENT: $(ALL_ROWS)
 .DELETE_ON_ERROR:
 
@@ -65,7 +82,8 @@ validate:
 # make try ROW=<row> CHECK="<check> [args]" [REF=<file>]: run one check on one row and print the result,
 # without touching results/. REF defaults to the row's libpd golden; any .out file works (another mode's
 # output, an hvcc golden). (Not GOLDEN: tests/Makefile's GOLDEN is the goldens' directory.)
-PATCH = $(patsubst %-hvcc,%,$(patsubst %-libpd,%,$(patsubst %-pdlang,%,$(ROW))))
+PATCH = $(patsubst %-hvcc,%,$(patsubst %-libpd,%,$(patsubst %-pdlang,%,$(patsubst %-wasm32,%,$(patsubst \
+    %-thumbv7em,%,$(ROW))))))
 REF ?= golden/libpd/$(PATCH).out
 .PHONY: try
 try: $(ROW).out $(REF)
@@ -90,7 +108,7 @@ $(TAP_ABS): tap/%: %
 	@cp $< $@
 $(TAPPED:%=tap/%.pd): tap/%.pd: %.pd $(TESTS)/tools/tap.py $(TAP_ABS)
 	@python3 $(TESTS)/tools/tap.py $< $@ > /dev/null
-$(foreach p,$(TAPPED),$(eval $(p)-pdlang.out $(p)-libpd.out $(p)-hvcc.out: tap/$(p).pd))
+$(foreach p,$(TAPPED),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out): tap/$(p).pd))
 # A golden depends on the patch, tap.py and the abstractions, not on the copy (order-only), so it survives make clean.
 $(foreach p,$(TAPPED),$(eval golden/libpd/$(p).out: $(TESTS)/tools/tap.py $(TAP_ABS:tap/%=%) | tap/$(p).pd))
 $(foreach p,$(TAPPED),$(eval golden/libpd/$(p).verify: | tap/$(p).pd))
@@ -107,7 +125,7 @@ snd/.made: $(TESTS)/tools/gen_sounds.py
 $(SOUNDED:%=sf/%.pd): sf/%.pd: %.pd
 	@mkdir -p sf
 	@cp $< $@
-$(foreach p,$(SOUNDED),$(eval $(p)-pdlang.out $(p)-libpd.out $(p)-hvcc.out: sf/$(p).pd snd/.made))
+$(foreach p,$(SOUNDED),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out): sf/$(p).pd snd/.made))
 # A golden depends on the patch, gen_sounds.py and the oracle, not on the copy or the sounds (order-only), so it
 # survives make clean.
 $(foreach p,$(SOUNDED),$(eval golden/libpd/$(p).out: $(TESTS)/tools/gen_sounds.py | sf/$(p).pd snd/.made))
@@ -119,7 +137,7 @@ $(foreach p,$(SOUNDED),$(eval golden/libpd/$(p).verify: | sf/$(p).pd snd/.made))
 EVENTS := $(wildcard $(TESTS)/patches/*/*.events)
 patch_events = $(wildcard $(TESTS)/patches/*/$*.events)
 $(foreach e,$(EVENTS),$(eval golden/libpd/$(basename $(notdir $(e))).out \
-    $(foreach m,libpd pdlang hvcc,$(basename $(notdir $(e)))-$(m).out): $(e)))
+    $(foreach m,$(OUT_MODES),$(basename $(notdir $(e)))-$(m).out): $(e)))
 
 # A patch without host events whose plain receives the build must still expose (a receive that otherwise keeps a
 # box off the run-time queue) has an empty marker patches/<family>/<patch>.receive-all: render.sh then builds it with
@@ -128,7 +146,7 @@ $(foreach e,$(EVENTS),$(eval golden/libpd/$(basename $(notdir $(e))).out \
 RECEIVE_ALL_MARKERS := $(wildcard $(TESTS)/patches/*/*.receive-all)
 patch_receive_all = $(if $(wildcard $(TESTS)/patches/*/$*.receive-all),1)
 $(foreach e,$(RECEIVE_ALL_MARKERS),$(eval \
-    $(foreach m,libpd pdlang hvcc,$(basename $(notdir $(e)))-$(m).out): $(e)))
+    $(foreach m,$(OUT_MODES),$(basename $(notdir $(e)))-$(m).out): $(e)))
 
 # A patch whose classes come from descriptors pdlang does not build in (a class with no built-in descriptor, Pd's
 # loop~ in patches/extpath/) has a marker patches/<family>/<patch>.ext-path holding one line, the descriptor folder
@@ -138,7 +156,7 @@ $(foreach e,$(RECEIVE_ALL_MARKERS),$(eval \
 EXT_PATH_MARKERS := $(wildcard $(TESTS)/patches/*/*.ext-path)
 patch_ext_path = $(if $(wildcard $(TESTS)/patches/*/$*.ext-path),$(strip $(shell cat $(wildcard $(TESTS)/patches/*/$*.ext-path))))
 $(foreach e,$(EXT_PATH_MARKERS),$(eval \
-    $(foreach m,libpd pdlang hvcc,$(basename $(notdir $(e)))-$(m).out): $(e)))
+    $(foreach m,$(OUT_MODES),$(basename $(notdir $(e)))-$(m).out): $(e)))
 
 # A patch whose checks need a sample rate other than SR (its timing is bound to the rate: p165k_sr's table of 441
 # points is 10 ms at 44.1 kHz) has a marker patches/<family>/<patch>.sr holding one line, the rate in Hz: every render
@@ -147,7 +165,7 @@ $(foreach e,$(EXT_PATH_MARKERS),$(eval \
 SR_MARKERS := $(wildcard $(TESTS)/patches/*/*.sr)
 patch_sr = $(if $(wildcard $(TESTS)/patches/*/$*.sr),$(strip $(shell cat $(wildcard $(TESTS)/patches/*/$*.sr))),$(SR))
 $(foreach e,$(SR_MARKERS),$(eval golden/libpd/$(basename $(notdir $(e))).out golden/hvcc/$(basename $(notdir $(e))).out \
-    $(foreach m,libpd pdlang hvcc,$(basename $(notdir $(e)))-$(m).out): $(e)))
+    $(foreach m,$(OUT_MODES),$(basename $(notdir $(e)))-$(m).out): $(e)))
 
 # hvcc goldens: a -hvcc row whose prerequisite is golden/hvcc/<patch>.out is judged against mainline hvcc's own C
 # (the hvcc oracle below) instead of the libpd golden. Its patch is then built with --host-receive-all, as every hvcc
@@ -156,11 +174,18 @@ $(foreach e,$(SR_MARKERS),$(eval golden/libpd/$(basename $(notdir $(e))).out gol
 HVCC_REF := $(patsubst golden/hvcc/%.out,%,$(filter golden/hvcc/%,$(GOLDENS)))
 patch_hvcc_ref = $(if $(filter $*,$(HVCC_REF)),1)
 patch_family = $(notdir $(patsubst %/,%,$(dir $(firstword $(wildcard $(TESTS)/patches/*/$(1).pd)))))
-$(foreach p,$(HVCC_REF),$(eval $(p)-hvcc.out: $(TESTS)/cases/$(call patch_family,$(p)).mk))
+$(foreach p,$(HVCC_REF),$(eval $(p)-hvcc.out $(p)-hvcc-wasm32.out $(p)-hvcc-thumbv7em.out: \
+    $(TESTS)/cases/$(call patch_family,$(p)).mk))
 
-# pdlang side: compile in the mode the name ends with, link with the suite's host, render.
-host.o: $(TESTS)/host.c $(TESTS)/input.h $(TESTS)/events.h
+# pdlang side: compile in the mode the name ends with, link with the suite's host (built for the row's target),
+# render (tools/render.sh; a thumbv7em build is linked only).
+HOST_SRC := $(TESTS)/host.c $(TESTS)/input.h $(TESTS)/events.h
+host.o: $(HOST_SRC)
 	$(CC) -O2 -Wall -c $< -o $@
+host-wasm32.o: $(HOST_SRC)
+	$(WASM_CC) -O2 -Wall -c $< -o $@
+host-thumbv7em.o: $(HOST_SRC)
+	$(ARM_CC) -O2 -Wall -c $< -o $@
 
 render_env = RECEIVE_ALL=$(patch_receive_all) EXT_PATH=$(patch_ext_path) SR=$(patch_sr)
 %-pdlang.out: %.pd $(PDLANG_BIN) host.o
@@ -170,6 +195,12 @@ render_env = RECEIVE_ALL=$(patch_receive_all) EXT_PATH=$(patch_ext_path) SR=$(pa
 %-hvcc.out: %.pd $(PDLANG_BIN) host.o
 	@$(render_env) RECEIVE_ALL=$(patch_receive_all)$(patch_hvcc_ref) sh $(TESTS)/tools/render.sh hvcc $(patch_pd) $@ \
 	    $(patch_events)
+%-hvcc-wasm32.out: %.pd $(PDLANG_BIN) host-wasm32.o
+	@$(render_env) RECEIVE_ALL=$(patch_receive_all)$(patch_hvcc_ref) TARGET=wasm32 sh $(TESTS)/tools/render.sh hvcc \
+	    $(patch_pd) $@ $(patch_events)
+%-hvcc-thumbv7em.out: %.pd $(PDLANG_BIN) host-thumbv7em.o
+	@$(render_env) RECEIVE_ALL=$(patch_receive_all)$(patch_hvcc_ref) TARGET=thumbv7em sh $(TESTS)/tools/render.sh hvcc \
+	    $(patch_pd) $@ $(patch_events)
 
 # Goldens: vanilla Pd through libpd.
 libpd_render: $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(TESTS)/events.h $(LIBPD)/lib/libpd.a
@@ -221,7 +252,22 @@ golden/hvcc/%.verify: golden/hvcc/%.out %.pd
 	@cmp -s $< $(@:.verify=.out2) || { echo "golden-check: $<: audio differs on a second render"; exit 1; }
 	@cmp -s $(<:.out=.trace) $(@:.verify=.trace2) || { echo "golden-check: $(<:.out=.trace): trace differs on a second render"; exit 1; }
 
+# The wasm oracle (decision D54) for the hvcc goldens: hvcc's C built with emscripten and run under wasmtime
+# (hvcc_render.sh with HVCC_TARGET=wasm32) into hvcc-wasm32/<patch>.out (+ .trace), compared byte for byte with the
+# native golden the patch's wasm32 rows are judged against (below). Manual, as golden-check: `make golden-wasm-check`.
+golden-wasm-check: $(HVCC_REF:%=hvcc-wasm32/%.verify)
+	@echo "golden-wasm-check: $(words $(HVCC_REF)) hvcc goldens, each identical to hvcc's emcc build under wasmtime"
+hvcc-wasm32/%.verify: golden/hvcc/%.out %.pd
+	@mkdir -p hvcc-wasm32
+	@HVCC_TARGET=wasm32 $(hvcc_render) $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$(word 2,$^))) $(@:.verify=.out) $(@:.verify=.trace) $(patch_sr) $(FRAMES) hvcc/$*/w $(patch_events)
+	@cmp -s $< $(@:.verify=.out) || { echo "golden-wasm-check: $<: audio differs from hvcc's emcc build"; exit 1; }
+	@cmp -s $(<:.out=.trace) $(@:.verify=.trace) || { echo "golden-wasm-check: $(<:.out=.trace): trace differs from hvcc's emcc build"; exit 1; }
+
 # Each row's own output is a prerequisite besides the golden its rule names. make's $^ lists the golden first
 # (the prerequisites of the rule with the recipe come first); the checks put <row>.out first (checks/_dsp.py args).
 $(foreach r,$(ALL_ROWS),$(eval $(r): $(r).out))
 include $(CASES)
+# The derived rows' rules (above), written from cases/*.mk; make remakes this file when they change and restarts.
+derived.mk: $(CASES) $(TESTS)/tools/cases.py
+	@python3 $(TESTS)/tools/cases.py --derived-mk $(CASES) > $@.tmp && mv $@.tmp $@
+include derived.mk
