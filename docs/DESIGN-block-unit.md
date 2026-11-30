@@ -1680,8 +1680,9 @@ libpd / pdlang mode; hvcc mode is unchanged.
   `sig~`, BT5b9), so a load-time float, a GUI init through the canvas's control inlets and a `metro`'s counter all apply
   from the region's first run at or after the tick they precede. A user's own `sig~` fed by a message in a region keeps
   its refusal; a `$f` in a scalar subtree, an `if` condition, a function argument or a unary operand, a `$i`, a `$f1`, a
-  signal into a `$f` inlet and an inlet fed by both signals and messages keep the box's refusal (outside a region the
-  `$f` text, in one the region's message text).
+  box whose `$f` inlets no message reaches, a signal into a `$f` inlet, an inlet fed by both signals and messages and a
+  message other than a float (a `set 4` box) keep the box's refusal (outside a region the `$f` or message text, in one
+  the region's message text).
 - **An `adc~` in a patch whose tick a block unit cuts.** `build_plan` no longer refuses it: the tick loop passes the
   input channels to the first segment only (`TickEnv::inp`), which reads the tick's sample at `block_base + i`; a later
   segment reads the `adc~` value from its tap (`is_seeded_leaf`).

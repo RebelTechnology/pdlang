@@ -13,7 +13,8 @@
 //! operator whose other operand reads a `$v` (a vector), Pd's `EVAL` computes `scalar OP element` per element
 //! (`src/x_vexp.c` 859-1020: the `ET_FLT` / `ET_VEC` arms convert the scalar to `t_float` and apply the operator per
 //! element, as the `ET_VEC` / `ET_VEC` arm does with two elements), the same value as the inlet's float broadcast
-//! to a vector: there the `$fN` is read as a `$vN` fed by a `sig~`. Any other use of a `$f` (a scalar subtree, an
+//! to a vector: there the `$fN` is read as a `$vN` fed by a `sig~` (when a message reaches one of the box's `$f`
+//! inlets; a box whose `$f` inlets nothing feeds keeps its refusal). Any other use of a `$f` (a scalar subtree, an
 //! `if` condition, a function argument, a unary operand), a `$i`, a signal into a `$f` inlet, an inlet that takes both
 //! signals and messages or a message other than a float (`unit::region::sends_non_float`), and hvcc mode keep the box
 //! as it is (and its refusal).
@@ -156,6 +157,10 @@ fn plan(patch: &Patch, n: &pdparse::Node) -> Option<(Vec<usize>, Vec<usize>)> {
         }
     }
     if !f_inlets.is_empty() && !b.exprs.iter().all(|e| f_vec_operands_only(e, false)) {
+        return None;
+    }
+    // A box whose `$f` inlets no message reaches keeps its refusal (each would read Pd's 0).
+    if !f_inlets.is_empty() && !f_inlets.iter().any(|k| sigs.contains(k)) {
         return None;
     }
     (!f_inlets.is_empty() || !sigs.is_empty()).then_some((f_inlets, sigs))
