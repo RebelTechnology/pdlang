@@ -129,11 +129,7 @@ pub(crate) fn dollsym_atom(text: String) -> MAtom {
 /// `A_DOLLAR`), a plain symbol, and a symbol holding `$0` (the canvas's `$0` in a message box is not modelled).
 pub(crate) fn pd_dollsym(t: &str) -> Option<String> {
     match restore_raw(t)? {
-        Restored::DollSym(s)
-            if !pieces(&s)
-                .iter()
-                .any(|p| matches!(p, Piece::Arg(Some(0)))) =>
-        {
+        Restored::DollSym(s) if !pieces(&s).iter().any(|p| matches!(p, Piece::Arg(Some(0)))) => {
             Some(s)
         }
         _ => None,

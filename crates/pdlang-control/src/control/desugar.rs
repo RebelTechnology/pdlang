@@ -2572,7 +2572,9 @@ fn num_token(v: f64) -> String {
 ///   SAME outlet, into the new boxes, placed right after that connection in the edge list (an outlet fires its
 ///   connections in edge order, as Pd's `obj_connect` appends them). hvcc mode instead wires the parts from outlet 0
 ///   after every connection of the file (augment_remote), and the run-time queue refuses them (B39). A box whose local
-///   part is empty becomes its first remote part's box.
+///   part is empty becomes its first remote part's box. A part whose receiver is a dollar symbol (`\; $1-tbl resize
+///   $2`) is sent where the message names (`dollsym.rs`): its box is marked with the symbol and wired to one `[s NAME]`
+///   per receive or table name the symbol can realise to.
 /// * `list store`'s `send <name>` calls `pd_list` on the receiver at once (`x_list.c:373-397`); for the shape
 ///   [`pd_list_store_sends`] accepts (a constant stored list) each `[send <name>(` box becomes a box holding the stored
 ///   list -> a NEW `[s <name>]`, and the `list store` becomes a comment. hvcc mode delivers that send at the next
@@ -3240,9 +3242,10 @@ pub(super) fn observable_values(
                 }
                 // The pd modes: a send to a declared table is observed through the table (the simulation applies
                 // a list, a `const`, and refuses any other method into a table something reads).
-                if pd_tables.as_ref().is_some_and(|t| {
-                    is_send_obj(d) && bus_name(d).is_ok_and(|nm| t.contains(&nm))
-                }) {
+                if pd_tables
+                    .as_ref()
+                    .is_some_and(|t| is_send_obj(d) && bus_name(d).is_ok_and(|nm| t.contains(&nm)))
+                {
                     print = true;
                 }
                 // Cycle 56: a message into a timed `sig~` ends there (its value cell, an

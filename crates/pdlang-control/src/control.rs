@@ -130,8 +130,8 @@ pub(in crate::control) use msg::{
     TRIGGER_S_REFUSAL, VALUE_DEL_REFUSAL,
 };
 pub(crate) use msg::{
-    bus_name, is_seq_msg, phasor_phase_bits, print_label, split_msg,
-    LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL, SEQ_REFUSAL, SYMBOLATOM_REFUSAL,
+    bus_name, is_seq_msg, phasor_phase_bits, print_label, split_msg, LS_SEND_NAME_REFUSAL,
+    LS_SEND_RECV_REFUSAL, SEQ_REFUSAL, SYMBOLATOM_REFUSAL,
 };
 pub use msg::{c_float_literal, HV_TABREAD_REFUSAL};
 mod sim;

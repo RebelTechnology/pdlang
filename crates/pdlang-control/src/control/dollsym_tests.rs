@@ -10,8 +10,7 @@ const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
 fn pt(body: &str, mode: CompatMode) -> Patch {
-    let mut p =
-        crate::pdtree::parse_patch_file("t.pd", &format!("{}{}", H, body)).expect("parses");
+    let mut p = crate::pdtree::parse_patch_file("t.pd", &format!("{}{}", H, body)).expect("parses");
     p.compat = mode;
     p
 }
@@ -19,6 +18,14 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
 /// The plan of `body` (desugared as the driver does) in `mode`.
 fn plan(body: &str, mode: CompatMode) -> Result<ControlPlan, String> {
     ControlPlan::build(&desugar_gui(&pt(body, mode))).map(|p| p.expect("engaged"))
+}
+
+/// The refusal of `body` in `mode`.
+fn refusal(body: &str, mode: CompatMode) -> String {
+    match plan(body, mode) {
+        Ok(_) => panic!("lowers"),
+        Err(e) => e,
+    }
 }
 
 /// The root print calls of the static plan of `body`, as `<label>: <atoms>`.
@@ -59,8 +66,14 @@ fn into_print(args: &str, msg: &str) -> String {
 fn realise_is_pds() {
     let f = MAtom::F;
     let s = |x: &str| MAtom::Sym(x.to_string());
-    assert_eq!(pd_realize_dollsym("$1-tbl", &[f(1003.0)]), Ok("1003-tbl".into()));
-    assert_eq!(pd_realize_dollsym("pre$2", &[s("a"), s("b")]), Ok("preb".into()));
+    assert_eq!(
+        pd_realize_dollsym("$1-tbl", &[f(1003.0)]),
+        Ok("1003-tbl".into())
+    );
+    assert_eq!(
+        pd_realize_dollsym("pre$2", &[s("a"), s("b")]),
+        Ok("preb".into())
+    );
     // A float is `%g` of the t_float: 0.5, 1e+06, 1.67772e+07 (16777217 rounds to 16777216 in binary32).
     assert_eq!(
         pd_realize_dollsym("$1-$2-$3", &[f(0.5), f(1e6), f(16777217.0)]),
@@ -102,7 +115,10 @@ fn destination_patterns_match_names() {
 #[test]
 fn argument_is_realised() {
     for m in PD_MODES {
-        assert_eq!(prints(&into_print("7", "foo \\$1-x"), m), vec!["p: 'foo' '7-x'"]);
+        assert_eq!(
+            prints(&into_print("7", "foo \\$1-x"), m),
+            vec!["p: 'foo' '7-x'"]
+        );
     }
 }
 
@@ -120,7 +136,7 @@ fn two_dollars_and_float_text() {
 /// hvcc mode (C3) keeps the message-atom refusal.
 #[test]
 fn hvcc_mode_keeps_its_refusal() {
-    let e = plan(&into_print("7", "foo \\$1-x"), CompatMode::Hvcc).err().expect("refused");
+    let e = refusal(&into_print("7", "foo \\$1-x"), CompatMode::Hvcc);
     assert!(
         e.contains("message atom `\\$1-x` ($0 / non-numeric $) is not supported"),
         "{}",
@@ -132,8 +148,12 @@ fn hvcc_mode_keeps_its_refusal() {
 #[test]
 fn dollar_zero_symbol_keeps_its_refusal() {
     for m in PD_MODES {
-        let e = plan(&into_print("7", "foo \\$0-x"), m).err().expect("refused");
-        assert!(e.contains("message atom `\\$0-x` ($0 / non-numeric $)"), "{}", e);
+        let e = refusal(&into_print("7", "foo \\$0-x"), m);
+        assert!(
+            e.contains("message atom `\\$0-x` ($0 / non-numeric $)"),
+            "{}",
+            e
+        );
     }
 }
 
@@ -141,7 +161,7 @@ fn dollar_zero_symbol_keeps_its_refusal() {
 #[test]
 fn argument_out_of_range_is_refused() {
     for m in PD_MODES {
-        let e = plan(&into_print("7", "foo \\$2-x"), m).err().expect("refused");
+        let e = refusal(&into_print("7", "foo \\$2-x"), m);
         assert!(
             e.contains("message atom `$2-x`: `$2` beyond the incoming 1-atom message"),
             "{}",
@@ -170,7 +190,7 @@ fn destination_is_realised() {
 #[test]
 fn destination_out_of_range_is_refused() {
     for m in PD_MODES {
-        let e = plan(&dest_patch("\\$2-x"), m).err().expect("refused");
+        let e = refusal(&dest_patch("\\$2-x"), m);
         assert!(
             e.contains("`;` message destination `$2-x`: `$2` beyond the incoming 1-atom message"),
             "{}",
@@ -184,8 +204,12 @@ fn destination_out_of_range_is_refused() {
 fn destination_with_no_receiver_is_refused() {
     for m in PD_MODES {
         let body = dest_patch("\\$1-x").replace("#X msg 0 0 7;", "#X msg 0 0 9;");
-        let e = plan(&body, m).err().expect("refused");
-        assert!(e.contains("`;` message destination `$1-x` realised to `9-x`"), "{}", e);
+        let e = refusal(&body, m);
+        assert!(
+            e.contains("`;` message destination `$1-x` realised to `9-x`"),
+            "{}",
+            e
+        );
     }
 }
 
@@ -195,5 +219,8 @@ fn candidates_are_receives_and_tables() {
     let body = "#X obj 0 0 r 7-x;\n#X obj 0 0 r 8-y;\n#N canvas 0 0 450 300 (subpatch) 0;\n\
                 #X array 9-x 4 float 0;\n#X coords 0 1 4 -1 200 140 1 0 0;\n#X restore 0 0 graph;\n";
     let p = pt(body, CompatMode::Libpd);
-    assert_eq!(pd_dollsym_candidates(&p, "$1-x"), vec!["7-x".to_string(), "9-x".to_string()]);
+    assert_eq!(
+        pd_dollsym_candidates(&p, "$1-x"),
+        vec!["7-x".to_string(), "9-x".to_string()]
+    );
 }
