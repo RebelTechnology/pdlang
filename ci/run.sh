@@ -14,7 +14,7 @@
 #                     # leg (harness/plibpd.py vs harness/baselines/plibpd-<mode>.json) and the
 #                     # FascinationMachine vs libpd leg (harness/fmpd.py vs harness/baselines/fmpd-<mode>.json);
 #                     # then the legs
-#                     # tests, extsig, extlib, midivec, paramvec, fm-gate,
+#                     # tests, extsig, extlib, paramvec, fm-gate,
 #                     # plib-gate, forms-gate, vanilla-inv and hvcc-scope, in that order
 #   ci/run.sh sweep-err [sweep.py args]
 #                     # cargo build, then sweep.py on harness/corpus-errors.txt: every row is
@@ -93,7 +93,8 @@
 #                     # test_signal_expr vectors and probes, the -hvcc rows of ctlexpr.mk and sigexpr.mk, and
 #                     # hvcc's test_control.py vectors, ctlvec.mk, pdlang's own hvcc-mode control probes,
 #                     # ctlprobe.mk and ctlabs.mk, and hvcc's test_signal_cyclone vectors and the cyclone signal
-#                     # objects' probes, hvcyclone.mk); FAIL on a validate error, a FAIL or a missing result
+#                     # objects' probes, hvcyclone.mk, and hvcc's test_midi.py / test_midi_out.py vectors and the
+#                     # MIDI probes, hvmidi.mk); FAIL on a validate error, a FAIL or a missing result
 #   ci/run.sh extsig  # GATED, a leg of `full` after tests: the C externals lowered as signal units
 #                     # (Pd's extra/ classes the compiler embeds; `choice` is compiled and linked with them) in the pd modes, compiled and linked with the shim and the external's own C,
 #                     # vs the same C run by the shim-hosted driver on the same input (harness/ext_signal_check.py)
@@ -121,10 +122,6 @@
 #                     # and pdlang, libpd +fprecision=single (with and without +fmath=host)
 #                     # (without PDLANG_OWLPROG_SRC the -fmath=host specs are skipped, said so, and the
 #                     # fprecision=single specs still run)
-#   ci/run.sh midivec [midi_vectors.py args]
-#                     # GATED, a leg of `full`: harness/midi_vectors.py, hvcc's tests/test_midi.py events into
-#                     # hvcc (native + emcc) and pdlang (pdlang_send_message, native + wasm) line-exact vs
-#                     # golden + hvcc, and the MIDI output side; ARM link; negative rows rejected.
 #   ci/run.sh paramvec [param_vectors.py args]
 #                     # GATED, a leg of `full`: harness/param_vectors.py, host parameters (@hv_param / @hv_event /
 #                     # @raw / @owl) vs mainline hvcc + its descriptor, and audio rows vs hvcc.
@@ -498,12 +495,11 @@ full () {
   # of them shows within minutes rather than after it (operator 2026-11-25).
   vanilla_inv_run "$BIN"
   hvcc_scope_run "$BIN"  # mainline hvcc's supported.md rows keep harness/hvcc-scope.tsv
-  midivec_run "$BIN"
   paramvec_run "$BIN"
   fm_gate_run "$BIN"
   plib_gate_run "$BIN"
   forms_gate_run "$BIN"
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; every check of the compliance test suite (tests/: expr~, fexpr~, control expr (expr~ and control expr in hvcc mode vs hvcc's own C too, native and wasm32, a thumbv7em link) and the table signal objects tabread~ / tabread4~ / tabwrite~ / tabosc4~ / tabplay~, value / v, switch~, the array subcommands, run-time tables, constant set / symbol re-targets, route with symbol arguments, tabsend~ / tabreceive~, vsnapshot~, print~, delread~'s delay time and live control in reblocked canvases, the built-in C externals lrshift~ / bob~ / choice and loop~ compiled from a descriptor loaded with --ext-path vs libpd, and hvcc-mode tabread~ / tabread4~, tabwrite~, tabosc4~ and the cyclone signal objects vs hvcc's own C, among its rows) passes; probes of the classes the lowering builds as units, PD_LOWERED_EXTERNALS, (extsig) audible and >= 120 dB vs the shim-hosted external in both pd modes; the C externals library of externals/build.sh builds for native, wasm32 and thumbv7em, its avg~ / lrshift~ / choice patches render bit for bit equal natively and on wasm32 under wasmtime (the choice patch reaches the shim's heap-full exit there too), an avg~ patch links for thumbv7em with the OWL flags and its -emit-header names the library and the setup symbols (extlib); MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv; every row of mainline hvcc's supported.md keeps hvcc's verdict and pdlang's hvcc-mode result in harness/hvcc-scope.tsv)"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; every check of the compliance test suite (tests/: expr~, fexpr~, control expr (expr~ and control expr in hvcc mode vs hvcc's own C too, native and wasm32, a thumbv7em link) and the table signal objects tabread~ / tabread4~ / tabwrite~ / tabosc4~ / tabplay~, value / v, switch~, the array subcommands, run-time tables, constant set / symbol re-targets, route with symbol arguments, tabsend~ / tabreceive~, vsnapshot~, print~, delread~'s delay time and live control in reblocked canvases, the built-in C externals lrshift~ / bob~ / choice and loop~ compiled from a descriptor loaded with --ext-path vs libpd, and hvcc-mode tabread~ / tabread4~, tabwrite~, tabosc4~, the cyclone signal objects and host MIDI input and output vs hvcc's own C, among its rows) passes; probes of the classes the lowering builds as units, PD_LOWERED_EXTERNALS, (extsig) audible and >= 120 dB vs the shim-hosted external in both pd modes; the C externals library of externals/build.sh builds for native, wasm32 and thumbv7em, its avg~ / lrshift~ / choice patches render bit for bit equal natively and on wasm32 under wasmtime (the choice patch reaches the shim's heap-full exit there too), an avg~ patch links for thumbv7em with the OWL flags and its -emit-header names the library and the setup symbols (extlib); host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv; every row of mainline hvcc's supported.md keeps hvcc's verdict and pdlang's hvcc-mode result in harness/hvcc-scope.tsv)"
 }
 
 # bench tier: MEASUREMENT, not a pass/fail gate. harness/bench_pd.py (hvcc speed patches + kernel
@@ -947,45 +943,6 @@ model () {
   versions
   model_legs
   say "model tier: PASS (delay + control models sample-exact vs native and emcc hvcc; timed control model line-exact)"
-}
-
-# midivec: the MIDI host-input and host-output oracle, GATED, a leg of `full`.
-# harness/midi_vectors.py feeds hvcc's tests/test_midi.py event list (harness/midi_test_events.txt) to
-# hvcc (native gcc + emcc, hvN / hvE vs golden) and to pdlang through pdlang_send_message (natG natH
-# wasmG wasmE wasmH) + a thumbv7em link: the 13 test_midi vectors with a valid oracle (test_midiin is
-# oracle-blocked and excluded without --all), plus the probes and negatives of MIDIVEC_LISTS.
-# `--midi-out` rows check the host-OUTPUT side (pdlang_host_send vs hvcc's test_midi_out.cpp
-# sendHook): the 13 non-skipped test_midi_out vectors and their probes. ~55 s.
-MIDIVEC_LISTS=("$HARNESS/testdata/midiin-cycle54/midivec-probes.txt" "$HARNESS/testdata/judge-probes-cycle54/midivec-probes.txt"
-               "$HARNESS/testdata/midiout-cycle55/midivec-probes.txt" "$HARNESS/testdata/judge-probes-cycle55/midivec-probes.txt")
-midivec_run () {
-  local bin="$1" t0 rc f probes=()
-  shift
-  t0=$(date +%s)
-  cd "$ROOT" || fail "no repo root"   # the probe lists hold repo-relative paths
-  for f in "${MIDIVEC_LISTS[@]}"; do
-    [ -f "$f" ] || fail "midivec: probe list $f missing"
-    # shellcheck disable=SC2207
-    probes+=($(cat "$f"))
-  done
-  say "midivec: harness/midi_vectors.py --pdlang (13 hvcc test_midi + 13 test_midi_out vectors + 15 probes + 2 negatives)"
-  python3 "$HARNESS/midi_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$SCRATCH_DIR/pdlang_midivec" "${probes[@]}" "$@"
-  rc=$?
-  echo "midivec wall time: $(( $(date +%s) - t0 )) s"
-  [ $rc -eq 0 ] || fail "midivec: a pdlang MIDI trace differs from the golden / hvcc, or the negative row was not rejected (rc=$rc)"
-  echo "midivec: PASS (every row line-exact native + wasm; ARM links; the negative row rejected)"
-}
-
-midivec () {
-  versions
-  cd "$SRC" || fail "cannot cd to $SRC"
-  say "cargo build"
-  cargo build || fail "cargo build failed"
-  BIN="$CARGO_TARGET_DIR/debug/pdlang"
-  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
-  cd "$ROOT" || fail "no repo root"
-  midivec_run "$BIN" "$@"
-  say "midivec tier: PASS"
 }
 
 # tests: the compliance test suite (tests/, tests/README.md), GATED, a leg of `full` (after
@@ -1490,7 +1447,7 @@ cyclone_ext () {
   echo "cyclone-ext: PASS (the cyclone repo at the pinned tree $got: make check; tests/signal and tests/pd in libpd and pdlang mode with --ext-path; its $n tests/lib patches bit for bit native vs wasm32 with its library and the shim alone; the avg~ patch links for thumbv7em)"
 }
 
-# paramvec: host parameters, GATED, a leg of `full` (after midivec). harness/param_vectors.py:
+# paramvec: host parameters, GATED, a leg of `full` (after hvcc-scope). harness/param_vectors.py:
 # `@hv_param` / `@hv_event` / `@raw` / `@owl` receives driven through pdlang_send_message and sends
 # through pdlang_host_send, vs mainline hvcc (native gcc + emcc) driven by the same host sends
 # (7 columns + ARM link), and the parameter descriptor (pdlang_param_info) vs hvcc's metadata
@@ -1966,7 +1923,6 @@ case "${1:-}" in
   sweep-err) shift; sweep_err "$@" ;;
   model) model ;;
   ctlvec) shift; ctlvec "$@" ;;
-  midivec) shift; midivec "$@" ;;
   tests) tests ;;
   extsig) shift; extsig "$@" ;;
   extlib) shift; extlib "$@" ;;
@@ -1974,5 +1930,5 @@ case "${1:-}" in
   inexact) shift; inexact "$@" ;;
   inexact-gate) shift; inexact_gate "$@" ;;
   paramvec) shift; paramvec "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|vanilla-inv|hvcc-scope|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|tests|extsig|extlib|cyclone-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|vanilla-inv|hvcc-scope|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|tests|extsig|extlib|cyclone-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
 esac

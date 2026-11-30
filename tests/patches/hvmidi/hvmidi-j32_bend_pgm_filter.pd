@@ -1,0 +1,10 @@
+#N canvas 0 0 600 400 12;
+#X obj 20 20 bendin;
+#X obj 20 100 print b0;
+#X obj 220 20 bendin 2;
+#X obj 220 100 print b2;
+#X obj 420 20 pgmin 1;
+#X obj 420 100 print g;
+#X connect 0 0 1 0;
+#X connect 2 0 3 0;
+#X connect 4 0 5 0;

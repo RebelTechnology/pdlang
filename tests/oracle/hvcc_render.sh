@@ -13,6 +13,12 @@
 # makes its audio stdout, its trace stderr and its events stdin; this script redirects them to the same files.
 pd=$1 out=$2 trace=$3 sr=$4 frames=$5 work=$6 events=$7
 here=$(cd "$(dirname "$0")" && pwd)
+# HOST_SENDS non-empty (the patch's patches/<family>/<patch>.host-sends marker, rules.mk): the renderer also traces
+# hvcc's send hook (hvcc_render.c --sends).
+sends=
+if [ -n "$HOST_SENDS" ]; then
+  sends=--sends
+fi
 : "${PDLANG_HVCC_PY:?hvcc_render.sh: set PDLANG_HVCC_PY (the hvcc venv's python; the CI image sets it)}"
 fail () { rm -f "$out" "$trace"; echo "hvcc_render.sh: $pd: $1" >&2; exit 1; }
 case ${HVCC_TARGET:-native} in
@@ -45,10 +51,11 @@ done
 if [ "${HVCC_TARGET:-native}" = native ]; then
   # shellcheck disable=SC2086
   $link -o "$work/render" $objs -lm || fail "cannot link"
-  "$work/render" "$out" "$trace" "$sr" "$frames" ${events:+"$events"} || fail "the render failed (rc=$?)"
+  "$work/render" ${sends:+"$sends"} "$out" "$trace" "$sr" "$frames" ${events:+"$events"} || fail "the render failed (rc=$?)"
 else
   # shellcheck disable=SC2086
   $link -o "$work/render.wasm" $objs || fail "cannot link"
-  "${WASMTIME:-/opt/wasmtime/wasmtime}" run "$work/render.wasm" "$out" "$trace" "$sr" "$frames" ${events:+"$events"} \
+  "${WASMTIME:-/opt/wasmtime/wasmtime}" run "$work/render.wasm" ${sends:+"$sends"} "$out" "$trace" "$sr" "$frames" \
+    ${events:+"$events"} \
     < "${events:-/dev/null}" > "$out" 2> "$trace" || { rc=$?; tail -n 5 "$trace" >&2; fail "the render failed (rc=$rc)"; }
 fi
