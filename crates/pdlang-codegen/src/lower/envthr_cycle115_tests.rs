@@ -45,7 +45,7 @@ const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::Co
 const PARTS: [&[usize]; 4] = [&[64], &[512], &[32], &[37]];
 
 /// The prints of `pd` in `mode` at 48 kHz over `total` samples, `pdlang_process` called with `parts` (cycled).
-fn run(
+pub(super) fn run(
     pd: &str,
     mode: pdparse::CompatMode,
     total: usize,

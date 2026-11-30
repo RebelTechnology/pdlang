@@ -505,8 +505,7 @@ pub(super) fn emit_block_loop<'ctx>(
         .filter(|q| q.pd.is_some() && blk_b.is_some() && !cut)
         .map(|q| &q.pd_tick_parts);
     let sc_split = pd_parts.is_some()
-        && g
-            .pd_sigctl_order
+        && g.pd_sigctl_order
             .iter()
             .all(|s| matches!(s, SigCtl::Thr(_) | SigCtl::Env(_)));
     // Each split snapshot~'s last input in the run (an entry alloca, a register after mem2reg), by snapshot~.
@@ -2081,7 +2080,9 @@ pub(super) fn emit_block_loop<'ctx>(
                                     Vec<inkwell::values::BasicMetadataValueEnum<'ctx>>,
                                 ) = match sc {
                                     SigCtl::Thr(_) => (pp.thr[k][1], vec![q.base.into(), x.into()]),
-                                    _ => (pp.env[k][0], vec![q.base.into(), x.into(), place.into()]),
+                                    _ => {
+                                        (pp.env[k][0], vec![q.base.into(), x.into(), place.into()])
+                                    }
                                 };
                                 builder.build_call(pf, &args, "").unwrap();
                                 continue;
@@ -3942,3 +3943,6 @@ mod tabwrun_tests;
 
 #[cfg(test)]
 mod queuephase_tests;
+
+#[cfg(test)]
+mod sctick_tests;
