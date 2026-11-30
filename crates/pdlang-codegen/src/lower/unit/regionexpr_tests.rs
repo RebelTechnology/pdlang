@@ -1,7 +1,8 @@
 //! `abs~` and a message-fed `expr~` in a reblocked canvas (a region, `lower/unit/region.rs`), libpd / pdlang mode:
 //! `abs~` runs over the window as at the root; a float into an `expr~`'s `$v` inlet, or into a `$f` inlet read only
 //! as a vector operator's operand, is that inlet's Pd scalar (a `sig~` in front of it, `sigexpr/inlets.rs`), whose
-//! value cell the region's run reads. The gated rows against libpd are `tests/cases/morf.mk`'s `pmorf*`.
+//! value cell the region's run reads; an `adc~` of a patch whose tick a block unit cuts is read in the first segment.
+//! The gated rows against libpd are `tests/cases/morf.mk`'s `pmorf*`.
 use super::super::super::*;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
@@ -137,6 +138,46 @@ fn a_f_inlet_read_as_a_scalar_keeps_its_refusal() {
                 let e = lower(&t, mode).expect_err("refused");
                 assert!(e.contains(want), "{:?} {} {}: {}", mode, obj, block, e);
             }
+        }
+    }
+}
+
+#[test]
+fn an_adc_feeds_a_region_and_a_later_segment_of_the_cut_tick() {
+    // `adc~ -> pd r (block~ 256: inlet~ -> abs~ -> outlet~) -> dac~` left, `adc~ -> dac~` right: the region (a block
+    // unit) cuts the tick, its input read in the first segment, the right channel's in the last (from the tap). One
+    // call of 512 frames, so the read follows the tick's place in the host buffer.
+    let t = "#N canvas 0 0 450 300 12;\n#X obj 10 10 adc~;\n#N canvas 0 0 450 300 r 0;\n#X obj 10 10 inlet~;\n\
+             #X obj 10 40 abs~;\n#X obj 10 70 outlet~;\n#X obj 100 10 block~ 256;\n#X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n#X restore 10 50 pd r;\n#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n#X connect 0 0 2 1;\n";
+    let n = 512;
+    let input: Vec<f32> = (0..2 * n).map(|k| -((k % n) as f32) / 1024.0).collect();
+    for mode in MODES {
+        Target::initialize_native(&InitializationConfig::default()).expect("native target");
+        let ctx = Context::create();
+        let m =
+            build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(t, mode), None).expect("builds");
+        m.verify().expect("verifies");
+        let ee = m
+            .create_jit_execution_engine(OptimizationLevel::None)
+            .expect("jit");
+        type SizeFn = unsafe extern "C" fn() -> i32;
+        type InitFn = unsafe extern "C" fn(*mut u8, f64);
+        let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+        let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+        let proc_ = crate::lower::abi::test_proc::PlanarProcIn::get(&ee).unwrap();
+        let sz = unsafe { size.call() } as usize;
+        let mut buf = vec![0u128; sz / 16 + 1];
+        let cp = buf.as_mut_ptr() as *mut u8;
+        unsafe { init.call(cp, 48000.0) };
+        let mut out = vec![0f32; 2 * n];
+        unsafe { proc_.call(cp, input.as_ptr(), 2, out.as_mut_ptr(), n as i32) };
+        let (l, r) = out.split_at(n);
+        for f in 0..n {
+            assert_eq!(r[f], input[f], "{:?} right frame {}", mode, f);
+            let want = if f < 192 { 0.0 } else { input[f - 192].abs() };
+            assert_eq!(l[f], want, "{:?} left frame {}", mode, f);
         }
     }
 }

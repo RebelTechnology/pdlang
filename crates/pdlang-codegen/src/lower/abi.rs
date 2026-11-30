@@ -734,12 +734,18 @@ pub(super) fn emit_block_loop<'ctx>(
     let mut tabpd_ph0: Vec<IntValue> = Vec::new();
     // Every reached `adc~` outlet reads `in[c][i]` at the START of the sample, before any output
     // store (hvcc's signal functions load their inputs first, quotes adc-cycle61 [C2]), so an
-    // in-place host (in[c] == out[k]) is safe.
+    // in-place host (in[c] == out[k]) is safe. A cut tick passes `inp` to its first segment only (`unit::emit_tick_loop`),
+    // which reads the tick's sample at `block_base + i`; a later segment reads the value from the first's tap.
     if !inp.is_empty() {
+        let idx = if cut {
+            builder.build_int_add(block_base, i_w, "adc.i").unwrap()
+        } else {
+            i_w
+        };
         for (key, c) in g.srp.adc_used.borrow().iter() {
             let p = unsafe {
                 builder
-                    .build_in_bounds_gep(f32t, inp[*c], &[i_w], "adc.p")
+                    .build_in_bounds_gep(f32t, inp[*c], &[idx], "adc.p")
                     .unwrap()
             };
             let v = builder
@@ -3452,6 +3458,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             var_ptrs: &p_vars,
             dl: &p_dl,
             ctl: p_ctl.as_ref(),
+            inp: &inp,
         };
         super::unit::emit_tick_loop(&env, g, plan, out, n);
     } else {

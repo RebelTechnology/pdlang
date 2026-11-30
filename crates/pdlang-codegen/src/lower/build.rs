@@ -4343,9 +4343,8 @@ fn bgm_units<'ctx>(
     {
         unsupported.push("`print~`");
     }
-    if srp.num_inputs > 0 {
-        unsupported.push("`adc~`");
-    }
+    // An `adc~` outlet is a leaf the first segment reads at its sample start (`unit::emit_tick_loop` passes it the
+    // input channels) and taps for the later segments.
     // A pd-mode `vd~` is judged on the plan below; hvcc's has no cut tick.
     if (0..del_rt.vds.len()).any(|k| !matches!(del_rt.pd_vd.get(k), Some(Some(_)))) {
         unsupported.push("`vd~`");
