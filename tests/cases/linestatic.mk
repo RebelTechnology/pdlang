@@ -52,3 +52,30 @@ pls_j_del-libpd pls_j_del-pdlang: golden/libpd/pls_j_del.out
 pls_k_mtofjump-libpd pls_k_mtofjump-pdlang: golden/libpd/pls_k_mtofjump.out
 	exact $@ $^
 	trace $@ $^
+
+# Ramps past 64 grain ticks (the schedule holds 4096 dispatches): 65 ticks and 100 ticks ending inside the render,
+# 1000 ticks (the render, about 1 s from the loadbang, holds the first 50), 300 ticks at a 1 ms grain (several per
+# 64-sample tick) ending inside the render, two long ramps at once, and a long ramp beside a `del`.
+pls_l_65-libpd pls_l_65-pdlang: golden/libpd/pls_l_65.out
+	exact $@ $^
+	trace $@ $^
+
+pls_m_100-libpd pls_m_100-pdlang: golden/libpd/pls_m_100.out
+	exact $@ $^
+	trace $@ $^
+
+pls_n_1000-libpd pls_n_1000-pdlang: golden/libpd/pls_n_1000.out
+	exact $@ $^
+	trace $@ $^
+
+pls_o_300-libpd pls_o_300-pdlang: golden/libpd/pls_o_300.out
+	exact $@ $^
+	trace $@ $^
+
+pls_p_tworamps-libpd pls_p_tworamps-pdlang: golden/libpd/pls_p_tworamps.out
+	exact $@ $^
+	trace $@ $^
+
+pls_q_longdel-libpd pls_q_longdel-pdlang: golden/libpd/pls_q_longdel.out
+	exact $@ $^
+	trace $@ $^
