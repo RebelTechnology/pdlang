@@ -1725,6 +1725,43 @@ saved value (init flag set) through `[select 0 1 2 3]` -> `[1024(` ... `[8192(` 
   `until` -> `tabwrite` Hann fill (the queue adds "a `resize` message sent to table `tmbrhann`"). Both run at load only;
   folding them (a `;` resize fed by `[$0] -> [pack f f]`, a table written by a load-time `until` loop) is the next step.
 
+*BT5b24 (timbrestamp1 renders: a load-time `;` resize is the table's size).* Lifted in libpd and pdlang mode; hvcc mode is
+unchanged (`fold_resizes` returns an hvcc-mode patch as it is). timbrestamp1's abstraction sends `[$0] -> [pack f f] ->
+[; $1-hannts1 resize $2(` at load, then fills the table with a Hann window by an `until` -> `tabwrite` loop; three
+`tabreceive~` read it in the FFT canvas.
+- **Pd's rule.** A message box evaluates its `;` parts with the message it got as `$1 ... $N` (`binbuf_eval`,
+  `src/m_binbuf.c` ~640-700 at f009fd8d): a dollar-symbol destination is realised by `binbuf_realizedollsym` (~530), a
+  whole `$N` destination must be a symbol argument, and each part is sent to the realised name. `resize N` to an array
+  is `garray_resize_long` (`src/g_array.c:1327`: N truncated, at least 1, the first points kept). Sent only at load, it
+  has run before the first DSP tick, so the table has that size throughout.
+- **The rule** (`unit/loadfix.rs` `fold_resizes`, BT5b5's load-only set): a table's senders are its `s NAME` boxes and
+  every message box with a `;` part that may name it (a literal name, a dollar symbol one of whose realisations can be
+  it, `pd_dollsym_matches`, or a whole `$N`). When each is fed by load-only boxes alone, the static loadbang schedule
+  gives the messages each message box gets at load (`load_messages`, the box a sink); each message, a bang or a list
+  of floats, is the box's arguments, its parts' destinations are realised (`pd_realize_dollsym`) and the parts to the
+  table give its messages. When every sender's messages are `resize N` and agree, the table takes the size as BT5b5's
+  `s` form does, the `s` boxes go and the parts are cut from their boxes; a box left with no part and an empty outlet
+  part goes, and the load-only boxes that fed only it go after it (`[$0]`, `pack`). The load-only set takes `pack`
+  (`pack_float` / `pack_list`, `src/x_connective.c` ~805-826: a message in the left inlet sends the list, the others
+  store) and a box whose class is a number (`[$0]` as the loader writes it, `[1001]`: a `[float]` of that value).
+- **Stays refused** (unit test `a_semicolon_resize_that_is_no_load_time_size_keeps_its_refusal`): a `;` resize a host
+  receive can fire after load, a `;` part with another garray method beside a load-time resize, two load-time resizes
+  that disagree (which comes last is not known to the fold), a box whose part goes to the table for one load message and
+  elsewhere for another, or a message box that may name the table and gets no message at load. The fold does not order
+  the resize against the table's other load-time readers and writers: it is the table's size from the start, as Pd's
+  is once the resize has run (timbrestamp1 resizes before its fill).
+- **Measured.** Unit tests `unit/loadfix_tests.rs` (`a_load_time_semicolon_resize_is_the_tables_size`: the literal, the
+  `[$0] -> pack` dollar and timbrestamp1's fill-and-read shapes build the IR of the copy with the size written in;
+  `a_semicolon_resize_beside_a_part_to_a_receive_keeps_that_part`; both fail on the base). Suite rows
+  `tests/cases/tsresize.mk` (hand-written, each refused by the base in both pd modes with the second-writer text): the
+  literal and dollar resizes with an `array size` print, the dollar resize to 256 before an `until` -> `tabwrite` ramp
+  read by a `tabreceive~` at `block~ 256`, and a box whose second part goes to a `receive`; each exact and line-exact
+  in both pd modes.
+- **timbrestamp1** (`harness/blockers.py --queue`, both pd modes): compiles, `queue: OK`. Rendered against libpd
+  (`harness/plibpd.py`, `adc~` fed on both sides): 148.00 dB in libpd mode, 122.12 dB in pdlang mode (`fft-float`),
+  its trace line-exact (the numbers of the literal-name variant without the `;` part, which kept the table at 4096
+  points: a `tabreceive~` reads one block either way).
+
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
 `tests/cases/blockunit.mk` rows rerun at host blocks of 37, 32 and 480 frames; a host message mid-tick in both pd modes. Codegen step.
