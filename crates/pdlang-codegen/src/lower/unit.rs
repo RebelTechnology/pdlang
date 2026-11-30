@@ -203,6 +203,9 @@ pub(in crate::lower) struct SegPlan {
     pub(in crate::lower) calls: Vec<usize>,
     /// The `vd~` boxes this segment evaluates: `(node, index of its Signal::VdRead)`, in node order.
     pub(in crate::lower) vds: Vec<(usize, usize)>,
+    /// The `tabwrite~` boxes Pd runs before every reader of their table whose input this segment evaluates and whose
+    /// stores it commits at its loop's last sample ([`build_plan`]), by node.
+    pub(in crate::lower) tabws: Vec<usize>,
 }
 
 /// The cut of one patch: its units and its segments (one more than the deepest unit level, plus the sink segment).
@@ -287,8 +290,9 @@ pub(in crate::lower) fn unit_reads(sig: &Signal, out: &mut Vec<usize>) {
 
 /// The cut of a patch whose resolved trees reach the units `nodes` (inputs `inputs`, one tree per signal inlet),
 /// with `sinks` the roots of the last segment and `early` the `(writer node, input)` of each `tabwrite~` Pd runs before
-/// all its table's readers: those inputs are the roots of segment 0, where the writer's stores run, so the readers of
-/// the last segment see the whole tick's writes (`nodes` may then be empty: a cut tick of two segments and no unit).
+/// all its table's readers: each input is a root of the segment after the deepest unit it reads (segment 0 when it
+/// reads none), where the writer's stores run and commit at the loop's last sample, so the readers of the last segment
+/// see the whole tick's writes ([`segment`]; `nodes` may then be empty: a cut tick of two segments and no unit).
 /// `lines` are the inputs of the delay lines the tick writes in segment 0 ([`plan_lines`]), roots of segment 0 too.
 /// `unsupported` names what the patch holds that a cut tick does not carry yet: the first is the refusal's cause.
 pub(in crate::lower) fn build_plan(
@@ -442,12 +446,7 @@ pub(in crate::lower) fn build_plan(
         }
     }
     let outer_inputs: Vec<&[Signal]> = outer.iter().map(|&i| inputs[i].as_slice()).collect();
-    let early_sinks: Vec<&Signal> = early
-        .iter()
-        .map(|(_, s)| *s)
-        .chain(lines.iter().copied())
-        .collect();
-    let (mut segs, n_taps) = segment(patch, &mut units, &outer_inputs, sinks, &early_sinks)?;
+    let (mut segs, n_taps) = segment(patch, &mut units, &outer_inputs, sinks, early, lines)?;
     // Units of one level run in Pd's DSP order (d_ugen.c's chain), where the patch's order is modelled: a segment that
     // holds a C external, whose sink units no tree orders. (The order of independent emitted units is unobservable and
     // stays the resolver's, which keeps every patch without an external as it was.)
@@ -580,10 +579,10 @@ pub(in crate::lower) fn plan_lines(
 /// the cut has not written yet: refused by name. A vd~ Pd sorts before its writer at block 64 reads 65 samples back at
 /// least: built. A vd~ the last segment evaluates runs beside its writer as on a patch without a unit.
 ///
-/// The refusal names how the vd~'s signal reaches the earlier segment: a unit's input, or (segment 0) the input of a
-/// `tabwrite~` of `writers` (`(writer node, input)`, the writers Pd runs before all their table's readers), which a cut
-/// tick records in segment 0 so that the readers in a unit see the tick's writes; then why its line is written in the
-/// last segment (docs/DESIGN-block-unit.md "`vd~` in a cut tick").
+/// The refusal names how the vd~'s signal reaches the earlier segment: a unit's input, or the input of a `tabwrite~` of
+/// `writers` (`(writer node, input)`, the writers Pd runs before all their table's readers), which a cut tick records
+/// in the segment [`SegPlan::tabws`] names so that the later readers see the tick's writes; then why its line is
+/// written in the last segment (docs/DESIGN-block-unit.md "`vd~` in a cut tick").
 pub(in crate::lower) fn early_vds(
     patch: &Patch,
     plan: &UnitPlan,
@@ -652,14 +651,14 @@ pub(in crate::lower) fn early_vds(
                     nseg
                 ),
             };
-            // Reached through no unit input of this segment: segment 0's early table writer whose input holds it.
+            // Reached through no unit input of this segment: an early table writer of this segment whose input holds it.
             let via_unit = seg
                 .feeds
                 .iter()
                 .any(|(_, f)| f.find(node_key(node)).is_some());
-            let writer = writers
-                .iter()
-                .find(|(_, i)| s == 0 && !via_unit && i.find(node_key(node)).is_some());
+            let writer = writers.iter().find(|(w, i)| {
+                seg.tabws.contains(w) && !via_unit && i.find(node_key(node)).is_some()
+            });
             if let Some((w, _)) = writer {
                 let wname = patch.node(*w).map_or("tabwrite~", |b| b.name.as_str());
                 // A cut tick with no unit (an early writer alone) has its readers in the last segment.
@@ -668,11 +667,16 @@ pub(in crate::lower) fn early_vds(
                 } else {
                     (format!(" in {}", unit), "the unit")
                 };
+                let at = if s == 0 {
+                    "its first segment".to_string()
+                } else {
+                    format!("segment {} of {}", s + 1, nseg)
+                };
                 return Err(format!(
                     "`{}` (node {}) reads its delay line in the same tick: {}, and its signal reaches the `{}` (node {}) \
-                     that Pd runs before its table's readers{}, so a cut tick records that writer in its first \
-                     segment, before {}: {}; that read is not modelled",
-                    text, node, why, wname, w, readers, after, last
+                     that Pd runs before its table's readers{}, so a cut tick records that writer in {}, before {}: \
+                     {}; that read is not modelled",
+                    text, node, why, wname, w, readers, at, after, last
                 ));
             }
             return Err(format!(
@@ -686,14 +690,22 @@ pub(in crate::lower) fn early_vds(
 }
 
 /// The cut of the units `units` (each with its inputs, `inputs[i]` the signals feeding unit `i`) and the sink trees
-/// `sinks` into segments: sets every unit's level and returns the segments (one more than the deepest level, plus the
-/// sink segment) and the number of taps.
+/// `sinks` into segments: sets every unit's level and returns the segments and the number of taps.
+///
+/// `writers` are the `(node, input)` of the `tabwrite~` boxes Pd runs before every reader of their table. Pd runs a
+/// unit a writer's input reads before the writer, and the writer before the readers, so the writer's input is a root
+/// of the segment after the deepest unit it reads (`1 + level`, segment 0 when it reads none): that segment's loop
+/// records it and commits the tick's stores at its last sample, before the units of its level run and before every
+/// later segment. There are one more segments than the deepest unit level, plus the sink segment, and at least one
+/// past every writer's, so the readers of the last segment run after every writer's commit. `lines` are the inputs of
+/// the delay lines written in segment 0, roots there.
 fn segment(
     patch: &Patch,
     units: &mut [UnitInst],
     inputs: &[&[Signal]],
     sinks: &[&Signal],
-    early: &[&Signal],
+    writers: &[(usize, &Signal)],
+    lines: &[&Signal],
 ) -> Result<(Vec<SegPlan>, usize), String> {
     let label = |node: usize| {
         patch
@@ -740,7 +752,21 @@ fn segment(
             ));
         }
     }
-    let nseg = units.iter().map(|u| u.level).max().unwrap_or(0) + 2;
+    // The segment each writer records in: after the deepest unit its input reads.
+    let writer_seg: Vec<usize> = writers
+        .iter()
+        .map(|(_, s)| {
+            let mut v = Vec::new();
+            unit_reads(s, &mut v);
+            v.iter()
+                .filter_map(|r| index_of.get(r))
+                .map(|j| units[*j].level + 1)
+                .max()
+                .unwrap_or(0)
+        })
+        .collect();
+    let nseg = (units.iter().map(|u| u.level).max().unwrap_or(0) + 2)
+        .max(writer_seg.iter().max().map_or(0, |s| s + 2));
     let mut w = Walk {
         segs: (0..nseg).map(|_| SegPlan::default()).collect(),
         evaluated: HashMap::new(),
@@ -766,10 +792,16 @@ fn segment(
                     w.visit(sig, s);
                 }
             }
-            // The inputs of the writers Pd runs before their readers: evaluated and stored in segment 0 (`nseg` is at
-            // least 2, so segment 0 is never the last).
+            // The inputs of the writers Pd runs before their readers, in their own segment (never the last), then the
+            // delay lines of segment 0.
+            for (k, (node, sig)) in writers.iter().enumerate() {
+                if writer_seg[k] == s {
+                    w.segs[s].tabws.push(*node);
+                    w.visit(sig, s);
+                }
+            }
             if s == 0 {
-                for sig in early {
+                for sig in lines {
                     w.visit(sig, 0);
                 }
             }
@@ -820,7 +852,7 @@ fn inner_plan(
         n_out += class.n_out;
     }
     let ins: Vec<&[Signal]> = members.iter().map(|m| m.2).collect();
-    let (segs, n_taps) = segment(patch, &mut units, &ins, sinks, &[])?;
+    let (segs, n_taps) = segment(patch, &mut units, &ins, sinks, &[], &[])?;
     let scratch_words = units
         .iter()
         .map(|u| {
@@ -954,12 +986,17 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
         .unwrap();
     let no_sig: Option<Signal> = None;
     let nseg = plan.segs.len();
-    // The writers Pd runs before all their table's readers store in segment 0, which commits the tick's writes at its
-    // last sample; every other writer is a sink of the last segment.
+    // The writers Pd runs before all their table's readers store in their own segment (`SegPlan::tabws`), which commits
+    // the tick's writes at its last sample; every other writer is a sink of the last segment.
     let (early_ws, late_ws): (Vec<TabW>, Vec<TabW>) =
         g.tab_ws.iter().cloned().partition(|t| t.early);
     for (s, sp) in plan.segs.iter().enumerate() {
         let last = s + 1 == nseg;
+        let seg_ws: Vec<TabW> = early_ws
+            .iter()
+            .filter(|t| sp.tabws.contains(&t.node))
+            .cloned()
+            .collect();
         let gs = SampleGraph {
             seg: match (s, last) {
                 (0, _) => SegRole::First,
@@ -977,13 +1014,7 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
             qsnap_order: if last { g.qsnap_order } else { &[] },
             pd_sigctl_order: if last { g.pd_sigctl_order } else { &[] },
             blk_inputs: if last { g.blk_inputs } else { &[] },
-            tab_ws: if last {
-                &late_ws
-            } else if s == 0 {
-                &early_ws
-            } else {
-                &[]
-            },
+            tab_ws: if last { &late_ws } else { &seg_ws },
             unit_feeds: &sp.feeds,
             tap_stores: &sp.tap_stores,
             tap_seeds: &sp.tap_seeds,

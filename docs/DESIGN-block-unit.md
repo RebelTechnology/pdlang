@@ -1273,9 +1273,11 @@ libpd and pdlang mode; hvcc mode unchanged. I05L's and I06L's Hann `tabwrite~` (
   the units of level 0, `tabw_sample` commits the tick's stores at that loop's last sample, and the units of level 0 (a
   region among them) run after the loop, so a region's copy, every later segment and the last segment's readers see the
   whole tick's writes. Refused by name: readers on both sides of the writer (`tabw_writer`'s order text), a reader of
-  another class (`tabosc4~`, `tabplay~`), an early writer whose recorded signal reads a block unit (`bgm_units`: "reads the
-  block unit"), a reader of its table that feeds a block unit ("feeds a block unit", both evaluated in segment 0 before the
-  stores), a writer whose input reads its own table's reader (as before), a table shorter than the region's block.
+  another class (`tabosc4~`, `tabplay~`), a reader of its table that feeds a block unit the cut tick runs at or before
+  the writer's segment ("feeds a block unit", evaluated in that loop or an earlier one, before the stores), a reader
+  inside a region of a level below the writer's segment ("is in the region of `block~`", BT5b21), a writer whose input
+  reads its own table's reader (as before), a table shorter than the region's block. An early writer whose recorded
+  signal reads a block unit (once refused, "reads the block unit") records in the segment after that unit (BT5b21).
 - **Probes** (`tests/cases/vanobj.mk`, prefix `p323`): 12 rows, inf dB and line-exact in
   both pd modes, all refused by the base: I05L's Hann chain at the root and in a sub-patch at `block~ 1024 4`, `512 1`,
   `256 2`, `2048 4`; a `metro` writer (sub-patch and root), a host bang, the window applied twice (I05L's two receivers),
@@ -1625,6 +1627,40 @@ libpd and pdlang mode; hvcc mode unchanged (hvcc's `table` has no receiver).
     says `queue: OK`, with the `bang~` -> `t` coupling in `abs_monoblur4096`. Rendered by `harness/plibpd.py` (pdref
     cannot: hvcc's generation fails on the patch) it is 117.95 dB vs libpd in libpd mode and 117.96 dB in pdlang mode
     (worst channel; 121.02 dB on the other), its trace line-exact.
+
+*BT5b21 (euclidean_patterns1 renders: the early writer that records a block unit's output).* Lifted in libpd and pdlang
+mode; hvcc mode unchanged (it refuses a `tabwrite~` in a signal sub-patch before this rule). euclidean_patterns1's
+`[tabwrite~ $0bufferfx1r]` in `[pd bufferfx1s]` is an early writer (BT5b12: Pd runs it before every reader of its table)
+whose recorded signal is the output of the `block~ 4096 4` region of `[pd pvoclooprandom]/[pd pddocpvoc]`.
+- **Pd's order.** Pd's DSP sort runs a unit (a transform, a region) before every box its output reaches, so the writer
+  runs after the units its input reads and before its readers: the readers see the tick's writes, which hold the
+  units' output of the same tick.
+- **The rule** (`unit::segment`). An early writer's input is a root of segment `1 + L`, `L` the deepest level among the
+  units it reads (segment 0 when it reads none, as before): that loop evaluates the input, after every unit of level
+  `L` ran, and `tabw_sample` commits the tick's stores at its last sample (`SegPlan::tabws`; a middle segment steps
+  the writer per sample on its own counter and command cell, as the last segment steps a late writer). The cut has at
+  least one segment past every writer's, so a tick whose writer reads a unit of the deepest level gains a segment with
+  no unit call between it and the last: the readers of the last segment, and the units of a level above `L` with the
+  regions among them, run after the commit and see the whole tick. A writer that reads no unit keeps segment 0 and the
+  IR of every patch built before is unchanged.
+- **Refused by name** (`bgm_units`): a reader of the writer's table that feeds a unit of level `L + 1` or below
+  ("its reader (node N) feeds a block unit": evaluated in the writer's loop or an earlier one, before the commit); a
+  reader inside a region of a level below `L + 1` ("is in the region of `block~` (node N), which a cut tick runs before
+  the writer's stores"); a `vd~` of segment `L + 1` reached through the writer's input names that segment
+  (`unit::early_vds`).
+- **Unit tests** (`lower/eval/tabreceive_cycle239_tests.rs`, all refused by the base): the identity unit into the writer
+  (the reader sees the tick's `2 j / 64` from tick 0, bit-exact), euclidean_patterns1's seam at `block~` 256 2 and
+  1024 4 (the reader, reading point `j` at sample `j`, equals the region's output bit for bit), and the two refusals.
+- **Probes** (`tests/cases/ewunit.mk`, `tests/patches/ewunit/`, prefix `pew`): 8 patches, 16 rows, both pd modes,
+  traced, all refused by the base: the seam at `block~` 1024 4 and 512 2, the region one canvas deeper, two writer /
+  reader tables, a `tabread~` reader, a host-bang writer, a `loadbang` writer at `block~ 256 1`, and two levels of root
+  units (`rfft~ -> rifft~`) before the writer. libpd mode 191.38-335.07 dB, pdlang mode 136.90-139.09 dB (the
+  transforms' binary32 neighbours; `fft-float`), traces line-exact.
+- **euclidean_patterns1 now.** Its census (the unedited copy, both pd modes, capped at 8 GB) stops at "compiles"; the
+  queue route says `queue: OK`. Rendered by `harness/plibpd.py`: 88.45 dB vs libpd in libpd mode (92.10 dB on the other
+  channel) and 25.77 dB in pdlang mode (29.41 dB), its trace line-exact. Both modes first differ at the same sample,
+  tick 1 (ch0, frame 95, 1.9e-9 of 0.018), long before the `block~ 4096 4` region's first output (its latency is
+  4032 samples); what differs there is not known yet.
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
