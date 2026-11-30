@@ -119,6 +119,9 @@ pub(super) struct Sim<'a> {
     pub(super) line_static: bool,
     /// Each modelled `line`'s state, from the first message into it.
     pub(super) pd_lines: HashMap<usize, super::pdctlline::PdLineSt>,
+    /// The Pd time of each dispatch of `disp` (Pd units, `pd_time_u` over its parents), filled in as
+    /// `Sim::pd_now` reads them: a long ramp's tick chain is as deep as it has ticks.
+    pub(super) disp_now: Vec<f64>,
 }
 
 pub(super) const MAX_DEPTH: usize = 256;
@@ -187,6 +190,14 @@ pub(super) const PD_UNTIL_LIST_REFUSAL: &str =
 /// Upper bound on scheduled `del` dispatches (the init-time order selection is
 /// unrolled, O(D^2)).
 pub(crate) const MAX_DISPATCHES: usize = 64;
+/// Upper bound on the scheduled dispatches (grain ticks and `del` bangs together) of a plan with a modelled control
+/// `line` (`pdctlline.rs`). Such a plan is built only in the pd modes, whose order is sorted at compile time (libpd
+/// mode's Pd-time table, pdlang mode's sample-clock table past [`MAX_DISPATCHES`], `lower/rt.rs` `build_ctl_rt`),
+/// so its order code is O(1) and its tables O(D) (docs/DESIGN-control-runtime.md, "Long control `line` ramps").
+/// Each dispatch is still one case of the run-time dispatch switch (`lower/abi.rs` `emit_static_dispatch`), which
+/// LLVM's `-O0` back end compiles in worse than quadratic time (4000 dispatches: 9.4 s); the bound keeps a `-O0`
+/// build near 10 s. 4096 ticks are 82 s at Pd's default 20 ms grain.
+pub(super) const MAX_LINE_DISPATCHES: usize = 4096;
 
 /// The atoms of a message Pd's `list` objects take by their list method: a bang is the empty list, a leading `list`
 /// selector is dropped, and every other atom is a float. `None` for anything holding a symbol (Pd's `_anything`).
@@ -2076,7 +2087,12 @@ impl<'a> Sim<'a> {
                         self.disp.push((d, false));
                         let id = self.disp.len() - 1;
                         self.dels.get_mut(&node).expect("del state").pending = Some(id);
-                        if self.disp.len() > MAX_DISPATCHES * 4 {
+                        let cap = if self.pd_lines.is_empty() {
+                            MAX_DISPATCHES
+                        } else {
+                            MAX_LINE_DISPATCHES
+                        };
+                        if self.disp.len() > cap * 4 {
                             return Err(cerr(n, "too many scheduled del bangs"));
                         }
                         Ok(())
