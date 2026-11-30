@@ -430,16 +430,21 @@ refused; it is measured for twenty-one, which are lifted:
   whole message: no row measures either). A lifted object reached from a scheduled `del` bang gives `VALUE_DEL_REFUSAL` in the
   static build, and the patch is refused with its old text.
 - **Control `line` (the pd modes).** The same lifted build also models, in libpd and pdlang mode, a control `line` with Pd's
-  creation arguments (`line_new`: two floats at most) that only the loadbang instant feeds, whatever it reaches (`Sim::pd_line_send`,
+  creation arguments (`line_new`: two floats at most) that the loadbang instant and `del` bangs feed, whatever it reaches (`Sim::pd_line_send`,
   `pdctlline.rs`, over the run-time queue's own `pd_line_value` / `pd_line_done` / `pd_line_go`; src/x_time.c 241-335): `line_float`
   (a jump outputs the float; a ramp outputs the value at the instant and arms `min(grain, ramp time)`, a grain `<= 0` becoming 20),
   `line_ft1`, the grain inlet, `line_stop`, `line_set` and Pd's `obj_list` (a list's second atom into the ramp time, its third into
   the grain). Each grain tick is a scheduled dispatch of the schedule (its `del_node` the line, its parent the instant that armed it),
   and its ops are what the tick's value does to the signal graph, so a ramp into a `*~` / `sig~` / `osc~` inlet is Pd's per-grain
-  steps, in Pd time units at compile time; the last tick's re-arm is the queue's rounded-up f32 ms. A plan with a modelled line fires
-  its dispatches in Pd's order (time, the parent's rank, the insertion rank: `pd_order`'s key) rather than in creation order, and a
-  tick folds the control binops / unops it reaches. What the del dispatches do not fold stays refused at a tick (a lifted class gives
-  `VALUE_DEL_REFUSAL`, a `print` its del text) and so does a message into the line from a scheduled instant (`LINE_DEL_REFUSAL`), one
+  steps, in Pd time units at compile time; the last tick's re-arm is the queue's rounded-up f32 ms. A plan that may model a line (the
+  patch has one) fires its dispatches in Pd's order (time, the parent's rank, the insertion rank: `pd_order`'s key) rather than in
+  creation order, and a tick folds the control binops / unops it reaches. The rule for a `del` bang into a line: it is modelled as a
+  message at the loadbang instant is, at the bang's Pd time. Pd's order fires every tick before the bang first (a tick of the same
+  time first only when its clock was set before the del's: `clock_set` inserts after every clock of the same time), so the line's
+  pending tick is the one Pd's `clock_delay` (a ramp) or `clock_unset` (a jump, `stop`, `set`) cancels; a delayed start, a retarget
+  mid-ramp, a second ramp after the first ends, `stop`, `set` and a jump all follow. What the del dispatches do not fold stays
+  refused at a tick (a lifted class gives `VALUE_DEL_REFUSAL`, a `print` its del text) and so does a message into a line from a
+  line's grain tick (a line's output fed into a line: `LINE_DEL_REFUSAL`), a `,` message box from a del bang (`SEQ_REFUSAL`), one
   Pd has no method for (a bang, another symbol, `set` without a float: `LINE_MSG_REFUSAL`); each such patch reports its old text
   ("value computation is not modelled ..."). A ramp whose ticks, with the plan's other dispatches, pass the schedule's 4096
   (`LINE_TICKS_REFUSAL`, next item) is refused with that text, which the public build reports in place of the old one.
