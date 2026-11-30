@@ -215,3 +215,5 @@ pewh_root2-pdlang	snr	pdlang mode runs fft~ / ifft~ / rfft~ / rifft~ in binary32
 pqtick_d-libpd	snr	libpd's expr~ vector loop calls glibc libmvec _ZGVbN4v_tanf, pdlang the scalar tanf, and libpd's -ffast-math vector /~ (over_perf8) is rcpps and one Newton step, pdlang a division: ulps on most samples	tests/cases/qtick.mk
 pqtick_d-pdlang	snr	libpd's expr~ vector loop calls glibc libmvec _ZGVbN4v_tanf, pdlang the scalar tanf, and libpd's -ffast-math vector /~ (over_perf8) is rcpps and one Newton step, pdlang a division: ulps on most samples	tests/cases/qtick.mk
 pmorf_e_fftsel-pdlang	snr	pdlang mode runs fft~ / ifft~ / rfft~ / rifft~ in binary32	docs/DESIGN-compat.md (fft-float)
+ptimbre_d_nbxfft-libpd	snr	a reblocked transform's results that cancel to near zero round to other binary32 neighbours than Pd's	tests/cases/timbre.mk
+ptimbre_d_nbxfft-pdlang	snr	pdlang mode runs fft~ / ifft~ / rfft~ / rifft~ in binary32	docs/DESIGN-compat.md (fft-float)

@@ -505,7 +505,8 @@ fn fanout_is_connect_file_order() {
     // loadbang outlet fans out in file order 3,1,2; the receiver of a msg
     // box is its own fan-out — but each msg box forwards to its targets, so
     // msg 3's and msg 2's prints interleave as hvcc emits them. Verified
-    // line-exact against hvcc in ctlvec-pdlang (f1_fanout_msgs).
+    // line-exact against hvcc by the compliance suite's row
+    // ctlprobe-f1_fanout_msgs-hvcc (tests/cases/ctlprobe.mk).
     assert_eq!(
         labels,
         vec![
