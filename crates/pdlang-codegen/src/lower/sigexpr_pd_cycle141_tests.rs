@@ -186,7 +186,8 @@ fn pd_mode_refusals_name_their_cause() {
             e
         );
         let p = from_text(
-            "#N canvas 0 0 900 700 10;\n#X msg 20 20 4;\n#X obj 20 100 expr~ $v1 * 2;\n#X obj 20 200 dac~;\n\
+            // A float into an inlet is its scalar (`sigexpr/inlets.rs`); a message that is not one keeps the refusal.
+            "#N canvas 0 0 900 700 10;\n#X msg 20 20 set 4;\n#X obj 20 100 expr~ $v1 * 2;\n#X obj 20 200 dac~;\n\
              #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
             mode,
         );

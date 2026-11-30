@@ -934,6 +934,8 @@ pub(in crate::lower) struct TickEnv<'a, 'ctx> {
     pub(in crate::lower) var_ptrs: &'a [PointerValue<'ctx>],
     pub(in crate::lower) dl: &'a DelayRt<'ctx>,
     pub(in crate::lower) ctl: Option<&'a CtlRt<'ctx>>,
+    /// The ctx ABI's input channel pointers (`in[c]`; empty without an `adc~`), read by the first segment only.
+    pub(in crate::lower) inp: &'a [PointerValue<'ctx>],
 }
 
 /// The ctx ABI's `pdlang_process` body of a patch with units: per 64-sample tick, segment 0, the units of level 0,
@@ -1037,7 +1039,9 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
             out,
             base,
             n64,
-            &[],
+            // The `adc~` outlets are leaves the first segment seeds at its sample start ([`is_seeded_leaf`]); a later
+            // segment reads them from its taps.
+            if s == 0 { env.inp } else { &[] },
         );
         for &u in &sp.calls {
             let inst = &plan.units[u];

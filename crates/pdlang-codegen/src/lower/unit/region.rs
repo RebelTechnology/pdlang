@@ -51,12 +51,14 @@ use pdlang_front::pdparse::{self, Arg, NodeKind};
 /// ([`Body::lines`]). `send~` / `receive~` (and `s~` / `r~`) pair inside the region only ([`region_receive`]: a
 /// receiver reads its sender's window of the same run or of the previous one); [`check`] refuses a pair across the
 /// region's edge. `cos~` is Pd's per-sample table lookup with no state and no use of the rate or the block length
-/// (`src/d_osc.c` 159-170, `src/d_osc.h` 22-47), so it runs in a canvas of any overlap.
+/// (`src/d_osc.c` 159-170, `src/d_osc.h` 22-47), so it runs in a canvas of any overlap; `abs~` is a per-sample
+/// `fabs` with neither (`abs_tilde_perform`, `src/d_math.c` 802-836).
 pub(in crate::lower) fn region_signal_ok(name: &str) -> bool {
     SWITCH_SIGNAL_OK.contains(&name)
         || matches!(
             name,
             "cos~"
+                | "abs~"
                 | "sqrt~"
                 | "q8_sqrt~"
                 | "rsqrt~"
@@ -647,7 +649,7 @@ fn scalar_cell_inlet(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
 /// Can outlet `o` of the control box `s` send something other than a float (a bang, a symbol, a list or a selector,
 /// which a scalar inlet does not take: Pd posts "no method")? A message box other than one number or `$1`, a bang
 /// source, a `symbol` / `list` box, a `trigger` outlet other than `f` / `a`.
-fn sends_non_float(s: &pdparse::Node, o: usize) -> bool {
+pub(in crate::lower) fn sends_non_float(s: &pdparse::Node, o: usize) -> bool {
     if s.name == "msg" {
         return !matches!(s.body.as_slice(), [t] if t.parse::<f64>().is_ok() || t == "\\$1" || t == "$1");
     }
@@ -875,9 +877,14 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
         // when the canvas's signal objects run): only a message into a signal object is checked, and kept when a value
         // cell the region's run reads carries it ([`scalar_cell_inlet`]), when it is a `line~`'s (the queue writes
         // its cells at the tick start, its run consumes them) or a constant `set NAME` into a `tabread4~` (its
-        // table-select cell).
+        // table-select cell). A float into a `sig~` that a rewrite inserted in front of a scalar inlet (the pd-mode
+        // `expr~` inlets', `sigexpr/inlets.rs`; listed in `tabosc_scalar_sigs`) is its value cell, as for the `sig~`
+        // the binop rewrite inserts after this check; a user's own `sig~` keeps its refusal.
         let carried = match d.name.as_str() {
             "line~" => true,
+            "sig~" if p.tabosc_scalar_sigs.contains(&d.index) => {
+                e.dst_inlet == 0 && !sends_non_float(s, e.src_outlet)
+            }
             "tabread4~" if e.dst_inlet == 0 => pdlang_control::control::pd_sigset_box(p, s),
             _ => scalar_cell_inlet(p, d, e.dst_inlet) && !sends_non_float(s, e.src_outlet),
         };
@@ -1774,3 +1781,7 @@ mod regionline_tests;
 #[cfg(test)]
 #[path = "regionsr_tests.rs"]
 mod regionsr_tests;
+
+#[cfg(test)]
+#[path = "regionexpr_tests.rs"]
+mod regionexpr_tests;

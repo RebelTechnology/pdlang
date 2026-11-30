@@ -300,6 +300,10 @@ pub(super) fn front_end_passes(
     // libpd / pdlang mode: a `set` into a sub-canvas's `block~` and a float into a region's signal binop that only load
     // time sends are written in as their arguments, before any check reads them (`unit/loadfix.rs`).
     let ek = super::unit::loadfix::fold(&ek);
+    // libpd / pdlang mode: an `expr~` inlet that takes messages only is its Pd scalar, a `sig~` in front of it (a `$f`
+    // read only as a vector operator's operand as a `$v`), before the region and `expr~` checks read the box
+    // (`sigexpr/inlets.rs`).
+    let ek = sigexpr::pd_sig_expr_inlets(&ek);
     // Cycle 155 (w1-switch, D5): libpd / pdlang mode check every `switch~` and make it a hidden `sig~` (lower::switch).
     // libpd / pdlang mode: the control boxes nothing can fire (and what only they keep alive) are taken out first
     // (`unit/dead.rs`).
@@ -4339,9 +4343,8 @@ fn bgm_units<'ctx>(
     {
         unsupported.push("`print~`");
     }
-    if srp.num_inputs > 0 {
-        unsupported.push("`adc~`");
-    }
+    // An `adc~` outlet is a leaf the first segment reads at its sample start (`unit::emit_tick_loop` passes it the
+    // input channels) and taps for the later segments.
     // A pd-mode `vd~` is judged on the plan below; hvcc's has no cut tick.
     if (0..del_rt.vds.len()).any(|k| !matches!(del_rt.pd_vd.get(k), Some(Some(_)))) {
         unsupported.push("`vd~`");
