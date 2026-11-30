@@ -1,0 +1,6 @@
+#N canvas 0 0 200 200 10;
+#X obj 0 0 inlet;
+#X obj 0 40 \$2;
+#X obj 0 80 outlet;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;

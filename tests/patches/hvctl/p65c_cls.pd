@@ -1,0 +1,5 @@
+#N canvas 0 0 200 200 10;
+#X obj 0 0 inlet;
+#X obj 0 40 \$1 \$2;
+#X connect 0 0 1 0;
+#X coords 0 -1 1 1 85 60 1 100 100;
