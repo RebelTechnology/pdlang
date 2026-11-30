@@ -593,10 +593,9 @@ region, `p280m` the region as an abstraction (the pd modes flatten an abstractio
 per pd mode): the root canvas, a size that is not a multiple of 64 and not a power of two below 64 (100, 96, 63; the power of two is BT5b4d's), an overlap other than 1, 2, 4
 (3, 8), a hop below 64 (`128 4`), resampling, an offset, a `set` or any message into the `block~`, two `block~` / `switch~` in
 one canvas, a reblocked canvas inside another (stage C is not built), a float or message into an object of the canvas, a canvas
-without an `outlet~`, any signal class outside the set (naming it), an `osc~` / `phasor~` in a canvas with an overlap above 1
-(Pd runs the canvas at overlap times the parent's sample rate, `src/d_ugen.c:1143`, so the oscillator's step per sample is
-`1 / overlap` of the parent's; probed at `-24` dB for `block~ 128 2` and `12` dB for `512 4` before the refusal, the scaling is
-not built), a reblocking `switch~` (BT4b). Limits kept: Pd takes a region's phase from the global tick count `u_phase` when the DSP chain is compiled
+without an `outlet~`, any signal class outside the set (naming it), a reblocking `switch~` (BT4b). An `osc~` / `phasor~` in a
+canvas with an overlap above 1 was refused here (Pd runs the canvas at overlap times the parent's sample rate,
+`src/d_ugen.c:1143`); BT5b26 builds it at the canvas's rate. Limits kept: Pd takes a region's phase from the global tick count `u_phase` when the DSP chain is compiled
 (`src/d_ugen.c:1154`, `:409`; `u_phase` counts every DSP tick since the process started and is never reset), so a host that
 turned DSP on after ticks had run, or recompiles the chain mid-run, starts the runs at another phase; pdlang's tick counter
 starts at 0 in `pdlang_init`, which is Pd's phase for a patch loaded and started on a fresh libpd (the harness). A region's
@@ -640,7 +639,8 @@ mode under `fft-float`). A canvas without a transform keeps BT4's single loop, b
 - **Refused by name** (unit tests per pd mode in `unit/region_tests.rs`): a transform in a canvas whose `N` is not a power of two
   (`block~ 192`, `384`: Pd's own error and zero output), below 64 (`block~ 32`: a canvas below one tick refuses a class that reads the block length, BT5b4d), `tabread4~`, `tabsend~`,
   `expr~` and the other classes outside the set, a float or message into a transform in the canvas (the existing rule
-  and text), and, as before, a reblocking `switch~`, a reblocked canvas inside another, an `osc~` / `phasor~` at overlap above 1.
+  and text), and, as before, a reblocking `switch~`, a reblocked canvas inside another. (An `osc~` / `phasor~` at overlap above
+  1, refused here then, is built since BT5b26.)
 
 *Built (BT5b1: `sqrt~`, `clip~`, `framp~` and a read-only `tabreceive~` in a region).* The region's class set (`region_signal_ok`,
 `unit/region.rs`) is `switch~`'s plus `sqrt~`, `clip~` and `tabreceive~`; `switch.rs` keeps its own list, so a `switch~` canvas
@@ -734,7 +734,8 @@ both creation orders. What each reader sees:
   the plain reader would hold the first 64 points of the last window for `N / 64` ticks, and the order across canvases is the
   whole patch's sort, which the region's own loop does not carry; a receiver sorted before its sender in a region that also holds
   a transform (`region::ring_refusal`: the cut loop's segments are not given the ring). Left for BT5b3, as before: `tabwrite~`,
-  `tabread4~`, a control object in a region, a control reader of a table `tabsend~` writes, `osc~` / `phasor~` at overlap above 1.
+  `tabread4~`, a control object in a region, a control reader of a table `tabsend~` writes, `osc~` / `phasor~` at overlap above 1
+  (built by BT5b26).
 - **Reported, not changed:** a `floatatom` or a control `tabread tt` with no incoming message inside a region COMPILES (probed in
   both pd modes: no diagnostic; neither is a signal object, and the region's message check fires only when a connection reaches
   a box). A message into any box of the canvas keeps the refusal "a float or message into `X` ... inside the reblocked canvas".
@@ -1419,7 +1420,8 @@ window's saved data and a rebuild chain (`bng -> samplerate~ -> / 1024 -> osc~ -
   effect in Pd, so taking it out is exact.
 - **What is built.** The never-fires drop (`desugar_gui`, the control layer's `desugar/neverfire.rs`) runs after the
   reblocking check, and `unit/dead.rs`'s `prune` (before the check) deletes the dead `bng` and writer first, so the check
-  saw `samplerate~ -> / 1024 -> osc~` as members and refused the `osc~` (overlap above 1, or a float into it at overlap 1).
+  saw `samplerate~ -> / 1024 -> osc~` as members and refused the `osc~` (a float into it; at overlap above 1, before
+  BT5b26, the `osc~` itself).
   Now `prune`, for a reblocking canvas whose check still refuses, asks the drop for its boxes on its own input
   (`dead::never_fire_drops`: the connected objects `desugar_gui` turns into comments, its warnings not printed twice) and
   takes those inside the canvas out with their connections: a box the drop removes is not a member of its region. A
@@ -1434,8 +1436,8 @@ window's saved data and a rebuild chain (`bng -> samplerate~ -> / 1024 -> osc~ -
   133.7 dB (`snr 120`: the transforms run in binary32, `fft-float`). Unit tests: `unit/monoblur_tests.rs`. `plibpd-gate`
   and the block-unit rows PASS (0 rows moved); release irdiffs vs the base: hvcc `differing=0`, libpd and pdlang `--sel
   'block~'` `differing-outside-new=0`, `lifted=0` (no irdiff row holds these shapes).
-- **Stays refused.** A live `osc~` / `phasor~` at an overlap above 1 and a live float into one at overlap 1 (a chain a
-  receive can feed is not dropped); the blur's frame loop itself (BT5b18 builds its `tabreceive~`, BT5b19 its `tabread`
+- **Stays refused.** A live float into an `osc~` / `phasor~` in the canvas, at any overlap (a chain a receive can feed is
+  not dropped; the `osc~` / `phasor~` itself at an overlap above 1 is built since BT5b26); the blur's frame loop itself (BT5b18 builds its `tabreceive~`, BT5b19 its `tabread`
   of the `tabsend~` table). The monoblur-like rows with that loop are not in `overlap.mk`.
 
 *BT5b18 (a `tabreceive~` over a table a control `tabwrite` / `array set` writes, at the root and in a region).* Lifted in
@@ -1791,6 +1793,38 @@ size or an `array size` before the resize saw the new size where Pd's saw the ol
   the base, its trace not Pd's). irdiff in libpd and pdlang mode over every row: those three patches are the only
   differing rows; hvcc mode identical. timbrestamp1 keeps 148.00 dB (libpd mode) and 122.12 dB (pdlang mode), its
   trace line-exact.
+
+*BT5b26 (`osc~` and `phasor~` at the canvas's rate in a reblocked canvas with an overlap above 1).* Lifted in libpd and
+pdlang mode; hvcc mode unchanged (it never reads `block~`).
+- **Pd's rule** (source at f009fd8d). A canvas with an overlap `O` runs at `srate = parent_srate * realoverlap`
+  (`src/d_ugen.c` 1143; the overlap is a power of two, `block_set` 193-197), its signals' `s_sr`. `phasor_dsp` takes
+  `x_conv = 1./s_sr` and `osc_dsp` `x_conv = COSTABLESIZE/s_sr` (`src/d_osc.c` 116, 254), so the step per sample is `1 / O`
+  of the root's at the same frequency. `osc~` rounds its phase at the end of each perform (`src/d_osc.h` 121-125): once a
+  block of the canvas, `N` samples. `samplerate~` is not a rate user here: `canvas_getsr` scales the rate by a canvas's
+  resampling only, not its overlap (`src/d_ugen.c` 222-240), so it reports the patch's rate in such a canvas.
+- **What is built.** `region::check` no longer refuses the two classes; `region::rate_factor` is the overlap of the region
+  holding a node (1 elsewhere). A constant pd-mode `osc~` / `phasor~` takes its init-time step from `sr * O`
+  (`build.rs` `bgm_osc_steps`, value `osc_canvas_sr`), and pdlang mode's 1-word rule (K6, `pd_osc_1word_exact`) is checked
+  at `max_sr * O`. A signal-frequency one (through the canvas's `inlet~`) multiplies its per-sample scale by `1 / O` in the
+  region's run (`region::emit`, `reg.oscN_conv`): Pd's `(float)(1 / (sr * O))` is exactly the root's scale times `1 / O`
+  (a power of two), and the ctx keeps one scale per mode, so the region scales it where it reads it. An exact pd `osc~` of
+  the canvas starts each run with its block count at `64 - N` (`reg.osc.cnt`), so the kernel's rounding after its 64th
+  counted sample falls after the run's `N`th, as Pd's; without that a signal-frequency `osc~` whose step has bits below
+  2^-32 cycles was 1 ulp off (`pov_oscsig_256_4`, `1024_4` before the count).
+- **Measured.** `tests/cases/overlap.mk` (`make -C tests validate check ROWS='pov_*'`, both pd modes, exact vs libpd): a
+  constant `osc~` at `block~ 256 2` (50 Hz), `256 4` (440), `512 2` (1000), `512 4` (100), `1024 2` (1000), `1024 4` (30),
+  a constant `phasor~` at `256 4`, `512 2`, `1024 4`, a signal-frequency `osc~` at `256 4` (20 to 120 Hz), `512 2`, `1024 4`
+  and `phasor~` at `256 2`, `512 4`, `1024 2`; the base refuses each of them. In pdlang mode `pov_osc_512_2` and
+  `pov_osc_1024_2` (1000 Hz at overlap 2, at or above `2 * max_sr / 512`) run the 1-word kernel, every other `osc~` row the
+  exact one: all exact. `pov_sr_256_4` (`samplerate~` in a `256 4` canvas) is exact and line-exact, as on the base. Unit
+  tests: `unit/region_tests.rs` `an_oscillator_in_an_overlapped_region_steps_at_the_canvas_rate` (the scale, the run's
+  count, none at overlap 1), `unit/monoblur_tests.rs` `a_live_osc_beside_cos_lowers_at_an_overlap_above_1`.
+- **Stays refused.** A float or message into an `osc~` / `phasor~` of a reblocked canvas, at any overlap ("a float or
+  message into `osc~` (node K) inside the reblocked canvas is not built"). Not changed: at overlap 1 the exact `osc~`'s
+  rounding still falls every 64 samples, which is 1 ulp off Pd for a signal frequency whose step has low bits (a
+  `block~ 256` copy of `pov_oscsig_256_4`: 15204 samples differ, max 1.49e-08). A constant step of at least `sr / 2^15`
+  Hz is an f32 of at least 2^28 in 2^-43-cycle units, a multiple of 2^5, so 64 of them carry no bits below 2^-32 and
+  the rounding is a no-op there (derived, not probed below 30 Hz).
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
