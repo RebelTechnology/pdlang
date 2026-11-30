@@ -490,6 +490,26 @@ pub(super) fn emit_block_loop<'ctx>(
             entry_alloca(builder, i32t, "blk.jend")
         }
     });
+    // The pd-mode queue's env~, threshold~ and snapshot~ in a block loop (`QueueRt::pd_tick_parts`): a run never
+    // crosses a tick and knows its place in it (`blk.low`), so each sample calls only a kernel's per-sample part (an
+    // env~ stores its input at the sample's place, a threshold~ looks for a crossing, a snapshot~ keeps the sample)
+    // and the run calls the tick's start and end once: a threshold~'s dead-time check in the header of a run that
+    // starts a tick, after its deliveries (every message that reaches it before the tick's first sample); an env~'s
+    // window sum, a threshold~'s clock and a snapshot~'s value after a run that ends a tick (`sc.end`). The clocks
+    // queued there keep their queue time (Pd's `A`, which only a tick start advances; the block loop delivers only in a
+    // header) and their per-sample call order among themselves, so with a `tabplay~` done clock or a `bang~` in the
+    // order list (both also queue at the tick's last sample) every env~ and threshold~ keeps its per-sample kernel. A
+    // loop with no block loop (a timed plan, a static schedule the block loop does not take; its queue delivers in
+    // each sample) and a cut tick (its samples run in segments) keep the per-sample kernels and their tick tests.
+    let pd_parts = qrt
+        .filter(|q| q.pd.is_some() && blk_b.is_some() && !cut)
+        .map(|q| &q.pd_tick_parts);
+    let sc_split = pd_parts.is_some()
+        && g.pd_sigctl_order
+            .iter()
+            .all(|s| matches!(s, SigCtl::Thr(_) | SigCtl::Env(_)));
+    // Each split snapshot~'s last input in the run (an entry alloca, a register after mem2reg), by snapshot~.
+    let mut snap_last: Vec<(usize, PointerValue<'ctx>)> = Vec::new();
     // Cycle 64 (B70): an env~ message's stamp is the process() call's START + 1 ([Q1]:
     // hv_getCurrentSample = blockStartTimestamp), read once before the frame loop.
     let env_ts: Option<IntValue<'ctx>> = match ctl {
@@ -610,6 +630,33 @@ pub(super) fn emit_block_loop<'ctx>(
                         &format!("tabw{}", i),
                     );
                 }
+            }
+        }
+        // A run that starts a tick: each split threshold~'s tick start, after the deliveries (`pd_parts`).
+        if let (true, Some(q), Some(pp)) = (sc_split, &cl.queue, pd_parts) {
+            let thrs: Vec<usize> = g
+                .pd_sigctl_order
+                .iter()
+                .filter_map(|s| match s {
+                    SigCtl::Thr(k) => Some(*k),
+                    _ => None,
+                })
+                .collect();
+            if !thrs.is_empty() {
+                let at0 = builder
+                    .build_int_compare(IntPredicate::EQ, low, i32t.const_zero(), "thr.at0")
+                    .unwrap();
+                let bs = ctx.append_basic_block(func, "thr.start");
+                let bj = ctx.append_basic_block(func, "thr.join");
+                builder.build_conditional_branch(at0, bs, bj).unwrap();
+                builder.position_at_end(bs);
+                for k in thrs {
+                    builder
+                        .build_call(pp.thr[k][0], &[q.base.into()], "")
+                        .unwrap();
+                }
+                builder.build_unconditional_branch(bj).unwrap();
+                builder.position_at_end(bj);
             }
         }
         blk_low = Some(low);
@@ -1965,6 +2012,19 @@ pub(super) fn emit_block_loop<'ctx>(
                         ),
                         None => f32t.const_float(0.0),
                     };
+                    // A split pd `snapshot~` (`pd_parts`) keeps the sample; the run's end stores the tick's last.
+                    if pd_parts.is_some_and(|pp| pp.snap[k].is_some()) {
+                        let slot = match snap_last.iter().find(|(j, _)| *j == k) {
+                            Some((_, s)) => *s,
+                            None => {
+                                let s = entry_alloca(builder, f32t, &format!("qsnap{}.last", k));
+                                snap_last.push((k, s));
+                                s
+                            }
+                        };
+                        builder.build_store(slot, x).unwrap();
+                        continue;
+                    }
                     // A `print~` kernel takes the host's ctx as a fourth argument (its text goes to the host).
                     let mut args = vec![q.base.into(), x.into(), ts.into()];
                     if f.count_params() == 4 {
@@ -1994,6 +2054,11 @@ pub(super) fn emit_block_loop<'ctx>(
                 let ts = builder
                     .build_int_add(now, i32t.const_int(1, false), "qsc.ts")
                     .unwrap();
+                // Split kernels (`pd_parts`): the sample's place in the tick, the run's place plus its place in the run.
+                let place = blk_low.filter(|_| sc_split).map(|low| {
+                    let d = builder.build_int_sub(i_cur, i_hdr, "qsc.d").unwrap();
+                    builder.build_int_add(low, d, "qsc.place").unwrap()
+                });
                 for &sc in g.pd_sigctl_order {
                     let (f, x) = match sc {
                         SigCtl::Thr(k) | SigCtl::Env(k) => {
@@ -2009,6 +2074,19 @@ pub(super) fn emit_block_loop<'ctx>(
                                 ),
                                 None => f32t.const_float(0.0),
                             };
+                            if let (Some(pp), Some(place)) = (pd_parts, place) {
+                                let (pf, args): (
+                                    _,
+                                    Vec<inkwell::values::BasicMetadataValueEnum<'ctx>>,
+                                ) = match sc {
+                                    SigCtl::Thr(_) => (pp.thr[k][1], vec![q.base.into(), x.into()]),
+                                    _ => {
+                                        (pp.env[k][0], vec![q.base.into(), x.into(), place.into()])
+                                    }
+                                };
+                                builder.build_call(pf, &args, "").unwrap();
+                                continue;
+                            }
                             (f, x)
                         }
                         // Cycle 150 (w1-tabplaydone): the player steps (memoised: once per sample); its kernel
@@ -2426,6 +2504,55 @@ pub(super) fn emit_block_loop<'ctx>(
         }
         builder.build_unconditional_branch(next).unwrap();
         builder.position_at_end(cur);
+    }
+    // The block loop's run end for the split pd env~ / threshold~ / snapshot~ (`pd_parts`): after a run that ends a
+    // tick, each snapshot~ stores the run's last input, then each env~'s window sum and threshold~'s clock in the
+    // per-sample call order (`pd_sigctl_order`), as their per-sample kernels do after the tick's last sample.
+    let sc_ends: Vec<SigCtl> = if sc_split {
+        g.pd_sigctl_order.to_vec()
+    } else {
+        Vec::new()
+    };
+    if let (Some(pp), Some(q), Some(low), Some(jend)) = (pd_parts, qrt, blk_low, blk_jend) {
+        if !snap_last.is_empty() || !sc_ends.is_empty() {
+            let be = ctx.append_basic_block(func, "sc.end");
+            let bt = ctx.append_basic_block(func, "sc.tick");
+            let next = after;
+            after = be;
+            let cur = builder.get_insert_block().expect("a block");
+            builder.position_at_end(be);
+            let len = builder.build_int_sub(jend, i_hdr, "sc.len").unwrap();
+            let pend = builder.build_int_add(low, len, "sc.pend").unwrap();
+            let tend = builder
+                .build_int_compare(
+                    IntPredicate::EQ,
+                    pend,
+                    i32t.const_int(PD_BLOCK, false),
+                    "sc.tend",
+                )
+                .unwrap();
+            builder.build_conditional_branch(tend, bt, next).unwrap();
+            builder.position_at_end(bt);
+            for (k, slot) in &snap_last {
+                let x = builder
+                    .build_load(f32t, *slot, &format!("qsnap{}.x", k))
+                    .unwrap();
+                let f = pp.snap[*k].expect("a split snapshot~ has its end kernel");
+                builder
+                    .build_call(f, &[q.base.into(), x.into()], "")
+                    .unwrap();
+            }
+            for sc in &sc_ends {
+                let f = match sc {
+                    SigCtl::Env(k) => pp.env[*k][1],
+                    SigCtl::Thr(k) => pp.thr[*k][2],
+                    _ => unreachable!("`sc_split` holds only env~ and threshold~"),
+                };
+                builder.build_call(f, &[q.base.into()], "").unwrap();
+            }
+            builder.build_unconditional_branch(next).unwrap();
+            builder.position_at_end(cur);
+        }
     }
     if let Some(js) = jend_slot {
         // B111 prototype: the inner loop runs to the block's end, then back to the header.
@@ -3299,6 +3426,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             env_fns: q.env_fns.clone(),
             snap_fns: q.snap_fns.clone(),
             thr_fns: q.thr_fns.clone(),
+            pd_tick_parts: q.pd_tick_parts.clone(),
             tabpd_fns: q.tabpd_fns.clone(),
             bang_fns: q.bang_fns.clone(),
             ext_clocks: q.ext_clocks.clone(),
@@ -3815,3 +3943,6 @@ mod tabwrun_tests;
 
 #[cfg(test)]
 mod queuephase_tests;
+
+#[cfg(test)]
+mod sctick_tests;
