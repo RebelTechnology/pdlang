@@ -200,35 +200,76 @@ fn a_hop_below_one_tick_is_refused() {
     }
 }
 
+/// The unoptimised ctx module of `text` as IR text.
+fn ir(text: &str, mode: CompatMode) -> String {
+    let ctx = Context::create();
+    let m = build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(text, mode), None)
+        .unwrap_or_else(|e| panic!("{mode:?}: {e}"));
+    m.verify().expect("verifies");
+    m.print_to_string().to_string()
+}
+
 #[test]
-fn a_rate_dependent_object_in_an_overlapped_region_is_refused() {
-    // Pd runs the canvas at overlap times the parent's sample rate: an `osc~` / `phasor~` inside would step at `1 / O`
-    // of the frequency it has here. Overlap 1 and an overlapped canvas without them lower.
+fn an_oscillator_in_an_overlapped_region_steps_at_the_canvas_rate() {
+    // Pd runs the canvas at overlap times the parent's sample rate (`src/d_ugen.c` 1143): a constant `osc~` /
+    // `phasor~` inside takes its init-time step from `sr * O`, a signal-frequency one (through the canvas's `inlet~`)
+    // multiplies its per-sample scale by `1 / O`, and an exact `osc~` rounds its phase after the run's `N`th sample (its
+    // block count starts the run at `64 - N`). At overlap 1 none of them is emitted.
     for mode in MODES {
-        for class in ["osc~ 330", "phasor~ 330"] {
-            for block in ["block~ 256 2", "block~ 512 4"] {
+        for class in ["osc~ 20", "phasor~ 330"] {
+            for (block, o, cnt) in [("block~ 256 2", "2.0", -192), ("block~ 512 4", "4.0", -448)] {
                 let inner = format!(
                     "#X obj 10 10 {};\n#X obj 10 40 *~ 0.5;\n#X obj 10 70 outlet~;\n#X obj 100 10 {};\n\
                      #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
                     class, block
                 );
                 let t = text("", &inner, "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n");
-                let e = refusal(&t, mode);
-                assert_named(&e, "overlap above 1");
-                assert!(e.contains(class.split(' ').next().unwrap()), "{}", e);
+                let s = ir(&t, mode);
+                let scale = format!(
+                    "%osc_canvas_sr = fmul double %sr, {}",
+                    o.replace(".0", ".000000e+00")
+                );
+                assert!(s.contains(&scale), "{mode:?} {class} {block}: {s}");
+                let runcnt = format!("store i32 {cnt}, ptr %reg.osc.cnt");
+                assert_eq!(
+                    s.contains(&runcnt),
+                    class.starts_with("osc~"),
+                    "{mode:?} {class} {block}"
+                );
+                let one = ir(&t.replace(block, "block~ 256"), mode);
                 assert!(
-                    lower(&t.replace(block, "block~ 256"), mode).is_ok(),
-                    "{:?} {}",
-                    mode,
-                    class
+                    !one.contains("osc_canvas_sr") && !one.contains("reg.osc.cnt"),
+                    "{mode:?} {class}"
                 );
             }
         }
-        assert!(
-            lower(&step("block~ 256 2", "0.5"), mode).is_ok(),
-            "{:?}",
-            mode
-        );
+        for class in ["osc~", "phasor~"] {
+            for (block, inv) in [
+                ("block~ 256 2", "5.000000e-01"),
+                ("block~ 512 4", "2.500000e-01"),
+            ] {
+                let inner = format!(
+                    "#X obj 10 10 inlet~;\n#X obj 10 40 {};\n#X obj 10 70 outlet~;\n#X obj 100 10 {};\n\
+                     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+                    class, block
+                );
+                let t = text(
+                    "#X obj 10 10 sig~ 300;\n",
+                    &inner,
+                    "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+                );
+                let s = ir(&t, mode);
+                assert!(
+                    s.lines()
+                        .any(|l| l.contains("%reg.osc0_conv = fmul float") && l.ends_with(inv)),
+                    "{mode:?} {class} {block}: {s}"
+                );
+                assert!(
+                    !ir(&t.replace(block, "block~ 256"), mode).contains("reg.osc0_conv"),
+                    "{mode:?} {class}"
+                );
+            }
+        }
     }
 }
 
@@ -1373,14 +1414,13 @@ fn a_region_with_a_transform_reads_a_written_table_too() {
 fn a_class_still_outside_the_region_set_is_refused_after_the_new_ones() {
     // `tabwrite~` and `vline~` (a writer, a sub-sample ramp) are still outside the set, named as before.
     for mode in MODES {
-        for class in ["tabwrite~ t", "vline~", "osc~ 100"] {
-            let overlap = if class.starts_with("osc~") { " 2" } else { "" };
+        for class in ["tabwrite~ t", "vline~"] {
             let t = text(
                 "#X obj 10 10 sig~ 1;\n",
                 &format!(
-                    "#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n#X obj 100 10 block~ 256{};\n#X obj 10 90 {};\n\
+                    "#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n#X obj 100 10 block~ 256;\n#X obj 10 90 {};\n\
                      #X connect 0 0 1 0;\n",
-                    overlap, class
+                    class
                 ),
                 "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
             );

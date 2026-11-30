@@ -34,8 +34,8 @@ use super::super::memo::*;
 use super::super::queue_init::qwc;
 use super::super::switch::{args_ok, BLOCK_REBLOCK_REFUSAL, SWITCH_SIGNAL_OK, SWITCH_TWO_REFUSAL};
 use super::super::{
-    emit_pd_line_step, entry_alloca, eval_node, Builder, Context, IntPredicate, IntValue, Patch,
-    PointerValue, Signal,
+    emit_pd_line_step, entry_alloca, eval_node, pd_osc_1word_node, pd_osc_word, Builder, Context,
+    IntPredicate, IntValue, OscInstance, Patch, PointerValue, Signal,
 };
 use super::fft::{elem, for_range, load_f, store_f};
 use super::{TickEnv, UnitBody, UnitCall, UnitClass, UnitPlan, TICK};
@@ -715,6 +715,23 @@ pub(in crate::lower) fn region_of_canvas(patch: &Patch, c: usize) -> Option<(usi
         .find_map(|b| shape_of(patch, b).map(|s| (b.index, s)))
 }
 
+impl Shape {
+    /// The canvas's overlap `O`: `N / hop`.
+    pub(in crate::lower) fn overlap(&self) -> usize {
+        self.n / (self.period * TICK as usize)
+    }
+}
+
+/// The rate factor of node `i`: the overlap `O` of the reblocked canvas that holds it (in the canvas or a plain
+/// sub-patch below it), at which multiple of the parent's sample rate Pd runs its signal objects (`srate = parent_srate *
+/// realoverlap`, `src/d_ugen.c` 1143; the overlap is a power of two, `block_set`, `src/d_ugen.c` 193-197); 1 outside every
+/// region.
+pub(in crate::lower) fn rate_factor(patch: &Patch, i: usize) -> usize {
+    tabsig::region_canvas(patch, i)
+        .and_then(|c| region_of_canvas(patch, c))
+        .map_or(1, |(_, s)| s.overlap())
+}
+
 /// The unit class of the region `block~` box `node` makes.
 pub(in crate::lower) fn class_of(patch: &Patch, node: &pdparse::Node) -> Option<UnitClass> {
     shape_of(patch, node).map(|s| UnitClass {
@@ -777,7 +794,7 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
     if c == 0 {
         return Ok(());
     }
-    let (n, period) = params(b)?;
+    let (n, _) = params(b)?;
     sendrecv_refusal(p, b, c, n)?;
     // A transform runs over the canvas's block length: Pd posts "fft: blocksize (N) not a power of 2" and outputs zeros
     // for any other (`src/d_fft.c:110-119`, `:206-214`), which is not built.
@@ -814,24 +831,9 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
             ),
         ));
     }
-    // Pd runs a canvas with an overlap `O` at `O` times the parent's sample rate (`src/d_ugen.c` 1143), so an object whose
-    // step depends on the rate (`osc~`, `phasor~`) would run at `1 / O` of its frequency; that scaling is not built.
-    if n / (period * TICK as usize) > 1 {
-        if let Some(s) = signal
-            .iter()
-            .filter(|s| matches!(s.name.as_str(), "osc~" | "phasor~"))
-            .min_by_key(|s| s.index)
-        {
-            return Err(err(
-                b,
-                &format!(
-                    "`{}` (node {}) inside a `block~` canvas with an overlap above 1 is not built (Pd runs the canvas at overlap \
-                     times the sample rate)",
-                    s.name, s.index
-                ),
-            ));
-        }
-    }
+    // Pd runs a canvas with an overlap `O` at `O` times the parent's sample rate (`src/d_ugen.c` 1143). Of the classes
+    // the region holds only `osc~` and `phasor~` step by the rate (`src/d_osc.c` 116, 254): their steps take the
+    // canvas's rate ([`rate_factor`]: the constant step at init, `build.rs`; a signal frequency's scale in [`emit`]).
     let same_canvas = |n: &pdparse::Node| {
         n.kind == NodeKind::Object
             && n.index != b.index
@@ -1227,6 +1229,15 @@ pub(in crate::lower) struct Body {
     seg_ctl: Vec<Vec<usize>>,
     /// [`Shape::bangs`].
     pub(in crate::lower) bangs: Vec<usize>,
+    /// [`Shape::overlap`].
+    overlap: usize,
+    /// With an overlap above 1: the oscillator slots of the signal-frequency `osc~` / `phasor~` boxes of the graph,
+    /// whose per-sample step scale [`emit`] divides by the overlap (the scale is one value per mode in the ctx).
+    rate_slots: Vec<usize>,
+    /// With an overlap above 1: the oscillator slots of the graph's `osc~` boxes. Pd rounds an `osc~`'s phase at the
+    /// end of each block of the canvas (`src/d_osc.h` 121-125), `N` samples; [`emit`] sets an exact pd slot's block
+    /// count to `64 - N` at each run's start, so the kernel's rounding after its 64th counted sample falls there.
+    osc_slots: Vec<usize>,
 }
 
 /// The [`Signal::Ctl`] leaves of `sig`, into `out`.
@@ -1328,6 +1339,21 @@ impl Body {
                         || s.tap_stores.iter().any(|(g, _)| holds_tabrecv(g))
                 })
             });
+        let (mut rate_slots, mut osc_slots) = (Vec::new(), Vec::new());
+        if sh.overlap() > 1 {
+            let mut all: Vec<&Signal> = trees.iter().collect();
+            all.extend(tab_rings.iter().map(|r| &r.store));
+            all.extend(stores.iter().map(|(_, s)| s));
+            if let Some(p) = &plan {
+                for s in &p.segs {
+                    all.extend(s.feeds.iter().map(|(_, g)| g));
+                    all.extend(s.tap_stores.iter().map(|(g, _)| g));
+                }
+            }
+            for g in all {
+                rate_slots_of(g, &mut rate_slots, &mut osc_slots);
+            }
+        }
         let mut ctl = Vec::new();
         for t in &trees {
             ctl_leaves(t, &mut ctl);
@@ -1390,8 +1416,29 @@ impl Body {
             ctl,
             seg_ctl,
             bangs: sh.bangs.clone(),
+            overlap: sh.overlap(),
+            rate_slots,
+            osc_slots,
         })
     }
+}
+
+/// The oscillator slots in `sig` of the signal-frequency `osc~` / `phasor~` boxes, into `sig_out`, and of the `osc~`
+/// boxes, into `osc_out`.
+fn rate_slots_of(sig: &Signal, sig_out: &mut Vec<usize>, osc_out: &mut Vec<usize>) {
+    sig.visit_once(&mut |s| {
+        if let Signal::OscSig(_, i, _) | Signal::PhasorSig(_, i, _) = s {
+            if !sig_out.contains(i) {
+                sig_out.push(*i);
+            }
+        }
+        if let Signal::Osc(_, i) | Signal::OscSig(_, i, _) = s {
+            if !osc_out.contains(i) {
+                osc_out.push(*i);
+            }
+        }
+        true
+    });
 }
 
 /// Seed the memo with the window sample `s`'s index, the place `tabreceive~` reads its table at.
@@ -1415,6 +1462,36 @@ pub(in crate::lower) fn emit<'ctx>(
     ins: &[PointerValue<'ctx>],
     outs: &[PointerValue<'ctx>],
 ) {
+    // A signal-frequency pd oscillator of a canvas with an overlap `O` steps by `in * conv` with Pd's `conv` at the
+    // canvas's rate: `(float)(1 / (sr * O))`, exactly the patch rate's scale times `1 / O` (a power of two).
+    let scaled: Vec<OscInstance<'ctx>>;
+    let local;
+    let env = if body.rate_slots.is_empty() {
+        env
+    } else {
+        let inv = env.ctx.f32_type().const_float(1.0 / body.overlap as f64);
+        scaled = env
+            .oscs
+            .iter()
+            .enumerate()
+            .map(|(i, o)| OscInstance {
+                f2sc: match o.f2sc {
+                    Some(v) if o.pd && body.rate_slots.contains(&i) => Some(
+                        env.builder
+                            .build_float_mul(v, inv, &format!("reg.osc{}_conv", i))
+                            .unwrap(),
+                    ),
+                    f => f,
+                },
+                ..*o
+            })
+            .collect();
+        local = TickEnv {
+            oscs: &scaled,
+            ..*env
+        };
+        &local
+    };
     let (ctx, builder, func) = (env.ctx, env.builder, env.func);
     let (f32t, i32t, i64t) = (ctx.f32_type(), ctx.i32_type(), ctx.i64_type());
     let n = body.n as u64;
@@ -1463,6 +1540,15 @@ pub(in crate::lower) fn emit<'ctx>(
         builder.build_unconditional_branch(run).unwrap();
     }
     builder.position_at_end(run);
+    // Pd's block-end rounding of an exact pd `osc~` falls after the run's `N`th sample ([`Body::osc_slots`]).
+    for &i in &body.osc_slots {
+        let o = &env.oscs[i];
+        if o.pd && !pd_osc_1word_node(env.module, o.node_index) {
+            let cp = pd_osc_word(builder, i32t, o.phase_ptr, 3, "reg.osc.cnt");
+            let start = i32t.const_int((TICK as i64 - n as i64) as u64, true);
+            builder.build_store(cp, start).unwrap();
+        }
+    }
     // The window starts at the oldest of the last `N` samples: the slot after this tick's.
     let next = builder.build_int_add(off, c64(TICK), "reg.next").unwrap();
     let base = wrap(next, "reg.base");

@@ -35,3 +35,57 @@ pov_blurlite_4096-libpd: golden/libpd/pov_blurlite_4096.out
 
 pov_blurlite_4096-pdlang: golden/libpd/pov_blurlite_4096.out
 	snr $@ $^ 120
+
+# `osc~` / `phasor~` inside a canvas with an overlap: Pd runs them at the canvas's rate, the overlap times the patch's
+# (docs/DESIGN-block-unit.md "BT5b26"). A constant frequency (`pov_osc_*`,
+# `pov_phasor_*`) and a signal one through the canvas's `inlet~` (`pov_oscsig_*`, `pov_phasorsig_*`).
+pov_osc_256_2-libpd pov_osc_256_2-pdlang: golden/libpd/pov_osc_256_2.out
+	exact $@ $^
+
+pov_osc_256_4-libpd pov_osc_256_4-pdlang: golden/libpd/pov_osc_256_4.out
+	exact $@ $^
+
+pov_osc_512_2-libpd pov_osc_512_2-pdlang: golden/libpd/pov_osc_512_2.out
+	exact $@ $^
+
+pov_osc_512_4-libpd pov_osc_512_4-pdlang: golden/libpd/pov_osc_512_4.out
+	exact $@ $^
+
+pov_osc_1024_2-libpd pov_osc_1024_2-pdlang: golden/libpd/pov_osc_1024_2.out
+	exact $@ $^
+
+pov_osc_1024_4-libpd pov_osc_1024_4-pdlang: golden/libpd/pov_osc_1024_4.out
+	exact $@ $^
+
+pov_phasor_256_4-libpd pov_phasor_256_4-pdlang: golden/libpd/pov_phasor_256_4.out
+	exact $@ $^
+
+pov_phasor_512_2-libpd pov_phasor_512_2-pdlang: golden/libpd/pov_phasor_512_2.out
+	exact $@ $^
+
+pov_phasor_1024_4-libpd pov_phasor_1024_4-pdlang: golden/libpd/pov_phasor_1024_4.out
+	exact $@ $^
+
+pov_oscsig_256_4-libpd pov_oscsig_256_4-pdlang: golden/libpd/pov_oscsig_256_4.out
+	exact $@ $^
+
+pov_oscsig_512_2-libpd pov_oscsig_512_2-pdlang: golden/libpd/pov_oscsig_512_2.out
+	exact $@ $^
+
+pov_oscsig_1024_4-libpd pov_oscsig_1024_4-pdlang: golden/libpd/pov_oscsig_1024_4.out
+	exact $@ $^
+
+pov_phasorsig_256_2-libpd pov_phasorsig_256_2-pdlang: golden/libpd/pov_phasorsig_256_2.out
+	exact $@ $^
+
+pov_phasorsig_512_4-libpd pov_phasorsig_512_4-pdlang: golden/libpd/pov_phasorsig_512_4.out
+	exact $@ $^
+
+pov_phasorsig_1024_2-libpd pov_phasorsig_1024_2-pdlang: golden/libpd/pov_phasorsig_1024_2.out
+	exact $@ $^
+
+# `samplerate~` in a canvas with an overlap reports the patch's rate: Pd's `canvas_getsr` scales it by the canvas's
+# resampling only, not by its overlap (`src/d_ugen.c` 222-240).
+pov_sr_256_4-libpd pov_sr_256_4-pdlang: golden/libpd/pov_sr_256_4.out
+	exact $@ $^
+	trace $@ $^
