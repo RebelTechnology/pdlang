@@ -488,6 +488,20 @@ libpd in both pd modes; `lower/delay/tabwrite_order_tests.rs` renders the couple
 inside one reblocked canvas are refused by the canvas rules (`block~ 32` holds a `delread~`, `block~ 1` a `tabwrite~`,
 `block~ 128` a `delwrite~`), not by this order.
 
+**One order for every caller; a fan-in beside a table reader.** `adc~`, `tabread~`, `tabread4~`, `tabosc4~`,
+`tabreceive~` and `tabplay~`'s signal outlet are ordinary ugens of Pd's sort, so `pd_dsp_order` knows them as signal
+sources for every caller (`pd_order_src`; `pd_dsp_order_tab` is the same order under the table callers' name): the
+fan-in sum order (`resolve::pd_fanin_order`), the signal -> control clocks and the unit segments as well as the table
+checks. A caller whose patch the model gives no order keeps its own, and for a fan-in that is the connection order: any
+patch holding one of these classes once summed every fan-in in connection order, where Pd adds a fanned-in inlet's
+sources as its sort schedules them (`ugen_doit`; sources with no signal connection in, newest first). Float addition is
+not associative, so the two sums differ by an ulp now and then. Measured: euclidean_patterns1 (FFT corpus), whose
+`[pd bass_synth]` feeds two `phasor~` and an `osc~` into one `hip~ 10` beside a `tabreceive~` / `tabread4~` phase
+vocoder that amplifies the ulp, went from 88.45 dB to 139.24 dB vs libpd in libpd mode; the `peu_*` rows of
+`tests/cases/eutick.mk` (the fan-in at the root, in a sub-patch, and with the reader as one of the sources) are inf and
+line-exact in both pd modes (112-148 dB before); `lower/delay/fanin_tabsrc_tests.rs` renders a fan-in that cancels
+exactly in Pd's order beside each reader.
+
 **hvcc mode: an assumed order, warned.** hvcc compiles both of the first two shapes (Quad_LFO's lfo-lich.pd and
 EggBeater's grindy-lich.pd hit them), so hvcc mode compiles them in pdlang's best model of hvcc's schedule and emits the
 `unproven-signal-order` warning (docs/CLI.md "Warnings"), which names the boxes and the order assumed; `-Werror=` of it
