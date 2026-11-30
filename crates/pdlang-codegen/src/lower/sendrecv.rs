@@ -15,10 +15,24 @@ impl SendRecvPlan {
             delay: DelayPlan::build(patch)?,
             ..SendRecvPlan::default()
         };
-        // Cycle 132 (w2-pdsigdup, cause C): Pd's DSP chain positions, the order a fan-in's sources add in.
+        // Pd's DSP chain positions, and the order its sort walks the signal connections in (a fan-in's add order).
         if patch.compat.follows_pd() {
-            plan.pd_pos = super::delay::pd_dsp_order(patch)
-                .map(|o| o.into_iter().enumerate().map(|(i, n)| (n, i)).collect());
+            if let Some(w) = super::delay::pd_dsp_walk(patch) {
+                plan.pd_pos = Some(
+                    w.order
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, n)| (n, i))
+                        .collect(),
+                );
+                plan.pd_walk = Some(
+                    w.edges
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, e)| (e, i))
+                        .collect(),
+                );
+            }
         }
         // (node index, is_send, name), file order.
         let mut objs: Vec<(usize, bool, String)> = Vec::new();

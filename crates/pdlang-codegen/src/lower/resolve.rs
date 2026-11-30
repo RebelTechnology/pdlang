@@ -240,11 +240,12 @@ fn fold_fanin(
     Ok(acc)
 }
 
-/// Cycle 132 (w2-pdsigdup, cause C): under `-fcompat=libpd` / `pdlang`, Pd adds each source into a fanned-in inlet
-/// when its DSP sort schedules that source (d_ugen.c `ugen_doit`: the first sets the inlet's signal, each later one
-/// is `dsp_add_plus`ed onto it), so the sum is the left fold in the sources' chain order (`SendRecvPlan::pd_pos`,
-/// from `delay::pd_dsp_order`); one source's outlets are walked in outlet order. `order` is returned unchanged in
-/// hvcc mode, for one edge, and when a source has no chain position (the model gives no order).
+/// Under `-fcompat=libpd` / `pdlang`, Pd adds each connection into a fanned-in inlet when its DSP sort walks that
+/// connection (d_ugen.c `ugen_doit`: the first sets the inlet's signal, each later one is `dsp_add_plus`ed onto it),
+/// so the sum is the left fold in the walk order (`SendRecvPlan::pd_walk`, from `delay::pd_dsp_walk`). A source's
+/// outlet-0 connections are walked, with everything they schedule, before its outlet-1 connection: the walk, not
+/// the sources' chain positions, is the order. `order` is returned unchanged in hvcc mode, for one edge, and when
+/// a source has no chain position (the model gives no order).
 pub(super) fn pd_fanin_order(patch: &Patch, srp: &SendRecvPlan, order: Vec<usize>) -> Vec<usize> {
     if order.len() < 2 {
         return order;
@@ -252,9 +253,20 @@ pub(super) fn pd_fanin_order(patch: &Patch, srp: &SendRecvPlan, order: Vec<usize
     pd_fanin_sorted(patch, srp, &order).unwrap_or(order)
 }
 
-/// `edges` sorted by Pd's chain order, or `None` (hvcc mode, or a source with no chain position).
+/// `edges` sorted by Pd's walk order, or `None` (hvcc mode, or a source with no chain position). An edge the walk
+/// does not list (none is known) keeps the sources' chain order `(chain position, outlet)` for the whole fan-in.
 fn pd_fanin_sorted(patch: &Patch, srp: &SendRecvPlan, edges: &[usize]) -> Option<Vec<usize>> {
     let pos = srp.pd_pos.as_ref()?;
+    if let Some(walk) = srp.pd_walk.as_ref() {
+        if let Some(mut keyed) = edges
+            .iter()
+            .map(|&i| walk.get(&i).map(|&w| (w, i)))
+            .collect::<Option<Vec<(usize, usize)>>>()
+        {
+            keyed.sort_unstable();
+            return Some(keyed.into_iter().map(|k| k.1).collect());
+        }
+    }
     let mut keyed: Vec<((usize, usize), usize)> = Vec::with_capacity(edges.len());
     for &i in edges {
         let e = &patch.edges[i];
