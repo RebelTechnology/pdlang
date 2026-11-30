@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """tap.py: give a .pd patch an audio tap of its top-level `expr~` / `fexpr~` boxes.
 
-The sigexpr rows of the suite (cases/sigexpr.mk: hvcc's tests/pd/signal_expr patches, the p141 probes) have no dac~:
-their only output is snapshot~ -> print, so their audio would be silent on both sides and an audio check would prove
-nothing (C6). This appends one `dac~` to the top-level canvas and connects every outlet of every top-level expr~ /
-fexpr~ box to both of its inlets, so each row's expr~ output is compared vs libpd on every sample, not only where a
+The sigexpr rows of the suite (cases/sigexpr.mk: hvcc's tests/pd/signal_expr patches, the p137 and p141 probes) have
+no dac~: their only output is snapshot~ -> print, so their audio would be silent on both sides and an audio check would
+prove nothing (C6). This appends one `dac~` to the top-level canvas and connects every outlet of every top-level expr~ /
+fexpr~ box to both of its inlets, so each row's expr~ output is compared vs its golden (libpd's, or hvcc's C for a
+-hvcc row) on every sample, not only where a
 snapshot~ samples it. A sink adds nothing to what the patch computes or prints. Subpatches and abstractions are left
 alone. rules.mk applies it at build time to a copy (tap/<patch>.pd), never to a file in patches/.
 

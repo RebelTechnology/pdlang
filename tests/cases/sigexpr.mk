@@ -1,4 +1,5 @@
-# Signal expr~ in libpd and pdlang mode (Pd's x_vexp semantics: docs/DESIGN-parser.md section 3.7). Every patch runs
+# Signal expr~ in libpd and pdlang mode (Pd's x_vexp semantics: docs/DESIGN-parser.md section 3.7), and in hvcc mode
+# vs hvcc's own C (the -hvcc rows at the end; section 3.5). Every patch runs
 # from its own loadbang and prints snapshot~ samples of its expr~ outputs; none has a dac~ of its own, so each is
 # rendered from a tapped copy (rules.mk, tools/tap.py: a dac~ on every outlet of every top-level expr~ / fexpr~), and
 # `exact` / `snr` hold each expr~ output on every sample while `trace` holds the prints.

@@ -102,7 +102,9 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
 - hvcc goldens: a `-hvcc` row is judged against libpd's golden (`golden/libpd/<patch>.out`) when hvcc mode lowers
   the object as Pd's class (the `tabplay~` rows of `cases/tabsig.mk`), and against mainline hvcc's own C when hvcc
   mode matches hvcc (`cases/tabsighv.mk`; the `-hvcc` rows of `cases/ctlexpr.mk`, control `expr`: hvcc's
-  `tests/test_control_expr.py` vectors and pdlang's own hvcc-mode probes): its prerequisite is then `golden/hvcc/<patch>.out` (+ `.trace`), and
+  `tests/test_control_expr.py` vectors and pdlang's own hvcc-mode probes; the `-hvcc` rows of `cases/sigexpr.mk`,
+  `expr~`: hvcc's `tests/test_signal_expr.py` vectors and the `p137` probes, whose hvcc goldens render the tapped copy
+  as their libpd goldens do): its prerequisite is then `golden/hvcc/<patch>.out` (+ `.trace`), and
   `rules.mk` builds its patch with `--host-receive-all`, as every hvcc parity run builds (decision D102); a `-hvcc`
   row against libpd keeps the build it had. The hvcc oracle is `oracle/hvcc_gen.py` (runs hvcc on the patch with the
   hvcc venv's Python, `$PDLANG_HVCC_PY`, which the CI image sets; standard library otherwise), `oracle/hvcc_render.c`

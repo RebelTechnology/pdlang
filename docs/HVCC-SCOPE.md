@@ -111,7 +111,7 @@ refuses are HoldStill, Grost2, 1927v13, Dustbowl13 and SlowCollapse11.
 | test_midi_out.py | 14 | test_midiout (no golden file) | - | midivec | yes | 13 of 14 (13 run) | 13 of 14 (13 run) |
 | test_signal.py | 2 | - | - | sweep (corpus rows verbatim_test-line, verbatim_test-phasor-control; SNR vs hvcc, not vs hvcc's golden .wav) | yes (`sweep_quick`) | 2 of 2 (2 run) | 2 of 2 (2 run) |
 | test_signal_cyclone.py | 14 | test_bit_shift | - | cyclone | yes | 13 of 14 (13 run) | 13 of 14 (13 run) |
-| test_signal_expr.py | 50 | test_var_types, test_complex_expr2 (commented out) | - | sigexpr | yes | 48 of 50 (48 run) | 48 of 50 (48 run) |
+| test_signal_expr.py | 50 | test_var_types, test_complex_expr2 (commented out) | - | tests (the `sigexpr-test-*-hvcc` rows of `tests/cases/sigexpr.mk`, vs hvcc's own C; HV_SIMD_NONE, gcc) | yes | 48 of 50 (48 run) | 48 of 50 (48 run) |
 | test_speed.py | 2 | the whole module (`raise unittest.SkipTest()`) | - | bench (bench_pd.py's speed/ rows, a number, not a pass) | no | - | - |
 | test_speed_avx.py | 1 | the whole module | - | bench (the same tests/pd/speed patches) | no | - | - |
 | **total** (without the speed files) | **250** | | | | | **242 of 250 (243 run)** | **242 of 250 (243 run)** |

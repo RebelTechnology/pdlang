@@ -877,10 +877,14 @@ table.
   (hvcc's expr~ build fails), a message connection into an inlet (hvcc's C generator fails: `SignalExpr` has no
   `get_C_onMessage`), a let the box does not have. `fexpr~` keeps its "unsupported object class" text in hvcc mode
   (the pd modes lower it since cycle 142, §3.9).
-* **Measured**: `ci/run.sh sigexpr` (a `full` leg): 43 of the 50 methods of hvcc's
-  `tests/test_signal_expr.py` (48 run) line-exact native + wasm vs the golden and hvcc, ARM links, plus 4 probes and one
-  negative; the 7 left out and their causes, every command and row: `35ea9b65:harness/evidence/sigexpr-cycle137/RESULTS.md`.
-  Cycle 138: `test_isnan` joins them (its `expr log(-1)` is fired from a `del`, §3.6): 44 of 50.
+* **Measured**: 43 of the 50 methods of hvcc's `tests/test_signal_expr.py` (48 run) line-exact native + wasm vs the
+  golden and hvcc, ARM links, plus 4 probes and one negative; the 7 left out and their causes, every command and row:
+  `35ea9b65:harness/evidence/sigexpr-cycle137/RESULTS.md`. Cycle 138: `test_isnan` joins them (its `expr log(-1)` is
+  fired from a `del`, §3.6): 44 of 50. All 48 run methods (and `test-add`, which no method runs) and the 5 `p137`
+  probes are now the `-hvcc` rows of the compliance suite's `tests/cases/sigexpr.mk` (the `tests` leg of `full`), each
+  rendered from the tapped copy (a `dac~` on every `expr~` outlet), its audio exact and its trace line-exact vs hvcc's
+  own C (HV_SIMD_NONE, gcc; the hvcc goldens of `tests/README.md`), natively and as a wasm32 render, and linked for
+  thumbv7em; `p137_neg_reversed-hvcc` holds that the outlets print in hvcc's order, not control `expr`'s reversed one.
 
 ### 3.6 Built (cycle 138, D4 step 3): control `expr` on the run-time control queue
 
@@ -912,8 +916,8 @@ table.
   a variable-free subexpression the strict fold refuses (an int overflow, a conversion out of range, ...), an int `/` or
   `%` by a constant 0 and a shift by a constant count outside 0..31, whatever the other operand.
 * **Measured**: the control `expr` rows (hvcc's vectors, the `p136` probes and the `n136` negative, the 8 `p138`
-  probes: now the `-hvcc` rows of `tests/cases/ctlexpr.mk`, vs hvcc's own C, native, wasm32 and a thumbv7em link) and
-  `ci/run.sh sigexpr` 49 rows, every row line-exact native + wasm, ARM links; no OWL library patch and no
+  probes: now the `-hvcc` rows of `tests/cases/ctlexpr.mk`) and the `expr~` rows (now the `-hvcc` rows of
+  `tests/cases/sigexpr.mk`), each vs hvcc's own C, native, wasm32 and a thumbv7em link; no OWL library patch and no
   `harness/corpus.txt` row holds an `expr`. Commands and rows: `35ea9b65:harness/evidence/qexpr-cycle138/RESULTS.md`.
 
 ### 3.7 Built (cycle 139, D4 step 4a): control `expr` with vanilla Pd's x_vexp semantics in libpd / pdlang mode
