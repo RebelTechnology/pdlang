@@ -382,13 +382,23 @@ fn print_refusals() {
     .unwrap()
     .unwrap();
     assert!(q.queue.is_some());
-    // print reached from a del dispatch: refused in hvcc mode; libpd / pdlang mode print it as an op of the
-    // dispatch (the static schedule's print rule)
+    // print reached from a del dispatch: the static path refuses it in every mode (a control-only patch then takes
+    // the timed path); in libpd / pdlang mode the build a patch no route takes gets prints it as an op of the
+    // dispatch (the del bang below also sets a `*~` gain, which keeps the patch off the timed path)
     let del_print = format!(
         "{}#X obj 0 0 del 10;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
         head
     );
     let e = plan_static(&del_print).unwrap_err();
+    assert!(e.contains("reached from a scheduled del bang"), "{}", e);
+    let del_gain = format!(
+        "{}#X obj 0 0 del 10;\n#X obj 0 0 print;\n#X msg 0 0 0.5;\n#X obj 0 0 osc~ 220;\n#X obj 0 0 *~;\n\
+         #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 3 0;\n#X connect 3 0 5 1;\n\
+         #X connect 4 0 5 0;\n#X connect 5 0 6 0;\n",
+        head
+    );
+    let e = ControlPlan::build(&insert_binop_vars(&parse_patch(&del_gain).expect("parses")))
+        .unwrap_err();
     assert!(e.contains("reached from a scheduled del bang"), "{}", e);
     for mode in [
         crate::pdparse::CompatMode::Libpd,
@@ -396,15 +406,24 @@ fn print_refusals() {
     ] {
         let mut p = parse_patch(&del_print).expect("parses");
         p.compat = mode;
-        let plan = ControlPlan::build_mode(&p, false)
-            .expect("lowers")
-            .expect("engaged");
+        let e = ControlPlan::build_mode(&p, false).unwrap_err();
+        assert!(e.contains("reached from a scheduled del bang"), "{}", e);
+        let plan = ControlPlan::build(&p).expect("lowers").expect("engaged");
+        assert!(plan.timed.is_some(), "{:?}: keeps the timed path", mode);
+        let mut p = parse_patch(&del_gain).expect("parses");
+        p.compat = mode;
+        let p = insert_binop_vars(&p);
+        let plan = ControlPlan::build(&p).expect("lowers").expect("engaged");
         assert!(plan.queue.is_none() && plan.timed.is_none(), "{:?}", mode);
-        assert!(plan.root_ops.is_empty(), "{:?}", mode);
         assert_eq!(plan.dispatches.len(), 1, "{:?}", mode);
+        let prints: Vec<&CtlOp> = plan.dispatches[0]
+            .ops
+            .iter()
+            .filter(|o| matches!(o, CtlOp::Print { .. }))
+            .collect();
         assert_eq!(
-            plan.dispatches[0].ops,
-            vec![CtlOp::Print {
+            prints,
+            vec![&CtlOp::Print {
                 label: "print".to_string(),
                 atoms: vec![MAtom::Bang],
             }],
