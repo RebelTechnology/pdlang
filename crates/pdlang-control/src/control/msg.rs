@@ -10,14 +10,18 @@ use pdlang_front::pdlex::{restore_raw, Restored};
 /// Per synthetic node of the value-object expansion: the user's node (index, class).
 pub(super) type SynOrigin = HashMap<usize, (usize, String)>;
 
-/// The diagnostic every cycle-43 primitive gives when reached from a `del` dispatch.
+/// The diagnostic a value-object primitive gives when reached from a scheduled dispatch an instant does not fold it at
+/// (`Sim::folds_at`): every build in hvcc mode, and the pd modes' builds before the lifted one. The pd modes' lifted build
+/// folds it at the dispatch. The text, kept verbatim, still says only the loadbang instant folds it: that is so where it
+/// is raised.
 pub(super) const VALUE_DEL_REFUSAL: &str =
     "a value / routing / conversion object (`f` `int` `change` \
      `moses` `sel` `route` `spigot` `swap` `pack` `unpack` `clip` `mtof` `ftom` `dbtopow` \
      `dbtorms` `powtodb` `rmstodb`, a fed `bng`) reached from a scheduled del bang is not \
      supported (only the loadbang instant folds it)";
 
-/// Cycle 44: the diagnostic a `list` object gives when reached from a `del` dispatch.
+/// The diagnostic a `list` object gives when reached from a scheduled dispatch an instant does not fold it at
+/// (`Sim::folds_at`, as [`VALUE_DEL_REFUSAL`]: hvcc mode, and the pd modes' builds before the lifted one).
 pub(super) const LIST_DEL_REFUSAL: &str =
     "a `list` object reached from a scheduled del bang is not \
      supported (only the loadbang instant folds hvcc's `__list`)";
@@ -612,9 +616,11 @@ pub(super) fn augment_remote(patch: &Patch) -> Result<(Patch, HashMap<usize, usi
     Ok((aug, origin))
 }
 
-/// The pre-cycle-41 diagnostic for a `,` / `;` message box, kept verbatim (B26) for
-/// the shapes that stay refused: one reached from a `del` dispatch, or one whose
-/// output can reach a signal object.
+/// The diagnostic for a `,` / `;` message box, kept verbatim (B26) for the shapes that
+/// stay refused: one reached from a scheduled dispatch an instant does not fold it at
+/// (`Sim::folds_at`: hvcc mode, and the pd modes' builds before the lifted one), or one
+/// whose output can reach a signal object (in the pd modes' lifted build, one other than
+/// a scalar input: a `sig~`, an `osc~` / `phasor~` frequency; `plan.rs` `bmc_seq_checks`).
 pub(crate) const SEQ_REFUSAL: &str =
     "message boxes with `,` or `;` are not supported by the static schedule";
 

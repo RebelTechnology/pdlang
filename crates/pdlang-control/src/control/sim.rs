@@ -115,8 +115,8 @@ pub(super) struct Sim<'a> {
     /// its atoms now, every one a constant.
     pub(super) msg_set: HashMap<usize, Vec<MAtom>>,
     /// In the pd modes, on the build that models the lifted classes, the static schedule also models a control
-    /// `line` the loadbang instant and `del` bangs feed (`pdctlline.rs`) and a `print` a scheduled dispatch reaches;
-    /// `false` everywhere else, where both are refused.
+    /// `line` the loadbang instant and `del` bangs feed (`pdctlline.rs`), a `print` a scheduled dispatch reaches and
+    /// the value computation a dispatch reaches ([`Self::folds_at`]); `false` everywhere else, where all three are refused.
     pub(super) line_static: bool,
     /// Each modelled `line`'s state, from the first message into it.
     pub(super) pd_lines: HashMap<usize, super::pdctlline::PdLineSt>,

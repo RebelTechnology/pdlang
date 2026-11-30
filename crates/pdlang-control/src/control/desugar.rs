@@ -3091,7 +3091,8 @@ pub(super) fn expand_values(
 }
 
 /// The value-object classes the static schedule also models when their output reaches a signal object: a
-/// deterministic value class, whose message output the schedule's simulation computes at the loadbang instant and
+/// deterministic value class, whose message output the schedule's simulation computes at the loadbang instant (and, in
+/// the pd modes, at a scheduled dispatch: `Sim::folds_at`) and
 /// whose effect on the signal graph is the same constant a control binop gives. Every other value class keeps its
 /// refusal there (`observable_values`). The messages each class takes there are checked by the simulation
 /// (`Sim::lifted_input_refusal`).

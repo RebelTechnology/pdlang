@@ -218,9 +218,8 @@ impl Sim<'_> {
         self.disp_now[k]
     }
 
-    /// Is the instant `cur` a modelled `line`'s grain tick? A control binop / unop it reaches is folded there as at
-    /// the loadbang instant: a plan with a modelled line fires every dispatch in Pd's order (`bmc_dispatches`), so
-    /// the operands it stores are Pd's at each tick.
+    /// Is the instant `cur` a modelled `line`'s grain tick? A message into a line from one is refused
+    /// ([`LINE_DEL_REFUSAL`]); what else a tick reaches is folded as a `del` bang's dispatch folds it (`Sim::folds_at`).
     pub(super) fn at_line_tick(&self, cur: Option<usize>) -> bool {
         cur.is_some_and(|k| self.is_pd_line(self.disp[k].0.del_node))
     }
