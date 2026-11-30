@@ -1014,15 +1014,22 @@ of libpd / pdlang mode; hvcc mode is untouched (the pass returns its patch as it
   inlet its scalar: constant for the run when only load time sends it.
 - **What is built** (`lower/unit/loadfix.rs`, the first pass of `front_end_passes` after the bus-word drop, so every check that
   reads a `block~`'s arguments sees them, `classes.rs` `pd_ordered_tab_class` among them). A box is *load-only* when nothing but
-  load time fires it: a `loadbang`, or a message box, `t`, `f`, `i`, `expr`, `+ - * /`, `s` or `r` with at least one load-only
+  load time fires it: a `loadbang`; an `hsl` `vsl` `nbx` `tgl` `hradio` `vradio` with its init flag set and no receive name
+  (`empty`), whose every source, if any, is load-only or dead (Pd sends its saved value at load, `radio_loadbang`
+  `src/g_radio.c:524`, and a compiled patch has no GUI to click: `loadfix::is_init_gui`); or a message box, `t`, `f`, `i`,
+  `expr`, `+ - * /`, `select` / `sel` (a bang from the matching case's outlet, else the float on, `sel2_float`
+  `src/x_connective.c:419`), `s` or `r` with at least one load-only
   source and every source load-only or dead (`unit/dead.rs`: a box with no GUI to fire it never sends); an `r NAME` through its
   `s NAME` boxes and `;` messages to NAME, when no live GUI or other box sends to NAME. (1) A sub-canvas `block~` whose every
   message source is load-only takes the last of its load-time messages, when each is `set` with up to four floats, as its
   arguments, and its message connections are dropped. (2) In a canvas that is then a region, inlet 1 of a `*~ +~ -~ /~ max~
   min~` whose every source is load-only (no signal) takes the last load-time float: as the box's argument when it has one, else
-  as a `sig~ C` wired into that inlet. (3) The load-only boxes of such a canvas left with no connection out are dropped. The
+  as a `sig~ C` wired into that inlet. (3) The load-only boxes of such a canvas left with no connection out are dropped, and
+  on any canvas a load-only box all of whose connections went into a folded sink or a dropped box (a root `select` chain
+  left feeding nothing is no static schedule: it would be refused for its `select`). The
   messages are the static loadbang schedule's (`control/sim.rs`): `ControlPlan::build` runs on the load-only boxes upstream of
-  the sinks, each sink's connections into a `print` of its own, each kept bus wired from its senders to its one kept receive
+  the sinks (through `desugar_gui` when an init GUI is among them, as the build applies it later), each sink's connections
+  into a `print` of its own, each kept bus wired from its senders to its one kept receive
   (the static schedule sends a patch with a receive to the run-time queue); a plan with any dispatch, timed plan or queue folds
   nothing. Two kept receives of one name (their order is Pd's binding order) and a `;` message whose outlet or second part
   also reaches a sink are not modelled. The region set (`region_signal_ok`) also takes `rsqrt~`, `q8_rsqrt~` and `q8_sqrt~`,

@@ -14,14 +14,18 @@
 //!   floats takes the last one: as the box's argument when it has one (its right inlet is then Pd's scalar), else as a
 //!   `sig~ C` wired into that signal inlet (Pd's scalar of an unconnected signal inlet);
 //! - a load-only box of such a canvas left with no connection out (and no send whose receivers stay) is dropped with
-//!   its connections, so the region check sees no control of it there.
+//!   its connections, so the region check sees no control of it there; so is a load-only box on any canvas all of
+//!   whose connections went into a folded sink or a dropped box (a `select` chain left feeding nothing would be
+//!   refused by the static schedule).
 //!
-//! A box is load-only when nothing but load time fires it: a `loadbang`, or a message box, a number box with no receive
-//! or send name ([`is_plain_atom`]) or a box of [`LOAD_CLASSES`] with at least one load-only source and every other source one that never sends ([`dead_nodes`]); for an `r NAME`, the
+//! A box is load-only when nothing but load time fires it: a `loadbang`; an IEM GUI that sends its saved value at load
+//! and has no receive name ([`is_init_gui`]), with every source, if any, load-only or one that never sends; or a
+//! message box, a number box with no receive or send name ([`is_plain_atom`]) or a box of [`LOAD_CLASSES`] with at
+//! least one load-only source and every other source one that never sends ([`dead_nodes`]); for an `r NAME`, the
 //! sources are the `s NAME` boxes and `;` messages to NAME (of which the patch must have one), no live GUI or other
 //! box may send to NAME, and no GUI may receive on it when the build exposes NAME to the host ([`gui_receives`],
 //! `name_exposed`: under the default receive rule a GUI's receive that the patch also sends to is no host entry, so
-//! it is a readout). A host, a GUI, a clock or a signal fires nothing in that set. Every other connection is kept,
+//! it is a readout). A host, any other GUI, a clock or a signal fires nothing in that set. Every other connection is kept,
 //! so the checks refuse it as before; a patch without a `block~` in a sub-canvas comes out unchanged.
 
 use super::dead::dead_nodes;
