@@ -37,7 +37,7 @@ pov_blurlite_4096-pdlang: golden/libpd/pov_blurlite_4096.out
 	snr $@ $^ 120
 
 # `osc~` / `phasor~` inside a canvas with an overlap: Pd runs them at the canvas's rate, the overlap times the patch's
-# (docs/DESIGN-block-unit.md "BT5b osc~ and phasor~ at the canvas's rate"). A constant frequency (`pov_osc_*`,
+# (docs/DESIGN-block-unit.md "BT5b26"). A constant frequency (`pov_osc_*`,
 # `pov_phasor_*`) and a signal one through the canvas's `inlet~` (`pov_oscsig_*`, `pov_phasorsig_*`).
 pov_osc_256_2-libpd pov_osc_256_2-pdlang: golden/libpd/pov_osc_256_2.out
 	exact $@ $^
