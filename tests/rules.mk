@@ -94,7 +94,7 @@ results:
 	@mkdir -p $@
 
 # Tapped patches: the rows of cases/sigexpr.mk (the patches in patches/sigexpr/) print snapshot~ samples and have no
-# dac~, so pdlang and the libpd golden both render a copy, tap/<patch>.pd, that tools/tap.py gives a dac~ on every
+# dac~, so pdlang and the goldens (libpd's and hvcc's) all render a copy, tap/<patch>.pd, that tools/tap.py gives a dac~ on every
 # outlet of every top-level expr~ / fexpr~ (it changes no print): the audio checks then see each expr~ output on every
 # sample. The abstractions in patches/sigexpr/ (the files no row names) are copied beside the copies (pdlang and Pd
 # look for an abstraction in the patch's own folder). patch_pd is the file a render reads: the tapped copy, the
@@ -109,9 +109,11 @@ $(TAP_ABS): tap/%: %
 $(TAPPED:%=tap/%.pd): tap/%.pd: %.pd $(TESTS)/tools/tap.py $(TAP_ABS)
 	@python3 $(TESTS)/tools/tap.py $< $@ > /dev/null
 $(foreach p,$(TAPPED),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out): tap/$(p).pd))
-# A golden depends on the patch, tap.py and the abstractions, not on the copy (order-only), so it survives make clean.
-$(foreach p,$(TAPPED),$(eval golden/libpd/$(p).out: $(TESTS)/tools/tap.py $(TAP_ABS:tap/%=%) | tap/$(p).pd))
-$(foreach p,$(TAPPED),$(eval golden/libpd/$(p).verify: | tap/$(p).pd))
+# A golden, libpd's or hvcc's, depends on the patch, tap.py and the abstractions, not on the copy (order-only), so it
+# survives make clean.
+$(foreach p,$(TAPPED),$(eval golden/libpd/$(p).out golden/hvcc/$(p).out: $(TESTS)/tools/tap.py $(TAP_ABS:tap/%=%) \
+    | tap/$(p).pd))
+$(foreach p,$(TAPPED),$(eval golden/libpd/$(p).verify golden/hvcc/$(p).verify hvcc-wasm32/$(p).verify: | tap/$(p).pd))
 
 # Sound-file patches: the rows of cases/soundfiler.mk (the patches in patches/soundfiler/) read `../snd/<file>`,
 # sound files that tools/gen_sounds.py writes from formulas at build time into snd/ (none is committed). Both sides
@@ -254,14 +256,15 @@ golden/hvcc/%.verify: golden/hvcc/%.out %.pd
 
 # The wasm oracle (decision D54) for the hvcc goldens: hvcc's C built with emscripten and run under wasmtime
 # (hvcc_render.sh with HVCC_TARGET=wasm32) into hvcc-wasm32/<patch>.out (+ .trace), compared with the native golden
-# the patch's wasm32 rows are judged against (below): the audio byte for byte, the trace as the `trace` check
-# compares it (a NaN atom equals any NaN atom, C1: hvcc's emcc build prints some NaNs with the other sign). Manual, as golden-check: `make golden-wasm-check`.
+# the patch's wasm32 rows are judged against (below): the audio as the `exact` check compares it and the trace as the
+# `trace` check does (a NaN sample equals any NaN sample, a NaN atom any NaN atom, C1: hvcc's emcc build gives some
+# NaNs the other sign). Manual, as golden-check: `make golden-wasm-check`.
 golden-wasm-check: $(HVCC_REF:%=hvcc-wasm32/%.verify)
 	@echo "golden-wasm-check: $(words $(HVCC_REF)) hvcc goldens, each reproduced by hvcc's emcc build under wasmtime"
 hvcc-wasm32/%.verify: golden/hvcc/%.out %.pd
 	@mkdir -p hvcc-wasm32
 	@HVCC_TARGET=wasm32 $(hvcc_render) $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$(word 2,$^))) $(@:.verify=.out) $(@:.verify=.trace) $(patch_sr) $(FRAMES) hvcc/$*/w $(patch_events)
-	@cmp -s $< $(@:.verify=.out) || { echo "golden-wasm-check: $<: audio differs from hvcc's emcc build"; exit 1; }
+	@RESULTS=- $(TESTS)/checks/exact $* $(@:.verify=.out) $< | grep -q ': PASS ' || { echo "golden-wasm-check: $<: audio differs from hvcc's emcc build"; exit 1; }
 	@RESULTS=- $(TESTS)/checks/trace $* $(@:.verify=.out) $< | grep -q ': PASS ' || { echo "golden-wasm-check: $(<:.out=.trace): trace differs from hvcc's emcc build"; exit 1; }
 
 # Each row's own output is a prerequisite besides the golden its rule names. make's $^ lists the golden first
