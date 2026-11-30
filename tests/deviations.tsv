@@ -207,3 +207,5 @@ pewg_load_256_1-libpd	snr	a transform's results that cancel to near zero round t
 pewg_load_256_1-pdlang	snr	pdlang mode runs fft~ / ifft~ / rfft~ / rifft~ in binary32	docs/DESIGN-compat.md (fft-float)
 pewh_root2-libpd	snr	a transform's results that cancel to near zero round to other binary32 neighbours than Pd's (a radix-2 kernel is not Ooura's own)	docs/DESIGN-block-unit.md (BT2, BT3)
 pewh_root2-pdlang	snr	pdlang mode runs fft~ / ifft~ / rfft~ / rifft~ in binary32	docs/DESIGN-compat.md (fft-float)
+pqtick_d-libpd	snr	libpd's expr~ vector loop calls glibc libmvec _ZGVbN4v_tanf, pdlang the scalar tanf, and libpd's -ffast-math vector /~ (over_perf8) is rcpps and one Newton step, pdlang a division: ulps on most samples	tests/cases/qtick.mk
+pqtick_d-pdlang	snr	libpd's expr~ vector loop calls glibc libmvec _ZGVbN4v_tanf, pdlang the scalar tanf, and libpd's -ffast-math vector /~ (over_perf8) is rcpps and one Newton step, pdlang a division: ulps on most samples	tests/cases/qtick.mk
