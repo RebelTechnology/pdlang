@@ -1,6 +1,8 @@
 # One line per vendored test patch, as externals/PROVENANCE: path in this tree | upstream path | upstream commit | sha256 | licence.
 # Every file is a verbatim copy, renamed with a prefix (tests/README.md: names unique across the family folders), except the
-# abstractions t_delays.pd / t_delays_long.pd, which keep their names because the sigexpr- patches name them, and the
+# abstractions t_delays.pd / t_delays_long.pd, which keep their names because the sigexpr- and hvcyclone- patches name
+# them (in patches/shared/, linked from both folders; hvcc's tests/pd/signal_cyclone/ holds byte-identical copies of
+# its tests/pd/signal_expr/ ones), and the
 # ctlvec- patches' variable_args.pd and abs/ folder (hvcc's own layout), which keep theirs for the same reason. The four
 # ctlprobe- copies of hvcc patches are second copies of ctlvec- ones, rendered at other lengths (their .frames markers).
 # `make validate` checks each line's sha256. hvcc is https://github.com/Wasted-Audio/hvcc at 6fa166d06370833ccb97e851cf78d7d43532194a.
@@ -100,8 +102,8 @@ tests/patches/sigexpr/sigexpr-test-tan-atan-tanh-atanh.pd | tests/pd/signal_expr
 tests/patches/sigexpr/sigexpr-test-unary-neg.pd | tests/pd/signal_expr/test-unary-neg.pd | 6fa166d0 | f1eac1f0723e10fa55d205c651acf86f18d7073f73b29e4a78e47874f84f25e3 | GPL-3.0 (hvcc LICENSE)
 tests/patches/sigexpr/sigexpr-test-unary-not.pd | tests/pd/signal_expr/test-unary-not.pd | 6fa166d0 | b6a50aeab4610d10657ac8cb62c93d3d1438ff318ea47b3c032c9b990a6a02ff | GPL-3.0 (hvcc LICENSE)
 tests/patches/sigexpr/sigexpr-test-unary-tilde.pd | tests/pd/signal_expr/test-unary-tilde.pd | 6fa166d0 | 121965fb0a1eb5a951229fa1f2ccc8432477e3835ce81b543cc344804802721f | GPL-3.0 (hvcc LICENSE)
-tests/patches/sigexpr/t_delays.pd | tests/pd/signal_expr/t_delays.pd | 6fa166d0 | 484e35742c67fe0eb7953a776aaa5daeb3190f89658757a1155703f9c7f3847f | GPL-3.0 (hvcc LICENSE)
-tests/patches/sigexpr/t_delays_long.pd | tests/pd/signal_expr/t_delays_long.pd | 6fa166d0 | 5dee844cd77f36850b79c4e7ba0c934bb4574be1e4f0bed08305667f36ff0cfc | GPL-3.0 (hvcc LICENSE)
+tests/patches/shared/t_delays.pd | tests/pd/signal_expr/t_delays.pd | 6fa166d0 | 484e35742c67fe0eb7953a776aaa5daeb3190f89658757a1155703f9c7f3847f | GPL-3.0 (hvcc LICENSE)
+tests/patches/shared/t_delays_long.pd | tests/pd/signal_expr/t_delays_long.pd | 6fa166d0 | 5dee844cd77f36850b79c4e7ba0c934bb4574be1e4f0bed08305667f36ff0cfc | GPL-3.0 (hvcc LICENSE)
 tests/patches/ctlvec/abs/abs_float.pd | tests/pd/control/abs/abs_float.pd | 6fa166d0 | eedd1c9269a3dcf2fad8b496b45af85b6ac71ccb3fc4aa0c6503049bb31c4574 | GPL-3.0 (hvcc LICENSE)
 tests/patches/ctlvec/abs/abs_loadbang.pd | tests/pd/control/abs/abs_loadbang.pd | 6fa166d0 | c655df1453c0c5118333922947a5a467ce8150473bc6f56e2f72e5e2dab01774 | GPL-3.0 (hvcc LICENSE)
 tests/patches/ctlvec/abs/declared_abs.pd | tests/pd/control/abs/declared_abs.pd | 6fa166d0 | bd248ef449c9008183320ef614330639ef578353f398eb6b92841e9702f8dc02 | GPL-3.0 (hvcc LICENSE)
@@ -219,3 +221,16 @@ tests/patches/ctlprobe/ctlprobe-test-line.pd | tests/pd/control/test-line.pd | 6
 tests/patches/ctlprobe/ctlprobe-test-makenote.pd | tests/pd/control/test-makenote.pd | 6fa166d0 | 8345ae6a4b5ccfcf67aa7444889db66e8bc8947a5977a15318c7abcea6fa5978 | GPL-3.0 (hvcc LICENSE)
 tests/patches/ctlprobe/ctlprobe-test-metro.pd | tests/pd/control/test-metro.pd | 6fa166d0 | b9368ce810e09c3941c463397e6b4e4235de9103c210590aa2ebcba36c9b7cf5 | GPL-3.0 (hvcc LICENSE)
 tests/patches/ctlprobe/ctlprobe-variable_args.pd | tests/pd/control/variable_args.pd | 6fa166d0 | 7b5afaca884bda65774779e04ad8a6a5687a93fd82d7cf8bd56cdcdc4e75b2e0 | GPL-3.0 (hvcc LICENSE)
+tests/patches/hvcyclone/hvcyclone-test-atan2.pd | tests/pd/signal_cyclone/test-atan2.pd | 6fa166d0 | d4ca821d96b8dd059133938ee500f9532fdb23612c56509c10f377cf151c88d2 | GPL-3.0 (hvcc LICENSE)
+tests/patches/hvcyclone/hvcyclone-test-bit-and.pd | tests/pd/signal_cyclone/test-bit-and.pd | 6fa166d0 | 919ea1602ac2264246c82c38e46d8abfb4ffc144d8dd630e59eb2d4cc0e3bf53 | GPL-3.0 (hvcc LICENSE)
+tests/patches/hvcyclone/hvcyclone-test-bit-not.pd | tests/pd/signal_cyclone/test-bit-not.pd | 6fa166d0 | e5f621275f51e571ea468371f904d6d04c8a8b158d10aa039734d51bc6da41c3 | GPL-3.0 (hvcc LICENSE)
+tests/patches/hvcyclone/hvcyclone-test-bit-or.pd | tests/pd/signal_cyclone/test-bit-or.pd | 6fa166d0 | 7f3e41bad5b371ec7961e1467c99fb9abd44b1dbabae1f4adca2184937808337 | GPL-3.0 (hvcc LICENSE)
+tests/patches/hvcyclone/hvcyclone-test-bitsafe.pd | tests/pd/signal_cyclone/test-bitsafe.pd | 6fa166d0 | aec798d4b8d839ec742bb2e18e316b07effc1b56ce21363258a7a527339e3e2d | GPL-3.0 (hvcc LICENSE)
+tests/patches/hvcyclone/hvcyclone-test-cosx-acos-cosh-acosh.pd | tests/pd/signal_cyclone/test-cosx-acos-cosh-acosh.pd | 6fa166d0 | 5184c045a67850932294db5054fe2741032ec81315decff756d6ca61b004cc20 | GPL-3.0 (hvcc LICENSE)
+tests/patches/hvcyclone/hvcyclone-test-eq-neq.pd | tests/pd/signal_cyclone/test-eq-neq.pd | 6fa166d0 | d34ca8c3415b0f4a995f39b54305dfc8bbd0c23574dc871240fdbceccdfcd045 | GPL-3.0 (hvcc LICENSE)
+tests/patches/hvcyclone/hvcyclone-test-exc-or.pd | tests/pd/signal_cyclone/test-exc-or.pd | 6fa166d0 | 620337412ee1d5f0de94088fc4ab864ebc478a8e00dec83dfc5a93857cfac3ad | GPL-3.0 (hvcc LICENSE)
+tests/patches/hvcyclone/hvcyclone-test-lte-gte.pd | tests/pd/signal_cyclone/test-lte-gte.pd | 6fa166d0 | 32550aee43a35edcfbaf911a7ef187dce47f980b8195cac3b28172f795f574e3 | GPL-3.0 (hvcc LICENSE)
+tests/patches/hvcyclone/hvcyclone-test-lt-gt.pd | tests/pd/signal_cyclone/test-lt-gt.pd | 6fa166d0 | f9c03446bf4909e41c912d1a97b90c7467f7ff3ac06d725ce292c5895f66a452 | GPL-3.0 (hvcc LICENSE)
+tests/patches/hvcyclone/hvcyclone-test-poltocar-cartopol.pd | tests/pd/signal_cyclone/test-poltocar-cartopol.pd | 6fa166d0 | dc861c259360b36c49e6215655d46c9ce533a9de7a3f7e73d64976345b5fa9f0 | GPL-3.0 (hvcc LICENSE)
+tests/patches/hvcyclone/hvcyclone-test-sinx-asin-sinh-asinh.pd | tests/pd/signal_cyclone/test-sinx-asin-sinh-asinh.pd | 6fa166d0 | 7ba9154afce338472fe05870e520a205a51593d059cac9565c2c5b9ac30663f3 | GPL-3.0 (hvcc LICENSE)
+tests/patches/hvcyclone/hvcyclone-test-tanx-atan-tanh-atanh.pd | tests/pd/signal_cyclone/test-tanx-atan-tanh-atanh.pd | 6fa166d0 | b27e50fea46ef0d36ac65eea5164e39e57903bdc22e622583ca4957a35dafe79 | GPL-3.0 (hvcc LICENSE)
