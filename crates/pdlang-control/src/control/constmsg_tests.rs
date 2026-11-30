@@ -235,8 +235,8 @@ fn const_tables_leave_load_fills_and_unread_tables() {
 }
 
 /// `[bang( -> [$0] -> [; $1-ts const 0(`: the box is read with `$1` realised as the canvas's `$0` (its `;` part a
-/// constant send), in the pd modes; hvcc mode, another dollar (`$2-ts`, `$0-ts`) and a `[$0]` a float can reach keep
-/// the box as it is. (The loader resolves an object's `$0`, here the root's 1001; this parse does not, so the patch
+/// constant send), in the pd modes; hvcc mode keeps the box as it is, and another dollar (`$2-ts`, `$1-$2`) or a
+/// `[$0]` a float can reach leaves the dollar symbol for the static schedule to realise (`dollsym.rs`). (The loader resolves an object's `$0`, here the root's 1001; this parse does not, so the patch
 /// is written resolved.)
 #[test]
 fn dollar0_box_realises_its_receiver() {
@@ -274,14 +274,20 @@ fn dollar0_box_realises_its_receiver() {
         .expect("parses");
         p0.compat = m;
         assert_eq!(sends(&desugar_gui(&p0)), vec!["1001-ts".to_string()]);
-        // kept as it is: another dollar, a float source
-        for (msg, src) in [
-            ("\\; \\$2-ts const 0", "loadbang"),
-            ("\\; \\$1-\\$2 const 0", "loadbang"),
-            ("\\; \\$1-ts const 0", "random 4"),
+        // not realised here: another dollar, a float source. The box keeps its dollar-symbol destination, which the
+        // static schedule realises at message time (`dollsym.rs`; `lower_pd_sends` wires it to the matching table).
+        for (msg, src, dest) in [
+            ("\\; \\$2-ts const 0", "loadbang", "$2-ts"),
+            ("\\; \\$1-\\$2 const 0", "loadbang", "$1-$2"),
+            ("\\; \\$1-ts const 0", "random 4", "$1-ts"),
         ] {
             let p = patch(&pd(msg, src), m);
-            assert!(sends(&p).is_empty(), "{m:?} {msg} {src}: {:?}", sends(&p));
+            let marked: Vec<&str> = p
+                .nodes
+                .iter()
+                .filter_map(super::dollsym::pd_dollsym_dest)
+                .collect();
+            assert_eq!(marked, vec![dest], "{m:?} {msg} {src}");
         }
     }
     let h = patch(&pd("\\; \\$1-ts const 0", "loadbang"), CompatMode::Hvcc);
