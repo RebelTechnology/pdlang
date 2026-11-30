@@ -442,7 +442,8 @@ pub(super) fn emit_block_loop<'ctx>(
     // header delivers at every run start (`BlkKind::Pdlang`).
     let blk_k: Option<BlkKind> = ctl.and_then(block_loop_kind).filter(|_| pre);
     let blk_b: Option<u64> = blk_k.map(|_| PD_BLOCK);
-    // Tick runs for the pd filters with a block-end flush (`eval::PD_TICK_RUN_KEY`): the loop runs in runs that never
+    // Tick runs for the pd filters with a block-end flush (`eval::PD_TICK_RUN_KEY`; lop~, hip~, slop~, rpole~, cpole~,
+    // vcf~, bp~: `eval::pd_tick_flush_kind`): the loop runs in runs that never
     // cross a tick, and after a run that ends a tick flushes the state of every such filter the body stepped, so no
     // sample tests its place in the tick. On the root canvas a filter's block count is the samples it ran since a tick
     // start, which is the run's place in the tick: the block loop's (`blk.low`, from the clock), else the count of the
@@ -3802,6 +3803,9 @@ mod tickrun_tests;
 
 #[cfg(test)]
 mod osctick_tests;
+
+#[cfg(test)]
+mod vcftick_tests;
 
 #[cfg(test)]
 mod tabosctick_tests;

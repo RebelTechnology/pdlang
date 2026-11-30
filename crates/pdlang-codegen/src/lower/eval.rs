@@ -1525,7 +1525,7 @@ pub(super) fn eval_node<'ctx>(
                 FilterKind::PdVcf => {
                     // Cycle 120 (w1-pdvcf, D2): Pd's sigvcf_perform; ins = [in1, in2 (centre), q, isr].
                     let g = |j: usize| v[j].expect("pd vcf~ inputs are set (resolve)");
-                    pd_vcf_step(module, builder, f32t, i32t, g(0), g(1), g(2), g(3), c0)
+                    pd_vcf_step(module, builder, f32t, i32t, g(0), g(1), g(2), g(3), c0, run)
                 }
                 FilterKind::PdSlop => {
                     // Pd's slop_tilde_perform; ins = the six signal inlets (resolve), one output.
@@ -1650,7 +1650,10 @@ pub(super) fn eval_node<'ctx>(
             if run
                 && matches!(
                     kind,
-                    FilterKind::PdSlop | FilterKind::PdLopSig | FilterKind::PdCPole
+                    FilterKind::PdSlop
+                        | FilterKind::PdLopSig
+                        | FilterKind::PdCPole
+                        | FilterKind::PdVcf
                 )
             {
                 cache.insert(pd_tick_run_slot_key(*slot), re);
@@ -1676,7 +1679,7 @@ pub(super) const PD_FILT_TWOPI: f64 = 2.0 * 3.14159;
 const PD_FILT_BLOCK: u64 = 64;
 
 /// The per-sample memo key whose presence tells the pd filters with a block-end flush (lop~, hip~, slop~, rpole~,
-/// cpole~, bp~) that the sample loop runs in runs that never cross a tick and flushes their state after a run that
+/// cpole~, vcf~, bp~) that the sample loop runs in runs that never cross a tick and flushes their state after a run that
 /// ends a tick (`abi::emit_block_loop`): the sample then stores the unflushed state and leaves the block count to
 /// the run's end. Without it (a cut tick, a `block~` region, a switched canvas) each sample counts and flushes.
 /// A pd filter of such a loop records its filter slot under [`pd_tick_run_slot_key`], so the loop flushes it at a
@@ -1788,6 +1791,7 @@ pub(super) fn pd_tick_flush_kind(kind: FilterKind) -> bool {
             | FilterKind::PdLopSig
             | FilterKind::PdRPole
             | FilterKind::PdCPole
+            | FilterKind::PdVcf
             | FilterKind::PdBp
     )
 }
@@ -1808,7 +1812,8 @@ pub(super) fn pd_tick_flush_cells<'ctx>(
             pd_osc_word(builder, i32t, l.ym_ptr, 1, "pdtr_np"),
             vec![l.ym_ptr],
         )),
-        FilterKind::PdCPole => Some((
+        // cpole~ and vcf~ share the layout: re, im, then the block count (`kernels::PD_VCF_WORDS`)
+        FilterKind::PdCPole | FilterKind::PdVcf => Some((
             pd_osc_word(builder, i32t, l.ym_ptr, 2, "pdtr_np"),
             vec![
                 l.ym_ptr,
