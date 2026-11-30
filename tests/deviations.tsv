@@ -169,6 +169,7 @@ p331x_fftsh_1024_1-pdlang	snr	pdlang mode runs fft~ / ifft~ / rfft~ / rifft~ in 
 p331y_fftsh_1024_2-pdlang	snr	pdlang mode runs fft~ / ifft~ / rfft~ / rifft~ in binary32	docs/DESIGN-compat.md (fft-float)
 p331z_fftsh_2048_2-pdlang	snr	pdlang mode runs fft~ / ifft~ / rfft~ / rifft~ in binary32	docs/DESIGN-compat.md (fft-float)
 p337c_vd_writer_first_into_region-pdlang	snr	pdlang mode's vd~ runs its interpolation in binary32	docs/DESIGN-compat.md (vd-float)
+prl_e_phasor-pdlang	snr	pdlang mode's vd~ runs its interpolation in binary32	docs/DESIGN-compat.md (vd-float)
 p337d_vd_writer_first_into_transform-libpd	snr	a transform's results that cancel to near zero round to other binary32 neighbours than Pd's (a radix-2 kernel is not Ooura's own)	docs/DESIGN-block-unit.md (BT2, BT3)
 p337d_vd_writer_first_into_transform-pdlang	snr	pdlang mode runs fft~ / ifft~ / rfft~ / rifft~ in binary32	docs/DESIGN-compat.md (fft-float)
 p337f_reson2_into_transform-pdlang	snr	pdlang mode runs fft~ / ifft~ / rfft~ / rifft~ in binary32	docs/DESIGN-compat.md (fft-float)
