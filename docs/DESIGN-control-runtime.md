@@ -4855,8 +4855,8 @@ point to `g`, 0 with no argument. The signal side is `docs/DESIGN-block-unit.md`
    message box whose every source is one `[$0]` box (an object box whose text the loader resolved to its canvas's `$0`,
    Pd's `[float]` of it) that only bangs reach, or nothing, gets that number as its `$1`, so each token holding `$1`
    inside a longer symbol is rewritten with it (`binbuf_realizedollsym`, `src/m_binbuf.c` ~530); a `;` part to
-   `$1-NAME` becomes a constant send. A box with any other dollar symbol is left as it is (`msg.rs`'s "message atom ...
-   ($0 / non-numeric $) is not supported").
+   `$1-NAME` becomes a constant send. A box with any other dollar symbol is left as it is: the static schedule realises
+   it at message time (section 94).
 5. **What is refused**, by name, in both pd modes (`pd_garray_method_err` makes it the patch's diagnostic whatever route
    the patch took): any other selector into a table something reads (`pd_garray_method_refusal`: "a `normalize` message
    sent to table `tl` (Pd's garray method changes the table's points at message time) ..."; before, a `const` or another
@@ -4916,5 +4916,46 @@ and `params.rs`'s coupling check call it again. Each build is not memoised; it i
 4. **What is left.** The second build of the same plan (about 0.4 s for qtfm1) stays: memoising it needs a key over
    the patch and every per-thread setting the build reads (`text_line_cap`, `--max-pending-messages`,
    `--host-receive`, the test switches), for a saving smaller than the remaining rest of the compile.
+
+## 94. Message-box atoms: dollar symbols on the static schedule, libpd / pdlang mode (G6)
+
+A message-box atom is a number, a symbol, `$N` (N >= 1: element N-1 of the incoming message) or, in Pd, a dollar
+symbol (`A_DOLLSYM`: a symbol holding `$N` among other text, `$1-tbl`, `pre$2`, `$1-$2`; Pd's `binbuf_text`,
+`src/m_binbuf.c` at f009fd8d ~150-195, read here by `pdlex::restore_raw`). hvcc mode refuses a dollar symbol and every
+`$0` ("message atom `...` ($0 / non-numeric $) is not supported"), as before (C3). In libpd and pdlang mode the static
+loadbang schedule, at the loadbang instant and at the dispatches of the build that models the lifted classes
+(`Sim::folds_at`), realises one as Pd does (`dollsym.rs`):
+
+1. **The rule.** `binbuf_realizedollsym(s, ac, av, 0)` (~530-583, with `binbuf_expanddollsym` ~493-522): each `$`
+   followed by what `strtol` reads as a number is replaced by that argument's text, a symbol by its name, a float by
+   `atom_string`'s `%g` (`src/m_atom.c`: 0.5, 1e+06, 1.67772e+07; `makefilename.rs` `g_text`); a `$` no digit follows
+   stays. The result is a symbol whatever it spells (`12` stays a symbol; `bang` / `stop` read as the box's own
+   `bang` / `stop` atoms do). `dollsym.rs` `pd_realize_dollsym`.
+2. **As an argument** (`msg.rs` `parse_msg_tokens_pd` gives `BoxAtom::DollSym`; `substitute` realises it from the same
+   message as the box's `$N`). Out of range (`$2` of a one-atom message, a bang into the box: Pd's box gets no argument
+   then) Pd posts "argument number out of range" and sends the symbol unrealised (~738-747): refused by name
+   (`dollsym_range_refusal`, "message atom `$2-x`: `$2` beyond the incoming 1-atom message ...").
+3. **As a `;` destination** (~663-672). `desugar.rs` `lower_pd_sends` wires the part's box (marked with the symbol,
+   `pd_dollsym_dest`) to one `[s NAME]` per receive or table name of the patch the symbol can realise to
+   (`pd_dollsym_candidates`: each `$N` matches any text), so every analysis that follows sends by name sees a superset
+   of where the message goes; the simulation (`Sim::pd_dollsym_send`) realises the name and sends to that `[s NAME]`
+   alone. A table there takes Pd's `garray` method as a constant send does (section 91: a list, `const`; any other
+   method into a table something reads is refused); a value object whose output reaches a send to a declared table is
+   observed through it (`observable_values`), so `[$0] -> [pack f f] -> [; $1-tbl resize $2(` (an abstraction's
+   load-time resize of its own table, the FFT corpus's timbrestamp1) builds. Refused by name: a reference out of
+   range (Pd posts "not enough arguments supplied" and skips the message, `dollsym_dest_range_refusal`) and a name no
+   receive or table has (Pd posts "no such object", or reaches an object pdlang does not model there,
+   `dollsym_dest_none_refusal`). A `set` into such a box is refused (`Sim::pd_msg_method`).
+4. **`$0` inside a message-box symbol** keeps the message-atom refusal (the canvas's `$0` as Pd numbers it is not
+   modelled in a message box); section 91 item 4 rewrites a box a `[$0]` feeds before this.
+5. **The run-time queue** keeps a refusal (the arguments are known only at run time there): a dollar-symbol
+   argument the message-atom text, a dollar-symbol destination `DOLLSYM_DEST_QUEUE_REFUSAL` ("a `;` message whose
+   destination is a dollar symbol (`$1-NAME`) is not supported on the run-time queue ...").
+6. **Not lowered.** A load-time `resize` of a table something reads stays refused as before (a constant `;` part's too:
+   `prims.rs`'s second-writer refusal of `array size` / `tabread` over it, B88), so a row cannot print the new size.
+7. **Tests.** `control/dollsym_tests.rs` (the rule, an argument, two dollars in one symbol, the float text, a
+   destination, each refusal, hvcc mode); the compliance suite's `tests/cases/dollsym.mk` (`pdollsym_*`: the resize,
+   arguments into `print`, a destination into `[r 7-x]`, two abstraction instances each resizing its `$0` table, one
+   from a `del` bang), `exact` + `trace` vs libpd in both pd modes.
 
 
