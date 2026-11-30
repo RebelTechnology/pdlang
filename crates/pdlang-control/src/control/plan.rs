@@ -834,7 +834,7 @@ impl ControlPlan {
         Self::bmc_node_checks(patch, &out, timed, sigctl)?;
         let (send_name, bus) = Self::bmc_buses(patch)?;
         let (seq_origin, print_only) =
-            Self::bmc_seq_checks(patch, &out, &send_name, &bus, &origin, timed)?;
+            Self::bmc_seq_checks(patch, &out, &send_name, &bus, &origin, timed, line_static)?;
         let (binop_stateful, list_fed, sigctl_plan) =
             Self::bmc_binop_sigctl(patch, &out, &send_name, &bus, sigctl)?;
         Self::bmc_assemble(
@@ -1568,6 +1568,7 @@ impl ControlPlan {
         bus: &HashMap<String, Vec<usize>>,
         origin: &HashMap<usize, usize>,
         timed: bool,
+        line_static: bool,
     ) -> Result<(HashMap<usize, usize>, HashSet<usize>), String> {
         let node = |i: usize| {
             patch
@@ -1589,7 +1590,10 @@ impl ControlPlan {
         // A `,` / `;` message whose output can reach a signal object (line~,
         // phasor~, sig~, osc~) keeps the pre-cycle-41 refusal (TASKS 41.2 item 1). A path through a control `line`
         // the static schedule models (the pd modes; any `line` here is one, `bmc_prescan`) does not count: the line
-        // takes the parts in order at the loadbang instant, as Pd's.
+        // takes the parts in order at the loadbang instant, as Pd's. On the build that models the lifted classes
+        // (`line_static`) a message into a scalar input does not count either: a `sig~`, or an `osc~` / `phasor~`
+        // frequency, whose every part sets the one value the signal reads, the last part's when they share an instant
+        // (Pd's `sig_tilde_float`, the scalar inlet's float), on the loadbang instant and on a dispatch alike.
         {
             let line_out;
             let out_seq = if !timed && patch.compat.follows_pd() {
@@ -1598,11 +1602,19 @@ impl ControlPlan {
                         .node(i)
                         .is_some_and(|n| n.kind == NodeKind::Object && n.name == "line")
                 };
+                let scalar_set = |(d, di): &(usize, usize)| {
+                    line_static
+                        && *di == 0
+                        && patch.node(*d).is_some_and(|n| {
+                            n.kind == NodeKind::Object
+                                && matches!(n.name.as_str(), "sig~" | "osc~" | "phasor~")
+                        })
+                };
                 line_out = out
                     .iter()
                     .filter(|((s, _), _)| !is_line(*s))
-                    .map(|(k, v)| (*k, v.clone()))
-                    .collect::<HashMap<_, _>>();
+                    .map(|(k, v)| (*k, v.iter().filter(|d| !scalar_set(d)).copied().collect()))
+                    .collect::<HashMap<_, Vec<(usize, usize)>>>();
                 &line_out
             } else {
                 out
@@ -1935,23 +1947,17 @@ impl ControlPlan {
     /// Every dispatch in creation order (parents first), the cancelled ones compacted away (the
     /// dispatch emit loop and compaction of `bmc_assemble`).
     fn bmc_dispatches(sim: &mut Sim) -> Result<Vec<Dispatch>, String> {
-        // A plan that may model a control `line` (the build models the class and the patch has one, whether the
-        // loadbang instant or only a `del` bang reaches it) fires its dispatches in Pd's order (`pd_order`'s key:
-        // time, the parent's rank, the insertion rank), as Pd's scheduler does: a line's ticks and the dels
-        // interleave in time, an object two of them reach sees their messages in that order, and a `del` bang into
-        // a line finds every earlier tick fired and cancels the one pending. Every other plan fires them in
-        // creation order, where a del's state is touched from one dispatch only.
+        // A plan of the build that models the lifted classes in the pd modes (`Sim::line_static`, where a dispatch
+        // folds value computation, `Sim::folds_at`) fires its dispatches in Pd's order (`pd_order`'s key: time, the
+        // parent's rank, the insertion rank), as Pd's scheduler does: a line's ticks and the dels interleave in time,
+        // an object two of them reach (an `f`, a counter, a `pack`) sees their messages in that order, and a `del`
+        // bang into a line finds every earlier tick fired and cancels the one pending. Every other plan fires them in
+        // creation order, where no dispatch folds a value and a del's state is touched from one dispatch only.
         // In Pd's order the eligible dispatches (the root's and those of a fired parent, not cancelled) are kept in
         // a min-heap of that key: each one is pushed as it becomes eligible (when its parent fires, with the
         // parent's rank) and a cancelled one is dropped as it is popped, so a long ramp's tick chain is ordered in
         // O(D log D).
-        let pd_timed = !sim.pd_lines.is_empty()
-            || (sim.line_static
-                && sim
-                    .patch
-                    .nodes
-                    .iter()
-                    .any(|n| n.kind == NodeKind::Object && n.name == "line"));
+        let pd_timed = sim.line_static;
         let mut heap: std::collections::BinaryHeap<std::cmp::Reverse<(u64, u32, u32, usize)>> =
             Default::default();
         let mut pushed = 0;

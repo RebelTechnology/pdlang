@@ -413,18 +413,32 @@ fn a_lifted_class_that_reaches_a_refused_class_moves_no_text() {
 }
 
 #[test]
-fn each_class_reached_from_a_del_dispatch_gives_the_del_refusal() {
+fn each_class_reached_from_a_del_dispatch_folds_in_the_pd_modes_only() {
     for mode in MODES {
         for (class, name) in CLASSES {
             // loadbang -> del 10 -> [3( -> class -> sig~
-            let p = pt(
-                &format!(
-                    "#X obj 0 0 loadbang;\n#X obj 0 0 del 10;\n#X msg 0 0 3;\n#X obj 0 0 {};\n#X obj 0 0 sig~;\n\
+            let chain = |first: &str| {
+                format!(
+                    "#X obj 0 0 loadbang;\n#X obj 0 0 {};\n#X msg 0 0 3;\n#X obj 0 0 {};\n#X obj 0 0 sig~;\n\
                      #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+                    first, class
+                )
+            };
+            let p = pt(&chain("del 10"), mode);
+            if mode != CompatMode::Hvcc {
+                // The dispatch folds the class as the loadbang instant folds `loadbang -> [t b] -> [3( -> class`.
+                let plan = static_plan(&p);
+                assert!(plan.root_ops.is_empty());
+                assert_eq!(
+                    plan.dispatches[0].ops,
+                    static_plan(&pt(&chain("t b"), mode)).root_ops,
+                    "{:?} {}",
+                    mode,
                     class
-                ),
-                mode,
-            );
+                );
+                assert!(!plan.dispatches[0].ops.is_empty(), "{:?} {}", mode, class);
+                continue;
+            }
             let e = lifted(&p).unwrap_err();
             assert!(e.contains(VALUE_DEL_REFUSAL), "{:?} {}: {}", mode, class, e);
             assert!(e.contains(&format!("(inside `{}`, node 3)", name)), "{}", e);

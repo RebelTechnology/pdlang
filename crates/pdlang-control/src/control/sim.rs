@@ -115,8 +115,8 @@ pub(super) struct Sim<'a> {
     /// its atoms now, every one a constant.
     pub(super) msg_set: HashMap<usize, Vec<MAtom>>,
     /// In the pd modes, on the build that models the lifted classes, the static schedule also models a control
-    /// `line` the loadbang instant and `del` bangs feed (`pdctlline.rs`) and a `print` a scheduled dispatch reaches;
-    /// `false` everywhere else, where both are refused.
+    /// `line` the loadbang instant and `del` bangs feed (`pdctlline.rs`), a `print` a scheduled dispatch reaches and
+    /// the value computation a dispatch reaches ([`Self::folds_at`]); `false` everywhere else, where all three are refused.
     pub(super) line_static: bool,
     /// Each modelled `line`'s state, from the first message into it.
     pub(super) pd_lines: HashMap<usize, super::pdctlline::PdLineSt>,
@@ -313,8 +313,8 @@ impl<'a> Sim<'a> {
         ops: &mut Vec<CtlOp>,
         depth: usize,
     ) -> Result<(), String> {
-        // A modelled `line`'s grain tick folds one too (its plan fires every dispatch in Pd's order).
-        if cur.is_some() && !self.at_line_tick(cur) {
+        // A scheduled dispatch folds one only where its plan fires every dispatch in Pd's order (`folds_at`).
+        if !self.folds_at(cur) {
             return Err(cerr(
                 n,
                 "a control binop reached from a scheduled del bang is not supported (only the \
@@ -428,7 +428,7 @@ impl<'a> Sim<'a> {
         ops: &mut Vec<CtlOp>,
         depth: usize,
     ) -> Result<(), String> {
-        if cur.is_some() && !self.at_line_tick(cur) {
+        if !self.folds_at(cur) {
             return Err(cerr(
                 n,
                 "a control unop reached from a scheduled del bang is not supported (only the \
@@ -483,7 +483,7 @@ impl<'a> Sim<'a> {
         ops: &mut Vec<CtlOp>,
         depth: usize,
     ) -> Result<(), String> {
-        if cur.is_some() {
+        if !self.folds_at(cur) {
             return Err(cerr(
                 n,
                 "a number object reached from a scheduled del bang is not supported (only the \
@@ -557,6 +557,17 @@ impl<'a> Sim<'a> {
         self.syn_origin
             .get(&node)
             .is_some_and(|(org, _)| self.lifted.contains(org))
+    }
+
+    /// Does the instant `cur` fold value computation (a control binop / unop, a value / routing / conversion object,
+    /// a `list` object, a `,` message box)? The loadbang instant always does. A scheduled dispatch (a `del` bang, a
+    /// modelled `line`'s grain tick) does on the build that models the lifted classes in the pd modes
+    /// ([`Self::line_static`]): its plan fires every dispatch at compile time in Pd's order (`bmc_dispatches`), so
+    /// the state each object stores (an `f`'s value, a binop's operands, `pack`'s slots, `change`'s last value)
+    /// carries from the loadbang instant through the dispatches as Pd's does, and what a dispatch sends into the
+    /// signal graph or a `print` is a constant of that dispatch. hvcc mode and every other build refuse there.
+    pub(super) fn folds_at(&self, cur: Option<usize>) -> bool {
+        cur.is_none() || self.line_static
     }
 
     /// The refusal of a message into synthetic node `node` (its inlet `inlet`) of a lifted value object that the
@@ -1306,10 +1317,10 @@ impl<'a> Sim<'a> {
         if !is_hv_prim(n) || unop_of(&n.name).is_some() {
             return Ok(false);
         }
-        if cur.is_some() && n.name == HV_LIST {
+        if !self.folds_at(cur) && n.name == HV_LIST {
             return Err(cerr(n, LIST_DEL_REFUSAL));
         }
-        if cur.is_some() {
+        if !self.folds_at(cur) {
             return Err(cerr(n, VALUE_DEL_REFUSAL));
         }
         let node = n.index;
@@ -1833,9 +1844,9 @@ impl<'a> Sim<'a> {
             ));
         }
         if self.in_lifted(node) {
-            // A lifted class reached from a `del` dispatch: a scheduled instant the loadbang schedule cannot fold (the
-            // primitives' own refusal, given here for every node of the expansion, its binops and triggers too).
-            if cur.is_some() {
+            // A lifted class reached from a scheduled dispatch an instant that does not fold it (`folds_at`): the
+            // primitives' own refusal, given here for every node of the expansion, its binops and triggers too.
+            if !self.folds_at(cur) {
                 return Err(cerr(n, VALUE_DEL_REFUSAL));
             }
             if let Some(why) = self.lifted_input_refusal(node, inlet, msg) {
@@ -1919,10 +1930,11 @@ impl<'a> Sim<'a> {
                 // Cycle 41: hvcc's `cMsg_*_sendMessage` builds and sends each local
                 // part in order (ControlMessage.get_C_impl: per part
                 // `msg_init(m, len, msg_getTimestamp(n))`, `msg_setElementToFrom(m,
-                // i, n, k-1)` for `$k`, then every receiver), only at the loadbang
-                // instant.
+                // i, n, k-1)` for `$k`, then every receiver), at an instant that folds
+                // it (`folds_at`: the loadbang instant; a scheduled dispatch in the pd modes'
+                // lifted build).
                 let on = self.node(org)?;
-                if cur.is_some() {
+                if !self.folds_at(cur) {
                     return Err(cerr(on, SEQ_REFUSAL));
                 }
                 for part in split_msg(n)?.local {

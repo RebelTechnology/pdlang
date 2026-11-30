@@ -427,8 +427,9 @@ refused; it is measured for twenty-one, which are lifted:
   truncate toward zero, and `[f]` / `[+ 1]` counters, two messages into one box and `f` into `i` match. Two things differ and are
   modelled for the lifted objects only: Pd's `(int)` cast has no negative zero (`[i]` of `-0.5` outputs `0`; hvcc's `ceilf` outputs
   `-0`, which hvcc mode keeps), and a list or a symbol into one is refused with the old text (Pd outputs the first atom, hvcc the
-  whole message: no row measures either). A lifted object reached from a scheduled `del` bang gives `VALUE_DEL_REFUSAL` in the
-  static build, and the patch is refused with its old text.
+  whole message: no row measures either). A lifted object reached from a scheduled `del` bang is folded at the dispatch in the
+  pd modes (the dispatch rule below); in hvcc mode it gives `VALUE_DEL_REFUSAL` in the static build, and the patch is refused
+  with its old text.
 - **Control `line` (the pd modes).** The same lifted build also models, in libpd and pdlang mode, a control `line` with Pd's
   creation arguments (`line_new`: two floats at most) that the loadbang instant and `del` bangs feed, whatever it reaches (`Sim::pd_line_send`,
   `pdctlline.rs`, over the run-time queue's own `pd_line_value` / `pd_line_done` / `pd_line_go`; src/x_time.c 241-335): `line_float`
@@ -436,15 +437,14 @@ refused; it is measured for twenty-one, which are lifted:
   `line_ft1`, the grain inlet, `line_stop`, `line_set` and Pd's `obj_list` (a list's second atom into the ramp time, its third into
   the grain). Each grain tick is a scheduled dispatch of the schedule (its `del_node` the line, its parent the instant that armed it),
   and its ops are what the tick's value does to the signal graph, so a ramp into a `*~` / `sig~` / `osc~` inlet is Pd's per-grain
-  steps, in Pd time units at compile time; the last tick's re-arm is the queue's rounded-up f32 ms. A plan that may model a line (the
-  patch has one) fires its dispatches in Pd's order (time, the parent's rank, the insertion rank: `pd_order`'s key) rather than in
-  creation order, and a tick folds the control binops / unops it reaches. The rule for a `del` bang into a line: it is modelled as a
+  steps, in Pd time units at compile time; the last tick's re-arm is the queue's rounded-up f32 ms. The plan fires its dispatches
+  in Pd's order (the dispatch rule below), and a tick folds what a `del` bang folds. The rule for a `del` bang into a line: it is modelled as a
   message at the loadbang instant is, at the bang's Pd time. Pd's order fires every tick before the bang first (a tick of the same
   time first only when its clock was set before the del's: `clock_set` inserts after every clock of the same time), so the line's
   pending tick is the one Pd's `clock_delay` (a ramp) or `clock_unset` (a jump, `stop`, `set`) cancels; a delayed start, a retarget
-  mid-ramp, a second ramp after the first ends, `stop`, `set` and a jump all follow. What the del dispatches do not fold stays
-  refused at a tick (a lifted class gives `VALUE_DEL_REFUSAL`) and so does a message into a line from a
-  line's grain tick (a line's output fed into a line: `LINE_DEL_REFUSAL`), a `,` message box from a del bang (`SEQ_REFUSAL`), one
+  mid-ramp, a second ramp after the first ends, `stop`, `set` and a jump all follow. What the dispatches do not fold stays
+  refused at a tick (the dispatch rule's list below), and so does a message into a line from a
+  line's grain tick (a line's output fed into a line: `LINE_DEL_REFUSAL`) and one
   Pd has no method for (a bang, another symbol, `set` without a float: `LINE_MSG_REFUSAL`); each such patch reports its old text
   ("value computation is not modelled ..."). A ramp whose ticks, with the plan's other dispatches, pass the schedule's 4096
   (`LINE_TICKS_REFUSAL`, next item) is refused with that text, which the public build reports in place of the old one.
@@ -452,6 +452,25 @@ refused; it is measured for twenty-one, which are lifted:
   Rows `tests/cases/linestatic.mk` (exact and line-exact in both pd modes); unit tests `desugar/linestatic_tests.rs`. Still refused
   on the static schedule: `vline~` (the queue's, `vline.rs`), and hvcc mode's `value` / `v` / `makefilename`, which hvcc rejects
   itself (`ERROR_UNKNOWN_OBJECT`).
+- **Value computation a scheduled dispatch reaches (the pd modes): the dispatch rule.** The same lifted build folds, in libpd and
+  pdlang mode, what a `del` bang or a control `line`'s grain tick reaches as the loadbang instant folds it, at the dispatch's time
+  (`Sim::folds_at`): a control binop / unop, a value / routing / conversion object (`f` `int` `sel` `route` `spigot` `moses`
+  `change` `swap` `pack` `unpack` `clip` `mtof` `ftom` `dbtopow` `dbtorms` `powtodb` `rmstodb`, the lifted classes above), a `list`
+  object, and a `,` message box. The plan fires its dispatches at compile time in Pd's order (time, the parent's rank, the insertion
+  rank: `pd_order`'s key, `bmc_dispatches`), the order the run-time tables replay, so the state each object stores (an `f`'s value,
+  a counter, a binop's operands, `pack`'s slots, `change`'s last value) carries from the loadbang instant through the dispatches as
+  Pd's does: two dels of one time fire in the order they were armed (`clock_set` puts a clock after those already set for its
+  time), and a del armed later for an earlier time fires first. What a dispatch sends on is a constant of that dispatch, so the
+  codegen is the one a dispatch's `sig~` / `osc~` value or `print` already has. A `,` box whose parts reach a signal object counts
+  only when each reaches a scalar input (a `sig~`, an `osc~` / `phasor~` frequency: the last part of an instant is the value the
+  signal reads, Pd's `sig_tilde_float`); one into any other signal object (a `line~`'s jump and ramp) keeps `SEQ_REFUSAL`. Still
+  refused at a dispatch in the pd modes, each with its text: a control send / `s` ("a control send reached from a scheduled del
+  bang ..."), a control `expr` (`EXPR_STATIC_ONLY`), an embedded `soundfiler read`, a message into a line from a grain tick
+  (`LINE_DEL_REFUSAL`), and a value class outside the lifted classes whose output reaches a signal object (`random`, `value`,
+  `until`, ...: "value computation is not modelled ..."), and the patch reports the first build's text. hvcc mode keeps every del refusal
+  (`VALUE_DEL_REFUSAL`, `LIST_DEL_REFUSAL`, `SEQ_REFUSAL`, the binop / unop / number-object texts). A patch an earlier route builds
+  keeps it. Rows `tests/cases/deldval.mk` (exact and line-exact in both pd modes); unit tests `control/simdeldval_tests.rs` and the
+  per-class `..._reached_from_a_del_dispatch_...` tests.
 - **A `print` a scheduled dispatch reaches (the pd modes).** The same lifted build prints, in libpd and pdlang mode, a `print` that
   a `del` bang or a control `line`'s grain tick reaches (directly, or through what the dispatch folds: a `[t f f]`, a binop / unop
   at a tick): it is an op of the dispatch (`CtlOp::Print`), its atoms the dispatch's values, and it prints at the dispatch's time as

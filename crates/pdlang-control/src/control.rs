@@ -876,6 +876,9 @@ mod constmsg_tests;
 mod named_warnings_tests;
 #[cfg(test)]
 mod pdtablelist_cycle122_tests;
+/// Value computation a scheduled `del` bang reaches, folded at the dispatch (libpd / pdlang mode).
+#[cfg(test)]
+mod simdeldval_tests;
 /// `f` / `float` / `i` / `int` whose output reaches a signal object, on the static loadbang schedule.
 #[cfg(test)]
 mod simvalue_cycle285_tests;

@@ -349,13 +349,15 @@ fn a_lifted_class_that_reaches_a_refused_class_moves_no_text() {
 }
 
 #[test]
-fn each_class_reached_from_a_del_dispatch_gives_the_del_refusal() {
+fn each_class_reached_from_a_del_dispatch_folds_in_the_pd_modes_only() {
     for mode in MODES {
-        for (class, name, out) in [
-            ("sel 3", "sel", 1),
-            ("route 3", "route", 1),
-            ("spigot 1", "spigot", 0),
-            ("moses 3", "moses", 1),
+        // The connected outlet, and the `sig~` values the dispatch sends there (a `3` matches `sel 3` / `route 3`,
+        // so their reject outlet sends nothing).
+        for (class, name, out, sent) in [
+            ("sel 3", "sel", 1, vec![]),
+            ("route 3", "route", 1, vec![]),
+            ("spigot 1", "spigot", 0, vec![3.0]),
+            ("moses 3", "moses", 1, vec![3.0]),
         ] {
             // loadbang -> del 10 -> [3( -> class -> sig~
             let p = pt(
@@ -366,6 +368,20 @@ fn each_class_reached_from_a_del_dispatch_gives_the_del_refusal() {
                 ),
                 mode,
             );
+            if mode != CompatMode::Hvcc {
+                let plan = static_plan(&p);
+                assert!(plan.root_ops.is_empty());
+                let v: Vec<f32> = plan.dispatches[0]
+                    .ops
+                    .iter()
+                    .filter_map(|o| match o {
+                        CtlOp::SigSet { v, .. } => Some(*v),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(v, sent, "{:?} {}", mode, class);
+                continue;
+            }
             let e = lifted(&p).unwrap_err();
             assert!(e.contains(VALUE_DEL_REFUSAL), "{:?} {}: {}", mode, class, e);
             assert!(e.contains(&format!("(inside `{}`, node 3)", name)), "{}", e);
