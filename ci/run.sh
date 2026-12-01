@@ -1452,21 +1452,16 @@ cyclone_ext () {
 # through pdlang_host_send, vs mainline hvcc (native gcc + emcc) driven by the same host sends
 # (7 columns + ARM link), and the parameter descriptor (pdlang_param_info) vs hvcc's metadata
 # (descN / descW / descD). `--probe-audio` rows also compare audio (aN / aW = snr_cluster vs hvcc
-# native gcc / emcc, aG = spot golden). The rows of PARAMVEC_LISTS also cover run-time control into
-# the signal graph without a host parameter (tgl / phasor~ / snapshot~, lop~ / hip~ cutoffs, osc~
-# phase), vcf~ / vd~, s~ / r~ in a signal sub-patch, the declared-range rows, poly.pd counting
-# loops, hvcc control tables and `poly` boxes; most groups have a negative row. The first
-# host-parameter, audio-input and signal sub-patch probes (and the OWL patches HeavyTest.pd,
-# witch-template.pd, template.pd) are the compliance suite's tests/cases/hvparam.mk rows; hvcc's
-# speed patches (test-00/01/03-fire, test-10..15-obj-*), the env~, GOP / `$N`-abstraction and
-# delay-line-in-a-sub-patch probes are its tests/cases/hvctl.mk rows.
-PARAMVEC_LISTS=("$HARNESS/testdata/fm3-cycle67/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle67/paramvec-rows.txt"
-                "$HARNESS/testdata/fm4-cycle68/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle68/paramvec-rows.txt"
-                "$HARNESS/testdata/fm5-cycle69/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle69/paramvec-rows.txt"
-                "$HARNESS/testdata/fm6-cycle70/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle70/paramvec-rows.txt"
-                "$HARNESS/testdata/fm7-cycle71/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle71/paramvec-rows.txt"
-                "$HARNESS/testdata/fm8-cycle72/paramvec-rows.txt" "$HARNESS/testdata/fm9-cycle73/paramvec-rows.txt"
-                "$HARNESS/testdata/fm15-cycle79/paramvec-rows.txt" "$HARNESS/testdata/srtilde-cycle219/paramvec-rows.txt"
+# native gcc / emcc, aG = spot golden). The rows of PARAMVEC_LISTS also cover the declared-range
+# rows, sr~ and bang prints, symbol atoms, poly.pd counting loops, hvcc control tables and `poly`
+# boxes. The first host-parameter, audio-input and signal sub-patch probes (and the OWL patches
+# HeavyTest.pd, witch-template.pd, template.pd) are the compliance suite's tests/cases/hvparam.mk
+# rows; hvcc's speed patches (test-00/01/03-fire, test-10..15-obj-*), the env~, GOP /
+# `$N`-abstraction and delay-line-in-a-sub-patch probes, and the run-time control of the signal
+# graph (tgl / phasor~ / snapshot~ on the queue, lop~ / hip~ cutoffs, osc~ phase, vcf~ / vd~,
+# snapshot~ outlet order in sub-patches, s~ / r~ in a signal sub-patch, `line` into delread~, a
+# root-graph queue sig~ in an abstraction) are its tests/cases/hvctl.mk rows.
+PARAMVEC_LISTS=("$HARNESS/testdata/fm15-cycle79/paramvec-rows.txt" "$HARNESS/testdata/srtilde-cycle219/paramvec-rows.txt"
                 "$HARNESS/testdata/bang-cycle220/paramvec-rows.txt" "$HARNESS/testdata/symbolatom-cycle221/paramvec-rows.txt"
                 "$HARNESS/testdata/polycount-cycle223/paramvec-rows.txt" "$HARNESS/testdata/hvtabq-cycle229/paramvec-rows.txt"
                 "$HARNESS/testdata/hvtabqabs-cycle230/paramvec-rows.txt" "$HARNESS/testdata/poly-cycle270/paramvec-rows.txt")
@@ -1480,12 +1475,12 @@ paramvec_run () {
     # shellcheck disable=SC2207
     rows+=($(cat "$f"))
   done
-  say "paramvec: harness/param_vectors.py --pdlang (host parameters + run-time control: 102 probes (44 with audio, incl. 12 tgl / phasor~ / snapshot~ queue rows, 9 lop~ / hip~ cutoff / osc~ phase / unfed tgl queue rows, 5 vcf~ / vd~ extra-arg rows, 4 s~ / r~ in a signal sub-patch rows, 9 declared-range pending-proof rows, 5 poly.pd counting-loop rows (pc223a-d static, pc223h host-fed through the widened queue loop), 10 hvcc control tabwrite / tabread rows (hq229), 11 hvcc `\$0-` abstraction-table and cross-canvas table rows (hq230, hq230g), 16 hvcc `poly` box rows (ppoly270)) + 11 negatives)"
+  say "paramvec: harness/param_vectors.py --pdlang (host parameters + run-time control: 60 probes (2 with audio, the sr~ and bang rows), incl. 9 declared-range pending-proof rows, 5 poly.pd counting-loop rows (pc223a-d static, pc223h host-fed through the widened queue loop), 10 hvcc control tabwrite / tabread rows (hq229), 11 hvcc \$0- abstraction-table and cross-canvas table rows (hq230, hq230g), 16 hvcc poly box rows (ppoly270); no negative row)"
   python3 "$HARNESS/param_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$SCRATCH_DIR/pdlang_paramvec" "${rows[@]}" "$@"
   rc=$?
   echo "paramvec wall time: $(( $(date +%s) - t0 )) s"
-  [ $rc -eq 0 ] || fail "paramvec: a host-parameter trace or descriptor differs from the golden / hvcc, or the negative row was not rejected (rc=$rc)"
-  echo "paramvec: PASS (every row line-exact native + wasm; audio rows inf / >= 90 dB vs hvcc native + emcc; descriptors = hvcc; ARM links; the negative rows rejected)"
+  [ $rc -eq 0 ] || fail "paramvec: a host-parameter trace or descriptor differs from the golden / hvcc (rc=$rc)"
+  echo "paramvec: PASS (every row line-exact native + wasm; audio rows inf / >= 90 dB vs hvcc native + emcc; descriptors = hvcc; ARM links)"
 }
 
 paramvec () {

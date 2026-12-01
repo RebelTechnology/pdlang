@@ -176,7 +176,10 @@ In order, each leg failing the tier:
   descriptor, `param-info`), each also as a wasm32 render and a thumbv7em link. hvcc's speed patches
   (`test-00/01/03-fire`, `test-10..15-obj-*`) and the run-time control probes of the queue into prints and signals,
   `env~` / `moses`, GOP and `$N` abstractions and delay lines in signal sub-patches are the `-hvcc` rows of
-  `tests/cases/hvctl.mk` (trace and audio vs hvcc's own C, the same derived rows).
+  `tests/cases/hvctl.mk` (trace and audio vs hvcc's own C, the same derived rows), as are the host-fed run-time
+  control probes of the signal graph (`tgl` / `phasor~` / `snapshot~` on the queue, `lop~` / `hip~` cutoffs and
+  `osc~` phase, `vcf~` / `vd~`, `snapshot~` outlet order in sub-patches, `s~` / `r~` in a signal sub-patch, `line`
+  into `delread~`, a root-graph queue `sig~` in an abstraction; their descriptors too, `param-info`).
 - **fm-gate**: FascinationMachine I-V, each with its committed parameter events, must stay
   `PARITY MATCH` (native + wasm vs hvcc native + emcc, trace + descriptor, ARM link).
 - **plib-gate**: every patch of `harness/plib/gate-patches.txt` keeps its `MATCH` / `MATCH-SILENT`

@@ -1,0 +1,17 @@
+#N canvas 0 0 400 300 10;
+#X obj 10 10 loadbang;
+#X obj 10 40 delay 2;
+#X msg 10 70 -1;
+#X obj 120 70 print D;
+#X obj 10 120 sig~ 0.25;
+#X obj 80 120 sig~ 1000;
+#X obj 10 160 vcf~ 2;
+#X obj 10 200 dac~;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 2 0 6 2;
+#X connect 2 0 3 0;
+#X connect 4 0 6 0;
+#X connect 5 0 6 1;
+#X connect 6 0 7 0;
+#X connect 6 1 7 1;
