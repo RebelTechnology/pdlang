@@ -24,3 +24,17 @@ pldl_d_bare-libpd pldl_d_bare-pdlang: golden/libpd/pldl_d_bare.out
 pldl_e_semik-libpd pldl_e_semik-pdlang: golden/libpd/pldl_e_semik.out
 	exact $@ $^
 	trace $@ $^
+
+# unpack's type check (`unpack_list`, src/x_connective.c): an atom whose type is not its slot's posts `unpack: type
+# mismatch` and sends nothing from that slot; the other slots still send, right to left. `[list $1 2( -> [unpack s
+# f]` (`b: 2`, the post; outlet 1 to audio), `[list $1 foo( -> [unpack s s]` (`d: symbol foo`, the post) and `->
+# [unpack f f]` (the post, `e: 0`).
+pldl_c_unptype-libpd pldl_c_unptype-pdlang: golden/libpd/pldl_c_unptype.out
+	exact $@ $^
+	trace $@ $^
+
+# `[list foo $1(` into `[unpack symbol float]` and `[unpack s f]`: a slot's type is the first letter of its word
+# (`unpack_new`, src/x_connective.c), so both send `symbol foo` and the count, each printed.
+pldl_f_unpword-libpd pldl_f_unpword-pdlang: golden/libpd/pldl_f_unpword.out
+	exact $@ $^
+	trace $@ $^

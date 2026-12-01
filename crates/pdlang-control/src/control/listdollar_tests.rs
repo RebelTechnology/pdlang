@@ -119,6 +119,72 @@ fn a_bare_list_into_a_value_objects_right_inlet_stays_refused() {
     }
 }
 
+/// `[r go] -> [MSG( -> [unpack ARGS]`, its outlets to `[print a]` / `[print b]`.
+fn unpack_body(msg: &str, args: &str) -> String {
+    format!(
+        "#X obj 10 10 r go;\n#X msg 10 40 {};\n#X obj 10 80 unpack {};\n#X obj 10 120 print a;\n\
+         #X obj 100 120 print b;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+         #X connect 2 1 4 0;\n",
+        msg, args
+    )
+}
+
+#[test]
+fn unpack_sends_an_atom_only_from_a_slot_of_its_type() {
+    // the error post is a print line labelled `error`, after the right slot's output (right to left)
+    let run = |msg: &str, args: &str, mode| {
+        let events: Vec<HostEvent> =
+            vec![Err(512), Ok((hv_hash_str("go"), 0.0, vec![3.0])), Err(512)];
+        build_queue(&pt(&unpack_body(msg, args), mode))
+            .unwrap()
+            .run_host(48000.0, &events)
+            .0
+            .into_iter()
+            .map(|(_, l, v)| {
+                format!(
+                    "{}: {}",
+                    l,
+                    v.iter().map(tval_text).collect::<Vec<_>>().join(" ")
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    for mode in PD_MODES {
+        assert_eq!(
+            run("list \\$1 2", "s f", mode),
+            ["b: 2", "error: unpack: type mismatch"],
+            "{:?}",
+            mode
+        );
+        assert_eq!(
+            run("list \\$1 foo", "s s", mode),
+            ["b: symbol foo", "error: unpack: type mismatch"],
+            "{:?}",
+            mode
+        );
+        assert_eq!(
+            run("list \\$1 foo", "f f", mode),
+            ["error: unpack: type mismatch", "a: 3"],
+            "{:?}",
+            mode
+        );
+        // `symbol` / `float` slot names, a number argument (a float slot), a pointer slot (never an atom's type)
+        assert_eq!(
+            run("list \\$1 foo", "float symbol", mode),
+            ["b: symbol foo", "a: 3"]
+        );
+        assert_eq!(
+            run("list \\$1 2", "0 p", mode),
+            ["error: unpack: type mismatch", "a: 3"]
+        );
+    }
+    // hvcc mode's `__slice` sends every atom of the message as it comes, its `list` word too
+    assert_eq!(
+        run("list \\$1 foo", "f f", CompatMode::Hvcc),
+        ["b: 3", "a: list"]
+    );
+}
+
 #[test]
 fn the_empty_list_and_slot_helpers() {
     let f = |v: f32| QAtom::F(QV::K(v));
@@ -137,6 +203,13 @@ fn the_empty_list_and_slot_helpers() {
     assert!(!pd_unpack_slot_takes(Some(&ty("f")), &s("foo")));
     assert!(!pd_unpack_slot_takes(Some(&ty("p")), &f(2.0)));
     assert!(!pd_unpack_slot_takes(Some(&ty("p")), &s("foo")));
+    // the slot's creation word types it by its first letter (`unpack_new`); a bad word is a float slot
+    assert!(pd_unpack_slot_takes(Some(&ty("symbol")), &s("foo")));
+    assert!(!pd_unpack_slot_takes(Some(&ty("symbol")), &f(2.0)));
+    assert!(pd_unpack_slot_takes(Some(&ty("float")), &f(2.0)));
+    assert!(!pd_unpack_slot_takes(Some(&ty("pointer")), &s("foo")));
+    assert!(pd_unpack_slot_takes(Some(&ty("x")), &f(2.0)));
+    assert!(!pd_unpack_slot_takes(Some(&ty("x")), &s("foo")));
     // a slice with no slot type (hvcc mode's) sends every atom
     assert!(pd_unpack_slot_takes(None, &s("foo")));
     assert!(pd_unpack_slot_takes(None, &f(2.0)));

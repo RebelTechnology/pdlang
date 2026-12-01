@@ -165,12 +165,13 @@ pub(super) fn is_pd_empty_list(msg: &[QAtom]) -> bool {
 }
 
 /// libpd / pdlang mode: whether an `unpack` slot of type `slot` sends atom `a` (`unpack_list`, src/x_connective.c:
-/// the atom's type must be the slot's). A pd-mode `unpack`'s `__slice` may hold its slot's type as its third
-/// argument (`s` a symbol, `p` a pointer, which no queue atom is, `f` a float); a slice without one sends every atom.
+/// the atom's type must be the slot's). A pd-mode `unpack`'s `__slice` holds its slot's creation word as its third
+/// argument (`expand::pd_unpack_typed_tmpl`), typed by its first letter as `unpack_new` does: `s` a symbol, `p` a
+/// pointer (which no queue atom is), anything else a float. A slice without one sends every atom.
 pub(super) fn pd_unpack_slot_takes(slot: Option<&Arg>, a: &QAtom) -> bool {
     match slot {
-        Some(Arg::Sym(t)) if t == "s" => matches!(a, QAtom::Sym(_) | QAtom::Id(_)),
-        Some(Arg::Sym(t)) if t == "p" => false,
+        Some(Arg::Sym(t)) if t.starts_with('s') => matches!(a, QAtom::Sym(_) | QAtom::Id(_)),
+        Some(Arg::Sym(t)) if t.starts_with('p') => false,
         Some(_) => matches!(a, QAtom::F(_)),
         None => true,
     }
