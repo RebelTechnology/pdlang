@@ -69,8 +69,14 @@ pub const UNUSED_HOST_RECEIVE: &str = "unused-host-receive";
 /// vanilla Pd by the canvases made before the patch.
 pub const DOLLAR_ZERO_VALUE: &str = "dollar-zero-value";
 
+/// An `#X` record of a selector Pd's canvas has no method for: Pd posts "canvas: no method for" and loads the file
+/// without it (pd modes).
+pub const UNKNOWN_RECORD: &str = "unknown-record";
+
 /// The words of a [`DOLLAR_ZERO_VALUE`] load line that [`Warning::from_load_line`] names it by.
 pub const DOLLAR_ZERO_VALUE_TEXT: &str = "uses a `$0` number as a value";
+/// The words of an [`UNKNOWN_RECORD`] load line that [`Warning::from_load_line`] names it by.
+pub const UNKNOWN_RECORD_TEXT: &str = "(Pd: \"canvas: no method for '";
 
 /// Every warning name, with what it means to a patch author (docs/CLI.md "Warnings" lists the same).
 pub const NAMES: &[(&str, &str)] = &[
@@ -171,6 +177,10 @@ pub const NAMES: &[(&str, &str)] = &[
         DOLLAR_ZERO_VALUE,
         "a box uses a $0 number as a value: pdlang's $0 numbers differ from vanilla Pd's",
     ),
+    (
+        UNKNOWN_RECORD,
+        "a record Pd's canvas has no method for is ignored, as Pd ignores it",
+    ),
 ];
 
 /// Is `name` a warning name?
@@ -205,12 +215,14 @@ impl Warning {
     }
 
     /// A load warning line of the front end (`pdtree`'s `LoadInfo.warnings`: `pdlang: warning: <file>:<l>:<c>:
-    /// ...`, a dropped bad or repeated `#X connect`, a box using a `$0` number as a value) with its name. A line of
-    /// another form keeps its text, named [`DROPPED_CONNECTION`].
+    /// ...`, a dropped bad or repeated `#X connect`, a box using a `$0` number as a value, a record of no canvas
+    /// method) with its name. A line of another form keeps its text, named [`DROPPED_CONNECTION`].
     pub fn from_load_line(line: &str) -> Warning {
         let text = line.strip_prefix(LINE_PREFIX).unwrap_or(line);
         let name = if text.contains(DOLLAR_ZERO_VALUE_TEXT) {
             DOLLAR_ZERO_VALUE
+        } else if text.contains(UNKNOWN_RECORD_TEXT) {
+            UNKNOWN_RECORD
         } else if text.contains("the repeat is dropped") {
             REPEATED_CONNECTION
         } else {

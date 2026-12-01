@@ -107,7 +107,8 @@ Connect  { rec, pos, src, outlet, dst, inlet }                           (ordina
 
 The tree is built LENIENTLY: malformed nesting / records are positioned `Diag`s (`record-before-canvas`,
 `unsupported-chunk`, `bad-record`, `restore-mismatch`, `unclosed-canvas`, `missing-xy`, `bad-connect`, `connect-range`,
-`unknown-record`, `unknown-chunk`; warnings `orphan-width`, `orphan-array-data`), rendered clang-style by `PdFile::check`,
+`unknown-record`, `unknown-chunk`; warnings `orphan-width`, `orphan-array-data`, and in Pd's reading an `unknown-record` of
+a selector the canvas has no method for, §2.22), rendered clang-style by `PdFile::check`,
 because the adapter must reproduce `parse_patch` on files pdparse accepts flat. The cycle-45 sketch below is the target
 shape S6 extends (`Abstraction{file, args, dollar_zero}`):
 
@@ -703,7 +704,9 @@ connection failed"`, drops the connection and loads the patch. The counts:
 * not checked (never a finding): an unknown class (Pd gives a box it cannot create dummy lets), an atom box, an `@hv_obj` box, an
   empty box, a class whose counts follow arguments in a way not modelled (`expr` family, iemguis, MIDI-in filters, `pipe`, `clone`,
   data-structure fields, `readsf~` / `writesf~`, `snake~`, ...: `PORTS_UNMODELLED`), a `$` class, and a whole file holding a record the
-  tree does not number (`unknown-record`, e.g. `#X scalar`; `#X listbox` in hvcc mode): its ordinals may not be Pd's.
+  tree refuses (an `unknown-record` error: in hvcc mode e.g. `#X scalar` or `#X listbox`, in the pd modes a canvas command such as
+  `#X bng`): its ordinals may not be Pd's. A selector Pd's canvas has no method for (an `unknown-record` warning) takes no index in
+  Pd either: such a file is checked.
 
 **`#X listbox`** (Pd's list box, saved like a `floatatom`; `canvas_atom` of `A_LIST`, `src/g_text.c`) takes a node ordinal and is
 an atom box (`ItemKind::ListBox`, never an outlet / inlet finding) in the pd modes: `PdFile::parse`. hvcc does not parse the
@@ -772,7 +775,10 @@ src/g_editor.c:4558). Each canvas, the root and every sub-patch, graph and abstr
 | `#N canvas` | no | src/g_canvas.c:2109 (`pd_canvasmaker`) | no |
 | `#N struct` (a template; Pd saves them before the root canvas) | no, read and ignored | src/g_template.c:679 `template_usetemplate` | ignored by hvcc; pdlang's hvcc mode refuses it (record 1, as before) |
 | `#A` (an array's or a `text define`'s data) | no | bound to the array or text created last | no |
-| any other `#X` selector | no box; an error | the canvas's editor methods (`graph` 2129, `bng` ... `numbox` 2140-2160, `pop`, `vis`, ...) never appear in a saved file; anything else is `canvas: no method for '...'` (src/m_class.c:300) | "Don't know how to parse line" |
+| a canvas command that makes a box: `graph`, `bng`, `toggle`, `vslider`, `hslider`, `hdial`, `vdial`, `hradio`, `vradio`, `vumeter`, `mycnv`, `numbox` | Pd would make one (an editor command, at the mouse); pdlang refuses the file | src/g_canvas.c:2129 `glist_glist`, 2140-2160 `canvas_bng` ... `canvas_numbox` | "Don't know how to parse line" |
+| another canvas command: `pop` `loadbang` `setbounds` `relocate` `vis` `menu-open` `map` `dirty` `clear` `click` `dsp` `rename`; a graph's `bounds` `goprect` `xticks` `yticks` `menuarray` `sort`; the editor's `mouse` `mouseup` `key` `motion` `menuclose` `cut` `copy` `paste` `paste-replace` `duplicate` `selectall` `deselectall` `reselect` `cycleselect` `undo` `redo` `tidy` `connect_selection` `texteditor` `editmode` `print` `menufont` `font` `zoom` `find` `findagain` `findparent` `done-popup` `donecanvasdialog` `arraydialog` `triggerize` `disconnect`; saving's `write` `read` `mergefile` `savetofile` `saveto` `saved` `menusave` `menusaveas` | Pd runs it as it reads the file (none is a record of a saved file); pdlang refuses the file | src/g_canvas.c 2164-2194, src/g_graph.c 1171-1187, src/g_editor.c 5124-5188, src/g_readwrite.c 894-909 | "Don't know how to parse line" |
+| a typed message: a number (`#X 5;`), `bang`, `float`, `symbol`, `list`, `pointer` | the canvas's default handlers (not modelled); pdlang refuses the file | src/m_class.c `pd_defaultbang` ... `pd_defaultlist`; src/m_binbuf.c:767 | "Don't know how to parse line" |
+| any other `#X` selector (no canvas method) | no box; Pd posts `error: canvas: no method for '...'` and loads the rest; pdlang ignores it with an `unknown-record` warning | src/m_class.c:300 `pd_defaultanything` | "Don't know how to parse line" |
 
 A scalar whose template does not exist when it is read creates no box (`glist_scalar`: "no such template", an error Pd
 posts); the rule counts every `#X scalar`, as a Pd-saved file writes its templates (`#N struct`) first.
@@ -785,8 +791,17 @@ node that keeps an index so that the refusal names it (hvcc refuses such a file)
   connect into it is a bad connection), the lowering keeps its index with a comment's placeholder and drops it as it
   drops a comment;
 * `#N struct` is read and ignored anywhere in the file;
-* an unknown `#X` selector refuses the file at its record: "record N: `#X bogus` is not a record Pd reads (Pd: \"canvas:
-  no method for 'bogus'\", no box)". (Pd itself loads the file without it; pdlang refuses rather than guess.)
+* an `#X` selector the canvas has no method for (`XRecord::NoMethod`) takes no index and is ignored, as Pd ignores it: the
+  tree's `unknown-record` is a warning, and the loader (`Expander::expand`, every file: root, sub-patches, abstractions)
+  adds one `LoadInfo::warnings` line, `pdlang: warning: <file>:<line>:<col>: \`#X bogus\` is ignored, as Pd ignores it
+  (Pd: "canvas: no method for 'bogus'", no box)`, which the driver prints as the `unknown-record` warning (docs/CLI.md
+  "Warnings"; `-Wno-unknown-record`, `-Werror=unknown-record`). The connect check (§ bad connections above) runs on such
+  a file. Pd's own post enters its trace; pdlang posts nothing at run time (`tests/cases/xrecord.mk`: `trace-except`);
+* a canvas command or a typed message (`XRecord::Unknown`, the rows above) refuses the file at its record: "record N:
+  `#X bng` is not a record pdlang reads (Pd: a canvas command that makes a box here, so the file's box indices would not
+  be pdlang's)", or "(Pd: a canvas command it runs as it reads the file, which pdlang does not model)", or "(Pd: a typed
+  message to the canvas, which pdlang does not model)"; the tree's `unknown-record` is an error (an abstraction holding
+  one is `abstraction-malformed`). No saved file holds one.
 
 **A box's id path.** A box of the root canvas is its index (`7`). A box inside a sub-patch, a graph or an abstraction
 instance is the index chain from the root down to it: `7/3` is box 3 of the canvas whose box is box 7 of the root (a

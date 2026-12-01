@@ -210,12 +210,47 @@ fn comments_and_abstractions() {
     );
 }
 
-/// A file with a record the tree does not read (here `#X bogus`; in hvcc's reading `#X scalar`) is not checked.
+/// A file with a record the tree refuses (Pd's reading: a canvas command, here `#X bng`; hvcc's: `#X scalar`) is not
+/// checked: its ordinals may not be Pd's. A selector Pd's canvas has no method for (`#X bogus`, an `unknown-record`
+/// warning) takes no index in Pd either, so such a file is checked as Pd sees it.
 #[test]
-fn a_file_with_an_unknown_record_is_not_checked() {
-    assert_eq!(bad(&osc("#X bogus 10 90;\n#X connect 0 0 9 0;\n")), vec![]);
+fn a_file_with_an_unknown_record_is_checked_unless_refused() {
+    let b = bad(&osc("#X bogus 10 90;\n#X connect 0 0 9 0;\n"));
+    assert_eq!(b.len(), 1, "{:?}", b);
+    assert_eq!(b[0].what, BadEnd::DstBox { have: 2 });
+    assert_eq!(bad(&osc("#X bng 10 90;\n#X connect 0 0 9 0;\n")), vec![]);
     let s = osc("#X scalar pbct 50 50 \\;;\n#X connect 0 0 9 0;\n");
     assert_eq!(bad_connects(&PdFile::parse_hvcc("t.pd", &s), &none), vec![]);
+}
+
+/// Pd's reading: a no-method record between two boxes leaves the connects' indices Pd's, so a connect into the box
+/// after it is found when its inlet is missing, and the record's warning and the dropped connection's both reach the
+/// load's warnings, in file order.
+#[test]
+fn a_no_method_record_and_a_bad_connect_both_warn() {
+    let s = format!(
+        "{}#X obj 10 10 loadbang;\n#X bogus;\n#X obj 10 40 print x;\n#X connect 0 0 1 0;\n#X connect 0 0 1 3;\n",
+        C
+    );
+    let d = dir("nomethod", &[("pbc_nm.pd", &s)]);
+    let p = d.join("pbc_nm.pd");
+    for m in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let (pt, i) = load_patch_file_mode(p.to_str().unwrap(), &s, m).expect("loads");
+        assert_eq!(pt.edges.len(), 1, "{:?}", m);
+        assert_eq!(i.warnings.len(), 2, "{:?}", i.warnings);
+        assert!(
+            i.warnings[0].contains(":3:1: `#X bogus` is ignored"),
+            "{}",
+            i.warnings[0]
+        );
+        assert!(i.warnings[1].contains(":6:1: "), "{}", i.warnings[1]);
+        assert!(
+            i.warnings[1].contains("connection is dropped"),
+            "{}",
+            i.warnings[1]
+        );
+    }
+    let _ = std::fs::remove_dir_all(&d);
 }
 
 /// Pd's reading: `#X scalar` is a box (object 2 here) with no inlet or outlet, so a connect into it is reported and

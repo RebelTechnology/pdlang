@@ -49,6 +49,12 @@ fn load_lines_are_named_by_what_they_drop() {
     );
     assert_eq!(zero.name, warn::DOLLAR_ZERO_VALUE);
     assert!(zero.text.starts_with("p.pd:3:1: `f $0` "));
+    let rec = Warning::from_load_line(
+        "pdlang: warning: p.pd:3:1: `#X bogus` is ignored, as Pd ignores it (Pd: \"canvas: no method for 'bogus'\", \
+         no box)",
+    );
+    assert_eq!(rec.name, warn::UNKNOWN_RECORD);
+    assert!(rec.text.starts_with("p.pd:3:1: `#X bogus` "));
 }
 
 #[test]

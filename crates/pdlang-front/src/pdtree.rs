@@ -507,6 +507,21 @@ impl PdFile {
                     }
                     // `#X xlabel` / `#X ylabel` (Pd's reading): a graph's axis labels, no box.
                     Some(sel) if boxindex::x_record(sel, reading) == XRecord::NoIndex => {}
+                    // Pd's reading: a selector the canvas has no method for is Pd's post, no box; one it
+                    // has a method for that is no record of a saved file is refused.
+                    Some(sel) if reading == Reading::Pd => {
+                        let sev = if boxindex::x_record(sel, reading) == XRecord::NoMethod {
+                            Severity::Warning
+                        } else {
+                            Severity::Error
+                        };
+                        diags.push(diag(
+                            sev,
+                            pos,
+                            "unknown-record",
+                            boxindex::pd_unread_text(sel),
+                        ))
+                    }
                     Some(sel) => diags.push(diag(
                         Severity::Error,
                         pos,
@@ -973,7 +988,8 @@ pub struct LoadInfo {
     pub(crate) dropped_coords: usize,
     /// Cycle 166 (B57): `pdlang: warning:` lines of the load (`libpd` / `pdlang` mode: every `#X connect`
     /// dropped because a box, outlet or inlet it names does not exist, [`bad_connects`], and, cycle 167, every
-    /// `#X connect` repeating an earlier one of its canvas, [`dup_connects`]), in parse order per file.
+    /// `#X connect` repeating an earlier one of its canvas, [`dup_connects`], and every `#X` record of a selector
+    /// the canvas has no method for, [`boxindex::XRecord::NoMethod`]), in parse order per file.
     /// The loader prints nothing: its callers print these.
     pub warnings: Vec<String>,
     /// Cycle 166 (B57): hvcc mode's refusals of the same `#X connect`s (hvcc fails on them), clang-rendered. They are
@@ -2076,11 +2092,12 @@ pub(crate) type AbsLets = Option<Option<(usize, usize)>>;
 /// of a class that is a user abstraction in this mode's lookup (`Some(None)`: an abstraction that cannot be
 /// read), `None` for any other class. A box whose counts are not modelled ([`vanilla_ports`], an atom box, an
 /// `@hv_obj` box, an empty box) is never an outlet / inlet finding. A file holding a record the tree does not
-/// number but Pd might (an `unknown-record`, e.g. `#X scalar`, or `#X listbox` under [`PdFile::parse_hvcc`]) is not checked at all: its
-/// ordinals may not be Pd's.
+/// number but Pd might (an `unknown-record` error, e.g. `#X listbox` under [`PdFile::parse_hvcc`], `#X bng` under
+/// [`PdFile::parse`]) is not checked at all: its ordinals may not be Pd's. An `unknown-record` warning (Pd's reading:
+/// a selector the canvas has no method for) takes no index in Pd either: such a file is checked.
 pub(crate) fn bad_connects(f: &PdFile, abstraction: &dyn Fn(&str) -> AbsLets) -> Vec<BadConnect> {
     let mut out = Vec::new();
-    if f.diags.iter().any(|d| d.code == "unknown-record") {
+    if f.errors().any(|d| d.code == "unknown-record") {
         return out;
     }
     let ports = |it: &Item| -> Option<(usize, usize)> {
@@ -2581,6 +2598,20 @@ impl Expander {
                 ));
                 dropped.insert(d.rec);
             }
+            // A `#X` selector the canvas has no method for: Pd posts "no method", makes no box and loads the rest.
+            for d in f
+                .diags
+                .iter()
+                .filter(|d| d.code == "unknown-record" && d.severity == Severity::Warning)
+            {
+                warns.push((
+                    d.pos.offset,
+                    format!(
+                        "pdlang: warning: {}:{}:{}: {}",
+                        f.path, d.pos.line, d.pos.col, d.message
+                    ),
+                ));
+            }
         }
         warns.sort_by_key(|w| w.0);
         self.info.warnings.extend(warns.into_iter().map(|w| w.1));
@@ -2986,8 +3017,9 @@ mod legacy {
         }
     }
 
-    /// Pd's reading: the first `#X` record Pd does not read ([`XRecord::Unknown`]: Pd makes no box of it and posts
-    /// `canvas: no method for '...'`), refused before anything is numbered. hvcc's reading keeps such a record as a
+    /// Pd's reading: the first `#X` record pdlang does not read ([`XRecord::Unknown`]: a canvas command or a typed
+    /// message, which Pd would run), refused before anything is numbered; a selector the canvas has no method for
+    /// ([`XRecord::NoMethod`]) is a warning of the load, not refused. hvcc's reading keeps an unknown record as a
     /// placeholder node, whose refusal names it.
     fn refuse_unknown(f: &PdFile, reading: Reading) -> Result<(), ParseError> {
         if reading != Reading::Pd {
@@ -3001,10 +3033,7 @@ mod legacy {
                 if boxindex::x_record(sel, reading) == XRecord::Unknown {
                     return Err(ParseError {
                         record: ri + 1,
-                        reason: format!(
-                            "`#X {}` is not a record Pd reads (Pd: \"canvas: no method for '{}'\", no box)",
-                            sel, sel
-                        ),
+                        reason: boxindex::pd_unread_text(sel),
                     });
                 }
             }
@@ -4766,7 +4795,12 @@ mod tests {
         assert!(
             codes(&tree("#N canvas 0 0 1 1 10;\n#X connect 0 x 0 0;\n")).contains(&"bad-connect")
         );
-        assert!(codes(&tree("#N canvas 0 0 1 1 10;\n#X bogus 1;\n")).contains(&"unknown-record"));
+        // Pd's reading: a no-method selector is a warning, a canvas command an error; hvcc's: both errors.
+        let bogus = "#N canvas 0 0 1 1 10;\n#X bogus 1;\n";
+        assert!(codes(&tree(bogus)).contains(&"unknown-record"));
+        assert!(tree(bogus).check().is_ok());
+        assert!(PdFile::parse_hvcc("t.pd", bogus).check().is_err());
+        assert!(tree("#N canvas 0 0 1 1 10;\n#X vis 1;\n").check().is_err());
         assert!(codes(&tree("")).contains(&"no-canvas"));
     }
 
