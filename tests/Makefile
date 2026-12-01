@@ -15,8 +15,9 @@
 # derived rows no row file writes: <row>-wasm32 (built with --target=wasm32, linked with host.c by wasi-sdk's clang,
 # run under wasmtime, judged by the row's checks against the same golden) and <row>-thumbv7em (built for
 # thumbv7em-none-eabihf and linked with host.c by arm-none-eabi-gcc, never run: the check `link`), and <row>-hb<N>
-# (a unit patch's row with the host calling in blocks of N frames, from the markers patches/hostblock/*.host-blocks).
-# tests/README.md.
+# (a unit patch's row with the host calling in blocks of N frames, from the markers patches/hostblock/*.host-blocks),
+# and <row>-fmathhost (the row's build with -fmath=host and the libm map, judged against the row's own render, from
+# the markers patches/<family>/<patch>.fmath-host). tests/README.md.
 #   make try ROW=<row> CHECK="<check> [args]" [REF=<file>]   run one check on one row against REF (default: its
 #                       libpd golden), print the result
 #   make validate       check cases/*.mk and deviations.tsv against each other and tests/checks/

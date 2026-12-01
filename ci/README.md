@@ -128,8 +128,7 @@ In order, each leg failing the tier:
    `examples/host-c` programs (native, wasm32) byte for byte with the harness render of the same
    patch, events and block count (and requires another parameter set to differ); and checks that
    `docs/OBJECTS.md` is what `harness/gen_objects.py` generates from `docs/STATUS.md`
-   (`python3 harness/gen_objects.py > docs/OBJECTS.md` after editing STATUS). Then `hostmath`
-   (`-fmath=host` with the libm map renders the default build byte for byte) and `inexact-gate`
+   (`python3 harness/gen_objects.py > docs/OBJECTS.md` after editing STATUS). Then `inexact-gate`
    (`-fmath=host` with the OWL map within the tolerance limits, pdlang, libpd and hvcc mode, and
    `-fprecision=single` in pdlang and libpd mode, with and without `-fmath=host`; skipped without
    `PDLANG_OWLPROG_SRC`; `docs/DESIGN-inexact.md` section 4).
@@ -143,7 +142,8 @@ In order, each leg failing the tier:
 8. `sweep-err`.
 9. For each mode of `PDREF_GATE_MODES` (`libpd pdlang`): `pdcheck --compat <mode>`, the pdref gate,
    the plibpd gate and the fmpd gate (see [Compatibility modes](#compatibility-modes)).
-10. `tests`,
+10. `tests` (among its rows the `-fmath=host` builds with the libm map, byte for byte the default build's render
+    and with no transcendental libm call left: the `-fmathhost` rows of `tests/cases/hostmath.mk`),
     `extlib`, `fm-gate`,
     `plib-gate`, `forms-gate`, `vanilla-inv`, `hvcc-scope` (below).
 

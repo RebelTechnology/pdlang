@@ -35,7 +35,7 @@ object does not link there until it does. The undefined symbols of the six opera
 `expr~ pow`, `expr~ sin`, exp~, in pdlang and hvcc mode) are the imports and no libm name; without the flag they are
 libm's. Because the device's kernels are not libm, such a build is checked with tolerances, not bit-exactly
 (DESIGN-inexact.md); with the libm map (`examples/host-c/hostmath_libm.c`) it is the default build's output exactly
-(`harness/hostmath_check.sh`).
+(the `-fmathhost` rows of `tests/cases/hostmath.mk`).
 
 Every claim below is measured or cited; what is not known is marked **unknown**. The runs and scripts are in the loop's
 evidence dir `.10km/evidence/cycle190-worker3-fr5xfodc/` (cited as `EV/`; `EV/README.md` lists each file).

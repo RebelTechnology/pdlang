@@ -996,7 +996,7 @@ or block. The calls run inside `pdlang_init` and `pdlang_process` (coefficients,
 per-sample kernels), on the caller's thread. Values the compiler computes while compiling (the static start-up schedule)
 never call the host. `pdlang.h` declares every import; `-emit-header` lists each one the object calls, after the hooks; the object leaves each
 undefined, so a link without them fails with the names. `examples/host-c/hostmath_libm.c` defines every one as its libm
-function (the output is then the default build's, byte for byte: `harness/hostmath_check.sh`).
+function (the output is then the default build's, byte for byte: the `-fmathhost` rows of `tests/cases/hostmath.mk`).
 
 ## Control output: the `pdlang_host_print` import (cycle 39, task 39.1)
 

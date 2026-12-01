@@ -39,7 +39,8 @@ CASES := $(sort $(wildcard $(TESTS)/cases/*.mk))
 # The rows of cases/*.mk and those the suite derives from its hvcc-golden rows (tools/cases.py derived_rows): each
 # `<patch>-hvcc` row judged against golden/hvcc/<patch>.out also runs as `<patch>-hvcc-wasm32` (pdlang's wasm32
 # build, run under wasmtime, with the row's checks against the same golden) and `<patch>-hvcc-thumbv7em` (pdlang's
-# thumbv7em build, linked, never run: the check `link`). derived.mk holds their rules, written from cases/*.mk.
+# thumbv7em build, linked, never run: the check `link`), and the `<row>-hb<N>` and `<row>-fmathhost` rows (below).
+# derived.mk holds their rules, written from cases/*.mk.
 ALL_ROWS := $(shell python3 $(TESTS)/tools/cases.py --rows $(CASES))
 # The host blocks of the derived `<row>-hb<N>` rows (tools/cases.py host_block_rows: a unit patch called in blocks of
 # N frames, the markers patches/hostblock/<name>.host-blocks).
