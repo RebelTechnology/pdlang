@@ -4266,7 +4266,9 @@ fn build_queue_send<'ctx>(
             "ph",
         )
         .unwrap();
-    builder.build_store(qw(builder, base, ph, "php"), hdr).unwrap();
+    builder
+        .build_store(qw(builder, base, ph, "php"), hdr)
+        .unwrap();
     // (`pdlang_q_ins` lowered q_min / pmin)
     builder
         .build_store(hcp, builder.build_int_add(hc, one, "hc1").unwrap())
