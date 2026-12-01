@@ -34,7 +34,8 @@
 # SCRATCH_DIR (required: this session's scratch dir; ci/run.sh's host entry defaults it),
 # PDLANG_REFCACHE (on|off|verify, default on) and PDLANG_REFCACHE_DIR (see above),
 # CARGO_TARGET_DIR (passed in when set; `run` defaults it to $SCRATCH_DIR/pdlang_cargo_target, or with
-# PDLANG_CARGO_CACHE to the cache's target), PDLANG_CARGO_CACHE (unset: no cache),
+# PDLANG_CARGO_CACHE to the cache's target; one under neither the worktree, $SCRATCH_DIR nor the cache
+# exits 2 before docker runs, naming the variable and the mounts), PDLANG_CARGO_CACHE (unset: no cache),
 # BENCH_WARMUP, BENCH_REPS, BENCH_ARGS, PDLANG_CTX_PARTITION, PDLANG_REFCACHE_STATS (passed in when set),
 # the leg overrides `ci/run.sh` reads (the *_PD_PROBES / *_PROBES dirs, *_PD_BASELINES, *_BAR,
 # PDLANG_EXT_SETUPS; passed in when set, any path in the worktree or $SCRATCH_DIR; the list is in `run` below),
@@ -112,7 +113,53 @@ ensure () {
   fi
 }
 
+# A path as the container sees it: absolute (a relative one is relative to $PWD, the container's -w), `.`, `..`
+# and repeated slashes folded lexically. No symlink is resolved: a bind mount exposes its literal host path only.
+lexical_path () {
+  local p="$1" part
+  case "$p" in /*) ;; *) p="$PWD/$p" ;; esac
+  local parts=() out=()
+  IFS=/ read -ra parts <<< "$p"
+  for part in ${parts[@]+"${parts[@]}"}; do
+    case "$part" in
+      ''|.) ;;
+      ..) [ ${#out[@]} -gt 0 ] && out=("${out[@]:0:${#out[@]}-1}") ;;
+      *) out+=("$part") ;;
+    esac
+  done
+  [ ${#out[@]} -gt 0 ] || { echo /; return; }
+  printf '/%s' "${out[@]}"
+  echo
+}
+
+# Is path $1 the directory $2 or inside it (both lexical)?
+path_under () {
+  [ "$1" = "$2" ] && return 0
+  case "$1" in "${2%/}"/*) return 0 ;; esac
+  return 1
+}
+
+# A CARGO_TARGET_DIR the container cannot write where the host sees it fails inside as a bare cargo error (or
+# builds into the container's throwaway filesystem): refuse it before docker runs, naming the variable and the
+# read-write mounts it must lie under.
+check_target_dir () {
+  [ -n "${CARGO_TARGET_DIR:-}" ] || return 0
+  local t root scratch cache=""
+  t="$(lexical_path "$CARGO_TARGET_DIR")"
+  root="$(lexical_path "$ROOT")"
+  scratch="$(lexical_path "$SCRATCH_DIR")"
+  [ -n "$CARGO_CACHE" ] && cache="$(lexical_path "$CARGO_CACHE")"
+  if path_under "$t" "$root" || path_under "$t" "$scratch" || { [ -n "$cache" ] && path_under "$t" "$cache"; }; then
+    return 0
+  fi
+  echo "ci/container.sh: CARGO_TARGET_DIR=$CARGO_TARGET_DIR is under neither of the container's read-write mounts," \
+       "the worktree $root and SCRATCH_DIR $scratch${cache:+ (nor the cargo cache PDLANG_CARGO_CACHE $cache)}:" \
+       "cargo cannot build there; set it under one of them (e.g. \$SCRATCH_DIR/t_<worktree name>), or unset it" >&2
+  exit 2
+}
+
 run () {
+  check_target_dir
   ensure
   local tty=()
   [ -t 0 ] && [ -t 1 ] && tty=(-it)
