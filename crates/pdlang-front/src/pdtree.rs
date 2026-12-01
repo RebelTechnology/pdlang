@@ -4993,6 +4993,21 @@ mod tests {
         }
     }
 
+    /// The patch paths of hvcc mode's expected refusals: the compliance suite's `refused` rows
+    /// (`tests/cases/hvrefused.mk`, a row `<patch>-hvcc:` per patch), each `tests/patches/hvrefused/<patch>.pd`.
+    fn refused_row_paths(root: &std::path::Path) -> Vec<String> {
+        let rows =
+            std::fs::read_to_string(root.join("tests/cases/hvrefused.mk")).expect("hvrefused rows");
+        rows.lines()
+            .filter_map(|l| l.strip_suffix("-hvcc:"))
+            .map(|p| {
+                root.join(format!("tests/patches/hvrefused/{}.pd", p))
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect()
+    }
+
     /// The patch paths of one corpus file (sweep.py `parse_corpus`: `#` comments, `expect=`,
     /// `@geom`, `as NAME`, `=>` variants; `@anchors` -> the anchor patches).
     fn corpus_paths(root: &std::path::Path, corpus: &str) -> (Vec<String>, bool) {
@@ -5247,13 +5262,13 @@ mod tests {
     }
 
     /// Cycle 101: the corpus files (path suffixes) the cycle-101 rule changes (G101 carriers in `corpus.txt` /
-    /// `corpus-errors.txt` / `corpus-negative.txt`). Each was run through the sweep against hvcc (or explained) in
-    /// harness/testdata/sublets-cycle101/ before it was pinned here.
+    /// `corpus-negative.txt` / hvcc mode's expected refusals, `tests/cases/hvrefused.mk`). Each was run through the
+    /// sweep against hvcc (or explained) in harness/testdata/sublets-cycle101/ before it was pinned here.
     /// e73b and r50_03 keep their refusal text on master and the tip (logs/g101scan_r1.txt); s101_c2 is the cycle-101 row.
     const G101_CORPUS_CARRIERS: &[&str] = &[
-        "harness/testdata/fm9-cycle73/herr/e73b_queue_set_other_table.pd",
-        "harness/testdata/sublets-cycle101/probes/s101_c2.pd",
-        "harness/testdata/tables-cycle50/herr/r50_03_array_value_inf.pd",
+        "tests/patches/hvrefused/e73b_queue_set_other_table.pd",
+        "tests/patches/hvrefused/r50_03_array_value_inf.pd",
+        "tests/patches/hvrefused/s101_c2.pd",
     ];
 
     #[test]
@@ -5302,8 +5317,16 @@ mod tests {
             }
         }
         let mut per_corpus: Vec<(String, usize)> = Vec::new();
-        for c in ["corpus", "corpus-errors", "corpus-negative"] {
-            let (paths, has_anchors) = corpus_paths(&root, &format!("harness/{}.txt", c));
+        // The two corpus files, and hvcc mode's expected refusals (the suite's `refused` rows) as a third set.
+        let mut corpora: Vec<(&str, Vec<String>, bool)> = ["corpus", "corpus-negative"]
+            .into_iter()
+            .map(|c| {
+                let (paths, has_anchors) = corpus_paths(&root, &format!("harness/{}.txt", c));
+                (c, paths, has_anchors)
+            })
+            .collect();
+        corpora.push(("corpus-hvrefused", refused_row_paths(&root), false));
+        for (c, paths, has_anchors) in corpora {
             let mut n = 0usize;
             for p in paths {
                 let d = std::fs::read(&p).ok();
@@ -5820,14 +5843,14 @@ mod tests {
         assert!(
             hvir_in_corpora
                 .iter()
-                .any(|s| s.contains("/binsc-cycle99/probes/f99b_c03.pd [corpus-errors")),
+                .any(|s| s.contains("/hvrefused/f99b_c03.pd [corpus-hvrefused")),
             "{:?}",
             hvir_in_corpora
         );
         assert!(
             hvir_in_corpora.iter().all(|s| {
-                s.contains("/binsc-cycle99/probes/f99b_c03.pd [corpus-errors")
-                    || (s.contains("/testdata/hvir/phvir_") && s.contains("corpus-errors"))
+                s.contains("/hvrefused/f99b_c03.pd [corpus-hvrefused")
+                    || (s.contains("/hvrefused/phvir_") && s.contains("corpus-hvrefused"))
             }),
             "{:?}",
             hvir_in_corpora
@@ -6414,7 +6437,7 @@ mod sublets101_tests {
     const A: &str = include_str!("../../../harness/testdata/sublets-cycle101/probes/s101_a.pd");
     const B: &str = include_str!("../../../harness/testdata/sublets-cycle101/probes/s101_b.pd");
     const C: &str = include_str!("../../../harness/testdata/sublets-cycle101/probes/s101_c.pd");
-    const C2: &str = include_str!("../../../harness/testdata/sublets-cycle101/probes/s101_c2.pd");
+    const C2: &str = include_str!("../../../tests/patches/hvrefused/s101_c2.pd");
     const D: &str = include_str!("../../../harness/testdata/sublets-cycle101/probes/s101_d.pd");
 
     /// No plain `inlet~` / `outlet~` survives at canvas depth 1 (or without a nesting record, the flat read).
