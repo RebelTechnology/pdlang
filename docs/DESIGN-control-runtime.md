@@ -4495,21 +4495,18 @@ and `list split` gets its split point there (section 88). Both paths read the at
   of p279a (a list, a float, a bang, `symbol hi`, `foo 2`, `1 foo 2`, `foo`).
 - The run-time queue (`qsim.rs` `pd_list_q`, pd modes; the other types: section 88) emits stored ++ message from the left
   inlet. A message's atom kinds are static, so trim, combine and untrim are decided at compile time and only the atom
-  values (a host float) stay run-time locals; the stored list is a compile-time value, so there is no new `QStmt` / `QE`.
+  values (a host float) stay run-time locals; the stored list is a compile-time value (or, with a right inlet set at
+  run time, cells of a fixed shape: section 96), so there is no new `QStmt` / `QE`.
   A symbol or selector message prints as libpd prints it (`list a b hi`, `symbol hi`, `list foo 2`). The right inlet
   needs no wiring: an unconnected one keeps the creation atoms, which is the clone router's use. `list store` keeps
   its queue refusal, and so does every `__list` type in hvcc mode (`` `@hv __list` ... is not lowered by the run-time
   control queue (cycle 46) ``).
 
-**The queue's right-inlet rule.** The stored list is a compile-time value, so it can change only where the code is
-generated in execution order: the init target (every `loadbang`, generated first, once). A right-inlet message is
-lowered when (1) it is sent while the init target is generated, (2) it is a constant (floats, symbols, a bang), (3) the
-sender is a message box that only `loadbang`s (through `trigger`s, which keep no state and branch on nothing) feed, and
-(4) no left-inlet message of that object has been generated yet (a dispatch generated earlier, such as a delayed one,
-would otherwise see the old list). Every other feed (a host float or message, a delayed message, a message after the
-left inlet was used, a computed value) is refused by `` `list prepend`: a run-time right inlet is not lowered by pdlang ``
-(`queue_list_right_refusal`, `host.rs`, which names the type: `list append` and `list split` share the rule). A run-time right inlet would need a cell per stored atom with a
-run-time length, which no object has today; it is not claimed.
+**The queue's right-inlet rule.** When every message into the right inlet is a constant (floats, symbols, a bang) from
+a message box that only `loadbang`s (through `trigger`s, which keep no state and branch on nothing) feed, the stored
+list stays a compile-time value, replaced by each such message as the init target (every `loadbang`, generated first,
+once, in execution order) is generated. Any other feed (a host float or message, a delayed message, a computed value)
+keeps the list in queue cells, in its creation atoms' shape (section 96). `list append` and `list split` share the rule.
 
 **Shapes the lowering cannot match**: none was found. The seven shapes over one, two, no and symbol creation atoms match
 libpd line for line, and so do a host float (`7 5`, `7 -2.5`; with no atom, the float alone), the right inlet set by a
@@ -4731,8 +4728,9 @@ drops `list trim` / `list length` atoms; hvcc mode keeps its creation-atom text.
 `pd_list_shape_q` lowers `split`, `trim` and `length`. A queue message's shape is known at compile time (its float
 atoms may be run-time locals), so every output's shape and outlet is decided at compile time: no new `QStmt` / `QE`.
 `list split`'s point and `list append`'s stored list follow section 85's right-inlet rule (a constant at load, from a
-message box only `loadbang`s feed, before the left inlet is used); a split point that is not one float, and every other
-feed, is refused by `` `list <type>`: a run-time right inlet is not lowered by pdlang `` (`queue_list_right_refusal`).
+message box only `loadbang`s feed, or any message of the creation atoms' shape, in cells: section 96); a split point
+that is not one float, and a message of another shape, is refused by `` `list <type>`: a run-time right inlet is not
+lowered by pdlang `` (`queue_list_right_refusal`, `queue_list_right_refusal_at`).
 `list store` and every type in hvcc mode keep their refusals.
 
 **Measured.** The p343 rows of `tests/cases/vanobj.mk` (on plibpd, 1128 of 1128 in both pd modes): 9 probes
@@ -4985,5 +4983,44 @@ the loadbang instant routes control buses)" (C3), and a patch an earlier route b
    receives in Pd's order, a `line`'s ticks into a send, a receive sent at load and at a dispatch, and the kept
    refusals); the compliance suite's `tests/cases/delsend.mk` (`pdelsend_*`: the same shapes), `exact` + `trace` vs libpd
    in both pd modes.
+
+## 96. Lists' stored lists set at run time: `list append` / `prepend` / `split`'s right inlet, libpd / pdlang mode (G6)
+
+**Pd's rule** (`src/x_list.c` at f009fd8d). `list append` / `prepend` keep a copy of the last message into the right
+inlet (`x_alist`: `alist_list` stores a list's atoms, a bang the empty list; `alist_anything` the selector and its
+arguments, :99-137), initially the creation atoms; a message into the left inlet sends message ++ stored (`append`) or
+stored ++ message (`prepend`), the stored atoms copied before anything is sent (:210-309). `list split`'s right inlet is
+a float inlet onto `x_f` (`floatinlet_new`, :632); the left inlet reads `int n = x_f`, at least 0 (:637-659).
+
+**What lowers** (`qsim.rs` `pd_list_q`, `pd_list_entry`, `pd_list_set_q`; the queue's pd modes; hvcc mode unchanged).
+At an object's first message the queue fixes how it keeps its stored list (`LStore`): a compile-time value when the
+right inlet has no sender or only constants the init target sends (section 85), otherwise **queue cells** in the
+creation atoms' shape (`LStore::Cells`): one state cell per float creation atom (its initial value that atom; for
+`split`, one cell for the point, the first creation atom or 0), each symbol kept as it is (`LSlot::K`). The cells are
+allocated where the object is first reached, like a pd binop's `x_f1` cell, so both passes allocate them in one order.
+
+- A right-inlet message of that shape (as many atoms; a float, constant or run-time, where the creation atom is a float;
+  the same symbol where it is a symbol) is a `QStmt::Store` of each float into its cell; `split` takes one float.
+- A left-inlet message loads each cell (`QE::Load`) when it arrives, then combines as section 85 says: every output's
+  shape is still known at compile time, only its float values are run-time. `split` loads its point and truncates it as
+  Pd does (`QE::PdIdx` over `len + 2` cases, `cvttss2si`, clamped at 0): one `QStmt::If` on `QCond::BitsEq` per split
+  position `0 ..= len` (outlet 1 the tail, then outlet 0 the head), and one for any point past the end (outlet 2).
+- A message of another shape (another atom count, as `list append` with no creation atom set to two floats; another
+  symbol, a float where the creation atom is a symbol or the reverse, a run-time symbol; a split point that is not one
+  float) keeps the refusal, its text followed by what differs (`queue_list_right_refusal_at`, `host.rs`), e.g.
+  `` `list append`: a run-time right inlet is not lowered by pdlang (a message of 2 atoms into a stored list of 1: its
+  length would be known only at run time) ``. A list whose length is known only at run time stays out of scope.
+
+**A constant set at load after the list was read.** With a compile-time stored list, the init target may send the left
+inlet before a later `loadbang`'s constant replaces the list (a metro the first-created `loadbang` starts, `plr_a_load`):
+the init target is straight-line code generated in execution order, so each dispatch sees the list as generated so far.
+Each such replacement moves `QSim::lprep_epoch`, which is part of pass 1's memo key (a body generated with the old list
+is not reused after it) and which a loop attempt cannot roll back (`QSim::loop_rollback` refuses to widen).
+
+**Tests.** `control/listright_tests.rs` (the cells and statements of `append`, `prepend` and `split`, a symbol and a
+float, both orders of a set and a use in one dispatch, the load-time replacement, the refusals with their details, hvcc
+mode); `control/listq_tests.rs` and `control/listprep_cl0_tests.rs` keep the refusal of the shapes still refused. The
+compliance suite's `tests/cases/listright.mk` (`plr_*`, 6 patches, metro-driven, audible): `exact` + `trace` vs libpd in
+both pd modes, 24 of 24 (each refused on the base).
 
 

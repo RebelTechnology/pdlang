@@ -1,6 +1,6 @@
 //! `list prepend <atoms>` in the libpd / pdlang modes (x_list.c `list_prepend_new`: the creation atoms are the stored
-//! list): the static schedule and the run-time queue send stored ++ message, the queue takes a right-inlet message
-//! only from a constant a loadbang sends, and hvcc mode keeps its refusals (the pd modes' other `list` types on the
+//! list): the static schedule and the run-time queue send stored ++ message, the queue refuses a right-inlet message of
+//! another shape than the creation atoms' (one it can store: listright_tests.rs), and hvcc mode keeps its refusals (the pd modes' other `list` types on the
 //! queue: listq_tests.rs). Expected lines are libpd 0.56-5's (the p279 rows of tests/cases/vanobj.mk).
 use crate::control::*;
 use crate::pdparse::CompatMode;
@@ -257,26 +257,54 @@ const RIGHT_REFUSAL: &str = "`list prepend`: a run-time right inlet is not lower
 #[test]
 fn every_other_right_inlet_feed_is_refused_by_name() {
     for mode in PD_MODES {
-        // a host float
-        let body = "#X obj 10 10 r go;\n#X obj 10 60 list prepend 1;\n#X obj 10 100 print OUT;\n\
-                    #X connect 0 0 1 1;\n#X connect 1 0 2 0;\n";
-        assert!(queue_err(body, mode).contains(RIGHT_REFUSAL), "{:?}", mode);
+        // Each message below has another shape than the creation atoms' (one float, the shape the queue stores in a
+        // cell: listright_tests.rs), so its list's length or a symbol in it would be known only at run time.
+        let count = "(a message of 2 atoms into a stored list of 1: its length would be known only at run time)";
+        // two host floats through `pack`
+        let body = "#X obj 10 10 r go;\n#X obj 10 30 pack f f;\n#X obj 10 60 list prepend 1;\n\
+                    #X obj 10 100 print OUT;\n\
+                    #X connect 0 0 1 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n";
+        let e = queue_err(body, mode);
+        assert!(
+            e.contains(&format!("{} {}", RIGHT_REFUSAL, count)),
+            "{:?}: {}",
+            mode,
+            e
+        );
         // a constant a host message box sends
         let body = "#X obj 10 10 r go;\n#X msg 10 30 7 8;\n#X obj 10 60 list prepend 1;\n#X obj 10 100 print OUT;\n\
                     #X connect 0 0 1 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n";
-        assert!(queue_err(body, mode).contains(RIGHT_REFUSAL), "{:?}", mode);
+        let e = queue_err(body, mode);
+        assert!(
+            e.contains(&format!("{} {}", RIGHT_REFUSAL, count)),
+            "{:?}: {}",
+            mode,
+            e
+        );
         // a constant a delayed message sends
         let body = "#X obj 10 10 loadbang;\n#X obj 10 20 delay 10;\n#X msg 10 30 7 8;\n\
                     #X obj 10 60 list prepend 1;\n#X obj 10 100 print OUT;\n\
                     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 1;\n#X connect 3 0 4 0;\n";
-        assert!(queue_err(body, mode).contains(RIGHT_REFUSAL), "{:?}", mode);
-        // the left inlet already sent in the init target before the right one is set
-        let body =
-            "#X obj 10 10 loadbang;\n#X obj 10 20 t b b;\n#X msg 10 30 7 8;\n#X msg 60 30 3 4;\n\
-                    #X obj 10 60 list prepend 1;\n#X obj 10 100 print OUT;\n\
-                    #X connect 0 0 1 0;\n#X connect 1 1 3 0;\n#X connect 1 0 2 0;\n\
-                    #X connect 2 0 4 1;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
-        assert!(queue_err(body, mode).contains(RIGHT_REFUSAL), "{:?}", mode);
+        let e = queue_err(body, mode);
+        assert!(
+            e.contains(&format!("{} {}", RIGHT_REFUSAL, count)),
+            "{:?}: {}",
+            mode,
+            e
+        );
+        // a symbol where the creation atom is a float, from the host
+        let body = "#X obj 10 10 r go;\n#X msg 10 30 foo;\n#X obj 10 60 list prepend 1;\n#X obj 10 100 print OUT;\n\
+                    #X connect 0 0 1 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n";
+        let e = queue_err(body, mode);
+        assert!(
+            e.contains(&format!(
+                "{} (atom 1 of the message is the symbol `foo` where the stored list holds a float)",
+                RIGHT_REFUSAL
+            )),
+            "{:?}: {}",
+            mode,
+            e
+        );
     }
 }
 

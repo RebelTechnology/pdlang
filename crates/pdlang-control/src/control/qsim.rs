@@ -130,6 +130,33 @@ fn pd_msg_atoms(msg: &[QAtom]) -> (Vec<QAtom>, bool) {
     }
 }
 
+/// One atom of a pd-mode list's stored list held in queue cells ([`LStore::Cells`]): a float in its own state cell
+/// (the creation atom at init, then each right-inlet message's atom), or an atom every message stores the same.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum LSlot {
+    Cell(u32),
+    K(QAtom),
+}
+
+/// How a pd-mode `list append` / `prepend` / `split` keeps its stored list (`x_alist`; `split`: `x_f`) on the queue.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum LStore {
+    /// A compile-time value (the trimmed atoms; `split`: its point as one float): no right-inlet message, or only
+    /// constants the init target sends ([`QSim::lprep_init_fed`]).
+    Static(Vec<QAtom>),
+    /// A right inlet some other target feeds: the list has one shape for its whole run, its creation atoms' (every
+    /// right-inlet message must have it), with each float in a cell.
+    Cells(Vec<LSlot>),
+}
+
+/// A pd-mode list's stored list ([`QSim::lprep`]) and how often the init target replaced a [`LStore::Static`] one
+/// after a left-inlet dispatch had read it ([`QSim::lprep_epoch`]).
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct LPrep {
+    pub(super) store: LStore,
+    pub(super) later: u32,
+}
+
 pub(super) struct QSim<'a> {
     pub(super) p: &'a Patch,
     pub(super) pos: HashMap<usize, usize>,
@@ -151,9 +178,9 @@ pub(super) struct QSim<'a> {
     /// Cycle 54: `__pack`'s element cells, per (node, element).
     pub(super) pack_cells: HashMap<(usize, usize), u32>,
     /// A pd-mode `list prepend` / `append`'s stored list, or a `list split`'s point (one float), as of the code
-    /// generated so far (absent = from its creation atoms), and the ones a left-inlet dispatch has already been
-    /// generated for ([`QSim::pd_list_q`]).
-    pub(super) lprep: HashMap<usize, Vec<QAtom>>,
+    /// generated so far (absent = not touched yet: from its creation atoms), and the ones a left-inlet dispatch has
+    /// already been generated for ([`QSim::pd_list_q`]).
+    pub(super) lprep: HashMap<usize, LPrep>,
     pub(super) lprep_used: HashSet<usize>,
     /// libpd / pdlang mode, per message box asked about so far: its state cells (one per atom) when a `set` may
     /// replace its atoms on the run-time queue, `None` when not ([`QSim::pd_msg_cells`]).
@@ -442,12 +469,15 @@ pub(super) struct LoopSnap {
     mtabs: usize,
     rand_cells: usize,
     procs: Option<usize>,
+    lprep_epoch: u32,
 }
 
-/// Cycle 74 (w1-fm10): pass 2's memo -- exact key (node, inlet, atoms) -> proc, the procs, and which are being built.
+/// Cycle 74 (w1-fm10): pass 2's memo -- exact key (node, inlet, atoms, [`QSim::lprep_epoch`] at the send) -> proc,
+/// the procs, and which are being built. The epoch keeps a body generated before the init target replaced a
+/// list's stored list from being reused after it (the body holds the old list as constants).
 #[derive(Default)]
 pub(super) struct QMemo {
-    keys: HashMap<(usize, usize, Vec<QKAtom>), u32>,
+    keys: HashMap<(usize, usize, Vec<QKAtom>, u32), u32>,
     pub(super) procs: Vec<QProc>,
     busy: Vec<bool>,
 }
@@ -458,7 +488,7 @@ impl QMemo {
         self.keys
             .iter()
             .find(|(_, q)| **q as usize == p)
-            .map(|((node, _, _), _)| *node)
+            .map(|((node, _, _, _), _)| *node)
     }
 }
 
@@ -1088,7 +1118,7 @@ impl<'a> QSim<'a> {
                 QAtom::Id(QV::L(l)) => QKAtom::I(param(l)),
             })
             .collect();
-        let key = (node, inlet, key);
+        let key = (node, inlet, key, self.lprep_epoch());
         let found = self.memo.as_ref().and_then(|m| m.keys.get(&key).cloned());
         let p = match found {
             Some(p) => {
@@ -1441,12 +1471,14 @@ impl<'a> QSim<'a> {
             mtabs: self.mtabs.len(),
             rand_cells: self.rand_cells.len(),
             procs: self.memo.as_ref().map(|m| m.procs.len()),
+            lprep_epoch: self.lprep_epoch(),
         }
     }
 
     /// Roll back to `s` after a failed exact attempt: the statement and local counters, and pass 1's procs (the
     /// failed attempt left some `busy`). `false` (no widening) when the attempt allocated a target, delay, table or
-    /// random cell, which the counters cannot undo. State cells it allocated stay: they are keyed by node and the
+    /// random cell, or replaced a list's static stored list after it was read ([`QSim::lprep_epoch`]), which the
+    /// counters cannot undo. State cells it allocated stay: they are keyed by node and the
     /// widened attempt reuses them, and both passes allocate them in the same order.
     fn loop_rollback(&mut self, s: &LoopSnap) -> bool {
         if self.targets.len() != s.targets
@@ -1455,6 +1487,7 @@ impl<'a> QSim<'a> {
             || self.tables.len() != s.tables
             || self.mtabs.len() != s.mtabs
             || self.rand_cells.len() != s.rand_cells
+            || self.lprep_epoch() != s.lprep_epoch
             || self.cells.len() < s.cells
         {
             return false;
@@ -2308,11 +2341,19 @@ impl<'a> QSim<'a> {
     ///
     /// A message's atoms are a list's (`list` stripped, a bang empty, `symbol s` the list `s`) or, for any other
     /// selector, the selector and its arguments (the `_anything` methods). The stored list (`append` / `prepend`:
-    /// the creation atoms; `split`: the split point) is known at compile time: the creation atoms, replaced by a
-    /// right-inlet message only while the init target is generated and only when that message is a constant sent
-    /// by a message box that only a `loadbang` feeds (the init target runs once, in generation order, before any
-    /// other target, so the list a later dispatch sees is the one generated last). Any other right-inlet feed, or one
-    /// after the list was already used, is refused. `trim` and `length` have no right inlet in Pd.
+    /// the creation atoms; `split`: the split point) is kept one of two ways ([`LStore`], fixed at the node's first
+    /// message, [`Self::pd_list_entry`]):
+    /// - a compile-time value when every message into the right inlet is a constant sent by a message box that only
+    ///   a `loadbang` feeds ([`Self::lprep_init_fed`]): the creation atoms, replaced by each such message as the init
+    ///   target is generated (it runs once, in generation order, before any other target, so a dispatch sees the
+    ///   list generated last; a replacement after a dispatch read the list moves [`Self::lprep_epoch`]);
+    /// - otherwise in queue cells: the list keeps its creation atoms' shape (their count, a cell per float, each
+    ///   symbol as it is), a right-inlet message of that shape (a float, constant or run-time, where the creation
+    ///   atom is a float; the same symbol where it is a symbol) stores its floats in the cells, and a left-inlet
+    ///   dispatch loads them. A message of another shape is refused ([`super::host::queue_list_right_refusal_at`]):
+    ///   the list's length or a symbol in it would be known only at run time.
+    ///
+    /// `trim` and `length` have no right inlet in Pd.
     fn pd_list_q(
         &mut self,
         node: usize,
@@ -2329,24 +2370,24 @@ impl<'a> QSim<'a> {
         if ty != "prepend" && ty != "append" {
             return self.pd_list_shape_q(node, n, &ty, inlet, msg, out, depth);
         }
-        let stored = self
-            .lprep
-            .entry(node)
-            .or_insert_with(|| {
-                super::prims::list_initial(&n.args)
-                    .into_iter()
-                    .map(|a| match a {
-                        MAtom::F(v) => QAtom::F(QV::K(v)),
-                        MAtom::Bang => QAtom::Bang,
-                        MAtom::Stop => QAtom::Sym("stop".to_string()),
-                        MAtom::Sym(s) => QAtom::Sym(s),
-                    })
-                    .collect()
-            })
-            .clone();
         match inlet {
             0 => {
+                let l = self.pd_list_entry(node, n, &ty);
                 self.lprep_used.insert(node);
+                // `alist_toatoms`: the stored atoms as they are when the message arrives, before anything is sent
+                let stored = match l.store {
+                    LStore::Static(v) => v,
+                    LStore::Cells(slots) => {
+                        let mut v = Vec::new();
+                        for s in slots {
+                            v.push(match s {
+                                LSlot::Cell(c) => QAtom::F(self.let_(out, QE::Load(c))?),
+                                LSlot::K(a) => a,
+                            });
+                        }
+                        v
+                    }
+                };
                 let m = q_list_trim(msg);
                 let res = if ty == "append" {
                     q_list_combine(&m, &stored)
@@ -2355,32 +2396,158 @@ impl<'a> QSim<'a> {
                 };
                 self.emit(node, 0, &q_list_untrim(&res), out, depth)
             }
-            1 => {
-                self.pd_list_right_q(node, n, &ty, msg)?;
-                self.lprep.insert(node, q_list_trim(msg));
-                Ok(())
-            }
+            1 => self.pd_list_set_q(node, n, &ty, msg, out),
             _ => Err(cerr(n, &format!("`__list` has no inlet {}", inlet))),
         }
     }
 
-    /// May the right-inlet message `msg` replace the stored list of the `list <ty>` `node` ([`Self::pd_list_q`])?
-    fn pd_list_right_q(
-        &self,
+    /// The stored list of the `list <ty>` `node` ([`Self::pd_list_q`]), made at its first message: from the creation
+    /// atoms (`split`: the first one as its point, 0 for none or a symbol, `list_split_new`), in cells
+    /// ([`LStore::Cells`]) when a message other than a constant the init target sends may reach its right inlet.
+    fn pd_list_entry(&mut self, node: usize, n: &Node, ty: &str) -> LPrep {
+        if let Some(l) = self.lprep.get(&node) {
+            return l.clone();
+        }
+        let initial = super::prims::list_initial(&n.args);
+        let atoms: Vec<QAtom> = if ty == "split" {
+            match initial.first() {
+                Some(MAtom::F(f)) => vec![QAtom::F(QV::K(*f))],
+                _ => vec![QAtom::F(QV::K(0.0))],
+            }
+        } else {
+            initial
+                .into_iter()
+                .map(|a| match a {
+                    MAtom::F(v) => QAtom::F(QV::K(v)),
+                    MAtom::Bang => QAtom::Bang,
+                    MAtom::Stop => QAtom::Sym("stop".to_string()),
+                    MAtom::Sym(s) => QAtom::Sym(s),
+                })
+                .collect()
+        };
+        let runtime = !self.senders_of(node, Some(1)).is_empty() && !self.lprep_init_fed(node);
+        let store = if runtime {
+            // `list_initial`'s lone bang is the empty list (no creation atom): no slot
+            let atoms = if atoms == [QAtom::Bang] {
+                Vec::new()
+            } else {
+                atoms
+            };
+            LStore::Cells(
+                atoms
+                    .into_iter()
+                    .map(|a| match a {
+                        QAtom::F(QV::K(v)) => {
+                            let c = self.cells.len() as u32;
+                            self.cells.push(v);
+                            LSlot::Cell(c)
+                        }
+                        a => LSlot::K(a),
+                    })
+                    .collect(),
+            )
+        } else {
+            LStore::Static(atoms)
+        };
+        let l = LPrep { store, later: 0 };
+        self.lprep.insert(node, l.clone());
+        l
+    }
+
+    /// How often the init target replaced a static stored list after a left-inlet dispatch read it, over every list
+    /// so far: part of pass 1's memo key, and a loop attempt that moves it is not rolled back.
+    pub(super) fn lprep_epoch(&self) -> u32 {
+        self.lprep.values().map(|l| l.later).sum()
+    }
+
+    /// A message into the right inlet of the `list <ty>` `node` ([`Self::pd_list_q`]): `append` / `prepend`'s
+    /// `alist_list` / `alist_anything` (the message's atoms, [`pd_msg_atoms`]), `split`'s float inlet (one float).
+    fn pd_list_set_q(
+        &mut self,
         node: usize,
         n: &Node,
         ty: &str,
         msg: &[QAtom],
+        out: &mut Vec<QStmt>,
     ) -> Result<(), String> {
-        let constant = msg
-            .iter()
-            .all(|a| matches!(a, QAtom::Bang | QAtom::Sym(_) | QAtom::F(QV::K(_))));
-        if !self.init_gen
-            || self.lprep_used.contains(&node)
-            || !constant
-            || !self.lprep_init_fed(node)
-        {
-            return Err(cerr(n, &super::host::queue_list_right_refusal(ty)));
+        let l = self.pd_list_entry(node, n, ty);
+        let refuse = |detail: &str| {
+            Err(cerr(
+                n,
+                &super::host::queue_list_right_refusal_at(ty, detail),
+            ))
+        };
+        let slots = match l.store {
+            LStore::Static(old) => {
+                let constant = msg
+                    .iter()
+                    .all(|a| matches!(a, QAtom::Bang | QAtom::Sym(_) | QAtom::F(QV::K(_))));
+                if !self.init_gen || !constant || !self.lprep_init_fed(node) {
+                    return Err(cerr(n, &super::host::queue_list_right_refusal(ty)));
+                }
+                let new = if ty == "split" {
+                    match pd_list_floats(msg).as_deref() {
+                        Some([QV::K(f)]) => vec![QAtom::F(QV::K(*f))],
+                        _ => return Err(cerr(n, &super::host::queue_list_right_refusal(ty))),
+                    }
+                } else {
+                    q_list_trim(msg)
+                };
+                let later = l.later + u32::from(new != old && self.lprep_used.contains(&node));
+                self.lprep.insert(
+                    node,
+                    LPrep {
+                        store: LStore::Static(new),
+                        later,
+                    },
+                );
+                return Ok(());
+            }
+            LStore::Cells(slots) => slots,
+        };
+        let atoms = if ty == "split" {
+            match pd_list_floats(msg) {
+                Some(v) if v.len() == 1 => vec![QAtom::F(v[0].clone())],
+                _ => return refuse("a split point other than one float"),
+            }
+        } else {
+            pd_msg_atoms(msg).0
+        };
+        if atoms.len() != slots.len() {
+            return refuse(&format!(
+                "a message of {} atom{} into a stored list of {}: its length would be known only at run time",
+                atoms.len(),
+                if atoms.len() == 1 { "" } else { "s" },
+                slots.len()
+            ));
+        }
+        let what = |a: &QAtom| match a {
+            QAtom::F(_) => "a float".to_string(),
+            QAtom::Sym(s) => format!("the symbol `{}`", s),
+            QAtom::Id(_) => "a run-time symbol".to_string(),
+            QAtom::Bang => "a bang".to_string(),
+        };
+        let mut stores = Vec::new();
+        for (i, (a, s)) in atoms.iter().zip(&slots).enumerate() {
+            match (s, a) {
+                (LSlot::Cell(c), QAtom::F(v)) => stores.push((*c, v.clone())),
+                (LSlot::K(k), a) if a == k => {}
+                (s, a) => {
+                    let held = match s {
+                        LSlot::Cell(_) => "a float".to_string(),
+                        LSlot::K(k) => what(k),
+                    };
+                    return refuse(&format!(
+                        "atom {} of the message is {} where the stored list holds {}",
+                        i + 1,
+                        what(a),
+                        held
+                    ));
+                }
+            }
+        }
+        for (c, v) in stores {
+            self.push(out, QStmt::Store(c, v))?;
         }
         Ok(())
     }
@@ -2409,35 +2576,47 @@ impl<'a> QSim<'a> {
         let (atoms, anything) = pd_msg_atoms(msg);
         match (ty, inlet) {
             ("split", 0) => {
+                let l = self.pd_list_entry(node, n, ty);
                 self.lprep_used.insert(node);
-                let k = match self.lprep.get(&node) {
-                    Some(v) => match v.first() {
-                        Some(QAtom::F(QV::K(f))) => (*f as i64).max(0) as usize,
-                        _ => 0,
-                    },
-                    None => match super::prims::list_initial(&n.args).first() {
-                        Some(MAtom::F(f)) => (*f as i64).max(0) as usize,
-                        _ => 0,
+                let c = match l.store {
+                    LStore::Static(v) => {
+                        let k = match v.first() {
+                            Some(QAtom::F(QV::K(f))) => (*f as i64).max(0) as usize,
+                            _ => 0,
+                        };
+                        return if atoms.len() >= k {
+                            self.emit(node, 1, &list_out(&atoms[k..]), out, depth)?;
+                            self.emit(node, 0, &list_out(&atoms[..k]), out, depth)
+                        } else {
+                            self.emit(node, 2, &list_out(&atoms), out, depth)
+                        };
+                    }
+                    LStore::Cells(s) => match s.first() {
+                        Some(LSlot::Cell(c)) => *c,
+                        _ => unreachable!("pd_list_entry: a split point is one float cell"),
                     },
                 };
-                if atoms.len() >= k {
-                    self.emit(node, 1, &list_out(&atoms[k..]), out, depth)?;
-                    self.emit(node, 0, &list_out(&atoms[..k]), out, depth)
-                } else {
-                    self.emit(node, 2, &list_out(&atoms), out, depth)
+                // A run-time point: `int n = x->x_f` (`cvttss2si`), at least 0, as `QE::PdIdx` truncates and
+                // clamps it; with `len` atoms, `n` in `0 ..= len` splits there and anything above (the index
+                // `len + 1`) sends the whole list out of outlet 2. One branch per case, exactly one taken.
+                let len = atoms.len() as u32;
+                let f = self.let_(out, QE::Load(c))?;
+                let k = self.let_(out, QE::PdIdx(len + 2, f))?;
+                for i in 0..=len as usize + 1 {
+                    let mut b = Vec::new();
+                    if i <= atoms.len() {
+                        self.emit(node, 1, &list_out(&atoms[i..]), &mut b, depth)?;
+                        self.emit(node, 0, &list_out(&atoms[..i]), &mut b, depth)?;
+                    } else {
+                        self.emit(node, 2, &list_out(&atoms), &mut b, depth)?;
+                    }
+                    let cond = QCond::BitsEq(k.clone(), (i as f32).to_bits());
+                    self.push(out, QStmt::If(cond, b, Vec::new()))?;
                 }
+                Ok(())
             }
             // `floatinlet_new`: only a float sets the split point (Pd's float inlet posts an error on any other).
-            ("split", 1) => {
-                self.pd_list_right_q(node, n, ty, msg)?;
-                match pd_list_floats(msg).as_deref() {
-                    Some([QV::K(f)]) => {
-                        self.lprep.insert(node, vec![QAtom::F(QV::K(*f))]);
-                        Ok(())
-                    }
-                    _ => Err(cerr(n, &super::host::queue_list_right_refusal(ty))),
-                }
-            }
+            ("split", 1) => self.pd_list_set_q(node, n, ty, msg, out),
             ("trim", 0) => match atoms.first() {
                 Some(QAtom::Sym(_)) if !anything => self.emit(node, 0, &atoms, out, depth),
                 _ if anything => self.emit(node, 0, msg, out, depth),
@@ -6225,3 +6404,7 @@ mod msgset_tests;
 #[cfg(test)]
 #[path = "listq_tests.rs"]
 mod listq_tests;
+
+#[cfg(test)]
+#[path = "listright_tests.rs"]
+mod listright_tests;

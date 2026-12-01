@@ -234,16 +234,24 @@ fn a_constant_at_load_sets_the_stored_list_or_the_split_point() {
 #[test]
 fn a_run_time_right_inlet_is_refused_by_name() {
     for mode in PD_MODES {
-        for (obj, outlets) in [("list append 1", 1), ("list split 1", 3)] {
-            // `[r go2] -> [msg 2(` into the right inlet: sent by the host, not at load
-            let body = host_body(obj, outlets, &["3 4", "2"])
+        for (obj, outlets, detail) in [
+            (
+                "list append 1",
+                1,
+                "(a message of 2 atoms into a stored list of 1: its length would be known only at run time)",
+            ),
+            ("list split 1", 3, "(a split point other than one float)"),
+        ] {
+            // `[r go2] -> [msg 2 3(` into the right inlet: sent by the host, not at load, and of another shape than
+            // the creation atoms' (one float; listright_tests.rs lowers that shape)
+            let body = host_body(obj, outlets, &["3 4", "2 3"])
                 .replace("#X connect 7 0 0 0;", "#X connect 7 0 0 1;");
             let e = build_queue(&pt(&body, mode)).expect_err("refused");
             let ty = obj.split(' ').nth(1).unwrap();
             assert!(
                 e.contains(&format!(
-                    "`list {}`: a run-time right inlet is not lowered by pdlang",
-                    ty
+                    "`list {}`: a run-time right inlet is not lowered by pdlang {}",
+                    ty, detail
                 )),
                 "{:?} {}: {}",
                 mode,
