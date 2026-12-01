@@ -7,7 +7,8 @@ It writes results/<row>.<check> (or, with RESULTS=-, stdout) with one line, "PAS
 and exits 0 whether the check passed or failed. Exit 2 is a usage error (a suite error).
 
 `python3 _dsp.py --self-test` tests the trace compares (same_text, same_value), the lines trace-except and trace-extra
-leave out (without) and the audio NaN rule (finite_pairs); the `tests` gate leg runs it.
+leave out (without), the audio NaN rule (finite_pairs) and the refused / warned match of a wrapped diagnostic
+(wrapped_has); the `tests` gate leg runs it.
 """
 import cmath
 import math
@@ -146,6 +147,23 @@ def without(lines, rx):
     return kept, len(lines) - len(kept)
 
 
+def wrapped_has(lines, text):
+    """Does `text` occur in the message the wrapped `lines` make (the refused / warned checks; each line with its
+    diagnostic prefix already dropped)? The driver wraps a long message at a space when one lies in the second half
+    of the line, else inside a word (crates/pdlang-driver/src/driver/diag.rs `chunks`), and drops the break's space:
+    so each line break reads as a space or as nothing, whichever matches. Inside a line and in `text`, every
+    whitespace run reads as one space."""
+    words = text.split()
+    if not words:
+        return True
+    brk = "\0"  # a line break: never in a line's text
+    joined = brk.join(" ".join(ln.split()) for ln in lines)
+
+    def word(w):  # a break may fall between any two characters of a word
+        return f"{brk}?".join(re.escape(c) for c in w)
+    return re.search(f"[ {brk}]".join(word(w) for w in words), joined) is not None
+
+
 def energy(x):
     return sum(s * s for s in x)
 
@@ -193,6 +211,22 @@ def spectrum_db(x):
     return [db(abs(c) ** 2) for c in f[: n // 2 + 1]]
 
 
+def _run_check(check, log, text):
+    """Run the check script `check` (beside this file) on a row whose .log is `log` -> "PASS" / "FAIL" (or its
+    output when it printed no result line)."""
+    import subprocess
+    import tempfile
+    with tempfile.TemporaryDirectory() as t:
+        out = os.path.join(t, "r.out")
+        open(out, "wb").close()
+        with open(os.path.join(t, "r.log"), "w") as f:
+            f.write(log)
+        p = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), check), "r",
+                            out, text], capture_output=True, text=True, env={**os.environ, "RESULTS": "-"})
+    got = p.stdout.split(": ", 1)[-1].split(" ", 1)[0]
+    return got if got in ("PASS", "FAIL") else p.stdout + p.stderr
+
+
 def self_test():
     """The cases of same_text / same_line / same_value; True when all pass."""
     cases = [
@@ -236,6 +270,38 @@ def self_test():
         ("without: none matches", without([(1.0, "a: 1")], re.compile("heap"))[1], 0),
         ("without: search, not match", without([(1.0, "x: heap full")], re.compile("heap"))[1], 1),
         ("without: every line", without([(1.0, "e: 1"), (2.0, "e: 2")], re.compile("^e:")), ([], 2)),
+        # a wrapped diagnostic (diag.rs `chunks`): a break at a space drops it, a break inside a word adds none
+        ("wrapped: one line", wrapped_has(["hvcc rejects it too (ERROR_X)"], "rejects it  too"), True),
+        ("wrapped: break at a space", wrapped_has(["hvcc rejects it", "too (ERROR_X)"], "rejects it too"), True),
+        ("wrapped: break inside a word",
+         wrapped_has(["(use adc~ and dac~): hvcc rejects it too (ERROR_NO_TOPLEVEL_SIG", "NAL_LETS)"],
+                     "hvcc rejects it too (ERROR_NO_TOPLEVEL_SIGNAL_LETS)"), True),
+        ("wrapped: break right after a word", wrapped_has(["it too", "(ERROR_X)"], "too (ERROR_X)"), True),
+        ("wrapped: two breaks", wrapped_has(["a lo", "ng wo", "rd here"], "a long word here"), True),
+        ("wrapped: no space inside a line", wrapped_has(["ERROR_NO TOPLEVEL"], "ERROR_NOTOPLEVEL"), False),
+        ("wrapped: no space in the text", wrapped_has(["rejects it too"], "rejectsit too"), False),
+        ("wrapped: another word", wrapped_has(["ERROR_NO_TOPLEVEL_SIG", "NAL_LETS"], "ERROR_NO_TOPLEVEL_SIGNALS"),
+         False),
+        ("wrapped: a regex character is text", wrapped_has(["inlet~ (or) outlet~"], "inlet~ (or) outlet~"), True),
+        ("wrapped: a regex character is no pattern", wrapped_has(["ab"], "a."), False),
+    ]
+    # The refused / warned scripts themselves on a log whose diagnostic the driver broke inside a word.
+    path = "/a/long/worktree/path/tests/patches/ctlvec/p.pd"
+    refused_log = (f"{path}:3:1: error: top-level graphs may not contain inlet~ or outlet~ objects (use adc~ and dac~): "
+                   "hvcc rejects it too (ERROR_NO_TOPLEVEL_SIG\n#X obj 10 10 inlet~;\n^\n"
+                   f"{path}:3:1: note: NAL_LETS)\npdlang-rc 15\n")
+    warned_log = (f"{path}:2:1: warning: an unconnected tabread with no arr\n"
+                  f"{path}:2:1: note: ay name has no effect [-Wdropped-box]\npdlang-rc 0\n")
+    cases += [
+        ("refused: a break inside a word",
+         _run_check("refused", refused_log, "hvcc rejects it too (ERROR_NO_TOPLEVEL_SIGNAL_LETS)"), "PASS"),
+        ("refused: a break at a space", _run_check("refused", refused_log, "(use adc~ and dac~): hvcc"), "PASS"),
+        ("refused: another text", _run_check("refused", refused_log, "ERROR_NO_TOPLEVEL_SIGNAL_LET)"), "FAIL"),
+        ("refused: a compiled patch", _run_check("refused", warned_log, "tabread"), "FAIL"),
+        ("warned: a break inside a word", _run_check("warned", warned_log, "with no array name has no effect"), "PASS"),
+        ("warned: a break read as a space", _run_check("warned", warned_log, "with no arr ay name"), "PASS"),
+        ("warned: a word the break does not make", _run_check("warned", warned_log, "no arrays name"), "FAIL"),
+        ("warned: a refused patch", _run_check("warned", refused_log, "hvcc"), "FAIL"),
     ]
     bad = [name for name, got, want in cases if (bool(got) if isinstance(want, bool) else got) != want]
     for name in bad:

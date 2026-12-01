@@ -39,15 +39,16 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   below). `refused <text>` passes when pdlang refused the patch with a diagnostic holding `<text>`; `warned
   <text>` is its mirror for a box pdlang drops instead (the `dropped-box` warning): it passes when the patch compiled
   with a warning holding `<text>` (`ctlvec-test-tabread_no_args-hvcc`). Both read the row's `.log` and take a
-  `deviations.tsv` line. `trace-trim` is `trace` with the spaces at the end of each line not compared
+  `deviations.tsv` line. The driver wraps a long diagnostic at a space, or inside a word when no space is near, and
+  where it breaks moves with the patch's path: in both checks a line break reads as a space or as nothing. `trace-trim` is `trace` with the spaces at the end of each line not compared
   (Pd's `binbuf_eval` post `NAME: no such object ` ends in one, pdlang's does not); it fails when no golden line
   ends in a space. The trace checks compare each line atom for atom as text, except that a NaN
   atom (`nan`, `-nan`, any case or payload) equals any NaN atom (C1). `trace-value <tol>` is `trace` with two number
   atoms equal when they differ by at most `<tol>` of the larger (relative), for a print one binary32 ulp from Pd's
   (Pd prints 6 significant digits, so an ulp can move the last digit: `1e-5`). The audio checks `exact` and `snr`
   hold the same NaN rule: a NaN sample equals any NaN sample, an infinity only itself (`snr` is taken over the
-  samples finite on both sides). `python3 tests/checks/_dsp.py --self-test` tests these compares (the `tests` leg
-  runs it).
+  samples finite on both sides). `python3 tests/checks/_dsp.py --self-test` tests these compares and runs `refused`
+  / `warned` on logs broken inside a word (the `tests` leg runs it).
 - `patches/`: the test patches, one folder per row family: `patches/<family>/` holds the patches of
   `cases/<family>.mk`, their `.events` files and `.receive-all` markers and the abstractions they load (Pd and pdlang
   look for an abstraction in the patch's own folder). An abstraction several families load is in `patches/shared/`,
