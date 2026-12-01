@@ -222,6 +222,78 @@ fn pd_list_out(atoms: &[MAtom]) -> Vec<MAtom> {
     }
 }
 
+/// A message's atoms as Pd's list methods see them (`unpack_list` / `unpack_anything`, src/x_connective.c; the
+/// list methods of src/x_list.c): a bang is the empty list, `list a b` the list `a b`, `symbol s` the list `s` and
+/// `float f` the list `f` (`pd_defaultbang` / `_symbol` / `_float`, src/m_class.c); a message of another selector
+/// is its selector then its arguments.
+pub(super) fn pd_list_atoms(msg: &[MAtom]) -> Vec<MAtom> {
+    match msg {
+        [] | [MAtom::Bang] => Vec::new(),
+        [MAtom::Sym(s)] if s == "bang" || s == "list" => Vec::new(),
+        [MAtom::Sym(s)] if s == "symbol" => vec![MAtom::Sym(String::new())],
+        [MAtom::Sym(s), rest @ ..] if s == "list" => rest.to_vec(),
+        [MAtom::Sym(s), a] if s == "symbol" || s == "float" => vec![a.clone()],
+        _ => msg.to_vec(),
+    }
+}
+
+/// The message a pd-mode message box sends for its evaluated atoms `m`, as the simulation carries it. Pd's box
+/// sends `list a b ...` with `outlet_list` of the atoms after the selector (`messresponder_list`, src/g_text.c),
+/// which is the message a box of those atoms alone sends when they are two or more led by a float (`binbuf_eval`,
+/// src/m_binbuf.c), so the `list` word goes; a bare `list` is the empty list, which a receiver takes as a bang
+/// (`pd_emptylist`, src/m_pd.c). `list 4` keeps its word (a box `4` sends a float, another method), and so does a
+/// list led by a symbol (without the word it would be the selector `foo`).
+pub(super) fn pd_box_msg(m: Vec<MAtom>) -> Vec<MAtom> {
+    match m.as_slice() {
+        [MAtom::Sym(s)] if s == "list" => vec![MAtom::Bang],
+        [MAtom::Sym(s), MAtom::F(_), _, ..] if s == "list" => m[1..].to_vec(),
+        _ => m,
+    }
+}
+
+/// The atoms Pd's `print` writes for message `m` in the pd modes (`print_list`, src/x_interface.c): a list led by
+/// a float with no selector (`list 4` prints `4`), a list of one symbol as `symbol s`, the empty list as `bang`;
+/// any other message as it is.
+pub(super) fn pd_print_msg(m: Vec<MAtom>) -> Vec<MAtom> {
+    match m.as_slice() {
+        [MAtom::Sym(s)] if s == "list" => vec![MAtom::Bang],
+        [MAtom::Sym(s), MAtom::F(_), ..] if s == "list" => m[1..].to_vec(),
+        [MAtom::Sym(s), a] if s == "list" && is_sym(a) => sym_msg(a.clone()),
+        _ => m,
+    }
+}
+
+/// The type of a pd-mode `unpack` slot, from its `__slice`'s third argument (the slot's creation word, which
+/// `expand::pd_unpack_typed_tmpl` writes for a word that is not a float slot; none for a float slot): `true` for a
+/// symbol slot (a word starting with `s`, `unpack_new` in src/x_connective.c), `false` for a float slot; `None` for
+/// a pointer slot (`p`) or a word Pd posts "bad type" for, which the simulation does not model.
+pub(super) fn pd_unpack_slot(word: Option<&Arg>) -> Option<bool> {
+    match word {
+        None | Some(Arg::Num(_)) => Some(false),
+        Some(Arg::Sym(s)) if s.starts_with('f') => Some(false),
+        Some(Arg::Sym(s)) if s.starts_with('s') => Some(true),
+        Some(Arg::Sym(_)) => None,
+    }
+}
+
+/// The message Pd's `unpack` outlet of slot type `sym` (a symbol slot when `true`) sends for atom `a` of the list
+/// it splits (`unpack_list`, src/x_connective.c): `outlet_float` of a float into a float slot, `outlet_symbol` of
+/// a symbol into a symbol slot (the simulation's `symbol s` message). `None` on a type mismatch, where Pd posts
+/// "unpack: type mismatch" and that outlet sends nothing.
+pub(super) fn pd_unpack_out(sym: bool, a: &MAtom) -> Option<Vec<MAtom>> {
+    match a {
+        MAtom::F(_) if !sym => Some(vec![a.clone()]),
+        a if sym && is_sym(a) => Some(sym_msg(a.clone())),
+        _ => None,
+    }
+}
+
+/// The refusal of a message into `unpack` whose atom does not match its slot's type (or into a slot the
+/// simulation does not model): Pd posts an error for it.
+pub(super) const PD_UNPACK_TYPE_REFUSAL: &str =
+    "a message into `unpack` with an atom of another type than its slot's (vanilla Pd posts \"unpack: type \
+     mismatch\"), or into a pointer slot, is not modelled by the static loadbang schedule";
+
 impl<'a> Sim<'a> {
     pub(super) fn node(&self, i: usize) -> Result<&'a Node, String> {
         self.patch
@@ -609,13 +681,16 @@ impl<'a> Sim<'a> {
                     .is_ok_and(|x| matches!(x.args.first(), Some(Arg::Sym(s)) if s == t))
         };
         let split = ty("split");
+        let pd = self.patch.compat.follows_pd();
         let what = match class.as_str() {
             "list" if inlet >= 1 && split && !float => "a bang, a list or a symbol into the right inlet of",
             "list" if inlet == 0 && bang && !self.patch.compat.follows_pd() && (split || ty("length")) => {
                 "a bang (Pd's empty list; hvcc's `__list` counts or splits it as one element) into"
             }
-            "list" if pd_list_floats(msg).is_none() => "a symbol, or a list holding one, into",
-            "unpack" if !(floats || (bang && self.patch.compat.follows_pd())) => {
+            "list" if pd_list_floats(msg).is_none() && !(pd && (split || ty("length"))) => {
+                "a symbol, or a list holding one, into"
+            }
+            "unpack" if !(floats || pd) => {
                 "a bang or a symbol, or a list holding one, into"
             }
             "pack" if inlet >= 1 && !float => "a bang, a list or a symbol into a right inlet of",
@@ -1528,13 +1603,22 @@ impl<'a> Sim<'a> {
             if inlet != 0 {
                 return Err(cerr(n, "only inlet 0 of `__slice` is supported"));
             }
-            // Pd's `unpack` has only a list method (`unpack_list`) and a bang is the empty list: nothing is
-            // output, where hvcc's `__slice` passes the bang on.
-            if self.patch.compat.follows_pd()
-                && matches!(msg, [MAtom::Bang])
-                && matches!(self.syn_origin.get(&node), Some((_, c)) if c == "unpack")
-            {
-                return Ok(true);
+            // Pd's `unpack` (`unpack_list` / `unpack_anything`): the message's atoms as its list method sees them
+            // (a bang is the empty list: nothing is output, where hvcc's `__slice` passes the bang on), and outlet
+            // `i` sends atom `i` alone by its slot's type (a symbol as `symbol s`), where hvcc's `__slice` sends
+            // element `i` of the message as it is (a `list` word included).
+            if self.patch.compat.follows_pd() {
+                if matches!(self.syn_origin.get(&node), Some((_, c)) if c == "unpack") {
+                    let sym = pd_unpack_slot(n.args.get(2))
+                        .ok_or_else(|| cerr(n, PD_UNPACK_TYPE_REFUSAL))?;
+                    let atoms = pd_list_atoms(msg);
+                    let Some(a) = atoms.get(num(0) as usize) else {
+                        return Ok(true);
+                    };
+                    let m = pd_unpack_out(sym, a).ok_or_else(|| cerr(n, PD_UNPACK_TYPE_REFUSAL))?;
+                    self.emit(node, 0, &m, cur, ops, depth)?;
+                    return Ok(true);
+                }
             }
             let i = num(0) as i64;
             let len = num(1) as i64;
@@ -1915,7 +1999,7 @@ impl<'a> Sim<'a> {
                     if atoms.is_empty() {
                         return Ok(());
                     }
-                    return self.emit(node, 0, &atoms, cur, ops, depth);
+                    return self.emit(node, 0, &pd_box_msg(atoms), cur, ops, depth);
                 }
             }
             // Pd's `message_*` methods hand `binbuf_eval` the atoms without the selector.
@@ -1939,15 +2023,21 @@ impl<'a> Sim<'a> {
                 }
                 for part in split_msg(n)?.local {
                     let body = super::msg::parse_msg_tokens_pd(on, &part, allow, pd)?;
-                    let m = substitute(on, &body, msg)?;
+                    let mut m = substitute(on, &body, msg)?;
+                    if pd {
+                        m = pd_box_msg(m);
+                    }
                     self.emit(node, 0, &m, cur, ops, depth)?;
                 }
                 return Ok(());
             }
             let body = super::msg::parse_msg_body_pd(n, allow, pd)?;
-            let m = substitute(n, &body, msg)?;
+            let mut m = substitute(n, &body, msg)?;
             if m.is_empty() {
                 return Err(cerr(n, "an empty message box is not supported"));
+            }
+            if pd {
+                m = pd_box_msg(m);
             }
             if let Some(pat) = super::dollsym::pd_dollsym_dest(n) {
                 return self.pd_dollsym_send(n, node, pat, msg, &m, cur, ops, depth);
@@ -2225,9 +2315,14 @@ impl<'a> Sim<'a> {
                 if inlet != 0 {
                     return Err(cerr(n, &format!("print has no inlet {}", inlet)));
                 }
+                let atoms = if self.patch.compat.follows_pd() {
+                    pd_print_msg(msg.to_vec())
+                } else {
+                    msg.to_vec()
+                };
                 ops.push(CtlOp::Print {
                     label: print_label(n)?,
-                    atoms: msg.to_vec(),
+                    atoms,
                 });
                 Ok(())
             }
@@ -2519,21 +2614,29 @@ pub(super) fn pd_sym_ready(n: &Node) -> bool {
             || (n.name == HV_PACK && super::symvals::pd_pack_has_sym_slot(n)))
 }
 
+/// Is `n` a slice of a pd-mode `unpack` (`expand::pd_unpack_typed_tmpl`: a `__slice` whose third argument is its
+/// slot's word), which takes any message as Pd's `unpack` does (`Sim`'s `__slice`)?
+pub(super) fn pd_unpack_slice(n: &Node) -> bool {
+    n.kind == NodeKind::Object && n.name == HV_SLICE && matches!(n.args.get(2), Some(Arg::Sym(_)))
+}
+
 /// On the pd modes' static schedule, may message box `n` hold a symbol atom: does every edge out of it go to a box
 /// that takes one ([`pd_sym_ready`]), not counting the primitives of a value object's expansion (`sel` / `route`'s
 /// `__switchcase` and `__slice`, Pd's `random` and `until`, which models Pd's symbol methods but which a box of
-/// another class, `change` say, is made of too)? A box feeding another keeps the message box's refusal.
+/// another class, `change` say, is made of too) but counting an `unpack`'s slices ([`pd_unpack_slice`])? A box
+/// feeding another keeps the message box's refusal.
 pub(super) fn pd_box_targets_ready(
     patch: &Patch,
     out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
     n: &Node,
 ) -> bool {
     let ready = |d: &Node| {
-        pd_sym_ready(d)
-            && !(d.name.starts_with(HV_SWITCH)
-                || d.name == HV_SLICE
-                || d.name == PD_RANDOM
-                || d.name == PD_UNTIL)
+        pd_unpack_slice(d)
+            || (pd_sym_ready(d)
+                && !(d.name.starts_with(HV_SWITCH)
+                    || d.name == HV_SLICE
+                    || d.name == PD_RANDOM
+                    || d.name == PD_UNTIL))
     };
     out.get(&(n.index, 0))
         .is_none_or(|ds| ds.iter().all(|(d, _)| patch.node(*d).is_some_and(ready)))

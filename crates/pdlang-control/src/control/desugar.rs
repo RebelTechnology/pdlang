@@ -3161,7 +3161,7 @@ const SIGNAL_LIFTED_LIST_TYPES: &[&str] = &["append", "prepend", "split", "trim"
 /// symbol case (and, in hvcc mode, a box with none, which hvcc refuses; the pd modes have written in Pd's case 0 by
 /// then, [`PD_BARE_CONTROL`]) keeps its refusal. A `pack` / `unpack`
 /// is one only with float slots (a number, `f` or `float`; `pack`'s no-argument default is two float slots): a
-/// symbol or pointer slot keeps its refusal. A `list` is one with a [`SIGNAL_LIFTED_LIST_TYPES`] sub-selector (or
+/// symbol or pointer slot keeps its refusal, except an `unpack` symbol slot (`s` / `symbol`) in the pd modes. A `list` is one with a [`SIGNAL_LIFTED_LIST_TYPES`] sub-selector (or
 /// none: `list append`) and no creation argument after it; in the pd modes (`pd`) also `list append` / `list
 /// prepend` with float arguments, `list split` with one float argument and `[list <float>...]` (Pd's `list_new`:
 /// `list append` with those arguments).
@@ -3173,9 +3173,15 @@ fn is_signal_lifted_value(n: &Node, pd: bool) -> bool {
         "sel" | "select" | "route" => {
             !n.args.is_empty() && n.args.iter().all(|a| matches!(a, Arg::Num(_)))
         }
-        "pack" | "unpack" => n.args.iter().all(|a| match a {
+        "pack" => n.args.iter().all(|a| match a {
             Arg::Num(_) => true,
             Arg::Sym(s) => s == "f" || s == "float",
+        }),
+        // The pd modes' simulation carries a symbol atom out of an `unpack` symbol slot (`Sim`'s `__slice`); the
+        // symbol itself reaching a signal object is refused there.
+        "unpack" => n.args.iter().all(|a| match a {
+            Arg::Num(_) => true,
+            Arg::Sym(s) => s == "f" || s == "float" || (pd && (s == "s" || s == "symbol")),
         }),
         "list" => {
             let nums = |a: &[Arg]| a.iter().all(|x| matches!(x, Arg::Num(_)));

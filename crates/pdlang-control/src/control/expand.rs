@@ -904,6 +904,35 @@ fn list_tmpl(args: Vec<Arg>) -> Tmpl {
     )
 }
 
+/// A pd-mode `unpack`: hvcc's template (a `__slice i 1` per outlet, the last first) with the slot's creation word
+/// as each slice's third argument (`f` for a number), which marks the slice as `unpack`'s and gives the simulation
+/// Pd's slot type (`sim::pd_unpack_slot`; `unpack_new` / `unpack_list` in src/x_connective.c). The run-time queue
+/// reads only the first two. `None` for a bare `unpack` (hvcc mode's refusal; the pd modes write Pd's `0 0` first).
+fn pd_unpack_typed_tmpl(n: &Node) -> Option<Tmpl> {
+    if n.args.is_empty() {
+        return None;
+    }
+    let word = |a: &Arg| match a {
+        Arg::Sym(s) => s.clone(),
+        Arg::Num(_) => "f".to_string(),
+    };
+    let mut objs = vec![TObj::Inlet(0)];
+    let mut conns = Vec::new();
+    for i in (0..n.args.len()).rev() {
+        let x = objs.len();
+        let args = vec![
+            Arg::Num(i as f64),
+            Arg::Num(1.0),
+            Arg::Sym(word(&n.args[i])),
+        ];
+        objs.push(TObj::Obj(HV_SLICE.to_string(), args));
+        objs.push(TObj::Outlet(i));
+        conns.push((0, 0, x, 0));
+        conns.push((x, 0, x + 1, 0));
+    }
+    Some(Tmpl { objs, conns })
+}
+
 /// Cycle 116 (w1-pdrandom): the expansion of a value object on a patch of mode `pd` (`Patch::compat.follows_pd()`):
 /// Pd's `random` there, [`expansion`] otherwise.
 pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, String> {
@@ -920,6 +949,11 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
     }
     if pd && n.kind == NodeKind::Object && super::symvals::pd_pack_has_sym(n) {
         return super::symvals::pd_pack_tmpl(n).map(Some);
+    }
+    if pd && n.kind == NodeKind::Object && n.name == "unpack" {
+        if let Some(t) = pd_unpack_typed_tmpl(n) {
+            return Ok(Some(t));
+        }
     }
     // `list prepend <atoms>` in the pd modes: Pd's `list_prepend_new` (x_list.c) stores the creation atoms as the
     // initial list, so they ride on the `__list` node after its type (hvcc's template would drop them). So do the
