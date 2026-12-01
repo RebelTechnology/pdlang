@@ -79,13 +79,12 @@ fn array_read(sub: Option<&str>, a: &[Arg]) -> Option<usize> {
             {
                 return None;
             }
+            // `-s STRUCT FIELD` (and, past `array size`, `-f TEMPLATE FIELD`); any other flag is one word.
             i = flags(a, |f, rest| match f {
-                "-s" | "-f" if !size || f == "-s" => {
-                    if is_sym(rest.get(1)) && is_sym(rest.get(2)) {
-                        3
-                    } else {
-                        1
-                    }
+                "-s" | "-f"
+                    if (!size || f == "-s") && is_sym(rest.get(1)) && is_sym(rest.get(2)) =>
+                {
+                    3
                 }
                 _ => 1,
             });
