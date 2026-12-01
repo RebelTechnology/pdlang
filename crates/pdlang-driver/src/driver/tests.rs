@@ -2483,6 +2483,9 @@ const W_CAP: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 r x @hv_event;\n#X
                      #X connect 1 0 2 0;\n#X connect 3 0 4 0;\n";
 const W_UNEXPOSED: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 r Channel-A;\n#X obj 30 60 print p;\n\
                            #X obj 200 30 osc~ 440;\n#X obj 200 80 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
+const W_RECORD: &str =
+    "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X bogus 1 2;\n#X obj 30 80 dac~;\n\
+                        #X connect 0 0 1 0;\n#X connect 0 0 1 1;\n";
 
 fn warning_cases() -> Vec<(
     &'static str,
@@ -2526,6 +2529,15 @@ fn warning_cases() -> Vec<(
              host; it never fires (--host-receive=Channel-A to expose it)"
                 .to_string(),
             "unexposed-receive",
+        ),
+        (
+            "-fcompat=pdlang",
+            "w_record.pd",
+            W_RECORD,
+            "w_record.pd:3:1: warning: `#X bogus` is ignored, as Pd ignores it (Pd: \"canvas: no method for 'bogus'\", \
+             no box)"
+                .to_string(),
+            "unknown-record",
         ),
     ]
 }

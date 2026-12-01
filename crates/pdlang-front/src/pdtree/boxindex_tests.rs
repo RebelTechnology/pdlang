@@ -246,28 +246,102 @@ fn nested_sub_patches() {
     }
 }
 
-/// An `#X` selector neither reading knows: the pd modes refuse the file at that record (Pd makes no box of it), hvcc
-/// mode keeps its placeholder node (hvcc: "Don't know how to parse line").
+/// The `unknown-record` diagnostics of `f`: (severity, line).
+fn unknown_records(f: &PdFile) -> Vec<(Severity, u32)> {
+    f.diags
+        .iter()
+        .filter(|d| d.code == "unknown-record")
+        .map(|d| (d.severity, d.pos.line))
+        .collect()
+}
+
+/// An `#X` selector Pd's canvas has no method for: Pd posts "canvas: no method for 'bogus'", makes no box and loads
+/// the patch (src/m_class.c:300; the suite's `tests/cases/xrecord.mk` rows). The pd modes load it with an
+/// `unknown-record` warning at the record, the record taking no index, so the connect is Pd's; hvcc mode keeps its
+/// placeholder node (hvcc: "Don't know how to parse line"), whose refusal names it.
 #[test]
-fn an_unknown_record_is_an_error_naming_it() {
+fn an_unknown_record_is_a_warning_and_takes_no_index() {
     let t =
         "#N canvas 0 0 450 300 12;\n#X obj 10 10 loadbang;\n#X bogus 1 2;\n#X obj 10 80 print x;\n\
              #X connect 0 0 1 0;\n";
-    for f in [PdFile::parse("t.pd", t), PdFile::parse_hvcc("t.pd", t)] {
-        assert!(f.diags.iter().any(|d| d.code == "unknown-record"));
-        assert_eq!(items(&f, 0), vec!["loadbang", "print"]);
-    }
+    let f = PdFile::parse("t.pd", t);
+    assert_eq!(unknown_records(&f), vec![(Severity::Warning, 3)]);
+    assert_eq!(f.errors().count(), 0, "{:?}", f.diags);
+    assert_eq!(items(&f, 0), vec!["loadbang", "print"]);
+    let h = PdFile::parse_hvcc("t.pd", t);
+    assert_eq!(unknown_records(&h), vec![(Severity::Error, 3)]);
+    assert_eq!(items(&h, 0), vec!["loadbang", "print"]);
     for m in [CompatMode::Libpd, CompatMode::Pdlang] {
-        match load("bogus", t, m) {
-            Err(LoadError::Parse(pe)) => {
-                assert_eq!(pe.record, 3);
-                assert!(pe.reason.contains("`#X bogus`"), "{}", pe);
+        let (p, info) = load("bogus", t, m).expect("loads");
+        assert_eq!(ends(&p), vec![e("loadbang", 0, "print", 0)], "{:?}", m);
+        assert_eq!(info.warnings.len(), 1, "{:?}", info.warnings);
+        let w = &info.warnings[0];
+        assert!(w.starts_with("pdlang: warning: "), "{}", w);
+        assert!(
+            w.contains("pbi_bogus.pd:3:1: `#X bogus` is ignored"),
+            "{}",
+            w
+        );
+        assert!(
+            w.contains("(Pd: \"canvas: no method for 'bogus'\", no box)"),
+            "{}",
+            w
+        );
+    }
+    let (p, info) = load("bogus", t, CompatMode::Hvcc).expect("hvcc mode keeps its placeholder");
+    assert_eq!(p.nodes[1].name, "bogus");
+    assert!(info.warnings.is_empty(), "{:?}", info.warnings);
+}
+
+/// The same inside a sub-patch, before a `t b b` fan-out the sub-patch's connects name by index, and after the
+/// root's connects: each record a warning in parse order, no index, every connection Pd's.
+#[test]
+fn an_unknown_record_in_a_sub_patch_takes_no_index() {
+    let t = "#N canvas 0 0 450 300 12;\n#X obj 10 10 loadbang;\n#N canvas 0 0 450 300 sub 0;\n\
+             #X obj 10 10 inlet;\n#X bogus;\n#X obj 10 40 t b b;\n#X obj 10 80 print a;\n#X obj 90 80 print b;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 1 3 0;\n#X restore 10 40 pd sub;\n\
+             #X connect 0 0 1 0;\n#X frobnicate 7;\n";
+    let f = PdFile::parse("t.pd", t);
+    assert_eq!(
+        unknown_records(&f),
+        vec![(Severity::Warning, 5), (Severity::Warning, 14)]
+    );
+    assert_eq!(items(&f, 1), vec!["inlet", "t", "print", "print"]);
+    for m in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let (p, info) = load("bogsub", t, m).expect("loads");
+        let ends = ends(&p);
+        assert!(ends.contains(&e("t", 0, "print", 0)), "{:?}", ends);
+        assert!(ends.contains(&e("t", 1, "print", 0)), "{:?}", ends);
+        assert_eq!(info.warnings.len(), 2, "{:?}", info.warnings);
+        assert!(info.warnings[0].contains(":5:1: `#X bogus` is ignored"));
+        assert!(info.warnings[1].contains(":14:1: `#X frobnicate` is ignored"));
+    }
+}
+
+/// A canvas method that is no record of a saved file stays refused in the pd modes, the reason saying what Pd would
+/// do: a box-making editor command (`#X bng`: Pd would make a box, so the indices would not be pdlang's) or another
+/// command Pd runs as it reads the file (`#X pop`).
+#[test]
+fn a_canvas_command_record_is_refused() {
+    for (sel, says) in [("bng", "makes a box here"), ("pop", "runs as it reads")] {
+        let t = format!(
+            "#N canvas 0 0 450 300 12;\n#X obj 10 10 loadbang;\n#X {} 1 2;\n#X obj 10 80 print x;\n\
+             #X connect 0 0 1 0;\n",
+            sel
+        );
+        let f = PdFile::parse("t.pd", &t);
+        assert_eq!(unknown_records(&f), vec![(Severity::Error, 3)]);
+        for m in [CompatMode::Libpd, CompatMode::Pdlang] {
+            match load(&format!("cmd_{}", sel), &t, m) {
+                Err(LoadError::Parse(pe)) => {
+                    assert_eq!(pe.record, 3);
+                    assert!(pe.reason.contains(&format!("`#X {}`", sel)), "{}", pe);
+                    assert!(pe.reason.contains(says), "{}", pe);
+                }
+                r => panic!("{:?}", r.map(|(p, _)| p.nodes)),
             }
-            r => panic!("{:?}", r.map(|(p, _)| p.nodes)),
         }
     }
-    let (p, _) = load("bogus", t, CompatMode::Hvcc).expect("hvcc mode keeps its placeholder");
-    assert_eq!(p.nodes[1].name, "bogus");
 }
 
 /// The lowering's node places follow the same rule: past a graph's labels and a scalar, a box's place is its
