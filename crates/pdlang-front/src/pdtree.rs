@@ -3758,6 +3758,10 @@ mod escsep_tests;
 #[cfg(test)]
 mod hvir_tests;
 
+/// The box-index rule ([`boxindex`]) per record kind in each reading, and its corpus check.
+#[cfg(test)]
+mod boxindex_tests;
+
 /// `text sequence`'s outlets follow its flags, so a wire from its wait or end outlet is no bad connect.
 #[cfg(test)]
 mod textseq_ports_tests {
