@@ -779,10 +779,17 @@ class in `pdlang_block_info`):
   The suite renders rows at host blocks 37, 32 and 480 (`tests/cases/hostblock.mk`).
 - **Host messages in pdlang mode** reach a unit patch at the start of the next tick, as in libpd mode: the run split at a
   host message's own sample (K4) is not taken, because the segments after the first would see it at earlier samples.
-- **Not carried yet** (the lowering refuses the patch naming the first it finds): the render ABI, a one-sample `s~` /
-  `r~` variable, table writers and a `tabreceive~` over a table a `tabsend~` writes, signal -> control objects, `adc~`, `vd~`, a timed control plan. A
+- **Not carried yet** (the lowering refuses the patch naming the first it finds; `bgm_units` in
+  `crates/pdlang-codegen/src/lower/build.rs`): the render ABI, a one-sample `s~` / `r~` variable, table writers and a
+  `tabreceive~` over a table a `tabsend~` writes, the static control schedule's `snapshot~` / `threshold~`, a signal ->
+  control object off Pd's run-time queue, `vsnapshot~`, `print~`, an hvcc-mode `vd~`, a timed control plan. A
   `delwrite~` / `delread~` pair across a unit must be a tick or more apart: the reads run in the first segment and the
   writes in the last.
+- **Carried beside a unit**: `adc~` (the first segment reads the input channels and taps them for the later ones;
+  `tests/cases/morf.mk` `pmorf_g_adcclip`, also at host blocks in `tests/cases/hostblock.mk`); the pd queue's `env~`,
+  `threshold~` and `snapshot~`, sinks of the last segment that queue their messages at their sample's time; a pd-mode
+  `vd~`, refused by name only where it would read its line in the same tick across the cut (`tests/cases/blockunit.mk`
+  `p307*`, `p337*`).
 - **A signal loop is refused in every mode** (before any tree is walked): `<class> (node N) is in a signal loop: Pd
   does not schedule it (DSP loop)`, naming a unit when one is among the objects Pd's sort leaves unscheduled. A feedback
   through `delwrite~` / `delread~` or `s~` / `r~` / `throw~` / `catch~` has no signal edge between its halves and is no

@@ -308,7 +308,8 @@ fn a_cut_tick_window_across_the_ring_end_matches_pd() {
         )
     };
     for mode in MODES {
-        // a unit patch processes whole ticks (docs/STATE-ABI.md: `n % 64 == 0`)
+        // two host call lengths of whole ticks (a unit patch renders the same at any call length: docs/STATE-ABI.md,
+        // the unit staging)
         for call in [64, 512] {
             let (x, y) = render(&with("block_unit_copy~"), mode, 48000.0, 64 * 120, call);
             let (_, yp) = render(&with("+~ 0"), mode, 48000.0, 64 * 120, call);

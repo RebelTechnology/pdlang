@@ -6,8 +6,9 @@
  *   <frame>[+<delay ms>] bang <receive>
  *   <frame>[+<delay ms>] list <receive> <value> [<value> ...]
  * <frame> a multiple of 64, the lines in order of frame (tools/validate.py checks the form). Every renderer sends
- * an event before processing the 64-frame block (Pd's tick) that starts at its frame, events of one frame in file
- * order. A list holds 1 to TEST_EVENT_MAX floats; its <receive> is a name or an hvcc receiver hash, `0x` and up to
+ * an event before processing the 64-frame block (Pd's tick) that starts at its frame (with a host block of N frames,
+ * tests/host.c --block N and tests/oracle/libpd_render.c --host-block N: before the first host block that starts at
+ * or after its frame), events of one frame in file order. A list holds 1 to TEST_EVENT_MAX floats; its <receive> is a name or an hvcc receiver hash, `0x` and up to
  * eight hex digits (hvcc's hv_string_to_hash of the name: `0x67e37ca3` is `__hv_notein`); the bang and float forms
  * take a name only. The optional `+<delay ms>` of any form is the delay argument of hvcc's hv_sendMessageToReceiver
  * and pdlang_send_message: the message's time is the block's start plus that delay, truncated to a sample (a
