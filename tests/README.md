@@ -83,7 +83,8 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `input.h` (4096 deterministic frames, then silence), so a patch reading `adc~` compares exactly.
 - Host events: a patch's optional `patches/<family>/<patch>.events` holds one event per line, `<frame>[+<delay ms>] float
   <receive> <value>`, `<frame>[+<delay ms>] bang <receive>` or `<frame>[+<delay ms>] list <receive> <value> [<value>
-  ...]` (1 to 16 values),
+  ...]` (1 to 16 values) or `<frame>[+<delay ms>] msg <receive> <atom> [<atom> ...]` (1 to 16 typed atoms, each
+  `f:<value>`, `s:<symbol>` or `b`: the atoms of one host-ABI-2 send, `docs/DESIGN-host-abi.md` section 2),
   the frame a multiple of 64, the lines in order of frame (`events.h`; `make validate` checks the form). Every
   renderer sends each event before the 64-frame block (Pd's tick) that starts at its frame (a host-block row's, below:
   before the first host block that starts at or after it), events of one frame in
@@ -101,6 +102,17 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   fails on a hash or a delay), so only an hvcc-golden row's patch uses them (`cases/hvmidi.mk`, `cases/hvparam.mk`). The file is a prerequisite of the
   patch's golden and of its rows' outputs. The `tabsig.mk` rows use it for the OWL channel names (`Channel-Push`,
   `Channel-A`, `Channel-B`); `pevents_rprint` tests it.
+  A `msg` event's atoms mean what they mean in the mode. On Pd's side a leading symbol is the selector:
+  `libpd_render.c` sends `s:symbol s:foo` with `libpd_symbol`, `s:set f:3` with `libpd_finish_message(name,
+  "set")` (the rest as its atoms), and one bang, one float or a list of atoms led by a float with `libpd_bang` /
+  `libpd_float` / `libpd_finish_list`; a bang among other atoms has no Pd form and fails the render, as a hash or a
+  delay does. hvcc has no selector: `hvcc_render.c` sends one atom with `hv_sendSymbolToReceiver` /
+  `hv_sendBangToReceiver` / `hv_sendFloatToReceiver` and any other msg (or one with a delay) as an `HvMessage` whose
+  element i is atom i, typed, with the event's delay. `host.c` sends a msg of floats only as a list of them and one
+  of one bang as a bang (host ABI 1's `pdlang_send_message`); any other fails the render before the first block
+  with "needs host ABI 2" (exit 3), until the host makes the ABI-2 atom call. A name or hash is the receive as for
+  a list. The rows that use symbols and selectors are `cases/hostabi.mk`'s, written but not enabled (each line
+  behind `#off`) until then.
 - Host-sends marker: a patch whose host sends its checks judge (MIDI output objects, `noteout` ... `polytouchout`,
   whose messages leave the patch through the host hook, not a print: `cases/hvmidi.mk`) has an empty
   `patches/<family>/<patch>.host-sends`. Its hvcc golden's renders then set hvcc's send hook and its rows' renders run

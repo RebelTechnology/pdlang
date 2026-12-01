@@ -48,7 +48,7 @@ import sys
 
 import cases
 
-# tests/events.h's TEST_EVENT_MAX: the most values a list event holds.
+# tests/events.h's TEST_EVENT_MAX: the most values a list event holds, or atoms a msg event.
 EVENT_MAX = 16
 
 
@@ -59,6 +59,19 @@ def is_number(s):
     except ValueError:
         return False
     return v == v
+
+
+# tests/events.h's TEST_EVENT_SYM: a msg event's symbol atom holds fewer bytes.
+EVENT_SYM = 128
+
+
+def is_atom(s):
+    """A msg event's atom (tests/events.h): `b`, `f:<value>` or `s:<symbol>`."""
+    if s == "b":
+        return True
+    if s.startswith("f:"):
+        return is_number(s[2:])
+    return s.startswith("s:") and 1 <= len(s[2:].encode()) < EVENT_SYM
 
 # The checks that need no deviations.tsv line: the exact ones (`param-info`: the descriptor line for line), and
 # `trace-differs` (a negative row's check, which holds that a row does not give another oracle's trace; no bar below
@@ -166,8 +179,9 @@ for fam, mk in sorted(family_of.items()):
         errors.append(f"{row}: its patch {patch}.pd is in {where}, not in its family's folder tests/patches/{fam}/ ({mk})")
 
 # tests/patches/<family>/<patch>.events (tests/events.h): beside its patch, one event per line, `<frame> float
-# <receive> <value>`, `<frame> bang <receive>` or `<frame> list <receive | 0xHASH> <value>...`, each frame with an
-# optional `+<delay ms>`, the frame a multiple of 64, the lines in order of frame.
+# <receive> <value>`, `<frame> bang <receive>`, `<frame> list <receive | 0xHASH> <value>...` or `<frame> msg
+# <receive | 0xHASH> <atom>...` (each atom `f:<value>`, `s:<symbol>` or `b`), each frame with an optional
+# `+<delay ms>`, the frame a multiple of 64, the lines in order of frame.
 nevents = 0
 for _, name, path in files:
     if not name.endswith(".events"):
@@ -186,16 +200,18 @@ for _, name, path in files:
             ok = len(f) == 3
         elif ok and f[1] == "float":
             ok = len(f) == 4 and is_number(f[3])
-        elif ok and f[1] == "list":
-            ok = (4 <= len(f) <= 3 + EVENT_MAX and all(is_number(v) for v in f[3:])
+        elif ok and f[1] in ("list", "msg"):
+            atom = is_number if f[1] == "list" else is_atom
+            ok = (4 <= len(f) <= 3 + EVENT_MAX and all(atom(v) for v in f[3:])
                   and (not f[2].startswith("0x") or re.fullmatch(r"0x[0-9a-fA-F]{1,8}", f[2]) is not None))
         else:
             ok = False
         if not ok:
             errors.append(f"{path}:{n}: not '<frame>[+<delay ms>] float <receive> <value>', '<frame>[+<delay ms>] "
-                          f"bang <receive>' or '<frame>[+<delay ms>] list <receive | 0xHASH> <value>...' (1 to "
-                          f"{EVENT_MAX} values), the frame a multiple of 64 and not before the line above: "
-                          f"{line.rstrip()!r}")
+                          f"bang <receive>', '<frame>[+<delay ms>] list <receive | 0xHASH> <value>...' or "
+                          f"'<frame>[+<delay ms>] msg <receive | 0xHASH> <f:value | s:symbol | b>...' (1 to "
+                          f"{EVENT_MAX} values or atoms, a symbol 1 to {EVENT_SYM - 1} bytes), the frame a multiple "
+                          f"of 64 and not before the line above: {line.rstrip()!r}")
             continue
         last = int(at)
     if last == 0 and os.path.getsize(path) == 0:

@@ -1,0 +1,6 @@
+0 msg hab_in s:set f:3
+0 msg hab_in s:foo f:1 f:2
+64 msg hab_in s:bar f:4
+64 msg hab_in f:5
+128 msg hab_in s:set
+128 msg hab_in s:foo s:baz

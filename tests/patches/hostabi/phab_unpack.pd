@@ -1,0 +1,8 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 r hab_in @hv_param;
+#X obj 20 60 unpack s f;
+#X obj 20 100 print s;
+#X obj 120 100 print f;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 1 1 3 0;

@@ -20,6 +20,9 @@
  * to a hash no receive of the patch binds and drops it, as hvcc does (docs/STATE-ABI.md "Host message
  * input"), and a module with no host receiver at all, which has no pdlang_send_message, drops it here.
  * A send it refuses (a message shape it does not take) still fails the render.
+ * A msg event of floats only is sent as a list of those floats, and one of one bang as a bang; any other msg (a
+ * symbol atom, a bang among other atoms) needs host ABI 2's atom call, which this host does not make yet: it fails
+ * the render before the first block (exit 3, "needs host ABI 2").
  *
  * --sends (the patch's patches/<family>/<patch>.host-sends marker, tools/render.sh): every host send
  * (pdlang_host_send: a MIDI output object, an `s NAME @hv_param`) is also a trace line,
@@ -173,7 +176,17 @@ int main(int argc, char **argv) {
   test_event *ev = test_events_read(argc == 6 ? argv[5] : NULL, &nev);
   uint32_t *hash = malloc(((size_t)nev + 1) * sizeof *hash);
   if (!hash) { fprintf(stderr, "out of memory\n"); return 2; }
-  for (int i = 0; i < nev; i++) hash[i] = ev[i].by_hash ? ev[i].hash : receiver_hash(ev[i].name);
+  for (int i = 0; i < nev; i++) {
+    /* A msg event of floats only, or of one bang, is ABI 1's list / float / bang send; a symbol, or a bang among
+     * other atoms, needs host ABI 2's atom call (docs/DESIGN-host-abi.md), which this host does not make. */
+    const test_event *e = &ev[i];
+    if (e->kind == 3 && !test_event_floats_only(e) && !(e->n == 1 && e->type[0] == TEST_ATOM_BANG)) {
+      fprintf(stderr, "host: event %d (frame %ld, '%s'): a message with a symbol, or a bang among other atoms, needs "
+              "host ABI 2 (pdlang_send), which this host does not call\n", i + 1, e->frame, e->name);
+      return 3;
+    }
+    hash[i] = e->by_hash ? e->hash : receiver_hash(e->name);
+  }
   FILE *out = fopen(argv[1], "wb");
   g_trace = fopen(argv[2], "w");
   if (!out || !g_trace) { fprintf(stderr, "cannot open output\n"); return 2; }
@@ -195,8 +208,10 @@ int main(int argc, char **argv) {
   for (long done = 0; done < frames; done += block) {
     int n = frames - done < block ? (int)(frames - done) : block;
     for (; next < nev && ev[next].frame <= done; next++) {
-      if (ev[next].by_hash && !pdlang_send_message) continue;
-      if (!pdlang_send_message(ctx, hash[next], ev[next].delay_ms, ev[next].value, ev[next].n)) {
+      test_event *e = &ev[next];
+      int bang = e->kind == 3 && e->n == 1 && e->type[0] == TEST_ATOM_BANG; /* a msg of one bang: no value */
+      if (e->by_hash && !pdlang_send_message) continue;
+      if (!pdlang_send_message(ctx, hash[next], e->delay_ms, e->value, bang ? 0 : e->n)) {
         fprintf(stderr, "host: pdlang_send_message refused event %d (frame %ld, '%s')\n", next + 1, ev[next].frame,
                 ev[next].name);
         return 3;

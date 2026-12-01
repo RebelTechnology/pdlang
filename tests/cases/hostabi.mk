@@ -1,0 +1,98 @@
+# Host messages with atoms (symbols, selectors, lists of floats and symbols) into plain receives: the `msg` events
+# of tests/events.h, one host send's typed atoms (docs/DESIGN-host-abi.md section 2). In libpd and pdlang mode a
+# leading symbol is the selector and the rows are judged against libpd's golden (oracle/libpd_render.c sends the
+# atoms with libpd_symbol / libpd_finish_message / libpd_finish_list); in hvcc mode atom i is element i, no
+# selector, judged against hvcc's golden (oracle/hvcc_render.c: hv_sendSymbolToReceiver, or an HvMessage of typed
+# elements). Every patch's receive is `[r NAME @hv_param]`, so hvcc lists it and Pd ignores the attribute.
+#
+# The rows are written but not enabled: each line starts with `#off`, and removing that prefix enables the row.
+# tests/host.c sends a `msg` event of floats only (or of one bang) through pdlang_send_message, and fails any other
+# (a symbol, a bang among other atoms) with "needs host ABI 2" (exit 3), so these rows fail until the compiler and
+# host.c take the ABI-2 atom call (docs/DESIGN-host-abi.md section 9). phab_dollar0's events are floats and a bang
+# only, the rows of the ABI-2 entry point; the others need symbols, selectors or lists past 4 atoms. Their goldens
+# are made as any golden is once a row names them; a `#off` row names none, so `make golden` skips them.
+#
+# What each golden's trace holds (each patch's audio is silence):
+# - phab_print: `[r hab_in] -> [print hab]`, every shape: Pd prints `bang`, `3`, `symbol foo`, `foo` (a lone
+#   selector), `1 2 3`, `1 x 2`, `set 3`, `list x 1` (a list led by a symbol keeps the word), `foo 1 bar`; hvcc the
+#   same lines (its print joins the elements, a symbol element `symbol` or `list` printed as a word).
+# - phab_route: `[route set foo]`: `set: 3`, `foo: 1 2`, `other: bar 4`, `other: 5`, `set: bang` (a bare `set`),
+#   `foo: baz` in both.
+# - phab_unpack: `[unpack s f]`: Pd's `s: symbol foo` / `f: 3` for `list foo 3`, and the selector unpacked as the
+#   symbol for `bar 4`; hvcc has no selector, so `list foo 3` unpacks `list` / `foo`, and `bar 4` `bar` / `4`.
+# - phab_symbol: `[symbol]` fed `symbol foo`, `bar` (Pd's pdsymbol_anything takes the selector), `symbol baz`, and
+#   banged: Pd `symbol foo` twice, `symbol bar` twice, `symbol baz`; hvcc passes the first message whole (`symbol
+#   foo`) and a bang outputs the symbol's hash (`0x6D60E6E`), as hvcc's [symbol] keeps one.
+# - phab_list6: a 6-float list (two `msg`, one `list` event) printed whole and through `[unpack f f f f f f]`, the
+#   same lines in both.
+# - phab_selector: `set hello 2`, `set 7` and `add2 9` into a message box `[empty(`, each followed by a bang: Pd
+#   `hello 2`, `7`, `7 9`; hvcc's message box takes no `set` / `add2` and prints `empty` for each message and bang.
+# - phab_dollar0: two instances of phab_dz_abs, each `[r $0-x] -> [print $0]`, addressed as `1004-x` and `1005-x`
+#   (libpd numbers the instances 1004 and 1005: the abstraction's loadbang prints them); Pd only (hvcc lists no
+#   `$0` receive).
+# - phab_hvbang: hvcc only (libpd_render refuses a bang among other atoms): `1 bang 2`, `bang x`, and delayed msg
+#   events (`+0.5`, `+1`), stamped 0.5 / 1 ms after their block.
+
+# Every shape of message, printed.
+#offphab_print-libpd phab_print-pdlang: golden/libpd/phab_print.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+#offphab_print-hvcc: golden/hvcc/phab_print.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+# Selector messages into `[route set foo]`.
+#offphab_route-libpd phab_route-pdlang: golden/libpd/phab_route.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+#offphab_route-hvcc: golden/hvcc/phab_route.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+# A list led by a symbol and selector messages into `[unpack s f]`.
+#offphab_unpack-libpd phab_unpack-pdlang: golden/libpd/phab_unpack.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+#offphab_unpack-hvcc: golden/hvcc/phab_unpack.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+# A symbol into `[symbol]`, then a bang.
+#offphab_symbol-libpd phab_symbol-pdlang: golden/libpd/phab_symbol.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+#offphab_symbol-hvcc: golden/hvcc/phab_symbol.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+# 6-float lists (past ABI 1's 4-float targets).
+#offphab_list6-libpd phab_list6-pdlang: golden/libpd/phab_list6.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+#offphab_list6-hvcc: golden/hvcc/phab_list6.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+# `set` / `add2` into a message box, each followed by a bang.
+#offphab_selector-libpd phab_selector-pdlang: golden/libpd/phab_selector.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+#offphab_selector-hvcc: golden/hvcc/phab_selector.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+# A `$0` receive in two instances of one abstraction, each addressed by its expanded name.
+#offphab_dollar0-libpd phab_dollar0-pdlang: golden/libpd/phab_dollar0.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+# hvcc's bang element inside a message, and delayed msg events.
+#offphab_hvbang-hvcc: golden/hvcc/phab_hvbang.out
+#off	exact $@ $^
+#off	trace $@ $^
