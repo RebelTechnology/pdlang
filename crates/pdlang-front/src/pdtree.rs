@@ -4886,7 +4886,16 @@ mod tests {
             (it.pos.line, it.pos.col, it.x, it.y, it.width),
             (2, 1, Some(3.0), Some(4.0), Some(7))
         );
-        let e = f.check().unwrap_err();
+        // Pd's reading: `#X bogus` is a warning at its record; hvcc's: an error there.
+        assert!(f.check().is_ok());
+        let w: Vec<String> = f.diags.iter().map(|d| d.render("t.pd")).collect();
+        assert!(
+            w.iter()
+                .any(|l| l.starts_with("t.pd:3:3: warning: `#X bogus` is ignored")),
+            "{:?}",
+            w
+        );
+        let e = PdFile::parse_hvcc("t.pd", pd).check().unwrap_err();
         assert_eq!(e.len(), 1);
         assert!(
             e[0].starts_with("t.pd:3:3: error: don't know how to parse `#X bogus`"),
