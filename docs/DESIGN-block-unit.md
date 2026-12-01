@@ -1822,13 +1822,25 @@ pdlang mode; hvcc mode unchanged (it never reads `block~`).
   `pov_osc_1024_2` (1000 Hz at overlap 2, at or above `2 * max_sr / 512`) run the 1-word kernel, every other `osc~` row the
   exact one: all exact. `pov_sr_256_4` (`samplerate~` in a `256 4` canvas) is exact and line-exact, as on the base. Unit
   tests: `unit/region_tests.rs` `an_oscillator_in_an_overlapped_region_steps_at_the_canvas_rate` (the scale, the run's
-  count, none at overlap 1), `unit/monoblur_tests.rs` `a_live_osc_beside_cos_lowers_at_an_overlap_above_1`.
+  count; at overlap 1 the count only), `unit/monoblur_tests.rs` `a_live_osc_beside_cos_lowers_at_an_overlap_above_1`.
 - **Stays refused.** A float or message into an `osc~` / `phasor~` of a reblocked canvas, at any overlap ("a float or
-  message into `osc~` (node K) inside the reblocked canvas is not built"). Not changed: at overlap 1 the exact `osc~`'s
-  rounding still falls every 64 samples, which is 1 ulp off Pd for a signal frequency whose step has low bits (a
-  `block~ 256` copy of `pov_oscsig_256_4`: 15204 samples differ, max 1.49e-08). A constant step of at least `sr / 2^15`
-  Hz is an f32 of at least 2^28 in 2^-43-cycle units, a multiple of 2^5, so 64 of them carry no bits below 2^-32 and
-  the rounding is a no-op there (derived, not probed below 30 Hz).
+  message into `osc~` (node K) inside the reblocked canvas is not built").
+- **Overlap 1.** The rounding once a canvas block holds at overlap 1 too (`block~ N`, N above 64): `Body::new` collects
+  the region's exact `osc~` slots at every overlap (the `1 / O` scale only above 1), so each run starts the block count
+  at `64 - N` and the phase rounds after the run's `N`th sample, not after every 64. Before, a signal-frequency `osc~`
+  whose step had low bits was 1 ulp off Pd (a `block~ 256` copy of `pov_oscsig_256_4`: 15204 samples differed, max
+  1.49e-08). A constant step of at least `sr / 2^15` Hz is an f32 of at least 2^28 in 2^-43-cycle units, a multiple of
+  2^5, so 64 of them carry no bits below 2^-32 and either rounding renders the same there; a lower one (`osc~ 1.1`)
+  differed. Rows (`tests/cases/overlap.mk`, exact vs libpd in both pd modes, each failing on the base):
+  `pov_oscsig_128_1`, `pov_oscsig_256_1`, `pov_oscsig_1024_1` (20 to 120 Hz through the `inlet~`), `pov_osclow_256_1`
+  (`osc~ 1.1`). Unit test: `unit/region_tests.rs` `an_exact_osc_in_a_region_of_overlap_1_rounds_once_a_canvas_block`
+  (`block~ 128` and `256` against Pd's perform loop written out). irdiff `--all` vs the base: hvcc mode identical;
+  outside the new rows libpd mode moves only `p280d_innerosc` (`osc~ 330` in a `block~ 512`, still exact), pdlang mode
+  none (that `osc~` runs the 1-word kernel there, which has no rounding). `phasor~` needs nothing: `phasor_perform` keeps its
+  double phase on the 2^-32-cycle grid at every sample and strips the integer part at the block's end without rounding
+  (`src/d_osc.c` 87-112). Not built: a canvas below one tick (`block~ 8`) lowers as a plain sub-patch, so its exact
+  `osc~` still rounds every 64 samples where Pd rounds every `N` (a `block~ 8` copy of `pov_oscsig_256_4`: 25502
+  samples differ, max 1.49e-08, both pd modes).
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule. Built.** The
 staging of 2.3 (`lower/unit.rs` `Stage`, `emit_tick_loop`; unit tests `lower/unit/hostblock_tests.rs`); pdlang-mode host

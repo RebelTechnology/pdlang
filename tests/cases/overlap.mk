@@ -84,6 +84,21 @@ pov_phasorsig_512_4-libpd pov_phasorsig_512_4-pdlang: golden/libpd/pov_phasorsig
 pov_phasorsig_1024_2-libpd pov_phasorsig_1024_2-pdlang: golden/libpd/pov_phasorsig_1024_2.out
 	exact $@ $^
 
+# An exact `osc~` in a reblocked canvas of overlap 1 (`block~ N`): Pd rounds its phase once per block of the canvas,
+# N samples, not once per 64 (docs/DESIGN-block-unit.md "BT5b26"). A signal frequency through the canvas's `inlet~`
+# (`pov_oscsig_*_1`) and a constant step with bits below 2^-32 cycles after 64 samples (`pov_osclow_256_1`).
+pov_oscsig_128_1-libpd pov_oscsig_128_1-pdlang: golden/libpd/pov_oscsig_128_1.out
+	exact $@ $^
+
+pov_oscsig_256_1-libpd pov_oscsig_256_1-pdlang: golden/libpd/pov_oscsig_256_1.out
+	exact $@ $^
+
+pov_oscsig_1024_1-libpd pov_oscsig_1024_1-pdlang: golden/libpd/pov_oscsig_1024_1.out
+	exact $@ $^
+
+pov_osclow_256_1-libpd pov_osclow_256_1-pdlang: golden/libpd/pov_osclow_256_1.out
+	exact $@ $^
+
 # `samplerate~` in a canvas with an overlap reports the patch's rate: Pd's `canvas_getsr` scales it by the canvas's
 # resampling only, not by its overlap (`src/d_ugen.c` 222-240).
 pov_sr_256_4-libpd pov_sr_256_4-pdlang: golden/libpd/pov_sr_256_4.out
