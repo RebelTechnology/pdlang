@@ -74,8 +74,8 @@ hvcc's on the host-parameter oracle). `hilbert~` lowers as Pd's extra abstractio
 message into a constant-argument `biquad~` inlet 0 (cycle 222, w1-hilbert; `control/plan.rs` `hv_biquad_drops_ctl_msg`,
 `control/sim.rs`, `lower/resolve.rs` `resolve_fanin`), because hvcc's libs/pd/biquad~.pd receivers
 (`sBiquad_k_onMessage`, `cBinop_k_onMessage`) act only on a float, so the symbol leaves the loadbang-seeded
-creation-arg coefficients unchanged — the filter pdlang already folds; gated vs hvcc by the
-`harness/testdata/hilbert-cycle222/` probes (`philbert_abs`, `philbert_clearfire`), inf dB native and wasm. A float /
+creation-arg coefficients unchanged — the filter pdlang already folds; gated vs hvcc by the compliance suite's
+`tests/cases/hvhilbert.mk` rows (`philbert_abs`, `philbert_clearfire`), exact and line-exact native and wasm32. A float /
 list message into a `biquad~` inlet changes a coefficient at run time and stays refused (B13). The 8 rows hvcc itself does not compile: `pdnam~` (it needs a `.nam` model file; hvcc's checkout has
 none: `FileNotFoundError`) and the seven ELSE abstractions `else/above`, `else/add`, `else/avg`, `else/car2pol`,
 `else/sysrt.in`, `else/sysrt.out`, `else/trig2bang` (neither hvcc nor Pd ships them: hvcc "Don't know how to parse
@@ -156,9 +156,9 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
 4. **Run-time messages into the signal graph**: `hilbert~` is done (cycle 222, w1-hilbert): hvcc mode drops a
    symbol-only message into a constant-argument `biquad~` inlet 0 (its `[msg clear]`), matching hvcc's libs/pd
    biquad~.pd receivers, which act only on a float (`control/plan.rs` `hv_biquad_drops_ctl_msg`, `control/sim.rs`,
-   `lower/resolve.rs` `resolve_fanin`; the `harness/testdata/hilbert-cycle222/` probes `philbert_abs` /
-   `philbert_clearfire`, inf dB native and wasm). A FLOAT / LIST coefficient message into a `biquad~` inlet, which
-   changes the filter at run time, stays refused (B13; `philbert_floatmsg` / `philbert_listmsg`), as does every
+   `lower/resolve.rs` `resolve_fanin`; the `tests/cases/hvhilbert.mk` rows `philbert_abs-hvcc` /
+   `philbert_clearfire-hvcc`, exact and line-exact native and wasm32). A FLOAT / LIST coefficient message into a `biquad~` inlet, which
+   changes the filter at run time, stays refused (B13; `tests/patches/hvhilbert/` `philbert_floatmsg` / `philbert_listmsg`), as does every
    message into another signal-only object; the pd modes keep their `set` / `clear` refusal. Still open: `lop~`'s
    signal right inlet (B70).
 5. **The small classes**: `bitsafe~` is done (test_bitsafe is the row `hvcyclone-test-bitsafe-hvcc` of `tests/cases/hvcyclone.mk`). `poly` is done in hvcc mode: the

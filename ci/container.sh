@@ -128,7 +128,7 @@ run () {
   # PDLANG_REFCACHE_DIR, PDLANG_CYCLONE_SRC) has its own mount point above and is not listed here. The probe dirs of the timed and ctlvec
   # legs are assigned without an override in `ci/run.sh`, so they are not listed.
   for v in CARGO_TARGET_DIR BENCH_WARMUP BENCH_REPS BENCH_ARGS PDLANG_CTX_PARTITION PDLANG_REFCACHE_STATS \
-           EXTSIG_PROBES EXTSIG_BAR \
+           EXTSIG_BAR \
            EXT_PD_BAR PDLANG_EXT_SETUPS \
            EXTLIB_PROBES; do
     [ -n "${!v:-}" ] && envs+=(-e "$v=${!v}")
