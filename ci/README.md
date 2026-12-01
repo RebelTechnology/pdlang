@@ -253,7 +253,8 @@ In order, each leg failing the tier:
   `choice`, `lrshift~`), which `externals/descriptors/` holds; every compile of the leg passes
   `--ext-path=externals/descriptors` (`EXT_CORE_DESCRIPTORS` in `ci/run.sh` replaces the directory), the copies of the
   built-in ones there leaving those classes built in (`docs/DESIGN-externals.md` 2.10). The compliance suite's
-  `tests/cases/externals.mk` rows compile with no `--ext-path` (the classes are built in); its `tests/cases/extpath.mk`
+  `tests/cases/externals.mk` rows compile with no `--ext-path` (the classes are built in) but for its two `_zz`
+  patches, built with `--ext-path=externals/descriptors` (their `.ext-path` markers); its `tests/cases/extpath.mk`
   rows (`loop~`) with `--ext-path=harness/testdata/extpath-cycle287/descriptors`.
 - **The externals' check vs libpd (`pd_leg_run`)**: the rows of an externals library (cyclone's: the pdlang-cyclone
   repo's `tests/pd`), run by `cyclone-ext`, against libpd running the real external, in libpd and pdlang mode, every
