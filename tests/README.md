@@ -211,11 +211,10 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `HVCC_TARGET=wasm32`; `oracle/hvcc_wasm_stdio.h` gives its renderer the standard streams for files, which
   STANDALONE_WASM's libc cannot open), runs it under wasmtime and fails on any golden it does not reproduce, the audio
   as `exact` compares it and the trace as `trace` does (a NaN sample equals any NaN sample, a NaN atom any NaN atom,
-  C1), and on any descriptor (`.info`) it does not write byte for byte. There are 680 hvcc goldens (45 of
+  C1), and on any descriptor (`.info`) it does not write byte for byte: all 680 hvcc goldens (45 of
   `cases/tabsighv.mk`, 60 of `cases/ctlexpr.mk`, 53 of `cases/sigexpr.mk`, 101 of `cases/ctlvec.mk`, 154 of
   `cases/ctlprobe.mk`, 4 of `cases/ctlabs.mk`, 26 of `cases/hvcyclone.mk`, 41 of `cases/hvmidi.mk`, 45 of
-  `cases/hvparam.mk`, 149 of `cases/hvctl.mk`, 2 of `cases/hvhilbert.mk`). When there were 577 (48 of `hvctl.mk`, none
-  of `hvhilbert.mk`), the last `golden-wasm-check` run reproduced all of them, 567 byte for byte, 2 by their own emcc goldens (below) and 8 (`ctlexpr-` and `sigexpr-test-cos-acos-cosh-acosh`, `-log10`,
+  `cases/hvparam.mk`, 149 of `cases/hvctl.mk`, 2 of `cases/hvhilbert.mk`) are reproduced, 670 byte for byte, 2 by their own emcc goldens (below) and 8 (`ctlexpr-` and `sigexpr-test-cos-acos-cosh-acosh`, `-log10`,
   `-sin-asin-sinh-asinh`, `-tan-atan-tanh-atanh`) with NaNs of the other sign from hvcc's emcc build, printed (control
   `expr`) or as samples (`expr~`). pdlang's wasm32 objects of the `tabsighv.mk` and `ctlexpr.mk` rows
   import no libm function but `fmaf`, `fminf` and `fmaxf`, which are exact, so wasi-libc and glibc cannot part
@@ -223,7 +222,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   float libm (`sinf`, `powf`, `erff`, ...), as hvcc's emcc build calls emscripten's: on these rows' inputs every result
   equals glibc's, so 49 of the 53 wasm32 renders equal their native ones byte for byte and the other 4 (the same 4
   patches) differ only in NaN samples' signs. Each wasm32 render of a `ctlvec.mk`, `ctlprobe.mk`, `ctlabs.mk`, `hvcyclone.mk` or `hvmidi.mk` row equals its
-  native one byte for byte, and so do 43 of the 45 of `hvparam.mk`, the 48 `hvctl.mk` rows measured then and both of
+  native one byte for byte, and so do 43 of the 45 of `hvparam.mk`, all 149 of `hvctl.mk` and both of
   `hvhilbert.mk`. A patch whose emcc build differs from its native
   golden beyond C1's NaN rule has an empty marker `patches/<family>/<patch>.wasm-golden`: its wasm32 row is judged
   against `golden/hvcc-wasm32/<patch>.out` (+ `.trace`, `.info`), the render of hvcc's emcc build, made as a golden is
