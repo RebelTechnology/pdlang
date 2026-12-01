@@ -1610,18 +1610,18 @@ impl<'a> Sim<'a> {
             // (a bang is the empty list: nothing is output, where hvcc's `__slice` passes the bang on), and outlet
             // `i` sends atom `i` alone by its slot's type (a symbol as `symbol s`), where hvcc's `__slice` sends
             // element `i` of the message as it is (a `list` word included).
-            if self.patch.compat.follows_pd() {
-                if matches!(self.syn_origin.get(&node), Some((_, c)) if c == "unpack") {
-                    let sym = pd_unpack_slot(n.args.get(2))
-                        .ok_or_else(|| cerr(n, PD_UNPACK_TYPE_REFUSAL))?;
-                    let atoms = pd_list_atoms(msg);
-                    let Some(a) = atoms.get(num(0) as usize) else {
-                        return Ok(true);
-                    };
-                    let m = pd_unpack_out(sym, a).ok_or_else(|| cerr(n, PD_UNPACK_TYPE_REFUSAL))?;
-                    self.emit(node, 0, &m, cur, ops, depth)?;
+            if self.patch.compat.follows_pd()
+                && matches!(self.syn_origin.get(&node), Some((_, c)) if c == "unpack")
+            {
+                let sym =
+                    pd_unpack_slot(n.args.get(2)).ok_or_else(|| cerr(n, PD_UNPACK_TYPE_REFUSAL))?;
+                let atoms = pd_list_atoms(msg);
+                let Some(a) = atoms.get(num(0) as usize) else {
                     return Ok(true);
-                }
+                };
+                let m = pd_unpack_out(sym, a).ok_or_else(|| cerr(n, PD_UNPACK_TYPE_REFUSAL))?;
+                self.emit(node, 0, &m, cur, ops, depth)?;
+                return Ok(true);
             }
             let i = num(0) as i64;
             let len = num(1) as i64;
