@@ -401,7 +401,11 @@ fn list_store_creation_atoms_are_the_stored_list_on_the_static_path() {
             ("list store bar", vec!["bang"], "OUT: symbol bar"),
             ("list store x 1", vec!["7 8"], "OUT: 7 8 x 1"),
             ("list store 1 w", vec!["symbol z"], "OUT: list z 1 w"),
-            ("list store x 1", vec!["append 3 y", "bang"], "OUT: list x 1 3 y"),
+            (
+                "list store x 1",
+                vec!["append 3 y", "bang"],
+                "OUT: list x 1 3 y",
+            ),
         ] {
             let st = static_prints(&pt(&lb_body(obj, &msgs), mode));
             assert_eq!(st, [want], "{:?}, {} {:?}", mode, obj, msgs);
