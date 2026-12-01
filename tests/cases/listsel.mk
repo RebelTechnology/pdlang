@@ -20,10 +20,11 @@ plsel_c_unpsf-libpd plsel_c_unpsf-pdlang: golden/libpd/plsel_c_unpsf.out
 	exact $@ $^
 	trace $@ $^
 
-# The static loadbang schedule: a loadbang-only `[list foo 3( -> [unpack s 0]` keeps its refusal (it models no
-# list object's output).
-plsel_d_static-libpd plsel_d_static-pdlang:
-	refused $@ $^ 'value computation is not modelled by the static loadbang schedule'
+# The static loadbang schedule: a loadbang-only `[list foo 3( -> [unpack s 0]`, the float outlet to audio (the
+# schedule's simulation carries the symbol to the symbol slot, tests/cases/simsym.mk).
+plsel_d_static-libpd plsel_d_static-pdlang: golden/libpd/plsel_d_static.out
+	exact $@ $^
+	trace $@ $^
 
 # `[foo $1( -> [unpack s f]`, no `list` word: atom 0 is the selector, sent as `symbol foo`.
 plsel_e_anyth-libpd plsel_e_anyth-pdlang: golden/libpd/plsel_e_anyth.out
