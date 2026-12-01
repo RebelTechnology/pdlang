@@ -185,7 +185,7 @@ fn a_metro_onset_and_a_count_message_read_at_run_time() {
 fn each_unbuilt_shape_is_refused_by_name() {
     let one = |obj: &str| pt(&load_read(obj, false), CompatMode::Pdlang);
     // Cycle 163 (w1-arrq): `array quantile` / `array random` are lowered (arrq_cycle163_tests.rs).
-    let cases: [(Patch, &str); 7] = [
+    let cases: [(Patch, &str); 6] = [
         (one("array set ta"), PD_ARRAY_SET_REFUSAL),
         (one("array define -k tb 4"), PD_ARRAY_KEEP_REFUSAL),
         (one("array define tb 4"), PD_ARRAY_POINTER_REFUSAL),
@@ -195,10 +195,6 @@ fn each_unbuilt_shape_is_refused_by_name() {
         ),
         (one("array sum"), "`array sum` with no table name"),
         (
-            one("array sum ta 1 2 3"),
-            "`array sum` with an extra argument",
-        ),
-        (
             one("array max tz"),
             "`array max` over table `tz`: no `#X array`, `table` or `array define`",
         ),
@@ -207,6 +203,15 @@ fn each_unbuilt_shape_is_refused_by_name() {
         let e = refusal(&p);
         assert!(e.contains(want), "{}\n  wants: {}", e, want);
     }
+    // An extra argument (Pd ignores it and posts a warning) is refused here, and the front end's
+    // `drop_extra_bus_words` drops it first with an `extra-arguments` warning: the box then reads as without it.
+    let p = one("array sum ta 1 2 3");
+    assert!(refusal(&p).contains("`array sum` with an extra argument"));
+    let (q, w) = drop_extra_bus_words(&p);
+    assert_eq!(w.len(), 1, "{:?}", w);
+    assert_eq!(w[0].name, super::warn::EXTRA_ARGUMENTS);
+    assert_eq!(q.nodes, one("array sum ta 1 2").nodes);
+    assert_eq!(qprints(&q, 64), qprints(&one("array sum ta 1 2"), 64));
     // A float into `array size` resizes the table. Cycle 166 (w1-arrsize): a constant one is lowered
     // (arrsize_cycle166_tests.rs); a run-time one (a host receiver) keeps the refusal.
     let body = format!(

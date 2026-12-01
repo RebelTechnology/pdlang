@@ -479,11 +479,11 @@ fn every_other_whole_text_use_is_refused_by_name() {
     refuses(&sr("symbol a", "> 0"), PD_TEXT_SEARCH_SYMOP_REFUSAL);
     refuses(&sr("foo 1", ""), PD_TEXT_MSG_REFUSAL);
     refuses(&sr("1", "foo"), PD_TEXT_ARGS_REFUSAL);
-    // `text tolist`: a bang only, no extra argument, a name; every client's name inlet.
+    // `text tolist`: a bang only, a name; every client's name inlet. An extra argument is dropped with a warning.
     refuses(&c("+ 0", "text tolist \\$0-t"), PD_TEXT_MSG_REFUSAL);
-    refuses(
+    super::text_tests::warns_then_builds(
         &c("msg 0 0 bang", "text tolist \\$0-t x"),
-        PD_TEXT_ARGS_REFUSAL,
+        &c("msg 0 0 bang", "text tolist \\$0-t"),
     );
     refuses(
         &c("msg 0 0 bang", "text sequence"),

@@ -32,7 +32,8 @@ pub const EXT_DESCRIPTOR_OVERRIDE: &str = "ext-descriptor-override";
 pub const UNUSED_COMMAND_LINE_ARGUMENT: &str = "unused-command-line-argument";
 /// A `-W` option naming no warning (clang's name).
 pub const UNKNOWN_WARNING_OPTION: &str = "unknown-warning-option";
-/// Words after a send / receive name that mean nothing to it, dropped (pd modes).
+/// Words after a send / receive name that mean nothing to it, and an `array` / `text` box's arguments its Pd
+/// constructor ignores, dropped (pd modes).
 pub const EXTRA_ARGUMENTS: &str = "extra-arguments";
 /// A box with no connection, no name and no effect without input, of a class pdlang does not lower, dropped.
 pub const DROPPED_BOX: &str = "dropped-box";
@@ -106,7 +107,7 @@ pub const NAMES: &[(&str, &str)] = &[
     (UNKNOWN_WARNING_OPTION, "a -W option names no warning"),
     (
         EXTRA_ARGUMENTS,
-        "words after a send / receive name are ignored",
+        "words after a send / receive name, or an array / text box's arguments Pd never reads, are ignored",
     ),
     (
         DROPPED_BOX,

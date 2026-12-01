@@ -1,0 +1,139 @@
+//! libpd / pdlang mode: an `array` / `text` box's creation arguments that Pd's constructor ignores (it posts
+//! `warning: ... ignoring extra argument: ...`) are dropped by [`drop_extra_bus_words`], one `extra-arguments`
+//! warning per box; a box whose other arguments Pd posts about keeps its refusal, and hvcc mode is unchanged. The
+//! renders against libpd are the `pxarg` rows of the compliance test suite (tests/cases/xargs.mk).
+use super::*;
+use crate::control::warn;
+use crate::pdparse::{parse_patch, CompatMode};
+
+const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+
+/// A patch of one box `obj` (node 1) beside an `r pin`.
+fn one_box(obj: &str, mode: CompatMode) -> Patch {
+    let mut p = parse_patch(&format!(
+        "#N canvas 0 50 450 300 12;\n#X obj 10 10 r pin;\n#X obj 10 70 {};\n",
+        obj
+    ))
+    .expect("parses");
+    p.compat = mode;
+    p
+}
+
+fn words(obj: &str) -> Vec<Arg> {
+    one_box(obj, CompatMode::Libpd).nodes[1].args.clone()
+}
+
+/// Each class shape whose constructor posts "ignoring extra argument", and the box Pd builds.
+const SHAPES: [(&str, &str); 20] = [
+    ("array define xt 8 9", "array define xt 8"),
+    ("array d xt 8 9 x", "array d xt 8"),
+    ("text d tt 9", "text d tt"),
+    (
+        "array define -yrange -1 1 xt 8 9",
+        "array define -yrange -1 1 xt 8",
+    ),
+    ("array define xt foo", "array define xt"),
+    ("array size xt 9", "array size xt"),
+    ("array sum xt 0 4 9", "array sum xt 0 4"),
+    ("array sum xt x", "array sum xt"),
+    ("array get xt 0 4 9", "array get xt 0 4"),
+    ("array set xt 0 4 9", "array set xt 0 4"),
+    ("array max xt 0 4 9", "array max xt 0 4"),
+    ("array min xt 0 x 4", "array min xt 0"),
+    ("text define tt x", "text define tt"),
+    ("text define -k tt x 1", "text define -k tt"),
+    ("text size tt 1", "text size tt"),
+    ("text get tt 0 1 2", "text get tt 0 1"),
+    ("text set tt 0 1 2", "text set tt 0 1"),
+    ("text insert tt 0 1", "text insert tt 0"),
+    ("text delete tt 1", "text delete tt"),
+    ("text tolist tt 9", "text tolist tt"),
+];
+
+#[test]
+fn each_class_shape_drops_its_extra_arguments_with_one_warning() {
+    for mode in PD_MODES {
+        for (obj, kept) in SHAPES
+            .iter()
+            .chain(&[("text sequence tt -g x y", "text sequence tt -g")])
+        {
+            let p = one_box(obj, mode);
+            let (q, w) = drop_extra_bus_words(&p);
+            assert_eq!(q.nodes[1].args, words(kept), "{:?} {}", mode, obj);
+            assert_eq!(w.len(), 1, "{:?} {}: {:?}", mode, obj, w);
+            assert_eq!((w[0].name, w[0].node), (warn::EXTRA_ARGUMENTS, Some(1)));
+            assert_eq!(q.nodes[0], p.nodes[0]);
+            assert_eq!(q.edges, p.edges);
+        }
+    }
+}
+
+#[test]
+fn the_warning_names_the_words_and_the_box_pd_builds() {
+    let (_, w) = drop_extra_bus_words(&one_box("array define xt 8 9", CompatMode::Pdlang));
+    assert_eq!(
+        w[0].text,
+        "control: `array` (node 1): the extra argument `9` after `array define xt 8` is ignored (Pd's `array \
+         define` posts \"ignoring extra argument\" and builds the box without it)"
+    );
+    let (_, w) = drop_extra_bus_words(&one_box("text get tt 0 1 2 x", CompatMode::Libpd));
+    assert_eq!(
+        w[0].text,
+        "control: `text` (node 1): the extra arguments `2 x` after `text get tt 0 1` are ignored (Pd's `text get` \
+         posts \"ignoring extra argument\" and builds the box without them)"
+    );
+    // `array d` is Pd's `array define`.
+    let (_, w) = drop_extra_bus_words(&one_box("array d xt 8 0.5", CompatMode::Libpd));
+    assert!(
+        w[0].text
+            .contains("`0.5` after `array d xt 8` is ignored (Pd's `array define`"),
+        "{}",
+        w[0].text
+    );
+}
+
+/// An unknown flag, a field that is not a number, a subcommand with no such post (`search`, `fromlist`, which
+/// pdlang refuses), a pointer client, `-k` on an array, and a box with every argument read: kept as they are, their
+/// refusal the one [`super::super::prims::pd_array_args`] / `text_box` gives today.
+#[test]
+fn a_box_pd_posts_about_otherwise_keeps_its_refusal() {
+    for mode in PD_MODES {
+        for obj in [
+            "array define -q xt 8 9",
+            "array define -k xt 8 9",
+            "array sum -q xt 0 4 9",
+            "array sum -s st f 0 4 9",
+            "array frob xt 9",
+            "array sum 0 4 9",
+            "array define xt 8",
+            "array sum xt 0 4",
+            "text define -q tt x",
+            "text get tt x 1 2",
+            "text get tt 0 x 2",
+            "text set tt x 1 2",
+            "text get -s st f 0 1 2",
+            "text search tt foo",
+            "text fromlist tt x",
+            "text sequence tt -g -w 2 x",
+            "text sequence tt -q x",
+            "text frob tt x",
+            "text size 1",
+            "text get tt 0 1",
+        ] {
+            let p = one_box(obj, mode);
+            let (q, w) = drop_extra_bus_words(&p);
+            assert_eq!(q, p, "{:?} {}", mode, obj);
+            assert!(w.is_empty(), "{:?} {}: {:?}", mode, obj, w);
+        }
+    }
+}
+
+#[test]
+fn hvcc_mode_is_unchanged() {
+    for (obj, _) in SHAPES {
+        let p = one_box(obj, CompatMode::Hvcc);
+        let (q, w) = drop_extra_bus_words(&p);
+        assert_eq!(q, p, "{}", obj);
+        assert!(w.is_empty(), "{}: {:?}", obj, w);
+    }
+}
