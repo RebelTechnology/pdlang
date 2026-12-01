@@ -2354,9 +2354,9 @@ struct Expander {
 
 impl Expander {
     /// libpd / pdlang mode: the `dollar-zero-value` warning of the `#X obj` record `ri` of `f`, a box of the
-    /// vanilla or unknown class `class` whose arguments `zero_at` (by atom index) carry a `$0` number, when one of
-    /// them is not a name ([`dollar_zero_name_arg`]): pdlang numbers `$0` as hvcc does, Pd by the canvases made
-    /// before, so the number that reaches the output differs. Once per box.
+    /// vanilla or unknown class `class` whose atoms `zero_at` (by atom index, the class at 4) carry a `$0` number,
+    /// when one of its arguments is not a name ([`dollar_zero_name_arg`]) or its class is the number: pdlang numbers
+    /// `$0` as hvcc does, Pd by the canvases made before, so the number that reaches the output differs. Once per box.
     fn dollar_zero_value(
         &mut self,
         f: &PdFile,
@@ -2371,8 +2371,9 @@ impl Expander {
         let args: Vec<String> = (5..r.atoms.len())
             .map(|k| new_raw[k].clone().unwrap_or_else(|| raw(k)))
             .collect();
-        let value =
-            (5..r.atoms.len()).any(|k| zero_at[k] && !dollar_zero_name_arg(class, &args, k - 5));
+        // a box whose class is the number (`[$0]`) is Pd's float box holding it
+        let value = (zero_at[4] && class.parse::<f64>().is_ok())
+            || (5..r.atoms.len()).any(|k| zero_at[k] && !dollar_zero_name_arg(class, &args, k - 5));
         if !value || !self.zero_warned.insert((f.path.clone(), r.start.offset)) {
             return;
         }
@@ -2646,13 +2647,13 @@ impl Expander {
                     .as_ref()
                     .map(|p| self.stack.contains(&canon(p)))
                     .unwrap_or(false);
-                // the creation arguments (by atom index) written with a `$` that carries a `$0` number
+                // the class and creation arguments (by atom index) written with a `$` that carries a `$0` number
                 let zero_at: Vec<bool> = r
                     .atoms
                     .iter()
                     .enumerate()
                     .map(|(k, t)| {
-                        k > 4 && escaped_dollars(&t.raw(src)).into_iter().any(carries_zero)
+                        k > 3 && escaped_dollars(&t.raw(src)).into_iter().any(carries_zero)
                     })
                     .collect();
                 if found.is_none() && self.builtin_first && zero_at.contains(&true) {
@@ -6541,6 +6542,7 @@ mod dollar_zero_value_tests {
             ("print \\$0-x", "print $0-x", "print 1001-x"),
             ("pack \\$0 f", "pack $0 f", "pack 1001 f"),
             ("sel \\$0", "sel $0", "sel 1001"),
+            ("\\$0", "$0", "1001"),
             (
                 "delread~ \\$0-dl \\$0",
                 "delread~ $0-dl $0",
