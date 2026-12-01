@@ -98,7 +98,6 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 | `inexact-gate` | The inexact leg of `full`: `leg.py --gate` on `pdlang+fmath=host`, `libpd+fmath=host`, `hvcc+fmath=host`, `pdlang+fprecision=single`, `libpd+fprecision=single`, `pdlang+fprecision=single+fmath=host` and `libpd+fprecision=single+fmath=host`; also fails on a library / FM row without a patch-level limit that is not one of leg.py's `REPORT_ONLY`. Without `PDLANG_OWLPROG_SRC` there is no OWL map, so it skips the `fmath=host` specs (naming them) but still runs the two `fprecision=single` specs that need no map. | yes | ~100 s warm |
 | `fm-gate`, `plib-gate [plib_report.py args]`, `forms-gate` | The FascinationMachine / OWL library / form-inventory parity legs vs hvcc. | yes | ~2 min (`forms-gate`) |
 | `vanilla-inv` | The vanilla Pd 0.56-5 inventory leg. | yes | 6-7 s |
-| `hvcc-scope` | The hvcc `supported.md` scope leg. | yes | ~20 s |
 | `example` | The user-guide leg. | yes | |
 | `model` | Pure-Python sample-exact specs of hvcc vs the native and emcc hvcc oracles: `harness/delay_model.py --emcc` (verbatim `test-delwrite.pd`), `harness/control_model.py --emcc --schedule --mutants` (`test-line`, `test-phasor-signal`, `test-phasor-control`) and `harness/control_timed_model.py --hvcc --emcc --mutants` (hvcc's timed control output, `docs/DESIGN-control-timed.md`: the 6 timed `tests/pd/control` vectors and 8 probes line-exact, a negative probe rejected). Fails on a non-zero exit, a missing `MODEL EXACT` / `TIMED MODEL EXACT`, a non-zero `diff_native` / `diff_emcc` / `schedule_vs_model`, or a mutant that changes nothing (`diff_emcc_vs_native` and `mutant_*` counts are reported, not gated). No pdlang build. Not in `full`. | yes | ~100 s |
 | `ctlvec [control_vectors.py args]` | hvcc side only, no pdlang: every `_test_control_patch*` call in hvcc's `tests/test_control.py` run as hvcc's framework runs it (template main, x86 flavours HV_SIMD_NONE / SSE / SSE_FMA / AVX, gcc by default), stdout vs `<stem>.golden.txt`, plus the per-object inventory. Exit 0 iff the runner self-test passes and every call produced a row; hvcc's own DIFFs and crashes are findings. Extra args added (`--cc clang`, `--only test_metro`, `--strict`, `--json FILE`, `--inventory-only`). Not in `full`. | no | ~4 min |
@@ -142,9 +141,10 @@ In order, each leg failing the tier:
    the plibpd gate and the fmpd gate (see [Compatibility modes](#compatibility-modes)).
 9. `tests` (among its rows the `-fmath=host` builds with the libm map, byte for byte the default build's render
    and with no transcendental libm call left: the `-fmathhost` rows of `tests/cases/hostmath.mk`, and hvcc
-   mode's expected refusals: the `refused` rows of `tests/cases/hvrefused.mk`),
+   mode's expected refusals: the `refused` rows of `tests/cases/hvrefused.mk`, and one probe per row of mainline
+   hvcc's `supported.md`: the rows of `tests/cases/hvscope.mk`),
    `extlib`, `fm-gate`,
-   `plib-gate`, `forms-gate`, `vanilla-inv`, `hvcc-scope` (below).
+   `plib-gate`, `forms-gate`, `vanilla-inv` (below).
 
 ### Legs vs hvcc
 
@@ -182,9 +182,6 @@ In order, each leg failing the tier:
 - **plib-gate**: every patch of `harness/plib/gate-patches.txt` keeps its `MATCH` / `MATCH-SILENT`
   verdict; a newly matching patch is reported (`--gate-all`), never a failure.
 - **forms-gate**: `harness/forms/gate.py` runs every passing row of the per-object form inventory.
-- **hvcc-scope**: `harness/hvcc_scope.py --check`: one probe per object / abstraction of mainline
-  hvcc's `docs/reference/objects/supported.md`, hvcc's verdict and `pdlang -fcompat=hvcc -c` vs
-  `harness/hvcc-scope.tsv` (`docs/HVCC-SCOPE.md`; re-measure with `--build`).
 
 ### Legs vs libpd (both pd modes)
 
@@ -336,8 +333,8 @@ In order, each leg failing the tier:
 ## Compatibility modes
 
 pdlang's default is `-fcompat=pdlang`. Every leg that compares pdlang with hvcc (the emit / link
-candidates, parity, sweep, tests (its hvcc goldens and `refused` rows),
-fm, plib, forms, hvcc-scope) passes `-fcompat=hvcc` explicitly. The legs against libpd pass
+candidates, parity, sweep, tests (its hvcc goldens and `refused` rows, among them the `hvscope` rows),
+fm, plib, forms) passes `-fcompat=hvcc` explicitly. The legs against libpd pass
 `-fcompat=<mode>` for each mode they cover: pdcheck and the pdref / plibpd / fmpd gates for each mode
 of `PDREF_GATE_MODES` (one list in `ci/run.sh`; adding a mode is one word there), the other libpd
 legs for `libpd` and `pdlang`. The `example` leg compiles with the default, as a user would.
