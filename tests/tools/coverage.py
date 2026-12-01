@@ -112,8 +112,12 @@ def patch_boxes(path):
             continue
         if depth != 1 or a[0] != "#X":
             continue
+        # every #X record Pd makes a box for takes the next index (docs/DESIGN-parser.md 2.22; the restore above):
+        # a scalar has no position, its atoms follow the selector
         if a[1] in ("obj", "msg", "floatatom", "symbolatom", "listbox", "text"):
             boxes.append((a[1], a[4:]))
+        elif a[1] == "scalar":
+            boxes.append((a[1], a[2:]))
         elif a[1] == "connect":
             conns.append(tuple(int(x) for x in a[2:6]))
     return boxes, conns
@@ -292,6 +296,12 @@ def self_test():
         checks.append(("a listbox is a box (the connection's ordinals count it)",
                        patch_boxes(pp) == ([("listbox", ["20", "0", "0", "0", "-", "-", "-", "0"]),
                                             ("obj", ["print", "L"])], [(0, 0, 1, 0)])))
+        with open(pp, "w") as f:
+            f.write("#N canvas 0 0 400 300 12;\n#X scalar float 3 \\;;\n#X declare -path x;\n#X obj 10 10 loadbang;\n"
+                    "#X f 20;\n#X coords 0 0 1 1 100 100 0;\n#X obj 10 40 print S;\n#X connect 1 0 2 0;\n")
+        checks.append(("a scalar is a box, a declare, #X f and #X coords are not (DESIGN-parser 2.22)",
+                       patch_boxes(pp) == ([("scalar", ["float", "3", "\x00"]), ("obj", ["loadbang"]),
+                                            ("obj", ["print", "S"])], [(1, 0, 2, 0)])))
     bad = 0
     for name, ok in checks:
         print(("ok   " if ok else "FAIL ") + name)
