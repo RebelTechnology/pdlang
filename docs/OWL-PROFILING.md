@@ -1896,3 +1896,13 @@ device's. A first build that inlined the queueing into both entries measured +21
 ci/container.sh run sh measure_h2a.sh pick.txt <out> > measure_h2a.log   # base and H2a, M4 .text, pdlang_send defined
 python3 sum_h2a.py measure_h2a.log > sum_h2a.txt
 ```
+
+**H2b1 (DESIGN-host-abi.md section 9; base `346beb60`).** A type-4 descriptor entry for each MIDI input receiver, so
+`pdlang_send` reaches it by index. The same 54 patches, flags and scripts (`pdlang_branch` the H2b1 build), M4 only,
+all 216 objects built: hvcc 563151 -> 563467 B (+316, +0.06%), pdlang 876957 -> 877265 B (+308, +0.04%); per patch
++0 / +0 / +208 (hvcc) and +0 / +0 / +200 (pdlang), 4 larger and 0 smaller in each mode. The four are the patches with a
+`notein`: FmDroneDelay, FmPerc and Kick_Drum +36 B (the `__hv_notein` entry's descriptor record and name, and its index
+table word); MagusCVTrigger +208 / +200 B, whose `notein` is its only host receiver: in the base its `pdlang_send` had no
+target and answered 0 at once (4 B, hvcc) with the queueing inlined into `pdlang_send_message` (272 B); now both call
+`pdlang_q_push` (248 B; `pdlang_send` 116 B, `pdlang_send_message` 58 B). Log and table: the loop's
+`.10km/evidence/cycle345-worker1-jqtos31q/measure_h2b1.log`, `sum_h2b1.txt`.
