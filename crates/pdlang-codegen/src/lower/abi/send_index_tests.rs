@@ -11,7 +11,7 @@ use std::os::raw::c_char;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct Atom {
+pub(super) struct Atom {
     ty: u32,
     f: f32,
     s: *const c_char,
@@ -63,7 +63,7 @@ const PATCH: &str =
 
 /// One host call: by index (`pdlang_send`) or by the entry's hash (`pdlang_send_message`), then the atoms.
 #[derive(Clone, Copy)]
-enum By {
+pub(super) enum By {
     Index(i32),
     Hash(&'static str),
 }
@@ -72,18 +72,21 @@ type SendFn = unsafe extern "C" fn(*mut u8, i32, f64, *const Atom, i32) -> i32;
 type SendMsgFn = unsafe extern "C" fn(*mut u8, u32, f64, *const f32, i32) -> i32;
 type InfoFn = unsafe extern "C" fn(i32, *mut Info) -> i32;
 
-/// JIT the patch in `mode`; each call of `calls` is made before one 64-frame block. Returns the descriptor
-/// (name, type) by index, every answer and the prints.
-#[allow(clippy::type_complexity)]
-fn run(
-    mode: CompatMode,
-    calls: &[(By, Vec<Atom>)],
-) -> (Vec<(String, i32)>, Vec<i32>, Vec<(u32, String, String)>) {
+/// The descriptor (name, type) by index, every answer and the prints (ts, label, atoms).
+pub(super) type Run = (Vec<(String, i32)>, Vec<i32>, Vec<(u32, String, String)>);
+
+/// [`run_patch`] on [`PATCH`].
+fn run(mode: CompatMode, calls: &[(By, Vec<Atom>)]) -> Run {
+    run_patch(PATCH, mode, calls)
+}
+
+/// JIT `patch` in `mode`; each call of `calls` is made before one 64-frame block.
+pub(super) fn run_patch(patch: &str, mode: CompatMode, calls: &[(By, Vec<Atom>)]) -> Run {
     use inkwell::targets::{InitializationConfig, Target};
     use inkwell::OptimizationLevel;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
     let ctx = Context::create();
-    let mut p = pdparse::parse_patch(PATCH).expect("parses");
+    let mut p = pdparse::parse_patch(patch).expect("parses");
     p.compat = mode;
     let m = build_ctx_module_from_graph_seeded(&ctx, "t", &p, None).expect("lowers");
     m.verify().expect("verifies");
@@ -140,7 +143,7 @@ fn run(
     (desc, rcs, SEEN.with(|s| s.borrow().clone()))
 }
 
-fn fl(v: &[f32]) -> Vec<Atom> {
+pub(super) fn fl(v: &[f32]) -> Vec<Atom> {
     v.iter()
         .map(|&f| Atom {
             ty: 1,
@@ -150,7 +153,7 @@ fn fl(v: &[f32]) -> Vec<Atom> {
         .collect()
 }
 
-fn index_of(desc: &[(String, i32)], name: &str) -> i32 {
+pub(super) fn index_of(desc: &[(String, i32)], name: &str) -> i32 {
     desc.iter().position(|d| d.0 == name).expect("entry") as i32
 }
 

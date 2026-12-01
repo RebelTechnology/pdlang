@@ -2351,12 +2351,13 @@ fn bq_delay_bodies(sim: &mut QSim) -> Result<(), String> {
 /// The descriptor type of a "receive in" entry: a plain receive the host may send to (pdlang's extension to hvcc's 0..=3).
 const PARAM_RECV_IN: u32 = 4;
 
-/// The descriptor's "receive in" entries (type 4): every host receiver that is no extern and no MIDI input name, one per
-/// name in byte order of the name, appended after hvcc's entries (which keep their indices). The hash is the one
-/// `pdlang_send_message` dispatches on; min / max / def are 0 and `raw` / `vtype` are empty.
+/// The descriptor's "receive in" entries (type 4): every host receiver that is no extern, the MIDI input names
+/// (`__hv_notein`, ...) among them, one per name in byte order of the name (the MIDI names merged with the plain
+/// ones), appended after hvcc's entries (which keep their indices). The hash is the one `pdlang_send_message`
+/// dispatches on; min / max / def are 0 and `raw` / `vtype` are empty.
 fn bq_recv_in_params(c: &BqCtx, mut params: Vec<HostParam>) -> Vec<HostParam> {
     for nm in &c.host_names {
-        if c.b.param_recv.iter().any(|(n, _)| n == nm) || MIDI_IN_RECEIVERS.contains(&nm.as_str()) {
+        if c.b.param_recv.iter().any(|(n, _)| n == nm) {
             continue;
         }
         params.push(HostParam {
