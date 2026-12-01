@@ -1767,7 +1767,7 @@ saved value (init flag set) through `[select 0 1 2 3]` -> `[1024(` ... `[8192(` 
   `[; $1-hannts1 resize $2(` (node 2097179, "message atom `$1-hannts1` ($0 / non-numeric $) is not supported"), then the
   patch compiles. A Pd-equivalent copy with `$0-hannts1` / `$1-hannts1` one literal name (`[$0]` kept; the table is local
   either way) stops at its window table: "`tabwrite` (node 2097164): `tabwrite` over table `tmbrhann`: `s` (node 3145765)
-  may write it (a second writer ... of a table written at run time is not built yet, B88)", the `;` `resize` beside the
+  may write it (a second writer ... of a table written at run time is not built yet)", the `;` `resize` beside the
   `until` -> `tabwrite` Hann fill (the queue adds "a `resize` message sent to table `tmbrhann`"). Both run at load only;
   folding them (a `;` resize fed by `[$0] -> [pack f f]`, a table written by a load-time `until` loop) is the next step.
 
