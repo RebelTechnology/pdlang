@@ -37,7 +37,14 @@ fn ends(p: &Patch) -> Vec<(String, usize, String, usize)> {
     let mut v: Vec<_> = p
         .edges
         .iter()
-        .map(|e| (name(e.src_node), e.src_outlet, name(e.dst_node), e.dst_inlet))
+        .map(|e| {
+            (
+                name(e.src_node),
+                e.src_outlet,
+                name(e.dst_node),
+                e.dst_inlet,
+            )
+        })
         .collect();
     v.sort();
     v
@@ -129,7 +136,11 @@ fn a_graph_with_array_coords_and_labels() {
     assert_eq!(unknown, vec![6, 7]);
     for m in [CompatMode::Libpd, CompatMode::Pdlang] {
         let (p, _) = load("graph", t, m).expect("loads");
-        assert!(p.nodes.iter().all(|n| !n.name.ends_with("label")), "{:?}", m);
+        assert!(
+            p.nodes.iter().all(|n| !n.name.ends_with("label")),
+            "{:?}",
+            m
+        );
         assert_eq!(
             ends(&p),
             vec![e("loadbang", 0, "msg", 0), e("msg", 0, "print", 0)],
@@ -169,7 +180,11 @@ fn a_scalar_with_its_struct() {
     match load("scalar", t, CompatMode::Hvcc) {
         Err(LoadError::Parse(pe)) => {
             assert_eq!(pe.record, 1);
-            assert!(pe.reason.contains("unsupported #N chunk `struct`"), "{}", pe);
+            assert!(
+                pe.reason.contains("unsupported #N chunk `struct`"),
+                "{}",
+                pe
+            );
         }
         r => panic!("{:?}", r.map(|(p, _)| p.nodes)),
     }
@@ -187,7 +202,8 @@ fn a_scalar_with_its_struct() {
 /// A list box: a box in Pd's reading (`canvas_listbox`, src/g_canvas.c:2124); hvcc does not read it.
 #[test]
 fn a_listbox_in_each_mode() {
-    let t = "#N canvas 0 0 450 300 12;\n#X obj 10 10 loadbang;\n#X listbox 10 40 5 0 0 0 - - - 0;\n\
+    let t =
+        "#N canvas 0 0 450 300 12;\n#X obj 10 10 loadbang;\n#X listbox 10 40 5 0 0 0 - - - 0;\n\
              #X msg 10 70 7;\n#X obj 10 100 print x;\n#X connect 0 0 2 0;\n#X connect 2 0 3 0;\n";
     let f = PdFile::parse("t.pd", t);
     assert_eq!(f.errors().count(), 0, "{:?}", f.diags);
@@ -234,7 +250,8 @@ fn nested_sub_patches() {
 /// mode keeps its placeholder node (hvcc: "Don't know how to parse line").
 #[test]
 fn an_unknown_record_is_an_error_naming_it() {
-    let t = "#N canvas 0 0 450 300 12;\n#X obj 10 10 loadbang;\n#X bogus 1 2;\n#X obj 10 80 print x;\n\
+    let t =
+        "#N canvas 0 0 450 300 12;\n#X obj 10 10 loadbang;\n#X bogus 1 2;\n#X obj 10 80 print x;\n\
              #X connect 0 0 1 0;\n";
     for f in [PdFile::parse("t.pd", t), PdFile::parse_hvcc("t.pd", t)] {
         assert!(f.diags.iter().any(|d| d.code == "unknown-record"));
@@ -363,12 +380,7 @@ fn boxindex_corpus() {
                             }
                             Some(ItemKind::Text { .. }) | Some(ItemKind::Scalar { .. }) => {
                                 c.on_inert += 1;
-                                format!(
-                                    "{} {} is a {}",
-                                    what,
-                                    v,
-                                    item_text(&f, &cv.items[v])
-                                )
+                                format!("{} {} is a {}", what, v, item_text(&f, &cv.items[v]))
                             }
                             Some(_) => continue,
                         };
@@ -411,12 +423,19 @@ fn boxindex_corpus() {
         expected.len()
     ));
     lines.extend(expected.iter().map(|s| format!("  expected: {}", s)));
-    lines.push(format!("unexpected invalid endpoints: {}", unexpected.len()));
+    lines.push(format!(
+        "unexpected invalid endpoints: {}",
+        unexpected.len()
+    ));
     lines.extend(unexpected.iter().map(|s| format!("  UNEXPECTED: {}", s)));
     let report = lines.join("\n") + "\n";
     print!("{}", report);
     if let Ok(out) = std::env::var("PDLANG_BOXINDEX_REPORT") {
         std::fs::write(out, &report).expect("write the report");
     }
-    assert!(unexpected.is_empty(), "{} unexpected invalid endpoint(s)", unexpected.len());
+    assert!(
+        unexpected.is_empty(),
+        "{} unexpected invalid endpoint(s)",
+        unexpected.len()
+    );
 }
