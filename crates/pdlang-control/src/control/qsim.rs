@@ -144,6 +144,15 @@ pub(super) fn pd_box_list(m: Vec<QAtom>) -> Vec<QAtom> {
     }
 }
 
+/// The pd modes: the message an inlet receives for a bare `symbol`, `symbol ""` (`pd_typedmess` gives the symbol
+/// method the empty symbol; the static schedule's `pd_empty_symbol`, sim.rs). `None`: unchanged.
+pub(super) fn pd_empty_symbol_q(pd: bool, m: &[QAtom]) -> Option<Vec<QAtom>> {
+    match m {
+        [QAtom::Sym(s)] if pd && s == "symbol" => Some(vec![m[0].clone(), QAtom::Sym(String::new())]),
+        _ => None,
+    }
+}
+
 /// libpd / pdlang mode: the atoms `print` writes for a `list` message (`print_list`, src/x_interface.c): a list led
 /// by a float with no selector (`list 4` prints `4`), a list of one symbol as `symbol s`, the empty list (a bare
 /// `[list(` box) as `bang` (`print_list` with no atom calls `print_bang`); any other message as it is.
@@ -1152,6 +1161,8 @@ impl<'a> QSim<'a> {
             Some(v) => v.clone(),
             None => return Ok(()),
         };
+        let held = pd_empty_symbol_q(self.p.compat.follows_pd(), msg);
+        let msg = held.as_deref().unwrap_or(msg);
         for (d, di) in dsts {
             self.send(d, di, msg, out, depth + 1)?;
         }

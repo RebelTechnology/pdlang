@@ -251,6 +251,18 @@ pub(super) fn pd_box_msg(m: Vec<MAtom>) -> Vec<MAtom> {
     }
 }
 
+/// In the pd modes, the message an inlet receives for a bare `symbol` (a `[symbol(` box, `[foo symbol(` through
+/// `[route foo]`, `[list symbol(` through `[list trim]`): Pd delivers the selector `symbol` with no argument as the
+/// symbol method with the empty symbol (`pd_typedmess`, src/m_class.c: `&s_` unless a symbol argument follows), so
+/// the receiver gets `symbol ""`: `print` writes `symbol `, the list objects count one atom. `None`: unchanged (hvcc
+/// mode, any other message).
+pub(super) fn pd_empty_symbol(pd: bool, m: &[MAtom]) -> Option<Vec<MAtom>> {
+    match m {
+        [MAtom::Sym(s)] if pd && s == "symbol" => Some(vec![m[0].clone(), MAtom::Sym(String::new())]),
+        _ => None,
+    }
+}
+
 /// The atoms Pd's `print` writes for message `m` in the pd modes (`print_list`, src/x_interface.c): a list led by
 /// a float with no selector (`list 4` prints `4`), a list of one symbol as `symbol s`, the empty list as `bang`;
 /// any other message as it is.
@@ -323,6 +335,8 @@ impl<'a> Sim<'a> {
                 self.lifted_empty_list_refusal(src, &dsts)?;
             }
         }
+        let held = pd_empty_symbol(self.patch.compat.follows_pd(), msg);
+        let msg = held.as_deref().unwrap_or(msg);
         for (d, di) in dsts {
             self.send(d, di, msg, cur, ops, depth + 1)?;
         }
@@ -2948,6 +2962,8 @@ impl<'a> Sim<'a> {
                 &super::dollsym::dollsym_dest_none_refusal(pat, &name),
             ));
         }
+        let held = pd_empty_symbol(self.patch.compat.follows_pd(), m);
+        let m = held.as_deref().unwrap_or(m);
         for (d, di) in dsts {
             self.send(d, di, m, cur, ops, depth + 1)?;
         }
