@@ -1,9 +1,4 @@
 #N canvas 0 0 900 700 10;
-#X obj 120 20 loadbang;
-#X obj 120 50 f \$0;
-#X obj 120 80 print dz;
 #X obj 20 20 r \$0-x;
-#X obj 20 60 print \$0;
+#X obj 20 60 print \$1;
 #X connect 0 0 1 0;
-#X connect 1 0 2 0;
-#X connect 3 0 4 0;

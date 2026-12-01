@@ -27,9 +27,11 @@
 #   same lines in both.
 # - phab_selector: `set hello 2`, `set 7` and `add2 9` into a message box `[empty(`, each followed by a bang: Pd
 #   `hello 2`, `7`, `7 9`; hvcc's message box takes no `set` / `add2` and prints `empty` for each message and bang.
-# - phab_dollar0: two instances of phab_dz_abs, each `[r $0-x] -> [print $0]`, addressed as `1004-x` and `1005-x`
-#   (libpd numbers the instances 1004 and 1005: the abstraction's loadbang prints them); Pd only (hvcc lists no
-#   `$0` receive).
+# - phab_dollar0: two instances of phab_dz_abs, `[phab_dz_abs one]` and `[phab_dz_abs two]`, each `[r $0-x] ->
+#   [print $1]`, addressed as `1004-x` and `1005-x`: `one: 1`, `two: 2`, `one: bang`, `two: 3`. libpd numbers the
+#   instances 1004 and 1005 (a `[f $0]` at load prints them); pdlang numbers them from 1002, as hvcc does (its
+#   `$0`-as-a-value warning), so the names its build exposes are not Pd's, and the row needs the host's name for
+#   each instance settled before it can pass. Pd only (hvcc lists no `$0` receive).
 # - phab_hvbang: hvcc only (libpd_render refuses a bang among other atoms): `1 bang 2`, `bang x`, and delayed msg
 #   events (`+0.5`, `+1`), stamped 0.5 / 1 ms after their block.
 
