@@ -1578,10 +1578,7 @@ impl<'a> Sim<'a> {
                 0
             };
             if idx >= msg.len() {
-                return Err(cerr(
-                    n,
-                    "a lone `symbol` atom into `sel` / `route` / `swap`: hvcc reads a second atom the message does not have (past its end, undefined)",
-                ));
+                return Err(cerr(n, super::prims::SWITCH_LONE_SYMBOL_REFUSAL));
             }
             if route
                 && matches!(n.args.first(), Some(Arg::Sym(s)) if s == "float")

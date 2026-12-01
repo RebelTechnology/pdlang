@@ -18,9 +18,6 @@ const ALLOWED: &[(&str, &str)] = &[
     ("crates/pdlang-driver/src/driver/opts.rs", "cRandom_init"),
 ];
 
-/// Whole files whose texts wait for a later step (another change owns them).
-const ALLOWED_FILES: &[&str] = &["crates/pdlang-control/src/control/prims.rs"];
-
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -317,7 +314,7 @@ fn scan() -> Vec<String> {
     for f in files {
         let rel = f.strip_prefix(&root).unwrap_or(&f).to_path_buf();
         let rels = rel.to_string_lossy().replace('\\', "/");
-        if is_test_path(&rel) || ALLOWED_FILES.contains(&rels.as_str()) {
+        if is_test_path(&rel) {
             continue;
         }
         let src = std::fs::read_to_string(&f).unwrap();

@@ -650,8 +650,8 @@ refused; it is measured for twenty-one, which are lifted:
 
 **Refused (13 NEW diagnostics, `harness/testdata/ctlvalue-cycle43/corpus-errors-ctl43.txt`).** Reached from a `del` dispatch; a symbol
 into `f` (hvcc stores a hash) or `pack` (a hash, or `msg_getSymbol(m, 1)` past the end); a lone `symbol` atom into a switchcase
-(`msg_getHash(m, 1)` past the end); `sel`/`route`/`unpack` without args, `pack` bad args (hvcc rejects too); two cases with one hash
-(hvcc's C does not compile); a case Python reads as a number and Rust does not (`1_0`); a non-finite case; an abstraction with a symbol
+(`msg_getHash(m, 1)` past the end; `SWITCH_LONE_SYMBOL_REFUSAL`, one text on the static schedule and the queue);
+`sel`/`route`/`unpack` without args, `pack` bad args (hvcc rejects too); two cases with one hash (hvcc's C does not compile); a case Python reads as a number and Rust does not (`1_0`); a non-finite case; an abstraction with a symbol
 or an extra arg; an edge into a missing inlet. Diagnostics raised inside an expansion name the user's object: `(inside `sel`, node 2)`.
 
 **Not lowered (and why).** test_float (local abstraction `abs_float` + `declare -path` + a `floatatom`), test_route (abstraction
