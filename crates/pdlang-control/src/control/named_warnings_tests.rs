@@ -43,6 +43,12 @@ fn load_lines_are_named_by_what_they_drop() {
          drops it (\"connection failed\")",
     );
     assert_eq!(rep.name, warn::REPEATED_CONNECTION);
+    let zero = Warning::from_load_line(
+        "pdlang: warning: p.pd:3:1: `f $0` uses a `$0` number as a value (`f 1001` here): pdlang numbers `$0` as \
+         hvcc does, Pd by the canvases made before the patch",
+    );
+    assert_eq!(zero.name, warn::DOLLAR_ZERO_VALUE);
+    assert!(zero.text.starts_with("p.pd:3:1: `f $0` "));
 }
 
 #[test]

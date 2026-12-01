@@ -354,6 +354,23 @@ decided (K2, 2026-11-18, ESC21) to DEFER adopting Pd's full canvas-local order. 
 permanent one, to be revisited only when a real input or user report hits one of them. The census is
 `evidence/cycle218/incpath-census/RESULTS.md` in the loop repo.
 
+## `$0` (both pd modes)
+
+Not a kernel deviation (`PDLANG_DEVIATIONS`): the front end's, the same in `libpd` and `pdlang` mode. Both pd modes number
+`$0` as hvcc does (`crates/pdlang-front/src/pdtree.rs` `Expander::expand`): the root canvas and its sub-patches are 1001, each
+abstraction instance the next number of hvcc's counter (which also counts hvcc's library abstractions, so a root `[f $0]`
+beside two instances of an abstraction holding `[loadbang] -> [f $0]` gives 1001, 1002 and 1006). Pd's `$0` is the canvas
+environment's `ce_dollarzero`, a counter over every canvas environment made since Pd started (`canvas_getdollarzero`,
+`src/g_canvas.c:273-280` at f009fd8d), so it depends on what the host loaded before the patch: the plibpd driver prints 1003,
+1004 and 1005 for the probe above, the compliance suite's libpd host 1003 for a root `[f $0]`. A `$0` inside a name (a delay
+line, a signal bus, a send / receive, a table) only makes the name unique to its canvas, and such a patch matches libpd exactly
+(`tests/cases/dollar0.mk`, the `pdz` rows: two abstraction instances with their own lines, the root canvas's names in a
+sub-patch as the Patch Library's Pluck has them). A box that uses the number itself (`[f $0]`, `[symbol $0-x]`,
+`[print $0-x]`) gets the `dollar-zero-value` warning (docs/CLI.md "Warnings"), and its output differs from Pd's by that
+number (the `pdzv_f` rows: audio exact, print `a: 1001` vs Pd's `a: 1003`). hvcc mode's `$0` is hvcc's own counter: no warning.
+A message box's `$0` (`[$0 7(`) is refused in every mode; Pd sends 0 there (a message box evaluates with no current canvas,
+`src/m_binbuf.c:726`). The probes: the loop's `.10km/evidence/cycle341-worker4-1v5830ab/`.
+
 ## Static capacities (both pd modes)
 
 Every mode is static: one fixed, host-allocated ctx, no allocation inside an object (operator decision K8, escalation

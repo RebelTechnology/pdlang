@@ -65,6 +65,12 @@ pub const UNPROVEN_SIGNAL_ORDER: &str = "unproven-signal-order";
 pub const UNEXPOSED_RECEIVE: &str = "unexposed-receive";
 /// A `--host-receive` name that no receive of the patch uses.
 pub const UNUSED_HOST_RECEIVE: &str = "unused-host-receive";
+/// A box that uses a `$0` number as a value, not only inside a name (pd modes): pdlang numbers `$0` as hvcc does,
+/// vanilla Pd by the canvases made before the patch.
+pub const DOLLAR_ZERO_VALUE: &str = "dollar-zero-value";
+
+/// The words of a [`DOLLAR_ZERO_VALUE`] load line that [`Warning::from_load_line`] names it by.
+pub const DOLLAR_ZERO_VALUE_TEXT: &str = "uses a `$0` number as a value";
 
 /// Every warning name, with what it means to a patch author (docs/CLI.md "Warnings" lists the same).
 pub const NAMES: &[(&str, &str)] = &[
@@ -161,6 +167,10 @@ pub const NAMES: &[(&str, &str)] = &[
         UNUSED_HOST_RECEIVE,
         "a --host-receive names no receive of the patch",
     ),
+    (
+        DOLLAR_ZERO_VALUE,
+        "a box uses a $0 number as a value: pdlang's $0 numbers differ from vanilla Pd's",
+    ),
 ];
 
 /// Is `name` a warning name?
@@ -195,11 +205,13 @@ impl Warning {
     }
 
     /// A load warning line of the front end (`pdtree`'s `LoadInfo.warnings`: `pdlang: warning: <file>:<l>:<c>:
-    /// ...`, a dropped bad or repeated `#X connect`) with its name. A line of another form keeps its text, named
-    /// [`DROPPED_CONNECTION`] (the loader warns about connections only).
+    /// ...`, a dropped bad or repeated `#X connect`, a box using a `$0` number as a value) with its name. A line of
+    /// another form keeps its text, named [`DROPPED_CONNECTION`].
     pub fn from_load_line(line: &str) -> Warning {
         let text = line.strip_prefix(LINE_PREFIX).unwrap_or(line);
-        let name = if text.contains("the repeat is dropped") {
+        let name = if text.contains(DOLLAR_ZERO_VALUE_TEXT) {
+            DOLLAR_ZERO_VALUE
+        } else if text.contains("the repeat is dropped") {
             REPEATED_CONNECTION
         } else {
             DROPPED_CONNECTION

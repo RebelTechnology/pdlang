@@ -2975,6 +2975,79 @@ fn an_extra_word_on_a_send_is_warned_about_and_dropped_in_the_pd_modes() {
     assert!(!err.contains("warning"), "{}", err);
 }
 
+/// A box that uses a `$0` number as a value (`[f $0]`, `[symbol $0-x]`, `[f $0]` in a sub-patch, each printed at
+/// load beside a tone) gets one `dollar-zero-value` warning at each box in the pd modes; `-Werror=` refuses the
+/// patch and writes no object, `-Wno-` silences it. hvcc mode numbers `$0` as hvcc and never warns.
+#[test]
+fn a_dollar_zero_value_is_warned_about_in_the_pd_modes() {
+    let d = Dir::new("pzvf");
+    d.write(
+        "qa_pzvf.pd",
+        "#N canvas 0 0 900 700 10;\n#X obj 20 20 loadbang;\n#X obj 20 50 f \\$0;\n#X obj 20 80 print a;\n\
+         #X obj 20 110 symbol \\$0-x;\n#X obj 20 140 print c;\n#N canvas 0 22 450 300 inner 0;\n\
+         #X obj 20 20 inlet;\n#X obj 20 50 f \\$0;\n#X obj 20 80 print d;\n#X connect 0 0 1 0;\n\
+         #X connect 1 0 2 0;\n#X restore 20 170 pd inner;\n#X obj 20 200 osc~ 440;\n#X obj 20 230 *~ 0.1;\n\
+         #X obj 20 260 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n\
+         #X connect 3 0 4 0;\n#X connect 0 0 5 0;\n#X connect 6 0 7 0;\n#X connect 7 0 8 0;\n\
+         #X connect 7 0 8 1;\n",
+    );
+    let tail = "pdlang numbers `$0` as hvcc does, Pd by the canvases made before the patch [-Wdollar-zero-value]";
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        let (rc, _, err) = drive_in(&d, &[mode, "qa_pzvf.pd", "-o", "q.o"]);
+        assert_eq!(rc, 0, "{}: {}", mode, err);
+        assert_eq!(
+            err.lines().collect::<Vec<_>>(),
+            vec![
+                format!(
+                    "qa_pzvf.pd:3:1: warning: `f $0` uses a `$0` number as a value (`f 1001` here): {}",
+                    tail
+                ),
+                "#X obj 20 50 f \\$0;".to_string(),
+                "^".to_string(),
+                format!(
+                    "qa_pzvf.pd:5:1: warning: `symbol $0-x` uses a `$0` number as a value (`symbol 1001-x` \
+                     here): {}",
+                    tail
+                ),
+                "#X obj 20 110 symbol \\$0-x;".to_string(),
+                "^".to_string(),
+                format!(
+                    "qa_pzvf.pd:9:1: warning: `f $0` uses a `$0` number as a value (`f 1001` here): {}",
+                    tail
+                ),
+                "#X obj 20 50 f \\$0;".to_string(),
+                "^".to_string(),
+            ],
+            "{}",
+            mode
+        );
+        let (rc, _, err) = drive_in(
+            &d,
+            &[mode, "qa_pzvf.pd", "-o", "e.o", "-Werror=dollar-zero-value"],
+        );
+        assert_eq!(rc, EXIT_ERROR, "{}", mode);
+        assert!(
+            err.contains("qa_pzvf.pd:3:1: error: `f $0` uses a `$0` number as a value")
+                && err.contains("[-Werror,-Wdollar-zero-value]"),
+            "{}",
+            err
+        );
+        assert!(!d.0.join("e.o").exists());
+        let (rc, _, err) = drive_in(
+            &d,
+            &[mode, "qa_pzvf.pd", "-o", "n.o", "-Wno-dollar-zero-value"],
+        );
+        assert_eq!((rc, err.as_str()), (0, ""), "{}", mode);
+    }
+    d.write("qa_pzvh.pd", &beside_a_tone("f \\$0"));
+    let (rc, _, err) = drive_in(&d, &["-fcompat=hvcc", "qa_pzvh.pd", "-o", "h.o"]);
+    assert_eq!(rc, 0, "{}", err);
+    assert!(!err.contains("dollar-zero-value"), "{}", err);
+    let (rc, _, err) = drive_in(&d, &["-fcompat=libpd", "qa_pzvh.pd", "-o", "l.o"]);
+    assert_eq!(rc, 0, "{}", err);
+    assert!(err.contains("[-Wdollar-zero-value]"), "{}", err);
+}
+
 /// An audible `osc~` -> `dac~` beside one more box, `extra` (object 2, line 4, its class at column 14).
 fn beside_a_tone(extra: &str) -> String {
     format!(

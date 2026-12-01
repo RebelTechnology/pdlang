@@ -954,6 +954,204 @@ pub struct LoadInfo {
 /// `print a\$0` -> `a1001` at the root).
 const DOLLAR_HELD: &[&str] = &["delwrite~", "delread~", "delread4~", "vd~"];
 
+/// Which creation arguments of a vanilla class are names its Pd constructor only binds or looks up (a send /
+/// receive name, a delay line, a table, a value, a GUI's send / receive / label): a `$0` there makes the name
+/// unique to its canvas and no number of it reaches the patch's output, so it gets no `dollar-zero-value`
+/// warning. Every other class's argument is a value.
+#[derive(Clone, Copy)]
+enum NameArgs {
+    /// The first argument.
+    First,
+    /// Every argument (Pd 0.56's table signal objects take a list of table names, `arrayvec_init`).
+    All,
+    /// An IEM GUI's send, receive and label names, the three arguments from this index (`iemgui_new_getnames`).
+    Iem(usize),
+    /// `array` / `text`: `define`'s first symbol after its flags, else the name after the sub-command (or the
+    /// struct and field of `-s`).
+    ArrayText,
+}
+
+/// The classes with name arguments, each with its constructor in Pd 0.56-5's source (at f009fd8d).
+const DOLLAR_ZERO_NAMES: &[(&[&str], NameArgs, &str)] = &[
+    (
+        &["s", "send"],
+        NameArgs::First,
+        "src/x_connective.c:286 send_new",
+    ),
+    (
+        &["r", "receive"],
+        NameArgs::First,
+        "src/x_connective.c:348 receive_new",
+    ),
+    (
+        &["v", "value"],
+        NameArgs::First,
+        "src/x_connective.c:1653 value_new",
+    ),
+    (
+        &["s~", "send~"],
+        NameArgs::First,
+        "src/d_global.c:25 sigsend_new",
+    ),
+    (
+        &["r~", "receive~"],
+        NameArgs::First,
+        "src/d_global.c:120 sigreceive_new",
+    ),
+    (
+        &["catch~"],
+        NameArgs::First,
+        "src/d_global.c:249 sigcatch_new",
+    ),
+    (
+        &["throw~"],
+        NameArgs::First,
+        "src/d_global.c:338 sigthrow_new",
+    ),
+    (
+        &["delwrite~"],
+        NameArgs::First,
+        "src/d_delay.c:90 sigdelwrite_new",
+    ),
+    (
+        &["delread~"],
+        NameArgs::First,
+        "src/d_delay.c:224 sigdelread_new",
+    ),
+    (
+        &["delread4~", "vd~"],
+        NameArgs::First,
+        "src/d_delay.c:330 sigvd_new",
+    ),
+    (
+        &["tabread"],
+        NameArgs::First,
+        "src/d_array.c:828 tabread_new",
+    ),
+    (
+        &["tabread4"],
+        NameArgs::First,
+        "src/d_array.c:896 tabread4_new",
+    ),
+    (
+        &["tabwrite"],
+        NameArgs::First,
+        "src/d_array.c:951 tabwrite_new",
+    ),
+    (
+        &["tabosc4~"],
+        NameArgs::First,
+        "src/d_osc.c:439 tabosc4_tilde_new",
+    ),
+    (&["table"], NameArgs::First, "src/x_array.c:67 table_new"),
+    (
+        &["namecanvas"],
+        NameArgs::First,
+        "src/x_misc.c:141 namecanvas_new",
+    ),
+    (
+        &[
+            "tabread~",
+            "tabread4~",
+            "tabwrite~",
+            "tabplay~",
+            "tabsend~",
+            "tabreceive~",
+        ],
+        NameArgs::All,
+        "src/d_array.c:129 arrayvec_init",
+    ),
+    (
+        &["array"],
+        NameArgs::ArrayText,
+        "src/x_array.c:842 arrayobj_new, 101 array_define_new, 380 the clients' `-s`",
+    ),
+    (
+        &["text"],
+        NameArgs::ArrayText,
+        "src/x_text.c:1836 text_new, 268 text_define_new, 627 text_client_argparse",
+    ),
+    (&["bng"], NameArgs::Iem(4), "src/g_bang.c:378"),
+    (&["tgl", "toggle"], NameArgs::Iem(2), "src/g_toggle.c:341"),
+    (
+        &["nbx", "my_numbox"],
+        NameArgs::Iem(6),
+        "src/g_numbox.c:701",
+    ),
+    (
+        &["hsl", "vsl", "hslider", "vslider"],
+        NameArgs::Iem(6),
+        "src/g_slider.c:717",
+    ),
+    (
+        &[
+            "hradio",
+            "vradio",
+            "rdb",
+            "radiobut",
+            "radiobutton",
+            "hdl",
+            "vdl",
+        ],
+        NameArgs::Iem(4),
+        "src/g_radio.c:631",
+    ),
+    (&["vu"], NameArgs::Iem(1), "src/g_vumeter.c:530"),
+    (
+        &["cnv", "my_canvas"],
+        NameArgs::Iem(3),
+        "src/g_mycanvas.c:269",
+    ),
+];
+
+/// Whether creation argument `i` of a `class` box with arguments `args` (resolved) is a name only
+/// ([`DOLLAR_ZERO_NAMES`]).
+fn dollar_zero_name_arg(class: &str, args: &[String], i: usize) -> bool {
+    let Some((_, how, _)) = DOLLAR_ZERO_NAMES
+        .iter()
+        .find(|(cs, _, _)| cs.contains(&class))
+    else {
+        return false;
+    };
+    match *how {
+        NameArgs::First => i == 0,
+        NameArgs::All => true,
+        NameArgs::Iem(at) => (at..at + 3).contains(&i),
+        NameArgs::ArrayText => {
+            let sub = args.first().map(String::as_str);
+            let named = matches!(sub, Some("d" | "define"));
+            if named || sub.is_none_or(|s| s.parse::<f64>().is_ok()) {
+                // `define` is also the box with no sub-command (no argument, or a number first: `arrayobj_new`,
+                // `text_new`); flags first (`-yrange` / `-pix` take two numbers)
+                let mut j = usize::from(named);
+                while let Some(a) = args.get(j).filter(|a| a.starts_with('-')) {
+                    j += if a == "-yrange" || a == "-pix" { 3 } else { 1 };
+                }
+                i == j
+            } else if args.get(1).map(String::as_str) == Some("-s") {
+                i == 2 || i == 3
+            } else {
+                i == 1
+            }
+        }
+    }
+}
+
+/// The `$<digits>` indices of the raw token `raw`'s escaped dollars (`\$0-x` -> `[0]`), in order.
+fn escaped_dollars(raw: &str) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut rest = raw;
+    while let Some(at) = rest.find("\\$") {
+        rest = &rest[at + 2..];
+        let n = rest.bytes().take_while(u8::is_ascii_digit).count();
+        if let Ok(m) = rest[..n].parse() {
+            out.push(m);
+        }
+        rest = &rest[n..];
+    }
+    out
+}
+
 /// THE front end of the `pdlang` binary since cycle 48 (S6 part 1): [`parse_patch_file`], plus
 /// hvcc's abstraction loading and parse-time `$` resolution (DESIGN-parser §2.3 / §2.4):
 /// * every `#X obj` class is looked up as hvcc does ([A4] [A8]): `CLASS.pd` in the directory of
@@ -1167,6 +1365,8 @@ fn load_with(
         first_abs: None,
         builtin_first,
         chain: Rc::new(Vec::new()),
+        zero_args: Vec::new(),
+        zero_warned: Default::default(),
     };
     // the user-file record each record of the inlined text came from, by its offset there
     let mut origins: Vec<(usize, Origin)> = Vec::new();
@@ -2144,9 +2344,54 @@ struct Expander {
     builtin_first: bool,
     /// The abstraction boxes of the instance being expanded, from the root file down ([`Origin::chain`]).
     chain: Rc<Vec<InstanceAt>>,
+    /// Which `$N` of the next instance [`Expander::expand`] takes carry a `$0` number of its parent (index `N`;
+    /// an argument written with `$0`, or with a `$M` that carries one): set just before the call.
+    zero_args: Vec<bool>,
+    /// The boxes (file, record offset) already given a `dollar-zero-value` warning: once per box, however many
+    /// instances of its abstraction there are.
+    zero_warned: std::collections::HashSet<(String, usize)>,
 }
 
 impl Expander {
+    /// libpd / pdlang mode: the `dollar-zero-value` warning of the `#X obj` record `ri` of `f`, a box of the
+    /// vanilla or unknown class `class` whose atoms `zero_at` (by atom index, the class at 4) carry a `$0` number,
+    /// when one of its arguments is not a name ([`dollar_zero_name_arg`]) or its class is the number: pdlang numbers
+    /// `$0` as hvcc does, Pd by the canvases made before, so the number that reaches the output differs. Once per box.
+    fn dollar_zero_value(
+        &mut self,
+        f: &PdFile,
+        ri: usize,
+        class: &str,
+        zero_at: &[bool],
+        new_raw: &[Option<String>],
+    ) {
+        let r = &f.records[ri];
+        let src = f.src.as_bytes();
+        let raw = |k: usize| r.atoms[k].raw(src).into_owned();
+        let args: Vec<String> = (5..r.atoms.len())
+            .map(|k| new_raw[k].clone().unwrap_or_else(|| raw(k)))
+            .collect();
+        // a box whose class is the number (`[$0]`) is Pd's float box holding it
+        let value = (zero_at[4] && class.parse::<f64>().is_ok())
+            || (5..r.atoms.len()).any(|k| zero_at[k] && !dollar_zero_name_arg(class, &args, k - 5));
+        if !value || !self.zero_warned.insert((f.path.clone(), r.start.offset)) {
+            return;
+        }
+        let written: Vec<String> = (4..r.atoms.len())
+            .map(|k| raw(k).replace("\\$", "$"))
+            .collect();
+        let resolved: Vec<String> = std::iter::once(class.to_string()).chain(args).collect();
+        self.info.warnings.push(format!(
+            "pdlang: warning: {}:{}:{}: `{}` uses a `$0` number as a value (`{}` here): pdlang numbers `$0` as \
+             hvcc does, Pd by the canvases made before the patch",
+            f.path,
+            r.start.line,
+            r.start.col,
+            written.join(" "),
+            resolved.join(" ")
+        ));
+    }
+
     fn err(&mut self, f: &PdFile, pos: Pos, code: &'static str, msg: String) {
         self.errs
             .push(diag(Severity::Error, pos, code, msg).render(&f.path));
@@ -2203,6 +2448,9 @@ impl Expander {
         }
         self.counter += 1;
         let zero = self.counter;
+        // which `$N` of this file carry a `$0` number (`$0` itself, and an argument the parent built from one)
+        let zero_args = std::mem::take(&mut self.zero_args);
+        let carries_zero = |m: usize| m == 0 || zero_args.get(m).copied().unwrap_or(false);
         let mut vals = vec![zero.to_string()];
         vals.extend(args.iter().cloned());
         let hv_arg = f
@@ -2399,6 +2647,22 @@ impl Expander {
                     .as_ref()
                     .map(|p| self.stack.contains(&canon(p)))
                     .unwrap_or(false);
+                // the class and creation arguments (by atom index) written with a `$` that carries a `$0` number
+                let zero_at: Vec<bool> = r
+                    .atoms
+                    .iter()
+                    .enumerate()
+                    .map(|(k, t)| {
+                        k > 3 && escaped_dollars(&t.raw(src)).into_iter().any(carries_zero)
+                    })
+                    .collect();
+                if found.is_none() && self.builtin_first && zero_at.contains(&true) {
+                    self.dollar_zero_value(f, ri, &class, &zero_at, &new_raw);
+                }
+                // an instance's `$N` carries the `$0` number its box argument N was written with
+                self.zero_args = std::iter::once(true)
+                    .chain(zero_at.iter().skip(5).copied())
+                    .collect();
                 if class == "block~" {
                     // hvcc ignores `block~` BEFORE the abstraction lookup ([A7]): no `$0`
                 } else if on_stack {
@@ -6245,5 +6509,203 @@ mod cli97_tests {
         assert_eq!(f.source_line(99), None);
         let g = tree("#N canvas 0 0 1 1 s 0;\n#X restore 10 10 pd s;\n");
         assert!(!g.root_is_flat());
+    }
+}
+
+/// The `dollar-zero-value` load warning: a box that uses a `$0` number as a value, not only inside a name
+/// ([`DOLLAR_ZERO_NAMES`]), in libpd / pdlang mode.
+#[cfg(test)]
+mod dollar_zero_value_tests {
+    use super::*;
+    use crate::pdparse::CompatMode;
+
+    const C: &str = "#N canvas 0 0 450 300 10;\n";
+    const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+    const TEXT: &str = "uses a `$0` number as a value";
+
+    /// The `dollar-zero-value` lines of a patch of the one box `#X obj 10 10 <obj>;` (a file of `t.pd`).
+    fn warned(obj: &str, m: CompatMode) -> Vec<String> {
+        let text = format!("{}#X obj 10 10 {};\n", C, obj);
+        let (_, i) = load_patch_file_mode("t.pd", &text, m).expect("loads");
+        i.warnings
+            .into_iter()
+            .filter(|w| w.contains(TEXT))
+            .collect()
+    }
+
+    #[test]
+    fn a_value_argument_warns_at_the_box_with_pdlangs_number() {
+        for (obj, written, here) in [
+            ("f \\$0", "f $0", "f 1001"),
+            ("+ \\$0", "+ $0", "+ 1001"),
+            ("symbol \\$0-x", "symbol $0-x", "symbol 1001-x"),
+            ("print \\$0-x", "print $0-x", "print 1001-x"),
+            ("pack \\$0 f", "pack $0 f", "pack 1001 f"),
+            ("sel \\$0", "sel $0", "sel 1001"),
+            ("\\$0", "$0", "1001"),
+            (
+                "delread~ \\$0-dl \\$0",
+                "delread~ $0-dl $0",
+                "delread~ 1001-dl 1001",
+            ),
+            (
+                "bng 15 250 50 \\$0",
+                "bng 15 250 50 $0",
+                "bng 15 250 50 1001",
+            ),
+        ] {
+            for m in PD_MODES {
+                let w = warned(obj, m);
+                assert_eq!(
+                    w,
+                    vec![format!(
+                        "pdlang: warning: t.pd:2:1: `{}` {} (`{}` here): pdlang numbers `$0` as hvcc does, Pd \
+                         by the canvases made before the patch",
+                        written, TEXT, here
+                    )],
+                    "{} {:?}",
+                    obj,
+                    m
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_name_argument_does_not_warn() {
+        for obj in [
+            "s \\$0-x",
+            "send \\$0-x",
+            "r \\$0-x",
+            "receive \\$0-x",
+            "v \\$0-x",
+            "value \\$0-x",
+            "s~ \\$0-x",
+            "send~ \\$0-x",
+            "r~ \\$0-x",
+            "receive~ \\$0-x",
+            "throw~ \\$0-x",
+            "catch~ \\$0-x",
+            "delwrite~ \\$0-dl 100",
+            "delread~ \\$0-dl 12",
+            "delread4~ \\$0-dl",
+            "vd~ \\$0-dl",
+            "tabread \\$0-t",
+            "tabread4 \\$0-t",
+            "tabwrite \\$0-t",
+            "tabosc4~ \\$0-t",
+            "table \\$0-t 64",
+            "namecanvas \\$0-c",
+            "tabread~ \\$0-t \\$0-u",
+            "tabread4~ \\$0-t",
+            "tabwrite~ \\$0-t",
+            "tabplay~ \\$0-t",
+            "tabsend~ \\$0-t",
+            "tabreceive~ \\$0-t",
+            "array define -k \\$0-a 8",
+            "array define -yrange 0 1 \\$0-a 8",
+            "array d \\$0-a",
+            "array get \\$0-a 0 4",
+            "array size -s \\$0-st \\$0-f",
+            "text define -k \\$0-t",
+            "text get \\$0-t",
+            "bng 15 250 50 0 \\$0-s \\$0-r \\$0-l",
+            "tgl 15 0 \\$0-s \\$0-r \\$0-l",
+            "toggle 15 0 \\$0-s \\$0-r \\$0-l",
+            "nbx 5 14 -1e+37 1e+37 0 0 \\$0-s \\$0-r \\$0-l",
+            "hsl 128 15 0 127 0 0 \\$0-s \\$0-r \\$0-l",
+            "vsl 15 128 0 127 0 0 \\$0-s \\$0-r \\$0-l",
+            "hradio 15 1 0 8 \\$0-s \\$0-r \\$0-l",
+            "vradio 15 1 0 8 \\$0-s \\$0-r \\$0-l",
+            "vu 15 120 \\$0-r \\$0-l",
+            "cnv 15 100 60 \\$0-s \\$0-r \\$0-l",
+        ] {
+            for m in PD_MODES {
+                assert_eq!(warned(obj, m), Vec::<String>::new(), "{} {:?}", obj, m);
+            }
+        }
+    }
+
+    #[test]
+    fn hvcc_mode_never_warns() {
+        for obj in ["f \\$0", "symbol \\$0-x", "print \\$0-x", "+ \\$0"] {
+            assert_eq!(
+                warned(obj, CompatMode::Hvcc),
+                Vec::<String>::new(),
+                "{}",
+                obj
+            );
+        }
+    }
+
+    #[test]
+    fn a_sub_patch_box_warns_with_the_roots_number() {
+        let text = format!(
+            "{}#N canvas 0 0 450 300 inner 0;\n#X obj 10 10 f \\$0;\n#X restore 10 10 pd inner;\n",
+            C
+        );
+        let (_, i) = load_patch_file_mode("t.pd", &text, CompatMode::Libpd).expect("loads");
+        assert_eq!(i.warnings.len(), 1);
+        assert!(
+            i.warnings[0].starts_with("pdlang: warning: t.pd:3:1: `f $0` "),
+            "{}",
+            i.warnings[0]
+        );
+        assert!(i.warnings[0].contains("(`f 1001` here)"));
+    }
+
+    /// A box inside an abstraction warns once with its first instance's number; an argument the parent built with
+    /// `$0` carries the number into the instance's `$1`, a value there and a name in `[s $1]`.
+    #[test]
+    fn abstractions_warn_once_per_box_and_carry_zero_through_arguments() {
+        let base = std::env::var_os("SCRATCH_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let d = base.join(format!("pdtree_dollar_zero_value_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let files = [
+            (
+                "pzabs.pd",
+                format!(
+                    "{}#X obj 10 10 f \\$0;\n#X obj 10 40 f \\$1;\n#X obj 10 70 s \\$1;\n#X obj 10 100 f \\$2;\n",
+                    C
+                ),
+            ),
+            (
+                "root.pd",
+                format!(
+                    "{}#X obj 10 10 pzabs \\$0-x 7;\n#X obj 10 40 pzabs \\$0-y 8;\n",
+                    C
+                ),
+            ),
+        ];
+        for (n, t) in &files {
+            std::fs::write(d.join(n), t).unwrap();
+        }
+        let root = d.join("root.pd");
+        let abs = d.join("pzabs.pd").display().to_string();
+        for m in PD_MODES {
+            let (_, i) =
+                load_patch_file_mode(root.to_str().unwrap(), &files[1].1, m).expect("loads");
+            let w: Vec<&String> = i.warnings.iter().filter(|w| w.contains(TEXT)).collect();
+            assert_eq!(w.len(), 2, "{:?}", w);
+            assert!(
+                w[0].starts_with(&format!("pdlang: warning: {}:2:1: `f $0` ", abs)),
+                "{}",
+                w[0]
+            );
+            assert!(w[0].contains("(`f 1002` here)"), "{}", w[0]);
+            assert!(
+                w[1].starts_with(&format!("pdlang: warning: {}:3:1: `f $1` ", abs)),
+                "{}",
+                w[1]
+            );
+            assert!(w[1].contains("(`f 1001-x` here)"), "{}", w[1]);
+        }
+        let (_, i) = load_patch_file_mode(root.to_str().unwrap(), &files[1].1, CompatMode::Hvcc)
+            .expect("loads");
+        assert!(i.warnings.is_empty(), "{:?}", i.warnings);
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
