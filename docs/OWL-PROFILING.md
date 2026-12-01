@@ -1649,3 +1649,49 @@ ci/container.sh run python3 harness/loop_census.py --pdlang <release pdlang> --o
 The evidence (the four censuses before and after, the `.text` sizes, the hand-edited IR that pinned the cause):
 the loop's `.10km/evidence/cycle339-worker2-xipb1pj8/`. The device re-measure is the operator's (ab2fbcc2): the
 single-object `lop~` probe in pdlang and hvcc mode is where it would show.
+
+## 25. The pd modes' `line~`: the ramp's tick start and end at the block loop's run (static, pdlang `323fab89` -> this change)
+
+A pd-mode `line~` (`rt.rs` `emit_pd_line_sample`, Pd's `line_tilde_perform`, `d_ctl.c:92-124`) took its tick's steps
+in every sample as straight-line selects on its seven cells: `lo = now & 63`; at `lo == 0` the big-or-small flush of
+`value`, a pending retarget, the snap to `target` with no ticks left and `f = value`; each sample `f` (or `target`)
+and `f += inc`; at `lo == 63` `value += biginc; ticksleft -= 1`; and the six cells stored back every sample. In a
+block loop a run never crosses a tick start, knows its place in the tick (`blk.low`) and is the only writer of a
+line's cells after its header's deliveries, so the two steps can hold only at a run's first and last samples: the
+header of a run that starts a tick now takes the tick start (after its deliveries, beside the retarget's `biginc`,
+section 23's pattern), each sample only outputs `has ? f : target` and steps `f` (kept in a register), and the end
+of a run (`pdln.end`) takes the tick end when the run ends a tick and stores the cells once (`rt.rs` `PdLineRun`;
+`abi.rs` `emit_block_loop`, `ln_run`). Both call sites move: the run-time queue's `line~` (`q.line_words`, names
+`qpdln_*`) and the static schedule's (`cl.line_pd`, `pdline<k>_*`). The ops and their order on every sample are
+those of the per-sample step, so the output is bit for bit the same.
+
+What keeps the per-sample steps and their tick tests: a loop with no block loop (a timed plan, or a plan
+`abi.rs` `block_loop_kind` does not take; it delivers in each sample, so a line's cells can change at any sample);
+a cut tick (a patch with a block unit, its samples run in segments); a region's `line~` (`lower/unit/region.rs`, its
+run's own block); hvcc mode, whose `line~` is hvcc's and does not move.
+
+The output is unchanged: `lower/abi/linetick_tests.rs` renders the static schedule's and the queue's `line~` (a
+`metro 7` retargeting every 7 ms) in both pd modes in host calls of 64, 37, 1, 480 and 100 frames, bit for bit as
+`control::PdLine`, the model of `d_ctl.c`; `pdline_cycle107_tests.rs` (libpd mode, the JIT against the model on
+the static schedule and the queue) passes unchanged.
+
+The per-sample loop census, before -> after (`harness/loop_census.py`, section 14.1, `-mcpu=cortex-m7`; IR / asm
+instructions per sample, those on every iteration in brackets; the device-flag specs, `-fmath=host
+-fprecision=single`, are the same):
+
+| Probe | hvcc | libpd | pdlang |
+|---|---|---|---|
+| `plc_lineramp` | 37/27 (29/23) -> the same | 49/46 (49/46) -> 15/10.5 (15/10.5) | 49/46 (49/46) -> 15/10.75 (15/10.75) |
+
+`tick` goes 2 -> 0 and the selects 9 -> 1 (`has ? f : target`) in both pd modes, the M7's `vsel` 8 -> 1 (hvcc
+mode's is 1), the compares 6 -> 2 (the loop's and `has`, which the optimiser sinks beside its select); the loop is
+now unrolled 4 times. The pd modes' count is now below hvcc mode's. pdlang mode's one `__aeabi_uldivmod` call
+(`fn_uldivmod` 1) is the run header's division for a waiting host message's sample (`emit_pdlang_host_run`,
+`blk.hk = udiv i64`), not the `line~`'s, and stays.
+
+```sh
+ci/container.sh run python3 harness/loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --probe harness/testdata/loop-census/plc_lineramp.pd --jobs 8
+```
+
+The device cycles are the operator's to measure (D16): `plc_lineramp` and the library rows with a pd `line~` are where
+a device figure would show it.
