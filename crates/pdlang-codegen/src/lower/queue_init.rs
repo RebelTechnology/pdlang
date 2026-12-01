@@ -4139,9 +4139,9 @@ fn build_queue_send<'ctx>(
     f
 }
 
-/// `pdlang_q_push(base, now, target, delay_ms, floats, n) -> i32`, the body of the ctx ABI's `pdlang_send`
-/// (docs/STATE-ABI.md "Host message input"): `pdlang_q_send` once the target is chosen and the count checked,
-/// shared code with it ([`emit_q_push`]). `target` is a host target that takes `n` floats (`QTarget::host_takes`);
+/// `pdlang_q_push(base, now, target, delay_ms, floats, n) -> i32`, the queueing the ctx ABI's two host inputs share
+/// (docs/STATE-ABI.md "Host message input"): what `pdlang_send` (by index) and `pdlang_q_send` (by hash, for
+/// `pdlang_send_message`) do once the target is chosen and the count checked ([`emit_q_push`]). `target` is a host target that takes `n` floats (`QTarget::host_takes`);
 /// `floats` holds them. Returns 1 queued, 0 when HOST_NODES host messages are already pending.
 pub(super) fn build_queue_push<'ctx>(
     module: &Module<'ctx>,
