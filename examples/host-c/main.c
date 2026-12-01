@@ -91,10 +91,14 @@ static int place_blocks(void **blocks, int32_t n) {
 }
 #endif
 
-/* Set the host parameter with the given hash. Returns 0 when the patch refused the message. */
-static int set_param(void *ctx, uint32_t hash, float value) {
+/* Set the host parameter at the given pdlang_param_info index. Returns 0 when the patch refused the message. */
+static int set_param(void *ctx, int32_t index, float value) {
+  pdlang_atom a;
+  a.type = 1; /* a float */
+  a.f = value;
+  a.s = NULL;
   /* delay_ms = 0: the message takes effect at the first sample of the next block. */
-  return pdlang_send_message(ctx, hash, 0.0, &value, 1) == 1;
+  return pdlang_send(ctx, index, 0.0, &a, 1) == 1;
 }
 
 int main(int argc, char **argv) {
@@ -151,8 +155,7 @@ int main(int argc, char **argv) {
 #endif
 
   /* 3. Read the parameter descriptor: the patch declares what the host may set. */
-  uint32_t freq_hash = 0;
-  int have_freq = 0;
+  int32_t freq_index = -1;
   const int32_t nparams = pdlang_param_info(0, NULL); /* NULL: only the count */
   for (int32_t i = 0; i < nparams; ++i) {
     pdlang_param_info_t info;
@@ -161,11 +164,10 @@ int main(int argc, char **argv) {
            (unsigned)info.hash, (int)info.type, (double)info.min, (double)info.max,
            (double)info.def);
     if (info.type == 0 /* a parameter the host sends to */ && strcmp(info.name, "Freq") == 0) {
-      freq_hash = info.hash;
-      have_freq = 1;
+      freq_index = i; /* the index pdlang_send takes */
     }
   }
-  if (!have_freq) {
+  if (freq_index < 0) {
     fprintf(stderr, "the patch has no host parameter named Freq\n");
     return 4;
   }
@@ -173,8 +175,8 @@ int main(int argc, char **argv) {
   /* 4. Render. The host's parameter values are a contract: inside [min, max] from the descriptor. */
   double peak[2] = {0, 0};
   for (int b = 0; b < nblk; ++b) {
-    if (b == 0 && !set_param(ctx, freq_hash, freq_a)) return 5;
-    if (b == nblk / 2 && b != 0 && !set_param(ctx, freq_hash, freq_b)) return 5;
+    if (b == 0 && !set_param(ctx, freq_index, freq_a)) return 5;
+    if (b == nblk / 2 && b != 0 && !set_param(ctx, freq_index, freq_b)) return 5;
     pdlang_process(ctx, chans, bs); /* writes bs frames into each channel's buffer */
     for (int ch = 0; ch < 2; ++ch)
       for (int j = 0; j < bs; ++j) {
