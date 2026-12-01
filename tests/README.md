@@ -90,12 +90,18 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   before the first host block that starts at or after it), events of one frame in
   file order: the libpd oracle with `libpd_float` / `libpd_bang` / `libpd_finish_list`, the hvcc oracle with
   `hv_sendFloatToReceiver` / `hv_sendBangToReceiver` / `hv_sendMessageToReceiver`, `host.c` with
-  `pdlang_send_message(ctx, hash, delay, ...)`, the hash found by the name through `pdlang_param_info`. Such a patch
+  `pdlang_send(ctx, index, delay, atoms, n)`, the index the name's input entry in `pdlang_param_info` (a bang n = 0
+  atoms, a float or a list float atoms). Such a patch
   is compiled with `--host-receive-all`, so its plain receives take the events; a name the build does not expose (or
   no object of the patch binds, on Pd's side) fails the render with a message naming it. A list's receive may
   instead be an hvcc receiver hash, `0x` and up to eight hex digits (hvcc's hash of the name: `0x67e37ca3` is
   `__hv_notein`, as hvcc's own `tests/src/test_midi.cpp` addresses the MIDI receivers): both hvcc's side and `host.c`
-  send to that hash unchecked, and a send no receiver takes is dropped, as hvcc drops it. An event's `+<delay ms>` is
+  (with `pdlang_send_message(ctx, hash, ...)`, which takes floats only) send to that hash unchecked, and a send no
+  receiver takes is dropped, as hvcc drops it. A receive written `!<target>` marks an event the host expects
+  refused: `host.c` sends it with `pdlang_send` to `<target>`, `#<index>` (any integer index) or the index of the
+  descriptor entry of that name whatever its type, and fails the render (exit 3) unless the answer is 0; both oracles
+  send nothing for it, so the golden is the trace without it (`cases/hostabi.mk`'s `phab_range`, an index out of
+  range, and `phab_outidx`, an output entry's index). An event's `+<delay ms>` is
   the delay argument of `hv_sendMessageToReceiver` and `pdlang_send_message` (hvcc's side sends a delayed bang or
   float as the one-element message `hv_sendBangToReceiver` / `hv_sendFloatToReceiver` builds): the message runs at
   the block's start plus that delay, truncated to a sample, a time inside a tick. Pd has neither (`libpd_render.c`
@@ -108,11 +114,12 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `libpd_float` / `libpd_finish_list`; a bang among other atoms has no Pd form and fails the render, as a hash or a
   delay does. hvcc has no selector: `hvcc_render.c` sends one atom with `hv_sendSymbolToReceiver` /
   `hv_sendBangToReceiver` / `hv_sendFloatToReceiver` and any other msg (or one with a delay) as an `HvMessage` whose
-  element i is atom i, typed, with the event's delay. `host.c` sends a msg of floats only as a list of them and one
-  of one bang as a bang (host ABI 1's `pdlang_send_message`); any other fails the render before the first block
-  with "needs host ABI 2" (exit 3), until the host makes the ABI-2 atom call. A name or hash is the receive as for
-  a list. The rows that use symbols and selectors are `cases/hostabi.mk`'s, written but not enabled (each line
-  behind `#off`) until then.
+  element i is atom i, typed, with the event's delay. `host.c` sends a msg to a name with `pdlang_send` as its typed
+  atoms (one of one bang as a bang, n = 0); the module takes floats and a bang only, so a symbol or a bang among
+  other atoms is refused and fails the render (exit 3). A msg to a hash goes through `pdlang_send_message`: one of
+  floats only or of one bang, any other failing the render before the first block with "needs host ABI 2" (exit 3).
+  A name or hash is the receive as for a list. The rows that use symbols and selectors are `cases/hostabi.mk`'s,
+  written but not enabled (each line behind `#off`) until the module takes them.
 - Host-sends marker: a patch whose host sends its checks judge (MIDI output objects, `noteout` ... `polytouchout`,
   whose messages leave the patch through the host hook, not a print: `cases/hvmidi.mk`) has an empty
   `patches/<family>/<patch>.host-sends`. Its hvcc golden's renders then set hvcc's send hook and its rows' renders run

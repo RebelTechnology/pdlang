@@ -5,12 +5,13 @@
 # selector, judged against hvcc's golden (oracle/hvcc_render.c: hv_sendSymbolToReceiver, or an HvMessage of typed
 # elements). Every patch's receive is `[r NAME @hv_param]`, so hvcc lists it and Pd ignores the attribute.
 #
-# The rows are written but not enabled: each line starts with `#off`, and removing that prefix enables the row.
-# tests/host.c sends a `msg` event of floats only (or of one bang) through pdlang_send_message, and fails any other
-# (a symbol, a bang among other atoms) with "needs host ABI 2" (exit 3), so these rows fail until the compiler and
-# host.c take the ABI-2 atom call (docs/DESIGN-host-abi.md section 9). phab_dollar0's events are floats and a bang
-# only, the rows of the ABI-2 entry point; the others need symbols, selectors or lists past 4 atoms. Their goldens
-# are made as any golden is once a row names them; a `#off` row names none, so `make golden` skips them.
+# The rows above the last two are written but not enabled: each line starts with `#off`, and removing that prefix
+# enables the row. tests/host.c sends a `msg` event's typed atoms through pdlang_send, which takes floats and a bang
+# only and refuses the rest (a symbol, a bang among other atoms, more than 4 atoms), and a refused send fails the
+# render (exit 3), so these rows fail until the compiler takes symbols, selectors and longer lists
+# (docs/DESIGN-host-abi.md section 9, H3). phab_dollar0's events are floats and a bang into a plain `$0` receive,
+# which pdlang_send refuses (a bang reaches only an `@hv_event` receiver), and its instance names differ (below).
+# Their goldens are made as any golden is once a row names them; a `#off` row names none, so `make golden` skips them.
 #
 # What each golden's trace holds (each patch's audio is silence):
 # - phab_print: `[r hab_in] -> [print hab]`, every shape: Pd prints `bang`, `3`, `symbol foo`, `foo` (a lone
@@ -98,3 +99,25 @@
 #offphab_hvbang-hvcc: golden/hvcc/phab_hvbang.out
 #off	exact $@ $^
 #off	trace $@ $^
+
+# pdlang_send by descriptor index, enabled: the rows' events are floats into `[r hab_in @hv_param] -> [print hab]`
+# around events the host expects refused (tests/events.h `!<target>`: tests/host.c fails the render unless
+# pdlang_send answers 0, and the oracles send nothing for them), so each golden is the floats' prints only:
+# `hab: 1`, then the last float's. phab_range sends to indices out of range (the entry count 1, 99, -1, 1000000: a
+# float, a bang, a list, a msg); phab_outidx to the index of the output entry `s hab_out @hv_param`, which the same
+# receive feeds (a float, a bang, a list).
+phab_range-libpd phab_range-pdlang: golden/libpd/phab_range.out
+	exact $@ $^
+	trace $@ $^
+
+phab_range-hvcc: golden/hvcc/phab_range.out
+	exact $@ $^
+	trace $@ $^
+
+phab_outidx-libpd phab_outidx-pdlang: golden/libpd/phab_outidx.out
+	exact $@ $^
+	trace $@ $^
+
+phab_outidx-hvcc: golden/hvcc/phab_outidx.out
+	exact $@ $^
+	trace $@ $^
