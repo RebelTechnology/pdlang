@@ -2,8 +2,11 @@
 //! (`Signal::PdMax` / `PdMin` / `PdClip`), and pdlang mode marks each of those compares and selects `nnan nsz`, so
 //! LLVM may pick the target's single min / max instruction (Cortex-M7 `vmaxnm` / `vminnm`). libpd mode keeps them
 //! unflagged (Pd's value for a NaN and a signed zero, bit for bit); hvcc mode keeps `llvm.maxnum` / `llvm.minnum`
-//! with no flag. The gated rows against libpd are the compliance suite's `tests/cases/maxnm.mk`.
+//! with no flag. A `clip~` with constant bounds in order compares its lower bound with the upper select instead, on
+//! every target with a float min / max instruction (`compile::has_float_min_max`: not the Cortex-M4F). The gated rows
+//! against libpd are the compliance suite's `tests/cases/maxnm.mk`.
 
+use crate::compile::{self, Target};
 use crate::lower::pdosc_cycle105_tests::ir;
 use pdlang_front::pdparse::CompatMode;
 
@@ -65,25 +68,66 @@ fn pdlang_mode_marks_each_compare_and_select_nnan_nsz() {
     }
 }
 
+/// The lower-bound compare (`%pdclip_ge`) of `t`.
+fn ge(t: &str) -> String {
+    t.lines()
+        .map(str::trim)
+        .find(|l| l.starts_with("%pdclip_ge"))
+        .expect("the lower-bound compare")
+        .to_string()
+}
+
+/// [`ir`] built for the object of `target` with CPU `cpu`, as the driver builds it
+/// (`compile::with_float_min_max` of `compile::has_float_min_max`).
+fn ir_for(text: &str, compat: CompatMode, target: Target, cpu: Option<&str>) -> String {
+    compile::with_float_min_max(compile::has_float_min_max(target, cpu), || ir(text, compat))
+}
+
+/// Every target and CPU an object is emitted for, and whether it has a float min / max instruction.
+const TARGETS: [(Target, Option<&str>, bool); 5] = [
+    (Target::Arm, None, false),
+    (Target::Arm, Some("cortex-m4"), false),
+    (Target::Arm, Some("cortex-m7"), true),
+    (Target::Native, None, true),
+    (Target::Wasm, None, true),
+];
+
+#[test]
+fn only_the_cortex_m4_lacks_a_float_min_max_instruction() {
+    for (target, cpu, has) in TARGETS {
+        assert_eq!(
+            compile::has_float_min_max(target, cpu),
+            has,
+            "{:?} {:?}",
+            target,
+            cpu
+        );
+    }
+    // Every thumbv7em CPU `-mcpu=` takes is decided, the default included.
+    for (c, _) in crate::ARM_CPUS {
+        assert_eq!(
+            compile::has_float_min_max(Target::Arm, Some(c)),
+            *c != crate::ARM_CPU,
+            "{}",
+            c
+        );
+    }
+}
+
 #[test]
 fn pdlang_mode_compares_constant_bounds_in_order_with_the_upper_select() {
     // `lo <= f` and `lo <= min(f, hi)` agree for every non-NaN input when `lo <= hi`, so pdlang mode tests the
-    // lower bound on the inner select there (a plain max); bounds out of order keep Pd's `lo <= f`, as libpd mode.
-    let ge = |t: &str| -> String {
-        t.lines()
-            .map(str::trim)
-            .find(|l| l.starts_with("%pdclip_ge"))
-            .expect("the lower-bound compare")
-            .to_string()
-    };
-    let t = ir(&patch("clip~ -0.5 0.5", false), CompatMode::Pdlang);
+    // lower bound on the inner select there (a plain max) on a target with a float min / max instruction (here the
+    // Cortex-M7); bounds out of order keep Pd's `lo <= f`, as libpd mode.
+    let m7 = |obj: &str, mode| ir_for(&patch(obj, false), mode, Target::Arm, Some("cortex-m7"));
+    let t = m7("clip~ -0.5 0.5", CompatMode::Pdlang);
     assert!(ge(&t).ends_with("%pdclip_min"), "{}", ge(&t));
     for (obj, mode) in [
         ("clip~ 0.5 -0.25", CompatMode::Pdlang),
         ("clip~ -0.5 0.5", CompatMode::Libpd),
         ("clip~ 0.5 -0.25", CompatMode::Libpd),
     ] {
-        let t = ir(&patch(obj, false), mode);
+        let t = m7(obj, mode);
         assert!(
             !ge(&t).contains("%pdclip_min"),
             "{:?} {}: {}",
@@ -92,6 +136,56 @@ fn pdlang_mode_compares_constant_bounds_in_order_with_the_upper_select() {
             ge(&t)
         );
     }
+}
+
+#[test]
+fn the_in_order_clip_takes_the_upper_select_only_where_the_target_has_min_max() {
+    // pdlang mode: the reordered compare on the Cortex-M7, native and wasm32, libpd's shared compare of the input on
+    // the Cortex-M4 (named or the default CPU); the flags stay on every target. libpd mode's IR is the same on all.
+    let p = patch("clip~ -0.5 0.5", false);
+    let libpd = ir(&p, CompatMode::Libpd);
+    assert!(!ge(&libpd).contains("%pdclip_min"), "{}", ge(&libpd));
+    for (target, cpu, has) in TARGETS {
+        let t = ir_for(&p, CompatMode::Pdlang, target, cpu);
+        assert_eq!(
+            ge(&t).ends_with("%pdclip_min"),
+            has,
+            "{:?} {:?}: {}",
+            target,
+            cpu,
+            ge(&t)
+        );
+        assert!(
+            ge(&t).contains("= fcmp nnan nsz ole float -5.000000e-01, "),
+            "{:?} {:?}: {}",
+            target,
+            cpu,
+            ge(&t)
+        );
+        assert_eq!(
+            ir_for(&p, CompatMode::Libpd, target, cpu),
+            libpd,
+            "{:?} {:?}",
+            target,
+            cpu
+        );
+    }
+    // Without a target (the JIT's module, a direct lowering) the reordered form, as every target but the M4F.
+    assert!(ge(&ir(&p, CompatMode::Pdlang)).ends_with("%pdclip_min"));
+}
+
+#[test]
+fn the_cortex_m4_form_is_libpd_modes_with_the_flags() {
+    // On the M4F pdlang mode's in-order `clip~` is libpd mode's compare-and-select line for line, each compare and
+    // select marked `nnan nsz`.
+    let p = patch("clip~ -0.5 0.5", false);
+    let m4 = ir_for(&p, CompatMode::Pdlang, Target::Arm, None);
+    let libpd = ir(&p, CompatMode::Libpd);
+    let unflag = |l: &str| l.replace(" nnan nsz", "");
+    let a: Vec<String> = minmax_lines(&m4).into_iter().map(unflag).collect();
+    let b: Vec<String> = minmax_lines(&libpd).into_iter().map(unflag).collect();
+    assert_eq!(a.len(), 4, "{:?}", a);
+    assert_eq!(a, b);
 }
 
 #[test]

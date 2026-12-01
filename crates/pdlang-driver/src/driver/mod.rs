@@ -597,8 +597,13 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
     };
     // `build`'s own `result_large_err` allowance, for the closure that forwards its result.
     #[allow(clippy::result_large_err)]
-    let (built, lowering_warnings) = compile::with_embed(embed, || {
-        compile::with_ext_path(&o.ext_path, || compile::build_warned(&ctx, &req, check))
+    // The object's target and CPU (`--target`, `-mcpu=`) decide the forms that pay only with a float min / max
+    // instruction (`compile::has_float_min_max`).
+    let min_max = compile::has_float_min_max(compile_target(o.target), o.cpu.as_deref());
+    let (built, lowering_warnings) = compile::with_float_min_max(min_max, || {
+        compile::with_embed(embed, || {
+            compile::with_ext_path(&o.ext_path, || compile::build_warned(&ctx, &req, check))
+        })
     });
     let w = Where {
         file: &o.input,

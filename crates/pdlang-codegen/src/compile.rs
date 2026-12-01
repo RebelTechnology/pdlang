@@ -206,6 +206,46 @@ pub fn with_embed<R>(e: Option<Embed>, f: impl FnOnce() -> R) -> R {
     f()
 }
 
+thread_local! {
+    /// Whether the target of the compiles on this thread has a float min / max instruction ([`with_float_min_max`]).
+    static FLOAT_MIN_MAX: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// Whether the object of `target` with CPU `cpu` (as [`emit_object`] takes them) has a single-precision float min / max
+/// instruction that LLVM selects for a flagged compare-and-select: x86_64 (`minss` / `maxss`), arm64 hosts (`fminnm` /
+/// `fmaxnm`), wasm32 (`f32.min` / `f32.max`) and the thumbv7em CPUs of [`crate::ARM_CPUS_WITH_MIN_MAX`] (the
+/// Cortex-M7's FPv5 `vminnm` / `vmaxnm`); not the Cortex-M4F (FPv4-SP, the thumbv7em default), which has neither.
+pub fn has_float_min_max(target: Target, cpu: Option<&str>) -> bool {
+    match target {
+        Target::Native | Target::Wasm => true,
+        Target::Arm => crate::ARM_CPUS_WITH_MIN_MAX.contains(&cpu.unwrap_or(crate::ARM_CPU)),
+    }
+}
+
+/// Whether the lowering running on this thread may build a form that only pays where the target has a float min /
+/// max instruction: what the enclosing [`with_float_min_max`] set, `true` outside one (a module built without a
+/// target, as the JIT's and the unit tests' are, keeps the form every target but the Cortex-M4F gets). Read by
+/// pdlang mode's in-order `clip~` (`minmax-nm`, docs/DESIGN-compat.md): with an instruction it compares the lower
+/// bound with the upper select, which LLVM folds into one max and one min; without one it keeps libpd's shared
+/// compare-and-select, as that fold costs the M4F extra compares and status moves per sample.
+pub(crate) fn lowering_has_float_min_max() -> bool {
+    FLOAT_MIN_MAX.with(|c| c.get())
+}
+
+/// Run `f` (a [`build`] call) with [`lowering_has_float_min_max`] = `has` (the driver passes
+/// [`has_float_min_max`] of the object it will emit), then restore the previous value (on a panic too). A setting of
+/// the compile, not a field of [`Request`], as `--ext-path` is: the module stays target-neutral otherwise.
+pub fn with_float_min_max<R>(has: bool, f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            FLOAT_MIN_MAX.with(|c| c.set(self.0));
+        }
+    }
+    let _restore = Restore(FLOAT_MIN_MAX.with(|c| c.replace(has)));
+    f()
+}
+
 /// The intrinsics that `finite_math_only` marks `nnan`.
 const MINMAX_INTRINSICS: [&str; 2] = ["llvm.maxnum.f32", "llvm.minnum.f32"];
 

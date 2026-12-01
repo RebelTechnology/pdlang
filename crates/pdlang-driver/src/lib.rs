@@ -473,8 +473,12 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
     };
     // `build`'s own `result_large_err` allowance, for the closure that forwards its result.
     #[allow(clippy::result_large_err)]
-    let built = compile::with_embed(embed, || {
-        compile::with_ext_path(&ext_path, || compile::build(&ctx, &req, dump))
+    // The object's target and CPU decide the forms that pay only with a float min / max instruction.
+    let min_max = compile::has_float_min_max(target, cpu.as_deref());
+    let built = compile::with_float_min_max(min_max, || {
+        compile::with_embed(embed, || {
+            compile::with_ext_path(&ext_path, || compile::build(&ctx, &req, dump))
+        })
     });
     let module = match built {
         Ok((m, _)) => m,

@@ -51,6 +51,10 @@ pub const ARM_FEATURES: &str = "+vfp4d16sp";
 /// `fminf` and `floorf`.
 pub const ARM_CPUS: &[(&str, &str)] = &[(ARM_CPU, ARM_FEATURES), ("cortex-m7", "+fp-armv8d16")];
 
+/// The [`ARM_CPUS`] whose FPU has a float min / max instruction (FPv5's `vminnm` / `vmaxnm`):
+/// [`compile::has_float_min_max`].
+pub const ARM_CPUS_WITH_MIN_MAX: &[&str] = &["cortex-m7"];
+
 /// The CPU name and feature string of a thumbv7em TargetMachine: [`ARM_CPU`] and [`ARM_FEATURES`]
 /// for `None` (no `-mcpu=`), else the [`ARM_CPUS`] entry of `cpu`; `None` for a CPU outside it.
 pub fn arm_cpu_features(cpu: Option<&str>) -> Option<(&'static str, &'static str)> {
