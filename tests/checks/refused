@@ -3,9 +3,10 @@
 
 The driver wraps a long diagnostic as clang does: the message goes on in lines of its own, each with the
 diagnostic's `<file>:<line>:<col>: note: ` prefix, after the echo of the source line and its caret; where a line
-breaks moves with the patch's path. So <text> is looked for in the diagnostic text, read from the log's diagnostic
-lines (those with a `<file>[:<line>:<col>]: error|warning|note: ` prefix) with the prefixes dropped and the lines
-joined, and in the whole log; in both every whitespace run (a line break included) reads as one space."""
+breaks moves with the patch's path, and a break falls inside a word when no space is near. So <text> is looked for
+in the diagnostic text, read from the log's diagnostic lines (those with a `<file>[:<line>:<col>]: error|warning|note: `
+prefix) with the prefixes dropped, and in the whole log's lines; in both a line break reads as a space or as nothing
+(`_dsp.wrapped_has`), and every whitespace run as one space."""
 import re
 import _dsp
 
@@ -13,18 +14,13 @@ import _dsp
 PREFIX = re.compile(r"^(?:.*?:\d+:\d+|.*?): (?:error|warning|note): ")
 
 
-def flat(s):
-    return " ".join(s.split())
-
-
 name, row, (out,), (text,) = _dsp.args(1, 1)
 log = open(out[:-len(".out")] + ".log").read()
 rc = int(log.rsplit("pdlang-rc ", 1)[1])
 if rc == 0:
     _dsp.result(name, row, False, "compiled (rc 0)")
-diag = " ".join(PREFIX.sub("", line) for line in log.splitlines() if PREFIX.match(line))
-want = flat(text)
-if want not in flat(diag) and want not in flat(log):
+diag = [PREFIX.sub("", line) for line in log.splitlines() if PREFIX.match(line)]
+if not _dsp.wrapped_has(diag, text) and not _dsp.wrapped_has(log.splitlines(), text):
     first = log.strip().splitlines()[0] if log.strip() else ""
     _dsp.result(name, row, False, f"rc {rc}, diagnostic lacks {text!r}: {first!r}")
 _dsp.result(name, row, True, f"rc {rc}, diagnostic has {text!r}")

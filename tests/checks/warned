@@ -5,16 +5,13 @@ The mirror of `refused` for a box pdlang drops instead of refusing (docs/CLI.md 
 box with no effect is dropped with a `dropped-box` warning), and the check of a warning a compiled row also checks
 against its golden (the golden, in `$^`, is not read): <text> is looked for in the warning lines of the log
 (those with a `<file>[:<line>:<col>]: warning: ` prefix, and the `note: ` lines that go on with them), with the
-prefixes dropped and the lines joined; every whitespace run (a line break included) reads as one space."""
+prefixes dropped; a line break reads as a space or as nothing (a break may fall inside a word: `_dsp.wrapped_has`),
+every whitespace run as one space."""
 import re
 import _dsp
 
 # A diagnostic line's prefix (crates/pdlang-driver/src/driver/diag.rs `prefix`).
 PREFIX = re.compile(r"^(?:.*?:\d+:\d+|.*?): (warning|note|error): ")
-
-
-def flat(s):
-    return " ".join(s.split())
 
 
 name, row, files, (text,) = _dsp.args(1, 1)
@@ -33,7 +30,6 @@ for line in log.splitlines():
         kind = m.group(1) if m.group(1) != "note" else kind
         if kind == "warning":
             diag.append(PREFIX.sub("", line))
-want = flat(text)
-if want not in flat(" ".join(diag)):
+if not _dsp.wrapped_has(diag, text):
     _dsp.result(name, row, False, f"compiled, no warning has {text!r}")
 _dsp.result(name, row, True, f"compiled, a warning has {text!r}")
