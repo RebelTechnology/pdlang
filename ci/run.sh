@@ -1475,7 +1475,7 @@ paramvec_run () {
     # shellcheck disable=SC2207
     rows+=($(cat "$f"))
   done
-  say "paramvec: harness/param_vectors.py --pdlang (host parameters + run-time control: 60 probes (2 with audio, the sr~ and bang rows), incl. 9 declared-range pending-proof rows, 5 poly.pd counting-loop rows (pc223a-d static, pc223h host-fed through the widened queue loop), 10 hvcc control tabwrite / tabread rows (hq229), 11 hvcc `\$0-` abstraction-table and cross-canvas table rows (hq230, hq230g), 16 hvcc `poly` box rows (ppoly270); no negative row)"
+  say "paramvec: harness/param_vectors.py --pdlang (host parameters + run-time control: 60 probes (2 with audio, the sr~ and bang rows), incl. 9 declared-range pending-proof rows, 5 poly.pd counting-loop rows (pc223a-d static, pc223h host-fed through the widened queue loop), 10 hvcc control tabwrite / tabread rows (hq229), 11 hvcc \$0- abstraction-table and cross-canvas table rows (hq230, hq230g), 16 hvcc poly box rows (ppoly270); no negative row)"
   python3 "$HARNESS/param_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$SCRATCH_DIR/pdlang_paramvec" "${rows[@]}" "$@"
   rc=$?
   echo "paramvec wall time: $(( $(date +%s) - t0 )) s"
