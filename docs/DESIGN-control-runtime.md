@@ -624,9 +624,10 @@ refused; it is measured for twenty-one, which are lifted:
   message parse, its `list` selector being a symbol), a non-float
   into `split`'s right inlet (Pd's float inlet), in hvcc mode a bang into `split` / `length`, and in the pd modes a list or an
   empty list out of a lifted `list` into a signal object (Pd spreads the one over the object's inlets and has no bang method for
-  the other). On a print-only path without creation arguments the pd modes keep hvcc's `__list` for a bang into `list length` /
-  `list split`, which differs from Pd (`list length` prints 1 where Pd prints 0): that path is not this rule's. `list store`,
-  `list fromsymbol` and `list tosymbol` stay refused with their old text. Unit tests: `simlist_cycle293_tests.rs`.
+  the other). On a print-only path without creation arguments too, the pd modes take Pd's methods for a bang into `list
+  length` / `list split` (`sim.rs` `list_msg`: `list length` prints 0, `list split` sends the empty list by outlet 1, then
+  outlet 0; hvcc mode keeps hvcc's 1 and outlet 2; `tests/cases/listbang.mk`). `list store`, `list fromsymbol` and
+  `list tosymbol` stay refused with their old text. Unit tests: `simlist_cycle293_tests.rs`.
 - **Symbol atoms carried by the simulation, floats only into signals (the pd modes).** The static schedule's simulation
   (`sim.rs`) carries a symbol atom through a list as Pd does, and only a float of it may reach a signal object. A message box
   sends Pd's list: `list a b ...` with two or more atoms led by a float loses its `list` word (Pd's box sends the list of the
@@ -4504,21 +4505,25 @@ it); a message into the left inlet sends stored ++ message from the outlet as on
 
 **What lowers.** hvcc's `libs/pd/list.pd` passes only `$1` to `__list`, so hvcc mode drops the creation atoms and refuses
 them (its text is unchanged). In the pd modes `expansion_mode` (`expand.rs`) gives a `list prepend` with creation atoms
-the same template with the atoms after the type on the `@hv __list` node (`list_tmpl`); so does `list append <atoms>`,
-and `list split` gets its split point there (section 88). Both paths read the atoms as the node's initial stored list
+the same template with the atoms after the type on the `@hv __list` node (`list_tmpl`); so do `list append <atoms>`
+and `list store <atoms>` (`list_store_new`), and `list split` gets its split point there (section 88). Both paths read
+the atoms as the node's initial stored list
 (`list_initial`, `prims.rs`; no atom is `cList_init`'s lone bang, which `list_combine` treats as empty):
 
 - The static schedule (`sim.rs` `list_msg`) starts `self.lists` from them. Everything else is the code that already ran
   for hvcc's `__list` (`list_untrim(list_combine(stored, list_trim(msg)))`), which equals Pd's output for the seven shapes
-  of p279a (a list, a float, a bang, `symbol hi`, `foo 2`, `1 foo 2`, `foo`).
+  of p279a (a list, a float, a bang, `symbol hi`, `foo 2`, `1 foo 2`, `foo`). A `list store <atoms>` runs the store
+  code hvcc's `__list` already had (`Sim::list_store`) from them: a bang outputs them, a list is output ahead of them,
+  `append` / `prepend` / inlet 1 change them, as Pd's `list_store_list` / `list_store_append` do (float and symbol
+  atoms; `tests/cases/listbang.mk`'s `plb_c_store`, `plb_d_storesym`, `plb_g_storedel`, line-exact vs libpd).
 - The run-time queue (`qsim.rs` `pd_list_q`, pd modes; the other types: section 88) emits stored ++ message from the left
   inlet. A message's atom kinds are static, so trim, combine and untrim are decided at compile time and only the atom
   values (a host float) stay run-time locals; the stored list is a compile-time value (or, with a right inlet set at
   run time, cells of a fixed shape: section 96), so there is no new `QStmt` / `QE`.
   A symbol or selector message prints as libpd prints it (`list a b hi`, `symbol hi`, `list foo 2`). The right inlet
-  needs no wiring: an unconnected one keeps the creation atoms, which is the clone router's use. `list store` keeps
-  its queue refusal, and so does every `__list` type in hvcc mode (`` `@hv __list` ... is not lowered by the run-time
-  control queue (cycle 46) ``).
+  needs no wiring: an unconnected one keeps the creation atoms, which is the clone router's use. `list store`, with
+  creation atoms or without, keeps its queue refusal (`` `@hv __list` (node N): is not lowered by the run-time control
+  queue (inside `list`, node M) ``), and so does every `__list` type in hvcc mode.
 
 **The queue's right-inlet rule.** When every message into the right inlet is a constant (floats, symbols, a bang) from
 a message box that only `loadbang`s (through `trigger`s, which keep no state and branch on nothing) feed, the stored

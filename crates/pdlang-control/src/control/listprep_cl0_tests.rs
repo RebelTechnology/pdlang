@@ -1,7 +1,8 @@
 //! `list prepend <atoms>` in the libpd / pdlang modes (x_list.c `list_prepend_new`: the creation atoms are the stored
 //! list): the static schedule and the run-time queue send stored ++ message, the queue refuses a right-inlet message of
 //! another shape than the creation atoms' (one it can store: listright_tests.rs), and hvcc mode keeps its refusals (the pd modes' other `list` types on the
-//! queue: listq_tests.rs). Expected lines are libpd 0.56-5's (the p279 rows of tests/cases/vanobj.mk).
+//! queue: listq_tests.rs). Expected lines are libpd 0.56-5's (the p279 rows of tests/cases/vanobj.mk). Also `list
+//! store <atoms>` on the static schedule and a bang into a bare `list length` / `list split` (tests/cases/listbang.mk).
 use crate::control::*;
 use crate::pdparse::CompatMode;
 
@@ -383,6 +384,109 @@ fn hvcc_mode_keeps_its_refusals_byte_for_byte() {
                 mode,
                 t
             );
+        }
+    }
+}
+
+/// `list store <atoms>` in the pd modes: x_list.c `list_store_new` stores the creation atoms, a bang outputs them
+/// (`list_store_list` with no atoms), a list is output ahead of them, `append` adds to them, and a list into inlet 1
+/// replaces them. Expected lines are libpd 0.56-5's (`tests/patches/listbang/plb_store*.pd`).
+#[test]
+fn list_store_creation_atoms_are_the_stored_list_on_the_static_path() {
+    for mode in PD_MODES {
+        for (obj, msgs, want) in [
+            ("list store 1 2", vec!["bang"], "OUT: 1 2"),
+            ("list store 9", vec!["3 4"], "OUT: 3 4 9"),
+            ("list store foo 2", vec!["bang"], "OUT: list foo 2"),
+            ("list store bar", vec!["bang"], "OUT: symbol bar"),
+            ("list store x 1", vec!["7 8"], "OUT: 7 8 x 1"),
+            ("list store 1 w", vec!["symbol z"], "OUT: list z 1 w"),
+            (
+                "list store x 1",
+                vec!["append 3 y", "bang"],
+                "OUT: list x 1 3 y",
+            ),
+        ] {
+            let st = static_prints(&pt(&lb_body(obj, &msgs), mode));
+            assert_eq!(st, [want], "{:?}, {} {:?}", mode, obj, msgs);
+        }
+        // `[t b b]`: `5 6` into inlet 1 replaces `1 2`, then a bang outputs the new list
+        let body = "#X obj 10 200 list store 1 2;\n#X obj 10 260 print OUT;\n#X obj 10 10 loadbang;\n\
+                    #X obj 10 40 t b b;\n#X msg 10 80 5 6;\n#X msg 50 80 bang;\n#X connect 0 0 1 0;\n\
+                    #X connect 2 0 3 0;\n#X connect 3 1 4 0;\n#X connect 4 0 0 1;\n#X connect 3 0 5 0;\n\
+                    #X connect 5 0 0 0;\n";
+        assert_eq!(static_prints(&pt(body, mode)), ["OUT: 5 6"], "{:?}", mode);
+    }
+}
+
+#[test]
+fn list_store_creation_atoms_stay_refused_on_the_queue_and_in_hvcc_mode() {
+    // the run-time queue has no `list store`: the pd modes' text names the queue, not hvcc
+    let metro = "#X obj 10 10 loadbang;\n#X obj 10 40 metro 50;\n#X obj 10 70 list store 1 2;\n\
+                 #X obj 10 100 print OUT;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+    for mode in PD_MODES {
+        let e = queue_err(metro, mode);
+        assert!(
+            e.contains("`@hv __list`")
+                && e.contains("is not lowered by the run-time control queue (inside `list`")
+                && !e.contains("hvcc"),
+            "{:?}: {}",
+            mode,
+            e
+        );
+    }
+    let e = ControlPlan::build(&pt(&lb_body("list store 1 2", &["bang"]), CompatMode::Hvcc))
+        .expect_err("refused");
+    assert!(
+        e.contains(
+            "`list store` with creation args after the sub-selector: hvcc's libs/pd/list.pd passes only `$1` \
+             to `__list` and drops the rest (Pd would use them), so it is not supported"
+        ),
+        "{}",
+        e
+    );
+}
+
+/// A bang into `list length` / `list split` with no creation argument: Pd's list methods take it as the empty list
+/// (0 atoms; split at 0: an empty list by outlet 1, then by outlet 0), hvcc's count it as one atom / pass it to
+/// outlet 2. Only outlet 0 is printed.
+#[test]
+fn a_bang_into_bare_length_and_split_is_pds_empty_list() {
+    for (mode, len, split) in [
+        (CompatMode::Libpd, vec!["OUT: 0"], vec!["OUT: bang"]),
+        (CompatMode::Pdlang, vec!["OUT: 0"], vec!["OUT: bang"]),
+        (CompatMode::Hvcc, vec!["OUT: 1"], vec![]),
+    ] {
+        let st = static_prints(&pt(&lb_body("list length", &["bang"]), mode));
+        assert_eq!(st, len, "length, {:?}", mode);
+        let st = static_prints(&pt(&lb_body("list split", &["bang"]), mode));
+        assert_eq!(st, split, "split, {:?}", mode);
+    }
+}
+
+/// A bare `list split` whose point is set at load to a symbol (Pd's float inlet rejects it with an error post) or to a
+/// float whose C `(int)` is undefined keeps its refusal in every mode.
+#[test]
+fn a_bare_split_point_pd_rejects_or_c_leaves_undefined_keeps_its_refusal() {
+    for (point, why) in [
+        (
+            "symbol x",
+            "the split point: hvcc reads a symbol element of the message as a float",
+        ),
+        (
+            "3e+09",
+            "the split point: `(int) 3000000000` is undefined in C",
+        ),
+    ] {
+        let body = format!(
+            "#X obj 10 200 list split;\n#X obj 10 260 print OUT;\n#X obj 10 10 loadbang;\n#X obj 10 40 t b b;\n\
+             #X msg 10 80 {};\n#X msg 50 80 1 2;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 1 4 0;\n\
+             #X connect 4 0 0 1;\n#X connect 3 0 5 0;\n#X connect 5 0 0 0;\n",
+            point
+        );
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang, CompatMode::Hvcc] {
+            let e = ControlPlan::build(&pt(&body, mode)).expect_err("refused");
+            assert!(e.contains(why), "{:?} {}: {}", mode, point, e);
         }
     }
 }
