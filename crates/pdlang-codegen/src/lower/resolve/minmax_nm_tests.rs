@@ -3,8 +3,8 @@
 //! LLVM may pick the target's single min / max instruction (Cortex-M7 `vmaxnm` / `vminnm`). libpd mode keeps them
 //! unflagged (Pd's value for a NaN and a signed zero, bit for bit); hvcc mode keeps `llvm.maxnum` / `llvm.minnum`
 //! with no flag. A `clip~` with constant bounds in order compares its lower bound with the upper select instead, on
-//! every target with a float min / max instruction (`compile::has_float_min_max`: not the Cortex-M4F). The gated rows
-//! against libpd are the compliance suite's `tests/cases/maxnm.mk`.
+//! every target with a float min / max instruction (`compile::has_float_min_max`); on the Cortex-M4F, which has none,
+//! it is libpd mode's unflagged form. The gated rows against libpd are the compliance suite's `tests/cases/maxnm.mk`.
 
 use crate::compile::{self, Target};
 use crate::lower::pdosc_cycle105_tests::ir;
@@ -140,8 +140,8 @@ fn pdlang_mode_compares_constant_bounds_in_order_with_the_upper_select() {
 
 #[test]
 fn the_in_order_clip_takes_the_upper_select_only_where_the_target_has_min_max() {
-    // pdlang mode: the reordered compare on the Cortex-M7, native and wasm32, libpd's shared compare of the input on
-    // the Cortex-M4 (named or the default CPU); the flags stay on every target. libpd mode's IR is the same on all.
+    // pdlang mode: the reordered, flagged compare on the Cortex-M7, native and wasm32; libpd mode's unflagged
+    // compare of the input on the Cortex-M4 (named or the default CPU). libpd mode's IR is the same on all.
     let p = patch("clip~ -0.5 0.5", false);
     let libpd = ir(&p, CompatMode::Libpd);
     assert!(!ge(&libpd).contains("%pdclip_min"), "{}", ge(&libpd));
@@ -155,8 +155,9 @@ fn the_in_order_clip_takes_the_upper_select_only_where_the_target_has_min_max() 
             cpu,
             ge(&t)
         );
-        assert!(
+        assert_eq!(
             ge(&t).contains("= fcmp nnan nsz ole float -5.000000e-01, "),
+            has,
             "{:?} {:?}: {}",
             target,
             cpu,
@@ -175,17 +176,30 @@ fn the_in_order_clip_takes_the_upper_select_only_where_the_target_has_min_max() 
 }
 
 #[test]
-fn the_cortex_m4_form_is_libpd_modes_with_the_flags() {
-    // On the M4F pdlang mode's in-order `clip~` is libpd mode's compare-and-select line for line, each compare and
-    // select marked `nnan nsz`.
+fn the_cortex_m4_in_order_clip_is_libpd_modes() {
+    // On the M4F pdlang mode's in-order `clip~` is libpd mode's compare-and-select line for line, unflagged (the
+    // flags alone let LLVM turn the selects into a min and a max, which unshares the compares); bounds out of order
+    // keep the flags there, as on every target.
     let p = patch("clip~ -0.5 0.5", false);
-    let m4 = ir_for(&p, CompatMode::Pdlang, Target::Arm, None);
-    let libpd = ir(&p, CompatMode::Libpd);
-    let unflag = |l: &str| l.replace(" nnan nsz", "");
-    let a: Vec<String> = minmax_lines(&m4).into_iter().map(unflag).collect();
-    let b: Vec<String> = minmax_lines(&libpd).into_iter().map(unflag).collect();
-    assert_eq!(a.len(), 4, "{:?}", a);
-    assert_eq!(a, b);
+    for cpu in [None, Some("cortex-m4")] {
+        let m4 = ir_for(&p, CompatMode::Pdlang, Target::Arm, cpu);
+        let a = minmax_lines(&m4);
+        assert_eq!(a.len(), 4, "{:?}", a);
+        assert_eq!(a, minmax_lines(&ir(&p, CompatMode::Libpd)), "{:?}", cpu);
+    }
+    let out = ir_for(
+        &patch("clip~ 0.5 -0.25", false),
+        CompatMode::Pdlang,
+        Target::Arm,
+        None,
+    );
+    let lines = minmax_lines(&out);
+    assert_eq!(lines.len(), 4, "{:?}", lines);
+    assert!(
+        lines.iter().all(|l| l.contains(" nnan nsz ")),
+        "{:?}",
+        lines
+    );
 }
 
 #[test]

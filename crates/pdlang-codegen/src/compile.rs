@@ -225,9 +225,10 @@ pub fn has_float_min_max(target: Target, cpu: Option<&str>) -> bool {
 /// Whether the lowering running on this thread may build a form that only pays where the target has a float min /
 /// max instruction: what the enclosing [`with_float_min_max`] set, `true` outside one (a module built without a
 /// target, as the JIT's and the unit tests' are, keeps the form every target but the Cortex-M4F gets). Read by
-/// pdlang mode's in-order `clip~` (`minmax-nm`, docs/DESIGN-compat.md): with an instruction it compares the lower
-/// bound with the upper select, which LLVM folds into one max and one min; without one it keeps libpd's shared
-/// compare-and-select, as that fold costs the M4F extra compares and status moves per sample.
+/// pdlang mode's `clip~` with constant bounds in order (`minmax-nm`, docs/DESIGN-compat.md): with an instruction it
+/// compares the lower bound with the upper select, flagged `nnan nsz`, which LLVM folds into one max and one min;
+/// without one it keeps libpd mode's unflagged compare-and-select, whose compares of the input LLVM shares, as the
+/// flagged form costs the M4F extra compares and status moves per sample.
 pub(crate) fn lowering_has_float_min_max() -> bool {
     FLOAT_MIN_MAX.with(|c| c.get())
 }
