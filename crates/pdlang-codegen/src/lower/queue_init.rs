@@ -1515,19 +1515,20 @@ pub(super) fn build_queue_init<'ctx>(
         build_pd_list_fns(module, builder, &lay, true, &clock_tgs);
     }
     let run = build_queue_fns(module, builder, q, &lay, &msk, pd_cells);
-    let send = if q.host_nodes > 0 {
-        Some(build_queue_send(module, builder, q, &lay))
-    } else {
-        None
-    };
-    // `pdlang_send`'s table and body: only the ctx ABI exports it, beside `pdlang_send_message` (lower/abi.rs).
-    let send_index = if send.is_some() && st.ctxp.is_some() {
+    // `pdlang_send`'s table and body: only the ctx ABI exports it, beside `pdlang_send_message` (lower/abi.rs). With a
+    // target in the table, both entries queue through one `pdlang_q_push`, so the queueing code is not emitted twice.
+    let send_index = if q.host_nodes > 0 && st.ctxp.is_some() {
         host_index_table(q)
     } else {
         Vec::new()
     };
     let push = if send_index.iter().any(|e| *e >= 0) {
         Some(build_queue_push(module, builder, q, &lay))
+    } else {
+        None
+    };
+    let send = if q.host_nodes > 0 {
+        Some(build_queue_send(module, builder, q, &lay, push))
     } else {
         None
     };
@@ -4020,11 +4021,14 @@ fn build_env_kernel<'ctx>(
 /// drops it at the drain), 0 (a count the receiver's one target does not take, `QTarget::host_takes`,
 /// or HOST_NODES host messages already pending: hvcc's full input queue returns false). The node's payload is the
 /// floats in words 0..n and the message header in word `QTarget::HOST_HDR_WORD`, which the target's body branches on.
+/// With `push` (`pdlang_q_push`, the ctx ABI's when `pdlang_send` has a target) the queueing after the target select is
+/// a call of it, the code `pdlang_send` shares; otherwise it is emitted here.
 fn build_queue_send<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     q: &pdlang_control::control::QueuePlan,
     lay: &QLayout,
+    push: Option<FunctionValue<'ctx>>,
 ) -> FunctionValue<'ctx> {
     let llctx = module.get_context();
     let i32t = llctx.i32_type();
@@ -4112,7 +4116,26 @@ fn build_queue_send<'ctx>(
     let r = builder.build_select(known, zero, one, "r").unwrap();
     builder.build_return(Some(&r)).unwrap();
     builder.position_at_end(bhave);
-    emit_q_push(module, builder, f, q, lay, [base, atoms], [now, t, n], ms);
+    match push {
+        Some(p) => {
+            let args = [
+                base.into(),
+                now.into(),
+                t.into(),
+                ms.into(),
+                atoms.into(),
+                n.into(),
+            ];
+            let r = builder
+                .build_call(p, &args, "pushed")
+                .unwrap()
+                .try_as_basic_value()
+                .basic()
+                .unwrap();
+            builder.build_return(Some(&r)).unwrap();
+        }
+        None => emit_q_push(module, builder, f, q, lay, [base, atoms], [now, t, n], ms),
+    }
     f
 }
 
@@ -4141,6 +4164,13 @@ pub(super) fn build_queue_push<'ctx>(
         false,
     );
     let f = module.add_function("pdlang_q_push", fty, Some(Linkage::Internal));
+    // One copy for both entries (and `pdlang_process`'s `__hv_bang~` post, which calls `pdlang_q_send`): inlined into
+    // each, it would add its code (about 300 B of M4 `.text`) per caller.
+    let noinline = inkwell::attributes::Attribute::get_named_enum_kind_id("noinline");
+    f.add_attribute(
+        inkwell::attributes::AttributeLoc::Function,
+        llctx.create_enum_attribute(noinline, 0),
+    );
     let p = |i: u32| f.get_nth_param(i).unwrap();
     let entry = llctx.append_basic_block(f, "entry");
     builder.position_at_end(entry);
@@ -4165,8 +4195,8 @@ pub(super) fn build_queue_push<'ctx>(
 /// the host target of an input entry (type 0, 2 or 4) with the counts it takes, packed as `target | (npay - lo) << 16
 /// | lo << 24` where `lo` is 0 for a target that takes a bang (n = 0) and 1 otherwise, so a count `n` is taken iff
 /// `n - lo <= npay - lo` unsigned (`QTarget::host_takes`). -1 for an output entry, and for an input entry whose name
-/// has no host target (a `QueuePlan::no_host_input` name). When several targets have the entry's hash, the last one
-/// that takes the count is the one `pdlang_q_send` picks, so the last one is the entry's.
+/// has no host target (a `QueuePlan::no_host_input` name). A host receiver has one target, so one target has the
+/// entry's hash; were there several, the entry takes the last, as `pdlang_q_send`'s select does for a count all take.
 pub(super) fn host_index_table(q: &pdlang_control::control::QueuePlan) -> Vec<i32> {
     q.params
         .iter()
