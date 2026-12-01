@@ -954,6 +954,204 @@ pub struct LoadInfo {
 /// `print a\$0` -> `a1001` at the root).
 const DOLLAR_HELD: &[&str] = &["delwrite~", "delread~", "delread4~", "vd~"];
 
+/// Which creation arguments of a vanilla class are names its Pd constructor only binds or looks up (a send /
+/// receive name, a delay line, a table, a value, a GUI's send / receive / label): a `$0` there makes the name
+/// unique to its canvas and no number of it reaches the patch's output, so it gets no `dollar-zero-value`
+/// warning. Every other class's argument is a value.
+#[derive(Clone, Copy)]
+enum NameArgs {
+    /// The first argument.
+    First,
+    /// Every argument (Pd 0.56's table signal objects take a list of table names, `arrayvec_init`).
+    All,
+    /// An IEM GUI's send, receive and label names, the three arguments from this index (`iemgui_new_getnames`).
+    Iem(usize),
+    /// `array` / `text`: `define`'s first symbol after its flags, else the name after the sub-command (or the
+    /// struct and field of `-s`).
+    ArrayText,
+}
+
+/// The classes with name arguments, each with its constructor in Pd 0.56-5's source (at f009fd8d).
+const DOLLAR_ZERO_NAMES: &[(&[&str], NameArgs, &str)] = &[
+    (
+        &["s", "send"],
+        NameArgs::First,
+        "src/x_connective.c:286 send_new",
+    ),
+    (
+        &["r", "receive"],
+        NameArgs::First,
+        "src/x_connective.c:348 receive_new",
+    ),
+    (
+        &["v", "value"],
+        NameArgs::First,
+        "src/x_connective.c:1653 value_new",
+    ),
+    (
+        &["s~", "send~"],
+        NameArgs::First,
+        "src/d_global.c:25 sigsend_new",
+    ),
+    (
+        &["r~", "receive~"],
+        NameArgs::First,
+        "src/d_global.c:120 sigreceive_new",
+    ),
+    (
+        &["catch~"],
+        NameArgs::First,
+        "src/d_global.c:249 sigcatch_new",
+    ),
+    (
+        &["throw~"],
+        NameArgs::First,
+        "src/d_global.c:338 sigthrow_new",
+    ),
+    (
+        &["delwrite~"],
+        NameArgs::First,
+        "src/d_delay.c:90 sigdelwrite_new",
+    ),
+    (
+        &["delread~"],
+        NameArgs::First,
+        "src/d_delay.c:224 sigdelread_new",
+    ),
+    (
+        &["delread4~", "vd~"],
+        NameArgs::First,
+        "src/d_delay.c:330 sigvd_new",
+    ),
+    (
+        &["tabread"],
+        NameArgs::First,
+        "src/d_array.c:828 tabread_new",
+    ),
+    (
+        &["tabread4"],
+        NameArgs::First,
+        "src/d_array.c:896 tabread4_new",
+    ),
+    (
+        &["tabwrite"],
+        NameArgs::First,
+        "src/d_array.c:951 tabwrite_new",
+    ),
+    (
+        &["tabosc4~"],
+        NameArgs::First,
+        "src/d_osc.c:439 tabosc4_tilde_new",
+    ),
+    (&["table"], NameArgs::First, "src/x_array.c:67 table_new"),
+    (
+        &["namecanvas"],
+        NameArgs::First,
+        "src/x_misc.c:141 namecanvas_new",
+    ),
+    (
+        &[
+            "tabread~",
+            "tabread4~",
+            "tabwrite~",
+            "tabplay~",
+            "tabsend~",
+            "tabreceive~",
+        ],
+        NameArgs::All,
+        "src/d_array.c:129 arrayvec_init",
+    ),
+    (
+        &["array"],
+        NameArgs::ArrayText,
+        "src/x_array.c:842 arrayobj_new, 101 array_define_new, 380 the clients' `-s`",
+    ),
+    (
+        &["text"],
+        NameArgs::ArrayText,
+        "src/x_text.c:1836 text_new, 268 text_define_new, 627 text_client_argparse",
+    ),
+    (&["bng"], NameArgs::Iem(4), "src/g_bang.c:378"),
+    (&["tgl", "toggle"], NameArgs::Iem(2), "src/g_toggle.c:341"),
+    (
+        &["nbx", "my_numbox"],
+        NameArgs::Iem(6),
+        "src/g_numbox.c:701",
+    ),
+    (
+        &["hsl", "vsl", "hslider", "vslider"],
+        NameArgs::Iem(6),
+        "src/g_slider.c:717",
+    ),
+    (
+        &[
+            "hradio",
+            "vradio",
+            "rdb",
+            "radiobut",
+            "radiobutton",
+            "hdl",
+            "vdl",
+        ],
+        NameArgs::Iem(4),
+        "src/g_radio.c:631",
+    ),
+    (&["vu"], NameArgs::Iem(1), "src/g_vumeter.c:530"),
+    (
+        &["cnv", "my_canvas"],
+        NameArgs::Iem(3),
+        "src/g_mycanvas.c:269",
+    ),
+];
+
+/// Whether creation argument `i` of a `class` box with arguments `args` (resolved) is a name only
+/// ([`DOLLAR_ZERO_NAMES`]).
+fn dollar_zero_name_arg(class: &str, args: &[String], i: usize) -> bool {
+    let Some((_, how, _)) = DOLLAR_ZERO_NAMES
+        .iter()
+        .find(|(cs, _, _)| cs.contains(&class))
+    else {
+        return false;
+    };
+    match *how {
+        NameArgs::First => i == 0,
+        NameArgs::All => true,
+        NameArgs::Iem(at) => (at..at + 3).contains(&i),
+        NameArgs::ArrayText => {
+            let sub = args.first().map(String::as_str);
+            let named = matches!(sub, Some("d" | "define"));
+            if named || sub.is_none_or(|s| s.parse::<f64>().is_ok()) {
+                // `define` is also the box with no sub-command (no argument, or a number first: `arrayobj_new`,
+                // `text_new`); flags first (`-yrange` / `-pix` take two numbers)
+                let mut j = usize::from(named);
+                while let Some(a) = args.get(j).filter(|a| a.starts_with('-')) {
+                    j += if a == "-yrange" || a == "-pix" { 3 } else { 1 };
+                }
+                i == j
+            } else if args.get(1).map(String::as_str) == Some("-s") {
+                i == 2 || i == 3
+            } else {
+                i == 1
+            }
+        }
+    }
+}
+
+/// The `$<digits>` indices of the raw token `raw`'s escaped dollars (`\$0-x` -> `[0]`), in order.
+fn escaped_dollars(raw: &str) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut rest = raw;
+    while let Some(at) = rest.find("\\$") {
+        rest = &rest[at + 2..];
+        let n = rest.bytes().take_while(u8::is_ascii_digit).count();
+        if let Ok(m) = rest[..n].parse() {
+            out.push(m);
+        }
+        rest = &rest[n..];
+    }
+    out
+}
+
 /// THE front end of the `pdlang` binary since cycle 48 (S6 part 1): [`parse_patch_file`], plus
 /// hvcc's abstraction loading and parse-time `$` resolution (DESIGN-parser §2.3 / §2.4):
 /// * every `#X obj` class is looked up as hvcc does ([A4] [A8]): `CLASS.pd` in the directory of
@@ -1167,6 +1365,8 @@ fn load_with(
         first_abs: None,
         builtin_first,
         chain: Rc::new(Vec::new()),
+        zero_args: Vec::new(),
+        zero_warned: Default::default(),
     };
     // the user-file record each record of the inlined text came from, by its offset there
     let mut origins: Vec<(usize, Origin)> = Vec::new();
@@ -2144,9 +2344,53 @@ struct Expander {
     builtin_first: bool,
     /// The abstraction boxes of the instance being expanded, from the root file down ([`Origin::chain`]).
     chain: Rc<Vec<InstanceAt>>,
+    /// Which `$N` of the next instance [`Expander::expand`] takes carry a `$0` number of its parent (index `N`;
+    /// an argument written with `$0`, or with a `$M` that carries one): set just before the call.
+    zero_args: Vec<bool>,
+    /// The boxes (file, record offset) already given a `dollar-zero-value` warning: once per box, however many
+    /// instances of its abstraction there are.
+    zero_warned: std::collections::HashSet<(String, usize)>,
 }
 
 impl Expander {
+    /// libpd / pdlang mode: the `dollar-zero-value` warning of the `#X obj` record `ri` of `f`, a box of the
+    /// vanilla or unknown class `class` whose arguments `zero_at` (by atom index) carry a `$0` number, when one of
+    /// them is not a name ([`dollar_zero_name_arg`]): pdlang numbers `$0` as hvcc does, Pd by the canvases made
+    /// before, so the number that reaches the output differs. Once per box.
+    fn dollar_zero_value(
+        &mut self,
+        f: &PdFile,
+        ri: usize,
+        class: &str,
+        zero_at: &[bool],
+        new_raw: &[Option<String>],
+    ) {
+        let r = &f.records[ri];
+        let src = f.src.as_bytes();
+        let raw = |k: usize| r.atoms[k].raw(src).into_owned();
+        let args: Vec<String> = (5..r.atoms.len())
+            .map(|k| new_raw[k].clone().unwrap_or_else(|| raw(k)))
+            .collect();
+        let value =
+            (5..r.atoms.len()).any(|k| zero_at[k] && !dollar_zero_name_arg(class, &args, k - 5));
+        if !value || !self.zero_warned.insert((f.path.clone(), r.start.offset)) {
+            return;
+        }
+        let written: Vec<String> = (4..r.atoms.len())
+            .map(|k| raw(k).replace("\\$", "$"))
+            .collect();
+        let resolved: Vec<String> = std::iter::once(class.to_string()).chain(args).collect();
+        self.info.warnings.push(format!(
+            "pdlang: warning: {}:{}:{}: `{}` uses a `$0` number as a value (`{}` here): pdlang numbers `$0` as \
+             hvcc does (the root canvas 1001), vanilla Pd by the canvases the host made before the patch",
+            f.path,
+            r.start.line,
+            r.start.col,
+            written.join(" "),
+            resolved.join(" ")
+        ));
+    }
+
     fn err(&mut self, f: &PdFile, pos: Pos, code: &'static str, msg: String) {
         self.errs
             .push(diag(Severity::Error, pos, code, msg).render(&f.path));
@@ -2203,6 +2447,9 @@ impl Expander {
         }
         self.counter += 1;
         let zero = self.counter;
+        // which `$N` of this file carry a `$0` number (`$0` itself, and an argument the parent built from one)
+        let zero_args = std::mem::take(&mut self.zero_args);
+        let carries_zero = |m: usize| m == 0 || zero_args.get(m).copied().unwrap_or(false);
         let mut vals = vec![zero.to_string()];
         vals.extend(args.iter().cloned());
         let hv_arg = f
@@ -2399,6 +2646,22 @@ impl Expander {
                     .as_ref()
                     .map(|p| self.stack.contains(&canon(p)))
                     .unwrap_or(false);
+                // the creation arguments (by atom index) written with a `$` that carries a `$0` number
+                let zero_at: Vec<bool> = r
+                    .atoms
+                    .iter()
+                    .enumerate()
+                    .map(|(k, t)| {
+                        k > 4 && escaped_dollars(&t.raw(src)).into_iter().any(carries_zero)
+                    })
+                    .collect();
+                if found.is_none() && self.builtin_first && zero_at.contains(&true) {
+                    self.dollar_zero_value(f, ri, &class, &zero_at, &new_raw);
+                }
+                // an instance's `$N` carries the `$0` number its box argument N was written with
+                self.zero_args = std::iter::once(true)
+                    .chain(zero_at.iter().skip(5).copied())
+                    .collect();
                 if class == "block~" {
                     // hvcc ignores `block~` BEFORE the abstraction lookup ([A7]): no `$0`
                 } else if on_stack {
