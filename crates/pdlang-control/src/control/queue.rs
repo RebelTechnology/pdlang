@@ -460,6 +460,52 @@ pub struct QTarget {
     /// (then `body` is run, as before). `body` stays the FLAT program every analysis reads.
     pub sbody: Option<Vec<QStmt>>,
     pub(crate) snlocals: u32,
+    /// A host target that also takes a bang (n = 0 atoms; an `@hv_event` receiver). Every host target takes
+    /// 1..=`npay` floats.
+    pub host_bang: bool,
+}
+
+impl QTarget {
+    /// The payload word of a host message's header: after the `npay` (= HOST_MAX_FLOATS) atom words, so the words
+    /// the range analyses give a receiver's declared range (`rule_t.rs` `host_pay`, words `0..npay`) are the atoms
+    /// only, and the header reads as unknown there.
+    pub const HOST_HDR_WORD: u32 = super::HOST_MAX_FLOATS;
+
+    /// The header word of a host message of `n` floats (docs/DESIGN-host-abi.md section 3): `n` in bits 0-7, atom
+    /// `i`'s kind in bits `8 + 2i`, `9 + 2i` (0 bang, 1 float, 2 symbol). A bang (n = 0) is 0.
+    pub const fn host_header(n: u32) -> u32 {
+        n | ((((1u32 << (2 * n)) - 1) & 0x5555_5555) << 8)
+    }
+
+    /// Does this host target take a message of `n` floats (`n` = 0: a bang)?
+    pub fn host_takes(&self, n: u32) -> bool {
+        self.host.is_some() && n <= self.npay && (n > 0 || self.host_bang)
+    }
+
+    /// The flat body's arm a host message of `n` floats (`n` = 0: a bang) runs: the statements after the header
+    /// test (`build_queue.rs` `bq_host_targets`: `Let(h, Pay(HOST_HDR_WORD))`, then an `If` chain on `h`'s bits,
+    /// the last count the chain's final `else`). `None` for a count the target does not take or another target.
+    pub fn host_arm(&self, n: u32) -> Option<&[QStmt]> {
+        if !self.host_takes(n) {
+            return None;
+        }
+        let h = match self.body.first() {
+            Some(QStmt::Let(h, QE::Pay(w))) if *w == Self::HOST_HDR_WORD => *h,
+            _ => return None,
+        };
+        let mut rest = &self.body[1..];
+        loop {
+            match rest {
+                [QStmt::If(QCond::BitsEq(QV::L(l), bits), a, b)] if *l == h => {
+                    if *bits == Self::host_header(n) {
+                        return Some(a);
+                    }
+                    rest = b;
+                }
+                _ => return Some(rest),
+            }
+        }
+    }
 }
 
 /// Cycle 64 (B70): one `env~` (libs/pd/env~.pd = heavy `__env~f`, quotes fire2-cycle64 [E1]-[E7]) whose
@@ -1867,15 +1913,10 @@ impl<'a> QMachine<'a> {
     /// the samples processed so far (hvcc's blockStartTimestamp). Returns the ABI's result.
     fn host_send(&mut self, now: u32, hash: u32, delay_ms: f64, f: &[f32]) -> i32 {
         let n = f.len() as u32;
-        let t = self
-            .p
-            .targets
-            .iter()
-            .position(|t| t.host == Some(hash) && t.npay == n);
-        let t = match t {
-            Some(t) => t,
-            // a receiver this patch has, but a float count it was not compiled for
-            None if self.p.targets.iter().any(|t| t.host == Some(hash)) => return 0,
+        let t = match self.p.targets.iter().position(|t| t.host == Some(hash)) {
+            Some(t) if self.p.targets[t].host_takes(n) => t,
+            // a receiver this patch has, but a float count it does not take
+            Some(_) => return 0,
             // hvcc: queued, then dropped at drain (`default: return;`, [Q3])
             None => return 1,
         };
@@ -1913,6 +1954,7 @@ impl<'a> QMachine<'a> {
         for (j, x) in f.iter().enumerate() {
             self.pay[k][j] = *x;
         }
+        self.pay[k][QTarget::HOST_HDR_WORD as usize] = f32::from_bits(QTarget::host_header(n));
         if ts < self.qmin {
             self.qmin = ts;
         }

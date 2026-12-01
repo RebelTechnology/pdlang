@@ -1080,6 +1080,27 @@ impl<'a> QSim<'a> {
         }
     }
 
+    /// Is the plan's target budget (`MAX_QUEUE_TARGETS`) spent? A host receiver is one target but is charged one
+    /// slot per message count it takes (HOST_MAX_FLOATS, one more with a bang), the budget of a target per count,
+    /// so a plan is refused, or drops its sent receives, exactly where it did with one target per count.
+    pub(super) fn targets_full(&self) -> bool {
+        self.targets_used() >= MAX_QUEUE_TARGETS
+    }
+
+    /// The target budget spent so far ([`Self::targets_full`]).
+    pub(super) fn targets_used(&self) -> usize {
+        self.targets.iter().map(Self::target_charge).sum()
+    }
+
+    /// The budget slots target `t` is charged ([`Self::targets_full`]).
+    pub(super) fn target_charge(t: &QTarget) -> usize {
+        if t.host.is_some() {
+            HOST_MAX_FLOATS as usize + usize::from(t.host_bang)
+        } else {
+            1
+        }
+    }
+
     fn target(&mut self, delay: u32, msg: &[QAtom]) -> Result<(u32, Vec<QV>), String> {
         let shape: Vec<QShape> = msg
             .iter()
@@ -1102,7 +1123,7 @@ impl<'a> QSim<'a> {
             return Ok((*t, pay));
         }
         let t = self.targets.len() as u32;
-        if self.targets.len() >= MAX_QUEUE_TARGETS {
+        if self.targets_full() {
             return Err(match self.delays.get(delay as usize) {
                 Some(d) => self.box_err(d.origin, QUEUE_TARGETS_REFUSAL),
                 None => format!("control: {}", QUEUE_TARGETS_REFUSAL),
