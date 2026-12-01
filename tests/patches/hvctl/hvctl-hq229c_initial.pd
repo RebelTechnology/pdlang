@@ -1,0 +1,16 @@
+#N canvas 0 0 600 400 10;
+#N canvas 0 22 450 278 (subpatch) 0;
+#X array tq 4 float 3;
+#A 0 1.5 2.5 3.5 4.5;
+#X coords 0 1 4 -1 200 140 1;
+#X restore 400 20 graph;
+#X obj 20 20 r wv @hv_param -100 100 0;
+#X obj 160 20 r wi @hv_param -100 100 0;
+#X obj 300 20 r rd @hv_param -100 100 0;
+#X obj 20 80 tabwrite tq;
+#X obj 300 80 tabread tq;
+#X obj 300 140 print R;
+#X connect 1 0 4 0;
+#X connect 2 0 4 1;
+#X connect 3 0 5 0;
+#X connect 5 0 6 0;

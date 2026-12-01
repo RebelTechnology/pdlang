@@ -4,12 +4,15 @@
 # hvcc's tests/pd/speed patches test-00-fire, test-01-fire, test-03-fire and test-10..15-obj-* (verbatim), GOP and
 # `$N` abstractions, delay lines in signal sub-patches, and host events into the signal graph through the queue
 # (`tgl`, `phasor~`, `snapshot~`, `lop~` / `hip~` cutoffs, `osc~` phase, `vcf~` q, `s~` / `r~` and `line` into
-# `delread~` in sub-patches). The probes of the host-parameter interface itself are cases/hvparam.mk's; a probe here
-# that takes host events (its `.events` file) receives them through `@hv_param` / `@hv_event` receives, and a row of
-# such a patch also checks its descriptor (`param-info`). Every
+# `delread~` in sub-patches), host parameters with a declared range into `pipe` / `metro` / `delay` times, `sr~` and
+# `bang~`, symbol atoms, poly.pd's counting loops, hvcc's control `tabwrite` / `tabread` tables (also `$0` tables of
+# abstractions and tables across canvases) and hvcc's `poly` box. The probes of the host-parameter interface itself
+# are cases/hvparam.mk's; a probe here that takes host events (its `.events` file) receives them through
+# `@hv_param` / `@hv_event` receives, and a row of such a patch also checks its descriptor (`param-info`). Every
 # row's trace is line-exact and its audio exact, and each also runs on wasm32 and thumbv7em (the derived rows). The
-# speed patches render as long as hvcc's own speed runs did in the paramvec leg (their .frames markers: 312064 frames
-# for test-00 / test-01, 96000 for the others). Their `random` and `noise~` boxes take the seeds pdlang's hvcc mode
+# speed patches render as long as hvcc's own speed runs (their .frames markers: 312064 frames for test-00 /
+# test-01, 96000 for the others), and p77b, p78a, p78b and j78a as long as their event lists ran (57600, 62400,
+# 52800 and 62400 frames). The speed patches' `random` and `noise~` boxes take the seeds pdlang's hvcc mode
 # gives them without seed options, which oracle/hvcc_gen.py writes into hvcc's C (hvcc draws fresh ones per build).
 #
 # The probes: p63a-d, j54 and the corpus rows herr35_*, herr39_e03, herr40_e01, ctl41_e07 (the run-time queue into
@@ -22,9 +25,18 @@
 # series, `vd~` with an extra argument); p70a-f, j70a, j70b (`snapshot~` outlet order in nested sub-patches, `vcf~` q
 # from a `delay` / a loadbang message / a trigger, `phasor~` fed a signal frequency from the queue); p71f-h, j71c (`s~`
 # / `r~` read before and after the write in a signal sub-patch, two instances of one `$0` abstraction); p72a-c (`line`
-# into `delread~`, also in a sub-patch); p73e (a root-graph queue counter into an abstraction's `sig~`). Each had a
+# into `delread~`, also in a sub-patch); p73e (a root-graph queue counter into an abstraction's `sig~`); p76a-c,
+# j76b, p77a, p77b, p78a, p78b, j78a (a declared-range host parameter into a `pipe` delay or a `metro` period, a
+# restarted `delay`, a `timer`, bursts through `sel`, `spigot` and `mod`); psr_print, psr_msgs, psr_audio (`sr~`);
+# pbang_print, pbang_mix, pbang_audio (`bang~`); psa_load, psa_arith (symbol atoms); pc223a-d, pc223g, pc223h
+# (poly.pd's counting loop, at load and host-fed); hq229a-j (control `tabwrite` / `tabread` of one table: indices out
+# of range, fractions and negatives, a `set` of the writer's own table); hq230a-e, hq230g_a-f (`$0` tables of
+# abstraction instances, a table read or written from another canvas); ppoly270_* (`poly`; the paramvec probe
+# ppoly270_testpoly_x, a verbatim copy of hvcc's tests/pd/control/test-poly.pd, is the row
+# `ctlvec-test-poly-hvcc`, whose golden is the same file). Each had a
 # hand-written trace over the blocks its event list processed (32 to 312064 frames, in host calls of 16 to 512), which
-# its golden's trace equals line for line over those frames but where its `random` draws depend on the seed (p63a); a
+# its golden's trace equals line for line over those frames but where its `random` draws depend on the seed (p63a)
+# or a `bang~` print is stamped with the start of each host call, 64 frames here (pbang_print, pbang_mix); a
 # host send inside a call at frame C with delay d is the `.events` line at the tick F before C with delay (C - F) / 48
 # + d ms, rounded up at four decimals (the same sample on both sides). The audio spot goldens those probes carried are
 # not carried: each golden's audio is hvcc's own render of the suite's input, which `exact` compares on every sample.
@@ -425,5 +437,285 @@ hvctl-p72c_sub_line_into_delread-hvcc: golden/hvcc/hvctl-p72c_sub_line_into_delr
 
 # A root-graph run-time queue counter into an abstraction's sig~: p73e.
 hvctl-p73e_root_graph_queue_sig_abs-hvcc: golden/hvcc/hvctl-p73e_root_graph_queue_sig_abs.out
+	exact $@ $^
+	trace $@ $^
+
+# Host parameters with a declared range into pipe / metro / delay times, restarted delays, timers and bursts through
+# sel / spigot / mod: p76a-c, j76b, p77a, p77b, p78a, p78b, j78a.
+hvctl-p76a_param_pipe_delay-hvcc: golden/hvcc/hvctl-p76a_param_pipe_delay.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-p76b_param_metro_period-hvcc: golden/hvcc/hvctl-p76b_param_metro_period.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-p76c_two_params_pipe_metro-hvcc: golden/hvcc/hvctl-p76c_two_params_pipe_metro.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-j76b_negrange_small_delay-hvcc: golden/hvcc/hvctl-j76b_negrange_small_delay.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-p77a_restart_del_pipe-hvcc: golden/hvcc/hvctl-p77a_restart_del_pipe.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-p77b_timer_del_pipe-hvcc: golden/hvcc/hvctl-p77b_timer_del_pipe.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-p78a_burst_sel_pipe-hvcc: golden/hvcc/hvctl-p78a_burst_sel_pipe.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-p78b_burst_spigot_pipe-hvcc: golden/hvcc/hvctl-p78b_burst_spigot_pipe.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-j78a_burst_mod3_pipe-hvcc: golden/hvcc/hvctl-j78a_burst_mod3_pipe.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+# sr~ into prints, messages and the signal graph: psr_print, psr_msgs, psr_audio.
+hvctl-psr_print-hvcc: golden/hvcc/hvctl-psr_print.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-psr_msgs-hvcc: golden/hvcc/hvctl-psr_msgs.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-psr_audio-hvcc: golden/hvcc/hvctl-psr_audio.out
+	exact $@ $^
+	trace $@ $^
+
+# A bang into prints, mixed with floats, and into the signal graph: pbang_print, pbang_mix, pbang_audio.
+hvctl-pbang_print-hvcc: golden/hvcc/hvctl-pbang_print.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-pbang_mix-hvcc: golden/hvcc/hvctl-pbang_mix.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-pbang_audio-hvcc: golden/hvcc/hvctl-pbang_audio.out
+	exact $@ $^
+	trace $@ $^
+
+# Symbol atoms at load and in arithmetic: psa_load, psa_arith.
+hvctl-psa_load-hvcc: golden/hvcc/hvctl-psa_load.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-psa_arith-hvcc: golden/hvcc/hvctl-psa_arith.out
+	exact $@ $^
+	trace $@ $^
+
+# poly.pd's counting loops (an `until` bounded by a count), static and host-fed: pc223a-d, pc223g, pc223h.
+hvctl-pc223a_n0_print-hvcc: golden/hvcc/hvctl-pc223a_n0_print.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-pc223b_n1_print-hvcc: golden/hvcc/hvctl-pc223b_n1_print.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-pc223c_n8_print-hvcc: golden/hvcc/hvctl-pc223c_n8_print.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-pc223d_twice_print-hvcc: golden/hvcc/hvctl-pc223d_twice_print.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-pc223g_n8_both-hvcc: golden/hvcc/hvctl-pc223g_n8_both.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-pc223h_host_print-hvcc: golden/hvcc/hvctl-pc223h_host_print.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+# hvcc's control tabwrite / tabread on one table, host-fed: hq229a-j.
+hvctl-hq229a_write_read-hvcc: golden/hvcc/hvctl-hq229a_write_read.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-hq229b_two_indices-hvcc: golden/hvcc/hvctl-hq229b_two_indices.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-hq229c_initial-hvcc: golden/hvcc/hvctl-hq229c_initial.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-hq229d_overwrite-hvcc: golden/hvcc/hvctl-hq229d_overwrite.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-hq229e_last_index-hvcc: golden/hvcc/hvctl-hq229e_last_index.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-hq229f_metro_counter-hvcc: golden/hvcc/hvctl-hq229f_metro_counter.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-hq229g_out_of_range_then_in-hvcc: golden/hvcc/hvctl-hq229g_out_of_range_then_in.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-hq229h_size1-hvcc: golden/hvcc/hvctl-hq229h_size1.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-hq229i_fraction_negative-hvcc: golden/hvcc/hvctl-hq229i_fraction_negative.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-hq229j_set_own_table-hvcc: golden/hvcc/hvctl-hq229j_set_own_table.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+# hvcc's control tables in `$0` abstractions and read or written across canvases (sub-patches, abstractions, two
+# instances): hq230a-e, hq230g_a-f.
+hvctl-hq230a_write_read-hvcc: golden/hvcc/hvctl-hq230a_write_read.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-hq230b_unwritten-hvcc: golden/hvcc/hvctl-hq230b_unwritten.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-hq230c_host_fed-hvcc: golden/hvcc/hvctl-hq230c_host_fed.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-hq230d_metro_counter-hvcc: golden/hvcc/hvctl-hq230d_metro_counter.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-hq230e_two_instances-hvcc: golden/hvcc/hvctl-hq230e_two_instances.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-hq230g_a_top_table_sub_access-hvcc: golden/hvcc/hvctl-hq230g_a_top_table_sub_access.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-hq230g_b_abs_table_sub_access-hvcc: golden/hvcc/hvctl-hq230g_b_abs_table_sub_access.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-hq230g_c_two_subs-hvcc: golden/hvcc/hvctl-hq230g_c_two_subs.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-hq230g_d_abs_writer-hvcc: golden/hvcc/hvctl-hq230g_d_abs_writer.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-hq230g_e_top_write_sub_read-hvcc: golden/hvcc/hvctl-hq230g_e_top_write_sub_read.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-hq230g_f_two_instances_sub-hvcc: golden/hvcc/hvctl-hq230g_f_two_instances_sub.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+# hvcc's `poly` box: voice allocation with and without stealing, a repeated pitch, a note-off not held, velocity 0,
+# `stop` and `clear`, one and 64 voices, no and one argument, host-fed notes, two boxes, and an abstraction instanced
+# twice: ppoly270_* (hvcc's own test-poly patch is cases/ctlvec.mk's `ctlvec-test-poly-hvcc`).
+hvctl-ppoly270_nosteal4_x-hvcc: golden/hvcc/hvctl-ppoly270_nosteal4_x.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-ppoly270_steal2_x-hvcc: golden/hvcc/hvctl-ppoly270_steal2_x.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-ppoly270_samepitch_x-hvcc: golden/hvcc/hvctl-ppoly270_samepitch_x.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-ppoly270_offnotheld_x-hvcc: golden/hvcc/hvctl-ppoly270_offnotheld_x.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-ppoly270_vel0_x-hvcc: golden/hvcc/hvctl-ppoly270_vel0_x.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-ppoly270_stop_x-hvcc: golden/hvcc/hvctl-ppoly270_stop_x.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-ppoly270_clear_x-hvcc: golden/hvcc/hvctl-ppoly270_clear_x.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-ppoly270_stopclear_steal_x-hvcc: golden/hvcc/hvctl-ppoly270_stopclear_steal_x.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-ppoly270_one_x-hvcc: golden/hvcc/hvctl-ppoly270_one_x.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-ppoly270_v64_x-hvcc: golden/hvcc/hvctl-ppoly270_v64_x.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-ppoly270_noarg_x-hvcc: golden/hvcc/hvctl-ppoly270_noarg_x.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-ppoly270_onearg_x-hvcc: golden/hvcc/hvctl-ppoly270_onearg_x.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-ppoly270_hostfed_x-hvcc: golden/hvcc/hvctl-ppoly270_hostfed_x.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-ppoly270_two_x-hvcc: golden/hvcc/hvctl-ppoly270_two_x.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-ppoly270_abstwice_x-hvcc: golden/hvcc/hvctl-ppoly270_abstwice_x.out
 	exact $@ $^
 	trace $@ $^

@@ -98,7 +98,6 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 | `cyclone-ext` | The cyclone externals library, the repo `pdlang-cyclone` mounted from `PDLANG_CYCLONE_SRC` (not part of `quick` or `full`, which never read it): fails when the mount is missing (naming `PDLANG_CYCLONE_SRC`) or its files make another git tree than `ci/cyclone.pin` (naming both); then the repo's `make check`, its classes against the arm shim's pools (`harness/ext_pool_check.sh --classes` with the repo's manifest and descriptors and `--known <repo>/tests/arm-pools-known.txt`: another pool outgrown, or a known one grown past its recorded use, fails naming the pool; a tampered copy of the descriptors and of `externals/build.sh` must fail naming the object and the signals pool), its `tests/signal` probes through extsig's check and its `tests/pd` rows through `pd_leg_run` (vs libpd running the real external, its `tests/baselines`) in both pd modes with `--ext-path=<repo>/descriptors` and the repo's C, and its `tests/lib` patches linked with the repo's library and the shim alone, native == wasm32 bit for bit, one linked for thumbv7em (below). Run it as `PDLANG_CYCLONE_SRC="$(realpath ../pdlang-cyclone)" bash ci/gate.sh cyclone-ext`. | yes | not timed here |
 | `inexact [--spec SPEC] [--rows FILE] [leg.py args]` | Report-only: the tolerance leg of the inexact build flags (`harness/inexact/leg.py`, `docs/DESIGN-inexact.md` section 4) on any spec, e.g. `libpd+fprecision=single`: the OWL map from `PDLANG_OWLPROG_SRC`, then each probe, OWL library row with a maths call (a `pdlang_*` import under `fmath=host`; under `fprecision=single` also a row whose object the flag changes) and FascinationMachine row rendered under SPEC (default `pdlang+fmath=host`) and its mode's default build, judged by `tolerance.py` against the kernel or patch-level limits; fails on a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT. `--owl-tables fallback` / `--err-scale K` run the negative control (not the device's map: every row whose import reaches its output must FAIL), `--libm powf,...` sends imports to libm. | no | ~30 s per spec warm |
 | `inexact-gate` | The inexact leg of `full`: `leg.py --gate` on `pdlang+fmath=host`, `libpd+fmath=host`, `hvcc+fmath=host`, `pdlang+fprecision=single`, `libpd+fprecision=single`, `pdlang+fprecision=single+fmath=host` and `libpd+fprecision=single+fmath=host`; also fails on a library / FM row without a patch-level limit that is not one of leg.py's `REPORT_ONLY`. Without `PDLANG_OWLPROG_SRC` there is no OWL map, so it skips the `fmath=host` specs (naming them) but still runs the two `fprecision=single` specs that need no map. | yes | ~100 s warm |
-| `paramvec [param_vectors.py args]` | Host parameters and descriptors vs hvcc. | yes | |
 | `fm-gate`, `plib-gate [plib_report.py args]`, `forms-gate` | The FascinationMachine / OWL library / form-inventory parity legs vs hvcc. | yes | ~2 min (`forms-gate`) |
 | `vanilla-inv` | The vanilla Pd 0.56-5 inventory leg. | yes | 6-7 s |
 | `hvcc-scope` | The hvcc `supported.md` scope leg. | yes | ~20 s |
@@ -146,7 +145,7 @@ In order, each leg failing the tier:
 9. For each mode of `PDREF_GATE_MODES` (`libpd pdlang`): `pdcheck --compat <mode>`, the pdref gate,
    the plibpd gate and the fmpd gate (see [Compatibility modes](#compatibility-modes)).
 10. `tests`,
-    `extsig`, `extlib`, `paramvec`, `fm-gate`,
+    `extsig`, `extlib`, `fm-gate`,
     `plib-gate`, `forms-gate`, `vanilla-inv`, `hvcc-scope` (below).
 
 ### Legs vs hvcc
@@ -167,19 +166,19 @@ In order, each leg failing the tier:
   `tests/cases/sigexpr.mk`, vs mainline hvcc's own C (the hvcc goldens, HV_SIMD_NONE built with gcc), each also as a
   wasm32 render and a thumbv7em link; `n136_pd_outlet_order-hvcc` (`trace-differs` vs libpd's golden) holds that hvcc
   mode does not give Pd's control outlet order, and `p137_outlets-hvcc` that `expr~` does not give control `expr`'s
-  reversed one.
-- **paramvec**: `@hv_param` / `@hv_event` / `@raw` / `@owl` receives and sends vs hvcc driven by the
-  same host sends, the parameter descriptor vs hvcc's metadata (`descN` / `descW` / `descD`), and
-  `--probe-audio` rows (`aN` / `aW` = SNR cluster vs hvcc native / emcc). The first host-parameter, audio-input
-  (`adc~`) and signal sub-patch probes and the OWL patches HeavyTest.pd, witch-template.pd and template.pd are rows
-  of `tests` instead: the `-hvcc` rows of `tests/cases/hvparam.mk`, vs mainline hvcc's own C (trace, audio and the
-  descriptor, `param-info`), each also as a wasm32 render and a thumbv7em link. hvcc's speed patches
-  (`test-00/01/03-fire`, `test-10..15-obj-*`) and the run-time control probes of the queue into prints and signals,
-  `env~` / `moses`, GOP and `$N` abstractions and delay lines in signal sub-patches are the `-hvcc` rows of
-  `tests/cases/hvctl.mk` (trace and audio vs hvcc's own C, the same derived rows), as are the host-fed run-time
-  control probes of the signal graph (`tgl` / `phasor~` / `snapshot~` on the queue, `lop~` / `hip~` cutoffs and
-  `osc~` phase, `vcf~` / `vd~`, `snapshot~` outlet order in sub-patches, `s~` / `r~` in a signal sub-patch, `line`
-  into `delread~`, a root-graph queue `sig~` in an abstraction; their descriptors too, `param-info`).
+  reversed one. Host parameters (`@hv_param` / `@hv_event` receives driven by host events, the sends a host hook
+  takes) are rows of `tests` too, vs mainline hvcc's own C driven by the same events (trace, audio and the
+  parameter descriptor, `param-info`), each also as a wasm32 render and a thumbv7em link: the first host-parameter,
+  audio-input (`adc~`) and signal sub-patch probes and the OWL patches HeavyTest.pd, witch-template.pd and
+  template.pd are the `-hvcc` rows of `tests/cases/hvparam.mk`; hvcc's speed patches (`test-00/01/03-fire`,
+  `test-10..15-obj-*`), the run-time control probes of the queue into prints and signals, `env~` / `moses`, GOP and
+  `$N` abstractions, delay lines in signal sub-patches, the host-fed run-time control of the signal graph (`tgl` /
+  `phasor~` / `snapshot~` on the queue, `lop~` / `hip~` cutoffs and `osc~` phase, `vcf~` / `vd~`, `snapshot~`
+  outlet order in sub-patches, `s~` / `r~` in a signal sub-patch, `line` into `delread~`, a root-graph queue `sig~`
+  in an abstraction), host parameters with a declared range into `pipe` / `metro` / `delay` times, `sr~` and
+  `bang~` prints, symbol atoms, poly.pd's counting loops, hvcc's control tables (also in `$0` abstractions and
+  across canvases) and hvcc's `poly` box are the `-hvcc` rows of `tests/cases/hvctl.mk`.
+  `harness/param_vectors.py` remains the tool for a new hvcc-mode trace probe (`AGENTS.md` section 5).
 - **fm-gate**: FascinationMachine I-V, each with its committed parameter events, must stay
   `PARITY MATCH` (native + wasm vs hvcc native + emcc, trace + descriptor, ARM link).
 - **plib-gate**: every patch of `harness/plib/gate-patches.txt` keeps its `MATCH` / `MATCH-SILENT`
@@ -338,7 +337,7 @@ In order, each leg failing the tier:
 
 pdlang's default is `-fcompat=pdlang`. Every leg that compares pdlang with hvcc (the emit / link
 candidates, parity, sweep, sweep-err, tests (its hvcc goldens),
-paramvec, fm, plib, forms, hvcc-scope) passes `-fcompat=hvcc` explicitly. The legs against libpd pass
+fm, plib, forms, hvcc-scope) passes `-fcompat=hvcc` explicitly. The legs against libpd pass
 `-fcompat=<mode>` for each mode they cover: pdcheck and the pdref / plibpd / fmpd gates for each mode
 of `PDREF_GATE_MODES` (one list in `ci/run.sh`; adding a mode is one word there), the other libpd
 legs for `libpd` and `pdlang`. The `example` leg compiles with the default, as a user would.
