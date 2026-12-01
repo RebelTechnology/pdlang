@@ -55,8 +55,9 @@ method, which the queue already models per class for the in-patch messages (`con
 `obj_list`'s distribution, `src/m_obj.c:296`, for a binop, `pd_defaultlist`, `src/m_class.c:374`, for a box with no list
 method).
 
-**One dispatch path per receiver.** Today `bq_host_targets` (`control/build_queue.rs`) compiles one target per receiver
-and float count 1..4 (and a bang for an `@hv_event`), each with its whole body. ABI 2 compiles ONE target per receiver.
+**One dispatch path per receiver.** Before H1, `bq_host_targets` (`control/build_queue.rs`) compiled one target per
+receiver and float count 1..4 (and a bang for an `@hv_event`), each with its whole body. ABI 2 compiles ONE target per
+receiver (H1 built it with one arm per count, section 9).
 Its body reads the message header from the node (below) and branches, at the first hop, to the methods the receiver's
 boxes have: bang, float, list (the class's list method with a run-time length: it reads atoms 1..n-1 into the box's
 own inlets only, then the float method), symbol, and each selector the patch knows that a first-hop class takes
@@ -95,10 +96,14 @@ words are:
 
 | word | contents |
 |---|---|
-| 0 | the header: `n` in bits 0-7; atom `i`'s kind in bits `8 + 2i`, `9 + 2i` (0 bang, 1 float, 2 symbol) |
-| 1 .. N | atom `i` in word `1 + i`: a float's bits, or a symbol's id as the f32 VALUE `k` (DESIGN-symbols.md section 1) |
+| 0 .. N-1 | atom `i` in word `i`: a float's bits, or a symbol's id as the f32 VALUE `k` (DESIGN-symbols.md section 1) |
+| N | the header: `n` in bits 0-7; atom `i`'s kind in bits `8 + 2i`, `9 + 2i` (0 bang, 1 float, 2 symbol) |
 
 with `N` = `--max-host-atoms=N` (default 4, today's float count; 1..12, so the header's 24 kind bits hold every atom).
+The header follows the atoms (H1, built): a host target's `npay` words are the ones the range analyses give the
+receiver's declared `@hv_param` range (`control/rule_t.rs` `host_pay`), so with the header last those are the atoms only
+and the header is unknown there; in word 0 it would take the atom range, and a header test such as "the bits are a
+1-float header" would be decided false for a range that excludes that tiny denormal, pruning the arm from the bounds.
 The payload width of every node is the plan's widest target (`QueuePlan::max_pay`, `queue_init.rs` `QLayout::of`), so
 a host plan's nodes grow from `P >= 4` to `P >= 1 + N` words. Measured on the prototype (one count word, N = 4): the
 ctx grows by one word per node, a median 1048 B (hvcc mode) and 1040 B (pdlang mode) on the 54 patches, 5296 B on the
@@ -219,6 +224,16 @@ methods with a run-time length (section 2), host-reachable cold inlets as cells.
 `pdsample_cycle124_tests.rs`, ...), whose expectations must not move. Gates: `quick`, `full`'s plib / plibpd /
 fmpd / pdref legs unchanged; irdiff in every mode differs only in rows with host receivers (named); the M4 / M7
 `.text` table of OWL-PROFILING section 26 re-measured (the step's own AFTER numbers).
+
+*H1 is built* (OWL-PROFILING section 26, "The built step"): one target per host receiver in every mode, the header
+after the atoms (section 3), `pdlang_q_send` selecting the target by the hash and answering 0 for a count it has no arm
+for. The body is an `If` chain on the header's bits with one arm per count (1, 2, 3, 4 floats, then the bang of an
+`@hv_event` receiver); each list arm is the list sent into the receives, the queue's per-class list method at that
+count (what the per-count targets compiled), so no message's behaviour moves and no cold inlet becomes a cell. Not
+built, and the rest of the size the prototype measured: the run-time-length list method that would share a list's
+first hop with the float arm. A host receiver is still charged one target slot per count against
+`MAX_QUEUE_TARGETS` (`QSim::targets_full`), so a plan is refused, or leaves its sent receives out, exactly where it was
+before. Summed `.text` -0.6% to -1.4% on the 54 patches; ctx +1 KB median.
 
 **H2 (after H1).** The ABI 2 entry points: `pdlang_send` (index, atoms; floats and bang), `pdlang_host_send` with the
 index, `PDLANG_CTX_ABI 2`, the type-4 MIDI input and type-5 entries, the O(1) index table, the kind mask, the static
