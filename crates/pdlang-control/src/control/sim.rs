@@ -881,13 +881,12 @@ impl<'a> Sim<'a> {
         let pd_atoms = if pd_list { pd_list_floats(msg) } else { None };
         match inlet {
             // x_list.c `list_split_list`: `n = (int) x_f`, at least 0; a list of at least `n` atoms leaves its tail
-            // by outlet 1, then its head by outlet 0; a shorter one leaves whole by outlet 2.
+            // by outlet 1, then its head by outlet 0; a shorter one leaves whole by outlet 2. The point is read as hvcc's
+            // split reads it: no point yet is 0, and a point whose `(int)` C leaves undefined (NaN, outside the int
+            // range) or a symbol (Pd's float inlet rejects it with an error post) keeps its refusal.
             0 if ty == "split" && pd_atoms.is_some() => {
                 let a = pd_atoms.unwrap_or_default();
-                let k = match st.first() {
-                    Some(MAtom::F(v)) => (*v as i64).max(0) as usize,
-                    _ => 0,
-                };
+                let k = list_int_at(&st, 0, "the split point").map_err(e)?.max(0) as usize;
                 if a.len() >= k {
                     self.lemit(node, 1, &pd_list_out(&a[k..]), cur, ops, depth)?;
                     self.lemit(node, 0, &pd_list_out(&a[..k]), cur, ops, depth)
