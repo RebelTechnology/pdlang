@@ -92,7 +92,7 @@ fn the_loader_refuses_the_hv_obj_box_at_the_box() {
             "__rpole~f",
         ),
         (
-            include_str!("../../../../harness/testdata/binsc-cycle99/probes/f99b_c03.pd"),
+            include_str!("../../../../tests/patches/hvrefused/f99b_c03.pd"),
             "t.pd:5:19",
             "__neg~f",
         ),

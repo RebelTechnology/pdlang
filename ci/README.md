@@ -87,8 +87,7 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 | `full` | `quick`, then the legs listed in [The `full` tier](#the-full-tier). | yes | ~11 min |
 | `sweep [sweep.py args]` | `harness/sweep.py --corpus harness/corpus.txt` at full strength (see [Sweep](#sweep)); `full` runs the `--quick` form. Extra args are added (`--jobs 4` unless you pass `--jobs`). Writes `table.txt`, `rows.json`, `judge_rows.txt` under `$SCRATCH_DIR/pdlang_sweep/`. | yes | minutes |
 | `sweep-neg [sweep.py args]` | `sweep.py --quick` on the negative corpus `harness/corpus-negative.txt` in [expectation mode](#expected-failures-expectfail): exactly the `expect=fail` rows must fail the SNR bar and every identity control must pass. Never add these rows to `corpus.txt`. | yes | minutes |
-| `sweep-err [sweep.py args]` | The [expected-error](#expected-hard-errors-expecterror) corpus `harness/corpus-errors.txt`: every refused shape must still be refused. Leg of `full`. | yes | seconds |
-| `pdcheck [pdcheck.py args]` | `harness/pdcheck.py`: every patch of the three corpora compiled with `-fcompat=libpd` (or `--compat MODE`; `both` adds hvcc mode) through the driver (`-c`), `render-emit-mul` and `render-emit-ctx`; fails on a crash (panic, signal, timeout, non-zero exit with no diagnostic) or a missing patch; a clean refusal passes. `--bin X` checks another binary. Leg of `full` per mode. | yes | ~5 s per mode |
+| `pdcheck [pdcheck.py args]` | `harness/pdcheck.py`: every patch of the two corpora (`corpus.txt`, `corpus-negative.txt`) and of hvcc mode's expected refusals (the `refused` rows of `tests/cases/hvrefused.mk`) compiled with `-fcompat=libpd` (or `--compat MODE`; `both` adds hvcc mode) through the driver (`-c`), `render-emit-mul` and `render-emit-ctx`; fails on a crash (panic, signal, timeout, non-zero exit with no diagnostic) or a missing patch; a clean refusal passes. `--bin X` checks another binary. Leg of `full` per mode. | yes | ~5 s per mode |
 | `pdref-gate [--baseline FILE]` | The gated pdref leg, per mode of `PDREF_GATE_MODES` (see [Compatibility modes](#compatibility-modes)). `--baseline` is for testing the gate only. | yes | 10-16 s per mode; ~3 min with a cold cargo build |
 | `plibpd-gate [--baseline FILE]` | The driven OWL library leg, per mode. | yes | ~7 s per mode |
 | `fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']` | The FascinationMachine vs libpd leg, per mode. The options are for testing the gate only. | yes | ~8 s per mode |
@@ -139,13 +138,13 @@ In order, each leg failing the tier:
    gates, the native-hvcc number is printed beside it).
 7. The quick corpus sweep: `harness/sweep.py --corpus harness/corpus.txt --quick --jobs J`
    (J = 8 when `nproc` ≥ 16, else 4); fails on any failing row.
-8. `sweep-err`.
-9. For each mode of `PDREF_GATE_MODES` (`libpd pdlang`): `pdcheck --compat <mode>`, the pdref gate,
+8. For each mode of `PDREF_GATE_MODES` (`libpd pdlang`): `pdcheck --compat <mode>`, the pdref gate,
    the plibpd gate and the fmpd gate (see [Compatibility modes](#compatibility-modes)).
-10. `tests` (among its rows the `-fmath=host` builds with the libm map, byte for byte the default build's render
-    and with no transcendental libm call left: the `-fmathhost` rows of `tests/cases/hostmath.mk`),
-    `extlib`, `fm-gate`,
-    `plib-gate`, `forms-gate`, `vanilla-inv`, `hvcc-scope` (below).
+9. `tests` (among its rows the `-fmath=host` builds with the libm map, byte for byte the default build's render
+   and with no transcendental libm call left: the `-fmathhost` rows of `tests/cases/hostmath.mk`, and hvcc
+   mode's expected refusals: the `refused` rows of `tests/cases/hvrefused.mk`),
+   `extlib`, `fm-gate`,
+   `plib-gate`, `forms-gate`, `vanilla-inv`, `hvcc-scope` (below).
 
 ### Legs vs hvcc
 
@@ -337,7 +336,7 @@ In order, each leg failing the tier:
 ## Compatibility modes
 
 pdlang's default is `-fcompat=pdlang`. Every leg that compares pdlang with hvcc (the emit / link
-candidates, parity, sweep, sweep-err, tests (its hvcc goldens),
+candidates, parity, sweep, tests (its hvcc goldens and `refused` rows),
 fm, plib, forms, hvcc-scope) passes `-fcompat=hvcc` explicitly. The legs against libpd pass
 `-fcompat=<mode>` for each mode they cover: pdcheck and the pdref / plibpd / fmpd gates for each mode
 of `PDREF_GATE_MODES` (one list in `ci/run.sh`; adding a mode is one word there), the other libpd
@@ -372,9 +371,10 @@ A line ending in `expect=error` or `expect=error:/REGEX/` (REGEX runs to the las
 spaces, not `#`) has no oracle, no render and no `@geom` (a `@geom` or `=>` on it is a failing row).
 It passes iff every `render-emit-{mul,ctx}{,-wasm,-arm}` exits rc 15 with a non-empty stderr
 diagnostic matching REGEX (`re.search`); rc 0, another rc or a non-matching diagnostic fails it.
-With `--compare-bin` both binaries must refuse with rc 15 and the same diagnostic. When a change
-lifts a refusal on purpose, move its row out of `harness/corpus-errors.txt` (into `corpus.txt` if
-it is now supported).
+With `--compare-bin` both binaries must refuse with rc 15 and the same diagnostic. hvcc mode's
+expected refusals are not sweep rows but the compliance suite's `refused` rows
+(`tests/cases/hvrefused.mk`, `tests/README.md`): when a change lifts one on purpose, its row and
+`tests/deviations.tsv` line go (into a row that checks the output if it is now supported).
 
 ### Mono hvcc renders
 

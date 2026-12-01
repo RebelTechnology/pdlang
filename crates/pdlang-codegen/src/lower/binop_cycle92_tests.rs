@@ -4,8 +4,9 @@
 //! removed by hv2ir with its connections (BN05 BN08), so it is a `+0` source for a `dac~` or a right inlet and refused
 //! anywhere else; and the cyclone bitwise objects refuse a connection into / out of a let they do not have (BN17-BN22).
 //! Probes: batch 1 `harness/forms/probes/f70_{add,mul}*`, batch 19 `f88_{ba,bo,bx,bn}{29,23}` and own
-//! `harness/testdata/binop-cycle92/probes/f92_*`; each expected signal was also measured on hvcc native and emcc
-//! (`own/hvcc_check.txt`, `logs/`).
+//! `harness/testdata/binop-cycle92/probes/f92_*` (the refused ones, and the `f88_` ones, are the compliance suite's
+//! `tests/patches/hvrefused/`); each expected signal was also measured on hvcc native and emcc (`own/hvcc_check.txt`,
+//! `logs/`).
 
 use super::*;
 use pdlang_front::pdparse::CompatMode;
@@ -166,9 +167,9 @@ fn deleted_mul_is_plus_zero() {
 #[test]
 fn deleted_mul_into_a_left_inlet_is_refused() {
     for rel in [
-        "harness/testdata/binop-cycle92/probes/f92_bz01.pd",
-        "harness/testdata/binop-cycle92/probes/f92_bz02.pd",
-        "harness/testdata/binop-cycle92/probes/f92_bz03.pd",
+        "tests/patches/hvrefused/f92_bz01.pd",
+        "tests/patches/hvrefused/f92_bz02.pd",
+        "tests/patches/hvrefused/f92_bz03.pd",
     ] {
         let e = refusal_in(rel, CompatMode::Hvcc);
         assert!(
@@ -189,17 +190,15 @@ fn pd_modes_mul_into_a_left_inlet_is_x_times_0() {
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         for (rel, f) in [
             (
-                "harness/testdata/binop-cycle92/probes/f92_bz01.pd",
+                "tests/patches/hvrefused/f92_bz01.pd",
                 (|x: f32| x * 0.0 + 3.0) as fn(f32) -> f32,
             ),
-            (
-                "harness/testdata/binop-cycle92/probes/f92_bz02.pd",
-                |x: f32| x * 0.0 + 3.0,
-            ),
-            (
-                "harness/testdata/binop-cycle92/probes/f92_bz03.pd",
-                |x: f32| (x * 0.0) * 2.0,
-            ),
+            ("tests/patches/hvrefused/f92_bz02.pd", |x: f32| {
+                x * 0.0 + 3.0
+            }),
+            ("tests/patches/hvrefused/f92_bz03.pd", |x: f32| {
+                (x * 0.0) * 2.0
+            }),
         ] {
             let mut p = load(rel);
             p.compat = mode;
@@ -251,8 +250,8 @@ fn pd_modes_mul_of_inf_is_nan_and_a_fanin_adds_it() {
 #[test]
 fn argument_and_signal_right_is_refused() {
     for rel in [
-        "harness/testdata/binop-cycle92/probes/f92_bs04.pd",
-        "harness/testdata/binop-cycle92/probes/f92_bs05.pd",
+        "tests/patches/hvrefused/f92_bs04.pd",
+        "tests/patches/hvrefused/f92_bs05.pd",
     ] {
         let e = refusal(rel);
         assert!(
@@ -270,43 +269,43 @@ fn argument_and_signal_right_is_refused() {
 fn bitwise_out_of_range_lets_are_refused() {
     for (rel, want) in [
         (
-            "harness/forms/probes/f88_ba29.pd",
+            "tests/patches/hvrefused/f88_ba29.pd",
             "`bitand~` (node 0) has no inlet 2",
         ),
         (
-            "harness/forms/probes/f88_bo29.pd",
+            "tests/patches/hvrefused/f88_bo29.pd",
             "`bitor~` (node 0) has no inlet 2",
         ),
         (
-            "harness/forms/probes/f88_bx29.pd",
+            "tests/patches/hvrefused/f88_bx29.pd",
             "`bitxor~` (node 0) has no inlet 2",
         ),
         (
-            "harness/forms/probes/f88_bn23.pd",
+            "tests/patches/hvrefused/f88_bn23.pd",
             "`bitnot~` (node 0) has no inlet 1",
         ),
         (
-            "harness/testdata/binop-cycle92/probes/f92_bw01.pd",
+            "tests/patches/hvrefused/f92_bw01.pd",
             "`bitand~` (node 0) has no inlet 2",
         ),
         (
-            "harness/testdata/binop-cycle92/probes/f92_bw02.pd",
+            "tests/patches/hvrefused/f92_bw02.pd",
             "`bitand~` (node 0) has no outlet 1",
         ),
         (
-            "harness/testdata/binop-cycle92/probes/f92_bw03.pd",
+            "tests/patches/hvrefused/f92_bw03.pd",
             "`bitor~` (node 0) has no inlet 2",
         ),
         (
-            "harness/testdata/binop-cycle92/probes/f92_bw04.pd",
+            "tests/patches/hvrefused/f92_bw04.pd",
             "`cyclone/bitxor~` (node 0) has no inlet 2",
         ),
         (
-            "harness/testdata/binop-cycle92/probes/f92_bw05.pd",
+            "tests/patches/hvrefused/f92_bw05.pd",
             "`bitnot~` (node 0) has no inlet 1",
         ),
         (
-            "harness/testdata/binop-cycle92/probes/f92_bw06.pd",
+            "tests/patches/hvrefused/f92_bw06.pd",
             "`bitnot~` (node 0) has no outlet 1",
         ),
     ] {
