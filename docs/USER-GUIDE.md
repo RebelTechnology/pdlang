@@ -457,8 +457,8 @@ calls functions of the host instead, so a device can use its own kernels: OWL's 
   constant argument. A value the compiler computes itself (the control values of the start-up schedule, e.g. a
   `[loadbang]` into `[mtof]`) is computed when compiling, never by the host.
 * **The libm map.** `examples/host-c/hostmath_libm.c` defines every import as its libm function. Linked with it, an
-  object built with `-fmath=host` renders exactly what the default build renders (`harness/hostmath_check.sh` checks it
-  in every mode).
+  object built with `-fmath=host` renders exactly what the default build renders (the compliance test suite checks it in
+  every mode: the `-fmathhost` rows of `tests/cases/hostmath.mk`, `tests/README.md`).
 * Every mode and target accepts the flag. The OWL build uses it with the OWL wrapper's map ("Compiling for the OWL"
   above; [DESIGN-owl-mode.md](DESIGN-owl-mode.md) "Maths on the device").
 
@@ -467,7 +467,7 @@ declares them (with every other import, float and double), and the libm map comp
 checked against `pdlang.h`'s prototype:
 
 ```sh gate
-pdlang -c -fcompat=hvcc -fmath=host -emit-header harness/testdata/hostmath/phm_acoustic.pd -o "$OUT/acoustic.o"
+pdlang -c -fcompat=hvcc -fmath=host -emit-header tests/patches/hostmath/phm_acoustic.pd -o "$OUT/acoustic.o"
 grep -A3 'the host must define these maths functions' "$OUT/acoustic.h"
 grep -E '^float pdlang_(exp|log)f\(' include/pdlang.h
 cc -O2 -Wall -Werror -c -o "$OUT/hostmath_libm.o" examples/host-c/hostmath_libm.c

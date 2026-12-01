@@ -23,6 +23,13 @@ file, a patch's marker from each libpd / pdlang row of that patch. A row's golde
 at that host block for a patch with host events or an `adc~` box (golden/libpd-hb<N>[-in]/<patch>.out, see the
 function). read(paths, derived=True) returns them after the derived wasm32 / thumbv7em rows.
 
+fmath_host_rows(rows, paths) -> the rows built with -fmath=host, `<row>-fmathhost`, for each libpd / pdlang / hvcc row
+of a patch with an empty marker patches/<family>/<patch>.fmath-host (fmath_host_patches): the row's build with every
+transcendental maths call made through the host's pdlang_* import, linked with the libm map
+(examples/host-c/hostmath_libm.c, each import its libm function), judged against the row's own render, `<row>.out`,
+byte for byte (`exact`, `trace`) and by `nolibm` (no transcendental libm call left; a pdlang_* import for each the
+row's build makes). read(paths, derived=True) returns them last.
+
 A check argument naming a golden (`golden/libpd/<patch>.out` or `golden/hvcc/<patch>.out`, after `$^`) is a second
 golden of its row, the one that check compares with (`trace-differs` on a negative row): goldens() lists it with the
 row's own, and the rules derived.mk holds give the row an order-only prerequisite on it (it is made before the
@@ -48,6 +55,9 @@ CHECK = re.compile(r"^\t(\S+) \$@ \$\^(.*)$")
 WASM32, THUMBV7EM = "-wasm32", "-thumbv7em"
 # The host-block rows (host_block_rows): `<row>-hb<N>`, from the markers in patches/hostblock/.
 HB, HOSTBLOCK = "-hb", "hostblock"
+# The -fmath=host rows (fmath_host_rows): `<row>-fmathhost`, from the markers patches/<family>/<patch>.fmath-host.
+FMATH, FMATH_MARKER = "-fmathhost", ".fmath-host"
+FMATH_CHECKS = ("exact", "trace", "nolibm")
 
 
 def wasm_golden_patches(paths):
@@ -83,6 +93,7 @@ def read(paths, derived=False):
         written = list(rows)
         rows.extend(derived_rows(written, wasm_golden_patches(paths)))
         rows.extend(host_block_rows(written, paths))
+        rows.extend(fmath_host_rows(written, paths))
     return rows, errors
 
 
@@ -160,6 +171,29 @@ def host_block_rows(rows, paths):
     return out
 
 
+def fmath_host_patches(paths):
+    """The patches with a patches/<family>/<patch>.fmath-host marker, in the patches/ folder beside the row files'
+    cases/."""
+    pattern = os.path.join(patches_dir(paths), "*", "*" + FMATH_MARKER)
+    return {os.path.basename(m)[: -len(FMATH_MARKER)] for m in glob.glob(pattern)} if paths else set()
+
+
+def fmath_host_rows(rows, paths):
+    """The `<row>-fmathhost` rows: each libpd / pdlang / hvcc row of a patch with a .fmath-host marker, built with
+    -fmath=host and linked with the libm map, its one prerequisite the row's own output (not a golden) and its
+    checks FMATH_CHECKS against it."""
+    marked = fmath_host_patches(paths)
+    out = []
+    for row, _, checks in rows:
+        patch, _, mode = row.rpartition("-")
+        if mode not in ("libpd", "pdlang", "hvcc") or patch not in marked:
+            continue
+        where = checks[0][2] if checks else "?"
+        name = row + FMATH
+        out.append((name, [name + ".out", row + ".out"], [(c, [], where) for c in FMATH_CHECKS]))
+    return out
+
+
 def arg_goldens(checks):
     return [a for _, args, _ in checks for a in args if a.startswith("golden/") and a.endswith(".out")]
 
@@ -194,7 +228,8 @@ if __name__ == "__main__":
     rows, _ = read(args, derived=True)
     written = read(args)[0]
     if sys.argv[1] == "--derived-mk":
-        rows = derived_rows(written, wasm_golden_patches(args)) + host_block_rows(written, args)
+        rows = (derived_rows(written, wasm_golden_patches(args)) + host_block_rows(written, args)
+                + fmath_host_rows(written, args))
     if match is not None:
         rows = matching(rows, match)
     if sys.argv[1] == "--host-blocks":

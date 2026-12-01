@@ -30,13 +30,16 @@ Fails (exit 1) when
   row against its hvcc golden;
 - a tests/patches/hostblock/<name>.host-blocks marker is not one line of distinct positive integers, or `name` is
   neither a row family nor a patch with a libpd or pdlang row; or tests/patches/hostblock/ holds another file;
+- a tests/patches/<family>/<patch>.fmath-host marker has no patch beside it, is not empty, or its patch has no row;
 - a row names an hvcc golden (golden/hvcc/...) but is not a -hvcc row, or the golden is not its own patch's;
 - a check argument names a golden (cases.arg_goldens) that is not the row's own patch's libpd or hvcc golden, or is
   the row's prerequisite already.
 
 The rows the suite derives from the hvcc-golden rows (cases.derived_rows: `<patch>-hvcc-wasm32`, the row's checks,
 and `<patch>-hvcc-thumbv7em`, the check `link`) are counted in the summary line, and their check scripts must exist;
-a check below exact in a derived row is covered by its row's deviations.tsv line.
+a check below exact in a derived row is covered by its row's deviations.tsv line. So are the host-block rows
+(cases.host_block_rows, each with its row's checks) and the -fmath=host rows (cases.fmath_host_rows, `exact`,
+`trace` and `nolibm` against the row's own render), counted apart.
 """
 import hashlib
 import os
@@ -347,9 +350,26 @@ for _, name, path in files:
     if os.path.dirname(path) == hb_dir and not name.endswith(".host-blocks"):
         errors.append(f"{path}: tests/patches/{cases.HOSTBLOCK}/ holds only .host-blocks markers")
 
+# tests/patches/<family>/<patch>.fmath-host (cases.fmath_host_rows): an empty marker beside its patch, which has a
+# libpd, pdlang or hvcc row (each of which then runs as `<row>-fmathhost`).
+nfmath = 0
+for _, name, path in files:
+    if not name.endswith(cases.FMATH_MARKER):
+        continue
+    stem = path[: -len(cases.FMATH_MARKER)]
+    nfmath += 1
+    patch = os.path.basename(stem)
+    if not os.path.isfile(stem + ".pd"):
+        errors.append(f"{path}: no patch {patch}.pd beside it")
+    if os.path.getsize(path) != 0:
+        errors.append(f"{path}: not empty (the marker holds nothing)")
+    if not any(r.rsplit("-", 1)[0] == patch for r, _, _ in rows):
+        errors.append(f"{path}: the patch has no libpd, pdlang or hvcc row")
+
 derived = cases.derived_rows(rows, cases.wasm_golden_patches(sys.argv[3:]))
 hb_rows = cases.host_block_rows(rows, sys.argv[3:])
-derived += hb_rows
+fm_rows = cases.fmath_host_rows(rows, sys.argv[3:])
+derived += hb_rows + fm_rows
 for row, _, checks in derived:
     for check, _, n in checks:
         if not os.path.isfile(os.path.join(checks_dir, check)):
@@ -360,8 +380,9 @@ for e in errors:
     print("validate:", e)
 nwasm = sum(r.endswith(cases.WASM32) for r, _, _ in derived)
 nchecks = sum(len(c) for _, _, c in rows + derived)
-print(f"validate: {len(rows) + len(derived)} rows ({nwasm} wasm32 renders and {len(derived) - nwasm - len(hb_rows)} "
-      f"thumbv7em links derived from the hvcc-golden rows, {len(hb_rows)} host-block rows from {nhb} markers), "
+print(f"validate: {len(rows) + len(derived)} rows ({nwasm} wasm32 renders and "
+      f"{len(derived) - nwasm - len(hb_rows) - len(fm_rows)} thumbv7em links derived from the hvcc-golden rows, "
+      f"{len(hb_rows)} host-block rows from {nhb} markers, {len(fm_rows)} -fmath=host rows from {nfmath} markers), "
       f"{nchecks} checks, {len(devs)} deviations, {nprov} vendored patches, "
       f"{nevents} event files, {nmarkers} receive-all markers, {nsends} host-sends markers, {ninfo} param-info "
       f"markers, {nextpath} ext-path "
