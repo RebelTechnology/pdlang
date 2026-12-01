@@ -17,8 +17,8 @@ A user guide nobody ran is not done (C6). This script runs it:
      cycle lists which and why.
   2. HARNESS COMPARISON.  The audio files the guide's host programs wrote (native, wasm32 under wasmtime) are
      compared byte for byte with what the harness path renders from the same patch, parameter events and block
-     count: `pdlang render-emit-ctx[-wasm]` + harness/pdlang_param_shim.c (the driver of the gated `paramvec`
-     leg).  The host's printed `[@ ms] Freq: v` lines are compared with the shim's trace.  A discrimination run
+     count: `pdlang render-emit-ctx[-wasm]` + harness/pdlang_param_shim.c (the driver of
+     harness/param_vectors.py).  The host's printed `[@ ms] Freq: v` lines are compared with the shim's trace.  A discrimination run
      (other parameter values) must differ, so the comparison cannot pass vacuously.
   3. docs/OBJECTS.md.  `harness/gen_objects.py --check` passes on the tree, and fails on a stale copy.
 

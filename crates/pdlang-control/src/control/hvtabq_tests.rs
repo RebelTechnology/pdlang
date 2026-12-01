@@ -1,7 +1,7 @@
 //! A control `tabwrite` and `tabread` over a patch table on the hvcc-mode run-time queue: the table's points live in
 //! queue cells, written by hvcc's `cTabwrite` rules (the index inlet takes a float `f >= 0` below the size; inlet 0
 //! stores at the current index) and read through libs/pd/tabread.pd's clamp. The probes are
-//! `harness/testdata/hvtabq-cycle229/` (gated against hvcc's own build).
+//! the `hvctl-hq229*` and `hvctl-hq230*` rows of `tests/cases/hvctl.mk` (exact vs hvcc's own C).
 
 use super::build_queue::{bq_hv_mtab_init, HV_TABWRITE_Q_REFUSAL};
 use super::hvcc_test::parse_patch_file;

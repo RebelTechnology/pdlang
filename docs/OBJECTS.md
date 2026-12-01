@@ -190,7 +190,7 @@ Message-rate objects. Names in one row are variants of one object.
 | `metro` | periodic bang | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `line` | control ramp | `full` | prints and sends exactly what hvcc does (native and wasm) |
 | `pack` | list pack, also into signal objects through `unpack` (float slots; hvcc mode a list into `sig~`, `osc~` too) | `static` | prints and sends exactly what hvcc does (native and wasm) |
-| `unpack` | list unpack, also into signal objects (`sig~`, `osc~`, a `*~` inlet; float slots) | `full` | prints and sends exactly what hvcc does (native and wasm) |
+| `unpack` | list unpack (pd modes' queue: float and symbol slots), also into signal objects (`sig~`, `osc~`, a `*~` inlet) | `full` | prints and sends exactly what hvcc does (native and wasm) |
 | `list` | append / prepend / split / trim / length, into signal objects too (pd modes: any args, the queue, a run-time right inlet) | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `until` | loop; libpd / pdlang mode Pd's on the static schedule and the run-time queue (a count, a bang until stopped) | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `route` `select`/`sel` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet); pd modes: route by type (`float` `list`..) | `full` | prints and sends exactly what hvcc does (native and wasm) |

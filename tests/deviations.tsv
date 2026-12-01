@@ -277,3 +277,5 @@ pxarg_tget-libpd	warned	an argument Pd's constructor ignores is dropped, as Pd d
 pxarg_tget-pdlang	warned	an argument Pd's constructor ignores is dropped, as Pd drops it, with an extra-arguments warning at the box (hvcc mode refuses the class)	docs/CLI.md (Warnings)
 pxarg_ttolist-libpd	warned	an argument Pd's constructor ignores is dropped, as Pd drops it, with an extra-arguments warning at the box (hvcc mode refuses the class)	docs/CLI.md (Warnings)
 pxarg_ttolist-pdlang	warned	an argument Pd's constructor ignores is dropped, as Pd drops it, with an extra-arguments warning at the box (hvcc mode refuses the class)	docs/CLI.md (Warnings)
+plsel_d_static-libpd	refused	a loadbang-only `list foo 3` into `unpack`: the static loadbang schedule models no list object's output (the run-time queue builds the same message)	docs/VANILLA-SCOPE.md
+plsel_d_static-pdlang	refused	a loadbang-only `list foo 3` into `unpack`: the static loadbang schedule models no list object's output (the run-time queue builds the same message)	docs/VANILLA-SCOPE.md

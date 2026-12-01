@@ -73,7 +73,8 @@ suite has no `-hvcc` row for them, `tests/cases/tabsig.mk`):
 
 hvcc mode builds `poly` from hvcc's `libs/pd/poly.pd` and is judged against hvcc, so it keeps two behaviours that differ
 from Pd's (libpd and pdlang mode lower Pd's class, `docs/DESIGN-control-runtime.md` section 83). Measured on the 16
-`harness/testdata/poly-cycle270/ppoly270_*_x.pd` rows, Pd's print trace against hvcc's golden (the loop's
+`ppoly270_*_x.pd` probes (now `tests/patches/hvctl/hvctl-ppoly270_*_x.pd`, and `ppoly270_testpoly_x` the suite's
+`ctlvec-test-poly`), Pd's print trace against hvcc's golden (the loop's
 `evidence/cycle273/`): 11 are equal, five differ (`hostfed`, `noarg`, `stop`, `stopclear_steal`, `two`), from these two:
 
 * `stop`: Pd's `poly_flushvoice` stamps each flushed voice with a new serial (`src/x_midi.c:1032`, called by `poly_stop`,

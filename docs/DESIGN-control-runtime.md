@@ -3980,7 +3980,7 @@ fed-name feature refused.
 
 hvcc's `tabwrite` / `tabread` (libs/pd/tabwrite.pd, tabread.pd) write and read a `table` at run time. In hvcc mode the
 queue now builds a patch whose control `tabwrite NAME` writes a table the top patch declares and whose `tabread NAME`
-reads it back (`harness/testdata/hvtabq-cycle229/`, README there). The expansion splices both libs (`queue_tabwrite`,
+reads it back (the `hvctl-hq229*-hvcc` rows of `tests/cases/hvctl.mk`). The expansion splices both libs (`queue_tabwrite`,
 `queue_tabread`); the written table's points live in queue cells (`bq_hv_mtab_init` fills `QSim::mtab_init`, the same
 cells libpd / pdlang mode use, `QStmt::StoreAt` / `QE::CellAt`; no new variant). The primitives follow hvcc's C, not Pd:
 `QSim::send_hv_tabwrite` sets the index cell only from a float `0 <= f < size` (`QCond::TabIn`; `size` is the length
@@ -4321,7 +4321,7 @@ library class). hvcc resolves a missing `$N` of the file's top canvas to its `@h
 `@hv_arg`, to `0` (the voice-count `$1` of `NoteOn` / `NoteOff` / `Stop` / `Clear` is 0 for a bare `poly`, so it
 prints nothing); `pdtree.rs` models this for a file whose `@hv_arg` lines are all in the top canvas, optional and of type
 `int` (`hv_arg_defaults`), and refuses any other `@hv_arg` file as before. Gated by test_poly (the suite row `ctlvec-test-poly-hvcc`) and the
-rows of `harness/testdata/poly-cycle270/` in `paramvec`, line-exact against hvcc native and emcc.
+15 rows `hvctl-ppoly270_*-hvcc` of `tests/cases/hvctl.mk`, exact against hvcc's own C, native and wasm32.
 Unit tests: `control/hvtabq_tests.rs` (one per shape (a)-(e), two instances across a sub-patch, a table declared twice),
 `control/poly_tests.rs`.
 

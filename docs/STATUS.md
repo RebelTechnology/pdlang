@@ -175,7 +175,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `metro` | periodic bang | subset | trace | trace |
 | `line` | control ramp | full | trace | trace |
 | `pack` | list pack, also into signal objects through `unpack` (float slots; hvcc mode a list into `sig~`, `osc~` too) | static | trace | trace |
-| `unpack` | list unpack, also into signal objects (`sig~`, `osc~`, a `*~` inlet; float slots) | full | trace | trace |
+| `unpack` | list unpack (pd modes' queue: float and symbol slots), also into signal objects (`sig~`, `osc~`, a `*~` inlet) | full | trace | trace |
 | `list` | append / prepend / split / trim / length, into signal objects too (pd modes: any args, the queue, a run-time right inlet) | subset | trace | trace |
 | `until` | loop; libpd / pdlang mode Pd's on the static schedule and the run-time queue (a count, a bang until stopped) | subset | trace | trace |
 | `route` `select`/`sel` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet); pd modes: route by type (`float` `list`..) | full | trace | trace |
