@@ -1870,8 +1870,39 @@ fn desugar_gui_rewrites(patch: &Patch) -> Patch {
     let p = drop_unfed_symbol_atoms(p, &unfed);
     super::vu::lower_pd_vu_receive(&lower_pd_values(&lower_iemgui_init(
         patch,
-        &lower_pd_sends(&lower_pd_dollar0_msgs(&p)),
+        &lower_pd_sends(&lower_pd_msg_dollar0(&lower_pd_dollar0_msgs(&p))),
     )))
+}
+
+/// libpd / pdlang mode: each message-box token that is a constant once its `$0` is realised
+/// ([`super::dollsym::pd_msg_dollar0`]: a whole `$0` is `0`, `$0-x` is `0-x`) is rewritten to it, so the static
+/// schedule and the run-time queue read Pd's value, a `;` part's receiver `$0-r` included (a constant send to `0-r`,
+/// [`lower_pd_sends`]). A symbol that also holds a `$N` (N >= 1) is left as it is ([`super::dollsym::pd_dollsym`]
+/// realises its `$0` where dollar symbols are read). Every other patch is returned unchanged.
+fn lower_pd_msg_dollar0(patch: &Patch) -> Patch {
+    if patch.compat.follows_hvcc() {
+        return patch.clone();
+    }
+    let mut out: Option<Patch> = None;
+    for (k, m) in patch.nodes.iter().enumerate() {
+        if m.kind != NodeKind::Placeholder || m.name != "msg" {
+            continue;
+        }
+        if !m
+            .body
+            .iter()
+            .any(|t| super::dollsym::pd_msg_dollar0(t).is_some())
+        {
+            continue;
+        }
+        let p = out.get_or_insert_with(|| patch.clone());
+        p.nodes[k].body = m
+            .body
+            .iter()
+            .map(|t| super::dollsym::pd_msg_dollar0(t).unwrap_or_else(|| t.clone()))
+            .collect();
+    }
+    out.unwrap_or_else(|| patch.clone())
 }
 
 /// The value a `[$0]` box (an object box whose text is its canvas's `$0`, which the loader resolved: Pd's `[float]` of
@@ -1905,7 +1936,8 @@ fn pd_dollar0_src(patch: &Patch, m: &Node) -> Option<f32> {
 /// a `;` part's receiver `\; $1-NAME const 0` included) is that symbol with `$1` realised (Pd's
 /// `binbuf_realizedollsym`, `src/m_binbuf.c` ~530, at message time): the box is rewritten with the name, so the
 /// `;` part becomes a constant send ([`lower_pd_sends`]). A box with any other dollar symbol (`$2-x`, `$0-x`) is left
-/// as it is (the message-box refusal names it). Every other patch is returned unchanged.
+/// as it is (the message's own reading realises it: [`lower_pd_msg_dollar0`], the static schedule's dollar symbols).
+/// Every other patch is returned unchanged.
 fn lower_pd_dollar0_msgs(patch: &Patch) -> Patch {
     if patch.compat.follows_hvcc() {
         return patch.clone();

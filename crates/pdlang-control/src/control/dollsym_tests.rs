@@ -94,9 +94,32 @@ fn which_tokens_are_dollar_symbols() {
     assert_eq!(pd_dollsym("\\$1-tbl").as_deref(), Some("$1-tbl"));
     assert_eq!(pd_dollsym("pre\\$2").as_deref(), Some("pre$2"));
     assert_eq!(pd_dollsym("\\$1-\\$2").as_deref(), Some("$1-$2"));
-    // A whole `$N`, a plain symbol, a `$` with no digit and a `$0` inside a symbol are not.
-    for t in ["\\$1", "foo", "\\$x", "\\$0-tbl", "a\\$1-\\$0"] {
+    // A `$0` reference is already Pd's 0 (`$00` too; `$01` is `$1`).
+    assert_eq!(pd_dollsym("a\\$1-\\$0").as_deref(), Some("a$1-0"));
+    assert_eq!(pd_dollsym("\\$00-\\$01").as_deref(), Some("0-$01"));
+    // A whole `$N`, a plain symbol and a `$` with no digit are not.
+    for t in ["\\$1", "foo", "\\$x"] {
         assert_eq!(pd_dollsym(t), None, "{}", t);
+    }
+}
+
+/// The constants a message box's `$0` makes (`desugar`'s rewrite): a whole `$0` is `0`, a symbol whose only references
+/// are `$0` is the plain symbol; a symbol that also holds `$N`, a numeric text and every other token are left.
+#[test]
+fn dollar_zero_constants() {
+    for (t, want) in [
+        ("\\$0", Some("0")),
+        ("\\$0-x", Some("0-x")),
+        ("pre\\$0", Some("pre0")),
+        ("\\$0-\\$0", Some("0-0")),
+        ("\\$0-\\$1", None),
+        ("\\$0.5", None),
+        ("\\$1", None),
+        ("\\$1-x", None),
+        ("foo", None),
+        ("7", None),
+    ] {
+        assert_eq!(pd_msg_dollar0(t).as_deref(), want, "{}", t);
     }
 }
 
@@ -144,16 +167,107 @@ fn hvcc_mode_keeps_its_refusal() {
     );
 }
 
-/// `$0` inside a message-box symbol keeps the message-atom refusal in every mode.
+/// A message box's `$0` is 0 on the static schedule (Pd 0.56-5 at loadbang: `[$0 7(` prints `b: 0 7`, `[symbol
+/// $0-x(` prints `c: symbol 0-x`; the libpd goldens of tests/cases/msgdollar0.mk): a whole `$0`, `$0-x`, `pre$0`.
 #[test]
-fn dollar_zero_symbol_keeps_its_refusal() {
+fn dollar_zero_is_zero_on_the_static_schedule() {
     for m in PD_MODES {
-        let e = refusal(&into_print("7", "foo \\$0-x"), m);
+        assert_eq!(prints(&into_print("7", "\\$0 \\$1"), m), vec!["p: 0 7"]);
+        assert_eq!(
+            prints(&into_print("7", "foo \\$0-x pre\\$0"), m),
+            vec!["p: 'foo' '0-x' 'pre0'"]
+        );
+    }
+}
+
+/// A symbol mixing `$0` and `$1` is realised with 0 for `$0` where the static schedule realises dollar symbols.
+#[test]
+fn dollar_zero_and_one_symbol_is_realised() {
+    for m in PD_MODES {
+        assert_eq!(
+            prints(&into_print("7", "foo \\$0-\\$1"), m),
+            vec!["p: 'foo' '0-7'"]
+        );
+    }
+}
+
+/// hvcc mode (C3) keeps the message-atom refusal of a whole `$0` and of `$0-x`.
+#[test]
+fn hvcc_mode_keeps_the_dollar_zero_refusal() {
+    for (msg, tok) in [("\\$0 7", "\\$0"), ("foo \\$0-x", "\\$0-x")] {
+        let e = refusal(&into_print("7", msg), CompatMode::Hvcc);
         assert!(
-            e.contains("message atom `\\$0-x` ($0 / non-numeric $)"),
+            e.contains(&format!(
+                "message atom `{}` ($0 / non-numeric $) is not supported",
+                tok
+            )),
             "{}",
             e
         );
+    }
+}
+
+/// A `[loadbang]` -> `[metro 300]` -> `[MSG(` -> `[print p]` patch, with a tone: the box fires on the run-time queue.
+fn on_queue(msg: &str) -> String {
+    format!(
+        "#X obj 0 0 loadbang;\n#X obj 0 0 metro 300;\n#X msg 0 0 {};\n#X obj 0 0 print p;\n#X obj 0 0 osc~ 440;\n\
+         #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n",
+        msg
+    )
+}
+
+/// The run-time queue's prints of `body` in `mode` over `samples` at 48 kHz, as `label: atoms`.
+fn queue_prints(body: &str, mode: CompatMode, samples: u64) -> Vec<String> {
+    let q = build_queue(&desugar_gui(&pt(body, mode))).unwrap_or_else(|e| panic!("lowers: {}", e));
+    q.run(48000.0, samples)
+        .into_iter()
+        .map(|(_, label, atoms)| {
+            let v: Vec<String> = atoms
+                .iter()
+                .map(|a| match a {
+                    TVal::F(f) => format!("{}", f),
+                    TVal::S(s) => s.clone(),
+                    TVal::Bang => "bang".to_string(),
+                })
+                .collect();
+            format!("{}: {}", label, v.join(" "))
+        })
+        .collect()
+}
+
+/// On the run-time queue a whole `$0` and a symbol holding only `$0` are Pd's constants (two metro ticks: 0 and
+/// 300 ms); a symbol that also holds `$1` keeps the queue's dollar-symbol refusal.
+#[test]
+fn dollar_zero_on_the_queue() {
+    for m in PD_MODES {
+        assert_eq!(
+            queue_prints(&on_queue("\\$0 7"), m, 24000),
+            vec!["p: 0 7", "p: 0 7"]
+        );
+        assert_eq!(
+            queue_prints(&on_queue("symbol \\$0-x"), m, 24000),
+            vec!["p: symbol 0-x", "p: symbol 0-x"]
+        );
+        let e = match build_queue(&desugar_gui(&pt(&on_queue("foo \\$0-\\$1"), m))) {
+            Err(e) => e,
+            Ok(_) => panic!("expected a refusal"),
+        };
+        assert!(
+            e.contains("message atom `$0-$1` ($0 / non-numeric $) is not supported"),
+            "{}",
+            e
+        );
+    }
+}
+
+/// A `;` part's receiver `$0-r` names the receive `0-r`, as Pd realises the target (`binbuf_eval`): a constant send
+/// (the plain `[r 0-r]`, a host receive, puts the patch on the run-time queue).
+#[test]
+fn dollar_zero_destination_is_zero() {
+    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 \\; \\$0-r go 5;\n#X obj 0 0 r 0-r;\n#X obj 0 0 print got;\n\
+                #X obj 0 0 osc~ 440;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n";
+    for m in PD_MODES {
+        assert_eq!(queue_prints(body, m, 512), vec!["got: go 5"]);
     }
 }
 

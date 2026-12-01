@@ -95,8 +95,7 @@ fn atom_text(a: &MAtom) -> Option<String> {
 
 /// Pd's `binbuf_realizedollsym(s, ac, av, 0)`: `s` with each `$N` replaced by argument N's text ([`atom_text`]), a `$`
 /// that no digit follows kept. `Err(N)` for the first `$N` out of range (N < 1 or past `args`; Pd returns no symbol
-/// then), a bang argument, or `$0` (the canvas's `$0`, which a message box's symbol does not take here:
-/// [`pd_dollsym`] keeps such a token out).
+/// then), a bang argument, or `$0` (a message box's `$0` is 0, which [`pd_dollsym`] has already written in its place).
 pub fn pd_realize_dollsym(s: &str, args: &[MAtom]) -> Result<String, i64> {
     let mut out: Vec<u8> = Vec::new();
     for p in pieces(s) {
@@ -125,12 +124,58 @@ pub fn dollsym_atom(text: String) -> MAtom {
 }
 
 /// The dollar symbol a raw message-box token is (`\$1-tbl` is `$1-tbl`): Pd's `A_DOLLSYM`, `pdlex::restore_raw`'s
-/// [`Restored::DollSym`], whose every `$N` reference has N other than 0. `None` for any other token: a whole `$N` (an
-/// `A_DOLLAR`), a plain symbol, and a symbol holding `$0` (the canvas's `$0` in a message box is not modelled).
+/// [`Restored::DollSym`], with each `$0` reference already realised ([`zero_dollar0`]: `\$0-\$1` is `0-$1`). `None`
+/// for any other token: a whole `$N` (an `A_DOLLAR`) and a plain symbol.
 pub(crate) fn pd_dollsym(t: &str) -> Option<String> {
     match restore_raw(t)? {
-        Restored::DollSym(s) if !pieces(&s).iter().any(|p| matches!(p, Piece::Arg(Some(0)))) => {
-            Some(s)
+        Restored::DollSym(s) => Some(zero_dollar0(&s).0),
+        _ => None,
+    }
+}
+
+/// Dollar symbol `s` with each `$0` reference (a `$` whose digits `strtol` reads as 0: `$0`, `$00`) replaced by `0`,
+/// the value a message box's `$0` takes in Pd (`binbuf_realizedollsym`'s `dollarnull` is `canvas_getdollarzero()`,
+/// `src/m_binbuf.c` ~539, which is 0 when no canvas is current, as none is when a message box fires: `src/g_canvas.c`
+/// ~273-280); every other byte is kept. Also returns whether `s` holds a `$N` reference with N other than 0.
+fn zero_dollar0(s: &str) -> (String, bool) {
+    let b = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(b.len());
+    let mut other = false;
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] != b'$' {
+            out.push(b[i]);
+            i += 1;
+            continue;
+        }
+        let (v, used) = strtol_dec(&b[i + 1..]);
+        if used > 0 && v == Some(0) {
+            out.push(b'0');
+        } else {
+            other |= used > 0;
+            out.extend(&b[i..i + 1 + used]);
+        }
+        i += 1 + used;
+    }
+    (String::from_utf8_lossy(&out).into_owned(), other)
+}
+
+/// libpd / pdlang mode: the raw message-box token that stands for raw token `t` once its `$0` is realised, when that
+/// is a constant: a whole `$0` (`\$0`, Pd's `A_DOLLAR` 0, which `binbuf_eval` sets to `canvas_getdollarzero()`, 0
+/// when a message box fires: `src/m_binbuf.c` ~724-726) is `0`, and a dollar symbol whose only references are `$0`
+/// (`\$0-x`, `pre\$0`) is the plain symbol with `0` in their place (`0-x`, `pre0`). `None` for every other token, and
+/// for such a symbol whose text the parse would not read back as that symbol (a number, `0.5` from `\$0.5`; a `$`,
+/// backslash or quote in it): [`pd_dollsym`] reads it on the static schedule.
+pub(crate) fn pd_msg_dollar0(t: &str) -> Option<String> {
+    match restore_raw(t)? {
+        Restored::Dollar(0) => Some("0".to_string()),
+        Restored::DollSym(s) => {
+            let (z, other) = zero_dollar0(&s);
+            let constant = !other
+                && z != s
+                && super::msg::plain_symbol(&z)
+                && matches!(restore_raw(&z), Some(Restored::Symbol(r)) if r == z);
+            constant.then_some(z)
         }
         _ => None,
     }
