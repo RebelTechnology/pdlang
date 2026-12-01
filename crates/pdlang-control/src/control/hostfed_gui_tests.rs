@@ -82,7 +82,8 @@ fn each_value_gui_with_an_unsent_receive_name_is_host_input_in_every_mode() {
     }
 }
 
-/// hvcc mode's run-time queue makes each such receive a host receiver: five dispatch targets (a bang and 1..4 floats).
+/// hvcc mode's run-time queue makes each such receive a host receiver: one dispatch target taking five messages (a bang and
+/// 1..4 floats).
 #[test]
 fn the_generated_receive_is_a_host_receiver_on_the_queue() {
     for gui in [FATOM, TGL, BNG] {
@@ -96,7 +97,12 @@ fn the_generated_receive_is_a_host_receiver_on_the_queue() {
             .targets
             .iter()
             .filter(|t| t.host == Some(hv_hash_str("freq")))
-            .count();
+            .map(|t| {
+                (0..=crate::control::HOST_MAX_FLOATS)
+                    .filter(|n| t.host_takes(*n))
+                    .count()
+            })
+            .sum::<usize>();
         assert_eq!(n, 5, "{}", gui);
     }
 }

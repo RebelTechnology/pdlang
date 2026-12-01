@@ -127,10 +127,10 @@ fn host_lists_into_lop_and_vcf_get_all_targets() {
             .targets
             .iter()
             .filter(|t| t.host.is_some())
-            .map(|t| t.npay)
+            .flat_map(|t| (0..=HOST_MAX_FLOATS).filter(|n| t.host_takes(*n)))
             .collect();
-        // Cycle 83 (B91): every float count 1..4 is compiled again for all three (cycle 82 dropped 2..4 for lop~ /
-        // vcf~); control/lop_vcf_list_cycle83_tests.rs checks what the lists do.
+        // Every float count 1..4 is compiled for all three (an arm each of the receiver's one host target);
+        // control/lop_vcf_list_cycle83_tests.rs checks what the lists do.
         assert_eq!(pays, vec![1, 2, 3, 4], "{}", obj);
         let h = hv_hash_str("fc");
         let ev: Vec<HostEvent> = vec![

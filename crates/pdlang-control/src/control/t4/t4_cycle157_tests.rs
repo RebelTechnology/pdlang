@@ -1449,6 +1449,8 @@ fn t4_p78a_period_interval_each_condition() {
     let mut a = q.clone();
     let c = a.cells.len() as u32;
     a.cells.push(f32::NAN);
+    // the host target as its 1-float message's arm alone, so the statements below run in that arm
+    a.targets[host].body = q.targets[host].host_arm(1).expect("a 1-float arm").to_vec();
     let base = a.targets[host]
         .body
         .iter()

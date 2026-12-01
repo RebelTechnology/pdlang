@@ -159,10 +159,13 @@ fn a_host_list_into_vcf_compares_with_its_own_element_1() {
     let two = q
         .targets
         .iter()
-        .find(|t| t.host.is_some() && t.npay == 2)
-        .expect("a 2-float target");
+        .find_map(|t| t.host_arm(2))
+        .expect("a 2-float arm");
     let one = QueuePlan {
-        targets: vec![two.clone()],
+        targets: vec![QTarget {
+            body: two.to_vec(),
+            ..QTarget::default()
+        }],
         ..QueuePlan::default()
     };
     let s = all_stmts(&one);

@@ -42,7 +42,7 @@ use super::ext::{ext_class, is_ext_control, is_ext_mixed, ExtClass, Let};
 use super::host::QUEUE_TARGETS_REFUSAL;
 use super::{
     cerr, Arg, Node, NodeKind, QAtom, QExtArm, QExtClock, QSim, QStmt, QTarget, EXT_CLOCK_METHOD,
-    EXT_INLET_METHOD, MAX_QUEUE_TARGETS, QV,
+    EXT_INLET_METHOD, QV,
 };
 use std::cell::RefCell;
 
@@ -533,7 +533,7 @@ impl<'a> QSim<'a> {
                 .get(&n.index)
                 .ok_or_else(|| cerr(n, "an external box the plan does not hold (internal)"))?;
             for clock in 0..cls.clocks {
-                if self.targets.len() >= MAX_QUEUE_TARGETS {
+                if self.targets_full() {
                     return Err(cerr(n, QUEUE_TARGETS_REFUSAL));
                 }
                 self.nloc = 0;

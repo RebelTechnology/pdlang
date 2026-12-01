@@ -80,7 +80,10 @@ fn a_constant_phase_message_sets_bits_and_the_flag() {
     let c = q.phase_cells[0].1;
     let uses = |s: &QStmt| matches!(s, QStmt::SetBits { cell, bits } if *cell == c && *bits == 0x8000_0000);
     assert!(
-        q.targets.iter().any(|t| t.body.iter().any(uses)),
+        q.targets
+            .iter()
+            .flat_map(|t| t.arms())
+            .any(|b| b.iter().any(uses)),
         "0.5 -> (uint32)(0.5 * 2^32) = 0x80000000 into the phase cell"
     );
 }
@@ -242,7 +245,8 @@ fn the_pd_modes_store_any_phase_float() {
             let stores: Vec<&QStmt> = q
                 .targets
                 .iter()
-                .flat_map(|t| t.body.iter())
+                .flat_map(|t| t.arms())
+                .flatten()
                 .filter(|s| matches!(s, QStmt::Store(x, _) if *x == c || *x == c + 1))
                 .collect();
             assert!(
@@ -266,8 +270,7 @@ fn the_pd_modes_store_any_phase_float() {
                     value
                 ),
             }
-            assert!(!q.targets.iter().any(|t| t
-                .body
+            assert!(!q.targets.iter().flat_map(|t| t.arms()).any(|b| b
                 .iter()
                 .any(|s| matches!(s, QStmt::SetBits { cell, .. } if *cell == c))));
         }

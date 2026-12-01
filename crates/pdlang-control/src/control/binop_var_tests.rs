@@ -104,13 +104,10 @@ fn a_parameter_into_a_var_is_a_store_into_its_cell() {
     assert_eq!(q.sig_cells.len(), 1);
     let (_, c) = q.sig_cells[0];
     assert_eq!(q.cells[c as usize], 0.0, "var init 0 ([P2])");
-    let host = q
-        .targets
-        .iter()
-        .find(|t| t.host.is_some() && t.npay == 1)
-        .unwrap();
+    let host = q.targets.iter().find(|t| t.host.is_some()).unwrap();
     assert!(host
-        .body
+        .host_arm(1)
+        .unwrap()
         .iter()
         .any(|s| matches!(s, QStmt::Store(x, QV::L(_)) if *x == c)));
     // ControlPlan exposes it as a message-driven sig~ for the signal walk.
@@ -131,8 +128,7 @@ fn a_parameter_into_osc_frequency_sets_the_increment() {
     let q = qp(&pd);
     assert_eq!(q.osc_cells.len(), 1);
     let c = q.osc_cells[0].1;
-    assert!(q.targets.iter().any(|t| t
-        .body
+    assert!(q.targets.iter().flat_map(|t| t.arms()).any(|b| b
         .iter()
         .any(|s| matches!(s, QStmt::SetInc { cell, .. } if *cell == c))));
     // its phase inlet is refused, named.
@@ -181,8 +177,7 @@ fn a_parameter_into_phasor_frequency_sets_its_increment() {
     let q = qp(&pd);
     assert_eq!((q.osc_cells.len(), q.phasor_nodes.clone()), (1, vec![1]));
     let c = q.osc_cells[0].1;
-    assert!(q.targets.iter().any(|t| t
-        .body
+    assert!(q.targets.iter().flat_map(|t| t.arms()).any(|b| b
         .iter()
         .any(|s| matches!(s, QStmt::SetInc { cell, .. } if *cell == c))));
     let p = parse_patch(&pd).unwrap();
@@ -227,12 +222,12 @@ fn a_parameter_into_a_lop_or_hip_cutoff_runs_its_chain_on_the_queue() {
         let body = q
             .targets
             .iter()
-            .find(|t| {
-                t.body
-                    .iter()
+            .flat_map(|t| t.arms())
+            .find(|b| {
+                b.iter()
                     .any(|s| matches!(s, QStmt::Store(x, _) if *x == c + 2))
             })
-            .map(|t| t.body.clone())
+            .map(|b| b.to_vec())
             .expect("a dispatch writes the fc cell");
         let pos = |cell: u32| {
             body.iter()
@@ -315,12 +310,12 @@ fn a_parameter_into_a_vcf_q_runs_its_chain_on_the_queue() {
     let body = q
         .targets
         .iter()
-        .find(|t| {
-            t.body
-                .iter()
+        .flat_map(|t| t.arms())
+        .find(|b| {
+            b.iter()
                 .any(|s| matches!(s, QStmt::Store(x, _) if *x as usize == c + 3))
         })
-        .map(|t| t.body.clone())
+        .map(|b| b.to_vec())
         .expect("a dispatch writes the q cell");
     let arms = body
         .iter()
@@ -363,9 +358,14 @@ fn a_constant_phase_message_sets_an_osc_phase_on_the_queue() {
     assert_eq!(q.phase_cells.len(), 1);
     let c = q.phase_cells[0].1;
     let bits = phasor_phase_bits(1.6).unwrap();
-    assert!(q.targets.iter().any(|t| t.body.windows(2).any(|w| w[0]
-        == QStmt::SetBits { cell: c, bits }
-        && w[1] == QStmt::Store(c + 1, QV::K(1.0)))));
+    assert!(q
+        .targets
+        .iter()
+        .flat_map(|t| t.arms())
+        .any(|b| b
+            .windows(2)
+            .any(|w| w[0] == QStmt::SetBits { cell: c, bits }
+                && w[1] == QStmt::Store(c + 1, QV::K(1.0)))));
     // k-rate (a parameter on the frequency inlet): an increment cell AND phase cells
     let k = format!(
         "{}#X obj 0 0 r F @hv_param 0 2000 0;\n#X obj 0 0 r P @hv_event;\n#X msg 0 0 -0.4;\n\
@@ -413,8 +413,7 @@ fn a_parameter_armed_snapshot_runs_on_the_queue() {
     assert_eq!(q.snaps.len(), 1);
     let s = &q.snaps[0];
     assert_eq!((s.node, q.cells[s.cell as usize]), (2, 0.0));
-    assert!(q.targets.iter().any(|t| t
-        .body
+    assert!(q.targets.iter().flat_map(|t| t.arms()).any(|b| b
         .iter()
         .any(|x| matches!(x, QStmt::Store(c, QV::K(v)) if *c == s.cell && *v == 1.0))));
     // signal only (never armed): not a queue snapshot~
@@ -444,7 +443,8 @@ fn a_parameter_armed_snapshot_runs_on_the_queue() {
         let refs = q
             .targets
             .iter()
-            .flat_map(|t| t.body.iter())
+            .flat_map(|t| t.arms())
+            .flatten()
             .filter(|x| matches!(x, QStmt::Store(cc, _) | QStmt::Let(_, QE::Load(cc)) if *cc == c))
             .count();
         assert_eq!(refs, 0, "{:?}", mode);
@@ -464,7 +464,7 @@ fn a_parameter_armed_snapshot_runs_on_the_queue() {
             .queue
             .expect("queue");
         let c = q.snaps[0].cell;
-        let all: Vec<&QStmt> = q.targets.iter().flat_map(|t| t.body.iter()).collect();
+        let all: Vec<&QStmt> = q.targets.iter().flat_map(|t| t.arms()).flatten().collect();
         assert!(!all
             .iter()
             .any(|x| matches!(x, QStmt::Store(cc, _) if *cc == c)));

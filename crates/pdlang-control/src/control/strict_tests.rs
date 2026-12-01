@@ -1399,7 +1399,9 @@ fn bang_tilde_lowered_in_every_mode_its_own_way() {
         "hvcc's process() posts to this hash (Heavy_NAME.cpp)"
     );
     assert!(
-        q.targets.iter().any(|t| t.host == Some(h) && t.npay == 0),
+        q.targets
+            .iter()
+            .any(|t| t.host == Some(h) && t.host_takes(0)),
         "`__hv_bang~` is a host bang target"
     );
     let got: Vec<(u32, String)> = q

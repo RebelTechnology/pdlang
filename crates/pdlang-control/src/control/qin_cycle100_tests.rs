@@ -29,11 +29,13 @@ fn queue_of(text: &str) -> QueuePlan {
         .expect("a run-time queue plan")
 }
 
+/// The host messages `name` takes (a bang and 1..=HOST_MAX_FLOATS floats is 5), each an arm of its one host target.
 fn host_targets(q: &QueuePlan, name: &str) -> usize {
     q.targets
         .iter()
         .filter(|t| t.host == Some(hv_hash_str(name)))
-        .count()
+        .map(|t| (0..=HOST_MAX_FLOATS).filter(|n| t.host_takes(*n)).count())
+        .sum()
 }
 
 /// q100c with the GUI class and its record spelled by the caller: the GUI's output goes into the RIGHT inlet of a no-arg `*~`

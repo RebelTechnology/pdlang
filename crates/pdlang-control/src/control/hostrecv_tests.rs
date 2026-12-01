@@ -9,9 +9,9 @@ fn build(text: &str) -> Result<Option<ControlPlan>, String> {
 }
 
 /// D102 (cycle 52), changed by cycle 93 (B-OP7 (c)): a CONNECTED receive with no in-patch sender is a HOST receiver on the
-/// run-time queue (it used to be lowered as one that never fires, with a warning): five dispatch targets per name (a bang and
-/// 1..4 floats), the same hash as hvcc's, a type-4 descriptor entry, no warning; cycle 94 (B102): a bus WITH a sender gets the same
-/// five targets; the loadbang trace is target 0's.
+/// run-time queue (it used to be lowered as one that never fires, with a warning): one dispatch target per name taking five
+/// messages (a bang and 1..4 floats), the same hash as hvcc's, a type-4 descriptor entry, no warning; cycle 94 (B102): a bus WITH
+/// a sender gets the same target; the loadbang trace is target 0's.
 #[test]
 fn hostless_receive_is_a_host_receiver() {
     let p = build(
@@ -37,44 +37,35 @@ fn hostless_receive_is_a_host_receiver() {
         "a type-4 entry per plain host receiver, by name"
     );
     let h = hv_hash_str("nobody");
-    let shapes: Vec<Vec<QShape>> = q
-        .targets
-        .iter()
-        .filter(|t| t.host == Some(h))
-        .map(|t| t.shape.clone())
-        .collect();
-    assert_eq!(
-        shapes,
-        vec![
-            vec![QShape::B],
-            vec![QShape::F],
-            vec![QShape::F; 2],
-            vec![QShape::F; 3],
-            vec![QShape::F; 4]
-        ]
-    );
-    // Cycle 94 (B102): `bus` HAS a sender and is a host receiver too (hvcc's switch ignores senders): five targets, but it is no
-    // entry of `plain_host` (that list is the receives nothing sends to).
-    assert_eq!(
+    // one host target, taking a bang and 1..4 floats
+    let takes = |h: u32| -> Vec<Vec<u32>> {
         q.targets
             .iter()
-            .filter(|t| t.host == Some(hv_hash_str("bus")))
-            .count(),
-        5
-    );
+            .filter(|t| t.host == Some(h))
+            .map(|t| (0..=HOST_MAX_FLOATS).filter(|n| t.host_takes(*n)).collect())
+            .collect()
+    };
+    assert_eq!(takes(h), vec![vec![0, 1, 2, 3, 4]]);
+    // Cycle 94 (B102): `bus` HAS a sender and is a host receiver too (hvcc's switch ignores senders): the same five
+    // messages, but it is no entry of `plain_host` (that list is the receives nothing sends to).
+    assert_eq!(takes(hv_hash_str("bus")), vec![vec![0, 1, 2, 3, 4]]);
     assert!(q.no_host_input.is_empty());
     // The loadbang (target 0) prints A through the bus; both receives of `nobody` print in file order (B then C).
-    let prints = |t: &QTarget| -> Vec<String> {
-        t.body
-            .iter()
+    let prints = |b: &[QStmt]| -> Vec<String> {
+        b.iter()
             .filter_map(|s| match s {
                 QStmt::Print { label, .. } => Some(label.clone()),
                 _ => None,
             })
             .collect()
     };
-    assert_eq!(prints(&q.targets[0]), ["A"]);
-    let bang = q.targets.iter().find(|t| t.host == Some(h)).unwrap();
+    assert_eq!(prints(&q.targets[0].body), ["A"]);
+    let bang = q
+        .targets
+        .iter()
+        .find(|t| t.host == Some(h))
+        .and_then(|t| t.host_arm(0))
+        .unwrap();
     assert_eq!(prints(bang), ["B", "C"]);
 }
 
@@ -95,7 +86,9 @@ fn hostless_receive_to_signal_and_extern_receives() {
     let q = sig(0).unwrap().unwrap().queue.expect("a queue plan");
     assert_eq!(q.osc_cells.len(), 1);
     assert!(q.targets.iter().any(|t| t.host == Some(hv_hash_str("f"))
-        && t.body.iter().any(|s| matches!(s, QStmt::SetInc { .. }))));
+        && t.arms()
+            .iter()
+            .any(|b| b.iter().any(|s| matches!(s, QStmt::SetInc { .. })))));
     let e = sig(1).unwrap_err();
     assert!(e.contains("`r` (node 3): runtime / host input"), "{}", e);
     assert!(

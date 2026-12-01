@@ -18,14 +18,16 @@ fn build(text: &str) -> Result<Option<ControlPlan>, String> {
 const J93E: &str = "#X obj 0 0 loadbang;\n#X msg 0 0 4;\n#X obj 0 0 s hostM;\n#X obj 0 0 r hostM;\n#X obj 0 0 print P;\n\
                     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n";
 
+/// The host messages `name` takes (a bang and 1..=HOST_MAX_FLOATS floats is 5), each an arm of its one host target.
 fn host_targets(q: &QueuePlan, name: &str) -> usize {
     q.targets
         .iter()
         .filter(|t| t.host == Some(hv_hash_str(name)))
-        .count()
+        .map(|t| (0..=HOST_MAX_FLOATS).filter(|n| t.host_takes(*n)).count())
+        .sum()
 }
 
-/// j93e: the patch takes the run-time queue (it was a static schedule with no host entry), `hostM` has the five host targets
+/// j93e: the patch takes the run-time queue (it was a static schedule with no host entry), `hostM` takes the five host messages
 /// (a bang and 1..4 floats) of any host receiver, it is no entry of `plain_host` (that list is the receives nothing sends to, the
 /// render ABI's warning), and nothing is left out.
 #[test]
@@ -113,7 +115,7 @@ fn a_remote_sender_keeps_the_static_plan_and_is_named() {
     assert!(p.warnings.is_empty(), "{:?}", p.warnings);
 }
 
-/// A patch with `unsent` receives nothing sends to (`u0..`, each a host receiver, five targets) and `sent` sender / receiver pairs
+/// A patch with `unsent` receives nothing sends to (`u0..`, each a host receiver, five target slots) and `sent` sender / receiver pairs
 /// (`names[k]`: `loadbang -> msg 1 -> s NAME`, `r NAME -> print NAME`), in this node order: 0 loadbang, 1 msg, then per unsent
 /// name `r uK`, `print uK`, then per pair `s`, `r`, `print`.
 fn pairs_patch(unsent: usize, names: &[String]) -> String {
@@ -144,7 +146,7 @@ fn plain_names(n: usize) -> Vec<String> {
 }
 
 /// At most SENT_HOST_GLOBAL_MAX global and SENT_HOST_LOCAL_MAX `$0`-derived (a leading digit: hvcc's "1002-x") receives that have
-/// an in-patch sender are made host receivers per patch (each costs five targets with the receive's whole body, ~700 B:
+/// an in-patch sender are made host receivers per patch (each costs five target slots and the receive's whole body per message count, ~700 B:
 /// FascinationMachine V grows by 29 % on ARM with its 18 internal buses); the rest are named with the cause, and the unsent
 /// receives are unaffected. Each group is admitted in file order.
 #[test]
