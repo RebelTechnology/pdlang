@@ -56,7 +56,8 @@ extern "C" fn print_hook(_c: *mut u8, label: *const c_char, ts: u32, a: *const A
 extern "C" fn send_hook(_c: *mut u8, _h: u32, _ts: u32, _a: *const f32, _n: i32) {}
 
 /// `[r a @hv_param] -> [print a]` and `-> [s o @hv_param]` (an output entry), `[r e @hv_event] -> [print e]`.
-const PATCH: &str = "#N canvas 0 0 450 300 12;\n#X obj 10 10 r a @hv_param;\n#X obj 10 40 print a;\n\
+const PATCH: &str =
+    "#N canvas 0 0 450 300 12;\n#X obj 10 10 r a @hv_param;\n#X obj 10 40 print a;\n\
 #X obj 100 10 r e @hv_event;\n#X obj 100 40 print e;\n#X obj 10 70 s o @hv_param;\n\
 #X connect 0 0 1 0;\n#X connect 0 0 4 0;\n#X connect 2 0 3 0;\n";
 
@@ -185,7 +186,11 @@ fn delivers_as_by_hash(mode: CompatMode) {
 fn refuses(mode: CompatMode) {
     let (desc, _, _) = run(mode, &[]);
     assert_eq!(desc.iter().find(|d| d.0 == "o").map(|d| d.1), Some(1));
-    let (a, o, n) = (index_of(&desc, "a"), index_of(&desc, "o"), desc.len() as i32);
+    let (a, o, n) = (
+        index_of(&desc, "a"),
+        index_of(&desc, "o"),
+        desc.len() as i32,
+    );
     let sym = c"foo";
     let s = Atom {
         ty: 2,
