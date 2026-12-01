@@ -10,6 +10,9 @@
 # folder relative to the repository root) builds it with --ext-path=<that folder>. HOST_SENDS non-empty (the patch's
 # patches/<family>/<patch>.host-sends marker) runs the host with --sends: each host send is a trace line too.
 # A patch whose sound file the host loads (pdlang_host_load) is linked with the reference host's loader (below).
+# FMATH_HOST non-empty (a derived `<row>-fmathhost` row, tools/cases.py fmath_host_rows) is the object of a libm map
+# (rules.mk: examples/host-c/hostmath_libm.c): the patch is built with -fmath=host and linked with it.
+# A compiled object's undefined symbols, one per line, go to <name-mode>.undef (the `nolibm` check reads them).
 #
 # TARGET (rules.mk) is the build's target, with the same flags otherwise:
 # - native (the default): linked with host.o by $CC and run.
@@ -57,9 +60,13 @@ info=
 if [ -n "$PARAM_INFO" ] && [ "$target" != thumbv7em ]; then
   info=1
 fi
-rm -f "$base.info" "$base.devinfo"
-"$PDLANG_BIN" "$pd" -fcompat="$mode" ${recv:+"$recv"} ${extpath:+"$extpath"} ${tflag:+"$tflag"} -c -o "$base.o" \
-  2> "$base.log"
+fmath=
+if [ -n "$FMATH_HOST" ]; then
+  fmath=-fmath=host
+fi
+rm -f "$base.info" "$base.devinfo" "$base.undef"
+"$PDLANG_BIN" "$pd" -fcompat="$mode" ${recv:+"$recv"} ${extpath:+"$extpath"} ${tflag:+"$tflag"} ${fmath:+"$fmath"} \
+  -c -o "$base.o" 2> "$base.log"
 rc=$?
 echo "pdlang-rc $rc" >> "$base.log"
 if [ -n "$info" ]; then
@@ -75,7 +82,11 @@ fi
 # `ext_link_objects` does: a class libpd.a defines is built with libpd.a's flags (-O3 -ffast-math), so both sides run
 # one build of the same C; any other with -O2.
 undef=$($nm -u "$base.o" | awk '{print $NF}')
+printf '%s\n' "$undef" | sort -u > "$base.undef"
 ext=
+if [ -n "$FMATH_HOST" ]; then
+  ext=$FMATH_HOST
+fi
 if printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
   # The shim's wasm32 and thumbv7em builds take their own flags (externals/build.sh: setjmp through wasm exception
   # handling; the device's stdio-free formatter and pools). Only an hvcc-golden row builds for those targets, and hvcc
@@ -86,7 +97,7 @@ if printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
   fi
   # shellcheck disable=SC2086
   $tcc -std=c99 -O2 -I "$root/externals/include" -c "$root/externals/shim/pdshim.c" -o "$base.pdshim.o" || exit 1
-  ext="$base.pdshim.o"
+  ext="$ext $base.pdshim.o"
   for s in $(printf '%s\n' "$undef" | grep '_setup$' | grep -v '^pdlang_ext_'); do
     src=$(grep -lE "^[[:space:]]*([A-Za-z_]+[[:space:]]+)*void[[:space:]]+$s[[:space:]]*\([[:space:]]*void[[:space:]]*\)" \
       "$root"/externals/src/*/*.c | head -n 1)

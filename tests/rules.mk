@@ -44,8 +44,10 @@ ALL_ROWS := $(shell python3 $(TESTS)/tools/cases.py --rows $(CASES))
 # The host blocks of the derived `<row>-hb<N>` rows (tools/cases.py host_block_rows: a unit patch called in blocks of
 # N frames, the markers patches/hostblock/<name>.host-blocks).
 HOST_BLOCKS := $(shell python3 $(TESTS)/tools/cases.py --host-blocks $(CASES))
-# The suffixes of the rows' outputs, <patch>-<suffix>.out: a patch's markers are prerequisites of each.
-OUT_MODES := libpd pdlang hvcc hvcc-wasm32 hvcc-thumbv7em $(foreach b,$(HOST_BLOCKS),libpd-hb$(b) pdlang-hb$(b))
+# The suffixes of the rows' outputs, <patch>-<suffix>.out: a patch's markers are prerequisites of each. The
+# `<row>-fmathhost` rows (tools/cases.py fmath_host_rows) are the row's build with -fmath=host.
+OUT_MODES := libpd pdlang hvcc hvcc-wasm32 hvcc-thumbv7em $(foreach b,$(HOST_BLOCKS),libpd-hb$(b) pdlang-hb$(b)) \
+    libpd-fmathhost pdlang-fmathhost hvcc-fmathhost
 GOLDENS := $(shell python3 $(TESTS)/tools/cases.py --goldens $(CASES))
 # ROWS=<patterns> (the make command line; tests/Makefile passes it on): `check` and `golden` run only the rows whose
 # name matches one of the space-separated shell patterns (`*`, `?`, `[...]`; `%` reads as `*`: tools/cases.py
@@ -86,7 +88,7 @@ validate:
 # without touching results/. REF defaults to the row's libpd golden; any .out file works (another mode's
 # output, an hvcc golden). (Not GOLDEN: tests/Makefile's GOLDEN is the goldens' directory.)
 PATCH = $(patsubst %-hvcc,%,$(patsubst %-libpd,%,$(patsubst %-pdlang,%,$(patsubst %-wasm32,%,$(patsubst \
-    %-thumbv7em,%,$(firstword $(subst -hb, ,$(ROW))))))))
+    %-thumbv7em,%,$(patsubst %-fmathhost,%,$(firstword $(subst -hb, ,$(ROW)))))))))
 REF ?= golden/libpd/$(PATCH).out
 .PHONY: try
 try: $(ROW).out $(REF)
@@ -209,7 +211,7 @@ $(foreach e,$(PARAM_INFO_MARKERS),$(eval golden/hvcc/$(basename $(notdir $(e))).
 HVCC_REF := $(patsubst golden/hvcc/%.out,%,$(filter golden/hvcc/%,$(GOLDENS)))
 patch_hvcc_ref = $(if $(filter $*,$(HVCC_REF)),1)
 patch_family = $(notdir $(patsubst %/,%,$(dir $(firstword $(wildcard $(TESTS)/patches/*/$(1).pd)))))
-$(foreach p,$(HVCC_REF),$(eval $(p)-hvcc.out $(p)-hvcc-wasm32.out $(p)-hvcc-thumbv7em.out: \
+$(foreach p,$(HVCC_REF),$(eval $(p)-hvcc.out $(p)-hvcc-wasm32.out $(p)-hvcc-thumbv7em.out $(p)-hvcc-fmathhost.out: \
     $(TESTS)/cases/$(call patch_family,$(p)).mk))
 
 # pdlang side: compile in the mode the name ends with, link with the suite's host (built for the row's target),
@@ -245,6 +247,24 @@ define host_block_rules
 	@$$(render_env) HOST_BLOCK=$(1) sh $$(TESTS)/tools/render.sh pdlang $$(patch_pd) $$@ $$(patch_events)
 endef
 $(foreach b,$(HOST_BLOCKS),$(eval $(call host_block_rules,$(b))))
+# A derived `<row>-fmathhost` row (tools/cases.py fmath_host_rows): the row's build with -fmath=host, linked with the
+# libm map (each pdlang_* import its libm function), so it renders the row's own output byte for byte. Its `nolibm`
+# check reads the undefined symbols of both builds (<row>.undef, render.sh), so the patch's marker
+# patches/<family>/<patch>.fmath-host is a prerequisite of all its outputs: a row rendered before the marker came is
+# rendered again.
+FMATH_MARKERS := $(wildcard $(TESTS)/patches/*/*.fmath-host)
+$(foreach e,$(FMATH_MARKERS),$(eval \
+    $(foreach m,$(OUT_MODES),$(basename $(notdir $(e)))-$(m).out): $(e)))
+HOSTMATH_SRC := $(TESTS)/../examples/host-c/hostmath_libm.c $(TESTS)/../include/pdlang.h
+hostmath_libm.o: $(HOSTMATH_SRC)
+	$(CC) -O2 -Wall -c $< -o $@
+%-libpd-fmathhost.out: %.pd $(PDLANG_BIN) host.o hostmath_libm.o
+	@$(render_env) FMATH_HOST=hostmath_libm.o sh $(TESTS)/tools/render.sh libpd $(patch_pd) $@ $(patch_events)
+%-pdlang-fmathhost.out: %.pd $(PDLANG_BIN) host.o hostmath_libm.o
+	@$(render_env) FMATH_HOST=hostmath_libm.o sh $(TESTS)/tools/render.sh pdlang $(patch_pd) $@ $(patch_events)
+%-hvcc-fmathhost.out: %.pd $(PDLANG_BIN) host.o hostmath_libm.o
+	@$(render_env) RECEIVE_ALL=$(patch_receive_all)$(patch_hvcc_ref) FMATH_HOST=hostmath_libm.o \
+	    sh $(TESTS)/tools/render.sh hvcc $(patch_pd) $@ $(patch_events)
 
 # Goldens: vanilla Pd through libpd.
 libpd_render: $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(TESTS)/events.h $(LIBPD)/lib/libpd.a
@@ -383,7 +403,9 @@ golden/hvcc-wasm32/%.verify: golden/hvcc-wasm32/%.out %.pd
 # (the prerequisites of the rule with the recipe come first); the checks put <row>.out first (checks/_dsp.py args).
 $(foreach r,$(ALL_ROWS),$(eval $(r): $(r).out))
 include $(CASES)
-# The derived rows' rules (above), written from cases/*.mk; make remakes this file when they change and restarts.
-derived.mk: $(CASES) $(TESTS)/tools/cases.py
+# The derived rows' rules (above), written from cases/*.mk and the markers that derive rows (.wasm-golden,
+# .host-blocks, .fmath-host); make remakes this file when they change and restarts.
+derived.mk: $(CASES) $(TESTS)/tools/cases.py $(wildcard $(TESTS)/patches/*/*.wasm-golden \
+    $(TESTS)/patches/*/*.host-blocks $(TESTS)/patches/*/*.fmath-host)
 	@python3 $(TESTS)/tools/cases.py --derived-mk $(CASES) > $@.tmp && mv $@.tmp $@
 include derived.mk
