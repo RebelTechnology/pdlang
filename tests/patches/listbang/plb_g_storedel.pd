@@ -1,0 +1,18 @@
+#N canvas 0 0 700 400 12;
+#X obj 10 10 loadbang;
+#X obj 10 40 del 20;
+#X obj 10 70 list store 1 2;
+#X obj 10 100 print stored;
+#X obj 150 40 del 30;
+#X obj 150 70 list length;
+#X obj 150 100 print lend;
+#X obj 300 40 osc~ 440;
+#X obj 300 80 dac~;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 2 0 3 0;
+#X connect 0 0 4 0;
+#X connect 4 0 5 0;
+#X connect 5 0 6 0;
+#X connect 7 0 8 0;
+#X connect 7 0 8 1;
