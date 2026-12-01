@@ -4225,10 +4225,7 @@ impl<'a> QSim<'a> {
                 };
                 let idx = if h0 == hsym { 1 } else { 0 };
                 if idx >= msg.len() {
-                    return Err(cerr(
-                        n,
-                        "a lone `symbol` atom into `sel` / `route` / `swap`: hvcc reads element 1 of a 1-element message (past its end: undefined)",
-                    ));
+                    return Err(cerr(n, super::prims::SWITCH_LONE_SYMBOL_REFUSAL));
                 }
                 self.switch_at(n, msg, idx, route, out, depth)
             }

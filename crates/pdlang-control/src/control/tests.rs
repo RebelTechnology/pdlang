@@ -1411,7 +1411,7 @@ fn list_helpers_match_hvcc_c() {
     assert_eq!(list_int_at(&[f(-1.9)], 0, "x"), Ok(-1));
     assert!(list_int_at(&[sy("a")], 0, "x")
         .unwrap_err()
-        .contains("SYMBOL"));
+        .contains("a symbol element"));
     assert!(list_int_at(&[f(1.0)], 1, "x")
         .unwrap_err()
         .contains("past the end"));

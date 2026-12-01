@@ -608,14 +608,14 @@ pub(super) fn list_int_at(m: &[MAtom], i: usize, what: &str) -> Result<i32, Stri
         Some(MAtom::Bang) => 0.0,
         Some(_) => {
             return Err(format!(
-                "{}: hvcc reads `msg_getFloat` of a SYMBOL element (its pointer bits; \
+                "{}: hvcc reads a symbol element of the message as a float (its pointer bits, \
                  target-dependent), so it is not supported",
                 what
             ))
         }
         None => {
             return Err(format!(
-                "{}: hvcc reads `msg_getFloat(m, {})` past the end of a {}-element message \
+                "{}: hvcc reads element {} of a {}-element message, past its end \
                  (undefined), so it is not supported",
                 what,
                 i,
@@ -729,11 +729,17 @@ pub(crate) fn atom_hash(a: &MAtom) -> u32 {
     }
 }
 
-/// Cycle 71 (B79): a lone `symbol` atom into `del` / `delay` (hvcc's switchcase reads element 1 of a
-/// 1-element message: `hv_assert(i < msg_getNumElements(m))` in msg_getHash, quotes fm7-cycle71 [W2]).
+/// A lone `symbol` atom into `del` / `delay`: hvcc's switchcase reads element 1 of a 1-element message
+/// (`hv_assert(i < msg_getNumElements(m))` in msg_getHash, quotes fm7-cycle71 [W2]; hvcc's reference build aborts).
 pub(crate) const DEL_LONE_SYMBOL_REFUSAL: &str =
-    "a lone `symbol` atom into `del` / `delay`: hvcc's switchcase reads \
-     element 1 of a 1-element message (msg_getHash past the end, an assert in hvcc)";
+    "a lone `symbol` atom into `del` / `delay`: hvcc reads element 1 of a 1-element message \
+     (past its end: hvcc's build stops on an assertion)";
+
+/// A lone `symbol` atom into `sel` / `route` / `swap` (hvcc's switchcase, as `DEL_LONE_SYMBOL_REFUSAL`): the static
+/// schedule (sim.rs) and the run-time queue (qsim.rs) refuse it with this one text.
+pub(crate) const SWITCH_LONE_SYMBOL_REFUSAL: &str =
+    "a lone `symbol` atom into `sel` / `route` / `swap`: hvcc reads element 1 of a 1-element message \
+     (past its end: undefined)";
 
 /// Cycle 71 (B79): the element hvcc's generated `__switchcase` switches on (ControlSwitchcase.get_C_impl, quotes
 /// fm7-cycle71 [W1]): element 1 when element 0 hashes to "symbol" (a `symbol` symbol, or a float whose bits are that
@@ -1409,7 +1415,7 @@ fn pd_array_data_skip(
             }
             return Err(tref(format!(
                 "`{}` (node {}) may write it (a run-time `array {}` over a table written at run time is not built \
-                 yet, B88)",
+                 yet)",
                 pd_writer_label(m),
                 m.index,
                 pd_array_sub_name(reader)
@@ -1432,7 +1438,7 @@ fn pd_array_data_skip(
         if writes {
             return Err(tref(format!(
                 "`{}` (node {}) may write it (a second writer, `tabwrite~` / `tabsend~` / `soundfiler` / a message or \
-                 `send` to the table, of a table written at run time is not built yet, B88)",
+                 `send` to the table, of a table written at run time is not built yet)",
                 m.name, m.index
             )));
         }
@@ -2438,7 +2444,7 @@ fn pd_mtab_add(
                     r,
                     &format!(
                         "over table `{}`, which `{}` (node {}) writes at run time (over a table written at run time, \
-                         a second writer `tabwrite~` / `tabsend~` / `soundfiler` is not built yet, B88)",
+                         a second writer `tabwrite~` / `tabsend~` / `soundfiler` is not built yet)",
                         name,
                         pd_writer_label(n),
                         n.index
