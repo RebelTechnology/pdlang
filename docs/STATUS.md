@@ -175,7 +175,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `metro` | periodic bang | subset | trace | trace |
 | `line` | control ramp | full | trace | trace |
 | `pack` | list pack, also into signal objects through `unpack` (float slots; hvcc mode a list into `sig~`, `osc~` too) | static | trace | trace |
-| `unpack` | list unpack (pd modes' queue: float and symbol slots), also into signal objects (`sig~`, `osc~`, a `*~` inlet) | full | trace | trace |
+| `unpack` | list unpack (pd modes, queue and static: float and symbol slots), also into signal objects (`sig~`, `osc~`, a `*~` inlet) | full | trace | trace |
 | `list` | append / prepend / split / trim / length, into signal objects too (pd modes: any args, the queue, a run-time right inlet) | subset | trace | trace |
 | `until` | loop; libpd / pdlang mode Pd's on the static schedule and the run-time queue (a count, a bang until stopped) | subset | trace | trace |
 | `route` `select`/`sel` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet); pd modes: route by type (`float` `list`..) | full | trace | trace |
@@ -409,7 +409,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `linedrive` in hvcc mode (an unknown object there); a list of two floats into its main inlet in the pd modes | refused |
 | `scale` in hvcc mode (an unknown object there); in the pd modes a list of two floats, a symbol, `@classic` | refused |
 | A patch with more than 32 C external instances or classes, or 64 inlets or outlets the shim makes, is refused at build time by name | refused |
-| The twenty-one control classes in one shim-hosted probe within the shim's tables (`extsig`, `p262_zzz_control_classes`) | PASS |
+| The twenty-one control classes in one shim-hosted probe within the shim's tables (`cyclone-ext`, `p262_zzz_control_classes`) | PASS |
 | `atodb~` as cyclone's own C through the shim: 2 rows inf dB vs libpd running the real C, negative samples a NaN, both pd modes (`cyclone-ext`) | PASS |
 | `dbtoa~` as cyclone's own C through the shim: 2 rows inf dB vs libpd running the real C, -60..60 dB, a `sig~` constant, both pd modes (`cyclone-ext`) | PASS |
 | `delta~` as cyclone's own C through the shim: 3 rows inf dB vs libpd running the real C, wrap, noise, block edges, both pd modes (`cyclone-ext`) | PASS |

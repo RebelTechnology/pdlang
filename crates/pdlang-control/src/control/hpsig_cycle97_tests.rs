@@ -88,7 +88,7 @@ fn a_host_parameter_into_lop_inlet_0_builds_a_queue_plan() {
 // `if (msg_isFloat(m,0))`, so a non-float leaves the loadbang-seeded creation-arg coefficients unchanged (verified on
 // hilbert~'s `clear`, loop evidence cycle222-worker1). hvcc mode drops such an edge (the filter pdlang already folds
 // statically); a float / list message changes a coefficient at run time and stays refused (B13); pd modes keep
-// PD_BIQUAD_SET_REFUSAL. hilbert~ itself is the `philbert_abs` probe (harness/testdata/hilbert-cycle222); here are the
+// PD_BIQUAD_SET_REFUSAL. hilbert~ itself is the `philbert_abs` rows' patch (tests/cases/hvhilbert.mk); here are the
 // top-level biquad~ shapes the same code paths see.
 
 use crate::pdparse::CompatMode;
