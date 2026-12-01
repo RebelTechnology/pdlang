@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 342
+Last updated: cycle 343
 
 ## Legend
 
@@ -176,7 +176,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `line` | control ramp | full | trace | trace |
 | `pack` | list pack, also into signal objects through `unpack` (float slots; hvcc mode a list into `sig~`, `osc~` too) | static | trace | trace |
 | `unpack` | list unpack (pd modes, queue and static: float and symbol slots), also into signal objects (`sig~`, `osc~`, a `*~` inlet) | full | trace | trace |
-| `list` | append / prepend / split / trim / length, into signal objects too (pd modes: any args, the queue, a run-time right inlet) | subset | trace | trace |
+| `list` | append prepend split trim length store; all but store into signals, the queue (pd modes: any args, run-time right inlet) | subset | trace | trace |
 | `until` | loop; libpd / pdlang mode Pd's on the static schedule and the run-time queue (a count, a bang until stopped) | subset | trace | trace |
 | `route` `select`/`sel` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet); pd modes: route by type (`float` `list`..) | full | trace | trace |
 | `moses` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | static | trace | trace |
@@ -607,6 +607,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Run-time queue (libpd / pdlang): `add*` into a message box; `set` of another shape, or into a box with `$k`, a symbol, `,` `;` or a `send` | refused |
 | Run-time queue (libpd / pdlang): `list append` / `prepend` / `split` right inlet set at run time in the creation atoms' shape, floats in cells | PASS |
 | Run-time queue (libpd / pdlang): a `list append` / `prepend` / `split` right-inlet message of another shape (a run-time length or symbol) | refused |
+| Static schedule (libpd / pdlang): `list store <atoms>` as Pd's stored list; a bang into a bare `list length` / `list split` as Pd's empty list | PASS |
+| Run-time queue (libpd / pdlang): `list store`, with creation atoms or without | refused |
 | `soundfiler read` embedded (libpd / pdlang): Pd's flags, sizes, zeroing, info list, frames and posts at load, bit-exact floats | PASS |
 | `soundfiler read` by the host at load (libpd / pdlang, queue): outlets, fixed tables, `-resize` into `tabread4~`, `array size`, `array get o c` | PASS |
 | A host read in a sub-patch beside a signal sub-patch, or sent through a `;` message into `[r]` (libpd / pdlang, queue) | PASS |
