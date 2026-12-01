@@ -33,7 +33,9 @@ Fails (exit 1) when
 - a tests/patches/<family>/<patch>.fmath-host marker has no patch beside it, is not empty, or its patch has no row;
 - a row names an hvcc golden (golden/hvcc/...) but is not a -hvcc row, or the golden is not its own patch's;
 - a check argument names a golden (cases.arg_goldens) that is not the row's own patch's libpd or hvcc golden, or is
-  the row's prerequisite already.
+  the row's prerequisite already;
+- cases/hvscope.mk's `# supported.md <row>, <section>: <name>` lines are not the rows of mainline hvcc's
+  supported.md ($PDLANG_HVCC_SRC) in its order, one names no -hvcc row, or a rule of the family is not mapped.
 
 The rows the suite derives from the hvcc-golden rows (cases.derived_rows: `<patch>-hvcc-wasm32`, the row's checks,
 and `<patch>-hvcc-thumbv7em`, the check `link`) are counted in the summary line, and their check scripts must exist;
@@ -382,6 +384,47 @@ for _, name, path in files:
     if not any(r.rsplit("-", 1)[0] == patch for r, _, _ in rows):
         errors.append(f"{path}: the patch has no libpd, pdlang or hvcc row")
 
+# cases/hvscope.mk (harness/hvcc_scope.py --write): its `# supported.md <row>, <section>: <name>` lines map each row
+# of mainline hvcc's docs/reference/objects/supported.md (the hvcc checkout at $PDLANG_HVCC_SRC) to a -hvcc row of the
+# suite, in supported.md's order; every rule of the family is mapped. A supported.md row added, removed or renamed
+# fails here until the generator writes the family again. The table is read as hvcc_scope.py's supported_rows reads it.
+nscope = 0
+scope_mk = next((mk for fam, mk in family_of.items() if fam == "hvscope"), None)
+if scope_mk is not None:
+    md = os.path.join(os.environ.get("PDLANG_HVCC_SRC", ""), "docs", "reference", "objects", "supported.md")
+    if not os.environ.get("PDLANG_HVCC_SRC") or not os.path.isfile(md):
+        errors.append(f"{scope_mk}: its rows are checked against hvcc's supported.md: set PDLANG_HVCC_SRC to the hvcc "
+                      f"checkout (no file {md})")
+    else:
+        want, sec = [], None
+        for ln in open(md).read().splitlines():
+            if ln.startswith("## "):
+                sec = ln[3:].strip()
+                continue
+            m = re.match(r"\| (.+?) \| (.*)\|\s*$", ln)
+            if sec in ("Message Objects", "Signal Objects", "Cyclone", "Other externals", "Supported Abstractions") \
+                    and m and m.group(1).strip() not in ("object", "---"):
+                want.append((sec, m.group(1).replace("\\|", "|").strip()))
+        mapped, mapped_rows = [], set()
+        for n, ln in enumerate(open(scope_mk), 1):
+            m = re.match(r"# supported\.md (\S+), ([^:]+): (.+)$", ln.rstrip("\n"))
+            if not m:
+                continue
+            mapped.append((m.group(2), m.group(3)))
+            mapped_rows.add(m.group(1))
+            if m.group(1) not in seen or not m.group(1).endswith("-hvcc"):
+                errors.append(f"{scope_mk}:{n}: {m.group(3)}: mapped to {m.group(1)}, which is no -hvcc row of cases/")
+        for s, name in [w for w in want if w not in mapped]:
+            errors.append(f"{scope_mk}: supported.md row {s}: {name} has no suite row (harness/hvcc_scope.py --write)")
+        for s, name in [w for w in mapped if w not in want]:
+            errors.append(f"{scope_mk}: {s}: {name} is mapped but is no row of supported.md")
+        if not [w for w in want if w not in mapped] and mapped != want:
+            errors.append(f"{scope_mk}: the mapped rows are not in supported.md's order (or one is mapped twice)")
+        for row, _, _ in cases.read([scope_mk])[0]:
+            if row not in mapped_rows:
+                errors.append(f"{scope_mk}: {row}: no `# supported.md {row}, <section>: <name>` line maps it")
+        nscope = len(want)
+
 derived = cases.derived_rows(rows, cases.wasm_golden_patches(sys.argv[3:]))
 hb_rows = cases.host_block_rows(rows, sys.argv[3:])
 fm_rows = cases.fmath_host_rows(rows, sys.argv[3:])
@@ -403,5 +446,6 @@ print(f"validate: {len(rows) + len(derived)} rows ({nwasm} wasm32 renders and "
       f"{nevents} event files, {nmarkers} receive-all markers, {nsends} host-sends markers, {ninfo} param-info "
       f"markers, {nextpath} ext-path "
       f"markers, {nsr} rate markers, "
-      f"{nframes} frames markers, {nhvcc} hvcc goldens ({nwasmg} with an emcc golden), {len(errors)} errors")
+      f"{nframes} frames markers, {nhvcc} hvcc goldens ({nwasmg} with an emcc golden), {nscope} hvcc supported.md "
+      f"rows mapped, {len(errors)} errors")
 sys.exit(1 if errors else 0)
