@@ -6435,3 +6435,7 @@ mod listq_tests;
 #[cfg(test)]
 #[path = "listright_tests.rs"]
 mod listright_tests;
+
+#[cfg(test)]
+#[path = "listsel_tests.rs"]
+mod listsel_tests;
