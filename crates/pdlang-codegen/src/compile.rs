@@ -92,8 +92,8 @@ pub struct Request<'a> {
     /// `--max-pending-messages=<n>`: the largest pool of a run-time queue delay (libpd / pdlang mode; hvcc mode keeps
     /// hvcc's 8 slots). 256 is the default ([`pdlang_control::control::PD_DELAY_SLOTS_MAX`]).
     pub max_pending_messages: u32,
-    /// The plain receives exposed to the host as entry points (a `pdlang_send_message` target, a type-4 descriptor
-    /// entry): `None` = every connected receive (`--host-receive-all`), `Some(names)` = only these (`--host-receive`),
+    /// The plain receives exposed to the host as entry points (a `pdlang_send_message` / `pdlang_send` target, a
+    /// type-4 descriptor entry): `None` = every connected receive (`--host-receive-all`), `Some(names)` = only these (`--host-receive`),
     /// besides the externs, the MIDI input names and a value GUI's receive nothing sends to, which are exposed either way.
     /// A receive nothing sends to that is not exposed never fires (`unexposed-receive`); a listed name no receive uses
     /// warns `unused-host-receive`.
@@ -591,7 +591,7 @@ mod tests {
 
     /// The ctx-ABI entry points every patch defines (always present), by their `format!` base
     /// names. The conditional ones (`pdlang_ctx_max_sr` with delay lines, `pdlang_num_inputs` /
-    /// `pdlang_process_in` with audio input, `pdlang_send_message` with a host receiver,
+    /// `pdlang_process_in` with audio input, `pdlang_send_message` and `pdlang_send` with a host receiver,
     /// `pdlang_param_info` with host params) are covered by the driver header test on a patch that
     /// has them.
     const CTX_ENTRY_BASES: &[&str] = &[
