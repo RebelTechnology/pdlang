@@ -1,0 +1,8 @@
+#N canvas 0 50 450 300 12;
+#X obj 20 20 loadbang;
+#X obj 120 20 phasor~ 375;
+#X obj 20 100 snapshot~ 3;
+#X obj 20 140 print S;
+#X connect 0 0 2 0;
+#X connect 1 0 2 0;
+#X connect 2 0 3 0;

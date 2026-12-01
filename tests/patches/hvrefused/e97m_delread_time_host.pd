@@ -1,0 +1,12 @@
+#N canvas 0 0 600 400 10;
+#X obj 10 10 r Time @hv_param 1 20 10;
+#X obj 10 50 * 1;
+#X obj 10 90 delread~ e97m 5;
+#X obj 150 10 osc~ 220;
+#X obj 150 50 delwrite~ e97m 40;
+#X obj 10 140 dac~;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 2 0 5 0;
+#X connect 2 0 5 1;
+#X connect 3 0 4 0;

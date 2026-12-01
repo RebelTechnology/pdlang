@@ -1,0 +1,16 @@
+#N canvas 0 0 400 300 10;
+#X obj 10 10 loadbang;
+#X obj 10 40 metro 50;
+#X msg 10 70 send foo;
+#X obj 10 100 list store 1 2;
+#X obj 10 130 print L;
+#X obj 200 100 r foo;
+#X obj 200 130 print F;
+#X obj 300 100 r bar;
+#X obj 300 130 print B;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 2 0 3 0;
+#X connect 3 0 4 0;
+#X connect 5 0 6 0;
+#X connect 7 0 8 0;

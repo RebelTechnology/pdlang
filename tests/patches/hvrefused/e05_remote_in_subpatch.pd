@@ -1,0 +1,11 @@
+#N canvas 0 0 300 300 10;
+#X obj 10 10 loadbang;
+#N canvas 0 0 200 200 sub 0;
+#X obj 10 10 inlet;
+#X msg 10 40 a \; x 1;
+#X connect 0 0 1 0;
+#X restore 10 40 pd sub;
+#X obj 100 10 r x;
+#X obj 100 100 print;
+#X connect 0 0 1 0;
+#X connect 2 0 3 0;

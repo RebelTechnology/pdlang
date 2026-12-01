@@ -1,0 +1,8 @@
+#N canvas 0 50 450 300 12;
+#X obj 20 20 phasor~ 375;
+#X obj 20 60 threshold~ 0.5 0 0.25 0;
+#X obj 20 100 f 7;
+#X obj 20 140 print T;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 2 0 3 0;

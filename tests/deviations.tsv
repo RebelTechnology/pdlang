@@ -289,3 +289,216 @@ phm_exprsig-libpd	snr	ulp-level sample differences vs libpd: libpd.a's -ffast-ma
 phm_exprsig-pdlang	snr	ulp-level sample differences vs libpd: libpd.a's -ffast-math x_vexp_fun.o loops call glibc's libmvec (_ZGVbN4v_expf, _ZGVbN4v_sinf, ... one per function), pdlang the scalar libm; held at 145.61 dB less 0.1	/opt/libpd/lib/libpd.a x_vexp_fun.o (nm -u)
 phm_exprctl-libpd	snr	ulp-level sample differences vs libpd (not localised: 3328 of 96256 samples, at most 1.19e-07), held at 153.25 dB less 0.1	tests/cases/hostmath.mk
 phm_exprctl-pdlang	snr	ulp-level sample differences vs libpd (not localised: 3328 of 96256 samples, at most 1.19e-07), held at 153.25 dB less 0.1	tests/cases/hostmath.mk
+e_dollar-hvcc	refused	hvcc mode refuses a delay-line shape whose hvcc behaviour pdlang does not verify (a `$` table name, two writers of one table, a read longer than the line, a read with no writer)	docs/DESIGN-delay.md
+e_dupw-hvcc	refused	hvcc mode refuses a delay-line shape whose hvcc behaviour pdlang does not verify (a `$` table name, two writers of one table, a read longer than the line, a read with no writer)	docs/DESIGN-delay.md
+e_long-hvcc	refused	hvcc mode refuses a delay-line shape whose hvcc behaviour pdlang does not verify (a `$` table name, two writers of one table, a read longer than the line, a read with no writer)	docs/DESIGN-delay.md
+e_nowriter-hvcc	refused	hvcc mode refuses a delay-line shape whose hvcc behaviour pdlang does not verify (a `$` table name, two writers of one table, a read longer than the line, a read with no writer)	docs/DESIGN-delay.md
+h2_nowriter-hvcc	refused	hvcc mode refuses a `vd~` / `delwrite~` shape whose hvcc behaviour pdlang does not verify (no writer, a `$` table name, a delay time read from the line)	docs/DESIGN-delay.md
+h4_dollar-hvcc	refused	hvcc mode refuses a `vd~` / `delwrite~` shape whose hvcc behaviour pdlang does not verify (no writer, a `$` table name, a delay time read from the line)	docs/DESIGN-delay.md
+h5_vdtime_from_delay-hvcc	refused	hvcc mode refuses a `vd~` / `delwrite~` shape whose hvcc behaviour pdlang does not verify (no writer, a `$` table name, a delay time read from the line)	docs/DESIGN-delay.md
+k4_refused_mulzero_fanin-hvcc	refused	hvcc mode refuses a fan-in with a `*~ 0` branch, which hvcc deletes with its connections: that fan-in is not verified	docs/HVCC-SCOPE.md
+h05_env-hvcc	refused	hvcc mode refuses a control shape outside the static loadbang schedule (control reading a signal, a re-armed `del`, a message into a signal-only object, `$0`, `del` units, a trigger `s`)	docs/DESIGN-control.md
+h10_self_retrigger-hvcc	refused	hvcc mode refuses a control shape outside the static loadbang schedule (control reading a signal, a re-armed `del`, a message into a signal-only object, `$0`, `del` units, a trigger `s`)	docs/DESIGN-control.md
+h11_msg_into_dac-hvcc	refused	hvcc mode refuses a control shape outside the static loadbang schedule (control reading a signal, a re-armed `del`, a message into a signal-only object, `$0`, `del` units, a trigger `s`)	docs/DESIGN-control.md
+h12_signal_into_msg-hvcc	refused	hvcc mode refuses a control shape outside the static loadbang schedule (control reading a signal, a re-armed `del`, a message into a signal-only object, `$0`, `del` units, a trigger `s`)	docs/DESIGN-control.md
+h13_dollar0-hvcc	refused	hvcc mode refuses a control shape outside the static loadbang schedule (control reading a signal, a re-armed `del`, a message into a signal-only object, `$0`, `del` units, a trigger `s`)	docs/DESIGN-control.md
+h17_del_units-hvcc	refused	hvcc mode refuses a control shape outside the static loadbang schedule (control reading a signal, a re-armed `del`, a message into a signal-only object, `$0`, `del` units, a trigger `s`)	docs/DESIGN-control.md
+h18_trigger_s-hvcc	refused	hvcc mode refuses a control shape outside the static loadbang schedule (control reading a signal, a re-armed `del`, a message into a signal-only object, `$0`, `del` units, a trigger `s`)	docs/DESIGN-control.md
+e01_dac_ch3-hvcc	refused	hvcc mode refuses a `dac~` channel pdlang does not render or verify, or a message into an inlet hvcc's `sig~` / `osc~` lack	docs/HVCC-SCOPE.md
+e02_dac_ch0-hvcc	refused	hvcc mode refuses a `dac~` channel pdlang does not render or verify, or a message into an inlet hvcc's `sig~` / `osc~` lack	docs/HVCC-SCOPE.md
+e03_dac_nonint-hvcc	refused	hvcc mode refuses a `dac~` channel pdlang does not render or verify, or a message into an inlet hvcc's `sig~` / `osc~` lack	docs/HVCC-SCOPE.md
+e04_dac_symbol-hvcc	refused	hvcc mode refuses a `dac~` channel pdlang does not render or verify, or a message into an inlet hvcc's `sig~` / `osc~` lack	docs/HVCC-SCOPE.md
+e05_dac_dup-hvcc	refused	hvcc mode refuses a `dac~` channel pdlang does not render or verify, or a message into an inlet hvcc's `sig~` / `osc~` lack	docs/HVCC-SCOPE.md
+e06_dac_inlet_beyond-hvcc	refused	hvcc mode refuses a `dac~` channel pdlang does not render or verify, or a message into an inlet hvcc's `sig~` / `osc~` lack	docs/HVCC-SCOPE.md
+e01_sig_plus_msg_freq-hvcc	refused	hvcc mode refuses a signal `osc~` with a mixed or signal phase input, which hvcc compiles while ignoring one input	docs/HVCC-SCOPE.md
+e02_sig_into_phase-hvcc	refused	hvcc mode refuses a signal `osc~` with a mixed or signal phase input, which hvcc compiles while ignoring one input	docs/HVCC-SCOPE.md
+e09_sig_inlet1-hvcc	refused	hvcc mode refuses a `dac~` channel pdlang does not render or verify, or a message into an inlet hvcc's `sig~` / `osc~` lack	docs/HVCC-SCOPE.md
+e10_osc_inlet2-hvcc	refused	hvcc mode refuses a `dac~` channel pdlang does not render or verify, or a message into an inlet hvcc's `sig~` / `osc~` lack	docs/HVCC-SCOPE.md
+e11_sig_symarg-hvcc	refused	hvcc mode refuses a `dac~` channel pdlang does not render or verify, or a message into an inlet hvcc's `sig~` / `osc~` lack	docs/HVCC-SCOPE.md
+e12_osc_phase_one-hvcc	refused	hvcc mode refuses a `dac~` channel pdlang does not render or verify, or a message into an inlet hvcc's `sig~` / `osc~` lack	docs/HVCC-SCOPE.md
+re1_dac_11-hvcc	refused	hvcc mode refuses two `dac~` inlets on one channel, a channel outside stereo, or a message into a signal-only object	docs/HVCC-SCOPE.md
+re2_dac_ch3-hvcc	refused	hvcc mode refuses two `dac~` inlets on one channel, a channel outside stereo, or a message into a signal-only object	docs/HVCC-SCOPE.md
+re3_msg_into_abs-hvcc	refused	hvcc mode refuses two `dac~` inlets on one channel, a channel outside stereo, or a message into a signal-only object	docs/HVCC-SCOPE.md
+e01_catch_inlet-hvcc	refused	hvcc mode refuses a connection or argument hvcc's abstraction does not have (a `catch~` inlet, a lone `catch~`, `mtof~` / `dbtorms~` / `samphold~` extras)	docs/HVCC-SCOPE.md
+e02_catch_nothrow-hvcc	refused	hvcc mode refuses a connection or argument hvcc's abstraction does not have (a `catch~` inlet, a lone `catch~`, `mtof~` / `dbtorms~` / `samphold~` extras)	docs/HVCC-SCOPE.md
+e01_ftom_arg-hvcc	refused	hvcc mode refuses an argument, inlet or zero input of hvcc's `ftom~` / `powtodb~` / `rmstodb~` abstraction that pdlang does not verify	docs/DESIGN-log2.md
+e02_powtodb_inlet1-hvcc	refused	hvcc mode refuses an argument, inlet or zero input of hvcc's `ftom~` / `powtodb~` / `rmstodb~` abstraction that pdlang does not verify	docs/DESIGN-log2.md
+e03_rmstodb_noinput-hvcc	refused	hvcc mode refuses an argument, inlet or zero input of hvcc's `ftom~` / `powtodb~` / `rmstodb~` abstraction that pdlang does not verify	docs/DESIGN-log2.md
+e08_mtof_arg-hvcc	refused	hvcc mode refuses a connection or argument hvcc's abstraction does not have (a `catch~` inlet, a lone `catch~`, `mtof~` / `dbtorms~` / `samphold~` extras)	docs/HVCC-SCOPE.md
+e11_dbtorms_inlet1-hvcc	refused	hvcc mode refuses a connection or argument hvcc's abstraction does not have (a `catch~` inlet, a lone `catch~`, `mtof~` / `dbtorms~` / `samphold~` extras)	docs/HVCC-SCOPE.md
+e12_samphold_inlet2-hvcc	refused	hvcc mode refuses a connection or argument hvcc's abstraction does not have (a `catch~` inlet, a lone `catch~`, `mtof~` / `dbtorms~` / `samphold~` extras)	docs/HVCC-SCOPE.md
+e04_div_int_ub-hvcc	refused	hvcc mode refuses a control binop whose C result is undefined or target-defined, or an `inf` / `nan` argument hvcc cannot convert at generation	docs/DESIGN-control.md
+e05_binop_nan-hvcc	refused	hvcc mode refuses a control binop whose C result is undefined or target-defined, or an `inf` / `nan` argument hvcc cannot convert at generation	docs/DESIGN-control.md
+e06_b34_sig_inf-hvcc	refused	hvcc mode refuses a control binop whose C result is undefined or target-defined, or an `inf` / `nan` argument hvcc cannot convert at generation	docs/DESIGN-control.md
+e07_b34_osc_nan-hvcc	refused	hvcc mode refuses a control binop whose C result is undefined or target-defined, or an `inf` / `nan` argument hvcc cannot convert at generation	docs/DESIGN-control.md
+e08_b34_mul_neginf-hvcc	refused	hvcc mode refuses a control binop whose C result is undefined or target-defined, or an `inf` / `nan` argument hvcc cannot convert at generation	docs/DESIGN-control.md
+e09_b34_lop_inf-hvcc	refused	hvcc mode refuses a control binop whose C result is undefined or target-defined, or an `inf` / `nan` argument hvcc cannot convert at generation	docs/DESIGN-control.md
+e10_b34_ctl_plus_NaN-hvcc	refused	hvcc mode refuses a control binop whose C result is undefined or target-defined, or an `inf` / `nan` argument hvcc cannot convert at generation	docs/DESIGN-control.md
+e11_b34_clip_Infinity-hvcc	refused	hvcc mode refuses a control binop whose C result is undefined or target-defined, or an `inf` / `nan` argument hvcc cannot convert at generation	docs/DESIGN-control.md
+j5x_selfcold_hvcc_crash-hvcc	refused	hvcc mode refuses a control self-connection, on which hvcc fails at generation	docs/DESIGN-control.md
+e02_remote_from_outlet1-hvcc	refused	hvcc mode refuses a `;` message box or a send whose wiring hvcc rewrites differently from Pd, or a right-inlet send hvcc rejects	docs/DESIGN-control-runtime.md
+e04_send_right_inlet-hvcc	refused	hvcc mode refuses a `;` message box or a send whose wiring hvcc rewrites differently from Pd, or a right-inlet send hvcc rejects	docs/DESIGN-control-runtime.md
+e05_remote_in_subpatch-hvcc	refused	hvcc mode refuses a `;` message box or a send whose wiring hvcc rewrites differently from Pd, or a right-inlet send hvcc rejects	docs/DESIGN-control-runtime.md
+e06_recv_priority_arg-hvcc	refused	hvcc mode refuses a `;` message box or a send whose wiring hvcc rewrites differently from Pd, or a right-inlet send hvcc rejects	docs/DESIGN-control-runtime.md
+e08_edge_into_receive-hvcc	refused	hvcc mode refuses a `;` message box or a send whose wiring hvcc rewrites differently from Pd, or a right-inlet send hvcc rejects	docs/DESIGN-control-runtime.md
+e02_unop_creation_arg-hvcc	refused	hvcc mode refuses a control unop argument hvcc's abstraction lacks, or an operand whose C integer or NaN result is undefined	docs/DESIGN-control-runtime.md
+e04_mod_int_k_zero-hvcc	refused	hvcc mode refuses a control unop argument hvcc's abstraction lacks, or an operand whose C integer or NaN result is undefined	docs/DESIGN-control-runtime.md
+e05_shl_count_32-hvcc	refused	hvcc mode refuses a control unop argument hvcc's abstraction lacks, or an operand whose C integer or NaN result is undefined	docs/DESIGN-control-runtime.md
+e06_max_signed_zero-hvcc	refused	hvcc mode refuses a control unop argument hvcc's abstraction lacks, or an operand whose C integer or NaN result is undefined	docs/DESIGN-control-runtime.md
+e07_bimod_int_overflow-hvcc	refused	hvcc mode refuses a control unop argument hvcc's abstraction lacks, or an operand whose C integer or NaN result is undefined	docs/DESIGN-control-runtime.md
+e08_unop_nan-hvcc	refused	hvcc mode refuses a control unop argument hvcc's abstraction lacks, or an operand whose C integer or NaN result is undefined	docs/DESIGN-control-runtime.md
+e10_unop_inlet1-hvcc	refused	hvcc mode refuses a control unop argument hvcc's abstraction lacks, or an operand whose C integer or NaN result is undefined	docs/DESIGN-control-runtime.md
+e11_shr_negative_count-hvcc	refused	hvcc mode refuses a control unop argument hvcc's abstraction lacks, or an operand whose C integer or NaN result is undefined	docs/DESIGN-control-runtime.md
+e13_mod_left_int_ub-hvcc	refused	hvcc mode refuses a control unop argument hvcc's abstraction lacks, or an operand whose C integer or NaN result is undefined	docs/DESIGN-control-runtime.md
+e02_symbol_into_f-hvcc	refused	hvcc mode refuses a symbol into a value object (hvcc stores its hash), or a `sel` / `route` / `pack` / `unpack` / abstraction argument hvcc rejects or does not verify	docs/DESIGN-control-runtime.md
+e03_symbol_into_pack-hvcc	refused	hvcc mode refuses a symbol into a value object (hvcc stores its hash), or a `sel` / `route` / `pack` / `unpack` / abstraction argument hvcc rejects or does not verify	docs/DESIGN-control-runtime.md
+e04_sel_no_args-hvcc	refused	hvcc mode refuses a symbol into a value object (hvcc stores its hash), or a `sel` / `route` / `pack` / `unpack` / abstraction argument hvcc rejects or does not verify	docs/DESIGN-control-runtime.md
+e05_sel_duplicate_hash-hvcc	refused	hvcc mode refuses a symbol into a value object (hvcc stores its hash), or a `sel` / `route` / `pack` / `unpack` / abstraction argument hvcc rejects or does not verify	docs/DESIGN-control-runtime.md
+e06_route_underscore_case-hvcc	refused	hvcc mode refuses a symbol into a value object (hvcc stores its hash), or a `sel` / `route` / `pack` / `unpack` / abstraction argument hvcc rejects or does not verify	docs/DESIGN-control-runtime.md
+e07_lone_symbol_into_route-hvcc	refused	hvcc mode refuses a symbol into a value object (hvcc stores its hash), or a `sel` / `route` / `pack` / `unpack` / abstraction argument hvcc rejects or does not verify	docs/DESIGN-control-runtime.md
+e08_unpack_no_args-hvcc	refused	hvcc mode refuses a symbol into a value object (hvcc stores its hash), or a `sel` / `route` / `pack` / `unpack` / abstraction argument hvcc rejects or does not verify	docs/DESIGN-control-runtime.md
+e09_pack_bad_arg-hvcc	refused	hvcc mode refuses a symbol into a value object (hvcc stores its hash), or a `sel` / `route` / `pack` / `unpack` / abstraction argument hvcc rejects or does not verify	docs/DESIGN-control-runtime.md
+e10_abs_symbol_arg-hvcc	refused	hvcc mode refuses a symbol into a value object (hvcc stores its hash), or a `sel` / `route` / `pack` / `unpack` / abstraction argument hvcc rejects or does not verify	docs/DESIGN-control-runtime.md
+e11_abs_extra_arg-hvcc	refused	hvcc mode refuses a symbol into a value object (hvcc stores its hash), or a `sel` / `route` / `pack` / `unpack` / abstraction argument hvcc rejects or does not verify	docs/DESIGN-control-runtime.md
+e12_sel_nonfinite_case-hvcc	refused	hvcc mode refuses a symbol into a value object (hvcc stores its hash), or a `sel` / `route` / `pack` / `unpack` / abstraction argument hvcc rejects or does not verify	docs/DESIGN-control-runtime.md
+e13_pack_no_inlet-hvcc	refused	hvcc mode refuses a symbol into a value object (hvcc stores its hash), or a `sel` / `route` / `pack` / `unpack` / abstraction argument hvcc rejects or does not verify	docs/DESIGN-control-runtime.md
+e02_list_unknown_type-hvcc	refused	hvcc mode refuses a `list` type or argument hvcc's `__list` lacks or drops, a re-entrant list, or a `list store` index whose C behaviour is undefined	docs/DESIGN-control-runtime.md
+e03_list_numeric_first_arg-hvcc	refused	hvcc mode refuses a `list` type or argument hvcc's `__list` lacks or drops, a re-entrant list, or a `list store` index whose C behaviour is undefined	docs/DESIGN-control-runtime.md
+e04_list_split_creation_arg-hvcc	refused	hvcc mode refuses a `list` type or argument hvcc's `__list` lacks or drops, a re-entrant list, or a `list store` index whose C behaviour is undefined	docs/DESIGN-control-runtime.md
+e06_store_insert_uaf-hvcc	refused	hvcc mode refuses a `list` type or argument hvcc's `__list` lacks or drops, a re-entrant list, or a `list store` index whose C behaviour is undefined	docs/DESIGN-control-runtime.md
+e07_list_reentrant-hvcc	refused	hvcc mode refuses a `list` type or argument hvcc's `__list` lacks or drops, a re-entrant list, or a `list store` index whose C behaviour is undefined	docs/DESIGN-control-runtime.md
+e08_split_point_symbol-hvcc	refused	hvcc mode refuses a `list` type or argument hvcc's `__list` lacks or drops, a re-entrant list, or a `list store` index whose C behaviour is undefined	docs/DESIGN-control-runtime.md
+e09_store_get_no_index-hvcc	refused	hvcc mode refuses a `list` type or argument hvcc's `__list` lacks or drops, a re-entrant list, or a `list store` index whose C behaviour is undefined	docs/DESIGN-control-runtime.md
+e10_store_set_negative_index-hvcc	refused	hvcc mode refuses a `list` type or argument hvcc's `__list` lacks or drops, a re-entrant list, or a `list store` index whose C behaviour is undefined	docs/DESIGN-control-runtime.md
+e11_pack_symbol_from_list-hvcc	refused	hvcc mode refuses a `list` type or argument hvcc's `__list` lacks or drops, a re-entrant list, or a `list store` index whose C behaviour is undefined	docs/DESIGN-control-runtime.md
+e12_store_set_fed_by_list-hvcc	refused	hvcc mode refuses a `list` type or argument hvcc's `__list` lacks or drops, a re-entrant list, or a `list store` index whose C behaviour is undefined	docs/DESIGN-control-runtime.md
+e14_split_point_int_overflow-hvcc	refused	hvcc mode refuses a `list` type or argument hvcc's `__list` lacks or drops, a re-entrant list, or a `list store` index whose C behaviour is undefined	docs/DESIGN-control-runtime.md
+r06_ts_2pow32-hvcc	refused	hvcc mode refuses a timestamp past hvcc's 32-bit sample clock, a `timer` output or argument, or a typed `pipe` hvcc does not model	docs/DESIGN-control-timed.md
+r07_timer_into_binop-hvcc	refused	hvcc mode refuses a timestamp past hvcc's 32-bit sample clock, a `timer` output or argument, or a typed `pipe` hvcc does not model	docs/DESIGN-control-timed.md
+r08_timer_arg-hvcc	refused	hvcc mode refuses a timestamp past hvcc's 32-bit sample clock, a `timer` output or argument, or a typed `pipe` hvcc does not model	docs/DESIGN-control-timed.md
+r09_pipe_two_args-hvcc	refused	hvcc mode refuses a timestamp past hvcc's 32-bit sample clock, a `timer` output or argument, or a typed `pipe` hvcc does not model	docs/DESIGN-control-timed.md
+r10_del_overflow_inf-hvcc	refused	hvcc mode refuses a timestamp past hvcc's 32-bit sample clock, a `timer` output or argument, or a typed `pipe` hvcc does not model	docs/DESIGN-control-timed.md
+q46_r01_metro_period_2pow32-hvcc	refused	hvcc mode refuses a run-time queue shape pdlang does not lower (a period or value past hvcc's 32-bit clock, a remote send from a `metro`, a symbol into `f`)	docs/DESIGN-control-runtime.md
+q46_r04_remote_send_from_metro-hvcc	refused	hvcc mode refuses a run-time queue shape pdlang does not lower (a period or value past hvcc's 32-bit clock, a remote send from a `metro`, a symbol into `f`)	docs/DESIGN-control-runtime.md
+q46_r07_symbol_into_f-hvcc	refused	hvcc mode refuses a run-time queue shape pdlang does not lower (a period or value past hvcc's 32-bit clock, a remote send from a `metro`, a symbol into `f`)	docs/DESIGN-control-runtime.md
+q46_r08_metro_unit_args-hvcc	refused	hvcc mode refuses a run-time queue shape pdlang does not lower (a period or value past hvcc's 32-bit clock, a remote send from a `metro`, a symbol into `f`)	docs/DESIGN-control-runtime.md
+m47_r02_random_seed_negative-hvcc	refused	hvcc mode refuses a `random` seed whose conversion is undefined in C, a loadbang tie in an abstraction, a top-level `outlet~`, capitalised extern names or a trigger `x`: hvcc rejects or does not order them as Pd	docs/HVCC-SCOPE.md
+m47_r03_random_seed_2pow32-hvcc	refused	hvcc mode refuses a `random` seed whose conversion is undefined in C, a loadbang tie in an abstraction, a top-level `outlet~`, capitalised extern names or a trigger `x`: hvcc rejects or does not order them as Pd	docs/HVCC-SCOPE.md
+m47_r05_lib_loadbang_tie-hvcc	refused	hvcc mode refuses a `random` seed whose conversion is undefined in C, a loadbang tie in an abstraction, a top-level `outlet~`, capitalised extern names or a trigger `x`: hvcc rejects or does not order them as Pd	docs/HVCC-SCOPE.md
+m47_r06_top_level_outlet_sig-hvcc	refused	hvcc mode refuses a `random` seed whose conversion is undefined in C, a loadbang tie in an abstraction, a top-level `outlet~`, capitalised extern names or a trigger `x`: hvcc rejects or does not order them as Pd	docs/HVCC-SCOPE.md
+m47_r07_extern_event_capitals-hvcc	refused	hvcc mode refuses a `random` seed whose conversion is undefined in C, a loadbang tie in an abstraction, a top-level `outlet~`, capitalised extern names or a trigger `x`: hvcc rejects or does not order them as Pd	docs/HVCC-SCOPE.md
+m47_r08_trigger_cast_x-hvcc	refused	hvcc mode refuses a `random` seed whose conversion is undefined in C, a loadbang tie in an abstraction, a top-level `outlet~`, capitalised extern names or a trigger `x`: hvcc rejects or does not order them as Pd	docs/HVCC-SCOPE.md
+s48_r02_unknown_after_working_chain-hvcc	refused	hvcc mode refuses an unknown class, a connected `declare` or a print label with a quote: hvcc rejects it or pdlang does not lower it	docs/HVCC-SCOPE.md
+s48_r07_connected_declare_box-hvcc	refused	hvcc mode refuses an unknown class, a connected `declare` or a print label with a quote: hvcc rejects it or pdlang does not lower it	docs/HVCC-SCOPE.md
+s48_r08_print_label_quote-hvcc	refused	hvcc mode refuses an unknown class, a connected `declare` or a print label with a quote: hvcc rejects it or pdlang does not lower it	docs/HVCC-SCOPE.md
+p85_hv14-hvcc	refused	hvcc mode refuses a send to `__hv_init`, an extern init receiver or a loadbang priority hvcc orders differently from Pd	docs/DESIGN-control.md
+p85_hv19-hvcc	refused	hvcc mode refuses a send to `__hv_init`, an extern init receiver or a loadbang priority hvcc orders differently from Pd	docs/DESIGN-control.md
+p85_hv16-hvcc	refused	hvcc mode refuses a send to `__hv_init`, an extern init receiver or a loadbang priority hvcc orders differently from Pd	docs/DESIGN-control.md
+p85_hv20-hvcc	refused	hvcc mode refuses a send to `__hv_init`, an extern init receiver or a loadbang priority hvcc orders differently from Pd	docs/DESIGN-control.md
+p85_lb26-hvcc	refused	hvcc mode refuses a send to `__hv_init`, an extern init receiver or a loadbang priority hvcc orders differently from Pd	docs/DESIGN-control.md
+p85_lb28-hvcc	refused	hvcc mode refuses a send to `__hv_init`, an extern init receiver or a loadbang priority hvcc orders differently from Pd	docs/DESIGN-control.md
+r49_02_symbol_word_arg-hvcc	refused	hvcc mode refuses a `symbol` with a symbol argument: hvcc stores and outputs its hash	docs/DESIGN-control-runtime.md
+r50_01_two_tables_one_name-hvcc	refused	hvcc mode refuses a table name, size or value hvcc rejects or writes into C that does not compile, or an index whose C conversion is undefined	docs/DESIGN-control-runtime.md
+r50_02_extern_name_not_word-hvcc	refused	hvcc mode refuses a table name, size or value hvcc rejects or writes into C that does not compile, or an index whose C conversion is undefined	docs/DESIGN-control-runtime.md
+r50_03_array_value_inf-hvcc	refused	hvcc mode refuses a table name, size or value hvcc rejects or writes into C that does not compile, or an index whose C conversion is undefined	docs/DESIGN-control-runtime.md
+r50_04_tabwrite_past_end_after_set-hvcc	refused	hvcc mode refuses a table name, size or value hvcc rejects or writes into C that does not compile, or an index whose C conversion is undefined	docs/DESIGN-control-runtime.md
+r50_05_table_size_fraction-hvcc	refused	hvcc mode refuses a table name, size or value hvcc rejects or writes into C that does not compile, or an index whose C conversion is undefined	docs/DESIGN-control-runtime.md
+r50_06_table_numeric_name-hvcc	refused	hvcc mode refuses a table name, size or value hvcc rejects or writes into C that does not compile, or an index whose C conversion is undefined	docs/DESIGN-control-runtime.md
+r50_08_table_too_long-hvcc	refused	hvcc mode refuses a table name, size or value hvcc rejects or writes into C that does not compile, or an index whose C conversion is undefined	docs/DESIGN-control-runtime.md
+r50_09_tabwrite_index_u32_overflow-hvcc	refused	hvcc mode refuses a table name, size or value hvcc rejects or writes into C that does not compile, or an index whose C conversion is undefined	docs/DESIGN-control-runtime.md
+r51_01_gui_recv_shared_with_r-hvcc	refused	hvcc mode refuses a GUI box whose send / receive names hvcc wires differently from Pd	docs/DESIGN-control.md
+r51_02_gui_send_eq_recv-hvcc	refused	hvcc mode refuses a GUI box whose send / receive names hvcc wires differently from Pd	docs/DESIGN-control.md
+r51_03_floatatom_numeric_send-hvcc	refused	hvcc mode refuses a GUI box whose send / receive names hvcc wires differently from Pd	docs/DESIGN-control.md
+r52_01_ls_send_float_name-hvcc	refused	hvcc mode refuses a `list store` send hvcc hashes or delivers at the next process call, or a `symbol` hash, which pdlang does not lower	docs/DESIGN-control-runtime.md
+r52_02_ls_send_recv_not_print-hvcc	refused	hvcc mode refuses a `list store` send hvcc hashes or delivers at the next process call, or a `symbol` hash, which pdlang does not lower	docs/DESIGN-control-runtime.md
+r52_03_symbol_hash_append-hvcc	refused	hvcc mode refuses a `list store` send hvcc hashes or delivers at the next process call, or a `symbol` hash, which pdlang does not lower	docs/DESIGN-control-runtime.md
+r52_04_ls_send_from_metro-hvcc	refused	hvcc mode refuses a `list store` send hvcc hashes or delivers at the next process call, or a `symbol` hash, which pdlang does not lower	docs/DESIGN-control-runtime.md
+r53_02_snapshot_into_binop-hvcc	refused	hvcc mode refuses a `snapshot~` / `threshold~` output or argument whose run-time signal value or order pdlang does not lower as hvcc	docs/DESIGN-control-runtime.md
+r53_03_threshold_into_float-hvcc	refused	hvcc mode refuses a `snapshot~` / `threshold~` output or argument whose run-time signal value or order pdlang does not lower as hvcc	docs/DESIGN-control-runtime.md
+r53_04_snapshot_arg-hvcc	refused	hvcc mode refuses a `snapshot~` / `threshold~` output or argument whose run-time signal value or order pdlang does not lower as hvcc	docs/DESIGN-control-runtime.md
+r53_05_threshold_deb_overflow-hvcc	refused	hvcc mode refuses a `snapshot~` / `threshold~` output or argument whose run-time signal value or order pdlang does not lower as hvcc	docs/DESIGN-control-runtime.md
+r53_06_signal_into_threshold_right-hvcc	refused	hvcc mode refuses a `snapshot~` / `threshold~` output or argument whose run-time signal value or order pdlang does not lower as hvcc	docs/DESIGN-control-runtime.md
+r53_07_snapshot_signal_fanin-hvcc	refused	hvcc mode refuses a `snapshot~` / `threshold~` output or argument whose run-time signal value or order pdlang does not lower as hvcc	docs/DESIGN-control-runtime.md
+r53_08_inlet_tilde_no_signal_outlet0-hvcc	refused	hvcc mode refuses a `snapshot~` / `threshold~` output or argument whose run-time signal value or order pdlang does not lower as hvcc	docs/DESIGN-control-runtime.md
+r54_03_ctlin_symbol_arg-hvcc	refused	hvcc mode refuses a MIDI abstraction argument pdlang does not verify on the run-time queue path	docs/DESIGN-host-abi.md
+r55_03_ctlout_extra_arg-hvcc	refused	hvcc mode refuses a MIDI output abstraction argument or a send its host hook reads past	docs/DESIGN-host-abi.md
+r55_04_float_into_extern_noteout-hvcc	refused	hvcc mode refuses a MIDI output abstraction argument or a send its host hook reads past	docs/DESIGN-host-abi.md
+r56_02_nested_second_snapshot-hvcc	refused	hvcc mode refuses several `snapshot~` (hvcc's signal order sets their output order) or a signal into a scalar-argument binop's right inlet	docs/HVCC-SCOPE.md
+r56_03_lessthan_arg_and_signal_right-hvcc	refused	hvcc mode refuses several `snapshot~` (hvcc's signal order sets their output order) or a signal into a scalar-argument binop's right inlet	docs/HVCC-SCOPE.md
+r57_01_sinx_with_arg-hvcc	refused	hvcc mode refuses an argument or zero input of hvcc's cyclone abstraction that pdlang does not model	docs/HVCC-SCOPE.md
+r57_02_atan2_right_unconnected-hvcc	refused	hvcc mode refuses an argument or zero input of hvcc's cyclone abstraction that pdlang does not model	docs/HVCC-SCOPE.md
+r58_02_conflicting_attrs-hvcc	refused	hvcc mode refuses a host parameter declaration hvcc rejects (conflicting or out-of-range attributes, a bad name) or a send into one pdlang does not lower	docs/DESIGN-host-abi.md
+r58_03_default_above_max-hvcc	refused	hvcc mode refuses a host parameter declaration hvcc rejects (conflicting or out-of-range attributes, a bad name) or a send into one pdlang does not lower	docs/DESIGN-host-abi.md
+r58_04_symbol_into_param_send-hvcc	refused	hvcc mode refuses a host parameter declaration hvcc rejects (conflicting or out-of-range attributes, a bad name) or a send into one pdlang does not lower	docs/DESIGN-host-abi.md
+r58_05_raw_order_dependent-hvcc	refused	hvcc mode refuses a host parameter declaration hvcc rejects (conflicting or out-of-range attributes, a bad name) or a send into one pdlang does not lower	docs/DESIGN-host-abi.md
+r58_06_nonnumeric_min-hvcc	refused	hvcc mode refuses a host parameter declaration hvcc rejects (conflicting or out-of-range attributes, a bad name) or a send into one pdlang does not lower	docs/DESIGN-host-abi.md
+r58_07_owl_min_missing_value-hvcc	refused	hvcc mode refuses a host parameter declaration hvcc rejects (conflicting or out-of-range attributes, a bad name) or a send into one pdlang does not lower	docs/DESIGN-host-abi.md
+r58_08_bad_name-hvcc	refused	hvcc mode refuses a host parameter declaration hvcc rejects (conflicting or out-of-range attributes, a bad name) or a send into one pdlang does not lower	docs/DESIGN-host-abi.md
+r58_09_conflicting_kinds-hvcc	refused	hvcc mode refuses a host parameter declaration hvcc rejects (conflicting or out-of-range attributes, a bad name) or a send into one pdlang does not lower	docs/DESIGN-host-abi.md
+r59_01_param_to_osc_phase-hvcc	refused	hvcc mode refuses a host parameter into an `osc~` phase or a mixed signal / control binop inlet, which hvcc rejects or pdlang does not lower	docs/DESIGN-host-abi.md
+r59_04_param_mixed_inlet-hvcc	refused	hvcc mode refuses a host parameter into an `osc~` phase or a mixed signal / control binop inlet, which hvcc rejects or pdlang does not lower	docs/DESIGN-host-abi.md
+p61b_adc_var_binop-hvcc	refused	hvcc mode refuses a `print` reached from a scheduled `del` bang beside `adc~`: its run-time timestamp is not modelled	docs/DESIGN-control.md
+r62_01_passthru_zero-hvcc	refused	hvcc mode refuses a signal sub-patch whose `inlet~` / `outlet~` hvcc fills with its zero buffer or a message through one, which pdlang does not lower	docs/DESIGN-control-runtime.md
+r62_02_empty_outlet-hvcc	refused	hvcc mode refuses a signal sub-patch whose `inlet~` / `outlet~` hvcc fills with its zero buffer or a message through one, which pdlang does not lower	docs/DESIGN-control-runtime.md
+r62_03_msg_into_inlet-hvcc	refused	hvcc mode refuses a signal sub-patch whose `inlet~` / `outlet~` hvcc fills with its zero buffer or a message through one, which pdlang does not lower	docs/DESIGN-control-runtime.md
+e71a_lone_symbol_into_delay-hvcc	refused	hvcc mode refuses a static symbol message or root and sub-patch signal sends whose order hvcc sets and pdlang does not model	docs/DESIGN-control-runtime.md
+e71b_sr_root_and_sub-hvcc	refused	hvcc mode refuses a static symbol message or root and sub-patch signal sends whose order hvcc sets and pdlang does not model	docs/DESIGN-control-runtime.md
+e72a_ctl_float_into_delread-hvcc	refused	hvcc mode refuses a message into `delread~`, a trigger `s` or a symbol into `f` on the run-time queue	docs/DESIGN-control-runtime.md
+e72b_trigger_s_into_float-hvcc	refused	hvcc mode refuses a message into `delread~`, a trigger `s` or a symbol into `f` on the run-time queue	docs/DESIGN-control-runtime.md
+e72c_pack_symbol_left_into_float-hvcc	refused	hvcc mode refuses a message into `delread~`, a trigger `s` or a symbol into `f` on the run-time queue	docs/DESIGN-control-runtime.md
+e73b_queue_set_other_table-hvcc	refused	hvcc mode refuses a run-time queue shape pdlang does not lower (a `set` into another table from the queue)	docs/DESIGN-control-runtime.md
+d84e_sameleaf-hvcc	refused	hvcc mode refuses several `dac~` adds in an order pdlang cannot prove, an inlet `dac~` lacks, or no connected `dac~`	docs/HVCC-SCOPE.md
+d84e_noarg_inlet2-hvcc	refused	hvcc mode refuses several `dac~` adds in an order pdlang cannot prove, an inlet `dac~` lacks, or no connected `dac~`	docs/HVCC-SCOPE.md
+d84e_all_unconnected-hvcc	refused	hvcc mode refuses several `dac~` adds in an order pdlang cannot prove, an inlet `dac~` lacks, or no connected `dac~`	docs/HVCC-SCOPE.md
+f85_lx05-hvcc	refused	hvcc mode refuses a form of a list, filter, MIDI or binop object that hvcc compiles unlike Pd, rejects, or reduces in a way pdlang does not verify	docs/FORMS.md
+f85_lx06-hvcc	refused	hvcc mode refuses a form of a list, filter, MIDI or binop object that hvcc compiles unlike Pd, rejects, or reduces in a way pdlang does not verify	docs/FORMS.md
+f82_vc21-hvcc	refused	hvcc mode refuses a form of a list, filter, MIDI or binop object that hvcc compiles unlike Pd, rejects, or reduces in a way pdlang does not verify	docs/FORMS.md
+p86_sh07-hvcc	refused	hvcc mode refuses a message through a signal sub-patch's `inlet~`, which pdlang does not lower	docs/DESIGN-control-runtime.md
+m88_ref_env-hvcc	refused	hvcc mode refuses host MIDI input into a signal object the queue does not drive, or a signal into control	docs/DESIGN-host-abi.md
+m88_ref_bpq-hvcc	refused	hvcc mode refuses host MIDI input into a signal object the queue does not drive, or a signal into control	docs/DESIGN-host-abi.md
+f87_mo06-hvcc	refused	hvcc mode refuses a form of a list, filter, MIDI or binop object that hvcc compiles unlike Pd, rejects, or reduces in a way pdlang does not verify	docs/FORMS.md
+f87_mo11-hvcc	refused	hvcc mode refuses a form of a list, filter, MIDI or binop object that hvcc compiles unlike Pd, rejects, or reduces in a way pdlang does not verify	docs/FORMS.md
+f87_mo16-hvcc	refused	hvcc mode refuses a form of a list, filter, MIDI or binop object that hvcc compiles unlike Pd, rejects, or reduces in a way pdlang does not verify	docs/FORMS.md
+f87_no35-hvcc	refused	hvcc mode refuses a form of a list, filter, MIDI or binop object that hvcc compiles unlike Pd, rejects, or reduces in a way pdlang does not verify	docs/FORMS.md
+f87_pg35-hvcc	refused	hvcc mode refuses a form of a list, filter, MIDI or binop object that hvcc compiles unlike Pd, rejects, or reduces in a way pdlang does not verify	docs/FORMS.md
+f88_ba29-hvcc	refused	hvcc mode refuses a form of a list, filter, MIDI or binop object that hvcc compiles unlike Pd, rejects, or reduces in a way pdlang does not verify	docs/FORMS.md
+f88_bo29-hvcc	refused	hvcc mode refuses a form of a list, filter, MIDI or binop object that hvcc compiles unlike Pd, rejects, or reduces in a way pdlang does not verify	docs/FORMS.md
+f88_bx29-hvcc	refused	hvcc mode refuses a form of a list, filter, MIDI or binop object that hvcc compiles unlike Pd, rejects, or reduces in a way pdlang does not verify	docs/FORMS.md
+f88_bn23-hvcc	refused	hvcc mode refuses a form of a list, filter, MIDI or binop object that hvcc compiles unlike Pd, rejects, or reduces in a way pdlang does not verify	docs/FORMS.md
+f92_bw01-hvcc	refused	hvcc mode refuses a connection to an inlet or outlet hvcc's abstraction lacks (hv2ir rejects it), or a signal into a scalar-argument binop's right inlet	docs/HVCC-SCOPE.md
+f92_bw02-hvcc	refused	hvcc mode refuses a connection to an inlet or outlet hvcc's abstraction lacks (hv2ir rejects it), or a signal into a scalar-argument binop's right inlet	docs/HVCC-SCOPE.md
+f92_bw03-hvcc	refused	hvcc mode refuses a connection to an inlet or outlet hvcc's abstraction lacks (hv2ir rejects it), or a signal into a scalar-argument binop's right inlet	docs/HVCC-SCOPE.md
+f92_bw04-hvcc	refused	hvcc mode refuses a connection to an inlet or outlet hvcc's abstraction lacks (hv2ir rejects it), or a signal into a scalar-argument binop's right inlet	docs/HVCC-SCOPE.md
+f92_bw05-hvcc	refused	hvcc mode refuses a connection to an inlet or outlet hvcc's abstraction lacks (hv2ir rejects it), or a signal into a scalar-argument binop's right inlet	docs/HVCC-SCOPE.md
+f92_bw06-hvcc	refused	hvcc mode refuses a connection to an inlet or outlet hvcc's abstraction lacks (hv2ir rejects it), or a signal into a scalar-argument binop's right inlet	docs/HVCC-SCOPE.md
+f92_bs04-hvcc	refused	hvcc mode refuses a connection to an inlet or outlet hvcc's abstraction lacks (hv2ir rejects it), or a signal into a scalar-argument binop's right inlet	docs/HVCC-SCOPE.md
+f92_bs05-hvcc	refused	hvcc mode refuses a connection to an inlet or outlet hvcc's abstraction lacks (hv2ir rejects it), or a signal into a scalar-argument binop's right inlet	docs/HVCC-SCOPE.md
+f92_bz01-hvcc	refused	hvcc mode refuses a connection to an inlet or outlet hvcc's abstraction lacks (hv2ir rejects it), or a signal into a scalar-argument binop's right inlet	docs/HVCC-SCOPE.md
+f92_bz02-hvcc	refused	hvcc mode refuses a connection to an inlet or outlet hvcc's abstraction lacks (hv2ir rejects it), or a signal into a scalar-argument binop's right inlet	docs/HVCC-SCOPE.md
+f92_bz03-hvcc	refused	hvcc mode refuses a connection to an inlet or outlet hvcc's abstraction lacks (hv2ir rejects it), or a signal into a scalar-argument binop's right inlet	docs/HVCC-SCOPE.md
+f92_bz10-hvcc	refused	hvcc mode refuses a connection to an inlet or outlet hvcc's abstraction lacks (hv2ir rejects it), or a signal into a scalar-argument binop's right inlet	docs/HVCC-SCOPE.md
+e93_hostr_osc_phase-hvcc	refused	hvcc mode refuses a host receive into an `osc~` phase inlet, which pdlang does not lower	docs/DESIGN-control-runtime.md
+c95n_runtime_phase-hvcc	refused	hvcc mode refuses a run-time message into a `phasor~` phase inlet, which pdlang does not lower	docs/DESIGN-control-runtime.md
+ds14_cascade_s_chain_delay-hvcc	refused	hvcc mode refuses a signal send fed by a delay read in a patch with cascaded delay lines: their order is not verified	docs/DESIGN-delay.md
+e97m_delread_time_host-hvcc	refused	hvcc mode refuses a host parameter into a signal object the queue does not drive (`delread~` time, `hip~` input)	docs/DESIGN-control-runtime.md
+e97n_hip_in0_host-hvcc	refused	hvcc mode refuses a host parameter into a signal object the queue does not drive (`delread~` time, `hip~` input)	docs/DESIGN-control-runtime.md
+e98a_reroute_fanin_ident_first-hvcc	refused	hvcc mode refuses a `*~` whose re-routed fan-in or dead consumer hvcc's fma pass treats in a way pdlang does not verify	docs/HVCC-SCOPE.md
+e98b_mul_into_dead_lop-hvcc	refused	hvcc mode refuses a `*~` whose re-routed fan-in or dead consumer hvcc's fma pass treats in a way pdlang does not verify	docs/HVCC-SCOPE.md
+pw27_deleted_mul_left-hvcc	refused	hvcc mode refuses a `pow~` whose `*~ 0` feeder hvcc deletes, or a mixed or scalar-argument right inlet hvcc rejects	docs/HVCC-SCOPE.md
+pw30_arg_plus_sig-hvcc	refused	hvcc mode refuses a `pow~` whose `*~ 0` feeder hvcc deletes, or a mixed or scalar-argument right inlet hvcc rejects	docs/HVCC-SCOPE.md
+pw31_mixed_right-hvcc	refused	hvcc mode refuses a `pow~` whose `*~ 0` feeder hvcc deletes, or a mixed or scalar-argument right inlet hvcc rejects	docs/HVCC-SCOPE.md
+pw32_mixed_left-hvcc	refused	hvcc mode refuses a `pow~` whose `*~ 0` feeder hvcc deletes, or a mixed or scalar-argument right inlet hvcc rejects	docs/HVCC-SCOPE.md
+pw33_inlet2-hvcc	refused	hvcc mode refuses a `pow~` whose `*~ 0` feeder hvcc deletes, or a mixed or scalar-argument right inlet hvcc rejects	docs/HVCC-SCOPE.md
+f99b_a01-hvcc	refused	hvcc mode refuses a binop inlet with both a signal and a control connection, which hvcc rejects, or an hvcc IR box	docs/HVCC-SCOPE.md
+f99b_a02-hvcc	refused	hvcc mode refuses a binop inlet with both a signal and a control connection, which hvcc rejects, or an hvcc IR box	docs/HVCC-SCOPE.md
+f99b_c03-hvcc	refused	hvcc mode refuses a binop inlet with both a signal and a control connection, which hvcc rejects, or an hvcc IR box	docs/HVCC-SCOPE.md
+phvir_sig-hvcc	refused	hvcc mode refuses a `pd @hv_obj` box: an hvcc IR object, not a Pd object	docs/DESIGN-parser.md
+phvir_ctl-hvcc	refused	hvcc mode refuses a `pd @hv_obj` box: an hvcc IR object, not a Pd object	docs/DESIGN-parser.md
+phvir_args-hvcc	refused	hvcc mode refuses a `pd @hv_obj` box: an hvcc IR object, not a Pd object	docs/DESIGN-parser.md
+phvir_nested-hvcc	refused	hvcc mode refuses a `pd @hv_obj` box: an hvcc IR object, not a Pd object	docs/DESIGN-parser.md
+phvir_two-hvcc	refused	hvcc mode refuses a `pd @hv_obj` box: an hvcc IR object, not a Pd object	docs/DESIGN-parser.md
+phvir_abs-hvcc	refused	hvcc mode refuses a `pd @hv_obj` box: an hvcc IR object, not a Pd object	docs/DESIGN-parser.md
+h100_hsl_shared_recv-hvcc	refused	hvcc mode refuses a GUI receive shared with a `sig~` input, or extra `del` arguments, which pdlang does not verify on the run-time queue path	docs/DESIGN-control-runtime.md
+h100_del_extra_args-hvcc	refused	hvcc mode refuses a GUI receive shared with a `sig~` input, or extra `del` arguments, which pdlang does not verify on the run-time queue path	docs/DESIGN-control-runtime.md
+s101_c2-hvcc	refused	hvcc mode refuses a `sig~` fed at run time inside a sub-patch into a `*~` with no scalar argument, outside the signal-graph scope	docs/DESIGN-control-runtime.md
+t101_set-hvcc	refused	hvcc mode refuses a `set` into `tabwrite~`, which hvcc re-targets with a run-time table size	docs/DESIGN-control-runtime.md
