@@ -254,6 +254,13 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   the native golden. `make validate`
   fails on a marker with no patch beside it, one that is not empty, or one whose patch has no `-hvcc` row against its
   hvcc golden.
+- hvcc mode's expected refusals (`cases/hvrefused.mk`, `patches/hvrefused/`): 213 `-hvcc` rows, each a shape hvcc
+  mode refuses (hvcc rejects it too, or its hvcc behaviour is not verified), whose one check is `refused` with the
+  whole text pdlang prints today (no golden; nothing renders, so no derived wasm32 or thumbv7em row). A reworded
+  diagnostic fails its row: update the text, never the patch; a change that lifts a refusal on purpose moves the
+  patch to a row that checks its output. Each row's `deviations.tsv` line says what hvcc mode refuses and why. Two
+  patches refuse only with their plain receives exposed, as every hvcc parity build exposes them (their
+  `.receive-all` markers). `harness/pdcheck.py` also compiles these patches in the pd modes (a crash check).
 - Host blocks (`cases/hostblock.mk`, which writes no row): a unit patch's `pdlang_process` takes any `n`
   (`docs/STATE-ABI.md` "Calls of any length"), and rows no row file writes render it with the host calling in blocks of
   `N` frames, `<row>-hb<N>` (`tools/cases.py` `host_block_rows`, their rules in `$BUILD/derived.mk` as above; the

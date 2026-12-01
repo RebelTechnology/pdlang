@@ -292,7 +292,7 @@ pub(super) fn bp_coeffs_ir<'ctx>(
 }
 
 /// Shapes of `ftom~` / `powtodb~` / `rmstodb~` (cycle 41) that pdlang still
-/// refuses, each under its own diagnostic (B26: sweep-err matches this text).
+/// refuses, each under its own diagnostic (the compliance suite's `tests/cases/hvrefused.mk` rows check this text).
 /// The three bodies have ONE `inlet~` and read no `$N`; pdlang lowers only the
 /// bare object with a connected signal inlet 0:
 ///   * an edge into an inlet other than 0;

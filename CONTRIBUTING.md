@@ -59,7 +59,7 @@ points.
 | `ci/gate.sh quick` | fmt, clippy (`-D warnings`), the unit tests and the harness self-tests | before you hand a change in |
 | `ci/gate.sh full` | quick, then builds for every target, the corpus sweep against hvcc, the control, MIDI and parameter vectors, the library gate and the user guide | the gate a change must pass |
 | `ci/probe.sh <rows-file \| patch.pd>...` | pdlang against hvcc on just these patches, native and wasm | to check one case |
-| `ci/gate.sh <tier>` | any other tier (`sweep`, `sweep-err`, `plib`, `bench`, ...) | see [ci/README.md](ci/README.md) |
+| `ci/gate.sh <tier>` | any other tier (`sweep`, `tests`, `plib`, `bench`, ...) | see [ci/README.md](ci/README.md) |
 
 `ci/where.sh <object>` shows where a Pd object is handled: its scoreboard row,
 source files, tests, corpus rows and docs.

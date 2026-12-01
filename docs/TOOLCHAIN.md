@@ -114,7 +114,7 @@ the **midi route** (`midi_vectors.hvcc_midi_ref`: forms `midi`) and the **Fascin
 (`fm_report.hvcc_probe_ref` for hvcc's verdict + seeds, `hvcc_param_ref` for the parity row: `fm-gate`, `fm`).
 Not cached: the hvcc-only `ctlvec` tier, `control_model.py`, `delay_model.py`, `control_timed_model.py`, the
 `harness/forms/run_forms*.py` exploration scripts, `midi_vectors.py --verbatim` (it needs hvcc's C dir).
-`sweep-err` never runs hvcc.
+The suite's `refused` rows (`tests/cases/hvrefused.mk`) never run hvcc.
 
 - **Where.** The directory `PDLANG_REFCACHE_DIR` names, outside the tree (required unless `PDLANG_REFCACHE=off`;
   a fresh directory gives a cold store). `ci/container.sh` creates it when missing and mounts it read-write at
