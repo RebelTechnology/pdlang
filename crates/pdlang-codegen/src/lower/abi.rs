@@ -574,8 +574,6 @@ pub(super) fn emit_block_loop<'ctx>(
     // The block loop's run: its place in the tick at its first sample and its end (`blk.low`, `blk.jend.v`).
     let mut blk_low: Option<IntValue<'ctx>> = None;
     let mut blk_jend: Option<IntValue<'ctx>> = None;
-    // The block that branches into the body at a run's start (a block loop's header or the tick-run header).
-    let mut run_entry: Option<inkwell::basic_block::BasicBlock<'ctx>> = None;
     if let (Some(b), Some(cl), Some(js)) = (blk_b, ctl, jend_slot) {
         let bhdr = ctx.append_basic_block(func, "blk.hdr");
         builder.build_conditional_branch(i_lt, bhdr, iend).unwrap();
@@ -747,7 +745,6 @@ pub(super) fn emit_block_loop<'ctx>(
         if tr_on {
             run_pos_end = Some((low, jend));
         }
-        run_entry = Some(tr_start.unwrap_or(builder.get_insert_block().expect("a block")));
         builder
             .build_unconditional_branch(tr_start.unwrap_or(ibody))
             .unwrap();
@@ -2453,7 +2450,6 @@ pub(super) fn emit_block_loop<'ctx>(
                 .into_int_value();
             run_pos_end = Some((pos, jend));
         }
-        run_entry = builder.get_insert_block();
         builder.build_unconditional_branch(ibody).unwrap();
     }
     if tr_slots.is_empty() && tr_oscs.is_empty() && tr_tabos.is_empty() {
@@ -2558,7 +2554,6 @@ pub(super) fn emit_block_loop<'ctx>(
             builder.position_at_end(cur);
         }
     }
-    let mut latch: Option<IntValue<'ctx>> = None;
     if let Some(js) = jend_slot {
         // B111 prototype: the inner loop runs to the block's end, then back to the header.
         let jend = builder
@@ -2571,7 +2566,6 @@ pub(super) fn emit_block_loop<'ctx>(
         builder
             .build_conditional_branch(more, ibody, after)
             .unwrap();
-        latch = Some(more);
     } else if let Some((_, jend)) = run_pos_end {
         let more = builder
             .build_int_compare(IntPredicate::ULT, i_next, jend, "tr.more")
@@ -2579,7 +2573,6 @@ pub(super) fn emit_block_loop<'ctx>(
         builder
             .build_conditional_branch(more, ibody, after)
             .unwrap();
-        latch = Some(more);
     } else {
         builder.build_unconditional_branch(icheck).unwrap();
     }
@@ -2588,18 +2581,6 @@ pub(super) fn emit_block_loop<'ctx>(
             ctx, builder, func, lops, &tr_slots, oscs, &tr_oscs, &tr_tabos, pos, i_hdr, jend, bend,
             icheck,
         );
-    }
-    // A tick run's full-tick path (`fullrun`): a run of a whole tick loops to its first sample + 64.
-    if let (Some(entry), Some(more), Some((_, jend))) = (run_entry, latch, run_pos_end) {
-        let r = fullrun::TickRun {
-            entry,
-            body: ibody,
-            more,
-            after,
-            first: i_hdr,
-            end: jend,
-        };
-        fullrun::split_full_tick_run(ctx, builder, func, &r);
     }
 
     builder.position_at_end(iend);
@@ -3934,8 +3915,6 @@ fn mark_process_aliasing<'ctx>(
     }
 }
 
-mod fullrun;
-
 #[cfg(test)]
 #[path = "pdlangblock_cycle141_tests.rs"]
 mod pdlangblock_cycle141_tests;
@@ -3973,3 +3952,6 @@ mod queuephase_tests;
 
 #[cfg(test)]
 mod sctick_tests;
+
+#[cfg(test)]
+mod fullrun_tests;

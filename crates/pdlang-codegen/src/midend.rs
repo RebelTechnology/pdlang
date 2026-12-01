@@ -27,6 +27,7 @@ use inkwell::attributes::{Attribute, AttributeLoc};
 use inkwell::module::Module;
 use inkwell::passes::PassBuilderOptions;
 use inkwell::targets::TargetMachine;
+use inkwell::values::InstructionOpcode;
 
 /// The optimisation level the `render-emit-*` commands use, and the driver's level without `-O`.
 pub const DEFAULT_LEVEL: u8 = 2;
@@ -80,6 +81,8 @@ pub fn mark_nounwind(module: &Module) -> usize {
 /// cycle 121 (hvcc mode) and 122 (libpd / pdlang mode) every mode takes a node from a free list, so no
 /// search of 16 or more nodes (its threshold) is left to re-roll; the 8-slot per-delay searches it
 /// skipped stay straight-line.
+///
+/// Before the pipeline (any level but `0`), [`split_tick_runs`].
 pub fn run(module: &Module, tm: &TargetMachine, level: u8) -> Result<(), String> {
     if tm.get_triple() != TargetMachine::get_default_triple() {
         mark_nounwind(module);
@@ -87,9 +90,392 @@ pub fn run(module: &Module, tm: &TargetMachine, level: u8) -> Result<(), String>
     let Some(passes) = pipeline(level) else {
         return Ok(());
     };
+    split_tick_runs(module);
     module
         .run_passes(passes, tm, PassBuilderOptions::create())
         .map_err(|e| format!("could not run the optimisation pipeline: {}", e))
+}
+
+/// A tick-run body larger than this (instructions, as the lowering emits them) is not split ([`split_tick_runs`]):
+/// the optimiser's partial unroll leaves a body this large whole on a Cortex-M, so the full path saves little more
+/// than the loop's own overhead, a small part of such a sample, and the copy doubles the body's code. Measured on the
+/// loop census probes (`harness/loop_census.py --receives device`, M7 and M4): bodies of 20-102 instructions ran
+/// 4-55% fewer instructions a sample, the 137 of a `vcf~` 1-2% more.
+pub const TICK_RUN_SPLIT_MAX_INSTS: usize = 120;
+
+/// The full-tick path of each tick run in `module`; returns how many runs it split. The pd modes' loop around a pd
+/// filter with a tick-end step, an exact `osc~` or a `tabosc4~` (`lower::abi::emit_block_loop`) runs in runs that
+/// never cross a tick: a run's samples loop to `umin(first + 64 - pos, n)`, the tick's end or the host call's, a
+/// trip count the optimiser cannot know, so it neither unrolls the per-sample body nor folds its address
+/// inductions (a Cortex-M7 `lop~` run took 13 instructions a sample, hvcc mode's plain `i < n` loop 7.75). A run
+/// that starts at a tick start with a whole tick left in the call holds exactly 64 samples; on the OWL's 128-frame
+/// blocks every run does. Here such a run loops over the body itself until its next sample is `first + 64`, a
+/// constant trip count the optimiser unrolls (`lop~`: 8 samples an iteration, 6.88 instructions a sample), and every
+/// other run (a call's part tick, a pdlang-mode run a host message cuts short) loops over a copy of the body
+/// (`<block>.part`, `<value>.part`) to the run's own end, as before. Both compute the same samples in the same order
+/// with the same instructions: the output does not move.
+///
+/// A run is the lowering's loop as it emits it, found by its names: a latch `br i1 %tr.more | %blk.more, label
+/// %i.body.., label %<after>` in a function with a `tr.end` block (a tick run's end), the latch's compare `icmp ult
+/// (add (load i32, ptr %<counter>), 1), <end>`, the end a value from before the run or a load of a slot the run
+/// does not write (the block loop's `blk.jend`), and the body entered once, by an unconditional branch from the
+/// run's header. A loop of another shape, or a body over [`TICK_RUN_SPLIT_MAX_INSTS`] instructions, is left as it
+/// is. The lowering's own IR (`-O0`, the unit tests' modules) is never split.
+pub fn split_tick_runs(module: &Module) -> usize {
+    let ctx = module.get_context();
+    let builder = ctx.create_builder();
+    let mut n = 0;
+    for f in module.get_functions() {
+        if !f
+            .get_basic_block_iter()
+            .any(|b| tick_run::numbered(&b.get_name().to_string_lossy(), "tr.end"))
+        {
+            continue;
+        }
+        let latches: Vec<_> = f
+            .get_basic_block_iter()
+            .flat_map(|b| b.get_instructions())
+            .filter(|i| {
+                let nm = i.get_name().map(|s| s.to_string_lossy().into_owned());
+                i.get_opcode() == InstructionOpcode::ICmp
+                    && nm.is_some_and(|s| {
+                        tick_run::numbered(&s, "tr.more") || tick_run::numbered(&s, "blk.more")
+                    })
+            })
+            .collect();
+        for more in latches {
+            if tick_run::split(&ctx, &builder, f, more) {
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+/// [`split_tick_runs`]'s parts.
+mod tick_run {
+    use super::TICK_RUN_SPLIT_MAX_INSTS;
+    use inkwell::basic_block::BasicBlock;
+    use inkwell::builder::Builder;
+    use inkwell::context::ContextRef;
+    use inkwell::llvm_sys::core;
+    use inkwell::llvm_sys::prelude::{LLVMBasicBlockRef, LLVMValueRef};
+    use inkwell::values::{
+        AsValueRef, BasicValue, BasicValueEnum, FunctionValue, InstructionOpcode, InstructionValue,
+        Operand, PhiValue,
+    };
+    use inkwell::IntPredicate;
+    use std::collections::{HashMap, HashSet};
+
+    /// `name` is `base` or `base` with LLVM's numeric suffix (`tr.more`, `tr.more12`).
+    pub(super) fn numbered(name: &str, base: &str) -> bool {
+        name.strip_prefix(base)
+            .is_some_and(|r| r.chars().all(|c| c.is_ascii_digit()))
+    }
+
+    fn succs(bb: BasicBlock<'_>) -> Vec<BasicBlock<'_>> {
+        let Some(t) = bb.get_terminator() else {
+            return Vec::new();
+        };
+        t.get_operands()
+            .flatten()
+            .filter_map(|o| match o {
+                Operand::Block(b) => Some(b),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The users of `v`.
+    fn users(v: LLVMValueRef) -> Vec<LLVMValueRef> {
+        let mut out = Vec::new();
+        // SAFETY: walks the use list of a live value.
+        unsafe {
+            let mut u = core::LLVMGetFirstUse(v);
+            while !u.is_null() {
+                out.push(core::LLVMGetUser(u));
+                u = core::LLVMGetNextUse(u);
+            }
+        }
+        out
+    }
+
+    /// The block holding the instruction `u`, `None` for a user that is no instruction.
+    fn parent(u: LLVMValueRef) -> Option<LLVMBasicBlockRef> {
+        // SAFETY: `u` is a live value.
+        unsafe {
+            (!core::LLVMIsAInstruction(u).is_null()).then(|| core::LLVMGetInstructionParent(u))
+        }
+    }
+
+    fn name_of(v: LLVMValueRef) -> String {
+        let mut len = 0usize;
+        // SAFETY: a live value's name, `len` bytes.
+        unsafe {
+            let p = core::LLVMGetValueName2(v, &mut len);
+            if p.is_null() || len == 0 {
+                return String::new();
+            }
+            String::from_utf8_lossy(std::slice::from_raw_parts(p as *const u8, len)).into_owned()
+        }
+    }
+
+    fn operand<'ctx>(i: InstructionValue<'ctx>, k: u32) -> Option<BasicValueEnum<'ctx>> {
+        match i.get_operand(k) {
+            Some(Operand::Value(v)) => Some(v),
+            _ => None,
+        }
+    }
+
+    /// The run's body (every block the body block reaches before the latch leaves it for `after`), in function
+    /// order, and the run's header (the one block outside the body that enters it, by an unconditional branch); `None`
+    /// when the body is not closed but for that exit and that entry, a value of it is used outside it, or it is over
+    /// the size limit.
+    fn body_and_header<'ctx>(
+        func: FunctionValue<'ctx>,
+        body: BasicBlock<'ctx>,
+        after: BasicBlock<'ctx>,
+    ) -> Option<(Vec<BasicBlock<'ctx>>, BasicBlock<'ctx>)> {
+        let first = func.get_first_basic_block()?;
+        let mut seen: HashSet<BasicBlock> = HashSet::new();
+        let mut work = vec![body];
+        while let Some(b) = work.pop() {
+            if b == after || !seen.insert(b) {
+                continue;
+            }
+            if b == first {
+                return None;
+            }
+            work.extend(succs(b));
+        }
+        let blocks: Vec<BasicBlock> = func
+            .get_basic_block_iter()
+            .filter(|b| seen.contains(b))
+            .collect();
+        let n: usize = blocks.iter().map(|b| b.get_instructions().count()).sum();
+        if n > TICK_RUN_SPLIT_MAX_INSTS {
+            return None;
+        }
+        let inside = |p: Option<LLVMBasicBlockRef>| {
+            p.is_some_and(|p| blocks.iter().any(|b| b.as_mut_ptr() == p))
+        };
+        // SAFETY: a block of this function as a value.
+        let entries: Vec<LLVMBasicBlockRef> =
+            users(unsafe { core::LLVMBasicBlockAsValue(body.as_mut_ptr()) })
+                .into_iter()
+                .map(parent)
+                .filter(|p| !inside(*p))
+                .collect::<Option<_>>()?;
+        let [hdr] = entries[..] else {
+            return None;
+        };
+        let hdr = func
+            .get_basic_block_iter()
+            .find(|b| b.as_mut_ptr() == hdr)?;
+        let t = hdr.get_terminator()?;
+        if t.get_opcode() != InstructionOpcode::UncondBr {
+            return None;
+        }
+        for b in &blocks {
+            if *b != body {
+                // SAFETY: as above.
+                let bv = unsafe { core::LLVMBasicBlockAsValue(b.as_mut_ptr()) };
+                if !users(bv).into_iter().all(|u| inside(parent(u))) {
+                    return None;
+                }
+            }
+            for i in b.get_instructions() {
+                if !users(i.as_value_ref())
+                    .into_iter()
+                    .all(|u| inside(parent(u)))
+                {
+                    return None;
+                }
+            }
+        }
+        Some((blocks, hdr))
+    }
+
+    /// Splits the run whose latch compare is `more` ([`super::split_tick_runs`]); whether it did.
+    pub(super) fn split<'ctx>(
+        ctx: &ContextRef<'ctx>,
+        builder: &Builder<'ctx>,
+        func: FunctionValue<'ctx>,
+        more: InstructionValue<'ctx>,
+    ) -> bool {
+        let i32t = ctx.i32_type();
+        let Some(lb) = more.get_parent() else {
+            return false;
+        };
+        let Some(br) = lb.get_terminator() else {
+            return false;
+        };
+        if br.get_opcode() != InstructionOpcode::CondBr
+            || operand(br, 0).map(|v| v.as_value_ref()) != Some(more.as_value_ref())
+            || users(more.as_value_ref()).len() != 1
+        {
+            return false;
+        }
+        // SAFETY: the two successors of a live conditional branch.
+        let (body, after) = unsafe {
+            (
+                core::LLVMGetSuccessor(br.as_value_ref(), 0),
+                core::LLVMGetSuccessor(br.as_value_ref(), 1),
+            )
+        };
+        let find = |p: LLVMBasicBlockRef| func.get_basic_block_iter().find(|b| b.as_mut_ptr() == p);
+        let (Some(body), Some(after)) = (find(body), find(after)) else {
+            return false;
+        };
+        if !body.get_name().to_string_lossy().starts_with("i.body") {
+            return false;
+        }
+        // The compare: `icmp ult %next, %end`, `%next = add %cur, 1`, `%cur = load i32, ptr %counter`.
+        if more.get_icmp_predicate() != Some(IntPredicate::ULT) {
+            return false;
+        }
+        let (Some(next), Some(end)) = (operand(more, 0), operand(more, 1)) else {
+            return false;
+        };
+        let Some(next_i) = next.as_instruction_value() else {
+            return false;
+        };
+        let one = operand(next_i, 1).and_then(|v| v.into_int_value().get_zero_extended_constant())
+            == Some(1);
+        let cur = operand(next_i, 0).and_then(|v| v.as_instruction_value());
+        let counter = cur
+            .filter(|c| c.get_opcode() == InstructionOpcode::Load)
+            .and_then(|c| operand(c, 0));
+        let (true, InstructionOpcode::Add, Some(counter)) = (one, next_i.get_opcode(), counter)
+        else {
+            return false;
+        };
+        let Some((blocks, hdr)) = body_and_header(func, body, after) else {
+            return false;
+        };
+        let in_body =
+            |v: LLVMValueRef| parent(v).is_some_and(|p| blocks.iter().any(|b| b.as_mut_ptr() == p));
+        if in_body(counter.as_value_ref()) {
+            return false;
+        }
+        // The run's end as the header sees it: the value itself, or a load of its slot there.
+        let end_slot = match end.as_instruction_value() {
+            Some(e) if in_body(e.as_value_ref()) => {
+                let slot = (e.get_opcode() == InstructionOpcode::Load)
+                    .then(|| operand(e, 0))
+                    .flatten();
+                match slot {
+                    Some(s) if !in_body(s.as_value_ref()) => Some(s),
+                    _ => return false,
+                }
+            }
+            _ => None,
+        };
+        // The part path: a copy of every body block, its values and branches remapped to the copy's.
+        let mut bmap: HashMap<LLVMBasicBlockRef, LLVMBasicBlockRef> = HashMap::new();
+        let mut vmap: HashMap<LLVMValueRef, LLVMValueRef> = HashMap::new();
+        let mut copies: Vec<(BasicBlock, BasicBlock)> = Vec::new();
+        for b in &blocks {
+            let c =
+                ctx.append_basic_block(func, &format!("{}.part", b.get_name().to_string_lossy()));
+            bmap.insert(b.as_mut_ptr(), c.as_mut_ptr());
+            copies.push((*b, c));
+        }
+        let mut phis: Vec<(PhiValue, PhiValue)> = Vec::new();
+        let mut insts: Vec<InstructionValue> = Vec::new();
+        for (b, c) in &copies {
+            builder.position_at_end(*c);
+            for i in b.get_instructions() {
+                let nm = name_of(i.as_value_ref());
+                let nm = (!nm.is_empty()).then(|| format!("{}.part", nm));
+                if let Ok(p) = PhiValue::try_from(i) {
+                    let ty = p.as_basic_value().get_type();
+                    let q = builder.build_phi(ty, nm.as_deref().unwrap_or("")).unwrap();
+                    vmap.insert(i.as_value_ref(), q.as_value_ref());
+                    phis.push((p, q));
+                } else {
+                    let k = i.explicit_clone();
+                    builder.insert_instruction(&k, nm.as_deref());
+                    vmap.insert(i.as_value_ref(), k.as_value_ref());
+                    insts.push(k);
+                }
+            }
+        }
+        for k in &insts {
+            for n in 0..k.get_num_operands() {
+                // SAFETY: an operand of a live instruction of this function, replaced by one of the same type (the
+                // copy of a body value or block).
+                unsafe {
+                    let o = core::LLVMGetOperand(k.as_value_ref(), n);
+                    if o.is_null() {
+                        continue;
+                    }
+                    if core::LLVMValueIsBasicBlock(o) != 0 {
+                        if let Some(c) = bmap.get(&core::LLVMValueAsBasicBlock(o)) {
+                            core::LLVMSetOperand(
+                                k.as_value_ref(),
+                                n,
+                                core::LLVMBasicBlockAsValue(*c),
+                            );
+                        }
+                    } else if let Some(c) = vmap.get(&o) {
+                        core::LLVMSetOperand(k.as_value_ref(), n, *c);
+                    }
+                }
+            }
+        }
+        for (p, q) in &phis {
+            for (v, b) in p.get_incomings() {
+                let v = vmap
+                    .get(&v.as_value_ref())
+                    .copied()
+                    .unwrap_or(v.as_value_ref());
+                let b = bmap.get(&b.as_mut_ptr()).copied().unwrap_or(b.as_mut_ptr());
+                // SAFETY: one incoming (a value of the phi's type, a block of this function) of a live phi.
+                unsafe {
+                    let (mut vs, mut bs) = ([v], [b]);
+                    core::LLVMAddIncoming(q.as_value_ref(), vs.as_mut_ptr(), bs.as_mut_ptr(), 1);
+                }
+            }
+        }
+        // The header: the run's first sample and end, and the full path when the run is a whole tick.
+        let Some(t) = hdr.get_terminator() else {
+            return false;
+        };
+        builder.position_before(&t);
+        let first = builder
+            .build_load(i32t, counter.into_pointer_value(), "tr.ffirst")
+            .unwrap()
+            .into_int_value();
+        let end = match end_slot {
+            Some(s) => builder
+                .build_load(i32t, s.into_pointer_value(), "tr.fendl")
+                .unwrap()
+                .into_int_value(),
+            None => end.into_int_value(),
+        };
+        let len = builder.build_int_sub(end, first, "tr.flen").unwrap();
+        let full = builder
+            .build_int_compare(IntPredicate::EQ, len, i32t.const_int(64, false), "tr.full")
+            .unwrap();
+        // An `ne` exit at `first + 64`: its trip count is exact (64) with no proof that the bound does not wrap,
+        // which an `ult` exit needs and the pipeline drops (the bound merges with the run end's own `first + 64`).
+        let fend = builder
+            .build_int_add(first, i32t.const_int(64, false), "tr.fend")
+            .unwrap();
+        let Some(part) = copies.iter().find(|(b, _)| *b == body).map(|(_, c)| *c) else {
+            unreachable!("the body block is one of the run's blocks");
+        };
+        builder.build_conditional_branch(full, body, part).unwrap();
+        t.erase_from_basic_block();
+        builder.position_before(&br);
+        let fmore = builder
+            .build_int_compare(IntPredicate::NE, next.into_int_value(), fend, "tr.fmore")
+            .unwrap();
+        br.set_operand(0, fmore);
+        more.erase_from_basic_block();
+        true
+    }
 }
 
 #[cfg(test)]
