@@ -112,6 +112,8 @@ files and baselines.
   host: `GLIBC_2.27 not found`): run it only through `ci/container.sh run`. The container does not mount the evidence dir: copy a
   helper script into scratch, run it there, copy its output back.
 - Several `--all` irdiffs run detached in parallel (each awaited with `sh ci/waitrc.sh`) take about 45 min wall for three, not 3 x 27 min.
+  Start them about a minute apart: three started at once can all exit 2 in the suite's tap / sf copy step
+  ("making the suite's tap / sf copies failed").
 - plibpd's work dir for a row is `<work>/<mode>/<row>/` (`harness/plibpd.py` `one` and `main`; default `--work` `$SCRATCH_DIR/plibpd`;
   `<row>` is the `.pd`'s folder name, section 6).
 
