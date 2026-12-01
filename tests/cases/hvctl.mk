@@ -212,3 +212,206 @@ hvctl-j62_nested_write_in_inner-hvcc: golden/hvcc/hvctl-j62_nested_write_in_inne
 hvctl-j63_feedback_across_sub-hvcc: golden/hvcc/hvctl-j63_feedback_across_sub.out
 	exact $@ $^
 	trace $@ $^
+
+# tgl, phasor~ and snapshot~ on the run-time queue: p67a-h, r59_02, r59_05, j67a, j67b.
+hvctl-p67a_phasor_freq_midblock-hvcc: golden/hvcc/hvctl-p67a_phasor_freq_midblock.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-p67b_tgl_on_queue-hvcc: golden/hvcc/hvctl-p67b_tgl_on_queue.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-p67c_chronos_rate-hvcc: golden/hvcc/hvctl-p67c_chronos_rate.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-p67d_two_updates_one_instant-hvcc: golden/hvcc/hvctl-p67d_two_updates_one_instant.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-p67e_snapshot_stamp_value-hvcc: golden/hvcc/hvctl-p67e_snapshot_stamp_value.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-p67f_snapshot_into_phasor-hvcc: golden/hvcc/hvctl-p67f_snapshot_into_phasor.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-p67g_two_snapshots_b_first-hvcc: golden/hvcc/hvctl-p67g_two_snapshots_b_first.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-p67h_two_snapshots_a_first-hvcc: golden/hvcc/hvctl-p67h_two_snapshots_a_first.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-r59_02_param_to_phasor-hvcc: golden/hvcc/hvctl-r59_02_param_to_phasor.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-r59_05_param_snapshot-hvcc: golden/hvcc/hvctl-r59_05_param_snapshot.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-j67a_tgl_float_then_bangs-hvcc: golden/hvcc/hvctl-j67a_tgl_float_then_bangs.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-j67b_snapshot_bang_phasor750-hvcc: golden/hvcc/hvctl-j67b_snapshot_bang_phasor750.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+# lop~ / hip~ cutoffs and osc~ phase on the run-time queue: p68a-f, r60_01, j68a, j68b.
+hvctl-p68a_lop_cutoff_midblock-hvcc: golden/hvcc/hvctl-p68a_lop_cutoff_midblock.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-p68b_hip_cutoff_clamp-hvcc: golden/hvcc/hvctl-p68b_hip_cutoff_clamp.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-p68c_osc_phase_sigfreq-hvcc: golden/hvcc/hvctl-p68c_osc_phase_sigfreq.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-p68d_osc_phase_krate-hvcc: golden/hvcc/hvctl-p68d_osc_phase_krate.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-p68e_lop_hip_one_param-hvcc: golden/hvcc/hvctl-p68e_lop_hip_one_param.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-p68f_unfed_tgl_inert-hvcc: golden/hvcc/hvctl-p68f_unfed_tgl_inert.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-r60_01_metro_to_osc_phase-hvcc: golden/hvcc/hvctl-r60_01_metro_to_osc_phase.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-j68a_hip_cutoff_clip0_twice-hvcc: golden/hvcc/hvctl-j68a_hip_cutoff_clip0_twice.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-j68b_krate_osc_phase_resets-hvcc: golden/hvcc/hvctl-j68b_krate_osc_phase_resets.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+# vcf~ with run-time and static q, vd~ with an extra argument: p69a-d, j69a.
+hvctl-p69a_vcf_static_q_moving_f-hvcc: golden/hvcc/hvctl-p69a_vcf_static_q_moving_f.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-p69b_vcf_runtime_q_param-hvcc: golden/hvcc/hvctl-p69b_vcf_runtime_q_param.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-p69c_vcf_two_pole_series-hvcc: golden/hvcc/hvctl-p69c_vcf_two_pole_series.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-p69d_vd_extra_arg_ignored-hvcc: golden/hvcc/hvctl-p69d_vd_extra_arg_ignored.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-j69a_vcf_negative_q_passthrough-hvcc: golden/hvcc/hvctl-j69a_vcf_negative_q_passthrough.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+# snapshot~ outlet order in sub-patches, phasor~ and vcf~ fed from the queue: p70a-f, j70a, j70b.
+hvctl-p70a_two_snaps_sub_outlet_order-hvcc: golden/hvcc/hvctl-p70a_two_snaps_sub_outlet_order.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-p70b_nested_subs_outlet_order-hvcc: golden/hvcc/hvctl-p70b_nested_subs_outlet_order.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-p70c_unconnected_outlet_leaf-hvcc: golden/hvcc/hvctl-p70c_unconnected_outlet_leaf.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-p70d_j69b_vcf_q_from_delay-hvcc: golden/hvcc/hvctl-p70d_j69b_vcf_q_from_delay.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-p70e_phasor_signal_freq_queue-hvcc: golden/hvcc/hvctl-p70e_phasor_signal_freq_queue.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-p70f_vcf_q_from_loadbang_msg-hvcc: golden/hvcc/hvctl-p70f_vcf_q_from_loadbang_msg.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-j70a_three_snaps_outlet_order-hvcc: golden/hvcc/hvctl-j70a_three_snaps_outlet_order.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^
+
+hvctl-j70b_vcf_q_trigger_order-hvcc: golden/hvcc/hvctl-j70b_vcf_q_trigger_order.out
+	exact $@ $^
+	trace $@ $^
+
+# s~ / r~ in a signal sub-patch, two instances of one $0 abstraction: p71f-h, j71c.
+hvctl-p71f_sr_sub_read_first-hvcc: golden/hvcc/hvctl-p71f_sr_sub_read_first.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-p71g_sr_sub_dac_write_first-hvcc: golden/hvcc/hvctl-p71g_sr_sub_dac_write_first.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-p71h_two_instances_dollar0-hvcc: golden/hvcc/hvctl-p71h_two_instances_dollar0.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-j71c_sr_sub_chain_read_first-hvcc: golden/hvcc/hvctl-j71c_sr_sub_chain_read_first.out
+	exact $@ $^
+	trace $@ $^
+
+# `line` into delread~: p72a-c.
+hvctl-p72a_line_into_delread-hvcc: golden/hvcc/hvctl-p72a_line_into_delread.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-p72b_line_ramp_two_delreads-hvcc: golden/hvcc/hvctl-p72b_line_ramp_two_delreads.out
+	exact $@ $^
+	trace $@ $^
+
+hvctl-p72c_sub_line_into_delread-hvcc: golden/hvcc/hvctl-p72c_sub_line_into_delread.out
+	exact $@ $^
+	trace $@ $^
+
+# A root-graph run-time queue counter into an abstraction's sig~: p73e.
+hvctl-p73e_root_graph_queue_sig_abs-hvcc: golden/hvcc/hvctl-p73e_root_graph_queue_sig_abs.out
+	exact $@ $^
+	trace $@ $^

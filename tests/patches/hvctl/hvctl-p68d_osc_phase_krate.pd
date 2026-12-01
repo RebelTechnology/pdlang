@@ -1,0 +1,15 @@
+#N canvas 0 0 400 300 10;
+#X obj 10 10 r F @hv_param 0 2000 0;
+#X obj 200 10 r Ph @hv_event;
+#X msg 200 40 -0.4;
+#X obj 10 80 osc~ 300;
+#X obj 10 120 dac~;
+#X obj 100 40 print F;
+#X obj 200 80 print P;
+#X connect 0 0 3 0;
+#X connect 0 0 5 0;
+#X connect 1 0 2 0;
+#X connect 2 0 3 1;
+#X connect 2 0 6 0;
+#X connect 3 0 4 0;
+#X connect 3 0 4 1;

@@ -1,0 +1,15 @@
+#N canvas 0 0 400 300 10;
+#X obj 10 10 r G @hv_param 0 1 0;
+#X obj 10 40 sig~ 0.5;
+#X obj 10 70 snapshot~;
+#X obj 100 40 sig~ 0.25;
+#X obj 100 70 snapshot~;
+#X obj 50 110 print P;
+#X obj 200 70 dac~;
+#X connect 0 0 2 0;
+#X connect 0 0 4 0;
+#X connect 1 0 2 0;
+#X connect 3 0 4 0;
+#X connect 1 0 6 0;
+#X connect 2 0 5 0;
+#X connect 4 0 5 0;

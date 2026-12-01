@@ -1,0 +1,14 @@
+#N canvas 0 0 400 300 10;
+#X obj 10 10 r F @hv_param 0 2000 0;
+#X obj 10 40 t f f;
+#X obj 80 70 * 2;
+#X obj 10 100 phasor~ 50;
+#X obj 10 130 dac~;
+#X obj 150 40 print F;
+#X connect 0 0 1 0;
+#X connect 0 0 5 0;
+#X connect 1 0 3 0;
+#X connect 1 1 2 0;
+#X connect 2 0 3 0;
+#X connect 3 0 4 0;
+#X connect 3 0 4 1;

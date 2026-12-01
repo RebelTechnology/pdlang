@@ -1,0 +1,11 @@
+#N canvas 0 0 400 300 10;
+#X obj 10 10 sig~ 1;
+#X obj 60 10 phasor~ 50;
+#X obj 60 40 *~ 4000;
+#X obj 10 90 vcf~ 0.3;
+#X obj 10 130 dac~;
+#X connect 0 0 3 0;
+#X connect 1 0 2 0;
+#X connect 2 0 3 1;
+#X connect 3 0 4 0;
+#X connect 3 1 4 1;
