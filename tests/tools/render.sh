@@ -41,6 +41,11 @@ sends=
 if [ -n "$HOST_SENDS" ]; then
   sends=--sends
 fi
+# HOST_BLOCK non-empty (a derived `<row>-hb<N>` row, tools/cases.py): the host calls the module in blocks of that many
+# frames (host.c --block N) in place of 64.
+if [ -n "$HOST_BLOCK" ]; then
+  sends="$sends --block $HOST_BLOCK"
+fi
 extpath=
 if [ -n "$EXT_PATH" ]; then
   extpath="--ext-path=$root/$EXT_PATH"

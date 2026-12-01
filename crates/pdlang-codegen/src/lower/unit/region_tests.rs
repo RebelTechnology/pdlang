@@ -109,11 +109,14 @@ fn an_overlap_adds_its_windows() {
 }
 
 #[test]
-fn a_region_is_called_in_ticks_only() {
-    // The cut tick of every block unit: a call whose length is not a multiple of 64 writes nothing.
+fn a_region_renders_a_call_that_is_no_whole_tick() {
+    // A call whose length is not a multiple of 64 writes every frame: the second tick runs into the staging and hands
+    // over its first 36 frames (`hostblock_tests.rs` covers the call patterns).
     for mode in MODES {
         let (l, _) = render(&step("block~ 128", "1"), mode, 100);
-        assert!(l.iter().all(|v| v.is_nan()), "{:?}", mode);
+        let (w, _) = render(&step("block~ 128", "1"), mode, 128);
+        assert_eq!(l[..], w[..100], "{:?}", mode);
+        assert_eq!(first_nonzero(&l), Some(64), "{:?}", mode);
     }
 }
 

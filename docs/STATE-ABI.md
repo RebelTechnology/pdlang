@@ -730,8 +730,8 @@ class in `pdlang_block_info`):
   the inner graph over `N` samples (sample `s` reads inlet word `(64 (t + 1) + s) mod N`, and adds the outlets' values to
   outlet word `(64 t + s) mod N`); then it copies and zeroes outlet words `64 t .. 64 t + 63` into the output vectors and
   advances `t`. The output is Pd's: the input `N - 64` samples late, the overlapping windows added. The inner objects'
-  own state (an `osc~` phase) lives in the ctx as for any `osc~` and advances `N` samples a run. No `n % 64` rule beyond the
-  unit patch's own (below); a region adds no import.
+  own state (an `osc~` phase) lives in the ctx as for any `osc~` and advances `N` samples a run. A host call of any length
+  reaches it through the unit patch's staging (below), which keeps its tick counter on whole ticks; a region adds no import.
 
   **A region that holds a transform** (`fft~`, `ifft~`, `rfft~`, `rifft~` inside the canvas, over its `N` points, `N` a power
   of two) cuts its inner graph as the patch's own is cut: a per-sample loop over the `N` samples per segment, each unit's
@@ -750,9 +750,33 @@ class in `pdlang_block_info`):
   The units of the canvas are not units of the patch's own cut: an `rfft~` in the canvas and another beside it (64 points) are
   two different units. A region's transform reads its inputs from the window of the canvas's own graph, so it adds the
   `N - 64` delay once, with the region's, not again.
-- **`n % 64 == 0`.** A unit patch's `pdlang_process(ctx, out, n)` processes whole ticks only: a call with any other `n`
-  writes nothing and changes no state (a later multiple-of-64 call is unaffected). A host that calls in other sizes
-  needs the staging of a later step. `n = 0` is a no-op.
+- **Calls of any length.** A tick always runs over 64 whole samples; a unit patch's `pdlang_process` /
+  `pdlang_process_in(ctx, ..., n)` takes any `n` through a staging in the hot block (zeroed by `pdlang_init`, SAMPLE
+  class; `crates/pdlang-codegen/src/lower/unit.rs` `Stage`, `emit_tick_loop`):
+
+  | Slot | Words | Holds |
+  |---|---|---|
+  | `unit_stage_l`, `unit_stage_r` | 64 each | the output of the last tick run into the staging |
+  | `unit_stage_in<C>` | 64 per `adc~` channel (`pdlang_process_in` only) | the input frames collected for the next tick |
+  | `unit_stage_n` | 1 (i32) | without `adc~`: the staged output frames not yet handed over (0..63, the last of `unit_stage_l/r`); with `adc~`: the input frames collected (0..63) |
+  | `unit_stage_on` | 1 (i32, `pdlang_process_in` only) | 1 from the first call whose `n` is not a multiple of 64 on |
+
+  - Without `adc~` the patch computes ahead, with no latency: a call first hands over the staged frames, then runs each
+    whole tick that fits straight into the host's buffers, then, for a remainder of `r` frames, one more tick into the
+    staging, of which it hands over the first `r` and keeps the other `64 - r`. The output is the 64-frame host's sample
+    for sample, whatever the calls' lengths; a host that always calls with a multiple of 64 runs the tick loop alone.
+  - With `adc~` a tick needs its 64 input frames. While every call's `n` is a multiple of 64, the ticks run straight on
+    the host's buffers without latency. From the first call of another `n` on (`unit_stage_on`), every call copies its
+    input into `unit_stage_in<C>` and its output from the staging, and a tick runs as soon as its 64 input frames are
+    in: the output is 64 frames late, with 64 frames of silence where the staging starts. (A tick that ran ahead would
+    read input the host has not given yet; a fixed latency of 64 for every `n` would move the output of the host that
+    calls in whole ticks, which has none today.)
+  - A host message (`pdlang_send_message`) is delivered at the start of the next tick the patch computes after the
+    send, in both pd modes, as a buffering libpd host delivers it (with computing ahead that tick may start before the
+    call's first frame).
+  - `n <= 0` is a no-op; a call of 0 changes no state.
+
+  The suite renders rows at host blocks 37, 32 and 480 (`tests/cases/hostblock.mk`).
 - **Host messages in pdlang mode** reach a unit patch at the start of the next tick, as in libpd mode: the run split at a
   host message's own sample (K4) is not taken, because the segments after the first would see it at earlier samples.
 - **Not carried yet** (the lowering refuses the patch naming the first it finds): the render ABI, a one-sample `s~` /
@@ -775,7 +799,7 @@ outlets), `scale~` and `trapezoid~`, and the four whose main inlet has a float m
 (`change~`, `overdrive~`, `mstosamps~` and `sampstoms~`, the last two with a control outlet nothing may connect to);
 `crates/pdlang-codegen/src/lower/unit/ext.rs`) is a unit whose body
 is the external's own `perform` routine, run by the shim `externals/shim/pdshim.c`. Its `unit<K>_in<E>` / `unit<K>_out<P>`
-vectors are the ones above; the cut, the levels, the taps and the rules of the list above (`n % 64 == 0`, host messages at
+vectors are the ones above; the cut, the levels, the taps and the rules of the list above (calls of any length, host messages at
 the tick start, the DSP-loop refusal) apply unchanged. hvcc mode keeps refusing the class. The compiled module defines no
 shim code: it imports these symbols, which the host links from `pdshim.c` and the external's C (a user builds both into
 `libpdlang_ext.a` with `externals/build.sh`; `docs/USER-GUIDE.md` "C externals" has the link line per target, and `-emit-header`

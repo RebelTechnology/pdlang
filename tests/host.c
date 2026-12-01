@@ -1,9 +1,10 @@
 /* tests/host.c: the test suite's host for a compiled patch object.
  *
- * Usage: <exe> [--sends] <out.f32> <out.trace> <sample rate> <frames> [<patch.events>]
+ * Usage: <exe> [--sends] [--block N] <out.f32> <out.trace> <sample rate> <frames> [<patch.events>]
  *        <exe> --info <out.info>   (the module's host-parameter descriptor, write_info below)
  *
- * Renders <frames> stereo frames in 64-frame blocks and writes them as little-endian float32,
+ * Renders <frames> stereo frames in 64-frame blocks (N-frame blocks with --block N, the host block of a derived
+ * `<row>-hb<N>` row, tools/cases.py; any N from 1 to 8192) and writes them as little-endian float32,
  * interleaved (L R L R ...). A patch with an adc~ exports pdlang_process_in (and pdlang_num_inputs)
  * instead of pdlang_process (docs/STATE-ABI.md "Audio input"): it gets tests/input.h's two channels,
  * any further channel zero. Every [print] line goes to <out.trace> as "<ms>\t<text>", the text
@@ -12,7 +13,8 @@
  *
  * Host events (tests/events.h): each is sent with pdlang_send_message(ctx, hash, delay, ...) before the
  * 64-frame block that starts at its frame, the hash found by the receive's name through
- * pdlang_param_info (docs/STATE-ABI.md "Host message input"), the delay the event's (0 without one). A name the module
+ * pdlang_param_info (docs/STATE-ABI.md "Host message input"), the delay the event's (0 without one); with --block N,
+ * before the first block that starts at or after its frame. A name the module
  * does not expose, or a send it refuses, fails the render (exit 3). A list to an hvcc receiver hash is
  * sent to that hash unchecked, as hvcc's hv_sendMessageToReceiver takes it: the module queues a message
  * to a hash no receive of the patch binds and drops it, as hvcc does (docs/STATE-ABI.md "Host message
@@ -67,6 +69,7 @@ static uint32_t receiver_hash(const char *name) {
 }
 
 #define BLOCK 64
+#define MAX_BLOCK 8192 /* the largest --block */
 #define MAX_IN 64 /* adc~'s highest channel (docs/STATE-ABI.md) */
 
 static FILE *g_trace;
@@ -142,14 +145,26 @@ static int write_info(const char *path) {
 
 int main(int argc, char **argv) {
   if (argc == 3 && strcmp(argv[1], "--info") == 0) return write_info(argv[2]);
-  if (argc > 1 && strcmp(argv[1], "--sends") == 0) {
-    g_sends = 1;
-    argv[1] = argv[0];
-    argv++;
-    argc--;
+  int block = BLOCK;
+  for (;;) {
+    if (argc > 1 && strcmp(argv[1], "--sends") == 0) {
+      g_sends = 1;
+      argv[1] = argv[0];
+      argv++;
+      argc--;
+    } else if (argc > 2 && strcmp(argv[1], "--block") == 0) {
+      block = atoi(argv[2]);
+      if (block < 1 || block > MAX_BLOCK) { fprintf(stderr, "host: --block %s: not 1 to %d\n", argv[2], MAX_BLOCK); return 2; }
+      argv[2] = argv[0];
+      argv += 2;
+      argc -= 2;
+    } else {
+      break;
+    }
   }
   if (argc != 5 && argc != 6) {
-    fprintf(stderr, "usage: %s [--sends] <out.f32> <out.trace> <sample rate> <frames> [<patch.events>]\n", argv[0]);
+    fprintf(stderr, "usage: %s [--sends] [--block N] <out.f32> <out.trace> <sample rate> <frames> [<patch.events>]\n",
+            argv[0]);
     return 2;
   }
   g_sr = atof(argv[3]);
@@ -165,16 +180,20 @@ int main(int argc, char **argv) {
   void *ctx = aligned_alloc(16, ((size_t)pdlang_ctx_size() + 15) / 16 * 16);
   if (!ctx) { fprintf(stderr, "out of memory\n"); return 2; }
   pdlang_init(ctx, g_sr);
-  float l[BLOCK], r[BLOCK], inter[2 * BLOCK];
+  /* One allocation: L, R, the interleaved block, then MAX_IN input channels (those past 2 stay zero). */
+  float *mem = calloc((size_t)(4 + MAX_IN) * (size_t)block, sizeof(float));
+  if (!mem) { fprintf(stderr, "out of memory\n"); return 2; }
+  float *l = mem, *r = mem + block, *inter = mem + 2 * block;
   float *const ch[2] = {l, r};
-  static float inbuf[MAX_IN][BLOCK]; /* channels past 2 stay zero */
+  float *inbuf[MAX_IN];
+  for (int c = 0; c < MAX_IN; c++) inbuf[c] = mem + (size_t)(4 + c) * (size_t)block;
   const float *in[MAX_IN];
   int nin = pdlang_process_in ? (int)pdlang_num_inputs() : 0;
   if (nin < 0 || nin > MAX_IN) { fprintf(stderr, "pdlang_num_inputs() = %d\n", nin); return 2; }
   if (!pdlang_process && !pdlang_process_in) { fprintf(stderr, "no process entry point\n"); return 2; }
   for (int c = 0; c < MAX_IN; c++) in[c] = inbuf[c];
-  for (long done = 0; done < frames; done += BLOCK) {
-    int n = frames - done < BLOCK ? (int)(frames - done) : BLOCK;
+  for (long done = 0; done < frames; done += block) {
+    int n = frames - done < block ? (int)(frames - done) : block;
     for (; next < nev && ev[next].frame <= done; next++) {
       if (ev[next].by_hash && !pdlang_send_message) continue;
       if (!pdlang_send_message(ctx, hash[next], ev[next].delay_ms, ev[next].value, ev[next].n)) {
@@ -196,6 +215,7 @@ int main(int argc, char **argv) {
   fclose(out);
   fclose(g_trace);
   free(ctx);
+  free(mem);
   free(ev);
   free(hash);
   return 0;

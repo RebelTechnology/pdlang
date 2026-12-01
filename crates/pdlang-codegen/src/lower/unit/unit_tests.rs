@@ -130,7 +130,8 @@ fn identity_unit_renders_the_osc() {
 
 #[test]
 fn the_cut_names_its_slots() {
-    // One level-0 unit, a fan-out: its input and output vectors, one tap (the osc~'s value) and a tick loop.
+    // One level-0 unit, a fan-out: its input and output vectors, one tap (the osc~'s value), a tick loop and its
+    // staging.
     for mode in MODES {
         let t = ir_text(&osc_chain(1, true), mode);
         for want in [
@@ -138,7 +139,9 @@ fn the_cut_names_its_slots() {
             "unit0_out0",
             "tap0",
             "unit.t.body",
-            "unit.badn",
+            "unit_stage_l",
+            "unit_stage_r",
+            "unit_stage_n",
         ] {
             assert!(t.contains(want), "{:?}: no {}", mode, want);
         }
@@ -343,36 +346,17 @@ fn a_message_at_a_tick_start_is_seen_by_both_segments() {
 }
 
 #[test]
-fn a_call_that_is_not_a_whole_tick_writes_nothing() {
-    Target::initialize_native(&InitializationConfig::default()).expect("native target");
+fn a_call_that_is_not_a_whole_tick_renders_the_whole_ticks_samples() {
+    // Calls of 100 and 28 frames are two ticks: the same samples as two calls of 64 (`hostblock_tests.rs` covers the
+    // call patterns).
     for mode in MODES {
-        let ctx = Context::create();
-        let m = module(&ctx, &osc_chain(1, true), mode).expect("builds");
-        let ee = m
-            .create_jit_execution_engine(OptimizationLevel::None)
-            .expect("jit");
-        type SizeFn = unsafe extern "C" fn() -> i32;
-        type InitFn = unsafe extern "C" fn(*mut u8, f64);
-        let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
-        let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
-        let proc_ = crate::lower::abi::test_proc::PlanarProc::get(&ee).unwrap();
-        let sz = unsafe { size.call() } as usize;
-        let mut buf = vec![0u128; sz / 16 + 1];
-        let cp = buf.as_mut_ptr() as *mut u8;
-        unsafe { init.call(cp, SR) };
-        let sentinel = f32::from_bits(0x7fc0_1234).to_bits();
-        let mut out = vec![f32::from_bits(sentinel); 200];
-        unsafe { proc_.call(cp, out.as_mut_ptr(), 100) };
-        assert!(
-            out.iter().all(|x| x.to_bits() == sentinel),
-            "{:?}: n = 100 wrote",
-            mode
-        );
-        // and the state did not move: the next whole tick is the first
-        let mut a = vec![0f32; 128];
-        unsafe { proc_.call(cp, a.as_mut_ptr(), 64) };
-        let first = render(&osc_chain(1, true), mode, &[64]);
-        assert_eq!(bits(&a[..64]), bits(&first[0].0), "{:?}", mode);
+        let odd = render(&osc_chain(1, true), mode, &[100, 28]);
+        let whole = render(&osc_chain(1, true), mode, &[64, 64]);
+        let cat = |v: &[(Vec<f32>, Vec<f32>)]| -> Vec<u32> {
+            v.iter().flat_map(|(l, _)| bits(l)).collect()
+        };
+        assert_eq!(cat(&odd), cat(&whole), "{:?}", mode);
+        assert!(whole[1].0.iter().any(|x| *x != 0.0), "{:?}: audible", mode);
     }
 }
 

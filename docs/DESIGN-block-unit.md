@@ -280,11 +280,15 @@ zero-latency unit forces the tick to run as segments A, unit, B. What that means
 
 - **Host call sizes.** `pdlang_process(ctx, float *const *out, n)` takes `n` per call (`docs/STATE-ABI.md` "Entry points"; the pd-mode probes are driven with host blocks of
   37, 64 and 480, `docs/DESIGN-pd-ticks.md` section 1), and a segmented tick cannot
-  be split by a call boundary without latency. Rule: a patch with a unit processes ticks; a call with `n % 64 == 0` and the
-  tick phase 0 gives Pd's own output with no added latency (the harness hosts, `harness/plibpd.py`, call 512 frames). Any other
-  `n` needs a staging queue in the ctx (input and output FIFO of up to 63 frames per channel): the host sees the latency a
-  buffering libpd host has (`harness/pd_render_driver.c`'s `--host-block` emulation computes the whole ticks still needed). The
-  first build task requires `n % 64 == 0`; the staging is its own task (section 6, BT6).
+  be split by a call boundary without latency. Rule (built, BT6): a patch with a unit processes whole ticks, and a staging in
+  the ctx (`unit_stage_*`, `docs/STATE-ABI.md` "Calls of any length") lets a call take any `n`. Without `adc~` the patch
+  computes ahead as a buffering libpd host does (`harness/pd_render_driver.c`'s `--host-block` emulation computes the whole
+  ticks still needed): a call runs the ticks that cover it, the last one into a 64-frame output staging whose rest (0-63
+  frames per channel) the next call hands over first, so the output is the 64-frame host's with no latency for every `n`.
+  With `adc~` a tick cannot run ahead of its input: while every call is a multiple of 64 the ticks run straight (no
+  latency); from the first call of another `n` on, the input is collected into a 64-frame staging and a tick runs when its
+  64 input frames are in, the output 64 frames late. A host message is delivered at the start of the next tick computed
+  after the send, which with computing ahead is what the buffering libpd host does.
 - **K7 / K4 host messages (pdlang mode).** libpd mode delivers every message at a tick start, which a segmented tick
   matches. Pdlang mode (`docs/DESIGN-pd-ticks.md` "pdlang mode: host messages at their own sample") splits a run at a host
   message's sample (`abi.rs:343`). A split cannot be honoured across segments: a message delivered at sample `m` of segment A
@@ -454,7 +458,7 @@ The probes of the first FFT task and of the others are in section 6.
   `python3 harness/check_layers.py`.
 - **`pub` surface not to widen.** Everything new is `pub(super)` or `pub(in crate::lower)`, as `switch.rs` and `tabsig.rs` do
   (`lower/eval/tabsig.rs:3818`): the crate's public API (`compile.rs`, `lib.rs`) and `Patch` / `ControlPlan` stay as they are.
-  The only exported symbol that may appear is `pdlang_block_quantum` (BT6, only for a patch with a unit).
+  No exported symbol was added (BT6 left `pdlang_block_quantum` out: a unit patch takes any `n`).
 - **Ctx layout (D121, `docs/DESIGN-memory.md` 2.1 and 6).** `StateAlloc` (`lower/rt.rs:56`; `alloc_words` `:120`, `alloc_block_in`
   `:253`, `finish` `:440`; `BLOCK_MIN_WORDS` = 256 words `:30`) puts a slot of 256 words or more in a block of its own:
   - taps and unit input / output vectors for a 64-point tick (64 words each): hot block (the 1 KB rule), SAMPLE class;
@@ -487,8 +491,8 @@ The probes of the first FFT task and of the others are in section 6.
   `crates/pdlang-driver/src/driver/tests.rs` (PLAN.md "Ctx blocks"). A codegen step owns those alone: **BT1** (the cut: `abi.rs`,
   `build.rs`, `rt.rs`, `eval.rs`, `signal.rs`, `STATE-ABI.md`) and **BT4** (the region: the rings) are codegen steps; **BT2** and
   **BT3** add classes through the new `lower/unit/fft.rs` and need, from the shared files, only a line each in
-  `lower/resolve.rs` / `delay.rs` (class tables): they can run in a cycle with no other codegen step; **BT6** touches
-  `driver/header.rs` and `STATE-ABI.md` (the `pdlang_block_quantum` entry and the staging slots) and is a codegen step.
+  `lower/resolve.rs` / `delay.rs` (class tables): they can run in a cycle with no other codegen step; **BT6** touched
+  `lower/unit.rs`, `lower/rt.rs`, `lower/abi.rs` and `STATE-ABI.md` (the staging slots) and is a codegen step.
 
 ## 6. Build tasks
 
@@ -588,8 +592,8 @@ tick, the window the first run sees is zeros then the first 64 samples) is the m
 `p280a` pass-through at `block~ 256`, `p280b` `1024`, `p280c` `128`, `p280d` an inner `osc~` (no inlet: no delay), `p280e` an
 inner `phasor~` plus a scaled input, `p280f` `block~ 512 2`, `p280g` `512 4`, `p280h` `256 4`, `p280i` two regions in series,
 `p280j` two `inlet~` and two `outlet~`, `p280k` the tap beside the direct `osc~`, `p280l` a plain sub-patch inside the
-region, `p280m` the region as an abstraction (the pd modes flatten an abstraction as a sub-patch). A region needs
-`n % 64 == 0` like every unit patch. Refused, each text naming the `block~` and the cause (unit tests in `unit/region_tests.rs`
+region, `p280m` the region as an abstraction (the pd modes flatten an abstraction as a sub-patch). A region takes host
+calls of any length through the unit patch's staging (2.3, BT6). Refused, each text naming the `block~` and the cause (unit tests in `unit/region_tests.rs`
 per pd mode): the root canvas, a size that is not a multiple of 64 and not a power of two below 64 (100, 96, 63; the power of two is BT5b4d's), an overlap other than 1, 2, 4
 (3, 8), a hop below 64 (`128 4`), resampling, an offset, a `set` or any message into the `block~`, two `block~` / `switch~` in
 one canvas, a reblocked canvas inside another (stage C is not built), a float or message into an object of the canvas, a canvas
@@ -884,8 +888,8 @@ sub-patches no one fires (`pd graph` holds `pd fft`, a `block~ 512` canvas endin
   `tabw_sample` run in segment 0 of a cut tick (`unit::build_plan`'s `early` roots; `emit_tick_loop` gives segment 0 those
   writers and the last segment the others), and `tabw_sample` commits the tick's staged stores at the segment's last sample, so
   the readers, evaluated in the last segment, see every store of the tick. A patch with such a writer and no unit is a cut tick
-  of two segments; `bgm_units` builds it, so it is a ctx-ABI patch whose host calls are whole ticks (a call of another length
-  writes nothing, as for every cut tick: BT6). Refused with the order text (`tabw_writer`, B112 (a)): readers on both sides of
+  of two segments; `bgm_units` builds it, so it is a ctx-ABI patch whose host calls of any length go through the staging
+  of every cut tick (2.3, BT6). Refused with the order text (`tabw_writer`, B112 (a)): readers on both sides of
   the writer, a reader of another class (`tabosc4~`, `tabplay~`) after it, and a writer whose own input reads a reader of
   an early writer's table (it would be evaluated in segment 0, before the stores). A `tabreceive~` reader and a patch that
   also holds a block unit build since BT5b12.
@@ -1826,9 +1830,11 @@ pdlang mode; hvcc mode unchanged (it never reads `block~`).
   Hz is an f32 of at least 2^28 in 2^-43-cycle units, a multiple of 2^5, so 64 of them carry no bits below 2^-32 and
   the rounding is a no-op there (derived, not probed below 30 Hz).
 
-**BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
-2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
-`tests/cases/blockunit.mk` rows rerun at host blocks of 37, 32 and 480 frames; a host message mid-tick in both pd modes. Codegen step.
+**BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule. Built.** The
+staging of 2.3 (`lower/unit.rs` `Stage`, `emit_tick_loop`; unit tests `lower/unit/hostblock_tests.rs`); pdlang-mode host
+messages in a unit patch deliver at the tick start (decision Q1). `pdlang_block_quantum()` is not built: no host needs it, a
+unit patch takes any `n`. Rows: `tests/cases/hostblock.mk`, every `blockunit.mk` row without host events and a region, an
+overlap, a C-external, an `adc~` and a host-event row, at host blocks of 37, 32 and 480 frames in both pd modes. Codegen step.
 
 Order: BT0 first or alongside BT1 (no shared file except `switch.rs` / `classes.rs`); BT1 -> BT2 -> BT3 (close the five FFT rows,
 G6); BT4 needs BT1 only; BT5 needs BT3 and BT4; BT6 needs BT1 and is needed before any unit patch runs on a host with a block size
@@ -2077,7 +2083,7 @@ None is a block unit (8.3). `print~` is the only one that needs a new host-facin
 ### 8.3 Why none of the three is a block unit
 
 A unit (sections 2.2 and 2.5) is the cut of the tick into segments around a block-rate call whose result is a signal; its
-price is a segmented tick (host calls with `n % 64 == 0` until BT6, host messages at tick start, Q1) and the refusal of
+price is a segmented tick (host calls of other lengths staged, BT6, and 64 frames late with `adc~`; host messages at tick start, Q1) and the refusal of
 the signal -> control kernels a cut tick does not carry (`vsnapshot~`, `print~`, `bang~`; `env~`, `threshold~` and the queue's
 `snapshot~` are last-segment sinks, 2.2). Making a class a unit would put that price on a patch that
 needs none of it. The three need no cut: `vsnapshot~` and `print~` read one signal sample at a time and publish at the tick's

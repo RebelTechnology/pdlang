@@ -4568,7 +4568,7 @@ fn bgm_units<'ctx>(
         &del_rt.vds,
         &kept,
     )?;
-    super::unit::alloc_bufs(ir.ctx, ir.builder, ir.st, &plan, del_rt)?;
+    super::unit::alloc_bufs(ir.ctx, ir.builder, ir.st, &plan, srp.num_inputs, del_rt)?;
     super::unit::ext::emit_init(
         ir.ctx,
         ir.module,
