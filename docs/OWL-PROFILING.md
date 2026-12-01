@@ -1613,7 +1613,10 @@ lowering's own IR (`-O0`, the unit tests' modules and goldens) does not move; hv
 
 The output is unchanged: `lower/abi/fullrun_tests.rs` renders each pd filter with a tick-end step and an exact `osc~`,
 in the sample loop and the block loop, in both pd modes, split and through the whole `-O2` mid-end, bit for bit as the
-unsplit module, in host calls of 256, 128, 64, 1 to 65 and 37 / 91 frames (a state Pd flushes among them).
+unsplit module, in host calls of 256, 128, 64, 1 to 65 and 37 / 91 frames (a state Pd flushes among them). The
+release irdiff (`--all`, base `8f56572c`): hvcc mode 0 of 22,466 comparisons differ (suite 0 of 1,194); libpd mode
+6,242 of 24,858 and pdlang mode 1,934 of 24,846, each of them a module whose new IR holds the split (`i.body.part`),
+which the mid-end makes only beside a tick run's `tr.end` in the lowering's IR, itself unchanged.
 
 The per-sample loop census, before -> after (`harness/loop_census.py --receives device`, the device's receive flags;
 IR / asm instructions per sample of the sample loop, a `.part` loop counted as a remainder; the device-flag specs,
