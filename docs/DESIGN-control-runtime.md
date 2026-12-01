@@ -643,6 +643,14 @@ refused; it is measured for twenty-one, which are lifted:
   run-time queue refuses its run-time symbol too) and a `sel` / `route` symbol case. hvcc mode is unchanged. The run-time
   queue's same rules: `qsim.rs` (`tests/cases/listsel.mk`). Unit tests: `simsym_tests.rs`; rows: `tests/cases/simsym.mk`,
   `listsel.mk`'s `plsel_d_static`.
+- **The empty symbol (the pd modes).** A message `symbol` with no argument (a bare `[symbol(` box, `[foo symbol(` through
+  `route foo`, `[list symbol(` through `list trim`) reaches an inlet as the symbol method with the empty symbol
+  (`pd_typedmess`, src/m_class.c: `&s_` unless a symbol argument follows). The simulations deliver it so: `Sim::emit`
+  (`sim.rs` `pd_empty_symbol`: the static loadbang schedule and the timed one) and `QSim::emit` (`qsim.rs`
+  `pd_empty_symbol_q`: the run-time queue) hand each receiver `symbol ""`, so `print` writes `symbol ` (a trailing space),
+  `list trim` sends the selector `` and `list length` counts 1. hvcc mode keeps the bare word. Unit tests:
+  `emptysym_tests.rs`; rows: `tests/cases/emptysym.mk`. A `symbolatom` stays refused (`SYMBOLATOM_REFUSAL`), and `list
+  fromsymbol` / `tosymbol` are not lowered.
 - **Still refused when they reach a signal object:** `list store` / `fromsymbol` / `tosymbol`, `value` / `v`, `until`, `line`,
   `random`, `makefilename` (unit tests
   `every_other_value_class_reaching_a_signal_object_keeps_its_text`, `the_classes_not_lifted_keep_their_text`; measured on the
