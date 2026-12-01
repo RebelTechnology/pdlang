@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 340
+Last updated: cycle 342
 
 ## Legend
 
@@ -556,6 +556,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabread4~` in a region (libpd / pdlang): a signal index, a constant `set NAME`, an onset float, each from the next run | PASS |
 | A region `line~` read on both sides of a transform's unit | refused |
 | `block~ N` below one tick (N 1 .. 32, 2^k): `lop~` `cos~` `wrap~` `samphold~` delay lines of block N, the `switch~` classes, no latency | PASS |
+| In a `block~ N` canvas below one tick: a plain sub-patch or abstraction (at N), a `block~ M` canvas with M <= N (at M) | PASS |
+| In a `block~ N` canvas below one tick: a `block~` larger than N, a `switch~` or another reblocking `block~` in a sub-patch | refused |
 | A `vd~` / `delread4~` sorted after its `delwrite~`, or a class that reads the block length in a `block~ N` canvas below one tick | refused |
 | A float into the main inlet of `vd~` / `delread4~` in libpd / pdlang mode: a constant delay (message-driven `sig~`); hvcc mode drops it | PASS |
 | `block~` in pd modes: root, N not 64k/2^k<64, overlap 3, hop<64, resample, offset, run-time `set`, nested, `tabwrite~`, FFT N not 2^k | refused |

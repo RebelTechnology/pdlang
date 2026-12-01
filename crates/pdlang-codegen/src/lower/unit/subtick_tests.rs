@@ -183,21 +183,120 @@ fn a_class_that_reads_the_block_length_is_refused() {
     }
 }
 
+/// The delay line of [`delay_canvas`] (`sig~ ms` into a `vd~ d` created after its `delwrite~ d 100`) as the canvas `pd q`
+/// whose `inlet~` feeds the writer and whose `outlet~` the reader, with `head` (e.g. a `block~`) first in it.
+fn delay_sub(name: &str, head: &str, ms: &str) -> String {
+    format!(
+        "#N canvas 0 0 450 300 {} 0;\n#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n#X obj 100 10 {};\n\
+         #X obj 100 40 sig~ {};\n#X obj 10 70 delwrite~ d 100;\n#X obj 100 70 vd~ d;\n#X connect 0 0 4 0;\n\
+         #X connect 3 0 5 0;\n#X connect 5 0 1 0;\n#X restore 10 70 pd {};\n",
+        name, head, ms, name
+    )
+}
+
+/// `pd r` holding `block` and the sub-patch `sub` (a `#N canvas` ... `#X restore` block whose box is node 3, its first
+/// port wired from `pd r`'s `inlet~` and to its `outlet~`).
+fn nested(block: &str, sub: &str) -> String {
+    text(
+        RAMP_TOP,
+        &format!(
+            "#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n#X obj 100 10 {};\n{}#X connect 0 0 3 0;\n#X connect 3 0 1 0;\n",
+            block, sub
+        ),
+        RAMP_OUT,
+    )
+}
+
 #[test]
-fn a_signal_object_in_a_sub_patch_of_the_canvas_is_refused() {
+fn a_sub_patch_of_the_canvas_renders_as_the_flat_canvas() {
+    // Pd gives a sub-patch without `block~` its owner's block length: the delay line in `[pd q]` (one level down, and
+    // two through a plain `[pd p]`) lags as one in the canvas itself, `N + 1` samples for a `vd~` sorted first.
     for mode in MODES {
-        let t = format!(
-            "#N canvas 0 0 450 300 12;\n{}#N canvas 0 0 450 300 r 0;\n#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n\
-             #X obj 100 10 block~ 8;\n#N canvas 0 0 450 300 q 0;\n#X obj 10 10 inlet~;\n#X obj 10 40 *~ 2;\n\
-             #X obj 10 70 outlet~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X restore 10 70 pd q;\n\
-             #X connect 0 0 3 0;\n#X connect 3 0 1 0;\n#X restore 10 50 pd r;\n{}",
-            RAMP_TOP, RAMP_OUT
-        );
-        let e = refusal(&t, mode);
+        for n in [1usize, 8, 32] {
+            let block = format!("block~ {}", n);
+            let flat = render(&delay_canvas(&block, "0"), mode, 512);
+            let one = nested(&block, &delay_sub("q", "f", "0"));
+            let two_inner = delay_sub("q", "f", "0");
+            let two = nested(
+                &block,
+                &format!(
+                    "#N canvas 0 0 450 300 p 0;\n#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n#X obj 100 10 f;\n{}\
+                     #X connect 0 0 3 0;\n#X connect 3 0 1 0;\n#X restore 10 70 pd p;\n",
+                    two_inner
+                ),
+            );
+            for (what, t) in [("one level", &one), ("two levels", &two)] {
+                let got = render(t, mode, 512);
+                assert_eq!(got, flat, "{:?} block~ {} {}", mode, n, what);
+                let l = lag(t, mode, 3000);
+                assert!(
+                    (l - (n as f32 + 1.0)).abs() < 0.02,
+                    "{:?} block~ {} {}: lag {}",
+                    mode,
+                    n,
+                    what,
+                    l
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_canvas_below_one_tick_inside_a_larger_one_runs_at_its_own_block() {
+    // `block~ M` in `block~ N`, M < N: Pd runs the inner canvas N / M times a run of the outer; its delay line takes M
+    // (the `vd~` sorted first lags `M + 1`), as the same canvas directly under the root does.
+    for mode in MODES {
+        for (m, n) in [(8usize, 32usize), (16, 32), (1, 4), (8, 8)] {
+            let t = nested(
+                &format!("block~ {}", n),
+                &delay_sub("q", &format!("block~ {}", m), "0"),
+            );
+            let direct = render(&delay_canvas(&format!("block~ {}", m), "0"), mode, 512);
+            assert_eq!(render(&t, mode, 512), direct, "{:?} {} in {}", mode, m, n);
+            let l = lag(&t, mode, 3000);
+            assert!(
+                (l - (m as f32 + 1.0)).abs() < 0.02,
+                "{:?} {} in {}: lag {}",
+                mode,
+                m,
+                n,
+                l
+            );
+        }
+    }
+}
+
+#[test]
+fn a_larger_block_inside_a_canvas_below_one_tick_is_refused() {
+    // `block~ 64` / `block~ 16` inside `block~ 8`: Pd buffers the inner canvas up to its block, with a latency. Either
+    // canvas's check may report it, each naming both block sizes; a `switch~` in the sub-patch keeps the plain text.
+    for mode in MODES {
+        for m in [16, 64] {
+            let e = refusal(
+                &nested("block~ 8", &delay_sub("q", &format!("block~ {}", m), "0")),
+                mode,
+            );
+            assert!(
+                e.contains(&format!(
+                    "`block~ {}` canvas inside a canvas below one tick (`block~ 8`)",
+                    m
+                )) || e.contains(&format!(
+                    "(`block~ {}`) inside one of a smaller block (`block~ 8`)",
+                    m
+                )),
+                "{:?} {}: {}",
+                mode,
+                m,
+                e
+            );
+        }
+        let e = refusal(&nested("block~ 8", &delay_sub("q", "switch~", "0")), mode);
         assert!(
             e.contains("`block~` (node 1048578)")
-                && e.contains("sub-patch of a canvas below one tick"),
-            "{}",
+                && e.contains("sub-patch of a canvas below one tick (`block~ 8`)"),
+            "{:?}: {}",
+            mode,
             e
         );
     }
