@@ -1297,6 +1297,7 @@ fn emit_header_declares_exactly_what_the_object_defines() {
     assert_eq!(named, always);
     for absent in [
         "pdlang_send_message",
+        "pdlang_send",
         "pdlang_param_info",
         "pdlang_host_print",
         "pdlang_process_in",
@@ -2196,6 +2197,7 @@ const TONE_HEADER: [&str; 2] = [
  *   pdlang_init_blocks
  *   pdlang_process
  *   pdlang_send_message
+ *   pdlang_send
  *   pdlang_param_info
  *   pdlang_block_info
  */
