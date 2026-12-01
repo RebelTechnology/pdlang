@@ -1057,11 +1057,17 @@ pub(super) fn eval_node<'ctx>(
             // max of `upper` and `lo`, which LLVM folds to one max before it can merge it into the arithmetic after it.
             // Equal constant bounds give the bound for every input, NaN and signed zeros included, and keep libpd
             // mode's unflagged form, which LLVM folds to that constant (the flagged min / max pair it does not fold).
+            // Constant bounds in order on a target without a float min / max instruction (the Cortex-M4F,
+            // `compile::lowering_has_float_min_max`) keep libpd mode's unflagged form too: there the flagged selects,
+            // reordered or not, become a min and a max that LLVM expands to a compare each again, so the compares of
+            // `f` that libpd's form shares between the `clip~` of one input are not shared (the OWL Wavefolder's
+            // process loop: 23 `vcmp` / `vmrs` pairs against 17, and more cycles; docs/DESIGN-compat.md `minmax-nm`).
             let (in_order, equal) = match (lo, hi) {
                 (BinRight::Scalar(a), BinRight::Scalar(b)) => (a < b, a == b),
                 _ => (false, false),
             };
-            let nm = *nm && !equal;
+            let shared = in_order && !crate::compile::lowering_has_float_min_max();
+            let nm = *nm && !equal && !shared;
             let at_lo = builder
                 .build_float_compare(
                     P::OLE,
