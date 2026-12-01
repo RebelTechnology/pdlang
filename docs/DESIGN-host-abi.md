@@ -208,12 +208,13 @@ Each step is one Worker task of about 100-150 tool calls. The 108 tracked files 
 `pdlang_host_send` (main 19c04b2a, `git grep -l`) fall into the groups each step lists. The issue's DONE WHEN rows
 (tests/ host events, each against libpd in libpd and pdlang mode and hvcc's API in hvcc mode) are added where named.
 
-**H0 (can run beside the seam's codegen task; first).** Host events with atoms in the test suite and the harness:
-`tests/events.h` (a `send NAME` line takes `f <v>` / `s <sym>` / `b` atoms and an optional selector; today floats
-only), `tests/host.c` (looks the name up in `pdlang_param_info`, still calls `pdlang_send_message` for float events),
-`tests/oracle` (libpd's `libpd_message` / `libpd_list` / `libpd_symbol` for the new atoms), `tests/rules.mk`,
-`tests/README.md`; `harness/param_vectors.py` (hvcc's `hv_sendMessageToReceiverV` for an atom event). No compiler
-change; rows that need the new call are written as expected-refusal or not yet enabled. Gates: `tests`.
+**H0 (built).** Host events with atoms in the test suite: `tests/events.h` reads a
+`<frame>[+<delay ms>] msg <receive> <atom>...` line of 1..16 typed atoms `f:<v>` / `s:<sym>` / `b` (a leading `s:` atom
+is the selector in the pd modes; `tests/README.md` "Host events"); `tests/host.c` sends a float-only or one-bang `msg`
+through `pdlang_send_message` and fails any other with "needs host ABI 2" (exit 3); `tests/oracle` sends them with
+libpd's `libpd_message` / `libpd_finish_list` / `libpd_symbol` and hvcc's typed `HvMessage`. The probes are
+`tests/patches/hostabi/`, their pdlang rows in `tests/cases/hostabi.mk` not yet enabled (an `#off` prefix per line):
+H2 enables `phab_dollar0`, H3 the rest. `harness/param_vectors.py` is not part of it (the suite is the oracle).
 
 **H1 (after the seam's queue codegen task: it owns the queue files).** One dispatch target per receiver, ABI 1
 unchanged: the header word and payload of section 3 with floats and bang only, the run-time branch, the class list
