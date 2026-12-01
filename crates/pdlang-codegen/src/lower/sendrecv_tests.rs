@@ -170,3 +170,25 @@ fn a_matched_signal_read_does_not_warn() {
         assert!(!w.iter().any(|x| x.name == warn::UNSENT_RECEIVE), "{:?}", w);
     }
 }
+
+/// An unmatched read whose outlet feeds nothing has no effect: it reads zero and warns nothing, in every mode.
+#[test]
+fn an_unmatched_signal_read_with_no_outgoing_connection_does_not_warn() {
+    let text = "#N canvas 0 0 900 700 10;\n#X obj 20 20 osc~ 300;\n#X obj 150 20 r~ zz;\n#X obj 280 20 catch~ yy;\n\
+                #X obj 280 100 dac~;\n#X connect 0 0 3 0;\n";
+    for m in [CompatMode::Libpd, CompatMode::Pdlang, CompatMode::Hvcc] {
+        let (r, w) = render(text, m);
+        assert!(r.is_ok(), "{:?} {:?}", m, r);
+        assert!(
+            !w.iter().any(|x| x.name == warn::UNSENT_RECEIVE),
+            "{:?} {:?}",
+            m,
+            w
+        );
+    }
+    for m in PD_MODES {
+        let plan = SendRecvPlan::build(&patch(text, m)).expect("plans");
+        assert_eq!(plan.reads.get(&1), Some(&ReadKind::Zero), "{:?}", m);
+        assert_eq!(plan.reads.get(&2), Some(&ReadKind::Zero), "{:?}", m);
+    }
+}

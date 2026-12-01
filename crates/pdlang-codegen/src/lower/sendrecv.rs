@@ -338,7 +338,7 @@ impl SendRecvPlan {
     /// `catch~` binds the first-created one, as Pd does (`ReadKind::Zero` for the reads that get nothing). A read with
     /// no connected writer of its name reads zero, as in Pd (`sigreceive_perform` with no sender, or an `s~` /
     /// `throw~` whose input is zero; `catch~`'s buffer with nothing added), with an `unsent-receive` warning
-    /// (`unmatched_warning`); every other read keeps the plan built above, and hvcc mode is untouched (there such a
+    /// (`unmatched_warning`) when its outlet is connected; every other read keeps the plan built above, and hvcc mode is untouched (there such a
     /// read stays refused: hvcc drops the box and its connections).
     fn pd_reads(patch: &Patch, plan: &mut SendRecvPlan, objs: &[(usize, bool, String)]) {
         if !patch.compat.follows_pd() {
@@ -420,7 +420,12 @@ impl SendRecvPlan {
             };
             if sends.is_empty() {
                 plan.reads.insert(*ri, ReadKind::Zero);
-                pdlang_control::control::warn::emit(unmatched_warning(objs, *ri, &cls, nm, disp));
+                // A read whose outlet feeds nothing has no effect, and warns nothing.
+                if patch.edges.iter().any(|e| e.src_node == *ri) {
+                    pdlang_control::control::warn::emit(unmatched_warning(
+                        objs, *ri, &cls, nm, disp,
+                    ));
+                }
                 continue;
             }
             if !is_catch && sends.len() != 1 {
