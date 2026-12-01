@@ -130,15 +130,28 @@ fn pd_msg_atoms(msg: &[QAtom]) -> (Vec<QAtom>, bool) {
     }
 }
 
-/// A pd-mode message box's message whose first atom is `list` and whose second is a float, as the queue holds a
-/// list of floats: the atoms after `list`. Pd's message box sends `list a b ...` with `outlet_list` of the atoms
-/// after the selector (`messresponder_list`, src/g_text.c), which is the message a box of the float atoms alone
-/// sends (`binbuf_eval`, src/m_binbuf.c), so a consumer sees no `list` word (`print` writes `0 7`, `unpack` sends
-/// the first float out of its outlet 0). A list led by a symbol keeps its `list` word: without it the queue's
-/// message would be the selector `foo` (`outlet_anything`), which Pd prints and routes apart.
+/// A pd-mode message box's message whose first atom is `list`, followed by a float and at least one more atom, as
+/// the queue holds a list of floats: the atoms after `list`. Pd's message box sends `list a b ...` with
+/// `outlet_list` of the atoms after the selector (`messresponder_list`, src/g_text.c), which is the message a box of
+/// those atoms alone sends (`binbuf_eval`, src/m_binbuf.c, sends two atoms or more led by a float as a list), so a
+/// consumer sees no `list` word (`print` writes `0 7`, `unpack` sends the first float out of its outlet 0). `list 4`
+/// keeps its word: a box `4` sends a float, which a class with a list method takes by another method. A list led by
+/// a symbol keeps it too: without it the queue's message would be the selector `foo` (`outlet_anything`).
 pub(super) fn pd_box_list(m: Vec<QAtom>) -> Vec<QAtom> {
     match m.as_slice() {
+        [QAtom::Sym(s), QAtom::F(_), _, ..] if s == "list" => m[1..].to_vec(),
+        _ => m,
+    }
+}
+
+/// libpd / pdlang mode: the atoms `print` writes for a `list` message (`print_list`, src/x_interface.c): a list led
+/// by a float with no selector (`list 4` prints `4`), a list of one symbol as `symbol s`; any other message as it is.
+fn pd_print_list(m: Vec<QAtom>) -> Vec<QAtom> {
+    match m.as_slice() {
         [QAtom::Sym(s), QAtom::F(_), ..] if s == "list" => m[1..].to_vec(),
+        [QAtom::Sym(s), a @ (QAtom::Sym(_) | QAtom::Id(_))] if s == "list" => {
+            vec![QAtom::Sym("symbol".into()), a.clone()]
+        }
         _ => m,
     }
 }
@@ -3886,6 +3899,7 @@ impl<'a> QSim<'a> {
                 let label = print_label(n)?;
                 let mut atoms = msg.to_vec();
                 if self.p.compat.follows_pd() {
+                    atoms = pd_print_list(atoms);
                     // Pd's `print` writes each argument with `atom_string` (src/m_atom.c:83-109), which puts a
                     // backslash before a `;`, `,`, `\`, space or `$` + digit of a symbol (`text tolist`'s
                     // terminators); the selector is written as it is.

@@ -150,6 +150,29 @@ fn unpack_reads_another_selector_as_its_first_symbol() {
 }
 
 #[test]
+fn a_one_atom_list_box_keeps_its_list_word_and_print_writes_it_as_pd_does() {
+    for mode in PD_MODES {
+        // `print_list` of one float writes the float, of one symbol `symbol s`
+        let p = pt(&body("list \\$1", "unpack f f"), mode);
+        assert_eq!(prints(&p, 3.0), ["A: 3", "B: 3"], "{:?}", mode);
+        assert!(
+            print_a_atoms(&build_queue(&p).unwrap())
+                .iter()
+                .any(|a| matches!(a.as_slice(), [QAtom::F(_)])),
+            "{:?}",
+            mode
+        );
+        let p = pt(&body("list foo", "unpack s f"), mode);
+        assert_eq!(
+            prints(&p, 3.0),
+            ["A: symbol foo", "B: symbol foo"],
+            "{:?}",
+            mode
+        );
+    }
+}
+
+#[test]
 fn hvcc_mode_keeps_the_list_word_and_hvccs_slice() {
     let p = pt(&body("list \\$1 7", "unpack f f"), CompatMode::Hvcc);
     let a_atoms = print_a_atoms(&build_queue(&p).unwrap());
@@ -173,7 +196,8 @@ fn the_box_and_outlet_helpers() {
         pd_box_list(vec![s("list"), f(0.0), f(7.0)]),
         [f(0.0), f(7.0)]
     );
-    assert_eq!(pd_box_list(vec![s("list"), f(5.0)]), [f(5.0)]);
+    // `list 5` stays a list (a class with a list method takes it there, a box `5` by its float method)
+    assert_eq!(pd_box_list(vec![s("list"), f(5.0)]), [s("list"), f(5.0)]);
     assert_eq!(
         pd_box_list(vec![s("list"), s("foo"), f(1.0)]),
         [s("list"), s("foo"), f(1.0)]
