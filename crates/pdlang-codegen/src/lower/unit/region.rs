@@ -1234,9 +1234,11 @@ pub(in crate::lower) struct Body {
     /// With an overlap above 1: the oscillator slots of the signal-frequency `osc~` / `phasor~` boxes of the graph,
     /// whose per-sample step scale [`emit`] divides by the overlap (the scale is one value per mode in the ctx).
     rate_slots: Vec<usize>,
-    /// With an overlap above 1: the oscillator slots of the graph's `osc~` boxes. Pd rounds an `osc~`'s phase at the
-    /// end of each block of the canvas (`src/d_osc.h` 121-125), `N` samples; [`emit`] sets an exact pd slot's block
-    /// count to `64 - N` at each run's start, so the kernel's rounding after its 64th counted sample falls there.
+    /// The oscillator slots of the graph's `osc~` boxes, at every overlap. Pd rounds an `osc~`'s phase at the end of
+    /// each block of the canvas (`src/d_osc.h` 121-125), once per `N` samples; [`emit`] sets an exact pd slot's block
+    /// count to `64 - N` at each run's start, so the kernel's rounding after its 64th counted sample falls there and
+    /// not after every 64 samples of the run. (`phasor~` keeps its phase on Pd's 2^-32-cycle grid across a block, with
+    /// no rounding at its end: `src/d_osc.c` 87-112.)
     osc_slots: Vec<usize>,
 }
 
@@ -1340,19 +1342,21 @@ impl Body {
                 })
             });
         let (mut rate_slots, mut osc_slots) = (Vec::new(), Vec::new());
-        if sh.overlap() > 1 {
-            let mut all: Vec<&Signal> = trees.iter().collect();
-            all.extend(tab_rings.iter().map(|r| &r.store));
-            all.extend(stores.iter().map(|(_, s)| s));
-            if let Some(p) = &plan {
-                for s in &p.segs {
-                    all.extend(s.feeds.iter().map(|(_, g)| g));
-                    all.extend(s.tap_stores.iter().map(|(g, _)| g));
-                }
+        let mut all: Vec<&Signal> = trees.iter().collect();
+        all.extend(tab_rings.iter().map(|r| &r.store));
+        all.extend(stores.iter().map(|(_, s)| s));
+        if let Some(p) = &plan {
+            for s in &p.segs {
+                all.extend(s.feeds.iter().map(|(_, g)| g));
+                all.extend(s.tap_stores.iter().map(|(g, _)| g));
             }
-            for g in all {
-                rate_slots_of(g, &mut rate_slots, &mut osc_slots);
-            }
+        }
+        for g in all {
+            rate_slots_of(g, &mut rate_slots, &mut osc_slots);
+        }
+        // At overlap 1 the canvas runs at the patch's rate: the step scale stays (`1 / O` is 1).
+        if sh.overlap() == 1 {
+            rate_slots.clear();
         }
         let mut ctl = Vec::new();
         for t in &trees {

@@ -217,7 +217,7 @@ fn an_oscillator_in_an_overlapped_region_steps_at_the_canvas_rate() {
     // Pd runs the canvas at overlap times the parent's sample rate (`src/d_ugen.c` 1143): a constant `osc~` /
     // `phasor~` inside takes its init-time step from `sr * O`, a signal-frequency one (through the canvas's `inlet~`)
     // multiplies its per-sample scale by `1 / O`, and an exact `osc~` rounds its phase after the run's `N`th sample (its
-    // block count starts the run at `64 - N`). At overlap 1 none of them is emitted.
+    // block count starts the run at `64 - N`). At overlap 1 only the `osc~`'s block count is emitted.
     for mode in MODES {
         for class in ["osc~ 20", "phasor~ 330"] {
             for (block, o, cnt) in [("block~ 256 2", "2.0", -192), ("block~ 512 4", "4.0", -448)] {
@@ -240,8 +240,10 @@ fn an_oscillator_in_an_overlapped_region_steps_at_the_canvas_rate() {
                     "{mode:?} {class} {block}"
                 );
                 let one = ir(&t.replace(block, "block~ 256"), mode);
-                assert!(
-                    !one.contains("osc_canvas_sr") && !one.contains("reg.osc.cnt"),
+                assert!(!one.contains("osc_canvas_sr"), "{mode:?} {class}");
+                assert_eq!(
+                    one.contains("store i32 -192, ptr %reg.osc.cnt"),
+                    class.starts_with("osc~"),
                     "{mode:?} {class}"
                 );
             }
@@ -1436,6 +1438,72 @@ fn a_class_still_outside_the_region_set_is_refused_after_the_new_ones() {
                 class,
                 e
             );
+        }
+    }
+}
+
+/// Pd's `osc~ f` (`src/d_osc.h`, `src/d_osc.c` 182-193 for the table) over `total` samples of blocks of `block`
+/// samples at `sr`, written out independently of the code under test: the phase in double on the 2^-43-cycle grid
+/// inside a block, rounded to 2^-32 cycles at the block's end.
+fn pd_osc_blocks(f: f32, sr: f32, block: usize, total: usize) -> Vec<f32> {
+    const UNITBIT32: f64 = 1572864.0;
+    let hi = |d: f64| (d.to_bits() >> 32) as u32;
+    let with_hi = |d: f64, h: u32| f64::from_bits(((h as u64) << 32) | (d.to_bits() & 0xffff_ffff));
+    let mut tab: Vec<f32> = (0..=2048)
+        .map(|i| (2.0 * std::f64::consts::PI * i as f64 / 2048.0).cos() as f32)
+        .collect();
+    tab[0] = 1.0;
+    tab[2048] = 1.0;
+    tab[512] = 0.0;
+    tab[1536] = 0.0;
+    tab[1024] = -1.0;
+    let conv = 2048.0f32 / sr;
+    let (normhi, normhi2) = (hi(UNITBIT32), hi(UNITBIT32 * 2048.0));
+    let mut phase = 0f64;
+    let mut out = Vec::with_capacity(total);
+    for _ in 0..total / block {
+        let mut dphase = phase + UNITBIT32;
+        for _ in 0..block {
+            let tf = dphase;
+            dphase += (f * conv) as f64;
+            let idx = (hi(tf) & 2047) as usize;
+            let frac = (with_hi(tf, normhi) - UNITBIT32) as f32;
+            out.push(tab[idx] + frac * (tab[idx + 1] - tab[idx]));
+        }
+        phase = with_hi(dphase + (UNITBIT32 * 2048.0 - UNITBIT32), normhi2) - UNITBIT32 * 2048.0;
+    }
+    out
+}
+
+#[test]
+fn an_exact_osc_in_a_region_of_overlap_1_rounds_once_a_canvas_block() {
+    // `osc~ 1.1` (a step below sr / 2^15, so 64 steps leave bits under 2^-32 cycles) inside `block~ N`, N = 128, 256:
+    // Pd rounds the phase once per N samples of the canvas, which differs from rounding every 64. With no `inlet~` the
+    // region's output at frame `s` is the canvas's sample `s`.
+    let total = 16384;
+    let per64 = pd_osc_blocks(1.1, 48000.0, 64, total);
+    for mode in MODES {
+        for n in [128usize, 256] {
+            let inner = format!(
+                "#X obj 10 10 osc~ 1.1;\n#X obj 10 70 outlet~;\n#X obj 100 10 block~ {};\n#X connect 0 0 1 0;\n",
+                n
+            );
+            let t = text(
+                "",
+                &inner,
+                "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n",
+            );
+            let want = pd_osc_blocks(1.1, 48000.0, n, total);
+            assert_ne!(want, per64, "block~ {n}: the step has no dropped bits");
+            let (l, _) = render(&t, mode, total);
+            for (s, w) in want.iter().enumerate() {
+                let g = l[s];
+                assert_eq!(
+                    g.to_bits(),
+                    w.to_bits(),
+                    "{mode:?} block~ {n} sample {s}: got {g} want {w}"
+                );
+            }
         }
     }
 }
