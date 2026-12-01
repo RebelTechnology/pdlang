@@ -2188,7 +2188,7 @@ const TONE_HEADER: [&str; 2] = [
  * that places the blocks statically. PDLANG_BLOCKS_ABI is 1; a later, additive revision raises it. */
 #define PDLANG_BLOCKS_ABI 1
 #define PDLANG_NUM_BLOCKS 1
-#define PDLANG_BLOCK_0_SIZE 8336
+#define PDLANG_BLOCK_0_SIZE 9376
 
 /* The object defines these entry points of pdlang.h: the host calls them.
  *   pdlang_ctx_size

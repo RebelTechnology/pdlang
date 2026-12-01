@@ -1064,8 +1064,9 @@ mod tests {
             assert_eq!(run(&argv(&a)), 0, "{:?}", flags);
             std::fs::read_to_string(&l).unwrap()
         };
+        // the send's compare of the receiver hash (`eq` or `ne`, as the optimiser forms the target select)
         let hash = format!(
-            "icmp eq i32 %1, {}",
+            " i32 %1, {}\n",
             pdlang_control::control::hv_hash_str("pin") as i32
         );
         let plain = ll(&[]);
