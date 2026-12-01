@@ -630,8 +630,8 @@ refused; it is measured for twenty-one, which are lifted:
 - **Symbol atoms carried by the simulation, floats only into signals (the pd modes).** The static schedule's simulation
   (`sim.rs`) carries a symbol atom through a list as Pd does, and only a float of it may reach a signal object. A message box
   sends Pd's list: `list a b ...` with two or more atoms led by a float loses its `list` word (Pd's box sends the list of the
-  atoms after it, `messresponder_list`, src/g_text.c, the message a box `a b ...` sends), a bare `list` is the empty list (a
-  bang); `list 4` and a list led by a symbol keep the word. `print` writes Pd's `print_list` spelling (`list 0 7` prints `0 7`,
+  atoms after it, `messresponder_list`, src/g_text.c, the message a box `a b ...` sends); `list 4`, a list led by a symbol and
+  a bare `list` (Pd's empty list, which the list objects' `__list` counts and splits as Pd does) keep the word. `print` writes Pd's `print_list` spelling (`list 0 7` prints `0 7`,
   `list foo` prints `symbol foo`, `list` prints `bang`; src/x_interface.c). `unpack` (each `__slice` carrying its slot's word,
   `expand.rs`) takes any message, its atoms as Pd's list method sees them (an anything is its selector then its arguments), and
   outlet `i` sends atom `i` by its slot's type, a symbol as `symbol s` (`unpack_list`, src/x_connective.c); an `unpack` with `s`

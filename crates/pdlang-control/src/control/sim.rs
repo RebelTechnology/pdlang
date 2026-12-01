@@ -240,12 +240,12 @@ pub(super) fn pd_list_atoms(msg: &[MAtom]) -> Vec<MAtom> {
 /// The message a pd-mode message box sends for its evaluated atoms `m`, as the simulation carries it. Pd's box
 /// sends `list a b ...` with `outlet_list` of the atoms after the selector (`messresponder_list`, src/g_text.c),
 /// which is the message a box of those atoms alone sends when they are two or more led by a float (`binbuf_eval`,
-/// src/m_binbuf.c), so the `list` word goes; a bare `list` is the empty list, which a receiver takes as a bang
-/// (`pd_emptylist`, src/m_pd.c). `list 4` keeps its word (a box `4` sends a float, another method), and so does a
-/// list led by a symbol (without the word it would be the selector `foo`).
+/// src/m_binbuf.c), so the `list` word goes. `list 4` keeps its word (a box `4` sends a float, another method), and
+/// so does a list led by a symbol (without the word it would be the selector `foo`). A bare `list`, Pd's empty
+/// list, keeps it too: the list objects' `__list` counts and splits it as Pd's empty list (a bang it takes as one
+/// element), `print` writes it as `bang` ([`pd_print_msg`]) and `unpack` sends nothing ([`pd_list_atoms`]).
 pub(super) fn pd_box_msg(m: Vec<MAtom>) -> Vec<MAtom> {
     match m.as_slice() {
-        [MAtom::Sym(s)] if s == "list" => vec![MAtom::Bang],
         [MAtom::Sym(s), MAtom::F(_), _, ..] if s == "list" => m[1..].to_vec(),
         _ => m,
     }
@@ -265,14 +265,14 @@ pub(super) fn pd_print_msg(m: Vec<MAtom>) -> Vec<MAtom> {
 
 /// The type of a pd-mode `unpack` slot, from its `__slice`'s third argument (the slot's creation word, which
 /// `expand::pd_unpack_typed_tmpl` writes for a word that is not a float slot; none for a float slot): `true` for a
-/// symbol slot (a word starting with `s`, `unpack_new` in src/x_connective.c), `false` for a float slot; `None` for
-/// a pointer slot (`p`) or a word Pd posts "bad type" for, which the simulation does not model.
+/// symbol slot (a word starting with `s`, `unpack_new` in src/x_connective.c), `false` for a float slot (any other
+/// word too: Pd posts "bad type" at creation and makes it a float slot); `None` for a pointer slot (`p`), which the
+/// simulation does not model.
 pub(super) fn pd_unpack_slot(word: Option<&Arg>) -> Option<bool> {
     match word {
-        None | Some(Arg::Num(_)) => Some(false),
-        Some(Arg::Sym(s)) if s.starts_with('f') => Some(false),
         Some(Arg::Sym(s)) if s.starts_with('s') => Some(true),
-        Some(Arg::Sym(_)) => None,
+        Some(Arg::Sym(s)) if s.starts_with('p') => None,
+        _ => Some(false),
     }
 }
 

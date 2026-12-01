@@ -296,7 +296,7 @@ fn the_sims_list_helpers() {
         pd_box_msg(vec![s("list"), s("foo"), f(3.0)]),
         [s("list"), s("foo"), f(3.0)]
     );
-    assert_eq!(pd_box_msg(vec![s("list")]), [MAtom::Bang]);
+    assert_eq!(pd_box_msg(vec![s("list")]), [s("list")]);
     assert_eq!(pd_box_msg(vec![s("foo"), f(3.0)]), [s("foo"), f(3.0)]);
     assert_eq!(pd_print_msg(vec![s("list"), f(4.0)]), [f(4.0)]);
     assert_eq!(
@@ -326,7 +326,7 @@ fn the_sims_list_helpers() {
     assert_eq!(pd_unpack_slot(Some(&arg("s"))), Some(true));
     assert_eq!(pd_unpack_slot(Some(&arg("symbol"))), Some(true));
     assert_eq!(pd_unpack_slot(Some(&arg("p"))), None);
-    assert_eq!(pd_unpack_slot(Some(&arg("x"))), None);
+    assert_eq!(pd_unpack_slot(Some(&arg("x"))), Some(false));
     assert_eq!(
         pd_unpack_out(true, &s("foo")),
         Some(vec![s("symbol"), s("foo")])
