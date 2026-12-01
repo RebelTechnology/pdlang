@@ -173,7 +173,10 @@ In order, each leg failing the tier:
   `--probe-audio` rows (`aN` / `aW` = SNR cluster vs hvcc native / emcc). The first host-parameter, audio-input
   (`adc~`) and signal sub-patch probes and the OWL patches HeavyTest.pd, witch-template.pd and template.pd are rows
   of `tests` instead: the `-hvcc` rows of `tests/cases/hvparam.mk`, vs mainline hvcc's own C (trace, audio and the
-  descriptor, `param-info`), each also as a wasm32 render and a thumbv7em link.
+  descriptor, `param-info`), each also as a wasm32 render and a thumbv7em link. hvcc's speed patches
+  (`test-00/01/03-fire`, `test-10..15-obj-*`) and the run-time control probes of the queue into prints and signals,
+  `env~` / `moses`, GOP and `$N` abstractions and delay lines in signal sub-patches are the `-hvcc` rows of
+  `tests/cases/hvctl.mk` (trace and audio vs hvcc's own C, the same derived rows).
 - **fm-gate**: FascinationMachine I-V, each with its committed parameter events, must stay
   `PARITY MATCH` (native + wasm vs hvcc native + emcc, trace + descriptor, ARM link).
 - **plib-gate**: every patch of `harness/plib/gate-patches.txt` keeps its `MATCH` / `MATCH-SILENT`

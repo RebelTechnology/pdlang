@@ -1,0 +1,14 @@
+#N canvas 0 0 400 300 10;
+#X obj 10 10 sig~ 1;
+#X obj 150 10 sig~ 0;
+#X obj 150 50 vd~ p66b;
+#X obj 150 90 dac~;
+#N canvas 0 0 300 200 wr 0;
+#X obj 10 10 inlet~;
+#X obj 10 60 delwrite~ p66b 100;
+#X connect 0 0 1 0;
+#X restore 10 50 pd wr;
+#X connect 0 0 4 0;
+#X connect 1 0 2 0;
+#X connect 2 0 3 0;
+#X connect 2 0 3 1;

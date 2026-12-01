@@ -1453,17 +1453,14 @@ cyclone_ext () {
 # (7 columns + ARM link), and the parameter descriptor (pdlang_param_info) vs hvcc's metadata
 # (descN / descW / descD). `--probe-audio` rows also compare audio (aN / aW = snr_cluster vs hvcc
 # native gcc / emcc, aG = spot golden). The rows of PARAMVEC_LISTS also cover run-time control into
-# the signal graph without a host parameter, hvcc's speed patches (test-00/01/03-fire,
-# test-10..15-obj-*), env~, GOP / `$N`-class abstractions, delay lines in signal sub-patches,
-# vcf~ / vd~, s~ / r~ in a signal sub-patch and the declared-range rows; most groups have a
-# negative row. The first host-parameter, audio-input and signal sub-patch probes (and the OWL
-# patches HeavyTest.pd, witch-template.pd, template.pd) are the compliance suite's
-# tests/cases/hvparam.mk rows.
-PARAMVEC_LISTS=("$HARNESS/testdata/fire1-cycle63/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle63/paramvec-rows.txt"
-                "$HARNESS/testdata/fire2-cycle64/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle64/paramvec-rows.txt"
-                "$HARNESS/testdata/fm1-cycle65/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle65/paramvec-rows.txt"
-                "$HARNESS/testdata/fm2-cycle66/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle66/paramvec-rows.txt"
-                "$HARNESS/testdata/fm3-cycle67/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle67/paramvec-rows.txt"
+# the signal graph without a host parameter (tgl / phasor~ / snapshot~, lop~ / hip~ cutoffs, osc~
+# phase), vcf~ / vd~, s~ / r~ in a signal sub-patch, the declared-range rows, poly.pd counting
+# loops, hvcc control tables and `poly` boxes; most groups have a negative row. The first
+# host-parameter, audio-input and signal sub-patch probes (and the OWL patches HeavyTest.pd,
+# witch-template.pd, template.pd) are the compliance suite's tests/cases/hvparam.mk rows; hvcc's
+# speed patches (test-00/01/03-fire, test-10..15-obj-*), the env~, GOP / `$N`-abstraction and
+# delay-line-in-a-sub-patch probes are its tests/cases/hvctl.mk rows.
+PARAMVEC_LISTS=("$HARNESS/testdata/fm3-cycle67/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle67/paramvec-rows.txt"
                 "$HARNESS/testdata/fm4-cycle68/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle68/paramvec-rows.txt"
                 "$HARNESS/testdata/fm5-cycle69/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle69/paramvec-rows.txt"
                 "$HARNESS/testdata/fm6-cycle70/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle70/paramvec-rows.txt"
@@ -1483,7 +1480,7 @@ paramvec_run () {
     # shellcheck disable=SC2207
     rows+=($(cat "$f"))
   done
-  say "paramvec: harness/param_vectors.py --pdlang (host parameters + run-time control + hvcc speed patches: 150 probes (79 with audio, incl. hvcc test-00-fire / test-01-fire / test-03-fire / test-10..15-obj-*, env~ probes, GOP / \$N-class abstraction probes, 10 delay-line-in-a-sub-patch rows, 12 tgl / phasor~ / snapshot~ queue rows, 9 lop~ / hip~ cutoff / osc~ phase / unfed tgl queue rows, 5 vcf~ / vd~ extra-arg rows, 4 s~ / r~ in a signal sub-patch rows, 9 declared-range pending-proof rows, 5 poly.pd counting-loop rows (pc223a-d static, pc223h host-fed through the widened queue loop), 10 hvcc control tabwrite / tabread rows (hq229), 11 hvcc `\$0-` abstraction-table and cross-canvas table rows (hq230, hq230g), 16 hvcc `poly` box rows (ppoly270)) + 20 negatives)"
+  say "paramvec: harness/param_vectors.py --pdlang (host parameters + run-time control: 102 probes (44 with audio, incl. 12 tgl / phasor~ / snapshot~ queue rows, 9 lop~ / hip~ cutoff / osc~ phase / unfed tgl queue rows, 5 vcf~ / vd~ extra-arg rows, 4 s~ / r~ in a signal sub-patch rows, 9 declared-range pending-proof rows, 5 poly.pd counting-loop rows (pc223a-d static, pc223h host-fed through the widened queue loop), 10 hvcc control tabwrite / tabread rows (hq229), 11 hvcc `\$0-` abstraction-table and cross-canvas table rows (hq230, hq230g), 16 hvcc `poly` box rows (ppoly270)) + 11 negatives)"
   python3 "$HARNESS/param_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$SCRATCH_DIR/pdlang_paramvec" "${rows[@]}" "$@"
   rc=$?
   echo "paramvec wall time: $(( $(date +%s) - t0 )) s"
