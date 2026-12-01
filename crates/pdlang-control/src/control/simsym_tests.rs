@@ -3,6 +3,13 @@
 //! `set`), `trigger`'s `a` / `s` outlets and `$k` of a symbol, and `list prepend` / `append` on a symbol. Each expected
 //! print is libpd's trace of the patch of the same shape (`tests/patches/vanobj/p339*`, rows of `tests/cases/vanobj.mk`). A symbol into a box that takes numbers, a generic message into a `trigger` float / symbol outlet and a
 //! message box's editing methods are refused by name; hvcc mode keeps every hash refusal and its text.
+//!
+//! Lists led by `list` and lists holding symbols: a box's `list` word goes before two or more atoms led by a float,
+//! `print` writes Pd's `print_list` spelling and `unpack` sends each atom by its slot's type (print-only, against
+//! libpd's trace of `tests/patches/simsym/pss_a_print.pd` / `pss_b_unps0print.pd`); a loadbang-only symbol-holding
+//! list into `unpack` with symbol slots or `list split` / `length` whose floats reach a signal object builds on the
+//! static schedule (`tests/cases/simsym.mk`). A symbol into a number box, Pd's `unpack` type mismatch and a pointer
+//! slot stay refused, and hvcc mode keeps the old refusal.
 use crate::control::*;
 use crate::pdparse::CompatMode;
 
@@ -261,4 +268,245 @@ fn hvcc_mode_keeps_the_hash_refusals() {
     )
     .unwrap_err();
     assert!(e.contains("hvcc stores the symbol's hash"), "{}", e);
+}
+
+fn f(v: f32) -> MAtom {
+    MAtom::F(v)
+}
+
+fn s(w: &str) -> MAtom {
+    MAtom::Sym(w.to_string())
+}
+
+/// The Sim's list helpers: Pd's message-box list (`list` dropped before two or more atoms led by a float, a bare
+/// `list` the empty list), `print_list`'s spelling, the atoms of a list method and `unpack`'s slot types.
+#[test]
+fn the_sims_list_helpers() {
+    use super::{pd_box_msg, pd_list_atoms, pd_print_msg, pd_unpack_out, pd_unpack_slot};
+    assert_eq!(
+        pd_box_msg(vec![s("list"), f(0.0), f(7.0)]),
+        [f(0.0), f(7.0)]
+    );
+    assert_eq!(
+        pd_box_msg(vec![s("list"), f(2.0), s("foo")]),
+        [f(2.0), s("foo")]
+    );
+    assert_eq!(pd_box_msg(vec![s("list"), f(4.0)]), [s("list"), f(4.0)]);
+    assert_eq!(
+        pd_box_msg(vec![s("list"), s("foo"), f(3.0)]),
+        [s("list"), s("foo"), f(3.0)]
+    );
+    assert_eq!(pd_box_msg(vec![s("list")]), [MAtom::Bang]);
+    assert_eq!(pd_box_msg(vec![s("foo"), f(3.0)]), [s("foo"), f(3.0)]);
+    assert_eq!(pd_print_msg(vec![s("list"), f(4.0)]), [f(4.0)]);
+    assert_eq!(
+        pd_print_msg(vec![s("list"), s("foo")]),
+        [s("symbol"), s("foo")]
+    );
+    assert_eq!(
+        pd_print_msg(vec![s("list"), s("foo"), f(3.0)]),
+        [s("list"), s("foo"), f(3.0)]
+    );
+    assert_eq!(pd_print_msg(vec![s("list")]), [MAtom::Bang]);
+    assert_eq!(pd_print_msg(vec![s("foo"), f(3.0)]), [s("foo"), f(3.0)]);
+    assert_eq!(pd_list_atoms(&[MAtom::Bang]), []);
+    assert_eq!(
+        pd_list_atoms(&[s("list"), s("foo"), f(3.0)]),
+        [s("foo"), f(3.0)]
+    );
+    assert_eq!(pd_list_atoms(&[s("symbol"), s("foo")]), [s("foo")]);
+    assert_eq!(pd_list_atoms(&[s("symbol")]), [s("")]);
+    assert_eq!(pd_list_atoms(&[s("float"), f(2.0)]), [f(2.0)]);
+    assert_eq!(pd_list_atoms(&[s("foo"), f(3.0)]), [s("foo"), f(3.0)]);
+    assert_eq!(pd_list_atoms(&[f(0.0), f(7.0)]), [f(0.0), f(7.0)]);
+    let arg = |w: &str| Arg::Sym(w.to_string());
+    assert_eq!(pd_unpack_slot(None), Some(false));
+    assert_eq!(pd_unpack_slot(Some(&arg("f"))), Some(false));
+    assert_eq!(pd_unpack_slot(Some(&arg("float"))), Some(false));
+    assert_eq!(pd_unpack_slot(Some(&arg("s"))), Some(true));
+    assert_eq!(pd_unpack_slot(Some(&arg("symbol"))), Some(true));
+    assert_eq!(pd_unpack_slot(Some(&arg("p"))), None);
+    assert_eq!(pd_unpack_slot(Some(&arg("x"))), None);
+    assert_eq!(
+        pd_unpack_out(true, &s("foo")),
+        Some(vec![s("symbol"), s("foo")])
+    );
+    assert_eq!(pd_unpack_out(false, &f(3.0)), Some(vec![f(3.0)]));
+    assert_eq!(pd_unpack_out(true, &f(3.0)), None);
+    assert_eq!(pd_unpack_out(false, &s("foo")), None);
+}
+
+/// `tests/patches/simsym/pss_a_print.pd` without its tone: six boxes printed straight and three through `unpack`,
+/// libpd's 13 lines in order.
+#[test]
+fn list_led_boxes_print_and_unpack_as_pd() {
+    let body = "#X obj 0 0 loadbang;\n#X obj 0 0 t b b b b b b;\n#X msg 0 0 list 0 7;\n#X msg 0 0 list foo 3;\n\
+        #X msg 0 0 foo 3;\n#X msg 0 0 list foo;\n#X msg 0 0 list;\n#X msg 0 0 list 2 foo 7;\n\
+        #X obj 0 0 print m1;\n#X obj 0 0 print m2;\n#X obj 0 0 print m3;\n#X obj 0 0 print m4;\n\
+        #X obj 0 0 print m5;\n#X obj 0 0 print m6;\n#X obj 0 0 unpack f f;\n#X obj 0 0 unpack s f;\n\
+        #X obj 0 0 unpack f s f;\n#X obj 0 0 print u1a;\n#X obj 0 0 print u1b;\n#X obj 0 0 print u3a;\n\
+        #X obj 0 0 print u3b;\n#X obj 0 0 print u6a;\n#X obj 0 0 print u6b;\n#X obj 0 0 print u6c;\n\
+        #X connect 0 0 1 0;\n#X connect 1 5 2 0;\n#X connect 1 4 3 0;\n#X connect 1 3 4 0;\n#X connect 1 2 5 0;\n\
+        #X connect 1 1 6 0;\n#X connect 1 0 7 0;\n#X connect 2 0 8 0;\n#X connect 3 0 9 0;\n#X connect 4 0 10 0;\n\
+        #X connect 5 0 11 0;\n#X connect 6 0 12 0;\n#X connect 7 0 13 0;\n#X connect 2 0 14 0;\n\
+        #X connect 4 0 15 0;\n#X connect 7 0 16 0;\n#X connect 14 0 17 0;\n#X connect 14 1 18 0;\n\
+        #X connect 15 0 19 0;\n#X connect 15 1 20 0;\n#X connect 16 0 21 0;\n#X connect 16 1 22 0;\n\
+        #X connect 16 2 23 0;\n";
+    pd_prints(
+        body,
+        &[
+            "m1: 0 7",
+            "u1b: 7",
+            "u1a: 0",
+            "m2: list foo 3",
+            "m3: foo 3",
+            "u3b: 3",
+            "u3a: symbol foo",
+            "m4: symbol foo",
+            "m5: bang",
+            "m6: 2 foo 7",
+            "u6c: 7",
+            "u6b: symbol foo",
+            "u6a: 2",
+        ],
+    );
+    // `pss_b_unps0print`: `[list foo 3( -> [unpack s 0]`, outlets right to left.
+    pd_prints(
+        "#X obj 0 0 loadbang;\n#X msg 0 0 list foo 3;\n#X obj 0 0 unpack s 0;\n#X obj 0 0 print a;\n\
+         #X obj 0 0 print b;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 1 4 0;\n#X connect 2 0 3 0;\n",
+        &["b: 3", "a: symbol foo"],
+    );
+    // A `set` box and a `,` box send Pd's list too.
+    pd_prints(
+        "#X obj 0 0 loadbang;\n#X obj 0 0 t b b;\n#X msg 0 0 set list 1 2;\n#X msg 0 0 0;\n\
+         #X obj 0 0 print P;\n#X connect 0 0 1 0;\n#X connect 1 1 2 0;\n#X connect 2 0 3 0;\n#X connect 1 0 3 0;\n\
+         #X connect 3 0 4 0;\n",
+        &["P: 1 2"],
+    );
+    pd_prints(
+        "#X obj 0 0 loadbang;\n#X msg 0 0 list 3 4 \\, list 5 6;\n#X obj 0 0 print P;\n#X connect 0 0 1 0;\n\
+         #X connect 1 0 2 0;\n",
+        &["P: 3 4", "P: 5 6"],
+    );
+}
+
+/// The lifted classes' messages on the static schedule's own plan (the public build's), as `simpack_cycle292_tests`
+/// reads them: every float set into a `sig~`, in order.
+fn pd_sigs(body: &str) -> Vec<f32> {
+    let mut out = None;
+    for m in PD {
+        let p = pt(body, m);
+        let plan = ControlPlan::build(&p)
+            .unwrap_or_else(|e| panic!("{:?}: {}", m, e))
+            .expect("engaged");
+        assert!(plan.queue.is_none() && plan.timed.is_none(), "{:?}", m);
+        let v: Vec<f32> = plan
+            .root_ops
+            .iter()
+            .filter_map(|o| match o {
+                CtlOp::SigSet { v, .. } => Some(*v),
+                _ => None,
+            })
+            .collect();
+        if let Some(w) = &out {
+            assert_eq!(&v, w, "{:?}", m);
+        }
+        out = Some(v);
+    }
+    out.expect("two modes")
+}
+
+/// `msg -> [class]`, outlet `o` of it / 40 into a `sig~` (nodes 0 loadbang, 1 msg, 2 class, 3 `/ 40`, 4 sig~).
+fn into_sig(msg: &str, class: &str, o: usize) -> String {
+    format!(
+        "#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X obj 0 0 {};\n#X obj 0 0 / 40;\n#X obj 0 0 sig~;\n\
+         #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 {} 3 0;\n#X connect 3 0 4 0;\n\
+         #X connect 4 0 5 0;\n",
+        msg, class, o
+    )
+}
+
+/// The loadbang-only shapes whose float atoms reach a signal object build on the static schedule in the pd modes
+/// (`tests/cases/simsym.mk`, `listsel.mk`'s `plsel_d_static`); hvcc mode keeps the old refusal.
+#[test]
+fn symbol_holding_lists_into_signals() {
+    // plsel_d_static: `[list foo 3( -> [unpack s 0]`.
+    assert_eq!(
+        pd_sigs(&into_sig("list foo 3", "unpack s 0", 1)),
+        [3.0 / 40.0]
+    );
+    // pss_d_anyth: `[foo 3( -> [unpack s f]`; `symbol` slots too.
+    assert_eq!(pd_sigs(&into_sig("foo 3", "unpack s f", 1)), [3.0 / 40.0]);
+    assert_eq!(
+        pd_sigs(&into_sig("foo 3", "unpack symbol float", 1)),
+        [3.0 / 40.0]
+    );
+    // pss_e_split: `[list foo 3( -> [list split 1]`, the tail `3`; `list length` counts the symbol.
+    assert_eq!(
+        pd_sigs(&into_sig("list foo 3", "list split 1", 1)),
+        [3.0 / 40.0]
+    );
+    assert_eq!(
+        pd_sigs(&into_sig("list foo 3", "list length", 0)),
+        [2.0 / 40.0]
+    );
+    // `[list 2 foo 7( -> [unpack f s f]` outlet 2; pss_g_floats: `[list 0.5 7( -> [unpack f f]`.
+    assert_eq!(
+        pd_sigs(&into_sig("list 2 foo 7", "unpack f s f", 2)),
+        [7.0 / 40.0]
+    );
+    assert_eq!(
+        pd_sigs(&into_sig("list 0.5 7", "unpack f f", 1)),
+        [7.0 / 40.0]
+    );
+    assert_eq!(
+        pd_sigs(&into_sig("list 0.5 7", "unpack 0 0", 0)),
+        [0.5 / 40.0]
+    );
+    for body in [
+        into_sig("list foo 3", "unpack s 0", 1),
+        into_sig("foo 3", "unpack s f", 1),
+        into_sig("list foo 3", "list split 1", 1),
+        into_sig("list 0.5 7", "unpack f f", 1),
+    ] {
+        let e = build_in(&body, CompatMode::Hvcc).unwrap_err();
+        assert!(e.contains("value computation is not modelled"), "{}", e);
+    }
+}
+
+/// What stays refused: a symbol itself into a signal object's path (`/` takes numbers), Pd's type mismatch and a
+/// pointer slot, a `pack` symbol slot (the run-time queue refuses it too) and a `route` symbol case.
+#[test]
+fn symbols_into_signals_and_mismatches_stay_refused() {
+    let lifted = |b: &str, m| ControlPlan::build_mode_lift(&pt(b, m), false, true);
+    for m in PD {
+        let e = lifted(&into_sig("list foo 3", "unpack s 0", 0), m).unwrap_err();
+        assert!(e.contains("a symbol message into `/`"), "{:?}: {}", m, e);
+        let e = lifted(&into_sig("foo 3", "unpack f f", 1), m).unwrap_err();
+        assert!(e.contains(super::PD_UNPACK_TYPE_REFUSAL), "{:?}: {}", m, e);
+        for (msg, class) in [
+            ("symbol foo", "pack s 5"),
+            ("foo 3", "route foo"),
+            ("3 4", "unpack p f"),
+        ] {
+            let e = build_in(&into_sig(msg, class, 0), m).unwrap_err();
+            assert!(
+                e.contains("value computation is not modelled"),
+                "{:?}: {}",
+                m,
+                e
+            );
+        }
+    }
+    // A print-only mismatch and pointer slot: Pd posts an error, which the schedule does not model.
+    for (msg, class) in [("foo 3", "unpack f f"), ("3 4", "unpack p f")] {
+        pd_refusal(
+            &format!(
+                "#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X obj 0 0 {};\n#X obj 0 0 print a;\n\
+                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 1 3 0;\n",
+                msg, class
+            ),
+            super::PD_UNPACK_TYPE_REFUSAL,
+        );
+    }
 }

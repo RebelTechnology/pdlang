@@ -656,14 +656,17 @@ impl<'a> Sim<'a> {
     /// - `change`: a bang or one float (a `set` message box is refused before: the static schedule's message boxes
     ///   hold no symbol that reaches a signal object).
     /// - `unpack`: one float or a list of floats (Pd's `unpack_list`, outlets right to left, a list longer than
-    ///   the outlets truncated); in the pd modes also a bang, Pd's empty list, which outputs nothing (hvcc's
-    ///   `__slice` passes the bang on, so hvcc mode refuses it).
+    ///   the outlets truncated); in the pd modes any message, its atoms as Pd's list method sees them, each checked
+    ///   against its slot's type by the `__slice` (a bang, Pd's empty list, outputs nothing; hvcc's `__slice`
+    ///   passes the bang on, so hvcc mode refuses it).
     /// - `pack`: a bang, one float or a list of floats into its left inlet (Pd's `obj_list` spreads a list over
     ///   the inlets, hvcc's `__pack` stores the same elements), and one float into a right inlet (Pd's float
     ///   inlets).
     /// - `list` (append, prepend, split, trim, length): a bang (Pd's empty list), floats, or a `list` selector and
     ///   floats into its left inlet, and the same into `append` / `prepend`'s right inlet; one float into `split`'s
-    ///   right inlet (Pd's float inlet). A symbol takes Pd's `_anything` methods, which no row measures. In hvcc
+    ///   right inlet (Pd's float inlet). A symbol takes Pd's `_anything` methods, which no row measures, except in
+    ///   the pd modes a message holding one into `split` / `length` (the `simsym` rows: hvcc's `__list` splits and
+    ///   counts it as Pd's does at a point of at least 0). In hvcc
     ///   mode a bang into `split` / `length` is refused too: hvcc's `__list` passes it by outlet 2 / counts it as 1,
     ///   where Pd's empty list splits at 0 / counts 0.
     fn lifted_input_refusal(&self, node: usize, inlet: usize, msg: &[MAtom]) -> Option<String> {
@@ -2549,7 +2552,8 @@ mod simpack_cycle292_tests;
 mod simlist_cycle293_tests;
 
 /// Symbol values on the static loadbang schedule in the pd modes: `symbol`, `pack` with symbol slots, message boxes
-/// holding symbols, `trigger` and `$k`, each against libpd's trace.
+/// holding symbols, `trigger` and `$k`, lists led by `list` into `print` and `unpack` (symbol slots too), each
+/// against libpd's trace.
 #[cfg(test)]
 #[path = "simsym_tests.rs"]
 mod simsym_tests;
