@@ -115,7 +115,7 @@ now (section 5a).
 
 **The measured patch** is `research/wasm-compiler/patch100.pd`: a top-level wrapper of 4 boxes (`osc~ 220` into the
 two inputs of `rev1-final $0 $0-del10 9 1509.27`, its outputs to `dac~`, plus a `test-11-obj-bp` instance). Its two
-abstractions are verbatim copies of `harness/testdata/hvscope-cycle162/pd-extra/rev1-final.pd` (45 boxes: Pd extra's
+abstractions are verbatim copies of `tests/patches/hvscope/rev1-final.pd` (45 boxes: Pd extra's
 `rev1~` final stage, with its arguments as `rev1~.pd` line 26 passes them) and
 `harness/testdata/fire2-cycle64/test-11-obj-bp.pd` (52 boxes: 50 `bp~`), so 101 boxes in all. The planner's
 candidates did not fit: only four in-tree patches have 80 or more boxes. The 97-box `rev2~.pd` is refused under a

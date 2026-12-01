@@ -191,6 +191,7 @@ grep -E '^(int32_t|void) pdlang_(process|host_print)\(' include/pdlang.h
  *   pdlang_init_blocks
  *   pdlang_process
  *   pdlang_send_message
+ *   pdlang_send
  *   pdlang_param_info
  *   pdlang_block_info
  *   pdlang_host_print
