@@ -1414,7 +1414,7 @@ fn list_helpers_match_hvcc_c() {
         .contains("a symbol element"));
     assert!(list_int_at(&[f(1.0)], 1, "x")
         .unwrap_err()
-        .contains("past the end"));
+        .contains("past its end"));
     assert!(list_int_at(&[f(3e9)], 0, "x")
         .unwrap_err()
         .contains("undefined"));
@@ -1550,8 +1550,8 @@ fn list_refusals() {
         .unwrap(),
         vec!["L: bang"]
     );
-    assert!(err("list split", &[("symbol x", 1), ("1 2", 0)], &["L"]).contains("SYMBOL"));
-    assert!(err("list store", &[("get", 0)], &["L"]).contains("past the end"));
+    assert!(err("list split", &[("symbol x", 1), ("1 2", 0)], &["L"]).contains("a symbol element"));
+    assert!(err("list store", &[("get", 0)], &["L"]).contains("past its end"));
     assert!(err("list store", &[("1 2", 1), ("set -1 5", 0)], &["L"]).contains("before the start"));
     // Cycle 85 (un13): until.pd has no `$n`: an argument is ignored, as hvcc does.
     assert_eq!(
