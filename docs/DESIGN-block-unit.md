@@ -967,8 +967,9 @@ DSP chain (`sigdelwrite_check`), which sets the line's length `c_n = ceil4(ms * 
   whose delay comes from a control `inlet` render a zero delay (lag N + 1) against libpd's.
 - **Refused, each with a unit test naming the box and the cause** (`unit/subtick_tests.rs`, both pd modes): a class whose Pd code
   reads the block length (`line~`, `env~`, `tabsend~`, `tabreceive~`, a transform, `dac~`: "reads the block length"); a signal
-  object in a sub-patch of the canvas; two `block~` / `switch~` in one canvas; the canvas inside another `block~` canvas (its block
-  to divide); a message into the `block~`; a root-canvas `block~ N` (the toplevel's tick); a delay line named also outside the
+  object in a sub-patch of the canvas that reblocks it again (a plain sub-patch and a `block~ M` canvas with `M <= N` are
+  built, BT5b16 "Nested"); two `block~` / `switch~` in one canvas; the canvas inside another `block~` canvas that is not itself
+  below one tick (its block to divide); a message into the `block~`; a root-canvas `block~ N` (the toplevel's tick); a delay line named also outside the
   canvas (Pd takes the larger block among its boxes); a `vd~` (or, BT5b16, a `delread~`) with no `delwrite~` of the canvas; a `vd~` Pd sorts after its writer (`DelayPlan::build_vds`: the writer-first
   order of a non-feedback `vd~` measures 54..93 dB against libpd, at N = 64 as well, and is not built); a block that is not a
   power of two below 64, or an overlap, resampling or offset argument (`block~ 100`, `96`, `63`, `3`, `32 2`: "multiple of 64").
@@ -1411,6 +1412,42 @@ delay `samplerate~` sets at load (`1000 / sr` ms).
   the signal object `cos~`" (the region's class rule: `cos~` is not a region class), then `tabsend~` there and `vline~`
   message refusals in `pd randomloopfm` (four up to the census's `--max 6`); the queue route refuses the same `block~ 4096 4 1` with the same text
   (`dev queue-diag`).
+- **Nested.** A canvas below one tick may hold sub-patches; libpd and pdlang mode build two shapes, hvcc mode is unchanged
+  (it never reads `block~`).
+  - *A plain sub-patch or abstraction instance* (no `block~` / `switch~` of its own), any depth. Pd's `ugen_done_graph`
+    (`src/d_ugen.c` 1162-1168: `calcsize = parent_vecsize`, `period = frequency = 1`) gives a canvas without `block~` its
+    parent's block length and builds its DSP chain where the parent's
+    sort reaches its box, its `inlet~` / `outlet~` passing the parent's vectors through: the sub-patch runs at `N` inside
+    the canvas's run, as a plain sub-patch does at the root. So it lowers inline; `region::sub_tick_of_canvas` walks up
+    through plain canvases to the nearest one with a `block~` / `switch~`, so an exact `osc~` there rounds its phase every
+    `N` samples and a delay line takes `N`; `region::check_sub_tick` holds the sub-patch's objects to the canvas's rules
+    (classes, delay lines named only inside the canvas, its sub-patches included). An abstraction's `$0` line is one more
+    table name.
+  - *A `block~ M` canvas inside a `block~ N` canvas, `M <= N < 64`.* Pd runs the inner canvas `N / M` times a run of the
+    outer (`ugen_done_graph`'s `frequency = parent_vecsize * overlap * upsample / (calcsize * downsample)`, `src/d_ugen.c`
+    1141-1152), with no latency; the outer runs `64 / N`
+    times a tick, so the inner runs `64 / M` times a tick on consecutive samples, each run at the place of its box in the
+    outer's sort. Both lower inline, each object at its own canvas's block length (`sub_tick_of_canvas` stops at the
+    inner's `block~`): the inner's delay lines take `M`, its `osc~` rounds every `M` samples. Each canvas's own check
+    applies: the inner one's owner walk stops at an owner below one tick of a block at least `M`, the outer one's at the
+    root.
+  - *Stays refused*, positioned at the outer `block~`, or at the inner one when its check runs first, each text naming both
+    block sizes: a `block~ M` with `M > N` (a block larger than its owner's, which Pd buffers up with a latency; `block~ 64`
+    in `block~ 32` too); a `switch~` or a reblocking `block~` (an overlap, resampling) in a sub-patch of the canvas ("the
+    sub-patch's block length is not built" / "reblocks it again"); and, as before, a canvas below one tick inside a
+    reblocked canvas of 64 or more (`block~ 8` in `block~ 128`). The next blocker of the larger-inner shape is the up-buffer:
+    Pd's `inlet~` / `outlet~` of a canvas whose block is larger than its parent's collect and emit through a ring (the
+    region unit's ring, BT5b4), which the sub-tick lowering has no place for.
+  - *Measured* (`tests/cases/subtick.mk`, both pd modes vs libpd, `exact` + `trace`, every row exact): `psub_nest32` /
+    `psub_nest8` (`osc~ 440 -> [pd outer]` with `block~ 32` / `8`, a plain `[pd inner]` holding `lop~ 3000`),
+    `psub_nestosc8` (an exact `osc~` and `lop~` in the plain sub-patch, `block~ 8`), `psub_nestdel8` (a `delread~` behind its
+    `delwrite~` in the plain sub-patch), `psub_nest2lv4` (two levels of plain sub-patches, `osc~` and `lop~` at the bottom,
+    `block~ 4`), `psub_nestabs16` (two instances of the abstraction `psubabs_lpd`, `lop~ $1` and a `$0` delay line, in a
+    `block~ 16` canvas), `psub_nestb16` (`block~ 16` in `block~ 32`: an exact `osc~` and `lop~`), `psub_nestb8`
+    (`block~ 8` in `block~ 32`: an exact `osc~` and a `$0` delay line inside, `lop~` in the outer). Unit tests
+    (`unit/subtick_tests.rs`): the delay line one and two plain levels down renders the samples of the same line in the
+    canvas itself, lag `N + 1`, at N = 1, 8, 32; `block~ M` in `block~ N` (8 in 32, 16 in 32, 1 in 4, 8 in 8) renders as the
+    `block~ M` canvas directly under the root, lag `M + 1`; `block~ 16` / `64` in `block~ 8` and a `switch~` sub-patch refused.
 
 *BT5b17 (`cos~` and the never-fires drop in a reblocked canvas: `qtfm1`'s spectral blur `abs_monoblur4096`).* Lifted in
 libpd and pdlang mode; hvcc mode unchanged (it never reads `block~`). The abstraction is a `block~ 4096 4 1` canvas: a
