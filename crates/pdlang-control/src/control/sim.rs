@@ -243,10 +243,13 @@ pub(super) fn pd_list_atoms(msg: &[MAtom]) -> Vec<MAtom> {
 /// src/m_binbuf.c), so the `list` word goes. `list 4` keeps its word (a box `4` sends a float, another method), and
 /// so does a list led by a symbol (without the word it would be the selector `foo`). A bare `list`, Pd's empty
 /// list, keeps it too: the list objects' `__list` counts and splits it as Pd's empty list (a bang it takes as one
-/// element), `print` writes it as `bang` ([`pd_print_msg`]) and `unpack` sends nothing ([`pd_list_atoms`]).
+/// element), `print` writes it as `bang` ([`pd_print_msg`]) and `unpack` sends nothing ([`pd_list_atoms`]). A bare
+/// `symbol` is the symbol method with the empty symbol (`pd_typedmess`, src/m_class.c: `&s_` when no symbol
+/// argument follows), so the box sends `symbol ""`: `print` writes `symbol ` and the list objects count one atom.
 pub(super) fn pd_box_msg(m: Vec<MAtom>) -> Vec<MAtom> {
     match m.as_slice() {
         [MAtom::Sym(s), MAtom::F(_), _, ..] if s == "list" => m[1..].to_vec(),
+        [MAtom::Sym(s)] if s == "symbol" => vec![MAtom::Sym(s.clone()), MAtom::Sym(String::new())],
         _ => m,
     }
 }

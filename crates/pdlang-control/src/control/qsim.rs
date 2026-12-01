@@ -136,10 +136,13 @@ fn pd_msg_atoms(msg: &[QAtom]) -> (Vec<QAtom>, bool) {
 /// those atoms alone sends (`binbuf_eval`, src/m_binbuf.c, sends two atoms or more led by a float as a list), so a
 /// consumer sees no `list` word (`print` writes `0 7`, `unpack` sends the first float out of its outlet 0). `list 4`
 /// keeps its word: a box `4` sends a float, which a class with a list method takes by another method. A list led by
-/// a symbol keeps it too: without it the queue's message would be the selector `foo` (`outlet_anything`).
+/// a symbol keeps it too: without it the queue's message would be the selector `foo` (`outlet_anything`). A bare
+/// `symbol` is the symbol method with the empty symbol (`pd_typedmess`, src/m_class.c: `&s_` when no symbol
+/// argument follows), so the box sends `symbol ""` (the static schedule's `pd_box_msg`, sim.rs).
 pub(super) fn pd_box_list(m: Vec<QAtom>) -> Vec<QAtom> {
     match m.as_slice() {
         [QAtom::Sym(s), QAtom::F(_), _, ..] if s == "list" => m[1..].to_vec(),
+        [QAtom::Sym(s)] if s == "symbol" => vec![QAtom::Sym(s.clone()), QAtom::Sym(String::new())],
         _ => m,
     }
 }
