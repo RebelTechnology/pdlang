@@ -1286,8 +1286,9 @@ fn pd_array_sub(n: &Node) -> Result<(PdArrayOp, &[Arg]), String> {
 /// Cycle 157: the table name, creation onset and count of `array` box `n` as Pd's constructors read its arguments
 /// (`array_define_new`, `array_size_new`, `array_rangeop_new`), or the refusal of a shape pdlang does not build: a
 /// `-s` / `-f` struct field, `-k`, no name, a `$` / quoted name, or an argument Pd ignores with a warning (its console
-/// post would enter the trace).
-fn pd_array_args(n: &Node) -> Result<(PdArrayOp, String, f32, f32), String> {
+/// post would enter the trace; in libpd / pdlang mode `desugar::drop_extra_bus_words` drops such an argument first,
+/// with a warning, when the box without it is one this function builds).
+pub(crate) fn pd_array_args(n: &Node) -> Result<(PdArrayOp, String, f32, f32), String> {
     let (op, mut a) = pd_array_sub(n)?;
     let mut size = 100f32;
     if op == PdArrayOp::Define {

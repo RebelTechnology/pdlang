@@ -244,6 +244,20 @@ fn refuses(body: &str, why: &str) {
     }
 }
 
+/// `body`, refused as it is, becomes `kept` (its extra arguments dropped, one `extra-arguments` warning) in the front
+/// end's [`drop_extra_bus_words`], and that builds.
+pub(super) fn warns_then_builds(body: &str, kept: &str) {
+    for mode in PD_MODES {
+        let p = pt(body, mode);
+        assert!(build(&p).is_err(), "{}", body);
+        let (q, w) = drop_extra_bus_words(&p);
+        assert_eq!(q.nodes, pt(kept, mode).nodes, "{}", body);
+        assert_eq!(w.len(), 1, "{}: {:?}", body, w);
+        assert_eq!(w[0].name, super::super::super::warn::EXTRA_ARGUMENTS);
+        build(&q).expect(kept);
+    }
+}
+
 #[test]
 fn every_other_use_is_refused_by_name() {
     let r = |reader: &str| reader_patch("1 2 \\;", reader, 2);
@@ -262,8 +276,9 @@ fn every_other_use_is_refused_by_name() {
     refuses(&r("text get \\$0-other"), PD_TEXT_NOT_FOUND_REFUSAL);
     refuses(&r("text get -s st f"), PD_TEXT_POINTER_REFUSAL);
     refuses(&r("text get \\$0-t x"), PD_TEXT_ARGS_REFUSAL);
-    refuses(&r("text get \\$0-t 0 1 2"), PD_TEXT_ARGS_REFUSAL);
-    refuses(&r("text size \\$0-t 1"), PD_TEXT_ARGS_REFUSAL);
+    // An extra argument Pd ignores is dropped by the front end, with an `extra-arguments` warning (xargs_tests.rs).
+    warns_then_builds(&r("text get \\$0-t 0 1 2"), &r("text get \\$0-t 0 1"));
+    warns_then_builds(&r("text size \\$0-t 1"), &r("text size \\$0-t"));
     // A constant field request past a line's end, or a negative count (Pd posts).
     refuses(&r("text get \\$0-t 1 2"), PD_TEXT_FIELD_REFUSAL);
     refuses(&r("text get \\$0-t 0 -1"), PD_TEXT_FIELD_REFUSAL);
@@ -296,9 +311,9 @@ fn every_other_use_is_refused_by_name() {
         "#X obj 0 0 text define -q a;\n#X obj 0 0 r pin;\n",
         PD_TEXT_ARGS_REFUSAL,
     );
-    refuses(
+    warns_then_builds(
         "#X obj 0 0 text define a b;\n#X obj 0 0 r pin;\n",
-        PD_TEXT_ARGS_REFUSAL,
+        "#X obj 0 0 text define a;\n#X obj 0 0 r pin;\n",
     );
     // Contents with a `$` atom.
     refuses(

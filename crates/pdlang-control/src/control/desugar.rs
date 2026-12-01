@@ -1671,6 +1671,10 @@ const HOST_ANNOTATIONS: [&str; 4] = ["@hv_param", "@hv_event", "@raw", "@owl"];
 /// name is a number (a receiver priority, refused) or a host annotation ([`HOST_ANNOTATIONS`], read by the host
 /// path), or its name is not a symbol. `s~` / `send~` / `catch~` read a channel count after the name (`A_DEFFLOAT`:
 /// a symbol there fails the box's creation in Pd), so they are not touched; nor is any box in hvcc mode.
+///
+/// The same holds for the arguments an `array` or `text` box's constructor never reads (Pd posts `warning: ...
+/// ignoring extra argument: ...` and builds the box without them, [`xargs`]): they are dropped with one
+/// `extra-arguments` warning per box when the box without them is one pdlang builds.
 pub fn drop_extra_bus_words(patch: &Patch) -> (Patch, Vec<Warning>) {
     if !patch.compat.follows_pd() {
         return (patch.clone(), Vec::new());
@@ -1678,6 +1682,36 @@ pub fn drop_extra_bus_words(patch: &Patch) -> (Patch, Vec<Warning>) {
     let mut out: Option<Patch> = None;
     let mut warns = Vec::new();
     for (k, n) in patch.nodes.iter().enumerate() {
+        if let Some((keep, cls)) = xargs::extra_words(n) {
+            let words: Vec<String> = n.args[keep..].iter().map(xargs::word).collect();
+            let mut read = vec![n.name.clone()];
+            read.extend(n.args[..keep].iter().map(xargs::word));
+            let (what, verb) = if words.len() == 1 {
+                (format!("the extra argument `{}`", words[0]), "is")
+            } else {
+                (format!("the extra arguments `{}`", words.join(" ")), "are")
+            };
+            warns.push(Warning::new(
+                super::warn::EXTRA_ARGUMENTS,
+                Some(n.index),
+                cerr(
+                    n,
+                    &format!(
+                        "{} after `{}` {} ignored (Pd's `{}` posts \"ignoring extra argument\" and builds the box \
+                         without {})",
+                        what,
+                        read.join(" "),
+                        verb,
+                        cls,
+                        if words.len() == 1 { "it" } else { "them" }
+                    ),
+                ),
+            ));
+            out.get_or_insert_with(|| patch.clone()).nodes[k]
+                .args
+                .truncate(keep);
+            continue;
+        }
         let bus = matches!(
             n.name.as_str(),
             "s" | "send" | "r" | "receive" | "r~" | "receive~" | "throw~"
@@ -1786,6 +1820,8 @@ pub fn desugar_gui(patch: &Patch) -> Patch {
 }
 
 mod neverfire;
+
+mod xargs;
 
 /// Drop every box the class check (`classes::check_node_class`) would refuse that has no connection, no name and no
 /// effect without input (`classes::dropped_box`), each with its [`super::warn::DROPPED_BOX`] warning
@@ -3312,6 +3348,10 @@ mod neverfire_tests;
 #[cfg(test)]
 #[path = "desugar/noarg_tests.rs"]
 mod noarg_tests;
+
+#[cfg(test)]
+#[path = "xargs_tests.rs"]
+mod xargs_tests;
 
 #[cfg(test)]
 #[path = "desugar/sigscalar_tests.rs"]

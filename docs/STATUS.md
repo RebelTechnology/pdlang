@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 339
+Last updated: cycle 340
 
 ## Legend
 
@@ -245,8 +245,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Host message to an exposed receive that also has an in-patch sender is delivered | PASS |
 | A receive the plan cannot make a host receiver: `pdlang_send_message` returns 0, with a compile-time warning | PASS |
 | `list store` `send` delivered at the next block, stamped with the sending block | PASS |
-| Symbol words after an `s` `r` `r~` `throw~` name dropped with an `extra-arguments` warning (libpd / pdlang) | PASS |
-| Sub-patch `inlet~` carries a signal and messages (control half on outlet 1) | PASS |
+| Symbol words after an `s` `r` `r~` `throw~` name dropped with an `extra-arguments` warning (libpd / pdlang) | PASS || Sub-patch `inlet~` carries a signal and messages (control half on outlet 1) | PASS |
 | Signal lets ranked by x per canvas and flattened as pass-throughs (nested, fan-in, fan-out) | PASS |
 | Sub-patch `inlet~` (libpd / pdlang): a float is its constant (also from inside), other messages leave outlet 1; empty `outlet~` 0 | PASS |
 | Sub-patch `inlet~` (libpd / pdlang): a source that may send a float or another message while its right outlet is connected | refused |
@@ -566,6 +565,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A message into the main inlet of `clip~` in hvcc mode, of `wrap~` `abs~`, or beside a signal edge; a `clip~` in a sub-patch or `block~` region | refused |
 | `array` `define` `size` `sum` `get` `max` `min` as Pd's x_array.c over a read-only table: onset / count clamps, libpd's sum order | PASS |
 | `array` in libpd / pdlang mode: a run-time resize value, `-k`, a relayed re-target, a run-time `get` range, a written `get` over 255 points | refused |
+| `array` / `text` creation arguments Pd ignores (it posts a warning) dropped with an `extra-arguments` warning (libpd / pdlang) | PASS |
 | `tabwrite` `array set` as Pd's d_array.c / x_array.c at run time, read by `tabread` / `array size`; `tabread`'s int-cast index clamp | PASS |
 | `array` `sum` `get` `max` `min` over a table written at run time: a loop over its cells, run-time onset / count, libpd's sum order | PASS |
 | `tabread~` `tabread4~` over a table a control `tabwrite` / `array set` writes at run time: read from its cells, Pd's index rules | PASS |
