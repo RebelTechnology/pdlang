@@ -1695,3 +1695,154 @@ ci/container.sh run python3 harness/loop_census.py --pdlang <release pdlang> --o
 
 The device cycles are the operator's to measure (D16): `plc_lineramp` and the library rows with a pd `line~` are where
 a device figure would show it.
+
+## 26. Host message dispatch: per-count targets against one target per receiver (static, pdlang `19c04b2a`, M4 and M7)
+
+docs/DESIGN-host-abi.md (host ABI 2) replaces the per-count host dispatch (one queue target per host receiver and float
+count 1..4, plus a bang for an `@hv_event`: `control/build_queue.rs` `bq_host_targets`) with one target per receiver
+that reads the message's count at run time. Before building it, this section measures both on the device toolchain.
+Everything is static: object sizes and instruction counts, no hardware (D16).
+
+**Builds.** Every one of the 54 patches of `harness/plib/gate-patches.txt` (all of them have a `Channel-*` receive or
+an `@owl` name), in hvcc and pdlang mode, for `-mcpu=cortex-m4` and `-mcpu=cortex-m7`, with OwlProgram's flags
+(`pdlang.mk`: `-c -O2 -fcompat=<mode> -fmath=host -fprecision=single --host-receive=Channel-A,Channel-B,Channel-C,
+Channel-D,Channel-E,Channel-Push -Wno-unused-host-receive --target=thumbv7em-none-eabihf -mcpu=<cpu>`). `.text` is
+`llvm-size`'s, the ctx is `pdlang_ctx_size`'s constant in the IR. The host targets are inlined into
+`pdlang_process_in`, so their bytes are not a symbol's: they are measured by builds of a measurement-only prototype
+(`hostabi-proto.patch`, never merged; its switch `PDLANG_PROTO_HOST`):
+
+| build | what it is |
+|---|---|
+| base | today's compiler; the prototype with its switch unset gives the same object (`cmp`: 216 of 216 identical) |
+| bodies emptied | today's per-count targets with empty bodies: base minus this is the targets' bodies ("bodies" below) |
+| one target (AFTER) | one target per receiver, the payload's 4 floats plus a count word (word 4, as a float); the body tests the count: 0 is a bang into the receive, otherwise its first float goes out as today's 1-float target's does. `pdlang_send_message` matches the hash alone and stores the count. A 2-4-float message delivers its first float only (no list path) |
+| one target, floats only | the same without the bang branch (today's plain receives take no bang) |
+| one target, naive list | the AFTER build plus a list path that sends atoms 1..3 into inlets 1..3 of every first-hop box under `n > j` guards (DESIGN-host-abi.md section 2: why a list must be the class's own method instead) |
+
+**`.text` summed over the 54 patches** (bytes; in brackets the change from base):
+
+| mode, cpu | base | bodies emptied | one target (AFTER) | floats only | naive list |
+|---|---|---|---|---|---|
+| hvcc, M4 | 557523 | 492481 (-65042) | 534079 (-23444, -4.2%) | 532163 (-25360) | 539591 (-17932) |
+| hvcc, M7 | 541467 | 477721 (-63746) | 515447 (-26020, -4.8%) | 513907 (-27560) | 521335 (-20132) |
+| pdlang, M4 | 872497 | 742434 (-92845, 52 patches) | 850169 (-22328, -2.6%) | 844069 (-28428) | 856429 (-16068) |
+| pdlang, M7 | 848221 | 718498 (-93989, 52 patches) | 821349 (-26872, -3.2%) | 815397 (-32824) | 828573 (-19648) |
+
+Per patch, AFTER minus base: hvcc M4 -2624 / -316 / +200 (min / median / max; 53 smaller, 1 larger: Fascination_I
++200), hvcc M7 -2608 / -358 / -16 (all 54 smaller), pdlang M4 -2316 / -280 / +2408 (48 smaller; larger:
+Fascination_II +2408, addi_seq +336, Fascination_III +472, three under +40), pdlang M7 -2128 / -384 / +2848 (52 smaller;
+Fascination_II +2848, addi_seq +556). Fascination_II's pdlang-mode growth is not broken down (it is larger than the
+naive-list build's, so it is the optimiser's inlining, not the dispatch's code). The bang branch every receiver gets
+under ABI 2 costs 1.9 KB (hvcc) to 6.1 KB (pdlang) of the 54 patches' M4 sums (AFTER minus floats only). The bodies
+emptied build is refused for messydelay and TralfamadorianDelay in pdlang mode (a queue bound), hence 52 patches there.
+The naive list path costs 3.1 KB on FlynnsFrontier (hvcc M4: 16398 -> 19518) because a first-hop box without inlets
+1..3 takes those sends as one of its own methods.
+
+**ctx.** One payload word more per queue node (`QueuePlan::max_pay` 4 -> 5): +1024 to +1328 B in hvcc mode (median
+1048), +1008 to +5296 B in pdlang mode (median 1040; TralfamadorianDelay, the plan with the most nodes, is the 5296).
+
+**Per patch** (`.text` bytes base -> AFTER; bodies: the M4 per-count target bodies, base minus bodies emptied, `-` where
+that build is refused):
+
+| Patch | hvcc M4 | hvcc M7 | hvcc bodies | pdlang M4 | pdlang M7 | pdlang bodies |
+|---|---|---|---|---|---|---|
+| 5_oscillator | 8017 -> 7777 | 7653 -> 7405 | 720 | 16449 -> 15809 | 15801 -> 15193 | 2324 |
+| 4_saw | 5569 -> 5241 | 5339 -> 5059 | 472 | 7945 -> 7125 | 8795 -> 6667 | 2068 |
+| Fascination_I | 23797 -> 23997 | 22791 -> 22399 | 1504 | 35917 -> 35821 | 34931 -> 34851 | 3200 |
+| Fascination_III | 22949 -> 22677 | 21927 -> 21567 | 1504 | 37273 -> 37745 | 36051 -> 36011 | 2412 |
+| Fascination_IV | 24013 -> 23701 | 23503 -> 23327 | 1632 | 37777 -> 37509 | 36591 -> 36463 | 1900 |
+| Wavefolder | 5981 -> 5909 | 5517 -> 5469 | 616 | 7561 -> 7477 | 7069 -> 6917 | 1268 |
+| Fascination_V | 19821 -> 19469 | 18903 -> 18463 | 1304 | 43973 -> 43725 | 41779 -> 41379 | 1440 |
+| _Lich_Dual_sample_and_hold | 10319 -> 9783 | 10257 -> 9569 | 360 | 7511 -> 7295 | 7233 -> 7041 | 628 |
+| Liches_Brew_v1 | 12687 -> 12287 | 12353 -> 11473 | 520 | 18887 -> 18727 | 18485 -> 18269 | 760 |
+| PD_Sine_Wave_Tutorial | 5267 -> 5075 | 5181 -> 4925 | 304 | 15155 -> 14891 | 15353 -> 14593 | 676 |
+| grstlzr | 6100 -> 5828 | 5766 -> 5534 | 376 | 17556 -> 16572 | 17306 -> 16138 | 1500 |
+| addi_seq | 11499 -> 10739 | 11229 -> 10405 | 3612 | 10091 -> 10427 | 9629 -> 10185 | 4640 |
+| PdSineOscTest | 5978 -> 5406 | 5542 -> 5186 | 814 | 15550 -> 14662 | 15250 -> 14406 | 1378 |
+| Jet_Engine | 6193 -> 6169 | 5855 -> 5831 | 16 | 17381 -> 17325 | 16915 -> 16891 | 40 |
+| improved_PD_template | 4984 -> 4680 | 4874 -> 4570 | 0 | 5644 -> 5296 | 5506 -> 5138 | 272 |
+| _Lich_tuplet_trigger_sequencer | 19215 -> 18727 | 19289 -> 18785 | 5072 | 26015 -> 26051 | 24909 -> 24773 | 4472 |
+| Lich_DMTF | 8185 -> 7097 | 8219 -> 7275 | 2320 | 15741 -> 14625 | 15407 -> 14215 | 2412 |
+| Roto | 5411 -> 5179 | 5213 -> 4981 | 272 | 14495 -> 14159 | 14433 -> 13897 | 644 |
+| Flanjoe | 7163 -> 6955 | 6741 -> 6557 | 664 | 12587 -> 10271 | 11245 -> 10005 | 3264 |
+| Gate_Logic_NOR_Lich_ | 4805 -> 4733 | 4687 -> 4599 | 208 | 5517 -> 5441 | 5247 -> 5079 | 556 |
+| Gate_Logic_XOR_Lich_ | 5605 -> 5125 | 5351 -> 4919 | 976 | 6993 -> 6853 | 6631 -> 6455 | 2020 |
+| Gate_Logic_AND_Lich_ | 4789 -> 4725 | 4671 -> 4607 | 192 | 5381 -> 5405 | 5247 -> 5079 | 424 |
+| Gate_Logic_OR_Lich_ | 4797 -> 4733 | 4671 -> 4607 | 200 | 5377 -> 5397 | 5247 -> 5071 | 420 |
+| _LICH_ADSR_envelope | 6311 -> 6031 | 6385 -> 5769 | 704 | 4471 -> 4271 | 4273 -> 4073 | 1128 |
+| Gate_Logic_NAND_Lich_ | 4797 -> 4725 | 4687 -> 4599 | 200 | 5513 -> 5433 | 5247 -> 5079 | 552 |
+| Gate_Logic_XNOR_Lich_ | 5613 -> 5125 | 5527 -> 4935 | 984 | 7049 -> 6905 | 6631 -> 6439 | 2072 |
+| _LICH_VCA_and_LFO_vibratto | 5879 -> 5631 | 5793 -> 5529 | 456 | 15399 -> 15255 | 15237 -> 15117 | 548 |
+| MagusCVTrigger | 11903 -> 11759 | 11773 -> 11645 | 3192 | 6955 -> 6691 | 6845 -> 6533 | 2972 |
+| ACID_Groovebox | 11616 -> 8992 | 11010 -> 8402 | 5064 | 22120 -> 21356 | 21790 -> 20742 | 3716 |
+| PhaseClocks | 5489 -> 5129 | 5305 -> 4985 | 392 | 6841 -> 6573 | 6649 -> 6217 | 1044 |
+| messydelay | 15276 -> 15180 | 14918 -> 14742 | 2000 | 11492 -> 10940 | 10702 -> 10358 | - |
+| Cloud_Delay | 6102 -> 5910 | 5888 -> 5680 | 368 | 8202 -> 7318 | 8096 -> 7192 | 1304 |
+| PD_Phaser | 6505 -> 6241 | 6307 -> 5931 | 440 | 16173 -> 15613 | 16055 -> 15303 | 812 |
+| _LICH_2LFO_GATER | 7887 -> 7687 | 7769 -> 7441 | 528 | 15467 -> 15355 | 15045 -> 14917 | 656 |
+| _LICH_Margot_Chorus | 14031 -> 13711 | 13497 -> 13049 | 1632 | 22835 -> 22563 | 21917 -> 21645 | 2652 |
+| FlynnsFrontier | 16902 -> 16398 | 16610 -> 16330 | 2496 | 27418 -> 25998 | 26638 -> 25118 | 5216 |
+| Granular_Delay | 6894 -> 6534 | 6632 -> 6200 | 688 | 17006 -> 16370 | 17348 -> 16020 | 1176 |
+| sawcv8stamp | 5832 -> 5512 | 5738 -> 5418 | 232 | 7872 -> 7324 | 7570 -> 6938 | 644 |
+| sawcvstnoamp | 5776 -> 5456 | 5762 -> 5338 | 192 | 7736 -> 7208 | 7434 -> 6810 | 580 |
+| Filtremolo | 8328 -> 7824 | 8114 -> 7674 | 880 | 15756 -> 14636 | 15502 -> 14374 | 1896 |
+| FmPerc | 7568 -> 6976 | 7202 -> 6234 | 2064 | 19124 -> 18264 | 18726 -> 17734 | 3488 |
+| Kick_Drum | 7216 -> 6680 | 7498 -> 6738 | 1536 | 18608 -> 17936 | 17982 -> 17246 | 2780 |
+| FmDroneDelay | 8027 -> 6995 | 8053 -> 6837 | 1936 | 19051 -> 17335 | 19001 -> 17065 | 3104 |
+| Encrypter | 17636 -> 16852 | 17126 -> 16510 | 656 | 23044 -> 22284 | 22154 -> 21506 | 1356 |
+| Harmonic_Sweep | 18404 -> 16996 | 17598 -> 16110 | 2832 | 23956 -> 23388 | 23282 -> 22458 | 1940 |
+| Desktop_Sampler | 24731 -> 24667 | 24609 -> 24529 | 144 | 25195 -> 25111 | 24961 -> 24881 | 284 |
+| PD_Sampler_Looper_tutorial | 6333 -> 6173 | 6155 -> 6139 | 832 | 6053 -> 5941 | 5827 -> 5747 | 420 |
+| MonoLooper | 6767 -> 6495 | 6601 -> 6425 | 904 | 6623 -> 6335 | 6385 -> 6073 | 608 |
+| GlitchyMonoLooper | 7829 -> 7069 | 8007 -> 6935 | 1704 | 7369 -> 7049 | 7487 -> 6695 | 1064 |
+| Quad_LFO | 8301 -> 8189 | 7991 -> 7583 | 1240 | 18173 -> 17901 | 17379 -> 17275 | 5392 |
+| EggBeater | 6705 -> 6321 | 6397 -> 5989 | 872 | 17101 -> 16133 | 16617 -> 15689 | 2008 |
+| quadsine | 11289 -> 10881 | 10923 -> 10499 | 632 | 19649 -> 19085 | 19135 -> 18343 | 1216 |
+| Fascination_II | 24829 -> 24773 | 23375 -> 23119 | 2144 | 37744 -> 40152 | 36214 -> 39062 | 3499 |
+| TralfamadorianDelay | 23603 -> 21155 | 22685 -> 20621 | 3440 | 25726 -> 24838 | 25032 -> 23984 | - |
+
+**Per message: a 1-float host message, an instruction count of the path** (`pdlang -S`, the same flags; counted by
+hand on a one-receiver probe, `phm_one`: `[r Channel-A] -> [* 2] -> [sig~] -> [dac~]`, written by
+`harness/mkprobe.py`). The send side is `pdlang_send_message` (with `pdlang_q_send` inlined) up to the shared
+`pdlang_q_ins` call; the delivery side is the dispatch in `pdlang_process` from the load of the node's target to the
+`pdlang_q_unlink` call.
+
+| hvcc mode, M4 | base | AFTER |
+|---|---|---|
+| send: `pdlang_send_message`, all instructions (calls) | 111 (5) | 85 (5) |
+| send: the target select, up to its first branch | 39 | 6 |
+| delivery: target load .. `bl pdlang_q_unlink`, the float path | 18 | 20 |
+
+Delivery today is a `tbb` jump table over the receiver's targets (`subs`, `cmp`, `bhi`, `add.w`, `addw`, `tbb`); one
+target per receiver compares the target id and then the count (`cmp`, `bne`, two `add.w`, `addw`, `vldr`,
+`vcmp.f32`, `vmrs`, `beq`): two instructions more, one of them a `vmrs` (the count is a float in the prototype; the
+design's header word is an integer, a `cmp` and a branch). The M7 and pdlang mode have the same shape (the same
+`tbb` -> compare pair in the probe's assembly). The 5 calls of the M4 send side are the soft-double timestamp maths
+(`__aeabi_*`, hvcc's f64 `delay_ms * sr / 1000`) and `pdlang_q_ins`, the same in both builds; on the M7 they are 1.
+
+The send side on 12 named library patches (`pmlist.txt`: Wavefolder, 5_oscillator, 4_saw, ACID_Groovebox,
+FlynnsFrontier, Fascination_II, PD_Phaser, Cloud_Delay, MagusCVTrigger, TralfamadorianDelay, addi_seq, messydelay;
+chosen for their spread of receiver counts and the size outliers above): today's select is a straight-line
+compare-and-select group per host target, about 37 instructions per receiver (5 targets), 33 to 224 instructions in
+all; the AFTER build's is 6 to 59 (`pdlang_send_message`: hvcc M4 105-317 -> 85-158 instructions, pdlang M4 120-331
+-> 101-173; M7 the same shape, `permsg.log`). llvm-mca on the whole function as one straight-line block, the calls left
+out (`-iterations=100`; the M7's model has no `it`, skipped there): hvcc M4 108-319 -> 87-160 cycles per call, a rank
+as in section 7. ABI 2's index addressing removes the select entirely (DESIGN-host-abi.md section 4: a bounds check
+and a table load).
+
+**Answer.** On the M4 (and the M7) the general path costs LESS per message and LESS `.text` than today's per-count
+targets, statically: per 1-float message 26 to 159 fewer instructions on the send side (more with more receivers) and
+2 more on the delivery side; `.text` 4.2% (hvcc) and 2.6% (pdlang) smaller summed over the 54 patches, smaller on 53
+and 48 of them, at most 200 B (hvcc) and 2408 B (pdlang, Fascination_II) larger on the others. What it costs is ctx:
+about 1 KB per patch (one payload word per queue node), which the design's `--max-host-pending` can more than take
+back. A device measurement (the operator's, D16) would confirm the per-message side; the sizes are the object's.
+
+```sh
+# all in the image, SCRATCH_DIR set; scripts and logs in the loop's .10km/evidence/cycle342-worker3-55ufvh7o/
+sh pick.sh <worktree> $PDLANG_PLIB_SRC > pick.txt                      # host: the 54 patches and main files
+ci/container.sh run sh measure.sh pick.txt <out>    > measure.log     # base, same, bodies emptied, naive list
+ci/container.sh run sh measure_nb.sh pick.txt <out> > measure_nb.log  # naive list without the bang branch
+ci/container.sh run sh measure_nl.sh pick.txt <out> > measure_nl.log  # AFTER (onenl) and floats only (onef)
+python3 vsum.py measure.log measure_nb.log measure_nl.log; python3 mdtable.py pick.txt measure.log measure_nl.log
+ci/container.sh run sh -c 'xargs sh permsg.sh <out> < pmlist.txt' > permsg.log   # per-message counts, llvm-mca
+```
