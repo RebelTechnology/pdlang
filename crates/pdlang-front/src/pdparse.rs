@@ -8,15 +8,17 @@
 //! slice remains that it DRIVES codegen: `lower::build_graph_module` builds the
 //! signal graph from THIS parse, not from hard-coded literals.
 //!
-//! ## Pd records: which create a node, which do not (cycle 9)
+//! ## Pd records: which create a node, which do not
 //!
 //! Pd files are a flat, line-oriented list of **records**; each record is
 //! terminated by a semicolon `;` and split into tokens on spaces (see
 //! `docs/RESEARCH-parsers-and-grammars.md` Part A, grounded in hvcc's
 //! `PdParser.py` / `pd2hv` and the Pd file format). Objects are referenced in
 //! `#X connect` by their **0-based declaration-order index** — the ordinal that
-//! advances on every **node-creating** record. Getting that set exactly right is
-//! what makes `#X connect` resolve to the correct endpoints.
+//! advances on every **node-creating** record. Which records those are is the
+//! box-index rule (`docs/DESIGN-parser.md` "Box indices"), answered by
+//! [`crate::pdtree::boxindex::x_record`]; this parser numbers by hvcc's reading of
+//! it, as the production lowering does in hvcc mode.
 //!
 //! **Node-creating records (each advances the node ordinal):**
 //! - `#X obj <x> <y> <class> [args…]` — an object box. This is the ONLY record
@@ -31,12 +33,11 @@
 //!   ordinal (it is a patchable item), so it advances the index.
 //! - `#X restore …` — closes a sub-patch/graph; the resulting sub-patch is a
 //!   node in the PARENT canvas and occupies an index.
-//! - Any OTHER `#X <class>` record that is not one of the explicit non-node
-//!   records below is treated as an **unrecognised node class**: it still
-//!   occupies an index as a TRACKED PLACEHOLDER node (its raw class name, empty
-//!   args, `kind = Placeholder`) — NEVER silently skipped. A patch may
-//!   legitimately contain objects pdlang cannot lower yet; the parser's job here
-//!   is correct TOPOLOGY, not lowering.
+//! - Any OTHER `#X <selector>` record that is not one of the non-node records
+//!   below (`#X listbox`, `#X scalar`, `#X xlabel`, ...: records hvcc does not
+//!   read) occupies an index as a TRACKED PLACEHOLDER node (its raw selector,
+//!   empty args, `kind = Placeholder`) — NEVER silently skipped: hvcc refuses
+//!   such a file, and the lowering's refusal names the placeholder.
 //!
 //! **Records that do NOT create a node (do not advance the ordinal):**
 //! - `#N canvas …` — opens the (sub)canvas; the opening canvas is required as
@@ -49,6 +50,8 @@
 //! - `#X array …` — an array declaration header (the `#A` rows carry its data);
 //!   the array's own node is created by its sub-canvas `#X restore`, so the
 //!   `#X array` header itself does not advance the ordinal.
+//! - `#X declare …` — the canvas's search path (a `[declare]` BOX is an `#X obj`).
+//! - `#X f N` — the width of the box before it.
 //! - `#A …` — array data rows, not a node.
 //!
 //! ## What this parser still DOES NOT do (honest scope)
@@ -63,6 +66,7 @@
 //! silently mis-parse a record we claim to support (C6). Widening lowering and
 //! nesting is later-cycle work (brief §8 / Plan D4), gated by the parity oracle.
 
+use crate::pdtree::boxindex::{takes_node, Reading};
 use std::fmt;
 
 /// One parsed object argument: a number where it parses as one, else the raw
@@ -450,20 +454,13 @@ impl fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
-/// Is this `#X <selector>` record an explicit NON-node record (graph coords or
-/// an array declaration header)? These do NOT advance the node ordinal.
-/// (`#X connect` is handled separately as an edge.) Everything else under `#X`
-/// is node-creating (see module docs).
-fn is_non_node_x_record(selector: &str) -> bool {
-    matches!(selector, "coords" | "array")
-}
-
 /// Parse a `.pd` patch's text into a typed node+edge graph.
 ///
-/// Node indices follow Pd's real rule: every node-creating record advances the
+/// Node indices follow hvcc's reading of the box-index rule
+/// ([`crate::pdtree::boxindex::x_record`]): every node-creating record advances the
 /// 0-based ordinal (`#X obj`/`#X msg`/`#X floatatom`/`#X symbolatom`/`#X text`/
-/// `#X restore` and any unrecognised `#X <class>`), while `#N canvas`,
-/// `#X connect`, `#X coords`, `#X array` and `#A` rows do not. Records are split
+/// `#X restore` and any `#X <selector>` hvcc does not read), while `#N canvas`,
+/// `#X connect`, `#X coords`, `#X array`, `#X declare`, `#X f` and `#A` rows do not. Records are split
 /// on `;`; tokens on ASCII spaces. Blank segments (trailing newline after the
 /// last `;`) are skipped. The first record MUST be `#N canvas`.
 /// hvcc's `RE_WIDTH = re.compile(r", f \d+$")` (`PdParser.py:63`, applied in
@@ -1106,12 +1103,12 @@ fn parse_nested(text: &str) -> Result<Option<Patch>, ParseError> {
         let f = &mut frames[cur];
         if toks.first() == Some(&"#X") {
             match toks.get(1).copied() {
-                Some("connect") => {}
                 Some("coords") | Some("array") => {
                     if f.depth > 1 {
                         f.flattenable = false;
                     }
                 }
+                Some(sel) if !takes_node(sel, Reading::Hvcc) => {}
                 _ => {
                     if toks.get(1) == Some(&"obj")
                         && toks
@@ -1397,8 +1394,8 @@ fn parse_flat_opts(text: &str, nested: bool) -> Result<Patch, ParseError> {
                             dst_inlet,
                         });
                     }
-                    other if is_non_node_x_record(other) => {
-                        // `#X coords` / `#X array` — explicitly NOT nodes
+                    other if !takes_node(other, Reading::Hvcc) => {
+                        // `#X coords` / `#X array` / `#X declare` / `#X f` — NOT nodes
                         // (`connect` is handled above). Tolerated-but-ignored,
                         // documented and counted. Does not advance the ordinal.
                         patch.ignored_records += 1;
@@ -1421,9 +1418,10 @@ fn parse_flat_opts(text: &str, nested: bool) -> Result<Patch, ParseError> {
                     }
                     other => {
                         // Every OTHER `#X <class>` record is NODE-CREATING and
-                        // advances the ordinal (Pd's real rule): the recognised
-                        // node records `msg`/`floatatom`/`symbolatom`/`text`/
-                        // `restore`, AND any unrecognised class. We do not lower
+                        // advances the ordinal (hvcc's reading of the box-index rule,
+                        // `pdtree::boxindex`): the box records `msg`/`floatatom`/
+                        // `symbolatom`/`text`/`restore`, AND any record hvcc does not
+                        // read (`listbox`, `scalar`, ...). We do not lower
                         // any of these yet, so they are kept as TRACKED
                         // PLACEHOLDER nodes (raw kind, empty args) — never
                         // silently skipped (C6). This is what makes a later

@@ -7,7 +7,7 @@
 //! box, the class atom's line and column, the box text as written, its canvas position, the chain of sub-patch
 //! boxes from that file's root canvas and the chain of abstraction instances from the root file.
 
-use super::{CanvasId, ItemKind, PdFile, Role};
+use super::{boxindex, CanvasId, ItemKind, PdFile, Role};
 use crate::pdparse::{Patch, SUB_BASE};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
@@ -61,16 +61,14 @@ pub(crate) struct Origin {
     pub(crate) chain: Rc<Vec<InstanceAt>>,
 }
 
-/// `true` for a record the flattening numbers in file order (`legacy::nested`'s serial): every `#X` record but
-/// `connect`, `declare`, `f`, `coords` and `array` (hvcc's reading: `declare` and `f` take no ordinal); not a header.
+/// `true` for a record the flattening numbers in file order (`legacy::nested`'s serial): an `#X` record that takes a
+/// node in the file's reading ([`boxindex::takes_node`]); not a header.
 fn is_serial_record(f: &PdFile, ri: usize) -> bool {
     let r = &f.records[ri];
     !matches!(r.role, Role::Header(_))
         && r.text(0) == Some("#X")
-        && !matches!(
-            r.text(1),
-            Some("connect" | "declare" | "f" | "coords" | "array")
-        )
+        && r.text(1)
+            .is_none_or(|sel| boxindex::takes_node(sel, f.reading))
 }
 
 /// record index -> (canvas, index into its `items`) for every item of `f`.

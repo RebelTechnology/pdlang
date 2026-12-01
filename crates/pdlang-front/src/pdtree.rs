@@ -13,11 +13,13 @@
 //! [`PdFile::parse`] runs [`crate::pdlex`] (Pd's own tokenizer rules) and walks the records with a
 //! canvas STACK: `#N canvas` pushes a [`Canvas`], `#X restore` pops it and becomes ONE item of the
 //! parent canvas. Every record is kept ([`PdFile::records`], with its file:line:col start and raw
-//! byte span) and owned by exactly one canvas. Object ordinals follow hvcc's pd2hv rule
-//! (DESIGN §2.2, `[H6] [H8] [H13]-[H16]`): an ordinal is taken by `#X obj` (also an empty one),
-//! `#X msg`, `#X text`, `#X floatatom`, `#X symbolatom`, `#X listbox` (not under [`PdFile::parse_hvcc`]: hvcc
-//! does not parse it) and a sub-canvas (at its `#X restore`), PER CANVAS, starting at 0; NOT by `#X connect`, `#X array`, `#X declare`, `#X coords`, `#X f`, `#A`
-//! or `#N canvas`. `#X connect` endpoints are resolved inside their own canvas. `#X declare`,
+//! byte span) and owned by exactly one canvas. Box ordinals follow the box-index rule
+//! ([`boxindex::x_record`], `docs/DESIGN-parser.md` "Box indices") in the file's [`Reading`]: a box
+//! record (`#X obj`, also an empty one, `#X msg`, `#X text`, `#X floatatom`, `#X symbolatom`, a
+//! sub-canvas at its `#X restore`; in Pd's reading also `#X listbox` and `#X scalar`) takes the next
+//! ordinal of its canvas, starting at 0; no other record does (`#X connect`, `#X array`, `#X declare`,
+//! `#X coords`, `#X f`, in Pd's reading `#X xlabel` / `#X ylabel`, `#A`, `#N canvas`, in Pd's reading
+//! `#N struct`). `#X connect` endpoints are resolved inside their own canvas. `#X declare`,
 //! `#X coords`, `#X f`, `#X array` + its `#A` rows are kept as records of their canvas. Malformed
 //! nesting, unknown chunks and bad connects become positioned [`Diag`]s (clang form,
 //! `file:line:col: error: message`); the tree is still built (leniently), because the
@@ -26,8 +28,8 @@
 //! ## The `Compat::Pdparse` adapter
 //!
 //! [`PdFile::to_patch`] with [`Compat::Pdparse`] builds today's [`pdparse::Patch`] / [`ParseError`]
-//! from the tree, defects included (DESIGN §2.6):
-//! * **D1**: `#X declare` / `#X f` take a node ordinal (pdparse's ordinal rule, not the tree's);
+//! from the tree, defects included (DESIGN §2.6), numbering nodes by hvcc's reading of the
+//! box-index rule as pdparse does:
 //! * **D2**: a record's atoms are pdparse's legacy view of that record's RAW source span (Rust
 //!   `split_whitespace`, so `bladie\ @hv_table` splits into `bladie\` + `@hv_table`; raw escapes
 //!   kept: `\$1`, `\,`); the width suffix is stripped by pdparse's own textual rule;
@@ -47,6 +49,11 @@
 
 use crate::pdlex::{self, Diag, Kind, Pos, Severity, Token};
 use crate::pdparse::{self, Arg, Edge, Node, NodeKind, ParseError, Patch};
+
+/// Which records take a box index.
+pub mod boxindex;
+pub use boxindex::Reading;
+use boxindex::XRecord;
 
 /// Where the lowering's nodes are in the user's files.
 mod places;
@@ -143,6 +150,11 @@ pub enum ItemKind {
     ListBox {
         atoms: Vec<Token>,
     },
+    /// `#X scalar TEMPLATE values...` (a data-structure scalar, `glist_scalar`): a box with no inlet or outlet.
+    /// Only [`PdFile::parse`] reads it (hvcc does not parse the record).
+    Scalar {
+        atoms: Vec<Token>,
+    },
     /// A sub-canvas (its ordinal is taken at its `#X restore`).
     Sub(CanvasId),
 }
@@ -213,6 +225,8 @@ pub struct Canvas {
 pub struct PdFile {
     pub path: String,
     pub src: String,
+    /// How the file was read: which records take a box index ([`boxindex::x_record`]).
+    pub reading: Reading,
     pub records: Vec<Rec>,
     /// `canvases[0]` is the root (when there is one), then DFS pre-order (header order).
     pub canvases: Vec<Canvas>,
@@ -263,15 +277,16 @@ impl PdFile {
         Self::parse_for(path, text, true)
     }
 
-    /// Build the tree as hvcc reads the file: [`PdFile::parse`], but `#X listbox` is a record hvcc does not parse
-    /// (an `unknown-record`, no ordinal).
+    /// Build the tree as hvcc reads the file ([`Reading::Hvcc`]): [`PdFile::parse`], but `#X listbox`, `#X scalar`,
+    /// `#X xlabel` and `#X ylabel` are records hvcc does not parse (an `unknown-record`, no ordinal) and `#N struct`
+    /// is an `unsupported-chunk`.
     pub fn parse_hvcc(path: &str, text: &str) -> PdFile {
         Self::parse_for(path, text, false)
     }
 
     /// [`PdFile::parse`] in a pd mode (`pd`), else [`PdFile::parse_hvcc`].
     fn parse_for(path: &str, text: &str, pd: bool) -> PdFile {
-        let listbox = pd;
+        let reading = if pd { Reading::Pd } else { Reading::Hvcc };
         let src = text.as_bytes();
         let (lrecs, mut diags) = pdlex::lex_records(src);
         let mut records: Vec<Rec> = Vec::with_capacity(lrecs.len());
@@ -292,6 +307,11 @@ impl PdFile {
             let pos = rec.start;
             if rec.atoms.is_empty() {
                 // an empty record (lexer warned); it belongs to the open canvas
+            } else if w0.as_deref() == Some("#N")
+                && w1.as_deref() != Some("canvas")
+                && boxindex::n_record_ok(w1.as_deref(), reading)
+            {
+                // `#N struct` (Pd's reading): a template, read and ignored; before the first canvas it belongs to none.
             } else if w0.as_deref() == Some("#N") && w1.as_deref() == Some("canvas") {
                 let cid = canvases.len();
                 let parent = stack.last().copied();
@@ -386,9 +406,25 @@ impl PdFile {
                             rec.role = Role::Restore(child);
                         }
                     }
+                    Some("scalar") if boxindex::x_record("scalar", reading) == XRecord::Box => {
+                        // `#X scalar TEMPLATE values...`: no position atoms of its own.
+                        let c = &mut canvases[cur];
+                        let ord = c.items.len();
+                        c.items.push(Item {
+                            ordinal: ord,
+                            rec: ri,
+                            pos,
+                            x: None,
+                            y: None,
+                            width: rec.width,
+                            kind: ItemKind::Scalar {
+                                atoms: rec.atoms.iter().skip(2).cloned().collect(),
+                            },
+                        });
+                    }
                     Some(
                         sel @ ("obj" | "msg" | "text" | "floatatom" | "symbolatom" | "listbox"),
-                    ) if sel != "listbox" || listbox => {
+                    ) if boxindex::x_record(sel, reading) == XRecord::Box => {
                         if rec.atoms.len() < 4 {
                             diags.push(diag(
                                 Severity::Error,
@@ -469,6 +505,8 @@ impl PdFile {
                             )),
                         }
                     }
+                    // `#X xlabel` / `#X ylabel` (Pd's reading): a graph's axis labels, no box.
+                    Some(sel) if boxindex::x_record(sel, reading) == XRecord::NoIndex => {}
                     Some(sel) => diags.push(diag(
                         Severity::Error,
                         pos,
@@ -563,6 +601,7 @@ impl PdFile {
         PdFile {
             path: path.to_string(),
             src: text.to_string(),
+            reading,
             records,
             canvases,
             diags,
@@ -617,19 +656,20 @@ impl PdFile {
 /// The `Patch` a tree is lowered to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Compat {
-    /// Exactly what `pdparse::parse_patch` returns today, D1–D3 included (DESIGN §2.5 / §2.6).
+    /// Exactly what `pdparse::parse_patch` returns today, D2 and D3 included (DESIGN §2.5 / §2.6); nodes
+    /// numbered by hvcc's reading of the box-index rule, as pdparse numbers them.
     #[cfg(test)]
     Pdparse,
-    /// hvcc's reading (cycle 47, B-OP3 S4): D1 fixed — `#X declare` / `#X f` take NO node
-    /// ordinal (they count as ignored records, like `#X coords`); D2 fixed — an escaped space
+    /// The production lowering (cycle 47, B-OP3 S4), every mode: nodes numbered by the tree's own
+    /// [`Reading`] of the box-index rule ([`boxindex::takes_node`]); D2 fixed — an escaped space
     /// keeps ONE atom (`bladie\ @hv_table` → `bladie @hv_table`, hvcc `split_line`). Everything
     /// else (raw escapes, the `, f N` rule, D3's flat parse of a non-flattenable multi-canvas
     /// file, the control `pd` flattening, error texts) is `Pdparse`'s, unchanged.
     Hvcc,
 }
 
-/// The compatibility profile the `pdlang` binary ships with: hvcc's reading (cycle 47, S4 — D1 and
-/// D2 fixed; S3 shipped `Compat::Pdparse`).
+/// The compatibility profile the `pdlang` binary ships with (cycle 47, S4 — D2 fixed; S3 shipped
+/// `Compat::Pdparse`).
 pub(crate) const PRODUCTION: Compat = Compat::Hvcc;
 
 /// THE front end of the `pdlang` binary: parse `text` (read from `path`, used for positions)
@@ -2005,6 +2045,7 @@ fn item_text(f: &PdFile, it: &Item) -> String {
         ItemKind::FloatAtom { .. } => "floatatom".to_string(),
         ItemKind::SymbolAtom { .. } => "symbolatom".to_string(),
         ItemKind::ListBox { .. } => "listbox".to_string(),
+        ItemKind::Scalar { .. } => "scalar".to_string(),
         ItemKind::Sub(c) => match f.canvases.get(*c).map(|c| &c.kind) {
             Some(CanvasKind::Subpatch { name: Some(n) }) => format!("pd {}", n),
             Some(CanvasKind::Graph) => "graph".to_string(),
@@ -2058,7 +2099,7 @@ pub(crate) fn bad_connects(f: &PdFile, abstraction: &dyn Fn(&str) -> AbsLets) ->
                 vanilla_ports(&c.text, &a)
             }
             ItemKind::Msg { .. } => Some((1, 1)),
-            ItemKind::Text { .. } => Some((0, 0)),
+            ItemKind::Text { .. } | ItemKind::Scalar { .. } => Some((0, 0)),
             ItemKind::Sub(c) => match f.canvases.get(*c) {
                 Some(
                     cv @ Canvas {
@@ -2935,14 +2976,47 @@ mod legacy {
     // pdparse's record splitter and width-suffix strip (hvcc `RE_WIDTH = r", f \d+$"`): one copy (M8 O3).
     use crate::pdparse::{split_records, strip_width};
 
-    /// Records that take NO node ordinal. pdparse: `#X coords` / `#X array`; hvcc (D1 fixed,
-    /// `hvcc_quotes.txt` [Q9]): also `#X declare` and `#X f`.
-    fn is_non_node_x_record(selector: &str, compat: Compat) -> bool {
+    /// The reading the flattening numbers nodes by ([`boxindex::takes_node`]): the tree's
+    /// ([`PdFile::reading`]); under `Compat::Pdparse` hvcc's, which pdparse numbers by.
+    fn reading_of(f: &PdFile, compat: Compat) -> Reading {
         match compat {
             #[cfg(test)]
-            Compat::Pdparse => matches!(selector, "coords" | "array"),
-            Compat::Hvcc => matches!(selector, "coords" | "array" | "declare" | "f"),
+            Compat::Pdparse => Reading::Hvcc,
+            Compat::Hvcc => f.reading,
         }
+    }
+
+    /// Pd's reading: the first `#X` record Pd does not read ([`XRecord::Unknown`]: Pd makes no box of it and posts
+    /// `canvas: no method for '...'`), refused before anything is numbered. hvcc's reading keeps such a record as a
+    /// placeholder node, whose refusal names it.
+    fn refuse_unknown(f: &PdFile, reading: Reading) -> Result<(), ParseError> {
+        if reading != Reading::Pd {
+            return Ok(());
+        }
+        for (ri, r) in f.records.iter().enumerate() {
+            if r.text(0) != Some("#X") {
+                continue;
+            }
+            if let Some(sel) = r.text(1) {
+                if boxindex::x_record(sel, reading) == XRecord::Unknown {
+                    return Err(ParseError {
+                        record: ri + 1,
+                        reason: format!(
+                            "`#X {}` is not a record Pd reads (Pd: \"canvas: no method for '{}'\", no box)",
+                            sel, sel
+                        ),
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// `#N struct` (Pd's reading, [`boxindex::n_record_ok`]): a template, read and ignored.
+    fn is_struct_record(toks: &[&str], reading: Reading) -> bool {
+        toks.first() == Some(&"#N")
+            && toks.get(1) != Some(&"canvas")
+            && boxindex::n_record_ok(toks.get(1).copied(), reading)
     }
 
     /// A record's atoms. pdparse: Rust `split_whitespace` (D2: an escaped space splits). hvcc
@@ -2980,13 +3054,15 @@ mod legacy {
     }
 
     pub(super) fn to_patch(f: &PdFile, compat: Compat, pd_ties: bool) -> Result<Patch, ParseError> {
+        let reading = reading_of(f, compat);
+        refuse_unknown(f, reading)?;
         let raws: Vec<&str> = (0..f.records.len()).map(|i| f.raw(i)).collect();
         let canvases = raws
             .iter()
             .filter(|r| r.trim().starts_with("#N canvas"))
             .count();
         if canvases >= 2 {
-            if let Some(p) = nested(f, &raws, compat, false, pd_ties)? {
+            if let Some(p) = nested(f, &raws, compat, reading, false, pd_ties)? {
                 return Ok(p);
             }
         }
@@ -2994,6 +3070,7 @@ mod legacy {
             raws.iter().enumerate().map(|(i, r)| (i + 1, *r)),
             false,
             compat,
+            reading,
         )
     }
 
@@ -3009,8 +3086,10 @@ mod legacy {
         compat: Compat,
         pd_ties: bool,
     ) -> Result<Option<Patch>, ParseError> {
+        let reading = reading_of(f, compat);
+        refuse_unknown(f, reading)?;
         let raws: Vec<&str> = (0..f.records.len()).map(|i| f.raw(i)).collect();
-        nested(f, &raws, compat, true, pd_ties)
+        nested(f, &raws, compat, reading, true, pd_ties)
     }
 
     /// One canvas while flattening (pdparse's `Frame`), built from a tree canvas.
@@ -3031,6 +3110,7 @@ mod legacy {
         f: &PdFile,
         raws: &[&str],
         compat: Compat,
+        reading: Reading,
         array_graphs: bool,
         pd_ties: bool,
     ) -> Result<Option<Patch>, ParseError> {
@@ -3080,6 +3160,13 @@ mod legacy {
                         .to_string(),
                 });
             }
+            if is_struct_record(&toks, reading) {
+                // A template (Pd writes them before the root canvas): a record of the root frame, no node.
+                if let Some(fr) = frames.get_mut(rec.canvas.unwrap_or(0)) {
+                    fr.recs.push(seg.to_string());
+                }
+                continue;
+            }
             if let Role::Header(c) = rec.role {
                 frames[c].recs.push(seg.to_string());
                 continue;
@@ -3117,8 +3204,6 @@ mod legacy {
             let fr = &mut frames[cur];
             if toks.first() == Some(&"#X") {
                 match toks.get(1).copied() {
-                    Some("connect") => {}
-                    Some(sel @ ("declare" | "f")) if is_non_node_x_record(sel, compat) => {}
                     Some("coords") | Some("array") => {
                         // Cycle 73: not in a root array graph ([A4] [A5]: no ordinal, `pass`). Cycle 101: under
                         // Compat::Hvcc in no canvas (BE03 BE04: a public `table` with no ordinal; `pass`).
@@ -3126,6 +3211,8 @@ mod legacy {
                             fr.flattenable = false;
                         }
                     }
+                    // `#X connect`, `#X declare`, `#X f`, in Pd's reading `#X xlabel` / `#X ylabel`: no node.
+                    Some(sel) if !boxindex::takes_node(sel, reading) => {}
                     _ => {
                         if toks.get(1) == Some(&"obj")
                             && toks
@@ -3184,7 +3271,16 @@ mod legacy {
         // only where a queue snapshot~ can be (a file with a signal -> control object) and only for Compat::Hvcc:
         // every other historical patch stays equal to pdparse::parse_patch (S3 / S4, the pdtree_corpus driver).
         let tree = compat == Compat::Hvcc && sigctl;
-        let mut p = flatten_frame(&frames, 0, 0, &mut next_base, compat, s5, tree, pd_ties)?;
+        let mut p = flatten_frame(
+            &frames,
+            0,
+            0,
+            &mut next_base,
+            (compat, reading),
+            s5,
+            tree,
+            pd_ties,
+        )?;
         if s5 && pd_ties {
             pdparse::pd_sig_let_messages(&mut p);
         }
@@ -3200,7 +3296,7 @@ mod legacy {
         fi: usize,
         base: usize,
         next_base: &mut usize,
-        compat: Compat,
+        (compat, reading): (Compat, Reading),
         s5: bool,
         tree: bool,
         pd_ties: bool,
@@ -3214,6 +3310,7 @@ mod legacy {
                 .map(|(i, r)| (i + 1, r)),
             true,
             compat,
+            reading,
         )?;
         let g = |i: usize| base + i;
         let mut out = Patch {
@@ -3250,7 +3347,16 @@ mod legacy {
         for (r_node, &child) in restores.iter().zip(f.kids.iter()) {
             *next_base += 1;
             let cbase = pdparse::SUB_BASE * *next_base;
-            let cp = flatten_frame(frames, child, cbase, next_base, compat, s5, tree, pd_ties)?;
+            let cp = flatten_frame(
+                frames,
+                child,
+                cbase,
+                next_base,
+                (compat, reading),
+                s5,
+                tree,
+                pd_ties,
+            )?;
             // inlet / inlet~ share ONE x-ordered let sequence (PdGraph.add_object, cycle 53). Among lets at
             // one x hvcc keeps file order (a stable sort); Pd (`pd_ties`) numbers the one later in the file
             // first: `canvas_resortinlets` / `canvas_resortoutlets` (src/g_graph.c) pick the largest x
@@ -3409,11 +3515,13 @@ mod legacy {
         Ok(out)
     }
 
-    /// pdparse's `parse_flat_opts` over (record number, raw record text) pairs.
+    /// pdparse's `parse_flat_opts` over (record number, raw record text) pairs, nodes numbered by `reading`
+    /// ([`boxindex::takes_node`]).
     fn parse_flat_segs<'a>(
         segs: impl Iterator<Item = (usize, &'a str)>,
         nested: bool,
         compat: Compat,
+        reading: Reading,
     ) -> Result<Patch, ParseError> {
         let mut patch = Patch::default();
         let mut node_index: usize = 0;
@@ -3431,6 +3539,7 @@ mod legacy {
                 continue;
             }
             match toks[0] {
+                "#N" if is_struct_record(&toks, reading) => patch.ignored_records += 1,
                 "#N" => {
                     if toks.get(1) != Some(&"canvas") {
                         return Err(ParseError {
@@ -3544,11 +3653,23 @@ mod legacy {
                                 dst_inlet,
                             });
                         }
-                        other if is_non_node_x_record(other, compat) => {
+                        other if !boxindex::takes_node(other, reading) => {
                             if other == "array" {
                                 a_owner = None;
                             }
                             patch.ignored_records += 1;
+                        }
+                        // Pd's reading: a scalar is a box with no inlet or outlet that computes nothing; it keeps its
+                        // index as a comment would and the lowering drops it as it drops a comment.
+                        "scalar" if reading == Reading::Pd => {
+                            patch.nodes.push(Node {
+                                index: node_index,
+                                kind: NodeKind::Placeholder,
+                                name: "text".to_string(),
+                                args: Vec::new(),
+                                body: Vec::new(),
+                            });
+                            node_index += 1;
                         }
                         "restore"
                             if nested
@@ -3637,6 +3758,10 @@ mod escsep_tests;
 #[cfg(test)]
 mod hvir_tests;
 
+/// The box-index rule ([`boxindex`]) per record kind in each reading, and its corpus check.
+#[cfg(test)]
+mod boxindex_tests;
+
 /// `text sequence`'s outlets follow its flags, so a wire from its wait or end outlet is no bad connect.
 #[cfg(test)]
 mod textseq_ports_tests {
@@ -3692,6 +3817,7 @@ mod tests {
             ItemKind::FloatAtom { .. } => "floatatom".into(),
             ItemKind::SymbolAtom { .. } => "symbolatom".into(),
             ItemKind::ListBox { .. } => "listbox".into(),
+            ItemKind::Scalar { .. } => "scalar".into(),
         }
     }
 
@@ -3794,23 +3920,25 @@ mod tests {
         same(pd);
     }
 
-    /// D1 reproduced: a `#X declare` before an object takes NO ordinal in the tree (hvcc), but
-    /// one in `Compat::Pdparse` (pdparse), so the same connect reaches different boxes.
+    /// A `#X declare` before a box and an `#X f` after one take NO ordinal in the tree (both readings) nor in
+    /// `Compat::Pdparse` (pdparse numbers by hvcc's reading of the box-index rule), so a connect past them names
+    /// the same boxes everywhere.
     #[test]
-    fn d1_declare_ordinal_reproduced() {
+    fn declare_and_width_take_no_ordinal_in_every_path() {
         let pd = "#N canvas 0 0 1 1 10;\n#X declare -path abs;\n#X msg 0 0 bang;\n\
             #X obj 0 0 print;\n#X connect 1 0 2 0;\n#X f 12;\n";
-        let f = tree(pd);
-        assert_eq!(f.canvases[0].declares.len(), 1);
-        assert_eq!(f.canvases[0].widths.len(), 1);
-        // tree: msg = 0, print = 1 -> `connect 1 0 2 0` names a box that does not exist
-        assert_eq!(class(f.item(0, 0).unwrap()), "msg");
-        assert_eq!(f.item(0, 1).unwrap().width, Some(12));
-        assert_eq!(codes(&f), vec!["connect-range"]);
-        let p = f.to_patch(Compat::Pdparse).unwrap();
-        assert_eq!(p.nodes[0].name, "declare");
-        assert_eq!(p.node(2).unwrap().name, "print");
-        assert_eq!(p.nodes.len(), 4, "declare, msg, print, f");
+        for f in [tree(pd), PdFile::parse_hvcc("t.pd", pd)] {
+            assert_eq!(f.canvases[0].declares.len(), 1);
+            assert_eq!(f.canvases[0].widths.len(), 1);
+            // msg = 0, print = 1 -> `connect 1 0 2 0` names a box that does not exist
+            assert_eq!(class(f.item(0, 0).unwrap()), "msg");
+            assert_eq!(f.item(0, 1).unwrap().width, Some(12));
+            assert_eq!(codes(&f), vec!["connect-range"]);
+        }
+        let p = tree(pd).to_patch(Compat::Pdparse).unwrap();
+        let names: Vec<&str> = p.nodes.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(names, vec!["msg", "print"]);
+        assert_eq!(p.ignored_records, 2, "declare + f");
         same(pd);
     }
 
@@ -3840,10 +3968,10 @@ mod tests {
         same(pd);
     }
 
-    /// S4 D1 fixed: under `Compat::Hvcc` a `#X declare` and an `#X f` before boxes take NO
-    /// ordinal, so each `#X connect` reaches the box hvcc wires (Pdparse: the shifted one).
+    /// Under `Compat::Hvcc` a `#X declare` and an `#X f` before boxes take NO ordinal, so each
+    /// `#X connect` reaches the box hvcc and Pd wire (Pdparse too).
     #[test]
-    fn s4_hvcc_d1_declare_and_f_take_no_ordinal() {
+    fn hvcc_declare_and_f_take_no_ordinal() {
         let pd = "#N canvas 0 0 1 1 10;\n#X declare -path abs;\n#X obj 0 0 loadbang;\n\
             #X f 12;\n#X msg 0 0 bang;\n#X obj 0 0 print x;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
         let f = tree(pd);
@@ -3869,11 +3997,11 @@ mod tests {
             ]
         );
         assert_eq!(h.ignored_records, 2, "declare + f are ignored records");
-        // the tree's own (hvcc) ordinals agree; Pdparse reproduces D1 (declare -> loadbang)
+        // the tree's own ordinals agree, and so does Pdparse
         assert_eq!(class(f.item(0, 1).unwrap()), "msg");
         let p = f.to_patch(Compat::Pdparse).unwrap();
-        assert_eq!(p.nodes.len(), 5);
-        assert_eq!(ends(&p)[0], ("declare".to_string(), "loadbang".to_string()));
+        assert_eq!(p.nodes.len(), 3);
+        assert_eq!(ends(&p), ends(&h));
         // inside a flattened control sub-patch, and an `#X f` after its restore (test-subpatch)
         let sub = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#N canvas 0 0 1 1 s 0;\n\
             #X declare -path abs;\n#X obj 0 0 inlet;\n#X obj 0 9 print in;\n#X connect 0 0 1 0;\n\
@@ -4644,8 +4772,8 @@ mod tests {
 
     /// S3 (cycle 47): the binary's entry point `parse_patch_file` == `parse_patch` on an accept
     /// case (a flattened control sub-patch) and on reject cases (same record number AND the
-    /// same `Display` text `main.rs` prints after `PARSE FAILED: `). No D1 / D2 construct in them,
-    /// so this holds under either profile; on a D1 file the entry point is `Compat::Hvcc` (S4).
+    /// same `Display` text `main.rs` prints after `PARSE FAILED: `). No D2 construct in them, so this
+    /// holds under either profile; a `#X declare` file too (both number by hvcc's reading).
     #[test]
     fn s3_entry_point_equals_parse_patch() {
         let accept = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#N canvas 0 0 1 1 sub 0;\n\
@@ -4672,7 +4800,7 @@ mod tests {
             parse_patch_file("d.pd", d1),
             tree(d1).to_patch(Compat::Hvcc)
         );
-        assert_ne!(parse_patch_file("d.pd", d1), pdparse::parse_patch(d1));
+        assert_eq!(parse_patch_file("d.pd", d1), pdparse::parse_patch(d1));
     }
 
     /// The cycle-41 control flattening, the cycle-42 `@hv_obj` collapse and D3 (signal sub-patch
@@ -5369,8 +5497,8 @@ mod tests {
                         t.first() == Some(&"#X")
                             && matches!(t.get(1), Some(&"declare") | Some(&"f"))
                     });
+                    // Counted only: both profiles number `#X declare` / `#X f` by the box-index rule (no node).
                     if d1_rec {
-                        d12_labels.push(label.clone());
                         d1.push(format!(
                             "{} [{}] {}",
                             label,
@@ -5434,7 +5562,7 @@ mod tests {
             nondet.len()
         ));
         s.push(format!(
-            "carriers: D1 (declare / f ordinal)={} (in corpora {})  D2 (escaped space)={} (in corpora {})  \
+            "carriers: `#X declare` / `#X f` (no node in either profile)={} (in corpora {})  D2 (escaped space)={} (in corpora {})  \
              D3 (multi-canvas parsed flat)={} (in corpora {})",
             d1.len(), in_corpora(&d1), d2.len(), in_corpora(&d2), d3.len(), in_corpora(&d3)
         ));
@@ -5444,8 +5572,7 @@ mod tests {
         ));
         d12_labels.sort();
         d12_labels.dedup();
-        // Cycle 62 (S5): Compat::Hvcc differs on the D1 + D2 carriers AND the S5 carriers.
-        // Cycle 101: and the G101 carriers.
+        // Compat::Hvcc differs on the D2 carriers, the S5 carriers (cycle 62) and the G101 carriers (cycle 101).
         let mut expect_hv: Vec<String> = d12_labels
             .iter()
             .chain(s5_labels.iter())
@@ -5455,7 +5582,7 @@ mod tests {
         expect_hv.sort();
         expect_hv.dedup();
         s.push(format!(
-            "S4 Compat::Hvcc vs Compat::Pdparse: different={} (in corpora {}); = the D1 + D2 carriers ({}) + \
+            "S4 Compat::Hvcc vs Compat::Pdparse: different={} (in corpora {}); = the D2 carriers ({}) + \
              the S5 carriers ({}, of which D3N = `~` boxes only in the root: {}; in corpora {}): {}; accept/reject changed={}",
             hv_differ.len(),
             in_corpora(&hv_differ),
@@ -5468,7 +5595,7 @@ mod tests {
         ));
         s.push(format!(
             "G101 (cycle 101: `#X coords` / array / `graph` canvas no longer stop the Compat::Hvcc flattening) carriers={} \
-             (in corpora {}); S4 different = D1 + D2 + S5 + G101: {}",
+             (in corpora {}); S4 different = D2 + S5 + G101: {}",
             g101_labels.len(),
             g101_labels
                 .iter()
@@ -5502,7 +5629,7 @@ mod tests {
         s.extend(bits_only.iter().cloned());
         s.push("## non-deterministic parse_patch".into());
         s.extend(nondet.iter().cloned());
-        s.push("## D1".into());
+        s.push("## `#X declare` / `#X f` carriers".into());
         s.extend(d1.iter().cloned());
         s.push("## D2".into());
         s.extend(d2.iter().cloned());
@@ -5563,7 +5690,7 @@ mod tests {
         );
         assert_eq!(
             hv_labels, expect_hv,
-            "Compat::Hvcc must differ from Compat::Pdparse on exactly the D1 + D2 + S5 + G101 carriers"
+            "Compat::Hvcc must differ from Compat::Pdparse on exactly the D2 + S5 + G101 carriers"
         );
         // Cycle 101: the corpus files the G101 rule changes are exactly the pinned ones (each swept against hvcc).
         let mut g101_got: Vec<&str> = g101_labels

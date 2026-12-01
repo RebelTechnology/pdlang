@@ -95,13 +95,13 @@ token class and per escape (`unit_tests.log`).
 As implemented in cycle 46 (`pdtree.rs`; names as in the code, abstractions are S6 and not modelled yet):
 
 ```text
-PdFile   { path, src, records: Vec<Rec>, canvases: Vec<Canvas> (canvases[0] = root, then header order), diags: Vec<Diag> }
+PdFile   { path, src, reading: Pd | Hvcc (§2.22), records: Vec<Rec>, canvases: Vec<Canvas> (canvases[0] = root, then header order), diags: Vec<Diag> }
 Rec      { atoms: Vec<pdlex::Token>, width, start: Pos, end (byte of its `;`), terminated, canvas: Option<CanvasId>,
            role: Header(c) | Restore(c) | UnmatchedRestore | Plain }      (a restore belongs to the PARENT canvas)
 Canvas   { header, restore, depth (root 1), parent, kind: Root | Subpatch{name} | HvObj{ty, args} | Graph
            | OtherRestore{word} | Unclosed, records (all it owns, file order), items, connects, arrays{name, size, data: #A},
            declares, coords, widths (#X f), children (restore order) }
-Item     { ordinal, rec, pos, x, y, width, kind: Obj{class, args} | Msg | Text | FloatAtom | SymbolAtom | ListBox (atoms) | Sub(c) }
+Item     { ordinal, rec, pos, x, y, width, kind: Obj{class, args} | Msg | Text | FloatAtom | SymbolAtom | ListBox | Scalar (atoms) | Sub(c) }
 Connect  { rec, pos, src, outlet, dst, inlet }                           (ordinals of its own canvas)
 ```
 
@@ -132,7 +132,8 @@ An `#X connect` names objects by their 0-based ordinal **within their own canvas
 expressions becomes K objects but keeps ONE ordinal, its outlets remapped [H12], [H15] — the tree keeps it as one item.
 Unknown `#X <sel>` is an hvcc error ("Don't know how to parse line"), so the tree keeps it as a positioned error.
 
-`pdparse` differs on exactly two selectors (measured, §2.6 D1): it gives `#X declare` and `#X f` an ordinal.
+This is hvcc's reading of the box-index rule; Pd's reading and the one function every path asks are §2.22. `pdparse`
+once gave `#X declare` and `#X f` an ordinal (§2.6 D1); it numbers by hvcc's reading now.
 
 ### 2.3 Abstractions and search paths — hvcc's order, quoted
 
@@ -207,7 +208,7 @@ nesting }`. The new front end produces the tree, then an adapter `PdFile::to_pat
 * `Compat::Hvcc` is the target: hvcc's ordinal rule (§2.2), escaped spaces kept, one ordinal space per canvas.
 No IR builder changes in the switch step; the flattening code moves from `pdparse.rs` into the adapter unchanged.
 
-### 2.6 `pdparse` defects found by the differential (D1 / D2 FIXED in the shipping front end by S4, cycle 47, §2.8; `pdparse.rs` itself unchanged)
+### 2.6 `pdparse` defects found by the differential (D1 / D2 FIXED in the shipping front end by S4, cycle 47, §2.8; D1 fixed in `pdparse.rs` too by the box-index rule, §2.22)
 
 pdparse accepts all 764 files. Of its 758 flat parses, 756 are identical to pdlex's record / atom split under pdparse's own
 node rule; its 6 flattened parses have identical node multisets. Every difference:
@@ -739,6 +740,87 @@ the probes render inf dB vs libpd in both pd modes; release irdiff vs master is 
 on probes that hold such a connect (and, cycle 167, in `render-emit-*`'s stderr, which now prints the warnings).
 
 **Not done.** Pd's posts are not reproduced in pdlang's trace (`harness/plibpd.py`'s CONSOLE drops them in the by-value compare).
+
+### 2.22 Box indices
+
+This section is the specification of a box's index: what `#X connect` names, what the diagnostics' `object N` says, and
+what an ABI that names boxes (a host GUI's box table) is defined by. One function implements it:
+`pdtree::boxindex::x_record(selector, reading)` (`crates/pdlang-front/src/pdtree/boxindex.rs`); the tree
+(`PdFile::parse` / `PdFile::parse_hvcc`), the lowering's flattening (`pdtree.rs` `legacy`), the node places
+(`pdtree/places.rs`), `pdparse` and pdlex's differential driver all ask it, and no other counter exists.
+
+**The rule** (Pd 0.56-5, f009fd8d). A `#X` record takes the next index of its canvas, counting from 0, exactly when Pd
+creates a box (a gobj) for it. `#X connect` walks the canvas's box list by these indices (`canvas_connect`,
+src/g_editor.c:4558). Each canvas, the root and every sub-patch, graph and abstraction instance, numbers its own boxes.
+
+| Record | Index (Pd's reading) | Pd's source (f009fd8d) | hvcc's reading (`PdParser.py` `graph_from_file`) |
+|---|---|---|---|
+| `#X obj` (an empty box, a box Pd cannot create, a `[declare]` box `#X obj ... declare` too) | yes | src/g_canvas.c:2118 `canvas_obj` | yes |
+| `#X msg` | yes | src/g_canvas.c:2120 `canvas_msg` | yes |
+| `#X floatatom` | yes | src/g_canvas.c:2122 `canvas_floatatom` | yes |
+| `#X listbox` | yes | src/g_canvas.c:2124 `canvas_listbox` | not read (an error) |
+| `#X symbolatom` | yes | src/g_canvas.c:2126 `canvas_symbolatom` | yes |
+| `#X text` (a comment) | yes | src/g_canvas.c:2128 `glist_text` | yes |
+| `#X scalar` | yes | src/g_canvas.c:2132 `glist_scalar` (src/g_scalar.c:311) | not read (an error) |
+| `#X restore` (a sub-patch's or graph's box, in its PARENT) | yes | src/g_canvas.c:2112 `canvas_restore` -> `canvas_objfor` | yes (counted at its `#N canvas`: the same place in the parent's order) |
+| `#X connect` | no | src/g_canvas.c:2136 | no |
+| `#X coords` | no | src/g_canvas.c:2114 `canvas_coords` | no (`pass`) |
+| `#X declare` (the canvas's search path) | no | src/g_canvas.c:2201 `canvas_declare` | no |
+| `#X f N` (the width of the box before it) | no | src/g_canvas.c:2205 `canvas_f` | no |
+| `#X xlabel` / `#X ylabel` (a graph's axis labels) | no | src/g_graph.c:1177 / 1181 | not read (an error) |
+| `#X array` (the array's box is its graph's `#X restore`) | no | src/g_graph.c:1183 `_graph_array` | no (a table) |
+| `#N canvas` | no | src/g_canvas.c:2109 (`pd_canvasmaker`) | no |
+| `#N struct` (a template; Pd saves them before the root canvas) | no, read and ignored | src/g_template.c:679 `template_usetemplate` | ignored by hvcc; pdlang's hvcc mode refuses it (record 1, as before) |
+| `#A` (an array's or a `text define`'s data) | no | bound to the array or text created last | no |
+| any other `#X` selector | no box; an error | the canvas's editor methods (`graph` 2129, `bng` ... `numbox` 2140-2160, `pop`, `vis`, ...) never appear in a saved file; anything else is `canvas: no method for '...'` (src/m_class.c:300) | "Don't know how to parse line" |
+
+A scalar whose template does not exist when it is read creates no box (`glist_scalar`: "no such template", an error Pd
+posts); the rule counts every `#X scalar`, as a Pd-saved file writes its templates (`#N struct`) first.
+
+**pdlang's readings.** `libpd` and `pdlang` mode read a file as Pd does (`Reading::Pd`); `hvcc` mode as hvcc does
+(`Reading::Hvcc`), unchanged: a record hvcc does not read is a tree `unknown-record` and, in the lowering, a placeholder
+node that keeps an index so that the refusal names it (hvcc refuses such a file). In the pd modes:
+* `#X xlabel` / `#X ylabel` take no index and are ignored (a graph's display);
+* `#X scalar` is a box with no inlet or outlet that pdlang does not lower: the tree keeps it (`ItemKind::Scalar`, so a
+  connect into it is a bad connection), the lowering keeps its index with a comment's placeholder and drops it as it
+  drops a comment;
+* `#N struct` is read and ignored anywhere in the file;
+* an unknown `#X` selector refuses the file at its record: "record N: `#X bogus` is not a record Pd reads (Pd: \"canvas:
+  no method for 'bogus'\", no box)". (Pd itself loads the file without it; pdlang refuses rather than guess.)
+
+**A box's id path.** A box of the root canvas is its index (`7`). A box inside a sub-patch, a graph or an abstraction
+instance is the index chain from the root down to it: `7/3` is box 3 of the canvas whose box is box 7 of the root (a
+`[pd ...]` or graph's `#X restore`, or the abstraction's `#X obj` box), `7/3/0` box 0 one level further. An abstraction
+instance numbers its own boxes from 0 like any canvas, so two instances of one abstraction give the same box the ids
+`7/k` and `9/k`, each the instance's own. (The lowering's node index, `k * SUB_BASE + ordinal` of a flattened canvas, is
+not this path; `LoadInfo::places` maps a node back to its file, ordinal, canvas chain and instance chain.)
+
+**Validation.** `pdtree::boxindex_tests::boxindex_corpus` (an `#[ignore]`d test) reads every `.pd` under the
+directories of `PDLANG_BOXINDEX_DIRS` (`NAME=DIR` or `DIR`, `:`-separated) as Pd does and counts, per canvas, each `#X
+connect` endpoint past the canvas's box count or on a box with no inlet or outlet (a comment, a scalar); a file under
+`PDLANG_BOXINDEX_EXPECT` may hold such endpoints, any other fails the test:
+
+```sh
+ci/container.sh run env PDLANG_BOXINDEX_DIRS="repo=$PWD:pd=<copy of Pd's tree>:..." \
+    cargo test -p pdlang-front --lib -- --ignored boxindex_corpus --nocapture
+```
+
+The container mounts only the worktree and `$SCRATCH_DIR` (plus the inputs `ci/container.sh` lists): copy the `.pd`
+files of the other corpora into scratch first. Measured (2026-12-01, the commit adding this section):
+
+| Corpus | Files | Connections | Invalid endpoints |
+|---|---|---|---|
+| this repository's `.pd` files | 8321 | 65410 | 8, in 7 files: the 6 deliberate bad-connection probes of `harness/testdata/badconn-cycle166/` (`pbh_comment`, `pbcabs_half`, `pbc_box`, `pbc_boxsrc`, `pbc_j165c`, `pbc_sub`) and `harness/testdata/pdpipe-cycle108/probes/p1_bang_2slot.pd` (2: it connects its last box, box 7, as box 8; Pd drops both: "connection failed") |
+| Pd 0.56-5's tree (`sh harness/pd_src.sh`: 348 in `doc/`, 26 in `extra/`; 571 `#X scalar`, 140 `#X declare`, 49 `#N struct`, 2 `#X xlabel` / `ylabel`) | 377 | 15599 | 0 |
+| cyclone + ELSE (`pd-libs`; 588 `#X declare`, 75 `#X f`, 29 `#X scalar`) | 1793 | 94739 | 0 |
+| the OWL patch library (`$PDLANG_PLIB_SRC`) | 120 | 15586 | 0 |
+| FascinationMachine (`$PDLANG_FM_SRC`) | 30 | 1391 | 0 |
+
+No file of these corpora holds an `#X` selector outside the table. The unit tests (`pdtree/boxindex.rs`,
+`pdtree/boxindex_tests.rs`, `pdtree/badconn_tests.rs`) check each record kind in each reading, and the compliance suite's
+family `tests/cases/boxindex.mk` renders a graph with an array, coords and axis labels, a scalar with its template, a
+`#X declare` and a `[declare]` box, `#X f` after a box and a restore, a list box and nested sub-patches in both pd modes,
+audio and trace exact vs libpd.
 
 ## 3. The `expr` grammar
 
