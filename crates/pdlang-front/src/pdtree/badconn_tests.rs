@@ -210,14 +210,33 @@ fn comments_and_abstractions() {
     );
 }
 
-/// A file with a record the tree does not number (here `#X scalar`) is not checked: its ordinals may not be Pd's.
+/// A file with a record the tree does not read (here `#X bogus`; in hvcc's reading `#X scalar`) is not checked.
 #[test]
 fn a_file_with_an_unknown_record_is_not_checked() {
+    assert_eq!(bad(&osc("#X bogus 10 90;\n#X connect 0 0 9 0;\n")), vec![]);
+    let s = osc("#X scalar pbct 50 50 \\;;\n#X connect 0 0 9 0;\n");
+    assert_eq!(bad_connects(&PdFile::parse_hvcc("t.pd", &s), &none), vec![]);
+}
+
+/// Pd's reading: `#X scalar` is a box (object 2 here) with no inlet or outlet, so a connect into it is reported and
+/// the boxes after it keep Pd's ordinals.
+#[test]
+fn a_scalar_is_a_box_with_no_inlet() {
+    let s = osc("#X scalar pbct 50 50 \\;;\n#X obj 10 90 print;\n#X connect 0 0 2 0;\n");
+    let f = PdFile::parse("t.pd", &s);
+    assert!(matches!(
+        f.canvases[0].items[2].kind,
+        ItemKind::Scalar { .. }
+    ));
+    assert_eq!(f.canvases[0].items.len(), 4);
+    let b = bad_connects(&f, &none);
+    assert_eq!(b.len(), 1, "{:?}", b);
     assert_eq!(
-        bad(&osc(
-            "#X scalar 10 90 5 0 0 0 - - - 0;\n#X connect 0 0 9 0;\n"
-        )),
-        vec![]
+        b[0].what,
+        BadEnd::Inlet {
+            class: "scalar".into(),
+            have: 0
+        }
     );
 }
 

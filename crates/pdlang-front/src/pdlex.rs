@@ -944,6 +944,7 @@ mod tests {
     // PDLEX_REPORT (where to write the full report).
     // ---------------------------------------------------------------------------------
     use crate::pdparse;
+    use crate::pdtree::Reading;
     use std::collections::BTreeMap;
 
     #[derive(Debug, Clone, PartialEq)]
@@ -961,9 +962,6 @@ mod tests {
         depth: Vec<u32>,
         edges: Vec<pdparse::Edge>,
         ignored: usize,
-        /// node-creating records under pdparse's rule that hvcc's pd2hv does NOT count
-        /// (`#X declare`, `#X f`): (pdparse ordinal, selector)
-        extra_ordinals: Vec<(usize, String)>,
         canvases: usize,
     }
 
@@ -981,7 +979,6 @@ mod tests {
             depth: Vec::new(),
             edges: Vec::new(),
             ignored: 0,
-            extra_ordinals: Vec::new(),
             canvases: 0,
         };
         let mut depth = 0u32;
@@ -1041,14 +1038,14 @@ mod tests {
                                 });
                             }
                         }
-                        "coords" | "array" => p.ignored += 1,
+                        // pdparse's node rule: hvcc's reading of the box-index rule.
+                        s if !crate::pdtree::boxindex::takes_node(s, Reading::Hvcc) => {
+                            p.ignored += 1
+                        }
                         _ => {
                             let d = depth;
                             if sel == "restore" {
                                 depth = depth.saturating_sub(1);
-                            }
-                            if sel == "declare" || sel == "f" {
-                                p.extra_ordinals.push((p.nodes.len(), sel.clone()));
                             }
                             let hv = nested
                                 && sel == "restore"
@@ -1165,7 +1162,6 @@ mod tests {
         let mut d_nested_ident = 0usize;
         let mut d_nested_diff: Vec<String> = Vec::new();
         let mut flat_of_nested: Vec<String> = Vec::new();
-        let mut ordinal_div: Vec<String> = Vec::new();
         let mut classify_div: BTreeMap<String, usize> = BTreeMap::new();
         let mut classify_files: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for line in list
@@ -1273,18 +1269,6 @@ mod tests {
                 if pr.canvases > 1 {
                     flat_of_nested.push(path.clone());
                 }
-                if !pr.extra_ordinals.is_empty() {
-                    let first = pr.extra_ordinals[0].0;
-                    let hit = pr
-                        .edges
-                        .iter()
-                        .filter(|e| e.src_node > first || e.dst_node > first)
-                        .count();
-                    ordinal_div.push(format!(
-                        "{}: pdparse counts {:?} as node(s); {} edge(s) reference a later ordinal",
-                        path, pr.extra_ordinals, hit
-                    ));
-                }
                 let mut why: Vec<String> = Vec::new();
                 if pr.nodes.len() != p.nodes.len() {
                     why.push(format!("nodes {} vs {}", pr.nodes.len(), p.nodes.len()));
@@ -1385,10 +1369,6 @@ mod tests {
             flat_of_nested.len()
         ));
         s.push(format!(
-            "  ordinal divergence vs hvcc (`#X declare` / `#X f` counted as nodes): {} file(s)",
-            ordinal_div.len()
-        ));
-        s.push(format!(
             "  obj-arg classification divergence (pdparse f64 rule vs Pd's float rule): {} distinct",
             classify_div.len()
         ));
@@ -1402,8 +1382,6 @@ mod tests {
         s.extend(d_nested_diff.iter().cloned());
         s.push("## pdparse flat parse of multi-canvas files".into());
         s.extend(flat_of_nested.iter().cloned());
-        s.push("## ordinal divergence vs hvcc".into());
-        s.extend(ordinal_div.iter().cloned());
         s.push("## pdparse rejects".into());
         s.extend(d_reject.iter().cloned());
         s.extend(rep.iter().cloned());
@@ -1459,7 +1437,6 @@ mod tests {
         assert!(p.nesting.is_empty());
         let pr = predict(&recs, src, false);
         assert_eq!(pr.canvases, 1);
-        assert!(pr.extra_ordinals.is_empty());
         assert_eq!(pr.nodes.len(), p.nodes.len());
         for (i, (a, b)) in pr.nodes.iter().zip(&p.nodes).enumerate() {
             assert_eq!(b.index, i);
@@ -1497,18 +1474,19 @@ mod tests {
         assert_eq!(pr.nodes[5].body, vec!["set", "\\$1", "\\,", "bang"]);
     }
 
-    /// `#X declare` / `#X f` count as nodes under pdparse's rule but not in hvcc's pd2hv: `predict` lists them.
+    /// `#X declare` / `#X f` take no node (the box-index rule), in the prediction as in pdparse.
     #[test]
-    fn declare_and_width_records_are_extra_ordinals() {
+    fn declare_and_width_records_take_no_node() {
         let src: &[u8] =
             b"#N canvas 0 0 450 300 12;\n#X declare -path lib;\n#X obj 1 2 t b b;\n#X f 22;\n";
         let (recs, _) = lex_records(src);
         let pr = predict(&recs, src, false);
-        assert_eq!(
-            pr.extra_ordinals,
-            vec![(0, "declare".to_string()), (2, "f".to_string())]
-        );
-        assert_eq!(pr.nodes.len(), 3);
+        let text = String::from_utf8_lossy(src).into_owned();
+        let p = pdparse::parse_patch(&text).expect("pdparse accepts the patch");
+        assert_eq!(pr.nodes.len(), 1);
+        assert_eq!(p.nodes.len(), 1);
+        assert_eq!(pr.ignored, 2);
+        assert_eq!(pr.ignored, p.ignored_records);
     }
 
     /// A control sub-patch: pdparse flattens it, so the comparison is of node multisets with the child canvas's
