@@ -3952,3 +3952,6 @@ mod queuephase_tests;
 
 #[cfg(test)]
 mod sctick_tests;
+
+#[cfg(test)]
+mod fullrun_tests;

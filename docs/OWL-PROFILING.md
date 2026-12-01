@@ -1586,3 +1586,65 @@ ci/container.sh run python3 harness/loop_census.py --pdlang <release pdlang> --o
 
 The device cycles are the operator's to measure (D16): `plc_env`, `plc_threshold`, `plc_snapshot` and the library
 rows with these classes are where a device figure would show it.
+
+## 24. The pd modes' tick runs: a full-tick path (static, pdlang `8f56572c` -> this change)
+
+The operator's Genius run (OwlProgram feature/pdlang, pdlang `5ceaae49`) measured the single-object `lop~` probe at
+3,106 cycles a block in pdlang mode against 1,744 in hvcc mode (1.78x). The build that ran is OwlProgram's
+(`pdlang.mk` lines 38-41: `--host-receive=Channel-A,Channel-B,Channel-C,Channel-D,Channel-E,Channel-Push
+-Wno-unused-host-receive`, never `--host-receive-all`), so the probe's `[r pin]` is no host entry there and the patch
+has no control plan; `harness/loop_census.py --receives device` now builds with those flags. In that build
+(`plc_lop`, `-O2`) the pd modes' per-sample loop held 13 instructions a sample on the M7 and the M4, hvcc mode's 7.75
+(M7) and 8.75 (M4): the arithmetic is the same (one `vldr`, `vmul`, `vmla`, the `dac~` sum's `vadd`, two `vstr`), but
+the pd modes' samples run in tick runs (`abi.rs` `emit_block_loop`, `tr.hdr` / `tr.end`) whose trip,
+`umin(i + 64 - pos, n)`, the optimiser cannot know: it does not unroll the loop and keeps three pointer inductions
+and the counter beside the body, where hvcc mode's `i < n` loop is unrolled 4 times. With `--host-receive-all` (the
+census's default) the pd modes held 14 and hvcc mode 25 (its queue's per-sample test keeps its loop whole), which hid
+the gap.
+
+The change (`midend.rs` `split_tick_runs`, before the pipeline at `-O1` and above): a run that starts at a tick start
+with a whole tick left in the host call holds exactly 64 samples, as every run of the OWL's 128-frame blocks does. Such
+a run now loops over the body until its next sample is the run's first + 64 (an `ne` exit, whose trip count of 64 the
+optimiser derives exactly), and every other run (a call's part tick, a pdlang-mode run a host message cuts short) loops
+over a copy of the body (`i.body.part`) to its own end, as before. The optimiser unrolls the full path 8 times (`lop~`;
+2-4 for the larger bodies) and folds its address inductions into one offset. A body of more than 120 instructions
+(`TICK_RUN_SPLIT_MAX_INSTS`; `plc_vcf`'s 137) is not split: unrolled or not it gained nothing and cost 1-2% more. The
+lowering's own IR (`-O0`, the unit tests' modules and goldens) does not move; hvcc mode has no tick run.
+
+The output is unchanged: `lower/abi/fullrun_tests.rs` renders each pd filter with a tick-end step and an exact `osc~`,
+in the sample loop and the block loop, in both pd modes, split and through the whole `-O2` mid-end, bit for bit as the
+unsplit module, in host calls of 256, 128, 64, 1 to 65 and 37 / 91 frames (a state Pd flushes among them). The
+release irdiff (`--all`, base `8f56572c`): hvcc mode 0 of 22,466 comparisons differ (suite 0 of 1,194); libpd mode
+6,242 of 24,858 and pdlang mode 1,934 of 24,846, each of them a module whose new IR holds the split (`i.body.part`),
+which the mid-end makes only beside a tick run's `tr.end` in the lowering's IR, itself unchanged.
+
+The per-sample loop census, before -> after (`harness/loop_census.py --receives device`, the device's receive flags;
+IR / asm instructions per sample of the sample loop, a `.part` loop counted as a remainder; the device-flag specs,
+`-fmath=host -fprecision=single`, are the same; every probe not listed is unchanged):
+
+| Probe | CPU | hvcc | libpd | pdlang |
+|---|---|---|---|---|
+| `plc_lop` | M7 | 14/7.75 | 21/13 -> 13.5/6.88 | 21/13 -> 13.5/6.88 |
+| `plc_lop` | M4 | 14/8.75 | 21/13 -> 13.5/7.88 | 21/13 -> 13.5/7.88 |
+| `plc_hip` | M7 / M4 | 15.25/9 / 15.25/10 | 25/19 -> 16.62/11.12 / 25/21 -> 16.62/14.12 | the same as libpd |
+| `plc_rpole` | M7 / M4 | 13/6.75 / 13/7.75 | 20/13 -> 12.5/5.88 / 20/12 -> 12.5/6.88 | the same as libpd |
+| `plc_cpole` | M7 / M4 | 17.25/11.75 / the same | 27/17 -> 18.62/9.88 / 27/18 -> 18.62/12.88 | the same as libpd |
+| `plc_bp` | M7 / M4 | 20.75/11.5 / 20.75/14 | 24/16 -> 15.62/7.88 / 24/17 -> 15.62/9.88 | the same as libpd |
+| `plc_slop` | M7 / M4 | - | 31/26 -> 24/20.75 / 31/27 -> 24/22.75 | the same as libpd |
+| `plc_oscconst` | M7 / M4 | 22/19 / 22/18.75 | 32/22 -> 25.5/18.5 / 32/23 -> 25.5/19.5 | 20.25/16.5 / 20.25/17.5, unchanged |
+| `plc_oscsig` | M7 / M4 | 27/22.75 / the same | 56/44 -> 50/42 / 56/47 -> 50/44 | the same as libpd |
+| `plc_tabosc4` | M7 / M4 | 41.5/47.5 / 41.5/48.5 | 59/40 -> 53.5/36.5 / 59/97 -> 59/91 | the same as libpd |
+| `plc_vdlop` | M7 / M4 | 46.5/47.5 / 46.5/54 | 85/90 -> 85/85 / 85/127 -> 85/125 | 80/84 -> 73.5/75.5 / 80/84 -> 73.5/81 |
+
+hvcc mode does not move. `plc_lop` in the pd modes is now below hvcc mode's count on both CPUs (6.88 against 7.75 on
+the M7, 7.88 against 8.75 on the M4). With `--receives all` the pd modes move the same way (`plc_lop` 23/14 ->
+13.5/6.88 on the M7, 13.5/7.88 on the M4) and no probe rises in either build. The cost is code: the process function's `.text` (device
+build, M7) grows by 232-560 bytes on the moved probes (`plc_lop` 432 -> 696, `plc_vdlop` 1126 -> 1686).
+
+```sh
+ci/container.sh run python3 harness/loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --receives device [--mcpu cortex-m4] --jobs 8
+```
+
+The evidence (the four censuses before and after, the `.text` sizes, the hand-edited IR that pinned the cause):
+the loop's `.10km/evidence/cycle339-worker2-xipb1pj8/`. The device re-measure is the operator's (ab2fbcc2): the
+single-object `lop~` probe in pdlang and hvcc mode is where it would show.
