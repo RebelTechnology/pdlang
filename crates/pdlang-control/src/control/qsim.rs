@@ -130,6 +130,28 @@ fn pd_msg_atoms(msg: &[QAtom]) -> (Vec<QAtom>, bool) {
     }
 }
 
+/// A pd-mode message box's message whose first atom is `list` and whose second is a float, as the queue holds a
+/// list of floats: the atoms after `list`. Pd's message box sends `list a b ...` with `outlet_list` of the atoms
+/// after the selector (`messresponder_list`, src/g_text.c), which is the message a box of the float atoms alone
+/// sends (`binbuf_eval`, src/m_binbuf.c), so a consumer sees no `list` word (`print` writes `0 7`, `unpack` sends
+/// the first float out of its outlet 0). A list led by a symbol keeps its `list` word: without it the queue's
+/// message would be the selector `foo` (`outlet_anything`), which Pd prints and routes apart.
+pub(super) fn pd_box_list(m: Vec<QAtom>) -> Vec<QAtom> {
+    match m.as_slice() {
+        [QAtom::Sym(s), QAtom::F(_), ..] if s == "list" => m[1..].to_vec(),
+        _ => m,
+    }
+}
+
+/// libpd / pdlang mode: the message `unpack`'s outlet sends for atom `a` of the list it splits (`unpack_list`,
+/// src/x_connective.c): `outlet_float` of a float, `outlet_symbol` of a symbol (the queue's `symbol s` message).
+pub(super) fn pd_unpack_out(a: &QAtom) -> Vec<QAtom> {
+    match a {
+        QAtom::Sym(_) | QAtom::Id(_) => vec![QAtom::Sym("symbol".into()), a.clone()],
+        _ => vec![a.clone()],
+    }
+}
+
 /// One atom of a pd-mode list's stored list held in queue cells ([`LStore::Cells`]): a float in its own state cell
 /// (the creation atom at init, then each right-inlet message's atom), or an atom every message stores the same.
 #[derive(Clone, Debug, PartialEq)]
@@ -1775,7 +1797,10 @@ impl<'a> QSim<'a> {
                 msg
             };
             for part in sp.local {
-                let m = self.box_atoms(n, &part, args)?;
+                let mut m = self.box_atoms(n, &part, args)?;
+                if self.p.compat.follows_pd() {
+                    m = pd_box_list(m);
+                }
                 self.emit(node, 0, &m, out, depth)?;
             }
             return Ok(());
@@ -2156,8 +2181,17 @@ impl<'a> QSim<'a> {
             if inlet != 0 {
                 return Err(cerr(n, "only inlet 0 of `__slice` is supported"));
             }
-            if self.p.compat.follows_pd() && self.pd_unpack_empty(n, msg) {
-                return Ok(());
+            if self.p.compat.follows_pd() && self.is_pd_unpack_part(n) {
+                // `unpack_list` / `unpack_anything` (src/x_connective.c): the list's atoms without a `list` /
+                // `symbol` / `float` selector, another selector as atom 0; outlet `i` sends atom `i` alone. A bang
+                // is the empty list (Pd's `unpack` has only a list method): nothing is output, where hvcc's
+                // `__slice` passes the bang on.
+                let (atoms, _) = pd_msg_atoms(msg);
+                let i = num(0) as usize;
+                return match atoms.get(i) {
+                    Some(a) => self.emit(node, 0, &pd_unpack_out(a), out, depth),
+                    None => Ok(()),
+                };
             }
             let i = num(0) as i64;
             let len = num(1) as i64;
@@ -4083,16 +4117,9 @@ impl<'a> QSim<'a> {
         }
     }
 
-    /// Is `msg` an empty list (a bang) into a `__slice` of an `unpack`'s expansion `n`? Pd's `unpack` has only a list
-    /// method (`unpack_list`), and a bang is the empty list: nothing is output, where hvcc's `__slice` passes the bang
-    /// on.
-    fn pd_unpack_empty(&self, n: &Node, msg: &[QAtom]) -> bool {
-        let empty = match msg {
-            [QAtom::Bang] => true,
-            [QAtom::Sym(s)] => s == "bang" || s == "list",
-            _ => false,
-        };
-        empty && matches!(self.origin.get(&n.index), Some((_, c)) if c == "unpack")
+    /// Is `n` one of the `__slice`s a user `unpack` expands to?
+    fn is_pd_unpack_part(&self, n: &Node) -> bool {
+        matches!(self.origin.get(&n.index), Some((_, c)) if c == "unpack")
     }
 
     /// The generated `cSwitchcase_*_onMessage` (ControlSwitchcase.get_C_impl).
