@@ -1228,7 +1228,8 @@ hvcc-mode patch as it is, and the queue's `nbx` rule reads only pd-mode origins)
   After `soundfiler`:
   - I05L, I06L: the Hann table is no longer written by a message, so the reader's rows name the real cause: Pd runs the Hann
     writer (`pd hann-window`, a sub-patch created after the reader) before the region's `tabreceive~` in the DSP chain, so the
-    reader sees the whole tick's writes, which pdlang's per-sample body cannot produce (backlog B112 (a)). Before, the same rows
+    reader sees the whole tick's writes, which pdlang's per-sample body cannot produce (it would need the writer's chain
+    evaluated for the whole tick before the reader). Before, the same rows
     said "Pd's DSP order of this patch is not modelled"; which of the two folds (the `block~`'s `set`, the table's `resize`)
     gave the order was not isolated. The `$0-sample` tables are resized when the recorder starts (`pd insample`'s record inlet
     -> `samplerate~` -> `* 2` -> `[resize $1(`, at run time) and loaded by `soundfiler`: left with it.

@@ -266,9 +266,9 @@ fn tabosc_refusals_and_hvcc() {
             if *why == "Pd runs the writer before its reader" {
                 // Cycle 152 (w1-taboscwritten): a float frequency over a written table now lowers readers first; this
                 // patch is writer first in Pd's order (the tabosc4~ created before the writer's source), so the
-                // writer names it (cycle 147's B112 (a) text; it was refused as "a table a `tabwrite~` writes").
+                // writer names it (the writer-order text; it was refused as "a table a `tabwrite~` writes").
                 assert!(
-                    e.contains(why) && e.contains("backlog B112 (a)"),
+                    e.contains(why) && e.contains("evaluated for the whole tick before the reader"),
                     "{mode:?}: {e}"
                 );
                 continue;

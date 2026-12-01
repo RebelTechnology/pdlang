@@ -1428,7 +1428,8 @@ fn bgm_sc_input(
         )?)),
         _ => Err(format!(
             "control: node {} inlet 0 has {} signal connections: a signal fan-in into a \
-                 signal -> control object is not verified (cycle 53)",
+                 signal -> control object is not verified (Pd sums the signals into its inlet; pdlang lowers \
+                 this object from one signal connection only)",
             node,
             sig.len()
         )),

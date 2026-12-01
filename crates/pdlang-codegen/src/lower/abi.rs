@@ -1,7 +1,9 @@
 //! The two ABIs' process loops: `pdlang_render`'s block loop and the ctx ABI's `pdlang_process`.
 
 use super::memo::*;
-use super::rt::PdTick;
+use super::rt::{
+    emit_pd_line_run_end, emit_pd_line_run_sample, emit_pd_line_run_start, PdLineRun, PdTick,
+};
 use super::{
     bp_coef_key, build_param_info, ctl_elem, ctx_slot_ptr, dac_accumulate, emit_deferred_delivery,
     emit_pd_line_biginc, emit_pd_line_sample, emit_pdlang_host_run, emit_queue_delivery,
@@ -490,6 +492,37 @@ pub(super) fn emit_block_loop<'ctx>(
             entry_alloca(builder, i32t, "blk.jend")
         }
     });
+    // A pd-mode `line~` (the queue's, `q.line_words`, and the static schedule's, `cl.line_pd`) in a block loop: a run
+    // never crosses a tick start and only the header writes a line's cells before the run's first sample, so the
+    // line's tick-start step runs in the header of a run that starts a tick (after its deliveries), its tick-end step
+    // after a run that ends a tick (`pdln.end`), and each sample only outputs and steps `f`, which the loop keeps in a
+    // slot (`PdLineRun`). A loop with no block loop (a timed plan, or a plan `block_loop_kind` does not take) delivers
+    // in each sample, so a line's cells can change at any sample, and a cut tick runs its samples in segments: both
+    // keep the per-sample steps and their tick tests (`emit_pd_line_sample`).
+    let ln_run = blk_b.is_some() && !cut;
+    let ln_slot = |nm: &str| {
+        if in_entry {
+            builder.build_alloca(f32t, nm).unwrap()
+        } else {
+            entry_alloca(builder, f32t, nm)
+        }
+    };
+    let qln_slots: Vec<PointerValue<'ctx>> = match qrt.filter(|q| ln_run && q.pd.is_some()) {
+        Some(q) => (0..q.line_words.len())
+            .map(|k| ln_slot(&format!("qpdln{}_rf", k)))
+            .collect(),
+        None => Vec::new(),
+    };
+    let kln_slots: Vec<Option<PointerValue<'ctx>>> = match ctl.filter(|_| ln_run) {
+        Some(cl) => (0..cl.lines.len())
+            .map(|li| {
+                cl.line_pd
+                    .get(li)
+                    .map(|_| ln_slot(&format!("pdline{}_rf", li)))
+            })
+            .collect(),
+        None => Vec::new(),
+    };
     // The pd-mode queue's env~, threshold~ and snapshot~ in a block loop (`QueueRt::pd_tick_parts`): a run never
     // crosses a tick and knows its place in it (`blk.low`), so each sample calls only a kernel's per-sample part (an
     // env~ stores its input at the sample's place, a threshold~ looks for a crossing, a snapshot~ keeps the sample)
@@ -571,6 +604,10 @@ pub(super) fn emit_block_loop<'ctx>(
     // line (`cl.lines`, `None` for a line that is not pd-mode), computed once per run (`emit_pd_line_biginc`).
     let mut h_qln: Vec<FloatValue<'ctx>> = Vec::new();
     let mut h_kln: Vec<Option<FloatValue<'ctx>>> = Vec::new();
+    // With `ln_run`, each such line's cells and its run (`PdLineRun`), set up by the header.
+    type LnRun<'a> = ([PointerValue<'a>; 7], PdLineRun<'a>);
+    let mut h_qlr: Vec<LnRun<'ctx>> = Vec::new();
+    let mut h_klr: Vec<Option<LnRun<'ctx>>> = Vec::new();
     // The block loop's run: its place in the tick at its first sample and its end (`blk.low`, `blk.jend.v`).
     let mut blk_low: Option<IntValue<'ctx>> = None;
     let mut blk_jend: Option<IntValue<'ctx>> = None;
@@ -721,6 +758,45 @@ pub(super) fn emit_block_loop<'ctx>(
                 let c = [*np, *xp, *mp, *tp, *bi, *f, *rt];
                 emit_pd_line_biginc(builder, f32t, i32t, c, &format!("pdline{}", li))
             }));
+        }
+        // The run's start of each pd-mode `line~` stepped in runs (`ln_run`): its tick start where the run starts a
+        // tick.
+        if ln_run && (!qln_slots.is_empty() || kln_slots.iter().any(|s| s.is_some())) {
+            let at0 = builder
+                .build_int_compare(IntPredicate::EQ, low, i32t.const_zero(), "pdln.at0")
+                .unwrap();
+            if let Some(q) = cl.queue.as_ref() {
+                for (k, (_, w)) in q.line_words.iter().enumerate().take(qln_slots.len()) {
+                    let c: [PointerValue; 7] =
+                        std::array::from_fn(|i| qwc(builder, q.base, *w + i, "qpdln.rp"));
+                    let r = emit_pd_line_run_start(
+                        builder,
+                        f32t,
+                        i32t,
+                        at0,
+                        c,
+                        h_qln[k],
+                        qln_slots[k],
+                        "qpdln",
+                    );
+                    h_qlr.push((c, r));
+                }
+            }
+            for (li, (_, [np, xp, mp, tp])) in cl.lines.iter().enumerate() {
+                let r = match (kln_slots.get(li).copied().flatten(), cl.line_pd.get(li)) {
+                    (Some(slot), Some([bi, f, rt])) => {
+                        let c = [*np, *xp, *mp, *tp, *bi, *f, *rt];
+                        let bin = h_kln[li].expect("a pd-mode line has its biginc");
+                        let nm = format!("pdline{}", li);
+                        Some((
+                            c,
+                            emit_pd_line_run_start(builder, f32t, i32t, at0, c, bin, slot, &nm),
+                        ))
+                    }
+                    _ => None,
+                };
+                h_klr.push(r);
+            }
         }
         // The inner loop's end: the block's end or the host call's, whichever comes first.
         let rem = builder
@@ -1074,6 +1150,11 @@ pub(super) fn emit_block_loop<'ctx>(
                 for (k, (node, w)) in q.line_words.iter().enumerate() {
                     // Cycle 107 (B105 step 3 part 3, rule L): a pd-mode queue line~ is Pd's block ramp on
                     // its seven cells (control::line_words).
+                    if let Some((_, r)) = h_qlr.get(k) {
+                        let y = emit_pd_line_run_sample(builder, f32t, r, "qpdln");
+                        cache.insert(node_key(*node), y);
+                        continue;
+                    }
                     if q.pd.is_some() {
                         let c: [PointerValue; 7] =
                             std::array::from_fn(|i| qwc(builder, q.base, *w + i, "qpdln.p"));
@@ -1262,6 +1343,11 @@ pub(super) fn emit_block_loop<'ctx>(
             }
             for (li, (node, [np, xp, mp, tp])) in cl.lines.iter().enumerate() {
                 // Cycle 107 (B105 step 3 part 3, rule L): a pd-mode line~ is Pd's block ramp.
+                if let Some(Some((_, r))) = h_klr.get(li) {
+                    let y = emit_pd_line_run_sample(builder, f32t, r, &format!("pdline{}", li));
+                    cache.insert(node_key(*node), y);
+                    continue;
+                }
                 if let Some([bi, f, rt]) = cl.line_pd.get(li) {
                     let y = emit_pd_line_sample(
                         builder,
@@ -2504,6 +2590,31 @@ pub(super) fn emit_block_loop<'ctx>(
                 tend,
                 &format!("tabw{}", i),
             );
+        }
+        builder.build_unconditional_branch(next).unwrap();
+        builder.position_at_end(cur);
+    }
+    // The block loop's run end of each pd-mode `line~` stepped in runs (`ln_run`): its tick end when the run ends a
+    // tick, and its cells take the run's last values.
+    let ln_ends: Vec<&LnRun<'ctx>> = h_qlr.iter().chain(h_klr.iter().flatten()).collect();
+    if let (false, Some(low), Some(jend)) = (ln_ends.is_empty(), blk_low, blk_jend) {
+        let bt = ctx.append_basic_block(func, "pdln.end");
+        let next = after;
+        after = bt;
+        let cur = builder.get_insert_block().expect("a block");
+        builder.position_at_end(bt);
+        let len = builder.build_int_sub(jend, i_hdr, "pdln.len").unwrap();
+        let pend = builder.build_int_add(low, len, "pdln.pend").unwrap();
+        let tend = builder
+            .build_int_compare(
+                IntPredicate::EQ,
+                pend,
+                i32t.const_int(PD_BLOCK, false),
+                "pdln.tend",
+            )
+            .unwrap();
+        for (k, (c, r)) in ln_ends.into_iter().enumerate() {
+            emit_pd_line_run_end(builder, f32t, i32t, tend, *c, r, &format!("pdln{}e", k));
         }
         builder.build_unconditional_branch(next).unwrap();
         builder.position_at_end(cur);
@@ -3958,3 +4069,6 @@ mod sctick_tests;
 
 #[cfg(test)]
 mod fullrun_tests;
+
+#[cfg(test)]
+mod linetick_tests;
