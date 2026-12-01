@@ -4250,3 +4250,6 @@ mod fullrun_tests;
 
 #[cfg(test)]
 mod linetick_tests;
+
+#[cfg(test)]
+mod send_index_tests;
