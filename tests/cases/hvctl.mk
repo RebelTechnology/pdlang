@@ -4,12 +4,15 @@
 # hvcc's tests/pd/speed patches test-00-fire, test-01-fire, test-03-fire and test-10..15-obj-* (verbatim), GOP and
 # `$N` abstractions, delay lines in signal sub-patches, and host events into the signal graph through the queue
 # (`tgl`, `phasor~`, `snapshot~`, `lop~` / `hip~` cutoffs, `osc~` phase, `vcf~` q, `s~` / `r~` and `line` into
-# `delread~` in sub-patches). The probes of the host-parameter interface itself are cases/hvparam.mk's; a probe here
-# that takes host events (its `.events` file) receives them through `@hv_param` / `@hv_event` receives, and a row of
-# such a patch also checks its descriptor (`param-info`). Every
+# `delread~` in sub-patches), host parameters with a declared range into `pipe` / `metro` / `delay` times, `sr~` and
+# `bang~`, symbol atoms, poly.pd's counting loops, hvcc's control `tabwrite` / `tabread` tables (also `$0` tables of
+# abstractions and tables across canvases) and hvcc's `poly` box. The probes of the host-parameter interface itself
+# are cases/hvparam.mk's; a probe here that takes host events (its `.events` file) receives them through
+# `@hv_param` / `@hv_event` receives, and a row of such a patch also checks its descriptor (`param-info`). Every
 # row's trace is line-exact and its audio exact, and each also runs on wasm32 and thumbv7em (the derived rows). The
-# speed patches render as long as hvcc's own speed runs did in the paramvec leg (their .frames markers: 312064 frames
-# for test-00 / test-01, 96000 for the others). Their `random` and `noise~` boxes take the seeds pdlang's hvcc mode
+# speed patches render as long as hvcc's own speed runs (their .frames markers: 312064 frames for test-00 /
+# test-01, 96000 for the others), and p77b, p78a, p78b and j78a as long as their event lists ran (57600, 62400,
+# 52800 and 62400 frames). The speed patches' `random` and `noise~` boxes take the seeds pdlang's hvcc mode
 # gives them without seed options, which oracle/hvcc_gen.py writes into hvcc's C (hvcc draws fresh ones per build).
 #
 # The probes: p63a-d, j54 and the corpus rows herr35_*, herr39_e03, herr40_e01, ctl41_e07 (the run-time queue into
@@ -22,9 +25,16 @@
 # series, `vd~` with an extra argument); p70a-f, j70a, j70b (`snapshot~` outlet order in nested sub-patches, `vcf~` q
 # from a `delay` / a loadbang message / a trigger, `phasor~` fed a signal frequency from the queue); p71f-h, j71c (`s~`
 # / `r~` read before and after the write in a signal sub-patch, two instances of one `$0` abstraction); p72a-c (`line`
-# into `delread~`, also in a sub-patch); p73e (a root-graph queue counter into an abstraction's `sig~`). Each had a
+# into `delread~`, also in a sub-patch); p73e (a root-graph queue counter into an abstraction's `sig~`); p76a-c,
+# j76b, p77a, p77b, p78a, p78b, j78a (a declared-range host parameter into a `pipe` delay or a `metro` period, a
+# restarted `delay`, a `timer`, bursts through `sel`, `spigot` and `mod`); psr_print, psr_msgs, psr_audio (`sr~`);
+# pbang_print, pbang_mix, pbang_audio (`bang~`); psa_load, psa_arith (symbol atoms); pc223a-d, pc223g, pc223h
+# (poly.pd's counting loop, at load and host-fed); hq229a-j (control `tabwrite` / `tabread` of one table: indices out
+# of range, fractions and negatives, a `set` of the writer's own table); hq230a-e, hq230g_a-f (`$0` tables of
+# abstraction instances, a table read or written from another canvas); ppoly270_* (`poly`). Each had a
 # hand-written trace over the blocks its event list processed (32 to 312064 frames, in host calls of 16 to 512), which
-# its golden's trace equals line for line over those frames but where its `random` draws depend on the seed (p63a); a
+# its golden's trace equals line for line over those frames but where its `random` draws depend on the seed (p63a)
+# or a `bang~` print is stamped with the start of each host call, 64 frames here (pbang_print, pbang_mix); a
 # host send inside a call at frame C with delay d is the `.events` line at the tick F before C with delay (C - F) / 48
 # + d ms, rounded up at four decimals (the same sample on both sides). The audio spot goldens those probes carried are
 # not carried: each golden's audio is hvcc's own render of the suite's input, which `exact` compares on every sample.

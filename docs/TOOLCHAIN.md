@@ -108,7 +108,8 @@ route** (`harness.render_n`, `emcc_oracle.render_n_emcc`, `harness.gen_info`: `c
 quick sweep of `full`, forms `sig`, the two parity legs) and the **control route**
 (`control_vectors.hvcc_ctl_ref`: `cyclone`, forms `ctl`). Step 2 (cycle 90) covers the **param
 route** (`param_vectors.hvcc_param_ref` for every probe / fail / audio / audiofail row, `hvcc_desc_ref` for the
-descriptor-only rows: `paramvec`, forms `par`, and the `--audio-probe` / `--audio-out-probe` rows of the midi leg),
+descriptor-only rows: `harness/param_vectors.py` runs, forms `par`, and the `--audio-probe` / `--audio-out-probe`
+rows of the midi leg),
 the **midi route** (`midi_vectors.hvcc_midi_ref`: forms `midi`) and the **FascinationMachine report**
 (`fm_report.hvcc_probe_ref` for hvcc's verdict + seeds, `hvcc_param_ref` for the parity row: `fm-gate`, `fm`).
 Not cached: the hvcc-only `ctlvec` tier, `control_model.py`, `delay_model.py`, `control_timed_model.py`, the
@@ -156,8 +157,8 @@ Not cached: the hvcc-only `ctlvec` tier, `control_model.py`, `delay_model.py`, `
   `<stem>.hvseed.txt` pin makes the draw a function of the key, so those rows ARE stored. The midi route and
   FascinationMachine have no pin: a patch with `random` / `noise~` is rebuilt every run. Measured: of the fm
   gate's five patches only FascinationMachine I is stored; II, III, IV and V bake a `cRandom_init` (8 bypass per
-  run), so the fm gate stays ~145 s on a warm run (its hvcc side is ~48 s of it, `fm-hvcc-time.txt`); paramvec
-  has 4 such rows.
+  run), so the fm gate stays ~145 s on a warm run (its hvcc side is ~48 s of it, `fm-hvcc-time.txt`). The
+  compliance suite's hvcc goldens (`tests/oracle/hvcc_gen.py`) do not use the store.
   **Never cached: a build index of 1 or more** (`inputs["build"] >= 1`, every route, every mode): a stored build
   is ONE sample; `render_n` build 1, 2, ... of a stability run are always fresh, never read, never written
   (`bypass`). This also makes `harness.py --n K` and `emcc_oracle.py --n K` safe without editing them: build 0

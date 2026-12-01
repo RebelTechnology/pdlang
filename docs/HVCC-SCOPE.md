@@ -142,14 +142,16 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
 3. **Control that reads a signal**: `env~` / `snapshot~` / `threshold~` / `sig2float~` where no route takes them, the
    general signal -> control edge. `samplerate~` is done: hvcc mode
    lowers it on the run-time queue from the verbatim libs/pd/samplerate~.pd (`[samplerate(` -> `system`, the run-time
-   `(float) sr`; `control/plan.rs` `hv_samplerate_entry`), traces equal to hvcc's on the host-parameter oracle
-   (`harness/testdata/srtilde-cycle219/` `psr_print`, `psr_msgs`) and `psr_audio` (into `sig~`) inf dB native and wasm.
+   `(float) sr`; `control/plan.rs` `hv_samplerate_entry`): the suite rows `hvctl-psr_print-hvcc`, `hvctl-psr_msgs-hvcc`
+   and `hvctl-psr_audio-hvcc` (into `sig~`; `tests/cases/hvctl.mk`), trace and audio exact vs hvcc's own C, native and
+   wasm32.
    `bang~` is done: hvcc mode lowers it on the run-time queue from the verbatim libs/pd/bang~.pd (`[loadbang]` and
    `[r __hv_bang~]` into its outlet; `control/plan.rs` `hv_bang_entry`), and the module posts hvcc's per-process()
    `__hv_bang~` bang after each call, stamped with that call's start, so it runs first in the next call
-   (`lower/build.rs` `wrap_ctx_process_hv_bang`, `lower/queue_init.rs` `emit_hv_bang_post`); traces equal to hvcc's on
-   the host-parameter oracle over calls of 48 to 144 samples (`harness/testdata/bang-cycle220/` `pbang_print`,
-   `pbang_mix`) and `pbang_audio` (a counter into `sig~`) inf dB native and wasm. A `bang~` beside a host parameter
+   (`lower/build.rs` `wrap_ctx_process_hv_bang`, `lower/queue_init.rs` `emit_hv_bang_post`): the suite rows
+   `hvctl-pbang_print-hvcc`, `hvctl-pbang_mix-hvcc` and `hvctl-pbang_audio-hvcc` (a counter into `sig~`), trace and
+   audio exact vs hvcc's own C in the suite's 64-frame calls, native and wasm32 (a `bang~` print is stamped with the
+   start of each host call, so its trace depends on the call size). A `bang~` beside a host parameter
    keeps the host-parameter refusal. The pd modes keep both classes refused.
 4. **Run-time messages into the signal graph**: `hilbert~` is done (cycle 222, w1-hilbert): hvcc mode drops a
    symbol-only message into a constant-argument `biquad~` inlet 0 (its `[msg clear]`), matching hvcc's libs/pd
@@ -163,10 +165,11 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    front end builds the box from hvcc's libs/pd/poly.pd, embedded verbatim (`crates/pdlang-front/src/hvcc_poly.pd`; a
    `poly.pd` found in the file's dir or on `-I` wins, as in hvcc), and the run-time queue lowers its body (a synchronous
    counting loop through a `spigot`, `$0-` voice tables written and read by control `tabwrite` / `tabread` across
-   canvases). test_poly is the suite row `ctlvec-test-poly-hvcc` (`tests/cases/ctlvec.mk`) and the 16 rows of `harness/testdata/poly-cycle270/` (voice allocation with
+   canvases). test_poly is the suite row `ctlvec-test-poly-hvcc` (`tests/cases/ctlvec.mk`) and the 16 rows
+   `hvctl-ppoly270_*-hvcc` of `tests/cases/hvctl.mk` (voice allocation with
    and without stealing, a repeated pitch, a note-off of a pitch not held, velocity 0, `stop`, `clear`, `poly 1 1`,
    `poly 64 1`, `poly` and `poly 3` with fewer arguments, two boxes, one inside an abstraction used twice, one fed from
-   host parameters and an event) are gated against hvcc's own traces in `paramvec`; the libpd and pdlang modes refuse
+   host parameters and an event) are exact vs hvcc's own C (trace and audio); the libpd and pdlang modes refuse
    the box as before. A host-fed `poly` whose patch also sends `clear` from a host event is refused by the run-time
    queue ("the run-time control queue's message chain is nested more than 256 boxes deep here: a synchronous message
    loop through `f` (node 7340037), entered 48 times, that the queue cannot bound (inside `tabwrite`, node 6291467)":
@@ -239,14 +242,15 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    exactly-unrollable recursion (the vanilla `until`) re-enters its exact header, which a re-entry no longer matches
    (`ActiveKey::widened_hdr`), so it keeps unrolling into its plain program byte-for-byte; only a loop formed through
    the widening retry pushes a `QStmt::Loop`. So the queue builds the loop for every `pc223a`-`i` probe (`dev
-   queue-diag`: `queue: OK`), and the `param_vectors` leg gates the five print trace rows `pc223a`-`d` (static) and
-   `pc223h` (host-fed, through the widened loop), each line-exact vs hvcc. `pc223i` (host-fed `sig~`) compiles but has
-   no print to trace. The load-fed `sig~` probes `pc223e`/`f`/`g` still do not compile: their signal path takes the
+   queue-diag`: `queue: OK`), and the suite rows `hvctl-pc223a_n0_print-hvcc` .. `hvctl-pc223d_twice_print-hvcc`
+   (static), `hvctl-pc223g_n8_both-hvcc` (a print and a `sig~`) and `hvctl-pc223h_host_print-hvcc` (host-fed, through
+   the widened loop; `tests/cases/hvctl.mk`) are exact vs hvcc's own C, trace and audio. `pc223i` (host-fed `sig~`)
+   compiles but has no print to trace. The load-fed `sig~` probes `pc223e`/`f` still do not compile: their signal path takes the
    static load-time schedule, which refuses the `spigot` ("value computation is not modelled"), though the queue
    builds the loop. Their future audio gating is B131's `.audio.txt` line.
    Shape B step B1 (control `tabwrite` / `tabread` over a plain-named table, hvcc mode) is done:
-   `harness/testdata/hvtabq-cycle229/` (10 probes, gated in `param_vectors` through `paramvec-rows.txt`, trace
-   line-exact vs hvcc native and emcc). The queue splices libs/pd/tabwrite.pd and tabread.pd for a control `tabwrite` /
+   the 10 suite rows `hvctl-hq229*-hvcc` (`tests/cases/hvctl.mk`, host-fed, trace, audio and descriptor exact vs
+   hvcc's own C, native and wasm32). The queue splices libs/pd/tabwrite.pd and tabread.pd for a control `tabwrite` /
    `tabread` of a table the top patch declares (`queue_tabwrite`, `queue_tabread`); the table of a written name lives
    in queue cells (`bq_hv_mtab_init`, the pd-mode `QSim::mtab` machinery, `QStmt::StoreAt` / `QE::CellAt`; no new
    variant) and the two primitives follow hvcc's C, read in hvcc's `HvControlTabwrite.c` / `HvControlTabread.c`:
@@ -265,8 +269,8 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    `r50_04`, `r50_09`). A signal reader (`tabread~` and kin) of a written table keeps its own refusal.
    Not probed: the index inlet's `hv_uint32_t` cast of a float of 2^32 or more (C undefined behaviour, as `r50_09`).
    Shape B step B2 (the `$0-` tables of an abstraction instance) is done: `harness/testdata/hvtabqabs-cycle230/`
-   (five lowered probes `hq230a`-`e`, gated through `paramvec-rows.txt`, line-exact vs hvcc native and emcc; one refused
-   probe `hq230f`). The loader resolves `table \$0-t \$1` of each abstraction instance to its own name (`$0` of the
+   (five lowered probes `hq230a`-`e`, the suite rows `hvctl-hq230a_write_read-hvcc` .. `hvctl-hq230e_two_instances-hvcc`
+   of `tests/cases/hvctl.mk`, exact vs hvcc's own C, native and wasm32; one refused probe `hq230f`). The loader resolves `table \$0-t \$1` of each abstraction instance to its own name (`$0` of the
    instance, from 1001) and the parser flattens the instance into its own canvas (node index / `SUB_BASE`), so the
    rule was one predicate: the `table` object, every `tabwrite` and every `tabread` of the name sit in one canvas
    (`bq_hv_mtab_init`; lifted by shape C below). Lowered: that shape in an abstraction instance or a plain sub-patch
@@ -300,7 +304,7 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    Shape C is done (the measure above is superseded; `docs/DESIGN-control-runtime.md` section 82): the canvas test
    in `bq_hv_mtab_init` was a safety predicate, not a need of the cells. hvcc takes a table as one public name whichever
    canvas holds the `table`, `tabwrite` and `tabread` boxes (hvcc native and emcc print the same trace on all five
-   shapes, `harness/testdata/hvtabqabs-cycle230/probes/hq230g_*`: a top table with its accesses in a `pd sub`; the
+   shapes, `harness/testdata/hvtabqabs-cycle230/probes/hq230g_*`, the suite rows `hvctl-hq230g_*-hvcc`: a top table with its accesses in a `pd sub`; the
    `$0-` table of an abstraction with its accesses in a `pd sub`; two sub-patches, one writing and one reading and
    writing; the top table written by an abstraction; the top table written at the top and read in a `pd sub`), and the
    loader has already resolved `$0` per abstraction instance, so the resolved name keys the cells. The rule now: the
@@ -309,11 +313,11 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    refusals and then the `spigot`'s `@hv __if` "too large" refusal (listed only after `--all` removed the twelve
    boxes); on the branch it lists none (`queue: OK`, 4892 flat statements, far below `MAX_QUEUE_STMTS`; also for
    `polyx 64 1`), and the spliced abstraction prints hvcc's trace on test-poly.pd line for line (`param_vectors`: pdlang
-   native and wasm vs hvcc native and emcc). The box itself followed once its own rows were gated against hvcc
+   native and wasm vs hvcc native and emcc; now the suite row `hvctl-ppoly270_testpoly_x-hvcc`). The box itself followed once its own rows were gated against hvcc
    (census 205 of 206).
    `symbolatom` is done (B78): in hvcc mode it is
    libs/pd/symbolatom.pd's `__var` started as hash(`symbolatom`), lowered toward print-only successors
-   (`harness/forms/symbolatom.md`, `harness/testdata/symbolatom-cycle221/`). `else/popmenu` is done
+   (`harness/forms/symbolatom.md`; the suite rows `hvctl-psa_load-hvcc` and `hvctl-psa_arith-hvcc`). `else/popmenu` is done
    (section 2).
 6. **Gate the census**: done in cycle 163 (D7 step 2): the `hvcc-scope` leg (`hvcc_scope_run` in `ci/run.sh`, from
    `35ea9b65:harness/evidence/hvscope-cycle162/hvscope-leg.patch`) is a leg of `full`, so a row that moves is seen; D7's
