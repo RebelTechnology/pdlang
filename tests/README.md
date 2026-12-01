@@ -95,14 +95,15 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   is compiled with `--host-receive-all`, so its plain receives take the events; a name the build does not expose (or
   no object of the patch binds, on Pd's side) fails the render with a message naming it. A list's receive may
   instead be an hvcc receiver hash, `0x` and up to eight hex digits (hvcc's hash of the name: `0x67e37ca3` is
-  `__hv_notein`, as hvcc's own `tests/src/test_midi.cpp` addresses the MIDI receivers): both hvcc's side and `host.c`
-  (with `pdlang_send_message(ctx, hash, ...)`, which takes floats only) send to that hash unchecked, and a send no
-  receiver takes is dropped, as hvcc drops it. A receive written `!<target>` marks an event the host expects
+  `__hv_notein`, as hvcc's own `tests/src/test_midi.cpp` addresses the MIDI receivers): hvcc's side sends to that
+  hash unchecked and drops a send no receiver takes; `host.c` sends with `pdlang_send` to the index of the input
+  entry whose descriptor hash it is, and skips an event whose hash no entry has (the patch binds no such receiver),
+  printing the count of skipped events to stderr. A receive written `!<target>` marks an event the host expects
   refused: `host.c` sends it with `pdlang_send` to `<target>`, `#<index>` (any integer index) or the index of the
   descriptor entry of that name whatever its type, and fails the render (exit 3) unless the answer is 0; both oracles
   send nothing for it, so the golden is the trace without it (`cases/hostabi.mk`'s `phab_range`, an index out of
   range, and `phab_outidx`, an output entry's index). An event's `+<delay ms>` is
-  the delay argument of `hv_sendMessageToReceiver` and `pdlang_send_message` (hvcc's side sends a delayed bang or
+  the delay argument of `hv_sendMessageToReceiver` and `pdlang_send` (hvcc's side sends a delayed bang or
   float as the one-element message `hv_sendBangToReceiver` / `hv_sendFloatToReceiver` builds): the message runs at
   the block's start plus that delay, truncated to a sample, a time inside a tick. Pd has neither (`libpd_render.c`
   fails on a hash or a delay), so only an hvcc-golden row's patch uses them (`cases/hvmidi.mk`, `cases/hvparam.mk`). The file is a prerequisite of the
@@ -116,8 +117,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `hv_sendBangToReceiver` / `hv_sendFloatToReceiver` and any other msg (or one with a delay) as an `HvMessage` whose
   element i is atom i, typed, with the event's delay. `host.c` sends a msg to a name with `pdlang_send` as its typed
   atoms (one of one bang as a bang, n = 0); the module takes floats and a bang only, so a symbol or a bang among
-  other atoms is refused and fails the render (exit 3). A msg to a hash goes through `pdlang_send_message`: one of
-  floats only or of one bang, any other failing the render before the first block with "needs host ABI 2" (exit 3).
+  other atoms is refused and fails the render (exit 3). A msg to a hash is sent the same way, to its entry's index.
   A name or hash is the receive as for a list. The rows that use symbols and selectors are `cases/hostabi.mk`'s,
   written but not enabled (each line behind `#off`) until the module takes them.
 - Host-sends marker: a patch whose host sends its checks judge (MIDI output objects, `noteout` ... `polytouchout`,
