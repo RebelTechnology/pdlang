@@ -31,7 +31,9 @@
 # pbang_print, pbang_mix, pbang_audio (`bang~`); psa_load, psa_arith (symbol atoms); pc223a-d, pc223g, pc223h
 # (poly.pd's counting loop, at load and host-fed); hq229a-j (control `tabwrite` / `tabread` of one table: indices out
 # of range, fractions and negatives, a `set` of the writer's own table); hq230a-e, hq230g_a-f (`$0` tables of
-# abstraction instances, a table read or written from another canvas); ppoly270_* (`poly`). Each had a
+# abstraction instances, a table read or written from another canvas); ppoly270_* (`poly`; the paramvec probe
+# ppoly270_testpoly_x, a verbatim copy of hvcc's tests/pd/control/test-poly.pd, is the row
+# `ctlvec-test-poly-hvcc`, whose golden is the same file). Each had a
 # hand-written trace over the blocks its event list processed (32 to 312064 frames, in host calls of 16 to 512), which
 # its golden's trace equals line for line over those frames but where its `random` draws depend on the seed (p63a)
 # or a `bang~` print is stamped with the start of each host call, 64 frames here (pbang_print, pbang_mix); a
@@ -655,8 +657,8 @@ hvctl-hq230g_f_two_instances_sub-hvcc: golden/hvcc/hvctl-hq230g_f_two_instances_
 	param-info $@ $^
 
 # hvcc's `poly` box: voice allocation with and without stealing, a repeated pitch, a note-off not held, velocity 0,
-# `stop` and `clear`, one and 64 voices, no and one argument, host-fed notes, hvcc's own test-poly patch, two boxes,
-# and an abstraction instanced twice: ppoly270_*.
+# `stop` and `clear`, one and 64 voices, no and one argument, host-fed notes, two boxes, and an abstraction instanced
+# twice: ppoly270_* (hvcc's own test-poly patch is cases/ctlvec.mk's `ctlvec-test-poly-hvcc`).
 hvctl-ppoly270_nosteal4_x-hvcc: golden/hvcc/hvctl-ppoly270_nosteal4_x.out
 	exact $@ $^
 	trace $@ $^
@@ -709,10 +711,6 @@ hvctl-ppoly270_hostfed_x-hvcc: golden/hvcc/hvctl-ppoly270_hostfed_x.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
-
-hvctl-ppoly270_testpoly_x-hvcc: golden/hvcc/hvctl-ppoly270_testpoly_x.out
-	exact $@ $^
-	trace $@ $^
 
 hvctl-ppoly270_two_x-hvcc: golden/hvcc/hvctl-ppoly270_two_x.out
 	exact $@ $^

@@ -165,7 +165,7 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    front end builds the box from hvcc's libs/pd/poly.pd, embedded verbatim (`crates/pdlang-front/src/hvcc_poly.pd`; a
    `poly.pd` found in the file's dir or on `-I` wins, as in hvcc), and the run-time queue lowers its body (a synchronous
    counting loop through a `spigot`, `$0-` voice tables written and read by control `tabwrite` / `tabread` across
-   canvases). test_poly is the suite row `ctlvec-test-poly-hvcc` (`tests/cases/ctlvec.mk`) and the 16 rows
+   canvases). test_poly is the suite row `ctlvec-test-poly-hvcc` (`tests/cases/ctlvec.mk`) and the 15 rows
    `hvctl-ppoly270_*-hvcc` of `tests/cases/hvctl.mk` (voice allocation with
    and without stealing, a repeated pitch, a note-off of a pitch not held, velocity 0, `stop`, `clear`, `poly 1 1`,
    `poly 64 1`, `poly` and `poly 3` with fewer arguments, two boxes, one inside an abstraction used twice, one fed from
@@ -313,7 +313,7 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    refusals and then the `spigot`'s `@hv __if` "too large" refusal (listed only after `--all` removed the twelve
    boxes); on the branch it lists none (`queue: OK`, 4892 flat statements, far below `MAX_QUEUE_STMTS`; also for
    `polyx 64 1`), and the spliced abstraction prints hvcc's trace on test-poly.pd line for line (`param_vectors`: pdlang
-   native and wasm vs hvcc native and emcc; now the suite row `hvctl-ppoly270_testpoly_x-hvcc`). The box itself followed once its own rows were gated against hvcc
+   native and wasm vs hvcc native and emcc; now the suite row `ctlvec-test-poly-hvcc`). The box itself followed once its own rows were gated against hvcc
    (census 205 of 206).
    `symbolatom` is done (B78): in hvcc mode it is
    libs/pd/symbolatom.pd's `__var` started as hash(`symbolatom`), lowered toward print-only successors
