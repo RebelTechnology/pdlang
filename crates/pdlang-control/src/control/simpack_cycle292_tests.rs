@@ -1,7 +1,8 @@
 //! The static loadbang schedule models `pack` and `unpack` with float slots whose output reaches a signal object, in
 //! every compat mode: `unpack`'s outlets right to left (Pd's `unpack_list`, hvcc's last `__slice` first), a list
 //! longer than the outlets truncated and a shorter one leaving the right outlets silent; `pack`'s right inlets storing
-//! without output, a bang sending the stored list and a list spread over the inlets. A symbol or pointer slot, the
+//! without output, a bang sending the stored list and a list spread over the inlets. A symbol or pointer slot (but
+//! an `unpack` symbol slot in the pd modes, `simsym_tests.rs`), the
 //! messages where Pd and hvcc differ, a list into a signal object that Pd spreads over its inlets (the pd modes) and a
 //! `del` dispatch stay refused, and the public build keeps the old text for each. The renders against libpd and
 //! hvcc: `tests/patches/vanobj/p314*` (rows of `tests/cases/vanobj.mk`; the hvcc rows of `harness/corpus.txt`).
@@ -401,6 +402,24 @@ fn a_symbol_or_pointer_slot_keeps_the_old_text() {
             ("unpack 0 p", "unpack"),
         ] {
             let p = pt(&chain(class, "1", 0), mode);
+            // The pd modes lift an `unpack` symbol slot (simsym_tests.rs): `1` leaves slot 0 of `unpack 0 s`, and
+            // into `unpack s 0`'s symbol slot it is Pd's type mismatch.
+            if mode != CompatMode::Hvcc && class == "unpack 0 s" {
+                assert_eq!(sig_values(&static_plan(&p)), [1.0], "{:?} {}", mode, class);
+                continue;
+            }
+            if mode != CompatMode::Hvcc && class == "unpack s 0" {
+                let e = lifted(&p).unwrap_err();
+                assert!(
+                    e.contains(super::PD_UNPACK_TYPE_REFUSAL),
+                    "{:?}: {}",
+                    mode,
+                    e
+                );
+                let e = ControlPlan::build(&p).unwrap_err();
+                assert!(e.contains(&old_text(name, 2)), "{:?}: {}", mode, e);
+                continue;
+            }
             assert_eq!(lifted(&p), base(&p), "{:?} {}", mode, class);
             let e = ControlPlan::build(&p).unwrap_err();
             assert!(

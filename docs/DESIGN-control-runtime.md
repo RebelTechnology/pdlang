@@ -412,7 +412,8 @@ refused; it is measured for twenty-one, which are lifted:
 - **Lifted: `f` / `float` / `i` / `int`, `sel` / `select` / `route` with float cases, `spigot`, `moses`, `clip`, `mtof`, `ftom`,
   `dbtopow`, `dbtorms`, `powtodb`, `rmstodb`, `change`, `swap`, `pack` / `unpack` with float slots, `list append` / `prepend` /
   `split` / `trim` / `length`** (the one constant `SIGNAL_LIFTED_VALUE_CLASSES`, `desugar.rs`; a `sel` / `select` / `route` with a
-  symbol case or, in hvcc mode, with no argument, a `pack` / `unpack` with a symbol or pointer slot, and a `list` with a symbol
+  symbol case or, in hvcc mode, with no argument, a `pack` / `unpack` with a symbol or pointer slot (in the pd modes an
+  `unpack` symbol slot is lifted: "Symbol atoms carried by the simulation" below), and a `list` with a symbol
   creation argument or, in hvcc mode, any creation argument, stay refused with their old text; in the pd modes a bare `sel` /
   `select` / `route` is `<class> 0` and a bare `unpack` is `unpack 0 0`, below). One of them whose output
   reaches a signal object (`sig~`, `osc~`, a `*~` / binop right inlet) is lowered on the static schedule in all
@@ -602,7 +603,8 @@ refused; it is measured for twenty-one, which are lifted:
   right inlet of `pack` (Pd's float inlet posts), and in the pd modes a list out of any lifted class into a signal object (Pd
   spreads it over the object's inlets: `220 0.25` into `osc~` sets its phase; a `sig~` is refused too, since the pd modes put a
   `sig~` of their own in front of a message-fed signal inlet). hvcc mode keeps hvcc's element-0 read of such a list (rows
-  p314s .. p314u, `hvprobes/`). A `pack` / `unpack` with an `s` / `symbol` / `p` slot stays refused with its old text; `[unpack]`
+  p314s .. p314u, `hvprobes/`). A `pack` with an `s` / `symbol` / `p` slot and an `unpack` with a `p` slot (with an `s` /
+  `symbol` slot too in hvcc mode) stay refused with their old text; `[unpack]`
   with no argument is Pd's `unpack 0 0` in the pd modes (`unpack_new`: two float outlets; the front end writes the arguments in,
   `PD_BARE_CONTROL`, probes p330) and keeps the expansion's refusal in hvcc mode (hvcc's "Unpack requires at least one
   argument."). Unit tests:
@@ -617,13 +619,29 @@ refused; it is measured for twenty-one, which are lifted:
   the atoms. Two things differ from hvcc and are Pd's in the pd modes for a lifted `list` (and one with creation arguments): a bang
   is Pd's empty list (`list length` gives 0, hvcc's `__list` 1; `list split` splits it, hvcc's passes it by outlet 2), and a
   negative split point is 0 (`list split -1` sends the whole list by outlet 1; hvcc's sends nothing). Refused with their own text
-  in the static build (the patch keeps its old text): a symbol, or a list holding one, into a `list` (Pd's `_anything` methods; a
-  `[list 4 5(` message box is refused before, by the schedule's message parse, its `list` selector being a symbol), a non-float
+  in the static build (the patch keeps its old text): a symbol, or a list holding one, into a `list` (Pd's `_anything` methods;
+  in the pd modes `split` / `length` take one, below; in hvcc mode a `[list 4 5(` message box is refused before, by the schedule's
+  message parse, its `list` selector being a symbol), a non-float
   into `split`'s right inlet (Pd's float inlet), in hvcc mode a bang into `split` / `length`, and in the pd modes a list or an
   empty list out of a lifted `list` into a signal object (Pd spreads the one over the object's inlets and has no bang method for
   the other). On a print-only path without creation arguments the pd modes keep hvcc's `__list` for a bang into `list length` /
   `list split`, which differs from Pd (`list length` prints 1 where Pd prints 0): that path is not this rule's. `list store`,
   `list fromsymbol` and `list tosymbol` stay refused with their old text. Unit tests: `simlist_cycle293_tests.rs`.
+- **Symbol atoms carried by the simulation, floats only into signals (the pd modes).** The static schedule's simulation
+  (`sim.rs`) carries a symbol atom through a list as Pd does, and only a float of it may reach a signal object. A message box
+  sends Pd's list: `list a b ...` with two or more atoms led by a float loses its `list` word (Pd's box sends the list of the
+  atoms after it, `messresponder_list`, src/g_text.c, the message a box `a b ...` sends); `list 4`, a list led by a symbol and
+  a bare `list` (Pd's empty list, which the list objects' `__list` counts and splits as Pd does) keep the word. `print` writes Pd's `print_list` spelling (`list 0 7` prints `0 7`,
+  `list foo` prints `symbol foo`, `list` prints `bang`; src/x_interface.c). `unpack` (each `__slice` carrying its slot's word,
+  `expand.rs`) takes any message, its atoms as Pd's list method sees them (an anything is its selector then its arguments), and
+  outlet `i` sends atom `i` by its slot's type, a symbol as `symbol s` (`unpack_list`, src/x_connective.c); an `unpack` with `s`
+  / `symbol` slots is lifted, so `[list foo 3( -> [unpack s 0]` puts `3` into a `sig~`. `list split` / `list length` take a
+  message holding a symbol (`[list foo 3( -> [list split 1]` sends the tail `3`). Refused with their own text: an atom of another
+  type than its `unpack` slot or a pointer slot (Pd posts "unpack: type mismatch"), and, as before, a symbol message into a box
+  that takes numbers (`/`, `f`, `sig~`: `pd_sym_sink_refusal`). Still refused with the old text: a `pack` symbol slot (the
+  run-time queue refuses its run-time symbol too) and a `sel` / `route` symbol case. hvcc mode is unchanged. The run-time
+  queue's same rules: `qsim.rs` (`tests/cases/listsel.mk`). Unit tests: `simsym_tests.rs`; rows: `tests/cases/simsym.mk`,
+  `listsel.mk`'s `plsel_d_static`.
 - **Still refused when they reach a signal object:** `list store` / `fromsymbol` / `tosymbol`, `value` / `v`, `until`, `line`,
   `random`, `makefilename` (unit tests
   `every_other_value_class_reaching_a_signal_object_keeps_its_text`, `the_classes_not_lifted_keep_their_text`; measured on the
