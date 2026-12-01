@@ -9,14 +9,17 @@ project master b63cd4d7 + this branch (no `src/` change), the image `pdlang-ci:c
 
 ## 1. Method
 
-**The class table** (`harness/hvcc-scope.tsv`, written by `harness/hvcc_scope.py --build`, re-measured by `--check`):
-one row per object or abstraction listed in supported.md's sections Message Objects, Signal Objects, Cyclone, Other
-externals and Supported Abstractions (214 rows). Each row gets one typical probe:
+**The class table** is the compliance suite's `hvscope` family (`tests/cases/hvscope.mk`, its probes
+`tests/patches/hvscope/phvs_*.pd`, written by `harness/hvcc_scope.py --write`; tests/README.md): one row per object or
+abstraction listed in supported.md's sections Message Objects, Signal Objects, Cyclone, Other externals and Supported
+Abstractions (214 rows), each mapped to its suite row by a `# supported.md <row>, <section>: <name>` line, and
+`make -C tests validate` fails when the mapped rows are not supported.md's (a new supported.md row fails the `tests`
+leg until the generator writes its probe). Each row gets one typical probe:
 
 | source of the box | rows | probe |
 |---|---|---|
 | vanilla Pd 0.56-5 creates it (`harness/forms/vanilla-0.56-5.tsv`) | 173 | `harness/forms/vanilla.py`'s args probe unchanged: its typical creation arguments and partners, a `[loadbang]` into a control box's left inlet, `[sig~ 1]` into every signal inlet, every outlet observed; ports as Pd reports them when it opens the box |
-| one of Pd's extra abstractions (hilbert~, complex-mod~, rev1~, rev2~, rev3~) | 5 | the same probe, the abstraction files (committed unchanged in `harness/testdata/hvscope-cycle162/pd-extra/` from the pinned Pd archive) next to it |
+| one of Pd's extra abstractions (hilbert~, complex-mod~, rev1~, rev2~, rev3~) | 5 | the same probe, the abstraction files (copied unchanged from the pinned Pd archive into `tests/patches/hvscope/`, `tests/PROVENANCE`) next to it; `hilbert~`'s row is `tests/cases/hvhilbert.mk`'s `philbert_abs-hvcc`, which loads it |
 | an hvcc library abstraction (pd2hv `libs/cyclone`, `libs/else`, `libs/heavy`) | 23 | the same probe shape, ports read from the abstraction's top-level inlets / outlets |
 | an hvcc built-in binop (cyclone's `equals~` ... `notequals~`, pd2hv `PdBinopObject`) | 6 | the same probe shape, two signal inlets, one signal outlet |
 | shipped by neither hvcc nor Pd (the ELSE library's `else/above` ...) | 7 | the bare box, unconnected |
@@ -27,13 +30,21 @@ Pd 0.56's saved `expr~ \$v1+1` (hvcc's expr~ parser rejects the escaped form: `a
 unconnected ("right inlet does not support signals"; with `[sig~ 1]` there hvcc still generates C and pdlang refuses
 it, B70); the atom boxes as `#X floatatom` / `#X symbolatom` records.
 
-Two verdicts on the same probe file: **hvcc** = `hvcc.compile_dataflow` in the image's hvcc venv (`generates C`, or
-its first error; Python's `random` pinned so the cRandom_init seeds are fixed) and **hvcc mode** = `pdlang
--fcompat=hvcc -c` (`lowered`, `refused: <first error line>`, `unknown` or `error`). A probe the static route refuses
-is compiled again with vanilla.py's idle `[r pin]` queue variant (`lowered: on the run-time queue route only`: `log`);
-hvcc mode seeds an unseeded `noise~` / `random` with its default now (docs/CLI.md `--noise-seed`), so no row needs a
-seed retry. A lowered row means pdlang compiles the probe, not that its output was compared (the suites
-below compare output).
+The generator takes two verdicts on each probe: **hvcc** = `hvcc.compile_dataflow` in the image's hvcc venv
+(`generates C`, or its first error) and **hvcc mode** = `pdlang -fcompat=hvcc --host-receive-all -c`, as the suite
+builds an hvcc row. A probe the static route refuses is written in vanilla.py's idle `[r pin]` queue shape instead
+when that builds (`log`). A probe hvcc compiles is a `-hvcc` row whose render is compared with hvcc's own C (the
+suite's hvcc golden, `exact` and the print trace line for line, natively and as the derived wasm32 render and
+thumbv7em link); a probe hvcc refuses is a `refused` row (pdlang's diagnostic) or a `warned` row (the bare
+`else/...` boxes, which pdlang drops with a dropped-unknown-class warning), each with its `tests/deviations.tsv` line.
+Measured on the rows today (`make -C tests check ROWS='phvs_*'`): 205 probes hvcc compiles, of which 201 render
+exactly as hvcc's C; `cosh~` is one binary32 ulp below hvcc's correctly rounded `coshf(1)` on every sample (an `snr`
+bar of 142.24 dB); and the `pd`, `inlet~` and `outlet~` probe (`sig~ 1` through `[pd: inlet~ -> *~ 1 -> outlet~]`)
+is heard in hvcc mode, as in Pd, while hvcc's C renders silence (its process function adds zero for the dropped
+chain; also with a bare `inlet~ -> outlet~` and an `osc~` source, not with `*~ 2` or an `adc~` source), so those
+three rows are judged against libpd's golden until hvcc mode settles that difference (an open backlog item). The
+control `expr` probe is `expr $f1+1`: for Pd's saved `expr \$f1+1` hvcc writes `return \((float)(args[0]))+1;`
+into its C, which gcc rejects.
 
 **The suites table** (`35ea9b65:harness/evidence/hvscope-cycle162/leg_counts.py`, from this cycle's leg logs in
 `35ea9b65:harness/evidence/hvscope-cycle162/logs/`): per `tests/*.py`, its test methods (`hvcc_scope.py --suites`), the ones
@@ -319,6 +330,6 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    libs/pd/symbolatom.pd's `__var` started as hash(`symbolatom`), lowered toward print-only successors
    (`harness/forms/symbolatom.md`; the suite rows `hvctl-psa_load-hvcc` and `hvctl-psa_arith-hvcc`). `else/popmenu` is done
    (section 2).
-6. **Gate the census**: done in cycle 163 (D7 step 2): the `hvcc-scope` leg (`hvcc_scope_run` in `ci/run.sh`, from
-   `35ea9b65:harness/evidence/hvscope-cycle162/hvscope-leg.patch`) is a leg of `full`, so a row that moves is seen; D7's
-   acceptance is this page with every refused row gone or listed.
+6. **Gate the census**: done. The census rows are the compliance suite's `hvscope` rows (`tests/cases/hvscope.mk`,
+   run by the `tests` leg of `full`), each compared with hvcc's own C, so a row that moves is seen; D7's acceptance
+   is this page with every refused row gone or listed.

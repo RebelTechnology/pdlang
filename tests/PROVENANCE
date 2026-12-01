@@ -5,6 +5,9 @@
 # its tests/pd/signal_expr/ ones), and the
 # ctlvec- patches' variable_args.pd and abs/ folder (hvcc's own layout), which keep theirs for the same reason. The four
 # ctlprobe- copies of hvcc patches are second copies of ctlvec- ones, rendered at other lengths (their .frames markers).
+# The hvscope- abstractions (complex-mod~, rev1~ with rev1-stage and rev1-final, rev2~, rev3~) are Pd's own extra/
+# abstractions, which keep their names because the probes load them by those names; Pd is
+# https://github.com/pure-data/pure-data at f009fd8d7b537e209e09898d487fdf1bf547da2b (0.56-5).
 # `make validate` checks each line's sha256. hvcc is https://github.com/Wasted-Audio/hvcc at 6fa166d06370833ccb97e851cf78d7d43532194a.
 tests/patches/ctlexpr/ctlexpr-test-abs.pd | tests/pd/control_expr/test-abs.pd | 6fa166d0 | 2e14f9257d213c03f4a9d362d4647966c83aaadd9c6e0ff0cfdf33aa40c0f5e7 | GPL-3.0 (hvcc LICENSE)
 tests/patches/ctlexpr/ctlexpr-test-add-sub.pd | tests/pd/control_expr/test-add-sub.pd | 6fa166d0 | 8e8a57ac53e8cdd09c983cabc7192b88a2a19cd671a4afcfd8d5a08a69ba6b2f | GPL-3.0 (hvcc LICENSE)
@@ -275,3 +278,9 @@ tests/patches/hvctl/hvctl-test-12-obj-mul.pd | tests/pd/speed/test-12-obj-mul.pd
 tests/patches/hvctl/hvctl-test-13-obj-noise.pd | tests/pd/speed/test-13-obj-noise.pd | 6fa166d0 | c3e618f2439f022e2466d325f9d6c45aad7d2a68734b4a5402e068ecbaeb274c | GPL-3.0 (hvcc LICENSE)
 tests/patches/hvctl/hvctl-test-14-obj-osc.pd | tests/pd/speed/test-14-obj-osc.pd | 6fa166d0 | 0904e58eb16d52928dcbfbac8e7ee4e8a3bc078a590119e4e95fdd06062806c8 | GPL-3.0 (hvcc LICENSE)
 tests/patches/hvctl/hvctl-test-15-obj-lop.pd | tests/pd/speed/test-15-obj-lop.pd | 6fa166d0 | 35c50145a2d72e3df79a25802a996dd7e513aec67cce8775dd9978a5073164f8 | GPL-3.0 (hvcc LICENSE)
+tests/patches/hvscope/complex-mod~.pd | extra/complex-mod~.pd (pure-data) | f009fd8d | be216537fcd2451df8708ab14503467fbd3be6032f79a821cfe5d2e251b5bff8 | BSD-3-Clause (Pd LICENSE.txt)
+tests/patches/hvscope/rev1~.pd | extra/rev1~.pd (pure-data) | f009fd8d | 48745790aa1039c72882799af4ba41d9e4f84f57fda23f93a54d62be07a4b253 | BSD-3-Clause (Pd LICENSE.txt)
+tests/patches/hvscope/rev1-stage.pd | extra/rev1-stage.pd (pure-data) | f009fd8d | 667aeb7ba04ac7496ab480db50f71f499348bca5a3bff05bfdcf5e6cea989101 | BSD-3-Clause (Pd LICENSE.txt)
+tests/patches/hvscope/rev1-final.pd | extra/rev1-final.pd (pure-data) | f009fd8d | 1312cf91a6bf4d95be381ced85373f7b72e4af03c020ce8daa7861fedaa896fc | BSD-3-Clause (Pd LICENSE.txt)
+tests/patches/hvscope/rev2~.pd | extra/rev2~.pd (pure-data) | f009fd8d | 47a382f18d93816ecc8e0d5d2b6a14aeb158b9f664674c87b67129b495b75304 | BSD-3-Clause (Pd LICENSE.txt)
+tests/patches/hvscope/rev3~.pd | extra/rev3~.pd (pure-data) | f009fd8d | 0a01f1a89694ae253609c2d5f4864c48d2d09ba501f0e7403b111af27948884e | BSD-3-Clause (Pd LICENSE.txt)

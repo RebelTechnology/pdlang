@@ -12,7 +12,7 @@
 # crates/pdlang-control/src/control/hpsig_cycle97_tests.rs), so philbert_floatmsg and philbert_listmsg have no hvcc
 # row. In the pd modes the symbol `clear` is refused with the same diagnostic, so philbert_clearfire has no pd-mode
 # row, while Pd's own float (the main signal inlet's scalar) and list (the five coefficients) into inlet 0 build.
-# The census row of `hilbert~` (harness/hvcc-scope.tsv, docs/HVCC-SCOPE.md) is measured by the `hvcc-scope` leg.
+# philbert_abs-hvcc is also the suite row of hvcc's supported.md row `hilbert~` (cases/hvscope.mk maps it here).
 
 # philbert_abs: `hilbert~` loaded (its internal `[msg clear]` into four `biquad~` never fires: nothing is wired to
 # the abstraction's control inlet); both outlets into dac~'s left inlet.
