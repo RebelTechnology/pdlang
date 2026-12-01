@@ -1,0 +1,253 @@
+# Host ABI 2: one atom call each way, addressed by descriptor index
+
+The design of `PDLANG_CTX_ABI 2`: one general host message call into the patch (`pdlang_send`) and one out of it
+(`pdlang_host_send`), both over `pdlang_atom`, with receivers and sends addressed by their index in
+`pdlang_param_info`'s table instead of by hvcc's name hash. It replaces today's float-only `pdlang_send_message`
+(docs/STATE-ABI.md "Host message input: `pdlang_send_message`") and the float-only, hash-addressed
+`pdlang_host_send` (STATE-ABI.md "Host output: the `pdlang_host_send` import"). Nothing here is built yet: section 9 is
+the build plan. The size and cost numbers are static (no hardware, D16) and come from docs/OWL-PROFILING.md section 26,
+which measured today's per-count dispatch against a prototype of the one-path dispatch on the 54 gated OWL library
+patches.
+
+## 1. What changes for a host
+
+```c
+#define PDLANG_CTX_ABI 2
+
+/* Host input: a message to the receiver at descriptor index `receiver` (an entry of type 0, 2 or 4), delivered
+ * `delay_ms` after the start of the next pdlang_process call's first sample, as today's pdlang_send_message.
+ * atoms[0] of type 2 (a symbol) is the message's selector; otherwise the message is a bang (n == 0), a float
+ * (n == 1) or a list (n >= 2). Returns 1 queued, 0 refused (section 5). */
+int32_t pdlang_send(void *ctx, int32_t receiver, double delay_ms, const pdlang_atom *atoms, int32_t n);
+
+/* Host output, defined by the host: a message leaving the send at descriptor index `send` (an entry of type 1, 3
+ * or 5), at the dispatch's timestamp, before the in-patch receivers of the same name. atoms[0] of type 2 is the
+ * selector, as above. The array is valid during the call only. */
+void pdlang_host_send(void *ctx, int32_t send, uint32_t ts_samples, const pdlang_atom *atoms, int32_t n);
+
+/* Source compatibility for a float-only host: no ABI symbol, a wrapper over pdlang_send. */
+static inline int32_t pdlang_send_message(void *ctx, int32_t receiver, double delay_ms,
+                                          const float *f, int32_t n) {
+  pdlang_atom a[PDLANG_SEND_MESSAGE_MAX];   /* 16 */
+  if (n < 0 || n > PDLANG_SEND_MESSAGE_MAX) return 0;
+  for (int32_t i = 0; i < n; i++) { a[i].type = 1; a[i].f = f[i]; a[i].s = 0; }
+  return pdlang_send(ctx, receiver, delay_ms, a, n);
+}
+```
+
+`pdlang_atom` is unchanged (`include/pdlang.h`: `{ uint32_t type; /* 0 bang, 1 float, 2 symbol */ float f; const char
+*s; }`), so `pdlang_host_print`'s atoms and these are one type. A bang atom inside a message is Pd's `A_NULL`-free
+encoding of nothing: it is accepted only as `n == 0` (a host that passes a type-0 atom at index `i` of a longer
+message gets 0). The wrapper keeps a float host compiling; it takes the INDEX, not the hash, so such a host changes the
+one line that computed a hash (`harness/pdlang_param_shim.c`, `PdlangPatch.cpp`, `tests/host.c` already look the name
+up in `pdlang_param_info`). `pdlang_send_message` and the old `pdlang_host_send` are removed from the ABI (a clean
+break, as `pdlang_process` was): an ABI-1 host fails at the link or at the `PDLANG_CTX_ABI` check, never at run time.
+
+## 2. What a receive gets: Pd's message kinds through one path per receiver
+
+**pd modes (libpd, pdlang).** `pdlang_send` is libpd's host input for the receiver's name: atoms[0] a symbol S is
+`libpd_message(name, S, n - 1, atoms + 1)`; otherwise n == 0 is `libpd_bang`, n == 1 `libpd_float`, n >= 2
+`libpd_list`. At the receive this is Pd's `receive_bang` / `receive_float` / `receive_symbol` / `receive_list` /
+`receive_anything` (`src/x_connective.c:318-347` at f009fd8d): the message leaves `[r NAME]`'s outlet as it came. A
+symbol message is the selector `symbol` with one symbol argument (`{ sym "symbol", sym "foo" }`); a lone selector
+symbol (`{ sym "set" }`) is the message `set` with no arguments. What each box below does with it is that class's own
+method, which the queue already models per class for the in-patch messages (`control/qsim.rs` `send_plain`; e.g.
+`obj_list`'s distribution, `src/m_obj.c:296`, for a binop, `pd_defaultlist`, `src/m_class.c:374`, for a box with no list
+method).
+
+**One dispatch path per receiver.** Today `bq_host_targets` (`control/build_queue.rs`) compiles one target per receiver
+and float count 1..4 (and a bang for an `@hv_event`), each with its whole body. ABI 2 compiles ONE target per receiver.
+Its body reads the message header from the node (below) and branches, at the first hop, to the methods the receiver's
+boxes have: bang, float, list (the class's list method with a run-time length: it reads atoms 1..n-1 into the box's
+own inlets only, then the float method), symbol, and each selector the patch knows that a first-hop class takes
+(`set`, `stop`, ...). Everything downstream of a first-hop method is the existing simulation; where two methods reach
+the same continuation the queue's shared-body pass already outlines it (`QMemo` procs called from two or more sites,
+`OUTLINE_MIN_STMTS`), so a float and a list into `[* 2]` share their continuation instead of being compiled twice.
+
+The prototype (OWL-PROFILING section 26, `hostabi-proto.patch`) built the bang and float half of this: one target per
+receiver whose float path is today's 1-float body and whose bang path is a bang into the receive. It also tried a
+naive list path (atoms 1..3 sent into inlets 1..3 of every first-hop box) and showed why the list method must be the
+class's: a box without those inlets takes the send as one of its own methods, and FlynnsFrontier's `.text` grew 3.1 KB.
+A first-hop box's cold inlet that is folded today (the right inlet of `[* 2]` with nothing connected to it) has no
+cell, so a guarded store into it compiles to nothing: in the pd modes Pd's `obj_list` keeps the list's second atom in
+that inlet for the next float, so such an inlet becomes a state cell as soon as a host list can reach it. (In the
+probe of section 26, hvcc mode's 2-float target multiplies the two floats and stores nothing; which of the two hvcc
+does is for the step that builds lists to check against hvcc.)
+
+**hvcc mode.** hvcc's host calls build an `HvMessage` of typed elements and queue it for the receiver's hash:
+`hv_sendSymbolToReceiver` is one `HV_MSG_SYMBOL` element (`HeavyContext.cpp:82-88`), `hv_sendMessageToReceiverV`
+takes a format string, `'b'` bang, `'f'` float, `'s'` symbol, `'h'` hash, one element each (`HvHeavy.cpp:184-208`), and
+`sendMessageToReceiver` stamps `blockStartTimestamp + max(0, delayMs) * sr / 1000` and returns false only when the
+input queue is full (`HeavyContext.cpp:114-137`; all in `hvcc/generators/ir2c/static/` of hvcc 6fa166d). hvcc has no
+selector: a message is its element list, and a box tests an element by type or compares a symbol by string or hash
+(`msg_compareSymbol`, `HvMessage.c:113-119`; the types `HvMessage.h:27-30`). So in hvcc mode `pdlang_send` maps atom
+`i` to element `i` (type 0 bang, 1 float, 2 symbol), atoms[0] included, and the receive passes the message on as hvcc's
+`cReceive` does; a bang element inside a longer message is hvcc's `'b'` and is accepted there (the pd modes' rule above
+is Pd's). The new call matches hvcc's API more closely than today's: hvcc's `hv_sendFloatToReceiver`,
+`hv_sendBangToReceiver`, `hv_sendSymbolToReceiver` and `hv_sendMessageToReceiverV` with a format of `b` / `f` / `s`
+letters are each one `pdlang_send` call. hvcc's `'h'` (a raw hash element) has no `pdlang_atom` type and stays
+unsupported.
+
+## 3. The message buffer: node layout, atom types, the caps
+
+A host message is a node of the run-time queue, as today (STATE-ABI.md "Host message input", "Layout"). Its payload
+words are:
+
+| word | contents |
+|---|---|
+| 0 | the header: `n` in bits 0-7; atom `i`'s kind in bits `8 + 2i`, `9 + 2i` (0 bang, 1 float, 2 symbol) |
+| 1 .. N | atom `i` in word `1 + i`: a float's bits, or a symbol's id as the f32 VALUE `k` (DESIGN-symbols.md section 1) |
+
+with `N` = `--max-host-atoms=N` (default 4, today's float count; 1..12, so the header's 24 kind bits hold every atom).
+The payload width of every node is the plan's widest target (`QueuePlan::max_pay`, `queue_init.rs` `QLayout::of`), so
+a host plan's nodes grow from `P >= 4` to `P >= 1 + N` words. Measured on the prototype (one count word, N = 4): the
+ctx grows by one word per node, a median 1048 B (hvcc mode) and 1040 B (pdlang mode) on the 54 patches, 5296 B on the
+plan with the most nodes (TralfamadorianDelay). The header replaces the prototype's float count word, so the default's
+cost is that measured word. A plan could instead keep host atoms in a separate buffer of `HOST_NODES x (1 + N)` words
+with the node holding its slot; that saves the extra word on the non-host nodes and costs a slot index per host node:
+not worth it at N = 4 (most nodes of these plans are host nodes), worth measuring if a host needs a large N.
+
+**The pending cap becomes a flag**, `--max-host-pending=K` (default 256, today's `HOST_NODES`). A pending host node
+costs `2 + P` words in hvcc mode and `3 + P` in the pd modes (`QLayout::of`: a u32 or f64 time, a target, the
+payload), so the default reserves 7 KB (hvcc) to 8 KB (pd modes) of ctx at P = 5, most of a small OWL patch's ctx
+(8.9 KB for 5_oscillator in hvcc mode in the prototype). OwlProgram's wrapper sends at most one message per parameter
+and button per block (PdlangPatch.cpp, `ab2fbcc2`), so `--max-host-pending=16` would cover it and save 240 nodes,
+6.7 KB (hvcc) to 7.7 KB (pd modes) of ctx per patch (from the layout formula; the build step measures it).
+
+## 4. Index addressing against `pdlang_param_info`
+
+- `receiver` is the index of an entry of type 0 (PARAMETER_IN), 2 (EVENT_IN) or 4 (RECEIVE_IN); `send` of type 1
+  (PARAMETER_OUT), 3 (EVENT_OUT) or a new **type 5 (SEND_OUT)**: a host output hvcc lists no parameter for. The entries
+  keep today's order (hvcc's in its key order, then pdlang's own by the name's bytes, STATE-ABI.md "Host
+  parameters"), and two lists join pdlang's own: the MIDI input names a patch receives on (`__hv_notein`, ...; today
+  host receivers with no entry) become type-4 entries, and the MIDI output sends (`__hv_noteout`, `__hv_midiout`, ...;
+  today hash-addressed with no entry) and the `--host-send` names (section 6) type-5 entries. hvcc's own entries keep
+  their indices, so `hv_getParameterInfo`'s comparison in `harness/param_vectors.py` is unchanged.
+- A host maps names to indices once after `pdlang_init` (OwlProgram's `PdlangPatch.cpp` `addParameters` already walks
+  the table by name and keeps a per-entry record; it stores the index where it stored the hash). The call is O(1):
+  a bounds check and one rodata table from entry index to the receiver's dispatch target (-1 for an output entry), so
+  the per-target compare-and-select chain of today's `pdlang_q_send` (`queue_init.rs` `build_queue_send`, measured at
+  about 37 instructions per receiver on the M4) is gone.
+- A `$0` name is one entry per instance: the compiler sees each abstraction instance's expanded name (`1002-x`,
+  `1003-x`), each its own receiver, so each is its own entry with its own index. A host finds an instance's entry by
+  its expanded name (the instance numbering is the compiler's, `1002` up in load order, as the `$0`-derived receive
+  names are today).
+- **The hash field stays, informational only.** No call takes it, and no collision can arise from it. It stays because
+  it costs 4 bytes of rodata per entry and nothing per message, it keeps the descriptor field-for-field equal to hvcc's
+  `HvParameterInfo` (the harness's descN / descW / descD comparison), and a host ported from hvcc's API can turn its
+  `HV_HASH_*` constants into indices with one pass over the table. Two exposed names with one hash are then harmless
+  (the table holds both).
+
+## 5. Results: what is refused with 0
+
+`pdlang_send` returns 1 when the message is queued, and 0 when:
+- `receiver` is out of range or names an output entry;
+- `n < 0`, `n > N` (`--max-host-atoms`), or a pd-mode message holds a bang atom with `n > 1` (section 1);
+- an atom of type 2 names a symbol the patch does not know (no entry in the plan's symbol table, `QueuePlan::syms`).
+  The lookup is a binary search over the table's strings sorted at compile time (rodata, only in a plan that has a
+  symbol table); the queue then holds the id. Until the run-time symbol pool lands (DESIGN-symbols.md section 5, step
+  **S6** "open symbols"; the loop's records call it S2) an unknown host symbol is refused; then it takes the pool's
+  rules (an overflow id, posted once: ESC14 Q2);
+- the receiver has no method for the message's kind: a per-receiver kind mask in rodata (bang / float / list / symbol /
+  each selector it takes), checked before the node is taken. Pd itself accepts such a message and its box posts "no
+  method for ..." at delivery; answering 0 at the call tells the host at once and costs no code in the body. A
+  deviation from libpd, recorded in docs/DESIGN-compat.md by the step that builds it;
+- `--max-host-pending` messages are pending (today's 257th send).
+
+A name the patch could not make a host receiver (STATE-ABI.md "Receives that HAVE an in-patch sender", case (b)) has
+no entry at all under index addressing, so the case "a known hash answered 0" disappears: the host does not find the
+name. The build warns as today.
+
+## 6. `--host-send=<name>,...`
+
+The mirror of `--host-receive`: each named plain `[s NAME]` / `[send NAME]` (and a `;` part whose target is `NAME`)
+calls `pdlang_host_send` with its type-5 index before the in-patch receivers of the name, with the message as it
+leaves the box, exactly as an extern send does today (STATE-ABI.md "Host output": before the receivers, from the
+dispatch, at its ts). Unchanged: an extern send (`@hv_param`, `@hv_event`, `@raw`, `@owl`) is a host output whatever
+the flags; the MIDI output objects' sends are host outputs as they are today. A name no send of the patch uses warns
+(`unused-host-send`, as `unused-host-receive`); an empty name is the same error as `--host-receive`'s. A send whose
+messages the queue cannot represent at the hook (a run-time-length list longer than N) is refused at compile time
+with the send's name. `pdlang_host_send` passes the same atoms `pdlang_host_print` does (a symbol's `s` points into
+the plan's table or the pool).
+
+## 7. `SENT_HOST_GLOBAL_MAX` / `SENT_HOST_LOCAL_MAX`, re-evaluated
+
+The caps (8 global, 2 `$0`-derived names that also have an in-patch sender, `control/host.rs`) bound the code a patch
+pays for receivers the host may never address, at five targets each. Measured on the 54 patches (OWL-PROFILING section
+26), the bodies of all of a patch's host receivers' per-count targets are a median 767 B (hvcc mode) and 1367 B
+(pdlang mode) of M4 `.text` (today's build against the prototype's build with those bodies emptied), 65.0 KB and
+92.8 KB summed, and one path per receiver (floats and a bang) saves 23.4 KB (hvcc) and 22.3 KB (pdlang) of that:
+about a third and a quarter, not the four fifths "one body instead of five" suggests, because today's per-count
+targets already share code (identical targets merge, outlined procedures are shared). So the caps' reason shrinks but
+does not go: **drop the per-name caps for names the user exposed by name** (an attribute or `--host-receive=NAME`: the
+user asked for them, and the queue's own bounds, `MAX_QUEUE_TARGETS` and `MAX_QUEUE_STMTS`, still refuse a plan that
+is too big, with their causes); **keep 8 / 2 for `--host-receive-all`**, where nobody chose the names. The step that
+builds it re-measures FascinationMachine V (STATE-ABI.md: 38096 -> 49136 B with its 18 buses admitted at today's
+cost).
+
+## 8. What `-fhost-gui` (478a4fad) reuses
+
+`-fhost-gui` exposes every GUI and message box by box index with `pdlang_gui_input(ctx, index, delay_ms, atoms, n)`,
+`pdlang_box_click(ctx, index, delay_ms)` and the `pdlang_host_gui(ctx, index, ts, atoms, n)` import. It reuses: the
+atom type and the call's argument order; the node header and payload layout of section 3 (a GUI input is a host node
+whose target is the box's "user action" body); index addressing with an O(1) rodata table and the out-of-range answer
+0; the kind mask (a box without IN answers 0); the symbol lookup and its S6 rule; the pending cap; `pdlang_send`'s
+timing (sample-accurate in pdlang mode). It adds its own table (`pdlang_box_info`, box ids, no hash) beside
+`pdlang_param_info` instead of new entry types in it, and its display output's coalescing (one call per box per
+`pdlang_process`) is the import's, not the queue's. The design here leaves room for it by keeping the dispatch target
+of a host node a plain target id (a GUI's input body is one more target kind) and the header's kind bits general.
+
+## 9. Build plan
+
+Each step is one Worker task of about 100-150 tool calls. The 108 tracked files that name `pdlang_send_message` or
+`pdlang_host_send` (main 19c04b2a, `git grep -l`) fall into the groups each step lists. The issue's DONE WHEN rows
+(tests/ host events, each against libpd in libpd and pdlang mode and hvcc's API in hvcc mode) are added where named.
+
+**H0 (can run beside the seam's codegen task; first).** Host events with atoms in the test suite and the harness:
+`tests/events.h` (a `send NAME` line takes `f <v>` / `s <sym>` / `b` atoms and an optional selector; today floats
+only), `tests/host.c` (looks the name up in `pdlang_param_info`, still calls `pdlang_send_message` for float events),
+`tests/oracle` (libpd's `libpd_message` / `libpd_list` / `libpd_symbol` for the new atoms), `tests/rules.mk`,
+`tests/README.md`; `harness/param_vectors.py` (hvcc's `hv_sendMessageToReceiverV` for an atom event). No compiler
+change; rows that need the new call are written as expected-refusal or not yet enabled. Gates: `tests`.
+
+**H1 (after the seam's queue codegen task: it owns the queue files).** One dispatch target per receiver, ABI 1
+unchanged: the header word and payload of section 3 with floats and bang only, the run-time branch, the class list
+methods with a run-time length (section 2), host-reachable cold inlets as cells. Files: `control/build_queue.rs`,
+`control/qsim.rs`, `control/host.rs`, `control/queue.rs`, `control/plan.rs`, `lower/queue_init.rs`,
+`lower/queue_gen.rs`, and the ~25 JIT unit tests in `crates/pdlang-codegen/src/lower/` that send host messages
+(`host_input_tests.rs`, `host_param_tests.rs`, `hvqueue_cycle121_tests.rs`, `pdqueue_cycle122_tests.rs`,
+`pdsample_cycle124_tests.rs`, ...), whose expectations must not move. Gates: `quick`, `full`'s plib / plibpd /
+fmpd / pdref legs unchanged; irdiff in every mode differs only in rows with host receivers (named); the M4 / M7
+`.text` table of OWL-PROFILING section 26 re-measured (the step's own AFTER numbers).
+
+**H2 (after H1).** The ABI 2 entry points: `pdlang_send` (index, atoms; floats and bang), `pdlang_host_send` with the
+index, `PDLANG_CTX_ABI 2`, the type-4 MIDI input and type-5 entries, the O(1) index table, the kind mask, the static
+inline wrapper. Files: `lower/abi.rs` (the entry point, section 5), `lower/build.rs`, `compile.rs`, `lower.rs`,
+`crates/pdlang-control/src/control/params.rs` / `libs.rs` / `desugar.rs`, `crates/pdlang-driver/src/driver/header.rs`
+(and `include/pdlang.h` regenerated), `opts.rs`, `driver/tests.rs`, `lib.rs`; the shims `harness/pdlang_param_shim.c`,
+`pdlang_midi_shim.c`, `pdlang_render_shim.c`, `harness/owl/pdlang_owl_shim.c`, `harness/bench_pd_driver.c`;
+`tests/host.c`; `examples/host-c/`. Rows: the existing host-event rows unchanged through the new call; new rows float,
+bang, index out of range (0), a `$0` receive in two instances. The historical `harness/testdata/*/corpus-errors.master*.txt`
+and the `harness/testdata/<topic>-cycleNN/` probes that only mention the old names in comments or quotes stay as they
+are (they record what was measured then). Probably two tasks: H2a the compiler and header, H2b the shims, examples and
+the harness's Python drivers (`harness/midi_vectors.py`, `bench_pd.py`, `test_plib.py`, `aeabi_census.py`,
+`harness/forms/*`).
+
+**H3 (after H2).** Symbols, selectors, lists: the symbol lookup in `pdlang_send`, the selector methods per first-hop
+class, lists up to N in the pd modes and hvcc mode. Rows (the rest of DONE WHEN): symbol, a list longer than 4 (with
+`--max-host-atoms=8`; the default answers 0, its own row), a selector message, an unknown symbol (0 until S6). Files:
+`control/qsim.rs`, `control/build_queue.rs`, `lower/queue_init.rs`, `tests/cases/*.mk`, `tests/patches/hostabi/`.
+
+**H4 (flags; the parsing part can run beside the seam).** `--host-send`, `--max-host-atoms`, `--max-host-pending`, the
+`SENT_HOST_*` change of section 7: `opts.rs`, `control/host.rs`, `control/build_queue.rs`, `docs/CLI.md`,
+`docs/DESIGN-compat.md`; rows for a `--host-send` output in each mode and a full pending cap.
+
+**H5 (last).** The documents: docs/STATE-ABI.md's two host sections rewritten for ABI 2 (another task's file this
+cycle), `docs/USER-GUIDE.md`, `docs/CLI.md`, `docs/DESIGN-control-runtime.md`'s host notes, `ci/README.md`; the
+OwlProgram wrapper's patch for the operator (D6: `PdlangPatch.cpp` stores the index, calls `pdlang_send`, matches
+`hostSend` on the index) in that step's evidence.
+
+Order: H0 -> H1 -> H2 -> H3 -> H4 -> H5; H0 and H4's flag parsing beside the seam. The operator decides before H1
+removes the per-count targets only if a device measurement contradicts section 26's static result (the general path
+costs fewer instructions per 1-float message and 2.6-4.8% less summed `.text` on the 54 patches, smaller on 48 to 54
+of them per mode and CPU; what it costs is about 1 KB of ctx).
