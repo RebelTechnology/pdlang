@@ -1,8 +1,12 @@
-# pdlang's hvcc-mode run-time control probes without a host parameter, and hvcc's own speed patches, in hvcc mode vs
+# pdlang's hvcc-mode run-time control probes, and hvcc's own speed patches, in hvcc mode vs
 # mainline hvcc's own C (the hvcc goldens, golden/hvcc/; tests/README.md): the run-time queue's timed objects into
 # prints and into the signal graph (`random`, `,` messages, `line~` ramps, `bp~`'s centre frequency, `env~`, `moses`),
 # hvcc's tests/pd/speed patches test-00-fire, test-01-fire, test-03-fire and test-10..15-obj-* (verbatim), GOP and
-# `$N` abstractions, and delay lines in signal sub-patches. The host-parameter probes are cases/hvparam.mk's. Every
+# `$N` abstractions, delay lines in signal sub-patches, and host events into the signal graph through the queue
+# (`tgl`, `phasor~`, `snapshot~`, `lop~` / `hip~` cutoffs, `osc~` phase, `vcf~` q, `s~` / `r~` and `line` into
+# `delread~` in sub-patches). The probes of the host-parameter interface itself are cases/hvparam.mk's; a probe here
+# that takes host events (its `.events` file) receives them through `@hv_param` / `@hv_event` receives, and a row of
+# such a patch also checks its descriptor (`param-info`). Every
 # row's trace is line-exact and its audio exact, and each also runs on wasm32 and thumbv7em (the derived rows). The
 # speed patches render as long as hvcc's own speed runs did in the paramvec leg (their .frames markers: 312064 frames
 # for test-00 / test-01, 96000 for the others). Their `random` and `noise~` boxes take the seeds pdlang's hvcc mode
@@ -12,10 +16,18 @@
 # prints, line~ and bp~); p64a-e, j56-j58 (env~ and moses on the queue); p65a-d, j59, j60, ctl42_e12 (GOP inlets and
 # outlets, `$N` float and symbol arguments, one sub-canvas instanced twice, a number box with an extra argument);
 # p66a-f, r62_04, j61-j63 (delwrite~ / delread~ / vd~ across signal sub-patches, two instances of one delay
-# abstraction, feedback across a sub-patch). Each had a hand-written trace over the blocks its event list processed
-# (64 to 312064 frames), which its golden's trace equals line for line over those frames but where its `random`
-# draws depend on the seed (p63a); the audio spot goldens those probes carried are not carried: each golden's audio is
-# hvcc's own render of the suite's input, which `exact` compares on every sample.
+# abstraction, feedback across a sub-patch); p67a-h, r59_02, r59_05, j67a, j67b (`tgl`, `phasor~`'s frequency and
+# `snapshot~` stamps and order on the queue); p68a-f, r60_01, j68a, j68b (`lop~` / `hip~` cutoffs mid-block and
+# clamped, `osc~` phase resets, an unfed `tgl`); p69a-d, j69a (`vcf~` with static, run-time and negative q, two in
+# series, `vd~` with an extra argument); p70a-f, j70a, j70b (`snapshot~` outlet order in nested sub-patches, `vcf~` q
+# from a `delay` / a loadbang message / a trigger, `phasor~` fed a signal frequency from the queue); p71f-h, j71c (`s~`
+# / `r~` read before and after the write in a signal sub-patch, two instances of one `$0` abstraction); p72a-c (`line`
+# into `delread~`, also in a sub-patch); p73e (a root-graph queue counter into an abstraction's `sig~`). Each had a
+# hand-written trace over the blocks its event list processed (32 to 312064 frames, in host calls of 16 to 512), which
+# its golden's trace equals line for line over those frames but where its `random` draws depend on the seed (p63a); a
+# host send inside a call at frame C with delay d is the `.events` line at the tick F before C with delay (C - F) / 48
+# + d ms, rounded up at four decimals (the same sample on both sides). The audio spot goldens those probes carried are
+# not carried: each golden's audio is hvcc's own render of the suite's input, which `exact` compares on every sample.
 
 # The run-time queue into prints, line~ and bp~: p63a-d, j54, the corpus rows; hvcc's test-01-fire and test-03-fire.
 hvctl-p63a_random_queue-hvcc: golden/hvcc/hvctl-p63a_random_queue.out
