@@ -1172,11 +1172,17 @@ pending cap). Results: `1` queued; `0` for an index out of range (negative inclu
 that is not a float (a symbol; a bang atom: a bang is `n == 0`, and Pd's messages hold no bang atom), a count the
 receiver does not take (1..=4 floats; `n == 0`, a bang, only for an `@hv_event` receiver, as `pdlang_send_message`),
 and 256 messages pending. An input entry whose name has no host target (case (b) of "Receives that HAVE an in-patch
-sender") answers 0, as its hash does. Symbols, selectors and longer lists are refused until the queue takes them (H3); the MIDI
-input names (`__hv_notein`, ...) have no entry yet, so a host reaches them by hash only (H2b gives them type-4
-entries). Unit tests: `crates/pdlang-codegen/src/lower/abi/send_index_tests.rs` (hvcc and pdlang mode); the suite's
-`tests/host.c` sends every event addressed by name through it, and `cases/hostabi.mk`'s `phab_range` /
-`phab_outidx` hold the refusals of an index out of range and of an output entry.
+sender") answers 0, as its hash does. Symbols, selectors and longer lists are refused until the queue takes them (H3). The MIDI
+input names (`__hv_notein`, ...) have type-4 entries like any other host receiver ("Host parameters"), so a MIDI message is
+sent to the index of its receiver's entry (`notein`: the floats note, velocity, 0-based channel to `__hv_notein`). Every
+host in the tree sends through `pdlang_send`: the suite's `tests/host.c` (an event by name to its entry's index, an
+event by hvcc hash to the index of the input entry with that hash, one whose hash no entry has skipped and counted on
+stderr, as hvcc drops it), `harness/pdlang_param_shim.c`, `harness/pdlang_midi_shim.c`, `harness/owl/pdlang_owl_shim.c`
+and `harness/bench_pd_driver.c` (each `send <hash>` line to the index of the input entry with that hash, looked up in the
+descriptor's hash field; the bench driver once after `pdlang_init`, outside its clock) and `examples/host-c/main.c`
+(by the index of its `Freq` entry). Unit tests: `crates/pdlang-codegen/src/lower/abi/send_index_tests.rs` and
+`midi_index_tests.rs` (hvcc and pdlang mode); `cases/hostabi.mk`'s `phab_range` / `phab_outidx` hold the refusals of an
+index out of range and of an output entry.
 
 **Layout (cell group 4r, additive).** In a queue patch with host targets the node count is `N = S + 1 + F +
 256` (S = the delay slots, 8 x D in hvcc mode), the payload width `P >= 5`, and ONE word follows the scratch word: `q_hcnt` (u32, pending host messages,
@@ -1401,12 +1407,17 @@ master's corpus-errors 1062 / 0, negative 336 / 0; `35ea9b65:harness/evidence/hv
   grouped, [V3]; the key is the name with a `_` before a leading digit, [V4]; params and events interleaved, as
   getParameterInfo lists them), then the out PARAMETERS, then the out EVENTS, each in key order ([C2] [G5]: hvcc lists sends
   only in its header enums). hvcc's getParameterInfo returns `k` (receivers only); `pdlang_param_info` returns ALL entries.
-  After all of those come the **type-4 "receive in" entries**: one per host receiver that is no extern and no MIDI input name
-  (the exposed plain receives of "Plain host receivers" and the ones with a sender admitted as host receivers; never a library
-  expansion's internal receive), in byte order of the name, with name = the name as written, hash = the one
-  `pdlang_send_message` dispatches on, min / max / def = 0, `raw` = `vtype` = "". hvcc's entries keep their indices. A
-  patch whose only host receivers are plain ones therefore exports `pdlang_param_info` (a device wrapper registers just the
-  receive names the patch uses); a module with no entry has no such symbol. Same rule in all three modes.
+  After all of those come the **type-4 "receive in" entries**: one per host receiver that is no extern (the exposed plain
+  receives of "Plain host receivers", the ones with a sender admitted as host receivers, and the MIDI input names a patch
+  listens on, `__hv_notein`, `__hv_ctlin`, ... of "Host message input"; never a library expansion's internal receive), in
+  byte order of the name (the MIDI names merged with the plain ones, not a group of their own), with name = the name as
+  written, hash = the one `pdlang_send_message` dispatches on, min / max / def = 0, `raw` = `vtype` = "". hvcc's entries
+  keep their indices. A patch whose only host receivers are plain or MIDI input ones therefore exports `pdlang_param_info` (a
+  device wrapper registers just the receive names the patch uses); a module with no entry has no such symbol. Same rule in
+  all three modes. The hash stays informational for `pdlang_send`, which a host calls with the entry's index; every host
+  in the tree finds that index once by name or by the hash it is given ("Host message input"). The harness's comparisons
+  with hvcc's `HvParameterInfo` drop the type-4 lines (`tests/checks/param-info`, `harness/param_vectors.py`
+  `hvcc_view_of_info`), so the new entries leave them unchanged.
 - **Values.** `min` / `max` / `def` = hvcc's `{{v.attributes.min}}f` (the Python float's repr read as a C float literal,
   `c_float_literal`); an event (in or out) carries 0 / 0 / 0 as getParameterInfo does. Measured equal to hvcc's metadata
   field by field (floats as IEEE-754 bits) on every cycle-58 probe and both OWL targets (`harness/param_vectors.py`
