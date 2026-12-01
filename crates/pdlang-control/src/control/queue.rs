@@ -506,6 +506,18 @@ impl QTarget {
             }
         }
     }
+
+    /// The statement lists a dispatch of this target runs at its top level: a host target's arms, one per count it
+    /// takes ([`Self::host_arm`], 1..=npay floats then the bang), any other target's body.
+    pub fn arms(&self) -> Vec<&[QStmt]> {
+        if self.host.is_none() {
+            return vec![&self.body];
+        }
+        (1..=self.npay)
+            .chain(std::iter::once(0))
+            .filter_map(|n| self.host_arm(n))
+            .collect()
+    }
 }
 
 /// Cycle 64 (B70): one `env~` (libs/pd/env~.pd = heavy `__env~f`, quotes fire2-cycle64 [E1]-[E7]) whose
