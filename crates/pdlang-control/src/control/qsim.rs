@@ -148,7 +148,9 @@ pub(super) fn pd_box_list(m: Vec<QAtom>) -> Vec<QAtom> {
 /// method the empty symbol; the static schedule's `pd_empty_symbol`, sim.rs). `None`: unchanged.
 pub(super) fn pd_empty_symbol_q(pd: bool, m: &[QAtom]) -> Option<Vec<QAtom>> {
     match m {
-        [QAtom::Sym(s)] if pd && s == "symbol" => Some(vec![m[0].clone(), QAtom::Sym(String::new())]),
+        [QAtom::Sym(s)] if pd && s == "symbol" => {
+            Some(vec![m[0].clone(), QAtom::Sym(String::new())])
+        }
         _ => None,
     }
 }

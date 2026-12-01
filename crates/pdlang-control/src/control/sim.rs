@@ -258,7 +258,9 @@ pub(super) fn pd_box_msg(m: Vec<MAtom>) -> Vec<MAtom> {
 /// mode, any other message).
 pub(super) fn pd_empty_symbol(pd: bool, m: &[MAtom]) -> Option<Vec<MAtom>> {
     match m {
-        [MAtom::Sym(s)] if pd && s == "symbol" => Some(vec![m[0].clone(), MAtom::Sym(String::new())]),
+        [MAtom::Sym(s)] if pd && s == "symbol" => {
+            Some(vec![m[0].clone(), MAtom::Sym(String::new())])
+        }
         _ => None,
     }
 }
@@ -2571,6 +2573,12 @@ mod simlist_cycle293_tests;
 #[cfg(test)]
 #[path = "simsym_tests.rs"]
 mod simsym_tests;
+
+/// Pd's empty symbol in the pd modes: a bare `symbol` reaches an inlet as `symbol ""` (`print`, `list trim`,
+/// `list length`, `route`) on the static schedule and the run-time queue; hvcc mode keeps the bare word.
+#[cfg(test)]
+#[path = "emptysym_tests.rs"]
+mod emptysym_tests;
 
 /// Pd's `route` with symbol arguments in the pd modes (by type and selector) on the static schedule and the
 /// run-time queue, against libpd's trace; hvcc mode keeps hvcc's `__switchcase`.
