@@ -1,0 +1,16 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 s~ zz;
+#X obj 150 20 r~ zz;
+#X obj 150 60 +~ 220;
+#X obj 150 100 osc~;
+#X obj 280 20 throw~ yy;
+#X obj 410 20 catch~ yy;
+#X obj 410 60 +~ 330;
+#X obj 410 100 osc~;
+#X obj 280 160 dac~;
+#X connect 1 0 2 0;
+#X connect 2 0 3 0;
+#X connect 3 0 8 0;
+#X connect 5 0 6 0;
+#X connect 6 0 7 0;
+#X connect 7 0 8 1;
