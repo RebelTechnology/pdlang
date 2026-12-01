@@ -190,3 +190,84 @@ p259o_host_float-libpd p259o_host_float-pdlang: golden/libpd/p259o_host_float.ou
 p259z_heap_cap-libpd p259z_heap_cap-pdlang: golden/libpd/p259z_heap_cap.out
 	exact $@ $^
 	trace-extra $@ $^ "^pdlang: choice heap full \(16412 bytes requested\), message dropped"
+
+# p249: lrshift~ on a phasor~ or osc~ source into both dac~ inlets (the source on the left, the unit on the right):
+# shifts 1, 16, 64, 100 (past a block), -5 and -64 and no argument, beside p251's; p249_zz_core_units chains
+# lrshift~ 3 into a bob~ set from a [loadbang] (cutoff 900, resonance 2), both built-in units in one patch.
+p249_b_shift1-libpd p249_b_shift1-pdlang: golden/libpd/p249_b_shift1.out
+	exact $@ $^
+	trace $@ $^
+
+p249_c_shift16-libpd p249_c_shift16-pdlang: golden/libpd/p249_c_shift16.out
+	exact $@ $^
+	trace $@ $^
+
+p249_e_shift64-libpd p249_e_shift64-pdlang: golden/libpd/p249_e_shift64.out
+	exact $@ $^
+	trace $@ $^
+
+p249_f_shift100-libpd p249_f_shift100-pdlang: golden/libpd/p249_f_shift100.out
+	exact $@ $^
+	trace $@ $^
+
+p249_g_shiftm5-libpd p249_g_shiftm5-pdlang: golden/libpd/p249_g_shiftm5.out
+	exact $@ $^
+	trace $@ $^
+
+p249_h_shiftm64-libpd p249_h_shiftm64-pdlang: golden/libpd/p249_h_shiftm64.out
+	exact $@ $^
+	trace $@ $^
+
+p249_i_noarg-libpd p249_i_noarg-pdlang: golden/libpd/p249_i_noarg.out
+	exact $@ $^
+	trace $@ $^
+
+p249_zz_core_units-libpd p249_zz_core_units-pdlang: golden/libpd/p249_zz_core_units.out
+	exact $@ $^
+	trace $@ $^
+
+# p250: bob~ on noise~ or phasor~ (the source on dac~'s left inlet, bob~'s output on the right) with its cutoff and
+# resonance set by [loadbang] messages, beside p252's: a constant pair (1000, 2), a phasor~-swept cutoff signal (200 to
+# 2200, resonance 1.5), a high resonance (3.9), two in series, lrshift~ 8 before it, a float into each of its three
+# inlets and no signal into the first (0.5 as its input, cutoff 700, resonance 0) and a negative resonance (-1);
+# p250_zzz_core_control sends `choice` an `add 1 0 0` and a `1 0 0` from a [loadbang] and prints its answer, an
+# osc~ 330 tone on dac~'s left inlet.
+p250_a_constpair-libpd p250_a_constpair-pdlang: golden/libpd/p250_a_constpair.out
+	exact $@ $^
+	trace $@ $^
+
+p250_b_sweep-libpd p250_b_sweep-pdlang: golden/libpd/p250_b_sweep.out
+	exact $@ $^
+	trace $@ $^
+
+p250_c_highres-libpd p250_c_highres-pdlang: golden/libpd/p250_c_highres.out
+	exact $@ $^
+	trace $@ $^
+
+p250_d_series-libpd p250_d_series-pdlang: golden/libpd/p250_d_series.out
+	exact $@ $^
+	trace $@ $^
+
+p250_e_lrshiftbob-libpd p250_e_lrshiftbob-pdlang: golden/libpd/p250_e_lrshiftbob.out
+	exact $@ $^
+	trace $@ $^
+
+p250_i_floatseach-libpd p250_i_floatseach-pdlang: golden/libpd/p250_i_floatseach.out
+	exact $@ $^
+	trace $@ $^
+
+p250_j_negres-libpd p250_j_negres-pdlang: golden/libpd/p250_j_negres.out
+	exact $@ $^
+	trace $@ $^
+
+p250_zzz_core_control-libpd p250_zzz_core_control-pdlang: golden/libpd/p250_zzz_core_control.out
+	exact $@ $^
+	trace $@ $^
+
+# A method call of a C external with signal outlets is refused: `saturation 3` into bob~, `clear` into lrshift~, each
+# from a [loadbang] message.
+p250_k_refused_symbol-libpd p250_k_refused_symbol-pdlang:
+	refused $@ $^ 'is a method call of the C external, and methods of C externals are not lowered yet'
+
+p250_l_refused_lrshift-libpd p250_l_refused_lrshift-pdlang:
+	refused $@ $^ 'is a method call of the C external, and methods of C externals are not lowered yet'
