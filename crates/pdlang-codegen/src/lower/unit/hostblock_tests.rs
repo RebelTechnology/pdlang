@@ -122,8 +122,18 @@ fn a_unit_patch_without_adc_renders_the_64_frame_host_at_any_call_length() {
     for (name, text) in [("fft", FFT), ("region", REGION), ("long", LONG)] {
         for mode in MODES {
             let (l64, r64) = render(text, mode, &calls(&[64]));
-            assert!(l64.iter().chain(&r64).all(|x| !x.is_nan()), "{} {:?}", name, mode);
-            assert!(l64.iter().any(|x| *x != 0.0), "{} {:?}: audible", name, mode);
+            assert!(
+                l64.iter().chain(&r64).all(|x| !x.is_nan()),
+                "{} {:?}",
+                name,
+                mode
+            );
+            assert!(
+                l64.iter().any(|x| *x != 0.0),
+                "{} {:?}: audible",
+                name,
+                mode
+            );
             for pat in PATTERNS {
                 let (l, r) = render(text, mode, &calls(pat));
                 assert_eq!(bits(&l), bits(&l64), "{} {:?} {:?} left", name, mode, pat);
@@ -168,7 +178,12 @@ fn a_unit_patch_with_adc_is_64_frames_late_from_its_first_odd_call() {
         }));
         let total: usize = seq.iter().sum();
         let (l, _) = render(ADC, mode, &seq);
-        assert_eq!(bits(&l[..192]), bits(&l64[..192]), "{:?} before the turn", mode);
+        assert_eq!(
+            bits(&l[..192]),
+            bits(&l64[..192]),
+            "{:?} before the turn",
+            mode
+        );
         assert!(l[192..256].iter().all(|x| *x == 0.0), "{:?} the turn", mode);
         assert_eq!(
             bits(&l[256..total]),

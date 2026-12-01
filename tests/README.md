@@ -81,7 +81,8 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   <receive> <value>`, `<frame>[+<delay ms>] bang <receive>` or `<frame>[+<delay ms>] list <receive> <value> [<value>
   ...]` (1 to 16 values),
   the frame a multiple of 64, the lines in order of frame (`events.h`; `make validate` checks the form). Every
-  renderer sends each event before the 64-frame block (Pd's tick) that starts at its frame, events of one frame in
+  renderer sends each event before the 64-frame block (Pd's tick) that starts at its frame (a host-block row's, below:
+  before the first host block that starts at or after it), events of one frame in
   file order: the libpd oracle with `libpd_float` / `libpd_bang` / `libpd_finish_list`, the hvcc oracle with
   `hv_sendFloatToReceiver` / `hv_sendBangToReceiver` / `hv_sendMessageToReceiver`, `host.c` with
   `pdlang_send_message(ctx, hash, delay, ...)`, the hash found by the name through `pdlang_param_info`. Such a patch
@@ -222,6 +223,21 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   render equals hvcc's emcc render byte for byte, as its native render equals the native golden. `make validate`
   fails on a marker with no patch beside it, one that is not empty, or one whose patch has no `-hvcc` row against its
   hvcc golden.
+- Host blocks (`cases/hostblock.mk`, which writes no row): a unit patch's `pdlang_process` takes any `n`
+  (`docs/STATE-ABI.md` "Calls of any length"), and rows no row file writes render it with the host calling in blocks of
+  `N` frames, `<row>-hb<N>` (`tools/cases.py` `host_block_rows`, their rules in `$BUILD/derived.mk` as above; the
+  render `tests/host.c --block N`, from `tools/render.sh`'s `HOST_BLOCK`). They come from the markers
+  `patches/hostblock/<name>.host-blocks`, each one line of host blocks (`37 32 480`): a family's marker
+  (`blockunit.host-blocks`) derives them from every libpd / pdlang row of `cases/<family>.mk` whose patch has no
+  `.events` file, a patch's marker from every libpd / pdlang row of that patch. A derived row keeps its row's checks
+  (and its `deviations.tsv` line) and its golden, as Pd's samples do not depend on the host block without input or
+  events; a patch with host events or an `adc~` box is judged against Pd's buffered render at that host block,
+  `golden/libpd-hb<N>/<patch>.out` (computed ahead: `oracle/libpd_render.c --host-block N`, each event before the first
+  host block that starts at or after its frame, as `host.c --block N` sends it) or, for an `adc~`,
+  `golden/libpd-hb<N>-in/<patch>.out` (`--host-block N --in`: each tick in the host block that holds its last input
+  frame, the output 64 frames late, pdlang's rule). `make validate` fails on a marker that is not one line of distinct
+  positive integers or names neither a family nor a patch with a pd-mode row, and on any other file in
+  `patches/hostblock/`; its summary counts the host-block rows. `make check ROWS='*-hb37'` runs one host block.
 
 `ci/run.sh tests` (`bash ci/gate.sh tests`), a leg of the full gate, runs `validate check` with the gate's pdlang,
 building in `$SCRATCH_DIR`.

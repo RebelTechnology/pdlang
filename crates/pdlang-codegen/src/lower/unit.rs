@@ -1045,11 +1045,7 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
     let i32t = ctx.i32_type();
     let i64t = ctx.i64_type();
     let boolt = ctx.bool_type();
-    let stage = env
-        .dl
-        .stage
-        .as_ref()
-        .expect("a unit patch has its staging");
+    let stage = env.dl.stage.as_ref().expect("a unit patch has its staging");
     let (out_l, out_r) = match out {
         OutBufs::Split(l, r) => (l, r),
         OutBufs::Planar(_) => unreachable!("a unit patch has the ctx ABI"),
@@ -1060,10 +1056,7 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
     let pos_slot = entry_alloca(builder, i32t, "unit.pos");
     let direct_slot = entry_alloca(builder, boolt, "unit.direct");
     let ld = |p: PointerValue<'ctx>, name: &str| {
-        builder
-            .build_load(i32t, p, name)
-            .unwrap()
-            .into_int_value()
+        builder.build_load(i32t, p, name).unwrap().into_int_value()
     };
     let umin = |a: IntValue<'ctx>, b: IntValue<'ctx>, name: &str| {
         let lt = builder
@@ -1101,12 +1094,36 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
         let pos_n = builder
             .build_int_compare(IntPredicate::SGT, n, zero, "unit.npos")
             .unwrap();
-        builder.build_conditional_branch(pos_n, drain, pos0).unwrap();
+        builder
+            .build_conditional_branch(pos_n, drain, pos0)
+            .unwrap();
         builder.position_at_end(drain);
         let k = umin(have, n, "unit.drain.k");
-        let from = builder.build_int_sub(tick, have, "unit.drain.from").unwrap();
-        emit_copy(ctx, builder, func, out_l, zero, stage.out[0], from, k, "unit.drain.l");
-        emit_copy(ctx, builder, func, out_r, zero, stage.out[1], from, k, "unit.drain.r");
+        let from = builder
+            .build_int_sub(tick, have, "unit.drain.from")
+            .unwrap();
+        emit_copy(
+            ctx,
+            builder,
+            func,
+            out_l,
+            zero,
+            stage.out[0],
+            from,
+            k,
+            "unit.drain.l",
+        );
+        emit_copy(
+            ctx,
+            builder,
+            func,
+            out_r,
+            zero,
+            stage.out[1],
+            from,
+            k,
+            "unit.drain.r",
+        );
         let left = builder.build_int_sub(have, k, "unit.have.left").unwrap();
         builder.build_store(stage.n, left).unwrap();
         builder.build_store(pos_slot, k).unwrap();
@@ -1138,7 +1155,9 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
         Some(staged) => {
             let chunk = ctx.append_basic_block(func, "unit.chunk");
             let straight = ctx.append_basic_block(func, "unit.straight");
-            builder.build_conditional_branch(staged, chunk, straight).unwrap();
+            builder
+                .build_conditional_branch(staged, chunk, straight)
+                .unwrap();
             builder.position_at_end(straight);
             builder
                 .build_store(direct_slot, boolt.const_int(1, false))
@@ -1151,19 +1170,53 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
             let room = builder.build_int_sub(tick, fill, "unit.room").unwrap();
             let m = umin(room, rem, "unit.chunk.m");
             for (c, (&dst, &src)) in stage.ins.iter().zip(env.inp).enumerate() {
-                emit_copy(ctx, builder, func, dst, fill, src, pos, m, &format!("unit.in{}", c));
+                emit_copy(
+                    ctx,
+                    builder,
+                    func,
+                    dst,
+                    fill,
+                    src,
+                    pos,
+                    m,
+                    &format!("unit.in{}", c),
+                );
             }
-            emit_copy(ctx, builder, func, out_l, pos, stage.out[0], fill, m, "unit.out.l");
-            emit_copy(ctx, builder, func, out_r, pos, stage.out[1], fill, m, "unit.out.r");
+            emit_copy(
+                ctx,
+                builder,
+                func,
+                out_l,
+                pos,
+                stage.out[0],
+                fill,
+                m,
+                "unit.out.l",
+            );
+            emit_copy(
+                ctx,
+                builder,
+                func,
+                out_r,
+                pos,
+                stage.out[1],
+                fill,
+                m,
+                "unit.out.r",
+            );
             let fill2 = builder.build_int_add(fill, m, "unit.fill.next").unwrap();
             builder.build_store(stage.n, fill2).unwrap();
             let pos2 = builder.build_int_add(pos, m, "unit.pos.next").unwrap();
             builder.build_store(pos_slot, pos2).unwrap();
-            builder.build_store(direct_slot, boolt.const_zero()).unwrap();
+            builder
+                .build_store(direct_slot, boolt.const_zero())
+                .unwrap();
             let full = builder
                 .build_int_compare(IntPredicate::EQ, fill2, tick, "unit.full")
                 .unwrap();
-            builder.build_conditional_branch(full, tbody, tcheck).unwrap();
+            builder
+                .build_conditional_branch(full, tbody, tcheck)
+                .unwrap();
         }
     }
     builder.position_at_end(tbody);
@@ -1298,7 +1351,9 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
     // the call's last `r` frames over and keeps the other `64 - r` (no `adc~`), or empties the input staging (`adc~`).
     let advance = ctx.append_basic_block(func, "unit.advance");
     let kept = ctx.append_basic_block(func, "unit.kept");
-    builder.build_conditional_branch(direct, advance, kept).unwrap();
+    builder
+        .build_conditional_branch(direct, advance, kept)
+        .unwrap();
     builder.position_at_end(advance);
     let pos_a = builder.build_int_add(pos, tick, "unit.pos.tick").unwrap();
     builder.build_store(pos_slot, pos_a).unwrap();
@@ -1308,8 +1363,28 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
         builder.build_store(stage.n, zero).unwrap();
     } else {
         let r = builder.build_int_sub(n, pos, "unit.rest").unwrap();
-        emit_copy(ctx, builder, func, out_l, pos, stage.out[0], zero, r, "unit.rest.l");
-        emit_copy(ctx, builder, func, out_r, pos, stage.out[1], zero, r, "unit.rest.r");
+        emit_copy(
+            ctx,
+            builder,
+            func,
+            out_l,
+            pos,
+            stage.out[0],
+            zero,
+            r,
+            "unit.rest.l",
+        );
+        emit_copy(
+            ctx,
+            builder,
+            func,
+            out_r,
+            pos,
+            stage.out[1],
+            zero,
+            r,
+            "unit.rest.r",
+        );
         let left = builder.build_int_sub(tick, r, "unit.rest.left").unwrap();
         builder.build_store(stage.n, left).unwrap();
         builder.build_store(pos_slot, n).unwrap();
