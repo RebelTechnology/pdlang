@@ -872,8 +872,12 @@ impl<'a> Sim<'a> {
         // In the pd modes, a lifted `list` (or one with creation arguments, which hvcc's template drops) takes Pd's
         // `list split` / `list length` methods on a message of floats, where hvcc's differ: a bang is Pd's empty
         // list, and a negative split point is Pd's 0 (on a message holding a symbol too, which hvcc's split takes as
-        // Pd's does at a point of at least 0).
-        let pd_list = self.patch.compat.follows_pd() && (self.in_lifted(node) || n.args.len() > 1);
+        // Pd's does at a point of at least 0). Every `list length` and `list split` takes Pd's methods there, with
+        // no creation argument too: hvcc's length counts a bang as one atom where Pd's `list_length_list` counts
+        // none, and hvcc's split passes a bang to outlet 2 where Pd's splits the empty list at its point 0 (outlet 1,
+        // then outlet 0). On a message holding a symbol hvcc's length and split agree with Pd's.
+        let pd_list = self.patch.compat.follows_pd()
+            && (self.in_lifted(node) || n.args.len() > 1 || ty == "length" || ty == "split");
         let pd_atoms = if pd_list { pd_list_floats(msg) } else { None };
         match inlet {
             // x_list.c `list_split_list`: `n = (int) x_f`, at least 0; a list of at least `n` atoms leaves its tail

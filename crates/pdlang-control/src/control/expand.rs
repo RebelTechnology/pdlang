@@ -957,13 +957,14 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
     }
     // `list prepend <atoms>` in the pd modes: Pd's `list_prepend_new` (x_list.c) stores the creation atoms as the
     // initial list, so they ride on the `__list` node after its type (hvcc's template would drop them). So do the
-    // atoms (floats and symbols) of `list append <atoms>` (`list_append_new`) and of `[list <float> <atoms>...]`
+    // atoms (floats and symbols) of `list append <atoms>` (`list_append_new`), of `list store <atoms>`
+    // (`list_store_new`: the stored list a bang outputs and a list is prepended to), and of `[list <float> <atoms>...]`
     // (`list_new`: `list append` with every atom when the first is not a symbol), and `list split`'s split point
     // (`list_new`: `atom_getfloatarg(1, ...)`, 0 for a symbol, the further atoms ignored; `list_split_new`'s `x_f`,
     // element 0 of the node's stored list).
     if pd && n.kind == NodeKind::Object && n.name == "list" {
         match n.args.as_slice() {
-            [Arg::Sym(s), _, ..] if s == "prepend" || s == "append" => {
+            [Arg::Sym(s), _, ..] if s == "prepend" || s == "append" || s == "store" => {
                 return Ok(Some(list_tmpl(n.args.clone())))
             }
             [Arg::Sym(s), a, ..] if s == "split" => {
