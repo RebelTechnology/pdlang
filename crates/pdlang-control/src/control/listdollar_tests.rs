@@ -74,7 +74,8 @@ fn dollar_k_of_a_list_led_message_names_the_atoms_after_the_list_word() {
 #[test]
 fn dollar_k_of_a_list_led_message_in_a_semicolon_part() {
     for mode in PD_MODES {
-        let body = "#X obj 10 10 r go;\n#X msg 10 40 list foo \\$1;\n#X msg 10 70 \\; dst \\$2 \\$1;\n\
+        let body =
+            "#X obj 10 10 r go;\n#X msg 10 40 list foo \\$1;\n#X msg 10 70 \\; dst \\$2 \\$1;\n\
                     #X obj 200 10 r dst;\n#X obj 200 40 print d;\n\
                     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n";
         // the front end's `;` lowering (`[$2 $1( -> [s dst]`) runs before the queue is built
@@ -110,7 +111,8 @@ fn a_bare_list_box_is_a_bang_to_print_and_to_a_value_object() {
 #[test]
 fn a_bare_list_into_a_value_objects_right_inlet_stays_refused() {
     // Pd's float inlet takes no empty list ("inlet: expected 'float' but got 'bang'"): not lowered.
-    let body = "#X obj 10 10 r go;\n#X msg 10 40 list;\n#X obj 10 80 f 5;\n#X obj 10 120 print f5;\n\
+    let body =
+        "#X obj 10 10 r go;\n#X msg 10 40 list;\n#X obj 10 80 f 5;\n#X obj 10 120 print f5;\n\
                 #X connect 0 0 1 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n";
     for mode in PD_MODES {
         assert!(build_queue(&pt(body, mode)).is_err(), "{:?}", mode);
