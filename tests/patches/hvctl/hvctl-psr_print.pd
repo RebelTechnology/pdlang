@@ -1,0 +1,14 @@
+#N canvas 0 0 400 300 10;
+#X obj 10 10 loadbang;
+#X obj 10 40 del 3;
+#X obj 10 70 samplerate~;
+#X obj 10 100 print SR;
+#X obj 120 40 samplerate~;
+#X obj 120 70 / 1000;
+#X obj 120 100 print KHZ;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 2 0 3 0;
+#X connect 0 0 4 0;
+#X connect 4 0 5 0;
+#X connect 5 0 6 0;

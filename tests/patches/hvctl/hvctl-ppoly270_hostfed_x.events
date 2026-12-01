@@ -1,0 +1,14 @@
+0 float vel 100
+0 float note 60
+64+0.6667 float note 62
+192 float note 64
+256+0.6667 float note 65
+384 float vel 0
+384 float note 60
+448+0.6667 float note 62
+576 bang stp
+640+0.6667 float vel 90
+640+0.6667 float note 67
+768 float note 69
+832+0.6667 float vel 0
+832+0.6667 float note 67

@@ -1,0 +1,10 @@
+#N canvas 0 0 400 300 10;
+#X obj 20 20 inlet;
+#X obj 20 80 poly \$1 \$2;
+#X obj 20 140 pack 0 0 0;
+#X obj 20 200 outlet;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 1 1 2 1;
+#X connect 1 2 2 2;
+#X connect 2 0 3 0;
