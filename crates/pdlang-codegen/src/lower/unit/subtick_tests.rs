@@ -459,3 +459,106 @@ fn a_root_canvas_block_below_one_tick_is_refused() {
         );
     }
 }
+
+/// Pd's `osc~ f` (`src/d_osc.h` OSCPERF, `src/d_osc.c` 182-193 for the table) over `total` samples performed in
+/// blocks of `block` samples at `sr`, written out independently of the code under test: the phase in double on the
+/// 2^-43-cycle grid inside a block, rounded to 2^-32 cycles at the block's end (d_osc.h 121-125).
+fn pd_osc_blocks(f: f32, sr: f32, block: usize, total: usize) -> Vec<f32> {
+    const UNITBIT32: f64 = 1572864.0;
+    let hi = |d: f64| (d.to_bits() >> 32) as u32;
+    let with_hi = |d: f64, h: u32| f64::from_bits(((h as u64) << 32) | (d.to_bits() & 0xffff_ffff));
+    let mut tab: Vec<f32> = (0..=2048)
+        .map(|i| (2.0 * std::f64::consts::PI * i as f64 / 2048.0).cos() as f32)
+        .collect();
+    tab[0] = 1.0;
+    tab[2048] = 1.0;
+    tab[512] = 0.0;
+    tab[1536] = 0.0;
+    tab[1024] = -1.0;
+    let conv = 2048.0f32 / sr;
+    let (normhi, normhi2) = (hi(UNITBIT32), hi(UNITBIT32 * 2048.0));
+    let mut phase = 0f64;
+    let mut out = Vec::with_capacity(total);
+    for _ in 0..total / block {
+        let mut dphase = phase + UNITBIT32;
+        for _ in 0..block {
+            let tf = dphase;
+            dphase += (f * conv) as f64;
+            let idx = (hi(tf) & 2047) as usize;
+            let frac = (with_hi(tf, normhi) - UNITBIT32) as f32;
+            out.push(tab[idx] + frac * (tab[idx + 1] - tab[idx]));
+        }
+        phase = with_hi(dphase + (UNITBIT32 * 2048.0 - UNITBIT32), normhi2) - UNITBIT32 * 2048.0;
+    }
+    out
+}
+
+#[test]
+fn an_exact_osc_below_one_tick_rounds_once_a_canvas_block() {
+    // `osc~ 1.1` (a step below sr / 2^15, so a block's steps leave bits under 2^-32 cycles; the exact kernel in pdlang
+    // mode too) inside `block~ N`: Pd performs the canvas 64 / N times a tick and rounds the phase at the end of each
+    // perform, every N samples. The canvas has no latency, so the output at frame `s` is its sample `s`; `block~ 64`
+    // is the control (one perform a tick). Rendered in one call of 12800 frames (tick runs) and in host blocks of 37
+    // frames (cut ticks).
+    let total = 12800;
+    let per64 = pd_osc_blocks(1.1, 48000.0, 64, total);
+    for mode in MODES {
+        for n in [1usize, 2, 4, 8, 16, 32, 64] {
+            let inner = format!(
+                "#X obj 10 10 osc~ 1.1;\n#X obj 10 70 outlet~;\n#X obj 100 10 block~ {};\n#X connect 0 0 1 0;\n",
+                n
+            );
+            let t = text(
+                "",
+                &inner,
+                "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n",
+            );
+            let want = pd_osc_blocks(1.1, 48000.0, n, total);
+            if n < 64 {
+                assert_ne!(want, per64, "block~ {n}: the step has no dropped bits");
+            }
+            let (l, _) = render(&t, mode, total);
+            let cut = render_blocks(&t, mode, total, 37);
+            for (s, w) in want.iter().enumerate() {
+                for (how, g) in [("one call", l[s]), ("37-frame blocks", cut[s])] {
+                    assert_eq!(
+                        g.to_bits(),
+                        w.to_bits(),
+                        "{mode:?} block~ {n} {how} sample {s}: got {g} want {w}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// JIT the ctx module and render `n` frames in host blocks of `blk` frames (the last one shorter): the left channel.
+fn render_blocks(text: &str, mode: CompatMode, n: usize, blk: usize) -> Vec<f32> {
+    Target::initialize_native(&InitializationConfig::default()).expect("native target");
+    let ctx = Context::create();
+    let m =
+        build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(text, mode), None).expect("builds");
+    m.verify().expect("verifies");
+    let ee = m
+        .create_jit_execution_engine(OptimizationLevel::None)
+        .expect("jit");
+    type SizeFn = unsafe extern "C" fn() -> i32;
+    type InitFn = unsafe extern "C" fn(*mut u8, f64);
+    let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+    let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+    let proc_ = crate::lower::abi::test_proc::PlanarProc::get(&ee).unwrap();
+    let sz = unsafe { size.call() } as usize;
+    let mut buf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16 + 1];
+    let cp = buf.as_mut_ptr() as *mut u8;
+    unsafe { init.call(cp, 48000.0) };
+    let mut left = Vec::with_capacity(n);
+    let mut done = 0;
+    while done < n {
+        let k = blk.min(n - done);
+        let mut out = vec![f32::from_bits(0x7fc0_1234); 2 * k];
+        unsafe { proc_.call(cp, out.as_mut_ptr(), k as i32) };
+        left.extend_from_slice(&out[..k]);
+        done += k;
+    }
+    left
+}

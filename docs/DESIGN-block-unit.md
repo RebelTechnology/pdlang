@@ -958,7 +958,7 @@ DSP chain (`sigdelwrite_check`), which sets the line's length `c_n = ceil4(ms * 
   (`pd_cap_at`), the `vd~` limit (`S - 1 - N`) and `pd_vd_ir` (`zerodel = N`, `fn = N - 1 - (tick mod N)`). A plain canvas keeps
   `bs` 64 and its IR byte for byte. The allowed signal classes are the `switch~` set (`osc~ phasor~ noise~ sig~ *~ +~ -~ /~
   max~ min~`) with `lop~`, `vd~` / `delread4~` and `delwrite~` (`region::sub_tick_signal_ok`; BT5b16 adds `cos~`, `wrap~`,
-  `samphold~` and `delread~`).
+  `samphold~` and `delread~`). An exact pd `osc~` there rounds its phase every `N` samples (BT5b26 "Below one tick").
 - **The control side** (a patch, not in this task's files: `control-vd-float.patch` in the cycle's evidence). Pd's `vd~` has a
   main signal inlet, so a float into it is the delay (a constant signal); the control layer dropped every message into
   `vd~` / `delread4~` in every mode (hvcc's behaviour: the plain `[inlet~]` of its abstraction), so a canvas with the corpus's
@@ -1397,8 +1397,10 @@ delay `samplerate~` sets at load (`1000 / sr` ms).
   each class alone at `block~ 1` and `8` (`psub_cos1/8`, `psub_wrap1/8`, `psub_samphold1/8`), and `delread~`: a reader feeding
   its writer (`psub_delfb1/8`, 0 ms), a reader sorted first (`psub_del0b1`, `psub_del0a8` 0 ms; `psub_del3a1/8` 3 samples), a
   reader sorted after its writer (`psub_delwf1` 0 ms, `psub_delwf8` 3 samples) and a delay a metro changes every 7 ms
-  (`psub_delmsg1`). Unit tests: the lag against the source's formula for N = 1 .. 64 and both orders, the rendered lag of
-  both orders at N = 1 .. 32 and 0, 3 and 24 samples, each class's samples under `block~ 1`, `8`, `32` equal to `block~ 64`'s.
+  (`psub_delmsg1`); an exact `osc~` in the canvas (`psub_osc1`, `psub_osc8`, `psub_osc16c`, `psub_osc32`, `psub_oscmsg4`,
+  the `psub_osc64` control: BT5b26 "Below one tick"). Unit tests: the lag against the source's formula for N = 1 .. 64
+  and both orders, the rendered lag of both orders at N = 1 .. 32 and 0, 3 and 24 samples, each class's samples under
+  `block~ 1`, `8`, `32` equal to `block~ 64`'s, and `an_exact_osc_below_one_tick_rounds_once_a_canvas_block`.
   The corpus operator beside its driver (`q1_op1fb`, the planner's probe in the cycle's evidence): inf dB, trace line-exact,
   both pd modes. `plibpd-gate` and the block-unit rows PASS (0 rows moved); release irdiffs vs the base: hvcc `differing=0`,
   libpd and pdlang `--sel 'block~'` `differing-outside-new=0`, `lifted=0` (no irdiff row holds these classes in a canvas below
@@ -1838,9 +1840,21 @@ pdlang mode; hvcc mode unchanged (it never reads `block~`).
   outside the new rows libpd mode moves only `p280d_innerosc` (`osc~ 330` in a `block~ 512`, still exact), pdlang mode
   none (that `osc~` runs the 1-word kernel there, which has no rounding). `phasor~` needs nothing: `phasor_perform` keeps its
   double phase on the 2^-32-cycle grid at every sample and strips the integer part at the block's end without rounding
-  (`src/d_osc.c` 87-112). Not built: a canvas below one tick (`block~ 8`) lowers as a plain sub-patch, so its exact
-  `osc~` still rounds every 64 samples where Pd rounds every `N` (a `block~ 8` copy of `pov_oscsig_256_4`: 25502
-  samples differ, max 1.49e-08, both pd modes).
+  (`src/d_osc.c` 87-112).
+- **Below one tick.** A canvas of `block~ N`, N below 64, lowers as a plain sub-patch (BT5b4d), and Pd performs it
+  `64 / N` times a tick, so its exact `osc~` rounds after every `N` samples. build.rs lists each such slot (an exact pd
+  `osc~`, not a 1-word one, in a canvas `region::sub_tick_of_canvas` names) with its `N` in module named metadata
+  (`kernels::PD_OSC_SUB_MD`, added only when one exists); `kernels::pd_osc_period` reads it, and `pd_osc_step` counts
+  the slot's samples in word 3 and rounds after the `N`th, in every loop: the slot leaves the tick-run deferral
+  (`eval::pd_osc_runs` is false for it, so `emit_tick_run_end` neither sets its count nor rounds it), as an `N`-sample
+  period falls inside a tick run. The state layout is unchanged. Before, such an `osc~` rounded every 64 samples (the
+  rows below on the base: `psub_osc8` 25502 samples differ, max 1.49e-08; `psub_osc16c` 89800, max 3.13e-07; both pd
+  modes). Rows (`tests/cases/subtick.mk`, `exact` + `trace` vs libpd in both pd modes, each failing `exact` on the
+  base but the control): `psub_osc1`, `psub_osc8`, `psub_osc32` (20 to 120 Hz through the `inlet~` at `block~ 1`,
+  `8`, `32`), `psub_osc16c` (`osc~ 1.1` at `block~ 16`), `psub_oscmsg4` (a metro-driven frequency and a phase message
+  at `block~ 4`, the queue route), `psub_osc64` (the `block~ 64` control, exact on the base too). Unit test:
+  `unit/subtick_tests.rs` `an_exact_osc_below_one_tick_rounds_once_a_canvas_block` (`osc~ 1.1` at N = 1 .. 32 and
+  the `block~ 64` control against Pd's perform loop written out, in one call and in 37-frame host blocks).
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule. Built.** The
 staging of 2.3 (`lower/unit.rs` `Stage`, `emit_tick_loop`; unit tests `lower/unit/hostblock_tests.rs`); pdlang-mode host
