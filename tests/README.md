@@ -165,11 +165,20 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `.golden.txt` or the probe's hand-written trace line for line, the host sends as the test's send hook prints them;
   the `-hvcc` rows of `cases/hvparam.mk`: pdlang's own host-parameter, run-time control, `adc~` and signal sub-patch
   probes and OwlProgram's HeavyTest.pd, witch-template.pd and template.pd, each golden's trace over the frames the
-  probe's event list ran equal to its hand-written trace line for line, and its descriptor checked by `param-info`):
+  probe's event list ran equal to its hand-written trace line for line, and its descriptor checked by `param-info`;
+  the `-hvcc` rows of `cases/hvctl.mk`: hvcc's own speed patches (`tests/pd/speed`, test-00/01/03-fire and
+  test-10..15-obj-*, rendered as long as hvcc's speed runs, their `.frames` markers) and pdlang's own run-time control
+  probes without a host parameter (the queue into prints and signals, `env~`, GOP and `$N` abstractions, delay lines
+  in signal sub-patches), each golden's trace over the frames the probe's event list ran equal to its hand-written
+  trace line for line, but where a `random` draw depends on the seed or an `env~` print is stamped by the host call's
+  size):
   its prerequisite is then `golden/hvcc/<patch>.out` (+ `.trace`), and
   `rules.mk` builds its patch with `--host-receive-all`, as every hvcc parity run builds (decision D102); a `-hvcc`
   row against libpd keeps the build it had. The hvcc oracle is `oracle/hvcc_gen.py` (runs hvcc on the patch with the
-  hvcc venv's Python, `$PDLANG_HVCC_PY`, which the CI image sets; standard library otherwise), `oracle/hvcc_render.c`
+  hvcc venv's Python, `$PDLANG_HVCC_PY`, which the CI image sets; standard library otherwise; hvcc draws a fresh seed
+  per build for each `random` and `noise~`, so it writes into hvcc's C the seeds pdlang's hvcc mode gives the k-th of
+  each without seed options, decision D120, each matched to its box by the range its output is multiplied by),
+  `oracle/hvcc_render.c`
   (the host linked with hvcc's generated C: hv_processInline in 64-frame calls, the input, output, trace and
   `.events` formats of `libpd_render.c`; a print line is `<ms>\t<name>: <text>`, hvcc's `hv_msg_toString`, `<ms>` the
   message's timestamp in samples as milliseconds in double, as `host.c` prints it: hvcc's `hv_samplesToMilliseconds`
@@ -201,10 +210,10 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `HVCC_TARGET=wasm32`; `oracle/hvcc_wasm_stdio.h` gives its renderer the standard streams for files, which
   STANDALONE_WASM's libc cannot open), runs it under wasmtime and fails on any golden it does not reproduce, the audio
   as `exact` compares it and the trace as `trace` does (a NaN sample equals any NaN sample, a NaN atom any NaN atom,
-  C1), and on any descriptor (`.info`) it does not write byte for byte: all 529 hvcc goldens (45 of
+  C1), and on any descriptor (`.info`) it does not write byte for byte: all 577 hvcc goldens (45 of
   `cases/tabsighv.mk`, 60 of `cases/ctlexpr.mk`, 53 of `cases/sigexpr.mk`, 101 of `cases/ctlvec.mk`, 154 of
   `cases/ctlprobe.mk`, 4 of `cases/ctlabs.mk`, 26 of `cases/hvcyclone.mk`, 41 of `cases/hvmidi.mk`, 45 of
-  `cases/hvparam.mk`) are reproduced, 519 byte for byte, 2 by their own emcc goldens (below) and 8 (`ctlexpr-` and `sigexpr-test-cos-acos-cosh-acosh`, `-log10`,
+  `cases/hvparam.mk`, 48 of `cases/hvctl.mk`) are reproduced, 567 byte for byte, 2 by their own emcc goldens (below) and 8 (`ctlexpr-` and `sigexpr-test-cos-acos-cosh-acosh`, `-log10`,
   `-sin-asin-sinh-asinh`, `-tan-atan-tanh-atanh`) with NaNs of the other sign from hvcc's emcc build, printed (control
   `expr`) or as samples (`expr~`). pdlang's wasm32 objects of the `tabsighv.mk` and `ctlexpr.mk` rows
   import no libm function but `fmaf`, `fminf` and `fmaxf`, which are exact, so wasi-libc and glibc cannot part
@@ -212,7 +221,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   float libm (`sinf`, `powf`, `erff`, ...), as hvcc's emcc build calls emscripten's: on these rows' inputs every result
   equals glibc's, so 49 of the 53 wasm32 renders equal their native ones byte for byte and the other 4 (the same 4
   patches) differ only in NaN samples' signs. Each wasm32 render of a `ctlvec.mk`, `ctlprobe.mk`, `ctlabs.mk`, `hvcyclone.mk` or `hvmidi.mk` row equals its
-  native one byte for byte, and so do 43 of the 45 of `hvparam.mk`. A patch whose emcc build differs from its native
+  native one byte for byte, and so do 43 of the 45 of `hvparam.mk` and all 48 of `hvctl.mk`. A patch whose emcc build differs from its native
   golden beyond C1's NaN rule has an empty marker `patches/<family>/<patch>.wasm-golden`: its wasm32 row is judged
   against `golden/hvcc-wasm32/<patch>.out` (+ `.trace`, `.info`), the render of hvcc's emcc build, made as a golden is
   (twice, kept only when the two are identical; it depends on the native golden, so it is made again with it), in
