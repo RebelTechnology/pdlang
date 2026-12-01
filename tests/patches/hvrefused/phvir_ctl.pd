@@ -1,0 +1,7 @@
+#N canvas 0 0 450 300 10;
+#X obj 10 10 loadbang;
+#N canvas 0 22 450 300 @hv_obj 0;
+#X restore 10 50 pd @hv_obj var;
+#X obj 10 90 print hvir;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;

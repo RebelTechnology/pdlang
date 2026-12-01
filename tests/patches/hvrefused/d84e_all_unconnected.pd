@@ -1,0 +1,4 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 120 dac~;
+#X obj 150 120 dac~;
+#X obj 20 20 sig~ 0.25;

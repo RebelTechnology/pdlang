@@ -9,8 +9,9 @@ For each object it prints:
                line numbers of the first matches (a `"lop~" =>` match arm first);
   * tests      the unit-test modules that mention it, with counts;
   * harness    its form inventory (harness/forms/<name>.md / .tsv), and how many
-               rows of corpus.txt / corpus-errors.txt / corpus-negative.txt use a
-               patch that contains the object;
+               rows of corpus.txt / corpus-negative.txt use a patch that contains
+               the object, and how many patches of hvcc mode's expected refusals
+               (tests/patches/hvrefused/) contain it;
   * docs       the docs/DESIGN-*.md and other docs that mention it, with counts.
 It reads only; nothing is built. Use it before opening a module: it tells you
 which file and which lines to `sed -n`.
@@ -69,7 +70,7 @@ def patch_has(path, obj):
 
 def corpus_counts(obj):
     out = []
-    for name in ("corpus.txt", "corpus-errors.txt", "corpus-negative.txt"):
+    for name in ("corpus.txt", "corpus-negative.txt"):
         f = ROOT / "harness" / name
         if not f.exists():
             continue
@@ -84,6 +85,11 @@ def corpus_counts(obj):
             if p.suffix == ".pd" and patch_has(p, obj):
                 n += 1
         out.append(f"{name} {n}/{total}")
+    # hvcc mode's expected refusals: the compliance suite's `refused` rows, one patch each (tests/cases/hvrefused.mk).
+    refused = sorted((ROOT / "tests" / "patches" / "hvrefused").glob("*.pd"))
+    if refused:
+        n = sum(1 for p in refused if patch_has(p, obj))
+        out.append(f"tests/patches/hvrefused {n}/{len(refused)}")
     return out
 
 

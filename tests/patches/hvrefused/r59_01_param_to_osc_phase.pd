@@ -1,0 +1,7 @@
+#N canvas 0 0 300 200 10;
+#X obj 10 10 r Ph @hv_param 0 1 0;
+#X obj 10 40 osc~ 440;
+#X obj 10 70 dac~;
+#X connect 0 0 1 1;
+#X connect 1 0 2 0;
+#X connect 1 0 2 1;

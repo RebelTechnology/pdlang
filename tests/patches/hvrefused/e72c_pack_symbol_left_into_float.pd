@@ -1,0 +1,10 @@
+#N canvas 0 0 600 400 10;
+#X obj 10 10 loadbang;
+#X msg 10 40 symbol foo;
+#X obj 10 70 pack 0 0;
+#X obj 10 100 f;
+#X obj 10 130 print F;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 2 0 3 0;
+#X connect 3 0 4 0;

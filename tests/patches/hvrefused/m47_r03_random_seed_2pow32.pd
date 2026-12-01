@@ -1,0 +1,11 @@
+#N canvas 0 0 300 200 10;
+#X obj 10 10 loadbang;
+#X obj 10 30 t b b;
+#X msg 60 50 seed 4294967296;
+#X obj 10 80 random 10;
+#X obj 10 110 print r;
+#X connect 0 0 1 0;
+#X connect 1 1 2 0;
+#X connect 2 0 3 0;
+#X connect 1 0 3 0;
+#X connect 3 0 4 0;

@@ -1,0 +1,8 @@
+#N canvas 0 0 400 400 10;
+#X obj 10 10 osc~ 220.7;
+#X obj 10 70 throw~ a;
+#X obj 10 100 catch~ b;
+#X obj 10 130 dac~;
+#X connect 0 0 1 0;
+#X connect 2 0 3 0;
+#X connect 0 0 3 1;

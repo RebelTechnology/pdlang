@@ -229,7 +229,7 @@ fn vcf_control_only_centre_is_the_zero_buffer() {
     }
     // hvcc mode refuses an unconnected inlet 1 (hvcc reduces the abstraction's inner graph for it); the pd modes read
     // Pd's zeros there (`zero_inlet_tests`).
-    let mut vc21 = load("harness/forms/probes/f82_vc21.pd");
+    let mut vc21 = load("tests/patches/hvrefused/f82_vc21.pd");
     vc21.compat = pdlang_front::pdparse::CompatMode::Hvcc;
     let ctx = Context::create();
     let e = build_module_from_graph(&ctx, "m", &vc21).unwrap_err();
@@ -269,8 +269,8 @@ fn else_knob_is_knob() {
 #[test]
 fn list_type_case_variants_are_refused_with_the_true_text() {
     for (rel, t) in [
-        ("harness/forms/probes/f85_lx05.pd", "APPEND"),
-        ("harness/forms/probes/f85_lx06.pd", "Split"),
+        ("tests/patches/hvrefused/f85_lx05.pd", "APPEND"),
+        ("tests/patches/hvrefused/f85_lx06.pd", "Split"),
     ] {
         let ctx = Context::create();
         let e = build_module_from_graph(&ctx, "m", &load(rel)).unwrap_err();

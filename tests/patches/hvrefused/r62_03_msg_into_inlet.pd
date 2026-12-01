@@ -1,0 +1,12 @@
+#N canvas 0 0 400 300 10;
+#X obj 10 10 loadbang;
+#N canvas 0 0 300 200 g 0;
+#X obj 10 10 inlet~;
+#X obj 10 30 *~ 2;
+#X obj 10 60 outlet~;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X restore 10 50 pd g;
+#X obj 10 90 dac~;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;

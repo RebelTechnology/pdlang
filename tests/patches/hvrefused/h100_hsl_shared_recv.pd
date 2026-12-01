@@ -1,0 +1,11 @@
+#N canvas 0 0 500 300 10;
+#X obj 10 10 hsl 128 15 0 1 0 0 empty shared empty -2 -8 0 10 #fcfcfc #000000 #000000 0 1;
+#X obj 10 40 hsl 128 15 0 1 0 0 empty shared empty -2 -8 0 10 #fcfcfc #000000 #000000 0 1;
+#X obj 10 80 sig~ 0.5;
+#X obj 10 100 *~;
+#X obj 10 140 dac~;
+#X connect 0 0 3 1;
+#X connect 1 0 3 1;
+#X connect 2 0 3 0;
+#X connect 3 0 4 0;
+#X connect 3 0 4 1;
