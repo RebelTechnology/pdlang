@@ -150,6 +150,13 @@ const TABLE: &[Entry] = &[
         "",
     ),
     (
+        "pdlang_send",
+        Side::Export,
+        "int32_t pdlang_send(void *ctx, int32_t receiver, double delay_ms, const pdlang_atom *atoms, int32_t n);",
+        "Queue a message for the input entry at pdlang_param_info index receiver: n float atoms, or a bang (n == 0); 1 = queued, 0 = refused.",
+        ATOM_TYPE,
+    ),
+    (
         "pdlang_param_info",
         Side::Export,
         "int32_t pdlang_param_info(int32_t index, pdlang_param_info_t *info);",

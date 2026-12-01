@@ -858,6 +858,10 @@ pub(super) struct QueueRt<'ctx> {
     pub(super) print_ctx: PointerValue<'ctx>,
     /// Cycle 54: `pdlang_q_send` (only with host targets).
     pub(super) send: Option<FunctionValue<'ctx>>,
+    /// `pdlang_q_push` ([`build_queue_push`]): the ctx ABI's only, with a descriptor input entry that has a host target.
+    pub(super) push: Option<FunctionValue<'ctx>>,
+    /// Per descriptor entry, its packed host target or -1 ([`host_index_table`]): `pdlang_send`'s index table.
+    pub(super) send_index: Vec<i32>,
     /// Cycle 58: the parameter descriptor (exported by the ctx ABI only, `pdlang_param_info`).
     pub(super) params: Vec<pdlang_control::control::HostParam>,
     /// The queue block's layout, for the word of a plan cell ([`QLayout::cw`]).
@@ -1511,8 +1515,20 @@ pub(super) fn build_queue_init<'ctx>(
         build_pd_list_fns(module, builder, &lay, true, &clock_tgs);
     }
     let run = build_queue_fns(module, builder, q, &lay, &msk, pd_cells);
+    // `pdlang_send`'s table and body: only the ctx ABI exports it, beside `pdlang_send_message` (lower/abi.rs). With a
+    // target in the table, both entries queue through one `pdlang_q_push`, so the queueing code is not emitted twice.
+    let send_index = if q.host_nodes > 0 && st.ctxp.is_some() {
+        host_index_table(q)
+    } else {
+        Vec::new()
+    };
+    let push = if send_index.iter().any(|e| *e >= 0) {
+        Some(build_queue_push(module, builder, q, &lay))
+    } else {
+        None
+    };
     let send = if q.host_nodes > 0 {
-        Some(build_queue_send(module, builder, q, &lay))
+        Some(build_queue_send(module, builder, q, &lay, push))
     } else {
         None
     };
@@ -1583,6 +1599,8 @@ pub(super) fn build_queue_init<'ctx>(
         run,
         print_ctx,
         send,
+        push,
+        send_index,
         params: q.params.clone(),
         lay: lay.clone(),
         sig_words: Vec::new(),
@@ -4003,16 +4021,17 @@ fn build_env_kernel<'ctx>(
 /// drops it at the drain), 0 (a count the receiver's one target does not take, `QTarget::host_takes`,
 /// or HOST_NODES host messages already pending: hvcc's full input queue returns false). The node's payload is the
 /// floats in words 0..n and the message header in word `QTarget::HOST_HDR_WORD`, which the target's body branches on.
+/// With `push` (`pdlang_q_push`, the ctx ABI's when `pdlang_send` has a target) the queueing after the target select is
+/// a call of it, the code `pdlang_send` shares; otherwise it is emitted here.
 fn build_queue_send<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     q: &pdlang_control::control::QueuePlan,
     lay: &QLayout,
+    push: Option<FunctionValue<'ctx>>,
 ) -> FunctionValue<'ctx> {
     let llctx = module.get_context();
     let i32t = llctx.i32_type();
-    let i64t = llctx.i64_type();
-    let f32t = llctx.f32_type();
     let f64t = llctx.f64_type();
     let ptrt = llctx.ptr_type(AddressSpace::default());
     let fty = i32t.fn_type(
@@ -4087,8 +4106,6 @@ fn build_queue_send<'ctx>(
     }
     let bnone = llctx.append_basic_block(f, "none");
     let bhave = llctx.append_basic_block(f, "have");
-    let bfull = llctx.append_basic_block(f, "full");
-    let bfind = llctx.append_basic_block(f, "find");
     let isnone = builder
         .build_int_compare(IntPredicate::EQ, t, m1, "isnone")
         .unwrap();
@@ -4099,6 +4116,136 @@ fn build_queue_send<'ctx>(
     let r = builder.build_select(known, zero, one, "r").unwrap();
     builder.build_return(Some(&r)).unwrap();
     builder.position_at_end(bhave);
+    match push {
+        Some(p) => {
+            let args = [
+                base.into(),
+                now.into(),
+                t.into(),
+                ms.into(),
+                atoms.into(),
+                n.into(),
+            ];
+            let r = builder
+                .build_call(p, &args, "pushed")
+                .unwrap()
+                .try_as_basic_value()
+                .basic()
+                .unwrap();
+            builder.build_return(Some(&r)).unwrap();
+        }
+        None => emit_q_push(module, builder, f, q, lay, [base, atoms], [now, t, n], ms),
+    }
+    f
+}
+
+/// `pdlang_q_push(base, now, target, delay_ms, floats, n) -> i32`, the queueing the ctx ABI's two host inputs share
+/// (docs/STATE-ABI.md "Host message input"): what `pdlang_send` (by index) and `pdlang_q_send` (by hash, for
+/// `pdlang_send_message`) do once the target is chosen and the count checked ([`emit_q_push`]). `target` is a host target that takes `n` floats (`QTarget::host_takes`);
+/// `floats` holds them. Returns 1 queued, 0 when HOST_NODES host messages are already pending.
+pub(super) fn build_queue_push<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    q: &pdlang_control::control::QueuePlan,
+    lay: &QLayout,
+) -> FunctionValue<'ctx> {
+    let llctx = module.get_context();
+    let i32t = llctx.i32_type();
+    let ptrt = llctx.ptr_type(AddressSpace::default());
+    let fty = i32t.fn_type(
+        &[
+            ptrt.into(),
+            i32t.into(),
+            i32t.into(),
+            llctx.f64_type().into(),
+            ptrt.into(),
+            i32t.into(),
+        ],
+        false,
+    );
+    let f = module.add_function("pdlang_q_push", fty, Some(Linkage::Internal));
+    // One copy for both entries (and `pdlang_process`'s `__hv_bang~` post, which calls `pdlang_q_send`): inlined into
+    // each, it would add its code (about 300 B of M4 `.text`) per caller.
+    let noinline = inkwell::attributes::Attribute::get_named_enum_kind_id("noinline");
+    f.add_attribute(
+        inkwell::attributes::AttributeLoc::Function,
+        llctx.create_enum_attribute(noinline, 0),
+    );
+    let p = |i: u32| f.get_nth_param(i).unwrap();
+    let entry = llctx.append_basic_block(f, "entry");
+    builder.position_at_end(entry);
+    emit_q_push(
+        module,
+        builder,
+        f,
+        q,
+        lay,
+        [p(0).into_pointer_value(), p(4).into_pointer_value()],
+        [
+            p(1).into_int_value(),
+            p(2).into_int_value(),
+            p(5).into_int_value(),
+        ],
+        p(3).into_float_value(),
+    );
+    f
+}
+
+/// The descriptor index table of `pdlang_send` (docs/DESIGN-host-abi.md section 4): per `QueuePlan::params` entry,
+/// the host target of an input entry (type 0, 2 or 4) with the counts it takes, packed as `target | (npay - lo) << 16
+/// | lo << 24` where `lo` is 0 for a target that takes a bang (n = 0) and 1 otherwise, so a count `n` is taken iff
+/// `n - lo <= npay - lo` unsigned (`QTarget::host_takes`). -1 for an output entry, and for an input entry whose name
+/// has no host target (a `QueuePlan::no_host_input` name). A host receiver has one target, so one target has the
+/// entry's hash; were there several, the entry takes the last, as `pdlang_q_send`'s select does for a count all take.
+pub(super) fn host_index_table(q: &pdlang_control::control::QueuePlan) -> Vec<i32> {
+    q.params
+        .iter()
+        .map(|p| {
+            if !matches!(p.ptype, 0 | 2 | 4) {
+                return -1;
+            }
+            match q
+                .targets
+                .iter()
+                .enumerate()
+                .rev()
+                .find(|(_, tg)| tg.host == Some(p.hash))
+            {
+                Some((k, tg)) => {
+                    let lo = u32::from(!tg.host_bang);
+                    (k as u32 | tg.npay.saturating_sub(lo) << 16 | lo << 24) as i32
+                }
+                None => -1,
+            }
+        })
+        .collect()
+}
+
+/// The tail `pdlang_q_send` and `pdlang_q_push` share, emitted at the builder's block of `f`: with target `t` chosen
+/// (`tnn` = now, t, n; `ptrs` = the queue base, the n floats), answer 0 when HOST_NODES host messages are pending,
+/// else queue the message at its time with the floats as its payload and answer 1.
+#[allow(clippy::too_many_arguments)]
+fn emit_q_push<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f: FunctionValue<'ctx>,
+    q: &pdlang_control::control::QueuePlan,
+    lay: &QLayout,
+    ptrs: [PointerValue<'ctx>; 2],
+    tnn: [IntValue<'ctx>; 3],
+    ms: FloatValue<'ctx>,
+) {
+    let [base, atoms] = ptrs;
+    let [now, t, n] = tnn;
+    let llctx = module.get_context();
+    let i32t = llctx.i32_type();
+    let i64t = llctx.i64_type();
+    let f32t = llctx.f32_type();
+    let f64t = llctx.f64_type();
+    let one = i32t.const_int(1, false);
+    let zero = i32t.const_zero();
+    let bfull = llctx.append_basic_block(f, "full");
+    let bfind = llctx.append_basic_block(f, "find");
     let hcp = qwc(builder, base, lay.hcnt, "hcp");
     let hc = builder
         .build_load(i32t, hcp, "hc")
@@ -4274,7 +4421,6 @@ fn build_queue_send<'ctx>(
         .build_store(hcp, builder.build_int_add(hc, one, "hc1").unwrap())
         .unwrap();
     builder.build_return(Some(&one)).unwrap();
-    f
 }
 
 /// hvcc mode: hvcc's `process()` sends `__hv_bang~` a bang after its inbound drain

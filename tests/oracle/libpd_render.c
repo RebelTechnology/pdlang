@@ -85,6 +85,7 @@ static int send_msg(const test_event *e) {
 static int send_events(long done) {
   for (; g_next < g_nev && g_ev[g_next].frame <= done; g_next++) {
     test_event *e = &g_ev[g_next];
+    if (e->refused) continue; /* expected refused by the host (tests/events.h `!<target>`): it reaches no receive */
     if (e->by_hash || e->delay_ms != 0) {
       fprintf(stderr, "libpd_render: event %d (frame %ld): %s, which only hvcc's API takes: Pd names a receive and "
               "sends at the tick\n", g_next + 1, e->frame,

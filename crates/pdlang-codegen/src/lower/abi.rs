@@ -3512,6 +3512,8 @@ pub(super) fn emit_ctx_process<'ctx>(
             run: q.run,
             print_ctx: pctx,
             send: q.send,
+            push: q.push,
+            send_index: q.send_index.clone(),
             params: q.params.clone(),
             lay: q.lay.clone(),
             sig_words: q.sig_words.clone(),
@@ -3894,6 +3896,7 @@ pub(super) fn emit_ctx_process<'ctx>(
                 .basic()
                 .unwrap();
             builder.build_return(Some(&r)).unwrap();
+            emit_send_by_index(ctx, module, builder, st, cl);
         }
         // 6. Cycle 58 (B60 step 3): `int32_t pdlang_param_info(int32_t index, pdlang_param_info_t
         // *info)`, the exported parameter descriptor (docs/STATE-ABI.md "Host parameters"):
@@ -3905,6 +3908,181 @@ pub(super) fn emit_ctx_process<'ctx>(
             }
         }
     }
+}
+
+/// `int32_t pdlang_send(ctx, receiver, delay_ms, const pdlang_atom *atoms, n)`, the host message input addressed by
+/// descriptor index (docs/STATE-ABI.md "Host message input", docs/DESIGN-host-abi.md sections 4 and 5), emitted beside
+/// `pdlang_send_message` in every module that has it. `receiver` indexes a rodata table, one word per
+/// `pdlang_param_info` entry ([`super::queue_init::host_index_table`]): the entry's host target and the counts it
+/// takes, or -1. The call answers 0 for an index out of range, an output entry, a count the target does not take
+/// (1..=4 floats; 0, a bang, only for an `@hv_event` receiver) or an atom that is not a float (a bang atom is a bang
+/// only as `n == 0`; a symbol is refused until the atom path takes symbols); otherwise it copies the floats and
+/// queues them as `pdlang_send_message` does (`pdlang_q_push`, the same body), answering 1, or 0 when the host queue is
+/// full. A module whose table has no target answers 0 for every index.
+fn emit_send_by_index<'ctx>(
+    ctx: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    st: &StateAlloc<'ctx>,
+    cl: &CtlRt<'ctx>,
+) {
+    let Some(q) = cl.queue.as_ref() else {
+        return;
+    };
+    let i32t = ctx.i32_type();
+    let f32t = ctx.f32_type();
+    let ptrt = ctx.ptr_type(AddressSpace::default());
+    let fty = i32t.fn_type(
+        &[
+            ptrt.into(),
+            i32t.into(),
+            ctx.f64_type().into(),
+            ptrt.into(),
+            i32t.into(),
+        ],
+        false,
+    );
+    let f = module.add_function(
+        &crate::compile::entry_sym("pdlang_send"),
+        fty,
+        Some(Linkage::External),
+    );
+    let p = |i: u32| f.get_nth_param(i).unwrap();
+    let entry = ctx.append_basic_block(f, "entry");
+    let bno = ctx.append_basic_block(f, "refuse");
+    builder.position_at_end(bno);
+    builder.build_return(Some(&i32t.const_zero())).unwrap();
+    let Some(push) = q.push else {
+        builder.position_at_end(entry);
+        builder.build_unconditional_branch(bno).unwrap();
+        return;
+    };
+    let blook = ctx.append_basic_block(f, "look");
+    let bcnt = ctx.append_basic_block(f, "count");
+    builder.position_at_end(entry);
+    let buf = builder
+        .build_array_alloca(
+            f32t,
+            i32t.const_int(pdlang_control::control::HOST_MAX_FLOATS as u64, false),
+            "floats",
+        )
+        .unwrap();
+    let idx = p(1).into_int_value();
+    let n = p(4).into_int_value();
+    let nent = q.send_index.len() as u64;
+    let inr = builder
+        .build_int_compare(IntPredicate::ULT, idx, i32t.const_int(nent, false), "inr")
+        .unwrap();
+    builder.build_conditional_branch(inr, blook, bno).unwrap();
+    builder.position_at_end(blook);
+    let tab_ty = i32t.array_type(nent as u32);
+    let tab = module.add_global(tab_ty, None, "pdlang_send.tab");
+    tab.set_linkage(Linkage::Private);
+    tab.set_constant(true);
+    tab.set_unnamed_addr(true);
+    let words: Vec<_> = q
+        .send_index
+        .iter()
+        .map(|e| i32t.const_int(*e as u32 as u64, false))
+        .collect();
+    tab.set_initializer(&i32t.const_array(&words));
+    // SAFETY: idx < nent, checked above.
+    let ep = unsafe {
+        builder.build_in_bounds_gep(
+            tab_ty,
+            tab.as_pointer_value(),
+            &[i32t.const_zero(), idx],
+            "entp",
+        )
+    }
+    .unwrap();
+    let e = builder
+        .build_load(i32t, ep, "ent")
+        .unwrap()
+        .into_int_value();
+    let isin = builder
+        .build_int_compare(IntPredicate::SGE, e, i32t.const_zero(), "isin")
+        .unwrap();
+    builder.build_conditional_branch(isin, bcnt, bno).unwrap();
+    builder.position_at_end(bcnt);
+    let t = builder
+        .build_and(e, i32t.const_int(0xffff, false), "tgt")
+        .unwrap();
+    let span = builder
+        .build_and(
+            builder
+                .build_right_shift(e, i32t.const_int(16, false), false, "sp")
+                .unwrap(),
+            i32t.const_int(0xff, false),
+            "span",
+        )
+        .unwrap();
+    let lo = builder
+        .build_right_shift(e, i32t.const_int(24, false), false, "lo")
+        .unwrap();
+    let nlo = builder.build_int_sub(n, lo, "nlo").unwrap();
+    let takes = builder
+        .build_int_compare(IntPredicate::ULE, nlo, span, "takes")
+        .unwrap();
+    let mut next = ctx.append_basic_block(f, "atom");
+    builder.build_conditional_branch(takes, next, bno).unwrap();
+    // Each atom j < n (n <= HOST_MAX_FLOATS, checked above) must be a float: its value goes to floats[j].
+    let atom_ty = ctx.struct_type(&[i32t.into(), f32t.into(), ptrt.into()], false);
+    let atoms = p(3).into_pointer_value();
+    for j in 0..pdlang_control::control::HOST_MAX_FLOATS {
+        builder.position_at_end(next);
+        let jv = i32t.const_int(j as u64, false);
+        let bty = ctx.append_basic_block(f, "atype");
+        let bcp = ctx.append_basic_block(f, "acopy");
+        next = ctx.append_basic_block(f, "atom");
+        let inn = builder
+            .build_int_compare(IntPredicate::ULT, jv, n, "inn")
+            .unwrap();
+        builder.build_conditional_branch(inn, bty, next).unwrap();
+        builder.position_at_end(bty);
+        // SAFETY: j < n, the host's array of n atoms.
+        let ap = unsafe { builder.build_in_bounds_gep(atom_ty, atoms, &[jv], "ap") }.unwrap();
+        let tp = builder.build_struct_gep(atom_ty, ap, 0, "atp").unwrap();
+        let ty = builder
+            .build_load(i32t, tp, "aty")
+            .unwrap()
+            .into_int_value();
+        let isf = builder
+            .build_int_compare(IntPredicate::EQ, ty, i32t.const_int(1, false), "isf")
+            .unwrap();
+        builder.build_conditional_branch(isf, bcp, bno).unwrap();
+        builder.position_at_end(bcp);
+        let fp = builder.build_struct_gep(atom_ty, ap, 1, "afp").unwrap();
+        let v = builder.build_load(f32t, fp, "av").unwrap();
+        // SAFETY: j < HOST_MAX_FLOATS, the array's length.
+        let dp = unsafe { builder.build_in_bounds_gep(f32t, buf, &[jv], "fp") }.unwrap();
+        builder.build_store(dp, v).unwrap();
+        builder.build_unconditional_branch(next).unwrap();
+    }
+    builder.position_at_end(next);
+    let c = p(0).into_pointer_value();
+    let off = |v: PointerValue<'ctx>| (st.slot_byte_off(st.index_of(v)) / CTX_SLOT_BYTES) as usize;
+    let nowp = ctx_slot_ptr(builder, c, off(cl.now), "ctl_now");
+    let base = ctx_slot_ptr(builder, c, off(q.base), "q_state");
+    let now = builder.build_load(i32t, nowp, "now").unwrap();
+    let r = builder
+        .build_call(
+            push,
+            &[
+                base.into(),
+                now.into(),
+                t.into(),
+                p(2).into(),
+                buf.into(),
+                n.into(),
+            ],
+            "r",
+        )
+        .unwrap()
+        .try_as_basic_value()
+        .basic()
+        .unwrap();
+    builder.build_return(Some(&r)).unwrap();
 }
 
 /// The ctx ABI's aliasing contract (docs/STATE-ABI.md "Aliasing"), told to LLVM on the process function `pf`, so
@@ -4072,3 +4250,6 @@ mod fullrun_tests;
 
 #[cfg(test)]
 mod linetick_tests;
+
+#[cfg(test)]
+mod send_index_tests;

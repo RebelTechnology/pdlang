@@ -154,7 +154,9 @@ int main(int argc, char **argv) {
   hv_uint32_t *hash = malloc(((size_t)nev + 1) * sizeof *hash);
   void *msg_buf = malloc(hv_msg_getByteSize(TEST_EVENT_MAX));
   if (!hash || !msg_buf) { fprintf(stderr, "out of memory\n"); return 2; }
-  for (int i = 0; i < nev; i++) hash[i] = ev[i].by_hash ? ev[i].hash : receiver_hash(c, ev[i].name);
+  /* An event the host expects refused (tests/events.h `!<target>`) reaches no receive: nothing is sent for it. */
+  for (int i = 0; i < nev; i++)
+    hash[i] = ev[i].by_hash ? ev[i].hash : ev[i].refused ? 0 : receiver_hash(c, ev[i].name);
   int nin = hv_getNumInputChannels(c), nout = hv_getNumOutputChannels(c);
   int nch = nout > 2 ? nout : 2;
   float *in = calloc((size_t)(nin > 0 ? nin : 1) * TICK, sizeof(float));
@@ -165,7 +167,9 @@ int main(int argc, char **argv) {
     for (; next < nev && ev[next].frame <= done; next++) {
       test_event *e = &ev[next];
       int one = e->kind == 3 && e->n == 1 && e->delay_ms == 0; /* a one-atom msg: hvcc's call for that atom */
-      if (one && e->type[0] == TEST_ATOM_SYMBOL) {
+      if (e->refused) {
+        continue;
+      } else if (one && e->type[0] == TEST_ATOM_SYMBOL) {
         hv_sendSymbolToReceiver(c, hash[next], e->sym[0]);
       } else if ((e->kind == 0 || (one && e->type[0] == TEST_ATOM_BANG)) && e->delay_ms == 0) {
         hv_sendBangToReceiver(c, hash[next]);

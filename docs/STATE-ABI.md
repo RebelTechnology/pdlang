@@ -20,6 +20,9 @@ int32_t pdlang_block_info(int32_t index, pdlang_block_info_t *info);  /* the blo
 void    pdlang_init_blocks(void *const *blocks, double sr);  /* blocks[i] = block i's base (its size/align/offset from the table) */
 /* cycle 54, only in a patch with a host receiver (see "Host message input" at the end): */
 int32_t pdlang_send_message(void *ctx, uint32_t receiver_hash, double delay_ms, const float *atoms, int32_t n);
+/* in every module that has pdlang_send_message, the same input addressed by pdlang_param_info index ("Host message
+   input", "By descriptor index"): */
+int32_t pdlang_send(void *ctx, int32_t receiver, double delay_ms, const pdlang_atom *atoms, int32_t n);
 /* cycle 55, IMPORTED (declared, never defined) only by a patch with a MIDI output object or (cycle 89) a user
    `s __hv_<x>out @hv_param` (see "Host output"): */
 void    pdlang_host_send(void *ctx, uint32_t send_hash, uint32_t ts_samples, const float *atoms, int32_t n);
@@ -1150,6 +1153,30 @@ the corpus, see the cycle-93 fragment). `pdlang_render` has no host input: there
 - **Contract:** call it between `pdlang_process` calls (not from inside `pdlang_host_print`: hvcc would stamp such
   a message with the block start and run it next block, pdlang with the current sample — not modelled); not
   thread-safe per ctx (rule 5).
+
+### By descriptor index: `pdlang_send`
+
+```c
+int32_t pdlang_send(void *ctx, int32_t receiver, double delay_ms,
+                    const pdlang_atom *atoms, int32_t n);   /* 1 = queued, 0 = refused */
+```
+
+The same host input addressed by the receiver's index in `pdlang_param_info`'s table instead of its hash (the first
+step of host ABI 2, docs/DESIGN-host-abi.md sections 4, 5 and 9: `PDLANG_CTX_ABI` stays 1 and `pdlang_send_message`
+stays exported, unchanged). Every module that defines `pdlang_send_message` defines it. `receiver` is the index of an
+input entry (type 0, 2 or 4); a host finds it by name once after `pdlang_init`. The call is a bounds check and a load
+from a rodata table, one word per descriptor entry: the entry's dispatch target and the counts it takes, or -1 for an
+output entry. Then each atom must be a float (`type` 1), whose `f` is copied, and the message is queued exactly as
+`pdlang_send_message` queues it (one shared function, `pdlang_q_push`: the same timestamp, queue order, dispatch and
+pending cap). Results: `1` queued; `0` for an index out of range (negative included), an output entry's index, an atom
+that is not a float (a symbol; a bang atom: a bang is `n == 0`, and Pd's messages hold no bang atom), a count the
+receiver does not take (1..=4 floats; `n == 0`, a bang, only for an `@hv_event` receiver, as `pdlang_send_message`),
+and 256 messages pending. An input entry whose name has no host target (case (b) of "Receives that HAVE an in-patch
+sender") answers 0, as its hash does. Symbols, selectors and longer lists are refused until the queue takes them (H3); the MIDI
+input names (`__hv_notein`, ...) have no entry yet, so a host reaches them by hash only (H2b gives them type-4
+entries). Unit tests: `crates/pdlang-codegen/src/lower/abi/send_index_tests.rs` (hvcc and pdlang mode); the suite's
+`tests/host.c` sends every event addressed by name through it, and `cases/hostabi.mk`'s `phab_range` /
+`phab_outidx` hold the refusals of an index out of range and of an output entry.
 
 **Layout (cell group 4r, additive).** In a queue patch with host targets the node count is `N = S + 1 + F +
 256` (S = the delay slots, 8 x D in hvcc mode), the payload width `P >= 5`, and ONE word follows the scratch word: `q_hcnt` (u32, pending host messages,

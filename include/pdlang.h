@@ -22,6 +22,12 @@ extern "C" {
 #endif
 
 typedef struct {
+  uint32_t type;       /* 0 bang, 1 float, 2 symbol */
+  float f;
+  const char *s;
+} pdlang_atom;
+
+typedef struct {
   const char *name;    /* the receive / send name as written */
   uint32_t hash;       /* hvcc's hash of the name */
   int32_t type;        /* 0 parameter in, 1 parameter out, 2 event in, 3 event out,
@@ -42,12 +48,6 @@ typedef struct {
   uint32_t per_sample; /* estimated 4-byte accesses per sample (a rank, not a contract) */
   uint32_t offset;     /* the block's byte offset in the back-to-back pdlang_init(ctx) layout */
 } pdlang_block_info_t;
-
-typedef struct {
-  uint32_t type;       /* 0 bang, 1 float, 2 symbol */
-  float f;
-  const char *s;
-} pdlang_atom;
 
 typedef struct {
   float *data;         /* in: the table's own block (no -resize), or NULL (-resize: the host allocates)
@@ -89,6 +89,9 @@ void pdlang_process_in(void *ctx, const float *const *in, float *const *out, int
 
 /* Queue a message of n floats for a receiver; 1 = queued, 0 = refused. */
 int32_t pdlang_send_message(void *ctx, uint32_t receiver_hash, double delay_ms, const float *atoms, int32_t n);
+
+/* Queue a message for the input entry at pdlang_param_info index receiver: n float atoms, or a bang (n == 0); 1 = queued, 0 = refused. */
+int32_t pdlang_send(void *ctx, int32_t receiver, double delay_ms, const pdlang_atom *atoms, int32_t n);
 
 /* Describe host parameter number index; returns the number of entries. */
 int32_t pdlang_param_info(int32_t index, pdlang_param_info_t *info);

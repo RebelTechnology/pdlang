@@ -1077,6 +1077,7 @@ mod tests {
         assert!(!plain.contains(&hash));
         assert!(!other.contains(&hash));
         assert!(all.contains("@pdlang_send_message(") && all.contains(&hash));
+        assert!(all.contains("@pdlang_send(") && !plain.contains("@pdlang_send("));
         assert!(named.contains(&hash));
     }
 }

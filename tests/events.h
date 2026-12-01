@@ -21,6 +21,12 @@
  * the mode's: in Pd a leading symbol is the selector (`msg r s:set f:3` is the message `set 3`, `msg r s:symbol
  * s:foo` the symbol `foo`), otherwise one bang, one float or a list; in hvcc atom i is the message's element i and
  * there is no selector. Each renderer says how it sends one.
+ *
+ * A <receive> written `!<target>` is an event the host expects refused: tests/host.c makes the call and fails the
+ * render unless the module answers 0, and the oracles send nothing for it (the refused call reaches no receive, so
+ * the golden is the trace without it). <target> is `#<index>`, a pdlang_param_info index (any integer: one out of
+ * range is refused), or a name, the descriptor entry of that name whatever its type (an output entry's index is
+ * refused).
  */
 #ifndef TESTS_EVENTS_H
 #define TESTS_EVENTS_H
@@ -47,6 +53,9 @@ typedef struct {
   double delay_ms; /* the event's delay, else 0 */
   int by_hash;     /* 1: a list or msg to an hvcc receiver hash (`hash`), not a name */
   uint32_t hash;
+  int refused;     /* 1: a `!<target>` event, which the host expects refused (`name` is the target without the `!`) */
+  int by_index;    /* 1: a `!#<index>` event (`index`), not a name */
+  long index;
   char name[256];
 } test_event;
 
@@ -153,6 +162,17 @@ static test_event *test_events_read(const char *path, int *n) {
     }
     if (frame < 0 || frame % 64 != 0 || (*n && frame < ev[*n - 1].frame)) goto bad;
     e->frame = frame;
+    if (name[0] == '!') {
+      if (e->by_hash || !name[1]) goto bad;
+      e->refused = 1;
+      memmove(name, name + 1, strlen(name));
+      if (name[0] == '#') {
+        char *iend;
+        e->index = strtol(name + 1, &iend, 10);
+        if (iend == name + 1 || *iend) goto bad;
+        e->by_index = 1;
+      }
+    }
     snprintf(e->name, sizeof e->name, "%s", name);
     (*n)++;
   }

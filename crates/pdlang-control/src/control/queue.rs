@@ -446,7 +446,8 @@ pub(crate) enum QShape {
 pub struct QTarget {
     pub delay: Option<u32>,
     /// Cycle 54 (B60 step 1): a HOST target: the receiver hash a host addresses through
-    /// `pdlang_send_message` (hvcc's `hv_sendMessageToReceiver`); its shape is `npay` floats.
+    /// `pdlang_send_message` (hvcc's `hv_sendMessageToReceiver`), and the target of its descriptor entry's index
+    /// (`pdlang_send`); its shape is `npay` floats.
     pub host: Option<u32>,
     pub(crate) shape: Vec<QShape>,
     pub npay: u32,

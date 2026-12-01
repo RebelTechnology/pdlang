@@ -4,8 +4,8 @@ The design of `PDLANG_CTX_ABI 2`: one general host message call into the patch (
 (`pdlang_host_send`), both over `pdlang_atom`, with receivers and sends addressed by their index in
 `pdlang_param_info`'s table instead of by hvcc's name hash. It replaces today's float-only `pdlang_send_message`
 (docs/STATE-ABI.md "Host message input: `pdlang_send_message`") and the float-only, hash-addressed
-`pdlang_host_send` (STATE-ABI.md "Host output: the `pdlang_host_send` import"). Nothing here is built yet: section 9 is
-the build plan. The size and cost numbers are static (no hardware, D16) and come from docs/OWL-PROFILING.md section 26,
+`pdlang_host_send` (STATE-ABI.md "Host output: the `pdlang_host_send` import"). Section 9 is the build plan and says
+which steps are built (H0, H1 and H2a: `pdlang_send` beside the ABI-1 calls). The size and cost numbers are static (no hardware, D16) and come from docs/OWL-PROFILING.md section 26,
 which measured today's per-count dispatch against a prototype of the one-path dispatch on the 54 gated OWL library
 patches.
 
@@ -248,6 +248,26 @@ and the `harness/testdata/<topic>-cycleNN/` probes that only mention the old nam
 are (they record what was measured then). Probably two tasks: H2a the compiler and header, H2b the shims, examples and
 the harness's Python drivers (`harness/midi_vectors.py`, `bench_pd.py`, `test_plib.py`, `aeabi_census.py`,
 `harness/forms/*`).
+
+H2 is split into two steps. **H2a (built)** is additive: every module that exports `pdlang_send_message` also exports
+`pdlang_send(ctx, receiver, delay_ms, atoms, n)` by descriptor index (floats, and a bang as `n == 0` only where
+`pdlang_send_message` takes one, an `@hv_event` receiver), declared in `include/pdlang.h` beside the old call, which
+stays exported and unchanged, with `PDLANG_CTX_ABI` 1 (STATE-ABI.md "Host message input", "By descriptor index"). The
+index table is section 4's: one rodata word per entry, its target and the counts the target takes, or -1. Both calls
+queue through one shared function (`pdlang_q_push`, ctx ABI only), so the queueing code is in the object once; the
+kind mask of section 5 is not built (a count the target does not take answers 0, as before). `tests/host.c` sends
+every name-addressed event through `pdlang_send`; the suite's hash-addressed events (the `0x...` receives of
+`cases/hvmidi.mk`, to `__hv_notein` and the other MIDI receivers) stay on `pdlang_send_message`, because those
+receivers have no descriptor entry until H2b, which is why H2a keeps the old call. A `!<target>` event (tests/events.h)
+is one the host expects refused; `cases/hostabi.mk`'s `phab_range` (an index out of range) and `phab_outidx` (an output
+entry's index) are its rows. Measured (OWL-PROFILING section 26, "H2a"): the 54 patches' summed M4 object `.text`
+grows by 1.9% (hvcc) and 1.2% (pdlang), the new entry point, which the OWL link keeps (pdlang emits one `.text`
+section, so `--gc-sections` cannot drop it). `phab_dollar0` stays `#off`: its bang into a plain `$0` receive is H3's
+(a bang reaches only an `@hv_event` receiver), and its instance names differ (libpd numbers the two instances 1004 /
+1005, pdlang's build exposes `1002-x` / `1004-x`): H2b or H3 settles the instance names. **H2b (next)** switches
+`pdlang_host_send` to the index, adds the type-4 MIDI input and type-5 entries, removes `pdlang_send_message` from the
+ABI (leaving the static inline wrapper of section 1), sets `PDLANG_CTX_ABI 2`, and moves the shims, examples, JIT unit
+tests and Python drivers over.
 
 **H3 (after H2).** Symbols, selectors, lists: the symbol lookup in `pdlang_send`, the selector methods per first-hop
 class, lists up to N in the pd modes and hvcc mode. Rows (the rest of DONE WHEN): symbol, a list longer than 4 (with

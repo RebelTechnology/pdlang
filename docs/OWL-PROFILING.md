@@ -1873,3 +1873,26 @@ what would take `.text` toward the prototype's -2.6% to -4.8%; it is not built.
 ci/container.sh run sh measure_h1.sh pick.txt <out> > measure_h1.log   # base and H1, .text and the M4 ctx size
 python3 sum_h1.py measure_h1.log > sum_h1.txt
 ```
+
+**H2a (DESIGN-host-abi.md section 9; base `aa6a159c`).** `pdlang_send` by descriptor index beside `pdlang_send_message`,
+both queueing through one non-inlined `pdlang_q_push`. The same 54 patches and flags, M4 only (all 216 objects built;
+every AFTER object defines `pdlang_send`, no base object does):
+
+| mode, cpu | base | H2a (built) | per patch, H2a - base (min / median / max) | larger / smaller |
+|---|---|---|---|---|
+| hvcc, M4 | 552859 | 563151 (+10292, +1.86%) | +12 / +192 / +224 | 54 / 0 |
+| pdlang, M4 | 866901 | 876957 (+10056, +1.16%) | +12 / +190 / +236 | 54 / 0 |
+
+The base equals H1's built column above. The growth is the new entry point (4_saw, hvcc: `pdlang_send` 126 B, the
+bounds check, the table load, the count check and the four float atoms' type checks and copies) plus the call that now
+joins `pdlang_send_message` (424 B -> 206 B) to `pdlang_q_push` (248 B); the +12 B rows (MagusCVTrigger) have no
+descriptor input entry with a host target, so `pdlang_send` answers 0 at once. pdlang emits one `.text` section per
+object, so the OWL link's `--gc-sections` keeps `pdlang_send` whether or not the host calls it: the growth is the
+device's. A first build that inlined the queueing into both entries measured +21536 B (+3.9%, hvcc) and +25412 B
+(+2.9%, pdlang), its log not kept. H2b removes `pdlang_send_message` from the ABI, and with it the second caller.
+
+```sh
+# scripts and logs in the loop's .10km/evidence/cycle344-worker1-pi7377lk/; pdlang_base / pdlang_branch: release builds
+ci/container.sh run sh measure_h2a.sh pick.txt <out> > measure_h2a.log   # base and H2a, M4 .text, pdlang_send defined
+python3 sum_h2a.py measure_h2a.log > sum_h2a.txt
+```
