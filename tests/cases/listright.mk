@@ -1,5 +1,5 @@
 # Pd's `list append` / `prepend` / `split` (src/x_list.c at f009fd8d) whose right inlet is set at run time, on the
-# run-time queue in libpd and pdlang mode (docs/DESIGN-control-runtime.md, "Lists' stored lists"): every message into
+# run-time queue in libpd and pdlang mode (docs/DESIGN-control-runtime.md section 96): every message into
 # the right inlet has the creation atoms' shape, its floats stored in queue cells, or is a constant the init target
 # sends. Each patch is metro-driven, prints what the list sends and drives a `dac~`; each row checks the audio and
 # the trace in libpd and pdlang mode vs libpd. Same row form as signal.mk.

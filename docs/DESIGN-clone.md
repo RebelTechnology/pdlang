@@ -187,8 +187,9 @@ fractional instance number is dropped where Pd casts it to an int (p278r).
   does (a list, a float, a bang, `symbol hi`, `foo 2`, `1 foo 2`, `foo`: line-exact, inf dB, p279a-d), and an unconnected
   right inlet keeps the creation atoms, which is all the router and the probe abstraction `p278_c` use. hvcc mode keeps
   its refusal ("`list prepend` with creation args after the sub-selector ..."), as do `list append <atoms>` and
-  `list split <atoms>` in every mode. A right inlet set at run time is refused (`` `list prepend`: a run-time right inlet
-  is not lowered by pdlang ``) except a constant a loadbang's message box sends in the init target. A host-fed `route all`,
+  `list split <atoms>` in every mode. A right inlet set at run time is lowered when its message has the creation atoms'
+  shape (queue cells, `docs/DESIGN-control-runtime.md` section 96) or is a constant a loadbang's message box sends in
+  the init target; another shape is refused (`` `list prepend`: a run-time right inlet is not lowered by pdlang (...) ``). A host-fed `route all`,
   `t a a a` and `route 0 1 2` lower and run on the pdlang side: p279h is p278q's router with three `p278_c <n>` instances
   and matches libpd in both pd modes (3.2 item 3).
 
