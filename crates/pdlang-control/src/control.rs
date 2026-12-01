@@ -855,6 +855,10 @@ mod hpsig_cycle97_tests;
 #[cfg(test)]
 mod clip_main_tests;
 
+/// libpd / pdlang mode: a queue `snapshot~` reading a `clip~` whose bound a message sets.
+#[cfg(test)]
+mod clipsnap_tests;
+
 /// Cycle 99 (w2-binsc): B-OP7 (e), a signal binop inlet fed by a signal AND a control edge where hvcc compiles the patch.
 #[cfg(test)]
 mod binsc_cycle99_tests;

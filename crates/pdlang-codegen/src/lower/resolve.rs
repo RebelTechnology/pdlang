@@ -3752,6 +3752,10 @@ mod lopsig_tests;
 #[cfg(test)]
 mod pdclip_tests;
 
+/// libpd / pdlang mode: a queue `snapshot~` reading a `clip~` whose bound a message sets (`resolve_sig`'s queue cell).
+#[cfg(test)]
+mod clipsnap_tests;
+
 /// pdlang mode's `minmax-nm`: `nnan nsz` on `max~` / `min~` / `clip~`'s compares and selects, none in libpd mode.
 #[cfg(test)]
 mod minmax_nm_tests;
