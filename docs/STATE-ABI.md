@@ -1143,8 +1143,8 @@ the corpus, see the cycle-93 fragment). `pdlang_render` has no host input: there
   ([Q3]; probe p54a: two `notein`).
 - **Results:** `1` queued; `1` also for a hash with no receiver in this patch (hvcc queues it and drops it at the
   drain, [Q3] `default: return;`); `0` for the hash of a receive hvcc delivers to but this plan could not make a host target
-  (cycle 94, "Receives that HAVE an in-patch sender" below), for `n` outside 1..=4 (`HOST_MAX_FLOATS`: one compiled dispatch target per
-  receiver and float count; hvcc would deliver any count — a pdlang limit) and when 256 host messages
+  (cycle 94, "Receives that HAVE an in-patch sender" below), for `n` outside 1..=4 (`HOST_MAX_FLOATS`: the counts the receiver's
+  one dispatch target has an arm for; hvcc would deliver any count — a pdlang limit) and when 256 host messages
   (`HOST_NODES`) are already pending (hvcc returns false when its 11 KB input ring buffer is full; the capacities
   differ). Unit tests `host_send_results_and_bound`, `jit_equals_reference_host_input`.
 - **Contract:** call it between `pdlang_process` calls (not from inside `pdlang_host_print`: hvcc would stamp such
@@ -1152,10 +1152,17 @@ the corpus, see the cycle-93 fragment). `pdlang_render` has no host input: there
   thread-safe per ctx (rule 5).
 
 **Layout (cell group 4r, additive).** In a queue patch with host targets the node count is `N = S + 1 + F +
-256` (S = the delay slots, 8 x D in hvcc mode), the payload width `P >= 4`, and ONE word follows the scratch word: `q_hcnt` (u32, pending host messages,
-init 0; incremented by a send, decremented when such a node is dispatched). Example (measured from the emitted IR):
-verbatim `test-notein.pd` (D = 0): N = 257, P = 4, 5 dispatch targets (the loadbang + `__hv_notein` x 1..4 floats),
-`pdlang_ctx_size()` = **7280**. hvcc mode (cycle 121) adds `q_free` as the block's last word; libpd / pdlang mode
+256` (S = the delay slots, 8 x D in hvcc mode), the payload width `P >= 5`, and ONE word follows the scratch word: `q_hcnt` (u32, pending host messages,
+init 0; incremented by a send, decremented when such a node is dispatched). A host message's node holds its `n` floats in
+payload words 0..n and the message **header** in word 4 (`HOST_MAX_FLOATS`): `n` in bits 0-7, atom `i`'s kind in bits
+`8 + 2i`, `9 + 2i` (0 bang, 1 float, 2 symbol; ABI 1 sends floats only, so the kinds are 1), a bang 0 (docs/DESIGN-host-abi.md
+section 3, the header after the atoms). Each host receiver is ONE dispatch target: its body reads the header and branches
+on it to one arm per message it takes (1 float, then 2..4 floats, then the bang of a receiver that takes one), each arm
+the message sent into the receives; the send stores the header and selects the target by the hash alone, answering 0
+for a count the target has no arm for. Nothing a host sees changes (`PDLANG_CTX_ABI` 1). Example (measured from the
+emitted IR, hvcc mode): verbatim `test-notein.pd` (`tests/patches/hvmidi/hvmidi-test-notein.pd`, D = 0): N = 257, P = 5, 2
+dispatch targets (the loadbang + `__hv_notein`), `pdlang_ctx_size()` = **8304** (7280 with a target per float count and
+P = 4). hvcc mode (cycle 121) adds `q_free` as the block's last word; libpd / pdlang mode
 (cycle 122) keep their block size (`q_free` and `q_hint` reuse two words); the 256 host nodes are still reserved in N
 and `q_hcnt` still bounds them (the
 257th pending send returns 0; unit tests `hvqueue_cycle121_tests::host_limit_and_pool_reuse` and
@@ -1196,7 +1203,7 @@ an outgoing connection as a receiver the host addresses by the hash of its name,
 (hvcc's and libpd's rule, and the library's default); a value GUI's generated receive with no in-patch sender always is. Any other plain
 receive is internal: with an in-patch sender it has no dispatch target and no type-4 entry; with none it never fires, is compiled
 as a comment and is warned (`unexposed-receive`, docs/CLI.md). So an exposed receive is a HOST receiver on the ctx ABI, with the same entry point, hash, timestamp, queue order and result codes as
-above: one dispatch target per float count 1..4 **and a bang** (`n = 0`, as an `@hv_event` takes it: hvcc's
+above: one dispatch target taking 1..4 floats **and a bang** (`n = 0`, as an `@hv_event` takes it: hvcc's
 `hv_sendBangToReceiver`, HR14 HR15); a descriptor entry of type 4 ("Host parameters": hvcc's getParameterInfo lists none, `pdlang_param_info`
 does, so a patch whose only host receivers are plain ones exports it); no extra cell. The receives of one name are one receiver whose connections run in
 hvcc's priority order (deeper first, same level in file order, HR02 HR04). Which receives: a connected `r` / `receive` (or a GUI's
@@ -1381,7 +1388,7 @@ master's corpus-errors 1062 / 0, negative 336 / 0; `35ea9b65:harness/evidence/hv
   module's lifetime). Out of range: hvcc's `"invalid parameter index"`, hash 0, type 0, 0 / 0 / 0, `raw` = `vtype` = "".
   Callable at any time (it reads no ctx state; no `ctx` argument).
 - **Host input to an extern receive** = `pdlang_send_message(ctx, hash, delay_ms, atoms, n)` ("Host message input"): every
-  extern receive name is a HOST receiver (one dispatch target per float count 1..=4), and an `@hv_event` receiver also takes
+  extern receive name is a HOST receiver (one dispatch target taking 1..=4 floats), and an `@hv_event` receiver also takes
   **`n = 0` = a bang** (hvcc's `hv_sendBangToReceiver`, [H2] [H3]); `n = 0` to a float-only receiver returns 0. hvcc never
   sends a parameter's default at init ([G3]: the constructor schedules only the loadbang) and never clamps a host value to
   [min, max] (metadata only; probe p58a sends 12 to a max-10 receiver and both print 12). The same timestamps, queue order and

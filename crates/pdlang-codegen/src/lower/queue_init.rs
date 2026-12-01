@@ -4000,8 +4000,9 @@ fn build_env_kernel<'ctx>(
 /// ts = now + (hv_uint32_t)(max(0, delay_ms) * (sr / 1000.0)) in f64; the message is queued
 /// with the next insertion number (FIFO behind everything already queued), so it runs at its ts
 /// in queue order. Returns 1 (queued; also for a hash with no receiver here: hvcc queues it and
-/// drops it at the drain), 0 (a float count 1..=HOST_MAX_FLOATS this receiver was not compiled for,
-/// or HOST_NODES host messages already pending: hvcc's full input queue returns false).
+/// drops it at the drain), 0 (a count the receiver's one target does not take, `QTarget::host_takes`,
+/// or HOST_NODES host messages already pending: hvcc's full input queue returns false). The node's payload is the
+/// floats in words 0..n and the message header in word `QTarget::HOST_HDR_WORD`, which the target's body branches on.
 fn build_queue_send<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
@@ -4049,11 +4050,17 @@ fn build_queue_send<'ctx>(
                     "hh",
                 )
                 .unwrap();
+            // The counts the target takes (`QTarget::host_takes`): 1..=npay floats, and 0 (a bang) for an
+            // `@hv_event` receiver; one unsigned compare `n - lo <= npay - lo`.
+            let lo = u64::from(!tg.host_bang);
+            let nlo = builder
+                .build_int_sub(n, i32t.const_int(lo, false), "nlo")
+                .unwrap();
             let nn = builder
                 .build_int_compare(
-                    IntPredicate::EQ,
-                    n,
-                    i32t.const_int(tg.npay as u64, false),
+                    IntPredicate::ULE,
+                    nlo,
+                    i32t.const_int(tg.npay as u64 - lo, false),
                     "nn",
                 )
                 .unwrap();
@@ -4236,6 +4243,32 @@ fn build_queue_send<'ctx>(
         builder.build_unconditional_branch(bsk).unwrap();
         builder.position_at_end(bsk);
     }
+    // the header after the atoms (`QTarget::host_header`): n | (((1 << 2n) - 1) & 0x55555555) << 8, every atom a
+    // float (n <= HOST_MAX_FLOATS, matched above)
+    let n2 = builder.build_left_shift(n, one, "hn2").unwrap();
+    let km = builder
+        .build_int_sub(builder.build_left_shift(one, n2, "hk").unwrap(), one, "hkm")
+        .unwrap();
+    let kinds = builder
+        .build_and(km, i32t.const_int(0x5555_5555, false), "hkd")
+        .unwrap();
+    let kinds = builder
+        .build_left_shift(kinds, i32t.const_int(8, false), "hks")
+        .unwrap();
+    let hdr = builder.build_or(kinds, n, "hdr").unwrap();
+    let ph = builder
+        .build_int_add(
+            pbase,
+            i32t.const_int(
+                pdlang_control::control::QTarget::HOST_HDR_WORD as u64,
+                false,
+            ),
+            "ph",
+        )
+        .unwrap();
+    builder
+        .build_store(qw(builder, base, ph, "php"), hdr)
+        .unwrap();
     // (`pdlang_q_ins` lowered q_min / pmin)
     builder
         .build_store(hcp, builder.build_int_add(hc, one, "hc1").unwrap())

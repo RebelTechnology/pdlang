@@ -1846,3 +1846,30 @@ ci/container.sh run sh measure_nl.sh pick.txt <out> > measure_nl.log  # AFTER (o
 python3 vsum.py measure.log measure_nb.log measure_nl.log; python3 mdtable.py pick.txt measure.log measure_nl.log
 ci/container.sh run sh -c 'xargs sh permsg.sh <out> < pmlist.txt' > permsg.log   # per-message counts, llvm-mca
 ```
+
+**The built step (H1, DESIGN-host-abi.md section 9; base `01dbd37a`).** One target per receiver whose body branches on
+the message header (payload word 4, after the atoms) to one arm per count: 1 float, 2, 3 and 4 floats (each the list
+sent into the receives, as the per-count targets did: every 2-4-float message behaves as before), and the bang of an
+`@hv_event` receiver. It keeps the list bodies, so it saves the dispatch (the select and the target table) but not the
+list paths the prototype's AFTER build dropped. The same 54 patches, flags and builds (all 432 objects built):
+
+| mode, cpu | base | H1 (built) | per patch, H1 - base (min / median / max) | larger / smaller |
+|---|---|---|---|---|
+| hvcc, M4 | 557523 | 552859 (-4664, -0.8%) | -560 / -56 / +488 | 11 / 42 |
+| hvcc, M7 | 541467 | 534067 (-7400, -1.4%) | -832 / -88 / +432 | 7 / 47 |
+| pdlang, M4 | 872497 | 866901 (-5596, -0.6%) | -956 / -124 / +2580 | 7 / 47 |
+| pdlang, M7 | 848221 | 837865 (-10356, -1.2%) | -1760 / -220 / +3064 | 8 / 46 |
+
+The largest growths are Fascination_II (pdlang M4 +2580, M7 +3064) and addi_seq (pdlang +2384 / +2404), the two the
+prototype's AFTER build also grew in pdlang mode (the optimiser's inlining of the larger target functions; not broken
+down); hvcc mode's are under 0.5 KB (GlitchyMonoLooper M4 +488, FlynnsFrontier M7 +432). The base column equals the
+measurement above (the same commit content for these files). ctx: +1024 / 1048 / 1328 B (min / median / max) in hvcc
+mode, +1024 / 1040 / 5296 B in pdlang mode (TralfamadorianDelay), the one header word per node the prototype measured.
+Sharing the list arms' first hop with the float arm (a run-time-length list method per first-hop class, section 2) is
+what would take `.text` toward the prototype's -2.6% to -4.8%; it is not built.
+
+```sh
+# scripts and logs in the loop's .10km/evidence/cycle343-worker1-1lzr5mc9/; pdlang_base / pdlang_branch: release builds
+ci/container.sh run sh measure_h1.sh pick.txt <out> > measure_h1.log   # base and H1, .text and the M4 ctx size
+python3 sum_h1.py measure_h1.log > sum_h1.txt
+```

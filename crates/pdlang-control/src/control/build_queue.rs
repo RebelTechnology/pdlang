@@ -1960,60 +1960,79 @@ fn bq_init_target(sim: &mut QSim, inits: &[usize]) -> Result<(), String> {
     Ok(())
 }
 
-/// Targets 1: one HOST target per (host receiver, float count).
+/// Targets 1: one HOST target per host receiver.
 fn bq_host_targets(
     sim: &mut QSim,
     host_names: &[String],
     host_events: &HashSet<String>,
 ) -> Result<(), String> {
-    // Cycle 54: one HOST target per (host receiver, float count 1..=HOST_MAX_FLOATS): the message's
-    // floats go out of every receiver of the name, in hvcc's receiver order (the bus order, as an
-    // in-patch `s`), at the message's own ts (Heavy_NAME.cpp scheduleMessageForReceiver, [Q3]).
+    // One HOST target per host receiver (docs/DESIGN-host-abi.md section 2): the message's floats go out of every
+    // receiver of the name, in hvcc's receiver order (the bus order, as an in-patch `s`), at the message's own ts
+    // (Heavy_NAME.cpp scheduleMessageForReceiver, [Q3]). The body reads the message header (payload word
+    // `QTarget::HOST_HDR_WORD`) and branches on it to one arm per message the receiver takes: 1 float first (the
+    // common message), then lists of 2..=HOST_MAX_FLOATS floats, then a bang for an `@hv_event` receiver
+    // (hv_sendBangToReceiver, [H2] [H3]). Each arm is the message sent into the receives, so a list reaches each
+    // first-hop box as that class's own list method (the queue's per-class model, `QSim::emit`); a continuation two
+    // arms share is outlined by the shared-body pass like any other.
     for name in host_names {
+        let bang = host_events.contains(name);
+        // the receiver's budget charge (`QSim::targets_full`): one slot per count it takes
+        if sim.targets_used() + HOST_MAX_FLOATS as usize + usize::from(bang) > MAX_QUEUE_TARGETS {
+            return Err(format!(
+                "control: host receiver `{}`: {}",
+                name, QUEUE_TARGETS_REFUSAL
+            ));
+        }
         let h = hv_hash_str(name);
         let rs = sim.bus.get(name).cloned().unwrap_or_default();
-        // Cycle 58: an `@hv_event` receiver also takes a BANG from the host (n = 0 atoms:
-        // hv_sendBangToReceiver, [H2] [H3]); every other host receiver keeps 1..=4 floats.
-        let k0 = if host_events.contains(name) { 0 } else { 1 };
-        for k in k0..=HOST_MAX_FLOATS {
-            if sim.targets.len() >= MAX_QUEUE_TARGETS {
-                return Err(format!(
-                    "control: host receiver `{}`: {}",
-                    name, QUEUE_TARGETS_REFUSAL
-                ));
-            }
-            sim.nloc = 0;
-            let mut body = Vec::new();
+        let mut counts: Vec<u32> = (1..=HOST_MAX_FLOATS).collect();
+        if bang {
+            counts.push(0);
+        }
+        sim.nloc = 0;
+        let hdr = sim.nloc;
+        sim.nloc += 1;
+        let mut arms: Vec<(u32, Vec<QStmt>)> = Vec::new();
+        for k in counts {
+            let mut arm = Vec::new();
             let mut msg = Vec::new();
             for j in 0..k {
                 let l = sim.nloc;
                 sim.nloc += 1;
-                body.push(QStmt::Let(l, QE::Pay(j)));
+                arm.push(QStmt::Let(l, QE::Pay(j)));
                 msg.push(QAtom::F(QV::L(l)));
             }
             if k == 0 {
                 msg.push(QAtom::Bang);
             }
-            // Cycle 83 (B91): a host LIST into a lop~ cutoff / vcf~ q is lowered (the stored cBinop k / moses
-            // threshold), so every float count 1..4 gets its target again (cycle 82 dropped the 2..4-float ones).
             for r in &rs {
-                sim.emit(*r, 0, &msg, &mut body, 0)?;
+                sim.emit(*r, 0, &msg, &mut arm, 0)?;
             }
-            sim.targets.push(QTarget {
-                delay: None,
-                host: Some(h),
-                shape: if k == 0 {
-                    vec![QShape::B]
-                } else {
-                    vec![QShape::F; k as usize]
-                },
-                npay: k,
-                nlocals: sim.nloc,
-                body,
-                env: None,
-                ..QTarget::default()
-            });
+            arms.push((k, arm));
         }
+        // The arms as an `If` chain on the header's bits; the last arm is the chain's final `else` (the send
+        // queues only a message the target takes, `QTarget::host_takes`).
+        let mut chain = arms.pop().map(|(_, a)| a).unwrap_or_default();
+        while let Some((k, a)) = arms.pop() {
+            chain = vec![QStmt::If(
+                QCond::BitsEq(QV::L(hdr), QTarget::host_header(k)),
+                a,
+                chain,
+            )];
+        }
+        let mut body = vec![QStmt::Let(hdr, QE::Pay(QTarget::HOST_HDR_WORD))];
+        body.extend(chain);
+        sim.targets.push(QTarget {
+            delay: None,
+            host: Some(h),
+            shape: vec![QShape::F; HOST_MAX_FLOATS as usize],
+            npay: HOST_MAX_FLOATS,
+            host_bang: bang,
+            nlocals: sim.nloc,
+            body,
+            env: None,
+            ..QTarget::default()
+        });
     }
     Ok(())
 }
@@ -2039,7 +2058,7 @@ fn bq_env_targets(sim: &mut QSim) -> Result<Vec<QEnv>, String> {
             } else {
                 env_args(n)?
             };
-            if sim.targets.len() >= MAX_QUEUE_TARGETS {
+            if sim.targets_full() {
                 return Err(targets_refusal(Some(n)));
             }
             sim.nloc = 0;
@@ -2076,7 +2095,7 @@ fn bq_snap_targets(sim: &mut QSim, snap_nodes: &[&Node]) -> Result<Vec<QSnap>, S
     // order across sub-graphs is checked by lower (HvGraphs) or refused there.
     let mut snaps: Vec<QSnap> = Vec::new();
     for node in snapshot_signal_order(p, snap_nodes) {
-        if sim.targets.len() >= MAX_QUEUE_TARGETS {
+        if sim.targets_full() {
             return Err(targets_refusal(p.node(node)));
         }
         sim.nloc = 0;
@@ -2128,7 +2147,7 @@ fn bq_thr_targets(sim: &mut QSim, thr_nodes: &[&Node]) -> Result<(), String> {
     // (d_ctl.c:797-802): the state read when it runs, a bang out of outlet 0 (high) or outlet 1 (low).
     let mut thrs: Vec<crate::control::QThr> = Vec::new();
     for node in snapshot_signal_order(p, thr_nodes) {
-        if sim.targets.len() >= MAX_QUEUE_TARGETS {
+        if sim.targets_full() {
             return Err(targets_refusal(p.node(node)));
         }
         let cell = *sim.thr_cell.get(&node).expect("threshold~ cell");
@@ -2165,7 +2184,7 @@ fn bq_tabpd_targets(sim: &mut QSim, tabpd_nodes: &[(usize, u32)]) -> Result<(), 
     // `tabplay_tilde_tick` (d_array.c): a bang out of outlet 1.
     let mut tabpd: Vec<crate::control::QTabDone> = Vec::new();
     for &(node, cell) in tabpd_nodes {
-        if sim.targets.len() >= MAX_QUEUE_TARGETS {
+        if sim.targets_full() {
             return Err(targets_refusal(sim.p.node(node)));
         }
         sim.nloc = 0;
@@ -2205,7 +2224,7 @@ fn bq_bang_targets(sim: &mut QSim) -> Result<(), String> {
         if !p.edges.iter().any(|e| e.src_node == node.index) {
             continue;
         }
-        if sim.targets.len() >= MAX_QUEUE_TARGETS {
+        if sim.targets_full() {
             return Err(targets_refusal(Some(node)));
         }
         sim.nloc = 0;
@@ -2789,7 +2808,18 @@ fn bq_plan(
         + sim.tabpd_plan.len() as u32
         + sim.bangs_plan.len() as u32
         + 2 * sim.ext_clock_plan.len() as u32;
-    let max_pay = targets.iter().map(|t| t.npay).max().unwrap_or(0);
+    // A host target's node also holds the message header, after its atoms (`QTarget::HOST_HDR_WORD`).
+    let max_pay = targets
+        .iter()
+        .map(|t| {
+            if t.host.is_some() {
+                t.npay.max(QTarget::HOST_HDR_WORD + 1)
+            } else {
+                t.npay
+            }
+        })
+        .max()
+        .unwrap_or(0);
     let mut line_cells: Vec<(usize, u32)> = sim.line_cell.iter().map(|(n, c)| (*n, *c)).collect();
     line_cells.sort_unstable();
     let line_blocks: Vec<(u32, crate::control::LineBlock)> = line_cells
