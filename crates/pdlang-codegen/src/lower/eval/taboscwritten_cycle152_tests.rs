@@ -115,7 +115,7 @@ fn inserted_sig_is_no_pd_object_in_the_order() {
     }
 }
 
-/// Writer first stays refused with the B112 (a) text in both pd modes; hvcc mode lowers the readers-first patch as
+/// Writer first stays refused with the writer-order text in both pd modes; hvcc mode lowers the readers-first patch as
 /// hvcc builds it (libs/pd/tabosc4~.pd over the table libs/pd/tabwrite~.pd writes, `hvtabosc_tests`).
 #[test]
 fn writer_first_float_is_refused_and_hvcc_unchanged() {
@@ -123,7 +123,7 @@ fn writer_first_float_is_refused_and_hvcc_unchanged() {
         let e = build(WRITER_FIRST, mode).expect_err("refused");
         assert!(
             e.contains("Pd runs the writer before its reader (node 2)")
-                && e.contains("backlog B112 (a)"),
+                && e.contains("evaluated for the whole tick before the reader"),
             "{mode:?}: {e}"
         );
         build(READERS_FIRST, mode).unwrap_or_else(|e| panic!("{mode:?} readers first lowers: {e}"));

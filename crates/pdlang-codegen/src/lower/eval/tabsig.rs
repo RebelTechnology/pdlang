@@ -1234,7 +1234,7 @@ fn tabw_writer(
                         &format!(
                             "table `{}`: Pd runs the writer before its reader (node {}) in the DSP chain, so the \
                              reader sees the whole tick's writes, which pdlang's per-sample body cannot produce (it \
-                             needs the writer's chain evaluated block-major, backlog B112 (a)){}",
+                             would need the writer's chain evaluated for the whole tick before the reader){}",
                             name, r, nested
                         ),
                     ));
@@ -1319,7 +1319,8 @@ fn tabw_set_writer(
                     src,
                     &format!(
                         "table `{}`: Pd runs the `set`-writer (node {}) before this reader in the DSP chain, so the \
-                         reader sees the whole tick's writes, which pdlang's per-sample body cannot produce (B112)",
+                         reader sees the whole tick's writes, which pdlang's per-sample body cannot produce (it would \
+                         need the writer's chain evaluated for the whole tick before the reader)",
                         name, w.index
                     ),
                 ))

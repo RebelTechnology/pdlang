@@ -19,11 +19,7 @@ const ALLOWED: &[(&str, &str)] = &[
 ];
 
 /// Whole files whose texts wait for a later step (another change owns them).
-const ALLOWED_FILES: &[&str] = &[
-    "crates/pdlang-control/src/control/prims.rs",
-    "crates/pdlang-codegen/src/lower/eval/tabsig.rs",
-    "crates/pdlang-codegen/src/lower/build.rs",
-];
+const ALLOWED_FILES: &[&str] = &["crates/pdlang-control/src/control/prims.rs"];
 
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
