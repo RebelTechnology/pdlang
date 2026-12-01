@@ -5,8 +5,9 @@
  * Same input and output format as tests/host.c: adc~ reads tests/input.h's two channels; the output is
  * stereo float32 interleaved, and one "<ms>\t<text>" line per console line, <ms> being Pd's logical time
  * when the line was posted. Host events (tests/events.h): each is sent with libpd_float / libpd_bang (a list:
- * libpd_finish_list) before the tick that starts at its frame; a receive name no object binds fails the render
- * (exit 3), as does a list to an hvcc receiver hash or an event with a delay, which Pd has no meaning for.
+ * libpd_finish_list; a msg: send_msg below, libpd_symbol / libpd_finish_message for a leading symbol) before the
+ * tick that starts at its frame; a receive name no object binds fails the render (exit 3), as does a list or msg to
+ * an hvcc receiver hash, an event with a delay or a msg with a bang among other atoms, which Pd has no meaning for.
  *
  * --host-block N (the golden of a derived `<row>-hb<N>` row whose patch has host events or input, tools/cases.py)
  * emulates a buffering libpd host whose blocks are N frames, any N from 1 up: each event is sent before the first
@@ -52,6 +53,34 @@ static void print_hook(const char *s) {
 static test_event *g_ev;
 static int g_nev, g_next;
 
+/* Send msg event e as Pd's host input takes its atoms (docs/DESIGN-host-abi.md section 2): a leading symbol S is the
+ * selector, libpd_message(name, S, rest) (`symbol S2` alone: libpd_symbol); otherwise one bang is libpd_bang, one
+ * float libpd_float, more atoms libpd_finish_list. Pd's message has no bang atom: a bang among other atoms is
+ * refused (3). Otherwise libpd's result (0, or -1 for a name no object binds). */
+static int send_msg(const test_event *e) {
+  int first = 0;
+  for (int i = 0; i < e->n; i++) {
+    if (e->type[i] == TEST_ATOM_BANG && e->n > 1) {
+      fprintf(stderr, "libpd_render: event %d (frame %ld): a bang atom inside a message of %d atoms, which only "
+              "hvcc's API takes: a Pd message holds floats and symbols\n", g_next + 1, e->frame, e->n);
+      return 3;
+    }
+  }
+  if (e->type[0] == TEST_ATOM_SYMBOL) {
+    if (e->n == 2 && strcmp(e->sym[0], "symbol") == 0 && e->type[1] == TEST_ATOM_SYMBOL)
+      return libpd_symbol(e->name, e->sym[1]);
+    first = 1;
+  } else if (e->n == 1) {
+    return e->type[0] == TEST_ATOM_BANG ? libpd_bang(e->name) : libpd_float(e->name, e->value[0]);
+  }
+  libpd_start_message(e->n - first);
+  for (int i = first; i < e->n; i++) {
+    if (e->type[i] == TEST_ATOM_FLOAT) libpd_add_float(e->value[i]);
+    else libpd_add_symbol(e->sym[i]);
+  }
+  return first ? libpd_finish_message(e->name, e->sym[0]) : libpd_finish_list(e->name);
+}
+
 /* Send every event whose frame is at or before `done`; 0, or the exit code of a refused event. */
 static int send_events(long done) {
   for (; g_next < g_nev && g_ev[g_next].frame <= done; g_next++) {
@@ -63,7 +92,10 @@ static int send_events(long done) {
       return 3;
     }
     int rc;
-    if (e->kind == 0) {
+    if (e->kind == 3) {
+      rc = send_msg(e);
+      if (rc == 3) return 3;
+    } else if (e->kind == 0) {
       rc = libpd_bang(e->name);
     } else if (e->kind == 1) {
       rc = libpd_float(e->name, e->value[0]);

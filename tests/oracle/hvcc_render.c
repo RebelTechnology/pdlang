@@ -15,7 +15,9 @@
  * frames (Pd's tick), the input and output non-interleaved, as hvcc lays them out.
  *
  * Host events (tests/events.h): each is sent with hv_sendBangToReceiver / hv_sendFloatToReceiver (a list, or a
- * bang or float with a delay: with hv_sendMessageToReceiver, its values and its delay) before the 64-frame call that starts at its frame. hvcc's
+ * bang or float with a delay: with hv_sendMessageToReceiver, its values and its delay; a msg of one atom and no
+ * delay with hv_sendSymbolToReceiver / hv_sendBangToReceiver / hv_sendFloatToReceiver, any other msg as an HvMessage
+ * whose element i is atom i, typed, with its delay: hvcc has no selector) before the 64-frame call that starts at its frame. hvcc's
  * context takes a message only for a receive it lists (`[r NAME @hv_param]` or `@hv_event`, hv_getParameterInfo),
  * so a name it does not list fails the render (exit 3); a list to a receiver hash goes to that hash unchecked, as
  * hvcc's own tests/src/test_midi.cpp sends to HV_HASH_NOTEIN and the other MIDI receivers (a hash no receiver of
@@ -161,10 +163,28 @@ int main(int argc, char **argv) {
   if (!in || !buf) { fprintf(stderr, "out of memory\n"); return 2; }
   for (long done = 0; done < frames; done += TICK) {
     for (; next < nev && ev[next].frame <= done; next++) {
-      if (ev[next].kind == 0 && ev[next].delay_ms == 0) {
+      test_event *e = &ev[next];
+      int one = e->kind == 3 && e->n == 1 && e->delay_ms == 0; /* a one-atom msg: hvcc's call for that atom */
+      if (one && e->type[0] == TEST_ATOM_SYMBOL) {
+        hv_sendSymbolToReceiver(c, hash[next], e->sym[0]);
+      } else if ((e->kind == 0 || (one && e->type[0] == TEST_ATOM_BANG)) && e->delay_ms == 0) {
         hv_sendBangToReceiver(c, hash[next]);
-      } else if (ev[next].kind == 1 && ev[next].delay_ms == 0) {
-        hv_sendFloatToReceiver(c, hash[next], ev[next].value[0]);
+      } else if ((e->kind == 1 || one) && e->delay_ms == 0) {
+        hv_sendFloatToReceiver(c, hash[next], e->value[0]);
+      } else if (e->kind == 3) {
+        /* A msg: atom i is element i, typed, sent with the event's delay (the message hv_sendMessageToReceiverV
+         * builds from a format of `b` / `f` / `s` letters). */
+        HvMessage *m = (HvMessage *)msg_buf;
+        hv_msg_init(m, e->n, 0);
+        for (int i = 0; i < e->n; i++) {
+          if (e->type[i] == TEST_ATOM_BANG) hv_msg_setBang(m, i);
+          else if (e->type[i] == TEST_ATOM_FLOAT) hv_msg_setFloat(m, i, e->value[i]);
+          else hv_msg_setSymbol(m, i, e->sym[i]);
+        }
+        if (!hv_sendMessageToReceiver(c, hash[next], e->delay_ms, m)) {
+          fprintf(stderr, "hvcc_render: hvcc's input queue is full at event %d (frame %ld)\n", next + 1, e->frame);
+          return 3;
+        }
       } else {
         /* A list, or a bang or float with a delay: the message hv_sendBangToReceiver / hv_sendFloatToReceiver
          * would build (one bang element; one float), sent with the delay. */

@@ -1,0 +1,8 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 r hab_in @hv_param;
+#X obj 120 20 r hab_bang @hv_param;
+#X obj 20 60 symbol;
+#X obj 20 100 print sym;
+#X connect 0 0 2 0;
+#X connect 1 0 2 0;
+#X connect 2 0 3 0;

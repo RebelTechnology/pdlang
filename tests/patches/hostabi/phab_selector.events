@@ -1,0 +1,6 @@
+0 msg hab_in s:set s:hello f:2
+64 msg hab_bang b
+128 msg hab_in s:set f:7
+192 bang hab_bang
+256 msg hab_in s:add2 f:9
+320 bang hab_bang
