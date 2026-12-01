@@ -6,12 +6,12 @@ use super::signal::TabFeed;
 use super::{
     bp_coef_key, build_fp_binop_intrinsic, cfilt_out1_key, cos_expansion_input, fabs_f32,
     floor_f32, libm_call_f32, log2_f32, lop_coef_key, osc_sample, pd_acoustic_f32, pd_bq_coef_key,
-    pd_cos_out, pd_log_tilde_f32, pd_osc_1word_node, pd_osc_split_sig, pd_osc_step, pd_osc_word,
-    pd_phase_out, pd_pow_tilde_f32, pd_step, pd_vcf_step, pd_vd_ir, phasor_sample_mode, unary_f32,
-    BinRight, BiquadState, Builder, CmpOp, ExprSem, FilterInstance, FilterKind, FloatValue,
-    IntPredicate, LogBase, LogClass, Module, OscInstance, PointerValue, QueueRt, Signal, UnOp,
-    VdInst, C3, C5, HV_NOISE_LCG_MUL, HV_NOISE_OUT_SCALE, PD_COSTAB, PD_NOISE_ADD, PD_NOISE_MD,
-    PD_NOISE_MUL, PD_NOISE_OUT_SCALE, TWO_PI,
+    pd_cos_out, pd_log_tilde_f32, pd_osc_1word_node, pd_osc_period, pd_osc_split_sig, pd_osc_step,
+    pd_osc_word, pd_phase_out, pd_pow_tilde_f32, pd_step, pd_vcf_step, pd_vd_ir,
+    phasor_sample_mode, unary_f32, BinRight, BiquadState, Builder, CmpOp, ExprSem, FilterInstance,
+    FilterKind, FloatValue, IntPredicate, LogBase, LogClass, Module, OscInstance, PointerValue,
+    QueueRt, Signal, UnOp, VdInst, C3, C5, HV_NOISE_LCG_MUL, HV_NOISE_OUT_SCALE, PD_COSTAB,
+    PD_NOISE_ADD, PD_NOISE_MD, PD_NOISE_MUL, PD_NOISE_OUT_SCALE, TWO_PI,
 };
 
 /// Evaluate a resolved `Signal` to an f32 value inside the inner loop, MEMOISED
@@ -47,7 +47,7 @@ pub(super) fn eval_node<'ctx>(
             let o = &oscs[*i];
             // Cycle 135 (K6): a constant pdlang-mode slot may be 1-word (kernels.rs PD_OSC1_MD).
             let ow = pd_osc_1word_node(module, o.node_index);
-            let run = pd_osc_runs(module, cache, ow);
+            let run = pd_osc_runs(module, cache, ow, o.node_index);
             let y = osc_sample(
                 module,
                 builder,
@@ -58,6 +58,7 @@ pub(super) fn eval_node<'ctx>(
                 o.inc,
                 ow,
                 run,
+                pd_osc_period(module, o.node_index),
             );
             if run {
                 cache.insert(pd_tick_run_osc_key(*i), y);
@@ -715,7 +716,7 @@ pub(super) fn eval_node<'ctx>(
                 let xs = builder.build_float_mul(fin, f2sc, "pdoss_x").unwrap();
                 // Cycle 135 (K6): a signal-driven osc~ is always exact.
                 let (inc, steplo) = pd_osc_split_sig(builder, f32t, i32t, xs);
-                let run = pd_osc_runs(module, cache, false);
+                let run = pd_osc_runs(module, cache, false, o.node_index);
                 let out = pd_osc_step(
                     module,
                     builder,
@@ -726,6 +727,7 @@ pub(super) fn eval_node<'ctx>(
                     steplo,
                     false,
                     run,
+                    pd_osc_period(module, o.node_index),
                 );
                 if run {
                     cache.insert(pd_tick_run_osc_key(*i), out);
@@ -1766,15 +1768,20 @@ pub(super) fn pd_div_scalar_node(module: &Module<'_>, key: MemoKey) -> bool {
         })
 }
 
-/// Does an `osc~` slot step in a tick run ([`PD_TICK_RUN_KEY`]), leaving its block count and rounding to the run's
-/// end? Only an exact pd slot (a pd module, whose `osc~` slots all hold [`kernels::PD_OSC_WORDS`] words, and not a
-/// 1-word slot) in a tick-run loop. The caller records the slot ([`pd_tick_run_osc_key`]) when it does.
+/// Does `osc~` node `node`'s slot step in a tick run ([`PD_TICK_RUN_KEY`]), leaving its block count and rounding to
+/// the run's end? Only an exact pd slot (a pd module, whose `osc~` slots all hold [`kernels::PD_OSC_WORDS`] words, and
+/// not a 1-word slot) in a tick-run loop, outside a canvas below one tick (whose phase rounds every `N` samples,
+/// inside the run: [`kernels::pd_osc_period`]). The caller records the slot ([`pd_tick_run_osc_key`]) when it does.
 pub(super) fn pd_osc_runs(
     module: &Module<'_>,
     cache: &std::collections::HashMap<MemoKey, FloatValue<'_>>,
     one_word: bool,
+    node: usize,
 ) -> bool {
-    !one_word && module.get_global(PD_COSTAB).is_some() && pd_tick_run(cache)
+    !one_word
+        && module.get_global(PD_COSTAB).is_some()
+        && pd_tick_run(cache)
+        && pd_osc_period(module, node) == 64
 }
 
 /// Can any of `oscs` be an exact pd `osc~` slot ([`pd_osc_runs`])? Then the sample loop runs in tick runs. A pd-mode

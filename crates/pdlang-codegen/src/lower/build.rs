@@ -14,7 +14,7 @@ use super::{
     FunctionValue, IntPredicate, IntValue, Linkage, Module, OscInstance, Patch, PhasorMode,
     PointerValue, QueueRt, SendRecvPlan, Signal, StateAbi, StateAlloc, TabW, CTX_SLOT_BYTES,
     DEFAULT_MAX_SR, DELAY_MAX_CAP, HV_LOP_TWO_PI, PD_CFILT_WORDS, PD_FILT_WORDS, PD_NOISE_MD,
-    PD_OSC1_MD, PD_OSC_WORDS, PD_VCF_TWOPI, PD_VCF_WORDS,
+    PD_OSC1_MD, PD_OSC_SUB_MD, PD_OSC_WORDS, PD_VCF_TWOPI, PD_VCF_WORDS,
 };
 use super::{pdparse, sigexpr, tabsig};
 use super::{BiquadState, OutBufs, SampleGraph, SegRole, TabSig};
@@ -2369,6 +2369,24 @@ fn bgm_osc_steps<'ctx>(
                     .add_global_metadata(PD_OSC1_MD, &md)
                     .map_err(|e| format!("pd osc~ metadata: {e}"))?;
             }
+        }
+    }
+    // An exact pd osc~ in a canvas below one tick (`block~ N`, N < 64, a plain sub-patch:
+    // `unit::region::sub_tick_of_canvas`) rounds its phase after every N samples, as Pd performs
+    // that canvas 64 / N times a tick (`src/d_osc.h` 121-125). The kernels read N from module named
+    // metadata (kernels.rs `PD_OSC_SUB_MD`), added only when such a slot exists.
+    for (i, (ni, _)) in oscs_order.iter().enumerate() {
+        if !pd_osc[i] || pd_osc1[i] || rate[i] != 1 {
+            continue;
+        }
+        if let Some(n) = super::unit::region::sub_tick_of_canvas(patch, *ni / pdparse::SUB_BASE) {
+            let md = ctx.metadata_node(&[
+                ctx.metadata_string(&ni.to_string()).into(),
+                ctx.metadata_string(&n.to_string()).into(),
+            ]);
+            module
+                .add_global_metadata(PD_OSC_SUB_MD, &md)
+                .map_err(|e| format!("pd osc~ metadata: {e}"))?;
         }
     }
     let mut steplos: Vec<Option<IntValue>> = vec![None; oscs_order.len()];

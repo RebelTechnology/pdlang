@@ -1011,7 +1011,7 @@ pub(super) fn emit_block_loop<'ctx>(
                                 .into_int_value(),
                         };
                         // Cycle 135 (K6): a message-driven osc~ is always exact (pdlang mode too).
-                        let run = super::eval::pd_osc_runs(module, &cache, false);
+                        let run = super::eval::pd_osc_runs(module, &cache, false, *node);
                         let y = pd_osc_step(
                             module,
                             builder,
@@ -1022,6 +1022,7 @@ pub(super) fn emit_block_loop<'ctx>(
                             lo,
                             false,
                             run,
+                            super::pd_osc_period(module, *node),
                         );
                         if run {
                             cache.insert(pd_tick_run_osc_key(*slot), y);
@@ -1029,7 +1030,7 @@ pub(super) fn emit_block_loop<'ctx>(
                         cache.insert(node_key(*node), y);
                         continue;
                     }
-                    let run = super::eval::pd_osc_runs(module, &cache, false);
+                    let run = super::eval::pd_osc_runs(module, &cache, false, *node);
                     let y = osc_sample(
                         module,
                         builder,
@@ -1040,6 +1041,7 @@ pub(super) fn emit_block_loop<'ctx>(
                         inc,
                         false,
                         run,
+                        super::pd_osc_period(module, *node),
                     );
                     if run {
                         cache.insert(pd_tick_run_osc_key(*slot), y);
@@ -1342,7 +1344,7 @@ pub(super) fn emit_block_loop<'ctx>(
                 // with only phase messages (an empty left inlet) can be a 1-word slot: its cell keeps the
                 // init step, and a phase message writes word 0 only, as in libpd mode.
                 let ow = pd_osc_1word_node(module, *node);
-                let run = super::eval::pd_osc_runs(module, &cache, ow);
+                let run = super::eval::pd_osc_runs(module, &cache, ow, *node);
                 let y = osc_sample(
                     module,
                     builder,
@@ -1353,6 +1355,7 @@ pub(super) fn emit_block_loop<'ctx>(
                     inc,
                     ow,
                     run,
+                    super::pd_osc_period(module, *node),
                 );
                 if run {
                     cache.insert(pd_tick_run_osc_key(*slot), y);

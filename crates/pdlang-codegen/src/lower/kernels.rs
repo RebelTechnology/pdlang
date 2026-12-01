@@ -152,7 +152,8 @@ pub(super) fn freq_to_inc<'ctx>(
 /// Emit one sample of a phasor+polynomial oscillator, advancing `phase_ptr`.
 /// Returns the f32 sample value. Reproduces hvcc exactly (SLICE0-OSC-NOTES §1-2).
 /// Cycle 135 (K6): `one_word` selects a pd slot's 1-word kernel ([`pd_osc_1word_node`]); `run` is
-/// [`pd_osc_step`]'s (an exact pd slot in a tick-run loop rounds at the run's end).
+/// [`pd_osc_step`]'s (an exact pd slot in a tick-run loop rounds at the run's end), and so is `period` (the block of
+/// the slot's canvas, [`pd_osc_period`]).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn osc_sample<'ctx>(
     module: &Module<'ctx>,
@@ -164,6 +165,7 @@ pub(super) fn osc_sample<'ctx>(
     inc: IntValue<'ctx>,
     one_word: bool,
     run: bool,
+    period: u64,
 ) -> FloatValue<'ctx> {
     // Cycle 105 (B105 step 2): under -fcompat=libpd the module carries Pd's table (`PD_COSTAB`) and
     // every osc~ reads it: out = Pd's lerp at the phase, then phase += inc (Pd's d_osc.h order).
@@ -172,7 +174,9 @@ pub(super) fn osc_sample<'ctx>(
         // Cycle 113 (osc-1word); cycle 135 (K6): a 1-word slot ([`pd_osc_1word_node`]) has no low bits.
         if one_word {
             let z = i32t.const_zero();
-            return pd_osc_step(module, builder, f32t, i32t, phase_ptr, inc, z, true, false);
+            return pd_osc_step(
+                module, builder, f32t, i32t, phase_ptr, inc, z, true, false, period,
+            );
         }
         let slp = pd_osc_word(builder, i32t, phase_ptr, 2, "pdosc_slp");
         let steplo = builder
@@ -180,7 +184,7 @@ pub(super) fn osc_sample<'ctx>(
             .unwrap()
             .into_int_value();
         return pd_osc_step(
-            module, builder, f32t, i32t, phase_ptr, inc, steplo, false, run,
+            module, builder, f32t, i32t, phase_ptr, inc, steplo, false, run, period,
         );
     }
     // phasor: p = bitcast<f32>((phase>>9)|0x3F800000) - 1.0
@@ -984,7 +988,8 @@ pub(super) fn pd_vcf_step<'ctx>(
 /// 2^-32 cycles there. A phase message that writes only word 0 leaves word 1 (< 2^-32 cycles).
 /// In a tick-run loop (`abi::emit_block_loop`, `eval::PD_TICK_RUN_KEY`) the samples leave words 1
 /// and 3 to the run's end, which sets word 3 to the run's end place in the tick and rounds at a
-/// tick's end ([`pd_osc_tick_round`]); every other loop counts and rounds per sample.
+/// tick's end ([`pd_osc_tick_round`]); every other loop counts and rounds per sample. A slot in a canvas below one
+/// tick ([`PD_OSC_SUB_MD`]) counts and rounds per sample in every loop, its block the canvas's `N`.
 pub(super) const PD_OSC_WORDS: usize = 4;
 
 /// Cycle 113 (pdlang-mode deviation `osc-1word`, operator decision K1, E1 option B); cycle 135
@@ -1010,6 +1015,39 @@ pub(super) fn pd_osc_1word_node(module: &Module<'_>, node: usize) -> bool {
                 && v.into_metadata_value().get_string_value() == Some(key.as_bytes())
         })
     })
+}
+
+/// Module named metadata that build.rs adds only to a pd-mode module with an exact `osc~` slot in a canvas below one
+/// tick (`unit::region::sub_tick_of_canvas`, `block~ N` with N < 64, lowered as a plain sub-patch). One node per such
+/// slot: the slot's `osc~` node index and the canvas's `N`, as strings; [`pd_osc_period`] reads it. Pd performs that
+/// canvas `64 / N` times a tick, so the phase rounds at the end of each `N` samples (`src/d_osc.h` 121-125).
+pub(crate) const PD_OSC_SUB_MD: &str = "pdlang.pd_osc_subtick";
+
+/// The block of `osc~` node `node`'s canvas, after which Pd rounds its phase: the canvas's `N` for a slot in
+/// [`PD_OSC_SUB_MD`], else one tick (64).
+pub(super) fn pd_osc_period(module: &Module<'_>, node: usize) -> u64 {
+    if module.get_global_metadata_size(PD_OSC_SUB_MD) == 0 {
+        return 64;
+    }
+    let key = node.to_string();
+    module
+        .get_global_metadata(PD_OSC_SUB_MD)
+        .iter()
+        .find_map(|md| {
+            let v = md.get_node_values().unwrap_or_default();
+            let s = |i: usize| -> Option<String> {
+                let x = v.get(i).filter(|x| x.is_metadata_value())?;
+                let m = x.into_metadata_value();
+                let b = m.get_string_value()?;
+                std::str::from_utf8(b).ok().map(str::to_string)
+            };
+            if s(0).as_deref() == Some(key.as_str()) {
+                s(1).and_then(|n| n.parse().ok())
+            } else {
+                None
+            }
+        })
+        .unwrap_or(64)
 }
 
 /// Cycle 135 (K6): whether a constant `osc~` at `freq` Hz takes Pd's step with no bits below
@@ -1207,7 +1245,8 @@ pub(super) fn freq_to_inc_pd_osc<'ctx>(
 /// out = Pd's lerp at the current 43-bit phase, then phase += (inc, steplo) (output before the
 /// advance, d_osc.h OSCPERF), the low 11 bits carrying into the uint32. With `run` (a tick-run loop,
 /// `eval::PD_TICK_RUN_KEY`) the sample stores the unrounded phase and leaves the block count and Pd's
-/// block-end rounding to the run's end ([`pd_osc_tick_round`]); else it counts and rounds itself.
+/// block-end rounding to the run's end ([`pd_osc_tick_round`]); else it counts and rounds itself after every
+/// `period`th sample, the block of the slot's canvas ([`pd_osc_period`]; a canvas below one tick never runs with `run`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn pd_osc_step<'ctx>(
     module: &Module<'ctx>,
@@ -1219,6 +1258,7 @@ pub(super) fn pd_osc_step<'ctx>(
     steplo: IntValue<'ctx>,
     one_word: bool,
     run: bool,
+    period: u64,
 ) -> FloatValue<'ctx> {
     // Cycle 113 (osc-1word, [`PD_OSC1_MD`]); cycle 135 (K6): a 1-word slot runs hvcc's 1-word
     // phase (word 0 only, no block-end rounding): out = Pd's lerp at it, then phase += inc mod 2^32.
@@ -1257,7 +1297,7 @@ pub(super) fn pd_osc_step<'ctx>(
         builder.build_store(lop, lo2).unwrap();
         return out;
     }
-    // Pd's block-end wrap (PD_OSC_WORDS): after the 64th sample of a block, round the 43-bit
+    // Pd's block-end wrap (PD_OSC_WORDS): after the `period`th sample of a block, round the 43-bit
     // phase to 2^-32 cycles, nearest, ties to even (the parity is word 0's low bit).
     let cp = pd_osc_word(builder, i32t, phase_ptr, 3, "pdosc_cntp");
     let cnt = builder
@@ -1271,7 +1311,7 @@ pub(super) fn pd_osc_step<'ctx>(
         .build_int_compare(
             IntPredicate::EQ,
             cnt1,
-            i32t.const_int(64, false),
+            i32t.const_int(period, false),
             "pdosc_wrap",
         )
         .unwrap();

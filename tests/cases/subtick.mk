@@ -1,7 +1,8 @@
 # Canvases below one tick (`block~ N` with N < 64 in a sub-patch): Pd runs the canvas 64 / N times a tick, so it lowers as
-# a plain sub-patch whose block-length-dependent objects take N (docs/DESIGN-block-unit.md "BT5b16"). Each patch
-# feeds a `block~ 1` or `block~ 8` canvas from root oscillators and prints once at load; each row checks the audio
-# and the print trace in libpd and pdlang mode vs libpd. Same row form as signal.mk.
+# a plain sub-patch whose block-length-dependent objects take N (docs/DESIGN-block-unit.md "BT5b16"; an exact `osc~`
+# rounds its phase once per N samples, "Overlap 1" there). Each patch feeds a `block~ N` canvas (N = 1 .. 64) from
+# root oscillators or runs one inside it, and prints once at load; each row checks the audio and the print trace in
+# libpd and pdlang mode vs libpd. Same row form as signal.mk.
 
 # A feedback FM operator (phasor~, a samphold~ sync, phase modulation, a 1-sample delwrite~ / delread~ feedback whose
 # delay samplerate~ sets at load, wrap~, cos~) in a `block~ 1` canvas: feedback gain 0.3 and 0, and without the sync.
@@ -80,5 +81,34 @@ psub_delwf8-libpd psub_delwf8-pdlang: golden/libpd/psub_delwf8.out
 	trace $@ $^
 
 psub_delmsg1-libpd psub_delmsg1-pdlang: golden/libpd/psub_delmsg1.out
+	exact $@ $^
+	trace $@ $^
+
+# An exact `osc~` in the canvas: Pd rounds its 43-bit phase to 2^-32 cycles at the end of each perform
+# (`src/d_osc.h` 121-125 at f009fd8d), once per N samples. A 20..120 Hz signal frequency through the `inlet~` at
+# `block~ 1`, `8` and `32`, the constant `osc~ 1.1` (a step with bits below 2^-32 cycles, so the exact kernel in
+# pdlang mode too) at `block~ 16`, a metro-driven frequency and a phase message at `block~ 4`, and the `block~ 64`
+# control (one tick, as a plain canvas).
+psub_osc1-libpd psub_osc1-pdlang: golden/libpd/psub_osc1.out
+	exact $@ $^
+	trace $@ $^
+
+psub_osc8-libpd psub_osc8-pdlang: golden/libpd/psub_osc8.out
+	exact $@ $^
+	trace $@ $^
+
+psub_osc16c-libpd psub_osc16c-pdlang: golden/libpd/psub_osc16c.out
+	exact $@ $^
+	trace $@ $^
+
+psub_osc32-libpd psub_osc32-pdlang: golden/libpd/psub_osc32.out
+	exact $@ $^
+	trace $@ $^
+
+psub_oscmsg4-libpd psub_oscmsg4-pdlang: golden/libpd/psub_oscmsg4.out
+	exact $@ $^
+	trace $@ $^
+
+psub_osc64-libpd psub_osc64-pdlang: golden/libpd/psub_osc64.out
 	exact $@ $^
 	trace $@ $^
