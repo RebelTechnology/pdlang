@@ -145,14 +145,34 @@ pub(super) fn pd_box_list(m: Vec<QAtom>) -> Vec<QAtom> {
 }
 
 /// libpd / pdlang mode: the atoms `print` writes for a `list` message (`print_list`, src/x_interface.c): a list led
-/// by a float with no selector (`list 4` prints `4`), a list of one symbol as `symbol s`; any other message as it is.
-fn pd_print_list(m: Vec<QAtom>) -> Vec<QAtom> {
+/// by a float with no selector (`list 4` prints `4`), a list of one symbol as `symbol s`, the empty list (a bare
+/// `[list(` box) as `bang` (`print_list` with no atom calls `print_bang`); any other message as it is.
+pub(super) fn pd_print_list(m: Vec<QAtom>) -> Vec<QAtom> {
     match m.as_slice() {
+        [QAtom::Sym(s)] if s == "list" => vec![QAtom::Bang],
         [QAtom::Sym(s), QAtom::F(_), ..] if s == "list" => m[1..].to_vec(),
         [QAtom::Sym(s), a @ (QAtom::Sym(_) | QAtom::Id(_))] if s == "list" => {
             vec![QAtom::Sym("symbol".into()), a.clone()]
         }
         _ => m,
+    }
+}
+
+/// Whether `msg` is the empty list as the queue holds it: a bare `list` word (a `[list(` box, `messresponder_list`
+/// with no atom, src/g_text.c).
+pub(super) fn is_pd_empty_list(msg: &[QAtom]) -> bool {
+    matches!(msg, [QAtom::Sym(s)] if s == "list")
+}
+
+/// libpd / pdlang mode: whether an `unpack` slot of type `slot` sends atom `a` (`unpack_list`, src/x_connective.c:
+/// the atom's type must be the slot's). A pd-mode `unpack`'s `__slice` may hold its slot's type as its third
+/// argument (`s` a symbol, `p` a pointer, which no queue atom is, `f` a float); a slice without one sends every atom.
+pub(super) fn pd_unpack_slot_takes(slot: Option<&Arg>, a: &QAtom) -> bool {
+    match slot {
+        Some(Arg::Sym(t)) if t == "s" => matches!(a, QAtom::Sym(_) | QAtom::Id(_)),
+        Some(Arg::Sym(t)) if t == "p" => false,
+        Some(_) => matches!(a, QAtom::F(_)),
+        None => true,
     }
 }
 
@@ -2160,6 +2180,15 @@ impl<'a> QSim<'a> {
             {
                 return self.pd_nbx_set(n, c, &msg[1..], out);
             }
+            // Pd: the empty list (a bare `[list(` box) into a value object's left inlet is a bang
+            // (`pd_defaultlist`, src/m_class.c, for `f` / `int` / `tgl`; `gatom_list` / `my_numbox_list` for the
+            // atom and number boxes).
+            let bang = [QAtom::Bang];
+            let msg = if self.p.compat.follows_pd() && inlet == 0 && is_pd_empty_list(msg) {
+                &bang[..]
+            } else {
+                msg
+            };
             match (&msg[0], inlet) {
                 (QAtom::Sym(_), _) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
                 (QAtom::Bang, 0) => {
@@ -2198,10 +2227,22 @@ impl<'a> QSim<'a> {
                 // `unpack_list` / `unpack_anything` (src/x_connective.c): the list's atoms without a `list` /
                 // `symbol` / `float` selector, another selector as atom 0; outlet `i` sends atom `i` alone. A bang
                 // is the empty list (Pd's `unpack` has only a list method): nothing is output, where hvcc's
-                // `__slice` passes the bang on.
+                // `__slice` passes the bang on. An atom whose type is not its slot's posts `unpack: type
+                // mismatch` and sends nothing from that slot (the slices run right to left, as `unpack_list`
+                // walks the slots).
                 let (atoms, _) = pd_msg_atoms(msg);
                 let i = num(0) as usize;
                 return match atoms.get(i) {
+                    Some(a) if !pd_unpack_slot_takes(n.args.get(2), a) => self.push(
+                        out,
+                        QStmt::Print {
+                            label: "error".to_string(),
+                            atoms: ["unpack:", "type", "mismatch"]
+                                .iter()
+                                .map(|s| QAtom::Sym(s.to_string()))
+                                .collect(),
+                        },
+                    ),
                     Some(a) => self.emit(node, 0, &pd_unpack_out(a), out, depth),
                     None => Ok(()),
                 };
@@ -6453,3 +6494,7 @@ mod listright_tests;
 #[cfg(test)]
 #[path = "listsel_tests.rs"]
 mod listsel_tests;
+
+#[cfg(test)]
+#[path = "listdollar_tests.rs"]
+mod listdollar_tests;
