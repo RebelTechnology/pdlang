@@ -112,3 +112,44 @@ psub_oscmsg4-libpd psub_oscmsg4-pdlang: golden/libpd/psub_oscmsg4.out
 psub_osc64-libpd psub_osc64-pdlang: golden/libpd/psub_osc64.out
 	exact $@ $^
 	trace $@ $^
+
+# A plain sub-patch (no `block~` of its own) inside the canvas: Pd gives it the canvas's block length N, so it runs inline
+# at N. `osc~ 440 -> inlet~ -> [pd inner] (lop~ 3000) -> outlet~` at `block~ 32` and `block~ 8`; an exact `osc~` (its
+# phase rounded every N samples) with `lop~` in the sub-patch at `block~ 8`; a `delread~` behind its `delwrite~` in the
+# sub-patch (Pd's lag at x_n = 8); two levels of sub-patches at `block~ 4`; two instances of the abstraction
+# `psubabs_lpd` (`lop~ $1`, a `$0` delay line) at `block~ 16`.
+psub_nest32-libpd psub_nest32-pdlang: golden/libpd/psub_nest32.out
+	exact $@ $^
+	trace $@ $^
+
+psub_nest8-libpd psub_nest8-pdlang: golden/libpd/psub_nest8.out
+	exact $@ $^
+	trace $@ $^
+
+psub_nestosc8-libpd psub_nestosc8-pdlang: golden/libpd/psub_nestosc8.out
+	exact $@ $^
+	trace $@ $^
+
+psub_nestdel8-libpd psub_nestdel8-pdlang: golden/libpd/psub_nestdel8.out
+	exact $@ $^
+	trace $@ $^
+
+psub_nest2lv4-libpd psub_nest2lv4-pdlang: golden/libpd/psub_nest2lv4.out
+	exact $@ $^
+	trace $@ $^
+
+psub_nestabs16-libpd psub_nestabs16-pdlang: golden/libpd/psub_nestabs16.out
+	exact $@ $^
+	trace $@ $^
+
+# A canvas below one tick inside another (`block~ M` in `block~ N`, M < N < 64): Pd runs the inner canvas N / M times a
+# run of the outer, so both lower inline, each object at its own canvas's block length. An exact `osc~` and `lop~` at
+# `block~ 16` in `block~ 32`; an exact `osc~` and a `delread~` behind its `delwrite~` at `block~ 8` in `block~ 32`,
+# with `lop~` in the outer canvas.
+psub_nestb16-libpd psub_nestb16-pdlang: golden/libpd/psub_nestb16.out
+	exact $@ $^
+	trace $@ $^
+
+psub_nestb8-libpd psub_nestb8-pdlang: golden/libpd/psub_nestb8.out
+	exact $@ $^
+	trace $@ $^
