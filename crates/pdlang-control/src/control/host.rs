@@ -88,13 +88,20 @@ pub(crate) const PD_NBX_SET_REFUSAL: &str =
      value, and pdlang prints no console post";
 // Cycle 83 (B91): cycle 82's QUEUE_LOP_LIST_REFUSAL / QUEUE_VCF_LIST_REFUSAL are gone: a list into lop~'s cutoff /
 // vcf~'s q is lowered (hz2rad's stored cBinop k; moses' per-message threshold, quotes83 L04 L05 L12-L20 L28).
-/// A pd-mode `list <ty>`'s right inlet (`append`, `prepend`: the stored list; `split`: the split point, a float) fed by
-/// anything but a constant message box that only a `loadbang` feeds.
+/// A pd-mode `list <ty>`'s right inlet (`append`, `prepend`: the stored list; `split`: the split point, a float) whose
+/// message the queue cannot store: one that is not a constant from a message box only a `loadbang` feeds, into a
+/// list kept as a compile-time value (`qsim.rs` `LStore::Static`).
 pub(crate) fn queue_list_right_refusal(ty: &str) -> String {
     format!(
         "`list {}`: a run-time right inlet is not lowered by pdlang",
         ty
     )
+}
+
+/// [`queue_list_right_refusal`] for a list kept in queue cells (`qsim.rs` `LStore::Cells`), whose right-inlet message
+/// has another shape than the creation atoms': `detail` says what differs.
+pub(crate) fn queue_list_right_refusal_at(ty: &str, detail: &str) -> String {
+    format!("{} ({})", queue_list_right_refusal(ty), detail)
 }
 pub(crate) const QUEUE_ARGS_REFUSAL: &str =
     "creation args of a libs/pd abstraction that pdlang does not verify on the run-time queue path";
