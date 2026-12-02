@@ -65,8 +65,11 @@ leg's line `vanilla-inv in-scope <mode>: rows 248, lowered N, not lowered M` (be
 
 - GUI aliases pdlang did not know by that name: `page` `my_canvas` `my_numbox` `rdb` `radiobut` `radiobutton` `hdl`
   `vdl` `hslider` `vslider` `toggle`; and `vu`. libpd and pdlang mode now read each alias as its target (a `page`
-  sub-canvas as a `pd` one) and a bare `tgl` `hsl` `vsl` `nbx` `hradio` `vradio` box as Pd's defaults; `hdl` / `vdl`,
-  Pd's old dial (its outputs are lists, not `hradio` / `vradio`'s floats), stay refused with a reason of their own.
+  sub-canvas as a `pd` one) and a bare `tgl` `hsl` `vsl` `nbx` `hradio` `vradio` `hdl` `vdl` box as Pd's defaults.
+  `hdl` / `vdl`, Pd's old dial (its outputs are (index, 1) lists after an (old index, 0) list, not `hradio` /
+  `vradio`'s floats), are lowered as a graph of vanilla boxes (`control/desugar/dial.rs`, `tests/cases/guidial.mk`);
+  a dial with the same send and receive name, a number of cells Pd posts about or a record that is not the saved
+  15-atom one stays refused.
 - Control: `value` `v` `makefilename` `trace` `fswap` `bag` `poly` `clone` `sysexin` `oscparse` `oscformat`
   `fudiparse` `fudiformat`; `array` and its 10 subcommand rows; `text` and its 11 subcommand rows; `tabread4`.
   (`fswap` is now read as `swap` in libpd and pdlang mode.)
