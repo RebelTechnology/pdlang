@@ -175,13 +175,18 @@ In order, each leg failing the tier:
   outlet order in sub-patches, `s~` / `r~` in a signal sub-patch, `line` into `delread~`, a root-graph queue `sig~`
   in an abstraction), host parameters with a declared range into `pipe` / `metro` / `delay` times, `sr~` and
   `bang~` prints, symbol atoms, poly.pd's counting loops, hvcc's control tables (also in `$0` abstractions and
-  across canvases) and hvcc's `poly` box are the `-hvcc` rows of `tests/cases/hvctl.mk`.
+  across canvases) and hvcc's `poly` box are the `-hvcc` rows of `tests/cases/hvctl.mk`; the form inventory's
+  host-parameter and host-receiver probes (`random` at load, `adc~` channels, host parameters into signal objects,
+  plain and GUI receives the host addresses, `$0` names, every output channel written, `adc~` / value GUIs /
+  `delay` arguments on the queue) are the `-hvcc` rows of `tests/cases/hvfpar.mk`.
   `harness/param_vectors.py` remains the tool for a new hvcc-mode trace probe (`AGENTS.md` section 5).
 - **fm-gate**: FascinationMachine I-V, each with its committed parameter events, must stay
   `PARITY MATCH` (native + wasm vs hvcc native + emcc, trace + descriptor, ARM link).
 - **plib-gate**: every patch of `harness/plib/gate-patches.txt` keeps its `MATCH` / `MATCH-SILENT`
   verdict; a newly matching patch is reported (`--gate-all`), never a failure.
-- **forms-gate**: `harness/forms/gate.py` runs every passing row of the per-object form inventory.
+- **forms-gate**: `harness/forms/gate.py` runs every passing row of the per-object form inventory, in three
+  legs: `sig` (`harness/sweep.py`), `ctl` (`harness/control_vectors.py`) and `midi` (`harness/midi_vectors.py`).
+  Its host-parameter rows are `tests/cases/hvfpar.mk`'s (above).
 
 ### Legs vs libpd (both pd modes)
 
