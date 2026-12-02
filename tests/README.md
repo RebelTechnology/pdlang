@@ -9,7 +9,8 @@ builds the goldens and the patches it needs, runs every check and reports each F
 `ROWS="<pattern> ..."` limits `check` and `golden` to the rows whose name (`<patch>-<mode>`) matches one of the
 space-separated shell patterns (`*`, `?`, `[...]`; make's `%` reads as `*`), and their goldens: `make -C tests check
 ROWS='p301*'`, `ROWS='%-hvcc'`; the report then counts those rows only, and a pattern that matches no row is an
-error. `validate` always checks every file, whatever `ROWS` is. Other targets:
+error. `golden-wasm-check ROWS=...` verifies the hvcc goldens of the matching rows only (an error when they have
+none). `validate` always checks every file, whatever `ROWS` is. Other targets:
 `golden` (each golden, libpd's or hvcc's, is rendered twice when it is made, by `golden` or `check`, and kept only if
 the two renders are identical), `golden-check` (manual: render every existing golden again and compare, e.g. after a
 CI image change), `golden-wasm-check` (manual: each hvcc golden against hvcc's emcc build under wasmtime, below),
@@ -54,7 +55,15 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
 - `patches/`: the test patches, one folder per row family: `patches/<family>/` holds the patches of
   `cases/<family>.mk`, their `.events` files, markers, `.spec` files (a patch `harness/mkprobe.py` writes from one:
   edit the spec, then write the patch again) and the abstractions they load (Pd and pdlang
-  look for an abstraction in the patch's own folder). An abstraction several families load is in `patches/shared/`,
+  look for an abstraction in the patch's own folder). A row's output and its goldens depend on the abstractions its
+  patch loads, directly or through another abstraction (`tools/absdeps.py`: each box's class looked up as
+  `<class>.pd` in the folder of the file holding it, the root patch's `declare -path` folders and the root patch's
+  folder; `rules.mk` includes the list as `$BUILD/absdeps.mk`, written again when a `.pd` of `patches/` changes), so
+  a changed abstraction renders those rows and goldens again; `make validate` fails on a class that resolves to no
+  file and is no class pdlang knows (vanilla Pd's, an external descriptor's, hvcc's library abstractions), naming
+  the patch and the missing file, except in a patch whose row expects a refusal (`refused`, `warned`). `python3
+  tests/tools/absdeps.py --self-test` tests the lookup (the `tests` leg runs it). An abstraction several families
+  load is in `patches/shared/`,
   with a link `../shared/<name>` to it in each of their folders. A name is unique across the folders (a row
   `<patch>-<mode>` finds its patch through `rules.mk`'s VPATH over them): name a patch with a prefix, never after an
   object; `t_delays.pd` / `t_delays_long.pd`, hvcc's abstractions, keep their names because the `sigexpr-` and
@@ -225,7 +234,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `oracle/hvcc_render.sh` (builds them as `harness/harness.py` does: gcc -O2, `-DHV_SIMD_NONE`, C11 / C++11, linked
   with g++, in `$BUILD/hvcc/<patch>/`). hvcc gives every object a fresh random id per build, so each of a golden's two
   renders is its own hvcc build, and the golden is kept only when both are byte for byte identical (`golden-check`
-  renders each a third time). An hvcc golden depends on the patch, the oracle's files and hvcc's own files (the
+  renders each a third time). An hvcc golden depends on the patch, the abstractions it loads, the oracle's files and hvcc's own files (the
   checkout at `$PDLANG_HVCC_SRC`). The oracle does not use the hvcc reference store (`harness/refcache.py`). hvcc
   takes a host event by name only for a receive it lists (`[r NAME @hv_param]` or `@hv_event`): an event to any
   other name fails the golden (a list to a hash goes unchecked, above). `make validate` fails on an hvcc golden named by a row that is not a `-hvcc` row or by a row of

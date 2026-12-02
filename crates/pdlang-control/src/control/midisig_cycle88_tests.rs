@@ -1,6 +1,6 @@
 //! Cycle 88 (w1-midisig): B99 (b), host MIDI input / output in a patch whose control part touches the signal graph
 //! (quotes 35ea9b65:harness/evidence/midisig-cycle88/hvcc_quotes88.txt MS01-MS21). The audio parity is measured by
-//! harness/midi_vectors.py --audio-probe / --audio-out-probe (harness/testdata/midisig-cycle88/); these tests pin the
+//! the hvfmidi suite rows of the m88_ probes (tests/cases/hvfmidi.mk, vs hvcc's own C); these tests pin the
 //! plan the rule builds and the refusal texts.
 
 use super::midiin_tests::events;

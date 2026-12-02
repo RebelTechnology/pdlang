@@ -895,15 +895,16 @@ model () {
 }
 
 # tests: the compliance test suite (tests/, tests/README.md), GATED, a leg of `full` (after
-# the fmpd legs): the self-tests of tests/tools/coverage.py (its covdiff) and tests/checks/_dsp.py (the trace and audio
-# checks' compares: NaN-aware text, trace-value's numbers, the audio NaN rule), then `make -C tests validate check`
+# the fmpd legs): the self-tests of tests/tools/coverage.py (its covdiff), tests/checks/_dsp.py (the trace and audio
+# checks' compares: NaN-aware text, trace-value's numbers, the audio NaN rule) and tests/tools/absdeps.py (the
+# abstraction lookup behind each row's prerequisites and validate's missing-abstraction check), then `make -C tests validate check`
 # with the leg's pdlang. validate checks the row files
 # (tests/cases/*.mk) against tests/deviations.tsv and tests/checks/; check renders each golden with
 # libpd, or an hvcc golden with mainline hvcc's own C (twice, kept only when both renders agree), compiles and
 # renders each row with pdlang and runs its checks; each hvcc-golden row also as pdlang's wasm32 build under wasmtime
 # and its thumbv7em build linked (tests/README.md "Targets"). FAILS on a validate error, a FAIL or a missing result. The
 # build and the goldens go to $SCRATCH_DIR (the build dir fresh each run, the goldens kept: make re-renders one
-# whose patch, oracle, libpd or hvcc changed); nothing is written in the tree.
+# whose patch, an abstraction it loads, oracle, libpd or hvcc changed); nothing is written in the tree.
 tests_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc b="$SCRATCH_DIR/pdlang_tests" g="$SCRATCH_DIR/pdlang_tests_golden"
   t0=$(date +%s)
@@ -911,6 +912,7 @@ tests_run () {  # $1 = pdlang binary
   rm -rf "$b"
   python3 tests/tools/coverage.py --self-test || fail "tests: tests/tools/coverage.py --self-test failed"
   python3 tests/checks/_dsp.py --self-test || fail "tests: tests/checks/_dsp.py --self-test failed"
+  python3 tests/tools/absdeps.py --self-test || fail "tests: tests/tools/absdeps.py --self-test failed"
   say "tests: make -C tests validate check (-j $(sweep_quick_jobs))"
   make --no-print-directory -C tests validate check PDLANG="$bin" BUILD="$b" GOLDEN="$g" \
     -j"$(sweep_quick_jobs)" > "$b.log" 2>&1

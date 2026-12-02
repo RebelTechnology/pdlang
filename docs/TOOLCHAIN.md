@@ -108,9 +108,9 @@ route** (`harness.render_n`, `emcc_oracle.render_n_emcc`, `harness.gen_info`: `c
 quick sweep of `full`, forms `sig`, the two parity legs) and the **control route**
 (`control_vectors.hvcc_ctl_ref`: `cyclone`, forms `ctl`). Step 2 (cycle 90) covers the **param
 route** (`param_vectors.hvcc_param_ref` for every probe / fail / audio / audiofail row, `hvcc_desc_ref` for the
-descriptor-only rows: `harness/param_vectors.py` runs, forms `par`, and the `--audio-probe` / `--audio-out-probe`
-rows of the midi leg),
-the **midi route** (`midi_vectors.hvcc_midi_ref`: forms `midi`) and the **FascinationMachine report**
+descriptor-only rows: `harness/param_vectors.py` runs, forms `par`, and `harness/midi_vectors.py`'s `--audio-probe` /
+`--audio-out-probe` rows),
+the **midi route** (`midi_vectors.hvcc_midi_ref`: `harness/midi_vectors.py` runs) and the **FascinationMachine report**
 (`fm_report.hvcc_probe_ref` for hvcc's verdict + seeds, `hvcc_param_ref` for the parity row: `fm-gate`, `fm`).
 Not cached: the hvcc-only `ctlvec` tier, `control_model.py`, `delay_model.py`, `control_timed_model.py`, the
 `harness/forms/run_forms*.py` exploration scripts, `midi_vectors.py --verbatim` (it needs hvcc's C dir).
