@@ -215,7 +215,12 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   sub-patches and abstractions, driven by lists to the MIDI receivers' hashes; each MIDI output object and a user
   `[s __hv_<x>out @hv_param]` list, the host sends in the trace; MIDI input and output beside a signal path), each
   golden's trace over the frames the probe's event list ran equal to its hand-written trace line for line (a host
-  send as hvcc's test_midi_out.cpp hook prints it, which leaves out `__hv_midioutport`); the `-hvcc` rows of `cases/hostmath.mk`: pdlang's
+  send as hvcc's test_midi_out.cpp hook prints it, which leaves out `__hv_midioutport`); the `-hvcc` rows of
+  `cases/hvfctl.mk`: the form inventory's print probes of its first five batches (`delay`, `metro`, `pipe`, `timer`,
+  control `line`, `pack` / `unpack`, `route` / `select`, `trigger`, `spigot`, `random`, `send` / `receive`, the
+  control binops, ...), each run from its loadbang, each golden's trace over the frames the probe's hand-written trace
+  covered (1 to 100 blocks of 1024; the two longer than FRAMES render that long, their `.frames` markers) equal to it
+  line for line; the `-hvcc` rows of `cases/hostmath.mk`: pdlang's
   own probes of the maths objects and kernels `-fmath=host` changes, below):
   its prerequisite is then `golden/hvcc/<patch>.out` (+ `.trace`), and
   `rules.mk` builds its patch with `--host-receive-all`, as every hvcc parity run builds (decision D102); a `-hvcc`
@@ -255,11 +260,12 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `HVCC_TARGET=wasm32`; `oracle/hvcc_wasm_stdio.h` gives its renderer the standard streams for files, which
   STANDALONE_WASM's libc cannot open), runs it under wasmtime and fails on any golden it does not reproduce, the audio
   as `exact` compares it and the trace as `trace` does (a NaN sample equals any NaN sample, a NaN atom any NaN atom,
-  C1), and on any descriptor (`.info`) it does not write byte for byte: all 1363 hvcc goldens (45 of
+  C1), and on any descriptor (`.info`) it does not write byte for byte: all 1900 hvcc goldens (45 of
   `cases/tabsighv.mk`, 60 of `cases/ctlexpr.mk`, 53 of `cases/sigexpr.mk`, 101 of `cases/ctlvec.mk`, 154 of
   `cases/ctlprobe.mk`, 4 of `cases/ctlabs.mk`, 26 of `cases/hvcyclone.mk`, 41 of `cases/hvmidi.mk`, 45 of
-  `cases/hvparam.mk`, 149 of `cases/hvctl.mk`, 70 of `cases/hvfpar.mk`, 405 of `cases/hvfmidi.mk`, 2 of `cases/hvhilbert.mk`, 4 of `cases/hostmath.mk`, 2 of
-  `cases/hostabi.mk`, 202 of `cases/hvscope.mk`) are reproduced, 1349 byte for byte, 5 by their own emcc
+  `cases/hvparam.mk`, 149 of `cases/hvctl.mk`, 70 of `cases/hvfpar.mk`, 405 of `cases/hvfmidi.mk`, 537 of
+  `cases/hvfctl.mk`, 2 of `cases/hvhilbert.mk`, 4 of `cases/hostmath.mk`, 2 of
+  `cases/hostabi.mk`, 202 of `cases/hvscope.mk`) are reproduced, 1886 byte for byte, 5 by their own emcc
   goldens (below) and 9 (`ctlexpr-` and `sigexpr-test-cos-acos-cosh-acosh`, `-log10`,
   `-sin-asin-sinh-asinh`, `-tan-atan-tanh-atanh`, and `phvs_cpole_s`) with NaNs of the other sign from hvcc's emcc build, printed (control
   `expr`) or as samples (`expr~`, `cpole~`). pdlang's wasm32 objects of the `tabsighv.mk` and `ctlexpr.mk` rows
@@ -267,7 +273,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   them; each wasm32 render equals its native one byte for byte. Those of the `sigexpr.mk` `-hvcc` rows call wasi-libc's
   float libm (`sinf`, `powf`, `erff`, ...), as hvcc's emcc build calls emscripten's: on these rows' inputs every result
   equals glibc's, so 49 of the 53 wasm32 renders equal their native ones byte for byte and the other 4 (the same 4
-  patches) differ only in NaN samples' signs. Each wasm32 render of a `ctlvec.mk`, `ctlprobe.mk`, `ctlabs.mk`, `hvcyclone.mk`, `hvmidi.mk` or `hvfmidi.mk` row equals its
+  patches) differ only in NaN samples' signs. Each wasm32 render of a `ctlvec.mk`, `ctlprobe.mk`, `ctlabs.mk`, `hvcyclone.mk`, `hvmidi.mk`, `hvfmidi.mk` or `hvfctl.mk` row equals its
   native one byte for byte, and so do 43 of the 45 of `hvparam.mk`, all 149 of `hvctl.mk`, 69 of the 70 of
   `hvfpar.mk`, both of `hvhilbert.mk`, 2 of the 4 of `hostmath.mk` and all 202 of `hvscope.mk`. A patch whose emcc build differs from its native
   golden beyond C1's NaN rule has an empty marker `patches/<family>/<patch>.wasm-golden`: its wasm32 row is judged
