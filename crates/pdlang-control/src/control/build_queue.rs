@@ -2351,25 +2351,40 @@ fn bq_delay_bodies(sim: &mut QSim) -> Result<(), String> {
 /// The descriptor type of a "receive in" entry: a plain receive the host may send to (pdlang's extension to hvcc's 0..=3).
 const PARAM_RECV_IN: u32 = 4;
 
-/// The descriptor's "receive in" entries (type 4): every host receiver that is no extern, the MIDI input names
-/// (`__hv_notein`, ...) among them, one per name in byte order of the name (the MIDI names merged with the plain
-/// ones), appended after hvcc's entries (which keep their indices). The hash is the one `pdlang_send_message`
-/// dispatches on; min / max / def are 0 and `raw` / `vtype` are empty.
+/// The descriptor type of a "send out" entry: a MIDI output send (`__hv_noteout`, ...) that calls the host output hook
+/// (pdlang's extension to hvcc's 0..=3; hvcc's metadata lists none of them).
+const PARAM_SEND_OUT: u32 = 5;
+
+/// pdlang's own descriptor entries, appended after hvcc's (which keep their indices): first the "receive in" entries
+/// (type 4), every host receiver that is no extern, the MIDI input names (`__hv_notein`, ...) among them, one per
+/// name in byte order of the name (the MIDI names merged with the plain ones); then the "send out" entries (type 5),
+/// one per MIDI output send name of the expanded patch (`s __hv_<x>out @hv_param`, a `noteout`'s or a user's), in
+/// byte order of the name. A type-4 entry's hash is the one `pdlang_send_message` dispatches on, a type-5 entry's
+/// the one the reference machine labels its host send with; min / max / def are 0 and `raw` / `vtype` are empty.
 fn bq_recv_in_params(c: &BqCtx, mut params: Vec<HostParam>) -> Vec<HostParam> {
+    let own = |name: &str, ptype: u32| HostParam {
+        name: name.to_string(),
+        hash: hv_hash_str(name),
+        ptype,
+        min: 0.0,
+        max: 0.0,
+        def: 0.0,
+        raw: String::new(),
+        vtype: String::new(),
+    };
     for nm in &c.host_names {
         if c.b.param_recv.iter().any(|(n, _)| n == nm) {
             continue;
         }
-        params.push(HostParam {
-            name: nm.clone(),
-            hash: hv_hash_str(nm),
-            ptype: PARAM_RECV_IN,
-            min: 0.0,
-            max: 0.0,
-            def: 0.0,
-            raw: String::new(),
-            vtype: String::new(),
-        });
+        params.push(own(nm, PARAM_RECV_IN));
+    }
+    let outs: std::collections::BTreeSet<&String> =
+        c.b.host_send
+            .keys()
+            .filter_map(|i| c.b.send_name.get(i))
+            .collect();
+    for nm in outs {
+        params.push(own(nm, PARAM_SEND_OUT));
     }
     params
 }

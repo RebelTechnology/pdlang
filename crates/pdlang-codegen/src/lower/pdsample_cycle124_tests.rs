@@ -491,15 +491,15 @@ fn host_line_ramp_starts_at_its_offset() {
 }
 
 thread_local! {
-    static SENT: std::cell::RefCell<Vec<(u32, u32)>> = const { std::cell::RefCell::new(Vec::new()) };
+    static SENT: std::cell::RefCell<Vec<(u32, i32)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-extern "C" fn send_hook(_c: *mut u8, hash: u32, ts: u32, _f: *const f32, _n: i32) {
-    SENT.with(|s| s.borrow_mut().push((ts, hash)));
+extern "C" fn send_hook(_c: *mut u8, send: i32, ts: u32, _a: *const u8, _n: i32) {
+    SENT.with(|s| s.borrow_mut().push((ts, send)));
 }
 
-/// The JIT's `pdlang_host_send` calls `(ts, hash)` over `n` samples in host blocks of `part`.
-fn jit_sends(pd: &str, mode: CompatMode, sr: f64, n: usize, part: usize) -> Vec<(u32, u32)> {
+/// The JIT's `pdlang_host_send` calls `(ts, descriptor index)` over `n` samples in host blocks of `part`.
+fn jit_sends(pd: &str, mode: CompatMode, sr: f64, n: usize, part: usize) -> Vec<(u32, i32)> {
     use inkwell::targets::{InitializationConfig, Target};
     use inkwell::OptimizationLevel;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
@@ -560,9 +560,15 @@ fn host_output_reports_its_own_time() {
                 })
                 .collect();
             assert_eq!(r, vec![(ts, h)], "{:?} sr {}", mode, sr);
+            // the JIT passes the index of the send's descriptor entry
+            let by_hash = |c: Vec<(u32, i32)>| -> Vec<(u32, u32)> {
+                c.into_iter()
+                    .map(|(t, i)| (t, q.params[i as usize].hash))
+                    .collect()
+            };
             for part in PARTS {
                 assert_eq!(
-                    jit_sends(HOSTOUT, mode, sr, 256, part),
+                    by_hash(jit_sends(HOSTOUT, mode, sr, 256, part)),
                     r,
                     "{:?} sr {} part {}",
                     mode,

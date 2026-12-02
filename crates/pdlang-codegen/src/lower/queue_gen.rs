@@ -1409,11 +1409,21 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         .unwrap();
                     }
                 }
-                // Cycle 55 (B60 step 2): `pdlang_host_send(ctx, hash, ts, floats, n)` (docs/STATE-ABI.md
-                // "Host output"), hvcc's extern send `getSendHook()(_c, name, hash, m)`, called
-                // synchronously from the dispatch (quotes [G1]). The import is declared on first use, so
-                // a module without such a send has no new symbol.
+                // `pdlang_host_send(ctx, send, ts, atoms, n)` (docs/STATE-ABI.md "Host output"), hvcc's extern
+                // send `getSendHook()(_c, name, hash, m)`, called synchronously from the dispatch (quotes [G1]).
+                // `send` is the index of the send's descriptor entry (type 1 or 3 for an extern parameter send,
+                // 5 for a MIDI output send; a name has one output entry), each atom a float (`pdlang_atom` type
+                // 1; a bang is n = 0). The import is declared on first use, so a module without such a send has
+                // no new symbol.
                 QStmt::HostSend { hash, atoms } => {
+                    let send = self
+                        .q
+                        .params
+                        .iter()
+                        .position(|p| p.hash == *hash && matches!(p.ptype, 1 | 3 | 5))
+                        .unwrap_or_else(|| {
+                            panic!("host send 0x{hash:08x} has no output entry in the descriptor")
+                        });
                     let f = self
                         .module
                         .get_function("pdlang_host_send")
@@ -1434,14 +1444,20 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                                 Some(Linkage::External),
                             )
                         });
-                    let arr_ty = f32t.array_type(atoms.len() as u32);
+                    let st_ty = llctx.struct_type(&[i32t.into(), f32t.into(), ptrt.into()], false);
+                    let arr_ty = st_ty.array_type(atoms.len() as u32);
                     let arr = entry_alloca(b, arr_ty, "q.out");
                     for (i, a) in atoms.iter().enumerate() {
                         let idx = [i32t.const_zero(), i32t.const_int(i as u64, false)];
                         // SAFETY: i < atoms.len(), inside the alloca.
                         let ep =
                             unsafe { b.build_in_bounds_gep(arr_ty, arr, &idx, "q.op") }.unwrap();
-                        b.build_store(ep, self.v(a, loc)).unwrap();
+                        let p0 = b.build_struct_gep(st_ty, ep, 0, "q.o0").unwrap();
+                        b.build_store(p0, i32t.const_int(1, false)).unwrap();
+                        let p1 = b.build_struct_gep(st_ty, ep, 1, "q.o1").unwrap();
+                        b.build_store(p1, self.v(a, loc)).unwrap();
+                        let p2 = b.build_struct_gep(st_ty, ep, 2, "q.o2").unwrap();
+                        b.build_store(p2, ptrt.const_null()).unwrap();
                     }
                     // In both pd modes the send's time is the node's own logical time, as a print reports it (Pd
                     // keeps a message's time), not the tick start it is delivered at; hvcc mode's is `self.ts`.
@@ -1450,7 +1466,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         f,
                         &[
                             self.pctx.into(),
-                            i32t.const_int(*hash as u64, false).into(),
+                            i32t.const_int(send as u64, false).into(),
                             hts.into(),
                             arr.into(),
                             i32t.const_int(atoms.len() as u64, false).into(),
