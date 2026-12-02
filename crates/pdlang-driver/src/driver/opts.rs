@@ -342,12 +342,13 @@ OPTIONS:
                           default 256. A message past it is dropped and posts once (warning
                           delay-pool-cap). The pool's state grows by about one word per slot.
                           No effect in hvcc mode, which keeps hvcc's 8 slots.
-  --host-atoms=<kinds>    The host messages a host receiver takes in libpd and pdlang mode:
-                          all (the default) a bang, 1-4 floats, 'symbol S' of a symbol the
-                          patch knows and the selectors its first boxes take, as Pd's [r]
-                          passes them on; float only 1-4 floats (a bang only for @hv_event),
+  --host-atoms=<kinds>    The host messages a host receiver takes: all (the default) in libpd
+                          and pdlang mode a bang, 1-4 floats, 'symbol S' of a symbol the
+                          patch knows, a symbol after the first atom and the selectors its
+                          first boxes take, as Pd's [r] passes them on; in hvcc mode a bang
+                          into any receiver and, into a receiver of [print]s, hvcc's typed
+                          element lists; float only 1-4 floats (a bang only for @hv_event),
                           the smallest pdlang_send, for a host that sends floats only (OWL).
-                          No effect in hvcc mode.
   --host-receive=<name>[,<name>...]
                           Expose these plain receives to the host (repeatable): each takes
                           pdlang_send (a bang, 1-4 floats) and has a
