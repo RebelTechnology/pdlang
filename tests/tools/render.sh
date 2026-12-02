@@ -13,6 +13,7 @@
 # FMATH_HOST non-empty (a derived `<row>-fmathhost` row, tools/cases.py fmath_host_rows) is the object of a libm map
 # (rules.mk: examples/host-c/hostmath_libm.c): the patch is built with -fmath=host and linked with it.
 # A compiled object's undefined symbols, one per line, go to <name-mode>.undef (the `nolibm` check reads them).
+# IR_FACTS non-empty (rules.mk: a patch whose rows have the `fma` check) also writes the build's IR, below.
 #
 # TARGET (rules.mk) is the build's target, with the same flags otherwise:
 # - native (the default): linked with host.o by $CC and run.
@@ -69,7 +70,7 @@ atoms=
 if [ -n "$HOST_ATOMS" ]; then
   atoms="--host-atoms=$HOST_ATOMS"
 fi
-rm -f "$base.info" "$base.devinfo" "$base.undef"
+rm -f "$base.info" "$base.devinfo" "$base.undef" "$base.O0.ll" "$base.ll"
 "$PDLANG_BIN" "$pd" -fcompat="$mode" ${recv:+"$recv"} ${extpath:+"$extpath"} ${tflag:+"$tflag"} ${fmath:+"$fmath"} \
   ${atoms:+"$atoms"} -c -o "$base.o" 2> "$base.log"
 rc=$?
@@ -81,6 +82,15 @@ if [ "$rc" -ne 0 ]; then
   : > "$base.trace"
   : > "$out"
   exit 0
+fi
+# IR_FACTS non-empty (a patch whose rows have the `fma` check, rules.mk): the build's textual IR with the same flags,
+# at -O0 (the lowering, <name-mode>.O0.ll) and at the object's -O2 (<name-mode>.ll), for that check.
+if [ -n "$IR_FACTS" ]; then
+  for lv in O0 O2; do
+    if [ $lv = O0 ]; then ll=$base.O0.ll; else ll=$base.ll; fi
+    "$PDLANG_BIN" "$pd" -fcompat="$mode" ${recv:+"$recv"} ${extpath:+"$extpath"} ${tflag:+"$tflag"} ${fmath:+"$fmath"} \
+      ${atoms:+"$atoms"} -$lv -S -emit-llvm -o "$ll" 2>> "$base.log" || echo "ir-$lv-rc $?" >> "$base.log"
+  done
 fi
 # A patch that hosts a C external (an import `pdlang_ext_*`: Pd's `lrshift~`, ...) links the pd shim and, for each
 # undefined `<class>_setup`, the external's own C from externals/src/<library>/, as harness/plibpd.py's

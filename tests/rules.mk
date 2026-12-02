@@ -247,7 +247,20 @@ host-thumbv7em.o: $(HOST_SRC)
 	$(ARM_CC) -O2 -Wall -c $< -o $@
 
 render_env = RECEIVE_ALL=$(patch_receive_all) EXT_PATH=$(patch_ext_path) SR=$(patch_sr) FRAMES=$(patch_frames) \
-    HOST_SENDS=$(patch_host_sends) PARAM_INFO=$(patch_param_info) HOST_ATOMS=$(patch_host_atoms)
+    HOST_SENDS=$(patch_host_sends) PARAM_INFO=$(patch_param_info) HOST_ATOMS=$(patch_host_atoms) \
+    IR_FACTS=$(patch_ir_facts)
+# The `fma` check (tests/checks/fma, _fma.py): a patch whose rows have it (FMA_PATCHES, derived.mk) has render.sh write
+# each build's IR at -O0 and -O2 (IR_FACTS), and its rows wait for hvcc's facts of its C, golden/hvcc/<patch>.fma:
+# the `__hv_fma_f` count and the dead-chain analysis of tests/oracle/hvcc_gen.py's C, in hvccfma/<patch>/ (not a
+# golden: one hvcc run, nothing rendered, not in the golden cache; deterministic, as it names no hvcc object id).
+patch_ir_facts = $(if $(filter $*,$(FMA_PATCHES)),1)
+$(foreach p,$(FMA_PATCHES),$(eval $(p)-hvcc $(p)-hvcc-wasm32 $(p)-hvcc-thumbv7em: | golden/hvcc/$(p).fma))
+golden/hvcc/%.fma: %.pd $(TESTS)/oracle/hvcc_gen.py $(TESTS)/checks/_fma.py $(HVCC_FILES)
+	@mkdir -p $(dir $@) && rm -rf hvccfma/$* && mkdir -p hvccfma/$*
+	@"$${PDLANG_HVCC_PY:?set PDLANG_HVCC_PY (the hvcc venv's python; the CI image sets it)}" \
+	    $(TESTS)/oracle/hvcc_gen.py $(patch_pd) hvccfma/$* > hvccfma/$*.log 2>&1 || \
+	    { cat hvccfma/$*.log >&2; echo "$@: hvcc failed" >&2; exit 1; }
+	@python3 $(TESTS)/checks/_fma.py --hvcc hvccfma/$*/c > $@.tmp && mv $@.tmp $@
 %-pdlang.out: %.pd $(PDLANG_BIN) host.o
 	@$(render_env) sh $(TESTS)/tools/render.sh pdlang $(patch_pd) $@ $(patch_events)
 %-libpd.out: %.pd $(PDLANG_BIN) host.o
