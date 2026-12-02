@@ -217,8 +217,8 @@ pub(super) fn parse_msg_tokens(
 }
 
 /// [`parse_msg_tokens`]; with `dollsym` (libpd / pdlang mode's static schedule) a token that is a dollar symbol
-/// whose references are all `$N`, N >= 1 (`\$1-tbl`, `pre\$2`, `\$1-\$2`: [`super::dollsym::pd_dollsym`]) is a
-/// [`BoxAtom::DollSym`]; one holding `$0` keeps its refusal.
+/// (`\$1-tbl`, `pre\$2`, `\$1-\$2`, `\$0-\$1`: [`super::dollsym::pd_dollsym`], each `$0` already 0) is a
+/// [`BoxAtom::DollSym`]. (The pd modes' desugaring has made a whole `$0` and a symbol holding only `$0` constants.)
 pub(super) fn parse_msg_tokens_pd(
     n: &Node,
     toks: &[String],

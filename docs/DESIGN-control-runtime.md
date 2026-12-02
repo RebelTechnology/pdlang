@@ -4975,17 +4975,30 @@ loadbang schedule, at the loadbang instant and at the dispatches of the build th
    range (Pd posts "not enough arguments supplied" and skips the message, `dollsym_dest_range_refusal`) and a name no
    receive or table has (Pd posts "no such object", or reaches an object pdlang does not model there,
    `dollsym_dest_none_refusal`). A `set` into such a box is refused (`Sim::pd_msg_method`).
-4. **`$0` inside a message-box symbol** keeps the message-atom refusal (the canvas's `$0` as Pd numbers it is not
-   modelled in a message box); section 91 item 4 rewrites a box a `[$0]` feeds before this.
+4. **A message box's `$0` is 0**, as in Pd: `binbuf_eval` sets a whole `$0` to `canvas_getdollarzero()` (~724-726)
+   and `binbuf_realizedollsym` realises a symbol's `$0` from the same value (`dollarnull`, ~539), and no canvas is
+   current when a message box fires, so that is 0 (`src/g_canvas.c` ~273-280; libpd at loadbang: `[$0 7(` prints
+   `b: 0 7`, `[symbol $0-x(` `c: symbol 0-x`). After section 91 item 4's rewrite of a box a `[$0]` feeds,
+   `desugar.rs` `lower_pd_msg_dollar0` rewrites each token that is then a constant (`dollsym.rs` `pd_msg_dollar0`: a
+   whole `$0` is `0`, a symbol whose only references are `$0` the plain symbol, `$0-x` is `0-x`, `pre$0` is `pre0`),
+   so the static schedule and the run-time queue read it as any constant, a `;` part's receiver `$0-r` included (a
+   constant send to `0-r`; libpd delivers it to `[r 0-r]`). A symbol that also holds a `$N`, N >= 1 (`$0-$1`), stays
+   a dollar symbol: `pd_dollsym` puts 0 in place of its `$0` (`zero_dollar0`), and the rules above realise the rest.
+   A symbol whose constant text would read as a number (`$0.5`) is left to that path too. No warning: this is Pd's
+   value. hvcc mode keeps the refusal (`h13_dollar0-hvcc`).
 5. **The run-time queue** keeps a refusal (the arguments are known only at run time there): a dollar-symbol
-   argument the message-atom text, a dollar-symbol destination `DOLLSYM_DEST_QUEUE_REFUSAL` ("a `;` message whose
-   destination is a dollar symbol (`$1-NAME`) is not supported on the run-time queue ...").
+   argument the message-atom text (`$0-$1` too), a dollar-symbol destination `DOLLSYM_DEST_QUEUE_REFUSAL` ("a `;`
+   message whose destination is a dollar symbol (`$1-NAME`) is not supported on the run-time queue ..."). Item 4's
+   constants are not dollar symbols there.
 6. **Not lowered.** A load-time `resize` of a table something reads stays refused as before (a constant `;` part's too:
    `prims.rs`'s second-writer refusal of `array size` / `tabread` over it, B88), so a row cannot print the new size.
 7. **Tests.** `control/dollsym_tests.rs` (the rule, an argument, two dollars in one symbol, the float text, a
    destination, each refusal, hvcc mode); the compliance suite's `tests/cases/dollsym.mk` (`pdollsym_*`: the resize,
    arguments into `print`, a destination into `[r 7-x]`, two abstraction instances each resizing its `$0` table, one
-   from a `del` bang), `exact` + `trace` vs libpd in both pd modes.
+   from a `del` bang), `exact` + `trace` vs libpd in both pd modes. A message box's `$0`: the `dollar_zero_*` tests
+   (the constants, a whole `$0`, `$0-x`, `pre$0`, `$0-$1` on the static route, the queue's values and its refusal of
+   `$0-$1`, the `;` receiver, hvcc mode) and `tests/cases/msgdollar0.mk` (`pmd0_*`: at load, mixed with `$1`, from a
+   `metro` on the queue, a `;` receiver).
 
 ## 95. A control send at a scheduled dispatch, libpd / pdlang mode (G6, DEL5)
 

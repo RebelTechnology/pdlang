@@ -368,8 +368,11 @@ line, a signal bus, a send / receive, a table) only makes the name unique to its
 sub-patch as the Patch Library's Pluck has them). A box that uses the number itself (`[f $0]`, `[symbol $0-x]`,
 `[print $0-x]`) gets the `dollar-zero-value` warning (docs/CLI.md "Warnings"), and its output differs from Pd's by that
 number (the `pdzv_f` rows: audio exact, print `a: 1001` vs Pd's `a: 1003`). hvcc mode's `$0` is hvcc's own counter: no warning.
-A message box's `$0` (`[$0 7(`) is refused in every mode; Pd sends 0 there (a message box evaluates with no current canvas,
-`src/m_binbuf.c:726`). The probes: the loop's `.10km/evidence/cycle341-worker4-1v5830ab/`.
+A message box's `$0` is what Pd sends there, 0 (a message box evaluates with no current canvas, `src/m_binbuf.c:726`),
+in libpd and pdlang mode, on the static schedule and the run-time queue: `[$0 7(` sends `0 7`, `[symbol $0-x(` sends
+`symbol 0-x`, a `;` part's receiver `$0-r` names `0-r`, and a symbol that also holds a `$N` (`$0-$1`) is realised with 0
+for `$0` where dollar symbols are (the static schedule; the queue refuses it). This is Pd's own value, so no warning
+(`tests/cases/msgdollar0.mk`, the `pmd0` rows). hvcc mode keeps its refusal.
 
 ## Static capacities (both pd modes)
 
