@@ -5142,3 +5142,1945 @@ hvfctl-f78_sn21-hvcc: golden/hvcc/hvfctl-f78_sn21.out
 hvfctl-f78_sn22-hvcc: golden/hvcc/hvfctl-f78_sn22.out
 	exact $@ $^
 	trace $@ $^
+
+# Control binops of batches 5-7 (`+ - * / div mod %`, comparisons, bitwise / logical, atan2) in the forms the earlier lowering refused (bf81's list).
+hvfctl-f74_pl12-hvcc: golden/hvcc/hvfctl-f74_pl12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f74_pl13-hvcc: golden/hvcc/hvfctl-f74_pl13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f74_mi12-hvcc: golden/hvcc/hvfctl-f74_mi12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f74_mi13-hvcc: golden/hvcc/hvfctl-f74_mi13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f74_ti12-hvcc: golden/hvcc/hvfctl-f74_ti12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f74_ti13-hvcc: golden/hvcc/hvfctl-f74_ti13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f74_ov12-hvcc: golden/hvcc/hvfctl-f74_ov12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f74_ov13-hvcc: golden/hvcc/hvfctl-f74_ov13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f74_dv13-hvcc: golden/hvcc/hvfctl-f74_dv13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f74_mo12-hvcc: golden/hvcc/hvfctl-f74_mo12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f74_mo13-hvcc: golden/hvcc/hvfctl-f74_mo13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f74_pc12-hvcc: golden/hvcc/hvfctl-f74_pc12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f74_pc13-hvcc: golden/hvcc/hvfctl-f74_pc13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f74_pw12-hvcc: golden/hvcc/hvfctl-f74_pw12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f74_pw13-hvcc: golden/hvcc/hvfctl-f74_pw13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f75_gt12-hvcc: golden/hvcc/hvfctl-f75_gt12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f75_gt13-hvcc: golden/hvcc/hvfctl-f75_gt13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f75_gt29-hvcc: golden/hvcc/hvfctl-f75_gt29.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f75_lt12-hvcc: golden/hvcc/hvfctl-f75_lt12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f75_lt13-hvcc: golden/hvcc/hvfctl-f75_lt13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f75_lt29-hvcc: golden/hvcc/hvfctl-f75_lt29.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f75_ge12-hvcc: golden/hvcc/hvfctl-f75_ge12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f75_ge13-hvcc: golden/hvcc/hvfctl-f75_ge13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f75_ge29-hvcc: golden/hvcc/hvfctl-f75_ge29.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f75_le12-hvcc: golden/hvcc/hvfctl-f75_le12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f75_le13-hvcc: golden/hvcc/hvfctl-f75_le13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f75_le29-hvcc: golden/hvcc/hvfctl-f75_le29.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f75_eq12-hvcc: golden/hvcc/hvfctl-f75_eq12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f75_eq13-hvcc: golden/hvcc/hvfctl-f75_eq13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f75_eq29-hvcc: golden/hvcc/hvfctl-f75_eq29.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f75_ne12-hvcc: golden/hvcc/hvfctl-f75_ne12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f75_ne13-hvcc: golden/hvcc/hvfctl-f75_ne13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f75_ne29-hvcc: golden/hvcc/hvfctl-f75_ne29.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-herr40_e02_binop_symarg-hvcc: golden/hvcc/hvfctl-herr40_e02_binop_symarg.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-herr40_e03_binop_two_args-hvcc: golden/hvcc/hvfctl-herr40_e03_binop_two_args.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f76_ba12-hvcc: golden/hvcc/hvfctl-f76_ba12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f76_ba13-hvcc: golden/hvcc/hvfctl-f76_ba13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f76_bo12-hvcc: golden/hvcc/hvfctl-f76_bo12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f76_bo13-hvcc: golden/hvcc/hvfctl-f76_bo13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f76_la12-hvcc: golden/hvcc/hvfctl-f76_la12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f76_la13-hvcc: golden/hvcc/hvfctl-f76_la13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f76_la29-hvcc: golden/hvcc/hvfctl-f76_la29.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f76_lo12-hvcc: golden/hvcc/hvfctl-f76_lo12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f76_lo13-hvcc: golden/hvcc/hvfctl-f76_lo13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f76_lo29-hvcc: golden/hvcc/hvfctl-f76_lo29.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f76_sl12-hvcc: golden/hvcc/hvfctl-f76_sl12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f76_sl13-hvcc: golden/hvcc/hvfctl-f76_sl13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f76_sr12-hvcc: golden/hvcc/hvfctl-f76_sr12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f76_sr13-hvcc: golden/hvcc/hvfctl-f76_sr13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f76_at02-hvcc: golden/hvcc/hvfctl-f76_at02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f76_at12-hvcc: golden/hvcc/hvfctl-f76_at12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f76_at13-hvcc: golden/hvcc/hvfctl-f76_at13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f76_at14-hvcc: golden/hvcc/hvfctl-f76_at14.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-ctl42_e03_atan2_creation_arg-hvcc: golden/hvcc/hvfctl-ctl42_e03_atan2_creation_arg.out
+	exact $@ $^
+	trace $@ $^
+
+# `snapshot~`, `env~`, `threshold~`, `tabread`, `tabwrite`, `table` (batch 14's forms).
+hvfctl-f83_sn01-hvcc: golden/hvcc/hvfctl-f83_sn01.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_sn02-hvcc: golden/hvcc/hvfctl-f83_sn02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_sn03-hvcc: golden/hvcc/hvfctl-f83_sn03.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_sn04-hvcc: golden/hvcc/hvfctl-f83_sn04.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_sn05-hvcc: golden/hvcc/hvfctl-f83_sn05.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_sn06-hvcc: golden/hvcc/hvfctl-f83_sn06.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_sn07-hvcc: golden/hvcc/hvfctl-f83_sn07.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_sn08-hvcc: golden/hvcc/hvfctl-f83_sn08.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_sn10-hvcc: golden/hvcc/hvfctl-f83_sn10.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_sn11-hvcc: golden/hvcc/hvfctl-f83_sn11.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_sn12-hvcc: golden/hvcc/hvfctl-f83_sn12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_sn14-hvcc: golden/hvcc/hvfctl-f83_sn14.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_sn15-hvcc: golden/hvcc/hvfctl-f83_sn15.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_sn18-hvcc: golden/hvcc/hvfctl-f83_sn18.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_sn20-hvcc: golden/hvcc/hvfctl-f83_sn20.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_ev01-hvcc: golden/hvcc/hvfctl-f83_ev01.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_ev02-hvcc: golden/hvcc/hvfctl-f83_ev02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_ev03-hvcc: golden/hvcc/hvfctl-f83_ev03.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_ev04-hvcc: golden/hvcc/hvfctl-f83_ev04.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_ev05-hvcc: golden/hvcc/hvfctl-f83_ev05.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_ev06-hvcc: golden/hvcc/hvfctl-f83_ev06.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_ev07-hvcc: golden/hvcc/hvfctl-f83_ev07.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_ev08-hvcc: golden/hvcc/hvfctl-f83_ev08.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_ev09-hvcc: golden/hvcc/hvfctl-f83_ev09.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_ev10-hvcc: golden/hvcc/hvfctl-f83_ev10.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_ev11-hvcc: golden/hvcc/hvfctl-f83_ev11.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_ev13-hvcc: golden/hvcc/hvfctl-f83_ev13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_ev14-hvcc: golden/hvcc/hvfctl-f83_ev14.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_ev15-hvcc: golden/hvcc/hvfctl-f83_ev15.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_ev16-hvcc: golden/hvcc/hvfctl-f83_ev16.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_ev17-hvcc: golden/hvcc/hvfctl-f83_ev17.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_ev20-hvcc: golden/hvcc/hvfctl-f83_ev20.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_ev21-hvcc: golden/hvcc/hvfctl-f83_ev21.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_ev22-hvcc: golden/hvcc/hvfctl-f83_ev22.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_th01-hvcc: golden/hvcc/hvfctl-f83_th01.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_th02-hvcc: golden/hvcc/hvfctl-f83_th02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_th03-hvcc: golden/hvcc/hvfctl-f83_th03.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_th04-hvcc: golden/hvcc/hvfctl-f83_th04.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_th05-hvcc: golden/hvcc/hvfctl-f83_th05.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_th07-hvcc: golden/hvcc/hvfctl-f83_th07.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_th08-hvcc: golden/hvcc/hvfctl-f83_th08.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_th09-hvcc: golden/hvcc/hvfctl-f83_th09.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_th11-hvcc: golden/hvcc/hvfctl-f83_th11.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_th12-hvcc: golden/hvcc/hvfctl-f83_th12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_th13-hvcc: golden/hvcc/hvfctl-f83_th13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_th14-hvcc: golden/hvcc/hvfctl-f83_th14.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_th15-hvcc: golden/hvcc/hvfctl-f83_th15.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_th16-hvcc: golden/hvcc/hvfctl-f83_th16.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_th17-hvcc: golden/hvcc/hvfctl-f83_th17.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_th18-hvcc: golden/hvcc/hvfctl-f83_th18.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_th19-hvcc: golden/hvcc/hvfctl-f83_th19.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_th20-hvcc: golden/hvcc/hvfctl-f83_th20.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_th22-hvcc: golden/hvcc/hvfctl-f83_th22.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_th25-hvcc: golden/hvcc/hvfctl-f83_th25.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_th26-hvcc: golden/hvcc/hvfctl-f83_th26.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tr01-hvcc: golden/hvcc/hvfctl-f83_tr01.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tr02-hvcc: golden/hvcc/hvfctl-f83_tr02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tr03-hvcc: golden/hvcc/hvfctl-f83_tr03.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tr04-hvcc: golden/hvcc/hvfctl-f83_tr04.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tr05-hvcc: golden/hvcc/hvfctl-f83_tr05.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tr06-hvcc: golden/hvcc/hvfctl-f83_tr06.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tr08-hvcc: golden/hvcc/hvfctl-f83_tr08.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tr09-hvcc: golden/hvcc/hvfctl-f83_tr09.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tr10-hvcc: golden/hvcc/hvfctl-f83_tr10.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tr11-hvcc: golden/hvcc/hvfctl-f83_tr11.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tr12-hvcc: golden/hvcc/hvfctl-f83_tr12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tr13-hvcc: golden/hvcc/hvfctl-f83_tr13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tr14-hvcc: golden/hvcc/hvfctl-f83_tr14.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tr17-hvcc: golden/hvcc/hvfctl-f83_tr17.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tr18-hvcc: golden/hvcc/hvfctl-f83_tr18.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tr22-hvcc: golden/hvcc/hvfctl-f83_tr22.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tr23-hvcc: golden/hvcc/hvfctl-f83_tr23.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tr24-hvcc: golden/hvcc/hvfctl-f83_tr24.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tr25-hvcc: golden/hvcc/hvfctl-f83_tr25.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tw01-hvcc: golden/hvcc/hvfctl-f83_tw01.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tw02-hvcc: golden/hvcc/hvfctl-f83_tw02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tw03-hvcc: golden/hvcc/hvfctl-f83_tw03.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tw04-hvcc: golden/hvcc/hvfctl-f83_tw04.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tw05-hvcc: golden/hvcc/hvfctl-f83_tw05.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tw08-hvcc: golden/hvcc/hvfctl-f83_tw08.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tw09-hvcc: golden/hvcc/hvfctl-f83_tw09.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tw10-hvcc: golden/hvcc/hvfctl-f83_tw10.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tw11-hvcc: golden/hvcc/hvfctl-f83_tw11.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tw12-hvcc: golden/hvcc/hvfctl-f83_tw12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tw15-hvcc: golden/hvcc/hvfctl-f83_tw15.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tw16-hvcc: golden/hvcc/hvfctl-f83_tw16.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tw17-hvcc: golden/hvcc/hvfctl-f83_tw17.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tw18-hvcc: golden/hvcc/hvfctl-f83_tw18.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tw19-hvcc: golden/hvcc/hvfctl-f83_tw19.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tw22-hvcc: golden/hvcc/hvfctl-f83_tw22.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tw23-hvcc: golden/hvcc/hvfctl-f83_tw23.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tw24-hvcc: golden/hvcc/hvfctl-f83_tw24.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tb01-hvcc: golden/hvcc/hvfctl-f83_tb01.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tb08-hvcc: golden/hvcc/hvfctl-f83_tb08.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tb11-hvcc: golden/hvcc/hvfctl-f83_tb11.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_tb12-hvcc: golden/hvcc/hvfctl-f83_tb12.out
+	exact $@ $^
+	trace $@ $^
+
+# `tgl`, `bng`, `floatatom`, `symbolatom`, `nbx`, `hsl`, `vsl`, `loadbang`, `until` (batch 15's forms).
+hvfctl-f84_tg01-hvcc: golden/hvcc/hvfctl-f84_tg01.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_tg02-hvcc: golden/hvcc/hvfctl-f84_tg02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_tg03-hvcc: golden/hvcc/hvfctl-f84_tg03.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_tg04-hvcc: golden/hvcc/hvfctl-f84_tg04.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_tg05-hvcc: golden/hvcc/hvfctl-f84_tg05.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_tg10-hvcc: golden/hvcc/hvfctl-f84_tg10.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_tg12-hvcc: golden/hvcc/hvfctl-f84_tg12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_tg13-hvcc: golden/hvcc/hvfctl-f84_tg13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_tg14-hvcc: golden/hvcc/hvfctl-f84_tg14.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_tg20-hvcc: golden/hvcc/hvfctl-f84_tg20.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_tg21-hvcc: golden/hvcc/hvfctl-f84_tg21.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_tg22-hvcc: golden/hvcc/hvfctl-f84_tg22.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_bn01-hvcc: golden/hvcc/hvfctl-f84_bn01.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_bn02-hvcc: golden/hvcc/hvfctl-f84_bn02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_bn03-hvcc: golden/hvcc/hvfctl-f84_bn03.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_bn04-hvcc: golden/hvcc/hvfctl-f84_bn04.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_bn05-hvcc: golden/hvcc/hvfctl-f84_bn05.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_bn06-hvcc: golden/hvcc/hvfctl-f84_bn06.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_bn07-hvcc: golden/hvcc/hvfctl-f84_bn07.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_bn08-hvcc: golden/hvcc/hvfctl-f84_bn08.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_bn09-hvcc: golden/hvcc/hvfctl-f84_bn09.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_bn10-hvcc: golden/hvcc/hvfctl-f84_bn10.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_bn11-hvcc: golden/hvcc/hvfctl-f84_bn11.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_bn14-hvcc: golden/hvcc/hvfctl-f84_bn14.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_fa01-hvcc: golden/hvcc/hvfctl-f84_fa01.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_fa02-hvcc: golden/hvcc/hvfctl-f84_fa02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_fa03-hvcc: golden/hvcc/hvfctl-f84_fa03.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_fa05-hvcc: golden/hvcc/hvfctl-f84_fa05.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_fa06-hvcc: golden/hvcc/hvfctl-f84_fa06.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_fa07-hvcc: golden/hvcc/hvfctl-f84_fa07.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_fa08-hvcc: golden/hvcc/hvfctl-f84_fa08.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_fa09-hvcc: golden/hvcc/hvfctl-f84_fa09.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_fa11-hvcc: golden/hvcc/hvfctl-f84_fa11.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_fa12-hvcc: golden/hvcc/hvfctl-f84_fa12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_fa15-hvcc: golden/hvcc/hvfctl-f84_fa15.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_sa01-hvcc: golden/hvcc/hvfctl-f84_sa01.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_sa02-hvcc: golden/hvcc/hvfctl-f84_sa02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_sa03-hvcc: golden/hvcc/hvfctl-f84_sa03.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_sa04-hvcc: golden/hvcc/hvfctl-f84_sa04.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_sa05-hvcc: golden/hvcc/hvfctl-f84_sa05.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_sa06-hvcc: golden/hvcc/hvfctl-f84_sa06.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_sa07-hvcc: golden/hvcc/hvfctl-f84_sa07.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_sa08-hvcc: golden/hvcc/hvfctl-f84_sa08.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_nb01-hvcc: golden/hvcc/hvfctl-f84_nb01.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_nb02-hvcc: golden/hvcc/hvfctl-f84_nb02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_nb03-hvcc: golden/hvcc/hvfctl-f84_nb03.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_nb04-hvcc: golden/hvcc/hvfctl-f84_nb04.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_nb05-hvcc: golden/hvcc/hvfctl-f84_nb05.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_nb07-hvcc: golden/hvcc/hvfctl-f84_nb07.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_nb09-hvcc: golden/hvcc/hvfctl-f84_nb09.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_nb10-hvcc: golden/hvcc/hvfctl-f84_nb10.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_nb11-hvcc: golden/hvcc/hvfctl-f84_nb11.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_nb12-hvcc: golden/hvcc/hvfctl-f84_nb12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_nb16-hvcc: golden/hvcc/hvfctl-f84_nb16.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_hs01-hvcc: golden/hvcc/hvfctl-f84_hs01.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_hs02-hvcc: golden/hvcc/hvfctl-f84_hs02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_hs03-hvcc: golden/hvcc/hvfctl-f84_hs03.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_hs04-hvcc: golden/hvcc/hvfctl-f84_hs04.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_hs05-hvcc: golden/hvcc/hvfctl-f84_hs05.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_hs07-hvcc: golden/hvcc/hvfctl-f84_hs07.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_hs09-hvcc: golden/hvcc/hvfctl-f84_hs09.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_hs10-hvcc: golden/hvcc/hvfctl-f84_hs10.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_hs11-hvcc: golden/hvcc/hvfctl-f84_hs11.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_hs12-hvcc: golden/hvcc/hvfctl-f84_hs12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_hs16-hvcc: golden/hvcc/hvfctl-f84_hs16.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_vs01-hvcc: golden/hvcc/hvfctl-f84_vs01.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_vs02-hvcc: golden/hvcc/hvfctl-f84_vs02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_vs03-hvcc: golden/hvcc/hvfctl-f84_vs03.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_vs04-hvcc: golden/hvcc/hvfctl-f84_vs04.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_vs05-hvcc: golden/hvcc/hvfctl-f84_vs05.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_vs07-hvcc: golden/hvcc/hvfctl-f84_vs07.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_vs09-hvcc: golden/hvcc/hvfctl-f84_vs09.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_vs10-hvcc: golden/hvcc/hvfctl-f84_vs10.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_vs11-hvcc: golden/hvcc/hvfctl-f84_vs11.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_vs12-hvcc: golden/hvcc/hvfctl-f84_vs12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_vs16-hvcc: golden/hvcc/hvfctl-f84_vs16.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_lb01-hvcc: golden/hvcc/hvfctl-f84_lb01.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_lb02-hvcc: golden/hvcc/hvfctl-f84_lb02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_lb03-hvcc: golden/hvcc/hvfctl-f84_lb03.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_lb04-hvcc: golden/hvcc/hvfctl-f84_lb04.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_lb05-hvcc: golden/hvcc/hvfctl-f84_lb05.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_lb06-hvcc: golden/hvcc/hvfctl-f84_lb06.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_lb07-hvcc: golden/hvcc/hvfctl-f84_lb07.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_lb08-hvcc: golden/hvcc/hvfctl-f84_lb08.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_lb09-hvcc: golden/hvcc/hvfctl-f84_lb09.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_lb11-hvcc: golden/hvcc/hvfctl-f84_lb11.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_lb12-hvcc: golden/hvcc/hvfctl-f84_lb12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_lb13-hvcc: golden/hvcc/hvfctl-f84_lb13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_lb14-hvcc: golden/hvcc/hvfctl-f84_lb14.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_lb15-hvcc: golden/hvcc/hvfctl-f84_lb15.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_lb16-hvcc: golden/hvcc/hvfctl-f84_lb16.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_lb17-hvcc: golden/hvcc/hvfctl-f84_lb17.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_un01-hvcc: golden/hvcc/hvfctl-f84_un01.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_un02-hvcc: golden/hvcc/hvfctl-f84_un02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_un03-hvcc: golden/hvcc/hvfctl-f84_un03.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_un04-hvcc: golden/hvcc/hvfctl-f84_un04.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_un05-hvcc: golden/hvcc/hvfctl-f84_un05.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_un06-hvcc: golden/hvcc/hvfctl-f84_un06.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_un07-hvcc: golden/hvcc/hvfctl-f84_un07.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_un08-hvcc: golden/hvcc/hvfctl-f84_un08.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_un09-hvcc: golden/hvcc/hvfctl-f84_un09.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_un10-hvcc: golden/hvcc/hvfctl-f84_un10.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_un11-hvcc: golden/hvcc/hvfctl-f84_un11.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_un12-hvcc: golden/hvcc/hvfctl-f84_un12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_un13-hvcc: golden/hvcc/hvfctl-f84_un13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_un14-hvcc: golden/hvcc/hvfctl-f84_un14.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_un16-hvcc: golden/hvcc/hvfctl-f84_un16.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f84_un17-hvcc: golden/hvcc/hvfctl-f84_un17.out
+	exact $@ $^
+	trace $@ $^
+
+# `threshold~` and `env~` timing: the last sample of a block, later blocks (b92's list).
+hvfctl-f83_th06-hvcc: golden/hvcc/hvfctl-f83_th06.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_ev18-hvcc: golden/hvcc/hvfctl-f83_ev18.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f83_ev19-hvcc: golden/hvcc/hvfctl-f83_ev19.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-c83_thr_last_sample-hvcc: golden/hvcc/hvfctl-c83_thr_last_sample.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-t84_thr_s0-hvcc: golden/hvcc/hvfctl-t84_thr_s0.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-t84_thr_blk2-hvcc: golden/hvcc/hvfctl-t84_thr_blk2.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-t84_thr_rest-hvcc: golden/hvcc/hvfctl-t84_thr_rest.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-e84_env_float_sig-hvcc: golden/hvcc/hvfctl-e84_env_float_sig.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-e84_env_noin-hvcc: golden/hvcc/hvfctl-e84_env_noin.out
+	exact $@ $^
+	trace $@ $^
+
+# `list` (every subcommand), `hradio`, `vradio`, `knob`, `cnv` (batch 16's forms).
+hvfctl-f85_la01-hvcc: golden/hvcc/hvfctl-f85_la01.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_la02-hvcc: golden/hvcc/hvfctl-f85_la02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_la03-hvcc: golden/hvcc/hvfctl-f85_la03.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_la04-hvcc: golden/hvcc/hvfctl-f85_la04.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_la05-hvcc: golden/hvcc/hvfctl-f85_la05.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_la06-hvcc: golden/hvcc/hvfctl-f85_la06.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_la07-hvcc: golden/hvcc/hvfctl-f85_la07.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_la08-hvcc: golden/hvcc/hvfctl-f85_la08.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_la09-hvcc: golden/hvcc/hvfctl-f85_la09.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_la10-hvcc: golden/hvcc/hvfctl-f85_la10.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_la11-hvcc: golden/hvcc/hvfctl-f85_la11.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_la12-hvcc: golden/hvcc/hvfctl-f85_la12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_la13-hvcc: golden/hvcc/hvfctl-f85_la13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_la15-hvcc: golden/hvcc/hvfctl-f85_la15.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_la16-hvcc: golden/hvcc/hvfctl-f85_la16.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_la17-hvcc: golden/hvcc/hvfctl-f85_la17.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_la18-hvcc: golden/hvcc/hvfctl-f85_la18.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_la19-hvcc: golden/hvcc/hvfctl-f85_la19.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_la20-hvcc: golden/hvcc/hvfctl-f85_la20.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_la21-hvcc: golden/hvcc/hvfctl-f85_la21.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_la22-hvcc: golden/hvcc/hvfctl-f85_la22.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_lp01-hvcc: golden/hvcc/hvfctl-f85_lp01.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_lp02-hvcc: golden/hvcc/hvfctl-f85_lp02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_lp03-hvcc: golden/hvcc/hvfctl-f85_lp03.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_lp04-hvcc: golden/hvcc/hvfctl-f85_lp04.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_lp05-hvcc: golden/hvcc/hvfctl-f85_lp05.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_lp06-hvcc: golden/hvcc/hvfctl-f85_lp06.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_lp07-hvcc: golden/hvcc/hvfctl-f85_lp07.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_lp08-hvcc: golden/hvcc/hvfctl-f85_lp08.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_lp09-hvcc: golden/hvcc/hvfctl-f85_lp09.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_lp11-hvcc: golden/hvcc/hvfctl-f85_lp11.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_lp12-hvcc: golden/hvcc/hvfctl-f85_lp12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ls01-hvcc: golden/hvcc/hvfctl-f85_ls01.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ls02-hvcc: golden/hvcc/hvfctl-f85_ls02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ls03-hvcc: golden/hvcc/hvfctl-f85_ls03.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ls04-hvcc: golden/hvcc/hvfctl-f85_ls04.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ls05-hvcc: golden/hvcc/hvfctl-f85_ls05.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ls06-hvcc: golden/hvcc/hvfctl-f85_ls06.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ls07-hvcc: golden/hvcc/hvfctl-f85_ls07.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ls09-hvcc: golden/hvcc/hvfctl-f85_ls09.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ls10-hvcc: golden/hvcc/hvfctl-f85_ls10.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ls11-hvcc: golden/hvcc/hvfctl-f85_ls11.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ls12-hvcc: golden/hvcc/hvfctl-f85_ls12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ls13-hvcc: golden/hvcc/hvfctl-f85_ls13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ls14-hvcc: golden/hvcc/hvfctl-f85_ls14.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ls15-hvcc: golden/hvcc/hvfctl-f85_ls15.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ls17-hvcc: golden/hvcc/hvfctl-f85_ls17.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ls18-hvcc: golden/hvcc/hvfctl-f85_ls18.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ls19-hvcc: golden/hvcc/hvfctl-f85_ls19.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ls20-hvcc: golden/hvcc/hvfctl-f85_ls20.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_lt01-hvcc: golden/hvcc/hvfctl-f85_lt01.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_lt02-hvcc: golden/hvcc/hvfctl-f85_lt02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_lt03-hvcc: golden/hvcc/hvfctl-f85_lt03.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_lt04-hvcc: golden/hvcc/hvfctl-f85_lt04.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_lt05-hvcc: golden/hvcc/hvfctl-f85_lt05.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_lt06-hvcc: golden/hvcc/hvfctl-f85_lt06.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_lt07-hvcc: golden/hvcc/hvfctl-f85_lt07.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_lt08-hvcc: golden/hvcc/hvfctl-f85_lt08.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_lt09-hvcc: golden/hvcc/hvfctl-f85_lt09.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_lt10-hvcc: golden/hvcc/hvfctl-f85_lt10.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_lt11-hvcc: golden/hvcc/hvfctl-f85_lt11.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ln01-hvcc: golden/hvcc/hvfctl-f85_ln01.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ln02-hvcc: golden/hvcc/hvfctl-f85_ln02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ln03-hvcc: golden/hvcc/hvfctl-f85_ln03.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ln04-hvcc: golden/hvcc/hvfctl-f85_ln04.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ln05-hvcc: golden/hvcc/hvfctl-f85_ln05.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ln06-hvcc: golden/hvcc/hvfctl-f85_ln06.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ln07-hvcc: golden/hvcc/hvfctl-f85_ln07.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ln08-hvcc: golden/hvcc/hvfctl-f85_ln08.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ln09-hvcc: golden/hvcc/hvfctl-f85_ln09.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ln10-hvcc: golden/hvcc/hvfctl-f85_ln10.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_ln11-hvcc: golden/hvcc/hvfctl-f85_ln11.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st01-hvcc: golden/hvcc/hvfctl-f85_st01.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st02-hvcc: golden/hvcc/hvfctl-f85_st02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st03-hvcc: golden/hvcc/hvfctl-f85_st03.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st04-hvcc: golden/hvcc/hvfctl-f85_st04.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st05-hvcc: golden/hvcc/hvfctl-f85_st05.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st06-hvcc: golden/hvcc/hvfctl-f85_st06.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st07-hvcc: golden/hvcc/hvfctl-f85_st07.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st08-hvcc: golden/hvcc/hvfctl-f85_st08.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st09-hvcc: golden/hvcc/hvfctl-f85_st09.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st11-hvcc: golden/hvcc/hvfctl-f85_st11.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st12-hvcc: golden/hvcc/hvfctl-f85_st12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st13-hvcc: golden/hvcc/hvfctl-f85_st13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st14-hvcc: golden/hvcc/hvfctl-f85_st14.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st15-hvcc: golden/hvcc/hvfctl-f85_st15.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st16-hvcc: golden/hvcc/hvfctl-f85_st16.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st17-hvcc: golden/hvcc/hvfctl-f85_st17.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st18-hvcc: golden/hvcc/hvfctl-f85_st18.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st19-hvcc: golden/hvcc/hvfctl-f85_st19.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st20-hvcc: golden/hvcc/hvfctl-f85_st20.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st21-hvcc: golden/hvcc/hvfctl-f85_st21.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st22-hvcc: golden/hvcc/hvfctl-f85_st22.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st23-hvcc: golden/hvcc/hvfctl-f85_st23.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st24-hvcc: golden/hvcc/hvfctl-f85_st24.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st25-hvcc: golden/hvcc/hvfctl-f85_st25.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st26-hvcc: golden/hvcc/hvfctl-f85_st26.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st28-hvcc: golden/hvcc/hvfctl-f85_st28.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st29-hvcc: golden/hvcc/hvfctl-f85_st29.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st30-hvcc: golden/hvcc/hvfctl-f85_st30.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st31-hvcc: golden/hvcc/hvfctl-f85_st31.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st32-hvcc: golden/hvcc/hvfctl-f85_st32.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st34-hvcc: golden/hvcc/hvfctl-f85_st34.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st35-hvcc: golden/hvcc/hvfctl-f85_st35.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st36-hvcc: golden/hvcc/hvfctl-f85_st36.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st37-hvcc: golden/hvcc/hvfctl-f85_st37.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st38-hvcc: golden/hvcc/hvfctl-f85_st38.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st39-hvcc: golden/hvcc/hvfctl-f85_st39.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st41-hvcc: golden/hvcc/hvfctl-f85_st41.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st42-hvcc: golden/hvcc/hvfctl-f85_st42.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st43-hvcc: golden/hvcc/hvfctl-f85_st43.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st44-hvcc: golden/hvcc/hvfctl-f85_st44.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st45-hvcc: golden/hvcc/hvfctl-f85_st45.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_st46-hvcc: golden/hvcc/hvfctl-f85_st46.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_hr01-hvcc: golden/hvcc/hvfctl-f85_hr01.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_hr02-hvcc: golden/hvcc/hvfctl-f85_hr02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_hr03-hvcc: golden/hvcc/hvfctl-f85_hr03.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_hr04-hvcc: golden/hvcc/hvfctl-f85_hr04.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_hr05-hvcc: golden/hvcc/hvfctl-f85_hr05.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_hr07-hvcc: golden/hvcc/hvfctl-f85_hr07.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_hr09-hvcc: golden/hvcc/hvfctl-f85_hr09.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_hr10-hvcc: golden/hvcc/hvfctl-f85_hr10.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_hr11-hvcc: golden/hvcc/hvfctl-f85_hr11.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_hr12-hvcc: golden/hvcc/hvfctl-f85_hr12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_hr16-hvcc: golden/hvcc/hvfctl-f85_hr16.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_hr17-hvcc: golden/hvcc/hvfctl-f85_hr17.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_hr18-hvcc: golden/hvcc/hvfctl-f85_hr18.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_vr01-hvcc: golden/hvcc/hvfctl-f85_vr01.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_vr02-hvcc: golden/hvcc/hvfctl-f85_vr02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_vr03-hvcc: golden/hvcc/hvfctl-f85_vr03.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_vr04-hvcc: golden/hvcc/hvfctl-f85_vr04.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_vr05-hvcc: golden/hvcc/hvfctl-f85_vr05.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_vr07-hvcc: golden/hvcc/hvfctl-f85_vr07.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_vr09-hvcc: golden/hvcc/hvfctl-f85_vr09.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_vr10-hvcc: golden/hvcc/hvfctl-f85_vr10.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_vr11-hvcc: golden/hvcc/hvfctl-f85_vr11.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_vr12-hvcc: golden/hvcc/hvfctl-f85_vr12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_vr16-hvcc: golden/hvcc/hvfctl-f85_vr16.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_vr17-hvcc: golden/hvcc/hvfctl-f85_vr17.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_vr18-hvcc: golden/hvcc/hvfctl-f85_vr18.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_kn01-hvcc: golden/hvcc/hvfctl-f85_kn01.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_kn02-hvcc: golden/hvcc/hvfctl-f85_kn02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_kn03-hvcc: golden/hvcc/hvfctl-f85_kn03.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_kn04-hvcc: golden/hvcc/hvfctl-f85_kn04.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_kn05-hvcc: golden/hvcc/hvfctl-f85_kn05.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_kn07-hvcc: golden/hvcc/hvfctl-f85_kn07.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_kn09-hvcc: golden/hvcc/hvfctl-f85_kn09.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_kn10-hvcc: golden/hvcc/hvfctl-f85_kn10.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_kn11-hvcc: golden/hvcc/hvfctl-f85_kn11.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_kn12-hvcc: golden/hvcc/hvfctl-f85_kn12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_kn16-hvcc: golden/hvcc/hvfctl-f85_kn16.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_kn19-hvcc: golden/hvcc/hvfctl-f85_kn19.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_kn20-hvcc: golden/hvcc/hvfctl-f85_kn20.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_cv01-hvcc: golden/hvcc/hvfctl-f85_cv01.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_cv02-hvcc: golden/hvcc/hvfctl-f85_cv02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_cv05-hvcc: golden/hvcc/hvfctl-f85_cv05.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_cv06-hvcc: golden/hvcc/hvfctl-f85_cv06.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_cv07-hvcc: golden/hvcc/hvfctl-f85_cv07.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_cv08-hvcc: golden/hvcc/hvfctl-f85_cv08.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_cv09-hvcc: golden/hvcc/hvfctl-f85_cv09.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_cv10-hvcc: golden/hvcc/hvfctl-f85_cv10.out
+	exact $@ $^
+	trace $@ $^
+
+# `[r __hv_init]`, loadbang priority (in sub-patches and abstractions) and `until` with a creation argument (b95's list).
+hvfctl-p85_hv02-hvcc: golden/hvcc/hvfctl-p85_hv02.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-p85_hv03-hvcc: golden/hvcc/hvfctl-p85_hv03.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-p85_hv04-hvcc: golden/hvcc/hvfctl-p85_hv04.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-p85_hv05-hvcc: golden/hvcc/hvfctl-p85_hv05.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-p85_hv06-hvcc: golden/hvcc/hvfctl-p85_hv06.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-p85_hv07-hvcc: golden/hvcc/hvfctl-p85_hv07.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-p85_hv08-hvcc: golden/hvcc/hvfctl-p85_hv08.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-p85_hv09-hvcc: golden/hvcc/hvfctl-p85_hv09.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-p85_hv10-hvcc: golden/hvcc/hvfctl-p85_hv10.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-p85_hv11-hvcc: golden/hvcc/hvfctl-p85_hv11.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-p85_hv12-hvcc: golden/hvcc/hvfctl-p85_hv12.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-p85_hv13-hvcc: golden/hvcc/hvfctl-p85_hv13.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-p85_hv15-hvcc: golden/hvcc/hvfctl-p85_hv15.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-p85_hv17-hvcc: golden/hvcc/hvfctl-p85_hv17.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-p85_hv18-hvcc: golden/hvcc/hvfctl-p85_hv18.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-p85_lb20-hvcc: golden/hvcc/hvfctl-p85_lb20.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-p85_lb21-hvcc: golden/hvcc/hvfctl-p85_lb21.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-p85_lb22-hvcc: golden/hvcc/hvfctl-p85_lb22.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-p85_lb23-hvcc: golden/hvcc/hvfctl-p85_lb23.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-p85_lb24-hvcc: golden/hvcc/hvfctl-p85_lb24.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-p85_lb25-hvcc: golden/hvcc/hvfctl-p85_lb25.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-p85_lb27-hvcc: golden/hvcc/hvfctl-p85_lb27.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-p85_lb29-hvcc: golden/hvcc/hvfctl-p85_lb29.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-p85_lb30-hvcc: golden/hvcc/hvfctl-p85_lb30.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-c84_hvinit_alone-hvcc: golden/hvcc/hvfctl-c84_hvinit_alone.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-c84_hvinit_prio-hvcc: golden/hvcc/hvfctl-c84_hvinit_prio.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-e13_until_creation_arg-hvcc: golden/hvcc/hvfctl-e13_until_creation_arg.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-r49_01_loadbang_priority_arg-hvcc: golden/hvcc/hvfctl-r49_01_loadbang_priority_arg.out
+	exact $@ $^
+	trace $@ $^
+
+# MIDI receivers (`notein` ... `midirealtimein`) sent to from inside the patch (batch 17's forms).
+hvfctl-f86_ni27-hvcc: golden/hvcc/hvfctl-f86_ni27.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f86_ni28-hvcc: golden/hvcc/hvfctl-f86_ni28.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f86_ct32-hvcc: golden/hvcc/hvfctl-f86_ct32.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f86_ct33-hvcc: golden/hvcc/hvfctl-f86_ct33.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f86_bd27-hvcc: golden/hvcc/hvfctl-f86_bd27.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f86_bd28-hvcc: golden/hvcc/hvfctl-f86_bd28.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f86_pg27-hvcc: golden/hvcc/hvfctl-f86_pg27.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f86_pg28-hvcc: golden/hvcc/hvfctl-f86_pg28.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f86_tc27-hvcc: golden/hvcc/hvfctl-f86_tc27.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f86_tc28-hvcc: golden/hvcc/hvfctl-f86_tc28.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f86_pt27-hvcc: golden/hvcc/hvfctl-f86_pt27.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f86_pt28-hvcc: golden/hvcc/hvfctl-f86_pt28.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f86_mi18-hvcc: golden/hvcc/hvfctl-f86_mi18.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f86_mi19-hvcc: golden/hvcc/hvfctl-f86_mi19.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f86_mr18-hvcc: golden/hvcc/hvfctl-f86_mr18.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f86_mr19-hvcc: golden/hvcc/hvfctl-f86_mr19.out
+	exact $@ $^
+	trace $@ $^
+
+# `else/knob` read as `knob` (b78d's list).
+hvfctl-f85_kn17-hvcc: golden/hvcc/hvfctl-f85_kn17.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f85_kn18-hvcc: golden/hvcc/hvfctl-f85_kn18.out
+	exact $@ $^
+	trace $@ $^
+
+# `bang \; __hv_<midi>` remote sends into the MIDI receivers (b98's list).
+hvfctl-f86_ni31-hvcc: golden/hvcc/hvfctl-f86_ni31.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f86_ct36-hvcc: golden/hvcc/hvfctl-f86_ct36.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f86_bd31-hvcc: golden/hvcc/hvfctl-f86_bd31.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f86_pg31-hvcc: golden/hvcc/hvfctl-f86_pg31.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f86_tc31-hvcc: golden/hvcc/hvfctl-f86_tc31.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f86_pt31-hvcc: golden/hvcc/hvfctl-f86_pt31.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f86_mi21-hvcc: golden/hvcc/hvfctl-f86_mi21.out
+	exact $@ $^
+	trace $@ $^
+
+hvfctl-f86_mr21-hvcc: golden/hvcc/hvfctl-f86_mr21.out
+	exact $@ $^
+	trace $@ $^
+
+# `bitand~ 3` with a print (cycbit's list).
+hvfctl-r56_01_bitand_with_arg-hvcc: golden/hvcc/hvfctl-r56_01_bitand_with_arg.out
+	exact $@ $^
+	trace $@ $^

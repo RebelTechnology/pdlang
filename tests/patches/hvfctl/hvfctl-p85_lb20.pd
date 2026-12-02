@@ -1,0 +1,5 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 loadbang;
+#X obj 150 20 print o0;
+#X obj 280 20 p85x_lbarg 5 oA;
+#X connect 0 0 1 0;
