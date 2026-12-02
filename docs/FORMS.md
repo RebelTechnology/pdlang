@@ -38,7 +38,7 @@ branch keys on a legacy `EMSCRIPTEN` macro the pinned emcc does not define, meas
 pole is on or outside the unit circle. Batch 10's to 13's sig rows are ALSO checked against an expected signal
 written from the quoted kernels, on hvcc native and hvcc emcc, before any pdlang run.
 
-Gate: `harness/forms/gate.py --pdlang <bin> --scratch <dir>` runs every PASSING sig row of the nineteen batches and ctl row of batches 14 to 19 (and of the later lists). Batches 1 to 9's passing ctl rows are the compliance suite's `hvfctl-` rows (`tests/cases/hvfctl.mk`, the probes copied to `tests/patches/hvfctl/`), vs hvcc's own C. The batches' passing MIDI rows (batch 17's host input, batch 18's host output, and MIDI beside a signal path) are the compliance suite's `hvfmidi-` rows (`tests/cases/hvfmidi.mk`), vs hvcc's own C.
+Gate: `harness/forms/gate.py --pdlang <bin> --scratch <dir>` runs every PASSING sig row of the nineteen batches (and of the later lists). Every batch's passing ctl rows are the compliance suite's `hvfctl-` rows (`tests/cases/hvfctl.mk`, the probes copied to `tests/patches/hvfctl/`), vs hvcc's own C. The batches' passing MIDI rows (batch 17's host input, batch 18's host output, and MIDI beside a signal path) are the compliance suite's `hvfmidi-` rows (`tests/cases/hvfmidi.mk`), vs hvcc's own C.
 
 Batch 14 (cycle 83) adds ctl rows for the signal-to-control bridges and the control tables (the trace vs a
 golden written from the quotes), sig rows for dac~ (one constant per hvcc output buffer) and par rows for

@@ -1,0 +1,10 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 vradio 15 1 0 8 \$0-xs \$0-xr empty 0 -8 0 10 -262144 -1 -1 0;
+#X obj 150 20 r \$0-xs;
+#X obj 280 20 print o0;
+#X obj 410 20 s \$0-xr;
+#X obj 540 20 loadbang;
+#X msg 670 20 5;
+#X connect 1 0 2 0;
+#X connect 4 0 5 0;
+#X connect 5 0 3 0;

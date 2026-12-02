@@ -1,0 +1,10 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 tgl 15 0 ts tr empty 17 7 0 10 -262144 -1 -1 0 1;
+#X obj 150 20 r ts;
+#X obj 280 20 print o0;
+#X obj 410 20 s tr;
+#X obj 540 20 loadbang;
+#X msg 670 20 4;
+#X connect 1 0 2 0;
+#X connect 4 0 5 0;
+#X connect 5 0 3 0;

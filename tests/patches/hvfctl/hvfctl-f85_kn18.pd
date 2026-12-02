@@ -1,0 +1,9 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 else/knob 50 0 127 0 0 empty kr -262144 -1 -1 1 0 0 0 1 270 0 0;
+#X obj 150 20 print o0;
+#X obj 280 20 s kr;
+#X obj 410 20 loadbang;
+#X msg 540 20 8;
+#X connect 0 0 1 0;
+#X connect 3 0 4 0;
+#X connect 4 0 2 0;

@@ -1,0 +1,13 @@
+#N canvas 0 0 900 700 10;
+#N canvas 0 22 450 278 (subpatch) 0;
+#X array t 4 float 3;
+#A 0 10 20 30 40;
+#X coords 0 1 4 -1 200 140 1;
+#X restore 400 10 graph;
+#X obj 150 20 tabread t;
+#X obj 280 20 print o0;
+#X obj 410 20 loadbang;
+#X msg 540 20 0;
+#X connect 1 0 2 0;
+#X connect 3 0 4 0;
+#X connect 4 0 1 0;
