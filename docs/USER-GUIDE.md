@@ -201,13 +201,13 @@ void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples, const 
 
 Your program includes the object's header, never declares a `pdlang_*` function itself, so a change to a signature or a
 struct is a compile error in your program rather than a silent mismatch at the link. `pdlang.h` defines `PDLANG_CTX_ABI`,
-the version of the ABI it declares (1), raised on every incompatible change to anything it declares (a signature, a
+the version of the ABI it declares (2), raised on every incompatible change to anything it declares (a signature, a
 struct's layout, a constant's value or meaning; an addition is compatible). A host written for one version can stop a
 build against another, as the example host does:
 
 ```c from=examples/host-c/main.c
-#if PDLANG_CTX_ABI != 1
-#error "examples/host-c was written for pdlang ctx ABI 1"
+#if PDLANG_CTX_ABI != 2
+#error "examples/host-c was written for pdlang ctx ABI 2"
 #endif
 ```
 
@@ -571,9 +571,11 @@ compile time depends on the range), so a host that takes user input must clamp i
 needs one you did not define fails to link (it never silently drops the message). `pdlang_host_print(ctx, label, ts_samples,
 atoms, n)` receives what a `[print label]` prints: `atoms` are bangs, floats or symbols, and the text is yours to format
 (the object never formats text, which is why it needs no `printf`; the one exception is `print~`, below).
-`pdlang_host_send(ctx, hash, ts_samples, floats, n)` receives the messages of the MIDI output objects and of an
-`[s Name @hv_param]`. The example uses `pdlang_host_print` only; `pdlang_host_send` is described in STATE-ABI.md,
-"Host output", and is not exercised by this guide's example.
+`pdlang_host_send(ctx, send, ts_samples, atoms, n)` receives the messages of the MIDI output objects and of an
+`[s Name @hv_param]`: `send` is the index of the send's descriptor entry (type 1 or 3 for an extern send, 5 for a
+MIDI output send, `__hv_noteout`, ...), so `pdlang_param_info(send, &info)` names it, and each atom is a float
+(`pdlang_atom` type 1; a bang is `n == 0`). The example uses `pdlang_host_print` only; `pdlang_host_send` is described in
+STATE-ABI.md, "Host output", and is not exercised by this guide's example.
 
 **`[print~]`.** In `-fcompat=libpd` and `-fcompat=pdlang` (hvcc has no such object) a patch with a `[print~ label]`
 needs a third function of yours, `void pdlang_host_print_str(void *ctx, uint32_t ts_samples, const char *s)`, which a

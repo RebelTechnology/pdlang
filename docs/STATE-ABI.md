@@ -24,8 +24,9 @@ int32_t pdlang_send_message(void *ctx, uint32_t receiver_hash, double delay_ms, 
    input", "By descriptor index"): */
 int32_t pdlang_send(void *ctx, int32_t receiver, double delay_ms, const pdlang_atom *atoms, int32_t n);
 /* cycle 55, IMPORTED (declared, never defined) only by a patch with a MIDI output object or (cycle 89) a user
-   `s __hv_<x>out @hv_param` (see "Host output"): */
-void    pdlang_host_send(void *ctx, uint32_t send_hash, uint32_t ts_samples, const float *atoms, int32_t n);
+   `s __hv_<x>out @hv_param`, or an extern parameter send (see "Host output"); `send` = the send's pdlang_param_info
+   index: */
+void    pdlang_host_send(void *ctx, int32_t send, uint32_t ts_samples, const pdlang_atom *atoms, int32_t n);
 /* IMPORTED only by a libpd / pdlang-mode patch with a `print~` (see "`print~`: the `pdlang_host_print_str` import"): */
 void    pdlang_host_print_str(void *ctx, uint32_t ts_samples, const char *s);
 ```
@@ -35,7 +36,7 @@ void    pdlang_host_print_str(void *ctx, uint32_t ts_samples, const char *s);
 The C declarations of the ABI are one fixed file shipped with the compiler, `include/pdlang.h`: the types
 (`pdlang_atom`, `pdlang_param_info_t`, `pdlang_block_info_t`, `PDLANG_ACCESS_*`), every entry point an object may define
 (unprefixed), every host hook it may call (`pdlang_host_print`, `pdlang_host_print_str`, `pdlang_host_send`) and every
-`-fmath=host` import in both widths, inside one `extern "C"` block, and `#define PDLANG_CTX_ABI 1`. It is generated from
+`-fmath=host` import in both widths, inside one `extern "C"` block, and `#define PDLANG_CTX_ABI 2`. It is generated from
 the tables of `crates/pdlang-driver/src/driver/header.rs`; the unit test
 `the_committed_shared_header_is_the_generated_one` (quick tier) fails when the committed file differs and names the
 command that rewrites it (`ci/container.sh run env PDLANG_WRITE_SHARED_HEADER=1 cargo test -p pdlang-driver
@@ -44,8 +45,9 @@ shared_header`). A host compiles with `-I <pdlang>/include`.
 **The version rule.** `PDLANG_CTX_ABI` is raised on every incompatible change to anything `pdlang.h` declares: a
 signature, a struct's layout, a constant's value or meaning. An addition (a new entry point or hook) is compatible and
 keeps it. A host written against one version stops a build against another with
-`#if PDLANG_CTX_ABI != 1` / `#error ...` / `#endif` (`examples/host-c/main.c` does). There is no run-time version
-function.
+`#if PDLANG_CTX_ABI != 2` / `#error ...` / `#endif` (`examples/host-c/main.c` does). There is no run-time version
+function. Version 2 changed `pdlang_host_send` (the send's descriptor index and `pdlang_atom`s, "Host output") and added
+the type-5 descriptor entries ("Host parameters").
 
 **The per-patch header.** `-emit-header` writes the header of one object, which `#include "pdlang.h"`s and adds only what
 differs per patch: the target check (`PDLANG_TARGET_TRIPLE`, docs/CLI.md `-emit-header`), the block table's sizes
@@ -1162,8 +1164,7 @@ int32_t pdlang_send(void *ctx, int32_t receiver, double delay_ms,
 ```
 
 The same host input addressed by the receiver's index in `pdlang_param_info`'s table instead of its hash (the first
-step of host ABI 2, docs/DESIGN-host-abi.md sections 4, 5 and 9: `PDLANG_CTX_ABI` stays 1 and `pdlang_send_message`
-stays exported, unchanged). Every module that defines `pdlang_send_message` defines it. `receiver` is the index of an
+step of host ABI 2, docs/DESIGN-host-abi.md sections 4, 5 and 9: `pdlang_send_message` stays exported, unchanged). Every module that defines `pdlang_send_message` defines it. `receiver` is the index of an
 input entry (type 0, 2 or 4); a host finds it by name once after `pdlang_init`. The call is a bounds check and a load
 from a rodata table, one word per descriptor entry: the entry's dispatch target and the counts it takes, or -1 for an
 output entry. Then each atom must be a float (`type` 1), whose `f` is copied, and the message is queued exactly as
@@ -1192,7 +1193,7 @@ payload words 0..n and the message **header** in word 4 (`HOST_MAX_FLOATS`): `n`
 section 3, the header after the atoms). Each host receiver is ONE dispatch target: its body reads the header and branches
 on it to one arm per message it takes (1 float, then 2..4 floats, then the bang of a receiver that takes one), each arm
 the message sent into the receives; the send stores the header and selects the target by the hash alone, answering 0
-for a count the target has no arm for. Nothing a host sees changes (`PDLANG_CTX_ABI` 1). Example (measured from the
+for a count the target has no arm for. Nothing a host sees changes. Example (measured from the
 emitted IR, hvcc mode): verbatim `test-notein.pd` (`tests/patches/hvmidi/hvmidi-test-notein.pd`, D = 0): N = 257, P = 5, 2
 dispatch targets (the loadbang + `__hv_notein`), `pdlang_ctx_size()` = **8304** (7280 with a target per float count and
 P = 4). hvcc mode (cycle 121) adds `q_free` as the block's last word; libpd / pdlang mode
@@ -1279,7 +1280,7 @@ sender h94g is the documented exception, a warning and no entry point).
 ## Host output: the `pdlang_host_send` import (cycle 55, B60 step 2)
 
 ```c
-void pdlang_host_send(void *ctx, uint32_t send_hash, uint32_t ts_samples, const float *atoms, int32_t n);
+void pdlang_host_send(void *ctx, int32_t send, uint32_t ts_samples, const pdlang_atom *atoms, int32_t n);
 ```
 
 hvcc's send hook (`hv_setSendHook`, `HvSendHook_t(context, sendName, sendHash, msg)`; quotes:
@@ -1296,26 +1297,33 @@ thumbv7em: the firmware).
   Every other module (all earlier patches) has no such symbol and the same bytes (compare-bin vs debug `1ff9f56`: corpus
   2388 / 0, master's corpus-errors 1008 identical + r54_04, negative 336 / 0; `logs/compare_bin_*`). Both ABIs declare it, with
   the same `ctx` argument the run-time queue passes to `pdlang_host_print` (the ctx ABI: the host's `ctx`).
-- **Arguments.** `send_hash` = hvcc's hash of the send name (`hv_string_to_hash`): `__hv_noteout` 0x0D1D4AC2, `__hv_ctlout`
+- **Arguments (`PDLANG_CTX_ABI` 2).** `send` = the index of the send's `pdlang_param_info` entry ("Host parameters"):
+  a "send out" entry (type 5) for a MIDI output send, a type-1 / type-3 entry for an extern parameter / event send. A name
+  has one output entry, so the index names the send; `pdlang_param_info(send, &info)` gives its name and hvcc's hash of it
+  (`info.hash`, `hv_string_to_hash`: `__hv_noteout` 0x0D1D4AC2, `__hv_ctlout`
   0xE5E2A040, `__hv_polytouchout` 0xD5ACA9D1, `__hv_pgmout` 0x8753E39E, `__hv_touchout` 0x476D4387, `__hv_bendout`
   0xE8458013 (= test_midi_out.cpp's `HV_HASH_*OUT`, [D3]; unit test `midi_out_send_hashes_are_hvccs`); cycle 89: `__hv_midiout`
-  0x6511DE55 (the raw MIDI byte message) and `__hv_midioutport` 0x165707E4 (the port; hvcc's test hook has no case for it). `ts_samples` = the
-  message's timestamp (cPack_onMessage stamps its output with the incoming message's ts, [G2]). `atoms[0..n)` = the floats
-  of the message, `n` = what the abstraction's `pack` sends: 3 for noteout / ctlout / polytouchout, 2 for pgmout /
-  touchout / bendout (the indices hvcc's test hook reads, [D4]); a pointer to a per-call stack array (valid during the
-  call only). The send NAME is not passed (the hash identifies it).
+  0x6511DE55 (the raw MIDI byte message) and `__hv_midioutport` 0x165707E4 (the port; hvcc's test hook has no case for it)),
+  which is what hvcc's hook is given. A host that dispatches on its output names looks their indices up once after
+  `pdlang_init` and switches on the index. `ts_samples` = the
+  message's timestamp (cPack_onMessage stamps its output with the incoming message's ts, [G2]). `atoms[0..n)` = the message's
+  atoms, each a float (`pdlang_atom` type 1, its `f`; `s` is NULL), `n` = what the abstraction's `pack` sends: 3 for noteout
+  / ctlout / polytouchout, 2 for pgmout / touchout / bendout (the indices hvcc's test hook reads, [D4]); a pointer to a
+  per-call stack array (valid during the call only). Unit tests `host_send_passes_the_entry_index_and_float_atoms`,
+  `host_send_passes_the_param_entry_index`. Until `PDLANG_CTX_ABI` 2 the hook took the name's hash and `const float *`.
   *Cycle 89:* a USER send (or `midiout`'s) passes the message AS IT ARRIVES: `n` = the message's float count, which for the six
   fixed sends is at least what the hook reads (a LONGER list passes whole, the hook reads its first floats; a shorter one is
   refused: hvcc aborts on an hv_assert), and for `__hv_midiout` / `__hv_midioutport` any `n >= 1` (a list of bytes is ONE call; the
   test hook prints element 0 only), or **`n = 0` = a bang** (the hook reads 0, MO07). A symbol or a mixed message is never passed.
-  The ABI itself (the import's signature, the ctx layout) is unchanged.
 - **When called.** Synchronously from the dispatch, at the point hvcc's generated `cSend_*_sendMessage` calls the hook:
   BEFORE the in-patch receivers of the same name ([G1], probe p55d) and in dispatch order relative to `print` calls
   (probe p55c), from `pdlang_process` (or `pdlang_init` for the loadbang instant, as a print would).
 - **Formatting is the host's.** `harness/pdlang_midi_shim.c` prints test_midi_out.cpp's text from it
-  (`[@ %.3f] noteout: %.0f %.0f %.0f`, ...).
-- **Layout.** Unchanged: no ctx cell is added (the array is an `alloca` in the dispatch function); a MIDI-output-only patch
-  has no host receiver, so no `pdlang_send_message` and no `q_hcnt` word (unit test `host_send_import_only_when_needed`).
+  (`[@ %.3f] noteout: %.0f %.0f %.0f`, ..., selected by the entry's hash); `tests/host.c` prints `send 0x<entry hash>:`
+  lines, as the hvcc oracle prints its hook's.
+- **Layout.** No ctx cell is added (the array is an `alloca` in the dispatch function); a MIDI-output-only patch
+  has no host receiver, so no `pdlang_send_message` and no `q_hcnt` word (unit test `host_send_import_only_when_needed`),
+  but it exports `pdlang_param_info` for its type-5 entries.
 - **Scope (refused).** A MIDI output object in a patch whose control part touches the signal graph through a coupling the
   host-parameter path does not lower (cycle 88: r55_02 itself is lowered, see "Run-time control into the signal graph" below);
   creation args beyond the abstraction's `\$k` (r55_03; cycle 89: `midiout 3 5` reads 3 and is lowered, as the MIDI input objects'
@@ -1324,7 +1332,7 @@ thumbv7em: the firmware).
   `__hv_midiout` / `__hv_midioutport` (HOST_SEND_ANY_SHAPE_REFUSAL), a symbol stored by `midiout`'s `[f $1]` (a symbol into the
   port inlet: QUEUE_VALUE_REFUSAL). *Cycle 89:* `midiout` and both sends are LOWERED (MIDIOUT_REFUSAL and r55_01 are gone), and
   neither `__hv_midiout` nor `__hv_midioutport` is a host parameter any more (hvcc filters them from its out parameters like the
-  other six, MO15: a user `s __hv_midiout @hv_param` was a descriptor entry before). Any other `s <name> @hv_param` is a host
+  other six, MO15): like them, each has a type-5 entry, never a type-1 one. Any other `s <name> @hv_param` is a host
   parameter send (until cycle 58 it kept an earlier refusal; "Host parameters" below).
 
 ## Sound files: the `pdlang_host_load` import (libpd / pdlang mode)
@@ -1377,9 +1385,10 @@ typedef struct {
   uint32_t hash;      /* hvcc's hash of the name (hv_string_to_hash)               */
   int32_t type;       /* hvcc's HvParameterType: 0 PARAMETER_IN, 1 PARAMETER_OUT,
                          2 EVENT_IN, 3 EVENT_OUT; pdlang's own 4 RECEIVE_IN (a plain
-                         receive the host may send to; hvcc lists none)             */
-  float min, max, def;/* the values hvcc's generated C carries; an event or a
-                         receive in: 0, 0, 0                                         */
+                         receive the host may send to) and 5 SEND_OUT (a MIDI output
+                         send); hvcc lists neither                                  */
+  float min, max, def;/* the values hvcc's generated C carries; an event, a receive
+                         in or a send out: 0, 0, 0                                   */
   const char *raw;    /* the `@raw` / `@owl` value ("" if none)                     */
   const char *vtype;  /* the `@hv_param` type argument ("float" by default, "" for a
                          `@raw` / `@owl`-only declaration)                          */
@@ -1389,8 +1398,8 @@ int32_t pdlang_param_info(int32_t index, pdlang_param_info_t *info);  /* returns
 
 hvcc's `hv_getParameterInfo(c, index, info)` (quotes: `harness/testdata/hvparam-cycle58/hvcc_quotes.txt` [G4] [H1] [H5])
 extended: the first six fields are `HvParameterInfo`'s, in its order; `raw` and `vtype` are added (hvcc keeps them only in its IR
-json / generator metadata). Exported ONLY by the ctx ABI, and ONLY for a patch with an extern receive or send of the
-parameter path; every other module has no such symbol and the same bytes (compare-bin vs debug `7d127c4`: corpus 2388 / 0,
+json / generator metadata). Exported ONLY by the ctx ABI, and ONLY for a patch with an entry: an extern receive or send of
+the parameter path, a host receiver (type 4) or a MIDI output send (type 5); every other module has no such symbol and the same bytes (compare-bin vs debug `7d127c4`: corpus 2388 / 0,
 master's corpus-errors 1062 / 0, negative 336 / 0; `35ea9b65:harness/evidence/hvparam-cycle58/logs/compare_bin_*`). Unit tests
 `param_info_only_when_needed`, `param_info_reads_back_the_plan`.
 
@@ -1415,9 +1424,17 @@ master's corpus-errors 1062 / 0, negative 336 / 0; `35ea9b65:harness/evidence/hv
   keep their indices. A patch whose only host receivers are plain or MIDI input ones therefore exports `pdlang_param_info` (a
   device wrapper registers just the receive names the patch uses); a module with no entry has no such symbol. Same rule in
   all three modes. The hash stays informational for `pdlang_send`, which a host calls with the entry's index; every host
-  in the tree finds that index once by name or by the hash it is given ("Host message input"). The harness's comparisons
-  with hvcc's `HvParameterInfo` drop the type-4 lines (`tests/checks/param-info`, `harness/param_vectors.py`
-  `hvcc_view_of_info`), so the new entries leave them unchanged.
+  in the tree finds that index once by name or by the hash it is given ("Host message input").
+  After the type-4 entries come the **type-5 "send out" entries** (`PDLANG_CTX_ABI` 2): one per MIDI output send name of
+  the expanded patch (`s __hv_<x>out @hv_param`, a MIDI output object's or a user's: `__hv_noteout`, ...,
+  `__hv_midiout`, `__hv_midioutport`), in byte order of the name, after the type-4 ones rather than merged with them (an
+  input and an output entry are never one list for a host), with name = the send name, hash = hvcc's hash of it (the hash
+  hvcc's send hook is given), min / max / def = 0, `raw` = `vtype` = "". `pdlang_host_send` passes the index of a send's
+  output entry, a type-1 / type-3 entry for an extern parameter / event send, a type-5 entry for a MIDI output send
+  ("Host output"); a module with such a send therefore always exports `pdlang_param_info`. The type-4 entries and hvcc's
+  keep their indices. The harness's comparisons with hvcc's `HvParameterInfo` drop the type-4 and type-5 lines
+  (`tests/checks/param-info`, `harness/param_vectors.py` `hvcc_view_of_info`), so pdlang's own entries leave them
+  unchanged.
 - **Values.** `min` / `max` / `def` = hvcc's `{{v.attributes.min}}f` (the Python float's repr read as a C float literal,
   `c_float_literal`); an event (in or out) carries 0 / 0 / 0 as getParameterInfo does. Measured equal to hvcc's metadata
   field by field (floats as IEEE-754 bits) on every cycle-58 probe and both OWL targets (`harness/param_vectors.py`
@@ -1431,10 +1448,10 @@ master's corpus-errors 1062 / 0, negative 336 / 0; `35ea9b65:harness/evidence/hv
   sends a parameter's default at init ([G3]: the constructor schedules only the loadbang) and never clamps a host value to
   [min, max] (metadata only; probe p58a sends 12 to a max-10 receiver and both print 12). The same timestamps, queue order and
   results as cycle 54; an unconnected extern receive is a target that dispatches to nothing (hvcc: queued and dropped).
-- **Host output from an extern send** = `pdlang_host_send(ctx, hash, ts, floats, n)` ("Host output"): called synchronously
-  BEFORE the in-patch receivers of the name ([G2], probe p58b), with `n` = 1..=4 floats or **`n = 0` = a bang**; any other
-  message (a symbol, 5+ floats) is refused (PARAM_SEND_SHAPE_REFUSAL, r58_04). The NAME is not passed: a host maps the hash
-  through `pdlang_param_info` (`harness/pdlang_param_shim.c` does).
+- **Host output from an extern send** = `pdlang_host_send(ctx, send, ts, atoms, n)` ("Host output"): called synchronously
+  BEFORE the in-patch receivers of the name ([G2], probe p58b), with `send` the index of the send's type-1 / type-3 entry and
+  `n` = 1..=4 float atoms or **`n = 0` = a bang**; any other message (a symbol, 5+ floats) is refused
+  (PARAM_SEND_SHAPE_REFUSAL, r58_04). The entry gives the NAME (`harness/pdlang_param_shim.c` prints it).
 - **Layout.** As cycle 54's host input (cell group 4r with `q_hcnt`) whenever the patch has an extern receive; an
   `@hv_event` name adds one bang target. No cell is added for the descriptor (constants) or for a send.
 - **Scope (refused).** A host parameter in a patch whose control part has an edge to or from a signal object
