@@ -38,7 +38,7 @@ branch keys on a legacy `EMSCRIPTEN` macro the pinned emcc does not define, meas
 pole is on or outside the unit circle. Batch 10's to 13's sig rows are ALSO checked against an expected signal
 written from the quoted kernels, on hvcc native and hvcc emcc, before any pdlang run.
 
-Gate: `harness/forms/gate.py --pdlang <bin> --scratch <dir>` runs every PASSING row of the nineteen batches (batch 17's host-input and batch 18's host-output MIDI rows, `harness/forms/midivec-rows17.txt` / `midivec-rows18.txt`, in its `midi` leg, added by the cycle-86 judge).
+Gate: `harness/forms/gate.py --pdlang <bin> --scratch <dir>` runs every PASSING row of the nineteen batches (batch 18's host-output MIDI rows, `harness/forms/midivec-rows18.txt`, in its `midi` leg). Batch 17's host-input MIDI rows are the compliance suite's `hvfmidi-` rows (`tests/cases/hvfmidi.mk`), vs hvcc's own C.
 
 Batch 14 (cycle 83) adds ctl rows for the signal-to-control bridges and the control tables (the trace vs a
 golden written from the quotes), sig rows for dac~ (one constant per hvcc output buffer) and par rows for
@@ -52,8 +52,8 @@ Batch 16 (cycle 85) adds ctl rows for `list` (one table per subcommand, plus the
 or accepts beyond vanilla), `hradio` `vradio` `knob`, `bang~` (over several process() calls) and `cnv`.
 
 Batch 17 (cycle 86) adds the MIDI input objects: `midi` rows are driven by HOST messages through
-`harness/midi_vectors.py`'s event route (no forms-gate leg runs that route: their passing rows are in
-`harness/forms/midivec-rows17.txt`), `ctl` rows send to the MIDI receivers from inside the patch.
+`harness/midi_vectors.py`'s event route (their passing rows are now the compliance suite's `hvfmidi-` rows,
+`tests/cases/hvfmidi.mk`, the probes in `tests/patches/hvfmidi/`), `ctl` rows send to the MIDI receivers from inside the patch.
 
 Batch 18 (cycle 87) adds the MIDI output objects: every row is an `out` probe run through
 `harness/midi_vectors.py`'s midi_out route (`--out-probe`: the send hook of hvcc's test_midi_out.cpp); the
