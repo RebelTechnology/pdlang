@@ -814,7 +814,8 @@ struct BqCtx {
     /// A delay no rule bounds may take the capped pool ([`bq_delay_bounds`]); [`build_queue`] sets it only after the
     /// builds without it refuse.
     cap: bool,
-    /// The pd modes' host message kinds past floats ([`bq_host_targets`]), at `--host-atoms=all` only;
+    /// The host message kinds past floats ([`bq_host_targets`]; Pd's in the pd modes, hvcc's typed elements in hvcc
+    /// mode), at `--host-atoms=all` only;
     /// [`build_queue_with`] clears it when the build with them fails.
     host_kinds: bool,
 }
@@ -859,11 +860,11 @@ fn build_queue_with(
         mkfn: MkSim::default(),
         txt: super::symvals::text::TxSim::default(),
         cap,
-        host_kinds: patch.compat.follows_pd() && super::host_atoms() == super::HostAtoms::All,
+        host_kinds: super::host_atoms() == super::HostAtoms::All,
     };
     bq_text_shapes(patch, &mut c)?;
     let syms = bq_mkfn_domains(patch, &mut c, &params)?;
-    // The pd modes' host bang, symbol and selector arms are each left out where they do not compile
+    // The host bang, symbol, selector and typed-element arms are each left out where they do not compile
     // (`bq_host_targets`); were the plan then to fail later (a budget the arms spent), it is built without any of
     // them, so no plan that builds with floats only is refused for them.
     let build =
@@ -1992,6 +1993,51 @@ enum HostAtom {
     Bang,
 }
 
+/// An optional arm of a host target ([`bq_host_targets`]).
+enum HostOpt {
+    /// The bang.
+    Bang,
+    /// A constant selector, then the kinds of the payload words after it (1 a float, 2 a symbol id).
+    Sel(String, Vec<u32>),
+    /// A message of these kinds from payload word 0 (0 a bang element, hvcc mode only; 1 a float; 2 a symbol id).
+    List(Vec<u32>),
+}
+
+/// Every sequence of `len` kinds drawn from `of`, in lexicographic order of `of`'s positions.
+fn host_kind_seqs(len: usize, of: &[u32]) -> Vec<Vec<u32>> {
+    let mut seqs = vec![Vec::new()];
+    for _ in 0..len {
+        seqs = seqs
+            .into_iter()
+            .flat_map(|s| {
+                of.iter().map(move |k| {
+                    let mut t = s.clone();
+                    t.push(*k);
+                    t
+                })
+            })
+            .collect();
+    }
+    seqs
+}
+
+/// hvcc mode's host symbols (docs/DESIGN-host-abi.md section 5): every symbol atom of the patch's message boxes is
+/// given an id in the plan's table, so `pdlang_send` finds it; any other string is refused until the run-time pool
+/// (DESIGN-symbols.md S6).
+fn bq_hv_host_syms(sim: &mut QSim, user: &Patch) {
+    for n in &user.nodes {
+        if n.kind != NodeKind::Placeholder || n.name != "msg" {
+            continue;
+        }
+        // the box's raw tokens: a number, a `$` argument and an escaped `,` / `;` name no symbol
+        for t in &n.body {
+            if t.parse::<f64>().is_err() && !t.contains(['$', '\\', ',', ';']) {
+                sim.syms.intern(t);
+            }
+        }
+    }
+}
+
 /// One arm of a host target: the message of `atoms` sent into every receive `rs` of the name, its `Let`s of the
 /// payload words first.
 fn bq_host_arm(sim: &mut QSim, rs: &[usize], atoms: &[HostAtom]) -> Result<Vec<QStmt>, String> {
@@ -2067,8 +2113,14 @@ fn bq_host_targets(
     // run-time symbol id), and each selector of `bq_host_selectors` alone and with 1..=HOST_MAX_FLOATS-1 floats. Such
     // an arm is built only when it compiles: it is tried on a copy of the sim and left out when it fails (a box that
     // cannot take a run-time symbol, `QUEUE_SYMID_REFUSAL`), so the receiver does not take that message and
-    // `pdlang_send` answers 0 for it; no arm of these refuses the plan.
+    // `pdlang_send` answers 0 for it; no arm of these refuses the plan. A symbol after the first atom (a list led by
+    // a float, a selector's arguments) is a run-time symbol id in its own payload word, as `symbol S`'s is.
+    //
+    // hvcc mode at `--host-atoms=all` has no selector: a message is its element list (HvMessage), so a receiver
+    // gets a bang arm and, where its first-hop boxes take a run-time symbol, one arm per typed element list (a bang,
+    // a float or a symbol per element), each built only when it compiles, as above.
     let pd = kinds && sim.p.compat.follows_pd();
+    let hv = kinds && !sim.p.compat.follows_pd();
     for name in host_names {
         let bang = host_events.contains(name);
         // the receiver's budget charge (`QSim::targets_full`): one slot per count it takes
@@ -2096,14 +2148,12 @@ fn bq_host_targets(
             };
             arms.push((QTarget::host_header(k), bq_host_arm(sim, &rs, &atoms)?));
         }
-        if pd {
-            // Each optional arm: its selector (`None`: the bang) and the kinds of the payload words after it (1 a
-            // float, 2 a symbol id).
-            let mut opt: Vec<(Option<String>, Vec<u32>)> = Vec::new();
+        if pd || hv {
+            let mut opt: Vec<HostOpt> = Vec::new();
             if !bang {
-                opt.push((None, Vec::new()));
+                opt.push(HostOpt::Bang);
             }
-            // A `symbol S` reaches the first-hop boxes as a run-time symbol: only boxes that lower one may take it
+            // A symbol atom reaches the first-hop boxes as a run-time symbol: only boxes that lower one may take it
             // (the dispatcher's own first test, `QSim::send_inner`), so no copy is made for a receiver whose boxes
             // cannot.
             let takes_id = rs.iter().all(|r| {
@@ -2112,18 +2162,66 @@ fn bq_host_targets(
                         .all(|(d, i)| sim.p.node(*d).is_some_and(|n| sim.takes_sym_id(n, *i)))
                 })
             });
-            if takes_id {
-                opt.push((Some("symbol".to_string()), vec![2]));
-            }
-            for s in bq_host_selectors(sim, user, &rs) {
-                for k in 0..HOST_MAX_FLOATS {
-                    opt.push((Some(s.clone()), vec![1; k as usize]));
+            if pd {
+                if takes_id {
+                    opt.push(HostOpt::Sel("symbol".to_string(), vec![2]));
+                }
+                let sels = bq_host_selectors(sim, user, &rs);
+                for s in &sels {
+                    for k in 0..HOST_MAX_FLOATS {
+                        opt.push(HostOpt::Sel(s.clone(), vec![1; k as usize]));
+                    }
+                }
+                // A symbol after the first atom: a list led by a float (`1 x 2`), and a selector's arguments
+                // (`foo 1 bar`); its id travels in its own payload word.
+                if takes_id {
+                    for len in 2..=HOST_MAX_FLOATS as usize {
+                        for rest in host_kind_seqs(len - 1, &[1, 2]) {
+                            if rest.contains(&2) {
+                                opt.push(HostOpt::List(std::iter::once(1).chain(rest).collect()));
+                            }
+                        }
+                    }
+                    for s in &sels {
+                        for k in 1..HOST_MAX_FLOATS as usize {
+                            for rest in host_kind_seqs(k, &[1, 2]) {
+                                if rest.contains(&2) {
+                                    opt.push(HostOpt::Sel(s.clone(), rest));
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if takes_id {
+                // hvcc mode: every typed element list of 1..=HOST_MAX_FLOATS elements that is not floats only or
+                // the bang, as `cReceive` passes it on (docs/DESIGN-host-abi.md section 2). The symbols a host may
+                // send are the ones the patch's message boxes name.
+                bq_hv_host_syms(sim, user);
+                for len in 1..=HOST_MAX_FLOATS as usize {
+                    for kinds in host_kind_seqs(len, &[0, 1, 2]) {
+                        if kinds.iter().any(|k| *k != 1) && kinds != [0] {
+                            opt.push(HostOpt::List(kinds));
+                        }
+                    }
                 }
             }
-            for (sel, rest) in opt {
+            for o in opt {
                 let saved = sim.clone();
-                let r = match sel {
-                    None => {
+                let r = match o {
+                    HostOpt::List(kinds) => {
+                        let atoms: Vec<HostAtom> = kinds
+                            .iter()
+                            .zip(0u32..)
+                            .map(|(k, j)| match k {
+                                0 => HostAtom::Bang,
+                                1 => HostAtom::F(j),
+                                _ => HostAtom::Id(j),
+                            })
+                            .collect();
+                        bq_host_arm(sim, &rs, &atoms)
+                            .map(|a| (QTarget::host_sym_header(&kinds, 0), a))
+                    }
+                    HostOpt::Bang => {
                         let r = bq_host_arm(sim, &rs, &[HostAtom::Bang]);
                         #[cfg(test)]
                         let r = r.and_then(|a| {
@@ -2137,7 +2235,7 @@ fn bq_host_targets(
                         });
                         r.map(|a| (QTarget::host_header(0), a))
                     }
-                    Some(s) => {
+                    HostOpt::Sel(s, rest) => {
                         let id = sim.syms.intern(&s);
                         let kinds: Vec<u32> =
                             std::iter::once(2).chain(rest.iter().copied()).collect();

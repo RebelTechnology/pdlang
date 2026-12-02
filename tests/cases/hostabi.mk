@@ -142,9 +142,9 @@ phab_h3float-libpd phab_h3float-pdlang: golden/libpd/phab_h3float.out
 	trace $@ $^
 
 # hvcc's bang element inside a message, and delayed msg events.
-#offphab_hvbang-hvcc: golden/hvcc/phab_hvbang.out
-#off	exact $@ $^
-#off	trace $@ $^
+phab_hvbang-hvcc: golden/hvcc/phab_hvbang.out
+	exact $@ $^
+	trace $@ $^
 
 # pdlang_send by descriptor index, enabled: the rows' events are floats into `[r hab_in @hv_param] -> [print hab]`
 # around events the host expects refused (tests/events.h `!<target>`: tests/host.c fails the render unless

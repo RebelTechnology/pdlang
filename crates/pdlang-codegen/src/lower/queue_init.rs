@@ -866,10 +866,14 @@ pub(super) struct QueueRt<'ctx> {
     pub(super) push: Option<FunctionValue<'ctx>>,
     /// Per descriptor entry, its packed host target or -1 ([`host_index_table`]): `pdlang_send`'s index table.
     pub(super) send_index: Vec<i32>,
-    /// The pd modes: `send_index` holds the kind mask, `pdlang_q_push` takes the header ([`build_queue_push`]).
+    /// `send_index` holds the kind mask ([`host_index_table`]): the pd modes, and hvcc mode with a typed-element arm
+    /// (`send_sel` not empty).
     pub(super) send_pd: bool,
-    /// The pd modes: `pdlang_send`'s (target, header) pairs of the arms whose atom 0 is a symbol
-    /// ([`host_sel_table`]); empty when no host target has one (or `send_index` is empty).
+    /// hvcc mode with a typed-element arm: `pdlang_send` takes a bang element inside a message and puts no symbol id
+    /// in the header (`abi.rs` `emit_send_pd_atoms`).
+    pub(super) send_hv: bool,
+    /// `pdlang_send`'s (target, header) pairs of the arms whose message holds a symbol (or, in hvcc mode, a bang
+    /// element among others) ([`host_sel_table`]); empty when no host target has one (or `send_index` is empty).
     pub(super) send_sel: Vec<(u32, u32)>,
     /// The plan's symbol table (`QueuePlan::syms`) when `send_sel` is not empty: `pdlang_send` looks a symbol atom
     /// up in it.
@@ -1620,7 +1624,8 @@ pub(super) fn build_queue_init<'ctx>(
         host_input: q.host_nodes > 0,
         push,
         send_index,
-        send_pd: q.pd,
+        send_pd: q.pd || !send_sel.is_empty(),
+        send_hv: !q.pd && !send_sel.is_empty(),
         send_sel,
         send_syms,
         params: q.params.clone(),
@@ -4119,6 +4124,7 @@ pub(super) fn build_queue_push<'ctx>(
 /// for an input entry whose name has no host target (a `QueuePlan::no_host_input` name). A host receiver has one
 /// target, so one target has the entry's hash; were there several, the entry takes the last.
 pub(super) fn host_index_table(q: &pdlang_control::control::QueuePlan) -> Vec<i32> {
+    let masked = q.pd || !host_sel_table(q).is_empty();
     q.params
         .iter()
         .map(|p| {
@@ -4139,7 +4145,7 @@ pub(super) fn host_index_table(q: &pdlang_control::control::QueuePlan) -> Vec<i3
                         k < 1 << 16,
                         "host target index {k} past the table's 16 bits"
                     );
-                    if q.pd {
+                    if masked {
                         let mask = (0..=pdlang_control::control::HOST_MAX_FLOATS)
                             .filter(|n| tg.host_takes(*n))
                             .fold(0u32, |m, n| m | 1 << n);
@@ -4154,14 +4160,13 @@ pub(super) fn host_index_table(q: &pdlang_control::control::QueuePlan) -> Vec<i3
         .collect()
 }
 
-/// The pd modes' second kind table of `pdlang_send` (docs/DESIGN-host-abi.md section 5): `(target, header)` of every
-/// host target's arm whose message's atom 0 is a symbol (`symbol S`, a selector; `QTarget::host_sym_header`), in
-/// target order. A message whose atom 0 is a symbol is taken iff its target and header are a pair of it. Empty in
-/// hvcc mode.
+/// The second kind table of `pdlang_send` (docs/DESIGN-host-abi.md section 5): `(target, header)` of every host
+/// target's arm whose message is not floats only or the bang (a symbol anywhere, `symbol S`, a selector,
+/// `QTarget::host_sym_header`; in hvcc mode also a bang element among others), in target order. Such a message is
+/// taken iff its target and header are a pair of it. Empty for a plan with no such arm (every plan at
+/// `--host-atoms=float`).
 pub(super) fn host_sel_table(q: &pdlang_control::control::QueuePlan) -> Vec<(u32, u32)> {
-    if !q.pd {
-        return Vec::new();
-    }
+    use pdlang_control::control::QTarget;
     q.targets
         .iter()
         .enumerate()
@@ -4169,7 +4174,7 @@ pub(super) fn host_sel_table(q: &pdlang_control::control::QueuePlan) -> Vec<(u32
         .flat_map(|(k, tg)| {
             tg.host_hdrs
                 .iter()
-                .filter(|h| (*h >> 8) & 3 == 2)
+                .filter(|h| **h != QTarget::host_header(**h & 0xff))
                 .map(move |h| (k as u32, *h))
         })
         .collect()
