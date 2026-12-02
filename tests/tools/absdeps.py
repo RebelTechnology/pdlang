@@ -13,12 +13,12 @@ vanilla's `mtof`) is still a dependency when a `NAME.pd` is found (hvcc mode loa
 written with a `$` (`$1`, resolved per instance) is not followed. The suite's links `<family>/<name>.pd ->
 ../shared/<name>.pd` are listed by their path in the family folder; make reads a link's target's time.
 
-missing(patch, known) lists the classes of the patch and its abstractions that resolve to no file and are not in
-`known`, the class names pdlang builds without a file: Pd vanilla's (crates/pdlang-front/src/vanilla_classes.rs), the
-built-in external descriptors (externals/descriptors/<class>.desc), the descriptors of the patch's .ext-path marker
-folder, hvcc's library abstractions (hvcc's `hvcc/interpreters/pd2hv/libs/pd/<name>.pd`, `$PDLANG_HVCC_SRC`) and the
-heavy-only classes hvcc's front end creates (HVCC_CLASSES). A row whose checks expect a refusal (`refused`) is not
-judged: its patch names an unknown class on purpose.
+missing(patch, known, ext_path) lists the classes of the patch and its abstractions that resolve to no file and are not
+in `known`, the class names pdlang builds without a file: Pd vanilla's (crates/pdlang-front/src/vanilla_classes.rs), the
+built-in external descriptors (externals/descriptors/<class>.desc), the descriptors of the patch's EXT_PATH argument's
+folder (tools/cases.py ARGS), hvcc's library abstractions (hvcc's `hvcc/interpreters/pd2hv/libs/pd/<name>.pd`,
+`$PDLANG_HVCC_SRC`) and the heavy-only classes hvcc's front end creates (HVCC_CLASSES). A row whose checks expect a
+refusal (`refused`) is not judged: its patch names an unknown class on purpose.
 
 Command line:
   absdeps.py --mk FILE...           the make text rules.mk includes: `absdeps.<patch> := $(TESTS)/patches/...` for
@@ -164,18 +164,15 @@ def hvcc_lib_classes():
 
 
 def known_classes():
-    """The class names pdlang builds without a file of the suite (missing()), less a patch's own .ext-path folder."""
+    """The class names pdlang builds without a file of the suite (missing()), less a patch's own EXT_PATH folder."""
     return vanilla_classes() | descriptor_classes(os.path.join(ROOT, "externals", "descriptors")) \
         | hvcc_lib_classes() | HVCC_CLASSES
 
 
-def missing(patch, known):
+def missing(patch, known, ext_path=None):
     """The (file, class) pairs of walk()'s unresolved classes that are not in `known` nor in the descriptors of the
-    patch's .ext-path marker folder."""
-    marker = patch[: -len(".pd")] + ".ext-path"
-    extra = set()
-    if os.path.isfile(marker):
-        extra = descriptor_classes(os.path.join(ROOT, open(marker).read().strip()))
+    folder `ext_path` (the patch's EXT_PATH argument, relative to the repository root)."""
+    extra = descriptor_classes(os.path.join(ROOT, ext_path)) if ext_path else set()
     return [(f, c) for f, c in walk(patch)[1] if c not in known and c not in extra]
 
 
@@ -206,11 +203,12 @@ def problems(paths):
     refusing = {r.rsplit("-", 1)[0] for r, _, checks in cases.read(paths)[0]
                 if any(c in REFUSAL_CHECKS for c, _, _ in checks)}
     known = known_classes()
+    ext = {k: v for k, (v, _) in cases.arguments(paths)[0]["EXT_PATH"].items()}
     out = []
     for name, path in row_patches(paths).items():
         if name in refusing:
             continue
-        for f, c in missing(path, known):
+        for f, c in missing(path, known, ext.get(name)):
             want = os.path.relpath(os.path.join(os.path.dirname(f), c + ".pd"), TESTS)
             via = "" if f == path else f" (through its abstraction {os.path.relpath(f, TESTS)})"
             out.append(f"{os.path.relpath(path, TESTS)}{via} instantiates `{c}`, which is no class pdlang knows "

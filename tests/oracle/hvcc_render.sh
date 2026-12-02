@@ -1,6 +1,6 @@
 #!/bin/sh
 # hvcc_render.sh <patch.pd> <out.f32> <out.trace> <sample rate> <frames> <work dir> [<patch.events>]: render a
-# patch with mainline hvcc's own C for the hvcc golden set (rules.mk's golden/hvcc/ rules). Runs hvcc on the patch
+# patch with mainline hvcc's own C for the hvcc golden set (rules.mk's hvcc golden rules). Runs hvcc on the patch
 # (tests/oracle/hvcc_gen.py, with the hvcc venv's Python, $PDLANG_HVCC_PY), compiles its C / C++ and
 # tests/oracle/hvcc_render.c as harness/harness.py's compile_renderer does (-O2, -DHV_SIMD_NONE, C11 / C++11, linked
 # with the C++ compiler), all in <work dir> (emptied first), and runs it. Exits non-zero, leaving no output, when a
@@ -13,13 +13,13 @@
 # makes its audio stdout, its trace stderr and its events stdin; this script redirects them to the same files.
 pd=$1 out=$2 trace=$3 sr=$4 frames=$5 work=$6 events=$7
 here=$(cd "$(dirname "$0")" && pwd)
-# HOST_SENDS non-empty (the patch's patches/<family>/<patch>.host-sends marker, rules.mk): the renderer also traces
+# HOST_SENDS non-empty (the golden's -sends qualifier, rules.mk): the renderer also traces
 # hvcc's send hook (hvcc_render.c --sends).
 sends=
 if [ -n "$HOST_SENDS" ]; then
   sends=--sends
 fi
-# PARAM_INFO non-empty (the patch's patches/<family>/<patch>.param-info marker, rules.mk): the path of a third
+# PARAM_INFO non-empty (the golden's -info qualifier, rules.mk): the path of a third
 # output, the patch's host-parameter descriptor. hvcc_meta.py then writes param_meta.h from hvcc's IR json,
 # hvcc_render.c is built with -DHVCC_RENDER_INFO, and a first run, `--info`, writes the descriptor before the render.
 info=

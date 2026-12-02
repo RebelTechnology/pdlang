@@ -10,8 +10,8 @@
 # the hand traces' host called hvcc with 1024 frames, the suite's with 64 (hvcc's C at 1024-frame calls gives the
 # hand traces line for line; pdlang matches hvcc at both sizes).
 # The rows whose print continues past FRAMES (free-running metros, makenote and pipe chains) render 1000 x 1024 frames
-# (their .frames markers), hvcc's `test-line` and `test-makenote` 200 and 100 x 1024: capacity and drift over a long
-# render. `-sr44100` copies render at 44.1 kHz (their .sr markers), for orders that move with the rate. The
+# (their -f1024000 goldens), hvcc's `test-line` and `test-makenote` 200 and 100 x 1024: capacity and drift over a long
+# render. `-sr44100` copies render at 44.1 kHz (their -sr44100 goldens), for orders that move with the rate. The
 # `ctlprobe-test-*` patches and `ctlprobe-variable_args` are copies of hvcc's own patches of tests/patches/ctlvec/ at
 # those lengths, `variable_args.pd` as a top-level patch with no arguments.
 
@@ -190,7 +190,7 @@ ctlprobe-c6_sr_dependent_order-hvcc: golden/hvcc/ctlprobe-c6_sr_dependent_order.
 	exact $@ $^
 	trace $@ $^
 
-ctlprobe-c6_sr_dependent_order_sr44100-hvcc: golden/hvcc/ctlprobe-c6_sr_dependent_order_sr44100.out
+ctlprobe-c6_sr_dependent_order_sr44100-hvcc: golden/hvcc-sr44100/ctlprobe-c6_sr_dependent_order_sr44100.out
 	exact $@ $^
 	trace $@ $^
 
@@ -240,7 +240,7 @@ ctlprobe-q1_metro_period_inlet_change-hvcc: golden/hvcc/ctlprobe-q1_metro_period
 	exact $@ $^
 	trace $@ $^
 
-ctlprobe-q1_metro_period_inlet_change_sr44100-hvcc: golden/hvcc/ctlprobe-q1_metro_period_inlet_change_sr44100.out
+ctlprobe-q1_metro_period_inlet_change_sr44100-hvcc: golden/hvcc-sr44100/ctlprobe-q1_metro_period_inlet_change_sr44100.out
 	exact $@ $^
 	trace $@ $^
 
@@ -277,63 +277,63 @@ ctlprobe-p48c_print_label_escaped_space-hvcc: golden/hvcc/ctlprobe-p48c_print_la
 	trace $@ $^
 
 # The long renders, 1000 x 1024 frames (200 and 100 x 1024 for hvcc's test-line and test-makenote).
-ctlprobe-test-metro-hvcc: golden/hvcc/ctlprobe-test-metro.out
+ctlprobe-test-metro-hvcc: golden/hvcc-f1024000/ctlprobe-test-metro.out
 	exact $@ $^
 	trace $@ $^
 
-ctlprobe-test-line-hvcc: golden/hvcc/ctlprobe-test-line.out
+ctlprobe-test-line-hvcc: golden/hvcc-f204800/ctlprobe-test-line.out
 	exact $@ $^
 	trace $@ $^
 
-ctlprobe-test-makenote-hvcc: golden/hvcc/ctlprobe-test-makenote.out
+ctlprobe-test-makenote-hvcc: golden/hvcc-f102400/ctlprobe-test-makenote.out
 	exact $@ $^
 	trace $@ $^
 
-ctlprobe-t2_metro_stopped_by_del_timer-hvcc: golden/hvcc/ctlprobe-t2_metro_stopped_by_del_timer.out
+ctlprobe-t2_metro_stopped_by_del_timer-hvcc: golden/hvcc-f1024000/ctlprobe-t2_metro_stopped_by_del_timer.out
 	exact $@ $^
 	trace $@ $^
 
-ctlprobe-j12_metro_stop_pipe_del_trunc-hvcc: golden/hvcc/ctlprobe-j12_metro_stop_pipe_del_trunc.out
+ctlprobe-j12_metro_stop_pipe_del_trunc-hvcc: golden/hvcc-f1024000/ctlprobe-j12_metro_stop_pipe_del_trunc.out
 	exact $@ $^
 	trace $@ $^
 
-ctlprobe-q5_free_metros_counter_line-hvcc: golden/hvcc/ctlprobe-q5_free_metros_counter_line.out
+ctlprobe-q5_free_metros_counter_line-hvcc: golden/hvcc-f1024000/ctlprobe-q5_free_metros_counter_line.out
 	exact $@ $^
 	trace $@ $^
 
-ctlprobe-j15_metro_float_start_stop0_period_tie-hvcc: golden/hvcc/ctlprobe-j15_metro_float_start_stop0_period_tie.out
+ctlprobe-j15_metro_float_start_stop0_period_tie-hvcc: golden/hvcc-f1024000/ctlprobe-j15_metro_float_start_stop0_period_tie.out
 	exact $@ $^
 	trace $@ $^
 
-ctlprobe-j16_line_retarget_set_ramp_nogolden-hvcc: golden/hvcc/ctlprobe-j16_line_retarget_set_ramp_nogolden.out
+ctlprobe-j16_line_retarget_set_ramp_nogolden-hvcc: golden/hvcc-f1024000/ctlprobe-j16_line_retarget_set_ramp_nogolden.out
 	exact $@ $^
 	trace $@ $^
 
-ctlprobe-p47c_makenote_overlap_durations-hvcc: golden/hvcc/ctlprobe-p47c_makenote_overlap_durations.out
+ctlprobe-p47c_makenote_overlap_durations-hvcc: golden/hvcc-f1024000/ctlprobe-p47c_makenote_overlap_durations.out
 	exact $@ $^
 	trace $@ $^
 
-ctlprobe-j18_makenote_vel0_dur_change_stripnote-hvcc: golden/hvcc/ctlprobe-j18_makenote_vel0_dur_change_stripnote.out
+ctlprobe-j18_makenote_vel0_dur_change_stripnote-hvcc: golden/hvcc-f1024000/ctlprobe-j18_makenote_vel0_dur_change_stripnote.out
 	exact $@ $^
 	trace $@ $^
 
-ctlprobe-q3_metro_pipe_timer-hvcc: golden/hvcc/ctlprobe-q3_metro_pipe_timer.out
+ctlprobe-q3_metro_pipe_timer-hvcc: golden/hvcc-f1024000/ctlprobe-q3_metro_pipe_timer.out
 	exact $@ $^
 	trace $@ $^
 
-ctlprobe-q46_r02_metro_fed_pipe-hvcc: golden/hvcc/ctlprobe-q46_r02_metro_fed_pipe.out
+ctlprobe-q46_r02_metro_fed_pipe-hvcc: golden/hvcc-f1024000/ctlprobe-q46_r02_metro_fed_pipe.out
 	exact $@ $^
 	trace $@ $^
 
-ctlprobe-p48b_metro_fed_timer_pipe-hvcc: golden/hvcc/ctlprobe-p48b_metro_fed_timer_pipe.out
+ctlprobe-p48b_metro_fed_timer_pipe-hvcc: golden/hvcc-f1024000/ctlprobe-p48b_metro_fed_timer_pipe.out
 	exact $@ $^
 	trace $@ $^
 
-ctlprobe-p48d_metro_fed_pipe_ties-hvcc: golden/hvcc/ctlprobe-p48d_metro_fed_pipe_ties.out
+ctlprobe-p48d_metro_fed_pipe_ties-hvcc: golden/hvcc-f1024000/ctlprobe-p48d_metro_fed_pipe_ties.out
 	exact $@ $^
 	trace $@ $^
 
-ctlprobe-j19_metro_two_pipes_escaped_label-hvcc: golden/hvcc/ctlprobe-j19_metro_two_pipes_escaped_label.out
+ctlprobe-j19_metro_two_pipes_escaped_label-hvcc: golden/hvcc-f1024000/ctlprobe-j19_metro_two_pipes_escaped_label.out
 	exact $@ $^
 	trace $@ $^
 

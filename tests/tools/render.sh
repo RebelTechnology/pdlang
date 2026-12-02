@@ -5,10 +5,10 @@
 # error: it leaves empty audio and trace and exits 0, so the checks still run. A patch with host events
 # (tests/events.h) is built with --host-receive-all, so its plain receives take them, and the host sends
 # them; a receive the build does not expose fails the render. RECEIVE_ALL non-empty (the patch's
-# patches/<family>/<patch>.receive-all marker, rules.mk) builds a patch without events with --host-receive-all too.
-# EXT_PATH non-empty (the contents of the patch's patches/<family>/<patch>.ext-path marker, rules.mk: a descriptor
-# folder relative to the repository root) builds it with --ext-path=<that folder>. HOST_SENDS non-empty (the patch's
-# patches/<family>/<patch>.host-sends marker) runs the host with --sends: each host send is a trace line too.
+# RECEIVE_ALL argument, rules.mk) builds a patch without events with --host-receive-all too.
+# EXT_PATH non-empty (the patch's EXT_PATH argument, rules.mk: a descriptor folder relative to the repository
+# root) builds it with --ext-path=<that folder>. HOST_SENDS non-empty (the -sends
+# qualifier of the patch's hvcc golden) runs the host with --sends: each host send is a trace line too.
 # A patch whose sound file the host loads (pdlang_host_load) is linked with the reference host's loader (below).
 # FMATH_HOST non-empty (a derived `<row>-fmathhost` row, tools/cases.py fmath_host_rows) is the object of a libm map
 # (rules.mk: examples/host-c/hostmath_libm.c): the patch is built with -fmath=host and linked with it.
@@ -38,7 +38,7 @@ recv=
 if [ -n "$events" ] || [ -n "$RECEIVE_ALL" ]; then
   recv=--host-receive-all
 fi
-# HOST_SENDS non-empty (the patch's patches/<family>/<patch>.host-sends marker, rules.mk): the host also traces each
+# HOST_SENDS non-empty (the -sends qualifier of the patch's hvcc golden, rules.mk): the host also traces each
 # host send (host.c --sends).
 sends=
 if [ -n "$HOST_SENDS" ]; then
@@ -53,7 +53,7 @@ extpath=
 if [ -n "$EXT_PATH" ]; then
   extpath="--ext-path=$root/$EXT_PATH"
 fi
-# PARAM_INFO non-empty (the patch's patches/<family>/<patch>.param-info marker, rules.mk): two descriptor files for
+# PARAM_INFO non-empty (the -info qualifier of the patch's hvcc golden, rules.mk): two descriptor files for
 # the `param-info` check, <name-mode>.devinfo (`pdlang dev param-info`, the front end's) and, from a compiled and run
 # build (native or wasm32), <name-mode>.info (the module's pdlang_param_info, host.c --info).
 info=

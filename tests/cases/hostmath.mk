@@ -5,7 +5,7 @@
 # repository; its `$v1` / `$f1` are unescaped, as hvcc reads them (hvcc's C keeps the backslash of `\$v1`) and Pd reads
 # both forms.
 #
-# Each patch has a .fmath-host marker, so each row below also runs as `<row>-fmathhost` (tools/cases.py
+# Each patch has a FMATH_HOST argument, so each row below also runs as `<row>-fmathhost` (tools/cases.py
 # fmath_host_rows): the row's build with -fmath=host, linked with the libm map examples/host-c/hostmath_libm.c,
 # judged against the row's own render byte for byte (`exact`, `trace`) and by `nolibm` (no transcendental libm call
 # left, a pdlang_* import for each one the row's build makes). In libpd / pdlang mode phm_filters calls no libm
@@ -14,7 +14,16 @@
 # The pd modes vs libpd: phm_filters is exact; the other three are held below exact at their measured SNR less 0.1 dB
 # (ulp-level sample differences, their reasons in deviations.tsv). hvcc mode vs hvcc's own
 # C: every patch exact; hvcc's emcc build of the two expr patches parts from its native build by an ulp of
-# wasi-libc's float maths, so their wasm32 rows are judged against it (.wasm-golden).
+# wasi-libc's float maths, so their wasm32 rows are judged against it (WASM_GOLDEN).
+
+# The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments"), each written only where it
+# deviates from the default.
+WASM_GOLDEN.phm_exprctl := 1
+WASM_GOLDEN.phm_exprsig := 1
+FMATH_HOST.phm_acoustic := exact trace nolibm
+FMATH_HOST.phm_exprctl := exact trace nolibm
+FMATH_HOST.phm_exprsig := exact trace nolibm
+FMATH_HOST.phm_filters := exact trace nolibm
 
 phm_acoustic-libpd phm_acoustic-pdlang: golden/libpd/phm_acoustic.out
 	snr $@ $^ 150.14

@@ -3,7 +3,7 @@
 #   make check          build missing goldens and patches, run every check, report (exit 1 on a FAIL);
 #                       ROWS=<pattern> (below): the matching rows only
 #   make golden         render every missing or stale golden the rows use (libpd, or hvcc's own C for the
-#                       golden/hvcc/ ones; tests/README.md), each twice: a golden whose two
+#                       golden/hvcc*/ ones; tests/README.md), each twice: a golden whose two
 #                       renders differ fails and is not kept (make check builds goldens the same way)
 #   make golden-check   manual: render every existing golden a second time and fail on any difference (e.g. after
 #                       a CI image change)
@@ -14,20 +14,22 @@
 #
 # A row's output and its goldens depend on its patch, on every abstraction file the patch loads, directly or through
 # another abstraction (tools/absdeps.py: the folder of the file holding the box, the root patch's `declare -path`
-# folders, the root patch's folder), and on the patch's markers and .events file (rules.mk): change an abstraction
-# and `make check` renders each row that loads it, and its goldens, again.
+# folders, the root patch's folder), on the patch's .events file and, for a patch with an argument or a qualified
+# golden, on its row file (rules.mk): change an abstraction and `make check` renders each row that loads it, and its
+# goldens, again.
 #
-# Each row renders pdlang's native build; each hvcc-golden row (a -hvcc row against golden/hvcc/) also runs as two
+# Each row renders pdlang's native build; each hvcc-golden row (a -hvcc row against golden/hvcc*/) also runs as two
 # derived rows no row file writes: <row>-wasm32 (built with --target=wasm32, linked with host.c by wasi-sdk's clang,
 # run under wasmtime, judged by the row's checks against the same golden) and <row>-thumbv7em (built for
 # thumbv7em-none-eabihf and linked with host.c by arm-none-eabi-gcc, never run: the check `link`), and <row>-hb<N>
-# (a unit patch's row with the host calling in blocks of N frames, from the markers patches/hostblock/*.host-blocks),
+# (a unit patch's row with the host calling in blocks of N frames, from the HOST_BLOCKS arguments of cases/*.mk),
 # and <row>-fmathhost (the row's build with -fmath=host and the libm map, judged against the row's own render, from
-# the markers patches/<family>/<patch>.fmath-host). tests/README.md.
+# the FMATH_HOST arguments). tests/README.md.
 #   make try ROW=<row> CHECK="<check> [args]" [REF=<file>]   run one check on one row against REF (default: its
 #                       libpd golden), print the result
 #   make validate       check cases/*.mk and deviations.tsv against each other and tests/checks/, the patches'
-#                       folders and markers, and that each abstraction a row's patch loads exists
+#                       folders, the arguments and golden qualifiers, and that each abstraction a row's patch
+#                       loads exists
 #   make coverage       both coverage measures, each failing below COVERAGE_TARGET (default 80%):
 #                       behaviour (cells of the in-scope vanilla objects the rows exercise) and code (pdlang's
 #                       source lines, from a build of pdlang with -C instrument-coverage; also exported per line,

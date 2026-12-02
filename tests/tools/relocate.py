@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 """relocate.py [--check] [--skip PATH]...: keep tests/patches/ one folder per row family.
 
-Each file of tests/patches/ belongs in a folder: a row's patch in tests/patches/<family>/, the family being the row
-file tests/cases/<family>.mk that names it (a row target is <patch>-<mode>, also on a row written but not enabled, a
-line `#off<targets>: ...`); each file of its patch's stem with a suffix of MARKERS beside it (its .events, the markers
-tests/rules.mk, tests/tools/cases.py and harness/irdiff_mode.sh read);
-a <name>.host-blocks marker in tests/patches/hostblock/ (`name` a family or a patch); a sub-folder of a family's folder
-(an abstraction folder its patches name by path, `a/which48` or `declare -path abs`) where it is, holding .pd files
-only, which are not placed; an abstraction in the folder of the one family whose patches load it, or in
-tests/patches/shared/ when several families do, with a symbolic link to it in each of those families' folders (Pd and
+Each file of tests/patches/ belongs in a folder: a row's patch in tests/patches/<family>/, the family being the row file
+tests/cases/<family>.mk that names it (a row target is <patch>-<mode>, also on a row written but not enabled, a line
+`#off<targets>: ...`); each file of its patch's stem with a suffix of MARKERS beside it (its .events file); a sub-folder
+of a family's folder (an abstraction folder its patches name by path, `a/which48` or `declare -path abs`) where it is,
+holding .pd files only, which are not placed; an abstraction in the folder of the one family whose patches load it, or
+in tests/patches/shared/ when several families do, with a symbolic link to it in each of those families' folders (Pd and
 pdlang look for an abstraction in the patch's own folder). An abstraction is a .pd file no row names; a patch or
 abstraction loads it when one of its atoms is the abstraction's name, as a box class or as an argument (`clone N
 <name>`), and an abstraction loaded by an abstraction belongs to the families that load the first.
@@ -22,8 +20,9 @@ A second run changes nothing.
 --check changes nothing: it lists each file that is not in its folder, each missing link and each stale reference (also
 one it cannot resolve: no file or several folders match it), and exits 1 if there is any. --skip PATH (a file relative
 to the repository root, repeatable) leaves that file's references alone: they are listed as `skipped:` and do not count
-towards the exit status. A file no row loads, a file of no kind above (a marker with no patch of its stem, a .spec), or
-a patch two families name, is an error (exit 2) in both forms.
+towards the exit status. A file no row loads, a file of no kind above (an .events file with no patch of its stem, any
+other file beside a patch: a patch's attributes are arguments in its row file, tools/cases.py), or a patch two
+families name, is an error (exit 2) in both forms.
 
 `make -C tests validate` (tests/tools/validate.py) runs problems(), the check's placement half: every error, move,
 missing link and bad link. The stale references need `git ls-files`, which the CI container cannot run (the worktree's
@@ -44,12 +43,8 @@ PATCHES = os.path.join(TESTS, "patches")
 SHARED = "shared"
 # This script's own text names references as examples and formats them: it is never rewritten.
 SELF = "tests/tools/relocate.py"
-# The files that sit beside the patch of their stem: its host events, the markers tests/rules.mk reads
-# (`patches/*/$*.<suffix>`), those tests/tools/cases.py reads (.wasm-golden, .fmath-host) and the one
-# harness/irdiff_mode.sh and harness/plibpd.py read (.default-receive).
-MARKERS = (".events", ".receive-all", ".ext-path", ".default-receive", ".frames", ".host-sends", ".param-info", ".sr",
-           ".wasm-golden", cases.FMATH_MARKER)
-HOST_BLOCKS = ".host-blocks"
+# The files that sit beside the patch of their stem: its host events (tests/events.h).
+MARKERS = (".events",)
 # The abstractions named after a vanilla class (cases/ctlabs.mk: one that shadows the built-in): a box of that name in
 # another folder's patch is the built-in, so only the patches in the abstraction's own folder load it.
 SHADOWS = {"mtof.pd"}
@@ -119,20 +114,17 @@ def placement(fam_of, where):
     """-> ({name: folder}, {shared abstraction: [families]}, [error])."""
     want, errors = {}, []
     abstractions, markers = [], []
-    row_families = set(fam_of.values())
     for name in where:
         stem, ext = os.path.splitext(name)
         if ext == ".pd" and stem in fam_of:
             want[name] = fam_of[stem]
         elif ext == ".pd":
             abstractions.append(name)
-        elif ext == HOST_BLOCKS and (stem in row_families or stem in fam_of):
-            want[name] = cases.HOSTBLOCK
         elif ext in MARKERS and stem + ".pd" in where:
             markers.append(name)
         else:
-            errors.append(f"{name}: not a row's patch, a marker (relocate.MARKERS) of a patch's stem, a .host-blocks "
-                          f"marker of a family or patch, or an abstraction")
+            errors.append(f"{name}: not a row's patch, an .events file (relocate.MARKERS) of a patch's stem or an "
+                          f"abstraction")
     abs_stems = {os.path.splitext(n)[0]: n for n in abstractions}
     loads = {}
     for name in where:

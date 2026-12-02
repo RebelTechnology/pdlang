@@ -4,6 +4,10 @@
 # (docs/DESIGN-block-unit.md "cos~ and the never-fires drop in a reblocked canvas"). One rule per patch, as in
 # signal.mk.
 
+# The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments"), each written only where it
+# deviates from the default.
+HOST_BLOCKS.pov_osc_512_2 := 37 32 480
+
 pov_cos_256_4-libpd pov_cos_256_4-pdlang: golden/libpd/pov_cos_256_4.out
 	exact $@ $^
 

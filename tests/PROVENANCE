@@ -4,7 +4,7 @@
 # them (in patches/shared/, linked from both folders; hvcc's tests/pd/signal_cyclone/ holds byte-identical copies of
 # its tests/pd/signal_expr/ ones), and the
 # ctlvec- patches' variable_args.pd and abs/ folder (hvcc's own layout), which keep theirs for the same reason. The four
-# ctlprobe- copies of hvcc patches are second copies of ctlvec- ones, rendered at other lengths (their .frames markers).
+# ctlprobe- copies of hvcc patches are second copies of ctlvec- ones, rendered at other lengths (their -f<N> goldens).
 # The hvscope- abstractions (complex-mod~, rev1~ with rev1-stage and rev1-final, rev2~, rev3~) are Pd's own extra/
 # abstractions, which keep their names because the probes load them by those names; Pd is
 # https://github.com/pure-data/pure-data at f009fd8d7b537e209e09898d487fdf1bf547da2b (0.56-5).

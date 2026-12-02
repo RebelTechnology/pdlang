@@ -25,7 +25,7 @@
  * the index of the descriptor entry of that name whatever its type, and fails the render (exit 3) unless the module
  * answers 0.
  *
- * --sends (the patch's patches/<family>/<patch>.host-sends marker, tools/render.sh): every host send
+ * --sends (the -sends qualifier of the patch's hvcc golden, tools/render.sh): every host send
  * (pdlang_host_send: a MIDI output object, an `s NAME @hv_param`) is also a trace line,
  * "<ms>\tsend 0x<hash>: <floats>" (%08x, %g; a send of no float, a bang, `bang`), as tests/oracle/hvcc_render.c
  * prints hvcc's send hook; <hash> is that of the pdlang_param_info entry the call's index names.
@@ -148,7 +148,7 @@ static uint32_t f32_bits(float f) {
   return u;
 }
 
-/* --info <file> (the patch's .param-info marker, tools/render.sh): the module's host-parameter descriptor,
+/* --info <file> (an -info golden's patch, tools/render.sh): the module's host-parameter descriptor,
  * every pdlang_param_info entry in the line format harness/pdlang_param_shim.c's `info` prints (floats as IEEE-754
  * bits), after a `# inputs <n>` line for a module with input channels; `# no host parameters` for none. */
 static int write_info(const char *path) {

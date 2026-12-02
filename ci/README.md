@@ -246,7 +246,7 @@ In order, each leg failing the tier:
   `p243`, `p244`, `p280`, `p283`-`p285`, `p307`, `p309`, `p321`, `p323`, `p331` and `p337`
   (`tests/cases/blockunit.mk`: `exact` or an `snr` bar of at least 120 dB, every row's trace line-exact). So did the
   descriptor-path leg: Pd's `loop~`, a class with no built-in descriptor, compiled from
-  `harness/testdata/extpath-cycle287/descriptors` (each patch's `.ext-path` marker, `tests/README.md`) vs libpd
+  `harness/testdata/extpath-cycle287/descriptors` (each patch's `EXT_PATH` argument, `tests/README.md`) vs libpd
   running the real external, prefix `p301` (`tests/cases/extpath.mk`: `exact` and `trace`).
 - **The signal-external check (`harness/ext_signal_check.py`)**: run by `cyclone-ext` on an externals library's
   signal probes (cyclone's: the pdlang-cyclone repo's `tests/signal`, `--manifest`, `--probes`), in libpd and pdlang
@@ -263,7 +263,7 @@ In order, each leg failing the tier:
   `--ext-path=externals/descriptors` (`EXT_CORE_DESCRIPTORS` in `ci/run.sh` replaces the directory), the copies of the
   built-in ones there leaving those classes built in (`docs/DESIGN-externals.md` 2.10). The compliance suite's
   `tests/cases/externals.mk` rows compile with no `--ext-path` (the classes are built in) but for its two `_zz`
-  patches, built with `--ext-path=externals/descriptors` (their `.ext-path` markers); its `tests/cases/extpath.mk`
+  patches, built with `--ext-path=externals/descriptors` (their `EXT_PATH` arguments); its `tests/cases/extpath.mk`
   rows (`loop~`) with `--ext-path=harness/testdata/extpath-cycle287/descriptors`.
 - **The externals' check vs libpd (`pd_leg_run`)**: the rows of an externals library (cyclone's: the pdlang-cyclone
   repo's `tests/pd`), run by `cyclone-ext`, against libpd running the real external, in libpd and pdlang mode, every

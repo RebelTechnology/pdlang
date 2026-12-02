@@ -6,6 +6,11 @@
 # differs from libpd's in an ulp of results that cancel to near zero (docs/DESIGN-block-unit.md). Every row's print
 # trace is line-exact. hvcc mode refuses the units and has no row here.
 
+# The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments"), each written only where it
+# deviates from the default.
+HOST_BLOCKS.blockunit := 37 32 480
+HOST_BLOCKS.p243k_hostfreq := 37 32 480
+
 # p243: fft~ / ifft~ over the 64-point tick: a sine between bins, fft -> ifft (gain 1/64), a signal in the imaginary
 # inlet, the inverse of a ramp and a sine spectrum, a Hann-windowed sine, both outlets on both channels, the tap (an
 # osc~ into the unit and the dac~), two units in series (levels 0 and 1), the unit inside a delwrite~ / delread~ loop of

@@ -3,7 +3,7 @@
 # sub-patches, abstractions and beside senders and signal objects), driven by host MIDI messages to hvcc's MIDI input
 # receivers; the MIDI output objects (noteout, ctlout, bendout, pgmout, touchout, polytouchout, midiout, with and
 # without arguments, and a user `[s __hv_<x>out @hv_param]`), whose host sends are lines of the trace (each patch's
-# `.host-sends` marker); and MIDI input or output beside a signal path. All in hvcc mode vs mainline hvcc's own C (the
+# -sends golden); and MIDI input or output beside a signal path. All in hvcc mode vs mainline hvcc's own C (the
 # hvcc goldens, golden/hvcc/; tests/README.md). Every row's trace is line-exact and its audio exact, and each also
 # runs on wasm32 and thumbv7em (the derived rows).
 #
@@ -842,764 +842,764 @@ hvfmidi-c87_r5402-hvcc: golden/hvcc/hvfmidi-c87_r5402.out
 	trace $@ $^
 
 # `noteout` sending to the host (batch 18's forms, f87_no*).
-hvfmidi-f87_no01-hvcc: golden/hvcc/hvfmidi-f87_no01.out
+hvfmidi-f87_no01-hvcc: golden/hvcc-sends/hvfmidi-f87_no01.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no02-hvcc: golden/hvcc/hvfmidi-f87_no02.out
+hvfmidi-f87_no02-hvcc: golden/hvcc-sends/hvfmidi-f87_no02.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no03-hvcc: golden/hvcc/hvfmidi-f87_no03.out
+hvfmidi-f87_no03-hvcc: golden/hvcc-sends/hvfmidi-f87_no03.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no04-hvcc: golden/hvcc/hvfmidi-f87_no04.out
+hvfmidi-f87_no04-hvcc: golden/hvcc-sends/hvfmidi-f87_no04.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no05-hvcc: golden/hvcc/hvfmidi-f87_no05.out
+hvfmidi-f87_no05-hvcc: golden/hvcc-sends/hvfmidi-f87_no05.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no06-hvcc: golden/hvcc/hvfmidi-f87_no06.out
+hvfmidi-f87_no06-hvcc: golden/hvcc-sends/hvfmidi-f87_no06.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no07-hvcc: golden/hvcc/hvfmidi-f87_no07.out
+hvfmidi-f87_no07-hvcc: golden/hvcc-sends/hvfmidi-f87_no07.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no08-hvcc: golden/hvcc/hvfmidi-f87_no08.out
+hvfmidi-f87_no08-hvcc: golden/hvcc-sends/hvfmidi-f87_no08.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no09-hvcc: golden/hvcc/hvfmidi-f87_no09.out
+hvfmidi-f87_no09-hvcc: golden/hvcc-sends/hvfmidi-f87_no09.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no12-hvcc: golden/hvcc/hvfmidi-f87_no12.out
+hvfmidi-f87_no12-hvcc: golden/hvcc-sends/hvfmidi-f87_no12.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no13-hvcc: golden/hvcc/hvfmidi-f87_no13.out
+hvfmidi-f87_no13-hvcc: golden/hvcc-sends/hvfmidi-f87_no13.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no14-hvcc: golden/hvcc/hvfmidi-f87_no14.out
+hvfmidi-f87_no14-hvcc: golden/hvcc-sends/hvfmidi-f87_no14.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no16-hvcc: golden/hvcc/hvfmidi-f87_no16.out
+hvfmidi-f87_no16-hvcc: golden/hvcc-sends/hvfmidi-f87_no16.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no17-hvcc: golden/hvcc/hvfmidi-f87_no17.out
+hvfmidi-f87_no17-hvcc: golden/hvcc-sends/hvfmidi-f87_no17.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no18-hvcc: golden/hvcc/hvfmidi-f87_no18.out
+hvfmidi-f87_no18-hvcc: golden/hvcc-sends/hvfmidi-f87_no18.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no19-hvcc: golden/hvcc/hvfmidi-f87_no19.out
+hvfmidi-f87_no19-hvcc: golden/hvcc-sends/hvfmidi-f87_no19.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no20-hvcc: golden/hvcc/hvfmidi-f87_no20.out
+hvfmidi-f87_no20-hvcc: golden/hvcc-sends/hvfmidi-f87_no20.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no21-hvcc: golden/hvcc/hvfmidi-f87_no21.out
+hvfmidi-f87_no21-hvcc: golden/hvcc-sends/hvfmidi-f87_no21.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no22-hvcc: golden/hvcc/hvfmidi-f87_no22.out
+hvfmidi-f87_no22-hvcc: golden/hvcc-sends/hvfmidi-f87_no22.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no26-hvcc: golden/hvcc/hvfmidi-f87_no26.out
+hvfmidi-f87_no26-hvcc: golden/hvcc-sends/hvfmidi-f87_no26.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no27-hvcc: golden/hvcc/hvfmidi-f87_no27.out
+hvfmidi-f87_no27-hvcc: golden/hvcc-sends/hvfmidi-f87_no27.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no28-hvcc: golden/hvcc/hvfmidi-f87_no28.out
+hvfmidi-f87_no28-hvcc: golden/hvcc-sends/hvfmidi-f87_no28.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no29-hvcc: golden/hvcc/hvfmidi-f87_no29.out
+hvfmidi-f87_no29-hvcc: golden/hvcc-sends/hvfmidi-f87_no29.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no30-hvcc: golden/hvcc/hvfmidi-f87_no30.out
+hvfmidi-f87_no30-hvcc: golden/hvcc-sends/hvfmidi-f87_no30.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no31-hvcc: golden/hvcc/hvfmidi-f87_no31.out
+hvfmidi-f87_no31-hvcc: golden/hvcc-sends/hvfmidi-f87_no31.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no33-hvcc: golden/hvcc/hvfmidi-f87_no33.out
+hvfmidi-f87_no33-hvcc: golden/hvcc-sends/hvfmidi-f87_no33.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_no34-hvcc: golden/hvcc/hvfmidi-f87_no34.out
+hvfmidi-f87_no34-hvcc: golden/hvcc-sends/hvfmidi-f87_no34.out
 	exact $@ $^
 	trace $@ $^
 
 # `ctlout` sending to the host (batch 18's forms, f87_ct*).
-hvfmidi-f87_ct01-hvcc: golden/hvcc/hvfmidi-f87_ct01.out
+hvfmidi-f87_ct01-hvcc: golden/hvcc-sends/hvfmidi-f87_ct01.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct02-hvcc: golden/hvcc/hvfmidi-f87_ct02.out
+hvfmidi-f87_ct02-hvcc: golden/hvcc-sends/hvfmidi-f87_ct02.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct03-hvcc: golden/hvcc/hvfmidi-f87_ct03.out
+hvfmidi-f87_ct03-hvcc: golden/hvcc-sends/hvfmidi-f87_ct03.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct04-hvcc: golden/hvcc/hvfmidi-f87_ct04.out
+hvfmidi-f87_ct04-hvcc: golden/hvcc-sends/hvfmidi-f87_ct04.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct05-hvcc: golden/hvcc/hvfmidi-f87_ct05.out
+hvfmidi-f87_ct05-hvcc: golden/hvcc-sends/hvfmidi-f87_ct05.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct06-hvcc: golden/hvcc/hvfmidi-f87_ct06.out
+hvfmidi-f87_ct06-hvcc: golden/hvcc-sends/hvfmidi-f87_ct06.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct07-hvcc: golden/hvcc/hvfmidi-f87_ct07.out
+hvfmidi-f87_ct07-hvcc: golden/hvcc-sends/hvfmidi-f87_ct07.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct08-hvcc: golden/hvcc/hvfmidi-f87_ct08.out
+hvfmidi-f87_ct08-hvcc: golden/hvcc-sends/hvfmidi-f87_ct08.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct09-hvcc: golden/hvcc/hvfmidi-f87_ct09.out
+hvfmidi-f87_ct09-hvcc: golden/hvcc-sends/hvfmidi-f87_ct09.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct13-hvcc: golden/hvcc/hvfmidi-f87_ct13.out
+hvfmidi-f87_ct13-hvcc: golden/hvcc-sends/hvfmidi-f87_ct13.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct14-hvcc: golden/hvcc/hvfmidi-f87_ct14.out
+hvfmidi-f87_ct14-hvcc: golden/hvcc-sends/hvfmidi-f87_ct14.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct15-hvcc: golden/hvcc/hvfmidi-f87_ct15.out
+hvfmidi-f87_ct15-hvcc: golden/hvcc-sends/hvfmidi-f87_ct15.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct17-hvcc: golden/hvcc/hvfmidi-f87_ct17.out
+hvfmidi-f87_ct17-hvcc: golden/hvcc-sends/hvfmidi-f87_ct17.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct18-hvcc: golden/hvcc/hvfmidi-f87_ct18.out
+hvfmidi-f87_ct18-hvcc: golden/hvcc-sends/hvfmidi-f87_ct18.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct19-hvcc: golden/hvcc/hvfmidi-f87_ct19.out
+hvfmidi-f87_ct19-hvcc: golden/hvcc-sends/hvfmidi-f87_ct19.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct20-hvcc: golden/hvcc/hvfmidi-f87_ct20.out
+hvfmidi-f87_ct20-hvcc: golden/hvcc-sends/hvfmidi-f87_ct20.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct21-hvcc: golden/hvcc/hvfmidi-f87_ct21.out
+hvfmidi-f87_ct21-hvcc: golden/hvcc-sends/hvfmidi-f87_ct21.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct22-hvcc: golden/hvcc/hvfmidi-f87_ct22.out
+hvfmidi-f87_ct22-hvcc: golden/hvcc-sends/hvfmidi-f87_ct22.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct23-hvcc: golden/hvcc/hvfmidi-f87_ct23.out
+hvfmidi-f87_ct23-hvcc: golden/hvcc-sends/hvfmidi-f87_ct23.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct27-hvcc: golden/hvcc/hvfmidi-f87_ct27.out
+hvfmidi-f87_ct27-hvcc: golden/hvcc-sends/hvfmidi-f87_ct27.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct28-hvcc: golden/hvcc/hvfmidi-f87_ct28.out
+hvfmidi-f87_ct28-hvcc: golden/hvcc-sends/hvfmidi-f87_ct28.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct29-hvcc: golden/hvcc/hvfmidi-f87_ct29.out
+hvfmidi-f87_ct29-hvcc: golden/hvcc-sends/hvfmidi-f87_ct29.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct30-hvcc: golden/hvcc/hvfmidi-f87_ct30.out
+hvfmidi-f87_ct30-hvcc: golden/hvcc-sends/hvfmidi-f87_ct30.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct31-hvcc: golden/hvcc/hvfmidi-f87_ct31.out
+hvfmidi-f87_ct31-hvcc: golden/hvcc-sends/hvfmidi-f87_ct31.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct32-hvcc: golden/hvcc/hvfmidi-f87_ct32.out
+hvfmidi-f87_ct32-hvcc: golden/hvcc-sends/hvfmidi-f87_ct32.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct34-hvcc: golden/hvcc/hvfmidi-f87_ct34.out
+hvfmidi-f87_ct34-hvcc: golden/hvcc-sends/hvfmidi-f87_ct34.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct35-hvcc: golden/hvcc/hvfmidi-f87_ct35.out
+hvfmidi-f87_ct35-hvcc: golden/hvcc-sends/hvfmidi-f87_ct35.out
 	exact $@ $^
 	trace $@ $^
 
 # `bendout` sending to the host (batch 18's forms, f87_bd*).
-hvfmidi-f87_bd01-hvcc: golden/hvcc/hvfmidi-f87_bd01.out
+hvfmidi-f87_bd01-hvcc: golden/hvcc-sends/hvfmidi-f87_bd01.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_bd02-hvcc: golden/hvcc/hvfmidi-f87_bd02.out
+hvfmidi-f87_bd02-hvcc: golden/hvcc-sends/hvfmidi-f87_bd02.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_bd03-hvcc: golden/hvcc/hvfmidi-f87_bd03.out
+hvfmidi-f87_bd03-hvcc: golden/hvcc-sends/hvfmidi-f87_bd03.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_bd04-hvcc: golden/hvcc/hvfmidi-f87_bd04.out
+hvfmidi-f87_bd04-hvcc: golden/hvcc-sends/hvfmidi-f87_bd04.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_bd05-hvcc: golden/hvcc/hvfmidi-f87_bd05.out
+hvfmidi-f87_bd05-hvcc: golden/hvcc-sends/hvfmidi-f87_bd05.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_bd06-hvcc: golden/hvcc/hvfmidi-f87_bd06.out
+hvfmidi-f87_bd06-hvcc: golden/hvcc-sends/hvfmidi-f87_bd06.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_bd07-hvcc: golden/hvcc/hvfmidi-f87_bd07.out
+hvfmidi-f87_bd07-hvcc: golden/hvcc-sends/hvfmidi-f87_bd07.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_bd08-hvcc: golden/hvcc/hvfmidi-f87_bd08.out
+hvfmidi-f87_bd08-hvcc: golden/hvcc-sends/hvfmidi-f87_bd08.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_bd09-hvcc: golden/hvcc/hvfmidi-f87_bd09.out
+hvfmidi-f87_bd09-hvcc: golden/hvcc-sends/hvfmidi-f87_bd09.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_bd13-hvcc: golden/hvcc/hvfmidi-f87_bd13.out
+hvfmidi-f87_bd13-hvcc: golden/hvcc-sends/hvfmidi-f87_bd13.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_bd14-hvcc: golden/hvcc/hvfmidi-f87_bd14.out
+hvfmidi-f87_bd14-hvcc: golden/hvcc-sends/hvfmidi-f87_bd14.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_bd16-hvcc: golden/hvcc/hvfmidi-f87_bd16.out
+hvfmidi-f87_bd16-hvcc: golden/hvcc-sends/hvfmidi-f87_bd16.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_bd18-hvcc: golden/hvcc/hvfmidi-f87_bd18.out
+hvfmidi-f87_bd18-hvcc: golden/hvcc-sends/hvfmidi-f87_bd18.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_bd20-hvcc: golden/hvcc/hvfmidi-f87_bd20.out
+hvfmidi-f87_bd20-hvcc: golden/hvcc-sends/hvfmidi-f87_bd20.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_bd21-hvcc: golden/hvcc/hvfmidi-f87_bd21.out
+hvfmidi-f87_bd21-hvcc: golden/hvcc-sends/hvfmidi-f87_bd21.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_bd26-hvcc: golden/hvcc/hvfmidi-f87_bd26.out
+hvfmidi-f87_bd26-hvcc: golden/hvcc-sends/hvfmidi-f87_bd26.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_bd27-hvcc: golden/hvcc/hvfmidi-f87_bd27.out
+hvfmidi-f87_bd27-hvcc: golden/hvcc-sends/hvfmidi-f87_bd27.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_bd28-hvcc: golden/hvcc/hvfmidi-f87_bd28.out
+hvfmidi-f87_bd28-hvcc: golden/hvcc-sends/hvfmidi-f87_bd28.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_bd29-hvcc: golden/hvcc/hvfmidi-f87_bd29.out
+hvfmidi-f87_bd29-hvcc: golden/hvcc-sends/hvfmidi-f87_bd29.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_bd30-hvcc: golden/hvcc/hvfmidi-f87_bd30.out
+hvfmidi-f87_bd30-hvcc: golden/hvcc-sends/hvfmidi-f87_bd30.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_bd31-hvcc: golden/hvcc/hvfmidi-f87_bd31.out
+hvfmidi-f87_bd31-hvcc: golden/hvcc-sends/hvfmidi-f87_bd31.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_bd33-hvcc: golden/hvcc/hvfmidi-f87_bd33.out
+hvfmidi-f87_bd33-hvcc: golden/hvcc-sends/hvfmidi-f87_bd33.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_bd34-hvcc: golden/hvcc/hvfmidi-f87_bd34.out
+hvfmidi-f87_bd34-hvcc: golden/hvcc-sends/hvfmidi-f87_bd34.out
 	exact $@ $^
 	trace $@ $^
 
 # `pgmout` sending to the host (batch 18's forms, f87_pg*).
-hvfmidi-f87_pg01-hvcc: golden/hvcc/hvfmidi-f87_pg01.out
+hvfmidi-f87_pg01-hvcc: golden/hvcc-sends/hvfmidi-f87_pg01.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pg02-hvcc: golden/hvcc/hvfmidi-f87_pg02.out
+hvfmidi-f87_pg02-hvcc: golden/hvcc-sends/hvfmidi-f87_pg02.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pg03-hvcc: golden/hvcc/hvfmidi-f87_pg03.out
+hvfmidi-f87_pg03-hvcc: golden/hvcc-sends/hvfmidi-f87_pg03.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pg04-hvcc: golden/hvcc/hvfmidi-f87_pg04.out
+hvfmidi-f87_pg04-hvcc: golden/hvcc-sends/hvfmidi-f87_pg04.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pg05-hvcc: golden/hvcc/hvfmidi-f87_pg05.out
+hvfmidi-f87_pg05-hvcc: golden/hvcc-sends/hvfmidi-f87_pg05.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pg06-hvcc: golden/hvcc/hvfmidi-f87_pg06.out
+hvfmidi-f87_pg06-hvcc: golden/hvcc-sends/hvfmidi-f87_pg06.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pg07-hvcc: golden/hvcc/hvfmidi-f87_pg07.out
+hvfmidi-f87_pg07-hvcc: golden/hvcc-sends/hvfmidi-f87_pg07.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pg08-hvcc: golden/hvcc/hvfmidi-f87_pg08.out
+hvfmidi-f87_pg08-hvcc: golden/hvcc-sends/hvfmidi-f87_pg08.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pg09-hvcc: golden/hvcc/hvfmidi-f87_pg09.out
+hvfmidi-f87_pg09-hvcc: golden/hvcc-sends/hvfmidi-f87_pg09.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pg13-hvcc: golden/hvcc/hvfmidi-f87_pg13.out
+hvfmidi-f87_pg13-hvcc: golden/hvcc-sends/hvfmidi-f87_pg13.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pg14-hvcc: golden/hvcc/hvfmidi-f87_pg14.out
+hvfmidi-f87_pg14-hvcc: golden/hvcc-sends/hvfmidi-f87_pg14.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pg16-hvcc: golden/hvcc/hvfmidi-f87_pg16.out
+hvfmidi-f87_pg16-hvcc: golden/hvcc-sends/hvfmidi-f87_pg16.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pg18-hvcc: golden/hvcc/hvfmidi-f87_pg18.out
+hvfmidi-f87_pg18-hvcc: golden/hvcc-sends/hvfmidi-f87_pg18.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pg20-hvcc: golden/hvcc/hvfmidi-f87_pg20.out
+hvfmidi-f87_pg20-hvcc: golden/hvcc-sends/hvfmidi-f87_pg20.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pg21-hvcc: golden/hvcc/hvfmidi-f87_pg21.out
+hvfmidi-f87_pg21-hvcc: golden/hvcc-sends/hvfmidi-f87_pg21.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pg26-hvcc: golden/hvcc/hvfmidi-f87_pg26.out
+hvfmidi-f87_pg26-hvcc: golden/hvcc-sends/hvfmidi-f87_pg26.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pg27-hvcc: golden/hvcc/hvfmidi-f87_pg27.out
+hvfmidi-f87_pg27-hvcc: golden/hvcc-sends/hvfmidi-f87_pg27.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pg28-hvcc: golden/hvcc/hvfmidi-f87_pg28.out
+hvfmidi-f87_pg28-hvcc: golden/hvcc-sends/hvfmidi-f87_pg28.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pg29-hvcc: golden/hvcc/hvfmidi-f87_pg29.out
+hvfmidi-f87_pg29-hvcc: golden/hvcc-sends/hvfmidi-f87_pg29.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pg30-hvcc: golden/hvcc/hvfmidi-f87_pg30.out
+hvfmidi-f87_pg30-hvcc: golden/hvcc-sends/hvfmidi-f87_pg30.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pg31-hvcc: golden/hvcc/hvfmidi-f87_pg31.out
+hvfmidi-f87_pg31-hvcc: golden/hvcc-sends/hvfmidi-f87_pg31.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pg33-hvcc: golden/hvcc/hvfmidi-f87_pg33.out
+hvfmidi-f87_pg33-hvcc: golden/hvcc-sends/hvfmidi-f87_pg33.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pg34-hvcc: golden/hvcc/hvfmidi-f87_pg34.out
+hvfmidi-f87_pg34-hvcc: golden/hvcc-sends/hvfmidi-f87_pg34.out
 	exact $@ $^
 	trace $@ $^
 
 # `touchout` sending to the host (batch 18's forms, f87_tc*).
-hvfmidi-f87_tc01-hvcc: golden/hvcc/hvfmidi-f87_tc01.out
+hvfmidi-f87_tc01-hvcc: golden/hvcc-sends/hvfmidi-f87_tc01.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_tc02-hvcc: golden/hvcc/hvfmidi-f87_tc02.out
+hvfmidi-f87_tc02-hvcc: golden/hvcc-sends/hvfmidi-f87_tc02.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_tc03-hvcc: golden/hvcc/hvfmidi-f87_tc03.out
+hvfmidi-f87_tc03-hvcc: golden/hvcc-sends/hvfmidi-f87_tc03.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_tc04-hvcc: golden/hvcc/hvfmidi-f87_tc04.out
+hvfmidi-f87_tc04-hvcc: golden/hvcc-sends/hvfmidi-f87_tc04.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_tc05-hvcc: golden/hvcc/hvfmidi-f87_tc05.out
+hvfmidi-f87_tc05-hvcc: golden/hvcc-sends/hvfmidi-f87_tc05.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_tc06-hvcc: golden/hvcc/hvfmidi-f87_tc06.out
+hvfmidi-f87_tc06-hvcc: golden/hvcc-sends/hvfmidi-f87_tc06.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_tc07-hvcc: golden/hvcc/hvfmidi-f87_tc07.out
+hvfmidi-f87_tc07-hvcc: golden/hvcc-sends/hvfmidi-f87_tc07.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_tc08-hvcc: golden/hvcc/hvfmidi-f87_tc08.out
+hvfmidi-f87_tc08-hvcc: golden/hvcc-sends/hvfmidi-f87_tc08.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_tc09-hvcc: golden/hvcc/hvfmidi-f87_tc09.out
+hvfmidi-f87_tc09-hvcc: golden/hvcc-sends/hvfmidi-f87_tc09.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_tc13-hvcc: golden/hvcc/hvfmidi-f87_tc13.out
+hvfmidi-f87_tc13-hvcc: golden/hvcc-sends/hvfmidi-f87_tc13.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_tc14-hvcc: golden/hvcc/hvfmidi-f87_tc14.out
+hvfmidi-f87_tc14-hvcc: golden/hvcc-sends/hvfmidi-f87_tc14.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_tc16-hvcc: golden/hvcc/hvfmidi-f87_tc16.out
+hvfmidi-f87_tc16-hvcc: golden/hvcc-sends/hvfmidi-f87_tc16.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_tc17-hvcc: golden/hvcc/hvfmidi-f87_tc17.out
+hvfmidi-f87_tc17-hvcc: golden/hvcc-sends/hvfmidi-f87_tc17.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_tc18-hvcc: golden/hvcc/hvfmidi-f87_tc18.out
+hvfmidi-f87_tc18-hvcc: golden/hvcc-sends/hvfmidi-f87_tc18.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_tc20-hvcc: golden/hvcc/hvfmidi-f87_tc20.out
+hvfmidi-f87_tc20-hvcc: golden/hvcc-sends/hvfmidi-f87_tc20.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_tc21-hvcc: golden/hvcc/hvfmidi-f87_tc21.out
+hvfmidi-f87_tc21-hvcc: golden/hvcc-sends/hvfmidi-f87_tc21.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_tc26-hvcc: golden/hvcc/hvfmidi-f87_tc26.out
+hvfmidi-f87_tc26-hvcc: golden/hvcc-sends/hvfmidi-f87_tc26.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_tc27-hvcc: golden/hvcc/hvfmidi-f87_tc27.out
+hvfmidi-f87_tc27-hvcc: golden/hvcc-sends/hvfmidi-f87_tc27.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_tc28-hvcc: golden/hvcc/hvfmidi-f87_tc28.out
+hvfmidi-f87_tc28-hvcc: golden/hvcc-sends/hvfmidi-f87_tc28.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_tc29-hvcc: golden/hvcc/hvfmidi-f87_tc29.out
+hvfmidi-f87_tc29-hvcc: golden/hvcc-sends/hvfmidi-f87_tc29.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_tc30-hvcc: golden/hvcc/hvfmidi-f87_tc30.out
+hvfmidi-f87_tc30-hvcc: golden/hvcc-sends/hvfmidi-f87_tc30.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_tc31-hvcc: golden/hvcc/hvfmidi-f87_tc31.out
+hvfmidi-f87_tc31-hvcc: golden/hvcc-sends/hvfmidi-f87_tc31.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_tc33-hvcc: golden/hvcc/hvfmidi-f87_tc33.out
+hvfmidi-f87_tc33-hvcc: golden/hvcc-sends/hvfmidi-f87_tc33.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_tc34-hvcc: golden/hvcc/hvfmidi-f87_tc34.out
+hvfmidi-f87_tc34-hvcc: golden/hvcc-sends/hvfmidi-f87_tc34.out
 	exact $@ $^
 	trace $@ $^
 
 # `polytouchout` sending to the host (batch 18's forms, f87_pt*).
-hvfmidi-f87_pt01-hvcc: golden/hvcc/hvfmidi-f87_pt01.out
+hvfmidi-f87_pt01-hvcc: golden/hvcc-sends/hvfmidi-f87_pt01.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt02-hvcc: golden/hvcc/hvfmidi-f87_pt02.out
+hvfmidi-f87_pt02-hvcc: golden/hvcc-sends/hvfmidi-f87_pt02.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt03-hvcc: golden/hvcc/hvfmidi-f87_pt03.out
+hvfmidi-f87_pt03-hvcc: golden/hvcc-sends/hvfmidi-f87_pt03.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt04-hvcc: golden/hvcc/hvfmidi-f87_pt04.out
+hvfmidi-f87_pt04-hvcc: golden/hvcc-sends/hvfmidi-f87_pt04.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt05-hvcc: golden/hvcc/hvfmidi-f87_pt05.out
+hvfmidi-f87_pt05-hvcc: golden/hvcc-sends/hvfmidi-f87_pt05.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt06-hvcc: golden/hvcc/hvfmidi-f87_pt06.out
+hvfmidi-f87_pt06-hvcc: golden/hvcc-sends/hvfmidi-f87_pt06.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt07-hvcc: golden/hvcc/hvfmidi-f87_pt07.out
+hvfmidi-f87_pt07-hvcc: golden/hvcc-sends/hvfmidi-f87_pt07.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt08-hvcc: golden/hvcc/hvfmidi-f87_pt08.out
+hvfmidi-f87_pt08-hvcc: golden/hvcc-sends/hvfmidi-f87_pt08.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt09-hvcc: golden/hvcc/hvfmidi-f87_pt09.out
+hvfmidi-f87_pt09-hvcc: golden/hvcc-sends/hvfmidi-f87_pt09.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt12-hvcc: golden/hvcc/hvfmidi-f87_pt12.out
+hvfmidi-f87_pt12-hvcc: golden/hvcc-sends/hvfmidi-f87_pt12.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt13-hvcc: golden/hvcc/hvfmidi-f87_pt13.out
+hvfmidi-f87_pt13-hvcc: golden/hvcc-sends/hvfmidi-f87_pt13.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt14-hvcc: golden/hvcc/hvfmidi-f87_pt14.out
+hvfmidi-f87_pt14-hvcc: golden/hvcc-sends/hvfmidi-f87_pt14.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt16-hvcc: golden/hvcc/hvfmidi-f87_pt16.out
+hvfmidi-f87_pt16-hvcc: golden/hvcc-sends/hvfmidi-f87_pt16.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt17-hvcc: golden/hvcc/hvfmidi-f87_pt17.out
+hvfmidi-f87_pt17-hvcc: golden/hvcc-sends/hvfmidi-f87_pt17.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt18-hvcc: golden/hvcc/hvfmidi-f87_pt18.out
+hvfmidi-f87_pt18-hvcc: golden/hvcc-sends/hvfmidi-f87_pt18.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt19-hvcc: golden/hvcc/hvfmidi-f87_pt19.out
+hvfmidi-f87_pt19-hvcc: golden/hvcc-sends/hvfmidi-f87_pt19.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt20-hvcc: golden/hvcc/hvfmidi-f87_pt20.out
+hvfmidi-f87_pt20-hvcc: golden/hvcc-sends/hvfmidi-f87_pt20.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt21-hvcc: golden/hvcc/hvfmidi-f87_pt21.out
+hvfmidi-f87_pt21-hvcc: golden/hvcc-sends/hvfmidi-f87_pt21.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt22-hvcc: golden/hvcc/hvfmidi-f87_pt22.out
+hvfmidi-f87_pt22-hvcc: golden/hvcc-sends/hvfmidi-f87_pt22.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt26-hvcc: golden/hvcc/hvfmidi-f87_pt26.out
+hvfmidi-f87_pt26-hvcc: golden/hvcc-sends/hvfmidi-f87_pt26.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt27-hvcc: golden/hvcc/hvfmidi-f87_pt27.out
+hvfmidi-f87_pt27-hvcc: golden/hvcc-sends/hvfmidi-f87_pt27.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt28-hvcc: golden/hvcc/hvfmidi-f87_pt28.out
+hvfmidi-f87_pt28-hvcc: golden/hvcc-sends/hvfmidi-f87_pt28.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt29-hvcc: golden/hvcc/hvfmidi-f87_pt29.out
+hvfmidi-f87_pt29-hvcc: golden/hvcc-sends/hvfmidi-f87_pt29.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt30-hvcc: golden/hvcc/hvfmidi-f87_pt30.out
+hvfmidi-f87_pt30-hvcc: golden/hvcc-sends/hvfmidi-f87_pt30.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt31-hvcc: golden/hvcc/hvfmidi-f87_pt31.out
+hvfmidi-f87_pt31-hvcc: golden/hvcc-sends/hvfmidi-f87_pt31.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt33-hvcc: golden/hvcc/hvfmidi-f87_pt33.out
+hvfmidi-f87_pt33-hvcc: golden/hvcc-sends/hvfmidi-f87_pt33.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt34-hvcc: golden/hvcc/hvfmidi-f87_pt34.out
+hvfmidi-f87_pt34-hvcc: golden/hvcc-sends/hvfmidi-f87_pt34.out
 	exact $@ $^
 	trace $@ $^
 
 # A user `[s __hv_midiout]` beside `[r __hv_midiout]`, and a user `[s __hv_midiout @hv_param]` (batch 18's forms,
 # f87_mo21 / mo22).
-hvfmidi-f87_mo21-hvcc: golden/hvcc/hvfmidi-f87_mo21.out
+hvfmidi-f87_mo21-hvcc: golden/hvcc-sends/hvfmidi-f87_mo21.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_mo22-hvcc: golden/hvcc/hvfmidi-f87_mo22.out
+hvfmidi-f87_mo22-hvcc: golden/hvcc-sends/hvfmidi-f87_mo22.out
 	exact $@ $^
 	trace $@ $^
 
 # `midiout` sending to the host (batch 18's forms, f87_mo*; not here: f87_mo06, a symbol into the data inlet, where
 # hvcc's own native and emcc builds disagree, and f87_mo11 / mo16, refused with true texts).
-hvfmidi-f87_mo01-hvcc: golden/hvcc/hvfmidi-f87_mo01.out
+hvfmidi-f87_mo01-hvcc: golden/hvcc-sends/hvfmidi-f87_mo01.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_mo02-hvcc: golden/hvcc/hvfmidi-f87_mo02.out
+hvfmidi-f87_mo02-hvcc: golden/hvcc-sends/hvfmidi-f87_mo02.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_mo03-hvcc: golden/hvcc/hvfmidi-f87_mo03.out
+hvfmidi-f87_mo03-hvcc: golden/hvcc-sends/hvfmidi-f87_mo03.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_mo04-hvcc: golden/hvcc/hvfmidi-f87_mo04.out
+hvfmidi-f87_mo04-hvcc: golden/hvcc-sends/hvfmidi-f87_mo04.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_mo05-hvcc: golden/hvcc/hvfmidi-f87_mo05.out
+hvfmidi-f87_mo05-hvcc: golden/hvcc-sends/hvfmidi-f87_mo05.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_mo07-hvcc: golden/hvcc/hvfmidi-f87_mo07.out
+hvfmidi-f87_mo07-hvcc: golden/hvcc-sends/hvfmidi-f87_mo07.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_mo08-hvcc: golden/hvcc/hvfmidi-f87_mo08.out
+hvfmidi-f87_mo08-hvcc: golden/hvcc-sends/hvfmidi-f87_mo08.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_mo09-hvcc: golden/hvcc/hvfmidi-f87_mo09.out
+hvfmidi-f87_mo09-hvcc: golden/hvcc-sends/hvfmidi-f87_mo09.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_mo10-hvcc: golden/hvcc/hvfmidi-f87_mo10.out
+hvfmidi-f87_mo10-hvcc: golden/hvcc-sends/hvfmidi-f87_mo10.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_mo12-hvcc: golden/hvcc/hvfmidi-f87_mo12.out
+hvfmidi-f87_mo12-hvcc: golden/hvcc-sends/hvfmidi-f87_mo12.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_mo13-hvcc: golden/hvcc/hvfmidi-f87_mo13.out
+hvfmidi-f87_mo13-hvcc: golden/hvcc-sends/hvfmidi-f87_mo13.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_mo14-hvcc: golden/hvcc/hvfmidi-f87_mo14.out
+hvfmidi-f87_mo14-hvcc: golden/hvcc-sends/hvfmidi-f87_mo14.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_mo15-hvcc: golden/hvcc/hvfmidi-f87_mo15.out
+hvfmidi-f87_mo15-hvcc: golden/hvcc-sends/hvfmidi-f87_mo15.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_mo17-hvcc: golden/hvcc/hvfmidi-f87_mo17.out
+hvfmidi-f87_mo17-hvcc: golden/hvcc-sends/hvfmidi-f87_mo17.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_mo18-hvcc: golden/hvcc/hvfmidi-f87_mo18.out
+hvfmidi-f87_mo18-hvcc: golden/hvcc-sends/hvfmidi-f87_mo18.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_mo19-hvcc: golden/hvcc/hvfmidi-f87_mo19.out
+hvfmidi-f87_mo19-hvcc: golden/hvcc-sends/hvfmidi-f87_mo19.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_mo20-hvcc: golden/hvcc/hvfmidi-f87_mo20.out
+hvfmidi-f87_mo20-hvcc: golden/hvcc-sends/hvfmidi-f87_mo20.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_mo23-hvcc: golden/hvcc/hvfmidi-f87_mo23.out
+hvfmidi-f87_mo23-hvcc: golden/hvcc-sends/hvfmidi-f87_mo23.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_mo24-hvcc: golden/hvcc/hvfmidi-f87_mo24.out
+hvfmidi-f87_mo24-hvcc: golden/hvcc-sends/hvfmidi-f87_mo24.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_mo25-hvcc: golden/hvcc/hvfmidi-f87_mo25.out
+hvfmidi-f87_mo25-hvcc: golden/hvcc-sends/hvfmidi-f87_mo25.out
 	exact $@ $^
 	trace $@ $^
 
 # A user `[s __hv_<x>out @hv_param]` of a list, sent to the host as the object's own send is (f87_*32 / ct33).
-hvfmidi-f87_no32-hvcc: golden/hvcc/hvfmidi-f87_no32.out
+hvfmidi-f87_no32-hvcc: golden/hvcc-sends/hvfmidi-f87_no32.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pt32-hvcc: golden/hvcc/hvfmidi-f87_pt32.out
+hvfmidi-f87_pt32-hvcc: golden/hvcc-sends/hvfmidi-f87_pt32.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_tc32-hvcc: golden/hvcc/hvfmidi-f87_tc32.out
+hvfmidi-f87_tc32-hvcc: golden/hvcc-sends/hvfmidi-f87_tc32.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_bd32-hvcc: golden/hvcc/hvfmidi-f87_bd32.out
+hvfmidi-f87_bd32-hvcc: golden/hvcc-sends/hvfmidi-f87_bd32.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_pg32-hvcc: golden/hvcc/hvfmidi-f87_pg32.out
+hvfmidi-f87_pg32-hvcc: golden/hvcc-sends/hvfmidi-f87_pg32.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-f87_ct33-hvcc: golden/hvcc/hvfmidi-f87_ct33.out
+hvfmidi-f87_ct33-hvcc: golden/hvcc-sends/hvfmidi-f87_ct33.out
 	exact $@ $^
 	trace $@ $^
 
 # Two midiouts in one block, a port change between two bytes, a list of three bytes and a longer user list, and the
 # order of two loadbangs, midiout's own port init and the user's (m89_*).
-hvfmidi-m89_two_outs-hvcc: golden/hvcc/hvfmidi-m89_two_outs.out
+hvfmidi-m89_two_outs-hvcc: golden/hvcc-sends/hvfmidi-m89_two_outs.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-m89_port_between-hvcc: golden/hvcc/hvfmidi-m89_port_between.out
+hvfmidi-m89_port_between-hvcc: golden/hvcc-sends/hvfmidi-m89_port_between.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-m89_list3-hvcc: golden/hvcc/hvfmidi-m89_list3.out
+hvfmidi-m89_list3-hvcc: golden/hvcc-sends/hvfmidi-m89_list3.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-m89_init_order-hvcc: golden/hvcc/hvfmidi-m89_init_order.out
+hvfmidi-m89_init_order-hvcc: golden/hvcc-sends/hvfmidi-m89_init_order.out
 	exact $@ $^
 	trace $@ $^
 
 # MIDI output beside a signal path, on the trace and the audio (m89_out_*).
-hvfmidi-m89_out_dac-hvcc: golden/hvcc/hvfmidi-m89_out_dac.out
+hvfmidi-m89_out_dac-hvcc: golden/hvcc-sends/hvfmidi-m89_out_dac.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-m89_out_thru_dac-hvcc: golden/hvcc/hvfmidi-m89_out_thru_dac.out
+hvfmidi-m89_out_thru_dac-hvcc: golden/hvcc-sends/hvfmidi-m89_out_thru_dac.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-m89_out_freq-hvcc: golden/hvcc/hvfmidi-m89_out_freq.out
+hvfmidi-m89_out_freq-hvcc: golden/hvcc-sends/hvfmidi-m89_out_freq.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-m89_out_usersend-hvcc: golden/hvcc/hvfmidi-m89_out_usersend.out
+hvfmidi-m89_out_usersend-hvcc: golden/hvcc-sends/hvfmidi-m89_out_usersend.out
 	exact $@ $^
 	trace $@ $^
 
@@ -1642,7 +1642,7 @@ hvfmidi-m88_rtin_sig-hvcc: golden/hvcc/hvfmidi-m88_rtin_sig.out
 
 # Timing: two notes in one block, a note at a block's last sample, a MIDI message before, after and with a host
 # parameter's (m88_*). The two with a host parameter (`r Freq @hv_param`, `r Gain @hv_param`) also check its
-# descriptor (`param-info`, their .param-info markers). No row with MIDI output checks its descriptor.
+# descriptor (`param-info`, their -info goldens). No row with MIDI output checks its descriptor.
 hvfmidi-m88_two_notes-hvcc: golden/hvcc/hvfmidi-m88_two_notes.out
 	exact $@ $^
 	trace $@ $^
@@ -1651,21 +1651,21 @@ hvfmidi-m88_last_sample-hvcc: golden/hvcc/hvfmidi-m88_last_sample.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-m88_midi_param_order-hvcc: golden/hvcc/hvfmidi-m88_midi_param_order.out
+hvfmidi-m88_midi_param_order-hvcc: golden/hvcc-info/hvfmidi-m88_midi_param_order.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvfmidi-m88_midi_and_param-hvcc: golden/hvcc/hvfmidi-m88_midi_and_param.out
+hvfmidi-m88_midi_and_param-hvcc: golden/hvcc-info/hvfmidi-m88_midi_and_param.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
 # MIDI output (a thru) beside a signal path, on the trace and the audio (m88_out_*).
-hvfmidi-m88_out_r5502-hvcc: golden/hvcc/hvfmidi-m88_out_r5502.out
+hvfmidi-m88_out_r5502-hvcc: golden/hvcc-sends/hvfmidi-m88_out_r5502.out
 	exact $@ $^
 	trace $@ $^
 
-hvfmidi-m88_out_thru-hvcc: golden/hvcc/hvfmidi-m88_out_thru.out
+hvfmidi-m88_out_thru-hvcc: golden/hvcc-sends/hvfmidi-m88_out_thru.out
 	exact $@ $^
 	trace $@ $^
