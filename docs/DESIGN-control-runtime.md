@@ -5067,4 +5067,37 @@ mode); `control/listq_tests.rs` and `control/listprep_cl0_tests.rs` keep the ref
 compliance suite's `tests/cases/listright.mk` (`plr_*`, 6 patches, metro-driven, audible): `exact` + `trace` vs libpd in
 both pd modes, 24 of 24 (each refused on the base).
 
+## 97. A bang into a class with no bang method, libpd / pdlang mode (G6)
+
+A Pd class with neither a bang, a list nor an anything method answers a bang with `pd_defaultanything`'s post
+(src/m_class.c at f009fd8d), `<class>: no method for 'bang'`, and sends nothing; the libpd trace holds the post as an
+`error:` line (AGENTS.md section 6). The pd modes model it where the patch builds:
+
+- **The static loadbang schedule and the timed path** (`control/sim.rs`). `sel` / `select` are answered at their
+  `__switchcase`, `moses` at its `t a a` (`symvals::pd_no_bang_entry`); every other class is one table,
+  `PD_NO_BANG_CLASSES`: `mtof` `ftom` `powtodb` `rmstodb` `dbtopow` `dbtorms` (x_acoustics.c), `sin` `cos` `tan` `atan`
+  `sqrt` `exp` `abs` `wrap` (x_arithmetic.c), `stripnote` `makenote` (x_midi.c), `sig~` `line~` (d_ctl.c). Keyed on the
+  user's box (`syn_origin`, or the node itself for a class that is one node) and the node of its expansion the left
+  inlet feeds, the check is made in `Sim::emit` on each connection that enters the box from outside it: a bang there is
+  the post, once per box however many of its nodes the connection feeds (`makenote`'s `unpack f f f` is three
+  `__slice` nodes), and the connection is not followed. On the timed path (a patch with `pipe`, `makenote`'s own) the
+  post is an event at the current time, as a `print`'s; on the static schedule a post at a scheduled `del` dispatch is
+  refused (`a bang into `<class>` from a scheduled del bang ...`) where the schedule does not print at a dispatch's
+  time, so such a patch takes the timed path (`sel` / `select`'s too, `selbang_tests.rs`).
+- **The run-time queue** (`control/qsim.rs`) does not post for these classes yet. A census (the branch build, one probe
+  per class, `loadbang -> metro 300 -> [CLASS]`, four bangs in the render; the loop's evidence
+  `cycle351-worker3-w9gqcq5a/qcensus_*`): every class builds (`dev queue-diag`: `queue: OK`) and its audio is exact vs
+  libpd; the trace lacks Pd's four posts for every class, and `makenote` sends a note per bang (`o1: 100`, `o0: bang`,
+  then `o1: 0`, `o0: bang` at 50 ms; hvcc's makenote.pd). A loadbang into `line`, `tabread`, `tabread4`, `tabwrite` or
+  `delread~` builds on the queue too (`ControlPlan::build`'s routes), so those five have no static-schedule post either.
+  `vline~` posts there already (`vline~: no method for '<sel>'`).
+- `poly`, `text get` and `list fromsymbol` stay refused at compile (Pd only posts: candidates for a tolerant accept).
+  A bang into a right (float) inlet is Pd's other post, `inlet: expected 'float' but got 'bang'`, not modelled here.
+
+hvcc mode is unchanged (hvcc's `makenote.pd` sends the bang on as a note; no class posts). **Tests.** `control/nomethod_tests.rs` (a control and a signal class, a float then a bang through one box,
+a `del` dispatch on the timed path and its static refusal, `makenote` on the timed path, hvcc mode);
+`control/selbang_tests.rs` (`sel` at a `del` dispatch, now on the timed path). The compliance suite's
+`tests/cases/nomethod.mk` (`pnm_*`, 21 patches: the 18 classes, a `del` dispatch, a sub-patch, one trigger into
+`wrap`, `makenote` and a note): `exact` + `trace` vs libpd in both pd modes, 84 of 84 (each row fails on the base).
+
 
