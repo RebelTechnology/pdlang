@@ -160,7 +160,9 @@ In order, each leg failing the tier:
   (`pdlang_host_send` vs hvcc's send hook), those of `tests/cases/hvmidi.mk`; the form inventory's MIDI probes
   (each MIDI input and output object with and without arguments, `[r __hv_<x>in]` alone, a user
   `[s __hv_<x>out @hv_param]` list, in sub-patches and abstractions, and MIDI beside a signal path) are the `-hvcc`
-  rows of `tests/cases/hvfmidi.mk`. `expr~` and control
+  rows of `tests/cases/hvfmidi.mk`, and its print probes of batches 1 to 5 (`delay`, `metro`, `pipe`, `timer`,
+  control `line`, `pack` / `unpack`, `route` / `select`, `trigger`, `spigot`, `random`, `send` / `receive`, `print`,
+  the control binops `+ - * / div mod % pow`, ...) the `-hvcc` rows of `tests/cases/hvfctl.mk`. `expr~` and control
   `expr` vs libpd in libpd and pdlang mode are rows of `tests` (`tests/cases/sigexpr.mk`, `expr~`;
   `tests/cases/ctlexpr.mk`, control `expr`). hvcc's `test_control_expr.py` and `test_signal_expr.py` vectors and the
   hvcc-mode `expr` / `expr~` probes are rows of `tests` too: the `-hvcc` rows of `tests/cases/ctlexpr.mk` and
@@ -188,8 +190,9 @@ In order, each leg failing the tier:
 - **plib-gate**: every patch of `harness/plib/gate-patches.txt` keeps its `MATCH` / `MATCH-SILENT`
   verdict; a newly matching patch is reported (`--gate-all`), never a failure.
 - **forms-gate**: `harness/forms/gate.py` runs every passing row of the per-object form inventory, in two
-  legs: `sig` (`harness/sweep.py`) and `ctl` (`harness/control_vectors.py`). Its host-parameter rows are
-  `tests/cases/hvfpar.mk`'s and its MIDI rows `tests/cases/hvfmidi.mk`'s (above).
+  legs: `sig` (`harness/sweep.py`) and `ctl` (`harness/control_vectors.py`, the ctl rows of batches 6 to 19 and
+  the later lists). Its host-parameter rows are `tests/cases/hvfpar.mk`'s, its MIDI rows
+  `tests/cases/hvfmidi.mk`'s and batches 1 to 5's ctl rows `tests/cases/hvfctl.mk`'s (above).
 
 ### Legs vs libpd (both pd modes)
 
