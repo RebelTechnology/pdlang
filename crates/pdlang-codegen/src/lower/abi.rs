@@ -3515,6 +3515,9 @@ pub(super) fn emit_ctx_process<'ctx>(
             host_input: q.host_input,
             push: q.push,
             send_index: q.send_index.clone(),
+            send_pd: q.send_pd,
+            send_sel: q.send_sel.clone(),
+            send_syms: q.send_syms.clone(),
             params: q.params.clone(),
             lay: q.lay.clone(),
             sig_words: q.sig_words.clone(),
@@ -3921,6 +3924,9 @@ fn emit_send_by_index<'ctx>(
             "floats",
         )
         .unwrap();
+    let hdrp = q
+        .send_pd
+        .then(|| builder.build_alloca(i32t, "hdr").unwrap());
     let idx = p(1).into_int_value();
     let n = p(4).into_int_value();
     let nent = q.send_index.len() as u64;
@@ -3959,6 +3965,20 @@ fn emit_send_by_index<'ctx>(
         .unwrap();
     builder.build_conditional_branch(isin, bcnt, bno).unwrap();
     builder.position_at_end(bcnt);
+    if q.send_pd {
+        emit_send_pd_atoms(
+            ctx,
+            module,
+            builder,
+            st,
+            cl,
+            f,
+            [buf, hdrp.expect("pd")],
+            e,
+            bno,
+        );
+        return;
+    }
     let t = builder
         .build_and(e, i32t.const_int(0xffff, false), "tgt")
         .unwrap();
@@ -4029,6 +4049,267 @@ fn emit_send_by_index<'ctx>(
                 p(2).into(),
                 buf.into(),
                 n.into(),
+            ],
+            "r",
+        )
+        .unwrap()
+        .try_as_basic_value()
+        .basic()
+        .unwrap();
+    builder.build_return(Some(&r)).unwrap();
+}
+
+/// The pd modes' half of `pdlang_send` after the entry `e` is found (docs/DESIGN-host-abi.md sections 3 and 5),
+/// emitted at the builder's block of `f`: `n` at most HOST_MAX_FLOATS; each atom a float (its value) or, in a plan
+/// with a symbol or selector arm, a symbol the plan's table holds (`pdlang_q_symid`; its id as the word's f32 value),
+/// any other answered 0 at `bno` (a bang atom is a bang only as `n == 0`, an unknown symbol is refused until the
+/// run-time pool, DESIGN-symbols.md S6); the header is built from the atoms' kinds and a symbol atom 0's id
+/// (`QTarget::host_sym_header`). A message of floats (or the bang) is taken iff its count's bit is set in the entry's
+/// kind mask (`queue_init.rs` `host_index_table`), one whose atom 0 is a symbol iff (target, header) is a pair of
+/// `pdlang_send.sel` (`host_sel_table`); a taken message is queued by `pdlang_q_push` with the header.
+#[allow(clippy::too_many_arguments)]
+fn emit_send_pd_atoms<'ctx>(
+    ctx: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    st: &StateAlloc<'ctx>,
+    cl: &CtlRt<'ctx>,
+    f: FunctionValue<'ctx>,
+    bufs: [PointerValue<'ctx>; 2],
+    e: IntValue<'ctx>,
+    bno: inkwell::basic_block::BasicBlock<'ctx>,
+) {
+    use pdlang_control::control::HOST_MAX_FLOATS;
+    let q = cl.queue.as_ref().expect("a queue");
+    let push = q.push.expect("pdlang_q_push");
+    let [buf, hdrp] = bufs;
+    let i32t = ctx.i32_type();
+    let f32t = ctx.f32_type();
+    let ptrt = ctx.ptr_type(AddressSpace::default());
+    let p = |i: u32| f.get_nth_param(i).unwrap();
+    let n = p(4).into_int_value();
+    let t = builder
+        .build_and(e, i32t.const_int(0xffff, false), "tgt")
+        .unwrap();
+    let mut next = ctx.append_basic_block(f, "atom");
+    let nok = builder
+        .build_int_compare(
+            IntPredicate::ULE,
+            n,
+            i32t.const_int(HOST_MAX_FLOATS as u64, false),
+            "nok",
+        )
+        .unwrap();
+    builder.build_conditional_branch(nok, next, bno).unwrap();
+    builder.position_at_end(next);
+    builder.build_store(hdrp, n).unwrap();
+    // A symbol atom is looked up only in a plan with an arm that takes one: elsewhere it is refused at once.
+    let symid = (!q.send_sel.is_empty())
+        .then(|| super::queue_gen::build_qsym_lookup(module, builder, &q.send_syms));
+    builder.position_at_end(next);
+    let atom_ty = ctx.struct_type(&[i32t.into(), f32t.into(), ptrt.into()], false);
+    let atoms = p(3).into_pointer_value();
+    let or_hdr = |bits: IntValue<'ctx>| {
+        let h = builder
+            .build_load(i32t, hdrp, "h")
+            .unwrap()
+            .into_int_value();
+        let h = builder.build_or(h, bits, "h1").unwrap();
+        builder.build_store(hdrp, h).unwrap();
+    };
+    for j in 0..HOST_MAX_FLOATS {
+        builder.position_at_end(next);
+        let jv = i32t.const_int(j as u64, false);
+        let bty = ctx.append_basic_block(f, "atype");
+        let bcp = ctx.append_basic_block(f, "acopy");
+        next = ctx.append_basic_block(f, "atom");
+        let inn = builder
+            .build_int_compare(IntPredicate::ULT, jv, n, "inn")
+            .unwrap();
+        builder.build_conditional_branch(inn, bty, next).unwrap();
+        builder.position_at_end(bty);
+        // SAFETY: j < n, the host's array of n atoms.
+        let ap = unsafe { builder.build_in_bounds_gep(atom_ty, atoms, &[jv], "ap") }.unwrap();
+        let tp = builder.build_struct_gep(atom_ty, ap, 0, "atp").unwrap();
+        let ty = builder
+            .build_load(i32t, tp, "aty")
+            .unwrap()
+            .into_int_value();
+        let isf = builder
+            .build_int_compare(IntPredicate::EQ, ty, i32t.const_int(1, false), "isf")
+            .unwrap();
+        // SAFETY: j < HOST_MAX_FLOATS, the array's length.
+        let dp = unsafe { builder.build_in_bounds_gep(f32t, buf, &[jv], "fp") }.unwrap();
+        let bsym = match symid {
+            Some(_) => ctx.append_basic_block(f, "asym"),
+            None => bno,
+        };
+        builder.build_conditional_branch(isf, bcp, bsym).unwrap();
+        builder.position_at_end(bcp);
+        let fp = builder.build_struct_gep(atom_ty, ap, 1, "afp").unwrap();
+        let v = builder.build_load(f32t, fp, "av").unwrap();
+        builder.build_store(dp, v).unwrap();
+        or_hdr(i32t.const_int(1 << (8 + 2 * j), false));
+        builder.build_unconditional_branch(next).unwrap();
+        if let Some(look) = symid {
+            builder.position_at_end(bsym);
+            let bsy = ctx.append_basic_block(f, "asymlook");
+            let bsk = ctx.append_basic_block(f, "asymid");
+            let iss = builder
+                .build_int_compare(IntPredicate::EQ, ty, i32t.const_int(2, false), "iss")
+                .unwrap();
+            builder.build_conditional_branch(iss, bsy, bno).unwrap();
+            builder.position_at_end(bsy);
+            let spp = builder.build_struct_gep(atom_ty, ap, 2, "asp").unwrap();
+            let s = builder.build_load(ptrt, spp, "as").unwrap();
+            let id = builder
+                .build_call(look, &[s.into()], "sid")
+                .unwrap()
+                .try_as_basic_value()
+                .basic()
+                .unwrap()
+                .into_int_value();
+            let known = builder
+                .build_int_compare(IntPredicate::SGE, id, i32t.const_zero(), "known")
+                .unwrap();
+            builder.build_conditional_branch(known, bsk, bno).unwrap();
+            builder.position_at_end(bsk);
+            let v = builder
+                .build_unsigned_int_to_float(id, f32t, "sidf")
+                .unwrap();
+            builder.build_store(dp, v).unwrap();
+            let mut bits = i32t.const_int(2 << (8 + 2 * j), false);
+            if j == 0 {
+                let sh = builder
+                    .build_left_shift(id, i32t.const_int(16, false), "sid16")
+                    .unwrap();
+                bits = builder.build_or(bits, sh, "sidh").unwrap();
+            }
+            or_hdr(bits);
+            builder.build_unconditional_branch(next).unwrap();
+        }
+    }
+    // the kind check: floats (or the bang) by the entry's mask, a symbol atom 0 by the pair table
+    builder.position_at_end(next);
+    let hdr = builder
+        .build_load(i32t, hdrp, "hdr")
+        .unwrap()
+        .into_int_value();
+    let flh = super::queue_init::host_float_header(builder, n);
+    let isfl = builder
+        .build_int_compare(IntPredicate::EQ, hdr, flh, "isfl")
+        .unwrap();
+    let bfl = ctx.append_basic_block(f, "kfloat");
+    let bpush = ctx.append_basic_block(f, "push");
+    let bsel = if q.send_sel.is_empty() {
+        bno
+    } else {
+        ctx.append_basic_block(f, "ksel")
+    };
+    builder.build_conditional_branch(isfl, bfl, bsel).unwrap();
+    builder.position_at_end(bfl);
+    let sh = builder
+        .build_int_add(n, i32t.const_int(16, false), "ksh")
+        .unwrap();
+    let bit = builder
+        .build_and(
+            builder.build_right_shift(e, sh, false, "km").unwrap(),
+            i32t.const_int(1, false),
+            "kbit",
+        )
+        .unwrap();
+    let takes = builder
+        .build_int_compare(IntPredicate::NE, bit, i32t.const_zero(), "takes")
+        .unwrap();
+    builder.build_conditional_branch(takes, bpush, bno).unwrap();
+    if !q.send_sel.is_empty() {
+        // a linear scan of the (target, header) pairs
+        let words: Vec<_> = q
+            .send_sel
+            .iter()
+            .flat_map(|(tg, h)| [*tg, *h])
+            .map(|w| i32t.const_int(w as u64, false))
+            .collect();
+        let sty = i32t.array_type(words.len() as u32);
+        let sel = module.add_global(sty, None, "pdlang_send.sel");
+        sel.set_linkage(Linkage::Private);
+        sel.set_constant(true);
+        sel.set_unnamed_addr(true);
+        sel.set_initializer(&i32t.const_array(&words));
+        let bloop = ctx.append_basic_block(f, "sloop");
+        let bcmp = ctx.append_basic_block(f, "scmp");
+        let bnext = ctx.append_basic_block(f, "snext");
+        builder.position_at_end(bsel);
+        builder.build_unconditional_branch(bloop).unwrap();
+        builder.position_at_end(bloop);
+        let k = builder.build_phi(i32t, "k").unwrap();
+        let kv = k.as_basic_value().into_int_value();
+        let more = builder
+            .build_int_compare(
+                IntPredicate::ULT,
+                kv,
+                i32t.const_int(q.send_sel.len() as u64, false),
+                "more",
+            )
+            .unwrap();
+        builder.build_conditional_branch(more, bcmp, bno).unwrap();
+        builder.position_at_end(bcmp);
+        let w = |o: u64, nm: &str| {
+            let i = builder
+                .build_int_add(
+                    builder
+                        .build_left_shift(kv, i32t.const_int(1, false), "k2")
+                        .unwrap(),
+                    i32t.const_int(o, false),
+                    "ki",
+                )
+                .unwrap();
+            // SAFETY: k < the pair count, so 2k + 1 < the table's length.
+            let wp = unsafe {
+                builder.build_in_bounds_gep(
+                    sty,
+                    sel.as_pointer_value(),
+                    &[i32t.const_zero(), i],
+                    "swp",
+                )
+            }
+            .unwrap();
+            builder.build_load(i32t, wp, nm).unwrap().into_int_value()
+        };
+        let st_ = w(0, "st");
+        let sh_ = w(1, "sh");
+        let a = builder
+            .build_int_compare(IntPredicate::EQ, st_, t, "stq")
+            .unwrap();
+        let b = builder
+            .build_int_compare(IntPredicate::EQ, sh_, hdr, "shq")
+            .unwrap();
+        let hit = builder.build_and(a, b, "shit").unwrap();
+        builder.build_conditional_branch(hit, bpush, bnext).unwrap();
+        builder.position_at_end(bnext);
+        let k1 = builder
+            .build_int_add(kv, i32t.const_int(1, false), "k1")
+            .unwrap();
+        builder.build_unconditional_branch(bloop).unwrap();
+        k.add_incoming(&[(&i32t.const_zero(), bsel), (&k1, bnext)]);
+    }
+    builder.position_at_end(bpush);
+    let c = p(0).into_pointer_value();
+    let off = |v: PointerValue<'ctx>| (st.slot_byte_off(st.index_of(v)) / CTX_SLOT_BYTES) as usize;
+    let nowp = ctx_slot_ptr(builder, c, off(cl.now), "ctl_now");
+    let base = ctx_slot_ptr(builder, c, off(q.base), "q_state");
+    let now = builder.build_load(i32t, nowp, "now").unwrap();
+    let r = builder
+        .build_call(
+            push,
+            &[
+                base.into(),
+                now.into(),
+                t.into(),
+                p(2).into(),
+                buf.into(),
+                n.into(),
+                hdr.into(),
             ],
             "r",
         )

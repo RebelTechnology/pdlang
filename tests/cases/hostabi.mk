@@ -104,6 +104,33 @@ phab_dz_root-libpd phab_dz_root-pdlang: golden/libpd/phab_dz_root.out
 	exact $@ $^
 	trace $@ $^
 
+# The pd modes' host bang, `symbol S` and selector messages (docs/DESIGN-host-abi.md section 2): each patch names
+# the symbols its accepted events send, so they are in the plan's symbol table, and a `!` event is one pdlang_send
+# answers 0 (the oracle sends nothing for it).
+# - phab_h3bang: a bang into a plain `@hv_param` receive feeding `[print b]` and `[f 7] -> [print f]`: `b: bang`,
+#   `f: 7`, then a float, a bang and a list (`[f]` takes the list's first atom).
+# - phab_h3sym: `symbol foo` into `[symbol]` and `[print p]` (the loadbang's `[symbol foo(` into the `[symbol]`'s
+#   right inlet makes `foo` known); refused: `symbol nope` (no id), `symbol foo` into a receive whose `[+ 1]` has no
+#   symbol arm.
+# - phab_h3route: `set`, `set 3`, `foo 1 2`, `foo 1 2 3` into `[route set foo]`, a float and `symbol set` (the
+#   selector `symbol` is no case) into its reject outlet; refused: `bar 4` (no id).
+# - phab_h3notab: a plan with no symbol table (`[+ 1]` only): every symbol atom refused, the floats printed.
+phab_h3bang-libpd phab_h3bang-pdlang: golden/libpd/phab_h3bang.out
+	exact $@ $^
+	trace $@ $^
+
+phab_h3sym-libpd phab_h3sym-pdlang: golden/libpd/phab_h3sym.out
+	exact $@ $^
+	trace $@ $^
+
+phab_h3route-libpd phab_h3route-pdlang: golden/libpd/phab_h3route.out
+	exact $@ $^
+	trace $@ $^
+
+phab_h3notab-libpd phab_h3notab-pdlang: golden/libpd/phab_h3notab.out
+	exact $@ $^
+	trace $@ $^
+
 # hvcc's bang element inside a message, and delayed msg events.
 #offphab_hvbang-hvcc: golden/hvcc/phab_hvbang.out
 #off	exact $@ $^
