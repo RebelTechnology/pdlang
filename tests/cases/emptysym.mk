@@ -1,8 +1,8 @@
 # Pd's empty symbol, in libpd and pdlang mode: a message `symbol` with no argument reaches every inlet as the symbol
-# method with the empty symbol (`pd_typedmess`, src/m_class.c at f009fd8d: `&s_` unless a symbol argument follows),
-# so `print` writes `symbol ` (a trailing space), `list trim` sends the selector `` and `list length` counts 1. Each
-# patch prints what its boxes send and drives a `dac~`; each row checks the audio and the trace vs libpd. Same row
-# form as signal.mk. Each patch is written by harness/mkprobe.py from the `.spec` beside it.
+# method with the empty symbol (`pd_typedmess`, src/m_class.c at f009fd8d: `&s_` unless a symbol argument follows), so
+# `print` writes `symbol ` (a trailing space), `list trim` sends the selector `` and `list length` counts 1. Each patch
+# prints what its boxes send and drives a `dac~`; each row checks the audio and the trace vs libpd. Same row form as
+# signal.mk. Each patch is committed; it is written by harness/mkprobe.py from a spec kept outside this repository.
 
 # A bare `[symbol(` at load into `print`, `list trim`, `list length`, `unpack s f`, `[symbol]`, `route symbol` and
 # `[list a $1(` (the static loadbang schedule).

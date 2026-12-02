@@ -1,12 +1,12 @@
-# An `#X` record whose selector Pd's canvas has no method for, in libpd and pdlang mode vs libpd: Pd posts
-# "error: canvas: no method for '<selector>'" at load (`pd_defaultanything`, src/m_class.c:300 at f009fd8d), makes no
-# box and loads the rest of the file, so the record takes no box index and the `#X connect`s around it are Pd's.
-# pdlang ignores it with an `unknown-record` warning (docs/CLI.md "Warnings"; docs/DESIGN-parser.md "Box indices").
-# Each patch is harness/mkprobe.py's from a spec, with the record added by hand where it takes no index: between two
-# boxes a connect names, before a `t b b` fan-out, after the connects, inside a sub-patch. A loadbang prints and sets
-# a `sig~` into both `dac~` channels, so a miscount rewires or refuses the patch. Each row checks the audio, the print
-# trace without Pd's console post (pdlang posts nothing at run time: `trace-except`) and the warning. hvcc mode
-# refuses such a file, as hvcc does ("Don't know how to parse line"), so no hvcc row.
+# An `#X` record whose selector Pd's canvas has no method for, in libpd and pdlang mode vs libpd: Pd posts "error:
+# canvas: no method for '<selector>'" at load (`pd_defaultanything`, src/m_class.c:300 at f009fd8d), makes no box and
+# loads the rest of the file, so the record takes no box index and the `#X connect`s around it are Pd's. pdlang ignores
+# it with an `unknown-record` warning (docs/CLI.md "Warnings"; docs/DESIGN-parser.md "Box indices"). Each patch is
+# committed, harness/mkprobe.py's from a spec kept outside this repository, with the record added by hand where it takes
+# no index: between two boxes a connect names, before a `t b b` fan-out, after the connects, inside a sub-patch. A
+# loadbang prints and sets a `sig~` into both `dac~` channels, so a miscount rewires or refuses the patch. Each row
+# checks the audio, the print trace without Pd's console post (pdlang posts nothing at run time: `trace-except`) and the
+# warning. hvcc mode refuses such a file, as hvcc does ("Don't know how to parse line"), so no hvcc row.
 
 # `#X bogus 1 2;` between the loadbang (box 0) and the message box (box 1) it feeds.
 pxr_a_between-libpd pxr_a_between-pdlang: golden/libpd/pxr_a_between.out

@@ -53,8 +53,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   samples finite on both sides). `python3 tests/checks/_dsp.py --self-test` tests these compares and runs `refused`
   / `warned` on logs broken inside a word (the `tests` leg runs it).
 - `patches/`: the test patches, one folder per row family: `patches/<family>/` holds the patches of
-  `cases/<family>.mk`, their `.events` files, markers, `.spec` files (a patch `harness/mkprobe.py` writes from one:
-  edit the spec, then write the patch again) and the abstractions they load (Pd and pdlang
+  `cases/<family>.mk`, their `.events` files, markers and the abstractions they load (Pd and pdlang
   look for an abstraction in the patch's own folder). A row's output and its goldens depend on the abstractions its
   patch loads, directly or through another abstraction (`tools/absdeps.py`: each box's class looked up as
   `<class>.pd` in the folder of the file holding it, the root patch's `declare -path` folders and the root patch's
@@ -71,18 +70,18 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   own layout: `declare -path abs`, a box `abs/load_another`). A new patch goes in its family's folder; `python3 tests/tools/relocate.py` moves a file that is not
   there (a flat file, or an abstraction a second family now loads) with `git mv` and rewrites the `tests/patches/`
   paths that name it in the tracked files; `--check` lists both and exits 1, and exits 2 on a file of no kind it knows
-  (`relocate.py`'s docstring: a row's patch, a marker or `.spec` beside its patch, a `hostblock/` marker, a sub-folder
-  of abstractions, an abstraction). `make validate` fails on a file directly in `patches/`, a folder of no family, a
-  name in two folders or a row's patch outside its family's folder, and runs `relocate.py`'s placement check: a stray
-  file, a marker with no patch, a file outside its folder or a missing link fails it (the stale references need git,
-  so only `--check` lists them). A patch with no `dac~` of its own whose audio a row checks (`patches/sigexpr/`:
-  `expr~` printed through `snapshot~`) is rendered on both sides from a tapped copy, `$BUILD/tap/<patch>.pd`
-  (`tools/tap.py`, run by `rules.mk`: a `dac~` on every outlet of every top-level `expr~` / `fexpr~`, which changes no
-  print), with that folder's abstractions beside it; the file in `patches/` stays verbatim. The soundfiler patches
-  (`patches/soundfiler/`, `cases/soundfiler.mk`, written by `tools/gen_probes.py`) read `../snd/<file>`: no sound file is
+  (`relocate.py`'s docstring: a row's patch, a marker beside its patch, a `hostblock/` marker, a sub-folder of
+  abstractions, an abstraction). `make validate` fails on a file directly in `patches/`, a folder of no family, a name
+  in two folders or a row's patch outside its family's folder, and runs `relocate.py`'s placement check: a stray file, a
+  marker with no patch, a file outside its folder or a missing link fails it (the stale references need git, so only
+  `--check` lists them). A patch with no `dac~` of its own whose audio a row checks (`patches/sigexpr/`: `expr~` printed
+  through `snapshot~`) is rendered on both sides from a tapped copy, `$BUILD/tap/<patch>.pd` (`tools/tap.py`, run by
+  `rules.mk`: a `dac~` on every outlet of every top-level `expr~` / `fexpr~`, which changes no print), with that
+  folder's abstractions beside it; the file in `patches/` stays verbatim. The soundfiler patches (`patches/soundfiler/`,
+  `cases/soundfiler.mk`; their generator is kept outside this repository) read `../snd/<file>`: no sound file is
   committed, `tools/gen_sounds.py` writes them from formulas into `$BUILD/snd/`, and both sides render a copy,
-  `$BUILD/sf/<patch>.pd`, so `snd/` is the folder beside the copy's; their goldens depend on `gen_sounds.py` too.
-  The six `t101_` patches of the hvcc-mode table rows (`cases/tabsighv.mk`, `patches/tabsighv/`) are copies of
+  `$BUILD/sf/<patch>.pd`, so `snd/` is the folder beside the copy's; their goldens depend on `gen_sounds.py` too. The
+  six `t101_` patches of the hvcc-mode table rows (`cases/tabsighv.mk`, `patches/tabsighv/`) are copies of
   `harness/testdata/tabw-cycle101/probes/`, which other gates read.
   A compiled patch that imports `pdlang_host_load` (a load-time read the object does not embed) is linked by
   `tools/render.sh` with the reference host's loader, `examples/host-c/pdlang_soundfile.c`, which reads

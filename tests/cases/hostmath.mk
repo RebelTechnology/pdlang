@@ -1,8 +1,9 @@
 # The maths objects and kernels `-fmath=host` changes (docs/USER-GUIDE.md "Maths from the host"), in every mode: the
 # signal maths objects (phm_acoustic), the signal and the control `expr` with every transcendental function Pd's expr
 # has (phm_exprsig, phm_exprctl, which also has the control maths objects), and osc~, cos~ and the filters whose
-# coefficients take maths (phm_filters). Each patch is written by harness/mkprobe.py from the .spec beside it; its
-# `$v1` / `$f1` are unescaped, as hvcc reads them (hvcc's C keeps the backslash of `\$v1`) and Pd reads both forms.
+# coefficients take maths (phm_filters). Each patch is written by harness/mkprobe.py from a spec kept outside this
+# repository; its `$v1` / `$f1` are unescaped, as hvcc reads them (hvcc's C keeps the backslash of `\$v1`) and Pd reads
+# both forms.
 #
 # Each patch has a .fmath-host marker, so each row below also runs as `<row>-fmathhost` (tools/cases.py
 # fmath_host_rows): the row's build with -fmath=host, linked with the libm map examples/host-c/hostmath_libm.c,

@@ -4,7 +4,7 @@
 Each file of tests/patches/ belongs in a folder: a row's patch in tests/patches/<family>/, the family being the row
 file tests/cases/<family>.mk that names it (a row target is <patch>-<mode>, also on a row written but not enabled, a
 line `#off<targets>: ...`); each file of its patch's stem with a suffix of MARKERS beside it (its .events, the markers
-tests/rules.mk, tests/tools/cases.py and harness/irdiff_mode.sh read, and the .spec harness/mkprobe.py writes it from);
+tests/rules.mk, tests/tools/cases.py and harness/irdiff_mode.sh read);
 a <name>.host-blocks marker in tests/patches/hostblock/ (`name` a family or a patch); a sub-folder of a family's folder
 (an abstraction folder its patches name by path, `a/which48` or `declare -path abs`) where it is, holding .pd files
 only, which are not placed; an abstraction in the folder of the one family whose patches load it, or in
@@ -19,11 +19,11 @@ tracked text files outside tests/patches/ to `tests/patches/<folder>/<file>`. A 
 (`tests/patches/p330*`, `tests/patches/p279{a,b}_*.pd`): it is rewritten when every file it matches is in one folder.
 A second run changes nothing.
 
---check changes nothing: it lists each file that is not in its folder, each missing link and each stale reference
-(also one it cannot resolve: no file or several folders match it), and exits 1 if there is any. --skip PATH (a file
-relative to the repository root, repeatable) leaves that file's references alone: they are listed as `skipped:` and do
-not count towards the exit status. A file no row loads, a file of no kind above (a marker with no patch of its stem),
-or a patch two families name, is an error (exit 2) in both forms.
+--check changes nothing: it lists each file that is not in its folder, each missing link and each stale reference (also
+one it cannot resolve: no file or several folders match it), and exits 1 if there is any. --skip PATH (a file relative
+to the repository root, repeatable) leaves that file's references alone: they are listed as `skipped:` and do not count
+towards the exit status. A file no row loads, a file of no kind above (a marker with no patch of its stem, a .spec), or
+a patch two families name, is an error (exit 2) in both forms.
 
 `make -C tests validate` (tests/tools/validate.py) runs problems(), the check's placement half: every error, move,
 missing link and bad link. The stale references need `git ls-files`, which the CI container cannot run (the worktree's
@@ -45,10 +45,10 @@ SHARED = "shared"
 # This script's own text names references as examples and formats them: it is never rewritten.
 SELF = "tests/tools/relocate.py"
 # The files that sit beside the patch of their stem: its host events, the markers tests/rules.mk reads
-# (`patches/*/$*.<suffix>`), those tests/tools/cases.py reads (.wasm-golden, .fmath-host), the one harness/irdiff_mode.sh
-# and harness/plibpd.py read (.default-receive), and the mkprobe spec the patch is written from.
+# (`patches/*/$*.<suffix>`), those tests/tools/cases.py reads (.wasm-golden, .fmath-host) and the one
+# harness/irdiff_mode.sh and harness/plibpd.py read (.default-receive).
 MARKERS = (".events", ".receive-all", ".ext-path", ".default-receive", ".frames", ".host-sends", ".param-info", ".sr",
-           ".wasm-golden", cases.FMATH_MARKER, ".spec")
+           ".wasm-golden", cases.FMATH_MARKER)
 HOST_BLOCKS = ".host-blocks"
 # The abstractions named after a vanilla class (cases/ctlabs.mk: one that shadows the built-in): a box of that name in
 # another folder's patch is the built-in, so only the patches in the abstraction's own folder load it.
@@ -131,7 +131,7 @@ def placement(fam_of, where):
         elif ext in MARKERS and stem + ".pd" in where:
             markers.append(name)
         else:
-            errors.append(f"{name}: not a row's patch, a marker or spec (relocate.MARKERS) of a patch's stem, a .host-blocks "
+            errors.append(f"{name}: not a row's patch, a marker (relocate.MARKERS) of a patch's stem, a .host-blocks "
                           f"marker of a family or patch, or an abstraction")
     abs_stems = {os.path.splitext(n)[0]: n for n in abstractions}
     loads = {}
