@@ -1,0 +1,9 @@
+#N canvas 0 0 400 300 10;
+#X obj 10 10 loadbang;
+#X msg 10 40 10;
+#X obj 10 70 s knob_in;
+#X obj 150 10 hsl 128 15 0 127 0 0 empty knob_in empty -2 -8 0 10 #fcfcfc #000000 #000000 0 1;
+#X obj 150 60 print G;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 3 0 4 0;

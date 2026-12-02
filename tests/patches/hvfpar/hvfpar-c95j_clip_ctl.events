@@ -1,0 +1,6 @@
+64+0.25 float Lo 0.25
+128+0.25 float Hi 0.75
+192+0.25 float Lo 0.9
+256+0.25 float Hi 0.1
+256+1 float Lo -0.5
+256+1 float Hi 0.6

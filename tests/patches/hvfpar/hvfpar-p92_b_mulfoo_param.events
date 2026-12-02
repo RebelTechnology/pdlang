@@ -1,0 +1,5 @@
+0 float C 0.5
+64+0.25 float D 0.75
+64+0.5 float C -0.5
+128 float C 0.25
+128 float D -0.25

@@ -1,0 +1,15 @@
+#N canvas 0 0 500 300 10;
+#X obj 10 10 sig~ 0.5;
+#X obj 10 50 *~;
+#X obj 120 10 loadbang;
+#X msg 120 40 4;
+#X obj 120 70 s gain;
+#X obj 240 10 r gain;
+#X obj 10 90 dac~;
+#X obj 340 50 print G;
+#X connect 0 0 1 0;
+#X connect 5 0 1 1;
+#X connect 2 0 3 0;
+#X connect 3 0 4 0;
+#X connect 1 0 6 0;
+#X connect 5 0 7 0;

@@ -1,0 +1,9 @@
+#N canvas 0 0 400 300 10;
+#X obj 10 10 loadbang;
+#X msg 10 40 4;
+#X obj 10 70 s hostM;
+#X obj 120 10 r hostM;
+#X obj 120 50 print P;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 3 0 4 0;

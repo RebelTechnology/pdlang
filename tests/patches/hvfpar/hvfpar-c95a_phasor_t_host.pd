@@ -1,0 +1,12 @@
+#N canvas 0 0 500 300 10;
+#X obj 10 10 r Freq @hv_param 0 2000 100;
+#X obj 10 50 t f b;
+#X msg 80 90 0.5;
+#X obj 10 130 phasor~;
+#X obj 10 190 dac~;
+#X connect 0 0 1 0;
+#X connect 1 0 3 0;
+#X connect 1 1 2 0;
+#X connect 2 0 3 1;
+#X connect 3 0 4 0;
+#X connect 3 0 4 1;
