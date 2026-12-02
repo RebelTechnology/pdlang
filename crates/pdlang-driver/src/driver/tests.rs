@@ -2196,7 +2196,6 @@ const TONE_HEADER: [&str; 2] = [
  *   pdlang_init
  *   pdlang_init_blocks
  *   pdlang_process
- *   pdlang_send_message
  *   pdlang_send
  *   pdlang_param_info
  *   pdlang_block_info
@@ -3393,28 +3392,43 @@ const HR_PIN_Q: &str = "#X obj 30 30 r pin;\n#X obj 30 60 print got;\n#X obj 100
 const HR_SENT: &str = "#X obj 30 30 loadbang;\n#X obj 30 60 metro 100;\n#X obj 30 90 s x;\n#X obj 100 30 r x;\n\
                        #X obj 100 60 print got;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n";
 
-/// Compile `text` (pdlang mode unless `flags` give one) to LLVM IR with `flags`: (status, stderr, the IR).
+/// Compile `text` (pdlang mode unless `flags` give one) to `-O0` LLVM IR with `flags`: (status, stderr, the IR). At
+/// `-O0` `pdlang_send`'s index table stays a global, which [`hr_target`] reads.
 fn hr_ir(d: &Dir, text: &str, flags: &[&str]) -> (u8, String, String) {
     d.write("hr.pd", text);
     let _ = std::fs::remove_file(d.0.join("hr.ll"));
-    let mut a = vec!["-S", "-emit-llvm", "hr.pd", "-o", "hr.ll"];
+    let mut a = vec!["-S", "-emit-llvm", "-O0", "hr.pd", "-o", "hr.ll"];
     a.extend_from_slice(flags);
     let (rc, _, err) = drive_in(d, &a);
     let ir = std::fs::read_to_string(d.0.join("hr.ll")).unwrap_or_default();
     (rc, err, ir)
 }
 
-/// Is `name` a `pdlang_send_message` target of `ir` (its hash is compared in the function's body)?
+/// Is `name` a `pdlang_send` target of `ir`: has its descriptor entry `@pi.<i>` a host target (a non-negative word
+/// `i` of `pdlang_send`'s index table, `@pdlang_send.tab`)?
 fn hr_target(ir: &str, name: &str) -> bool {
-    let Some(at) = ir.find("@pdlang_send_message(") else {
+    if !ir.contains("@pdlang_send(") {
+        return false;
+    }
+    let Some(i) = ir.lines().find_map(|l| {
+        let rest = l.strip_prefix("@pi.")?;
+        let (i, tail) = rest.split_once(".name ")?;
+        tail.contains(&format!("c\"{}\\00\"", name))
+            .then(|| i.parse::<usize>().ok())?
+    }) else {
         return false;
     };
-    let body = &ir[at..];
-    let body = &body[..body.find("\n}\n").unwrap_or(body.len())];
-    body.contains(&format!(
-        "i32 %1, {}",
-        pdlang_control::control::hv_hash_str(name) as i32
-    ))
+    let Some(tab) = ir.lines().find(|l| l.starts_with("@pdlang_send.tab = ")) else {
+        return false;
+    };
+    let words: Vec<i64> = tab
+        .rsplit_once('[')
+        .map(|(_, w)| w.trim_end_matches(']'))
+        .unwrap_or("")
+        .split(',')
+        .filter_map(|w| w.trim().strip_prefix("i32 ")?.parse().ok())
+        .collect();
+    words.get(i).is_some_and(|w| *w >= 0)
 }
 
 /// Has `ir` a `pdlang_param_info` entry named `name`?

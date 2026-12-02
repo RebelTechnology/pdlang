@@ -176,7 +176,8 @@ int main(int argc, char **argv) {
   double peak[2] = {0, 0};
   for (int b = 0; b < nblk; ++b) {
     if (b == 0 && !set_param(ctx, freq_index, freq_a)) return 5;
-    if (b == nblk / 2 && b != 0 && !set_param(ctx, freq_index, freq_b)) return 5;
+    /* The same through pdlang.h's float-only wrapper (no ABI symbol: it builds float atoms for pdlang_send). */
+    if (b == nblk / 2 && b != 0 && pdlang_send_message(ctx, freq_index, 0.0, &freq_b, 1) != 1) return 5;
     pdlang_process(ctx, chans, bs); /* writes bs frames into each channel's buffer */
     for (int ch = 0; ch < 2; ++ch)
       for (int j = 0; j < bs; ++j) {

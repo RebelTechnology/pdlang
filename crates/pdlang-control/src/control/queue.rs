@@ -445,8 +445,8 @@ pub(crate) enum QShape {
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct QTarget {
     pub delay: Option<u32>,
-    /// Cycle 54 (B60 step 1): a HOST target: the receiver hash a host addresses through
-    /// `pdlang_send_message` (hvcc's `hv_sendMessageToReceiver`), and the target of its descriptor entry's index
+    /// Cycle 54 (B60 step 1): a HOST target: the receiver's hvcc hash (what hvcc's `hv_sendMessageToReceiver`
+    /// addresses, and the reference machine's host events), the target of its descriptor entry's index
     /// (`pdlang_send`); its shape is `npay` floats.
     pub host: Option<u32>,
     pub(crate) shape: Vec<QShape>,
@@ -789,8 +789,8 @@ pub struct QueuePlan {
     pub plain_host: Vec<(usize, String)>,
     /// Cycle 94 (B102): receives that HAVE an in-patch sender and that hvcc therefore also addresses by hash, but that this
     /// plan could NOT make host targets because the larger dispatch program broke a queue bound (the plan was built without
-    /// them): (first receive of the name in the user's patch, name, the cause). `pdlang_send_message` answers 0 for their
-    /// hashes (never 1: hvcc delivers), and the compiler warns once per name on the ctx ABI. Empty for every plan where all
+    /// them): (first receive of the name in the user's patch, name, the cause). `pdlang_send` answers 0 for their
+    /// entries, the reference machine for their hashes (never 1: hvcc delivers), and the compiler warns once per name on the ctx ABI. Empty for every plan where all
     /// of them are host targets (no layout or code depends on it beyond that answer).
     pub no_host_input: Vec<(usize, String, String)>,
     /// Cycle 59 (B67): the message-driven `sig~` (incl. pd2hv's inserted binop vars) the queue writes,
@@ -1487,8 +1487,8 @@ impl QueuePlan {
         (flat, shared)
     }
 
-    /// Cycle 54: the reference run of a host event list (`Ok((hash, delay_ms, floats))` = a
-    /// `pdlang_send_message` call between blocks, `Err(n)` = a `pdlang_process` of n samples).
+    /// Cycle 54: the reference run of a host event list (`Ok((hash, delay_ms, floats))` = a host message to the
+    /// receiver of that hash between blocks, `Err(n)` = a `pdlang_process` of n samples).
     #[allow(clippy::type_complexity)]
     pub fn run_host(
         &self,
@@ -1922,8 +1922,9 @@ impl<'a> QMachine<'a> {
         }
     }
 
-    /// Cycle 54: `pdlang_send_message(ctx, hash, delay_ms, f, n)` between process calls, `now` =
-    /// the samples processed so far (hvcc's blockStartTimestamp). Returns the ABI's result.
+    /// Cycle 54: hvcc's `hv_sendMessageToReceiver(ctx, hash, delay_ms, f, n)` between process calls, `now` =
+    /// the samples processed so far (hvcc's blockStartTimestamp). Returns hvcc's result, which `pdlang_send` gives for
+    /// the receiver's entry (a hash no receiver has, 1 here, has no entry to send to).
     fn host_send(&mut self, now: u32, hash: u32, delay_ms: f64, f: &[f32]) -> i32 {
         let n = f.len() as u32;
         let t = match self.p.targets.iter().position(|t| t.host == Some(hash)) {

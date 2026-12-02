@@ -144,13 +144,6 @@ const TABLE: &[Entry] = &[
         "",
     ),
     (
-        "pdlang_send_message",
-        Side::Export,
-        "int32_t pdlang_send_message(void *ctx, uint32_t receiver_hash, double delay_ms, const float *atoms, int32_t n);",
-        "Queue a message of n floats for a receiver; 1 = queued, 0 = refused.",
-        "",
-    ),
-    (
         "pdlang_send",
         Side::Export,
         "int32_t pdlang_send(void *ctx, int32_t receiver, double delay_ms, const pdlang_atom *atoms, int32_t n);",
@@ -529,6 +522,7 @@ pub(crate) fn shared() -> String {
     for e in TABLE.iter().filter(|e| e.1 == Side::Export) {
         h.push_str(&format!("/* {} */\n{}\n\n", e.3, e.2));
     }
+    h.push_str(SEND_MESSAGE_WRAPPER);
     h.push_str(&comment(&[
         "The host hooks: the object calls these and the host defines the ones its object calls (the",
         "patch's own header lists them; a missing one fails at the link). Never prefixed: coexisting",
@@ -549,6 +543,25 @@ pub(crate) fn shared() -> String {
     h.push_str("\n#ifdef __cplusplus\n}\n#endif\n\n#endif /* PDLANG_H */\n");
     h
 }
+
+/// The shared header's source-compatibility wrapper for a float-only host (docs/DESIGN-host-abi.md section 1): no
+/// ABI symbol, a `static inline` function over `pdlang_send` that takes the receiver's descriptor INDEX (as
+/// `pdlang_send` does) and up to `PDLANG_SEND_MESSAGE_MAX` floats.
+#[cfg(test)]
+const SEND_MESSAGE_WRAPPER: &str = "\
+/* Source compatibility for a float-only host, no ABI symbol: queue a message of n floats
+ * (0 <= n <= PDLANG_SEND_MESSAGE_MAX) for the input entry at pdlang_param_info index receiver
+ * through pdlang_send; 1 = queued, 0 = refused. */
+#define PDLANG_SEND_MESSAGE_MAX 16
+static inline int32_t pdlang_send_message(void *ctx, int32_t receiver, double delay_ms,
+                                          const float *f, int32_t n) {
+  pdlang_atom a[PDLANG_SEND_MESSAGE_MAX];
+  if (n < 0 || n > PDLANG_SEND_MESSAGE_MAX) return 0;
+  for (int32_t i = 0; i < n; i++) { a[i].type = 1; a[i].f = f[i]; a[i].s = 0; }
+  return pdlang_send(ctx, receiver, delay_ms, a, n);
+}
+
+";
 
 /// The second line of the shared header's entry-point comment: the entry points every ctx object
 /// defines, whatever its patch (a unit test checks them on a patch with no messages, parameters or input).
@@ -886,6 +899,30 @@ mod tests {
             !h.contains("pdlang_ext_"),
             "the externals shim stays per patch"
         );
+    }
+
+    /// `pdlang_send_message` is no ABI symbol: the table lacks it, and the shared header defines it only as the
+    /// `static inline` wrapper over `pdlang_send` (docs/DESIGN-host-abi.md section 1), after `pdlang_send`'s
+    /// declaration, with its float bound.
+    #[test]
+    fn send_message_is_a_static_inline_wrapper_over_pdlang_send() {
+        assert!(TABLE.iter().all(|e| e.0 != "pdlang_send_message"));
+        let h = shared();
+        assert_eq!(h.matches("pdlang_send_message(").count(), 1, "{}", h);
+        let at = h
+            .find("static inline int32_t pdlang_send_message(void *ctx, int32_t receiver,")
+            .expect("the wrapper");
+        assert!(
+            h.find("int32_t pdlang_send(void *ctx, int32_t receiver,")
+                .unwrap()
+                < at
+        );
+        assert!(h.contains("\n#define PDLANG_SEND_MESSAGE_MAX 16\n"));
+        let body = &h[at..at + h[at..].find("\n}\n").unwrap()];
+        assert!(body.contains("pdlang_atom a[PDLANG_SEND_MESSAGE_MAX];"));
+        assert!(body.contains("if (n < 0 || n > PDLANG_SEND_MESSAGE_MAX) return 0;"));
+        assert!(body.contains("a[i].type = 1; a[i].f = f[i];"));
+        assert!(body.contains("return pdlang_send(ctx, receiver, delay_ms, a, n);"));
     }
 
     /// A per-patch header named like the shared header would include itself.

@@ -549,7 +549,7 @@ impl ControlPlan {
         // Cycle 93 (B-OP7 (c)): a patch holding a plain `r NAME` that NOTHING in it sends to (D102's proof rule,
         // `plain_host_recvs`) goes to the run-time queue FIRST, like a MIDI or a host-parameter patch: hvcc keeps every
         // connected receiver and the host addresses it by the hash of its name, extern or not (quotes hostr-cycle93 HR03-HR10),
-        // so the receive is a HOST receiver (`pdlang_send_message`), not one that never fires. A patch the queue does not take
+        // so the receive is a HOST receiver (`pdlang_send`), not one that never fires. A patch the queue does not take
         // keeps the flow below unchanged (its D102 inert lowering, or its refusal) and, if that is a refusal, names the
         // queue's cause after it (the old text blamed the receive, which is no longer the whole story).
         let hostless = plain_host_recvs_all(patch);

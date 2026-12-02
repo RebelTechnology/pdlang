@@ -225,6 +225,46 @@ fn send_entry_only_with_host_receivers() {
     assert!(m.get_function("pdlang_q_send").is_none());
 }
 
+/// A module with a host receiver defines `pdlang_send` (by descriptor index), never the removed hash-addressed
+/// `pdlang_send_message`, nor the by-hash target select `pdlang_q_send`; hvcc mode's `bang~` (a `__hv_bang~` host
+/// target) posts its bang through `pdlang_q_push`, in the ctx and the render ABI.
+#[test]
+fn a_host_receiver_has_pdlang_send_and_no_hash_dispatch() {
+    let ctx = Context::create();
+    let recv = "#N canvas 0 0 100 100 10;\n#X obj 0 0 r pin;\n#X obj 0 30 print p;\n#X obj 50 0 r q @hv_param;\n\
+                #X obj 50 30 print q;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
+    let bang =
+        "#N canvas 0 0 100 100 10;\n#X obj 0 0 bang~;\n#X obj 0 30 print b;\n#X connect 0 0 1 0;\n";
+    for mode in [pdparse::CompatMode::Hvcc, pdparse::CompatMode::Pdlang] {
+        let mut p = pdparse::parse_patch(recv).unwrap();
+        p.compat = mode;
+        let m = build_ctx_module_from_graph_seeded(&ctx, "t", &p, None).unwrap();
+        m.verify().unwrap();
+        let ir = m.print_to_string().to_string();
+        assert!(ir.contains("define i32 @pdlang_send("), "{mode:?}");
+        assert!(!ir.contains("pdlang_send_message"), "{mode:?}");
+        assert!(m.get_function("pdlang_q_send").is_none(), "{mode:?}");
+        assert!(m.get_function("pdlang_q_push").is_some(), "{mode:?}");
+    }
+    let p = pdparse::parse_patch_hvcc(bang).unwrap();
+    let m = build_ctx_module_from_graph_seeded(&ctx, "t", &p, None).unwrap();
+    m.verify().unwrap();
+    assert!(m.get_function("pdlang_q_send").is_none());
+    assert!(m.get_function("pdlang_q_push").is_some());
+    let ir = m.print_to_string().to_string();
+    let at = ir
+        .find("define void @pdlang_process(")
+        .expect("pdlang_process");
+    let body = &ir[at..at + ir[at..].find("\n}\n").unwrap()];
+    assert!(
+        body.contains("@pdlang_q_push("),
+        "pdlang_process posts the __hv_bang~ bang"
+    );
+    let r = build_module_from_graph(&ctx, "r", &p).unwrap();
+    assert!(r.get_function("pdlang_q_send").is_none());
+    assert!(r.get_function("pdlang_q_push").is_some());
+}
+
 /// Cycle 93 (B-OP7 (c), quotes 35ea9b65:harness/evidence/hostr-cycle93/hvcc_quotes93.txt): a plain `r NAME` that nothing in the patch
 /// sends to is a host receiver. The JIT equals the reference machine on the three trace probes (p93a-c, the goldens hvcc's own
 /// build agrees with) for two block partitions, and the result codes are cycle 54's: 1 queued, 0 for five floats; a hash with

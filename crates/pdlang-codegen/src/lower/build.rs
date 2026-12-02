@@ -844,24 +844,24 @@ fn bgm_plans(patch: &Patch, abi: StateAbi) -> Result<SendRecvPlan, String> {
             t.capped_warnings().into_iter().for_each(warn::emit);
         }
         // Cycle 93 (B-OP7 (c)): a receive nothing in the patch sends to is a HOST receiver on the ctx ABI
-        // (`pdlang_send_message`); the render ABI (`pdlang_render`) has no host input, so there it never fires (D102's warning,
+        // (`pdlang_send`); the render ABI (`pdlang_render`) has no host input, so there it never fires (D102's warning,
         // now true of the render ABI only). Stderr only: the emitted bytes are the same with or without it.
         // Cycle 94 (B102): a receive that HAS an in-patch sender is host-addressable in hvcc too (it works in-patch here). On the
-        // ctx ABI a plan the run-time queue did not take exports no `pdlang_send_message` at all, so a host message to it cannot
+        // ctx ABI a plan the run-time queue did not take exports no `pdlang_send` at all, so a host message to it cannot
         // be sent: say so, once per name, with the queue's cause.
         if matches!(abi, StateAbi::Ctx) {
             warn_sent_without_host_input(
                 patch,
                 &c.no_host_input,
-                "this module has no host message input (no `pdlang_send_message`)",
+                "this module has no host message input (no `pdlang_send`)",
             );
             // The run-time queue took the patch, but not with these receives as host targets (a queue bound): the module
-            // exports `pdlang_send_message` and answers 0 for their hashes.
+            // exports `pdlang_send` and answers 0 for their entries.
             if let Some(q) = &c.queue {
                 warn_sent_without_host_input(
                     patch,
                     &q.no_host_input,
-                    "the run-time control queue does not take it as a host receiver in this patch (`pdlang_send_message` \
+                    "the run-time control queue does not take it as a host receiver in this patch (`pdlang_send` \
                      returns 0 for it)",
                 );
             }
@@ -876,7 +876,7 @@ fn bgm_plans(patch: &Patch, abi: StateAbi) -> Result<SendRecvPlan, String> {
                         format!(
                             "control: `{}` (node {}): receive `{}` has no in-patch sender; the render ABI \
                              (`pdlang_render`) has no host message input (the ctx ABI delivers it through \
-                             `pdlang_send_message`), so it never fires there",
+                             `pdlang_send`), so it never fires there",
                             cls, at, name
                         ),
                     ));
@@ -4701,9 +4701,7 @@ fn bgm_finish<'ctx>(
                     unit_seeds: &[],
                 },
             );
-            if let Some(h) = hv_bang_hash(srp) {
-                wrap_ctx_process_hv_bang(ctx, &module, &builder, &st, ctl_rt.as_ref(), h);
-            }
+            wrap_ctx_process_hv_bang(ctx, &module, &builder, &st, ctl_rt.as_ref());
             return;
         }
     };
@@ -4736,14 +4734,14 @@ fn bgm_finish<'ctx>(
     builder.position_at_end(bbody);
     let block_base = builder.build_int_mul(b_cur, two_bs, "block_base").unwrap();
     // hvcc mode, a `__hv_bang~` receiver: this block's start, the stamp of the bang posted after it (below).
-    let hv_bang = hv_bang_hash(srp).and_then(|h| {
-        let cl = ctl_rt.as_ref()?;
+    let hv_bang = ctl_rt.as_ref().and_then(|cl| {
         let q = cl.queue.as_ref()?;
+        let (tg, push) = (q.hv_bang?, q.push?);
         let t0 = builder
             .build_load(ctx.i32_type(), cl.now, "hvbang.t0")
             .unwrap()
             .into_int_value();
-        Some((h, q.base, q.send?, t0))
+        Some((tg, q.base, push, t0))
     });
 
     // inner: for (i=0; i<bs; ++i) — the per-sample body, shared with the ctx
@@ -4792,8 +4790,8 @@ fn bgm_finish<'ctx>(
         bs64,
         &[],
     );
-    if let Some((h, base, send, t0)) = hv_bang {
-        emit_hv_bang_post(ctx, &builder, base, send, t0, h);
+    if let Some((tg, base, push, t0)) = hv_bang {
+        emit_hv_bang_post(ctx, &builder, base, push, t0, tg);
     }
     builder.build_unconditional_branch(binc).unwrap();
 
@@ -4808,15 +4806,8 @@ fn bgm_finish<'ctx>(
     builder.build_return(None).unwrap();
 }
 
-/// hvcc mode: the hash of `__hv_bang~` when the run-time queue has it as a host target (the `[r __hv_bang~]` of
-/// libs/pd/bang~.pd, which the queue expands for a `bang~`), so the module posts hvcc's per-process() bang.
-fn hv_bang_hash(srp: &SendRecvPlan) -> Option<u32> {
-    let q = srp.ctl.as_ref()?.queue.as_ref()?;
-    let h = pdlang_control::control::hv_hash_str("__hv_bang~");
-    (!q.pd && q.targets.iter().any(|t| t.host == Some(h))).then_some(h)
-}
-
-/// Ctx ABI, hvcc mode with a `__hv_bang~` host target: `pdlang_process` (or `pdlang_process_in`) becomes an internal
+/// Ctx ABI, hvcc mode with a `__hv_bang~` host target (the `[r __hv_bang~]` of libs/pd/bang~.pd, which the queue
+/// expands for a `bang~`; `QueueRt::hv_bang`): `pdlang_process` (or `pdlang_process_in`) becomes an internal
 /// body, and the exported entry reads the call's first sample `t0`, runs the body, then posts the bang hvcc's
 /// process() sends `__hv_bang~` ([`emit_hv_bang_post`]), so it runs at the next call's first sample, stamped `t0`.
 fn wrap_ctx_process_hv_bang<'ctx>(
@@ -4825,11 +4816,12 @@ fn wrap_ctx_process_hv_bang<'ctx>(
     builder: &Builder<'ctx>,
     st: &StateAlloc<'ctx>,
     cl: Option<&CtlRt<'ctx>>,
-    hash: u32,
 ) {
     let Some(cl) = cl else { return };
     let Some(q) = cl.queue.as_ref() else { return };
-    let Some(send) = q.send else { return };
+    let (Some(target), Some(push)) = (q.hv_bang, q.push) else {
+        return;
+    };
     let name = ["pdlang_process_in", "pdlang_process"]
         .iter()
         .map(|b| crate::compile::entry_sym(b))
@@ -4852,6 +4844,6 @@ fn wrap_ctx_process_hv_bang<'ctx>(
     let args: Vec<inkwell::values::BasicMetadataValueEnum> =
         pf.get_param_iter().map(|p| p.into()).collect();
     builder.build_call(body, &args, "").unwrap();
-    emit_hv_bang_post(ctx, builder, base, send, t0, hash);
+    emit_hv_bang_post(ctx, builder, base, push, t0, target);
     builder.build_return(None).unwrap();
 }

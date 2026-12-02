@@ -157,7 +157,7 @@ fn engine_patch<'c>(
 }
 
 /// JIT run: prints and host sends in one trace (their order matters); `process n` split
-/// into `parts`. Returns (trace, pdlang_send_message results).
+/// into `parts`. Returns (trace, pdlang_send results).
 fn jit(pd: &str, ev: &[Ev], parts: &[u32]) -> (Vec<(u32, String, String)>, Vec<i32>) {
     jit_patch(&pdparse::parse_patch(pd).unwrap(), ev, parts)
 }
@@ -173,11 +173,11 @@ fn jit_patch(
     DESC.with(|d| *d.borrow_mut() = desc);
     type SizeFn = unsafe extern "C" fn() -> i32;
     type InitFn = unsafe extern "C" fn(*mut u8, f64);
-    type SendFn = unsafe extern "C" fn(*mut u8, u32, f64, *const f32, i32) -> i32;
     let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
     let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
     let proc_ = crate::lower::abi::test_proc::PlanarProc::get(&ee).unwrap();
-    let send = unsafe { ee.get_function::<SendFn>("pdlang_send_message") }.ok();
+    // exported only with a host receiver
+    let send = crate::lower::test_send::HostSend::get(&ee).ok();
     let sz = unsafe { size.call() } as usize;
     let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16 + 1];
     let cp = ctxbuf.as_mut_ptr() as *mut u8;
@@ -190,8 +190,9 @@ fn jit_patch(
     for e in ev {
         match e {
             Ok((h, ms, f)) => {
+                // by the index of the input entry with the hash, which must exist
                 if let Some(s) = &send {
-                    rcs.push(unsafe { s.call(cp, *h, *ms, f.as_ptr(), f.len() as i32) });
+                    rcs.push(unsafe { s.send_hash(cp, *h, *ms, f) });
                 }
             }
             Err(n) => {
@@ -268,7 +269,7 @@ fn probe(p: &str) -> (String, String) {
 /// Every cycle-58 probe, in hvcc and pdlang mode: the JIT's prints + host sends (each send labelled by the hash of
 /// the output entry its index names, [`send_hook`]) and send results equal the reference machine, for block
 /// partitions 1024 and 1,7,64,480,13; a bang (n = 0) reaches an @hv_event receiver; n = 0 to a float-only receiver
-/// and 5 floats are refused (0), an unknown hash is 1.
+/// and 5 floats are refused (0).
 #[test]
 fn jit_equals_reference_host_params() {
     for mode in [pdparse::CompatMode::Hvcc, pdparse::CompatMode::Pdlang] {
@@ -277,7 +278,6 @@ fn jit_equals_reference_host_params() {
             let mut patch = pdparse::parse_patch(&pd).unwrap();
             patch.compat = mode;
             let mut ev = events(&evs);
-            ev.insert(0, Ok((0x0BAD_F00D, 0.0, vec![1.0])));
             ev.push(Err(64));
             let want = reference_patch(&patch, &ev);
             assert!(!want.0.is_empty(), "{}", p);
@@ -296,11 +296,10 @@ fn jit_equals_reference_host_params() {
         Ok((a, 0.0, vec![])),
         Ok((a, 0.0, vec![1.0, 2.0, 3.0, 4.0, 5.0])),
         Ok((b, 0.0, vec![])),
-        Ok((0x0BAD_F00D, 0.0, vec![])),
         Err(16),
     ];
     let (p, rc) = jit(&pd, &ev, &[16]);
-    assert_eq!(rc, vec![0, 0, 1, 1]);
+    assert_eq!(rc, vec![0, 0, 1]);
     assert_eq!(p, vec![(0, "B".to_string(), "bang".to_string())]);
     assert_eq!((p, rc), reference(&pd, &ev));
 }
@@ -506,7 +505,8 @@ fn param_info_of_owl_attributes_in_hvcc_mode() {
 }
 
 /// A plain host receiver is a type-4 descriptor entry: hvcc's entries keep their indices and come first, the type-4
-/// ones follow by name, with the hash `pdlang_send_message` dispatches on; a patch with no host receiver has none.
+/// ones follow by name, each with hvcc's hash of its name (informational) and `pdlang_send` taking its index; a patch
+/// with no host receiver has none.
 #[test]
 fn param_info_lists_plain_receivers_after_hvccs_entries() {
     type InfoFn = unsafe extern "C" fn(i32, *mut Info) -> i32;
@@ -554,7 +554,7 @@ fn param_info_lists_plain_receivers_after_hvccs_entries() {
             if *ty == 4 {
                 assert_eq!((x.min, x.max, x.def), (0.0, 0.0, 0.0));
                 assert_eq!((s(x.raw), s(x.vtype)), (String::new(), String::new()));
-                // the module dispatches the hash the entry carries
+                // `pdlang_send` queues a float to the entry (the test host finds its index by the hash)
                 let ev = vec![Ok((x.hash, 0.0, vec![1.0])), Err(64)];
                 let (trace, rcs) = jit(&pd, &ev, &[64]);
                 assert_eq!(rcs, vec![1], "{} {:?}", name, trace);

@@ -238,8 +238,8 @@ USAGE: pdlang [options] <file.pd>
 
 Compiles one patch to an object file (-c, the default), to assembly (-S) or to LLVM IR
 (-emit-llvm). The object exports pdlang's persistent-state ABI: pdlang_ctx_size,
-pdlang_init and pdlang_process, plus pdlang_send_message, pdlang_send, pdlang_param_info
-and pdlang_process_in when the patch has host messages, parameters or audio input
+pdlang_init and pdlang_process, plus pdlang_send, pdlang_param_info and
+pdlang_process_in when the patch has host messages, parameters or audio input
 (docs/STATE-ABI.md). No flag selects another ABI. -emit-header writes a C header that
 declares the entry points of the object. There is no link step.
 
@@ -342,7 +342,7 @@ OPTIONS:
                           No effect in hvcc mode, which keeps hvcc's 8 slots.
   --host-receive=<name>[,<name>...]
                           Expose these plain receives to the host (repeatable): each takes
-                          pdlang_send_message and pdlang_send (a bang, 1-4 floats) and has a
+                          pdlang_send (a bang, 1-4 floats) and has a
                           descriptor entry.
                           Receives with an extern attribute (@hv_param, @hv_event, ...), the
                           MIDI input names and a value GUI's receive nothing sends to are

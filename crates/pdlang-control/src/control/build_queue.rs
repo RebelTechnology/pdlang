@@ -1024,7 +1024,7 @@ fn bq_host_recvs(
         bus, param_recv, ..
     } = b;
     // Cycle 54 (B60 step 1): in a patch with a MIDI input object, every receive of one of hvcc's
-    // MIDI input receiver names is a HOST receiver (addressed by its hash, `pdlang_send_message`).
+    // MIDI input receiver names is a HOST receiver (a type-4 descriptor entry, addressed by its index, `pdlang_send`).
     // Cycle 87 (B98): with or without a MIDI input object (hvcc's receiver set keys on the receiver names, quotes
     // midirecv-cycle87 RV01-RV05).
     let midi = patch
@@ -2359,8 +2359,8 @@ const PARAM_SEND_OUT: u32 = 5;
 /// (type 4), every host receiver that is no extern, the MIDI input names (`__hv_notein`, ...) among them, one per
 /// name in byte order of the name (the MIDI names merged with the plain ones); then the "send out" entries (type 5),
 /// one per MIDI output send name of the expanded patch (`s __hv_<x>out @hv_param`, a `noteout`'s or a user's), in
-/// byte order of the name. A type-4 entry's hash is the one `pdlang_send_message` dispatches on, a type-5 entry's
-/// the one the reference machine labels its host send with; min / max / def are 0 and `raw` / `vtype` are empty.
+/// byte order of the name. A type-4 entry's hash is the one the reference machine's host events address its
+/// receiver by, a type-5 entry's the one it labels its host send with; min / max / def are 0 and `raw` / `vtype` are empty.
 fn bq_recv_in_params(c: &BqCtx, mut params: Vec<HostParam>) -> Vec<HostParam> {
     let own = |name: &str, ptype: u32| HostParam {
         name: name.to_string(),

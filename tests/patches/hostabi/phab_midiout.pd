@@ -1,0 +1,16 @@
+#N canvas 0 0 600 400 12;
+#X obj 20 20 notein;
+#X obj 20 200 noteout;
+#X obj 220 20 r foo @hv_param 0 10 0;
+#X obj 220 200 ctlout 7 2;
+#X obj 120 120 s Level @hv_param;
+#X obj 380 20 r Gain @hv_param 0 1 0;
+#X obj 380 80 t b;
+#X obj 380 140 s Done @hv_event;
+#X obj 20 300 dac~;
+#X connect 0 0 1 0;
+#X connect 0 1 1 1;
+#X connect 0 1 4 0;
+#X connect 2 0 3 0;
+#X connect 5 0 6 0;
+#X connect 6 0 7 0;

@@ -106,8 +106,8 @@ pub(crate) fn queue_list_right_refusal_at(ty: &str, detail: &str) -> String {
 pub(crate) const QUEUE_ARGS_REFUSAL: &str =
     "creation args of a libs/pd abstraction that pdlang does not verify on the run-time queue path";
 
-/// Cycle 54: one step of a host event list: `Ok((hash, delay_ms, floats))` = a
-/// `pdlang_send_message` call between blocks, `Err(n)` = a `pdlang_process` of n samples.
+/// Cycle 54: one step of a host event list: `Ok((hash, delay_ms, floats))` = a host message to the receiver of that
+/// hvcc hash between blocks (a `pdlang_send` to its input entry's index), `Err(n)` = a `pdlang_process` of n samples.
 pub type HostEvent = Result<(u32, f64, Vec<f32>), u32>;
 
 /// Cycle 54 (B60 step 1): hvcc's MIDI input objects (libs/pd/<x>in.pd, quotes [L1]-[L8]).
@@ -134,7 +134,7 @@ pub(crate) const MIDI_IN_RECEIVERS: [&str; 8] = [
     "__hv_touchin",
 ];
 /// Host messages of 1..=HOST_MAX_FLOATS floats are delivered (and a bang, n = 0, to an `@hv_event` receiver); any
-/// other count is refused by `pdlang_send_message`. Each host receiver is ONE dispatch target whose payload is the
+/// other count is refused by `pdlang_send`. Each host receiver is ONE dispatch target whose payload is the
 /// atoms in words 0..HOST_MAX_FLOATS and the message header in word `HOST_MAX_FLOATS` ([`super::QTarget::host_header`]).
 pub const HOST_MAX_FLOATS: u32 = 4;
 /// Cycle 54: queue nodes for pending host messages (hvcc: an 11 KB input ring buffer, test_midi.cpp's
@@ -714,7 +714,7 @@ fn connected_plain_recvs(p: &Patch) -> Vec<(usize, String, bool)> {
 /// (a bang and 1..4 floats) with the receive's whole downstream body in each, about 700 B of code per name (measured with
 /// `35ea9b65:harness/evidence/hostall-cycle94/cost94.sh`); making all of a large patch's internal buses addressable is not small
 /// (FascinationMachine V: 18 `$0` buses, ARM `.text` +29 %, from smaller than hvcc to larger: G4). The names over a limit are named
-/// in ONE warning and answered 0 by `pdlang_send_message`, like any name the plan cannot take. GLOBAL names (the buses a host is
+/// in ONE warning and answered 0 by `pdlang_send`, like any name the plan cannot take. GLOBAL names (the buses a host is
 /// meant to address) get the larger share; a `$0`-derived name ("1002-vol": hvcc numbers `$0` from 1000, so it is private to its
 /// abstraction instance and the host must know the instance number) the smaller. A patch with up to this many of each (every probe,
 /// j93e, the corpus) is unaffected by the limits.
