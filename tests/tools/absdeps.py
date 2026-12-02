@@ -212,8 +212,9 @@ def problems(paths):
             continue
         for f, c in missing(path, known):
             want = os.path.relpath(os.path.join(os.path.dirname(f), c + ".pd"), TESTS)
-            out.append(f"{os.path.relpath(path, TESTS)}: {os.path.relpath(f, TESTS)} instantiates `{c}`, which is "
-                       f"no class pdlang knows and no abstraction file ({want} is missing)")
+            via = "" if f == path else f" (through its abstraction {os.path.relpath(f, TESTS)})"
+            out.append(f"{os.path.relpath(path, TESTS)}{via} instantiates `{c}`, which is no class pdlang knows "
+                       f"and no abstraction file: {want} is missing")
     return out
 
 
