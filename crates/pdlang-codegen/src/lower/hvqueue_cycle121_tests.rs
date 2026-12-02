@@ -1,6 +1,6 @@
 //! Cycle 121 (w1-hvqueue, B115 part 1): hvcc mode's run-time queue is hvcc's `HvMessageQueue` (a node pool, a free
 //! list, a list sorted by timestamp, insert after equal timestamps, pop from the head, `mq_removeMessage` for a
-//! cleared delay) with host messages inserted directly by `pdlang_send_message`. The JIT of the ctx module against
+//! cleared delay) with host messages inserted directly by `pdlang_send`. The JIT of the ctx module against
 //! the reference machine (`QueuePlan::run_host`) and against the order each test pins by hand: the loadbang node
 //! first, FIFO on equal times, a delay's clear (`stop`, a retrigger) and flush, the 257th pending host message
 //! refused, and the pool's nodes reused once the queue drains.
@@ -68,12 +68,11 @@ fn jit(pd: &str, ev: &[Ev]) -> (Vec<(u32, String, String)>, Vec<i32>) {
     ee.add_global_mapping(&f, hook as *const () as usize);
     type SizeFn = unsafe extern "C" fn() -> i32;
     type InitFn = unsafe extern "C" fn(*mut u8, f64);
-    type SendFn = unsafe extern "C" fn(*mut u8, u32, f64, *const f32, i32) -> i32;
     let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
     let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
     let proc_ = crate::lower::abi::test_proc::PlanarProc::get(&ee).unwrap();
     // exported only with a host receiver
-    let sendf = unsafe { ee.get_function::<SendFn>("pdlang_send_message") }.ok();
+    let sendf = crate::lower::test_send::HostSend::get(&ee).ok();
     let sz = unsafe { size.call() } as usize;
     let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16 + 1];
     let cp = ctxbuf.as_mut_ptr() as *mut u8;
@@ -84,8 +83,8 @@ fn jit(pd: &str, ev: &[Ev]) -> (Vec<(u32, String, String)>, Vec<i32>) {
     for e in ev {
         match e {
             Ok((h, ms, f)) => {
-                let s = sendf.as_ref().expect("pdlang_send_message");
-                rcs.push(unsafe { s.call(cp, *h, *ms, f.as_ptr(), f.len() as i32) })
+                let s = sendf.as_ref().expect("pdlang_send");
+                rcs.push(unsafe { s.send_hash(cp, *h, *ms, f) })
             }
             Err(n) => unsafe { proc_.call(cp, out.as_mut_ptr(), *n as i32) },
         }

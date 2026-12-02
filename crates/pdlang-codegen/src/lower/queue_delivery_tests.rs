@@ -162,7 +162,7 @@ fn jit_equals_reference_runtime_binops_unops() {
 }
 
 /// Cycle 113 (w2-snapshot, D2): one host step of [`run_snap`]: process `n` samples (in the run's partition), or send
-/// a bang to the host receiver `name` (`pdlang_send_message`, no floats, no delay).
+/// a bang to the host receiver `name` (`pdlang_send` to its input entry, no floats, no delay).
 enum Step {
     Process(usize),
     Bang(&'static str),
@@ -192,7 +192,6 @@ fn run_snap(
     ee.add_global_mapping(&f, hook as *const () as usize);
     type SizeFn = unsafe extern "C" fn() -> i32;
     type InitFn = unsafe extern "C" fn(*mut u8, f64);
-    type SendFn = unsafe extern "C" fn(*mut u8, u32, f64, *const f32, i32) -> i32;
     let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
     let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
     let proc_ = crate::lower::abi::test_proc::PlanarProc::get(&ee).unwrap();
@@ -215,10 +214,8 @@ fn run_snap(
                 }
             }
             Step::Bang(name) => {
-                let send =
-                    unsafe { ee.get_function::<SendFn>("pdlang_send_message") }.expect("exported");
-                let h = pdlang_control::control::hv_hash_str(name);
-                let rc = unsafe { send.call(cp, h, 0.0, std::ptr::null(), 0) };
+                let send = crate::lower::test_send::HostSend::get(&ee).expect("exported");
+                let rc = unsafe { send.send_name(cp, name, 0.0, &[]) };
                 assert_eq!(rc, 1, "queued");
             }
         }

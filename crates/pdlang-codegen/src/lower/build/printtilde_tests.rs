@@ -5,7 +5,7 @@
 use super::*;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
-use pdlang_control::control::{hv_hash_str, ControlPlan, QueuePlan};
+use pdlang_control::control::{ControlPlan, QueuePlan};
 use pdlang_front::pdparse::CompatMode;
 use std::cell::RefCell;
 use std::os::raw::{c_char, c_int};
@@ -111,7 +111,6 @@ fn run(
 ) -> Vec<Vec<(u32, String)>> {
     type SizeFn = unsafe extern "C" fn() -> i32;
     type InitFn = unsafe extern "C" fn(*mut u8, f64);
-    type SendFn = unsafe extern "C" fn(*mut u8, u32, f64, *const f32, i32) -> i32;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
     let ctx = Context::create();
     let mut patch = pdparse::parse_patch(text).expect("parses");
@@ -129,20 +128,20 @@ fn run(
     // a module with an `adc~` exports `pdlang_process_in` instead of `pdlang_process`
     let proc_in = crate::lower::abi::test_proc::PlanarProcIn::get(&ee).ok();
     let proc_ = crate::lower::abi::test_proc::PlanarProc::get(&ee).ok();
-    let send = unsafe { ee.get_function::<SendFn>("pdlang_send_message") }.expect("host receiver");
+    let send = crate::lower::test_send::HostSend::get(&ee).expect("host receiver");
     let sz = unsafe { size.call() } as usize;
     let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz.div_ceil(16)];
     let cp = ctxbuf.as_mut_ptr() as *mut u8;
     POSTS.with(|p| p.borrow_mut().clear());
     unsafe { init.call(cp, 48000.0) };
-    let hash = hv_hash_str("hb");
+    let hb = send.index_of_name("hb").expect("an input entry for `hb`");
     let mut out = vec![0f32; 2 * 64];
     let mut posts = Vec::new();
     for t in 0..ticks {
         for msg in msgs(t) {
             let rc = match msg {
-                Some(f) => unsafe { send.call(cp, hash, 0.0, &f, 1) },
-                None => unsafe { send.call(cp, hash, 0.0, std::ptr::null(), 0) },
+                Some(f) => unsafe { send.send(cp, hb, 0.0, &[f]) },
+                None => unsafe { send.send(cp, hb, 0.0, &[]) },
             };
             assert_eq!(rc, 1, "a host message is queued");
         }

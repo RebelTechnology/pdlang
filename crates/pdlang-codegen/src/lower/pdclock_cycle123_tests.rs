@@ -79,11 +79,10 @@ fn jit(pd: &str, ev: &[Ev]) -> (Prints, Vec<i32>) {
     ee.add_global_mapping(&f, hook as *const () as usize);
     type SizeFn = unsafe extern "C" fn() -> i32;
     type InitFn = unsafe extern "C" fn(*mut u8, f64);
-    type SendFn = unsafe extern "C" fn(*mut u8, u32, f64, *const f32, i32) -> i32;
     let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
     let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
     let proc_ = crate::lower::abi::test_proc::PlanarProc::get(&ee).unwrap();
-    let sendf = unsafe { ee.get_function::<SendFn>("pdlang_send_message") }.ok();
+    let sendf = crate::lower::test_send::HostSend::get(&ee).ok();
     let sz = unsafe { size.call() } as usize;
     let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16 + 1];
     let cp = ctxbuf.as_mut_ptr() as *mut u8;
@@ -94,8 +93,8 @@ fn jit(pd: &str, ev: &[Ev]) -> (Prints, Vec<i32>) {
     for e in ev {
         match e {
             Ok((h, ms, f)) => {
-                let s = sendf.as_ref().expect("pdlang_send_message");
-                rcs.push(unsafe { s.call(cp, *h, *ms, f.as_ptr(), f.len() as i32) })
+                let s = sendf.as_ref().expect("pdlang_send");
+                rcs.push(unsafe { s.send_hash(cp, *h, *ms, f) })
             }
             Err(n) => {
                 // in pieces of at most 4096 samples (the output buffer)
