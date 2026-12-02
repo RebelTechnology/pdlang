@@ -1,0 +1,8 @@
+0 float h3f 1
+64 bang !h3f
+64 msg !h3f s:symbol s:foo
+128 msg h3f f:2 f:3
+128 bang h3e
+192 msg !h3s s:symbol s:foo
+192 bang !h3s
+256 msg h3f f:1 f:2 f:3 f:4

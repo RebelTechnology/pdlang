@@ -337,3 +337,28 @@ fn a_bang_arm_that_fails_is_left_out() {
         assert_eq!(h3_takes(&e, "e"), vec![0, 1, 2, 3, 4], "{mode:?}");
     }
 }
+
+/// `--host-atoms=float`: no receiver gets an added arm (bang, `symbol S`, selector), so a plain receiver takes 1..=4
+/// floats only and an `@hv_event` one also its bang, in every mode; hvcc mode's plan is the same at either value.
+#[test]
+fn host_atoms_float_leaves_out_the_added_arms() {
+    use crate::pdparse::CompatMode;
+    let float = |mode| super::with_host_atoms(super::HostAtoms::Float, || h3_plan(mode, None));
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang, CompatMode::Hvcc] {
+        let q = float(mode);
+        assert_eq!(h3_takes(&q, "a"), vec![1, 2, 3, 4], "{mode:?}");
+        assert_eq!(h3_takes(&q, "b"), vec![1, 2, 3, 4], "{mode:?}");
+        assert_eq!(h3_takes(&q, "e"), vec![0, 1, 2, 3, 4], "{mode:?}");
+        for t in q.targets.iter().filter(|t| t.host.is_some()) {
+            assert!(
+                t.host_hdrs.iter().all(|h| (h >> 8) & 3 != 2),
+                "{mode:?}: a symbol arm {:?}",
+                t.host_hdrs
+            );
+        }
+    }
+    let all = h3_plan(CompatMode::Hvcc, None);
+    let q = float(CompatMode::Hvcc);
+    assert_eq!(q.targets.len(), all.targets.len());
+    assert_eq!(q.cells, all.cells);
+}

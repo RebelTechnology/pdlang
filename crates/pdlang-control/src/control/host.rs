@@ -133,11 +133,16 @@ pub(crate) const MIDI_IN_RECEIVERS: [&str; 8] = [
     "__hv_polytouchin",
     "__hv_touchin",
 ];
-/// Host messages of 1..=HOST_MAX_FLOATS floats are delivered, and a bang (n = 0) to an `@hv_event` receiver (hvcc
-/// mode) or to every host receiver whose first-hop boxes take one (the pd modes, docs/DESIGN-host-abi.md section 2);
-/// any other message is refused by `pdlang_send`. Each host receiver is ONE dispatch target whose payload is the
-/// atoms in words 0..HOST_MAX_FLOATS and the message header in word `HOST_MAX_FLOATS` ([`super::QTarget::host_header`]).
+/// Host messages of at most HOST_MAX_FLOATS atoms are delivered: 1..=HOST_MAX_FLOATS floats, and a bang (n = 0) to an
+/// `@hv_event` receiver (hvcc mode) or to every host receiver (the pd modes), whose first-hop boxes take it; in the pd
+/// modes also `symbol S` and a selector the receiver takes (docs/DESIGN-host-abi.md section 2). Any other message is
+/// refused by `pdlang_send`. Each host receiver is ONE dispatch target whose payload is the atoms in words
+/// 0..HOST_MAX_FLOATS and the message header in word `HOST_MAX_FLOATS` ([`super::QTarget::host_header`]).
 pub const HOST_MAX_FLOATS: u32 = 4;
+/// A pd-mode host target has a symbol or selector arm only for a selector whose id ([`super::QueuePlan::syms`]) is
+/// below this: the id is the header's bits 16-31 ([`super::QTarget::host_sym_header`]), and below 2^14 the header's
+/// bits as an f32 are a finite, non-negative value.
+pub const HOST_SEL_ID_MAX: u32 = 1 << 14;
 /// Cycle 54: queue nodes for pending host messages (hvcc: an 11 KB input ring buffer, test_midi.cpp's
 /// `hv_heavy_new_with_options(48000.0, 10, 11, 0)`); a send beyond them returns 0 (hvcc: false).
 pub const HOST_NODES: u32 = 256;
@@ -389,6 +394,42 @@ pub fn with_host_receives<R>(names: Option<Vec<String>>, f: impl FnOnce() -> R) 
         }
     }
     let _restore = Restore(HOST_RECEIVES.with(|c| c.replace(names)));
+    f()
+}
+
+/// The host messages a pd-mode host receiver takes (`--host-atoms=`, docs/DESIGN-host-abi.md section 2), one setting
+/// for the whole build; hvcc mode builds the same either way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum HostAtoms {
+    /// 1..=HOST_MAX_FLOATS floats, and a bang only to an `@hv_event` receiver (and the MIDI input receivers): the
+    /// smallest `pdlang_send`, for a host that sends floats only (OWL).
+    Float,
+    /// Also a bang, `symbol S` of a symbol the patch knows, and the selectors (with floats) a receiver's first hop
+    /// takes, each as `[r NAME]` passes it on: what a Pd receive accepts.
+    #[default]
+    All,
+}
+
+thread_local! {
+    /// The host message kinds of the build running on this thread ([`with_host_atoms`]).
+    static HOST_ATOMS: std::cell::Cell<HostAtoms> = const { std::cell::Cell::new(HostAtoms::All) };
+}
+
+/// The host message kinds of the build running on this thread: what `--host-atoms=` set through [`with_host_atoms`],
+/// [`HostAtoms::All`] outside one.
+pub fn host_atoms() -> HostAtoms {
+    HOST_ATOMS.with(|c| c.get())
+}
+
+/// Run `f` with [`host_atoms`] = `a`, then restore the previous value (on a panic too).
+pub fn with_host_atoms<R>(a: HostAtoms, f: impl FnOnce() -> R) -> R {
+    struct Restore(HostAtoms);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            HOST_ATOMS.with(|c| c.set(self.0));
+        }
+    }
+    let _restore = Restore(HOST_ATOMS.with(|c| c.replace(a)));
     f()
 }
 

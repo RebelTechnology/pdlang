@@ -58,6 +58,8 @@ pub(crate) struct Options {
     pub(crate) text_line_cap: usize,
     /// `--max-pending-messages`: the largest pool of a run-time queue delay (libpd / pdlang mode).
     pub(crate) max_pending_messages: u32,
+    /// `--host-atoms=float|all`: the host messages a pd-mode host receiver takes (default `all`).
+    pub(crate) host_atoms: pdlang_control::control::HostAtoms,
     /// `--host-receive=<name>[,<name>...]`, every one in command-line order: the plain receives exposed to the host.
     pub(crate) host_receives: Vec<String>,
     /// `--host-receive-all`: expose every connected plain receive (hvcc's and libpd's rule).
@@ -340,6 +342,12 @@ OPTIONS:
                           default 256. A message past it is dropped and posts once (warning
                           delay-pool-cap). The pool's state grows by about one word per slot.
                           No effect in hvcc mode, which keeps hvcc's 8 slots.
+  --host-atoms=<kinds>    The host messages a host receiver takes in libpd and pdlang mode:
+                          all (the default) a bang, 1-4 floats, 'symbol S' of a symbol the
+                          patch knows and the selectors its first boxes take, as Pd's [r]
+                          passes them on; float only 1-4 floats (a bang only for @hv_event),
+                          the smallest pdlang_send, for a host that sends floats only (OWL).
+                          No effect in hvcc mode.
   --host-receive=<name>[,<name>...]
                           Expose these plain receives to the host (repeatable): each takes
                           pdlang_send (a bang, 1-4 floats) and has a
@@ -748,6 +756,20 @@ fn parse_max_pending_messages(value: &str) -> Result<u32, UsageError> {
     })
 }
 
+/// The value of `--host-atoms=<kinds>`: `float` or `all`. The error is the whole usage message (shared with the
+/// render commands' own parser), in `--max-pending-messages`'s style.
+pub(crate) fn host_atoms_value(value: &str) -> Result<pdlang_control::control::HostAtoms, String> {
+    use pdlang_control::control::HostAtoms;
+    match value {
+        "float" => Ok(HostAtoms::Float),
+        "all" => Ok(HostAtoms::All),
+        v => Err(format!(
+            "invalid value '{}' in '--host-atoms': must be float or all",
+            v
+        )),
+    }
+}
+
 /// The names of one `--host-receive=<name>[,<name>...]` value; an empty name (an empty value, `a,,b`, a trailing comma)
 /// is the error (shared with the render commands' own parser).
 pub(crate) fn host_receive_names(value: &str) -> Result<Vec<String>, String> {
@@ -799,6 +821,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         max_sample_rate: None,
         text_line_cap: pdlang_control::control::TEXT_LINE_CAP,
         max_pending_messages: pdlang_control::control::PD_DELAY_SLOTS_MAX,
+        host_atoms: pdlang_control::control::HostAtoms::All,
         host_receives: Vec::new(),
         host_receive_all: false,
         noise_seeds: None,
@@ -918,6 +941,9 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
             _ if a.starts_with("--max-pending-messages=") => {
                 o.max_pending_messages =
                     parse_max_pending_messages(&a["--max-pending-messages=".len()..])?
+            }
+            _ if a.starts_with("--host-atoms=") => {
+                o.host_atoms = host_atoms_value(&a["--host-atoms=".len()..]).map_err(err)?
             }
             "--host-receive-all" => o.host_receive_all = true,
             _ if a.starts_with("--host-receive=") => o
@@ -1483,6 +1509,37 @@ mod tests {
             );
         }
         assert!(msg(&[&format!("{}=0", f), "x.pd"]).contains("must be 1..4096"));
+    }
+
+    /// `--host-atoms=float|all`: `all` by default, the last one wins; any other value (an empty one too) is a usage
+    /// error naming the value, in `--max-pending-messages`'s style.
+    #[test]
+    fn host_atoms_is_parsed() {
+        use pdlang_control::control::HostAtoms;
+        assert_eq!(opts(&["x.pd"]).host_atoms, HostAtoms::All);
+        assert_eq!(
+            opts(&["--host-atoms=float", "x.pd"]).host_atoms,
+            HostAtoms::Float
+        );
+        assert_eq!(
+            opts(&["--host-atoms=float", "--host-atoms=all", "x.pd"]).host_atoms,
+            HostAtoms::All
+        );
+        assert_eq!(
+            opts(&["--host-atoms=all", "--host-atoms=float", "x.pd"]).host_atoms,
+            HostAtoms::Float
+        );
+        for bad in ["", "Float", "floats", "symbol", "all,float"] {
+            let m = msg(&[&format!("--host-atoms={}", bad), "x.pd"]);
+            assert!(
+                m.contains(&format!(
+                    "invalid value '{}' in '--host-atoms': must be float or all",
+                    bad
+                )),
+                "{}",
+                m
+            );
+        }
     }
 
     /// `--symbol-prefix=<id>`: empty by default, a C-identifier prefix as given, the last one wins;

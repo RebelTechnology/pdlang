@@ -153,6 +153,11 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
     folder>` and links the class's C as for a built-in external (above). Only pdlang's side reads it: libpd carries
     the class itself. Per patch, not per family, so a row of any family can load a descriptor. `make validate` fails
     on a value that is not one folder of the repository.
+  - `HOST_ATOMS.<patch> := float`: a libpd / pdlang patch whose receivers must take floats only, and a bang only as
+    an `@hv_event` receiver (`phab_h3float`: its bang and `symbol` events are `!` events); `tools/render.sh` then
+    builds it with `--host-atoms=float` (docs/CLI.md). `make validate` fails on another value and on a patch with no
+    libpd or pdlang row. `harness/irdiff_mode.sh` does not read it (`tools/irrows.py` lists the patch with
+    `render.sh`'s receive rule and ext path only), so an irdiff compares such a patch at the default, `all`.
   - `WASM_GOLDEN.<patch> := 1`, `FMATH_HOST.<patch> := <check>...` and `HOST_BLOCKS.<name> := <N>...`: the emcc
     golden of a patch's wasm32 row, its `-fmathhost` rows and the host-block rows (below, "Targets", "Maths from the
     host", "Host blocks").

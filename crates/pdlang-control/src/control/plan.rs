@@ -73,10 +73,12 @@ impl ControlPlan {
         let bang_fail = super::build_queue::HOST_BANG_FAIL_TEST.with(|c| c.borrow().clone());
         // The written-text line capacity (`--text-line-cap`) and the pd-mode delay pool cap (`--max-pending-messages`)
         // are per-thread settings too: they follow the build.
-        // So is the set of receives exposed to the host (`--host-receive`).
+        // So are the set of receives exposed to the host (`--host-receive`) and the host message kinds
+        // (`--host-atoms`).
         let cap = text_line_cap();
         let pool_cap = super::pd_delay_slots_max();
         let exposed = super::host_receives();
+        let atoms = super::host_atoms();
         std::thread::scope(|s| {
             match std::thread::Builder::new()
                 .stack_size(CTL_STACK_BYTES)
@@ -90,9 +92,11 @@ impl ControlPlan {
                     with_text_line_cap(cap, || {
                         super::with_max_pending_messages(pool_cap, || {
                             super::with_host_receives(exposed, || {
-                                Self::build_on_stack(patch)
-                                    .map_err(|e| Self::pd_garray_method_err(patch, e))
-                                    .and_then(|p| Self::check_pd_table_lists(patch, p))
+                                super::with_host_atoms(atoms, || {
+                                    Self::build_on_stack(patch)
+                                        .map_err(|e| Self::pd_garray_method_err(patch, e))
+                                        .and_then(|p| Self::check_pd_table_lists(patch, p))
+                                })
                             })
                         })
                     })

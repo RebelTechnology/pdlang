@@ -64,9 +64,14 @@ fmath=
 if [ -n "$FMATH_HOST" ]; then
   fmath=-fmath=host
 fi
+# HOST_ATOMS non-empty (the patch's HOST_ATOMS argument, rules.mk: `float`) builds it with --host-atoms=<that value>.
+atoms=
+if [ -n "$HOST_ATOMS" ]; then
+  atoms="--host-atoms=$HOST_ATOMS"
+fi
 rm -f "$base.info" "$base.devinfo" "$base.undef"
 "$PDLANG_BIN" "$pd" -fcompat="$mode" ${recv:+"$recv"} ${extpath:+"$extpath"} ${tflag:+"$tflag"} ${fmath:+"$fmath"} \
-  -c -o "$base.o" 2> "$base.log"
+  ${atoms:+"$atoms"} -c -o "$base.o" 2> "$base.log"
 rc=$?
 echo "pdlang-rc $rc" >> "$base.log"
 if [ -n "$info" ]; then

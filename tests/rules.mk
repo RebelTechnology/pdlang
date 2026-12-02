@@ -198,8 +198,12 @@ $(foreach e,$(EVENTS),$(eval golden/libpd/$(basename $(notdir $(e))).out $(call 
 #   built-in descriptor, Pd's loop~ in patches/extpath/), the descriptor folder relative to the repository root;
 #   render.sh then builds it with --ext-path=<that folder>. Only pdlang's side reads it (libpd carries the class
 #   itself). patch_ext_path is the folder for such a patch (empty otherwise).
+# - HOST_ATOMS.<patch> := float: a libpd / pdlang patch whose receivers take floats only (and a bang only as an
+#   `@hv_event` receiver); render.sh then builds it with --host-atoms=float. patch_host_atoms is `float` for such a
+#   patch (empty otherwise: the default, all).
 patch_receive_all = $(RECEIVE_ALL.$*)
 patch_ext_path = $(strip $(EXT_PATH.$*))
+patch_host_atoms = $(strip $(HOST_ATOMS.$*))
 
 # The attributes of an hvcc golden's render, its folder's qualifiers (hvcc_goldens above): every render of the patch,
 # its golden's and its rows' outputs alike, takes them, the golden's from its folder name (the hvcc golden rules
@@ -243,7 +247,7 @@ host-thumbv7em.o: $(HOST_SRC)
 	$(ARM_CC) -O2 -Wall -c $< -o $@
 
 render_env = RECEIVE_ALL=$(patch_receive_all) EXT_PATH=$(patch_ext_path) SR=$(patch_sr) FRAMES=$(patch_frames) \
-    HOST_SENDS=$(patch_host_sends) PARAM_INFO=$(patch_param_info)
+    HOST_SENDS=$(patch_host_sends) PARAM_INFO=$(patch_param_info) HOST_ATOMS=$(patch_host_atoms)
 %-pdlang.out: %.pd $(PDLANG_BIN) host.o
 	@$(render_env) sh $(TESTS)/tools/render.sh pdlang $(patch_pd) $@ $(patch_events)
 %-libpd.out: %.pd $(PDLANG_BIN) host.o

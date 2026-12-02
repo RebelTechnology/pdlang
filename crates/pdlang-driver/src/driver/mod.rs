@@ -355,7 +355,13 @@ fn queue_refusal(req: &compile::Request) -> Option<String> {
         let (patch, _) = pdlang_control::control::with_host_receives(exposed.clone(), || {
             pdlang_control::control::without_unexposed_recvs(&patch)
         });
-        crate::queue_verdict(&patch, exposed, req.text_line_cap, req.max_pending_messages)
+        crate::queue_verdict(
+            &patch,
+            exposed,
+            req.text_line_cap,
+            req.max_pending_messages,
+            req.host_atoms,
+        )
     });
     verdict.err()
 }
@@ -548,6 +554,7 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
         sym_prefix: &o.sym_prefix,
         text_line_cap: o.text_line_cap,
         max_pending_messages: o.max_pending_messages,
+        host_atoms: o.host_atoms,
         // The public driver exposes only the receives the user names (`--host-receive`), all with `--host-receive-all`.
         host_receives: (!o.host_receive_all).then_some(o.host_receives.as_slice()),
     };
