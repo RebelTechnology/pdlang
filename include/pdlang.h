@@ -88,9 +88,6 @@ int32_t pdlang_num_inputs(void);
 /* Like pdlang_process with input: in[c] is input channel c+1's buffer of n floats; in[c] may equal an out[k]. */
 void pdlang_process_in(void *ctx, const float *const *in, float *const *out, int32_t n);
 
-/* Queue a message of n floats for a receiver; 1 = queued, 0 = refused. */
-int32_t pdlang_send_message(void *ctx, uint32_t receiver_hash, double delay_ms, const float *atoms, int32_t n);
-
 /* Queue a message for the input entry at pdlang_param_info index receiver: n float atoms, or a bang (n == 0); 1 = queued, 0 = refused. */
 int32_t pdlang_send(void *ctx, int32_t receiver, double delay_ms, const pdlang_atom *atoms, int32_t n);
 
@@ -99,6 +96,18 @@ int32_t pdlang_param_info(int32_t index, pdlang_param_info_t *info);
 
 /* Describe ctx block number index (0 = hot); returns the block count. info == NULL returns the count. */
 int32_t pdlang_block_info(int32_t index, pdlang_block_info_t *info);
+
+/* Source compatibility for a float-only host, no ABI symbol: queue a message of n floats
+ * (0 <= n <= PDLANG_SEND_MESSAGE_MAX) for the input entry at pdlang_param_info index receiver
+ * through pdlang_send; 1 = queued, 0 = refused. */
+#define PDLANG_SEND_MESSAGE_MAX 16
+static inline int32_t pdlang_send_message(void *ctx, int32_t receiver, double delay_ms,
+                                          const float *f, int32_t n) {
+  pdlang_atom a[PDLANG_SEND_MESSAGE_MAX];
+  if (n < 0 || n > PDLANG_SEND_MESSAGE_MAX) return 0;
+  for (int32_t i = 0; i < n; i++) { a[i].type = 1; a[i].f = f[i]; a[i].s = 0; }
+  return pdlang_send(ctx, receiver, delay_ms, a, n);
+}
 
 /* The host hooks: the object calls these and the host defines the ones its object calls (the
  * patch's own header lists them; a missing one fails at the link). Never prefixed: coexisting

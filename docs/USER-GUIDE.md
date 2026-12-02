@@ -177,7 +177,7 @@ The C interface of every object is one fixed header, `include/pdlang.h` in the p
 point an object may define and every function a host may have to define, each with its C declaration. Compile your
 program with `-I <pdlang>/include`. `-emit-header` writes the header of one object, which includes `pdlang.h` and adds
 what differs per patch: it lists the functions the object defines and the ones your program must define (a patch
-without host messages has no `pdlang_send_message`, a patch that prints needs `pdlang_host_print`):
+without host messages has no `pdlang_send`, a patch that prints needs `pdlang_host_print`):
 
 ```sh gate
 pdlang -c -emit-header examples/host-c/tone.pd -o "$OUT/tone-h.o"
@@ -190,7 +190,6 @@ grep -E '^(int32_t|void) pdlang_(process|host_print)\(' include/pdlang.h
  *   pdlang_init
  *   pdlang_init_blocks
  *   pdlang_process
- *   pdlang_send_message
  *   pdlang_send
  *   pdlang_param_info
  *   pdlang_block_info
@@ -556,11 +555,16 @@ the next block, so `k * 1000 / sr` puts it at sample k), while the messages the 
 `pipe`, ...) run at the start of Pd's 64-sample tick, as in vanilla Pd; `-fcompat=libpd` applies host messages at tick
 starts too (docs/STATE-ABI.md, "Host message input"). Any plain `[r name]` of the patch that is connected is addressable the same way, and so are the
 MIDI input objects (`notein`, `ctlin`, ...: each listens on a type-4 entry named after its receiver, `__hv_notein`, ...).
-The older `pdlang_send_message(ctx, hash, delay_ms, floats, n)` addresses the receive by the hash of its name (the entry's
-`hash`) and takes floats only; it is still exported.
+A host that sends only floats can call `pdlang.h`'s `pdlang_send_message(ctx, index, delay_ms, floats, n)`, a `static
+inline` wrapper that builds the float atoms (at most `PDLANG_SEND_MESSAGE_MAX`, 16) and calls `pdlang_send`: it takes the
+same descriptor index, and it is no symbol of the object (the hash-addressed call of that name is gone).
 
 ```c from=examples/host-c/main.c
 return pdlang_send(ctx, index, 0.0, &a, 1) == 1;
+```
+
+```c from=examples/host-c/main.c
+if (b == nblk / 2 && b != 0 && pdlang_send_message(ctx, freq_index, 0.0, &freq_b, 1) != 1) return 5;
 ```
 
 **The range is a contract.** The `min` and `max` of `@hv_param` are promises you make: send values inside them. pdlang

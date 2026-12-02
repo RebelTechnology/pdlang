@@ -152,8 +152,8 @@ compile-time (read-only), otherwise refused until a run-time-length list exists 
 
 **symbolatom (pd modes).** A cell holding an id, initial 0 (the empty symbol): `symbol` / `float` (stores the id of
 `float`) / `list` set it and output it, `set` stores only, `bang` outputs it, to its outlet and its send name. Its
-receive name is a host input carrying a symbol (`pdlang_send_message` takes floats today: a host symbol needs an ABI
-addition, Q5); without that, a `symbolatom` fed only from the patch is built and one with a receive name is refused.
+receive name is a host input carrying a symbol (`pdlang_send` takes floats today: a host symbol needs its symbol atoms,
+docs/DESIGN-host-abi.md H3, Q5); without that, a `symbolatom` fed only from the patch is built and one with a receive name is refused.
 
 ## 3. ctx / state cost and hvcc mode
 
@@ -425,7 +425,8 @@ cap each, Q4 (a), Q5 (b), Q7 (a); every mode stays static (one fixed, host-alloc
   `text get` of a whole line without a shape set all need messages whose length is known only at run time. Options:
   (a) keep them refused (shape sets cover the census's stacks and stores); (b) a later design for vector messages in
   the queue. Recommendation: (a) now, (b) as a backlog item when a measured patch needs it.
-- **Q5 host symbols.** `pdlang_send_message` carries floats. A `symbolatom`'s receive name (and any `[r]` a host
+- **Q5 host symbols.** `pdlang_send` carries floats so far (its symbol atoms are host ABI 2's H3, docs/DESIGN-host-abi.md
+  section 9). A `symbolatom`'s receive name (and any `[r]` a host
   should send a symbol to) needs a host symbol input. Options: (a) add `pdlang_send_symbol(ctx, hash, delay, const char
   *)` interning into the pool; (b) keep host input float-only and refuse a symbolatom with a receive name. Recommendation:
   (b) until a host needs it (no census use).

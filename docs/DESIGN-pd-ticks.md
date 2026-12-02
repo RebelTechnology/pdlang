@@ -226,7 +226,7 @@ Evidence: `35ea9b65:harness/evidence/pdqticks-cycle106/RESULTS.md`. Section 6 st
 - `lower/abi.rs`: `QueueRt::pd`; `emit_queue_delivery` in libpd mode is the tick block (`q.ptick`: `A += TPT`, call
   `pdlang_q_run` when `pmin < A`) instead of the per-sample `q_min <= now`.
 - **Messages not set by a delay** take Pd's current time `A` (the last tick end): a host message from
-  `pdlang_send_message` (`A + 14112 * ms` with a delay; where Pd applies host messages is still not measured, section 5)
+  `pdlang_send` (`A + 14112 * ms` with a delay; where Pd applies host messages is still not measured, section 5)
   and an `env~` / `snapshot~` message, which Pd sets with a 0-delay clock during `dsp_tick`, when `pd_systime` is already
   the tick end (`m_sched.c:389`). Neither is rendered against Pd this cycle (C6).
 
@@ -573,7 +573,7 @@ History: cycle 124 delivered every message at its own sample; cycle 129 replaced
   are equal stay equal: cycles 123-134 counted 2^-24 samples from the f32 `ms * ((float)sr / 1000)`, inexact at
   44.1 kHz, which broke FascinationMachineII's `del 0.75` / `metro 1` tie at 8 ms
   (`35ea9b65:harness/evidence/sclk441-cycle135/RESULTS.md`).
-- Host messages: `pdlang_send_message` sets a message at the next sample's clock time plus its delay,
+- Host messages: `pdlang_send` sets a message at the next sample's clock time plus its delay,
   `now + units(max((float)delay_ms, 0) * per)` (`control::sclock_now`; cycle 135: `A - (-now & 63) * us +
   units(max((float)delay_ms, 0))`), delivered at its own sample `(s + 2^17) >> 24` (cycle 135: `(s + (us >> 7)) / us`):
   a host `delay_ms` of k samples lands at offset k of the next buffer (docs/STATE-ABI.md "Host message input").

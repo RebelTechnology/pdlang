@@ -1035,7 +1035,7 @@ mod tests {
     }
 
     /// The render commands take the public driver's receive rule: a plain `[r pin]` nothing sends to is not a
-    /// `pdlang_send_message` target with no flag nor with a `--host-receive` that names another receive; it is one with
+    /// `pdlang_send` target with no flag nor with a `--host-receive` that names another receive; it is one with
     /// `--host-receive-all` and with `--host-receive=pin`.
     #[test]
     fn render_emit_takes_the_public_receive_rule() {
@@ -1064,20 +1064,20 @@ mod tests {
             assert_eq!(run(&argv(&a)), 0, "{:?}", flags);
             std::fs::read_to_string(&l).unwrap()
         };
-        // the send's compare of the receiver hash (`eq` or `ne`, as the optimiser forms the target select)
-        let hash = format!(
-            " i32 %1, {}\n",
-            pdlang_control::control::hv_hash_str("pin") as i32
-        );
+        // `pin`'s descriptor entry (a type-4 receive in), the index `pdlang_send` addresses it by
+        let entry = |ir: &str| {
+            ir.lines()
+                .any(|l| l.starts_with("@pi.") && l.contains("c\"pin\\00\""))
+        };
         let plain = ll(&[]);
         let all = ll(&["--host-receive-all"]);
         let named = ll(&["--host-receive=pin"]);
         let other = ll(&["--host-receive=other"]);
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(!plain.contains(&hash));
-        assert!(!other.contains(&hash));
-        assert!(all.contains("@pdlang_send_message(") && all.contains(&hash));
-        assert!(all.contains("@pdlang_send(") && !plain.contains("@pdlang_send("));
-        assert!(named.contains(&hash));
+        assert!(!entry(&plain) && !plain.contains("@pdlang_send("));
+        assert!(!entry(&other));
+        assert!(all.contains("@pdlang_send(") && entry(&all));
+        assert!(!all.contains("@pdlang_send_message("));
+        assert!(named.contains("@pdlang_send(") && entry(&named));
     }
 }

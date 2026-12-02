@@ -100,7 +100,8 @@ fn reference_matches_notein_ctlin_goldens() {
     }
 }
 
-/// `pdlang_send_message`'s results: unknown hash 1 (hvcc queues and drops), a count with no
+/// The reference machine's host-send results (hvcc's `hv_sendMessageToReceiver`): unknown hash 1 (hvcc queues and
+/// drops; `pdlang_send` has no such call, an index no entry has is 0), a count with no
 /// target 0, more than HOST_NODES pending 0; a delayed send lands at ts = now + delay samples.
 #[test]
 fn host_send_results_and_bound() {

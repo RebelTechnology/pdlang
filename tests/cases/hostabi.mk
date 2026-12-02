@@ -121,3 +121,14 @@ phab_outidx-libpd phab_outidx-pdlang: golden/libpd/phab_outidx.out
 phab_outidx-hvcc: golden/hvcc/phab_outidx.out
 	exact $@ $^
 	trace $@ $^
+
+# MIDI output beside host parameters, vs hvcc's API: `notein -> noteout`, `[r foo @hv_param] -> [ctlout 7 2]`, the
+# velocity into `[s Level @hv_param]` and `[r Gain @hv_param] -> [t b] -> [s Done @hv_event]`, with host sends and
+# the descriptor checked (the .host-sends and .param-info markers). The notes go to `__hv_notein` by its hash (the
+# type-4 entry with it); `!__hv_noteout` sends to the noteout's type-5 entry, which the host expects refused. hvcc's
+# descriptor lists no MIDI output send (hvcc/compiler.py filter_midi_from_out_parameters; tests/oracle/hvcc_meta.py),
+# pdlang's has them as type-5 entries, which the param-info check drops with the type-4 ones.
+phab_midiout-hvcc: golden/hvcc/phab_midiout.out
+	exact $@ $^
+	trace $@ $^
+	param-info $@ $^

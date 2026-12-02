@@ -132,7 +132,7 @@ for the method path.** Exact change in 2.6. In short:
   existing `MAX_DEPTH` / queue-size checks (`qsim.rs:1229-1231`).
 - Time order inside a tick needs nothing new: a method call runs at the dispatch's own timestamp `ts` like every body.
 
-*Why not the host-message path* (an external as a "host": `QStmt::HostSend` out, `pdlang_send_message` back): it needs no new
+*Why not the host-message path* (an external as a "host": `QStmt::HostSend` out, `pdlang_send` back): it needs no new
 statement, but the messages come back as queue nodes delivered FIFO after the current dispatch, not depth first, so a chain
 through two externals reorders against Pd; host targets carry at most four floats and a bang (`queue.rs:174-177`, the
 `plain_host` shape); and every outlet would add a hashed name to `pdlang_param_info`. Rejected; kept as the fallback if the

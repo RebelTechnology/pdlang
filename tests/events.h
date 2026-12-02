@@ -12,7 +12,7 @@
  * or after its frame), events of one frame in file order. A list holds 1 to TEST_EVENT_MAX floats; its <receive> is a name or an hvcc receiver hash, `0x` and up to
  * eight hex digits (hvcc's hv_string_to_hash of the name: `0x67e37ca3` is `__hv_notein`); the bang and float forms
  * take a name only. The optional `+<delay ms>` of any form is the delay argument of hvcc's hv_sendMessageToReceiver
- * and pdlang_send_message: the message's time is the block's start plus that delay, truncated to a sample (a
+ * and pdlang_send: the message's time is the block's start plus that delay, truncated to a sample (a
  * sub-tick time, which the frame alone cannot give).
  *
  * A msg event is a typed atom list, the atoms a host passes to one host-ABI-2 send (docs/DESIGN-host-abi.md section

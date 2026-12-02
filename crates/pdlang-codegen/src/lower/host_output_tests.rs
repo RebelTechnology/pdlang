@@ -168,11 +168,11 @@ fn jit_calls(
     }
     type SizeFn = unsafe extern "C" fn() -> i32;
     type InitFn = unsafe extern "C" fn(*mut u8, f64);
-    type SendFn = unsafe extern "C" fn(*mut u8, u32, f64, *const f32, i32) -> i32;
     let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
     let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
     let proc_ = crate::lower::abi::test_proc::PlanarProc::get(&ee).unwrap();
-    let send = unsafe { ee.get_function::<SendFn>("pdlang_send_message") }.ok();
+    // exported only with a host receiver
+    let send = crate::lower::test_send::HostSend::get(&ee).ok();
     let sz = unsafe { size.call() } as usize;
     let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16 + 1];
     let cp = ctxbuf.as_mut_ptr() as *mut u8;
@@ -183,8 +183,9 @@ fn jit_calls(
     for e in ev {
         match e {
             Ok((h, ms, f)) => {
-                if let Some(s) = &send {
-                    unsafe { s.call(cp, *h, *ms, f.as_ptr(), f.len() as i32) };
+                // by the index of the input entry with the hash; one no entry has is not sent (as tests/host.c)
+                if let Some((s, i)) = send.as_ref().and_then(|s| Some((s, s.index_of_hash(*h)?))) {
+                    unsafe { s.send(cp, i, *ms, f) };
                 }
             }
             Err(n) => {
@@ -329,10 +330,10 @@ fn host_send_import_only_when_needed() {
     assert!(m.get_function("pdlang_host_send").is_none());
     let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 metro 10;\n#X obj 0 30 print m;\n#X obj 0 60 loadbang;\n#X connect 0 0 1 0;\n#X connect 2 0 0 0;\n");
     assert!(m.get_function("pdlang_host_send").is_none());
-    // a MIDI-output-only patch has no host receiver, so no pdlang_send_message either
+    // a MIDI-output-only patch has no host receiver, so no pdlang_send either
     let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 30 5;\n#X obj 0 60 pgmout;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n");
     assert!(m.get_function("pdlang_host_send").is_some());
-    assert!(m.get_function("pdlang_send_message").is_none());
+    assert!(m.get_function("pdlang_send").is_none());
 }
 
 /// Cycle 89 (w2-midiout, B99 (a) + (c); quotes 35ea9b65:harness/evidence/midiout-cycle89/hvcc_quotes89.txt MO02 MO05 MO10): the

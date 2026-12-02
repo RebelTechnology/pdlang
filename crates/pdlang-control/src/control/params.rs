@@ -24,8 +24,8 @@ use super::{
 // hvcc's extern receives / sends (quotes: harness/testdata/hvparam-cycle58/hvcc_quotes.txt):
 // `r <name> @hv_param [min max default type]` / `@hv_event`, and the `@raw` / deprecated `@owl`
 // attributes ([P1] [P3] [P5]). A patch holding one goes to the run-time queue path (as a MIDI
-// patch, cycles 54 / 55): an extern receive is a HOST receiver addressed by hvcc's hash of its
-// name (`pdlang_send_message`), an extern send calls the host output hook (`pdlang_host_send`),
+// patch, cycles 54 / 55): an extern receive is a HOST receiver addressed by the index of its
+// descriptor entry (`pdlang_send`), an extern send calls the host output hook (`pdlang_host_send`),
 // and the module exports a descriptor (`pdlang_param_info`, docs/STATE-ABI.md "Host
 // parameters") with the values hvcc's metadata carries ([G4] [G5] [C2]).
 

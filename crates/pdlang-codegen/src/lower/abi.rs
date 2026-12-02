@@ -3511,7 +3511,8 @@ pub(super) fn emit_ctx_process<'ctx>(
             base: remap(q.base),
             run: q.run,
             print_ctx: pctx,
-            send: q.send,
+            hv_bang: q.hv_bang,
+            host_input: q.host_input,
             push: q.push,
             send_index: q.send_index.clone(),
             params: q.params.clone(),
@@ -3844,58 +3845,11 @@ pub(super) fn emit_ctx_process<'ctx>(
             .unwrap();
     }
 
-    // 5. Cycle 54 (B60 step 1): `int32_t pdlang_send_message(ctx, hash, delay_ms, atoms, n)`, the
-    // host message-input entry point (docs/STATE-ABI.md "Host message input"): emitted ONLY for a
-    // patch with a host receiver, so every other ctx module is byte-identical.
+    // 5. `int32_t pdlang_send(ctx, receiver, delay_ms, atoms, n)`, the host message-input entry point
+    // (docs/STATE-ABI.md "Host message input"): emitted ONLY for a patch with a host receiver, so every other ctx
+    // module is byte-identical.
     if let Some(cl) = ctl {
-        if let Some(send) = cl.queue.as_ref().and_then(|q| q.send) {
-            let f64t = ctx.f64_type();
-            let fty = i32t.fn_type(
-                &[
-                    i8ptr.into(),
-                    i32t.into(),
-                    f64t.into(),
-                    f32ptr.into(),
-                    i32t.into(),
-                ],
-                false,
-            );
-            let mf = module.add_function(
-                &crate::compile::entry_sym("pdlang_send_message"),
-                fty,
-                Some(Linkage::External),
-            );
-            let entry = ctx.append_basic_block(mf, "entry");
-            builder.position_at_end(entry);
-            let c = mf.get_nth_param(0).unwrap().into_pointer_value();
-            let off = |p: PointerValue<'ctx>| {
-                (st.slot_byte_off(st.index_of(p)) / CTX_SLOT_BYTES) as usize
-            };
-            let q = cl.queue.as_ref().expect("queue");
-            let nowp = ctx_slot_ptr(builder, c, off(cl.now), "ctl_now");
-            let base = ctx_slot_ptr(builder, c, off(q.base), "q_state");
-            let now = builder
-                .build_load(i32t, nowp, "now")
-                .unwrap()
-                .into_int_value();
-            let r = builder
-                .build_call(
-                    send,
-                    &[
-                        base.into(),
-                        now.into(),
-                        mf.get_nth_param(1).unwrap().into(),
-                        mf.get_nth_param(2).unwrap().into(),
-                        mf.get_nth_param(3).unwrap().into(),
-                        mf.get_nth_param(4).unwrap().into(),
-                    ],
-                    "r",
-                )
-                .unwrap()
-                .try_as_basic_value()
-                .basic()
-                .unwrap();
-            builder.build_return(Some(&r)).unwrap();
+        if cl.queue.as_ref().is_some_and(|q| q.host_input) {
             emit_send_by_index(ctx, module, builder, st, cl);
         }
         // 6. Cycle 58 (B60 step 3): `int32_t pdlang_param_info(int32_t index, pdlang_param_info_t
@@ -3911,13 +3865,13 @@ pub(super) fn emit_ctx_process<'ctx>(
 }
 
 /// `int32_t pdlang_send(ctx, receiver, delay_ms, const pdlang_atom *atoms, n)`, the host message input addressed by
-/// descriptor index (docs/STATE-ABI.md "Host message input", docs/DESIGN-host-abi.md sections 4 and 5), emitted beside
-/// `pdlang_send_message` in every module that has it. `receiver` indexes a rodata table, one word per
+/// descriptor index (docs/STATE-ABI.md "Host message input", docs/DESIGN-host-abi.md sections 4 and 5), emitted for
+/// every ctx module with a host receiver. `receiver` indexes a rodata table, one word per
 /// `pdlang_param_info` entry ([`super::queue_init::host_index_table`]): the entry's host target and the counts it
 /// takes, or -1. The call answers 0 for an index out of range, an output entry, a count the target does not take
 /// (1..=4 floats; 0, a bang, only for an `@hv_event` receiver) or an atom that is not a float (a bang atom is a bang
 /// only as `n == 0`; a symbol is refused until the atom path takes symbols); otherwise it copies the floats and
-/// queues them as `pdlang_send_message` does (`pdlang_q_push`, the same body), answering 1, or 0 when the host queue is
+/// queues them (`pdlang_q_push`), answering 1, or 0 when the host queue is
 /// full. A module whose table has no target answers 0 for every index.
 fn emit_send_by_index<'ctx>(
     ctx: &'ctx Context,

@@ -10,7 +10,7 @@ in the loop repo's `evidence/cycle199/w4-memdesign/` (`ctxsplit.py`, `summarize.
 ## 1. Today
 
 - **One allocation.** The host allocates `pdlang_ctx_size()` bytes (16-aligned), calls `pdlang_init(ctx, sr)`, then
-  `pdlang_process(ctx, out, n)` (or `pdlang_process_in`) per block; `pdlang_send_message(ctx, ...)` and the imports
+  `pdlang_process(ctx, out, n)` (or `pdlang_process_in`) per block; `pdlang_send(ctx, ...)` and the imports
   `pdlang_host_print(ctx, ...)` / `pdlang_host_send(ctx, ...)` take the same pointer. pdlang allocates nothing and
   defines no globals in a ctx module.
 - **One allocator, one addressing primitive.** Every state cell is created by `StateAlloc` (`lower/rt.rs`: `alloc`,
@@ -75,7 +75,7 @@ The hot block's base is the pointer every entry point already takes. Each other 
 the hot block**, allocated (as a hot slot) when the block is created:
 - `pdlang_init_blocks(blocks, sr)` (3.2) reads `blocks[i]` from its argument array when it creates block `i`, stores
   it in that word and uses it as the block's base for the rest of init (the memset / memcpy that initialise it);
-- `pdlang_process`, `pdlang_send_message` and the queue functions load the word once, where `pdlang_process` derives
+- `pdlang_process`, `pdlang_send` and the queue functions load the word once, where `pdlang_process` derives
   its slot pointers today (`emit_ctx_process`'s `pp`), and address the block from it with the same constant offsets
   and computed indices as now. The queue functions get the hot pointer already (`pdlang_q_run(block, ctx, now)`, the
   print ctx), so a run-time table moved out of `q_state` is reached through the same word.
@@ -145,7 +145,7 @@ void    pdlang_init_blocks(void *const *blocks, double sr);  /* blocks[i]: block
 int32_t pdlang_ctx_size(void);                 /* the back-to-back size of every block */
 void    pdlang_init(void *ctx, double sr);     /* = pdlang_init_blocks with blocks[i] = ctx + offset_i */
 void    pdlang_process(void *hot, float *const *out, int32_t n);   /* hot = blocks[0] (= ctx for pdlang_init) */
-int32_t pdlang_send_message(void *hot, ...);   /* and pdlang_host_print / pdlang_host_send get hot */
+int32_t pdlang_send(void *hot, ...);           /* and pdlang_host_print / pdlang_host_send get hot */
 ```
 
 - **A single-tier host keeps today's behaviour.** It keeps calling `pdlang_ctx_size` / `pdlang_init(ctx, sr)`;
@@ -219,7 +219,7 @@ At e9cd8f9e (`crates/pdlang-codegen/src/lower/` unless a path is given). "-> X" 
 | `build.rs` | `bgm_ctl_rt`, `bgm_queue_cells` | build the schedule / queue and record `QueueRt`'s cell words (`sig_words`, `inc_words`, `mtab_words`, ...) | unchanged until B3; then a run-time table's words are (block, word) |
 | `build.rs` | `bgm_ctl_tables` | `tab<T>_buf`: hvcc construction contents, after every other slot | -> init (or dropped, Q2) |
 | `build.rs` | `bgm_finish` | calls `emit_ctx_process` | passes the block list |
-| `abi.rs` | `emit_ctx_process` | stores the k-rate constants (`store_const`: `osc<I>_inc`, `filt<I>_*`, `del<I>_size`, `vd_s1k`, `pdvd_srv`, `del<I>_pdlim`, `del<I>_szf` / `_szm1`, `phs_f2sc`, `pdphs_conv32`, `ctl_k<I>`); defines `pdlang_process` / `pdlang_process_in` and re-derives every slot pointer from its `ctx` (`pp`, `remap`); defines `pdlang_ctx_size`, `pdlang_num_inputs`, `pdlang_ctx_max_sr`, `pdlang_send_message` (`ctx_slot_ptr` of `ctl_now` and `q_state`), `pdlang_param_info` | constants -> hot; `pp` loads each block base once from its hot word; `pdlang_send_message` the same; adds `pdlang_block_info` |
+| `abi.rs` | `emit_ctx_process` | stores the k-rate constants (`store_const`: `osc<I>_inc`, `filt<I>_*`, `del<I>_size`, `vd_s1k`, `pdvd_srv`, `del<I>_pdlim`, `del<I>_szf` / `_szm1`, `phs_f2sc`, `pdphs_conv32`, `ctl_k<I>`); defines `pdlang_process` / `pdlang_process_in` and re-derives every slot pointer from its `ctx` (`pp`, `remap`); defines `pdlang_ctx_size`, `pdlang_num_inputs`, `pdlang_ctx_max_sr`, `pdlang_send` (`ctx_slot_ptr` of `ctl_now` and `q_state`), `pdlang_param_info` | constants -> hot; `pp` loads each block base once from its hot word; `pdlang_send` the same; adds `pdlang_block_info` |
 | `abi.rs` | `emit_block_loop` | the per-sample body: delay write / read through `dl.tables` (buffer, head, size), `srblk` rings (`dl.blk_bufs`), queue delivery | unchanged: it uses the remapped pointers |
 | `queue_init.rs` | `QLayout::of` | the queue block's regions: `ts`, `sq`, `tg`, `pay`, `ds`, `sl`, `msk`, `cells`, `sr`, `sr64`, `dummy`, `hcnt`, `env`, the pd words, `fr`, `hint` | B3: the run-time tables leave `cells`; B5 (if needed): the node regions split from the head words |
 | `queue_init.rs` | `build_queue_init` | allocates `q_state` (`st.alloc_array(.., "q_state", lay.words)`), stores every word, the cells (`q.cell`, `q.rcell`), the mtab contents | `q_state` -> hot (control from B5); each mtab -> a table block (B3) |
@@ -427,7 +427,7 @@ plibpd, fmpd, plib and fm legs keep their baselines) and, where named, by a rele
   loaded `align 4`) allocated as a hot slot when the block is created (`StateAlloc::new_block_base`, lower/rt.rs).
   `pdlang_init_blocks(void *const *blocks, double sr)` is the real init: it loads `blocks[0]` as the hot base, and
   for each non-hot block `i` loads `blocks[i]`, stores it in the block's pointer word and initialises the block
-  through it; `pdlang_process` / `pdlang_send_message` / the queue functions load the word once (where
+  through it; `pdlang_process` / `pdlang_send` / the queue functions load the word once (where
   `emit_ctx_process` derives its slot pointers) and address the block with the same constant offsets and computed
   indices as before. `pdlang_init(ctx, sr)` is a wrapper that fills a stack array with `ctx + offset_i` and calls
   `pdlang_init_blocks`, so a single-tier host renders bit for bit as before (the init body is byte-identical, only

@@ -192,7 +192,7 @@ mod tests {
     }
 
     /// `[s o @hv_param]` imports the host output hook; its messages are not looked at here.
-    extern "C" fn send_hook(_c: *mut u8, _h: u32, _ts: u32, _a: *const f32, _n: i32) {}
+    extern "C" fn send_hook(_c: *mut u8, _send: i32, _ts: u32, _a: *const Atom, _n: i32) {}
 
     /// `[r a @hv_param] -> [print a]` and `-> [s o @hv_param]` (an output entry), `[r e @hv_event] -> [print e]`.
     const PATCH: &str =
