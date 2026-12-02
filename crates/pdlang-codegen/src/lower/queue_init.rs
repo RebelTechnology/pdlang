@@ -4399,7 +4399,8 @@ fn emit_q_push<'ctx>(
 /// hvcc mode: hvcc's `process()` sends `__hv_bang~` a bang after its inbound drain
 /// (`sendBangToReceiver(0xDD21C0EB)`, Heavy_NAME.cpp), stamped with that call's `blockStartTimestamp` and drained
 /// into the message queue at the NEXT call, where its stamp (earlier than anything still pending) runs it first.
-/// Emitted after a call's (a render block's) samples: `pdlang_q_push(base, t0, target, 0.0, NULL, 0)` with `t0` the
+/// Emitted after a call's (a render block's) samples: `pdlang_q_push(base, t0, target, 0.0, NULL, 0)` (and the bang's
+/// header, 0, where `pdlang_q_push` takes one: a plan with typed host arms, [`build_queue_push`]) with `t0` the
 /// call's first sample and `target` the `__hv_bang~` host target ([`hv_bang_target`]), which queues the bang as a
 /// host message at `t0` behind every node already queued; the next call's first sample (`now > t0`) dispatches it.
 pub(super) fn emit_hv_bang_post<'ctx>(
@@ -4412,20 +4413,19 @@ pub(super) fn emit_hv_bang_post<'ctx>(
 ) {
     let i32t = ctx.i32_type();
     let nul = ctx.ptr_type(AddressSpace::default()).const_null();
-    builder
-        .build_call(
-            push,
-            &[
-                base.into(),
-                t0.into(),
-                i32t.const_int(target as u64, false).into(),
-                ctx.f64_type().const_zero().into(),
-                nul.into(),
-                i32t.const_zero().into(),
-            ],
-            "hvbang.r",
-        )
-        .unwrap();
+    let mut args: Vec<inkwell::values::BasicMetadataValueEnum> = vec![
+        base.into(),
+        t0.into(),
+        i32t.const_int(target as u64, false).into(),
+        ctx.f64_type().const_zero().into(),
+        nul.into(),
+        i32t.const_zero().into(),
+    ];
+    // a `pdlang_q_push` that takes the header (a plan with typed host arms): the bang's, 0
+    if push.count_params() == 7 {
+        args.push(i32t.const_zero().into());
+    }
+    builder.build_call(push, &args, "hvbang.r").unwrap();
 }
 
 /// Per sample, before the sample: `if (q_min <= now) pdlang_q_run(base, ctx, now)`.

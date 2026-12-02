@@ -307,7 +307,15 @@ fn pd_modes_give_every_host_receiver_a_bang() {
             "{mode:?}: {arm:?}"
         );
     }
+    // hvcc mode: a bang into every receiver at `all` (hv_sendBangToReceiver), only into the `@hv_event` one at
+    // `float`
     let q = h3_plan(CompatMode::Hvcc, None);
+    for name in ["a", "b", "e"] {
+        assert_eq!(h3_takes(&q, name), vec![0, 1, 2, 3, 4], "hvcc {name}");
+    }
+    let q = crate::control::with_host_atoms(crate::control::HostAtoms::Float, || {
+        h3_plan(CompatMode::Hvcc, None)
+    });
     assert_eq!(h3_takes(&q, "a"), vec![1, 2, 3, 4]);
     assert_eq!(h3_takes(&q, "b"), vec![1, 2, 3, 4]);
     assert_eq!(h3_takes(&q, "e"), vec![0, 1, 2, 3, 4]);

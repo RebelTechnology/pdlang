@@ -1993,6 +1993,10 @@ enum HostAtom {
     Bang,
 }
 
+/// The most arms of a host target's `flat` arms ([`bq_host_targets`]) one chain nests: past it they are a sequence of
+/// chains, so the dispatch nests no deeper than its other arms and this many.
+const HOST_ARM_GROUP: usize = 16;
+
 /// An optional arm of a host target ([`bq_host_targets`]).
 enum HostOpt {
     /// The bang.
@@ -2274,14 +2278,29 @@ fn bq_host_targets(
         let host_hdrs: Vec<u32> = arms.iter().chain(&flat).map(|(k, _)| *k).collect();
         // The arms as an `If` chain on the header's bits; the last arm is the chain's final `else` (the send
         // queues only a message the target takes, `QTarget::host_takes_hdr`). With `flat` arms the last chain arm
-        // is tested too, and its `else` is the `flat` arms, each `If` with an empty `else`, one after another
-        // (`QTarget::host_arm_hdr`).
+        // is tested too, and its `else` is the `flat` arms in groups, one after another (`QTarget::host_arm_hdr`).
         let mut chain = match arms.pop() {
             Some((k, a)) if !flat.is_empty() => {
-                let tail = flat
-                    .into_iter()
-                    .map(|(f, b)| QStmt::If(QCond::BitsEq(QV::L(hdr), f), b, Vec::new()))
-                    .collect();
+                // groups of HOST_ARM_GROUP arms, each its own chain run one after another: with one group its
+                // last arm is the final `else`; with more, every group's last arm is tested with an empty `else`
+                // (the statements after a group run whichever arm it took)
+                let ng = flat.len().div_ceil(HOST_ARM_GROUP);
+                let mut tail = Vec::new();
+                let mut it = flat.into_iter();
+                for _ in 0..ng {
+                    let mut grp: Vec<(u32, Vec<QStmt>)> =
+                        it.by_ref().take(HOST_ARM_GROUP).collect();
+                    let (kl, al) = grp.pop().expect("a group's arm");
+                    let mut c = if ng == 1 {
+                        al
+                    } else {
+                        vec![QStmt::If(QCond::BitsEq(QV::L(hdr), kl), al, Vec::new())]
+                    };
+                    while let Some((f, b)) = grp.pop() {
+                        c = vec![QStmt::If(QCond::BitsEq(QV::L(hdr), f), b, c)];
+                    }
+                    tail.extend(c);
+                }
                 vec![QStmt::If(QCond::BitsEq(QV::L(hdr), k), a, tail)]
             }
             Some((_, a)) => a,
