@@ -1221,9 +1221,14 @@ arguments). An iemgui box with no creation arguments then takes the record of th
 (`PD_BARE_IEMGUI`: names `empty`, init clear, a slider's range 0..127, an `nbx`'s -1e+37..1e+37, a radio's 8 cells, a
 `tgl`'s nonzero 1), so the rest of this section applies to it unchanged. The loader reads a sub-canvas closed by
 `#X restore x y page` as a `pd` one (`pdtree::pd_page_restores`). `hdl` / `vdl` (`dial_new`: the radio with `x_compat`,
-whose bang / float send `(index, 1)` lists, after an `(old index, 0)` list when the index changes) keep their names and
-are refused with `HDL_VDL_REFUSAL`. hvcc mode keeps every such box as written (hvcc has none of these names). Probes:
-the p202 rows of `tests/cases/vanobj.mk` (the compliance test suite).
+whose bang / float send `(index, 1)` lists, after an `(old index, 0)` list when the index changes) keep their names,
+take the radio's default record when bare, get their send / receive boxes as `hradio` does, and are then lowered to a
+graph of vanilla boxes (`desugar/dial.rs`: a `route` of bang / float / `set` / `single_change` / `double_change`, the
+index state in `[f]` boxes, a `!=` and `&&` against the change flag, two `pack` lists; the init flag a `loadbang` at the
+dial's index), on the static loadbang schedule and on the run-time queue alike; a dial with the same send and receive
+name, cells outside 1..2048 or a record that is not the saved 15-atom one keeps `HDL_VDL_REFUSAL`. hvcc mode keeps every
+such box as written (hvcc has none of these names). Probes: the p202 rows of `tests/cases/vanobj.mk` and
+`tests/cases/guidial.mk` (the compliance test suite).
 
 ## 20. Receives with no in-patch sender (D102), `list store` `send`, the `symbol` hash name (cycle 52, B19 step 15)
 

@@ -271,8 +271,11 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   than FRAMES render that long, their `-f<N>` goldens) equal to it line for line, but for 27 `env~` / `threshold~` /
   `list store` probes whose prints hvcc times by its process() call (the hand traces ran 1024-frame calls), and 10
   probes judged by hvcc alone; the `-hvcc` rows of `cases/hvfsig.mk`: the form inventory's signal probes of batches
-  1, 3, 4 and 10 (`osc~`, `phasor~`, `*~`, `+~`, `lop~`, `line~`, `sig~`, `hip~`, `noise~`, `-~`, `/~`, `max~`,
-  `min~`, `clip~`, `wrap~`, `abs~`, `sqrt~`), each `exact`, `trace` and `fma` (below); the `-hvcc` rows of `cases/hostmath.mk`: pdlang's
+  1, 3, 4 and 10-18 and of their follow-up lists (`osc~`, `phasor~`, `*~`, `+~`, `lop~`, `line~`, `sig~`, `hip~`,
+  `noise~`, `-~`, `/~`, `max~`, `min~`, `clip~`, `wrap~`, `abs~`, `sqrt~`, `exp~`, `cos~`, `mtof~`, `ftom~`,
+  `dbtopow~`, `dbtorms~`, `powtodb~`, `rmstodb~`, `bp~`, `biquad~`, `rpole~`, `rzero~`, `rzero_rev~`, `cpole~`,
+  `czero~`, `czero_rev~`, `delwrite~`, `delread~`, `vd~`, `delread4~`, `s~` / `r~`, `throw~` / `catch~`,
+  `samphold~`, `vcf~`, `dac~`), each `exact`, `trace` and `fma` (below); the `-hvcc` rows of `cases/hostmath.mk`: pdlang's
   own probes of the maths objects and kernels `-fmath=host` changes, below):
   its prerequisite is then `golden/hvcc<qualifiers>/<patch>.out` (+ `.trace`; below), and
   `rules.mk` builds its patch with `--host-receive-all`, as every hvcc parity run builds (decision D102); a `-hvcc`
@@ -314,23 +317,23 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `HVCC_TARGET=wasm32`; `oracle/hvcc_wasm_stdio.h` gives its renderer the standard streams for files, which
   STANDALONE_WASM's libc cannot open), runs it under wasmtime and fails on any golden it does not reproduce, the audio
   as `exact` compares it and the trace as `trace` does (a NaN sample equals any NaN sample, a NaN atom any NaN atom,
-  C1), and on any descriptor (`.info`) it does not write byte for byte: all 3340 hvcc goldens (45 of
+  C1), and on any descriptor (`.info`) it does not write byte for byte: all 3749 hvcc goldens (45 of
   `cases/tabsighv.mk`, 60 of `cases/ctlexpr.mk`, 53 of `cases/sigexpr.mk`, 101 of `cases/ctlvec.mk`, 154 of
   `cases/ctlprobe.mk`, 4 of `cases/ctlabs.mk`, 26 of `cases/hvcyclone.mk`, 41 of `cases/hvmidi.mk`, 45 of
   `cases/hvparam.mk`, 149 of `cases/hvctl.mk`, 70 of `cases/hvfpar.mk`, 405 of `cases/hvfmidi.mk`, 1749 of
   `cases/hvfctl.mk`, 2 of `cases/hvhilbert.mk`, 4 of `cases/hostmath.mk`, 3 of
-  `cases/hostabi.mk`, 202 of `cases/hvscope.mk`, 1 of `cases/selbang.mk`, 226 of `cases/hvfsig.mk`) are reproduced, 3322 byte for byte, 6 by their own emcc
-  goldens (below) and 12 (`ctlexpr-` and `sigexpr-test-cos-acos-cosh-acosh`, `-log10`,
-  `-sin-asin-sinh-asinh`, `-tan-atan-tanh-atanh`, `phvs_cpole_s`, and `hvfctl-f83_ev07`, `-f83_ev08` and
-  `-f83_th19`) with NaNs of the other sign from hvcc's emcc build, printed (control `expr`, `env~`) or as samples
-  (`expr~`, `cpole~`, `threshold~`'s patch). pdlang's wasm32 objects of the `tabsighv.mk` and `ctlexpr.mk` rows
+  `cases/hostabi.mk`, 202 of `cases/hvscope.mk`, 1 of `cases/selbang.mk`, 635 of `cases/hvfsig.mk`) are reproduced, 3729 byte for byte, 6 by their own emcc
+  goldens (below) and 14 (`ctlexpr-` and `sigexpr-test-cos-acos-cosh-acosh`, `-log10`,
+  `-sin-asin-sinh-asinh`, `-tan-atan-tanh-atanh`, `phvs_cpole_s`, `hvfctl-f83_ev07`, `-f83_ev08` and
+  `-f83_th19`, and `hvfsig-f81_cp19` and `-f83_da18`) with NaNs of the other sign from hvcc's emcc build, printed
+  (control `expr`, `env~`) or as samples (`expr~`, `cpole~`, `threshold~`'s patch, `dac~`). pdlang's wasm32 objects of the `tabsighv.mk` and `ctlexpr.mk` rows
   import no libm function but `fmaf`, `fminf` and `fmaxf`, which are exact, so wasi-libc and glibc cannot part
   them; each wasm32 render equals its native one byte for byte. Those of the `sigexpr.mk` `-hvcc` rows call wasi-libc's
   float libm (`sinf`, `powf`, `erff`, ...), as hvcc's emcc build calls emscripten's: on these rows' inputs every result
   equals glibc's, so 49 of the 53 wasm32 renders equal their native ones byte for byte and the other 4 (the same 4
   patches) differ only in NaN samples' signs. Each wasm32 render of a `ctlvec.mk`, `ctlprobe.mk`, `ctlabs.mk`, `hvcyclone.mk`, `hvmidi.mk` or `hvfmidi.mk` row equals its
   native one byte for byte, and so do 1748 of the 1749 of `hvfctl.mk`, 43 of the 45 of `hvparam.mk`, all 149 of `hvctl.mk`, 69 of the 70 of
-  `hvfpar.mk`, both of `hvhilbert.mk`, 2 of the 4 of `hostmath.mk`, all 202 of `hvscope.mk`, the one of `selbang.mk` and all 226 of `hvfsig.mk`. A patch whose emcc build differs from its native
+  `hvfpar.mk`, both of `hvhilbert.mk`, 2 of the 4 of `hostmath.mk`, all 202 of `hvscope.mk`, the one of `selbang.mk` and all 635 of `hvfsig.mk`. A patch whose emcc build differs from its native
   golden beyond C1's NaN rule has the argument `WASM_GOLDEN.<patch> := 1`: its wasm32 row is judged against
   `golden/hvcc-wasm32<qualifiers>/<patch>.out` (+ `.trace`, `.info`; its native golden's qualifiers), the render of
   hvcc's emcc build, made as a golden is (twice, kept only when the two are identical; it depends on the native golden,
@@ -401,8 +404,8 @@ building in `$SCRATCH_DIR`.
 ## The forms sig leg in the suite
 
 The forms gate's last leg, `sig` (`harness/forms/gate.py`: `harness/sweep.py --quick` over the `SWEEP_ROWS` lists),
-moves here list by list as `cases/hvfsig.mk`'s `-hvcc` rows (batches 1, 3, 4 and 10; the other lists are still the
-leg's). Each bar sweep.py holds
+moves here list by list as `cases/hvfsig.mk`'s `-hvcc` rows (batches 1, 3, 4 and 10-18 and the lists of cycles 82-86
+between them, 635 rows; the lists from batch 19 on are still the leg's). Each bar sweep.py holds
 on a row, and what holds it here:
 
 - Native renders >= 90 dB vs native hvcc, on the ctx ABI: `exact` on the `-hvcc` row vs hvcc's golden, a stronger
@@ -414,8 +417,9 @@ on a row, and what holds it here:
   lowering lines (the render block loop, `entry_alloca`'s state slots) are the covdiff's gap; the corpus sweep, pdref
   and the forms gate's remaining sig rows still build it.
 - wasm32 renders >= 90 dB vs hvcc's emcc build: the derived `-hvcc-wasm32` row, `exact` vs the native golden, with
-  `golden-wasm-check` holding that hvcc's emcc build reproduces that golden (all 226 byte for byte, and each of
-  pdlang's wasm32 renders equals its native one byte for byte).
+  `golden-wasm-check` holding that hvcc's emcc build reproduces that golden (633 of the 635 byte for byte,
+  `hvfsig-f81_cp19` and `-f83_da18` but for their NaN samples' signs, and each of pdlang's wasm32 renders equals its
+  native one byte for byte).
 - hvcc's own intra-cluster (several hvcc builds agree): the oracle's bar, not pdlang's; a golden is two hvcc builds'
   renders kept only when byte for byte equal (stronger), and `golden-check` renders a third.
 - The fma count, on every target: `fma` on the `-hvcc` row, its `-hvcc-wasm32` row and its `-hvcc-thumbv7em` row
@@ -431,8 +435,10 @@ on a row, and what holds it here:
 - No fast-math (D113, C4): `fma` on every target, no fast-math flag or unsafe-fp attribute in the -O0 IR, none of
   reassoc / contract / afn / arcp / fast in the -O2 IR.
 - sweep.py's non-gating reports: its `# inexact rows` (a passing row with differing samples) is a FAIL of `exact`
-  here; none of the moved rows is inexact. Its `nonfinite` count: `exact`'s NaN rule is sweep.py's (a NaN sample
-  equals any NaN sample, an infinity only itself); 26 of the moved rows' goldens hold non-finite samples.
+  here. Two of the moved rows were in it, `f81_cp19` and `f83_da18`: their every sample is a NaN whose sign differs
+  between hvcc's native build and pdlang's renders (and hvcc's emcc build), so sweep.py counted them differing and its SNR was inf; both are
+  `exact` (C1's NaN rule). Its `nonfinite` count: `exact`'s NaN rule is sweep.py's (a NaN sample equals any NaN
+  sample, an infinity only itself); 95 of the moved rows' goldens hold non-finite samples.
 - `noise~`: sweep.py seeds hvcc with seed 1 and gives pdlang hvcc's seeds (`--noise-seed`); the suite builds pdlang
   with its default seeds and writes those into hvcc's C (decision D120).
 

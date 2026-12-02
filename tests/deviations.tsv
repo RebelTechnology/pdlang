@@ -527,3 +527,10 @@ phvs_else_car2pol-hvcc	warned	supported.md lists else/car2pol, but neither hvcc 
 phvs_else_sysrt_in-hvcc	warned	supported.md lists else/sysrt.in, but neither hvcc nor Pd ships it: hvcc refuses the box ("Don't know how to parse object"); the bare box has no connection, so pdlang drops it with a dropped-unknown-class warning	docs/HVCC-SCOPE.md
 phvs_else_sysrt_out-hvcc	warned	supported.md lists else/sysrt.out, but neither hvcc nor Pd ships it: hvcc refuses the box ("Don't know how to parse object"); the bare box has no connection, so pdlang drops it with a dropped-unknown-class warning	docs/HVCC-SCOPE.md
 phvs_else_trig2bang-hvcc	warned	supported.md lists else/trig2bang, but neither hvcc nor Pd ships it: hvcc refuses the box ("Don't know how to parse object"); the bare box has no connection, so pdlang drops it with a dropped-unknown-class warning	docs/HVCC-SCOPE.md
+pgd_a_float-hvcc	refused	hvcc has no `hdl` (ERROR_UNKNOWN_OBJECT: Don't know how to parse object "hdl"); hvcc mode refuses it too	docs/HVCC-SCOPE.md
+pgd_r_samename-libpd	refused	an `hdl` with the same send and receive name (Pd clears `x_put_in2out`: a float then sends nothing, a bang still does) is not lowered	docs/VANILLA-SCOPE.md
+pgd_r_samename-pdlang	refused	an `hdl` with the same send and receive name (Pd clears `x_put_in2out`: a float then sends nothing, a bang still does) is not lowered	docs/VANILLA-SCOPE.md
+pgd_r_cells-libpd	refused	an `hdl` with 0 cells (Pd posts `radio: invalid number of cells` and takes 1) is not lowered	docs/VANILLA-SCOPE.md
+pgd_r_cells-pdlang	refused	an `hdl` with 0 cells (Pd posts `radio: invalid number of cells` and takes 1) is not lowered	docs/VANILLA-SCOPE.md
+pgd_r_record-libpd	refused	an `hdl` whose record is not Pd's saved 15-atom one (Pd takes its defaults) is not lowered	docs/VANILLA-SCOPE.md
+pgd_r_record-pdlang	refused	an `hdl` whose record is not Pd's saved 15-atom one (Pd takes its defaults) is not lowered	docs/VANILLA-SCOPE.md
