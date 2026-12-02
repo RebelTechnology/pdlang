@@ -915,6 +915,7 @@ tests_run () {  # $1 = pdlang binary
   rm -rf "$b"
   python3 tests/tools/coverage.py --self-test || fail "tests: tests/tools/coverage.py --self-test failed"
   python3 tests/checks/_dsp.py --self-test || fail "tests: tests/checks/_dsp.py --self-test failed"
+  python3 tests/checks/_fma.py --self-test || fail "tests: tests/checks/_fma.py --self-test failed"
   python3 tests/tools/absdeps.py --self-test || fail "tests: tests/tools/absdeps.py --self-test failed"
   say "tests: make -C tests validate check (-j $(sweep_quick_jobs))"
   make --no-print-directory -C tests validate check PDLANG="$bin" BUILD="$b" GOLDEN="$g" \
