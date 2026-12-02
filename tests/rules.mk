@@ -363,11 +363,22 @@ golden/hvcc/%.verify: golden/hvcc/%.out %.pd
 # golden/hvcc-wasm32/<patch>.out (+ .trace, .info), hvcc's emcc build's own render (tools/cases.py derived_rows), made
 # as the other goldens are, rendered twice and kept only when both renders are identical; it depends on the native
 # golden, so it is made again whenever that is. Its golden-wasm-check compares a third emcc render with it.
+#
+# With ROWS, golden-wasm-check verifies only the hvcc goldens of the rows ROWS selects (SEL_GOLDENS: those under
+# golden/hvcc/), and a ROWS that selects none is an error; without ROWS, every hvcc golden (HVCC_REF).
 WASM_GOLDEN := $(basename $(notdir $(wildcard $(TESTS)/patches/*/*.wasm-golden)))
 patch_wasm_golden = $(filter $*,$(WASM_GOLDEN))
-golden-wasm-check: $(HVCC_REF:%=hvcc-wasm32/%.verify)
-	@echo "golden-wasm-check: $(words $(HVCC_REF)) hvcc goldens, each reproduced by hvcc's emcc build under wasmtime" \
-	    "($(words $(WASM_GOLDEN)) of them by its own emcc golden)"
+WASM_CHECK := $(patsubst golden/hvcc/%.out,%,$(filter golden/hvcc/%,$(SEL_GOLDENS)))
+ifneq ($(ROWS),)
+ifneq ($(filter golden-wasm-check,$(MAKECMDGOALS)),)
+ifeq ($(WASM_CHECK),)
+$(error ROWS='$(ROWS)' selects no row judged against an hvcc golden (golden/hvcc/))
+endif
+endif
+endif
+golden-wasm-check: $(WASM_CHECK:%=hvcc-wasm32/%.verify)
+	@echo "golden-wasm-check: $(words $(WASM_CHECK)) hvcc goldens, each reproduced by hvcc's emcc build under wasmtime" \
+	    "($(words $(filter $(WASM_CHECK),$(WASM_GOLDEN))) of them by its own emcc golden)"
 $(foreach p,$(WASM_GOLDEN),$(eval hvcc-wasm32/$(p).verify: golden/hvcc-wasm32/$(p).out))
 hvcc-wasm32/%.verify: golden/hvcc/%.out %.pd
 	@mkdir -p hvcc-wasm32
@@ -410,3 +421,19 @@ derived.mk: $(CASES) $(TESTS)/tools/cases.py $(wildcard $(TESTS)/patches/*/*.was
     $(TESTS)/patches/*/*.host-blocks $(TESTS)/patches/*/*.fmath-host)
 	@python3 $(TESTS)/tools/cases.py --derived-mk $(CASES) > $@.tmp && mv $@.tmp $@
 include derived.mk
+
+# Abstractions: a row's output and its goldens depend on its patch and on every abstraction file the patch loads,
+# directly or through another abstraction (tools/absdeps.py: each `#X obj` class found as `<class>.pd` in the folder
+# of the file holding the box, the root patch's `declare -path` folders, then the root patch's folder; a link to
+# patches/shared/ by its path in the family folder). absdeps.mk holds `absdeps.<patch> := <file>...` for each row's
+# patch that loads one, and ABS_PATCHES; a patch that loads none gets no prerequisite. The file is written again when
+# a row file, absdeps.py or any .pd of patches/ changes, so a row built while an abstraction was missing (pdlang
+# refuses the patch) is built again once the file comes: the new file is newer than the row's output. make validate
+# fails on such a missing abstraction (absdeps.problems).
+absdeps.mk: $(CASES) $(TESTS)/tools/absdeps.py $(TESTS)/tools/cases.py $(wildcard $(TESTS)/patches/*/*.pd \
+    $(TESTS)/patches/*/*/*.pd)
+	@python3 $(TESTS)/tools/absdeps.py --mk $(CASES) > $@.tmp && mv $@.tmp $@
+include absdeps.mk
+ABS_GOLDENS := libpd hvcc hvcc-wasm32 $(foreach b,$(HOST_BLOCKS),libpd-hb$(b) libpd-hb$(b)-in)
+$(foreach p,$(ABS_PATCHES),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out) \
+    $(foreach g,$(ABS_GOLDENS),golden/$(g)/$(p).out): $(absdeps.$(p))))
