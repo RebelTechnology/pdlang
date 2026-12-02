@@ -490,10 +490,11 @@ fn the_part_2_consumers_refuse_what_vanilla_pd_posts_about() {
             "#X obj 0 0 pack s p;\n#X obj 0 0 print o;\n#X connect 3 0 15 0;\n#X connect 15 0 16 0;\n",
             PD_PACK_ARG_REFUSAL,
         ),
-        // A bang into a one-argument `sel` with its right inlet connected.
+        // A two-float list into a one-argument `sel` with its right inlet connected (a bang there is Pd's post:
+        // selbang_tests.rs).
         (
-            "#X obj 0 0 sel foo;\n#X obj 0 0 print o;\n#X connect 2 0 15 0;\n#X connect 3 0 15 1;\n\
-             #X connect 15 0 16 0;\n",
+            "#X msg 0 0 1 2;\n#X obj 0 0 sel foo;\n#X obj 0 0 print o;\n#X connect 2 0 15 0;\n\
+             #X connect 15 0 16 0;\n#X connect 3 0 16 1;\n#X connect 16 0 17 0;\n",
             PD_SEL1_MSG_REFUSAL,
         ),
         // A list of a run-time float and a run-time symbol into `route` (hvcc's hash test on the float).

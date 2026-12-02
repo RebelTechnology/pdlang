@@ -2581,6 +2581,11 @@ pub(super) fn pd_trigger_f(msg: &[MAtom]) -> Option<f32> {
 #[path = "simflow_cycle286_tests.rs"]
 mod simflow_cycle286_tests;
 
+/// A bang into `sel` / `select` in the pd modes: Pd's post, on the static schedule and the run-time queue.
+#[cfg(test)]
+#[path = "selbang_tests.rs"]
+mod selbang_tests;
+
 /// A control send a scheduled dispatch reaches, on the static loadbang schedule in the pd modes.
 #[cfg(test)]
 #[path = "simdelsend_tests.rs"]
