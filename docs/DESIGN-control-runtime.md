@@ -5076,7 +5076,10 @@ A Pd class with neither a bang, a list nor an anything method answers a bang wit
 - **The static loadbang schedule and the timed path** (`control/sim.rs`). `sel` / `select` are answered at their
   `__switchcase`, `moses` at its `t a a` (`symvals::pd_no_bang_entry`); every other class is one table,
   `PD_NO_BANG_CLASSES`: `mtof` `ftom` `powtodb` `rmstodb` `dbtopow` `dbtorms` (x_acoustics.c), `sin` `cos` `tan` `atan`
-  `sqrt` `exp` `abs` `wrap` (x_arithmetic.c), `stripnote` `makenote` (x_midi.c), `sig~` `line~` (d_ctl.c). Keyed on the
+  `sqrt` `exp` `abs` `wrap` (x_arithmetic.c), `stripnote` `makenote` (x_midi.c), `line~` (d_ctl.c). Not `sig~`: the pd
+  modes put a `sig~` of their own in front of a message-fed signal inlet (`+~`'s right inlet), which stands for that
+  object's inlet and which the schedule does not tell from a user's, so a bang into a user `sig~` still lacks the post
+  (a marker on the inserted `sig~` would let it). Keyed on the
   user's box (`syn_origin`, or the node itself for a class that is one node) and the node of its expansion the left
   inlet feeds, the check is made in `Sim::emit` on each connection that enters the box from outside it: a bang there is
   the post, once per box however many of its nodes the connection feeds (`makenote`'s `unpack f f f` is three
@@ -5094,10 +5097,11 @@ A Pd class with neither a bang, a list nor an anything method answers a bang wit
 - `poly`, `text get` and `list fromsymbol` stay refused at compile (Pd only posts: candidates for a tolerant accept).
   A bang into a right (float) inlet is Pd's other post, `inlet: expected 'float' but got 'bang'`, not modelled here.
 
-hvcc mode is unchanged (hvcc's `makenote.pd` sends the bang on as a note; no class posts). **Tests.** `control/nomethod_tests.rs` (a control and a signal class, a float then a bang through one box,
+hvcc mode is unchanged (hvcc's `makenote.pd` sends the bang on as a note; no class posts). **Tests.**
+`control/nomethod_tests.rs` (control classes, `line~`, `sig~`'s missing post, a float then a bang through one box,
 a `del` dispatch on the timed path and its static refusal, `makenote` on the timed path, hvcc mode);
 `control/selbang_tests.rs` (`sel` at a `del` dispatch, now on the timed path). The compliance suite's
-`tests/cases/nomethod.mk` (`pnm_*`, 21 patches: the 18 classes, a `del` dispatch, a sub-patch, one trigger into
-`wrap`, `makenote` and a note): `exact` + `trace` vs libpd in both pd modes, 84 of 84 (each row fails on the base).
+`tests/cases/nomethod.mk` (`pnm_*`, 20 patches: the 17 classes, a `del` dispatch, a sub-patch, one trigger into
+`wrap`, `makenote` and a note): `exact` + `trace` vs libpd in both pd modes, 80 of 80 (each row fails on the base).
 
 

@@ -73,11 +73,8 @@ pnm_makenote-libpd pnm_makenote-pdlang: golden/libpd/pnm_makenote.out
 	exact $@ $^
 	trace $@ $^
 
-# d_ctl.c: `sig~` takes a float, `line~` a float and `stop`.
-pnm_sig-libpd pnm_sig-pdlang: golden/libpd/pnm_sig.out
-	exact $@ $^
-	trace $@ $^
-
+# d_ctl.c: `line~` takes a float and `stop`. (Not `sig~`: the pd modes' own `sig~` before a message-fed signal
+# inlet is not told from a user's, so a bang into a user `sig~` still lacks Pd's post.)
 pnm_linesig-libpd pnm_linesig-pdlang: golden/libpd/pnm_linesig.out
 	exact $@ $^
 	trace $@ $^

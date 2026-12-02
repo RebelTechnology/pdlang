@@ -54,7 +54,9 @@ pub(super) const PD_NO_BANG_CLASSES: &[(&str, Option<&str>)] = &[
     // hvcc's makenote.pd: its left inlet feeds an `unpack f f f`, expanded into one `__slice` per outlet; its
     // right inlets feed `f` boxes.
     ("makenote", Some(HV_SLICE)),
-    ("sig~", None),
+    // Not `sig~`: the pd modes put a `sig~` of their own in front of a message-fed signal inlet (`+~`'s right inlet,
+    // `lop~`'s cutoff, ...), which stands for that object's inlet and is not told from a user's `sig~` here; a bang
+    // there is Pd's post of that object or its inlet.
     ("line~", None),
 ];
 

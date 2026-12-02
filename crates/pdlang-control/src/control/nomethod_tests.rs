@@ -105,8 +105,19 @@ fn a_loadbang_into_a_control_class_posts_pds_error_and_sends_nothing() {
 }
 
 #[test]
+fn a_bang_into_sig_does_not_post_sigs_text() {
+    // The pd modes put a `sig~` of their own in front of a message-fed signal inlet (`+~`'s right inlet: Pd posts
+    // that inlet's error, not `sig~`'s), and the static schedule does not tell it from a user's `sig~`: neither posts
+    // (the user's box lacks Pd's post, `PD_NO_BANG_CLASSES`).
+    for m in PD_MODES {
+        let p = plan(&body("sig~ 3", true), m);
+        assert!(prints(&p.root_ops).is_empty(), "{:?}", m);
+    }
+}
+
+#[test]
 fn a_loadbang_into_a_signal_class_posts_pds_error_and_sets_nothing() {
-    for (obj, class) in [("sig~ 3", "sig~"), ("line~", "line~")] {
+    for (obj, class) in [("line~", "line~")] {
         for m in PD_MODES {
             let p = plan(&body(obj, true), m);
             assert!(
