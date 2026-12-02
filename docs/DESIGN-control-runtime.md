@@ -795,7 +795,7 @@ Forms pi22 (`pipe 10`: 8 messages at 0..7 ms, 8 more at 20..27 ms) never has 8 p
 so low that every delay rounds to 0 samples all 16 tie at ts 0 and are pending at once: the exploration over every sr > 0
 reached that ordering, and the 8-slot refusal stopped it before its leaf count passed 64, so the sample-rate floor (8 kHz,
 `TIMED_SR_FLOOR_HZ`) was never tried. With the drop the full tree passes 64 leaves and the floor's tree has no drop:
-no warning, 16 outputs, MATCH hvcc (the forms gate's ctl leg).
+no warning, 16 outputs, MATCH hvcc (its row `hvfctl-f72_pi22-hvcc`, `tests/cases/hvfctl.mk`).
 
 **Run time** (`docs/STATE-ABI.md` 4m-4q). `pdlang_init` computes every distinct term once, walks the tree with `icmp ule` on u32 sums,
 and stores the chosen leaf: per event its ts, its template (label + atoms, rodata) and each `timer` float. Nothing is printed from
