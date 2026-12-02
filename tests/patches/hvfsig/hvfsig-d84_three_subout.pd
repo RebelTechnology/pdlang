@@ -1,0 +1,14 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 sig~ 1e+08;
+#X obj 20 120 dac~;
+#N canvas 0 0 450 300 sub 0;
+#X obj 20 20 sig~ -1e+08;
+#X obj 20 120 dac~;
+#X obj 150 20 sig~ 1;
+#X obj 150 120 outlet~;
+#X connect 0 0 1 0;
+#X connect 2 0 3 0;
+#X restore 150 60 pd sub;
+#X obj 150 120 dac~;
+#X connect 0 0 1 0;
+#X connect 2 0 3 0;

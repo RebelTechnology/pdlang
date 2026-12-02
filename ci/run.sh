@@ -296,8 +296,13 @@ build_candidates () {
     "$HARNESS/pdlang_render_shim.c" "$BUILD/pdlang_render_arm.o" -lm \
     || fail "arm hard-float link failed"
   local f64
-  f64=$(llvm-objdump -d "$BUILD/pdlang_render_arm.o" | grep -c '\.f64' || true)
-  [ "$f64" = "0" ] || fail "arm object has $f64 .f64 instructions (FPv4-SP-D16 has none)"
+  # Decoded for the Cortex-M7 (a superset of the M4F's encodings): an object whose build attributes misdescribe its
+  # code prints a double instruction as `<unknown>` by its own attributes, so that counts too (harness/sweep.py's
+  # arm_f64_count).
+  llvm-objdump -d --mcpu=cortex-m7 "$BUILD/pdlang_render_arm.o" > "$BUILD/pdlang_render_arm.dis" \
+    || fail "arm object: llvm-objdump failed"
+  f64=$(grep -c '\.f64\|<unknown>' "$BUILD/pdlang_render_arm.dis" || true)
+  [ "$f64" = "0" ] || fail "arm object has $f64 .f64 instructions or ones the disassembler does not know (FPv4-SP-D16 has no .f64)"
   echo "arm: link OK, .f64 count = $f64"
 
   # The public driver's object has the persistent-state ABI: linked with the ctx shim.
@@ -1526,7 +1531,7 @@ forms_gate_run () {
   local bin="$1" t0 rc
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "forms gate: harness/forms/gate.py (B-OP6 form inventory, every passing sig row of batches 11-19 and of the later sig lists; one leg, sig: batches 1, 3, 4 and 10's sig rows are tests/cases/hvfsig.mk, the MIDI rows tests/cases/hvfmidi.mk, the host-parameter rows tests/cases/hvfpar.mk, every ctl row tests/cases/hvfctl.mk)"
+  say "forms gate: harness/forms/gate.py (B-OP6 form inventory, every passing sig row of batch 19 and of the later sig lists; one leg, sig: batches 1, 3, 4 and 10-18's sig rows (and cycles 82-86's sig lists) are tests/cases/hvfsig.mk, the MIDI rows tests/cases/hvfmidi.mk, the host-parameter rows tests/cases/hvfpar.mk, every ctl row tests/cases/hvfctl.mk)"
   python3 "$HARNESS/forms/gate.py" --pdlang "$bin" --scratch "$SCRATCH_DIR/pdlang_forms_gate"
   rc=$?
   echo "forms gate wall time: $(( $(date +%s) - t0 )) s"
