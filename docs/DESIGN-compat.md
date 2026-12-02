@@ -69,6 +69,44 @@ suite has no `-hvcc` row for them, `tests/cases/tabsig.mk`):
 * `p150j_nosig`: `threshold~` beside `tabplay~`; the hvcc run-time queue lowers no `threshold~` (its refusal text names
   `tabwrite~`).
 
+### A constant or oscillator through a pass-through sub-patch
+
+A sub-patch whose only signal object is an identity, `[pd: inlet~ -> *~ 1 -> outlet~]`, is silent in hvcc's C. hvcc
+removes an identity binop with a constant argument (`*~ 1`, `/~ 1`, `+~ 0`, `-~ 0`: `HLangBinop.reduce`,
+`hvcc/core/hv2ir/HLangBinop.py` 101-112 at 6fa166d0) and wires its input straight to its output. The sub-graph is then
+its `__inlet` and `__outlet` only, so `HeavyGraph.does_process_signal` (`HeavyGraph.py` 789-793) is false,
+`order_signal_objects` (805) leaves it out of the parent's signal order, its `assign_signal_buffers` never runs, and its
+outlet keeps the zero buffer. The generated `process()` still computes the source into a buffer, then adds `ZERO` to the
+`dac~` output (`__hv_add_f(VIf(ZERO), VIf(O0), VOf(O0))`). Any source is dropped this way: `sig~ 1`, `osc~ 100` and
+`adc~ 1` alike. A sub-patch that keeps a signal object (`*~ 2`, `lop~ 100`) is in the signal order and is heard in hvcc.
+
+hvcc mode lowers the identity and the sub-patch as Pd does, so the chain is heard (D131): the silence buys no
+performance (hvcc computes the source and throws it away), it drops an audible chain. A sub-patch that holds no signal
+object at all (a bare `inlet~ -> outlet~`) is not this row: hvcc mode refuses it, naming hvcc's zero buffer
+(`SIGSUB_ZERO_REFUSAL`, `crates/pdlang-control/src/control/classes.rs`).
+
+Suite rows: `phvs_pd-hvcc`, `phvs_inlet_s-hvcc` and `phvs_outlet_s-hvcc` (`tests/cases/hvscope.mk`, one probe:
+`sig~ 1 -> [pd p145w: inlet~ -> *~ 1 -> outlet~] -> dac~`, beside a `*~ 0` carrier), judged against libpd's golden:
+bit-identical, the print trace line-exact.
+
+Measured (`harness/pdref.py --pdlang-arg=-fcompat=hvcc`: dB of pdlang's hvcc mode against libpd and against hvcc
+native; `ci/probe.sh` gives the same against hvcc under emcc). Where hvcc's render is all zero the SER against it is not
+defined: the cell gives pdlang's RMS on the left channel (the right is silent in every render) instead.
+
+| variant | dB vs libpd | vs hvcc native |
+|---|---|---|
+| the suite probe (`sig~ 1`, `*~ 1` inside) | inf | hvcc silent: pdlang RMS 1.0 |
+| the same without the `*~ 0` carrier | inf | hvcc silent: pdlang RMS 1.0 |
+| `+~ 0` inside in place of `*~ 1` | inf | hvcc silent: pdlang RMS 1.0 |
+| `osc~ 100` source, `*~ 1` inside | 66.56 | hvcc silent: pdlang RMS 0.7068 (Pd 0.7071) |
+| `adc~ 1` source, `*~ 1` inside | not rendered | hvcc's C adds `ZERO`; pdlang's IR writes the input to the left output |
+| `*~ 2` inside | inf | inf |
+| `lop~ 100` inside | 148.33 | inf |
+| a bare `inlet~ -> outlet~` (`sig~ 1`, `osc~ 100`, `adc~ 1`, or `sig~ 1` with a `*~ 1` after it) | refused | hvcc silent |
+
+The `osc~` variant's 66.56 dB is hvcc mode's `osc~` kernel, which is hvcc's, not Pd's (as `p150f_written` above). The
+render drivers take no audio input, so the `adc~` variants are read from hvcc's C and pdlang's IR only.
+
 ### `poly` (hvcc mode keeps hvcc's behaviour)
 
 hvcc mode builds `poly` from hvcc's `libs/pd/poly.pd` and is judged against hvcc, so it keeps two behaviours that differ
