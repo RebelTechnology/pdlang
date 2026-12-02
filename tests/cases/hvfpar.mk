@@ -5,7 +5,9 @@
 # receive names the host addresses (with or without an in-patch sender, in sub-patches, `$0` names in abstractions),
 # every output channel written, and `adc~`, value GUIs and `delay` arguments on the run-time queue. Every row's trace
 # is line-exact, its audio exact and its host-parameter descriptor hvcc's line for line (`param-info`; every patch
-# has a .param-info marker), and each also runs on wasm32 and thumbv7em (the derived rows).
+# has a .param-info marker), and each also runs on wasm32 and thumbv7em (the derived rows). r60_02 has a
+# .wasm-golden marker: its `phasor~`, whose frequency a 1 ms `metro` counter raises past the Nyquist frequency, parts
+# hvcc's gcc build from its emcc build, so its wasm32 row is judged against the emcc build (tests/README.md, "Targets").
 #
 # Each probe's .events file is the event list its host ran, a send at frame C with delay d the line at the tick F
 # before C with delay (C - F) / 48 + d ms, rounded up at four decimals (the same sample on both sides). A name the
