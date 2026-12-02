@@ -430,7 +430,8 @@ fn a_parameter_armed_snapshot_runs_on_the_queue() {
     assert!(e.contains(QUEUE_SNAP_ENV_REFUSAL), "{}", e);
     // Cycle 113 (w2-snapshot, D2): pdlang (the default) and libpd: no armed store; the message loads the value cell and
     // prints it in the same body (Pd's bang outputs at once, `d_ctl.c:480-483`). The parameter's float is the main
-    // signal inlet's scalar in Pd: no output and no store; a bang (a `b` in front) loads the cell.
+    // signal inlet's scalar in Pd: no output and no store; a bang (a `b` in front) loads the cell. The parameter's own
+    // bang arm (the pd modes give every host receiver one) is such a bang: it loads the cell, its float arms do not.
     for mode in [CompatMode::Pdlang, CompatMode::Libpd] {
         let mut pp = parse_patch(&pd).unwrap();
         pp.compat = mode;
@@ -440,14 +441,31 @@ fn a_parameter_armed_snapshot_runs_on_the_queue() {
             .queue
             .expect("queue");
         let c = q.snaps[0].cell;
-        let refs = q
+        let touches = |b: &[QStmt]| {
+            b.iter()
+                .filter(
+                    |x| matches!(x, QStmt::Store(cc, _) | QStmt::Let(_, QE::Load(cc)) if *cc == c),
+                )
+                .count()
+        };
+        let refs: usize = q
             .targets
             .iter()
-            .flat_map(|t| t.arms())
-            .flatten()
-            .filter(|x| matches!(x, QStmt::Store(cc, _) | QStmt::Let(_, QE::Load(cc)) if *cc == c))
-            .count();
+            .flat_map(|t| {
+                (1..=HOST_MAX_FLOATS)
+                    .filter_map(|n| t.host_arm(n))
+                    .chain(t.host.is_none().then_some(t.body.as_slice()))
+            })
+            .map(touches)
+            .sum();
         assert_eq!(refs, 0, "{:?}", mode);
+        let bang: usize = q
+            .targets
+            .iter()
+            .filter_map(|t| t.host_arm(0))
+            .map(touches)
+            .sum();
+        assert_eq!(bang, 1, "{:?}", mode);
     }
     let bpd = pd
         .replace("#X obj 0 0 dac~;\n", "#X obj 0 0 dac~;\n#X msg 0 0 bang;\n")

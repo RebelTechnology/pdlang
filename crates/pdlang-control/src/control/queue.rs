@@ -461,9 +461,13 @@ pub struct QTarget {
     /// (then `body` is run, as before). `body` stays the FLAT program every analysis reads.
     pub sbody: Option<Vec<QStmt>>,
     pub(crate) snlocals: u32,
-    /// A host target that also takes a bang (n = 0 atoms; an `@hv_event` receiver). Every host target takes
-    /// 1..=`npay` floats.
+    /// A host target charged a budget slot for its bang (`QSim::target_charge`): an `@hv_event` receiver, or a
+    /// plain receive no one sends to. Whether a host target takes a bang is [`Self::host_takes`]`(0)`.
     pub host_bang: bool,
+    /// A host target's arms: the message header ([`Self::host_header`]) each arm of the
+    /// body's `If` chain tests, in chain order (the last one is the chain's final `else`). These are the messages the
+    /// target takes: `pdlang_send` answers 0 for any other (docs/DESIGN-host-abi.md section 5).
+    pub host_hdrs: Vec<u32>,
 }
 
 impl QTarget {
@@ -480,14 +484,24 @@ impl QTarget {
 
     /// Does this host target take a message of `n` floats (`n` = 0: a bang)?
     pub fn host_takes(&self, n: u32) -> bool {
-        self.host.is_some() && n <= self.npay && (n > 0 || self.host_bang)
+        self.host_takes_hdr(Self::host_header(n))
     }
 
-    /// The flat body's arm a host message of `n` floats (`n` = 0: a bang) runs: the statements after the header
-    /// test (`build_queue.rs` `bq_host_targets`: `Let(h, Pay(HOST_HDR_WORD))`, then an `If` chain on `h`'s bits,
-    /// the last count the chain's final `else`). `None` for a count the target does not take or another target.
+    /// Does this host target take a message of header `h` (one of [`Self::host_hdrs`])?
+    pub fn host_takes_hdr(&self, h: u32) -> bool {
+        self.host.is_some() && self.host_hdrs.contains(&h)
+    }
+
+    /// The flat body's arm a host message of `n` floats (`n` = 0: a bang) runs ([`Self::host_arm_hdr`]).
     pub fn host_arm(&self, n: u32) -> Option<&[QStmt]> {
-        if !self.host_takes(n) {
+        self.host_arm_hdr(Self::host_header(n))
+    }
+
+    /// The flat body's arm a host message of header `hdr` runs: the statements after the header test
+    /// (`build_queue.rs` `bq_host_targets`: `Let(h, Pay(HOST_HDR_WORD))`, then an `If` chain on `h`'s bits, the
+    /// last arm the chain's final `else`). `None` for a header the target does not take or another target.
+    pub fn host_arm_hdr(&self, hdr: u32) -> Option<&[QStmt]> {
+        if !self.host_takes_hdr(hdr) {
             return None;
         }
         let h = match self.body.first() {
@@ -498,7 +512,7 @@ impl QTarget {
         loop {
             match rest {
                 [QStmt::If(QCond::BitsEq(QV::L(l), bits), a, b)] if *l == h => {
-                    if *bits == Self::host_header(n) {
+                    if *bits == hdr {
                         return Some(a);
                     }
                     rest = b;
@@ -508,15 +522,15 @@ impl QTarget {
         }
     }
 
-    /// The statement lists a dispatch of this target runs at its top level: a host target's arms, one per count it
-    /// takes ([`Self::host_arm`], 1..=npay floats then the bang), any other target's body.
+    /// The statement lists a dispatch of this target runs at its top level: a host target's arms, one per message
+    /// it takes ([`Self::host_arm_hdr`], in [`Self::host_hdrs`]'s order), any other target's body.
     pub fn arms(&self) -> Vec<&[QStmt]> {
         if self.host.is_none() {
             return vec![&self.body];
         }
-        (1..=self.npay)
-            .chain(std::iter::once(0))
-            .filter_map(|n| self.host_arm(n))
+        self.host_hdrs
+            .iter()
+            .filter_map(|h| self.host_arm_hdr(*h))
             .collect()
     }
 }

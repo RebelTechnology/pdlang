@@ -69,6 +69,8 @@ impl ControlPlan {
         let sw = RANGE_SWITCH_TEST.with(|c| c.get());
         #[cfg(test)]
         let loops = super::build_queue::LOOPS_TEST.with(|c| c.get());
+        #[cfg(test)]
+        let bang_fail = super::build_queue::HOST_BANG_FAIL_TEST.with(|c| c.borrow().clone());
         // The written-text line capacity (`--text-line-cap`) and the pd-mode delay pool cap (`--max-pending-messages`)
         // are per-thread settings too: they follow the build.
         // So is the set of receives exposed to the host (`--host-receive`).
@@ -83,6 +85,8 @@ impl ControlPlan {
                     RANGE_SWITCH_TEST.with(|c| c.set(sw));
                     #[cfg(test)]
                     super::build_queue::LOOPS_TEST.with(|c| c.set(loops));
+                    #[cfg(test)]
+                    super::build_queue::HOST_BANG_FAIL_TEST.with(|c| *c.borrow_mut() = bang_fail);
                     with_text_line_cap(cap, || {
                         super::with_max_pending_messages(pool_cap, || {
                             super::with_host_receives(exposed, || {

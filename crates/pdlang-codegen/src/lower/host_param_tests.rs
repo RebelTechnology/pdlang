@@ -298,9 +298,23 @@ fn jit_equals_reference_host_params() {
         Ok((b, 0.0, vec![])),
         Err(16),
     ];
-    let (p, rc) = jit(&pd, &ev, &[16]);
+    // hvcc mode: n = 0 to the float-only `@hv_param` receiver is refused; the pd modes give every host receiver a
+    // bang (as `[r A]` passes one on), so there it prints.
+    let mut hv = pdparse::parse_patch(&pd).unwrap();
+    hv.compat = pdparse::CompatMode::Hvcc;
+    let (p, rc) = jit_patch(&hv, &ev, &[16]);
     assert_eq!(rc, vec![0, 0, 1]);
     assert_eq!(p, vec![(0, "B".to_string(), "bang".to_string())]);
+    assert_eq!((p, rc), reference_patch(&hv, &ev));
+    let (p, rc) = jit(&pd, &ev, &[16]);
+    assert_eq!(rc, vec![1, 0, 1]);
+    assert_eq!(
+        p,
+        vec![
+            (0, "A".to_string(), "bang".to_string()),
+            (0, "B".to_string(), "bang".to_string())
+        ]
+    );
     assert_eq!((p, rc), reference(&pd, &ev));
 }
 

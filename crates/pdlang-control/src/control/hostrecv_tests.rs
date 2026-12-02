@@ -249,3 +249,91 @@ fn gui_hostless_receive() {
     )));
     assert_eq!(d.node(0).unwrap().name, "hsl");
 }
+
+/// Two `@hv_param` receives (`a` into `[print a]`, `b` into `[f 7] -> [print b]`) and an `@hv_event` one (`e`).
+const H3_PARAMS: &str =
+    "#X obj 0 0 r a @hv_param;\n#X obj 0 0 print a;\n#X obj 0 0 r b @hv_param;\n\
+     #X obj 0 0 f 7;\n#X obj 0 0 print b;\n#X obj 0 0 r e @hv_event;\n#X obj 0 0 print e;\n\
+     #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 5 0 6 0;\n";
+
+/// The plan of [`H3_PARAMS`] in `mode`, with the added bang arm of receiver `fail` (if any) failing
+/// (`HOST_BANG_FAIL_TEST`).
+fn h3_plan(mode: crate::pdparse::CompatMode, fail: Option<&str>) -> QueuePlan {
+    let mut p = pp(H3_PARAMS);
+    p.compat = mode;
+    super::build_queue::HOST_BANG_FAIL_TEST.with(|c| *c.borrow_mut() = fail.map(str::to_string));
+    let r = ControlPlan::build(&desugar_gui(&p));
+    super::build_queue::HOST_BANG_FAIL_TEST.with(|c| *c.borrow_mut() = None);
+    r.expect("lowers")
+        .expect("has control")
+        .queue
+        .expect("a queue plan")
+}
+
+/// The counts (0 = a bang) the host target of `name` takes.
+fn h3_takes(q: &QueuePlan, name: &str) -> Vec<u32> {
+    let t = q
+        .targets
+        .iter()
+        .find(|t| t.host == Some(hv_hash_str(name)))
+        .expect("a host target");
+    (0..=HOST_MAX_FLOATS).filter(|n| t.host_takes(*n)).collect()
+}
+
+/// libpd / pdlang mode: every host receiver takes a bang, its arm after the float arms (as `[r NAME]` passes one on);
+/// hvcc mode only the `@hv_event` one. The bang arm of `[f 7]` outputs the float it holds.
+#[test]
+fn pd_modes_give_every_host_receiver_a_bang() {
+    use crate::pdparse::CompatMode;
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let q = h3_plan(mode, None);
+        for name in ["a", "b", "e"] {
+            assert_eq!(h3_takes(&q, name), vec![0, 1, 2, 3, 4], "{mode:?} {name}");
+        }
+        let b = q
+            .targets
+            .iter()
+            .find(|t| t.host == Some(hv_hash_str("b")))
+            .unwrap();
+        assert_eq!(
+            b.host_hdrs,
+            [1, 2, 3, 4, 0].map(QTarget::host_header).to_vec(),
+            "{mode:?}: the bang arm last"
+        );
+        let arm = b.host_arm(0).expect("a bang arm");
+        assert!(
+            arm.iter()
+                .any(|s| matches!(s, QStmt::Print { label, .. } if label == "b")),
+            "{mode:?}: {arm:?}"
+        );
+    }
+    let q = h3_plan(CompatMode::Hvcc, None);
+    assert_eq!(h3_takes(&q, "a"), vec![1, 2, 3, 4]);
+    assert_eq!(h3_takes(&q, "b"), vec![1, 2, 3, 4]);
+    assert_eq!(h3_takes(&q, "e"), vec![0, 1, 2, 3, 4]);
+}
+
+/// A bang arm that does not compile is left out, never a refusal: the receiver takes its floats only (`pdlang_send`
+/// answers 0 for its bang), the sim is restored to its state before the arm (the same cells, targets and the other
+/// receivers' arms as a plan whose arm compiled), and an `@hv_event` receiver's own bang is not such an arm.
+#[test]
+fn a_bang_arm_that_fails_is_left_out() {
+    use crate::pdparse::CompatMode;
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let ok = h3_plan(mode, None);
+        let q = h3_plan(mode, Some("b"));
+        assert_eq!(h3_takes(&q, "a"), vec![0, 1, 2, 3, 4], "{mode:?}");
+        assert_eq!(h3_takes(&q, "b"), vec![1, 2, 3, 4], "{mode:?}");
+        assert_eq!(q.targets.len(), ok.targets.len(), "{mode:?}");
+        assert_eq!(q.cells, ok.cells, "{mode:?}");
+        let body = |q: &QueuePlan, n: &str| {
+            q.targets
+                .iter()
+                .find(|t| t.host == Some(hv_hash_str(n)))
+                .map(|t| t.body.clone())
+        };
+        assert_eq!(body(&q, "a"), body(&ok, "a"), "{mode:?}");
+        let e = h3_plan(mode, Some("e"));
+        assert_eq!(h3_takes(&e, "e"), vec![0, 1, 2, 3, 4], "{mode:?}");
+    }
+}

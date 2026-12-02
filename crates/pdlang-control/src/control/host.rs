@@ -133,8 +133,9 @@ pub(crate) const MIDI_IN_RECEIVERS: [&str; 8] = [
     "__hv_polytouchin",
     "__hv_touchin",
 ];
-/// Host messages of 1..=HOST_MAX_FLOATS floats are delivered (and a bang, n = 0, to an `@hv_event` receiver); any
-/// other count is refused by `pdlang_send`. Each host receiver is ONE dispatch target whose payload is the
+/// Host messages of 1..=HOST_MAX_FLOATS floats are delivered, and a bang (n = 0) to an `@hv_event` receiver (hvcc
+/// mode) or to every host receiver whose first-hop boxes take one (the pd modes, docs/DESIGN-host-abi.md section 2);
+/// any other message is refused by `pdlang_send`. Each host receiver is ONE dispatch target whose payload is the
 /// atoms in words 0..HOST_MAX_FLOATS and the message header in word `HOST_MAX_FLOATS` ([`super::QTarget::host_header`]).
 pub const HOST_MAX_FLOATS: u32 = 4;
 /// Cycle 54: queue nodes for pending host messages (hvcc: an 11 KB input ring buffer, test_midi.cpp's

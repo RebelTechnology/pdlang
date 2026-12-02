@@ -1926,3 +1926,20 @@ the loop's `.10km/evidence/cycle346-worker1-e80k9vvn/measure_h2b2out.log`, `sum_
 `Channel-*` receivers), and it is what goes: sawcvstnoamp (hvcc) loses its 240 B `pdlang_send_message` (the select
 inlined, then a call of `pdlang_q_push`), `pdlang_send` (126 B) and `pdlang_q_push` (248 B) unchanged, -248 B with the
 alignment. Log and table: the loop's `.10km/evidence/cycle347-worker1-rn5c8ole/measure_h2b2rm.log`, `sum_h2b2rm.txt`.
+
+**H3a (DESIGN-host-abi.md section 9; base `3af0110e`).** libpd and pdlang mode give every host receiver a bang arm
+(an `@hv_param` / `@owl` / `--host-receive` receive had none) and `pdlang_send` checks a kind mask instead of a count
+range; hvcc mode is unchanged (its irdiff). The same 54 patches and flags, pdlang mode, M4 (`measure_h3a.sh`:
+H2b2-rm's with the last column `pdlang_send`'s size), all 108 objects built: 866633 -> 873777 B (+7144, +0.82%); 27
+patches larger, 3 the same, 24 smaller by what `pdlang_send` sheds (most 142 or 136 -> 126 B: a bit test for the
+count range);
+the median +0.00%, the largest addi_seq +11.22% (12411 -> 13803 B), and 13 patches grow more than 2% (the Gate_Logic
+patches +3.6% to +5.9%, _LICH_ADSR_envelope +5.6%, PhaseClocks +3.6%, Lich_DMTF +2.8%). The cost is the bang arms of
+the `Channel-*` receivers: a bang into a first-hop box runs that box's bang method and what follows it, code the float
+arms do not share. OWL's hosts send these receivers floats only. That passed the task's 2% bar, so H3a stopped after
+this part. The held-back parts (2) and (3), the symbol lookup, `symbol S` and selector arms (branch
+`cycle349-worker1-yu8kg4zp-h3a-sym`), measured the same way: 866633 -> 889605 B (+22972, +2.65%), 32 patches past 2%,
+`pdlang_send` about 700 B. ctx: unchanged on all 54 (`pdlang_ctx_size` of each `-S -emit-llvm` build,
+`measure_ctx_h3a.sh`): the arms add no cell and no node word. Logs and table: the loop's
+`.10km/evidence/cycle349-worker1-yu8kg4zp/measure_part1.log`, `measure_all_parts.log`, `measure_ctx_part1.log`,
+`sum_h3a.txt`.

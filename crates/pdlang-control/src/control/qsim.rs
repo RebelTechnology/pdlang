@@ -224,6 +224,9 @@ pub(super) struct LPrep {
     pub(super) later: u32,
 }
 
+/// Clone: a host target's optional arm is generated on the sim and the sim restored from a copy when the arm does
+/// not compile (`build_queue.rs` `bq_host_targets`).
+#[derive(Clone)]
 pub(super) struct QSim<'a> {
     pub(super) p: &'a Patch,
     pub(super) pos: HashMap<usize, usize>,
@@ -542,7 +545,7 @@ pub(super) struct LoopSnap {
 /// Cycle 74 (w1-fm10): pass 2's memo -- exact key (node, inlet, atoms, [`QSim::lprep_epoch`] at the send) -> proc,
 /// the procs, and which are being built. The epoch keeps a body generated before the init target replaced a
 /// list's stored list from being reused after it (the body holds the old list as constants).
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct QMemo {
     keys: HashMap<(usize, usize, Vec<QKAtom>, u32), u32>,
     pub(super) procs: Vec<QProc>,

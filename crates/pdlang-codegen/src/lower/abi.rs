@@ -3515,6 +3515,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             host_input: q.host_input,
             push: q.push,
             send_index: q.send_index.clone(),
+            send_pd: q.send_pd,
             params: q.params.clone(),
             lay: q.lay.clone(),
             sig_words: q.sig_words.clone(),
@@ -3869,10 +3870,11 @@ pub(super) fn emit_ctx_process<'ctx>(
 /// every ctx module with a host receiver. `receiver` indexes a rodata table, one word per
 /// `pdlang_param_info` entry ([`super::queue_init::host_index_table`]): the entry's host target and the counts it
 /// takes, or -1. The call answers 0 for an index out of range, an output entry, a count the target does not take
-/// (1..=4 floats; 0, a bang, only for an `@hv_event` receiver) or an atom that is not a float (a bang atom is a bang
-/// only as `n == 0`; a symbol is refused until the atom path takes symbols); otherwise it copies the floats and
-/// queues them (`pdlang_q_push`), answering 1, or 0 when the host queue is
-/// full. A module whose table has no target answers 0 for every index.
+/// (1..=4 floats; 0, a bang: in hvcc mode only for an `@hv_event` receiver, in the pd modes for every receiver whose
+/// bang arm compiles, the entry's kind mask) or an atom that is not a float (a bang atom is a bang only as `n == 0`;
+/// a symbol is refused until the atom path takes symbols, docs/DESIGN-host-abi.md section 9 H3a); otherwise it copies
+/// the floats and queues them (`pdlang_q_push`), answering 1, or 0 when the host queue is full. A module whose table
+/// has no target answers 0 for every index.
 fn emit_send_by_index<'ctx>(
     ctx: &'ctx Context,
     module: &Module<'ctx>,
@@ -3962,22 +3964,51 @@ fn emit_send_by_index<'ctx>(
     let t = builder
         .build_and(e, i32t.const_int(0xffff, false), "tgt")
         .unwrap();
-    let span = builder
-        .build_and(
-            builder
-                .build_right_shift(e, i32t.const_int(16, false), false, "sp")
-                .unwrap(),
-            i32t.const_int(0xff, false),
-            "span",
-        )
-        .unwrap();
-    let lo = builder
-        .build_right_shift(e, i32t.const_int(24, false), false, "lo")
-        .unwrap();
-    let nlo = builder.build_int_sub(n, lo, "nlo").unwrap();
-    let takes = builder
-        .build_int_compare(IntPredicate::ULE, nlo, span, "takes")
-        .unwrap();
+    let takes = if q.send_pd {
+        // the pd modes' kind mask (`host_index_table`): n <= HOST_MAX_FLOATS first (a shift past the word is
+        // undefined), then bit 16 + n of the entry
+        let bmask = ctx.append_basic_block(f, "kmask");
+        let nok = builder
+            .build_int_compare(
+                IntPredicate::ULE,
+                n,
+                i32t.const_int(pdlang_control::control::HOST_MAX_FLOATS as u64, false),
+                "nok",
+            )
+            .unwrap();
+        builder.build_conditional_branch(nok, bmask, bno).unwrap();
+        builder.position_at_end(bmask);
+        let sh = builder
+            .build_int_add(n, i32t.const_int(16, false), "ksh")
+            .unwrap();
+        let bit = builder
+            .build_and(
+                builder.build_right_shift(e, sh, false, "km").unwrap(),
+                i32t.const_int(1, false),
+                "kbit",
+            )
+            .unwrap();
+        builder
+            .build_int_compare(IntPredicate::NE, bit, i32t.const_zero(), "takes")
+            .unwrap()
+    } else {
+        let span = builder
+            .build_and(
+                builder
+                    .build_right_shift(e, i32t.const_int(16, false), false, "sp")
+                    .unwrap(),
+                i32t.const_int(0xff, false),
+                "span",
+            )
+            .unwrap();
+        let lo = builder
+            .build_right_shift(e, i32t.const_int(24, false), false, "lo")
+            .unwrap();
+        let nlo = builder.build_int_sub(n, lo, "nlo").unwrap();
+        builder
+            .build_int_compare(IntPredicate::ULE, nlo, span, "takes")
+            .unwrap()
+    };
     let mut next = ctx.append_basic_block(f, "atom");
     builder.build_conditional_branch(takes, next, bno).unwrap();
     // Each atom j < n (n <= HOST_MAX_FLOATS, checked above) must be a float: its value goes to floats[j].

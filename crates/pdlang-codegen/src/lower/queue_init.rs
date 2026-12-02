@@ -866,6 +866,8 @@ pub(super) struct QueueRt<'ctx> {
     pub(super) push: Option<FunctionValue<'ctx>>,
     /// Per descriptor entry, its packed host target or -1 ([`host_index_table`]): `pdlang_send`'s index table.
     pub(super) send_index: Vec<i32>,
+    /// The pd modes: `send_index` packs the kind mask ([`host_index_table`]).
+    pub(super) send_pd: bool,
     /// Cycle 58: the parameter descriptor (exported by the ctx ABI only, `pdlang_param_info`).
     pub(super) params: Vec<pdlang_control::control::HostParam>,
     /// The queue block's layout, for the word of a plan cell ([`QLayout::cw`]).
@@ -1602,6 +1604,7 @@ pub(super) fn build_queue_init<'ctx>(
         host_input: q.host_nodes > 0,
         push,
         send_index,
+        send_pd: q.pd,
         params: q.params.clone(),
         lay: lay.clone(),
         sig_words: Vec::new(),
@@ -4083,12 +4086,13 @@ pub(super) fn build_queue_push<'ctx>(
     f
 }
 
-/// The descriptor index table of `pdlang_send` (docs/DESIGN-host-abi.md section 4): per `QueuePlan::params` entry,
-/// the host target of an input entry (type 0, 2 or 4) with the counts it takes, packed as `target | (npay - lo) << 16
-/// | lo << 24` where `lo` is 0 for a target that takes a bang (n = 0) and 1 otherwise, so a count `n` is taken iff
-/// `n - lo <= npay - lo` unsigned (`QTarget::host_takes`). -1 for an output entry, and for an input entry whose name
-/// has no host target (a `QueuePlan::no_host_input` name). A host receiver has one target, so one target has the
-/// entry's hash; were there several, the entry takes the last.
+/// The descriptor index table of `pdlang_send` (docs/DESIGN-host-abi.md sections 4 and 5): per `QueuePlan::params`
+/// entry, the host target of an input entry (type 0, 2 or 4) and the counts it takes. hvcc mode packs it as `target |
+/// (npay - lo) << 16 | lo << 24` where `lo` is 0 for a target that takes a bang (n = 0) and 1 otherwise, so a count
+/// `n` is taken iff `n - lo <= npay - lo` unsigned (`QTarget::host_takes`). The pd modes pack the kind mask: `target |
+/// mask << 16`, bit `n` of `mask` (bits 16-20 of the word) set iff the target takes `n` floats (`n` = 0: a bang).
+/// -1 for an output entry, and for an input entry whose name has no host target (a `QueuePlan::no_host_input` name).
+/// A host receiver has one target, so one target has the entry's hash; were there several, the entry takes the last.
 pub(super) fn host_index_table(q: &pdlang_control::control::QueuePlan) -> Vec<i32> {
     q.params
         .iter()
@@ -4110,7 +4114,13 @@ pub(super) fn host_index_table(q: &pdlang_control::control::QueuePlan) -> Vec<i3
                         k < 1 << 16,
                         "host target index {k} past the table's 16 bits"
                     );
-                    let lo = u32::from(!tg.host_bang);
+                    if q.pd {
+                        let mask = (0..=pdlang_control::control::HOST_MAX_FLOATS)
+                            .filter(|n| tg.host_takes(*n))
+                            .fold(0u32, |m, n| m | 1 << n);
+                        return (k as u32 | mask << 16) as i32;
+                    }
+                    let lo = u32::from(!tg.host_takes(0));
                     (k as u32 | tg.npay.saturating_sub(lo) << 16 | lo << 24) as i32
                 }
                 None => -1,
