@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+"""The abstractions a suite patch loads, for rules.mk's prerequisites and validate.py's missing-file check.
+
+A row's output and its goldens depend on its patch file and on every abstraction file the patch instantiates,
+directly or through another abstraction. Pd and pdlang look an `#X obj` box's class `NAME` up as `NAME.pd` (a class
+with a folder part, `abs/load_another`, as that path) in the folder of the file holding the box, then in the folders
+the root patch's root canvas names by `#X declare -path DIR` (relative to the root patch's folder, the last one first),
+then in the root patch's folder (pdlang's loader, `crates/pdlang-front/src/pdtree.rs` `Expander::find`; Pd's
+`canvas_open`). deps() follows that lookup recursively and keeps every file it finds on the way, the first match in
+each folder of the search, so a name found in two of them (patches/ctlabs/: `a/which48`, `b/which48`) depends on both:
+a dependency list that names one file more than a mode loads only rebuilds more. A class that names a built-in (Pd
+vanilla's `mtof`) is still a dependency when a `NAME.pd` is found (hvcc mode loads the abstraction first). A class
+written with a `$` (`$1`, resolved per instance) is not followed. The suite's links `<family>/<name>.pd ->
+../shared/<name>.pd` are listed by their path in the family folder; make reads a link's target's time.
+
+missing(patch, known) lists the classes of the patch and its abstractions that resolve to no file and are not in
+`known`, the class names pdlang builds without a file: Pd vanilla's (crates/pdlang-front/src/vanilla_classes.rs), the
+built-in external descriptors (externals/descriptors/<class>.desc), the descriptors of the patch's .ext-path marker
+folder, hvcc's library abstractions (hvcc's `hvcc/interpreters/pd2hv/libs/pd/<name>.pd`, `$PDLANG_HVCC_SRC`) and the
+heavy-only classes hvcc's front end creates (HVCC_CLASSES). A row whose checks expect a refusal (`refused`) is not
+judged: its patch names an unknown class on purpose.
+
+Command line:
+  absdeps.py --mk FILE...           the make text rules.mk includes: `absdeps.<patch> := $(TESTS)/patches/...` for
+                                    each row's patch (cases/*.mk FILE...) that loads an abstraction, then
+                                    `ABS_PATCHES := <patch>...`
+  absdeps.py --list PATCH.pd...     each patch's dependencies, one `<patch>: <file>...` line each
+  absdeps.py --self-test            the lookup on a planted tree in a temporary folder
+"""
+import glob
+import os
+import re
+import sys
+import tempfile
+
+TESTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(TESTS)
+
+# A record ends at a `;` that no backslash escapes; its atoms are the words between spaces.
+RECORD_END = re.compile(r"(?<!\\);")
+
+# An `#X obj` record's box text ends at a `,` that no backslash escapes (`#X obj 0 0 loadbang, f 12;`: the box width).
+WIDTH = re.compile(r"(?<!\\),")
+
+# Classes hvcc's front end creates without a file of its libs/ folders and that Pd vanilla lacks: cyclone's comparison
+# operators (hvcc's PdBinopObject, bare and with the `cyclone/` prefix) and `pd`.
+CYCLONE_BINOPS = ("<~", "<=~", ">~", ">=~", "==~", "!=~", "lessthan~", "lessthaneq~", "greaterthan~",
+                  "greaterthaneq~", "equals~", "notequals~")
+HVCC_CLASSES = {"pd", *CYCLONE_BINOPS, *(f"cyclone/{c}" for c in CYCLONE_BINOPS)}
+
+
+def records(text):
+    """The records of a .pd text, each a list of atoms (`#X`, `obj`, `10`, `10`, `osc~`, ...); an `#X obj` record's
+    without its width suffix."""
+    out = []
+    for r in RECORD_END.split(text):
+        if r.split()[:2] == ["#X", "obj"]:
+            r = WIDTH.split(r)[0]
+        if r.strip():
+            out.append(r.split())
+    return out
+
+
+def is_number(s):
+    try:
+        float(s)
+    except ValueError:
+        return False
+    return True
+
+
+def scan(path):
+    """-> (classes, declared): the class of every `#X obj` box of the file, in every canvas, and the folders its root
+    canvas names by `#X declare -path DIR` (the record and the `[declare -path DIR]` box), in file order."""
+    try:
+        text = open(path, errors="replace").read()
+    except OSError:
+        return [], []
+    classes, declared, depth = [], [], 0
+    for r in records(text):
+        if r[:2] == ["#N", "canvas"]:
+            depth += 1
+        elif r[:2] == ["#X", "restore"]:
+            depth -= 1
+        elif r[:2] == ["#X", "obj"] and len(r) > 4:
+            classes.append(r[4])
+            if depth == 1 and r[4] == "declare":
+                declared.extend(paths_of_declare(r[5:]))
+        elif r[:2] == ["#X", "declare"] and depth == 1:
+            declared.extend(paths_of_declare(r[2:]))
+    return classes, declared
+
+
+def paths_of_declare(args):
+    """The DIR of each `-path DIR` pair of a declare's arguments."""
+    return [args[i + 1] for i in range(len(args) - 1) if args[i] == "-path"]
+
+
+def search_dirs(local, root_dir, declared):
+    """The folders a box of a file in `local` is looked up in: its own, the root patch's declared folders (last
+    first), the root patch's own."""
+    out = []
+    for d in [local, *[os.path.join(root_dir, p) for p in reversed(declared)], root_dir]:
+        d = os.path.normpath(d)
+        if d not in out:
+            out.append(d)
+    return out
+
+
+def walk(patch):
+    """-> (deps, unresolved): every abstraction file the patch loads (sorted, normalised paths) and each class of the
+    patch or of one of them that resolves to no file, as (file holding the box, class)."""
+    patch = os.path.normpath(patch)
+    root_dir = os.path.dirname(patch)
+    _, declared = scan(patch)
+    found, unresolved, todo, seen = set(), [], [patch], {patch}
+    while todo:
+        f = todo.pop()
+        classes, _ = scan(f)
+        dirs = search_dirs(os.path.dirname(f), root_dir, declared)
+        for c in dict.fromkeys(classes):
+            if "$" in c or c.startswith("/") or is_number(c):
+                continue
+            hits = [p for p in (os.path.join(d, c + ".pd") for d in dirs) if os.path.isfile(p)]
+            if not hits:
+                unresolved.append((f, c))
+            for p in hits:
+                p = os.path.normpath(p)
+                found.add(p)
+                if p not in seen:
+                    seen.add(p)
+                    todo.append(p)
+    found.discard(patch)
+    return sorted(found), unresolved
+
+
+def deps(patch):
+    return walk(patch)[0]
+
+
+def vanilla_classes():
+    """The class names of crates/pdlang-front/src/vanilla_classes.rs's VANILLA_CLASSES."""
+    src = open(os.path.join(ROOT, "crates", "pdlang-front", "src", "vanilla_classes.rs")).read()
+    body = src[src.index("VANILLA_CLASSES"):]
+    body = body[: body.index("];")]
+    return set(re.findall(r'"((?:[^"\\]|\\.)*)"', body))
+
+
+def descriptor_classes(folder):
+    return {os.path.basename(p)[: -len(".desc")] for p in glob.glob(os.path.join(folder, "*.desc"))}
+
+
+def hvcc_lib_classes():
+    """hvcc's library abstractions (`libs/<lib>/<name>.pd` of the checkout at $PDLANG_HVCC_SRC: `pd`, `cyclone`,
+    `else`, `heavy`), each by its bare name and as `<lib>/<name>` (hvcc looks a bare name up in each folder), or none
+    without the checkout."""
+    src = os.environ.get("PDLANG_HVCC_SRC", "")
+    pattern = os.path.join(src, "hvcc", "interpreters", "pd2hv", "libs", "*", "*.pd")
+    out = set()
+    for p in glob.glob(pattern) if src else []:
+        name = os.path.basename(p)[:-3]
+        out |= {name, f"{os.path.basename(os.path.dirname(p))}/{name}"}
+    return out
+
+
+def known_classes():
+    """The class names pdlang builds without a file of the suite (missing()), less a patch's own .ext-path folder."""
+    return vanilla_classes() | descriptor_classes(os.path.join(ROOT, "externals", "descriptors")) \
+        | hvcc_lib_classes() | HVCC_CLASSES
+
+
+def missing(patch, known):
+    """The (file, class) pairs of walk()'s unresolved classes that are not in `known` nor in the descriptors of the
+    patch's .ext-path marker folder."""
+    marker = patch[: -len(".pd")] + ".ext-path"
+    extra = set()
+    if os.path.isfile(marker):
+        extra = descriptor_classes(os.path.join(ROOT, open(marker).read().strip()))
+    return [(f, c) for f, c in walk(patch)[1] if c not in known and c not in extra]
+
+
+def row_patches(paths):
+    """The patch file of each row of the row files `paths` (cases/*.mk), found in patches/*/: {patch: path}."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import cases
+
+    files = {}
+    for p in sorted(glob.glob(os.path.join(cases.patches_dir(paths), "*", "*.pd"))):
+        files.setdefault(os.path.basename(p)[:-3], p)
+    names = {r.rsplit("-", 1)[0] for r, _, _ in cases.read(paths)[0]}
+    return {n: files[n] for n in sorted(names) if n in files}
+
+
+# The checks of a row that expects pdlang to refuse its patch, or to drop a box of it, which may name an unknown class.
+REFUSAL_CHECKS = ("refused", "warned")
+
+
+def problems(paths):
+    """validate.py's missing-abstraction check: one line per class a row's patch (cases/*.mk `paths`) or one of its
+    abstractions instantiates that resolves to no file and is not a class pdlang knows (known_classes()), naming the
+    file holding the box and the abstraction file the lookup expected beside it. The patches of a row with a
+    REFUSAL_CHECKS check are not judged."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import cases
+
+    refusing = {r.rsplit("-", 1)[0] for r, _, checks in cases.read(paths)[0]
+                if any(c in REFUSAL_CHECKS for c, _, _ in checks)}
+    known = known_classes()
+    out = []
+    for name, path in row_patches(paths).items():
+        if name in refusing:
+            continue
+        for f, c in missing(path, known):
+            want = os.path.relpath(os.path.join(os.path.dirname(f), c + ".pd"), TESTS)
+            via = "" if f == path else f" (through its abstraction {os.path.relpath(f, TESTS)})"
+            out.append(f"{os.path.relpath(path, TESTS)}{via} instantiates `{c}`, which is no class pdlang knows "
+                       f"and no abstraction file: {want} is missing")
+    return out
+
+
+def make_text(paths):
+    lines, with_deps = [], []
+    for name, path in row_patches(paths).items():
+        d = deps(path)
+        if d:
+            with_deps.append(name)
+            lines.append(f"absdeps.{name} := {' '.join('$(TESTS)/' + os.path.relpath(p, TESTS) for p in d)}")
+    lines.append(f"ABS_PATCHES := {' '.join(with_deps)}")
+    return "\n".join(lines) + "\n"
+
+
+def self_test():
+    """The lookup on a planted tree: a nested abstraction, a sub-folder class, a declared folder, a link to a shared
+    file, a missing class, a `$` class and a patch with no abstraction."""
+    fails = []
+    with tempfile.TemporaryDirectory() as t:
+        def put(rel, body):
+            p = os.path.join(t, rel)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            open(p, "w").write("#N canvas 0 0 100 100 10;\n" + body)
+            return p
+
+        top = put("fam/top.pd", "#X declare -path lib;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 outer 1;\n"
+                  "#X obj 0 0 sub/inner;\n#X obj 0 0 \\$1;\n#X obj 0 0 nosuch;\n#X msg 0 0 outer;\n"
+                  "#N canvas 0 0 10 10 deep 0;\n#X obj 0 0 deep1;\n#X restore 0 0 pd deep;\n")
+        outer = put("fam/outer.pd", "#X obj 0 0 leaf;\n")
+        leaf = put("fam/lib/leaf.pd", "#X obj 0 0 +~;\n")
+        inner = put("fam/sub/inner.pd", "#X obj 0 0 dac~;\n")
+        put("shared/deep1.pd", "#X obj 0 0 print x;\n")
+        os.symlink("../shared/deep1.pd", os.path.join(t, "fam", "deep1.pd"))
+        deep1 = os.path.join(t, "fam", "deep1.pd")
+        plain = put("fam/plain.pd", "#X obj 0 0 osc~ 1;\n#X obj 0 0 dac~;\n")
+        got, unresolved = walk(top)
+        want = sorted([outer, leaf, inner, deep1])
+        if got != want:
+            fails.append(f"deps of top.pd: {got}, not {want}")
+        names = sorted(c for _, c in unresolved)
+        if names != sorted(["+~", "dac~", "nosuch", "osc~", "print"]):
+            fails.append(f"unresolved classes of top.pd: {names}")
+        miss = missing(top, {"osc~", "dac~", "print", "+~"})
+        if miss != [(top, "nosuch")]:
+            fails.append(f"missing classes of top.pd: {miss}, not [({top!r}, 'nosuch')]")
+        if deps(plain):
+            fails.append(f"plain.pd loads no abstraction, deps {deps(plain)}")
+        os.remove(leaf)
+        if leaf in deps(top) or ("leaf" not in [c for _, c in walk(top)[1]]):
+            fails.append("a removed leaf.pd is still a dependency, or not unresolved")
+    for f in fails:
+        print("absdeps self-test:", f)
+    print(f"absdeps self-test: {'FAIL' if fails else 'PASS'} ({len(fails)} failures)")
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--self-test"]:
+        sys.exit(self_test())
+    if sys.argv[1:2] == ["--mk"]:
+        sys.stdout.write(make_text(sys.argv[2:]))
+    elif sys.argv[1:2] == ["--list"]:
+        for p in sys.argv[2:]:
+            print(f"{p}: {' '.join(deps(p))}")
+    else:
+        sys.exit("usage: absdeps.py --mk FILE... | --list PATCH.pd... | --self-test")

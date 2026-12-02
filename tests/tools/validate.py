@@ -38,7 +38,10 @@ Fails (exit 1) when
 - a check argument names a golden (cases.arg_goldens) that is not the row's own patch's libpd or hvcc golden, or is
   the row's prerequisite already;
 - cases/hvscope.mk's `# supported.md <row>, <section>: <name>` lines are not the rows of mainline hvcc's
-  supported.md ($PDLANG_HVCC_SRC) in its order, one names no -hvcc row, or a rule of the family is not mapped.
+  supported.md ($PDLANG_HVCC_SRC) in its order, one names no -hvcc row, or a rule of the family is not mapped;
+- a row's patch, or an abstraction it loads, instantiates a class that resolves to no file of the suite and is no
+  class pdlang knows (tests/tools/absdeps.py problems(): a missing abstraction), unless a row of the patch has a
+  `refused` or `warned` check.
 
 The rows the suite derives from the hvcc-golden rows (cases.derived_rows: `<patch>-hvcc-wasm32`, the row's checks,
 and `<patch>-hvcc-thumbv7em`, the check `link`) are counted in the summary line, and their check scripts must exist;
@@ -435,6 +438,16 @@ if scope_mk is not None:
                 errors.append(f"{scope_mk}: {row}: no `# supported.md {row}, <section>: <name>` line maps it")
         nscope = len(want)
 
+# A missing abstraction (tools/absdeps.py problems): a class that a row's patch, or an abstraction it loads,
+# instantiates, that resolves to no file of the suite and that is no class pdlang knows (Pd vanilla's, a built-in or
+# the patch's .ext-path descriptor, hvcc's libs/ abstractions and front-end classes). A row whose checks expect a
+# refusal or a dropped box (`refused`, `warned`) names an unknown class on purpose and is not judged.
+import absdeps
+
+nabs = len(absdeps.make_text(sys.argv[3:]).splitlines()) - 1
+for p in absdeps.problems(sys.argv[3:]):
+    errors.append(f"missing abstraction: {p}")
+
 derived = cases.derived_rows(rows, cases.wasm_golden_patches(sys.argv[3:]))
 hb_rows = cases.host_block_rows(rows, sys.argv[3:])
 fm_rows = cases.fmath_host_rows(rows, sys.argv[3:])
@@ -457,5 +470,5 @@ print(f"validate: {len(rows) + len(derived)} rows ({nwasm} wasm32 renders and "
       f"markers, {nextpath} ext-path "
       f"markers, {nsr} rate markers, "
       f"{nframes} frames markers, {nhvcc} hvcc goldens ({nwasmg} with an emcc golden), {nscope} hvcc supported.md "
-      f"rows mapped, {len(errors)} errors")
+      f"rows mapped, {nabs} patches loading abstractions, {len(errors)} errors")
 sys.exit(1 if errors else 0)
