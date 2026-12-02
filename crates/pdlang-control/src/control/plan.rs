@@ -79,47 +79,54 @@ impl ControlPlan {
         let pool_cap = super::pd_delay_slots_max();
         let exposed = super::host_receives();
         let atoms = super::host_atoms();
-        std::thread::scope(|s| {
-            match std::thread::Builder::new()
-                .stack_size(CTL_STACK_BYTES)
-                .spawn_scoped(s, move || {
-                    #[cfg(test)]
-                    RANGE_SWITCH_TEST.with(|c| c.set(sw));
-                    #[cfg(test)]
-                    super::build_queue::LOOPS_TEST.with(|c| c.set(loops));
-                    #[cfg(test)]
-                    super::build_queue::HOST_BANG_FAIL_TEST.with(|c| *c.borrow_mut() = bang_fail);
-                    with_text_line_cap(cap, || {
-                        super::with_max_pending_messages(pool_cap, || {
-                            super::with_host_receives(exposed, || {
-                                super::with_host_atoms(atoms, || {
-                                    Self::build_on_stack(patch)
-                                        .map_err(|e| Self::pd_garray_method_err(patch, e))
-                                        .and_then(|p| Self::check_pd_table_lists(patch, p))
-                                })
-                            })
+        let body = move || {
+            #[cfg(test)]
+            RANGE_SWITCH_TEST.with(|c| c.set(sw));
+            #[cfg(test)]
+            super::build_queue::LOOPS_TEST.with(|c| c.set(loops));
+            #[cfg(test)]
+            super::build_queue::HOST_BANG_FAIL_TEST.with(|c| *c.borrow_mut() = bang_fail);
+            with_text_line_cap(cap, || {
+                super::with_max_pending_messages(pool_cap, || {
+                    super::with_host_receives(exposed, || {
+                        super::with_host_atoms(atoms, || {
+                            Self::build_on_stack(patch)
+                                .map_err(|e| Self::pd_garray_method_err(patch, e))
+                                .and_then(|p| Self::check_pd_table_lists(patch, p))
                         })
                     })
-                }) {
-                Ok(h) => h
-                    .join()
-                    .unwrap_or_else(|p| std::panic::resume_unwind(p))
-                    .map(|p| {
-                        // Cycle 81 (B78 BF-5): hvcc's warning for each non-number binop arg
-                        // (lowered with k = 0), first, in node order.
-                        p.map(|mut p| {
-                            let mut w: Vec<super::Warning> =
-                                patch.nodes.iter().filter_map(binop_arg_warning).collect();
-                            w.append(&mut p.warnings);
-                            p.warnings = w;
-                            p
-                        })
-                    }),
+                })
+            })
+        };
+        // A wasm host built without threads cannot spawn one: there the build runs on the main stack, which the
+        // wasm link sizes (`-sSTACK_SIZE`, research/wasm-compiler/build.sh). Every other target spawns the thread.
+        #[cfg(target_family = "wasm")]
+        let started: Result<Result<Option<ControlPlan>, String>, String> = Ok(body());
+        #[cfg(not(target_family = "wasm"))]
+        let started = std::thread::scope(|s| {
+            match std::thread::Builder::new()
+                .stack_size(CTL_STACK_BYTES)
+                .spawn_scoped(s, body)
+            {
+                Ok(h) => Ok(h.join().unwrap_or_else(|p| std::panic::resume_unwind(p))),
                 Err(e) => Err(format!(
                     "control: could not start the control-plan thread: {}",
                     e
                 )),
             }
+        });
+        started.and_then(|r| {
+            r.map(|p| {
+                // Cycle 81 (B78 BF-5): hvcc's warning for each non-number binop arg
+                // (lowered with k = 0), first, in node order.
+                p.map(|mut p| {
+                    let mut w: Vec<super::Warning> =
+                        patch.nodes.iter().filter_map(binop_arg_warning).collect();
+                    w.append(&mut p.warnings);
+                    p.warnings = w;
+                    p
+                })
+            })
         })
     }
 
