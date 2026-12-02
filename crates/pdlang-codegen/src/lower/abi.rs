@@ -4253,3 +4253,6 @@ mod linetick_tests;
 
 #[cfg(test)]
 mod send_index_tests;
+
+#[cfg(test)]
+mod midi_index_tests;

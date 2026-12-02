@@ -264,10 +264,21 @@ entry's index) are its rows. Measured (OWL-PROFILING section 26, "H2a"): the 54 
 grows by 1.9% (hvcc) and 1.2% (pdlang), the new entry point, which the OWL link keeps (pdlang emits one `.text`
 section, so `--gc-sections` cannot drop it). `phab_dollar0` stays `#off`: its bang into a plain `$0` receive is H3's
 (a bang reaches only an `@hv_event` receiver), and its instance names differ (libpd numbers the two instances 1004 /
-1005, pdlang's build exposes `1002-x` / `1004-x`): H2b or H3 settles the instance names. **H2b (next)** switches
-`pdlang_host_send` to the index, adds the type-4 MIDI input and type-5 entries, removes `pdlang_send_message` from the
-ABI (leaving the static inline wrapper of section 1), sets `PDLANG_CTX_ABI 2`, and moves the shims, examples, JIT unit
-tests and Python drivers over.
+1005, pdlang's build exposes `1002-x` / `1004-x`): H2b or H3 settles the instance names.
+
+H2b is split in two as well. **H2b1 (built)** is additive too, with `pdlang_send_message` exported and unchanged and
+`PDLANG_CTX_ABI` 1: every host receiver has a type-4 entry, the MIDI input names (`__hv_notein`, ...) included, merged
+into the type-4 entries in byte order of the name (STATE-ABI.md "Host parameters"), so a MIDI-input-only module now
+exports `pdlang_param_info` and `pdlang_send` reaches every host receiver by index. The index table's 16-bit target
+field is checked against `MAX_QUEUE_TARGETS` (a static assertion in `control/params.rs`, an assert where the table is
+packed). Every C host in the tree sends through `pdlang_send`: `tests/host.c` (a `0x<hash>` event goes to the input
+entry with that hash; one whose hash no entry has is skipped, as hvcc drops it, and counted on stderr), the param, MIDI
+and OWL shims and the bench driver (each `send <hash>` line to the index of the input entry with that hash, so their
+Python drivers still write hashes) and `examples/host-c/main.c`. Measured: OWL-PROFILING section 26, "H2b1".
+**H2b2 (next)** moves the ~25 JIT unit tests that send through `pdlang_send_message`, the Python drivers
+(`harness/midi_vectors.py`, `bench_pd.py`, `harness/forms/*`) and `harness/test_plib.py`'s fake over to the index,
+removes `pdlang_send_message` from the ABI (leaving the static inline wrapper of section 1), switches `pdlang_host_send`
+to the index with the type-5 entries, and sets `PDLANG_CTX_ABI 2`.
 
 **H3 (after H2).** Symbols, selectors, lists: the symbol lookup in `pdlang_send`, the selector methods per first-hop
 class, lists up to N in the pd modes and hvcc mode. Rows (the rest of DONE WHEN): symbol, a list longer than 4 (with

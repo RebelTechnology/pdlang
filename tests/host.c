@@ -17,11 +17,10 @@
  * before the first block that starts at or after its frame. A bang is n = 0 atoms, a float one float atom, a list its
  * float atoms, a msg its typed atoms (one of one bang as a bang, n = 0). A name the module
  * does not expose, or a send it refuses, fails the render (exit 3). A list or msg to an hvcc receiver hash
- * goes through pdlang_send_message, to that hash unchecked, as hvcc's hv_sendMessageToReceiver takes it: the module
- * queues a message to a hash no receive of the patch binds and drops it, as hvcc does (docs/STATE-ABI.md "Host
- * message input"), and a module with no host receiver at all, which has no pdlang_send_message, drops it here.
- * A send it refuses (a message shape it does not take) still fails the render; a msg to a hash that is not floats
- * only (or one bang) fails it before the first block (exit 3, "needs host ABI 2": pdlang_send_message takes floats).
+ * goes to the index of the input entry with that hash (the descriptor's hash field, read once before the first
+ * block). A hash no entry has (a receiver the patch does not bind) is skipped, as hvcc's hv_sendMessageToReceiver
+ * queues and drops a message to it, and the count of such events goes to stderr after the render. A send the module
+ * refuses (a message shape it does not take) still fails the render.
  * An event expected refused (`!#<index>` or `!<name>`, tests/events.h) is sent with pdlang_send to that index, or to
  * the index of the descriptor entry of that name whatever its type, and fails the render (exit 3) unless the module
  * answers 0.
@@ -57,8 +56,6 @@ extern void pdlang_process(void *ctx, float *const *out, int32_t n) __attribute_
 extern void pdlang_process_in(void *ctx, const float *const *in, float *const *out, int32_t n) __attribute__((weak));
 extern int32_t pdlang_num_inputs(void) __attribute__((weak));
 /* Only a module with a host receiver exports these. */
-extern int32_t pdlang_send_message(void *ctx, uint32_t receiver_hash, double delay_ms, const float *atoms,
-                                   int32_t n) __attribute__((weak));
 extern int32_t pdlang_send(void *ctx, int32_t receiver, double delay_ms, const pdlang_atom *atoms, int32_t n)
     __attribute__((weak));
 extern int32_t pdlang_param_info(int32_t index, pdlang_param_info_t *info) __attribute__((weak));
@@ -75,6 +72,17 @@ static int32_t entry_index(const char *name, int input) {
   fprintf(stderr, "host: the patch exposes no %s named '%s' to the host (pdlang_param_info)\n",
           input ? "receive" : "entry", name);
   exit(3);
+}
+
+/* The pdlang_param_info index of the input entry (type 0, 2 or 4) whose hash is `hash`, or -1 for none. */
+static int32_t hash_index(uint32_t hash) {
+  int32_t n = pdlang_param_info ? pdlang_param_info(0, NULL) : 0;
+  for (int32_t i = 0; i < n; i++) {
+    pdlang_param_info_t info;
+    pdlang_param_info(i, &info);
+    if ((info.type == 0 || info.type == 2 || info.type == 4) && info.hash == hash) return i;
+  }
+  return -1;
 }
 
 #define BLOCK 64
@@ -180,24 +188,19 @@ int main(int argc, char **argv) {
   long frames = atol(argv[4]);
   int nev, next = 0;
   test_event *ev = test_events_read(argc == 6 ? argv[5] : NULL, &nev);
-  /* Per event: the receive's pdlang_param_info index (an event by name or `!` target). */
+  /* Per event: the receive's pdlang_param_info index (an event by name, hash or `!` target; -1 for a hash no entry
+   * has). */
   int32_t *index = malloc(((size_t)nev + 1) * sizeof *index);
   if (!index) { fprintf(stderr, "out of memory\n"); return 2; }
+  int skipped = 0;
   for (int i = 0; i < nev; i++) {
-    /* A msg to an hvcc receiver hash goes through pdlang_send_message, which takes floats only (or one bang); a
-     * symbol, or a bang among other atoms, needs the index call. */
     const test_event *e = &ev[i];
-    if (e->by_hash && e->kind == 3 && !test_event_floats_only(e) && !(e->n == 1 && e->type[0] == TEST_ATOM_BANG)) {
-      fprintf(stderr, "host: event %d (frame %ld, '%s'): a message with a symbol, or a bang among other atoms, to an "
-              "hvcc receiver hash needs host ABI 2 (pdlang_send by index)\n", i + 1, e->frame, e->name);
-      return 3;
-    }
     if (e->refused && !pdlang_send) {
       fprintf(stderr, "host: event %d (frame %ld, '!%s') is expected refused, but the module has no pdlang_send\n",
               i + 1, e->frame, e->name);
       return 3;
     }
-    index[i] = e->by_hash ? 0 : e->by_index ? (int32_t)e->index : entry_index(e->name, !e->refused);
+    index[i] = e->by_hash ? hash_index(e->hash) : e->by_index ? (int32_t)e->index : entry_index(e->name, !e->refused);
   }
   FILE *out = fopen(argv[1], "wb");
   g_trace = fopen(argv[2], "w");
@@ -223,20 +226,19 @@ int main(int argc, char **argv) {
       test_event *e = &ev[next];
       int bang = e->kind == 3 && e->n == 1 && e->type[0] == TEST_ATOM_BANG; /* a msg of one bang: no value */
       int n = bang ? 0 : e->n, rc;
-      if (e->by_hash) {
-        if (!pdlang_send_message) continue;
-        rc = pdlang_send_message(ctx, e->hash, e->delay_ms, e->value, n);
-      } else {
-        pdlang_atom a[TEST_EVENT_MAX];
-        for (int k = 0; k < n; k++) {
-          a[k].type = e->kind == 3 ? (uint32_t)e->type[k] : 1u;
-          a[k].f = e->kind == 3 && e->type[k] != TEST_ATOM_FLOAT ? 0.0f : e->value[k];
-          a[k].s = e->kind == 3 && e->type[k] == TEST_ATOM_SYMBOL ? e->sym[k] : NULL;
-        }
-        rc = pdlang_send ? pdlang_send(ctx, index[next], e->delay_ms, a, n) : 0;
+      if (e->by_hash && index[next] < 0) {
+        skipped++;
+        continue;
       }
+      pdlang_atom a[TEST_EVENT_MAX];
+      for (int k = 0; k < n; k++) {
+        a[k].type = e->kind == 3 ? (uint32_t)e->type[k] : 1u;
+        a[k].f = e->kind == 3 && e->type[k] != TEST_ATOM_FLOAT ? 0.0f : e->value[k];
+        a[k].s = e->kind == 3 && e->type[k] == TEST_ATOM_SYMBOL ? e->sym[k] : NULL;
+      }
+      rc = pdlang_send ? pdlang_send(ctx, index[next], e->delay_ms, a, n) : 0;
       if (e->refused ? rc != 0 : !rc) {
-        fprintf(stderr, "host: %s %s event %d (frame %ld, '%s%s')\n", e->by_hash ? "pdlang_send_message" : "pdlang_send",
+        fprintf(stderr, "host: pdlang_send %s event %d (frame %ld, '%s%s')\n",
                 e->refused ? "accepted the expected-refused" : "refused", next + 1, e->frame, e->refused ? "!" : "",
                 e->name);
         return 3;
@@ -254,6 +256,8 @@ int main(int argc, char **argv) {
   }
   fclose(out);
   fclose(g_trace);
+  if (skipped)
+    fprintf(stderr, "host: %d event(s) to an hvcc receiver hash with no pdlang_param_info entry skipped\n", skipped);
   free(ctx);
   free(mem);
   free(ev);

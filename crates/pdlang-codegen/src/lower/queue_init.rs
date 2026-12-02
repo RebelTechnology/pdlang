@@ -4212,6 +4212,12 @@ pub(super) fn host_index_table(q: &pdlang_control::control::QueuePlan) -> Vec<i3
                 .find(|(_, tg)| tg.host == Some(p.hash))
             {
                 Some((k, tg)) => {
+                    // The queue refuses a plan past MAX_QUEUE_TARGETS (256) targets, which pdlang-control checks
+                    // statically is at most 2^16: the index fits its 16 bits.
+                    assert!(
+                        k < 1 << 16,
+                        "host target index {k} past the table's 16 bits"
+                    );
                     let lo = u32::from(!tg.host_bang);
                     (k as u32 | tg.npay.saturating_sub(lo) << 16 | lo << 24) as i32
                 }

@@ -311,8 +311,9 @@ fn param_info_reads_back_the_plan() {
     }
 }
 
-/// `pdlang_param_info` exists ONLY in a module with an extern receive / send; a MIDI module
-/// (cycles 54 / 55: its libs' extern sends are not parameters) and a plain queue patch have none.
+/// `pdlang_param_info` exists ONLY in a module with a host receiver or an extern send: a MIDI input module has one
+/// (its receiver is a "receive in" entry), a MIDI output-only module (its libs' extern sends are not parameters) and a
+/// plain queue patch with no host receiver have none.
 #[test]
 fn param_info_only_when_needed() {
     let ctx = Context::create();
@@ -325,7 +326,7 @@ fn param_info_only_when_needed() {
     assert!(m.get_function("pdlang_param_info").is_some());
     assert!(m.get_function("pdlang_host_send").is_some());
     let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein;\n#X obj 0 30 print n;\n#X connect 0 0 1 0;\n");
-    assert!(m.get_function("pdlang_param_info").is_none());
+    assert!(m.get_function("pdlang_param_info").is_some());
     let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 30 5;\n#X obj 0 60 pgmout;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n");
     assert!(m.get_function("pdlang_param_info").is_none());
     let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 metro 10;\n#X obj 0 30 print m;\n#X obj 0 60 loadbang;\n#X connect 0 0 1 0;\n#X connect 2 0 0 0;\n");

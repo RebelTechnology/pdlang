@@ -511,7 +511,7 @@ flat allocation keeps the older form, `pdlang_ctx_size()` (always a multiple of 
 
 **Init.** `pdlang_init_blocks(blocks, sr)` (or `pdlang_init(ctx, sr)` for the flat form) sets every part of the state and
 everything that depends on the sample rate `sr`. Call it once before the first block. Calling it again resets the patch (phases,
-filters, delay lines) as if it had just started. Every other call (`pdlang_process`, `pdlang_send_message`) takes the hot block,
+filters, delay lines) as if it had just started. Every other call (`pdlang_process`, `pdlang_send`) takes the hot block,
 `blocks[0]`, which is `ctx` in the flat form.
 
 ```c from=examples/host-c/main.c
@@ -547,17 +547,20 @@ for (int32_t i = 0; i < nparams; ++i) {
   pdlang_param_info(i, &info);
 ```
 
-**Messages and parameters in.** `pdlang_send_message(ctx, hash, delay_ms, floats, n)` queues a message of `n` floats (1 to 4; 0
-for a bang to an `@hv_event`) for the receive with that hash. It returns 1 when the message is queued and 0 when the patch
-cannot take it. `delay_ms` delays it from the current position: `0` means the first sample of the next block. Call it between
+**Messages and parameters in.** `pdlang_send(ctx, index, delay_ms, atoms, n)` queues a message of `n` atoms (`pdlang_atom`:
+1 to 4 floats; 0 atoms for a bang to an `@hv_event`) for the receive whose descriptor entry is at `index` (an entry of type 0,
+2 or 4). It returns 1 when the message is queued and 0 when the patch cannot take it (an index of no such entry, a symbol, a
+count the receive does not take). `delay_ms` delays it from the current position: `0` means the first sample of the next block. Call it between
 `pdlang_process` calls. In the default pdlang mode a host message is sample-accurate (it lands exactly `delay_ms` into
 the next block, so `k * 1000 / sr` puts it at sample k), while the messages the patch schedules itself (`del`, `metro`,
 `pipe`, ...) run at the start of Pd's 64-sample tick, as in vanilla Pd; `-fcompat=libpd` applies host messages at tick
 starts too (docs/STATE-ABI.md, "Host message input"). Any plain `[r name]` of the patch that is connected is addressable the same way, and so are the
-MIDI input objects (`notein`, `ctlin`, ...).
+MIDI input objects (`notein`, `ctlin`, ...: each listens on a type-4 entry named after its receiver, `__hv_notein`, ...).
+The older `pdlang_send_message(ctx, hash, delay_ms, floats, n)` addresses the receive by the hash of its name (the entry's
+`hash`) and takes floats only; it is still exported.
 
 ```c from=examples/host-c/main.c
-return pdlang_send_message(ctx, hash, 0.0, &value, 1) == 1;
+return pdlang_send(ctx, index, 0.0, &a, 1) == 1;
 ```
 
 **The range is a contract.** The `min` and `max` of `@hv_param` are promises you make: send values inside them. pdlang
@@ -704,8 +707,8 @@ no effect without input, of a class pdlang does not lower (an `openpanel`, a `ke
 `dropped-unknown-class`: the same for a box of a class neither hvcc nor vanilla Pd knows (a typo, a missing abstraction); it keeps
 the `did you mean` note. `host-symbol-receive`: a `symbolatom` or `listbox` with no incoming connection whose receive name
 nothing in the patch sends to never outputs, because the host sends floats and bangs only. A number box, toggle, bang or
-slider whose receive name has no sender in the patch is not warned about: it is a host receiver, set by `pdlang_send_message`
-and listed by `pdlang_param_info`. A plain `[r NAME]` is a host receiver only when you name it, `--host-receive=NAME` (or
+slider whose receive name has no sender in the patch is not warned about: it is a host receiver, set by `pdlang_send`
+at its `pdlang_param_info` entry's index. A plain `[r NAME]` is a host receiver only when you name it, `--host-receive=NAME` (or
 every one with `--host-receive-all`, as hvcc and libpd do); a connected one that nothing in the patch sends to and that you do
 not name never fires and is warned, `unexposed-receive`, with the flag that exposes it in the text; a `--host-receive` name no
 receive uses is `unused-host-receive`. Each obeys `-Wno-<name>` and `-Werror=<name>`; under `-Werror=dropped-box` or
@@ -749,7 +752,7 @@ What you cannot do yet, or that differs from what you may expect:
 * **Libraries.** Of the 69 patches of the OWL patch library that hvcc compiles, 45 match hvcc's output under pdlang's tests
   today ([STATUS.md](STATUS.md)); the others stop at an error that names the cause.
 * **Channels.** Output is stereo: `dac~` channels 1 and 2. More outputs are not supported.
-* **Host messages** carry 1 to 4 floats or a bang. hvcc's symbols and longer lists have no entry point. `pdlang_send_message`
+* **Host messages** carry 1 to 4 floats or a bang. hvcc's symbols and longer lists are not taken yet. `pdlang_send`
   returns 0 for a message the patch cannot take, and a host must look at it.
 * **Delay lines** are sized at compile time for the highest sample rate you will use: 96 kHz by default, 48 kHz for
   thumbv7em; change it with `--max-sample-rate=<hz>`. Initialising at a higher rate gives shorter delays than hvcc's (never an

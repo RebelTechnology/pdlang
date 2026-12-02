@@ -230,9 +230,10 @@ fn host_send_import_for_midiout_and_user_sends() {
         build_ctx_module_from_graph_seeded(&ctx, "t", &pdparse::parse_patch(pd).unwrap(), None)
             .unwrap()
     };
+    // the descriptor holds the `midiin` receiver's "receive in" entry only (the `midiout` send is none)
     let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 midiin;\n#X obj 0 30 midiout;\n#X connect 0 0 1 0;\n");
     assert!(m.get_function("pdlang_host_send").is_some());
-    assert!(m.get_function("pdlang_param_info").is_none());
+    assert!(m.get_function("pdlang_param_info").is_some());
     let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 30 144;\n#X obj 0 60 s __hv_midiout @hv_param;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n");
     assert!(m.get_function("pdlang_host_send").is_some());
     assert!(m.get_function("pdlang_param_info").is_none());
