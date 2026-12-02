@@ -1519,7 +1519,8 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 // `pdlang_host_send(ctx, send, ts, atoms, n)` (docs/STATE-ABI.md "Host output"), hvcc's extern
                 // send `getSendHook()(_c, name, hash, m)`, called synchronously from the dispatch (quotes [G1]).
                 // `send` is the index of the send's descriptor entry (type 1 or 3 for an extern parameter send,
-                // 5 for a MIDI output send; a name has one output entry), each atom a float (`pdlang_atom` type
+                // 5 for a MIDI output send or a `--host-send` name; a name has one output entry), each atom a float
+                // (`pdlang_atom` type
                 // 1; a bang is n = 0). The import is declared on first use, so a module without such a send has
                 // no new symbol.
                 QStmt::HostSend { hash, atoms } => {

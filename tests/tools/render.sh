@@ -71,10 +71,18 @@ if [ -n "$HOST_ATOMS" ]; then
   atoms="--host-atoms=$HOST_ATOMS"
 fi
 # The host ABI's size arguments of the patch (rules.mk), each a flag in $hostabi (no value holds a space): HOST_PENDING
-# non-empty builds it with --max-host-pending=<that value>.
+# non-empty builds it with --max-host-pending=<that value>; HOST_SEND non-empty (comma-separated names) with
+# --host-send=<names>, and the host traces each host send (host.c --sends), as the libpd golden's render does.
 hostabi=
 if [ -n "$HOST_PENDING" ]; then
   hostabi="--max-host-pending=$HOST_PENDING"
+fi
+if [ -n "$HOST_SEND" ]; then
+  hostabi="$hostabi --host-send=$HOST_SEND"
+  case " $sends " in
+    *" --sends "*) ;;
+    *) sends="--sends $sends" ;;
+  esac
 fi
 rm -f "$base.info" "$base.devinfo" "$base.undef" "$base.O0.ll" "$base.ll"
 "$PDLANG_BIN" "$pd" -fcompat="$mode" ${recv:+"$recv"} ${extpath:+"$extpath"} ${tflag:+"$tflag"} ${fmath:+"$fmath"} \

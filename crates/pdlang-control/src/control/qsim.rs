@@ -21,21 +21,22 @@ use super::{
     rt_binop_ok, table_defs, trigger_casts, unop_eval, unop_of, vcf_q_values, Arg, BinOp, BoxAtom,
     Cast, CellOp, HashMap, HashSet, MAtom, Node, NodeKind, Patch, PdArrayOp, PdArraySpec, PdAtom,
     PdRandomMsg, PdResize, QAtom, QCond, QDelay, QProc, QShape, QStmt, QTarget, SynOrigin, UnOp,
-    HOST_MAX_FLOATS, HOST_SEND_ANY, HOST_SEND_ANY_SHAPE_REFUSAL, HOST_SEND_SHAPE_REFUSAL,
-    HV_CAST_B, HV_CEIL, HV_DELAY_SLOTS, HV_FLOOR, HV_IF, HV_LIST, HV_PACK, HV_RANDOM, HV_SLICE,
-    HV_SWITCH, HV_TABLEN, HV_TABREAD, HV_TABWRITE, HV_TABW_CMD, HV_TABW_IN_SIZE, HV_TABW_IN_SR,
-    HV_TABW_IN_STOP, HV_TABW_MSPS, HV_TABW_SET_REFUSAL, HV_TABW_SIZE, HV_TABW_START_REFUSAL,
-    HV_TABW_VAL, HV_UNUSED_INLET, HV_VAR, MAX_DEPTH, MAX_QUEUE_TARGETS, PARAM_SEND_SHAPE_REFUSAL,
-    PD_ARRAY_DEFINE_MSG_REFUSAL, PD_ARRAY_RANGE_MAX_LEN, PD_ARRAY_RESIZE_REFUSAL,
-    PD_ARRAY_WALK_MSG_REFUSAL, PD_BIQUAD_SET_REFUSAL, PD_LINE, PD_RANDOM,
-    PD_SIGOBJ_COUPLING_REFUSAL, PD_TABLIST_ORDER_REFUSAL, PD_TABLIST_READ_REFUSAL,
-    PD_TABLIST_RUNTIME_REFUSAL, PD_TABO_MSG_REFUSAL, PD_TABPLAY_MSG_REFUSAL,
-    PD_TABPLAY_SET_REFUSAL, PD_TABW_FLOAT_REFUSAL, PD_TABW_MSG_REFUSAL, PD_TABW_SET_REFUSAL,
-    PD_TIMER, PD_VALUE_ARGS_REFUSAL, PD_VALUE_INLET_REFUSAL, PD_VALUE_SEND_REFUSAL,
-    PD_VALUE_SYMBOL_REFUSAL, PD_VCOMMON, PL_GOT, PL_GRAIN, PL_IN1, PL_SET, PL_TARGET, QE,
-    QUEUE_BINOP_REFUSAL, QUEUE_OBJ_REFUSAL, QUEUE_OSC_PHASE_REFUSAL, QUEUE_OSC_PHASE_WRAP_REFUSAL,
-    QUEUE_PERIOD_REFUSAL, QUEUE_PHASOR_PHASE_REFUSAL, QUEUE_PHASOR_PHASE_WRAP_REFUSAL,
-    QUEUE_REMOTE_REFUSAL, QUEUE_VALUE_REFUSAL, QV, RANDOM_SEED_RANGE_REFUSAL, TRIGGER_S_REFUSAL,
+    HOST_MAX_FLOATS, HOST_SEND_ANY, HOST_SEND_ANY_SHAPE_REFUSAL, HOST_SEND_NAMED_SHAPE_REFUSAL,
+    HOST_SEND_SHAPE_REFUSAL, HV_CAST_B, HV_CEIL, HV_DELAY_SLOTS, HV_FLOOR, HV_IF, HV_LIST, HV_PACK,
+    HV_RANDOM, HV_SLICE, HV_SWITCH, HV_TABLEN, HV_TABREAD, HV_TABWRITE, HV_TABW_CMD,
+    HV_TABW_IN_SIZE, HV_TABW_IN_SR, HV_TABW_IN_STOP, HV_TABW_MSPS, HV_TABW_SET_REFUSAL,
+    HV_TABW_SIZE, HV_TABW_START_REFUSAL, HV_TABW_VAL, HV_UNUSED_INLET, HV_VAR, MAX_DEPTH,
+    MAX_QUEUE_TARGETS, PARAM_SEND_SHAPE_REFUSAL, PD_ARRAY_DEFINE_MSG_REFUSAL,
+    PD_ARRAY_RANGE_MAX_LEN, PD_ARRAY_RESIZE_REFUSAL, PD_ARRAY_WALK_MSG_REFUSAL,
+    PD_BIQUAD_SET_REFUSAL, PD_LINE, PD_RANDOM, PD_SIGOBJ_COUPLING_REFUSAL,
+    PD_TABLIST_ORDER_REFUSAL, PD_TABLIST_READ_REFUSAL, PD_TABLIST_RUNTIME_REFUSAL,
+    PD_TABO_MSG_REFUSAL, PD_TABPLAY_MSG_REFUSAL, PD_TABPLAY_SET_REFUSAL, PD_TABW_FLOAT_REFUSAL,
+    PD_TABW_MSG_REFUSAL, PD_TABW_SET_REFUSAL, PD_TIMER, PD_VALUE_ARGS_REFUSAL,
+    PD_VALUE_INLET_REFUSAL, PD_VALUE_SEND_REFUSAL, PD_VALUE_SYMBOL_REFUSAL, PD_VCOMMON, PL_GOT,
+    PL_GRAIN, PL_IN1, PL_SET, PL_TARGET, QE, QUEUE_BINOP_REFUSAL, QUEUE_OBJ_REFUSAL,
+    QUEUE_OSC_PHASE_REFUSAL, QUEUE_OSC_PHASE_WRAP_REFUSAL, QUEUE_PERIOD_REFUSAL,
+    QUEUE_PHASOR_PHASE_REFUSAL, QUEUE_PHASOR_PHASE_WRAP_REFUSAL, QUEUE_REMOTE_REFUSAL,
+    QUEUE_VALUE_REFUSAL, QV, RANDOM_SEED_RANGE_REFUSAL, TRIGGER_S_REFUSAL,
 };
 use super::{PD_SYMBOL, QUEUE_SYMID_REFUSAL, QUEUE_SYMID_ROUTE_REFUSAL};
 
@@ -237,6 +238,9 @@ pub(super) struct QSim<'a> {
     pub(super) host_send: HashMap<usize, (u32, u32)>,
     /// Cycle 58: the extern PARAMETER sends: node -> hvcc hash (1..=4 floats or a bang).
     pub(super) param_send: HashMap<usize, u32>,
+    /// The `--host-send` names a plain send uses -> hvcc hash: a message sent to such a name calls the host output
+    /// hook first, as an extern parameter send's does ([`QSim::send_to_name`]).
+    pub(super) named_send: std::collections::BTreeMap<String, u32>,
     pub(super) bus: HashMap<String, Vec<usize>>,
     pub(super) stateful: HashSet<usize>,
     /// Cycle 131 (w1-pdbinoptrig): libpd / pdlang mode, the binops whose left inlet may get a bang (they keep
@@ -4048,25 +4052,8 @@ impl<'a> QSim<'a> {
                 // Cycle 58 (B60 step 3): an extern PARAMETER send calls the hook first too ([G2]),
                 // with 1..=4 floats (n floats) or a bang (n = 0, docs/STATE-ABI.md "Host output").
                 if let Some(hash) = self.param_send.get(&node).cloned() {
-                    let fl: Option<Vec<QV>> = msg
-                        .iter()
-                        .map(|a| match a {
-                            QAtom::F(v) => Some(v.clone()),
-                            _ => None,
-                        })
-                        .collect();
-                    match (fl, msg) {
-                        (Some(f), _) if (1..=HOST_MAX_FLOATS as usize).contains(&f.len()) => {
-                            self.push(out, QStmt::HostSend { hash, atoms: f })?
-                        }
-                        (_, [QAtom::Bang]) => self.push(
-                            out,
-                            QStmt::HostSend {
-                                hash,
-                                atoms: Vec::new(),
-                            },
-                        )?,
-                        _ => return Err(cerr(n, PARAM_SEND_SHAPE_REFUSAL)),
+                    if !self.param_host_send(hash, msg, out)? {
+                        return Err(cerr(n, PARAM_SEND_SHAPE_REFUSAL));
                     }
                 }
                 match self.send_name.get(&node).cloned() {
@@ -4076,6 +4063,31 @@ impl<'a> QSim<'a> {
             }
             _ => Err(cerr(n, QUEUE_OBJ_REFUSAL)),
         }
+    }
+
+    /// The host output call of a parameter send (an extern one, or a `--host-send` name) for `msg`: 1..=4 floats as
+    /// `n` float atoms, a bang as none (docs/STATE-ABI.md "Host output"); `Ok(false)` for any other message, which
+    /// the caller refuses with its text.
+    fn param_host_send(
+        &mut self,
+        hash: u32,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+    ) -> Result<bool, String> {
+        let fl: Option<Vec<QV>> = msg
+            .iter()
+            .map(|a| match a {
+                QAtom::F(v) => Some(v.clone()),
+                _ => None,
+            })
+            .collect();
+        let atoms = match (fl, msg) {
+            (Some(f), _) if (1..=HOST_MAX_FLOATS as usize).contains(&f.len()) => f,
+            (_, [QAtom::Bang]) => Vec::new(),
+            _ => return Ok(false),
+        };
+        self.push(out, QStmt::HostSend { hash, atoms })?;
+        Ok(true)
     }
 
     /// A message `msg` sent by `n` to the name `nm`: each receive of the name, in bus order (a pd-mode send
@@ -4088,6 +4100,17 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
+        // A `--host-send` name: the host output hook first, then the receivers, as an extern send does
+        // (docs/DESIGN-host-abi.md section 6). No extern send uses such a name (`named_host_sends`), so no send of it
+        // has called the hook already.
+        if let Some(hash) = self.named_send.get(nm).copied() {
+            if !self.param_host_send(hash, msg, out)? {
+                return Err(cerr(
+                    n,
+                    &format!("{} (`--host-send={}`)", HOST_SEND_NAMED_SHAPE_REFUSAL, nm),
+                ));
+            }
+        }
         let rs = self.bus.get(nm).cloned().unwrap_or_default();
         // Pd's `garray` methods (prims.rs, "Pd's `garray` method messages"): `const` fills a run-time-written table's
         // cells, or folds into a load-time table's contents at load; a list into a run-time-written table writes its

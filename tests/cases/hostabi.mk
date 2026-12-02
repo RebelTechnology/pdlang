@@ -212,3 +212,13 @@ phab_pend-libpd phab_pend-pdlang: golden/libpd/phab_pend.out
 phab_pend-hvcc: golden/hvcc/phab_pend.out
 	exact $@ $^
 	trace $@ $^
+
+# `--host-send` (HOST_SEND): the plain `[s hout]` and the `;` part to `hout2` also go to the host, before the in-patch
+# receive `[r hout] -> [print in]`; libpd's golden binds both names (oracle/libpd_render.c --sends), so each message
+# is a `send 0x<hash>:` trace line before its print: 1, the list 2 3, `hout2 4 5` (no receive in the patch), a bang
+# through `[t b] -> [s hout]`, the list 5 6 7 8. Pd modes only: hvcc's oracle has no such hook (hvcc mode's call is a
+# unit test, driver/tests.rs).
+HOST_SEND.phab_hsend := hout,hout2
+phab_hsend-libpd phab_hsend-pdlang: golden/libpd/phab_hsend.out
+	exact $@ $^
+	trace $@ $^

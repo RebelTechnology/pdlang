@@ -1,0 +1,15 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 r hsin @hv_param;
+#X obj 20 60 s hout;
+#X obj 120 20 r hout;
+#X obj 120 60 print in;
+#X obj 220 20 r hsin2 @hv_param;
+#X msg 220 60 \; hout2 \$1 5;
+#X obj 420 20 r hsin3 @hv_param;
+#X obj 420 60 t b;
+#X obj 420 100 s hout;
+#X connect 0 0 1 0;
+#X connect 2 0 3 0;
+#X connect 4 0 5 0;
+#X connect 6 0 7 0;
+#X connect 7 0 8 0;

@@ -1,0 +1,5 @@
+0 float hsin 1
+64 list hsin 2 3
+128 float hsin2 4
+192 bang hsin3
+256 list hsin 5 6 7 8

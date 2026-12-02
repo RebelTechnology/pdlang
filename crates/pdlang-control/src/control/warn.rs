@@ -65,6 +65,8 @@ pub const UNPROVEN_SIGNAL_ORDER: &str = "unproven-signal-order";
 pub const UNEXPOSED_RECEIVE: &str = "unexposed-receive";
 /// A `--host-receive` name that no receive of the patch uses.
 pub const UNUSED_HOST_RECEIVE: &str = "unused-host-receive";
+/// A `--host-send` name that no send of the patch uses.
+pub const UNUSED_HOST_SEND: &str = "unused-host-send";
 /// A box that uses a `$0` number as a value, not only inside a name (pd modes): pdlang counts `$0` as Pd does
 /// but from 1001, vanilla Pd from the canvases made before the patch.
 pub const DOLLAR_ZERO_VALUE: &str = "dollar-zero-value";
@@ -172,6 +174,10 @@ pub const NAMES: &[(&str, &str)] = &[
     (
         UNUSED_HOST_RECEIVE,
         "a --host-receive names no receive of the patch",
+    ),
+    (
+        UNUSED_HOST_SEND,
+        "a --host-send names no send of the patch",
     ),
     (
         DOLLAR_ZERO_VALUE,

@@ -1,6 +1,7 @@
 /* tests/oracle/libpd_render.c: renders a patch with vanilla Pd (libpd) for the golden set.
  *
- * Usage: <exe> [--host-block N [--in]] <patch.pd> <out.f32> <out.trace> <sample rate> <frames> [<patch.events>]
+ * Usage: <exe> [--host-block N [--in]] [--sends <name>[,<name>...]] <patch.pd> <out.f32> <out.trace> <sample rate>
+ *        <frames> [<patch.events>]
  *
  * Same input and output format as tests/host.c: adc~ reads tests/input.h's two channels; the output is
  * stereo float32 interleaved, and one "<ms>\t<text>" line per console line, <ms> being Pd's logical time
@@ -49,6 +50,108 @@ static void print_hook(const char *s) {
     fprintf(g_trace, "%.3f\t%s\n", g_ms, g_line);
     g_len = 0;
   }
+}
+
+/* --sends <name>[,<name>...] (a patch with a HOST_SEND argument, rules.mk): libpd binds each name, as a libpd host
+ * that listens to a send binds it, and each message Pd delivers to it is a trace line in the form tests/host.c --sends
+ * prints pdlang_host_send's: "<ms>\tsend 0x<hash>: <floats>" (a bang ` bang`; any other atom as Pd writes it), the
+ * hash hvcc's of the name (the hash of pdlang's type-5 entry for it). Pd binds the host's receiver after the patch's
+ * receives, so it heads the name's bind list and gets each message first, as pdlang_host_send is called before the
+ * in-patch receivers. */
+#define MAX_SENDS 16
+static char g_sendname[MAX_SENDS][128];
+static int g_nsend;
+
+/* hvcc's name hash (HvUtils.c hv_string_to_hash; crates/pdlang-control/src/control/prims.rs hv_hash_str). */
+static unsigned hv_hash(const char *str) {
+  const unsigned n = 0x5bd1e995;
+  size_t len = strlen(str);
+  unsigned x = (unsigned)len;
+  const unsigned char *s = (const unsigned char *)str;
+  while (len >= 4) {
+    unsigned k = (unsigned)s[0] | (unsigned)s[1] << 8 | (unsigned)s[2] << 16 | (unsigned)s[3] << 24;
+    k *= n;
+    k ^= k >> 24;
+    k *= n;
+    x *= n;
+    x ^= k;
+    s += 4;
+    len -= 4;
+  }
+  switch (len) {
+    case 3: x ^= (unsigned)s[2] << 16; /* fall through */
+    case 2: x ^= (unsigned)s[1] << 8;  /* fall through */
+    case 1: x ^= (unsigned)s[0]; x *= n;
+  }
+  x ^= x >> 13;
+  x *= n;
+  x ^= x >> 15;
+  return x;
+}
+
+static int is_send(const char *recv) {
+  for (int i = 0; i < g_nsend; i++)
+    if (strcmp(recv, g_sendname[i]) == 0) return 1;
+  return 0;
+}
+
+static void send_head(const char *recv) {
+  fprintf(g_trace, "%.3f\tsend 0x%08x:", clock_gettimesince(0.0), hv_hash(recv));
+}
+
+static void send_atoms(int argc, t_atom *argv) {
+  for (int i = 0; i < argc; i++) {
+    if (libpd_is_float(argv + i)) fprintf(g_trace, " %g", (double)libpd_get_float(argv + i));
+    else if (libpd_is_symbol(argv + i)) fprintf(g_trace, " %s", libpd_get_symbol(argv + i));
+  }
+}
+
+static void send_bang(const char *recv) {
+  if (!is_send(recv)) return;
+  send_head(recv);
+  fputs(" bang\n", g_trace);
+}
+
+static void send_float(const char *recv, float f) {
+  if (!is_send(recv)) return;
+  send_head(recv);
+  fprintf(g_trace, " %g\n", (double)f);
+}
+
+static void send_symbol(const char *recv, const char *sym) {
+  if (!is_send(recv)) return;
+  send_head(recv);
+  fprintf(g_trace, " symbol %s\n", sym);
+}
+
+static void send_list(const char *recv, int argc, t_atom *argv) {
+  if (!is_send(recv)) return;
+  send_head(recv);
+  send_atoms(argc, argv);
+  fputc('\n', g_trace);
+}
+
+static void send_message(const char *recv, const char *msg, int argc, t_atom *argv) {
+  if (!is_send(recv)) return;
+  send_head(recv);
+  fprintf(g_trace, " %s", msg);
+  send_atoms(argc, argv);
+  fputc('\n', g_trace);
+}
+
+/* Split "a,b" into g_sendname; 0 on success, 2 on an empty or too long name or too many names. */
+static int parse_sends(const char *v) {
+  while (*v) {
+    const char *e = strchr(v, ',');
+    size_t n = e ? (size_t)(e - v) : strlen(v);
+    if (n == 0 || n >= sizeof g_sendname[0] || g_nsend == MAX_SENDS) return 2;
+    memcpy(g_sendname[g_nsend], v, n);
+    g_sendname[g_nsend++][n] = '\0';
+    if (!e) break;
+    v = e + 1;
+    if (!*v) return 2;
+  }
+  return g_nsend ? 0 : 2;
 }
 
 static test_event *g_ev;
@@ -160,12 +263,17 @@ int main(int argc, char **argv) {
       argv[1] = argv[0];
       argv++;
       argc--;
+    } else if (argc > 2 && strcmp(argv[1], "--sends") == 0) {
+      if (parse_sends(argv[2])) { fprintf(stderr, "libpd_render: --sends %s: not send names\n", argv[2]); return 2; }
+      argv[2] = argv[0];
+      argv += 2;
+      argc -= 2;
     } else {
       break;
     }
   }
   if ((argc != 6 && argc != 7) || (late && !host)) {
-    fprintf(stderr, "usage: %s [--host-block N [--in]] <patch.pd> <out.f32> <out.trace> <sample rate> <frames> "
+    fprintf(stderr, "usage: %s [--host-block N [--in]] [--sends <names>] <patch.pd> <out.f32> <out.trace> <sample rate> <frames> "
             "[<patch.events>]\n", argv[0]);
     return 2;
   }
@@ -194,6 +302,14 @@ int main(int argc, char **argv) {
   void *patch = libpd_openfile(base, dir);
   if (!patch) { fprintf(stderr, "cannot open %s\n", argv[1]); return 4; }
   map_dollar_zero(libpd_getdollarzero(patch));
+  if (g_nsend) {
+    libpd_set_banghook(send_bang);
+    libpd_set_floathook(send_float);
+    libpd_set_symbolhook(send_symbol);
+    libpd_set_listhook(send_list);
+    libpd_set_messagehook(send_message);
+    for (int i = 0; i < g_nsend; i++) libpd_bind(g_sendname[i]);
+  }
   /* The whole render, interleaved: every tick that covers `frames`, one more for the late host's delay. */
   long ticks = (frames + TICK - 1) / TICK;
   float *all = calloc((size_t)(ticks + 1) * TICK * 2, sizeof(float));

@@ -269,6 +269,17 @@ messages the queue cannot represent at the hook (a run-time-length list longer t
 with the send's name. `pdlang_host_send` passes the same atoms `pdlang_host_print` does (a symbol's `s` points into
 the plan's table or the pool).
 
+**Built (H4).** `--host-send=<name>,...` in every mode and the render commands, the names added up over repeats
+(`HostOpts::sends`). A plain send or a `;` part to a listed name that no extern send also uses (`control/host.rs`
+`named_host_sends`) is a type-5 entry (merged in byte order with the MIDI output sends', `build_queue.rs`
+`bq_recv_in_params`), and every message sent to the name calls the hook first (`QSim::send_to_name`, sharing the
+extern parameter send's shape rule `param_host_send`): a bang or 1..=4 floats, as an extern send's call passes today;
+any other message is refused at compile time, the text naming `--host-send=<name>`. Symbols and lists past 4 at the
+hook stay with the hook's atom types (H5 or later). Such a patch goes to the run-time queue as an extern send's does
+(`has_host_param`). Rows `phab_hsend` (libpd, pdlang: the libpd oracle binds the names, `libpd_render --sends`, and
+prints each message in `host.c --sends`'s form); hvcc mode by the unit test
+`host_send_flag_calls_the_hook_with_the_names_entry` (index, ts, atoms), no hvcc golden (hvcc has no such flag).
+
 ## 7. `SENT_HOST_GLOBAL_MAX` / `SENT_HOST_LOCAL_MAX`, re-evaluated
 
 The caps (8 global, 2 `$0`-derived names that also have an in-patch sender, `control/host.rs`) bound the code a patch

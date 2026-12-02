@@ -59,7 +59,8 @@ pub fn main_entry() -> ExitCode {
 fn usage() -> String {
     "usage: pdlang <command> <file.pd> <out.o> [out.ll] [--noise-seed s1[,s2..]] \
      [--max-sample-rate <hz>] [--text-line-cap=<n>] [--max-pending-messages=<n>] \
-     [--host-atoms=float|all] [--max-host-pending=<K>] [--host-receive=<name>[,<name>...]]... [--host-receive-all] \
+     [--host-atoms=float|all] [--max-host-pending=<K>] [--host-send=<name>[,<name>...]]... \
+     [--host-receive=<name>[,<name>...]]... [--host-receive-all] \
      [-fcompat=hvcc|libpd|pdlang] [-I <dir>]... \
      [--ext-path=<dir>]... [-march=<cpu>] [-mcpu=<cpu>]\n\
      \x20      pdlang --version\n\
@@ -223,7 +224,7 @@ fn dev(raw_args: &[String]) -> u8 {
                 eprintln!(
                     "usage: pdlang dev queue-diag <file.pd> [--random-seed s1,..] [-fcompat=<mode>] [--text-line-cap=<n>] \
                      [--max-pending-messages=<n>] [--host-atoms=float|all] [--max-host-pending=<K>] \
-                     [--host-receive=<name>[,<name>...]] \
+                     [--host-send=<name>[,<name>...]] [--host-receive=<name>[,<name>...]] \
                      [--host-receive-all] [--all]"
                 );
                 return EXIT_USAGE;
@@ -642,17 +643,21 @@ fn split_host_atoms(
     Ok((out, atoms))
 }
 
-/// Strip the host ABI's size options from the argv: `--max-host-pending=<K>` (the last one wins); the defaults
-/// ([`pdlang_control::control::HostOpts::default`]) for each one absent.
+/// Strip the host ABI's options from the argv: `--max-host-pending=<K>` (the last one wins) and every
+/// `--host-send=<names>` (the names add up); the defaults ([`pdlang_control::control::HostOpts::default`]) for each
+/// one absent.
 fn split_host_opts(
     args: &[String],
 ) -> Result<(Vec<String>, pdlang_control::control::HostOpts), String> {
     let mut out = Vec::new();
     let mut o = pdlang_control::control::HostOpts::default();
     for a in args {
-        match a.strip_prefix("--max-host-pending=") {
-            Some(v) => o.max_pending = driver::opts::max_host_pending_value(v)?,
-            None => out.push(a.clone()),
+        if let Some(v) = a.strip_prefix("--max-host-pending=") {
+            o.max_pending = driver::opts::max_host_pending_value(v)?;
+        } else if let Some(v) = a.strip_prefix("--host-send=") {
+            o.sends.extend(driver::opts::host_send_names(v)?);
+        } else {
+            out.push(a.clone());
         }
     }
     Ok((out, o))

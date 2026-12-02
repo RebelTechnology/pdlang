@@ -444,14 +444,74 @@ pub struct HostOpts {
     /// `--max-host-pending=K`: the queue nodes reserved for pending host messages; the (K+1)-th pending one is
     /// refused (`pdlang_send` answers 0). [`HOST_NODES`] by default.
     pub max_pending: u32,
+    /// `--host-send=<name>,...`, in command-line order: the plain sends whose messages also go to the host
+    /// (`pdlang_host_send`, a type-5 descriptor entry; docs/DESIGN-host-abi.md section 6). Empty by default.
+    pub sends: Vec<String>,
 }
 
 impl Default for HostOpts {
     fn default() -> Self {
         HostOpts {
             max_pending: HOST_NODES,
+            sends: Vec::new(),
         }
     }
+}
+
+/// The `--host-send` names (the build's [`host_opts`]) that a plain send of `p` uses, each with its hvcc hash (the
+/// hash its type-5 entry and its `QStmt::HostSend` carry): a plain `[s NAME]` / `[send NAME]` (no extern attribute,
+/// no MIDI output send) or a message box's `;` part to `NAME`. A name an extern send of `p` also uses is left out: that
+/// send's own entry and hook are its host output already.
+pub(super) fn named_host_sends(p: &Patch) -> std::collections::BTreeMap<String, u32> {
+    let names = host_opts().sends;
+    let mut out = std::collections::BTreeMap::new();
+    if names.is_empty() {
+        return out;
+    }
+    let (plain, ext) = send_names(p);
+    for nm in names {
+        if plain.contains(&nm) && !ext.contains(&nm) {
+            let h = hv_hash_str(&nm);
+            out.insert(nm, h);
+        }
+    }
+    out
+}
+
+/// The constant names `p` sends to: (the plain sends' and `;` parts', the extern and MIDI output sends').
+fn send_names(p: &Patch) -> (HashSet<String>, HashSet<String>) {
+    let mut plain: HashSet<String> = HashSet::new();
+    let mut ext: HashSet<String> = HashSet::new();
+    for n in &p.nodes {
+        if is_send_obj(n) {
+            let Some(Arg::Sym(s)) = n.args.first() else {
+                continue;
+            };
+            if host_send_of(n).is_some() || !matches!(extern_decl(n), Ok(None)) {
+                ext.insert(s.clone());
+            } else {
+                plain.insert(s.clone());
+            }
+        } else if is_seq_msg(n) {
+            if let Ok(sp) = super::msg::split_msg_in(p.compat, n) {
+                plain.extend(sp.remote.into_iter().map(|(r, _)| r));
+            }
+        }
+    }
+    (plain, ext)
+}
+
+/// The `--host-send` names `names` that no send of `p` uses (a plain or extern send, a `;` part), each once, in
+/// command-line order: the `unused-host-send` warnings.
+pub fn unused_host_sends(p: &Patch, names: &[String]) -> Vec<String> {
+    let (plain, ext) = send_names(p);
+    let mut out: Vec<String> = Vec::new();
+    for nm in names {
+        if !plain.contains(nm) && !ext.contains(nm) && !out.contains(nm) {
+            out.push(nm.clone());
+        }
+    }
+    out
 }
 
 thread_local! {

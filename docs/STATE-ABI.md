@@ -1445,7 +1445,8 @@ master's corpus-errors 1062 / 0, negative 336 / 0; `35ea9b65:harness/evidence/hv
   in the tree finds that index once by name or by the hash it is given ("Host message input").
   After the type-4 entries come the **type-5 "send out" entries** (`PDLANG_CTX_ABI` 2): one per MIDI output send name of
   the expanded patch (`s __hv_<x>out @hv_param`, a MIDI output object's or a user's: `__hv_noteout`, ...,
-  `__hv_midiout`, `__hv_midioutport`), in byte order of the name, after the type-4 ones rather than merged with them (an
+  `__hv_midiout`, `__hv_midioutport`) and per `--host-send` name a plain send uses ("Host output from a `--host-send`
+  name" below), in byte order of the name, after the type-4 ones rather than merged with them (an
   input and an output entry are never one list for a host), with name = the send name, hash = hvcc's hash of it (the hash
   hvcc's send hook is given), min / max / def = 0, `raw` = `vtype` = "". `pdlang_host_send` passes the index of a send's
   output entry, a type-1 / type-3 entry for an extern parameter / event send, a type-5 entry for a MIDI output send
@@ -1479,6 +1480,15 @@ master's corpus-errors 1062 / 0, negative 336 / 0; `35ea9b65:harness/evidence/hv
   BEFORE the in-patch receivers of the name ([G2], probe p58b), with `send` the index of the send's type-1 / type-3 entry and
   `n` = 1..=4 float atoms or **`n = 0` = a bang**; any other message (a symbol, 5+ floats) is refused
   (PARAM_SEND_SHAPE_REFUSAL, r58_04). The entry gives the NAME (`harness/pdlang_param_shim.c` prints it).
+- **Host output from a `--host-send` name** (docs/DESIGN-host-abi.md section 6, every mode): a plain `[s NAME]` /
+  `[send NAME]`, or a message box's `;` part to `NAME`, whose name the flag lists makes the same call, before the in-patch
+  receivers of the name, with `send` the index of the name's type-5 entry (merged in byte order with the MIDI output
+  sends' entries) and the same shapes, a bang or 1..=4 floats; any other message is refused at compile time, the text
+  naming the flag and the name. A name an extern send also uses keeps that send's own entry, and its plain sends make
+  no call. A patch with such a send goes to the run-time queue as one with an extern send does (`has_host_param`).
+  Unit tests `host_send_flag_calls_the_hook_with_the_names_entry` (hvcc and pdlang mode), driver
+  `host_send_names_a_plain_send_and_an_unused_name_warns`; row `phab_hsend` (libpd and pdlang mode, the libpd oracle
+  binding the names, `tests/oracle/libpd_render.c --sends`).
 - **Layout.** As cycle 54's host input (cell group 4r with `q_hcnt`) whenever the patch has an extern receive; an
   `@hv_event` name adds one bang target. No cell is added for the descriptor (constants) or for a send.
 - **Scope (refused).** A host parameter in a patch whose control part has an edge to or from a signal object

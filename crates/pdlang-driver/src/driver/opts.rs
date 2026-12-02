@@ -60,7 +60,7 @@ pub(crate) struct Options {
     pub(crate) max_pending_messages: u32,
     /// `--host-atoms=float|all`: the host messages a pd-mode host receiver takes (default `all`).
     pub(crate) host_atoms: pdlang_control::control::HostAtoms,
-    /// The host ABI's sizes: `--max-host-pending=K`.
+    /// The host ABI's settings: `--max-host-pending=K`, the `--host-send` names.
     pub(crate) host_opts: pdlang_control::control::HostOpts,
     /// `--host-receive=<name>[,<name>...]`, every one in command-line order: the plain receives exposed to the host.
     pub(crate) host_receives: Vec<String>,
@@ -366,6 +366,11 @@ OPTIONS:
                           to never fires (warning unexposed-receive). A name no receive uses
                           warns (unused-host-receive).
   --host-receive-all      Expose every connected plain receive, as hvcc and libpd do.
+  --host-send=<name>[,<name>...]
+                          Also pass the messages sent to these names by plain sends (and ';'
+                          parts) to the host (repeatable): pdlang_host_send with the name's
+                          type-5 descriptor entry, before the in-patch receives, a bang or
+                          1-4 floats. A name no send uses warns (unused-host-send).
   --noise-seed=<s1,s2,..> The seeds hvcc passed to cRandom_init for each noise~, in file
                           order, to reproduce an hvcc build. Without it the k-th noise~
                           starts where Pd starts its k-th noise~ (in hvcc mode that value is
@@ -429,6 +434,7 @@ const KNOWN: &[&str] = &[
     "--max-pending-messages=",
     "--host-atoms=",
     "--max-host-pending=",
+    "--host-send=",
     "--host-receive=",
     "--host-receive-all",
     "--ext-path=",
@@ -794,6 +800,22 @@ pub(crate) fn max_host_pending_value(value: &str) -> Result<u32, String> {
     ))
 }
 
+/// The names of one `--host-send=<name>[,<name>...]` value; an empty name is the error, in `--host-receive`'s form
+/// (shared with the render commands' own parser).
+pub(crate) fn host_send_names(value: &str) -> Result<Vec<String>, String> {
+    if value.is_empty() {
+        return Err("argument to '--host-send' is missing".to_string());
+    }
+    let names: Vec<String> = value.split(',').map(str::to_string).collect();
+    if names.iter().any(String::is_empty) {
+        return Err(format!(
+            "invalid value '{}' in '--host-send': a send name is empty",
+            value
+        ));
+    }
+    Ok(names)
+}
+
 /// The names of one `--host-receive=<name>[,<name>...]` value; an empty name (an empty value, `a,,b`, a trailing comma)
 /// is the error (shared with the render commands' own parser).
 pub(crate) fn host_receive_names(value: &str) -> Result<Vec<String>, String> {
@@ -974,6 +996,10 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
                 o.host_opts.max_pending =
                     max_host_pending_value(&a["--max-host-pending=".len()..]).map_err(err)?
             }
+            _ if a.starts_with("--host-send=") => o
+                .host_opts
+                .sends
+                .extend(host_send_names(&a["--host-send=".len()..]).map_err(err)?),
             "--host-receive-all" => o.host_receive_all = true,
             _ if a.starts_with("--host-receive=") => o
                 .host_receives
@@ -1592,6 +1618,31 @@ mod tests {
             );
         }
         assert!(msg(&[&format!("{}=0", f), "x.pd"]).contains("must be 1..65535"));
+    }
+
+    /// `--host-send=<name>[,<name>...]`: none by default, repeatable, the names add up in command-line order; an
+    /// empty value or an empty name is a usage error in `--host-receive`'s form.
+    #[test]
+    fn host_send_is_parsed() {
+        assert!(opts(&["x.pd"]).host_opts.sends.is_empty());
+        assert_eq!(
+            opts(&["--host-send=a,b", "--host-send=c", "x.pd"])
+                .host_opts
+                .sends,
+            vec!["a", "b", "c"]
+        );
+        assert!(msg(&["--host-send=", "x.pd"]).contains("argument to '--host-send' is missing"));
+        for bad in ["a,,b", ",a", "a,"] {
+            let m = msg(&[&format!("--host-send={}", bad), "x.pd"]);
+            assert!(
+                m.contains(&format!(
+                    "invalid value '{}' in '--host-send': a send name is empty",
+                    bad
+                )),
+                "{}",
+                m
+            );
+        }
     }
 
     /// `--symbol-prefix=<id>`: empty by default, a C-identifier prefix as given, the last one wins;

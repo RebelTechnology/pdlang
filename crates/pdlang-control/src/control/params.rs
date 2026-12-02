@@ -83,6 +83,10 @@ pub(crate) const PARAM_SEND_SHAPE_REFUSAL: &str =
     "a message into an extern parameter send (`s <name> \
      @hv_param` / `@hv_event` / `@raw` / `@owl`) that is not 1..=4 floats or a bang is not lowered \
      (`pdlang_host_send` passes floats; hvcc's send hook gets any message)";
+/// A message to a `--host-send` name that the host output hook does not pass (the name follows).
+pub(crate) const HOST_SEND_NAMED_SHAPE_REFUSAL: &str =
+    "a message to a host send name that is not 1..=4 floats or a bang is not lowered \
+     (`pdlang_host_send` passes floats)";
 
 /// A token of pd2hv's `obj_args` after `replace_owl` ([P5]): a symbol, or a number pdlang's
 /// lexer read (its text is gone, so it is never used where hvcc reads the string).
@@ -665,12 +669,13 @@ pub fn param_info_lines(desc: &[HostParam]) -> Vec<String> {
         .collect()
 }
 
-/// Cycle 58: does `patch` hold an extern receive / send of the parameter path?
+/// Cycle 58: does `patch` hold an extern receive / send of the parameter path, or a send to a `--host-send` name (a
+/// host output as an extern send is)?
 pub fn has_host_param(patch: &Patch) -> bool {
     patch.nodes.iter().any(|n| {
         (is_recv_obj(n) || (is_send_obj(n) && host_send_of(n).is_none()))
             && !matches!(extern_decl(n), Ok(None))
-    })
+    }) || !super::named_host_sends(patch).is_empty()
 }
 
 /// Cycle 58: the receive / send name of a bus node, extern or not (an extern's name is its first
@@ -1727,7 +1732,7 @@ pub(super) fn queue_signal_phasors(patch: &Patch) -> Vec<(usize, PhasorMode)> {
         .collect()
 }
 
-const QUEUE_NEW: [&str; 32] = [
+const QUEUE_NEW: [&str; 33] = [
     // Cycle 73 (w1-fm9): a `set` of another table into a queue-driven `tabread`.
     QUEUE_TABSET_REFUSAL,
     // Cycle 87 (B98).
@@ -1737,6 +1742,7 @@ const QUEUE_NEW: [&str; 32] = [
     QUEUE_OSC_PHASE_WRAP_REFUSAL,
     PARAM_SHAPE_REFUSAL,
     PARAM_SEND_SHAPE_REFUSAL,
+    HOST_SEND_NAMED_SHAPE_REFUSAL,
     MIDI_SIGNAL_REFUSAL,
     MIDI_OUT_SIGNAL_REFUSAL,
     MIDI_SEND_SIGNAL_REFUSAL,

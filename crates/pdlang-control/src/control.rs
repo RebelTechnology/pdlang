@@ -197,11 +197,13 @@ mod host;
 pub(in crate::control) use host::plain_host_recvs;
 pub use host::{
     has_midi_out_send, host_atoms, host_opts, host_receives, is_midi_obj, name_exposed, recv_label,
-    recv_names, with_host_atoms, with_host_opts, with_host_receives, without_unexposed_recvs,
-    HostAtoms, HostOpts, HOST_MAX_FLOATS, HOST_NODES, HOST_PENDING_FLAG_MAX, HOST_SEL_ID_MAX,
+    recv_names, unused_host_sends, with_host_atoms, with_host_opts, with_host_receives,
+    without_unexposed_recvs, HostAtoms, HostOpts, HOST_MAX_FLOATS, HOST_NODES,
+    HOST_PENDING_FLAG_MAX, HOST_SEL_ID_MAX,
 };
 pub(in crate::control) use host::{
-    host_send_of, plain_host_recvs_all, runtime_named_sender, split_sent_host, QUEUE_REFUSES_IT,
+    host_send_of, named_host_sends, plain_host_recvs_all, runtime_named_sender, split_sent_host,
+    QUEUE_REFUSES_IT,
 };
 pub(crate) use host::{
     is_midi_in_obj, is_midi_in_recv, is_midi_out_obj, HOST_RECV_SIGNAL_REFUSAL, HOST_SEND_ANY,
@@ -231,10 +233,10 @@ pub(in crate::control) use params::{
 };
 pub use params::{env_args, has_host_param, pd_biquad_list, queue_census, vcf_q_values};
 pub(crate) use params::{
-    extern_decl, param_coupling_failures, random_seed_map, MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS,
-    MAX_QUEUE_TARGETS, PARAM_SEND_SHAPE_REFUSAL, PD_BIQUAD_SET_REFUSAL, QUEUE_OSC_PHASE_REFUSAL,
-    QUEUE_OSC_PHASE_WRAP_REFUSAL, QUEUE_PHASOR_PHASE_REFUSAL, QUEUE_PHASOR_PHASE_WRAP_REFUSAL,
-    QUEUE_SNAP_ENV_REFUSAL,
+    extern_decl, param_coupling_failures, random_seed_map, HOST_SEND_NAMED_SHAPE_REFUSAL,
+    MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS, MAX_QUEUE_TARGETS, PARAM_SEND_SHAPE_REFUSAL,
+    PD_BIQUAD_SET_REFUSAL, QUEUE_OSC_PHASE_REFUSAL, QUEUE_OSC_PHASE_WRAP_REFUSAL,
+    QUEUE_PHASOR_PHASE_REFUSAL, QUEUE_PHASOR_PHASE_WRAP_REFUSAL, QUEUE_SNAP_ENV_REFUSAL,
 };
 pub use params::{host_params, param_info_lines, ExternKind, HostParam};
 #[cfg(test)]

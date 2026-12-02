@@ -788,6 +788,9 @@ struct BqBuses {
     host_send: HashMap<usize, (u32, u32)>,
     param_recv: Vec<(String, ExternKind)>,
     param_send: HashMap<usize, u32>,
+    /// The `--host-send` names a plain send uses -> hvcc hash (`host.rs` `named_host_sends`): their messages also go
+    /// to the host output hook, each name a type-5 entry.
+    named_send: std::collections::BTreeMap<String, u32>,
     senders: HashSet<String>,
 }
 
@@ -1026,6 +1029,7 @@ fn bq_buses(g: &BqGraph) -> Result<(BqBuses, Vec<HostParam>), String> {
             host_send,
             param_recv,
             param_send,
+            named_send: super::named_host_sends(p),
             senders,
         },
         params,
@@ -1522,6 +1526,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         send_name,
         host_send,
         param_send,
+        named_send,
         bus,
         ..
     } = b;
@@ -1532,6 +1537,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         send_name: send_name.clone(),
         host_send: host_send.clone(),
         param_send: param_send.clone(),
+        named_send: named_send.clone(),
         bus: bus.clone(),
         stateful: stateful.clone(),
         pd_f1: pd_f1.clone(),
@@ -2683,10 +2689,12 @@ fn bq_recv_in_params(c: &BqCtx, mut params: Vec<HostParam>) -> Vec<HostParam> {
         }
         params.push(own(nm, PARAM_RECV_IN));
     }
+    // The MIDI output sends' names and the `--host-send` names a plain send uses, merged in byte order.
     let outs: std::collections::BTreeSet<&String> =
         c.b.host_send
             .keys()
             .filter_map(|i| c.b.send_name.get(i))
+            .chain(c.b.named_send.keys())
             .collect();
     for nm in outs {
         params.push(own(nm, PARAM_SEND_OUT));
