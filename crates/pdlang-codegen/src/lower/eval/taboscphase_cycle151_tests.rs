@@ -23,7 +23,7 @@ fn build(text: &str, mode: pdparse::CompatMode) -> Result<(), String> {
 }
 
 /// dac~ channel 0 of `text` in `mode` at 48 kHz, driven by `ev` (`Err(n)`: process n samples in host blocks of
-/// `part`; `Ok`: `pdlang_send_message`).
+/// `part`; `Ok`: `pdlang_send` to the input entry with the event's hash).
 fn jit(text: &str, mode: pdparse::CompatMode, ev: &[Ev], part: usize) -> Vec<f32> {
     use inkwell::targets::{InitializationConfig, Target};
     use inkwell::OptimizationLevel;
@@ -36,11 +36,10 @@ fn jit(text: &str, mode: pdparse::CompatMode, ev: &[Ev], part: usize) -> Vec<f32
         .expect("jit");
     type SizeFn = unsafe extern "C" fn() -> i32;
     type InitFn = unsafe extern "C" fn(*mut u8, f64);
-    type SendFn = unsafe extern "C" fn(*mut u8, u32, f64, *const f32, i32) -> i32;
     let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
     let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
     let proc_ = crate::lower::abi::test_proc::PlanarProc::get(&ee).unwrap();
-    let sendf = unsafe { ee.get_function::<SendFn>("pdlang_send_message") }.ok();
+    let sendf = crate::lower::test_send::HostSend::get(&ee).ok();
     let sz = unsafe { size.call() } as usize;
     let mut ctxbuf = vec![0u128; sz / 16 + 1];
     let cp = ctxbuf.as_mut_ptr() as *mut u8;
@@ -50,11 +49,8 @@ fn jit(text: &str, mode: pdparse::CompatMode, ev: &[Ev], part: usize) -> Vec<f32
     for e in ev {
         match e {
             Ok((h, ms, f)) => {
-                let s = sendf.as_ref().expect("pdlang_send_message");
-                assert_eq!(
-                    unsafe { s.call(cp, *h, *ms, f.as_ptr(), f.len() as i32) },
-                    1
-                );
+                let s = sendf.as_ref().expect("pdlang_send");
+                assert_eq!(unsafe { s.send_hash(cp, *h, *ms, f) }, 1);
             }
             Err(n) => {
                 let mut left = *n as usize;

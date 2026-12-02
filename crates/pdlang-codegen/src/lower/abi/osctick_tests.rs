@@ -10,6 +10,7 @@ use super::super::*;
 use super::hdrtick_tests::sites_where;
 use super::noalias_tests::{ctx_module, m7_o2};
 use super::test_proc::PlanarProcIn;
+use crate::lower::test_send::HostSend;
 use pdlang_front::pdparse::CompatMode;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -170,7 +171,6 @@ fn render(
 ) -> Vec<f32> {
     type InitFn = unsafe extern "C" fn(*mut u8, f64);
     type SizeFn = unsafe extern "C" fn() -> i32;
-    type SendFn = unsafe extern "C" fn(*mut u8, u32, f64, *const f32, i32) -> i32;
     inkwell::targets::Target::initialize_native(&inkwell::targets::InitializationConfig::default())
         .expect("native");
     let c = Context::create();
@@ -209,11 +209,10 @@ fn render(
                 }
             }
             Err((k, v)) => {
-                let sendf = unsafe { ee.get_function::<SendFn>("pdlang_send_message") }.unwrap();
-                let h = pdlang_control::control::hv_hash_str("host");
+                let sendf = HostSend::get(&ee).unwrap();
                 let ms = *k as f64 * 1000.0 / sr;
-                let rc = unsafe { sendf.call(cp, h, ms, [*v].as_ptr(), 1) };
-                assert_eq!(rc, 1, "pdlang_send_message: queued");
+                let rc = unsafe { sendf.send_name(cp, "host", ms, &[*v]) };
+                assert_eq!(rc, 1, "pdlang_send: queued");
             }
         }
     }

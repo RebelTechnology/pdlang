@@ -78,10 +78,9 @@ fn jit(pd: &str, mode: CompatMode, set: f32, ticks: usize) -> Vec<f32> {
         .expect("jit");
     type SizeFn = unsafe extern "C" fn() -> i32;
     type InitFn = unsafe extern "C" fn(*mut u8, f64);
-    type SendFn = unsafe extern "C" fn(*mut u8, u32, f64, *const f32, i32) -> i32;
     let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
     let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
-    let send = unsafe { ee.get_function::<SendFn>("pdlang_send_message") }.unwrap();
+    let send = crate::lower::test_send::HostSend::get(&ee).unwrap();
     let proc_ = super::test_proc::PlanarProc::get(&ee).unwrap();
     let sz = unsafe { size.call() } as usize;
     let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16 + 1];
@@ -89,10 +88,12 @@ fn jit(pd: &str, mode: CompatMode, set: f32, ticks: usize) -> Vec<f32> {
     let mut out = vec![0f32; 128];
     let mut l = Vec::new();
     unsafe { init.call(cp, SR) };
-    let h = pdlang_control::control::hv_hash_str("host");
+    let host = send
+        .index_of_name("host")
+        .expect("an input entry for `host`");
     for t in 0..ticks {
         if t == 1 {
-            let rc = unsafe { send.call(cp, h, 0.0, [set].as_ptr(), 1) };
+            let rc = unsafe { send.send(cp, host, 0.0, &[set]) };
             assert_eq!(rc, 1, "send accepted");
         }
         unsafe { proc_.call(cp, out.as_mut_ptr(), 64) };

@@ -24,7 +24,7 @@ const ADC_METRO_LOP: &str = "#N canvas 0 0 500 300 10;\n#X obj 10 10 adc~;\n#X o
 const HSL_INTO_BINOP: &str = "#N canvas 0 0 500 300 10;\n#X obj 10 10 hsl 128 15 0 1 0 0 empty knob100 empty -2 -8 0 10 #fcfcfc #000000 #000000 0 1;\n\
 #X obj 10 60 sig~ 0.5;\n#X obj 10 100 *~;\n#X obj 10 140 dac~;\n#X connect 0 0 2 1;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
 
-/// The ctx ABI lowers both `adc~` patches (an input buffer, `pdlang_process_in`; the queue's `pdlang_send_message`); the render ABI keeps its
+/// The ctx ABI lowers both `adc~` patches (an input buffer, `pdlang_process_in`; the queue's `pdlang_send`); the render ABI keeps its
 /// refusal naming the `adc~`, whatever route the control part took (lower runs the class check with the ABI's own answer).
 #[test]
 fn adc_with_a_queue_lowers_on_the_ctx_abi_and_is_refused_on_the_render_abi() {
@@ -36,7 +36,7 @@ fn adc_with_a_queue_lowers_on_the_ctx_abi_and_is_refused_on_the_render_abi() {
         m.verify().expect("verifies");
         assert!(m.get_function("pdlang_process_in").is_some(), "{}", what);
         assert!(
-            m.get_function("pdlang_send_message").is_some() || what == "metro lop~",
+            m.get_function("pdlang_send").is_some() || what == "metro lop~",
             "{}",
             what
         );
@@ -48,15 +48,16 @@ fn adc_with_a_queue_lowers_on_the_ctx_abi_and_is_refused_on_the_render_abi() {
     }
 }
 
-/// q100c: the GUI's receive is a host receiver on the ctx ABI (`pdlang_send_message` exported; the descriptor has no entry, as for any
-/// plain receive); on the render ABI it compiles too (the receive never fires there, the stderr warning says so).
+/// q100c: the GUI's receive is a host receiver on the ctx ABI (`pdlang_send` and the descriptor `pdlang_param_info`
+/// exported); on the render ABI it compiles too (the receive never fires there, the stderr warning says so).
 #[test]
 fn a_value_gui_receive_into_the_signal_graph_lowers_on_both_abis() {
     let p = patch(HSL_INTO_BINOP);
     let c = Context::create();
     let m = build_ctx_module_from_graph_seeded(&c, "t", &p, None).expect("ctx ABI lowers");
     m.verify().expect("verifies");
-    assert!(m.get_function("pdlang_send_message").is_some());
+    assert!(m.get_function("pdlang_send").is_some());
+    assert!(m.get_function("pdlang_param_info").is_some());
     let c2 = Context::create();
     let m2 = build_module_from_graph_seeded(&c2, "t", &p, None).expect("render ABI lowers");
     m2.verify().expect("verifies");

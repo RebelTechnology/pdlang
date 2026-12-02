@@ -66,8 +66,6 @@ pub use build::{
 };
 #[cfg(test)]
 pub(in crate::lower) use delay::{delay_args, delread_dropped_signal_edge, vd_name};
-#[cfg(test)]
-pub(crate) mod test_send;
 mod rt;
 use rt::*;
 mod abi;
@@ -81,6 +79,8 @@ use queue_gen::*;
 // Cycle 155 (w1-switch, D5): `switch~` without reblocking in libpd / pdlang mode.
 mod fmt_g;
 mod switch;
+#[cfg(test)]
+pub(crate) mod test_send;
 mod unit;
 
 /// hvcc's exact literal constants for the osc~ sine polynomial

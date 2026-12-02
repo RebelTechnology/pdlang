@@ -84,11 +84,10 @@ fn run(
         .expect("jit");
     type SizeFn = unsafe extern "C" fn() -> i32;
     type InitFn = unsafe extern "C" fn(*mut u8, f64);
-    type SendFn = unsafe extern "C" fn(*mut u8, u32, f64, *const f32, i32) -> i32;
     let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
     let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
     let proc_ = crate::lower::abi::test_proc::PlanarProc::get(&ee).unwrap();
-    let send = unsafe { ee.get_function::<SendFn>("pdlang_send_message") }.ok();
+    let send = crate::lower::test_send::HostSend::get(&ee).ok();
     let sz = unsafe { size.call() } as usize;
     let mut ctxbuf = vec![0u128; sz / 16 + 1];
     let cp = ctxbuf.as_mut_ptr() as *mut u8;
@@ -97,8 +96,7 @@ fn run(
     for b in 0..nblk {
         for (_, name, v) in events.iter().filter(|e| e.0 == b) {
             let s = send.as_ref().expect("the patch takes host messages");
-            let h = pdlang_control::control::hv_hash_str(name);
-            let rc = unsafe { s.call(cp, h, 0.0, [*v].as_ptr(), 1) };
+            let rc = unsafe { s.send_name(cp, name, 0.0, &[*v]) };
             assert_eq!(rc, 1, "send {} {}: queued", name, v);
         }
         let mut out = vec![0f32; 128];

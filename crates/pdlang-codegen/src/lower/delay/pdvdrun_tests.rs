@@ -33,7 +33,7 @@ fn ctx_ir(text: &str, mode: CompatMode) -> String {
 }
 
 /// The ctx ABI at `SR` driven by `ev` (`Err(n)`: n samples in host buffers of up to `part`; `Ok`:
-/// `pdlang_send_message`): (left, right).
+/// `pdlang_send` to the input entry with the event's hash): (left, right).
 fn render(text: &str, mode: CompatMode, ev: &[Ev], part: usize) -> (Vec<f32>, Vec<f32>) {
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
     let ctx = Context::create();
@@ -44,10 +44,9 @@ fn render(text: &str, mode: CompatMode, ev: &[Ev], part: usize) -> (Vec<f32>, Ve
         .expect("jit");
     type SizeFn = unsafe extern "C" fn() -> i32;
     type InitFn = unsafe extern "C" fn(*mut u8, f64);
-    type SendFn = unsafe extern "C" fn(*mut u8, u32, f64, *const f32, i32) -> i32;
     let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
     let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
-    let sendf = unsafe { ee.get_function::<SendFn>("pdlang_send_message") }.unwrap();
+    let sendf = crate::lower::test_send::HostSend::get(&ee).unwrap();
     let proc_ = crate::lower::abi::test_proc::PlanarProc::get(&ee).unwrap();
     let sz = unsafe { size.call() } as usize;
     let mut buf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16 + 1];
@@ -57,7 +56,7 @@ fn render(text: &str, mode: CompatMode, ev: &[Ev], part: usize) -> (Vec<f32>, Ve
     for e in ev {
         match e {
             Ok((h, ms, f)) => {
-                let rc = unsafe { sendf.call(cp, *h, *ms, f.as_ptr(), f.len() as i32) };
+                let rc = unsafe { sendf.send_hash(cp, *h, *ms, f) };
                 assert_eq!(rc, 1, "the host message is taken");
             }
             Err(n) => {

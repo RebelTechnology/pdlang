@@ -117,7 +117,13 @@ impl<'ctx> HostSend<'ctx> {
     ///
     /// # Safety
     /// `ctx` is an initialised ctx of this module.
-    pub(crate) unsafe fn send(&self, ctx: *mut u8, index: i32, delay_ms: f64, floats: &[f32]) -> i32 {
+    pub(crate) unsafe fn send(
+        &self,
+        ctx: *mut u8,
+        index: i32,
+        delay_ms: f64,
+        floats: &[f32],
+    ) -> i32 {
         let atoms: Vec<Atom> = floats.iter().map(|&f| Atom::float(f)).collect();
         // SAFETY: the caller's contract; `atoms` holds `atoms.len()` float atoms.
         unsafe {
@@ -130,7 +136,13 @@ impl<'ctx> HostSend<'ctx> {
     ///
     /// # Safety
     /// As [`Self::send`].
-    pub(crate) unsafe fn send_name(&self, ctx: *mut u8, name: &str, delay_ms: f64, floats: &[f32]) -> i32 {
+    pub(crate) unsafe fn send_name(
+        &self,
+        ctx: *mut u8,
+        name: &str,
+        delay_ms: f64,
+        floats: &[f32],
+    ) -> i32 {
         let i = self
             .index_of_name(name)
             .unwrap_or_else(|| panic!("no input entry named {name:?} in {:?}", self.entries));
@@ -142,7 +154,13 @@ impl<'ctx> HostSend<'ctx> {
     ///
     /// # Safety
     /// As [`Self::send`].
-    pub(crate) unsafe fn send_hash(&self, ctx: *mut u8, hash: u32, delay_ms: f64, floats: &[f32]) -> i32 {
+    pub(crate) unsafe fn send_hash(
+        &self,
+        ctx: *mut u8,
+        hash: u32,
+        delay_ms: f64,
+        floats: &[f32],
+    ) -> i32 {
         let i = self
             .index_of_hash(hash)
             .unwrap_or_else(|| panic!("no input entry of hash {hash:#010x} in {:?}", self.entries));

@@ -19,6 +19,7 @@ use super::hdrtick_tests::sites_where;
 use super::noalias_tests::{ctx_module, m7_o2};
 use super::test_proc::{PlanarProc, PlanarProcIn};
 use crate::compile::{with_lowering_precision, Precision};
+use crate::lower::test_send::HostSend;
 use pdlang_front::pdparse::CompatMode;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -221,7 +222,6 @@ fn render(
 ) -> Vec<Vec<f32>> {
     type InitFn = unsafe extern "C" fn(*mut u8, f64);
     type SizeFn = unsafe extern "C" fn() -> i32;
-    type SendFn = unsafe extern "C" fn(*mut u8, u32, f64, *const f32, i32) -> i32;
     inkwell::targets::Target::initialize_native(&inkwell::targets::InitializationConfig::default())
         .expect("native");
     let c = Context::create();
@@ -236,7 +236,7 @@ fn render(
     let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
     let pr_in = PlanarProcIn::get(&ee).ok();
     let pr = PlanarProc::get(&ee).ok();
-    let sendf = unsafe { ee.get_function::<SendFn>("pdlang_send_message") }.ok();
+    let sendf = HostSend::get(&ee).ok();
     let sz = unsafe { size.call() } as usize;
     let mut outs = Vec::new();
     for (steps, split) in runs {
@@ -271,11 +271,10 @@ fn render(
                     }
                 }
                 Err((k, v)) => {
-                    let s = sendf.as_ref().expect("pdlang_send_message");
-                    let h = pdlang_control::control::hv_hash_str("host");
+                    let s = sendf.as_ref().expect("pdlang_send");
                     let ms = *k as f64 * 1000.0 / sr;
-                    let rc = unsafe { s.call(cp, h, ms, [*v].as_ptr(), 1) };
-                    assert_eq!(rc, 1, "pdlang_send_message: queued");
+                    let rc = unsafe { s.send_name(cp, "host", ms, &[*v]) };
+                    assert_eq!(rc, 1, "pdlang_send: queued");
                 }
             }
         }

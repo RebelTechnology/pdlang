@@ -344,7 +344,8 @@ fn hvcc_mode_keeps_its_refusal() {
 
 type Ev = Result<(u32, f64, Vec<f32>), usize>;
 
-/// JIT `text` and run the events: `Err(n)` processes `n` samples, `Ok((hash, ms, atoms))` is a host message.
+/// JIT `text` and run the events: `Err(n)` processes `n` samples, `Ok((hash, ms, atoms))` is a host message
+/// (`pdlang_send` to the input entry with that hash).
 fn run_events(text: &str, mode: CompatMode, evs: &[Ev]) -> (Vec<f32>, Vec<f32>) {
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
     let ctx = Context::create();
@@ -355,11 +356,10 @@ fn run_events(text: &str, mode: CompatMode, evs: &[Ev]) -> (Vec<f32>, Vec<f32>) 
         .expect("jit");
     type SizeFn = unsafe extern "C" fn() -> i32;
     type InitFn = unsafe extern "C" fn(*mut u8, f64);
-    type SendFn = unsafe extern "C" fn(*mut u8, u32, f64, *const f32, i32) -> i32;
     let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
     let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
     let proc_ = crate::lower::abi::test_proc::PlanarProc::get(&ee).unwrap();
-    let send = unsafe { ee.get_function::<SendFn>("pdlang_send_message") }.expect("exported");
+    let send = crate::lower::test_send::HostSend::get(&ee).expect("exported");
     let sz = unsafe { size.call() } as usize;
     let mut buf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16 + 1];
     let cp = buf.as_mut_ptr() as *mut u8;
@@ -368,7 +368,7 @@ fn run_events(text: &str, mode: CompatMode, evs: &[Ev]) -> (Vec<f32>, Vec<f32>) 
     for e in evs {
         match e {
             Ok((h, ms, a)) => {
-                unsafe { send.call(cp, *h, *ms, a.as_ptr(), a.len() as i32) };
+                unsafe { send.send_hash(cp, *h, *ms, a) };
             }
             Err(n) => {
                 let mut out = vec![0f32; 2 * n];

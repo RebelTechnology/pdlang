@@ -68,7 +68,6 @@ pub(super) fn run(
         .expect("jit");
     type SizeFn = unsafe extern "C" fn() -> i32;
     type InitFn = unsafe extern "C" fn(*mut u8, f64);
-    type SendFn = unsafe extern "C" fn(*mut u8, u32, f64, *const f32, i32) -> i32;
     let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
     let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
     let proc_ = crate::lower::abi::test_proc::PlanarProc::get(&ee).unwrap();
@@ -78,10 +77,8 @@ pub(super) fn run(
     let cp = ctxbuf.as_mut_ptr() as *mut u8;
     unsafe { init.call(cp, sr) };
     if let Some((k, v)) = msg {
-        let send = unsafe { ee.get_function::<SendFn>("pdlang_send_message") }.unwrap();
-        let h = pdlang_control::control::hv_hash_str("host");
-        let f = [v];
-        unsafe { send.call(cp, h, k * 1000.0 / sr, f.as_ptr(), 1) };
+        let send = crate::lower::test_send::HostSend::get(&ee).unwrap();
+        unsafe { send.send_name(cp, "host", k * 1000.0 / sr, &[v]) };
     }
     let mut out = vec![0f32; 2 * part.max(1)];
     let mut l = Vec::new();
