@@ -8,6 +8,7 @@
  * libpd_finish_list; a msg: send_msg below, libpd_symbol / libpd_finish_message for a leading symbol) before the
  * tick that starts at its frame; a receive name no object binds fails the render (exit 3), as does a list or msg to
  * an hvcc receiver hash, an event with a delay or a msg with a bang among other atoms, which Pd has no meaning for.
+ * A receive name led by a `$0` number (`1002-x`) names pdlang's numbering and is mapped to Pd's (map_dollar_zero).
  *
  * --host-block N (the golden of a derived `<row>-hb<N>` row whose patch has host events or input, tools/cases.py)
  * emulates a buffering libpd host whose blocks are N frames, any N from 1 up: each event is sent before the first
@@ -79,6 +80,26 @@ static int send_msg(const test_event *e) {
     else libpd_add_symbol(e->sym[i]);
   }
   return first ? libpd_finish_message(e->name, e->sym[0]) : libpd_finish_list(e->name);
+}
+
+/* Name each event's `$0` receive as Pd numbers it. An events file names a `$0` receive as pdlang expands it, the
+ * name a host finds in pdlang_param_info: `<N>-rest`, N the root canvas's 1001 or an abstraction instance's 1001 + k.
+ * Pd counts the same canvases from its own root number (libpd_getdollarzero: other canvases libpd made before the
+ * patch took the numbers below it), so a name whose prefix is a number 1001..1999 followed by `-` takes
+ * N + root - 1001. */
+static void map_dollar_zero(int root) {
+  for (int i = 0; i < g_nev; i++) {
+    char *name = g_ev[i].name, *end;
+    long n = strtol(name, &end, 10);
+    if (name[0] < '1' || name[0] > '9' || *end != '-' || n < 1001 || n > 1999) continue;
+    char rest[200]; /* the name after its 4-digit number; the events reader keeps a name to 255 bytes */
+    if (strlen(end) >= sizeof rest) {
+      fprintf(stderr, "libpd_render: event %d: receive name '%s' too long to map\n", i + 1, name);
+      exit(2);
+    }
+    snprintf(rest, sizeof rest, "%s", end);
+    snprintf(name, sizeof g_ev[i].name, "%d%s", (int)n + root - 1001, rest);
+  }
 }
 
 /* Send every event whose frame is at or before `done`; 0, or the exit code of a refused event. */
@@ -172,6 +193,7 @@ int main(int argc, char **argv) {
   libpd_finish_message("pd", "dsp");
   void *patch = libpd_openfile(base, dir);
   if (!patch) { fprintf(stderr, "cannot open %s\n", argv[1]); return 4; }
+  map_dollar_zero(libpd_getdollarzero(patch));
   /* The whole render, interleaved: every tick that covers `frames`, one more for the late host's delay. */
   long ticks = (frames + TICK - 1) / TICK;
   float *all = calloc((size_t)(ticks + 1) * TICK * 2, sizeof(float));

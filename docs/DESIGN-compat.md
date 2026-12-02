@@ -356,18 +356,24 @@ permanent one, to be revisited only when a real input or user report hits one of
 
 ## `$0` (both pd modes)
 
-Not a kernel deviation (`PDLANG_DEVIATIONS`): the front end's, the same in `libpd` and `pdlang` mode. Both pd modes number
-`$0` as hvcc does (`crates/pdlang-front/src/pdtree.rs` `Expander::expand`): the root canvas and its sub-patches are 1001, each
-abstraction instance the next number of hvcc's counter (which also counts hvcc's library abstractions, so a root `[f $0]`
-beside two instances of an abstraction holding `[loadbang] -> [f $0]` gives 1001, 1002 and 1006). Pd's `$0` is the canvas
-environment's `ce_dollarzero`, a counter over every canvas environment made since Pd started (`canvas_getdollarzero`,
-`src/g_canvas.c:273-280` at f009fd8d), so it depends on what the host loaded before the patch: the plibpd driver prints 1003,
-1004 and 1005 for the probe above, the compliance suite's libpd host 1003 for a root `[f $0]`. A `$0` inside a name (a delay
+Not a kernel deviation (`PDLANG_DEVIATIONS`): the front end's, the same in `libpd` and `pdlang` mode. Both pd modes count
+`$0` as Pd does (`crates/pdlang-front/src/pdtree.rs` `Expander::expand`): the root canvas and its sub-patches are 1001, and
+each user-abstraction instance takes the next number, depth first in file order. Pd makes a canvas environment, and so a
+`$0`, for the root patch and for each abstraction instance only (`src/g_canvas.c` 495-506 at f009fd8d): a vanilla box is a
+built-in and takes none, so hvcc's library cost (`HVCC_LIB_COST`, the `$0` numbers hvcc's library abstractions take) is not
+counted. Pd's own number is `ce_dollarzero`, a counter over every canvas environment made since Pd started
+(`canvas_getdollarzero`, `src/g_canvas.c:273-280`), so it starts from what the host loaded before the patch, and the k-th
+instance is the root's number + k in Pd as in pdlang: the two differ by one constant per load. A root
+`[loadbang] -> [f $0] -> [print]` beside two instances of an abstraction holding the same prints 1001, 1002 and 1003 in both
+pd modes, 1003, 1004 and 1005 in the compliance suite's libpd host, and 1001, 1005 and 1009 in hvcc mode, where each
+`loadbang`, `f` and `print` takes a number of hvcc's counter (the probe: the loop's evidence
+`cycle348-worker1-7w72am6o/pdzx/`). A host names a `$0` receive by pdlang's expanded name (`1002-x`), which it finds in
+`pdlang_param_info` (docs/DESIGN-host-abi.md section 4). A `$0` inside a name (a delay
 line, a signal bus, a send / receive, a table) only makes the name unique to its canvas, and such a patch matches libpd exactly
 (`tests/cases/dollar0.mk`, the `pdz` rows: two abstraction instances with their own lines, the root canvas's names in a
 sub-patch as the Patch Library's Pluck has them). A box that uses the number itself (`[f $0]`, `[symbol $0-x]`,
 `[print $0-x]`) gets the `dollar-zero-value` warning (docs/CLI.md "Warnings"), and its output differs from Pd's by that
-number (the `pdzv_f` rows: audio exact, print `a: 1001` vs Pd's `a: 1003`). hvcc mode's `$0` is hvcc's own counter: no warning.
+constant (the `pdzv_f` rows: audio exact, print `a: 1001` vs Pd's `a: 1003`). hvcc mode's `$0` is hvcc's own counter: no warning.
 A message box's `$0` is what Pd sends there, 0 (a message box evaluates with no current canvas, `src/m_binbuf.c:726`),
 in libpd and pdlang mode, on the static schedule and the run-time queue: `[$0 7(` sends `0 7`, `[symbol $0-x(` sends
 `symbol 0-x`, a `;` part's receiver `$0-r` names `0-r`, and a symbol that also holds a `$N` (`$0-$1`) is realised with 0

@@ -981,7 +981,8 @@ pub struct LoadInfo {
     pub files: Vec<String>,
     /// `$` atoms resolved at parse time (object class / args, array names, atom boxes).
     pub(crate) resolved_atoms: usize,
-    /// The `$0` of every user-abstraction instance, in parse order (root = 1001 is not listed).
+    /// The `$0` of every user-abstraction instance, in parse order (root = 1001 is not listed): hvcc's
+    /// counter in hvcc mode, Pd's (the root + k for the k-th instance) in the pd modes.
     pub(crate) dollar_zeros: Vec<u32>,
     /// Cycle 65: `#X coords` records dropped from inlined abstraction files (graph-on-parent is
     /// display-only for hvcc, fm1-cycle65 [G1]).
@@ -1219,7 +1220,9 @@ fn escaped_dollars(raw: &str) -> Vec<usize> {
 ///   hvcc and it fails at Python's recursion limit (`recursion_check.py`).
 /// * `$0` = hvcc's counter: 1001 for the root, +1 per `graph_from_file` in parse order ([A2]
 ///   [A5]) — every user abstraction AND every hvcc library abstraction instance (`HVCC_LIB_COST`,
-///   measured from hvcc itself, nested library files included).
+///   measured from hvcc itself, nested library files included). `libpd` / `pdlang` mode counts as Pd
+///   does (src/g_canvas.c 495-506): the root and each user-abstraction instance only, the library cost
+///   never.
 /// * `\$N` in an object's class / args, an `#X array` name, an atom box's args and an `@hv_obj`
 ///   restore's args is replaced by `str(graph_args[N])` (`[$0] + the instance's resolved args`),
 ///   else `0` ([A16]); message boxes and comments are untouched (run-time, [A23]).
@@ -2764,16 +2767,22 @@ impl Expander {
                         inlined = Some((String::new(), Vec::new()));
                     }
                 } else if let Some((cost, argdep, fall)) = hvcc_lib_cost(&class) {
-                    self.counter += cost;
-                    if argdep && self.argdep.is_none() {
-                        self.argdep = Some(class.clone());
+                    // hvcc builds such a class from its library files, each a `$0`; Pd makes no canvas
+                    // environment for a class it does not load from a file, so the pd modes count nothing
+                    if !self.builtin_first {
+                        self.counter += cost;
+                        if argdep && self.argdep.is_none() {
+                            self.argdep = Some(class.clone());
+                        }
                     }
                     self.check_fallthrough(f, r.start, &class, fall);
                 }
             } else if matches!(sel, Some("floatatom") | Some("symbolatom")) {
                 let s = sel.expect("sel");
                 if let Some((cost, _, fall)) = hvcc_lib_cost(s) {
-                    self.counter += cost;
+                    if !self.builtin_first {
+                        self.counter += cost;
+                    }
                     self.check_fallthrough(f, r.start, s, fall);
                 }
             }
@@ -4250,6 +4259,42 @@ mod tests {
         assert_eq!(one("\\$2", HvArg::Defaults(&defs)), Some("0".to_string()));
         assert_eq!(one("\\$3", HvArg::Defaults(&defs)), Some("0".to_string()));
         assert_eq!(one("\\$1", HvArg::Defaults(&[])), Some("0".to_string()));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// `$0` in the pd modes is Pd's count (src/g_canvas.c 495-506): the root 1001, then one number per
+    /// user-abstraction instance, depth first in file order; a library class (`print`, `loadbang`, `f`)
+    /// before or inside an instance takes none. hvcc mode keeps hvcc's counter, which adds each one's cost.
+    #[test]
+    fn dollar_zero_counts_as_pd_in_the_pd_modes() {
+        use crate::pdparse::CompatMode::{Hvcc, Libpd, Pdlang};
+        let body = "#X obj 0 0 print;\n#X obj 0 30 loadbang;\n#X obj 0 60 f \\$0;\n";
+        let d = absdir(
+            "dzpd",
+            &[
+                ("pdz_abs.pd", &format!("{}{}", C, body)),
+                (
+                    "root.pd",
+                    &format!("{}{}#X obj 0 90 pdz_abs;\n#X obj 0 120 pdz_abs;\n", C, body),
+                ),
+            ],
+        );
+        let p = d.join("root.pd");
+        let text = std::fs::read_to_string(&p).unwrap();
+        for (m, zeros) in [
+            (Libpd, vec![1002, 1003]),
+            (Pdlang, vec![1002, 1003]),
+            // root print 1002, loadbang 1003, f 1004; instance 1005 (its three 1006-1008); instance 1009
+            (Hvcc, vec![1005, 1009]),
+        ] {
+            let (pt, i) = load_patch_file_mode(p.to_str().unwrap(), &text, m).expect("loads");
+            assert_eq!(i.dollar_zeros, zeros, "{:?}", m);
+            let n = names(&pt);
+            for z in std::iter::once(1001).chain(zeros.iter().copied()) {
+                let want = format!("f {}", z);
+                assert!(n.contains(&want), "{:?}: missing `{}` in {:?}", m, want, n);
+            }
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 

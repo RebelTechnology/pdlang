@@ -159,7 +159,8 @@ Measured: 306 local-dir and 5 `declare -path` references; `-lib` / `-stdpath` 0.
 per mode: §2.20.
 
 Every step that ends in `graph_from_file` (1, 4–8, and `floatatom` / `symbolatom`) advances hvcc's `$0` counter, nested
-library files included; `.hv.json` (2, 3) does not. pdlang rule (cycle 48 as built, §2.9): step 1 exactly as hvcc
+library files included; `.hv.json` (2, 3) does not (pdlang counts so in hvcc mode only; libpd and pdlang mode count as
+Pd, the root and each user-abstraction instance, §2.9). pdlang rule (cycle 48 as built, §2.9): step 1 exactly as hvcc
 (recursion REFUSED, as hvcc fails on it), inlined into the parent rather than kept as a `Canvas{kind: Abstraction}`; steps 2–10 map to
 pdlang's NATIVE object table (pdlang lowers `osc~` / `print` / … itself; it never loads hvcc's `libs/`), with one
 constraint: a class hvcc resolves through `libs/` that pdlang does not implement must get the same refusal it gets today.
@@ -312,8 +313,9 @@ call stack. Per record (quotes `harness/testdata/abstractions-cycle48/hvcc_quote
   INSTANCE: its file is parsed (tree errors → refused, positioned in that file), `$0 = ++counter`, its records are
   resolved recursively with `[$0] + resolved args` and emitted as a sub-canvas (its `#N canvas` header … `#X restore x y
   pd`) in place of the box. Not found → `counter += HVCC_LIB_COST[class]` (164 hvcc library classes; 0 for programmatic
-  classes, float literals and unknown classes).
-* `#X floatatom / symbolatom`: args resolved, `counter += cost`. `#X array` names and `@hv_obj` restore args resolved.
+  classes, float literals and unknown classes) in hvcc mode only: libpd and pdlang mode count `$0` as Pd does, the root
+  and each user-abstraction instance only (`src/g_canvas.c` 495-506 at f009fd8d; docs/DESIGN-compat.md "`$0`").
+* `#X floatatom / symbolatom`: args resolved, `counter += cost` (hvcc mode). `#X array` names and `@hv_obj` restore args resolved.
   Message boxes and comments untouched (run-time dollars, [A23]).
 * The virtual text is parsed again (`PdFile::parse`) and lowered by `Compat::Hvcc`; when an instance was inlined, the
   control `pd` flattening (§2.5, unchanged) MUST apply (`legacy::flattened`), else the patch is refused at the first
