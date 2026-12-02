@@ -1972,3 +1972,21 @@ arms for every receiver whose first-hop boxes take a run-time symbol, +47.58% (8
 receivers whose boxes take a run-time symbol. An OWL build passes `--host-atoms=float`, where neither mode moves. Per
 patch: the loop's `.10km/evidence/cycle351-worker1-yra1nwza/measure_h3b.log`, `sum_h3b.txt` (the dropped rules:
 `measure_h3b_first.log`, `measure_h3b_second.log`).
+
+**H4 (DESIGN-host-abi.md section 9, parts (a)-(c); base `6c04eb2e`).** `--max-host-pending`, `--host-send` and the
+`SENT_HOST_*` change. The same 54 patches and flags (M4, OwlProgram's `pdlang.mk` flags, `--host-receive=Channel-A,...`),
+hvcc and pdlang mode, three builds each (`measure_h4.sh`: the base, the branch at the defaults, the branch at
+`--max-host-pending=16`), all 324 objects built; ctx is `pdlang_ctx_size`'s constant in the same flags' IR. **At the
+defaults every object's `.text` and ctx equal the base's, in both modes** (hvcc 564507 B, pdlang 906838 B summed).
+**`--max-host-pending=16` saves 7680 B of ctx on every patch in hvcc mode (240 nodes x 8 words: P = 6) and 8640 to
+9600 B in pdlang mode (P = 6 or 7 with the f64 time); the median ctx falls from 8960 to 1280 B (hvcc) and 11408 to
+1808 B (pdlang)**, the section-3 estimate (6.7 to 7.7 KB at P = 5) plus a word per node. It also cuts `.text`: summed
+-28.89% in hvcc mode (564507 -> 401395 B, every patch smaller) and -9.35% in pdlang mode (906838 -> 822038 B; 53
+of 54 move, 5 grow by 8 to 164 B), because `pdlang_init_blocks` initialises the queue's free list with code per node
+(5_oscillator hvcc: 3600 -> 576 B), so 240 fewer nodes are about 12.6 B each of `.text` less. `--host-send` and
+`--host-receive=NAME` past the caps add code only where a build names them. FascinationMachine V's thumbv7em object
+with all 17 of its sent buses named (part (c)): hvcc mode 22496 B (20036 under `--host-receive-all`, 19242 with none
+exposed), pdlang mode 41232 B (36976, 35182). `bash ci/gate.sh bench` (DEL3) at the default `--host-atoms=all`: the 23
+hvcc-mode rows' thumbv7em `.text` against hvcc's own patch code, ratios 0.025 (speed/test-13-obj-noise) to 1.309
+(test-osc, 1382 B against hvcc's 1056, the one row above hvcc's). Per patch: the loop's `.10km/evidence/cycle352-worker1-r2ltdimm/`
+`measure_h4.log`, `sum_h4.txt`, `bench.log`, `fmv/`.
