@@ -1,0 +1,15 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 polytouchin;
+#X obj 150 20 polytouchin 2;
+#X obj 280 20 print o0A;
+#X obj 410 20 print o1A;
+#X obj 540 20 print o2A;
+#X obj 670 20 print o0B;
+#X obj 20 70 print o1B;
+#X obj 150 70 print o2B;
+#X connect 0 0 2 0;
+#X connect 0 1 3 0;
+#X connect 0 2 4 0;
+#X connect 1 0 5 0;
+#X connect 1 1 6 0;
+#X connect 1 2 7 0;

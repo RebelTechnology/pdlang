@@ -1,0 +1,6 @@
+#N canvas 0 22 400 200 10;
+#X obj 10 10 midiin;
+#X obj 10 60 print a0;
+#X obj 110 60 print a1;
+#X connect 0 0 1 0;
+#X connect 0 1 2 0;
