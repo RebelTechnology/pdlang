@@ -317,7 +317,7 @@ refusal and has no row. The built-in classes' rows (`lrshift~` `p251`, `bob~` `p
 suite's `tests/cases/externals.mk`: every row `exact` (bit for bit) with a line-exact trace in both pd modes, against the
 suite's libpd oracle (`tests/oracle/`), the compiled patch linked with the shim and the class's C by `tests/tools/render.sh`.
 A class compiled from a descriptor loaded with `--ext-path` and carried by libpd (`loop~`) is a row family of the suite
-too, `tests/cases/extpath.mk`, held to the same `exact` and line-exact trace (each patch's `.ext-path` marker gives the
+too, `tests/cases/extpath.mk`, held to the same `exact` and line-exact trace (each patch's `EXT_PATH` argument gives the
 descriptor folder, `tests/README.md`). An externals library's rows (`cyclone-ext`), whose classes libpd lacks, go
 through `harness/plibpd.py` (`pd_leg_run` in `ci/run.sh`, `pd_leg_check` its checker). Bar there: every
 row **>= 90 dB** vs libpd (DEL8a's acceptance), not below the dB its held list holds for it (`inf` held means inf), audible,

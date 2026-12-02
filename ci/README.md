@@ -35,6 +35,7 @@ dir, never the project tree.
 | `PDLANG_REFCACHE` | all | `on` (default), `verify` or `off` (nothing mounted). |
 | `PDLANG_IMAGE` | all | Image tag, default `pdlang-ci:c32`. |
 | `PDLANG_CARGO_CACHE` | all | A persistent cargo build cache, an absolute host path (10km's `gate` sets it for the Curator only, from the loop's `CURATOR_CARGO_CACHE`). Unset: no cache, the cargo home and target dir are in scratch. Set: mounted read-write at its host path; the cargo home is `$PDLANG_CARGO_CACHE/cargo_home`, and `run`'s default target dir (also when `CARGO_TARGET_DIR` names the scratch default, as `test.sh` and `probe.sh` do) is `$PDLANG_CARGO_CACHE/target`, with `$SCRATCH_DIR/pdlang_cargo_target` made a symlink to it so the binary paths stay the same (a real directory already there is kept, without the cache, with a note). Cargo rebuilds what depends on the worktree path, so one cache serves any worktree; keep the cache itself at one path (a moved or copied cache rebuilds every crate: the dep-info names the registry sources by absolute path). When such a run fails with an error that only damaged cache files cause (invalid crate metadata, a truncated archive, a bad registry download: `CACHE_DAMAGE` in `container.sh`), the cache is cleared and the run repeated once from cold, with a note. Never share it between Workers' worktrees: two builds from different worktrees at once rebuild each other's crates. |
+| `PDLANG_GOLDEN_CACHE` | tests | The shared golden cache (`tests/README.md` "Golden cache"), an absolute host path, mounted read-write at that path and created when missing; `ci/run.sh tests` passes it to the suite as `GOLDEN_CACHE`, so a golden is rendered only when no entry was rendered from the same inputs, and the leg's log has a `golden: <n> rendered, <m> from cache` line. Every session may write it. Unset: no cache, the goldens render in `$SCRATCH_DIR/pdlang_tests_golden/` as without it. |
 | `PDLANG_CARGO_JOBS` | all | `[build] jobs = N` for the cargo home's `config.toml`, written only when that file is missing (default 4, so several gate runs on one host do not exhaust it). |
 | `CARGO_TARGET_DIR` | all | Default `$SCRATCH_DIR/pdlang_cargo_target`, the binary the gates use (`.../debug/pdlang`, `.../release/pdlang`); with `PDLANG_CARGO_CACHE`, see above. `ci/container.sh shell` leaves cargo's `./target`. |
 | `DOCKER` | `container.sh` | The docker command, default `docker`. |
@@ -246,7 +247,7 @@ In order, each leg failing the tier:
   `p243`, `p244`, `p280`, `p283`-`p285`, `p307`, `p309`, `p321`, `p323`, `p331` and `p337`
   (`tests/cases/blockunit.mk`: `exact` or an `snr` bar of at least 120 dB, every row's trace line-exact). So did the
   descriptor-path leg: Pd's `loop~`, a class with no built-in descriptor, compiled from
-  `harness/testdata/extpath-cycle287/descriptors` (each patch's `.ext-path` marker, `tests/README.md`) vs libpd
+  `harness/testdata/extpath-cycle287/descriptors` (each patch's `EXT_PATH` argument, `tests/README.md`) vs libpd
   running the real external, prefix `p301` (`tests/cases/extpath.mk`: `exact` and `trace`).
 - **The signal-external check (`harness/ext_signal_check.py`)**: run by `cyclone-ext` on an externals library's
   signal probes (cyclone's: the pdlang-cyclone repo's `tests/signal`, `--manifest`, `--probes`), in libpd and pdlang
@@ -263,7 +264,7 @@ In order, each leg failing the tier:
   `--ext-path=externals/descriptors` (`EXT_CORE_DESCRIPTORS` in `ci/run.sh` replaces the directory), the copies of the
   built-in ones there leaving those classes built in (`docs/DESIGN-externals.md` 2.10). The compliance suite's
   `tests/cases/externals.mk` rows compile with no `--ext-path` (the classes are built in) but for its two `_zz`
-  patches, built with `--ext-path=externals/descriptors` (their `.ext-path` markers); its `tests/cases/extpath.mk`
+  patches, built with `--ext-path=externals/descriptors` (their `EXT_PATH` arguments); its `tests/cases/extpath.mk`
   rows (`loop~`) with `--ext-path=harness/testdata/extpath-cycle287/descriptors`.
 - **The externals' check vs libpd (`pd_leg_run`)**: the rows of an externals library (cyclone's: the pdlang-cyclone
   repo's `tests/pd`), run by `cyclone-ext`, against libpd running the real external, in libpd and pdlang mode, every

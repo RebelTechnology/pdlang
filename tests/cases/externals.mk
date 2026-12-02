@@ -5,9 +5,15 @@
 # when libpd.a defines the class, so every row matches Pd bit for bit. One rule per patch; each row checks the audio
 # (`exact`) and the print trace (`trace`). No row needs --ext-path; the two `_zz` patches (p249_zz_core_units,
 # p250_zzz_core_control, between them all three classes) are built with --ext-path=externals/descriptors (their
-# .ext-path markers), the copies of the built-in descriptors a library user passes, which leave the classes built in
+# EXT_PATH arguments), the copies of the built-in descriptors a library user passes, which leave the classes built in
 # (docs/DESIGN-externals.md 2.10). hvcc mode refuses these classes and has no row here.
 # The externals of another library (cyclone's, the pdlang-cyclone repo) are that library's tests (ci/run.sh cyclone-ext).
+
+# The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments"), each written only where it
+# deviates from the default.
+EXT_PATH.p249_zz_core_units := externals/descriptors
+EXT_PATH.p250_zzz_core_control := externals/descriptors
+HOST_BLOCKS.p252f_series := 37 32 480
 
 # p251: lrshift~: shifts 0, 1, 16, 63 (the largest in a block), 64 and 100 (past it), -5 and -64, no argument, a chain
 # of two, a host message ([r fq], p251k_hostfreq.events) driving the source's frequency and the unit inside a [pd sub]

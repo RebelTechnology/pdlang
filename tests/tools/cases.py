@@ -5,32 +5,51 @@
     ...
 
 and applies its checks to each target. read() -> ([(target, [prerequisites], [(check, [args], file:line)])], errors);
-the prerequisites start with <target>.out, which rules.mk adds. A line in no such form is an error.
+the prerequisites start with <target>.out, which rules.mk adds. A line in no such form, or an argument line (below)
+not in its form, is an error.
+
+A row file also holds the arguments of its patches, one line each, `<NAME>.<key> := <value>` (ARGS), written only for
+a patch that deviates from the default; make reads them as variables (rules.mk includes the row files) and
+arguments(paths) -> ({NAME: {key: (value, file:line)}}, errors) returns them:
+- `RECEIVE_ALL.<patch> := 1`: render.sh builds the patch with --host-receive-all although it has no host events;
+- `EXT_PATH.<patch> := <folder>`: the descriptor folder (relative to the repository root) render.sh passes as
+  --ext-path;
+- `WASM_GOLDEN.<patch> := 1`: hvcc's emcc build renders the patch otherwise than hvcc's native build (a libm result),
+  so its wasm32 row is judged against golden/hvcc-wasm32<qualifiers>/<patch>.out, that emcc build's render;
+- `FMATH_HOST.<patch> := <check>...`: the patch's rows also run built with -fmath=host (fmath_host_rows), with those
+  checks;
+- `HOST_BLOCKS.<name> := <N>...`: the host blocks of the `<row>-hb<N>` rows (host_block_rows), `name` the file's own
+  family (every row of the file) or a patch of it.
+The names derived.mk writes (GENERATED) are never written by hand.
+
+An attribute that decides how an hvcc golden is rendered is part of its path (golden_dir):
+golden/<base>[-sr<N>][-f<N>][-sends][-info]/<patch>.out, base `hvcc` or `hvcc-wasm32`, the qualifiers in that order:
+`-sr<N>` a sample rate N other than SR, `-f<N>` a render of N frames other than FRAMES, `-sends` each host send
+traced, `-info` the host-parameter descriptor written too (a `param-info` check). The row line naming the golden is
+the one place it is written; derived.mk gives the patch's row outputs the same values (make_vars).
 
 derived_rows(rows) -> the rows no row file writes, which the suite derives from the hvcc-golden rows: each `<patch>-hvcc`
-row judged against golden/hvcc/<patch>.out also runs as `<patch>-hvcc-wasm32` (pdlang's wasm32 build of the patch,
+row judged against its patch's hvcc golden also runs as `<patch>-hvcc-wasm32` (pdlang's wasm32 build of the patch,
 run under wasmtime, with the row's own checks against the same golden) and `<patch>-hvcc-thumbv7em` (pdlang's
 thumbv7em build, linked with the suite's host, never run: the one check `link`). Each derived row keeps the file:line
-of the row it comes from. read(paths, derived=True) returns them after the rows of the files. A patch with a
-patches/<family>/<patch>.wasm-golden marker (wasm_golden_patches: hvcc's emcc build renders it otherwise than hvcc's
-native build, a libm result) has its wasm32 row judged against golden/hvcc-wasm32/<patch>.out, that emcc build's
-render, in place of golden/hvcc/<patch>.out.
+of the row it comes from. read(paths, derived=True) returns them after the rows of the files. A WASM_GOLDEN patch
+(wasm_golden_patches) has its wasm32 row judged against its golden/hvcc-wasm32<qualifiers>/<patch>.out in place of
+its native golden.
 
 host_block_rows(rows, paths) -> the rows rendered with the host calling in blocks of N frames (tests/host.c --block
-N), `<row>-hb<N>`, each with its row's checks, for the markers patches/hostblock/<name>.host-blocks (one line of host
-blocks): a family's marker derives them from each libpd / pdlang row of cases/<family>.mk whose patch has no .events
-file, a patch's marker from each libpd / pdlang row of that patch. A row's golden is its own, or Pd's buffered render
-at that host block for a patch with host events or an `adc~` box (golden/libpd-hb<N>[-in]/<patch>.out, see the
-function). read(paths, derived=True) returns them after the derived wasm32 / thumbv7em rows.
+N), `<row>-hb<N>`, each with its row's checks, for the HOST_BLOCKS arguments: a family's derives them from each libpd
+/ pdlang row of cases/<family>.mk whose patch has no .events file, a patch's from each libpd / pdlang row of that
+patch. A row's golden is its own, or Pd's buffered render at that host block for a patch with host events or an
+`adc~` box (golden/libpd-hb<N>[-in]/<patch>.out, see the function). read(paths, derived=True) returns them after the
+derived wasm32 / thumbv7em rows.
 
 fmath_host_rows(rows, paths) -> the rows built with -fmath=host, `<row>-fmathhost`, for each libpd / pdlang / hvcc row
-of a patch with an empty marker patches/<family>/<patch>.fmath-host (fmath_host_patches): the row's build with every
-transcendental maths call made through the host's pdlang_* import, linked with the libm map
-(examples/host-c/hostmath_libm.c, each import its libm function), judged against the row's own render, `<row>.out`,
-byte for byte (`exact`, `trace`) and by `nolibm` (no transcendental libm call left; a pdlang_* import for each the
-row's build makes). read(paths, derived=True) returns them last.
+of a FMATH_HOST patch: the row's build with every transcendental maths call made through the host's pdlang_* import,
+linked with the libm map (examples/host-c/hostmath_libm.c, each import its libm function), judged against the row's
+own render, `<row>.out`, by the argument's checks (`exact`, `trace`: byte for byte; `nolibm`: no transcendental libm
+call left, a pdlang_* import for each the row's build makes). read(paths, derived=True) returns them last.
 
-A check argument naming a golden (`golden/libpd/<patch>.out` or `golden/hvcc/<patch>.out`, after `$^`) is a second
+A check argument naming a golden (`golden/libpd/<patch>.out` or the patch's hvcc golden, after `$^`) is a second
 golden of its row, the one that check compares with (`trace-differs` on a negative row): goldens() lists it with the
 row's own, and the rules derived.mk holds give the row an order-only prerequisite on it (it is made before the
 checks run, and stays out of `$^`). arg_goldens(checks) -> those arguments.
@@ -39,8 +58,9 @@ matching(rows, patterns) keeps the rows whose target matches one of the space-se
 `patterns` (fnmatch: `*`, `?`, `[...]`; make's `%` is read as `*`, so `p301%` and `p301*` are one pattern).
 
 Command line (for rules.mk): cases.py --rows|--goldens|--derived-mk|--host-blocks [--match PATTERNS] FILE...: the
-rows' targets (the derived rows' too), the goldens they name, the make rules of the derived rows (rules.mk includes
-them), of the matching rows only with --match, or the host blocks the markers name.
+rows' targets (the derived rows' too), the goldens they name, the make text of the derived rows and the patches'
+generated variables (rules.mk includes it), of the matching rows only with --match, or the host blocks the HOST_BLOCKS
+arguments name.
 """
 import fnmatch
 import glob
@@ -51,31 +71,78 @@ import sys
 
 ROW = re.compile(r"^([^#\s:][^:]*):((?:\s+\S+)*)\s*$")
 CHECK = re.compile(r"^\t(\S+) \$@ \$\^(.*)$")
+# An argument line, `<NAME>.<key> := <value>` (any NAME: one not in ARGS is an error).
+ARG = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\.(\S+)\s*:=\s*(.*)$")
+ARGS = ("RECEIVE_ALL", "EXT_PATH", "WASM_GOLDEN", "FMATH_HOST", "HOST_BLOCKS")
+# The per-patch variables derived.mk writes (make_vars), taken from the qualifiers of the patch's goldens.
+GENERATED = ("SR", "FRAMES", "HOST_SENDS", "PARAM_INFO", "HVCC_GOLDEN")
+# rules.mk's SR and FRAMES: a golden's -sr<N> / -f<N> qualifier names another value.
+SR, FRAMES = 48000, 48128
+# An hvcc golden's path (golden_dir).
+GOLDEN = re.compile(r"^golden/(hvcc-wasm32|hvcc)((?:-sr([0-9]+))?(?:-f([0-9]+))?(-sends)?(-info)?)/([^/]+)\.out$")
 # The derived rows' suffixes, after the -hvcc of the row they come from.
 WASM32, THUMBV7EM = "-wasm32", "-thumbv7em"
-# The host-block rows (host_block_rows): `<row>-hb<N>`, from the markers in patches/hostblock/.
-HB, HOSTBLOCK = "-hb", "hostblock"
-# The -fmath=host rows (fmath_host_rows): `<row>-fmathhost`, from the markers patches/<family>/<patch>.fmath-host.
-FMATH, FMATH_MARKER = "-fmathhost", ".fmath-host"
-FMATH_CHECKS = ("exact", "trace", "nolibm")
+# The host-block rows (host_block_rows): `<row>-hb<N>`, from the HOST_BLOCKS arguments.
+HB = "-hb"
+# The -fmath=host rows (fmath_host_rows): `<row>-fmathhost`, from the FMATH_HOST arguments.
+FMATH = "-fmathhost"
 
 
-def wasm_golden_patches(paths):
-    """The patches with a patches/<family>/<patch>.wasm-golden marker, in the patches/ folder beside the row files'
-    cases/: their wasm32 rows are judged against hvcc's emcc build (golden/hvcc-wasm32/<patch>.out)."""
-    out = set()
-    for d in {os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(p))), "patches") for p in paths}:
-        out |= {os.path.basename(m)[:-len(".wasm-golden")] for m in glob.glob(os.path.join(d, "*", "*.wasm-golden"))}
-    return out
+def golden_dir(g):
+    """-> (base, qualifiers, sr, frames, sends, info, patch) of an hvcc golden path `g` (GOLDEN: base `hvcc` or
+    `hvcc-wasm32`, qualifiers the rest of the folder's name, sr / frames None when the qualifier is absent, sends /
+    info booleans), or None for any other path."""
+    m = GOLDEN.match(g)
+    if not m:
+        return None
+    return (m.group(1), m.group(2), int(m.group(3)) if m.group(3) else None,
+            int(m.group(4)) if m.group(4) else None, bool(m.group(5)), bool(m.group(6)), m.group(7))
 
 
-def read(paths, derived=False):
-    rows, errors = [], []
+def hvcc_golden(g, patch):
+    """-> the qualifiers of `g` when it is `patch`'s native hvcc golden (golden/hvcc<qualifiers>/<patch>.out), else
+    None."""
+    d = golden_dir(g)
+    return d[1] if d and d[0] == "hvcc" and d[6] == patch else None
+
+
+_PARSED = {}
+
+
+def _parse(paths):
+    """-> (rows, args, errors) of the row files `paths`, read once per process (a copy of the lists each call)."""
+    key = tuple(os.path.abspath(p) for p in paths)
+    if key not in _PARSED:
+        _PARSED[key] = _parse_files(paths)
+    rows, args, errors = _PARSED[key]
+    return list(rows), args, list(errors)
+
+
+def _parse_files(paths):
+    rows, args, errors = [], {n: {} for n in ARGS}, []
     for path in paths:
         group = None
         for n, line in enumerate(open(path), 1):
             line = line.rstrip("\n")
             if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            m = ARG.match(line)
+            if m:
+                name, key, value = m.group(1), m.group(2), m.group(3).strip()
+                where = f"{path}:{n}"
+                if name in GENERATED:
+                    errors.append(f"{where}: {name}.{key} is written by derived.mk from the patch's goldens' "
+                                  f"qualifiers, never by hand: {line!r}")
+                elif name not in ARGS:
+                    errors.append(f"{where}: {name}.{key}: not an argument ({', '.join(ARGS)}): {line!r}")
+                elif "#" in value:
+                    errors.append(f"{where}: {name}.{key}: a comment on an argument line (make keeps the spaces "
+                                  f"before it in the value): {line!r}")
+                elif key in args[name]:
+                    errors.append(f"{where}: {name}.{key}: written twice (also {args[name][key][1]})")
+                else:
+                    args[name][key] = (value, where)
+                group = None
                 continue
             m = ROW.match(line)
             if m:
@@ -88,7 +155,18 @@ def read(paths, derived=False):
                 for _, _, checks in group:
                     checks.append((m.group(1), shlex.split(m.group(2)), f"{path}:{n}"))
                 continue
-            errors.append(f"{path}:{n}: not a row or a check line: {line!r}")
+            errors.append(f"{path}:{n}: not a row, a check or an argument line: {line!r}")
+    return rows, args, errors
+
+
+def arguments(paths):
+    """-> ({NAME: {key: (value, file:line)}} for each NAME of ARGS, [error])."""
+    _, args, errors = _parse(paths)
+    return args, errors
+
+
+def read(paths, derived=False):
+    rows, _, errors = _parse(paths)
     if derived:
         written = list(rows)
         rows.extend(derived_rows(written, wasm_golden_patches(paths)))
@@ -97,17 +175,26 @@ def read(paths, derived=False):
     return rows, errors
 
 
+def wasm_golden_patches(paths):
+    """The WASM_GOLDEN patches: their wasm32 rows are judged against hvcc's emcc build
+    (golden/hvcc-wasm32<qualifiers>/<patch>.out)."""
+    return set(arguments(paths)[0]["WASM_GOLDEN"])
+
+
 def derived_rows(rows, wasm_golden=()):
-    """`wasm_golden`: the patches whose wasm32 row is judged against golden/hvcc-wasm32/<patch>.out, hvcc's emcc
-    build, in place of the native golden (wasm_golden_patches)."""
+    """`wasm_golden`: the patches whose wasm32 row is judged against golden/hvcc-wasm32<qualifiers>/<patch>.out,
+    hvcc's emcc build, in place of the native golden (wasm_golden_patches)."""
     out = []
     for row, pre, checks in rows:
         patch = row[:-len("-hvcc")]
-        native = f"golden/hvcc/{patch}.out"
-        if not row.endswith("-hvcc") or native not in pre[1:]:
+        if not row.endswith("-hvcc"):
+            continue
+        native = next((p for p in pre[1:] if hvcc_golden(p, patch) is not None), None)
+        if native is None:
             continue
         where = checks[0][2] if checks else "?"
-        wpre = [f"golden/hvcc-wasm32/{patch}.out" if p == native and patch in wasm_golden else p for p in pre[1:]]
+        wasm = f"golden/hvcc-wasm32{hvcc_golden(native, patch)}/{patch}.out"
+        wpre = [wasm if p == native and patch in wasm_golden else p for p in pre[1:]]
         out.append((row + WASM32, [row + WASM32 + ".out", *wpre], list(checks)))
         out.append((row + THUMBV7EM, [row + THUMBV7EM + ".out"], [("link", [], where)]))
     return out
@@ -118,26 +205,26 @@ def patches_dir(paths):
     return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(paths[0]))), "patches") if paths else ""
 
 
-def host_block_markers(paths):
-    """-> {name: (path, [N...] or None when malformed)} of the markers patches/hostblock/<name>.host-blocks, each one line
-    of host blocks (positive integers), `name` a row family (cases/<name>.mk) or a patch."""
+def host_blocks(paths):
+    """-> {name: (file:line, [N...] or None when malformed)} of the HOST_BLOCKS arguments, each a list of host blocks
+    (positive integers), `name` the family of its file (cases/<name>.mk) or a patch."""
     out = {}
-    for m in sorted(glob.glob(os.path.join(patches_dir(paths), HOSTBLOCK, "*.host-blocks"))):
-        words = open(m).read().split()
-        ok = bool(words) and all(w.isdigit() and int(w) > 0 for w in words) and open(m).read().count("\n") <= 1
-        out[os.path.basename(m)[: -len(".host-blocks")]] = (m, [int(w) for w in words] if ok else None)
+    for name, (value, where) in arguments(paths)[0]["HOST_BLOCKS"].items():
+        words = value.split()
+        ok = bool(words) and all(w.isdigit() and int(w) > 0 for w in words)
+        out[name] = (where, [int(w) for w in words] if ok else None)
     return out
 
 
 def host_block_rows(rows, paths):
-    """The `<row>-hb<N>` rows (HOSTBLOCK markers, host_block_markers): for a family marker, each libpd / pdlang row of
-    cases/<family>.mk whose patch has no .events file; for a patch marker, each libpd / pdlang row of the patch. Each
+    """The `<row>-hb<N>` rows (the HOST_BLOCKS arguments, host_blocks): for a family's, each libpd / pdlang row of
+    cases/<family>.mk whose patch has no .events file; for a patch's, each libpd / pdlang row of the patch. Each
     renders with the host calling in blocks of N frames and keeps its row's checks. Its golden is the row's own, or,
     for a patch with host events or an `adc~` box, Pd's buffered render at that host block:
     golden/libpd-hb<N>/<patch>.out (events, no input: computed ahead) or golden/libpd-hb<N>-in/<patch>.out (an
     `adc~`: 64 frames late; tests/oracle/libpd_render.c --host-block N [--in])."""
-    markers = host_block_markers(paths)
-    if not markers:
+    blocks_of = host_blocks(paths)
+    if not blocks_of:
         return []
     pdir = patches_dir(paths)
     family = {os.path.splitext(os.path.basename(p))[0]: os.path.abspath(p) for p in paths}
@@ -152,10 +239,10 @@ def host_block_rows(rows, paths):
         stem = found[0][:-3] if found else ""
         events = bool(stem) and os.path.isfile(stem + ".events")
         blocks = None
-        if patch in markers:
-            blocks = markers[patch][1]
-        elif fam in markers and family.get(fam) and not events:
-            blocks = markers[fam][1]
+        if patch in blocks_of:
+            blocks = blocks_of[patch][1]
+        elif fam in blocks_of and family.get(fam) and not events:
+            blocks = blocks_of[fam][1]
         if not blocks:
             continue
         adc = bool(stem) and re.search(r"(^|[ ;])adc~[ ;\n]", open(found[0]).read()) is not None
@@ -171,18 +258,11 @@ def host_block_rows(rows, paths):
     return out
 
 
-def fmath_host_patches(paths):
-    """The patches with a patches/<family>/<patch>.fmath-host marker, in the patches/ folder beside the row files'
-    cases/."""
-    pattern = os.path.join(patches_dir(paths), "*", "*" + FMATH_MARKER)
-    return {os.path.basename(m)[: -len(FMATH_MARKER)] for m in glob.glob(pattern)} if paths else set()
-
-
 def fmath_host_rows(rows, paths):
-    """The `<row>-fmathhost` rows: each libpd / pdlang / hvcc row of a patch with a .fmath-host marker, built with
-    -fmath=host and linked with the libm map, its one prerequisite the row's own output (not a golden) and its
-    checks FMATH_CHECKS against it."""
-    marked = fmath_host_patches(paths)
+    """The `<row>-fmathhost` rows: each libpd / pdlang / hvcc row of a FMATH_HOST patch, built with -fmath=host and
+    linked with the libm map, its one prerequisite the row's own output (not a golden) and its checks the argument's
+    against it."""
+    marked = {p: v.split() for p, (v, _) in arguments(paths)[0]["FMATH_HOST"].items()}
     out = []
     for row, _, checks in rows:
         patch, _, mode = row.rpartition("-")
@@ -190,7 +270,7 @@ def fmath_host_rows(rows, paths):
             continue
         where = checks[0][2] if checks else "?"
         name = row + FMATH
-        out.append((name, [name + ".out", row + ".out"], [(c, [], where) for c in FMATH_CHECKS]))
+        out.append((name, [name + ".out", row + ".out"], [(c, [], where) for c in marked[patch]]))
     return out
 
 
@@ -207,6 +287,18 @@ def matching(rows, patterns):
     return [r for r in rows if any(fnmatch.fnmatchcase(r[0], p) for p in pats)]
 
 
+def qualified(rows):
+    """-> {patch: qualifiers} of each patch with an hvcc golden whose folder carries qualifiers (golden_dir), from the
+    goldens of `rows` (the first one found; validate.py holds each patch to one set)."""
+    out = {}
+    for _, pre, checks in rows:
+        for g in pre[1:] + arg_goldens(checks):
+            d = golden_dir(g)
+            if d and d[1]:
+                out.setdefault(d[6], d)
+    return out
+
+
 def make_rules(rows, others=()):
     """The derived rows as row-file text: `<row>: [<golden>]` and a `<check> $@ $^ [args]` line per check; then, for
     each row of `rows` and `others` whose checks name a golden (arg_goldens), `<row>: | <golden>...`."""
@@ -217,6 +309,28 @@ def make_rules(rows, others=()):
     for row, _, checks in [*others, *rows]:
         if arg_goldens(checks):
             lines.append(f"{row}: | {' '.join(sorted(set(arg_goldens(checks))))}")
+    return "\n".join(lines) + "\n"
+
+
+def make_vars(rows, paths):
+    """The generated variables of `rows` (all the rows, derived ones too) as make text: for each patch whose hvcc
+    golden is qualified (qualified()), `HVCC_GOLDEN.<patch>` (its native hvcc golden) and the values its rows' renders
+    take from the qualifiers, `SR.<patch>`, `FRAMES.<patch>`, `HOST_SENDS.<patch>` and `PARAM_INFO.<patch>` (each only
+    when the qualifier is there); then `ARG_PATCHES`, the patches whose row outputs depend on their row file: those
+    with an argument, a derived host-block row or a qualified golden."""
+    lines = []
+    quals = qualified(rows)
+    for patch, (_, q, sr, frames, sends, info, _) in sorted(quals.items()):
+        lines.append(f"HVCC_GOLDEN.{patch} := golden/hvcc{q}/{patch}.out")
+        lines += [f"SR.{patch} := {sr}"] if sr else []
+        lines += [f"FRAMES.{patch} := {frames}"] if frames else []
+        lines += [f"HOST_SENDS.{patch} := 1"] if sends else []
+        lines += [f"PARAM_INFO.{patch} := 1"] if info else []
+    names = {r.rsplit("-", 1)[0] for r, _, _ in rows if r.rsplit("-", 1)[-1] in ("libpd", "pdlang", "hvcc")}
+    args = arguments(paths)[0]
+    with_args = {k for n in ARGS for k in args[n] if k in names}
+    hb = {r[: r.rindex(HB)].rsplit("-", 1)[0] for r, _, _ in host_block_rows(rows, paths)}
+    lines.append(f"ARG_PATCHES := {' '.join(sorted(with_args | hb | set(quals)))}")
     return "\n".join(lines) + "\n"
 
 
@@ -233,10 +347,10 @@ if __name__ == "__main__":
     if match is not None:
         rows = matching(rows, match)
     if sys.argv[1] == "--host-blocks":
-        print(" ".join(str(n) for n in sorted({n for _, b in host_block_markers(args).values() for n in b or []})))
+        print(" ".join(str(n) for n in sorted({n for _, b in host_blocks(args).values() for n in b or []})))
     elif sys.argv[1] == "--rows":
         print(" ".join(r for r, _, _ in rows))
     elif sys.argv[1] == "--derived-mk":
-        sys.stdout.write(make_rules(rows, written))
+        sys.stdout.write(make_rules(rows, written) + make_vars(written + rows, args))
     else:
         print(" ".join(goldens(rows)))

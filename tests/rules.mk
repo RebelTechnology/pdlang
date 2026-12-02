@@ -37,19 +37,34 @@ VPATH := $(patsubst %/,%,$(sort $(dir $(wildcard $(TESTS)/patches/*/*.pd))))
 
 CASES := $(sort $(wildcard $(TESTS)/cases/*.mk))
 # The rows of cases/*.mk and those the suite derives from its hvcc-golden rows (tools/cases.py derived_rows): each
-# `<patch>-hvcc` row judged against golden/hvcc/<patch>.out also runs as `<patch>-hvcc-wasm32` (pdlang's wasm32
+# `<patch>-hvcc` row judged against its patch's hvcc golden also runs as `<patch>-hvcc-wasm32` (pdlang's wasm32
 # build, run under wasmtime, with the row's checks against the same golden) and `<patch>-hvcc-thumbv7em` (pdlang's
 # thumbv7em build, linked, never run: the check `link`), and the `<row>-hb<N>` and `<row>-fmathhost` rows (below).
-# derived.mk holds their rules, written from cases/*.mk.
+# derived.mk holds their rules, written from cases/*.mk (below).
 ALL_ROWS := $(shell python3 $(TESTS)/tools/cases.py --rows $(CASES))
 # The host blocks of the derived `<row>-hb<N>` rows (tools/cases.py host_block_rows: a unit patch called in blocks of
-# N frames, the markers patches/hostblock/<name>.host-blocks).
+# N frames, the HOST_BLOCKS arguments).
 HOST_BLOCKS := $(shell python3 $(TESTS)/tools/cases.py --host-blocks $(CASES))
-# The suffixes of the rows' outputs, <patch>-<suffix>.out: a patch's markers are prerequisites of each. The
-# `<row>-fmathhost` rows (tools/cases.py fmath_host_rows) are the row's build with -fmath=host.
+# The suffixes of the rows' outputs, <patch>-<suffix>.out: a patch's .events file and, for a patch with an argument
+# or a qualified golden, its row file are prerequisites of each. The `<row>-fmathhost` rows (tools/cases.py
+# fmath_host_rows) are the row's build with -fmath=host.
 OUT_MODES := libpd pdlang hvcc hvcc-wasm32 hvcc-thumbv7em $(foreach b,$(HOST_BLOCKS),libpd-hb$(b) pdlang-hb$(b)) \
     libpd-fmathhost pdlang-fmathhost hvcc-fmathhost
 GOLDENS := $(shell python3 $(TESTS)/tools/cases.py --goldens $(CASES))
+# An hvcc golden is golden/<base>[-sr<N>][-f<N>][-sends][-info]/<patch>.out (tools/cases.py golden_dir), base hvcc or
+# hvcc-wasm32: the qualifiers are the attributes its render takes, a rate other than SR, a length other than FRAMES,
+# each host send traced, the host-parameter descriptor written. $(call hvcc_goldens,<paths>) keeps the native hvcc
+# goldens of <paths>; $(call hvcc_golden_of,<patch>) is the patch's native hvcc golden (derived.mk's HVCC_GOLDEN.<patch>
+# for a qualified one) and $(call wasm_golden_of,<patch>) its emcc golden's path.
+hvcc_goldens = $(filter-out golden/hvcc-wasm32%,$(filter golden/hvcc/% golden/hvcc-%,$(1)))
+hvcc_golden_of = $(or $(HVCC_GOLDEN.$(1)),golden/hvcc/$(1).out)
+wasm_golden_of = $(patsubst golden/hvcc%,golden/hvcc-wasm32%,$(call hvcc_golden_of,$(1)))
+# The render attributes of a golden folder's name (`hvcc-f1024000-info`): $(call golden_sr,<folder>) and golden_frames
+# (SR and FRAMES without the qualifier), golden_sends and golden_info (1 or empty).
+golden_sr = $(or $(patsubst sr%,%,$(filter sr%,$(subst -, ,$(1)))),$(SR))
+golden_frames = $(or $(patsubst f%,%,$(filter f%,$(subst -, ,$(1)))),$(FRAMES))
+golden_sends = $(if $(filter sends,$(subst -, ,$(1))),1)
+golden_info = $(if $(filter info,$(subst -, ,$(1))),1)
 # ROWS=<patterns> (the make command line; tests/Makefile passes it on): `check` and `golden` run only the rows whose
 # name matches one of the space-separated shell patterns (`*`, `?`, `[...]`; `%` reads as `*`: tools/cases.py
 # matching), and their goldens; a ROWS that matches no row is an error. Without ROWS, every row. `golden-wasm-check`
@@ -70,12 +85,15 @@ endif
 # The patches the rows name, and $(call family_patches,<family>): those whose file is in patches/<family>/.
 ROW_PATCHES := $(sort $(foreach m,libpd pdlang hvcc,$(patsubst %-$(m),%,$(filter %-$(m),$(ALL_ROWS)))))
 family_patches = $(filter $(ROW_PATCHES),$(basename $(notdir $(wildcard $(TESTS)/patches/$(1)/*.pd))))
+# $(call patch_family,<patch>): the family whose folder holds the patch.
+patch_family = $(notdir $(patsubst %/,%,$(dir $(firstword $(wildcard $(TESTS)/patches/*/$(1).pd)))))
 
-.PHONY: check golden golden-check golden-wasm-check validate $(ALL_ROWS)
+.PHONY: check golden golden-check golden-wasm-check golden-prune validate $(ALL_ROWS)
 .SILENT: $(ALL_ROWS)
 .DELETE_ON_ERROR:
 
 check: $(SEL_ROWS)
+	$(gc_report)
 	@python3 $(TESTS)/tools/report.py results $(if $(ROWS),--match '$(ROWS)') $(CASES)
 
 golden: $(SEL_GOLDENS)
@@ -100,6 +118,22 @@ $(ALL_ROWS): | results
 results:
 	@mkdir -p $@
 
+# Each row's own output is a prerequisite besides the golden its rule names. make's $^ lists the golden first
+# (the prerequisites of the rule with the recipe come first); the checks put <row>.out first (checks/_dsp.py args).
+# The row files also set the patches' arguments (tools/cases.py ARGS: RECEIVE_ALL.<patch>, EXT_PATH.<patch>, ...).
+$(foreach r,$(ALL_ROWS),$(eval $(r): $(r).out))
+include $(CASES)
+# The derived rows' rules, written from cases/*.mk, and the patches' generated variables (tools/cases.py make_vars):
+# HVCC_GOLDEN.<patch>, SR.<patch>, FRAMES.<patch>, HOST_SENDS.<patch>, PARAM_INFO.<patch> from the qualifiers of a
+# patch's hvcc golden, and ARG_PATCHES; make remakes this file when a row file changes and restarts.
+derived.mk: $(CASES) $(TESTS)/tools/cases.py
+	@python3 $(TESTS)/tools/cases.py --derived-mk $(CASES) > $@.tmp && mv $@.tmp $@
+include derived.mk
+# A patch with an argument or a qualified golden (ARG_PATCHES): its row file decides how its rows render, so the file
+# is a prerequisite of each of its rows' outputs.
+$(foreach p,$(ARG_PATCHES),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out): \
+    $(TESTS)/cases/$(call patch_family,$(p)).mk))
+
 # Tapped patches: the rows of cases/sigexpr.mk (the patches in patches/sigexpr/) print snapshot~ samples and have no
 # dac~, so pdlang and the goldens (libpd's and hvcc's) all render a copy, tap/<patch>.pd, that tools/tap.py gives a dac~ on every
 # outlet of every top-level expr~ / fexpr~ (it changes no print): the audio checks then see each expr~ output on every
@@ -118,9 +152,11 @@ $(TAPPED:%=tap/%.pd): tap/%.pd: %.pd $(TESTS)/tools/tap.py $(TAP_ABS)
 $(foreach p,$(TAPPED),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out): tap/$(p).pd))
 # A golden, libpd's or hvcc's, depends on the patch, tap.py and the abstractions, not on the copy (order-only), so it
 # survives make clean.
-$(foreach p,$(TAPPED),$(eval golden/libpd/$(p).out golden/hvcc/$(p).out: $(TESTS)/tools/tap.py $(TAP_ABS:tap/%=%) \
-    | tap/$(p).pd))
-$(foreach p,$(TAPPED),$(eval golden/libpd/$(p).verify golden/hvcc/$(p).verify hvcc-wasm32/$(p).verify: | tap/$(p).pd))
+$(foreach p,$(TAPPED),$(eval golden/libpd/$(p).out $(call hvcc_golden_of,$(p)) $(call wasm_golden_of,$(p)) \
+    $(foreach b,$(HOST_BLOCKS),golden/libpd-hb$(b)/$(p).out golden/libpd-hb$(b)-in/$(p).out): $(TESTS)/tools/tap.py \
+    $(TAP_ABS:tap/%=%) | tap/$(p).pd))
+$(foreach p,$(TAPPED),$(eval golden/libpd/$(p).verify $(patsubst %.out,%.verify,$(call hvcc_golden_of,$(p))) \
+    hvcc-wasm32/$(p).verify: | tap/$(p).pd))
 
 # Sound-file patches: the rows of cases/soundfiler.mk (the patches in patches/soundfiler/) read `../snd/<file>`,
 # sound files that tools/gen_sounds.py writes from formulas at build time into snd/ (none is committed). Both sides
@@ -137,7 +173,9 @@ $(SOUNDED:%=sf/%.pd): sf/%.pd: %.pd
 $(foreach p,$(SOUNDED),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out): sf/$(p).pd snd/.made))
 # A golden depends on the patch, gen_sounds.py and the oracle, not on the copy or the sounds (order-only), so it
 # survives make clean.
-$(foreach p,$(SOUNDED),$(eval golden/libpd/$(p).out: $(TESTS)/tools/gen_sounds.py | sf/$(p).pd snd/.made))
+$(foreach p,$(SOUNDED),$(eval golden/libpd/$(p).out $(call hvcc_golden_of,$(p)) $(call wasm_golden_of,$(p)) \
+    $(foreach b,$(HOST_BLOCKS),golden/libpd-hb$(b)/$(p).out golden/libpd-hb$(b)-in/$(p).out): \
+    $(TESTS)/tools/gen_sounds.py | sf/$(p).pd snd/.made))
 $(foreach p,$(SOUNDED),$(eval golden/libpd/$(p).verify: | sf/$(p).pd snd/.made))
 
 # Host events: a patch's optional patches/<family>/<patch>.events (tests/events.h) is read by both renderers, so it
@@ -145,74 +183,52 @@ $(foreach p,$(SOUNDED),$(eval golden/libpd/$(p).verify: | sf/$(p).pd snd/.made))
 # (empty for a patch without one).
 EVENTS := $(wildcard $(TESTS)/patches/*/*.events)
 patch_events = $(wildcard $(TESTS)/patches/*/$*.events)
-$(foreach e,$(EVENTS),$(eval $(foreach g,libpd hvcc,golden/$(g)/$(basename $(notdir $(e))).out) \
+$(foreach e,$(EVENTS),$(eval golden/libpd/$(basename $(notdir $(e))).out $(call hvcc_golden_of,$(basename \
+    $(notdir $(e)))) $(call wasm_golden_of,$(basename $(notdir $(e)))) \
     $(foreach m,$(OUT_MODES),$(basename $(notdir $(e)))-$(m).out): $(e)))
 
-# A patch without host events whose plain receives the build must still expose (a receive that otherwise keeps a
-# box off the run-time queue) has an empty marker patches/<family>/<patch>.receive-all: render.sh then builds it with
-# --host-receive-all, as a patch with events. Only pdlang's side reads it, so it is a prerequisite of the rows'
-# outputs, not of the golden. patch_receive_all is 1 for such a patch (empty otherwise).
-RECEIVE_ALL_MARKERS := $(wildcard $(TESTS)/patches/*/*.receive-all)
-patch_receive_all = $(if $(wildcard $(TESTS)/patches/*/$*.receive-all),1)
-$(foreach e,$(RECEIVE_ALL_MARKERS),$(eval \
-    $(foreach m,$(OUT_MODES),$(basename $(notdir $(e)))-$(m).out): $(e)))
+# The patches' arguments (tools/cases.py ARGS), each a line `<NAME>.<patch> := <value>` of the patch's row file,
+# written only where the patch deviates from the default; each is a prerequisite of the patch's rows' outputs through
+# ARG_PATCHES (above).
+# - RECEIVE_ALL.<patch> := 1: a patch without host events whose plain receives the build must still expose (a receive
+#   that otherwise keeps a box off the run-time queue); render.sh then builds it with --host-receive-all, as a patch
+#   with events. Only pdlang's side reads it, not the golden. patch_receive_all is 1 for such a patch (empty
+#   otherwise).
+# - EXT_PATH.<patch> := <folder>: a patch whose classes come from descriptors pdlang does not build in (a class with no
+#   built-in descriptor, Pd's loop~ in patches/extpath/), the descriptor folder relative to the repository root;
+#   render.sh then builds it with --ext-path=<that folder>. Only pdlang's side reads it (libpd carries the class
+#   itself). patch_ext_path is the folder for such a patch (empty otherwise).
+patch_receive_all = $(RECEIVE_ALL.$*)
+patch_ext_path = $(strip $(EXT_PATH.$*))
 
-# A patch whose classes come from descriptors pdlang does not build in (a class with no built-in descriptor, Pd's
-# loop~ in patches/extpath/) has a marker patches/<family>/<patch>.ext-path holding one line, the descriptor folder
-# relative to the repository root: render.sh then builds it with --ext-path=<that folder>. Only pdlang's side reads
-# it (libpd carries the class itself), so it is a prerequisite of the rows' outputs, not of the golden.
-# patch_ext_path is the folder for such a patch (empty otherwise).
-EXT_PATH_MARKERS := $(wildcard $(TESTS)/patches/*/*.ext-path)
-patch_ext_path = $(if $(wildcard $(TESTS)/patches/*/$*.ext-path),$(strip $(shell cat $(wildcard $(TESTS)/patches/*/$*.ext-path))))
-$(foreach e,$(EXT_PATH_MARKERS),$(eval \
-    $(foreach m,$(OUT_MODES),$(basename $(notdir $(e)))-$(m).out): $(e)))
+# The attributes of an hvcc golden's render, its folder's qualifiers (hvcc_goldens above): every render of the patch,
+# its golden's and its rows' outputs alike, takes them, the golden's from its folder name (the hvcc golden rules
+# below) and the rows' from the generated variables derived.mk holds for the patch. patch_sr and patch_frames are the
+# rate and the length a row of the patch renders, patch_host_sends and patch_param_info 1 or empty.
+# - -sr<N>: a patch whose checks need a sample rate other than SR (its timing is bound to the rate: p165k_sr's table
+#   of 441 points is 10 ms at 44.1 kHz), FRAMES frames at that rate.
+# - -f<N>: a patch whose checks need a render longer than FRAMES (a print that comes later: hvcc's test-metro.pd, run
+#   by hvcc's own test for 100 blocks of 1024 frames), N frames.
+# - -sends: a patch whose host sends its checks judge (a MIDI output object, an `s NAME @hv_param`: patches/hvmidi/):
+#   both its hvcc golden's render (oracle/hvcc_render.sh, hvcc's send hook) and its rows' (render.sh,
+#   pdlang_host_send) write each host send as a trace line.
+# - -info: a patch whose host-parameter descriptor a `param-info` check judges (patches/hvparam/): its hvcc golden's
+#   renders (oracle/hvcc_render.sh) also write hvcc's descriptor, <golden>.info, and its rows' renders (render.sh)
+#   pdlang's, <row>.info (the module's pdlang_param_info, native and wasm32) and <row>.devinfo (`pdlang dev
+#   param-info`).
+# Only a -hvcc row's golden takes qualifiers (make validate), and a patch's goldens all take the same ones.
+patch_sr = $(or $(SR.$*),$(SR))
+patch_frames = $(or $(FRAMES.$*),$(FRAMES))
+patch_host_sends = $(HOST_SENDS.$*)
+patch_param_info = $(PARAM_INFO.$*)
 
-# A patch whose checks need a sample rate other than SR (its timing is bound to the rate: p165k_sr's table of 441
-# points is 10 ms at 44.1 kHz) has a marker patches/<family>/<patch>.sr holding one line, the rate in Hz: every render
-# of the patch, its goldens and its rows' outputs alike, runs at that rate (FRAMES frames, as every patch), so the
-# marker is a prerequisite of all of them. patch_sr is the rate a render of the patch uses.
-SR_MARKERS := $(wildcard $(TESTS)/patches/*/*.sr)
-patch_sr = $(if $(wildcard $(TESTS)/patches/*/$*.sr),$(strip $(shell cat $(wildcard $(TESTS)/patches/*/$*.sr))),$(SR))
-$(foreach e,$(SR_MARKERS),$(eval golden/libpd/$(basename $(notdir $(e))).out golden/hvcc/$(basename $(notdir $(e))).out \
-    $(foreach m,$(OUT_MODES),$(basename $(notdir $(e)))-$(m).out): $(e)))
-
-# A patch whose checks need a render longer than FRAMES (a print that comes later: hvcc's test-metro.pd, run by
-# hvcc's own test for 100 blocks of 1024 frames) has a marker patches/<family>/<patch>.frames holding one line, the
-# number of frames: every render of the patch, its goldens and its rows' outputs alike, is that long, so the marker
-# is a prerequisite of all of them. patch_frames is the length a render of the patch uses.
-FRAMES_MARKERS := $(wildcard $(TESTS)/patches/*/*.frames)
-patch_frames = $(if $(wildcard $(TESTS)/patches/*/$*.frames),$(strip $(shell cat $(wildcard $(TESTS)/patches/*/$*.frames))),$(FRAMES))
-$(foreach e,$(FRAMES_MARKERS),$(eval golden/libpd/$(basename $(notdir $(e))).out golden/hvcc/$(basename $(notdir $(e))).out \
-    $(foreach m,$(OUT_MODES),$(basename $(notdir $(e)))-$(m).out): $(e)))
-
-# A patch whose host sends its checks judge (a MIDI output object, an `s NAME @hv_param`: patches/hvmidi/) has an
-# empty marker patches/<family>/<patch>.host-sends: both its hvcc golden's render (oracle/hvcc_render.sh, hvcc's send
-# hook) and its rows' (render.sh, pdlang_host_send) then write each host send as a trace line. Only an hvcc-golden
-# patch has one (make validate), so it is a prerequisite of the hvcc golden and of the rows' outputs.
-# patch_host_sends is 1 for such a patch (empty otherwise).
-HOST_SENDS_MARKERS := $(wildcard $(TESTS)/patches/*/*.host-sends)
-patch_host_sends = $(if $(wildcard $(TESTS)/patches/*/$*.host-sends),1)
-$(foreach e,$(HOST_SENDS_MARKERS),$(eval golden/hvcc/$(basename $(notdir $(e))).out \
-    $(foreach m,$(OUT_MODES),$(basename $(notdir $(e)))-$(m).out): $(e)))
-
-# A patch whose host-parameter descriptor a `param-info` check judges (patches/hvparam/) has an empty marker
-# patches/<family>/<patch>.param-info: its hvcc golden's renders (oracle/hvcc_render.sh) then also write hvcc's
-# descriptor, golden/hvcc/<patch>.info, and its rows' renders (render.sh) pdlang's, <row>.info (the module's
-# pdlang_param_info, native and wasm32) and <row>.devinfo (`pdlang dev param-info`). Only an hvcc-golden patch has
-# one (make validate), so it is a prerequisite of the hvcc golden and of the rows' outputs. patch_param_info is 1 for
-# such a patch (empty otherwise).
-PARAM_INFO_MARKERS := $(wildcard $(TESTS)/patches/*/*.param-info)
-patch_param_info = $(if $(wildcard $(TESTS)/patches/*/$*.param-info),1)
-$(foreach e,$(PARAM_INFO_MARKERS),$(eval golden/hvcc/$(basename $(notdir $(e))).out \
-    $(foreach m,$(OUT_MODES),$(basename $(notdir $(e)))-$(m).out): $(e)))
-
-# hvcc goldens: a -hvcc row whose prerequisite is golden/hvcc/<patch>.out is judged against mainline hvcc's own C
-# (the hvcc oracle below) instead of the libpd golden. Its patch is then built with --host-receive-all, as every hvcc
-# parity run builds (decision D102); a -hvcc row against the libpd golden keeps the build it had. patch_hvcc_ref is 1
-# for such a patch (empty otherwise). The switch is read from the patch's row file, so the row's output depends on it.
-HVCC_REF := $(patsubst golden/hvcc/%.out,%,$(filter golden/hvcc/%,$(GOLDENS)))
+# hvcc goldens: a -hvcc row whose prerequisite is its patch's hvcc golden (golden/hvcc<qualifiers>/<patch>.out) is
+# judged against mainline hvcc's own C (the hvcc oracle below) instead of the libpd golden. Its patch is then built
+# with --host-receive-all, as every hvcc parity run builds (decision D102); a -hvcc row against the libpd golden keeps
+# the build it had. patch_hvcc_ref is 1 for such a patch (empty otherwise). The switch is read from the patch's row
+# file, so the row's output depends on it.
+HVCC_REF := $(patsubst %.out,%,$(notdir $(call hvcc_goldens,$(GOLDENS))))
 patch_hvcc_ref = $(if $(filter $*,$(HVCC_REF)),1)
-patch_family = $(notdir $(patsubst %/,%,$(dir $(firstword $(wildcard $(TESTS)/patches/*/$(1).pd)))))
 $(foreach p,$(HVCC_REF),$(eval $(p)-hvcc.out $(p)-hvcc-wasm32.out $(p)-hvcc-thumbv7em.out $(p)-hvcc-fmathhost.out: \
     $(TESTS)/cases/$(call patch_family,$(p)).mk))
 
@@ -251,12 +267,9 @@ endef
 $(foreach b,$(HOST_BLOCKS),$(eval $(call host_block_rules,$(b))))
 # A derived `<row>-fmathhost` row (tools/cases.py fmath_host_rows): the row's build with -fmath=host, linked with the
 # libm map (each pdlang_* import its libm function), so it renders the row's own output byte for byte. Its `nolibm`
-# check reads the undefined symbols of both builds (<row>.undef, render.sh), so the patch's marker
-# patches/<family>/<patch>.fmath-host is a prerequisite of all its outputs: a row rendered before the marker came is
+# check reads the undefined symbols of both builds (<row>.undef, render.sh), so the patch's FMATH_HOST argument (its
+# row file, through ARG_PATCHES) is a prerequisite of all its outputs: a row rendered before the argument came is
 # rendered again.
-FMATH_MARKERS := $(wildcard $(TESTS)/patches/*/*.fmath-host)
-$(foreach e,$(FMATH_MARKERS),$(eval \
-    $(foreach m,$(OUT_MODES),$(basename $(notdir $(e)))-$(m).out): $(e)))
 HOSTMATH_SRC := $(TESTS)/../examples/host-c/hostmath_libm.c $(TESTS)/../include/pdlang.h
 hostmath_libm.o: $(HOSTMATH_SRC)
 	$(CC) -O2 -Wall -c $< -o $@
@@ -268,7 +281,7 @@ hostmath_libm.o: $(HOSTMATH_SRC)
 	@$(render_env) RECEIVE_ALL=$(patch_receive_all)$(patch_hvcc_ref) FMATH_HOST=hostmath_libm.o \
 	    sh $(TESTS)/tools/render.sh hvcc $(patch_pd) $@ $(patch_events)
 
-# Goldens: vanilla Pd through libpd.
+# Goldens: vanilla Pd through libpd, at SR and FRAMES (a libpd golden's folder takes no qualifier).
 libpd_render: $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(TESTS)/events.h $(LIBPD)/lib/libpd.a
 	$(CC) -O2 -Wall -I$(LIBPD)/include/libpd $< $(LIBPD)/lib/libpd.a -lm -lpthread -ldl -o $@
 
@@ -276,14 +289,14 @@ libpd_render: $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(TESTS)/events.h 
 # content (the patch, libpd and the oracle's source), and survives make clean. Each golden is rendered twice when it
 # is made and kept only if both renders are byte for byte equal (audio and trace); otherwise neither file is left.
 golden/libpd/%.out: %.pd $(LIBPD)/lib/libpd.a $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(TESTS)/events.h | libpd_render
-	@mkdir -p $(dir $@)
-	@./libpd_render $(patch_pd) $@ $(@:.out=.trace) $(patch_sr) $(patch_frames) $(patch_events)
-	@./libpd_render $(patch_pd) $(@:.out=.out2) $(@:.out=.trace2) $(patch_sr) $(patch_frames) $(patch_events)
-	@if ! cmp -s $@ $(@:.out=.out2); then echo "golden: $@: audio differs on a second render"; \
+	@mkdir -p $(dir $@)$(call gc_get,-)
+	@$(gc_skip)./libpd_render $(patch_pd) $@ $(@:.out=.trace) $(SR) $(FRAMES) $(patch_events)
+	@$(gc_skip)./libpd_render $(patch_pd) $(@:.out=.out2) $(@:.out=.trace2) $(SR) $(FRAMES) $(patch_events)
+	@$(gc_skip)if ! cmp -s $@ $(@:.out=.out2); then echo "golden: $@: audio differs on a second render"; \
 	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2); exit 1; fi
-	@if ! cmp -s $(@:.out=.trace) $(@:.out=.trace2); then echo "golden: $(@:.out=.trace): trace differs on a second render"; \
+	@$(gc_skip)if ! cmp -s $(@:.out=.trace) $(@:.out=.trace2); then echo "golden: $(@:.out=.trace): trace differs on a second render"; \
 	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2); exit 1; fi
-	@rm -f $(@:.out=.out2) $(@:.out=.trace2)
+	@$(gc_skip)rm -f $(@:.out=.out2) $(@:.out=.trace2)$(gc_put)
 
 # The goldens of a derived `<row>-hb<N>` row whose patch has host events or an adc~ (tools/cases.py host_block_rows):
 # Pd's buffered render at host block N (libpd_render --host-block N), computed ahead (golden/libpd-hb<N>/) or, for an
@@ -292,17 +305,17 @@ golden/libpd/%.out: %.pd $(LIBPD)/lib/libpd.a $(TESTS)/oracle/libpd_render.c $(T
 define host_block_goldens
 golden/libpd-hb$(1)$(2)/%.out: %.pd $$(LIBPD)/lib/libpd.a $$(TESTS)/oracle/libpd_render.c $$(TESTS)/input.h \
     $$(TESTS)/events.h | libpd_render
-	@mkdir -p $$(dir $$@)
-	@./libpd_render --host-block $(1) $(3) $$(patch_pd) $$@ $$(@:.out=.trace) $$(patch_sr) $$(patch_frames) $$(patch_events)
-	@./libpd_render --host-block $(1) $(3) $$(patch_pd) $$(@:.out=.out2) $$(@:.out=.trace2) $$(patch_sr) \
-	    $$(patch_frames) $$(patch_events)
-	@if ! cmp -s $$@ $$(@:.out=.out2) || ! cmp -s $$(@:.out=.trace) $$(@:.out=.trace2); then \
+	@mkdir -p $$(dir $$@)$$(call gc_get,-)
+	@$$(gc_skip)./libpd_render --host-block $(1) $(3) $$(patch_pd) $$@ $$(@:.out=.trace) $$(SR) $$(FRAMES) $$(patch_events)
+	@$$(gc_skip)./libpd_render --host-block $(1) $(3) $$(patch_pd) $$(@:.out=.out2) $$(@:.out=.trace2) $$(SR) \
+	    $$(FRAMES) $$(patch_events)
+	@$$(gc_skip)if ! cmp -s $$@ $$(@:.out=.out2) || ! cmp -s $$(@:.out=.trace) $$(@:.out=.trace2); then \
 	  echo "golden: $$@: a second render differs"; \
 	  rm -f $$@ $$(@:.out=.trace) $$(@:.out=.out2) $$(@:.out=.trace2); exit 1; fi
-	@rm -f $$(@:.out=.out2) $$(@:.out=.trace2)
+	@$$(gc_skip)rm -f $$(@:.out=.out2) $$(@:.out=.trace2)$$(gc_put)
 golden/libpd-hb$(1)$(2)/%.verify: golden/libpd-hb$(1)$(2)/%.out %.pd | libpd_render
-	@./libpd_render --host-block $(1) $(3) $$(word 2,$$^) $$(@:.verify=.out2) $$(@:.verify=.trace2) $$(patch_sr) \
-	    $$(patch_frames) $$(patch_events)
+	@./libpd_render --host-block $(1) $(3) $$(word 2,$$^) $$(@:.verify=.out2) $$(@:.verify=.trace2) $$(SR) \
+	    $$(FRAMES) $$(patch_events)
 	@cmp -s $$< $$(@:.verify=.out2) && cmp -s $$(<:.out=.trace) $$(@:.verify=.trace2) || \
 	    { echo "golden-check: $$<: a second render differs"; exit 1; }
 endef
@@ -313,7 +326,7 @@ $(foreach e,$(EVENTS),$(eval $(foreach b,$(HOST_BLOCKS),golden/libpd-hb$(b)/$(ba
 # A manual re-check of every existing golden (e.g. after a CI image change): a second render, compared byte for byte
 # (audio and trace). Never a file, so always run.
 golden/libpd/%.verify: golden/libpd/%.out %.pd | libpd_render
-	@./libpd_render $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$(word 2,$^))) $(@:.verify=.out2) $(@:.verify=.trace2) $(patch_sr) $(patch_frames) $(patch_events)
+	@./libpd_render $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$(word 2,$^))) $(@:.verify=.out2) $(@:.verify=.trace2) $(SR) $(FRAMES) $(patch_events)
 	@cmp -s $< $(@:.verify=.out2) || { echo "golden-check: $<: audio differs on a second render"; exit 1; }
 	@cmp -s $(<:.out=.trace) $(@:.verify=.trace2) || { echo "golden-check: $(<:.out=.trace): trace differs on a second render"; exit 1; }
 
@@ -323,35 +336,73 @@ golden/libpd/%.verify: golden/libpd/%.out %.pd | libpd_render
 # on the patch, the oracle's files and hvcc's own (the checkout at $PDLANG_HVCC_SRC). Each render is a separate hvcc
 # build (hvcc gives every object a fresh random id per build): the golden is rendered twice and kept only if both
 # renders are byte for byte equal, as a libpd golden. The hvcc reference store (harness/refcache.py) is not used.
+# The rules are one template per base, hvcc_golden_rules and wasm_golden_rules (below), made for each golden folder
+# the rows name (HVCC_DIRS, WASM_DIRS) and the plain one: the folder's qualifiers give the render's rate, length,
+# host sends and descriptor (golden_sr ... golden_info).
 HVCC_ORACLE := $(TESTS)/oracle/hvcc_render.c $(TESTS)/oracle/hvcc_render.sh $(TESTS)/oracle/hvcc_gen.py \
     $(TESTS)/oracle/hvcc_meta.py $(TESTS)/input.h $(TESTS)/events.h
 HVCC_FILES := $(if $(HVCC_REF),$(if $(PDLANG_HVCC_SRC),$(shell find $(PDLANG_HVCC_SRC)/hvcc -type f \
     -not -path '*/__pycache__/*' 2> /dev/null)))
-hvcc_render = HOST_SENDS=$(patch_host_sends) sh $(TESTS)/oracle/hvcc_render.sh
-# $(call hvcc_info,<path>): the PARAM_INFO setting of an hvcc render whose descriptor goes to <path> (a patch with a
-# .param-info marker; empty otherwise, so no descriptor is written).
-hvcc_info = PARAM_INFO=$(if $(patch_param_info),$(1))
-golden/hvcc/%.out: %.pd $(HVCC_ORACLE) $(HVCC_FILES)
-	@mkdir -p $(dir $@)
-	@$(call hvcc_info,$(@:.out=.info)) $(hvcc_render) $(patch_pd) $@ $(@:.out=.trace) $(patch_sr) $(patch_frames) \
-	    hvcc/$*/1 $(patch_events)
-	@$(call hvcc_info,$(@:.out=.info2)) $(hvcc_render) $(patch_pd) $(@:.out=.out2) $(@:.out=.trace2) $(patch_sr) \
-	    $(patch_frames) hvcc/$*/2 $(patch_events)
-	@if ! cmp -s $@ $(@:.out=.out2); then echo "golden: $@: audio differs on a second render"; \
-	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2) $(@:.out=.info) $(@:.out=.info2); exit 1; fi
-	@if ! cmp -s $(@:.out=.trace) $(@:.out=.trace2); then echo "golden: $(@:.out=.trace): trace differs on a second render"; \
-	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2) $(@:.out=.info) $(@:.out=.info2); exit 1; fi
-	@if [ -n "$(patch_param_info)" ] && ! cmp -s $(@:.out=.info) $(@:.out=.info2); then \
-	  echo "golden: $(@:.out=.info): descriptor differs on a second render"; \
-	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2) $(@:.out=.info) $(@:.out=.info2); exit 1; fi
-	@rm -f $(@:.out=.out2) $(@:.out=.trace2) $(@:.out=.info2)
 
-golden/hvcc/%.verify: golden/hvcc/%.out %.pd
-	@$(call hvcc_info,$(@:.verify=.info2)) $(hvcc_render) $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$(word 2,$^))) $(@:.verify=.out2) $(@:.verify=.trace2) $(patch_sr) $(patch_frames) hvcc/$*/v $(patch_events)
-	@cmp -s $< $(@:.verify=.out2) || { echo "golden-check: $<: audio differs on a second render"; exit 1; }
-	@cmp -s $(<:.out=.trace) $(@:.verify=.trace2) || { echo "golden-check: $(<:.out=.trace): trace differs on a second render"; exit 1; }
-	@[ -z "$(patch_param_info)" ] || cmp -s $(<:.out=.info) $(@:.verify=.info2) || \
-	    { echo "golden-check: $(<:.out=.info): descriptor differs on a second render"; exit 1; }
+# The golden cache (tests/README.md "Golden cache"), with GOLDEN_CACHE set to its folder: each golden rule's recipe
+# looks its golden up there first (tools/goldcache.sh get: the key is the golden's folder name and the content of its
+# prerequisites, $^, libpd.a standing for the CI image tag and hvcc's files for GC_HVCC, the hash of them all,
+# computed once per run) and on a hit links the entry's files and skips its render lines (gc_skip); after a render it
+# stores the golden (gc_put). `check` and `golden` print `golden: <n> rendered, <m> from cache` (goldcache.log), and
+# `golden-prune` removes the entries no golden of the tree links to whose last use is older than DAYS days. Unset:
+# gc_get, gc_skip, gc_put and gc_report are empty, so the recipes are the same.
+ifneq ($(GOLDEN_CACHE),)
+GC_SH := sh $(TESTS)/tools/goldcache.sh
+GC_HVCC := $(or $(if $(HVCC_FILES),$(shell cd $(PDLANG_HVCC_SRC) && find hvcc -type f -not -path '*/__pycache__/*' \
+    | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-64)),-)
+gc_get = && $(GC_SH) get $(GOLDEN_CACHE) $(TESTS) $(1) $@ $(filter-out $(HVCC_FILES) $(LIBPD)/lib/libpd.a,$^)
+gc_skip = [ -e $(@:.out=.gchit) ] ||
+gc_put = && $(GC_SH) put $(GOLDEN_CACHE) $@ $(CURDIR)/goldcache.log
+gc_report = @$(GC_SH) report $(CURDIR)/goldcache.log
+$(shell mkdir -p $(GOLDEN_CACHE))
+ifneq ($(filter check golden golden-prune,$(MAKECMDGOALS)),)
+$(shell rm -f goldcache.log)
+endif
+golden: ; $(gc_report)
+DAYS ?= 14
+golden-prune: $(GOLDENS)
+	@$(GC_SH) prune $(GOLDEN_CACHE) $(DAYS) $(GOLDENS)
+else ifneq ($(filter golden-prune,$(MAKECMDGOALS)),)
+$(error golden-prune: set GOLDEN_CACHE=<the golden cache folder>)
+endif
+# $(call hvcc_render,<sends>): the hvcc oracle, tracing each host send when <sends> is 1.
+hvcc_render = HOST_SENDS=$(1) sh $(TESTS)/oracle/hvcc_render.sh
+# $(call hvcc_info,<path>,<info>): the PARAM_INFO setting of an hvcc render whose descriptor goes to <path> when
+# <info> is 1 (a golden with the -info qualifier); empty otherwise, so no descriptor is written.
+hvcc_info = PARAM_INFO=$(if $(2),$(1))
+HVCC_DIRS := $(sort hvcc $(patsubst golden/%/,%,$(dir $(call hvcc_goldens,$(GOLDENS)))))
+WASM_DIRS := $(sort hvcc-wasm32 $(patsubst golden/%/,%,$(dir $(filter golden/hvcc-wasm32%,$(GOLDENS)))))
+# $(call hvcc_golden_rules,<folder>,<sr>,<frames>,<sends>,<info>): the rules of golden/<folder>/.
+define hvcc_golden_rules
+golden/$(1)/%.out: %.pd $$(HVCC_ORACLE) $$(HVCC_FILES)
+	@mkdir -p $$(dir $$@)$$(call gc_get,$$(GC_HVCC))
+	@$$(gc_skip)$$(call hvcc_info,$$(@:.out=.info),$(5)) $$(call hvcc_render,$(4)) $$(patch_pd) $$@ $$(@:.out=.trace) $(2) $(3) \
+	    hvcc/$$*/1 $$(patch_events)
+	@$$(gc_skip)$$(call hvcc_info,$$(@:.out=.info2),$(5)) $$(call hvcc_render,$(4)) $$(patch_pd) $$(@:.out=.out2) $$(@:.out=.trace2) $(2) \
+	    $(3) hvcc/$$*/2 $$(patch_events)
+	@$$(gc_skip)if ! cmp -s $$@ $$(@:.out=.out2); then echo "golden: $$@: audio differs on a second render"; \
+	  rm -f $$@ $$(@:.out=.trace) $$(@:.out=.out2) $$(@:.out=.trace2) $$(@:.out=.info) $$(@:.out=.info2); exit 1; fi
+	@$$(gc_skip)if ! cmp -s $$(@:.out=.trace) $$(@:.out=.trace2); then echo "golden: $$(@:.out=.trace): trace differs on a second render"; \
+	  rm -f $$@ $$(@:.out=.trace) $$(@:.out=.out2) $$(@:.out=.trace2) $$(@:.out=.info) $$(@:.out=.info2); exit 1; fi
+	@$$(gc_skip)if [ -n "$(5)" ] && ! cmp -s $$(@:.out=.info) $$(@:.out=.info2); then \
+	  echo "golden: $$(@:.out=.info): descriptor differs on a second render"; \
+	  rm -f $$@ $$(@:.out=.trace) $$(@:.out=.out2) $$(@:.out=.trace2) $$(@:.out=.info) $$(@:.out=.info2); exit 1; fi
+	@$$(gc_skip)rm -f $$(@:.out=.out2) $$(@:.out=.trace2) $$(@:.out=.info2)$$(gc_put)
+
+golden/$(1)/%.verify: golden/$(1)/%.out %.pd
+	@$$(call hvcc_info,$$(@:.verify=.info2),$(5)) $$(call hvcc_render,$(4)) $$(if $$(filter $$*,$$(TAPPED)),tap/$$*.pd,$$(if $$(filter $$*,$$(SOUNDED)),sf/$$*.pd,$$(word 2,$$^))) $$(@:.verify=.out2) $$(@:.verify=.trace2) $(2) $(3) hvcc/$$*/v $$(patch_events)
+	@cmp -s $$< $$(@:.verify=.out2) || { echo "golden-check: $$<: audio differs on a second render"; exit 1; }
+	@cmp -s $$(<:.out=.trace) $$(@:.verify=.trace2) || { echo "golden-check: $$(<:.out=.trace): trace differs on a second render"; exit 1; }
+	@[ -z "$(5)" ] || cmp -s $$(<:.out=.info) $$(@:.verify=.info2) || \
+	    { echo "golden-check: $$(<:.out=.info): descriptor differs on a second render"; exit 1; }
+endef
+$(foreach d,$(HVCC_DIRS),$(eval $(call hvcc_golden_rules,$(d),$(call golden_sr,$(d)),$(call golden_frames,$(d)),$(call \
+    golden_sends,$(d)),$(call golden_info,$(d)))))
 
 # The wasm oracle (decision D54) for the hvcc goldens: hvcc's C built with emscripten and run under wasmtime
 # (hvcc_render.sh with HVCC_TARGET=wasm32) into hvcc-wasm32/<patch>.out (+ .trace), compared with the native golden
@@ -359,32 +410,35 @@ golden/hvcc/%.verify: golden/hvcc/%.out %.pd
 # `trace` check does (a NaN sample equals any NaN sample, a NaN atom any NaN atom, C1: hvcc's emcc build gives some
 # NaNs the other sign). Manual, as golden-check: `make golden-wasm-check`.
 #
-# A patch with a marker patches/<family>/<patch>.wasm-golden is one whose emcc build hvcc renders otherwise than its
-# native build (a libm result: wasm's libm and glibc's part on its input). Its wasm32 row is then judged against
-# golden/hvcc-wasm32/<patch>.out (+ .trace, .info), hvcc's emcc build's own render (tools/cases.py derived_rows), made
-# as the other goldens are, rendered twice and kept only when both renders are identical; it depends on the native
-# golden, so it is made again whenever that is. Its golden-wasm-check compares a third emcc render with it.
+# A WASM_GOLDEN patch (its argument `WASM_GOLDEN.<patch> := 1`) is one whose emcc build hvcc renders otherwise than
+# its native build (a libm result: wasm's libm and glibc's part on its input). Its wasm32 row is then judged against
+# golden/hvcc-wasm32<qualifiers>/<patch>.out (+ .trace, .info), hvcc's emcc build's own render (tools/cases.py
+# derived_rows), with the qualifiers of its native golden, made as the other goldens are, rendered twice and kept only
+# when both renders are identical; it depends on the native golden, so it is made again whenever that is. Its
+# golden-wasm-check compares a third emcc render with it.
 #
-# With ROWS, golden-wasm-check verifies only the hvcc goldens of the rows ROWS selects (SEL_GOLDENS: those under
-# golden/hvcc/), and a ROWS that selects none is an error; without ROWS, every hvcc golden (HVCC_REF).
-WASM_GOLDEN := $(basename $(notdir $(wildcard $(TESTS)/patches/*/*.wasm-golden)))
-patch_wasm_golden = $(filter $*,$(WASM_GOLDEN))
-WASM_CHECK := $(patsubst golden/hvcc/%.out,%,$(filter golden/hvcc/%,$(SEL_GOLDENS)))
+# With ROWS, golden-wasm-check verifies only the hvcc goldens of the rows ROWS selects (SEL_GOLDENS: the native hvcc
+# ones), and a ROWS that selects none is an error; without ROWS, every hvcc golden (HVCC_REF).
+patch_wasm_golden = $(WASM_GOLDEN.$*)
+WASM_CHECK := $(patsubst %.out,%,$(notdir $(call hvcc_goldens,$(SEL_GOLDENS))))
 ifneq ($(ROWS),)
 ifneq ($(filter golden-wasm-check,$(MAKECMDGOALS)),)
 ifeq ($(WASM_CHECK),)
-$(error ROWS='$(ROWS)' selects no row judged against an hvcc golden (golden/hvcc/))
+$(error ROWS='$(ROWS)' selects no row judged against an hvcc golden (golden/hvcc<qualifiers>/))
 endif
 endif
 endif
 golden-wasm-check: $(WASM_CHECK:%=hvcc-wasm32/%.verify)
 	@echo "golden-wasm-check: $(words $(WASM_CHECK)) hvcc goldens, each reproduced by hvcc's emcc build under wasmtime" \
-	    "($(words $(filter $(WASM_CHECK),$(WASM_GOLDEN))) of them by its own emcc golden)"
-$(foreach p,$(WASM_GOLDEN),$(eval hvcc-wasm32/$(p).verify: golden/hvcc-wasm32/$(p).out))
-hvcc-wasm32/%.verify: golden/hvcc/%.out %.pd
+	    "($(words $(foreach p,$(WASM_CHECK),$(if $(WASM_GOLDEN.$(p)),$(p)))) of them by its own emcc golden)"
+# A verify's first prerequisite is the patch, its golden (the native one, or the emcc golden of a WASM_GOLDEN patch)
+# one of its own.
+$(foreach p,$(WASM_CHECK),$(eval hvcc-wasm32/$(p).verify: $(if $(WASM_GOLDEN.$(p)),$(call wasm_golden_of,$(p)), \
+    $(call hvcc_golden_of,$(p)))))
+hvcc-wasm32/%.verify: %.pd
 	@mkdir -p hvcc-wasm32
-	@HVCC_TARGET=wasm32 $(call hvcc_info,$(@:.verify=.info)) $(hvcc_render) $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$(word 2,$^))) $(@:.verify=.out) $(@:.verify=.trace) $(patch_sr) $(patch_frames) hvcc/$*/w $(patch_events)
-	@g=$(if $(patch_wasm_golden),golden/hvcc-wasm32/$*.out,$<); \
+	@HVCC_TARGET=wasm32 $(call hvcc_info,$(@:.verify=.info),$(patch_param_info)) $(call hvcc_render,$(patch_host_sends)) $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$<)) $(@:.verify=.out) $(@:.verify=.trace) $(patch_sr) $(patch_frames) hvcc/$*/w $(patch_events)
+	@g=$(if $(patch_wasm_golden),$(call wasm_golden_of,$*),$(call hvcc_golden_of,$*)); \
 	  RESULTS=- $(TESTS)/checks/exact $* $(@:.verify=.out) $$g | grep -q ': PASS ' || { echo "golden-wasm-check: $$g: audio differs from hvcc's emcc build"; exit 1; }; \
 	  RESULTS=- $(TESTS)/checks/trace $* $(@:.verify=.out) $$g | grep -q ': PASS ' || { echo "golden-wasm-check: $${g%.out}.trace: trace differs from hvcc's emcc build"; exit 1; }; \
 	  [ -z "$(patch_param_info)" ] || cmp -s $${g%.out}.info $(@:.verify=.info) || \
@@ -392,36 +446,32 @@ hvcc-wasm32/%.verify: golden/hvcc/%.out %.pd
 
 # The patch file these renders read: the tapped or sound-file copy, else the patch (the rules' second prerequisite).
 golden_pd = $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$(word 2,$^)))
-golden/hvcc-wasm32/%.out: golden/hvcc/%.out %.pd $(HVCC_ORACLE) $(HVCC_FILES)
-	@mkdir -p $(dir $@)
-	@HVCC_TARGET=wasm32 $(call hvcc_info,$(@:.out=.info)) $(hvcc_render) $(golden_pd) $@ $(@:.out=.trace) $(patch_sr) \
-	    $(patch_frames) hvcc/$*/w1 $(patch_events)
-	@HVCC_TARGET=wasm32 $(call hvcc_info,$(@:.out=.info2)) $(hvcc_render) $(golden_pd) $(@:.out=.out2) $(@:.out=.trace2) \
-	    $(patch_sr) $(patch_frames) hvcc/$*/w2 $(patch_events)
-	@if ! cmp -s $@ $(@:.out=.out2) || ! cmp -s $(@:.out=.trace) $(@:.out=.trace2) || \
-	  { [ -n "$(patch_param_info)" ] && ! cmp -s $(@:.out=.info) $(@:.out=.info2); }; then \
-	  echo "golden: $@: a second emcc render differs"; \
-	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2) $(@:.out=.info) $(@:.out=.info2); exit 1; fi
-	@rm -f $(@:.out=.out2) $(@:.out=.trace2) $(@:.out=.info2)
+# $(call wasm_golden_rules,<folder>,<sr>,<frames>,<sends>,<info>): the rules of golden/<folder>/, an hvcc-wasm32
+# folder, its native golden in the hvcc folder of the same qualifiers.
+define wasm_golden_rules
+golden/$(1)/%.out: golden/$(patsubst hvcc-wasm32%,hvcc%,$(1))/%.out %.pd $$(HVCC_ORACLE) \
+    $$(TESTS)/oracle/hvcc_wasm_stdio.h $$(HVCC_FILES)
+	@mkdir -p $$(dir $$@)$$(call gc_get,$$(GC_HVCC))
+	@$$(gc_skip)HVCC_TARGET=wasm32 $$(call hvcc_info,$$(@:.out=.info),$(5)) $$(call hvcc_render,$(4)) $$(golden_pd) $$@ $$(@:.out=.trace) $(2) \
+	    $(3) hvcc/$$*/w1 $$(patch_events)
+	@$$(gc_skip)HVCC_TARGET=wasm32 $$(call hvcc_info,$$(@:.out=.info2),$(5)) $$(call hvcc_render,$(4)) $$(golden_pd) $$(@:.out=.out2) $$(@:.out=.trace2) \
+	    $(2) $(3) hvcc/$$*/w2 $$(patch_events)
+	@$$(gc_skip)if ! cmp -s $$@ $$(@:.out=.out2) || ! cmp -s $$(@:.out=.trace) $$(@:.out=.trace2) || \
+	  { [ -n "$(5)" ] && ! cmp -s $$(@:.out=.info) $$(@:.out=.info2); }; then \
+	  echo "golden: $$@: a second emcc render differs"; \
+	  rm -f $$@ $$(@:.out=.trace) $$(@:.out=.out2) $$(@:.out=.trace2) $$(@:.out=.info) $$(@:.out=.info2); exit 1; fi
+	@$$(gc_skip)rm -f $$(@:.out=.out2) $$(@:.out=.trace2) $$(@:.out=.info2)$$(gc_put)
 
-golden/hvcc-wasm32/%.verify: golden/hvcc-wasm32/%.out %.pd
-	@HVCC_TARGET=wasm32 $(call hvcc_info,$(@:.verify=.info2)) $(hvcc_render) $(golden_pd) $(@:.verify=.out2) \
-	    $(@:.verify=.trace2) $(patch_sr) $(patch_frames) hvcc/$*/wv $(patch_events)
-	@cmp -s $< $(@:.verify=.out2) && cmp -s $(<:.out=.trace) $(@:.verify=.trace2) || \
-	    { echo "golden-check: $<: a second emcc render differs"; exit 1; }
-	@[ -z "$(patch_param_info)" ] || cmp -s $(<:.out=.info) $(@:.verify=.info2) || \
-	    { echo "golden-check: $(<:.out=.info): descriptor differs on a second emcc render"; exit 1; }
-
-# Each row's own output is a prerequisite besides the golden its rule names. make's $^ lists the golden first
-# (the prerequisites of the rule with the recipe come first); the checks put <row>.out first (checks/_dsp.py args).
-$(foreach r,$(ALL_ROWS),$(eval $(r): $(r).out))
-include $(CASES)
-# The derived rows' rules (above), written from cases/*.mk and the markers that derive rows (.wasm-golden,
-# .host-blocks, .fmath-host); make remakes this file when they change and restarts.
-derived.mk: $(CASES) $(TESTS)/tools/cases.py $(wildcard $(TESTS)/patches/*/*.wasm-golden \
-    $(TESTS)/patches/*/*.host-blocks $(TESTS)/patches/*/*.fmath-host)
-	@python3 $(TESTS)/tools/cases.py --derived-mk $(CASES) > $@.tmp && mv $@.tmp $@
-include derived.mk
+golden/$(1)/%.verify: golden/$(1)/%.out %.pd
+	@HVCC_TARGET=wasm32 $$(call hvcc_info,$$(@:.verify=.info2),$(5)) $$(call hvcc_render,$(4)) $$(golden_pd) $$(@:.verify=.out2) \
+	    $$(@:.verify=.trace2) $(2) $(3) hvcc/$$*/wv $$(patch_events)
+	@cmp -s $$< $$(@:.verify=.out2) && cmp -s $$(<:.out=.trace) $$(@:.verify=.trace2) || \
+	    { echo "golden-check: $$<: a second emcc render differs"; exit 1; }
+	@[ -z "$(5)" ] || cmp -s $$(<:.out=.info) $$(@:.verify=.info2) || \
+	    { echo "golden-check: $$(<:.out=.info): descriptor differs on a second emcc render"; exit 1; }
+endef
+$(foreach d,$(WASM_DIRS),$(eval $(call wasm_golden_rules,$(d),$(call golden_sr,$(d)),$(call golden_frames,$(d)),$(call \
+    golden_sends,$(d)),$(call golden_info,$(d)))))
 
 # Abstractions: a row's output and its goldens depend on its patch and on every abstraction file the patch loads,
 # directly or through another abstraction (tools/absdeps.py: each `#X obj` class found as `<class>.pd` in the folder
@@ -435,6 +485,7 @@ absdeps.mk: $(CASES) $(TESTS)/tools/absdeps.py $(TESTS)/tools/cases.py $(wildcar
     $(TESTS)/patches/*/*/*.pd)
 	@python3 $(TESTS)/tools/absdeps.py --mk $(CASES) > $@.tmp && mv $@.tmp $@
 include absdeps.mk
-ABS_GOLDENS := libpd hvcc hvcc-wasm32 $(foreach b,$(HOST_BLOCKS),libpd-hb$(b) libpd-hb$(b)-in)
+ABS_GOLDENS := libpd $(foreach b,$(HOST_BLOCKS),libpd-hb$(b) libpd-hb$(b)-in)
 $(foreach p,$(ABS_PATCHES),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out) \
-    $(foreach g,$(ABS_GOLDENS),golden/$(g)/$(p).out): $(absdeps.$(p))))
+    $(foreach g,$(ABS_GOLDENS),golden/$(g)/$(p).out) $(call hvcc_golden_of,$(p)) $(call wasm_golden_of,$(p)): \
+    $(absdeps.$(p))))

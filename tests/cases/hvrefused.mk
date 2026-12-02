@@ -2,7 +2,12 @@
 # (hvcc rejects it too, or its hvcc behaviour is not verified). Every row compiles the patch natively in hvcc mode
 # and passes when the compile is refused with today's diagnostic text (no golden: nothing renders). A reworded
 # diagnostic fails its row: update the text here, never the patch. Two patches refuse only when their plain
-# receives are exposed to the host, as every hvcc parity build exposes them (their `.receive-all` markers).
+# receives are exposed to the host, as every hvcc parity build exposes them (their RECEIVE_ALL arguments).
+
+# The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments"), each written only where it
+# deviates from the default.
+RECEIVE_ALL.e93_hostr_osc_phase := 1
+RECEIVE_ALL.h100_del_extra_args := 1
 
 # delay lines
 e_dollar-hvcc:

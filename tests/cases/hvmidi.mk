@@ -10,12 +10,12 @@
 # .mid file test_midi.cpp reads, harness/midi_vectors.py --make-events): its 164 sends, every one before the first
 # block, are the patch's .events file, a list to each receiver's hash at frame 0 (the one value that main leaves
 # undefined, the second float of its MIDIREALTIMEIN send, is 0, as both of that file's drivers send). The midi_out
-# patches have a .host-sends marker: their goldens' and rows' traces hold each host send, `send 0x<hash>: <floats>`
+# patches have -sends goldens: their goldens' and rows' traces hold each host send, `send 0x<hash>: <floats>`
 # (hvcc's HV_HASH_NOTEOUT 0x0d1d4ac2, HV_HASH_CTLOUT 0xe5e2a040, ...). hvcc's own test renders 1 block of 1024 frames;
 # each golden's trace over those frames equals hvcc's .golden.txt of the patch line for line (the send lines as
 # test_midi_out.cpp's sendHook prints them, by name with %.0f).
 #
-# The probes (p54a-d, j32-j34: input; p55a-e, j35b, j36, j37: output, with the marker): two notes at one instant,
+# The probes (p54a-d, j32-j34: input; p55a-e, j35b, j36, j37: output, with -sends goldens): two notes at one instant,
 # a channel filter chain, a host message against a del due at its time, touchin's integer, bend / pgm with channel
 # filters, a retrigger through del, touch against a metro, two outputs at one instant, noteout from a del, bendout's
 # channel against a print, noteout beside a receive of the same note, an osc~ beside the vector list, ctlout's cold
@@ -77,55 +77,55 @@ hvmidi-test-touchin-channel-hvcc: golden/hvcc/hvmidi-test-touchin-channel.out
 	trace $@ $^
 
 # hvcc's test_midi_out vectors: host MIDI output.
-hvmidi-test-noteout-hvcc: golden/hvcc/hvmidi-test-noteout.out
+hvmidi-test-noteout-hvcc: golden/hvcc-sends/hvmidi-test-noteout.out
 	exact $@ $^
 	trace $@ $^
 
-hvmidi-test-noteout-pack-hvcc: golden/hvcc/hvmidi-test-noteout-pack.out
+hvmidi-test-noteout-pack-hvcc: golden/hvcc-sends/hvmidi-test-noteout-pack.out
 	exact $@ $^
 	trace $@ $^
 
-hvmidi-test-noteout-pack-chan-hvcc: golden/hvcc/hvmidi-test-noteout-pack-chan.out
+hvmidi-test-noteout-pack-chan-hvcc: golden/hvcc-sends/hvmidi-test-noteout-pack-chan.out
 	exact $@ $^
 	trace $@ $^
 
-hvmidi-test-ctlout-hvcc: golden/hvcc/hvmidi-test-ctlout.out
+hvmidi-test-ctlout-hvcc: golden/hvcc-sends/hvmidi-test-ctlout.out
 	exact $@ $^
 	trace $@ $^
 
-hvmidi-test-ctlout-pack-hvcc: golden/hvcc/hvmidi-test-ctlout-pack.out
+hvmidi-test-ctlout-pack-hvcc: golden/hvcc-sends/hvmidi-test-ctlout-pack.out
 	exact $@ $^
 	trace $@ $^
 
-hvmidi-test-polytouchout-hvcc: golden/hvcc/hvmidi-test-polytouchout.out
+hvmidi-test-polytouchout-hvcc: golden/hvcc-sends/hvmidi-test-polytouchout.out
 	exact $@ $^
 	trace $@ $^
 
-hvmidi-test-polytouchout-pack-hvcc: golden/hvcc/hvmidi-test-polytouchout-pack.out
+hvmidi-test-polytouchout-pack-hvcc: golden/hvcc-sends/hvmidi-test-polytouchout-pack.out
 	exact $@ $^
 	trace $@ $^
 
-hvmidi-test-pgmout-hvcc: golden/hvcc/hvmidi-test-pgmout.out
+hvmidi-test-pgmout-hvcc: golden/hvcc-sends/hvmidi-test-pgmout.out
 	exact $@ $^
 	trace $@ $^
 
-hvmidi-test-pgmout-pack-hvcc: golden/hvcc/hvmidi-test-pgmout-pack.out
+hvmidi-test-pgmout-pack-hvcc: golden/hvcc-sends/hvmidi-test-pgmout-pack.out
 	exact $@ $^
 	trace $@ $^
 
-hvmidi-test-touchout-hvcc: golden/hvcc/hvmidi-test-touchout.out
+hvmidi-test-touchout-hvcc: golden/hvcc-sends/hvmidi-test-touchout.out
 	exact $@ $^
 	trace $@ $^
 
-hvmidi-test-touchout-pack-hvcc: golden/hvcc/hvmidi-test-touchout-pack.out
+hvmidi-test-touchout-pack-hvcc: golden/hvcc-sends/hvmidi-test-touchout-pack.out
 	exact $@ $^
 	trace $@ $^
 
-hvmidi-test-bendout-hvcc: golden/hvcc/hvmidi-test-bendout.out
+hvmidi-test-bendout-hvcc: golden/hvcc-sends/hvmidi-test-bendout.out
 	exact $@ $^
 	trace $@ $^
 
-hvmidi-test-bendout-pack-hvcc: golden/hvcc/hvmidi-test-bendout-pack.out
+hvmidi-test-bendout-pack-hvcc: golden/hvcc-sends/hvmidi-test-bendout-pack.out
 	exact $@ $^
 	trace $@ $^
 
@@ -159,34 +159,34 @@ hvmidi-j34_touch_vs_metro-hvcc: golden/hvcc/hvmidi-j34_touch_vs_metro.out
 	trace $@ $^
 
 # pdlang's probes: host MIDI output.
-hvmidi-p55a_two_outs_one_instant-hvcc: golden/hvcc/hvmidi-p55a_two_outs_one_instant.out
+hvmidi-p55a_two_outs_one_instant-hvcc: golden/hvcc-sends/hvmidi-p55a_two_outs_one_instant.out
 	exact $@ $^
 	trace $@ $^
 
-hvmidi-p55b_noteout_from_del-hvcc: golden/hvcc/hvmidi-p55b_noteout_from_del.out
+hvmidi-p55b_noteout_from_del-hvcc: golden/hvcc-sends/hvmidi-p55b_noteout_from_del.out
 	exact $@ $^
 	trace $@ $^
 
-hvmidi-p55c_bendout_chan_vs_print-hvcc: golden/hvcc/hvmidi-p55c_bendout_chan_vs_print.out
+hvmidi-p55c_bendout_chan_vs_print-hvcc: golden/hvcc-sends/hvmidi-p55c_bendout_chan_vs_print.out
 	exact $@ $^
 	trace $@ $^
 
-hvmidi-p55d_noteout_and_receive-hvcc: golden/hvcc/hvmidi-p55d_noteout_and_receive.out
+hvmidi-p55d_noteout_and_receive-hvcc: golden/hvcc-sends/hvmidi-p55d_noteout_and_receive.out
 	exact $@ $^
 	trace $@ $^
 
-hvmidi-p55e_r54_04_with_osc-hvcc: golden/hvcc/hvmidi-p55e_r54_04_with_osc.out
+hvmidi-p55e_r54_04_with_osc-hvcc: golden/hvcc-sends/hvmidi-p55e_r54_04_with_osc.out
 	exact $@ $^
 	trace $@ $^
 
-hvmidi-j35b_ctlout_args_cold_wired-hvcc: golden/hvcc/hvmidi-j35b_ctlout_args_cold_wired.out
+hvmidi-j35b_ctlout_args_cold_wired-hvcc: golden/hvcc-sends/hvmidi-j35b_ctlout_args_cold_wired.out
 	exact $@ $^
 	trace $@ $^
 
-hvmidi-j36_metro_two_outs-hvcc: golden/hvcc/hvmidi-j36_metro_two_outs.out
+hvmidi-j36_metro_two_outs-hvcc: golden/hvcc-sends/hvmidi-j36_metro_two_outs.out
 	exact $@ $^
 	trace $@ $^
 
-hvmidi-j37_clamp_round_lists-hvcc: golden/hvcc/hvmidi-j37_clamp_round_lists.out
+hvmidi-j37_clamp_round_lists-hvcc: golden/hvcc-sends/hvmidi-j37_clamp_round_lists.out
 	exact $@ $^
 	trace $@ $^

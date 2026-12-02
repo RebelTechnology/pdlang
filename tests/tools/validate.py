@@ -2,7 +2,7 @@
 """validate.py <deviations.tsv> <checks dir> <cases/*.mk ...>: the suite is consistent.
 
 Fails (exit 1) when
-- a line of a row file is not a row or a check line, or a row has no check;
+- a line of a row file is not a row, a check or an argument line (tools/cases.py), or a row has no check;
 - a target is not <patch>-<mode> with mode libpd, pdlang or hvcc, or appears in two rules;
 - a check line names a script that is not in tests/checks/;
 - a check below exact (anything but `exact`, `trace` and the negative `trace-differs`) has no line in
@@ -13,28 +13,22 @@ Fails (exit 1) when
   shared/, or a link is not one to ../shared/<its name>;
 - a file's name is in two folders of tests/patches/, or a row's patch is not in its family's folder;
 - tests/tools/relocate.py's check (relocate.problems(), the placement half of `relocate.py --check`) finds a file of
-  no kind it knows (a stray file, a marker with no patch of its stem), a file outside its folder, or a missing or bad
-  link;
+  no kind it knows (a stray file, a file beside a patch other than its .events, an .events file with no patch of its
+  stem), a file outside its folder, or a missing or bad link;
 - a tests/patches/<family>/<patch>.events file has no patch beside it, is empty, or has a line not in the form of
   tests/events.h;
-- a tests/patches/<family>/<patch>.host-sends marker has no patch beside it, is not empty, or its patch has a row
-  that is not a -hvcc row against the patch's hvcc golden;
-- a tests/patches/<family>/<patch>.receive-all marker has no patch beside it, is not empty, or sits beside a .events
-  file;
-- a tests/patches/<family>/<patch>.param-info marker has no patch beside it, is not empty, or its patch has a row
-  that is not a -hvcc row against the patch's hvcc golden with a `param-info` check; or a row has a `param-info`
-  check and its patch no marker;
-- a tests/patches/<family>/<patch>.ext-path marker has no patch beside it, or is not one line naming a folder of the
-  repository by a path relative to its root;
-- a tests/patches/<family>/<patch>.sr marker has no patch beside it, or is not one line holding a positive integer;
-- a tests/patches/<family>/<patch>.frames marker has no patch beside it, or is not one line holding a positive
-  integer;
-- a tests/patches/<family>/<patch>.wasm-golden marker has no patch beside it, is not empty, or its patch has no -hvcc
-  row against its hvcc golden;
-- a tests/patches/hostblock/<name>.host-blocks marker is not one line of distinct positive integers, or `name` is
-  neither a row family nor a patch with a libpd or pdlang row; or tests/patches/hostblock/ holds another file;
-- a tests/patches/<family>/<patch>.fmath-host marker has no patch beside it, is not empty, or its patch has no row;
-- a row names an hvcc golden (golden/hvcc/...) but is not a -hvcc row, or the golden is not its own patch's;
+- an argument of a row file (tools/cases.py ARGS, `<NAME>.<key> := <value>`) names no patch of the file's rows
+  (HOST_BLOCKS: nor the file's own family), or its value is not its form: RECEIVE_ALL and WASM_GOLDEN `1`, EXT_PATH
+  one folder of the repository by a path relative to its root, FMATH_HOST check names of tests/checks/, HOST_BLOCKS
+  distinct positive integers (a patch's: one with a libpd or pdlang row); a RECEIVE_ALL patch has a .events file; a
+  WASM_GOLDEN patch has no -hvcc row against its hvcc golden;
+- a golden a row or a check argument names is golden/libpd/<patch>.out or an hvcc golden
+  golden/hvcc[-sr<N>][-f<N>][-sends][-info]/<patch>.out (tools/cases.py golden_dir: qualifiers only on hvcc, in that
+  order, N a positive integer, -sr not SR's 48000 nor -f FRAMES' 48128) of the row's own patch, and a patch's hvcc
+  goldens do not all carry one set of qualifiers, or a qualified patch has a libpd golden;
+- a patch with a -sends or -info golden has a row that is not a -hvcc row against its hvcc golden, or a -info
+  patch's row has no `param-info` check; or a row has a `param-info` check and its patch's golden no -info;
+- a row names an hvcc golden but is not a -hvcc row, or the golden is not its own patch's;
 - a check argument names a golden (cases.arg_goldens) that is not the row's own patch's libpd or hvcc golden, or is
   the row's prerequisite already;
 - cases/hvscope.mk's `# supported.md <row>, <section>: <name>` lines are not the rows of mainline hvcc's
@@ -46,8 +40,8 @@ Fails (exit 1) when
 The rows the suite derives from the hvcc-golden rows (cases.derived_rows: `<patch>-hvcc-wasm32`, the row's checks,
 and `<patch>-hvcc-thumbv7em`, the check `link`) are counted in the summary line, and their check scripts must exist;
 a check below exact in a derived row is covered by its row's deviations.tsv line. So are the host-block rows
-(cases.host_block_rows, each with its row's checks) and the -fmath=host rows (cases.fmath_host_rows, `exact`,
-`trace` and `nolibm` against the row's own render), counted apart.
+(cases.host_block_rows, each with its row's checks) and the -fmath=host rows (cases.fmath_host_rows, the FMATH_HOST
+argument's checks against the row's own render), counted apart.
 """
 import hashlib
 import os
@@ -101,13 +95,15 @@ for row, pre, checks in rows:
     if len(pre) > 2:
         errors.append(f"{row}: at most one prerequisite, the golden")
     for g in pre[1:]:
-        if g.startswith("golden/hvcc/") and (not row.endswith("-hvcc") or g != f"golden/hvcc/{row[:-5]}.out"):
-            errors.append(f"{row}: an hvcc golden is golden/hvcc/<patch>.out of a -hvcc row's own patch, not {g}")
+        if g.startswith("golden/hvcc") and (not row.endswith("-hvcc") or cases.hvcc_golden(g, row[:-5]) is None):
+            errors.append(f"{row}: an hvcc golden is golden/hvcc<qualifiers>/<patch>.out of a -hvcc row's own patch, "
+                          f"not {g}")
     patch = row.rsplit("-", 1)[0]
     for g in cases.arg_goldens(checks):
-        if g not in (f"golden/libpd/{patch}.out", f"golden/hvcc/{patch}.out") or g in pre[1:]:
+        if (g != f"golden/libpd/{patch}.out" and cases.hvcc_golden(g, patch) is None) or g in pre[1:]:
             errors.append(f"{row}: a check's golden is the other oracle's golden of the row's own patch "
-                          f"(golden/libpd/ or golden/hvcc/{patch}.out, not the row's prerequisite), not {g}")
+                          f"(golden/libpd/ or golden/hvcc<qualifiers>/{patch}.out, not the row's prerequisite), "
+                          f"not {g}")
     if not checks:
         errors.append(f"{row}: no check")
     for check, args, n in checks:
@@ -232,170 +228,100 @@ for _, name, path in files:
     if last == 0 and os.path.getsize(path) == 0:
         errors.append(f"{path}: empty (a patch without host events has no .events file)")
 
-# tests/patches/<family>/<patch>.receive-all (rules.mk): an empty marker beside its patch, which has no .events file
-# (a patch with events is built with --host-receive-all already).
-nmarkers = 0
-for _, name, path in files:
-    if not name.endswith(".receive-all"):
-        continue
-    stem = path[: -len(".receive-all")]
-    nmarkers += 1
-    if not os.path.isfile(stem + ".pd"):
-        errors.append(f"{path}: no patch {os.path.basename(stem)}.pd beside it")
-    if os.path.getsize(path) != 0:
-        errors.append(f"{path}: not empty (the marker holds nothing)")
-    if os.path.isfile(stem + ".events"):
-        errors.append(f"{path}: the patch has a .events file, which builds it with --host-receive-all already")
+# The arguments of the row files (tools/cases.py ARGS): each names a patch of its file's rows (HOST_BLOCKS: or the
+# file's own family) and holds a value of its form.
+args = cases.arguments(sys.argv[3:])[0]
+row_file = {}
+for row, _, checks in rows:
+    if checks:
+        row_file.setdefault(row.rsplit("-", 1)[0], checks[0][2].rsplit(":", 1)[0])
+stem_of = {name[: -len(".pd")]: path[: -len(".pd")] for _, name, path in files if name.endswith(".pd")}
+pd_rows = {row.rsplit("-", 1)[0] for row, _, _ in rows if row.rsplit("-", 1)[-1] in ("libpd", "pdlang")}
+narg = {n: len(args[n]) for n in cases.ARGS}
+for name in cases.ARGS:
+    for key, (value, where) in sorted(args[name].items()):
+        path = where.rsplit(":", 1)[0]
+        fam = os.path.splitext(os.path.basename(path))[0]
+        if row_file.get(key) != path and not (name == "HOST_BLOCKS" and key == fam):
+            errors.append(f"{where}: {name}.{key}: names no patch of this file's rows"
+                          + (f" nor its family {fam}" if name == "HOST_BLOCKS" else ""))
+            continue
+        if name in ("RECEIVE_ALL", "WASM_GOLDEN") and value != "1":
+            errors.append(f"{where}: {name}.{key} := {value}: the value is 1")
+        if name == "RECEIVE_ALL" and os.path.isfile(stem_of.get(key, "") + ".events"):
+            errors.append(f"{where}: {name}.{key}: the patch has a .events file, which builds it with "
+                          f"--host-receive-all already")
+        if name == "WASM_GOLDEN" and not any(r == f"{key}-hvcc" and any(cases.hvcc_golden(g, key) is not None
+                                                                         for g in pre[1:]) for r, pre, _ in rows):
+            errors.append(f"{where}: {name}.{key}: the patch has no -hvcc row against its hvcc golden")
+        if name == "EXT_PATH" and (len(value.split()) != 1 or os.path.isabs(value)):
+            errors.append(f"{where}: {name}.{key} := {value}: not one descriptor folder relative to the repository "
+                          f"root")
+        elif name == "EXT_PATH" and not os.path.isdir(os.path.join(root, value)):
+            errors.append(f"{where}: {name}.{key}: {value}: no such folder in the repository")
+        if name == "FMATH_HOST":
+            for c in value.split() or [""]:
+                if not c or c.startswith("_") or not os.path.isfile(os.path.join(checks_dir, c)):
+                    errors.append(f"{where}: {name}.{key}: {c or '(none)'}: no check script tests/checks/{c}")
+        if name == "HOST_BLOCKS":
+            blocks = cases.host_blocks(sys.argv[3:])[key][1]
+            if blocks is None or len(set(blocks)) != len(blocks):
+                errors.append(f"{where}: {name}.{key} := {value}: not host blocks, distinct positive integers")
+            if key != fam and key not in pd_rows:
+                errors.append(f"{where}: {name}.{key}: the patch has no libpd or pdlang row")
 
-# tests/patches/<family>/<patch>.host-sends (rules.mk): an empty marker beside its patch, every row of which is a -hvcc
-# row against the patch's hvcc golden (Pd's side has no host send to trace, so a libpd golden cannot judge one).
-nsends = 0
+# Golden qualifiers (tools/cases.py golden_dir): a golden a row or a check names is golden/libpd/<patch>.out, an hvcc
+# one with its qualifiers in order (validated above as the row's own patch's), or a derived row's; N a positive
+# integer other than the default. A patch's goldens carry one set of qualifiers, and a qualified patch has hvcc goldens
+# only. A -sends / -info patch's rows are all -hvcc rows against its hvcc golden (Pd's side has no host send to trace
+# nor descriptor, so a libpd golden cannot judge one); a -info patch's rows each have a `param-info` check (the
+# descriptor files only such a row's renders write), and a `param-info` check is on a -info patch's row only.
+quals = {}
+for row, pre, checks in rows:
+    patch = row.rsplit("-", 1)[0]
+    for g in pre[1:] + cases.arg_goldens(checks):
+        d = cases.golden_dir(g)
+        if d is None and not g.startswith("golden/libpd/"):
+            errors.append(f"{row}: {g}: not golden/libpd/<patch>.out nor golden/hvcc[-sr<N>][-f<N>][-sends][-info]/"
+                          f"<patch>.out (a qualifier only on an hvcc golden, in that order)")
+            continue
+        q = d[1] if d else ""
+        if d and (d[2] is not None and (d[2] <= 0 or d[2] == cases.SR)):
+            errors.append(f"{row}: {g}: -sr{d[2]}: a positive rate other than SR ({cases.SR})")
+        if d and (d[3] is not None and (d[3] <= 0 or d[3] == cases.FRAMES)):
+            errors.append(f"{row}: {g}: -f{d[3]}: a positive length other than FRAMES ({cases.FRAMES})")
+        quals.setdefault(patch, {}).setdefault(q, g)
+for patch, qs in sorted(quals.items()):
+    if len(qs) > 1:
+        errors.append(f"{patch}: its goldens carry different qualifiers (one set per patch): "
+                      + ", ".join(sorted(qs.values())))
 hvcc_judged = {}
 for row, pre, _ in rows:
     patch = row.rsplit("-", 1)[0]
-    ok = row.endswith("-hvcc") and f"golden/hvcc/{patch}.out" in pre[1:]
+    ok = row.endswith("-hvcc") and any(cases.hvcc_golden(g, patch) is not None for g in pre[1:])
     hvcc_judged[patch] = hvcc_judged.get(patch, True) and ok
-for _, name, path in files:
-    if not name.endswith(".host-sends"):
+info_patches = set()
+nqual = {"sr": 0, "f": 0, "sends": 0, "info": 0}
+for patch, qs in sorted(quals.items()):
+    d = cases.golden_dir(next(iter(qs.values())))
+    if d is None or not d[1]:
         continue
-    stem = path[: -len(".host-sends")]
-    nsends += 1
-    patch = os.path.basename(stem)
-    if not os.path.isfile(stem + ".pd"):
-        errors.append(f"{path}: no patch {patch}.pd beside it")
-    if os.path.getsize(path) != 0:
-        errors.append(f"{path}: not empty (the marker holds nothing)")
-    if not hvcc_judged.get(patch, False):
-        errors.append(f"{path}: the patch has a row that is not a -hvcc row against its hvcc golden "
-                      f"(golden/hvcc/{patch}.out), or no row")
-
-# tests/patches/<family>/<patch>.param-info (rules.mk): an empty marker beside its patch, every row of which is a
-# -hvcc row against the patch's hvcc golden with a `param-info` check (the descriptor files only such a row's renders
-# write); and every row with a `param-info` check has the marker.
-ninfo = 0
-info_rows = {}
-for row, pre, checks in rows:
-    patch = row.rsplit("-", 1)[0]
-    ok = hvcc_judged.get(patch, False) and any(c == "param-info" for c, _, _ in checks)
-    info_rows[patch] = info_rows.get(patch, True) and ok
-marked = {os.path.basename(path[: -len(".param-info")]) for _, name, path in files if name.endswith(".param-info")}
-for _, name, path in files:
-    if not name.endswith(".param-info"):
-        continue
-    stem = path[: -len(".param-info")]
-    ninfo += 1
-    patch = os.path.basename(stem)
-    if not os.path.isfile(stem + ".pd"):
-        errors.append(f"{path}: no patch {patch}.pd beside it")
-    if os.path.getsize(path) != 0:
-        errors.append(f"{path}: not empty (the marker holds nothing)")
-    if not info_rows.get(patch, False):
-        errors.append(f"{path}: the patch has a row that is not a -hvcc row against its hvcc golden "
-                      f"(golden/hvcc/{patch}.out) with a param-info check, or no row")
+    nqual["sr"] += d[2] is not None
+    nqual["f"] += d[3] is not None
+    nqual["sends"] += d[4]
+    nqual["info"] += d[5]
+    if d[5]:
+        info_patches.add(patch)
+    if (d[4] or d[5]) and not hvcc_judged.get(patch, False):
+        errors.append(f"{patch}: a -sends / -info golden, but the patch has a row that is not a -hvcc row against "
+                      f"its hvcc golden")
 for row, _, checks in rows:
-    for check, _, n in checks:
-        if check == "param-info" and row.rsplit("-", 1)[0] not in marked:
-            errors.append(f"{n}: {row}: a param-info check, but its patch has no .param-info marker")
-
-# tests/patches/<family>/<patch>.ext-path (rules.mk): beside its patch, one line naming a folder of the repository
-# (relative to its root), which tools/render.sh passes as --ext-path.
-nextpath = 0
-for _, name, path in files:
-    if not name.endswith(".ext-path"):
-        continue
-    stem = path[: -len(".ext-path")]
-    nextpath += 1
-    if not os.path.isfile(stem + ".pd"):
-        errors.append(f"{path}: no patch {os.path.basename(stem)}.pd beside it")
-    lines = open(path).read().split("\n")
-    if lines[-1] == "":
-        lines.pop()
-    if len(lines) != 1 or not lines[0] or lines[0] != lines[0].strip() or os.path.isabs(lines[0]):
-        errors.append(f"{path}: not one line naming a descriptor folder relative to the repository root")
-    elif not os.path.isdir(os.path.join(root, lines[0])):
-        errors.append(f"{path}: {lines[0]}: no such folder in the repository")
-
-# tests/patches/<family>/<patch>.sr (rules.mk): beside its patch, one line, the sample rate in Hz every render of the
-# patch uses (a positive integer).
-nsr = 0
-for _, name, path in files:
-    if not name.endswith(".sr"):
-        continue
-    stem = path[: -len(".sr")]
-    nsr += 1
-    if not os.path.isfile(stem + ".pd"):
-        errors.append(f"{path}: no patch {os.path.basename(stem)}.pd beside it")
-    lines = open(path).read().split("\n")
-    if lines[-1] == "":
-        lines.pop()
-    if len(lines) != 1 or not lines[0].isdigit() or int(lines[0]) <= 0:
-        errors.append(f"{path}: not one line holding the sample rate in Hz, a positive integer")
-
-# tests/patches/<family>/<patch>.frames (rules.mk): beside its patch, one line, the number of frames every render of
-# the patch takes in place of FRAMES (a positive integer).
-nframes = 0
-for _, name, path in files:
-    if not name.endswith(".frames"):
-        continue
-    stem = path[: -len(".frames")]
-    nframes += 1
-    if not os.path.isfile(stem + ".pd"):
-        errors.append(f"{path}: no patch {os.path.basename(stem)}.pd beside it")
-    lines = open(path).read().split("\n")
-    if lines[-1] == "":
-        lines.pop()
-    if len(lines) != 1 or not lines[0].isdigit() or int(lines[0]) <= 0:
-        errors.append(f"{path}: not one line holding the render's length in frames, a positive integer")
-
-# tests/patches/<family>/<patch>.wasm-golden (rules.mk, cases.wasm_golden_patches): an empty marker beside its patch,
-# which has a -hvcc row against its hvcc golden (the row whose wasm32 row the marker judges by hvcc's emcc build).
-nwasmg = 0
-for _, name, path in files:
-    if not name.endswith(".wasm-golden"):
-        continue
-    stem = path[: -len(".wasm-golden")]
-    nwasmg += 1
-    patch = os.path.basename(stem)
-    if not os.path.isfile(stem + ".pd"):
-        errors.append(f"{path}: no patch {patch}.pd beside it")
-    if os.path.getsize(path) != 0:
-        errors.append(f"{path}: not empty (the marker holds nothing)")
-    if not any(r == f"{patch}-hvcc" and f"golden/hvcc/{patch}.out" in pre[1:] for r, pre, _ in rows):
-        errors.append(f"{path}: the patch has no -hvcc row against its hvcc golden (golden/hvcc/{patch}.out)")
-
-# tests/patches/hostblock/<name>.host-blocks (cases.host_block_rows): one line of host blocks (positive integers, none
-# twice), `name` a row family (tests/cases/<name>.mk) or a patch with a libpd or pdlang row; every other file in
-# tests/patches/hostblock/ is an error (the family reuses the other families' patches by name).
-nhb = 0
-hb_dir = os.path.join(patches, cases.HOSTBLOCK)
-pd_rows = {row.rsplit("-", 1)[0] for row, _, _ in rows if row.rsplit("-", 1)[-1] in ("libpd", "pdlang")}
-markers = cases.host_block_markers(sys.argv[3:])
-for name, (path, blocks) in markers.items():
-    nhb += 1
-    if blocks is None or len(set(blocks)) != len(blocks):
-        errors.append(f"{path}: not one line of host blocks, distinct positive integers")
-    if name not in family_of and name not in pd_rows:
-        errors.append(f"{path}: {name} is neither a row family (tests/cases/{name}.mk) nor a patch with a libpd or "
-                      f"pdlang row")
-for _, name, path in files:
-    if os.path.dirname(path) == hb_dir and not name.endswith(".host-blocks"):
-        errors.append(f"{path}: tests/patches/{cases.HOSTBLOCK}/ holds only .host-blocks markers")
-
-# tests/patches/<family>/<patch>.fmath-host (cases.fmath_host_rows): an empty marker beside its patch, which has a
-# libpd, pdlang or hvcc row (each of which then runs as `<row>-fmathhost`).
-nfmath = 0
-for _, name, path in files:
-    if not name.endswith(cases.FMATH_MARKER):
-        continue
-    stem = path[: -len(cases.FMATH_MARKER)]
-    nfmath += 1
-    patch = os.path.basename(stem)
-    if not os.path.isfile(stem + ".pd"):
-        errors.append(f"{path}: no patch {patch}.pd beside it")
-    if os.path.getsize(path) != 0:
-        errors.append(f"{path}: not empty (the marker holds nothing)")
-    if not any(r.rsplit("-", 1)[0] == patch for r, _, _ in rows):
-        errors.append(f"{path}: the patch has no libpd, pdlang or hvcc row")
+    patch = row.rsplit("-", 1)[0]
+    has = any(c == "param-info" for c, _, _ in checks)
+    if has and patch not in info_patches:
+        errors.append(f"{checks[0][2]}: {row}: a param-info check, but its patch's golden has no -info qualifier")
+    if not has and patch in info_patches:
+        errors.append(f"{row}: its patch's golden has the -info qualifier, but the row has no param-info check")
 
 # cases/hvscope.mk (harness/hvcc_scope.py --write): its `# supported.md <row>, <section>: <name>` lines map each row
 # of mainline hvcc's docs/reference/objects/supported.md (the hvcc checkout at $PDLANG_HVCC_SRC) to a -hvcc row of the
@@ -440,7 +366,7 @@ if scope_mk is not None:
 
 # A missing abstraction (tools/absdeps.py problems): a class that a row's patch, or an abstraction it loads,
 # instantiates, that resolves to no file of the suite and that is no class pdlang knows (Pd vanilla's, a built-in or
-# the patch's .ext-path descriptor, hvcc's libs/ abstractions and front-end classes). A row whose checks expect a
+# the patch's EXT_PATH descriptors, hvcc's libs/ abstractions and front-end classes). A row whose checks expect a
 # refusal or a dropped box (`refused`, `warned`) names an unknown class on purpose and is not judged.
 import absdeps
 
@@ -457,18 +383,17 @@ for row, _, checks in derived:
         if not os.path.isfile(os.path.join(checks_dir, check)):
             errors.append(f"{n}: {row} (derived): no check script tests/checks/{check}")
 
-nhvcc = len({p for _, pre, _ in rows for p in pre[1:] if p.startswith("golden/hvcc/")})
+nhvcc = len({p for _, pre, _ in rows for p in pre[1:] if cases.golden_dir(p) and cases.golden_dir(p)[0] == "hvcc"})
 for e in errors:
     print("validate:", e)
 nwasm = sum(r.endswith(cases.WASM32) for r, _, _ in derived)
 nchecks = sum(len(c) for _, _, c in rows + derived)
 print(f"validate: {len(rows) + len(derived)} rows ({nwasm} wasm32 renders and "
       f"{len(derived) - nwasm - len(hb_rows) - len(fm_rows)} thumbv7em links derived from the hvcc-golden rows, "
-      f"{len(hb_rows)} host-block rows from {nhb} markers, {len(fm_rows)} -fmath=host rows from {nfmath} markers), "
-      f"{nchecks} checks, {len(devs)} deviations, {nprov} vendored patches, "
-      f"{nevents} event files, {nmarkers} receive-all markers, {nsends} host-sends markers, {ninfo} param-info "
-      f"markers, {nextpath} ext-path "
-      f"markers, {nsr} rate markers, "
-      f"{nframes} frames markers, {nhvcc} hvcc goldens ({nwasmg} with an emcc golden), {nscope} hvcc supported.md "
+      f"{len(hb_rows)} host-block rows from {narg['HOST_BLOCKS']} arguments, {len(fm_rows)} -fmath=host rows from "
+      f"{narg['FMATH_HOST']} arguments), {nchecks} checks, {len(devs)} deviations, {nprov} vendored patches, "
+      f"{nevents} event files, {narg['RECEIVE_ALL']} receive-all arguments, {narg['EXT_PATH']} ext-path arguments, "
+      f"{nhvcc} hvcc goldens ({narg['WASM_GOLDEN']} with an emcc golden; qualified: {nqual['sends']} -sends, "
+      f"{nqual['info']} -info, {nqual['sr']} -sr, {nqual['f']} -f), {nscope} hvcc supported.md "
       f"rows mapped, {nabs} patches loading abstractions, {len(errors)} errors")
 sys.exit(1 if errors else 0)

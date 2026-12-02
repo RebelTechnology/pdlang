@@ -20,6 +20,9 @@
 #     `-fmath=host` OWL map, harness/inexact/build_owl_hostmath.sh; skipped with a note when unset or absent)
 #   * the hvcc reference store $PDLANG_REFCACHE_DIR (read-write; created when missing; not mounted
 #     with PDLANG_REFCACHE=off). The container also gets PDLANG_IMAGE_ID (this image's ID) for the cache key.
+#   * the shared golden cache $PDLANG_GOLDEN_CACHE when set (read-write, at the same path; created when missing;
+#     tests/README.md "Golden cache"): the suite's goldens are symbolic links into it, which resolve alike on the
+#     host and in the container. The container also gets PDLANG_GOLDEN_CACHE.
 #   * the cyclone externals library $PDLANG_CYCLONE_SRC (read-only; a checkout of the pdlang-cyclone repo, which
 #     `ci/run.sh cyclone-ext` checks against ci/cyclone.pin and runs; skipped with a note when unset or absent)
 # These six inputs are mounted at fixed in-container paths (C_HVCC, C_FM, C_PLIB, C_OWLPROG, C_REFCACHE,
@@ -32,7 +35,8 @@
 # Env knobs: PDLANG_IMAGE (tag, default pdlang-ci:c32), PDLANG_HVCC_SRC, PDLANG_FM_SRC, PDLANG_PLIB_SRC,
 # PDLANG_OWLPROG_SRC, PDLANG_CYCLONE_SRC,
 # SCRATCH_DIR (required: this session's scratch dir; ci/run.sh's host entry defaults it),
-# PDLANG_REFCACHE (on|off|verify, default on) and PDLANG_REFCACHE_DIR (see above),
+# PDLANG_REFCACHE (on|off|verify, default on) and PDLANG_REFCACHE_DIR (see above), PDLANG_GOLDEN_CACHE (see above;
+# unset: no golden cache),
 # CARGO_TARGET_DIR (passed in when set; `run` defaults it to $SCRATCH_DIR/pdlang_cargo_target, or with
 # PDLANG_CARGO_CACHE to the cache's target; one under neither the worktree, $SCRATCH_DIR nor the cache
 # exits 2 before docker runs, naming the variable and the mounts), PDLANG_CARGO_CACHE (unset: no cache),
@@ -242,6 +246,17 @@ run () {
   fi
   local cache=()
   [ -n "$CARGO_CACHE" ] && cache=(-v "$CARGO_CACHE:$CARGO_CACHE")
+  # The shared golden cache, READ-WRITE at its host path (an absolute path; created when missing).
+  local gcache=()
+  if [ -n "${PDLANG_GOLDEN_CACHE:-}" ]; then
+    case "$PDLANG_GOLDEN_CACHE" in
+      /*) ;;
+      *) echo "ci/container.sh: PDLANG_GOLDEN_CACHE must be an absolute path, not '$PDLANG_GOLDEN_CACHE'" >&2; exit 2 ;;
+    esac
+    mkdir -p "$PDLANG_GOLDEN_CACHE"
+    gcache=(-v "$PDLANG_GOLDEN_CACHE:$PDLANG_GOLDEN_CACHE")
+    envs+=(-e "PDLANG_GOLDEN_CACHE=$PDLANG_GOLDEN_CACHE")
+  fi
   # Core dumps off in every container, so a driver that aborts leaves no core file in the worktree
   # (harness/test_pdcheck.py in `quick` fails on one).
   local cmd=("$DOCKER" run --rm ${tty[@]+"${tty[@]}"}
@@ -255,6 +270,7 @@ run () {
              ${cyclone[@]+"${cyclone[@]}"}
              ${rc[@]+"${rc[@]}"}
              ${cache[@]+"${cache[@]}"}
+             ${gcache[@]+"${gcache[@]}"}
              -v "$SCRATCH_DIR:$SCRATCH_DIR"
              -w "$PWD"
              "${envs[@]}"

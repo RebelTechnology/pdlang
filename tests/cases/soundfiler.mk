@@ -1,11 +1,11 @@
 # Vanilla `soundfiler read` (docs/DESIGN-soundfiler.md section 1) in libpd and pdlang mode vs libpd, on the host route:
 # the compiled patch imports `pdlang_host_load` and tools/render.sh links the reference host's
-# (examples/host-c/pdlang_soundfile.c); the embedded route (-fembed-files) is covered by the driver's unit tests.
-# The patches are tools/gen_probes.py's; each reads `../snd/<file>`, the sound files tools/gen_sounds.py writes at
-# build time (every frame a formula in its docstring; none is committed), and both sides render a copy of the patch
-# with snd/ beside its folder (rules.mk "Sound-file patches"). Every row but the audible ones (psf_play, psf_semi,
-# psf_semi_nosig, psf_semi_two, psf_sigsub, psf_sigsub_chain) is silent on both sides; each row checks the audio and
-# the trace: the prints and Pd's posts, which the reference host posts as Pd does.
+# (examples/host-c/pdlang_soundfile.c); the embedded route (-fembed-files) is covered by the driver's unit tests. The
+# patches are committed (their generator is kept outside this repository); each reads `../snd/<file>`, the sound files
+# tools/gen_sounds.py writes at build time (every frame a formula in its docstring; none is committed), and both sides
+# render a copy of the patch with snd/ beside its folder (rules.mk "Sound-file patches"). Every row but the audible ones
+# (psf_play, psf_semi, psf_semi_nosig, psf_semi_two, psf_sigsub, psf_sigsub_chain) is silent on both sides; each row
+# checks the audio and the trace: the prints and Pd's posts, which the reference host posts as Pd does.
 #
 # A row does one load-time read from [loadbang] and prints the info outlet, the frames outlet, the table's size and
 # some of its points afterwards. The arrays are saved with flags 0 (as the corpus's, not saved in the patch), except

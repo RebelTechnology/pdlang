@@ -119,13 +119,13 @@ p165j_array-hvcc: golden/hvcc/p165j_array.out
 	exact $@ $^
 	trace $@ $^
 
-# p165k: rendered at 44.1 kHz (its marker p165k_sr.sr): a 441-point table, a start every 7 ms (44.1 samples per ms
+# p165k: rendered at 44.1 kHz (its golden's -sr44100): a 441-point table, a start every 7 ms (44.1 samples per ms
 # is inexact in binary32).
-p165k_sr-hvcc: golden/hvcc/p165k_sr.out
+p165k_sr-hvcc: golden/hvcc-sr44100/p165k_sr.out
 	exact $@ $^
 	trace $@ $^
 
-# p165k_sr48: a copy of p165k_sr with no rate marker, the same patch at 48 kHz.
+# p165k_sr48: a copy of p165k_sr with no rate qualifier, the same patch at 48 kHz.
 p165k_sr48-hvcc: golden/hvcc/p165k_sr48.out
 	exact $@ $^
 	trace $@ $^

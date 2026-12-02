@@ -1,7 +1,7 @@
 # A class with no built-in descriptor, compiled from a descriptor loaded with `--ext-path`: Pd's `loop~`
 # (extra/loop~/loop~.c, vendored as externals/src/pd/loop~.c), in libpd and pdlang mode, vs libpd running the real
-# external (libpd.a defines `loop~` itself, so the oracle links nothing more). Each patch has a marker
-# patches/extpath/<patch>.ext-path naming the descriptor folder harness/testdata/extpath-cycle287/descriptors (its
+# external (libpd.a defines `loop~` itself, so the oracle links nothing more). Each patch has an argument
+# EXT_PATH.<patch> naming the descriptor folder harness/testdata/extpath-cycle287/descriptors (its
 # loop~.desc written by `harness/ext_descgen.py --class 'loop~' --setup loop_tilde_setup --src externals/src/pd/loop~.c`),
 # so tools/render.sh builds it with --ext-path and links the shim and loop~.c, built with libpd.a's flags. One rule per
 # patch; each row checks the audio (`exact`) and the print trace (`trace`). hvcc mode refuses the class and has no row.
@@ -10,6 +10,21 @@
 # 1, and the window it holds until the phase wraps). Each patch puts the phase on [dac~]'s left inlet and the window,
 # scaled by `*~ 0.004`, on its right one. No patch sends `set` or `bang`: a method call of a unit with signal outlets
 # is not lowered (the refusal is a driver test).
+
+# The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments"), each written only where it
+# deviates from the default.
+EXT_PATH.p301a_float_window := harness/testdata/extpath-cycle287/descriptors
+EXT_PATH.p301b_sig_window := harness/testdata/extpath-cycle287/descriptors
+EXT_PATH.p301c_osc_transpose := harness/testdata/extpath-cycle287/descriptors
+EXT_PATH.p301d_neg_window := harness/testdata/extpath-cycle287/descriptors
+EXT_PATH.p301e_noise_transpose := harness/testdata/extpath-cycle287/descriptors
+EXT_PATH.p301f_float_main := harness/testdata/extpath-cycle287/descriptors
+EXT_PATH.p301g_no_window := harness/testdata/extpath-cycle287/descriptors
+EXT_PATH.p301h_host_window := harness/testdata/extpath-cycle287/descriptors
+EXT_PATH.p301i_two_boxes := harness/testdata/extpath-cycle287/descriptors
+EXT_PATH.p301j_beside_lrshift := harness/testdata/extpath-cycle287/descriptors
+EXT_PATH.p301k_subpatch := harness/testdata/extpath-cycle287/descriptors
+EXT_PATH.p301l_host_print := harness/testdata/extpath-cycle287/descriptors
 
 # p301a-d: the window as a float from a [loadbang] message box (100), as a swept signal, with an osc~-swept
 # transposition, and as a negative float (-73).

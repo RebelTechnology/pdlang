@@ -3,6 +3,11 @@
 # operator's operand (Pd's inlet scalar), at load in a `block~ 512` region, from GUI inits through the canvas's control
 # inlets at `block~ 1024 4`, beside two `rfft~` and a `rifft~` (morf2's spectral selector), and from a `metro` counter in
 # a `block~ 256` region and at the root; an `adc~` into a region (a block unit cuts the tick) and straight to `dac~`.
+
+# The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments"), each written only where it
+# deviates from the default.
+HOST_BLOCKS.pmorf_g_adcclip := 37 32 480
+
 pmorf_a_abs256-libpd pmorf_a_abs256-pdlang: golden/libpd/pmorf_a_abs256.out
 	exact $@ $^
 	trace $@ $^

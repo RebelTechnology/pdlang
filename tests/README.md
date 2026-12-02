@@ -16,7 +16,7 @@ the two renders are identical), `golden-check` (manual: render every existing go
 CI image change), `golden-wasm-check` (manual: each hvcc golden against hvcc's emcc build under wasmtime, below),
 `validate` (cases/*.mk against deviations.tsv and
 `checks/`), `try ROW=<row> CHECK="<check> [args]" [REF=<file>]` (one check on one row against REF, default its libpd
-golden, `REF=golden/hvcc/<patch>.out` for an hvcc one, printed, nothing recorded), `coverage` (behaviour and code coverage, each with an 80% target), `clean` and `realclean`. Builds and results go to `tests/build/`, goldens to `tests/golden/`;
+golden, `REF=golden/hvcc<qualifiers>/<patch>.out` for an hvcc one, printed, nothing recorded), `coverage` (behaviour and code coverage, each with an 80% target), `clean` and `realclean`. Builds and results go to `tests/build/`, goldens to `tests/golden/`;
 neither is tracked; `make clean` keeps the goldens, `make realclean` removes them too.
 
 - `cases/*.mk`: the rows, one file per object family. One rule per patch; its targets are `<patch>-<mode>` for each
@@ -38,7 +38,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   libpd's golden) beside its `trace` against hvcc's. It needs no `deviations.tsv` line. `link` (the thumbv7em rows, below) passes when the compile and the link both exited 0, from the
   row's `.log`. `nolibm` (the `-fmathhost` rows, below) passes when the row's object calls no transcendental libm
   function and imports `pdlang_<name>` for each one the default build calls, from both builds' undefined symbols
-  (`<row>.undef`, which `tools/render.sh` writes for every compiled object); a refused compile fails it. `param-info` compares the row's host-parameter descriptors with hvcc's (the parameter-info marker,
+  (`<row>.undef`, which `tools/render.sh` writes for every compiled object); a refused compile fails it. `param-info` compares the row's host-parameter descriptors with hvcc's (the `-info` golden qualifier,
   below). `refused <text>` passes when pdlang refused the patch with a diagnostic holding `<text>`; `warned
   <text>` is its mirror for a box pdlang drops instead (the `dropped-box` warning): it passes when the patch compiled
   with a warning holding `<text>` (`ctlvec-test-tabread_no_args-hvcc`). Both read the row's `.log` and take a
@@ -53,8 +53,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   samples finite on both sides). `python3 tests/checks/_dsp.py --self-test` tests these compares and runs `refused`
   / `warned` on logs broken inside a word (the `tests` leg runs it).
 - `patches/`: the test patches, one folder per row family: `patches/<family>/` holds the patches of
-  `cases/<family>.mk`, their `.events` files, markers, `.spec` files (a patch `harness/mkprobe.py` writes from one:
-  edit the spec, then write the patch again) and the abstractions they load (Pd and pdlang
+  `cases/<family>.mk`, their `.events` files and the abstractions they load (Pd and pdlang
   look for an abstraction in the patch's own folder). A row's output and its goldens depend on the abstractions its
   patch loads, directly or through another abstraction (`tools/absdeps.py`: each box's class looked up as
   `<class>.pd` in the folder of the file holding it, the root patch's `declare -path` folders and the root patch's
@@ -71,18 +70,19 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   own layout: `declare -path abs`, a box `abs/load_another`). A new patch goes in its family's folder; `python3 tests/tools/relocate.py` moves a file that is not
   there (a flat file, or an abstraction a second family now loads) with `git mv` and rewrites the `tests/patches/`
   paths that name it in the tracked files; `--check` lists both and exits 1, and exits 2 on a file of no kind it knows
-  (`relocate.py`'s docstring: a row's patch, a marker or `.spec` beside its patch, a `hostblock/` marker, a sub-folder
-  of abstractions, an abstraction). `make validate` fails on a file directly in `patches/`, a folder of no family, a
-  name in two folders or a row's patch outside its family's folder, and runs `relocate.py`'s placement check: a stray
-  file, a marker with no patch, a file outside its folder or a missing link fails it (the stale references need git,
-  so only `--check` lists them). A patch with no `dac~` of its own whose audio a row checks (`patches/sigexpr/`:
-  `expr~` printed through `snapshot~`) is rendered on both sides from a tapped copy, `$BUILD/tap/<patch>.pd`
-  (`tools/tap.py`, run by `rules.mk`: a `dac~` on every outlet of every top-level `expr~` / `fexpr~`, which changes no
-  print), with that folder's abstractions beside it; the file in `patches/` stays verbatim. The soundfiler patches
-  (`patches/soundfiler/`, `cases/soundfiler.mk`, written by `tools/gen_probes.py`) read `../snd/<file>`: no sound file is
+  (`relocate.py`'s docstring: a row's patch, an `.events` file beside its patch, a sub-folder of abstractions, an
+  abstraction; any other file beside a patch, as a patch's attributes are arguments in its row file, below). `make
+  validate` fails on a file directly in `patches/`, a folder of no family, a name in two folders or a row's patch
+  outside its family's folder, and runs `relocate.py`'s placement check: a stray file, an `.events` file with no patch,
+  a file outside its folder or a missing link fails it (the stale references need git, so only `--check` lists them). A
+  patch with no `dac~` of its own whose audio a row checks (`patches/sigexpr/`: `expr~` printed
+  through `snapshot~`) is rendered on both sides from a tapped copy, `$BUILD/tap/<patch>.pd` (`tools/tap.py`, run by
+  `rules.mk`: a `dac~` on every outlet of every top-level `expr~` / `fexpr~`, which changes no print), with that
+  folder's abstractions beside it; the file in `patches/` stays verbatim. The soundfiler patches (`patches/soundfiler/`,
+  `cases/soundfiler.mk`; their generator is kept outside this repository) read `../snd/<file>`: no sound file is
   committed, `tools/gen_sounds.py` writes them from formulas into `$BUILD/snd/`, and both sides render a copy,
-  `$BUILD/sf/<patch>.pd`, so `snd/` is the folder beside the copy's; their goldens depend on `gen_sounds.py` too.
-  The six `t101_` patches of the hvcc-mode table rows (`cases/tabsighv.mk`, `patches/tabsighv/`) are copies of
+  `$BUILD/sf/<patch>.pd`, so `snd/` is the folder beside the copy's; their goldens depend on `gen_sounds.py` too. The
+  six `t101_` patches of the hvcc-mode table rows (`cases/tabsighv.mk`, `patches/tabsighv/`) are copies of
   `harness/testdata/tabw-cycle101/probes/`, which other gates read.
   A compiled patch that imports `pdlang_host_load` (a load-time read the object does not embed) is linked by
   `tools/render.sh` with the reference host's loader, `examples/host-c/pdlang_soundfile.c`, which reads
@@ -136,54 +136,77 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   other atoms is refused and fails the render (exit 3). A msg to a hash is sent the same way, to its entry's index.
   A name or hash is the receive as for a list. The rows that use symbols and selectors are `cases/hostabi.mk`'s,
   written but not enabled (each line behind `#off`) until the module takes them.
-- Host-sends marker: a patch whose host sends its checks judge (MIDI output objects, `noteout` ... `polytouchout`,
-  `midiout` and a user `s __hv_<x>out @hv_param`, whose messages leave the patch through the host hook, not a print:
-  `cases/hvmidi.mk`, `cases/hvfmidi.mk`) has an empty
-  `patches/<family>/<patch>.host-sends`. Its hvcc golden's renders then set hvcc's send hook and its rows' renders run
-  `host.c --sends`, and each host send is a trace line on both sides, `<ms>\tsend 0x<hash>: <values>` (the send name's
-  hvcc hash, `%08x`; each value `%g`), in its place among the print lines. A patch without the marker traces no send,
-  as before. It is a prerequisite of the patch's hvcc golden and of its rows' outputs. `make validate` fails on a
-  marker with no patch beside it, a marker that is not empty, or one whose patch has a row not judged against its
-  hvcc golden (Pd's side has no host send to trace).
-  A bang to an `s NAME @hv_event` (no value) is the line `send 0x<hash>: bang` on both sides.
-- Parameter-info marker: a patch whose host-parameter descriptor its checks judge (the `cases/hvparam.mk` rows) has an
-  empty `patches/<family>/<patch>.param-info`. Its hvcc golden's renders then also write hvcc's descriptor,
-  `golden/hvcc/<patch>.info` (`oracle/hvcc_meta.py` writes `param_meta.h` from hvcc's IR json beside its C and
-  `oracle/hvcc_render.c`, built with `-DHVCC_RENDER_INFO`, prints it with `--info`, as `harness/param_hv_main.c`'s
-  `info` does: `hv_getParameterInfo` for the extern receivers with the IR's raw / type strings, then the IR's out
-  parameters and out events, floats as IEEE-754 bits, a `# inputs <n>` line first for a patch with input channels),
-  kept only when both renders write the same one, and its rows' renders write pdlang's, `<row>.info` (the module's
-  `pdlang_param_info`, `host.c --info`, native and wasm32) and `<row>.devinfo` (`pdlang dev param-info`, the front
-  end's). The check `param-info` compares both with hvcc's line for line: `<row>.info` after pdlang's own type-4
-  entries are dropped (the plain receives a `--host-receive-all` build exposes, listed after hvcc's entries; decision
-  D122), `<row>.devinfo` as it is; a refused compile fails it. It is a prerequisite of the hvcc golden and of the
-  rows' outputs. `make validate` fails on a marker with no patch beside it, a marker that is not empty, one whose
-  patch has a row that is not a `-hvcc` row against its hvcc golden with a `param-info` check, or a `param-info`
-  check whose patch has no marker.
-- Receive-all marker: a patch without host events whose build without `--host-receive-all` differs from the one its
-  checks need (a plain receive that, only when exposed, sends a box the static schedule refuses to the run-time
-  queue: `p155e_inlet`, `p155g_abs`, and the `vanobj.mk` rows its comments name) has an empty `patches/<family>/<patch>.receive-all`; `tools/render.sh` then builds it
-  with `--host-receive-all` and no events. It is a prerequisite of the patch's rows' outputs (not of the golden:
-  Pd's side does not read it). `make validate` fails on a marker with no patch beside it, a marker that is not
-  empty, or one beside a `.events` file. A patch whose checks pass without the flag has no marker.
-- Descriptor-path marker: a patch with a class pdlang has no built-in descriptor for (Pd's `loop~`, the
-  `cases/extpath.mk` rows) has a `patches/<family>/<patch>.ext-path` holding one line, the descriptor folder relative to
-  the repository root (`harness/testdata/extpath-cycle287/descriptors`); `tools/render.sh` then builds it with
-  `--ext-path=<that folder>` and links the class's C as for a built-in external (above). It is a prerequisite of the
-  patch's rows' outputs, not of the golden: libpd carries the class itself. A marker per patch, not per family, as the
-  other switches are, so a row of any family can load a descriptor. `make validate` fails on a marker with no patch
-  beside it, or one that is not one line naming a folder of the repository.
-- Rate marker: a patch whose checks need a sample rate other than 48000 (its timing is bound to the rate:
-  `p165k_sr`, a 441-point table written every 7 ms at 44.1 kHz) has a `patches/<family>/<patch>.sr` holding one line,
-  the rate in Hz. Every render of the patch runs at that rate, FRAMES frames as any patch: its goldens (libpd and
-  hvcc) and its rows' outputs, so it is a prerequisite of all of them. `make validate` fails on a marker with no
-  patch beside it, or one that is not one line holding a positive integer.
-- Frames marker: a patch whose checks need a render longer than FRAMES (a print that comes later:
-  `ctlvec-test-metro`, `-pipe` and `-threshold`, which hvcc's own test runs for 100, 100 and 120 blocks of 1024
-  frames) has a `patches/<family>/<patch>.frames` holding one line, the number of frames. Every render of the patch
-  is that long, its goldens (libpd and hvcc) and its rows' outputs, so it is a prerequisite of all of them, as the
-  rate marker is. `make validate` fails on a marker with no patch beside it, or one that is not one line holding a
-  positive integer.
+- Arguments: a patch that deviates from the default in how its rows render or which rows derive from it has one
+  line per attribute near the top of its row file `cases/<family>.mk`, `<NAME>.<key> := <value>` (`tools/cases.py`
+  `ARGS`; make reads them as variables, `rules.mk` includes the row files), written only for such a patch. A patch
+  with an argument or a qualified golden (below) has its row file as a prerequisite of its rows' outputs, as each
+  `-hvcc` row against an hvcc golden has. `make validate` fails on another `NAME.<key> :=` line, on a key that names
+  no patch of the file's rows, and on a value not in its form (each below).
+  - `RECEIVE_ALL.<patch> := 1`: a patch without host events whose build without `--host-receive-all` differs from
+    the one its checks need (a plain receive that, only when exposed, sends a box the static schedule refuses to the
+    run-time queue: `p155e_inlet`, `p155g_abs`, and the `vanobj.mk` rows its comments name); `tools/render.sh` then
+    builds it with `--host-receive-all` and no events. Only pdlang's side reads it, not the golden. `make validate`
+    fails on one whose patch has a `.events` file.
+  - `EXT_PATH.<patch> := <folder>`: a patch with a class pdlang has no built-in descriptor for (Pd's `loop~`, the
+    `cases/extpath.mk` rows), the descriptor folder relative to the repository root
+    (`harness/testdata/extpath-cycle287/descriptors`); `tools/render.sh` then builds it with `--ext-path=<that
+    folder>` and links the class's C as for a built-in external (above). Only pdlang's side reads it: libpd carries
+    the class itself. Per patch, not per family, so a row of any family can load a descriptor. `make validate` fails
+    on a value that is not one folder of the repository.
+  - `WASM_GOLDEN.<patch> := 1`, `FMATH_HOST.<patch> := <check>...` and `HOST_BLOCKS.<name> := <N>...`: the emcc
+    golden of a patch's wasm32 row, its `-fmathhost` rows and the host-block rows (below, "Targets", "Maths from the
+    host", "Host blocks").
+- Golden qualifiers: an attribute that decides how an hvcc golden renders is part of the golden's path,
+  `golden/<base>[-sr<N>][-f<N>][-sends][-info]/<patch>.out` (`tools/cases.py` `golden_dir`; base `hvcc`, or
+  `hvcc-wasm32` for an emcc golden, which takes its native golden's qualifiers), the qualifiers in that order. The
+  row line naming the golden is the one place it is written: every render of the patch takes the same values, the
+  golden's from its folder name (`rules.mk`'s hvcc golden templates, one per folder) and the rows' from the per-patch
+  variables `derived.mk` holds (`SR.<patch>`, `FRAMES.<patch>`, `HOST_SENDS.<patch>`, `PARAM_INFO.<patch>`,
+  `HVCC_GOLDEN.<patch>`; never written by hand). `make validate` fails on a qualifier out of order or on a golden
+  other than an hvcc one, on goldens of one patch with different qualifiers (a qualified patch has no libpd golden),
+  and on `-sr` / `-f` values that are not positive or are the default.
+  - `-sr<N>`: a patch whose checks need a sample rate other than SR, 48000 (its timing is bound to the rate:
+    `p165k_sr`, a 441-point table written every 7 ms at 44.1 kHz): every render runs at N Hz, FRAMES frames as any
+    patch.
+  - `-f<N>`: a patch whose checks need a render longer than FRAMES (a print that comes later: `ctlvec-test-metro`,
+    `-pipe` and `-threshold`, which hvcc's own test runs for 100, 100 and 120 blocks of 1024 frames): every render
+    is N frames long.
+  - `-sends`: a patch whose host sends its checks judge (MIDI output objects, `noteout` ... `polytouchout`, `midiout`
+    and a user `s __hv_<x>out @hv_param`, whose messages leave the patch through the host hook, not a print:
+    `cases/hvmidi.mk`, `cases/hvfmidi.mk`). Its hvcc golden's renders set hvcc's send hook and its rows' renders run
+    `host.c --sends`, and each host send is a trace line on both sides, `<ms>\tsend 0x<hash>: <values>` (the send
+    name's hvcc hash, `%08x`; each value `%g`), in its place among the print lines. A golden without it traces no
+    send. A bang to an `s NAME @hv_event` (no value) is the line `send 0x<hash>: bang` on both sides. `make validate`
+    fails on such a patch with a row not judged against its hvcc golden (Pd's side has no host send to trace).
+  - `-info`: a patch whose host-parameter descriptor its checks judge (the `cases/hvparam.mk` rows). Its hvcc
+    golden's renders also write hvcc's descriptor, `<golden>.info` (`oracle/hvcc_meta.py` writes `param_meta.h` from
+    hvcc's IR json beside its C and `oracle/hvcc_render.c`, built with `-DHVCC_RENDER_INFO`, prints it with `--info`,
+    as `harness/param_hv_main.c`'s `info` does: `hv_getParameterInfo` for the extern receivers with the IR's raw /
+    type strings, then the IR's out parameters and out events, floats as IEEE-754 bits, a `# inputs <n>` line first
+    for a patch with input channels), kept only when both renders write the same one, and its rows' renders write
+    pdlang's, `<row>.info` (the module's `pdlang_param_info`, `host.c --info`, native and wasm32) and `<row>.devinfo`
+    (`pdlang dev param-info`, the front end's). The check `param-info` compares both with hvcc's line for line:
+    `<row>.info` after pdlang's own type-4 entries are dropped (the plain receives a `--host-receive-all` build
+    exposes, listed after hvcc's entries; decision D122), `<row>.devinfo` as it is; a refused compile fails it.
+    `make validate` fails on such a patch with a row that is not a `-hvcc` row against its hvcc golden with a
+    `param-info` check, or a `param-info` check on a row whose golden has no `-info`.
+- Golden cache: with `GOLDEN_CACHE=<folder>` (the gate's `PDLANG_GOLDEN_CACHE`, `ci/README.md` "Inputs"), a golden
+  is rendered only when no run rendered one from the same inputs, whatever the files' times, and every session shares
+  the folder. Each golden rule's recipe computes the golden's key (`tools/goldcache.sh`; the first 16 hex characters
+  of a sha256) from its folder name (the qualifiers, the host block), the sha256 of each of its prerequisites (make's
+  `$^`, named relative to `tests/`: the patch, the abstractions it loads, its `.events` file, the oracle's sources,
+  `tools/tap.py` or `tools/gen_sounds.py`, an emcc golden's native golden), the CI image tag `$PDLANG_IMAGE` in place
+  of `libpd.a` (libpd changes only with a new image), one hash of all hvcc's files for an hvcc golden, and SR and
+  FRAMES. An entry is `<folder>/<key>/`: the golden's files (`.out`, `.trace`, `.info`), read-only, and a `MANIFEST`
+  of those inputs. On a hit the run's golden folder gets symbolic links to the entry's files (the cache is mounted at
+  its own path in the container, so the links resolve on both sides; a hard link cannot cross the container's bind
+  mounts) and nothing renders; on a miss the golden renders as without the cache (twice, kept only when identical)
+  and is stored through a temporary folder in the cache renamed to `<key>` in one step (when another run stored the
+  key first, its entry is kept and linked). The order-only prerequisites (`libpd_render`, the tapped and sound-file
+  copies) are made from files in `$^`, so they are not in the key. `check` and `golden` print `golden: <n> rendered,
+  <m> from cache`; `make golden-prune GOLDEN_CACHE=<folder> [DAYS=N]` removes the entries no golden of the tree links
+  to whose last use (a hit or a store) is older than N days (default 14), and temporary folders older than a day;
+  `make realclean` leaves the cache. Unset, there is no lookup and no store.
 - hvcc goldens: a `-hvcc` row is judged against libpd's golden (`golden/libpd/<patch>.out`) when hvcc mode lowers
   the object as Pd's class (the `tabplay~` rows of `cases/tabsig.mk`), and against mainline hvcc's own C when hvcc
   mode matches hvcc (`cases/tabsighv.mk`; the `-hvcc` rows of `cases/ctlexpr.mk`, control `expr`: hvcc's
@@ -207,7 +230,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   probes and OwlProgram's HeavyTest.pd, witch-template.pd and template.pd, each golden's trace over the frames the
   probe's event list ran equal to its hand-written trace line for line, and its descriptor checked by `param-info`;
   the `-hvcc` rows of `cases/hvctl.mk`: hvcc's own speed patches (`tests/pd/speed`, test-00/01/03-fire and
-  test-10..15-obj-*, rendered as long as hvcc's speed runs, their `.frames` markers) and pdlang's own run-time control
+  test-10..15-obj-*, rendered as long as hvcc's speed runs, their `-f<N>` goldens) and pdlang's own run-time control
   probes without a host parameter (the queue into prints and signals, `env~`, GOP and `$N` abstractions, delay lines
   in signal sub-patches), each golden's trace over the frames the probe's event list ran equal to its hand-written
   trace line for line, but where a `random` draw depends on the seed or an `env~` print is stamped by the host call's
@@ -224,10 +247,10 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   control `line`, `pack` / `unpack`, `route` / `select`, `trigger`, `spigot`, `random`, `send` / `receive`, the
   control binops, the comparisons, the bitwise / logical binops, the unops, the unit conversions, `makenote` /
   `stripnote`, ...), each run from its loadbang, each golden's trace over the frames the probe's hand-written trace
-  covered (1 to 100 blocks of 1024; the two longer than FRAMES render that long, their `.frames` markers) equal to it
+  covered (1 to 100 blocks of 1024; the two longer than FRAMES render that long, their `-f<N>` goldens) equal to it
   line for line; the `-hvcc` rows of `cases/hostmath.mk`: pdlang's
   own probes of the maths objects and kernels `-fmath=host` changes, below):
-  its prerequisite is then `golden/hvcc/<patch>.out` (+ `.trace`), and
+  its prerequisite is then `golden/hvcc<qualifiers>/<patch>.out` (+ `.trace`; below), and
   `rules.mk` builds its patch with `--host-receive-all`, as every hvcc parity run builds (decision D102); a `-hvcc`
   row against libpd keeps the build it had. The hvcc oracle is `oracle/hvcc_gen.py` (runs hvcc on the patch with the
   hvcc venv's Python, `$PDLANG_HVCC_PY`, which the CI image sets; standard library otherwise; hvcc draws a fresh seed
@@ -250,7 +273,8 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   other name fails the golden (a list to a hash goes unchecked, above). `make validate` fails on an hvcc golden named by a row that is not a `-hvcc` row or by a row of
   another patch, and its summary line counts the hvcc goldens.
 - Targets: every row renders pdlang's native build, and each hvcc-golden row (a `-hvcc` row whose prerequisite is
-  `golden/hvcc/<patch>.out`) also runs on the two other targets, as rows no row file writes (`tools/cases.py`
+  `golden/hvcc<qualifiers>/<patch>.out`) also runs on the two other targets, as rows no row file writes
+  (`tools/cases.py`
   `derived_rows`; `rules.mk` includes their rules from `$BUILD/derived.mk`, written from `cases/*.mk`), so a new
   hvcc-golden row gets both with no extra line. `<patch>-hvcc-wasm32` builds the patch with the row's flags and
   `--target=wasm32`, links it with `host.c` by wasi-sdk's clang (`wasm32-wasip1`), runs it under wasmtime and is
@@ -281,10 +305,11 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   patches) differ only in NaN samples' signs. Each wasm32 render of a `ctlvec.mk`, `ctlprobe.mk`, `ctlabs.mk`, `hvcyclone.mk`, `hvmidi.mk` or `hvfmidi.mk` row equals its
   native one byte for byte, and so do 1265 of the 1266 of `hvfctl.mk`, 43 of the 45 of `hvparam.mk`, all 149 of `hvctl.mk`, 69 of the 70 of
   `hvfpar.mk`, both of `hvhilbert.mk`, 2 of the 4 of `hostmath.mk` and all 202 of `hvscope.mk`. A patch whose emcc build differs from its native
-  golden beyond C1's NaN rule has an empty marker `patches/<family>/<patch>.wasm-golden`: its wasm32 row is judged
-  against `golden/hvcc-wasm32/<patch>.out` (+ `.trace`, `.info`), the render of hvcc's emcc build, made as a golden is
-  (twice, kept only when the two are identical; it depends on the native golden, so it is made again with it), in
-  place of the native golden (`tools/cases.py` `derived_rows`), and `golden-wasm-check` compares a third emcc render
+  golden beyond C1's NaN rule has the argument `WASM_GOLDEN.<patch> := 1`: its wasm32 row is judged against
+  `golden/hvcc-wasm32<qualifiers>/<patch>.out` (+ `.trace`, `.info`; its native golden's qualifiers), the render of
+  hvcc's emcc build, made as a golden is (twice, kept only when the two are identical; it depends on the native golden,
+  so it is made again with it), in place of the native golden (`tools/cases.py` `derived_rows`), and `golden-wasm-check`
+  compares a third emcc render
   with it. Six have one. `hvfpar-r60_02_metro_to_phasor` (`cases/hvfpar.mk`): a `phasor~` whose frequency a 1 ms
   `metro` counter raises by 100 Hz a step, where hvcc's gcc and emcc builds part from frame 11777 on, the frequency
   then 24500 Hz, past the Nyquist frequency (pdlang's wasm32 render differs from the native golden in 72702 samples,
@@ -297,15 +322,14 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `-3.38052` and emscripten's and wasi-libc's `-3.38051` (the trace's sixth line; the audio is equal). In each,
   pdlang's wasm32 render equals hvcc's emcc render byte for byte, as its native render equals
   the native golden. `make validate`
-  fails on a marker with no patch beside it, one that is not empty, or one whose patch has no `-hvcc` row against its
-  hvcc golden.
+  fails on one whose value is not 1, or whose patch has no `-hvcc` row against its hvcc golden.
 - hvcc mode's expected refusals (`cases/hvrefused.mk`, `patches/hvrefused/`): 213 `-hvcc` rows, each a shape hvcc
   mode refuses (hvcc rejects it too, or its hvcc behaviour is not verified), whose one check is `refused` with the
   whole text pdlang prints today (no golden; nothing renders, so no derived wasm32 or thumbv7em row). A reworded
   diagnostic fails its row: update the text, never the patch; a change that lifts a refusal on purpose moves the
   patch to a row that checks its output. Each row's `deviations.tsv` line says what hvcc mode refuses and why. Two
   patches refuse only with their plain receives exposed, as every hvcc parity build exposes them (their
-  `.receive-all` markers). `harness/pdcheck.py` also compiles these patches in the pd modes (a crash check).
+  `RECEIVE_ALL` arguments). `harness/pdcheck.py` also compiles these patches in the pd modes (a crash check).
 - hvcc mode's scope (`cases/hvscope.mk`, `patches/hvscope/`, docs/HVCC-SCOPE.md): one row per object or abstraction
   of mainline hvcc's `docs/reference/objects/supported.md` (214), each a typical probe of it (`phvs_<name>.pd`,
   written with the family's `.mk` by `harness/hvcc_scope.py --write`; Pd's extra abstractions the probes load are
@@ -318,32 +342,32 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   (`$PDLANG_HVCC_SRC`, which the CI image sets; unset, it fails) and fails when the mapped rows are not supported.md's
   rows in its order, a mapped row is no `-hvcc` row, or a rule of the family is not mapped: a new supported.md row
   fails the suite until the generator writes its probe.
-- Host blocks (`cases/hostblock.mk`, which writes no row): a unit patch's `pdlang_process` takes any `n`
+- Host blocks (`cases/hostblock.mk`, which writes no row nor argument): a unit patch's `pdlang_process` takes any `n`
   (`docs/STATE-ABI.md` "Calls of any length"), and rows no row file writes render it with the host calling in blocks of
   `N` frames, `<row>-hb<N>` (`tools/cases.py` `host_block_rows`, their rules in `$BUILD/derived.mk` as above; the
-  render `tests/host.c --block N`, from `tools/render.sh`'s `HOST_BLOCK`). They come from the markers
-  `patches/hostblock/<name>.host-blocks`, each one line of host blocks (`37 32 480`): a family's marker
-  (`blockunit.host-blocks`) derives them from every libpd / pdlang row of `cases/<family>.mk` whose patch has no
-  `.events` file, a patch's marker from every libpd / pdlang row of that patch. A derived row keeps its row's checks
-  (and its `deviations.tsv` line) and its golden, as Pd's samples do not depend on the host block without input or
-  events; a patch with host events or an `adc~` box is judged against Pd's buffered render at that host block,
+  render `tests/host.c --block N`, from `tools/render.sh`'s `HOST_BLOCK`). They come from the arguments
+  `HOST_BLOCKS.<name> := <N>...` (`37 32 480`): a family's, in its own row file (`HOST_BLOCKS.blockunit` in
+  `cases/blockunit.mk`), derives them from every libpd / pdlang row of `cases/<family>.mk` whose patch has no `.events`
+  file, a patch's, in the patch's row file, from every libpd / pdlang row of that patch. A derived row keeps its row's
+  checks (and its `deviations.tsv` line) and its golden, as Pd's samples do not depend on the host block without input
+  or events; a patch with host events or an `adc~` box is judged against Pd's buffered render at that host block,
   `golden/libpd-hb<N>/<patch>.out` (computed ahead: `oracle/libpd_render.c --host-block N`, each event before the first
   host block that starts at or after its frame, as `host.c --block N` sends it) or, for an `adc~`,
   `golden/libpd-hb<N>-in/<patch>.out` (`--host-block N --in`: each tick in the host block that holds its last input
-  frame, the output 64 frames late, pdlang's rule). `make validate` fails on a marker that is not one line of distinct
-  positive integers or names neither a family nor a patch with a pd-mode row, and on any other file in
-  `patches/hostblock/`; its summary counts the host-block rows. `make check ROWS='*-hb37'` runs one host block.
-- Maths from the host (`cases/hostmath.mk`, docs/USER-GUIDE.md "Maths from the host"): a patch with an empty marker
-  `patches/<family>/<patch>.fmath-host` derives from each of its libpd, pdlang and hvcc rows a row no row file writes,
-  `<row>-fmathhost` (`tools/cases.py` `fmath_host_rows`, its rule in `$BUILD/derived.mk`): the row's build with
+  frame, the output 64 frames late, pdlang's rule). `make validate` fails on a value that is not distinct positive
+  integers, or a name that is neither the file's family nor a patch of the file with a pd-mode row; its summary counts
+  the host-block rows. `make check ROWS='*-hb37'` runs one host block.
+- Maths from the host (`cases/hostmath.mk`, docs/USER-GUIDE.md "Maths from the host"): a patch with the argument
+  `FMATH_HOST.<patch> := exact trace nolibm` derives from each of its libpd, pdlang and hvcc rows a row no row file
+  writes, `<row>-fmathhost` (`tools/cases.py` `fmath_host_rows`, its rule in `$BUILD/derived.mk`): the row's build with
   `-fmath=host` (every transcendental maths call made through the host's `pdlang_*` import), linked with the libm map
   `examples/host-c/hostmath_libm.c` (each import its libm function), so it must render the row's own output,
-  `<row>.out`, byte for byte. Its checks are `exact` and `trace` against that output (not a golden) and `nolibm`
-  (above): no transcendental libm call left, a `pdlang_*` import for each one the row's build makes, none needed
-  when it makes none (Pd's `bp~` takes its cosine from a polynomial). The marker is a prerequisite of the patch's
-  rows' outputs (their `nolibm` reads both builds' `.undef`). `make validate` fails on a marker with no patch beside
-  it, one that is not empty, or one whose patch has no row; its summary counts the `-fmathhost` rows, and
-  `ROWS='%-fmathhost'` selects them.
+  `<row>.out`, byte for byte. Its checks are the argument's, `exact` and `trace` against that output (not a golden) and
+  `nolibm` (above): no transcendental libm call left, a `pdlang_*` import for each one the row's build makes, none
+  needed when it makes none (Pd's `bp~` takes its cosine from a polynomial). The argument (its row file) is a
+  prerequisite of the patch's rows' outputs (their `nolibm` reads both builds' `.undef`). `make validate` fails on a
+  check name that is no script of `tests/checks/`; its summary counts the `-fmathhost` rows, and `ROWS='%-fmathhost'`
+  selects them.
 
 `ci/run.sh tests` (`bash ci/gate.sh tests`), a leg of the full gate, runs `validate check` with the gate's pdlang,
 building in `$SCRATCH_DIR`.

@@ -7,11 +7,15 @@
 # cold inlets, lists and edge values), each run from its own loadbang, vs mainline hvcc's own C (the hvcc goldens, golden/hvcc/; tests/README.md). Each
 # patch is a verbatim copy of a probe in harness/forms/probes/, which harness/irdiff_mode.sh and unit tests still
 # read; none loads an abstraction. Every row's trace is line-exact and its audio exact, each also on wasm32 and
-# thumbv7em (the derived rows); f77_ta12's wasm32 row is judged against hvcc's emcc golden (its .wasm-golden marker:
+# thumbv7em (the derived rows); f77_ta12's wasm32 row is judged against hvcc's emcc golden (its WASM_GOLDEN argument:
 # tan(5) prints one digit apart in glibc's and emscripten's / wasi-libc's tanf; tests/README.md). Each probe had a hand-written trace beside it covering its first ITERS x 1024 frames
 # (1 to 100 blocks of 1024), which its golden's trace equals line for line over those frames; the golden renders
 # FRAMES frames, and the two rows whose hand trace ran longer (f72_tm14, 49 blocks, and f70_met01, 100) render
-# that long (their .frames markers).
+# that long (their -f<N> goldens).
+
+# The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments"), each written only where it
+# deviates from the default.
+WASM_GOLDEN.hvfctl-f77_ta12 := 1
 
 # `delay` / `del` (batch 1's forms, f70_del*).
 hvfctl-f70_del01-hvcc: golden/hvcc/hvfctl-f70_del01.out
@@ -79,7 +83,7 @@ hvfctl-f70_del18-hvcc: golden/hvcc/hvfctl-f70_del18.out
 	trace $@ $^
 
 # `metro` (batch 1's forms, f70_met*).
-hvfctl-f70_met01-hvcc: golden/hvcc/hvfctl-f70_met01.out
+hvfctl-f70_met01-hvcc: golden/hvcc-f102400/hvfctl-f70_met01.out
 	exact $@ $^
 	trace $@ $^
 
@@ -1026,7 +1030,7 @@ hvfctl-f72_tm13-hvcc: golden/hvcc/hvfctl-f72_tm13.out
 	exact $@ $^
 	trace $@ $^
 
-hvfctl-f72_tm14-hvcc: golden/hvcc/hvfctl-f72_tm14.out
+hvfctl-f72_tm14-hvcc: golden/hvcc-f50176/hvfctl-f72_tm14.out
 	exact $@ $^
 	trace $@ $^
 

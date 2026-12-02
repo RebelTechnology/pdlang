@@ -8,12 +8,12 @@ design follows the operator's requirements for this case (tolerant accept, stric
 - embedding the file at compile time is opt-in only, through `--embed-file=<file>` or `-fembed-files`;
 - the object imports the host function only when the patch reads a file.
 
-hvcc mode keeps its refusal: hvcc rejects `soundfiler` (ERROR_UNKNOWN_OBJECT). `write` is out of scope here. Pd's
-source is cited as `src/<file>.c` at f009fd8d (`sh harness/pd_src.sh`). The probes are the `psf_*` rows of the
-compliance test suite, `tests/cases/soundfiler.mk` (what each pins is in its comments; the patches
-`tests/patches/soundfiler/psf_*.pd` from `tests/tools/gen_probes.py`, the sound files from `tests/tools/gen_sounds.py` at build
-time). Their first libpd results are in the loop's `.10km/evidence/cycle293-worker3-lklr70jq/probes-libpd/`
-(`<row>.txt` is Pd's console, `<row>.f32` the render).
+hvcc mode keeps its refusal: hvcc rejects `soundfiler` (ERROR_UNKNOWN_OBJECT). `write` is out of scope here. Pd's source
+is cited as `src/<file>.c` at f009fd8d (`sh harness/pd_src.sh`). The probes are the `psf_*` rows of the compliance test
+suite, `tests/cases/soundfiler.mk` (what each pins is in its comments; the patches `tests/patches/soundfiler/psf_*.pd`,
+committed, their generator kept outside this repository; the sound files from `tests/tools/gen_sounds.py` at build
+time). Their first libpd results are in the loop's `.10km/evidence/cycle293-worker3-lklr70jq/probes-libpd/` (`<row>.txt`
+is Pd's console, `<row>.f32` the render).
 
 ## 1. Pd's behaviour
 

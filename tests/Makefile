@@ -3,7 +3,7 @@
 #   make check          build missing goldens and patches, run every check, report (exit 1 on a FAIL);
 #                       ROWS=<pattern> (below): the matching rows only
 #   make golden         render every missing or stale golden the rows use (libpd, or hvcc's own C for the
-#                       golden/hvcc/ ones; tests/README.md), each twice: a golden whose two
+#                       golden/hvcc*/ ones; tests/README.md), each twice: a golden whose two
 #                       renders differ fails and is not kept (make check builds goldens the same way)
 #   make golden-check   manual: render every existing golden a second time and fail on any difference (e.g. after
 #                       a CI image change)
@@ -14,30 +14,36 @@
 #
 # A row's output and its goldens depend on its patch, on every abstraction file the patch loads, directly or through
 # another abstraction (tools/absdeps.py: the folder of the file holding the box, the root patch's `declare -path`
-# folders, the root patch's folder), and on the patch's markers and .events file (rules.mk): change an abstraction
-# and `make check` renders each row that loads it, and its goldens, again.
+# folders, the root patch's folder), on the patch's .events file and, for a patch with an argument or a qualified
+# golden, on its row file (rules.mk): change an abstraction and `make check` renders each row that loads it, and its
+# goldens, again.
 #
-# Each row renders pdlang's native build; each hvcc-golden row (a -hvcc row against golden/hvcc/) also runs as two
+# Each row renders pdlang's native build; each hvcc-golden row (a -hvcc row against golden/hvcc*/) also runs as two
 # derived rows no row file writes: <row>-wasm32 (built with --target=wasm32, linked with host.c by wasi-sdk's clang,
 # run under wasmtime, judged by the row's checks against the same golden) and <row>-thumbv7em (built for
 # thumbv7em-none-eabihf and linked with host.c by arm-none-eabi-gcc, never run: the check `link`), and <row>-hb<N>
-# (a unit patch's row with the host calling in blocks of N frames, from the markers patches/hostblock/*.host-blocks),
+# (a unit patch's row with the host calling in blocks of N frames, from the HOST_BLOCKS arguments of cases/*.mk),
 # and <row>-fmathhost (the row's build with -fmath=host and the libm map, judged against the row's own render, from
-# the markers patches/<family>/<patch>.fmath-host). tests/README.md.
+# the FMATH_HOST arguments). tests/README.md.
 #   make try ROW=<row> CHECK="<check> [args]" [REF=<file>]   run one check on one row against REF (default: its
 #                       libpd golden), print the result
 #   make validate       check cases/*.mk and deviations.tsv against each other and tests/checks/, the patches'
-#                       folders and markers, and that each abstraction a row's patch loads exists
+#                       folders, the arguments and golden qualifiers, and that each abstraction a row's patch
+#                       loads exists
 #   make coverage       both coverage measures, each failing below COVERAGE_TARGET (default 80%):
 #                       behaviour (cells of the in-scope vanilla objects the rows exercise) and code (pdlang's
 #                       source lines, from a build of pdlang with -C instrument-coverage; also exported per line,
 #                       $(BUILD)/cov/pdlang.lcov, for tools/coverage.py covdiff). Needs PD_SRC (Pd 0.56-5's source;
 #                       default below) and cargo, llvm-profdata, llvm-cov (the CI image).
 #   make clean          remove the build directory (patch builds and results)
-#   make realclean      remove the build directory and the goldens
+#   make realclean      remove the build directory and the goldens (not the golden cache)
+#   make golden-prune GOLDEN_CACHE=<dir> [DAYS=N]   remove the cache entries no golden of this tree uses whose last
+#                       use is older than N days (default 14)
 #
 # make -j N runs rows in parallel. Builds and results go to $(BUILD), goldens to $(GOLDEN); git ignores both.
-# Variables: PDLANG (the compiler, default: pdlang on PATH), LIBPD (default /opt/libpd), CC, ROWS.
+# Variables: PDLANG (the compiler, default: pdlang on PATH), LIBPD (default /opt/libpd), CC, ROWS, GOLDEN_CACHE
+# (the shared golden cache's folder: a golden whose inputs an entry was rendered from is linked from it, not rendered;
+# unset: no cache; tests/README.md "Golden cache").
 # ROWS="<pattern> ..." runs `check` and `golden` on the rows whose name (`<patch>-<mode>`) matches one of the
 # space-separated shell patterns (`*`, `?`, `[...]`, or make's `%` for `*`): `make check ROWS='p301*'`,
 # `ROWS='%-hvcc'`, `ROWS='p164a_ramp-hvcc p301*-pdlang'`; their goldens only, and the report counts only them. A
@@ -60,11 +66,11 @@ PD_SRC ?= $(if $(PDLANG_PD_SRC),$(shell sh $(TESTS)/../harness/pd_src.sh 2>/dev/
 LLVM_BIN ?= /opt/llvm/bin
 COV := $(BUILD)/cov
 
-.PHONY: check golden golden-check golden-wasm-check validate try clean realclean coverage coverage-behaviour coverage-code
+.PHONY: check golden golden-check golden-wasm-check golden-prune validate try clean realclean coverage coverage-behaviour coverage-code
 # The goals run one after another (`make golden golden-check -j4`: two sub-makes at once would each build a missing
 # golden, both writing its files and its hvcc work dir); each sub-make still runs its own rules with -j.
 .NOTPARALLEL:
-check golden golden-check golden-wasm-check validate try:
+check golden golden-check golden-wasm-check golden-prune validate try:
 	@mkdir -p $(BUILD) $(GOLDEN)
 	@ln -sfn $(GOLDEN) $(BUILD)/golden
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(TESTS)/rules.mk TESTS=$(TESTS) $@

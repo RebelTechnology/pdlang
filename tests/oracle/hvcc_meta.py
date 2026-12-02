@@ -1,7 +1,7 @@
 """hvcc_meta.py <hvcc out dir>: write <out dir>/c/param_meta.h, the part of a patch's host-parameter descriptor that
 hvcc's hv_getParameterInfo does not give, from the IR json hvcc wrote (<out dir>/ir/*.heavy.ir.json), for
-hvcc_render.c's --info (tests/oracle/hvcc_render.sh builds it with -DHVCC_RENDER_INFO for a patch with a
-.param-info marker). Standard library only.
+hvcc_render.c's --info (tests/oracle/hvcc_render.sh builds it with -DHVCC_RENDER_INFO for a golden with
+the -info qualifier). Standard library only.
 
 As harness/param_vectors.py's write_meta writes it for harness/param_hv_main.c: the raw / type attribute strings of
 the extern receivers, in hv_getParameterInfo's order (the IR's receivers with an `extern` key, sorted by name), and

@@ -4,7 +4,7 @@
 # line-exact and its audio exact (silent but for the few patches with a dac~), and each also runs on wasm32 and
 # thumbv7em (the derived rows). The golden is hvcc's HV_SIMD_NONE build by gcc only, rendered FRAMES frames in
 # 64-frame calls; hvcc's own test renders num_iterations blocks of 1024 frames, more than FRAMES for test-metro,
-# test-pipe and test-threshold, whose .frames markers give that length. test_list_store2 is not a row: hvcc's own
+# test-pipe and test-threshold, whose -f<N> goldens give that length. test_list_store2 is not a row: hvcc's own
 # emcc build prints garbage for it (docs/HVCC-SCOPE.md).
 
 # One control object or operator each, from its own loadbang.
@@ -292,7 +292,7 @@ ctlvec-test-delay-hvcc: golden/hvcc/ctlvec-test-delay.out
 	exact $@ $^
 	trace $@ $^
 
-ctlvec-test-pipe-hvcc: golden/hvcc/ctlvec-test-pipe.out
+ctlvec-test-pipe-hvcc: golden/hvcc-f102400/ctlvec-test-pipe.out
 	exact $@ $^
 	trace $@ $^
 
@@ -300,7 +300,7 @@ ctlvec-test-timer-hvcc: golden/hvcc/ctlvec-test-timer.out
 	exact $@ $^
 	trace $@ $^
 
-ctlvec-test-metro-hvcc: golden/hvcc/ctlvec-test-metro.out
+ctlvec-test-metro-hvcc: golden/hvcc-f102400/ctlvec-test-metro.out
 	exact $@ $^
 	trace $@ $^
 
@@ -409,7 +409,7 @@ ctlvec-test-inlet-hvcc: golden/hvcc/ctlvec-test-inlet.out
 	exact $@ $^
 	trace $@ $^
 
-ctlvec-test-threshold-hvcc: golden/hvcc/ctlvec-test-threshold.out
+ctlvec-test-threshold-hvcc: golden/hvcc-f122880/ctlvec-test-threshold.out
 	exact $@ $^
 	trace $@ $^
 

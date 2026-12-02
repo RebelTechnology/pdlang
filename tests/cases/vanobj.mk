@@ -13,8 +13,31 @@
 # sub-canvas, an early table writer, `line~` / `tabread4~`, a `block~` set at load and `lrshift~`, and a delay loop
 # through `send~` / `receive~`) in libpd and pdlang mode vs libpd. Same row form as signal.mk. Every patch has its own
 # dac~ and is driven from loadbang, metro and host [r] chains; each row checks the audio and the print trace. A patch with a patches/<patch>.events file gets those host events into its plain receives
-# (tests/events.h); a patch with a patches/<patch>.receive-all marker is built with --host-receive-all without events
+# (tests/events.h); a patch with a RECEIVE_ALL argument is built with --host-receive-all without events
 # (tests/README.md).
+
+# The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments"), each written only where it
+# deviates from the default.
+RECEIVE_ALL.p155e_inlet := 1
+RECEIVE_ALL.p155g_abs := 1
+RECEIVE_ALL.p276a_sec := 1
+RECEIVE_ALL.p276b_min := 1
+RECEIVE_ALL.p276c_persec := 1
+RECEIVE_ALL.p276d_permin := 1
+RECEIVE_ALL.p276e_msec := 1
+RECEIVE_ALL.p276f_tempo0 := 1
+RECEIVE_ALL.p276g_amount_le0 := 1
+RECEIVE_ALL.p276h_right_inlet := 1
+RECEIVE_ALL.p276i_not_exact := 1
+RECEIVE_ALL.p276n_two_units := 1
+RECEIVE_ALL.p279i_loadbang_q := 1
+RECEIVE_ALL.p306e_queue_del_s_extra_word_osc := 1
+RECEIVE_ALL.p313a_set_bang := 1
+RECEIVE_ALL.p313b_set_float := 1
+RECEIVE_ALL.p313c_set_empty := 1
+RECEIVE_ALL.p313d_set_symbol := 1
+RECEIVE_ALL.p313e_set_gain := 1
+RECEIVE_ALL.p315g_nbx_set_bang := 1
 
 # p154: `value` / `v`: one name across sub-patches and abstractions (p154e_vcell.pd, p154i_cell.pd), `$0-` names per
 # instance, a bang before any set (0), a float from `[s]` and a `;` part in Pd's bind order, lists.
@@ -2290,8 +2313,8 @@ p275n_makenote-libpd p275n_makenote-pdlang: golden/libpd/p275n_makenote.out
 # p276: `delay` / `metro` / `timer` with a creation tempo and unit (`sec`, `min`, `msec`, `persec`, `permin`, `permsec`;
 # from a loadbang): the unit's product / quotient, tempo 0, an amount <= 0, the right inlet in the unit, a value that is
 # not exact in binary32, a metro stepped through a counter, a timer's two inlets, two units in one tick, the static
-# schedule. p276a..p276i and p276n have a receive-all marker: their idle `[r pin]` only when exposed sends the patch to
-# the run-time queue; the default build takes the static schedule, where the `del` bang's `print` is an op of its
+# schedule. p276a..p276i and p276n have a RECEIVE_ALL argument: their idle `[r pin]` only when exposed sends the patch
+# to the run-time queue; the default build takes the static schedule, where the `del` bang's `print` is an op of its
 # dispatch (docs/DESIGN-control-runtime.md, the static schedule's print rule).
 p276a_sec-libpd p276a_sec-pdlang: golden/libpd/p276a_sec.out
 	exact $@ $^
@@ -2413,7 +2436,7 @@ p277l_noprint_float-libpd p277l_noprint_float-pdlang: golden/libpd/p277l_noprint
 # the seven message shapes from the host (`3 4`, `5`, `bang`, `symbol hi`, `foo 2`, `1 foo 2`, `foo`) and from a loadbang
 # (the static schedule and the queue's init target), a host float, the right inlet set by a loadbang's message (a list, a
 # symbol, a bang) with the left one fed from the host or the loadbang, and the clone router written out by hand (`route`
-# / `t a a a` and three `list prepend $1` abstractions, p278_c.pd). p279i_loadbang_q has a receive-all marker: without
+# / `t a a a` and three `list prepend $1` abstractions, p278_c.pd). p279i_loadbang_q has a RECEIVE_ALL argument: without
 # its exposed `[r pin]` the patch stays on the static loadbang schedule, which does not model the value computation.
 p279a_one-libpd p279a_one-pdlang: golden/libpd/p279a_one.out
 	exact $@ $^
@@ -2854,7 +2877,7 @@ p294h_n16_signal_ms-libpd p294h_n16_signal_ms-pdlang: golden/libpd/p294h_n16_sig
 # block~'s `set`, two receives of one name (a block~ `set` and a `*~` right inlet), an array `resize`d at load (shrunk,
 # grown, shrunk to 1 then grown, read by `tabreceive~` and written by `tabwrite~`, the compressor's Hann shape), a `set`
 # into a named `nbx` (stored without output, then a bang; a run-time `set` between bangs). p315g_nbx_set_bang has a
-# receive-all marker: without its exposed receives (`[r p315g-hsl]`, `[r p315g-n]`) the patch stays on the static
+# RECEIVE_ALL argument: without its exposed receives (`[r p315g-hsl]`, `[r p315g-n]`) the patch stays on the static
 # loadbang schedule, which does not model the value computation.
 p315a_atom_set_queue-libpd p315a_atom_set_queue-pdlang: golden/libpd/p315a_atom_set_queue.out
 	exact $@ $^
@@ -3393,7 +3416,7 @@ p303p_fanout_clip_mtof_one_sig-libpd p303p_fanout_clip_mtof_one_sig-pdlang: gold
 # p306: extra words after a send / receive name, which Pd never reads and the pd modes drop with an `extra-arguments`
 # warning: `s` / `send` / `r` / `receive` on the static schedule and on the run-time queue (a `del`, a `metro` counter),
 # beside an `@hv_param` receive, and the signal buses `throw~` / `r~` / `receive~`. p306e_queue_del_s_extra_word_osc
-# has a receive-all marker: its idle `[r pin]` only when exposed sends the patch to the run-time queue; the default
+# has a RECEIVE_ALL argument: its idle `[r pin]` only when exposed sends the patch to the run-time queue; the default
 # build refuses a control send reached from a scheduled `del` bang.
 p306a_s_extra_word_osc-libpd p306a_s_extra_word_osc-pdlang: golden/libpd/p306a_s_extra_word_osc.out
 	exact $@ $^
@@ -4688,7 +4711,7 @@ p311k_front-libpd p311k_front-pdlang: golden/libpd/p311k_front.out
 
 # p313: a `set` into a `floatatom` as Pd's gatom_set (stored without output, a symbol 0, an empty `set` nothing;
 # output~'s set-gain shape, a run-time `set` between bangs), `set` boxes that reach no table object beside a `tabwrite~`
-# / `tabreceive~` pair, a `[set tab(` into `tabread~`. p313a..p313e have a receive-all marker: their atom's receive
+# / `tabreceive~` pair, a `[set tab(` into `tabread~`. p313a..p313e have a RECEIVE_ALL argument: their atom's receive
 # name, only when exposed, sends the patch to the run-time queue; the default build refuses the atom (`f`: its value
 # computation is not modelled by the static loadbang schedule).
 p313a_set_bang-libpd p313a_set_bang-pdlang: golden/libpd/p313a_set_bang.out

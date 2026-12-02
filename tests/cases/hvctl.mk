@@ -10,7 +10,7 @@
 # are cases/hvparam.mk's; a probe here that takes host events (its `.events` file) receives them through
 # `@hv_param` / `@hv_event` receives, and a row of such a patch also checks its descriptor (`param-info`). Every
 # row's trace is line-exact and its audio exact, and each also runs on wasm32 and thumbv7em (the derived rows). The
-# speed patches render as long as hvcc's own speed runs (their .frames markers: 312064 frames for test-00 /
+# speed patches render as long as hvcc's own speed runs (their -f<N> goldens: 312064 frames for test-00 /
 # test-01, 96000 for the others), and p77b, p78a, p78b and j78a as long as their event lists ran (57600, 62400,
 # 52800 and 62400 frames). The speed patches' `random` and `noise~` boxes take the seeds pdlang's hvcc mode
 # gives them without seed options, which oracle/hvcc_gen.py writes into hvcc's C (hvcc draws fresh ones per build).
@@ -98,11 +98,11 @@ hvctl-ctl41_e07_comma_via_bus_to_line-hvcc: golden/hvcc/hvctl-ctl41_e07_comma_vi
 	exact $@ $^
 	trace $@ $^
 
-hvctl-test-01-fire-hvcc: golden/hvcc/hvctl-test-01-fire.out
+hvctl-test-01-fire-hvcc: golden/hvcc-f312064/hvctl-test-01-fire.out
 	exact $@ $^
 	trace $@ $^
 
-hvctl-test-03-fire-hvcc: golden/hvcc/hvctl-test-03-fire.out
+hvctl-test-03-fire-hvcc: golden/hvcc-f96000/hvctl-test-03-fire.out
 	exact $@ $^
 	trace $@ $^
 
@@ -139,31 +139,31 @@ hvctl-j58_env_midblock-hvcc: golden/hvcc/hvctl-j58_env_midblock.out
 	exact $@ $^
 	trace $@ $^
 
-hvctl-test-00-fire-hvcc: golden/hvcc/hvctl-test-00-fire.out
+hvctl-test-00-fire-hvcc: golden/hvcc-f312064/hvctl-test-00-fire.out
 	exact $@ $^
 	trace $@ $^
 
-hvctl-test-10-obj-add-hvcc: golden/hvcc/hvctl-test-10-obj-add.out
+hvctl-test-10-obj-add-hvcc: golden/hvcc-f96000/hvctl-test-10-obj-add.out
 	exact $@ $^
 	trace $@ $^
 
-hvctl-test-11-obj-bp-hvcc: golden/hvcc/hvctl-test-11-obj-bp.out
+hvctl-test-11-obj-bp-hvcc: golden/hvcc-f96000/hvctl-test-11-obj-bp.out
 	exact $@ $^
 	trace $@ $^
 
-hvctl-test-12-obj-mul-hvcc: golden/hvcc/hvctl-test-12-obj-mul.out
+hvctl-test-12-obj-mul-hvcc: golden/hvcc-f96000/hvctl-test-12-obj-mul.out
 	exact $@ $^
 	trace $@ $^
 
-hvctl-test-13-obj-noise-hvcc: golden/hvcc/hvctl-test-13-obj-noise.out
+hvctl-test-13-obj-noise-hvcc: golden/hvcc-f96000/hvctl-test-13-obj-noise.out
 	exact $@ $^
 	trace $@ $^
 
-hvctl-test-14-obj-osc-hvcc: golden/hvcc/hvctl-test-14-obj-osc.out
+hvctl-test-14-obj-osc-hvcc: golden/hvcc-f96000/hvctl-test-14-obj-osc.out
 	exact $@ $^
 	trace $@ $^
 
-hvctl-test-15-obj-lop-hvcc: golden/hvcc/hvctl-test-15-obj-lop.out
+hvctl-test-15-obj-lop-hvcc: golden/hvcc-f96000/hvctl-test-15-obj-lop.out
 	exact $@ $^
 	trace $@ $^
 
@@ -238,93 +238,93 @@ hvctl-j63_feedback_across_sub-hvcc: golden/hvcc/hvctl-j63_feedback_across_sub.ou
 	trace $@ $^
 
 # tgl, phasor~ and snapshot~ on the run-time queue: p67a-h, r59_02, r59_05, j67a, j67b.
-hvctl-p67a_phasor_freq_midblock-hvcc: golden/hvcc/hvctl-p67a_phasor_freq_midblock.out
+hvctl-p67a_phasor_freq_midblock-hvcc: golden/hvcc-info/hvctl-p67a_phasor_freq_midblock.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-p67b_tgl_on_queue-hvcc: golden/hvcc/hvctl-p67b_tgl_on_queue.out
+hvctl-p67b_tgl_on_queue-hvcc: golden/hvcc-info/hvctl-p67b_tgl_on_queue.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-p67c_chronos_rate-hvcc: golden/hvcc/hvctl-p67c_chronos_rate.out
+hvctl-p67c_chronos_rate-hvcc: golden/hvcc-info/hvctl-p67c_chronos_rate.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-p67d_two_updates_one_instant-hvcc: golden/hvcc/hvctl-p67d_two_updates_one_instant.out
+hvctl-p67d_two_updates_one_instant-hvcc: golden/hvcc-info/hvctl-p67d_two_updates_one_instant.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-p67e_snapshot_stamp_value-hvcc: golden/hvcc/hvctl-p67e_snapshot_stamp_value.out
+hvctl-p67e_snapshot_stamp_value-hvcc: golden/hvcc-info/hvctl-p67e_snapshot_stamp_value.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-p67f_snapshot_into_phasor-hvcc: golden/hvcc/hvctl-p67f_snapshot_into_phasor.out
+hvctl-p67f_snapshot_into_phasor-hvcc: golden/hvcc-info/hvctl-p67f_snapshot_into_phasor.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-p67g_two_snapshots_b_first-hvcc: golden/hvcc/hvctl-p67g_two_snapshots_b_first.out
+hvctl-p67g_two_snapshots_b_first-hvcc: golden/hvcc-info/hvctl-p67g_two_snapshots_b_first.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-p67h_two_snapshots_a_first-hvcc: golden/hvcc/hvctl-p67h_two_snapshots_a_first.out
+hvctl-p67h_two_snapshots_a_first-hvcc: golden/hvcc-info/hvctl-p67h_two_snapshots_a_first.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-r59_02_param_to_phasor-hvcc: golden/hvcc/hvctl-r59_02_param_to_phasor.out
+hvctl-r59_02_param_to_phasor-hvcc: golden/hvcc-info/hvctl-r59_02_param_to_phasor.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-r59_05_param_snapshot-hvcc: golden/hvcc/hvctl-r59_05_param_snapshot.out
+hvctl-r59_05_param_snapshot-hvcc: golden/hvcc-info/hvctl-r59_05_param_snapshot.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-j67a_tgl_float_then_bangs-hvcc: golden/hvcc/hvctl-j67a_tgl_float_then_bangs.out
+hvctl-j67a_tgl_float_then_bangs-hvcc: golden/hvcc-info/hvctl-j67a_tgl_float_then_bangs.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-j67b_snapshot_bang_phasor750-hvcc: golden/hvcc/hvctl-j67b_snapshot_bang_phasor750.out
+hvctl-j67b_snapshot_bang_phasor750-hvcc: golden/hvcc-info/hvctl-j67b_snapshot_bang_phasor750.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
 # lop~ / hip~ cutoffs and osc~ phase on the run-time queue: p68a-f, r60_01, j68a, j68b.
-hvctl-p68a_lop_cutoff_midblock-hvcc: golden/hvcc/hvctl-p68a_lop_cutoff_midblock.out
+hvctl-p68a_lop_cutoff_midblock-hvcc: golden/hvcc-info/hvctl-p68a_lop_cutoff_midblock.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-p68b_hip_cutoff_clamp-hvcc: golden/hvcc/hvctl-p68b_hip_cutoff_clamp.out
+hvctl-p68b_hip_cutoff_clamp-hvcc: golden/hvcc-info/hvctl-p68b_hip_cutoff_clamp.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-p68c_osc_phase_sigfreq-hvcc: golden/hvcc/hvctl-p68c_osc_phase_sigfreq.out
+hvctl-p68c_osc_phase_sigfreq-hvcc: golden/hvcc-info/hvctl-p68c_osc_phase_sigfreq.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-p68d_osc_phase_krate-hvcc: golden/hvcc/hvctl-p68d_osc_phase_krate.out
+hvctl-p68d_osc_phase_krate-hvcc: golden/hvcc-info/hvctl-p68d_osc_phase_krate.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-p68e_lop_hip_one_param-hvcc: golden/hvcc/hvctl-p68e_lop_hip_one_param.out
+hvctl-p68e_lop_hip_one_param-hvcc: golden/hvcc-info/hvctl-p68e_lop_hip_one_param.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-p68f_unfed_tgl_inert-hvcc: golden/hvcc/hvctl-p68f_unfed_tgl_inert.out
+hvctl-p68f_unfed_tgl_inert-hvcc: golden/hvcc-info/hvctl-p68f_unfed_tgl_inert.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
@@ -333,12 +333,12 @@ hvctl-r60_01_metro_to_osc_phase-hvcc: golden/hvcc/hvctl-r60_01_metro_to_osc_phas
 	exact $@ $^
 	trace $@ $^
 
-hvctl-j68a_hip_cutoff_clip0_twice-hvcc: golden/hvcc/hvctl-j68a_hip_cutoff_clip0_twice.out
+hvctl-j68a_hip_cutoff_clip0_twice-hvcc: golden/hvcc-info/hvctl-j68a_hip_cutoff_clip0_twice.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-j68b_krate_osc_phase_resets-hvcc: golden/hvcc/hvctl-j68b_krate_osc_phase_resets.out
+hvctl-j68b_krate_osc_phase_resets-hvcc: golden/hvcc-info/hvctl-j68b_krate_osc_phase_resets.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
@@ -348,12 +348,12 @@ hvctl-p69a_vcf_static_q_moving_f-hvcc: golden/hvcc/hvctl-p69a_vcf_static_q_movin
 	exact $@ $^
 	trace $@ $^
 
-hvctl-p69b_vcf_runtime_q_param-hvcc: golden/hvcc/hvctl-p69b_vcf_runtime_q_param.out
+hvctl-p69b_vcf_runtime_q_param-hvcc: golden/hvcc-info/hvctl-p69b_vcf_runtime_q_param.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-p69c_vcf_two_pole_series-hvcc: golden/hvcc/hvctl-p69c_vcf_two_pole_series.out
+hvctl-p69c_vcf_two_pole_series-hvcc: golden/hvcc-info/hvctl-p69c_vcf_two_pole_series.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
@@ -362,23 +362,23 @@ hvctl-p69d_vd_extra_arg_ignored-hvcc: golden/hvcc/hvctl-p69d_vd_extra_arg_ignore
 	exact $@ $^
 	trace $@ $^
 
-hvctl-j69a_vcf_negative_q_passthrough-hvcc: golden/hvcc/hvctl-j69a_vcf_negative_q_passthrough.out
+hvctl-j69a_vcf_negative_q_passthrough-hvcc: golden/hvcc-info/hvctl-j69a_vcf_negative_q_passthrough.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
 # snapshot~ outlet order in sub-patches, phasor~ and vcf~ fed from the queue: p70a-f, j70a, j70b.
-hvctl-p70a_two_snaps_sub_outlet_order-hvcc: golden/hvcc/hvctl-p70a_two_snaps_sub_outlet_order.out
+hvctl-p70a_two_snaps_sub_outlet_order-hvcc: golden/hvcc-info/hvctl-p70a_two_snaps_sub_outlet_order.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-p70b_nested_subs_outlet_order-hvcc: golden/hvcc/hvctl-p70b_nested_subs_outlet_order.out
+hvctl-p70b_nested_subs_outlet_order-hvcc: golden/hvcc-info/hvctl-p70b_nested_subs_outlet_order.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-p70c_unconnected_outlet_leaf-hvcc: golden/hvcc/hvctl-p70c_unconnected_outlet_leaf.out
+hvctl-p70c_unconnected_outlet_leaf-hvcc: golden/hvcc-info/hvctl-p70c_unconnected_outlet_leaf.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
@@ -387,7 +387,7 @@ hvctl-p70d_j69b_vcf_q_from_delay-hvcc: golden/hvcc/hvctl-p70d_j69b_vcf_q_from_de
 	exact $@ $^
 	trace $@ $^
 
-hvctl-p70e_phasor_signal_freq_queue-hvcc: golden/hvcc/hvctl-p70e_phasor_signal_freq_queue.out
+hvctl-p70e_phasor_signal_freq_queue-hvcc: golden/hvcc-info/hvctl-p70e_phasor_signal_freq_queue.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
@@ -396,7 +396,7 @@ hvctl-p70f_vcf_q_from_loadbang_msg-hvcc: golden/hvcc/hvctl-p70f_vcf_q_from_loadb
 	exact $@ $^
 	trace $@ $^
 
-hvctl-j70a_three_snaps_outlet_order-hvcc: golden/hvcc/hvctl-j70a_three_snaps_outlet_order.out
+hvctl-j70a_three_snaps_outlet_order-hvcc: golden/hvcc-info/hvctl-j70a_three_snaps_outlet_order.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
@@ -442,47 +442,47 @@ hvctl-p73e_root_graph_queue_sig_abs-hvcc: golden/hvcc/hvctl-p73e_root_graph_queu
 
 # Host parameters with a declared range into pipe / metro / delay times, restarted delays, timers and bursts through
 # sel / spigot / mod: p76a-c, j76b, p77a, p77b, p78a, p78b, j78a.
-hvctl-p76a_param_pipe_delay-hvcc: golden/hvcc/hvctl-p76a_param_pipe_delay.out
+hvctl-p76a_param_pipe_delay-hvcc: golden/hvcc-info/hvctl-p76a_param_pipe_delay.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-p76b_param_metro_period-hvcc: golden/hvcc/hvctl-p76b_param_metro_period.out
+hvctl-p76b_param_metro_period-hvcc: golden/hvcc-info/hvctl-p76b_param_metro_period.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-p76c_two_params_pipe_metro-hvcc: golden/hvcc/hvctl-p76c_two_params_pipe_metro.out
+hvctl-p76c_two_params_pipe_metro-hvcc: golden/hvcc-info/hvctl-p76c_two_params_pipe_metro.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-j76b_negrange_small_delay-hvcc: golden/hvcc/hvctl-j76b_negrange_small_delay.out
+hvctl-j76b_negrange_small_delay-hvcc: golden/hvcc-info/hvctl-j76b_negrange_small_delay.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-p77a_restart_del_pipe-hvcc: golden/hvcc/hvctl-p77a_restart_del_pipe.out
+hvctl-p77a_restart_del_pipe-hvcc: golden/hvcc-info/hvctl-p77a_restart_del_pipe.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-p77b_timer_del_pipe-hvcc: golden/hvcc/hvctl-p77b_timer_del_pipe.out
+hvctl-p77b_timer_del_pipe-hvcc: golden/hvcc-f57600-info/hvctl-p77b_timer_del_pipe.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-p78a_burst_sel_pipe-hvcc: golden/hvcc/hvctl-p78a_burst_sel_pipe.out
+hvctl-p78a_burst_sel_pipe-hvcc: golden/hvcc-f62400-info/hvctl-p78a_burst_sel_pipe.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-p78b_burst_spigot_pipe-hvcc: golden/hvcc/hvctl-p78b_burst_spigot_pipe.out
+hvctl-p78b_burst_spigot_pipe-hvcc: golden/hvcc-f52800-info/hvctl-p78b_burst_spigot_pipe.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-j78a_burst_mod3_pipe-hvcc: golden/hvcc/hvctl-j78a_burst_mod3_pipe.out
+hvctl-j78a_burst_mod3_pipe-hvcc: golden/hvcc-f62400-info/hvctl-j78a_burst_mod3_pipe.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
@@ -543,115 +543,115 @@ hvctl-pc223g_n8_both-hvcc: golden/hvcc/hvctl-pc223g_n8_both.out
 	exact $@ $^
 	trace $@ $^
 
-hvctl-pc223h_host_print-hvcc: golden/hvcc/hvctl-pc223h_host_print.out
+hvctl-pc223h_host_print-hvcc: golden/hvcc-info/hvctl-pc223h_host_print.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
 # hvcc's control tabwrite / tabread on one table, host-fed: hq229a-j.
-hvctl-hq229a_write_read-hvcc: golden/hvcc/hvctl-hq229a_write_read.out
+hvctl-hq229a_write_read-hvcc: golden/hvcc-info/hvctl-hq229a_write_read.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-hq229b_two_indices-hvcc: golden/hvcc/hvctl-hq229b_two_indices.out
+hvctl-hq229b_two_indices-hvcc: golden/hvcc-info/hvctl-hq229b_two_indices.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-hq229c_initial-hvcc: golden/hvcc/hvctl-hq229c_initial.out
+hvctl-hq229c_initial-hvcc: golden/hvcc-info/hvctl-hq229c_initial.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-hq229d_overwrite-hvcc: golden/hvcc/hvctl-hq229d_overwrite.out
+hvctl-hq229d_overwrite-hvcc: golden/hvcc-info/hvctl-hq229d_overwrite.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-hq229e_last_index-hvcc: golden/hvcc/hvctl-hq229e_last_index.out
+hvctl-hq229e_last_index-hvcc: golden/hvcc-info/hvctl-hq229e_last_index.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-hq229f_metro_counter-hvcc: golden/hvcc/hvctl-hq229f_metro_counter.out
+hvctl-hq229f_metro_counter-hvcc: golden/hvcc-info/hvctl-hq229f_metro_counter.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-hq229g_out_of_range_then_in-hvcc: golden/hvcc/hvctl-hq229g_out_of_range_then_in.out
+hvctl-hq229g_out_of_range_then_in-hvcc: golden/hvcc-info/hvctl-hq229g_out_of_range_then_in.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-hq229h_size1-hvcc: golden/hvcc/hvctl-hq229h_size1.out
+hvctl-hq229h_size1-hvcc: golden/hvcc-info/hvctl-hq229h_size1.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-hq229i_fraction_negative-hvcc: golden/hvcc/hvctl-hq229i_fraction_negative.out
+hvctl-hq229i_fraction_negative-hvcc: golden/hvcc-info/hvctl-hq229i_fraction_negative.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-hq229j_set_own_table-hvcc: golden/hvcc/hvctl-hq229j_set_own_table.out
+hvctl-hq229j_set_own_table-hvcc: golden/hvcc-info/hvctl-hq229j_set_own_table.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
 # hvcc's control tables in `$0` abstractions and read or written across canvases (sub-patches, abstractions, two
 # instances): hq230a-e, hq230g_a-f.
-hvctl-hq230a_write_read-hvcc: golden/hvcc/hvctl-hq230a_write_read.out
+hvctl-hq230a_write_read-hvcc: golden/hvcc-info/hvctl-hq230a_write_read.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-hq230b_unwritten-hvcc: golden/hvcc/hvctl-hq230b_unwritten.out
+hvctl-hq230b_unwritten-hvcc: golden/hvcc-info/hvctl-hq230b_unwritten.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-hq230c_host_fed-hvcc: golden/hvcc/hvctl-hq230c_host_fed.out
+hvctl-hq230c_host_fed-hvcc: golden/hvcc-info/hvctl-hq230c_host_fed.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-hq230d_metro_counter-hvcc: golden/hvcc/hvctl-hq230d_metro_counter.out
+hvctl-hq230d_metro_counter-hvcc: golden/hvcc-info/hvctl-hq230d_metro_counter.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-hq230e_two_instances-hvcc: golden/hvcc/hvctl-hq230e_two_instances.out
+hvctl-hq230e_two_instances-hvcc: golden/hvcc-info/hvctl-hq230e_two_instances.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-hq230g_a_top_table_sub_access-hvcc: golden/hvcc/hvctl-hq230g_a_top_table_sub_access.out
+hvctl-hq230g_a_top_table_sub_access-hvcc: golden/hvcc-info/hvctl-hq230g_a_top_table_sub_access.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-hq230g_b_abs_table_sub_access-hvcc: golden/hvcc/hvctl-hq230g_b_abs_table_sub_access.out
+hvctl-hq230g_b_abs_table_sub_access-hvcc: golden/hvcc-info/hvctl-hq230g_b_abs_table_sub_access.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-hq230g_c_two_subs-hvcc: golden/hvcc/hvctl-hq230g_c_two_subs.out
+hvctl-hq230g_c_two_subs-hvcc: golden/hvcc-info/hvctl-hq230g_c_two_subs.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-hq230g_d_abs_writer-hvcc: golden/hvcc/hvctl-hq230g_d_abs_writer.out
+hvctl-hq230g_d_abs_writer-hvcc: golden/hvcc-info/hvctl-hq230g_d_abs_writer.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-hq230g_e_top_write_sub_read-hvcc: golden/hvcc/hvctl-hq230g_e_top_write_sub_read.out
+hvctl-hq230g_e_top_write_sub_read-hvcc: golden/hvcc-info/hvctl-hq230g_e_top_write_sub_read.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
 
-hvctl-hq230g_f_two_instances_sub-hvcc: golden/hvcc/hvctl-hq230g_f_two_instances_sub.out
+hvctl-hq230g_f_two_instances_sub-hvcc: golden/hvcc-info/hvctl-hq230g_f_two_instances_sub.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
@@ -707,7 +707,7 @@ hvctl-ppoly270_onearg_x-hvcc: golden/hvcc/hvctl-ppoly270_onearg_x.out
 	exact $@ $^
 	trace $@ $^
 
-hvctl-ppoly270_hostfed_x-hvcc: golden/hvcc/hvctl-ppoly270_hostfed_x.out
+hvctl-ppoly270_hostfed_x-hvcc: golden/hvcc-info/hvctl-ppoly270_hostfed_x.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^

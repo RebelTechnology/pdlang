@@ -134,10 +134,10 @@ leg must not lose what the leg checked. Besides `bash ci/gate.sh tests` (every r
 
 - **The rows.** Every probe of the leg is a row in both modes the leg ran, with the leg's bar or a stricter one (the
   leg's `inf` dB audio is `exact`, its line-exact trace is `trace`); a row below that has its `tests/deviations.tsv`
-  line, whose reason is the leg's own (its baseline's cause). A leg against hvcc (`harness/sweep.py`) moves as
-  `-hvcc` rows against hvcc goldens (`golden/hvcc/<patch>.out`, mainline hvcc's own C); each such row also runs
-  as a wasm32 render and a thumbv7em link (`tests/README.md` "Targets"), so the report names any of the leg's
-  wasm32 and thumbv7em checks those derived rows do not carry over.
+  line, whose reason is the leg's own (its baseline's cause). A leg against hvcc (`harness/sweep.py`) moves as `-hvcc`
+  rows against hvcc goldens (`golden/hvcc<qualifiers>/<patch>.out`, mainline hvcc's own C); each such row also runs as a
+  wasm32 render and a thumbv7em link (`tests/README.md` "Targets"), so the report names any of the leg's wasm32 and
+  thumbv7em checks those derived rows do not carry over.
 - **Code coverage.** Build one instrumented pdlang from the change (`make -C tests coverage-code` builds it,
   `$BUILD/cov/target/release/pdlang`, and writes the suite's per-line export `$BUILD/cov/pdlang.lcov`). Run the
   base's leg with that binary in a detached worktree of the base (the leg's own runner and rows, each pdlang process

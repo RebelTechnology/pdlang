@@ -1,5 +1,9 @@
 # Reblocked canvases (`block~ N [overlap]` in a sub-patch). One rule per patch, as in signal.mk.
 
+# The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments"), each written only where it
+# deviates from the default.
+HOST_BLOCKS.region-sendrecv-cur-2048-4 := 37 32 480
+
 # A `send~` / `receive~` pair inside one reblocked canvas: the receiver Pd sorts before its sender reads the previous
 # run of the canvas, one sorted after it the same run (docs/DESIGN-block-unit.md "BT5b15").
 region-sendrecv-prev-256-1-libpd region-sendrecv-prev-256-1-pdlang: golden/libpd/region-sendrecv-prev-256-1.out
