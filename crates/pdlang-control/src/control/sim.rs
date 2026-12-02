@@ -26,6 +26,46 @@ pub(super) const PD_BANG_DISPATCH_REFUSAL: &str =
     "a bang into `sel` / `select` / `moses` from a scheduled del bang (vanilla Pd posts \"no method for 'bang'\" \
      at that time) is not modelled by the static schedule";
 
+/// The classes, other than `sel` / `select` / `moses`, whose box the pd modes' static schedule answers a bang into
+/// the left inlet with Pd's post (`<class>: no method for 'bang'`, [`pd_bang_post_words`]) and nothing sent: each
+/// Pd class (src/x_acoustics.c, x_arithmetic.c, x_midi.c, d_ctl.c, d_delay.c at f009fd8d) has neither a
+/// bang, a list nor an anything method, so a bang falls to `pd_defaultanything` (src/m_class.c). With the node of
+/// the box's expansion its left inlet feeds (`None`: the box is one node, its inlet 0), so a connection into a
+/// right inlet keeps its own path. The class name is Pd's, which is also the box's.
+pub(super) const PD_NO_BANG_CLASSES: &[(&str, Option<&str>)] = &[
+    ("mtof", Some(super::prims::PD_MTOF)),
+    ("ftom", Some(super::prims::PD_FTOM)),
+    ("powtodb", Some(super::prims::PD_POWTODB)),
+    ("rmstodb", Some(super::prims::PD_RMSTODB)),
+    ("dbtopow", Some(super::prims::PD_DBTOPOW)),
+    ("dbtorms", Some(super::prims::PD_DBTORMS)),
+    ("sin", None),
+    ("cos", None),
+    ("tan", None),
+    ("atan", None),
+    ("sqrt", None),
+    ("exp", None),
+    ("abs", None),
+    ("wrap", None),
+    // The pd modes' stripnote template: its inlet feeds a `t a a`; its right inlet an `unpack`.
+    ("stripnote", Some("t")),
+    // hvcc's makenote.pd: its left inlet feeds an `unpack f f f`, expanded into one `__slice` per outlet; its
+    // right inlets feed `f` boxes.
+    ("makenote", Some(HV_SLICE)),
+    ("sig~", None),
+    ("line~", None),
+    ("delread~", None),
+];
+
+/// [`PD_BANG_DISPATCH_REFUSAL`] for a class of [`PD_NO_BANG_CLASSES`].
+fn pd_no_bang_dispatch_refusal(class: &str) -> String {
+    format!(
+        "a bang into `{}` from a scheduled del bang (vanilla Pd posts \"{}: no method for 'bang'\" at that time) is \
+         not modelled by the static schedule",
+        class, class
+    )
+}
+
 #[derive(Clone, Default)]
 pub(super) struct DelSt {
     ms: f32,
@@ -346,7 +386,21 @@ impl<'a> Sim<'a> {
         }
         let held = pd_empty_symbol(self.patch.compat.follows_pd(), msg);
         let msg = held.as_deref().unwrap_or(msg);
+        // A bang into the left inlet of a pd-mode box whose class has no bang method ([`PD_NO_BANG_CLASSES`]) is
+        // Pd's post, once per box however many nodes of its expansion the connection feeds, and nothing is sent.
+        let bang = matches!(msg.first(), Some(MAtom::Bang)) && self.patch.compat.follows_pd();
+        let mut posted: Vec<usize> = Vec::new();
         for (d, di) in dsts {
+            if bang {
+                if let Some((org, class)) = self.pd_no_bang_entry(src, d, di) {
+                    if !posted.contains(&org) {
+                        posted.push(org);
+                        let n = self.node(d)?;
+                        self.pd_bang_post(n, class, cur, ops)?;
+                    }
+                    continue;
+                }
+            }
             self.send(d, di, msg, cur, ops, depth + 1)?;
         }
         Ok(())
@@ -2587,6 +2641,11 @@ mod simflow_cycle286_tests;
 #[path = "selbang_tests.rs"]
 mod selbang_tests;
 
+/// A bang into a class of [`PD_NO_BANG_CLASSES`] in the pd modes: Pd's post on the static schedule.
+#[cfg(test)]
+#[path = "nomethod_tests.rs"]
+mod nomethod_tests;
+
 /// A control send a scheduled dispatch reaches, on the static loadbang schedule in the pd modes.
 #[cfg(test)]
 #[path = "simdelsend_tests.rs"]
@@ -2776,24 +2835,67 @@ impl<'a> Sim<'a> {
         self.patch.compat.follows_pd() && self.tq.is_none()
     }
 
-    /// Pd's post for a bang into a box of `class`, which has no bang method ([`pd_bang_post_words`]), as an `error`
-    /// print; nothing is sent. From a scheduled dispatch it is printed under a `print`'s rule.
-    fn pd_bang_post(
+    /// The box and its class when a bang out of `src` into (`dst`, `inlet`) enters the left inlet of a box of
+    /// [`PD_NO_BANG_CLASSES`] from outside it (a connection inside the box's own expansion is the template's).
+    fn pd_no_bang_entry(
         &self,
+        src: usize,
+        dst: usize,
+        inlet: usize,
+    ) -> Option<(usize, &'static str)> {
+        let d = self.node(dst).ok()?;
+        let (org, class, entry) = match self.syn_origin.get(&dst) {
+            Some((org, c)) => (*org, c.as_str(), Some(d.name.as_str())),
+            None if d.kind == NodeKind::Object => (dst, d.name.as_str(), None),
+            None => return None,
+        };
+        if inlet != 0 || self.syn_origin.get(&src).is_some_and(|(o, _)| *o == org) {
+            return None;
+        }
+        PD_NO_BANG_CLASSES
+            .iter()
+            .find(|(c, e)| *c == class && *e == entry)
+            .map(|(c, _)| (org, *c))
+    }
+
+    /// Pd's post for a bang into a box of `class`, which has no bang method ([`pd_bang_post_words`]), as an `error`
+    /// print; nothing is sent. From a scheduled dispatch it is printed under a `print`'s rule; on the timed path it
+    /// is an event at the current time, as a `print`'s is there.
+    fn pd_bang_post(
+        &mut self,
         n: &Node,
         class: &str,
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
     ) -> Result<(), String> {
+        let words = pd_bang_post_words(class);
+        if self.tq.is_some() {
+            // The timed path: an event at the current time, as its `print` records one.
+            let now = self.tq().now.clone();
+            let npd = self.tq().now_pd;
+            self.tq().events.push(RawEv {
+                ts: now,
+                pd: npd,
+                label: "error".to_string(),
+                atoms: words
+                    .into_iter()
+                    .map(|w| RawAtom::C(MAtom::Sym(w)))
+                    .collect(),
+                deferred: false,
+                act: TAct::Print,
+            });
+            return Ok(());
+        }
         if cur.is_some() && !(self.line_static && self.pd_static()) {
-            return Err(cerr(n, PD_BANG_DISPATCH_REFUSAL));
+            return Err(if matches!(class, "select" | "moses") {
+                cerr(n, PD_BANG_DISPATCH_REFUSAL)
+            } else {
+                cerr(n, &pd_no_bang_dispatch_refusal(class))
+            });
         }
         ops.push(CtlOp::Print {
             label: "error".to_string(),
-            atoms: pd_bang_post_words(class)
-                .into_iter()
-                .map(MAtom::Sym)
-                .collect(),
+            atoms: words.into_iter().map(MAtom::Sym).collect(),
         });
         Ok(())
     }
