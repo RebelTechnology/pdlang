@@ -9,7 +9,13 @@
 #                       a CI image change)
 #   make golden-wasm-check   manual: build hvcc's C of each hvcc golden with emscripten, run it under wasmtime (the
 #                       wasm oracle, decision D54) and fail on any golden it does not reproduce (audio byte for
-#                       byte, trace line-exact with a NaN equal to any NaN)
+#                       byte, trace line-exact with a NaN equal to any NaN); ROWS=<pattern>: the hvcc goldens of
+#                       the matching rows only
+#
+# A row's output and its goldens depend on its patch, on every abstraction file the patch loads, directly or through
+# another abstraction (tools/absdeps.py: the folder of the file holding the box, the root patch's `declare -path`
+# folders, the root patch's folder), and on the patch's markers and .events file (rules.mk): change an abstraction
+# and `make check` renders each row that loads it, and its goldens, again.
 #
 # Each row renders pdlang's native build; each hvcc-golden row (a -hvcc row against golden/hvcc/) also runs as two
 # derived rows no row file writes: <row>-wasm32 (built with --target=wasm32, linked with host.c by wasi-sdk's clang,
@@ -20,7 +26,8 @@
 # the markers patches/<family>/<patch>.fmath-host). tests/README.md.
 #   make try ROW=<row> CHECK="<check> [args]" [REF=<file>]   run one check on one row against REF (default: its
 #                       libpd golden), print the result
-#   make validate       check cases/*.mk and deviations.tsv against each other and tests/checks/
+#   make validate       check cases/*.mk and deviations.tsv against each other and tests/checks/, the patches'
+#                       folders and markers, and that each abstraction a row's patch loads exists
 #   make coverage       both coverage measures, each failing below COVERAGE_TARGET (default 80%):
 #                       behaviour (cells of the in-scope vanilla objects the rows exercise) and code (pdlang's
 #                       source lines, from a build of pdlang with -C instrument-coverage; also exported per line,
@@ -34,7 +41,8 @@
 # ROWS="<pattern> ..." runs `check` and `golden` on the rows whose name (`<patch>-<mode>`) matches one of the
 # space-separated shell patterns (`*`, `?`, `[...]`, or make's `%` for `*`): `make check ROWS='p301*'`,
 # `ROWS='%-hvcc'`, `ROWS='p164a_ramp-hvcc p301*-pdlang'`; their goldens only, and the report counts only them. A
-# ROWS that matches no row is an error. `validate` always checks every file (its checks are between the files), `try`
+# ROWS that matches no row is an error. `golden-wasm-check ROWS=...` verifies the hvcc goldens of the matching rows
+# (an error when they have none). `validate` always checks every file (its checks are between the files), `try`
 # takes its one ROW whatever ROWS is.
 
 TESTS := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))

@@ -52,8 +52,9 @@ OUT_MODES := libpd pdlang hvcc hvcc-wasm32 hvcc-thumbv7em $(foreach b,$(HOST_BLO
 GOLDENS := $(shell python3 $(TESTS)/tools/cases.py --goldens $(CASES))
 # ROWS=<patterns> (the make command line; tests/Makefile passes it on): `check` and `golden` run only the rows whose
 # name matches one of the space-separated shell patterns (`*`, `?`, `[...]`; `%` reads as `*`: tools/cases.py
-# matching), and their goldens; a ROWS that matches no row is an error. Without ROWS, every row. The rules below are
-# defined for every row (ALL_ROWS), so `try` takes any row whatever ROWS is.
+# matching), and their goldens; a ROWS that matches no row is an error. Without ROWS, every row. `golden-wasm-check`
+# takes the hvcc goldens of SEL_GOLDENS (below). The rules below are defined for every row (ALL_ROWS), so `try` takes
+# any row whatever ROWS is.
 ifneq ($(ROWS),)
 SEL_ROWS := $(shell python3 $(TESTS)/tools/cases.py --rows --match '$(ROWS)' $(CASES))
 SEL_GOLDENS := $(shell python3 $(TESTS)/tools/cases.py --goldens --match '$(ROWS)' $(CASES))
