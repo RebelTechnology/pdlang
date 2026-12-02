@@ -1522,7 +1522,7 @@ forms_gate_run () {
   local bin="$1" t0 rc
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "forms gate: harness/forms/gate.py (B-OP6 form inventory, every passing sig row of batch 1-19 and ctl row of batch 6-19 + the cycle-81 binop, cycle-82 B90, cycle-83 B91, cycle-84 B92, cycle-85 B95, cycle-86 B78d, cycle-87 B98, cycle-88 B99, cycle-89 B99a, cycle-90 cyccmp, cycle-91 cycbit and B89, cycle-92 binop rows; legs sig ctl: the MIDI rows are tests/cases/hvfmidi.mk, batch 1-5's ctl rows tests/cases/hvfctl.mk)"
+  say "forms gate: harness/forms/gate.py (B-OP6 form inventory, every passing sig row of batch 1-19 and ctl row of batch 14-19 + the cycle-81 binop, cycle-82 B90, cycle-83 B91, cycle-84 B92, cycle-85 B95, cycle-86 B78d, cycle-87 B98, cycle-88 B99, cycle-89 B99a, cycle-90 cyccmp, cycle-91 cycbit and B89, cycle-92 binop rows; legs sig ctl: the MIDI rows are tests/cases/hvfmidi.mk, batch 1-9's ctl rows tests/cases/hvfctl.mk)"
   python3 "$HARNESS/forms/gate.py" --pdlang "$bin" --scratch "$SCRATCH_DIR/pdlang_forms_gate"
   rc=$?
   echo "forms gate wall time: $(( $(date +%s) - t0 )) s"
