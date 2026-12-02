@@ -109,7 +109,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   the delay argument of `hv_sendMessageToReceiver` and `pdlang_send` (hvcc's side sends a delayed bang or
   float as the one-element message `hv_sendBangToReceiver` / `hv_sendFloatToReceiver` builds): the message runs at
   the block's start plus that delay, truncated to a sample, a time inside a tick. Pd has neither (`libpd_render.c`
-  fails on a hash or a delay), so only an hvcc-golden row's patch uses them (`cases/hvmidi.mk`, `cases/hvparam.mk`). The file is a prerequisite of the
+  fails on a hash or a delay), so only an hvcc-golden row's patch uses them (`cases/hvmidi.mk`, `cases/hvfmidi.mk`, `cases/hvparam.mk`). The file is a prerequisite of the
   patch's golden and of its rows' outputs. The `tabsig.mk` rows use it for the OWL channel names (`Channel-Push`,
   `Channel-A`, `Channel-B`); `pevents_rprint` tests it.
   A `msg` event's atoms mean what they mean in the mode. On Pd's side a leading symbol is the selector:
@@ -200,7 +200,10 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   size; the `-hvcc` rows of `cases/hvfpar.mk`: the form inventory's host-parameter and host-receiver probes (plain
   receives and GUI receive names addressed by hvcc's hash of the name, `$0` names, `adc~`), each golden's trace over
   the frames the probe's event list ran equal to its hand-written trace line for line, but where a `random` draw
-  depends on the seed, and its descriptor checked by `param-info`; the `-hvcc` rows of `cases/hostmath.mk`: pdlang's
+  depends on the seed, and its descriptor checked by `param-info`; the `-hvcc` rows of `cases/hvfmidi.mk`: the form
+  inventory's host-input MIDI probes (each MIDI input object with and without arguments, `[r __hv_<x>in]` alone, in
+  sub-patches and abstractions, driven by lists to the MIDI receivers' hashes), each golden's trace over the frames
+  the probe's event list ran equal to its hand-written trace line for line; the `-hvcc` rows of `cases/hostmath.mk`: pdlang's
   own probes of the maths objects and kernels `-fmath=host` changes, below):
   its prerequisite is then `golden/hvcc/<patch>.out` (+ `.trace`), and
   `rules.mk` builds its patch with `--host-receive-all`, as every hvcc parity run builds (decision D102); a `-hvcc`
