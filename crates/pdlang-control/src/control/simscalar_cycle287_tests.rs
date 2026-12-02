@@ -256,7 +256,7 @@ fn a_message_pd_has_no_method_for_is_refused_with_its_own_text_and_the_old_text_
             (
                 "mtof",
                 "mtof",
-                [("bang", 0), ("1", 0), ("1", 0)],
+                [("1 2", 0), ("1", 0), ("1", 0)],
                 "a bang, a list or a symbol into `mtof`",
             ),
             (
@@ -268,13 +268,13 @@ fn a_message_pd_has_no_method_for_is_refused_with_its_own_text_and_the_old_text_
             (
                 "dbtopow",
                 "dbtopow",
-                [("bang", 0), ("1", 0), ("1", 0)],
+                [("1 2", 0), ("1", 0), ("1", 0)],
                 "a bang, a list or a symbol into `dbtopow`",
             ),
             (
                 "rmstodb",
                 "rmstodb",
-                [("bang", 0), ("1", 0), ("1", 0)],
+                [("1 2", 0), ("1", 0), ("1", 0)],
                 "a bang, a list or a symbol into `rmstodb`",
             ),
             (
