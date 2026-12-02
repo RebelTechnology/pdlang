@@ -7,7 +7,8 @@ The design of `PDLANG_CTX_ABI 2`: one general host message call into the patch (
 `pdlang_host_send` (STATE-ABI.md "Host output: the `pdlang_host_send` import"). Section 9 is the build plan and says
 which steps are built (H0, H1, H2a and H2b1: `pdlang_send` beside `pdlang_send_message`; H2b2-out: `pdlang_host_send`
 by index and `PDLANG_CTX_ABI 2`; H2b2-rm: `pdlang_send_message` removed from the ABI, section 1's wrapper in its place;
-H3a part (1): the pd modes' bang into every receiver and the kind mask). The size and cost numbers are static (no hardware, D16) and come from docs/OWL-PROFILING.md section 26,
+H3a part (1): the pd modes' bang into every receiver and the kind mask; H3a parts (2)-(3) and H3b; H4 parts (a)-(c):
+`--max-host-pending`, `--host-send` and the `SENT_HOST_*` change). The size and cost numbers are static (no hardware, D16) and come from docs/OWL-PROFILING.md section 26,
 which measured today's per-count dispatch against a prototype of the one-path dispatch on the 54 gated OWL library
 patches.
 
@@ -295,6 +296,14 @@ is too big, with their causes); **keep 8 / 2 for `--host-receive-all`**, where n
 builds it re-measures FascinationMachine V (STATE-ABI.md: 38096 -> 49136 B with its 18 buses admitted at today's
 cost).
 
+**Built (H4).** `control/host.rs` `split_sent_host` admits every sent receive when the build exposes receives by name
+(`host_receives()` is `Some`: only the named ones reach it), and applies 8 / 2 under `--host-receive-all` (`None`), as
+before; a plan the admitted receivers make too big is built again without them, each left out with the queue's cause
+(`build_queue_hosts`). Measured, FascinationMachine V's thumbv7em object `.text` with all 17 of its sent buses named
+(`--host-receive=1001-intensity,1002-artic-r,...`): hvcc mode 22496 B (20036 under `--host-receive-all`, 19242 with
+none exposed), pdlang mode 41232 B (36976, 35182). Unit test `hostall_cycle94_tests`
+`sent_receives_exposed_by_name_are_not_capped`; the `hvfpar-h94*-hvcc` rows (`--host-receive-all`) keep their caps.
+
 ## 8. What `-fhost-gui` (478a4fad) reuses
 
 `-fhost-gui` exposes every GUI and message box by box index with `pdlang_gui_input(ctx, index, delay_ms, atoms, n)`,
@@ -466,6 +475,18 @@ lists past 4 atoms. **Next:** H4 (`--max-host-atoms`, `--host-send`, `--max-host
 **H4 (flags; the parsing part can run beside the seam).** `--host-send`, `--max-host-atoms`, `--max-host-pending`, the
 `SENT_HOST_*` change of section 7: `opts.rs`, `control/host.rs`, `control/build_queue.rs`, `docs/CLI.md`,
 `docs/DESIGN-compat.md`; rows for a `--host-send` output in each mode and a full pending cap.
+
+**H4 parts (a)-(c) (built).** Decisions (Planner 352): each flag one value for the whole build, carried onto the
+control-plan thread with the host settings (`control/host.rs` `HostOpts`, `with_host_opts`), taken by the public driver,
+the render commands and `dev queue-diag`; at every default no mode's object moves. (a) `--max-host-pending=K`, 1..=65535,
+default 256 (section 3; row `phab_pend` in every mode, the suite's `HOST_PENDING` argument). (b) `--host-send=<name>,...`
+(section 6; floats and a bang at the hook, `unused-host-send`; row `phab_hsend` in libpd and pdlang mode, the suite's
+`HOST_SEND` argument, the libpd oracle binding the names; hvcc mode by unit test). (c) no per-name cap for a receive
+exposed by name, 8 / 2 kept for `--host-receive-all` (section 7). Measured: OWL-PROFILING.md section 26, "H4".
+**Next: part (d), `--max-host-atoms=N`** (1..=12, default 4): past 4 a symbol atom 0's id moves from the header's bits
+16-31 to word 0 (section 3), the receiver gets list arms for counts 5..N only when N > 4, `pdlang_send` checks `n <= N`,
+and `phab_list6` is enabled at `--max-host-atoms=8` in every mode beside a default-N row whose 6-atom events are `!`.
+Then H5.
 
 **H5 (last).** The documents: docs/STATE-ABI.md's two host sections rewritten for ABI 2 (another task's file this
 cycle), `docs/USER-GUIDE.md`, `docs/CLI.md`, `docs/DESIGN-control-runtime.md`'s host notes, `ci/README.md`; the

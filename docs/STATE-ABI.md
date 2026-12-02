@@ -1178,8 +1178,8 @@ the corpus, see the cycle-93 fragment). `pdlang_render` has no host input: there
   full; the capacities differ). hvcc's `1` for a hash no receiver has (it queues the message and drops it at the drain,
   [Q3] `default: return;`) has no counterpart: such a name has no entry, so a host has no index to send to (the suite's
   `tests/host.c` skips such a hash event and counts it on stderr). Lists past 4 atoms, hvcc mode's typed elements
-  into a receiver feeding anything but `[print]`s and a pd-mode `list`-led message are refused: H4 next,
-  DESIGN-host-abi.md section 9. Unit tests `host_send_results_and_bound` (the reference machine),
+  into a receiver feeding anything but `[print]`s and a pd-mode `list`-led message are refused: lists past 4 are H4's
+  part (d), `--max-host-atoms`, next (DESIGN-host-abi.md section 9). Unit tests `host_send_results_and_bound` (the reference machine),
   `jit_equals_reference_host_input`, `crates/pdlang-codegen/src/lower/abi/send_index_tests.rs` (`--host-atoms=float`:
   `host_atoms_float_takes_floats_only`) and `midi_index_tests.rs` (hvcc and pdlang mode); `cases/hostabi.mk`'s
   `phab_range` / `phab_outidx` hold the refusals of an index out of range and of an output entry, `phab_h3bang` a bang
@@ -1292,7 +1292,13 @@ an hvcc error (HA05) and keeps its refusal. **A limit:** each such receive costs
 code; a first host receiver costs the ~9 KB queue runtime), so a patch makes at most 8 GLOBAL names and 2 `$0`-derived
 (instance-private, "1002-x") names that have an in-patch sender host receivers, in file order (`SENT_HOST_GLOBAL_MAX`,
 `SENT_HOST_LOCAL_MAX` in `control/host.rs`); the rest are case (b) above (one warning per cause, answered 0). FascinationMachine V,
-with all of its 18 internal buses admitted, grew from 38096 to 49136 B ARM `.text` (hvcc 44860). Probes: the `hvfpar-h94*-hvcc` rows of `tests/cases/hvfpar.mk` (8 trace / audio rows; the `;`
+with all of its 18 internal buses admitted, grew from 38096 to 49136 B ARM `.text` (hvcc 44860). The limit holds under
+`--host-receive-all` only, where nobody chose the names; a receive the user exposed by name (`--host-receive=NAME`) is
+admitted whatever the count, and only the queue's own bounds (`MAX_QUEUE_TARGETS`, `MAX_QUEUE_STMTS`) can leave it out,
+with their cause (docs/DESIGN-host-abi.md section 7; unit test `sent_receives_exposed_by_name_are_not_capped`).
+FascinationMachine V's thumbv7em object `.text` today (main 6c04eb2e's build plus this rule): hvcc mode 19242 B with no plain
+receive exposed, 20036 B under `--host-receive-all` (3 of its 17 sent names admitted), 22496 B with all 17 named; pdlang mode
+35182 / 36976 / 41232 B (the loop's evidence `cycle352-worker1-r2ltdimm/fmv/`). Probes: the `hvfpar-h94*-hvcc` rows of `tests/cases/hvfpar.mk` (8 trace / audio rows; the `;`
 sender h94g is the documented exception, a warning and no entry point).
 
 ## Host output: the `pdlang_host_send` import (cycle 55, B60 step 2)

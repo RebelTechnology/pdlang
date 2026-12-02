@@ -1286,7 +1286,9 @@ pdlang's rule, from the cycle that added each part:
     first `SENT_HOST_GLOBAL_MAX` = 8 global names (the buses a host is meant to address) and the first `SENT_HOST_LOCAL_MAX` = 2
     `$0`-derived names (hvcc numbers `$0` from 1000, a leading digit: "1002-vol"; private to an abstraction instance in Pd, the host
     must know the instance number) per patch, in file order; the others are left out exactly as the previous bullet, with ONE
-    warning per cause naming up to three of them. Every probe, j93e and the corpus are under both limits.
+    warning per cause naming up to three of them. Every probe, j93e and the corpus are under both limits. The limits are
+    `--host-receive-all`'s only: a receive exposed by name (`--host-receive=NAME`, the next bullet) is admitted whatever the
+    count, and only the queue's own bounds leave one out (docs/DESIGN-host-abi.md section 7).
   - an `s` whose right inlet is connected (an hvcc ERROR, HA05) leaves the patch with no host receivers and its old refusal.
 - **Which receives are exposed (`--host-receive`, operator 2026-11-26).** The bullets above describe the receives that are
   EXPOSED to the host. D102's rule (every connected receive a host entry point) is reversed: the public driver (`pdlang -c` /
@@ -1295,7 +1297,7 @@ pdlang's rule, from the cycle that added each part:
   `@hv_event`, `@raw`, `@owl`), a MIDI input name and a value GUI's generated receive with no in-patch sender are exposed
   whatever the flags. The setting is a thread-local (`host::with_host_receives`, copied onto the plan's big-stack thread by
   `ControlPlan::build`) that `plain_host_recvs_all` filters by, so a named receive with in-patch senders takes the cycle-94 path
-  and its limits, and an unnamed one has no host target and no descriptor entry. An unexposed receive whose "no sender" is
+  (uncapped: the limits above are `--host-receive-all`'s), and an unnamed one has no host target and no descriptor entry. An unexposed receive whose "no sender" is
   proven never fires: `host::without_unexposed_recvs` turns each such box into a comment (its index kept, its connections
   removed) before the lowering, with one `unexposed-receive` warning per name at its box, so no route sees it: a patch that took
   the queue only for it now takes the static schedule. A `--host-receive` name no receive uses warns `unused-host-receive`

@@ -882,8 +882,13 @@ pub(super) type SentSplit = (Vec<(usize, String)>, Vec<(usize, String, &'static 
 
 /// Cycle 94 (B102): which of the receives that have an in-patch sender, given in file order as (user node, name), are made host
 /// receivers: the first [`SENT_HOST_GLOBAL_MAX`] global names and the first [`SENT_HOST_LOCAL_MAX`] `$0`-derived ones (a leading digit:
-/// hvcc's "1002-x"). -> (admitted, left out with the cause).
+/// hvcc's "1002-x"). -> (admitted, left out with the cause). The caps hold only under `--host-receive-all` ([`host_receives`]
+/// `None`), where nobody chose the names; a name the user exposed by name (`--host-receive=NAME`, the only sent receives
+/// listed otherwise) is always admitted, and only the queue's own bounds can leave it out (docs/DESIGN-host-abi.md section 7).
 pub(super) fn split_sent_host(sent: &[(usize, String)]) -> SentSplit {
+    if host_receives().is_some() {
+        return (sent.to_vec(), Vec::new());
+    }
     let (mut g, mut l) = (0, 0);
     let (mut admitted, mut left) = (Vec::new(), Vec::new());
     for (i, nm) in sent {

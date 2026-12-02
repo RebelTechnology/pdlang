@@ -717,8 +717,8 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     // as it was before cycle 94 -- no patch that built then is refused now -- and the receives left out are recorded
     // (`QueuePlan::no_host_input`): the compiler warns, and the send function answers 0 for their hashes, never 1.
     // A host target costs code (five dispatch targets per name, ~700 B each name), so only `split_sent_host`'s share of these names
-    // is admitted per patch (SENT_HOST_GLOBAL_MAX global names, SENT_HOST_LOCAL_MAX `$0`-derived ones, in file order); the others are
-    // left out the same way (named, answered 0). Measured: FascinationMachine V grows by 29 % on ARM with every one of its 18
+    // is admitted per patch under `--host-receive-all` (SENT_HOST_GLOBAL_MAX global names, SENT_HOST_LOCAL_MAX `$0`-derived ones, in
+    // file order); the others are left out the same way (named, answered 0). A name exposed by `--host-receive=NAME` is not capped. Measured: FascinationMachine V grows by 29 % on ARM with every one of its 18
     // internal `$0` buses admitted (harness/testdata/hostall-cycle94/).
     //
     // The capped delay pool (`delay-pool-cap`: the pool cap in the pd modes, hvcc's 8 in hvcc mode) is the last
