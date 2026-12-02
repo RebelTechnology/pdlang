@@ -274,14 +274,43 @@ fn zero_matches_minus_zero_in_the_pd_modes_and_not_in_hvcc_mode() {
 #[test]
 fn a_message_pd_has_no_method_for_is_refused_with_its_own_text_and_the_old_text_stays() {
     for mode in MODES {
+        // A bang into `sel` / `moses`, lifted or not, is Pd's post and sends nothing in the pd modes
+        // (selbang_tests.rs); hvcc mode keeps the refusal.
+        for (class, post) in [("sel 3", "select"), ("moses 3", "moses")] {
+            let p = pt(&chain(class, "bang", 0), mode);
+            if !mode.follows_pd() {
+                let e = lifted(&p).unwrap_err();
+                assert!(
+                    e.contains("a bang, a list or a symbol into"),
+                    "{:?} {}: {}",
+                    mode,
+                    class,
+                    e
+                );
+                let e = ControlPlan::build(&p).unwrap_err();
+                assert!(e.contains(NOT_MODELLED), "{:?} {}: {}", mode, class, e);
+                continue;
+            }
+            let want = CtlOp::Print {
+                label: "error".to_string(),
+                atoms: [&format!("{}:", post), "no", "method", "for", "'bang'"]
+                    .iter()
+                    .map(|w| MAtom::Sym(w.to_string()))
+                    .collect(),
+            };
+            for plan in [lifted(&p), ControlPlan::build(&p)] {
+                let plan = plan
+                    .unwrap_or_else(|e| panic!("{:?} {}: {}", mode, class, e))
+                    .expect("engaged");
+                assert_eq!(plan.root_ops, vec![want.clone()], "{:?} {}", mode, class);
+            }
+        }
         for (class, msg, why) in [
-            ("sel 3", "bang", "a bang, a list or a symbol into `sel`"),
             (
                 "select 3",
                 "3 4",
                 "a bang, a list or a symbol into `select`",
             ),
-            ("moses 3", "bang", "a bang, a list or a symbol into `moses`"),
             ("moses 3", "1 2", "a bang, a list or a symbol into `moses`"),
             ("spigot 1", "1 2", "a list or a symbol into `spigot`"),
         ] {

@@ -2,6 +2,7 @@
 
 use super::msg::SYMBOLATOM_REFUSAL;
 use super::prims::{list_initial, HV_SYMATOM, PD_UNTIL};
+use super::symvals::{pd_bang_post_words, pd_no_bang_entry};
 use super::{
     atom_hash, binop_arg_mode, binop_eval, binop_eval_raw, binop_nan_insensitive, binop_nan_text,
     binop_of, c_float_literal, case_hash, cast_s, cerr, ctl_succ, del_args, del_is_stop, exp_clamp,
@@ -18,6 +19,12 @@ use super::{
     PD_RANDOM, PD_TABCONST_ARG_REFUSAL, PD_TABLIST_ORDER_REFUSAL, PD_TABLIST_RUNTIME_REFUSAL,
     RANDOM_SEED_RANGE_REFUSAL, RANDOM_SEED_REFUSAL, SEQ_REFUSAL, TABLE_REFUSAL, VALUE_DEL_REFUSAL,
 };
+
+/// A bang into a pd-mode class with no bang method (`sel` / `select`, `moses`) from a scheduled `del` dispatch where
+/// the static schedule does not print at a dispatch's time (Pd posts "no method for 'bang'" then; `print`'s rule).
+pub(super) const PD_BANG_DISPATCH_REFUSAL: &str =
+    "a bang into `sel` / `select` / `moses` from a scheduled del bang (vanilla Pd posts \"no method for 'bang'\" \
+     at that time) is not modelled by the static schedule";
 
 #[derive(Clone, Default)]
 pub(super) struct DelSt {
@@ -714,7 +721,16 @@ impl<'a> Sim<'a> {
             }
             "pack" if inlet >= 1 && !float => "a bang, a list or a symbol into a right inlet of",
             "pack" if !(floats || bang) => "a symbol, or a list holding one, into",
-            "sel" | "select" | "moses" if !float => "a bang, a list or a symbol into",
+            // A bang into a pd-mode `sel`'s left inlet is Pd's post (the `__switchcase` arm of `Sim::prim`).
+            "sel" | "select"
+                if !(float
+                    || (pd
+                        && bang
+                        && self.node(node).is_ok_and(|x| x.name.starts_with(HV_SWITCH)))) =>
+            {
+                "a bang, a list or a symbol into"
+            }
+            "moses" if !float => "a bang, a list or a symbol into",
             "spigot" if inlet == 1 && !float && self.node(node).is_ok_and(|x| x.name == HV_IF) => {
                 "a bang, a list or a symbol into the right inlet of"
             }
@@ -1569,6 +1585,17 @@ impl<'a> Sim<'a> {
                 self.pd_route_static(n, node, msg, cur, ops, depth)?;
                 return Ok(true);
             }
+            // A bang into a pd-mode `sel` / `select`: Pd's post, and nothing is sent ([`PD_SEL_BANG_POST`]; hvcc's
+            // switchcase sends it out of the reject outlet).
+            if !route
+                && matches!(msg.first(), Some(MAtom::Bang))
+                && self.patch.compat.follows_pd()
+                && matches!(self.syn_origin.get(&node), Some((_, c)) if c == "sel" || c == "select")
+            {
+                // `pd_bang_post_words("select")` is `PD_SEL_BANG_POST`'s words (selbang_tests.rs pins both).
+                self.pd_bang_post(n, "select", cur, ops)?;
+                return Ok(true);
+            }
             let first = match msg.first() {
                 Some(a) => a,
                 None => return Ok(true),
@@ -1945,6 +1972,16 @@ impl<'a> Sim<'a> {
                     MAX_SENDS
                 ),
             ));
+        }
+        // A bang into a pd-mode class with no bang method whose expansion would pass it on (`moses`): Pd's post.
+        if inlet == 0 && matches!(msg.first(), Some(MAtom::Bang)) && self.patch.compat.follows_pd()
+        {
+            if let Some((_, c)) = self.syn_origin.get(&node) {
+                if pd_no_bang_entry(c, &n.name) {
+                    let c = c.clone();
+                    return self.pd_bang_post(n, &c, cur, ops);
+                }
+            }
         }
         if self.in_lifted(node) {
             // A lifted class reached from a scheduled dispatch an instant that does not fold it (`folds_at`): the
@@ -2545,6 +2582,11 @@ pub(super) fn pd_trigger_f(msg: &[MAtom]) -> Option<f32> {
 #[path = "simflow_cycle286_tests.rs"]
 mod simflow_cycle286_tests;
 
+/// A bang into `sel` / `select` in the pd modes: Pd's post, on the static schedule and the run-time queue.
+#[cfg(test)]
+#[path = "selbang_tests.rs"]
+mod selbang_tests;
+
 /// A control send a scheduled dispatch reaches, on the static loadbang schedule in the pd modes.
 #[cfg(test)]
 #[path = "simdelsend_tests.rs"]
@@ -2732,6 +2774,28 @@ impl<'a> Sim<'a> {
     /// them, `trigger` is Pd's and a box that cannot take one refuses it ([`pd_sym_ready`]).
     fn pd_static(&self) -> bool {
         self.patch.compat.follows_pd() && self.tq.is_none()
+    }
+
+    /// Pd's post for a bang into a box of `class`, which has no bang method ([`pd_bang_post_words`]), as an `error`
+    /// print; nothing is sent. From a scheduled dispatch it is printed under a `print`'s rule.
+    fn pd_bang_post(
+        &self,
+        n: &Node,
+        class: &str,
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+    ) -> Result<(), String> {
+        if cur.is_some() && !(self.line_static && self.pd_static()) {
+            return Err(cerr(n, PD_BANG_DISPATCH_REFUSAL));
+        }
+        ops.push(CtlOp::Print {
+            label: "error".to_string(),
+            atoms: pd_bang_post_words(class)
+                .into_iter()
+                .map(MAtom::Sym)
+                .collect(),
+        });
+        Ok(())
     }
 
     /// Pd's `symbol` ([`super::PD_SYMBOL`], src/x_connective.c `pdsymbol_*`) at the loadbang instant: the cell starts
