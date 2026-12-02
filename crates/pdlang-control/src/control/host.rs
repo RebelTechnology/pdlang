@@ -434,7 +434,7 @@ pub fn with_host_atoms<R>(a: HostAtoms, f: impl FnOnce() -> R) -> R {
     f()
 }
 
-/// The largest `--max-host-pending` the driver accepts: a node index fits the queue's 16-bit fields.
+/// The largest `--max-host-pending` the driver accepts (the bound docs/CLI.md states).
 pub const HOST_PENDING_FLAG_MAX: u32 = 65535;
 
 /// The host ABI's size settings of one build (docs/DESIGN-host-abi.md section 3): one value for the whole build,

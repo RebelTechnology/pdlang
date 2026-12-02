@@ -3614,3 +3614,22 @@ fn host_send_names_a_plain_send_and_an_unused_name_warns() {
         assert!(err.contains("--host-send"), "{}", err);
     }
 }
+
+/// A patch on the host-parameter route only through `--host-send` (no extern box) whose control part meets the
+/// signal graph in a way the queue does not lower is refused with the coupling's cause, not a compiler panic.
+#[test]
+fn host_send_with_a_signal_coupling_the_queue_refuses_is_an_error() {
+    let d = Dir::new("hs_couple");
+    let text = "#N canvas 0 0 400 300 12;\n#X obj 10 10 loadbang;\n#X obj 10 40 s x;\n#X obj 120 10 r x;\n\
+                #X obj 10 100 noise~;\n#X obj 10 140 phasor~ 1;\n#X obj 10 180 dac~;\n#X connect 0 0 1 0;\n\
+                #X connect 2 0 4 1;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
+    let (rc, err, _) = hr_ir(&d, text, &[]);
+    assert_eq!((rc, err.as_str()), (0, ""));
+    let (rc, err, _) = hr_ir(&d, text, &["--host-send=x"]);
+    assert_eq!(rc, EXIT_ERROR, "{}", err);
+    assert!(
+        err.contains("error: ") && err.contains("`phasor~` (object 4) inlet 1"),
+        "{}",
+        err
+    );
+}

@@ -1296,7 +1296,7 @@ with all of its 18 internal buses admitted, grew from 38096 to 49136 B ARM `.tex
 `--host-receive-all` only, where nobody chose the names; a receive the user exposed by name (`--host-receive=NAME`) is
 admitted whatever the count, and only the queue's own bounds (`MAX_QUEUE_TARGETS`, `MAX_QUEUE_STMTS`) can leave it out,
 with their cause (docs/DESIGN-host-abi.md section 7; unit test `sent_receives_exposed_by_name_are_not_capped`).
-FascinationMachine V's thumbv7em object `.text` today (main 6c04eb2e's build plus this rule): hvcc mode 19242 B with no plain
+FascinationMachine V's thumbv7em object `.text` with this rule: hvcc mode 19242 B with no plain
 receive exposed, 20036 B under `--host-receive-all` (3 of its 17 sent names admitted), 22496 B with all 17 named; pdlang mode
 35182 / 36976 / 41232 B (the loop's evidence `cycle352-worker1-r2ltdimm/fmv/`). Probes: the `hvfpar-h94*-hvcc` rows of `tests/cases/hvfpar.mk` (8 trace / audio rows; the `;`
 sender h94g is the documented exception, a warning and no entry point).

@@ -523,11 +523,7 @@ impl ControlPlan {
                 if let Some(n) = mixed_binop_inlet(patch) {
                     return Err(binop_mix_refusal(patch, n));
                 }
-                let n = patch
-                    .nodes
-                    .iter()
-                    .find(|n| matches!(extern_decl(n), Ok(Some(_))))
-                    .expect("an extern node");
+                let n = host_param_node(patch);
                 // Cycle 67 (w1-fm3): the text names the first extern, not the cause; append the first
                 // coupling the queue does not lower (B26: the prefix is unchanged).
                 let cause = param_coupling_failures(patch)
@@ -552,11 +548,7 @@ impl ControlPlan {
                         if let Some(n) = mixed_binop_inlet(patch) {
                             return Err(binop_mix_refusal(patch, n));
                         }
-                        let n = patch
-                            .nodes
-                            .iter()
-                            .find(|n| matches!(extern_decl(n), Ok(Some(_))))
-                            .expect("an extern node");
+                        let n = host_param_node(patch);
                         // Cycle 67 (w1-fm3): append the class check's / queue's own refusal (B26 prefix kept).
                         Err(param_signal_refusal_with(n, &qe))
                     }
@@ -2178,6 +2170,32 @@ pub(crate) fn random_seed_of(f: f32) -> Option<u32> {
         return None;
     }
     Some(f.trunc() as u32)
+}
+
+/// The node a host-parameter patch's signal-coupling refusal names: its first extern receive / send, or, in a patch
+/// that is on this route only through `--host-send`, its first plain send or message box that sends to a listed name.
+fn host_param_node(patch: &Patch) -> &Node {
+    if let Some(n) = patch
+        .nodes
+        .iter()
+        .find(|n| matches!(extern_decl(n), Ok(Some(_))))
+    {
+        return n;
+    }
+    let named = super::named_host_sends(patch);
+    let sends_named = |n: &Node| {
+        if is_send_obj(n) {
+            matches!(n.args.first(), Some(Arg::Sym(s)) if named.contains_key(s))
+        } else {
+            is_seq_msg(n)
+        }
+    };
+    patch
+        .nodes
+        .iter()
+        .find(|n| sends_named(n))
+        .or(patch.nodes.first())
+        .expect("a host-parameter patch has a node")
 }
 
 /// The plan of a run-time queue entry that takes the patch as decoupled from the signal graph. In libpd / pdlang mode
