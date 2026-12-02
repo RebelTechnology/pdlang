@@ -21,7 +21,9 @@ arguments(paths) -> ({NAME: {key: (value, file:line)}}, errors) returns them:
 - `HOST_BLOCKS.<name> := <N>...`: the host blocks of the `<row>-hb<N>` rows (host_block_rows), `name` the file's own
   family (every row of the file) or a patch of it;
 - `HOST_ATOMS.<patch> := float`: render.sh builds the patch's rows with --host-atoms=float (a libpd / pdlang patch
-  whose receivers take floats only, and a bang only as an `@hv_event` receiver).
+  whose receivers take floats only, and a bang only as an `@hv_event` receiver);
+- `HOST_PENDING.<patch> := <K>`: render.sh builds the patch's rows with --max-host-pending=<K> (the host messages
+  pending at once; one past them is refused, a `!` event).
 The names derived.mk writes (GENERATED) are never written by hand.
 
 An attribute that decides how an hvcc golden is rendered is part of its path (golden_dir):
@@ -76,7 +78,7 @@ ROW = re.compile(r"^([^#\s:][^:]*):((?:\s+\S+)*)\s*$")
 CHECK = re.compile(r"^\t(\S+) \$@ \$\^(.*)$")
 # An argument line, `<NAME>.<key> := <value>` (any NAME: one not in ARGS is an error).
 ARG = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\.(\S+)\s*:=\s*(.*)$")
-ARGS = ("RECEIVE_ALL", "EXT_PATH", "WASM_GOLDEN", "FMATH_HOST", "HOST_BLOCKS", "HOST_ATOMS")
+ARGS = ("RECEIVE_ALL", "EXT_PATH", "WASM_GOLDEN", "FMATH_HOST", "HOST_BLOCKS", "HOST_ATOMS", "HOST_PENDING")
 # The per-patch variables derived.mk writes (make_vars), taken from the qualifiers of the patch's goldens.
 GENERATED = ("SR", "FRAMES", "HOST_SENDS", "PARAM_INFO", "HVCC_GOLDEN")
 # The check whose patches' builds also write their IR (fma_patches) and whose thumbv7em rows keep it (derived_rows).

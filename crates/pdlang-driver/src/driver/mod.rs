@@ -342,9 +342,12 @@ fn refusal(file: &str, tree: &PdFile, s: &str) -> Diagnostic {
 }
 
 /// The run-time queue's refusal of the patch of `req` (`dev queue-diag`'s verdict on it, loaded again with the
-/// build's seeds, mode and exposed receives; its warnings dropped, the compile has reported its own); `None` when
-/// the queue builds the patch or the patch does not load.
-fn queue_refusal(req: &compile::Request) -> Option<String> {
+/// build's seeds, mode, exposed receives and host ABI sizes `host`; its warnings dropped, the compile has reported its
+/// own); `None` when the queue builds the patch or the patch does not load.
+fn queue_refusal(
+    req: &compile::Request,
+    host: &pdlang_control::control::HostOpts,
+) -> Option<String> {
     let (mut patch, _) =
         pdtree::load_patch_file_include(req.path, req.text, req.compat, req.include).ok()?;
     patch.random_seeds = req.random_seeds.clone();
@@ -361,6 +364,7 @@ fn queue_refusal(req: &compile::Request) -> Option<String> {
             req.text_line_cap,
             req.max_pending_messages,
             req.host_atoms,
+            host.clone(),
         )
     });
     verdict.err()
@@ -609,7 +613,12 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
     #[allow(clippy::result_large_err)]
     let (built, lowering_warnings) = compile::with_float_min_max(min_max, || {
         compile::with_embed(embed, || {
-            compile::with_ext_path(&o.ext_path, || compile::build_warned(&ctx, &req, check))
+            compile::with_ext_path(&o.ext_path, || {
+                // The host ABI's sizes (`--max-host-pending`, ...) are the build's thread setting, as `--host-atoms` is.
+                pdlang_control::control::with_host_opts(o.host_opts.clone(), || {
+                    compile::build_warned(&ctx, &req, check)
+                })
+            })
         })
     });
     let w = Where {
@@ -670,7 +679,7 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
             // A static-route refusal of a run-time input that names no cause of the queue's: ask the queue (only
             // after a refusal, so a compile that succeeds never pays for it).
             let cause = if diag::wants_queue_cause(&e) {
-                queue_refusal(&req)
+                queue_refusal(&req, &o.host_opts)
             } else {
                 None
             };

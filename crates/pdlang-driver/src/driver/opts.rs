@@ -60,6 +60,8 @@ pub(crate) struct Options {
     pub(crate) max_pending_messages: u32,
     /// `--host-atoms=float|all`: the host messages a pd-mode host receiver takes (default `all`).
     pub(crate) host_atoms: pdlang_control::control::HostAtoms,
+    /// The host ABI's sizes: `--max-host-pending=K`.
+    pub(crate) host_opts: pdlang_control::control::HostOpts,
     /// `--host-receive=<name>[,<name>...]`, every one in command-line order: the plain receives exposed to the host.
     pub(crate) host_receives: Vec<String>,
     /// `--host-receive-all`: expose every connected plain receive (hvcc's and libpd's rule).
@@ -349,6 +351,10 @@ OPTIONS:
                           into any receiver and, into a receiver of [print]s, hvcc's typed
                           element lists; float only 1-4 floats (a bang only for @hv_event),
                           the smallest pdlang_send, for a host that sends floats only (OWL).
+  --max-host-pending=<K>  The most host messages pending at once, 1..65535; default 256.
+                          pdlang_send answers 0 for one past it. Each pending node costs
+                          about 7 words of ctx, so a host that sends a few messages per
+                          block (OWL: 16) saves most of a small patch's ctx.
   --host-receive=<name>[,<name>...]
                           Expose these plain receives to the host (repeatable): each takes
                           pdlang_send (a bang, 1-4 floats) and has a
@@ -421,6 +427,8 @@ const KNOWN: &[&str] = &[
     "--symbol-prefix=",
     "--text-line-cap=",
     "--max-pending-messages=",
+    "--host-atoms=",
+    "--max-host-pending=",
     "--host-receive=",
     "--host-receive-all",
     "--ext-path=",
@@ -771,6 +779,21 @@ pub(crate) fn host_atoms_value(value: &str) -> Result<pdlang_control::control::H
     }
 }
 
+/// The value of `--max-host-pending=<K>`: an integer in 1..=65535. The error is the whole usage message (shared with
+/// the render commands' own parser), in `--max-pending-messages`'s style.
+pub(crate) fn max_host_pending_value(value: &str) -> Result<u32, String> {
+    let max = pdlang_control::control::HOST_PENDING_FLAG_MAX;
+    let why = match value.trim().parse::<u32>() {
+        Ok(n) if (1..=max).contains(&n) => return Ok(n),
+        Ok(_) => format!("must be 1..{}", max),
+        Err(e) => format!("{}", e),
+    };
+    Err(format!(
+        "invalid value '{}' in '--max-host-pending': {}",
+        value, why
+    ))
+}
+
 /// The names of one `--host-receive=<name>[,<name>...]` value; an empty name (an empty value, `a,,b`, a trailing comma)
 /// is the error (shared with the render commands' own parser).
 pub(crate) fn host_receive_names(value: &str) -> Result<Vec<String>, String> {
@@ -823,6 +846,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         text_line_cap: pdlang_control::control::TEXT_LINE_CAP,
         max_pending_messages: pdlang_control::control::PD_DELAY_SLOTS_MAX,
         host_atoms: pdlang_control::control::HostAtoms::All,
+        host_opts: Default::default(),
         host_receives: Vec::new(),
         host_receive_all: false,
         noise_seeds: None,
@@ -945,6 +969,10 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
             }
             _ if a.starts_with("--host-atoms=") => {
                 o.host_atoms = host_atoms_value(&a["--host-atoms=".len()..]).map_err(err)?
+            }
+            _ if a.starts_with("--max-host-pending=") => {
+                o.host_opts.max_pending =
+                    max_host_pending_value(&a["--max-host-pending=".len()..]).map_err(err)?
             }
             "--host-receive-all" => o.host_receive_all = true,
             _ if a.starts_with("--host-receive=") => o
@@ -1541,6 +1569,29 @@ mod tests {
                 m
             );
         }
+    }
+
+    /// `--max-host-pending=<K>`: 256 by default, an integer in 1..=65535, the last one wins; anything else (an empty
+    /// value too) is a usage error naming the value, in `--max-pending-messages`'s style.
+    #[test]
+    fn max_host_pending_is_parsed() {
+        let f = "--max-host-pending";
+        assert_eq!(opts(&["x.pd"]).host_opts.max_pending, 256);
+        for n in [1u32, 16, 256, 65535] {
+            let a = format!("{}={}", f, n);
+            assert_eq!(opts(&[&a, "x.pd"]).host_opts.max_pending, n);
+        }
+        let (a, b) = (format!("{}=8", f), format!("{}=300", f));
+        assert_eq!(opts(&[&a, &b, "x.pd"]).host_opts.max_pending, 300);
+        for bad in ["0", "65536", "-3", "abc", "", "6.5"] {
+            let m = msg(&[&format!("{}={}", f, bad), "x.pd"]);
+            assert!(
+                m.contains(&format!("invalid value '{}' in '{}'", bad, f)),
+                "{}",
+                m
+            );
+        }
+        assert!(msg(&[&format!("{}=0", f), "x.pd"]).contains("must be 1..65535"));
     }
 
     /// `--symbol-prefix=<id>`: empty by default, a C-identifier prefix as given, the last one wins;

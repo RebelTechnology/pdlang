@@ -201,9 +201,12 @@ $(foreach e,$(EVENTS),$(eval golden/libpd/$(basename $(notdir $(e))).out $(call 
 # - HOST_ATOMS.<patch> := float: a libpd / pdlang patch whose receivers take floats only (and a bang only as an
 #   `@hv_event` receiver); render.sh then builds it with --host-atoms=float. patch_host_atoms is `float` for such a
 #   patch (empty otherwise: the default, all).
+# - HOST_PENDING.<patch> := <K>: a patch whose rows bound the pending host messages; render.sh then builds it with
+#   --max-host-pending=<K>, in every mode. patch_host_pending is K for such a patch (empty otherwise: 256).
 patch_receive_all = $(RECEIVE_ALL.$*)
 patch_ext_path = $(strip $(EXT_PATH.$*))
 patch_host_atoms = $(strip $(HOST_ATOMS.$*))
+patch_host_pending = $(strip $(HOST_PENDING.$*))
 
 # The attributes of an hvcc golden's render, its folder's qualifiers (hvcc_goldens above): every render of the patch,
 # its golden's and its rows' outputs alike, takes them, the golden's from its folder name (the hvcc golden rules
@@ -248,7 +251,7 @@ host-thumbv7em.o: $(HOST_SRC)
 
 render_env = RECEIVE_ALL=$(patch_receive_all) EXT_PATH=$(patch_ext_path) SR=$(patch_sr) FRAMES=$(patch_frames) \
     HOST_SENDS=$(patch_host_sends) PARAM_INFO=$(patch_param_info) HOST_ATOMS=$(patch_host_atoms) \
-    IR_FACTS=$(patch_ir_facts)
+    HOST_PENDING=$(patch_host_pending) IR_FACTS=$(patch_ir_facts)
 # The `fma` check (tests/checks/fma, _fma.py): a patch whose rows have it (FMA_PATCHES, derived.mk) has render.sh write
 # each build's IR at -O0 and -O2 (IR_FACTS), and its rows wait for hvcc's facts of its C, golden/hvcc/<patch>.fma:
 # the `__hv_fma_f` count and the dead-chain analysis of tests/oracle/hvcc_gen.py's C, in hvccfma/<patch>/ (not a

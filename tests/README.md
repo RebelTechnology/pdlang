@@ -160,6 +160,10 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
     builds it with `--host-atoms=float` (docs/CLI.md). `make validate` fails on another value and on a patch with no
     libpd or pdlang row. `harness/irdiff_mode.sh` does not read it (`tools/irrows.py` lists the patch with
     `render.sh`'s receive rule and ext path only), so an irdiff compares such a patch at the default, `all`.
+  - `HOST_PENDING.<patch> := <K>`: a patch whose rows bound the host messages pending at once (`phab_pend`: its
+    events past the bound are `!` events); `tools/render.sh` then builds it with `--max-host-pending=<K>` (docs/CLI.md)
+    in every mode. `make validate` fails on a value that is not an integer 1..65535 other than the default 256, and on
+    a patch with no `.events` file. As `HOST_ATOMS`, an irdiff compares such a patch at the default.
   - `WASM_GOLDEN.<patch> := 1`, `FMATH_HOST.<patch> := <check>...` and `HOST_BLOCKS.<name> := <N>...`: the emcc
     golden of a patch's wasm32 row, its `-fmathhost` rows and the host-block rows (below, "Targets", "Maths from the
     host", "Host blocks").

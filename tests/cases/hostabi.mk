@@ -198,3 +198,17 @@ phab_midiout-hvcc: golden/hvcc-sends-info/phab_midiout.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
+
+# A full pending cap (HOST_PENDING, `--max-host-pending=4`) in every mode: `[r hpend @hv_param] -> [print p]` takes 4
+# messages before a block (floats and a list) and refuses the 5th and 6th (`!` events, which the oracles do not send:
+# hvcc's own input queue and Pd take every message); after the block the queue is free again, so 9 and 10 pass, then
+# 11..14 fill it once more and 15 is refused. Each golden is the prints `p: 1`, `p: 2`, `p: 3 4`, `p: 5`, `p: 9`, ...,
+# `p: 14`.
+HOST_PENDING.phab_pend := 4
+phab_pend-libpd phab_pend-pdlang: golden/libpd/phab_pend.out
+	exact $@ $^
+	trace $@ $^
+
+phab_pend-hvcc: golden/hvcc/phab_pend.out
+	exact $@ $^
+	trace $@ $^

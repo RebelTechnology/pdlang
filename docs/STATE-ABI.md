@@ -1173,7 +1173,8 @@ the corpus, see the cycle-93 fragment). `pdlang_render` has no host input: there
   `[r NAME]` passes one on and hvcc's `hv_sendBangToReceiver` sends one, unless the receiver's bang arm does not compile, which is then left out
   and answered 0, DESIGN-host-abi.md section 2), the entry of a receive
   hvcc delivers to but this plan could not make a host target (cycle 94, "Receives that HAVE an in-patch sender" below),
-  and when 256 host messages (`HOST_NODES`) are already pending (hvcc returns false when its 11 KB input ring buffer is
+  and when `K` host messages are already pending, `K` = `--max-host-pending` (256 by default, `HOST_NODES`; unit
+  test `max_host_pending_bounds_the_pending_host_messages`, row `phab_pend` at `K` = 4 in every mode) (hvcc returns false when its 11 KB input ring buffer is
   full; the capacities differ). hvcc's `1` for a hash no receiver has (it queues the message and drops it at the drain,
   [Q3] `default: return;`) has no counterpart: such a name has no entry, so a host has no index to send to (the suite's
   `tests/host.c` skips such a hash event and counts it on stderr). Lists past 4 atoms, hvcc mode's typed elements
@@ -1202,7 +1203,7 @@ once after `pdlang_init`, outside its clock) and `examples/host-c/main.c` (by th
 D6) does the same lookup for `Channel-A` / `Channel-B` (`harness/owl/README.md`).
 
 **Layout (cell group 4r, additive).** In a queue patch with host targets the node count is `N = S + 1 + F +
-256` (S = the delay slots, 8 x D in hvcc mode), the payload width `P >= 5`, and ONE word follows the scratch word: `q_hcnt` (u32, pending host messages,
+K` (S = the delay slots, 8 x D in hvcc mode; `K` = `--max-host-pending`, 256 by default), the payload width `P >= 5`, and ONE word follows the scratch word: `q_hcnt` (u32, pending host messages,
 init 0; incremented by a send, decremented when such a node is dispatched). A host message's node holds its `n` floats in
 payload words 0..n and the message **header** in word 4 (`HOST_MAX_FLOATS`): `n` in bits 0-7, atom `i`'s kind in bits
 `8 + 2i`, `9 + 2i` (0 bang, 1 float, 2 symbol; `pdlang_send` takes floats only so far, so the kinds are 1), a bang 0
@@ -1619,7 +1620,7 @@ Quotes: `harness/testdata/fire2-cycle64/hvcc_quotes.txt` ([E1]-[E10], [Q1]-[Q5],
 - **Layout (additive).** After the LAST pre-cycle-64 word of 4r (the scratch word, or `q_hcnt`), per env~ in plan order
   (hvcc's signal-function order): 1 word `n` (i32, `numSamplesInBuffer`), `window` f32 hanning weights, `2 x window`
   f32 buffer (hvcc's `bufferLength = 2 * windowSize`, [E5]). The node count gains one node per env~: `N = S + 1 + F
-  (+ 256 host) + E` (S = the delay slots); at most one env~ message is pending per env~ (stamped at or before the next frame, dispatched
+  (+ K host, `--max-host-pending`) + E` (S = the delay slots); at most one env~ message is pending per env~ (stamped at or before the next frame, dispatched
   before it, [Q2]). The payload width P is at least 1 (the dB float).
 - **Init.** `pdlang_init` calls `pdlang_env_init<k>(block)`: `n = 0`; the hanning weights computed AT RUN TIME with the
   target libm's `cosf` (nobuiltin) in hvcc's f32 order ([E5]), so native and wasm each match their own oracle. The

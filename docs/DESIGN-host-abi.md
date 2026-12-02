@@ -176,12 +176,17 @@ cost is that measured word. A plan could instead keep host atoms in a separate b
 with the node holding its slot; that saves the extra word on the non-host nodes and costs a slot index per host node:
 not worth it at N = 4 (most nodes of these plans are host nodes), worth measuring if a host needs a large N.
 
-**The pending cap becomes a flag**, `--max-host-pending=K` (default 256, today's `HOST_NODES`). A pending host node
+**The pending cap is a flag (H4, built)**, `--max-host-pending=K`: an integer 1..=65535, default 256 (`HOST_NODES`),
+one value for the whole build, in every mode (`control/host.rs` `HostOpts::max_pending`, carried onto the control-plan
+thread as `--host-atoms` is; `QueuePlan::host_nodes`); the (K+1)-th pending host message answers 0, as the 257th does
+at the default, and a build at 256 is the build before the flag. Rows `phab_pend` (`K` = 4, exact and trace in every
+mode). A pending host node
 costs `2 + P` words in hvcc mode and `3 + P` in the pd modes (`QLayout::of`: a u32 or f64 time, a target, the
 payload), so the default reserves 7 KB (hvcc) to 8 KB (pd modes) of ctx at P = 5, most of a small OWL patch's ctx
 (8.9 KB for 5_oscillator in hvcc mode in the prototype). OwlProgram's wrapper sends at most one message per parameter
 and button per block (PdlangPatch.cpp, `ab2fbcc2`), so `--max-host-pending=16` would cover it and save 240 nodes,
-6.7 KB (hvcc) to 7.7 KB (pd modes) of ctx per patch (from the layout formula; the build step measures it).
+6.7 KB (hvcc) to 7.7 KB (pd modes) of ctx per patch (from the layout formula; measured: OWL-PROFILING.md section 26,
+"H4").
 
 ## 4. Index addressing against `pdlang_param_info`
 

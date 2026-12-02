@@ -19,11 +19,11 @@ use super::{
     timing_bound_feeder, timing_bound_range, timing_bound_rel, touches_delay, unop_of,
     uses_control_tables, vcf_q_values, Arg, Edge, ExternKind, HashMap, HashSet, HostParam, InitRx,
     Node, NodeKind, Patch, PdArraySpec, QAtom, QCond, QDelay, QEnv, QMemo, QProc, QShape, QSim,
-    QSnap, QStmt, QTarget, QueuePlan, SynOrigin, TableDef, HOST_MAX_FLOATS, HOST_NODES,
-    HOST_SEL_ID_MAX, HV_DELAY_SLOTS, HV_IF, MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS,
-    MAX_QUEUE_TARGETS, MIDI_IN_RECEIVERS, PD_LINE_CELLS, PD_PIPE_FLUSH_REFUSAL, QE,
-    QUEUE_FLUSH_REFUSAL, QUEUE_HOST_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL,
-    QUEUE_SNAP_ENV_REFUSAL, QV, SYMBOLATOM_REFUSAL, TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
+    QSnap, QStmt, QTarget, QueuePlan, SynOrigin, TableDef, HOST_MAX_FLOATS, HOST_SEL_ID_MAX,
+    HV_DELAY_SLOTS, HV_IF, MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS, MAX_QUEUE_TARGETS,
+    MIDI_IN_RECEIVERS, PD_LINE_CELLS, PD_PIPE_FLUSH_REFUSAL, QE, QUEUE_FLUSH_REFUSAL,
+    QUEUE_HOST_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV,
+    SYMBOLATOM_REFUSAL, TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
 };
 
 #[cfg(test)]
@@ -3112,8 +3112,9 @@ fn bq_plan(
 ) -> Result<QueuePlan, String> {
     let (sim, sig_cells, osc_cells, envs, snaps) = pass0;
     let nflush = delays.iter().filter(|d| d.flushed).count();
+    // The nodes reserved for pending host messages: `--max-host-pending` (`HOST_NODES` by default).
     let host_nodes = if targets.iter().any(|t| t.host.is_some()) {
-        HOST_NODES
+        super::host_opts().max_pending
     } else {
         0
     };

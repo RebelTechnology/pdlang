@@ -59,7 +59,7 @@ pub fn main_entry() -> ExitCode {
 fn usage() -> String {
     "usage: pdlang <command> <file.pd> <out.o> [out.ll] [--noise-seed s1[,s2..]] \
      [--max-sample-rate <hz>] [--text-line-cap=<n>] [--max-pending-messages=<n>] \
-     [--host-receive=<name>[,<name>...]]... [--host-receive-all] \
+     [--host-atoms=float|all] [--max-host-pending=<K>] [--host-receive=<name>[,<name>...]]... [--host-receive-all] \
      [-fcompat=hvcc|libpd|pdlang] [-I <dir>]... \
      [--ext-path=<dir>]... [-march=<cpu>] [-mcpu=<cpu>]\n\
      \x20      pdlang --version\n\
@@ -203,6 +203,13 @@ fn dev(raw_args: &[String]) -> u8 {
                     return EXIT_USAGE;
                 }
             };
+            let (rest, host_opts) = match split_host_opts(&rest) {
+                Ok(x) => x,
+                Err(e) => {
+                    eprintln!("{}", e);
+                    return EXIT_USAGE;
+                }
+            };
             // The receives exposed to the host: the public driver's rule (`--host-receive`, `--host-receive-all`).
             let (rest, host_recv) = match split_host_receive(&rest) {
                 Ok(x) => x,
@@ -215,7 +222,8 @@ fn dev(raw_args: &[String]) -> u8 {
             let Some(pd) = rest.get(3) else {
                 eprintln!(
                     "usage: pdlang dev queue-diag <file.pd> [--random-seed s1,..] [-fcompat=<mode>] [--text-line-cap=<n>] \
-                     [--max-pending-messages=<n>] [--host-atoms=float|all] [--host-receive=<name>[,<name>...]] \
+                     [--max-pending-messages=<n>] [--host-atoms=float|all] [--max-host-pending=<K>] \
+                     [--host-receive=<name>[,<name>...]] \
                      [--host-receive-all] [--all]"
                 );
                 return EXIT_USAGE;
@@ -258,8 +266,10 @@ fn dev(raw_args: &[String]) -> u8 {
                 for l in pdlang_control::control::with_text_line_cap(text_line_cap, || {
                     pdlang_control::control::with_max_pending_messages(pool_cap, || {
                         pdlang_control::control::with_host_atoms(host_atoms, || {
-                            pdlang_control::control::with_host_receives(exposed.clone(), || {
-                                pdlang_codegen::lower::queue_refusal_census(&patch)
+                            pdlang_control::control::with_host_opts(host_opts.clone(), || {
+                                pdlang_control::control::with_host_receives(exposed.clone(), || {
+                                    pdlang_codegen::lower::queue_refusal_census(&patch)
+                                })
                             })
                         })
                     })
@@ -268,7 +278,14 @@ fn dev(raw_args: &[String]) -> u8 {
                 }
                 return 0;
             }
-            match queue_verdict(&patch, exposed, text_line_cap, pool_cap, host_atoms) {
+            match queue_verdict(
+                &patch,
+                exposed,
+                text_line_cap,
+                pool_cap,
+                host_atoms,
+                host_opts,
+            ) {
                 Ok(s) => {
                     println!("queue: OK {}", s);
                     0
@@ -296,12 +313,15 @@ pub(crate) fn queue_verdict(
     text_line_cap: usize,
     pool_cap: u32,
     host_atoms: pdlang_control::control::HostAtoms,
+    host_opts: pdlang_control::control::HostOpts,
 ) -> Result<String, String> {
     pdlang_control::control::with_text_line_cap(text_line_cap, || {
         pdlang_control::control::with_max_pending_messages(pool_cap, || {
             pdlang_control::control::with_host_atoms(host_atoms, || {
-                pdlang_control::control::with_host_receives(exposed, || {
-                    pdlang_codegen::lower::queue_diag(patch)
+                pdlang_control::control::with_host_opts(host_opts, || {
+                    pdlang_control::control::with_host_receives(exposed, || {
+                        pdlang_codegen::lower::queue_diag(patch)
+                    })
                 })
             })
         })
@@ -404,6 +424,14 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
             return EXIT_USAGE;
         }
     };
+    // `--max-host-pending=<K>`, anywhere in the argv, as the public driver.
+    let (args, host_opts) = match split_host_opts(&args) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{}", e);
+            return EXIT_USAGE;
+        }
+    };
     // `--host-receive=<names>` / `--host-receive-all`, anywhere in the argv, with the public driver's rule: a receive is
     // exposed only if it is one by itself (an attribute, a MIDI name, an unsent value GUI) or is named; every receive with
     // `--host-receive-all`.
@@ -500,7 +528,11 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
     #[allow(clippy::result_large_err)]
     let built = compile::with_float_min_max(min_max, || {
         compile::with_embed(embed, || {
-            compile::with_ext_path(&ext_path, || compile::build(&ctx, &req, dump))
+            compile::with_ext_path(&ext_path, || {
+                pdlang_control::control::with_host_opts(host_opts, || {
+                    compile::build(&ctx, &req, dump)
+                })
+            })
         })
     });
     let module = match built {
@@ -608,6 +640,22 @@ fn split_host_atoms(
         }
     }
     Ok((out, atoms))
+}
+
+/// Strip the host ABI's size options from the argv: `--max-host-pending=<K>` (the last one wins); the defaults
+/// ([`pdlang_control::control::HostOpts::default`]) for each one absent.
+fn split_host_opts(
+    args: &[String],
+) -> Result<(Vec<String>, pdlang_control::control::HostOpts), String> {
+    let mut out = Vec::new();
+    let mut o = pdlang_control::control::HostOpts::default();
+    for a in args {
+        match a.strip_prefix("--max-host-pending=") {
+            Some(v) => o.max_pending = driver::opts::max_host_pending_value(v)?,
+            None => out.push(a.clone()),
+        }
+    }
+    Ok((out, o))
 }
 
 /// The host-receive options of a `render-emit-*` / `dev` argv: the `--host-receive=<name>[,<name>...]` names in order and
