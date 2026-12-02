@@ -200,11 +200,62 @@ fn refuses(mode: CompatMode) {
         (a, vec![fl(&[1.0])[0], b]),
         (a, vec![b]),
         (a, fl(&[1.0, 2.0, 3.0, 4.0, 5.0])),
-        (a, Vec::new()),
+        (a, fl(&[1.0; 16])),
     ];
+    // hvcc mode: a bang only to an `@hv_event` receiver (the pd modes give `a` one, `pd_modes_take_a_bang_by_mask`)
+    let calls = if mode == CompatMode::Hvcc {
+        calls.into_iter().chain([(a, Vec::new())]).collect()
+    } else {
+        calls
+    };
     let (_, rcs, seen) = run(mode, &calls);
     assert_eq!(rcs, vec![0; calls.len()], "{:?}", mode);
     assert!(seen.is_empty(), "{:?}: {:?}", mode, seen);
+}
+
+/// The pd modes' kind mask (`queue_init.rs` `host_index_table`): the input entry's word is its target with bit 16 + n
+/// set for each count n it takes, so the `@hv_param` receive `a` takes a bang (n = 0) beside 1..=4 floats and the
+/// bang prints; hvcc mode keeps its count packing, and `a` no bang.
+#[test]
+fn pd_modes_take_a_bang_by_mask() {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let (desc, _, _) = run(mode, &[]);
+        let a = index_of(&desc, "a");
+        let (_, rcs, seen) = run(mode, &[(a, Vec::new()), (a, fl(&[2.0]))]);
+        assert_eq!(rcs, vec![1, 1], "{mode:?}");
+        assert_eq!(
+            seen,
+            vec![
+                (0, "a".to_string(), "bang".to_string()),
+                (64, "a".to_string(), "2.0".to_string())
+            ],
+            "{mode:?}"
+        );
+    }
+    let table = |mode: CompatMode| {
+        let mut p = pdparse::parse_patch(PATCH).expect("parses");
+        p.compat = mode;
+        let q = pdlang_control::control::ControlPlan::build(&p)
+            .expect("lowers")
+            .expect("control")
+            .queue
+            .expect("a queue");
+        let t = |n: &str| {
+            let h = pdlang_control::control::hv_hash_str(n);
+            let k = q.targets.iter().rposition(|t| t.host == Some(h)).unwrap() as i32;
+            (q.params.iter().position(|e| e.hash == h).unwrap(), k)
+        };
+        let ((ia, ta), (ie, te)) = (t("a"), t("e"));
+        let w = crate::lower::queue_init::host_index_table(&q);
+        (w[ia], ta, w[ie], te)
+    };
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let (wa, ta, we, te) = table(mode);
+        assert_eq!((wa, we), (ta | 0x1f << 16, te | 0x1f << 16), "{mode:?}");
+    }
+    // hvcc: `target | (npay - lo) << 16 | lo << 24`, lo = 1 without a bang, 0 with one
+    let (wa, ta, we, te) = table(CompatMode::Hvcc);
+    assert_eq!((wa, we), (ta | 3 << 16 | 1 << 24, te | 4 << 16), "hvcc");
 }
 
 #[test]

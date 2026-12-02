@@ -1,7 +1,0 @@
-0 msg h3s s:symbol s:foo
-64 msg h3p s:symbol s:foo
-64 msg !h3s s:symbol s:nope
-128 msg !h3k s:symbol s:foo
-128 float h3k 2
-192 msg h3p s:symbol s:foo
-192 bang h3s

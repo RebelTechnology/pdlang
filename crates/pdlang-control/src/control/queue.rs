@@ -464,7 +464,7 @@ pub struct QTarget {
     /// A host target charged a budget slot for its bang (`QSim::target_charge`): an `@hv_event` receiver, or a
     /// plain receive no one sends to. Whether a host target takes a bang is [`Self::host_takes`]`(0)`.
     pub host_bang: bool,
-    /// A host target's arms: the message header ([`Self::host_header`], [`Self::host_sym_header`]) each arm of the
+    /// A host target's arms: the message header ([`Self::host_header`]) each arm of the
     /// body's `If` chain tests, in chain order (the last one is the chain's final `else`). These are the messages the
     /// target takes: `pdlang_send` answers 0 for any other (docs/DESIGN-host-abi.md section 5).
     pub host_hdrs: Vec<u32>,
@@ -480,18 +480,6 @@ impl QTarget {
     /// `i`'s kind in bits `8 + 2i`, `9 + 2i` (0 bang, 1 float, 2 symbol). A bang (n = 0) is 0.
     pub const fn host_header(n: u32) -> u32 {
         n | ((((1u32 << (2 * n)) - 1) & 0x5555_5555) << 8)
-    }
-
-    /// The header of a pd-mode host message whose atom 0 is a symbol (docs/DESIGN-host-abi.md section 3): `kinds`
-    /// the atoms' kinds (0 bang, 1 float, 2 symbol; at most HOST_MAX_FLOATS), and atom 0's symbol id `id0`
-    /// ([`QueuePlan::syms`]) in bits 16-31, so one compare of the header selects a selector's arm. `id0` is below
-    /// [`super::HOST_SEL_ID_MAX`].
-    pub fn host_sym_header(kinds: &[u32], id0: u32) -> u32 {
-        let mut h = kinds.len() as u32;
-        for (i, k) in kinds.iter().enumerate() {
-            h |= k << (8 + 2 * i);
-        }
-        h | id0 << 16
     }
 
     /// Does this host target take a message of `n` floats (`n` = 0: a bang)?

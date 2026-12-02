@@ -9,13 +9,14 @@
 # row. tests/host.c sends a `msg` event's typed atoms through pdlang_send, which takes floats and a bang only and
 # refuses the rest (a symbol, a bang among other atoms, more than 4 atoms), and a refused send fails the render
 # (exit 3), so these rows fail until the compiler takes symbols, selectors and longer lists (docs/DESIGN-host-abi.md
-# section 9, H3). Their goldens are made as any golden is once a row names them; a `#off` row names none, so
-# `make golden` skips them.
+# section 9, H3: phab_route and phab_symbol wait for the symbol lookup and selectors, whose events must also name
+# symbols the patch knows until the run-time pool, S6; phab_print, phab_unpack and phab_selector for symbols after
+# the first atom, H3b; phab_list6 for `--max-host-atoms`, H4; phab_hvbang for hvcc mode's elements, H3b). Their
+# goldens are made as any golden is once a row names them; a `#off` row names none, so `make golden` skips them.
 #
 # The `$0` rows (phab_dollar0, phab_dz_root) send floats only to a `$0` receive, named as pdlang expands it (the name
 # a host finds in pdlang_param_info): the root canvas 1001, the k-th abstraction instance 1001 + k, as Pd counts
-# them. oracle/libpd_render.c maps each such name to Pd's numbering, which starts at libpd's own root number. A bang
-# into a plain `$0` receive is left out: pdlang_send gives a bang only to an `@hv_event` receiver (H3).
+# them. oracle/libpd_render.c maps each such name to Pd's numbering, which starts at libpd's own root number.
 #
 # What each golden's trace holds (each patch's audio is silence):
 # - phab_print: `[r hab_in] -> [print hab]`, every shape: Pd prints `bang`, `3`, `symbol foo`, `foo` (a lone
@@ -104,30 +105,10 @@ phab_dz_root-libpd phab_dz_root-pdlang: golden/libpd/phab_dz_root.out
 	exact $@ $^
 	trace $@ $^
 
-# The pd modes' host bang, `symbol S` and selector messages (docs/DESIGN-host-abi.md section 2): each patch names
-# the symbols its accepted events send, so they are in the plan's symbol table, and a `!` event is one pdlang_send
-# answers 0 (the oracle sends nothing for it).
-# - phab_h3bang: a bang into a plain `@hv_param` receive feeding `[print b]` and `[f 7] -> [print f]`: `b: bang`,
-#   `f: 7`, then a float, a bang and a list (`[f]` takes the list's first atom).
-# - phab_h3sym: `symbol foo` into `[symbol]` and `[print p]` (the loadbang's `[symbol foo(` into the `[symbol]`'s
-#   right inlet makes `foo` known); refused: `symbol nope` (no id), `symbol foo` into a receive whose `[+ 1]` has no
-#   symbol arm.
-# - phab_h3route: `set`, `set 3`, `foo 1 2`, `foo 1 2 3` into `[route set foo]`, a float and `symbol set` (the
-#   selector `symbol` is no case) into its reject outlet; refused: `bar 4` (no id).
-# - phab_h3notab: a plan with no symbol table (`[+ 1]` only): every symbol atom refused, the floats printed.
+# The pd modes' host bang into every receiver (docs/DESIGN-host-abi.md section 2): a bang into a plain `@hv_param`
+# receive (no `@hv_event`) feeding `[print b]` and `[f 7] -> [print f]`: `b: bang`, `f: 7`, then a float, a bang
+# and a list (`[f]` takes the list's first atom).
 phab_h3bang-libpd phab_h3bang-pdlang: golden/libpd/phab_h3bang.out
-	exact $@ $^
-	trace $@ $^
-
-phab_h3sym-libpd phab_h3sym-pdlang: golden/libpd/phab_h3sym.out
-	exact $@ $^
-	trace $@ $^
-
-phab_h3route-libpd phab_h3route-pdlang: golden/libpd/phab_h3route.out
-	exact $@ $^
-	trace $@ $^
-
-phab_h3notab-libpd phab_h3notab-pdlang: golden/libpd/phab_h3notab.out
 	exact $@ $^
 	trace $@ $^
 

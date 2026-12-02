@@ -20,10 +20,10 @@ use super::{
     uses_control_tables, vcf_q_values, Arg, Edge, ExternKind, HashMap, HashSet, HostParam, InitRx,
     Node, NodeKind, Patch, PdArraySpec, QAtom, QCond, QDelay, QEnv, QMemo, QProc, QShape, QSim,
     QSnap, QStmt, QTarget, QueuePlan, SynOrigin, TableDef, HOST_MAX_FLOATS, HOST_NODES,
-    HOST_SEL_ID_MAX, HV_DELAY_SLOTS, HV_IF, MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS,
-    MAX_QUEUE_TARGETS, MIDI_IN_RECEIVERS, PD_LINE_CELLS, PD_PIPE_FLUSH_REFUSAL, QE,
-    QUEUE_FLUSH_REFUSAL, QUEUE_HOST_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL,
-    QUEUE_SNAP_ENV_REFUSAL, QV, SYMBOLATOM_REFUSAL, TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
+    HV_DELAY_SLOTS, HV_IF, MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS, MAX_QUEUE_TARGETS,
+    MIDI_IN_RECEIVERS, PD_LINE_CELLS, PD_PIPE_FLUSH_REFUSAL, QE, QUEUE_FLUSH_REFUSAL,
+    QUEUE_HOST_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV,
+    SYMBOLATOM_REFUSAL, TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
 };
 
 #[cfg(test)]
@@ -46,6 +46,10 @@ thread_local! {
     /// forces it off with `Some(false)` (the `pc223*` refusal tests) or on with `Some(true)`.
     pub(in crate::control) static LOOPS_TEST: std::cell::Cell<Option<bool>> =
         const { std::cell::Cell::new(None) };
+    /// A unit-test fault: the pd modes' added bang arm of the host receiver of this name fails after it was generated,
+    /// as an arm that does not compile ([`bq_host_targets`]); `ControlPlan::build` carries it onto its build thread.
+    pub(in crate::control) static HOST_BANG_FAIL_TEST: std::cell::RefCell<Option<String>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// May this build emit a [`QStmt::Loop`]? On for every real build; a unit test may force it off (or on) with
@@ -810,8 +814,8 @@ struct BqCtx {
     /// A delay no rule bounds may take the capped pool ([`bq_delay_bounds`]); [`build_queue`] sets it only after the
     /// builds without it refuse.
     cap: bool,
-    /// The pd modes' host message kinds past floats ([`bq_host_targets`]); [`build_queue_with`] clears it when the
-    /// build with them fails.
+    /// The pd modes' host bang for every receiver ([`bq_host_targets`]); [`build_queue_with`] clears it when the build
+    /// with it fails.
     host_kinds: bool,
 }
 
@@ -859,9 +863,9 @@ fn build_queue_with(
     };
     bq_text_shapes(patch, &mut c)?;
     let syms = bq_mkfn_domains(patch, &mut c, &params)?;
-    // The pd modes' host bang, symbol and selector arms are each left out where they do not compile
-    // (`bq_host_targets`); were the plan then to fail later (a budget the arms spent), it is built without any of
-    // them, so no plan that builds with floats only is refused for them.
+    // The pd modes' host bang arms are each left out where they do not compile (`bq_host_targets`); were the plan
+    // then to fail later (a budget the arms spent), it is built without any of them, so no plan that builds without
+    // them is refused for them.
     let build =
         |c: &BqCtx, syms: super::SymTab, params: Vec<HostParam>, plain: Vec<(usize, String)>| {
             let (pass0, shared) = bq_passes(patch, c, syms)?;
@@ -1630,7 +1634,7 @@ fn bq_pass<'q>(
     let (sig_cells, osc_cells) = bq_sig_cells(patch, &mut sim)?;
     let (snap_nodes, thr_nodes, tabpd_nodes) = bq_probe_cells(&mut sim)?;
     bq_init_target(&mut sim, &c.inits)?;
-    bq_host_targets(&mut sim, patch, &c.host_names, &c.host_events, c.host_kinds)?;
+    bq_host_targets(&mut sim, &c.host_names, &c.host_events, c.host_kinds)?;
     let envs = bq_env_targets(&mut sim)?;
     let snaps = bq_snap_targets(&mut sim, &snap_nodes)?;
     bq_thr_targets(&mut sim, &thr_nodes)?;
@@ -1977,37 +1981,19 @@ fn bq_init_target(sim: &mut QSim, inits: &[usize]) -> Result<(), String> {
     Ok(())
 }
 
-/// One atom of a host arm's message: a payload word read as a float or as a symbol id, or a constant.
-enum HostAtom {
-    /// Payload word `j` as a float.
-    F(u32),
-    /// Payload word `j` as a run-time symbol id ([`QAtom::Id`]).
-    Id(u32),
-    /// A constant selector.
-    Sym(String),
-    Bang,
-}
-
-/// One arm of a host target: the message of `atoms` sent into every receive `rs` of the name, its `Let`s of the
-/// payload words first.
-fn bq_host_arm(sim: &mut QSim, rs: &[usize], atoms: &[HostAtom]) -> Result<Vec<QStmt>, String> {
+/// One arm of a host target: the message of `k` floats (payload words `0..k`; `k` = 0: a bang) sent into every
+/// receive `rs` of the name, its `Let`s of the payload words first.
+fn bq_host_arm(sim: &mut QSim, rs: &[usize], k: u32) -> Result<Vec<QStmt>, String> {
     let mut arm = Vec::new();
     let mut msg = Vec::new();
-    for a in atoms {
-        msg.push(match a {
-            HostAtom::F(j) | HostAtom::Id(j) => {
-                let l = sim.nloc;
-                sim.nloc += 1;
-                arm.push(QStmt::Let(l, QE::Pay(*j)));
-                if matches!(a, HostAtom::F(_)) {
-                    QAtom::F(QV::L(l))
-                } else {
-                    QAtom::Id(QV::L(l))
-                }
-            }
-            HostAtom::Sym(s) => QAtom::Sym(s.clone()),
-            HostAtom::Bang => QAtom::Bang,
-        });
+    for j in 0..k {
+        let l = sim.nloc;
+        sim.nloc += 1;
+        arm.push(QStmt::Let(l, QE::Pay(j)));
+        msg.push(QAtom::F(QV::L(l)));
+    }
+    if k == 0 {
+        msg.push(QAtom::Bang);
     }
     for r in rs {
         sim.emit(*r, 0, &msg, &mut arm, 0)?;
@@ -2015,36 +2001,10 @@ fn bq_host_arm(sim: &mut QSim, rs: &[usize], atoms: &[HostAtom]) -> Result<Vec<Q
     Ok(arm)
 }
 
-/// The selectors a pd-mode host receiver gets an arm for (docs/DESIGN-host-abi.md section 2): each symbol case of a
-/// `route` its receives feed (`route_anything` matches the message's selector), in the boxes' order, once each; the
-/// message kinds Pd dispatches by name (`bang`, `float`, `symbol`, `list`, `pointer`) are not selectors here.
-fn bq_host_selectors(sim: &QSim, user: &Patch, rs: &[usize]) -> Vec<String> {
-    let mut sels: Vec<String> = Vec::new();
-    for r in rs {
-        for (d, inlet) in sim.out.get(&(*r, 0)).cloned().unwrap_or_default() {
-            let u = sim.origin.get(&d).map(|o| o.0).unwrap_or(d);
-            let Some(n) = user.node(u).filter(|n| n.name == "route" && inlet == 0) else {
-                continue;
-            };
-            for a in &n.args {
-                if let Arg::Sym(s) = a {
-                    let kind =
-                        matches!(s.as_str(), "bang" | "float" | "symbol" | "list" | "pointer");
-                    if !kind && !sels.contains(s) {
-                        sels.push(s.clone());
-                    }
-                }
-            }
-        }
-    }
-    sels
-}
-
-/// Targets 1: one HOST target per host receiver. `kinds` (the pd modes only): each receiver also takes a bang, a
-/// `symbol S` and its selectors where they compile ([`build_queue_with`] builds without them if the plan then fails).
+/// Targets 1: one HOST target per host receiver. `kinds` (the pd modes only): every receiver also takes a bang where
+/// its bang arm compiles ([`build_queue_with`] builds without these arms if the plan then fails).
 fn bq_host_targets(
     sim: &mut QSim,
-    user: &Patch,
     host_names: &[String],
     host_events: &HashSet<String>,
     kinds: bool,
@@ -2058,12 +2018,11 @@ fn bq_host_targets(
     // method (the queue's per-class model, `QSim::emit`); a continuation two arms share is outlined by the
     // shared-body pass like any other.
     //
-    // The pd modes (`kinds`) add Pd's other host messages, each as `[r NAME]` passes it on (`receive_bang`,
-    // `receive_symbol`, `receive_anything`, src/x_connective.c): a bang for every receiver, `symbol S` (atom 1 a
-    // run-time symbol id), and each selector of `bq_host_selectors` alone and with 1..=HOST_MAX_FLOATS-1 floats. Such
-    // an arm is built only when it compiles: it is tried on a copy of the sim and left out when it fails (a box that
-    // cannot take a run-time symbol, `QUEUE_SYMID_REFUSAL`), so the receiver does not take that message and
-    // `pdlang_send` answers 0 for it; no arm of these refuses the plan.
+    // The pd modes (`kinds`) give every receiver a bang, as `[r NAME]` passes one on (`receive_bang`,
+    // src/x_connective.c), after its float arms. A receiver that already takes one (an `@hv_event`, a plain receive
+    // no one sends to) keeps it as above; for the others the arm is built only when it compiles: it is tried on a
+    // copy of the sim and left out when it fails, so the receiver does not take a bang and `pdlang_send` answers 0
+    // for it (the entry's kind mask); the arm never refuses the plan.
     let pd = kinds && sim.p.compat.follows_pd();
     for name in host_names {
         let bang = host_events.contains(name);
@@ -2085,65 +2044,22 @@ fn bq_host_targets(
         sim.nloc += 1;
         let mut arms: Vec<(u32, Vec<QStmt>)> = Vec::new();
         for k in counts {
-            let atoms: Vec<HostAtom> = if k == 0 {
-                vec![HostAtom::Bang]
-            } else {
-                (0..k).map(HostAtom::F).collect()
-            };
-            arms.push((QTarget::host_header(k), bq_host_arm(sim, &rs, &atoms)?));
+            arms.push((QTarget::host_header(k), bq_host_arm(sim, &rs, k)?));
         }
-        if pd {
-            // Each optional arm: its selector (`None`: the bang) and the kinds of the payload words after it (1 a
-            // float, 2 a symbol id).
-            let mut opt: Vec<(Option<String>, Vec<u32>)> = Vec::new();
-            if !bang {
-                opt.push((None, Vec::new()));
-            }
-            // A `symbol S` reaches the first-hop boxes as a run-time symbol: only boxes that lower one may take it
-            // (the dispatcher's own first test, `QSim::send_inner`), so no copy is made for a receiver whose boxes
-            // cannot.
-            let takes_id = rs.iter().all(|r| {
-                sim.out.get(&(*r, 0)).is_none_or(|v| {
-                    v.iter()
-                        .all(|(d, i)| sim.p.node(*d).is_some_and(|n| sim.takes_sym_id(n, *i)))
-                })
+        if pd && !bang {
+            let saved = sim.clone();
+            let r = bq_host_arm(sim, &rs, 0);
+            #[cfg(test)]
+            let r = r.and_then(|a| {
+                if HOST_BANG_FAIL_TEST.with(|c| c.borrow().as_deref() == Some(name.as_str())) {
+                    Err("a test fault".to_string())
+                } else {
+                    Ok(a)
+                }
             });
-            if takes_id {
-                opt.push((Some("symbol".to_string()), vec![2]));
-            }
-            for s in bq_host_selectors(sim, user, &rs) {
-                for k in 0..HOST_MAX_FLOATS {
-                    opt.push((Some(s.clone()), vec![1; k as usize]));
-                }
-            }
-            for (sel, rest) in opt {
-                let saved = sim.clone();
-                let r = match sel {
-                    None => bq_host_arm(sim, &rs, &[HostAtom::Bang]).map(|a| (0, a)),
-                    Some(s) => {
-                        let id = sim.syms.intern(&s);
-                        let kinds: Vec<u32> =
-                            std::iter::once(2).chain(rest.iter().copied()).collect();
-                        let mut atoms = vec![HostAtom::Sym(s)];
-                        atoms.extend(rest.iter().zip(1u32..).map(|(k, j)| {
-                            if *k == 2 {
-                                HostAtom::Id(j)
-                            } else {
-                                HostAtom::F(j)
-                            }
-                        }));
-                        if id >= HOST_SEL_ID_MAX {
-                            Err(String::new())
-                        } else {
-                            bq_host_arm(sim, &rs, &atoms)
-                                .map(|a| (QTarget::host_sym_header(&kinds, id), a))
-                        }
-                    }
-                };
-                match r {
-                    Ok(a) => arms.push(a),
-                    Err(_) => *sim = saved,
-                }
+            match r {
+                Ok(a) => arms.push((QTarget::host_header(0), a)),
+                Err(_) => *sim = saved,
             }
         }
         let host_hdrs: Vec<u32> = arms.iter().map(|(k, _)| *k).collect();

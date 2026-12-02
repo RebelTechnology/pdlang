@@ -866,14 +866,8 @@ pub(super) struct QueueRt<'ctx> {
     pub(super) push: Option<FunctionValue<'ctx>>,
     /// Per descriptor entry, its packed host target or -1 ([`host_index_table`]): `pdlang_send`'s index table.
     pub(super) send_index: Vec<i32>,
-    /// The pd modes: `send_index` holds the kind mask, `pdlang_q_push` takes the header ([`build_queue_push`]).
+    /// The pd modes: `send_index` packs the kind mask ([`host_index_table`]).
     pub(super) send_pd: bool,
-    /// The pd modes: `pdlang_send`'s (target, header) pairs of the arms whose atom 0 is a symbol
-    /// ([`host_sel_table`]); empty when no host target has one (or `send_index` is empty).
-    pub(super) send_sel: Vec<(u32, u32)>,
-    /// The plan's symbol table (`QueuePlan::syms`) when `send_sel` is not empty: `pdlang_send` looks a symbol atom
-    /// up in it.
-    pub(super) send_syms: Vec<String>,
     /// Cycle 58: the parameter descriptor (exported by the ctx ABI only, `pdlang_param_info`).
     pub(super) params: Vec<pdlang_control::control::HostParam>,
     /// The queue block's layout, for the word of a plan cell ([`QLayout::cw`]).
@@ -1534,16 +1528,6 @@ pub(super) fn build_queue_init<'ctx>(
     } else {
         Vec::new()
     };
-    let send_sel = if send_index.is_empty() {
-        Vec::new()
-    } else {
-        host_sel_table(q)
-    };
-    let send_syms = if send_sel.is_empty() {
-        Vec::new()
-    } else {
-        q.syms.clone()
-    };
     let hv_bang = hv_bang_target(q);
     let push = if send_index.iter().any(|e| *e >= 0) || hv_bang.is_some() {
         Some(build_queue_push(module, builder, q, &lay))
@@ -1621,8 +1605,6 @@ pub(super) fn build_queue_init<'ctx>(
         push,
         send_index,
         send_pd: q.pd,
-        send_sel,
-        send_syms,
         params: q.params.clone(),
         lay: lay.clone(),
         sig_words: Vec::new(),
@@ -4055,9 +4037,7 @@ pub(super) fn hv_bang_target(q: &pdlang_control::control::QueuePlan) -> Option<u
 /// insertion number (FIFO behind everything already queued), so it runs at its ts in queue order. The node's payload
 /// is the floats in words 0..n and the message header in word `QTarget::HOST_HDR_WORD`, which the target's body
 /// branches on. Returns 1 queued, 0 when HOST_NODES host messages are already pending (hvcc's full input queue
-/// returns false). In the pd modes the function takes a 7th argument, the header `pdlang_send` computed (its atoms'
-/// kinds and a symbol atom 0's id, `QTarget::host_sym_header`), and `floats` holds each atom's word (a symbol's id
-/// as its f32 value); hvcc mode computes the all-float header from `n`.
+/// returns false).
 pub(super) fn build_queue_push<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
@@ -4067,18 +4047,17 @@ pub(super) fn build_queue_push<'ctx>(
     let llctx = module.get_context();
     let i32t = llctx.i32_type();
     let ptrt = llctx.ptr_type(AddressSpace::default());
-    let mut params: Vec<inkwell::types::BasicMetadataTypeEnum> = vec![
-        ptrt.into(),
-        i32t.into(),
-        i32t.into(),
-        llctx.f64_type().into(),
-        ptrt.into(),
-        i32t.into(),
-    ];
-    if q.pd {
-        params.push(i32t.into());
-    }
-    let fty = i32t.fn_type(&params, false);
+    let fty = i32t.fn_type(
+        &[
+            ptrt.into(),
+            i32t.into(),
+            i32t.into(),
+            llctx.f64_type().into(),
+            ptrt.into(),
+            i32t.into(),
+        ],
+        false,
+    );
     let f = module.add_function("pdlang_q_push", fty, Some(Linkage::Internal));
     // One copy for `pdlang_send` and `pdlang_process`'s `__hv_bang~` post: inlined into each, it would add its code
     // (about 300 B of M4 `.text`) per caller.
@@ -4103,19 +4082,17 @@ pub(super) fn build_queue_push<'ctx>(
             p(5).into_int_value(),
         ],
         p(3).into_float_value(),
-        q.pd.then(|| p(6).into_int_value()),
     );
     f
 }
 
 /// The descriptor index table of `pdlang_send` (docs/DESIGN-host-abi.md sections 4 and 5): per `QueuePlan::params`
-/// entry, the host target of an input entry (type 0, 2 or 4) and the messages of floats it takes. hvcc mode packs it
-/// as `target | (npay - lo) << 16 | lo << 24` where `lo` is 0 for a target that takes a bang (n = 0) and 1 otherwise,
-/// so a count `n` is taken iff `n - lo <= npay - lo` unsigned (`QTarget::host_takes`). The pd modes pack the kind
-/// mask: `target | mask << 16`, bit `n` of `mask` set iff the target takes `n` floats (`n` = 0: a bang, 0..=4, bits
-/// 16-20); a message whose atom 0 is a symbol is matched in [`host_sel_table`] instead. -1 for an output entry, and
-/// for an input entry whose name has no host target (a `QueuePlan::no_host_input` name). A host receiver has one
-/// target, so one target has the entry's hash; were there several, the entry takes the last.
+/// entry, the host target of an input entry (type 0, 2 or 4) and the counts it takes. hvcc mode packs it as `target |
+/// (npay - lo) << 16 | lo << 24` where `lo` is 0 for a target that takes a bang (n = 0) and 1 otherwise, so a count
+/// `n` is taken iff `n - lo <= npay - lo` unsigned (`QTarget::host_takes`). The pd modes pack the kind mask: `target |
+/// mask << 16`, bit `n` of `mask` (bits 16-20 of the word) set iff the target takes `n` floats (`n` = 0: a bang).
+/// -1 for an output entry, and for an input entry whose name has no host target (a `QueuePlan::no_host_input` name).
+/// A host receiver has one target, so one target has the entry's hash; were there several, the entry takes the last.
 pub(super) fn host_index_table(q: &pdlang_control::control::QueuePlan) -> Vec<i32> {
     q.params
         .iter()
@@ -4152,47 +4129,6 @@ pub(super) fn host_index_table(q: &pdlang_control::control::QueuePlan) -> Vec<i3
         .collect()
 }
 
-/// The pd modes' second kind table of `pdlang_send` (docs/DESIGN-host-abi.md section 5): `(target, header)` of every
-/// host target's arm whose message's atom 0 is a symbol (`symbol S`, a selector; `QTarget::host_sym_header`), in
-/// target order. A message whose atom 0 is a symbol is taken iff its target and header are a pair of it. Empty in
-/// hvcc mode.
-pub(super) fn host_sel_table(q: &pdlang_control::control::QueuePlan) -> Vec<(u32, u32)> {
-    if !q.pd {
-        return Vec::new();
-    }
-    q.targets
-        .iter()
-        .enumerate()
-        .filter(|(_, tg)| tg.host.is_some())
-        .flat_map(|(k, tg)| {
-            tg.host_hdrs
-                .iter()
-                .filter(|h| (*h >> 8) & 3 == 2)
-                .map(move |h| (k as u32, *h))
-        })
-        .collect()
-}
-
-/// `QTarget::host_header(n)` at run time: `n | (((1 << 2n) - 1) & 0x55555555) << 8`, the header of `n` floats.
-pub(super) fn host_float_header<'ctx>(
-    builder: &Builder<'ctx>,
-    n: IntValue<'ctx>,
-) -> IntValue<'ctx> {
-    let i32t = n.get_type();
-    let one = i32t.const_int(1, false);
-    let n2 = builder.build_left_shift(n, one, "hn2").unwrap();
-    let km = builder
-        .build_int_sub(builder.build_left_shift(one, n2, "hk").unwrap(), one, "hkm")
-        .unwrap();
-    let kinds = builder
-        .build_and(km, i32t.const_int(0x5555_5555, false), "hkd")
-        .unwrap();
-    let kinds = builder
-        .build_left_shift(kinds, i32t.const_int(8, false), "hks")
-        .unwrap();
-    builder.build_or(kinds, n, "hdr").unwrap()
-}
-
 /// The body of `pdlang_q_push`, emitted at the builder's block of `f`: with target `t` chosen
 /// (`tnn` = now, t, n; `ptrs` = the queue base, the n floats), answer 0 when HOST_NODES host messages are pending,
 /// else queue the message at its time with the floats as its payload and answer 1.
@@ -4206,7 +4142,6 @@ fn emit_q_push<'ctx>(
     ptrs: [PointerValue<'ctx>; 2],
     tnn: [IntValue<'ctx>; 3],
     ms: FloatValue<'ctx>,
-    pd_hdr: Option<IntValue<'ctx>>,
 ) {
     let [base, atoms] = ptrs;
     let [now, t, n] = tnn;
@@ -4363,12 +4298,19 @@ fn emit_q_push<'ctx>(
         builder.build_unconditional_branch(bsk).unwrap();
         builder.position_at_end(bsk);
     }
-    // the header after the atoms: the pd modes' as `pdlang_send` computed it; hvcc mode's `QTarget::host_header`,
-    // n | (((1 << 2n) - 1) & 0x55555555) << 8, every atom a float (n <= HOST_MAX_FLOATS, matched above)
-    let hdr = match pd_hdr {
-        Some(h) => h,
-        None => host_float_header(builder, n),
-    };
+    // the header after the atoms (`QTarget::host_header`): n | (((1 << 2n) - 1) & 0x55555555) << 8, every atom a
+    // float (n <= HOST_MAX_FLOATS, matched above)
+    let n2 = builder.build_left_shift(n, one, "hn2").unwrap();
+    let km = builder
+        .build_int_sub(builder.build_left_shift(one, n2, "hk").unwrap(), one, "hkm")
+        .unwrap();
+    let kinds = builder
+        .build_and(km, i32t.const_int(0x5555_5555, false), "hkd")
+        .unwrap();
+    let kinds = builder
+        .build_left_shift(kinds, i32t.const_int(8, false), "hks")
+        .unwrap();
+    let hdr = builder.build_or(kinds, n, "hdr").unwrap();
     let ph = builder
         .build_int_add(
             pbase,

@@ -456,140 +456,6 @@ fn clear_first_slot<'ctx>(
     }
 }
 
-/// A private constant global and its array type.
-type QSymGlobal<'ctx> = (
-    inkwell::values::GlobalValue<'ctx>,
-    inkwell::types::ArrayType<'ctx>,
-);
-
-/// The plan's symbol table (`QueuePlan::syms`) as two private constant globals of `module`, created once:
-/// `pdlang_qsyms` (every string, NUL-terminated, in id order) and `pdlang_qsymoff` (each id's `u32` offset into it).
-pub(super) fn qsym_globals<'ctx>(
-    module: &Module<'ctx>,
-    syms: &[String],
-) -> (QSymGlobal<'ctx>, QSymGlobal<'ctx>) {
-    let llctx = module.get_context();
-    let (i8t, i32t) = (llctx.i8_type(), llctx.i32_type());
-    let mut blob: Vec<u8> = Vec::new();
-    let mut offs = Vec::with_capacity(syms.len());
-    for s in syms {
-        offs.push(i32t.const_int(blob.len() as u64, false));
-        blob.extend_from_slice(s.as_bytes());
-        blob.push(0);
-    }
-    let bty = i8t.array_type(blob.len() as u32);
-    let oty = i32t.array_type(offs.len() as u32);
-    let g = |name: &str,
-             ty: inkwell::types::ArrayType<'ctx>,
-             init: inkwell::values::ArrayValue<'ctx>| {
-        module.get_global(name).unwrap_or_else(|| {
-            let g = module.add_global(ty, None, name);
-            g.set_initializer(&init);
-            g.set_constant(true);
-            g.set_linkage(Linkage::Private);
-            g
-        })
-    };
-    let bytes: Vec<IntValue<'ctx>> = blob
-        .iter()
-        .map(|c| i8t.const_int(*c as u64, false))
-        .collect();
-    let gb = g("pdlang_qsyms", bty, i8t.const_array(&bytes));
-    let go = g("pdlang_qsymoff", oty, i32t.const_array(&offs));
-    ((gb, bty), (go, oty))
-}
-
-/// `pdlang_q_symid(const char *s) -> i32`, internal: the id of the string `s` in the plan's symbol table
-/// ([`qsym_globals`]), -1 when no id has it (docs/DESIGN-host-abi.md section 5). A linear search in id order, each
-/// string compared byte by byte up to its NUL: the static tables are small (a plan's symbols, not a pool), and the
-/// search needs no sorted copy of the strings and no libc.
-pub(super) fn build_qsym_lookup<'ctx>(
-    module: &Module<'ctx>,
-    builder: &Builder<'ctx>,
-    syms: &[String],
-) -> FunctionValue<'ctx> {
-    let llctx = module.get_context();
-    let (i8t, i32t) = (llctx.i8_type(), llctx.i32_type());
-    let ptrt = llctx.ptr_type(AddressSpace::default());
-    let f = module.add_function(
-        "pdlang_q_symid",
-        i32t.fn_type(&[ptrt.into()], false),
-        Some(Linkage::Internal),
-    );
-    let ((gb, bty), (go, oty)) = qsym_globals(module, syms);
-    let s = f.get_nth_param(0).unwrap().into_pointer_value();
-    let entry = llctx.append_basic_block(f, "entry");
-    let bloop = llctx.append_basic_block(f, "sym");
-    let bstr = llctx.append_basic_block(f, "str");
-    let bcmp = llctx.append_basic_block(f, "cmp");
-    let beq = llctx.append_basic_block(f, "eq");
-    let bcont = llctx.append_basic_block(f, "cont");
-    let bnext = llctx.append_basic_block(f, "next");
-    let bhit = llctx.append_basic_block(f, "hit");
-    let bnone = llctx.append_basic_block(f, "none");
-    let zero = i32t.const_zero();
-    let one = i32t.const_int(1, false);
-    builder.position_at_end(entry);
-    builder.build_unconditional_branch(bloop).unwrap();
-    // k: the id tried
-    builder.position_at_end(bloop);
-    let k = builder.build_phi(i32t, "k").unwrap();
-    let more = builder
-        .build_int_compare(
-            IntPredicate::ULT,
-            k.as_basic_value().into_int_value(),
-            i32t.const_int(syms.len() as u64, false),
-            "more",
-        )
-        .unwrap();
-    builder.build_conditional_branch(more, bstr, bnone).unwrap();
-    builder.position_at_end(bstr);
-    let kv = k.as_basic_value().into_int_value();
-    // SAFETY: k < the table's length.
-    let op =
-        unsafe { builder.build_in_bounds_gep(oty, go.as_pointer_value(), &[zero, kv], "offp") }
-            .unwrap();
-    let off = builder
-        .build_load(i32t, op, "off")
-        .unwrap()
-        .into_int_value();
-    builder.build_unconditional_branch(bcmp).unwrap();
-    // i: the byte compared
-    builder.position_at_end(bcmp);
-    let i = builder.build_phi(i32t, "i").unwrap();
-    let iv = i.as_basic_value().into_int_value();
-    // SAFETY: the host's NUL-terminated string, read up to the first byte that differs from the table's string or
-    // its NUL; the table's string is NUL-terminated inside the blob.
-    let ap = unsafe { builder.build_in_bounds_gep(i8t, s, &[iv], "ap") }.unwrap();
-    let a = builder.build_load(i8t, ap, "a").unwrap().into_int_value();
-    let oi = builder.build_int_add(off, iv, "oi").unwrap();
-    let bp = unsafe { builder.build_in_bounds_gep(bty, gb.as_pointer_value(), &[zero, oi], "bp") }
-        .unwrap();
-    let bv = builder.build_load(i8t, bp, "b").unwrap().into_int_value();
-    let same = builder
-        .build_int_compare(IntPredicate::EQ, a, bv, "same")
-        .unwrap();
-    builder.build_conditional_branch(same, beq, bnext).unwrap();
-    builder.position_at_end(beq);
-    let end = builder
-        .build_int_compare(IntPredicate::EQ, a, i8t.const_zero(), "end")
-        .unwrap();
-    builder.build_conditional_branch(end, bhit, bcont).unwrap();
-    builder.position_at_end(bcont);
-    let i1 = builder.build_int_add(iv, one, "i1").unwrap();
-    builder.build_unconditional_branch(bcmp).unwrap();
-    i.add_incoming(&[(&zero, bstr), (&i1, bcont)]);
-    builder.position_at_end(bnext);
-    let k1 = builder.build_int_add(kv, one, "k1").unwrap();
-    builder.build_unconditional_branch(bloop).unwrap();
-    k.add_incoming(&[(&zero, entry), (&k1, bnext)]);
-    builder.position_at_end(bhit);
-    builder.build_return(Some(&kv)).unwrap();
-    builder.position_at_end(bnone);
-    builder.build_return(Some(&i32t.const_all_ones())).unwrap();
-    f
-}
-
 /// Code generation of one target body (control::QStmt).
 struct QGen<'a, 'ctx> {
     module: &'a Module<'ctx>,
@@ -640,8 +506,35 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
     /// plan's symbol table as two private constant globals created once per module, `pdlang_qsyms` (every string,
     /// NUL-terminated, in id order) and `pdlang_qsymoff` (each id's `u32` offset into it).
     fn sym_ptr(&self, v: FloatValue<'ctx>) -> PointerValue<'ctx> {
-        let i32t = self.module.get_context().i32_type();
-        let ((gb, bty), (go, oty)) = qsym_globals(self.module, &self.q.syms);
+        let llctx = self.module.get_context();
+        let (i8t, i32t) = (llctx.i8_type(), llctx.i32_type());
+        let syms = &self.q.syms;
+        let mut blob: Vec<u8> = Vec::new();
+        let mut offs = Vec::with_capacity(syms.len());
+        for s in syms {
+            offs.push(i32t.const_int(blob.len() as u64, false));
+            blob.extend_from_slice(s.as_bytes());
+            blob.push(0);
+        }
+        let bty = i8t.array_type(blob.len() as u32);
+        let oty = i32t.array_type(offs.len() as u32);
+        let g = |name: &str,
+                 ty: inkwell::types::ArrayType<'ctx>,
+                 init: inkwell::values::ArrayValue<'ctx>| {
+            self.module.get_global(name).unwrap_or_else(|| {
+                let g = self.module.add_global(ty, None, name);
+                g.set_initializer(&init);
+                g.set_constant(true);
+                g.set_linkage(Linkage::Private);
+                g
+            })
+        };
+        let bytes: Vec<IntValue<'ctx>> = blob
+            .iter()
+            .map(|c| i8t.const_int(*c as u64, false))
+            .collect();
+        let gb = g("pdlang_qsyms", bty, i8t.const_array(&bytes));
+        let go = g("pdlang_qsymoff", oty, i32t.const_array(&offs));
         let b = self.builder;
         let id = b.build_float_to_unsigned_int(v, i32t, "sym.id").unwrap();
         // SAFETY: an id is an index of the table (`QueuePlan::syms`), so both reads are inside the globals.
