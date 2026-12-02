@@ -1,0 +1,5 @@
+0 float A 0.25
+64+0.25 float B 0.75
+64+0.5 float A 0.5
+128 float A -0.75
+128 float B -0.5

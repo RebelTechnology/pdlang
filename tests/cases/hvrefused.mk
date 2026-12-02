@@ -611,7 +611,9 @@ c95n_runtime_phase-hvcc:
 ds14_cascade_s_chain_delay-hvcc:
 	refused $@ $^ 's~ (object 5): its input chain holds the delay-line object object 2 in a patch with cascaded delay lines: the order of that read against the signal send'"'"'s var read is not modelled'
 
-# host parameters
+# host parameters. hvcc compiles e97m and e97n; their host-parameter descriptors (one `@hv_param` each) equal those
+# of hvfpar-hp97k_lop_vd_host (Time 1 20 10) and hvfpar-hp97d_lop_in0_host (X 0 1 0.5), which `param-info` checks
+# against hvcc's (cases/hvfpar.mk).
 e97m_delread_time_host-hvcc:
 	refused $@ $^ 'a control edge into a signal object the queue does not drive: `*` (object 1) outlet 0 -> `delread~` (object 2) inlet 0 (its delay-time inlet re-seeks the read head from the table'"'"'s write head and re-arms two `__delay` timers in hvcc, libs/pd/delread~.pd; pdlang'"'"'s delay lines are a static schedule fixed at init, so a run-time delay time is not lowered)'
 

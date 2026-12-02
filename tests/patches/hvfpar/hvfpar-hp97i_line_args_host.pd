@@ -1,0 +1,17 @@
+#N canvas 0 0 600 400 10;
+#X obj 10 10 r Mix @hv_param 0 1 0.5;
+#X obj 10 50 * -1;
+#X obj 10 90 + 1;
+#X obj 10 130 pack f 300;
+#X obj 10 170 line 0 1 500;
+#X obj 150 170 osc~ 220;
+#X obj 150 230 *~;
+#X obj 150 280 dac~;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 2 0 3 0;
+#X connect 3 0 4 0;
+#X connect 4 0 6 1;
+#X connect 5 0 6 0;
+#X connect 6 0 7 0;
+#X connect 6 0 7 1;

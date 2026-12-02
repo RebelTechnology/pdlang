@@ -1,0 +1,9 @@
+#N canvas 0 0 500 300 10;
+#X obj 10 10 r hostE;
+#X obj 10 40 print TOP;
+#N canvas 0 0 200 200 sub 0;
+#X obj 10 10 r hostE;
+#X obj 10 40 print SUB;
+#X connect 0 0 1 0;
+#X restore 300 40 pd sub;
+#X connect 0 0 1 0;
