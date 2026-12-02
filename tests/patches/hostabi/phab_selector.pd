@@ -4,7 +4,6 @@
 #X msg 20 60 empty;
 #X obj 20 100 print msg;
 #X obj 220 60 print in;
-#X msg 320 20 set hello add2;
 #X connect 0 0 2 0;
 #X connect 1 0 2 0;
 #X connect 2 0 3 0;

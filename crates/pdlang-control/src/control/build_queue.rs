@@ -2025,6 +2025,20 @@ fn host_kind_seqs(len: usize, of: &[u32]) -> Vec<Vec<u32>> {
     seqs
 }
 
+/// hvcc mode: are the first-hop boxes of the receives `rs` all `[print]`s? Only such a receiver gets the typed-element
+/// arms: each is one print. Into any other box an arm compiles the box's continuation once more per element list
+/// (a `route` or a message box into a `trigger`, ...): on the 54 gated OWL patches the summed hvcc-mode M4 `.text`
+/// grew by 47.6% with arms for every receiver whose boxes take a run-time symbol, and by 21.4% with them for
+/// `[print]`, `route` / `select` and message-box receivers (docs/OWL-PROFILING.md section 26, "H3b").
+fn bq_hv_reads_whole(sim: &QSim, rs: &[usize]) -> bool {
+    rs.iter().all(|r| {
+        sim.out.get(&(*r, 0)).is_none_or(|v| {
+            v.iter()
+                .all(|(d, i)| *i == 0 && sim.p.node(*d).is_some_and(|n| n.name == "print"))
+        })
+    })
+}
+
 /// hvcc mode's host symbols (docs/DESIGN-host-abi.md section 5): every symbol atom of the patch's message boxes is
 /// given an id in the plan's table, so `pdlang_send` finds it; any other string is refused until the run-time pool
 /// (DESIGN-symbols.md S6).
@@ -2200,10 +2214,11 @@ fn bq_host_targets(
                         }
                     }
                 }
-            } else if takes_id {
+            } else if takes_id && bq_hv_reads_whole(sim, &rs) {
                 // hvcc mode: every typed element list of 1..=HOST_MAX_FLOATS elements that is not floats only or
-                // the bang, as `cReceive` passes it on (docs/DESIGN-host-abi.md section 2). The symbols a host may
-                // send are the ones the patch's message boxes name.
+                // the bang, as `cReceive` passes it on (docs/DESIGN-host-abi.md section 2), for a receiver whose
+                // first-hop boxes all read the whole message. The symbols a host may send are the ones the patch's
+                // message boxes name.
                 bq_hv_host_syms(sim, user);
                 for len in 1..=HOST_MAX_FLOATS as usize {
                     for kinds in host_kind_seqs(len, &[0, 1, 2]) {
