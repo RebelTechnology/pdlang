@@ -244,7 +244,7 @@ quick () {
   python3 "$HARNESS/test_variants.py" || fail "harness/test_variants.py failed"
   say "harness self-test (harness/test_irdiff_mode.sh: irdiff_mode.sh's stderr compare on fake pdlang binaries + its library-prefix selector)"
   sh "$HARNESS/test_irdiff_mode.sh" || fail "harness/test_irdiff_mode.sh failed"
-  say "harness self-test (harness/test_mkprobe.py: mkprobe.py rebuilds six committed probes from specs, one with an #A record, one with an array, two with sub-patches, + the \$<n> escape, sub-patch ports and its errors)"
+  say "harness self-test (harness/test_mkprobe.py: mkprobe.py rebuilds six committed probes from specs, one with an #A record, one with an array, two with sub-patches, + the \$<n>, comma and semicolon escapes, raw records' box indices, sub-patch ports and its errors; a comma box and a raw-record probe read back through the debug pdlang)"
   python3 "$HARNESS/test_mkprobe.py" || fail "harness/test_mkprobe.py failed"
   say "harness self-test (harness/test_blockers.py: blockers.py's error parser, node -> canvas / box map, neutralisation and loop stop rules on a fake pdlang)"
   python3 -I "$HARNESS/test_blockers.py" || fail "harness/test_blockers.py failed"

@@ -61,9 +61,12 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `hvcyclone-` patches name them (in `patches/shared/`), as do `variable_args.pd` and the sub-folder `patches/ctlvec/abs/` the `ctlvec-` patches load (hvcc's
   own layout: `declare -path abs`, a box `abs/load_another`). A new patch goes in its family's folder; `python3 tests/tools/relocate.py` moves a file that is not
   there (a flat file, or an abstraction a second family now loads) with `git mv` and rewrites the `tests/patches/`
-  paths that name it in the tracked files; `--check` lists both and exits 1 (`relocate.py`'s docstring). `make
-  validate` fails on a file directly in `patches/`, a folder of no family, a name in two folders or a row's patch
-  outside its family's folder. A patch with no `dac~` of its own whose audio a row checks (`patches/sigexpr/`:
+  paths that name it in the tracked files; `--check` lists both and exits 1, and exits 2 on a file of no kind it knows
+  (`relocate.py`'s docstring: a row's patch, a marker or `.spec` beside its patch, a `hostblock/` marker, a sub-folder
+  of abstractions, an abstraction). `make validate` fails on a file directly in `patches/`, a folder of no family, a
+  name in two folders or a row's patch outside its family's folder, and runs `relocate.py`'s placement check: a stray
+  file, a marker with no patch, a file outside its folder or a missing link fails it (the stale references need git,
+  so only `--check` lists them). A patch with no `dac~` of its own whose audio a row checks (`patches/sigexpr/`:
   `expr~` printed through `snapshot~`) is rendered on both sides from a tapped copy, `$BUILD/tap/<patch>.pd`
   (`tools/tap.py`, run by `rules.mk`: a `dac~` on every outlet of every top-level `expr~` / `fexpr~`, which changes no
   print), with that folder's abstractions beside it; the file in `patches/` stays verbatim. The soundfiler patches
@@ -194,8 +197,11 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   probes without a host parameter (the queue into prints and signals, `env~`, GOP and `$N` abstractions, delay lines
   in signal sub-patches), each golden's trace over the frames the probe's event list ran equal to its hand-written
   trace line for line, but where a `random` draw depends on the seed or an `env~` print is stamped by the host call's
-  size; the `-hvcc` rows of `cases/hostmath.mk`: pdlang's own probes of the maths objects and kernels `-fmath=host`
-  changes, below):
+  size; the `-hvcc` rows of `cases/hvfpar.mk`: the form inventory's host-parameter and host-receiver probes (plain
+  receives and GUI receive names addressed by hvcc's hash of the name, `$0` names, `adc~`), each golden's trace over
+  the frames the probe's event list ran equal to its hand-written trace line for line, but where a `random` draw
+  depends on the seed, and its descriptor checked by `param-info`; the `-hvcc` rows of `cases/hostmath.mk`: pdlang's
+  own probes of the maths objects and kernels `-fmath=host` changes, below):
   its prerequisite is then `golden/hvcc/<patch>.out` (+ `.trace`), and
   `rules.mk` builds its patch with `--host-receive-all`, as every hvcc parity run builds (decision D102); a `-hvcc`
   row against libpd keeps the build it had. The hvcc oracle is `oracle/hvcc_gen.py` (runs hvcc on the patch with the
@@ -234,10 +240,10 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `HVCC_TARGET=wasm32`; `oracle/hvcc_wasm_stdio.h` gives its renderer the standard streams for files, which
   STANDALONE_WASM's libc cannot open), runs it under wasmtime and fails on any golden it does not reproduce, the audio
   as `exact` compares it and the trace as `trace` does (a NaN sample equals any NaN sample, a NaN atom any NaN atom,
-  C1), and on any descriptor (`.info`) it does not write byte for byte: all 886 hvcc goldens (45 of
+  C1), and on any descriptor (`.info`) it does not write byte for byte: all 956 hvcc goldens (45 of
   `cases/tabsighv.mk`, 60 of `cases/ctlexpr.mk`, 53 of `cases/sigexpr.mk`, 101 of `cases/ctlvec.mk`, 154 of
   `cases/ctlprobe.mk`, 4 of `cases/ctlabs.mk`, 26 of `cases/hvcyclone.mk`, 41 of `cases/hvmidi.mk`, 45 of
-  `cases/hvparam.mk`, 149 of `cases/hvctl.mk`, 2 of `cases/hvhilbert.mk`, 4 of `cases/hostmath.mk`, 202 of `cases/hvscope.mk`) are reproduced, 873 byte for byte, 4 by their own emcc
+  `cases/hvparam.mk`, 149 of `cases/hvctl.mk`, 70 of `cases/hvfpar.mk`, 2 of `cases/hvhilbert.mk`, 4 of `cases/hostmath.mk`, 202 of `cases/hvscope.mk`) are reproduced, 942 byte for byte, 5 by their own emcc
   goldens (below) and 9 (`ctlexpr-` and `sigexpr-test-cos-acos-cosh-acosh`, `-log10`,
   `-sin-asin-sinh-asinh`, `-tan-atan-tanh-atanh`, and `phvs_cpole_s`) with NaNs of the other sign from hvcc's emcc build, printed (control
   `expr`) or as samples (`expr~`, `cpole~`). pdlang's wasm32 objects of the `tabsighv.mk` and `ctlexpr.mk` rows
@@ -246,13 +252,16 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   float libm (`sinf`, `powf`, `erff`, ...), as hvcc's emcc build calls emscripten's: on these rows' inputs every result
   equals glibc's, so 49 of the 53 wasm32 renders equal their native ones byte for byte and the other 4 (the same 4
   patches) differ only in NaN samples' signs. Each wasm32 render of a `ctlvec.mk`, `ctlprobe.mk`, `ctlabs.mk`, `hvcyclone.mk` or `hvmidi.mk` row equals its
-  native one byte for byte, and so do 43 of the 45 of `hvparam.mk`, all 149 of `hvctl.mk`, both of
-  `hvhilbert.mk`, 2 of the 4 of `hostmath.mk` and all 202 of `hvscope.mk`. A patch whose emcc build differs from its native
+  native one byte for byte, and so do 43 of the 45 of `hvparam.mk`, all 149 of `hvctl.mk`, 69 of the 70 of
+  `hvfpar.mk`, both of `hvhilbert.mk`, 2 of the 4 of `hostmath.mk` and all 202 of `hvscope.mk`. A patch whose emcc build differs from its native
   golden beyond C1's NaN rule has an empty marker `patches/<family>/<patch>.wasm-golden`: its wasm32 row is judged
   against `golden/hvcc-wasm32/<patch>.out` (+ `.trace`, `.info`), the render of hvcc's emcc build, made as a golden is
   (twice, kept only when the two are identical; it depends on the native golden, so it is made again with it), in
   place of the native golden (`tools/cases.py` `derived_rows`), and `golden-wasm-check` compares a third emcc render
-  with it. Four have one. `hvparam-j44_metro_counter_into_signal` and `hvparam-j44b_metro_counter_with_param`: their
+  with it. Five have one. `hvfpar-r60_02_metro_to_phasor` (`cases/hvfpar.mk`): a `phasor~` whose frequency a 1 ms
+  `metro` counter raises by 100 Hz a step, where hvcc's gcc and emcc builds part from frame 11777 on, the frequency
+  then 24500 Hz, past the Nyquist frequency (pdlang's wasm32 render differs from the native golden in 72702 samples,
+  at most 8.5e-6). `hvparam-j44_metro_counter_into_signal` and `hvparam-j44b_metro_counter_with_param`: their
   `osc~` (hvcc's `cos~` of a phasor, libm `cosf`) runs at frequencies a counter raises, where glibc's and
   emscripten's `cosf` part by an ulp (43239 samples differ, at most 3.6e-7, from frame 1817 on). `phm_exprctl` and
   `phm_exprsig` (`cases/hostmath.mk`): control `expr` and `expr~` with every transcendental function, where

@@ -1251,7 +1251,7 @@ refusal, now followed by the queue's own cause: `; the run-time control queue re
 Recorded limits: **(1)** the C API takes floats only: hvcc's symbol and lists longer than 4 floats (`hv_sendSymbolToReceiver`,
 `hv_sendMessageToReceiverV`) have no pdlang entry (`n > 4` returns 0). **(2)** `pdlang_render` has no host input: there such a
 receive never fires, and the build prints one `warning:` per name saying so (stderr only; the bytes are the same without it).
-Probes with hvcc's own traces and audio: `harness/forms/paramvec-rows-hostr.txt` (11 rows); 11 of the 16 OWL library patches that had
+Probes with hvcc's own traces and audio: the `hvfpar-p93*-hvcc` rows of `tests/cases/hvfpar.mk` (11 rows); 11 of the 16 OWL library patches that had
 this receive as their only run-time-queue blocker now MATCH hvcc (`35ea9b65:harness/evidence/hostr-cycle93/plib/`).
 
 **Receives that HAVE an in-patch sender (cycle 94, B102).** hvcc's receiver switch ignores senders (quotes `hostr-cycle93`
@@ -1273,7 +1273,7 @@ an hvcc error (HA05) and keeps its refusal. **A limit:** each such receive costs
 code; a first host receiver costs the ~9 KB queue runtime), so a patch makes at most 8 GLOBAL names and 2 `$0`-derived
 (instance-private, "1002-x") names that have an in-patch sender host receivers, in file order (`SENT_HOST_GLOBAL_MAX`,
 `SENT_HOST_LOCAL_MAX` in `control/host.rs`); the rest are case (b) above (one warning per cause, answered 0). FascinationMachine V,
-with all of its 18 internal buses admitted, grew from 38096 to 49136 B ARM `.text` (hvcc 44860). Probes: `harness/forms/paramvec-rows-hostall.txt` (8 trace / audio rows; the `;`
+with all of its 18 internal buses admitted, grew from 38096 to 49136 B ARM `.text` (hvcc 44860). Probes: the `hvfpar-h94*-hvcc` rows of `tests/cases/hvfpar.mk` (8 trace / audio rows; the `;`
 sender h94g is the documented exception, a warning and no entry point).
 
 ## Host output: the `pdlang_host_send` import (cycle 55, B60 step 2)

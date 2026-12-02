@@ -785,7 +785,7 @@ mod pow_cycle99_tests;
 mod delsr_cycle96_tests;
 
 /// Cycle 100 (w2-qin, B-OP7): `adc~` beside a control `env~` / a `metro`-driven `lop~`, and an IEM value GUI with a receive name, on the run-time
-/// queue path (quotes `35ea9b65:harness/evidence/qin-cycle100/hvcc_quotes100b.txt`; own rows `harness/forms/paramvec-rows-qin100.txt`,
+/// queue path (quotes `35ea9b65:harness/evidence/qin-cycle100/hvcc_quotes100b.txt`; own rows: the `hvfpar-q100*-hvcc` rows of `tests/cases/hvfpar.mk`,
 /// `sweep-rows-qin100.txt`).
 #[cfg(test)]
 mod qin_cycle100_tests;

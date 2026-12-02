@@ -30,7 +30,7 @@ thread_local! {
 /// `@hv_arg` the abstraction writes are ignored, as pd2hv does for every abstraction (PdParser `graph_args = [$0] + obj_args`,
 /// no count check; only a `\$x` written inside is replaced; quotes HP01-HP03). Only `line` and (cycle 100, w2-qin, jrp-harm-reso's
 /// `delay 80 1 msec`; quotes `35ea9b65:harness/evidence/qin-cycle100/hvcc_quotes100b.txt` QI11-QI13: libs/pd/delay.pd writes `\$1` only) `delay`
-/// are listed: their extra-argument rows are measured (hp97 rows; `harness/forms/paramvec-rows-qin100.txt` q100a / q100b); every other
+/// are listed: their extra-argument rows are measured (hp97 rows; `hvfpar-q100a` / `hvfpar-q100b` of `tests/cases/hvfpar.mk`); every other
 /// abstraction keeps [`QUEUE_ARGS_REFUSAL`] until a row proves it.
 pub(super) const QUEUE_LINE_EXTRA_ARGS_IGNORED: [&str; 2] = ["line", "delay"];
 

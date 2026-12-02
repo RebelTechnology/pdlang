@@ -6,9 +6,9 @@ hvcc's is golden/hvcc/<patch>.info (hvcc_render.c --info: hv_getParameterInfo fo
 json's raw / type strings, then the IR's out parameters and out events, floats as IEEE-754 bits). pdlang's are
 <row>.info, the compiled module's pdlang_param_info (host.c --info, natively or under wasmtime), and <row>.devinfo,
 the front end's (`pdlang dev param-info`). <row>.info is compared after dropping pdlang's own type-4 entries (the
-plain receives a --host-receive-all build exposes, which come after every entry hvcc lists, so the other entries'
-indices are unchanged; decision D122), and a descriptor left with no parameter then reads hvcc's `# no host
-parameters`. <row>.devinfo is compared as it is. A row whose compile was refused, or whose .info or .devinfo is
+plain receives a --host-receive-all build exposes and the MIDI input receivers, which come after every entry hvcc
+lists, so the other entries' indices are unchanged; decision D122), and a descriptor left with no parameter then
+reads hvcc's `# no host parameters`. <row>.devinfo is compared as it is. A row whose compile was refused, or whose .info or .devinfo is
 missing, fails."""
 import os
 import _dsp

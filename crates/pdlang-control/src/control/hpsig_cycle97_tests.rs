@@ -2,7 +2,7 @@
 //! inlet 0 (TralfamadorianDelay), a `sig~` var set by a `snapshot~` (_LICH_2LFO_GATER) and `line`'s surplus creation args
 //! (_LICH_Margot_Chorus). Quotes: `35ea9b65:harness/evidence/hpsig-cycle97/hvcc_quotes97.txt` (HP01-HP05 line, HP10-HP19 sig~ / snapshot~,
 //! HP20-HP23 lop~, HP40 signal fan-in). Probes (hvcc native + emcc checked first, then pdlang): `harness/testdata/hpsig-cycle97/probes/`,
-//! rows in `harness/forms/paramvec-rows-hpsig.txt` and `harness/forms/sweep-rows-hpsig.txt`.
+//! rows `hvfpar-hp97*-hvcc` of `tests/cases/hvfpar.mk` and `harness/forms/sweep-rows-hpsig.txt`.
 
 use super::hvcc_test::parse_patch_file;
 use super::*;

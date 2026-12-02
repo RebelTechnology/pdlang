@@ -864,7 +864,7 @@ mod clipsnap_tests;
 mod binsc_cycle99_tests;
 
 /// Cycle 100 (w2-qin): B-OP7, `adc~`, an IEM value GUI with a receive name and extra `delay` creation arguments on the run-time queue path
-/// (quotes `35ea9b65:harness/evidence/qin-cycle100/hvcc_quotes100b.txt` QI01-QI13; rows `harness/forms/paramvec-rows-qin100.txt`).
+/// (quotes `35ea9b65:harness/evidence/qin-cycle100/hvcc_quotes100b.txt` QI01-QI13; rows `hvfpar-q100*-hvcc` of `tests/cases/hvfpar.mk`).
 #[cfg(test)]
 mod qin_cycle100_tests;
 // Cycle 105 (w2-ticks1, B105 step 3 part 1): Pd's message tick on the static schedule in pd mode.

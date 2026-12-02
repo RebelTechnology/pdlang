@@ -367,7 +367,7 @@ fn golden_lines(text: &str) -> Vec<(u32, String, String)> {
         .collect()
 }
 
-/// The B102 probes (goldens hvcc's own native and emcc builds agree with: `harness/forms/paramvec-rows-hostall.txt`): a host message
+/// The B102 probes (goldens hvcc's own native and emcc builds agree with; the `hvfpar-h94*-hvcc` rows of `tests/cases/hvfpar.mk`): a host message
 /// to a receive that HAS an in-patch sender (a: j93e's shape with a float, a list, a bang and two later floats; b: two senders and
 /// two receives of the name; e / f: the order against an in-patch `del` output of the same timestamp, both ways; the `$0`
 /// (abstraction), signal, `;` and GUI probes c / d / g / h run in the rows file only). The JIT equals the reference

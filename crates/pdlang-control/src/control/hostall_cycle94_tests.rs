@@ -1,7 +1,7 @@
 //! Cycle 94 (w1-hostall, BACKLOG B102, a wrong output on master): a connected plain `r NAME` that HAS an in-patch sender is a host
 //! receiver on the run-time queue too. Quotes: `35ea9b65:harness/evidence/hostall-cycle94/hvcc_quotes94.txt` (HA01-HA08) and
 //! `35ea9b65:harness/evidence/hostr-cycle93/hvcc_quotes93.txt` (HR04 HR10 HR13). Probes with hvcc's own traces:
-//! `harness/testdata/hostall-cycle94/probes/` (their rows run in `harness/forms/paramvec-rows-hostall.txt`).
+//! `harness/testdata/hostall-cycle94/probes/` (their rows are the `hvfpar-h94*-hvcc` rows of `tests/cases/hvfpar.mk`).
 
 use super::hvcc_test::parse_patch_file;
 use super::*;
