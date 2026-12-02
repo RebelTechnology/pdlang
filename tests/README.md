@@ -105,7 +105,11 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `pdlang_send(ctx, index, delay, atoms, n)`, the index the name's input entry in `pdlang_param_info` (a bang n = 0
   atoms, a float or a list float atoms). Such a patch
   is compiled with `--host-receive-all`, so its plain receives take the events; a name the build does not expose (or
-  no object of the patch binds, on Pd's side) fails the render with a message naming it. A list's receive may
+  no object of the patch binds, on Pd's side) fails the render with a message naming it. A `$0` receive is named as
+  pdlang expands it, the name a host finds in `pdlang_param_info` (the root canvas `1001-y`, the k-th abstraction
+  instance `<1001 + k>-x`): the libpd oracle maps a receive name led by a number 1001..1999 and `-` to Pd's numbering by
+  adding `libpd_getdollarzero(patch) - 1001` (`map_dollar_zero`), as Pd counts the same canvases from its own root
+  number (`cases/hostabi.mk`'s `phab_dollar0`, `phab_dz_root`). A list's receive may
   instead be an hvcc receiver hash, `0x` and up to eight hex digits (hvcc's hash of the name: `0x67e37ca3` is
   `__hv_notein`, as hvcc's own `tests/src/test_midi.cpp` addresses the MIDI receivers): hvcc's side sends to that
   hash unchecked and drops a send no receiver takes; `host.c` sends with `pdlang_send` to the index of the input
@@ -260,12 +264,12 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `HVCC_TARGET=wasm32`; `oracle/hvcc_wasm_stdio.h` gives its renderer the standard streams for files, which
   STANDALONE_WASM's libc cannot open), runs it under wasmtime and fails on any golden it does not reproduce, the audio
   as `exact` compares it and the trace as `trace` does (a NaN sample equals any NaN sample, a NaN atom any NaN atom,
-  C1), and on any descriptor (`.info`) it does not write byte for byte: all 1900 hvcc goldens (45 of
+  C1), and on any descriptor (`.info`) it does not write byte for byte: all 1901 hvcc goldens (45 of
   `cases/tabsighv.mk`, 60 of `cases/ctlexpr.mk`, 53 of `cases/sigexpr.mk`, 101 of `cases/ctlvec.mk`, 154 of
   `cases/ctlprobe.mk`, 4 of `cases/ctlabs.mk`, 26 of `cases/hvcyclone.mk`, 41 of `cases/hvmidi.mk`, 45 of
   `cases/hvparam.mk`, 149 of `cases/hvctl.mk`, 70 of `cases/hvfpar.mk`, 405 of `cases/hvfmidi.mk`, 537 of
-  `cases/hvfctl.mk`, 2 of `cases/hvhilbert.mk`, 4 of `cases/hostmath.mk`, 2 of
-  `cases/hostabi.mk`, 202 of `cases/hvscope.mk`) are reproduced, 1886 byte for byte, 5 by their own emcc
+  `cases/hvfctl.mk`, 2 of `cases/hvhilbert.mk`, 4 of `cases/hostmath.mk`, 3 of
+  `cases/hostabi.mk`, 202 of `cases/hvscope.mk`) are reproduced, 1887 byte for byte, 5 by their own emcc
   goldens (below) and 9 (`ctlexpr-` and `sigexpr-test-cos-acos-cosh-acosh`, `-log10`,
   `-sin-asin-sinh-asinh`, `-tan-atan-tanh-atanh`, and `phvs_cpole_s`) with NaNs of the other sign from hvcc's emcc build, printed (control
   `expr`) or as samples (`expr~`, `cpole~`). pdlang's wasm32 objects of the `tabsighv.mk` and `ctlexpr.mk` rows
