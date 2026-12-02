@@ -1,0 +1,11 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 r __hv_ctlin;
+#X obj 20 60 print R;
+#N canvas 0 0 400 300 sub 0;
+#X obj 20 20 r __hv_ctlin;
+#X obj 20 60 outlet;
+#X connect 0 0 1 0;
+#X restore 200 20 pd sub;
+#X obj 200 60 print S;
+#X connect 0 0 1 0;
+#X connect 2 0 3 0;

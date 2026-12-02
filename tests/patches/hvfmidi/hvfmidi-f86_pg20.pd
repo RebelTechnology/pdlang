@@ -1,0 +1,5 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 pgmin;
+#X obj 150 20 r __hv_pgmin;
+#X obj 280 20 print oR;
+#X connect 1 0 2 0;

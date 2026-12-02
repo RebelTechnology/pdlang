@@ -1,0 +1,10 @@
+#N canvas 0 0 900 700 10;
+#N canvas 0 22 450 300 sub 0;
+#X obj 10 10 ctlin 7;
+#X obj 130 10 print s0;
+#X obj 250 10 print s1;
+#X obj 10 50 print s2;
+#X connect 0 0 1 0;
+#X connect 0 1 2 0;
+#X connect 0 2 3 0;
+#X restore 600 140 pd sub;

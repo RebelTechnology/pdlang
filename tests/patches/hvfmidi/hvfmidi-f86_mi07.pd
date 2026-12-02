@@ -1,0 +1,11 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 midiin;
+#X obj 150 20 midiin;
+#X obj 280 20 print o0A;
+#X obj 410 20 print o1A;
+#X obj 540 20 print o0B;
+#X obj 670 20 print o1B;
+#X connect 0 0 2 0;
+#X connect 0 1 3 0;
+#X connect 1 0 4 0;
+#X connect 1 1 5 0;
