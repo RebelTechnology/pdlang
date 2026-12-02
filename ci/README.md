@@ -193,8 +193,9 @@ In order, each leg failing the tier:
   `PARITY MATCH` (native + wasm vs hvcc native + emcc, trace + descriptor, ARM link).
 - **plib-gate**: every patch of `harness/plib/gate-patches.txt` keeps its `MATCH` / `MATCH-SILENT`
   verdict; a newly matching patch is reported (`--gate-all`), never a failure.
-- **forms-gate**: `harness/forms/gate.py` runs every passing signal row of the per-object form inventory but batches
-  1, 3, 4 and 10's, in one leg, `sig` (`harness/sweep.py`); those batches' signal rows are `tests/cases/hvfsig.mk`'s,
+- **forms-gate**: `harness/forms/gate.py` runs every passing signal row of the per-object form inventory from batch 19
+  on (`harness/forms/sweep-rows19.txt` and the later sig lists), in one leg, `sig` (`harness/sweep.py`); the signal
+  rows of batches 1, 3, 4 and 10-18 and of the sig lists of cycles 82-86 are `tests/cases/hvfsig.mk`'s,
   with the `fma` check (`tests/README.md` "The forms sig leg in the suite"). Its host-parameter rows are `tests/cases/hvfpar.mk`'s, its MIDI rows
   `tests/cases/hvfmidi.mk`'s and every ctl row (the print probes of every batch) `tests/cases/hvfctl.mk`'s (above).
 
