@@ -12,10 +12,10 @@
 /* The version of the ABI this file declares. It is raised on every incompatible change to anything
  * the file declares (a signature, a struct's layout, a constant's value or meaning); an addition is
  * compatible. A host written against one version can stop a build against another:
- *   #if PDLANG_CTX_ABI != 1
- *   #error "this host was written for pdlang ctx ABI 1"
+ *   #if PDLANG_CTX_ABI != 2
+ *   #error "this host was written for pdlang ctx ABI 2"
  *   #endif */
-#define PDLANG_CTX_ABI 1
+#define PDLANG_CTX_ABI 2
 
 #ifdef __cplusplus
 extern "C" {
@@ -31,9 +31,10 @@ typedef struct {
   const char *name;    /* the receive / send name as written */
   uint32_t hash;       /* hvcc's hash of the name */
   int32_t type;        /* 0 parameter in, 1 parameter out, 2 event in, 3 event out,
-                          4 receive in (a plain receive the host may send to; hvcc lists none;
-                          these entries come last, by name) */
-  float min, max, def; /* an event or a receive in: 0, 0, 0 */
+                          4 receive in (a plain receive the host may send to), 5 send out (a MIDI
+                          output send); hvcc lists neither: these entries come after its, the
+                          type-4 entries by name, then the type-5 entries by name */
+  float min, max, def; /* an event, a receive in or a send out: 0, 0, 0 */
   const char *raw;     /* the @raw / @owl value ("" if none) */
   const char *vtype;   /* the @hv_param type ("float" by default) */
 } pdlang_param_info_t;
@@ -109,8 +110,8 @@ void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples, const 
 /* Called for each block a [print~] posts; s is its nine NUL-terminated lines, each ended by a newline, valid only during the call; ts_samples is the tick end. */
 void pdlang_host_print_str(void *ctx, uint32_t ts_samples, const char *s);
 
-/* Called for each message the patch sends to the host (MIDI out, extern sends). */
-void pdlang_host_send(void *ctx, uint32_t send_hash, uint32_t ts_samples, const float *atoms, int32_t n);
+/* Called for each message the patch sends to the host (MIDI out, extern sends); send is the index of the send's pdlang_param_info entry (type 1, 3 or 5), each atom a float, a bang n == 0. */
+void pdlang_host_send(void *ctx, int32_t send, uint32_t ts_samples, const pdlang_atom *atoms, int32_t n);
 
 /* Called during pdlang_init for each load-time [soundfiler] read, in Pd's load order (dir: the canvas folder, "" at the root; skip: -skip; max_frames: -maxsize, UINT32_MAX if absent). Writes each table (a block: min(file, capacity) frames, the rest zeroed; NULL: allocates n = min(file, max_frames) floats and returns data and capacity = n), posts Pd's lines and sets result as Pd would; returns 0 if the tables were written, non-zero if nothing changed (docs/STATE-ABI.md "Sound files"). */
 int32_t pdlang_host_load(void *ctx, const char *dir, const char *name, uint32_t skip, uint32_t max_frames, int32_t ntables, pdlang_table_buf *tables, pdlang_load_result *result);

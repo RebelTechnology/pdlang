@@ -23,6 +23,10 @@ struct Info {
 
 thread_local! {
     static SEEN: RefCell<Vec<(u32, String, String)>> = const { RefCell::new(Vec::new()) };
+    /// The running module's descriptor, (name, hash, type) per index, which [`send_hook`] reads the send's entry from.
+    static DESC: RefCell<Vec<(String, u32, i32)>> = const { RefCell::new(Vec::new()) };
+    /// Each host output call's send index and atom count, in call order.
+    static RAW: RefCell<Vec<(i32, i32)>> = const { RefCell::new(Vec::new()) };
 }
 
 extern "C" fn print_hook(
@@ -49,13 +53,55 @@ extern "C" fn print_hook(
     SEEN.with(|s| s.borrow_mut().push((ts, l, t.join(" "))));
 }
 
-extern "C" fn send_hook(_c: *mut u8, hash: u32, ts: u32, f: *const f32, n: i32) {
-    let v: Vec<String> = unsafe { std::slice::from_raw_parts(f, n as usize) }
-        .iter()
-        .map(|x| format!("{:?}", x))
-        .collect();
-    let l = format!("{}{:08x}", pdlang_control::control::HOST_SEND_LABEL, hash);
+/// The host output hook: labels the call as the reference machine does, by the hash of the descriptor entry its index
+/// names, when that entry is an output one (type 1, 3 or 5) whose hash is its name's and every atom is a float (type
+/// 1, `s` NULL); any other call is a `BAD` line, which no reference trace holds.
+extern "C" fn send_hook(_c: *mut u8, send: i32, ts: u32, a: *const Atom, n: i32) {
+    let atoms: &[Atom] = if n > 0 {
+        unsafe { std::slice::from_raw_parts(a, n as usize) }
+    } else {
+        &[]
+    };
+    let v: Vec<String> = atoms.iter().map(|x| format!("{:?}", x.f)).collect();
+    let floats = atoms.iter().all(|x| x.ty == 1 && x.s.is_null());
+    let l = DESC.with(|d| match d.borrow().get(send as usize) {
+        Some((name, hash, 1 | 3 | 5))
+            if floats && *hash == pdlang_control::control::hv_hash_str(name) =>
+        {
+            format!("{}{:08x}", pdlang_control::control::HOST_SEND_LABEL, hash)
+        }
+        e => format!("BAD send {send} entry {e:?} floats {floats}"),
+    });
+    RAW.with(|r| r.borrow_mut().push((send, n)));
     SEEN.with(|s| s.borrow_mut().push((ts, l, v.join(" "))));
+}
+
+/// The module's descriptor through its `pdlang_param_info`: (name, hash, type) per index; empty without one.
+fn descriptor(ee: &inkwell::execution_engine::ExecutionEngine) -> Vec<(String, u32, i32)> {
+    type InfoFn = unsafe extern "C" fn(i32, *mut Info) -> i32;
+    let Ok(f) = (unsafe { ee.get_function::<InfoFn>("pdlang_param_info") }) else {
+        return Vec::new();
+    };
+    let n = unsafe { f.call(0, std::ptr::null_mut()) };
+    (0..n)
+        .map(|i| {
+            let mut x = Info {
+                name: std::ptr::null(),
+                hash: 0,
+                ty: -1,
+                min: f32::NAN,
+                max: f32::NAN,
+                def: f32::NAN,
+                raw: std::ptr::null(),
+                vtype: std::ptr::null(),
+            };
+            unsafe { f.call(i, &mut x) };
+            let name = unsafe { std::ffi::CStr::from_ptr(x.name) }
+                .to_string_lossy()
+                .into_owned();
+            (name, x.hash, x.ty)
+        })
+        .collect()
 }
 
 type Ev = pdlang_control::control::HostEvent;
@@ -113,8 +159,18 @@ fn engine_patch<'c>(
 /// JIT run: prints and host sends in one trace (their order matters); `process n` split
 /// into `parts`. Returns (trace, pdlang_send_message results).
 fn jit(pd: &str, ev: &[Ev], parts: &[u32]) -> (Vec<(u32, String, String)>, Vec<i32>) {
+    jit_patch(&pdparse::parse_patch(pd).unwrap(), ev, parts)
+}
+
+fn jit_patch(
+    patch: &pdparse::Patch,
+    ev: &[Ev],
+    parts: &[u32],
+) -> (Vec<(u32, String, String)>, Vec<i32>) {
     let ctx = Context::create();
-    let (_m, ee) = engine(&ctx, pd);
+    let (_m, ee) = engine_patch(&ctx, patch);
+    let desc = descriptor(&ee);
+    DESC.with(|d| *d.borrow_mut() = desc);
     type SizeFn = unsafe extern "C" fn() -> i32;
     type InitFn = unsafe extern "C" fn(*mut u8, f64);
     type SendFn = unsafe extern "C" fn(*mut u8, u32, f64, *const f32, i32) -> i32;
@@ -127,6 +183,7 @@ fn jit(pd: &str, ev: &[Ev], parts: &[u32]) -> (Vec<(u32, String, String)>, Vec<i
     let cp = ctxbuf.as_mut_ptr() as *mut u8;
     let mut out = vec![0f32; 2 * 4096];
     SEEN.with(|s| s.borrow_mut().clear());
+    RAW.with(|r| r.borrow_mut().clear());
     unsafe { init.call(cp, 48000.0) };
     let mut rcs = Vec::new();
     let mut k = 0usize;
@@ -160,7 +217,16 @@ fn plan(pd: &str) -> pdlang_control::control::QueuePlan {
 }
 
 fn reference(pd: &str, ev: &[Ev]) -> (Vec<(u32, String, String)>, Vec<i32>) {
-    let (p, rc) = plan(pd).run_host(48000.0, ev);
+    reference_patch(&pdparse::parse_patch(pd).unwrap(), ev)
+}
+
+fn reference_patch(patch: &pdparse::Patch, ev: &[Ev]) -> (Vec<(u32, String, String)>, Vec<i32>) {
+    let (p, rc) = pdlang_control::control::ControlPlan::build(patch)
+        .unwrap()
+        .unwrap()
+        .queue
+        .expect("a queue plan")
+        .run_host(48000.0, ev);
     let p = p
         .into_iter()
         .map(|(ts, l, v)| {
@@ -199,20 +265,29 @@ fn probe(p: &str) -> (String, String) {
     )
 }
 
-/// Every cycle-58 probe: the JIT's prints + host sends (and send results) equal the reference
-/// machine, for block partitions 1024 and 1,7,64,480,13; a bang (n = 0) reaches an @hv_event
-/// receiver; n = 0 to a float-only receiver and 5 floats are refused (0), an unknown hash is 1.
+/// Every cycle-58 probe, in hvcc and pdlang mode: the JIT's prints + host sends (each send labelled by the hash of
+/// the output entry its index names, [`send_hook`]) and send results equal the reference machine, for block
+/// partitions 1024 and 1,7,64,480,13; a bang (n = 0) reaches an @hv_event receiver; n = 0 to a float-only receiver
+/// and 5 floats are refused (0), an unknown hash is 1.
 #[test]
 fn jit_equals_reference_host_params() {
-    for p in PROBES {
-        let (pd, evs) = probe(p);
-        let mut ev = events(&evs);
-        ev.insert(0, Ok((0x0BAD_F00D, 0.0, vec![1.0])));
-        ev.push(Err(64));
-        let want = reference(&pd, &ev);
-        assert!(!want.0.is_empty(), "{}", p);
-        assert_eq!(jit(&pd, &ev, &[1024]), want, "{}", p);
-        assert_eq!(jit(&pd, &ev, &[1, 7, 64, 480, 13]), want, "{}", p);
+    for mode in [pdparse::CompatMode::Hvcc, pdparse::CompatMode::Pdlang] {
+        for p in PROBES {
+            let (pd, evs) = probe(p);
+            let mut patch = pdparse::parse_patch(&pd).unwrap();
+            patch.compat = mode;
+            let mut ev = events(&evs);
+            ev.insert(0, Ok((0x0BAD_F00D, 0.0, vec![1.0])));
+            ev.push(Err(64));
+            let want = reference_patch(&patch, &ev);
+            assert!(!want.0.is_empty(), "{}", p);
+            assert_eq!(jit_patch(&patch, &ev, &[1024]), want, "{p} {mode:?}");
+            assert_eq!(
+                jit_patch(&patch, &ev, &[1, 7, 64, 480, 13]),
+                want,
+                "{p} {mode:?}"
+            );
+        }
     }
     let (pd, _) = probe("p58a_two_params_one_instant");
     let a = pdlang_control::control::hv_hash_str("A");
@@ -311,9 +386,39 @@ fn param_info_reads_back_the_plan() {
     }
 }
 
-/// `pdlang_param_info` exists ONLY in a module with a host receiver or an extern send: a MIDI input module has one
-/// (its receiver is a "receive in" entry), a MIDI output-only module (its libs' extern sends are not parameters) and a
-/// plain queue patch with no host receiver have none.
+/// An extern parameter / event send's host output call passes the index of its type-1 / type-3 entry (hvcc's index:
+/// the out entries follow the in ones), with float atoms (a bang: n = 0), in hvcc and pdlang mode.
+#[test]
+fn host_send_passes_the_param_entry_index() {
+    let h = pdlang_control::control::hv_hash_str;
+    // (probe, the send's entry, its type, each call's atom count)
+    let cases: [(&str, &str, i32, Vec<i32>); 2] = [
+        ("p58b_del_to_param_send", "Level", 1, vec![1, 1]),
+        ("p58d_digit_name_event_out", "Done", 3, vec![0, 0]),
+    ];
+    for mode in [pdparse::CompatMode::Hvcc, pdparse::CompatMode::Pdlang] {
+        for (p, name, ty, ns) in &cases {
+            let (pd, evs) = probe(p);
+            let mut patch = pdparse::parse_patch(&pd).unwrap();
+            patch.compat = mode;
+            let (trace, _) = jit_patch(&patch, &events(&evs), &[64]);
+            let desc = DESC.with(|d| d.borrow().clone());
+            let i = desc
+                .iter()
+                .position(|e| e.0 == *name)
+                .unwrap_or_else(|| panic!("{p}: no entry `{name}` in {desc:?}"));
+            assert_eq!(desc[i], (name.to_string(), h(name), *ty), "{p} {mode:?}");
+            let raw = RAW.with(|r| r.borrow().clone());
+            let want: Vec<(i32, i32)> = ns.iter().map(|n| (i as i32, *n)).collect();
+            assert_eq!(raw, want, "{p} {mode:?} {trace:?}");
+            assert!(!trace.iter().any(|t| t.1.starts_with("BAD")), "{trace:?}");
+        }
+    }
+}
+
+/// `pdlang_param_info` exists ONLY in a module with a host receiver, an extern send or a MIDI output send: a MIDI
+/// input module has one (its receiver is a "receive in" entry), a MIDI output-only module has one (its libs' extern
+/// sends are no parameters but "send out" entries), a plain queue patch with no host receiver has none.
 #[test]
 fn param_info_only_when_needed() {
     let ctx = Context::create();
@@ -328,7 +433,7 @@ fn param_info_only_when_needed() {
     let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein;\n#X obj 0 30 print n;\n#X connect 0 0 1 0;\n");
     assert!(m.get_function("pdlang_param_info").is_some());
     let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 30 5;\n#X obj 0 60 pgmout;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n");
-    assert!(m.get_function("pdlang_param_info").is_none());
+    assert!(m.get_function("pdlang_param_info").is_some());
     let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 metro 10;\n#X obj 0 30 print m;\n#X obj 0 60 loadbang;\n#X connect 0 0 1 0;\n#X connect 2 0 0 0;\n");
     assert!(m.get_function("pdlang_param_info").is_none());
     // the render ABI never exports it

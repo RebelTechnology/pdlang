@@ -1906,3 +1906,14 @@ table word); MagusCVTrigger +208 / +200 B, whose `notein` is its only host recei
 target and answered 0 at once (4 B, hvcc) with the queueing inlined into `pdlang_send_message` (272 B); now both call
 `pdlang_q_push` (248 B; `pdlang_send` 116 B, `pdlang_send_message` 58 B). Log and table: the loop's
 `.10km/evidence/cycle345-worker1-jqtos31q/measure_h2b1.log`, `sum_h2b1.txt`.
+
+**H2b2-out (DESIGN-host-abi.md section 9; base `3b578d62`).** `pdlang_host_send` takes the send's descriptor index and
+`pdlang_atom`s (type-5 entries for the MIDI output sends; `PDLANG_CTX_ABI 2`). The same 54 patches, flags and script
+(`measure_h2b2out.sh`: H2a's with the last column whether the object calls `pdlang_host_send`), M4 only, all 216 objects
+built: hvcc 563467 -> 563311 B (-156, -0.03%), pdlang 877265 -> 876969 B (-296, -0.03%); per patch -284 / +0 / +96
+(hvcc, 11 larger, 8 smaller) and -348 / +0 / +176 (pdlang, 10 larger, 7 smaller). None of the 54 has a MIDI output send,
+so none gains an entry; the 20 per mode that call the hook (their `s NAME @owl` / `@hv_param` sends) are the only ones
+that move. Each call now passes a small index where it passed a 32-bit hash, and writes three words per atom (type,
+float, NULL) where it wrote one; the dispatch function holding the calls moves by the net of both and of the inliner's
+choices (Gate_Logic_XNOR_Lich_, pdlang: `pdlang_q_p0` 608 -> 260 B, `pdlang_process` 1976 -> 1974 B). Log and table:
+the loop's `.10km/evidence/cycle346-worker1-e80k9vvn/measure_h2b2out.log`, `sum_h2b2out.txt`.

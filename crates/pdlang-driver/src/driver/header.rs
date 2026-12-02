@@ -54,9 +54,10 @@ typedef struct {
   const char *name;    /* the receive / send name as written */
   uint32_t hash;       /* hvcc's hash of the name */
   int32_t type;        /* 0 parameter in, 1 parameter out, 2 event in, 3 event out,
-                          4 receive in (a plain receive the host may send to; hvcc lists none;
-                          these entries come last, by name) */
-  float min, max, def; /* an event or a receive in: 0, 0, 0 */
+                          4 receive in (a plain receive the host may send to), 5 send out (a MIDI
+                          output send); hvcc lists neither: these entries come after its, the
+                          type-4 entries by name, then the type-5 entries by name */
+  float min, max, def; /* an event, a receive in or a send out: 0, 0, 0 */
   const char *raw;     /* the @raw / @owl value (\"\" if none) */
   const char *vtype;   /* the @hv_param type (\"float\" by default) */
 } pdlang_param_info_t;
@@ -187,9 +188,9 @@ const TABLE: &[Entry] = &[
     (
         "pdlang_host_send",
         Side::Import,
-        "void pdlang_host_send(void *ctx, uint32_t send_hash, uint32_t ts_samples, const float *atoms, int32_t n);",
-        "Called for each message the patch sends to the host (MIDI out, extern sends).",
-        "",
+        "void pdlang_host_send(void *ctx, int32_t send, uint32_t ts_samples, const pdlang_atom *atoms, int32_t n);",
+        "Called for each message the patch sends to the host (MIDI out, extern sends); send is the index of the send's pdlang_param_info entry (type 1, 3 or 5), each atom a float, a bang n == 0.",
+        ATOM_TYPE,
     ),
     (
         "pdlang_host_load",
@@ -466,7 +467,7 @@ fn ext_block(setups: &[String], imports: &[&(&str, &str, &str)], triple: &str) -
 /// The shared header is generated only by the unit test that compares (and, asked to, rewrites)
 /// the committed file, so its generator is test code: the driver writes per-patch headers only.
 #[cfg(test)]
-pub(crate) const CTX_ABI: u32 = 1;
+pub(crate) const CTX_ABI: u32 = 2;
 
 /// The file name of the shared header, which every per-patch header includes.
 pub(crate) const SHARED_NAME: &str = "pdlang.h";

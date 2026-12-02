@@ -28,7 +28,7 @@
  * --sends (the patch's patches/<family>/<patch>.host-sends marker, tools/render.sh): every host send
  * (pdlang_host_send: a MIDI output object, an `s NAME @hv_param`) is also a trace line,
  * "<ms>\tsend 0x<hash>: <floats>" (%08x, %g; a send of no float, a bang, `bang`), as tests/oracle/hvcc_render.c
- * prints hvcc's send hook.
+ * prints hvcc's send hook; <hash> is that of the pdlang_param_info entry the call's index names.
  * Without it a send prints nothing.
  */
 #include <stdint.h>
@@ -124,12 +124,21 @@ void pdlang_host_print_str(void *ctx, uint32_t ts, const char *s) {
 
 static int g_sends;
 
-void pdlang_host_send(void *ctx, uint32_t hash, uint32_t ts, const float *atoms, int32_t n) {
+/* `send` indexes the send's pdlang_param_info entry (type 1, 3 or 5); the line names the entry's hash, as hvcc's
+ * oracle prints its hook's (tests/oracle/hvcc_render.c), so the two traces compare. */
+void pdlang_host_send(void *ctx, int32_t send, uint32_t ts, const pdlang_atom *atoms, int32_t n) {
   (void)ctx;
   if (!g_sends) return;
-  fprintf(g_trace, "%.3f\tsend 0x%08x:", 1000.0 * ts / g_sr, (unsigned)hash);
+  pdlang_param_info_t info;
+  int32_t k = pdlang_param_info ? pdlang_param_info(0, NULL) : 0;
+  if (send < 0 || send >= k) {
+    fprintf(stderr, "host: pdlang_host_send: send index %d past the descriptor's %d entries\n", (int)send, (int)k);
+    exit(3);
+  }
+  pdlang_param_info(send, &info);
+  fprintf(g_trace, "%.3f\tsend 0x%08x:", 1000.0 * ts / g_sr, (unsigned)info.hash);
   if (n == 0) fputs(" bang", g_trace); /* a bang to an `s NAME @hv_event`: hvcc's hook sees a one-bang message */
-  for (int32_t i = 0; i < n; i++) fprintf(g_trace, " %g", (double)atoms[i]);
+  for (int32_t i = 0; i < n; i++) fprintf(g_trace, " %g", (double)atoms[i].f);
   fputc('\n', g_trace);
 }
 
