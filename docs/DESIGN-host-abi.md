@@ -77,26 +77,33 @@ that inlet for the next float, so such an inlet becomes a state cell as soon as 
 probe of section 26, hvcc mode's 2-float target multiplies the two floats and stores nothing; which of the two hvcc
 does is for the step that builds lists to check against hvcc.)
 
-**What is built (H3a, section 9).** In libpd and pdlang mode every host receiver takes a bang, as `[r NAME]` passes
-one on (`receive_bang`): its target gets a bang arm after the float arms, sent into every receive of the name as an
-in-patch bang is. An `@hv_event` receiver and a plain receive no one sends to had one already and keep it; for the
-others (an `@hv_param` / `@owl` receive, a MIDI input name, a `--host-receive` name) the arm is optional: it is
-generated on the queue's simulation, which is restored from a copy when the arm does not compile, so a receiver whose
-first-hop boxes cannot take a bang takes its floats only and `pdlang_send` answers 0 for its bang (section 5); were
-the whole plan then to fail on a budget the arms spent, it is built again without any of them
-(`control/build_queue.rs` `bq_host_targets`, `build_queue_with`). No patch that compiles without these arms is
-refused for them. hvcc mode is unchanged (a bang only into an `@hv_event` or a plain receiver).
-
-The rest of H3a is designed and built on branch `cycle349-worker1-yu8kg4zp-h3a-sym` (rows `phab_h3sym`, `phab_h3route`,
-`phab_h3notab` exact and trace against libpd in both pd modes there), held back for its `.text` cost (section 9):
+**What is built (H3a, section 9): one build-wide flag, `--host-atoms=float|all`.** The kinds below past floats are
+built at `--host-atoms=all`, the default, because a Pd receive accepts any message and pd-editor and libpd hosts
+expect that; at `--host-atoms=float` none of them is, and every host receiver takes 1..4 floats only, plus a bang as
+an `@hv_event` receiver (and a plain receive no one sends to, and the MIDI input names) as before H3a: the build for a
+host that sends floats only (OWL). The setting is the build's, not a receiver's (no attribute): it is a thread-local
+the build carries onto the control-plan thread (`control/host.rs` `with_host_atoms`), and `build_queue_with` builds
+the arms only at `all` (`BqCtx::host_kinds`). hvcc mode builds the same at either value (H3b decides what `all` means
+there). At `all`, in libpd and pdlang mode:
+- A bang into every host receiver, as `[r NAME]` passes one on (`receive_bang`): its target gets a bang arm after the
+  float arms, sent into every receive of the name as an in-patch bang is. A receiver that had one already (an
+  `@hv_event`, a plain receive no one sends to) keeps it; for the others (an `@hv_param` / `@owl` receive, a MIDI input
+  name, a `--host-receive` name) the arm is optional.
 - `symbol S` (atoms `s:symbol s:S`): one arm sending `symbol` with a run-time symbol id (`QAtom::Id`) into the
-  receives, tried as the bang arm is, and only for a receiver whose first-hop boxes all lower a run-time symbol
-  (`QSim::takes_sym_id`); a box that cannot (`QUEUE_SYMID_REFUSAL`) leaves the arm out.
-- Selectors. The rule: a receiver gets a selector arm for each symbol case of a `route` its receives feed
-  (`route_anything` matches a message's selector), once each in the boxes' order, the names Pd dispatches as message
-  kinds (`bang`, `float`, `symbol`, `list`, `pointer`) excluded; each such selector alone and followed by 1..3 floats is
-  one arm, tried and left out as above, and every first-hop box takes it by its own class method (`[print]`'s
-  anything included). A selector no `route` names has no arm, even where a first-hop class takes any selector.
+  receives, only for a receiver whose first-hop boxes all lower a run-time symbol (`QSim::takes_sym_id`); a box that
+  cannot (`QUEUE_SYMID_REFUSAL`) leaves the arm out.
+- Selectors. A receiver gets a selector arm for each symbol case of a `route` its receives feed (`route_anything`
+  matches a message's selector), once each in the boxes' order, the names Pd dispatches as message kinds (`bang`,
+  `float`, `symbol`, `list`, `pointer`) excluded; each such selector alone and followed by 1..3 floats is one arm, and
+  every first-hop box takes it by its own class method (`[print]`'s anything included). A selector no `route` names has
+  no arm, even where a first-hop class takes any selector.
+
+Each such arm is generated on the queue's simulation, which is restored from a copy when the arm does not compile, so
+a receiver whose first-hop boxes cannot take a kind does not take it and `pdlang_send` answers 0 for it (section 5);
+were the whole plan then to fail on a budget the arms spent, it is built again without any of them
+(`control/build_queue.rs` `bq_host_targets`, `build_queue_with`). No patch that compiles at `float` is refused at
+`all`. Rows: `phab_h3bang`, `phab_h3sym`, `phab_h3route`, `phab_h3notab` (at `all`) and `phab_h3float` (the suite's
+`HOST_ATOMS` argument, `float`), each exact and trace against libpd in both pd modes (`tests/cases/hostabi.mk`).
 
 **hvcc mode.** hvcc's host calls build an `HvMessage` of typed elements and queue it for the receiver's hash:
 `hv_sendSymbolToReceiver` is one `HV_MSG_SYMBOL` element (`HeavyContext.cpp:82-88`), `hv_sendMessageToReceiverV`
@@ -124,9 +131,12 @@ words are:
 
 with `N` = `--max-host-atoms=N` (default 4, today's float count; 1..12, so the header's 24 kind bits hold every atom).
 Built: floats and the bang (`QTarget::host_header(n)`; a bang is 0), in every mode; a target lists the headers its
-arms test (`QTarget::host_hdrs`). The symbol messages of H3a's held-back part (section 2) use the same kind bits with
-`n <= 4`, so bits 16-31 are free: there a message whose atom 0 is a symbol carries that symbol's id in bits 16-31,
-and one compare of the header selects a selector's arm (ids below 2^14, so the word's bits read as an f32 are finite).
+arms test (`QTarget::host_hdrs`). The symbol messages of `--host-atoms=all` (section 2; built in the pd modes) use
+the same kind bits with `n <= 4`, so bits 16-31 are free: there a message whose atom 0 is a symbol carries that
+symbol's id in bits 16-31 (`QTarget::host_sym_header`), and one compare of the header selects a selector's arm (ids
+below 2^14, `HOST_SEL_ID_MAX`, so the word's bits read as an f32 are finite). Only a plan with such an arm passes the
+header from `pdlang_send` to `pdlang_q_push` (a 7th argument); every other plan, `--host-atoms=float`'s and hvcc
+mode's included, computes the all-float header from `n` in `pdlang_q_push`.
 `--max-host-atoms` past 4 (H4) needs those bits back: the id then stays in word 0 and the arm compares it there.
 The header follows the atoms (H1, built): a host target's `npay` words are the ones the range analyses give the
 receiver's declared `@hv_param` range (`control/rule_t.rs` `host_pay`), so with the header last those are the atoms only
@@ -198,12 +208,16 @@ takes `n` floats, `n` = 0 the bang; the call checks `n <= 4`, then the bit, befo
 counts the table packed (`target | span << 16 | lo << 24`, which hvcc mode keeps, so its IR is unchanged). A receiver
 whose bang arm was left out (section 2) has bit 16 clear. That 0 is a deviation from libpd wherever Pd would have
 taken the bang: Pd delivers it and the box posts "no method for 'bang'" (or handles it), pdlang answers 0 at the call
-and runs nothing (the DESIGN-compat.md text is this step's patch, beside the task's evidence). In the held-back part
-(section 2) a message whose atom 0 is a symbol is matched instead in a second rodata table of `(target, header)` pairs,
-one per symbol arm (`pdlang_send.sel`, a linear scan), and a symbol atom is looked up in the plan's symbol table by a
-linear search in id order, comparing bytes up to the NUL (`pdlang_q_symid`; the tables are small, the search needs no
-sorted copy and no libc): a string no id has, or any symbol in a plan with no symbol arm (no table is looked at),
-answers 0.
+and runs nothing (the DESIGN-compat.md text is this step's patch, beside the task's evidence). At `--host-atoms=float`
+no receiver has an added arm, so bit 16 is set only for an `@hv_event` receiver (and the other receivers that took a
+bang before H3a), and a bang, symbol or selector call into any other answers 0 by the mask. In a plan with a symbol
+or selector arm (`--host-atoms=all`, section 2) a message whose atom 0 is a symbol is matched instead in a second
+rodata table of `(target, header)` pairs, one per symbol arm (`pdlang_send.sel`, a linear scan), and a symbol atom is
+looked up in the plan's symbol table by a linear search in id order, comparing bytes up to the NUL (`pdlang_q_symid`;
+the tables are small, the search needs no sorted copy and no libc): a string no id has answers 0. A plan with no such
+arm (every plan at `float`, and one at `all` whose receivers' boxes take no symbol) emits neither table nor the lookup:
+its `pdlang_send` is the kind-mask check alone and refuses every symbol atom at once (`lower/abi.rs`
+`emit_send_by_index`).
 
 A name the patch could not make a host receiver (STATE-ABI.md "Receives that HAVE an in-patch sender", case (b)) has
 no entry at all under index addressing, so the case "a known hash answered 0" disappears: the host does not find the
@@ -379,13 +393,18 @@ H3a is built in three parts, (1) the bang, (2) the symbol lookup and `symbol S`,
 **H3a part (1) (built).** The bang into every pd-mode host receiver and the kind mask (sections 2 and 5); row
 `phab_h3bang` (a bang into a plain `@hv_param` receive, exact and trace against libpd in both pd modes). Measured
 (OWL-PROFILING section 26, "H3a"): the bang arms add more than 2% of pdlang-mode M4 `.text` to 13 of the 54 gated OWL
-patches (at most +11.2%, addi_seq; summed +0.82%), so the build stopped after part (1). **Blocker of part (2):** that
-cost. OWL's hosts (PdlangPatch.cpp, the OWL shim) send its parameter receivers floats only, so their bang arms are code
-no host reaches; a decision is needed before parts (2) and (3), which add more (built on branch
-`cycle349-worker1-yu8kg4zp-h3a-sym`, sections 2, 3 and 5: summed +2.65%, 32 of the 54 patches past 2%, `pdlang_send`
-from about 140 B to about 700 B with the symbol lookup): give a receiver the extra kinds only where a host may send
-them (an opt-in, e.g. by attribute or with H4's flags), or accept the cost. **Next:** that decision, then H3a parts
-(2) and (3) from the branch, then H3b.
+patches (at most +11.2%, addi_seq; summed +0.82%), and parts (2) and (3) more (summed +2.65%, 32 of the 54 past 2%,
+`pdlang_send` from about 140 B to about 700 B with the symbol lookup). OWL's hosts (PdlangPatch.cpp, the OWL shim) send
+its parameter receivers floats only, so those arms are code no OWL host reaches: hence the flag below.
+
+**H3a parts (2) and (3) (built), behind `--host-atoms=float|all`.** The operator's decision (ESC48): one build-wide
+flag, no per-receiver attribute; the default `all`, because a Pd receive accepts any message, which pd-editor and libpd
+compatibility expect. `all` is part (1) plus parts (2) and (3) (sections 2, 3 and 5; rows `phab_h3sym`,
+`phab_h3route`, `phab_h3notab`); `float` builds a receiver what it was before H3a, its floats, and a bang only as an
+`@hv_event` receiver, with part (1)'s kind mask in the index table (row `phab_h3float`). An OWL build passes
+`--host-atoms=float`; putting it in OwlProgram's build is the operator's change (D6; `harness/owl/README.md`).
+Measured (OWL-PROFILING section 26, "H3a"): the 54 gated patches' pdlang-mode M4 `.text` at `float` against the build
+before H3a, and at `all`. **Next:** H3b (hvcc mode's typed elements, and a symbol after the first atom in every mode).
 
 **H4 (flags; the parsing part can run beside the seam).** `--host-send`, `--max-host-atoms`, `--max-host-pending`, the
 `SENT_HOST_*` change of section 7: `opts.rs`, `control/host.rs`, `control/build_queue.rs`, `docs/CLI.md`,

@@ -1936,10 +1936,22 @@ count range);
 the median +0.00%, the largest addi_seq +11.22% (12411 -> 13803 B), and 13 patches grow more than 2% (the Gate_Logic
 patches +3.6% to +5.9%, _LICH_ADSR_envelope +5.6%, PhaseClocks +3.6%, Lich_DMTF +2.8%). The cost is the bang arms of
 the `Channel-*` receivers: a bang into a first-hop box runs that box's bang method and what follows it, code the float
-arms do not share. OWL's hosts send these receivers floats only. That passed the task's 2% bar, so H3a stopped after
-this part. The held-back parts (2) and (3), the symbol lookup, `symbol S` and selector arms (branch
-`cycle349-worker1-yu8kg4zp-h3a-sym`), measured the same way: 866633 -> 889605 B (+22972, +2.65%), 32 patches past 2%,
-`pdlang_send` about 700 B. ctx: unchanged on all 54 (`pdlang_ctx_size` of each `-S -emit-llvm` build,
-`measure_ctx_h3a.sh`): the arms add no cell and no node word. Logs and table: the loop's
-`.10km/evidence/cycle349-worker1-yu8kg4zp/measure_part1.log`, `measure_all_parts.log`, `measure_ctx_part1.log`,
-`sum_h3a.txt`.
+arms do not share. OWL's hosts send these receivers floats only. Parts (2) and (3), the symbol lookup, `symbol S` and
+selector arms, as first built: 866633 -> 889605 B (+22972, +2.65%), 32 patches past 2%, `pdlang_send` about 700 B.
+ctx: unchanged on all 54 (`pdlang_ctx_size` of each `-S -emit-llvm` build, `measure_ctx_h3a.sh`): the arms add no
+cell and no node word. Logs and table: the loop's `.10km/evidence/cycle349-worker1-yu8kg4zp/measure_part1.log`,
+`measure_all_parts.log`, `measure_ctx_part1.log`, `sum_h3a.txt`.
+
+So H3a is built behind one build-wide flag, `--host-atoms=float|all` (docs/CLI.md; the operator's decision, ESC48):
+`all`, the default, is parts (1) to (3); `float` builds no bang, symbol or selector arm (a bang only for an
+`@hv_event` receiver, as before H3a), and its `pdlang_send` is part (1)'s kind-mask check with no symbol lookup. An
+OWL build passes `--host-atoms=float`; putting it in OwlProgram's build (`pdlang.mk`) is the operator's change (D6).
+The same 54 patches and flags, pdlang mode, M4, three builds each (`measure_atoms.sh`: `3af0110e`, the branch, the
+branch with `--host-atoms=float`), all 162 objects built: **3af0110e 866633 B, `all` 888565 B (+2.53%, 32 patches
+past 2%), `float` 866313 B (-0.04%)**; at `float` 50 patches are smaller (by 4 to 16 B: `pdlang_send`'s bit test, 126
+or 122 B where the count range took 142 to 126), 3 the same, and one larger, MagusCVTrigger +0.69% (6939 -> 6987 B:
+`pdlang_send` 116 -> 126 B and its index table, 36 B of rodata, now its own object where `3af0110e`'s count words were
+folded into the code). `all` is 1040 B below the first build of parts (2) and (3): a plan none of whose receivers takes
+a symbol keeps part (1)'s `pdlang_send` (no header from the atoms, no `pdlang_q_symid`): 28 of the 54 at `all`, each
+at its part (1) `.text` (addi_seq 13803 B, MagusCVTrigger 7019 B). Per patch: the loop's
+`.10km/evidence/cycle350-worker1-6mjhtz89/measure_atoms.log`, `sum_atoms.txt`.
