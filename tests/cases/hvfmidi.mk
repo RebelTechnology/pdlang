@@ -1641,7 +1641,8 @@ hvfmidi-m88_rtin_sig-hvcc: golden/hvcc/hvfmidi-m88_rtin_sig.out
 	trace $@ $^
 
 # Timing: two notes in one block, a note at a block's last sample, a MIDI message before, after and with a host
-# parameter's (m88_*).
+# parameter's (m88_*). The two with a host parameter (`r Freq @hv_param`, `r Gain @hv_param`) also check its
+# descriptor (`param-info`, their .param-info markers). No row with MIDI output checks its descriptor.
 hvfmidi-m88_two_notes-hvcc: golden/hvcc/hvfmidi-m88_two_notes.out
 	exact $@ $^
 	trace $@ $^
@@ -1653,10 +1654,12 @@ hvfmidi-m88_last_sample-hvcc: golden/hvcc/hvfmidi-m88_last_sample.out
 hvfmidi-m88_midi_param_order-hvcc: golden/hvcc/hvfmidi-m88_midi_param_order.out
 	exact $@ $^
 	trace $@ $^
+	param-info $@ $^
 
 hvfmidi-m88_midi_and_param-hvcc: golden/hvcc/hvfmidi-m88_midi_and_param.out
 	exact $@ $^
 	trace $@ $^
+	param-info $@ $^
 
 # MIDI output (a thru) beside a signal path, on the trace and the audio (m88_out_*).
 hvfmidi-m88_out_r5502-hvcc: golden/hvcc/hvfmidi-m88_out_r5502.out
