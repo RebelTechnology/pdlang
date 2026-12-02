@@ -136,8 +136,13 @@ and button per block (PdlangPatch.cpp, `ab2fbcc2`), so `--max-host-pending=16` w
   about 37 instructions per receiver on the M4; removed with `pdlang_send_message`) is gone.
 - A `$0` name is one entry per instance: the compiler sees each abstraction instance's expanded name (`1002-x`,
   `1003-x`), each its own receiver, so each is its own entry with its own index. A host finds an instance's entry by
-  its expanded name (the instance numbering is the compiler's, `1002` up in load order, as the `$0`-derived receive
-  names are today).
+  its expanded name in `pdlang_param_info`. In libpd and pdlang mode the numbering is Pd's count: the root canvas
+  1001, the k-th abstraction instance 1001 + k, depth first in file order (Pd makes a canvas environment, and a `$0`,
+  for the root and each abstraction instance only, `src/g_canvas.c` 495-506 at f009fd8d; a vanilla box takes none).
+  Pd's own number of the same instance is its root's number + k (Pd's counter starts at 1000, `src/g_canvas.c:2243`,
+  and counts every canvas environment the host made before), so the two names differ by one constant per load, and a
+  host that knows a Pd patch's `$0` names knows pdlang's. hvcc mode keeps hvcc's counter, which also counts hvcc's
+  library abstractions (docs/DESIGN-compat.md "`$0`").
 - **The hash field stays, informational only.** No call takes it, and no collision can arise from it. It stays because
   it costs 4 bytes of rodata per entry and nothing per message, it keeps the descriptor field-for-field equal to hvcc's
   `HvParameterInfo` (the harness's descN / descW / descD comparison), and a host ported from hvcc's API can turn its
@@ -215,7 +220,7 @@ is the selector in the pd modes; `tests/README.md` "Host events"); `tests/host.c
 through `pdlang_send_message` and fails any other with "needs host ABI 2" (exit 3); `tests/oracle` sends them with
 libpd's `libpd_message` / `libpd_finish_list` / `libpd_symbol` and hvcc's typed `HvMessage`. The probes are
 `tests/patches/hostabi/`, their pdlang rows in `tests/cases/hostabi.mk` not yet enabled (an `#off` prefix per line):
-H2 enables `phab_dollar0`, H3 the rest. `harness/param_vectors.py` is not part of it (the suite is the oracle).
+the `$0` instance names step enabled `phab_dollar0`, H3 enables the rest. `harness/param_vectors.py` is not part of it (the suite is the oracle).
 
 **H1 (after the seam's queue codegen task: it owns the queue files).** One dispatch target per receiver, ABI 1
 unchanged: the header word and payload of section 3 with floats and bang only, the run-time branch, the class list
@@ -263,9 +268,8 @@ receivers have no descriptor entry until H2b, which is why H2a keeps the old cal
 is one the host expects refused; `cases/hostabi.mk`'s `phab_range` (an index out of range) and `phab_outidx` (an output
 entry's index) are its rows. Measured (OWL-PROFILING section 26, "H2a"): the 54 patches' summed M4 object `.text`
 grows by 1.9% (hvcc) and 1.2% (pdlang), the new entry point, which the OWL link keeps (pdlang emits one `.text`
-section, so `--gc-sections` cannot drop it). `phab_dollar0` stays `#off`: its bang into a plain `$0` receive is H3's
-(a bang reaches only an `@hv_event` receiver), and its instance names differ (libpd numbers the two instances 1004 /
-1005, pdlang's build exposes `1002-x` / `1004-x`): H2b or H3 settles the instance names.
+section, so `--gc-sections` cannot drop it). `phab_dollar0` stayed `#off` in that step (its instance names differed
+from Pd's; the `$0` instance names below settle them).
 
 H2b is split in two as well. **H2b1 (built)** is additive too, with `pdlang_send_message` exported and unchanged and
 `PDLANG_CTX_ABI` 1: every host receiver has a type-4 entry, the MIDI input names (`__hv_notein`, ...) included, merged
@@ -306,8 +310,17 @@ keeps listing them); `PDLANG_CTX_ABI` stays 2 (ABI 2 has not been released); the
 informational; the Python drivers (`harness/bench_pd.py`, `harness/aeabi_census.py`, `harness/owl/devtest/devtest.py`)
 keep writing hashes, which their C hosts map to an index through `pdlang_param_info`. Measured: OWL-PROFILING section 26,
 "H2b2-rm". The OwlProgram wrapper (`PdlangPatch.cpp`, D6) is the operator's to move to `pdlang_send` by index
-(`harness/owl/README.md`). **Next:** the `$0` instance names (`phab_dollar0`, still `#off`: libpd numbers the two
-instances 1004 / 1005, pdlang's build exposes `1002-x` / `1004-x`), then H3. `--host-send=` (section 6) stays H4's.
+(`harness/owl/README.md`).
+
+**The `$0` instance names (built).** libpd and pdlang mode count `$0` as Pd does (section 4): the root 1001, each
+user-abstraction instance the next number, no hvcc library cost (`crates/pdlang-front/src/pdtree.rs`
+`Expander::expand`; hvcc mode unchanged). A host's `$0` name then differs from Pd's by one constant: the suite's libpd
+oracle (`tests/oracle/libpd_render.c` `map_dollar_zero`) adds `libpd_getdollarzero(patch) - 1001` to an event's
+receive name led by a number 1001..1999 and `-`, so a `.events` file names pdlang's numbering, the host's view.
+`cases/hostabi.mk`'s `phab_dollar0` (two instances, `1002-x` / `1003-x`) and `phab_dz_root` (a root `$0-y` beside one
+instance, `1001-y` / `1002-x`) pass exact and trace in both pd modes; their events are floats only, since a bang into a
+plain `$0` receive is H3's (a bang reaches only an `@hv_event` receiver). **Next:** H3. `--host-send=` (section 6) stays
+H4's.
 
 **H3 (after H2).** Symbols, selectors, lists: the symbol lookup in `pdlang_send`, the selector methods per first-hop
 class, lists up to N in the pd modes and hvcc mode. Rows (the rest of DONE WHEN): symbol, a list longer than 4 (with
