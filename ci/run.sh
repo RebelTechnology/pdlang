@@ -904,7 +904,10 @@ model () {
 # renders each row with pdlang and runs its checks; each hvcc-golden row also as pdlang's wasm32 build under wasmtime
 # and its thumbv7em build linked (tests/README.md "Targets"). FAILS on a validate error, a FAIL or a missing result. The
 # build and the goldens go to $SCRATCH_DIR (the build dir fresh each run, the goldens kept: make re-renders one
-# whose patch, an abstraction it loads, oracle, libpd or hvcc changed); nothing is written in the tree.
+# whose patch, an abstraction it loads, oracle, libpd or hvcc changed); nothing is written in the tree. With
+# PDLANG_GOLDEN_CACHE set (ci/container.sh mounts it), the goldens come from that shared cache when an entry was
+# rendered from the same inputs (GOLDEN_CACHE, tests/README.md "Golden cache"), and the log has a `golden: <n>
+# rendered, <m> from cache` line.
 tests_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc b="$SCRATCH_DIR/pdlang_tests" g="$SCRATCH_DIR/pdlang_tests_golden"
   t0=$(date +%s)
@@ -915,7 +918,7 @@ tests_run () {  # $1 = pdlang binary
   python3 tests/tools/absdeps.py --self-test || fail "tests: tests/tools/absdeps.py --self-test failed"
   say "tests: make -C tests validate check (-j $(sweep_quick_jobs))"
   make --no-print-directory -C tests validate check PDLANG="$bin" BUILD="$b" GOLDEN="$g" \
-    -j"$(sweep_quick_jobs)" > "$b.log" 2>&1
+    ${PDLANG_GOLDEN_CACHE:+GOLDEN_CACHE="$PDLANG_GOLDEN_CACHE"} -j"$(sweep_quick_jobs)" > "$b.log" 2>&1
   rc=$?
   grep -E "^(validate|check|golden|FAIL|MISSING|ERROR|NOTE)[: ]" "$b.log"
   echo "tests wall time: $(( $(date +%s) - t0 )) s"

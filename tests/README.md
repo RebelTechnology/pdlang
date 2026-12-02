@@ -190,6 +190,23 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
     exposes, listed after hvcc's entries; decision D122), `<row>.devinfo` as it is; a refused compile fails it.
     `make validate` fails on such a patch with a row that is not a `-hvcc` row against its hvcc golden with a
     `param-info` check, or a `param-info` check on a row whose golden has no `-info`.
+- Golden cache: with `GOLDEN_CACHE=<folder>` (the gate's `PDLANG_GOLDEN_CACHE`, `ci/README.md` "Inputs"), a golden
+  is rendered only when no run rendered one from the same inputs, whatever the files' times, and every session shares
+  the folder. Each golden rule's recipe computes the golden's key (`tools/goldcache.sh`; the first 16 hex characters
+  of a sha256) from its folder name (the qualifiers, the host block), the sha256 of each of its prerequisites (make's
+  `$^`, named relative to `tests/`: the patch, the abstractions it loads, its `.events` file, the oracle's sources,
+  `tools/tap.py` or `tools/gen_sounds.py`, an emcc golden's native golden), the CI image tag `$PDLANG_IMAGE` in place
+  of `libpd.a` (libpd changes only with a new image), one hash of all hvcc's files for an hvcc golden, and SR and
+  FRAMES. An entry is `<folder>/<key>/`: the golden's files (`.out`, `.trace`, `.info`), read-only, and a `MANIFEST`
+  of those inputs. On a hit the run's golden folder gets symbolic links to the entry's files (the cache is mounted at
+  its own path in the container, so the links resolve on both sides; a hard link cannot cross the container's bind
+  mounts) and nothing renders; on a miss the golden renders as without the cache (twice, kept only when identical)
+  and is stored through a temporary folder in the cache renamed to `<key>` in one step (when another run stored the
+  key first, its entry is kept and linked). The order-only prerequisites (`libpd_render`, the tapped and sound-file
+  copies) are made from files in `$^`, so they are not in the key. `check` and `golden` print `golden: <n> rendered,
+  <m> from cache`; `make golden-prune GOLDEN_CACHE=<folder> [DAYS=N]` removes the entries no golden of the tree links
+  to whose last use (a hit or a store) is older than N days (default 14), and temporary folders older than a day;
+  `make realclean` leaves the cache. Unset, there is no lookup and no store.
 - hvcc goldens: a `-hvcc` row is judged against libpd's golden (`golden/libpd/<patch>.out`) when hvcc mode lowers
   the object as Pd's class (the `tabplay~` rows of `cases/tabsig.mk`), and against mainline hvcc's own C when hvcc
   mode matches hvcc (`cases/tabsighv.mk`; the `-hvcc` rows of `cases/ctlexpr.mk`, control `expr`: hvcc's
