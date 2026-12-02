@@ -28,10 +28,12 @@ pub(super) const PD_BANG_DISPATCH_REFUSAL: &str =
 
 /// The classes, other than `sel` / `select` / `moses`, whose box the pd modes' static schedule answers a bang into
 /// the left inlet with Pd's post (`<class>: no method for 'bang'`, [`pd_bang_post_words`]) and nothing sent: each
-/// Pd class (src/x_acoustics.c, x_arithmetic.c, x_midi.c, d_ctl.c, d_delay.c at f009fd8d) has neither a
-/// bang, a list nor an anything method, so a bang falls to `pd_defaultanything` (src/m_class.c). With the node of
-/// the box's expansion its left inlet feeds (`None`: the box is one node, its inlet 0), so a connection into a
-/// right inlet keeps its own path. The class name is Pd's, which is also the box's.
+/// Pd class (src/x_acoustics.c, x_arithmetic.c, x_midi.c, d_ctl.c at f009fd8d) has neither a bang, a list nor
+/// an anything method, so a bang falls to `pd_defaultanything` (src/m_class.c). With the node of the box's
+/// expansion its left inlet feeds (`None`: the box is one node, its inlet 0), so a connection into a right inlet
+/// keeps its own path. The class name is Pd's, which is also the box's. A pd-mode loadbang into `delread~`,
+/// `tabread`, `tabread4`, `tabwrite` or a control `line` builds on the run-time queue (`ControlPlan::build`'s
+/// routes), whose post is the queue's (docs/DESIGN-control-runtime.md).
 pub(super) const PD_NO_BANG_CLASSES: &[(&str, Option<&str>)] = &[
     ("mtof", Some(super::prims::PD_MTOF)),
     ("ftom", Some(super::prims::PD_FTOM)),
@@ -54,7 +56,6 @@ pub(super) const PD_NO_BANG_CLASSES: &[(&str, Option<&str>)] = &[
     ("makenote", Some(HV_SLICE)),
     ("sig~", None),
     ("line~", None),
-    ("delread~", None),
 ];
 
 /// [`PD_BANG_DISPATCH_REFUSAL`] for a class of [`PD_NO_BANG_CLASSES`].
