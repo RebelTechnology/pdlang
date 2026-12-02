@@ -5,7 +5,8 @@ use super::host::{
     QUEUE_TARGETS_REFUSAL,
 };
 use super::symvals::{
-    pd_pack_has_sym_slot, PD_ROUTE1, PD_SEL1, PD_SEL_ANY_REFUSAL, PD_TRIGGER_ANY_REFUSAL,
+    pd_pack_has_sym_slot, pd_sel_bang_qpost, PD_ROUTE1, PD_SEL1, PD_SEL_ANY_REFUSAL,
+    PD_TRIGGER_ANY_REFUSAL,
 };
 use super::{
     binop_arg_mode, binop_eval, binop_of, c_float_literal, case_hash, cerr, exp_clamp,
@@ -4233,6 +4234,12 @@ impl<'a> QSim<'a> {
                 }
             } else if matches!(msg[0], QAtom::Id(_)) {
                 return Err(cerr(n, PD_SEL_ANY_REFUSAL));
+            } else if matches!(msg[0], QAtom::Bang)
+                && matches!(self.origin.get(&n.index), Some((_, c)) if c == "sel" || c == "select")
+            {
+                // Pd's `select` has no bang method: its post, and nothing is sent (hvcc's switchcase sends a bang
+                // out of the reject outlet).
+                return self.push(out, pd_sel_bang_qpost());
             }
         }
         let hsym = hv_hash_str(SYMBOL_HASH_NOTE);

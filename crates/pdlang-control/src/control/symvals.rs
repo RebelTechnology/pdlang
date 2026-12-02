@@ -144,11 +144,29 @@ pub(crate) const PD_PACK_MSG_REFUSAL: &str =
     "a message into a `pack` with a symbol slot whose atom does not match the slot it sets (vanilla Pd posts \
      \"wrong type\" or \"inlet: expected\"), or a selector it has no method for, is not lowered";
 
-/// A message into a one-argument `sel` that is neither a float nor a symbol (Pd's `sel1` has no other method), or
+/// A message into a one-argument `sel` that is neither a float, a symbol nor a bang (Pd's `sel1` has no other
+/// method; a bang is Pd's post, [`PD_SEL_BANG_POST`]), or
 /// into its right inlet one of the other type than its argument (Pd's float / symbol inlet posts "expected").
 pub(crate) const PD_SEL1_MSG_REFUSAL: &str =
     "a message into a one-argument `sel` with a connected right inlet that is not a float or symbol, or into that \
      right inlet one that does not match the argument's type (vanilla Pd posts an error), is not lowered";
+
+/// Pd's console post for a bang into `sel` / `select`, whose words the pd modes print as an `error` print: both
+/// select classes (`sel1_class`, `sel2_class`, src/x_connective.c `select_setup`, class name `select`) have only a
+/// float and a symbol method, so a bang falls through `pd_defaultbang` and `pd_defaultlist` to `pd_defaultanything`
+/// (src/m_class.c), which posts this and sends nothing.
+pub(crate) const PD_SEL_BANG_POST: [&str; 5] = ["select:", "no", "method", "for", "'bang'"];
+
+/// [`PD_SEL_BANG_POST`] as the run-time queue's `error` print.
+pub(crate) fn pd_sel_bang_qpost() -> QStmt {
+    QStmt::Print {
+        label: "error".to_string(),
+        atoms: PD_SEL_BANG_POST
+            .iter()
+            .map(|w| QAtom::Sym(w.to_string()))
+            .collect(),
+    }
+}
 
 /// The pd-mode queue's one-argument `sel` / `select` with its right inlet connected (its one primitive,
 /// [`pd_sel1_tmpl`]).
@@ -592,7 +610,9 @@ impl<'a> QSim<'a> {
         self.emit(node, 0, &m, out, depth)
     }
 
-    /// A pd-mode one-argument `sel` with its right inlet connected ([`PD_SEL1`], module doc).
+    /// A pd-mode one-argument `sel` with its right inlet connected ([`PD_SEL1`], module doc). A bang into inlet 0
+    /// is Pd's post and sends nothing ([`PD_SEL_BANG_POST`]), as on every other pd-mode `sel` path, rather than a
+    /// refusal: Pd accepts the patch and only posts, so the build does too.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn pd_sel1_q(
         &mut self,
@@ -622,6 +642,11 @@ impl<'a> QSim<'a> {
                 self.push(out, QStmt::Store(c, v))
             }
             0 => {
+                // A bang: Pd's post and no output ([`PD_SEL_BANG_POST`]), as a multi-case `sel` on the queue; any
+                // other message neither a float nor a symbol stays refused.
+                if matches!(msg, [QAtom::Bang]) {
+                    return self.push(out, pd_sel_bang_qpost());
+                }
                 // `sel1_float` / `sel1_symbol`: a bang on a match, else the message on the reject outlet.
                 let (v, rej, is_f) = match (f, s) {
                     (Some(v), _) => (v.clone(), vec![QAtom::F(v)], true),

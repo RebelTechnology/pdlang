@@ -2,6 +2,7 @@
 
 use super::msg::SYMBOLATOM_REFUSAL;
 use super::prims::{list_initial, HV_SYMATOM, PD_UNTIL};
+use super::symvals::PD_SEL_BANG_POST;
 use super::{
     atom_hash, binop_arg_mode, binop_eval, binop_eval_raw, binop_nan_insensitive, binop_nan_text,
     binop_of, c_float_literal, case_hash, cast_s, cerr, ctl_succ, del_args, del_is_stop, exp_clamp,
@@ -18,6 +19,12 @@ use super::{
     PD_RANDOM, PD_TABCONST_ARG_REFUSAL, PD_TABLIST_ORDER_REFUSAL, PD_TABLIST_RUNTIME_REFUSAL,
     RANDOM_SEED_RANGE_REFUSAL, RANDOM_SEED_REFUSAL, SEQ_REFUSAL, TABLE_REFUSAL, VALUE_DEL_REFUSAL,
 };
+
+/// A bang into a pd-mode `sel` / `select` from a scheduled `del` dispatch where the static schedule does not print
+/// at a dispatch's time (Pd posts [`PD_SEL_BANG_POST`] then; `print`'s rule).
+pub(super) const PD_SEL_BANG_DISPATCH_REFUSAL: &str =
+    "a bang into `sel` / `select` from a scheduled del bang (vanilla Pd posts \"select: no method for 'bang'\" at \
+     that time) is not modelled by the static schedule";
 
 #[derive(Clone, Default)]
 pub(super) struct DelSt {
@@ -714,7 +721,16 @@ impl<'a> Sim<'a> {
             }
             "pack" if inlet >= 1 && !float => "a bang, a list or a symbol into a right inlet of",
             "pack" if !(floats || bang) => "a symbol, or a list holding one, into",
-            "sel" | "select" | "moses" if !float => "a bang, a list or a symbol into",
+            // A bang into a pd-mode `sel`'s left inlet is Pd's post (the `__switchcase` arm of `Sim::prim`).
+            "sel" | "select"
+                if !(float
+                    || (pd
+                        && bang
+                        && self.node(node).is_ok_and(|x| x.name.starts_with(HV_SWITCH)))) =>
+            {
+                "a bang, a list or a symbol into"
+            }
+            "moses" if !float => "a bang, a list or a symbol into",
             "spigot" if inlet == 1 && !float && self.node(node).is_ok_and(|x| x.name == HV_IF) => {
                 "a bang, a list or a symbol into the right inlet of"
             }
@@ -1567,6 +1583,26 @@ impl<'a> Sim<'a> {
                 && matches!(n.args.first(), Some(Arg::Sym(_)))
             {
                 self.pd_route_static(n, node, msg, cur, ops, depth)?;
+                return Ok(true);
+            }
+            // A bang into a pd-mode `sel` / `select`: Pd's post, and nothing is sent ([`PD_SEL_BANG_POST`]; hvcc's
+            // switchcase sends it out of the reject outlet). A post from a scheduled dispatch is printed as a
+            // `print`'s is, under the same rule.
+            if !route
+                && matches!(msg.first(), Some(MAtom::Bang))
+                && self.patch.compat.follows_pd()
+                && matches!(self.syn_origin.get(&node), Some((_, c)) if c == "sel" || c == "select")
+            {
+                if cur.is_some() && !(self.line_static && self.pd_static()) {
+                    return Err(cerr(n, PD_SEL_BANG_DISPATCH_REFUSAL));
+                }
+                ops.push(CtlOp::Print {
+                    label: "error".to_string(),
+                    atoms: PD_SEL_BANG_POST
+                        .iter()
+                        .map(|w| MAtom::Sym(w.to_string()))
+                        .collect(),
+                });
                 return Ok(true);
             }
             let first = match msg.first() {
