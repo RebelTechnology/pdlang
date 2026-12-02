@@ -1197,7 +1197,7 @@ in double, `PEm::call_vals` and `pdlang_front::expr::pdfold`; neither calls `max
 | `eval.rs` hvcc `vd~` / `delread4~` | hvcc | `libs/pd/vd~.pd`'s `fminf` / `fmaxf` | no (pd mode: `delay.rs` `pd_vd_ir`) |
 | `filters.rs` `bp_coeffs_ir`, `build.rs` `bgm_filt_hv` / `bgm_delay_lines` | hvcc | hvcc's `max` / `min` | no |
 | `queue_gen.rs` `bin` `B::Max` / `Min` | hvcc | hvcc's control `max` / `min` | no (pd mode: `PdMax` / `PdMin`, `f > k ? f : k`) |
-| `delay.rs` `pd_head_ms_ir`; `queue_gen.rs` the `del` / `pipe` ms clamps and `ms_samples`; `queue_init.rs` `build_queue_send` | libpd, pdlang | control-rate clamps of a delay time (`if (f < 0) f = 0` and int clamps), once per message or tick | no: no per-sample cost, and a NaN delay time is not a case Pd defines (its int conversion is undefined) |
+| `delay.rs` `pd_head_ms_ir`; `queue_gen.rs` the `del` / `pipe` ms clamps and `ms_samples`; `queue_init.rs` `emit_q_push` (`pdlang_q_push`) | libpd, pdlang | control-rate clamps of a delay time (`if (f < 0) f = 0` and int clamps), once per message or tick | no: no per-sample cost, and a NaN delay time is not a case Pd defines (its int conversion is undefined) |
 
 ## 17. The pd modes' exact `osc~`: block-end rounding at the tick-run end (static, pdlang `96a25086` -> this change)
 
@@ -1917,3 +1917,12 @@ that move. Each call now passes a small index where it passed a 32-bit hash, and
 float, NULL) where it wrote one; the dispatch function holding the calls moves by the net of both and of the inliner's
 choices (Gate_Logic_XNOR_Lich_, pdlang: `pdlang_q_p0` 608 -> 260 B, `pdlang_process` 1976 -> 1974 B). Log and table:
 the loop's `.10km/evidence/cycle346-worker1-e80k9vvn/measure_h2b2out.log`, `sum_h2b2out.txt`.
+
+**H2b2-rm (DESIGN-host-abi.md section 9; base `1f00edca`).** `pdlang_send_message` and its by-hash target select
+(`pdlang_q_send`) leave the ABI; `pdlang_send` is the host input. The same 54 patches, flags and script
+(`measure_h2b2rm.sh`: H2b2-out's with the last column whether the object defines `pdlang_send_message`), M4 only, all
+216 objects built: hvcc 563311 -> 552971 B (-10340, -1.84%), pdlang 876969 -> 866633 B (-10336, -1.18%); per patch
+-272 / -216 / -68 in both modes, all 54 smaller. Every base object defines `pdlang_send_message` (each has
+`Channel-*` receivers), and it is what goes: sawcvstnoamp (hvcc) loses its 240 B `pdlang_send_message` (the select
+inlined, then a call of `pdlang_q_push`), `pdlang_send` (126 B) and `pdlang_q_push` (248 B) unchanged, -248 B with the
+alignment. Log and table: the loop's `.10km/evidence/cycle347-worker1-rn5c8ole/measure_h2b2rm.log`, `sum_h2b2rm.txt`.

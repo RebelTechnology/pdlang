@@ -243,7 +243,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Receive with no in-patch sender is a host receiver on the ctx ABI (a bang, 1-4 floats) when exposed (`--host-receive`) | PASS |
 | An unexposed receive with no in-patch sender never fires, with a warning (`unexposed-receive`) | PASS |
 | Host message to an exposed receive that also has an in-patch sender is delivered | PASS |
-| A receive the plan cannot make a host receiver: `pdlang_send_message` returns 0, with a compile-time warning | PASS |
+| A receive the plan cannot make a host receiver: `pdlang_send` returns 0, with a compile-time warning | PASS |
 | `list store` `send` delivered at the next block, stamped with the sending block | PASS |
 | Symbol words after an `s` `r` `r~` `throw~` name dropped with an `extra-arguments` warning (libpd / pdlang) | PASS || Sub-patch `inlet~` carries a signal and messages (control half on outlet 1) | PASS |
 | Signal lets ranked by x per canvas and flattened as pass-throughs (nested, fan-in, fan-out) | PASS |

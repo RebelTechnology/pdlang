@@ -2,11 +2,11 @@
 
 The design of `PDLANG_CTX_ABI 2`: one general host message call into the patch (`pdlang_send`) and one out of it
 (`pdlang_host_send`), both over `pdlang_atom`, with receivers and sends addressed by their index in
-`pdlang_param_info`'s table instead of by hvcc's name hash. It replaces today's float-only `pdlang_send_message`
-(docs/STATE-ABI.md "Host message input: `pdlang_send_message`") and the float-only, hash-addressed
+`pdlang_param_info`'s table instead of by hvcc's name hash. It replaces ABI 1's float-only, hash-addressed
+`pdlang_send_message` (docs/STATE-ABI.md "Host message input") and the float-only, hash-addressed
 `pdlang_host_send` (STATE-ABI.md "Host output: the `pdlang_host_send` import"). Section 9 is the build plan and says
 which steps are built (H0, H1, H2a and H2b1: `pdlang_send` beside `pdlang_send_message`; H2b2-out: `pdlang_host_send`
-by index and `PDLANG_CTX_ABI 2`). The size and cost numbers are static (no hardware, D16) and come from docs/OWL-PROFILING.md section 26,
+by index and `PDLANG_CTX_ABI 2`; H2b2-rm: `pdlang_send_message` removed from the ABI, section 1's wrapper in its place). The size and cost numbers are static (no hardware, D16) and come from docs/OWL-PROFILING.md section 26,
 which measured today's per-count dispatch against a prototype of the one-path dispatch on the 54 gated OWL library
 patches.
 
@@ -16,7 +16,7 @@ patches.
 #define PDLANG_CTX_ABI 2
 
 /* Host input: a message to the receiver at descriptor index `receiver` (an entry of type 0, 2 or 4), delivered
- * `delay_ms` after the start of the next pdlang_process call's first sample, as today's pdlang_send_message.
+ * `delay_ms` after the start of the next pdlang_process call's first sample, as ABI 1's pdlang_send_message.
  * atoms[0] of type 2 (a symbol) is the message's selector; otherwise the message is a bang (n == 0), a float
  * (n == 1) or a list (n >= 2). Returns 1 queued, 0 refused (section 5). */
 int32_t pdlang_send(void *ctx, int32_t receiver, double delay_ms, const pdlang_atom *atoms, int32_t n);
@@ -132,8 +132,8 @@ and button per block (PdlangPatch.cpp, `ab2fbcc2`), so `--max-host-pending=16` w
 - A host maps names to indices once after `pdlang_init` (OwlProgram's `PdlangPatch.cpp` `addParameters` already walks
   the table by name and keeps a per-entry record; it stores the index where it stored the hash). The call is O(1):
   a bounds check and one rodata table from entry index to the receiver's dispatch target (-1 for an output entry), so
-  the per-target compare-and-select chain of today's `pdlang_q_send` (`queue_init.rs` `build_queue_send`, measured at
-  about 37 instructions per receiver on the M4) is gone.
+  the per-target compare-and-select chain of ABI 1's `pdlang_q_send` (`queue_init.rs` `build_queue_send`, measured at
+  about 37 instructions per receiver on the M4; removed with `pdlang_send_message`) is gone.
 - A `$0` name is one entry per instance: the compiler sees each abstraction instance's expanded name (`1002-x`,
   `1003-x`), each its own receiver, so each is its own entry with its own index. A host finds an instance's entry by
   its expanded name (the instance numbering is the compiler's, `1002` up in load order, as the `$0`-derived receive
@@ -285,12 +285,29 @@ with them: input and output entries stay two lists; hvcc's entries and the type-
 is 2. The control plan keeps the hash in `QStmt::HostSend` (the reference machine's trace and the control tests are
 unchanged); the lowering maps it to the entry's index. Every C hook in the tree takes the index: `tests/host.c` prints
 the entry's hash, so its traces still compare with the hvcc oracle's; the MIDI shim selects its line by the entry's
-hash; the param and OWL shims print the entry's name. `pdlang_send_message` stays exported and unchanged.
-Measured: OWL-PROFILING section 26, "H2b2-out". **H2b2-tests** (beside it) moves the JIT unit tests that send through
-`pdlang_send_message` to `pdlang_send`. **H2b2-rm (next)** moves the Python drivers (`harness/midi_vectors.py`,
-`bench_pd.py`, `harness/forms/*`) and `harness/test_plib.py`'s fake over to the index, removes `pdlang_send_message`
-from the ABI (leaving the static inline wrapper of section 1) and settles the `$0` instance names. `--host-send=`
-(section 6) stays H4's.
+hash; the param and OWL shims print the entry's name. `pdlang_send_message` stayed exported and unchanged in that step.
+Measured: OWL-PROFILING section 26, "H2b2-out". **H2b2-tests** (beside it) moved the JIT unit tests that sent through
+`pdlang_send_message` to `pdlang_send`.
+
+**H2b2-rm (built)** removes `pdlang_send_message` from the ABI. No module exports it; `include/pdlang.h` (generated from
+`driver/header.rs`) defines section 1's `static inline` wrapper in its place (the INDEX, float atoms, at most
+`PDLANG_SEND_MESSAGE_MAX` = 16, then `pdlang_send`), and `examples/host-c/main.c` makes one call through it. With the
+hash dispatch goes its target select, `pdlang_q_send`: hvcc mode's `__hv_bang~` post (the `bang~` of
+DESIGN-control-runtime.md) calls `pdlang_q_push` with the `__hv_bang~` target chosen at compile time, in the ctx and the render ABI, so
+`pdlang_q_push` is the one queueing function. The JIT and driver tests send through `pdlang_send` (a hash event goes to
+the input entry with that hash; hvcc's answer 1 for a hash no receiver has has no index, so those events left the tests
+that had them), and `hr_target` finds a host receiver by its descriptor entry's word in `pdlang_send`'s index table.
+Decisions (Planner 347): a MIDI output send keeps its type-5 entry in every mode, since hvcc's own extern metadata
+drops the MIDI output sends from its out parameters (hvcc/compiler.py `filter_midi_from_out_parameters`; MO15 in
+`35ea9b65:harness/evidence/midiout-cycle89/hvcc_quotes89.txt`): the suite's hvcc oracle (`tests/oracle/hvcc_meta.py`)
+applies that filter too, and `cases/hostabi.mk`'s `phab_midiout` row checks the descriptor of a patch with MIDI output
+and parameters against hvcc's (`harness/param_vectors.py` `write_meta`, part of the hvcc reference store's code key,
+keeps listing them); `PDLANG_CTX_ABI` stays 2 (ABI 2 has not been released); the descriptor's `hash` field stays,
+informational; the Python drivers (`harness/bench_pd.py`, `harness/aeabi_census.py`, `harness/owl/devtest/devtest.py`)
+keep writing hashes, which their C hosts map to an index through `pdlang_param_info`. Measured: OWL-PROFILING section 26,
+"H2b2-rm". The OwlProgram wrapper (`PdlangPatch.cpp`, D6) is the operator's to move to `pdlang_send` by index
+(`harness/owl/README.md`). **Next:** the `$0` instance names (`phab_dollar0`, still `#off`: libpd numbers the two
+instances 1004 / 1005, pdlang's build exposes `1002-x` / `1004-x`), then H3. `--host-send=` (section 6) stays H4's.
 
 **H3 (after H2).** Symbols, selectors, lists: the symbol lookup in `pdlang_send`, the selector methods per first-hop
 class, lists up to N in the pd modes and hvcc mode. Rows (the rest of DONE WHEN): symbol, a list longer than 4 (with

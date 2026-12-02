@@ -859,8 +859,8 @@ outlet therefore fires once at load and then once at the start of every call aft
 call's start as its timestamp (a `del 1` behind it is already due in the call that runs it). A hvcc-mode patch holding
 one, whose every class is lowered, goes to the queue first (`plan.rs` `hv_bang_entry`); the expansion makes
 `__hv_bang~` a host target, and the module posts the bang as a host message after every call: the ctx ABI's exported
-`pdlang_process` reads the call's first sample `t0`, runs the body (`pdlang_process.body`), then calls `pdlang_q_send`
-with ts `t0` (`build.rs` `wrap_ctx_process_hv_bang`, `queue_init.rs` `emit_hv_bang_post`); the render ABI does the
+`pdlang_process` reads the call's first sample `t0`, runs the body (`pdlang_process.body`), then calls `pdlang_q_push`
+with the `__hv_bang~` target and ts `t0` (`build.rs` `wrap_ctx_process_hv_bang`, `queue_init.rs` `emit_hv_bang_post`); the render ABI does the
 same after each block. Traces equal hvcc's on calls of 48 to 144 samples (`harness/testdata/bang-cycle220/`). The post
 takes a host node until the next call dispatches it. A `bang~` beside a host parameter keeps the host-parameter
 refusal; the pd modes keep the class refused.
@@ -1275,10 +1275,10 @@ pdlang's rule, from the cycle that added each part:
   takes the run-time queue FIRST, whenever the queue accepts it (corpus: 3 of 206 patches change plan; plan scans in
   `35ea9b65:harness/evidence/hostall-cycle94/`). Where it does not:
   - the queue refuses the patch (`;` remote sends, B39; a bound): the static or timed plan stays, exports no
-    `pdlang_send_message`, and the ctx ABI warns once per receive name with the queue's cause (`ControlPlan::no_host_input`);
+    `pdlang_send`, and the ctx ABI warns once per receive name with the queue's cause (`ControlPlan::no_host_input`);
   - the queue accepts the patch only WITHOUT the sent names (a bound: more targets or statements): it is built as it was before
-    cycle 94 (no patch that built is refused now), `pdlang_send_message` answers 0 for those hashes (never the 1 of a hash nothing
-    receives), and the ctx ABI warns (`QueuePlan::no_host_input`);
+    cycle 94 (no patch that built is refused now), `pdlang_send` answers 0 for those names' entries (the reference machine for
+    their hashes, never the 1 of a hash nothing receives), and the ctx ABI warns (`QueuePlan::no_host_input`);
   - **a code-size limit.** Each such name costs five dispatch targets with the receive's whole downstream body, about 700 B of
     native / ARM code (measured, `35ea9b65:harness/evidence/hostall-cycle94/cost94.sh`: a first host receiver costs ~9.1 KB, the queue
     runtime, each further name ~0.7 KB). FascinationMachine V has 18 internal `$0` buses; making every one a host receiver took
@@ -1397,7 +1397,7 @@ objects goes to the run-time queue, which refuses them (not measured). ARM: link
 Quotes (file:line, verbatim): `harness/testdata/midiin-cycle54/hvcc_quotes.txt` (`quotes.py`, 23 blocks, stale 0). Code:
 `crates/pdlang-control/src/control/` (`MIDI_IN_CLASSES`, `MIDI_IN_RECEIVERS`, `LIB_NOTEIN` ... `LIB_MIDIREALTIMEIN`, `lib_template_opts`,
 `midi_decoupled`, `build_queue`'s host targets, `QTarget::host`, `QE::Floor` / `QE::Ceil`, QSim's `__pack`, `QMachine::host_send`,
-`QueuePlan::run_host`), `crates/pdlang-codegen/src/lower/` (`build_queue_send` = `pdlang_q_send`, the exported `pdlang_send_message`,
+`QueuePlan::run_host`), `crates/pdlang-codegen/src/lower/` (`build_queue_push` = `pdlang_q_push`, `host_index_table`, the exported `pdlang_send`,
 `QLayout::hcnt`). ABI: `docs/STATE-ABI.md` "Host message input". Driver: `harness/midi_vectors.py`.
 
 **What hvcc's test does** [D1]-[D6]. `test_midi.cpp` reads `test_midi.mid` and, for every event of track 0 in file order,
@@ -1419,7 +1419,7 @@ when the channel filter drops the message, `pgmin`'s `+ 1`.
 **Path.** A patch with a MIDI input object goes straight to the run-time control queue (§14), if no edge joins a signal and a
 control object (else `MIDI_SIGNAL_REFUSAL`, row r54_01). There every `r` of a MIDI receiver name is a HOST receiver: for each
 name and each float count 1..=4 a dispatch target (`QTarget::host` = the name's hash) sends the payload floats out of every
-receiver of the name. `pdlang_send_message` queues such a node (STATE-ABI). The pending-message proof treats a host target like
+receiver of the name. `pdlang_send` queues such a node (STATE-ABI). The pending-message proof treats a host target like
 a delay's (any number may arrive), so a host body that schedules on a delay without clearing it first is refused as before.
 Every patch without a MIDI input object keeps its path, IR and bytes; a host-less `r` elsewhere keeps D102.
 
@@ -1872,7 +1872,7 @@ Layout: docs/STATE-ABI.md "env~ on the run-time queue".
    no other slot order moves) into `SampleGraph::sig_env`. `pdlang_env_init<k>` (called by init) computes the hanning
    weights at run time with the target libm's `cosf` (nobuiltin); `pdlang_env<k>(block, x, ts)` runs after the sample's
    signal: fmul / fadd without contraction, `logf` nobuiltin (D-OP1: the libm hvcc's C calls; no libm bar needed), the
-   select clamp, then a queue node exactly as `pdlang_q_send` queues one (first free node, next insertion number,
+   select clamp, then a queue node exactly as `pdlang_q_push` queues one (first free node, next insertion number,
    `q_min` lowered), then the forward shift loop. `ts` is the frame loop's start `now + 1`, read once before the loop.
    The class check admits env~ only in a module that holds `pdlang_env_init0`.
 4. **Measured** (`35ea9b65:harness/evidence/fire2-cycle64.txt`, logs/paramvec_run2.log). **hvcc's speed patch test-00-fire.pd
