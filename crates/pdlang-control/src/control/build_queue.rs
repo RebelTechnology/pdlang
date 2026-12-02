@@ -2140,6 +2140,10 @@ fn bq_host_targets(
         let hdr = sim.nloc;
         sim.nloc += 1;
         let mut arms: Vec<(u32, Vec<QStmt>)> = Vec::new();
+        // The arms of a message holding a symbol after a float or after a selector's float, or (hvcc mode) a typed
+        // element list: tested one after another after the chain (below), so a receiver with many of them does
+        // not nest its dispatch as deep.
+        let mut flat: Vec<(u32, Vec<QStmt>)> = Vec::new();
         for k in counts {
             let atoms: Vec<HostAtom> = if k == 0 {
                 vec![HostAtom::Bang]
@@ -2207,6 +2211,11 @@ fn bq_host_targets(
             }
             for o in opt {
                 let saved = sim.clone();
+                let late = match &o {
+                    HostOpt::Bang => false,
+                    HostOpt::Sel(s, rest) => s != "symbol" && rest.contains(&2),
+                    HostOpt::List(_) => true,
+                };
                 let r = match o {
                     HostOpt::List(kinds) => {
                         let atoms: Vec<HostAtom> = kinds
@@ -2256,15 +2265,28 @@ fn bq_host_targets(
                     }
                 };
                 match r {
+                    Ok(a) if late => flat.push(a),
                     Ok(a) => arms.push(a),
                     Err(_) => *sim = saved,
                 }
             }
         }
-        let host_hdrs: Vec<u32> = arms.iter().map(|(k, _)| *k).collect();
+        let host_hdrs: Vec<u32> = arms.iter().chain(&flat).map(|(k, _)| *k).collect();
         // The arms as an `If` chain on the header's bits; the last arm is the chain's final `else` (the send
-        // queues only a message the target takes, `QTarget::host_takes_hdr`).
-        let mut chain = arms.pop().map(|(_, a)| a).unwrap_or_default();
+        // queues only a message the target takes, `QTarget::host_takes_hdr`). With `flat` arms the last chain arm
+        // is tested too, and its `else` is the `flat` arms, each `If` with an empty `else`, one after another
+        // (`QTarget::host_arm_hdr`).
+        let mut chain = match arms.pop() {
+            Some((k, a)) if !flat.is_empty() => {
+                let tail = flat
+                    .into_iter()
+                    .map(|(f, b)| QStmt::If(QCond::BitsEq(QV::L(hdr), f), b, Vec::new()))
+                    .collect();
+                vec![QStmt::If(QCond::BitsEq(QV::L(hdr), k), a, tail)]
+            }
+            Some((_, a)) => a,
+            None => Vec::new(),
+        };
         while let Some((k, a)) = arms.pop() {
             chain = vec![QStmt::If(QCond::BitsEq(QV::L(hdr), k), a, chain)];
         }

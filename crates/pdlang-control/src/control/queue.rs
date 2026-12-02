@@ -521,6 +521,8 @@ impl QTarget {
             _ => return None,
         };
         let mut rest = &self.body[1..];
+        // the chain's tail of arms tested one after another: each an `If` on the header with an empty `else`
+        let tested = |s: &QStmt| matches!(s, QStmt::If(QCond::BitsEq(QV::L(l), _), _, b) if *l == h && b.is_empty());
         loop {
             match rest {
                 [QStmt::If(QCond::BitsEq(QV::L(l), bits), a, b)] if *l == h => {
@@ -528,6 +530,12 @@ impl QTarget {
                         return Some(a);
                     }
                     rest = b;
+                }
+                [_, _, ..] if rest.iter().all(tested) => {
+                    return rest.iter().find_map(|s| match s {
+                        QStmt::If(QCond::BitsEq(_, bits), a, _) if *bits == hdr => Some(&a[..]),
+                        _ => None,
+                    });
                 }
                 _ => return Some(rest),
             }
