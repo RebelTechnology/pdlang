@@ -1,0 +1,16 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 r h3f @hv_param;
+#X obj 20 60 print f;
+#X obj 120 20 r h3e @hv_event;
+#X obj 120 60 print e;
+#X obj 220 20 r h3s @hv_param;
+#X obj 220 100 symbol;
+#X obj 220 140 print sym;
+#X obj 320 20 loadbang;
+#X msg 320 60 symbol foo;
+#X connect 0 0 1 0;
+#X connect 2 0 3 0;
+#X connect 4 0 5 0;
+#X connect 5 0 6 0;
+#X connect 7 0 8 0;
+#X connect 8 0 5 1;

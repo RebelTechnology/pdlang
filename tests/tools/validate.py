@@ -20,7 +20,8 @@ Fails (exit 1) when
 - an argument of a row file (tools/cases.py ARGS, `<NAME>.<key> := <value>`) names no patch of the file's rows
   (HOST_BLOCKS: nor the file's own family), or its value is not its form: RECEIVE_ALL and WASM_GOLDEN `1`, EXT_PATH
   one folder of the repository by a path relative to its root, FMATH_HOST check names of tests/checks/, HOST_BLOCKS
-  distinct positive integers (a patch's: one with a libpd or pdlang row); a RECEIVE_ALL patch has a .events file; a
+  distinct positive integers (a patch's: one with a libpd or pdlang row), HOST_ATOMS `float` (a patch with a libpd
+  or pdlang row); a RECEIVE_ALL patch has a .events file; a
   WASM_GOLDEN patch has no -hvcc row against its hvcc golden;
 - a golden a row or a check argument names is golden/libpd/<patch>.out or an hvcc golden
   golden/hvcc[-sr<N>][-f<N>][-sends][-info]/<patch>.out (tools/cases.py golden_dir: qualifiers only on hvcc, in that
@@ -269,6 +270,12 @@ for name in cases.ARGS:
                 errors.append(f"{where}: {name}.{key} := {value}: not host blocks, distinct positive integers")
             if key != fam and key not in pd_rows:
                 errors.append(f"{where}: {name}.{key}: the patch has no libpd or pdlang row")
+        if name == "HOST_ATOMS":
+            if value != "float":
+                errors.append(f"{where}: {name}.{key} := {value}: the value is float (all is the default)")
+            if key not in pd_rows:
+                errors.append(f"{where}: {name}.{key}: the patch has no libpd or pdlang row (hvcc mode builds the "
+                              f"same at either value)")
 
 # Golden qualifiers (tools/cases.py golden_dir): a golden a row or a check names is golden/libpd/<patch>.out, an hvcc
 # one with its qualifiers in order (validated above as the row's own patch's), or a derived row's; N a positive

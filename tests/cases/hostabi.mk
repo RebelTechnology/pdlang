@@ -104,7 +104,8 @@ phab_dz_root-libpd phab_dz_root-pdlang: golden/libpd/phab_dz_root.out
 	exact $@ $^
 	trace $@ $^
 
-# The pd modes' host bang, `symbol S` and selector messages (docs/DESIGN-host-abi.md section 2): each patch names
+# The pd modes' host bang, `symbol S` and selector messages at --host-atoms=all, the default
+# (docs/DESIGN-host-abi.md section 2): each patch names
 # the symbols its accepted events send, so they are in the plan's symbol table, and a `!` event is one pdlang_send
 # answers 0 (the oracle sends nothing for it).
 # - phab_h3bang: a bang into a plain `@hv_param` receive feeding `[print b]` and `[f 7] -> [print f]`: `b: bang`,
@@ -128,6 +129,15 @@ phab_h3route-libpd phab_h3route-pdlang: golden/libpd/phab_h3route.out
 	trace $@ $^
 
 phab_h3notab-libpd phab_h3notab-pdlang: golden/libpd/phab_h3notab.out
+	exact $@ $^
+	trace $@ $^
+
+# --host-atoms=float (HOST_ATOMS): a receiver takes 1-4 floats, and a bang only as an `@hv_event` receiver.
+# - phab_h3float: `f: 1`, `f: 2 3`, `e: bang`, `f: 1 2 3 4`; refused: a bang and `symbol foo` into the `@hv_param`
+#   receive `h3f`, and `symbol foo` and a bang into `h3s` (whose `[symbol]` takes both at the default, all; `foo` is
+#   known from the loadbang's `[symbol foo(`).
+HOST_ATOMS.phab_h3float := float
+phab_h3float-libpd phab_h3float-pdlang: golden/libpd/phab_h3float.out
 	exact $@ $^
 	trace $@ $^
 
