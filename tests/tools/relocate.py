@@ -2,8 +2,12 @@
 """relocate.py [--check] [--skip PATH]...: keep tests/patches/ one folder per row family.
 
 Each file of tests/patches/ belongs in a folder: a row's patch in tests/patches/<family>/, the family being the row
-file tests/cases/<family>.mk that names it (a row target is <patch>-<mode>); its <patch>.events, .receive-all,
-.ext-path and .default-receive files beside it; an abstraction in the folder of the one family whose patches load it, or in
+file tests/cases/<family>.mk that names it (a row target is <patch>-<mode>, also on a row written but not enabled, a
+line `#off<targets>: ...`); each file of its patch's stem with a suffix of MARKERS beside it (its .events, the markers
+tests/rules.mk, tests/tools/cases.py and harness/irdiff_mode.sh read, and the .spec harness/mkprobe.py writes it from);
+a <name>.host-blocks marker in tests/patches/hostblock/ (`name` a family or a patch); a sub-folder of a family's folder
+(an abstraction folder its patches name by path, `a/which48` or `declare -path abs`) where it is, holding .pd files
+only, which are not placed; an abstraction in the folder of the one family whose patches load it, or in
 tests/patches/shared/ when several families do, with a symbolic link to it in each of those families' folders (Pd and
 pdlang look for an abstraction in the patch's own folder). An abstraction is a .pd file no row names; a patch or
 abstraction loads it when one of its atoms is the abstraction's name, as a box class or as an argument (`clone N
@@ -18,8 +22,12 @@ A second run changes nothing.
 --check changes nothing: it lists each file that is not in its folder, each missing link and each stale reference
 (also one it cannot resolve: no file or several folders match it), and exits 1 if there is any. --skip PATH (a file
 relative to the repository root, repeatable) leaves that file's references alone: they are listed as `skipped:` and do
-not count towards the exit status. A file no row loads, or a patch two families name, is an error (exit 2) in both
-forms.
+not count towards the exit status. A file no row loads, a file of no kind above (a marker with no patch of its stem),
+or a patch two families name, is an error (exit 2) in both forms.
+
+`make -C tests validate` (tests/tools/validate.py) runs problems(), the check's placement half: every error, move,
+missing link and bad link. The stale references need `git ls-files`, which the CI container cannot run (the worktree's
+git dir is outside its mounts), so only `--check` lists them.
 """
 import fnmatch
 import os
@@ -36,19 +44,35 @@ PATCHES = os.path.join(TESTS, "patches")
 SHARED = "shared"
 # This script's own text names references as examples and formats them: it is never rewritten.
 SELF = "tests/tools/relocate.py"
-BESIDE = (".pd", ".events", ".receive-all", ".ext-path", ".default-receive")
+# The files that sit beside the patch of their stem: its host events, the markers tests/rules.mk reads
+# (`patches/*/$*.<suffix>`), those tests/tools/cases.py reads (.wasm-golden, .fmath-host), the one harness/irdiff_mode.sh
+# and harness/plibpd.py read (.default-receive), and the mkprobe spec the patch is written from.
+MARKERS = (".events", ".receive-all", ".ext-path", ".default-receive", ".frames", ".host-sends", ".param-info", ".sr",
+           ".wasm-golden", cases.FMATH_MARKER, ".spec")
+HOST_BLOCKS = ".host-blocks"
+# The abstractions named after a vanilla class (cases/ctlabs.mk: one that shadows the built-in): a box of that name in
+# another folder's patch is the built-in, so only the patches in the abstraction's own folder load it.
+SHADOWS = {"mtof.pd"}
 REF = re.compile(r"tests/patches/([A-Za-z0-9_+~*?{},.-]+)")
+# A row written but not enabled (tests/cases/hostabi.mk): its rule line behind a `#off` prefix.
+OFF_ROW = re.compile(r"^#off([^#\s:][^:]*):")
 
 
 def families():
-    """-> ({patch: family}, [error])."""
+    """-> ({patch: family}, [error]), the rows behind a `#off` prefix counted as rows."""
     fam_of, errors = {}, []
     for mk in sorted(os.listdir(os.path.join(TESTS, "cases"))):
         if not mk.endswith(".mk"):
             continue
         fam = mk[: -len(".mk")]
-        rows, _ = cases.read([os.path.join(TESTS, "cases", mk)])
-        for row, _, _ in rows:
+        path = os.path.join(TESTS, "cases", mk)
+        rows, _ = cases.read([path])
+        targets = [row for row, _, _ in rows]
+        for line in open(path):
+            m = OFF_ROW.match(line)
+            if m:
+                targets += m.group(1).split()
+        for row in targets:
             patch = row.rsplit("-", 1)[0]
             if fam_of.setdefault(patch, fam) != fam:
                 errors.append(f"{patch}: rows in two families, {fam_of[patch]} and {fam}")
@@ -56,8 +80,9 @@ def families():
 
 
 def inventory():
-    """-> {name: folder ('' for a flat file)} of the files (not links) and [(folder, name, target)] of the links."""
-    where, links = {}, []
+    """-> ({name: folder ('' for a flat file)} of the files (not links), [(folder, name, target)] of the links,
+    [error]: a name in two folders, a sub-folder's file that is not a .pd)."""
+    where, links, errors = {}, [], []
     for name in sorted(os.listdir(PATCHES)):
         path = os.path.join(PATCHES, name)
         if os.path.isdir(path) and not os.path.islink(path):
@@ -65,15 +90,21 @@ def inventory():
                 p = os.path.join(path, sub)
                 if os.path.islink(p):
                     links.append((name, sub, os.readlink(p)))
+                elif os.path.isdir(p):
+                    # A family's abstraction folder: its patches name its files by path, so they stay in it.
+                    for f in sorted(os.listdir(p)):
+                        if not f.endswith(".pd") or not os.path.isfile(os.path.join(p, f)):
+                            errors.append(f"{name}/{sub}/{f}: a sub-folder of a family's folder holds .pd files only")
                 elif sub in where:
-                    sys.exit(f"relocate: {sub}: in two folders, {where[sub] or '.'} and {name}")
+                    errors.append(f"{sub}: in two folders, {where[sub] or '.'} and {name}")
                 else:
                     where[sub] = name
         else:
             if name in where:
-                sys.exit(f"relocate: {name}: in two folders, {where[name]} and .")
+                errors.append(f"{name}: in two folders, {where[name]} and .")
+                continue
             where[name] = ""
-    return where, links
+    return where, links, errors
 
 
 def atoms(path):
@@ -87,20 +118,27 @@ def atoms(path):
 def placement(fam_of, where):
     """-> ({name: folder}, {shared abstraction: [families]}, [error])."""
     want, errors = {}, []
-    abstractions = []
+    abstractions, markers = [], []
+    row_families = set(fam_of.values())
     for name in where:
         stem, ext = os.path.splitext(name)
-        if ext in BESIDE and stem in fam_of:
+        if ext == ".pd" and stem in fam_of:
             want[name] = fam_of[stem]
         elif ext == ".pd":
             abstractions.append(name)
+        elif ext == HOST_BLOCKS and (stem in row_families or stem in fam_of):
+            want[name] = cases.HOSTBLOCK
+        elif ext in MARKERS and stem + ".pd" in where:
+            markers.append(name)
         else:
-            errors.append(f"{name}: not a row's patch or its .events / marker, and not an abstraction")
+            errors.append(f"{name}: not a row's patch, a marker or spec (relocate.MARKERS) of a patch's stem, a .host-blocks "
+                          f"marker of a family or patch, or an abstraction")
     abs_stems = {os.path.splitext(n)[0]: n for n in abstractions}
     loads = {}
     for name in where:
         if name.endswith(".pd"):
-            loads[name] = {abs_stems[a] for a in atoms(os.path.join(PATCHES, where[name], name)) if a in abs_stems}
+            loads[name] = {abs_stems[a] for a in atoms(os.path.join(PATCHES, where[name], name)) if a in abs_stems
+                           and (abs_stems[a] not in SHADOWS or where[abs_stems[a]] == where[name])}
     users = defaultdict(set)
     for name, fam in want.items():
         if name.endswith(".pd"):
@@ -127,6 +165,10 @@ def placement(fam_of, where):
         else:
             want[name] = SHARED
             shared[name] = fams
+    for name in markers:
+        pd = os.path.splitext(name)[0] + ".pd"
+        if pd in want:
+            want[name] = want[pd]
     return want, shared, errors
 
 
@@ -176,6 +218,10 @@ def references(want, skip):
                 # A token that starts with `{` is a format placeholder (`tests/patches/{folder}/`), not a glob.
                 if not token or token.startswith("{") or token.split("/")[0] in folders:
                     continue
+                # A path under another root (`$t/su/tests/patches/fam`, a self-test's fabricated tree) or a folder
+                # (`tests/patches/fam/`) names no flat file of this tree.
+                if line[m.start() - 1: m.start()] == "/" or line[m.end(1): m.end(1) + 1] == "/":
+                    continue
                 out.append((rel, n, m.start(1), token, resolve(token, want), rel in skip))
     return out
 
@@ -197,6 +243,37 @@ def rewrite(stale):
     return sum(len(e) for e in by_file.values())
 
 
+def analyse():
+    """-> ([error], {name: folder} wanted, [(name, old folder, new folder)] moves, [(folder, name)] missing links,
+    [(folder, name, target)] bad links); with an error, the rest is empty."""
+    fam_of, errors = families()
+    where, links, errs = inventory()
+    errors += errs
+    want, shared, errs = placement(fam_of, where)
+    errors += errs
+    if errors:
+        return errors, {}, [], [], []
+    moves = [(n, where[n], want[n]) for n in sorted(want) if where[n] != want[n]]
+    have = {(folder, name) for folder, name, _ in links}
+    missing = [(f, n) for n, fams in sorted(shared.items()) for f in fams if (f, n) not in have]
+    bad_links = [(f, n, t) for f, n, t in links if t != f"../{SHARED}/{n}" or f not in shared.get(n, ())]
+    return errors, want, moves, missing, bad_links
+
+
+def placement_lines(moves, missing, bad_links):
+    out = [f"tests/patches/{old + '/' if old else ''}{name}: belongs in tests/patches/{new}/" for name, old, new in moves]
+    out += [f"tests/patches/{f}/{n}: missing link to ../{SHARED}/{n}" for f, n in missing]
+    out += [f"tests/patches/{f}/{n}: a link to {t}, not a shared abstraction its family loads" for f, n, t in bad_links]
+    return out
+
+
+def problems():
+    """-> the check's placement half, one line per problem (tests/tools/validate.py): each error, each file not in
+    its folder, each missing or bad link. No stale references (they need git)."""
+    errors, _, moves, missing, bad_links = analyse()
+    return errors + placement_lines(moves, missing, bad_links)
+
+
 def main(argv):
     check, skip, i = False, set(), 0
     while i < len(argv):
@@ -211,26 +288,15 @@ def main(argv):
             print(f"relocate: unknown argument {argv[i]!r}", file=sys.stderr)
             return 2
         i += 1
-    fam_of, errors = families()
-    where, links = inventory()
-    want, shared, errs = placement(fam_of, where)
-    errors += errs
+    errors, want, moves, missing, bad_links = analyse()
     if errors:
         for e in errors:
             print("relocate:", e)
         return 2
-    moves = [(n, where[n], want[n]) for n in sorted(want) if where[n] != want[n]]
-    have = {(folder, name) for folder, name, _ in links}
-    missing = [(f, n) for n, fams in sorted(shared.items()) for f in fams if (f, n) not in have]
-    bad_links = [(f, n, t) for f, n, t in links if t != f"../{SHARED}/{n}" or f not in shared.get(n, ())]
     if check:
         stale = references(want, skip)
-        for name, old, new in moves:
-            print(f"relocate: tests/patches/{old + '/' if old else ''}{name}: belongs in tests/patches/{new}/")
-        for f, n in missing:
-            print(f"relocate: tests/patches/{f}/{n}: missing link to ../{SHARED}/{n}")
-        for f, n, t in bad_links:
-            print(f"relocate: tests/patches/{f}/{n}: a link to {t}, not a shared abstraction its family loads")
+        for line in placement_lines(moves, missing, bad_links):
+            print("relocate:", line)
         for rel, n, _, token, folder, skipped in stale:
             what = f"tests/patches/{folder}/{token}" if folder else "no single folder matches it"
             print(f"relocate: {'skipped: ' if skipped else ''}{rel}:{n}: tests/patches/{token}: {what}")

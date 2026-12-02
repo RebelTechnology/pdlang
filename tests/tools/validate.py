@@ -12,6 +12,9 @@ Fails (exit 1) when
 - a file is directly in tests/patches/, or a folder there is neither a row family's (tests/cases/<family>.mk) nor
   shared/, or a link is not one to ../shared/<its name>;
 - a file's name is in two folders of tests/patches/, or a row's patch is not in its family's folder;
+- tests/tools/relocate.py's check (relocate.problems(), the placement half of `relocate.py --check`) finds a file of
+  no kind it knows (a stray file, a marker with no patch of its stem), a file outside its folder, or a missing or bad
+  link;
 - a tests/patches/<family>/<patch>.events file has no patch beside it, is empty, or has a line not in the form of
   tests/events.h;
 - a tests/patches/<family>/<patch>.host-sends marker has no patch beside it, is not empty, or its patch has a row
@@ -179,6 +182,13 @@ for fam, mk in sorted(family_of.items()):
         done.add(patch)
         where = ", ".join(f"tests/patches/{f}/" for f in folders) or "no folder"
         errors.append(f"{row}: its patch {patch}.pd is in {where}, not in its family's folder tests/patches/{fam}/ ({mk})")
+# tools/relocate.py's placement check reads the whole tree beside this script (every family, not only the row files
+# given), as `relocate.py --check` does.
+if os.path.isdir(patches):
+    import relocate
+
+    for p in relocate.problems():
+        errors.append(f"relocate: {p} (tests/tools/relocate.py --check)")
 
 # tests/patches/<family>/<patch>.events (tests/events.h): beside its patch, one event per line, `<frame> float
 # <receive> <value>`, `<frame> bang <receive>`, `<frame> list <receive | 0xHASH> <value>...` or `<frame> msg
