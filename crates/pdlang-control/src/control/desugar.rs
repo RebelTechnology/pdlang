@@ -272,7 +272,7 @@ fn else_knob_rename(patch: &Patch) -> Patch {
 /// since the name does not start with 'v') and `fswap` (src/x_connective.c). `page` (src/g_canvas.c:2188:
 /// `subcanvas_new`, like `pd`) is read as `pd` where it closes a sub-canvas (`pdtree::pd_page_restores`); a lone `page`
 /// box, an empty sub-canvas, keeps its refusal like a lone `pd` one. `hdl` / `vdl` are not here: `dial_new` sets the
-/// radio's `x_compat`, which changes what it sends ([`HDL_VDL_REFUSAL`]).
+/// radio's `x_compat`, which changes what it sends; they are lowered as dials ([`dial`]).
 pub(crate) const PD_CLASS_ALIASES: &[(&str, &str)] = &[
     ("toggle", "tgl"),
     ("hslider", "hsl"),
@@ -316,6 +316,15 @@ pub(crate) const PD_BARE_IEMGUI: &[(&str, &str)] = &[
         "vradio",
         "15 1 0 8 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0",
     ),
+    // The old dials share the radio's constructor (`radio_donew`, change flag 1 by default).
+    (
+        "hdl",
+        "15 1 0 8 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0",
+    ),
+    (
+        "vdl",
+        "15 1 0 8 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0",
+    ),
 ];
 
 /// The creation arguments a control box with none stands for in libpd / pdlang mode (Pd 0.56-5, src/x_connective.c):
@@ -329,13 +338,17 @@ pub(crate) const PD_BARE_CONTROL: &[(&str, &str)] = &[
     ("unpack", "0 0"),
 ];
 
-/// The refusal of an `hdl` / `vdl` box in libpd / pdlang mode.
+/// The static loadbang schedule's refusal of an `hdl` / `vdl` box, in every mode: hvcc mode never lowers one, and a
+/// libpd / pdlang mode box left there is one [`dial::lower_pd_dials`] does not lower (the class check names that
+/// box's shape first, [`dial::dial_refusal`]).
 pub(crate) const HDL_VDL_REFUSAL: &str = "is vanilla Pd's old dial (`dial_new`, src/g_radio.c: a radio with `x_compat` \
      set, which sends an (index, 1) list, after an (old index, 0) list when the index changes, where `hradio` / \
      `vradio` send a float); pdlang does not lower it";
 
+pub(crate) mod dial;
+
 /// libpd / pdlang mode: every box of a vanilla Pd alias ([`PD_CLASS_ALIASES`]) takes its target's class name, and an
-/// iemgui box with no creation arguments (`tgl` `hsl` `vsl` `nbx` `hradio` `vradio`, after the renaming) takes the
+/// iemgui box with no creation arguments (`tgl` `hsl` `vsl` `nbx` `hradio` `vradio` `hdl` `vdl`, after the renaming) takes the
 /// record of Pd's defaults ([`PD_BARE_IEMGUI`]), and a `sel` / `select` / `route` / `unpack` with none takes the
 /// arguments Pd gives it ([`PD_BARE_CONTROL`]), so every later rewrite sees the box Pd creates. A patch without one is
 /// returned unchanged.
@@ -1790,7 +1803,8 @@ pub fn binop_arg_warnings_named(patch: &Patch) -> Vec<Warning> {
 /// * `nbx` `hsl` `vsl` `hradio` `vradio` `knob`, and `popmenu` in hvcc mode ([G8] [G9]:
 ///   `inlet -> float 0 -> outlet`; no limits, no init flag, no clamping) -> `float 0`.
 /// * `bng` / `tgl` keep their cycle-43 / cycle-47 library expansions; only their names are
-///   cleared here (the names become the `send` / `receive` below).
+///   cleared here (the names become the `send` / `receive` below). So do the old dials `hdl` /
+///   `vdl` in libpd / pdlang mode, whose body [`dial::lower_pd_dials`] lowers next.
 /// * a send name -> a NEW `send NAME` fed from the GUI's outlet 0, a receive name -> a NEW
 ///   `receive NAME` into its inlet 0 (`__create_send_recv` [G4]: added after every `#X connect`
 ///   of the canvas, all sends first, then all receives, each in object order). `empty` / `-` =
@@ -1867,7 +1881,7 @@ fn desugar_gui_rewrites(patch: &Patch) -> Patch {
     if p.compat.follows_hvcc() {
         return symbolatom_hvcc(p);
     }
-    let p = drop_unfed_symbol_atoms(p, &unfed);
+    let p = dial::lower_pd_dials(&drop_unfed_symbol_atoms(p, &unfed));
     super::vu::lower_pd_vu_receive(&lower_pd_values(&lower_iemgui_init(
         patch,
         &lower_pd_sends(&lower_pd_msg_dollar0(&lower_pd_dollar0_msgs(&p))),
@@ -2802,14 +2816,23 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
         if GUI_HVCC_ONLY.contains(&n.name.as_str()) && !patch.compat.follows_hvcc() {
             continue;
         }
+        // libpd / pdlang mode: the old dials take the radio's names (`radio_donew` reads them at 4 and 5); their body
+        // is lowered after this pass ([`dial::lower_pd_dials`]).
+        let dial_names = (patch.compat.follows_pd() && dial::PD_DIALS.contains(&n.name.as_str()))
+            .then_some((n.name.as_str(), 4, 5));
         let names = match (n.kind, n.name.as_str()) {
-            (NodeKind::Object, c) => match GUI_NAME_ARGS.iter().find(|(k, _, _)| *k == c) {
+            (NodeKind::Object, c) => match GUI_NAME_ARGS
+                .iter()
+                .find(|(k, _, _)| *k == c)
+                .copied()
+                .or(dial_names)
+            {
                 Some((_, si, ri)) => {
                     let arg = |i: usize| match n.args.get(i) {
                         Some(Arg::Sym(s)) => Some(s.as_str()),
                         _ => None,
                     };
-                    match (gui_name(arg(*si), "empty"), gui_name(arg(*ri), "empty")) {
+                    match (gui_name(arg(si), "empty"), gui_name(arg(ri), "empty")) {
                         (Ok(s), Ok(r)) => (s, r),
                         _ => continue,
                     }
@@ -2952,6 +2975,11 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
                     .expect("gui class");
                 n.args[si] = Arg::Sym("empty".to_string());
                 n.args[ri] = Arg::Sym("empty".to_string());
+            }
+            // libpd / pdlang mode only (a candidate in hvcc mode is never a dial).
+            "hdl" | "vdl" => {
+                n.args[4] = Arg::Sym("empty".to_string());
+                n.args[5] = Arg::Sym("empty".to_string());
             }
             "floatatom" => {
                 n.kind = NodeKind::Object;
