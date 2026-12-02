@@ -22,8 +22,8 @@
 #include "tone.h"
 
 /* The ABI this host was written for: a pdlang.h of another version stops the build here. */
-#if PDLANG_CTX_ABI != 1
-#error "examples/host-c was written for pdlang ctx ABI 1"
+#if PDLANG_CTX_ABI != 2
+#error "examples/host-c was written for pdlang ctx ABI 2"
 #endif
 
 static double g_sr = 0;

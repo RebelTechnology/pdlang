@@ -9,8 +9,8 @@
  */
 #include "tone.h"
 
-#if PDLANG_CTX_ABI != 1
-#error "examples/host-c was written for pdlang ctx ABI 1"
+#if PDLANG_CTX_ABI != 2
+#error "examples/host-c was written for pdlang ctx ABI 2"
 #endif
 
 #ifdef __cplusplus
@@ -32,10 +32,10 @@ void pdlang_host_print_str(void *ctx, uint32_t ts_samples, const char *s) {
   (void)s;
 }
 
-void pdlang_host_send(void *ctx, uint32_t send_hash, uint32_t ts_samples, const float *atoms,
+void pdlang_host_send(void *ctx, int32_t send, uint32_t ts_samples, const pdlang_atom *atoms,
                       int32_t n) {
   (void)ctx;
-  (void)send_hash;
+  (void)send;
   (void)ts_samples;
   (void)atoms;
   (void)n;
