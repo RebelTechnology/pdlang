@@ -3004,7 +3004,7 @@ fn a_dollar_zero_value_is_warned_about_in_the_pd_modes() {
          #X connect 3 0 4 0;\n#X connect 0 0 5 0;\n#X connect 6 0 7 0;\n#X connect 7 0 8 0;\n\
          #X connect 7 0 8 1;\n",
     );
-    let tail = "pdlang numbers `$0` as hvcc does, Pd by the canvases made before the patch [-Wdollar-zero-value]";
+    let tail = "pdlang counts `$0` from 1001, Pd from the canvases made before the patch [-Wdollar-zero-value]";
     for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
         let (rc, _, err) = drive_in(&d, &[mode, "qa_pzvf.pd", "-o", "q.o"]);
         assert_eq!(rc, 0, "{}: {}", mode, err);

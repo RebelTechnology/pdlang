@@ -2416,8 +2416,9 @@ struct Expander {
 impl Expander {
     /// libpd / pdlang mode: the `dollar-zero-value` warning of the `#X obj` record `ri` of `f`, a box of the
     /// vanilla or unknown class `class` whose atoms `zero_at` (by atom index, the class at 4) carry a `$0` number,
-    /// when one of its arguments is not a name ([`dollar_zero_name_arg`]) or its class is the number: pdlang numbers
-    /// `$0` as hvcc does, Pd by the canvases made before, so the number that reaches the output differs. Once per box.
+    /// when one of its arguments is not a name ([`dollar_zero_name_arg`]) or its class is the number: pdlang counts
+    /// `$0` as Pd does but from 1001, Pd from the canvases made before the patch, so the number that reaches the
+    /// output differs by one constant. Once per box.
     fn dollar_zero_value(
         &mut self,
         f: &PdFile,
@@ -2443,8 +2444,8 @@ impl Expander {
             .collect();
         let resolved: Vec<String> = std::iter::once(class.to_string()).chain(args).collect();
         self.info.warnings.push(format!(
-            "pdlang: warning: {}:{}:{}: `{}` uses a `$0` number as a value (`{}` here): pdlang numbers `$0` as \
-             hvcc does, Pd by the canvases made before the patch",
+            "pdlang: warning: {}:{}:{}: `{}` uses a `$0` number as a value (`{}` here): pdlang counts `$0` from \
+             1001, Pd from the canvases made before the patch",
             f.path,
             r.start.line,
             r.start.col,
@@ -6797,8 +6798,8 @@ mod dollar_zero_value_tests {
                 assert_eq!(
                     w,
                     vec![format!(
-                        "pdlang: warning: t.pd:2:1: `{}` {} (`{}` here): pdlang numbers `$0` as hvcc does, Pd \
-                         by the canvases made before the patch",
+                        "pdlang: warning: t.pd:2:1: `{}` {} (`{}` here): pdlang counts `$0` from 1001, Pd \
+                         from the canvases made before the patch",
                         written, TEXT, here
                     )],
                     "{} {:?}",

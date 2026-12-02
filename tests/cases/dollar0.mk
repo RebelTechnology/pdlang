@@ -1,6 +1,7 @@
-# `$0` in libpd and pdlang mode vs libpd. pdlang numbers `$0` as hvcc does (the root canvas and its sub-patches
-# 1001, each abstraction instance the next number of hvcc's counter); Pd numbers it by the canvases made since start-up
-# (`canvas_getdollarzero`, src/g_canvas.c:273 at f009fd8d), so the two numbers differ (docs/DESIGN-compat.md "`$0`").
+# `$0` in libpd and pdlang mode vs libpd. pdlang counts `$0` as Pd does but from 1001 (the root canvas and its
+# sub-patches 1001, the k-th abstraction instance 1001 + k); Pd counts from the canvases made since start-up
+# (`canvas_getdollarzero`, src/g_canvas.c:273 at f009fd8d), so the two numbers differ by one constant
+# (docs/DESIGN-compat.md "`$0`").
 # A `$0` inside a name (a delay line, a signal bus, a send / receive) only makes the name unique to its canvas: the
 # pdz rows render exactly and print as Pd does, with no warning. A box that uses the number itself (`[f $0]`) gets the
 # `dollar-zero-value` warning (docs/CLI.md "Warnings"): the pdzv row's audio is exact, its print differs from Pd's

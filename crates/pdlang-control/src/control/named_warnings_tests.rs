@@ -44,8 +44,8 @@ fn load_lines_are_named_by_what_they_drop() {
     );
     assert_eq!(rep.name, warn::REPEATED_CONNECTION);
     let zero = Warning::from_load_line(
-        "pdlang: warning: p.pd:3:1: `f $0` uses a `$0` number as a value (`f 1001` here): pdlang numbers `$0` as \
-         hvcc does, Pd by the canvases made before the patch",
+        "pdlang: warning: p.pd:3:1: `f $0` uses a `$0` number as a value (`f 1001` here): pdlang counts `$0` from \
+         1001, Pd from the canvases made before the patch",
     );
     assert_eq!(zero.name, warn::DOLLAR_ZERO_VALUE);
     assert!(zero.text.starts_with("p.pd:3:1: `f $0` "));
