@@ -64,7 +64,8 @@ pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
         "r" | "receive" | "inlet" | "notein" | "ctlin" | "bendin" | "pgmin" | "touchin" | "key"
         | "keyup" | "hslider" | "vslider" | "hsl" | "vsl" | "nbx" | "tgl" | "toggle" | "hradio"
         | "vradio" | "knob" => "runtime / host input is outside the static loadbang schedule",
-        // Not lowered in any mode, on any route: Pd's old dial, with outputs of its own.
+        // Pd's old dial, with outputs of its own: never lowered in hvcc mode; in the pd modes `desugar::dial` lowers
+        // it, so one left here is a shape that pass does not read.
         "hdl" | "vdl" => super::desugar::HDL_VDL_REFUSAL,
         "env~" | "snapshot~" | "threshold~" | "bang~" | "sig2float~" => {
             "control that reads a signal is outside the static loadbang schedule"
