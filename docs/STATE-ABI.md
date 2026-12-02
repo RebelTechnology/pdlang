@@ -1140,8 +1140,9 @@ the corpus, see the cycle-93 fragment). `pdlang_render` has no host input: there
   informational: a host written for hvcc's API (`HV_HASH_NOTEIN 0x67E37CA3` in test_midi.cpp [D4]) maps its constant to
   the index of the input entry with that hash, as the tree's C hosts do (below; unit test
   `midi_receiver_hashes_are_hvccs`). The call is a bounds check and a load from a rodata table, one word per descriptor
-  entry: the entry's dispatch target and the counts it takes, or -1 for an output entry. Each atom must be a float
-  (`type` 1), whose `f` is copied.
+  entry: the entry's dispatch target and the counts it takes (hvcc mode: a count range; libpd / pdlang mode: a kind
+  mask, bit 16 + n for each count n, DESIGN-host-abi.md section 5), or -1 for an output entry. Each atom must be a
+  float (`type` 1), whose `f` is copied.
 - **Timestamp:** `ts = now + (uint32_t)(max(0, delay_ms) * (sr / 1000.0))`, f64, with `now` = the samples processed
   so far = hvcc's `blockStartTimestamp` between `process` calls [Q1] (a NaN / huge delay is C UB in hvcc; pdlang's
   `fptoui` is not characterised).
@@ -1158,16 +1159,20 @@ the corpus, see the cycle-93 fragment). `pdlang_render` has no host input: there
 - **Results:** `1` queued; `0` for an index out of range (negative included), an output entry's index, an atom that is
   not a float (a symbol; a bang atom: a bang is `n == 0`, and Pd's messages hold no bang atom), a count the receiver
   does not take (1..=4 floats, `HOST_MAX_FLOATS`: the counts the receiver's one dispatch target has an arm for; hvcc would
-  deliver any count — a pdlang limit; `n == 0`, a bang, only for an `@hv_event` or a plain receiver), the entry of a receive
+  deliver any count — a pdlang limit; `n == 0`, a bang: in hvcc mode only for an `@hv_event` or a plain receiver, in
+  libpd and pdlang mode for every receiver, as Pd's `[r NAME]` passes one on, unless the receiver's bang arm does not
+  compile, which is then left out and answered 0, DESIGN-host-abi.md section 2), the entry of a receive
   hvcc delivers to but this plan could not make a host target (cycle 94, "Receives that HAVE an in-patch sender" below),
   and when 256 host messages (`HOST_NODES`) are already pending (hvcc returns false when its 11 KB input ring buffer is
   full; the capacities differ). hvcc's `1` for a hash no receiver has (it queues the message and drops it at the drain,
   [Q3] `default: return;`) has no counterpart: such a name has no entry, so a host has no index to send to (the suite's
   `tests/host.c` skips such a hash event and counts it on stderr). Symbols, selectors and longer lists are refused until
-  the queue takes them (H3). Unit tests `host_send_results_and_bound` (the reference machine),
+  the queue takes them: the pd modes' symbol lookup, `symbol S` and selectors are the rest of H3a (held back for their
+  `.text` cost, OWL-PROFILING section 26 "H3a"), then hvcc mode's elements and symbols after the first atom (H3b),
+  DESIGN-host-abi.md section 9. Unit tests `host_send_results_and_bound` (the reference machine),
   `jit_equals_reference_host_input`, `crates/pdlang-codegen/src/lower/abi/send_index_tests.rs` and `midi_index_tests.rs`
   (hvcc and pdlang mode); `cases/hostabi.mk`'s `phab_range` / `phab_outidx` hold the refusals of an index out of range and
-  of an output entry.
+  of an output entry, `phab_h3bang` a bang into a plain `@hv_param` receive (libpd and pdlang mode).
 - **Contract:** call it between `pdlang_process` calls (not from inside `pdlang_host_print`: hvcc would stamp such
   a message with the block start and run it next block, pdlang with the current sample — not modelled); not
   thread-safe per ctx (rule 5).
