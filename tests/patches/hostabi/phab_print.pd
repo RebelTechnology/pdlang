@@ -1,4 +1,5 @@
 #N canvas 0 0 900 700 10;
 #X obj 20 20 r hab_in @hv_param;
 #X obj 20 60 print hab;
+#X msg 220 20 symbol foo x set list bar;
 #X connect 0 0 1 0;

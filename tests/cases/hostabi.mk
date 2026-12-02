@@ -45,18 +45,18 @@
 #off	exact $@ $^
 #off	trace $@ $^
 
-#offphab_print-hvcc: golden/hvcc/phab_print.out
-#off	exact $@ $^
-#off	trace $@ $^
+phab_print-hvcc: golden/hvcc/phab_print.out
+	exact $@ $^
+	trace $@ $^
 
 # Selector messages into `[route set foo]`.
 #offphab_route-libpd phab_route-pdlang: golden/libpd/phab_route.out
 #off	exact $@ $^
 #off	trace $@ $^
 
-#offphab_route-hvcc: golden/hvcc/phab_route.out
-#off	exact $@ $^
-#off	trace $@ $^
+phab_route-hvcc: golden/hvcc/phab_route.out
+	exact $@ $^
+	trace $@ $^
 
 # A list led by a symbol and selector messages into `[unpack s f]`.
 #offphab_unpack-libpd phab_unpack-pdlang: golden/libpd/phab_unpack.out
@@ -90,9 +90,9 @@
 #off	exact $@ $^
 #off	trace $@ $^
 
-#offphab_selector-hvcc: golden/hvcc/phab_selector.out
-#off	exact $@ $^
-#off	trace $@ $^
+phab_selector-hvcc: golden/hvcc/phab_selector.out
+	exact $@ $^
+	trace $@ $^
 
 # A `$0` receive in two instances of one abstraction, each addressed by its expanded name.
 phab_dollar0-libpd phab_dollar0-pdlang: golden/libpd/phab_dollar0.out
@@ -129,6 +129,18 @@ phab_h3route-libpd phab_h3route-pdlang: golden/libpd/phab_h3route.out
 	trace $@ $^
 
 phab_h3notab-libpd phab_h3notab-pdlang: golden/libpd/phab_h3notab.out
+	exact $@ $^
+	trace $@ $^
+
+# A symbol after the first atom, in every mode (docs/DESIGN-host-abi.md section 2): `[r h3l @hv_param]` into
+# `[print p]` and `[route foo] -> [print foo]`, `[print other]`; a second `[route x bar]` (no outlet connected) names
+# `x` and `bar`, so each mode's plan has them in its symbol table. `1 x 2` and `3 bar` are lists (route's reject
+# outlet), `foo 1 bar`, `foo x` and `foo 1 2` messages route's `foo` takes; the same lines in every mode.
+phab_h3late-libpd phab_h3late-pdlang: golden/libpd/phab_h3late.out
+	exact $@ $^
+	trace $@ $^
+
+phab_h3late-hvcc: golden/hvcc/phab_h3late.out
 	exact $@ $^
 	trace $@ $^
 

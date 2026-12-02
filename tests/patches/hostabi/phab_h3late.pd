@@ -1,0 +1,12 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 r h3l @hv_param;
+#X obj 20 60 print p;
+#X obj 120 60 route foo;
+#X obj 120 100 print foo;
+#X obj 220 100 print other;
+#X obj 320 60 route x bar;
+#X connect 0 0 1 0;
+#X connect 0 0 2 0;
+#X connect 2 0 3 0;
+#X connect 2 1 4 0;
+#X connect 0 0 5 0;

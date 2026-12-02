@@ -1,0 +1,5 @@
+0 msg h3l f:1 s:x f:2
+64 msg h3l s:foo f:1 s:bar
+128 msg h3l s:foo s:x
+192 msg h3l f:3 s:bar
+256 msg h3l s:foo f:1 f:2
