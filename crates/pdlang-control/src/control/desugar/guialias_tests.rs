@@ -53,28 +53,25 @@ fn every_alias_takes_its_targets_name_in_the_pd_modes_only() {
 }
 
 #[test]
-fn the_old_dials_keep_their_names_and_refusal() {
+fn the_old_dials_keep_their_names_and_take_the_radios_defaults_in_the_pd_modes() {
     for mode in MODES {
         for class in ["hdl", "vdl"] {
             let p = else_knob_as_knob(&pt(&format!("#X obj 10 10 {};\n", class), mode));
             assert_eq!(p.nodes[0].name, class, "{:?}", mode);
-            assert!(p.nodes[0].args.is_empty(), "{:?}", mode);
+            assert_eq!(p.nodes[0].args.is_empty(), !mode.follows_pd(), "{:?}", mode);
             assert_eq!(refused_reason(&p.nodes[0]), Some(HDL_VDL_REFUSAL));
         }
     }
-    // The class check names the old dial in a pd mode; hvcc mode keeps hvcc's own verdict.
+    // A connected bare dial is lowered in a pd mode (desugar/dial_tests.rs); hvcc mode keeps hvcc's own verdict.
     let body = "#X obj 10 10 r pin;\n#X obj 10 40 hdl;\n#X obj 10 70 print P;\n\
                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
     for mode in MODES {
-        let e = check_lowered_classes(&else_knob_as_knob(&pt(body, mode))).unwrap_err();
+        let p = desugar_gui(&else_knob_as_knob(&pt(body, mode)));
         if mode.follows_pd() {
-            assert_eq!(
-                e,
-                format!("control: `hdl` (node 1): {}", HDL_VDL_REFUSAL),
-                "{:?}",
-                mode
-            );
+            assert_eq!(p.nodes[1].name, "route", "{:?}", mode);
+            assert!(check_lowered_classes(&p).is_ok(), "{:?}", mode);
         } else {
+            let e = check_lowered_classes(&p).unwrap_err();
             assert!(
                 e.contains(B50_NOT_LOWERED) && e.contains(HVCC_REJECTS),
                 "{}",
@@ -98,7 +95,11 @@ fn a_bare_iemgui_takes_pds_default_record_in_the_pd_modes_only() {
                 assert!(args_text(n).starts_with(&rec[..2]), "{}", class);
                 // The default state: no init value, no send / receive name.
                 assert_eq!(iemgui_init_value(n), None, "{}", class);
-                let (_, si, ri) = *GUI_NAME_ARGS.iter().find(|(k, _, _)| k == class).unwrap();
+                // The old dials name their send / receive where the radio does.
+                let (_, si, ri) = *GUI_NAME_ARGS
+                    .iter()
+                    .find(|(k, _, _)| k == class)
+                    .unwrap_or(&("hdl", 4, 5));
                 assert_eq!(n.args[si], Arg::Sym("empty".into()), "{}", class);
                 assert_eq!(n.args[ri], Arg::Sym("empty".into()), "{}", class);
             } else {

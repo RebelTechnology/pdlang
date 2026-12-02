@@ -3426,3 +3426,7 @@ mod sigscalar_tests;
 #[cfg(test)]
 #[path = "desugar/linestatic_tests.rs"]
 mod linestatic_tests;
+
+#[cfg(test)]
+#[path = "desugar/dial_tests.rs"]
+mod dial_tests;
