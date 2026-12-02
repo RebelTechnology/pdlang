@@ -1592,7 +1592,11 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
-        if self.bus.get(name).is_some_and(|r| !r.is_empty()) || self.tab_defs.contains_key(name) {
+        // A `--host-send` name is bound by the host (its hook), as a libpd host binds it.
+        if self.bus.get(name).is_some_and(|r| !r.is_empty())
+            || self.tab_defs.contains_key(name)
+            || self.named_send.contains_key(name)
+        {
             for m in ms {
                 self.send_to_name(n, name, m, out, depth)?;
             }

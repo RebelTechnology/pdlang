@@ -1173,12 +1173,13 @@ the corpus, see the cycle-93 fragment). `pdlang_render` has no host input: there
   `[r NAME]` passes one on and hvcc's `hv_sendBangToReceiver` sends one, unless the receiver's bang arm does not compile, which is then left out
   and answered 0, DESIGN-host-abi.md section 2), the entry of a receive
   hvcc delivers to but this plan could not make a host target (cycle 94, "Receives that HAVE an in-patch sender" below),
-  and when 256 host messages (`HOST_NODES`) are already pending (hvcc returns false when its 11 KB input ring buffer is
+  and when `K` host messages are already pending, `K` = `--max-host-pending` (256 by default, `HOST_NODES`; unit
+  test `max_host_pending_bounds_the_pending_host_messages`, row `phab_pend` at `K` = 4 in every mode) (hvcc returns false when its 11 KB input ring buffer is
   full; the capacities differ). hvcc's `1` for a hash no receiver has (it queues the message and drops it at the drain,
   [Q3] `default: return;`) has no counterpart: such a name has no entry, so a host has no index to send to (the suite's
   `tests/host.c` skips such a hash event and counts it on stderr). Lists past 4 atoms, hvcc mode's typed elements
-  into a receiver feeding anything but `[print]`s and a pd-mode `list`-led message are refused: H4 next,
-  DESIGN-host-abi.md section 9. Unit tests `host_send_results_and_bound` (the reference machine),
+  into a receiver feeding anything but `[print]`s and a pd-mode `list`-led message are refused: lists past 4 are H4's
+  part (d), `--max-host-atoms`, next (DESIGN-host-abi.md section 9). Unit tests `host_send_results_and_bound` (the reference machine),
   `jit_equals_reference_host_input`, `crates/pdlang-codegen/src/lower/abi/send_index_tests.rs` (`--host-atoms=float`:
   `host_atoms_float_takes_floats_only`) and `midi_index_tests.rs` (hvcc and pdlang mode); `cases/hostabi.mk`'s
   `phab_range` / `phab_outidx` hold the refusals of an index out of range and of an output entry, `phab_h3bang` a bang
@@ -1202,7 +1203,7 @@ once after `pdlang_init`, outside its clock) and `examples/host-c/main.c` (by th
 D6) does the same lookup for `Channel-A` / `Channel-B` (`harness/owl/README.md`).
 
 **Layout (cell group 4r, additive).** In a queue patch with host targets the node count is `N = S + 1 + F +
-256` (S = the delay slots, 8 x D in hvcc mode), the payload width `P >= 5`, and ONE word follows the scratch word: `q_hcnt` (u32, pending host messages,
+K` (S = the delay slots, 8 x D in hvcc mode; `K` = `--max-host-pending`, 256 by default), the payload width `P >= 5`, and ONE word follows the scratch word: `q_hcnt` (u32, pending host messages,
 init 0; incremented by a send, decremented when such a node is dispatched). A host message's node holds its `n` floats in
 payload words 0..n and the message **header** in word 4 (`HOST_MAX_FLOATS`): `n` in bits 0-7, atom `i`'s kind in bits
 `8 + 2i`, `9 + 2i` (0 bang, 1 float, 2 symbol; `pdlang_send` takes floats only so far, so the kinds are 1), a bang 0
@@ -1291,7 +1292,13 @@ an hvcc error (HA05) and keeps its refusal. **A limit:** each such receive costs
 code; a first host receiver costs the ~9 KB queue runtime), so a patch makes at most 8 GLOBAL names and 2 `$0`-derived
 (instance-private, "1002-x") names that have an in-patch sender host receivers, in file order (`SENT_HOST_GLOBAL_MAX`,
 `SENT_HOST_LOCAL_MAX` in `control/host.rs`); the rest are case (b) above (one warning per cause, answered 0). FascinationMachine V,
-with all of its 18 internal buses admitted, grew from 38096 to 49136 B ARM `.text` (hvcc 44860). Probes: the `hvfpar-h94*-hvcc` rows of `tests/cases/hvfpar.mk` (8 trace / audio rows; the `;`
+with all of its 18 internal buses admitted, grew from 38096 to 49136 B ARM `.text` (hvcc 44860). The limit holds under
+`--host-receive-all` only, where nobody chose the names; a receive the user exposed by name (`--host-receive=NAME`) is
+admitted whatever the count, and only the queue's own bounds (`MAX_QUEUE_TARGETS`, `MAX_QUEUE_STMTS`) can leave it out,
+with their cause (docs/DESIGN-host-abi.md section 7; unit test `sent_receives_exposed_by_name_are_not_capped`).
+FascinationMachine V's thumbv7em object `.text` today (main 6c04eb2e's build plus this rule): hvcc mode 19242 B with no plain
+receive exposed, 20036 B under `--host-receive-all` (3 of its 17 sent names admitted), 22496 B with all 17 named; pdlang mode
+35182 / 36976 / 41232 B (the loop's evidence `cycle352-worker1-r2ltdimm/fmv/`). Probes: the `hvfpar-h94*-hvcc` rows of `tests/cases/hvfpar.mk` (8 trace / audio rows; the `;`
 sender h94g is the documented exception, a warning and no entry point).
 
 ## Host output: the `pdlang_host_send` import (cycle 55, B60 step 2)
@@ -1444,7 +1451,8 @@ master's corpus-errors 1062 / 0, negative 336 / 0; `35ea9b65:harness/evidence/hv
   in the tree finds that index once by name or by the hash it is given ("Host message input").
   After the type-4 entries come the **type-5 "send out" entries** (`PDLANG_CTX_ABI` 2): one per MIDI output send name of
   the expanded patch (`s __hv_<x>out @hv_param`, a MIDI output object's or a user's: `__hv_noteout`, ...,
-  `__hv_midiout`, `__hv_midioutport`), in byte order of the name, after the type-4 ones rather than merged with them (an
+  `__hv_midiout`, `__hv_midioutport`) and per `--host-send` name a plain send uses ("Host output from a `--host-send`
+  name" below), in byte order of the name, after the type-4 ones rather than merged with them (an
   input and an output entry are never one list for a host), with name = the send name, hash = hvcc's hash of it (the hash
   hvcc's send hook is given), min / max / def = 0, `raw` = `vtype` = "". `pdlang_host_send` passes the index of a send's
   output entry, a type-1 / type-3 entry for an extern parameter / event send, a type-5 entry for a MIDI output send
@@ -1478,6 +1486,15 @@ master's corpus-errors 1062 / 0, negative 336 / 0; `35ea9b65:harness/evidence/hv
   BEFORE the in-patch receivers of the name ([G2], probe p58b), with `send` the index of the send's type-1 / type-3 entry and
   `n` = 1..=4 float atoms or **`n = 0` = a bang**; any other message (a symbol, 5+ floats) is refused
   (PARAM_SEND_SHAPE_REFUSAL, r58_04). The entry gives the NAME (`harness/pdlang_param_shim.c` prints it).
+- **Host output from a `--host-send` name** (docs/DESIGN-host-abi.md section 6, every mode): a plain `[s NAME]` /
+  `[send NAME]`, or a message box's `;` part to `NAME`, whose name the flag lists makes the same call, before the in-patch
+  receivers of the name, with `send` the index of the name's type-5 entry (merged in byte order with the MIDI output
+  sends' entries) and the same shapes, a bang or 1..=4 floats; any other message is refused at compile time, the text
+  naming the flag and the name. A name an extern send also uses keeps that send's own entry, and its plain sends make
+  no call. A patch with such a send goes to the run-time queue as one with an extern send does (`has_host_param`).
+  Unit tests `host_send_flag_calls_the_hook_with_the_names_entry` (hvcc and pdlang mode), driver
+  `host_send_names_a_plain_send_and_an_unused_name_warns`; row `phab_hsend` (libpd and pdlang mode, the libpd oracle
+  binding the names, `tests/oracle/libpd_render.c --sends`).
 - **Layout.** As cycle 54's host input (cell group 4r with `q_hcnt`) whenever the patch has an extern receive; an
   `@hv_event` name adds one bang target. No cell is added for the descriptor (constants) or for a send.
 - **Scope (refused).** A host parameter in a patch whose control part has an edge to or from a signal object
@@ -1619,7 +1636,7 @@ Quotes: `harness/testdata/fire2-cycle64/hvcc_quotes.txt` ([E1]-[E10], [Q1]-[Q5],
 - **Layout (additive).** After the LAST pre-cycle-64 word of 4r (the scratch word, or `q_hcnt`), per env~ in plan order
   (hvcc's signal-function order): 1 word `n` (i32, `numSamplesInBuffer`), `window` f32 hanning weights, `2 x window`
   f32 buffer (hvcc's `bufferLength = 2 * windowSize`, [E5]). The node count gains one node per env~: `N = S + 1 + F
-  (+ 256 host) + E` (S = the delay slots); at most one env~ message is pending per env~ (stamped at or before the next frame, dispatched
+  (+ K host, `--max-host-pending`) + E` (S = the delay slots); at most one env~ message is pending per env~ (stamped at or before the next frame, dispatched
   before it, [Q2]). The payload width P is at least 1 (the dB float).
 - **Init.** `pdlang_init` calls `pdlang_env_init<k>(block)`: `n = 0`; the hanning weights computed AT RUN TIME with the
   target libm's `cosf` (nobuiltin) in hvcc's f32 order ([E5]), so native and wasm each match their own oracle. The

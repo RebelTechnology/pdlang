@@ -21,7 +21,9 @@ Fails (exit 1) when
   (HOST_BLOCKS: nor the file's own family), or its value is not its form: RECEIVE_ALL and WASM_GOLDEN `1`, EXT_PATH
   one folder of the repository by a path relative to its root, FMATH_HOST check names of tests/checks/, HOST_BLOCKS
   distinct positive integers (a patch's: one with a libpd or pdlang row), HOST_ATOMS `float` (a patch with a libpd
-  or pdlang row); a RECEIVE_ALL patch has a .events file; a
+  or pdlang row), HOST_PENDING an integer 1..65535 other than 256 (a patch with a .events file), HOST_SEND 1..16
+  comma-separated names (a patch with a libpd or pdlang row and no -hvcc row); a RECEIVE_ALL
+  patch has a .events file; a
   WASM_GOLDEN patch has no -hvcc row against its hvcc golden;
 - a golden a row or a check argument names is golden/libpd/<patch>.out or an hvcc golden
   golden/hvcc[-sr<N>][-f<N>][-sends][-info]/<patch>.out (tools/cases.py golden_dir: qualifiers only on hvcc, in that
@@ -280,6 +282,21 @@ for name in cases.ARGS:
             if key not in pd_rows:
                 errors.append(f"{where}: {name}.{key}: the patch has no libpd or pdlang row (hvcc mode builds the "
                               f"same at either value)")
+        if name == "HOST_PENDING":
+            if not (value.isdigit() and 1 <= int(value) <= 65535) or int(value) == 256:
+                errors.append(f"{where}: {name}.{key} := {value}: not an integer 1..65535 other than the default "
+                              f"256")
+            if not os.path.isfile(stem_of.get(key, "") + ".events"):
+                errors.append(f"{where}: {name}.{key}: the patch has no .events file (no host message to bound)")
+        if name == "HOST_SEND":
+            if not value or any(not s or len(s) > 127 for s in value.split(",")) or len(value.split(",")) > 16:
+                errors.append(f"{where}: {name}.{key} := {value}: not 1..16 send names of 1..127 characters, "
+                              f"comma-separated")
+            if key not in pd_rows:
+                errors.append(f"{where}: {name}.{key}: the patch has no libpd or pdlang row")
+            if any(r.rsplit("-", 1)[0] == key and r.rsplit("-", 1)[-1] == "hvcc" for r, _, _ in rows):
+                errors.append(f"{where}: {name}.{key}: the patch has a -hvcc row (hvcc's oracle has no --host-send; "
+                              f"hvcc mode's hook is pinned by a unit test)")
 
 # Golden qualifiers (tools/cases.py golden_dir): a golden a row or a check names is golden/libpd/<patch>.out, an hvcc
 # one with its qualifiers in order (validated above as the row's own patch's), or a derived row's; N a positive

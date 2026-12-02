@@ -187,6 +187,26 @@ fn only_so_many_sent_receives_are_host_receivers() {
     assert!(p.queue.unwrap().no_host_input.is_empty());
 }
 
+/// The caps are `--host-receive-all`'s: names the user exposed by name (`--host-receive=NAME`) are all admitted, past both
+/// caps, with nothing left out (docs/DESIGN-host-abi.md section 7).
+#[test]
+fn sent_receives_exposed_by_name_are_not_capped() {
+    let mut names = plain_names(10);
+    for (k, nm) in ["1002-x", "1003-x", "1004-x"].iter().enumerate() {
+        names.insert(k, nm.to_string());
+    }
+    let mut exposed = names.clone();
+    exposed.push("u0".to_string());
+    let p = super::with_host_receives(Some(exposed), || build(&pairs_patch(1, &names)))
+        .unwrap()
+        .unwrap();
+    let q = p.queue.expect("the queue takes the patch");
+    for nm in &names {
+        assert_eq!(host_targets(&q, nm), 5, "{nm}");
+    }
+    assert!(q.no_host_input.is_empty(), "{:?}", q.no_host_input);
+}
+
 /// A patch the queue could take only WITHOUT its sent receives (a queue bound: at most MAX_QUEUE_TARGETS = 256 targets; 51 unsent
 /// names need exactly 256 with the loadbang's, three sent ones would add 15) is built as it was before cycle 94: no patch that
 /// built is refused now, and the receives left out are named with the cause.

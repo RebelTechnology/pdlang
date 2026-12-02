@@ -436,3 +436,87 @@ fn host_send_import_for_midiout_and_user_sends() {
     let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 30 144;\n#X obj 0 60 s __hv_midiout;\n#X obj 90 60 r __hv_midiout;\n#X obj 90 90 print r;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n");
     assert!(m.get_function("pdlang_host_send").is_none());
 }
+
+/// `--host-send=out` (docs/DESIGN-host-abi.md section 6): the plain `[s out]` calls the hook with the index of the
+/// type-5 entry `out` (after hvcc's entries `hin`, `hin2`), at the dispatch's ts, with the message's floats (a bang
+/// none), as the reference machine does, in hvcc and pdlang mode; without the flag the module has no hook and no
+/// such entry.
+#[test]
+fn host_send_flag_calls_the_hook_with_the_names_entry() {
+    use pdlang_control::control::{with_host_opts, with_host_receives, HostOpts};
+    let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 r hin @hv_param;\n#X obj 0 30 s out;\n#X obj 90 0 r out;\n\
+              #X obj 90 30 print o;\n#X obj 160 0 r hin2 @hv_param;\n#X obj 160 30 t b;\n#X obj 160 60 s out;\n\
+              #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n";
+    let h = pdlang_control::control::hv_hash_str;
+    let ev: Vec<Ev> = vec![
+        Ok((h("hin"), 0.0, vec![1.0])),
+        Err(64),
+        Ok((h("hin"), 0.0, vec![2.0, 3.0])),
+        Err(64),
+        Ok((h("hin2"), 0.0, vec![7.0])),
+        Err(64),
+    ];
+    let opts = HostOpts {
+        sends: vec!["out".to_string()],
+        ..HostOpts::default()
+    };
+    for mode in [pdparse::CompatMode::Hvcc, pdparse::CompatMode::Pdlang] {
+        // The public driver's exposure: `[r out]` (it has an in-patch sender) is no host receiver.
+        let exposed = || Some(Vec::new());
+        let (desc, calls) = with_host_receives(exposed(), || {
+            with_host_opts(opts.clone(), || jit_calls(pd, mode, &ev, &[64]))
+        });
+        assert_eq!(
+            desc,
+            [
+                ("hin".to_string(), h("hin"), 0),
+                ("hin2".to_string(), h("hin2"), 0),
+                ("out".to_string(), h("out"), 5),
+            ],
+            "{mode:?}"
+        );
+        let got: Vec<(u32, i32, Vec<f32>)> = calls
+            .iter()
+            .map(|(ts, i, t, f, s)| {
+                assert!(t.iter().all(|t| *t == 1) && *s, "{mode:?}");
+                (*ts, *i, f.clone())
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [(0, 2, vec![1.0]), (64, 2, vec![2.0, 3.0]), (128, 2, vec![])],
+            "{mode:?}"
+        );
+        let by_hash: Vec<_> = calls.iter().map(|c| by_entry(&desc, c, &[5])).collect();
+        let want = with_host_receives(exposed(), || {
+            with_host_opts(opts.clone(), || {
+                pdlang_control::control::ControlPlan::build(&parse(pd, mode))
+                    .unwrap()
+                    .unwrap()
+                    .queue
+                    .expect("a queue plan")
+                    .run_host(48000.0, &ev)
+                    .0
+            })
+        });
+        let want: Vec<(u32, u32, Vec<f32>)> = want
+            .into_iter()
+            .filter_map(|(ts, l, v)| {
+                let hx = l.strip_prefix(pdlang_control::control::HOST_SEND_LABEL)?;
+                let f = v
+                    .iter()
+                    .map(|x| match x {
+                        pdlang_control::control::TVal::F(f) => *f,
+                        _ => panic!("float atoms only"),
+                    })
+                    .collect();
+                Some((ts, u32::from_str_radix(hx, 16).unwrap(), f))
+            })
+            .collect();
+        assert_eq!(by_hash, want, "{mode:?}");
+        // Without the flag: no hook, no type-5 entry.
+        let ctx = Context::create();
+        let m = build_ctx_module_from_graph_seeded(&ctx, "t", &parse(pd, mode), None).unwrap();
+        assert!(m.get_function("pdlang_host_send").is_none(), "{mode:?}");
+    }
+}

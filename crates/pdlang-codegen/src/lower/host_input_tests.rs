@@ -208,6 +208,42 @@ fn jit_equals_reference_host_input() {
     assert_eq!(p.len(), pdlang_control::control::HOST_NODES as usize); // one `pack` print per message
 }
 
+/// `--max-host-pending=K` sizes the reserve: at K = 16 the 17th pending send returns 0, in IR as in the reference,
+/// and the queue holds 240 nodes fewer than at the default.
+#[test]
+fn max_host_pending_bounds_the_pending_host_messages() {
+    use pdlang_control::control::{with_host_opts, HostOpts, HOST_NODES};
+    let pd = std::fs::read_to_string(format!("{}/test-touchin.pd", MIDI)).unwrap();
+    let k = 16u32;
+    let mut ev: Vec<Ev> = (0..k + 1)
+        .map(|i| Ok((0x5539_25BD, 0.0, vec![i as f32, 0.0])))
+        .collect();
+    ev.push(Err(2));
+    let opts = HostOpts {
+        max_pending: k,
+        ..HostOpts::default()
+    };
+    let (p, rc) = with_host_opts(opts.clone(), || jit(&pd, &ev, &[1024]));
+    assert_eq!(
+        (p.clone(), rc.clone()),
+        with_host_opts(opts.clone(), || reference(&pd, &ev))
+    );
+    assert_eq!(rc.iter().filter(|r| **r == 0).count(), 1);
+    assert_eq!(*rc.last().unwrap(), 0);
+    assert_eq!(p.len(), k as usize);
+    let cap = |o: HostOpts| {
+        let patch = pdparse::parse_patch_hvcc(&pd).unwrap();
+        with_host_opts(o, || {
+            pdlang_control::control::ControlPlan::build(&patch)
+                .unwrap()
+                .and_then(|c| c.queue)
+                .expect("a queue plan")
+                .capacity
+        })
+    };
+    assert_eq!(cap(HostOpts::default()) - cap(opts), HOST_NODES - k);
+}
+
 /// The entry point and the descriptor exist ONLY in a patch with a host receiver.
 #[test]
 fn send_entry_only_with_host_receivers() {

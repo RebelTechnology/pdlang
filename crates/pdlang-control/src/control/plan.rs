@@ -74,11 +74,12 @@ impl ControlPlan {
         // The written-text line capacity (`--text-line-cap`) and the pd-mode delay pool cap (`--max-pending-messages`)
         // are per-thread settings too: they follow the build.
         // So are the set of receives exposed to the host (`--host-receive`) and the host message kinds
-        // (`--host-atoms`).
+        // (`--host-atoms`), and the host ABI's sizes (`--max-host-pending`, ...).
         let cap = text_line_cap();
         let pool_cap = super::pd_delay_slots_max();
         let exposed = super::host_receives();
         let atoms = super::host_atoms();
+        let host_opts = super::host_opts();
         let body = move || {
             #[cfg(test)]
             RANGE_SWITCH_TEST.with(|c| c.set(sw));
@@ -90,9 +91,11 @@ impl ControlPlan {
                 super::with_max_pending_messages(pool_cap, || {
                     super::with_host_receives(exposed, || {
                         super::with_host_atoms(atoms, || {
-                            Self::build_on_stack(patch)
-                                .map_err(|e| Self::pd_garray_method_err(patch, e))
-                                .and_then(|p| Self::check_pd_table_lists(patch, p))
+                            super::with_host_opts(host_opts, || {
+                                Self::build_on_stack(patch)
+                                    .map_err(|e| Self::pd_garray_method_err(patch, e))
+                                    .and_then(|p| Self::check_pd_table_lists(patch, p))
+                            })
                         })
                     })
                 })

@@ -160,6 +160,18 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
     builds it with `--host-atoms=float` (docs/CLI.md). `make validate` fails on another value and on a patch with no
     libpd or pdlang row. `harness/irdiff_mode.sh` does not read it (`tools/irrows.py` lists the patch with
     `render.sh`'s receive rule and ext path only), so an irdiff compares such a patch at the default, `all`.
+  - `HOST_PENDING.<patch> := <K>`: a patch whose rows bound the host messages pending at once (`phab_pend`: its
+    events past the bound are `!` events); `tools/render.sh` then builds it with `--max-host-pending=<K>` (docs/CLI.md)
+    in every mode. `make validate` fails on a value that is not an integer 1..65535 other than the default 256, and on
+    a patch with no `.events` file. As `HOST_ATOMS`, an irdiff compares such a patch at the default.
+  - `HOST_SEND.<patch> := <name>[,<name>...]`: a libpd / pdlang patch whose plain sends (and `;` parts) to those names
+    also go to the host (`phab_hsend`); `tools/render.sh` builds it with `--host-send=<names>` (docs/CLI.md) and runs
+    `host.c --sends`, and its libpd golden is rendered with `oracle/libpd_render.c --sends <names>`, which binds each
+    name (`libpd_bind`, after the patch's receives, so first in Pd's bind list) and writes each message to it as a
+    trace line in `host.c --sends`'s form, `<ms>\tsend 0x<hash>: <floats>` (hvcc's hash of the name). The names decide
+    the golden's trace, so the patch's row file is a prerequisite of its libpd golden. `make validate` fails on an
+    empty name, more than 16 names, and a patch with no libpd or pdlang row or with a -hvcc row (hvcc's oracle has no
+    such hook).
   - `WASM_GOLDEN.<patch> := 1`, `FMATH_HOST.<patch> := <check>...` and `HOST_BLOCKS.<name> := <N>...`: the emcc
     golden of a patch's wasm32 row, its `-fmathhost` rows and the host-block rows (below, "Targets", "Maths from the
     host", "Host blocks").

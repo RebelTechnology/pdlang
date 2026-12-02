@@ -143,8 +143,9 @@ pub const HOST_MAX_FLOATS: u32 = 4;
 /// below this: the id is the header's bits 16-31 ([`super::QTarget::host_sym_header`]), and below 2^14 the header's
 /// bits as an f32 are a finite, non-negative value.
 pub const HOST_SEL_ID_MAX: u32 = 1 << 14;
-/// Cycle 54: queue nodes for pending host messages (hvcc: an 11 KB input ring buffer, test_midi.cpp's
-/// `hv_heavy_new_with_options(48000.0, 10, 11, 0)`); a send beyond them returns 0 (hvcc: false).
+/// The default queue nodes for pending host messages (hvcc: an 11 KB input ring buffer, test_midi.cpp's
+/// `hv_heavy_new_with_options(48000.0, 10, 11, 0)`); a send beyond them returns 0 (hvcc: false). `--max-host-pending`
+/// sets the build's count ([`HostOpts::max_pending`]).
 pub const HOST_NODES: u32 = 256;
 /// Cycle 54: a MIDI input object whose patch couples control and signal objects.
 /// Cycle 88 (B99 (b)): such a patch is lowered when every coupling is one the host-parameter path lowers
@@ -430,6 +431,111 @@ pub fn with_host_atoms<R>(a: HostAtoms, f: impl FnOnce() -> R) -> R {
         }
     }
     let _restore = Restore(HOST_ATOMS.with(|c| c.replace(a)));
+    f()
+}
+
+/// The largest `--max-host-pending` the driver accepts: a node index fits the queue's 16-bit fields.
+pub const HOST_PENDING_FLAG_MAX: u32 = 65535;
+
+/// The host ABI's size settings of one build (docs/DESIGN-host-abi.md section 3): one value for the whole build,
+/// carried onto the control-plan thread as [`HostAtoms`] is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HostOpts {
+    /// `--max-host-pending=K`: the queue nodes reserved for pending host messages; the (K+1)-th pending one is
+    /// refused (`pdlang_send` answers 0). [`HOST_NODES`] by default.
+    pub max_pending: u32,
+    /// `--host-send=<name>,...`, in command-line order: the plain sends whose messages also go to the host
+    /// (`pdlang_host_send`, a type-5 descriptor entry; docs/DESIGN-host-abi.md section 6). Empty by default.
+    pub sends: Vec<String>,
+}
+
+impl Default for HostOpts {
+    fn default() -> Self {
+        HostOpts {
+            max_pending: HOST_NODES,
+            sends: Vec::new(),
+        }
+    }
+}
+
+/// The `--host-send` names (the build's [`host_opts`]) that a plain send of `p` uses, each with its hvcc hash (the
+/// hash its type-5 entry and its `QStmt::HostSend` carry): a plain `[s NAME]` / `[send NAME]` (no extern attribute,
+/// no MIDI output send) or a message box's `;` part to `NAME`. A name an extern send of `p` also uses is left out: that
+/// send's own entry and hook are its host output already.
+pub(super) fn named_host_sends(p: &Patch) -> std::collections::BTreeMap<String, u32> {
+    let names = host_opts().sends;
+    let mut out = std::collections::BTreeMap::new();
+    if names.is_empty() {
+        return out;
+    }
+    let (plain, ext) = send_names(p);
+    for nm in names {
+        if plain.contains(&nm) && !ext.contains(&nm) {
+            let h = hv_hash_str(&nm);
+            out.insert(nm, h);
+        }
+    }
+    out
+}
+
+/// The constant names `p` sends to: (the plain sends' and `;` parts', the extern and MIDI output sends').
+fn send_names(p: &Patch) -> (HashSet<String>, HashSet<String>) {
+    let mut plain: HashSet<String> = HashSet::new();
+    let mut ext: HashSet<String> = HashSet::new();
+    for n in &p.nodes {
+        if is_send_obj(n) {
+            let Some(Arg::Sym(s)) = n.args.first() else {
+                continue;
+            };
+            if host_send_of(n).is_some() || !matches!(extern_decl(n), Ok(None)) {
+                ext.insert(s.clone());
+            } else {
+                plain.insert(s.clone());
+            }
+        } else if is_seq_msg(n) {
+            if let Ok(sp) = super::msg::split_msg_in(p.compat, n) {
+                plain.extend(sp.remote.into_iter().map(|(r, _)| r));
+            }
+        }
+    }
+    (plain, ext)
+}
+
+/// The `--host-send` names `names` that no send of `p` uses (a plain or extern send, a `;` part), each once, in
+/// command-line order: the `unused-host-send` warnings.
+pub fn unused_host_sends(p: &Patch, names: &[String]) -> Vec<String> {
+    let (plain, ext) = send_names(p);
+    let mut out: Vec<String> = Vec::new();
+    for nm in names {
+        if !plain.contains(nm) && !ext.contains(nm) && !out.contains(nm) {
+            out.push(nm.clone());
+        }
+    }
+    out
+}
+
+thread_local! {
+    /// The host ABI settings of the build running on this thread ([`with_host_opts`]).
+    static HOST_OPTS: std::cell::RefCell<HostOpts> = std::cell::RefCell::new(HostOpts::default());
+}
+
+/// The host ABI settings of the build running on this thread: what the driver's flags set through
+/// [`with_host_opts`], [`HostOpts::default`] outside one.
+pub fn host_opts() -> HostOpts {
+    HOST_OPTS.with(|c| c.borrow().clone())
+}
+
+/// Run `f` with [`host_opts`] = `o`, then restore the previous value (on a panic too).
+pub fn with_host_opts<R>(o: HostOpts, f: impl FnOnce() -> R) -> R {
+    struct Restore(Option<HostOpts>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            if let Some(o) = self.0.take() {
+                HOST_OPTS.with(|c| *c.borrow_mut() = o);
+            }
+        }
+    }
+    let _restore = Restore(Some(HOST_OPTS.with(|c| c.replace(o))));
     f()
 }
 
@@ -776,8 +882,13 @@ pub(super) type SentSplit = (Vec<(usize, String)>, Vec<(usize, String, &'static 
 
 /// Cycle 94 (B102): which of the receives that have an in-patch sender, given in file order as (user node, name), are made host
 /// receivers: the first [`SENT_HOST_GLOBAL_MAX`] global names and the first [`SENT_HOST_LOCAL_MAX`] `$0`-derived ones (a leading digit:
-/// hvcc's "1002-x"). -> (admitted, left out with the cause).
+/// hvcc's "1002-x"). -> (admitted, left out with the cause). The caps hold only under `--host-receive-all` ([`host_receives`]
+/// `None`), where nobody chose the names; a name the user exposed by name (`--host-receive=NAME`, the only sent receives
+/// listed otherwise) is always admitted, and only the queue's own bounds can leave it out (docs/DESIGN-host-abi.md section 7).
 pub(super) fn split_sent_host(sent: &[(usize, String)]) -> SentSplit {
+    if host_receives().is_some() {
+        return (sent.to_vec(), Vec::new());
+    }
     let (mut g, mut l) = (0, 0);
     let (mut admitted, mut left) = (Vec::new(), Vec::new());
     for (i, nm) in sent {

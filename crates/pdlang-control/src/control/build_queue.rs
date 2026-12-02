@@ -19,11 +19,11 @@ use super::{
     timing_bound_feeder, timing_bound_range, timing_bound_rel, touches_delay, unop_of,
     uses_control_tables, vcf_q_values, Arg, Edge, ExternKind, HashMap, HashSet, HostParam, InitRx,
     Node, NodeKind, Patch, PdArraySpec, QAtom, QCond, QDelay, QEnv, QMemo, QProc, QShape, QSim,
-    QSnap, QStmt, QTarget, QueuePlan, SynOrigin, TableDef, HOST_MAX_FLOATS, HOST_NODES,
-    HOST_SEL_ID_MAX, HV_DELAY_SLOTS, HV_IF, MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS,
-    MAX_QUEUE_TARGETS, MIDI_IN_RECEIVERS, PD_LINE_CELLS, PD_PIPE_FLUSH_REFUSAL, QE,
-    QUEUE_FLUSH_REFUSAL, QUEUE_HOST_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL,
-    QUEUE_SNAP_ENV_REFUSAL, QV, SYMBOLATOM_REFUSAL, TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
+    QSnap, QStmt, QTarget, QueuePlan, SynOrigin, TableDef, HOST_MAX_FLOATS, HOST_SEL_ID_MAX,
+    HV_DELAY_SLOTS, HV_IF, MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS, MAX_QUEUE_TARGETS,
+    MIDI_IN_RECEIVERS, PD_LINE_CELLS, PD_PIPE_FLUSH_REFUSAL, QE, QUEUE_FLUSH_REFUSAL,
+    QUEUE_HOST_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV,
+    SYMBOLATOM_REFUSAL, TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
 };
 
 #[cfg(test)]
@@ -717,8 +717,8 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     // as it was before cycle 94 -- no patch that built then is refused now -- and the receives left out are recorded
     // (`QueuePlan::no_host_input`): the compiler warns, and the send function answers 0 for their hashes, never 1.
     // A host target costs code (five dispatch targets per name, ~700 B each name), so only `split_sent_host`'s share of these names
-    // is admitted per patch (SENT_HOST_GLOBAL_MAX global names, SENT_HOST_LOCAL_MAX `$0`-derived ones, in file order); the others are
-    // left out the same way (named, answered 0). Measured: FascinationMachine V grows by 29 % on ARM with every one of its 18
+    // is admitted per patch under `--host-receive-all` (SENT_HOST_GLOBAL_MAX global names, SENT_HOST_LOCAL_MAX `$0`-derived ones, in
+    // file order); the others are left out the same way (named, answered 0). A name exposed by `--host-receive=NAME` is not capped. Measured: FascinationMachine V grows by 29 % on ARM with every one of its 18
     // internal `$0` buses admitted (harness/testdata/hostall-cycle94/).
     //
     // The capped delay pool (`delay-pool-cap`: the pool cap in the pd modes, hvcc's 8 in hvcc mode) is the last
@@ -788,6 +788,9 @@ struct BqBuses {
     host_send: HashMap<usize, (u32, u32)>,
     param_recv: Vec<(String, ExternKind)>,
     param_send: HashMap<usize, u32>,
+    /// The `--host-send` names a plain send uses -> hvcc hash (`host.rs` `named_host_sends`): their messages also go
+    /// to the host output hook, each name a type-5 entry.
+    named_send: std::collections::BTreeMap<String, u32>,
     senders: HashSet<String>,
 }
 
@@ -1026,6 +1029,7 @@ fn bq_buses(g: &BqGraph) -> Result<(BqBuses, Vec<HostParam>), String> {
             host_send,
             param_recv,
             param_send,
+            named_send: super::named_host_sends(p),
             senders,
         },
         params,
@@ -1522,6 +1526,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         send_name,
         host_send,
         param_send,
+        named_send,
         bus,
         ..
     } = b;
@@ -1532,6 +1537,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         send_name: send_name.clone(),
         host_send: host_send.clone(),
         param_send: param_send.clone(),
+        named_send: named_send.clone(),
         bus: bus.clone(),
         stateful: stateful.clone(),
         pd_f1: pd_f1.clone(),
@@ -2683,10 +2689,12 @@ fn bq_recv_in_params(c: &BqCtx, mut params: Vec<HostParam>) -> Vec<HostParam> {
         }
         params.push(own(nm, PARAM_RECV_IN));
     }
+    // The MIDI output sends' names and the `--host-send` names a plain send uses, merged in byte order.
     let outs: std::collections::BTreeSet<&String> =
         c.b.host_send
             .keys()
             .filter_map(|i| c.b.send_name.get(i))
+            .chain(c.b.named_send.keys())
             .collect();
     for nm in outs {
         params.push(own(nm, PARAM_SEND_OUT));
@@ -3112,8 +3120,9 @@ fn bq_plan(
 ) -> Result<QueuePlan, String> {
     let (sim, sig_cells, osc_cells, envs, snaps) = pass0;
     let nflush = delays.iter().filter(|d| d.flushed).count();
+    // The nodes reserved for pending host messages: `--max-host-pending` (`HOST_NODES` by default).
     let host_nodes = if targets.iter().any(|t| t.host.is_some()) {
-        HOST_NODES
+        super::host_opts().max_pending
     } else {
         0
     };

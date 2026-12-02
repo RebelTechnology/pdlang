@@ -3577,3 +3577,40 @@ fn an_unused_host_receive_name_warns_and_the_w_flags_apply() {
         assert!(err.contains("--host-receive"), "{}", err);
     }
 }
+
+/// `--host-send`: a named plain send calls `pdlang_host_send` (the IR declares and calls it) and has a type-5
+/// descriptor entry; a name no send of the patch uses warns once (`unused-host-send`), which `-Wno-` and `-Werror=`
+/// apply to; an empty name is a usage error; and with no flag the object has no hook.
+#[test]
+fn host_send_names_a_plain_send_and_an_unused_name_warns() {
+    let d = Dir::new("hs_flag");
+    let text = hr_patch(HR_SENT, 5);
+    let (rc, err, ir) = hr_ir(&d, &text, &[]);
+    assert_eq!((rc, err.as_str()), (0, ""));
+    assert!(
+        !ir.contains("@pdlang_host_send("),
+        "no hook without the flag"
+    );
+    let (rc, err, ir) = hr_ir(&d, &text, &["--host-send=x,nope", "--host-send=nope"]);
+    assert_eq!(rc, 0);
+    assert_eq!(
+        joined(&err),
+        vec![
+            "hr.pd: warning: --host-send 'nope' is not used: no send of the patch has this name \
+             [-Wunused-host-send]"
+                .to_string()
+        ],
+    );
+    assert!(ir.contains("call void @pdlang_host_send("), "{}", ir);
+    assert!(ir.contains("c\"x\\00\""), "the entry's name");
+    let (rc, err, _) = hr_ir(&d, &text, &["--host-send=nope", "-Wno-unused-host-send"]);
+    assert_eq!((rc, err.as_str()), (0, ""));
+    let (rc, err, _) = hr_ir(&d, &text, &["--host-send=nope", "-Werror=unused-host-send"]);
+    assert_eq!(rc, EXIT_ERROR);
+    assert!(err.contains("[-Werror,-Wunused-host-send]"), "{}", err);
+    for bad in ["--host-send=", "--host-send=a,,b"] {
+        let (rc, _, err) = drive_in(&d, &["hr.pd", "-o", "hr.o", bad]);
+        assert_eq!(rc, EXIT_ERROR, "{}", bad);
+        assert!(err.contains("--host-send"), "{}", err);
+    }
+}

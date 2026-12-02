@@ -7,7 +7,8 @@ The design of `PDLANG_CTX_ABI 2`: one general host message call into the patch (
 `pdlang_host_send` (STATE-ABI.md "Host output: the `pdlang_host_send` import"). Section 9 is the build plan and says
 which steps are built (H0, H1, H2a and H2b1: `pdlang_send` beside `pdlang_send_message`; H2b2-out: `pdlang_host_send`
 by index and `PDLANG_CTX_ABI 2`; H2b2-rm: `pdlang_send_message` removed from the ABI, section 1's wrapper in its place;
-H3a part (1): the pd modes' bang into every receiver and the kind mask). The size and cost numbers are static (no hardware, D16) and come from docs/OWL-PROFILING.md section 26,
+H3a part (1): the pd modes' bang into every receiver and the kind mask; H3a parts (2)-(3) and H3b; H4 parts (a)-(c):
+`--max-host-pending`, `--host-send` and the `SENT_HOST_*` change). The size and cost numbers are static (no hardware, D16) and come from docs/OWL-PROFILING.md section 26,
 which measured today's per-count dispatch against a prototype of the one-path dispatch on the 54 gated OWL library
 patches.
 
@@ -176,12 +177,17 @@ cost is that measured word. A plan could instead keep host atoms in a separate b
 with the node holding its slot; that saves the extra word on the non-host nodes and costs a slot index per host node:
 not worth it at N = 4 (most nodes of these plans are host nodes), worth measuring if a host needs a large N.
 
-**The pending cap becomes a flag**, `--max-host-pending=K` (default 256, today's `HOST_NODES`). A pending host node
+**The pending cap is a flag (H4, built)**, `--max-host-pending=K`: an integer 1..=65535, default 256 (`HOST_NODES`),
+one value for the whole build, in every mode (`control/host.rs` `HostOpts::max_pending`, carried onto the control-plan
+thread as `--host-atoms` is; `QueuePlan::host_nodes`); the (K+1)-th pending host message answers 0, as the 257th does
+at the default, and a build at 256 is the build before the flag. Rows `phab_pend` (`K` = 4, exact and trace in every
+mode). A pending host node
 costs `2 + P` words in hvcc mode and `3 + P` in the pd modes (`QLayout::of`: a u32 or f64 time, a target, the
 payload), so the default reserves 7 KB (hvcc) to 8 KB (pd modes) of ctx at P = 5, most of a small OWL patch's ctx
 (8.9 KB for 5_oscillator in hvcc mode in the prototype). OwlProgram's wrapper sends at most one message per parameter
 and button per block (PdlangPatch.cpp, `ab2fbcc2`), so `--max-host-pending=16` would cover it and save 240 nodes,
-6.7 KB (hvcc) to 7.7 KB (pd modes) of ctx per patch (from the layout formula; the build step measures it).
+6.7 KB (hvcc) to 7.7 KB (pd modes) of ctx per patch (from the layout formula; measured: OWL-PROFILING.md section 26,
+"H4").
 
 ## 4. Index addressing against `pdlang_param_info`
 
@@ -264,6 +270,17 @@ messages the queue cannot represent at the hook (a run-time-length list longer t
 with the send's name. `pdlang_host_send` passes the same atoms `pdlang_host_print` does (a symbol's `s` points into
 the plan's table or the pool).
 
+**Built (H4).** `--host-send=<name>,...` in every mode and the render commands, the names added up over repeats
+(`HostOpts::sends`). A plain send or a `;` part to a listed name that no extern send also uses (`control/host.rs`
+`named_host_sends`) is a type-5 entry (merged in byte order with the MIDI output sends', `build_queue.rs`
+`bq_recv_in_params`), and every message sent to the name calls the hook first (`QSim::send_to_name`, sharing the
+extern parameter send's shape rule `param_host_send`): a bang or 1..=4 floats, as an extern send's call passes today;
+any other message is refused at compile time, the text naming `--host-send=<name>`. Symbols and lists past 4 at the
+hook stay with the hook's atom types (H5 or later). Such a patch goes to the run-time queue as an extern send's does
+(`has_host_param`). Rows `phab_hsend` (libpd, pdlang: the libpd oracle binds the names, `libpd_render --sends`, and
+prints each message in `host.c --sends`'s form); hvcc mode by the unit test
+`host_send_flag_calls_the_hook_with_the_names_entry` (index, ts, atoms), no hvcc golden (hvcc has no such flag).
+
 ## 7. `SENT_HOST_GLOBAL_MAX` / `SENT_HOST_LOCAL_MAX`, re-evaluated
 
 The caps (8 global, 2 `$0`-derived names that also have an in-patch sender, `control/host.rs`) bound the code a patch
@@ -278,6 +295,14 @@ user asked for them, and the queue's own bounds, `MAX_QUEUE_TARGETS` and `MAX_QU
 is too big, with their causes); **keep 8 / 2 for `--host-receive-all`**, where nobody chose the names. The step that
 builds it re-measures FascinationMachine V (STATE-ABI.md: 38096 -> 49136 B with its 18 buses admitted at today's
 cost).
+
+**Built (H4).** `control/host.rs` `split_sent_host` admits every sent receive when the build exposes receives by name
+(`host_receives()` is `Some`: only the named ones reach it), and applies 8 / 2 under `--host-receive-all` (`None`), as
+before; a plan the admitted receivers make too big is built again without them, each left out with the queue's cause
+(`build_queue_hosts`). Measured, FascinationMachine V's thumbv7em object `.text` with all 17 of its sent buses named
+(`--host-receive=1001-intensity,1002-artic-r,...`): hvcc mode 22496 B (20036 under `--host-receive-all`, 19242 with
+none exposed), pdlang mode 41232 B (36976, 35182). Unit test `hostall_cycle94_tests`
+`sent_receives_exposed_by_name_are_not_capped`; the `hvfpar-h94*-hvcc` rows (`--host-receive-all`) keep their caps.
 
 ## 8. What `-fhost-gui` (478a4fad) reuses
 
@@ -450,6 +475,18 @@ lists past 4 atoms. **Next:** H4 (`--max-host-atoms`, `--host-send`, `--max-host
 **H4 (flags; the parsing part can run beside the seam).** `--host-send`, `--max-host-atoms`, `--max-host-pending`, the
 `SENT_HOST_*` change of section 7: `opts.rs`, `control/host.rs`, `control/build_queue.rs`, `docs/CLI.md`,
 `docs/DESIGN-compat.md`; rows for a `--host-send` output in each mode and a full pending cap.
+
+**H4 parts (a)-(c) (built).** Decisions (Planner 352): each flag one value for the whole build, carried onto the
+control-plan thread with the host settings (`control/host.rs` `HostOpts`, `with_host_opts`), taken by the public driver,
+the render commands and `dev queue-diag`; at every default no mode's object moves. (a) `--max-host-pending=K`, 1..=65535,
+default 256 (section 3; row `phab_pend` in every mode, the suite's `HOST_PENDING` argument). (b) `--host-send=<name>,...`
+(section 6; floats and a bang at the hook, `unused-host-send`; row `phab_hsend` in libpd and pdlang mode, the suite's
+`HOST_SEND` argument, the libpd oracle binding the names; hvcc mode by unit test). (c) no per-name cap for a receive
+exposed by name, 8 / 2 kept for `--host-receive-all` (section 7). Measured: OWL-PROFILING.md section 26, "H4".
+**Next: part (d), `--max-host-atoms=N`** (1..=12, default 4): past 4 a symbol atom 0's id moves from the header's bits
+16-31 to word 0 (section 3), the receiver gets list arms for counts 5..N only when N > 4, `pdlang_send` checks `n <= N`,
+and `phab_list6` is enabled at `--max-host-atoms=8` in every mode beside a default-N row whose 6-atom events are `!`.
+Then H5.
 
 **H5 (last).** The documents: docs/STATE-ABI.md's two host sections rewritten for ABI 2 (another task's file this
 cycle), `docs/USER-GUIDE.md`, `docs/CLI.md`, `docs/DESIGN-control-runtime.md`'s host notes, `ci/README.md`; the

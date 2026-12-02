@@ -201,9 +201,21 @@ $(foreach e,$(EVENTS),$(eval golden/libpd/$(basename $(notdir $(e))).out $(call 
 # - HOST_ATOMS.<patch> := float: a libpd / pdlang patch whose receivers take floats only (and a bang only as an
 #   `@hv_event` receiver); render.sh then builds it with --host-atoms=float. patch_host_atoms is `float` for such a
 #   patch (empty otherwise: the default, all).
+# - HOST_PENDING.<patch> := <K>: a patch whose rows bound the pending host messages; render.sh then builds it with
+#   --max-host-pending=<K>, in every mode. patch_host_pending is K for such a patch (empty otherwise: 256).
 patch_receive_all = $(RECEIVE_ALL.$*)
 patch_ext_path = $(strip $(EXT_PATH.$*))
 patch_host_atoms = $(strip $(HOST_ATOMS.$*))
+patch_host_pending = $(strip $(HOST_PENDING.$*))
+# - HOST_SEND.<patch> := <name>[,<name>...]: a libpd / pdlang patch whose plain sends of those names also go to the
+#   host; render.sh builds it with --host-send=<names> and traces each host send (host.c --sends), and its libpd
+#   golden is rendered with libpd_render --sends <names> (the names bound, each message to them a trace line in
+#   host.c's form). patch_host_send is the names for such a patch (empty otherwise). The names decide the golden's
+#   trace, so the patch's row file is a prerequisite of its libpd golden (and its cache key).
+patch_host_send = $(strip $(HOST_SEND.$*))
+HOST_SEND_PATCHES := $(patsubst HOST_SEND.%,%,$(filter HOST_SEND.%,$(.VARIABLES)))
+$(foreach p,$(HOST_SEND_PATCHES),$(eval golden/libpd/$(p).out: $(TESTS)/cases/$(call patch_family,$(p)).mk))
+libpd_sends = $(if $(patch_host_send),--sends $(patch_host_send))
 
 # The attributes of an hvcc golden's render, its folder's qualifiers (hvcc_goldens above): every render of the patch,
 # its golden's and its rows' outputs alike, takes them, the golden's from its folder name (the hvcc golden rules
@@ -248,7 +260,7 @@ host-thumbv7em.o: $(HOST_SRC)
 
 render_env = RECEIVE_ALL=$(patch_receive_all) EXT_PATH=$(patch_ext_path) SR=$(patch_sr) FRAMES=$(patch_frames) \
     HOST_SENDS=$(patch_host_sends) PARAM_INFO=$(patch_param_info) HOST_ATOMS=$(patch_host_atoms) \
-    IR_FACTS=$(patch_ir_facts)
+    HOST_PENDING=$(patch_host_pending) HOST_SEND=$(patch_host_send) IR_FACTS=$(patch_ir_facts)
 # The `fma` check (tests/checks/fma, _fma.py): a patch whose rows have it (FMA_PATCHES, derived.mk) has render.sh write
 # each build's IR at -O0 and -O2 (IR_FACTS), and its rows wait for hvcc's facts of its C, golden/hvcc/<patch>.fma:
 # the `__hv_fma_f` count and the dead-chain analysis of tests/oracle/hvcc_gen.py's C, in hvccfma/<patch>/ (not a
@@ -307,8 +319,9 @@ libpd_render: $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(TESTS)/events.h 
 # is made and kept only if both renders are byte for byte equal (audio and trace); otherwise neither file is left.
 golden/libpd/%.out: %.pd $(LIBPD)/lib/libpd.a $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(TESTS)/events.h | libpd_render
 	@mkdir -p $(dir $@)$(call gc_get,-)
-	@$(gc_skip)./libpd_render $(patch_pd) $@ $(@:.out=.trace) $(SR) $(FRAMES) $(patch_events)
-	@$(gc_skip)./libpd_render $(patch_pd) $(@:.out=.out2) $(@:.out=.trace2) $(SR) $(FRAMES) $(patch_events)
+	@$(gc_skip)./libpd_render $(libpd_sends) $(patch_pd) $@ $(@:.out=.trace) $(SR) $(FRAMES) $(patch_events)
+	@$(gc_skip)./libpd_render $(libpd_sends) $(patch_pd) $(@:.out=.out2) $(@:.out=.trace2) $(SR) $(FRAMES) \
+	    $(patch_events)
 	@$(gc_skip)if ! cmp -s $@ $(@:.out=.out2); then echo "golden: $@: audio differs on a second render"; \
 	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2); exit 1; fi
 	@$(gc_skip)if ! cmp -s $(@:.out=.trace) $(@:.out=.trace2); then echo "golden: $(@:.out=.trace): trace differs on a second render"; \

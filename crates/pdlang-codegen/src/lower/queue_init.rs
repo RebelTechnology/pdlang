@@ -4059,7 +4059,8 @@ pub(super) fn hv_bang_target(q: &pdlang_control::control::QueuePlan) -> Option<u
 /// [Q3] [Q4]): ts = now + (hv_uint32_t)(max(0, delay_ms) * (sr / 1000.0)) in f64; the message is queued with the next
 /// insertion number (FIFO behind everything already queued), so it runs at its ts in queue order. The node's payload
 /// is the floats in words 0..n and the message header in word `QTarget::HOST_HDR_WORD`, which the target's body
-/// branches on. Returns 1 queued, 0 when HOST_NODES host messages are already pending (hvcc's full input queue
+/// branches on. Returns 1 queued, 0 when `QueuePlan::host_nodes` host messages (`--max-host-pending`) are already
+/// pending (hvcc's full input queue
 /// returns false). In a plan with a symbol or selector arm ([`host_sel_table`] not empty: the pd modes at
 /// `--host-atoms=all`) the function takes a 7th argument, the header `pdlang_send` computed (its atoms' kinds and a
 /// symbol atom 0's id, `QTarget::host_sym_header`), and `floats` holds each atom's word (a symbol's id as its f32
@@ -4201,7 +4202,7 @@ pub(super) fn host_float_header<'ctx>(
 }
 
 /// The body of `pdlang_q_push`, emitted at the builder's block of `f`: with target `t` chosen
-/// (`tnn` = now, t, n; `ptrs` = the queue base, the n floats), answer 0 when HOST_NODES host messages are pending,
+/// (`tnn` = now, t, n; `ptrs` = the queue base, the n floats), answer 0 when `q.host_nodes` host messages are pending,
 /// else queue the message at its time with the floats as its payload and answer 1.
 #[allow(clippy::too_many_arguments)]
 fn emit_q_push<'ctx>(

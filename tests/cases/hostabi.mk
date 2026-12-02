@@ -198,3 +198,27 @@ phab_midiout-hvcc: golden/hvcc-sends-info/phab_midiout.out
 	exact $@ $^
 	trace $@ $^
 	param-info $@ $^
+
+# A full pending cap (HOST_PENDING, `--max-host-pending=4`) in every mode: `[r hpend @hv_param] -> [print p]` takes 4
+# messages before a block (floats and a list) and refuses the 5th and 6th (`!` events, which the oracles do not send:
+# hvcc's own input queue and Pd take every message); after the block the queue is free again, so 9 and 10 pass, then
+# 11..14 fill it once more and 15 is refused. Each golden is the prints `p: 1`, `p: 2`, `p: 3 4`, `p: 5`, `p: 9`, ...,
+# `p: 14`.
+HOST_PENDING.phab_pend := 4
+phab_pend-libpd phab_pend-pdlang: golden/libpd/phab_pend.out
+	exact $@ $^
+	trace $@ $^
+
+phab_pend-hvcc: golden/hvcc/phab_pend.out
+	exact $@ $^
+	trace $@ $^
+
+# `--host-send` (HOST_SEND): the plain `[s hout]` and the `;` part to `hout2` also go to the host, before the in-patch
+# receive `[r hout] -> [print in]`; libpd's golden binds both names (oracle/libpd_render.c --sends), so each message
+# is a `send 0x<hash>:` trace line before its print: 1, the list 2 3, `hout2 4 5` (no receive in the patch), a bang
+# through `[t b] -> [s hout]`, the list 5 6 7 8. Pd modes only: hvcc's oracle has no such hook (hvcc mode's call is a
+# unit test, driver/tests.rs).
+HOST_SEND.phab_hsend := hout,hout2
+phab_hsend-libpd phab_hsend-pdlang: golden/libpd/phab_hsend.out
+	exact $@ $^
+	trace $@ $^
