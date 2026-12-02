@@ -258,6 +258,85 @@ fn pd_modes_take_a_bang_by_mask() {
     assert_eq!((wa, we), (ta | 3 << 16 | 1 << 24, te | 4 << 16), "hvcc");
 }
 
+/// `--host-atoms=float` in the pd modes: a receiver takes what it took before the bang, symbol and selector arms,
+/// 1..=4 floats and a bang only as an `@hv_event` receiver, so a bang or a `symbol` call into the `@hv_param` receive
+/// `a` answers 0 by the kind mask (bit 16 clear in its word) while its floats and `e`'s bang print; the module has no
+/// symbol lookup and `pdlang_q_push` no header argument. At `all` the same patch has both (`print` takes `symbol S`).
+#[test]
+fn host_atoms_float_takes_floats_only() {
+    use pdlang_control::control::{with_host_atoms, HostAtoms};
+    let sym = c"a";
+    let s = Atom {
+        ty: 2,
+        f: 0.0,
+        s: sym.as_ptr(),
+    };
+    let module_has = |atoms: HostAtoms, mode: CompatMode| {
+        let ctx = Context::create();
+        let mut p = pdparse::parse_patch(PATCH).expect("parses");
+        p.compat = mode;
+        let m = with_host_atoms(atoms, || {
+            build_ctx_module_from_graph_seeded(&ctx, "t", &p, None).expect("lowers")
+        });
+        let push = m.get_function("pdlang_q_push").expect("pdlang_q_push");
+        (
+            m.get_function("pdlang_q_symid").is_some(),
+            push.count_params(),
+        )
+    };
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let (desc, _, _) = run(mode, &[]);
+        let (a, e) = (index_of(&desc, "a"), index_of(&desc, "e"));
+        let calls = [
+            (a, Vec::new()),
+            (a, vec![s]),
+            (a, fl(&[2.0])),
+            (a, fl(&[1.0, 2.0, 3.0, 4.0])),
+            (e, Vec::new()),
+        ];
+        let (_, rcs, seen) = with_host_atoms(HostAtoms::Float, || run(mode, &calls));
+        assert_eq!(rcs, vec![0, 0, 1, 1, 1], "{mode:?}");
+        assert_eq!(
+            seen,
+            vec![
+                (128, "a".to_string(), "2.0".to_string()),
+                (192, "a".to_string(), "1.0 2.0 3.0 4.0".to_string()),
+                (256, "e".to_string(), "bang".to_string())
+            ],
+            "{mode:?}"
+        );
+        let mut p = pdparse::parse_patch(PATCH).expect("parses");
+        p.compat = mode;
+        let q = with_host_atoms(HostAtoms::Float, || {
+            pdlang_control::control::ControlPlan::build(&p)
+                .expect("lowers")
+                .expect("control")
+                .queue
+                .expect("a queue")
+        });
+        let h = pdlang_control::control::hv_hash_str("a");
+        let ta = q.targets.iter().rposition(|t| t.host == Some(h)).unwrap() as i32;
+        let ia = q.params.iter().position(|e| e.hash == h).unwrap();
+        let w = crate::lower::queue_init::host_index_table(&q);
+        assert_eq!(w[ia], ta | 0x1e << 16, "{mode:?}");
+        assert_eq!(module_has(HostAtoms::Float, mode), (false, 6), "{mode:?}");
+        assert_eq!(module_has(HostAtoms::All, mode), (true, 7), "{mode:?}");
+    }
+    // hvcc mode builds the same either way
+    let ir = |atoms: HostAtoms| {
+        let ctx = Context::create();
+        let mut p = pdparse::parse_patch(PATCH).expect("parses");
+        p.compat = CompatMode::Hvcc;
+        with_host_atoms(atoms, || {
+            build_ctx_module_from_graph_seeded(&ctx, "t", &p, None)
+                .expect("lowers")
+                .print_to_string()
+                .to_string()
+        })
+    };
+    assert_eq!(ir(HostAtoms::Float), ir(HostAtoms::All));
+}
+
 #[test]
 fn pdlang_send_delivers_floats_and_a_bang_by_index_hvcc() {
     delivers(CompatMode::Hvcc);

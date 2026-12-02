@@ -92,6 +92,10 @@ pub struct Request<'a> {
     /// `--max-pending-messages=<n>`: the largest pool of a run-time queue delay (libpd / pdlang mode; hvcc mode keeps
     /// hvcc's 8 slots). 256 is the default ([`pdlang_control::control::PD_DELAY_SLOTS_MAX`]).
     pub max_pending_messages: u32,
+    /// `--host-atoms=float|all`: the host messages a pd-mode host receiver takes (`all`, the default, a bang, `symbol
+    /// S` and selectors besides floats; `float` floats only, a bang only for an `@hv_event` receiver). hvcc mode
+    /// builds the same either way.
+    pub host_atoms: pdlang_control::control::HostAtoms,
     /// The plain receives exposed to the host as entry points (a `pdlang_send` target, a
     /// type-4 descriptor entry): `None` = every connected receive (`--host-receive-all`), `Some(names)` = only these (`--host-receive`),
     /// besides the externs, the MIDI input names and a value GUI's receive nothing sends to, which are exposed either way.
@@ -387,16 +391,19 @@ pub fn build<'ctx, E>(
         with_lowering_precision(precision, || {
             pdlang_control::control::with_text_line_cap(req.text_line_cap, || {
                 pdlang_control::control::with_max_pending_messages(req.max_pending_messages, || {
-                    pdlang_control::control::with_host_receives(
-                        req.host_receives.map(<[String]>::to_vec),
-                        || {
-                            // A receive that is not exposed and has no sender never fires: it is lowered unconnected.
-                            let (patch, w) =
-                                pdlang_control::control::without_unexposed_recvs(&patch);
-                            w.into_iter().for_each(warn::emit);
-                            lower(ctx, MODULE_NAME, &patch, req.noise_seeds, req.max_sr)
-                        },
-                    )
+                    pdlang_control::control::with_host_atoms(req.host_atoms, || {
+                        pdlang_control::control::with_host_receives(
+                            req.host_receives.map(<[String]>::to_vec),
+                            || {
+                                // A receive that is not exposed and has no sender never fires: it is lowered
+                                // unconnected.
+                                let (patch, w) =
+                                    pdlang_control::control::without_unexposed_recvs(&patch);
+                                w.into_iter().for_each(warn::emit);
+                                lower(ctx, MODULE_NAME, &patch, req.noise_seeds, req.max_sr)
+                            },
+                        )
+                    })
                 })
             })
         })
@@ -487,6 +494,7 @@ mod tests {
             sym_prefix: "",
             text_line_cap: 64,
             max_pending_messages: pdlang_control::control::PD_DELAY_SLOTS_MAX,
+            host_atoms: pdlang_control::control::HostAtoms::All,
             host_receives: None,
         }
     }

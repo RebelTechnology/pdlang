@@ -196,6 +196,13 @@ fn dev(raw_args: &[String]) -> u8 {
                     return EXIT_USAGE;
                 }
             };
+            let (rest, host_atoms) = match split_host_atoms(&rest) {
+                Ok(x) => x,
+                Err(e) => {
+                    eprintln!("{}", e);
+                    return EXIT_USAGE;
+                }
+            };
             // The receives exposed to the host: the public driver's rule (`--host-receive`, `--host-receive-all`).
             let (rest, host_recv) = match split_host_receive(&rest) {
                 Ok(x) => x,
@@ -208,7 +215,8 @@ fn dev(raw_args: &[String]) -> u8 {
             let Some(pd) = rest.get(3) else {
                 eprintln!(
                     "usage: pdlang dev queue-diag <file.pd> [--random-seed s1,..] [-fcompat=<mode>] [--text-line-cap=<n>] \
-                     [--max-pending-messages=<n>] [--host-receive=<name>[,<name>...]] [--host-receive-all] [--all]"
+                     [--max-pending-messages=<n>] [--host-atoms=float|all] [--host-receive=<name>[,<name>...]] \
+                     [--host-receive-all] [--all]"
                 );
                 return EXIT_USAGE;
             };
@@ -249,8 +257,10 @@ fn dev(raw_args: &[String]) -> u8 {
             if rest.iter().skip(4).any(|a| a == "--all") {
                 for l in pdlang_control::control::with_text_line_cap(text_line_cap, || {
                     pdlang_control::control::with_max_pending_messages(pool_cap, || {
-                        pdlang_control::control::with_host_receives(exposed.clone(), || {
-                            pdlang_codegen::lower::queue_refusal_census(&patch)
+                        pdlang_control::control::with_host_atoms(host_atoms, || {
+                            pdlang_control::control::with_host_receives(exposed.clone(), || {
+                                pdlang_codegen::lower::queue_refusal_census(&patch)
+                            })
                         })
                     })
                 }) {
@@ -258,7 +268,7 @@ fn dev(raw_args: &[String]) -> u8 {
                 }
                 return 0;
             }
-            match queue_verdict(&patch, exposed, text_line_cap, pool_cap) {
+            match queue_verdict(&patch, exposed, text_line_cap, pool_cap, host_atoms) {
                 Ok(s) => {
                     println!("queue: OK {}", s);
                     0
@@ -285,11 +295,14 @@ pub(crate) fn queue_verdict(
     exposed: Option<Vec<String>>,
     text_line_cap: usize,
     pool_cap: u32,
+    host_atoms: pdlang_control::control::HostAtoms,
 ) -> Result<String, String> {
     pdlang_control::control::with_text_line_cap(text_line_cap, || {
         pdlang_control::control::with_max_pending_messages(pool_cap, || {
-            pdlang_control::control::with_host_receives(exposed, || {
-                pdlang_codegen::lower::queue_diag(patch)
+            pdlang_control::control::with_host_atoms(host_atoms, || {
+                pdlang_control::control::with_host_receives(exposed, || {
+                    pdlang_codegen::lower::queue_diag(patch)
+                })
             })
         })
     })
@@ -383,6 +396,14 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
             return EXIT_USAGE;
         }
     };
+    // `--host-atoms=float|all`, anywhere in the argv, as the public driver.
+    let (args, host_atoms) = match split_host_atoms(&args) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{}", e);
+            return EXIT_USAGE;
+        }
+    };
     // `--host-receive=<names>` / `--host-receive-all`, anywhere in the argv, with the public driver's rule: a receive is
     // exposed only if it is one by itself (an attribute, a MIDI name, an unsent value GUI) or is named; every receive with
     // `--host-receive-all`.
@@ -457,6 +478,8 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
         text_line_cap,
         // The pd-mode delay pool cap: `--max-pending-messages` (`split_max_pending_messages`).
         max_pending_messages,
+        // The host message kinds of a pd-mode receiver: `--host-atoms` (`split_host_atoms`).
+        host_atoms,
         host_receives: host_receives.as_deref(),
     };
     let ctx = Context::create();
@@ -570,6 +593,21 @@ fn split_max_pending_messages(args: &[String]) -> Result<(Vec<String>, u32), Str
         }
     }
     Ok((out, cap))
+}
+
+/// Strip `--host-atoms=float|all` from the argv (the last one wins); `all` when absent.
+fn split_host_atoms(
+    args: &[String],
+) -> Result<(Vec<String>, pdlang_control::control::HostAtoms), String> {
+    let mut out = Vec::new();
+    let mut atoms = pdlang_control::control::HostAtoms::All;
+    for a in args {
+        match a.strip_prefix("--host-atoms=") {
+            Some(v) => atoms = driver::opts::host_atoms_value(v)?,
+            None => out.push(a.clone()),
+        }
+    }
+    Ok((out, atoms))
 }
 
 /// The host-receive options of a `render-emit-*` / `dev` argv: the `--host-receive=<name>[,<name>...]` names in order and

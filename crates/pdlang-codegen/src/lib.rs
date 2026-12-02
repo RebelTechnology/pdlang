@@ -589,6 +589,7 @@ mod tests {
                 sym_prefix: "",
                 text_line_cap: 64,
                 max_pending_messages: 256,
+                host_atoms: pdlang_control::control::HostAtoms::All,
                 host_receives: Some(&[]),
             };
             let out = match compile::build(&ctx, &req, |_, _| -> Result<(), ()> { Ok(()) }) {
