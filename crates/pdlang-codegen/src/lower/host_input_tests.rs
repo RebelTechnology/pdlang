@@ -1,12 +1,6 @@
 use super::*;
+use crate::lower::test_send::{Atom, HostSend};
 use std::cell::RefCell;
-
-#[repr(C)]
-struct Atom {
-    ty: u32,
-    f: f32,
-    s: *const std::os::raw::c_char,
-}
 
 thread_local! {
     static SEEN: RefCell<Vec<(u32, String, String)>> = const { RefCell::new(Vec::new()) };
@@ -58,7 +52,12 @@ fn events(text: &str) -> Vec<Ev> {
     v
 }
 
-/// JIT run: a `process n` is split into `parts` block sizes; returns (prints, send results).
+/// The send result [`jit`] records for a hash no input entry of the descriptor has: `pdlang_send` has no index to
+/// send it to, so it is not sent (hvcc queues such a message and drops it: the reference answers 1, see [`vs_reference`]).
+const NO_ENTRY: i32 = -1;
+
+/// JIT run: a `process n` is split into `parts` block sizes; returns (prints, send results). Each `send` goes through
+/// `pdlang_send` to the input entry with the event's hash, [`NO_ENTRY`] for a hash no input entry has.
 fn jit(pd: &str, ev: &[Ev], parts: &[u32]) -> (Vec<(u32, String, String)>, Vec<i32>) {
     use inkwell::targets::{InitializationConfig, Target};
     use inkwell::OptimizationLevel;
@@ -74,11 +73,10 @@ fn jit(pd: &str, ev: &[Ev], parts: &[u32]) -> (Vec<(u32, String, String)>, Vec<i
     ee.add_global_mapping(&f, hook as *const () as usize);
     type SizeFn = unsafe extern "C" fn() -> i32;
     type InitFn = unsafe extern "C" fn(*mut u8, f64);
-    type SendFn = unsafe extern "C" fn(*mut u8, u32, f64, *const f32, i32) -> i32;
     let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
     let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
     let proc_ = crate::lower::abi::test_proc::PlanarProc::get(&ee).unwrap();
-    let send = unsafe { ee.get_function::<SendFn>("pdlang_send_message") }.expect("exported");
+    let send = HostSend::get(&ee).expect("exported");
     let sz = unsafe { size.call() } as usize;
     let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16];
     let cp = ctxbuf.as_mut_ptr() as *mut u8;
@@ -89,9 +87,10 @@ fn jit(pd: &str, ev: &[Ev], parts: &[u32]) -> (Vec<(u32, String, String)>, Vec<i
     let mut k = 0usize;
     for e in ev {
         match e {
-            Ok((h, ms, f)) => {
-                rcs.push(unsafe { send.call(cp, *h, *ms, f.as_ptr(), f.len() as i32) })
-            }
+            Ok((h, ms, f)) => rcs.push(match send.index_of_hash(*h) {
+                Some(i) => unsafe { send.send(cp, i, *ms, f) },
+                None => NO_ENTRY,
+            }),
             Err(n) => {
                 let mut left = *n;
                 while left > 0 {
@@ -130,6 +129,34 @@ fn reference(pd: &str, ev: &[Ev]) -> (Vec<(u32, String, String)>, Vec<i32>) {
     (p, rc)
 }
 
+type Run = (Vec<(u32, String, String)>, Vec<i32>);
+
+/// The reference run `want` as [`jit`] answers it beside `got`: each send `got` did not make ([`NO_ENTRY`], a hash
+/// with no input entry) is one the reference queues and drops (answer 1), shown as [`NO_ENTRY`]; the prints as they are.
+fn vs_reference(got: &Run, want: &Run) -> Run {
+    assert_eq!(got.1.len(), want.1.len(), "one result per send");
+    let rcs = got
+        .1
+        .iter()
+        .zip(&want.1)
+        .map(|(g, w)| {
+            if *g == NO_ENTRY {
+                assert_eq!(*w, 1, "a hash with no input entry: queued and dropped");
+                NO_ENTRY
+            } else {
+                *w
+            }
+        })
+        .collect();
+    (want.0.clone(), rcs)
+}
+
+/// `jit(pd, ev, parts)` equals the reference run `want` ([`vs_reference`]).
+fn assert_jit(pd: &str, ev: &[Ev], parts: &[u32], want: &Run, what: &str) {
+    let got = jit(pd, ev, parts);
+    assert_eq!(got, vs_reference(&got, want), "{what}");
+}
+
 const MIDI: &str =
     "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/midi";
 
@@ -160,13 +187,13 @@ fn jit_equals_reference_host_input() {
     }
     for (pd, evs) in &cases {
         let mut ev = events(evs);
-        // result codes: an unknown hash (1), 5 floats (0)
+        // result codes: an unknown hash (the reference's 1; no input entry, not sent), 5 floats (0)
         ev.insert(0, Ok((0x0BAD_F00D, 0.0, vec![1.0])));
         ev.insert(0, Ok((0x67E3_7CA3, 0.0, vec![1.0, 2.0, 3.0, 4.0, 5.0])));
         ev.push(Err(64));
         let want = reference(pd, &ev);
-        assert_eq!(jit(pd, &ev, &[1024]), want);
-        assert_eq!(jit(pd, &ev, &[1, 7, 64, 480, 13]), want);
+        assert_jit(pd, &ev, &[1024], &want, "jit 1024");
+        assert_jit(pd, &ev, &[1, 7, 64, 480, 13], &want, "jit parts");
     }
     // more than HOST_NODES pending: the 257th send returns 0, in IR as in the reference
     let pd = std::fs::read_to_string(format!("{}/test-touchin.pd", MIDI)).unwrap();
@@ -176,11 +203,12 @@ fn jit_equals_reference_host_input() {
     ev.push(Err(2));
     let (p, rc) = jit(&pd, &ev, &[1024]);
     assert_eq!((p.clone(), rc.clone()), reference(&pd, &ev));
+    assert!(!rc.contains(&NO_ENTRY));
     assert_eq!(rc.iter().filter(|r| **r == 0).count(), 1);
     assert_eq!(p.len(), pdlang_control::control::HOST_NODES as usize); // one `pack` print per message
 }
 
-/// The entry point exists ONLY in a patch with a host receiver.
+/// The entry point and the descriptor exist ONLY in a patch with a host receiver.
 #[test]
 fn send_entry_only_with_host_receivers() {
     let ctx = Context::create();
@@ -192,14 +220,15 @@ fn send_entry_only_with_host_receivers() {
         None,
     )
     .unwrap();
-    assert!(m.get_function("pdlang_send_message").is_none());
+    assert!(m.get_function("pdlang_send").is_none());
+    assert!(m.get_function("pdlang_param_info").is_none());
     assert!(m.get_function("pdlang_q_send").is_none());
 }
 
 /// Cycle 93 (B-OP7 (c), quotes 35ea9b65:harness/evidence/hostr-cycle93/hvcc_quotes93.txt): a plain `r NAME` that nothing in the patch
 /// sends to is a host receiver. The JIT equals the reference machine on the three trace probes (p93a-c, the goldens hvcc's own
-/// build agrees with) for two block partitions, and the result codes are cycle 54's: 1 queued, 1 for a hash with no receiver
-/// (hvcc queues and drops it), 0 for five floats.
+/// build agrees with) for two block partitions, and the result codes are cycle 54's: 1 queued, 0 for five floats; a hash with
+/// no receiver has no input entry to send to (the reference answers 1: hvcc queues and drops it).
 #[test]
 fn jit_equals_reference_plain_host_receivers() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
@@ -285,12 +314,13 @@ fn jit_equals_reference_plain_host_receivers() {
         let pd = probe(name);
         let want = reference(&pd, ev);
         assert_eq!(want, (prints.clone(), rcs.clone()), "reference {}", name);
-        assert_eq!(jit(&pd, ev, &[1024]), want, "jit 1024 {}", name);
-        assert_eq!(
-            jit(&pd, ev, &[1, 7, 64, 480, 13]),
-            want,
-            "jit parts {}",
-            name
+        assert_jit(&pd, ev, &[1024], &want, &format!("jit 1024 {name}"));
+        assert_jit(
+            &pd,
+            ev,
+            &[1, 7, 64, 480, 13],
+            &want,
+            &format!("jit parts {name}"),
         );
     }
 }
@@ -309,14 +339,14 @@ fn plain_host_receiver_entry_point_only_when_connected() {
     };
     let with = pdparse::parse_patch_hvcc(&pd("#X connect 2 0 3 0;\n")).unwrap();
     let m = build_ctx_module_from_graph_seeded(&ctx, "t", &with, None).unwrap();
-    assert!(m.get_function("pdlang_send_message").is_some());
+    assert!(m.get_function("pdlang_send").is_some());
     assert!(m.get_function("pdlang_param_info").is_some());
     let without = pdparse::parse_patch_hvcc(&pd("")).unwrap();
     let m = build_ctx_module_from_graph_seeded(&ctx, "t", &without, None).unwrap();
-    assert!(m.get_function("pdlang_send_message").is_none());
+    assert!(m.get_function("pdlang_send").is_none());
     assert!(m.get_function("pdlang_param_info").is_none());
     let m = build_module_from_graph_seeded(&ctx, "t", &with, None).unwrap();
-    assert!(m.get_function("pdlang_send_message").is_none());
+    assert!(m.get_function("pdlang_send").is_none());
     assert!(m.get_function("pdlang_param_info").is_none());
 }
 
@@ -371,8 +401,8 @@ fn golden_lines(text: &str) -> Vec<(u32, String, String)> {
 /// to a receive that HAS an in-patch sender (a: j93e's shape with a float, a list, a bang and two later floats; b: two senders and
 /// two receives of the name; e / f: the order against an in-patch `del` output of the same timestamp, both ways; the `$0`
 /// (abstraction), signal, `;` and GUI probes c / d / g / h run in the rows file only). The JIT equals the reference
-/// machine for two block partitions AND the golden, with the result codes of any host receiver: 1 queued, 1 for a hash with no
-/// receiver (hvcc queues it and drops it, quote HA08), 0 for five floats.
+/// machine for two block partitions AND the golden, with the result codes of any host receiver: 1 queued, 0 for five floats; a
+/// hash with no receiver has no input entry to send to (the reference answers 1: hvcc queues it and drops it, quote HA08).
 #[test]
 fn jit_equals_reference_and_hvcc_for_sent_host_receivers() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
@@ -389,7 +419,7 @@ fn jit_equals_reference_and_hvcc_for_sent_host_receivers() {
         );
         let golden =
             golden_lines(&std::fs::read_to_string(format!("{}/{}.golden.txt", dir, stem)).unwrap());
-        // result codes: an unknown hash (1), five floats (0)
+        // result codes: an unknown hash (the reference's 1; no input entry, not sent), five floats (0)
         ev.insert(0, Ok((0x0BAD_F00D, 0.0, vec![1.0])));
         ev.insert(
             0,
@@ -407,12 +437,13 @@ fn jit_equals_reference_and_hvcc_for_sent_host_receivers() {
             .collect();
         assert_eq!(got, golden, "reference vs hvcc golden {}", stem);
         assert_eq!(&want.1[..2], &[0, 1], "result codes {}", stem);
-        assert_eq!(jit(&pd, &ev, &[1024]), want, "jit 1024 {}", stem);
-        assert_eq!(
-            jit(&pd, &ev, &[1, 7, 64, 480, 13]),
-            want,
-            "jit parts {}",
-            stem
+        assert_jit(&pd, &ev, &[1024], &want, &format!("jit 1024 {stem}"));
+        assert_jit(
+            &pd,
+            &ev,
+            &[1, 7, 64, 480, 13],
+            &want,
+            &format!("jit parts {stem}"),
         );
     }
 }
@@ -442,12 +473,13 @@ fn pairs_pd(unsent: usize, pairs: usize) -> String {
     t
 }
 
-/// A receive hvcc addresses by hash (it has an in-patch sender) that this plan did not make a host target answers 0 -- never the 1
-/// of a hash nothing receives -- whether it was left out because of the per-patch limit on such receives (10 pairs: `n8` and
-/// `n9` are over SENT_HOST_GLOBAL_MAX = 8) or because the queue broke a bound with them (51 unsent names fill the 256 targets: no
-/// pair fits). Admitted names are delivered (they print); the unsent ones and an unknown hash answer 1.
+/// A receive hvcc addresses by hash (it has an in-patch sender) that this plan did not make a host target has no input entry
+/// in the descriptor, like a hash nothing receives, so `pdlang_send` has no index for it ([`NO_ENTRY`]) -- whether it was
+/// left out because of the per-patch limit on such receives (10 pairs: `n8` and `n9` are over SENT_HOST_GLOBAL_MAX = 8) or
+/// because the queue broke a bound with them (51 unsent names fill the 256 targets: no pair fits). Admitted names and the
+/// unsent ones are delivered (they print, answer 1).
 #[test]
-fn a_dropped_sent_receive_answers_zero() {
+fn a_dropped_sent_receive_has_no_input_entry() {
     let h = |n: &str| pdlang_control::control::hv_hash_str(n);
     // (1) the limit
     let ev: Vec<Ev> = vec![
@@ -459,7 +491,7 @@ fn a_dropped_sent_receive_answers_zero() {
         Err(64),
     ];
     let (prints, rcs) = jit(&pairs_pd(1, 10), &ev, &[1024]);
-    assert_eq!(rcs, vec![0, 0, 1, 1, 1]);
+    assert_eq!(rcs, vec![NO_ENTRY, NO_ENTRY, 1, 1, NO_ENTRY]);
     // n2 printed twice (the loadbang's 1 and the host's 3), n9 once (the loadbang's only), u0 once (the host's 4)
     let count = |l: &str| prints.iter().filter(|p| p.1 == l).count();
     assert_eq!((count("n2"), count("n9"), count("u0")), (2, 1, 1));
@@ -471,7 +503,7 @@ fn a_dropped_sent_receive_answers_zero() {
         Err(64),
     ];
     let (prints, rcs) = jit(&pairs_pd(51, 3), &ev, &[1024]);
-    assert_eq!(rcs, vec![0, 1, 1]);
+    assert_eq!(rcs, vec![NO_ENTRY, 1, NO_ENTRY]);
     assert_eq!(prints.iter().filter(|p| p.1 == "u50").count(), 1);
     assert_eq!(prints.iter().filter(|p| p.1 == "n1").count(), 1);
 }
