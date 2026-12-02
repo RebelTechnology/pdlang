@@ -157,9 +157,10 @@ In order, each leg failing the tier:
   probes of the cyclone signal objects hvcc ships are those of `tests/cases/hvcyclone.mk`, and hvcc's `test_midi.py`
   and `test_midi_out.py` vectors (all but `test_midiin` and `test_midiout`, which hvcc's own tests skip) and
   pdlang's MIDI probes, host MIDI input through the `__hv_<x>in` receivers' hashes and host MIDI output in the trace
-  (`pdlang_host_send` vs hvcc's send hook), those of `tests/cases/hvmidi.mk`; the form inventory's host-input MIDI
-  probes (each MIDI input object with and without arguments, `[r __hv_<x>in]` alone, in sub-patches and
-  abstractions) are the `-hvcc` rows of `tests/cases/hvfmidi.mk`. `expr~` and control
+  (`pdlang_host_send` vs hvcc's send hook), those of `tests/cases/hvmidi.mk`; the form inventory's MIDI probes
+  (each MIDI input and output object with and without arguments, `[r __hv_<x>in]` alone, a user
+  `[s __hv_<x>out @hv_param]` list, in sub-patches and abstractions, and MIDI beside a signal path) are the `-hvcc`
+  rows of `tests/cases/hvfmidi.mk`. `expr~` and control
   `expr` vs libpd in libpd and pdlang mode are rows of `tests` (`tests/cases/sigexpr.mk`, `expr~`;
   `tests/cases/ctlexpr.mk`, control `expr`). hvcc's `test_control_expr.py` and `test_signal_expr.py` vectors and the
   hvcc-mode `expr` / `expr~` probes are rows of `tests` too: the `-hvcc` rows of `tests/cases/ctlexpr.mk` and
@@ -186,10 +187,9 @@ In order, each leg failing the tier:
   `PARITY MATCH` (native + wasm vs hvcc native + emcc, trace + descriptor, ARM link).
 - **plib-gate**: every patch of `harness/plib/gate-patches.txt` keeps its `MATCH` / `MATCH-SILENT`
   verdict; a newly matching patch is reported (`--gate-all`), never a failure.
-- **forms-gate**: `harness/forms/gate.py` runs every passing row of the per-object form inventory, in three
-  legs: `sig` (`harness/sweep.py`), `ctl` (`harness/control_vectors.py`) and `midi` (`harness/midi_vectors.py`: the
-  host-output MIDI rows and the MIDI-input-into-signal rows). Its host-parameter rows are `tests/cases/hvfpar.mk`'s
-  and its host-input MIDI rows `tests/cases/hvfmidi.mk`'s (above).
+- **forms-gate**: `harness/forms/gate.py` runs every passing row of the per-object form inventory, in two
+  legs: `sig` (`harness/sweep.py`) and `ctl` (`harness/control_vectors.py`). Its host-parameter rows are
+  `tests/cases/hvfpar.mk`'s and its MIDI rows `tests/cases/hvfmidi.mk`'s (above).
 
 ### Legs vs libpd (both pd modes)
 

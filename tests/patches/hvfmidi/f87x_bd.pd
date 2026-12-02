@@ -1,0 +1,6 @@
+#N canvas 0 22 400 200 10;
+#X obj 10 80 bendout \$1;
+#X obj 10 10 inlet;
+#X obj 110 10 inlet;
+#X connect 1 0 0 0;
+#X connect 2 0 0 1;

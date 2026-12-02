@@ -1,0 +1,12 @@
+#N canvas 0 0 600 500 10;
+#X obj 20 20 notein;
+#X obj 20 100 noteout;
+#X obj 200 60 mtof;
+#X obj 200 100 osc~;
+#X obj 200 140 dac~;
+#X connect 0 0 1 0;
+#X connect 0 1 1 1;
+#X connect 0 0 2 0;
+#X connect 2 0 3 0;
+#X connect 3 0 4 0;
+#X connect 3 0 4 1;

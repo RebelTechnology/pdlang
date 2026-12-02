@@ -124,7 +124,8 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   A name or hash is the receive as for a list. The rows that use symbols and selectors are `cases/hostabi.mk`'s,
   written but not enabled (each line behind `#off`) until the module takes them.
 - Host-sends marker: a patch whose host sends its checks judge (MIDI output objects, `noteout` ... `polytouchout`,
-  whose messages leave the patch through the host hook, not a print: `cases/hvmidi.mk`) has an empty
+  `midiout` and a user `s __hv_<x>out @hv_param`, whose messages leave the patch through the host hook, not a print:
+  `cases/hvmidi.mk`, `cases/hvfmidi.mk`) has an empty
   `patches/<family>/<patch>.host-sends`. Its hvcc golden's renders then set hvcc's send hook and its rows' renders run
   `host.c --sends`, and each host send is a trace line on both sides, `<ms>\tsend 0x<hash>: <values>` (the send name's
   hvcc hash, `%08x`; each value `%g`), in its place among the print lines. A patch without the marker traces no send,
@@ -201,9 +202,11 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   receives and GUI receive names addressed by hvcc's hash of the name, `$0` names, `adc~`), each golden's trace over
   the frames the probe's event list ran equal to its hand-written trace line for line, but where a `random` draw
   depends on the seed, and its descriptor checked by `param-info`; the `-hvcc` rows of `cases/hvfmidi.mk`: the form
-  inventory's host-input MIDI probes (each MIDI input object with and without arguments, `[r __hv_<x>in]` alone, in
-  sub-patches and abstractions, driven by lists to the MIDI receivers' hashes), each golden's trace over the frames
-  the probe's event list ran equal to its hand-written trace line for line; the `-hvcc` rows of `cases/hostmath.mk`: pdlang's
+  inventory's MIDI probes (each MIDI input object with and without arguments, `[r __hv_<x>in]` alone, in
+  sub-patches and abstractions, driven by lists to the MIDI receivers' hashes; each MIDI output object and a user
+  `[s __hv_<x>out @hv_param]` list, the host sends in the trace; MIDI input and output beside a signal path), each
+  golden's trace over the frames the probe's event list ran equal to its hand-written trace line for line (a host
+  send as hvcc's test_midi_out.cpp hook prints it, which leaves out `__hv_midioutport`); the `-hvcc` rows of `cases/hostmath.mk`: pdlang's
   own probes of the maths objects and kernels `-fmath=host` changes, below):
   its prerequisite is then `golden/hvcc/<patch>.out` (+ `.trace`), and
   `rules.mk` builds its patch with `--host-receive-all`, as every hvcc parity run builds (decision D102); a `-hvcc`
@@ -243,11 +246,11 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `HVCC_TARGET=wasm32`; `oracle/hvcc_wasm_stdio.h` gives its renderer the standard streams for files, which
   STANDALONE_WASM's libc cannot open), runs it under wasmtime and fails on any golden it does not reproduce, the audio
   as `exact` compares it and the trace as `trace` does (a NaN sample equals any NaN sample, a NaN atom any NaN atom,
-  C1), and on any descriptor (`.info`) it does not write byte for byte: all 1161 hvcc goldens (45 of
+  C1), and on any descriptor (`.info`) it does not write byte for byte: all 1363 hvcc goldens (45 of
   `cases/tabsighv.mk`, 60 of `cases/ctlexpr.mk`, 53 of `cases/sigexpr.mk`, 101 of `cases/ctlvec.mk`, 154 of
   `cases/ctlprobe.mk`, 4 of `cases/ctlabs.mk`, 26 of `cases/hvcyclone.mk`, 41 of `cases/hvmidi.mk`, 45 of
-  `cases/hvparam.mk`, 149 of `cases/hvctl.mk`, 70 of `cases/hvfpar.mk`, 203 of `cases/hvfmidi.mk`, 2 of `cases/hvhilbert.mk`, 4 of `cases/hostmath.mk`, 2 of
-  `cases/hostabi.mk`, 202 of `cases/hvscope.mk`) are reproduced, 1147 byte for byte, 5 by their own emcc
+  `cases/hvparam.mk`, 149 of `cases/hvctl.mk`, 70 of `cases/hvfpar.mk`, 405 of `cases/hvfmidi.mk`, 2 of `cases/hvhilbert.mk`, 4 of `cases/hostmath.mk`, 2 of
+  `cases/hostabi.mk`, 202 of `cases/hvscope.mk`) are reproduced, 1349 byte for byte, 5 by their own emcc
   goldens (below) and 9 (`ctlexpr-` and `sigexpr-test-cos-acos-cosh-acosh`, `-log10`,
   `-sin-asin-sinh-asinh`, `-tan-atan-tanh-atanh`, and `phvs_cpole_s`) with NaNs of the other sign from hvcc's emcc build, printed (control
   `expr`) or as samples (`expr~`, `cpole~`). pdlang's wasm32 objects of the `tabsighv.mk` and `ctlexpr.mk` rows

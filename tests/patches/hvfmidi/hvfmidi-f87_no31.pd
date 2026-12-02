@@ -1,0 +1,9 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 r __hv_noteout;
+#X obj 150 20 print r;
+#X obj 280 20 s __hv_noteout;
+#X obj 410 20 loadbang;
+#X msg 540 20 60 100 3;
+#X connect 0 0 1 0;
+#X connect 3 0 4 0;
+#X connect 4 0 2 0;
