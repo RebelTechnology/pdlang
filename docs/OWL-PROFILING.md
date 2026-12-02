@@ -1955,3 +1955,20 @@ folded into the code). `all` is 1040 B below the first build of parts (2) and (3
 a symbol keeps part (1)'s `pdlang_send` (no header from the atoms, no `pdlang_q_symid`): 28 of the 54 at `all`, each
 at its part (1) `.text` (addi_seq 13803 B, MagusCVTrigger 7019 B). Per patch: the loop's
 `.10km/evidence/cycle350-worker1-6mjhtz89/measure_atoms.log`, `sum_atoms.txt`.
+
+**H3b (DESIGN-host-abi.md section 9; base `f1f26837`).** hvcc mode's bang into every receiver and typed element lists,
+and the pd modes' symbol after the first atom, at `--host-atoms=all`. The same 54 patches and flags, M4, hvcc and pdlang
+mode, four builds each (`measure_h3b.sh`: `f1f26837` at the default and at `--host-atoms=float`, the branch at both),
+all 432 objects built. **hvcc mode: base 552971 B, `all` 564507 B (+2.09%; 27 patches differ, 11 past 2%), `float`
+552971 B, every object the base's size.** **pdlang mode: base 891890 B, `all` 906838 B (+1.68%; 26 differ, 14 past 2%,
+at most +11.35% grstlzr), `float` 869020 B, every object the base's `float` size.** In hvcc mode `all` adds a bang arm
+to every receiver where it compiles and, for a plan with a typed-element arm, the atom loop and pair scan in
+`pdlang_send` (126 B -> up to 776 B); the two past 5% are PhaseClocks +68.3% (5113 -> 8605 B) and Lich_DMTF +53.7%
+(8209 -> 12613 B), both plans with a typed-element arm (`pdlang_send` 776 B and 416 B); the other 25 move by at most
+5% (the bang arms; their `pdlang_send` keeps its size). Two earlier rules were measured and dropped: typed
+arms for every receiver whose first-hop boxes take a run-time symbol, +47.58% (816047 B), and for receivers of
+`[print]`, `route` / `select` and message boxes, +21.42% (671403 B); the built rule gives them only to a receiver of
+`[print]`s. In pdlang mode the new arms (a float-led list with a symbol, a selector's symbol argument) are for
+receivers whose boxes take a run-time symbol. An OWL build passes `--host-atoms=float`, where neither mode moves. Per
+patch: the loop's `.10km/evidence/cycle351-worker1-yra1nwza/measure_h3b.log`, `sum_h3b.txt` (the dropped rules:
+`measure_h3b_first.log`, `measure_h3b_second.log`).

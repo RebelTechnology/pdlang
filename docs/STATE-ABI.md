@@ -1159,22 +1159,25 @@ the corpus, see the cycle-93 fragment). `pdlang_render` has no host input: there
 - **What a receiver takes, by `--host-atoms=` (docs/CLI.md; one setting for the build):** at `all`, the default, in
   libpd and pdlang mode each message `[r NAME]` passes on: 1..=4 floats, a bang, `symbol S` of a symbol the patch
   knows (atoms `s:symbol s:S`) and each selector of a `route` the receive feeds, alone or with 1..3 floats (atom 0 the
-  selector), each where the receiver's boxes take it (DESIGN-host-abi.md section 2); at `float` 1..=4 floats only, and a
-  bang only to an `@hv_event` or a plain receiver no one sends to, as in hvcc mode, which builds the same at either
-  value.
+  selector), each where the receiver's boxes take it, and a symbol after the first atom (`1 x 2`, `foo 1 bar`); in hvcc
+  mode a bang into every receiver and, into a receiver whose first-hop boxes are all `[print]`s, any typed element
+  list of 1..=4 elements (a bang, float or symbol each; DESIGN-host-abi.md section 2). At `float`, in every mode,
+  1..=4 floats only, and a bang only to an `@hv_event` or a plain receiver no one sends to. A symbol atom is one the
+  plan's symbol table holds (hvcc mode's: the patch's message boxes' symbols) until the run-time pool (S6).
 - **Results:** `1` queued; `0` for an index out of range (negative included), an output entry's index, an atom that is
   not a float (a symbol the receiver has no arm for, or one the plan's symbol table lacks; a bang atom: a bang is `n ==
-  0`, and Pd's messages hold no bang atom), a count the receiver does not take (1..=4 floats, `HOST_MAX_FLOATS`: the
+  0`, and Pd's messages hold no bang atom; in hvcc mode a bang element is taken where the receiver has the arm, and
+  one bang element is the bang), a count the receiver does not take (1..=4 floats, `HOST_MAX_FLOATS`: the
   counts the receiver's one dispatch target has an arm for; hvcc would deliver any count — a pdlang limit; `n == 0`, a
-  bang: in hvcc mode and at `--host-atoms=float` only for an `@hv_event` or a plain receiver, at `all` for every
-  receiver, as Pd's `[r NAME]` passes one on, unless the receiver's bang arm does not compile, which is then left out
+  bang: at `--host-atoms=float` only for an `@hv_event` or a plain receiver, at `all` for every receiver, as Pd's
+  `[r NAME]` passes one on and hvcc's `hv_sendBangToReceiver` sends one, unless the receiver's bang arm does not compile, which is then left out
   and answered 0, DESIGN-host-abi.md section 2), the entry of a receive
   hvcc delivers to but this plan could not make a host target (cycle 94, "Receives that HAVE an in-patch sender" below),
   and when 256 host messages (`HOST_NODES`) are already pending (hvcc returns false when its 11 KB input ring buffer is
   full; the capacities differ). hvcc's `1` for a hash no receiver has (it queues the message and drops it at the drain,
   [Q3] `default: return;`) has no counterpart: such a name has no entry, so a host has no index to send to (the suite's
-  `tests/host.c` skips such a hash event and counts it on stderr). hvcc mode's typed elements, a symbol after the
-  first atom (every mode) and longer lists are refused until the queue takes them: H3b next, then H4,
+  `tests/host.c` skips such a hash event and counts it on stderr). Lists past 4 atoms, hvcc mode's typed elements
+  into a receiver feeding anything but `[print]`s and a pd-mode `list`-led message are refused: H4 next,
   DESIGN-host-abi.md section 9. Unit tests `host_send_results_and_bound` (the reference machine),
   `jit_equals_reference_host_input`, `crates/pdlang-codegen/src/lower/abi/send_index_tests.rs` (`--host-atoms=float`:
   `host_atoms_float_takes_floats_only`) and `midi_index_tests.rs` (hvcc and pdlang mode); `cases/hostabi.mk`'s

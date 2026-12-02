@@ -170,8 +170,17 @@ fn delivers(mode: CompatMode) {
 
 /// Every refused call answers 0 and delivers nothing: an index out of range (the count, a large one, -1), the output
 /// entry's index, a symbol atom, a bang atom among floats, a lone bang atom, 5 floats, and a bang (n == 0) into the
-/// `@hv_param` receive.
+/// `@hv_param` receive. hvcc mode is run at `--host-atoms=float`, where a receiver takes floats only and a bang only
+/// as an `@hv_event` receiver (`hvcc_typed_elements_at_all` has `all`'s answers).
 fn refuses(mode: CompatMode) {
+    use pdlang_control::control::{with_host_atoms, HostAtoms};
+    let atoms = if mode == CompatMode::Hvcc {
+        HostAtoms::Float
+    } else {
+        HostAtoms::All
+    };
+    let run =
+        |mode: CompatMode, calls: &[(i32, Vec<Atom>)]| with_host_atoms(atoms, || run(mode, calls));
     let (desc, _, _) = run(mode, &[]);
     assert_eq!(desc.iter().find(|d| d.0 == "o").map(|d| d.1), Some(1));
     let (a, o, n) = (
@@ -215,7 +224,8 @@ fn refuses(mode: CompatMode) {
 
 /// The pd modes' kind mask (`queue_init.rs` `host_index_table`): the input entry's word is its target with bit 16 + n
 /// set for each count n it takes, so the `@hv_param` receive `a` takes a bang (n = 0) beside 1..=4 floats and the
-/// bang prints; hvcc mode keeps its count packing, and `a` no bang.
+/// bang prints; hvcc mode at `--host-atoms=float` keeps its count packing, and `a` no bang; at `all` it packs the
+/// kind mask (its typed-element arms, `hvcc_typed_elements_at_all`).
 #[test]
 fn pd_modes_take_a_bang_by_mask() {
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
@@ -232,10 +242,11 @@ fn pd_modes_take_a_bang_by_mask() {
             "{mode:?}"
         );
     }
-    let table = |mode: CompatMode| {
+    use pdlang_control::control::{with_host_atoms, HostAtoms};
+    let table = |mode: CompatMode, atoms: HostAtoms| {
         let mut p = pdparse::parse_patch(PATCH).expect("parses");
         p.compat = mode;
-        let q = pdlang_control::control::ControlPlan::build(&p)
+        let q = with_host_atoms(atoms, || pdlang_control::control::ControlPlan::build(&p))
             .expect("lowers")
             .expect("control")
             .queue
@@ -250,12 +261,15 @@ fn pd_modes_take_a_bang_by_mask() {
         (w[ia], ta, w[ie], te)
     };
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-        let (wa, ta, we, te) = table(mode);
+        let (wa, ta, we, te) = table(mode, HostAtoms::All);
         assert_eq!((wa, we), (ta | 0x1f << 16, te | 0x1f << 16), "{mode:?}");
     }
-    // hvcc: `target | (npay - lo) << 16 | lo << 24`, lo = 1 without a bang, 0 with one
-    let (wa, ta, we, te) = table(CompatMode::Hvcc);
+    // hvcc at `float`: `target | (npay - lo) << 16 | lo << 24`, lo = 1 without a bang, 0 with one
+    let (wa, ta, we, te) = table(CompatMode::Hvcc, HostAtoms::Float);
     assert_eq!((wa, we), (ta | 3 << 16 | 1 << 24, te | 4 << 16), "hvcc");
+    // hvcc at `all`: `a` takes a bang too, and `e`'s typed-element arms make the table the kind mask's
+    let (wa, ta, we, te) = table(CompatMode::Hvcc, HostAtoms::All);
+    assert_eq!((wa, we), (ta | 0x1f << 16, te | 0x1f << 16), "hvcc all");
 }
 
 /// `--host-atoms=float` in the pd modes: a receiver takes what it took before the bang, symbol and selector arms,
@@ -322,19 +336,90 @@ fn host_atoms_float_takes_floats_only() {
         assert_eq!(module_has(HostAtoms::Float, mode), (false, 6), "{mode:?}");
         assert_eq!(module_has(HostAtoms::All, mode), (true, 7), "{mode:?}");
     }
-    // hvcc mode builds the same either way
-    let ir = |atoms: HostAtoms| {
-        let ctx = Context::create();
-        let mut p = pdparse::parse_patch(PATCH).expect("parses");
-        p.compat = CompatMode::Hvcc;
-        with_host_atoms(atoms, || {
-            build_ctx_module_from_graph_seeded(&ctx, "t", &p, None)
-                .expect("lowers")
-                .print_to_string()
-                .to_string()
-        })
+    // hvcc mode: at `float` no typed-element arm (no symbol lookup, the all-float header computed in
+    // `pdlang_q_push`); at `all` `e`'s `[print]` takes them
+    assert_eq!(module_has(HostAtoms::Float, CompatMode::Hvcc), (false, 6));
+    assert_eq!(module_has(HostAtoms::All, CompatMode::Hvcc), (false, 7));
+}
+
+/// hvcc mode at `--host-atoms=all` (docs/DESIGN-host-abi.md section 2): atom `i` is element `i`, so `[r h @hv_param]
+/// -> [print h]` takes a bang element among floats, a symbol element anywhere (`x`, `late`: the message box names
+/// them), a lone bang atom as the bang, and a bang into the `@hv_param` receive; a string the patch does not name
+/// answers 0. At `float` the same calls answer 0 but the floats. The arms: a bang (header 0) and the typed
+/// lists, each in the target's `host_hdrs`, none at `float`.
+#[test]
+fn hvcc_typed_elements_at_all() {
+    use pdlang_control::control::{with_host_atoms, HostAtoms, QTarget};
+    const P: &str =
+        "#N canvas 0 0 450 300 12;\n#X obj 10 10 r h @hv_param;\n#X obj 10 40 print h;\n\
+#X msg 100 10 x late;\n#X connect 0 0 1 0;\n";
+    let (x, late, nope) = (c"x", c"late", c"nope");
+    let s = |c: &std::ffi::CStr| Atom {
+        ty: 2,
+        f: 0.0,
+        s: c.as_ptr(),
     };
-    assert_eq!(ir(HostAtoms::Float), ir(HostAtoms::All));
+    let b = Atom {
+        ty: 0,
+        f: 0.0,
+        s: std::ptr::null(),
+    };
+    let f = |v: f32| fl(&[v])[0];
+    let calls = vec![
+        (0, vec![f(1.0), b, f(2.0)]),
+        (0, vec![b, s(x)]),
+        (0, vec![s(late)]),
+        (0, vec![s(late), f(3.0)]),
+        (0, vec![b]),
+        (0, Vec::new()),
+        (0, vec![s(nope)]),
+        (0, vec![f(1.0), s(nope)]),
+        (0, vec![f(4.0)]),
+    ];
+    let (desc, rcs, seen) =
+        with_host_atoms(HostAtoms::All, || run_patch(P, CompatMode::Hvcc, &calls));
+    assert_eq!(index_of(&desc, "h"), 0);
+    assert_eq!(rcs, vec![1, 1, 1, 1, 1, 1, 0, 0, 1]);
+    let want: Vec<(u32, String, String)> = [
+        (0, "1.0 bang 2.0"),
+        (64, "bang x"),
+        (128, "late"),
+        (192, "late 3.0"),
+        (256, "bang"),
+        (320, "bang"),
+        (512, "4.0"),
+    ]
+    .iter()
+    .map(|(t, v)| (*t, "h".to_string(), v.to_string()))
+    .collect();
+    assert_eq!(seen, want);
+    let (_, rcs, seen) =
+        with_host_atoms(HostAtoms::Float, || run_patch(P, CompatMode::Hvcc, &calls));
+    assert_eq!(rcs, vec![0, 0, 0, 0, 0, 0, 0, 0, 1]);
+    assert_eq!(seen, vec![(512, "h".to_string(), "4.0".to_string())]);
+    let hdrs = |atoms: HostAtoms| {
+        let mut p = pdparse::parse_patch(P).expect("parses");
+        p.compat = CompatMode::Hvcc;
+        let q = with_host_atoms(atoms, || pdlang_control::control::ControlPlan::build(&p))
+            .expect("lowers")
+            .expect("control")
+            .queue
+            .expect("a queue");
+        let h = pdlang_control::control::hv_hash_str("h");
+        q.targets
+            .iter()
+            .find(|t| t.host == Some(h))
+            .unwrap()
+            .host_hdrs
+            .clone()
+    };
+    let floats: Vec<u32> = (1..=4).map(QTarget::host_header).collect();
+    assert_eq!(hdrs(HostAtoms::Float), floats);
+    let all = hdrs(HostAtoms::All);
+    assert_eq!(&all[..5], &[floats.clone(), vec![0]].concat()[..]);
+    for k in [vec![1, 0, 1], vec![0, 2], vec![2], vec![2, 1]] {
+        assert!(all.contains(&QTarget::host_sym_header(&k, 0)), "{k:?}");
+    }
 }
 
 #[test]

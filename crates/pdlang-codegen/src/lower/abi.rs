@@ -3516,6 +3516,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             push: q.push,
             send_index: q.send_index.clone(),
             send_pd: q.send_pd,
+            send_hv: q.send_hv,
             send_sel: q.send_sel.clone(),
             send_syms: q.send_syms.clone(),
             params: q.params.clone(),
@@ -4126,8 +4127,11 @@ fn emit_send_pd_atoms<'ctx>(
     builder.position_at_end(next);
     builder.build_store(hdrp, n).unwrap();
     // A symbol atom is looked up only in a plan with an arm that takes one: elsewhere it is refused at once.
-    let symid = (!q.send_sel.is_empty())
+    let symid = (!q.send_sel.is_empty() && !q.send_syms.is_empty())
         .then(|| super::queue_gen::build_qsym_lookup(module, builder, &q.send_syms));
+    // hvcc mode's typed elements: a bang atom is an element of any message (hvcc's `'b'`), and no header carries a
+    // symbol's id (hvcc has no selector).
+    let hv = q.send_hv;
     builder.position_at_end(next);
     let atom_ty = ctx.struct_type(&[i32t.into(), f32t.into(), ptrt.into()], false);
     let atoms = p(3).into_pointer_value();
@@ -4162,9 +4166,10 @@ fn emit_send_pd_atoms<'ctx>(
             .unwrap();
         // SAFETY: j < HOST_MAX_FLOATS, the array's length.
         let dp = unsafe { builder.build_in_bounds_gep(f32t, buf, &[jv], "fp") }.unwrap();
-        let bsym = match symid {
-            Some(_) => ctx.append_basic_block(f, "asym"),
-            None => bno,
+        let bsym = if symid.is_some() || hv {
+            ctx.append_basic_block(f, "asym")
+        } else {
+            bno
         };
         builder.build_conditional_branch(isf, bcp, bsym).unwrap();
         builder.position_at_end(bcp);
@@ -4173,8 +4178,29 @@ fn emit_send_pd_atoms<'ctx>(
         builder.build_store(dp, v).unwrap();
         or_hdr(i32t.const_int(1 << (8 + 2 * j), false));
         builder.build_unconditional_branch(next).unwrap();
-        if let Some(look) = symid {
+        // the block testing for a symbol atom
+        let bsymt = if hv {
+            // a bang element: its kind bits are 0, its word 0
             builder.position_at_end(bsym);
+            let bbg = ctx.append_basic_block(f, "abang");
+            let bns = if symid.is_some() {
+                ctx.append_basic_block(f, "anbang")
+            } else {
+                bno
+            };
+            let isb = builder
+                .build_int_compare(IntPredicate::EQ, ty, i32t.const_zero(), "isb")
+                .unwrap();
+            builder.build_conditional_branch(isb, bbg, bns).unwrap();
+            builder.position_at_end(bbg);
+            builder.build_store(dp, f32t.const_zero()).unwrap();
+            builder.build_unconditional_branch(next).unwrap();
+            bns
+        } else {
+            bsym
+        };
+        if let Some(look) = symid {
+            builder.position_at_end(bsymt);
             let bsy = ctx.append_basic_block(f, "asymlook");
             let bsk = ctx.append_basic_block(f, "asymid");
             let iss = builder
@@ -4201,7 +4227,7 @@ fn emit_send_pd_atoms<'ctx>(
                 .unwrap();
             builder.build_store(dp, v).unwrap();
             let mut bits = i32t.const_int(2 << (8 + 2 * j), false);
-            if j == 0 {
+            if j == 0 && !hv {
                 let sh = builder
                     .build_left_shift(id, i32t.const_int(16, false), "sid16")
                     .unwrap();
@@ -4213,10 +4239,25 @@ fn emit_send_pd_atoms<'ctx>(
     }
     // the kind check: floats (or the bang) by the entry's mask, a symbol atom 0 by the pair table
     builder.position_at_end(next);
-    let hdr = builder
+    let mut hdr = builder
         .build_load(i32t, hdrp, "hdr")
         .unwrap()
         .into_int_value();
+    let mut n = n;
+    if hv {
+        // hvcc mode: a message of one bang element is the bang (hv_sendBangToReceiver), n = 0
+        let one = builder
+            .build_int_compare(IntPredicate::EQ, hdr, i32t.const_int(1, false), "isb1")
+            .unwrap();
+        hdr = builder
+            .build_select(one, i32t.const_zero(), hdr, "hdrb")
+            .unwrap()
+            .into_int_value();
+        n = builder
+            .build_select(one, i32t.const_zero(), n, "nb")
+            .unwrap()
+            .into_int_value();
+    }
     let flh = super::queue_init::host_float_header(builder, n);
     let isfl = builder
         .build_int_compare(IntPredicate::EQ, hdr, flh, "isfl")

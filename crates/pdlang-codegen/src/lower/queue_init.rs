@@ -866,10 +866,14 @@ pub(super) struct QueueRt<'ctx> {
     pub(super) push: Option<FunctionValue<'ctx>>,
     /// Per descriptor entry, its packed host target or -1 ([`host_index_table`]): `pdlang_send`'s index table.
     pub(super) send_index: Vec<i32>,
-    /// The pd modes: `send_index` holds the kind mask, `pdlang_q_push` takes the header ([`build_queue_push`]).
+    /// `send_index` holds the kind mask ([`host_index_table`]): the pd modes, and hvcc mode with a typed-element arm
+    /// (`send_sel` not empty).
     pub(super) send_pd: bool,
-    /// The pd modes: `pdlang_send`'s (target, header) pairs of the arms whose atom 0 is a symbol
-    /// ([`host_sel_table`]); empty when no host target has one (or `send_index` is empty).
+    /// hvcc mode with a typed-element arm: `pdlang_send` takes a bang element inside a message and puts no symbol id
+    /// in the header (`abi.rs` `emit_send_pd_atoms`).
+    pub(super) send_hv: bool,
+    /// `pdlang_send`'s (target, header) pairs of the arms whose message holds a symbol (or, in hvcc mode, a bang
+    /// element among others) ([`host_sel_table`]); empty when no host target has one (or `send_index` is empty).
     pub(super) send_sel: Vec<(u32, u32)>,
     /// The plan's symbol table (`QueuePlan::syms`) when `send_sel` is not empty: `pdlang_send` looks a symbol atom
     /// up in it.
@@ -1620,7 +1624,8 @@ pub(super) fn build_queue_init<'ctx>(
         host_input: q.host_nodes > 0,
         push,
         send_index,
-        send_pd: q.pd,
+        send_pd: q.pd || !send_sel.is_empty(),
+        send_hv: !q.pd && !send_sel.is_empty(),
         send_sel,
         send_syms,
         params: q.params.clone(),
@@ -4119,6 +4124,7 @@ pub(super) fn build_queue_push<'ctx>(
 /// for an input entry whose name has no host target (a `QueuePlan::no_host_input` name). A host receiver has one
 /// target, so one target has the entry's hash; were there several, the entry takes the last.
 pub(super) fn host_index_table(q: &pdlang_control::control::QueuePlan) -> Vec<i32> {
+    let masked = q.pd || !host_sel_table(q).is_empty();
     q.params
         .iter()
         .map(|p| {
@@ -4139,7 +4145,7 @@ pub(super) fn host_index_table(q: &pdlang_control::control::QueuePlan) -> Vec<i3
                         k < 1 << 16,
                         "host target index {k} past the table's 16 bits"
                     );
-                    if q.pd {
+                    if masked {
                         let mask = (0..=pdlang_control::control::HOST_MAX_FLOATS)
                             .filter(|n| tg.host_takes(*n))
                             .fold(0u32, |m, n| m | 1 << n);
@@ -4154,14 +4160,13 @@ pub(super) fn host_index_table(q: &pdlang_control::control::QueuePlan) -> Vec<i3
         .collect()
 }
 
-/// The pd modes' second kind table of `pdlang_send` (docs/DESIGN-host-abi.md section 5): `(target, header)` of every
-/// host target's arm whose message's atom 0 is a symbol (`symbol S`, a selector; `QTarget::host_sym_header`), in
-/// target order. A message whose atom 0 is a symbol is taken iff its target and header are a pair of it. Empty in
-/// hvcc mode.
+/// The second kind table of `pdlang_send` (docs/DESIGN-host-abi.md section 5): `(target, header)` of every host
+/// target's arm whose message is not floats only or the bang (a symbol anywhere, `symbol S`, a selector,
+/// `QTarget::host_sym_header`; in hvcc mode also a bang element among others), in target order. Such a message is
+/// taken iff its target and header are a pair of it. Empty for a plan with no such arm (every plan at
+/// `--host-atoms=float`).
 pub(super) fn host_sel_table(q: &pdlang_control::control::QueuePlan) -> Vec<(u32, u32)> {
-    if !q.pd {
-        return Vec::new();
-    }
+    use pdlang_control::control::QTarget;
     q.targets
         .iter()
         .enumerate()
@@ -4169,7 +4174,7 @@ pub(super) fn host_sel_table(q: &pdlang_control::control::QueuePlan) -> Vec<(u32
         .flat_map(|(k, tg)| {
             tg.host_hdrs
                 .iter()
-                .filter(|h| (*h >> 8) & 3 == 2)
+                .filter(|h| **h != QTarget::host_header(**h & 0xff))
                 .map(move |h| (k as u32, *h))
         })
         .collect()
@@ -4394,7 +4399,8 @@ fn emit_q_push<'ctx>(
 /// hvcc mode: hvcc's `process()` sends `__hv_bang~` a bang after its inbound drain
 /// (`sendBangToReceiver(0xDD21C0EB)`, Heavy_NAME.cpp), stamped with that call's `blockStartTimestamp` and drained
 /// into the message queue at the NEXT call, where its stamp (earlier than anything still pending) runs it first.
-/// Emitted after a call's (a render block's) samples: `pdlang_q_push(base, t0, target, 0.0, NULL, 0)` with `t0` the
+/// Emitted after a call's (a render block's) samples: `pdlang_q_push(base, t0, target, 0.0, NULL, 0)` (and the bang's
+/// header, 0, where `pdlang_q_push` takes one: a plan with typed host arms, [`build_queue_push`]) with `t0` the
 /// call's first sample and `target` the `__hv_bang~` host target ([`hv_bang_target`]), which queues the bang as a
 /// host message at `t0` behind every node already queued; the next call's first sample (`now > t0`) dispatches it.
 pub(super) fn emit_hv_bang_post<'ctx>(
@@ -4407,20 +4413,19 @@ pub(super) fn emit_hv_bang_post<'ctx>(
 ) {
     let i32t = ctx.i32_type();
     let nul = ctx.ptr_type(AddressSpace::default()).const_null();
-    builder
-        .build_call(
-            push,
-            &[
-                base.into(),
-                t0.into(),
-                i32t.const_int(target as u64, false).into(),
-                ctx.f64_type().const_zero().into(),
-                nul.into(),
-                i32t.const_zero().into(),
-            ],
-            "hvbang.r",
-        )
-        .unwrap();
+    let mut args: Vec<inkwell::values::BasicMetadataValueEnum> = vec![
+        base.into(),
+        t0.into(),
+        i32t.const_int(target as u64, false).into(),
+        ctx.f64_type().const_zero().into(),
+        nul.into(),
+        i32t.const_zero().into(),
+    ];
+    // a `pdlang_q_push` that takes the header (a plan with typed host arms): the bang's, 0
+    if push.count_params() == 7 {
+        args.push(i32t.const_zero().into());
+    }
+    builder.build_call(push, &args, "hvbang.r").unwrap();
 }
 
 /// Per sample, before the sample: `if (q_min <= now) pdlang_q_run(base, ctx, now)`.

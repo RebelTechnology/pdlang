@@ -520,18 +520,34 @@ impl QTarget {
             Some(QStmt::Let(h, QE::Pay(w))) if *w == Self::HOST_HDR_WORD => *h,
             _ => return None,
         };
-        let mut rest = &self.body[1..];
-        loop {
-            match rest {
-                [QStmt::If(QCond::BitsEq(QV::L(l), bits), a, b)] if *l == h => {
-                    if *bits == hdr {
-                        return Some(a);
+        // A chain, or (`build_queue.rs`'s groups) a sequence of chains, each but the last ending in an arm tested with
+        // an empty `else`: `strict`, a chain that runs off its end does not hold the arm.
+        fn find(mut rest: &[QStmt], h: u32, hdr: u32, strict: bool) -> Option<&[QStmt]> {
+            let on_h =
+                |s: &QStmt| matches!(s, QStmt::If(QCond::BitsEq(QV::L(l), _), _, _) if *l == h);
+            loop {
+                match rest {
+                    [QStmt::If(QCond::BitsEq(QV::L(l), bits), a, b)] if *l == h => {
+                        if *bits == hdr {
+                            return Some(a);
+                        }
+                        if strict && b.is_empty() {
+                            return None;
+                        }
+                        rest = b;
                     }
-                    rest = b;
+                    [.., last] if rest.len() > 1 && rest.iter().all(on_h) => {
+                        let n = rest.len();
+                        return rest[..n - 1]
+                            .iter()
+                            .find_map(|g| find(std::slice::from_ref(g), h, hdr, true))
+                            .or_else(|| find(std::slice::from_ref(last), h, hdr, strict));
+                    }
+                    _ => return Some(rest),
                 }
-                _ => return Some(rest),
             }
         }
+        find(&self.body[1..], h, hdr, false)
     }
 
     /// The statement lists a dispatch of this target runs at its top level: a host target's arms, one per message

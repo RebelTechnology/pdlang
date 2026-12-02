@@ -4268,6 +4268,19 @@ impl<'a> QSim<'a> {
                 self.switch_at(n, msg, 0, route, &mut b, depth)?;
                 self.push(out, QStmt::If(QCond::BitsEq(v, hsym), a, b))
             }
+            // hvcc mode: a host's symbol element (DESIGN-host-abi.md section 2): msgIndex = 1 iff it is `symbol`,
+            // compared as its id (one id per string).
+            QAtom::Id(v) if !self.p.compat.follows_pd() => {
+                let v = v.clone();
+                let ks = (self.syms.intern(SYMBOL_HASH_NOTE) as f32).to_bits();
+                let mut a = Vec::new();
+                if msg.len() > 1 {
+                    self.switch_at(n, msg, 1, route, &mut a, depth)?;
+                }
+                let mut b = Vec::new();
+                self.switch_at(n, msg, 0, route, &mut b, depth)?;
+                self.push(out, QStmt::If(QCond::BitsEq(v, ks), a, b))
+            }
             QAtom::Id(_) => Err(cerr(n, QUEUE_SYMID_REFUSAL)),
             first => {
                 let h0 = match first {
@@ -4311,7 +4324,15 @@ impl<'a> QSim<'a> {
             .map(|a| case_hash(n, a))
             .collect::<Result<_, _>>()?;
         match &msg[idx] {
-            QAtom::Id(_) if route => Err(cerr(n, QUEUE_SYMID_ROUTE_REFUSAL)),
+            // hvcc mode's `route` of symbol cases compares a host's symbol element by its id (`sel_id`), as
+            // hvcc's switchcase compares the element's hash with each case's
+            QAtom::Id(_)
+                if route
+                    && (self.p.compat.follows_pd()
+                        || !n.args.iter().all(|a| matches!(a, Arg::Sym(_)))) =>
+            {
+                Err(cerr(n, QUEUE_SYMID_ROUTE_REFUSAL))
+            }
             QAtom::Id(v) => self.sel_id(n, msg, &v.clone(), out, depth),
             QAtom::F(QV::L(l)) => {
                 // run time: the first case whose hash equals the float's bits

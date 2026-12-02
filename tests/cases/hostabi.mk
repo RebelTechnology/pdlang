@@ -6,11 +6,17 @@
 # elements). Every patch's receive is `[r NAME @hv_param]`, so hvcc lists it and Pd ignores the attribute.
 #
 # The `#off` rows are written but not enabled: each line starts with `#off`, and removing that prefix enables the
-# row. tests/host.c sends a `msg` event's typed atoms through pdlang_send, which takes floats and a bang only and
-# refuses the rest (a symbol, a bang among other atoms, more than 4 atoms), and a refused send fails the render
-# (exit 3), so these rows fail until the compiler takes symbols, selectors and longer lists (docs/DESIGN-host-abi.md
-# section 9, H3). Their goldens are made as any golden is once a row names them; a `#off` row names none, so
-# `make golden` skips them.
+# row. tests/host.c sends a `msg` event's typed atoms through pdlang_send, and a refused send fails the render (exit
+# 3). Their goldens are made as any golden is once a row names them; a `#off` row names none, so `make golden` skips
+# them. Why each is off (docs/DESIGN-host-abi.md section 9):
+# - phab_list6 (every mode): 6 atoms, past the 4 pdlang_send takes until `--max-host-atoms` (H4).
+# - the pd-mode phab_print, phab_route, phab_unpack, phab_symbol, phab_selector: their patches do not name the
+#   symbols their events send (`foo`, `bar`, ...), which pdlang_send refuses until the run-time symbol pool (S6);
+#   the H3a / H3b rows below name theirs. phab_print also sends `list x 1` and a selector no `route` names.
+# - phab_route-hvcc, phab_selector-hvcc, phab_h3late-hvcc, phab_unpack-hvcc, phab_symbol-hvcc: hvcc mode gives
+#   typed-element arms (a symbol or a bang element) only to a receiver whose first-hop boxes are all `[print]`s
+#   (code size, docs/OWL-PROFILING.md section 26 "H3b"); these receivers feed a `route`, a message box, `unpack` or
+#   `[symbol]`, so pdlang_send answers 0 for their symbol messages.
 #
 # The `$0` rows (phab_dollar0, phab_dz_root) send floats only to a `$0` receive, named as pdlang expands it (the name
 # a host finds in pdlang_param_info): the root canvas 1001, the k-th abstraction instance 1001 + k, as Pd counts
@@ -38,16 +44,17 @@
 # - phab_dz_root: a root `[r $0-y] -> [print root]` beside `[phab_dz_abs one]`, addressed as `1001-y` and `1002-x`:
 #   `root: 1`, `one: 2`, `root: 3`. Pd only.
 # - phab_hvbang: hvcc only (libpd_render refuses a bang among other atoms): `1 bang 2`, `bang x`, and delayed msg
-#   events (`+0.5`, `+1`), stamped 0.5 / 1 ms after their block.
+#   events (`+0.5`, `+1`), stamped 0.5 / 1 ms after their block. An unconnected `[x late foo(` names its symbols (hvcc
+#   mode's symbol table is the message boxes' symbols); phab_print's `[symbol foo x set list bar(` likewise.
 
 # Every shape of message, printed.
 #offphab_print-libpd phab_print-pdlang: golden/libpd/phab_print.out
 #off	exact $@ $^
 #off	trace $@ $^
 
-#offphab_print-hvcc: golden/hvcc/phab_print.out
-#off	exact $@ $^
-#off	trace $@ $^
+phab_print-hvcc: golden/hvcc/phab_print.out
+	exact $@ $^
+	trace $@ $^
 
 # Selector messages into `[route set foo]`.
 #offphab_route-libpd phab_route-pdlang: golden/libpd/phab_route.out
@@ -132,6 +139,19 @@ phab_h3notab-libpd phab_h3notab-pdlang: golden/libpd/phab_h3notab.out
 	exact $@ $^
 	trace $@ $^
 
+# A symbol after the first atom, in every mode (docs/DESIGN-host-abi.md section 2): `[r h3l @hv_param]` into
+# `[print p]` and `[route foo] -> [print foo]`, `[print other]`; a second `[route x bar]` (no outlet connected) names
+# `x` and `bar`, so each mode's plan has them in its symbol table. `1 x 2` and `3 bar` are lists (route's reject
+# outlet), `foo 1 bar`, `foo x` and `foo 1 2` messages route's `foo` takes; hvcc's golden has the same lines (its row
+# is off, above).
+phab_h3late-libpd phab_h3late-pdlang: golden/libpd/phab_h3late.out
+	exact $@ $^
+	trace $@ $^
+
+#offphab_h3late-hvcc: golden/hvcc/phab_h3late.out
+#off	exact $@ $^
+#off	trace $@ $^
+
 # --host-atoms=float (HOST_ATOMS): a receiver takes 1-4 floats, and a bang only as an `@hv_event` receiver.
 # - phab_h3float: `f: 1`, `f: 2 3`, `e: bang`, `f: 1 2 3 4`; refused: a bang and `symbol foo` into the `@hv_param`
 #   receive `h3f`, and `symbol foo` and a bang into `h3s` (whose `[symbol]` takes both at the default, all; `foo` is
@@ -142,9 +162,9 @@ phab_h3float-libpd phab_h3float-pdlang: golden/libpd/phab_h3float.out
 	trace $@ $^
 
 # hvcc's bang element inside a message, and delayed msg events.
-#offphab_hvbang-hvcc: golden/hvcc/phab_hvbang.out
-#off	exact $@ $^
-#off	trace $@ $^
+phab_hvbang-hvcc: golden/hvcc/phab_hvbang.out
+	exact $@ $^
+	trace $@ $^
 
 # pdlang_send by descriptor index, enabled: the rows' events are floats into `[r hab_in @hv_param] -> [print hab]`
 # around events the host expects refused (tests/events.h `!<target>`: tests/host.c fails the render unless

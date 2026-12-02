@@ -92,13 +92,15 @@ amount.
 
 ## 3. What the wasm build changes, cuts or stubs
 
-`pdlang-wasm.patch` (applied to the scratch copy only):
+`pdlang-wasm.patch` (applied to the scratch copy only) holds the `Cargo.toml`, `pdlang-codegen` `lib.rs`,
+`pdlang-driver` `lib.rs` and `src/main.rs` rows below. The `plan.rs` row is in the tree itself, so a later change to
+the control-plan build cannot break the patch:
 
 | Where | Change | Why |
 |---|---|---|
 | `Cargo.toml` | inkwell feature `no-libffi-linking` | inkwell's build script links `-lffi` on every non-Windows target, but emscripten has no libffi. Only LLVM's interpreter needs it, and the compiler never runs that. |
 | `crates/pdlang-codegen/src/lib.rs` `init_all_targets` | `Target::initialize_webassembly` on `target_family = "wasm"` | The wasm build has only the WebAssembly backend. |
-| `crates/pdlang-control/src/control/plan.rs` `ControlPlan::build` | On wasm, the control-plan build runs as a direct call on the main stack, not on a `CTL_STACK_BYTES` (1 GiB) thread | Emscripten without `-pthread` cannot spawn a thread. The main stack is 128 MiB (`WASMC_STACK_MB`), so a patch whose synchronous message recursion needs more than that overflows it. This was not exercised by the measured patches. |
+| `crates/pdlang-control/src/control/plan.rs` `ControlPlan::build` (in the tree, not the patch) | The build's body is one closure: on `target_family = "wasm"` it is called directly on the main stack; every other target runs it on a `CTL_STACK_BYTES` (1 GiB) thread, as before | Emscripten without `-pthread` cannot spawn a thread. The main stack is 128 MiB (`WASMC_STACK_MB`), so a patch whose synchronous message recursion needs more than that overflows it. This was not exercised by the measured patches. |
 | `crates/pdlang-driver/src/lib.rs`, `src/main.rs` | `run_args` and an exported `extern "C" pdlang_run(argc, argv)` | A page compiles many patches on one instance. `main` cannot be called again, because Rust's runtime reads `argv` once and a second `callMain` sees the first call's freed argument strings. |
 
 What else was not exercised: `-fmath=host`, `--ext-path` (C external descriptors), `soundfiler` reads of host sound
@@ -106,8 +108,8 @@ files, and the `render-emit-*` / `dev` commands. All file access goes through st
 so any file a patch reads must be written into the module's file system first (`run.cjs` copies the patch's folder).
 Nothing in the shipping `-c` path spawns a process or loads a JIT.
 
-The native build is unaffected: every change is gated on `target_family = "wasm"` and applies only to the scratch
-tree. The spike's patch also carried two stopgaps that only made the code compile for a 32-bit `usize` (a smaller
+The native build is unaffected: every change is gated on `target_family = "wasm"`, and the patch's apply only to the
+scratch tree. The spike's patch also carried two stopgaps that only made the code compile for a 32-bit `usize` (a smaller
 tick-run slot span in `lower/eval.rs`, a smaller nesting-serial offset in `control/desugar.rs`); the tree needs neither
 now (section 5a).
 
