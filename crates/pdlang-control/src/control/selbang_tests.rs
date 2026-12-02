@@ -127,15 +127,26 @@ fn a_del_bang_into_sel_posts_at_the_dispatch() {
     let body = "#X obj 0 0 loadbang;\n#X obj 0 0 del 10;\n#X obj 0 0 sel 3;\n#X obj 0 0 print hit;\n\
                 #X obj 0 0 print miss;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n\
                 #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 1 4 0;\n#X connect 5 0 6 0;\n";
+    // The static schedule refuses a post at a dispatch's time; the timed path takes the patch (the post is an event
+    // at 10 ms there, as a `print`'s).
     for m in PD_MODES {
         let p = plan(body, m);
-        match &p.queue {
-            Some(q) => assert_eq!(qprints(q, 20), vec![post()], "{:?}: the queue", m),
-            None => {
-                let all: Vec<String> = p.dispatches.iter().flat_map(|d| prints(&d.ops)).collect();
-                assert_eq!(all, vec![post()], "{:?}: the static dispatch", m);
-            }
-        }
+        let t = p.timed.as_ref().expect("the timed path");
+        let all: Vec<(u32, String)> = t
+            .trace_at(48000.0, 48 * 20)
+            .into_iter()
+            .map(|(ts, label, atoms)| {
+                let v: Vec<String> = atoms
+                    .iter()
+                    .map(|a| match a {
+                        TVal::S(s) => s.clone(),
+                        other => format!("{:?}", other),
+                    })
+                    .collect();
+                (ts, format!("{}: {}", label, v.join(" ")))
+            })
+            .collect();
+        assert_eq!(all, vec![(480, post())], "{:?}: the timed path", m);
     }
 }
 
