@@ -69,6 +69,44 @@ suite has no `-hvcc` row for them, `tests/cases/tabsig.mk`):
 * `p150j_nosig`: `threshold~` beside `tabplay~`; the hvcc run-time queue lowers no `threshold~` (its refusal text names
   `tabwrite~`).
 
+### A constant or oscillator through a pass-through sub-patch
+
+A sub-patch whose only signal object is an identity, `[pd: inlet~ -> *~ 1 -> outlet~]`, is silent in hvcc's C. hvcc
+removes an identity binop with a constant argument (`*~ 1`, `/~ 1`, `+~ 0`, `-~ 0`: `HLangBinop.reduce`,
+`hvcc/core/hv2ir/HLangBinop.py` 101-112 at 6fa166d0) and wires its input straight to its output. The sub-graph is then
+its `__inlet` and `__outlet` only, so `HeavyGraph.does_process_signal` (`HeavyGraph.py` 789-793) is false,
+`order_signal_objects` (805) leaves it out of the parent's signal order, its `assign_signal_buffers` never runs, and its
+outlet keeps the zero buffer. The generated `process()` still computes the source into a buffer, then adds `ZERO` to the
+`dac~` output (`__hv_add_f(VIf(ZERO), VIf(O0), VOf(O0))`). Any source is dropped this way: `sig~ 1`, `osc~ 100` and
+`adc~ 1` alike. A sub-patch that keeps a signal object (`*~ 2`, `lop~ 100`) is in the signal order and is heard in hvcc.
+
+hvcc mode lowers the identity and the sub-patch as Pd does, so the chain is heard (D131): the silence buys no
+performance (hvcc computes the source and throws it away), it drops an audible chain. A sub-patch that holds no signal
+object at all (a bare `inlet~ -> outlet~`) is not this row: hvcc mode refuses it, naming hvcc's zero buffer
+(`SIGSUB_ZERO_REFUSAL`, `crates/pdlang-control/src/control/classes.rs`).
+
+Suite rows: `phvs_pd-hvcc`, `phvs_inlet_s-hvcc` and `phvs_outlet_s-hvcc` (`tests/cases/hvscope.mk`, one probe:
+`sig~ 1 -> [pd p145w: inlet~ -> *~ 1 -> outlet~] -> dac~`, beside a `*~ 0` carrier), judged against libpd's golden:
+bit-identical, the print trace line-exact.
+
+Measured (`harness/pdref.py --pdlang-arg=-fcompat=hvcc`: dB of pdlang's hvcc mode against libpd and against hvcc
+native; `ci/probe.sh` gives the same against hvcc under emcc). Where hvcc's render is all zero the SER against it is not
+defined: the cell gives pdlang's RMS on the left channel (the right is silent in every render) instead.
+
+| variant | dB vs libpd | vs hvcc native |
+|---|---|---|
+| the suite probe (`sig~ 1`, `*~ 1` inside) | inf | hvcc silent: pdlang RMS 1.0 |
+| the same without the `*~ 0` carrier | inf | hvcc silent: pdlang RMS 1.0 |
+| `+~ 0` inside in place of `*~ 1` | inf | hvcc silent: pdlang RMS 1.0 |
+| `osc~ 100` source, `*~ 1` inside | 66.56 | hvcc silent: pdlang RMS 0.7068 (Pd 0.7071) |
+| `adc~ 1` source, `*~ 1` inside | not rendered | hvcc's C adds `ZERO`; pdlang's IR writes the input to the left output |
+| `*~ 2` inside | inf | inf |
+| `lop~ 100` inside | 148.33 | inf |
+| a bare `inlet~ -> outlet~` (`sig~ 1`, `osc~ 100`, `adc~ 1`, or `sig~ 1` with a `*~ 1` after it) | refused | hvcc silent |
+
+The `osc~` variant's 66.56 dB is hvcc mode's `osc~` kernel, which is hvcc's, not Pd's (as `p150f_written` above). The
+render drivers take no audio input, so the `adc~` variants are read from hvcc's C and pdlang's IR only.
+
 ### `poly` (hvcc mode keeps hvcc's behaviour)
 
 hvcc mode builds `poly` from hvcc's `libs/pd/poly.pd` and is judged against hvcc, so it keeps two behaviours that differ
@@ -403,6 +441,7 @@ Not a kernel deviation (`PDLANG_DEVIATIONS`) and not a capacity: a choice of the
 | Deviation | Object | hvcc / libpd | the public driver | Pinned by |
 |---|---|---|---|---|
 | `host-receive` | a plain `r` / `receive` (no extern attribute, no MIDI input name, not a value GUI's receive nothing sends to; control/host.rs `plain_host_recvs_all`, `--host-receive`) | hvcc and libpd let a host address any connected receive (hvcc's receiver switch, libpd's `libpd_float` to any bound name) | pdlang does so only for the names listed (`--host-receive=<name>,...`) or with `--host-receive-all`. Any other connected receive is internal: one with an in-patch sender has no `pdlang_send` target and no `pdlang_param_info` entry; one with none never fires, warned `unexposed-receive`, and is compiled as a comment box, and so is each control box only such receives feed (directly or through each other; control/host.rs `without_unexposed_recvs`): a signal box below one keeps that inlet unconnected and takes its creation argument, as in Pd. The patch's own behaviour is unchanged; only the host's entry points differ. The `render-emit-*` commands (the harness) take the same rule; a harness row whose host messages address plain receives, a probe that keeps an idle receive to stay on the run-time queue, and every row compared with hvcc pass `--host-receive-all` | `driver/tests.rs` `attributed_midi_and_host_fed_gui_receives_are_host_entries`, `named_receives_and_host_receive_all_are_host_entries`, `an_unexposed_receive_never_fires_and_has_no_entry`, `an_unused_host_receive_name_warns_and_the_w_flags_apply`; `lib.rs` `render_emit_takes_the_public_receive_rule`; `control/unexposed_chain_tests.rs`; pdlang-codegen `lib.rs` `an_unexposed_receives_chain_compiles_as_comments` |
+| `host-kind-refused` (libpd and pdlang mode) | a host receiver's message kinds past floats: a bang today (docs/DESIGN-host-abi.md sections 2 and 5) | libpd's `libpd_bang` (and `libpd_symbol`, `libpd_message`) to a bound name always delivers: the receive passes the message on, and a box with no method for it posts "no method for ..." | a receiver takes a bang only where its bang arm compiles on the run-time queue; where it does not, the arm is left out and `pdlang_send` answers 0 at the call (the entry's kind mask) and nothing runs, where Pd would deliver the bang. In a census of 64 boxes behind an `@hv_param` receive in pdlang mode, every box whose float arms compiled took the bang (the second round's 33 boxes: the loop's `.10km/evidence/cycle349-worker1-yu8kg4zp/bang_arm_census_round2.txt`), so no patch is known to hit it | `control/hostrecv_tests.rs` `a_bang_arm_that_fails_is_left_out` (a test fault), `pd_modes_give_every_host_receiver_a_bang`; pdlang-codegen `lower/abi/send_index_tests.rs` `pd_modes_take_a_bang_by_mask`; `tests/cases/hostabi.mk` `phab_h3bang` |
 
 ## A float into the main inlet of a signal class with no float method (both pd modes)
 

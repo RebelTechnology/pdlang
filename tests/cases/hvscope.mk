@@ -466,7 +466,8 @@ phvs_pgmout-hvcc: golden/hvcc/phvs_pgmout.out
 # supported.md phvs_pd-hvcc, Message Objects: pd
 # vanilla; probe `pd p145w [inlet~ -> *~ 1 -> outlet~]`
 # hvcc's C renders silence for this probe (the signal through the pass-through sub-patch is dropped),
-# where Pd and hvcc mode are heard: judged against libpd's golden
+# where Pd and hvcc mode are heard: judged against libpd's golden (docs/DESIGN-compat.md
+# "A constant or oscillator through a pass-through sub-patch")
 phvs_pd-hvcc: golden/libpd/phvs_pd.out
 	exact $@ $^
 	trace $@ $^
@@ -891,7 +892,8 @@ phvs_hip_s-hvcc: golden/hvcc/phvs_hip_s.out
 # supported.md phvs_inlet_s-hvcc, Signal Objects: inlet~
 # vanilla; probe `pd p145w [inlet~ -> *~ 1 -> outlet~]`
 # hvcc's C renders silence for this probe (the signal through the pass-through sub-patch is dropped),
-# where Pd and hvcc mode are heard: judged against libpd's golden
+# where Pd and hvcc mode are heard: judged against libpd's golden (docs/DESIGN-compat.md
+# "A constant or oscillator through a pass-through sub-patch")
 phvs_inlet_s-hvcc: golden/libpd/phvs_inlet_s.out
 	exact $@ $^
 	trace $@ $^
@@ -942,7 +944,8 @@ phvs_osc_s-hvcc: golden/hvcc/phvs_osc_s.out
 # supported.md phvs_outlet_s-hvcc, Signal Objects: outlet~
 # vanilla; probe `pd p145w [inlet~ -> *~ 1 -> outlet~]`
 # hvcc's C renders silence for this probe (the signal through the pass-through sub-patch is dropped),
-# where Pd and hvcc mode are heard: judged against libpd's golden
+# where Pd and hvcc mode are heard: judged against libpd's golden (docs/DESIGN-compat.md
+# "A constant or oscillator through a pass-through sub-patch")
 phvs_outlet_s-hvcc: golden/libpd/phvs_outlet_s.out
 	exact $@ $^
 	trace $@ $^

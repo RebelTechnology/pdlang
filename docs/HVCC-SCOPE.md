@@ -40,9 +40,10 @@ thumbv7em link); a probe hvcc refuses is a `refused` row (pdlang's diagnostic) o
 Measured on the rows today (`make -C tests check ROWS='phvs_*'`): 205 probes hvcc compiles, of which 201 render
 exactly as hvcc's C; `cosh~` is one binary32 ulp below hvcc's correctly rounded `coshf(1)` on every sample (an `snr`
 bar of 142.24 dB); and the `pd`, `inlet~` and `outlet~` probe (`sig~ 1` through `[pd: inlet~ -> *~ 1 -> outlet~]`)
-is heard in hvcc mode, as in Pd, while hvcc's C renders silence (its process function adds zero for the dropped
-chain; also with a bare `inlet~ -> outlet~` and an `osc~` source, not with `*~ 2` or an `adc~` source), so those
-three rows are judged against libpd's golden until hvcc mode settles that difference (an open backlog item). The
+is heard in hvcc mode, as in Pd, while hvcc's C renders silence (hvcc removes the identity `*~ 1`, leaves the emptied
+sub-patch out of its signal order and adds zero for the dropped chain, whatever the source; not with `*~ 2` inside), so
+those three rows are judged against libpd's golden: an hvcc-mode vanilla row, docs/DESIGN-compat.md "A constant or
+oscillator through a pass-through sub-patch", with its measured difference from hvcc. The
 control `expr` probe is `expr $f1+1`: for Pd's saved `expr \$f1+1` hvcc writes `return \((float)(args[0]))+1;`
 into its C, which gcc rejects.
 

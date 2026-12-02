@@ -65,8 +65,8 @@ pub const UNPROVEN_SIGNAL_ORDER: &str = "unproven-signal-order";
 pub const UNEXPOSED_RECEIVE: &str = "unexposed-receive";
 /// A `--host-receive` name that no receive of the patch uses.
 pub const UNUSED_HOST_RECEIVE: &str = "unused-host-receive";
-/// A box that uses a `$0` number as a value, not only inside a name (pd modes): pdlang numbers `$0` as hvcc does,
-/// vanilla Pd by the canvases made before the patch.
+/// A box that uses a `$0` number as a value, not only inside a name (pd modes): pdlang counts `$0` as Pd does
+/// but from 1001, vanilla Pd from the canvases made before the patch.
 pub const DOLLAR_ZERO_VALUE: &str = "dollar-zero-value";
 
 /// An `#X` record of a selector Pd's canvas has no method for: Pd posts "canvas: no method for" and loads the file
