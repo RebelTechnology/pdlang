@@ -5,13 +5,17 @@
 # selector, judged against hvcc's golden (oracle/hvcc_render.c: hv_sendSymbolToReceiver, or an HvMessage of typed
 # elements). Every patch's receive is `[r NAME @hv_param]`, so hvcc lists it and Pd ignores the attribute.
 #
-# The rows above the last two are written but not enabled: each line starts with `#off`, and removing that prefix
-# enables the row. tests/host.c sends a `msg` event's typed atoms through pdlang_send, which takes floats and a bang
-# only and refuses the rest (a symbol, a bang among other atoms, more than 4 atoms), and a refused send fails the
-# render (exit 3), so these rows fail until the compiler takes symbols, selectors and longer lists
-# (docs/DESIGN-host-abi.md section 9, H3). phab_dollar0's events are floats and a bang into a plain `$0` receive,
-# which pdlang_send refuses (a bang reaches only an `@hv_event` receiver), and its instance names differ (below).
-# Their goldens are made as any golden is once a row names them; a `#off` row names none, so `make golden` skips them.
+# The `#off` rows are written but not enabled: each line starts with `#off`, and removing that prefix enables the
+# row. tests/host.c sends a `msg` event's typed atoms through pdlang_send, which takes floats and a bang only and
+# refuses the rest (a symbol, a bang among other atoms, more than 4 atoms), and a refused send fails the render
+# (exit 3), so these rows fail until the compiler takes symbols, selectors and longer lists (docs/DESIGN-host-abi.md
+# section 9, H3). Their goldens are made as any golden is once a row names them; a `#off` row names none, so
+# `make golden` skips them.
+#
+# The `$0` rows (phab_dollar0, phab_dz_root) send floats only to a `$0` receive, named as pdlang expands it (the name
+# a host finds in pdlang_param_info): the root canvas 1001, the k-th abstraction instance 1001 + k, as Pd counts
+# them. oracle/libpd_render.c maps each such name to Pd's numbering, which starts at libpd's own root number. A bang
+# into a plain `$0` receive is left out: pdlang_send gives a bang only to an `@hv_event` receiver (H3).
 #
 # What each golden's trace holds (each patch's audio is silence):
 # - phab_print: `[r hab_in] -> [print hab]`, every shape: Pd prints `bang`, `3`, `symbol foo`, `foo` (a lone
@@ -29,10 +33,10 @@
 # - phab_selector: `set hello 2`, `set 7` and `add2 9` into a message box `[empty(`, each followed by a bang: Pd
 #   `hello 2`, `7`, `7 9`; hvcc's message box takes no `set` / `add2` and prints `empty` for each message and bang.
 # - phab_dollar0: two instances of phab_dz_abs, `[phab_dz_abs one]` and `[phab_dz_abs two]`, each `[r $0-x] ->
-#   [print $1]`, addressed as `1004-x` and `1005-x`: `one: 1`, `two: 2`, `one: bang`, `two: 3`. libpd numbers the
-#   instances 1004 and 1005 (a `[f $0]` at load prints them); pdlang's build of this patch exposes `1002-x` and
-#   `1004-x` (`host.c --info`), so the host's name for each instance is to be settled before the row can pass.
-#   Pd only (hvcc lists no `$0` receive).
+#   [print $1]`, addressed as `1002-x` and `1003-x`: `one: 1`, `two: 2`, `two: 3`. Pd only (hvcc lists no `$0`
+#   receive).
+# - phab_dz_root: a root `[r $0-y] -> [print root]` beside `[phab_dz_abs one]`, addressed as `1001-y` and `1002-x`:
+#   `root: 1`, `one: 2`, `root: 3`. Pd only.
 # - phab_hvbang: hvcc only (libpd_render refuses a bang among other atoms): `1 bang 2`, `bang x`, and delayed msg
 #   events (`+0.5`, `+1`), stamped 0.5 / 1 ms after their block.
 
@@ -91,9 +95,14 @@
 #off	trace $@ $^
 
 # A `$0` receive in two instances of one abstraction, each addressed by its expanded name.
-#offphab_dollar0-libpd phab_dollar0-pdlang: golden/libpd/phab_dollar0.out
-#off	exact $@ $^
-#off	trace $@ $^
+phab_dollar0-libpd phab_dollar0-pdlang: golden/libpd/phab_dollar0.out
+	exact $@ $^
+	trace $@ $^
+
+# A root `$0` receive beside an abstraction instance's.
+phab_dz_root-libpd phab_dz_root-pdlang: golden/libpd/phab_dz_root.out
+	exact $@ $^
+	trace $@ $^
 
 # hvcc's bang element inside a message, and delayed msg events.
 #offphab_hvbang-hvcc: golden/hvcc/phab_hvbang.out

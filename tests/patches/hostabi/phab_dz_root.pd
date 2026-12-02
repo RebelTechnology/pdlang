@@ -1,0 +1,5 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 r \$0-y;
+#X obj 20 60 print root;
+#X obj 200 20 phab_dz_abs one;
+#X connect 0 0 1 0;
