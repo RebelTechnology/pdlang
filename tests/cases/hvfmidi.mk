@@ -1,17 +1,22 @@
-# pdlang's hvcc-mode probes of the forms batches' MIDI input objects (notein, ctlin, bendin, pgmin, touchin,
-# polytouchin, midiin, midirealtimein, with and without arguments, and `[r __hv_<x>in]` alone, in sub-patches,
-# abstractions and beside senders and signal objects), driven by host MIDI messages to hvcc's MIDI input receivers,
-# in hvcc mode vs mainline hvcc's own C (the hvcc goldens, golden/hvcc/; tests/README.md). Every row's trace is
-# line-exact and its audio exact, and each also runs on wasm32 and thumbv7em (the derived rows).
+# pdlang's hvcc-mode probes of the forms batches' MIDI objects: the MIDI input objects (notein, ctlin, bendin, pgmin,
+# touchin, polytouchin, midiin, midirealtimein, with and without arguments, and `[r __hv_<x>in]` alone, in
+# sub-patches, abstractions and beside senders and signal objects), driven by host MIDI messages to hvcc's MIDI input
+# receivers; the MIDI output objects (noteout, ctlout, bendout, pgmout, touchout, polytouchout, midiout, with and
+# without arguments, and a user `[s __hv_<x>out @hv_param]`), whose host sends are lines of the trace (each patch's
+# `.host-sends` marker); and MIDI input or output beside a signal path. All in hvcc mode vs mainline hvcc's own C (the
+# hvcc goldens, golden/hvcc/; tests/README.md). Every row's trace is line-exact and its audio exact, and each also
+# runs on wasm32 and thumbv7em (the derived rows).
 #
 # Each probe's .events file is the event list its host ran: hvcc's test_midi.cpp calls, `sendMessageToReceiverV` to a
-# receiver's hash between `hv_processInline` calls of 1024 frames. A send at frame C with delay d is the line at the
-# tick F before C with delay (C - F) / 48 + d ms, rounded up at four decimals (the same sample on both sides), a list
-# of its floats to the receiver's hash (`0x67e37ca3` is `__hv_notein`, `0x41be0f9c` `__hv_ctlin`, `0x3083f0f7`
-# `__hv_bendin`, `0x2e1ea03d` `__hv_pgmin`, `0x553925bd` `__hv_touchin`, `0xbc530f59` `__hv_polytouchin`,
-# `0x149631be` `__hv_midiin`, `0x6fff0bcf` `__hv_midirealtimein`), as cases/hvmidi.mk sends them. Each probe had a
-# hand-written trace over the frames its event list ran, which its golden's trace equals line for line over those
-# frames.
+# receiver's hash between `hv_processInline` calls of 1024 frames (64 for most m88_ / m89_ probes). A send at
+# frame C with delay d is the line at the tick F before C with delay (C - F) / 48 + d ms, rounded up at four decimals
+# (the same sample on both sides), a list of its floats to the receiver's hash (`0x67e37ca3` is `__hv_notein`,
+# `0x41be0f9c` `__hv_ctlin`, `0x3083f0f7` `__hv_bendin`, `0x2e1ea03d` `__hv_pgmin`, `0x553925bd` `__hv_touchin`,
+# `0xbc530f59` `__hv_polytouchin`, `0x149631be` `__hv_midiin`, `0x6fff0bcf` `__hv_midirealtimein`), as
+# cases/hvmidi.mk sends them, or a float to a host parameter by its name (`Freq`, `Gain`). A probe with no .events
+# runs from its loadbang. Each probe had a hand-written trace over the frames its event list ran, which its golden's
+# trace equals line for line over those frames, a host send written as hvcc's test_midi_out.cpp hook prints it (a
+# fixed count of values per send name; the trace also holds the `__hv_midioutport` sends that hook leaves out).
 
 # `notein` driven by host MIDI messages to its receiver (batch 17's forms, f86_ni*).
 hvfmidi-f86_ni01-hvcc: golden/hvcc/hvfmidi-f86_ni01.out
@@ -1446,7 +1451,8 @@ hvfmidi-f87_pt34-hvcc: golden/hvcc/hvfmidi-f87_pt34.out
 	exact $@ $^
 	trace $@ $^
 
-# `midiout` sending to the host (batch 18's forms, f87_mo*).
+# A user `[s __hv_midiout]` beside `[r __hv_midiout]`, and a user `[s __hv_midiout @hv_param]` (batch 18's forms,
+# f87_mo21 / mo22).
 hvfmidi-f87_mo21-hvcc: golden/hvcc/hvfmidi-f87_mo21.out
 	exact $@ $^
 	trace $@ $^
@@ -1455,7 +1461,8 @@ hvfmidi-f87_mo22-hvcc: golden/hvcc/hvfmidi-f87_mo22.out
 	exact $@ $^
 	trace $@ $^
 
-# `midiout` sending to the host (batch 18's forms, f87_mo*; f87_mo06, mo11 and mo16 are refused or have no hvcc golden).
+# `midiout` sending to the host (batch 18's forms, f87_mo*; not here: f87_mo06, a symbol into the data inlet, where
+# hvcc's own native and emcc builds disagree, and f87_mo11 / mo16, refused with true texts).
 hvfmidi-f87_mo01-hvcc: golden/hvcc/hvfmidi-f87_mo01.out
 	exact $@ $^
 	trace $@ $^
@@ -1561,7 +1568,8 @@ hvfmidi-f87_ct33-hvcc: golden/hvcc/hvfmidi-f87_ct33.out
 	exact $@ $^
 	trace $@ $^
 
-# Two midiouts in one block, a port change between two bytes, a list of three bytes and a longer user list, and the order of two loadbangs (midiout's own port init and the user's) (m89_*).
+# Two midiouts in one block, a port change between two bytes, a list of three bytes and a longer user list, and the
+# order of two loadbangs, midiout's own port init and the user's (m89_*).
 hvfmidi-m89_two_outs-hvcc: golden/hvcc/hvfmidi-m89_two_outs.out
 	exact $@ $^
 	trace $@ $^
@@ -1632,7 +1640,8 @@ hvfmidi-m88_rtin_sig-hvcc: golden/hvcc/hvfmidi-m88_rtin_sig.out
 	exact $@ $^
 	trace $@ $^
 
-# Timing: two notes in one block, a note at a block's last sample, a MIDI message before, after and with a host parameter's (m88_*).
+# Timing: two notes in one block, a note at a block's last sample, a MIDI message before, after and with a host
+# parameter's (m88_*).
 hvfmidi-m88_two_notes-hvcc: golden/hvcc/hvfmidi-m88_two_notes.out
 	exact $@ $^
 	trace $@ $^

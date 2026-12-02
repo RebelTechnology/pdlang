@@ -38,7 +38,7 @@ branch keys on a legacy `EMSCRIPTEN` macro the pinned emcc does not define, meas
 pole is on or outside the unit circle. Batch 10's to 13's sig rows are ALSO checked against an expected signal
 written from the quoted kernels, on hvcc native and hvcc emcc, before any pdlang run.
 
-Gate: `harness/forms/gate.py --pdlang <bin> --scratch <dir>` runs every PASSING row of the nineteen batches (batch 18's host-output MIDI rows, `harness/forms/midivec-rows18.txt`, in its `midi` leg). Batch 17's host-input MIDI rows are the compliance suite's `hvfmidi-` rows (`tests/cases/hvfmidi.mk`), vs hvcc's own C.
+Gate: `harness/forms/gate.py --pdlang <bin> --scratch <dir>` runs every PASSING sig and ctl row of the nineteen batches. Their passing MIDI rows (batch 17's host input, batch 18's host output, and MIDI beside a signal path) are the compliance suite's `hvfmidi-` rows (`tests/cases/hvfmidi.mk`), vs hvcc's own C.
 
 Batch 14 (cycle 83) adds ctl rows for the signal-to-control bridges and the control tables (the trace vs a
 golden written from the quotes), sig rows for dac~ (one constant per hvcc output buffer) and par rows for
@@ -57,7 +57,8 @@ Batch 17 (cycle 86) adds the MIDI input objects: `midi` rows are driven by HOST 
 
 Batch 18 (cycle 87) adds the MIDI output objects: every row is an `out` probe run through
 `harness/midi_vectors.py`'s midi_out route (`--out-probe`: the send hook of hvcc's test_midi_out.cpp); the
-passing rows are in `harness/forms/midivec-rows18.txt`, run by the forms gate's `midi` leg.
+passing rows are now the compliance suite's `hvfmidi-` rows, each host send a line of the trace (`tests/cases/hvfmidi.mk`,
+the probes in `tests/patches/hvfmidi/`).
 
 Batch 19 (cycle 88) adds the cyclone comparison and bitwise signal objects: sig rows, each checked
 against an expected signal written from the quoted kernels on hvcc native and hvcc emcc before any

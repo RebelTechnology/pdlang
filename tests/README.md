@@ -124,7 +124,8 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   A name or hash is the receive as for a list. The rows that use symbols and selectors are `cases/hostabi.mk`'s,
   written but not enabled (each line behind `#off`) until the module takes them.
 - Host-sends marker: a patch whose host sends its checks judge (MIDI output objects, `noteout` ... `polytouchout`,
-  whose messages leave the patch through the host hook, not a print: `cases/hvmidi.mk`) has an empty
+  `midiout` and a user `s __hv_<x>out @hv_param`, whose messages leave the patch through the host hook, not a print:
+  `cases/hvmidi.mk`, `cases/hvfmidi.mk`) has an empty
   `patches/<family>/<patch>.host-sends`. Its hvcc golden's renders then set hvcc's send hook and its rows' renders run
   `host.c --sends`, and each host send is a trace line on both sides, `<ms>\tsend 0x<hash>: <values>` (the send name's
   hvcc hash, `%08x`; each value `%g`), in its place among the print lines. A patch without the marker traces no send,
@@ -201,9 +202,11 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   receives and GUI receive names addressed by hvcc's hash of the name, `$0` names, `adc~`), each golden's trace over
   the frames the probe's event list ran equal to its hand-written trace line for line, but where a `random` draw
   depends on the seed, and its descriptor checked by `param-info`; the `-hvcc` rows of `cases/hvfmidi.mk`: the form
-  inventory's host-input MIDI probes (each MIDI input object with and without arguments, `[r __hv_<x>in]` alone, in
-  sub-patches and abstractions, driven by lists to the MIDI receivers' hashes), each golden's trace over the frames
-  the probe's event list ran equal to its hand-written trace line for line; the `-hvcc` rows of `cases/hostmath.mk`: pdlang's
+  inventory's MIDI probes (each MIDI input object with and without arguments, `[r __hv_<x>in]` alone, in
+  sub-patches and abstractions, driven by lists to the MIDI receivers' hashes; each MIDI output object and a user
+  `[s __hv_<x>out @hv_param]` list, the host sends in the trace; MIDI input and output beside a signal path), each
+  golden's trace over the frames the probe's event list ran equal to its hand-written trace line for line (a host
+  send as hvcc's test_midi_out.cpp hook prints it, which leaves out `__hv_midioutport`); the `-hvcc` rows of `cases/hostmath.mk`: pdlang's
   own probes of the maths objects and kernels `-fmath=host` changes, below):
   its prerequisite is then `golden/hvcc/<patch>.out` (+ `.trace`), and
   `rules.mk` builds its patch with `--host-receive-all`, as every hvcc parity run builds (decision D102); a `-hvcc`
