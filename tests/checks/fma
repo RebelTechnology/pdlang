@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""fma <row> <out> [<golden>]: the fused multiply-add and fast-math bars of hvcc mode (C4, G4; _fma.py) on the row's
+own build, its target's: the `-hvcc` row's native build, its derived `-hvcc-wasm32` and `-hvcc-thumbv7em` rows'
+wasm32 and thumbv7em builds (tools/cases.py derived_rows gives the thumbv7em row this check beside `link`).
+
+Reads what tools/render.sh writes for a patch whose rows have this check (IR_FACTS, rules.mk): <row>.O0.ll and
+<row>.ll, the build's IR at -O0 (the lowering) and at the default -O2 (`-S -emit-llvm` with the row's flags), and the
+object <row>.o; and hvcc's facts of its C, golden/hvcc/<patch>.fma (rules.mk, from tests/oracle/hvcc_gen.py's C). It
+fails on a refused compile, on an -O0 `llvm.fma.f32` count other than hvcc's `__hv_fma_f` count (or outside
+[live, all] where hvcc keeps fmas on chains that reach no output), on a fast-math flag (-O0: any; -O2: reassoc /
+contract / afn / arcp / fast) or unsafe-fp attribute, on thumbv7em on a `vfma.f32` count other than the fmas LLVM
+must keep or on a `.f64` instruction (or one the disassembler does not know), and on wasm32 on a call of the
+`pdlang.fmaf.cr` helper."""
+import os
+import subprocess
+
+import _dsp
+import _fma
+
+name, row, files, _ = _dsp.args(1, 0)
+base = files[0][: -len(".out")]
+target = "thumbv7em" if row.endswith("-hvcc-thumbv7em") else "wasm32" if row.endswith("-hvcc-wasm32") else "native"
+patch = row.split("-hvcc", 1)[0] if "-hvcc" in row else _dsp.usage(f"{row}: not an hvcc-mode row")
+log = open(base + ".log").read()
+rc = int(log.split("pdlang-rc ", 1)[1].split()[0])
+if rc != 0:
+    _dsp.result(name, row, False, f"pdlang rc {rc}: {(log.strip().splitlines() or [''])[0]!r}")
+
+
+def text(path):
+    if not os.path.isfile(path):
+        _dsp.result(name, row, False, f"no {os.path.basename(path)} (render.sh writes it only with IR_FACTS)")
+    return open(path).read()
+
+
+ll0, ll2 = text(base + ".O0.ll"), text(base + ".ll")
+facts = f"golden/hvcc/{patch}.fma"
+if not os.path.isfile(facts):
+    _dsp.result(name, row, False, f"no {facts} (hvcc's fma facts, rules.mk)")
+hvfma, dead, status = _fma.read_facts(facts)
+fma0 = ll0.count(_fma.FMA_CALL)
+errors = []
+e = _fma.fma_count_error(target, fma0, hvfma, dead)
+if e:
+    errors.append(e)
+errors += _fma.c4_errors(target, ll0, ll2)
+detail = f"llvm.fma.f32 {fma0} hvcc __hv_fma_f {hvfma}" + (f" (dead {dead})" if dead else "")
+if status != "ok":
+    detail += f" [{status}]"
+if target == "wasm32" and ll2.count(_fma.HELPER):
+    errors.append(f"wasm32: {ll2.count(_fma.HELPER)} {_fma.HELPER} helper calls")
+if target == "thumbv7em":
+    # Disassembled for the Cortex-M7 (FPv5-D16, a superset of the M4F's encodings): with the object's own Cortex-M4F
+    # attributes llvm-objdump prints a double-precision instruction as `<unknown>`, never `.f64`.
+    dis = subprocess.run(["llvm-objdump", "-d", "--mcpu=cortex-m7", base + ".o"], capture_output=True, text=True)
+    if dis.returncode:
+        _dsp.result(name, row, False, f"llvm-objdump rc {dis.returncode}: {dis.stderr.strip()[:200]!r}")
+    if dis.stdout.count(".f64"):
+        errors.append(f"thumbv7em: {dis.stdout.count('.f64')} .f64 instructions")
+    if dis.stdout.count("<unknown>"):
+        errors.append(f"thumbv7em: {dis.stdout.count('<unknown>')} instructions the disassembler does not know")
+    try:
+        vf, _, _, verr = _fma.arm_fma_check(ll2, dis.stdout, _fma.ir_surviving_fmas(ll2))
+    except RuntimeError as ex:
+        vf, verr = dis.stdout.count("vfma.f32"), str(ex)
+    if verr:
+        errors.append(f"thumbv7em: {verr}")
+    detail += f" vfma.f32 {vf}"
+if errors:
+    _dsp.result(name, row, False, "; ".join(errors) + f" ({detail})")
+_dsp.result(name, row, True, detail)

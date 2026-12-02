@@ -915,6 +915,7 @@ tests_run () {  # $1 = pdlang binary
   rm -rf "$b"
   python3 tests/tools/coverage.py --self-test || fail "tests: tests/tools/coverage.py --self-test failed"
   python3 tests/checks/_dsp.py --self-test || fail "tests: tests/checks/_dsp.py --self-test failed"
+  python3 tests/checks/_fma.py --self-test || fail "tests: tests/checks/_fma.py --self-test failed"
   python3 tests/tools/absdeps.py --self-test || fail "tests: tests/tools/absdeps.py --self-test failed"
   say "tests: make -C tests validate check (-j $(sweep_quick_jobs))"
   make --no-print-directory -C tests validate check PDLANG="$bin" BUILD="$b" GOLDEN="$g" \
@@ -1525,7 +1526,7 @@ forms_gate_run () {
   local bin="$1" t0 rc
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "forms gate: harness/forms/gate.py (B-OP6 form inventory, every passing sig row of batch 1-19 and of the later sig lists; one leg, sig: the MIDI rows are tests/cases/hvfmidi.mk, the host-parameter rows tests/cases/hvfpar.mk, every ctl row tests/cases/hvfctl.mk)"
+  say "forms gate: harness/forms/gate.py (B-OP6 form inventory, every passing sig row of batches 11-19 and of the later sig lists; one leg, sig: batches 1, 3, 4 and 10's sig rows are tests/cases/hvfsig.mk, the MIDI rows tests/cases/hvfmidi.mk, the host-parameter rows tests/cases/hvfpar.mk, every ctl row tests/cases/hvfctl.mk)"
   python3 "$HARNESS/forms/gate.py" --pdlang "$bin" --scratch "$SCRATCH_DIR/pdlang_forms_gate"
   rc=$?
   echo "forms gate wall time: $(( $(date +%s) - t0 )) s"

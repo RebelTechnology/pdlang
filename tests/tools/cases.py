@@ -33,7 +33,8 @@ the one place it is written; derived.mk gives the patch's row outputs the same v
 derived_rows(rows) -> the rows no row file writes, which the suite derives from the hvcc-golden rows: each `<patch>-hvcc`
 row judged against its patch's hvcc golden also runs as `<patch>-hvcc-wasm32` (pdlang's wasm32 build of the patch,
 run under wasmtime, with the row's own checks against the same golden) and `<patch>-hvcc-thumbv7em` (pdlang's
-thumbv7em build, linked with the suite's host, never run: the one check `link`). Each derived row keeps the file:line
+thumbv7em build, linked with the suite's host, never run: the check `link`, and `fma` when the row has it, which on
+thumbv7em reads the object; FMA_CHECK). Each derived row keeps the file:line
 of the row it comes from. read(paths, derived=True) returns them after the rows of the files. A WASM_GOLDEN patch
 (wasm_golden_patches) has its wasm32 row judged against its golden/hvcc-wasm32<qualifiers>/<patch>.out in place of
 its native golden.
@@ -78,6 +79,8 @@ ARG = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\.(\S+)\s*:=\s*(.*)$")
 ARGS = ("RECEIVE_ALL", "EXT_PATH", "WASM_GOLDEN", "FMATH_HOST", "HOST_BLOCKS", "HOST_ATOMS")
 # The per-patch variables derived.mk writes (make_vars), taken from the qualifiers of the patch's goldens.
 GENERATED = ("SR", "FRAMES", "HOST_SENDS", "PARAM_INFO", "HVCC_GOLDEN")
+# The check whose patches' builds also write their IR (fma_patches) and whose thumbv7em rows keep it (derived_rows).
+FMA_CHECK = "fma"
 # rules.mk's SR and FRAMES: a golden's -sr<N> / -f<N> qualifier names another value.
 SR, FRAMES = 48000, 48128
 # An hvcc golden's path (golden_dir).
@@ -198,8 +201,15 @@ def derived_rows(rows, wasm_golden=()):
         wasm = f"golden/hvcc-wasm32{hvcc_golden(native, patch)}/{patch}.out"
         wpre = [wasm if p == native and patch in wasm_golden else p for p in pre[1:]]
         out.append((row + WASM32, [row + WASM32 + ".out", *wpre], list(checks)))
-        out.append((row + THUMBV7EM, [row + THUMBV7EM + ".out"], [("link", [], where)]))
+        arm = [("link", [], where)] + [(c, [], w) for c, _, w in checks if c == FMA_CHECK]
+        out.append((row + THUMBV7EM, [row + THUMBV7EM + ".out"], arm))
     return out
+
+
+def fma_patches(rows):
+    """The patches with a row that has the `fma` check: render.sh writes their builds' IR (IR_FACTS) and their rows
+    wait for hvcc's facts of their C (rules.mk's golden/hvcc/<patch>.fma)."""
+    return sorted({r.split("-hvcc", 1)[0] for r, _, checks in rows if any(c == FMA_CHECK for c, _, _ in checks)})
 
 
 def patches_dir(paths):
@@ -333,6 +343,7 @@ def make_vars(rows, paths):
     with_args = {k for n in ARGS for k in args[n] if k in names}
     hb = {r[: r.rindex(HB)].rsplit("-", 1)[0] for r, _, _ in host_block_rows(rows, paths)}
     lines.append(f"ARG_PATCHES := {' '.join(sorted(with_args | hb | set(quals)))}")
+    lines.append(f"FMA_PATCHES := {' '.join(fma_patches(rows))}")
     return "\n".join(lines) + "\n"
 
 

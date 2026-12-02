@@ -78,8 +78,9 @@ def is_atom(s):
 
 # The checks that need no deviations.tsv line: the exact ones (`param-info`: the descriptor line for line), and
 # `trace-differs` (a negative row's check, which holds that a row does not give another oracle's trace; no bar below
-# exact).
-EXACT = {"exact", "trace", "trace-differs", "param-info"}
+# exact), and `fma` (hvcc mode's fused multiply-add and fast-math bars, which hold exactly; a row with it is a -hvcc row
+# against its patch's hvcc golden, as the check compares with hvcc's C).
+EXACT = {"exact", "trace", "trace-differs", "param-info", "fma"}
 MODES = ("libpd", "pdlang", "hvcc")
 
 dev_tsv, checks_dir = sys.argv[1:3]
@@ -108,6 +109,9 @@ for row, pre, checks in rows:
     if not checks:
         errors.append(f"{row}: no check")
     for check, args, n in checks:
+        if check == "fma" and not (row.endswith("-hvcc") and any(cases.hvcc_golden(g, row[:-5]) is not None
+                                                                 for g in pre[1:])):
+            errors.append(f"{n}: {row}: an fma check is on a -hvcc row against its patch's hvcc golden only")
         if check.startswith("_") or not os.path.isfile(os.path.join(checks_dir, check)):
             errors.append(f"{n}: {row}: no check script tests/checks/{check}")
         if check not in EXACT:
