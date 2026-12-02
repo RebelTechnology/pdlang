@@ -1,17 +1,26 @@
-# pdlang's hvcc-mode print probes of the form inventory's first nine batches (harness/forms/: `delay`, `metro`,
+# pdlang's hvcc-mode print probes of the form inventory (harness/forms/), every batch's: `delay`, `metro`,
 # `float`; `pack`, `unpack`, `route`, `select`, `trigger`, `moses`, `spigot`, control `line`; `int`, `change`,
 # `swap`, control `clip`, `pipe`, `timer`; `random`, `send` / `receive`, `symbol`, `bang`, `print`, control `mtof`;
 # the control binops `+ - * / div mod % pow`; the comparisons `> < >= <= == !=` and `min` / `max`; the bitwise /
 # logical binops `& | && || << >>` and `atan2`; the unops `abs sqrt exp log sin cos tan atan wrap`; the unit
-# conversions `ftom dbtopow dbtorms powtodb rmstodb` and `makenote` / `stripnote`; with and without arguments, their
-# cold inlets, lists and edge values), each run from its own loadbang, vs mainline hvcc's own C (the hvcc goldens, golden/hvcc/; tests/README.md). Each
-# patch is a verbatim copy of a probe in harness/forms/probes/, which harness/irdiff_mode.sh and unit tests still
-# read; none loads an abstraction. Every row's trace is line-exact and its audio exact, each also on wasm32 and
-# thumbv7em (the derived rows); f77_ta12's wasm32 row is judged against hvcc's emcc golden (its WASM_GOLDEN argument:
-# tan(5) prints one digit apart in glibc's and emscripten's / wasi-libc's tanf; tests/README.md). Each probe had a hand-written trace beside it covering its first ITERS x 1024 frames
-# (1 to 100 blocks of 1024), which its golden's trace equals line for line over those frames; the golden renders
-# FRAMES frames, and the two rows whose hand trace ran longer (f72_tm14, 49 blocks, and f70_met01, 100) render
-# that long (their -f<N> goldens).
+# conversions `ftom dbtopow dbtorms powtodb rmstodb` and `makenote` / `stripnote`; `snapshot~`, `env~`,
+# `threshold~`, `tabread`, `tabwrite`, `table`; `tgl`, `bng`, `floatatom`, `symbolatom`, `nbx`, the sliders,
+# radios, `knob`, `cnv`; `loadbang` (its priority in sub-patches and abstractions), `[r __hv_init]`, `until`; `list`
+# (every subcommand); the MIDI receivers sent to from inside the patch; `else/knob`; `bitand~`: with and without
+# arguments, their cold inlets, lists and edge values), each run from its own loadbang, vs mainline hvcc's own C
+# (the hvcc goldens, golden/hvcc/; tests/README.md). Each patch is a verbatim copy of a probe in
+# harness/forms/probes/ or harness/testdata/ (init-cycle85, dac-cycle84, ctlbin-cycle81, forms14-cycle83,
+# forms15-cycle84, ctllist-cycle44, abstractions2-cycle49, cyclone-cycle56), which harness/irdiff_mode.sh and unit
+# tests still read; the five abstractions six of them load (f84x_lb, f84x_tg, p85x_hvr, p85x_lbarg, p85x_lbnest) are
+# copies beside them under their own names. Every row's trace is line-exact and its audio exact, each also on wasm32
+# and thumbv7em (the derived rows); f77_ta12's wasm32 row is judged against hvcc's emcc golden (its WASM_GOLDEN
+# argument: tan(5) prints one digit apart in glibc's and emscripten's / wasi-libc's tanf; tests/README.md). Each
+# probe but 10 (judged by hvcc alone) had a hand-written trace beside it covering its first ITERS x 1024 frames (1 to
+# 100 blocks of 1024), which its golden's trace equals line for line over those frames, but for 27 `env~` /
+# `threshold~` / `list store` rows whose prints hvcc times by its process() call (the hand traces ran 1024-frame
+# calls, the goldens 64-frame ones);
+# the golden renders FRAMES frames, and the two rows whose hand trace ran longer (f72_tm14, 49 blocks, and
+# f70_met01, 100) render that long (their -f<N> goldens).
 
 # The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments"), each written only where it
 # deviates from the default.

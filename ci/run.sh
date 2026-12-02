@@ -59,7 +59,7 @@
 #   ci/run.sh fm-gate # cargo build + the `full` leg that FAILS unless every gated FascinationMachine patch
 #                     # (FM_GATE_PATCHES: I-V) is `PARITY MATCH` vs hvcc (native + wasm)
 #   ci/run.sh forms-gate
-#                     # cargo build + the `full` leg harness/forms/gate.py (every passing form-inventory row)
+#                     # cargo build + the `full` leg harness/forms/gate.py (every passing form-inventory sig row)
 #   ci/run.sh vanilla-inv
 #                     # cargo build + the `full` leg harness/forms/vanilla.py --check: every box vanilla Pd 0.56-5
 #                     # (libpd) creates, re-created in libpd and compiled by pdlang in each mode, keeps its row of
@@ -1519,13 +1519,13 @@ plib_gate () {
   say "plib-gate tier: PASS"
 }
 
-# forms gate leg: harness/forms/gate.py runs every PASSING row of the per-object form inventory
-# (harness/forms/) through sweep.py / control_vectors.py and exits non-zero on any failure. ~2 min.
+# forms gate leg: harness/forms/gate.py runs every PASSING signal row of the per-object form inventory
+# (harness/forms/) through sweep.py and exits non-zero on any failure. ~5 min.
 forms_gate_run () {
   local bin="$1" t0 rc
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "forms gate: harness/forms/gate.py (B-OP6 form inventory, every passing sig row of batch 1-19 and ctl row of batch 14-19 + the cycle-81 binop, cycle-82 B90, cycle-83 B91, cycle-84 B92, cycle-85 B95, cycle-86 B78d, cycle-87 B98, cycle-88 B99, cycle-89 B99a, cycle-90 cyccmp, cycle-91 cycbit and B89, cycle-92 binop rows; legs sig ctl: the MIDI rows are tests/cases/hvfmidi.mk, batch 1-9's ctl rows tests/cases/hvfctl.mk)"
+  say "forms gate: harness/forms/gate.py (B-OP6 form inventory, every passing sig row of batch 1-19 and of the later sig lists; one leg, sig: the MIDI rows are tests/cases/hvfmidi.mk, the host-parameter rows tests/cases/hvfpar.mk, every ctl row tests/cases/hvfctl.mk)"
   python3 "$HARNESS/forms/gate.py" --pdlang "$bin" --scratch "$SCRATCH_DIR/pdlang_forms_gate"
   rc=$?
   echo "forms gate wall time: $(( $(date +%s) - t0 )) s"
