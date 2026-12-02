@@ -1,0 +1,15 @@
+#N canvas 0 0 600 500 10;
+#X obj 20 20 notein;
+#X obj 20 60 mtof;
+#X obj 200 20 r Freq @hv_param 0 2000 0;
+#X obj 20 100 osc~;
+#X obj 20 140 dac~;
+#X obj 120 100 print M;
+#X obj 300 100 print P;
+#X connect 0 0 1 0;
+#X connect 1 0 3 0;
+#X connect 2 0 3 0;
+#X connect 3 0 4 0;
+#X connect 3 0 4 1;
+#X connect 1 0 5 0;
+#X connect 2 0 6 0;

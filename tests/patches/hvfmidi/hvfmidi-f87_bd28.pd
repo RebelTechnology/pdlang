@@ -1,0 +1,8 @@
+#N canvas 0 0 900 700 10;
+#N canvas 0 22 450 300 sub 0;
+#X obj 10 10 bendout 2;
+#X obj 130 10 loadbang;
+#X msg 250 10 0;
+#X connect 1 0 2 0;
+#X connect 2 0 0 0;
+#X restore 600 110 pd sub;

@@ -1,0 +1,12 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 loadbang;
+#X msg 20 50 144;
+#X obj 20 90 midiout 3;
+#X obj 200 20 r __hv_midioutport;
+#X obj 200 50 print p;
+#X obj 200 90 r __hv_midiout;
+#X obj 200 120 print d;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 3 0 4 0;
+#X connect 5 0 6 0;

@@ -1,0 +1,12 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 midiout;
+#X obj 150 20 midiout;
+#X obj 280 20 loadbang;
+#X obj 280 60 t b b;
+#X msg 280 100 144 \, 60 \, 100;
+#X msg 410 100 176 \, 7 \, 127;
+#X connect 2 0 3 0;
+#X connect 3 0 4 0;
+#X connect 3 1 5 0;
+#X connect 4 0 0 0;
+#X connect 5 0 1 0;

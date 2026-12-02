@@ -1,0 +1,10 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 pgmout;
+#X obj 150 20 pgmout 3;
+#X obj 280 20 loadbang;
+#X msg 410 20 1;
+#X obj 540 20 t a a;
+#X connect 2 0 3 0;
+#X connect 3 0 4 0;
+#X connect 4 0 0 0;
+#X connect 4 1 1 0;
