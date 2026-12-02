@@ -17,9 +17,12 @@
 //! `hradio`'s rules, so the box this pass sees has none. The graph, for N cells, change flag C and start index S:
 //!
 //! ```text
-//! inlet -> [route bang float set single_change double_change]
-//!   bang -> T          float -> [t b f]: f -> I, then b -> T          set -> I
+//! inlet -> [route bang float set single_change double_change list]
+//!   bang -> T          float -> [t b f]: f -> I, then b -> T          set -> [list split 1]: its first atom -> I
 //!   single_change -> [0( -> AND:1                                      double_change -> [1( -> AND:1
+//!   list -> [list split 1]: its first atom -> [t b f]
+//! A list of two or more atoms is `radio_float` of its first atom (`pd_defaultlist`, `obj_list`); a `set` with no
+//! argument is refused by Pd's argument check (`bad arguments for message 'set'`) and changes nothing.
 //! I = [i] -> [+ 0] -> [clip 0 N-1] -> ON:1           ON = [f S], OLD = [f S], HOLD = [f]
 //! T = [t b b]: first OLD (-> NE:1, HOLD:1), then ON -> [t f f f]: NE:0, then OLD:1, then [pack 0 1]
 //! NE = [!=] -> AND = [&& C] -> [sel 1] -> HOLD -> [pack 0 0]
@@ -143,7 +146,14 @@ pub(crate) fn lower_pd_dials(patch: &Patch) -> Patch {
         let sym = |s: &str| Arg::Sym(s.to_string());
         let f = |v: f64| Arg::Num(v);
         let obj = NodeKind::Object;
-        let route_args = ["bang", "float", "set", "single_change", "double_change"];
+        let route_args = [
+            "bang",
+            "float",
+            "set",
+            "single_change",
+            "double_change",
+            "list",
+        ];
         let route = add(
             obj,
             "route",
@@ -151,6 +161,8 @@ pub(crate) fn lower_pd_dials(patch: &Patch) -> Patch {
             &[],
         );
         let tf = add(obj, "t", vec![sym("b"), sym("f")], &[]);
+        let set_args = add(obj, "list", vec![sym("split"), f(1.0)], &[]);
+        let head = add(obj, "list", vec![sym("split"), f(1.0)], &[]);
         let int = add(obj, "i", Vec::new(), &[]);
         let plus0 = add(obj, "+", vec![f(0.0)], &[]);
         let clip = add(obj, "clip", vec![f(0.0), f((d.cells - 1) as f64)], &[]);
@@ -179,9 +191,12 @@ pub(crate) fn lower_pd_dials(patch: &Patch) -> Patch {
         let wires = [
             (route, 0, t, 0),
             (route, 1, tf, 0),
-            (route, 2, int, 0),
+            (route, 2, set_args, 0),
+            (set_args, 0, int, 0),
             (route, 3, m0, 0),
             (route, 4, m1, 0),
+            (route, 5, head, 0),
+            (head, 0, tf, 0),
             (m0, 0, and, 1),
             (m1, 0, and, 1),
             (tf, 1, int, 0),

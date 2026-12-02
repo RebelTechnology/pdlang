@@ -46,6 +46,12 @@ pgd_h_qsend-libpd pgd_h_qsend-pdlang: golden/libpd/pgd_h_qsend.out
 	exact $@ $^
 	trace $@ $^
 
+# Lists of two or more atoms (a list is `radio_float` of its first atom), a `set` with two arguments, and one dial's
+# lists into a second dial; at load on the static schedule, then after a `[delay]` on the run-time queue.
+pgd_i_list-libpd pgd_i_list-pdlang: golden/libpd/pgd_i_list.out
+	exact $@ $^
+	trace $@ $^
+
 # hvcc mode keeps its refusal.
 pgd_a_float-hvcc:
 	refused $@ $^ "is vanilla Pd's old dial"

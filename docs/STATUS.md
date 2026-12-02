@@ -472,7 +472,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A `receive` message, a bang or symbol into a `vu`'s right inlet, a list whose second atom is no float | refused |
 | `samplerate~` as Pd's: a bang sends the host's rate times the up- and down-sampling of the `block~` / `switch~` of its canvas and owners | PASS |
 | A float, symbol or list into `samplerate~`; a `block~` / `switch~` around it with a symbol argument or a sampling that is no power of two | refused |
-| `hdl` / `vdl` as Pd's old dial: (old, 0) then (index, 1) lists, `set`, the change flag messages, init, names as `hradio`'s | PASS |
+| `hdl` / `vdl` as Pd's old dial: (old, 0) then (index, 1) lists, list input (its first atom), `set`, the change flag messages, init, names as `hradio`'s | PASS |
 | An `hdl` / `vdl` with send == receive name, cells outside 1..2048, or a record that is not the saved 15-atom one | refused |
 | `stripnote` stores a list's velocity, 0 too (atoms past the second ignored) | PASS |
 | `clip` as Pd's: args 0 0, `lo > f ? lo : (hi < f ? hi : f)` (lo > hi, NaN, zero's sign), a bang re-sends f, a list sets lo / hi | PASS |

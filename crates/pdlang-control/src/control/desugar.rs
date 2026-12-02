@@ -339,8 +339,8 @@ pub(crate) const PD_BARE_CONTROL: &[(&str, &str)] = &[
 ];
 
 /// The static loadbang schedule's refusal of an `hdl` / `vdl` box, in every mode: hvcc mode never lowers one, and a
-/// libpd / pdlang mode box left there is one [`dial::lower_pd_dials`] does not lower (the class check names that
-/// box's shape first, [`dial::dial_refusal`]).
+/// libpd / pdlang mode box left there is one [`dial::lower_pd_dials`] does not lower (its record, its names or its
+/// cells; the refusal does not say which).
 pub(crate) const HDL_VDL_REFUSAL: &str = "is vanilla Pd's old dial (`dial_new`, src/g_radio.c: a radio with `x_compat` \
      set, which sends an (index, 1) list, after an (old index, 0) list when the index changes, where `hradio` / \
      `vradio` send a float); pdlang does not lower it";
