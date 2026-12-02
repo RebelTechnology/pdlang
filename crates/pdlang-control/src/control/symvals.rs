@@ -168,6 +168,37 @@ pub(crate) fn pd_sel_bang_qpost() -> QStmt {
     }
 }
 
+/// Is `node_name`, a node of the expansion of a user `class` box, the node that box's left inlet feeds, for a class
+/// the pd modes answer a bang with Pd's post (`<class>: no method for 'bang'`, [`pd_bang_post_words`]) and nothing
+/// sent? `moses`'s `t a a` (Pd's `moses_class` has only a float method, src/x_connective.c `moses_setup`, where
+/// hvcc's template passes the bang to its `__if`). `sel` / `select` are answered at their `__switchcase`.
+pub(crate) fn pd_no_bang_entry(class: &str, node_name: &str) -> bool {
+    class == "moses" && node_name == "t"
+}
+
+/// The words of Pd's `pd_defaultanything` post (src/m_class.c) for a bang into a box of `class`.
+pub(crate) fn pd_bang_post_words(class: &str) -> Vec<String> {
+    [format!("{}:", class)]
+        .into_iter()
+        .chain(
+            ["no", "method", "for", "'bang'"]
+                .iter()
+                .map(|s| s.to_string()),
+        )
+        .collect()
+}
+
+/// [`pd_bang_post_words`] as the run-time queue's `error` print.
+pub(crate) fn pd_bang_qpost(class: &str) -> QStmt {
+    QStmt::Print {
+        label: "error".to_string(),
+        atoms: pd_bang_post_words(class)
+            .into_iter()
+            .map(QAtom::Sym)
+            .collect(),
+    }
+}
+
 /// The pd-mode queue's one-argument `sel` / `select` with its right inlet connected (its one primitive,
 /// [`pd_sel1_tmpl`]).
 pub(crate) const PD_SEL1: &str = "@hv __pd_sel1";

@@ -34,3 +34,9 @@ psb_d_select3-libpd psb_d_select3-pdlang: golden/libpd/psb_d_select3.out
 psb_e_host-libpd psb_e_host-pdlang: golden/libpd/psb_e_host.out
 	exact $@ $^
 	trace $@ $^
+
+# `moses` has only a float method too (`moses_setup`): a loadbang into `moses 5` posts `moses: no method for 'bang'`
+# and sends nothing (hvcc's moses.pd passes the bang to its `__if`); then `3` and `7` through it.
+psb_f_moses-libpd psb_f_moses-pdlang: golden/libpd/psb_f_moses.out
+	exact $@ $^
+	trace $@ $^

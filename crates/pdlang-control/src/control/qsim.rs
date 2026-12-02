@@ -5,8 +5,8 @@ use super::host::{
     QUEUE_TARGETS_REFUSAL,
 };
 use super::symvals::{
-    pd_pack_has_sym_slot, pd_sel_bang_qpost, PD_ROUTE1, PD_SEL1, PD_SEL_ANY_REFUSAL,
-    PD_TRIGGER_ANY_REFUSAL,
+    pd_bang_qpost, pd_no_bang_entry, pd_pack_has_sym_slot, pd_sel_bang_qpost, PD_ROUTE1, PD_SEL1,
+    PD_SEL_ANY_REFUSAL, PD_TRIGGER_ANY_REFUSAL,
 };
 use super::{
     binop_arg_mode, binop_eval, binop_of, c_float_literal, case_hash, cerr, exp_clamp,
@@ -1647,6 +1647,15 @@ impl<'a> QSim<'a> {
         }
         if msg.is_empty() {
             return Err(cerr(n, "an empty message (internal)"));
+        }
+        // A bang into a pd-mode class with no bang method (`moses`): Pd's post, and nothing is sent.
+        if inlet == 0 && matches!(msg[0], QAtom::Bang) && self.p.compat.follows_pd() {
+            if let Some((_, c)) = self.origin.get(&node) {
+                if pd_no_bang_entry(c, &n.name) {
+                    let post = pd_bang_qpost(c);
+                    return self.push(out, post);
+                }
+            }
         }
         // A run-time symbol reaches only the objects that lower one (symvals.rs).
         if msg.iter().any(|a| matches!(a, QAtom::Id(_))) && !self.takes_sym_id(n, inlet) {

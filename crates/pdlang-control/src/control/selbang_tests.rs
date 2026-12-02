@@ -153,3 +153,42 @@ fn a_metro_bang_into_sel_posts_on_the_queue() {
         assert_eq!(qprints(q, 15), vec![post(); 4], "{:?}", m);
     }
 }
+
+#[test]
+fn the_generic_post_of_select_is_the_sel_post() {
+    assert_eq!(
+        super::super::symvals::pd_bang_post_words("select"),
+        PD_SEL_BANG_POST.to_vec()
+    );
+}
+
+/// `moses 5`: `[3(`, `[7(`, then a bang (from the trigger's left outlet).
+const MOSES: &str = "#X obj 0 0 loadbang;\n#X obj 0 0 t b b b;\n#X msg 0 0 3;\n#X msg 0 0 7;\n\
+     #X obj 0 0 moses 5;\n#X obj 0 0 print lo;\n#X obj 0 0 print hi;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 dac~;\n\
+     #X connect 0 0 1 0;\n#X connect 1 2 2 0;\n#X connect 1 1 3 0;\n#X connect 1 0 4 0;\n#X connect 2 0 4 0;\n\
+     #X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 4 1 6 0;\n#X connect 7 0 8 0;\n";
+
+#[test]
+fn a_bang_into_moses_posts_pds_error_and_sends_nothing() {
+    let moses = "error: moses: no method for 'bang'".to_string();
+    for m in PD_MODES {
+        let p = plan(MOSES, m);
+        assert!(p.queue.is_none(), "{:?}: the static schedule", m);
+        assert_eq!(
+            prints(&p.root_ops),
+            vec!["lo: 3".to_string(), "hi: 7".to_string(), moses.clone()],
+            "{:?}",
+            m
+        );
+        // A metro's bang on the queue.
+        let body = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 moses 5;\n#X obj 0 0 print lo;\n\
+                    #X obj 0 0 print hi;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n\
+                    #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 1 4 0;\n#X connect 5 0 6 0;\n";
+        let q = plan(body, m).queue.expect("the run-time queue");
+        assert_eq!(qprints(&q, 15), vec![moses.clone(); 2], "{:?}", m);
+    }
+    // hvcc mode: moses.pd's `__if` passes the bang on (its left outlet at k 0, a bang being not >= 5).
+    let p = plan(MOSES, CompatMode::Hvcc);
+    assert_eq!(prints(&p.root_ops).len(), 3);
+    assert!(!prints(&p.root_ops).contains(&moses));
+}
