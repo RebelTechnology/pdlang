@@ -22,6 +22,12 @@ path = "src/main.rs"
 name = "pdlang"
 path = "src/lib.rs"
 
+# The real binary's command-line hygiene (exit status, streams, files left), run by `cargo test`.
+# Outside the root `tests/` folder, which is the make-driven compliance suite.
+[[test]]
+name = "cli_hygiene"
+path = "src/cli_hygiene_tests.rs"
+
 [dependencies]
 pdlang-front = { path = "crates/pdlang-front" }
 pdlang-control = { path = "crates/pdlang-control" }

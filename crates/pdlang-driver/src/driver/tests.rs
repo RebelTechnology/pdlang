@@ -8,6 +8,9 @@ use std::sync::Mutex;
 #[path = "extpath_tests.rs"]
 mod extpath_tests;
 
+#[path = "cli_hygiene_tests.rs"]
+mod cli_hygiene_tests;
+
 /// `std::env::set_current_dir` is process-wide: a test that depends on the working directory
 /// holds this (also `main.rs`' usage test).
 pub(crate) static CWD: Mutex<()> = Mutex::new(());
