@@ -25,7 +25,8 @@ fn gui_opts(boxes: &[(usize, &'static str, u32)]) -> HostOpts {
     o
 }
 
-const NBX: &str = "nbx 5 14 -1e+37 1e+37 0 0 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256";
+const NBX: &str =
+    "nbx 5 14 -1e+37 1e+37 0 0 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256";
 const HSL: &str = "hsl 128 15 0 127 0 0 empty empty empty -2 -8 0 10 #fcfcfc #000000 #000000 0 1";
 const TGL: &str = "tgl 15 0 empty empty empty 17 7 0 10 #fcfcfc #000000 #000000 0 1";
 
@@ -53,7 +54,8 @@ fn without_the_flag_nothing_is_kept_listed_or_reported() {
 fn a_set_into_listed_boxes_is_stored_and_reported() {
     let p = set_patch();
     let o = gui_opts(&[(1, "msg", 1), (2, "nbx", 3), (3, "hsl", 3), (4, "tgl", 3)]);
-    let q = with_host_opts(o, || build_queue(&desugar_gui(&p))).unwrap_or_else(|e| panic!("lowers: {}", e));
+    let q = with_host_opts(o, || build_queue(&desugar_gui(&p)))
+        .unwrap_or_else(|e| panic!("lowers: {}", e));
     let idx: Vec<u32> = q.gui.iter().map(|g| g.index).collect();
     assert_eq!(idx, vec![1, 2, 3]);
     assert!(q.gui.iter().all(|g| g.n == 1));

@@ -330,7 +330,8 @@ pub(crate) fn build_gui_report<'ctx>(
     let bout = ctx.append_basic_block(f, "out");
     let zero = i32t.const_zero();
     let one = i32t.const_int(1, false);
-    let word = |w: inkwell::values::IntValue<'ctx>, nm: &str| crate::lower::qw(builder, base, w, nm);
+    let word =
+        |w: inkwell::values::IntValue<'ctx>, nm: &str| crate::lower::qw(builder, base, w, nm);
 
     builder.position_at_end(bentry);
     let atoms = builder.build_alloca(atoms_ty, "gui.atoms").unwrap();
@@ -400,7 +401,9 @@ pub(crate) fn build_gui_report<'ctx>(
         .unwrap();
     k.add_incoming(&[(&k2, bcmp_next)]);
     diff.add_incoming(&[(&d2, bcmp_next)]);
-    builder.build_conditional_branch(more, bcmp, bdecide).unwrap();
+    builder
+        .build_conditional_branch(more, bcmp, bdecide)
+        .unwrap();
 
     builder.position_at_end(bdecide);
     builder.build_conditional_branch(d2, bcopy, bnext).unwrap();
@@ -472,7 +475,9 @@ pub(crate) fn build_gui_report<'ctx>(
             "gui.imore",
         )
         .unwrap();
-    builder.build_conditional_branch(imore, bhead, bout).unwrap();
+    builder
+        .build_conditional_branch(imore, bhead, bout)
+        .unwrap();
 
     builder.position_at_end(bout);
     builder.build_store(firstp, one).unwrap();

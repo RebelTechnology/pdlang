@@ -1042,7 +1042,9 @@ pub struct QGui {
 impl QueuePlan {
     /// `-fhost-gui`: the display entry whose value cells hold cell `c`, if any.
     pub fn gui_of_cell(&self, c: u32) -> Option<&QGui> {
-        self.gui.iter().find(|g| (g.cell..g.cell + g.n).contains(&c))
+        self.gui
+            .iter()
+            .find(|g| (g.cell..g.cell + g.n).contains(&c))
     }
 
     /// The build's `--max-host-atoms` N: the atom words of every host target ([`QTarget::host_hdr_word`]);

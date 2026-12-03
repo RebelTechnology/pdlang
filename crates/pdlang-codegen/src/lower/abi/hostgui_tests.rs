@@ -356,7 +356,10 @@ extern "C" fn gui_hook(_ctx: *mut u8, index: i32, ts: u32, atoms: *const Atom, n
     // SAFETY: the module passes `n` atoms at `atoms`, valid during the call.
     let a = unsafe { std::slice::from_raw_parts(atoms, n as usize) };
     assert!(a.iter().all(|x| x.ty == 1), "float atoms");
-    GUI_SEEN.with(|s| s.borrow_mut().push((index, ts, a.iter().map(|x| x.f).collect())));
+    GUI_SEEN.with(|s| {
+        s.borrow_mut()
+            .push((index, ts, a.iter().map(|x| x.f).collect()))
+    });
 }
 
 /// include/pdlang.h's `pdlang_atom`.
@@ -402,7 +405,10 @@ fn the_report_is_one_call_per_changed_box_in_index_order() {
         let chans = [l.as_mut_ptr(), r.as_mut_ptr()];
         GUI_SEEN.with(|s| s.borrow_mut().clear());
         unsafe { init.call(cp, 48000.0) };
-        assert!(GUI_SEEN.with(|s| s.borrow().is_empty()), "no report from pdlang_init");
+        assert!(
+            GUI_SEEN.with(|s| s.borrow().is_empty()),
+            "no report from pdlang_init"
+        );
         let mut calls = Vec::new();
         for _ in 0..3 {
             unsafe { process.call(cp, chans.as_ptr(), 64) };

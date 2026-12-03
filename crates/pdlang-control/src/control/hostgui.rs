@@ -52,7 +52,12 @@ pub(crate) fn gui_keep_set(p: &Patch) -> HashSet<usize> {
         .collect();
     while let Some(n) = todo.pop() {
         if keep.insert(n) {
-            todo.extend(p.edges.iter().filter(|e| e.src_node == n).map(|e| e.dst_node));
+            todo.extend(
+                p.edges
+                    .iter()
+                    .filter(|e| e.src_node == n)
+                    .map(|e| e.dst_node),
+            );
         }
     }
     keep
