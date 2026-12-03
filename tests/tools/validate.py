@@ -568,7 +568,7 @@ if van_mk is not None:
             errors.append(f"{checks[0][2] if checks else van_mk}: {row}: `{have}` (of {len(checks)} checks) is not "
                           f"its cell of {at[0]}, {at[1]!r} {at[2]}: {at[3]!r} (harness/forms/vanilla.py --rows)")
 
-    # docs/VANILLA-SCOPE.md (the scope of DEL5) against the inventory and the rows. Its static part: every name of
+    # docs/VANILLA-SCOPE.md (the vanilla objects' scope) against the inventory and the rows. Its static part: every name of
     # the page's Excluded and Deferred tables (vanilla.scope_excluded reads them) is a created row of the tsv, listed
     # once, and the counts the page's headings state are the tsv's. Its behaviour part, on the rows: an excluded box's
     # rows (box, args and queue probe, every mode) are all `refused`, and a deferred box has no `compiles` row ("built
