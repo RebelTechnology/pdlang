@@ -701,7 +701,14 @@ pub(crate) fn adc_channels(n: &pdparse::Node) -> Result<Vec<usize>, String> {
 pub fn queue_diag(patch: &Patch) -> Result<String, String> {
     let p = super::build::front_end_passes(patch, &super::build::no_checks, &mut |_| {})?;
     pdlang_control::control::check_lowered_classes_env(&p, true, true)?;
-    let q = pdlang_control::control::build_queue(&p)?;
+    // libpd / pdlang mode: the queue's refusal in Pd's or pdlang's words, as the lowering prints it.
+    let q = pdlang_control::control::build_queue(&p).map_err(|e| {
+        if p.compat.follows_pd() {
+            pdlang_front::pdtree::pd_mode_text(&e)
+        } else {
+            e
+        }
+    })?;
     // Cycle 74 (w1-fm10): + the dispatch program's flat / shared statement counts and its shared bodies.
     let (flat, shared) = q.program_sizes();
     Ok(format!(
