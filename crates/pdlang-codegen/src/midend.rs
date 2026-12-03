@@ -290,7 +290,11 @@ pub fn cap_runtime_unroll(
     let count = loop_prop(module, "llvm.loop.unroll.count", Some(n as u32));
     let rolled = loop_prop(module, "llvm.loop.unroll.runtime.disable", None);
     for (t, k) in sample_loop_branches(module) {
-        set_loop_id(module, t, &[if unrolled.contains(&k) { count } else { rolled }]);
+        set_loop_id(
+            module,
+            t,
+            &[if unrolled.contains(&k) { count } else { rolled }],
+        );
     }
     Ok(unrolled.len())
 }
@@ -1074,7 +1078,11 @@ mod tests {
         for tm in arm_tms() {
             let (obj, ir) = osc_object(&tm, 2);
             assert_eq!(process_stores(&ir), 6, "{}", ir);
-            assert!(ir.contains("!{!\"llvm.loop.unroll.count\", i32 2}"), "{}", ir);
+            assert!(
+                ir.contains("!{!\"llvm.loop.unroll.count\", i32 2}"),
+                "{}",
+                ir
+            );
             let t = text_bytes(&obj);
             let (t1, t4) = (
                 text_bytes(&osc_object(&tm, 1).0),
@@ -1141,7 +1149,11 @@ mod tests {
     fn host_and_wasm32_objects_do_not_move() {
         for tm in [host_tm(), tm_for("wasm32-unknown-unknown", "generic", "")] {
             let (obj0, ir0) = osc_object(&tm, 1);
-            assert!(!ir0.contains("llvm.loop.unroll.count"), "{:?}", tm.get_triple());
+            assert!(
+                !ir0.contains("llvm.loop.unroll.count"),
+                "{:?}",
+                tm.get_triple()
+            );
             for n in [2, 4] {
                 let (obj, ir) = osc_object(&tm, n);
                 assert_eq!(ir, ir0, "{:?} {}", tm.get_triple(), n);

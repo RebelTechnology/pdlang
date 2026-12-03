@@ -187,15 +187,7 @@ fn fsample_unroll_moves_the_thumbv7em_object_only() {
         assert_eq!(build("armdef.o", &[arm, cpu]), objs[k], "{}", cpu);
     }
     let ll = d.p("arm2.ll");
-    let (rc, _, err) = drive(&[
-        "-S",
-        "-emit-llvm",
-        arm,
-        "-fsample-unroll=2",
-        "-o",
-        &ll,
-        &pd,
-    ]);
+    let (rc, _, err) = drive(&["-S", "-emit-llvm", arm, "-fsample-unroll=2", "-o", &ll, &pd]);
     assert_eq!((rc, err.as_str()), (0, ""));
     let text = std::fs::read_to_string(&ll).unwrap();
     assert!(
