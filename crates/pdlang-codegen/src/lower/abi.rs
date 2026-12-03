@@ -3520,6 +3520,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             send_sel: q.send_sel.clone(),
             send_atoms: q.send_atoms,
             send_syms: q.send_syms.clone(),
+            gui_in: q.gui_in.clone(),
             params: q.params.clone(),
             lay: q.lay.clone(),
             sig_words: q.sig_words.clone(),
@@ -3874,7 +3875,7 @@ pub(super) fn emit_ctx_process<'ctx>(
     }
     // 7. `-fhost-gui` only: `pdlang_box_count` / `pdlang_box_info`, the box table (docs/STATE-ABI.md "Host GUI
     // table"); a build without the flag defines neither.
-    hostgui::emit_host_gui(ctx, module, builder);
+    hostgui::emit_host_gui(ctx, module, builder, ctl.map(|cl| (st, cl)));
 }
 
 /// The `pdlang_send` of a patch without a host receiver: every call is refused (returns 0), nothing is queued.

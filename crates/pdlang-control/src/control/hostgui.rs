@@ -13,11 +13,13 @@ use crate::control::{float_obj_value, host_opts, HashSet, Patch, QSim};
 #[path = "hostgui/hostgui_tests.rs"]
 mod hostgui_tests;
 
+/// `PDLANG_BOX_IN`: the box takes a user action from the host.
+const BOX_IN: u32 = 1;
 /// `PDLANG_BOX_OUT`: the box reports its displayed value to the host.
 const BOX_OUT: u32 = 2;
 
 /// One entry of the `-fhost-gui` box table, as the control layer sees it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct GuiBox {
     /// The entry's index in the table (`pdlang_box_info`).
     pub index: u32,
@@ -27,7 +29,17 @@ pub struct GuiBox {
     pub cls: &'static str,
     /// `PDLANG_BOX_IN` (1) | `PDLANG_BOX_OUT` (2).
     pub flags: u32,
+    /// The clip of a host float, from the box's record ([`gui_input_clip`], `HostOpts::set_gui_record`): `lo..=hi`,
+    /// or `None` (not clipped, or no record given).
+    pub clip: Option<(f32, f32)>,
+    /// A host float is truncated to an integer before the clip (a radio).
+    pub trunc: bool,
+    /// The value the box's value object starts at, from its record ([`gui_start_value`]); `None`: the lowering's.
+    pub start: Option<f32>,
 }
+
+/// A clip's bounds are finite ([`gui_input_clip`] makes them from finite record values), never NaN.
+impl Eq for GuiBox {}
 
 /// The listed boxes of the build on this thread: [`super::HostOpts::gui_boxes`] under `-fhost-gui`, none otherwise.
 pub(crate) fn listed_gui_boxes() -> std::sync::Arc<Vec<GuiBox>> {
@@ -52,6 +64,28 @@ const DISPLAYED: &[&str] = &[
     "tgl",
     "vu",
 ];
+
+/// The classes whose user action the queue lowers ([`QSim::gui_input_targets`]). Every other listed IN box (`bng`,
+/// `symbolatom`, `listbox`, the old dials, `knob`) has no input target: `pdlang_gui_input` answers 0 for it.
+const INPUT: &[&str] = &[
+    "hsl",
+    "vsl",
+    "nbx",
+    "hradio",
+    "vradio",
+    "floatatom",
+    "tgl",
+    "msg",
+];
+
+/// The listed boxes whose user action the queue lowers ([`INPUT`], with a node); empty without the flag.
+pub(crate) fn input_gui_boxes() -> Vec<GuiBox> {
+    listed_gui_boxes()
+        .iter()
+        .filter(|b| b.flags & BOX_IN != 0 && INPUT.contains(&b.cls) && b.node.is_some())
+        .cloned()
+        .collect()
+}
 
 /// The nodes of the listed boxes whose value is reported ([`DISPLAYED`]); empty without the flag.
 pub(crate) fn displayed_gui_nodes() -> HashSet<usize> {
@@ -195,7 +229,296 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
     p
 }
 
+/// The clip of a listed box's host float (docs/DESIGN-host-gui.md section 3, "Clipping"), from its record `n` as Pd's
+/// creator reads it: a slider's range, min..max in either order after `slider_check_minmax`'s fix of a log range
+/// (src/g_slider.c:292-315; the defaults 0..127 of a record `slider_new` does not read, 672-760), and a radio's
+/// cells 0..number-1 (`radio_donew`'s number, 1..=128, default 8, src/g_radio.c:606-670), truncated first (`true`).
+/// `None` for the classes a host float is not clipped in (`nbx`, `floatatom`, `tgl`, `msg`).
+pub(crate) fn gui_input_clip(cls: &str, n: &crate::control::Node) -> (Option<(f32, f32)>, bool) {
+    use crate::control::Arg;
+    let num = |i: usize| match n.args.get(i) {
+        Some(Arg::Num(v)) => *v,
+        _ => 0.0,
+    };
+    match cls {
+        "hsl" | "vsl" => {
+            let (min, max) = slider_min_max(n);
+            // `x_min` / `x_max` are doubles; the value the knob reaches is their t_float
+            let (lo, hi) = (min.min(max) as f32, min.max(max) as f32);
+            (Some((lo, hi)), false)
+        }
+        "hradio" | "vradio" => {
+            let number = if n.args.len() == 15 {
+                (num(3) as i32).clamp(1, 128)
+            } else {
+                8
+            };
+            (Some((0.0, (number - 1) as f32)), true)
+        }
+        _ => (None, false),
+    }
+}
+
+/// The class of a listed IN box's input source ([`with_gui_sources`]): a name no library or Pd class has, so the
+/// queue's expansion leaves the box as it is and no class check, receiver or send reads it.
+pub(crate) const GUI_SOURCE: &str = "@gui input";
+
+/// `-fhost-gui`, before the queue's expansion (`build_queue.rs` `bq_graph`): `p` with one source box per listed IN
+/// box whose user action the queue lowers ([`input_gui_boxes`]), a [`GUI_SOURCE`] box of the box's table index wired
+/// into the box's inlet, so the expansion connects it to whatever takes that inlet (a slider's value object, a
+/// `floatatom`'s `f`; a listed `tgl`'s `[route bang set]`, [`lower_listed_tgls`]) and the box's input target sends
+/// out of it ([`QSim::gui_input_targets`]). Nothing sends into a source. `None` when there is no such box (every
+/// build without the flag).
+pub(crate) fn with_gui_sources(p: &Patch) -> Option<Patch> {
+    use crate::control::{Arg, Edge, Node, NodeKind};
+    let boxes: Vec<GuiBox> = input_gui_boxes()
+        .into_iter()
+        .filter(|b| b.node.is_some_and(|n| p.node(n).is_some()))
+        .collect();
+    if boxes.is_empty() {
+        return None;
+    }
+    let mut out = p.clone();
+    let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    for b in boxes {
+        let node = b.node.expect("a node");
+        // A listed `tgl` lowered as Pd's toggle takes its inlet's messages at the generated `[route bang set]` that
+        // feeds its `[f]` ([`lower_listed_tgls`]); every other box at its own inlet, while its node is the box's
+        // value object (`desugar_gui`: `float` for an IEM GUI, `f` for a `floatatom`) or the `msg` box. A GUI with
+        // its init flag set is moved to other nodes by the init lowering (`lower_iemgui_init`) and takes no input yet.
+        let entry = if b.cls == "tgl" {
+            p.edges
+                .iter()
+                .find(|e| {
+                    e.dst_node == node
+                        && e.dst_inlet == 0
+                        && e.src_outlet == 0
+                        && e.src_node > node
+                        && p.node(e.src_node).is_some_and(|r| {
+                            r.name == "route"
+                                && matches!(r.args.as_slice(), [Arg::Sym(x), Arg::Sym(y)] if x == "bang" && y == "set")
+                        })
+                })
+                .map(|e| e.src_node)
+        } else {
+            let value = if b.cls == "msg" {
+                "msg"
+            } else if b.cls == "floatatom" {
+                "f"
+            } else {
+                "float"
+            };
+            p.node(node).filter(|n| n.name == value).map(|n| n.index)
+        };
+        let Some(entry) = entry else {
+            continue;
+        };
+        out.nodes.push(Node {
+            index: next,
+            kind: NodeKind::Object,
+            name: GUI_SOURCE.to_string(),
+            args: vec![Arg::Num(b.index as f64)],
+            body: Vec::new(),
+        });
+        out.edges.push(Edge {
+            src_node: next,
+            src_outlet: 0,
+            dst_node: entry,
+            dst_inlet: 0,
+        });
+        if let Some(m) = p.nesting.get(&entry).cloned() {
+            out.nesting.insert(next, m);
+        }
+        next += 1;
+    }
+    (out.nodes.len() > p.nodes.len()).then_some(out)
+}
+
+/// A slider record's `x_min` / `x_max` as `slider_new` sets them (src/g_slider.c:672-760): the record's min and max
+/// (the defaults 0 and 127 for a record it does not read), after `slider_check_minmax`'s fix of a log range
+/// (292-315).
+fn slider_min_max(n: &crate::control::Node) -> (f64, f64) {
+    use crate::control::Arg;
+    let num = |i: usize| match n.args.get(i) {
+        Some(Arg::Num(v)) => *v,
+        _ => 0.0,
+    };
+    let (mut min, mut max, log) = if matches!(n.args.len(), 17 | 18) {
+        (num(2), num(3), num(4) as i32 != 0)
+    } else {
+        (0.0, 127.0, false)
+    };
+    if log {
+        if min == 0.0 && max == 0.0 {
+            max = 1.0;
+        }
+        if max > 0.0 {
+            if min <= 0.0 {
+                min = 0.01 * max;
+            }
+        } else if min > 0.0 {
+            max = 0.01 * min;
+        }
+    }
+    (min, max)
+}
+
+/// The value a listed box's value object starts at under `-fhost-gui`, where it differs from the body `desugar_gui`
+/// makes (`float 0`): a slider's `x_fval` at creation, `slider_getfval` of `x_val` 0, which is `x_min`
+/// (src/g_slider.c:345-360; a slider of range 100..0 starts at 100). `None` for every other class. (A slider with its
+/// init flag set starts at its saved value, which the init lowering sets.)
+pub(crate) fn gui_start_value(cls: &str, n: &crate::control::Node) -> Option<f32> {
+    matches!(cls, "hsl" | "vsl").then(|| slider_min_max(n).0 as f32)
+}
+
+/// libpd / pdlang mode under `-fhost-gui`: each listed slider whose body is still `desugar_gui`'s `float 0` starts at
+/// its creation value ([`GuiBox::start`], `x_min`), the value Pd outputs on a bang and the host is shown first. A
+/// patch without such a box is returned unchanged.
+pub(crate) fn start_listed_sliders(patch: Patch) -> Patch {
+    use crate::control::{Arg, NodeKind};
+    if !patch.compat.follows_pd() {
+        return patch;
+    }
+    let mut p = patch;
+    for b in listed_gui_boxes().iter() {
+        let (Some(node), Some(v)) = (b.node, b.start) else {
+            continue;
+        };
+        if let Some(n) = p.nodes.iter_mut().find(|n| {
+            n.index == node
+                && n.kind == NodeKind::Object
+                && n.name == "float"
+                && n.args == [Arg::Num(0.0)]
+        }) {
+            n.args = vec![Arg::Num(v as f64)];
+        }
+    }
+    p
+}
+
+/// The hash of listed box `index`'s input target ([`crate::control::QTarget::host`]): a name no `[r]` can have (it
+/// holds spaces), so no receiver's descriptor entry finds the target.
+fn gui_input_hash(index: u32) -> u32 {
+    crate::control::hv_hash_str(&format!(" gui {} ", index))
+}
+
+/// `-fhost-gui`: the input entries of the plan whose targets are `targets` (docs/DESIGN-host-gui.md section 4, "Index
+/// addressing"), one per input target ([`QSim::gui_input_targets`]) in box-index order: its kind mask over 0..=`na`
+/// floats and its clip ([`GuiBox::clip`]).
+pub(crate) fn gui_inputs(
+    targets: &[crate::control::QTarget],
+    na: u32,
+) -> Vec<crate::control::queue::QGuiIn> {
+    let boxes = listed_gui_boxes();
+    let mut out: Vec<crate::control::queue::QGuiIn> = targets
+        .iter()
+        .enumerate()
+        .filter_map(|(k, t)| {
+            let index = t.gui_in?;
+            let b = boxes.iter().find(|b| b.index == index)?;
+            let mask = (0..=na)
+                .filter(|n| t.host_takes(*n))
+                .fold(0u32, |m, n| m | 1 << n);
+            Some(crate::control::queue::QGuiIn {
+                index,
+                target: k as u32,
+                mask,
+                range: b.clip,
+                trunc: b.trunc,
+                click: b.cls == "msg",
+            })
+        })
+        .collect();
+    out.sort_by_key(|g| g.index);
+    out
+}
+
 impl<'a> QSim<'a> {
+    /// `-fhost-gui`: one input target per listed IN box whose user action the queue lowers ([`input_gui_boxes`];
+    /// docs/DESIGN-host-gui.md section 4, "A GUI input is a host node"), a host target whose arms are the box's
+    /// set-and-output: a float into the box (a slider, `nbx`, radio, `floatatom`: their float method sets the value
+    /// and outputs it through the outlet and the send name; a listed `tgl`'s `toggle_float` / `toggle_fout`,
+    /// [`lower_listed_tgls`]), and for a `tgl` a bang (the click, `toggle_bang`'s flip). A `msg` box's target takes a
+    /// bang, `pdlang_box_click`'s message, and runs it as `message_click`'s float 0 into the box (src/g_text.c:487-505).
+    /// A box whose arms do not build (a class the queue refuses here), or past the target budget, has no target and
+    /// `pdlang_gui_input` answers 0 for it; no box refuses the plan. Without the flag: no target.
+    pub(in crate::control) fn gui_input_targets(&mut self) {
+        use crate::control::{QAtom, QCond, QShape, QStmt, QTarget, QE, QV};
+        let na = host_opts().max_atoms;
+        for b in input_gui_boxes() {
+            // the box's source ([`with_gui_sources`]): what it sends reaches the box's inlet, wherever the queue's
+            // expansion put it
+            let Some(entry) = self
+                .p
+                .nodes
+                .iter()
+                .find(|n| {
+                    n.name == GUI_SOURCE
+                        && n.args.first().and_then(|a| a.as_num()) == Some(b.index as f64)
+                })
+                .map(|n| n.index)
+            else {
+                continue;
+            };
+            let bang = matches!(b.cls, "tgl" | "msg");
+            if self.targets_used() + na as usize + usize::from(bang)
+                > crate::control::MAX_QUEUE_TARGETS
+            {
+                continue;
+            }
+            let saved = self.clone();
+            self.nloc = 0;
+            let hdr = self.nloc;
+            self.nloc += 1;
+            let built = (|| -> Result<Vec<(u32, Vec<QStmt>)>, String> {
+                let mut arms = Vec::new();
+                if b.cls != "msg" {
+                    let l = self.nloc;
+                    self.nloc += 1;
+                    let mut a = vec![QStmt::Let(l, QE::Pay(0))];
+                    self.emit(entry, 0, &[QAtom::F(QV::L(l))], &mut a, 0)?;
+                    arms.push((QTarget::host_header(1), a));
+                }
+                if bang {
+                    let mut a = Vec::new();
+                    let msg = if b.cls == "msg" {
+                        QAtom::F(QV::K(0.0))
+                    } else {
+                        QAtom::Bang
+                    };
+                    self.emit(entry, 0, &[msg], &mut a, 0)?;
+                    arms.push((QTarget::host_header(0), a));
+                }
+                Ok(arms)
+            })();
+            let mut arms = match built {
+                Ok(a) => a,
+                Err(_) => {
+                    *self = saved;
+                    continue;
+                }
+            };
+            let host_hdrs: Vec<u32> = arms.iter().map(|(k, _)| *k).collect();
+            let mut chain = arms.pop().map(|(_, a)| a).unwrap_or_default();
+            while let Some((k, a)) = arms.pop() {
+                chain = vec![QStmt::If(QCond::BitsEq(QV::L(hdr), k), a, chain)];
+            }
+            let mut body = vec![QStmt::Let(hdr, QE::Pay(na))];
+            body.extend(chain);
+            self.targets.push(QTarget {
+                host: Some(gui_input_hash(b.index)),
+                gui_in: Some(b.index),
+                shape: vec![QShape::F; na as usize],
+                npay: na,
+                host_bang: bang,
+                host_hdrs,
+                nlocals: self.nloc,
+                body,
+                ..QTarget::default()
+            });
+        }
+    }
+
     /// The value cell of listed node `node`: the cell of the value object it is (a GUI `desugar_gui` made a `float` /
     /// `f`) or that the queue expanded it into (`__var`, whose origin is the box), allocated at the object's creation
     /// value when nothing reached it; `None` when the patch holds no such object.

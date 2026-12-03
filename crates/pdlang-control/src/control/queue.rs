@@ -473,6 +473,10 @@ pub struct QTarget {
     /// of [`Self::host_hdrs`] for all the arms that share it) is an `If` chain on payload word 0, which holds atom 0's
     /// id as its f32 value ([`Self::host_arm_sel`]). Empty at N <= 4, where the id is in the header.
     pub host_sels: Vec<(u32, u32)>,
+    /// `-fhost-gui`: a GUI input target (docs/DESIGN-host-gui.md section 4): the listed box's index in the box table.
+    /// Such a target is a host target (its [`Self::host`] a hash no receiver has) that only `pdlang_gui_input` /
+    /// `pdlang_box_click` queue to, never `pdlang_send`. `None` on every other target.
+    pub gui_in: Option<u32>,
 }
 
 impl QTarget {
@@ -1021,6 +1025,28 @@ pub struct QueuePlan {
     /// `-fhost-gui`: the cell marking that the first `pdlang_process` call's report was made (0 at init, then 1);
     /// read only when [`QueuePlan::gui`] is not empty.
     pub gui_first: u32,
+    /// `-fhost-gui`: the input entry of each listed box whose user action the queue lowers (docs/DESIGN-host-gui.md
+    /// section 4, "A GUI input is a host node"), in box-index order. Empty on every plan built without the flag.
+    pub gui_in: Vec<QGuiIn>,
+}
+
+/// One `-fhost-gui` input entry (docs/DESIGN-host-gui.md section 4, "Index addressing"): the box's input target and
+/// what `pdlang_gui_input` / `pdlang_box_click` do before they queue a message to it.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct QGuiIn {
+    /// The box's index in the `-fhost-gui` box table (`pdlang_box_info`).
+    pub index: u32,
+    /// The box's input target, a host target ([`QTarget::gui_in`]).
+    pub target: u32,
+    /// The messages of floats the target takes, as `pdlang_send`'s kind mask: bit `n` set iff it takes `n` floats
+    /// (`n` = 0: a bang, the click of a `tgl`).
+    pub mask: u32,
+    /// A float is clipped to `lo..=hi` before it is queued (sliders, radios); `None`: not clipped.
+    pub range: Option<(f32, f32)>,
+    /// A float is truncated to an integer before the clip (radios: the cell a click selects).
+    pub trunc: bool,
+    /// A `msg` box: only `pdlang_box_click` queues to it (a bang, which its target runs as a float 0 into the box).
+    pub click: bool,
 }
 
 /// One `-fhost-gui` display entry (docs/DESIGN-host-gui.md section 4, "The displayed-value store"): the box's value
