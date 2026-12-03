@@ -98,9 +98,9 @@ HOST_GUI.phg_same := 1
 #off	exact $@ $^
 #off	trace $@ $^
 
-#offphg_vu-libpd phg_vu-pdlang: golden/libpd-gui/phg_vu.out
-#off	exact $@ $^
-#off	trace $@ $^
+phg_vu-libpd phg_vu-pdlang: golden/libpd-gui/phg_vu.out
+	exact $@ $^
+	trace $@ $^
 
 #offphg_coal-libpd phg_coal-pdlang: golden/libpd-gui/phg_coal.out
 #off	exact $@ $^

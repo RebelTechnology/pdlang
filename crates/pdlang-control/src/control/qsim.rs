@@ -1725,6 +1725,21 @@ impl<'a> QSim<'a> {
         };
         // libpd / pdlang mode's `vu` (g_vumeter.c; vu.rs).
         if self.p.compat.follows_pd() && super::vu::is_pd_vu_box(n) {
+            // A bang into the typed `ft1` inlet (a host receiver's bang arm into `[r NAME] -> vu` inlet 1) is
+            // `inlet_bang`'s `inlet_wrong` (src/m_obj.c): Pd posts the error and the box does nothing.
+            if inlet == 1 && matches!(msg, [QAtom::Bang] | []) {
+                let atoms = ["inlet:", "expected", "'float'", "but", "got", "'bang'"]
+                    .iter()
+                    .map(|s| QAtom::Sym(s.to_string()))
+                    .collect();
+                return self.push(
+                    out,
+                    QStmt::Print {
+                        label: "error".to_string(),
+                        atoms,
+                    },
+                );
+            }
             return self.pd_vu_q(node, n, inlet, msg, out, depth);
         }
         // A C external (ext_q.rs): the method call and the outlets' downstream.
