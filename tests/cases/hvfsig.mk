@@ -5620,11 +5620,11 @@ hvfsig-fh03_lfo_gater_like-hvcc: golden/hvcc/hvfsig-fh03_lfo_gater_like.out
 # `pow~`: a signal, argument or control exponent, fan-in, an unconnected left inlet, a dead `pow~`, a library shape (pw*: harness/testdata/pow-cycle99/probes/).
 # pw03, pw08 and pw20 take `snr` (tests/deviations.tsv): hvcc's C calls libm `powf` on each sample with the exponent
 # in a signal buffer, while pdlang's constant exponent lets LLVM fold `pow` by 0.5 into `sqrt` and by 2 into a
-# multiply, and glibc's `powf` parts from those by an ulp on some samples. Their WASM_GOLDEN argument: wasm's `powf`
-# parts from glibc's there too, so their wasm32 rows are judged against hvcc's emcc build (tests/README.md, "Targets").
+# multiply, and glibc's `powf` parts from those by an ulp on some samples. pw03's and pw08's WASM_GOLDEN argument:
+# there wasm's `powf` parts from glibc's too (it equals pdlang's `sqrt`), so their wasm32 rows are judged against
+# hvcc's emcc build (tests/README.md, "Targets").
 WASM_GOLDEN.hvfsig-pw03_k_frac := 1
 WASM_GOLDEN.hvfsig-pw08_neg_base := 1
-WASM_GOLDEN.hvfsig-pw20_ctl_symbol := 1
 hvfsig-pw01_sig_sig-hvcc: golden/hvcc/hvfsig-pw01_sig_sig.out
 	exact $@ $^
 	trace $@ $^
