@@ -93,7 +93,7 @@ pub(crate) struct Options {
     /// `-fprecision=<double|single>`, the last one; `None` = not given (double in the pd modes).
     /// [`Options::precision`] is the resolved value.
     pub(crate) precision_flag: Option<pdlang_front::pdparse::Precision>,
-    /// `-fsample-unroll=<1|2|4>`, the last one; `None` = not given. [`Options::sample_unroll`] is
+    /// `-fsample-unroll=<1|2|4|8>`, the last one; `None` = not given. [`Options::sample_unroll`] is
     /// the resolved value: the most the mid-end runtime-unrolls a sample loop by on thumbv7em
     /// (`pdlang_codegen::midend::run_unroll`); other targets ignore it.
     pub(crate) sample_unroll_flag: Option<u8>,
@@ -340,10 +340,12 @@ OPTIONS:
                           exact. Time (the queue's, line's, delays') stays double. hvcc mode is
                           single precision already:
                           single changes nothing there and double is an error.
-  -fsample-unroll=<1|2|4> On thumbv7em: the most a per-sample loop is unrolled by, 1 (rolled),
-                          2 (the default; 1 at -Os) or 4 (LLVM's own choice for Cortex-M).
-                          Unrolling makes the loop faster and the code larger; a loop LLVM
-                          would not unroll stays rolled. Other targets ignore it.
+  -fsample-unroll=<1|2|4|8>
+                          On thumbv7em: the most a per-sample loop is unrolled by, 1 (rolled),
+                          2 (the default; 1 at -Os), 4 (LLVM's own choice for Cortex-M) or 8
+                          (about twice the loop code of 4). Unrolling makes the loop faster
+                          and the code larger; a loop LLVM would not unroll stays rolled.
+                          Other targets ignore it.
   --embed-file=<file>     Embed this sound file in the object for every soundfiler read at load
                           whose file name finds it (the patch's folder, then each -I folder;
                           libpd and pdlang mode). Repeatable.
@@ -719,7 +721,7 @@ fn parse_sample_unroll(value: &str) -> Result<u8, UsageError> {
         .ok_or_else(|| UsageError {
             message: format!("invalid value '{}' in '-fsample-unroll={}'", value, value),
             notes: vec![format!(
-                "the values are: 1, 2 and 4 (the default: {})",
+                "the values are: 1, 2, 4 and 8 (the default: {})",
                 DEFAULT_SAMPLE_UNROLL
             )],
         })
@@ -1492,7 +1494,7 @@ mod tests {
             "-fno-finite-math-only",
             "-fmath=<libm|host>",
             "-fprecision=<double|single>",
-            "-fsample-unroll=<1|2|4>",
+            "-fsample-unroll=<1|2|4|8>",
             "--max-sample-rate",
             "--noise-seed",
             "--random-seed",
@@ -1537,8 +1539,8 @@ mod tests {
         assert_eq!(suggestion("--fmath"), Some("-fmath="));
     }
 
-    /// `-fsample-unroll=`: the default without one, 1, 2 or 4 as given, the last one wins, with every
-    /// target and mode; another value is clang's "invalid value" naming the flag, the values in a note.
+    /// `-fsample-unroll=`: the default without one, 1, 2, 4 or 8 as given, the last one wins, with every
+    /// target and mode; another value (16 among them) is clang's "invalid value" naming the flag, the values in a note.
     #[test]
     fn fsample_unroll_is_parsed() {
         use pdlang_codegen::midend::DEFAULT_SAMPLE_UNROLL;
@@ -1556,7 +1558,10 @@ mod tests {
         assert_eq!(unroll(&["-fsample-unroll=1"]), 1);
         assert_eq!(unroll(&["-fsample-unroll=2"]), 2);
         assert_eq!(unroll(&["-fsample-unroll=4"]), 4);
+        assert_eq!(unroll(&["-fsample-unroll=8"]), 8);
+        assert_eq!(unroll(&["-fsample-unroll=8", "-Os"]), 8);
         assert_eq!(unroll(&["-fsample-unroll=4", "-fsample-unroll=1"]), 1);
+        assert_eq!(unroll(&["-fsample-unroll=1", "-fsample-unroll=8"]), 8);
         for t in [
             "--target=wasm32",
             "--target=thumbv7em-none-eabihf",
@@ -1565,7 +1570,7 @@ mod tests {
         ] {
             assert_eq!(unroll(&[t, "-fsample-unroll=1"]), 1, "{t}");
         }
-        for v in ["0", "3", "8", "02", "two", ""] {
+        for v in ["0", "3", "16", "08", "02", "two", ""] {
             let a = format!("-fsample-unroll={v}");
             let e = p(&[a.as_str(), "x.pd"]).expect_err("bad value");
             assert_eq!(
@@ -1575,7 +1580,7 @@ mod tests {
             assert_eq!(
                 e.notes,
                 vec![format!(
-                    "the values are: 1, 2 and 4 (the default: {})",
+                    "the values are: 1, 2, 4 and 8 (the default: {})",
                     DEFAULT_SAMPLE_UNROLL
                 )]
             );
