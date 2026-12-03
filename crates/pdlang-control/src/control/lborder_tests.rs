@@ -1,0 +1,221 @@
+//! The pd modes' load-time loadbang order (`hvinit::pd_init_order`, Pd's `canvas_loadbang` walk, src/g_canvas.c
+//! 1137-1180 at f009fd8d): on hand-built canvas trees, on patches the front end loads from abstraction files, on
+//! the static schedule and on the run-time queue; hvcc mode keeps hvcc's depth rule.
+use super::{pd_canvas_ranks, pd_init_order};
+use crate::control::*;
+use crate::pdparse::{CompatMode, PdCanvas, SUB_BASE};
+use std::collections::BTreeMap;
+
+const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+
+fn tree(c: &[(usize, usize, usize, bool)]) -> BTreeMap<usize, PdCanvas> {
+    c.iter()
+        .map(|&(id, parent, ordinal, abstraction)| {
+            (
+                id,
+                PdCanvas {
+                    parent,
+                    ordinal,
+                    abstraction,
+                },
+            )
+        })
+        .collect()
+}
+
+/// The canvas ids in walk order.
+fn walk(t: &BTreeMap<usize, PdCanvas>) -> Vec<usize> {
+    let r = pd_canvas_ranks(t);
+    let mut v: Vec<usize> = r.keys().copied().collect();
+    v.sort_by_key(|c| r[c]);
+    v
+}
+
+/// The jp348 shape: root [print], [jp_outer 7] (canvas 1, two jp_inner: 2, 3), [osc~], [jp_outer 8] (4; 5, 6),
+/// [pd sub] (7). Pd: inner, inner, outer7, inner, inner, outer8, sub, root.
+fn jp348() -> BTreeMap<usize, PdCanvas> {
+    tree(&[
+        (1, 0, 4, true),
+        (2, 1, 4, true),
+        (3, 1, 6, true),
+        (4, 0, 6, true),
+        (5, 4, 4, true),
+        (6, 4, 6, true),
+        (7, 0, 7, false),
+    ])
+}
+
+#[test]
+fn jp348_walk_is_pds() {
+    assert_eq!(walk(&jp348()), vec![2, 3, 1, 5, 6, 4, 7, 0]);
+    // one loadbang per canvas, at its box 0; given in node-index order
+    let lbs: Vec<usize> = (0..8).map(|c| c * SUB_BASE).collect();
+    let want: Vec<usize> = [2, 3, 1, 5, 6, 4, 7, 0]
+        .iter()
+        .map(|c| c * SUB_BASE)
+        .collect();
+    assert_eq!(pd_init_order(&jp348(), &lbs, |i| i), want);
+}
+
+/// An abstraction inside a sub-patch fires before a deeper sub-patch's loadbangs; a sub-patch inside an abstraction
+/// fires with its instance; the canvas's own boxes last, in box order.
+#[test]
+fn nesting_both_ways() {
+    // root: [pd outer] (1) holding [pd deep] (2) then an abstraction (3)
+    let t = tree(&[(1, 0, 2, false), (2, 1, 2, false), (3, 1, 3, true)]);
+    assert_eq!(walk(&t), vec![3, 2, 1, 0]);
+    // root: [pd rs] (1) then an abstraction (2) holding [pd binner] (3)
+    let t = tree(&[(1, 0, 2, false), (2, 0, 3, true), (3, 2, 2, false)]);
+    assert_eq!(walk(&t), vec![3, 2, 1, 0]);
+    // an abstraction holding a sub-patch holding an abstraction: the inner instance, the sub-patch, the instance
+    let t = tree(&[(1, 0, 0, true), (2, 1, 5, false), (3, 2, 0, true)]);
+    assert_eq!(walk(&t), vec![3, 2, 1, 0]);
+    // the boxes of one canvas in box order, whatever order `idx` gives them in; a canvas the tree lacks is the root
+    let t = tree(&[(1, 0, 9, false)]);
+    let order = pd_init_order(&t, &[7, 3, SUB_BASE + 1, 5 * SUB_BASE + 2], |i| i);
+    assert_eq!(order, vec![SUB_BASE + 1, 3, 7, 5 * SUB_BASE + 2]);
+    // a node a rewrite made stands at its origin's place
+    let order = pd_init_order(&t, &[3, 90], |i| if i == 90 { SUB_BASE } else { i });
+    assert_eq!(order, vec![90, 3]);
+}
+
+/// hvcc's rule (descending `depth * 1000 - instance`) is untouched: the jp348 receivers in parse order, the inner
+/// ones deepest, fire depth first.
+#[test]
+fn hvcc_rule_kept() {
+    // (idx, rdepth) in parse order: root 0 (depth 2), outer7 1 (3), inner 2, 3 (4), outer8 4 (3), inner 5, 6 (4),
+    // sub 7 (3)
+    let d = [2u32, 3, 4, 4, 3, 4, 4, 3];
+    let rx: Vec<InitRx<usize>> = d
+        .iter()
+        .enumerate()
+        .map(|(i, &rdepth)| InitRx {
+            idx: i,
+            explicit: None,
+            rdepth,
+            serial: i,
+        })
+        .collect();
+    assert_eq!(order_init(&rx, 10), Ok(vec![2, 3, 5, 6, 1, 4, 7, 0]));
+}
+
+fn absdir(tag: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
+    let base = std::env::var_os("SCRATCH_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let dir = base.join(format!("lborder_{}_{}", tag, std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, text) in files {
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+    dir
+}
+
+fn load(dir: &std::path::Path, root: &str, mode: CompatMode) -> Patch {
+    let path = dir.join(root);
+    let text = std::fs::read_to_string(&path).unwrap();
+    let (mut p, _) =
+        crate::pdtree::load_patch_file_mode(path.to_str().unwrap(), &text, mode).expect("loads");
+    p.compat = mode;
+    p
+}
+
+const INNER: &str =
+    "#N canvas 0 0 450 300 10;\n#X obj 20 20 loadbang;\n#X obj 20 50 print inner;\n\
+                     #X connect 0 0 1 0;\n";
+const OUTER: &str =
+    "#N canvas 0 0 450 300 10;\n#X obj 20 20 loadbang;\n#X obj 20 50 print outer\\$1;\n\
+                     #X obj 200 20 print;\n#X obj 200 50 lbt_inner;\n#X obj 200 110 lbt_inner;\n\
+                     #X connect 0 0 1 0;\n";
+const ROOT: &str = "#N canvas 0 0 450 300 10;\n#X obj 20 20 loadbang;\n#X obj 20 50 print root;\n\
+                    #X obj 200 20 print;\n#X obj 200 50 lbt_outer 7;\n#X obj 200 80 osc~ 440;\n\
+                    #X obj 200 110 lbt_outer 8;\n#N canvas 0 0 450 300 sub 0;\n#X obj 20 20 loadbang;\n\
+                    #X obj 20 50 print sub;\n#X connect 0 0 1 0;\n#X restore 400 20 pd sub;\n\
+                    #X connect 0 0 1 0;\n";
+
+fn files() -> [(&'static str, &'static str); 3] {
+    [
+        ("lbt_inner.pd", INNER),
+        ("lbt_outer.pd", OUTER),
+        ("lbt_root.pd", ROOT),
+    ]
+}
+
+/// The labels of the static schedule's loadbang-instant prints, in order.
+fn static_prints(p: &Patch) -> Vec<String> {
+    ControlPlan::build(&desugar_gui(p))
+        .expect("lowers")
+        .expect("engaged")
+        .root_ops
+        .iter()
+        .filter_map(|o| match o {
+            CtlOp::Print { label, .. } => Some(label.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The labels the run-time queue prints in its first `ms` (48 kHz, 64 samples), in order.
+fn queue_prints(p: &Patch) -> Vec<String> {
+    ControlPlan::build(&desugar_gui(p))
+        .expect("lowers")
+        .expect("engaged")
+        .queue
+        .expect("a run-time queue plan")
+        .run(48000.0, 64)
+        .into_iter()
+        .map(|(_, label, _)| label)
+        .collect()
+}
+
+/// The front end's canvas tree tells instances from sub-patches, and the static schedule fires the jp348 shape in
+/// Pd's order in both pd modes; hvcc mode has no tree and keeps hvcc's order.
+#[test]
+fn jp348_loaded_static_schedule() {
+    let dir = absdir("static", &files());
+    for mode in PD_MODES {
+        let p = load(&dir, "lbt_root.pd", mode);
+        let abs: Vec<bool> = p.pd_canvases.values().map(|c| c.abstraction).collect();
+        assert_eq!(
+            abs,
+            vec![true, true, true, true, true, true, false],
+            "{:?}",
+            mode
+        );
+        assert_eq!(walk(&p.pd_canvases), vec![2, 3, 1, 5, 6, 4, 7, 0]);
+        assert_eq!(
+            static_prints(&p),
+            vec!["inner", "inner", "outer7", "inner", "inner", "outer8", "sub", "root"],
+            "{:?}",
+            mode
+        );
+    }
+    let p = load(&dir, "lbt_root.pd", CompatMode::Hvcc);
+    assert!(p.pd_canvases.is_empty());
+    assert_eq!(
+        static_prints(&p),
+        vec!["inner", "inner", "inner", "inner", "outer7", "outer8", "sub", "root"]
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The run-time queue takes the same order: a `metro` the root's loadbang starts puts the jp348 shape on the queue.
+#[test]
+fn jp348_loaded_queue() {
+    let root = ROOT.replace("#X obj 200 80 osc~ 440;\n", "#X obj 200 80 metro 10000;\n")
+        + "#X connect 0 0 4 0;\n";
+    let mut f = files();
+    f[2].1 = &root;
+    let dir = absdir("queue", &f);
+    for mode in PD_MODES {
+        let p = load(&dir, "lbt_root.pd", mode);
+        assert_eq!(
+            queue_prints(&p),
+            vec!["inner", "inner", "outer7", "inner", "inner", "outer8", "sub", "root"],
+            "{:?}",
+            mode
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
