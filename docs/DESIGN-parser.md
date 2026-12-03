@@ -846,20 +846,26 @@ audio and trace exact vs libpd.
 The flattening, the expansion of abstractions, the DSP-order walk of nested canvases and the signal resolver recurse
 once per level, and the code that emits and drops the resolved `Signal` tree recurses over it the same way. Three named
 limits refuse a patch past them with one `error:` before any recursion runs out of stack (Pd's own DSP sort,
-`pd_canvas_walk` in `lower/delay.rs`, runs on an explicit stack in the same order and has no limit):
+`pd_canvas_walk` in `lower/delay.rs`, runs on an explicit stack in the same order and has no limit; the pd modes'
+walk of nested canvases, `pd_dsp_walk_nested`, gives each signal connection to the deepest canvas holding both its
+ends once, so its time grows with the connections, not with them times the depth). A fourth bounds the control
+simulation, which runs on its own thread of `CTL_STACK_BYTES` (1 GiB):
 
 | Limit | Value | Bounds | Error (at) |
 |---|---|---|---|
 | `pdparse::MAX_CANVAS_DEPTH` | 2048 | canvas nesting: the root is depth 1, each `[pd]` sub-patch or abstraction instance one more than the canvas of its box | ``record N: this canvas is nested D deep (sub-patches and abstraction instances), more than pdlang's limit of 2048 (MAX_CANVAS_DEPTH)`` (the `#N canvas` record); for an abstraction ``abstraction `NAME` (`FILE`): this canvas is nested ...`` (its box) |
 | `pdparse::MAX_CANVASES` | 4095 | canvases of a patch, the root included: the k-th canvas's nodes are numbered from `SUB_BASE * k` (`SUB_BASE` = 2^20), and a node number must fit 32 bits | ``record N: this canvas is canvas K of the patch (sub-patches and abstraction instances), more than pdlang's limit of 4095 (MAX_CANVASES)`` |
 | `resolve::MAX_SIGNAL_DEPTH` (`lower/resolve.rs`) | 2048 | the depth of the signal graph feeding a sink: a box whose output is resolved inside 2048 nested resolutions (each box's input is resolved inside its own) is refused: `osc~ -> 2047 x [*~ 1] -> dac~` compiles, one more `*~` is refused at the `osc~` | ``` `CLASS` (object N): the signal chain through it is more than 2048 objects deep, pdlang's limit (MAX_SIGNAL_DEPTH)``` (the first box past the limit, counted from the sink) |
+| `MAX_DEPTH_SIM` (`pdlang-control` `control/sim.rs`) | 4096 | the nesting of synchronous control messages the compile-time simulation (the static loadbang / timed schedule) follows: a send nested inside 4096 others is refused. Its text says why: when an object on the nesting is entered again while its own send is in progress, a message loop; else a chain of distinct objects (`loadbang -> [1( -> 4480 x [+ 1]`) | a chain: ``` `CLASS` (object N): a control message chain more than 4096 messages deep is not supported```; a loop: ``` `CLASS` (object N): control message recursion (a message loop) is not supported``` (the box the 4097th nested message reaches) |
 
 Stack per level, measured as the smallest main-thread stack (`ulimit -s`) a compile passes with, at two depths of each
 probe (`osc~ -> N x [*~ 1] -> dac~`; N nested `[pd]` sub-patches or N nested abstractions passing an `osc~` out), the
 same in the three modes: a release build 2.4 KB a signal-chain level (2.4 MB at 1000, 4.7 MB at 2000) and 2.0 KB a
 canvas level (2.0 MB at 1000), so a patch at both limits fits an 8 MB main thread; a debug build 20 KB a signal-chain
-level and 8.6 KB a canvas level, so its 8-10 MB main thread holds about 450 chain levels and 1100 canvas levels, and a
-compile at the limits needs about 41 MB (signal) and 18 MB (canvases). A build of the compiler with a smaller stack
+level and 8.6 KB a canvas level, so a compile at the limits needs about 41 MB (signal) and 18 MB (canvases), more
+than an 8-10 MB main thread holds. So the driver (`main_entry` in `crates/pdlang-driver/src/lib.rs`) runs every
+command on a thread of 256 MB (`MAIN_STACK_BYTES`), and a debug build refuses a deep patch as a release build does.
+The wasm32 compiler calls the driver on its main stack (`pdlang_run`). A build of the compiler with a smaller stack
 (the wasm32 compiler's `WASMC_STACK_MB`) sizes it from these numbers; a unit test at the limits runs its body on a
 thread of its own stack (`lower/resolve/depth_tests.rs`, `pdtree/depth_tests.rs`: 256 MB).
 
