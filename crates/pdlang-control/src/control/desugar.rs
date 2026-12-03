@@ -3215,8 +3215,8 @@ pub(super) const SIGNAL_LIFTED_VALUE_CLASSES: &[&str] = &[
     "dbtopow", "dbtorms", "powtodb", "rmstodb", "change", "swap", "pack", "unpack", "list",
 ];
 
-/// The `list` sub-selectors [`SIGNAL_LIFTED_VALUE_CLASSES`]'s `list` covers (`list store`, `list fromsymbol` and
-/// `list tosymbol` keep their refusal).
+/// The `list` sub-selectors [`SIGNAL_LIFTED_VALUE_CLASSES`]'s `list` covers (`list store` keeps its refusal; the
+/// pd modes also lift `list fromsymbol` and `list tosymbol`, Pd's objects there: [`is_signal_lifted_value`]).
 const SIGNAL_LIFTED_LIST_TYPES: &[&str] = &["append", "prepend", "split", "trim", "length"];
 
 /// Is `n` one of [`SIGNAL_LIFTED_VALUE_CLASSES`]? A `sel` / `select` / `route` is one only with float cases: a
@@ -3225,8 +3225,8 @@ const SIGNAL_LIFTED_LIST_TYPES: &[&str] = &["append", "prepend", "split", "trim"
 /// is one only with float slots (a number, `f` or `float`; `pack`'s no-argument default is two float slots): a
 /// symbol or pointer slot keeps its refusal, except an `unpack` symbol slot (`s` / `symbol`) in the pd modes. A `list` is one with a [`SIGNAL_LIFTED_LIST_TYPES`] sub-selector (or
 /// none: `list append`) and no creation argument after it; in the pd modes (`pd`) also `list append` / `list
-/// prepend` with float arguments, `list split` with one float argument and `[list <float>...]` (Pd's `list_new`:
-/// `list append` with those arguments).
+/// prepend` with float arguments, `list split` with one float argument, `[list <float>...]` (Pd's `list_new`:
+/// `list append` with those arguments) and `list fromsymbol` / `list tosymbol`.
 fn is_signal_lifted_value(n: &Node, pd: bool) -> bool {
     if n.kind != NodeKind::Object || !SIGNAL_LIFTED_VALUE_CLASSES.contains(&n.name.as_str()) {
         return false;
@@ -3249,6 +3249,7 @@ fn is_signal_lifted_value(n: &Node, pd: bool) -> bool {
             let nums = |a: &[Arg]| a.iter().all(|x| matches!(x, Arg::Num(_)));
             match n.args.as_slice() {
                 [] => true,
+                [Arg::Sym(s), ..] if s == "fromsymbol" || s == "tosymbol" => pd,
                 [Arg::Sym(s)] => SIGNAL_LIFTED_LIST_TYPES.contains(&s.as_str()),
                 [Arg::Sym(s), rest @ ..] if s == "append" || s == "prepend" => pd && nums(rest),
                 [Arg::Sym(s), Arg::Num(_)] if s == "split" => pd,

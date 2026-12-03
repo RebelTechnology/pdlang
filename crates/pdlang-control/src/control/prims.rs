@@ -143,6 +143,20 @@ pub(super) const PD_RANDOM: &str = "@hv __pd_random";
 /// bounded by the Sim's recursion depth (the run-time queue builds `expand::pd_until_tmpl` instead). Never built in
 /// hvcc mode.
 pub(super) const PD_UNTIL: &str = "@hv __pd_until";
+/// A user `list fromsymbol` under `-fcompat=libpd` / `pdlang`, Pd's object as one primitive (src/x_list.c
+/// `list_fromsymbol_symbol`): a symbol in, the list of its bytes out (`Sim::pd_list_fromsymbol`). The static
+/// schedule models it; the run-time queue refuses it ([`PD_LIST_SYM_QUEUE_REFUSAL`]). Never built in hvcc mode.
+pub(super) const PD_LIST_FROMSYM: &str = "@hv __pd_list_fromsymbol";
+/// A user `list tosymbol` under `-fcompat=libpd` / `pdlang`, Pd's object as one primitive (src/x_list.c
+/// `list_tosymbol_list`): a list of character codes in, the symbol they spell out (`Sim::pd_list_tosymbol`). The
+/// static schedule models it; the run-time queue refuses it ([`PD_LIST_SYM_QUEUE_REFUSAL`]). Never built in hvcc
+/// mode.
+pub(super) const PD_LIST_TOSYM: &str = "@hv __pd_list_tosymbol";
+/// The run-time queue's refusal of a pd-mode `list fromsymbol` / `list tosymbol` ([`PD_LIST_FROMSYM`],
+/// [`PD_LIST_TOSYM`]): the queue holds no run-time-length list and makes no symbol at run time.
+pub(crate) const PD_LIST_SYM_QUEUE_REFUSAL: &str =
+    "`list fromsymbol` / `list tosymbol` on the run-time queue (a list whose length is a run-time symbol's, or a \
+     symbol made at run time) is not modelled; only the static loadbang schedule lowers them";
 /// Cycle 127 (w1-pdmtof, D2): a user `mtof` / `ftom` / `dbtopow` / `dbtorms` / `powtodb` / `rmstodb` under
 /// `-fcompat=libpd` / `pdlang`, Pd 0.56-5's x_acoustics function as one control unop primitive
 /// ([`super::UnOp::PdMtof`] ..., [`super::pd_acoustic`]). Never built in hvcc mode. Named like the `@hv_obj log2`

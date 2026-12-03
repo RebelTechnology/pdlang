@@ -1,6 +1,6 @@
 //! Static-path expansion of libs/pd abstractions and heavy-language objects into `@hv` primitive templates.
 
-use super::prims::PD_UNTIL;
+use super::prims::{PD_LIST_FROMSYM, PD_LIST_TOSYM, PD_UNTIL};
 use super::{
     bng_names_empty, case_hash, cerr, lib_template, table_ref, Arg, HashSet, Node, NodeKind,
     HV_CAST_B, HV_CEIL, HV_FLOOR, HV_IF, HV_LIST, HV_PACK, HV_RANDOM, HV_SLICE, HV_SWITCH,
@@ -855,6 +855,22 @@ pub(super) fn pd_until_static_tmpl() -> Tmpl {
     )
 }
 
+/// A user `list fromsymbol` (`from`) or `list tosymbol` under `-fcompat=libpd` / `pdlang`: one [`PD_LIST_FROMSYM`] /
+/// [`PD_LIST_TOSYM`] primitive between the object's one inlet and its outlet (Pd's classes have no other). Every
+/// path builds it: the static schedule runs it (`Sim::pd_list_fromsymbol` / `Sim::pd_list_tosymbol`), the run-time
+/// queue refuses it by name. hvcc mode keeps [`expansion`]'s refusal (hvcc's `__list` has neither type).
+pub(super) fn pd_list_sym_tmpl(from: bool) -> Tmpl {
+    let prim = if from { PD_LIST_FROMSYM } else { PD_LIST_TOSYM };
+    tmpl(
+        vec![
+            TObj::Inlet(0),
+            TObj::Outlet(0),
+            TObj::Obj(prim.to_string(), Vec::new()),
+        ],
+        &[(0, 0, 2, 0), (2, 0, 1, 0)],
+    )
+}
+
 /// Cycle 116 (w1-pdrandom, D2): a user `random` under `-fcompat=libpd` / `pdlang` is Pd's object, one
 /// [`PD_RANDOM`] primitive between its two inlets and its outlet (every path: the static and timed expansion and
 /// the run-time queue's). Pd's creation arg is `A_DEFFLOAT` (`x_misc.c:93-94`): none is 0, extra args are ignored
@@ -964,6 +980,11 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
     // element 0 of the node's stored list).
     if pd && n.kind == NodeKind::Object && n.name == "list" {
         match n.args.as_slice() {
+            // `list fromsymbol` / `list tosymbol`: Pd's objects (src/x_list.c), each one primitive; `list_new`
+            // ignores any further atom.
+            [Arg::Sym(s), ..] if s == "fromsymbol" || s == "tosymbol" => {
+                return Ok(Some(pd_list_sym_tmpl(s == "fromsymbol")))
+            }
             [Arg::Sym(s), _, ..] if s == "prepend" || s == "append" || s == "store" => {
                 return Ok(Some(list_tmpl(n.args.clone())))
             }

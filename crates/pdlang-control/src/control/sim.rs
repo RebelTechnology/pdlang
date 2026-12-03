@@ -1,7 +1,7 @@
 //! The static schedule: the compile-time message simulation `Sim` (loadbang / del dispatches).
 
 use super::msg::SYMBOLATOM_REFUSAL;
-use super::prims::{list_initial, HV_SYMATOM, PD_UNTIL};
+use super::prims::{list_initial, HV_SYMATOM, PD_LIST_FROMSYM, PD_LIST_TOSYM, PD_UNTIL};
 use super::symvals::{pd_bang_post_words, pd_no_bang_entry};
 use super::{
     atom_hash, binop_arg_mode, binop_eval, binop_eval_raw, binop_nan_insensitive, binop_nan_text,
@@ -285,6 +285,86 @@ pub(super) fn pd_list_atoms(msg: &[MAtom]) -> Vec<MAtom> {
         [MAtom::Sym(s), a] if s == "symbol" || s == "float" => vec![a.clone()],
         _ => msg.to_vec(),
     }
+}
+
+/// The name of the message Pd posts "no method for" when `msg` reaches a class without a method for it: the
+/// selector (`bang` for a bang or an empty list, `float` for a float or a list led by one).
+fn pd_no_method_sel(msg: &[MAtom]) -> String {
+    match msg {
+        [] | [MAtom::Bang, ..] => "bang".to_string(),
+        [MAtom::F(_), ..] => "float".to_string(),
+        [MAtom::Sym(s)] if s == "list" => "bang".to_string(),
+        [MAtom::Sym(s), MAtom::F(_), ..] if s == "list" => "float".to_string(),
+        [a, ..] => sym_of(a).unwrap_or("?").to_string(),
+    }
+}
+
+/// Pd's `list fromsymbol` (src/x_list.c `list_fromsymbol_symbol`) on `msg`: the bytes of the symbol's name as floats
+/// (`(unsigned char) s_name[n]`, `strlen` of them: the empty symbol gives the empty list). The class has only a
+/// symbol method, which a `symbol s` message and a list led by a symbol reach (`pd_defaultlist`: one symbol atom;
+/// `obj_list`: the atoms after the first go to inlets the class does not have, the first to the symbol method,
+/// src/m_class.c / src/m_obj.c). Anything else is Pd's "no method" error post: `Err`, the refusal.
+pub(super) fn pd_list_fromsymbol(msg: &[MAtom]) -> Result<Vec<MAtom>, String> {
+    let name = match msg {
+        [MAtom::Sym(s)] if s == "symbol" => Some(String::new()),
+        [MAtom::Sym(s), x, ..] if (s == "symbol" || s == "list") && is_sym(x) => {
+            sym_of(x).map(str::to_string)
+        }
+        _ => None,
+    };
+    match name {
+        Some(name) => Ok(name.bytes().map(|b| MAtom::F(b as f32)).collect()),
+        None => Err(format!(
+            "a message other than a symbol, or a list led by one (vanilla Pd posts \"list fromsymbol: no method \
+             for '{}'\"), is not modelled by the static loadbang schedule",
+            pd_no_method_sel(msg)
+        )),
+    }
+}
+
+/// Pd's `list tosymbol` (src/x_list.c `list_tosymbol_list`) on `msg`: the symbol whose characters are the list's
+/// atoms, each `(char) atom_getfloatarg(i, ...)` (a symbol atom reads 0), up to the first 0. The class has only a
+/// list method, which a bang (the empty list: the empty symbol), a float and a `symbol` message reach too
+/// (`pd_defaultbang` / `_float` / `_symbol`, src/m_class.c). Modelled are the characters `!` to `~` other than `,`
+/// `;` `\` `$`, which Pd's `print` writes as they are (`atom_string`, src/m_atom.c, escapes those four and a space).
+/// `Err`, the refusal: a message of another selector (Pd's "no method" post) and a code of another character (a
+/// code outside a C `char` or a non-finite one has no defined conversion).
+pub(super) fn pd_list_tosymbol(msg: &[MAtom]) -> Result<String, String> {
+    let atoms: Vec<MAtom> = match msg {
+        [] | [MAtom::Bang] => Vec::new(),
+        [MAtom::Sym(s)] if matches!(s.as_str(), "bang" | "list" | "symbol" | "float") => Vec::new(),
+        [MAtom::Sym(s), rest @ ..] if s == "list" => rest.to_vec(),
+        [MAtom::Sym(s), a] if s == "symbol" || s == "float" => vec![a.clone()],
+        [MAtom::F(_), ..] => msg.to_vec(),
+        _ => {
+            return Err(format!(
+                "a message of another selector than bang, float, symbol or list (vanilla Pd posts \"list \
+                 tosymbol: no method for '{}'\") is not modelled by the static loadbang schedule",
+                pd_no_method_sel(msg)
+            ))
+        }
+    };
+    let mut s = String::new();
+    for a in &atoms {
+        let v = match a {
+            MAtom::F(v) => *v,
+            _ => 0.0,
+        };
+        let c = v.trunc();
+        if c == 0.0 {
+            break;
+        }
+        let ok = (33.0..=126.0).contains(&c) && !matches!(c as u8, b',' | b';' | b'\\' | b'$');
+        if !ok {
+            return Err(format!(
+                "a character code of {} (only the codes of the characters `!` to `~` other than `,` `;` `\\` `$` \
+                 are modelled) is not modelled by the static loadbang schedule",
+                v
+            ));
+        }
+        s.push(c as u8 as char);
+    }
+    Ok(s)
 }
 
 /// The message a pd-mode message box sends for its evaluated atoms `m`, as the simulation carries it. Pd's box
@@ -752,6 +832,13 @@ impl<'a> Sim<'a> {
     fn lifted_input_refusal(&self, node: usize, inlet: usize, msg: &[MAtom]) -> Option<String> {
         let (org, class) = self.syn_origin.get(&node)?;
         if !self.lifted.contains(org) {
+            return None;
+        }
+        // Pd's `list fromsymbol` / `list tosymbol` refuse what they do not model themselves (`Sim::prim`).
+        if self
+            .node(node)
+            .is_ok_and(|x| x.name == PD_LIST_FROMSYM || x.name == PD_LIST_TOSYM)
+        {
             return None;
         }
         let float = matches!(msg, [MAtom::F(_)]);
@@ -1544,6 +1631,23 @@ impl<'a> Sim<'a> {
         }
         if nm == super::PD_SYMBOL {
             self.pd_symbol(n, inlet, msg, cur, ops, depth)?;
+            return Ok(true);
+        }
+        if nm == PD_LIST_FROMSYM || nm == PD_LIST_TOSYM {
+            let org = self.syn_origin.get(&node).map_or(node, |o| o.0);
+            let out = if nm == PD_LIST_FROMSYM {
+                pd_list_fromsymbol(msg).map(|a| pd_list_out(&a))
+            } else {
+                pd_list_tosymbol(msg).map(|s| sym_msg(sym_atom(&s)))
+            };
+            let class = if nm == PD_LIST_FROMSYM {
+                "list fromsymbol"
+            } else {
+                "list tosymbol"
+            };
+            let out =
+                out.map_err(|why| format!("control: `list` (node {}): `{}`: {}", org, class, why))?;
+            self.emit(node, 0, &out, cur, ops, depth)?;
             return Ok(true);
         }
         if nm == HV_PACK
@@ -2539,6 +2643,8 @@ pub(super) fn print_only_nodes(
                     || n.name == PD_RANDOM
                     // A pd-mode `until` refuses a symbol by name (`Sim::pd_until`) and outputs only bangs.
                     || n.name == PD_UNTIL
+                    // A pd-mode `list fromsymbol` takes a symbol and outputs only floats.
+                    || n.name == PD_LIST_FROMSYM
                     // Cycle 50: `__tabread` drops a non-float on inlet 0 and takes a symbol on
                     // inlet 1 (`set`), outputting only floats; `__tabwrite` takes a symbol on
                     // inlet 2 and never sends; the length source outputs one float.
@@ -2570,6 +2676,8 @@ pub(super) fn print_only_nodes(
                         || n.name == HV_SLICE
                         // Cycle 44: `__list` forwards (and tags) symbols.
                         || n.name == HV_LIST
+                        // A pd-mode `list tosymbol` outputs a symbol.
+                        || n.name == PD_LIST_TOSYM
                         // Cycle 45 (timed path): `pipe` schedules a copy of the whole
                         // message (`flush` / `clear` are its commands).
                         || (timed && n.name == "pipe")));
@@ -2739,6 +2847,8 @@ pub(super) fn pd_sym_ready(n: &Node) -> bool {
             || n.name == HV_SLICE
             || n.name == PD_RANDOM
             || n.name == PD_UNTIL
+            || n.name == PD_LIST_FROMSYM
+            || n.name == PD_LIST_TOSYM
             || n.name == HV_IF
             || n.name == super::soundfiler::SF_EMBEDDED
             || is_bang_obj(n)

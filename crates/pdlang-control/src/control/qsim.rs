@@ -4,6 +4,7 @@ use super::host::{
     PD_NBX_SET_REFUSAL, QUEUE_DEPTH_REFUSAL, QUEUE_FLAT_STMTS_REFUSAL, QUEUE_LOOP_REFUSAL,
     QUEUE_TARGETS_REFUSAL,
 };
+use super::prims::{PD_LIST_FROMSYM, PD_LIST_SYM_QUEUE_REFUSAL, PD_LIST_TOSYM};
 use super::symvals::{
     pd_bang_qpost, pd_no_bang_box_q, pd_no_bang_entry, pd_pack_has_sym_slot, pd_sel_bang_qpost,
     PD_ROUTE1, PD_SEL1, PD_SEL_ANY_REFUSAL, PD_TRIGGER_ANY_REFUSAL,
@@ -1794,6 +1795,9 @@ impl<'a> QSim<'a> {
             && matches!(n.args.first(), Some(Arg::Sym(t)) if PD_QUEUE_LIST_TYPES.contains(&t.as_str()))
         {
             return self.pd_list_q(node, n, inlet, msg, out, depth);
+        }
+        if nm == PD_LIST_FROMSYM || nm == PD_LIST_TOSYM {
+            return Err(cerr(n, PD_LIST_SYM_QUEUE_REFUSAL));
         }
         if is_hv_prim(n) {
             return Err(cerr(n, QUEUE_OBJ_REFUSAL));
