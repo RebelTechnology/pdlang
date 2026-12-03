@@ -14,8 +14,8 @@
 #                     # leg (harness/plibpd.py vs harness/baselines/plibpd-<mode>.json) and the
 #                     # FascinationMachine vs libpd leg (harness/fmpd.py vs harness/baselines/fmpd-<mode>.json);
 #                     # then the legs
-#                     # tests, extlib, fm-gate,
-#                     # plib-gate, forms-gate and vanilla-inv, in that order (hvcc mode's expected
+#                     # tests, extlib, vanilla-inv,
+#                     # fm-gate and plib-gate, in that order (hvcc mode's expected
 #                     # refusals are the tests leg's `refused` rows, tests/cases/hvrefused.mk; mainline hvcc's
 #                     # supported.md rows its tests/cases/hvscope.mk rows)
 #   ci/run.sh bench   # harness/bench_pd.py + harness/bench_fm.py on a release pdlang (each mode vs hvcc -O2
@@ -58,8 +58,6 @@
 #                     # a patch that newly matches is reported (`--gate-all`), never a failure
 #   ci/run.sh fm-gate # cargo build + the `full` leg that FAILS unless every gated FascinationMachine patch
 #                     # (FM_GATE_PATCHES: I-V) is `PARITY MATCH` vs hvcc (native + wasm)
-#   ci/run.sh forms-gate
-#                     # cargo build + the `full` leg harness/forms/gate.py (every passing form-inventory sig row)
 #   ci/run.sh vanilla-inv
 #                     # cargo build + the `full` leg harness/forms/vanilla.py --check: every box vanilla Pd 0.56-5
 #                     # (libpd) creates, re-created in libpd and compiled by pdlang in each mode, keeps its row of
@@ -481,13 +479,10 @@ full () {
   done
   tests_run "$BIN"  # the compliance test suite (tests/): make -C tests validate check
   extlib_run "$BIN"  # externals/build.sh for native, wasm32 and arm; the arm pools hold the classes; lrshift~ / choice patches equal bit for bit native vs wasm32 under wasmtime; an lrshift~ patch links for thumbv7em
-  # Cheap legs before the forms gate (~31 min, the longest leg), so a failure in one
-  # of them shows within minutes rather than after it (operator 2026-11-25).
   vanilla_inv_run "$BIN"
   fm_gate_run "$BIN"
   plib_gate_run "$BIN"
-  forms_gate_run "$BIN"
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; every check of the compliance test suite (tests/: expr~, fexpr~, control expr (expr~ and control expr in hvcc mode vs hvcc's own C too, native and wasm32, a thumbv7em link) and the table signal objects tabread~ / tabread4~ / tabwrite~ / tabosc4~ / tabplay~, value / v, switch~, the array subcommands, run-time tables, constant set / symbol re-targets, route with symbol arguments, tabsend~ / tabreceive~, vsnapshot~, print~, delread~'s delay time and live control in reblocked canvases, the built-in C externals lrshift~ / bob~ / choice and loop~ compiled from a descriptor loaded with --ext-path vs libpd, and hvcc-mode tabread~ / tabread4~, tabwrite~, tabosc4~, the cyclone signal objects, host MIDI input and output, and host parameters, their descriptors and the run-time control they drive vs hvcc's own C, and the maths objects' -fmath=host builds with the libm map, byte for byte the default build's render, among its rows) passes; the C externals library of externals/build.sh builds for native, wasm32 and thumbv7em, its avg~ / lrshift~ / choice patches render bit for bit equal natively and on wasm32 under wasmtime (the choice patch reaches the shim's heap-full exit there too), an avg~ patch links for thumbv7em with the OWL flags and its -emit-header names the library and the setup symbols (extlib); FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv)"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; every check of the compliance test suite (tests/: expr~, fexpr~, control expr (expr~ and control expr in hvcc mode vs hvcc's own C too, native and wasm32, a thumbv7em link) and the table signal objects tabread~ / tabread4~ / tabwrite~ / tabosc4~ / tabplay~, value / v, switch~, the array subcommands, run-time tables, constant set / symbol re-targets, route with symbol arguments, tabsend~ / tabreceive~, vsnapshot~, print~, delread~'s delay time and live control in reblocked canvases, the built-in C externals lrshift~ / bob~ / choice and loop~ compiled from a descriptor loaded with --ext-path vs libpd, and hvcc-mode tabread~ / tabread4~, tabwrite~, tabosc4~, the cyclone signal objects, host MIDI input and output, and host parameters, their descriptors and the run-time control they drive vs hvcc's own C, and the maths objects' -fmath=host builds with the libm map, byte for byte the default build's render, among its rows) passes; the C externals library of externals/build.sh builds for native, wasm32 and thumbv7em, its avg~ / lrshift~ / choice patches render bit for bit equal natively and on wasm32 under wasmtime (the choice patch reaches the shim's heap-full exit there too), an avg~ patch links for thumbv7em with the OWL flags and its -emit-header names the library and the setup symbols (extlib); FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv)"
 }
 
 # bench tier: MEASUREMENT, not a pass/fail gate. harness/bench_pd.py (hvcc speed patches + kernel
@@ -1525,32 +1520,7 @@ plib_gate () {
   say "plib-gate tier: PASS"
 }
 
-# forms gate leg: harness/forms/gate.py runs every PASSING signal row of the per-object form inventory
-# (harness/forms/) through sweep.py and exits non-zero on any failure. ~5 min.
-forms_gate_run () {
-  local bin="$1" t0 rc
-  t0=$(date +%s)
-  cd "$ROOT" || fail "no repo root"
-  say "forms gate: harness/forms/gate.py (B-OP6 form inventory, every passing sig row of batch 19 and of the later sig lists; one leg, sig: batches 1, 3, 4 and 10-18's sig rows (and cycles 82-86's sig lists) are tests/cases/hvfsig.mk, the MIDI rows tests/cases/hvfmidi.mk, the host-parameter rows tests/cases/hvfpar.mk, every ctl row tests/cases/hvfctl.mk)"
-  python3 "$HARNESS/forms/gate.py" --pdlang "$bin" --scratch "$SCRATCH_DIR/pdlang_forms_gate"
-  rc=$?
-  echo "forms gate wall time: $(( $(date +%s) - t0 )) s"
-  [ $rc -eq 0 ] || fail "forms gate: a form row that matched hvcc no longer does (or a runner error) (rc=$rc)"
-  echo "forms gate: PASS"
-}
-
-forms_gate () {
-  versions
-  cd "$SRC" || fail "cannot cd to $SRC"
-  say "cargo build"
-  cargo build || fail "cargo build failed"
-  BIN="$CARGO_TARGET_DIR/debug/pdlang"
-  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
-  forms_gate_run "$BIN"
-  say "forms-gate tier: PASS"
-}
-
-# vanilla-inv: GATED, a leg of `full` (after the forms gate): harness/forms/vanilla.py --check lists
+# vanilla-inv: GATED, a leg of `full` (after extlib): harness/forms/vanilla.py --check lists
 # pd_objectmaker's creators in the image's libpd (Pd 0.56-5) again, creates every box of
 # harness/forms/vanilla-0.56-5.tsv in libpd (one process each), compiles its probe with pdlang in hvcc,
 # libpd and pdlang mode, and FAILS when the row set, a Pd cell (created, class, inlets / outlets) or a
@@ -1728,7 +1698,6 @@ example () {
 case "${1:-}" in
   quick) quick ;;
   fm-gate) fm_gate ;;
-  forms-gate) forms_gate ;;
   vanilla-inv) vanilla_inv ;;
   example) example ;;
   full)  full ;;
@@ -1752,5 +1721,5 @@ case "${1:-}" in
   cyclone-ext) shift; cyclone_ext "$@" ;;
   inexact) shift; inexact "$@" ;;
   inexact-gate) shift; inexact_gate "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|vanilla-inv|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|model|ctlvec [control_vectors.py args]|tests|extlib|cyclone-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|vanilla-inv|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|model|ctlvec [control_vectors.py args]|tests|extlib|cyclone-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate}" >&2; exit 2 ;;
 esac

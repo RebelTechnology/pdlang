@@ -176,7 +176,7 @@ The suite's `refused` rows (`tests/cases/hvrefused.mk`) never run hvcc.
   (`python3 harness/refcache.py summary <stats file> --by-kind` adds the per-kind split; the stats file is
   `$SCRATCH_DIR/refcache-stats.<pid>`, one line per event, appended by every harness process).
 - **The Curator's cold check.** After any hvcc, toolchain, image, harness or shim change, and every few cycles:
-  `PDLANG_REFCACHE=verify bash ci/run.sh full` (or `sweep`, `cyclone`, `forms-gate`). Every cached
+  `PDLANG_REFCACHE=verify bash ci/run.sh full` (or `sweep`, `cyclone`). Every cached
   reference is rebuilt from scratch and compared with the store; exit non-zero names the key of any difference.
   Then the store is wrong: remove the named `entries/<key>` (or the whole store) and find out why before trusting
   any cached run. A store that has never been verified after a toolchain change is not evidence.

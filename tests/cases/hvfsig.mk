@@ -1,6 +1,6 @@
 # pdlang's hvcc-mode signal probes of the form inventory (harness/forms/probes/, and the probes of its follow-up
-# lists in harness/testdata/<topic>/): the sig leg of the forms gate (harness/forms/gate.py, harness/sweep.py), list
-# by list as it moves here. Each patch is a verbatim copy of such a probe (an abstraction it loads beside it under
+# lists in harness/testdata/<topic>/): every passing signal row of the inventory, under one comment per row list.
+# Each patch is a verbatim copy of such a probe (an abstraction it loads beside it under
 # its own name), which harness/irdiff_mode.sh and unit tests still read, judged against mainline hvcc's own C (the hvcc
 # goldens, golden/hvcc/; tests/README.md): its audio `exact`, its trace line-exact, and `fma`, the fused
 # multiply-add and fast-math bars the leg held (tests/README.md "The forms sig leg in the suite"), each also on
