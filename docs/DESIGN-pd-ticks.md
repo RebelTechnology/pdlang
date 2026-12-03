@@ -543,15 +543,13 @@ canvas's `[loadbang]`s in creation order.
 (a `float 0` body, or a `tgl` with no send / receive name left) and that has an outgoing connection becomes an init
 source: its node index is taken by a NEW `loadbang` -> a NEW `[<value>(` -> the GUI body, which moves to a new index
 with all its edges and its `nesting` entry. The loadbang sits at the GUI's place (index and nesting), so the init
-receivers' order (`hvinit::order_init`: deeper canvases first, then file position) puts it where the GUI is. No
+receivers' order (`hvinit::pd_init_order`, below) puts it where the GUI is. No
 lower or queue file changed; hvcc mode is unchanged (IR equal to master on 1261 comparisons).
 
-Limits (C6): pdlang orders every init receiver (iemgui or `[loadbang]`) by hvcc's rule, deeper canvases first. That
-equals rule G in one canvas, in nested sub-patches and in an abstraction beside the objects of its parent, but not
-when a shallower canvas comes earlier in the file than a deeper one in another branch (probe `g6_order_gap.pd`: Pd
-fires `pd A`'s loadbang before `pd C`/`pd D`'s iemgui, pdlang the reverse; a pure-`[loadbang]` version shows the same),
-nor for Pd's abstractions-first pass. Fixing it needs the canvas tree (and which canvases are abstractions) at the
-two `order_init` callers (`control/plan.rs`, `control/build_queue.rs`). Not modelled: an init iemgui with no
+The pd modes order every init receiver (iemgui or `[loadbang]`) by Pd's load-time walk, abstractions first
+(docs/DESIGN-control-runtime.md section 99): probe `g6_order_gap.pd`, where a shallower canvas comes earlier in the
+file than a deeper one in another branch, fires `pd A`'s loadbang before `pd C`/`pd D`'s iemgui, as Pd does.
+Limits (C6): not modelled: an init iemgui with no
 outgoing connection (its value is unobserved), one whose body is not lowered (it keeps its refusal), the long class
 names (`hslider`, `vslider`, `toggle`: pdlang does not lower them), and the saved state of a GUI without the init
 flag (Pd keeps e.g. a slider's `x_fval` = min; pdlang's body starts at 0).

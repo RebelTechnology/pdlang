@@ -1264,6 +1264,19 @@ impl ControlPlan {
         let static_line = |n: &Node| {
             !timed && patch.compat.follows_pd() && n.kind == NodeKind::Object && n.name == "line"
         };
+        // A pd-mode `trace` left by `desugar::trace::lower_pd_traces` (its count inlet connected in a patch that can
+        // turn Pd's tracing on): its own refusal.
+        let pd_trace = |n: &Node| {
+            patch.compat.follows_pd()
+                && n.kind == NodeKind::Object
+                && n.name == "trace"
+                && super::desugar::trace::trace_args_ok(n)
+        };
+        for n in [s, d] {
+            if pd_trace(n) {
+                return Err(cerr(n, super::desugar::trace::TRACE_TRACING_REFUSAL));
+            }
+        }
         if !is_ctl_supported_m(s, timed) && !static_line(s) {
             return Err(cerr(
                 s,

@@ -244,6 +244,10 @@ abstraction, and the other lowering errors. They are printed as `<file>: error: 
 * Linking, executables, and running a patch.
 * `-g` has no effect.
 * A target other than the host, `wasm32` and `thumbv7em-none-eabihf`.
+* In libpd / pdlang mode, vanilla Pd's `trace` with its count inlet connected in a patch that holds a
+  `set-tracing` message (`pd set-tracing 1` turns Pd's tracing on; a traced message prints a backtrace): refused
+  with the error "is vanilla Pd's \`trace\` with its count inlet connected, in a patch with a \`set-tracing\`
+  message: ...". A `trace` with no connection into its count inlet is lowered in every patch.
 * Fast-math beyond `nnan` on max / min in hvcc mode: `-ffast-math` does nothing else, and clang's finer flags
   (`-fno-honor-nans`, `-fno-honor-infinities`, `-fassociative-math`, ...) are unknown arguments.
 

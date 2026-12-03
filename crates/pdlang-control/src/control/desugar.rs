@@ -2415,9 +2415,9 @@ pub(crate) fn iemgui_init_value(n: &Node) -> Option<f32> {
 /// what it holds: the GUI's node index becomes a NEW `loadbang` that bangs a `float <value>` body, or, for a `tgl`,
 /// sends a NEW mirror `[f <value>]` (set by the body's outlet) into the body (an `on` tgl body is tgl.pd inlined with
 /// `[f 0]`). The body moves to a new index with every edge and its `nesting`. The
-/// `loadbang` keeps the GUI's index and nesting, so the init receivers' order (`hvinit::order_init`: deeper canvases
-/// first, then file position) places it exactly where the GUI is. `patch` is the parsed patch (the GUI records),
-/// `p` the desugared one. Only a GUI whose body is lowered (a `float 0` body, or a `tgl` with no send / receive name
+/// `loadbang` keeps the GUI's index and nesting, so the init receivers' order (`hvinit::pd_init_order`: Pd's
+/// load-time walk, each canvas's boxes in file order) places it exactly where the GUI is. `patch` is the parsed
+/// patch (the GUI records), `p` the desugared one. Only a GUI whose body is lowered (a `float 0` body, or a `tgl` with no send / receive name
 /// left) and that has an outgoing connection there (a send name is one) is rewritten: any other is inert or keeps its
 /// refusal, with its diagnostics unchanged.
 pub(crate) fn lower_iemgui_init(patch: &Patch, p: &Patch) -> Patch {

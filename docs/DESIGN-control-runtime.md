@@ -5123,4 +5123,70 @@ sub-patch, one trigger into `wrap`, `makenote` and a note; `text get`, `text del
 `pnmq_*` (the queue: `loadbang -> metro 300 -> [CLASS]` for the 22 classes, a host bang into `mtof`, `makenote`
 with a float between bangs), each `exact` + `trace` vs libpd in both pd modes (each trace fails on the base).
 
+## 98. `trace`, libpd / pdlang mode (G6, DEL5)
 
+Pd's `trace` (src/x_interface.c at f009fd8d, `trace_new` / `trace_anything`) passes every message of its left inlet
+unchanged while its count (`x_f`, the right inlet's float, 0 at creation) converted to `int` is <= 0. A positive count
+with Pd's tracing off (`backtracer_cantrace`, src/m_obj.c: set only by a `pd set-tracing 1` message) posts `trace
+requested but tracing is not enabled` (an `error:` line of the libpd trace), sets the count to 0 and sends nothing.
+The optional name only labels the backtrace. `desugar::trace::lower_pd_traces`, one of `desugar_gui`'s pd-mode
+rewrites, turns the box into vanilla boxes the static schedule and the queue already lower:
+
+- the right inlet unconnected: a `[t a]` (the count stays 0);
+- connected: `[t a b]`; its `b` bangs a `[f]` holding the count (the right inlet's connections go to `f`'s right
+  inlet), `[>= 1]` (`(int)x_f > 0`) -> `[t f f]`: first `[== 0]` opens or closes a `[spigot]`, then `[sel 1]` ->
+  `[t b b]`: the post (`[trace requested but tracing is not enabled(` -> `[print error]`) and `[0(` into the count;
+  the `a` goes through the `spigot` to a `[t a]` holding the box's outgoing connections. The count is read before the
+  message is sent, as Pd reads it.
+
+The libpd library honours `pd set-tracing 1` (a probe on the suite's oracle prints `trace: ...` and a `backtrace:`
+block): in a patch holding a `set-tracing` atom, a `trace` with its count inlet connected is left and refused
+(`TRACE_TRACING_REFUSAL`); one with it unconnected still lowers. A name argument that is a float other than 0 fails
+Pd's creation (`A_DEFSYM`): that box keeps the unknown-class refusal. hvcc has no `trace`: hvcc mode is unchanged.
+A symbol or selector message through the counting graph on the static schedule needs `spigot`'s `__if` among the
+symbol-ready primitives (`sim::pd_sym_ready`: Pd's `spigot_anything` passes any message). **Tests.**
+`control/desugar/trace_tests.rs`; the compliance suite's `tests/cases/trace.mk` (`ptrc_*`, 5 patches: the five kinds
+of message through an unconnected and a connected count, a count of 2, negative and fractional counts, a metro on
+the queue): `exact` + `trace` vs libpd in both pd modes, 20 of 20 (each row fails on the base).
+
+## 99. Load-time loadbang order, libpd / pdlang mode (G6, DEL2)
+
+Pd fires the loadbangs of a patch it opens by one walk of the canvas tree, `canvas_loadbang` (src/g_canvas.c
+1137-1180 at f009fd8d): `canvas_loadbangabstractions` walks a canvas's boxes in list (file) order, gives an
+abstraction instance the whole walk (`canvas_loadbang`, so its own nested instances first) and searches a `[pd]`
+sub-patch for abstractions inside it; then `canvas_loadbangsubpatches` recurses into each sub-patch (never into an
+abstraction, done already) and last sends `loadbang` to the canvas's own boxes that have a loadbang method, in list
+order. So: every abstraction instance whole, in file order through the sub-patch tree; then the sub-patches' own
+boxes, deepest first; then the canvas's own boxes. hvcc orders its `__hv_init` receivers by depth first
+(`depth * 1000 - instance`, `control/hvinit.rs`), which differs as soon as a shallower canvas comes earlier in the
+file than a deeper one in another branch, or an abstraction stands beside a sub-patch.
+
+- **The canvas tree.** Every flattening fills `Patch::pd_canvases` (`pdparse.rs`, `pdtree.rs` `flatten_frame`): per
+  sub-canvas id (node indices `id * SUB_BASE ..`), its parent, its box ordinal in the parent and whether it is an
+  abstraction instance. `pdtree::load_with` tells an inlined instance from a sub-patch by where its `#X restore` came
+  from: the abstraction's `#X obj` box, or a `#X restore` of the file. hvcc mode does not read the tree.
+- **The order.** `hvinit::pd_canvas_ranks` runs the walk over the tree and ranks the canvases (each canvas's own
+  boxes fire together); `hvinit::pd_init_order` sorts the init receivers by (canvas rank, node index). Both
+  schedules call it: the static schedule (`plan.rs` `bmc_loadbangs`) and the run-time queue (`build_queue.rs`
+  `bq_inits`). A GUI's init loadbang keeps the GUI's index (`desugar.rs`), so it fires at the GUI's place. A
+  loadbang a library expansion made inside an object (`syn_origin` / the queue's origin map: an hvcc libs/pd body
+  standing for a Pd class) sets that object up, which Pd does when it creates the object: every such one fires
+  first, in its object's place (a `makenote` bang from the patch's loadbang then meets a built `makenote`). A node
+  of no listed canvas (a flat patch; a node numbered past the last canvas) is the root's.
+- **hvcc's priorities.** Pd's `loadbang` has no priority, so in the pd modes a `[loadbang N]` argument does not
+  order it and the refusals of hvcc's rule (a priority text pdlang cannot read as hvcc, one inside a computed
+  range, 1000 or more receives, a library loadbang at the user's depth) are not made. A user `[r __hv_init]` is
+  still rewritten into a loadbang in every mode (`hvinit::lower_hv_init`) and fires at its place in the walk
+  (vanilla Pd sends nothing to that name: a known pd-mode difference). hvcc mode is unchanged.
+
+**Measured.** Release irdiffs `--all --base-tree` (the loop's evidence `cycle354-worker5-1fsbqfve/`): hvcc mode
+`differing=0`; libpd and pdlang mode 7 old rows each, every one a row whose init order changes (`census-<mode>.txt`,
+from the opt-in test `lborder_census`: `f84_lb04` / `05` / `06` / `14`, two loadbangs one of which has an hvcc
+priority argument, now in file order; `n49_loadbang_root_first` and `q49a_loadbang_three_depths`, an abstraction
+beside a sub-patch; `g6_order_gap`, the gap docs/DESIGN-pd-ticks.md named), no lifted or moved row. **Tests.**
+`control/lborder_tests.rs` (the walk on canvas trees, nesting both ways, a library loadbang first, the jp348 shape
+loaded from files on the static schedule and the queue, hvcc's rule kept). The compliance suite's
+`tests/cases/lborder.mk` (6 patches: Curator 348's `jp_root` with its two abstractions and host floats, an abstraction
+in a sub-patch, a sub-patch in an abstraction, two instances in reverse file order, a `tgl` init beside a loadbang,
+a `metro` in an instance on the queue): `exact` + `trace` (`jp_root`: `trace-value`, its printed `$0` numbers) vs
+libpd in both pd modes, 24 of 24, each row's trace failing on the base.

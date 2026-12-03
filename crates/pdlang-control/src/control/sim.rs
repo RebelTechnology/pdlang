@@ -2722,8 +2722,8 @@ pub(super) fn pd_has_sym(msg: &[MAtom]) -> bool {
 
 /// Can `n` take a message holding a symbol on the static schedule (`pd_has_sym`)? A message box, `print`,
 /// `trigger`, `send`, `bang`, Pd's `symbol`, a `pack` with a symbol slot, the list objects, `sel` / `route`, Pd's
-/// `random` and `until`, `soundfiler` and a control `line` (`set`; each models Pd's methods for it, or refuses by its
-/// own text).
+/// `random` and `until`, `soundfiler`, a control `line` (`set`; each models Pd's methods for it, or refuses by its
+/// own text) and `spigot`'s `__if` (Pd's `spigot_anything` passes any message whole while open, as `__if` does).
 pub(super) fn pd_sym_ready(n: &Node) -> bool {
     if n.kind == NodeKind::Placeholder {
         return n.name == "msg";
@@ -2739,6 +2739,7 @@ pub(super) fn pd_sym_ready(n: &Node) -> bool {
             || n.name == HV_SLICE
             || n.name == PD_RANDOM
             || n.name == PD_UNTIL
+            || n.name == HV_IF
             || n.name == super::soundfiler::SF_EMBEDDED
             || is_bang_obj(n)
             || (n.name == HV_PACK && super::symvals::pd_pack_has_sym_slot(n)))
@@ -2752,7 +2753,7 @@ pub(super) fn pd_unpack_slice(n: &Node) -> bool {
 
 /// On the pd modes' static schedule, may message box `n` hold a symbol atom: does every edge out of it go to a box
 /// that takes one ([`pd_sym_ready`]), not counting the primitives of a value object's expansion (`sel` / `route`'s
-/// `__switchcase` and `__slice`, Pd's `random` and `until`, which models Pd's symbol methods but which a box of
+/// `__switchcase` and `__slice`, Pd's `random` and `until`, `spigot`'s `__if`, which models Pd's symbol methods but which a box of
 /// another class, `change` say, is made of too) but counting an `unpack`'s slices ([`pd_unpack_slice`])? A box
 /// feeding another keeps the message box's refusal.
 pub(super) fn pd_box_targets_ready(
@@ -2766,7 +2767,8 @@ pub(super) fn pd_box_targets_ready(
                 && !(d.name.starts_with(HV_SWITCH)
                     || d.name == HV_SLICE
                     || d.name == PD_RANDOM
-                    || d.name == PD_UNTIL))
+                    || d.name == PD_UNTIL
+                    || d.name == HV_IF))
     };
     out.get(&(n.index, 0))
         .is_none_or(|ds| ds.iter().all(|(d, _)| patch.node(*d).is_some_and(ready)))
