@@ -152,5 +152,6 @@ leg must not lose what the leg checked. Besides `bash ci/gate.sh tests` (every r
   thumbv7em emits), named in the change's report.
   One binary for both runs keeps the line numbers comparable; with no `crates/**` change the base's sources are the
   change's.
-- **Behaviour and code coverage before and after** (`make -C tests coverage-behaviour coverage-code` in the base and in
-  the change, in the image): quote both; a step should not lower either.
+- **Behaviour and code coverage before and after** (`make -C tests coverage-behaviour` and `make -C tests
+  coverage-code` as two runs, in the base and in the change, in the image: `coverage-behaviour` exits 1 while below
+  its target, which stops a single `make` before `coverage-code`): quote both; a step should not lower either.
