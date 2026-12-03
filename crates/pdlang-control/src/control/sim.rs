@@ -213,7 +213,8 @@ pub const PD_LS_SEND_SYNC: bool = true;
 /// through `tabread` is deeper than [`MAX_DEPTH`]). The run-time queue path keeps [`MAX_DEPTH`].
 const MAX_DEPTH_SIM: usize = 4096;
 /// The refusal of a send past [`MAX_DEPTH_SIM`] whose nesting re-enters an object (a message loop).
-pub(super) const SIM_LOOP_REFUSAL: &str = "control message recursion (a message loop) is not supported";
+pub(super) const SIM_LOOP_REFUSAL: &str =
+    "control message recursion (a message loop) is not supported";
 /// The refusal of a send past [`MAX_DEPTH_SIM`] down a chain of distinct objects (no loop).
 pub(super) fn sim_depth_refusal() -> String {
     format!(

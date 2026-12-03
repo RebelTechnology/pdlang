@@ -9,7 +9,8 @@ const MODES: [CompatMode; 3] = [CompatMode::Hvcc, CompatMode::Libpd, CompatMode:
 
 /// `loadbang -> [1( -> n x [+ 1] -> sig~ -> dac~`: a chain of `n` distinct objects, no loop.
 fn chain(n: usize) -> String {
-    let mut s = String::from("#N canvas 0 0 400 400 12;\n#X obj 10 10 loadbang;\n#X msg 10 20 1;\n");
+    let mut s =
+        String::from("#N canvas 0 0 400 400 12;\n#X obj 10 10 loadbang;\n#X msg 10 20 1;\n");
     for i in 0..n {
         s.push_str(&format!("#X obj 10 {} + 1;\n", 30 + i));
     }
