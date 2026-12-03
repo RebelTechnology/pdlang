@@ -482,7 +482,8 @@ cache. `make coverage-code` also writes the per-line export `$BUILD/cov/pdlang.l
 (`$BUILD/cov/target/release/pdlang`).
 
 A probe leg of `ci/run.sh` moves here as rows (`cases/<family>.mk`, `patches/<family>/`), and the leg is deleted in the same
-change. `tools/mkrows.py` writes the rows from the leg's rows file (`exact` and `trace`, or with `--held` an `snr` bar
+change. The legs still outside the suite, what of each moves, the mechanisms a move needs and the steps in order:
+`docs/DESIGN-suite-legs.md`. `tools/mkrows.py` writes the rows from the leg's rows file (`exact` and `trace`, or with `--held` an `snr` bar
 per pd mode from a list of each row's dB, and with `--reasons` the `deviations.tsv` lines of those bars). The
 block units and reblocked canvases (`fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`, `block~ N [overlap]` and what runs
 inside it) are `cases/blockunit.mk`: a row matching Pd bit for bit is `exact`, one below it an `snr` bar of at least
