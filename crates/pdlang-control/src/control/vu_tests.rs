@@ -333,10 +333,15 @@ fn a_receive_message_is_refused_naming_vu_and_receive() {
 #[test]
 fn a_message_vu_has_no_method_for_is_refused() {
     for m in PD_MODES {
-        for msg in ["set 3", "symbol foo", "R bang", "1 foo", "foo 1"] {
+        for msg in ["set 3", "symbol foo", "1 foo", "foo 1"] {
             let e = refusal(&patch("vu", &[msg], m));
             assert!(e.contains("`vu`"), "{} -> {}", msg, e);
         }
+        // A bang into the typed right inlet is `inlet_wrong`'s post (src/m_obj.c), lowered as the print it is.
+        assert_eq!(
+            prints(&patch("vu", &["R bang"], m)),
+            vec!["error: inlet: expected 'float' but got 'bang'".to_string()]
+        );
     }
 }
 
