@@ -433,14 +433,20 @@ impl SignalDepth {
     fn enter(src: &pdparse::Node) -> Result<SignalDepth, String> {
         let d = SIGNAL_DEPTH.with(|c| c.get());
         if d >= MAX_SIGNAL_DEPTH {
-            return Err(format!(
-                "`{}` (node {}): the signal chain through it is more than {} objects deep, pdlang's limit \
-                 (MAX_SIGNAL_DEPTH)",
-                src.name, src.index, MAX_SIGNAL_DEPTH
-            ));
+            return Err(Self::refusal(src));
         }
         SIGNAL_DEPTH.with(|c| c.set(d + 1));
         Ok(SignalDepth)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn refusal(src: &pdparse::Node) -> String {
+        format!(
+            "`{}` (node {}): the signal chain through it is more than {} objects deep, pdlang's limit \
+             (MAX_SIGNAL_DEPTH)",
+            src.name, src.index, MAX_SIGNAL_DEPTH
+        )
     }
 }
 
@@ -3470,7 +3476,9 @@ fn cyclone_un(patch: &Patch, name: &str) -> Option<(UnOp, bool)> {
 }
 
 /// The cyclone signal objects: comparison and bitwise binops, `bitnot~`, the unary maths and the two-argument trig
-/// (`resolve_edge`'s arms, matched by the same predicates in the same order).
+/// (`resolve_edge`'s arms, matched by the same predicates in the same order). Never inlined: its locals would
+/// grow the frame of `resolve_edge`, which every signal-chain level holds (docs/DESIGN-parser.md "Depth limits").
+#[inline(never)]
 fn resolve_cyclone(
     patch: &Patch,
     edge: &pdparse::Edge,
