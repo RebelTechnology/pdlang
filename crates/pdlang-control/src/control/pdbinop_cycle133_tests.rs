@@ -212,17 +212,19 @@ fn hvcc_ops_unchanged() {
 #[test]
 fn pd_log_exp() {
     let ev = |op, f| unop_eval(op, f).unwrap();
-    assert_eq!(ev(UnOp::PdLog, 0.0), -1000.0);
-    assert_eq!(ev(UnOp::PdLog, -5.5), -1000.0);
-    assert_eq!(ev(UnOp::PdLog, 7.0), 7.0f32.ln());
+    // `log` is a binop in the pd modes (no base: f2 = 0).
+    let lg = |f| binop_eval(BinOp::PdLog, f, 0.0).unwrap();
+    assert_eq!(lg(0.0), -1000.0);
+    assert_eq!(lg(-5.5), -1000.0);
+    assert_eq!(lg(7.0), 7.0f32.ln());
     let big = f32::from_bits(PD_EXP_MAX_BITS);
     assert_eq!(ev(UnOp::PdExp, 88.7), big);
     // 87.3365f = 87.33650207.. > 87.3365 (double): the constant, as Pd.
     assert_eq!(ev(UnOp::PdExp, 87.3365), big);
     assert_eq!(ev(UnOp::PdExp, -100.0), (-100.0f32).exp());
-    assert_eq!(rt_unop(UnOp::PdLog, 0.0), -1000.0);
+    assert_eq!(rt_binop(BinOp::PdLog, 0.0, 0.0), -1000.0);
     assert_eq!(rt_unop(UnOp::PdExp, 100.0), big);
-    assert_eq!(pd_unop(UnOp::Log, true), UnOp::PdLog);
+    assert_eq!(binop_of_mode("log", true), Some(BinOp::PdLog));
     assert_eq!(pd_unop(UnOp::Sqrt, true), UnOp::Sqrt);
 }
 

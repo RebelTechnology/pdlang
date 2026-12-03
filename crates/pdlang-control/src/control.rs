@@ -58,9 +58,9 @@ pub(in crate::control) use ops::{
     is_bang_obj,
 };
 pub(crate) use ops::{
-    binop_arg, binop_arg_mode, binop_arg_warning, binop_eval, binop_of, exp_clamp, float_obj_value,
-    pd_acoustic, pd_binop, pd_intdiv_i, pd_logexp, pd_mod_i, pd_pow_takes, pd_unop, unop_eval,
-    unop_of, x86_cvtt,
+    binop_arg, binop_arg_mode, binop_arg_warning, binop_eval, binop_of, binop_of_mode, exp_clamp,
+    float_obj_value, pd_acoustic, pd_binop, pd_intdiv_i, pd_log2, pd_logexp, pd_mod_i,
+    pd_pow_takes, pd_unop, unop_eval, unop_of, unop_of_mode, x86_cvtt,
 };
 pub use ops::{
     pd_acoustic_k, unop_k_log10, unop_k_log2, BinOp, UnOp, PD_EXP_MAX_BITS, PD_MAXLOG_BITS,

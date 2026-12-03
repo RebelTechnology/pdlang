@@ -2833,7 +2833,8 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             | B::PdMax
             | B::PdMin
             | B::PdLogAnd
-            | B::PdLogOr => self.pd_bin(op, f, k),
+            | B::PdLogOr
+            | B::PdLog => self.pd_bin(op, f, k),
         }
     }
 
@@ -2938,6 +2939,23 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     b.build_or(fnz, knz, "pdlor").unwrap()
                 };
                 fsel(c, one, zero)
+            }
+            B::PdLog if matches!(k.get_constant(), Some((kc, _)) if 0.0 >= kc) => {
+                // A constant base <= 0 (`[log]`, `[log 0]` with no base reaching it): `0 >= f1 ? -1000 : logf(f1)`.
+                let le = b.build_float_compare(FP::OGE, zero, f, "pdlogle").unwrap();
+                let l = libm_call_f32(self.module, b, f32t, "logf", &[f]);
+                b.build_select(le, f32t.const_float(-1000.0), l, "pdlogv")
+                    .unwrap()
+                    .into_float_value()
+            }
+            B::PdLog => {
+                // `0 >= f1 ? -1000 : (0 >= f2 ? logf(f1) : logf(f1) / logf(f2))` (`comiss`: a NaN takes logf). Both
+                // logf calls are evaluated unconditionally and selected away (no observable side effect).
+                let l1 = libm_call_f32(self.module, b, f32t, "logf", &[f]);
+                let l2 = libm_call_f32(self.module, b, f32t, "logf", &[k]);
+                let q = b.build_float_div(l1, l2, "pdlogq").unwrap();
+                let nobase = fsel(fcmp(FP::OGE, zero, k), l1, q);
+                fsel(fcmp(FP::OGE, zero, f), f32t.const_float(-1000.0), nobase)
             }
             _ => unreachable!("pd_bin: not a Pd binop"),
         }
@@ -3712,14 +3730,8 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             U::PdMtof | U::PdFtom | U::PdDbtopow | U::PdDbtorms | U::PdPowtodb | U::PdRmstodb => {
                 self.pd_acoustic(op, f)
             }
-            // Cycle 133 (w1-pdbinop): Pd's `[log]` (`0 >= f ? -1000 : logf(f)`, a NaN takes logf) and `[exp]`
-            // (`(double) f > 87.3365 ? 8.49975e37f : expf(f)`), `control::pd_logexp`.
-            U::PdLog => {
-                let le = b.build_float_compare(FP::OGE, zero, f, "pdlogle").unwrap();
-                b.build_select(le, f32t.const_float(-1000.0), lib("logf"), "pdlogv")
-                    .unwrap()
-                    .into_float_value()
-            }
+            // Cycle 133 (w1-pdbinop): Pd's `[exp]` (`(double) f > 87.3365 ? 8.49975e37f : expf(f)`),
+            // `control::pd_logexp`.
             U::PdExp if single_precision() => {
                 // `-fprecision=single`: `(double) f > MAXLOG` as the float compare `f > m`, m the largest float
                 // at or below MAXLOG (no float lies between m and MAXLOG): the same result for every f.

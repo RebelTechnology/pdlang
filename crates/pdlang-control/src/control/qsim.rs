@@ -10,8 +10,8 @@ use super::symvals::{
     PD_ROUTE1, PD_SEL1, PD_SEL_ANY_REFUSAL, PD_TRIGGER_ANY_REFUSAL,
 };
 use super::{
-    binop_arg_mode, binop_eval, binop_of, c_float_literal, case_hash, cerr, exp_clamp,
-    float_obj_value, hv_hash_str, is_bang_obj, is_expr_obj, is_hv_prim, is_pd_array_box,
+    binop_arg_mode, binop_eval, binop_of, binop_of_mode, c_float_literal, case_hash, cerr,
+    exp_clamp, float_obj_value, hv_hash_str, is_bang_obj, is_expr_obj, is_hv_prim, is_pd_array_box,
     is_pd_value_box, parse_msg_tokens, pd_array_count_dyn, pd_array_extreme, pd_array_name_inlet,
     pd_array_onset_dyn, pd_array_random_boxes, pd_array_random_init_state, pd_array_range,
     pd_array_refusal, pd_array_specs, pd_array_sum, pd_binop, pd_biquad_list, pd_cvtt_i32,
@@ -19,15 +19,15 @@ use super::{
     pd_reader_refusal, pd_resize_len, pd_resize_lens, pd_tab_index, pd_table_contents,
     pd_table_defined, pd_table_list_written_only, pd_tabread4, pd_unop, pd_value_cell_node,
     pd_value_shape_refusal, phasor_phase_bits, plain_symbol, print_label, random_seed_of, rt_binop,
-    rt_binop_ok, table_defs, trigger_casts, unop_eval, unop_of, vcf_q_values, Arg, BinOp, BoxAtom,
-    Cast, CellOp, HashMap, HashSet, MAtom, Node, NodeKind, Patch, PdArrayOp, PdArraySpec, PdAtom,
-    PdRandomMsg, PdResize, QAtom, QCond, QDelay, QProc, QShape, QStmt, QTarget, SynOrigin, UnOp,
-    HOST_MAX_FLOATS, HOST_SEND_ANY, HOST_SEND_ANY_SHAPE_REFUSAL, HOST_SEND_NAMED_SHAPE_REFUSAL,
-    HOST_SEND_SHAPE_REFUSAL, HV_CAST_B, HV_CEIL, HV_DELAY_SLOTS, HV_FLOOR, HV_IF, HV_LIST, HV_PACK,
-    HV_RANDOM, HV_SLICE, HV_SWITCH, HV_TABLEN, HV_TABREAD, HV_TABWRITE, HV_TABW_CMD,
-    HV_TABW_IN_SIZE, HV_TABW_IN_SR, HV_TABW_IN_STOP, HV_TABW_MSPS, HV_TABW_SET_REFUSAL,
-    HV_TABW_SIZE, HV_TABW_START_REFUSAL, HV_TABW_VAL, HV_UNUSED_INLET, HV_VAR, MAX_DEPTH,
-    MAX_QUEUE_TARGETS, PARAM_SEND_SHAPE_REFUSAL, PD_ARRAY_DEFINE_MSG_REFUSAL,
+    rt_binop_ok, table_defs, trigger_casts, unop_eval, unop_of, unop_of_mode, vcf_q_values, Arg,
+    BinOp, BoxAtom, Cast, CellOp, HashMap, HashSet, MAtom, Node, NodeKind, Patch, PdArrayOp,
+    PdArraySpec, PdAtom, PdRandomMsg, PdResize, QAtom, QCond, QDelay, QProc, QShape, QStmt,
+    QTarget, SynOrigin, UnOp, HOST_MAX_FLOATS, HOST_SEND_ANY, HOST_SEND_ANY_SHAPE_REFUSAL,
+    HOST_SEND_NAMED_SHAPE_REFUSAL, HOST_SEND_SHAPE_REFUSAL, HV_CAST_B, HV_CEIL, HV_DELAY_SLOTS,
+    HV_FLOOR, HV_IF, HV_LIST, HV_PACK, HV_RANDOM, HV_SLICE, HV_SWITCH, HV_TABLEN, HV_TABREAD,
+    HV_TABWRITE, HV_TABW_CMD, HV_TABW_IN_SIZE, HV_TABW_IN_SR, HV_TABW_IN_STOP, HV_TABW_MSPS,
+    HV_TABW_SET_REFUSAL, HV_TABW_SIZE, HV_TABW_START_REFUSAL, HV_TABW_VAL, HV_UNUSED_INLET, HV_VAR,
+    MAX_DEPTH, MAX_QUEUE_TARGETS, PARAM_SEND_SHAPE_REFUSAL, PD_ARRAY_DEFINE_MSG_REFUSAL,
     PD_ARRAY_RANGE_MAX_LEN, PD_ARRAY_RESIZE_REFUSAL, PD_ARRAY_WALK_MSG_REFUSAL,
     PD_BIQUAD_SET_REFUSAL, PD_LINE, PD_RANDOM, PD_SIGOBJ_COUPLING_REFUSAL,
     PD_TABLIST_ORDER_REFUSAL, PD_TABLIST_READ_REFUSAL, PD_TABLIST_RUNTIME_REFUSAL,
@@ -3900,10 +3900,11 @@ impl<'a> QSim<'a> {
     ) -> Result<(), String> {
         let nm = n.name.as_str();
         if n.kind == NodeKind::Object {
-            if let Some(op) = binop_of(nm) {
+            let pd = self.p.compat.follows_pd();
+            if let Some(op) = binop_of_mode(nm, pd) {
                 return self.binop(n, op, inlet, msg, out, depth);
             }
-            if let Some(op) = unop_of(nm) {
+            if let Some(op) = unop_of_mode(nm, pd) {
                 if inlet != 0 {
                     return Err(cerr(
                         n,

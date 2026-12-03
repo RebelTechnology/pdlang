@@ -5,6 +5,10 @@ use super::{
     PD_POWTODB, PD_RMSTODB,
 };
 
+#[cfg(test)]
+#[path = "pdlog_tests.rs"]
+mod pdlog_tests;
+
 /// Cycle 40: hvcc's control binops lowered on the static schedule
 /// (`HLangBinop.py` -> `__add`/`__add_k` ..., `ControlBinop.py`, `HvControlBinop.c`),
 /// and `div` (`libs/pd/div.pd` -> `@hv_obj __intdiv \$1`, the same `cBinop`
@@ -69,6 +73,11 @@ pub enum BinOp {
     PdLogAnd,
     /// `binop2_lo_bang`: `(int) f1 || (int) f2`.
     PdLogOr,
+    /// Pd's `[log]` (libpd / pdlang mode only, [`binop_of_mode`]: hvcc's `log` is a one-inlet unop), a binop1 class
+    /// with the base in f2 (its right inlet, its creation argument, default 0). `binop1_log_bang` as libpd.a's
+    /// x_arithmetic.o computes it: `0 >= f1` (`comiss`, false for a NaN) -> -1000; else `0 >= f2` -> `logf(f1)`;
+    /// else `logf(f1) / logf(f2)` (`divss`: a base of 1 divides by 0).
+    PdLog,
 }
 
 /// Cycle 133 (w1-pdbinop): the op a binop evaluates with in libpd / pdlang mode (`pd` = `compat.follows_pd()`):
@@ -102,12 +111,12 @@ pub(crate) fn pd_bang_swaps(op: BinOp) -> bool {
     matches!(op, BinOp::PdMax | BinOp::PdMin)
 }
 
-/// Cycle 133 (w1-pdbinop): the unop a unop evaluates with in libpd / pdlang mode: Pd's `log` (-1000 for f <= 0)
-/// and `exp` (a constant above 87.3365, no clamp operand); the others agree with hvcc's (`sqrt abs wrap sin cos
-/// atan` are the same expression in x_arithmetic.o; `tan`'s `cosf(f) == 0` guard is never true for a float).
+/// Cycle 133 (w1-pdbinop): the unop a unop evaluates with in libpd / pdlang mode: Pd's `exp` (a constant above
+/// 87.3365, no clamp operand); the others agree with hvcc's (`sqrt abs wrap sin cos atan` are the same expression
+/// in x_arithmetic.o; `tan`'s `cosf(f) == 0` guard is never true for a float). Pd's `log` is a binop there
+/// ([`BinOp::PdLog`], [`unop_of_mode`]).
 pub(crate) fn pd_unop(op: UnOp, pd: bool) -> UnOp {
     match op {
-        UnOp::Log if pd => UnOp::PdLog,
         UnOp::Exp if pd => UnOp::PdExp,
         o => o,
     }
@@ -206,6 +215,34 @@ pub(crate) fn binop_of(name: &str) -> Option<BinOp> {
     })
 }
 
+/// [`binop_of`] in the mode `pd` (`compat.follows_pd()`): Pd's `log` is a binop (a base inlet, a creation-argument
+/// base, a bang method: [`BinOp::PdLog`]), hvcc's the one-inlet unop of `libs/pd/log.pd` ([`unop_of_mode`]).
+pub(crate) fn binop_of_mode(name: &str, pd: bool) -> Option<BinOp> {
+    if pd && name == "log" {
+        return Some(BinOp::PdLog);
+    }
+    binop_of(name)
+}
+
+/// [`unop_of`] in the mode `pd`: every unop but Pd's `log`, which is a binop there ([`binop_of_mode`]).
+pub(crate) fn unop_of_mode(name: &str, pd: bool) -> Option<UnOp> {
+    if pd && name == "log" {
+        return None;
+    }
+    unop_of(name)
+}
+
+/// Pd's `binop1_log_bang` on its two operands ([`BinOp::PdLog`]).
+pub(crate) fn pd_log2(f1: f32, f2: f32) -> f32 {
+    if 0.0 >= f1 {
+        -1000.0
+    } else if 0.0 >= f2 {
+        f1.ln()
+    } else {
+        f1.ln() / f2.ln()
+    }
+}
+
 /// The no-creation-arg `k`. pd2hv `PdBinopObject.validate_configuration` sets
 /// `self.__k = 0.0` when there is no arg and `to_hv` passes `{"k": self.__k}`
 /// EXPLICITLY, so heavy.lang.json's defaults (`/` 1, `mod` / `%` 1) are never
@@ -260,9 +297,10 @@ pub(super) fn binop_args_pd2hv(op: BinOp) -> bool {
 /// Cycle 81 (B78 BF-7): binops whose args after the first are dropped by hvcc: the
 /// PdBinopObject ones above (`obj_args[1:]` are never read, K03 / K04) and `div`
 /// (`libs/pd/div.pd` reads only `$1`, K07). A non-number `div` arg stays refused:
-/// hvcc rejects it (`__intdiv` cannot convert `k`, K08).
+/// hvcc rejects it (`__intdiv` cannot convert `k`, K08). Pd's `log` (pd modes only) reads its first arg as an
+/// `A_DEFFLOAT` and drops the rest (`pd_typedmess` never checks for leftover args, src/m_class.c).
 fn binop_drops_extra_args(op: BinOp) -> bool {
-    binop_args_pd2hv(op) || op == BinOp::IntDiv
+    binop_args_pd2hv(op) || op == BinOp::IntDiv || op == BinOp::PdLog
 }
 
 /// Would Python's `float(s)` accept `s`? pdlang's parser makes a `Sym` only of a
@@ -596,6 +634,7 @@ pub(super) fn binop_eval_raw(op: BinOp, f: f32, k: f32) -> Result<f32, String> {
         BinOp::PdLogOr => {
             b(int_of(f, "|| left operand")? != 0 || int_of(k, "|| right operand")? != 0)
         }
+        BinOp::PdLog => pd_log2(f, k),
     };
     Ok(r)
 }
@@ -637,25 +676,13 @@ pub enum UnOp {
     PdDbtorms,
     PdPowtodb,
     PdRmstodb,
-    /// Cycle 133 (w1-pdbinop): Pd's `[log]` with no base (`binop1_log_bang`, f2 <= 0): `f > 0 ? logf(f) : -1000`
-    /// (libpd / pdlang mode only, [`pd_unop`]).
-    PdLog,
     /// Cycle 133 (w1-pdbinop): Pd's `exp_float`: `(double) f > 87.3365 ? 8.49975e37f : expf(f)` ([`PD_EXP_MAX_BITS`]).
     PdExp,
 }
 
-/// Cycle 133 (w1-pdbinop): Pd's `[log]` / `[exp]` on a float (x_arithmetic.o's `binop1_log_bang` with no base,
-/// `exp_float`).
+/// Cycle 133 (w1-pdbinop): Pd's `[exp]` on a float (x_arithmetic.o's `exp_float`).
 pub(crate) fn pd_logexp(op: UnOp, f: f32) -> f32 {
     match op {
-        UnOp::PdLog => {
-            // `comiss f, 0; jae`: 0 >= f gives -1000 (`.LC5`); a NaN takes logf.
-            if 0.0 >= f {
-                -1000.0
-            } else {
-                f.ln()
-            }
-        }
         UnOp::PdExp => {
             if f as f64 > f64::from_bits(PD_MAXLOG_BITS) {
                 f32::from_bits(PD_EXP_MAX_BITS)
@@ -852,7 +879,7 @@ pub(crate) fn unop_eval(op: UnOp, f: f32) -> Result<f32, String> {
         | UnOp::PdDbtorms
         | UnOp::PdPowtodb
         | UnOp::PdRmstodb => pd_acoustic(op, f),
-        UnOp::PdLog | UnOp::PdExp => pd_logexp(op, f),
+        UnOp::PdExp => pd_logexp(op, f),
     };
     if r.is_nan() {
         return Err(format!(
