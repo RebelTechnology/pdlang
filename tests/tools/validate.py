@@ -23,9 +23,14 @@ Fails (exit 1) when
   distinct positive integers (a patch's: one with a libpd or pdlang row), HOST_ATOMS `float` (a patch with a libpd
   or pdlang row), HOST_PENDING an integer 1..65535 other than 256 (a patch with a .events file), HOST_MAX_ATOMS an
   integer 1..12 other than 4 (a patch with a .events file), HOST_SEND 1..16
-  comma-separated names (a patch with a libpd or pdlang row and no -hvcc row); a RECEIVE_ALL
+  comma-separated names (a patch with a libpd or pdlang row and no -hvcc row), HOST_GUI `1` (a patch with a libpd
+  or pdlang row, no -hvcc row and no host-block row; its rows may be `#off` rows, which count here); a RECEIVE_ALL
   patch has a .events file; a
   WASM_GOLDEN patch has no -hvcc row against its hvcc golden;
+- a tests/patches/<family>/<patch>.gui file (tests/gui_events.h) has no patch beside it, is empty, or has a line not
+  in its form;
+- a row names golden/libpd-gui/<patch>.out but is not a libpd or pdlang row of its own HOST_GUI patch, or a HOST_GUI
+  patch's libpd or pdlang row names another golden;
 - a golden a row or a check argument names is golden/libpd/<patch>.out or an hvcc golden
   golden/hvcc[-sr<N>][-f<N>][-sends][-info]/<patch>.out (tools/cases.py golden_dir: qualifiers only on hvcc, in that
   order, N a positive integer, -sr not SR's 48000 nor -f FRAMES' 48128) of the row's own patch, and a patch's hvcc
@@ -236,6 +241,45 @@ for _, name, path in files:
     if last == 0 and os.path.getsize(path) == 0:
         errors.append(f"{path}: empty (a patch without host events has no .events file)")
 
+# tests/patches/<family>/<patch>.gui (tests/gui_events.h): beside its patch, one user action per line, `<frame> gui
+# <id> [<atom>...]` (each atom `f:<value>` or `s:<symbol>`, at most EVENT_MAX) or `<frame> click <id>`, the id an
+# index path (`12`, `7/3`), `!<id>` or `!#<index>` for an expected refusal, each frame with an optional `+<delay
+# ms>`, a multiple of 64, the lines in order of frame.
+GUI_ID = re.compile(r"!?[0-9]+(/[0-9]+)*|!#-?[0-9]+")
+ngui = 0
+for _, name, path in files:
+    if not name.endswith(".gui"):
+        continue
+    ngui += 1
+    if not os.path.isfile(path[: -len(".gui")] + ".pd"):
+        errors.append(f"{path}: no patch {name[: -len('.gui')]}.pd beside it")
+    last = 0
+    lines = open(path).read().splitlines()
+    if not any(ln.strip() for ln in lines):
+        errors.append(f"{path}: empty (a patch without user actions has no .gui file)")
+    for n, line in enumerate(lines, 1):
+        f = line.split()
+        if not f:
+            continue
+        at, _, delay = f[0].partition("+")
+        ok = len(f) >= 3 and at.isdigit() and int(at) % 64 == 0 and int(at) >= last
+        if ok and delay:
+            ok = re.fullmatch(r"[0-9]+(\.[0-9]*)?|\.[0-9]+", delay) is not None
+        ok = ok and GUI_ID.fullmatch(f[2]) is not None and len(f[2].lstrip("!")) < 64
+        if ok and f[1] == "click":
+            ok = len(f) == 3
+        elif ok and f[1] == "gui":
+            ok = len(f) <= 3 + EVENT_MAX and all(is_atom(a) and a != "b" for a in f[3:])
+        else:
+            ok = False
+        if not ok:
+            errors.append(f"{path}:{n}: not '<frame>[+<delay ms>] gui <id> [<f:value | s:symbol>...]' or "
+                          f"'<frame>[+<delay ms>] click <id>' (an id `12` or `7/3`, `!<id>` or `!#<index>` expected "
+                          f"refused, at most {EVENT_MAX} atoms), the frame a multiple of 64 and not before the line "
+                          f"above: {line.rstrip()!r}")
+            continue
+        last = int(at)
+
 # The arguments of the row files (tools/cases.py ARGS): each names a patch of its file's rows (HOST_BLOCKS: or the
 # file's own family) and holds a value of its form.
 args = cases.arguments(sys.argv[3:])[0]
@@ -246,10 +290,36 @@ for row, _, checks in rows:
 stem_of = {name[: -len(".pd")]: path[: -len(".pd")] for _, name, path in files if name.endswith(".pd")}
 pd_rows = {row.rsplit("-", 1)[0] for row, _, _ in rows if row.rsplit("-", 1)[-1] in ("libpd", "pdlang")}
 narg = {n: len(args[n]) for n in cases.ARGS}
+# The rows written but not enabled (`#off<targets>: ...`, tools/relocate.py OFF_ROW), {patch: {(mode, row file)}}:
+# a HOST_GUI argument may name a patch whose rows are all off (its rows wait for the step that makes them pass).
+OFF_ROW = re.compile(r"^#off([^#\s:][^:]*):")
+off_rows = {}
+for mk in sys.argv[3:]:
+    for line in open(mk):
+        m = OFF_ROW.match(line)
+        for t in m.group(1).split() if m else []:
+            off_rows.setdefault(t.rsplit("-", 1)[0], set()).add((t.rsplit("-", 1)[-1], mk))
+hb_patches = {r[: r.rindex(cases.HB)].rsplit("-", 1)[0] for r, _, _ in cases.host_block_rows(rows, sys.argv[3:])}
 for name in cases.ARGS:
     for key, (value, where) in sorted(args[name].items()):
         path = where.rsplit(":", 1)[0]
         fam = os.path.splitext(os.path.basename(path))[0]
+        if name == "HOST_GUI":
+            modes = {m for m, f in off_rows.get(key, ()) if f == path}
+            modes |= {r.rsplit("-", 1)[-1] for r, _, _ in rows if r.rsplit("-", 1)[0] == key}
+            if row_file.get(key) not in (None, path) or not modes:
+                errors.append(f"{where}: {name}.{key}: names no patch of this file's rows (nor of its #off rows)")
+                continue
+            if value != "1":
+                errors.append(f"{where}: {name}.{key} := {value}: the value is 1")
+            if not modes & {"libpd", "pdlang"}:
+                errors.append(f"{where}: {name}.{key}: the patch has no libpd or pdlang row")
+            if "hvcc" in modes:
+                errors.append(f"{where}: {name}.{key}: the patch has a -hvcc row (hvcc mode refuses -fhost-gui)")
+            if key in hb_patches:
+                errors.append(f"{where}: {name}.{key}: the patch has a host-block row (the GUI oracle renders one "
+                              f"tick a call)")
+            continue
         if row_file.get(key) != path and not (name == "HOST_BLOCKS" and key == fam):
             errors.append(f"{where}: {name}.{key}: names no patch of this file's rows"
                           + (f" nor its family {fam}" if name == "HOST_BLOCKS" else ""))
@@ -311,9 +381,19 @@ for name in cases.ARGS:
 # nor descriptor, so a libpd golden cannot judge one); a -info patch's rows each have a `param-info` check (the
 # descriptor files only such a row's renders write), and a `param-info` check is on a -info patch's row only.
 quals = {}
+gui_patches = set(args["HOST_GUI"])
 for row, pre, checks in rows:
-    patch = row.rsplit("-", 1)[0]
+    patch, mode = row.rsplit("-", 1)
+    if patch in gui_patches and mode in ("libpd", "pdlang") and pre[1:] != [f"golden/libpd-gui/{patch}.out"]:
+        errors.append(f"{row}: a HOST_GUI patch's row is judged against golden/libpd-gui/{patch}.out, the GUI oracle's "
+                      f"render, not {' '.join(pre[1:]) or 'no golden'}")
     for g in pre[1:] + cases.arg_goldens(checks):
+        m = cases.GUI_GOLDEN.match(g)
+        if m:
+            if m.group(1) != patch or patch not in gui_patches or mode not in ("libpd", "pdlang"):
+                errors.append(f"{row}: {g}: a GUI oracle golden is that of a libpd or pdlang row of its own HOST_GUI "
+                              f"patch")
+            continue
         d = cases.golden_dir(g)
         if d is None and not g.startswith("golden/libpd/"):
             errors.append(f"{row}: {g}: not golden/libpd/<patch>.out nor golden/hvcc[-sr<N>][-f<N>][-sends][-info]/"
@@ -426,7 +506,8 @@ print(f"validate: {len(rows) + len(derived)} rows ({nwasm} wasm32 renders and "
       f"{len(derived) - nwasm - len(hb_rows) - len(fm_rows)} thumbv7em links derived from the hvcc-golden rows, "
       f"{len(hb_rows)} host-block rows from {narg['HOST_BLOCKS']} arguments, {len(fm_rows)} -fmath=host rows from "
       f"{narg['FMATH_HOST']} arguments), {nchecks} checks, {len(devs)} deviations, {nprov} vendored patches, "
-      f"{nevents} event files, {narg['RECEIVE_ALL']} receive-all arguments, {narg['EXT_PATH']} ext-path arguments, "
+      f"{nevents} event files, {ngui} gui files ({narg['HOST_GUI']} host-gui arguments), "
+      f"{narg['RECEIVE_ALL']} receive-all arguments, {narg['EXT_PATH']} ext-path arguments, "
       f"{nhvcc} hvcc goldens ({narg['WASM_GOLDEN']} with an emcc golden; qualified: {nqual['sends']} -sends, "
       f"{nqual['info']} -info, {nqual['sr']} -sr, {nqual['f']} -f), {nscope} hvcc supported.md "
       f"rows mapped, {nabs} patches loading abstractions, {len(errors)} errors")

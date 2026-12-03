@@ -1,0 +1,8 @@
+64 gui 0 f:3.5
+128 gui 0 f:-200000
+192 gui 2 s:hello
+256 gui 2 s:world
+320 gui 4 f:1 f:2 s:x
+384 gui 4 s:a s:b
+448 gui 4 f:7
+512 gui !2 f:1

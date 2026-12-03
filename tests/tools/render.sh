@@ -14,6 +14,8 @@
 # (rules.mk: examples/host-c/hostmath_libm.c): the patch is built with -fmath=host and linked with it.
 # A compiled object's undefined symbols, one per line, go to <name-mode>.undef (the `nolibm` check reads them).
 # IR_FACTS non-empty (rules.mk: a patch whose rows have the `fma` check) also writes the build's IR, below.
+# HOST_GUI non-empty (the patch's HOST_GUI argument) builds it with -fhost-gui and links the host's -fhost-gui build,
+# below.
 #
 # TARGET (rules.mk) is the build's target, with the same flags otherwise:
 # - native (the default): linked with host.o by $CC and run.
@@ -87,6 +89,19 @@ if [ -n "$HOST_SEND" ]; then
     *" --sends "*) ;;
     *) sends="--sends $sends" ;;
   esac
+fi
+# HOST_GUI non-empty (the patch's HOST_GUI argument, rules.mk) builds it with -fhost-gui and links host-gui.o (host.c
+# with its -fhost-gui part, native only); GUI non-empty (the patch's .gui file) runs the host with --gui <that file>.
+if [ -n "$HOST_GUI" ]; then
+  if [ "$target" != native ]; then
+    echo "render.sh: $pd: HOST_GUI is built for the native target only, not $target" >&2
+    exit 1
+  fi
+  hostabi="$hostabi -fhost-gui"
+  host=host-gui.o
+  if [ -n "$GUI" ]; then
+    sends="--gui $GUI $sends"
+  fi
 fi
 rm -f "$base.info" "$base.devinfo" "$base.undef" "$base.O0.ll" "$base.ll"
 "$PDLANG_BIN" "$pd" -fcompat="$mode" ${recv:+"$recv"} ${extpath:+"$extpath"} ${tflag:+"$tflag"} ${fmath:+"$fmath"} \

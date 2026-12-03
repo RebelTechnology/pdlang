@@ -1,0 +1,4 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 vradio 15 1 0 5 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0;
+#X obj 100 20 print R;
+#X connect 0 0 1 0;

@@ -28,7 +28,10 @@ arguments(paths) -> ({NAME: {key: (value, file:line)}}, errors) returns them:
   host message; a message of more is refused, a `!` event);
 - `HOST_SEND.<patch> := <name>[,<name>...]`: render.sh builds the patch's rows with --host-send=<names> and traces
   each host send (host.c --sends), and its libpd golden is rendered with libpd_render --sends <names> (libpd binds the
-  names and traces each message to them in host.c's form).
+  names and traces each message to them in host.c's form);
+- `HOST_GUI.<patch> := 1`: render.sh builds the patch's rows with -fhost-gui and links host.c's -fhost-gui build (its
+  `.gui` events performed, each displayed value a trace line), and the rows are judged against
+  golden/libpd-gui/<patch>.out, the GUI oracle's render (tests/oracle/libpd_gui.c).
 The names derived.mk writes (GENERATED) are never written by hand.
 
 An attribute that decides how an hvcc golden is rendered is part of its path (golden_dir):
@@ -84,7 +87,9 @@ CHECK = re.compile(r"^\t(\S+) \$@ \$\^(.*)$")
 # An argument line, `<NAME>.<key> := <value>` (any NAME: one not in ARGS is an error).
 ARG = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\.(\S+)\s*:=\s*(.*)$")
 ARGS = ("RECEIVE_ALL", "EXT_PATH", "WASM_GOLDEN", "FMATH_HOST", "HOST_BLOCKS", "HOST_ATOMS", "HOST_PENDING",
-        "HOST_MAX_ATOMS", "HOST_SEND")
+        "HOST_MAX_ATOMS", "HOST_SEND", "HOST_GUI")
+# The GUI oracle's golden of a HOST_GUI patch's libpd / pdlang rows.
+GUI_GOLDEN = re.compile(r"^golden/libpd-gui/([^/]+)\.out$")
 # The per-patch variables derived.mk writes (make_vars), taken from the qualifiers of the patch's goldens.
 GENERATED = ("SR", "FRAMES", "HOST_SENDS", "PARAM_INFO", "HVCC_GOLDEN")
 # The check whose patches' builds also write their IR (fma_patches) and whose thumbv7em rows keep it (derived_rows).
