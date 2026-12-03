@@ -167,6 +167,60 @@ pub(crate) fn with_lowering_sym_prefix<R>(prefix: &str, f: impl FnOnce() -> R) -
     f()
 }
 
+/// The patch a `-fhost-gui` lowering lists the boxes of ([`host_gui_source`]): the [`Request`]'s path, text and
+/// `-I` dirs.
+#[derive(Clone, Debug)]
+pub(crate) struct HostGuiSource {
+    pub(crate) path: String,
+    pub(crate) text: String,
+    pub(crate) include: Vec<String>,
+    /// Why the box table could not be made ([`host_gui_failed`]); [`build`] fails with it.
+    pub(crate) error: Option<String>,
+}
+
+thread_local! {
+    /// The `-fhost-gui` source of the lowering running on this thread ([`with_host_gui_source`]).
+    static HOST_GUI_SOURCE: std::cell::RefCell<Option<HostGuiSource>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Under `-fhost-gui` (the build's [`pdlang_control::control::HostOpts::host_gui`]), the patch the lowering running
+/// on this thread compiles, whose box table the ctx tail emits (`lower/abi/hostgui.rs`); `None` otherwise.
+pub(crate) fn host_gui_source() -> Option<HostGuiSource> {
+    HOST_GUI_SOURCE.with(|c| c.borrow().clone())
+}
+
+/// The box table of the `-fhost-gui` lowering on this thread could not be made: [`build`] fails with `why`.
+pub(crate) fn host_gui_failed(why: String) {
+    HOST_GUI_SOURCE.with(|c| {
+        if let Some(s) = c.borrow_mut().as_mut() {
+            s.error = Some(why);
+        }
+    });
+}
+
+/// [`host_gui_source`] = the scope's source while the scope lives; dropping it restores the previous source (on a
+/// panic too).
+struct HostGuiScope(Option<Option<HostGuiSource>>);
+
+impl HostGuiScope {
+    fn set(src: Option<HostGuiSource>) -> Self {
+        HostGuiScope(Some(HOST_GUI_SOURCE.with(|c| c.replace(src))))
+    }
+
+    /// The [`host_gui_failed`] reason of the lowering run in the scope, if any.
+    fn error(&self) -> Option<String> {
+        HOST_GUI_SOURCE.with(|c| c.borrow_mut().as_mut().and_then(|s| s.error.take()))
+    }
+}
+
+impl Drop for HostGuiScope {
+    fn drop(&mut self) {
+        if let Some(s) = self.0.take() {
+            HOST_GUI_SOURCE.with(|c| *c.borrow_mut() = s);
+        }
+    }
+}
+
 thread_local! {
     /// The `--ext-path` directories of the compiles on this thread ([`with_ext_path`]).
     static EXT_PATH: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -387,6 +441,17 @@ pub fn build<'ctx, E>(
     } else {
         Precision::Double
     };
+    // `-fhost-gui` (libpd / pdlang mode; the driver refuses it in hvcc mode): the ctx tail lists the patch's boxes.
+    let host_gui =
+        (pdlang_control::control::host_opts().host_gui && req.compat.follows_pd()).then(|| {
+            HostGuiSource {
+                path: req.path.to_string(),
+                text: req.text.to_string(),
+                include: req.include.to_vec(),
+                error: None,
+            }
+        });
+    let host_gui_scope = HostGuiScope::set(host_gui);
     let lowered = with_lowering_sym_prefix(req.sym_prefix, || {
         with_lowering_precision(precision, || {
             pdlang_control::control::with_text_line_cap(req.text_line_cap, || {
@@ -408,10 +473,15 @@ pub fn build<'ctx, E>(
             })
         })
     });
+    let host_gui_error = host_gui_scope.error();
+    drop(host_gui_scope);
     let module = match lowered {
         Ok(m) => m,
         Err(e) => return Err(Failure::Lower(e, info)),
     };
+    if let Some(e) = host_gui_error {
+        return Err(Failure::Lower(e, info));
+    }
     if let Some(names) = req.host_receives {
         warn_unused_host_receives(&patch, names);
     }

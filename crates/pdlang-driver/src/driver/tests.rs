@@ -1276,6 +1276,63 @@ fn emit_header_declares_the_channel_pointer_process_in() {
     assert!(header::shared().contains("int32_t pdlang_num_inputs(void);"));
 }
 
+/// `-fhost-gui`: the object defines `pdlang_box_count` and `pdlang_box_info` and its header lists them (declared
+/// under `--symbol-prefix`); without the flag neither is listed. `-fhost-gui -fcompat=hvcc` (either order) is
+/// refused with docs/DESIGN-host-gui.md section 1's text, exit 1, and writes no file.
+#[test]
+fn host_gui_defines_the_box_table_entry_points() {
+    let d = Dir::new("host_gui");
+    let pd = d.write(
+        "phg_hdr.pd",
+        "#N canvas 0 0 450 300 12;\n#X floatatom 10 10 5 0 0 0 - - - 0;\n#X msg 10 40 1;\n#X obj 100 10 osc~ 440;\n#X obj 100 40 dac~;\n#X connect 2 0 3 0;\n",
+    );
+    let o = d.p("gui.o");
+    let (rc, out, err) = drive(&["-fhost-gui", "-emit-header", &pd, "-o", &o]);
+    assert_eq!((rc, out.as_str(), err.as_str()), (0, "", ""));
+    let h = std::fs::read_to_string(d.p("gui.h")).unwrap();
+    assert!(
+        listed(&h, "pdlang_box_count") && listed(&h, "pdlang_box_info"),
+        "{}",
+        h
+    );
+    let o = d.p("pre.o");
+    let (rc, _, err) = drive(&[
+        "-fhost-gui",
+        "--symbol-prefix=foo_",
+        "-emit-header",
+        &pd,
+        "-o",
+        &o,
+    ]);
+    assert_eq!((rc, err.as_str()), (0, ""));
+    let h = std::fs::read_to_string(d.p("pre.h")).unwrap();
+    assert!(
+        h.contains("int32_t foo_pdlang_box_info(int32_t index, pdlang_box_info_t *info);"),
+        "{}",
+        h
+    );
+    let o = d.p("plain.o");
+    let (rc, _, _) = drive(&["-emit-header", &pd, "-o", &o]);
+    assert_eq!(rc, 0);
+    let h = std::fs::read_to_string(d.p("plain.h")).unwrap();
+    assert!(!h.contains("pdlang_box_"), "{}", h);
+    let want = "pdlang: error: '-fhost-gui' is not supported with '-fcompat=hvcc': hvcc mode builds its GUIs \
+                from libs/pd abstractions and has no click model\n";
+    for (i, a) in [
+        ["-fhost-gui", "-fcompat=hvcc"],
+        ["-fcompat=hvcc", "-fhost-gui"],
+    ]
+    .iter()
+    .enumerate()
+    {
+        let o = d.p(&format!("hv{}.o", i));
+        let (rc, out, err) = drive(&[a[0], a[1], "-emit-header", &pd, "-o", &o]);
+        assert_eq!((rc, out.as_str(), err.as_str()), (1, "", want));
+        assert!(!std::path::Path::new(&o).exists());
+        assert!(!std::path::Path::new(&d.p(&format!("hv{}.h", i))).exists());
+    }
+}
+
 #[test]
 fn emit_header_declares_exactly_what_the_object_defines() {
     let d = Dir::new("header");

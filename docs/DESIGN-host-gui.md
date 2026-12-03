@@ -5,7 +5,8 @@ table addressed by box index, takes a user action on any of them from the host (
 `pdlang_box_click`) and reports each box's displayed value to the host when it changes (the `pdlang_host_gui`
 import). An editor's interactive preview (pd-editor's wasm preview) then needs no hidden `[r ...]` / `[s ... @hv_param]`
 boxes written into the patch. It builds on host ABI 2 (docs/DESIGN-host-abi.md: the atom type, the host node, index
-addressing, the kind mask, the pending cap, `pdlang_send`'s timing). Section 6 is the build plan; nothing of it is built.
+addressing, the kind mask, the pending cap, `pdlang_send`'s timing). Section 6 is the build plan; its step G0 (the flag and the box table) is
+built, the others are not.
 
 Every Pd behaviour below is cited as `src/<file>.c:<line>` of Pd 0.56-5 at f009fd8d (`sh harness/pd_src.sh`). The
 oracle mechanism of section 5 was probed in libpd in the CI image: the driver, its patch and its log are in the loop's
@@ -26,15 +27,17 @@ copy of Pd's header the driver compiles against). Size numbers are estimates fro
   `floatatom.pd` is `inlet -> f $1 -> outlet`) and has no user action or displayed value to report.
 
 **Byte-identical without the flag, by construction.** Every new path is entered only when `HostOpts::host_gui` is set:
-1. the listed-box set (section 2), computed in the front end from the tree's box places (`pdtree::boxindex`,
-   `LoadInfo::places`) and empty without the flag;
+1. the listed-box set (section 2), computed from the patch's records with abstraction instances inlined
+   (`pdtree::Place::pd_boxes`, the indices of `pdtree::boxindex`; `lower/abi/hostgui.rs`), not from the lowered nodes
+   (`LoadInfo::places` holds `#X obj` nodes only), and not computed without the flag;
 2. in `desugar_gui` (`control/desugar.rs`), the keep-set passed to `neverfire::never_fires` and `drop_inert_boxes`
    (section 4: a listed box is never dropped), empty without the flag, so both passes run as today;
 3. in the queue build (`control/build_queue.rs`), the GUI input targets and the display cells (section 4), added only
    for listed boxes;
 4. in the lowering (`lower/abi.rs`, `lower/queue_init.rs`), the box table, `pdlang_gui_input`, `pdlang_box_click`,
    `pdlang_box_count`, `pdlang_box_info`, the report at the end of `pdlang_process` and the `pdlang_host_gui`
-   declaration, emitted only when the plan has listed boxes;
+   declaration, emitted only under the flag (G0: `pdlang_box_count` / `pdlang_box_info` in every `-fhost-gui`
+   object, with 0 entries for a patch without listed boxes);
 5. in `driver/header.rs`, the declarations in `include/pdlang.h` (a declaration changes no object).
 
 The new entry points are defined only in a `-fhost-gui` object. docs/STATE-ABI.md "Entry points" otherwise defines
@@ -86,7 +89,7 @@ int32_t pdlang_box_info(int32_t index, pdlang_box_info_t *info);   /* 1, or 0 fo
 ```
 
 No ctx argument (the table is the build's, as `pdlang_param_info`'s). The table is rodata: one entry per box (12 bytes
-on wasm32 and thumbv7em, 16 on x86-64: two pointers and the flags, padded), the id strings (NUL-terminated, a few bytes
+on wasm32 and thumbv7em, 24 on x86-64: two pointers and the flags, padded), the id strings (NUL-terminated, a few bytes
 each: `"7/3"` is 4) and the class names (12 strings, shared). A patch of 100 listed boxes holds about 1.2 KB of entries
 and 0.5 KB of strings on wasm32. The table sits beside `pdlang_param_info`'s, not in it: no hash, no new entry types,
 and `pdlang_param_info` (with its `@hv_param` / `--host-receive` entries) is unchanged under the flag.
@@ -273,7 +276,10 @@ Each step is one Worker task of about 100-150 tool calls. Rows go in `tests/case
 `tests/patches/hostgui/` (`phg_*`), each exact and trace against libpd in libpd and pdlang mode, rows `#off` until the
 step that makes them pass. Order: G0 -> G1 -> G2 -> G3 -> G4.
 
-**G0: the flag and the box table** (ready to plan).
+**G0: the flag and the box table** (built: `-fhost-gui` in `driver/opts.rs` and the render / `dev queue-diag`
+parsers, `HostOpts::host_gui`; the table and its entry points in `lower/abi/hostgui.rs`, the box walk in
+`pdtree/places.rs` `Place::pd_boxes`, tests in `lower/abi/hostgui_tests.rs`; docs/STATE-ABI.md "Host GUI table").
+The plan as written before the build:
 - Facts: box indices are `pdtree::boxindex::x_record`'s (DESIGN-parser.md 2.22), the places of a node are
   `LoadInfo::places` (file, ordinal, canvas chain, instance chain; `crates/pdlang-front/src/pdtree/places.rs`); the
   driver's mode refusals are in `crates/pdlang-driver/src/driver/opts.rs` (`-fprecision=double`'s text, lines 711 /

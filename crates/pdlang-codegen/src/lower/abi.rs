@@ -3861,6 +3861,9 @@ pub(super) fn emit_ctx_process<'ctx>(
         Some((_, q)) if !q.params.is_empty() => build_param_info(module, builder, &q.params),
         _ => emit_param_info_stub(ctx, module, builder),
     }
+    // 7. `-fhost-gui` only: `pdlang_box_count` / `pdlang_box_info`, the box table (docs/STATE-ABI.md "Host GUI
+    // table"); a build without the flag defines neither.
+    hostgui::emit_host_gui(ctx, module, builder);
 }
 
 /// The `pdlang_send` of a patch without a host receiver: every call is refused (returns 0), nothing is queued.
@@ -4688,6 +4691,8 @@ fn mark_process_aliasing<'ctx>(
         }
     }
 }
+
+mod hostgui;
 
 #[cfg(test)]
 #[path = "pdlangblock_cycle141_tests.rs"]

@@ -46,6 +46,9 @@ point the patch does not use is a stub:
 | `pdlang_send` | a host receiver | refuses every call (returns 0), queues nothing |
 | `pdlang_param_info` | a host parameter, receiver or send | 0 entries: returns 0 for every index, NULL `info` or not, and never writes `info` |
 
+The exception is `-fhost-gui`'s box table, `pdlang_box_count` and `pdlang_box_info` ("Host GUI table"): only an
+object compiled with the flag defines them, with no stub elsewhere, so every object built without it is unchanged.
+
 A host that reads `pdlang_num_inputs()` and calls `pdlang_process_in` when it is above 0, else `pdlang_process`, runs
 every patch through its real entry point (`tests/host.c`, `harness/pdlang_param_shim.c`); one that always calls
 `pdlang_process_in` gets the same output for every patch, one call deeper for a patch without an `adc~`. Each stub is
@@ -1588,6 +1591,41 @@ every other module's is the stub of 0 entries (returns 0, never writes `info`; "
   same two assumptions and nothing else: the declared ranges (here the burst length and the metro period) and, when a
   metro spaces the resets, the same 8000 Hz floor (recorded in `QueuePlan::sr_floor` as for Rule T). No layout or code
   change; the default (switch OFF) is unchanged.
+
+## Host GUI table: `pdlang_box_count`, `pdlang_box_info` (`-fhost-gui`, libpd / pdlang mode)
+
+```c
+#define PDLANG_BOX_IN  1u   /* the box takes a user action from the host */
+#define PDLANG_BOX_OUT 2u   /* the box reports its displayed value to the host */
+typedef struct { const char *id; const char *cls; uint32_t flags; } pdlang_box_info_t;
+int32_t pdlang_box_count(void);
+int32_t pdlang_box_info(int32_t index, pdlang_box_info_t *info);  /* 1, or 0 for an index out of range */
+```
+
+Defined only by an object compiled with `-fhost-gui` (docs/DESIGN-host-gui.md; docs/CLI.md), prefixed by
+`--symbol-prefix` as every entry point the object defines, and declared by `include/pdlang.h` and, for such an
+object, listed by its `-emit-header` header. No ctx argument: the table is the build's, rodata, as
+`pdlang_param_info`'s.
+
+- **The entries**: one per GUI or message box of the patch, abstraction instances and sub-patches included, dense from
+  0, depth first in file order (a canvas's boxes in index order, each sub-canvas's boxes at the place of its box). The
+  listed boxes are `bng`, `tgl`, `hsl`, `vsl`, `nbx`, `hradio`, `vradio`, `floatatom`, `symbolatom`, `listbox` (IN and
+  OUT), `msg` (IN) and `vu` (OUT); `cls` is the canonical name, the same for every creator of the class (`toggle` is
+  `tgl`, `rdb` / `radiobut` / `radiobutton` are `hradio`, `my_numbox` is `nbx`). A box the lowering drops as inert (an
+  unconnected GUI) is listed all the same: the table is read from the patch's records, not from the lowered graph.
+- **The id**: the box's index path from the root canvas (docs/DESIGN-parser.md 2.22, "A box's id path"): `"12"` for root
+  box 12, `"7/3"` for box 3 of the canvas whose box is root box 7 (a `[pd ...]`, a graph-on-parent sub-patch or an
+  abstraction instance), each index the one the box's own file's `#X connect` lines use. Two instances of one
+  abstraction give the same box two ids (`"7/3"`, `"9/3"`).
+- **The calls**: `pdlang_box_count()` is the number of entries (0 for a patch without such boxes);
+  `pdlang_box_info(i, info)` with `0 <= i < count` writes entry `i` to `info` (unless `info` is NULL) and returns 1;
+  any other `i` (a negative one too) returns 0 and leaves `info` untouched. The strings are static, NUL-terminated.
+- **Layout**: an entry is two pointers and a `uint32_t` in the target's C layout (12 bytes on wasm32 and thumbv7em, 24
+  on x86-64 with the padding); one string per id and one per class name, shared by its entries.
+
+This step defines the table only: no user action reaches a box and no displayed value is reported yet
+(docs/DESIGN-host-gui.md section 6, steps G1-G3). A build without the flag computes no table and defines neither entry
+point, so its object is byte-identical to one built before the flag existed.
 
 ## Run-time control into the signal graph: queue-driven `sig~` / `osc~` cells (cycle 59, B67 = B60 step 4)
 

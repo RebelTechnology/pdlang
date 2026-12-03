@@ -375,6 +375,10 @@ OPTIONS:
                           parts) to the host (repeatable): pdlang_host_send with the name's
                           type-5 descriptor entry, before the in-patch receives, a bang or
                           1-4 floats. A name no send uses warns (unused-host-send).
+  -fhost-gui              List the patch's GUI and message boxes by box index (libpd and
+                          pdlang mode): the object defines pdlang_box_count and
+                          pdlang_box_info, an editor build's box table. Not with
+                          -fcompat=hvcc. Off by default.
   --noise-seed=<s1,s2,..> The seeds hvcc passed to cRandom_init for each noise~, in file
                           order, to reproduce an hvcc build. Without it the k-th noise~
                           starts where Pd starts its k-th noise~ (in hvcc mode that value is
@@ -446,6 +450,7 @@ const KNOWN: &[&str] = &[
     "--embed-file=",
     "-fembed-files",
     "-fno-embed-files",
+    "-fhost-gui",
     "-ffast-math",
     "-fno-fast-math",
     "-ffinite-math-only",
@@ -705,6 +710,11 @@ fn parse_sym_prefix(value: &str) -> Result<String, UsageError> {
     Ok(value.to_string())
 }
 
+/// The error for `-fhost-gui` in hvcc mode (docs/DESIGN-host-gui.md section 1), shared with the render commands' and
+/// `dev queue-diag`'s parsers: hvcc builds a GUI as its library body, with no user action or displayed value.
+pub(crate) const HOST_GUI_HVCC_ERROR: &str = "'-fhost-gui' is not supported with '-fcompat=hvcc': hvcc mode builds \
+                                              its GUIs from libs/pd abstractions and has no click model";
+
 /// The error for `-fprecision=double` in hvcc mode (`mode` is the `-fcompat=` value).
 fn precision_double_error(mode: &str) -> UsageError {
     err(format!(
@@ -935,6 +945,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
             "-fno-fast-math" | "-fno-finite-math-only" => o.finite_math = None,
             "-fembed-files" => o.embed_all = true,
             "-fno-embed-files" => o.embed_all = false,
+            "-fhost-gui" => o.host_opts.host_gui = true,
             _ if a.starts_with("--embed-file=") => {
                 let v = &a["--embed-file=".len()..];
                 if v.is_empty() {
@@ -1066,6 +1077,9 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
     if o.precision_flag == Some(pdlang_front::pdparse::Precision::Double) && o.compat.follows_hvcc()
     {
         return Err(precision_double_error("hvcc"));
+    }
+    if o.host_opts.host_gui && o.compat.follows_hvcc() {
+        return Err(err(HOST_GUI_HVCC_ERROR));
     }
     if o.depfile_path.is_some() && !o.depfile {
         return Err(err("'-MF' needs '-MD'"));
@@ -1544,6 +1558,46 @@ mod tests {
             );
         }
         assert_eq!(suggestion("--fprecision"), Some("-fprecision="));
+    }
+
+    /// `-fhost-gui`: off by default, on in libpd and pdlang mode with any target; with `-fcompat=hvcc`, in either
+    /// order, the usage error of docs/DESIGN-host-gui.md section 1 with no note.
+    #[test]
+    fn fhost_gui_is_parsed_and_refused_in_hvcc_mode() {
+        assert!(!opts(&["x.pd"]).host_opts.host_gui);
+        for m in ["libpd", "pdlang"] {
+            let c = format!("-fcompat={m}");
+            for t in ["--target=wasm32", "--target=thumbv7em-none-eabihf"] {
+                assert!(
+                    opts(&[c.as_str(), t, "-fhost-gui", "x.pd"])
+                        .host_opts
+                        .host_gui
+                );
+                assert!(
+                    opts(&["-fhost-gui", t, c.as_str(), "x.pd"])
+                        .host_opts
+                        .host_gui
+                );
+            }
+        }
+        assert!(opts(&["-fhost-gui", "x.pd"]).host_opts.host_gui);
+        let want = "'-fhost-gui' is not supported with '-fcompat=hvcc': hvcc mode builds its GUIs from libs/pd \
+                    abstractions and has no click model";
+        for a in [
+            ["-fcompat=hvcc", "-fhost-gui"],
+            ["-fhost-gui", "-fcompat=hvcc"],
+        ] {
+            let e = p(&[a[0], a[1], "x.pd"]).expect_err("hvcc mode refuses -fhost-gui");
+            assert_eq!(e.message, want);
+            assert!(e.notes.is_empty());
+        }
+        // The last -fcompat= decides.
+        assert!(
+            opts(&["-fcompat=hvcc", "-fhost-gui", "-fcompat=libpd", "x.pd"])
+                .host_opts
+                .host_gui
+        );
+        assert!(HELP.contains("  -fhost-gui "));
     }
 
     /// `--text-line-cap=<n>`: 64 by default, an integer in 1..=1024, the last one wins; anything else
