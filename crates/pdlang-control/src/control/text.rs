@@ -68,6 +68,9 @@
 //! * `text delete` (`text_delete_float`): line `(int) f` removed; below 0 every line.
 //! * `text define`'s `clear` (`binbuf_clear`), `set` (cleared, then `binbuf_restore` of the atoms: the symbols `;` /
 //!   `,` end lines) and `addline` (the restored atoms appended).
+//! * `text fromlist` (`text_fromlist_list`, x_text.c:1214-1222: `binbuf_clear`, then `binbuf_restore` of the list):
+//!   `text define`'s `set` with the list's atoms, under its rules; a bang is an empty list (the text cleared). Its
+//!   other messages, a float or a symbol, are a list of that one atom, which leaves an unterminated line.
 //!
 //! `text get` and `text size` read the cells: the line's shape index chooses the message (a shape dispatch, as over
 //! rodata); `text get`'s field number and count may come from its inlets (a chain on the count, a window table per
@@ -85,13 +88,14 @@
 //! compares the target's id with every `receive` name; a line of two symbols in a row or ending in `,` is refused.
 //!
 //! Every other use is refused by name: `text define`'s `sort`, `read`, `write`, a `set` / `addline` that would
-//! leave an unterminated line or whose atoms are not compile-time symbols and floats, `text fromlist`, a send to
-//! the text's name, `text tolist` over a written text, `text set`'s field inlet, a constant line
+//! leave an unterminated line or whose atoms are not compile-time symbols and floats, the same `text fromlist`
+//! list, a `text fromlist` without a name or with `-s`, a send to the text's name, `text tolist` over a written text, `text set`'s field inlet, a constant line
 //! number below 0 into `text set` / `insert`, the pointer outlet into anything but `print` and `-s` pointer clients,
-//! the name inlets, a client of no text or of a name two texts define, contents with `$` atoms, and every message
-//! Pd posts an error for (a bang into `text get` or `text delete`, which have only a float method: `pd_defaultbang`
-//! -> `pd_defaultanything`'s "no method for 'bang'", src/m_class.c:298-308; a float into `text tolist`; fewer atoms
-//! than `text search` has keys; a relation other than `=` on a symbol). The differences from Pd that remain over a
+//! the name inlets, a client of no text or of a name two texts define, contents with `$` atoms, and every other
+//! message Pd posts an error for (a float into `text tolist`; fewer atoms than `text search` has keys; a relation
+//! other than `=` on a symbol). A bang into `text get` or `text delete`, which have only a float method, is Pd's
+//! post (`pd_defaultbang` -> `pd_defaultanything`'s "text get: no method for 'bang'", src/m_class.c:298-308) as
+//! the queue's `error` print, and nothing is sent. The differences from Pd that remain over a
 //! read-only or written text, both without Pd's error post but otherwise as Pd: a field request past a line's end
 //! or a negative field count from a run-time field inlet outputs nothing; a run-time `line` number past the end
 //! moves `text sequence` to the end (a constant request or line that can be past the end is refused).
@@ -161,10 +165,12 @@ pub fn with_text_line_cap<R>(n: usize, f: impl FnOnce() -> R) -> R {
     f()
 }
 
-/// `text fromlist` (it replaces the whole text with a list whose length is known only at run time, Q4).
+/// A `text fromlist` that is not a `text define` `set` the queue lowers: no text name, or a list that holds a
+/// run-time symbol or a `$` atom or leaves an unterminated last line (a run-time symbol may be `;` or `,`, which
+/// makes the text's line count a run-time value, Q4).
 pub(crate) const PD_TEXT_FROMLIST_REFUSAL: &str =
-    "`text fromlist` (it writes a whole text from one list of run-time length) is not lowered in libpd / pdlang \
-     mode";
+    "a `text fromlist` without a text name, or a list into it that holds a run-time symbol or a `$` atom or does \
+     not end in `;` or `,` (it writes the whole text from the list), is not lowered in libpd / pdlang mode";
 
 /// A reader of a written text that is not lowered over run-time contents: `text tolist` (a list of run-time length).
 pub(crate) const PD_TEXT_WRITTEN_READER_REFUSAL: &str =
@@ -354,6 +360,8 @@ pub(crate) enum TextBox {
     Insert { name: String, f1: f32 },
     /// `text delete NAME`.
     Delete(String),
+    /// `text fromlist NAME`.
+    Fromlist(String),
 }
 
 impl TextBox {
@@ -368,7 +376,8 @@ impl TextBox {
             | TextBox::Sequence { name, .. }
             | TextBox::Set { name, .. }
             | TextBox::Insert { name, .. }
-            | TextBox::Delete(name) => Some(name),
+            | TextBox::Delete(name)
+            | TextBox::Fromlist(name) => Some(name),
         }
     }
 
@@ -384,9 +393,20 @@ impl TextBox {
             | TextBox::Sequence { name: m, .. }
             | TextBox::Set { name: m, .. }
             | TextBox::Insert { name: m, .. }
-            | TextBox::Delete(m) => *m = name.to_string(),
+            | TextBox::Delete(m)
+            | TextBox::Fromlist(m) => *m = name.to_string(),
         }
         b
+    }
+
+    /// Pd's class name of a box with only a float method into its left inlet (`text get`, `text delete`), whose
+    /// bang is Pd's "no method for 'bang'" post.
+    fn no_bang_class(&self) -> Option<&'static str> {
+        match self {
+            TextBox::Get { .. } => Some("text get"),
+            TextBox::Delete(_) => Some("text delete"),
+            _ => None,
+        }
     }
 
     /// A client's name inlet (its rightmost, `symbolinlet_new`).
@@ -531,7 +551,15 @@ pub(crate) fn text_box(n: &Node) -> Result<TextBox, &'static str> {
                 _ => TextBox::Delete(name),
             })
         }
-        "fromlist" => Err(PD_TEXT_FROMLIST_REFUSAL),
+        "fromlist" => {
+            // `text_fromlist_new`: `text_client_argparse`, then nothing (an extra argument posts a warning).
+            match rest {
+                [Arg::Sym(s), ..] if s == "-s" => Err(PD_TEXT_POINTER_REFUSAL),
+                [Arg::Sym(s)] => Ok(TextBox::Fromlist(s.clone())),
+                [Arg::Sym(_), ..] => Err(PD_TEXT_ARGS_REFUSAL),
+                _ => Err(PD_TEXT_FROMLIST_REFUSAL),
+            }
+        }
         "tolist" | "search" | "sequence" => {
             let (name, rest) = match rest.first() {
                 Some(Arg::Sym(s)) if s == "-s" => return Err(PD_TEXT_POINTER_REFUSAL),
@@ -790,7 +818,7 @@ pub(crate) fn text_rt_name_inlet(patch: &Patch, n: &Node) -> Option<usize> {
         .then_some(k)
 }
 
-/// Is the text `name` written at run time? A `text set` / `insert` / `delete` names it (a writer whose name inlet
+/// Is the text `name` written at run time? A `text set` / `insert` / `delete` / `fromlist` names it (a writer whose name inlet
 /// is fed can name any text: every text is then written), or a message into its `text
 /// define`'s left inlet can be `clear`, `set` or `addline`: an edge from anything but a message box, or a message
 /// box whose local part has a message led by one of them or by a `$` atom.
@@ -798,7 +826,10 @@ pub(crate) fn text_written(patch: &Patch, name: &str) -> bool {
     let writer = patch.nodes.iter().filter(|n| is_pd_text_box(n)).any(|n| {
         matches!(
             text_box(n),
-            Ok(b @ (TextBox::Set { .. } | TextBox::Insert { .. } | TextBox::Delete(_)))
+            Ok(b @ (TextBox::Set { .. }
+                | TextBox::Insert { .. }
+                | TextBox::Delete(_)
+                | TextBox::Fromlist(_)))
                 if b.client_name() == Some(name) || text_rt_name_inlet(patch, n).is_some()
         )
     });
@@ -1555,6 +1586,14 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         let b = text_box(n).map_err(|w| cerr(n, w))?;
+        // A bang into `text get` / `text delete` (a float method only): `pd_defaultbang` falls to
+        // `pd_defaultanything` (src/m_class.c), which posts "<class>: no method for 'bang'"; nothing is sent, and the
+        // text it names (or would name) is not read.
+        if inlet == 0 && (matches!(msg, [QAtom::Bang]) || matches!(msg, [QAtom::Sym(s)] if s == "bang")) {
+            if let Some(class) = b.no_bang_class() {
+                return self.push(out, super::pd_bang_qpost(class));
+            }
+        }
         if text_rt_name_inlet(self.p, n).is_some() {
             return self.pd_text_rt_q(node, n, &b, inlet, msg, out, depth);
         }
@@ -1593,7 +1632,10 @@ impl<'a> QSim<'a> {
         }
         match b {
             TextBox::Define(_) => self.pd_text_define_q(node, n, inlet, msg, out, depth),
-            TextBox::Set { .. } | TextBox::Insert { .. } | TextBox::Delete(_) => {
+            TextBox::Set { .. }
+            | TextBox::Insert { .. }
+            | TextBox::Delete(_)
+            | TextBox::Fromlist(_) => {
                 unreachable!("a writer's text is written")
             }
             TextBox::Size(name) => {
@@ -1663,7 +1705,7 @@ impl<'a> QSim<'a> {
             ("send" | "frompointer" | "topointer", _) => Err(cerr(n, PD_TEXT_POINTER_REFUSAL)),
             ("clear" | "set" | "addline", _) => match text_box(n) {
                 Ok(TextBox::Define(Some(name))) if text_written(self.p, &name) => {
-                    self.tx_define_write(n, &name, sel, &msg[1..], out)
+                    self.tx_define_write(n, &name, sel, &msg[1..], PD_TEXT_WRITER_REFUSAL, out)
                 }
                 _ => Err(cerr(n, PD_TEXT_WRITER_REFUSAL)),
             },
@@ -2673,6 +2715,21 @@ impl<'a> QSim<'a> {
 /// One `binbuf_restore`d line of a `text define` `set` / `addline` message: its atoms and whether `,` ends it.
 type TxNewLine = (Vec<QAtom>, bool);
 
+/// The atoms `text_fromlist_list` (x_text.c:1214-1222, its one method) restores from a message into `text
+/// fromlist`: a bang none (`pd_defaultbang` calls the list method with no atoms), a list its atoms, a float or a
+/// symbol that one atom (`pd_defaultfloat` / `pd_defaultsymbol`). `None` for a message led by another selector (Pd
+/// posts "no method").
+fn fromlist_atoms(msg: &[QAtom]) -> Option<&[QAtom]> {
+    match msg {
+        [QAtom::Bang] => Some(&msg[..0]),
+        [QAtom::Sym(s)] if s == "bang" => Some(&msg[..0]),
+        [QAtom::Sym(s), ..] if s == "list" => Some(&msg[1..]),
+        [QAtom::Sym(s), _] if s == "float" || s == "symbol" => Some(&msg[1..]),
+        [QAtom::F(_), ..] => Some(msg),
+        _ => None,
+    }
+}
+
 /// The lines of the atoms of a `set` / `addline` message (`binbuf_restore`: the symbols `;` / `,` end a line), or
 /// `None` when they end in an unterminated line or hold a run-time symbol or a `$` atom (module doc).
 fn restored_lines(args: &[QAtom]) -> Option<Vec<TxNewLine>> {
@@ -2982,6 +3039,10 @@ impl<'a> QSim<'a> {
                 self.tx_insert_q(n, name, lf, msg, out)
             }
             (TextBox::Delete(_), 0) => self.tx_delete_q(n, name, msg, out),
+            (TextBox::Fromlist(_), 0) => {
+                let atoms = fromlist_atoms(msg).ok_or_else(|| cerr(n, PD_TEXT_MSG_REFUSAL))?;
+                self.tx_define_write(n, name, "set", atoms, PD_TEXT_FROMLIST_REFUSAL, out)
+            }
             (TextBox::Sequence { cfg, .. }, 0) => {
                 self.tx_seq_q(node, n, name, cfg, msg, out, depth)
             }
@@ -4071,20 +4132,22 @@ impl<'a> QSim<'a> {
     }
 
     /// `text define`'s `clear` (`binbuf_clear`), `set` (cleared, then the restored lines) and `addline` (the restored
-    /// lines appended) on a written text.
+    /// lines appended) on a written text; `text fromlist`'s list is a `set`. `why` is the refusal of atoms
+    /// [`restored_lines`] does not hold.
     fn tx_define_write(
         &mut self,
         n: &Node,
         name: &str,
         sel: &str,
         args: &[QAtom],
+        why: &str,
         out: &mut Vec<QStmt>,
     ) -> Result<(), String> {
         let c = self.tx_cells(n, name)?;
         if sel == "clear" {
             return self.push(out, QStmt::Store(c.cnt, QV::K(0.0)));
         }
-        let lines = restored_lines(args).ok_or_else(|| cerr(n, PD_TEXT_WRITER_REFUSAL))?;
+        let lines = restored_lines(args).ok_or_else(|| cerr(n, why))?;
         if sel == "set" {
             self.push(out, QStmt::Store(c.cnt, QV::K(0.0)))?;
         }

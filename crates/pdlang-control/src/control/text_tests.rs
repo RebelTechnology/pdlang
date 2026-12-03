@@ -261,7 +261,8 @@ pub(super) fn warns_then_builds(body: &str, kept: &str) {
 #[test]
 fn every_other_use_is_refused_by_name() {
     let r = |reader: &str| reader_patch("1 2 \\;", reader, 2);
-    // The writers `text set` / `insert` / `delete` are text3_tests.rs's; `text fromlist` stays refused (Q4).
+    // The writers `text set` / `insert` / `delete` / `fromlist` are text3_tests.rs's; a float into `text fromlist`
+    // is a list of one atom, which leaves an unterminated line.
     refuses(&r("text fromlist \\$0-t"), PD_TEXT_FROMLIST_REFUSAL);
     // The whole-text clients (text2_tests.rs): a float into `text tolist` (bang only), `text sequence`'s `auto`.
     refuses(&r("text tolist \\$0-t"), PD_TEXT_MSG_REFUSAL);
@@ -282,12 +283,17 @@ fn every_other_use_is_refused_by_name() {
     // A constant field request past a line's end, or a negative count (Pd posts).
     refuses(&r("text get \\$0-t 1 2"), PD_TEXT_FIELD_REFUSAL);
     refuses(&r("text get \\$0-t 0 -1"), PD_TEXT_FIELD_REFUSAL);
-    // A bang into `text get` (Pd has no method for it).
-    refuses(
-        &reader_patch("1 \\;", "text get \\$0-t", 2)
-            .replace("#X connect 2 0 5 0;", "#X connect 0 0 5 0;"),
-        PD_TEXT_MSG_REFUSAL,
-    );
+    // A bang into `text get` (Pd has no method for it) is Pd's post, and nothing is sent (nomethod_tests.rs).
+    for mode in PD_MODES {
+        let body = reader_patch("1 \\;", "text get \\$0-t", 2)
+            .replace("#X connect 2 0 5 0;", "#X connect 0 0 5 0;");
+        assert_eq!(
+            prints(&queue(&pt(&body, mode)), 48),
+            vec!["error: text get: no method for 'bang'"],
+            "{:?}",
+            mode
+        );
+    }
     // The name inlets: `text get`'s inlet 3, `text size`'s inlet 1.
     refuses(
         &format!("{}#X connect 6 0 5 3;\n", r("text get \\$0-t")),

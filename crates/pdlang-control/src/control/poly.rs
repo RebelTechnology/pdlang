@@ -19,7 +19,9 @@
 //! * `stop` flushes every used voice, in index order; `clear` makes every voice vacant with serial 0 (nothing is
 //!   output, the counter is NOT reset); `steal <f>` sets the steal flag to `f != 0`;
 //! * a list goes through `obj_list` (m_obj.c:296-315): atom 1 is the right inlet's velocity, set first, then atom 0
-//!   goes through `poly_float` (atoms past the second have no inlet and are dropped).
+//!   goes through `poly_float` (atoms past the second have no inlet and are dropped);
+//! * a bang into the left inlet is Pd's post `poly: no method for 'bang'` (`pd_defaultanything`, src/m_class.c), and
+//!   nothing changes or is sent.
 //!
 //! The creation arguments are the voice count `n` (truncated, below 1 it is 1) and the steal flag (`f != 0`), both
 //! floats and optional (m_class.c:1115-1127 `A_DEFFLOAT`: a symbol in one of the two makes the creation fail, a third
@@ -62,6 +64,11 @@ const SERIAL_EXACT: f32 = 16_777_216.0;
 
 /// A serial bound above every serial the cell holds: `0xffffffff` in Pd's searches (`serialon = serialoff = ...`).
 const SERIAL_NONE: f32 = 4_294_967_296.0;
+
+/// A bang message (a bang, or the selector `bang` alone).
+fn is_bang(msg: &[QAtom]) -> bool {
+    matches!(msg, [QAtom::Bang]) || matches!(msg, [QAtom::Sym(s)] if s == "bang")
+}
 
 /// Is `n` a `poly` box?
 pub(crate) fn is_pd_poly_box(n: &Node) -> bool {
@@ -210,6 +217,11 @@ impl<'a> QSim<'a> {
         }
         if inlet > 1 {
             return Err(cerr(n, &format!("`poly` has no inlet {}", inlet)));
+        }
+        // A bang into the left inlet: `poly` has no bang, list or anything method, so `pd_defaultbang` falls to
+        // `pd_defaultanything` (src/m_class.c), which posts "poly: no method for 'bang'"; nothing changes or is sent.
+        if inlet == 0 && is_bang(msg) {
+            return self.push(out, super::symvals::pd_bang_qpost("poly"));
         }
         if BUSY.with(|b| b.borrow().contains(&node)) {
             return Err(cerr(n, PD_POLY_REENTER_REFUSAL));

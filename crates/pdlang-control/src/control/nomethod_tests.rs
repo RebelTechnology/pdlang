@@ -212,6 +212,63 @@ fn a_bang_into_makenote_posts_once_and_sends_no_note() {
     }
 }
 
+/// The run-time queue's prints as `ms label: atoms` over 100 ms at 48 kHz.
+fn qprints(p: &ControlPlan) -> Vec<String> {
+    p.queue
+        .as_ref()
+        .expect("the run-time queue")
+        .run(48000.0, 4800)
+        .into_iter()
+        .map(|(ts, label, atoms)| {
+            let v: Vec<String> = atoms
+                .iter()
+                .map(|a| match a {
+                    TVal::F(f) => format!("{}", f),
+                    TVal::S(s) => s.clone(),
+                    TVal::Bang => "bang".to_string(),
+                })
+                .collect();
+            format!("{} {}: {}", ts / 48, label, v.join(" "))
+        })
+        .collect()
+}
+
+/// `text get`, `text delete` (a float method only) and `poly` (float, `stop`, `clear`, `resize`, `steal`) build on
+/// the run-time queue (text.rs, poly.rs): a bang into the left inlet, from the loadbang or from a `del` 5 ms
+/// later, is Pd's post as the queue's `error` print, and nothing is sent or changed (the text keeps its line).
+#[test]
+fn a_bang_into_text_get_text_delete_or_poly_posts_on_the_queue() {
+    for (obj, class) in [
+        ("text get tx", "text get"),
+        ("text delete tx", "text delete"),
+        ("poly 4", "poly"),
+    ] {
+        for (via, at) in [("t b", "0"), ("del 5", "5")] {
+            let b = format!(
+                "#X obj 0 0 loadbang;\n#X obj 0 0 {};\n#X obj 0 0 {};\n#X obj 0 0 print o0;\n\
+                 #X obj 0 0 text define -k tx;\n#A set 1 \\; 2 \\;;\n#X obj 0 0 text size tx;\n\
+                 #X obj 0 0 print n;\n#X obj 0 0 del 10;\n#X obj 0 0 r pin;\n#X connect 0 0 1 0;\n\
+                 #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 0 0 7 0;\n#X connect 7 0 5 0;\n\
+                 #X connect 5 0 6 0;\n",
+                via, obj
+            );
+            for m in PD_MODES {
+                assert_eq!(
+                    qprints(&plan(&b, m)),
+                    vec![
+                        format!("{} {}", at, post(class)),
+                        "10 n: 2".to_string()
+                    ],
+                    "{:?} {} {}",
+                    m,
+                    obj,
+                    via
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn hvcc_mode_is_unchanged() {
     // hvcc's makenote.pd sends the bang on as a note (its `unpack` passes it to the `pipe`); no class posts.
