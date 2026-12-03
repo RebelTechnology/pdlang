@@ -1,5 +1,6 @@
 //! Building the `ControlPlan` (static, timed, sig->ctl and queue paths) and its shared helpers.
 
+use super::hvinit::pd_init_order;
 use super::pdctlline::LINE_TICKS_REFUSAL;
 #[cfg(test)]
 use super::range::RANGE_SWITCH_TEST;
@@ -1376,6 +1377,19 @@ impl ControlPlan {
             .copied()
             .filter(|n| !syn_origin.contains_key(&n.index))
             .collect();
+        if patch.compat.follows_pd() {
+            // The pd modes fire the loadbangs in Pd's load-time walk (hvinit::pd_init_order, shared with the queue's
+            // `bq_inits`). Pd's loadbang takes no priority, so hvcc's priority rule and its refusals do not apply.
+            let idx: Vec<usize> = loadbangs.iter().map(|n| n.index).collect();
+            let order = pd_init_order(&patch.pd_canvases, &idx, |i| {
+                syn_origin.get(&i).map(|o| o.0).unwrap_or(i)
+            });
+            let at: HashMap<usize, usize> =
+                order.iter().enumerate().map(|(k, i)| (*i, k)).collect();
+            let mut loadbangs = loadbangs;
+            loadbangs.sort_by_key(|n| at[&n.index]);
+            return Ok(loadbangs);
+        }
         // Cycle 49 (w1-abstractions2): several user loadbangs (sub-canvases, abstraction
         // instances) are lowered in hvcc's order. Each loadbang is libs/pd/loadbang.pd =
         // `r __hv_init \$1` (+ `@hv_arg \$1 priority int 0`). Cycle 85 (B58): a creation arg

@@ -1,0 +1,17 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 loadbang;
+#X obj 20 50 f \$0;
+#X obj 20 80 print root;
+#X obj 200 20 print;
+#X obj 200 50 jp_outer 7;
+#X obj 200 80 osc~ 440;
+#X obj 200 110 jp_outer 8;
+#N canvas 0 0 450 300 sub 0;
+#X obj 20 20 loadbang;
+#X obj 20 50 f \$0;
+#X obj 20 80 print sub;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X restore 400 20 pd sub;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;

@@ -252,6 +252,78 @@ pub(super) fn order_init<K: Ord + Clone>(
     Ok(order.into_iter().map(|i| rx[i].idx).collect())
 }
 
+/// Each canvas's rank in Pd's load-time `loadbang` walk of the root (`canvas_loadbang`, src/g_canvas.c 1137-1180
+/// at f009fd8d): `canvas_loadbangabstractions` walks a canvas's boxes in list order, loadbangs an abstraction
+/// instance whole (recursively, by `canvas_loadbang`) and searches a `[pd]` sub-patch for abstractions inside it;
+/// then `canvas_loadbangsubpatches` recurses into each sub-patch (not into an abstraction, done already) and
+/// last sends `loadbang` to the canvas's own boxes in list order. Every canvas's own boxes fire together, so a
+/// canvas rank and the box order in the canvas give the whole order. The root is 0 in `tree`'s ids.
+pub(super) fn pd_canvas_ranks(
+    tree: &std::collections::BTreeMap<usize, crate::pdparse::PdCanvas>,
+) -> std::collections::HashMap<usize, usize> {
+    use std::collections::HashMap;
+    let mut kids: HashMap<usize, Vec<(usize, usize, bool)>> = HashMap::new();
+    for (id, c) in tree {
+        kids.entry(c.parent)
+            .or_default()
+            .push((c.ordinal, *id, c.abstraction));
+    }
+    for v in kids.values_mut() {
+        v.sort();
+    }
+    type Kids = HashMap<usize, Vec<(usize, usize, bool)>>;
+    fn whole(c: usize, kids: &Kids, out: &mut Vec<usize>) {
+        abstractions(c, kids, out);
+        subpatches(c, kids, out);
+    }
+    fn abstractions(c: usize, kids: &Kids, out: &mut Vec<usize>) {
+        for &(_, k, abs) in kids.get(&c).map(|v| v.as_slice()).unwrap_or(&[]) {
+            if abs {
+                whole(k, kids, out);
+            } else {
+                abstractions(k, kids, out);
+            }
+        }
+    }
+    fn subpatches(c: usize, kids: &Kids, out: &mut Vec<usize>) {
+        for &(_, k, abs) in kids.get(&c).map(|v| v.as_slice()).unwrap_or(&[]) {
+            if !abs {
+                subpatches(k, kids, out);
+            }
+        }
+        out.push(c);
+    }
+    let mut out = Vec::new();
+    whole(0, &kids, &mut out);
+    out.into_iter().enumerate().map(|(r, c)| (c, r)).collect()
+}
+
+/// The pd modes' init order: the loadbangs `idx` (and the GUI init loadbangs the desugaring adds, which keep the
+/// GUI's index) in Pd's load-time walk ([`pd_canvas_ranks`]), each at the place of `at(i)` (a node a rewrite
+/// made stands at its origin's place; equal places keep `idx`'s order). A node of a canvas `tree` does not list
+/// (a flat patch, a node a rewrite numbered past the last canvas) is the root's. hvcc's priorities play no part:
+/// Pd's `loadbang` has none.
+pub(super) fn pd_init_order(
+    tree: &std::collections::BTreeMap<usize, crate::pdparse::PdCanvas>,
+    idx: &[usize],
+    at: impl Fn(usize) -> usize,
+) -> Vec<usize> {
+    let rank = pd_canvas_ranks(tree);
+    let root = rank.get(&0).copied().unwrap_or(0);
+    let key = |i: usize| {
+        let p = at(i);
+        let c = p / crate::pdparse::SUB_BASE;
+        (rank.get(&c).copied().unwrap_or(root), p)
+    };
+    let mut v: Vec<usize> = idx.to_vec();
+    v.sort_by_key(|i| key(*i));
+    v
+}
+
+#[cfg(test)]
+#[path = "lborder_tests.rs"]
+mod lborder_tests;
+
 fn sends_to_hv_init(patch: &Patch, n: &Node) -> bool {
     let fed = patch.edges.iter().any(|e| e.dst_node == n.index);
     if !fed {

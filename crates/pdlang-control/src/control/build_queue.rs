@@ -1,6 +1,7 @@
 //! Shared dispatch bodies and `build_queue`, the run-time queue path's entry point.
 
 use super::host::{QUEUE_STMTS_REFUSAL, QUEUE_TARGETS_REFUSAL};
+use super::hvinit::pd_init_order;
 use super::symvals::makefilename::{
     is_pd_mkfn_box, mkfn_domains, MkDoms, MkKind, MkSim, MKFN_ROUNDS,
 };
@@ -1257,9 +1258,14 @@ fn bq_inits(patch: &Patch, g: &BqGraph) -> Result<Vec<usize>, String> {
         .map(|n| n.index)
         .collect();
     inits.sort_by_key(|i| rank(*i));
-    // Cycle 85 (B95 / B58): hvcc's init order (hvinit::order_init: descending priority; a loadbang's receive is
-    // one canvas deeper than the loadbang, a user `r __hv_init`'s is its own canvas; equal keys keep `rank`).
-    if inits.len() > 1 {
+    if patch.compat.follows_pd() {
+        // The pd modes: Pd's load-time walk, as the static schedule's `bmc_loadbangs` (no hvcc priorities).
+        inits = pd_init_order(&p.pd_canvases, &inits, |i| {
+            origin.get(&i).map(|o| o.0).unwrap_or(i)
+        });
+    } else if inits.len() > 1 {
+        // Cycle 85 (B95 / B58): hvcc's init order (hvinit::order_init: descending priority; a loadbang's receive is
+        // one canvas deeper than the loadbang, a user `r __hv_init`'s is its own canvas; equal keys keep `rank`).
         let ierr = |i: usize, why: &str| {
             let org = origin.get(&i).map(|o| o.0).unwrap_or(i);
             match patch.node(org) {

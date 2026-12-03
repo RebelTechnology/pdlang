@@ -207,6 +207,22 @@ pub struct Patch {
     /// Cycle 155 (w1-switch, D5): per switched canvas id (the root is 0), the index of the hidden `sig~` that
     /// `lower::switch::lower_switches` made of its `switch~` (libpd / pdlang mode); empty for every other patch.
     pub switched: std::collections::BTreeMap<usize, usize>,
+    /// The canvas tree of a flattened patch in the pd modes (empty in hvcc mode and for a flat patch): per
+    /// sub-canvas id `k` (its nodes have indices in `[k * SUB_BASE, (k + 1) * SUB_BASE)`, the root is 0), where it
+    /// sits in its parent and whether it is an abstraction instance or a `[pd]` sub-patch. Pd's load-time
+    /// `loadbang` walk (`canvas_loadbang`, src/g_canvas.c) tells the two apart; `control::hvinit` reads it.
+    pub pd_canvases: std::collections::BTreeMap<usize, PdCanvas>,
+}
+
+/// One sub-canvas of [`Patch::pd_canvases`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PdCanvas {
+    /// The parent canvas's id (the root is 0).
+    pub parent: usize,
+    /// The canvas's box ordinal in its parent (its place in the parent's list, which Pd walks in order).
+    pub ordinal: usize,
+    /// An abstraction instance (its own file), not a `[pd]` sub-patch.
+    pub abstraction: bool,
 }
 
 /// Cycle 104 (B105, PLAN D110): which reference a pd-vs-hvcc behaviour difference follows.
