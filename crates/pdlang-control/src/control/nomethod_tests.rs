@@ -289,3 +289,267 @@ fn hvcc_mode_is_unchanged() {
         );
     }
 }
+
+/// `loadbang -> metro 300 -> [<obj>]` (the run-time queue), `pre` boxes first, each control outlet to
+/// `[print o<i>]`, a signal outlet to `dac~` beside an `osc~ 440` tone (the census probes of
+/// `tests/patches/nomethod/pnmq_*.pd`).
+fn metro_body(obj: &str, nout: usize, signal: bool, pre: &[&str]) -> String {
+    let mut b = String::new();
+    for p in pre {
+        b.push_str(&format!("#X obj 0 0 {};\n", p));
+    }
+    let lb = pre.len();
+    let o = lb + 2;
+    b.push_str(&format!(
+        "#X obj 0 0 loadbang;\n#X obj 0 0 metro 300;\n#X obj 0 0 {};\n",
+        obj
+    ));
+    for i in 0..nout {
+        b.push_str(&format!("#X obj 0 0 print o{};\n", i));
+    }
+    let osc = o + 1 + nout;
+    b.push_str("#X obj 0 0 osc~ 440;\n#X obj 0 0 dac~;\n");
+    b.push_str(&format!(
+        "#X connect {} 0 {} 0;\n#X connect {} 0 {} 0;\n",
+        lb,
+        lb + 1,
+        lb + 1,
+        o
+    ));
+    for i in 0..nout {
+        b.push_str(&format!("#X connect {} {} {} 0;\n", o, i, o + 1 + i));
+    }
+    b.push_str(&format!("#X connect {} 0 {} 0;\n", osc, osc + 1));
+    if signal {
+        b.push_str(&format!("#X connect {} 0 {} 1;\n", o, osc + 1));
+    } else {
+        b.push_str(&format!("#X connect {} 0 {} 1;\n", osc, osc + 1));
+    }
+    b
+}
+
+/// The queue's prints over `ms` milliseconds at 48 kHz.
+fn qprints_ms(p: &ControlPlan, ms: u64) -> Vec<String> {
+    p.queue
+        .as_ref()
+        .expect("the run-time queue")
+        .run(48000.0, ms * 48)
+        .into_iter()
+        .map(|(ts, label, atoms)| {
+            let v: Vec<String> = atoms
+                .iter()
+                .map(|a| match a {
+                    TVal::F(f) => format!("{}", f),
+                    TVal::S(s) => s.clone(),
+                    TVal::Bang => "bang".to_string(),
+                })
+                .collect();
+            format!("{} {}: {}", ts / 48, label, v.join(" "))
+        })
+        .collect()
+}
+
+/// The census classes: box text, class, control outlets, a signal outlet, boxes made first.
+const QCLASSES: &[(&str, &str, usize, bool, &[&str])] = &[
+    ("mtof", "mtof", 1, false, &[]),
+    ("ftom", "ftom", 1, false, &[]),
+    ("powtodb", "powtodb", 1, false, &[]),
+    ("rmstodb", "rmstodb", 1, false, &[]),
+    ("dbtopow", "dbtopow", 1, false, &[]),
+    ("dbtorms", "dbtorms", 1, false, &[]),
+    ("sin", "sin", 1, false, &[]),
+    ("cos", "cos", 1, false, &[]),
+    ("tan", "tan", 1, false, &[]),
+    ("atan", "atan", 1, false, &[]),
+    ("sqrt", "sqrt", 1, false, &[]),
+    ("exp", "exp", 1, false, &[]),
+    ("abs", "abs", 1, false, &[]),
+    ("wrap", "wrap", 1, false, &[]),
+    ("stripnote", "stripnote", 2, false, &[]),
+    ("makenote 100 50", "makenote", 2, false, &[]),
+    ("line~", "line~", 0, true, &[]),
+    ("line", "line", 1, false, &[]),
+    ("tabread tcs", "tabread", 1, false, &["table tcs 8"]),
+    ("tabread4 tcs", "tabread4", 1, false, &["table tcs 8"]),
+    ("tabwrite tcs", "tabwrite", 0, false, &["table tcs 8"]),
+    ("delread~ dcs", "delread~", 0, true, &["delwrite~ dcs 100"]),
+];
+
+/// Every metro bang into a census class is Pd's post on the queue and nothing else (makenote plays no note):
+/// one-node classes (mtof, sin, line~), expanded ones (stripnote's `t`, makenote's `__slice`s: one post however
+/// many nodes the inlet feeds) and the queue-route classes (line, the table classes, delread~).
+#[test]
+fn a_metro_bang_into_a_class_posts_on_the_queue() {
+    for (obj, class, nout, signal, pre) in QCLASSES {
+        for m in PD_MODES {
+            let p = plan(&metro_body(obj, *nout, *signal, pre), m);
+            let want: Vec<String> = [0, 300, 600]
+                .iter()
+                .map(|t| format!("{} {}", t, post(class)))
+                .collect();
+            assert_eq!(qprints_ms(&p, 700), want, "{:?} {}", m, obj);
+        }
+    }
+}
+
+/// `loadbang -> metro 300 -> [t b b]`: its right outlet `[60(` into the box, its left a bang. The float keeps its
+/// path, then the bang posts.
+fn metro_float_then_bang(obj: &str, nout: usize, pre: &[&str]) -> String {
+    let mut b = String::new();
+    for p in pre {
+        b.push_str(&format!("#X obj 0 0 {};\n", p));
+    }
+    let k = pre.len();
+    b.push_str(&format!(
+        "#X obj 0 0 loadbang;\n#X obj 0 0 metro 300;\n#X obj 0 0 t b b;\n#X msg 0 0 60;\n#X obj 0 0 {};\n",
+        obj
+    ));
+    for i in 0..nout {
+        b.push_str(&format!("#X obj 0 0 print o{};\n", i));
+    }
+    b.push_str("#X obj 0 0 osc~ 440;\n#X obj 0 0 dac~;\n");
+    let o = k + 4;
+    b.push_str(&format!(
+        "#X connect {k} 0 {} 0;\n#X connect {} 0 {} 0;\n#X connect {} 1 {} 0;\n#X connect {} 0 {o} 0;\n\
+         #X connect {} 0 {o} 0;\n",
+        k + 1,
+        k + 1,
+        k + 2,
+        k + 2,
+        k + 3,
+        k + 2,
+        k + 3,
+    ));
+    for i in 0..nout {
+        b.push_str(&format!("#X connect {o} {i} {} 0;\n", o + 1 + i));
+    }
+    let osc = o + 1 + nout;
+    b.push_str(&format!(
+        "#X connect {osc} 0 {} 0;\n#X connect {osc} 0 {} 1;\n",
+        osc + 1,
+        osc + 1
+    ));
+    b
+}
+
+#[test]
+fn a_float_into_a_queue_box_keeps_its_path() {
+    for m in PD_MODES {
+        let p = plan(&metro_float_then_bang("mtof", 1, &[]), m);
+        assert_eq!(
+            qprints_ms(&p, 100),
+            vec!["0 o0: 261.62555".to_string(), format!("0 {}", post("mtof"))],
+            "{:?}",
+            m
+        );
+        // stripnote: a float with no velocity is a note-off, which stripnote drops; then the post.
+        let p = plan(&metro_float_then_bang("stripnote", 2, &[]), m);
+        assert_eq!(
+            qprints_ms(&p, 100),
+            vec![format!("0 {}", post("stripnote"))],
+            "{:?}",
+            m
+        );
+        let p = plan(
+            &metro_float_then_bang("tabread tcs", 1, &["table tcs 8"]),
+            m,
+        );
+        assert_eq!(
+            qprints_ms(&p, 100),
+            vec!["0 o0: 0".to_string(), format!("0 {}", post("tabread"))],
+            "{:?}",
+            m
+        );
+    }
+}
+
+/// makenote with a float between bangs: each float plays a note (its note-off 50 ms later), each bang posts.
+#[test]
+fn makenote_on_the_queue_plays_floats_and_posts_bangs() {
+    for m in PD_MODES {
+        let p = plan(&metro_float_then_bang("makenote 100 50", 2, &[]), m);
+        assert_eq!(
+            qprints_ms(&p, 400),
+            vec![
+                "0 o1: 100".to_string(),
+                "0 o0: 60".to_string(),
+                format!("0 {}", post("makenote")),
+                "50 o1: 0".to_string(),
+                "50 o0: 60".to_string(),
+                "300 o1: 100".to_string(),
+                "300 o0: 60".to_string(),
+                format!("300 {}", post("makenote")),
+                "350 o1: 0".to_string(),
+                "350 o0: 60".to_string(),
+            ],
+            "{:?}",
+            m
+        );
+    }
+}
+
+/// A host bang into `[r x @hv_param] -> [mtof]` is Pd's post; a host float still converts.
+#[test]
+fn a_host_bang_into_mtof_posts() {
+    let b =
+        "#X obj 0 0 r x @hv_param;\n#X obj 0 0 mtof;\n#X obj 0 0 print o0;\n#X obj 0 0 osc~ 440;\n\
+             #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n";
+    let h = super::super::prims::hv_hash_str("x");
+    for m in PD_MODES {
+        let p = plan(b, m);
+        let q = p.queue.as_ref().expect("the run-time queue");
+        let ev: Vec<HostEvent> = vec![
+            Err(512),
+            Ok((h, 0.0, vec![])),
+            Err(512),
+            Ok((h, 0.0, vec![69.0])),
+            Err(512),
+        ];
+        let (pr, _) = q.run_host(48000.0, &ev);
+        let got: Vec<String> = pr
+            .into_iter()
+            .map(|(ts, label, atoms)| {
+                let v: Vec<String> = atoms
+                    .iter()
+                    .map(|a| match a {
+                        TVal::F(f) => format!("{}", f),
+                        TVal::S(s) => s.clone(),
+                        TVal::Bang => "bang".to_string(),
+                    })
+                    .collect();
+                format!("{} {}: {}", ts, label, v.join(" "))
+            })
+            .collect();
+        assert_eq!(
+            got,
+            vec![format!("512 {}", post("mtof")), "1024 o0: 440".to_string()],
+            "{:?}",
+            m
+        );
+    }
+}
+
+/// hvcc mode keeps its queue: no class posts; hvcc's makenote.pd plays a note on a bang.
+#[test]
+fn hvcc_mode_queue_is_unchanged() {
+    for (obj, _, nout, signal, pre) in QCLASSES {
+        if obj.starts_with("delread~") || obj.starts_with("tab") || *obj == "line" {
+            // hvcc mode builds these probes another way (or refuses them); not this rule's.
+            continue;
+        }
+        let p = plan(&metro_body(obj, *nout, *signal, pre), CompatMode::Hvcc);
+        if p.queue.is_none() {
+            continue;
+        }
+        let all = qprints_ms(&p, 700);
+        assert!(
+            all.iter().all(|l| !l.contains("error:")),
+            "{}: {:?}",
+            obj,
+            all
+        );
+        if obj.starts_with("makenote") {
+            assert!(all.iter().any(|l| l == "0 o1: 100"), "{:?}", all);
+        }
+    }
+}

@@ -176,6 +176,53 @@ pub(crate) fn pd_no_bang_entry(class: &str, node_name: &str) -> bool {
     class == "moses" && node_name == "t"
 }
 
+/// The classes the pd modes build on the run-time queue whatever feeds them, and that have neither a bang, a list
+/// nor an anything method (src/x_time.c `line_setup`, d_array.c `tabread*_setup` / `tabwrite_setup`, d_delay.c
+/// `sigdelread_setup` at f009fd8d: a float method and selectors): one node each, named after the class (a control
+/// `line` is the pd modes' [`super::prims::PD_LINE`]), a bang into its left inlet Pd's post. With
+/// [`super::sim::PD_NO_BANG_CLASSES`], the queue's list ([`pd_no_bang_box_q`]).
+pub(crate) const PD_NO_BANG_QUEUE_CLASSES: &[(&str, &str)] = &[
+    (super::prims::PD_LINE, "line"),
+    ("tabread", "tabread"),
+    ("tabread4", "tabread4"),
+    ("tabwrite", "tabwrite"),
+    ("delread~", "delread~"),
+];
+
+/// The run-time queue's twin of the static schedule's entry rule (sim.rs `Sim::pd_no_bang_entry`): the box and its
+/// class when a message out of `src` into (`dst`, `inlet`) enters the left inlet of a box of
+/// [`super::sim::PD_NO_BANG_CLASSES`] or [`PD_NO_BANG_QUEUE_CLASSES`] from outside it (a connection inside the
+/// box's own expansion is the template's).
+pub(crate) fn pd_no_bang_box_q(
+    origin: &super::SynOrigin,
+    src: usize,
+    dst: &Node,
+    inlet: usize,
+) -> Option<(usize, &'static str)> {
+    if dst.kind == NodeKind::Object {
+        if let Some((_, c)) = PD_NO_BANG_QUEUE_CLASSES
+            .iter()
+            .find(|(n, _)| *n == dst.name)
+        {
+            let org = origin.get(&dst.index).map_or(dst.index, |o| o.0);
+            let inside = origin.get(&src).is_some_and(|(o, _)| *o == org);
+            return (inlet == 0 && !inside).then_some((org, *c));
+        }
+    }
+    let (org, class, entry) = match origin.get(&dst.index) {
+        Some((org, c)) => (*org, c.as_str(), Some(dst.name.as_str())),
+        None if dst.kind == NodeKind::Object => (dst.index, dst.name.as_str(), None),
+        None => return None,
+    };
+    if inlet != 0 || origin.get(&src).is_some_and(|(o, _)| *o == org) {
+        return None;
+    }
+    super::sim::PD_NO_BANG_CLASSES
+        .iter()
+        .find(|(c, e)| *c == class && *e == entry)
+        .map(|(c, _)| (org, *c))
+}
+
 /// The words of Pd's `pd_defaultanything` post (src/m_class.c) for a bang into a box of `class`.
 pub(crate) fn pd_bang_post_words(class: &str) -> Vec<String> {
     [format!("{}:", class)]

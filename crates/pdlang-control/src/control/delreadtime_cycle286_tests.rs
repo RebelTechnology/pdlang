@@ -144,6 +144,11 @@ fn a_host_float_stores_the_delay_and_a_bang_changes_nothing() {
         assert_eq!((ms[1023], fl[1023]), (0.0, 0.0), "the bang, {mode:?}");
         assert_eq!((ms[1024], fl[1024]), (25.0, 1.0), "the float, {mode:?}");
         assert_eq!(ms[1535], 25.0, "{mode:?}");
+        // The bang is Pd's post, the queue's only print.
+        let (pr, _) = q.run_host(SR, &ev);
+        let pr: Vec<(u32, String, usize)> =
+            pr.into_iter().map(|(t, l, a)| (t, l, a.len())).collect();
+        assert_eq!(pr, vec![(512, "error".to_string(), 5)], "{mode:?}");
     }
 }
 
