@@ -10,6 +10,10 @@
 # `refused` rows: test-biquad names `biquad`, a class neither hvcc nor Pd has, and test-clip and test-tabwrite have
 # no `dac~` and no print, nothing to observe. These rows replace the full gate's two `parity` legs (test-osc vs
 # hvcc's gcc build and its emcc build by SNR cluster); hvcc's emcc build is `make golden-wasm-check`'s.
+# test-osc is also built for the Cortex-M7 (OWL3), `-mcpu=cortex-m7` and linked with its FPv5-D16 flags: the derived
+# row hvsignal-test-osc-hvcc-thumbv7em-m7, every instruction decoded for that CPU (`decode`).
+
+ARM_CPU.hvsignal-test-osc := cortex-m7
 
 hvsignal-test-biquad-hvcc hvsignal-test-biquad-libpd hvsignal-test-biquad-pdlang:
 	refused $@ $^ "unknown object class 'biquad'"

@@ -27,7 +27,9 @@
 # - thumbv7em: built with --target=thumbv7em-none-eabihf and linked with host-thumbv7em.o by $ARM_CC
 #   (arm-none-eabi-gcc for the Cortex-M4 with its FPU, newlib's nosys stubs), never run (decision D16: the operator
 #   runs the pedal). The link's output and a `link-rc N` line follow the compiler's in .log (the `link` check reads
-#   them); .out and .trace are left empty. A failed link is a result, as a refused compile.
+#   them); .out and .trace are left empty. A failed link is a result, as a refused compile. ARM_CPU=cortex-m7 (a
+#   derived `<row>-thumbv7em-m7` row, rules.mk) builds it with -mcpu=cortex-m7 and links it with host-thumbv7em-m7.o
+#   by $ARM_M7_CC (the Cortex-M7 with its double-precision FPU); the `decode` check reads the object, <name-mode>.o.
 # The reference host's sound-file loader (below) is built by the target's compiler; a C external, native only.
 mode=$1 pd=$2 out=$3 events=$4
 base=${out%.out}
@@ -39,6 +41,17 @@ case $target in
   wasm32) tflag=--target=wasm32 tcc=$WASM_CC nm=$WASM_NM host=host-wasm32.o ;;
   thumbv7em) tflag=--target=thumbv7em-none-eabihf tcc=$ARM_CC nm=$ARM_NM host=host-thumbv7em.o ;;
   *) echo "render.sh: TARGET must be native, wasm32 or thumbv7em, not '$target'" >&2; exit 2 ;;
+esac
+cpuflag=
+case $ARM_CPU in
+  '') ;;
+  cortex-m7)
+    if [ "$target" != thumbv7em ]; then
+      echo "render.sh: ARM_CPU is a thumbv7em build's, not $target's" >&2
+      exit 2
+    fi
+    cpuflag=-mcpu=$ARM_CPU tcc=$ARM_M7_CC host=host-thumbv7em-m7.o ;;
+  *) echo "render.sh: ARM_CPU must be cortex-m7 or empty, not '$ARM_CPU'" >&2; exit 2 ;;
 esac
 recv=
 if [ -n "$events" ] || [ -n "$RECEIVE_ALL" ]; then
@@ -110,7 +123,7 @@ for w in $WERROR; do
   hostabi="$hostabi -Werror=$w"
 done
 rm -f "$base.info" "$base.devinfo" "$base.undef" "$base.O0.ll" "$base.ll"
-"$PDLANG_BIN" "$pd" -fcompat="$mode" ${recv:+"$recv"} ${extpath:+"$extpath"} ${tflag:+"$tflag"} ${fmath:+"$fmath"} \
+"$PDLANG_BIN" "$pd" -fcompat="$mode" ${recv:+"$recv"} ${extpath:+"$extpath"} ${tflag:+"$tflag"} ${cpuflag:+"$cpuflag"} ${fmath:+"$fmath"} \
   ${atoms:+"$atoms"} $hostabi -c -o "$base.o" 2> "$base.log"
 rc=$?
 echo "pdlang-rc $rc" >> "$base.log"
@@ -127,7 +140,7 @@ fi
 if [ -n "$IR_FACTS" ]; then
   for lv in O0 O2; do
     if [ $lv = O0 ]; then ll=$base.O0.ll; else ll=$base.ll; fi
-    "$PDLANG_BIN" "$pd" -fcompat="$mode" ${recv:+"$recv"} ${extpath:+"$extpath"} ${tflag:+"$tflag"} ${fmath:+"$fmath"} \
+    "$PDLANG_BIN" "$pd" -fcompat="$mode" ${recv:+"$recv"} ${extpath:+"$extpath"} ${tflag:+"$tflag"} ${cpuflag:+"$cpuflag"} ${fmath:+"$fmath"} \
       ${atoms:+"$atoms"} $hostabi -$lv -S -emit-llvm -o "$ll" 2>> "$base.log" || echo "ir-$lv-rc $?" >> "$base.log"
   done
 fi

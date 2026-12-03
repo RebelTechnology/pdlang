@@ -18,15 +18,18 @@ endif
 export PDLANG_BIN CC SR FRAMES LIBPD
 # The other targets' toolchains (the CI image's; its environment sets WASI_SDK, WASMTIME and ARM_GNU_BIN): wasm32
 # linked by wasi-sdk's clang and run by wasmtime, thumbv7em linked by arm-none-eabi-gcc for the Cortex-M4 with its
-# FPU (harness/control_vectors.py's ARM_FLAGS), each with its own nm for tools/render.sh's import scan.
+# FPU (harness/control_vectors.py's ARM_FLAGS), each with its own nm for tools/render.sh's import scan. ARM_M7_CC links
+# an ARM_CPU=cortex-m7 row (`<row>-thumbv7em-m7`) for the Cortex-M7 with its double-precision FPU, OwlProgram's
+# PLATFORM=OWL3 flags.
 WASI_SDK ?= /opt/wasi-sdk
 WASMTIME ?= /opt/wasmtime/wasmtime
 ARM_GNU_BIN ?= /opt/arm-gnu/bin
 WASM_CC := $(WASI_SDK)/bin/clang --target=wasm32-wasip1 --sysroot=$(WASI_SDK)/share/wasi-sysroot
 WASM_NM := $(WASI_SDK)/bin/llvm-nm
 ARM_CC := $(ARM_GNU_BIN)/arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs
+ARM_M7_CC := $(ARM_GNU_BIN)/arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -mfloat-abi=hard -mfpu=fpv5-d16 --specs=nosys.specs
 ARM_NM := $(ARM_GNU_BIN)/arm-none-eabi-nm
-export WASMTIME WASM_CC WASM_NM ARM_CC ARM_NM
+export WASMTIME WASM_CC WASM_NM ARM_CC ARM_M7_CC ARM_NM
 export PATH := $(TESTS)/checks:$(PATH)
 
 # The patches are in one folder per row family, patches/<family>/ beside cases/<family>.mk (tools/relocate.py keeps
@@ -39,7 +42,8 @@ CASES := $(sort $(wildcard $(TESTS)/cases/*.mk))
 # The rows of cases/*.mk and those the suite derives from its hvcc-golden rows (tools/cases.py derived_rows): each
 # `<patch>-hvcc` row judged against its patch's hvcc golden also runs as `<patch>-hvcc-wasm32` (pdlang's wasm32
 # build, run under wasmtime, with the row's checks against the same golden) and `<patch>-hvcc-thumbv7em` (pdlang's
-# thumbv7em build, linked, never run: the check `link`), and the `<row>-hb<N>` and `<row>-fmathhost` rows (below).
+# thumbv7em build, linked, never run: the check `link`; with an ARM_CPU argument also `<patch>-hvcc-thumbv7em-m7`, the
+# Cortex-M7 build, checks `link` and `decode`), and the `<row>-hb<N>` and `<row>-fmathhost` rows (below).
 # derived.mk holds their rules, written from cases/*.mk (below).
 ALL_ROWS := $(shell python3 $(TESTS)/tools/cases.py --rows $(CASES))
 # The host blocks of the derived `<row>-hb<N>` rows (tools/cases.py host_block_rows: a unit patch called in blocks of
@@ -48,7 +52,7 @@ HOST_BLOCKS := $(shell python3 $(TESTS)/tools/cases.py --host-blocks $(CASES))
 # The suffixes of the rows' outputs, <patch>-<suffix>.out: a patch's .events file and, for a patch with an argument
 # or a qualified golden, its row file are prerequisites of each. The `<row>-fmathhost` rows (tools/cases.py
 # fmath_host_rows) are the row's build with -fmath=host.
-OUT_MODES := libpd pdlang hvcc hvcc-wasm32 hvcc-thumbv7em $(foreach b,$(HOST_BLOCKS),libpd-hb$(b) pdlang-hb$(b)) \
+OUT_MODES := libpd pdlang hvcc hvcc-wasm32 hvcc-thumbv7em hvcc-thumbv7em-m7 $(foreach b,$(HOST_BLOCKS),libpd-hb$(b) pdlang-hb$(b)) \
     libpd-fmathhost pdlang-fmathhost hvcc-fmathhost
 GOLDENS := $(shell python3 $(TESTS)/tools/cases.py --goldens $(CASES))
 # An hvcc golden is golden/<base>[-sr<N>][-f<N>][-sends][-info]/<patch>.out (tools/cases.py golden_dir), base hvcc or
@@ -108,7 +112,7 @@ validate:
 # without touching results/. REF defaults to the row's libpd golden; any .out file works (another mode's
 # output, an hvcc golden). (Not GOLDEN: tests/Makefile's GOLDEN is the goldens' directory.)
 PATCH = $(patsubst %-hvcc,%,$(patsubst %-libpd,%,$(patsubst %-pdlang,%,$(patsubst %-wasm32,%,$(patsubst \
-    %-thumbv7em,%,$(patsubst %-fmathhost,%,$(firstword $(subst -hb, ,$(ROW)))))))))
+    %-thumbv7em,%,$(patsubst %-thumbv7em-m7,%,$(patsubst %-fmathhost,%,$(firstword $(subst -hb, ,$(ROW))))))))))
 REF ?= golden/libpd/$(PATCH).out
 .PHONY: try
 try: $(ROW).out $(REF)
@@ -275,7 +279,8 @@ patch_param_info = $(PARAM_INFO.$*)
 # file, so the row's output depends on it.
 HVCC_REF := $(patsubst %.out,%,$(notdir $(call hvcc_goldens,$(GOLDENS))))
 patch_hvcc_ref = $(if $(filter $*,$(HVCC_REF)),1)
-$(foreach p,$(HVCC_REF),$(eval $(p)-hvcc.out $(p)-hvcc-wasm32.out $(p)-hvcc-thumbv7em.out $(p)-hvcc-fmathhost.out: \
+$(foreach p,$(HVCC_REF),$(eval $(p)-hvcc.out $(p)-hvcc-wasm32.out $(p)-hvcc-thumbv7em.out \
+    $(p)-hvcc-thumbv7em-m7.out $(p)-hvcc-fmathhost.out: \
     $(TESTS)/cases/$(call patch_family,$(p)).mk))
 
 # pdlang side: compile in the mode the name ends with, link with the suite's host (built for the row's target),
@@ -287,6 +292,8 @@ host-wasm32.o: $(HOST_SRC)
 	$(WASM_CC) -O2 -Wall -c $< -o $@
 host-thumbv7em.o: $(HOST_SRC)
 	$(ARM_CC) -O2 -Wall -c $< -o $@
+host-thumbv7em-m7.o: $(HOST_SRC)
+	$(ARM_M7_CC) -O2 -Wall -c $< -o $@
 # The host of a HOST_GUI patch's rows (native only): host.c with its -fhost-gui part.
 host-gui.o: $(HOST_SRC) $(TESTS)/gui_events.h
 	$(CC) -O2 -Wall -DHOST_GUI -c $< -o $@
@@ -321,6 +328,11 @@ golden/hvcc/%.fma: %.pd $(TESTS)/oracle/hvcc_gen.py $(TESTS)/checks/_fma.py $(HV
 %-hvcc-thumbv7em.out: %.pd $(PDLANG_BIN) host-thumbv7em.o
 	@$(render_env) RECEIVE_ALL=$(patch_receive_all)$(patch_hvcc_ref) TARGET=thumbv7em sh $(TESTS)/tools/render.sh hvcc \
 	    $(patch_pd) $@ $(patch_events)
+# A derived `<row>-thumbv7em-m7` row (an ARM_CPU.<patch> := cortex-m7 argument, tools/cases.py derived_rows): the
+# thumbv7em build with -mcpu=cortex-m7, linked with host-thumbv7em-m7.o by $(ARM_M7_CC), never run.
+%-hvcc-thumbv7em-m7.out: %.pd $(PDLANG_BIN) host-thumbv7em-m7.o
+	@$(render_env) RECEIVE_ALL=$(patch_receive_all)$(patch_hvcc_ref) TARGET=thumbv7em ARM_CPU=cortex-m7 \
+	    sh $(TESTS)/tools/render.sh hvcc $(patch_pd) $@ $(patch_events)
 # A derived `<row>-hb<N>` row (tools/cases.py host_block_rows): the row's build, the host calling in blocks of N frames.
 define host_block_rules
 %-libpd-hb$(1).out: %.pd $$(PDLANG_BIN) host.o
