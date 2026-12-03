@@ -398,6 +398,7 @@ pub(super) fn resolve_edge(
     if let Some(s) = srp.resolved.0.borrow().get(&at) {
         return Ok(s.clone());
     }
+    let _depth = SignalDepth::enter(src)?;
     let s = resolve_edge_class(
         patch,
         edge,
@@ -411,6 +412,42 @@ pub(super) fn resolve_edge(
     )?;
     srp.resolved.0.borrow_mut().insert(at, s.clone());
     Ok(s)
+}
+
+/// The deepest signal chain the resolver follows: a source resolved through more than this many nested
+/// [`resolve_edge`] calls (each an object's input resolved before the object, so a chain of `*~` boxes is one call
+/// per box) is refused. The resolver, and the code that emits and drops the [`Signal`] tree it builds, recurse once
+/// per level, so the limit bounds the stack a compile needs (docs/DESIGN-parser.md "Depth limits").
+pub(super) const MAX_SIGNAL_DEPTH: usize = 2048;
+
+thread_local! {
+    /// The [`resolve_edge`] calls in progress on this thread (their source is being resolved).
+    static SIGNAL_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// One level of [`SIGNAL_DEPTH`], released when dropped.
+struct SignalDepth;
+
+impl SignalDepth {
+    /// Enter the resolution of `src`'s output, or refuse it when it would be the `MAX_SIGNAL_DEPTH + 1`-th level.
+    fn enter(src: &pdparse::Node) -> Result<SignalDepth, String> {
+        let d = SIGNAL_DEPTH.with(|c| c.get());
+        if d >= MAX_SIGNAL_DEPTH {
+            return Err(format!(
+                "`{}` (node {}): the signal chain through it is more than {} objects deep, pdlang's limit \
+                 (MAX_SIGNAL_DEPTH)",
+                src.name, src.index, MAX_SIGNAL_DEPTH
+            ));
+        }
+        SIGNAL_DEPTH.with(|c| c.set(d + 1));
+        Ok(SignalDepth)
+    }
+}
+
+impl Drop for SignalDepth {
+    fn drop(&mut self) {
+        SIGNAL_DEPTH.with(|c| c.set(c.get() - 1));
+    }
 }
 
 /// [`resolve_edge`]'s value of `edge` (from `src`) by the source's class.

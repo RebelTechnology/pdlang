@@ -569,57 +569,67 @@ fn pd_canvas_walk(
     for (_, _, b) in edges {
         *nin.entry(*b).or_insert(0) += 1;
     }
-    struct Walk<'a> {
-        edges: &'a [(usize, (usize, usize), usize)],
-        groups: &'a HashMap<usize, Vec<(usize, usize)>>,
-        nin: HashMap<usize, usize>,
-        done: HashSet<usize>,
-        order: Vec<usize>,
-        walked: Vec<usize>,
+    // each (object, outlet group)'s connections `(index in edges, destination)`, newest first
+    let mut conns: HashMap<(usize, (usize, usize)), Vec<(usize, usize)>> = HashMap::new();
+    for (i, e) in edges.iter().enumerate().rev() {
+        conns.entry((e.0, e.1)).or_default().push((i, e.2));
     }
-    fn go(x: usize, w: &mut Walk) {
-        if !w.done.insert(x) {
-            return;
+    let none: &[(usize, usize)] = &[];
+    let mut done: HashSet<usize> = HashSet::new();
+    let mut order: Vec<usize> = Vec::new();
+    let mut walked: Vec<usize> = Vec::new();
+    // The depth-first walk on an explicit stack (a chain of thousands of objects would overflow the call stack): each
+    // entry is a scheduled object, the next of its outlet groups to walk, and the connections of the group it walks
+    // with the next one's position. An object is scheduled (pushed) when its last connection in is walked, and its
+    // groups are walked before the walk goes on with the next connection of the object that scheduled it.
+    struct At<'a> {
+        x: usize,
+        group: usize,
+        conns: &'a [(usize, usize)],
+        next: usize,
+    }
+    for &u in objs {
+        if done.contains(&u) || nin.get(&u).copied().unwrap_or(0) != 0 {
+            continue;
         }
-        w.order.push(x);
-        let Some(gs) = w.groups.get(&x) else {
-            return;
-        };
-        for g in gs {
-            // newest connection first
-            let conns: Vec<(usize, usize)> = w
-                .edges
-                .iter()
-                .enumerate()
-                .filter(|(_, e)| e.0 == x && e.1 == *g)
-                .map(|(i, e)| (i, e.2))
-                .rev()
-                .collect();
-            for (i, d) in conns {
-                w.walked.push(i);
-                let c = w.nin.get_mut(&d).expect("counted");
+        done.insert(u);
+        order.push(u);
+        let mut stack = vec![At {
+            x: u,
+            group: 0,
+            conns: none,
+            next: 0,
+        }];
+        while let Some(top) = stack.last_mut() {
+            if let Some(&(i, d)) = top.conns.get(top.next) {
+                top.next += 1;
+                walked.push(i);
+                let c = nin.get_mut(&d).expect("counted");
                 *c -= 1;
-                if *c == 0 {
-                    go(d, w);
+                if *c == 0 && done.insert(d) {
+                    order.push(d);
+                    stack.push(At {
+                        x: d,
+                        group: 0,
+                        conns: none,
+                        next: 0,
+                    });
+                }
+                continue;
+            }
+            match groups.get(&top.x).and_then(|gs| gs.get(top.group)) {
+                Some(g) => {
+                    top.conns = conns.get(&(top.x, *g)).map_or(none, Vec::as_slice);
+                    top.next = 0;
+                    top.group += 1;
+                }
+                None => {
+                    stack.pop();
                 }
             }
         }
     }
-    let mut w = Walk {
-        edges,
-        groups,
-        nin,
-        done: HashSet::new(),
-        order: Vec::new(),
-        walked: Vec::new(),
-    };
-    for &u in objs {
-        if w.done.contains(&u) || w.nin.get(&u).copied().unwrap_or(0) != 0 {
-            continue;
-        }
-        go(u, &mut w);
-    }
-    (w.order, w.walked)
+    (order, walked)
 }
 
 /// Pd's "DSP loop detected" (`src/d_ugen.c:1307-1313`): a true signal loop, run over the whole resolved graph (the

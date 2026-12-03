@@ -535,6 +535,35 @@ pub fn parse_patch(text: &str) -> Result<Patch, ParseError> {
 /// (`SUB_BASE * k + local ordinal`), far above any root ordinal.
 pub const SUB_BASE: usize = 1 << 20;
 
+/// The deepest canvas nesting a patch may have: the root is depth 1, each sub-patch or abstraction instance one more
+/// than the canvas holding its box. The flattening and the DSP-order walk recurse once per level, so the limit bounds
+/// the stack they need (docs/DESIGN-parser.md "Depth limits"); a deeper canvas is refused at its `#N canvas` record.
+pub const MAX_CANVAS_DEPTH: u32 = 2048;
+
+/// The most canvases a patch may have (the root, every sub-patch and every abstraction instance): the k-th flattened
+/// canvas's nodes are numbered from `SUB_BASE * k`, and a node number must fit 32 bits (the lowering's node ids).
+pub const MAX_CANVASES: usize = (u32::MAX as usize) / SUB_BASE;
+
+/// The refusal of a canvas at nesting `depth` that is the `count`-th canvas of its file (both from 1), when it is past
+/// [`MAX_CANVAS_DEPTH`] or [`MAX_CANVASES`].
+pub(crate) fn canvas_limit(depth: u32, count: usize) -> Option<String> {
+    if depth > MAX_CANVAS_DEPTH {
+        Some(format!(
+            "this canvas is nested {} deep (sub-patches and abstraction instances), more than pdlang's limit of {} \
+             (MAX_CANVAS_DEPTH)",
+            depth, MAX_CANVAS_DEPTH
+        ))
+    } else if count > MAX_CANVASES {
+        Some(format!(
+            "this canvas is canvas {} of the patch (sub-patches and abstraction instances), more than pdlang's \
+             limit of {} (MAX_CANVASES)",
+            count, MAX_CANVASES
+        ))
+    } else {
+        None
+    }
+}
+
 /// Cycle 53 (w1-sigctl): the signal -> control classes. A multi-canvas file that contains one of
 /// them as an object flattens a sub-canvas that holds signal objects too (its `inlet~` is spliced
 /// by [`splice_child`]); every other file keeps the historical eligibility rule (D3), so its parse
@@ -1071,7 +1100,7 @@ fn parse_nested(text: &str) -> Result<Option<Patch>, ParseError> {
     let mut frames: Vec<Frame> = Vec::new();
     let mut stack: Vec<usize> = Vec::new();
     let mut serial = 0usize;
-    for raw in recs {
+    for (ri, raw) in recs.into_iter().enumerate() {
         let seg = strip_width(raw.trim());
         if seg.is_empty() {
             continue;
@@ -1079,6 +1108,12 @@ fn parse_nested(text: &str) -> Result<Option<Patch>, ParseError> {
         let toks: Vec<&str> = seg.split_whitespace().collect();
         if toks.first() == Some(&"#N") && toks.get(1) == Some(&"canvas") {
             let depth = stack.len() as u32 + 1;
+            if let Some(reason) = canvas_limit(depth, frames.len() + 1) {
+                return Err(ParseError {
+                    record: ri + 1,
+                    reason,
+                });
+            }
             frames.push(Frame {
                 recs: vec![seg.to_string()],
                 meta: Vec::new(),
