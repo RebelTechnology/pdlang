@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+"""compiles <row> <out>: pdlang compiled the patch (exit 0). Reads <row>.log, the compiler's stderr and its
+`pdlang-rc N` line (tools/render.sh). It judges that the patch builds, not what it does: a row whose patch's family
+has the COMPILE_ONLY argument (cases/vanilla.mk) is never linked nor run, and with its WERROR argument a box the
+build would drop is an error, so a dropped box cannot pass. tools/coverage.py counts the check as no behaviour."""
+import _dsp
+name, row, (out,), _ = _dsp.args(1, 0)
+log = open(out[:-len(".out")] + ".log").read()
+if "pdlang-rc " not in log:
+    _dsp.result(name, row, False, "no pdlang-rc line (the compile did not run)")
+rc = int(log.rsplit("pdlang-rc ", 1)[1].split()[0])
+if rc != 0:
+    first = next((ln for ln in log.splitlines() if "error: " in ln), log.strip().splitlines()[0] if log.strip() else "")
+    _dsp.result(name, row, False, f"pdlang rc {rc}: {first.strip()!r}")
+_dsp.result(name, row, True, "compiled (rc 0)")
