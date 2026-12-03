@@ -3212,6 +3212,17 @@ impl Expander {
         let r = &f.records[ri];
         let src = f.src.as_bytes();
         let fname = file.display().to_string();
+        // The instance's canvas is one deeper than the file holding its box (`stack`: the root and the abstractions
+        // being expanded); the expansion recurses once per level, so a deeper one is refused at its box.
+        if let Some(why) = pdparse::canvas_limit(self.stack.len() as u32 + 1, 0) {
+            self.err(
+                f,
+                r.start,
+                "canvas-depth",
+                format!("abstraction `{}` (`{}`): {}", class, fname, why),
+            );
+            return None;
+        }
         if let Some(name) = self.argdep.clone() {
             self.err(
                 f,
@@ -3495,6 +3506,15 @@ mod legacy {
         pd_ties: bool,
         abs: &[bool],
     ) -> Result<Option<Patch>, ParseError> {
+        // A canvas too deep or past the node numbering's room is refused before anything recurses over the tree.
+        for c in &f.canvases {
+            if let Some(reason) = pdparse::canvas_limit(c.depth, c.id + 1) {
+                return Err(ParseError {
+                    record: c.header + 1,
+                    reason,
+                });
+            }
+        }
         // Cycle 73: the canvases that are root array graphs (only with `array_graphs`, the S6 path).
         let agraph: Vec<bool> = f
             .canvases
@@ -4136,6 +4156,10 @@ mod abslookup_tests;
 /// Cycle 165 (B132): the `-I <dir>` abstraction folders per mode.
 #[cfg(test)]
 mod incpath_tests;
+
+/// The canvas nesting and count limits (`pdparse::MAX_CANVAS_DEPTH`, `pdparse::MAX_CANVASES`).
+#[cfg(test)]
+mod depth_tests;
 
 /// Cycle 166 (B57): a `#X connect` to a missing box, outlet or inlet.
 #[cfg(test)]

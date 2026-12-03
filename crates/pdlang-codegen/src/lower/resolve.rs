@@ -398,6 +398,7 @@ pub(super) fn resolve_edge(
     if let Some(s) = srp.resolved.0.borrow().get(&at) {
         return Ok(s.clone());
     }
+    let _depth = SignalDepth::enter(src)?;
     let s = resolve_edge_class(
         patch,
         edge,
@@ -411,6 +412,48 @@ pub(super) fn resolve_edge(
     )?;
     srp.resolved.0.borrow_mut().insert(at, s.clone());
     Ok(s)
+}
+
+/// The deepest signal chain the resolver follows: a source resolved through more than this many nested
+/// [`resolve_edge`] calls (each an object's input resolved before the object, so a chain of `*~` boxes is one call
+/// per box) is refused. The resolver, and the code that emits and drops the [`Signal`] tree it builds, recurse once
+/// per level, so the limit bounds the stack a compile needs (docs/DESIGN-parser.md "Depth limits").
+pub(super) const MAX_SIGNAL_DEPTH: usize = 2048;
+
+thread_local! {
+    /// The [`resolve_edge`] calls in progress on this thread (their source is being resolved).
+    static SIGNAL_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// One level of [`SIGNAL_DEPTH`], released when dropped.
+struct SignalDepth;
+
+impl SignalDepth {
+    /// Enter the resolution of `src`'s output, or refuse it when it would be the `MAX_SIGNAL_DEPTH + 1`-th level.
+    fn enter(src: &pdparse::Node) -> Result<SignalDepth, String> {
+        let d = SIGNAL_DEPTH.with(|c| c.get());
+        if d >= MAX_SIGNAL_DEPTH {
+            return Err(Self::refusal(src));
+        }
+        SIGNAL_DEPTH.with(|c| c.set(d + 1));
+        Ok(SignalDepth)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn refusal(src: &pdparse::Node) -> String {
+        format!(
+            "`{}` (node {}): the signal chain through it is more than {} objects deep, pdlang's limit \
+             (MAX_SIGNAL_DEPTH)",
+            src.name, src.index, MAX_SIGNAL_DEPTH
+        )
+    }
+}
+
+impl Drop for SignalDepth {
+    fn drop(&mut self) {
+        SIGNAL_DEPTH.with(|c| c.set(c.get() - 1));
+    }
 }
 
 /// [`resolve_edge`]'s value of `edge` (from `src`) by the source's class.
@@ -3433,7 +3476,9 @@ fn cyclone_un(patch: &Patch, name: &str) -> Option<(UnOp, bool)> {
 }
 
 /// The cyclone signal objects: comparison and bitwise binops, `bitnot~`, the unary maths and the two-argument trig
-/// (`resolve_edge`'s arms, matched by the same predicates in the same order).
+/// (`resolve_edge`'s arms, matched by the same predicates in the same order). Never inlined: its locals would
+/// grow the frame of `resolve_edge`, which every signal-chain level holds (docs/DESIGN-parser.md "Depth limits").
+#[inline(never)]
 fn resolve_cyclone(
     patch: &Patch,
     edge: &pdparse::Edge,
@@ -3767,3 +3812,7 @@ mod zero_inlet_tests;
 /// A reconverging fan-out resolves to shared trees (`resolve_edge`'s memo, `cos_expansion`, `FmaPlan::apply`).
 #[cfg(test)]
 mod sharing_tests;
+
+/// A signal chain compiles up to `MAX_SIGNAL_DEPTH` levels and is refused past it, never overflowing the stack.
+#[cfg(test)]
+mod depth_tests;
