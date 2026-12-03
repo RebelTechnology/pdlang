@@ -299,21 +299,25 @@ pub(super) fn pd_canvas_ranks(
 }
 
 /// The pd modes' init order: the loadbangs `idx` (and the GUI init loadbangs the desugaring adds, which keep the
-/// GUI's index) in Pd's load-time walk ([`pd_canvas_ranks`]), each at the place of `at(i)` (a node a rewrite
-/// made stands at its origin's place; equal places keep `idx`'s order). A node of a canvas `tree` does not list
-/// (a flat patch, a node a rewrite numbered past the last canvas) is the root's. hvcc's priorities play no part:
-/// Pd's `loadbang` has none.
+/// GUI's index) in Pd's load-time walk ([`pd_canvas_ranks`]), equal places in `idx`'s order. A loadbang a library
+/// expansion made inside an object (`origin(i)` is that object) sets the object up, which Pd does when it creates
+/// the object: every such one fires first, in its object's place in the walk. A node of a canvas `tree` does not
+/// list (a flat patch, a node a rewrite numbered past the last canvas) is the root's. hvcc's priorities play no
+/// part: Pd's `loadbang` has none.
 pub(super) fn pd_init_order(
     tree: &std::collections::BTreeMap<usize, crate::pdparse::PdCanvas>,
     idx: &[usize],
-    at: impl Fn(usize) -> usize,
+    origin: impl Fn(usize) -> Option<usize>,
 ) -> Vec<usize> {
     let rank = pd_canvas_ranks(tree);
     let root = rank.get(&0).copied().unwrap_or(0);
-    let key = |i: usize| {
-        let p = at(i);
+    let place = |p: usize| {
         let c = p / crate::pdparse::SUB_BASE;
         (rank.get(&c).copied().unwrap_or(root), p)
+    };
+    let key = |i: usize| match origin(i) {
+        Some(o) => (false, place(o)),
+        None => (true, place(i)),
     };
     let mut v: Vec<usize> = idx.to_vec();
     v.sort_by_key(|i| key(*i));

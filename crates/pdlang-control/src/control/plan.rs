@@ -1382,7 +1382,7 @@ impl ControlPlan {
             // `bq_inits`). Pd's loadbang takes no priority, so hvcc's priority rule and its refusals do not apply.
             let idx: Vec<usize> = loadbangs.iter().map(|n| n.index).collect();
             let order = pd_init_order(&patch.pd_canvases, &idx, |i| {
-                syn_origin.get(&i).map(|o| o.0).unwrap_or(i)
+                syn_origin.get(&i).map(|o| o.0)
             });
             let at: HashMap<usize, usize> =
                 order.iter().enumerate().map(|(k, i)| (*i, k)).collect();

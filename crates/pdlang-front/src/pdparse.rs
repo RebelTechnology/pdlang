@@ -207,10 +207,10 @@ pub struct Patch {
     /// Cycle 155 (w1-switch, D5): per switched canvas id (the root is 0), the index of the hidden `sig~` that
     /// `lower::switch::lower_switches` made of its `switch~` (libpd / pdlang mode); empty for every other patch.
     pub switched: std::collections::BTreeMap<usize, usize>,
-    /// The canvas tree of a flattened patch in the pd modes (empty in hvcc mode and for a flat patch): per
-    /// sub-canvas id `k` (its nodes have indices in `[k * SUB_BASE, (k + 1) * SUB_BASE)`, the root is 0), where it
-    /// sits in its parent and whether it is an abstraction instance or a `[pd]` sub-patch. Pd's load-time
-    /// `loadbang` walk (`canvas_loadbang`, src/g_canvas.c) tells the two apart; `control::hvinit` reads it.
+    /// The canvas tree of a flattened patch (every flattening fills it; empty for a flat patch): per sub-canvas id
+    /// `k` (its nodes have indices in `[k * SUB_BASE, (k + 1) * SUB_BASE)`, the root is 0), where it sits in its
+    /// parent and whether it is an abstraction instance or a `[pd]` sub-patch. Pd's load-time `loadbang` walk
+    /// (`canvas_loadbang`, src/g_canvas.c) tells the two apart; `control::hvinit` reads it in the pd modes only.
     pub pd_canvases: std::collections::BTreeMap<usize, PdCanvas>,
 }
 
@@ -1211,6 +1211,17 @@ fn flatten_frame(
         *next_base += 1;
         let cbase = SUB_BASE * *next_base;
         let cp = flatten_frame(frames, child, cbase, next_base)?;
+        // The canvas tree as pdtree's flattening records it (a file with no abstraction: every child a sub-patch).
+        out.pd_canvases.insert(
+            cbase / SUB_BASE,
+            PdCanvas {
+                parent: base / SUB_BASE,
+                ordinal: *r_node - base,
+                abstraction: false,
+            },
+        );
+        out.pd_canvases
+            .extend(cp.pd_canvases.iter().map(|(k, v)| (*k, *v)));
         // inlet / outlet objects of the child's own canvas, sorted by x (stable).
         // inlet / inlet~ share ONE x-ordered let sequence (PdGraph.add_object [L2]).
         let lets = |names: &[&str]| -> Vec<usize> {

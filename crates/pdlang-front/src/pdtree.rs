@@ -3417,20 +3417,19 @@ mod legacy {
                 tree,
                 pd_ties,
             )?;
-            if pd_ties {
-                // The pd modes' canvas tree for Pd's loadbang walk: the child's id, its parent's, its ordinal (the
-                // restore node's local index in the parent) and whether it is an abstraction instance.
-                out.pd_canvases.insert(
-                    cbase / pdparse::SUB_BASE,
-                    pdparse::PdCanvas {
-                        parent: base / pdparse::SUB_BASE,
-                        ordinal: *r_node - base,
-                        abstraction: frames[child].abstraction,
-                    },
-                );
-                out.pd_canvases
-                    .extend(cp.pd_canvases.iter().map(|(k, v)| (*k, *v)));
-            }
+            // The canvas tree for Pd's loadbang walk (every mode's flattening; the pd modes read it): the child's id,
+            // its parent's, its ordinal (the restore node's local index in the parent), and whether it is an
+            // abstraction instance.
+            out.pd_canvases.insert(
+                cbase / pdparse::SUB_BASE,
+                pdparse::PdCanvas {
+                    parent: base / pdparse::SUB_BASE,
+                    ordinal: *r_node - base,
+                    abstraction: frames[child].abstraction,
+                },
+            );
+            out.pd_canvases
+                .extend(cp.pd_canvases.iter().map(|(k, v)| (*k, *v)));
             // inlet / inlet~ share ONE x-ordered let sequence (PdGraph.add_object, cycle 53). Among lets at
             // one x hvcc keeps file order (a stable sort); Pd (`pd_ties`) numbers the one later in the file
             // first: `canvas_resortinlets` / `canvas_resortoutlets` (src/g_graph.c) pick the largest x

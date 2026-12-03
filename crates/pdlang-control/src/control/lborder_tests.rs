@@ -54,7 +54,7 @@ fn jp348_walk_is_pds() {
         .iter()
         .map(|c| c * SUB_BASE)
         .collect();
-    assert_eq!(pd_init_order(&jp348(), &lbs, |i| i), want);
+    assert_eq!(pd_init_order(&jp348(), &lbs, |_| None), want);
 }
 
 /// An abstraction inside a sub-patch fires before a deeper sub-patch's loadbangs; a sub-patch inside an abstraction
@@ -72,11 +72,17 @@ fn nesting_both_ways() {
     assert_eq!(walk(&t), vec![3, 2, 1, 0]);
     // the boxes of one canvas in box order, whatever order `idx` gives them in; a canvas the tree lacks is the root
     let t = tree(&[(1, 0, 9, false)]);
-    let order = pd_init_order(&t, &[7, 3, SUB_BASE + 1, 5 * SUB_BASE + 2], |i| i);
+    let order = pd_init_order(&t, &[7, 3, SUB_BASE + 1, 5 * SUB_BASE + 2], |_| None);
     assert_eq!(order, vec![SUB_BASE + 1, 3, 7, 5 * SUB_BASE + 2]);
-    // a node a rewrite made stands at its origin's place
-    let order = pd_init_order(&t, &[3, 90], |i| if i == 90 { SUB_BASE } else { i });
-    assert_eq!(order, vec![90, 3]);
+    // a loadbang a library expansion made inside an object fires before every loadbang of the patch, in its
+    // object's place
+    let origin = |i: usize| match i {
+        90 => Some(4),
+        91 => Some(2),
+        _ => None,
+    };
+    let order = pd_init_order(&t, &[SUB_BASE + 1, 90, 3, 91], origin);
+    assert_eq!(order, vec![91, 90, SUB_BASE + 1, 3]);
 }
 
 /// hvcc's rule (descending `depth * 1000 - instance`) is untouched: the jp348 receivers in parse order, the inner
@@ -170,7 +176,7 @@ fn queue_prints(p: &Patch) -> Vec<String> {
 }
 
 /// The front end's canvas tree tells instances from sub-patches, and the static schedule fires the jp348 shape in
-/// Pd's order in both pd modes; hvcc mode has no tree and keeps hvcc's order.
+/// Pd's order in both pd modes; hvcc mode has the same tree and keeps hvcc's order.
 #[test]
 fn jp348_loaded_static_schedule() {
     let dir = absdir("static", &files());
@@ -192,7 +198,7 @@ fn jp348_loaded_static_schedule() {
         );
     }
     let p = load(&dir, "lbt_root.pd", CompatMode::Hvcc);
-    assert!(p.pd_canvases.is_empty());
+    assert_eq!(walk(&p.pd_canvases), vec![2, 3, 1, 5, 6, 4, 7, 0]);
     assert_eq!(
         static_prints(&p),
         vec!["inner", "inner", "inner", "inner", "outer7", "outer8", "sub", "root"]
