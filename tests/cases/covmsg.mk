@@ -1,0 +1,92 @@
+# Message-box rows for the behaviour coverage reading (docs/DESIGN-suite-legs.md section 6): each patch drives one
+# object or a small group of one class family with a message box per method of its first inlet and a wire into each
+# further inlet, at load, its output to `[print]` (control objects) or to `dac~` (signal objects). Each row checks
+# the audio and the trace in libpd and pdlang mode vs libpd. Left out, as pdlang refuses them: a message into the
+# main inlet of `log~`, `sqrt~`, `rsqrt~`, `abs~`, `cos~`, the dB / MIDI conversions, `exp~`, `wrap~`, `tabread~`,
+# `tabread4~`, `lop~`, `hip~`, `biquad~` (and into `bp~`'s q inlet), and `slop~`'s `set`. Left out as pdlang
+# ignores them: the `set` of `rpole~`, `rzero~`, `rzero_rev~`, `cpole~`, `czero~`, `czero_rev~`, `samphold~`'s
+# `set` and `reset`, `bp~`'s `ft1` / `ft2` and `vcf~`'s `ft1`. Left out as its output differs from libpd's by an
+# ulp: `rsqrt~`.
+
+# `&` `&&` `|` `||` `<<` `>>`: a float into the right inlet, a float into the left, a bang into the left; `&&` and
+# `||` also a 0 into the left.
+pcmsg_a_bitlog-libpd pcmsg_a_bitlog-pdlang: golden/libpd/pcmsg_a_bitlog.out
+	exact $@ $^
+	trace $@ $^
+
+# `<` `<=` `>` `>=` `==` `!=`: 5 into the right inlet, 3 then 5 into the left, a bang into the left.
+pcmsg_b_cmp-libpd pcmsg_b_cmp-pdlang: golden/libpd/pcmsg_b_cmp.out
+	exact $@ $^
+	trace $@ $^
+
+# `+` `-` `*` `/` `%` `div` `mod` `pow` `atan2`: 3 into the right inlet, -7 into the left, a bang into the left.
+pcmsg_c_arith-libpd pcmsg_c_arith-pdlang: golden/libpd/pcmsg_c_arith.out
+	exact $@ $^
+	trace $@ $^
+
+# `max` `min`: 4 into the right inlet, 2 then 9 into the left, a bang into the left.
+pcmsg_d_minmax-libpd pcmsg_d_minmax-pdlang: golden/libpd/pcmsg_d_minmax.out
+	exact $@ $^
+	trace $@ $^
+
+# `random 100`: `seed 7`, 5 into the right inlet (the range), three bangs.
+pcmsg_e_random-libpd pcmsg_e_random-pdlang: golden/libpd/pcmsg_e_random.out
+	exact $@ $^
+	trace $@ $^
+
+# A float into the main inlet of `-~ 1` `/~ 4` `max~ 0.5` `min~ 0.5` `pow~ 2`.
+pcmsg_f_sigbin-libpd pcmsg_f_sigbin-pdlang: golden/libpd/pcmsg_f_sigbin.out
+	exact $@ $^
+	trace $@ $^
+
+# A signal into the main inlet of `abs~`.
+pcmsg_h_abs-libpd pcmsg_h_abs-pdlang: golden/libpd/pcmsg_h_abs.out
+	exact $@ $^
+	trace $@ $^
+
+# A signal into the main inlet of `sqrt~`.
+pcmsg_j_sqrt-libpd pcmsg_j_sqrt-pdlang: golden/libpd/pcmsg_j_sqrt.out
+	exact $@ $^
+	trace $@ $^
+
+# `rpole~`: a coefficient into the right inlet and `clear` with an `osc~` as input; a second instance with a float
+# as its constant input.
+pcmsg_m_rpole-libpd pcmsg_m_rpole-pdlang: golden/libpd/pcmsg_m_rpole.out
+	exact $@ $^
+	trace $@ $^
+
+# `rzero~`: as `pcmsg_m_rpole`.
+pcmsg_n_rzero-libpd pcmsg_n_rzero-pdlang: golden/libpd/pcmsg_n_rzero.out
+	exact $@ $^
+	trace $@ $^
+
+# `rzero_rev~`: as `pcmsg_m_rpole`.
+pcmsg_o_rzerorev-libpd pcmsg_o_rzerorev-pdlang: golden/libpd/pcmsg_o_rzerorev.out
+	exact $@ $^
+	trace $@ $^
+
+# `cpole~`: `sig~` into its three further inlets and `clear` with an `osc~` as input; a second instance with a
+# float as its constant input.
+pcmsg_p_cpole-libpd pcmsg_p_cpole-pdlang: golden/libpd/pcmsg_p_cpole.out
+	exact $@ $^
+	trace $@ $^
+
+# `czero~`: as `pcmsg_p_cpole`.
+pcmsg_q_czero-libpd pcmsg_q_czero-pdlang: golden/libpd/pcmsg_q_czero.out
+	exact $@ $^
+	trace $@ $^
+
+# `czero_rev~`: as `pcmsg_p_cpole`.
+pcmsg_r_czerorev-libpd pcmsg_r_czerorev-pdlang: golden/libpd/pcmsg_r_czerorev.out
+	exact $@ $^
+	trace $@ $^
+
+# `bp~`: `clear`.
+pcmsg_t_bp-libpd pcmsg_t_bp-pdlang: golden/libpd/pcmsg_t_bp.out
+	exact $@ $^
+	trace $@ $^
+
+# `vcf~`: a float into its q inlet, `clear`.
+pcmsg_u_vcf-libpd pcmsg_u_vcf-pdlang: golden/libpd/pcmsg_u_vcf.out
+	exact $@ $^
+	trace $@ $^
