@@ -36,7 +36,8 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   such an argument is made before the row's checks run, as an order-only prerequisite, and `make validate` fails on
   one of another patch); `n136_pd_outlet_order-hvcc` holds that hvcc mode does not give Pd's outlet order (vs
   libpd's golden) beside its `trace` against hvcc's. It needs no `deviations.tsv` line. `link` (the thumbv7em rows, below) passes when the compile and the link both exited 0, from the
-  row's `.log`. `nolibm` (the `-fmathhost` rows, below) passes when the row's object calls no transcendental libm
+  row's `.log`. `decode <cpu>` (an `ARM_CPU` row, below) passes when every instruction of the row's object decodes for
+  that CPU (no `<unknown>` in `llvm-objdump -d`). `nolibm` (the `-fmathhost` rows, below) passes when the row's object calls no transcendental libm
   function and imports `pdlang_<name>` for each one the default build calls, from both builds' undefined symbols
   (`<row>.undef`, which `tools/render.sh` writes for every compiled object); a refused compile fails it. `fma` holds
   hvcc mode's fused multiply-add and fast-math bars on a `-hvcc` row's build and on its derived wasm32 and thumbv7em
@@ -210,6 +211,13 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
     judged against `golden/libpd-gui/<patch>.out` ("GUI events" above). `make validate` fails on another value, on a
     patch with no libpd or pdlang row, with a `-hvcc` row or a host-block row (its `#off` rows count), on such a
     patch's row judged against another golden, and on a `golden/libpd-gui/` golden of any other row.
+  - `ARM_CPU.<patch> := cortex-m7`: the patch's hvcc-golden row also derives `<patch>-hvcc-thumbv7em-m7`, its
+    thumbv7em build with `-mcpu=cortex-m7`, linked with `host.c` by `arm-none-eabi-gcc` for the Cortex-M7
+    (`-mcpu=cortex-m7 -mthumb -mfloat-abi=hard -mfpu=fpv5-d16 --specs=nosys.specs`, OwlProgram's OWL3 flags), never
+    run, with the checks `link` and `decode cortex-m7` (every instruction of `<row>.o` decodes for that CPU in
+    `llvm-objdump -d --triple=thumbv7em-none-eabihf --mcpu=cortex-m7`, no `<unknown>`; the M7 has double precision,
+    so `.f64` is allowed). `hvsignal-test-osc` has it: the full gate's Cortex-M7 link of `test-osc.pd` moved here.
+    `make validate` fails on another CPU and on a patch with no `-hvcc` row against its hvcc golden.
   - `WASM_GOLDEN.<patch> := 1`, `FMATH_HOST.<patch> := <check>...` and `HOST_BLOCKS.<name> := <N>...`: the emcc
     golden of a patch's wasm32 row, its `-fmathhost` rows and the host-block rows (below, "Targets", "Maths from the
     host", "Host blocks").

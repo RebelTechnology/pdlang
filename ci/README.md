@@ -115,10 +115,14 @@ gives other ports.
 In order, each leg failing the tier:
 
 1. `quick`.
-2. `cargo build`; emit `test-osc.pd` from `$PDLANG_HVCC_SRC/tests/pd/signal/` with
-   `render-emit-mul{-wasm,-arm} -fcompat=hvcc` and link it: wasm (wasi-sdk,
-   `wasm32-wasip1`), ARM hard-float (`-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16
-   --specs=nosys.specs`, no `.f64` instruction allowed; linked, not run).
+2. `cargo build` (the debug `pdlang` every later leg uses). It builds nothing else: hvcc's
+   `test-osc.pd` is judged by the legs below, its render-ABI emits
+   (`render-emit-mul{-wasm,-arm} -fcompat=hvcc --host-receive-all`) by the sweep's corpus row
+   `verbatim_test-osc` (the wasm32 object linked with wasi-sdk and run, the ARM object linked for the
+   Cortex-M4F with no `.f64` or undecodable instruction), its public builds by the `tests` rows
+   `hvsignal-test-osc-hvcc{,-wasm32,-thumbv7em,-thumbv7em-m7}` (the last: `-mcpu=cortex-m7`, linked with
+   the Cortex-M7's FPv5-D16 flags, every instruction decoded for that CPU), and its `-O0` render IR by
+   the committed refs (below).
 3. (No leg of its own: CLI hygiene runs in `quick`'s `cargo test`.) From an empty directory
    (`docs/CLI.md`): `--help` / `-h` print the usage on stdout and exit 0; command-line errors print
    `pdlang: error: ...` on stderr and exit 1; the internal commands print their usage and exit 2; a
