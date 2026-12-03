@@ -164,7 +164,14 @@ A symbol after the first atom (H3b) sets its kind bits (2) and carries its id in
 the header still selects the arm, and the arm reads the later ids from their words. hvcc mode's typed elements use
 the same kind bits (a bang element is kind 0, its word 0) with no id in bits 16-31 (hvcc has no selector), and a
 message of one bang element is given the bang's header, 0.
-`--max-host-atoms` past 4 (H4) needs those bits back: the id then stays in word 0 and the arm compares it there.
+`--max-host-atoms` past 4 (H4 part (d), built) needs those bits back: the id then stays in word 0 (its f32 value, as
+a later symbol's) and the arm compares it there. The symbol-led arms of one header (its kinds only) are then one arm
+of that header, an `If` chain on word 0 (`QTarget::host_sels` pairs each such arm's header with atom 0's id,
+`QTarget::host_arm_sel` finds it), and `pdlang_send.sel` holds (target, header, id) triples, the id matched against
+word 0 (the f32 bits; an all-ones id for an entry whose atom 0 is no symbol). At N <= 4 every object is the one a
+build before the flag writes: the header carries the id, the table pairs. N sets the float lists (1..N) and a
+selector's floats (0..N-1); a message with a symbol after its first atom and hvcc mode's typed element lists stay at
+most min(N, 4) atoms (their arms grow as 2^n and 3^n with the length).
 The header follows the atoms (H1, built): a host target's `npay` words are the ones the range analyses give the
 receiver's declared `@hv_param` range (`control/rule_t.rs` `host_pay`), so with the header last those are the atoms only
 and the header is unknown there; in word 0 it would take the atom range, and a header test such as "the bits are a
@@ -483,10 +490,38 @@ default 256 (section 3; row `phab_pend` in every mode, the suite's `HOST_PENDING
 (section 6; floats and a bang at the hook, `unused-host-send`; row `phab_hsend` in libpd and pdlang mode, the suite's
 `HOST_SEND` argument, the libpd oracle binding the names; hvcc mode by unit test). (c) no per-name cap for a receive
 exposed by name, 8 / 2 kept for `--host-receive-all` (section 7). Measured: OWL-PROFILING.md section 26, "H4".
-**Next: part (d), `--max-host-atoms=N`** (1..=12, default 4): past 4 a symbol atom 0's id moves from the header's bits
-16-31 to word 0 (section 3), the receiver gets list arms for counts 5..N only when N > 4, `pdlang_send` checks `n <= N`,
-and `phab_list6` is enabled at `--max-host-atoms=8` in every mode beside a default-N row whose 6-atom events are `!`.
-Then H5.
+
+**Queue init as loops (built, before part (d)).** `pdlang_init_blocks` set each queue node with code per node (its
+time, next link and target, one store each, and every payload word), so with `--max-host-pending`'s 256 host nodes the
+init was most of a small patch's code. Now node 0 (the loadbang node) is set straight-line and nodes 1..n in one loop
+in every mode (`queue_init.rs` `nodes_init`, a loop the optimiser may not unroll, `counted_loop`; the free list's
+last link is a select in the loop), so the code no longer grows with the node count; no layout, size or behaviour
+moves (decision, Planner 353). `pdlang_init_blocks` on thumbv7em for `phab_list6` at `--max-host-pending=256` / `16`,
+before -> after: hvcc 3236 / 228 -> 152 / 120 B, libpd 2868 / 348 -> 244 / 212 B, pdlang 3100 / 572 -> 476 / 452 B
+(no new libc call: the objects' undefined symbols are a subset of before). The 54 gated OWL patches' summed M4 object
+`.text` at the defaults, base (99806477) -> after: hvcc 564507 -> 388271 B (-31.2%; every patch smaller, by 2708 B
+(Kick_Drum, -37.5%) to 4312 B (TralfamadorianDelay), median -3096 B; 5_oscillator 7877 -> 4717), libpd 874446 -> 795646 B
+(-9.0%; 31 patches smaller, median -2364 B, at most -2624 B, FmDroneDelay), pdlang 906838 -> 826086 B (-8.9%; 31
+smaller, median -2592 B, at most -2640 B, Wavefolder -34.6%). The 23 pd-mode patches that do not move have a delay,
+whose pooled plan already set nodes 1..n in a loop. No patch grows (node 0's payload words are set after the loop in a
+pooled plan, as before, and before it otherwise, the smaller code each way). Per patch: OWL-PROFILING.md section 26,
+"Queue init as loops"; the loop's `.10km/evidence/cycle353-worker1-pka0acy4/h4d1/` (`probe_init.sh`, `measure_owl.sh`,
+`sum_owl1.txt`). Gates: `tests`, `plibpd-gate`, `fmpd-gate` PASS with main's verdicts.
+
+**H4 part (d) (built): `--max-host-atoms=N`**, an integer 1..=12, default 4, one value for the build in every mode
+(`control/host.rs` `HostOpts::max_atoms`, carried onto the control-plan thread with the other host settings; the public
+driver, the render commands and `dev queue-diag`; docs/CLI.md). A host target's atom words are N (`QTarget::npay`; the
+header in word N, `QTarget::host_hdr_word`; `QueuePlan::host_atoms`), its float list arms 1..N, a selector's 0..N-1
+floats, and `pdlang_send` answers 0 for `n > N`; the target budget charges N slots a receiver (one per count, as
+before). Past 4 a symbol atom 0's id is in word 0 (section 3). At the default every object is the build's before the
+flag: the 54 OWL patches' thumbv7em objects and the `tests/patches/hostabi/` patches' native objects are byte-identical
+in every mode (225 objects, `cmp`, the loop's `.10km/evidence/cycle353-worker1-pka0acy4/h4d2/cmp_objs.sh`). Rows:
+`phab_list6` at `HOST_MAX_ATOMS.phab_list6 := 8` in every mode (two 6-float `msg` and one 6-float `list`, exact and
+trace), `phab_list6d` (the same patch at the default: its 6-atom events `!`, its 4-, 2- and 3-float events printed);
+unit tests `max_host_atoms_is_parsed` (`driver/opts.rs`) and `max_host_atoms_takes_a_selector_past_4_atoms`
+(`lower/abi/send_index_tests.rs`: `foo` with 5 floats and `set` with 7 into `[route set foo]` at N = 8, the arms found by
+header and word 0's id). Not built: a symbol after the first atom past 4 atoms and hvcc mode's longer typed element
+lists (their arm counts grow exponentially with the length; a run-time-length list method would lift it). **Next:** H5.
 
 **H5 (last).** The documents: docs/STATE-ABI.md's two host sections rewritten for ABI 2 (another task's file this
 cycle), `docs/USER-GUIDE.md`, `docs/CLI.md`, `docs/DESIGN-control-runtime.md`'s host notes, `ci/README.md`; the
