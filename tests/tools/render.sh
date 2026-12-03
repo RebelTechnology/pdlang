@@ -16,6 +16,9 @@
 # IR_FACTS non-empty (rules.mk: a patch whose rows have the `fma` check) also writes the build's IR, below.
 # HOST_GUI non-empty (the patch's HOST_GUI argument) builds it with -fhost-gui and links the host's -fhost-gui build,
 # below.
+# WERROR (the patch's or its family's WERROR argument, rules.mk: docs/CLI.md "Warnings" names, space-separated) builds
+# it with -Werror=<name> for each. COMPILE_ONLY non-empty (its COMPILE_ONLY argument) stops after the compile and its
+# .log, a compiled patch as a refused one: empty audio and trace, nothing linked or run (the `compiles` check).
 #
 # TARGET (rules.mk) is the build's target, with the same flags otherwise:
 # - native (the default): linked with host.o by $CC and run.
@@ -103,6 +106,9 @@ if [ -n "$HOST_GUI" ]; then
     sends="--gui $GUI $sends"
   fi
 fi
+for w in $WERROR; do
+  hostabi="$hostabi -Werror=$w"
+done
 rm -f "$base.info" "$base.devinfo" "$base.undef" "$base.O0.ll" "$base.ll"
 "$PDLANG_BIN" "$pd" -fcompat="$mode" ${recv:+"$recv"} ${extpath:+"$extpath"} ${tflag:+"$tflag"} ${fmath:+"$fmath"} \
   ${atoms:+"$atoms"} $hostabi -c -o "$base.o" 2> "$base.log"
@@ -111,7 +117,7 @@ echo "pdlang-rc $rc" >> "$base.log"
 if [ -n "$info" ]; then
   "$PDLANG_BIN" dev param-info "$pd" > "$base.devinfo" 2>> "$base.log" || echo "dev-param-info-rc $?" >> "$base.log"
 fi
-if [ "$rc" -ne 0 ]; then
+if [ "$rc" -ne 0 ] || [ -n "$COMPILE_ONLY" ]; then
   : > "$base.trace"
   : > "$out"
   exit 0

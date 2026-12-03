@@ -5,7 +5,7 @@ Fails (exit 1) when
 - a line of a row file is not a row, a check or an argument line (tools/cases.py), or a row has no check;
 - a target is not <patch>-<mode> with mode libpd, pdlang or hvcc, or appears in two rules;
 - a check line names a script that is not in tests/checks/;
-- a check below exact (anything but `exact`, `trace` and the negative `trace-differs`) has no line in
+- a check below exact (anything but `exact`, `trace`, the negative `trace-differs` and EXACT's others) has no line in
   deviations.tsv;
 - a line of deviations.tsv matches no check line (stale), or is malformed;
 - a line of tests/PROVENANCE is malformed, or its file is missing or has another sha256;
@@ -18,7 +18,10 @@ Fails (exit 1) when
 - a tests/patches/<family>/<patch>.events file has no patch beside it, is empty, or has a line not in the form of
   tests/events.h;
 - an argument of a row file (tools/cases.py ARGS, `<NAME>.<key> := <value>`) names no patch of the file's rows
-  (HOST_BLOCKS: nor the file's own family), or its value is not its form: RECEIVE_ALL and WASM_GOLDEN `1`, EXT_PATH
+  (a FAMILY_ARGS one, HOST_BLOCKS, RECEIVE_ALL, WERROR, COMPILE_ONLY: nor the file's own family, which stands for
+  every patch of its rows), or its value is not its form: RECEIVE_ALL, WASM_GOLDEN and COMPILE_ONLY `1` (a
+  COMPILE_ONLY patch's rows name no golden and have only `compiles` / `refused` checks), WERROR distinct names of
+  docs/CLI.md's "Warnings" table, EXT_PATH
   one folder of the repository by a path relative to its root, FMATH_HOST check names of tests/checks/, HOST_BLOCKS
   distinct positive integers (a patch's: one with a libpd or pdlang row), HOST_ATOMS `float` (a patch with a libpd
   or pdlang row), HOST_PENDING an integer 1..65535 other than 256 (a patch with a .events file), HOST_MAX_ATOMS an
@@ -42,6 +45,8 @@ Fails (exit 1) when
   the row's prerequisite already;
 - cases/hvscope.mk's `# supported.md <row>, <section>: <name>` lines are not the rows of mainline hvcc's
   supported.md ($PDLANG_HVCC_SRC) in its order, one names no -hvcc row, or a rule of the family is not mapped;
+- a row of cases/vanilla.mk is not its cell of the vanilla inventory harness/forms/vanilla-0.56-5.tsv (`compiles`
+  for `lowered`, `refused` with a message the cell starts, ...: the section below), or a cell has no row;
 - a row's patch, or an abstraction it loads, instantiates a class that resolves to no file of the suite and is no
   class pdlang knows (tests/tools/absdeps.py problems(): a missing abstraction), unless a row of the patch has a
   `refused` or `warned` check.
@@ -87,8 +92,9 @@ def is_atom(s):
 # The checks that need no deviations.tsv line: the exact ones (`param-info`: the descriptor line for line), and
 # `trace-differs` (a negative row's check, which holds that a row does not give another oracle's trace; no bar below
 # exact), and `fma` (hvcc mode's fused multiply-add and fast-math bars, which hold exactly; a row with it is a -hvcc row
-# against its patch's hvcc golden, as the check compares with hvcc's C).
-EXACT = {"exact", "trace", "trace-differs", "param-info", "fma"}
+# against its patch's hvcc golden, as the check compares with hvcc's C), and `compiles` (the compile succeeds: no bar to
+# fall short of, as a refusal is one).
+EXACT = {"exact", "trace", "trace-differs", "param-info", "fma", "compiles"}
 MODES = ("libpd", "pdlang", "hvcc")
 
 dev_tsv, checks_dir = sys.argv[1:3]
@@ -300,6 +306,14 @@ for mk in sys.argv[3:]:
         for t in m.group(1).split() if m else []:
             off_rows.setdefault(t.rsplit("-", 1)[0], set()).add((t.rsplit("-", 1)[-1], mk))
 hb_patches = {r[: r.rindex(cases.HB)].rsplit("-", 1)[0] for r, _, _ in cases.host_block_rows(rows, sys.argv[3:])}
+# The warning names a WERROR argument takes: the first column of docs/CLI.md's "Warnings" table.
+cli = open(os.path.join(root, "docs", "CLI.md")).read()
+wsec = re.search(r"^### Warnings$(.*?)(?=^#)", cli, re.M | re.S)
+warnings = set(re.findall(r"^\| `([a-z-]+)` \|", wsec.group(1) if wsec else "", re.M))
+if not warnings:
+    errors.append("docs/CLI.md: no \"### Warnings\" table (the WERROR argument's names)")
+# The checks of a COMPILE_ONLY patch's rows: those that judge the compile alone.
+COMPILE_CHECKS = {"compiles", "refused"}
 for name in cases.ARGS:
     for key, (value, where) in sorted(args[name].items()):
         path = where.rsplit(":", 1)[0]
@@ -320,15 +334,31 @@ for name in cases.ARGS:
                 errors.append(f"{where}: {name}.{key}: the patch has a host-block row (the GUI oracle renders one "
                               f"tick a call)")
             continue
-        if row_file.get(key) != path and not (name == "HOST_BLOCKS" and key == fam):
+        family_wide = name in cases.FAMILY_ARGS and key == fam
+        if row_file.get(key) != path and not family_wide:
             errors.append(f"{where}: {name}.{key}: names no patch of this file's rows"
-                          + (f" nor its family {fam}" if name == "HOST_BLOCKS" else ""))
+                          + (f" nor its family {fam}" if name in cases.FAMILY_ARGS else ""))
             continue
-        if name in ("RECEIVE_ALL", "WASM_GOLDEN") and value != "1":
+        # the patches the argument applies to: the patch, or every patch of the file's rows for a family's
+        targets = sorted(p for p, f in row_file.items() if f == path) if family_wide else [key]
+        if name in ("RECEIVE_ALL", "WASM_GOLDEN", "COMPILE_ONLY") and value != "1":
             errors.append(f"{where}: {name}.{key} := {value}: the value is 1")
-        if name == "RECEIVE_ALL" and os.path.isfile(stem_of.get(key, "") + ".events"):
-            errors.append(f"{where}: {name}.{key}: the patch has a .events file, which builds it with "
-                          f"--host-receive-all already")
+        for p in targets if name == "RECEIVE_ALL" else []:
+            if os.path.isfile(stem_of.get(p, "") + ".events"):
+                errors.append(f"{where}: {name}.{key}: the patch {p} has a .events file, which builds it with "
+                              f"--host-receive-all already")
+        if name == "WERROR":
+            words = value.split()
+            if not words or len(set(words)) != len(words):
+                errors.append(f"{where}: {name}.{key} := {value}: not distinct warning names")
+            for w in words:
+                if w not in warnings:
+                    errors.append(f"{where}: {name}.{key}: {w}: no warning of docs/CLI.md \"Warnings\"")
+        if name == "COMPILE_ONLY":
+            for r, pre, checks in rows:
+                if r.rsplit("-", 1)[0] in targets and (pre[1:] or any(c not in COMPILE_CHECKS for c, _, _ in checks)):
+                    errors.append(f"{where}: {name}.{key}: {r} has a golden or a check other than "
+                                  f"{' / '.join(sorted(COMPILE_CHECKS))} (nothing renders)")
         if name == "WASM_GOLDEN" and not any(r == f"{key}-hvcc" and any(cases.hvcc_golden(g, key) is not None
                                                                          for g in pre[1:]) for r, pre, _ in rows):
             errors.append(f"{where}: {name}.{key}: the patch has no -hvcc row against its hvcc golden")
@@ -478,6 +508,62 @@ if scope_mk is not None:
                 errors.append(f"{scope_mk}: {row}: no `# supported.md {row}, <section>: <name>` line maps it")
         nscope = len(want)
 
+# cases/vanilla.mk (harness/forms/vanilla.py --rows): each row is its cell of the vanilla inventory
+# harness/forms/vanilla-0.56-5.tsv, and each cell has its rows. A box's probe is `<mode> mode`, its args probe `args
+# <mode> mode` (vanilla.suite_patch names the patches): `lowered` is a `compiles` row; `unknown` a `refused 'unknown
+# object class'` row; `refused: <text>` a `refused` row whose message classify() turns into the cell (cut at the
+# driver's line wrap and at 200 characters: the cell is a start of vanilla.cell_text(message)), and for an args cell
+# also a `_q` row, `refused` with any message; an args cell lowered on the run-time queue route only an args row
+# `refused` with any message and a `_q` row `compiles`. Every row has one check.
+nvan = 0
+van_mk = family_of.get("vanilla")
+if van_mk is not None:
+    sys.path.insert(0, os.path.join(root, "harness", "forms"))
+    import vanilla
+
+    want = {}  # row -> (check, how its message is judged: None any, ("=", text) that text, ("cell", cell) a start)
+    for r in vanilla.read_tsv():
+        probes = [("box", {m: r[f"{m} mode"] for m in vanilla.MODES})]
+        if r["pd"] == "created":
+            probes.append(("args", {m: r[f"args {m} mode"] for m in vanilla.MODES}))
+        for probe, cells in probes:
+            patch, qpatch = vanilla.suite_patch(r["name"], probe), vanilla.suite_patch(r["name"], "q")
+            for m, cell in cells.items():
+                at = (vanilla.TSV.name, r["name"], f"{'args ' if probe == 'args' else ''}{m} mode", cell)
+                if cell == "lowered":
+                    want[f"{patch}-{m}"] = ("compiles", None, at)
+                elif cell == "unknown":
+                    want[f"{patch}-{m}"] = ("refused", ("=", vanilla.UNKNOWN_TEXT), at)
+                elif probe == "args" and cell == vanilla.QUEUE_LOWERED:
+                    want[f"{patch}-{m}"] = ("refused", None, at)
+                    want[f"{qpatch}-{m}"] = ("compiles", None, at)
+                elif cell.startswith("refused: "):
+                    want[f"{patch}-{m}"] = ("refused", ("cell", cell), at)
+                    if probe == "args":
+                        want[f"{qpatch}-{m}"] = ("refused", None, at)
+                else:
+                    errors.append(f"{vanilla.TSV.name}: {r['name']}: {at[2]} {cell!r}: no row form (a crash or a "
+                                  f"timeout); measure the inventory again")
+    got = {row: checks for row, _, checks in cases.read([van_mk])[0]}
+    nvan = len(got)
+    for row in sorted(got.keys() - want.keys()):
+        errors.append(f"{got[row][0][2] if got[row] else van_mk}: {row}: a row of no cell of {vanilla.TSV.name} "
+                      f"(harness/forms/vanilla.py --rows writes the rows)")
+    for row in sorted(want.keys() - got.keys()):
+        errors.append(f"{van_mk}: {row}: no row for {want[row][2][0]} {want[row][2][1]!r} {want[row][2][2]} "
+                      f"{want[row][2][3]!r} (harness/forms/vanilla.py --rows writes the rows)")
+    for row in sorted(want.keys() & got.keys()):
+        check, how, at = want[row]
+        checks = got[row]
+        text = checks[0][1][0].replace("$$", "$") if checks and checks[0][1] else None
+        ok = len(checks) == 1 and checks[0][0] == check
+        if ok and how is not None:
+            ok = text == how[1] if how[0] == "=" else text is not None and vanilla.cell_text(text).startswith(how[1])
+        if not ok:
+            have = " ".join([checks[0][0]] + ([repr(text)] if text is not None else [])) if checks else "no check"
+            errors.append(f"{checks[0][2] if checks else van_mk}: {row}: `{have}` (of {len(checks)} checks) is not "
+                          f"its cell of {at[0]}, {at[1]!r} {at[2]}: {at[3]!r} (harness/forms/vanilla.py --rows)")
+
 # A missing abstraction (tools/absdeps.py problems): a class that a row's patch, or an abstraction it loads,
 # instantiates, that resolves to no file of the suite and that is no class pdlang knows (Pd vanilla's, a built-in or
 # the patch's EXT_PATH descriptors, hvcc's libs/ abstractions and front-end classes). A row whose checks expect a
@@ -510,5 +596,6 @@ print(f"validate: {len(rows) + len(derived)} rows ({nwasm} wasm32 renders and "
       f"{narg['RECEIVE_ALL']} receive-all arguments, {narg['EXT_PATH']} ext-path arguments, "
       f"{nhvcc} hvcc goldens ({narg['WASM_GOLDEN']} with an emcc golden; qualified: {nqual['sends']} -sends, "
       f"{nqual['info']} -info, {nqual['sr']} -sr, {nqual['f']} -f), {nscope} hvcc supported.md "
-      f"rows mapped, {nabs} patches loading abstractions, {len(errors)} errors")
+      f"rows mapped, {nvan} vanilla inventory rows held to their tsv cells, {nabs} patches loading abstractions, "
+      f"{len(errors)} errors")
 sys.exit(1 if errors else 0)

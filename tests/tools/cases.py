@@ -10,8 +10,13 @@ not in its form, is an error.
 
 A row file also holds the arguments of its patches, one line each, `<NAME>.<key> := <value>` (ARGS), written only for
 a patch that deviates from the default; make reads them as variables (rules.mk includes the row files) and
-arguments(paths) -> ({NAME: {key: (value, file:line)}}, errors) returns them:
-- `RECEIVE_ALL.<patch> := 1`: render.sh builds the patch with --host-receive-all although it has no host events;
+arguments(paths) -> ({NAME: {key: (value, file:line)}}, errors) returns them. A FAMILY_ARGS argument's key is a patch
+or the file's own family (cases/<family>.mk: every patch of the file's rows; a patch's own value comes first):
+- `RECEIVE_ALL.<name> := 1`: render.sh builds the patch with --host-receive-all although it has no host events;
+- `WERROR.<name> := <warning>...`: render.sh builds the patch with -Werror=<warning> for each (a docs/CLI.md
+  "Warnings" name);
+- `COMPILE_ONLY.<name> := 1`: render.sh stops after the compile and its .log, so nothing is linked or run (a row
+  whose checks judge only the compile: `compiles`, `refused`);
 - `EXT_PATH.<patch> := <folder>`: the descriptor folder (relative to the repository root) render.sh passes as
   --ext-path;
 - `WASM_GOLDEN.<patch> := 1`: hvcc's emcc build renders the patch otherwise than hvcc's native build (a libm result),
@@ -87,7 +92,9 @@ CHECK = re.compile(r"^\t(\S+) \$@ \$\^(.*)$")
 # An argument line, `<NAME>.<key> := <value>` (any NAME: one not in ARGS is an error).
 ARG = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\.(\S+)\s*:=\s*(.*)$")
 ARGS = ("RECEIVE_ALL", "EXT_PATH", "WASM_GOLDEN", "FMATH_HOST", "HOST_BLOCKS", "HOST_ATOMS", "HOST_PENDING",
-        "HOST_MAX_ATOMS", "HOST_SEND", "HOST_GUI")
+        "HOST_MAX_ATOMS", "HOST_SEND", "HOST_GUI", "WERROR", "COMPILE_ONLY")
+# The arguments whose key may be the row file's own family (every patch of its rows) as well as a patch.
+FAMILY_ARGS = ("RECEIVE_ALL", "HOST_BLOCKS", "WERROR", "COMPILE_ONLY")
 # The GUI oracle's golden of a HOST_GUI patch's libpd / pdlang rows.
 GUI_GOLDEN = re.compile(r"^golden/libpd-gui/([^/]+)\.out$")
 # The per-patch variables derived.mk writes (make_vars), taken from the qualifiers of the patch's goldens.
@@ -175,6 +182,11 @@ def _parse_files(paths):
                 continue
             errors.append(f"{path}:{n}: not a row, a check or an argument line: {line!r}")
     return rows, args, errors
+
+
+def family_of(where):
+    """The family of a row file, from a `file:line` place in it (cases/<family>.mk:<n> -> <family>)."""
+    return os.path.splitext(os.path.basename(where.rsplit(":", 1)[0]))[0]
 
 
 def arguments(paths):
@@ -342,7 +354,8 @@ def make_vars(rows, paths):
     golden is qualified (qualified()), `HVCC_GOLDEN.<patch>` (its native hvcc golden) and the values its rows' renders
     take from the qualifiers, `SR.<patch>`, `FRAMES.<patch>`, `HOST_SENDS.<patch>` and `PARAM_INFO.<patch>` (each only
     when the qualifier is there); then `ARG_PATCHES`, the patches whose row outputs depend on their row file: those
-    with an argument, a derived host-block row or a qualified golden."""
+    with an argument (their own, or a FAMILY_ARGS one of their row file's family), a derived host-block row or a
+    qualified golden."""
     lines = []
     quals = qualified(rows)
     for patch, (_, q, sr, frames, sends, info, _) in sorted(quals.items()):
@@ -354,6 +367,9 @@ def make_vars(rows, paths):
     names = {r.rsplit("-", 1)[0] for r, _, _ in rows if r.rsplit("-", 1)[-1] in ("libpd", "pdlang", "hvcc")}
     args = arguments(paths)[0]
     with_args = {k for n in ARGS for k in args[n] if k in names}
+    fams = {k for n in FAMILY_ARGS if n != "HOST_BLOCKS" for k, (_, w) in args[n].items() if k == family_of(w)}
+    with_args |= {r.rsplit("-", 1)[0] for r, _, checks in rows
+                  if r.rsplit("-", 1)[0] in names and checks and family_of(checks[0][2]) in fams}
     hb = {r[: r.rindex(HB)].rsplit("-", 1)[0] for r, _, _ in host_block_rows(rows, paths)}
     lines.append(f"ARG_PATCHES := {' '.join(sorted(with_args | hb | set(quals)))}")
     lines.append(f"FMA_PATCHES := {' '.join(fma_patches(rows))}")

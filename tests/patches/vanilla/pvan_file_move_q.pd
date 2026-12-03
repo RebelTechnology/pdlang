@@ -1,0 +1,16 @@
+#N canvas 0 0 600 400 10;
+#X obj 100 10 sig~ 1;
+#X obj 100 40 *~ 0;
+#X obj 10 360 dac~;
+#X obj 10 10 loadbang;
+#X obj 200 150 file move;
+#X obj 10 300 print p145o0;
+#X obj 70 300 print p145o1;
+#X obj 400 10 r pin;
+#X obj 400 40 print p145q;
+#X connect 0 0 1 0;
+#X connect 1 0 2 1;
+#X connect 3 0 4 0;
+#X connect 4 0 5 0;
+#X connect 4 1 6 0;
+#X connect 7 0 8 0;

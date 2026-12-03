@@ -206,7 +206,17 @@ $(foreach e,$(EVENTS),$(eval golden/libpd/$(basename $(notdir $(e))).out $(call 
 #   --max-host-pending=<K>, in every mode. patch_host_pending is K for such a patch (empty otherwise: 256).
 # - HOST_MAX_ATOMS.<patch> := <N>: a patch whose host messages hold up to N atoms; render.sh then builds it with
 #   --max-host-atoms=<N>, in every mode. patch_host_max_atoms is N for such a patch (empty otherwise: 4).
-patch_receive_all = $(RECEIVE_ALL.$*)
+# - WERROR.<patch> := <warning>...: a patch whose rows build with -Werror=<warning> for each (a docs/CLI.md "Warnings"
+#   name: dropped-box, ...), so a warned box is an error. patch_werror is the names for such a patch (empty otherwise).
+# - COMPILE_ONLY.<patch> := 1: a patch whose rows judge only the compile (`compiles`, `refused`): render.sh stops after
+#   it and its .log, linking and running nothing. patch_compile_only is 1 for such a patch (empty otherwise).
+# RECEIVE_ALL, WERROR and COMPILE_ONLY (tools/cases.py FAMILY_ARGS) may also be written for the row file's own family,
+# `<NAME>.<family> := <value>` (cases/vanilla.mk: every patch of patches/vanilla/), a patch's own value first:
+# $(call family_arg,<NAME>) is the value for the patch of the rule ($*).
+family_arg = $(or $($(1).$*),$($(1).$(call patch_family,$*)))
+patch_receive_all = $(call family_arg,RECEIVE_ALL)
+patch_werror = $(strip $(call family_arg,WERROR))
+patch_compile_only = $(call family_arg,COMPILE_ONLY)
 patch_ext_path = $(strip $(EXT_PATH.$*))
 patch_host_atoms = $(strip $(HOST_ATOMS.$*))
 patch_host_pending = $(strip $(HOST_PENDING.$*))
@@ -284,7 +294,8 @@ host-gui.o: $(HOST_SRC) $(TESTS)/gui_events.h
 render_env = RECEIVE_ALL=$(patch_receive_all) EXT_PATH=$(patch_ext_path) SR=$(patch_sr) FRAMES=$(patch_frames) \
     HOST_SENDS=$(patch_host_sends) PARAM_INFO=$(patch_param_info) HOST_ATOMS=$(patch_host_atoms) \
     HOST_PENDING=$(patch_host_pending) HOST_MAX_ATOMS=$(patch_host_max_atoms) HOST_SEND=$(patch_host_send) \
-    IR_FACTS=$(patch_ir_facts) HOST_GUI=$(patch_host_gui) GUI=$(patch_gui)
+    IR_FACTS=$(patch_ir_facts) HOST_GUI=$(patch_host_gui) GUI=$(patch_gui) WERROR='$(patch_werror)' \
+    COMPILE_ONLY=$(patch_compile_only)
 # The `fma` check (tests/checks/fma, _fma.py): a patch whose rows have it (FMA_PATCHES, derived.mk) has render.sh write
 # each build's IR at -O0 and -O2 (IR_FACTS), and its rows wait for hvcc's facts of its C, golden/hvcc/<patch>.fma:
 # the `__hv_fma_f` count and the dead-chain analysis of tests/oracle/hvcc_gen.py's C, in hvccfma/<patch>/ (not a
