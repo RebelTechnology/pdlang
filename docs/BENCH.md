@@ -1770,3 +1770,89 @@ before and after). Rows more than 5% worse, by name: test-03-fire (hvcc, M7), te
 (hvcc, M7), p2_tiny (hvcc, pdlang), r4_sig_bp_step (hvcc, M4), pdev_clip (hvcc, M7), pdev_delay (every mode),
 pdev_hip, pdev_lop, pdev_osc and pdev_phhip (hvcc), pdev_noise and pdev_phasor (every mode). Each is a loop of at
 most 45 instructions a sample, where the loop control is a large share; no OWL patch's loop moved.
+
+## Every entry point in every object; no second block init
+
+Every ctx object now defines the ten entry points of `pdlang.h`, a stub for each the patch does not use, and
+`pdlang_init` calls `pdlang_init_blocks` through a `noinline` call site in place of holding an inlined copy of the
+block init (STATE-ABI.md "Entry points"; docs/OWL-PROFILING.md section 28 has the stubs' sizes). The sample loop does
+not change: the release irdiffs of every mode, `--all`, differ only by the stubs and the init call, the render kinds
+identical. A small patch grows by its stubs (about 30 B); a patch whose `pdlang_init` held the inlined init shrinks.
+
+### Commands
+
+```
+bash ci/gate.sh bench                      # on the base's worktree, then on this change's (each its own CARGO_TARGET_DIR)
+```
+
+(the logs: the loop's evidence `cycle355-worker1-ho7k5ao9/bench/{base,branch}-full.log`). Base: 92b92d1c, release builds.
+
+### G4 (hvcc mode vs hvcc), `bash ci/gate.sh bench`, after
+
+Every one of the 23 rows has `ns <= hvcc` and `.text <= hvcc patch` yes; the hvcc-mode ns/sample are the base's within
+their spread (the sample loop's code does not change).
+
+| row | pdlang-hvcc ns/s | hvcc-O2 ns/s | `.text` pdlang-hvcc | `.text` hvcc (patch) | `.text` <= hvcc patch |
+|---|---|---|---|---|---|
+| test-osc | 0.39 | 10.39 | 396 | 11016 (1056) | yes |
+| speed/test-00-fire | 49.46 | 65.26 | 10812 | 46200 (33196) | yes |
+| speed/test-01-fire | 39.35 | 50.18 | 9532 | 45712 (32920) | yes |
+| speed/test-02-fire | 9.57 | 20.70 | 3520 | 23652 (10796) | yes |
+| speed/test-03-fire | 3.40 | 9.56 | 952 | 16700 (4532) | yes |
+| speed/test-10-obj-add | 0.12 | 0.93 | 108 | 10372 (812) | yes |
+| speed/test-11-obj-bp | 174.35 | 183.09 | 5936 | 73804 (62044) | yes |
+| speed/test-12-obj-mul | 0.12 | 0.93 | 108 | 10376 (816) | yes |
+| speed/test-13-obj-noise | 0.56 | 14.35 | 192 | 29156 (17992) | yes |
+| speed/test-14-obj-osc | 64.28 | 249.45 | 4456 | 15848 (5888) | yes |
+| speed/test-15-obj-lop | 44.79 | 53.65 | 3212 | 39768 (28760) | yes |
+| verbatim_test-wrap | 0.16 | 2.38 | 244 | 10948 (988) | yes |
+| d1_dac2 | 0.24 | 5.52 | 300 | 11004 (1044) | yes |
+| j2_cos_hip | 4.50 | 11.46 | 672 | 13356 (1948) | yes |
+| verbatim_test-noise | 0.56 | 2.68 | 192 | 12452 (1288) | yes |
+| p2_tiny | 2.73 | 83.34 | 504 | 16040 (3468) | yes |
+| r4_sig_bp_step | 2.47 | 7.18 | 680 | 15672 (3472) | yes |
+| r50_07_tabread_in_queue | 1.43 | 6.40 | 1648 | 14696 (2372) | yes |
+| FMI | 22.53 | 69.53 | 19720 | 55844 (42304) | yes |
+| FMII | 47.38 | 94.91 | 20456 | 60468 (46804) | yes |
+| FMIII | 32.04 | 80.90 | 18396 | 52512 (38800) | yes |
+| FMIV | 21.57 | 66.99 | 18652 | 56952 (42528) | yes |
+| FMV | 57.55 | 87.33 | 15936 | 44860 (31124) | yes |
+
+### thumbv7em `.text` bytes of the bench rows, base -> after (the bench's flags)
+
+| row | hvcc | libpd | pdlang |
+|---|---|---|---|
+| test-osc | 454 -> 396 | 1544 -> 1332 | 544 -> 432 |
+| speed/test-00-fire | 10782 -> 10812 | 14558 -> 14588 | 15326 -> 15356 |
+| speed/test-01-fire | 9502 -> 9532 | 12126 -> 12156 | 13222 -> 13252 |
+| speed/test-02-fire | 3490 -> 3520 | 4718 -> 4748 | 5198 -> 5228 |
+| speed/test-03-fire | 1308 -> 952 | 1708 -> 1736 | 1708 -> 1736 |
+| speed/test-10-obj-add | 78 -> 108 | 78 -> 108 | 78 -> 108 |
+| speed/test-11-obj-bp | 5906 -> 5936 | 9338 -> 9368 | 9338 -> 9368 |
+| speed/test-12-obj-mul | 78 -> 108 | 78 -> 108 | 78 -> 108 |
+| speed/test-13-obj-noise | 158 -> 192 | 174 -> 208 | 174 -> 208 |
+| speed/test-14-obj-osc | 4470 -> 4456 | 11310 -> 11340 | 11310 -> 11340 |
+| speed/test-15-obj-lop | 3182 -> 3212 | 5022 -> 5052 | 5022 -> 5052 |
+| verbatim_test-wrap | 238 -> 244 | 502 -> 372 | 502 -> 372 |
+| d1_dac2 | 318 -> 300 | 948 -> 832 | 404 -> 332 |
+| j2_cos_hip | 852 -> 672 | 1764 -> 1384 | 1648 -> 1304 |
+| verbatim_test-noise | 158 -> 192 | 174 -> 208 | 174 -> 208 |
+| p2_tiny | 682 -> 504 | 1354 -> 1068 | 786 -> 544 |
+| r4_sig_bp_step | 950 -> 680 | 1316 -> 1344 | 1458 -> 1488 |
+| r50_07_tabread_in_queue | 1620 -> 1648 | 2214 -> 2244 | 1978 -> 2008 |
+| FMI | 19706 -> 19720 | 25174 -> 25188 | 27906 -> 27920 |
+| FMII | 20442 -> 20456 | 28214 -> 28228 | 30678 -> 30692 |
+| FMIII | 18382 -> 18396 | 26866 -> 26880 | 29318 -> 29332 |
+| FMIV | 18638 -> 18652 | 26866 -> 26880 | 30106 -> 30120 |
+| FMV | 15922 -> 15936 | 20458 -> 20472 | 35182 -> 35196 |
+
+### The 54 gated OWL patches, cortex-m4, OwlProgram's flags, summed `.text` (llvm-size)
+
+Measured against base 07bf77cc (docs/OWL-PROFILING.md section 28, its per-patch table in the loop's evidence
+`cycle354-worker1-qyh79eja/owl/`), before this change was rebased onto 92b92d1c; not measured again on 92b92d1c.
+
+| mode | before | after | change |
+|---|---|---|---|
+| hvcc | 388271 | 385383 | -2888 (-0.74%) |
+| libpd | 795646 | 796238 | +592 (+0.07%) |
+| pdlang | 826086 | 828906 | +2820 (+0.34%) |

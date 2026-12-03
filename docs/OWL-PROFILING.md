@@ -2226,7 +2226,8 @@ A patch whose `pdlang_init` had the inlined init loses it (in hvcc mode 25 patch
 patch, whose `pdlang_process` stub is the larger one). pdlang mode already kept the tail call, so there it is the stubs
 only. Nothing else moves: the release irdiffs of every mode, `--all`, differ only by the stubs and the init call
 (the loop's `.10km/evidence/cycle354-worker1-qyh79eja/irdiff/`, `stubfilter.py`: hvcc 19776, libpd 15073, pdlang
-15059 differing comparisons, every one equal once they are removed; the render kinds identical).
+15059 differing comparisons, every one equal once they are removed; the render kinds identical; again on base
+`92b92d1c`: hvcc 19802, libpd 15178, pdlang 15164, `.10km/evidence/cycle355-worker1-ho7k5ao9/irdiff/`).
 
 ```sh
 # the 54 patches, both binaries (cycle 353's script and pick list), then the per-mode sums
