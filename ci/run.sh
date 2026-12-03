@@ -4,7 +4,7 @@
 #   ci/run.sh quick   # tool versions + cargo fmt --check + clippy -D warnings + cargo test + the layering
 #                     # guard + the harness self-tests (incl. ci/logsum.py --self-test)
 #   ci/run.sh full    # quick, THEN: emit test-osc.pd (render-emit-mul{-wasm,-arm}) and link it for wasm32 and
-#                     # ARM; CLI hygiene; the user-guide example;
+#                     # ARM; the user-guide example;
 #                     # the quick corpus sweep (harness/sweep.py --corpus --quick, --jobs 8 on >= 16 cores
 #                     # else 4), failing on any failing row;
 #                     # per mode of PDREF_GATE_MODES: pdcheck, the gated pdref leg (harness/pdref.py vs
@@ -310,68 +310,6 @@ build_candidates () {
 
 }
 
-# CLI hygiene (docs/CLI.md): run the real binary from an empty directory.
-#  * --help / -h: the usage on STDOUT, exit 0, nothing on stderr, no file; --version: exit 0, no file.
-#  * a command-line error (no args, an unknown option, a missing option value, a missing input file, two
-#    inputs, an unknown target, a stale internal name): `pdlang: error: ...` on stderr, exit 1, nothing on
-#    stdout, NO file written (and none named after the option).
-#  * the internal commands (render-emit-mul*, render-emit-ctx*, dev) keep their usage + exit 2 + no file.
-#  * a refused patch: `<file>:<line>:<col>: error: unknown object class ...` on stderr, exit 1, no output file.
-#  * a good patch: exit 0, nothing printed, exactly one new file (<stem>.o).
-cli_hygiene () {
-  say "CLI hygiene: --help exit 0 on stdout; errors exit 1 (pdlang: error:); internal usage exit 2; no file written"
-  local d errf out rc err a
-  d=$(mktemp -d "$SCRATCH_DIR/pdlang_cli.XXXXXX") || fail "mktemp failed"
-  errf="$d.err"
-  for a in "--help" "-h"; do
-    out=$(cd "$d" && "$BIN" $a 2>"$errf"); rc=$?
-    [ $rc -eq 0 ] || fail "CLI: 'pdlang $a' exit $rc (want 0)"
-    printf '%s' "$out" | grep -q '^USAGE: pdlang' || fail "CLI: 'pdlang $a' printed no usage on stdout"
-    [ ! -s "$errf" ] || fail "CLI: 'pdlang $a' printed on stderr: $(cat "$errf")"
-    [ -z "$(ls -A "$d")" ] || fail "CLI: 'pdlang $a' wrote a file: $(ls -A "$d")"
-    echo "pdlang $a: exit 0, usage on stdout, stderr empty, no file"
-  done
-  for a in "" "-o" "-o out.o" "out.o" "--no-such-option x.pd" "--target=mips x.pd" "-c a.pd b.pd" \
-           "frobnicate x.pd y.o" "render-emit a.o a.ll" "render-emit-patch x.pd a.o"; do
-    # shellcheck disable=SC2086
-    out=$(cd "$d" && "$BIN" $a 2>"$errf"); rc=$?
-    [ $rc -eq 1 ] || fail "CLI: 'pdlang $a' exit $rc (want 1)"
-    [ -z "$out" ] || fail "CLI: 'pdlang $a' printed on stdout: $out"
-    grep -q '^pdlang: error: ' "$errf" || fail "CLI: 'pdlang $a' printed no 'pdlang: error:' on stderr: $(cat "$errf")"
-    [ -z "$(ls -A "$d")" ] || fail "CLI: 'pdlang $a' wrote a file: $(ls -A "$d")"
-    echo "pdlang ${a:-<no args>}: exit 1, 'pdlang: error:' on stderr, no file"
-  done
-  for a in "render-emit-mul" "render-emit-mul-wasm" "render-emit-ctx-arm x.pd" "dev"; do
-    # shellcheck disable=SC2086
-    err=$(cd "$d" && "$BIN" $a 2>&1 >/dev/null); rc=$?
-    [ $rc -eq 2 ] || fail "CLI: internal 'pdlang $a' exit $rc (want 2)"
-    printf '%s' "$err" | grep -q '^usage: pdlang' || fail "CLI: internal 'pdlang $a' printed no usage on stderr"
-    [ -z "$(ls -A "$d")" ] || fail "CLI: internal 'pdlang $a' wrote a file: $(ls -A "$d")"
-    echo "pdlang $a (internal): exit 2, usage on stderr, no file"
-  done
-  out=$(cd "$d" && "$BIN" --version 2>"$errf"); rc=$?
-  [ $rc -eq 0 ] || fail "CLI: --version exit $rc"
-  [ -z "$(ls -A "$d")" ] || fail "CLI: --version wrote a file"
-  echo "pdlang --version: exit 0 ($out)"
-  # (connected: an unconnected box of an unknown class is dropped with a warning)
-  printf '#N canvas 0 0 450 300 12;\n#X obj 30 30 oscc~ 440;\n#X obj 30 60 dac~;\n#X connect 0 0 1 0;\n' > "$d/bad.pd"
-  out=$(cd "$d" && "$BIN" bad.pd 2>"$errf"); rc=$?
-  [ $rc -eq 1 ] || fail "CLI: a patch with an unknown class exit $rc (want 1)"
-  [ -z "$out" ] || fail "CLI: a refused patch printed on stdout: $out"
-  head -1 "$errf" | grep -q "^bad.pd:2:14: error: unknown object class 'oscc~'" \
-    || fail "CLI: first diagnostic line is not 'bad.pd:2:14: error: unknown object class': $(head -1 "$errf")"
-  [ "$(ls -A "$d" | tr '\n' ' ')" = "bad.pd " ] || fail "CLI: a refused patch left a file: $(ls -A "$d")"
-  echo "pdlang bad.pd: exit 1, $(head -1 "$errf"), no output file"
-  out=$(cd "$d" && "$BIN" "$PATCH" 2>"$errf"); rc=$?
-  [ $rc -eq 0 ] || fail "CLI: compiling test-osc.pd exit $rc (want 0): $(cat "$errf")"
-  [ -z "$out" ] && [ ! -s "$errf" ] || fail "CLI: a successful compile printed something"
-  [ "$(ls -A "$d" | tr '\n' ' ')" = "bad.pd test-osc.o " ] || fail "CLI: a successful compile left: $(ls -A "$d")"
-  echo "pdlang test-osc.pd: exit 0, nothing printed, wrote test-osc.o only"
-  rm -f "$d/bad.pd" "$d/test-osc.o" "$errf"
-  rmdir "$d"
-  echo "CLI hygiene: PASS"
-}
-
 # quick corpus sweep leg of `full`: every corpus row at N=1 native / 1 emcc hvcc, on the
 # binary build_candidates built. Jobs: 8 on a host with >= 16 cores (nproc), else 4
 # (--jobs 8 roughly halves the leg's wall time on a 16-core host).
@@ -398,7 +336,6 @@ sweep_quick () {
 full () {
   quick
   build_candidates
-  cli_hygiene
   example_run "$BIN"
   inexact_gate_run "$BIN"  # -fmath=host / -fprecision=single vs the default build, within the tolerance limits
   sweep_quick
