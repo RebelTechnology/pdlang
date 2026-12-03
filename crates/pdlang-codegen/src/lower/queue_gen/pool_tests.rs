@@ -71,7 +71,7 @@ fn module<'ctx>(ctx: &'ctx Context, q: &QueuePlan) -> (inkwell::module::Module<'
     );
     b.position_at_end(ctx.append_basic_block(f, "entry"));
     let base = f.get_nth_param(0).unwrap().into_pointer_value();
-    pd_nodes_init(&b, base, &lay);
+    nodes_init(&b, base, &lay, true);
     pd_pool_reset(&b, base, &lay, q, 0, true);
     b.build_return(None).unwrap();
     for k in 0..q.targets.len() {
