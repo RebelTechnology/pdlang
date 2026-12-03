@@ -872,9 +872,13 @@ pub(super) struct QueueRt<'ctx> {
     /// hvcc mode with a typed-element arm: `pdlang_send` takes a bang element inside a message and puts no symbol id
     /// in the header (`abi.rs` `emit_send_pd_atoms`).
     pub(super) send_hv: bool,
-    /// `pdlang_send`'s (target, header) pairs of the arms whose message holds a symbol (or, in hvcc mode, a bang
-    /// element among others) ([`host_sel_table`]); empty when no host target has one (or `send_index` is empty).
-    pub(super) send_sel: Vec<(u32, u32)>,
+    /// `pdlang_send`'s (target, header, atom 0's id past `--max-host-atoms` 4) entries of the arms whose message
+    /// holds a symbol (or, in hvcc mode, a bang element among others) ([`host_sel_table`]); empty when no host target
+    /// has one (or `send_index` is empty).
+    pub(super) send_sel: Vec<(u32, u32, Option<u32>)>,
+    /// `--max-host-atoms` N ([`pdlang_control::control::QueuePlan::host_atoms`]): `pdlang_send` answers 0 for
+    /// `n > N`; past 4 a symbol atom 0's id stays out of the header.
+    pub(super) send_atoms: u32,
     /// The plan's symbol table (`QueuePlan::syms`) when `send_sel` is not empty: `pdlang_send` looks a symbol atom
     /// up in it.
     pub(super) send_syms: Vec<String>,
@@ -1086,12 +1090,15 @@ pub(super) fn q_pd_now<'ctx>(
     qt_load(b, qwc(b, base, lay.pd + QP_A, "qpa.p"), lay, "qpa")
 }
 
-/// libpd / pdlang mode: nodes 1 .. n of the pool, in one loop (the node count grows with the delay pools): Pd time
-/// 0, free (target -1), payload 0, slot word 0, and the free list's links nx[k] = k + 1 (none for the last node).
-pub(super) fn pd_nodes_init<'ctx>(
+/// Nodes 1 .. n of the queue, in one loop whatever the node count (it grows with the delay pools and with
+/// `--max-host-pending`'s host nodes): time 0 (`pd`: Pd's f64 time, two words a node; else one word), free (target
+/// -1), payload 0, a pooled plan's slot word 0, and the free list's links nx[k] = k + 1 (none for the last node).
+/// Node 0, the loadbang node, is set apart by [`build_queue_init`].
+pub(super) fn nodes_init<'ctx>(
     builder: &Builder<'ctx>,
     base: PointerValue<'ctx>,
     lay: &QLayout,
+    pd: bool,
 ) {
     if lay.n < 2 {
         return;
@@ -1107,13 +1114,19 @@ pub(super) fn pd_nodes_init<'ctx>(
     counted_loop(builder, lay.n as u64 - 1, "q.nd", |i| {
         let one = i32t.const_int(1, false);
         let k = builder.build_int_add(i, one, "q.ndk").unwrap();
-        let k2 = builder.build_int_add(k, k, "q.ndk2").unwrap();
-        builder
-            .build_store(w(lay.ts, k2, "q.ts0"), i32t.const_zero())
-            .unwrap();
-        builder
-            .build_store(w(lay.ts + 1, k2, "q.ts1"), i32t.const_zero())
-            .unwrap();
+        if pd {
+            let k2 = builder.build_int_add(k, k, "q.ndk2").unwrap();
+            builder
+                .build_store(w(lay.ts, k2, "q.ts0"), i32t.const_zero())
+                .unwrap();
+            builder
+                .build_store(w(lay.ts + 1, k2, "q.ts1"), i32t.const_zero())
+                .unwrap();
+        } else {
+            builder
+                .build_store(w(lay.ts, k, "q.ts"), i32t.const_zero())
+                .unwrap();
+        }
         let k1 = builder.build_int_add(k, one, "q.ndk1").unwrap();
         let last = builder
             .build_int_compare(
@@ -1198,78 +1211,31 @@ pub(super) fn build_queue_init<'ctx>(
             st_i(lay.hint, m1, "q.hint");
         }
     }
-    // A pd plan with a delay sets node 0 here and nodes 1 .. n in one loop below (the node count grows with the
-    // pools); every other plan sets each node here.
-    let nodes = if lay.pooled { lay.n.min(1) } else { lay.n };
-    for k in 0..nodes {
-        // Cycle 106: pd mode's f64 Pd time is two words (0.0 = all bits zero).
-        if q.pd {
-            st_i(lay.ts + 2 * k, i32t.const_zero(), "q.ts");
-            st_i(lay.ts + 2 * k + 1, i32t.const_zero(), "q.ts");
-        } else {
-            st_i(lay.ts + k, i32t.const_zero(), "q.ts");
-        }
-        if lay.pooled {
-            st_i(lay.sq + k, m1, "q.nx");
-            st_i(lay.ns + k, i32t.const_zero(), "q.ns");
-        } else if plist {
-            // Cycle 122: the free list's links 1 .. n - 2 are set by a loop below (straight-line, they cost
-            // ACID_Groovebox 576 B of thumbv7em `.text` in pdlang_init).
-            if k == 0 || k + 1 == lay.n {
-                st_i(lay.sq + k, m1, "q.nx");
+    // Node 0 (the loadbang node: pending, no next link, target 0) here; nodes 1 .. n, the free list, in one loop
+    // whose code does not grow with the node count. Node 0's payload words go after the loop in a pooled plan and
+    // before it otherwise: each order is the smaller thumbv7em code of its plans (by 8-16 B a patch).
+    let pay0 = |at: bool| {
+        if at {
+            for w in 0..lay.n.min(1) * lay.p {
+                st_i(lay.pay + w, i32t.const_zero(), "q.pay");
             }
-        } else {
-            // next: none for the loadbang node and the last node, else k + 1 (the free list)
-            let nx = if k == 0 || k + 1 == lay.n {
-                m1
-            } else {
-                i32t.const_int(k as u64 + 1, false)
-            };
-            st_i(lay.sq + k, nx, "q.nx");
         }
-        st_i(
-            lay.tg + k,
-            if k == 0 { i32t.const_zero() } else { m1 },
-            "q.tg",
-        );
+    };
+    if lay.n > 0 {
+        // pd mode's f64 Pd time is two words (0.0 = all bits zero).
+        st_i(lay.ts, i32t.const_zero(), "q.ts");
+        if q.pd {
+            st_i(lay.ts + 1, i32t.const_zero(), "q.ts");
+        }
+        st_i(lay.sq, m1, "q.nx");
+        if lay.pooled {
+            st_i(lay.ns, i32t.const_zero(), "q.ns");
+        }
+        st_i(lay.tg, i32t.const_zero(), "q.tg");
     }
-    if lay.pooled {
-        pd_nodes_init(builder, base, &lay);
-    } else if plist && lay.n > 2 {
-        // nx[k] = k + 1 for k in 1 .. n - 1 (exclusive)
-        let f = builder.get_insert_block().unwrap().get_parent().unwrap();
-        let pre = builder.get_insert_block().unwrap();
-        let bl = llctx.append_basic_block(f, "q.frl");
-        let bd = llctx.append_basic_block(f, "q.frd");
-        builder.build_unconditional_branch(bl).unwrap();
-        builder.position_at_end(bl);
-        let kph = builder.build_phi(i32t, "q.frk").unwrap();
-        let kv = kph.as_basic_value().into_int_value();
-        let k1 = builder
-            .build_int_add(kv, i32t.const_int(1, false), "q.frk1")
-            .unwrap();
-        let wi = builder
-            .build_int_add(i32t.const_int(lay.sq as u64, false), kv, "q.frw")
-            .unwrap();
-        builder
-            .build_store(qw(builder, base, wi, "q.frp"), k1)
-            .unwrap();
-        let more = builder
-            .build_int_compare(
-                IntPredicate::ULT,
-                k1,
-                i32t.const_int(lay.n as u64 - 1, false),
-                "q.frm",
-            )
-            .unwrap();
-        builder.build_conditional_branch(more, bl, bd).unwrap();
-        kph.add_incoming(&[(&i32t.const_int(1, false), pre), (&k1, bl)]);
-        builder.position_at_end(bd);
-    }
-    let paid = if lay.pooled { lay.n.min(1) } else { lay.n };
-    for w in 0..paid * lay.p {
-        st_i(lay.pay + w, i32t.const_zero(), "q.pay");
-    }
+    pay0(!lay.pooled);
+    nodes_init(builder, base, &lay, q.pd);
+    pay0(lay.pooled);
     // Cycle 123 (sample clock): a delay word holds its f32 samples `max(ms, 0) * per`. Cycle 135: its ms, as in libpd
     // mode; the TPT slot's word 0 holds `us`, the clock units per sample (`control::sclock_us`: `(14112000 << k) /
     // fptoui.sat(sr)`, clamped to 1..=u32::MAX), computed here once.
@@ -1627,6 +1593,7 @@ pub(super) fn build_queue_init<'ctx>(
         send_pd: q.pd || !send_sel.is_empty(),
         send_hv: !q.pd && !send_sel.is_empty(),
         send_sel,
+        send_atoms: q.host_atoms(),
         send_syms,
         params: q.params.clone(),
         lay: lay.clone(),
@@ -4058,7 +4025,7 @@ pub(super) fn hv_bang_target(q: &pdlang_control::control::QueuePlan) -> Option<u
 /// `floats` holds them. hvcc's `HeavyContext::sendMessageToReceiver` + the drain at the next process() (quotes [Q1]
 /// [Q3] [Q4]): ts = now + (hv_uint32_t)(max(0, delay_ms) * (sr / 1000.0)) in f64; the message is queued with the next
 /// insertion number (FIFO behind everything already queued), so it runs at its ts in queue order. The node's payload
-/// is the floats in words 0..n and the message header in word `QTarget::HOST_HDR_WORD`, which the target's body
+/// is the floats in words 0..n and the message header in word N (`QTarget::host_hdr_word`), which the target's body
 /// branches on. Returns 1 queued, 0 when `QueuePlan::host_nodes` host messages (`--max-host-pending`) are already
 /// pending (hvcc's full input queue
 /// returns false). In a plan with a symbol or selector arm ([`host_sel_table`] not empty: the pd modes at
@@ -4120,8 +4087,8 @@ pub(super) fn build_queue_push<'ctx>(
 /// entry, the host target of an input entry (type 0, 2 or 4) and the messages of floats it takes. hvcc mode packs it
 /// as `target | (npay - lo) << 16 | lo << 24` where `lo` is 0 for a target that takes a bang (n = 0) and 1 otherwise,
 /// so a count `n` is taken iff `n - lo <= npay - lo` unsigned (`QTarget::host_takes`). The pd modes pack the kind
-/// mask: `target | mask << 16`, bit `n` of `mask` set iff the target takes `n` floats (`n` = 0: a bang, 0..=4, bits
-/// 16-20); a message whose atom 0 is a symbol is matched in [`host_sel_table`] instead. -1 for an output entry, and
+/// mask: `target | mask << 16`, bit `n` of `mask` set iff the target takes `n` floats (`n` = 0: a bang, 0..=N with
+/// N = `--max-host-atoms`, bits 16-28); a message whose atom 0 is a symbol is matched in [`host_sel_table`] instead. -1 for an output entry, and
 /// for an input entry whose name has no host target (a `QueuePlan::no_host_input` name). A host receiver has one
 /// target, so one target has the entry's hash; were there several, the entry takes the last.
 pub(super) fn host_index_table(q: &pdlang_control::control::QueuePlan) -> Vec<i32> {
@@ -4147,7 +4114,7 @@ pub(super) fn host_index_table(q: &pdlang_control::control::QueuePlan) -> Vec<i3
                         "host target index {k} past the table's 16 bits"
                     );
                     if masked {
-                        let mask = (0..=pdlang_control::control::HOST_MAX_FLOATS)
+                        let mask = (0..=q.host_atoms())
                             .filter(|n| tg.host_takes(*n))
                             .fold(0u32, |m, n| m | 1 << n);
                         return (k as u32 | mask << 16) as i32;
@@ -4165,8 +4132,12 @@ pub(super) fn host_index_table(q: &pdlang_control::control::QueuePlan) -> Vec<i3
 /// target's arm whose message is not floats only or the bang (a symbol anywhere, `symbol S`, a selector,
 /// `QTarget::host_sym_header`; in hvcc mode also a bang element among others), in target order. Such a message is
 /// taken iff its target and header are a pair of it. Empty for a plan with no such arm (every plan at
-/// `--host-atoms=float`).
-pub(super) fn host_sel_table(q: &pdlang_control::control::QueuePlan) -> Vec<(u32, u32)> {
+/// `--host-atoms=float`). Past `--max-host-atoms` 4 a symbol-led arm's header holds no id: its entry is one per
+/// (header, atom 0's id) of `QTarget::host_sels`, the third field the id, which the message's word 0 must hold
+/// (its f32 value); every other entry's third field is `None`.
+pub(super) fn host_sel_table(
+    q: &pdlang_control::control::QueuePlan,
+) -> Vec<(u32, u32, Option<u32>)> {
     use pdlang_control::control::QTarget;
     q.targets
         .iter()
@@ -4176,7 +4147,16 @@ pub(super) fn host_sel_table(q: &pdlang_control::control::QueuePlan) -> Vec<(u32
             tg.host_hdrs
                 .iter()
                 .filter(|h| **h != QTarget::host_header(**h & 0xff))
-                .map(move |h| (k as u32, *h))
+                .flat_map(move |h| {
+                    let ids: Vec<Option<u32>> = tg
+                        .host_sels
+                        .iter()
+                        .filter(|(sh, _)| sh == h)
+                        .map(|(_, id)| Some(*id))
+                        .collect();
+                    let ids = if ids.is_empty() { vec![None] } else { ids };
+                    ids.into_iter().map(move |id| (k as u32, *h, id))
+                })
         })
         .collect()
 }
@@ -4338,7 +4318,8 @@ fn emit_q_push<'ctx>(
         .build_int_add(i32t.const_int(lay.tg as u64, false), k, "tgi")
         .unwrap();
     st(tgi, t, "tgp2");
-    // the payload: n (<= HOST_MAX_FLOATS, matched above) floats
+    // the payload: n (<= N, `--max-host-atoms`, matched above) floats
+    let na = q.host_atoms();
     let pbase = builder
         .build_int_add(
             i32t.const_int(lay.pay as u64, false),
@@ -4348,7 +4329,7 @@ fn emit_q_push<'ctx>(
             "pb",
         )
         .unwrap();
-    for j in 0..pdlang_control::control::HOST_MAX_FLOATS {
+    for j in 0..na {
         let bst = llctx.append_basic_block(f, "pst");
         let bsk = llctx.append_basic_block(f, "psk");
         let inn = builder
@@ -4372,20 +4353,13 @@ fn emit_q_push<'ctx>(
         builder.position_at_end(bsk);
     }
     // the header after the atoms: the pd modes' as `pdlang_send` computed it; hvcc mode's `QTarget::host_header`,
-    // n | (((1 << 2n) - 1) & 0x55555555) << 8, every atom a float (n <= HOST_MAX_FLOATS, matched above)
+    // n | (((1 << 2n) - 1) & 0x55555555) << 8, every atom a float (n <= N, matched above), in word N
     let hdr = match pd_hdr {
         Some(h) => h,
         None => host_float_header(builder, n),
     };
     let ph = builder
-        .build_int_add(
-            pbase,
-            i32t.const_int(
-                pdlang_control::control::QTarget::HOST_HDR_WORD as u64,
-                false,
-            ),
-            "ph",
-        )
+        .build_int_add(pbase, i32t.const_int(na as u64, false), "ph")
         .unwrap();
     builder
         .build_store(qw(builder, base, ph, "php"), hdr)

@@ -1157,9 +1157,10 @@ the corpus, see the cycle-93 fragment). `pdlang_render` has no host input: there
 - **Dispatch:** each receiver of the name, in hvcc's receiver order (the bus order), gets the floats as one message
   ([Q3]; probe p54a: two `notein`).
 - **What a receiver takes, by `--host-atoms=` (docs/CLI.md; one setting for the build):** at `all`, the default, in
-  libpd and pdlang mode each message `[r NAME]` passes on: 1..=4 floats, a bang, `symbol S` of a symbol the patch
-  knows (atoms `s:symbol s:S`) and each selector of a `route` the receive feeds, alone or with 1..3 floats (atom 0 the
-  selector), each where the receiver's boxes take it, and a symbol after the first atom (`1 x 2`, `foo 1 bar`); in hvcc
+  libpd and pdlang mode each message `[r NAME]` passes on: 1..=M floats (`M` = `--max-host-atoms`, 4 by default), a
+  bang, `symbol S` of a symbol the patch knows (atoms `s:symbol s:S`) and each selector of a `route` the receive feeds,
+  alone or with 1..M-1 floats (atom 0 the selector), each where the receiver's boxes take it, and a symbol after the
+  first atom (`1 x 2`, `foo 1 bar`, at most 4 atoms); in hvcc
   mode a bang into every receiver and, into a receiver whose first-hop boxes are all `[print]`s, any typed element
   list of 1..=4 elements (a bang, float or symbol each; DESIGN-host-abi.md section 2). At `float`, in every mode,
   1..=4 floats only, and a bang only to an `@hv_event` or a plain receiver no one sends to. A symbol atom is one the
@@ -1177,9 +1178,12 @@ the corpus, see the cycle-93 fragment). `pdlang_render` has no host input: there
   test `max_host_pending_bounds_the_pending_host_messages`, row `phab_pend` at `K` = 4 in every mode) (hvcc returns false when its 11 KB input ring buffer is
   full; the capacities differ). hvcc's `1` for a hash no receiver has (it queues the message and drops it at the drain,
   [Q3] `default: return;`) has no counterpart: such a name has no entry, so a host has no index to send to (the suite's
-  `tests/host.c` skips such a hash event and counts it on stderr). Lists past 4 atoms, hvcc mode's typed elements
-  into a receiver feeding anything but `[print]`s and a pd-mode `list`-led message are refused: lists past 4 are H4's
-  part (d), `--max-host-atoms`, next (DESIGN-host-abi.md section 9). Unit tests `host_send_results_and_bound` (the reference machine),
+  `tests/host.c` skips such a hash event and counts it on stderr). A message of more than `N` atoms is refused, `N` =
+  `--max-host-atoms` (4 by default, 1..12; docs/CLI.md): at `N` > 4 a receiver takes lists of up to `N` floats and a
+  selector with up to `N` - 1 floats (unit test `max_host_atoms_takes_a_selector_past_4_atoms`; rows `phab_list6` at
+  `N` = 8 in every mode, `phab_list6d` at the default, its 6-atom events refused), while a message with a symbol after
+  its first atom and hvcc mode's typed element lists stay at most 4 atoms. hvcc mode's typed elements into a receiver
+  feeding anything but `[print]`s and a pd-mode `list`-led message are refused. Unit tests `host_send_results_and_bound` (the reference machine),
   `jit_equals_reference_host_input`, `crates/pdlang-codegen/src/lower/abi/send_index_tests.rs` (`--host-atoms=float`:
   `host_atoms_float_takes_floats_only`) and `midi_index_tests.rs` (hvcc and pdlang mode); `cases/hostabi.mk`'s
   `phab_range` / `phab_outidx` hold the refusals of an index out of range and of an output entry, `phab_h3bang` a bang
@@ -1203,12 +1207,13 @@ once after `pdlang_init`, outside its clock) and `examples/host-c/main.c` (by th
 D6) does the same lookup for `Channel-A` / `Channel-B` (`harness/owl/README.md`).
 
 **Layout (cell group 4r, additive).** In a queue patch with host targets the node count is `N = S + 1 + F +
-K` (S = the delay slots, 8 x D in hvcc mode; `K` = `--max-host-pending`, 256 by default), the payload width `P >= 5`, and ONE word follows the scratch word: `q_hcnt` (u32, pending host messages,
-init 0; incremented by a send, decremented when such a node is dispatched). A host message's node holds its `n` floats in
-payload words 0..n and the message **header** in word 4 (`HOST_MAX_FLOATS`): `n` in bits 0-7, atom `i`'s kind in bits
-`8 + 2i`, `9 + 2i` (0 bang, 1 float, 2 symbol; `pdlang_send` takes floats only so far, so the kinds are 1), a bang 0
-(docs/DESIGN-host-abi.md section 3, the header after the atoms). Each host receiver is ONE dispatch target: its body
-reads the header and branches on it to one arm per message it takes (1 float, then 2..4 floats, then the bang of a
+K` (S = the delay slots, 8 x D in hvcc mode; `K` = `--max-host-pending`, 256 by default), the payload width `P >= M + 1`
+(`M` = `--max-host-atoms`, 4 by default), and ONE word follows the scratch word: `q_hcnt` (u32, pending host messages,
+init 0; incremented by a send, decremented when such a node is dispatched). A host message's node holds its `n` atoms in
+payload words 0..n and the message **header** in word `M` (`QTarget::host_hdr_word`): `n` in bits 0-7, atom `i`'s kind
+in bits `8 + 2i`, `9 + 2i` (0 bang, 1 float, 2 symbol), a bang 0; at `M` <= 4 a symbol atom 0's id in bits 16-31, past
+4 in word 0 as its f32 value (docs/DESIGN-host-abi.md section 3, the header after the atoms). Each host receiver is ONE dispatch target: its body
+reads the header and branches on it to one arm per message it takes (1 float, then 2..M floats, then the bang of a
 receiver that takes one), each arm the message sent into the receives; `pdlang_send` reads the target from its entry's
 index-table word, which also gives the counts the target has an arm for (0 for another), and stores the header. Example (measured from the
 emitted IR, hvcc mode): verbatim `test-notein.pd` (`tests/patches/hvmidi/hvmidi-test-notein.pd`, D = 0): N = 257, P = 5, 2

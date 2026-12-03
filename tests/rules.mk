@@ -203,10 +203,13 @@ $(foreach e,$(EVENTS),$(eval golden/libpd/$(basename $(notdir $(e))).out $(call 
 #   patch (empty otherwise: the default, all).
 # - HOST_PENDING.<patch> := <K>: a patch whose rows bound the pending host messages; render.sh then builds it with
 #   --max-host-pending=<K>, in every mode. patch_host_pending is K for such a patch (empty otherwise: 256).
+# - HOST_MAX_ATOMS.<patch> := <N>: a patch whose host messages hold up to N atoms; render.sh then builds it with
+#   --max-host-atoms=<N>, in every mode. patch_host_max_atoms is N for such a patch (empty otherwise: 4).
 patch_receive_all = $(RECEIVE_ALL.$*)
 patch_ext_path = $(strip $(EXT_PATH.$*))
 patch_host_atoms = $(strip $(HOST_ATOMS.$*))
 patch_host_pending = $(strip $(HOST_PENDING.$*))
+patch_host_max_atoms = $(strip $(HOST_MAX_ATOMS.$*))
 # - HOST_SEND.<patch> := <name>[,<name>...]: a libpd / pdlang patch whose plain sends of those names also go to the
 #   host; render.sh builds it with --host-send=<names> and traces each host send (host.c --sends), and its libpd
 #   golden is rendered with libpd_render --sends <names> (the names bound, each message to them a trace line in
@@ -260,7 +263,8 @@ host-thumbv7em.o: $(HOST_SRC)
 
 render_env = RECEIVE_ALL=$(patch_receive_all) EXT_PATH=$(patch_ext_path) SR=$(patch_sr) FRAMES=$(patch_frames) \
     HOST_SENDS=$(patch_host_sends) PARAM_INFO=$(patch_param_info) HOST_ATOMS=$(patch_host_atoms) \
-    HOST_PENDING=$(patch_host_pending) HOST_SEND=$(patch_host_send) IR_FACTS=$(patch_ir_facts)
+    HOST_PENDING=$(patch_host_pending) HOST_MAX_ATOMS=$(patch_host_max_atoms) HOST_SEND=$(patch_host_send) \
+    IR_FACTS=$(patch_ir_facts)
 # The `fma` check (tests/checks/fma, _fma.py): a patch whose rows have it (FMA_PATCHES, derived.mk) has render.sh write
 # each build's IR at -O0 and -O2 (IR_FACTS), and its rows wait for hvcc's facts of its C, golden/hvcc/<patch>.fma:
 # the `__hv_fma_f` count and the dead-chain analysis of tests/oracle/hvcc_gen.py's C, in hvccfma/<patch>/ (not a

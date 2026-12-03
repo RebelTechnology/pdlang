@@ -1100,7 +1100,7 @@ impl<'a> QSim<'a> {
     }
 
     /// Is the plan's target budget (`MAX_QUEUE_TARGETS`) spent? A host receiver is one target but is charged one
-    /// slot per message count it takes (HOST_MAX_FLOATS, one more with a bang), the budget of a target per count,
+    /// slot per float count it takes (its `npay`, `--max-host-atoms`; one more with a bang), the budget of a target per count,
     /// so a plan is refused, or drops its sent receives, exactly where it did with one target per count.
     pub(super) fn targets_full(&self) -> bool {
         self.targets_used() >= MAX_QUEUE_TARGETS
@@ -1114,7 +1114,7 @@ impl<'a> QSim<'a> {
     /// The budget slots target `t` is charged ([`Self::targets_full`]).
     pub(super) fn target_charge(t: &QTarget) -> usize {
         if t.host.is_some() {
-            HOST_MAX_FLOATS as usize + usize::from(t.host_bang)
+            t.npay as usize + usize::from(t.host_bang)
         } else {
             1
         }

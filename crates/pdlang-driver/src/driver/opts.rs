@@ -60,7 +60,7 @@ pub(crate) struct Options {
     pub(crate) max_pending_messages: u32,
     /// `--host-atoms=float|all`: the host messages a pd-mode host receiver takes (default `all`).
     pub(crate) host_atoms: pdlang_control::control::HostAtoms,
-    /// The host ABI's settings: `--max-host-pending=K`, the `--host-send` names.
+    /// The host ABI's settings: `--max-host-pending=K`, `--max-host-atoms=N`, the `--host-send` names.
     pub(crate) host_opts: pdlang_control::control::HostOpts,
     /// `--host-receive=<name>[,<name>...]`, every one in command-line order: the plain receives exposed to the host.
     pub(crate) host_receives: Vec<String>,
@@ -355,6 +355,10 @@ OPTIONS:
                           pdlang_send answers 0 for one past it. Each pending node costs
                           about 7 words of ctx, so a host that sends a few messages per
                           block (OWL: 16) saves most of a small patch's ctx.
+  --max-host-atoms=<N>    The most atoms of one host message, 1..12; default 4. pdlang_send
+                          answers 0 for more; a receiver takes lists of up to N floats and
+                          a selector with up to N-1 floats. Each pending node costs N + 1
+                          payload words.
   --host-receive=<name>[,<name>...]
                           Expose these plain receives to the host (repeatable): each takes
                           pdlang_send (a bang, 1-4 floats) and has a
@@ -434,6 +438,7 @@ const KNOWN: &[&str] = &[
     "--max-pending-messages=",
     "--host-atoms=",
     "--max-host-pending=",
+    "--max-host-atoms=",
     "--host-send=",
     "--host-receive=",
     "--host-receive-all",
@@ -800,6 +805,21 @@ pub(crate) fn max_host_pending_value(value: &str) -> Result<u32, String> {
     ))
 }
 
+/// The value of `--max-host-atoms=<N>`: an integer in 1..=12. The error is the whole usage message (shared with the
+/// render commands' own parser), in `--max-host-pending`'s style.
+pub(crate) fn max_host_atoms_value(value: &str) -> Result<u32, String> {
+    let max = pdlang_control::control::HOST_ATOMS_FLAG_MAX;
+    let why = match value.trim().parse::<u32>() {
+        Ok(n) if (1..=max).contains(&n) => return Ok(n),
+        Ok(_) => format!("must be 1..{}", max),
+        Err(e) => format!("{}", e),
+    };
+    Err(format!(
+        "invalid value '{}' in '--max-host-atoms': {}",
+        value, why
+    ))
+}
+
 /// The names of one `--host-send=<name>[,<name>...]` value; an empty name is the error, in `--host-receive`'s form
 /// (shared with the render commands' own parser).
 pub(crate) fn host_send_names(value: &str) -> Result<Vec<String>, String> {
@@ -995,6 +1015,10 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
             _ if a.starts_with("--max-host-pending=") => {
                 o.host_opts.max_pending =
                     max_host_pending_value(&a["--max-host-pending=".len()..]).map_err(err)?
+            }
+            _ if a.starts_with("--max-host-atoms=") => {
+                o.host_opts.max_atoms =
+                    max_host_atoms_value(&a["--max-host-atoms=".len()..]).map_err(err)?
             }
             _ if a.starts_with("--host-send=") => o
                 .host_opts
@@ -1618,6 +1642,29 @@ mod tests {
             );
         }
         assert!(msg(&[&format!("{}=0", f), "x.pd"]).contains("must be 1..65535"));
+    }
+
+    /// `--max-host-atoms=<N>`: 4 by default, an integer in 1..=12, the last one wins; anything else (0, 13, an empty
+    /// value too) is a usage error naming the value, in `--max-host-pending`'s style.
+    #[test]
+    fn max_host_atoms_is_parsed() {
+        let f = "--max-host-atoms";
+        assert_eq!(opts(&["x.pd"]).host_opts.max_atoms, 4);
+        for n in [1u32, 4, 5, 8, 12] {
+            let a = format!("{}={}", f, n);
+            assert_eq!(opts(&[&a, "x.pd"]).host_opts.max_atoms, n);
+        }
+        let (a, b) = (format!("{}=8", f), format!("{}=2", f));
+        assert_eq!(opts(&[&a, &b, "x.pd"]).host_opts.max_atoms, 2);
+        for bad in ["0", "13", "", "-1", "abc", "4.5"] {
+            let m = msg(&[&format!("{}={}", f, bad), "x.pd"]);
+            assert!(
+                m.contains(&format!("invalid value '{}' in '{}'", bad, f)),
+                "{}",
+                m
+            );
+        }
+        assert!(msg(&[&format!("{}=13", f), "x.pd"]).contains("must be 1..12"));
     }
 
     /// `--host-send=<name>[,<name>...]`: none by default, repeatable, the names add up in command-line order; an
