@@ -118,10 +118,14 @@ In order, each leg failing the tier:
    `render-emit-mul{-wasm,-arm} -fcompat=hvcc` and link it: wasm (wasi-sdk,
    `wasm32-wasip1`), ARM hard-float (`-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16
    --specs=nosys.specs`, no `.f64` instruction allowed; linked, not run).
-3. CLI hygiene, from an empty directory (`docs/CLI.md`): `--help` / `-h` print the usage on stdout
-   and exit 0; command-line errors print `pdlang: error: ...` on stderr and exit 1; the internal
-   commands print their usage and exit 2; a refused patch prints `<file>:<line>:<col>: error: ...`
-   and exits 1; a good patch prints nothing and writes exactly one `<stem>.o`. No error writes a file.
+3. (No leg of its own: CLI hygiene runs in `quick`'s `cargo test`.) From an empty directory
+   (`docs/CLI.md`): `--help` / `-h` print the usage on stdout and exit 0; command-line errors print
+   `pdlang: error: ...` on stderr and exit 1; the internal commands print their usage and exit 2; a
+   refused patch prints `<file>:<line>:<col>: error: ...` and exits 1; a good patch prints nothing
+   and writes exactly one `<stem>.o`. No error writes a file. The real binary is checked by the root
+   package's integration test `cli_hygiene` (`src/cli_hygiene_tests.rs`, `cargo test --test
+   cli_hygiene`), the public driver's streams in process by
+   `crates/pdlang-driver/src/driver/cli_hygiene_tests.rs`.
 4. `example`: `examples/check_example.py` runs every `sh gate` / `sh gate-fail` block of
    `docs/USER-GUIDE.md` and compares the `text gate-expect` blocks; compares the audio of the
    `examples/host-c` programs (native, wasm32) byte for byte with the harness render of the same
