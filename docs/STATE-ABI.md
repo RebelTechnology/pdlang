@@ -1609,9 +1609,11 @@ object, listed by its `-emit-header` header. No ctx argument: the table is the b
 
 - **The entries**: one per GUI or message box of the patch, abstraction instances and sub-patches included, dense from
   0, depth first in file order (a canvas's boxes in index order, each sub-canvas's boxes at the place of its box). The
-  listed boxes are `bng`, `tgl`, `hsl`, `vsl`, `nbx`, `hradio`, `vradio`, `floatatom`, `symbolatom`, `listbox` (IN and
-  OUT), `msg` (IN) and `vu` (OUT); `cls` is the canonical name, the same for every creator of the class (`toggle` is
-  `tgl`, `rdb` / `radiobut` / `radiobutton` are `hradio`, `my_numbox` is `nbx`). A box the lowering drops as inert (an
+  listed boxes are `bng`, `tgl`, `hsl`, `vsl`, `nbx`, `hradio`, `vradio`, `hdl`, `vdl`, `knob`, `floatatom`,
+  `symbolatom`, `listbox` (IN and OUT), `msg` (IN) and `vu` (OUT); `cls` is the canonical name, the same for every
+  creator of the class (`toggle` is `tgl`, `rdb` / `radiobut` / `radiobutton` are `hradio`, `my_numbox` is `nbx`,
+  `else/knob` is `knob`). The old dials `hdl` / `vdl` keep their own names: Pd makes them as radios whose output is an
+  `<index> <0|1>` pair, not a radio's float. A box the lowering drops as inert (an
   unconnected GUI) is listed all the same: the table is read from the patch's records, not from the lowered graph.
 - **The id**: the box's index path from the root canvas (docs/DESIGN-parser.md 2.22, "A box's id path"): `"12"` for root
   box 12, `"7/3"` for box 3 of the canvas whose box is root box 7 (a `[pd ...]`, a graph-on-parent sub-patch or an

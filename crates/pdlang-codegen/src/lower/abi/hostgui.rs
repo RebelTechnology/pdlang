@@ -35,8 +35,9 @@ pub(crate) struct HostBox {
 /// Is a box of record `selector` (an `#X obj`'s class `class`) listed, and as what: its canonical class and flags
 /// (docs/DESIGN-host-gui.md section 2). The aliases are Pd's creators of the same class (`toggle`, `hslider`,
 /// `my_numbox`, `rdb` ...; src/g_toggle.c:379-381, src/g_slider.c:767-771, src/g_numbox.c:759-761,
-/// src/g_radio.c:684-690), the renames `control/desugar.rs`'s `PD_CLASS_ALIASES` makes. Not listed: `cnv`, the old
-/// dials `hdl` / `vdl`, graphs, comments and every other object.
+/// src/g_radio.c:684-690), the renames `control/desugar.rs`'s `PD_CLASS_ALIASES` makes. The old dials `hdl` / `vdl`
+/// (src/g_radio.c:742-743, a radio whose output is an `<index> <0|1>` pair) keep their own names, as does ELSE's
+/// `knob` (also written `else/knob`). Not listed: `cnv`, graphs, comments and every other object.
 pub(crate) fn listed_class(selector: &str, class: Option<&str>) -> Option<(&'static str, u32)> {
     let io = BOX_IN | BOX_OUT;
     match selector {
@@ -52,6 +53,9 @@ pub(crate) fn listed_class(selector: &str, class: Option<&str>) -> Option<(&'sta
             "nbx" | "my_numbox" => Some(("nbx", io)),
             "hradio" | "rdb" | "radiobut" | "radiobutton" => Some(("hradio", io)),
             "vradio" => Some(("vradio", io)),
+            "hdl" => Some(("hdl", io)),
+            "vdl" => Some(("vdl", io)),
+            "knob" | "else/knob" => Some(("knob", io)),
             "vu" => Some(("vu", BOX_OUT)),
             _ => None,
         },
