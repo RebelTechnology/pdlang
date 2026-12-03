@@ -7699,7 +7699,8 @@ fn log2_family_jit_bit_exact() {
 
 /// Cycle 41: the ftom~ / powtodb~ / rmstodb~ shapes pdlang still refuses
 /// (`log2_family_checks`: a creation arg, an inlet-1 edge, no inlet-0
-/// signal); a mtof~ creation arg or a second inlet edge too.
+/// signal); a mtof~ creation arg or a second inlet edge too. hvcc mode
+/// (`lower_err`); the pd modes drop the creation argument and lower the box.
 #[test]
 fn mtof_family_out_of_scope_is_error() {
     let h = "#N canvas 0 0 1 1 10;\n";
@@ -7749,6 +7750,22 @@ fn mtof_family_out_of_scope_is_error() {
         "{}",
         e
     );
+    // libpd / pdlang mode: Pd's creators read no argument (src/d_math.c), so the front end drops it with an
+    // `extra-arguments` warning and the box lowers as the bare one; the refusals above are hvcc mode's.
+    for m in [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang] {
+        for obj in [
+            "ftom~", "powtodb~", "rmstodb~", "mtof~", "dbtopow~", "dbtorms~",
+        ] {
+            let ctx = Context::create();
+            let mut p = pdparse::parse_patch(&format!(
+                "{h}#X obj 0 0 osc~ 440;\n#X obj 0 0 {obj} 3;\n#X obj 0 0 dac~;\n\
+                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n"
+            ))
+            .unwrap();
+            p.compat = m;
+            build_module_from_graph(&ctx, "e", &p).unwrap_or_else(|e| panic!("{obj} {m:?}: {e}"));
+        }
+    }
 }
 
 /// Cycle 39 (task 39.1): hvcc's test-print.pd (no dac~): the ctx module

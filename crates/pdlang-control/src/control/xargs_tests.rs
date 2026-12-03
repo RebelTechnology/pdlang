@@ -1,7 +1,9 @@
 //! libpd / pdlang mode: an `array` / `text` box's creation arguments that Pd's constructor ignores (it posts
 //! `warning: ... ignoring extra argument: ...`) are dropped by [`drop_extra_bus_words`], one `extra-arguments`
-//! warning per box; a box whose other arguments Pd posts about keeps its refusal, and hvcc mode is unchanged. The
-//! renders against libpd are the `pxarg` rows of the compliance test suite (tests/cases/xargs.mk).
+//! warning per box; a box whose other arguments Pd posts about keeps its refusal, and hvcc mode is unchanged. So are
+//! the arguments past the ones a typed Pd creator reads (the control unops, `f`, `stripnote`, `makenote`, the
+//! `mtof~` / `ftom~` families, `biquad~`'s sixth on), which Pd drops without a post. The renders against libpd are
+//! the `pxarg` rows of the compliance test suite (tests/cases/xargs.mk).
 use super::*;
 use crate::control::warn;
 use crate::pdparse::{parse_patch, CompatMode};
@@ -131,10 +133,118 @@ fn a_box_pd_posts_about_otherwise_keeps_its_refusal() {
 
 #[test]
 fn hvcc_mode_is_unchanged() {
-    for (obj, _) in SHAPES {
+    for (obj, _) in SHAPES.iter().chain(&TYPED) {
         let p = one_box(obj, CompatMode::Hvcc);
         let (q, w) = drop_extra_bus_words(&p);
         assert_eq!(q, p, "{}", obj);
         assert!(w.is_empty(), "{}: {:?}", obj, w);
+    }
+}
+
+/// Each typed class whose Pd creator drops the arguments past the ones it reads without a post (`pd_typedmess`,
+/// src/m_class.c 1094-1156; `biquad~`'s `sigbiquad_list` reads five), and the box Pd builds.
+const TYPED: [(&str, &str); 28] = [
+    ("abs 1", "abs"),
+    ("sin 1 2", "sin"),
+    ("cos x", "cos"),
+    ("tan 1", "tan"),
+    ("atan 1", "atan"),
+    ("exp 1", "exp"),
+    ("sqrt 2", "sqrt"),
+    ("wrap 1", "wrap"),
+    ("stripnote 1", "stripnote"),
+    ("mtof~ 3", "mtof~"),
+    ("ftom~ 3", "ftom~"),
+    ("dbtorms~ 1", "dbtorms~"),
+    ("rmstodb~ 1", "rmstodb~"),
+    ("dbtopow~ 1", "dbtopow~"),
+    ("powtodb~ 1 x", "powtodb~"),
+    ("f 1 2 3", "f 1"),
+    ("float 1 x", "float 1"),
+    ("i 1 2", "i 1"),
+    ("int 1 x", "int 1"),
+    ("spigot 1 2", "spigot 1"),
+    ("moses 1 2", "moses 1"),
+    ("swap 1 2", "swap 1"),
+    ("change 1 2", "change 1"),
+    ("makenote 60 100 3", "makenote 60 100"),
+    ("makenote 60 100 3 x", "makenote 60 100"),
+    ("biquad~ 1 2 3 4 5 6", "biquad~ 1 2 3 4 5"),
+    ("biquad~ 1 2 3 4 5 6 x", "biquad~ 1 2 3 4 5"),
+    ("biquad~ 1 x 3 4 5 6", "biquad~ 1 x 3 4 5"),
+];
+
+#[test]
+fn each_typed_class_drops_what_its_creator_never_reads() {
+    for mode in PD_MODES {
+        for (obj, kept) in TYPED {
+            let p = one_box(obj, mode);
+            let (q, w) = drop_extra_bus_words(&p);
+            assert_eq!(q.nodes[1].args, words(kept), "{:?} {}", mode, obj);
+            assert_eq!(q.nodes[1].name, p.nodes[1].name);
+            assert_eq!(w.len(), 1, "{:?} {}: {:?}", mode, obj, w);
+            assert_eq!((w[0].name, w[0].node), (warn::EXTRA_ARGUMENTS, Some(1)));
+            assert!(w[0].text.contains("without a post"), "{}", w[0].text);
+            assert_eq!(q.nodes[0], p.nodes[0]);
+            assert_eq!(q.edges, p.edges);
+        }
+    }
+}
+
+#[test]
+fn the_typed_warning_says_pd_ignores_them_without_a_post() {
+    let text = |obj: &str| {
+        drop_extra_bus_words(&one_box(obj, CompatMode::Libpd)).1[0]
+            .text
+            .clone()
+    };
+    assert_eq!(
+        text("sqrt 2"),
+        "control: `sqrt` (node 1): the extra argument `2` after `sqrt` is ignored (Pd's `sqrt` reads no creation \
+         argument and ignores it without a post)"
+    );
+    assert_eq!(
+        text("f 1 2 3"),
+        "control: `f` (node 1): the extra arguments `2 3` after `f 1` are ignored (Pd's `f` reads only its first \
+         creation argument and ignores them without a post)"
+    );
+    assert_eq!(
+        text("makenote 60 100 3"),
+        "control: `makenote` (node 1): the extra argument `3` after `makenote 60 100` is ignored (Pd's `makenote` \
+         reads only its first 2 creation arguments and ignores it without a post)"
+    );
+    assert_eq!(
+        text("biquad~ 1 2 3 4 5 6"),
+        "control: `biquad~` (node 1): the extra argument `6` after `biquad~ 1 2 3 4 5` is ignored (Pd's `biquad~` \
+         reads only its first 5 creation arguments and ignores it without a post)"
+    );
+}
+
+/// A read slot holding an atom Pd's typed creator refuses (Pd does not create the box), a box with every argument
+/// read, and the classes whose creator reads its arguments or that pdlang already builds with them (`clip`,
+/// `random`, the control `mtof` family, `pipe`, the binop `log`): kept as they are.
+#[test]
+fn a_box_with_a_bad_read_slot_or_no_extra_argument_is_kept() {
+    for mode in PD_MODES {
+        for obj in [
+            "f x 1",
+            "int x 2",
+            "makenote 60 x 3",
+            "moses x 1",
+            "f 1",
+            "sqrt",
+            "makenote 60 100",
+            "biquad~ 1 2 3 4 5",
+            "clip 0 1 2",
+            "random 4 5",
+            "mtof 3",
+            "pipe 1 2",
+            "log 2 3",
+        ] {
+            let p = one_box(obj, mode);
+            let (q, w) = drop_extra_bus_words(&p);
+            assert_eq!(q, p, "{:?} {}", mode, obj);
+            assert!(w.is_empty(), "{:?} {}: {:?}", mode, obj, w);
+        }
     }
 }
