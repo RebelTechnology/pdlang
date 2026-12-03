@@ -3804,3 +3804,7 @@ mod zero_inlet_tests;
 /// A reconverging fan-out resolves to shared trees (`resolve_edge`'s memo, `cos_expansion`, `FmaPlan::apply`).
 #[cfg(test)]
 mod sharing_tests;
+
+/// A signal chain compiles up to `MAX_SIGNAL_DEPTH` levels and is refused past it, never overflowing the stack.
+#[cfg(test)]
+mod depth_tests;

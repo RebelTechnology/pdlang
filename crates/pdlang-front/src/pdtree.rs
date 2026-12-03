@@ -4157,6 +4157,10 @@ mod abslookup_tests;
 #[cfg(test)]
 mod incpath_tests;
 
+/// The canvas nesting and count limits (`pdparse::MAX_CANVAS_DEPTH`, `pdparse::MAX_CANVASES`).
+#[cfg(test)]
+mod depth_tests;
+
 /// Cycle 166 (B57): a `#X connect` to a missing box, outlet or inlet.
 #[cfg(test)]
 mod badconn_tests;
