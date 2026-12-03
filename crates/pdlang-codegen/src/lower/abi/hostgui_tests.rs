@@ -218,6 +218,21 @@ fn ctx_module<'c>(
     mode: CompatMode,
     gui: bool,
 ) -> Module<'c> {
+    let opts = pdlang_control::control::HostOpts {
+        host_gui: gui,
+        ..Default::default()
+    };
+    ctx_module_with(ctx, path, text, mode, opts)
+}
+
+/// The ctx module of `text` (at `path`) in `mode`, built with the host options `opts`.
+fn ctx_module_with<'c>(
+    ctx: &'c Context,
+    path: &str,
+    text: &str,
+    mode: CompatMode,
+    opts: pdlang_control::control::HostOpts,
+) -> Module<'c> {
     let req = crate::compile::Request {
         path,
         text,
@@ -235,10 +250,6 @@ fn ctx_module<'c>(
         max_pending_messages: pdlang_control::control::PD_DELAY_SLOTS_MAX,
         host_atoms: pdlang_control::control::HostAtoms::All,
         host_receives: None,
-    };
-    let opts = pdlang_control::control::HostOpts {
-        host_gui: gui,
-        ..Default::default()
     };
     pdlang_control::control::with_host_opts(opts, || {
         match crate::compile::build(ctx, &req, |_, _| -> Result<(), ()> { Ok(()) }) {
@@ -428,5 +439,161 @@ fn the_report_is_one_call_per_changed_box_in_index_order() {
         let m = ctx_module(&plain, "phg_report.pd", REPORT, mode, false);
         assert!(m.get_function("pdlang_host_gui").is_none());
         assert!(m.get_function("pdlang_gui_report").is_none());
+    }
+}
+
+/// The user-action probe: an `hsl` of range 100..0 (box 0), an `hradio` of 8 cells (1), a `vu` (2, OUT only), a
+/// `tgl` (3), a message box `7` (4) into an `nbx` (5). Nothing prints: the report shows each box's value.
+const INPUT: &str = "#N canvas 0 0 600 400 12;
+#X obj 20 20 hsl 128 15 100 0 0 0 empty empty empty -2 -8 0 10 #fcfcfc #000000 #000000 0 1;
+#X obj 20 50 hradio 15 1 0 8 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0;
+#X obj 20 80 vu 15 120 empty empty -1 -8 0 10 #404040 #000000 1 0;
+#X obj 20 220 tgl 15 0 empty empty empty 17 7 0 10 #fcfcfc #000000 #000000 0 1;
+#X msg 20 250 7;
+#X obj 20 280 nbx 5 14 -1e+37 1e+37 0 0 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256;
+#X connect 4 0 5 0;
+";
+
+/// `pdlang_gui_input` and `pdlang_box_click` (docs/DESIGN-host-gui.md section 4, "Index addressing"), JIT-run in libpd
+/// and pdlang mode at `--max-host-pending=4`: `pdlang_gui_input` answers 0 for an index out of range (the count, -1),
+/// the OUT-only `vu`, a bang into the slider (its mask lacks it), a float into the `msg` (only a click queues to it),
+/// `n` past `--max-host-atoms` (4), a symbol atom and a full pending pool (the fifth input of a call); it clips a
+/// float into the slider to its range given in either order (-5 -> 0, 150 -> 100, the slider's start) and truncates a radio's before its
+/// cell clip (2.7 -> 2, 9 -> 7, -1 -> 0), and a bang into the `tgl` is its click (flip to 1). `pdlang_box_click`
+/// answers 0 for every box but the `msg`, whose click outputs its `7` into the `nbx`. Each accepted input is seen in
+/// the next call's report.
+#[test]
+fn the_user_action_is_queued_clipped_and_refused_by_the_index_table() {
+    use inkwell::targets::{InitializationConfig, Target};
+    Target::initialize_native(&InitializationConfig::default()).expect("native target");
+    type SizeFn = unsafe extern "C" fn() -> i32;
+    type InitFn = unsafe extern "C" fn(*mut u8, f64);
+    type ProcFn = unsafe extern "C" fn(*mut u8, *const *mut f32, i32);
+    type InputFn = unsafe extern "C" fn(*mut u8, i32, f64, *const Atom, i32) -> i32;
+    type ClickFn = unsafe extern "C" fn(*mut u8, i32, f64) -> i32;
+    let fl = |v: f32| Atom {
+        ty: 1,
+        f: v,
+        s: std::ptr::null(),
+    };
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let ctx = Context::create();
+        let opts = pdlang_control::control::HostOpts {
+            host_gui: true,
+            max_pending: 4,
+            ..Default::default()
+        };
+        let m = ctx_module_with(&ctx, "phg_input.pd", INPUT, mode, opts);
+        let ee = m
+            .create_jit_execution_engine(inkwell::OptimizationLevel::None)
+            .expect("jit");
+        let f = m
+            .get_function("pdlang_host_gui")
+            .expect("imports pdlang_host_gui");
+        ee.add_global_mapping(&f, gui_hook as *const () as usize);
+        // SAFETY: the signatures of include/pdlang.h.
+        let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+        let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+        let process = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+        let input = unsafe { ee.get_function::<InputFn>("pdlang_gui_input") }.unwrap();
+        let click = unsafe { ee.get_function::<ClickFn>("pdlang_box_click") }.unwrap();
+        let sz = unsafe { size.call() } as usize;
+        let mut ctxbuf = vec![0u128; sz.div_ceil(16)];
+        let cp = ctxbuf.as_mut_ptr() as *mut u8;
+        let mut l = vec![0f32; 64];
+        let mut r = vec![0f32; 64];
+        let chans = [l.as_mut_ptr(), r.as_mut_ptr()];
+        unsafe { init.call(cp, 48000.0) };
+        let run = || {
+            GUI_SEEN.with(|s| s.borrow_mut().clear());
+            unsafe { process.call(cp, chans.as_ptr(), 64) };
+            GUI_SEEN
+                .with(|s| std::mem::take(&mut *s.borrow_mut()))
+                .into_iter()
+                .map(|(i, _, v)| (i, v))
+                .collect::<Vec<_>>()
+        };
+        let first = run();
+        assert_eq!(
+            first.len(),
+            5,
+            "{:?}: every value box once: {:?}",
+            mode,
+            first
+        );
+        let send = |i: i32, atoms: &[Atom]| unsafe {
+            input.call(cp, i, 0.0, atoms.as_ptr(), atoms.len() as i32)
+        };
+        let sym = Atom {
+            ty: 2,
+            f: 0.0,
+            s: c"x".as_ptr(),
+        };
+        let refused: [(i32, Vec<Atom>, &str); 7] = [
+            (6, vec![fl(1.0)], "index past the table"),
+            (-1, vec![fl(1.0)], "a negative index"),
+            (2, vec![fl(1.0)], "the OUT-only vu"),
+            (0, vec![], "a bang into the slider"),
+            (4, vec![fl(1.0)], "a float into the msg"),
+            (
+                0,
+                (0..5).map(|k| fl(k as f32)).collect(),
+                "n past --max-host-atoms",
+            ),
+            (0, vec![sym], "a symbol into the slider"),
+        ];
+        for (i, a, what) in &refused {
+            assert_eq!(send(*i, a), 0, "{:?}: {}", mode, what);
+        }
+        for i in [0, 1, 2, 3, 5, 6, -1] {
+            assert_eq!(
+                unsafe { click.call(cp, i, 0.0) },
+                0,
+                "{:?}: click {}",
+                mode,
+                i
+            );
+        }
+        assert!(
+            run().is_empty(),
+            "{:?}: a refused input changes nothing",
+            mode
+        );
+        assert_eq!(send(0, &[fl(-5.0)]), 1);
+        assert_eq!(send(1, &[fl(2.7)]), 1);
+        assert_eq!(send(3, &[]), 1, "{:?}: the tgl's click", mode);
+        assert_eq!(
+            unsafe { click.call(cp, 4, 0.0) },
+            1,
+            "{:?}: the msg's click",
+            mode
+        );
+        assert_eq!(
+            send(0, &[fl(1.0)]),
+            0,
+            "{:?}: the pool's fifth message",
+            mode
+        );
+        assert_eq!(
+            run(),
+            vec![
+                (0, vec![0.0]),
+                (1, vec![2.0]),
+                (3, vec![1.0]),
+                (5, vec![7.0])
+            ],
+            "{:?}: the clipped slider, the truncated radio, the flipped tgl, the clicked msg's nbx",
+            mode
+        );
+        assert_eq!(send(0, &[fl(150.0)]), 1);
+        assert_eq!(send(1, &[fl(9.0)]), 1);
+        assert_eq!(
+            run(),
+            vec![(0, vec![100.0]), (1, vec![7.0])],
+            "{:?}: the clips' other ends",
+            mode
+        );
+        assert_eq!(send(1, &[fl(-1.0)]), 1);
+        assert_eq!(run(), vec![(1, vec![0.0])], "{:?}: a radio's -1", mode);
     }
 }

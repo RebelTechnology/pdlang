@@ -467,7 +467,8 @@ pub struct HostOpts {
 #[path = "hostgui.rs"]
 mod hostgui;
 pub(crate) use hostgui::{
-    displayed_gui_nodes, gui_keep_set, listed_gui_boxes, lower_listed_tgls, GuiBox,
+    displayed_gui_nodes, gui_inputs, gui_keep_set, input_gui_boxes, listed_gui_boxes,
+    lower_listed_tgls, start_listed_sliders, with_gui_sources, GuiBox,
 };
 
 impl Default for HostOpts {
@@ -491,7 +492,23 @@ impl HostOpts {
             node,
             cls,
             flags,
+            clip: None,
+            trunc: false,
+            start: None,
         });
+    }
+
+    /// The record of listed box `index` (its node in the loaded patch, before any rewrite reads its arguments): the
+    /// clip of a host float into it (`hostgui::gui_input_clip`, docs/DESIGN-host-gui.md section 3 "Clipping"), which
+    /// `pdlang_gui_input` applies before it queues the float.
+    pub fn set_gui_record(&mut self, index: u32, record: &super::Node) {
+        if let Some(b) = std::sync::Arc::make_mut(&mut self.gui_boxes)
+            .iter_mut()
+            .find(|b| b.index == index)
+        {
+            (b.clip, b.trunc) = hostgui::gui_input_clip(b.cls, record);
+            b.start = hostgui::gui_start_value(b.cls, record);
+        }
     }
 }
 

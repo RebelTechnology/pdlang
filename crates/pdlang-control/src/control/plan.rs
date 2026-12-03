@@ -615,14 +615,16 @@ impl ControlPlan {
     /// `build_on_stack`, moved here unchanged so that the host-receiver entry can fall back to it).
     fn build_static_family(patch: &Patch, lift: bool) -> Result<Option<ControlPlan>, String> {
         // `-fhost-gui` (libpd / pdlang mode): a patch with a listed box builds on the run-time queue first, whose cells
-        // hold the values the host is shown (docs/DESIGN-host-gui.md section 4); one the queue does not take keeps
-        // the flow below (its listed boxes then report nothing). Without the flag no box is listed.
+        // hold the values the host is shown and whose host targets take its user actions (docs/DESIGN-host-gui.md
+        // section 4); one the queue does not take keeps the flow below (its listed boxes then report nothing and take
+        // no input). Without the flag no box is listed.
         if patch.compat.follows_pd()
-            && !super::host::displayed_gui_nodes().is_empty()
+            && (!super::host::displayed_gui_nodes().is_empty()
+                || !super::host::input_gui_boxes().is_empty())
             && check_lowered_classes_env(patch, true, true).is_ok()
         {
             if let Ok(q) = build_queue(patch) {
-                if !q.gui.is_empty() {
+                if !q.gui.is_empty() || !q.gui_in.is_empty() {
                     return Ok(Some(queue_plan_with_signal_cells(patch, q)));
                 }
             }

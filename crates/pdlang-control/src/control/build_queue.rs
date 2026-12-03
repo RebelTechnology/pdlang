@@ -926,6 +926,16 @@ fn bq_graph(patch: &Patch) -> Result<BqGraph, String> {
     } else {
         patch
     };
+    // `-fhost-gui`: each listed IN box's input source, wired into the box before the expansion splices it
+    // (`host::with_gui_sources`; none without the flag).
+    let sourced;
+    let src = match super::host::with_gui_sources(src) {
+        Some(p) => {
+            sourced = p;
+            &sourced
+        }
+        None => src,
+    };
     let (mut p, mut meta, mut origin) = expand_queue(src)?;
     if src.nodes.iter().any(|n| n.name == BANG_HELD) {
         for n in p.nodes.iter_mut().filter(|n| n.name == BANG_HELD) {
@@ -1649,6 +1659,8 @@ fn bq_pass<'q>(
     let (snap_nodes, thr_nodes, tabpd_nodes) = bq_probe_cells(&mut sim)?;
     bq_init_target(&mut sim, &c.inits)?;
     bq_host_targets(&mut sim, patch, &c.host_names, &c.host_events, c.host_kinds)?;
+    // `-fhost-gui`: the listed boxes' input targets, host targets after the receivers' (none without the flag).
+    sim.gui_input_targets();
     let envs = bq_env_targets(&mut sim)?;
     let snaps = bq_snap_targets(&mut sim, &snap_nodes)?;
     bq_thr_targets(&mut sim, &thr_nodes)?;
@@ -2844,6 +2856,7 @@ fn bq_finish(
     let params = bq_recv_in_params(c, params);
     // `-fhost-gui`: the listed boxes' display cells, after every other (none without the flag).
     let (gui, gui_first) = sim.gui_cells();
+    let gui_in = super::host::gui_inputs(&targets, super::host_opts().max_atoms);
     bq_plan(
         patch,
         p,
@@ -2858,6 +2871,7 @@ fn bq_finish(
     .map(|q| QueuePlan {
         gui,
         gui_first,
+        gui_in,
         ..q
     })
 }
@@ -3340,6 +3354,7 @@ fn bq_plan(
         // `-fhost-gui`'s display entries are set by `bq_finish`.
         gui: Vec::new(),
         gui_first: 0,
+        gui_in: Vec::new(),
     })
 }
 

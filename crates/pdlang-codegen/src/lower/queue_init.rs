@@ -882,6 +882,10 @@ pub(super) struct QueueRt<'ctx> {
     /// The plan's symbol table (`QueuePlan::syms`) when `send_sel` is not empty: `pdlang_send` looks a symbol atom
     /// up in it.
     pub(super) send_syms: Vec<String>,
+    /// `-fhost-gui`: per input entry of the plan (`QueuePlan::gui_in`, box-index order), its box index, its index
+    /// word ([`gui_input_word`]) and its clip; empty without the flag or without a ctx (`pdlang_gui_input` /
+    /// `pdlang_box_click` then refuse every call).
+    pub(super) gui_in: Vec<GuiInEntry>,
     /// Cycle 58: the parameter descriptor (exported by the ctx ABI only, `pdlang_param_info`).
     pub(super) params: Vec<pdlang_control::control::HostParam>,
     /// The queue block's layout, for the word of a plan cell ([`QLayout::cw`]).
@@ -1518,7 +1522,22 @@ pub(super) fn build_queue_init<'ctx>(
         q.syms.clone()
     };
     let hv_bang = hv_bang_target(q);
-    let push = if send_index.iter().any(|e| *e >= 0) || hv_bang.is_some() {
+    // `-fhost-gui`'s input entries queue through the same `pdlang_q_push` (ctx ABI only).
+    let gui_in: Vec<GuiInEntry> = if st.ctxp.is_some() {
+        q.gui_in
+            .iter()
+            .map(|g| {
+                (
+                    g.index,
+                    gui_input_word(g.target, g.mask, g.trunc, g.click),
+                    g.range,
+                )
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let push = if send_index.iter().any(|e| *e >= 0) || hv_bang.is_some() || !gui_in.is_empty() {
         Some(build_queue_push(module, builder, q, &lay))
     } else {
         None
@@ -1600,6 +1619,7 @@ pub(super) fn build_queue_init<'ctx>(
         send_sel,
         send_atoms: q.host_atoms(),
         send_syms,
+        gui_in,
         params: q.params.clone(),
         lay: lay.clone(),
         sig_words: Vec::new(),
@@ -4110,7 +4130,7 @@ pub(super) fn host_index_table(q: &pdlang_control::control::QueuePlan) -> Vec<i3
                 .iter()
                 .enumerate()
                 .rev()
-                .find(|(_, tg)| tg.host == Some(p.hash))
+                .find(|(_, tg)| tg.host == Some(p.hash) && tg.gui_in.is_none())
             {
                 Some((k, tg)) => {
                     // The queue refuses a plan past MAX_QUEUE_TARGETS (256) targets, which pdlang-control checks
@@ -4132,6 +4152,34 @@ pub(super) fn host_index_table(q: &pdlang_control::control::QueuePlan) -> Vec<i3
             }
         })
         .collect()
+}
+
+/// A `-fhost-gui` input entry at run time ([`QueueRt::gui_in`]): the box's table index, its index word
+/// ([`gui_input_word`]) and its clip.
+pub(super) type GuiInEntry = (u32, i32, Option<(f32, f32)>);
+
+/// Bit 29 of a `-fhost-gui` index word ([`gui_input_word`]): a `msg` box, which only `pdlang_box_click` queues to.
+pub(super) const GUI_WORD_CLICK: u32 = 1 << 29;
+/// Bit 30 of a `-fhost-gui` index word: a radio, whose float is truncated to an integer before its clip.
+pub(super) const GUI_WORD_TRUNC: u32 = 1 << 30;
+
+/// The rodata index word of a `-fhost-gui` input entry (docs/DESIGN-host-gui.md section 4, "Index addressing"), as
+/// `pdlang_send`'s pd-mode word ([`host_index_table`]): `target | mask << 16`, `mask` bit `n` set iff the target takes
+/// `n` floats (bits 16-28, `--max-host-atoms` at most 12), plus [`GUI_WORD_CLICK`] and [`GUI_WORD_TRUNC`]. A listed
+/// box without an input target has the word -1.
+pub(super) fn gui_input_word(target: u32, mask: u32, trunc: bool, click: bool) -> i32 {
+    assert!(
+        target < 1 << 16 && mask < 1 << 13,
+        "a -fhost-gui index word past its fields"
+    );
+    let mut w = target | mask << 16;
+    if trunc {
+        w |= GUI_WORD_TRUNC;
+    }
+    if click {
+        w |= GUI_WORD_CLICK;
+    }
+    w as i32
 }
 
 /// The second kind table of `pdlang_send` (docs/DESIGN-host-abi.md section 5): `(target, header)` of every host

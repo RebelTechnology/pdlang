@@ -1916,7 +1916,8 @@ impl<'a> QSim<'a> {
                 msg
             };
             for part in sp.local {
-                let mut m = self.box_atoms(n, &part, args)?;
+                let padded = self.pd_dollar_posts(n, &part, args, out)?;
+                let mut m = self.box_atoms(n, &part, padded.as_deref().unwrap_or(args))?;
                 if self.p.compat.follows_pd() {
                     m = pd_box_list(m);
                 }
@@ -2052,6 +2053,46 @@ impl<'a> QSim<'a> {
                         .any(|part| part.first().is_some_and(|t| t == "set"))
                 })
         })
+    }
+
+    /// `-fhost-gui` (libpd / pdlang mode): Pd's `binbuf_eval` on a `$k` past the incoming message's `args.len()`
+    /// atoms (src/m_binbuf.c): it posts `error: $k: argument number out of range` and uses 0, so a clicked `msg`
+    /// (`message_click`, one float 0) with a `$2` runs as Pd's does. One post per such `$k`, in the part's order, is
+    /// pushed to `out`, and the arguments padded with 0 up to the highest are returned; `None` when no `$k` is past
+    /// them, and in every build without the flag (the box keeps its refusal, [`Self::box_atoms`]).
+    fn pd_dollar_posts(
+        &mut self,
+        n: &Node,
+        part: &[String],
+        args: &[QAtom],
+        out: &mut Vec<QStmt>,
+    ) -> Result<Option<Vec<QAtom>>, String> {
+        if !(self.p.compat.follows_pd() && super::host_opts().host_gui) {
+            return Ok(None);
+        }
+        let past: Vec<usize> = parse_msg_tokens(n, part, true)?
+            .into_iter()
+            .filter_map(|a| match a {
+                BoxAtom::Dollar(k) if k > args.len() => Some(k),
+                _ => None,
+            })
+            .collect();
+        let Some(&top) = past.iter().max() else {
+            return Ok(None);
+        };
+        for k in past {
+            let text = format!("${}: argument number out of range", k);
+            self.push(
+                out,
+                QStmt::Print {
+                    label: "error".to_string(),
+                    atoms: text.split(' ').map(|w| QAtom::Sym(w.to_string())).collect(),
+                },
+            )?;
+        }
+        let mut padded = args.to_vec();
+        padded.resize(top, QAtom::F(QV::K(0.0)));
+        Ok(Some(padded))
     }
 
     /// One message of box `n` (its tokens `part`), `$k` read from `args`.
