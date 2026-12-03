@@ -136,6 +136,19 @@ fn creation_arg_by_mode() {
         "{}",
         e
     );
+    // Pd reads the first arg and drops the rest (`[log 2 9]` is base 2); a symbol first arg fails Pd's creation.
+    let extra = body.replace("log 2", "log 2 9");
+    let sym = body.replace("log 2", "log foo");
+    for m in PD_MODES {
+        assert_eq!(static_prints(&pp(&extra, m)), vec![3.0], "{:?}", m);
+        let e = ControlPlan::build(&pp(&sym, m)).unwrap_err();
+        assert!(
+            e.contains("a control binop needs no creation arg or one number"),
+            "{:?}: {}",
+            m,
+            e
+        );
+    }
     // The other unops keep the refusal in the pd modes.
     let sq = body.replace("log 2", "sqrt 2");
     for m in PD_MODES {

@@ -2940,6 +2940,14 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 };
                 fsel(c, one, zero)
             }
+            B::PdLog if matches!(k.get_constant(), Some((kc, _)) if 0.0 >= kc) => {
+                // A constant base <= 0 (`[log]`, `[log 0]` with no base reaching it): `0 >= f1 ? -1000 : logf(f1)`.
+                let le = b.build_float_compare(FP::OGE, zero, f, "pdlogle").unwrap();
+                let l = libm_call_f32(self.module, b, f32t, "logf", &[f]);
+                b.build_select(le, f32t.const_float(-1000.0), l, "pdlogv")
+                    .unwrap()
+                    .into_float_value()
+            }
             B::PdLog => {
                 // `0 >= f1 ? -1000 : (0 >= f2 ? logf(f1) : logf(f1) / logf(f2))` (`comiss`: a NaN takes logf). Both
                 // logf calls are evaluated unconditionally and selected away (no observable side effect).

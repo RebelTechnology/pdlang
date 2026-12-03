@@ -297,9 +297,10 @@ pub(super) fn binop_args_pd2hv(op: BinOp) -> bool {
 /// Cycle 81 (B78 BF-7): binops whose args after the first are dropped by hvcc: the
 /// PdBinopObject ones above (`obj_args[1:]` are never read, K03 / K04) and `div`
 /// (`libs/pd/div.pd` reads only `$1`, K07). A non-number `div` arg stays refused:
-/// hvcc rejects it (`__intdiv` cannot convert `k`, K08).
+/// hvcc rejects it (`__intdiv` cannot convert `k`, K08). Pd's `log` (pd modes only) reads its first arg as an
+/// `A_DEFFLOAT` and drops the rest (`pd_typedmess` never checks for leftover args, src/m_class.c).
 fn binop_drops_extra_args(op: BinOp) -> bool {
-    binop_args_pd2hv(op) || op == BinOp::IntDiv
+    binop_args_pd2hv(op) || op == BinOp::IntDiv || op == BinOp::PdLog
 }
 
 /// Would Python's `float(s)` accept `s`? pdlang's parser makes a `Sym` only of a
