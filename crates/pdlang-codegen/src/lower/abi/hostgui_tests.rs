@@ -597,3 +597,124 @@ fn the_user_action_is_queued_clipped_and_refused_by_the_index_table() {
         assert_eq!(run(), vec![(1, vec![0.0])], "{:?}: a radio's -1", mode);
     }
 }
+
+/// The G3b probe: an unconnected `bng` (box 0), an old dial `hdl` of 4 cells with its change flag (1) into a `[list]`
+/// (its lowering needs an outgoing connection), and a `tgl` with its init flag, saved value 4 and nonzero 4 (3).
+/// Nothing prints: the report shows each box's value.
+const G3B: &str = "#N canvas 0 0 600 400 12;
+#X obj 20 20 bng 19 250 50 0 empty empty empty 0 -10 0 12 #fcfcfc #000000 #000000;
+#X obj 20 50 hdl 15 1 0 4 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0;
+#X obj 20 80 list;
+#X obj 20 110 tgl 15 1 empty empty empty 17 7 0 10 #fcfcfc #000000 #000000 4 4;
+#X connect 1 0 2 0;
+";
+
+/// The `bng`, the old dial and a `tgl` with its init flag under `-fhost-gui` (docs/DESIGN-host-gui.md section 3),
+/// JIT-run in libpd and pdlang mode: the first call reports the dial's cell 0 and the `tgl`'s 4 (its init flag: the
+/// value the load left) but not the `bng`, which has not banged; `pdlang_gui_input` answers 0 for a float into the
+/// `bng`, a bang into the dial, and the indices 3 and -1, and `pdlang_box_click` for the `bng`. Two clicks on the
+/// `bng` in one call report once with no atoms; a call without a click reports nothing for it. A dial's float is
+/// truncated and clipped to its cells (2.9 -> 2, 9 -> 3, -4 -> 0); a click on the `tgl` flips 4 -> 0 -> 4.
+#[test]
+fn the_bng_is_one_call_per_banging_process_call_and_a_dials_float_is_clipped() {
+    use inkwell::targets::{InitializationConfig, Target};
+    Target::initialize_native(&InitializationConfig::default()).expect("native target");
+    type SizeFn = unsafe extern "C" fn() -> i32;
+    type InitFn = unsafe extern "C" fn(*mut u8, f64);
+    type ProcFn = unsafe extern "C" fn(*mut u8, *const *mut f32, i32);
+    type InputFn = unsafe extern "C" fn(*mut u8, i32, f64, *const Atom, i32) -> i32;
+    type ClickFn = unsafe extern "C" fn(*mut u8, i32, f64) -> i32;
+    let fl = |v: f32| Atom {
+        ty: 1,
+        f: v,
+        s: std::ptr::null(),
+    };
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let ctx = Context::create();
+        let m = ctx_module(&ctx, "phg_g3b.pd", G3B, mode, true);
+        let ee = m
+            .create_jit_execution_engine(inkwell::OptimizationLevel::None)
+            .expect("jit");
+        let f = m
+            .get_function("pdlang_host_gui")
+            .expect("imports pdlang_host_gui");
+        ee.add_global_mapping(&f, gui_hook as *const () as usize);
+        // SAFETY: the signatures of include/pdlang.h.
+        let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+        let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+        let process = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+        let input = unsafe { ee.get_function::<InputFn>("pdlang_gui_input") }.unwrap();
+        let click = unsafe { ee.get_function::<ClickFn>("pdlang_box_click") }.unwrap();
+        let sz = unsafe { size.call() } as usize;
+        let mut ctxbuf = vec![0u128; sz.div_ceil(16)];
+        let cp = ctxbuf.as_mut_ptr() as *mut u8;
+        let mut l = vec![0f32; 64];
+        let mut r = vec![0f32; 64];
+        let chans = [l.as_mut_ptr(), r.as_mut_ptr()];
+        unsafe { init.call(cp, 48000.0) };
+        let run = || {
+            GUI_SEEN.with(|s| s.borrow_mut().clear());
+            unsafe { process.call(cp, chans.as_ptr(), 64) };
+            GUI_SEEN
+                .with(|s| std::mem::take(&mut *s.borrow_mut()))
+                .into_iter()
+                .map(|(i, _, v)| (i, v))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            run(),
+            vec![(1, vec![0.0]), (2, vec![4.0])],
+            "{:?}: the first call: the dial and the init tgl, not the bng",
+            mode
+        );
+        let send = |i: i32, atoms: &[Atom]| unsafe {
+            input.call(cp, i, 0.0, atoms.as_ptr(), atoms.len() as i32)
+        };
+        let refused: [(i32, Vec<Atom>, &str); 4] = [
+            (0, vec![fl(1.0)], "a float into the bng"),
+            (1, vec![], "a bang into the dial"),
+            (3, vec![fl(1.0)], "index past the table"),
+            (-1, vec![fl(1.0)], "a negative index"),
+        ];
+        for (i, a, what) in &refused {
+            assert_eq!(send(*i, a), 0, "{:?}: {}", mode, what);
+        }
+        assert_eq!(
+            unsafe { click.call(cp, 0, 0.0) },
+            0,
+            "{:?}: click bng",
+            mode
+        );
+        assert!(
+            run().is_empty(),
+            "{:?}: a refused input changes nothing",
+            mode
+        );
+        assert_eq!(send(0, &[]), 1, "{:?}: the bng's click", mode);
+        assert_eq!(send(0, &[]), 1, "{:?}: its second click", mode);
+        assert_eq!(send(1, &[fl(2.9)]), 1);
+        assert_eq!(
+            run(),
+            vec![(0, vec![]), (1, vec![2.0])],
+            "{:?}: two clicks, one call; the truncated dial",
+            mode
+        );
+        assert!(run().is_empty(), "{:?}: no click, no call", mode);
+        assert_eq!(send(1, &[fl(9.0)]), 1);
+        assert_eq!(send(2, &[]), 1, "{:?}: the init tgl's click", mode);
+        assert_eq!(
+            run(),
+            vec![(1, vec![3.0]), (2, vec![0.0])],
+            "{:?}: the dial's last cell; the tgl off",
+            mode
+        );
+        assert_eq!(send(1, &[fl(-4.0)]), 1);
+        assert_eq!(send(2, &[]), 1);
+        assert_eq!(
+            run(),
+            vec![(1, vec![0.0]), (2, vec![4.0])],
+            "{:?}: the dial's first cell; the tgl back to its nonzero",
+            mode
+        );
+    }
+}

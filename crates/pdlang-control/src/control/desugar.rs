@@ -2874,7 +2874,10 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
     let listed: HashSet<usize> = super::host::displayed_gui_nodes()
         .into_iter()
         .filter(|&i| {
-            has_out(i) || !patch.node(i).is_some_and(|n| dial::PD_DIALS.contains(&n.name.as_str()))
+            has_out(i)
+                || !patch
+                    .node(i)
+                    .is_some_and(|n| dial::PD_DIALS.contains(&n.name.as_str()))
         })
         .collect();
     let mut cands: Vec<Cand> = Vec::new();

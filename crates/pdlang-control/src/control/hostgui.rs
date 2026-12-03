@@ -121,7 +121,8 @@ fn dial_parts(p: &Patch, node: usize) -> Option<(usize, usize)> {
     if !(is_obj(n, "route", ROUTE) || is_obj(n, "loadbang", &[])) {
         return None;
     }
-    let t = out_of(p, node, 0).filter(|&t| p.node(t).is_some_and(|x| is_obj(x, "t", &["b", "b"])))?;
+    let t =
+        out_of(p, node, 0).filter(|&t| p.node(t).is_some_and(|x| is_obj(x, "t", &["b", "b"])))?;
     let on = out_of(p, t, 0).filter(|&o| p.node(o).is_some_and(|x| x.name == "f"))?;
     let route = p
         .edges
@@ -202,7 +203,7 @@ pub(crate) fn gui_keep_set(p: &Patch) -> HashSet<usize> {
 }
 
 /// libpd / pdlang mode under `-fhost-gui`: each listed `tgl` whose names `desugar_gui` cleared (its sends and receives
-/// are generated boxes) and that the init lowering left in place, rewritten as Pd's toggle (src/g_toggle.c) built of
+/// are generated boxes; the init lowering leaves a listed `tgl` to this pass), rewritten as Pd's toggle (src/g_toggle.c) built of
 /// queue boxes, so its value cell is Pd's `x_on` (tgl.pd's `[f 1]`, the lowering without the flag, holds the value
 /// the next bang sends, not the one shown, and has no `set`):
 ///
@@ -214,6 +215,10 @@ pub(crate) fn gui_keep_set(p: &Patch) -> HashSet<usize> {
 ///
 /// `on` is the creation value (`toggle_new`: the record's value when its init flag is set, else 0) and `nonzero`
 /// `x_nonzero` (the record's, 1 when absent or 0). `set f` is `toggle_set` (the value, no output).
+///
+/// With the init flag (`toggle_loadbang`: `toggle_fout` of the current value at load) the box's node becomes a
+/// `loadbang` (keeping the box's place in Pd's load order, as `lower_iemgui_init`'s does) that sends a mirror `[f on]`,
+/// set wherever `[f on]` is, into the `[t f f]`; `[f on]` moves to a new node ([`gui_value_node`] finds it).
 ///
 /// A listed `tgl` whose send name is its receive name (`desugar_gui` leaves its names to it) gets them here: a
 /// generated `[receive NAME]` into the route and a `[send NAME]` after the outlet, both tagged with the box as
@@ -640,7 +645,8 @@ pub(crate) fn lower_listed_bngs(patch: Patch) -> Patch {
         p.nodes[at] = obj(g, "t", vec![b(), b()]);
         p.nodes.push(obj(count, "f", vec![Arg::Num(0.0)]));
         p.nodes.push(obj(plus, "+", vec![Arg::Num(1.0)]));
-        p.nodes.push(obj(wrap, "mod", vec![Arg::Num(BNG_COUNT_WRAP)]));
+        p.nodes
+            .push(obj(wrap, "mod", vec![Arg::Num(BNG_COUNT_WRAP)]));
         p.edges.extend([
             wire(g, 1, count, 0),
             wire(count, 0, plus, 0),
@@ -842,7 +848,8 @@ impl<'a> QSim<'a> {
                 // A float GUI's value object, a listed `tgl`'s `x_on` ([`lower_listed_tgls`]), an old dial's `x_on`,
                 // a `bng`'s counter ([`gui_value_node`]; a float GUI the init lowering moved has none and is left
                 // out).
-                "bng" | "hsl" | "vsl" | "nbx" | "hradio" | "vradio" | "hdl" | "vdl" | "floatatom" | "tgl" => {
+                "bng" | "hsl" | "vsl" | "nbx" | "hradio" | "vradio" | "hdl" | "vdl"
+                | "floatatom" | "tgl" => {
                     match gui_value_node(patch, b).and_then(|v| self.gui_value_cell(v)) {
                         Some(c) => (c, 1),
                         None => continue,
