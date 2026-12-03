@@ -198,24 +198,27 @@ pub(crate) fn host_gui_failed(why: String) {
     });
 }
 
-/// Run `f` (a lowering) with [`host_gui_source`] = `src`; returns `f`'s result and the source's [`host_gui_failed`]
-/// reason, then restores the previous source (on a panic too).
-fn with_host_gui_source<R>(
-    src: Option<HostGuiSource>,
-    f: impl FnOnce() -> R,
-) -> (R, Option<String>) {
-    struct Restore(Option<Option<HostGuiSource>>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            if let Some(s) = self.0.take() {
-                HOST_GUI_SOURCE.with(|c| *c.borrow_mut() = s);
-            }
+/// [`host_gui_source`] = the scope's source while the scope lives; dropping it restores the previous source (on a
+/// panic too).
+struct HostGuiScope(Option<Option<HostGuiSource>>);
+
+impl HostGuiScope {
+    fn set(src: Option<HostGuiSource>) -> Self {
+        HostGuiScope(Some(HOST_GUI_SOURCE.with(|c| c.replace(src))))
+    }
+
+    /// The [`host_gui_failed`] reason of the lowering run in the scope, if any.
+    fn error(&self) -> Option<String> {
+        HOST_GUI_SOURCE.with(|c| c.borrow_mut().as_mut().and_then(|s| s.error.take()))
+    }
+}
+
+impl Drop for HostGuiScope {
+    fn drop(&mut self) {
+        if let Some(s) = self.0.take() {
+            HOST_GUI_SOURCE.with(|c| *c.borrow_mut() = s);
         }
     }
-    let _restore = Restore(Some(HOST_GUI_SOURCE.with(|c| c.replace(src))));
-    let r = f();
-    let why = HOST_GUI_SOURCE.with(|c| c.borrow_mut().as_mut().and_then(|s| s.error.take()));
-    (r, why)
 }
 
 thread_local! {
@@ -448,34 +451,30 @@ pub fn build<'ctx, E>(
                 error: None,
             }
         });
-    let (lowered, host_gui_error) = with_host_gui_source(host_gui, || {
-        with_lowering_sym_prefix(req.sym_prefix, || {
-            with_lowering_precision(precision, || {
-                pdlang_control::control::with_text_line_cap(req.text_line_cap, || {
-                    pdlang_control::control::with_max_pending_messages(
-                        req.max_pending_messages,
-                        || {
-                            pdlang_control::control::with_host_atoms(req.host_atoms, || {
-                                pdlang_control::control::with_host_receives(
-                                    req.host_receives.map(<[String]>::to_vec),
-                                    || {
-                                        // A receive that is not exposed and has no sender never fires: it is lowered
-                                        // unconnected.
-                                        let (patch, w) =
-                                            pdlang_control::control::without_unexposed_recvs(
-                                                &patch,
-                                            );
-                                        w.into_iter().for_each(warn::emit);
-                                        lower(ctx, MODULE_NAME, &patch, req.noise_seeds, req.max_sr)
-                                    },
-                                )
-                            })
-                        },
-                    )
+    let host_gui_scope = HostGuiScope::set(host_gui);
+    let lowered = with_lowering_sym_prefix(req.sym_prefix, || {
+        with_lowering_precision(precision, || {
+            pdlang_control::control::with_text_line_cap(req.text_line_cap, || {
+                pdlang_control::control::with_max_pending_messages(req.max_pending_messages, || {
+                    pdlang_control::control::with_host_atoms(req.host_atoms, || {
+                        pdlang_control::control::with_host_receives(
+                            req.host_receives.map(<[String]>::to_vec),
+                            || {
+                                // A receive that is not exposed and has no sender never fires: it is lowered
+                                // unconnected.
+                                let (patch, w) =
+                                    pdlang_control::control::without_unexposed_recvs(&patch);
+                                w.into_iter().for_each(warn::emit);
+                                lower(ctx, MODULE_NAME, &patch, req.noise_seeds, req.max_sr)
+                            },
+                        )
+                    })
                 })
             })
         })
     });
+    let host_gui_error = host_gui_scope.error();
+    drop(host_gui_scope);
     let module = match lowered {
         Ok(m) => m,
         Err(e) => return Err(Failure::Lower(e, info)),
