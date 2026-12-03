@@ -1,0 +1,19 @@
+640 bang bin
+1280 float xin 100
+1920 float xin 0.001
+2560 float kin 2
+3200 float xin 8
+3840 bang bin
+4480 float kin 0
+5120 float xin 8
+5760 float kin -1
+6400 float xin 0.5
+7040 float kin 1
+7680 float xin 3
+8320 float xin 1
+8960 float kin 0.1
+9600 float xin 1000
+10240 float xin -2
+10880 bang bin
+11520 float kin 10
+12160 bang bin

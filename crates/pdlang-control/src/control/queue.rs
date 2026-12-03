@@ -5,8 +5,8 @@ use super::{
     PL_INV, PL_PREV, PL_SET, PL_TARGET, PL_TTIME,
 };
 use super::{
-    pd_acoustic, pd_intdiv_i, pd_logexp, pd_mod_i, pd_pow_takes, qsize, unop_k_log10, unop_k_log2,
-    x86_cvtt, BinOp, HostParam, UnOp,
+    pd_acoustic, pd_intdiv_i, pd_log2, pd_logexp, pd_mod_i, pd_pow_takes, qsize, unop_k_log10,
+    unop_k_log2, x86_cvtt, BinOp, HostParam, UnOp,
 };
 use super::{pd_line_done, pd_line_go, pd_line_value, pd_random_step, random_step};
 
@@ -1308,6 +1308,7 @@ pub(crate) fn rt_binop(op: BinOp, f: f32, k: f32) -> f32 {
         }
         BinOp::PdLogAnd => b(x86_cvtt(f) != 0 && x86_cvtt(k) != 0),
         BinOp::PdLogOr => b(x86_cvtt(f) != 0 || x86_cvtt(k) != 0),
+        BinOp::PdLog => pd_log2(f, k),
     }
 }
 
@@ -1361,8 +1362,8 @@ pub(crate) fn rt_unop(op: UnOp, f: f32) -> f32 {
         | UnOp::PdDbtorms
         | UnOp::PdPowtodb
         | UnOp::PdRmstodb => pd_acoustic(op, f),
-        // Cycle 133 (w1-pdbinop): Pd's `[log]` / `[exp]` (libpd / pdlang mode).
-        UnOp::PdLog | UnOp::PdExp => pd_logexp(op, f),
+        // Cycle 133 (w1-pdbinop): Pd's `[exp]` (libpd / pdlang mode).
+        UnOp::PdExp => pd_logexp(op, f),
     }
 }
 

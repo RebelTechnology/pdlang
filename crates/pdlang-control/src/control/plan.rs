@@ -8,7 +8,7 @@ use super::sim::MAX_LINE_DISPATCHES;
 use super::symvals::text::{text_line_cap, with_text_line_cap};
 use super::{
     augment_remote, binop_always_stateful, binop_arg, binop_arg_warning, binop_inlet_is_mixed,
-    binop_mix_refusal, binop_of, bng_names_empty, build_queue, bus_name, c63_queue_entry,
+    binop_mix_refusal, binop_of_mode, bng_names_empty, build_queue, bus_name, c63_queue_entry,
     c63_vcf_only_entry, c64_queue_entry, c_float_literal, cerr, check_expr_boxes,
     check_hvcc_rejects, check_lowered_classes_env, check_lowered_classes_opts, check_self_rearming,
     check_sig_subpatch, coupled_queue_eligible_c62, del_args, expand_values, explore_timed,
@@ -27,7 +27,7 @@ use super::{
     raw_reaches_signal, reaches_signal, recv_bound, recv_label, refused_reason_m,
     snapshot_signal_order, split_msg, static_ls_artifact, symhash_rewrite, table_defs,
     tabplay_done_outlet, thr_args, timed_eligible, timed_ms_ok, trigger_casts, trigger_casts_s,
-    trigger_s_to_print, unop_of, uses_control_tables, Arg, ControlPlan, CtlOp, Dispatch, Edge,
+    trigger_s_to_print, unop_of_mode, uses_control_tables, Arg, ControlPlan, CtlOp, Dispatch, Edge,
     HashMap, HashSet, HostLess, InitRx, MAtom, Node, NodeKind, Patch, PdTicks, PhasorMode, SigCtl,
     Sim, TState, TableDef, ThrPlan, C52_NEW, CTL_STACK_BYTES, GUI_GEN_TAG,
     HOST_RECV_SIGNAL_REFUSAL, HVCC_REJECTS, HV_CAST_B, HV_TABREAD_REFUSAL,
@@ -1544,12 +1544,17 @@ impl ControlPlan {
                 "threshold~" if sigctl => {
                     thr_args(n)?;
                 }
-                nm if binop_of(nm).is_some() => {
-                    binop_arg(n, binop_of(nm).expect("binop"))?;
+                nm if binop_of_mode(nm, patch.compat.follows_pd()).is_some() => {
+                    binop_arg(
+                        n,
+                        binop_of_mode(nm, patch.compat.follows_pd()).expect("binop"),
+                    )?;
                 }
                 // Cycle 42: hvcc's unop abstractions (`libs/pd/abs.pd` ...) have no
                 // `\$1`, so an arg would be dropped silently: not verified, refused.
-                nm if unop_of(nm).is_some() && !n.args.is_empty() => {
+                nm if unop_of_mode(nm, patch.compat.follows_pd()).is_some()
+                    && !n.args.is_empty() =>
+                {
                     return Err(cerr(
                         n,
                         "a control unop takes no creation arg in hvcc (its libs/pd abstraction \
@@ -1737,7 +1742,7 @@ impl ControlPlan {
             .nodes
             .iter()
             .filter(|n| n.kind == NodeKind::Object)
-            .filter_map(|n| binop_of(&n.name).map(|op| (n, op)))
+            .filter_map(|n| binop_of_mode(&n.name, patch.compat.follows_pd()).map(|op| (n, op)))
             .filter(|(n, op)| {
                 binop_always_stateful(*op)
                     || patch

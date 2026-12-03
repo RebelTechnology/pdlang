@@ -166,10 +166,10 @@ fn zero_signs(x: f32) -> Vec<f32> {
 /// The exact value of a binop whose operands are both non-NaN finite POINTS (every sign of a zero tried, joined); None =
 /// not points (the ordinary transfer applies). Only the ops whose run-time IR is exactly rt_binop (no libm call).
 pub(super) fn fold_points(op: BinOp, a: &QV, b: &QV, loc: &HashMap<u32, Iv>) -> Option<Iv> {
-    // Cycle 133 (w1-pdbinop): Pd's pow / atan2 call libm too.
+    // Cycle 133 (w1-pdbinop): Pd's pow / atan2 / log call libm too.
     if matches!(
         op,
-        BinOp::Pow | BinOp::Atan2 | BinOp::PdPow | BinOp::PdAtan2
+        BinOp::Pow | BinOp::Atan2 | BinOp::PdPow | BinOp::PdAtan2 | BinOp::PdLog
     ) {
         return None;
     }

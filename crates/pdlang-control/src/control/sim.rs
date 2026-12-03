@@ -5,19 +5,20 @@ use super::prims::{list_initial, HV_SYMATOM, PD_LIST_FROMSYM, PD_LIST_TOSYM, PD_
 use super::symvals::{pd_bang_post_words, pd_no_bang_entry};
 use super::{
     atom_hash, binop_arg_mode, binop_eval, binop_eval_raw, binop_nan_insensitive, binop_nan_text,
-    binop_of, c_float_literal, case_hash, cast_s, cerr, ctl_succ, del_args, del_is_stop, exp_clamp,
-    float_obj_value, has_sigctl, hash_atom, hash_refusal, hv_hash_str, is_bang_obj, is_expr_obj,
-    is_hv_prim, is_recv_obj, is_send_obj, list_combine, list_i32, list_int_at, list_slice,
-    list_trim, list_untrim, pd_atom_of, pd_binop, pd_garray_list, pd_garray_method_refusal,
-    pd_random_msg, pd_random_seed_of, pd_random_step, pd_table_list_atoms, pd_table_read, pd_unop,
-    phasor_phase_bits, print_label, random_seed_of, random_step, split_msg, substitute, sym_of,
-    trigger_casts, trigger_casts_s, trigger_s_to_print, unop_eval, unop_of, Arg, BinOp, Cast,
-    CtlOp, Dispatch, HashMap, HashSet, MAtom, Node, NodeKind, Patch, PdAtom, PdRandomMsg,
-    PhasorMode, RawAtom, RawEv, TAct, TState, UnOp, HASH_TAG, HV_CAST_B, HV_IF, HV_LIST, HV_PACK,
-    HV_RANDOM, HV_SLICE, HV_SWITCH, HV_SYMHASH, HV_TABLEN, HV_TABREAD, HV_TABWRITE,
-    HV_UNUSED_INLET, HV_VAR, LIST_DEL_REFUSAL, LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL,
-    PD_RANDOM, PD_TABCONST_ARG_REFUSAL, PD_TABLIST_ORDER_REFUSAL, PD_TABLIST_RUNTIME_REFUSAL,
-    RANDOM_SEED_RANGE_REFUSAL, RANDOM_SEED_REFUSAL, SEQ_REFUSAL, TABLE_REFUSAL, VALUE_DEL_REFUSAL,
+    binop_of, binop_of_mode, c_float_literal, case_hash, cast_s, cerr, ctl_succ, del_args,
+    del_is_stop, exp_clamp, float_obj_value, has_sigctl, hash_atom, hash_refusal, hv_hash_str,
+    is_bang_obj, is_expr_obj, is_hv_prim, is_recv_obj, is_send_obj, list_combine, list_i32,
+    list_int_at, list_slice, list_trim, list_untrim, pd_atom_of, pd_binop, pd_garray_list,
+    pd_garray_method_refusal, pd_random_msg, pd_random_seed_of, pd_random_step,
+    pd_table_list_atoms, pd_table_read, pd_unop, phasor_phase_bits, print_label, random_seed_of,
+    random_step, split_msg, substitute, sym_of, trigger_casts, trigger_casts_s, trigger_s_to_print,
+    unop_eval, unop_of, unop_of_mode, Arg, BinOp, Cast, CtlOp, Dispatch, HashMap, HashSet, MAtom,
+    Node, NodeKind, Patch, PdAtom, PdRandomMsg, PhasorMode, RawAtom, RawEv, TAct, TState, UnOp,
+    HASH_TAG, HV_CAST_B, HV_IF, HV_LIST, HV_PACK, HV_RANDOM, HV_SLICE, HV_SWITCH, HV_SYMHASH,
+    HV_TABLEN, HV_TABREAD, HV_TABWRITE, HV_UNUSED_INLET, HV_VAR, LIST_DEL_REFUSAL,
+    LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL, PD_RANDOM, PD_TABCONST_ARG_REFUSAL,
+    PD_TABLIST_ORDER_REFUSAL, PD_TABLIST_RUNTIME_REFUSAL, RANDOM_SEED_RANGE_REFUSAL,
+    RANDOM_SEED_REFUSAL, SEQ_REFUSAL, TABLE_REFUSAL, VALUE_DEL_REFUSAL,
 };
 
 /// A bang into a pd-mode class with no bang method (`sel` / `select`, `moses`) from a scheduled `del` dispatch where
@@ -2184,10 +2185,11 @@ impl<'a> Sim<'a> {
             if is_expr_obj(n) {
                 return self.expr_obj(n, inlet, msg, cur, ops, depth);
             }
-            if let Some(op) = binop_of(&n.name) {
+            let pd = self.patch.compat.follows_pd();
+            if let Some(op) = binop_of_mode(&n.name, pd) {
                 return self.binop(n, op, inlet, msg, cur, ops, depth);
             }
-            if let Some(op) = unop_of(&n.name) {
+            if let Some(op) = unop_of_mode(&n.name, pd) {
                 return self.unop(n, op, inlet, msg, cur, ops, depth);
             }
             if let Some(v) = float_obj_value(n) {
