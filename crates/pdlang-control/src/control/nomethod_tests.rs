@@ -538,9 +538,6 @@ fn hvcc_mode_queue_is_unchanged() {
             continue;
         }
         let p = plan(&metro_body(obj, *nout, *signal, pre), CompatMode::Hvcc);
-        if p.queue.is_none() {
-            continue;
-        }
         let all = qprints_ms(&p, 700);
         assert!(
             all.iter().all(|l| !l.contains("error:")),
@@ -550,6 +547,42 @@ fn hvcc_mode_queue_is_unchanged() {
         );
         if obj.starts_with("makenote") {
             assert!(all.iter().any(|l| l == "0 o1: 100"), "{:?}", all);
+        }
+    }
+}
+
+/// A loadbang into `line`, `tabread`, `tabread4`, `tabwrite` or `delread~` builds on the run-time queue
+/// (`ControlPlan::build`'s routes): Pd's post at 0 ms, once.
+#[test]
+fn a_loadbang_into_a_queue_route_class_posts() {
+    for (obj, class, pre, signal) in [
+        ("line", "line", "", false),
+        ("tabread tcs", "tabread", "table tcs 8", false),
+        ("tabread4 tcs", "tabread4", "table tcs 8", false),
+        ("tabwrite tcs", "tabwrite", "table tcs 8", false),
+        ("delread~ dcs", "delread~", "delwrite~ dcs 100", true),
+    ] {
+        // Box 0 the table or delay line, 1 loadbang, 2 the class, 3 `print o0`, 4 `osc~`, 5 `dac~`.
+        let b = format!(
+            "#X obj 0 0 {pre};\n#X obj 0 0 loadbang;\n#X obj 0 0 {obj};\n#X obj 0 0 print o0;\n\
+             #X obj 0 0 osc~ 440;\n#X obj 0 0 dac~;\n#X connect 1 0 2 0;\n#X connect 4 0 5 0;\n{}",
+            if signal {
+                "#X connect 2 0 5 1;\n"
+            } else if class == "tabwrite" {
+                ""
+            } else {
+                "#X connect 2 0 3 0;\n"
+            }
+        );
+        for m in PD_MODES {
+            let p = plan(&b, m);
+            assert_eq!(
+                qprints_ms(&p, 100),
+                vec![format!("0 {}", post(class))],
+                "{:?} {}",
+                m,
+                obj
+            );
         }
     }
 }
