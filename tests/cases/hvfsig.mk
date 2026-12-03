@@ -3192,3 +3192,2747 @@ hvfsig-r70_01_vcf_q_queue_not_taken-hvcc: golden/hvcc/hvfsig-r70_01_vcf_q_queue_
 	exact $@ $^
 	trace $@ $^
 	fma $@ $^
+
+# The cyclone comparison and bitwise signal objects `lessthan~`, `greaterthan~`, `lessthaneq~`, `greaterthaneq~`, `equals~`, `notequals~`, `bitand~`, `bitor~`, `bitxor~`, `bitnot~` (batch 19's forms, f88_*; f88_<op>39, f88_<op>27 and f88_bn20 load the abstraction f88x_<op>.pd).
+hvfsig-f88_lt01-hvcc: golden/hvcc/hvfsig-f88_lt01.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt02-hvcc: golden/hvcc/hvfsig-f88_lt02.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt05-hvcc: golden/hvcc/hvfsig-f88_lt05.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt07-hvcc: golden/hvcc/hvfsig-f88_lt07.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt08-hvcc: golden/hvcc/hvfsig-f88_lt08.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt09-hvcc: golden/hvcc/hvfsig-f88_lt09.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt14-hvcc: golden/hvcc/hvfsig-f88_lt14.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt19-hvcc: golden/hvcc/hvfsig-f88_lt19.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt22-hvcc: golden/hvcc/hvfsig-f88_lt22.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt23-hvcc: golden/hvcc/hvfsig-f88_lt23.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt24-hvcc: golden/hvcc/hvfsig-f88_lt24.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt25-hvcc: golden/hvcc/hvfsig-f88_lt25.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt26-hvcc: golden/hvcc/hvfsig-f88_lt26.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt27-hvcc: golden/hvcc/hvfsig-f88_lt27.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt28-hvcc: golden/hvcc/hvfsig-f88_lt28.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt31-hvcc: golden/hvcc/hvfsig-f88_lt31.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt32-hvcc: golden/hvcc/hvfsig-f88_lt32.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt33-hvcc: golden/hvcc/hvfsig-f88_lt33.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt34-hvcc: golden/hvcc/hvfsig-f88_lt34.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt35-hvcc: golden/hvcc/hvfsig-f88_lt35.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt36-hvcc: golden/hvcc/hvfsig-f88_lt36.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt37-hvcc: golden/hvcc/hvfsig-f88_lt37.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt38-hvcc: golden/hvcc/hvfsig-f88_lt38.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt39-hvcc: golden/hvcc/hvfsig-f88_lt39.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt40-hvcc: golden/hvcc/hvfsig-f88_lt40.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt41-hvcc: golden/hvcc/hvfsig-f88_lt41.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt01-hvcc: golden/hvcc/hvfsig-f88_gt01.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt02-hvcc: golden/hvcc/hvfsig-f88_gt02.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt05-hvcc: golden/hvcc/hvfsig-f88_gt05.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt07-hvcc: golden/hvcc/hvfsig-f88_gt07.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt08-hvcc: golden/hvcc/hvfsig-f88_gt08.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt09-hvcc: golden/hvcc/hvfsig-f88_gt09.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt14-hvcc: golden/hvcc/hvfsig-f88_gt14.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt19-hvcc: golden/hvcc/hvfsig-f88_gt19.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt22-hvcc: golden/hvcc/hvfsig-f88_gt22.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt23-hvcc: golden/hvcc/hvfsig-f88_gt23.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt24-hvcc: golden/hvcc/hvfsig-f88_gt24.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt25-hvcc: golden/hvcc/hvfsig-f88_gt25.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt26-hvcc: golden/hvcc/hvfsig-f88_gt26.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt27-hvcc: golden/hvcc/hvfsig-f88_gt27.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt28-hvcc: golden/hvcc/hvfsig-f88_gt28.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt31-hvcc: golden/hvcc/hvfsig-f88_gt31.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt32-hvcc: golden/hvcc/hvfsig-f88_gt32.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt33-hvcc: golden/hvcc/hvfsig-f88_gt33.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt34-hvcc: golden/hvcc/hvfsig-f88_gt34.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt35-hvcc: golden/hvcc/hvfsig-f88_gt35.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt36-hvcc: golden/hvcc/hvfsig-f88_gt36.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt37-hvcc: golden/hvcc/hvfsig-f88_gt37.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt38-hvcc: golden/hvcc/hvfsig-f88_gt38.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt39-hvcc: golden/hvcc/hvfsig-f88_gt39.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt40-hvcc: golden/hvcc/hvfsig-f88_gt40.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt41-hvcc: golden/hvcc/hvfsig-f88_gt41.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le01-hvcc: golden/hvcc/hvfsig-f88_le01.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le02-hvcc: golden/hvcc/hvfsig-f88_le02.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le05-hvcc: golden/hvcc/hvfsig-f88_le05.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le07-hvcc: golden/hvcc/hvfsig-f88_le07.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le08-hvcc: golden/hvcc/hvfsig-f88_le08.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le09-hvcc: golden/hvcc/hvfsig-f88_le09.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le14-hvcc: golden/hvcc/hvfsig-f88_le14.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le19-hvcc: golden/hvcc/hvfsig-f88_le19.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le22-hvcc: golden/hvcc/hvfsig-f88_le22.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le23-hvcc: golden/hvcc/hvfsig-f88_le23.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le24-hvcc: golden/hvcc/hvfsig-f88_le24.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le25-hvcc: golden/hvcc/hvfsig-f88_le25.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le26-hvcc: golden/hvcc/hvfsig-f88_le26.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le27-hvcc: golden/hvcc/hvfsig-f88_le27.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le28-hvcc: golden/hvcc/hvfsig-f88_le28.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le31-hvcc: golden/hvcc/hvfsig-f88_le31.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le32-hvcc: golden/hvcc/hvfsig-f88_le32.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le33-hvcc: golden/hvcc/hvfsig-f88_le33.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le34-hvcc: golden/hvcc/hvfsig-f88_le34.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le35-hvcc: golden/hvcc/hvfsig-f88_le35.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le36-hvcc: golden/hvcc/hvfsig-f88_le36.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le37-hvcc: golden/hvcc/hvfsig-f88_le37.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le38-hvcc: golden/hvcc/hvfsig-f88_le38.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le39-hvcc: golden/hvcc/hvfsig-f88_le39.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le40-hvcc: golden/hvcc/hvfsig-f88_le40.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le41-hvcc: golden/hvcc/hvfsig-f88_le41.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge01-hvcc: golden/hvcc/hvfsig-f88_ge01.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge02-hvcc: golden/hvcc/hvfsig-f88_ge02.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge05-hvcc: golden/hvcc/hvfsig-f88_ge05.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge07-hvcc: golden/hvcc/hvfsig-f88_ge07.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge08-hvcc: golden/hvcc/hvfsig-f88_ge08.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge09-hvcc: golden/hvcc/hvfsig-f88_ge09.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge14-hvcc: golden/hvcc/hvfsig-f88_ge14.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge19-hvcc: golden/hvcc/hvfsig-f88_ge19.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge22-hvcc: golden/hvcc/hvfsig-f88_ge22.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge23-hvcc: golden/hvcc/hvfsig-f88_ge23.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge24-hvcc: golden/hvcc/hvfsig-f88_ge24.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge25-hvcc: golden/hvcc/hvfsig-f88_ge25.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge26-hvcc: golden/hvcc/hvfsig-f88_ge26.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge27-hvcc: golden/hvcc/hvfsig-f88_ge27.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge28-hvcc: golden/hvcc/hvfsig-f88_ge28.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge31-hvcc: golden/hvcc/hvfsig-f88_ge31.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge32-hvcc: golden/hvcc/hvfsig-f88_ge32.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge33-hvcc: golden/hvcc/hvfsig-f88_ge33.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge34-hvcc: golden/hvcc/hvfsig-f88_ge34.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge35-hvcc: golden/hvcc/hvfsig-f88_ge35.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge36-hvcc: golden/hvcc/hvfsig-f88_ge36.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge37-hvcc: golden/hvcc/hvfsig-f88_ge37.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge38-hvcc: golden/hvcc/hvfsig-f88_ge38.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge39-hvcc: golden/hvcc/hvfsig-f88_ge39.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge40-hvcc: golden/hvcc/hvfsig-f88_ge40.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge41-hvcc: golden/hvcc/hvfsig-f88_ge41.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq01-hvcc: golden/hvcc/hvfsig-f88_eq01.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq02-hvcc: golden/hvcc/hvfsig-f88_eq02.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq05-hvcc: golden/hvcc/hvfsig-f88_eq05.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq07-hvcc: golden/hvcc/hvfsig-f88_eq07.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq08-hvcc: golden/hvcc/hvfsig-f88_eq08.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq09-hvcc: golden/hvcc/hvfsig-f88_eq09.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq14-hvcc: golden/hvcc/hvfsig-f88_eq14.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq19-hvcc: golden/hvcc/hvfsig-f88_eq19.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq22-hvcc: golden/hvcc/hvfsig-f88_eq22.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq23-hvcc: golden/hvcc/hvfsig-f88_eq23.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq24-hvcc: golden/hvcc/hvfsig-f88_eq24.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq25-hvcc: golden/hvcc/hvfsig-f88_eq25.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq26-hvcc: golden/hvcc/hvfsig-f88_eq26.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq27-hvcc: golden/hvcc/hvfsig-f88_eq27.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq28-hvcc: golden/hvcc/hvfsig-f88_eq28.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq31-hvcc: golden/hvcc/hvfsig-f88_eq31.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq32-hvcc: golden/hvcc/hvfsig-f88_eq32.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq33-hvcc: golden/hvcc/hvfsig-f88_eq33.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq34-hvcc: golden/hvcc/hvfsig-f88_eq34.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq35-hvcc: golden/hvcc/hvfsig-f88_eq35.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq36-hvcc: golden/hvcc/hvfsig-f88_eq36.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq37-hvcc: golden/hvcc/hvfsig-f88_eq37.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq38-hvcc: golden/hvcc/hvfsig-f88_eq38.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq39-hvcc: golden/hvcc/hvfsig-f88_eq39.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq40-hvcc: golden/hvcc/hvfsig-f88_eq40.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq41-hvcc: golden/hvcc/hvfsig-f88_eq41.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne01-hvcc: golden/hvcc/hvfsig-f88_ne01.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne02-hvcc: golden/hvcc/hvfsig-f88_ne02.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne05-hvcc: golden/hvcc/hvfsig-f88_ne05.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne07-hvcc: golden/hvcc/hvfsig-f88_ne07.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne08-hvcc: golden/hvcc/hvfsig-f88_ne08.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne09-hvcc: golden/hvcc/hvfsig-f88_ne09.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne14-hvcc: golden/hvcc/hvfsig-f88_ne14.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne19-hvcc: golden/hvcc/hvfsig-f88_ne19.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne22-hvcc: golden/hvcc/hvfsig-f88_ne22.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne23-hvcc: golden/hvcc/hvfsig-f88_ne23.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne24-hvcc: golden/hvcc/hvfsig-f88_ne24.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne25-hvcc: golden/hvcc/hvfsig-f88_ne25.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne26-hvcc: golden/hvcc/hvfsig-f88_ne26.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne27-hvcc: golden/hvcc/hvfsig-f88_ne27.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne28-hvcc: golden/hvcc/hvfsig-f88_ne28.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne31-hvcc: golden/hvcc/hvfsig-f88_ne31.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne32-hvcc: golden/hvcc/hvfsig-f88_ne32.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne33-hvcc: golden/hvcc/hvfsig-f88_ne33.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne34-hvcc: golden/hvcc/hvfsig-f88_ne34.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne35-hvcc: golden/hvcc/hvfsig-f88_ne35.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne36-hvcc: golden/hvcc/hvfsig-f88_ne36.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne37-hvcc: golden/hvcc/hvfsig-f88_ne37.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne38-hvcc: golden/hvcc/hvfsig-f88_ne38.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne39-hvcc: golden/hvcc/hvfsig-f88_ne39.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne40-hvcc: golden/hvcc/hvfsig-f88_ne40.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne41-hvcc: golden/hvcc/hvfsig-f88_ne41.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba01-hvcc: golden/hvcc/hvfsig-f88_ba01.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba02-hvcc: golden/hvcc/hvfsig-f88_ba02.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba09-hvcc: golden/hvcc/hvfsig-f88_ba09.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba10-hvcc: golden/hvcc/hvfsig-f88_ba10.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba11-hvcc: golden/hvcc/hvfsig-f88_ba11.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba12-hvcc: golden/hvcc/hvfsig-f88_ba12.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba13-hvcc: golden/hvcc/hvfsig-f88_ba13.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba14-hvcc: golden/hvcc/hvfsig-f88_ba14.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba17-hvcc: golden/hvcc/hvfsig-f88_ba17.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba18-hvcc: golden/hvcc/hvfsig-f88_ba18.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba19-hvcc: golden/hvcc/hvfsig-f88_ba19.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba20-hvcc: golden/hvcc/hvfsig-f88_ba20.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba21-hvcc: golden/hvcc/hvfsig-f88_ba21.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba23-hvcc: golden/hvcc/hvfsig-f88_ba23.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba24-hvcc: golden/hvcc/hvfsig-f88_ba24.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba25-hvcc: golden/hvcc/hvfsig-f88_ba25.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba26-hvcc: golden/hvcc/hvfsig-f88_ba26.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba27-hvcc: golden/hvcc/hvfsig-f88_ba27.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba28-hvcc: golden/hvcc/hvfsig-f88_ba28.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba31-hvcc: golden/hvcc/hvfsig-f88_ba31.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba32-hvcc: golden/hvcc/hvfsig-f88_ba32.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo01-hvcc: golden/hvcc/hvfsig-f88_bo01.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo02-hvcc: golden/hvcc/hvfsig-f88_bo02.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo09-hvcc: golden/hvcc/hvfsig-f88_bo09.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo10-hvcc: golden/hvcc/hvfsig-f88_bo10.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo11-hvcc: golden/hvcc/hvfsig-f88_bo11.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo12-hvcc: golden/hvcc/hvfsig-f88_bo12.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo13-hvcc: golden/hvcc/hvfsig-f88_bo13.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo14-hvcc: golden/hvcc/hvfsig-f88_bo14.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo18-hvcc: golden/hvcc/hvfsig-f88_bo18.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo19-hvcc: golden/hvcc/hvfsig-f88_bo19.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo20-hvcc: golden/hvcc/hvfsig-f88_bo20.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo21-hvcc: golden/hvcc/hvfsig-f88_bo21.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo23-hvcc: golden/hvcc/hvfsig-f88_bo23.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo24-hvcc: golden/hvcc/hvfsig-f88_bo24.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo25-hvcc: golden/hvcc/hvfsig-f88_bo25.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo26-hvcc: golden/hvcc/hvfsig-f88_bo26.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo27-hvcc: golden/hvcc/hvfsig-f88_bo27.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo28-hvcc: golden/hvcc/hvfsig-f88_bo28.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo31-hvcc: golden/hvcc/hvfsig-f88_bo31.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo32-hvcc: golden/hvcc/hvfsig-f88_bo32.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx01-hvcc: golden/hvcc/hvfsig-f88_bx01.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx02-hvcc: golden/hvcc/hvfsig-f88_bx02.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx09-hvcc: golden/hvcc/hvfsig-f88_bx09.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx10-hvcc: golden/hvcc/hvfsig-f88_bx10.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx11-hvcc: golden/hvcc/hvfsig-f88_bx11.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx12-hvcc: golden/hvcc/hvfsig-f88_bx12.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx13-hvcc: golden/hvcc/hvfsig-f88_bx13.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx14-hvcc: golden/hvcc/hvfsig-f88_bx14.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx18-hvcc: golden/hvcc/hvfsig-f88_bx18.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx19-hvcc: golden/hvcc/hvfsig-f88_bx19.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx20-hvcc: golden/hvcc/hvfsig-f88_bx20.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx21-hvcc: golden/hvcc/hvfsig-f88_bx21.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx23-hvcc: golden/hvcc/hvfsig-f88_bx23.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx24-hvcc: golden/hvcc/hvfsig-f88_bx24.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx25-hvcc: golden/hvcc/hvfsig-f88_bx25.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx26-hvcc: golden/hvcc/hvfsig-f88_bx26.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx27-hvcc: golden/hvcc/hvfsig-f88_bx27.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx28-hvcc: golden/hvcc/hvfsig-f88_bx28.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx31-hvcc: golden/hvcc/hvfsig-f88_bx31.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx32-hvcc: golden/hvcc/hvfsig-f88_bx32.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bn01-hvcc: golden/hvcc/hvfsig-f88_bn01.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bn02-hvcc: golden/hvcc/hvfsig-f88_bn02.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bn03-hvcc: golden/hvcc/hvfsig-f88_bn03.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bn04-hvcc: golden/hvcc/hvfsig-f88_bn04.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bn05-hvcc: golden/hvcc/hvfsig-f88_bn05.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bn06-hvcc: golden/hvcc/hvfsig-f88_bn06.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bn10-hvcc: golden/hvcc/hvfsig-f88_bn10.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bn11-hvcc: golden/hvcc/hvfsig-f88_bn11.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bn15-hvcc: golden/hvcc/hvfsig-f88_bn15.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bn16-hvcc: golden/hvcc/hvfsig-f88_bn16.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bn18-hvcc: golden/hvcc/hvfsig-f88_bn18.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bn19-hvcc: golden/hvcc/hvfsig-f88_bn19.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bn20-hvcc: golden/hvcc/hvfsig-f88_bn20.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bn21-hvcc: golden/hvcc/hvfsig-f88_bn21.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bn22-hvcc: golden/hvcc/hvfsig-f88_bn22.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bn24-hvcc: golden/hvcc/hvfsig-f88_bn24.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+# The batch-19 forms of the six cyclone comparisons pdlang once refused (ids 03 04 10 13 15 16 17 18 20 21 of each), then the own probes f90_cy01..cy15 (harness/testdata/cyccmp-cycle90/probes/).
+hvfsig-f88_lt03-hvcc: golden/hvcc/hvfsig-f88_lt03.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt04-hvcc: golden/hvcc/hvfsig-f88_lt04.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt10-hvcc: golden/hvcc/hvfsig-f88_lt10.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt13-hvcc: golden/hvcc/hvfsig-f88_lt13.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt15-hvcc: golden/hvcc/hvfsig-f88_lt15.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt16-hvcc: golden/hvcc/hvfsig-f88_lt16.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt17-hvcc: golden/hvcc/hvfsig-f88_lt17.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt18-hvcc: golden/hvcc/hvfsig-f88_lt18.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt20-hvcc: golden/hvcc/hvfsig-f88_lt20.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_lt21-hvcc: golden/hvcc/hvfsig-f88_lt21.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt03-hvcc: golden/hvcc/hvfsig-f88_gt03.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt04-hvcc: golden/hvcc/hvfsig-f88_gt04.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt10-hvcc: golden/hvcc/hvfsig-f88_gt10.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt13-hvcc: golden/hvcc/hvfsig-f88_gt13.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt15-hvcc: golden/hvcc/hvfsig-f88_gt15.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt16-hvcc: golden/hvcc/hvfsig-f88_gt16.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt17-hvcc: golden/hvcc/hvfsig-f88_gt17.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt18-hvcc: golden/hvcc/hvfsig-f88_gt18.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt20-hvcc: golden/hvcc/hvfsig-f88_gt20.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_gt21-hvcc: golden/hvcc/hvfsig-f88_gt21.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le03-hvcc: golden/hvcc/hvfsig-f88_le03.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le04-hvcc: golden/hvcc/hvfsig-f88_le04.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le10-hvcc: golden/hvcc/hvfsig-f88_le10.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le13-hvcc: golden/hvcc/hvfsig-f88_le13.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le15-hvcc: golden/hvcc/hvfsig-f88_le15.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le16-hvcc: golden/hvcc/hvfsig-f88_le16.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le17-hvcc: golden/hvcc/hvfsig-f88_le17.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le18-hvcc: golden/hvcc/hvfsig-f88_le18.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le20-hvcc: golden/hvcc/hvfsig-f88_le20.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_le21-hvcc: golden/hvcc/hvfsig-f88_le21.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge03-hvcc: golden/hvcc/hvfsig-f88_ge03.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge04-hvcc: golden/hvcc/hvfsig-f88_ge04.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge10-hvcc: golden/hvcc/hvfsig-f88_ge10.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge13-hvcc: golden/hvcc/hvfsig-f88_ge13.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge15-hvcc: golden/hvcc/hvfsig-f88_ge15.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge16-hvcc: golden/hvcc/hvfsig-f88_ge16.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge17-hvcc: golden/hvcc/hvfsig-f88_ge17.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge18-hvcc: golden/hvcc/hvfsig-f88_ge18.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge20-hvcc: golden/hvcc/hvfsig-f88_ge20.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ge21-hvcc: golden/hvcc/hvfsig-f88_ge21.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq03-hvcc: golden/hvcc/hvfsig-f88_eq03.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq04-hvcc: golden/hvcc/hvfsig-f88_eq04.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq10-hvcc: golden/hvcc/hvfsig-f88_eq10.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq13-hvcc: golden/hvcc/hvfsig-f88_eq13.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq15-hvcc: golden/hvcc/hvfsig-f88_eq15.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq16-hvcc: golden/hvcc/hvfsig-f88_eq16.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq17-hvcc: golden/hvcc/hvfsig-f88_eq17.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq18-hvcc: golden/hvcc/hvfsig-f88_eq18.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq20-hvcc: golden/hvcc/hvfsig-f88_eq20.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_eq21-hvcc: golden/hvcc/hvfsig-f88_eq21.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne03-hvcc: golden/hvcc/hvfsig-f88_ne03.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne04-hvcc: golden/hvcc/hvfsig-f88_ne04.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne10-hvcc: golden/hvcc/hvfsig-f88_ne10.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne13-hvcc: golden/hvcc/hvfsig-f88_ne13.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne15-hvcc: golden/hvcc/hvfsig-f88_ne15.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne16-hvcc: golden/hvcc/hvfsig-f88_ne16.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne17-hvcc: golden/hvcc/hvfsig-f88_ne17.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne18-hvcc: golden/hvcc/hvfsig-f88_ne18.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne20-hvcc: golden/hvcc/hvfsig-f88_ne20.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ne21-hvcc: golden/hvcc/hvfsig-f88_ne21.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f90_cy01-hvcc: golden/hvcc/hvfsig-f90_cy01.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f90_cy02-hvcc: golden/hvcc/hvfsig-f90_cy02.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f90_cy03-hvcc: golden/hvcc/hvfsig-f90_cy03.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f90_cy04-hvcc: golden/hvcc/hvfsig-f90_cy04.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f90_cy05-hvcc: golden/hvcc/hvfsig-f90_cy05.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f90_cy06-hvcc: golden/hvcc/hvfsig-f90_cy06.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f90_cy07-hvcc: golden/hvcc/hvfsig-f90_cy07.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f90_cy08-hvcc: golden/hvcc/hvfsig-f90_cy08.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f90_cy09-hvcc: golden/hvcc/hvfsig-f90_cy09.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f90_cy10-hvcc: golden/hvcc/hvfsig-f90_cy10.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f90_cy11-hvcc: golden/hvcc/hvfsig-f90_cy11.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f90_cy12-hvcc: golden/hvcc/hvfsig-f90_cy12.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f90_cy13-hvcc: golden/hvcc/hvfsig-f90_cy13.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f90_cy14-hvcc: golden/hvcc/hvfsig-f90_cy14.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f90_cy15-hvcc: golden/hvcc/hvfsig-f90_cy15.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+# The batch-19 forms of the four cyclone bitwise objects with a creation argument hvcc's libs/cyclone abstraction ignores (ba03 ba04 ba30 bo03 bo04 bo30 bx03 bx04 bx30 bn17) or an unconnected or message-only plain `inlet~` that reads hvcc's ZERO buffer (ba05-08 bo05-08 bx05-08 bn13 bn14), then the own probes f91_cb01..cb16 (harness/testdata/cycbit-cycle91/probes/).
+hvfsig-f88_ba03-hvcc: golden/hvcc/hvfsig-f88_ba03.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba04-hvcc: golden/hvcc/hvfsig-f88_ba04.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba05-hvcc: golden/hvcc/hvfsig-f88_ba05.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba06-hvcc: golden/hvcc/hvfsig-f88_ba06.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba07-hvcc: golden/hvcc/hvfsig-f88_ba07.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba08-hvcc: golden/hvcc/hvfsig-f88_ba08.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_ba30-hvcc: golden/hvcc/hvfsig-f88_ba30.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo03-hvcc: golden/hvcc/hvfsig-f88_bo03.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo04-hvcc: golden/hvcc/hvfsig-f88_bo04.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo05-hvcc: golden/hvcc/hvfsig-f88_bo05.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo06-hvcc: golden/hvcc/hvfsig-f88_bo06.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo07-hvcc: golden/hvcc/hvfsig-f88_bo07.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo08-hvcc: golden/hvcc/hvfsig-f88_bo08.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bo30-hvcc: golden/hvcc/hvfsig-f88_bo30.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx03-hvcc: golden/hvcc/hvfsig-f88_bx03.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx04-hvcc: golden/hvcc/hvfsig-f88_bx04.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx05-hvcc: golden/hvcc/hvfsig-f88_bx05.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx06-hvcc: golden/hvcc/hvfsig-f88_bx06.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx07-hvcc: golden/hvcc/hvfsig-f88_bx07.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx08-hvcc: golden/hvcc/hvfsig-f88_bx08.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bx30-hvcc: golden/hvcc/hvfsig-f88_bx30.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bn13-hvcc: golden/hvcc/hvfsig-f88_bn13.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bn14-hvcc: golden/hvcc/hvfsig-f88_bn14.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f88_bn17-hvcc: golden/hvcc/hvfsig-f88_bn17.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f91_cb01-hvcc: golden/hvcc/hvfsig-f91_cb01.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f91_cb02-hvcc: golden/hvcc/hvfsig-f91_cb02.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f91_cb03-hvcc: golden/hvcc/hvfsig-f91_cb03.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f91_cb04-hvcc: golden/hvcc/hvfsig-f91_cb04.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f91_cb05-hvcc: golden/hvcc/hvfsig-f91_cb05.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f91_cb06-hvcc: golden/hvcc/hvfsig-f91_cb06.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f91_cb07-hvcc: golden/hvcc/hvfsig-f91_cb07.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f91_cb08-hvcc: golden/hvcc/hvfsig-f91_cb08.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f91_cb09-hvcc: golden/hvcc/hvfsig-f91_cb09.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f91_cb10-hvcc: golden/hvcc/hvfsig-f91_cb10.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f91_cb11-hvcc: golden/hvcc/hvfsig-f91_cb11.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f91_cb12-hvcc: golden/hvcc/hvfsig-f91_cb12.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f91_cb13-hvcc: golden/hvcc/hvfsig-f91_cb13.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f91_cb14-hvcc: golden/hvcc/hvfsig-f91_cb14.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f91_cb15-hvcc: golden/hvcc/hvfsig-f91_cb15.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f91_cb16-hvcc: golden/hvcc/hvfsig-f91_cb16.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+# The rows an older ARM `vfma.f32` structural check failed although their audio matched hvcc's: `cos~` of a constant `sig~` (f80_cs18 f80_cs19), `czero~` (f81_cz*), `czero_rev~` (f81_cr*) and a `delread4~` / `vd~` probe (j86b, harness/testdata/judge-probes-cycle86/probes/).
+hvfsig-f80_cs18-hvcc: golden/hvcc/hvfsig-f80_cs18.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f80_cs19-hvcc: golden/hvcc/hvfsig-f80_cs19.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f81_cz01-hvcc: golden/hvcc/hvfsig-f81_cz01.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f81_cz03-hvcc: golden/hvcc/hvfsig-f81_cz03.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f81_cz05-hvcc: golden/hvcc/hvfsig-f81_cz05.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f81_cz07-hvcc: golden/hvcc/hvfsig-f81_cz07.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f81_cz15-hvcc: golden/hvcc/hvfsig-f81_cz15.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f81_cz17-hvcc: golden/hvcc/hvfsig-f81_cz17.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f81_cr01-hvcc: golden/hvcc/hvfsig-f81_cr01.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f81_cr03-hvcc: golden/hvcc/hvfsig-f81_cr03.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f81_cr05-hvcc: golden/hvcc/hvfsig-f81_cr05.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f81_cr07-hvcc: golden/hvcc/hvfsig-f81_cr07.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f81_cr08-hvcc: golden/hvcc/hvfsig-f81_cr08.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f81_cr15-hvcc: golden/hvcc/hvfsig-f81_cr15.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f81_cr17-hvcc: golden/hvcc/hvfsig-f81_cr17.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-j86b-hvcc: golden/hvcc/hvfsig-j86b.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+# The batch-1 forms of `+~` / `*~` with an unconnected left inlet, a `foo` argument, no argument and the right inlet unconnected, or non-float messages into the right inlet (f70_add*, f70_mul*), then the own probes f92_bs*, f92_bm*, f92_bz* (harness/testdata/binop-cycle92/probes/).
+hvfsig-f70_add13-hvcc: golden/hvcc/hvfsig-f70_add13.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f70_add16-hvcc: golden/hvcc/hvfsig-f70_add16.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f70_add20-hvcc: golden/hvcc/hvfsig-f70_add20.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f70_mul04-hvcc: golden/hvcc/hvfsig-f70_mul04.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f70_mul13-hvcc: golden/hvcc/hvfsig-f70_mul13.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f70_mul16-hvcc: golden/hvcc/hvfsig-f70_mul16.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f70_mul20-hvcc: golden/hvcc/hvfsig-f70_mul20.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bs01-hvcc: golden/hvcc/hvfsig-f92_bs01.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bs02-hvcc: golden/hvcc/hvfsig-f92_bs02.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bs03-hvcc: golden/hvcc/hvfsig-f92_bs03.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bs06-hvcc: golden/hvcc/hvfsig-f92_bs06.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bs07-hvcc: golden/hvcc/hvfsig-f92_bs07.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bs08-hvcc: golden/hvcc/hvfsig-f92_bs08.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bs09-hvcc: golden/hvcc/hvfsig-f92_bs09.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bs10-hvcc: golden/hvcc/hvfsig-f92_bs10.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bs11-hvcc: golden/hvcc/hvfsig-f92_bs11.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bs12-hvcc: golden/hvcc/hvfsig-f92_bs12.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bs13-hvcc: golden/hvcc/hvfsig-f92_bs13.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bs14-hvcc: golden/hvcc/hvfsig-f92_bs14.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bs15-hvcc: golden/hvcc/hvfsig-f92_bs15.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bs16-hvcc: golden/hvcc/hvfsig-f92_bs16.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bs17-hvcc: golden/hvcc/hvfsig-f92_bs17.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bs18-hvcc: golden/hvcc/hvfsig-f92_bs18.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bs19-hvcc: golden/hvcc/hvfsig-f92_bs19.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bs20-hvcc: golden/hvcc/hvfsig-f92_bs20.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bs21-hvcc: golden/hvcc/hvfsig-f92_bs21.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bm01-hvcc: golden/hvcc/hvfsig-f92_bm01.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bm02-hvcc: golden/hvcc/hvfsig-f92_bm02.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bz04-hvcc: golden/hvcc/hvfsig-f92_bz04.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bz05-hvcc: golden/hvcc/hvfsig-f92_bz05.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bz06-hvcc: golden/hvcc/hvfsig-f92_bz06.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bz07-hvcc: golden/hvcc/hvfsig-f92_bz07.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bz08-hvcc: golden/hvcc/hvfsig-f92_bz08.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f92_bz09-hvcc: golden/hvcc/hvfsig-f92_bz09.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+# Signal fan-in into `delwrite~` (2 to 6 connections), lowered in hvcc's cascade order (df*: harness/testdata/delfan-cycle95/probes/; f82_dw*, batch 13's form).
+hvfsig-df01_osc_noise-hvcc: golden/hvcc/hvfsig-df01_osc_noise.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-df02_three_src-hvcc: golden/hvcc/hvfsig-df02_three_src.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-df03_order_a-hvcc: golden/hvcc/hvfsig-df03_order_a.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-df04_order_b-hvcc: golden/hvcc/hvfsig-df04_order_b.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-df05_order_binop-hvcc: golden/hvcc/hvfsig-df05_order_binop.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-df06_feedback-hvcc: golden/hvcc/hvfsig-df06_feedback.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-df07_feedback_noise-hvcc: golden/hvcc/hvfsig-df07_feedback_noise.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-df08_two_taps-hvcc: golden/hvcc/hvfsig-df08_two_taps.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-df09_two_lines-hvcc: golden/hvcc/hvfsig-df09_two_lines.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-df10_six_src-hvcc: golden/hvcc/hvfsig-df10_six_src.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-df11_vd_feedback-hvcc: golden/hvcc/hvfsig-df11_vd_feedback.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-df12_sub_writer-hvcc: golden/hvcc/hvfsig-df12_sub_writer.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-df13_sub_inlet_fanin-hvcc: golden/hvcc/hvfsig-df13_sub_inlet_fanin.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-df14_sub_outlet_src-hvcc: golden/hvcc/hvfsig-df14_sub_outlet_src.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-df15_sub_feedback-hvcc: golden/hvcc/hvfsig-df15_sub_feedback.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f82_dw15-hvcc: golden/hvcc/hvfsig-f82_dw15.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+# Signal `s~` / `r~` / `throw~` / `catch~` beside delay lines, cascades and sends, lowered in hvcc's order (ds*: harness/testdata/delsr-cycle96/probes/; e09_throw_delwrite, e_cascade: harness/testdata/{judge-probes-cycle32,sigbr-cycle38}/herr/).
+hvfsig-ds01_s_before_w-hvcc: golden/hvcc/hvfsig-ds01_s_before_w.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-ds02_s_after_w-hvcc: golden/hvcc/hvfsig-ds02_s_after_w.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-ds03_r_into_w-hvcc: golden/hvcc/hvfsig-ds03_r_into_w.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-ds04_r_fanin_w-hvcc: golden/hvcc/hvfsig-ds04_r_fanin_w.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-ds05_delread_into_s-hvcc: golden/hvcc/hvfsig-ds05_delread_into_s.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-ds06_feedback_s-hvcc: golden/hvcc/hvfsig-ds06_feedback_s.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-ds07_vd_into_s-hvcc: golden/hvcc/hvfsig-ds07_vd_into_s.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-ds08_r_into_vd_time-hvcc: golden/hvcc/hvfsig-ds08_r_into_vd_time.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-ds09_two_names_chain-hvcc: golden/hvcc/hvfsig-ds09_two_names_chain.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-ds10_throw_catch_two-hvcc: golden/hvcc/hvfsig-ds10_throw_catch_two.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-ds11_throw_catch_one-hvcc: golden/hvcc/hvfsig-ds11_throw_catch_one.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-ds12_sub_both-hvcc: golden/hvcc/hvfsig-ds12_sub_both.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-ds13_cascade_s-hvcc: golden/hvcc/hvfsig-ds13_cascade_s.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-ds15_cloud_like-hvcc: golden/hvcc/hvfsig-ds15_cloud_like.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-ds16_phaser_like-hvcc: golden/hvcc/hvfsig-ds16_phaser_like.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-ds17_two_sends-hvcc: golden/hvcc/hvfsig-ds17_two_sends.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-ds18_alias_vd_time_from_delread-hvcc: golden/hvcc/hvfsig-ds18_alias_vd_time_from_delread.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-ds19_cascade_r_into_second-hvcc: golden/hvcc/hvfsig-ds19_cascade_r_into_second.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-ds20_cascade_vd_s-hvcc: golden/hvcc/hvfsig-ds20_cascade_vd_s.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-ds21_cross_coupled_s-hvcc: golden/hvcc/hvfsig-ds21_cross_coupled_s.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-ds22_cascade_throw_catch-hvcc: golden/hvcc/hvfsig-ds22_cascade_throw_catch.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-ds23_sub_sr_root_delay-hvcc: golden/hvcc/hvfsig-ds23_sub_sr_root_delay.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-ds25_r_vdtime_feedback-hvcc: golden/hvcc/hvfsig-ds25_r_vdtime_feedback.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-ds26_var_chain-hvcc: golden/hvcc/hvfsig-ds26_var_chain.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-ds27_var_chain_names_swapped-hvcc: golden/hvcc/hvfsig-ds27_var_chain_names_swapped.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-ds28_s_fanin-hvcc: golden/hvcc/hvfsig-ds28_s_fanin.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-e_cascade-hvcc: golden/hvcc/hvfsig-e_cascade.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-e09_throw_delwrite-hvcc: golden/hvcc/hvfsig-e09_throw_delwrite.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+# In-patch run-time routes for the control edges the run-time queue drives: a `snapshot~` into a `sig~` var on a `*~`'s right inlet, a control into `lop~`'s inlet 0 (hp97*: harness/testdata/hpsig-cycle97/probes/).
+hvfsig-hp97b_snap_sig_inpatch-hvcc: golden/hvcc/hvfsig-hp97b_snap_sig_inpatch.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-hp97e_lop_in0_metro-hvcc: golden/hvcc/hvfsig-hp97e_lop_in0_metro.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-hp97f_lop_in0_static-hvcc: golden/hvcc/hvfsig-hp97f_lop_in0_static.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+# The fused multiply-add shapes of hvcc's reduce before fma_replacement: dead `snapshot~`, dead binop chains, identity binops (f[a-h]*: harness/testdata/fma-cycle98/probes/).
+hvfsig-fa01_snap_dead_fanout-hvcc: golden/hvcc/hvfsig-fa01_snap_dead_fanout.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fa02_snap_dead_twice-hvcc: golden/hvcc/hvfsig-fa02_snap_dead_twice.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fa03_snap_read-hvcc: golden/hvcc/hvfsig-fa03_snap_read.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fa04_snap_dead_only-hvcc: golden/hvcc/hvfsig-fa04_snap_dead_only.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fa05_snap_into_vsl-hvcc: golden/hvcc/hvfsig-fa05_snap_into_vsl.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fa06_snap_chain_dead_mul-hvcc: golden/hvcc/hvfsig-fa06_snap_chain_dead_mul.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fb01_dead_mul-hvcc: golden/hvcc/hvfsig-fb01_dead_mul.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fb02_dead_chain2-hvcc: golden/hvcc/hvfsig-fb02_dead_chain2.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fb03_dead_mul_two_feeders-hvcc: golden/hvcc/hvfsig-fb03_dead_mul_two_feeders.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fb04_dead_mul_only-hvcc: golden/hvcc/hvfsig-fb04_dead_mul_only.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fb05_dead_add-hvcc: golden/hvcc/hvfsig-fb05_dead_add.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fb06_dead_chain_reversed-hvcc: golden/hvcc/hvfsig-fb06_dead_chain_reversed.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fb07_dead_chain_mixed-hvcc: golden/hvcc/hvfsig-fb07_dead_chain_mixed.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fb08_dead_late_feeder-hvcc: golden/hvcc/hvfsig-fb08_dead_late_feeder.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fb09_dead_dst_ident_then_dead-hvcc: golden/hvcc/hvfsig-fb09_dead_dst_ident_then_dead.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fb10_add_then_dead-hvcc: golden/hvcc/hvfsig-fb10_add_then_dead.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fb11_dead_other_binops-hvcc: golden/hvcc/hvfsig-fb11_dead_other_binops.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fc01_ident_const0-hvcc: golden/hvcc/hvfsig-fc01_ident_const0.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fc02_ident_unconnected-hvcc: golden/hvcc/hvfsig-fc02_ident_unconnected.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fc03_ident_into_dac-hvcc: golden/hvcc/hvfsig-fc03_ident_into_dac.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fc04_ident_into_mul-hvcc: golden/hvcc/hvfsig-fc04_ident_into_mul.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fc05_ident_into_snapshot-hvcc: golden/hvcc/hvfsig-fc05_ident_into_snapshot.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fc06_ident_fanout-hvcc: golden/hvcc/hvfsig-fc06_ident_fanout.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fc07_ident_chain2-hvcc: golden/hvcc/hvfsig-fc07_ident_chain2.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fc08_signal_zero-hvcc: golden/hvcc/hvfsig-fc08_signal_zero.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fc09_ident_dead-hvcc: golden/hvcc/hvfsig-fc09_ident_dead.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fc10_ident_sub0-hvcc: golden/hvcc/hvfsig-fc10_ident_sub0.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fc11_ident_mul1-hvcc: golden/hvcc/hvfsig-fc11_ident_mul1.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fc12_ident_div1-hvcc: golden/hvcc/hvfsig-fc12_ident_div1.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fc13_ident_into_sub_in0-hvcc: golden/hvcc/hvfsig-fc13_ident_into_sub_in0.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fc14_ident_into_sub_in1-hvcc: golden/hvcc/hvfsig-fc14_ident_into_sub_in1.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fd01_sub_outlet_mul-hvcc: golden/hvcc/hvfsig-fd01_sub_outlet_mul.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fd02_sub_outlet_mul_snapfile-hvcc: golden/hvcc/hvfsig-fd02_sub_outlet_mul_snapfile.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fe01_three_mul_fanin_snapshot-hvcc: golden/hvcc/hvfsig-fe01_three_mul_fanin_snapshot.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fg01_granular_like-hvcc: golden/hvcc/hvfsig-fg01_granular_like.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fh01_margot_like_sub-hvcc: golden/hvcc/hvfsig-fh01_margot_like_sub.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fh02_flynn_like_sub-hvcc: golden/hvcc/hvfsig-fh02_flynn_like_sub.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-fh03_lfo_gater_like-hvcc: golden/hvcc/hvfsig-fh03_lfo_gater_like.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+# `pow~`: a signal, argument or control exponent, fan-in, an unconnected left inlet, a dead `pow~`, a library shape (pw*: harness/testdata/pow-cycle99/probes/).
+hvfsig-pw01_sig_sig-hvcc: golden/hvcc/hvfsig-pw01_sig_sig.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw02_k_int-hvcc: golden/hvcc/hvfsig-pw02_k_int.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw03_k_frac-hvcc: golden/hvcc/hvfsig-pw03_k_frac.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw04_k_neg-hvcc: golden/hvcc/hvfsig-pw04_k_neg.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw05_k_zero-hvcc: golden/hvcc/hvfsig-pw05_k_zero.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw06_noarg-hvcc: golden/hvcc/hvfsig-pw06_noarg.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw07_symarg-hvcc: golden/hvcc/hvfsig-pw07_symarg.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw08_neg_base-hvcc: golden/hvcc/hvfsig-pw08_neg_base.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw09_zero_base-hvcc: golden/hvcc/hvfsig-pw09_zero_base.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw10_neg_exp_sig-hvcc: golden/hvcc/hvfsig-pw10_neg_exp_sig.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw11_fanin_left-hvcc: golden/hvcc/hvfsig-pw11_fanin_left.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw12_fanin_right-hvcc: golden/hvcc/hvfsig-pw12_fanin_right.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw13_fanin_both-hvcc: golden/hvcc/hvfsig-pw13_fanin_both.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw14_unconn_left-hvcc: golden/hvcc/hvfsig-pw14_unconn_left.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw15_alone-hvcc: golden/hvcc/hvfsig-pw15_alone.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw16_ctl_right-hvcc: golden/hvcc/hvfsig-pw16_ctl_right.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw17_ctl_right_timed-hvcc: golden/hvcc/hvfsig-pw17_ctl_right_timed.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw18_arg_ctl_timed-hvcc: golden/hvcc/hvfsig-pw18_arg_ctl_timed.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw19_ctl_left-hvcc: golden/hvcc/hvfsig-pw19_ctl_left.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw20_ctl_symbol-hvcc: golden/hvcc/hvfsig-pw20_ctl_symbol.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw21_fma_after-hvcc: golden/hvcc/hvfsig-pw21_fma_after.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw22_dead_pow-hvcc: golden/hvcc/hvfsig-pw22_dead_pow.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw23_chain-hvcc: golden/hvcc/hvfsig-pw23_chain.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw24_library_shape-hvcc: golden/hvcc/hvfsig-pw24_library_shape.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw25_subpatch-hvcc: golden/hvcc/hvfsig-pw25_subpatch.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw26_deleted_mul_right-hvcc: golden/hvcc/hvfsig-pw26_deleted_mul_right.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-pw35_two_args-hvcc: golden/hvcc/hvfsig-pw35_two_args.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+# The shapes hvcc's graph really has at the inlets FmPerc, Kick_Drum and Dustbowl were once refused at (f99b_*: harness/testdata/binsc-cycle99/probes/).
+hvfsig-f99b_a03-hvcc: golden/hvcc/hvfsig-f99b_a03.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f99b_a04-hvcc: golden/hvcc/hvfsig-f99b_a04.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f99b_a05-hvcc: golden/hvcc/hvfsig-f99b_a05.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f99b_b02-hvcc: golden/hvcc/hvfsig-f99b_b02.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f99b_d01-hvcc: golden/hvcc/hvfsig-f99b_d01.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-f99b_e01-hvcc: golden/hvcc/hvfsig-f99b_e01.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+# A control-only `pd` sub-patch beside root signal objects, each canvas numbered and connected on its own as hvcc does (d3c_*: harness/testdata/d3-cycle100/probes/; d3c_h01 loads the abstraction d3c_h01sub.pd).
+hvfsig-d3c_a00-hvcc: golden/hvcc/hvfsig-d3c_a00.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-d3c_a01-hvcc: golden/hvcc/hvfsig-d3c_a01.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-d3c_a02-hvcc: golden/hvcc/hvfsig-d3c_a02.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-d3c_a03-hvcc: golden/hvcc/hvfsig-d3c_a03.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-d3c_a04-hvcc: golden/hvcc/hvfsig-d3c_a04.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-d3c_a05-hvcc: golden/hvcc/hvfsig-d3c_a05.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-d3c_a06-hvcc: golden/hvcc/hvfsig-d3c_a06.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-d3c_a07-hvcc: golden/hvcc/hvfsig-d3c_a07.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-d3c_a08-hvcc: golden/hvcc/hvfsig-d3c_a08.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-d3c_a09-hvcc: golden/hvcc/hvfsig-d3c_a09.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-d3c_b01-hvcc: golden/hvcc/hvfsig-d3c_b01.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-d3c_b02-hvcc: golden/hvcc/hvfsig-d3c_b02.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-d3c_b03-hvcc: golden/hvcc/hvfsig-d3c_b03.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-d3c_b04-hvcc: golden/hvcc/hvfsig-d3c_b04.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-d3c_g01-hvcc: golden/hvcc/hvfsig-d3c_g01.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-d3c_g02-hvcc: golden/hvcc/hvfsig-d3c_g02.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-d3c_g03-hvcc: golden/hvcc/hvfsig-d3c_g03.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-d3c_h01-hvcc: golden/hvcc/hvfsig-d3c_h01.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+# Value-GUI receives and `delay` arguments on the run-time queue, with no host message: the patches compile and their output equals hvcc's (q100*: harness/testdata/qin-cycle100/probes/; their host-message rows are hvfpar-q100*).
+hvfsig-q100a_delay_extra_args-hvcc: golden/hvcc/hvfsig-q100a_delay_extra_args.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-q100b_delay_numeric_extras-hvcc: golden/hvcc/hvfsig-q100b_delay_numeric_extras.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-q100c_hsl_recv_into_binop-hvcc: golden/hvcc/hvfsig-q100c_hsl_recv_into_binop.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-q100d_vsl_recv_osc_freq-hvcc: golden/hvcc/hvfsig-q100d_vsl_recv_osc_freq.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-q100e_nbx_hradio_recv_sig-hvcc: golden/hvcc/hvfsig-q100e_nbx_hradio_recv_sig.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-q100f_hsl_dollar0_names-hvcc: golden/hvcc/hvfsig-q100f_hsl_dollar0_names.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+# Sub-canvases holding arrays, `#X coords` or a `graph` restore, flattened as hvcc does (s101_*: harness/testdata/sublets-cycle101/probes/; s101_e loads the abstraction s101e_abs.pd, s101_f s101f_sig.pd and s101f_vol.pd).
+hvfsig-s101_a-hvcc: golden/hvcc/hvfsig-s101_a.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-s101_b-hvcc: golden/hvcc/hvfsig-s101_b.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-s101_c-hvcc: golden/hvcc/hvfsig-s101_c.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-s101_d-hvcc: golden/hvcc/hvfsig-s101_d.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-s101_e-hvcc: golden/hvcc/hvfsig-s101_e.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+hvfsig-s101_f-hvcc: golden/hvcc/hvfsig-s101_f.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^

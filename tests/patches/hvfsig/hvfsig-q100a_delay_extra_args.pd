@@ -1,0 +1,7 @@
+#N canvas 0 0 400 300 10;
+#X obj 10 10 r Go;
+#X obj 10 40 delay 80 1 msec;
+#X obj 10 70 print D;
+#X obj 200 10 dac~;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;

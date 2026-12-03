@@ -1,0 +1,13 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 +~;
+#X obj 150 20 osc~ 300;
+#X obj 280 20 loadbang;
+#X obj 410 20 delay 50;
+#X msg 540 20 symbol x;
+#X obj 670 20 dac~;
+#X connect 1 0 0 1;
+#X connect 2 0 3 0;
+#X connect 3 0 4 0;
+#X connect 4 0 0 0;
+#X connect 0 0 5 0;
+#X connect 1 0 5 1;
