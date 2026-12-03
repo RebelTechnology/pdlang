@@ -2,8 +2,8 @@
 
 Design only: nothing here is built, no row of `docs/STATUS.md`, `docs/OBJECTS.md`, `docs/FORMS.md` or
 `harness/forms/*` moves. `clone` is refused in every mode today (`docs/FORMS.md` row `clone`;
-`harness/forms/vanilla-0.56-5.tsv`, the `clone` row; `python3 harness/forms/vanilla.py --scope` lists it among the
-pd-mode rows not lowered). The refusal text is `crates/pdlang-control/src/control/classes.rs` `B50_NOT_LOWERED`
+`harness/forms/vanilla-0.56-5.tsv`, the `clone` row; its compliance-suite rows `pvan_clone*` in
+`tests/cases/vanilla.mk` are `refused` in every mode). The refusal text is `crates/pdlang-control/src/control/classes.rs` `B50_NOT_LOWERED`
 ("class `clone` is not lowered by pdlang; hvcc rejects it too ..."). hvcc has no `clone` either, so hvcc mode keeps that refusal (C3, C5).
 
 The goal is G6 (every patch vanilla Pd accepts, matching libpd) for the vanilla object `clone`

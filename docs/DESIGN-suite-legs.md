@@ -533,3 +533,30 @@ kinds of cell no box inlet delivers, so no row of this reading can cover them: `
 class, reached by a send to the array's name: `; name sinesum ...`) and `inlet` / `outlet` / `receive`'s 19
 (reached through the parent's `[pd ...]` box or a send); counting them needs the reading to follow a send or a
 sub-patch boundary, or the scope to drop them.
+
+### Message-box rows built: the `covmsg` family
+
+Rank 1's first family is `tests/cases/covmsg.mk` (patches `tests/patches/covmsg/pcmsg_*.pd`, 16 patches, 32 rows,
+each `-libpd` / `-pdlang` with `exact` and `trace` against libpd). With it the reading is 437 of 791 cells, 55.2%
+(96 cells over 16 golden renders, 6.0 cells per render):
+
+| Objects | Cells covered | Patch |
+|---|---|---|
+| `&` `&&` `\|` `\|\|` `<<` `>>` | `0:bang` `0:float` `1:*` each (18) | `pcmsg_a_bitlog` |
+| `<` `<=` `>`; `>=` `==` `!=` | `0:bang` `0:float` `1:*`; `0:bang` `1:*` (15) | `pcmsg_b_cmp` |
+| `%` `*` `atan2` `div` `mod` `pow`; `+` `-` `/` | `0:bang` `1:*`; `0:bang` (15) | `pcmsg_c_arith` |
+| `max` `min` | `0:bang` `0:float` `1:*` (6) | `pcmsg_d_minmax` |
+| `random` | `0:bang` `1:*` (2) | `pcmsg_e_random` |
+| `-~` `/~` `max~` `min~` `pow~` | `0:float` (5) | `pcmsg_f_sigbin` |
+| `abs~`, `sqrt~` | `0:signal` (2) | `pcmsg_h_abs`, `pcmsg_j_sqrt` |
+| `rpole~` `rzero~` `rzero_rev~` | `0:clear` `0:float` `0:signal` `1:*` (12) | `pcmsg_m` / `n` / `o` |
+| `cpole~` `czero~` `czero_rev~` | `0:clear` `0:float` `0:signal` `1:*` `2:*` `3:*` (18) | `pcmsg_p` / `q` / `r` |
+| `bp~`; `vcf~` | `0:clear`; `0:clear` `2:*` (3) | `pcmsg_t_bp`, `pcmsg_u_vcf` |
+
+The candidate cells left out, with their cause: a float into the main inlet of `log~` `cos~` `dbtopow~` `dbtorms~`
+`exp~` `ftom~` `mtof~` `powtodb~` `rmstodb~` `wrap~` `tabread~` `tabread4~` `sqrt~` `rsqrt~` `abs~`, `lop~`'s `clear`,
+`hip~`'s `clear` / `float` / `ft1` / right inlet, `biquad~`'s `clear` / `list` / `set` and `bp~`'s q inlet are refused
+in both pd modes (a message edge into a signal-only object); `slop~`'s `set` is refused by name; the filters' `set`,
+`samphold~`'s `set` / `reset` and the `ftN` methods of `bp~` / `vcf~` compile but are ignored (their output differs
+from libpd, so no row holds them); `rsqrt~`'s `signal` differs from libpd by about 1 ulp; `max`'s `anything` makes Pd
+post `no method`, which would enter the trace.
