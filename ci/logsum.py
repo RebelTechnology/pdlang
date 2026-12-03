@@ -10,7 +10,7 @@ test, so a filtered `cargo test` shows the one crate that ran; a log whose every
 keeps its first, so a run of no test stays visible.
 
 Prints, in order: each tier / leg verdict line (`...: PASS`, `... tier: PASS`,
-`SWEEP PASS`, `test result:`), a report-only pdref run's band counts, the gated
+`SWEEP PASS`, `test result:`), every line holding `wall time` (each leg's time), a report-only pdref run's band counts, the gated
 pdref leg's per-mode counts and FELL / MISSING rows, the driven OWL library leg's (plibpd, cycle 122) tallies,
 its `plibpd moved (<mode>): N row(s) changed` total and FELL / TRACE / NEWERR / MISSING rows, the test suite's
 (`tests` leg) `validate:` / `check:` totals, validate errors and FAIL / MISSING rows, every failing cargo test name, the `failures:`
@@ -20,7 +20,7 @@ log is never echoed, so a gate run costs a screen of context, not thousands of
 lines; a log with no verdict line shows only its last 15 non-empty lines (cycle 157).
 Past `--max` lines (default 60) the middle is cut, except each gated leg's per-mode
 total line (`pdref-baseline mode=...`, `plibpd (<mode>): N rows`, `plibpd` / `fmpd`
-`moved (<mode>): N row(s) changed` and `gate (<mode>): N failure(s)`), kept in log order.
+`moved (<mode>): N row(s) changed` and `gate (<mode>): N failure(s)`) and each wall-time line, kept in log order.
 Exit 0 always (the gate's own exit code is what counts).
 """
 import gzip
@@ -29,27 +29,35 @@ import sys
 
 VERDICT = re.compile(r"(: (PASS|FAIL)\b|tier: (PASS|FAIL)|SWEEP (PASS|FAIL)|^test result: |"
                      r"RESULT\s*: (PASS|FAIL)|^EXIT=|"
-                     r"^pdcheck compat=|^refused only in |^pdcheck (leg )?wall time: |"  # pdcheck's tallies
-                     # a finished report-only pdref run: its band counts, wall time and end line
-                     r"^pdref summary: |^  banded by worst-channel |^  not banded: |^pdref tier wall time: |"
+                     r"^pdcheck compat=|^refused only in |"  # pdcheck's tallies
+                     # a finished report-only pdref run: its band counts and end line
+                     r"^pdref summary: |^  banded by worst-channel |^  not banded: |"
                      r"pdref tier: done|"
-                     # the gated pdref leg of `full`: per mode held / fell / still-low, its rows, time
-                     r"^pdref-baseline mode=|^pdref gate wall time |"
-                     # the driven OWL library leg (harness/plibpd.py): tallies, failure count, time
-                     r"^plibpd \(\S+\): \d+ rows|^plibpd gate \(\S+\): \d+ failure|^plibpd gate wall time |"
+                     # the gated pdref leg of `full`: per mode held / fell / still-low, its rows
+                     r"^pdref-baseline mode=|"
+                     # the driven OWL library leg (harness/plibpd.py): tallies, failure count
+                     r"^plibpd \(\S+\): \d+ rows|^plibpd gate \(\S+\): \d+ failure|"
                      # its count of rows moved vs the baseline (the per-row `moved` lines are not kept)
                      r"^plibpd moved \(\S+\): \d+ row\(s\) changed vs |"
-                     # the FascinationMachine vs libpd leg (harness/fmpd.py): moved total, failure count, time
+                     # the FascinationMachine vs libpd leg (harness/fmpd.py): moved total, failure count
                      r"^fmpd moved \(\S+\): \d+ row\(s\) changed vs |"
-                     r"^fmpd gate \(\S+\): \d+ failure|^fmpd gate wall time |"
-                     # the compliance test suite's leg (make -C tests validate check): its totals and time
-                     r"^validate: \d+ rows, |^check: \d+ passed, |^tests wall time: )")
+                     r"^fmpd gate \(\S+\): \d+ failure|"
+                     # the compliance test suite's leg (make -C tests validate check): its totals
+                     r"^validate: \d+ rows, |^check: \d+ passed, )")
 # a gated leg's per-mode total line (pdref held / fell counts, plibpd / fmpd moved and failure totals, the
 # test suite's validate and check totals): kept outside the cap, since a Definition of Done cites them and a
 # `full` run's summary is longer than it
 TOTAL = re.compile(r"^pdref-baseline mode=|^(plibpd|fmpd) moved \(\S+\): \d+ row\(s\) changed vs |"
                    r"^plibpd \(\S+\): \d+ rows|^(plibpd|fmpd) gate \(\S+\): \d+ failure|"
                    r"^validate: \d+ rows, |^check: \d+ passed, ")
+# any leg's wall-time line (`tests wall time: 578 s`, `plibpd gate wall time (libpd): 24 s`, `# wall time 253 s
+# of work`): kept, and kept outside the cap like a total line, so the summary holds every leg's time
+WALL = re.compile(r"wall time")
+
+
+def uncut(line):
+    """A summary line the `--max` cap never cuts: a per-mode total or a wall-time line."""
+    return bool(TOTAL.match(line) or WALL.search(line))
 # a row of the test suite that failed (tests/tools/report.py: `FAIL <row> <check> ...`, `MISSING <row> <check>`,
 # `ERROR ...`), or a validate error
 SUITE_ROW = re.compile(r"^(FAIL|MISSING) \S+-(libpd|pdlang|hvcc) \S+|^validate: (?!\d+ rows, )|^ERROR \S")
@@ -94,7 +102,8 @@ def summarise(lines, cap=60, drop_empty=False):
         ln = lines[i]
         if PDCHECK.match(ln) or PDREF_ROW.match(ln):
             out.append(ln[:400])  # the patch path is long; keep the panic message after it
-        elif VERDICT.search(ln) or TEST_FAIL.match(ln) or ROW.match(ln) or SUITE_ROW.match(ln):
+        elif (VERDICT.search(ln) or WALL.search(ln) or TEST_FAIL.match(ln) or ROW.match(ln)
+              or SUITE_ROW.match(ln)):
             out.append(ln[:200])
         elif ln.startswith("CI FAIL:") or ln.startswith("RESULT "):  # any tier's `RESULT ...` line
             out.append(ln[:300])
@@ -112,8 +121,8 @@ def summarise(lines, cap=60, drop_empty=False):
             uniq.append(x)
     if drop_empty:
         uniq = drop_empty_results(uniq)
-    rest = [k for k, x in enumerate(uniq) if not TOTAL.match(x)]
-    if len(rest) > cap:  # cut the middle of the other lines; every total line stays, in log order
+    rest = [k for k, x in enumerate(uniq) if not uncut(x)]
+    if len(rest) > cap:  # cut the middle of the other lines; every total and wall-time line stays, in log order
         cut = set(rest[cap // 2:len(rest) - cap // 2])
         kept, marked = [], False
         for k, x in enumerate(uniq):
@@ -174,6 +183,19 @@ def self_test():
     long_log = ([f"leg a{n:02d}: PASS" for n in range(50)] + totals[:5] + [f"leg b{n:02d}: PASS" for n in range(10)]
                 + totals[5:] + [f"leg c{n:02d}: PASS" for n in range(40)])
     long_out = summarise(long_log)
+    # a `full` run's wall-time lines (two pdcheck lines repeat, once per pd mode), among filler past the cap
+    walls = ["example wall time: 3 s", "inexact gate wall time: 325 s", "sweep (quick) wall time: 47 s",
+             "pdcheck wall time: 6 s", "pdcheck leg wall time: 6 s", "pdref wall time: 17.5 s",
+             "pdref gate wall time (libpd): 18 s", "plibpd gate wall time (libpd): 24 s",
+             "fmpd gate wall time (libpd): 5 s", "pdcheck wall time: 6 s", "pdcheck leg wall time: 6 s",
+             "pdref wall time: 17.3 s", "pdref gate wall time (pdlang): 18 s", "plibpd gate wall time (pdlang): 23 s",
+             "fmpd gate wall time (pdlang): 5 s", "tests wall time: 578 s", "extlib wall time: 7 s",
+             "vanilla-inv wall time: 9 s", "fm gate wall time: 157 s", "# wall time 253 s of work",
+             "plib gate wall time: 110 s"]
+    wall_log = [x for n, w in enumerate(walls)
+                for x in (f"leg w{n:02d}a: PASS", "noise", w, f"leg w{n:02d}b: PASS", f"leg w{n:02d}c: PASS")]
+    wall_out = summarise(wall_log)
+    walls_once = list(dict.fromkeys(walls))  # a repeated line is shown once, as every other line is
     # a filtered `cargo test`: one crate runs the match, the other test targets report `0 passed`
     empty_results = [f"test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; {n} filtered out; "
                      "finished in 0.00s" for n in range(10, 16)]
@@ -184,6 +206,11 @@ def self_test():
          totals + ["leg a00: PASS", "leg a29: PASS", "... 40 lines cut (grep the log) ...", "leg c10: PASS",
                    "leg c39: PASS"],
          ["leg a30: PASS", "leg b05: PASS", "leg c09: PASS", "(totals out of order)"]),
+        ("a log longer than the cap keeps every wall-time line, in log order, and cuts the rest's middle",
+         wall_out if [x for x in wall_out if WALL.search(x)] == walls_once else ["(wall times missing or out of order)"],
+         walls_once + ["leg w00a: PASS", "leg w09c: PASS", "... 3 lines cut (grep the log) ...", "leg w11a: PASS",
+                       "leg w20c: PASS"],
+         ["leg w10a: PASS", "leg w10b: PASS", "leg w10c: PASS", "noise", "(wall times missing or out of order)"]),
         ("a finished report-only pdref run is summarised, not a false alarm",
          summarise(report_only),
          ["pdref summary: 250 renders", "  banded by worst-channel snr(pd,pdlang): inf: 127",
