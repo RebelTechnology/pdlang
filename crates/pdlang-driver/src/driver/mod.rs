@@ -244,11 +244,6 @@ fn stamp(
     Ok(tm)
 }
 
-/// The mid-end level of a compile: `-O<n>`, or [`midend::DEFAULT_LEVEL`] without one.
-fn opt_level(o: &Options) -> u8 {
-    o.opt_level.unwrap_or(midend::DEFAULT_LEVEL)
-}
-
 /// Stamp the module for `target`, run the mid-end at `opt` and `unroll` ([`stamp`]), then the
 /// target's code generator once, so the IR printed afterwards is the optimised IR and carries what
 /// code generation adds (the `target-features` attributes): the same text `render-emit-ctx*` writes
@@ -841,9 +836,9 @@ fn emit_all(
         None => None,
     };
 
-    let opt = opt_level(o);
+    let opt = o.opt_level();
     let cpu = o.cpu.as_deref();
-    let unroll = o.sample_unroll;
+    let unroll = o.sample_unroll();
     match &dest.main {
         None => {
             // Standard output: `-S` only (the option parser checked it).

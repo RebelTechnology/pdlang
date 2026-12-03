@@ -72,7 +72,7 @@ pub fn emit_arm_object(module: &Module, out: &Path) -> Result<String, String> {
     emit_arm_object_opt(module, out, 0)
 }
 
-/// [`emit_arm_object`] at mid-end level `opt` (0..3, see [`midend::run`]).
+/// [`emit_arm_object`] at mid-end level `opt` (0..3 or [`midend::OS_LEVEL`], see [`midend::run`]).
 pub fn emit_arm_object_opt(module: &Module, out: &Path, opt: u8) -> Result<String, String> {
     emit_arm_object_cpu(module, out, opt, None)
 }
@@ -112,7 +112,7 @@ pub fn emit_object_for_triple(
     emit_object_for_triple_opt(module, out, triple_str, cpu, features, 0)
 }
 
-/// [`emit_object_for_triple`] at mid-end level `opt` (0..3, see [`midend::run`]).
+/// [`emit_object_for_triple`] at mid-end level `opt` (0..3 or [`midend::OS_LEVEL`], see [`midend::run`]).
 pub fn emit_object_for_triple_opt(
     module: &Module,
     out: &Path,
@@ -260,7 +260,7 @@ pub fn native_cpu_features(cpu: Option<&str>) -> (String, String) {
     }
 }
 
-/// [`emit_native_object`] at mid-end level `opt` (0..3, see [`midend::run`]).
+/// [`emit_native_object`] at mid-end level `opt` (0..3 or [`midend::OS_LEVEL`], see [`midend::run`]).
 pub fn emit_native_object_opt(module: &Module, out: &Path, opt: u8) -> Result<String, String> {
     emit_native_object_cpu(module, out, opt, None)
 }

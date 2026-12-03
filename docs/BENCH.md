@@ -1708,6 +1708,21 @@ by the cost model). `bash ci/gate.sh bench` at the default: every hvcc-mode row 
 ns/sample `<= hvcc` yes (native objects do not move). The scripts and logs: the loop's evidence
 `cycle358-worker2-43w59uwz/`.
 
+### `-Os`
+
+`-Os` (docs/CLI.md) is clang's `-Os` on LLVM 23.1.4: the `-O2` pipeline text (`opt` refuses `default<Os>`; clang's
+`-Os` prints the same `-print-pipeline-passes` text as its `-O2`, x86-64 and thumbv7em) with every defined function
+marked `optsize`, plus pdlang's size choices: no full-tick copy of a tick run (`midend::split_tick_runs`) and the
+sample-loop unroll 1 unless `-fsample-unroll=` is given. With `optsize` Arm's cost model runtime-unrolls no loop, so
+an `-Os` object is the same at every `-fsample-unroll=` value. test-osc's hvcc-mode thumbv7em `.text` (every
+`.text*` section; the unit test `midend::tests::thumbv7em_os_is_no_larger_than_hvcc` pins `-Os <= 1056` and
+`-Os <= -O2 -fsample-unroll=1`):
+
+| CPU | `-O2` | `-O2 -fsample-unroll=1` | `-Os` | hvcc (patch) |
+|---|---|---|---|---|
+| cortex-m4 | 700 | 396 | 384 | 1056 |
+| cortex-m7 | 688 | 376 | 360 | 1056 |
+
 The tables below are a5defd8f's measurement (the loops rolled, today's `-fsample-unroll=1`).
 
 ### Commands
