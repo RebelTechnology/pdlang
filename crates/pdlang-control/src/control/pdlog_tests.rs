@@ -149,9 +149,15 @@ fn creation_arg_by_mode() {
             e
         );
     }
-    // The other unops keep the refusal in the pd modes.
+    // The other unops' Pd creators read no argument: the front end's `drop_extra_bus_words` drops it with an
+    // `extra-arguments` warning before the plan sees the box, so `[sqrt 2]` is Pd's `[sqrt]`. The plan alone keeps
+    // the refusal (hvcc mode never drops it).
     let sq = body.replace("log 2", "sqrt 2");
     for m in PD_MODES {
+        let (p, w) = drop_extra_bus_words(&pp(&sq, m));
+        assert_eq!(w.len(), 1, "{:?}: {:?}", m, w);
+        assert_eq!(w[0].name, crate::control::warn::EXTRA_ARGUMENTS);
+        assert_eq!(static_prints(&p), vec![8f32.sqrt()], "{:?}", m);
         let e = ControlPlan::build(&pp(&sq, m)).unwrap_err();
         assert!(
             e.contains("a control unop takes no creation arg in hvcc"),
@@ -160,6 +166,14 @@ fn creation_arg_by_mode() {
             e
         );
     }
+    let (p, w) = drop_extra_bus_words(&pp(&sq, CompatMode::Hvcc));
+    assert!(w.is_empty(), "{:?}", w);
+    let e = ControlPlan::build(&p).unwrap_err();
+    assert!(
+        e.contains("a control unop takes no creation arg in hvcc"),
+        "{}",
+        e
+    );
 }
 
 /// Run-time queue: per metro tick a counter c into `[log]`'s right inlet, then 8 and a bang into its left, and c

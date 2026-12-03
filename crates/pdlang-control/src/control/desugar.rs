@@ -1709,7 +1709,11 @@ const HOST_ANNOTATIONS: [&str; 4] = ["@hv_param", "@hv_event", "@raw", "@owl"];
 ///
 /// The same holds for the arguments an `array` or `text` box's constructor never reads (Pd posts `warning: ...
 /// ignoring extra argument: ...` and builds the box without them, [`xargs`]): they are dropped with one
-/// `extra-arguments` warning per box when the box without them is one pdlang builds.
+/// `extra-arguments` warning per box when the box without them is one pdlang builds. And for the arguments past the
+/// last one a typed creator reads (the control unops, `f` / `float` / `i` / `int` / `spigot` / `moses` / `swap` /
+/// `change`, `stripnote`, `makenote`, the `mtof~` / `ftom~` families, `biquad~`'s sixth on: `xargs::typed_reads`),
+/// which Pd drops without a post: one `extra-arguments` warning per box, and the box keeps what Pd reads, so the
+/// class checks after this pass see the box Pd builds.
 pub fn drop_extra_bus_words(patch: &Patch) -> (Patch, Vec<Warning>) {
     if !patch.compat.follows_pd() {
         return (patch.clone(), Vec::new());
@@ -1717,14 +1721,34 @@ pub fn drop_extra_bus_words(patch: &Patch) -> (Patch, Vec<Warning>) {
     let mut out: Option<Patch> = None;
     let mut warns = Vec::new();
     for (k, n) in patch.nodes.iter().enumerate() {
-        if let Some((keep, cls)) = xargs::extra_words(n) {
+        if let Some(xargs::Extra { keep, class, posts }) = xargs::extra_words(n) {
             let words: Vec<String> = n.args[keep..].iter().map(xargs::word).collect();
             let mut read = vec![n.name.clone()];
             read.extend(n.args[..keep].iter().map(xargs::word));
-            let (what, verb) = if words.len() == 1 {
-                (format!("the extra argument `{}`", words[0]), "is")
+            let (what, verb, them) = if words.len() == 1 {
+                (format!("the extra argument `{}`", words[0]), "is", "it")
             } else {
-                (format!("the extra arguments `{}`", words.join(" ")), "are")
+                (
+                    format!("the extra arguments `{}`", words.join(" ")),
+                    "are",
+                    "them",
+                )
+            };
+            let why = if posts {
+                format!(
+                    "Pd's `{}` posts \"ignoring extra argument\" and builds the box without {}",
+                    class, them
+                )
+            } else {
+                let reads = match keep {
+                    0 => "reads no creation argument".to_string(),
+                    1 => "reads only its first creation argument".to_string(),
+                    k => format!("reads only its first {} creation arguments", k),
+                };
+                format!(
+                    "Pd's `{}` {} and ignores {} without a post",
+                    class, reads, them
+                )
             };
             warns.push(Warning::new(
                 super::warn::EXTRA_ARGUMENTS,
@@ -1732,13 +1756,11 @@ pub fn drop_extra_bus_words(patch: &Patch) -> (Patch, Vec<Warning>) {
                 cerr(
                     n,
                     &format!(
-                        "{} after `{}` {} ignored (Pd's `{}` posts \"ignoring extra argument\" and builds the box \
-                         without {})",
+                        "{} after `{}` {} ignored ({})",
                         what,
                         read.join(" "),
                         verb,
-                        cls,
-                        if words.len() == 1 { "it" } else { "them" }
+                        why
                     ),
                 ),
             ));

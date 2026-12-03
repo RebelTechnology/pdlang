@@ -51,3 +51,44 @@ pxarg_ttolist-libpd pxarg_ttolist-pdlang: golden/libpd/pxarg_ttolist.out
 	exact $@ $^
 	trace-except $@ $^ '^(warning: [a-z ]* ignoring extra argument: | [^ ]+)$$'
 	warned $@ $^ '`text` (object 2): the extra argument `9` after `text tolist tt` is ignored'
+
+# A typed class with creation arguments past the ones its Pd creator reads: `pd_typedmess` (src/m_class.c 1094-1156
+# at f009fd8d) takes one atom per wanted type and never reads the rest, and Pd posts nothing, so the trace is the
+# whole one. One patch per class shape: a control unop (`sqrt 2 9`), `f 3 2 1`, `stripnote 1`, `moses 5 9` (an
+# hvcc libs/pd abstraction with a default), `mtof~ 3`, `ftom~ 3` and `biquad~` with six arguments. hvcc mode refuses
+# them (tests/cases/hvrefused.mk), so no hvcc row.
+
+pxarg_unop-libpd pxarg_unop-pdlang: golden/libpd/pxarg_unop.out
+	exact $@ $^
+	trace $@ $^
+	warned $@ $^ '`sqrt` (object 2): the extra arguments `2 9` after `sqrt` are ignored'
+
+pxarg_f-libpd pxarg_f-pdlang: golden/libpd/pxarg_f.out
+	exact $@ $^
+	trace $@ $^
+	warned $@ $^ '`f` (object 1): the extra arguments `2 1` after `f 3` are ignored'
+
+pxarg_strip-libpd pxarg_strip-pdlang: golden/libpd/pxarg_strip.out
+	exact $@ $^
+	trace $@ $^
+	warned $@ $^ '`stripnote` (object 2): the extra argument `1` after `stripnote` is ignored'
+
+pxarg_moses-libpd pxarg_moses-pdlang: golden/libpd/pxarg_moses.out
+	exact $@ $^
+	trace $@ $^
+	warned $@ $^ '`moses` (object 2): the extra argument `9` after `moses 5` is ignored'
+
+pxarg_mtof-libpd pxarg_mtof-pdlang: golden/libpd/pxarg_mtof.out
+	exact $@ $^
+	trace $@ $^
+	warned $@ $^ '`mtof~` (object 1): the extra argument `3` after `mtof~` is ignored'
+
+pxarg_ftom-libpd pxarg_ftom-pdlang: golden/libpd/pxarg_ftom.out
+	exact $@ $^
+	trace $@ $^
+	warned $@ $^ '`ftom~` (object 1): the extra argument `3` after `ftom~` is ignored'
+
+pxarg_biquad-libpd pxarg_biquad-pdlang: golden/libpd/pxarg_biquad.out
+	exact $@ $^
+	trace $@ $^
+	warned $@ $^ '`biquad~` (object 1): the extra argument `7` after `biquad~ 0.5 -0.2 0.3 0.2 0.1` is ignored'
