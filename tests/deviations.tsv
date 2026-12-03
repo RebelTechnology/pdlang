@@ -629,8 +629,6 @@ pvan_toggle-hvcc	refused	hvcc mode does not lower `toggle`'s box probe (no argum
 pvan_toggle_a-hvcc	refused	hvcc mode does not lower `toggle`'s args probe: hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_toggle_q-hvcc	refused	hvcc mode does not lower `toggle`'s queue probe (the args probe plus an idle [r pin] -> [print p145q]): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_vu-hvcc	refused	hvcc mode does not lower `vu`'s box probe (no argument, every inlet fed): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
-pvan_vu-libpd	refused	`vu` is in the vanilla scope and its box probe (no argument, every inlet fed) is not lowered yet in libpd mode	docs/VANILLA-SCOPE.md
-pvan_vu-pdlang	refused	`vu` is in the vanilla scope and its box probe (no argument, every inlet fed) is not lowered yet in pdlang mode	docs/VANILLA-SCOPE.md
 pvan_vu_a-hvcc	refused	hvcc mode does not lower `vu`'s args probe: hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_vu_q-hvcc	refused	hvcc mode does not lower `vu`'s queue probe (the args probe plus an idle [r pin] -> [print p145q]): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_inlet-hvcc	refused	hvcc mode does not lower `inlet`'s box probe (no argument, every inlet fed): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md

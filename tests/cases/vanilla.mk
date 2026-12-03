@@ -228,7 +228,7 @@ pvan_toggle_q-hvcc:
 pvan_vu-hvcc:
 	refused $@ $^ '`vu` (object 4): class `vu` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don'"'"'t know how to parse object "vu")'
 pvan_vu-libpd pvan_vu-pdlang:
-	refused $@ $^ '`vu` (object 4): a message `vu` has no method for (Pd posts an error) is not lowered'
+	compiles $@ $^
 pvan_vu_a-hvcc:
 	refused $@ $^ '`vu` (object 4): is not a supported control target'
 pvan_vu_a-libpd pvan_vu_a-pdlang:
