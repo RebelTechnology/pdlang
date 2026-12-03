@@ -5618,6 +5618,13 @@ hvfsig-fh03_lfo_gater_like-hvcc: golden/hvcc/hvfsig-fh03_lfo_gater_like.out
 	fma $@ $^
 
 # `pow~`: a signal, argument or control exponent, fan-in, an unconnected left inlet, a dead `pow~`, a library shape (pw*: harness/testdata/pow-cycle99/probes/).
+# pw03, pw08 and pw20 take `snr` (tests/deviations.tsv): hvcc's C calls libm `powf` on each sample with the exponent
+# in a signal buffer, while pdlang's constant exponent lets LLVM fold `pow` by 0.5 into `sqrt` and by 2 into a
+# multiply, and glibc's `powf` parts from those by an ulp on some samples. Their WASM_GOLDEN argument: wasm's `powf`
+# parts from glibc's there too, so their wasm32 rows are judged against hvcc's emcc build (tests/README.md, "Targets").
+WASM_GOLDEN.hvfsig-pw03_k_frac := 1
+WASM_GOLDEN.hvfsig-pw08_neg_base := 1
+WASM_GOLDEN.hvfsig-pw20_ctl_symbol := 1
 hvfsig-pw01_sig_sig-hvcc: golden/hvcc/hvfsig-pw01_sig_sig.out
 	exact $@ $^
 	trace $@ $^
@@ -5629,7 +5636,7 @@ hvfsig-pw02_k_int-hvcc: golden/hvcc/hvfsig-pw02_k_int.out
 	fma $@ $^
 
 hvfsig-pw03_k_frac-hvcc: golden/hvcc/hvfsig-pw03_k_frac.out
-	exact $@ $^
+	snr $@ $^ 174.10
 	trace $@ $^
 	fma $@ $^
 
@@ -5654,7 +5661,7 @@ hvfsig-pw07_symarg-hvcc: golden/hvcc/hvfsig-pw07_symarg.out
 	fma $@ $^
 
 hvfsig-pw08_neg_base-hvcc: golden/hvcc/hvfsig-pw08_neg_base.out
-	exact $@ $^
+	snr $@ $^ 174.73
 	trace $@ $^
 	fma $@ $^
 
@@ -5714,7 +5721,7 @@ hvfsig-pw19_ctl_left-hvcc: golden/hvcc/hvfsig-pw19_ctl_left.out
 	fma $@ $^
 
 hvfsig-pw20_ctl_symbol-hvcc: golden/hvcc/hvfsig-pw20_ctl_symbol.out
-	exact $@ $^
+	snr $@ $^ 171.86
 	trace $@ $^
 	fma $@ $^
 
