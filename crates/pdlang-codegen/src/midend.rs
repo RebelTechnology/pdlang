@@ -18,7 +18,15 @@
 //! FascinationMachineI 64 -> 95 ns/sample) and `no-speculate-blocks` (it turned the scan's rarely
 //! taken "earliest event so far" branch into selects, a loop-carried compare + cmov chain:
 //! FascinationMachineIII in libpd mode 106 -> 212 ns/sample). Regenerate them with
-//! `gen_pipelines.sh` + `splice_pipelines.py` there when LLVM changes.
+//! `gen_pipelines.sh` there when LLVM changes: its output is `pipelines.txt`, one line per pipeline, and
+//! each `PIPELINE_*` constant below is its line with `slp-vectorizer,` removed (a test checks both).
+//!
+//! The size level [`OS_LEVEL`] (`-Os`) is clang's `-Os`: LLVM 23 has no `default<Os>` pipeline (`opt`
+//! refuses it: "use O2 in conjunction with the optsize attribute"), and clang's `-Os` runs the text of
+//! `default<O2>` with every defined function marked `optsize` ([`mark_optsize`]), which the passes and
+//! the code generator read (the Arm cost model then runtime-unrolls no loop). pdlang's `-Os` also skips
+//! [`split_tick_runs`] (it copies a tick run's body) and its sample-loop unroll default is 1
+//! ([`default_sample_unroll`]).
 //!
 //! The `TargetMachine` passed in must be the one the module is then emitted with, so the pipeline
 //! sees the target's data layout and cost model (the module is stamped for it first).
@@ -37,16 +45,52 @@ pub const DEFAULT_LEVEL: u8 = 2;
 const PIPELINE_O1: &str = "memprof-remove-attributes,annotation2metadata,forceattrs,inferattrs,coro-early,function<eager-inv>(ee-instrument<>,lower-expect,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;no-switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,sroa<modify-cfg>,early-cse<>),openmp-opt,ipsccp,called-value-propagation,globalopt,function<eager-inv>(mem2reg,instcombine<max-iterations=1;no-verify-fixpoint>,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>),always-inline,require<globals-aa>,function(invalidate<aa>),require<profile-summary>,cgscc(devirt<4>(inline,function-attrs<skip-non-recursive-function-attrs>,function<eager-inv;no-rerun>(sroa<modify-cfg>,early-cse<memssa>,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,instcombine<max-iterations=1;no-verify-fixpoint>,libcalls-shrinkwrap,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,reassociate,loop-mssa(loop-instsimplify,loop-simplifycfg,licm<no-allowspeculation>,loop-rotate<header-duplication;no-prepare-for-lto;no-check-exit-count>,licm<allowspeculation>,simple-loop-unswitch<no-nontrivial;trivial>),simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,instcombine<max-iterations=1;no-verify-fixpoint>,loop(loop-idiom,indvars,loop-deletion,loop-unroll-full),sroa<modify-cfg>,memcpyopt,sccp,bdce,instcombine<max-iterations=1;no-verify-fixpoint>,coro-elide,adce,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,instcombine<max-iterations=1;no-verify-fixpoint>),function-attrs,function(require<should-not-run-function-passes>),coro-split,coro-annotation-elide)),deadargelim,coro-cleanup,globalopt,globaldce,elim-avail-extern,rpo-function-attrs,recompute-globalsaa,function<eager-inv>(drop-unnecessary-assumes,float2int,lower-constant-intrinsics,loop(loop-rotate<header-duplication;no-prepare-for-lto;check-exit-count>,loop-deletion,loop-interchange),loop-distribute,inject-tli-mappings,loop-vectorize<no-interleave-forced-only;vectorize-forced-only;>,drop-unnecessary-assumes,infer-alignment,loop-load-elim,instcombine<max-iterations=1;no-verify-fixpoint>,simplifycfg<bonus-inst-threshold=1;forward-switch-cond;switch-range-to-icmp;switch-to-arithmetic;switch-to-lookup;keep-loops;hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,vector-combine,instcombine<max-iterations=1;no-verify-fixpoint>,loop-unroll<O1>,transform-warning,sroa<preserve-cfg;aggregate-to-vector>,infer-alignment,instcombine<max-iterations=1;no-verify-fixpoint>,loop-mssa(licm<allowspeculation>),alignment-from-assumptions,loop-sink,instsimplify,div-rem-pairs,mergeicmps,expand-memcmp,tailcallelim,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;speculate-unpredictables>),alloc-token,globaldce,constmerge,cg-profile,rel-lookup-table-converter,lower-comment-string,function(annotation-remarks)";
 const PIPELINE_O2: &str = "memprof-remove-attributes,annotation2metadata,forceattrs,inferattrs,coro-early,function<eager-inv>(ee-instrument<>,lower-expect,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;no-switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,sroa<modify-cfg>,early-cse<>),openmp-opt,ipsccp,called-value-propagation,globalopt,function<eager-inv>(mem2reg,instcombine<max-iterations=1;no-verify-fixpoint>,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>),always-inline,require<globals-aa>,function(invalidate<aa>),require<profile-summary>,cgscc(devirt<4>(inline,function-attrs<skip-non-recursive-function-attrs>,openmp-opt-cgscc,function<eager-inv;no-rerun>(sroa<modify-cfg>,early-cse<memssa>,speculative-execution<only-if-divergent-target>,jump-threading,correlated-propagation,jump-table-to-switch,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,instcombine<max-iterations=1;no-verify-fixpoint>,aggressive-instcombine,libcalls-shrinkwrap,tailcallelim,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,reassociate,constraint-elimination,loop-mssa(loop-instsimplify,loop-simplifycfg,licm<no-allowspeculation>,loop-rotate<header-duplication;no-prepare-for-lto;no-check-exit-count>,licm<allowspeculation>,simple-loop-unswitch<no-nontrivial;trivial>),simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,instcombine<max-iterations=1;no-verify-fixpoint>,loop(loop-idiom,indvars,extra-simple-loop-unswitch-passes,loop-deletion,loop-unroll-full),sroa<modify-cfg>,vector-combine,mldst-motion<no-split-footer-bb>,gvn<>,sccp,bdce,instcombine<max-iterations=1;no-verify-fixpoint>,dfa-jump-threading,jump-threading,correlated-propagation,adce,memcpyopt,dse,move-auto-init,loop-mssa(licm<allowspeculation>),coro-elide,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;switch-to-arithmetic;no-switch-to-lookup;keep-loops;hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,instcombine<max-iterations=1;no-verify-fixpoint>),function-attrs,function(require<should-not-run-function-passes>),coro-split,coro-annotation-elide)),deadargelim,coro-cleanup,globalopt,globaldce,elim-avail-extern,rpo-function-attrs,recompute-globalsaa,function<eager-inv>(drop-unnecessary-assumes,float2int,lower-constant-intrinsics,loop(loop-rotate<header-duplication;no-prepare-for-lto;check-exit-count>,loop-deletion,loop-interchange),loop-distribute,inject-tli-mappings,loop-vectorize<no-interleave-forced-only;no-vectorize-forced-only;>,drop-unnecessary-assumes,infer-alignment,loop-load-elim,instcombine<max-iterations=1;no-verify-fixpoint>,simplifycfg<bonus-inst-threshold=1;forward-switch-cond;switch-range-to-icmp;switch-to-arithmetic;switch-to-lookup;keep-loops;hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,vector-combine,instcombine<max-iterations=1;no-verify-fixpoint>,loop-unroll<O2>,transform-warning,sroa<preserve-cfg;aggregate-to-vector>,infer-alignment,instcombine<max-iterations=1;no-verify-fixpoint>,loop-mssa(licm<allowspeculation>),alignment-from-assumptions,loop-sink,instsimplify,div-rem-pairs,mergeicmps,expand-memcmp,tailcallelim,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;speculate-unpredictables>),alloc-token,globaldce,constmerge,cg-profile,rel-lookup-table-converter,lower-comment-string,function(annotation-remarks)";
 const PIPELINE_O3: &str = "memprof-remove-attributes,annotation2metadata,forceattrs,inferattrs,coro-early,function<eager-inv>(ee-instrument<>,lower-expect,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;no-switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,sroa<modify-cfg>,early-cse<>,callsite-splitting),openmp-opt,ipsccp,called-value-propagation,globalopt,function<eager-inv>(mem2reg,instcombine<max-iterations=1;no-verify-fixpoint>,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>),always-inline,require<globals-aa>,function(invalidate<aa>),require<profile-summary>,cgscc(devirt<4>(inline,function-attrs<skip-non-recursive-function-attrs>,argpromotion,openmp-opt-cgscc,function<eager-inv;no-rerun>(sroa<modify-cfg>,early-cse<memssa>,speculative-execution<only-if-divergent-target>,jump-threading,correlated-propagation,jump-table-to-switch,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,instcombine<max-iterations=1;no-verify-fixpoint>,aggressive-instcombine,libcalls-shrinkwrap,tailcallelim,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,reassociate,constraint-elimination,loop-mssa(loop-instsimplify,loop-simplifycfg,licm<no-allowspeculation>,loop-rotate<header-duplication;no-prepare-for-lto;no-check-exit-count>,licm<allowspeculation>,simple-loop-unswitch<nontrivial;trivial>),simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,instcombine<max-iterations=1;no-verify-fixpoint>,loop(loop-idiom,indvars,extra-simple-loop-unswitch-passes,loop-deletion,loop-unroll-full),sroa<modify-cfg>,vector-combine,mldst-motion<no-split-footer-bb>,gvn<>,sccp,bdce,instcombine<max-iterations=1;no-verify-fixpoint>,dfa-jump-threading,jump-threading,correlated-propagation,adce,memcpyopt,dse,move-auto-init,loop-mssa(licm<allowspeculation>),coro-elide,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;switch-to-arithmetic;no-switch-to-lookup;keep-loops;hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,instcombine<max-iterations=1;no-verify-fixpoint>),function-attrs,function(require<should-not-run-function-passes>),coro-split,coro-annotation-elide)),deadargelim,coro-cleanup,globalopt,globaldce,elim-avail-extern,rpo-function-attrs,recompute-globalsaa,function<eager-inv>(drop-unnecessary-assumes,float2int,lower-constant-intrinsics,chr,loop(loop-rotate<header-duplication;no-prepare-for-lto;check-exit-count>,loop-deletion,loop-interchange),loop-distribute,inject-tli-mappings,loop-vectorize<no-interleave-forced-only;no-vectorize-forced-only;>,drop-unnecessary-assumes,infer-alignment,loop-load-elim,instcombine<max-iterations=1;no-verify-fixpoint>,simplifycfg<bonus-inst-threshold=1;forward-switch-cond;switch-range-to-icmp;switch-to-arithmetic;switch-to-lookup;keep-loops;hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,vector-combine,instcombine<max-iterations=1;no-verify-fixpoint>,loop-unroll<O3>,transform-warning,sroa<preserve-cfg;aggregate-to-vector>,infer-alignment,instcombine<max-iterations=1;no-verify-fixpoint>,loop-mssa(licm<allowspeculation>),alignment-from-assumptions,loop-sink,instsimplify,div-rem-pairs,mergeicmps,expand-memcmp,tailcallelim,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;speculate-unpredictables>),alloc-token,globaldce,constmerge,cg-profile,rel-lookup-table-converter,lower-comment-string,function(annotation-remarks)";
+// `gen_pipelines.sh`'s `Os` line is `default<O2>`'s text, as clang's `-Os` runs it.
+const PIPELINE_OS: &str = PIPELINE_O2;
 // END GENERATED PIPELINES
 
-/// The new-pass-manager pipeline text for `level` (above 3 means 3), or `None` for `0` (no pipeline).
+/// The level `-Os` selects (the module doc): [`OS_LEVEL`]'s pipeline is `PIPELINE_OS`, every defined
+/// function is marked `optsize`, [`split_tick_runs`] does not run and the sample-loop unroll default is 1.
+pub const OS_LEVEL: u8 = b's';
+
+/// The new-pass-manager pipeline text for `level` ([`OS_LEVEL`]'s, or `1`..`3`'s, another level above
+/// 3 meaning 3), or `None` for `0` (no pipeline).
 pub(crate) fn pipeline(level: u8) -> Option<&'static str> {
     match level {
         0 => None,
         1 => Some(PIPELINE_O1),
         2 => Some(PIPELINE_O2),
+        OS_LEVEL => Some(PIPELINE_OS),
         _ => Some(PIPELINE_O3),
     }
+}
+
+/// The sample loops' unroll limit at `level` when none is given (`-fsample-unroll=`): 1 at [`OS_LEVEL`],
+/// [`DEFAULT_SAMPLE_UNROLL`] at the others.
+pub fn default_sample_unroll(level: u8) -> u8 {
+    if level == OS_LEVEL {
+        1
+    } else {
+        DEFAULT_SAMPLE_UNROLL
+    }
+}
+
+/// Mark every function `module` defines (one with a body) `optsize`, keeping the attribute where a
+/// function already has it; returns how many functions were marked. clang's `-Os` sets it on every
+/// definition: the passes (the inliner's and unroller's thresholds) and the code generator read it.
+pub fn mark_optsize(module: &Module) -> usize {
+    let kind = Attribute::get_named_enum_kind_id("optsize");
+    let attr = module.get_context().create_enum_attribute(kind, 0);
+    let mut marked = 0;
+    for f in module.get_functions() {
+        if f.count_basic_blocks() > 0
+            && f.get_enum_attribute(AttributeLoc::Function, kind).is_none()
+        {
+            f.add_attribute(AttributeLoc::Function, attr);
+            marked += 1;
+        }
+    }
+    marked
 }
 
 /// Mark every function `module` defines or declares `nounwind`, keeping the attribute where a
@@ -83,10 +127,11 @@ pub fn mark_nounwind(module: &Module) -> usize {
 /// search of 16 or more nodes (its threshold) is left to re-roll; the 8-slot per-delay searches it
 /// skipped stay straight-line.
 ///
-/// Before the pipeline (any level but `0`), [`split_tick_runs`], then for a thumbv7em object the
-/// sample loops' unroll limit [`DEFAULT_SAMPLE_UNROLL`] ([`run_unroll`]).
+/// Before the pipeline (any level but `0`), [`split_tick_runs`] (not at [`OS_LEVEL`], which marks every
+/// function `optsize` instead, [`mark_optsize`]), then for a thumbv7em object the sample loops' unroll
+/// limit [`default_sample_unroll`] of `level` ([`run_unroll`]).
 pub fn run(module: &Module, tm: &TargetMachine, level: u8) -> Result<(), String> {
-    run_unroll(module, tm, level, DEFAULT_SAMPLE_UNROLL)
+    run_unroll(module, tm, level, default_sample_unroll(level))
 }
 
 /// The values of the sample loops' unroll limit (`-fsample-unroll=`, [`run_unroll`]).
@@ -120,7 +165,11 @@ pub fn run_unroll(
     let Some(passes) = pipeline(level) else {
         return Ok(());
     };
-    split_tick_runs(module);
+    if level == OS_LEVEL {
+        mark_optsize(module);
+    } else {
+        split_tick_runs(module);
+    }
     if tm
         .get_triple()
         .as_str()
@@ -826,11 +875,15 @@ mod tests {
     /// -O0 has no pipeline; O1 has no vectoriser, O2 / O3 loop vectorisation (clang's levels); no
     /// level has the SLP vectoriser (B126); every simplifycfg keeps loops and does not speculate
     /// blocks (the module doc).
+    ///
+    /// `-Os` runs O2's text, as clang's `-Os` does in LLVM 23 (the module doc).
     #[test]
     fn pipeline_text_follows_clang_levels() {
         assert_eq!(pipeline(0), None);
-        let p: Vec<&str> = (1..=3).map(|n| pipeline(n).unwrap()).collect();
+        let mut p: Vec<&str> = (1..=3).map(|n| pipeline(n).unwrap()).collect();
         assert_eq!(pipeline(4), Some(p[2]));
+        assert_eq!(pipeline(OS_LEVEL), Some(p[1]));
+        p.push(pipeline(OS_LEVEL).unwrap());
         assert!(p[0].contains("loop-vectorize<no-interleave-forced-only;vectorize-forced-only;>"));
         for t in &p[1..] {
             assert!(
@@ -845,6 +898,45 @@ mod tests {
         }
     }
 
+    /// Each pipeline is `gen_pipelines.sh`'s line for its level (`pipelines.txt`: O1, O2, O3, Os) with
+    /// `slp-vectorizer,` removed, which the generated line has at O2, O3 and Os.
+    #[test]
+    fn pipelines_are_the_generators_lines() {
+        let txt = include_str!("../../../harness/testdata/midend-cycle113/pipelines.txt");
+        let lines: Vec<&str> = txt.lines().collect();
+        let levels = [1, 2, 3, OS_LEVEL];
+        assert_eq!(lines.len(), levels.len(), "one line per level");
+        for (line, level) in lines.iter().zip(levels) {
+            let want = line.replace("slp-vectorizer,", "");
+            assert_eq!(pipeline(level), Some(want.as_str()), "level {}", level);
+            assert_eq!(
+                line.contains("slp-vectorizer,"),
+                level != 1,
+                "level {}",
+                level
+            );
+        }
+    }
+
+    /// [`mark_optsize`] marks every defined function and no declaration, once.
+    #[test]
+    fn mark_optsize_marks_the_definitions() {
+        let ctx = Context::create();
+        let m = osc_module(&ctx);
+        let defined = m
+            .get_functions()
+            .filter(|f| f.count_basic_blocks() > 0)
+            .count();
+        assert!(defined > 0 && defined < m.get_functions().count());
+        assert_eq!(mark_optsize(&m), defined);
+        assert_eq!(mark_optsize(&m), 0);
+        let kind = Attribute::get_named_enum_kind_id("optsize");
+        for f in m.get_functions() {
+            let has = f.get_enum_attribute(AttributeLoc::Function, kind).is_some();
+            assert_eq!(has, f.count_basic_blocks() > 0);
+        }
+    }
+
     /// Every level's pipeline text parses and runs on every target.
     #[test]
     fn every_level_runs_on_every_target() {
@@ -855,7 +947,7 @@ mod tests {
             tm_for(crate::ARM_TRIPLE, crate::ARM_CPU, crate::ARM_FEATURES),
             m7_tm(),
         ] {
-            for n in 1..=3 {
+            for n in [1, 2, 3, OS_LEVEL] {
                 let m = osc_module(&ctx);
                 m.set_triple(&tm.get_triple());
                 m.set_data_layout(&tm.get_target_data().get_data_layout());
@@ -947,9 +1039,14 @@ mod tests {
 
     /// `m`'s object for `tm` at -O2 through [`run_unroll`] with the sample-loop unroll `n`; with its -O2 IR.
     fn object_of(m: &Module, tm: &TargetMachine, n: u8) -> (Vec<u8>, String) {
+        object_at(m, tm, 2, n)
+    }
+
+    /// `m`'s object for `tm` at `level` through [`run_unroll`] with the sample-loop unroll `n`; with its IR.
+    fn object_at(m: &Module, tm: &TargetMachine, level: u8, n: u8) -> (Vec<u8>, String) {
         m.set_triple(&tm.get_triple());
         m.set_data_layout(&tm.get_target_data().get_data_layout());
-        run_unroll(m, tm, 2, n).unwrap();
+        run_unroll(m, tm, level, n).unwrap();
         assert!(m.verify().is_ok());
         let obj = tm
             .write_to_memory_buffer(m, inkwell::targets::FileType::Object)
@@ -1128,6 +1225,55 @@ mod tests {
             let (pobj, pir) = pragma_object(&exp_ctx_module(&ctx), &tm, 2);
             assert_eq!(process_stores(&pir), 6, "the pragma forces it\n{}", pir);
             assert!(text_bytes(&pobj) > text_bytes(&obj1));
+        }
+    }
+
+    /// hvcc's test-osc in hvcc mode on thumbv7em (cortex-m4 and cortex-m7) at `-Os` ([`run`], its default
+    /// unroll 1): every defined function `optsize`, the sample loop rolled (two `dac~` stores), and a `.text` at
+    /// most hvcc's 1056 bytes of patch code (G4) and no larger than `-O2 -fsample-unroll=1`'s (docs/BENCH.md
+    /// "Cortex-M runtime unrolling" records the three sizes this prints). An `-Os` object with the unroll 2 or 4
+    /// is the same object: the cost model runtime-unrolls no `optsize` loop.
+    #[test]
+    fn thumbv7em_os_is_no_larger_than_hvcc() {
+        for tm in arm_tms() {
+            let ctx = Context::create();
+            let m = osc_ctx_module(&ctx);
+            m.set_triple(&tm.get_triple());
+            m.set_data_layout(&tm.get_target_data().get_data_layout());
+            run(&m, &tm, OS_LEVEL).unwrap();
+            assert!(m.verify().is_ok());
+            assert_eq!(mark_optsize(&m), 0, "every definition is optsize");
+            let ir = m.print_to_string().to_string();
+            assert_eq!(process_stores(&ir), 2, "{}", ir);
+            let obj = tm
+                .write_to_memory_buffer(&m, inkwell::targets::FileType::Object)
+                .unwrap();
+            let os = text_bytes(obj.as_slice());
+            let (o2, o2u1) = (
+                text_bytes(&osc_object(&tm, DEFAULT_SAMPLE_UNROLL).0),
+                text_bytes(&osc_object(&tm, 1).0),
+            );
+            eprintln!(
+                "{:?} .text: -O2 {} -O2 -fsample-unroll=1 {} -Os {}",
+                tm.get_triple(),
+                o2,
+                o2u1,
+                os
+            );
+            assert!(os <= 1056, "-Os .text {} > hvcc's 1056", os);
+            assert!(
+                os <= o2u1,
+                "-Os .text {} > -O2 -fsample-unroll=1's {}",
+                os,
+                o2u1
+            );
+            // `optsize` stops the Arm cost model's runtime unroll: a larger limit unrolls nothing more.
+            for n in [2, 4] {
+                let ctx = Context::create();
+                let (o, irn) = object_at(&osc_ctx_module(&ctx), &tm, OS_LEVEL, n);
+                assert_eq!(process_stores(&irn), 2, "{} {}", n, irn);
+                assert_eq!(o, obj.as_slice(), "{:?} {}", tm.get_triple(), n);
+            }
         }
     }
 

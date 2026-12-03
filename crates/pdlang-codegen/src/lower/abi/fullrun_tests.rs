@@ -193,3 +193,22 @@ fn only_an_optimised_pd_mode_tick_run_is_split() {
         assert!(!m.print_to_string().to_string().contains(".part"));
     }
 }
+
+/// `-Os` does not split a pd-mode tick run (the copy doubles its body's code), which -O2 does.
+#[test]
+fn os_does_not_split_a_tick_run() {
+    let text = probe("lop~ 500", None, "");
+    crate::init_all_targets();
+    let tm = host_tm();
+    for mode in PD_MODES {
+        for (level, split) in [(2, true), (crate::midend::OS_LEVEL, false)] {
+            let c = Context::create();
+            let m = ctx_module(&c, &text, mode, DEFAULT_MAX_SR);
+            m.set_triple(&tm.get_triple());
+            m.set_data_layout(&tm.get_target_data().get_data_layout());
+            crate::midend::run(&m, &tm, level).expect("mid-end");
+            let ir = m.print_to_string().to_string();
+            assert_eq!(ir.contains(".part"), split, "{mode:?} level {level}\n{ir}");
+        }
+    }
+}

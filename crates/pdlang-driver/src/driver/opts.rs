@@ -39,7 +39,8 @@ pub(crate) struct Options {
     /// On the thumbv7em target `-mcpu=<cpu>` (the last one wins), one of
     /// [`pdlang_codegen::ARM_CPUS`]; `None` = cortex-m4.
     pub(crate) cpu: Option<String>,
-    /// `-O<n>`: the mid-end level (`pdlang_codegen::midend`); `None` means -O2 (docs/CLI.md).
+    /// `-O<n>` / `-Os` (`pdlang_codegen::midend::OS_LEVEL`), the last one: the mid-end level
+    /// (`pdlang_codegen::midend`); `None` means -O2 (docs/CLI.md, [`Options::opt_level`]).
     pub(crate) opt_level: Option<u8>,
     /// `-g`: accepted and recorded; no debug information is emitted yet.
     pub(crate) debug: bool,
@@ -92,10 +93,10 @@ pub(crate) struct Options {
     /// `-fprecision=<double|single>`, the last one; `None` = not given (double in the pd modes).
     /// [`Options::precision`] is the resolved value.
     pub(crate) precision_flag: Option<pdlang_front::pdparse::Precision>,
-    /// `-fsample-unroll=<1|2|4>` (the last one wins; default
-    /// [`pdlang_codegen::midend::DEFAULT_SAMPLE_UNROLL`]): the most the mid-end runtime-unrolls a
-    /// sample loop by on thumbv7em (`pdlang_codegen::midend::run_unroll`); other targets ignore it.
-    pub(crate) sample_unroll: u8,
+    /// `-fsample-unroll=<1|2|4>`, the last one; `None` = not given. [`Options::sample_unroll`] is
+    /// the resolved value: the most the mid-end runtime-unrolls a sample loop by on thumbv7em
+    /// (`pdlang_codegen::midend::run_unroll`); other targets ignore it.
+    pub(crate) sample_unroll_flag: Option<u8>,
     /// `--symbol-prefix=<id>` (the last one wins): prepended to the names of the entry points the
     /// object DEFINES (`pdlang_init`, ...), so two objects compiled with different prefixes link
     /// into one binary without colliding. Empty (the default, no flag): today's names, so default
@@ -214,6 +215,21 @@ impl Options {
     pub(crate) fn finite_math_only(&self) -> bool {
         self.finite_math.is_some()
     }
+
+    /// The mid-end level of the compile: the last `-O<x>`, else
+    /// [`pdlang_codegen::midend::DEFAULT_LEVEL`].
+    pub(crate) fn opt_level(&self) -> u8 {
+        self.opt_level
+            .unwrap_or(pdlang_codegen::midend::DEFAULT_LEVEL)
+    }
+
+    /// The sample-loop unroll limit the compile uses: the last `-fsample-unroll=` wherever it is
+    /// in the command line, else the level's default
+    /// ([`pdlang_codegen::midend::default_sample_unroll`]: 1 at `-Os`, 2 at the others).
+    pub(crate) fn sample_unroll(&self) -> u8 {
+        self.sample_unroll_flag
+            .unwrap_or_else(|| pdlang_codegen::midend::default_sample_unroll(self.opt_level()))
+    }
 }
 
 /// What the command line asks for.
@@ -280,8 +296,11 @@ OPTIONS:
   -mcpu=<cpu>             The CPU of the thumbv7em-none-eabihf target: cortex-m4 (the default:
                           FPv4-SP-D16, the OWL2) or cortex-m7 (FPv5-D16, the OWL3). Not with
                           another --target.
-  -O0, -O1, -O2, -O3      The LLVM IR optimisation level. -O0 runs no optimisation
-                          pipeline; -O1..-O3 run LLVM's default<O1>..<O3>. The default is -O2.
+  -O0, -O1, -O2, -O3, -Os The LLVM IR optimisation level (the last one wins). -O0 runs no
+                          optimisation pipeline; -O1..-O3 run LLVM's default<O1>..<O3>. The
+                          default is -O2. -Os optimises for size, as clang's -Os: the -O2
+                          pipeline with every function marked optsize, no full-tick copy of
+                          a tick run's loop, and -fsample-unroll=1 unless one is given.
   -g                      Accepted. No debug information is emitted yet.
   -MD                     Write a make dependency file next to the output (<output>.d):
                           the patch and every abstraction it loads.
@@ -322,9 +341,9 @@ OPTIONS:
                           single precision already:
                           single changes nothing there and double is an error.
   -fsample-unroll=<1|2|4> On thumbv7em: the most a per-sample loop is unrolled by, 1 (rolled),
-                          2 (the default) or 4 (LLVM's own choice for Cortex-M). Unrolling
-                          makes the loop faster and the code larger; a loop LLVM would not
-                          unroll stays rolled. Other targets ignore it.
+                          2 (the default; 1 at -Os) or 4 (LLVM's own choice for Cortex-M).
+                          Unrolling makes the loop faster and the code larger; a loop LLVM
+                          would not unroll stays rolled. Other targets ignore it.
   --embed-file=<file>     Embed this sound file in the object for every soundfiler read at load
                           whose file name finds it (the patch's folder, then each -I folder;
                           libpd and pdlang mode). Repeatable.
@@ -437,6 +456,7 @@ const KNOWN: &[&str] = &[
     "-O1",
     "-O2",
     "-O3",
+    "-Os",
     "-g",
     "-MD",
     "-MF",
@@ -935,7 +955,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         finite_math: None,
         math_host: false,
         precision_flag: None,
-        sample_unroll: pdlang_codegen::midend::DEFAULT_SAMPLE_UNROLL,
+        sample_unroll_flag: None,
         sym_prefix: String::new(),
         warn: WarnOptions::default(),
     };
@@ -980,6 +1000,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
             }
             "-emit-header" | "--emit-header" => o.emit_header = Some(None),
             "-O0" | "-O1" | "-O2" | "-O3" => o.opt_level = Some(a.as_bytes()[2] - b'0'),
+            "-Os" => o.opt_level = Some(pdlang_codegen::midend::OS_LEVEL),
             "-o" => o.output = Some(sep_value("-o")?),
             "-MF" => o.depfile_path = Some(sep_value("-MF")?),
             "-I" => o.include.push(sep_value("-I")?),
@@ -1036,7 +1057,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
                 o.precision_flag = Some(parse_precision(&a["-fprecision=".len()..])?)
             }
             _ if a.starts_with("-fsample-unroll=") => {
-                o.sample_unroll = parse_sample_unroll(&a["-fsample-unroll=".len()..])?
+                o.sample_unroll_flag = Some(parse_sample_unroll(&a["-fsample-unroll=".len()..])?)
             }
             _ if a.starts_with("--symbol-prefix=") => {
                 o.sym_prefix = parse_sym_prefix(&a["--symbol-prefix=".len()..])?
@@ -1337,9 +1358,24 @@ mod tests {
 
     #[test]
     fn opt_levels_and_debug_are_accepted() {
-        for (f, n) in [("-O0", 0), ("-O1", 1), ("-O2", 2), ("-O3", 3)] {
+        use pdlang_codegen::midend::OS_LEVEL;
+        for (f, n) in [
+            ("-O0", 0),
+            ("-O1", 1),
+            ("-O2", 2),
+            ("-O3", 3),
+            ("-Os", OS_LEVEL),
+        ] {
             assert_eq!(opts(&[f, "x.pd"]).opt_level, Some(n));
         }
+        assert_eq!(
+            opts(&["-Os", "-O3", "x.pd"]).opt_level(),
+            3,
+            "the last -O wins"
+        );
+        assert_eq!(opts(&["-O1", "-Os", "x.pd"]).opt_level(), OS_LEVEL);
+        assert_eq!(opts(&["x.pd"]).opt_level(), 2);
+        assert!(msg(&["-Oz", "x.pd"]).contains("unknown argument: '-Oz'"));
         assert!(opts(&["-g", "x.pd"]).debug);
         assert!(msg(&["-O4", "x.pd"]).contains("unknown argument: '-O4'"));
     }
@@ -1444,6 +1480,7 @@ mod tests {
             "--target=",
             "-O0",
             "-O3",
+            "-Os",
             "-g",
             "-MD",
             "-MF",
@@ -1508,9 +1545,14 @@ mod tests {
         let unroll = |a: &[&str]| {
             let mut v = a.to_vec();
             v.push("x.pd");
-            opts(&v).sample_unroll
+            opts(&v).sample_unroll()
         };
         assert_eq!(unroll(&[]), DEFAULT_SAMPLE_UNROLL);
+        // -Os's default is 1; a -fsample-unroll= anywhere wins over it.
+        assert_eq!(unroll(&["-Os"]), 1);
+        assert_eq!(unroll(&["-Os", "-O2"]), DEFAULT_SAMPLE_UNROLL);
+        assert_eq!(unroll(&["-Os", "-fsample-unroll=2"]), 2);
+        assert_eq!(unroll(&["-fsample-unroll=4", "-Os"]), 4);
         assert_eq!(unroll(&["-fsample-unroll=1"]), 1);
         assert_eq!(unroll(&["-fsample-unroll=2"]), 2);
         assert_eq!(unroll(&["-fsample-unroll=4"]), 4);

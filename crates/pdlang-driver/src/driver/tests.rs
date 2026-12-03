@@ -210,6 +210,51 @@ fn fsample_unroll_moves_the_thumbv7em_object_only() {
     }
 }
 
+/// `-Os` compiles on every target (native, wasm32, thumbv7em) in every mode; its IR marks the
+/// functions `optsize`; on thumbv7em its object is `-Os -fsample-unroll=1`'s, and an explicit
+/// `-fsample-unroll=2` keeps its 2 (the parsed limit the mid-end gets), wherever it is.
+#[test]
+fn os_compiles_on_every_target_in_every_mode() {
+    let d = Dir::new("os");
+    let pd = d.write("hello.pd", HELLO);
+    let arm = "--target=thumbv7em-none-eabihf";
+    let build = |name: &str, extra: &[&str]| -> Vec<u8> {
+        let out = d.p(name);
+        let mut a = vec![pd.as_str(), "-Os", "-o", out.as_str()];
+        a.extend_from_slice(extra);
+        let (rc, _, err) = drive(&a);
+        assert_eq!((rc, err.as_str()), (0, ""), "{:?}", extra);
+        std::fs::read(&out).unwrap()
+    };
+    for mode in ["-fcompat=hvcc", "-fcompat=libpd", "-fcompat=pdlang"] {
+        for t in [None, Some("--target=wasm32"), Some(arm)] {
+            let mut a = vec![mode, "-c"];
+            a.extend(t);
+            assert!(!build("x.o", &a).is_empty(), "{} {:?}", mode, t);
+            a[1] = "-S";
+            a.push("-emit-llvm");
+            let ir = String::from_utf8(build("x.ll", &a)).unwrap();
+            assert!(ir.contains(" optsize "), "{} {:?}\n{}", mode, t, ir);
+        }
+        let os = build("a.o", &[mode, "-c", arm]);
+        assert_eq!(
+            os,
+            build("a1.o", &[mode, "-c", arm, "-fsample-unroll=1"]),
+            "{}",
+            mode
+        );
+    }
+    for a in [
+        &["-Os", arm, "-fsample-unroll=2", "x.pd"][..],
+        &["-fsample-unroll=2", arm, "-Os", "x.pd"][..],
+    ] {
+        match opts::parse(&argv(a), "x86_64-pc-linux-gnu").unwrap() {
+            opts::Parsed::Compile(o) => assert_eq!(o.sample_unroll(), 2, "{:?}", a),
+            other => panic!("not a compile: {:?}", other),
+        }
+    }
+}
+
 #[test]
 fn llvm_ir_matches_render_emit_ctx_for_wasm_and_arm() {
     let d = Dir::new("ll");
