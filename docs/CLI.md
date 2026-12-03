@@ -137,6 +137,10 @@ c02_typo.pd:2:14: note: object 1 at canvas position (30, 30)
   pdlang compiles`.
 * Messages name no internal stage (there is no "GRAPH LOWERING FAILED"), and no internal tracking id or hvcc source file:
   they give the reason in words.
+* In libpd and pdlang mode a refusal says what vanilla Pd does with the box (citing Pd's source as `src/<file>.c`) or which
+  pdlang rule refuses it, not what hvcc does: a class pdlang does not lower names its docs/VANILLA-SCOPE.md category
+  (excluded, deferred, or a vanilla class not lowered yet) or, for a class vanilla Pd does not have, Pd's "couldn't
+  create". hvcc mode keeps hvcc's reasons (`pdtree::pd_mode_text` rewords one text into the other).
 * `-fdiagnostics-format=json` prints one line on standard error: a JSON array with one object per diagnostic
   (`file`, `line`, `column`, `severity`, `code`, `message`, `notes`; `line` and `column` are `null` without a position). A
   warning's `severity` is `"warning"` (`"error"` when `-Werror` made it one) and its `code` is its name; the warnings come first.
@@ -164,7 +168,7 @@ compile come before any error, in the order they were raised, each once; `-W<nam
 | `display-chain` | libpd / pdlang mode: a box pdlang does not lower (`env~` in a patch on the static schedule, `sigmund~`, ...) whose output, through control arithmetic, routing and atom or message boxes, reaches nothing audible, sent, written or printed, is dropped with those boxes; the warning, at the chain's first refused box, names the chain's box count. The refused box may be a `symbolatom` / `listbox` a live box feeds that has no send name and wires only into the chain; an atom box with a send name or a wire to an observable box keeps its refusal, and an `env~` the run-time queue lowers stays; `-Werror=display-chain` makes it an error | the refused box |
 | `unsent-receive` | a receive nothing in the patch sends to never fires (it is exposed to the host, but this patch's route gives it no host input); libpd / pdlang mode: a connected signal receive no connected writer feeds, an `r~` / `receive~` with no `s~` of its name (Pd posts `receive~ NAME: no matching send`) or none with a connected input, a `catch~` with no `throw~` of its name or none with a connected input, reads zero, as in Pd (hvcc mode refuses it: hvcc drops the box); `-Werror=unsent-receive` makes it an error | the receive |
 | `unexposed-receive` | a connected receive nothing in the patch sends to and that is not exposed to the host (no `--host-receive` names it): it never fires (in libpd / pdlang mode a `;` part whose target is a `$k` and a `text sequence -g` line count as senders of each name they may make: a `$1` fed only by `makefilename` a name its formats can make, a constant text's line a name it starts with, any other one every name), and is compiled as a comment, as is each control box only such receives feed (a signal box below one keeps its creation argument); the text names the flag that exposes it | the receive |
-| `host-unreachable-receive` | a receive with a sender in the patch, which hvcc also delivers host messages to, cannot be sent to by the host in this module | the first receive named |
+| `host-unreachable-receive` | a receive with a sender in the patch, which hvcc (in hvcc mode) or libpd (in libpd and pdlang mode) also delivers host messages to, cannot be sent to by the host in this module | the first receive named |
 | `binop-argument` | an operator's argument is not a number (`[-~ foo]`, `[+ foo]`): it defaults to zero, as in hvcc | the operator |
 | `ignored-signal-message` | a control message into a signal inlet is ignored (the inlet has a signal connection, or hvcc's plain `[inlet~]`) | the signal object |
 | `delay-pool-cap` | no rule bounds a delay's pending messages, so it keeps a fixed number: libpd / pdlang mode 256 (`--max-pending-messages=<n>` sets it, and the warning names the cap in force; the first drop posts), hvcc mode hvcc's 8 (a drop is silent) | the `pipe` / `delay` |
@@ -192,7 +196,10 @@ Positioned (`file:line:col`) today:
 * a `pd @hv_obj <type>` box of any type but `log2` / `log10`, an object of hvcc's internal IR (a non-goal), in every mode, at
   the `pd` atom of the box's `#X restore` record, in the file that holds the box (an abstraction's own file too); the
   first such box of a file is the error: `` `pd @hv_obj <type> args...`: an hvcc IR object, not a Pd object: pdlang compiles
-  Pd patches, not hvcc's internal IR (a `pd @hv_obj` box is supported only as hvcc's `log2` / `log10`) ``;
+  Pd patches, not hvcc's internal IR (a `pd @hv_obj` box is supported only as hvcc's `log2` / `log10`) `` in hvcc mode,
+  `` `pd @hv_obj <type> args...`: a `pd @hv_obj` box is not lowered by pdlang except as `pd @hv_obj log2` / `log10`: to Pd
+  it is a sub-patch named `@hv_obj` (src/g_canvas.c `canvas_restore`), and pdlang refuses it rather than compile its
+  contents as one `` in libpd and pdlang mode;
 * an object class that is neither in hvcc's surface nor in vanilla Pd: `unknown object class 'X'`, checked before lowering, with a
   "did you mean" note for a near miss (a box of one with no connection is the `dropped-unknown-class` warning instead);
 * a signal outlet connected to an inlet that takes messages only;
