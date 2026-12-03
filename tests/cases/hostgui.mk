@@ -8,8 +8,9 @@
 # each tick's console lines for each box whose value changed, every value box after the first tick).
 #
 # The `#off` rows are written but not enabled (each line behind `#off`; removing the prefix enables the row): they
-# need the user action, which no object defines yet (pdlang_gui_input and pdlang_box_click refuse every call;
-# docs/DESIGN-host-gui.md section 6, G3); the rows on need only the displayed value (G2). A `#off` row names no
+# need a user action or a displayed value not lowered yet (docs/DESIGN-host-gui.md section 6, G3b: the bng, the old
+# dials, the symbol and list boxes, a GUI with its init flag set, phg_tgl's second tgl); the rows on need the displayed
+# value (G2) and the user action of the float boxes and the msg click (G3a). A `#off` row names no
 # golden, so `make golden` skips them: `make golden/libpd-gui/<patch>.out` renders one. The HOST_GUI arguments are
 # on: `make validate` checks them against the `#off` rows.
 #
@@ -130,6 +131,6 @@ phg_set-libpd phg_set-pdlang: golden/libpd-gui/phg_set.out
 	exact $@ $^
 	trace $@ $^
 
-#offphg_same-libpd phg_same-pdlang: golden/libpd-gui/phg_same.out
-#off	exact $@ $^
-#off	trace $@ $^
+phg_same-libpd phg_same-pdlang: golden/libpd-gui/phg_same.out
+	exact $@ $^
+	trace $@ $^

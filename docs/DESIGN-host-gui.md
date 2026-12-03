@@ -6,8 +6,8 @@ table addressed by box index, takes a user action on any of them from the host (
 import). An editor's interactive preview (pd-editor's wasm preview) then needs no hidden `[r ...]` / `[s ... @hv_param]`
 boxes written into the patch. It builds on host ABI 2 (docs/DESIGN-host-abi.md: the atom type, the host node, index
 addressing, the kind mask, the pending cap, `pdlang_send`'s timing). Section 6 is the build plan; its steps G0 (the
-flag and the box table), G1 (the oracle and the suite's GUI events) and G2 (the displayed value) are built, the
-others are not.
+flag and the box table), G1 (the oracle and the suite's GUI events), G2 (the displayed value) and G3a (the user action
+of the float boxes and the `msg` click) are built, the others are not.
 
 Every Pd behaviour below is cited as `src/<file>.c:<line>` of Pd 0.56-5 at f009fd8d (`sh harness/pd_src.sh`). The
 oracle mechanism of section 5 was probed in libpd in the CI image: the driver, its patch and its log are in the loop's
@@ -396,7 +396,55 @@ than section 4's 8-12 B. `addi-seq`'s pdlang-mode `.text` falls with the flag, n
 `pdlang_gui_input` (the index table, kind mask, clip ranges, the symbol lookup shared with `pdlang_send`) and
 `pdlang_box_click`. Rows on: the input, echo and click probes, GOP, two instances, send == receive. DoD: every
 `phg_*` row exact and trace in both pd modes; refused calls (`!` events: index out of range, an OUT-only box, a float
-into a `bng`, an unknown symbol) answered 0; byte-identical without the flag; `.text` per IN box measured.
+into a `bng`, an unknown symbol) answered 0; byte-identical without the flag; `.text` per IN box measured. Built in
+two parts.
+
+**G3a** (built): the input of `tgl`, `hsl`, `vsl`, `nbx`, `hradio`, `vradio`, `floatatom` and the `msg` click. Before
+the queue's expansion each such listed box gets an input source wired into its inlet (`control/hostgui.rs`
+`with_gui_sources`, from `build_queue.rs` `bq_graph`), so the expansion connects it to whatever takes the inlet (the
+`float` / `f` value object `desugar_gui` makes, a listed `tgl`'s generated `[route bang set]`). Each box's input target
+(`QSim::gui_input_targets`) is a host target (`QTarget::gui_in`, a hash no receiver has, so `pdlang_send`'s table never
+finds it) whose arms send out of the source: a float (one payload word), and for a `tgl` a bang (the click); a `msg`
+takes only a bang, run as a float 0 into the box, and in this mode a `$k` past the message posts Pd's `error: $k:
+argument number out of range` and reads 0 (`qsim.rs` `pd_dollar_posts`, under the flag only). An arm that does not
+build leaves the box without a target. `QueuePlan::gui_in` holds each target's kind mask and clip; the lowering emits
+one index word per listed box (`queue_init.rs` `gui_input_word`: `target | mask << 16`, bit 29 a `msg`, bit 30 a
+radio's truncation, -1 without a target) and, when a box clips, a `{lo, hi}` pair per box; `pdlang_gui_input` and
+`pdlang_box_click` (`lower/abi/hostgui.rs` `emit_gui_input`) check the word, `n` against `--max-host-atoms` and each
+atom's type, clip (a radio's float through `fptosi.sat`, then the cell clip in integers) and queue through
+`pdlang_q_push`, the pool `pdlang_send` uses. The clip comes from the box's record in the loaded patch
+(`HostOpts::set_gui_record`), before `desugar_gui` drops the arguments; so does a listed slider's creation value,
+Pd's `x_min` (`start_listed_sliders`: a 100..0 slider starts at 100). A listed `tgl` whose send name is its receive
+name is lowered as Pd's toggle too, with its generated receive and send, its inlet float only setting (`x_put_in2out`
+cleared) and the host's float entering at its own `[route bang]` (`lower_listed_tgls`). Rows on: `phg_hsl`, `phg_vsl`,
+`phg_nbx`, `phg_hradio`, `phg_vradio`, `phg_coal`, `phg_msg`, `phg_unconn`, `phg_gop`, `phg_abs`, `phg_same`. Not
+yet: `phg_tgl`, whose second `tgl` has its init flag set (the init lowering moves it to other nodes, so it is neither
+reported nor takes input), and every G3b class. The unit test: `lower/abi/hostgui_tests.rs`
+(`the_user_action_is_queued_clipped_and_refused_by_the_index_table`). Without the flag the objects are unchanged (the
+22 `tests/patches/hostabi/` and 19 `phg_*` patches in libpd and pdlang mode).
+
+Measured cost (thumbv7em, `-fhost-gui` on G2's build and on G3a's of the same patch; `.text` as `arm-none-eabi-size`
+counts it, rodata included; the loop's `.10km/evidence/cycle360-worker1-3jpqbc8z/cost/`):
+
+| patch | mode | IN boxes with a target | ctx bytes | `.text` bytes |
+|---|---|---|---|---|
+| `phg_tgl` | libpd / pdlang | 1 | +9248 / +9248 | +1342 / +1174 |
+| `phg_hsl` | libpd / pdlang | 2 | +9248 / +9248 | +1501 / +1301 |
+| `phg_msg` | libpd / pdlang | 3 | +9248 / +9248 | +1948 / +1580 |
+| 24 `[r vK] -> hsl / nbx -> print` | libpd / pdlang | 24 | +9232 / +9232 | +5362 / +3494 |
+| the same, `--host-receive-all` | libpd / pdlang | 24 | 0 / 0 | +6692 / +636 |
+| one `[r v0] -> hsl -> print`, `--host-receive-all` | libpd / pdlang | 1 | 0 / 0 | +580 / +356 |
+
+The ctx step is the host message pool (`--max-host-pending` nodes of `1 + N` words), which a patch with no host
+receiver gets with its first input target; a patch that has one already (`--host-receive-all` above) pays no ctx per
+IN box, section 4's "no new node". Per IN box past the first, `.text` grows by about 266 B in libpd mode and 12 B in
+pdlang mode on the 24-box patch with the pool present (its arms' continuations are the receivers', which the shared
+bodies outline once in pdlang mode); the fixed part, `pdlang_gui_input`, `pdlang_box_click` and the tables, is about
+300-350 B (the one-box rows), against section 4's 130-200 B for `pdlang_gui_input`.
+
+**G3b** (not built): the `bng` (its click and bang counter), `hdl` / `vdl`, `symbolatom`, `listbox` (the symbol lookup
+shared with `pdlang_send`), `knob`, and the GUIs with their init flag set (`phg_tgl`'s second `tgl`); rows `phg_tgl`,
+`phg_bng`, `phg_hdl`, `phg_vdl`, `phg_atoms`.
 
 **G4: the documents and the whole check.** docs/STATE-ABI.md "Host GUI" (table, calls, import, order, coalescing),
 docs/CLI.md, docs/USER-GUIDE.md (an editor host), docs/DESIGN-compat.md rows for any deviation the steps recorded,

@@ -130,14 +130,24 @@ pub(crate) fn gui_keep_set(p: &Patch) -> HashSet<usize> {
 /// ```
 ///
 /// `on` is the creation value (`toggle_new`: the record's value when its init flag is set, else 0) and `nonzero`
-/// `x_nonzero` (the record's, 1 when absent or 0). `set f` is `toggle_set` (the value, no output). A patch without a
-/// listed `tgl` is returned unchanged.
+/// `x_nonzero` (the record's, 1 when absent or 0). `set f` is `toggle_set` (the value, no output).
+///
+/// A listed `tgl` whose send name is its receive name (`desugar_gui` leaves its names to it) gets them here: a
+/// generated `[receive NAME]` into the route and a `[send NAME]` after the outlet, both tagged with the box as
+/// `desugar_gui`'s are (so the receive binds at the box's place). `iemgui_verify_snd_ne_rcv` has cleared its
+/// `x_put_in2out` (src/g_all_guis.c:201-209), so a float into it only sets (route outlet 2 -> `[f]` inlet 1), and the
+/// user action enters at its own `[route bang]` (bang: the click; a float: `toggle_fout`, set and output), which
+/// [`with_gui_sources`] wires the host to. A patch without a listed `tgl` is returned unchanged.
 pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
     use crate::control::{Arg, Edge, Node, NodeKind};
     if !patch.compat.follows_pd() {
         return patch;
     }
     let boxes = listed_gui_boxes();
+    let name = |n: &Node, i: usize| match n.args.get(i) {
+        Some(Arg::Sym(s)) => Some(s.clone()),
+        _ => None,
+    };
     let tgls: Vec<usize> = boxes
         .iter()
         .filter(|b| b.cls == "tgl")
@@ -146,8 +156,9 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
             patch.node(i).is_some_and(|n| {
                 n.kind == NodeKind::Object
                     && n.name == "tgl"
-                    && matches!(n.args.get(2), Some(Arg::Sym(s)) if s == "empty")
-                    && matches!(n.args.get(3), Some(Arg::Sym(s)) if s == "empty")
+                    && name(n, 2).is_some()
+                    && name(n, 2) == name(n, 3)
+                    && !name(n, 2).is_some_and(|s| s.contains(['$', '\\', ' ']))
             })
         })
         .collect();
@@ -186,6 +197,40 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
         };
         let (route, eq, mul, tb, tf) = (next, next + 1, next + 2, next + 3, next + 4);
         next += 5;
+        // send == receive: the box's names as generated boxes, wired as `desugar_gui` wires a GUI's (rewired below
+        // with the box's other wires), and the user action's own entry
+        let same = name(&p.nodes[at], 2).filter(|s| s != "empty");
+        let mut added = vec![route, eq, mul, tb, tf];
+        if let Some(s) = &same {
+            let (r, snd, act) = (next, next + 1, next + 2);
+            next += 3;
+            let tag = |class: &str| Node {
+                index: 0,
+                kind: NodeKind::Object,
+                name: class.to_string(),
+                args: vec![Arg::Sym(s.clone())],
+                body: vec![
+                    crate::control::GUI_GEN_TAG.to_string(),
+                    "tgl".to_string(),
+                    t.to_string(),
+                ],
+            };
+            p.nodes.push(Node {
+                index: r,
+                ..tag("receive")
+            });
+            p.nodes.push(Node {
+                index: snd,
+                ..tag("send")
+            });
+            p.nodes
+                .push(obj(act, "route", vec![Arg::Sym("bang".into())]));
+            p.edges.push(wire(r, 0, t, 0));
+            p.edges.push(wire(t, 0, snd, 0));
+            p.edges.push(wire(act, 0, t, 0));
+            p.edges.push(wire(act, 1, tf, 0));
+            added.extend([r, snd, act]);
+        }
         p.nodes[at] = obj(t, "f", vec![Arg::Num(on as f64)]);
         p.nodes.push(obj(
             route,
@@ -209,10 +254,16 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
                 edges.push(e.clone());
             }
         }
+        // a float into the box: `toggle_float`, set and output, or only set with `x_put_in2out` cleared
+        let float_in = if same.is_some() {
+            wire(route, 2, t, 1)
+        } else {
+            wire(route, 2, tf, 0)
+        };
         edges.extend([
             wire(route, 0, t, 0),
             wire(route, 1, t, 1),
-            wire(route, 2, tf, 0),
+            float_in,
             wire(t, 0, eq, 0),
             wire(eq, 0, mul, 0),
             wire(mul, 0, tb, 0),
@@ -221,7 +272,7 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
         ]);
         p.edges = edges;
         if let Some(m) = p.nesting.get(&t).cloned() {
-            for k in [route, eq, mul, tb, tf] {
+            for k in added {
                 p.nesting.insert(k, m);
             }
         }
@@ -300,6 +351,21 @@ pub(crate) fn with_gui_sources(p: &Patch) -> Option<Patch> {
                         })
                 })
                 .map(|e| e.src_node)
+                .map(|main| {
+                    // a tgl with send == receive: the user action's own `[route bang]` into the route
+                    p.edges
+                        .iter()
+                        .find(|e| {
+                            e.dst_node == main
+                                && e.dst_inlet == 0
+                                && e.src_outlet == 0
+                                && p.node(e.src_node).is_some_and(|r| {
+                                    r.name == "route"
+                                        && matches!(r.args.as_slice(), [Arg::Sym(x)] if x == "bang")
+                                })
+                        })
+                        .map_or(main, |e| e.src_node)
+                })
         } else {
             let value = if b.cls == "msg" {
                 "msg"
