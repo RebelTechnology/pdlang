@@ -2177,10 +2177,17 @@ impl<'a> QSim<'a> {
         if !self.p.compat.follows_pd() {
             return false;
         }
-        let org = match self.origin.get(&node) {
-            Some((o, on)) if on == class => o.to_string(),
+        let (o, org) = match self.origin.get(&node) {
+            Some((o, on)) if on == class => (*o, o.to_string()),
             _ => return false,
         };
+        // `-fhost-gui`: a listed box of that class is told apart by the box table, named or not.
+        if super::host::listed_gui_boxes()
+            .iter()
+            .any(|b| b.node == Some(o) && b.cls == gui)
+        {
+            return true;
+        }
         self.p.nodes.iter().any(|m| {
             m.body.len() == 3
                 && m.body[0] == super::GUI_GEN_TAG
@@ -2192,6 +2199,16 @@ impl<'a> QSim<'a> {
     /// libpd / pdlang mode: whether `node` is the value cell of an `nbx` (`desugar_gui`'s `float 0`) with a name.
     fn is_pd_nbx_var(&self, node: usize) -> bool {
         self.is_pd_gui_var(node, "float", "nbx")
+    }
+
+    /// `-fhost-gui`: whether `node` is the value cell of a listed slider (`desugar_gui`'s `float 0` of an `hsl` /
+    /// `vsl`), whose `set` method `slider_set` (src/g_slider.c:513) stores the float as `x_fval` without output.
+    fn is_pd_listed_slider_var(&self, node: usize) -> bool {
+        let listed = |gui: &str| {
+            matches!(self.origin.get(&node), Some((o, on)) if on == "float"
+                && super::host::listed_gui_boxes().iter().any(|b| b.node == Some(*o) && b.cls == gui))
+        };
+        self.p.compat.follows_pd() && (listed("hsl") || listed("vsl"))
     }
 
     /// `my_numbox_set` (src/g_numbox.c:489, its `set` method takes one `A_FLOAT`, :773) on a number box: the value
@@ -2263,6 +2280,15 @@ impl<'a> QSim<'a> {
             if inlet == 0
                 && matches!(&msg[0], QAtom::Sym(s) if s == "set")
                 && self.is_pd_nbx_var(node)
+            {
+                return self.pd_nbx_set(n, c, &msg[1..], out);
+            }
+            // `slider_set` takes one float as `my_numbox_set` does (a `set` with none is refused by the same text);
+            // its replacing a bad float (NaN, inf, denormal) by 0 is not modelled, as the slider's float method's is
+            // not.
+            if inlet == 0
+                && matches!(&msg[0], QAtom::Sym(s) if s == "set")
+                && self.is_pd_listed_slider_var(node)
             {
                 return self.pd_nbx_set(n, c, &msg[1..], out);
             }

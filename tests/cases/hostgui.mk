@@ -126,9 +126,9 @@ phg_chain-libpd phg_chain-pdlang: golden/libpd-gui/phg_chain.out
 	exact $@ $^
 	trace $@ $^
 
-#offphg_set-libpd phg_set-pdlang: golden/libpd-gui/phg_set.out
-#off	exact $@ $^
-#off	trace $@ $^
+phg_set-libpd phg_set-pdlang: golden/libpd-gui/phg_set.out
+	exact $@ $^
+	trace $@ $^
 
 #offphg_same-libpd phg_same-pdlang: golden/libpd-gui/phg_same.out
 #off	exact $@ $^

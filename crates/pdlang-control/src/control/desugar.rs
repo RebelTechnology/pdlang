@@ -1929,9 +1929,12 @@ fn desugar_gui_rewrites(patch: &Patch) -> Patch {
         return symbolatom_hvcc(p);
     }
     let p = trace::lower_pd_traces(&dial::lower_pd_dials(&drop_unfed_symbol_atoms(p, &unfed)));
-    super::vu::lower_pd_vu_receive(&lower_pd_values(&lower_iemgui_init(
-        patch,
-        &lower_pd_sends(&lower_pd_msg_dollar0(&lower_pd_dollar0_msgs(&p))),
+    // `-fhost-gui` last: a listed `tgl` as Pd's toggle (a patch without one is unchanged).
+    super::host::lower_listed_tgls(super::vu::lower_pd_vu_receive(&lower_pd_values(
+        &lower_iemgui_init(
+            patch,
+            &lower_pd_sends(&lower_pd_msg_dollar0(&lower_pd_dollar0_msgs(&p))),
+        ),
     )))
 }
 

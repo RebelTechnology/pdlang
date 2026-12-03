@@ -58,21 +58,150 @@ pub(crate) fn gui_keep_set(p: &Patch) -> HashSet<usize> {
     keep
 }
 
+/// libpd / pdlang mode under `-fhost-gui`: each listed `tgl` whose names `desugar_gui` cleared (its sends and receives
+/// are generated boxes) and that the init lowering left in place, rewritten as Pd's toggle (src/g_toggle.c) built of
+/// queue boxes, so its value cell is Pd's `x_on` (tgl.pd's `[f 1]`, the lowering without the flag, holds the value
+/// the next bang sends, not the one shown, and has no `set`):
+///
+/// ```text
+/// in -> [route bang set]  0 -> [f on] (the box's index) -> [== 0] -> [* nonzero] -> [t f f]  1 -> [f] inlet 1, 0 -> out
+///                         1 -> [f] inlet 1                                   (toggle_bang)
+///                         2 -> [t f f]  1 -> [f] inlet 1, 0 -> out           (toggle_float / toggle_fout)
+/// ```
+///
+/// `on` is the creation value (`toggle_new`: the record's value when its init flag is set, else 0) and `nonzero`
+/// `x_nonzero` (the record's, 1 when absent or 0). `set f` is `toggle_set` (the value, no output). A patch without a
+/// listed `tgl` is returned unchanged.
+pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
+    use crate::control::{Arg, Edge, Node, NodeKind};
+    if !patch.compat.follows_pd() {
+        return patch;
+    }
+    let boxes = listed_gui_boxes();
+    let tgls: Vec<usize> = boxes
+        .iter()
+        .filter(|b| b.cls == "tgl")
+        .filter_map(|b| b.node)
+        .filter(|&i| {
+            patch.node(i).is_some_and(|n| {
+                n.kind == NodeKind::Object
+                    && n.name == "tgl"
+                    && matches!(n.args.get(2), Some(Arg::Sym(s)) if s == "empty")
+                    && matches!(n.args.get(3), Some(Arg::Sym(s)) if s == "empty")
+            })
+        })
+        .collect();
+    if tgls.is_empty() {
+        return patch;
+    }
+    let mut p = patch;
+    let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let obj = |index: usize, name: &str, args: Vec<Arg>| Node {
+        index,
+        kind: NodeKind::Object,
+        name: name.to_string(),
+        args,
+        body: Vec::new(),
+    };
+    let wire = |s: usize, o: usize, d: usize, i: usize| Edge {
+        src_node: s,
+        src_outlet: o,
+        dst_node: d,
+        dst_inlet: i,
+    };
+    for t in tgls {
+        let at = p.nodes.iter().position(|n| n.index == t).expect("tgl node");
+        let a = p.nodes[at].args.clone();
+        let num = |i: usize| match a.get(i) {
+            Some(Arg::Num(v)) => *v as f32,
+            _ => 0.0,
+        };
+        let nonzero_arg = if a.len() >= 14 { num(13) } else { 1.0 };
+        let nonzero = if nonzero_arg != 0.0 { nonzero_arg } else { 1.0 };
+        let init = (num(1) as i32) & 1 != 0;
+        let on = if init && num(12) != 0.0 {
+            nonzero_arg
+        } else {
+            0.0
+        };
+        let (route, eq, mul, tb, tf) = (next, next + 1, next + 2, next + 3, next + 4);
+        next += 5;
+        p.nodes[at] = obj(t, "f", vec![Arg::Num(on as f64)]);
+        p.nodes.push(obj(
+            route,
+            "route",
+            vec![Arg::Sym("bang".into()), Arg::Sym("set".into())],
+        ));
+        p.nodes.push(obj(eq, "==", vec![Arg::Num(0.0)]));
+        p.nodes.push(obj(mul, "*", vec![Arg::Num(nonzero as f64)]));
+        let ff = || vec![Arg::Sym("f".into()), Arg::Sym("f".into())];
+        p.nodes.push(obj(tb, "t", ff()));
+        p.nodes.push(obj(tf, "t", ff()));
+        // The box's wires: what fed it now feeds the route; what it fed is fed from both triggers' left outlets.
+        let mut edges = Vec::with_capacity(p.edges.len() + 12);
+        for e in &p.edges {
+            if e.dst_node == t {
+                edges.push(wire(e.src_node, e.src_outlet, route, 0));
+            } else if e.src_node == t {
+                edges.push(wire(tb, 0, e.dst_node, e.dst_inlet));
+                edges.push(wire(tf, 0, e.dst_node, e.dst_inlet));
+            } else {
+                edges.push(e.clone());
+            }
+        }
+        edges.extend([
+            wire(route, 0, t, 0),
+            wire(route, 1, t, 1),
+            wire(route, 2, tf, 0),
+            wire(t, 0, eq, 0),
+            wire(eq, 0, mul, 0),
+            wire(mul, 0, tb, 0),
+            wire(tb, 1, t, 1),
+            wire(tf, 1, t, 1),
+        ]);
+        p.edges = edges;
+        if let Some(m) = p.nesting.get(&t).cloned() {
+            for k in [route, eq, mul, tb, tf] {
+                p.nesting.insert(k, m);
+            }
+        }
+    }
+    p
+}
+
 impl<'a> QSim<'a> {
-    /// The value cell of listed node `node` that the queue built so far, if any: its own cell, or the cell of the
-    /// value object the queue expanded it into (a GUI `desugar_gui` made a `float` / `f`).
-    fn gui_value_cell(&self, node: usize) -> Option<u32> {
+    /// The value cell of listed node `node`: the cell of the value object it is (a GUI `desugar_gui` made a `float` /
+    /// `f`) or that the queue expanded it into (`__var`, whose origin is the box), allocated at the object's creation
+    /// value when nothing reached it; `None` when the patch holds no such object.
+    fn gui_value_cell(&mut self, node: usize) -> Option<u32> {
         if let Some(c) = self.cell_of.get(&node) {
             return Some(*c);
         }
+        let init = |n: &crate::control::Node| {
+            if n.name == crate::control::prims::HV_VAR {
+                let v = n.args.first().and_then(|a| a.as_num()).unwrap_or(0.0);
+                Some(crate::control::c_float_literal(v))
+            } else {
+                float_obj_value(n)
+            }
+        };
         let mut ks: Vec<usize> = self
             .origin
             .iter()
-            .filter(|(k, (o, _))| *o == node && self.cell_of.contains_key(k))
+            .filter(|(_, (o, _))| *o == node)
             .map(|(k, _)| *k)
             .collect();
         ks.sort_unstable();
-        ks.first().map(|k| self.cell_of[k])
+        ks.insert(0, node);
+        for k in ks {
+            if let Some(c) = self.cell_of.get(&k) {
+                return Some(*c);
+            }
+            if let Some(v) = self.p.node(k).and_then(init) {
+                return Some(self.cell(k, v));
+            }
+        }
+        None
     }
 
     /// `-fhost-gui`: the display entries of the listed OUT boxes the queue lowers a value of (docs/DESIGN-host-gui.md
@@ -98,17 +227,12 @@ impl<'a> QSim<'a> {
                         (c, 2)
                     }
                 },
-                "hsl" | "vsl" | "nbx" | "hradio" | "vradio" | "floatatom" => {
+                // A float GUI's value object, a listed `tgl`'s `x_on` ([`lower_listed_tgls`]; a `tgl` the init
+                // lowering moved has none and is left out).
+                "hsl" | "vsl" | "nbx" | "hradio" | "vradio" | "floatatom" | "tgl" => {
                     match self.gui_value_cell(node) {
                         Some(c) => (c, 1),
-                        None => {
-                            let init = self
-                                .p
-                                .node(node)
-                                .and_then(float_obj_value)
-                                .unwrap_or(0.0);
-                            (self.cell(node, init), 1)
-                        }
+                        None => continue,
                     }
                 }
                 _ => continue,
