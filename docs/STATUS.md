@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 353
+Last updated: cycle 354
 
 ## Legend
 
@@ -204,6 +204,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `cnv` | canvas (no lets) | full | trace | trace |
 | `toggle` `hslider` `vslider` `my_numbox` `my_canvas` `rdb` `radiobut` `radiobutton` `fswap` `page` | vanilla alias | subset | pd only | pd only |
 | `hdl` `vdl` | old dial (list output) | subset | pd only | pd only |
+| `trace` | message pass-through with a count (Pd's tracing off) | subset | pd only | pd only |
 | `bang~` | bang per process() call | subset | trace | trace |
 | `samplerate~` | sample rate query (a control object) | subset | pd only | pd only |
 | `notein` `ctlin` `bendin` `pgmin` `touchin` `polytouchin` | MIDI input | subset | trace | trace |
@@ -474,6 +475,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A float, symbol or list into `samplerate~`; a `block~` / `switch~` around it with a symbol argument or a sampling that is no power of two | refused |
 | `hdl` / `vdl` as Pd's old dial: (old, 0) then (index, 1) lists, list input (its first atom), `set`, the change flag messages, init, names as `hradio`'s | PASS |
 | An `hdl` / `vdl` with send == receive name, cells outside 1..2048, or a record that is not the saved 15-atom one | refused |
+| `trace` as Pd's x_interface.c: any message passes at an `int` count <= 0; a positive count posts Pd's error once, resets, sends nothing | PASS |
+| `trace` in libpd / pdlang mode: its count inlet connected in a patch with a `set-tracing` message (Pd's backtrace) | refused |
 | `stripnote` stores a list's velocity, 0 too (atoms past the second ignored) | PASS |
 | `clip` as Pd's: args 0 0, `lo > f ? lo : (hi < f ? hi : f)` (lo > hi, NaN, zero's sign), a bang re-sends f, a list sets lo / hi | PASS |
 | `delay` / `metro` / `timer` creation units that are a ms multiple (`sec`, `min`, `msec`, `per...`, tempo 0), static and run-time | PASS |
@@ -628,7 +631,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Signal objects whose Parser cell is not `none` | 90 of 91 listed |
 | Signal objects `inf` on native and wasm | 62 |
 | Signal objects with a `FAIL` cell | 0 |
-| Control objects whose Parser cell is not `none` | 143 of 144 listed |
+| Control objects whose Parser cell is not `none` | 144 of 145 listed |
 | hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 99 of 108 |
 | hvcc verbatim `tests/test_midi.py` vectors passing native + wasm (trace; `tests/cases/hvmidi.mk`) | 13 of 14 |
 | hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace; `tests/cases/hvmidi.mk`) | 13 of 13 |
