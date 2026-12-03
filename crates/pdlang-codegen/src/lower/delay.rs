@@ -570,7 +570,8 @@ fn pd_canvas_walk(
         *nin.entry(*b).or_insert(0) += 1;
     }
     // each (object, outlet group)'s connections `(index in edges, destination)`, newest first
-    let mut conns: HashMap<(usize, (usize, usize)), Vec<(usize, usize)>> = HashMap::new();
+    type Group = (usize, (usize, usize));
+    let mut conns: HashMap<Group, Vec<(usize, usize)>> = HashMap::new();
     for (i, e) in edges.iter().enumerate().rev() {
         conns.entry((e.0, e.1)).or_default().push((i, e.2));
     }
