@@ -146,8 +146,8 @@ the tests leg, against the 11-14 s the leg costs today. Measured (step 1): `make
 ROWS='pvan_*' -j4` with a debug pdlang took 125 s wall on a fresh build dir, with two coverage runs of the whole
 suite sharing the host. Every irdiff (`tools/irrows.py`
 lists each suite patch) also compiles 794 more patches, 12% more than the suite's 6737; irdiff compares them at
-its default flags (as for `HOST_ATOMS`), where a dropped box warns instead of failing, and without
-`--host-receive-all` (irrows.py reads a patch's own `RECEIVE_ALL` line, not the family's).
+its default flags (as for `HOST_ATOMS`), where a dropped box warns instead of failing, and with
+`--host-receive-all` (irrows.py reads the family's `RECEIVE_ALL` line as well as a patch's own).
 
 The leg's deletion removes from `ci/run.sh` the `vanilla_inv_run` / `vanilla_inv` pair (`:1392-1422`), its call
 in `full` (`:351`), its tier entry in the usage header and the `vanilla-inv` part of the `full` PASS line (`:354`);

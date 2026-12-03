@@ -168,8 +168,8 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
     builds it with `--host-receive-all` and no events. Only pdlang's side reads it, not the golden. `make validate`
     fails on one whose patch has a `.events` file. As `WERROR` and `COMPILE_ONLY` (and `HOST_BLOCKS`), its key may be
     the row file's own family, `RECEIVE_ALL.vanilla := 1`, for every patch of the file's rows (`tools/cases.py`
-    `FAMILY_ARGS`; a patch's own line comes first). `tools/irrows.py` reads the patch's line only, so an irdiff
-    compiles a family-wide one's patches without `--host-receive-all`.
+    `FAMILY_ARGS`; a patch's own line comes first). `tools/irrows.py` reads both, so an irdiff compiles a
+    family-wide one's patches with `--host-receive-all` too.
   - `WERROR.<name> := <warning>...`: a patch (or family) whose rows build with `-Werror=<warning>` for each
     (`cases/vanilla.mk`: `dropped-box dropped-unknown-class`, so a box the build would drop is an error, as the
     vanilla inventory compiled its probes). `make validate` fails on a name that is not in docs/CLI.md's "Warnings"

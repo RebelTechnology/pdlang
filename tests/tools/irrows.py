@@ -7,7 +7,8 @@ TESTS/cases/*.mk names (TESTS: default the tests/ folder holding this file), in 
 - <patch>: the patch's path as TESTS/patches/<family>/<patch>.pd (relative when TESTS is);
 - <modes>: the modes its rows run (`libpd`, `pdlang`, `hvcc`, comma-separated, in that order);
 - <receive-all modes>: those of its modes in which tools/render.sh builds it with --host-receive-all (`-` for
-  none): every mode for a patch with a `.events` file or a RECEIVE_ALL argument (tools/cases.py ARGS), hvcc mode for
+  none): every mode for a patch with a `.events` file or a RECEIVE_ALL argument (tools/cases.py ARGS: the patch's,
+  or its family's, `RECEIVE_ALL.<family>`), hvcc mode for
   a patch with an hvcc golden (rules.mk's patch_receive_all, patch_hvcc_ref);
 - <ext-path>: its EXT_PATH argument, the descriptor folder relative to the repository root (`-`: none);
 - <copy>: the file the suite renders instead of the committed one, `tap` for `$BUILD/tap/<patch>.pd` (the family
@@ -50,7 +51,8 @@ def rows(tests):
     for name, f in files.items():
         stem = f[:-3]
         ms = [m for m in MODES if m in modes[name]]
-        if os.path.exists(stem + ".events") or name in args["RECEIVE_ALL"]:
+        family = os.path.basename(os.path.dirname(f))
+        if os.path.exists(stem + ".events") or name in args["RECEIVE_ALL"] or family in args["RECEIVE_ALL"]:
             recv = ms
         else:
             recv = [m for m in ms if m == "hvcc" and name in hvcc_ref]
