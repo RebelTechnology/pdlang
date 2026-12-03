@@ -7,9 +7,9 @@
 # their index in the canvas's gl_list, each box's value read from its struct after every tick, a display line after
 # each tick's console lines for each box whose value changed, every value box after the first tick).
 #
-# The `#off` rows are written but not enabled (each line behind `#off`; removing the prefix enables the row): no
-# object defines the run-time half yet, pdlang_gui_input, pdlang_box_click and the pdlang_host_gui report
-# (docs/DESIGN-host-gui.md section 6: G2 the displayed value, G3 the user action). A `#off` row names no golden, so
+# The `#off` rows are written but not enabled (each line behind `#off`; removing the prefix enables the row): they
+# need the user action, which no object defines yet (pdlang_gui_input and pdlang_box_click refuse every call;
+# docs/DESIGN-host-gui.md section 6, G3); the rows on need only the displayed value (G2). A `#off` row names no golden, so
 # `make golden` skips them: `make golden/libpd-gui/<patch>.out` renders one. The HOST_GUI arguments are on: `make
 # validate` checks them against the `#off` rows.
 #
