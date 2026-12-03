@@ -322,6 +322,9 @@ timing (sample-accurate in pdlang mode). It adds its own table (`pdlang_box_info
 `pdlang_param_info` instead of new entry types in it, and its display output's coalescing (one call per box per
 `pdlang_process`) is the import's, not the queue's. The design here leaves room for it by keeping the dispatch target
 of a host node a plain target id (a GUI's input body is one more target kind) and the header's kind bits general.
+Its design and build plan are docs/DESIGN-host-gui.md: the box table (section 2), each class's user action and
+displayed value in Pd's source (section 3), the input target, display store and report (section 4), the libpd oracle by
+box index (section 5) and the steps G0-G4 (section 6).
 
 ## 9. Build plan
 
