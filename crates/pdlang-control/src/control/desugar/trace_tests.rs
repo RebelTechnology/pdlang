@@ -218,10 +218,7 @@ fn a_zero_count_passes_every_message_on_the_queue() {
     for mode in PD {
         assert_eq!(
             both(&floats, "nm", mode),
-            [
-                outs(&["bang", "3", "1 2 3"]),
-                outs(&["bang", "3", "1 2 3"])
-            ],
+            [outs(&["bang", "3", "1 2 3"]), outs(&["bang", "3", "1 2 3"])],
             "{:?}",
             mode
         );
@@ -242,14 +239,12 @@ fn a_positive_count_posts_once_resets_and_swallows() {
         ("4", 0),
     ];
     for mode in PD {
-        for [s, q] in [both(&count, "", mode)] {
-            assert_eq!(s, outs(&[POST, "2", "3"]), "static {:?}", mode);
-            assert_eq!(q, outs(&[POST, "2", "3"]), "queue {:?}", mode);
-        }
-        for [s, q] in [both(&negfrac, "", mode)] {
-            assert_eq!(s, outs(&["1", "2", POST, "4"]), "static {:?}", mode);
-            assert_eq!(q, outs(&["1", "2", POST, "4"]), "queue {:?}", mode);
-        }
+        let [s, q] = both(&count, "", mode);
+        assert_eq!(s, outs(&[POST, "2", "3"]), "static {:?}", mode);
+        assert_eq!(q, outs(&[POST, "2", "3"]), "queue {:?}", mode);
+        let [s, q] = both(&negfrac, "", mode);
+        assert_eq!(s, outs(&["1", "2", POST, "4"]), "static {:?}", mode);
+        assert_eq!(q, outs(&["1", "2", POST, "4"]), "queue {:?}", mode);
         // A selector message is swallowed and passed as Pd does (ptrc_c_count.pd's `foo 1` / `bar 2`), on the queue.
         let sel = [("2", 1), ("foo 1", 0), ("bar 2", 0)];
         assert_eq!(

@@ -59,8 +59,7 @@ pub(crate) fn trace_args_ok(n: &Node) -> bool {
 pub(crate) fn may_set_tracing(patch: &Patch) -> bool {
     patch.nodes.iter().any(|n| {
         n.body.iter().any(|t| t == "set-tracing")
-            || n
-                .args
+            || n.args
                 .iter()
                 .any(|a| matches!(a, Arg::Sym(s) if s == "set-tracing"))
     })
