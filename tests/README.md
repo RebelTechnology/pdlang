@@ -282,7 +282,10 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `czero~`, `czero_rev~`, `delwrite~`, `delread~`, `vd~`, `delread4~`, `s~` / `r~`, `throw~` / `catch~`,
   `samphold~`, `vcf~`, `dac~`, `pow~`, `snapshot~`, cyclone's `lessthan~`, `greaterthan~`, `lessthaneq~`,
   `greaterthaneq~`, `equals~`, `notequals~`, `bitand~`, `bitor~`, `bitxor~`, `bitnot~`), each `exact` (three `pow~`
-  rows `snr`, below), `trace` and `fma` (below); the `-hvcc` rows of `cases/hostmath.mk`: pdlang's
+  rows `snr`, below), `trace` and `fma` (below); the `-hvcc` rows of `cases/hvsignal.mk`: hvcc's own
+  `tests/pd/signal` patches (the 13 that compile; test-biquad, test-clip and test-tabwrite are `refused` rows in
+  every mode), each `exact` and `trace`, beside `-libpd` / `-pdlang` rows of the same patches vs libpd, every one
+  `exact`; the `-hvcc` rows of `cases/hostmath.mk`: pdlang's
   own probes of the maths objects and kernels `-fmath=host` changes, below):
   its prerequisite is then `golden/hvcc<qualifiers>/<patch>.out` (+ `.trace`; below), and
   `rules.mk` builds its patch with `--host-receive-all`, as every hvcc parity run builds (decision D102); a `-hvcc`
@@ -324,12 +327,13 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `HVCC_TARGET=wasm32`; `oracle/hvcc_wasm_stdio.h` gives its renderer the standard streams for files, which
   STANDALONE_WASM's libc cannot open), runs it under wasmtime and fails on any golden it does not reproduce, the audio
   as `exact` compares it and the trace as `trace` does (a NaN sample equals any NaN sample, a NaN atom any NaN atom,
-  C1), and on any descriptor (`.info`) it does not write byte for byte: all 4295 hvcc goldens (45 of
+  C1), and on any descriptor (`.info`) it does not write byte for byte: all 4313 hvcc goldens (45 of
   `cases/tabsighv.mk`, 60 of `cases/ctlexpr.mk`, 53 of `cases/sigexpr.mk`, 101 of `cases/ctlvec.mk`, 154 of
   `cases/ctlprobe.mk`, 4 of `cases/ctlabs.mk`, 26 of `cases/hvcyclone.mk`, 41 of `cases/hvmidi.mk`, 45 of
   `cases/hvparam.mk`, 149 of `cases/hvctl.mk`, 70 of `cases/hvfpar.mk`, 405 of `cases/hvfmidi.mk`, 1749 of
-  `cases/hvfctl.mk`, 2 of `cases/hvhilbert.mk`, 4 of `cases/hostmath.mk`, 3 of
-  `cases/hostabi.mk`, 202 of `cases/hvscope.mk`, 1 of `cases/selbang.mk`, 1181 of `cases/hvfsig.mk`) are reproduced, 4273 byte for byte, 8 by their own emcc
+  `cases/hvfctl.mk`, 2 of `cases/hvhilbert.mk`, 4 of `cases/hostmath.mk`, 8 of
+  `cases/hostabi.mk`, 202 of `cases/hvscope.mk`, 1 of `cases/selbang.mk`, 1181 of `cases/hvfsig.mk`, 13 of
+  `cases/hvsignal.mk`) are reproduced, 4291 byte for byte, 8 by their own emcc
   goldens (below) and 14 (`ctlexpr-` and `sigexpr-test-cos-acos-cosh-acosh`, `-log10`,
   `-sin-asin-sinh-asinh`, `-tan-atan-tanh-atanh`, `phvs_cpole_s`, `hvfctl-f83_ev07`, `-f83_ev08` and
   `-f83_th19`, and `hvfsig-f81_cp19` and `-f83_da18`) with NaNs of the other sign from hvcc's emcc build, printed
@@ -340,7 +344,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   equals glibc's, so 49 of the 53 wasm32 renders equal their native ones byte for byte and the other 4 (the same 4
   patches) differ only in NaN samples' signs. Each wasm32 render of a `ctlvec.mk`, `ctlprobe.mk`, `ctlabs.mk`, `hvcyclone.mk`, `hvmidi.mk` or `hvfmidi.mk` row equals its
   native one byte for byte, and so do 1748 of the 1749 of `hvfctl.mk`, 43 of the 45 of `hvparam.mk`, all 149 of `hvctl.mk`, 69 of the 70 of
-  `hvfpar.mk`, both of `hvhilbert.mk`, 2 of the 4 of `hostmath.mk`, all 202 of `hvscope.mk`, the one of `selbang.mk` and all 1181 of `hvfsig.mk`. A patch whose emcc build differs from its native
+  `hvfpar.mk`, both of `hvhilbert.mk`, 2 of the 4 of `hostmath.mk`, all 202 of `hvscope.mk`, the one of `selbang.mk`, all 1181 of `hvfsig.mk` and all 13 of `hvsignal.mk`. A patch whose emcc build differs from its native
   golden beyond C1's NaN rule has the argument `WASM_GOLDEN.<patch> := 1`: its wasm32 row is judged against
   `golden/hvcc-wasm32<qualifiers>/<patch>.out` (+ `.trace`, `.info`; its native golden's qualifiers), the render of
   hvcc's emcc build, made as a golden is (twice, kept only when the two are identical; it depends on the native golden,
