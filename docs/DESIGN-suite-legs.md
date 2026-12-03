@@ -45,34 +45,35 @@ of `build_candidates` is a duplicate of `sweep_quick` and goes without rows.
 
 ### What the leg compares
 
-`harness/forms/vanilla.py --check` (`ci/run.sh:1408`; the check `harness/forms/vanilla.py:882-917`):
+`harness/forms/vanilla.py --check` (`ci/run.sh:1408`; the check `harness/forms/vanilla.py:1162-1189`, its compare
+`:1072` `differences`):
 
 1. **The row set.** `pd_classes.c`, linked with the image's libpd, lists every creator of `pd_objectmaker`
-   (`vanilla.py:211` `pd_list`) and the subcommand forms (`SUBCOMMANDS`, `:68`); the names and their order must
-   equal the tsv's (`:888`).
-2. **The Pd columns** (`PD_COLS`, `:98`: `pd`, `pd class`, `inlets`, `outlets`, `inlet kinds`, `outlet kinds`):
-   each box created in libpd, one process each (`:230` `pd_create`). These depend on libpd alone.
-3. **The per-mode results** (`MODE_COLS`, `ARGS_COLS`, `args box`; `:893`): two probes per created box, compiled in
+   (`vanilla.py:229` `pd_list`) and the subcommand forms (`SUBCOMMANDS`, `:86`); the names and their order must
+   equal the tsv's (`:1072`).
+2. **The Pd columns** (`PD_COLS`, `:116`: `pd`, `pd class`, `inlets`, `outlets`, `inlet kinds`, `outlet kinds`):
+   each box created in libpd, one process each (`:248` `pd_create`). These depend on libpd alone.
+3. **The per-mode results** (`MODE_COLS`, `ARGS_COLS`, `args box`; `:1072`): two probes per created box, compiled in
    hvcc, libpd and pdlang mode with `-Werror=dropped-box -Werror=dropped-unknown-class --host-receive-all -c`
-   (`:419`, `:430`):
-   - the box probe (`:328` `probe_text`): the box with no argument, an idle `[r pin]` into every control inlet, a
+   (`:439`, `:465`):
+   - the box probe (`:348` `probe_text`): the box with no argument, an idle `[r pin]` into every control inlet, a
      `[sig~ 1]` into every signal inlet, every outlet observed, a `*~ 0` carrier;
-   - the args probe (`:356` `args_probe_text`): typical creation arguments (`ARGS`), its partner box, a wrapping
+   - the args probe (`:376` `args_probe_text`): typical creation arguments (`ARGS`), its partner box, a wrapping
      sub-patch where Pd needs one; where some mode does not lower it, a third compile with an idle
-     `[r pin] -> [print]` added (`:478-487`), and a mode only that lowers is `lowered: on the run-time queue route
+     `[r pin] -> [print]` added (`:540-551`), and a mode only that lowers is `lowered: on the run-time queue route
      only`.
    Each result is `lowered`, `unknown` (pdlang's unknown-class error), `refused: <first error line>` or
-   `error: ...` (`:398` `classify`: the text cut at 200 characters, a tab read as a space, `|` written `/`).
-   `class gap` is derived (`:499`).
-4. **docs/FORMS.md**: its section between the `vanilla-0.56-5` markers equals `--render`'s text from the tsv (`:898`).
-5. **The scope** (`:747` `scope_check`, `:906`): every name of `docs/VANILLA-SCOPE.md`'s Excluded and Deferred
+   `error: ...` (`:418` `classify`: the text cut at 200 characters, a tab read as a space, `|` written `/`).
+   `class gap` is derived (`:559`).
+4. **docs/FORMS.md**: its section between the `vanilla-0.56-5` markers equals `--render`'s text from the tsv (`:1174`).
+5. **The scope** (`:807` `scope_check`, `:1182`): every name of `docs/VANILLA-SCOPE.md`'s Excluded and Deferred
    tables is a created row, listed once; an excluded row is refused (never lowered, never `unknown`) by both probes
    in every mode; a deferred row is lowered in no mode and never `unknown`; the page's stated counts equal the
    tsv's.
 
 Measured today (the tsv): 330 rows, 317 created, 13 not created (named by the source scan only). Box probe:
 hvcc 140 lowered / 177 refused / 13 unknown; libpd and pdlang 180 / 137 / 13. Args probe: hvcc 172 / 145; libpd
-and pdlang 238 / 79, of them 5 cells on the queue route only (`until` in the pd modes, `log` in every mode). The
+and pdlang 238 / 79, of them 3 cells on the queue route only (`until` in the pd modes, `log` in hvcc mode). The
 args probe of 145 boxes is refused in some mode, 303 cells in all.
 
 ### What becomes suite rows, and what stays a generator
@@ -85,25 +86,27 @@ of a document:
   `~` as `_t`, a space as `_` and any other character outside `[A-Za-z0-9]` as `x<hex>`), so a new Pd class adds
   rows and renames none. One row per probe and mode, `<patch>-<mode>`, with one check:
   - `lowered` -> `compiles` (new check: the compile exited 0; with `-Werror` a dropped box cannot pass);
-  - `refused: <text>` -> `refused '<text>'` with the first error line whole (the generator writes it from the
-    compile's stderr, not from the tsv cell, whose `|` is written `/` and is cut at 200 characters; it escapes `$`
-    and `'` as `cases/hvrefused.mk` does);
+  - `refused: <text>` -> `refused '<text>'` with the first error's message whole (the generator takes it from the
+    same compile with `-fdiagnostics-format=json`, as the text form cuts a long message into `note:` lines, not from
+    the tsv cell, whose `|` is written `/` and is cut at the first line and at 200 characters; it escapes `$` and
+    `'` as `cases/hvrefused.mk` does);
   - `unknown` -> `refused 'unknown object class'`;
   - a queue-route cell: the args row `refused '<its text>'` and the `_q` row `compiles`; every other refused args
     cell also gets its `_q` row (`refused '<text>'`), so the rows record what `--check` derived from the third
     compile.
-  Rows: 330 x 3 box rows + 317 x 3 args rows + 308 queue rows (303 refused args cells and the 5 queue-route
-  ones) = 2249; patches 330 + 317 + 146 (the 145 boxes whose args probe some mode refuses, and `log`) = 793. No
-  row has a golden (nothing is rendered), so none derives wasm32 / thumbv7em rows.
-- **deviations.tsv**: a `refused` row needs a line (`tests/tools/validate.py:133`), so the family's about 1090
-  refused rows (490 box, 303 args, the refused queue rows) need one each, against 562 lines today. The generator
+  Rows (built, `vanilla.py --rows`): 330 x 3 box rows + 317 x 3 args rows + 306 queue rows (303 refused args
+  cells and the 3 queue-route ones) = 2247, 1148 `compiles` and 1099 `refused`; patches 330 + 317 + 147 (the boxes
+  whose args probe some mode does not lower) = 794. No row has a golden (nothing is rendered), so none derives
+  wasm32 / thumbv7em rows.
+- **deviations.tsv**: a `refused` row needs a line (`tests/tools/validate.py:143`), so the family's 1099 refused
+  rows (490 box, 306 args, 303 queue) need one each, against 575 lines before them. The generator
   writes them with its rows, the reason from the inventory: an Excluded or Deferred name its category and
   `docs/VANILLA-SCOPE.md`, an in-scope name "not lowered yet" and the same page, an `unknown` one the tsv's note;
   `validate.py`'s stale-line check then holds them to the rows. (An alternative, `refused` needing no line in this
   family alone, would make the refusals the one unexplained check of the suite.)
-- **Arguments** the family needs (`tests/tools/cases.py` `ARGS`, `:86`), each family-wide, as
-  `HOST_BLOCKS.<family>` already is (`tests/tools/validate.py:253`):
-  - `RECEIVE_ALL.vanilla := 1` (today per patch only, `validate.py:257-259`);
+- **Arguments** the family needs (`tests/tools/cases.py` `ARGS`, `:94`), each family-wide, as
+  `HOST_BLOCKS.<family>` is (`cases.py:97` `FAMILY_ARGS`, `tests/tools/validate.py:337`):
+  - `RECEIVE_ALL.vanilla := 1`;
   - `WERROR.vanilla := dropped-box dropped-unknown-class`: `tools/render.sh` adds `-Werror=<name>` for each;
     `validate.py` accepts only names of `docs/CLI.md` "Warnings";
   - `COMPILE_ONLY.vanilla := 1`: `tools/render.sh` stops after the compile and its `.log`, as it does for a refused
@@ -139,9 +142,12 @@ Expected suite time: each row is one `-c` compile of a three-to-eight-box patch 
 2379 compiles and 647 libpd processes in 11-14 s on 8 threads, so a compile is about 30-40 ms; with a check's
 interpreter start (about 50 ms) and make's per-row work, 2249 rows at the tests leg's 4 or 8 jobs (`ci/run.sh:316`
 `sweep_quick_jobs`) add about 30-60 s to
-the tests leg, against the 11-14 s the leg costs today (to be measured by the step). Every irdiff (`tools/irrows.py`
-lists each suite patch) also compiles 793 more patches, 12% more than the suite's 6737; irdiff compares them at
-its default flags (as for `HOST_ATOMS`), where a dropped box warns instead of failing.
+the tests leg, against the 11-14 s the leg costs today. Measured (step 1): `make -C tests validate check
+ROWS='pvan_*' -j4` with a debug pdlang took 125 s wall on a fresh build dir, with two coverage runs of the whole
+suite sharing the host. Every irdiff (`tools/irrows.py`
+lists each suite patch) also compiles 794 more patches, 12% more than the suite's 6737; irdiff compares them at
+its default flags (as for `HOST_ATOMS`), where a dropped box warns instead of failing, and without
+`--host-receive-all` (irrows.py reads a patch's own `RECEIVE_ALL` line, not the family's).
 
 The leg's deletion removes from `ci/run.sh` the `vanilla_inv_run` / `vanilla_inv` pair (`:1392-1422`), its call
 in `full` (`:351`), its tier entry in the usage header and the `vanilla-inv` part of the `full` PASS line (`:354`);
@@ -269,16 +275,21 @@ self-test `harness/test_plib.py`. Stays whole.
 In order; each is sized for about 100-150 Worker tool calls. Every step's report quotes `make -C tests
 coverage-behaviour coverage-code` before and after (`docs/JUDGING.md` section 9).
 
-### Step 1: vanilla-rows (the vanilla inventory as suite rows; the leg still runs)
+### Step 1: vanilla-rows (the vanilla inventory as suite rows; the leg still runs) -- built
+
+Built: `vanilla.py --rows` writes 2247 rows (1148 `compiles`, 1099 `refused`) of 794 patches and 1099
+`deviations.tsv` lines; `tests/README.md` "Vanilla Pd's boxes". The line numbers below are those of the built tree.
 
 Facts:
-- `harness/forms/vanilla.py:419-438`: each probe compiled with `-fcompat=<mode> -Werror=dropped-box
-  -Werror=dropped-unknown-class --host-receive-all -c`, from the probe's folder; `:398-412` `classify`; `:450-496`
-  `measure` (box probe, args probe, queue probe `:478-487`); `:882-917` the check.
+- `harness/forms/vanilla.py:439` `DROP_AS_ERROR`, `:465-485` `run_pdlang`: each probe compiled with
+  `-fcompat=<mode> -Werror=dropped-box -Werror=dropped-unknown-class --host-receive-all -c`, from the probe's
+  folder (and, for a refused one, again with `-fdiagnostics-format=json`, `:442` `first_error`); `:418-433`
+  `classify`; `:498-556`
+  `measure` (box probe, args probe, queue probe `:540-551`); `:1162-1189` the check.
 - `harness/forms/vanilla-0.56-5.tsv`: 330 rows, 317 created; box probe libpd 180 lowered / 137 refused / 13
-  unknown, args probe libpd 238 / 79; 145 boxes need a queue probe (303 cells).
-- `tests/tools/cases.py:86` `ARGS`; `tests/tools/validate.py:239-280` the argument rules (`HOST_BLOCKS` takes a
-  family name, `:253`; `RECEIVE_ALL` per patch, `:257-259`); `tests/tools/render.sh` builds `-c` with
+  unknown, args probe libpd 238 / 79; 147 boxes need a queue probe (303 refused cells, 3 queue-route ones).
+- `tests/tools/cases.py:94` `ARGS`; `tests/tools/validate.py:317-405` the argument rules (`HOST_BLOCKS` and, new,
+  `RECEIVE_ALL`, `WERROR`, `COMPILE_ONLY` take a family name, `:337`); `tests/tools/render.sh` builds `-c` with
   `-fcompat=<mode>` and the arguments' flags and writes `<row>.log` with a `pdlang-rc N` line.
 - `tests/checks/refused` (substring of the diagnostic, wraps read as a space or nothing); `cases/hvrefused.mk`
   shows the quoting of `$` and `'`.
@@ -312,8 +323,8 @@ Definition of Done:
 Facts:
 - `ci/run.sh:1392-1422` (`vanilla_inv_run`, `vanilla_inv`), `:351` (its call in `full`), `:354` (the PASS line);
   `ci/README.md`'s `vanilla-inv` tier line.
-- `harness/forms/vanilla.py:747-803` `scope_check`, `:806` `scope_main`, `:898` the FORMS.md compare, `:882-917`
-  `--check`.
+- `harness/forms/vanilla.py:807-863` `scope_check`, `:866` `scope_main`, `:1174` the FORMS.md compare,
+  `:1162-1189` `--check`.
 - `docs/VANILLA-SCOPE.md`: Excluded (61 rows), Deferred (8), In scope (248), "How the scope is checked".
 - The leg's lcov: `vanilla.py --check` runs every compile as a child process, so
   `LLVM_PROFILE_FILE=<out>/prof/pdlang-%8m.profraw python3 harness/forms/vanilla.py --check --pdlang <instrumented
