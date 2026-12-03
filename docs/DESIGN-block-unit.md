@@ -542,7 +542,7 @@ emitter, double (libpd mode) and float (pdlang mode); the signal inlets' scalar 
 in series (levels 0, 1); the unit behind a `delwrite~` / `delread~` loop of 128 samples; a refused cycle (negative); a refused
 `fft~` in a `switch~` canvas (negative). DoD: (1) both classes lowered in libpd and pdlang mode, hvcc mode keeps the refusal;
 (2) every probe >= 120 dB (libpd mode expected inf) and line-exact in both modes; (3) rows 196-197 moved, `OBJECTS.md`
-regenerated, `forms-gate` and `vanilla-inv` pass; (4) kernel SNR test in the unit tests at 64, 128, 1024 (the spike's numbers:
+regenerated, the `tests` leg and `vanilla-inv` pass; (4) kernel SNR test in the unit tests at 64, 128, 1024 (the spike's numbers:
 inf double, >= 135 dB float); (5) `gate worker`.
 
 **BT3 (~100 calls): `rfft~`, `rifft~`, `framp~`.** `rfft~` (`:192-230`: transform, then `sigrfft_flip` of the upper half into the

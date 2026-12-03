@@ -534,3 +534,6 @@ pgd_r_cells-libpd	refused	an `hdl` with 0 cells (Pd posts `radio: invalid number
 pgd_r_cells-pdlang	refused	an `hdl` with 0 cells (Pd posts `radio: invalid number of cells` and takes 1) is not lowered	docs/VANILLA-SCOPE.md
 pgd_r_record-libpd	refused	an `hdl` whose record is not Pd's saved 15-atom one (Pd takes its defaults) is not lowered	docs/VANILLA-SCOPE.md
 pgd_r_record-pdlang	refused	an `hdl` whose record is not Pd's saved 15-atom one (Pd takes its defaults) is not lowered	docs/VANILLA-SCOPE.md
+hvfsig-pw03_k_frac-hvcc	snr	`pow~ 0.5`: hvcc's C calls glibc's `powf` on each sample, pdlang's IR the `sqrt` LLVM folds it into, which parts from `powf` by an ulp on 31 samples (174.10 dB, libm; its wasm32 row equals hvcc's emcc build)	tests/cases/hvfsig.mk
+hvfsig-pw08_neg_base-hvcc	snr	`pow~ 0.5` of a negative base: hvcc's C calls glibc's `powf` on each sample, pdlang's IR the `sqrt` LLVM folds it into, which parts from `powf` by an ulp on 16 samples (174.73 dB, libm; the NaN samples match; its wasm32 row equals hvcc's emcc build)	tests/cases/hvfsig.mk
+hvfsig-pw20_ctl_symbol-hvcc	snr	`pow~ 2` (a symbol into its exponent inlet changes nothing): hvcc's C calls libm `powf` on each sample, pdlang's IR the multiply LLVM folds it into, which parts from glibc's and wasm's `powf` (equal there) by an ulp on 37 samples (171.86 dB, libm)	tests/cases/hvfsig.mk
