@@ -504,7 +504,7 @@ fn the_user_action_is_queued_clipped_and_refused_by_the_index_table() {
         let mut r = vec![0f32; 64];
         let chans = [l.as_mut_ptr(), r.as_mut_ptr()];
         unsafe { init.call(cp, 48000.0) };
-        let mut run = || {
+        let run = || {
             GUI_SEEN.with(|s| s.borrow_mut().clear());
             unsafe { process.call(cp, chans.as_ptr(), 64) };
             GUI_SEEN
