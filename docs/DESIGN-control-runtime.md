@@ -626,8 +626,9 @@ refused; it is measured for twenty-one, which are lifted:
   empty list out of a lifted `list` into a signal object (Pd spreads the one over the object's inlets and has no bang method for
   the other). On a print-only path without creation arguments too, the pd modes take Pd's methods for a bang into `list
   length` / `list split` (`sim.rs` `list_msg`: `list length` prints 0, `list split` sends the empty list by outlet 1, then
-  outlet 0; hvcc mode keeps hvcc's 1 and outlet 2; `tests/cases/listbang.mk`). `list store`, `list fromsymbol` and
-  `list tosymbol` stay refused with their old text. Unit tests: `simlist_cycle293_tests.rs`.
+  outlet 0; hvcc mode keeps hvcc's 1 and outlet 2; `tests/cases/listbang.mk`). The pd modes also lift `list
+  fromsymbol` and `list tosymbol` (section 12, "list fromsymbol / list tosymbol"). `list store` stays refused with
+  its old text, and so do `list fromsymbol` / `list tosymbol` in hvcc mode. Unit tests: `simlist_cycle293_tests.rs`.
 - **Symbol atoms carried by the simulation, floats only into signals (the pd modes).** The static schedule's simulation
   (`sim.rs`) carries a symbol atom through a list as Pd does, and only a float of it may reach a signal object. A message box
   sends Pd's list: `list a b ...` with two or more atoms led by a float loses its `list` word (Pd's box sends the list of the
@@ -649,9 +650,9 @@ refused; it is measured for twenty-one, which are lifted:
   (`sim.rs` `pd_empty_symbol`: the static loadbang schedule and the timed one) and `QSim::emit` (`qsim.rs`
   `pd_empty_symbol_q`: the run-time queue) hand each receiver `symbol ""`, so `print` writes `symbol ` (a trailing space),
   `list trim` sends the selector `` and `list length` counts 1. hvcc mode keeps the bare word. Unit tests:
-  `emptysym_tests.rs`; rows: `tests/cases/emptysym.mk`. A `symbolatom` stays refused (`SYMBOLATOM_REFUSAL`), and `list
-  fromsymbol` / `tosymbol` are not lowered.
-- **Still refused when they reach a signal object:** `list store` / `fromsymbol` / `tosymbol`, `value` / `v`, `until`, `line`,
+  `emptysym_tests.rs`; rows: `tests/cases/emptysym.mk`. A `symbolatom` stays refused (`SYMBOLATOM_REFUSAL`). `list
+  fromsymbol` takes the empty symbol as Pd does (the empty list) and `list tosymbol` makes it from a bang (section 12).
+- **Still refused when they reach a signal object:** `list store`, `list fromsymbol` / `tosymbol` (hvcc mode), `value` / `v`, `until`, `line`,
   `random`, `makefilename` (unit tests
   `every_other_value_class_reaching_a_signal_object_keeps_its_text`, `the_classes_not_lifted_keep_their_text`; measured on the
   base of the first lift, `random 10` into a signal object builds in all three modes and `value` / `v` / `makefilename` in the pd
@@ -724,11 +725,29 @@ hvcc mode's `until` on the static schedule. In the libpd / pdlang modes `until` 
 schedule one `@hv __pd_until` primitive whose loop `Sim::pd_until` runs as Pd's `while`, on the run-time queue
 `expand::pd_until_tmpl` (section 87).
 
-**Scope rule.** As section 11: `until` and `list store` / `fromsymbol` / `tosymbol` are value objects lowered only when their output
+**Scope rule.** As section 11: `until` and `list store` are value objects lowered only when their output
 is OBSERVED through `print` (no signal reachable); otherwise the pre-cycle-44 text "value computation is not modelled by the static
 loadbang schedule" stands (unit test `list_not_observed_through_print_keeps_old_refusal`). `list append` / `prepend` / `split` /
-`trim` / `length` that reach a signal object are section 11's lifted classes. `__list` relays symbols for the print-only analysis; `list length`
+`trim` / `length` that reach a signal object are section 11's lifted classes, and so, in the pd modes, are `list fromsymbol` /
+`list tosymbol` (below). `__list` relays symbols for the print-only analysis; `list length`
 outputs only a float and is a symbol sink.
+
+**list fromsymbol / list tosymbol (the pd modes).** Pd's objects (src/x_list.c at f009fd8d), each one primitive between the
+box's one inlet and its outlet (`expand::pd_list_sym_tmpl`: `@hv __pd_list_fromsymbol` / `@hv __pd_list_tosymbol`), run at the
+loadbang instant by the simulation (`sim::pd_list_fromsymbol` / `sim::pd_list_tosymbol`). `list fromsymbol` has only a symbol
+method, which outputs the bytes of the name as a list of floats (`(unsigned char)`, `strlen` of them: the empty symbol is the empty
+list, printed `bang`); a `symbol s` message and a list led by a symbol reach it (`pd_defaultlist` / `obj_list`, src/m_class.c,
+src/m_obj.c: the atoms after the first go to inlets the class does not have). `list tosymbol` has only a list method, which a bang,
+a float and a `symbol` message reach too (`pd_defaultbang` / `_float` / `_symbol`): each atom is `(char) atom_getfloatarg`, a
+symbol atom reads 0, and the first 0 ends the symbol (a bang makes the empty symbol). Refused by name: a message either class has
+no method for (Pd posts `list fromsymbol: no method for 'float'`, ...), and a `list tosymbol` code other than `!` to `~` less `,`
+`;` `\` `$` (the characters Pd's `print` writes unescaped, `atom_string` in src/m_atom.c; a code outside a C `char` has no defined
+conversion). Each takes a symbol on the static schedule (`sim::pd_sym_ready`); `list fromsymbol` is a symbol sink for the
+print-only analysis, `list tosymbol` a relay. Reaching a signal object they are lifted (desugar.rs `is_signal_lifted_value`); a
+patch the lift does not build keeps the base's text. The run-time queue refuses both by name (`prims::PD_LIST_SYM_QUEUE_REFUSAL`:
+a list whose length is a run-time symbol's, a symbol made at run time), and a patch that needs the queue reports it after the
+static text (`plan.rs` `queue_names_cause`). hvcc mode keeps hvcc's refusal (its `__list` has neither type: `e02` below). Unit
+tests: `simlist_cycle293_tests.rs` (`list_fromsymbol_and_tosymbol_*`); rows: `tests/cases/listsym.mk`.
 
 **Memory hazards in hvcc's C (refused, measured).** (1) `insert` / `delete` / `append` / `prepend` on a store build the new list from
 POINTER copies of the old list's elements and then `msg_free(o->list)`: a kept symbol whose string came in through the right inlet
@@ -5109,7 +5128,8 @@ A Pd class with neither a bang, a list nor an anything method answers a bang wit
   for the static schedule's reason. `moses` is answered in `QSim::send_inner` at its `t a a`, `sel` / `select` at
   their `__switchcase`, `poly` (poly.rs) and `text get` / `text delete` (text.rs) in their own lowerings; `vline~`
   posts there already (`vline~: no method for '<sel>'`).
-- `list fromsymbol` stays refused at compile (Pd only posts: a candidate for a tolerant accept). A bang into a right
+- A bang into `list fromsymbol` is refused by name at compile (section 12; Pd only posts: a candidate for a tolerant
+  accept). A bang into a right
   (float) inlet is Pd's other post, `inlet: expected 'float' but got 'bang'`, not modelled here.
 
 hvcc mode is unchanged (hvcc's `makenote.pd` sends the bang on as a note; no class posts). **Tests.**
