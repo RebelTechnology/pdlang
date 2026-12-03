@@ -1447,8 +1447,20 @@ fn load_with(
     let virt = virt.expect("changed");
     let by_offset: std::collections::HashMap<usize, Origin> = origins.into_iter().collect();
     let vf = PdFile::parse_for(path, &virt, builtin_first);
+    // A canvas of the inlined text is an abstraction instance when its `#X restore` came from the abstraction's
+    // `#X obj` box ([`Expander::instance`]); a `[pd]` sub-patch's came from its own `#X restore`.
+    let abs: Vec<bool> = vf
+        .canvases
+        .iter()
+        .map(|c| {
+            c.restore
+                .and_then(|ri| by_offset.get(&vf.records[ri].start.offset))
+                .map(|o| !matches!(o.file.records[o.rec].role, Role::Restore(_)))
+                .unwrap_or(false)
+        })
+        .collect();
     let mut patch = if ex.info.instances > 0 {
-        match legacy::flattened_with_arrays(&vf, PRODUCTION, builtin_first) {
+        match legacy::flattened_with_arrays(&vf, PRODUCTION, builtin_first, &abs) {
             Ok(Some(p)) => p,
             Err(e) => return Err(LoadError::Parse(e)),
             Ok(None) => {
@@ -3101,7 +3113,7 @@ mod legacy {
             .filter(|r| r.trim().starts_with("#N canvas"))
             .count();
         if canvases >= 2 {
-            if let Some(p) = nested(f, &raws, compat, reading, false, pd_ties)? {
+            if let Some(p) = nested(f, &raws, compat, reading, false, pd_ties, &[])? {
                 return Ok(p);
             }
         }
@@ -3120,15 +3132,18 @@ mod legacy {
     /// ([`is_root_array_graph`]): it is a child canvas like a `pd` one (one ordinal, its restore placeholder kept)
     /// that flattens to nothing; its `#X array` / `#A` / `#X coords` records no longer make the file
     /// unflattenable. The abstraction-free path ([`to_patch`], D3) is unchanged.
+    ///
+    /// `abs[c]`: canvas `c` of `f` is an inlined abstraction instance (`Patch::pd_canvases`, the pd modes).
     pub(super) fn flattened_with_arrays(
         f: &PdFile,
         compat: Compat,
         pd_ties: bool,
+        abs: &[bool],
     ) -> Result<Option<Patch>, ParseError> {
         let reading = reading_of(f, compat);
         refuse_unknown(f, reading)?;
         let raws: Vec<&str> = (0..f.records.len()).map(|i| f.raw(i)).collect();
-        nested(f, &raws, compat, reading, true, pd_ties)
+        nested(f, &raws, compat, reading, true, pd_ties, abs)
     }
 
     /// One canvas while flattening (pdparse's `Frame`), built from a tree canvas.
@@ -3142,9 +3157,13 @@ mod legacy {
         /// from `flattenable`, which is every OTHER reason: arrays, `#X coords`, `#A`).
         tilde: bool,
         opaque: bool,
+        /// An inlined abstraction instance (`Patch::pd_canvases`).
+        abstraction: bool,
     }
 
-    /// pdparse's `parse_nested`, with the canvas stack replaced by the tree's ownership.
+    /// pdparse's `parse_nested`, with the canvas stack replaced by the tree's ownership. `abs`: as
+    /// [`flattened_with_arrays`]'s.
+    #[allow(clippy::too_many_arguments)]
     fn nested(
         f: &PdFile,
         raws: &[&str],
@@ -3152,6 +3171,7 @@ mod legacy {
         reading: Reading,
         array_graphs: bool,
         pd_ties: bool,
+        abs: &[bool],
     ) -> Result<Option<Patch>, ParseError> {
         // Cycle 73: the canvases that are root array graphs (only with `array_graphs`, the S6 path).
         let agraph: Vec<bool> = f
@@ -3170,6 +3190,7 @@ mod legacy {
                 flattenable: true,
                 tilde: false,
                 opaque: false,
+                abstraction: abs.get(c.id).copied().unwrap_or(false),
             })
             .collect();
         // Cycle 101 (B-OP7 (d), 35ea9b65:harness/evidence/sublets-cycle101/hvcc_quotes101.txt): hvcc reads `#X coords` as `pass`,
@@ -3396,6 +3417,19 @@ mod legacy {
                 tree,
                 pd_ties,
             )?;
+            // The canvas tree for Pd's loadbang walk (every mode's flattening; the pd modes read it): the child's id,
+            // its parent's, its ordinal (the restore node's local index in the parent), and whether it is an
+            // abstraction instance.
+            out.pd_canvases.insert(
+                cbase / pdparse::SUB_BASE,
+                pdparse::PdCanvas {
+                    parent: base / pdparse::SUB_BASE,
+                    ordinal: *r_node - base,
+                    abstraction: frames[child].abstraction,
+                },
+            );
+            out.pd_canvases
+                .extend(cp.pd_canvases.iter().map(|(k, v)| (*k, *v)));
             // inlet / inlet~ share ONE x-ordered let sequence (PdGraph.add_object, cycle 53). Among lets at
             // one x hvcc keeps file order (a stable sort); Pd (`pd_ties`) numbers the one later in the file
             // first: `canvas_resortinlets` / `canvas_resortoutlets` (src/g_graph.c) pick the largest x
