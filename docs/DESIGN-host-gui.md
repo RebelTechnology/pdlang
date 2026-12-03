@@ -5,8 +5,8 @@ table addressed by box index, takes a user action on any of them from the host (
 `pdlang_box_click`) and reports each box's displayed value to the host when it changes (the `pdlang_host_gui`
 import). An editor's interactive preview (pd-editor's wasm preview) then needs no hidden `[r ...]` / `[s ... @hv_param]`
 boxes written into the patch. It builds on host ABI 2 (docs/DESIGN-host-abi.md: the atom type, the host node, index
-addressing, the kind mask, the pending cap, `pdlang_send`'s timing). Section 6 is the build plan; its step G0 (the flag and the box table) is
-built, the others are not.
+addressing, the kind mask, the pending cap, `pdlang_send`'s timing). Section 6 is the build plan; its steps G0 (the
+flag and the box table) and G1 (the oracle and the suite's GUI events) are built, the others are not.
 
 Every Pd behaviour below is cited as `src/<file>.c:<line>` of Pd 0.56-5 at f009fd8d (`sh harness/pd_src.sh`). The
 oracle mechanism of section 5 was probed in libpd in the CI image: the driver, its patch and its log are in the loop's
@@ -57,6 +57,8 @@ unchanged by `cmp` of objects (as docs/DESIGN-host-abi.md section 9 H4 part (d) 
 | `hsl`, `vsl` | `hsl`, `hslider`; `vsl`, `vslider` (`src/g_slider.c:767-771`) | IN, OUT |
 | `nbx` | `nbx`, `my_numbox` (`src/g_numbox.c:759-761`) | IN, OUT |
 | `hradio`, `vradio` | `hradio`, `vradio`, and `rdb` / `radiobut` / `radiobutton` (`src/g_radio.c:684-690`) | IN, OUT |
+| `hdl`, `vdl` | `hdl`, `vdl`, the old dials (`src/g_radio.c:742-743`: `dial_new`, a radio with `x_compat` set) | IN, OUT |
+| `knob` | ELSE's `knob`, `else/knob` (ELSE `Source/Control/knob.c:2755`) | IN, OUT |
 | `floatatom` | `#X floatatom` | IN, OUT |
 | `symbolatom` | `#X symbolatom` | IN, OUT |
 | `listbox` | `#X listbox` | IN, OUT |
@@ -64,10 +66,11 @@ unchanged by `cmp` of objects (as docs/DESIGN-host-abi.md section 9 H4 part (d) 
 | `vu` | `vu` (`src/g_vumeter.c:576`) | OUT |
 
 `cls` is the canonical name (the aliases are pdlang's `pd_class_aliases` renames, `control/desugar.rs`), so a host
-needs one name per class. Not listed: `cnv` (no value), graphs and arrays (a table read is a later request), the old
-dials `hdl` / `vdl` (`src/g_radio.c:742-743`, `x_compat` set: they output `<index> <0|1>` pairs,
-`src/g_radio.c:371-399`), comments, every other object (Q3). IN is bit 0 (`PDLANG_BOX_IN 1`), OUT bit 1
-(`PDLANG_BOX_OUT 2`).
+needs one name per class. The old dials keep their own names, `hdl` / `vdl`, not `hradio` / `vradio`: Pd makes them
+as radios (their Pd class is `hradio`) but with `x_compat` set they output `<index> <0|1>` pairs
+(`src/g_radio.c:371-399`), not a radio's float, so a host treats them apart. Not listed (the operator's answer to Q3):
+`cnv` (no value), boxes inside a `clone` instance, graphs and arrays (a table read is a later request), comments,
+every other object. IN is bit 0 (`PDLANG_BOX_IN 1`), OUT bit 1 (`PDLANG_BOX_OUT 2`).
 
 **Ids.** A box's id is its index path from the root canvas (DESIGN-parser.md 2.22 "A box's id path"): `12` for root
 box 12, `7/3` for box 3 of the canvas whose box is root box 7 (a `[pd ...]`, a graph, or an abstraction instance's
@@ -90,7 +93,7 @@ int32_t pdlang_box_info(int32_t index, pdlang_box_info_t *info);   /* 1, or 0 fo
 
 No ctx argument (the table is the build's, as `pdlang_param_info`'s). The table is rodata: one entry per box (12 bytes
 on wasm32 and thumbv7em, 24 on x86-64: two pointers and the flags, padded), the id strings (NUL-terminated, a few bytes
-each: `"7/3"` is 4) and the class names (12 strings, shared). A patch of 100 listed boxes holds about 1.2 KB of entries
+each: `"7/3"` is 4) and the class names (15 strings, shared). A patch of 100 listed boxes holds about 1.2 KB of entries
 and 0.5 KB of strings on wasm32. The table sits beside `pdlang_param_info`'s, not in it: no hash, no new entry types,
 and `pdlang_param_info` (with its `@hv_param` / `--host-receive` entries) is unchanged under the flag.
 
@@ -111,6 +114,8 @@ whoever changed it: a user action, a message into the inlet, a `set`, a message 
 | `hsl` `vsl` | a float, clipped to the slider's range (min..max, either order: the knob cannot leave it), then set and output | the mouse: `slider_click` / `slider_motion` (466-494, 421-464) compute `x_val` from the pixel and `x_fval` from it, quantized to the pixel (`slider_getfval`, 345-360), then `slider_bang` (362-372) | `x_fval` (not clipped by `slider_set`, 522: probe `float 200` into 0..127 outputs and holds 200) | `slider_set` (513-546: `set`, `slider_float`), the mouse |
 | `nbx` | a float, not clipped: the typed value, `my_numbox_key` on Enter (649-660: `x_val = atof`, no clip at compat >= 53), then `my_numbox_bang` (385-390) | as left | `x_val` | `my_numbox_set` (489-501), `my_numbox_list` (663-673), drag (`my_numbox_motion`, 435-451, clipped) |
 | `hradio` `vradio` | a float, truncated to an integer and clipped to 0..number-1 (a click selects a cell), then set and output: `radio_click` -> `radio_fout` (499-515, 401-444) | as left | `x_fval`, the value `radio_bang` outputs (371-399; `radio_float` 2.7 holds and outputs 2.7, draws cell 2) | `radio_set` (347-369), `radio_float` |
+| `hdl` `vdl` | a float, truncated to an integer and clipped to 0..number-1 (a click selects a cell), then set and output as `radio_fout`'s old-dial branch (`src/g_radio.c:409-432`): `<old> 0` when the cell changes and the dial's change flag is set (the record's second field; 0 is `single_change`), then `<new> 1` | as left | `x_on`, the selected cell (the index of the `<new> 1` pair; the dial never outputs its `x_fval`) | `radio_set` (347-369), `radio_float` (446-497) |
+| `knob` (ELSE) | a float, clipped to the knob's range (`knob_clipfloat`, either order; none in its infinite mode, `x_circular` 2), then set and output: `knob_float` is `knob_set` then `knob_bang` (ELSE `Source/Control/knob.c:437-443`, 1093-1098, 1028-1041, 1051-1091) | the drag (`knob_motion`, 1861) | `x_fval` | `knob_set` (`set`), `knob_float`: a float into the inlet always outputs (no `x_put_in2out`; `knob_bang` only refuses to send to its own receive name, 1080-1081) |
 | `floatatom` | a float, not clipped: the typed value (`gatom_key` Enter, `src/g_text.c:845-866`), then `gatom_bang` | the drag (`gatom_motion`, 887-935) clips to the drag range (`gatom_clipfloat`, 775-787) | its atom | `gatom_set` (665-713: `set`, the float method `gatom_float` 767-773) |
 | `symbolatom` | a symbol (`s:` atom), as typed: `gatom_symbol` (789-795) | `gatom_key` Enter | its atom | `gatom_set` |
 | `listbox` | a list of floats and symbols (1..N atoms): `gatom_list` (799-805) | `gatom_key` Enter (`text_setto`) | its atoms | `gatom_set` (a list compare, 688-706) |
@@ -133,6 +138,11 @@ Notes:
 - **The lock.** A bng with send == receive locks itself for 2 ms after an output (`bng_bout1` / `bng_bout2`, a
   `clock_delay` of 2), and a message arriving in that time is ignored (`bng_bang2`); the click path ignores the lock.
   pdlang models the lock where it lowers a `bng` with equal names; the user action does not consult it.
+- **`vu`'s rounding.** `vu_float` / `vu_ft1` round with `(int)(100 * x + 10000.5)`, a truncation toward zero, so a
+  value below -100 dB rounds up by up to 0.01: `-150` is reported (and output) as `-149.99` (golden `phg_vu`).
+- **The atom boxes' first value**, reported by the first call: a floatatom's `0`, a symbolatom's empty symbol (one
+  symbol atom, the line `gui <id>: ` with the empty symbol after the space), a listbox's no atoms (`gui <id>:`).
+- **The old dials' value** is the cell, not the pair: `gui 0: 3` after `D: 0 0` / `D: 3 1` (golden `phg_hdl`).
 
 ## 4. The run-time model
 
@@ -248,7 +258,7 @@ binbuf). The probe resolves `0` ... `21`, `18/0` (the GOP sub-patch's tgl) and `
   foo 0 0` after `error: $2: argument number out of range`, `M1: bar 0`.
 
 **The displayed value.** After each host block, per listed box: `tgl` `x_on`, sliders `x_fval`, `nbx` `x_val`, radios
-`x_fval`, `vu` `x_fr` and `x_fp` (probe: rms -12.345 -> -12.35, peak -3.333 -> -3.33), atom boxes their binbuf's atoms
+`x_fval`, old dials `x_on`, `vu` `x_fr` and `x_fp` (probe: rms -12.345 -> -12.35, peak -3.333 -> -3.33), atom boxes their binbuf's atoms
 (`binbuf_getvec(((t_text *)y)->te_binbuf)`; `t_gatom` is private to `g_text.c`). A `bng` has no value: the oracle
 wraps its `x_gui.x_draw` once after the load and counts the calls `bng_set` makes with `x_flashed` set (probe: two
 clicks in one tick count 2). The oracle compares each box's value after every tick with the tick before and keeps the
@@ -261,14 +271,30 @@ oracle already refuses one: Pd sends at the tick) and run no sub-tick timer into
 against a copy of Pd's (`src/g_all_guis.h` at f009fd8d, the source libpd.a was built from), placed beside it as
 `tests/oracle/g_all_guis.h`, with `g_canvas.h` and `m_imp.h` from the image. A libpd bump re-checks it with the probe.
 
-**`tests/events.h` event kinds** (new):
+**The suite's GUI events: `<patch>.gui`** (built, G1). The user actions live in a file of their own beside a
+hostgui patch, not in `tests/events.h`'s `.events` form: every libpd golden's cache key hashes `tests/events.h`,
+`tests/input.h` and `tests/oracle/libpd_render.c` (`tests/rules.mk`), so a change there would render the whole suite
+again. `tests/gui_events.h` reads the file, one event per line:
 - `<frame>[+<delay ms>] gui <id> [<atom>...]`: `pdlang_gui_input` on the box of that id, 0..TEST_EVENT_MAX typed atoms
-  (`f:`, `s:`), none for a click; `!<id>` expected refused (as `!<target>` today).
-- `<frame>[+<delay ms>] click <id>`: `pdlang_box_click`.
-`tests/host.c` maps an id to its index through `pdlang_box_info` once after `pdlang_init` (an unknown id fails the
-render, exit 3), and defines `pdlang_host_gui` to print `"<ms>\tgui <id>: <atoms>"` (`bang` for a bng; floats `%g`,
-symbols as written, the form of its `send` lines). `libpd_render.c --gui` performs the same events as above and prints
-the same lines.
+  (`f:`, `s:`), none for a click;
+- `<frame>[+<delay ms>] click <id>`: `pdlang_box_click`;
+- `!<id>` (or `!#<index>`, a table index) for an event the host expects refused: the host fails the render unless
+  the module answers 0, and the oracle does nothing for it.
+Each is performed before the 64-frame block that starts at its frame, after that block's `.events` events. A patch's
+rows take the row argument `HOST_GUI.<patch> := 1` (`tests/tools/cases.py`; `make validate` refuses it on a patch
+with a `-hvcc` row, and checks each `.gui` line's form): `tests/tools/render.sh` builds it with `-fhost-gui` and links
+`host-gui.o`, `tests/host.c` compiled with `-DHOST_GUI` (a build without the argument links `host.o`, which names no
+GUI entry point). That host maps each id to its index through `pdlang_box_info` once after `pdlang_init` (an id the
+table lacks fails the render, exit 3), performs the events, and defines `pdlang_host_gui` to print `"<ms>\tgui <id>:
+<atoms>"` (`bang` for a bng; floats `%g`, symbols as written, the form of its `send` lines). The rows are judged
+against `golden/libpd-gui/<patch>.out`, rendered by the GUI oracle `tests/oracle/libpd_gui.c` (its own binary,
+`libpd_render_gui`; it includes `libpd_render.c` unchanged), which performs the same events as above on the Pd
+objects and prints the same lines; only that golden rule lists the oracle's files, so no other golden re-keys. The
+oracle reads an atom box's kind from `t_gatom`'s `a_flavor` (the field after its `t_text`, `src/g_text.c:581-585`),
+tells an old dial from a radio by `x_compat`, acts on a radio by its `click` method at the selected cell's pixel (the
+host's float truncated and clipped first) and on an old dial by `set` then bang. A bng that banged during the load
+(a loadbang into it) still shows its flash after `libpd_openfile` (`x_flashed`), counted as one bang of the first
+tick. `knob` has no oracle in this step (its rows need ELSE loaded into libpd).
 
 ## 6. Build plan
 
@@ -302,16 +328,29 @@ The plan as written before the build:
   the `tests/patches/hostabi/` patches' native objects are byte-identical in every mode (`cmp`, as H4 part (d)), and
   an irdiff of the default rows in libpd mode differs in 0 rows; (4) `gate worker` passes.
 
-**G1: the oracle and the suite's host events.** `tests/events.h` `gui` / `click` events (section 5),
-`tests/oracle/libpd_render.c --gui` (box by id, the user actions, value read-back, the bng draw count, the display
-lines), `tests/oracle/g_all_guis.h` (Pd's copy), `tests/host.c` (`pdlang_box_info` id lookup, the events through
-`pdlang_gui_input` / `pdlang_box_click`, `pdlang_host_gui`'s trace line), `tests/rules.mk` (`HOST_GUI` row argument:
-`-fhost-gui` to pdlang, `--gui` to the oracle), `tests/README.md`. Probes `phg_*`: each listed class's input and echo,
-coalescing (three inputs in one host block, two bangs in one), `msg` with `$1` / `$2`, an unconnected widget, a
-widget in a graph-on-parent sub-patch, two abstraction instances, a display chain (`r x -> hsl`), a `set` into a box
-(no output, a report), a `tgl` with send == receive, a `vu` fed by `[r]`. Goldens made and read (`try`); rows `#off`.
-DoD: the oracle's goldens of every probe, each read against section 3; `tests/tools/validate.py` accepts the new
-event kinds; `gate worker` passes.
+**G1: the oracle and the suite's host events** (built: section 5's `<patch>.gui` files and `tests/gui_events.h`,
+the GUI oracle `tests/oracle/libpd_gui.c` with `tests/oracle/g_all_guis.h` (Pd's copy, a `tests/PROVENANCE` line),
+`tests/host.c`'s `-DHOST_GUI` part, the `HOST_GUI` row argument and the `golden/libpd-gui/` rule in `tests/rules.mk`,
+`tools/render.sh`, `tools/cases.py`, `tools/validate.py`, `tools/relocate.py`; `hdl` / `vdl` / `knob` listed,
+`lower/abi/hostgui.rs`). The probes are `tests/patches/hostgui/phg_*` (19 patches and the abstraction `phg_inst`),
+their rows `tests/cases/hostgui.mk`, each `-libpd` / `-pdlang` with `exact` and `trace`, all `#off`; the file's head
+says what each golden's trace holds. The goldens were rendered twice (identical) and read against section 3, which
+they confirmed except where the notes above now say what Pd does (`vu` below -100 dB, the atom boxes' first value).
+Without the flag no object moved (the 22 `tests/patches/hostabi/` patches in libpd and pdlang mode); with it only the
+patches holding an `hdl` / `vdl` changed. Today pdlang refuses 9 of the 20 probe files even without the flag (an
+unconnected `tgl`: "runtime / host input is outside the static loadbang schedule"; `vu`'s peak inlet: "a message `vu`
+has no method for"; `phg_set`: "patch has no dac~ node"): G2 and G3 lift those for listed boxes. The plan as written
+before the build:
+- `tests/events.h` `gui` / `click` events (section 5), `tests/oracle/libpd_render.c --gui` (box by id, the user
+  actions, value read-back, the bng draw count, the display lines), `tests/oracle/g_all_guis.h` (Pd's copy),
+  `tests/host.c` (`pdlang_box_info` id lookup, the events through `pdlang_gui_input` / `pdlang_box_click`,
+  `pdlang_host_gui`'s trace line), `tests/rules.mk` (`HOST_GUI` row argument: `-fhost-gui` to pdlang, `--gui` to the
+  oracle), `tests/README.md`. Probes `phg_*`: each listed class's input and echo, coalescing (three inputs in one
+  host block, two bangs in one), `msg` with `$1` / `$2`, an unconnected widget, a widget in a graph-on-parent
+  sub-patch, two abstraction instances, a display chain (`r x -> hsl`), a `set` into a box (no output, a report), a
+  `tgl` with send == receive, a `vu` fed by `[r]`. Goldens made and read (`try`); rows `#off`.
+- DoD: the oracle's goldens of every probe, each read against section 3; `tests/tools/validate.py` accepts the new
+  event kinds; `gate worker` passes.
 
 **G2: the displayed value (OUT).** The display cells, `shown` / `ts`, the ts store at each store into a listed cell,
 the report at the end of `pdlang_process`, the `pdlang_host_gui` declaration (control: `build_queue.rs`, `qsim.rs`,
@@ -332,7 +371,9 @@ docs/CLI.md, docs/USER-GUIDE.md (an editor host), docs/DESIGN-compat.md rows for
 this document's "built" marks; an irdiff `--all` in libpd and pdlang mode of 0 without the flag (release builds,
 detached); a wasm32 build of a `phg_*` probe run under wasmtime against its golden (the editor's target).
 
-**Open questions for the operator** (a draft, not filed):
+**Open questions for the operator** (filed as ESC52; the operator answered Q1: the value the outlet carries; Q3:
+`hdl` / `vdl` and ELSE's `knob` listed, `clone` instances' boxes and `cnv` not; Q4: as drafted; Q5: the first call
+reports every value box. Sections 2 and 3 follow the answers):
 - Q1. The value reported for a slider and a radio: the value the box outputs on a bang (`x_fval`: not clipped by an
   inlet float or `set`, so `float 200` into a 0..127 slider reports 200; a radio given 2.7 reports 2.7 while drawing
   cell 2), or the drawn position (the slider's value clipped to its range, the radio's integer cell)? The design

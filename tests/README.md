@@ -138,6 +138,21 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   other atoms is refused and fails the render (exit 3). A msg to a hash is sent the same way, to its entry's index.
   A name or hash is the receive as for a list. The rows that use symbols and selectors are `cases/hostabi.mk`'s,
   written but not enabled (each line behind `#off`) until the module takes them.
+- GUI events (`-fhost-gui`, `docs/DESIGN-host-gui.md` section 5): a `HOST_GUI` patch's optional
+  `patches/<family>/<patch>.gui` (`gui_events.h`) holds its user actions on its boxes, one per line,
+  `<frame>[+<delay ms>] gui <id> [<atom>...]` (`pdlang_gui_input` on the box of that id path, `12` or `7/3`, with 0 to
+  16 atoms `f:<value>` / `s:<symbol>`: none for a bng's or tgl's click) or `<frame>[+<delay ms>] click <id>`
+  (`pdlang_box_click` on a message box), `!<id>` or `!#<index>` for one the host expects refused, the frame a
+  multiple of 64, in order (`make validate` checks the form); each is performed before the block that starts at its
+  frame, after that block's `.events` events. The rows of such a patch render with `host-gui.o` (`host.c` built with
+  `-DHOST_GUI`: the ids mapped through `pdlang_box_info`, each event performed, each `pdlang_host_gui` call a trace line
+  `<ms>\tgui <id>: <atoms>`) and are judged against `golden/libpd-gui/<patch>.out`, the GUI oracle's render
+  (`oracle/libpd_gui.c`, the binary `libpd_render_gui`: `libpd_render.c` included unchanged, plus the same actions on
+  the Pd objects by their place in the canvas's `gl_list` and, after each tick's console lines, a display line for
+  each box whose value changed, every value box after the first tick). Only that golden rule lists the oracle's
+  files, so the other goldens' cache keys do not move with them. The rows are `cases/hostgui.mk`'s, `#off` until the
+  module defines the run-time half: `make golden/libpd-gui/<patch>.out` (with the usual `GOLDEN_CACHE`, `BUILD`,
+  `GOLDEN`) renders one golden directly, as `make golden` skips a `#off` row's.
 - Arguments: a patch that deviates from the default in how its rows render or which rows derive from it has one
   line per attribute near the top of its row file `cases/<family>.mk`, `<NAME>.<key> := <value>` (`tools/cases.py`
   `ARGS`; make reads them as variables, `rules.mk` includes the row files), written only for such a patch. A patch
@@ -177,6 +192,10 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
     the golden's trace, so the patch's row file is a prerequisite of its libpd golden. `make validate` fails on an
     empty name, more than 16 names, and a patch with no libpd or pdlang row or with a -hvcc row (hvcc's oracle has no
     such hook).
+  - `HOST_GUI.<patch> := 1`: a libpd / pdlang patch built with `-fhost-gui`, its rows rendered with `host-gui.o` and
+    judged against `golden/libpd-gui/<patch>.out` ("GUI events" above). `make validate` fails on another value, on a
+    patch with no libpd or pdlang row, with a `-hvcc` row or a host-block row (its `#off` rows count), on such a
+    patch's row judged against another golden, and on a `golden/libpd-gui/` golden of any other row.
   - `WASM_GOLDEN.<patch> := 1`, `FMATH_HOST.<patch> := <check>...` and `HOST_BLOCKS.<name> := <N>...`: the emcc
     golden of a patch's wasm32 row, its `-fmathhost` rows and the host-block rows (below, "Targets", "Maths from the
     host", "Host blocks").
