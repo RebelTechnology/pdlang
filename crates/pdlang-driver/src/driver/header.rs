@@ -36,6 +36,8 @@ use pdlang_control::control::ext_class_names;
 enum Side {
     /// The object defines it; the host calls it.
     Export,
+    /// Only an object compiled with `-fhost-gui` defines it (no stub elsewhere); the host calls it.
+    HostGuiExport,
     /// The host defines it; the object calls it.
     Import,
 }
@@ -78,6 +80,17 @@ typedef struct {
   uint32_t per_sample; /* estimated 4-byte accesses per sample (a rank, not a contract) */
   uint32_t offset;     /* the block's byte offset in the back-to-back pdlang_init(ctx) layout */
 } pdlang_block_info_t;
+";
+
+/// The box table of `-fhost-gui` (docs/STATE-ABI.md "Host GUI table"); needed by pdlang_box_info.
+const BOX_TYPE: &str = "\
+#define PDLANG_BOX_IN  1u      /* the box takes a user action from the host */
+#define PDLANG_BOX_OUT 2u      /* the box reports its displayed value to the host */
+typedef struct {
+  const char *id;      /* the box's index path from the root canvas: \"12\", \"7/3\" */
+  const char *cls;     /* the class's canonical name: \"tgl\", \"hsl\", \"msg\", \"floatatom\", ... */
+  uint32_t flags;      /* PDLANG_BOX_IN | PDLANG_BOX_OUT */
+} pdlang_box_info_t;
 ";
 
 const LOAD_TYPE: &str = "\
@@ -163,6 +176,20 @@ const TABLE: &[Entry] = &[
         "int32_t pdlang_block_info(int32_t index, pdlang_block_info_t *info);",
         "Describe ctx block number index (0 = hot); returns the block count. info == NULL returns the count.",
         BLOCK_TYPE,
+    ),
+    (
+        "pdlang_box_count",
+        Side::HostGuiExport,
+        "int32_t pdlang_box_count(void);",
+        "The number of entries of the box table: the patch's GUI and message boxes.",
+        "",
+    ),
+    (
+        "pdlang_box_info",
+        Side::HostGuiExport,
+        "int32_t pdlang_box_info(int32_t index, pdlang_box_info_t *info);",
+        "Describe box table entry index (0 <= index < pdlang_box_count()): fills info (when not NULL) and returns 1; any other index returns 0 and leaves info untouched.",
+        BOX_TYPE,
     ),
     (
         "pdlang_host_print",
@@ -523,6 +550,13 @@ pub(crate) fn shared() -> String {
     }
     h.push_str(SEND_MESSAGE_WRAPPER);
     h.push_str(&comment(&[
+        "-fhost-gui (libpd and pdlang mode): only an object compiled with it defines these entry points,",
+        "the box table of an editor build (docs/STATE-ABI.md \"Host GUI table\"); other objects have no stub.",
+    ]));
+    for e in TABLE.iter().filter(|e| e.1 == Side::HostGuiExport) {
+        h.push_str(&format!("/* {} */\n{}\n\n", e.3, e.2));
+    }
+    h.push_str(&comment(&[
         "The host hooks: the object calls these and the host defines the ones its object calls (the",
         "patch's own header lists them; a missing one fails at the link). Never prefixed: coexisting",
         "objects share them.",
@@ -655,7 +689,7 @@ pub(crate) fn generate(
             }
         }
         match TABLE.iter().find(|e| e.0 == name) {
-            Some(e) if (e.1 == Side::Export) == defined => {
+            Some(e) if (e.1 != Side::Import) == defined => {
                 if defined {
                     exports.push(e)
                 } else {

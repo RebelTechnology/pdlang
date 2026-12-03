@@ -455,6 +455,10 @@ pub struct HostOpts {
     /// 0 for `n > N`), and a host target's atom words ([`super::QTarget::host_hdr_word`]); [`HOST_MAX_FLOATS`] by
     /// default. Past 4 a symbol atom 0's id is in payload word 0, not the header (docs/DESIGN-host-abi.md section 3).
     pub max_atoms: u32,
+    /// `-fhost-gui` (libpd and pdlang mode): the object lists its GUI and message boxes in a table addressed by box
+    /// index (`pdlang_box_count`, `pdlang_box_info`; docs/DESIGN-host-gui.md). `false` by default: no table, no
+    /// entry point of it.
+    pub host_gui: bool,
 }
 
 impl Default for HostOpts {
@@ -463,6 +467,7 @@ impl Default for HostOpts {
             max_pending: HOST_NODES,
             sends: Vec::new(),
             max_atoms: HOST_MAX_FLOATS,
+            host_gui: false,
         }
     }
 }

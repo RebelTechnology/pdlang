@@ -167,6 +167,57 @@ pub(crate) fn with_lowering_sym_prefix<R>(prefix: &str, f: impl FnOnce() -> R) -
     f()
 }
 
+/// The patch a `-fhost-gui` lowering lists the boxes of ([`host_gui_source`]): the [`Request`]'s path, text and
+/// `-I` dirs.
+#[derive(Clone, Debug)]
+pub(crate) struct HostGuiSource {
+    pub(crate) path: String,
+    pub(crate) text: String,
+    pub(crate) include: Vec<String>,
+    /// Why the box table could not be made ([`host_gui_failed`]); [`build`] fails with it.
+    pub(crate) error: Option<String>,
+}
+
+thread_local! {
+    /// The `-fhost-gui` source of the lowering running on this thread ([`with_host_gui_source`]).
+    static HOST_GUI_SOURCE: std::cell::RefCell<Option<HostGuiSource>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Under `-fhost-gui` (the build's [`pdlang_control::control::HostOpts::host_gui`]), the patch the lowering running
+/// on this thread compiles, whose box table the ctx tail emits (`lower/abi/hostgui.rs`); `None` otherwise.
+pub(crate) fn host_gui_source() -> Option<HostGuiSource> {
+    HOST_GUI_SOURCE.with(|c| c.borrow().clone())
+}
+
+/// The box table of the `-fhost-gui` lowering on this thread could not be made: [`build`] fails with `why`.
+pub(crate) fn host_gui_failed(why: String) {
+    HOST_GUI_SOURCE.with(|c| {
+        if let Some(s) = c.borrow_mut().as_mut() {
+            s.error = Some(why);
+        }
+    });
+}
+
+/// Run `f` (a lowering) with [`host_gui_source`] = `src`; returns `f`'s result and the source's [`host_gui_failed`]
+/// reason, then restores the previous source (on a panic too).
+fn with_host_gui_source<R>(
+    src: Option<HostGuiSource>,
+    f: impl FnOnce() -> R,
+) -> (R, Option<String>) {
+    struct Restore(Option<Option<HostGuiSource>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            if let Some(s) = self.0.take() {
+                HOST_GUI_SOURCE.with(|c| *c.borrow_mut() = s);
+            }
+        }
+    }
+    let _restore = Restore(Some(HOST_GUI_SOURCE.with(|c| c.replace(src))));
+    let r = f();
+    let why = HOST_GUI_SOURCE.with(|c| c.borrow_mut().as_mut().and_then(|s| s.error.take()));
+    (r, why)
+}
+
 thread_local! {
     /// The `--ext-path` directories of the compiles on this thread ([`with_ext_path`]).
     static EXT_PATH: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -387,23 +438,40 @@ pub fn build<'ctx, E>(
     } else {
         Precision::Double
     };
-    let lowered = with_lowering_sym_prefix(req.sym_prefix, || {
-        with_lowering_precision(precision, || {
-            pdlang_control::control::with_text_line_cap(req.text_line_cap, || {
-                pdlang_control::control::with_max_pending_messages(req.max_pending_messages, || {
-                    pdlang_control::control::with_host_atoms(req.host_atoms, || {
-                        pdlang_control::control::with_host_receives(
-                            req.host_receives.map(<[String]>::to_vec),
-                            || {
-                                // A receive that is not exposed and has no sender never fires: it is lowered
-                                // unconnected.
-                                let (patch, w) =
-                                    pdlang_control::control::without_unexposed_recvs(&patch);
-                                w.into_iter().for_each(warn::emit);
-                                lower(ctx, MODULE_NAME, &patch, req.noise_seeds, req.max_sr)
-                            },
-                        )
-                    })
+    // `-fhost-gui` (libpd / pdlang mode; the driver refuses it in hvcc mode): the ctx tail lists the patch's boxes.
+    let host_gui =
+        (pdlang_control::control::host_opts().host_gui && req.compat.follows_pd()).then(|| {
+            HostGuiSource {
+                path: req.path.to_string(),
+                text: req.text.to_string(),
+                include: req.include.to_vec(),
+                error: None,
+            }
+        });
+    let (lowered, host_gui_error) = with_host_gui_source(host_gui, || {
+        with_lowering_sym_prefix(req.sym_prefix, || {
+            with_lowering_precision(precision, || {
+                pdlang_control::control::with_text_line_cap(req.text_line_cap, || {
+                    pdlang_control::control::with_max_pending_messages(
+                        req.max_pending_messages,
+                        || {
+                            pdlang_control::control::with_host_atoms(req.host_atoms, || {
+                                pdlang_control::control::with_host_receives(
+                                    req.host_receives.map(<[String]>::to_vec),
+                                    || {
+                                        // A receive that is not exposed and has no sender never fires: it is lowered
+                                        // unconnected.
+                                        let (patch, w) =
+                                            pdlang_control::control::without_unexposed_recvs(
+                                                &patch,
+                                            );
+                                        w.into_iter().for_each(warn::emit);
+                                        lower(ctx, MODULE_NAME, &patch, req.noise_seeds, req.max_sr)
+                                    },
+                                )
+                            })
+                        },
+                    )
                 })
             })
         })
@@ -412,6 +480,9 @@ pub fn build<'ctx, E>(
         Ok(m) => m,
         Err(e) => return Err(Failure::Lower(e, info)),
     };
+    if let Some(e) = host_gui_error {
+        return Err(Failure::Lower(e, info));
+    }
     if let Some(names) = req.host_receives {
         warn_unused_host_receives(&patch, names);
     }

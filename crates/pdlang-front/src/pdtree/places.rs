@@ -53,6 +53,135 @@ pub struct Place {
     pub instances: Vec<InstanceAt>,
 }
 
+/// One box of a loaded patch, by its index path ([`Place::pd_boxes`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BoxAt {
+    /// The box's index path from the root canvas (docs/DESIGN-parser.md 2.22, "A box's id path"): `[7, 3]` is box 3
+    /// of the canvas whose box is root box 7 (a `[pd ...]`, a graph or an abstraction instance's `#X obj`). Each
+    /// index is the box's index in the user's file that holds it (its `#X connect` number).
+    pub id: Vec<usize>,
+    /// The selector of the box's record in the loaded (inlined) file: `obj`, `msg`, `floatatom`, `symbolatom`,
+    /// `listbox`, `text`, `scalar`, or `restore` for a sub-canvas (an abstraction instance's box included).
+    pub selector: String,
+    /// An `#X obj` box's class as the loader resolved it (`$` resolved); `None` for an empty box or another record.
+    pub class: Option<String>,
+}
+
+impl Place {
+    /// Every box of the patch `path` (text `text`, the `-I` dirs `include`) as the pd modes load it (Pd's reading
+    /// and class lookup, every user abstraction instance inlined), depth first in file order: a canvas's boxes in
+    /// index order, each sub-canvas's boxes right after its own box. It loads the patch again (the same expansion
+    /// as `load_patch_file_include` in `libpd` / `pdlang` mode), so only a build that asks for the box list pays it.
+    pub fn pd_boxes(
+        path: &str,
+        text: &str,
+        include: &[String],
+    ) -> Result<Vec<BoxAt>, super::LoadError> {
+        let text = super::pd_page_restores(text);
+        let root = Rc::new(PdFile::parse_for(path, &text, true));
+        let dir = std::path::Path::new(path)
+            .parent()
+            .map(|d| d.to_path_buf())
+            .unwrap_or_default();
+        let mut ex = super::Expander {
+            counter: 1000,
+            root_dir: dir.clone(),
+            global: include
+                .iter()
+                .map(std::path::PathBuf::from)
+                .filter(|d| d.is_dir())
+                .collect(),
+            search: vec![dir],
+            stack: vec![super::canon(std::path::Path::new(path))],
+            errs: Vec::new(),
+            info: super::LoadInfo::default(),
+            argdep: None,
+            first_abs: None,
+            builtin_first: true,
+            chain: Rc::new(Vec::new()),
+            zero_args: Vec::new(),
+            zero_warned: Default::default(),
+        };
+        let mut origins: Vec<(usize, Origin)> = Vec::new();
+        let virt = ex.expand(&root, &[], true, &mut origins);
+        if !ex.errs.is_empty() {
+            return Err(super::LoadError::Refused(ex.errs));
+        }
+        let mut out = Vec::new();
+        match virt {
+            None => {
+                let none = Rc::new(Vec::new());
+                walk_boxes(
+                    &root,
+                    0,
+                    &mut Vec::new(),
+                    &mut out,
+                    &mut HashMap::new(),
+                    &|ri| {
+                        Some(Origin {
+                            file: root.clone(),
+                            rec: ri,
+                            chain: none.clone(),
+                        })
+                    },
+                );
+            }
+            Some(virt) => {
+                let by_offset: HashMap<usize, Origin> = origins.into_iter().collect();
+                let vf = PdFile::parse_for(path, &virt, true);
+                walk_boxes(
+                    &vf,
+                    0,
+                    &mut Vec::new(),
+                    &mut out,
+                    &mut HashMap::new(),
+                    &|ri| by_offset.get(&vf.records[ri].start.offset).cloned(),
+                );
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// The boxes of canvas `c` of the loaded file `vf` and of its sub-canvases into `out` ([`Place::pd_boxes`]): each
+/// box's index is its own record's in the user's file it came from (`origin`), `path` the indices down to `c`. A
+/// record with no origin (none is expected) is left out with its sub-canvas.
+fn walk_boxes(
+    vf: &PdFile,
+    c: CanvasId,
+    path: &mut Vec<usize>,
+    out: &mut Vec<BoxAt>,
+    cache: &mut HashMap<*const PdFile, HashMap<usize, (CanvasId, usize)>>,
+    origin: &dyn Fn(usize) -> Option<Origin>,
+) {
+    for it in &vf.canvases[c].items {
+        let Some(o) = origin(it.rec) else {
+            continue;
+        };
+        let f: &PdFile = &o.file;
+        let by_rec = cache
+            .entry(Rc::as_ptr(&o.file))
+            .or_insert_with(|| items_by_record(f));
+        let Some(&(uc, uk)) = by_rec.get(&o.rec) else {
+            continue;
+        };
+        path.push(f.canvases[uc].items[uk].ordinal);
+        let class = match &it.kind {
+            ItemKind::Obj { class, .. } => class.as_ref().map(|t| t.text.clone()),
+            _ => None,
+        };
+        out.push(BoxAt {
+            id: path.clone(),
+            selector: vf.records[it.rec].text(1).unwrap_or("").to_string(),
+            class,
+        });
+        if let ItemKind::Sub(child) = it.kind {
+            walk_boxes(vf, child, path, out, cache, origin);
+        }
+        path.pop();
+    }
+}
+
 /// The record of a user file one record of the virtual (inlined) file came from.
 #[derive(Debug, Clone)]
 pub(crate) struct Origin {

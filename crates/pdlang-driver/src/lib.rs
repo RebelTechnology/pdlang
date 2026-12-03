@@ -60,7 +60,7 @@ fn usage() -> String {
     "usage: pdlang <command> <file.pd> <out.o> [out.ll] [--noise-seed s1[,s2..]] \
      [--max-sample-rate <hz>] [--text-line-cap=<n>] [--max-pending-messages=<n>] \
      [--host-atoms=float|all] [--max-host-pending=<K>] [--max-host-atoms=<N>] \
-     [--host-send=<name>[,<name>...]]... \
+     [--host-send=<name>[,<name>...]]... [-fhost-gui] \
      [--host-receive=<name>[,<name>...]]... [--host-receive-all] \
      [-fcompat=hvcc|libpd|pdlang] [-I <dir>]... \
      [--ext-path=<dir>]... [-march=<cpu>] [-mcpu=<cpu>]\n\
@@ -212,6 +212,10 @@ fn dev(raw_args: &[String]) -> u8 {
                     return EXIT_USAGE;
                 }
             };
+            if let Err(e) = host_gui_mode_check(&host_opts, compat) {
+                eprintln!("{}", e);
+                return EXIT_USAGE;
+            }
             // The receives exposed to the host: the public driver's rule (`--host-receive`, `--host-receive-all`).
             let (rest, host_recv) = match split_host_receive(&rest) {
                 Ok(x) => x,
@@ -226,7 +230,7 @@ fn dev(raw_args: &[String]) -> u8 {
                     "usage: pdlang dev queue-diag <file.pd> [--random-seed s1,..] [-fcompat=<mode>] [--text-line-cap=<n>] \
                      [--max-pending-messages=<n>] [--host-atoms=float|all] [--max-host-pending=<K>] \
                      [--max-host-atoms=<N>] [--host-send=<name>[,<name>...]] [--host-receive=<name>[,<name>...]] \
-                     [--host-receive-all] [--all]"
+                     [--host-receive-all] [-fhost-gui] [--all]"
                 );
                 return EXIT_USAGE;
             };
@@ -434,6 +438,10 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
             return EXIT_USAGE;
         }
     };
+    if let Err(e) = host_gui_mode_check(&host_opts, compat) {
+        eprintln!("{}", e);
+        return EXIT_USAGE;
+    }
     // `--host-receive=<names>` / `--host-receive-all`, anywhere in the argv, with the public driver's rule: a receive is
     // exposed only if it is one by itself (an attribute, a MIDI name, an unsent value GUI) or is named; every receive with
     // `--host-receive-all`.
@@ -659,11 +667,27 @@ fn split_host_opts(
             o.max_atoms = driver::opts::max_host_atoms_value(v)?;
         } else if let Some(v) = a.strip_prefix("--host-send=") {
             o.sends.extend(driver::opts::host_send_names(v)?);
+        } else if a == "-fhost-gui" {
+            o.host_gui = true;
         } else {
             out.push(a.clone());
         }
     }
     Ok((out, o))
+}
+
+/// `-fhost-gui` with `-fcompat=hvcc` is a usage error, as in the public driver (checked before the patch is read).
+fn host_gui_mode_check(
+    o: &pdlang_control::control::HostOpts,
+    compat: pdparse::CompatMode,
+) -> Result<(), String> {
+    if o.host_gui && compat.follows_hvcc() {
+        return Err(format!(
+            "pdlang: error: {}",
+            driver::opts::HOST_GUI_HVCC_ERROR
+        ));
+    }
+    Ok(())
 }
 
 /// The host-receive options of a `render-emit-*` / `dev` argv: the `--host-receive=<name>[,<name>...]` names in order and
@@ -945,6 +969,33 @@ mod tests {
             (&["render-emit-mul"], EXIT_USAGE),
             (&["render-emit-ctx-arm", "x.pd"], EXIT_USAGE),
             (&["dev"], EXIT_USAGE),
+            // `-fhost-gui` in hvcc mode is refused before the (missing) patch is read: a usage error, not 13.
+            (&["-fhost-gui", "-fcompat=hvcc", "x.pd", "-o", "y.o"], 1),
+            (&["-fcompat=hvcc", "-fhost-gui", "x.pd", "-o", "y.o"], 1),
+            (
+                &[
+                    "render-emit-ctx",
+                    "x.pd",
+                    "y.o",
+                    "-fhost-gui",
+                    "-fcompat=hvcc",
+                ],
+                EXIT_USAGE,
+            ),
+            (
+                &[
+                    "render-emit-ctx",
+                    "x.pd",
+                    "y.o",
+                    "-fcompat=hvcc",
+                    "-fhost-gui",
+                ],
+                EXIT_USAGE,
+            ),
+            (
+                &["dev", "queue-diag", "x.pd", "-fhost-gui", "-fcompat=hvcc"],
+                EXIT_USAGE,
+            ),
         ];
         let codes: Vec<u8> = cases.iter().map(|(c, _)| run(&argv(c))).collect();
         let left: Vec<_> = std::fs::read_dir(&dir)

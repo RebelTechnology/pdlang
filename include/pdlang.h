@@ -50,6 +50,14 @@ typedef struct {
   uint32_t offset;     /* the block's byte offset in the back-to-back pdlang_init(ctx) layout */
 } pdlang_block_info_t;
 
+#define PDLANG_BOX_IN  1u      /* the box takes a user action from the host */
+#define PDLANG_BOX_OUT 2u      /* the box reports its displayed value to the host */
+typedef struct {
+  const char *id;      /* the box's index path from the root canvas: "12", "7/3" */
+  const char *cls;     /* the class's canonical name: "tgl", "hsl", "msg", "floatatom", ... */
+  uint32_t flags;      /* PDLANG_BOX_IN | PDLANG_BOX_OUT */
+} pdlang_box_info_t;
+
 typedef struct {
   float *data;         /* in: the table's own block (no -resize), or NULL (-resize: the host allocates)
                           out: where the points are */
@@ -107,6 +115,15 @@ static inline int32_t pdlang_send_message(void *ctx, int32_t receiver, double de
   for (int32_t i = 0; i < n; i++) { a[i].type = 1; a[i].f = f[i]; a[i].s = 0; }
   return pdlang_send(ctx, receiver, delay_ms, a, n);
 }
+
+/* -fhost-gui (libpd and pdlang mode): only an object compiled with it defines these entry points,
+ * the box table of an editor build (docs/STATE-ABI.md "Host GUI table"); other objects have no stub. */
+
+/* The number of entries of the box table: the patch's GUI and message boxes. */
+int32_t pdlang_box_count(void);
+
+/* Describe box table entry index (0 <= index < pdlang_box_count()): fills info (when not NULL) and returns 1; any other index returns 0 and leaves info untouched. */
+int32_t pdlang_box_info(int32_t index, pdlang_box_info_t *info);
 
 /* The host hooks: the object calls these and the host defines the ones its object calls (the
  * patch's own header lists them; a missing one fails at the link). Never prefixed: coexisting
