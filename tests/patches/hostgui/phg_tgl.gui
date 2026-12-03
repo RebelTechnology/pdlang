@@ -1,0 +1,10 @@
+64 gui 0
+128 gui 0
+192 gui 0 f:5
+256 gui 0 f:5
+320 gui 0
+384 gui 0 f:0
+448 gui 2
+512 gui 2
+576 gui 0 f:-2.5
+640 click !0

@@ -137,7 +137,8 @@ fn the_box_table_lists_gui_and_message_boxes_by_index_path() {
 }
 
 /// The listed classes under every creator name Pd has for them, by canonical name; `vu` is OUT only, a message box IN
-/// only; `cnv`, the old dials, comments, graphs' and sub-patches' boxes and other objects are not listed.
+/// only; the old dials `hdl` / `vdl` and ELSE's `knob` are listed under their own names; `cnv`, comments, graphs' and
+/// sub-patches' boxes and other objects are not listed.
 #[test]
 fn listed_classes_and_their_flags() {
     let io = Some(("x", BOX_IN | BOX_OUT));
@@ -157,6 +158,10 @@ fn listed_classes_and_their_flags() {
         ("radiobut", "hradio"),
         ("radiobutton", "hradio"),
         ("vradio", "vradio"),
+        ("hdl", "hdl"),
+        ("vdl", "vdl"),
+        ("knob", "knob"),
+        ("else/knob", "knob"),
     ] {
         assert_eq!(
             cls("obj", Some(alias)),
@@ -170,7 +175,7 @@ fn listed_classes_and_their_flags() {
         assert_eq!(cls(atom, None), Some((atom, BOX_IN | BOX_OUT)));
     }
     assert_eq!(cls("msg", None), Some(("msg", BOX_IN)));
-    for c in ["cnv", "my_canvas", "hdl", "vdl", "print", "pd", "knob"] {
+    for c in ["cnv", "my_canvas", "print", "pd", "else/cnv"] {
         assert_eq!(cls("obj", Some(c)), None, "{}", c);
     }
     assert_eq!(cls("obj", None), None);

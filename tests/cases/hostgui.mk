@@ -1,0 +1,135 @@
+# `-fhost-gui` (docs/DESIGN-host-gui.md): a patch's GUI and message boxes addressed by box index. Each patch has the
+# HOST_GUI argument (tools/cases.py): render.sh builds it with -fhost-gui and links host.c's -fhost-gui build
+# (host-gui.o), which performs the patch's `.gui` user actions (tests/gui_events.h: `gui <id> [<atom>...]` through
+# pdlang_gui_input, `click <id>` through pdlang_box_click, `!<id>` expected refused) and writes each displayed value
+# pdlang_host_gui reports as a trace line, `<ms>\tgui <id>: <atoms>`. The rows are judged against
+# golden/libpd-gui/<patch>.out, the GUI oracle's render (oracle/libpd_gui.c: the same actions on the Pd objects by
+# their index in the canvas's gl_list, each box's value read from its struct after every tick, a display line after
+# each tick's console lines for each box whose value changed, every value box after the first tick).
+#
+# The `#off` rows are written but not enabled (each line behind `#off`; removing the prefix enables the row): no
+# object defines the run-time half yet, pdlang_gui_input, pdlang_box_click and the pdlang_host_gui report
+# (docs/DESIGN-host-gui.md section 6: G2 the displayed value, G3 the user action). A `#off` row names no golden, so
+# `make golden` skips them: `make golden/libpd-gui/<patch>.out` renders one. The HOST_GUI arguments are on: `make
+# validate` checks them against the `#off` rows.
+#
+# What each golden's trace holds (docs/DESIGN-host-gui.md section 3; each patch's audio is silence):
+# - phg_bng: a click bangs (`B: bang`, `gui 0: bang`); two clicks in one block print two bangs and one display line;
+#   a float into the bng, a click event on it and the indices 1 and -1 are refused.
+# - phg_tgl: a click flips 0 -> 1 -> 0, a float sets and outputs it (5, then 5 again: output, no echo; -2.5); the
+#   second tgl (init 1, nonzero 3) outputs 3 at load, which the first block reports.
+# - phg_hsl, phg_vsl: a float clipped to the slider's range (either order), then output; no atoms is refused.
+# - phg_nbx: a float set and output, not clipped to 0..100 (250 holds).
+# - phg_hradio, phg_vradio: a float selects a cell, truncated and clipped (2.7 -> 2, 9 -> 7); a float into the
+#   hradio's inlet through [r rin] holds 2.7 and reports it.
+# - phg_hdl, phg_vdl: the old dials: `<old> 0` / `<new> 1` pairs (vdl's single change: `<new> 1` only); the value
+#   reported is the selected cell.
+# - phg_atoms: floatatom (not clipped), symbolatom, listbox (floats and symbols); a float into the symbolatom is
+#   refused.
+# - phg_vu: rms and peak through [r vin] / [r vpk], dB rounded to hundredths, one line of both; input refused.
+# - phg_coal: three inputs in one block, one display line of the last; a change and change back, none.
+# - phg_msg: `foo $1 $2` clicked posts `error: $2: argument number out of range` and sends `foo 0 0`; `bar 0`; a
+#   click on the tgl is refused.
+# - phg_unconn: an unconnected tgl and floatatom take their input and report it; nothing prints.
+# - phg_gop: the tgl inside the graph-on-parent sub-patch is `1/0`.
+# - phg_abs: two phg_inst instances, `0/0` / `0/2` and `1/0` / `1/2`, each printing under its argument.
+# - phg_chain: [r x] -> hsl reports 30, then 300 (an inlet float is not clipped); loadbang -> [5( -> nbx, 5 in the
+#   first block's report.
+# - phg_set: `set 7` and `set 0` into an nbx, an hsl and a tgl: reported, nothing printed.
+# - phg_same: a tgl with send == receive: its action outputs once (`Q: 1`, `R: 1`), the send only sets it; a host
+#   float 5 to `same` sets it (`R: 5`, no `Q:`), reported.
+HOST_GUI.phg_bng := 1
+HOST_GUI.phg_tgl := 1
+HOST_GUI.phg_hsl := 1
+HOST_GUI.phg_vsl := 1
+HOST_GUI.phg_nbx := 1
+HOST_GUI.phg_hradio := 1
+HOST_GUI.phg_vradio := 1
+HOST_GUI.phg_hdl := 1
+HOST_GUI.phg_vdl := 1
+HOST_GUI.phg_atoms := 1
+HOST_GUI.phg_vu := 1
+HOST_GUI.phg_coal := 1
+HOST_GUI.phg_msg := 1
+HOST_GUI.phg_unconn := 1
+HOST_GUI.phg_gop := 1
+HOST_GUI.phg_abs := 1
+HOST_GUI.phg_chain := 1
+HOST_GUI.phg_set := 1
+HOST_GUI.phg_same := 1
+
+#offphg_bng-libpd phg_bng-pdlang: golden/libpd-gui/phg_bng.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+#offphg_tgl-libpd phg_tgl-pdlang: golden/libpd-gui/phg_tgl.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+#offphg_hsl-libpd phg_hsl-pdlang: golden/libpd-gui/phg_hsl.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+#offphg_vsl-libpd phg_vsl-pdlang: golden/libpd-gui/phg_vsl.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+#offphg_nbx-libpd phg_nbx-pdlang: golden/libpd-gui/phg_nbx.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+#offphg_hradio-libpd phg_hradio-pdlang: golden/libpd-gui/phg_hradio.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+#offphg_vradio-libpd phg_vradio-pdlang: golden/libpd-gui/phg_vradio.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+#offphg_hdl-libpd phg_hdl-pdlang: golden/libpd-gui/phg_hdl.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+#offphg_vdl-libpd phg_vdl-pdlang: golden/libpd-gui/phg_vdl.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+#offphg_atoms-libpd phg_atoms-pdlang: golden/libpd-gui/phg_atoms.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+#offphg_vu-libpd phg_vu-pdlang: golden/libpd-gui/phg_vu.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+#offphg_coal-libpd phg_coal-pdlang: golden/libpd-gui/phg_coal.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+#offphg_msg-libpd phg_msg-pdlang: golden/libpd-gui/phg_msg.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+#offphg_unconn-libpd phg_unconn-pdlang: golden/libpd-gui/phg_unconn.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+#offphg_gop-libpd phg_gop-pdlang: golden/libpd-gui/phg_gop.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+#offphg_abs-libpd phg_abs-pdlang: golden/libpd-gui/phg_abs.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+#offphg_chain-libpd phg_chain-pdlang: golden/libpd-gui/phg_chain.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+#offphg_set-libpd phg_set-pdlang: golden/libpd-gui/phg_set.out
+#off	exact $@ $^
+#off	trace $@ $^
+
+#offphg_same-libpd phg_same-pdlang: golden/libpd-gui/phg_same.out
+#off	exact $@ $^
+#off	trace $@ $^

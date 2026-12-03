@@ -1,0 +1,10 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 tgl 15 0 empty empty empty 17 7 0 10 #fcfcfc #000000 #000000 0 1;
+#N canvas 0 22 450 300 gop 0;
+#X obj 10 10 tgl 15 0 empty empty empty 17 7 0 10 #fcfcfc #000000 #000000 0 1;
+#X obj 10 40 print S;
+#X coords 0 -1 1 1 85 60 1 0 0;
+#X connect 0 0 1 0;
+#X restore 20 50 pd gop;
+#X obj 20 80 print T;
+#X connect 0 0 2 0;

@@ -27,6 +27,8 @@
 # the FMATH_HOST arguments). tests/README.md.
 #   make try ROW=<row> CHECK="<check> [args]" [REF=<file>]   run one check on one row against REF (default: its
 #                       libpd golden), print the result
+#   make golden/<folder>/<patch>.out   render that one golden (a `#off` row's, which `make golden` skips), twice,
+#                       as `make golden` does
 #   make validate       check cases/*.mk and deviations.tsv against each other and tests/checks/, the patches'
 #                       folders, the arguments and golden qualifiers, and that each abstraction a row's patch
 #                       loads exists
@@ -71,6 +73,16 @@ COV := $(BUILD)/cov
 # golden, both writing its files and its hvcc work dir); each sub-make still runs its own rules with -j.
 .NOTPARALLEL:
 check golden golden-check golden-wasm-check golden-prune validate try:
+	@mkdir -p $(BUILD) $(GOLDEN)
+	@ln -sfn $(GOLDEN) $(BUILD)/golden
+	@$(MAKE) --no-print-directory -C $(BUILD) -f $(TESTS)/rules.mk TESTS=$(TESTS) $@
+
+# make golden/<folder>/<patch>.out: one golden by its path (in $(GOLDEN)), rendered by its rule whether or not a row
+# names it (a `#off` row's golden, cases/hostgui.mk), through the golden cache as any golden. FORCE: the sub-make
+# decides whether it is up to date (with the default GOLDEN, tests/golden/, the path also names the file here).
+.PHONY: FORCE
+FORCE:
+golden/%: FORCE
 	@mkdir -p $(BUILD) $(GOLDEN)
 	@ln -sfn $(GOLDEN) $(BUILD)/golden
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(TESTS)/rules.mk TESTS=$(TESTS) $@

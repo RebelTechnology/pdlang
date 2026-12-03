@@ -30,6 +30,16 @@
  * "<ms>\tsend 0x<hash>: <floats>" (%08x, %g; a send of no float, a bang, `bang`), as tests/oracle/hvcc_render.c
  * prints hvcc's send hook; <hash> is that of the pdlang_param_info entry the call's index names.
  * Without it a send prints nothing.
+ *
+ * Built with -DHOST_GUI (host-gui.o: a HOST_GUI patch's rows, rules.mk; its module compiled with -fhost-gui), the
+ * host also takes `--gui <patch.gui>` (tests/gui_events.h) before the other arguments: after pdlang_init it maps each
+ * event's id to its index in the module's box table (pdlang_box_info; an id the table lacks fails the render, exit
+ * 3), and performs each event before the 64-frame block that starts at its frame, after the block's host events: a
+ * `gui` event through pdlang_gui_input(ctx, index, delay, atoms, n), a `click` through pdlang_box_click(ctx, index,
+ * delay), failing the render (exit 3) on a refusal, or, for a `!` event, on an acceptance. It defines
+ * pdlang_host_gui, which writes each displayed value as a trace line "<ms>\tgui <id>: <atoms>" (floats %g, a symbol
+ * as written, `bang` for a bng), the form tests/oracle/libpd_gui.c prints. A build without HOST_GUI names none of
+ * these entry points.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -38,6 +48,9 @@
 
 #include "events.h"
 #include "input.h"
+#ifdef HOST_GUI
+#include "gui_events.h"
+#endif
 
 typedef struct { uint32_t type; float f; const char *s; } pdlang_atom; /* 0 bang, 1 float, 2 symbol */
 typedef struct { /* include/pdlang.h's pdlang_param_info_t */
@@ -140,6 +153,63 @@ void pdlang_host_send(void *ctx, int32_t send, uint32_t ts, const pdlang_atom *a
   fputc('\n', g_trace);
 }
 
+#ifdef HOST_GUI
+typedef struct { const char *id; const char *cls; uint32_t flags; } pdlang_box_info_t; /* include/pdlang.h's */
+extern int32_t pdlang_box_count(void);
+extern int32_t pdlang_box_info(int32_t index, pdlang_box_info_t *info);
+extern int32_t pdlang_gui_input(void *ctx, int32_t index, double delay_ms, const pdlang_atom *atoms, int32_t n);
+extern int32_t pdlang_box_click(void *ctx, int32_t index, double delay_ms);
+
+/* The table index of the box whose id is `id`; exits 3 when the module lists none. */
+static int32_t box_index(const char *id) {
+  int32_t n = pdlang_box_count();
+  for (int32_t i = 0; i < n; i++) {
+    pdlang_box_info_t info;
+    if (pdlang_box_info(i, &info) && strcmp(info.id, id) == 0) return i;
+  }
+  fprintf(stderr, "host: the module lists no box %s (pdlang_box_info, %d boxes)\n", id, (int)n);
+  exit(3);
+}
+
+/* A displayed value (docs/DESIGN-host-gui.md section 4): one line, as tests/oracle/libpd_gui.c prints it. */
+void pdlang_host_gui(void *ctx, int32_t index, uint32_t ts, const pdlang_atom *atoms, int32_t n) {
+  (void)ctx;
+  pdlang_box_info_t info;
+  if (!pdlang_box_info(index, &info)) {
+    fprintf(stderr, "host: pdlang_host_gui: box index %d past the table's %d boxes\n", (int)index,
+            (int)pdlang_box_count());
+    exit(3);
+  }
+  fprintf(g_trace, "%.3f\tgui %s:", 1000.0 * ts / g_sr, info.id);
+  if (strcmp(info.cls, "bng") == 0) fputs(" bang", g_trace);
+  for (int32_t i = 0; i < n; i++) {
+    if (atoms[i].type == 1) fprintf(g_trace, " %g", (double)atoms[i].f);
+    else if (atoms[i].type == 2) fprintf(g_trace, " %s", atoms[i].s ? atoms[i].s : "");
+  }
+  fputc('\n', g_trace);
+}
+
+/* Performs gui event e on box `index`; 3 when the module's answer is not the one the event expects, else 0. */
+static int gui_act(void *ctx, const gui_event *e, int32_t index, int k) {
+  pdlang_atom a[TEST_EVENT_MAX];
+  for (int i = 0; i < e->n; i++) {
+    a[i].type = (uint32_t)e->type[i];
+    a[i].f = e->type[i] == TEST_ATOM_FLOAT ? e->value[i] : 0.0f;
+    a[i].s = e->type[i] == TEST_ATOM_SYMBOL ? e->sym[i] : NULL;
+  }
+  int32_t rc = e->click ? pdlang_box_click(ctx, index, e->delay_ms) : pdlang_gui_input(ctx, index, e->delay_ms, a, e->n);
+  if (e->refused ? rc != 0 : !rc) {
+    char what[GUI_ID_MAX + 32];
+    if (e->by_index) snprintf(what, sizeof what, "#%ld", e->index);
+    else snprintf(what, sizeof what, "%s", e->id);
+    fprintf(stderr, "host: %s %s gui event %d (frame %ld, '%s%s')\n", e->click ? "pdlang_box_click" : "pdlang_gui_input",
+            e->refused ? "accepted the expected-refused" : "refused", k + 1, e->frame, e->refused ? "!" : "", what);
+    return 3;
+  }
+  return 0;
+}
+#endif
+
 static uint32_t f32_bits(float f) {
   uint32_t u;
   memcpy(&u, &f, sizeof u);
@@ -170,7 +240,19 @@ static int write_info(const char *path) {
 int main(int argc, char **argv) {
   if (argc == 3 && strcmp(argv[1], "--info") == 0) return write_info(argv[2]);
   int block = BLOCK;
+#ifdef HOST_GUI
+  const char *gui_path = NULL;
+#endif
   for (;;) {
+#ifdef HOST_GUI
+    if (argc > 2 && strcmp(argv[1], "--gui") == 0) {
+      gui_path = argv[2];
+      argv[2] = argv[0];
+      argv += 2;
+      argc -= 2;
+      continue;
+    }
+#endif
     if (argc > 1 && strcmp(argv[1], "--sends") == 0) {
       g_sends = 1;
       argv[1] = argv[0];
@@ -210,6 +292,14 @@ int main(int argc, char **argv) {
   void *ctx = aligned_alloc(16, ((size_t)pdlang_ctx_size() + 15) / 16 * 16);
   if (!ctx) { fprintf(stderr, "out of memory\n"); return 2; }
   pdlang_init(ctx, g_sr);
+#ifdef HOST_GUI
+  /* Per gui event: its box's table index (a `!#<index>` event's own). */
+  int ngev, gnext = 0;
+  gui_event *gev = gui_events_read(gui_path, &ngev);
+  int32_t *gindex = malloc(((size_t)ngev + 1) * sizeof *gindex);
+  if (!gindex) { fprintf(stderr, "out of memory\n"); return 2; }
+  for (int i = 0; i < ngev; i++) gindex[i] = gev[i].by_index ? (int32_t)gev[i].index : box_index(gev[i].id);
+#endif
   /* One allocation: L, R, the interleaved block, then MAX_IN input channels (those past 2 stay zero). */
   float *mem = calloc((size_t)(4 + MAX_IN) * (size_t)block, sizeof(float));
   if (!mem) { fprintf(stderr, "out of memory\n"); return 2; }
@@ -245,6 +335,10 @@ int main(int argc, char **argv) {
         return 3;
       }
     }
+#ifdef HOST_GUI
+    for (; gnext < ngev && gev[gnext].frame <= done; gnext++)
+      if (gui_act(ctx, &gev[gnext], gindex[gnext], gnext)) return 3;
+#endif
     if (nin > 0) {
       for (int c = 0; c < 2 && c < nin; c++)
         for (int i = 0; i < n; i++) inbuf[c][i] = test_input(done + i, c);
@@ -263,5 +357,9 @@ int main(int argc, char **argv) {
   free(mem);
   free(ev);
   free(index);
+#ifdef HOST_GUI
+  free(gev);
+  free(gindex);
+#endif
   return 0;
 }

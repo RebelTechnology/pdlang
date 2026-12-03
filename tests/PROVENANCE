@@ -6,7 +6,8 @@
 # ctlvec- patches' variable_args.pd and abs/ folder (hvcc's own layout), which keep theirs for the same reason. The four
 # ctlprobe- copies of hvcc patches are second copies of ctlvec- ones, rendered at other lengths (their -f<N> goldens).
 # The hvscope- abstractions (complex-mod~, rev1~ with rev1-stage and rev1-final, rev2~, rev3~) are Pd's own extra/
-# abstractions, which keep their names because the probes load them by those names; Pd is
+# abstractions, which keep their names because the probes load them by those names. tests/oracle/g_all_guis.h is Pd's
+# header of the IEM GUI structs, which the -fhost-gui oracle (tests/oracle/libpd_gui.c) reads; Pd is
 # https://github.com/pure-data/pure-data at f009fd8d7b537e209e09898d487fdf1bf547da2b (0.56-5).
 # `make validate` checks each line's sha256. hvcc is https://github.com/Wasted-Audio/hvcc at 6fa166d06370833ccb97e851cf78d7d43532194a.
 tests/patches/ctlexpr/ctlexpr-test-abs.pd | tests/pd/control_expr/test-abs.pd | 6fa166d0 | 2e14f9257d213c03f4a9d362d4647966c83aaadd9c6e0ff0cfdf33aa40c0f5e7 | GPL-3.0 (hvcc LICENSE)
@@ -300,3 +301,4 @@ tests/patches/hvscope/rev1-stage.pd | extra/rev1-stage.pd (pure-data) | f009fd8d
 tests/patches/hvscope/rev1-final.pd | extra/rev1-final.pd (pure-data) | f009fd8d | 1312cf91a6bf4d95be381ced85373f7b72e4af03c020ce8daa7861fedaa896fc | BSD-3-Clause (Pd LICENSE.txt)
 tests/patches/hvscope/rev2~.pd | extra/rev2~.pd (pure-data) | f009fd8d | 47a382f18d93816ecc8e0d5d2b6a14aeb158b9f664674c87b67129b495b75304 | BSD-3-Clause (Pd LICENSE.txt)
 tests/patches/hvscope/rev3~.pd | extra/rev3~.pd (pure-data) | f009fd8d | 0a01f1a89694ae253609c2d5f4864c48d2d09ba501f0e7403b111af27948884e | BSD-3-Clause (Pd LICENSE.txt)
+tests/oracle/g_all_guis.h | src/g_all_guis.h (pure-data) | f009fd8d | fa43b44f1eb1657a4ec7f1c685f51c03a5ac56fb4dff6421ae9d404aabded292 | BSD-3-Clause (Pd LICENSE.txt)

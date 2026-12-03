@@ -3,7 +3,7 @@
 
 Each file of tests/patches/ belongs in a folder: a row's patch in tests/patches/<family>/, the family being the row file
 tests/cases/<family>.mk that names it (a row target is <patch>-<mode>, also on a row written but not enabled, a line
-`#off<targets>: ...`); each file of its patch's stem with a suffix of MARKERS beside it (its .events file); a sub-folder
+`#off<targets>: ...`); each file of its patch's stem with a suffix of MARKERS beside it (its .events and .gui files); a sub-folder
 of a family's folder (an abstraction folder its patches name by path, `a/which48` or `declare -path abs`) where it is,
 holding .pd files only, which are not placed; an abstraction in the folder of the one family whose patches load it, or
 in tests/patches/shared/ when several families do, with a symbolic link to it in each of those families' folders (Pd and
@@ -20,7 +20,7 @@ A second run changes nothing.
 --check changes nothing: it lists each file that is not in its folder, each missing link and each stale reference (also
 one it cannot resolve: no file or several folders match it), and exits 1 if there is any. --skip PATH (a file relative
 to the repository root, repeatable) leaves that file's references alone: they are listed as `skipped:` and do not count
-towards the exit status. A file no row loads, a file of no kind above (an .events file with no patch of its stem, any
+towards the exit status. A file no row loads, a file of no kind above (an .events or .gui file with no patch of its stem, any
 other file beside a patch: a patch's attributes are arguments in its row file, tools/cases.py), or a patch two
 families name, is an error (exit 2) in both forms.
 
@@ -43,8 +43,9 @@ PATCHES = os.path.join(TESTS, "patches")
 SHARED = "shared"
 # This script's own text names references as examples and formats them: it is never rewritten.
 SELF = "tests/tools/relocate.py"
-# The files that sit beside the patch of their stem: its host events (tests/events.h).
-MARKERS = (".events",)
+# The files that sit beside the patch of their stem: its host events (tests/events.h) and its user actions on its
+# boxes (tests/gui_events.h, a HOST_GUI patch's).
+MARKERS = (".events", ".gui")
 # The abstractions named after a vanilla class (cases/ctlabs.mk: one that shadows the built-in): a box of that name in
 # another folder's patch is the built-in, so only the patches in the abstraction's own folder load it.
 SHADOWS = {"mtof.pd"}
@@ -123,8 +124,8 @@ def placement(fam_of, where):
         elif ext in MARKERS and stem + ".pd" in where:
             markers.append(name)
         else:
-            errors.append(f"{name}: not a row's patch, an .events file (relocate.MARKERS) of a patch's stem or an "
-                          f"abstraction")
+            errors.append(f"{name}: not a row's patch, an .events or .gui file (relocate.MARKERS) of a patch's stem "
+                          f"or an abstraction")
     abs_stems = {os.path.splitext(n)[0]: n for n in abstractions}
     loads = {}
     for name in where:

@@ -185,6 +185,7 @@ EVENTS := $(wildcard $(TESTS)/patches/*/*.events)
 patch_events = $(wildcard $(TESTS)/patches/*/$*.events)
 $(foreach e,$(EVENTS),$(eval golden/libpd/$(basename $(notdir $(e))).out $(call hvcc_golden_of,$(basename \
     $(notdir $(e)))) $(call wasm_golden_of,$(basename $(notdir $(e)))) \
+    golden/libpd-gui/$(basename $(notdir $(e))).out \
     $(foreach m,$(OUT_MODES),$(basename $(notdir $(e)))-$(m).out): $(e)))
 
 # The patches' arguments (tools/cases.py ARGS), each a line `<NAME>.<patch> := <value>` of the patch's row file,
@@ -217,8 +218,24 @@ patch_host_max_atoms = $(strip $(HOST_MAX_ATOMS.$*))
 #   trace, so the patch's row file is a prerequisite of its libpd golden (and its cache key).
 patch_host_send = $(strip $(HOST_SEND.$*))
 HOST_SEND_PATCHES := $(patsubst HOST_SEND.%,%,$(filter HOST_SEND.%,$(.VARIABLES)))
-$(foreach p,$(HOST_SEND_PATCHES),$(eval golden/libpd/$(p).out: $(TESTS)/cases/$(call patch_family,$(p)).mk))
+$(foreach p,$(HOST_SEND_PATCHES),$(eval golden/libpd/$(p).out golden/libpd-gui/$(p).out: \
+    $(TESTS)/cases/$(call patch_family,$(p)).mk))
 libpd_sends = $(if $(patch_host_send),--sends $(patch_host_send))
+# - HOST_GUI.<patch> := 1: a libpd / pdlang patch built with -fhost-gui (docs/DESIGN-host-gui.md): render.sh builds it
+#   with the flag and links host-gui.o (tests/host.c built with -DHOST_GUI: the box table read, the `.gui` events
+#   performed, each displayed value a trace line), and its rows are judged against golden/libpd-gui/<patch>.out, the
+#   GUI oracle's render (oracle/libpd_gui.c, below). The patch's optional patches/<family>/<patch>.gui
+#   (tests/gui_events.h) holds the user actions both sides perform; patch_gui is that file (empty for none), and
+#   patch_host_gui 1 for such a patch (empty otherwise). A build without the argument links host.o, which names no
+#   GUI entry point.
+patch_host_gui = $(strip $(HOST_GUI.$*))
+patch_gui = $(wildcard $(TESTS)/patches/*/$*.gui)
+HOST_GUI_PATCHES := $(patsubst HOST_GUI.%,%,$(filter HOST_GUI.%,$(.VARIABLES)))
+GUI_FILES := $(wildcard $(TESTS)/patches/*/*.gui)
+$(foreach p,$(HOST_GUI_PATCHES),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out): host-gui.o \
+    $(wildcard $(TESTS)/patches/*/$(p).gui)))
+$(foreach g,$(GUI_FILES),$(eval golden/libpd-gui/$(basename $(notdir $(g))).out: $(g)))
+libpd_gui_file = $(if $(patch_gui),--gui $(patch_gui))
 
 # The attributes of an hvcc golden's render, its folder's qualifiers (hvcc_goldens above): every render of the patch,
 # its golden's and its rows' outputs alike, takes them, the golden's from its folder name (the hvcc golden rules
@@ -260,11 +277,14 @@ host-wasm32.o: $(HOST_SRC)
 	$(WASM_CC) -O2 -Wall -c $< -o $@
 host-thumbv7em.o: $(HOST_SRC)
 	$(ARM_CC) -O2 -Wall -c $< -o $@
+# The host of a HOST_GUI patch's rows (native only): host.c with its -fhost-gui part.
+host-gui.o: $(HOST_SRC) $(TESTS)/gui_events.h
+	$(CC) -O2 -Wall -DHOST_GUI -c $< -o $@
 
 render_env = RECEIVE_ALL=$(patch_receive_all) EXT_PATH=$(patch_ext_path) SR=$(patch_sr) FRAMES=$(patch_frames) \
     HOST_SENDS=$(patch_host_sends) PARAM_INFO=$(patch_param_info) HOST_ATOMS=$(patch_host_atoms) \
     HOST_PENDING=$(patch_host_pending) HOST_MAX_ATOMS=$(patch_host_max_atoms) HOST_SEND=$(patch_host_send) \
-    IR_FACTS=$(patch_ir_facts)
+    IR_FACTS=$(patch_ir_facts) HOST_GUI=$(patch_host_gui) GUI=$(patch_gui)
 # The `fma` check (tests/checks/fma, _fma.py): a patch whose rows have it (FMA_PATCHES, derived.mk) has render.sh write
 # each build's IR at -O0 and -O2 (IR_FACTS), and its rows wait for hvcc's facts of its C, golden/hvcc/<patch>.fma:
 # the `__hv_fma_f` count and the dead-chain analysis of tests/oracle/hvcc_gen.py's C, in hvccfma/<patch>/ (not a
@@ -363,6 +383,32 @@ golden/libpd/%.verify: golden/libpd/%.out %.pd | libpd_render
 	@./libpd_render $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$(word 2,$^))) $(@:.verify=.out2) $(@:.verify=.trace2) $(SR) $(FRAMES) $(patch_events)
 	@cmp -s $< $(@:.verify=.out2) || { echo "golden-check: $<: audio differs on a second render"; exit 1; }
 	@cmp -s $(<:.out=.trace) $(@:.verify=.trace2) || { echo "golden-check: $(<:.out=.trace): trace differs on a second render"; exit 1; }
+
+# The goldens of a HOST_GUI patch's rows (above): the GUI oracle, oracle/libpd_gui.c, which includes libpd_render.c
+# unchanged and adds the user actions of the patch's .gui file and the display lines (docs/DESIGN-host-gui.md section
+# 5), its own binary and golden folder, golden/libpd-gui/. Only these goldens list its files (gui_events.h,
+# libpd_gui.c, g_all_guis.h), so the libpd goldens' keys do not move with them. Rendered twice and kept only when both
+# agree, as a libpd golden; golden-check renders each again. A `#off` row names no golden: `make
+# golden/libpd-gui/<patch>.out` (tests/Makefile) renders one directly.
+GUI_ORACLE := $(TESTS)/oracle/libpd_gui.c $(TESTS)/oracle/libpd_render.c $(TESTS)/oracle/g_all_guis.h \
+    $(TESTS)/gui_events.h $(TESTS)/input.h $(TESTS)/events.h
+libpd_render_gui: $(GUI_ORACLE) $(LIBPD)/lib/libpd.a
+	$(CC) -O2 -Wall -I$(LIBPD)/include/libpd $< $(LIBPD)/lib/libpd.a -lm -lpthread -ldl -o $@
+golden/libpd-gui/%.out: %.pd $(LIBPD)/lib/libpd.a $(GUI_ORACLE) | libpd_render_gui
+	@mkdir -p $(dir $@)$(call gc_get,-)
+	@$(gc_skip)./libpd_render_gui $(libpd_gui_file) $(libpd_sends) $(patch_pd) $@ $(@:.out=.trace) $(SR) $(FRAMES) \
+	    $(patch_events)
+	@$(gc_skip)./libpd_render_gui $(libpd_gui_file) $(libpd_sends) $(patch_pd) $(@:.out=.out2) $(@:.out=.trace2) $(SR) \
+	    $(FRAMES) $(patch_events)
+	@$(gc_skip)if ! cmp -s $@ $(@:.out=.out2) || ! cmp -s $(@:.out=.trace) $(@:.out=.trace2); then \
+	  echo "golden: $@: a second render differs"; \
+	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2); exit 1; fi
+	@$(gc_skip)rm -f $(@:.out=.out2) $(@:.out=.trace2)$(gc_put)
+golden/libpd-gui/%.verify: golden/libpd-gui/%.out %.pd | libpd_render_gui
+	@./libpd_render_gui $(libpd_gui_file) $(libpd_sends) $(word 2,$^) $(@:.verify=.out2) $(@:.verify=.trace2) $(SR) \
+	    $(FRAMES) $(patch_events)
+	@cmp -s $< $(@:.verify=.out2) && cmp -s $(<:.out=.trace) $(@:.verify=.trace2) || \
+	    { echo "golden-check: $<: a second render differs"; exit 1; }
 
 # hvcc goldens: mainline hvcc's own C. tests/oracle/hvcc_render.sh runs hvcc on the patch (tests/oracle/hvcc_gen.py,
 # with the hvcc venv's Python, $PDLANG_HVCC_PY), builds its C with the host tests/oracle/hvcc_render.c in
@@ -519,7 +565,7 @@ absdeps.mk: $(CASES) $(TESTS)/tools/absdeps.py $(TESTS)/tools/cases.py $(wildcar
     $(TESTS)/patches/*/*/*.pd)
 	@python3 $(TESTS)/tools/absdeps.py --mk $(CASES) > $@.tmp && mv $@.tmp $@
 include absdeps.mk
-ABS_GOLDENS := libpd $(foreach b,$(HOST_BLOCKS),libpd-hb$(b) libpd-hb$(b)-in)
+ABS_GOLDENS := libpd libpd-gui $(foreach b,$(HOST_BLOCKS),libpd-hb$(b) libpd-hb$(b)-in)
 $(foreach p,$(ABS_PATCHES),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out) \
     $(foreach g,$(ABS_GOLDENS),golden/$(g)/$(p).out) $(call hvcc_golden_of,$(p)) $(call wasm_golden_of,$(p)): \
     $(absdeps.$(p))))

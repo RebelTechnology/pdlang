@@ -1,0 +1,10 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 vu 15 120 empty empty -1 -8 0 10 #404040 #000000 1 0;
+#X obj 20 50 r vin;
+#X obj 20 80 r vpk;
+#X obj 20 110 print VR;
+#X obj 20 140 print VP;
+#X connect 1 0 0 0;
+#X connect 2 0 0 1;
+#X connect 0 0 3 0;
+#X connect 0 1 4 0;
