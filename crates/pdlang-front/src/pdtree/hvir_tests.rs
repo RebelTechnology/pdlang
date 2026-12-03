@@ -43,12 +43,17 @@ fn assert_refused(name: &str, in_file: Option<&str>, line_col: &str, boxt: &str)
         Some(f) => p.replace(name, f),
         None => p,
     };
-    let want = format!(
-        "{}:{}: error: `pd @hv_obj {}`: {}",
-        file, line_col, boxt, HV_IR_OBJECT_REFUSAL
-    );
     for m in MODES {
-        assert_eq!(refused(name, m), Some(vec![want.clone()]), "{:?}", m);
+        let why = if m == CompatMode::Hvcc {
+            HV_IR_OBJECT_REFUSAL
+        } else {
+            PD_HV_IR_OBJECT_REFUSAL
+        };
+        let want = format!(
+            "{}:{}: error: `pd @hv_obj {}`: {}",
+            file, line_col, boxt, why
+        );
+        assert_eq!(refused(name, m), Some(vec![want]), "{:?}", m);
     }
 }
 

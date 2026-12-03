@@ -80,7 +80,10 @@ fn bitsafe_lowered_in_hvcc_mode_only() {
             p.compat = mode;
             let e = check_lowered_classes(&p).unwrap_err();
             assert!(
-                e.contains("hvcc knows the class (libs/cyclone/bitsafe~.pd)"),
+                e.contains(&format!(
+                    "class `{}` is not lowered by pdlang: it is not a vanilla Pd class",
+                    name
+                )),
                 "{:?} {} -> {}",
                 mode,
                 name,

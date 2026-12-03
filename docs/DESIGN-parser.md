@@ -325,8 +325,10 @@ call stack. Per record (quotes `harness/testdata/abstractions-cycle48/hvcc_quote
 * A file with no user abstraction and no `$` to resolve returns the `parse_patch_file` Patch itself (byte-identical).
 
 **Refused (positioned, rc 15), because not modelled:** an abstraction the control flattening cannot inline (a signal
-object, array, `#X coords` or graph inside it or in a sub-canvas: S5); recursion (hvcc fails on it, measured); an
-unresolvable `$N` in an `@hv_obj` restore (hvcc passes `None` = default); a missing `$N` in a file whose `@hv_arg` defaults are not all root-canvas, optional `int` ones (those take hvcc's
+object, array, `#X coords` or graph inside it or in a sub-canvas: S5); recursion (hvcc fails on it, measured; vanilla
+Pd stops at its object loading depth of 1000, the libpd / pdlang-mode text); an
+unresolvable `$N` in an `@hv_obj` restore (hvcc passes `None` = default; Pd posts "argument number out of range" and
+uses 0, the libpd / pdlang-mode text); a missing `$N` in a file whose `@hv_arg` defaults are not all root-canvas, optional `int` ones (those take hvcc's
 default: the embedded `poly.pd` relies on it); an atom holding both `$1` and `$10` (hvcc's replacement order is a Python set's); a creation argument that is
 not one plain atom (space, backslash, `$`, `;`, `,`); a user `NAME.pd` in a search path where NAME is a class an hvcc
 library abstraction looks up outside its own dir (it would change that library: the `HVCC_LIB_COST` fall-through list);

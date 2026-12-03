@@ -1548,7 +1548,10 @@ every other module's is the stub of 0 entries (returns 0, never writes `info`; "
   cause named (PARAM_SHAPE_REFUSAL): a non-numeric min / max / default (hvcc warns and keeps the values read so far, r58_06),
   a result that depends on Python's set iteration order (`@raw`'s numbers and a `@raw_<key>` for the same key, r58_05: hvcc
   gives min 0.0 or 0.2 depending on PYTHONHASHSEED, measured), a non-finite value, a numeric name / raw value / type token,
-  a priority beside `@raw`, two extern sends of one name with different attributes.
+  a priority beside `@raw`, two extern sends of one name with different attributes. In libpd and pdlang mode these
+  texts name pdlang's host-parameter rule (its table holds finite numbers, a symbol type and one entry per send name)
+  and what Pd does with the box (a plain `receive` / `send` that ignores its further arguments; a numeric name is a box
+  Pd does not create), never hvcc's handling.
 - **Host parameter ranges are a host contract (cycle 79, w1-fm15; ESCALATE E1 answered A by the operator, 2026-11-01).**
   The declared range of a host parameter -- the `min max` of `@hv_param` / `@owl` (PARAMETER_IN entries of
   `pdlang_param_info`) -- is a CONTRACT on the host: it sends only floats in [min, max] to that receiver. The compiler's
@@ -1653,7 +1656,8 @@ void    pdlang_process_in(void *ctx, const float *const *in, float *const *out, 
   outlet k reads input channel `channels[k]` (one-indexed). `pdlang_num_inputs()` = the maximum channel over every
   `adc~` of the patch, including an unconnected one (`adc~ 4` alone = 4 inputs, measured: hvcc_gen_C.txt g4). A
   non-integer arg or a channel outside 1..64 is refused (hvcc's int() raises; channel 0 makes hvcc index buffer -1);
-  any edge into an `adc~` is refused (hvcc's adc has no inlet).
+  any edge into an `adc~` is refused (hvcc's adc has no inlet; libpd and pdlang mode refuse it too, since pdlang does not
+  lower Pd's `set` message, which chooses the `adc~`'s input channels).
 - **Layout.** One buffer per channel, as hvcc's `process(float **inputBuffers, ...)` ([C2]): `in[c]` holds `n`
   samples of channel `c + 1` (`pdlang_num_inputs()` pointers). The module loads every `in[c]` once per call. The host
   must supply every channel: hvcc reads `inputBuffers[i]` for every i < numInputBuffers without a bound ([C2] [C3]);

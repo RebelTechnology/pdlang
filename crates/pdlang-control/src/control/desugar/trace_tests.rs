@@ -289,7 +289,11 @@ fn arguments_pd_refuses_keep_the_box() {
         let p = lowered(&chain(&[("3", 0)], "3", false), mode);
         assert!(p.nodes.iter().any(|n| n.name == "trace"), "{:?}", mode);
         let e = check_lowered_classes(&p).unwrap_err();
-        assert!(e.contains(HVCC_REJECTS), "{}", e);
+        assert!(
+            e.contains("class `trace` is not lowered by pdlang yet"),
+            "{}",
+            e
+        );
     }
 }
 

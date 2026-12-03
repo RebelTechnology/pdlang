@@ -789,6 +789,26 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
                 "[{}] accepts only signal input. Arguments and control connections are ignored.",
                 d.name
             )
+        } else if patch.compat.follows_pd() {
+            // Pd sets the inlet's scalar, which its DSP reads as a constant signal while no signal is connected to
+            // the inlet (src/d_ugen.c `ugen_doit`, `dsp_add_scalarcopy`).
+            let sig_in = patch.edges.iter().any(|f| {
+                f.dst_node == d.index && f.dst_inlet == e.dst_inlet && !ctl_src(f.src_node)
+            });
+            if sig_in {
+                format!(
+                    "a control message into signal inlet {} of `{}` is ignored, as in Pd: a float there sets the \
+                     inlet's scalar, which Pd reads only while no signal is connected to the inlet",
+                    e.dst_inlet, d.name
+                )
+            } else {
+                format!(
+                    "a control message into signal inlet {} of `{}` is not lowered and is ignored, although Pd \
+                     reads a float there as the inlet's constant signal while no signal is connected to it \
+                     (src/d_ugen.c `ugen_doit`)",
+                    e.dst_inlet, d.name
+                )
+            }
         } else {
             format!(
                 "a control message into signal inlet {} of `{}` is ignored (hvcc: the inlet is a plain \

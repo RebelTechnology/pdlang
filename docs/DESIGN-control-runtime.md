@@ -1050,7 +1050,10 @@ path, only `#X declare` records are), `block~` (pd2hv: a comment, WARNING_USELES
 `tab*` / `array` objects read; none is lowered, so a read is refused). The diagnostic names the class and hvcc's verdict:
 `hvcc rejects it too (ERROR_UNKNOWN_OBJECT ...)` when the class is not in hvcc's lists (embedded from the pinned checkout,
 re-derived by a unit test), else `hvcc knows the class (libs/pd/X.pd), pdlang does not lower it yet` (hvcc may still refuse
-the patch for another reason: s48_r04's `tabread` without a table). A `$` in a class name is the front end's (S6); user
+the patch for another reason: s48_r04's `tabread` without a table). That is hvcc mode's text; libpd and pdlang mode
+name the class's docs/VANILLA-SCOPE.md category instead (excluded with its reason, deferred, or "not lowered by pdlang
+yet (a vanilla Pd class)") and, for a class vanilla Pd does not have, Pd's own "couldn't create" (`pdtree::pd_mode_text`,
+applied after every stage that matches the hvcc text). A `$` in a class name is the front end's (S6); user
 abstractions are loaded (or refused) by the front end before lowering. Predicted set (committed first): 0 rc changes over
 818 files (3 corpora, hvcc `tests/pd/**`, `35ea9b65:harness/evidence/**`); measured: 0.
 
