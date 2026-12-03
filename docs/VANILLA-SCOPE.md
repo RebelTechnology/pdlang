@@ -59,8 +59,8 @@ queue; `docs/DESIGN-externals.md`), hvcc mode refuses it.
 ## In scope (248 rows)
 
 Every other row: 195 objects, their 25 aliases (two of them, `array d` and `text d`, are subcommand forms) and 27
-other subcommand rows (`list`, `array` and `text` forms). How many of them each mode lowers today is the `vanilla-inv`
-leg's line `vanilla-inv in-scope <mode>: rows 248, lowered N, not lowered M` (below). On project master 8f9b2175
+other subcommand rows (`list`, `array` and `text` forms). How many of them each mode lowers today is in the summary line
+of `make -C tests validate`: ``248 in scope (with a `compiles` row: hvcc N, libpd N, pdlang N)`` (below). On project master 8f9b2175
 (cycle 152), libpd and pdlang mode lowered 174 of the 241 in scope then; the 67 they did not lower then:
 
 - GUI aliases pdlang did not know by that name: `page` `my_canvas` `my_numbox` `rdb` `radiobut` `radiobutton` `hdl`
@@ -140,17 +140,19 @@ These are scope work too: an in-scope object counts as done only where the patch
 
 ## How the scope is checked
 
-The `vanilla-inv` gate measures every tsv row; its in-scope count is the 248 rows above (the excluded and deferred
-lists are on this page and must stay in step with the tsv). D5's acceptance check (GOALS) counts in-scope rows only.
+Every probe of every tsv row is a row of the compliance test suite (`tests/cases/vanilla.mk`, `tests/README.md`
+"Vanilla Pd's boxes"), each `compiles` or `refused` per mode as the tsv says; its in-scope count is the 248 rows above
+(the excluded and deferred lists are on this page and must stay in step with the tsv). D5's acceptance check (GOALS)
+counts in-scope rows only.
 
-`harness/forms/vanilla.py --check` (the `vanilla-inv` leg of `full`) reads the excluded and deferred sets from this
-page: every backticked name in the Rows column of the "Excluded" and "Deferred" tables above. It prints, per mode,
-`vanilla-inv in-scope <mode>: rows 248, lowered N, not lowered M` (lowered = the box probe or the args probe of the
-tsv says `lowered`), the not-lowered in-scope names, `vanilla-inv excluded <mode>: rows 61, ...` with the excluded
-rows' results, and `vanilla-inv deferred <mode>: rows 8, lowered N`. It fails (a
-`vanilla-inv DIFF scope:` line) when an excluded or deferred name is not a created tsv row or is listed twice, when the
-counts in this page's "Excluded (61 rows)", "Deferred (8 rows)" and "In scope (248 rows)" headings differ from the
-computed ones, when an excluded or deferred row is lowered in any mode (the "built stays in" rule), or when one is
-`unknown` (pdlang's `unknown object class` error) rather than `refused` in any mode, box or args probe (cycle 156:
-every name vanilla Pd creates is a known class, so an excluded or deferred row is refused with a diagnostic).
-`python3 harness/forms/vanilla.py --scope` runs that part alone, from the tsv, with no binary.
+`make -C tests validate` (`tests/tools/validate.py`, run by the tests leg of `full`) reads the excluded and deferred
+sets from this page: every backticked name in the Rows column of the "Excluded" and "Deferred" tables above
+(`harness/forms/vanilla.py` `scope_excluded`). Its summary line holds ``248 in scope (with a `compiles` row: hvcc N,
+libpd N, pdlang N), 61 excluded and 8 deferred held to docs/VANILLA-SCOPE.md`` (an in-scope box counts as lowered in a
+mode when its box, args or queue probe row compiles there). It fails when an excluded or deferred name is not a created
+tsv row or is listed twice, when the counts in this page's "Excluded (61 rows)", "Deferred (8 rows)" and "In scope
+(248 rows)" headings differ from the tsv's, when an excluded box has a row that is not `refused` or a deferred box a
+`compiles` row (the "built stays in" rule: a box that compiles moves into scope), or when either is refused as
+`unknown object class` rather than with a diagnostic of its own, in any mode or probe (every name vanilla Pd creates
+is a known class). The rows themselves are held to the tsv's cells by the same run, so the page, the tsv and pdlang's
+results cannot part.

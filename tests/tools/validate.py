@@ -47,6 +47,9 @@ Fails (exit 1) when
   supported.md ($PDLANG_HVCC_SRC) in its order, one names no -hvcc row, or a rule of the family is not mapped;
 - a row of cases/vanilla.mk is not its cell of the vanilla inventory harness/forms/vanilla-0.56-5.tsv (`compiles`
   for `lowered`, `refused` with a message the cell starts, ...: the section below), or a cell has no row;
+- docs/VANILLA-SCOPE.md's Excluded and Deferred tables name a box that is no created row of the tsv, or one twice,
+  or its headings' counts (excluded, deferred, in scope) are not the tsv's; or an excluded box has a row that is not
+  `refused`, a deferred box a `compiles` row, or either a `refused 'unknown object class'` row;
 - a row's patch, or an abstraction it loads, instantiates a class that resolves to no file of the suite and is no
   class pdlang knows (tests/tools/absdeps.py problems(): a missing abstraction), unless a row of the patch has a
   `refused` or `warned` check.
@@ -516,6 +519,7 @@ if scope_mk is not None:
 # also a `_q` row, `refused` with any message; an args cell lowered on the run-time queue route only an args row
 # `refused` with any message and a `_q` row `compiles`. Every row has one check.
 nvan = 0
+vscope = "no vanilla scope (no cases/vanilla.mk)"
 van_mk = family_of.get("vanilla")
 if van_mk is not None:
     sys.path.insert(0, os.path.join(root, "harness", "forms"))
@@ -564,6 +568,72 @@ if van_mk is not None:
             errors.append(f"{checks[0][2] if checks else van_mk}: {row}: `{have}` (of {len(checks)} checks) is not "
                           f"its cell of {at[0]}, {at[1]!r} {at[2]}: {at[3]!r} (harness/forms/vanilla.py --rows)")
 
+    # docs/VANILLA-SCOPE.md (the scope of DEL5) against the inventory and the rows. Its static part: every name of
+    # the page's Excluded and Deferred tables (vanilla.scope_excluded reads them) is a created row of the tsv, listed
+    # once, and the counts the page's headings state are the tsv's. Its behaviour part, on the rows: an excluded box's
+    # rows (box, args and queue probe, every mode) are all `refused`, and a deferred box has no `compiles` row ("built
+    # stays in": a box pdlang lowers moves into scope); neither is refused as an unknown class (Pd creates each of
+    # them, so pdlang refuses it with a diagnostic of its own).
+    scope_md = vanilla.SCOPE
+    page = os.path.relpath(scope_md, root)
+    with open(scope_md) as f:
+        excluded, deferred, stated = vanilla.scope_excluded(f.read())
+    created = [r["name"] for r in vanilla.read_tsv() if r["pd"] == "created"]
+    if not excluded:
+        errors.append(f"{page}: no excluded names in its \"## Excluded (N rows)\" table")
+    listed = set()
+    for n in excluded + deferred:
+        if n in listed:
+            errors.append(f"{page}: {n!r} is listed twice in its Excluded / Deferred tables")
+        listed.add(n)
+        if n not in created:
+            errors.append(f"{page}: {n!r} is not a created row of {vanilla.TSV.name}")
+    in_scope = [n for n in created if n not in listed]
+    counts = {"excluded": len(set(excluded) & set(created)), "in scope": len(in_scope)}
+    if deferred or stated["deferred"] is not None:
+        counts["deferred"] = len(set(deferred) & set(created))
+    for key, n in counts.items():
+        if stated[key] != n:
+            errors.append(f"{page}: states {key} {stated[key]} rows, {vanilla.TSV.name} has {n}")
+
+    def probe_rows(name, mode):
+        """{probe: the row's checks} of a box's rows in one mode (a probe with no row left out)."""
+        out = {}
+        for probe in ("box", "args", "q"):
+            row = f"{vanilla.suite_patch(name, probe)}-{mode}"
+            if row in got:
+                out[probe] = (row, got[row])
+        return out
+
+    def is_unknown(checks):
+        return any(c == "refused" and a and a[0].replace("$$", "$") == vanilla.UNKNOWN_TEXT for c, a, _ in checks)
+
+    nlow = {m: 0 for m in vanilla.MODES}
+    for n in created:
+        table = "excluded" if n in excluded else "deferred" if n in deferred else None
+        for m in vanilla.MODES:
+            prows = probe_rows(n, m)
+            compiles = [row for row, checks in prows.values() if any(c == "compiles" for c, _, _ in checks)]
+            if table is None:
+                nlow[m] += bool(compiles)
+                continue
+            for row in compiles:
+                errors.append(f"{van_mk}: {row}: a `compiles` row of {table} box {n!r} ({page}): built stays in, "
+                              f"move it into scope")
+            for row, checks in prows.values():
+                if is_unknown(checks):
+                    errors.append(f"{van_mk}: {row}: {table} box {n!r} ({page}) is refused as an unknown class; it "
+                                  f"is refused with a diagnostic of its own")
+                elif table == "excluded" and row not in compiles and any(c != "refused" for c, _, _ in checks):
+                    errors.append(f"{van_mk}: {row}: excluded box {n!r} ({page}) has a row that is not `refused`")
+            if table == "excluded":
+                for probe in ("box", "args"):
+                    if probe not in prows:
+                        errors.append(f"{van_mk}: excluded box {n!r} ({page}) has no {probe} probe row in {m} mode")
+    vscope = (f"{len(in_scope)} in scope (with a `compiles` row: "
+              + ", ".join(f"{m} {nlow[m]}" for m in vanilla.MODES)
+              + f"), {counts['excluded']} excluded and {counts.get('deferred', 0)} deferred held to {page}")
+
 # A missing abstraction (tools/absdeps.py problems): a class that a row's patch, or an abstraction it loads,
 # instantiates, that resolves to no file of the suite and that is no class pdlang knows (Pd vanilla's, a built-in or
 # the patch's EXT_PATH descriptors, hvcc's libs/ abstractions and front-end classes). A row whose checks expect a
@@ -596,6 +666,7 @@ print(f"validate: {len(rows) + len(derived)} rows ({nwasm} wasm32 renders and "
       f"{narg['RECEIVE_ALL']} receive-all arguments, {narg['EXT_PATH']} ext-path arguments, "
       f"{nhvcc} hvcc goldens ({narg['WASM_GOLDEN']} with an emcc golden; qualified: {nqual['sends']} -sends, "
       f"{nqual['info']} -info, {nqual['sr']} -sr, {nqual['f']} -f), {nscope} hvcc supported.md "
-      f"rows mapped, {nvan} vanilla inventory rows held to their tsv cells, {nabs} patches loading abstractions, "
+      f"rows mapped, {nvan} vanilla inventory rows held to their tsv cells ({vscope}), {nabs} patches loading "
+      f"abstractions, "
       f"{len(errors)} errors")
 sys.exit(1 if errors else 0)
