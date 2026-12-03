@@ -614,6 +614,19 @@ impl ControlPlan {
     /// The paths a patch takes when it has no MIDI, host-parameter or host-receiver entry (cycle 93: the rest of
     /// `build_on_stack`, moved here unchanged so that the host-receiver entry can fall back to it).
     fn build_static_family(patch: &Patch, lift: bool) -> Result<Option<ControlPlan>, String> {
+        // `-fhost-gui` (libpd / pdlang mode): a patch with a listed box builds on the run-time queue first, whose cells
+        // hold the values the host is shown (docs/DESIGN-host-gui.md section 4); one the queue does not take keeps
+        // the flow below (its listed boxes then report nothing). Without the flag no box is listed.
+        if patch.compat.follows_pd()
+            && !super::host::displayed_gui_nodes().is_empty()
+            && check_lowered_classes_env(patch, true, true).is_ok()
+        {
+            if let Ok(q) = build_queue(patch) {
+                if !q.gui.is_empty() {
+                    return Ok(Some(queue_plan_with_signal_cells(patch, q)));
+                }
+            }
+        }
         // hvcc mode: `samplerate~` is hvcc's control abstraction libs/pd/samplerate~.pd (`[samplerate(` ->
         // `[pd @hv_obj system]`, the run-time `(float) sr`), and only the run-time queue builds `system`: its
         // expansion (`queue_libs::expand_queue`, the verbatim `LIB_SAMPLERATE`) replaces the box before any edge is

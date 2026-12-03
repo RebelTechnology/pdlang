@@ -90,6 +90,29 @@ pub(crate) fn box_table(
         .collect())
 }
 
+/// Under `-fhost-gui` ([`crate::compile::host_gui_source`] set), the build's host options with the box table of the
+/// patch whose loaded graph is `patch` ([`pdlang_control::control::HostOpts::gui_boxes`]: each entry with its node in
+/// `patch`), so the control layer keeps the listed boxes and reports their values; `None` without the flag. The error
+/// is the loader's refusal, as [`box_table`]'s.
+pub(crate) fn gui_host_opts(
+    patch: &pdlang_front::pdparse::Patch,
+) -> Option<Result<pdlang_control::control::HostOpts, String>> {
+    let src = crate::compile::host_gui_source()?;
+    let boxes = match pdlang_front::pdtree::Place::pd_boxes(&src.path, &src.text, &src.include) {
+        Ok(b) => b,
+        Err(pdlang_front::pdtree::LoadError::Parse(p)) => return Some(Err(format!("{:?}", p))),
+        Err(pdlang_front::pdtree::LoadError::Refused(r)) => return Some(Err(r.join("\n"))),
+    };
+    let mut o = pdlang_control::control::host_opts();
+    let listed = boxes
+        .iter()
+        .filter_map(|b| listed_class(&b.selector, b.class.as_deref()).map(|l| (b, l)));
+    for (i, (b, (cls, flags))) in listed.enumerate() {
+        o.add_gui_box(i as u32, b.node(patch), cls, flags);
+    }
+    Some(Ok(o))
+}
+
 /// The ctx tail's `-fhost-gui` part: when the build runs under the flag ([`crate::compile::host_gui_source`] is
 /// set), the patch's box table and its entry points ([`emit_box_entry_points`]); nothing otherwise. A load that
 /// fails here (the build's own load of the same files succeeded) is the build's failure
@@ -103,7 +126,10 @@ pub(crate) fn emit_host_gui<'ctx>(
         return;
     };
     match box_table(&src.path, &src.text, &src.include) {
-        Ok(t) => emit_box_entry_points(ctx, module, builder, &t),
+        Ok(t) => {
+            emit_box_entry_points(ctx, module, builder, &t);
+            emit_input_stubs(ctx, module, builder);
+        }
         Err(e) => crate::compile::host_gui_failed(e),
     }
 }
@@ -227,6 +253,272 @@ pub(crate) fn emit_box_entry_points<'ctx>(
         .unwrap();
     builder.position_at_end(bout);
     builder.build_return(Some(&zero)).unwrap();
+}
+
+/// `-fhost-gui`'s report (docs/DESIGN-host-gui.md section 4, "One call per box per pdlang_process"): the internal
+/// `void pdlang_gui_report(ptr base, ptr ctx)` that `pdlang_process` calls once at its end, after every block's
+/// dispatch. It walks the plan's display entries ([`pdlang_control::control::QueuePlan::gui`], a rodata table of
+/// `{index, value word, n, shown word, ts word}`, box-index order) and, for each box whose value cells differ bitwise
+/// from its shown cells (every box on the first call, the plan's `gui_first` cell 0), copies the value to the shown
+/// cells and calls the host import `void pdlang_host_gui(ctx, int32_t index, uint32_t ts, const pdlang_atom *atoms,
+/// int32_t n)` with the value as `n` float atoms and the ts of its last change. The builder is left where it was.
+pub(crate) fn build_gui_report<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    q: &pdlang_control::control::QueuePlan,
+    lay: &crate::lower::QLayout,
+) -> inkwell::values::FunctionValue<'ctx> {
+    let ctx = module.get_context();
+    let i32t = ctx.i32_type();
+    let f32t = ctx.f32_type();
+    let ptrt = ctx.ptr_type(AddressSpace::default());
+    let voidt = ctx.void_type();
+    let saved = builder.get_insert_block();
+    let host = module.get_function("pdlang_host_gui").unwrap_or_else(|| {
+        let ty = voidt.fn_type(
+            &[
+                ptrt.into(),
+                i32t.into(),
+                i32t.into(),
+                ptrt.into(),
+                i32t.into(),
+            ],
+            false,
+        );
+        module.add_function("pdlang_host_gui", ty, Some(Linkage::External))
+    });
+    let f = module.add_function(
+        "pdlang_gui_report",
+        voidt.fn_type(&[ptrt.into(), ptrt.into()], false),
+        Some(Linkage::Private),
+    );
+    let base = f.get_nth_param(0).unwrap().into_pointer_value();
+    let pctx = f.get_nth_param(1).unwrap().into_pointer_value();
+    let entry_ty = i32t.array_type(5);
+    let rows: Vec<_> = q
+        .gui
+        .iter()
+        .map(|g| {
+            let w = |c: u32| i32t.const_int(lay.cw(c as usize) as u64, false);
+            i32t.const_array(&[
+                i32t.const_int(g.index as u64, false),
+                w(g.cell),
+                i32t.const_int(g.n as u64, false),
+                w(g.shown),
+                w(g.ts),
+            ])
+        })
+        .collect();
+    let tab_ty = entry_ty.array_type(rows.len() as u32);
+    let tab = module.add_global(tab_ty, None, "pdlang_gui_table");
+    tab.set_initializer(&entry_ty.const_array(&rows));
+    tab.set_constant(true);
+    tab.set_linkage(Linkage::Private);
+    let nmax = q.gui.iter().map(|g| g.n).max().unwrap_or(1);
+    let atom_ty = ctx.struct_type(&[i32t.into(), f32t.into(), ptrt.into()], false);
+    let atoms_ty = atom_ty.array_type(nmax);
+
+    let bentry = ctx.append_basic_block(f, "entry");
+    let bhead = ctx.append_basic_block(f, "head");
+    let bcmp = ctx.append_basic_block(f, "cmp");
+    let bcmp_next = ctx.append_basic_block(f, "cmp.next");
+    let bdecide = ctx.append_basic_block(f, "decide");
+    let bcall = ctx.append_basic_block(f, "call");
+    let bcopy = ctx.append_basic_block(f, "copy");
+    let bcopy_done = ctx.append_basic_block(f, "copy.done");
+    let bnext = ctx.append_basic_block(f, "next");
+    let bout = ctx.append_basic_block(f, "out");
+    let zero = i32t.const_zero();
+    let one = i32t.const_int(1, false);
+    let word =
+        |w: inkwell::values::IntValue<'ctx>, nm: &str| crate::lower::qw(builder, base, w, nm);
+
+    builder.position_at_end(bentry);
+    let atoms = builder.build_alloca(atoms_ty, "gui.atoms").unwrap();
+    let firstp = crate::lower::qwc(builder, base, lay.cw(q.gui_first as usize), "gui.firstp");
+    let first = builder
+        .build_load(i32t, firstp, "gui.first")
+        .unwrap()
+        .into_int_value();
+    let all = builder
+        .build_int_compare(IntPredicate::EQ, first, zero, "gui.all")
+        .unwrap();
+    builder.build_unconditional_branch(bhead).unwrap();
+
+    // head: entry i (phi); its fields
+    builder.position_at_end(bhead);
+    let i = builder.build_phi(i32t, "i").unwrap();
+    i.add_incoming(&[(&zero, bentry)]);
+    let iv = i.as_basic_value().into_int_value();
+    let field = |k: u64, nm: &str| {
+        // SAFETY (of the IR): `i` < the table's length and `k` < 5 here.
+        let p = unsafe {
+            builder
+                .build_in_bounds_gep(
+                    tab_ty,
+                    tab.as_pointer_value(),
+                    &[zero, iv, i32t.const_int(k, false)],
+                    nm,
+                )
+                .unwrap()
+        };
+        builder.build_load(i32t, p, nm).unwrap().into_int_value()
+    };
+    let index = field(0, "gui.index");
+    let cell = field(1, "gui.cell");
+    let n = field(2, "gui.n");
+    let shown = field(3, "gui.shown");
+    let ts = field(4, "gui.tsw");
+    builder.build_unconditional_branch(bcmp).unwrap();
+
+    // cmp: k over the value words; `diff` = some word's bits differ from its shown word's
+    builder.position_at_end(bcmp);
+    let k = builder.build_phi(i32t, "k").unwrap();
+    let diff = builder.build_phi(ctx.bool_type(), "diff").unwrap();
+    k.add_incoming(&[(&zero, bhead)]);
+    diff.add_incoming(&[(&all, bhead)]);
+    let kv = k.as_basic_value().into_int_value();
+    let dv = diff.as_basic_value().into_int_value();
+    let vw = builder.build_int_add(cell, kv, "gui.vw").unwrap();
+    let sw = builder.build_int_add(shown, kv, "gui.sw").unwrap();
+    let vbits = builder
+        .build_load(i32t, word(vw, "gui.vp"), "gui.vbits")
+        .unwrap()
+        .into_int_value();
+    let sbits = builder
+        .build_load(i32t, word(sw, "gui.sp"), "gui.sbits")
+        .unwrap()
+        .into_int_value();
+    let ne = builder
+        .build_int_compare(IntPredicate::NE, vbits, sbits, "gui.ne")
+        .unwrap();
+    let d2 = builder.build_or(dv, ne, "gui.d").unwrap();
+    let k2 = builder.build_int_add(kv, one, "k.next").unwrap();
+    builder.build_unconditional_branch(bcmp_next).unwrap();
+    builder.position_at_end(bcmp_next);
+    let more = builder
+        .build_int_compare(IntPredicate::ULT, k2, n, "gui.more")
+        .unwrap();
+    k.add_incoming(&[(&k2, bcmp_next)]);
+    diff.add_incoming(&[(&d2, bcmp_next)]);
+    builder
+        .build_conditional_branch(more, bcmp, bdecide)
+        .unwrap();
+
+    builder.position_at_end(bdecide);
+    builder.build_conditional_branch(d2, bcopy, bnext).unwrap();
+
+    // copy: each value word to its shown word and into atom j (type 1, a float)
+    builder.position_at_end(bcopy);
+    let j = builder.build_phi(i32t, "j").unwrap();
+    j.add_incoming(&[(&zero, bdecide)]);
+    let jv = j.as_basic_value().into_int_value();
+    let vw = builder.build_int_add(cell, jv, "gui.cvw").unwrap();
+    let sw = builder.build_int_add(shown, jv, "gui.csw").unwrap();
+    let bits = builder
+        .build_load(i32t, word(vw, "gui.cvp"), "gui.cbits")
+        .unwrap()
+        .into_int_value();
+    builder.build_store(word(sw, "gui.csp"), bits).unwrap();
+    // SAFETY (of the IR): `j` < n <= the alloca's length.
+    let ap = unsafe {
+        builder
+            .build_in_bounds_gep(atoms_ty, atoms, &[zero, jv], "gui.ap")
+            .unwrap()
+    };
+    let p0 = builder.build_struct_gep(atom_ty, ap, 0, "gui.a0").unwrap();
+    builder.build_store(p0, one).unwrap();
+    let p1 = builder.build_struct_gep(atom_ty, ap, 1, "gui.a1").unwrap();
+    let fv = builder.build_bit_cast(bits, f32t, "gui.f").unwrap();
+    builder.build_store(p1, fv).unwrap();
+    let p2 = builder.build_struct_gep(atom_ty, ap, 2, "gui.a2").unwrap();
+    builder.build_store(p2, ptrt.const_null()).unwrap();
+    let j2 = builder.build_int_add(jv, one, "j.next").unwrap();
+    j.add_incoming(&[(&j2, bcopy)]);
+    let cmore = builder
+        .build_int_compare(IntPredicate::ULT, j2, n, "gui.cmore")
+        .unwrap();
+    builder
+        .build_conditional_branch(cmore, bcopy, bcopy_done)
+        .unwrap();
+    builder.position_at_end(bcopy_done);
+    builder.build_unconditional_branch(bcall).unwrap();
+
+    builder.position_at_end(bcall);
+    let tsv = builder
+        .build_load(i32t, word(ts, "gui.tsp"), "gui.ts")
+        .unwrap()
+        .into_int_value();
+    builder
+        .build_call(
+            host,
+            &[
+                pctx.into(),
+                index.into(),
+                tsv.into(),
+                atoms.into(),
+                n.into(),
+            ],
+            "",
+        )
+        .unwrap();
+    builder.build_unconditional_branch(bnext).unwrap();
+
+    builder.position_at_end(bnext);
+    let i2 = builder.build_int_add(iv, one, "i.next").unwrap();
+    i.add_incoming(&[(&i2, bnext)]);
+    let imore = builder
+        .build_int_compare(
+            IntPredicate::ULT,
+            i2,
+            i32t.const_int(q.gui.len() as u64, false),
+            "gui.imore",
+        )
+        .unwrap();
+    builder
+        .build_conditional_branch(imore, bhead, bout)
+        .unwrap();
+
+    builder.position_at_end(bout);
+    builder.build_store(firstp, one).unwrap();
+    builder.build_return(None).unwrap();
+    if let Some(bb) = saved {
+        builder.position_at_end(bb);
+    }
+    f
+}
+
+/// `-fhost-gui`'s two input entry points before the user action is lowered: `int32_t pdlang_gui_input(void *ctx,
+/// int32_t index, double delay_ms, const pdlang_atom *atoms, int32_t n)` and `int32_t pdlang_box_click(void *ctx,
+/// int32_t index, double delay_ms)`, both refusing every call (0), so a host that names them links.
+pub(crate) fn emit_input_stubs<'ctx>(
+    ctx: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+) {
+    let i32t = ctx.i32_type();
+    let ptrt = ctx.ptr_type(AddressSpace::default());
+    let f64t = ctx.f64_type();
+    let input = i32t.fn_type(
+        &[
+            ptrt.into(),
+            i32t.into(),
+            f64t.into(),
+            ptrt.into(),
+            i32t.into(),
+        ],
+        false,
+    );
+    let click = i32t.fn_type(&[ptrt.into(), i32t.into(), f64t.into()], false);
+    for (name, ty) in [("pdlang_gui_input", input), ("pdlang_box_click", click)] {
+        let f = module.add_function(
+            &crate::compile::entry_sym(name),
+            ty,
+            Some(Linkage::External),
+        );
+        builder.position_at_end(ctx.append_basic_block(f, "entry"));
+        builder.build_return(Some(&i32t.const_zero())).unwrap();
+    }
 }
 
 #[cfg(test)]

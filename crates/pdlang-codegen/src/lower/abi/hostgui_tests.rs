@@ -315,3 +315,118 @@ fn the_object_reads_its_box_table_through_the_entry_points() {
         }
     }
 }
+
+/// Four value boxes (0-3: `nbx` A, `hsl` B, `nbx` C, an unconnected `nbx` D) and the loadbang's two delays, at 72
+/// and 84 samples (48 kHz): the first sends 7 to A, 3 to B and 9 to C, the second 8 to A and 0 to C (C back to its
+/// value).
+const REPORT: &str = "#N canvas 0 0 600 400 10;
+#X obj 20 20 nbx 5 14 -1e+37 1e+37 0 0 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256;
+#X obj 20 50 hsl 128 15 0 127 0 0 empty empty empty -2 -8 0 10 #fcfcfc #000000 #000000 0 1;
+#X obj 20 80 nbx 5 14 -1e+37 1e+37 0 0 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256;
+#X obj 20 110 nbx 5 14 -1e+37 1e+37 0 0 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256;
+#X obj 200 20 loadbang;
+#X obj 200 50 delay 1.5;
+#X obj 300 50 delay 1.75;
+#X msg 200 80 7;
+#X msg 240 80 3;
+#X msg 280 80 9;
+#X msg 320 80 8;
+#X msg 360 80 0;
+#X connect 4 0 5 0;
+#X connect 4 0 6 0;
+#X connect 5 0 7 0;
+#X connect 5 0 8 0;
+#X connect 5 0 9 0;
+#X connect 6 0 10 0;
+#X connect 6 0 11 0;
+#X connect 7 0 0 0;
+#X connect 8 0 1 0;
+#X connect 9 0 2 0;
+#X connect 10 0 0 0;
+#X connect 11 0 2 0;
+";
+
+thread_local! {
+    /// The `pdlang_host_gui` calls of the running test: (index, ts, the float atoms).
+    static GUI_SEEN: std::cell::RefCell<Vec<(i32, u32, Vec<f32>)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The test's `pdlang_host_gui` (include/pdlang.h): records the call; every atom must be a float.
+extern "C" fn gui_hook(_ctx: *mut u8, index: i32, ts: u32, atoms: *const Atom, n: i32) {
+    // SAFETY: the module passes `n` atoms at `atoms`, valid during the call.
+    let a = unsafe { std::slice::from_raw_parts(atoms, n as usize) };
+    assert!(a.iter().all(|x| x.ty == 1), "float atoms");
+    GUI_SEEN.with(|s| {
+        s.borrow_mut()
+            .push((index, ts, a.iter().map(|x| x.f).collect()))
+    });
+}
+
+/// include/pdlang.h's `pdlang_atom`.
+#[repr(C)]
+struct Atom {
+    ty: u32,
+    f: f32,
+    s: *const std::os::raw::c_char,
+}
+
+/// The report at the end of `pdlang_process` (docs/DESIGN-host-gui.md section 4), JIT-run in libpd and pdlang mode
+/// over three 64-sample calls: the first reports every value box once (its value at the end of the call, ts 0);
+/// the second, where A changes twice, B once and C changes and changes back, reports A with its last value and B,
+/// in box-index order, each with the ts of its last change (pdlang mode's sample clock: the delays' own samples; libpd
+/// mode: Pd's logical time, the same here), and nothing for C or the unchanged D; the third reports nothing. The
+/// patch has no print: the report is its only output.
+#[test]
+fn the_report_is_one_call_per_changed_box_in_index_order() {
+    use inkwell::targets::{InitializationConfig, Target};
+    Target::initialize_native(&InitializationConfig::default()).expect("native target");
+    type SizeFn = unsafe extern "C" fn() -> i32;
+    type InitFn = unsafe extern "C" fn(*mut u8, f64);
+    type ProcFn = unsafe extern "C" fn(*mut u8, *const *mut f32, i32);
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let ctx = Context::create();
+        let m = ctx_module(&ctx, "phg_report.pd", REPORT, mode, true);
+        let ee = m
+            .create_jit_execution_engine(inkwell::OptimizationLevel::None)
+            .expect("jit");
+        let f = m
+            .get_function("pdlang_host_gui")
+            .expect("imports pdlang_host_gui");
+        ee.add_global_mapping(&f, gui_hook as *const () as usize);
+        // SAFETY: the signatures of include/pdlang.h.
+        let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+        let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+        let process = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+        let sz = unsafe { size.call() } as usize;
+        let mut ctxbuf = vec![0u128; sz.div_ceil(16)];
+        let cp = ctxbuf.as_mut_ptr() as *mut u8;
+        let mut l = vec![0f32; 64];
+        let mut r = vec![0f32; 64];
+        let chans = [l.as_mut_ptr(), r.as_mut_ptr()];
+        GUI_SEEN.with(|s| s.borrow_mut().clear());
+        unsafe { init.call(cp, 48000.0) };
+        assert!(
+            GUI_SEEN.with(|s| s.borrow().is_empty()),
+            "no report from pdlang_init"
+        );
+        let mut calls = Vec::new();
+        for _ in 0..3 {
+            unsafe { process.call(cp, chans.as_ptr(), 64) };
+            calls.push(GUI_SEEN.with(|s| std::mem::take(&mut *s.borrow_mut())));
+        }
+        let first: Vec<(i32, u32, Vec<f32>)> = (0..4).map(|i| (i, 0, vec![0.0])).collect();
+        assert_eq!(calls[0], first, "{:?}: the first call", mode);
+        assert_eq!(
+            calls[1],
+            vec![(0, 84, vec![8.0]), (1, 72, vec![3.0])],
+            "{:?}: the second call",
+            mode
+        );
+        assert!(calls[2].is_empty(), "{:?}: the third call", mode);
+        // Without the flag the object has no report and no host GUI import.
+        let plain = Context::create();
+        let m = ctx_module(&plain, "phg_report.pd", REPORT, mode, false);
+        assert!(m.get_function("pdlang_host_gui").is_none());
+        assert!(m.get_function("pdlang_gui_report").is_none());
+    }
+}

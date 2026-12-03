@@ -2165,8 +2165,12 @@ fn bq_host_targets(
     let na = super::host_opts().max_atoms;
     let wide = na > HOST_MAX_FLOATS;
     let mixed = na.min(HOST_MAX_FLOATS) as usize;
+    // `-fhost-gui`: a receiver's bang arm that does not build is left out, as an optional arm is (`pdlang_send`
+    // answers 0 for the bang), so a display patch whose receives feed boxes that refuse a bang still builds; without the
+    // flag it refuses the plan, as it always has.
+    let gui = !super::host::displayed_gui_nodes().is_empty();
     for name in host_names {
-        let bang = host_events.contains(name);
+        let mut bang = host_events.contains(name);
         // the receiver's budget charge (`QSim::targets_full`): one slot per count it takes
         if sim.targets_used() + na as usize + usize::from(bang) > MAX_QUEUE_TARGETS {
             return Err(format!(
@@ -2196,6 +2200,17 @@ fn bq_host_targets(
             } else {
                 (0..k).map(HostAtom::F).collect()
             };
+            if k == 0 && gui {
+                let saved = sim.clone();
+                match bq_host_arm(sim, &rs, &atoms) {
+                    Ok(a) => arms.push((QTarget::host_header(k), a)),
+                    Err(_) => {
+                        *sim = saved;
+                        bang = false;
+                    }
+                }
+                continue;
+            }
             arms.push((QTarget::host_header(k), bq_host_arm(sim, &rs, &atoms)?));
         }
         if pd || hv {
@@ -2827,6 +2842,8 @@ fn bq_finish(
         }
     }
     let params = bq_recv_in_params(c, params);
+    // `-fhost-gui`: the listed boxes' display cells, after every other (none without the flag).
+    let (gui, gui_first) = sim.gui_cells();
     bq_plan(
         patch,
         p,
@@ -2838,6 +2855,11 @@ fn bq_finish(
         plain_host,
         sr_floor,
     )
+    .map(|q| QueuePlan {
+        gui,
+        gui_first,
+        ..q
+    })
 }
 
 /// The cells the signal side writes or initialises (Rule P's `ext`, DESIGN-control-runtime section 40).
@@ -3315,6 +3337,9 @@ fn bq_plan(
         exts: super::ext_q::ext_boxes(p)?,
         ext_clocks: sim.ext_clock_plan,
         timer_units: sim.pdtimer_units,
+        // `-fhost-gui`'s display entries are set by `bq_finish`.
+        gui: Vec::new(),
+        gui_first: 0,
     })
 }
 

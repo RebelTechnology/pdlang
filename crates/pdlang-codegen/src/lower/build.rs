@@ -434,7 +434,15 @@ fn build_graph_module<'ctx>(
     // libpd / pdlang mode: a refusal names what Pd does or the pdlang rule, not hvcc (`pdtree::pd_mode_text`); the
     // stages inside build and match one text for every mode.
     let pd = patch.compat.follows_pd();
-    build_graph_module_checked(ctx, name, patch, noise_seeds, abi, max_sr).map_err(|e| {
+    // `-fhost-gui`: the control layer sees the patch's listed boxes (docs/DESIGN-host-gui.md section 4).
+    let built = match super::abi::hostgui::gui_host_opts(patch) {
+        None => build_graph_module_checked(ctx, name, patch, noise_seeds, abi, max_sr),
+        Some(Err(e)) => Err(e),
+        Some(Ok(o)) => pdlang_control::control::with_host_opts(o, || {
+            build_graph_module_checked(ctx, name, patch, noise_seeds, abi, max_sr)
+        }),
+    };
+    built.map_err(|e| {
         if pd {
             pdlang_front::pdtree::pd_mode_text(&e)
         } else {
@@ -782,6 +790,8 @@ fn bgm_plan_prints(p: &Option<ControlPlan>) -> bool {
                     || c.timed.as_ref().map(|t| t.has_print()).unwrap_or(false)
                     // Cycle 46: a run-time queue plan's prints.
                     || c.queue.as_ref().map(|q| q.has_print()).unwrap_or(false)
+                    // `-fhost-gui`: a queue plan that reports displayed values to the host.
+                    || c.queue.as_ref().is_some_and(|q| !q.gui.is_empty())
                     // Cycle 55: a run-time queue plan's host output calls (test_midi_out: no dac~, no print).
                     || c.queue.as_ref().map(|q| q.has_host_send()).unwrap_or(false)
                     // Cycle 53: a `threshold~` whose bangs reach a print (run-time prints).

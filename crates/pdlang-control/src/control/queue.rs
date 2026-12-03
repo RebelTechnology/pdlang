@@ -1015,9 +1015,38 @@ pub struct QueuePlan {
     /// start cell, the unit in ms; [`super::pd_creation_unit`]). Empty on every plan without one (unchanged layout and
     /// IR) and in hvcc mode.
     pub timer_units: Vec<(u32, f32)>,
+    /// `-fhost-gui`: the display entry of each listed box that reports its value (docs/DESIGN-host-gui.md section
+    /// 4), in box-index order. Empty on every plan built without the flag (unchanged layout and IR).
+    pub gui: Vec<QGui>,
+    /// `-fhost-gui`: the cell marking that the first `pdlang_process` call's report was made (0 at init, then 1);
+    /// read only when [`QueuePlan::gui`] is not empty.
+    pub gui_first: u32,
+}
+
+/// One `-fhost-gui` display entry (docs/DESIGN-host-gui.md section 4, "The displayed-value store"): the box's value
+/// cells, the value last reported and the ts of the last change, all queue cells (the `ts` cell holds a u32 as bits).
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct QGui {
+    /// The box's index in the `-fhost-gui` box table (`pdlang_box_info`).
+    pub index: u32,
+    /// The first of the box's `n` value cells: the value the box outputs on a bang (a `vu`'s rms then peak).
+    pub cell: u32,
+    /// The value cells, one atom each: 1 for a float box, 2 for a `vu`.
+    pub n: u32,
+    /// The first of the `n` cells holding the value last reported.
+    pub shown: u32,
+    /// The cell holding the ts (u32 bits) of the last store that changed a value cell's bits.
+    pub ts: u32,
 }
 
 impl QueuePlan {
+    /// `-fhost-gui`: the display entry whose value cells hold cell `c`, if any.
+    pub fn gui_of_cell(&self, c: u32) -> Option<&QGui> {
+        self.gui
+            .iter()
+            .find(|g| (g.cell..g.cell + g.n).contains(&c))
+    }
+
     /// The build's `--max-host-atoms` N: the atom words of every host target ([`QTarget::host_hdr_word`]);
     /// HOST_MAX_FLOATS, the default, in a plan with no host target.
     pub fn host_atoms(&self) -> u32 {

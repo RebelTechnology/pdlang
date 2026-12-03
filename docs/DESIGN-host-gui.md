@@ -6,7 +6,8 @@ table addressed by box index, takes a user action on any of them from the host (
 import). An editor's interactive preview (pd-editor's wasm preview) then needs no hidden `[r ...]` / `[s ... @hv_param]`
 boxes written into the patch. It builds on host ABI 2 (docs/DESIGN-host-abi.md: the atom type, the host node, index
 addressing, the kind mask, the pending cap, `pdlang_send`'s timing). Section 6 is the build plan; its steps G0 (the
-flag and the box table) and G1 (the oracle and the suite's GUI events) are built, the others are not.
+flag and the box table), G1 (the oracle and the suite's GUI events) and G2 (the displayed value) are built, the
+others are not.
 
 Every Pd behaviour below is cited as `src/<file>.c:<line>` of Pd 0.56-5 at f009fd8d (`sh harness/pd_src.sh`). The
 oracle mechanism of section 5 was probed in libpd in the CI image: the driver, its patch and its log are in the loop's
@@ -199,8 +200,9 @@ order. A host's trace (section 5) therefore prints a block's console lines, then
 boxes and every chain fed from them (a listed IN box is a live source: the host feeds it). So an unconnected `tgl`
 keeps its index and its cell, and its input sets and echoes it; a display chain (`r x -> nbx`) is kept and reports.
 A listed box pdlang cannot lower in the mode (a STATUS.md "subset" form, e.g. a `listbox` or `symbolatom` feature the
-queue refuses) is a compile error naming the box's id and the flag, not a silent drop: the host would otherwise
-address a box that does nothing. Unlisted boxes are dropped as today. Without the flag nothing changes.
+queue refuses) is lowered, refused or dropped as without the flag; a later step adds a named warning naming the box's
+id (the operator's answer to Q6: a warning, not a compile error), as the host would otherwise address a box that
+does nothing. Unlisted boxes are dropped as today. Without the flag nothing changes.
 
 **Cost per listed box** (estimates; G2 and G3 measure them):
 - **ctx**: 8 B for a float box (`shown` 4 + `ts` 4), plus 4 B for a value cell that is folded today (an unconnected or
@@ -352,13 +354,43 @@ before the build:
 - DoD: the oracle's goldens of every probe, each read against section 3; `tests/tools/validate.py` accepts the new
   event kinds; `gate worker` passes.
 
-**G2: the displayed value (OUT).** The display cells, `shown` / `ts`, the ts store at each store into a listed cell,
-the report at the end of `pdlang_process`, the `pdlang_host_gui` declaration (control: `build_queue.rs`, `qsim.rs`,
-`plan.rs`; lowering: `queue_init.rs`, `queue_gen.rs`, `abi.rs`), the keep-set in `desugar_gui` / `neverfire.rs` /
-`drop_inert_boxes`, the compile error for a listed box pdlang cannot lower. Rows on: every display-only probe (changes
-from inside the patch, the first-call report, coalescing of in-patch changes, `vu`, the kept unconnected box).
-DoD: those rows exact and trace in libpd and pdlang mode; without the flag byte-identical (as G0); the ctx and `.text`
-per listed box measured on the probes and a large editor patch, against section 4's estimates.
+**G2: the displayed value (OUT)** (built). The lowering hands the box table to the control layer with each box's
+node in the loaded patch (`pdtree::places` `BoxAt::node`; `lower/abi/hostgui.rs` `gui_host_opts`, the build's
+`HostOpts::gui_boxes`). Under the flag: a patch with a listed box builds on the run-time queue first (`plan.rs`); the
+listed boxes whose value is reported, and every box a chain from one reaches, are kept by `drop_inert_boxes`,
+`never_fires` and `desugar_gui`'s inert rewrite (`control/hostgui.rs` `gui_keep_set`); a listed `tgl` is lowered as
+Pd's toggle (`lower_listed_tgls`: `x_on` a cell, its `set`), a `set` into a listed slider or `nbx` stores without
+output (`qsim.rs`), and a host receiver's bang arm that does not build is left out (`pdlang_send` answers 0 for it,
+`build_queue.rs`). Each reported box has a display entry (`QueuePlan::gui`: its value cells, `shown` and `ts` cells,
+`QSim::gui_cells`; an unreached box a cell of its creation value); each `QStmt::Store` into a value cell stores the
+dispatch's ts when the bits change (`queue_gen.rs`); `pdlang_process` ends with the report, one loop over a rodata
+table (`build_gui_report`), and `pdlang_gui_input` / `pdlang_box_click` are stubs that refuse every call (G3 builds
+them). Reported: `hsl` `vsl` `nbx` `hradio` `vradio` `floatatom` `tgl` `vu`. Not yet: `bng` (its bang counter),
+`symbolatom`, `listbox`, the old dials, `knob`, and a GUI with its init flag set, which the init lowering moves to
+another node (`lower_iemgui_init`): these are lowered, refused or dropped as without the flag and report nothing.
+Rows on: `phg_chain`, `phg_set`, `phg_vu` (libpd and pdlang, exact and trace); every other probe needs the user action.
+The unit tests: `control/hostgui/hostgui_tests.rs`, `lower/abi/hostgui_tests.rs`
+(`the_report_is_one_call_per_changed_box_in_index_order`). Without the flag the objects are unchanged (the 22
+`tests/patches/hostabi/` and 19 `phg_*` patches in libpd and pdlang mode: every object both sides build is the same,
+`phg_vu` now builds: a bang into `vu`'s right inlet is Pd's `inlet_wrong` post).
+
+Measured cost (thumbv7em, `-fhost-gui` against the same patch without it; `.text` as `arm-none-eabi-size` counts it,
+the rodata tables included; the loop's `.10km/evidence/cycle359-worker1-tztx3zwp/cost/`):
+
+| patch | mode | listed / reported | ctx bytes | `.text` bytes |
+|---|---|---|---|---|
+| `phg_chain` | libpd / pdlang | 3 / 2 | +32 / +32 | +390 / +302 |
+| `phg_vu` | libpd / pdlang | 1 / 1 | +16 / +16 | +357 / +245 |
+| `phg_set` | libpd / pdlang | 4 / 3 | refused without the flag | - |
+| 24 `[r vK] -> hsl / nbx -> print` | libpd / pdlang | 24 / 24 | +192 / +192 | +3833 / +2893 |
+| one `[r v0] -> hsl -> print` | libpd / pdlang | 1 / 1 | +16 / +16 | +246 / +166 |
+| PatchLibrary `addi_seq/addi-seq.pd` | libpd / pdlang | 120 / 8 | +64 / +64 | +23 / -549 |
+
+Per reported float box the ctx grows by 8 B (`shown` and `ts`; the first-call word and the 16-byte rounding come on
+top), section 4's estimate. Per box of the 24-box patch past the first, `.text` grows by about 156 B (libpd) / 118 B
+(pdlang): the table entry, its id string and the display row (about 35 B of rodata), and a compare and ts store at
+each of the box's value stores, one per arm of the host receiver that feeds it (five here), about 16 B each, more
+than section 4's 8-12 B. `addi-seq`'s pdlang-mode `.text` falls with the flag, not explained here.
 
 **G3: the user action (IN).** The input targets (one per IN box, its arms by class, the set-and-output bodies),
 `pdlang_gui_input` (the index table, kind mask, clip ranges, the symbol lookup shared with `pdlang_send`) and

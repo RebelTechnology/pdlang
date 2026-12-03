@@ -332,7 +332,7 @@ fn table_writer(n: &Node, tables: &HashSet<&str>) -> bool {
 }
 
 /// [`never_fires`]'s chains dropped from `p`, each with its warning.
-fn drop_dead_chains(parsed: &Patch, mut p: Patch) -> Patch {
+fn drop_dead_chains(parsed: &Patch, mut p: Patch, keep: &HashSet<usize>) -> Patch {
     let sources = never_fire_sources(parsed);
     if sources.is_empty() {
         return p;
@@ -350,6 +350,9 @@ fn drop_dead_chains(parsed: &Patch, mut p: Patch) -> Patch {
         .collect();
     let mut drop: HashSet<usize> = HashSet::new();
     for c in droppable(&p, &dead, Some(&msg_sources)) {
+        if c.iter().any(|i| keep.contains(i)) {
+            continue;
+        }
         let Some(&first) = c.iter().find(|i| why.contains_key(i)) else {
             continue;
         };
@@ -393,8 +396,8 @@ fn drop_dead_chains(parsed: &Patch, mut p: Patch) -> Patch {
     p
 }
 
-/// The display chains of `p` dropped, each with its warning.
-fn drop_display_chains(mut p: Patch) -> Patch {
+/// The display chains of `p` dropped, each with its warning; a chain holding a node of `keep` is kept.
+fn drop_display_chains(mut p: Patch, keep: &HashSet<usize>) -> Patch {
     let mut disp: HashSet<usize> = p
         .nodes
         .iter()
@@ -415,6 +418,9 @@ fn drop_display_chains(mut p: Patch) -> Patch {
     }
     let mut drop: HashSet<usize> = HashSet::new();
     for c in droppable(&p, &disp, None) {
+        if c.iter().any(|i| keep.contains(i)) {
+            continue;
+        }
         // An atom box counts like any other refused box: a member of the set has no send name and every wire out of it
         // goes to another member, so what it displays reaches nothing (Pd's `gatom_bang`, src/g_text.c, sends to its
         // outlet and its send name only). An atom box with a send name, or one wired to an observable box, is no member
@@ -461,10 +467,12 @@ fn drop_display_chains(mut p: Patch) -> Patch {
 }
 
 /// libpd / pdlang mode: the never-firing chains of `p` (the desugared `parsed`), then its display chains, dropped
-/// where they hold a refused box; any other patch is returned as it is.
+/// where they hold a refused box; any other patch is returned as it is. Under `-fhost-gui` a chain holding a listed
+/// box or a box a listed box feeds (`gui_keep_set`) is kept: the host addresses the box (none without the flag).
 pub(crate) fn never_fires(parsed: &Patch, p: Patch) -> Patch {
     if !p.compat.follows_pd() {
         return p;
     }
-    drop_display_chains(drop_dead_chains(parsed, p))
+    let keep = crate::control::host::gui_keep_set(&p);
+    drop_display_chains(drop_dead_chains(parsed, p, &keep), &keep)
 }

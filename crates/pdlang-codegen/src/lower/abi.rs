@@ -3554,6 +3554,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             ext_clocks: q.ext_clocks.clone(),
             pd: q.pd,
             sc: q.sc,
+            gui: q.gui,
         }),
         mode: cl.mode,
         k: ctl_k_slots
@@ -3738,6 +3739,16 @@ pub(super) fn emit_ctx_process<'ctx>(
             bs64,
             &inp,
         );
+    }
+    // `-fhost-gui`: the displayed values that changed in this call, after all its dispatch.
+    if let Some((f, q)) = p_ctl
+        .as_ref()
+        .and_then(|c| c.queue.as_ref())
+        .and_then(|q| q.gui.map(|f| (f, q)))
+    {
+        builder
+            .build_call(f, &[q.base.into(), pctx.into()], "")
+            .unwrap();
     }
     builder.build_return(None).unwrap();
     mark_process_aliasing(ctx, pf, &block_base, &chans);
@@ -4692,7 +4703,7 @@ fn mark_process_aliasing<'ctx>(
     }
 }
 
-mod hostgui;
+pub(super) mod hostgui;
 
 #[cfg(test)]
 #[path = "pdlangblock_cycle141_tests.rs"]
