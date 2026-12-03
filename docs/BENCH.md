@@ -1625,9 +1625,12 @@ patch code: the one G4 `.text` row over hvcc. The cause is LLVM's loop unroller,
 small loop of a run-time trip count: the sample loop's body is in the object 7 times, a 4-sample body and 3
 straight-line remainder samples. LLVM 23.1.4's `opt` with pdlang's `-O2` pipeline text on the loop's `-O0` IR prints
 `unrolled loop by a factor of 4 with run-time trip count (remainder unrolled)` for thumbv7em cortex-m4 and no unroll
-for x86-64; `-unroll-runtime=false` takes `pdlang_process` from 1128 to 204 bytes. The mid-end now marks the
-lowering's sample loops `llvm.loop.unroll.runtime.disable` on thumbv7em only (`midend::no_runtime_unroll`): a loop
-of a constant trip count (a full tick run) is still unrolled, a native or wasm32 object does not change, and the
+for x86-64; `-unroll-runtime=false` takes `pdlang_process` from 1128 to 204 bytes. a5defd8f marked the lowering's
+sample loops `llvm.loop.unroll.runtime.disable` on thumbv7em (`midend::no_runtime_unroll`), which met the `.text`
+clause and cost device cycles (the operator's Genius table, hvcc mode: osc~ on the M4 5,112 cycles a block against
+hvcc's 4,824). The driver's `-fsample-unroll=1|2|4` (docs/CLI.md) now sets the most a sample loop is
+runtime-unrolled by on thumbv7em, 2 by default ("`-fsample-unroll=`" below): a loop of a constant trip count (a full
+tick run) is unrolled as the cost model says at every value, a native or wasm32 object does not change, and the
 output does not move (only branch metadata changes).
 
 How it grew, test-osc's hvcc-mode `.text` (every `.text*` section, as `bench_pd.py` sums it) by commit, each built
@@ -1639,13 +1642,73 @@ with the current image (LLVM 23.1.4):
 | 3d01c286 | 806 | 556 | the block API: `pdlang_init_blocks` (104) and `pdlang_block_info` (38) |
 | 4fd775ee | 1414 | 1164 | `noalias` ctx and alias scopes on the process function (state stays in registers across samples); the unrolled loop doubled |
 | 99806477 (base) | 1382 | 1132 | |
-| this change | 454 | 204 | the loop once |
+| a5defd8f | 454 | 204 | the loop once |
+| `-fsample-unroll=2` (the default) | 700 | 516 | a 2-sample body and 1 remainder sample (base abe30852: 396 / 212 at 1) |
 
 Options measured (each on all 23 bench rows in 3 modes and the 54 gated OWL patches): the hint on the plain `i < n`
 loops only (`i.check`) or on every sample loop (also the pd modes' tick-run and block loops and their part paths)
 gave the same objects on every row; `llvm.loop.unroll.count 2` in place of the hint forces unrolling on loops the cost
 model leaves alone (`speed/test-00-fire` 10702 -> 22914 bytes in hvcc mode) and was dropped. The hint is on every
 sample loop in every mode: the pd modes' objects shrink on the same rows and the OWL builds do not move.
+
+### `-fsample-unroll=`
+
+`midend::run_unroll`: at 1 every sample loop is marked as a5defd8f marked it; at 4 none is marked (the cost model's
+own unroll, never by more than 4); at 2 the pipeline first runs on a copy of the module with each sample loop
+tagged, and the loops it runtime-unrolled there (an `<header>.epil` remainder) get `llvm.loop.unroll.count 2`, the
+others the runtime-disable hint (`midend::cap_runtime_unroll`). The count alone is a pragma LLVM obeys whatever the
+cost model says (MEASURED, cortex-m4 hvcc mode, every sample loop marked `count 2`: `speed/test-00-fire` 10812 ->
+23024 bytes, an `[osc~] -> [exp~]` probe 308 -> 516; the copy-first form leaves both at 10812 and 308: the loop's
+`expf` call keeps it rolled), so it goes only where the cost model unrolls; the extra pipeline run is the cost, on
+thumbv7em objects at 2 only.
+
+The default is the largest of 4 and 2 under which every hvcc-mode bench row's thumbv7em `.text` stays within hvcc's
+patch code (G4) and the 54 gated OWL patches build: 4 puts test-osc over (1324 > 1056), 2 does not, so 2. Device
+cycles (the operator's Genius table: a5defd8f with the count set at the IR level on the sample loops of small
+probes, most of which the cost model unrolls by 4): at 2 hvcc-mode osc~ on the M4 takes 4,479 cycles a block
+against hvcc's 4,824 (5,112 at 1); on the M7, 2 leaves more speed than on the M4 (hip~ 2,502 at 2, 1,985 at 4).
+This build's device measurement is the operator's.
+
+thumbv7em `.text` (every `.text*` section, as `bench_pd.py`), hvcc mode, the bench's flags with `-mcpu=` and
+`-fsample-unroll=` added; hvcc's patch code from the G4 table below (base abe30852; the base's objects are
+byte-identical to `-fsample-unroll=1`'s on every row, mode and CPU, 138 objects):
+
+| row | M4 1 | M4 2 | M4 4 | M7 1 | M7 2 | M7 4 | hvcc (patch) | 2 <= hvcc | 4 <= hvcc |
+|---|---|---|---|---|---|---|---|---|---|
+| test-osc | 396 | 700 | 1324 | 376 | 688 | 1328 | 1056 | yes | NO |
+| speed/test-00-fire | 10812 | 10812 | 10812 | 10760 | 10760 | 10760 | 33196 | yes | yes |
+| speed/test-01-fire | 9532 | 9532 | 9532 | 9056 | 9056 | 9056 | 32920 | yes | yes |
+| speed/test-02-fire | 3520 | 3520 | 3520 | 3264 | 3264 | 3264 | 10796 | yes | yes |
+| speed/test-03-fire | 952 | 1504 | 1504 | 784 | 1120 | 1120 | 4532 | yes | yes |
+| speed/test-10-obj-add | 108 | 148 | 188 | 120 | 160 | 200 | 812 | yes | yes |
+| speed/test-11-obj-bp | 5936 | 5936 | 5936 | 6072 | 6072 | 6072 | 62044 | yes | yes |
+| speed/test-12-obj-mul | 108 | 152 | 192 | 120 | 160 | 200 | 816 | yes | yes |
+| speed/test-13-obj-noise | 192 | 296 | 476 | 192 | 304 | 480 | 17992 | yes | yes |
+| speed/test-14-obj-osc | 4456 | 4456 | 4456 | 4696 | 4696 | 4696 | 5888 | yes | yes |
+| speed/test-15-obj-lop | 3212 | 3212 | 3212 | 3112 | 3112 | 3112 | 28760 | yes | yes |
+| verbatim_test-wrap | 244 | 396 | 660 | 224 | 344 | 576 | 988 | yes | yes |
+| d1_dac2 | 300 | 484 | 812 | 288 | 472 | 808 | 1044 | yes | yes |
+| j2_cos_hip | 672 | 1156 | 1156 | 576 | 984 | 984 | 1948 | yes | yes |
+| verbatim_test-noise | 192 | 296 | 476 | 192 | 304 | 480 | 1288 | yes | yes |
+| p2_tiny | 504 | 824 | 1304 | 448 | 768 | 1264 | 3468 | yes | yes |
+| r4_sig_bp_step | 680 | 952 | 1460 | 624 | 624 | 624 | 3472 | yes | yes |
+| r50_07_tabread_in_queue | 1648 | 1648 | 1648 | 1648 | 1648 | 1648 | 2372 | yes | yes |
+| FMI | 19720 | 19720 | 19720 | 18464 | 18464 | 18464 | 42304 | yes | yes |
+| FMII | 20456 | 20456 | 20456 | 19392 | 19392 | 19392 | 46804 | yes | yes |
+| FMIII | 18396 | 18396 | 18396 | 17384 | 17384 | 17384 | 38800 | yes | yes |
+| FMIV | 18652 | 18652 | 18652 | 19720 | 19720 | 19720 | 42528 | yes | yes |
+| FMV | 15936 | 15936 | 15936 | 14992 | 14992 | 14992 | 31124 | yes | yes |
+| total | 136624 | 139184 | 141828 | 132504 | 134488 | 136624 | | | |
+
+The pd modes' totals over the same rows (M4 1 / 2 / 4, M7 1 / 2 / 4): libpd 195844 / 196292 / 196972, 182936 /
+183336 / 183976; pdlang 221704 / 222884 / 224828, 206056 / 207160 / 209032. The 54 gated OWL patches (OwlProgram's
+flags, `llvm-size`), every one built at every value, summed `.text` the same at 1, 2 and 4 in each mode: cortex-m4
+hvcc 385383, libpd 796202, pdlang 828926; cortex-m7 369687, 760806, 799454 (no OWL sample loop is runtime-unrolled
+by the cost model). `bash ci/gate.sh bench` at the default: every hvcc-mode row `.text <= hvcc patch` yes, every
+ns/sample `<= hvcc` yes (native objects do not move). The scripts and logs: the loop's evidence
+`cycle358-worker2-43w59uwz/`.
+
+The tables below are a5defd8f's measurement (the loops rolled, today's `-fsample-unroll=1`).
 
 ### Commands
 
