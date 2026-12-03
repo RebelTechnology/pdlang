@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 354
+Last updated: cycle 357
 
 ## Legend
 
@@ -144,7 +144,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `&&` `\|\|` | logical | full | trace | trace |
 | `&` `\|` `<<` `>>` | bitwise | subset | trace | trace |
 | `>` `<` `==` `!=` `>=` `<=` | comparison | full | trace | trace |
-| `sqrt` `abs` `exp` `log` `sin` `cos` `tan` `atan` `wrap` | unary math | subset | trace | trace |
+| `sqrt` `abs` `exp` `sin` `cos` `tan` `atan` `wrap` | unary math | subset | trace | trace |
+| `log` | logarithm (libpd / pdlang: Pd's binop, a base inlet and creation argument) | subset | trace | trace |
 | `float`/`f` `int`/`i` | storage, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | static | trace | trace |
 | `symbol` | symbol storage (libpd / pdlang: a symbol value at load on the static schedule, with `pack s`, `$k`, `set`) | subset | trace | trace |
 | `value`/`v` | shared named float | subset | pd only | pd only |
@@ -463,6 +464,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A duplicate `s~` / `catch~` name binds Pd's first-created object (a later `catch~` outputs zero); no `multiply defined` warning | PASS |
 | A signal fan-in sums in Pd's DSP order (newest source first): sub-patches, abstractions, into `snapshot~` `threshold~` `env~` | PASS |
 | Control binops / unops as Pd's x_arithmetic.c: `pow` `atan2` `div` `mod` `max` `min` `&&` `\|\|` `log` `exp`; a list sets f2 | PASS |
+| Control `log` as Pd's binop: the base from its right inlet or argument (<= 0: natural log), a bang re-outputs; static and run-time | PASS |
 | A float into an `rpole~` `rzero~` `cpole~` `czero~` (`_rev`) inlet sets its scalar; a `biquad~` list as `sigbiquad_list`, Pd's kernel | PASS |
 | Control `line` as Pd's: each value once in double from the segment start, re-armed at `min(grain, ms left)`, grain <= 0 is 20; `stop`, `set`, lists | PASS |
 | A fed `tgl` as Pd's: a bang sends the record's nonzero (arg 14 of 14; a 0 is 1) when off or NaN, else +0; a float is stored and sent | PASS |
