@@ -443,28 +443,58 @@ with a message naming `OWL_HOSTMATH` without it; `leg.py` has no probe rows; cov
 
 ## 6. Behaviour coverage (acceptance point 2)
 
-`make -C tests coverage-behaviour` (`tests/Makefile:88-93`, `tests/tools/coverage.py:148-196` `behaviour`) is a
+`make -C tests coverage-behaviour` (`tests/Makefile:88-92`, `tests/tools/coverage.py:222-233` `behaviour`) is a
 static reading, no build: the cells are, for each in-scope vanilla object (the tsv's created rows less the
 Excluded and Deferred tables, an alias counted as its target), one cell per method of its first inlet as Pd's
 source adds them (`class_addmethod` / `class_addfloat` / ... and `CLASS_MAINSIGNALIN`, `A_CANT` left out,
-`coverage.py:72-94`) plus one per further inlet. A row covers a cell when its patch's top-level canvas has a
-connection into that inlet delivering that method (a message box's first atom; `signal` from a `~` name; `float`
-from any other object), counting only libpd and pdlang rows with a check other than `refused`. It takes under a
-second; on this tree it reads 266 of 833 cells of 211 objects, 31.9%.
+`coverage.py:83-105`) plus one per further inlet (`cells_of`). The object `pd` has none (`NO_CELLS`): the class of
+that name is `m_glob.c`'s receiver of Pd's own messages (`dsp`, `quit`, `menunew`, ...), which no box is, and a
+`[pd ...]` box's inlets are its sub-patch's `inlet` boxes. A box is the two-word object `<atom0> <atom1>` when the
+in-scope objects hold that name (`list append 1`, `text get t`: Pd's class is named by both words), else
+`<atom0>` (`box_object`), as a connection's destination and as its source. A row covers a cell when its patch's
+top-level canvas has a connection into that inlet delivering that method (a message box's first atom; `signal`
+from a `~` name; `float` from any other object), counting only libpd and pdlang rows with a check other than
+`refused` and `compiles` (`BUILD_ONLY`): those two judge that the patch builds, not what it does, so the vanilla
+inventory's rows (section 2) add nothing. `coverage.py --self-test` holds a made-up tree for each of the three rules.
+The reading takes under a second; on this tree it reads 338 of 791 cells of 210 objects, 42.7% (before the three
+rules: 268 of 833 cells of 211 objects, 32.2%; the two-word rule alone 339 of 833, 40.7%; dropping `pd` alone 267
+of 791, 33.8%; the `compiles` rule alone moves nothing, as no row has that check yet).
 
-Where the 567 missing cells are (the same functions, run with the sets printed):
+80% of 791 is 633 cells, 295 more. Where the 453 missing cells are: 115 are GUI first-inlet methods (7 of the IEM
+GUIs; 49 of them editor methods: `click`, `dialog`, `motion`, `pos`, `delta`, `label_font`, ...), 280 other
+first-inlet methods of 141 objects (most common `float` 55, `bang` 42, `list` 30, `set` 25, `clear` 14), 58 further
+inlets of 48 objects. 61 objects have no covered cell (the control binops `&`, `<`, `>>`, ..., the filters `rpole~`,
+`rzero~`, `cpole~`, `czero~`, the MIDI objects, `max`, `min`, `sqrt~`, `abs~`, `inlet`, `outlet`, `receive`, ...).
 
-| Cause | Missing cells | What raises it |
-|---|---|---|
-| A two-word object (`list append`, `text get`, `array size`, ... ; 102 cells) is never named: the reading takes a box's first atom only, `list` | 102 | a fix of `coverage.py`, no row: reading `<atom0> <atom1>` as the object when the tsv has it covers 71 of them with today's rows (31.9% -> 40.5%) |
-| `pd` (42 cells) is read as `m_glob.c`'s `pd` receiver (`dsp`, `quit`, `menunew`, ...), not the canvas | 41 | a fix: drop the class `pd`'s receiver methods (a canvas has no first-inlet methods); 833 -> 791 cells |
-| The object is used only by `-hvcc` rows (`>`, `&&`, `sqrt~`, `rzero~`, `cpole~`, the MIDI objects, ...: the form inventory's `hvfctl`, `hvfsig`, `hvfmidi`, `hvctl` families) | 138 | `-libpd` / `-pdlang` rows on those patches vs libpd's golden: counting every non-refused row's patch in any mode covers 404 cells (48.5%) |
-| GUI methods (`color`, `label`, `send`, `receive`, `size`, `delta`, ... of the ten IEM GUIs; 127 cells) | 115 | a GUI message family: message boxes into each GUI's first inlet, judged by the GUI's output (its prints) vs libpd |
-| Messages into ordinary objects (`set`, `clear`, `bang` into a binop, `list` into a list object, `ft1`, `tempo`, `stop`, ...) | the rest | message-box rows per object: the most common missing selectors are `float` (65), `bang` (52), `list` (39), `set` (30), `clear` (15) |
+What raises the reading most, each measured alone on the fixed reading by a what-if over `coverage.py`'s own
+functions (a family's rows counted as pd-mode rows: every patch of the family with a row whose checks judge
+behaviour, in any mode, that no libpd or pdlang row reads today; each such patch costs a libpd golden render, paid
+once through the golden cache):
 
-The two fixes and the pd-mode rows together give 485 of 833 (58.2%), 485 of 791 (61.3%) without the `pd` cells;
-the GUI and message families are the rest of the way to 80%. The vanilla inventory's rows (section 2) cover none of
-it by design: `compiles` judges no output. A pd-mode row on an hvcc-family patch is a libpd golden render each
-(about 2900 patches in `hvfctl` and `hvfsig` alone): through the golden cache it is paid once, but it is the larger
-cost, so a step takes the families with the most uncovered objects first (`hvfctl`: the control binops,
-comparisons and list objects; `hvfsig`: the filters `rpole~`, `rzero~`, `cpole~`, `czero~`).
+| Rank | Family or row kind | Cells gained alone | Golden renders (patches) | Cells per render |
+|---|---|---|---|---|
+| 1 | Message-box rows per object (hypothetical: one patch per object, a message box per missing first-inlet method, judged by the object's output vs libpd): the non-GUI objects | up to 228 (of 280: 14 are editor methods, 38 are `array`, `inlet`, `outlet`, `receive`'s, below) | about 1 per object, 141 | ~1.6 |
+| 1b | Wires into the 58 missing further inlets (48 objects; in the same patches as row 1 where the object has one) | 58 | at most 48 | ~1.2 |
+| 2 | A GUI message family: message boxes into each GUI's first inlet (`set`, `send`, `receive`, `range`, `log`, `nonzero`, `number`, `steady`, `flashtime`, ...), judged by what the GUI outputs vs libpd | up to 66 (of 115; the rest are editor methods) | about 7, one per GUI | ~9 |
+| 3 | `-libpd` / `-pdlang` rows on `hvfctl` (the control binops, comparisons, `list` objects, `makenote`, `metro`, `timer`, ...) | 95 | 1749 | 0.05 |
+| 4 | the same on `hvscope` (binops, the filters, the MIDI outputs, `sqrt~`, `rsqrt~`, `abs~`) | 39 | 212 | 0.18 |
+| 5 | the same on `ctlvec` | 38 | 102 | 0.37 |
+| 6 | the same on `ctlprobe` | 35 | 154 | 0.23 |
+| 7 | the same on `hvfsig` (`rpole~`, `rzero~`, `cpole~`, `czero~`, `hip~`, `vcf~`, `samphold~`, ...) | 32 | 1181 | 0.03 |
+| 8 | the same on `hvfmidi` / `hvmidi` (the seven MIDI outputs) | 17 / 15 | 405 / 41 | 0.04 / 0.37 |
+| 9 | the same on `hvctl`, `hvparam`, `hostabi`, `hvhilbert`, `hvcyclone`, `hvfpar` | 7, 6, 3, 1, 1, 1 | 149, 45, 3, 1, 26, 70 | |
+
+The families overlap: all of them together (4204 patches) reach 485 of 791, 61.3%, and taken by cells per render
+`hostabi`, `hvhilbert`, `ctlvec`, `hvmidi` and `hvscope` reach 416 (52.6%) with 359 patches, while `hvfctl` and
+`hvfsig` add 55 more for 2930. So the pd-mode rows on today's patches stop near 61%, and the rest of the way is
+message-box rows: after the families at 0.1 cells per render or more (`ctlprobe`, `ctlvec`, `hostabi`, `hvhilbert`,
+`hvmidi`, `hvparam`, `hvscope`: 558 patches, 425 cells, 53.7%), per-object message patches of 81 objects
+(editor methods and the objects below left out) reach 633, 80.0%; per-object message patches alone, without any
+family, reach it with 93 objects (690 cells are within such patches' reach). The cheapest order is therefore the
+GUI family and per-object message families first (a few new patches each, ranked by the object's missing cells: the
+GUIs, `text define`, `fexpr~`,
+the filters' `set` / `clear`, `bp~`, `hip~`, `vcf~`, `metro`, `timer`, ...), then the cheap pd-mode families. Two
+kinds of cell no box inlet delivers, so no row of this reading can cover them: `array`'s 27 (`g_array.c`'s garray
+class, reached by a send to the array's name: `; name sinesum ...`) and `inlet` / `outlet` / `receive`'s 19
+(reached through the parent's `[pd ...]` box or a send); counting them needs the reading to follow a send or a
+sub-patch boundary, or the scope to drop them.
