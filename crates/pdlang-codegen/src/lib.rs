@@ -17,6 +17,9 @@ use std::path::Path;
 pub mod compile;
 pub mod lower;
 pub mod midend;
+/// The committed render-ABI refs `harness/testdata/pdlang_render*`, byte for byte.
+#[cfg(test)]
+mod render_refs_tests;
 pub use lower::{
     build_ctx_module_from_graph_seeded, build_module_from_graph, build_module_from_graph_seeded,
     hv_noise_init_state,
