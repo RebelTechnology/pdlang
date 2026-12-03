@@ -255,10 +255,7 @@ fn a_bang_into_text_get_text_delete_or_poly_posts_on_the_queue() {
             for m in PD_MODES {
                 assert_eq!(
                     qprints(&plan(&b, m)),
-                    vec![
-                        format!("{} {}", at, post(class)),
-                        "10 n: 2".to_string()
-                    ],
+                    vec![format!("{} {}", at, post(class)), "10 n: 2".to_string()],
                     "{:?} {} {}",
                     m,
                     obj,

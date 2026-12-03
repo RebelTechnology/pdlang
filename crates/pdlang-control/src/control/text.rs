@@ -1589,7 +1589,9 @@ impl<'a> QSim<'a> {
         // A bang into `text get` / `text delete` (a float method only): `pd_defaultbang` falls to
         // `pd_defaultanything` (src/m_class.c), which posts "<class>: no method for 'bang'"; nothing is sent, and the
         // text it names (or would name) is not read.
-        if inlet == 0 && (matches!(msg, [QAtom::Bang]) || matches!(msg, [QAtom::Sym(s)] if s == "bang")) {
+        if inlet == 0
+            && (matches!(msg, [QAtom::Bang]) || matches!(msg, [QAtom::Sym(s)] if s == "bang"))
+        {
             if let Some(class) = b.no_bang_class() {
                 return self.push(out, super::pd_bang_qpost(class));
             }

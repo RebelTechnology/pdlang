@@ -534,7 +534,12 @@ fn fromlist_patch(fromlist: &str, msg: &str) -> String {
 
 #[test]
 fn text_fromlist_is_a_set_of_the_lists_atoms() {
-    let run = |msg: &str, mode| prints(&queue(&pt(&fromlist_patch("text fromlist t", msg), mode)), 48);
+    let run = |msg: &str, mode| {
+        prints(
+            &queue(&pt(&fromlist_patch("text fromlist t", msg), mode)),
+            48,
+        )
+    };
     for mode in PD_MODES {
         // The list's atoms replace the text; `;` / `,` symbols end lines.
         assert_eq!(

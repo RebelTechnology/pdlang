@@ -491,7 +491,10 @@ fn a_bang_or_list_into_the_velocity_inlet_posts_inlet_wrong_and_changes_nothing(
 #[test]
 fn a_bang_into_the_left_inlet_posts_no_method_and_changes_nothing() {
     // Between a note on and its note off: the post, then the note off flushes the voice as if no bang came.
-    let got = run(" 2", &[("100", 1), ("60", 0), ("bang", 0), ("0", 1), ("60", 0)]);
+    let got = run(
+        " 2",
+        &[("100", 1), ("60", 0), ("bang", 0), ("0", 1), ("60", 0)],
+    );
     assert_eq!(
         got,
         vec![
