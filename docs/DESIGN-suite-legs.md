@@ -34,7 +34,7 @@ Wall time: the leg's own `wall time` line in a recent warm full gate on one host
 | `fmpd_gate_run` x 2 (`:568-582`) | FascinationMachine I-V vs vanilla Pd | `$PDLANG_FM_SRC`, `harness/baselines/fmpd-*.json` | 5 each | stays (FascinationMachine) | none |
 | `tests_run` (`:780-798`) | the suite (`make -C tests validate check`) and its tools' self-tests | `tests/` | 440-584 | (the suite) | none |
 | `extlib_run` (`:953-1050`) | the externals library for native / wasm32 / arm, the shim's formatter, the arm library's references and state size, the pools, 4 patches native vs wasm32 bit for bit, an lrshift~ thumbv7em link, `-emit-header` as C and C++ | `externals/`, `harness/testdata/extlib-cycle258/` (`:936`) | 8 | moves (all of it: no end-to-end part) | derived pd-mode targets with the library, checks on the library and the header |
-| `vanilla_inv_run` (`:1401-1411`) | every box vanilla Pd 0.56-5 creates: Pd's result and pdlang's per mode vs the inventory; `docs/FORMS.md`'s section; `docs/VANILLA-SCOPE.md`'s scope | `harness/forms/vanilla-0.56-5.tsv`, libpd | 11-14 | moves (section 2) | a `compiles` check, family-wide arguments, a compile-only render |
+| `vanilla_inv_run` (`:1401-1411`) | every box vanilla Pd 0.56-5 creates: Pd's result and pdlang's per mode vs the inventory; `docs/FORMS.md`'s section; `docs/VANILLA-SCOPE.md`'s scope | `harness/forms/vanilla-0.56-5.tsv`, libpd | 11-14 | moved (section 2; section 5 steps 1-2 built: the leg is gone) | a `compiles` check, family-wide arguments, a compile-only render |
 | `fm_gate_run` (`:1294-1314`) | FascinationMachine I-V vs hvcc native + emcc (`PARITY MATCH`) | `$PDLANG_FM_SRC`, the event dirs `:1291-1293` | 163 | stays | none |
 | `plib_gate_run` (`:1367-1379`) | the OWL library patches keep their verdict vs hvcc | `harness/plib/gate-patches.txt` | 115 | stays | none |
 
@@ -125,7 +125,7 @@ of a document:
   golden cache keys a golden on the image tag for the same reason, `tests/README.md` "Golden cache"). They leave
   the gate: `vanilla.py --rows` re-measures them, and the image-bump steps of `ci/README.md` run it.
 - **docs/FORMS.md's section** (4): a generator's check, as `harness/gen_objects.py --check` is for
-  `docs/OBJECTS.md`: `vanilla.py --render --check` (exit 1 on a stale section) in `quick`.
+  `docs/OBJECTS.md`: `vanilla.py --render-check` (exit 1 on a stale section) in `quick`.
 - **The scope** (5): its static part (the page's lists and counts vs the tsv) moves into `validate.py`; its
   behaviour part is the rows themselves, plus a `validate.py` rule that each excluded name's rows are `refused`
   rows in every mode (both probes) and no deferred name has a `compiles` row.
@@ -318,7 +318,30 @@ Definition of Done:
    after.
 5. `gate worker` passes.
 
-### Step 2: vanilla-leg (delete the leg)
+### Step 2: vanilla-leg (delete the leg) -- built
+
+Built: `vanilla_inv_run` / `vanilla_inv`, their call in `full`, the tier, its usage lines and the `full` PASS
+sentence's part are gone from `ci/run.sh` (the PASS sentence names the suite's vanilla rows instead), and
+`ci/README.md`'s tier line and leg paragraph with them (a paragraph "The vanilla inventory" says what holds it now,
+and "The image" that a new image runs `vanilla.py --rows`). `vanilla.py` lost `--check`, `--scope`, `scope_main`
+and `scope_check`: the scope's static part (the page's Excluded / Deferred names created rows of the tsv, each once;
+its three heading counts the tsv's) and its behaviour part (an excluded box's rows all `refused`, box, args and queue
+probe, every mode; a deferred box no `compiles` row; neither refused as `unknown object class`) are
+`tests/tools/validate.py`'s, on the rows, with the page reader `vanilla.scope_excluded` kept; validate's summary
+line counts the in-scope boxes with a `compiles` row per mode (hvcc 178, libpd 239, pdlang 239 of 248, the old
+leg's `in-scope` lines). The FORMS.md compare is `vanilla.py --render-check` in `quick` (a mode of its own, so that
+no `--check` flag is left in `vanilla.py`). Measured: `make validate` fails on a planted `compiles` row of the
+excluded `savepanel` (its cell check and the scope rule) and on an "In scope (249 rows)" heading; `quick` fails on
+a planted count in FORMS.md's generated section; `make validate check ROWS='pvan_*'` with a debug pdlang passes
+2247 rows in 125 s at `-j4`. Coverage: behaviour 341 of 791 cells (43.1%) and code 74644 of 88408 lines (84.4%),
+unchanged (no row and no compiler line moved). The leg's lcov (the base's `vanilla.py --check` with the
+instrumented pdlang, 8 s) against the whole suite's lists 1 line, `crates/pdlang-control/src/control/qsim.rs` the
+stateful arm of a bang into a pd-mode binop's left inlet: the leg reached it only through `pvan_log_q` compiled in
+libpd and pdlang mode, where `log`'s args probe lowers already; `measure` compiles a box's queue probe in every
+mode once one mode needs it, and the leg read the result only in that mode, so the line was covered by a compile
+the leg never judged (no suite row is made for it; against the `pvan_*` rows alone the diff is 25 lines, the
+other 24 covered by the rest of the suite). No suite row judges a bang into an argument-less binop on the run-time
+queue yet.
 
 Facts:
 - `ci/run.sh:1392-1422` (`vanilla_inv_run`, `vanilla_inv`), `:351` (its call in `full`), `:354` (the PASS line);
@@ -331,7 +354,7 @@ Facts:
   pdlang> --scratch <out>/work` in a detached worktree of the base, then `llvm-profdata merge` and `llvm-cov
   export` as `tests/tools/legcov.sh` does (its last lines), gives `<leg>.lcov`.
 
-Work: the scope's static and per-mode rules into `validate.py` (section 2); `vanilla.py --render --check` in
+Work: the scope's static and per-mode rules into `validate.py` (section 2); `vanilla.py --render-check` in
 `quick` (`ci/run.sh:198-256`); delete `--check`, `scope_main`, the leg, its tier and its mentions
 (`docs/VANILLA-SCOPE.md` "How the scope is checked", `docs/FORMS.md`'s head, `ci/README.md`).
 
