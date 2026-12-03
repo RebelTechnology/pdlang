@@ -1990,3 +1990,132 @@ exposed), pdlang mode 41232 B (36976, 35182). `bash ci/gate.sh bench` (DEL3) at 
 hvcc-mode rows' thumbv7em `.text` against hvcc's own patch code, ratios 0.025 (speed/test-13-obj-noise) to 1.309
 (test-osc, 1382 B against hvcc's 1056, the one row above hvcc's). Per patch: the loop's `.10km/evidence/cycle352-worker1-r2ltdimm/`
 `measure_h4.log`, `sum_h4.txt`, `bench.log`, `fmv/`.
+
+## 27. Three single-object device gaps: `vcf~` in hvcc mode, `vd~` and `hip~` in pdlang mode (static, pdlang `99806477`, M4 and M7)
+
+The operator's Genius run of 2026-12-02 (OWL3, STM32H7; "M4" is the OWL2 build, `-mcpu=cortex-m4`, run on the H7;
+cycles per block, pdlang `3c7cf49a`) left three single-object probes slower than their reference: (a) hvcc mode's
+`vcf~` against hvcc's own C, M7 20,568 against 18,441 (1.12x), M4 code 23,293 against 20,320 (1.15x); (b) pdlang
+mode's `vd~` against hvcc mode on the M7, 15,457 against 9,395 (1.65x; on M4 code 18,112 against 19,255, faster);
+(c) pdlang mode's `hip~` against hvcc mode, M7 2,322 against 1,943 (1.20x), M4 code 3,671 against 2,955 (1.24x).
+Per sample below, the device figures are divided by the 128-frame block (section 24). The probes are
+`harness/testdata/owl-devtest/probes/pdev_vcf.pd`, `pdev_hip.pd` and `pdev_vd.pd`; the last is a hand-shaped `vd~`
+probe (a `noise~` into `delwrite~ pdevvd 1000`, read by `vd~ pdevvd` at `osc~ 0.3` x 200 + 300 ms, x 0.7), not the
+operator's own, which the loop does not have. All three hold the kit's `noise~` timecode on the right channel.
+
+**Method.** Each probe is built as OwlProgram's `pdlang.mk` (e4d9ccd) builds it: `pdlang -c -O2 -fcompat=<mode>
+-fmath=host -fprecision=single --host-receive=Channel-A,Channel-B,Channel-C,Channel-D,Channel-E,Channel-Push
+-Wno-unused-host-receive --target=thumbv7em-none-eabihf -mcpu=<cpu>`. The objects of `3c7cf49a` and of `99806477` are
+byte-identical for all 12 builds (3 probes x 2 modes x 2 CPUs), so the device ran this code. Counts: the per-sample
+loop census (`harness/loop_census.py --receives device`, section 14.1: asm instructions per sample, the loop's unroll
+factor divided out) and llvm-mca (`-iterations=100`, the per-sample loop of the llc verbose assembly of the same
+`-O2` IR, `-skip-unsupported-instructions=lack-sched`: the M7 model has no class for `vcmp`). For (a), whose loops
+call helpers, each probe is also linked through a copy of OwlProgram e4d9ccd in the image (`make PLATFORM=OWL2|OWL3
+HEAVY=pdev_vcf` with hvcc 0.17.3 and `harness/owl/c2owl-channel-default.patch`, `make PDLANG=pdev_vcf PDLANGMODE=hvcc`
+with this pdlang), and one sample of the linked loop is traced with every called function's body in place of its
+`bl` (branches as one sample takes them: the message queue empty, the arguments in range) and fed to llvm-mca.
+
+### 27.1 (a) hvcc mode's `vcf~` against hvcc's C: no static cause
+
+hvcc's `vcf~` (`hvcc/interpreters/pd2hv/libs/pd/vcf~.pd`) computes its coefficient per sample from the signal
+centre, as pdlang's hvcc mode does (`resolve.rs`, `FilterKind::Vcf`: `max~ 1e-05`, `min~ q`, `cos~`, `1 - c*c`,
+`sqrt~`, `cpole~`): there is nothing hvcc computes once per block or message that pdlang computes per sample. The
+one maths function both call per sample is OWL's `arm_cos_f32` (hvcc's `hv_cos_f` on `ARM_CORTEX`; pdlang's
+`-fmath=host` import `pdlang_cosf`, which OwlProgram's `PdlangPatch.cpp` defines as `arm_cos_f32`). In the linked
+hvcc build gcc's LTO inlines `arm_cos_f32` into the loop, but the loop still calls `fabsf` twice (the two `osc~`),
+`fmaxf`, `fminf` (newlib's, each through two `__fpclassifyf`) and `sqrtf`: OwlProgram compiles with `-fno-builtin`.
+pdlang's M7 loop has `vmaxnm` / `vminnm` / `vabs` / `vsqrt` inline and calls `pdlang_cosf`; on the M4 it calls
+`fmaxf` (no `vmaxnm` on FPv4) and `pdlang_cosf`.
+
+One sample of the linked loop, callees in place (instructions, branches not counted; llvm-mca cycles):
+
+| Build | M7 instructions | M7 mca cycles | M4 instructions | M4 mca cycles | Device per sample M7 / M4 |
+|---|---|---|---|---|---|
+| pdlang hvcc mode (`pdlang_cosf` inlined in the trace) | 100 | 169.0 | 131 | 149.0 | 160.7 / 182.0 |
+| hvcc 0.17.3, OwlProgram's flags (5 libm calls) | 169 | 266.0 | 172 | 201.0 | 144.1 / 158.8 |
+| hvcc 0.17.3 with `-fbuiltin` (a variant: the libm helpers inline but `sqrtf`) | 122 | 180.0 | 132 | 157.0 | - |
+
+The unlinked objects agree: pdlang's hvcc-mode loop is 70 instructions and one call a sample on the M7 (79 and two
+calls on the M4; `.text` 724 / 876 B), hvcc's per-file gcc object (no LTO) 102 / 103 and six maths calls
+(`arm_cos_f32`, `arm_sqrtf`, `fabsf` twice, `fmaxf`, `fminf`; 2988 B).
+
+So pdlang's hvcc mode executes fewer instructions than hvcc's C in every build, and llvm-mca puts it below hvcc's on
+both CPUs, where the device has it 12-15% above. The model is close on pdlang's build (169 against 160.7 cycles on the
+M7) and far off on hvcc's (266, or 180 with the builtins, against 144.1), so the hvcc build the pedal ran is either not
+the one these flags give, or runs faster than the M7 model can say; the gap is not in a pdlang instruction the model
+sees, and no fix is made. The one structural difference left is the cosine: hvcc's LTO inlines `arm_cos_f32` and
+schedules its chain (about 30 dependent operations: the table index, two loads, a lerp) among the loop's other work,
+where pdlang's object calls it across an object boundary (`-fmath=host` is a call by contract, and pdlang's maths
+come from libm, LLVM intrinsics or the host, never a copied approximation: AGENTS.md section 3). What would settle it
+is a device run, the operator's (D16):
+
+1. `make PLATFORM=OWL3 HEAVY=pdev_vcf as` on the pedal's OwlProgram and toolchain: whether `Build/patch.s`'s
+   `Heavy_owl::process` loop calls `fabsf`, `fmaxf`, `fminf` and `sqrtf` as here. If it does not, the reference build
+   differs from OwlProgram e4d9ccd's flags (`compile.mk`) and the comparison is with that build.
+2. The same hvcc build with `arm_cos_f32` kept out of line (the patch's object built without `-flto`): if hvcc then
+   falls to or below pdlang's 20,568, the inlined cosine is the cause, and only a host-maths path that inlines
+   (OwlProgram's, not pdlang's) closes it.
+
+### 27.2 (b) pdlang mode's `vd~`: Pd's algorithms, not code layout
+
+The M7-only gap is not layout or scheduling of the same IR (the def3b388 `lop~` case): the two modes run different
+code. Per sample (census, device flags):
+
+| Probe build | M7 asm | M7 mca cycles | M4 asm | M4 mca cycles | Device per sample M7 / M4 |
+|---|---|---|---|---|---|
+| `pdev_vd` hvcc mode (unrolled 2) | 74 | 84.5 | 86 + `floorf`, `fmaxf`, `fminf` calls | (calls) | 73.4 / 150.4 |
+| `pdev_vd` pdlang mode | 121 | 135.0 | 128 | 128.0 | 120.8 / 141.5 |
+
+The device's M7 cycles track the instruction counts (73.4 against 74, 120.8 against 121). By the `-O2` IR's value
+names, a pdlang-mode sample holds 47 instructions of Pd's `vd~` (`sigvd_perform`: the `1.00001` / limit clamp, the
+tick position, the 4-point window with its wrap tests of sections 18 and 20, Pd's cubic) against hvcc mode's 19
+(hvcc's own `vd~.pd` abstraction), 17 of Pd's exact `osc~` (the 2^-43 phase, the cosine table and its lerp) against
+about 13 for hvcc's polynomial, and 12 for the two `noise~` (Pd's `(val & 0x7fffffff) - 0x40000000` and its LCG step)
+against 6. The M7 loop also spills: 14 stack loads and stores a sample (llc's assembly of the same IR), from the
+tick run's live values. On M4 code
+hvcc mode's `vd~` calls newlib's `floorf`, `fmaxf` and `fminf` each sample (the M7 has `vrintm` / `vmaxnm` /
+`vminnm`), which costs more than pdlang mode's extra instructions: hence pdlang mode is faster there. Pdlang mode's
+output is libpd's (the kit's native render against libpd: 146.6 dB), so the algorithms stay; what is left to take is
+the spill (at most 14 of 121 instructions, by register pressure in the tick run, not a `delay.rs` form), not the
+gap.
+
+### 27.3 (c) pdlang mode's `hip~`: Pd's `coef < 1` test in every sample
+
+Pd's `sighip_perform` (`d_filter.c`) tests `coef < 1` once per block and runs one of two loops (the filter, or
+`out = in` with `last = 0`). pdlang mode (`eval.rs` `pd_hip_step`) evaluates the test in every sample and picks the
+output and the next state with two `select`s: the compare is hoisted (one `vcmp` / `vmrs` per 4 samples) but the two
+`vsel` stay in each. The full-tick path is unrolled 4 times, as hvcc mode's loop is; the `.part` loop is only the
+remainder, so the third hypothesis (the part loop) does not hold. The rest of the difference is the probe's two Pd
+`noise~` (6 instructions each against hvcc's 3).
+
+| Build | M7 asm | M7 mca cycles | M4 asm | M4 mca cycles | Device per sample M7 / M4 |
+|---|---|---|---|---|---|
+| `pdev_hip` hvcc mode | 18.75 | 24.0 | 19.5 | 19.5 | 15.2 / 23.1 |
+| `pdev_hip` pdlang mode | 26 | 29.8 | 29 | 29.3 | 18.1 / 28.7 |
+| pdlang mode, `coef < 1` a constant true (a hand-edited IR variant) | 22.75 | 26.8 | 23.75 | 23.8 | - |
+
+Hoisting the test would take about half the gap (M7 3.0 of 5.8 mca cycles, M4 5.5 of 9.8). It cannot be decided at
+compile time: `coef` is `1 - f * 2pi / sr` clamped to [0, 1] from the host's `sr`, which `pdlang_init` does not
+bound (`pdlang_ctx_max_sr` clamps only the delay tables), so a NaN, a non-positive or a vast `sr` takes Pd's other
+loop. An exact form with no select is not available either (`out = in` exactly, `-0.0` and an `inf` included, needs
+the select or a branch). What closes it is code motion of the loop-invariant test out of the sample loop: loop
+unswitching (or versioning) of the tick run on `coef < 1`, in the mid-end (`midend.rs`), not changed here.
+
+```sh
+# objects, census, llvm-mca of the unlinked objects (in the image, from the pdlang worktree)
+ci/container.sh run sh <ev>/static/measure.sh <pdlang> $SCRATCH_DIR/m/base <probe.pd>...
+ci/container.sh run python3 harness/loop_census.py --pdlang <pdlang> --out $SCRATCH_DIR/lc --receives device --mcpu cortex-m7|cortex-m4 --probe <probe.pd>...
+# hvcc's per-file gcc object; the OwlProgram links; the per-sample traces
+ci/container.sh run sh harness/owl/hvcc_owl_ref.sh pdev_vcf.pd $SCRATCH_DIR/m/hv_vcf
+ci/container.sh run sh <ev>/static/hvgcc.sh $SCRATCH_DIR/m/hv_vcf/Source <owlprog copy> pdev_vcf $SCRATCH_DIR/m/hvgcc_vcf
+ci/container.sh run sh <ev>/static/owlbuild.sh <OwlProgram copy> <hvcc src copy> <pdlang> <probe dir> pdev_vcf $SCRATCH_DIR/m/ob_vcf [hvcc-builtin]
+ci/container.sh run sh <ev>/static/vcf_traces.sh $SCRATCH_DIR/m/ob_vcf <ev>/static
+# the hip~ variant
+ci/container.sh run sh <ev>/hipvar/run.sh $SCRATCH_DIR/m/base <ev>/hipvar <ev>/static
+```
+
+`<ev>` is the loop's `.10km/evidence/cycle353-worker3-sdtj88mt/`: the scripts, every build's object, IR, loop and
+llvm-mca output (`static/base/`), the censuses (`static/census/`), the linked patches, their disassembly and traces
+(`static/owl/`), hvcc's gcc object (`static/hvgcc_vcf/`), the `hip~` variant (`hipvar/`) and the device kit's
+`libpd-vs-native.txt` (`kit/`). The device re-measure is the operator's (D16): section 27.1's two builds, and
+`pdev_vd` in both modes on both CPUs to tie the hand-shaped probe to the table's `vd~` row.
