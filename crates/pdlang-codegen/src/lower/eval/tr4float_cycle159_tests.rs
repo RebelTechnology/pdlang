@@ -311,7 +311,10 @@ fn o2_ir_of_a_zero_onset_reader_has_no_double() {
             let fns = o2_ir(&noise_patch(onset), mode);
             let render: Vec<_> = fns
                 .iter()
-                .filter(|(n, _)| n != "pdlang_init" && n != "pdlang_init_blocks")
+                .filter(|(n, _)| {
+                    // `pdlang_send` takes its `delay_ms` as a double (every ctx object defines it).
+                    n != "pdlang_init" && n != "pdlang_init_blocks" && n != "pdlang_send"
+                })
                 .collect();
             assert!(!render.is_empty(), "{mode:?}: no render function");
             for (name, ir) in &render {

@@ -3808,9 +3808,7 @@ pub(super) fn emit_ctx_process<'ctx>(
         let ib = module
             .get_function(&crate::compile::entry_sym("pdlang_init_blocks"))
             .expect("pdlang_init_blocks");
-        builder
-            .build_call(ib, &[blocks.into(), wsr.into()], "")
-            .unwrap();
+        entry_call(ctx, builder, ib, &[blocks.into(), wsr.into()]);
         builder.build_return(None).unwrap();
         let _ = ptrptr;
     }
@@ -3820,52 +3818,208 @@ pub(super) fn emit_ctx_process<'ctx>(
     // count, an index out of range leaves info untouched, the strings are module constants.
     emit_block_info(ctx, module, builder, st, dl, &per_sample);
 
-    // 3b. Cycle 61 (B66): `int32_t pdlang_num_inputs(void)` = hvcc's getNumInputChannels
-    // (numInputBuffers, quotes adc-cycle61 [C6] [V4]), emitted only with `pdlang_process_in`.
-    if ni > 0 {
-        let nf = module.add_function(
-            &crate::compile::entry_sym("pdlang_num_inputs"),
+    // Every ctx object defines every entry point of include/pdlang.h (docs/STATE-ABI.md "Entry points"), so a host
+    // links any patch without weak fallbacks; one the patch does not use is a stub. `pdlang_process` and
+    // `pdlang_process_in` are paired after the process function is final ([`emit_process_pair`]).
+    let const_fn = |name: &str, v: u64| {
+        let f = module.add_function(
+            &crate::compile::entry_sym(name),
             sz_ty,
             Some(Linkage::External),
         );
-        let entry = ctx.append_basic_block(nf, "entry");
+        let entry = ctx.append_basic_block(f, "entry");
         builder.position_at_end(entry);
         builder
-            .build_return(Some(&i32t.const_int(ni as u64, false)))
+            .build_return(Some(&i32t.const_int(v, false)))
             .unwrap();
-    }
+    };
 
-    // 4. pdlang_ctx_max_sr() (cycle 32, D62 Option A): emitted only when the
-    // patch has delay lines, so every other ctx module is byte-identical.
-    if !dl.tables.is_empty() {
-        let mf = module.add_function(
-            &crate::compile::entry_sym("pdlang_ctx_max_sr"),
-            sz_ty,
-            Some(Linkage::External),
-        );
-        let entry = ctx.append_basic_block(mf, "entry");
-        builder.position_at_end(entry);
-        builder
-            .build_return(Some(&i32t.const_int(max_sr as u64, false)))
-            .unwrap();
-    }
+    // 3b. `int32_t pdlang_num_inputs(void)` = hvcc's getNumInputChannels (numInputBuffers, quotes adc-cycle61
+    // [C6] [V4]): the patch's `adc~` channels, 0 without one.
+    const_fn("pdlang_num_inputs", ni as u64);
+
+    // 4. `int32_t pdlang_ctx_max_sr(void)` (D62 Option A): the highest rate the delay buffers are sized for. A patch
+    // without delay lines has no buffer that bounds the rate: `INT32_MAX`, every rate fits.
+    let max_sr = if dl.tables.is_empty() {
+        i32::MAX as u64
+    } else {
+        max_sr as u64
+    };
+    const_fn("pdlang_ctx_max_sr", max_sr);
 
     // 5. `int32_t pdlang_send(ctx, receiver, delay_ms, atoms, n)`, the host message-input entry point
-    // (docs/STATE-ABI.md "Host message input"): emitted ONLY for a patch with a host receiver, so every other ctx
-    // module is byte-identical.
-    if let Some(cl) = ctl {
-        if cl.queue.as_ref().is_some_and(|q| q.host_input) {
-            emit_send_by_index(ctx, module, builder, st, cl);
+    // (docs/STATE-ABI.md "Host message input"); without a host receiver a stub that refuses every call (0).
+    let queue = ctl.and_then(|cl| cl.queue.as_ref().map(|q| (cl, q)));
+    match queue {
+        Some((cl, q)) if q.host_input => emit_send_by_index(ctx, module, builder, st, cl),
+        _ => emit_send_stub(ctx, module, builder),
+    }
+    // 6. `int32_t pdlang_param_info(int32_t index, pdlang_param_info_t *info)`, the exported parameter descriptor
+    // (docs/STATE-ABI.md "Host parameters"); without an extern receive / send a stub of 0 entries, which returns 0
+    // and leaves `info` untouched.
+    match queue {
+        Some((_, q)) if !q.params.is_empty() => build_param_info(module, builder, &q.params),
+        _ => emit_param_info_stub(ctx, module, builder),
+    }
+}
+
+/// The `pdlang_send` of a patch without a host receiver: every call is refused (returns 0), nothing is queued.
+fn emit_send_stub<'ctx>(ctx: &'ctx Context, module: &Module<'ctx>, builder: &Builder<'ctx>) {
+    let i32t = ctx.i32_type();
+    let ptrt = ctx.ptr_type(AddressSpace::default());
+    let fty = i32t.fn_type(
+        &[
+            ptrt.into(),
+            i32t.into(),
+            ctx.f64_type().into(),
+            ptrt.into(),
+            i32t.into(),
+        ],
+        false,
+    );
+    let f = module.add_function(
+        &crate::compile::entry_sym("pdlang_send"),
+        fty,
+        Some(Linkage::External),
+    );
+    let entry = ctx.append_basic_block(f, "entry");
+    builder.position_at_end(entry);
+    builder.build_return(Some(&i32t.const_zero())).unwrap();
+}
+
+/// A call from one exported entry point into another (`pdlang_init` into `pdlang_init_blocks`, one process entry
+/// point into the other), marked `noinline` at the call site: both functions are exported, so an inlined copy would
+/// sit beside the callee in every object (pdlang emits one `.text` section, which a linker's `--gc-sections` cannot
+/// split). The callee itself carries no attribute, so its own code is unchanged.
+fn entry_call<'ctx>(
+    ctx: &'ctx Context,
+    builder: &Builder<'ctx>,
+    callee: FunctionValue<'ctx>,
+    args: &[inkwell::values::BasicMetadataValueEnum<'ctx>],
+) -> inkwell::values::CallSiteValue<'ctx> {
+    let call = builder.build_call(callee, args, "").unwrap();
+    call.add_attribute(
+        inkwell::attributes::AttributeLoc::Function,
+        ctx.create_enum_attribute(
+            inkwell::attributes::Attribute::get_named_enum_kind_id("noinline"),
+            0,
+        ),
+    );
+    call
+}
+
+/// The `pdlang_param_info` of a patch without host parameters: 0 entries, so it returns the count 0 for every
+/// index and never writes `info` (as `pdlang_block_info` leaves it untouched for an index out of range).
+fn emit_param_info_stub<'ctx>(ctx: &'ctx Context, module: &Module<'ctx>, builder: &Builder<'ctx>) {
+    let i32t = ctx.i32_type();
+    let ptrt = ctx.ptr_type(AddressSpace::default());
+    let fty = i32t.fn_type(&[i32t.into(), ptrt.into()], false);
+    let f = module.add_function(
+        &crate::compile::entry_sym("pdlang_param_info"),
+        fty,
+        Some(Linkage::External),
+    );
+    let entry = ctx.append_basic_block(f, "entry");
+    builder.position_at_end(entry);
+    builder.build_return(Some(&i32t.const_zero())).unwrap();
+}
+
+/// Every ctx object defines both process entry points (docs/STATE-ABI.md "The channel buffers"). The lowering
+/// emits the one the patch needs, `pdlang_process_in` with an `adc~` and `pdlang_process` without; this adds the
+/// other, once the emitted one is final (after [`super::build`]'s `__hv_bang~` wrapper), as a call into it:
+/// - without `adc~`, `pdlang_process_in(ctx, in, out, n)` ignores `in` and calls `pdlang_process(ctx, out, n)`;
+/// - with `adc~`, `pdlang_process(ctx, out, n)` zeroes `out[0]` and `out[1]` (`n` floats each) and calls
+///   `pdlang_process_in` with every `in[c]` = `out[0]`: the patch reads silence. In place is allowed (the
+///   module reads every input of sample `i` before it writes any output of sample `i`), so the zeroed output
+///   buffer is the silent input and the call needs no buffer of its own.
+///
+/// `ni` is the patch's input channel count (`pdlang_num_inputs`).
+pub(super) fn emit_process_pair<'ctx>(
+    ctx: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    ni: usize,
+) {
+    let i32t = ctx.i32_type();
+    let i64t = ctx.i64_type();
+    let ptrt = ctx.ptr_type(AddressSpace::default());
+    let voidt = ctx.void_type();
+    let proc_name = crate::compile::entry_sym("pdlang_process");
+    let in_name = crate::compile::entry_sym("pdlang_process_in");
+    match (
+        module.get_function(&proc_name),
+        module.get_function(&in_name),
+    ) {
+        (Some(pf), None) => {
+            let fty = voidt.fn_type(&[ptrt.into(), ptrt.into(), ptrt.into(), i32t.into()], false);
+            let f = module.add_function(&in_name, fty, Some(Linkage::External));
+            let entry = ctx.append_basic_block(f, "entry");
+            builder.position_at_end(entry);
+            let p = |i: u32| f.get_nth_param(i).unwrap();
+            entry_call(ctx, builder, pf, &[p(0).into(), p(2).into(), p(3).into()])
+                .set_tail_call(true);
+            builder.build_return(None).unwrap();
         }
-        // 6. Cycle 58 (B60 step 3): `int32_t pdlang_param_info(int32_t index, pdlang_param_info_t
-        // *info)`, the exported parameter descriptor (docs/STATE-ABI.md "Host parameters"):
-        // emitted ONLY for a patch with an extern receive / send, so every other module is
-        // byte-identical.
-        if let Some(q) = cl.queue.as_ref() {
-            if !q.params.is_empty() {
-                build_param_info(module, builder, &q.params);
+        (None, Some(inf)) => {
+            let ni = ni as u32;
+            let fty = voidt.fn_type(&[ptrt.into(), ptrt.into(), i32t.into()], false);
+            let f = module.add_function(&proc_name, fty, Some(Linkage::External));
+            let entry = ctx.append_basic_block(f, "entry");
+            builder.position_at_end(entry);
+            let pctx = f.get_nth_param(0).unwrap().into_pointer_value();
+            let out = f.get_nth_param(1).unwrap().into_pointer_value();
+            let n = f.get_nth_param(2).unwrap().into_int_value();
+            let bytes = builder
+                .build_int_mul(
+                    builder.build_int_z_extend(n, i64t, "n64").unwrap(),
+                    i64t.const_int(4, false),
+                    "bytes",
+                )
+                .unwrap();
+            let chan = |c: u64, name: &str| {
+                // SAFETY: the host passes two channel pointers (the ABI's contract).
+                let p = unsafe {
+                    builder
+                        .build_in_bounds_gep(ptrt, out, &[i64t.const_int(c, false)], name)
+                        .unwrap()
+                };
+                let v = builder
+                    .build_load(ptrt, p, name)
+                    .unwrap()
+                    .into_pointer_value();
+                // A 32-bit target's pointer array is only 4-aligned (as `emit_ctx_process`'s loads).
+                v.as_instruction().unwrap().set_alignment(4).unwrap();
+                v
+            };
+            let l = chan(0, "out.l");
+            builder
+                .build_memset(l, 4, ctx.i8_type().const_zero(), bytes)
+                .unwrap();
+            let arr_ty = ptrt.array_type(ni);
+            let inp = builder.build_alloca(arr_ty, "in").unwrap();
+            for c in 0..ni {
+                // SAFETY: c < ni, the array's length.
+                let slot = unsafe {
+                    builder
+                        .build_in_bounds_gep(
+                            arr_ty,
+                            inp,
+                            &[i32t.const_zero(), i32t.const_int(c as u64, false)],
+                            &format!("in{}", c),
+                        )
+                        .unwrap()
+                };
+                builder.build_store(slot, l).unwrap();
             }
+            entry_call(
+                ctx,
+                builder,
+                inf,
+                &[pctx.into(), inp.into(), out.into(), n.into()],
+            );
+            builder.build_return(None).unwrap();
         }
+        _ => {}
     }
 }
 

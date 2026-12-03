@@ -291,7 +291,8 @@ fn flags_are_accepted_silently() {
     }
 }
 
-/// -O0 runs no mid-end: the printed IR still has the lowering's allocas; -O2's has none.
+/// -O0 runs no mid-end: the printed IR still has the lowering's allocas; -O2's has only `pdlang_init`'s `blocks`
+/// array, which it passes to `pdlang_init_blocks` (a call it never inlines).
 #[test]
 fn o0_ir_keeps_allocas_and_o2_ir_has_none() {
     let d = Dir::new("olevels");
@@ -300,7 +301,13 @@ fn o0_ir_keeps_allocas_and_o2_ir_has_none() {
     let (rc2, ir2, _) = drive(&["-S", "-emit-llvm", "-O2", "-o", "-", &pd]);
     assert_eq!((rc0, rc2), (0, 0));
     assert!(ir0.contains(" = alloca "), "-O0 IR has allocas");
-    assert!(!ir2.contains(" = alloca "), "-O2 IR has no allocas");
+    let allocas: Vec<&str> = ir2
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.contains(" = alloca "))
+        .collect();
+    assert_eq!(allocas.len(), 1, "-O2 IR: {:?}", allocas);
+    assert!(allocas[0].starts_with("%blocks = alloca "), "{:?}", allocas);
 }
 
 #[test]
@@ -1244,8 +1251,8 @@ fn dependency_file_is_a_make_rule_for_the_output() {
     );
 }
 
-/// A patch with an `adc~` defines `pdlang_process_in` and `pdlang_num_inputs`, and no `pdlang_process`; pdlang.h
-/// declares `pdlang_process_in` with its input and output channel-pointer arrays.
+/// A patch with an `adc~` defines `pdlang_process_in` and `pdlang_num_inputs`, and `pdlang_process` too (on
+/// silence); pdlang.h declares `pdlang_process_in` with its input and output channel-pointer arrays.
 #[test]
 fn emit_header_declares_the_channel_pointer_process_in() {
     let d = Dir::new("header_in");
@@ -1259,7 +1266,7 @@ fn emit_header_declares_the_channel_pointer_process_in() {
     let h = std::fs::read_to_string(d.p("thru.h")).unwrap();
     assert!(listed(&h, "pdlang_process_in"), "{}", h);
     assert!(listed(&h, "pdlang_num_inputs"), "{}", h);
-    assert!(!listed(&h, "pdlang_process"), "{}", h);
+    assert!(listed(&h, "pdlang_process"), "{}", h);
     assert!(header::shared().contains(
         "void pdlang_process_in(void *ctx, const float *const *in, float *const *out, int32_t n);"
     ));
@@ -1276,13 +1283,18 @@ fn emit_header_declares_exactly_what_the_object_defines() {
     let h = std::fs::read_to_string(d.p("native.h")).unwrap();
     assert!(h.contains("#ifndef PDLANG_A02_VOICE_H"));
     assert!(h.contains("\n#include \"pdlang.h\"\n"));
-    // The entry points every ctx module defines (the host-placed-block API too: DESIGN-memory.md B2), as the
-    // shared header names them.
+    // Every ctx module defines every entry point of pdlang.h, a patch without messages, parameters, input or
+    // delay lines too (its stubs), in the shared header's order.
     let always = [
         "pdlang_ctx_size",
+        "pdlang_ctx_max_sr",
         "pdlang_init",
         "pdlang_init_blocks",
         "pdlang_process",
+        "pdlang_num_inputs",
+        "pdlang_process_in",
+        "pdlang_send",
+        "pdlang_param_info",
         "pdlang_block_info",
     ];
     let list = format!(
@@ -1290,19 +1302,8 @@ fn emit_header_declares_exactly_what_the_object_defines() {
         always.map(|n| format!(" *   {}\n", n)).concat()
     );
     assert!(h.contains(&list), "{}", h);
-    let named: Vec<&str> = header::ALWAYS_DEFINED
-        .split([',', ';', ' '])
-        .filter(|w| w.starts_with("pdlang_"))
-        .collect();
-    assert_eq!(named, always);
-    for absent in [
-        "pdlang_send_message",
-        "pdlang_send",
-        "pdlang_param_info",
-        "pdlang_host_print",
-        "pdlang_process_in",
-        "pdlang_ctx_max_sr",
-    ] {
+    assert_eq!(header::always_defined(), always);
+    for absent in ["pdlang_send_message", "pdlang_host_print"] {
         assert!(
             !h.contains(absent),
             "{} is not defined by this object",
@@ -2193,9 +2194,12 @@ const TONE_HEADER: [&str; 2] = [
 
 /* The object defines these entry points of pdlang.h: the host calls them.
  *   pdlang_ctx_size
+ *   pdlang_ctx_max_sr
  *   pdlang_init
  *   pdlang_init_blocks
  *   pdlang_process
+ *   pdlang_num_inputs
+ *   pdlang_process_in
  *   pdlang_send
  *   pdlang_param_info
  *   pdlang_block_info
@@ -3405,11 +3409,13 @@ fn hr_ir(d: &Dir, text: &str, flags: &[&str]) -> (u8, String, String) {
 }
 
 /// Is `name` a `pdlang_send` target of `ir`: has its descriptor entry `@pi.<i>` a host target (a non-negative word
-/// `i` of `pdlang_send`'s index table, `@pdlang_send.tab`)?
+/// `i` of `pdlang_send`'s index table, `@pdlang_send.tab`)? Every ctx module defines `pdlang_send`; the stub of
+/// a patch without a host receiver has no table, so it has no target.
 fn hr_target(ir: &str, name: &str) -> bool {
-    if !ir.contains("@pdlang_send(") {
-        return false;
-    }
+    assert!(
+        ir.is_empty() || ir.contains("@pdlang_send("),
+        "pdlang_send defined"
+    );
     let Some(i) = ir.lines().find_map(|l| {
         let rest = l.strip_prefix("@pi.")?;
         let (i, tail) = rest.split_once(".name ")?;

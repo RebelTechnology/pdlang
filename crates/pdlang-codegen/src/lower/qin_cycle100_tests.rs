@@ -35,11 +35,10 @@ fn adc_with_a_queue_lowers_on_the_ctx_abi_and_is_refused_on_the_render_abi() {
             .unwrap_or_else(|e| panic!("{}: ctx ABI: {}", what, e));
         m.verify().expect("verifies");
         assert!(m.get_function("pdlang_process_in").is_some(), "{}", what);
-        assert!(
-            m.get_function("pdlang_send").is_some() || what == "metro lop~",
-            "{}",
-            what
-        );
+        // Every ctx module defines `pdlang_send`; the `env~` patch's is the real one.
+        let stub = super::abi::test_proc::is_zero_stub(&m, "pdlang_send");
+        assert!(stub.is_some(), "{}", what);
+        assert!(stub == Some(false) || what == "metro lop~", "{}", what);
         let c2 = Context::create();
         let e = build_module_from_graph_seeded(&c2, "t", &p, None)
             .err()
@@ -56,8 +55,9 @@ fn a_value_gui_receive_into_the_signal_graph_lowers_on_both_abis() {
     let c = Context::create();
     let m = build_ctx_module_from_graph_seeded(&c, "t", &p, None).expect("ctx ABI lowers");
     m.verify().expect("verifies");
-    assert!(m.get_function("pdlang_send").is_some());
-    assert!(m.get_function("pdlang_param_info").is_some());
+    use super::abi::test_proc::is_zero_stub;
+    assert_eq!(is_zero_stub(&m, "pdlang_send"), Some(false));
+    assert_eq!(is_zero_stub(&m, "pdlang_param_info"), Some(false));
     let c2 = Context::create();
     let m2 = build_module_from_graph_seeded(&c2, "t", &p, None).expect("render ABI lowers");
     m2.verify().expect("verifies");
