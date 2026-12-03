@@ -426,8 +426,13 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   marker lines: the name's `docs/VANILLA-SCOPE.md` category for an Excluded or Deferred name, "not lowered yet" for an
   in-scope one, the inventory's note for a name Pd does not create. `make validate` holds every row to its tsv cell
   (the cell is the start of the row's message as `vanilla.py`'s `classify()` cuts it) and every cell to its rows; a
-  moved result is measured again with `--rows` (the tsv with `--build`), never edited by hand. 2247 rows (1148
-  `compiles`, 1099 `refused`) of 794 patches; `ROWS='pvan_*'` checks them in about 2 min with `-j4`.
+  moved result is measured again with `--rows` (the tsv with `--build`), never edited by hand. It also holds the
+  rows to `docs/VANILLA-SCOPE.md`: the names of its Excluded and Deferred tables are created boxes of the tsv, each
+  once, its headings' counts are the tsv's, an excluded box's rows are all `refused` (box, args and queue probe,
+  every mode), a deferred box has no `compiles` row, and neither is refused as `unknown object class`; its summary
+  line counts the in-scope boxes with a `compiles` row per mode. These rows are the inventory's only gate: no leg
+  re-creates the boxes in libpd, so `--rows` is run again on a new image. 2247 rows (1148 `compiles`, 1099
+  `refused`) of 794 patches; `ROWS='pvan_*'` checks them in about 2 min with `-j4`.
 - hvcc mode's scope (`cases/hvscope.mk`, `patches/hvscope/`, docs/HVCC-SCOPE.md): one row per object or abstraction
   of mainline hvcc's `docs/reference/objects/supported.md` (214), each a typical probe of it (`phvs_<name>.pd`,
   written with the family's `.mk` by `harness/hvcc_scope.py --write`; Pd's extra abstractions the probes load are

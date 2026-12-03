@@ -183,14 +183,15 @@ def self_test():
     long_log = ([f"leg a{n:02d}: PASS" for n in range(50)] + totals[:5] + [f"leg b{n:02d}: PASS" for n in range(10)]
                 + totals[5:] + [f"leg c{n:02d}: PASS" for n in range(40)])
     long_out = summarise(long_log)
-    # a `full` run's wall-time lines (two pdcheck lines repeat, once per pd mode), among filler past the cap
+    # a `full` run's wall-time lines (two pdcheck lines repeat, once per pd mode) and a tier's (cyclone-ext), among
+    # filler past the cap
     walls = ["example wall time: 3 s", "inexact gate wall time: 325 s", "sweep (quick) wall time: 47 s",
              "pdcheck wall time: 6 s", "pdcheck leg wall time: 6 s", "pdref wall time: 17.5 s",
              "pdref gate wall time (libpd): 18 s", "plibpd gate wall time (libpd): 24 s",
              "fmpd gate wall time (libpd): 5 s", "pdcheck wall time: 6 s", "pdcheck leg wall time: 6 s",
              "pdref wall time: 17.3 s", "pdref gate wall time (pdlang): 18 s", "plibpd gate wall time (pdlang): 23 s",
              "fmpd gate wall time (pdlang): 5 s", "tests wall time: 578 s", "extlib wall time: 7 s",
-             "vanilla-inv wall time: 9 s", "fm gate wall time: 157 s", "# wall time 253 s of work",
+             "cyclone-ext wall time: 9 s", "fm gate wall time: 157 s", "# wall time 253 s of work",
              "plib gate wall time: 110 s"]
     wall_log = [x for n, w in enumerate(walls)
                 for x in (f"leg w{n:02d}a: PASS", "noise", w, f"leg w{n:02d}b: PASS", f"leg w{n:02d}c: PASS")]

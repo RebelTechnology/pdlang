@@ -73,7 +73,9 @@ wasmtime 50.0.0, ARM GNU (xPack) 15.2.1-1.1, emscripten / emcc 6.0.13, libpd 0.1
 (static, float32, at `/opt/libpd`), gcc / g++ 13.3, Python 3.12 and an hvcc venv (`pip
 --require-hashes`). Every download is checked with `sha256sum -c`; no `curl | sh`. hvcc itself is
 not in the image: the venv's `.pth` points at the mounted checkout. Pins, checksums and the image ID:
-`docs/TOOLCHAIN.md`.
+`docs/TOOLCHAIN.md`. A new image runs `harness/forms/vanilla.py --rows` in it (below, "The vanilla inventory"):
+no gate re-creates vanilla Pd's boxes in libpd, so that run is what finds a box the new libpd creates, drops or
+gives other ports.
 
 ## Tiers
 
@@ -84,7 +86,7 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 
 | Tier | What it checks | Gate | Time |
 |---|---|---|---|
-| `quick` | Tool versions; `cargo fmt --all --check`; `cargo clippy --all-targets -- -D warnings`; `cargo test` (all workspace crates; among them the byte-for-byte check of the [committed refs](#committed-refs)); the pdtree corpus driver (`cargo test -p pdlang-front --lib -- --ignored pdtree_corpus`); the layering guard `harness/check_layers.py` (`docs/ARCHITECTURE.md`); the harness self-tests (`harness/test_*.py`, `harness/test_mkprobe.py` and `harness/test_inexact.py` among them, `harness/test_irdiff_mode.sh`: its stderr compare, local-value-name compare, default-receive marker, `--keep-names` and `--drop-warning`, library-prefix selector and mode-spec flags, and `harness/check_march_cpus.sh --self-test`: the `-march` CPU list vs the image clang's note) and `ci/logsum.py --self-test`. | yes | ~1 min |
+| `quick` | Tool versions; `cargo fmt --all --check`; `cargo clippy --all-targets -- -D warnings`; `cargo test` (all workspace crates; among them the byte-for-byte check of the [committed refs](#committed-refs)); the pdtree corpus driver (`cargo test -p pdlang-front --lib -- --ignored pdtree_corpus`); the layering guard `harness/check_layers.py` (`docs/ARCHITECTURE.md`); the harness self-tests (`harness/test_*.py`, `harness/test_mkprobe.py` and `harness/test_inexact.py` among them, `harness/test_irdiff_mode.sh`: its stderr compare, local-value-name compare, default-receive marker, `--keep-names` and `--drop-warning`, library-prefix selector and mode-spec flags, and `harness/check_march_cpus.sh --self-test`: the `-march` CPU list vs the image clang's note), `harness/forms/vanilla.py --render-check` (`docs/FORMS.md`'s "Vanilla Pd 0.56-5 objects" section is the one `--render` writes from the inventory) and `ci/logsum.py --self-test`. | yes | ~1 min |
 | `full` | `quick`, then the legs listed in [The `full` tier](#the-full-tier). | yes | ~11 min |
 | `sweep [sweep.py args]` | `harness/sweep.py --corpus harness/corpus.txt` at full strength (see [Sweep](#sweep)); `full` runs the `--quick` form. Extra args are added (`--jobs 4` unless you pass `--jobs`). Writes `table.txt`, `rows.json`, `judge_rows.txt` under `$SCRATCH_DIR/pdlang_sweep/`. | yes | minutes |
 | `sweep-neg [sweep.py args]` | `sweep.py --quick` on the negative corpus `harness/corpus-negative.txt` in [expectation mode](#expected-failures-expectfail): exactly the `expect=fail` rows must fail the SNR bar and every identity control must pass. Never add these rows to `corpus.txt`. | yes | minutes |
@@ -98,7 +100,6 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 | `inexact [--spec SPEC] [--rows FILE] [leg.py args]` | Report-only: the tolerance leg of the inexact build flags (`harness/inexact/leg.py`, `docs/DESIGN-inexact.md` section 4) on any spec, e.g. `libpd+fprecision=single`: the OWL map from `PDLANG_OWLPROG_SRC`, then each probe, OWL library row with a maths call (a `pdlang_*` import under `fmath=host`; under `fprecision=single` also a row whose object the flag changes) and FascinationMachine row rendered under SPEC (default `pdlang+fmath=host`) and its mode's default build, judged by `tolerance.py` against the kernel or patch-level limits; fails on a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT. `--owl-tables fallback` / `--err-scale K` run the negative control (not the device's map: every row whose import reaches its output must FAIL), `--libm powf,...` sends imports to libm. | no | ~30 s per spec warm |
 | `inexact-gate` | The inexact leg of `full`: `leg.py --gate` on `pdlang+fmath=host`, `libpd+fmath=host`, `hvcc+fmath=host`, `pdlang+fprecision=single`, `libpd+fprecision=single`, `pdlang+fprecision=single+fmath=host` and `libpd+fprecision=single+fmath=host`; also fails on a library / FM row without a patch-level limit that is not one of leg.py's `REPORT_ONLY`. Without `PDLANG_OWLPROG_SRC` there is no OWL map, so it skips the `fmath=host` specs (naming them) but still runs the two `fprecision=single` specs that need no map. | yes | ~100 s warm |
 | `fm-gate`, `plib-gate [plib_report.py args]` | The FascinationMachine / OWL library parity legs vs hvcc. | yes | not timed here |
-| `vanilla-inv` | The vanilla Pd 0.56-5 inventory leg. | yes | 6-7 s |
 | `example` | The user-guide leg. | yes | |
 | `model` | Pure-Python sample-exact specs of hvcc vs the native and emcc hvcc oracles: `harness/delay_model.py --emcc` (verbatim `test-delwrite.pd`), `harness/control_model.py --emcc --schedule --mutants` (`test-line`, `test-phasor-signal`, `test-phasor-control`) and `harness/control_timed_model.py --hvcc --emcc --mutants` (hvcc's timed control output, `docs/DESIGN-control-timed.md`: the 6 timed `tests/pd/control` vectors and 8 probes line-exact, a negative probe rejected). Fails on a non-zero exit, a missing `MODEL EXACT` / `TIMED MODEL EXACT`, a non-zero `diff_native` / `diff_emcc` / `schedule_vs_model`, or a mutant that changes nothing (`diff_emcc_vs_native` and `mutant_*` counts are reported, not gated). No pdlang build. Not in `full`. | yes | ~100 s |
 | `ctlvec [control_vectors.py args]` | hvcc side only, no pdlang: every `_test_control_patch*` call in hvcc's `tests/test_control.py` run as hvcc's framework runs it (template main, x86 flavours HV_SIMD_NONE / SSE / SSE_FMA / AVX, gcc by default), stdout vs `<stem>.golden.txt`, plus the per-object inventory. Exit 0 iff the runner self-test passes and every call produced a row; hvcc's own DIFFs and crashes are findings. Extra args added (`--cc clang`, `--only test_metro`, `--strict`, `--json FILE`, `--inventory-only`). Not in `full`. | no | ~4 min |
@@ -143,8 +144,10 @@ In order, each leg failing the tier:
    and with no transcendental libm call left: the `-fmathhost` rows of `tests/cases/hostmath.mk`, hvcc
    mode's expected refusals: the `refused` rows of `tests/cases/hvrefused.mk`, one probe per row of mainline
    hvcc's `supported.md`: the rows of `tests/cases/hvscope.mk`, and hvcc's own signal test patches, among them
-   `test-osc.pd` vs hvcc's C on native, wasm32 and thumbv7em: the rows of `tests/cases/hvsignal.mk`),
-   `extlib`, `vanilla-inv`, `fm-gate`, `plib-gate` (below).
+   `test-osc.pd` vs hvcc's C on native, wasm32 and thumbv7em: the rows of `tests/cases/hvsignal.mk`, and
+   every box vanilla Pd 0.56-5 creates compiled per mode as `harness/forms/vanilla-0.56-5.tsv` says: the rows of
+   `tests/cases/vanilla.mk`, below),
+   `extlib`, `fm-gate`, `plib-gate` (below).
 
 ### Legs vs hvcc
 
@@ -338,12 +341,17 @@ In order, each leg failing the tier:
   cyclone class), and with it, for thumbv7em with the OWL flags, must link with the repo's arm library and the arm shim,
   its `-emit-header` naming `avg~` as loaded from `--ext-path`. The repo's `make check` also runs its census
   (`census/ext_census.py`, `docs/EXTERNALS.md` there) and its classes through the shim (`census/test_classes.py`).
-- **vanilla-inv**: `harness/forms/vanilla.py --check` creates every box of
-  `harness/forms/vanilla-0.56-5.tsv` in libpd and compiles a probe of it with pdlang in hvcc, libpd and
-  pdlang mode; fails when the row set, a Pd cell or a per-mode result differs from the tsv, when
-  `docs/FORMS.md`'s "Vanilla Pd 0.56-5 objects" section is stale, or when an excluded or deferred row of
-  `docs/VANILLA-SCOPE.md` is not refused in every mode. Re-measure after a change that moves a row:
-  `ci/container.sh run sh harness/testdata/vanilla-cycle144/build.sh <pure-data f009fd8d source>`.
+- **The vanilla inventory** (`harness/forms/vanilla-0.56-5.tsv`, no leg of its own): pdlang's result per mode
+  for each probe of each box vanilla Pd 0.56-5 creates is a row of the tests leg (`tests/cases/vanilla.mk`,
+  `tests/README.md` "Vanilla Pd's boxes"), and `make -C tests validate` holds the rows to the tsv and to
+  `docs/VANILLA-SCOPE.md` (an excluded box refused in every mode, a deferred one never compiling, the page's names
+  and counts the tsv's); `quick` fails when `docs/FORMS.md`'s "Vanilla Pd 0.56-5 objects" section is not the
+  one `harness/forms/vanilla.py --render` writes (`--render-check`). A change that moves a row measures it again:
+  `ci/container.sh run python3 harness/forms/vanilla.py --rows --pdlang <pdlang> --scratch <dir>` writes the rows
+  (exit 1 when a result differs from the tsv); `ci/container.sh run sh harness/testdata/vanilla-cycle144/build.sh
+  <pure-data f009fd8d source>` measures the tsv, the rows and the FORMS.md section. The tsv's Pd columns (what
+  libpd creates, its classes and ports) depend on the image's libpd alone: an image bump runs `--rows`, which fails
+  when they moved.
 
 ## Compatibility modes
 
