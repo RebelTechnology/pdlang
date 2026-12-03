@@ -901,9 +901,18 @@ pub(crate) fn check_lowered_classes_opts(patch: &Patch, adc_ok: bool) -> Result<
 ///
 /// A box this check would refuse never reaches it when it has no connection, no name and no effect without input:
 /// the front end's last pass dropped it (`desugar::drop_inert_boxes`, [`dropped_box`]).
+///
+/// libpd / pdlang mode: the refusal says what Pd does with the class or which pdlang rule refuses it
+/// (`pdtree::pd_mode_text`), here too because the run-time queue's diagnosis runs this check outside the lowering.
 pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> Result<(), String> {
     for n in &patch.nodes {
-        check_node_class(patch, n, adc_ok, env_ok)?;
+        check_node_class(patch, n, adc_ok, env_ok).map_err(|e| {
+            if patch.compat.follows_pd() {
+                pdlang_front::pdtree::pd_mode_text(&e)
+            } else {
+                e
+            }
+        })?;
     }
     Ok(())
 }

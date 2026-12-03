@@ -165,10 +165,16 @@ fn warn_sent_without_host_input(patch: &Patch, items: &[(usize, String, String)]
             warn::HOST_UNREACHABLE_RECEIVE,
             first,
             format!(
-                "control: {}{}: receive{} with an in-patch sender, which hvcc also delivers host messages to; {}: {}",
+                "control: {}{}: receive{} with an in-patch sender, which {} also delivers host messages to; {}: {}",
                 named.join(", "),
                 more,
                 if group.len() > 1 { "s" } else { "" },
+                // libpd binds every receive name, so a host may send to any of them (src/m_pd.c `pd_bind`).
+                if patch.compat.follows_pd() {
+                    "libpd"
+                } else {
+                    "hvcc"
+                },
                 what,
                 cause
             ),
@@ -277,7 +283,24 @@ fn dac_adds(patch: &Patch, dacs: &[&pdparse::Node]) -> Result<[Vec<(usize, usize
 /// pass none); `warn` gets each warning at the point it is found (the graph walk reports it, [`warn::emit`], the
 /// queue reports drop it). An `Err` is the first refusal of `lower_switches`, `lower_hv_init`, `checks` or
 /// `expand_hv_tabosc`.
+/// libpd / pdlang mode: a refusal in Pd's or pdlang's words (`pdtree::pd_mode_text`), here as at
+/// [`build_graph_module`], since the run-time queue's diagnosis (`queue_diag`) runs these passes too.
 pub(super) fn front_end_passes(
+    patch: &Patch,
+    checks: &dyn Fn(&Patch) -> Result<(), String>,
+    warn: &mut dyn FnMut(Warning),
+) -> Result<Patch, String> {
+    front_end_passes_checked(patch, checks, warn).map_err(|e| {
+        if patch.compat.follows_pd() {
+            pdlang_front::pdtree::pd_mode_text(&e)
+        } else {
+            e
+        }
+    })
+}
+
+/// [`front_end_passes`] with each refusal in hvcc mode's words.
+fn front_end_passes_checked(
     patch: &Patch,
     checks: &dyn Fn(&Patch) -> Result<(), String>,
     warn: &mut dyn FnMut(Warning),
@@ -397,6 +420,27 @@ mod printtilde_tests;
 /// a box of a class pdlang does not lower is refused wherever it sits instead of
 /// being dropped because neither the signal walk nor the control plan reached it.
 fn build_graph_module<'ctx>(
+    ctx: &'ctx Context,
+    name: &str,
+    patch: &Patch,
+    noise_seeds: Option<&[i64]>,
+    abi: StateAbi,
+    max_sr: u32,
+) -> Result<Module<'ctx>, String> {
+    // libpd / pdlang mode: a refusal names what Pd does or the pdlang rule, not hvcc (`pdtree::pd_mode_text`); the
+    // stages inside build and match one text for every mode.
+    let pd = patch.compat.follows_pd();
+    build_graph_module_checked(ctx, name, patch, noise_seeds, abi, max_sr).map_err(|e| {
+        if pd {
+            pdlang_front::pdtree::pd_mode_text(&e)
+        } else {
+            e
+        }
+    })
+}
+
+/// [`build_graph_module`] with each refusal in hvcc mode's words.
+fn build_graph_module_checked<'ctx>(
     ctx: &'ctx Context,
     name: &str,
     patch: &Patch,

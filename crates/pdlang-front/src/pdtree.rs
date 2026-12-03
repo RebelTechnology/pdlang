@@ -1348,7 +1348,8 @@ pub const HV_IR_OBJECT_REFUSAL: &str =
 /// box's canvas as a sub-patch and keeps no type for it, so a later check would trip over it with a text that does not
 /// name it. A box inside another `pd @hv_obj` canvas is not a box of the patch (pd2hv ignores the contents). The
 /// position is the `pd` atom of the box's `#X restore` record (as a box's class atom places a lowering message).
-pub(crate) fn hv_ir_box(f: &PdFile) -> Option<Diag> {
+/// `pd`: libpd / pdlang mode's wording ([`PD_HV_IR_OBJECT_REFUSAL`]).
+pub(crate) fn hv_ir_box_mode(f: &PdFile, pd: bool) -> Option<Diag> {
     let is_hv = |c: CanvasId| matches!(f.canvases[c].kind, CanvasKind::HvObj { .. });
     let inside_hv = |c: &Canvas| {
         let mut p = c.parent;
@@ -1379,8 +1380,295 @@ pub(crate) fn hv_ir_box(f: &PdFile) -> Option<Diag> {
         Severity::Error,
         r.atoms.get(4).map(|t| t.start).unwrap_or(r.start),
         "hv-ir-object",
-        format!("`{}`: {}", text.join(" "), HV_IR_OBJECT_REFUSAL),
+        format!(
+            "`{}`: {}",
+            text.join(" "),
+            if pd {
+                PD_HV_IR_OBJECT_REFUSAL
+            } else {
+                HV_IR_OBJECT_REFUSAL
+            }
+        ),
     ))
+}
+
+/// [`hv_ir_box_mode`] with hvcc mode's text.
+#[cfg(test)]
+pub(crate) fn hv_ir_box(f: &PdFile) -> Option<Diag> {
+    hv_ir_box_mode(f, false)
+}
+
+/// libpd / pdlang mode's [`HV_IR_OBJECT_REFUSAL`]: the same refusal, said as what Pd makes of the box.
+pub const PD_HV_IR_OBJECT_REFUSAL: &str =
+    "a `pd @hv_obj` box is not lowered by pdlang except as `pd @hv_obj log2` / `log10`: \
+     to Pd it is a sub-patch named `@hv_obj` (src/g_canvas.c `canvas_restore`), and pdlang refuses it rather \
+     than compile its contents as one";
+
+/// libpd / pdlang mode: `e`, a lowering refusal worded for hvcc mode, with each fragment that cites hvcc (its
+/// sources, its generated C, Python, its error codes) replaced by what vanilla Pd does with the box or by the pdlang
+/// rule that refuses it. The lowering builds one text for every mode, and other stages match on it (the dac~-less
+/// patch's `HVCC_REJECTS` test, the run-time queue's refusal list), so the pd modes reword the finished refusal
+/// instead (`pdlang-codegen`'s `build_graph_module`); hvcc mode prints `e` unchanged. A text with no such fragment
+/// is returned as it is.
+pub fn pd_mode_text(e: &str) -> String {
+    // The class check's not-lowered texts (`pdlang-control` `classes::check_node_class`).
+    let mut s = replace_spans(e, "class `", ", pdlang does not lower it yet", |inner| {
+        inner
+            .split_once("` is not lowered by pdlang; hvcc knows the class (")
+            .map(|(c, _)| pd_class_text(c))
+    });
+    s = replace_spans(&s, "class `", "\")", |inner| {
+        let (c, rest) = inner.split_once(
+            "` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse \
+             object \"",
+        )?;
+        (rest == c).then(|| pd_class_text(c))
+    });
+    s = replace_spans(&s, "; hvcc knows the class (libs/pd/", ".pd)", |_| {
+        Some(" yet".to_string())
+    });
+    for (hv, pd) in PD_MODE_FRAGMENTS {
+        if s.contains(hv) {
+            s = s.replace(hv, pd);
+        }
+    }
+    // A host parameter's non-finite range value (`pdlang-control` `params::extern_decl`).
+    s = replace_spans(
+        &s,
+        " (hvcc's generated C writes it as `",
+        "f`, which is not a C float literal)",
+        |_| {
+            Some(format!(
+                " (pdlang's host parameter table holds finite numbers only; {})",
+                PD_PLAIN_EXTERN
+            ))
+        },
+    );
+    // `list <name>` for a name that is no list function (`pdlang-control` `expand::expansion`).
+    s = replace_spans(&s, "`list ", ", so pdlang does not support it", |inner| {
+        let (t, _) = inner.split_once("`: hvcc upper-cases the list type")?;
+        Some(format!(
+            "`list {t}`: vanilla Pd's list functions are lower case and it has none named `{t}`: it posts \"list \
+             {t}: unknown function\" and creates no box (src/x_list.c `list_new`), so pdlang refuses it too"
+        ))
+    });
+    replace_spans(&s, "`list ", "), so it is not supported", |inner| {
+        let (t, _) = inner.split_once("`: hvcc's `__list` has no type `")?;
+        Some(format!(
+            "`list {t}`: vanilla Pd has no list function `{t}`: it posts \"list {t}: unknown function\" and creates \
+             no box (src/x_list.c `list_new`), so pdlang refuses it too"
+        ))
+    })
+}
+
+/// What vanilla Pd does with an extern declaration's extra arguments (`[r foo @hv_param ...]`): `receive_new` /
+/// `send_new` read the name only (src/x_connective.c).
+const PD_PLAIN_EXTERN: &str =
+    "in Pd the box is a plain `receive` / `send` that ignores its further arguments";
+
+/// [`pd_mode_text`]'s fixed fragments: (hvcc mode's words, the pd modes' words), each replaced wherever it occurs.
+const PD_MODE_FRAGMENTS: &[(&str, &str)] = &[
+    // `pdlang-control` `classes::check_node_class`: a `#X` record, an unconnected-only class, a `$` in a class name.
+    ("; hvcc rejects it too (\"Don't know how to parse line\")", ""),
+    (" (output-neutral in hvcc)", ""),
+    (
+        "; a `$` in a class name is resolved by hvcc (not checked here)",
+        ": pdlang does not resolve a `$` in a class name (Pd expands it when it creates the box)",
+    ),
+    // `classes::check_hvcc_rejects`: a top-level signal inlet / outlet.
+    (
+        "top-level graphs may not contain inlet~ or outlet~ objects (use adc~ and dac~): hvcc rejects it too \
+         (ERROR_NO_TOPLEVEL_SIGNAL_LETS)",
+        "an `inlet~` / `outlet~` on the top-level patch is not lowered by pdlang: in Pd no parent patch feeds or \
+         reads it (the patch's audio goes through `adc~` and `dac~`)",
+    ),
+    // `pdlang-codegen` `resolve::resolve_adc`.
+    (
+        "): hvcc's adc has no inlet",
+        "): pdlang does not lower a message into `adc~` (Pd's `adc~` takes `set` to choose its input channels, \
+         src/d_dac.c `adc_set`)",
+    ),
+    // `expand::abs_args`.
+    (
+        " is not a finite number (hvcc's `@hv_arg` is a float)",
+        " is not a number: vanilla Pd does not create the box (its creation arguments are floats: Pd posts \"bad \
+         arguments for message ...\" and \"... couldn't create\", src/m_class.c `pd_typedmess`)",
+    ),
+    // `host::QUEUE_FLUSH_REFUSAL`.
+    (
+        " (hvcc then drops the messages it scheduled during the flush)",
+        ": Pd's flush outputs pending messages until none is left (src/x_time.c `pipe_flush`), so a message that \
+         schedules again can keep the flush from returning",
+    ),
+    // `host::HOST_SEND_SHAPE_REFUSAL`.
+    (
+        " (hvcc's send hook reads the floats at fixed places: a shorter message stops hvcc's run; a symbol or a mixed \
+         message cannot be passed, `pdlang_host_send` gives the host floats only)",
+        " (pdlang's host output, `pdlang_host_send`, passes the host the MIDI message's floats only; in Pd the box \
+         is a plain `send` to that name)",
+    ),
+    // `params::PARAM_SEND_SHAPE_REFUSAL`.
+    (
+        " (`pdlang_host_send` passes floats; hvcc's send hook gets any message)",
+        " (pdlang's host output, `pdlang_host_send`, passes floats only; in Pd the box is a plain `send` of the \
+         message to that name)",
+    ),
+    // `msg::bus_name`.
+    (
+        "a numeric control send / receive name is not supported (hvcc renames it)",
+        "a numeric control send / receive name is not supported (vanilla Pd does not create a `send` / `receive` \
+         whose name is a nonzero number: its name argument is a symbol, src/x_connective.c)",
+    ),
+    // `params::extern_decl` / `parse_pd_raw_args` / `host_params`: an extern declaration pdlang does not take.
+    (
+        "a numeric extern name (hvcc prefixes `_`)",
+        "a numeric name (vanilla Pd does not create a `send` / `receive` whose name is a nonzero number: its name \
+         argument is a symbol, src/x_connective.c)",
+    ),
+    (
+        " (hvcc warns \"must be numbers\" and keeps the values read so far; hvcc accepts it)",
+        " (pdlang reads a host parameter's min / max / default as numbers only; in Pd the box is a plain `receive` \
+         / `send` that ignores its further arguments)",
+    ),
+    (
+        "a numeric parameter type (hvcc keeps the token's text)",
+        "a numeric parameter type (pdlang's host parameter type is a symbol; in Pd the box is a plain `receive` / \
+         `send` that ignores its further arguments)",
+    ),
+    (
+        "a numeric `@raw` / `@owl` value (hvcc keeps the token's text)",
+        "a numeric `@raw` / `@owl` value (pdlang's `@raw` / `@owl` value is the parameter's name, a symbol; in Pd \
+         the box is a plain `receive` / `send` that ignores its further arguments)",
+    ),
+    (
+        " (hvcc's result depends on Python's set iteration order)",
+        " (pdlang does not choose between two values given for one host parameter attribute; in Pd the box is a \
+         plain `receive` / `send` that ignores its further arguments)",
+    ),
+    (
+        " (hvcc's metadata keeps one of them; pdlang does not model which)",
+        " (pdlang's host parameter table holds one entry per send name; in Pd both boxes are plain `send`s to that \
+         name)",
+    ),
+    // `prims::table_defs`.
+    (
+        "a numeric `table` name is not supported (hvcc's reading not verified)",
+        "a numeric `table` name is not supported (vanilla Pd does not create a `table` whose name is a nonzero \
+         number: its name argument is a symbol, src/m_class.c `pd_typedmess`)",
+    ),
+    // `pdlang-codegen` `sendrecv::SendRecvPlan::build`.
+    (
+        ": not supported (hvcc's handling of numeric names is unverified)",
+        ": not supported (vanilla Pd does not create a signal send / receive whose name is a nonzero number: its \
+         name argument is a symbol, src/d_global.c)",
+    ),
+];
+
+/// The not-lowered text of class `c` in libpd / pdlang mode: docs/VANILLA-SCOPE.md's reason for an excluded or a
+/// deferred vanilla class, "not lowered yet" for another vanilla class, and Pd's own outcome for a class vanilla Pd
+/// does not have.
+fn pd_class_text(c: &str) -> String {
+    if let Some((why, _)) = PD_EXCLUDED.iter().find(|(_, cs)| cs.contains(&c)) {
+        format!(
+            "class `{c}` is not lowered by pdlang: {why}, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, \
+             \"Excluded\")"
+        )
+    } else if PD_DEFERRED.contains(&c) {
+        format!(
+            "class `{c}` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until \
+             the core objects are built (docs/VANILLA-SCOPE.md, \"Deferred\")"
+        )
+    } else if crate::vanilla_classes::is_vanilla_class(c) {
+        format!("class `{c}` is not lowered by pdlang yet (a vanilla Pd class)")
+    } else {
+        format!(
+            "class `{c}` is not lowered by pdlang: it is not a vanilla Pd class (vanilla Pd without the library that \
+             defines it posts \"{c} ... couldn't create\" and keeps an empty box)"
+        )
+    }
+}
+
+/// docs/VANILLA-SCOPE.md's "Excluded" table by class (a row's first word): (why, classes).
+pub const PD_EXCLUDED: &[(&str, &[&str])] = &[
+    (
+        "it needs the Pd editor, the keyboard or a dialog",
+        &["savepanel", "pdcontrol", "namecanvas", "savestate"],
+    ),
+    (
+        "it needs the file system",
+        &[
+            "file",
+            "textfile",
+            "qlist",
+            "soundfiler",
+            "readsf~",
+            "writesf~",
+        ],
+    ),
+    (
+        "it draws data structures, which need the canvas and its scalars",
+        &[
+            "struct",
+            "template",
+            "drawpolygon",
+            "drawcurve",
+            "filledpolygon",
+            "filledcurve",
+            "plot",
+            "drawtext",
+            "drawsymbol",
+            "drawnumber",
+            "pointer",
+            "vpointer",
+            "get",
+            "set",
+            "element",
+            "getsize",
+            "setsize",
+            "append",
+            "scalar",
+        ],
+    ),
+    (
+        "it needs sockets, a child process or wall-clock time",
+        &["netsend", "netreceive", "cputime", "realtime"],
+    ),
+    (
+        "it is libpd's own receive hook, not a Pd object",
+        &["libpd_receive"],
+    ),
+    (
+        "it carries multichannel signals, and pdlang's signal connections are mono",
+        &["snake~", "snake_in~", "snake_out~"],
+    ),
+];
+
+/// docs/VANILLA-SCOPE.md's "Deferred" table: the `extra/` externals.
+pub const PD_DEFERRED: &[&str] = &[
+    "bonk~", "fiddle~", "fiddle", "loop~", "pd~", "pique", "sigmund~", "stdout",
+];
+
+/// `s` with each span from a `start` before an `end` through that `end` replaced by `f` of the text between them:
+/// the nearest `start` whose span `f` answers for; an `end` no span of which `f` answers for is kept.
+fn replace_spans(s: &str, start: &str, end: &str, f: impl Fn(&str) -> Option<String>) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut at = 0;
+    while let Some(e) = s[at..].find(end).map(|k| at + k) {
+        let stop = e + end.len();
+        let hit = s[at..e]
+            .rmatch_indices(start)
+            .find_map(|(k, _)| f(&s[at + k + start.len()..e]).map(|r| (at + k, r)));
+        match hit {
+            Some((b, r)) => {
+                out.push_str(&s[at..b]);
+                out.push_str(&r);
+            }
+            None => out.push_str(&s[at..stop]),
+        }
+        at = stop;
+    }
+    out.push_str(&s[at..]);
+    out
 }
 
 fn load_with(
@@ -2313,6 +2601,11 @@ fn only_dollar_zero(raw: &str) -> bool {
 /// for each distinct `$(\d+)` found, every `\$m` is replaced by `vals[m]` (missing: `0`, or an `@hv_arg` default).
 /// `Ok(None)`: nothing to replace. Errors: the `$1` / `$10` prefix ambiguity (hvcc iterates a
 /// Python set), a missing arg where the file has an `@hv_arg` default that is not modelled.
+/// The tail of [`resolve_raw`]'s refusal of a restore record's `$N` with no argument (hvcc mode's words; the
+/// expander rewords it for libpd / pdlang mode).
+const HV_OBJ_RESTORE_MISSING_ARG: &str =
+    "; in an `@hv_obj` restore hvcc then passes `None` (the object's default), which pdlang does not model";
+
 fn resolve_raw(
     raw: &str,
     vals: &[String],
@@ -2362,9 +2655,8 @@ fn resolve_raw(
             Some(v) => v.clone(),
             None if !missing_ok => {
                 return Err(format!(
-                    "`{}`: `${}` has no argument; in an `@hv_obj` restore hvcc then passes \
-                     `None` (the object's default), which pdlang does not model",
-                    raw, m
+                    "`{}`: `${}` has no argument{}",
+                    raw, m, HV_OBJ_RESTORE_MISSING_ARG
                 ))
             }
             None => match hv_arg {
@@ -2516,7 +2808,7 @@ impl Expander {
         origins: &mut Vec<(usize, Origin)>,
     ) -> Option<String> {
         // An hvcc IR box is refused at the box, before anything of this file is expanded or checked.
-        if let Some(d) = hv_ir_box(f) {
+        if let Some(d) = hv_ir_box_mode(f, self.builtin_first) {
             self.errs.push(d.render(&f.path));
             return None;
         }
@@ -2695,6 +2987,28 @@ impl Expander {
                         self.info.resolved_atoms += 1;
                     }
                     Ok(None) => {}
+                    // libpd / pdlang mode: a restore's `$N` with no argument said as Pd's outcome (m_binbuf.c).
+                    Err(m) if self.builtin_first && m.ends_with(HV_OBJ_RESTORE_MISSING_ARG) => {
+                        let lead = &m[..m.len() - HV_OBJ_RESTORE_MISSING_ARG.len()];
+                        let k: String = lead
+                            .rsplit_once("`$")
+                            .map(|(_, r)| {
+                                r.chars()
+                                    .take_while(|c| c.is_ascii_alphanumeric())
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        self.err(
+                            f,
+                            t.start,
+                            "dollar-unresolved",
+                            format!(
+                                "{} (Pd posts \"${}: argument number out of range\" and uses 0); pdlang does not \
+                                 model a `$N` with no argument in a `pd @hv_obj` box",
+                                lead, k
+                            ),
+                        )
+                    }
                     Err(m) => self.err(f, t.start, "dollar-unresolved", m),
                 }
             }
@@ -2760,11 +3074,17 @@ impl Expander {
                         "abstraction-recursion",
                         format!(
                             "object class `{}` is the abstraction `{}` itself or one of its \
-                             callers: hvcc recurses into it until Python's recursion limit and \
-                             fails (its call-stack guard compares against an empty path), so the \
-                             recursion is refused",
+                             callers: {}, so the recursion is refused",
                             class,
-                            found.as_ref().expect("found").display()
+                            found.as_ref().expect("found").display(),
+                            if self.builtin_first {
+                                "vanilla Pd nests it until its object loading depth limit and then \
+                                 creates nothing more (\"maximum object loading depth 1000 reached\", \
+                                 src/m_class.c `new_anything`)"
+                            } else {
+                                "hvcc recurses into it until Python's recursion limit and fails (its \
+                                 call-stack guard compares against an empty path)"
+                            }
                         ),
                     );
                 } else if let Some(file) = found {
