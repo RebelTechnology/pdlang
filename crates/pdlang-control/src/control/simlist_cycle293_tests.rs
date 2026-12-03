@@ -3,10 +3,12 @@
 //! creation arguments are used as Pd's `x_list.c` does (`list_append_new` / `list_prepend_new` store them,
 //! `list_split_new` takes the split point), a bang is Pd's empty list (`list length` counts 0, `list split` splits
 //! it) and a negative split point is 0; hvcc mode lifts the forms without creation arguments, where hvcc's `__list`
-//! has Pd's meaning. `list store` / `fromsymbol` / `tosymbol`, a symbol, a list or an empty list into a signal object
-//! (the pd modes), a bang into `split` / `length` (hvcc mode), creation arguments (hvcc mode) and a `del` dispatch stay
-//! refused, and the public build keeps the old text for each. The renders against libpd and hvcc:
-//! `tests/patches/vanobj/p316*` (rows of `tests/cases/vanobj.mk`; the hvcc rows of `harness/corpus.txt`).
+//! has Pd's meaning. The pd modes also lift Pd's `list fromsymbol` / `list tosymbol` (src/x_list.c), each refusing
+//! by name what it does not model. `list store`, `fromsymbol` / `tosymbol` (hvcc mode), a symbol, a list or an empty
+//! list into a signal object (the pd modes), a bang into `split` / `length` (hvcc mode), creation arguments (hvcc
+//! mode) and a `del` dispatch stay refused, and the public build keeps the old text for each. The renders against
+//! libpd and hvcc: `tests/patches/vanobj/p316*` (rows of `tests/cases/vanobj.mk`; the hvcc rows of
+//! `harness/corpus.txt`) and `tests/patches/listsym/` (`tests/cases/listsym.mk`).
 use crate::control::*;
 use crate::pdparse::CompatMode;
 
@@ -353,8 +355,6 @@ fn the_classes_not_lifted_keep_their_text() {
         for (class, name) in [
             ("list store", "list"),
             ("list store 1 2", "list"),
-            ("list fromsymbol", "list"),
-            ("list tosymbol", "list"),
             ("until", "until"),
             ("line", "line"),
         ] {
@@ -377,8 +377,11 @@ fn the_classes_not_lifted_keep_their_text() {
         }
     }
     // hvcc mode: `value` / `v` / `makefilename` (the pd modes lower them before the control layer), and the forms with
-    // creation arguments (hvcc drops them)
+    // creation arguments (hvcc drops them), and `list fromsymbol` / `list tosymbol` (hvcc's `__list` has neither type;
+    // the pd modes lift Pd's objects: `list_fromsymbol_and_tosymbol_are_pds_on_the_static_schedule`)
     for (class, name) in [
+        ("list fromsymbol", "list"),
+        ("list tosymbol", "list"),
         ("value vx", "value"),
         ("v vx", "v"),
         ("makefilename %d", "makefilename"),
@@ -510,5 +513,110 @@ fn a_list_observed_through_print_builds_as_before() {
             assert_eq!(lifted(&p), base(&p));
             assert!(base(&p).unwrap().is_some());
         }
+    }
+}
+
+/// Pd's `list fromsymbol` / `list tosymbol` (src/x_list.c) on the messages Pd's default methods (src/m_class.c) route
+/// to their one method, and Pd's "no method" posts and the codes not modelled refused by name.
+#[test]
+fn list_fromsymbol_and_tosymbol_take_pds_messages() {
+    use super::{pd_list_fromsymbol, pd_list_tosymbol};
+    let s = |x: &str| MAtom::Sym(x.to_string());
+    let f = MAtom::F;
+    assert_eq!(
+        pd_list_fromsymbol(&[s("symbol"), s("ab")]),
+        Ok(vec![f(97.0), f(98.0)])
+    );
+    // `obj_list`: the first atom to the symbol method, the rest to inlets the class does not have
+    assert_eq!(
+        pd_list_fromsymbol(&[s("list"), s("ab"), f(3.0)]),
+        Ok(vec![f(97.0), f(98.0)])
+    );
+    assert_eq!(pd_list_fromsymbol(&[s("symbol")]), Ok(vec![]));
+    assert_eq!(
+        pd_list_fromsymbol(&[s("symbol"), MAtom::Stop]),
+        Ok(vec![f(115.0), f(116.0), f(111.0), f(112.0)])
+    );
+    for (m, sel) in [
+        (vec![MAtom::Bang], "bang"),
+        (vec![f(1.0)], "float"),
+        (vec![f(1.0), f(2.0)], "float"),
+        (vec![s("list")], "bang"),
+        (vec![s("foo"), f(1.0)], "foo"),
+    ] {
+        let e = pd_list_fromsymbol(&m).unwrap_err();
+        assert!(
+            e.contains(&format!("no method for '{}'", sel)),
+            "{:?}: {}",
+            m,
+            e
+        );
+    }
+    assert_eq!(pd_list_tosymbol(&[f(97.0), f(98.0)]), Ok("ab".to_string()));
+    assert_eq!(pd_list_tosymbol(&[MAtom::Bang]), Ok(String::new()));
+    assert_eq!(pd_list_tosymbol(&[f(65.0)]), Ok("A".to_string()));
+    // the first 0 ends the string, and a symbol atom reads 0
+    assert_eq!(
+        pd_list_tosymbol(&[s("list"), f(104.0), f(0.0), f(105.0)]),
+        Ok("h".to_string())
+    );
+    assert_eq!(
+        pd_list_tosymbol(&[s("list"), f(104.0), s("x"), f(105.0)]),
+        Ok("h".to_string())
+    );
+    assert_eq!(pd_list_tosymbol(&[s("symbol"), s("x")]), Ok(String::new()));
+    // `(char)` truncates
+    assert_eq!(pd_list_tosymbol(&[f(72.9), f(105.2)]), Ok("Hi".to_string()));
+    let e = pd_list_tosymbol(&[s("foo"), f(3.0)]).unwrap_err();
+    assert!(e.contains("no method for 'foo'"), "{}", e);
+    for c in [32.0, 44.0, 59.0, 92.0, 36.0, 127.0, 200.0, -65.0, f32::NAN] {
+        let e = pd_list_tosymbol(&[f(97.0), f(c)]).unwrap_err();
+        assert!(e.contains("a character code of"), "{}: {}", c, e);
+    }
+}
+
+/// In the pd modes `list fromsymbol` / `list tosymbol` lower on the static schedule into a signal object; a message
+/// Pd has no method for is refused by name, and so is either object on the run-time queue.
+#[test]
+fn list_fromsymbol_and_tosymbol_are_pds_on_the_static_schedule() {
+    for mode in PD_MODES {
+        // the code of `a` into `sig~`
+        let p = pt(&chain("list fromsymbol", "symbol a", 0), mode);
+        assert_eq!(sig_values(&static_plan(&p)), [97.0], "{:?}", mode);
+        // `list 66 67` spelled by `list tosymbol`, taken apart by `list fromsymbol` and counted
+        let p = pt(
+            "#X obj 0 0 loadbang;\n#X msg 0 0 list 66 67;\n#X obj 0 0 list tosymbol;\n#X obj 0 0 list fromsymbol;\n\
+             #X obj 0 0 list length;\n#X obj 0 0 sig~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+             #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n",
+            mode,
+        );
+        assert_eq!(sig_values(&static_plan(&p)), [2.0], "{:?}", mode);
+        // a float: the lifted build refuses it by name (the public build keeps the base's text, as for every patch
+        // the lift does not build)
+        let p = pt(&chain("list fromsymbol", "1", 0), mode);
+        assert!(ControlPlan::build(&p)
+            .unwrap_err()
+            .contains(&old_text("list", 2)));
+        let e = lifted(&p).unwrap_err();
+        assert!(
+            e.contains("`list` (node 2): `list fromsymbol`: a message other than a symbol")
+                && e.contains("no method for 'float'"),
+            "{:?}: {}",
+            mode,
+            e
+        );
+        let p = pt(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 metro 100;\n#X msg 0 0 symbol a;\n#X obj 0 0 list fromsymbol;\n\
+             #X obj 0 0 print P;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+             #X connect 3 0 4 0;\n",
+            mode,
+        );
+        let e = ControlPlan::build(&p).unwrap_err();
+        assert!(
+            e.contains(crate::control::prims::PD_LIST_SYM_QUEUE_REFUSAL),
+            "{:?}: {}",
+            mode,
+            e
+        );
     }
 }

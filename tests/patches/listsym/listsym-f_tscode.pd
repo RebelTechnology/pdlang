@@ -1,0 +1,13 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 loadbang;
+#X msg 20 60 list 97 200;
+#X obj 20 100 list tosymbol;
+#X obj 20 140 print ts;
+#X obj 300 100 osc~ 220;
+#X obj 300 130 *~ 0.3;
+#X obj 300 160 dac~;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 2 0 3 0;
+#X connect 4 0 5 0;
+#X connect 5 0 6 0;

@@ -248,8 +248,8 @@ Objects Pd creates: 317 rows (32 aliases, 53 subcommand forms, 11 `extra/` objec
 | fed inlets | libpd | 180 | 137 | 0 | 0 |
 | fed inlets | pdlang | 180 | 137 | 0 | 0 |
 | args | hvcc | 172 | 145 | 0 | 0 |
-| args | libpd | 237 | 80 | 0 | 0 |
-| args | pdlang | 237 | 80 | 0 | 0 |
+| args | libpd | 238 | 79 | 0 | 0 |
+| args | pdlang | 238 | 79 | 0 | 0 |
 
 Class gaps (libpd mode lowers neither probe): 78 of 317 created rows.
 
@@ -555,7 +555,7 @@ Class gaps (libpd mode lowers neither probe): 78 of 317 created rows.
 | `list trim` |  | control | c | c | yes | 16 | no | lowered | lowered | lowered | `list trim` | lowered | lowered | lowered | no |
 | `list length` |  | control | c | c | yes | 16 | yes | lowered | lowered | lowered | `list length` | lowered | lowered | lowered | no |
 | `list fromsymbol` |  | control | c | c | yes |  |  | lowered | lowered | lowered | `list fromsymbol` | refused | refused | refused | no |
-| `list tosymbol` |  | control | c | c | yes |  |  | lowered | lowered | lowered | `list tosymbol` | refused | refused | refused | no |
+| `list tosymbol` |  | control | c | c | yes |  |  | lowered | lowered | lowered | `list tosymbol` | refused | lowered | lowered | no |
 | `list store` |  | control | cc | cc | yes | 16 | no | lowered | lowered | lowered | `list store 1` | refused | lowered | lowered | no |
 | `scalar define` |  | structure | c | c | no |  |  | refused | refused | refused | `scalar define` | refused | refused | refused | yes |
 | `scalar d` | scalar define | structure | c | c | no |  |  | refused | refused | refused | `scalar d` | refused | refused | refused | yes |
@@ -809,8 +809,7 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `file splitname` (`file splitname`): refused: `file` (object 4): is not a supported control target
 - `file isabsolute` (`file isabsolute`): refused: `file` (object 4): is not a supported control target
 - `file normalize` (`file normalize`): refused: `file` (object 4): is not a supported control target
-- `list fromsymbol` (`list fromsymbol`): refused: `list` (object 4): `list fromsymbol`: hvcc's `__list` has no type `fromsymbol` (its types: append prepend split store trim length), so it is not supported
-- `list tosymbol` (`list tosymbol`): refused: `list` (object 4): `list tosymbol`: hvcc's `__list` has no type `tosymbol` (its types: append prepend split store trim length), so it is not supported
+- `list fromsymbol` (`list fromsymbol`): refused: `list` (object 4): `list fromsymbol`: a message other than a symbol, or a list led by one (vanilla Pd posts "list fromsymbol: no method for 'bang'"), is not modelled by the
 - `scalar define` (`scalar define`): refused: `scalar` (object 4): is not a supported control target
 - `scalar d` (`scalar d`): refused: `scalar` (object 4): is not a supported control target
 - `snake~ in` (`snake~ in`): refused: unsupported object class 'snake~': pdlang does not lower it yet

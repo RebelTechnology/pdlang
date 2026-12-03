@@ -682,7 +682,7 @@ impl ControlPlan {
                     {
                         return match build_queue(patch) {
                             Ok(q) => Ok(Some(queue_plan_with_signal_cells(patch, q))),
-                            Err(qe) if is_new_queue_refusal(&qe) => Err(format!(
+                            Err(qe) if queue_names_cause(&qe) => Err(format!(
                                 "{}; the run-time control queue refuses it: {}",
                                 e, qe
                             )),
@@ -770,7 +770,7 @@ impl ControlPlan {
                     // B26) and name the new reason after it.
                     Err(te) if te.contains(TIMED_QUEUE_REFUSAL) => match build_queue(patch) {
                         Ok(q) => Ok(Some(queue_only_plan(patch, q))),
-                        Err(qe) if is_new_queue_refusal(&qe) => Err(format!(
+                        Err(qe) if queue_names_cause(&qe) => Err(format!(
                             "{}; the run-time control queue refuses it: {}",
                             te, qe
                         )),
@@ -2201,6 +2201,13 @@ pub(crate) fn random_seed_of(f: f32) -> Option<u32> {
 
 /// The node a host-parameter patch's signal-coupling refusal names: its first extern receive / send, or, in a patch
 /// that is on this route only through `--host-send`, its first plain send or message box that sends to a listed name.
+/// Does the run-time queue's refusal `qe` name its own cause, so that a patch the static path refused for its run-time
+/// timing reports it after the static text: a queue refusal of [`is_new_queue_refusal`]'s list, or the queue's
+/// refusal of a pd-mode `list fromsymbol` / `list tosymbol`.
+fn queue_names_cause(qe: &str) -> bool {
+    is_new_queue_refusal(qe) || qe.contains(super::prims::PD_LIST_SYM_QUEUE_REFUSAL)
+}
+
 fn host_param_node(patch: &Patch) -> &Node {
     if let Some(n) = patch
         .nodes

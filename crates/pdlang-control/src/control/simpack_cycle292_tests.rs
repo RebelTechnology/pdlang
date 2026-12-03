@@ -439,7 +439,6 @@ fn the_classes_not_lifted_keep_their_text() {
         for (class, name) in [
             ("list store", "list"),
             ("list store 4", "list"),
-            ("list fromsymbol", "list"),
             ("until", "until"),
             ("line", "line"),
         ] {
@@ -461,8 +460,10 @@ fn the_classes_not_lifted_keep_their_text() {
             );
         }
     }
-    // hvcc mode: `value` / `v` / `makefilename` (the pd modes lower them before the control layer)
+    // hvcc mode: `value` / `v` / `makefilename` (the pd modes lower them before the control layer) and `list
+    // fromsymbol` (the pd modes lift Pd's object: simlist_cycle293_tests.rs)
     for (class, name) in [
+        ("list fromsymbol", "list"),
         ("value vx", "value"),
         ("v vx", "v"),
         ("makefilename %d", "makefilename"),
