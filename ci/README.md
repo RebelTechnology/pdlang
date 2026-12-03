@@ -152,8 +152,9 @@ In order, each leg failing the tier:
   hvcc's `test_signal_cyclone.py` vectors (all but `test_bit_shift`, which hvcc's own test skips) and pdlang's
   probes of the cyclone signal objects hvcc ships are those of `tests/cases/hvcyclone.mk`, and hvcc's `test_midi.py`
   and `test_midi_out.py` vectors (all but `test_midiin` and `test_midiout`, which hvcc's own tests skip) and
-  pdlang's MIDI probes, host MIDI input through the `__hv_<x>in` receivers' hashes and host MIDI output in the trace
-  (`pdlang_host_send` vs hvcc's send hook), those of `tests/cases/hvmidi.mk`; the form inventory's MIDI probes
+  pdlang's MIDI probes, host MIDI input through the `__hv_<x>in` receivers (an event by hvcc's hash, sent by
+  `tests/host.c` with `pdlang_send` to the index of the descriptor entry with that hash) and host MIDI output in the
+  trace (`pdlang_host_send` by the send's entry index vs hvcc's send hook), those of `tests/cases/hvmidi.mk`; the form inventory's MIDI probes
   (each MIDI input and output object with and without arguments, `[r __hv_<x>in]` alone, a user
   `[s __hv_<x>out @hv_param]` list, in sub-patches and abstractions, and MIDI beside a signal path) are the `-hvcc`
   rows of `tests/cases/hvfmidi.mk`, and its print probes (`delay`, `metro`, `pipe`, `timer`,

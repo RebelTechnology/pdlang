@@ -1299,8 +1299,9 @@ pdlang's rule, from the cycle that added each part:
   of a lib expansion's own is skipped) gets the five targets whether or not something sends to it. A patch with such a receive
   takes the run-time queue FIRST, whenever the queue accepts it (corpus: 3 of 206 patches change plan; plan scans in
   `35ea9b65:harness/evidence/hostall-cycle94/`). Where it does not:
-  - the queue refuses the patch (`;` remote sends, B39; a bound): the static or timed plan stays, exports no
-    `pdlang_send`, and the ctx ABI warns once per receive name with the queue's cause (`ControlPlan::no_host_input`);
+  - the queue refuses the patch (`;` remote sends, B39; a bound): the static or timed plan stays, the name has no
+    descriptor entry and `pdlang_send` is the stub every ctx object defines (it answers 0 for every call; STATE-ABI.md
+    "Entry points"), and the ctx ABI warns once per receive name with the queue's cause (`ControlPlan::no_host_input`);
   - the queue accepts the patch only WITHOUT the sent names (a bound: more targets or statements): it is built as it was before
     cycle 94 (no patch that built is refused now), `pdlang_send` answers 0 for those names' entries (the reference machine for
     their hashes, never the 1 of a hash nothing receives), and the ctx ABI warns (`QueuePlan::no_host_input`);
@@ -1444,9 +1445,11 @@ cPack_onMessage). hvcc's quirks come with the text: `ctlin`'s argument cases, th
 when the channel filter drops the message, `pgmin`'s `+ 1`.
 
 **Path.** A patch with a MIDI input object goes straight to the run-time control queue (§14), if no edge joins a signal and a
-control object (else `MIDI_SIGNAL_REFUSAL`, row r54_01). There every `r` of a MIDI receiver name is a HOST receiver: for each
-name and each float count 1..=4 a dispatch target (`QTarget::host` = the name's hash) sends the payload floats out of every
-receiver of the name. `pdlang_send` queues such a node (STATE-ABI). The pending-message proof treats a host target like
+control object (else `MIDI_SIGNAL_REFUSAL`, row r54_01). There every `r` of a MIDI receiver name is a HOST receiver: one
+dispatch target per name (`QTarget::host` = the name's hash, kept for the reference machine) reads the message header and
+sends the payload atoms out of every receiver of the name, one arm per message kind it takes (docs/DESIGN-host-abi.md
+sections 2 and 3). `pdlang_send` queues such a node for the name's type-4 descriptor entry, addressed by its index
+(STATE-ABI.md "Host message input"). The pending-message proof treats a host target like
 a delay's (any number may arrive), so a host body that schedules on a delay without clearing it first is refused as before.
 Every patch without a MIDI input object keeps its path, IR and bytes; a host-less `r` elsewhere keeps D102.
 
@@ -1458,8 +1461,9 @@ writes (midifile @ 78a85f5: hvcc's checkout lacks the submodule). hvcc's C + tes
 p54b (`notein 1` channel filter -> `+ 100` / `sel 60`), p54c (host messages vs a `del` at one ts, a delayed send), p54d
 (`touchin` -> `/ 3` -> `i`, floor and ceil) MATCH, goldens hand-written first and equal to hvcc's; n54 rejected.
 
-**Honest limits.** 1..=4 floats per host message, 256 pending (hvcc: any count, an 11 KB buffer). Only float atoms (no
-symbol / bang from the host). `@hv_param` / `@hv_event` / OWL receives and a MIDI patch coupled to the signal graph stay
+**Honest limits.** Up to `--max-host-atoms` (4 by default) atoms per host message, `--max-host-pending` (256 by default)
+pending (hvcc: any count, an 11 KB buffer); what a receiver takes beyond floats and a bang is `--host-atoms`' rule
+(STATE-ABI.md "Host message input"). `@hv_param` / `@hv_event` / OWL receives and a MIDI patch coupled to the signal graph stay
 refused (later B60 steps). The MIDI OUTPUT objects (`noteout` ...) are not lowered (r54_04; lowered in cycle 55, §23). Only HV_SIMD_NONE timing (the
 oracle's); a send from inside the print hook is not modelled. ARM: link only.
 
@@ -1650,9 +1654,10 @@ with `blockStart + delay` ([H4], as cycle 54).
 refused (PARAM_SIGNAL_REFUSAL). hvcc's own errors on the declarations come first, as hvcc's cause (`HVCC_REJECTS`); every
 shape whose hvcc result pdlang cannot reproduce exactly is refused with that cause (PARAM_SHAPE_REFUSAL: a non-numeric attribute
 hvcc only warns about, a Python-set-order-dependent `@raw` combination, a non-finite value, ...). In the queue: every extern
-receive name is a host receiver (targets for 1..=4 floats, + a bang target for `@hv_event`, n = 0); every extern send becomes
-`QStmt::HostSend` (1..=4 floats, or no atom for a bang) before its bus receivers; the plan carries the descriptor
-(`QueuePlan::params`) that lower emits as `pdlang_param_info`. Every patch without such an extern is unchanged (compare-bin
+receive name is a host receiver (one target per name, its arms the floats up to `--max-host-atoms` and a bang, and the
+`--host-atoms` kinds beyond them); every extern send becomes `QStmt::HostSend` (1..=4 floats, or no atom for a bang) before its
+bus receivers; the plan carries the descriptor (`QueuePlan::params`) that lower emits as `pdlang_param_info` (a patch without
+one gets the stub of 0 entries). Every patch without such an extern is unchanged (compare-bin
 0 differing on all three corpora, rc scan 0 changes, as predicted in `predicted.txt` before the run).
 
 **Measured** (`35ea9b65:harness/evidence/hvparam-cycle58.txt`). Probes p58a-f (goldens hand-written from the quotes, committed before
@@ -1664,7 +1669,7 @@ hvcc drops unconnected externs (witch-template's `Button1` / `Button4`): [V6] [V
 probe p58f covers it.
 
 **Honest limits.** Control-only patches (the OWL path's real shape, a parameter driving the signal graph, is the next step);
-1..=4 floats or a bang from / to the host (no symbol); hvcc's warnings (a removed unconnected extern, a non-numeric attribute)
+floats or a bang to the host (no symbol), and from it what "Host message input" lists (STATE-ABI.md); hvcc's warnings (a removed unconnected extern, a non-numeric attribute)
 are not printed by pdlang; the float attributes go through `c_float_literal` (token -> f64 -> shortest repr -> f32 parse), the
 same pipeline as hvcc's (token -> Python float -> repr -> C float literal), so equal by construction (and measured equal on
 every value tested). HV_SIMD_NONE timing only; ARM: link only.
