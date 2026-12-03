@@ -131,7 +131,7 @@ of a document:
 `harness/forms/vanilla.py --build` / `--rows` from the inventory, one row per probe and mode, each `compiles` or
 `refused`, built with the family's `RECEIVE_ALL`, `WERROR` and `COMPILE_ONLY` arguments; a moved result is
 re-measured with `--rows`, never edited by hand; `validate.py` holds the rows to the tsv and the scope page.
-`tests/tools/coverage.py` counts a `compiles` row as it counts a `refused` one, as no behaviour (`:165`): a compile
+`tests/tools/coverage.py` counts a `compiles` row as it counts a `refused` one, as no behaviour (`BUILD_ONLY`, `:51`): a compile
 that succeeds says nothing of what the box does, and the behaviour measure must not rise by 2249 rows that judge no
 output.
 
@@ -282,12 +282,13 @@ Facts:
   `-fcompat=<mode>` and the arguments' flags and writes `<row>.log` with a `pdlang-rc N` line.
 - `tests/checks/refused` (substring of the diagnostic, wraps read as a space or nothing); `cases/hvrefused.mk`
   shows the quoting of `$` and `'`.
-- `tests/tools/coverage.py:165` counts a row with any check but `refused`.
+- `tests/tools/coverage.py:51` (`BUILD_ONLY`) already counts a row whose checks are all `refused` or `compiles` as
+  no behaviour (section 6).
 
 Work: the check `tests/checks/compiles`; the family-wide arguments `RECEIVE_ALL.<family>`, `WERROR.<family>` and
 `COMPILE_ONLY.<family>` (cases.py, validate.py, render.sh / rules.mk); `vanilla.py --rows` (and `--build`) writing
 `tests/patches/vanilla/pvan_*.pd` and `tests/cases/vanilla.mk` (section 2's names and checks); validate's rule
-that each vanilla row is its tsv cell; coverage.py counting `compiles` as no behaviour; `tests/README.md`'s
+that each vanilla row is its tsv cell; `tests/README.md`'s
 paragraph. The leg keeps running.
 
 Owned files: `harness/forms/vanilla.py`, `tests/checks/compiles` (new), `tests/tools/cases.py`,

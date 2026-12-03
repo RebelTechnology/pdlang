@@ -520,4 +520,5 @@ base's leg run with the instrumented pdlang above. For a plibpd leg (`harness/pl
 makes it: plibpd in both pd modes on the rows file ROWS (the leg's `<row>/<row>.pd` paths, from a detached worktree of
 the base under the scratch dir) with BIN, that instrumented pdlang, every process writing a profile, merged and
 exported to `OUT/leg.lcov` with the Makefile's `-ignore-filename-regex`. The whole method, with what a listed line needs: `docs/JUDGING.md`
-section 9. `python3 tests/tools/coverage.py --self-test` tests covdiff (the `tests` leg runs it).
+section 9. `python3 tests/tools/coverage.py --self-test` tests covdiff and the behaviour reading's rules (two-word objects, no
+cells for `pd`, `compiles` rows as no behaviour; the `tests` leg runs it).
