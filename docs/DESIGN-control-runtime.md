@@ -4426,10 +4426,13 @@ the by-name one for every other path.
 **Refused**, each naming `poly` and pinned in `control/poly_tests.rs`: a voice count past 16 (`PD_POLY_CAP_REFUSAL`); a
 creation argument among the first two that is not a float (`PD_POLY_ARGS_REFUSAL`; Pd cannot create the box); `resize`
 (`PD_POLY_RESIZE_REFUSAL`, a run-time change of the voice count); a message into the left inlet other than a float, a
-list of floats, `stop`, `clear` or `steal <f>` (`PD_POLY_MSG_REFUSAL`; a bang, a symbol, a missing or non-float
+list of floats, `stop`, `clear` or `steal <f>` (`PD_POLY_MSG_REFUSAL`; a symbol, a missing or non-float
 `steal` argument, extra atoms after `stop` / `clear`, a list whose second atom is not a float); a symbol or selector
 into the right inlet (`PD_POLY_INLET1_REFUSAL`); the re-entry above. A bang or a list of floats into the right inlet is
-lowered as `inlet_wrong`'s post (as `bag`; the unit test, the `p275` probes keep Pd's console clean).
+lowered as `inlet_wrong`'s post (as `bag`; the unit test, the `p275` probes keep Pd's console clean). A bang into the
+left inlet is lowered as Pd's post `poly: no method for 'bang'` (`poly` has no bang, list or anything method, so
+`pd_defaultbang` falls to `pd_defaultanything`, src/m_class.c), the queue's `error` print, with nothing changed or
+sent (`tests/cases/nomethod.mk` `pnm_poly`, at load and from a `del`).
 
 **Measured.** The p275 rows of `tests/cases/vanobj.mk` (on plibpd): 14 probes, each audible, inf dB vs libpd
 and line-exact in its print trace in libpd and pdlang mode, every step from a `[metro 65]`: notes into `poly 4` below the

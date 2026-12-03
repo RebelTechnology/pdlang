@@ -147,8 +147,12 @@ whose contents come from a file, is refused. Read-only texts (`-k` contents, no 
 rodata, and `text get` / `size` / `search` / `tolist` over them are lookups. `text sequence` without `-g` sends each
 line to the name its first symbol names: the send-name switch above. `text define`'s `click` / `close` (the editor
 window) do nothing under libpd; `read` / `write` stay refused; `clear` / `set` / `addline` / `sort` are writers.
-`text fromlist` and `text tolist` carry a whole text as one list: lowered only over a text whose total length is
-compile-time (read-only), otherwise refused until a run-time-length list exists (Q4).
+`text fromlist` and `text tolist` carry a whole text as one list. `text tolist` is lowered only over a text whose
+total length is compile-time (read-only), otherwise refused until a run-time-length list exists (Q4). `text
+fromlist` is `text define`'s `set` of the list's atoms (`text_fromlist_list`: `binbuf_clear`, then
+`binbuf_restore`), so it is built where that `set` is and under its rules (S3); a list that holds a run-time symbol
+(it may be `;` or `,`, which makes the line count a run-time value) or leaves an unterminated last line stays
+refused.
 
 **symbolatom (pd modes).** A cell holding an id, initial 0 (the empty symbol): `symbol` / `float` (stores the id of
 `float`) / `list` set it and output it, `set` stores only, `bang` outputs it, to its outlet and its send name. Its
@@ -246,8 +250,8 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     (64, Q3) caps a text's line shapes and a reader's dispatch. Refused by name: every writer (`text define`'s
     `clear` / `set` / `addline` / `sort` / `read` / `write`, `text set` / `insert` / `delete` / `fromlist`, a send
     to the text's name), the pointer outside `print` and `-s` clients, the name inlets, a client of no text or of a
-    name two texts define, `$` contents, every message Pd posts for (a bang into `text get`, a constant field
-    request past a line's end). Probes: the p195 rows of `tests/cases/vanobj.mk`; unit
+    name two texts define, `$` contents, every message Pd posts for (a constant field request past a line's end;
+    a bang into `text get` is now Pd's post, S3 below). Probes: the p195 rows of `tests/cases/vanobj.mk`; unit
     tests: `control/text_tests.rs`. Left: a whole-line read at a run-time line also builds the past-the-end path
     (2 and an empty list), so a consumer that refuses a bang (`[$2 $1(`) refuses the reader; a field request past
     a line's end from a run-time field inlet outputs nothing as Pd does but without Pd's error post.
@@ -279,7 +283,11 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
   an unrolled move of the lines after it), `text delete` (a line; below 0 every line), `text define`'s `clear`, and
   `set` / `addline` of constant atoms ending in `;` / `,`; `text get` (whole lines, constant fields) and `text size`
   over the cells (a shape dispatch). A write that would make a 65th line is dropped and the first one posts
-  (docs/DESIGN-compat.md "Static capacities"). Refused by name: `text fromlist` (Q4), `text tolist` / `search` /
+  (docs/DESIGN-compat.md "Static capacities"). `text fromlist` is `text define`'s `set` of its list's atoms (a
+  bang an empty list), under the same rules; a bang into `text get` / `text delete` (a float method only) is Pd's
+  post `text get: no method for 'bang'` as the queue's `error` print, and nothing is sent. Probes: the ptf rows of
+  `tests/cases/textfl.mk` and the `pnm_text*` rows of `tests/cases/nomethod.mk`. Refused by name: `text fromlist`
+  without a name, with `-s` or of a list `set` refuses, `text tolist` / `search` /
   `sequence` over a written text and a `text get` field from its inlets (`PD_TEXT_WRITTEN_READER_REFUSAL`), `text
   set`'s field inlet, a constant line number below 0, `-k` contents with an unterminated last line or more than 64
   lines, a `set` / `addline` leaving an unterminated line or holding a run-time symbol, `sort`, `read`, `write`.
@@ -301,8 +309,8 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
   the p200 rows of `tests/cases/vanobj.mk` (ELSE-style queue and store patterns); unit
   tests: `control/text4_tests.rs`. `text sequence` over a written text (with and without `-g`, `-w`, `line` /
   `step` / `bang`): the onset is an atom index in a cell, found in the line layout at run time; probes
-  the p216 rows of `tests/cases/vanobj.mk`, tests `control/text5_tests.rs`. Left: `text tolist` /
-  `fromlist` over a written text (run-time length, K8), `text sequence -g` over a written text whose line has two
+  the p216 rows of `tests/cases/vanobj.mk`, tests `control/text5_tests.rs`. Left: `text tolist` over a written
+  text and a `text fromlist` list with a run-time symbol (run-time length, K8), `text sequence -g` over a written text whose line has two
   symbols in a row or ends in `,` (`PD_TEXT_SEQ_WRITTEN_G_REFUSAL`), a run-time field number into `text set`,
   `sort`, and a `;` remote part whose receiver is the symbol `;` / `,`; each keeps its named refusal
   (`PD_TEXT_WRITTEN_READER_REFUSAL` now names `tolist` only).
@@ -421,7 +429,7 @@ cap each, Q4 (a), Q5 (b), Q7 (a); every mode stays static (one fixed, host-alloc
 - **Q3 caps.** A finite symbol set or a text's shape set above a cap is treated as open / refused. Options: one cap
   (e.g. 4096 symbols, 64 shapes) or per-target caps (smaller on Cortex-M). Recommendation: one cap now, measured on the
   steps' probes; revisit with an OWL measurement.
-- **Q4 run-time-length lists.** `text tolist` / `fromlist` over written texts, `list` objects with run-time lengths,
+- **Q4 run-time-length lists.** `text tolist` over written texts, `text fromlist` of run-time symbols, `list` objects with run-time lengths,
   `text get` of a whole line without a shape set all need messages whose length is known only at run time. Options:
   (a) keep them refused (shape sets cover the census's stacks and stores); (b) a later design for vector messages in
   the queue. Recommendation: (a) now, (b) as a backlog item when a measured patch needs it.
