@@ -1,7 +1,9 @@
 //! The pd modes' load-time loadbang order (`hvinit::pd_init_order`, Pd's `canvas_loadbang` walk, src/g_canvas.c
 //! 1137-1180 at f009fd8d): on hand-built canvas trees, on patches the front end loads from abstraction files, on
 //! the static schedule and on the run-time queue; hvcc mode keeps hvcc's depth rule.
-use super::{pd_canvas_ranks, pd_init_order};
+use super::{
+    init_priority, is_hv_init_recv, order_init, pd_canvas_ranks, pd_init_order, recv_bound, InitRx,
+};
 use crate::control::*;
 use crate::pdparse::{CompatMode, PdCanvas, SUB_BASE};
 use std::collections::BTreeMap;
@@ -224,4 +226,91 @@ fn jp348_loaded_queue() {
         );
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A census, opt-in (`--ignored`; the gates skip it): for each `<mode> <patch.pd>` line of the file
+/// `$PDLANG_LBORDER_ROWS`, the patch's init receivers (its loadbangs and GUI init loadbangs, after `desugar_gui`) in
+/// the order hvcc's rule gives them (`order_init` on the nesting depth and file serial, as both schedules ordered
+/// them in every mode before Pd's walk) and in Pd's walk (`pd_init_order`), one line each to `$PDLANG_LBORDER_OUT`:
+/// `<mode> <patch> same|differs|...`, then the two orders. A loadbang is named by the label of the `print` it feeds
+/// directly, else by its canvas and box. A library expansion's loadbang (made inside `ControlPlan::build`) is not
+/// listed: it fires first under both rules.
+#[test]
+#[ignore]
+fn lborder_census() {
+    let rows = std::env::var("PDLANG_LBORDER_ROWS").expect("PDLANG_LBORDER_ROWS");
+    let outp = std::env::var("PDLANG_LBORDER_OUT").expect("PDLANG_LBORDER_OUT");
+    let mut out = String::new();
+    for line in std::fs::read_to_string(rows).unwrap().lines() {
+        let mut w = line.split_whitespace();
+        let (Some(m), Some(path)) = (w.next(), w.next()) else {
+            continue;
+        };
+        let mode = match m {
+            "libpd" => CompatMode::Libpd,
+            "pdlang" => CompatMode::Pdlang,
+            _ => CompatMode::Hvcc,
+        };
+        let Ok(text) = std::fs::read_to_string(path) else {
+            out.push_str(&format!("{} {} unreadable\n", m, path));
+            continue;
+        };
+        let Ok((mut p, _)) = crate::pdtree::load_patch_file_mode(path, &text, mode) else {
+            out.push_str(&format!("{} {} load-error\n", m, path));
+            continue;
+        };
+        p.compat = mode;
+        let d = desugar_gui(&p);
+        let lbs: Vec<&Node> = d
+            .nodes
+            .iter()
+            .filter(|n| n.kind == NodeKind::Object && n.name == "loadbang")
+            .collect();
+        let name = |i: usize| {
+            let to_print = d
+                .edges
+                .iter()
+                .filter(|e| e.src_node == i)
+                .filter_map(|e| d.node(e.dst_node))
+                .find(|n| n.name == "print");
+            match to_print {
+                Some(n) => format!("print:{}", n.body.first().cloned().unwrap_or_default()),
+                None => format!("c{}#{}", i / SUB_BASE, i % SUB_BASE),
+            }
+        };
+        let names = |v: &[usize]| v.iter().map(|i| name(*i)).collect::<Vec<_>>().join(",");
+        let rx: Vec<InitRx<usize>> = lbs
+            .iter()
+            .map(|n| {
+                let (dep, s) = d.nesting.get(&n.index).cloned().unwrap_or((1, n.index));
+                InitRx {
+                    idx: n.index,
+                    explicit: init_priority(n).ok().flatten(),
+                    rdepth: if is_hv_init_recv(n) { dep } else { dep + 1 },
+                    serial: s,
+                }
+            })
+            .collect();
+        let bound = recv_bound(&d).max(lbs.len());
+        let idx: Vec<usize> = lbs.iter().map(|n| n.index).collect();
+        let pd = pd_init_order(&d.pd_canvases, &idx, |_| None);
+        match order_init(&rx, bound) {
+            Ok(hv) => out.push_str(&format!(
+                "{} {} {} hvcc-rule=[{}] pd-walk=[{}]\n",
+                m,
+                path,
+                if hv == pd { "same" } else { "differs" },
+                names(&hv),
+                names(&pd)
+            )),
+            Err((_, why)) => out.push_str(&format!(
+                "{} {} hvcc-rule-refused ({}) pd-walk=[{}]\n",
+                m,
+                path,
+                why.split(':').next().unwrap_or(""),
+                names(&pd)
+            )),
+        }
+    }
+    std::fs::write(outp, out).unwrap();
 }
