@@ -3,10 +3,8 @@
 #
 #   ci/run.sh quick   # tool versions + cargo fmt --check + clippy -D warnings + cargo test + the layering
 #                     # guard + the harness self-tests (incl. ci/logsum.py --self-test)
-#   ci/run.sh full    # quick, THEN: emit test-osc.pd (render-emit-mul{,-wasm,-arm}) and link it per target;
-#                     # CLI hygiene; the user-guide example; committed-ref cmps (native/wasm/arm, -O0);
-#                     # per-target SNR-cluster parity: native vs native hvcc (gcc), wasm vs the emcc oracle
-#                     # (hvcc's C built with emcc 6.0.13; the native-hvcc number beside it, not gated);
+#   ci/run.sh full    # quick, THEN: emit test-osc.pd (render-emit-mul{-wasm,-arm}) and link it for wasm32 and
+#                     # ARM; CLI hygiene; the user-guide example; committed-ref cmps (native/wasm/arm, -O0);
 #                     # the quick corpus sweep (harness/sweep.py --corpus --quick, --jobs 8 on >= 16 cores
 #                     # else 4), failing on any failing row;
 #                     # per mode of PDREF_GATE_MODES: pdcheck, the gated pdref leg (harness/pdref.py vs
@@ -258,10 +256,11 @@ quick () {
   echo "quick tier: PASS"
 }
 
-# Build pdlang once; emit + link the per-target candidate renderers. Every
-# emit compiles the upstream test-osc.pd FILE ($PATCH) through the graph walk
-# (render-emit-mul{,-wasm,-arm}); ref_cmps compares -O0 copies of them with the
-# committed refs harness/testdata/pdlang_render*.
+# Build pdlang once; emit test-osc.pd (the upstream FILE $PATCH) through the graph walk
+# (render-emit-mul{-wasm,-arm}) and link the wasm32 and ARM objects with the render shims;
+# ref_cmps compares -O0 copies of the three render-ABI emits (render-emit-mul{,-wasm,-arm})
+# with the committed refs harness/testdata/pdlang_render*. test-osc.pd's renders vs hvcc
+# are the compliance suite's rows hvsignal-test-osc-hvcc{,-wasm32,-thumbv7em} (the tests leg).
 build_candidates () {
   cd "$SRC" || fail "cannot cd to $SRC"
   say "cargo build"
@@ -269,23 +268,15 @@ build_candidates () {
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
   [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
 
-  # These candidates are compared with hvcc (parity, parity_wasm), so each emit names hvcc mode
-  # explicitly (the driver's default mode is pdlang) and exposes every receive, as hvcc does.
+  # Each emit names hvcc mode explicitly (the driver's default mode is pdlang) and exposes every
+  # receive, as hvcc does: the committed refs are hvcc mode's IR.
   local hv=(-fcompat=hvcc --host-receive-all)
-  say "emit + link NATIVE candidate (render-emit-mul test-osc.pd ${hv[*]})"
-  "$BIN" render-emit-mul "$PATCH" "$BUILD/pdlang_render.o" "$BUILD/pdlang_render.ll" "${hv[@]}" >/dev/null \
-    || fail "native emit failed"
-  gcc -O2 -o "$BUILD/pdlang_native" "$HARNESS/pdlang_render_shim.c" "$BUILD/pdlang_render.o" -lm \
-    || fail "native link failed"
-  NATIVE_CAND="$BUILD/pdlang_native"
-
-  say "emit + link WASM candidate (render-emit-mul-wasm test-osc.pd ${hv[*]})"
+  say "emit + link WASM (render-emit-mul-wasm test-osc.pd ${hv[*]})"
   "$BIN" render-emit-mul-wasm "$PATCH" "$BUILD/pdlang_render_wasm.o" "$BUILD/pdlang_render_wasm.ll" "${hv[@]}" >/dev/null \
     || fail "wasm emit failed"
   "$WASI_CLANG" --target="$WASI_TARGET" --sysroot="$WASI_SYSROOT" -O2 \
     -o "$BUILD/pdlang_render.wasm" "$HARNESS/pdlang_render_shim_wasm.c" "$BUILD/pdlang_render_wasm.o" \
     || fail "wasm link failed"
-  export PDLANG_WASM="$BUILD/pdlang_render.wasm"   # set here, never taken from the caller's environment
 
   say "emit + hard-float link ARM (render-emit-mul-arm test-osc.pd ${hv[*]}; thumbv7em, no run: D16)"
   "$BIN" render-emit-mul-arm "$PATCH" "$BUILD/pdlang_render_arm.o" "$BUILD/pdlang_render_arm.ll" "${hv[@]}" >/dev/null \
@@ -317,9 +308,10 @@ build_candidates () {
   [ "$unknown" = "0" ] || fail "arm cortex-m7 object has $unknown instructions the M7 does not decode"
   echo "arm cortex-m7: link OK"
 
-  # The candidates above run the IR mid-end (-O2, the default). The committed refs pin the
-  # lowering's IR, so ref_cmps compares -O0 emits of the same patch, written to $BUILD/O0/.
-  say "emit -O0 copies of the three candidates for the committed-ref cmps"
+  # The emits above run the IR mid-end (-O2, the default). The committed refs pin the
+  # lowering's IR, so ref_cmps compares -O0 emits of the same patch (native, wasm and arm),
+  # written to $BUILD/O0/.
+  say "emit -O0 copies of the three render-ABI emits for the committed-ref cmps"
   mkdir -p "$BUILD/O0"
   local c
   for c in "" -wasm -arm; do
@@ -415,28 +407,6 @@ ref_cmps () {
   fi
 }
 
-# Run the SNR-cluster oracle for one candidate; fail if sub-threshold.
-parity () {
-  local label="$1" cand="$2"
-  say "parity ($label): snr_cluster(hvcc, pdlang_$label)"
-  python3 "$HARNESS/harness.py" "$PATCH" --n 1 --candidate "$cand"
-  local rc=$?
-  [ $rc -eq 0 ] || fail "$label parity sub-threshold / geometry mismatch (harness rc=$rc)"
-  echo "parity ($label): PASS"
-}
-
-# wasm leg: the oracle is hvcc's C built with emcc and run under the image's wasmtime
-# (harness/emcc_oracle.py, in-container mode). Its snr_cluster(emcc_hvcc, candidate)
-# GOVERNS the exit code; the native-hvcc (gcc/glibc) number is printed beside it as a
-# secondary, non-gating line.
-parity_wasm () {
-  say "parity (wasm): snr_cluster(emcc_hvcc, pdlang_wasm)  [native-hvcc beside, not gated]"
-  python3 "$HARNESS/emcc_oracle.py" "$PATCH" --n 1 --candidate "$HARNESS/wasm_candidate.sh"
-  local rc=$?
-  [ $rc -eq 0 ] || fail "wasm parity vs the emcc oracle sub-threshold / geometry mismatch (emcc_oracle rc=$rc)"
-  echo "parity (wasm, emcc oracle): PASS"
-}
-
 # quick corpus sweep leg of `full`: every corpus row at N=1 native / 1 emcc hvcc, on the
 # binary build_candidates built. Jobs: 8 on a host with >= 16 cores (nproc), else 4
 # (--jobs 8 roughly halves the leg's wall time on a 16-core host).
@@ -467,8 +437,6 @@ full () {
   example_run "$BIN"
   inexact_gate_run "$BIN"  # -fmath=host / -fprecision=single vs the default build, within the tolerance limits
   ref_cmps
-  parity "native" "$NATIVE_CAND"
-  parity_wasm
   sweep_quick
   local mode
   for mode in $PDREF_GATE_MODES; do  # per compat mode: pdcheck + the gated pdref leg
@@ -482,7 +450,7 @@ full () {
   vanilla_inv_run "$BIN"
   fm_gate_run "$BIN"
   plib_gate_run "$BIN"
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; every check of the compliance test suite (tests/: expr~, fexpr~, control expr (expr~ and control expr in hvcc mode vs hvcc's own C too, native and wasm32, a thumbv7em link) and the table signal objects tabread~ / tabread4~ / tabwrite~ / tabosc4~ / tabplay~, value / v, switch~, the array subcommands, run-time tables, constant set / symbol re-targets, route with symbol arguments, tabsend~ / tabreceive~, vsnapshot~, print~, delread~'s delay time and live control in reblocked canvases, the built-in C externals lrshift~ / bob~ / choice and loop~ compiled from a descriptor loaded with --ext-path vs libpd, and hvcc-mode tabread~ / tabread4~, tabwrite~, tabosc4~, the cyclone signal objects, host MIDI input and output, and host parameters, their descriptors and the run-time control they drive vs hvcc's own C, and the maths objects' -fmath=host builds with the libm map, byte for byte the default build's render, among its rows) passes; the C externals library of externals/build.sh builds for native, wasm32 and thumbv7em, its avg~ / lrshift~ / choice patches render bit for bit equal natively and on wasm32 under wasmtime (the choice patch reaches the shim's heap-full exit there too), an avg~ patch links for thumbv7em with the OWL flags and its -emit-header names the library and the setup symbols (extlib); FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv)"
+  say "full tier: PASS (refs identical; arm links; quick corpus sweep passes; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; every check of the compliance test suite (tests/: expr~, fexpr~, control expr (expr~ and control expr in hvcc mode vs hvcc's own C too, native and wasm32, a thumbv7em link) and the table signal objects tabread~ / tabread4~ / tabwrite~ / tabosc4~ / tabplay~, value / v, switch~, the array subcommands, run-time tables, constant set / symbol re-targets, route with symbol arguments, tabsend~ / tabreceive~, vsnapshot~, print~, delread~'s delay time and live control in reblocked canvases, the built-in C externals lrshift~ / bob~ / choice and loop~ compiled from a descriptor loaded with --ext-path vs libpd, and hvcc-mode tabread~ / tabread4~, tabwrite~, tabosc4~, the cyclone signal objects, host MIDI input and output, and host parameters, their descriptors and the run-time control they drive vs hvcc's own C, and the maths objects' -fmath=host builds with the libm map, byte for byte the default build's render, among its rows) passes; the C externals library of externals/build.sh builds for native, wasm32 and thumbv7em, its avg~ / lrshift~ / choice patches render bit for bit equal natively and on wasm32 under wasmtime (the choice patch reaches the shim's heap-full exit there too), an avg~ patch links for thumbv7em with the OWL flags and its -emit-header names the library and the setup symbols (extlib); FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv)"
 }
 
 # bench tier: MEASUREMENT, not a pass/fail gate. harness/bench_pd.py (hvcc speed patches + kernel

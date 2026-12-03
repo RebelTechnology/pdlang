@@ -1,21 +1,28 @@
 //! A `pd @hv_obj <type>` box of a type pdlang does not collapse (`log2` / `log10`) is an object of hvcc's internal IR, a
 //! non-goal: the loader refuses it at the box, in every mode, before any later check sees the patch ([`hv_ir_box`]).
-//! The probes are `harness/testdata/hvir/`.
+//! The refused probes are the compliance suite's `tests/patches/hvrefused/phvir_*.pd` (also its `refused` rows); the
+//! one that loads, `phvir_log2.pd`, is in `harness/testdata/hvir/`.
 
 use super::*;
 use crate::pdparse::CompatMode;
 
 const MODES: [CompatMode; 3] = [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang];
 
-/// The probe `name` of `harness/testdata/hvir/`: its path (for the abstraction lookup) and text.
-fn probe(name: &str) -> (String, String) {
-    let p = format!(
-        "{}/../../harness/testdata/hvir/{}",
-        env!("CARGO_MANIFEST_DIR"),
-        name
-    );
+/// The probe `name` in `dir` (relative to the repository root): its path (for the abstraction lookup) and text.
+fn probe_in(dir: &str, name: &str) -> (String, String) {
+    let p = format!("{}/../../{}/{}", env!("CARGO_MANIFEST_DIR"), dir, name);
     let t = std::fs::read_to_string(&p).expect("probe");
     (p, t)
+}
+
+/// The refused probe `name` of `tests/patches/hvrefused/`.
+fn probe(name: &str) -> (String, String) {
+    probe_in("tests/patches/hvrefused", name)
+}
+
+/// The probe `phvir_log2.pd` of `harness/testdata/hvir/`, which loads.
+fn log2_probe() -> (String, String) {
+    probe_in("harness/testdata/hvir", "phvir_log2.pd")
 }
 
 /// The load of probe `name` in `mode`: its diagnostics when refused, else `None`.
@@ -83,7 +90,7 @@ fn an_ir_box_in_an_abstraction_is_refused_in_the_abstraction_file() {
 
 #[test]
 fn log2_and_log10_still_collapse_and_load() {
-    let (p, t) = probe("phvir_log2.pd");
+    let (p, t) = log2_probe();
     let names: Vec<String> = parse_patch_file(&p, &t)
         .expect("parses")
         .nodes
@@ -105,7 +112,7 @@ fn log2_and_log10_still_collapse_and_load() {
 #[test]
 fn a_log2_box_with_arguments_is_read_as_before() {
     // not collapsed (pdparse's eligibility rule), and not refused as an IR box: its type is one pdlang models
-    let (p, t) = probe("phvir_log2.pd");
+    let (p, t) = log2_probe();
     let t = t.replace("pd @hv_obj log2;", "pd @hv_obj log2 3;");
     let f = PdFile::parse(&p, &t);
     assert!(hv_ir_box(&f).is_none());
