@@ -135,7 +135,7 @@ pub fn run(module: &Module, tm: &TargetMachine, level: u8) -> Result<(), String>
 }
 
 /// The values of the sample loops' unroll limit (`-fsample-unroll=`, [`run_unroll`]).
-pub const SAMPLE_UNROLL_VALUES: [u8; 3] = [1, 2, 4];
+pub const SAMPLE_UNROLL_VALUES: [u8; 4] = [1, 2, 4, 8];
 
 /// The sample loops' unroll limit [`run`] uses: the driver's without `-fsample-unroll=` and the `render-emit-*`
 /// commands'. docs/BENCH.md "Cortex-M runtime unrolling" holds the measurements it was chosen from.
@@ -147,8 +147,9 @@ pub const DEFAULT_SAMPLE_UNROLL: u8 = 2;
 /// `getUnrollingPreferences`), so a sample loop of the host's trip count `n` is in the object 7 times: faster on the
 /// device, and larger (hvcc's test-osc in hvcc mode: a 1132-byte `pdlang_process`, 204 bytes rolled). `1` keeps every
 /// sample loop rolled ([`no_runtime_unroll`]); `4` is the cost model's own choice, which never runtime-unrolls by
-/// more than 4; `2` unrolls by 2 the sample loops the cost model runtime-unrolls ([`cap_runtime_unroll`]) and leaves
-/// the others rolled. A loop of a constant trip count (a full tick run's 64 samples) is unrolled as the cost model
+/// more than 4; `2` and `8` unroll by 2 or 8 the sample loops the cost model runtime-unrolls ([`cap_runtime_unroll`])
+/// and leave the others rolled (at 8 the remainder of up to 7 samples is unrolled too, so such a loop's code is
+/// about twice its code at 4: test-osc's thumbv7em `.text` 1324 -> 2432 bytes). A loop of a constant trip count (a full tick run's 64 samples) is unrolled as the cost model
 /// says at every value. Only branch metadata changes, so the output does not move.
 pub fn run_unroll(
     module: &Module,
@@ -311,16 +312,16 @@ pub fn no_runtime_unroll(module: &Module) -> usize {
 /// The prefix of the marker [`cap_runtime_unroll`] puts on each sample loop of its trial copy, `<prefix><k>`.
 const TRIAL_MARK: &str = "pdlang.sample_loop.";
 
-/// Limit to `n` the runtime unroll of the sample loops the cost model runtime-unrolls in `module`, and keep the
-/// other sample loops rolled; returns how many loops got the limit. `llvm.loop.unroll.count` alone would not do:
+/// Set to `n` the runtime unroll of the sample loops the cost model runtime-unrolls in `module`, and keep the
+/// other sample loops rolled; returns how many loops got the count. `llvm.loop.unroll.count` alone would not do:
 /// LLVM's unroller takes it as a pragma and unrolls by it whatever the cost model says, also a loop the cost model
 /// leaves alone (a body with a libm call: hvcc mode's `speed/test-00-fire` 10702 -> 22914 `.text` bytes,
 /// docs/BENCH.md). So the pipeline `passes` first runs for `tm` on a copy of `module` whose sample loops carry a
 /// marker each ([`runtime_unrolled`]); in `module` a loop the unroller runtime-unrolled there gets
 /// `llvm.loop.unroll.count n`, every other sample loop `llvm.loop.unroll.runtime.disable` ([`no_runtime_unroll`]).
 /// The copy's decision is the one the pipeline makes on `module`: the two differ in loop metadata only, which no
-/// pass before the unroller reads. Only `n` below the cost model's count (4) caps anything: [`run_unroll`] calls it
-/// for 2. It doubles the mid-end's time on the object.
+/// pass before the unroller reads. [`run_unroll`] calls it for 2 (below the cost model's count, 4) and 8 (above it;
+/// still only the loops the cost model chose get the count). It doubles the mid-end's time on the object.
 pub fn cap_runtime_unroll(
     module: &Module,
     tm: &TargetMachine,
@@ -1207,6 +1208,25 @@ mod tests {
         }
     }
 
+    /// test-osc on thumbv7em (cortex-m4 and cortex-m7), `-fsample-unroll=8`: the sample loop, which the cost model
+    /// runtime-unrolls by 4, is unrolled by 8 (30 `dac~` stores: a body of 8 samples and 7 remainder samples) with
+    /// `llvm.loop.unroll.count 8`; its `.text` is larger than at 4.
+    #[test]
+    fn thumbv7em_sample_loop_unrolls_by_8() {
+        for tm in arm_tms() {
+            let (obj, ir) = osc_object(&tm, 8);
+            assert_eq!(process_stores(&ir), 30, "{}", ir);
+            let t = text_bytes(&obj);
+            let t4 = text_bytes(&osc_object(&tm, 4).0);
+            assert!(
+                ir.contains("!{!\"llvm.loop.unroll.count\", i32 8}"),
+                "{}",
+                ir
+            );
+            assert!(t4 < t, ".text {} / {}", t4, t);
+        }
+    }
+
     /// A sample loop the cost model does not unroll (`exp~`'s `expf` call in the body) stays rolled at every
     /// `-fsample-unroll=` value, the objects byte-identical, on cortex-m4 and cortex-m7; the plain pragma
     /// `llvm.loop.unroll.count 2` would unroll it (6 stores, a larger `.text`), which is why [`cap_runtime_unroll`]
@@ -1217,7 +1237,7 @@ mod tests {
             let ctx = Context::create();
             let (obj1, ir1) = object_of(&exp_ctx_module(&ctx), &tm, 1);
             assert_eq!(process_stores(&ir1), 2, "{}", ir1);
-            for n in [2, 4] {
+            for n in [2, 4, 8] {
                 let (obj, ir) = object_of(&exp_ctx_module(&ctx), &tm, n);
                 assert_eq!(process_stores(&ir), 2, "{} {}", n, ir);
                 assert_eq!(obj, obj1, "{:?} {}", tm.get_triple(), n);
@@ -1231,7 +1251,7 @@ mod tests {
     /// hvcc's test-osc in hvcc mode on thumbv7em (cortex-m4 and cortex-m7) at `-Os` ([`run`], its default
     /// unroll 1): every defined function `optsize`, the sample loop rolled (two `dac~` stores), and a `.text` at
     /// most hvcc's 1056 bytes of patch code (G4) and no larger than `-O2 -fsample-unroll=1`'s (docs/BENCH.md
-    /// "Cortex-M runtime unrolling" records the three sizes this prints). An `-Os` object with the unroll 2 or 4
+    /// "Cortex-M runtime unrolling" records the three sizes this prints). An `-Os` object with the unroll 2, 4 or 8
     /// is the same object: the cost model runtime-unrolls no `optsize` loop.
     #[test]
     fn thumbv7em_os_is_no_larger_than_hvcc() {
@@ -1268,7 +1288,7 @@ mod tests {
                 o2u1
             );
             // `optsize` stops the Arm cost model's runtime unroll: a larger limit unrolls nothing more.
-            for n in [2, 4] {
+            for n in [2, 4, 8] {
                 let ctx = Context::create();
                 let (o, irn) = object_at(&osc_ctx_module(&ctx), &tm, OS_LEVEL, n);
                 assert_eq!(process_stores(&irn), 2, "{} {}", n, irn);
@@ -1277,12 +1297,12 @@ mod tests {
         }
     }
 
-    /// [`run_unroll`] takes 1, 2 and 4 only.
+    /// [`run_unroll`] takes 1, 2, 4 and 8 only.
     #[test]
     fn run_unroll_refuses_other_counts() {
         let ctx = Context::create();
         let tm = m7_tm();
-        for n in [0, 3, 8] {
+        for n in [0, 3, 16] {
             let m = osc_ctx_module(&ctx);
             let e = run_unroll(&m, &tm, 2, n).unwrap_err();
             assert_eq!(e, format!("invalid sample-loop unroll count {}", n));
@@ -1300,7 +1320,7 @@ mod tests {
                 "{:?}",
                 tm.get_triple()
             );
-            for n in [2, 4] {
+            for n in [2, 4, 8] {
                 let (obj, ir) = osc_object(&tm, n);
                 assert_eq!(ir, ir0, "{:?} {}", tm.get_triple(), n);
                 assert_eq!(obj, obj0, "{:?} {}", tm.get_triple(), n);
