@@ -115,7 +115,7 @@ In order, each leg failing the tier:
 
 1. `quick`.
 2. `cargo build`; emit `test-osc.pd` from `$PDLANG_HVCC_SRC/tests/pd/signal/` with
-   `render-emit-mul{,-wasm,-arm} -fcompat=hvcc` and link it: native (gcc), wasm (wasi-sdk,
+   `render-emit-mul{-wasm,-arm} -fcompat=hvcc` and link it: wasm (wasi-sdk,
    `wasm32-wasip1`), ARM hard-float (`-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16
    --specs=nosys.specs`, no `.f64` instruction allowed; linked, not run).
 3. CLI hygiene, from an empty directory (`docs/CLI.md`): `--help` / `-h` print the usage on stdout
@@ -131,19 +131,17 @@ In order, each leg failing the tier:
    (`-fmath=host` with the OWL map within the tolerance limits, pdlang, libpd and hvcc mode, and
    `-fprecision=single` in pdlang and libpd mode, with and without `-fmath=host`; skipped without
    `PDLANG_OWLPROG_SRC`; `docs/DESIGN-inexact.md` section 4).
-5. [Committed refs](#committed-refs): `-O0` emits of the three candidates vs `harness/testdata/pdlang_render*`.
-6. SNR-cluster parity on `test-osc.pd`, ≥ 90 dB: native = `harness/harness.py --n 1 --candidate`
-   (vs hvcc built with gcc 13.3); wasm = `harness/emcc_oracle.py --n 1 --candidate
-   harness/wasm_candidate.sh` (vs hvcc's C built with emcc and run under wasmtime; this number
-   gates, the native-hvcc number is printed beside it).
-7. The quick corpus sweep: `harness/sweep.py --corpus harness/corpus.txt --quick --jobs J`
+5. [Committed refs](#committed-refs): `-O0` emits of `test-osc.pd` (`render-emit-mul{,-wasm,-arm}`) vs
+   `harness/testdata/pdlang_render*`.
+6. The quick corpus sweep: `harness/sweep.py --corpus harness/corpus.txt --quick --jobs J`
    (J = 8 when `nproc` ≥ 16, else 4); fails on any failing row.
-8. For each mode of `PDREF_GATE_MODES` (`libpd pdlang`): `pdcheck --compat <mode>`, the pdref gate,
+7. For each mode of `PDREF_GATE_MODES` (`libpd pdlang`): `pdcheck --compat <mode>`, the pdref gate,
    the plibpd gate and the fmpd gate (see [Compatibility modes](#compatibility-modes)).
-9. `tests` (among its rows the `-fmath=host` builds with the libm map, byte for byte the default build's render
-   and with no transcendental libm call left: the `-fmathhost` rows of `tests/cases/hostmath.mk`, and hvcc
-   mode's expected refusals: the `refused` rows of `tests/cases/hvrefused.mk`, and one probe per row of mainline
-   hvcc's `supported.md`: the rows of `tests/cases/hvscope.mk`),
+8. `tests` (among its rows the `-fmath=host` builds with the libm map, byte for byte the default build's render
+   and with no transcendental libm call left: the `-fmathhost` rows of `tests/cases/hostmath.mk`, hvcc
+   mode's expected refusals: the `refused` rows of `tests/cases/hvrefused.mk`, one probe per row of mainline
+   hvcc's `supported.md`: the rows of `tests/cases/hvscope.mk`, and hvcc's own signal test patches, among them
+   `test-osc.pd` vs hvcc's C on native, wasm32 and thumbv7em: the rows of `tests/cases/hvsignal.mk`),
    `extlib`, `vanilla-inv`, `fm-gate`, `plib-gate` (below).
 
 ### Legs vs hvcc
@@ -346,8 +344,8 @@ In order, each leg failing the tier:
 
 ## Compatibility modes
 
-pdlang's default is `-fcompat=pdlang`. Every leg that compares pdlang with hvcc (the emit / link
-candidates, parity, sweep, tests (its hvcc goldens and `refused` rows, among them the `hvscope` rows),
+pdlang's default is `-fcompat=pdlang`. Every leg that compares pdlang with hvcc (the
+render-ABI emits, sweep, tests (its hvcc goldens and `refused` rows, among them the `hvscope` rows),
 fm, plib) passes `-fcompat=hvcc` explicitly. The legs against libpd pass
 `-fcompat=<mode>` for each mode they cover: pdcheck and the pdref / plibpd / fmpd gates for each mode
 of `PDREF_GATE_MODES` (one list in `ci/run.sh`; adding a mode is one word there), the other libpd

@@ -28,6 +28,16 @@ fn ev(name: &str) -> String {
     .expect("evidence patch")
 }
 
+/// The compliance suite's hvcc-mode refusal patch `name` (`tests/patches/hvrefused/`, also its `refused` rows).
+fn hvrefused(name: &str) -> String {
+    std::fs::read_to_string(format!(
+        "{}/tests/patches/hvrefused/{}",
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
+        name
+    ))
+    .expect("hvrefused patch")
+}
+
 /// (ts, label, atoms-as-text) of the reference trace.
 fn tr(p: &TimedPlan, sr: f64, horizon: u64) -> Vec<(u32, String, String)> {
     p.trace_at(sr, horizon)
@@ -291,7 +301,7 @@ fn timed_refusals() {
         ("r09_pipe_two_args.pd", TIMED_PIPE_ARGS),
         ("r10_del_overflow_inf.pd", TIMED_MS_REFUSAL),
     ] {
-        let pd = ev(&format!("ctltimed-cycle45/herr/{}", f));
+        let pd = hvrefused(f);
         let e = ControlPlan::build(&parse_patch(&pd).unwrap()).unwrap_err();
         assert!(e.contains(want), "{}: {}", f, e);
     }

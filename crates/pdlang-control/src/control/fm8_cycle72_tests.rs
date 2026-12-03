@@ -2,9 +2,20 @@ use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
 
 fn load(rel: &str) -> Patch {
+    load_in("harness/testdata/fm8-cycle72", rel)
+}
+
+/// The compliance suite's hvcc-mode refusal patch `rel` (`tests/patches/hvrefused/`, also its `refused` rows).
+fn hvrefused(rel: &str) -> Patch {
+    load_in("tests/patches/hvrefused", rel)
+}
+
+/// The probe `rel` in `dir` (relative to the repository root), loaded in hvcc mode.
+fn load_in(dir: &str, rel: &str) -> Patch {
     let path = format!(
-        "{}/harness/testdata/fm8-cycle72/{}",
+        "{}/{}/{}",
         concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
+        dir,
         rel
     );
     let text = std::fs::read_to_string(&path).expect("probe");
@@ -64,7 +75,7 @@ fn bf10_trigger_s_into_print() {
 
 #[test]
 fn bf10_trigger_s_elsewhere_keeps_refusal() {
-    let e = ControlPlan::build(&load("herr/e72b_trigger_s_into_float.pd")).expect_err("refused");
+    let e = ControlPlan::build(&hvrefused("e72b_trigger_s_into_float.pd")).expect_err("refused");
     assert!(e.ends_with(TRIGGER_S_REFUSAL), "{}", e);
     // a `t s` with an edge into a print's inlet 0 AND one into a float: refused (not every edge is a print)
     let pd = "#N canvas 0 0 400 300 10;\n#X obj 10 10 loadbang;\n#X msg 10 40 3;\n#X obj 10 70 t s s;\n\
@@ -106,6 +117,6 @@ fn bf11_pack_symbol_left_stores_hash() {
         vec!["K: 0x8FEA6375 5 0", "K: 7 5 0", "K: 0x6D60E6E 0x27F6E557 0"]
     );
     let e =
-        ControlPlan::build(&load("herr/e72c_pack_symbol_left_into_float.pd")).expect_err("refused");
+        ControlPlan::build(&hvrefused("e72c_pack_symbol_left_into_float.pd")).expect_err("refused");
     assert!(e.contains("a symbol into `f` / `float`"), "{}", e);
 }

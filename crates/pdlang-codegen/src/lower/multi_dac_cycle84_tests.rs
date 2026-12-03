@@ -4,9 +4,15 @@
 use super::*;
 
 fn load(rel: &str) -> Patch {
+    load_in("harness/testdata/dac-cycle84", rel)
+}
+
+/// The probe `rel` in `dir` (relative to the repository root).
+fn load_in(dir: &str, rel: &str) -> Patch {
     let path = format!(
-        "{}/harness/testdata/dac-cycle84/{}",
+        "{}/{}/{}",
         concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
+        dir,
         rel
     );
     let text = std::fs::read_to_string(&path).expect("probe");
@@ -67,28 +73,29 @@ fn several_dacs_sum_in_hvcc_order() {
 #[test]
 fn several_dacs_refusals_name_their_cause() {
     let ctx = Context::create();
+    // the compliance suite's hvcc-mode refusal patches (`tests/patches/hvrefused/`, also its `refused` rows)
     let err = |rel: &str| -> String {
-        match build_module_from_graph(&ctx, "m", &load(rel)) {
+        match build_module_from_graph(&ctx, "m", &load_in("tests/patches/hvrefused", rel)) {
             Err(e) => e,
             Ok(_) => panic!("{}: must be refused", rel),
         }
     };
     // two sub-patches whose dac~ adds are both first reached from ONE root dac~ (a fan-in): not proven
-    let e = err("herr/d84e_sameleaf.pd");
+    let e = err("d84e_sameleaf.pd");
     assert!(
         e.contains("cannot prove hvcc's order of the adds") && e.contains("same leaf"),
         "{}",
         e
     );
     // a no-arg dac~ has two inlets (hvcc rejects a third)
-    let e = err("herr/d84e_noarg_inlet2.pd");
+    let e = err("d84e_noarg_inlet2.pd");
     assert!(
         e.contains("has 2 inlet(s) but node 1 connects to inlet 2"),
         "{}",
         e
     );
     // several dac~, none connected: refused as the one-dac~ case is
-    let e = err("herr/d84e_all_unconnected.pd");
+    let e = err("d84e_all_unconnected.pd");
     assert!(
         e.contains("no `dac~` of the patch (nodes 0, 1) has a connected inlet"),
         "{}",

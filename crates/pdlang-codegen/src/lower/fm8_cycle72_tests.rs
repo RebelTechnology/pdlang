@@ -1,9 +1,15 @@
 use super::*;
 
 fn load(rel: &str) -> Patch {
+    load_in("harness/testdata/fm8-cycle72", rel)
+}
+
+/// The probe `rel` in `dir` (relative to the repository root), loaded in hvcc mode.
+fn load_in(dir: &str, rel: &str) -> Patch {
     let path = format!(
-        "{}/harness/testdata/fm8-cycle72/{}",
+        "{}/{}/{}",
         concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
+        dir,
         rel
     );
     let text = std::fs::read_to_string(&path).expect("probe");
@@ -44,7 +50,8 @@ fn delread_signal_edge_dropped() {
 #[test]
 fn delread_other_edges_keep_refusal() {
     // a control message into delread~ (the [D1] re-seek path): refused (the control part's text first)
-    let p = load("herr/e72a_ctl_float_into_delread.pd");
+    // the compliance suite's hvcc-mode refusal patch (also its `refused` row)
+    let p = load_in("tests/patches/hvrefused", "e72a_ctl_float_into_delread.pd");
     let e = match DelayPlan::build(&p) {
         Err(e) => e,
         Ok(_) => panic!("e72a: refused"),

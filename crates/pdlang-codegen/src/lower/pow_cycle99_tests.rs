@@ -4,16 +4,28 @@
 //! `llvm.pow.f32` (= libm `powf`, no guard on either operand), pd2hv's `var 0` for an unconnected left inlet, k = 0 for a
 //! missing / non-number argument (with hvcc's warning), a control message into either inlet through the message-driven
 //! `sig~`, a dead `pow~` removed by hv2ir, and a connection into a let `pow~` does not have refused.
-//! Probes: `harness/testdata/pow-cycle99/probes/pw*.pd`; each expected signal is ALSO measured against hvcc native and emcc by
+//! Probes: `harness/testdata/pow-cycle99/probes/pw*.pd`, the refused ones (pw27, pw30-pw33) the compliance suite's
+//! `tests/patches/hvrefused/`; each expected signal is ALSO measured against hvcc native and emcc by
 //! `harness/forms/sweep-rows-pow99.txt` (harness/sweep.py), this module checks the lowering itself in the JIT.
 
 use super::*;
 use pdlang_front::pdparse::CompatMode;
 
 fn load(rel: &str) -> Patch {
+    load_in("harness/testdata/pow-cycle99/probes", rel)
+}
+
+/// The compliance suite's hvcc-mode refusal patch `rel` (`tests/patches/hvrefused/`, also its `refused` rows).
+fn hvrefused(rel: &str) -> Patch {
+    load_in("tests/patches/hvrefused", rel)
+}
+
+/// The probe `rel` in `dir` (relative to the repository root), loaded in hvcc mode.
+fn load_in(dir: &str, rel: &str) -> Patch {
     let path = format!(
-        "{}/harness/testdata/pow-cycle99/probes/{}",
+        "{}/{}/{}",
         concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
+        dir,
         rel
     );
     let text = std::fs::read_to_string(&path).expect("probe");
@@ -65,10 +77,10 @@ fn bits(v: &[f32]) -> Vec<u32> {
 const BS: usize = 480;
 const BLOCKS: usize = 12;
 
-/// The refusal text of `build_module_from_graph` on the probe `rel`.
+/// The refusal text of `build_module_from_graph` on the refusal patch `rel` (`tests/patches/hvrefused/`).
 fn refusal(rel: &str) -> String {
     let ctx = Context::create();
-    let r = build_module_from_graph(&ctx, "m", &load(rel));
+    let r = build_module_from_graph(&ctx, "m", &hvrefused(rel));
     match r {
         Ok(_) => panic!("{}: lowers, expected a refusal", rel),
         Err(e) => e,
@@ -332,7 +344,7 @@ fn deleted_mul_into_the_exponent_is_zero() {
 #[test]
 fn pd_modes_mul_into_the_base_is_x_times_0() {
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-        let mut p = load("pw27_deleted_mul_left.pd");
+        let mut p = hvrefused("pw27_deleted_mul_left.pd");
         p.compat = mode;
         let (l, _) = render(&p, BS, BLOCKS);
         let mut want = chain_ref(&["osc~ 220", "*~ 0.2"]);
