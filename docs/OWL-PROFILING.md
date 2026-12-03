@@ -1991,6 +1991,77 @@ hvcc-mode rows' thumbv7em `.text` against hvcc's own patch code, ratios 0.025 (s
 (test-osc, 1382 B against hvcc's 1056, the one row above hvcc's). Per patch: the loop's `.10km/evidence/cycle352-worker1-r2ltdimm/`
 `measure_h4.log`, `sum_h4.txt`, `bench.log`, `fmv/`.
 
+**Queue init as loops (DESIGN-host-abi.md section 9; base `99806477`).** `pdlang_init_blocks` set each queue node with
+code per node (the per-node `.text` the `--max-host-pending=16` result above measures); now node 0 is set straight-line
+and nodes 1..n in one loop the optimiser may not unroll, in every mode, with no layout, size or behaviour change. The
+same 54 patches and flags (M4, OwlProgram's `pdlang.mk` flags), at the defaults, hvcc, libpd and pdlang mode, base vs
+the branch (`measure_owl.sh`): **summed `.text` hvcc 564507 -> 388271 B (-31.2%, every patch smaller), libpd 874446 ->
+795646 B (-9.0%), pdlang 906838 -> 826086 B (-8.9%)**; in the pd modes the 23 patches with a delay do not move (their
+pooled plan already looped over nodes 1..n), the other 31 are smaller; no patch grows. `phab_list6` (thumbv7em)
+`pdlang_init_blocks` at `--max-host-pending=256` / `16`: hvcc 3236 / 228 -> 152 / 120 B, libpd 2868 / 348 -> 244 /
+212 B, pdlang 3100 / 572 -> 476 / 452 B. So `--max-host-pending=16` now saves ctx only, not `.text`. Per patch (M4
+object `.text` in bytes, base -> after):
+
+| patch | hvcc | libpd | pdlang |
+|---|---|---|---|
+| 5_oscillator | 7877 -> 4717 | 16241 -> 16241 | 16801 -> 16801 |
+| 4_saw | 5481 -> 2597 | 6817 -> 4225 | 7493 -> 4885 |
+| Fascination_I | 24201 -> 20001 | 33513 -> 33513 | 36245 -> 36245 |
+| Fascination_III | 23021 -> 18893 | 34721 -> 34721 | 37909 -> 37909 |
+| Fascination_IV | 24005 -> 19981 | 35745 -> 35745 | 37865 -> 37865 |
+| Wavefolder | 6109 -> 3249 | 7221 -> 4613 | 7625 -> 4985 |
+| Fascination_V | 19661 -> 16333 | 28797 -> 28797 | 43949 -> 43949 |
+| _Lich_Dual_sample_and_hold | 10091 -> 6595 | 9631 -> 9631 | 8299 -> 8299 |
+| Liches_Brew_v1 | 12571 -> 8931 | 20031 -> 20031 | 19763 -> 19763 |
+| PD_Sine_Wave_Tutorial | 5283 -> 2363 | 14603 -> 12003 | 15075 -> 12459 |
+| grstlzr | 5980 -> 3148 | 19444 -> 16836 | 20012 -> 17404 |
+| addi_seq | 11335 -> 7831 | 13851 -> 13851 | 13803 -> 13803 |
+| PdSineOscTest | 6214 -> 3246 | 16790 -> 14182 | 15706 -> 13098 |
+| Jet_Engine | 6277 -> 3149 | 17065 -> 14465 | 17441 -> 14809 |
+| improved_PD_template | 4644 -> 1696 | 5184 -> 2568 | 5584 -> 2976 |
+| _Lich_tuplet_trigger_sequencer | 19039 -> 15559 | 26750 -> 26750 | 27358 -> 27358 |
+| Lich_DMTF | 12613 -> 9325 | 16281 -> 16281 | 17077 -> 17077 |
+| Roto | 5399 -> 2503 | 13955 -> 11347 | 14387 -> 11771 |
+| Flanjoe | 7111 -> 4071 | 10779 -> 8179 | 11635 -> 9043 |
+| Gate_Logic_NOR_Lich_ | 4877 -> 1945 | 5437 -> 3073 | 5641 -> 3033 |
+| Gate_Logic_XOR_Lich_ | 5765 -> 2849 | 9185 -> 6865 | 7057 -> 4465 |
+| Gate_Logic_AND_Lich_ | 4869 -> 1937 | 5389 -> 3025 | 5605 -> 2997 |
+| Gate_Logic_OR_Lich_ | 4873 -> 1941 | 5381 -> 3017 | 5597 -> 2989 |
+| _LICH_ADSR_envelope | 6223 -> 3151 | 5087 -> 5087 | 5263 -> 5263 |
+| Gate_Logic_NAND_Lich_ | 4873 -> 1941 | 5429 -> 3065 | 5633 -> 3025 |
+| Gate_Logic_XNOR_Lich_ | 5769 -> 2853 | 9269 -> 6945 | 7089 -> 4497 |
+| _LICH_VCA_and_LFO_vibratto | 5835 -> 2967 | 15931 -> 13347 | 16303 -> 13727 |
+| MagusCVTrigger | 11907 -> 7675 | 10538 -> 10538 | 7902 -> 7902 |
+| ACID_Groovebox | 11532 -> 8404 | 25655 -> 23055 | 23799 -> 21199 |
+| PhaseClocks | 8605 -> 5701 | 7209 -> 4617 | 7721 -> 5121 |
+| messydelay | 15300 -> 11428 | 10472 -> 10472 | 11176 -> 11176 |
+| Cloud_Delay | 6102 -> 3014 | 7122 -> 4522 | 7558 -> 4958 |
+| PD_Phaser | 6473 -> 3369 | 15513 -> 12913 | 16041 -> 13433 |
+| _LICH_2LFO_GATER | 7843 -> 4619 | 15763 -> 15763 | 16367 -> 16367 |
+| _LICH_Margot_Chorus | 13911 -> 10199 | 22307 -> 22307 | 23563 -> 23563 |
+| FlynnsFrontier | 16938 -> 12986 | 31606 -> 31606 | 30074 -> 30074 |
+| Granular_Delay | 6734 -> 4014 | 16190 -> 13590 | 16586 -> 13986 |
+| sawcv8stamp | 5724 -> 2868 | 7332 -> 4732 | 7716 -> 5108 |
+| sawcvstnoamp | 5600 -> 2756 | 7140 -> 4540 | 7500 -> 4900 |
+| Filtremolo | 8092 -> 4772 | 15755 -> 15755 | 16371 -> 16371 |
+| FmPerc | 7488 -> 4636 | 18243 -> 15643 | 20147 -> 17555 |
+| Kick_Drum | 7212 -> 4504 | 18535 -> 15935 | 19655 -> 17055 |
+| FmDroneDelay | 8219 -> 5147 | 18870 -> 16246 | 19742 -> 17126 |
+| Encrypter | 17056 -> 13392 | 23204 -> 23204 | 24872 -> 24872 |
+| Harmonic_Sweep | 18004 -> 14132 | 23572 -> 23572 | 24816 -> 24816 |
+| Desktop_Sampler | 24819 -> 21687 | 25850 -> 23582 | 26210 -> 23610 |
+| PD_Sampler_Looper_tutorial | 6453 -> 3029 | 8176 -> 5568 | 7040 -> 4432 |
+| MonoLooper | 7075 -> 3659 | 8754 -> 6154 | 7738 -> 5138 |
+| GlitchyMonoLooper | 8297 -> 5221 | 9708 -> 7116 | 8832 -> 6232 |
+| Quad_LFO | 8465 -> 5381 | 18097 -> 18097 | 18393 -> 18393 |
+| EggBeater | 6473 -> 3725 | 16653 -> 14061 | 17233 -> 14633 |
+| quadsine | 11153 -> 7649 | 17949 -> 17949 | 19453 -> 19453 |
+| Fascination_II | 24973 -> 20781 | 38596 -> 38596 | 41280 -> 41280 |
+| TralfamadorianDelay | 24063 -> 19751 | 27110 -> 27110 | 26838 -> 26838 |
+
+The loop's `.10km/evidence/cycle353-worker1-pka0acy4/h4d1/` (`measure_owl.sh`, `measure_owl1.log`, `sum_owl1.txt`,
+`probe_init.sh`, `probe_base.log`, `probe_p1.log`).
+
 ## 27. Three single-object device gaps: `vcf~` in hvcc mode, `vd~` and `hip~` in pdlang mode (static, pdlang `99806477`, M4 and M7)
 
 The operator's Genius run of 2026-12-02 (OWL3, STM32H7; "M4" is the OWL2 build, `-mcpu=cortex-m4`, run on the H7;

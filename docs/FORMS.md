@@ -38,7 +38,7 @@ branch keys on a legacy `EMSCRIPTEN` macro the pinned emcc does not define, meas
 pole is on or outside the unit circle. Batch 10's to 13's sig rows are ALSO checked against an expected signal
 written from the quoted kernels, on hvcc native and hvcc emcc, before any pdlang run.
 
-Gate: `harness/forms/gate.py --pdlang <bin> --scratch <dir>` runs every PASSING sig row of batch 19 (and of the later lists); the passing sig rows of batches 1, 3, 4 and 10 to 18 (and of the lists of cycles 82-86 between them) are the compliance suite's `hvfsig-` rows (`tests/cases/hvfsig.mk`, the probes copied to `tests/patches/hvfsig/`), vs hvcc's own C, with the `fma` check of the leg's fused multiply-add and fast-math bars. Every batch's passing ctl rows are the compliance suite's `hvfctl-` rows (`tests/cases/hvfctl.mk`, the probes copied to `tests/patches/hvfctl/`), vs hvcc's own C. The batches' passing MIDI rows (batch 17's host input, batch 18's host output, and MIDI beside a signal path) are the compliance suite's `hvfmidi-` rows (`tests/cases/hvfmidi.mk`), vs hvcc's own C.
+Gate: the passing sig rows of batches 1, 3, 4 and 10 to 19 (and of their follow-up lists) are the compliance suite's `hvfsig-` rows (`tests/cases/hvfsig.mk`, the probes copied to `tests/patches/hvfsig/`), vs hvcc's own C, with the `fma` check of the leg's fused multiply-add and fast-math bars. Every batch's passing ctl rows are the compliance suite's `hvfctl-` rows (`tests/cases/hvfctl.mk`, the probes copied to `tests/patches/hvfctl/`), vs hvcc's own C. The batches' passing MIDI rows (batch 17's host input, batch 18's host output, and MIDI beside a signal path) are the compliance suite's `hvfmidi-` rows (`tests/cases/hvfmidi.mk`), vs hvcc's own C.
 
 Batch 14 (cycle 83) adds ctl rows for the signal-to-control bridges and the control tables (the trace vs a
 golden written from the quotes), sig rows for dac~ (one constant per hvcc output buffer) and par rows for
@@ -62,8 +62,8 @@ the probes in `tests/patches/hvfmidi/`).
 
 Batch 19 (cycle 88) adds the cyclone comparison and bitwise signal objects: sig rows, each checked
 against an expected signal written from the quoted kernels on hvcc native and hvcc emcc before any
-pdlang run (as batch 10); the passing rows are in `harness/forms/sweep-rows19.txt` (the forms gate's
-`sig` leg). Rows tagged `ub` convert a NaN, +-inf or an out-of-int-range float to int (undefined in
+pdlang run (as batch 10); the passing rows are the compliance suite's `hvfsig-f88_*` rows
+(`tests/cases/hvfsig.mk`). Rows tagged `ub` convert a NaN, +-inf or an out-of-int-range float to int (undefined in
 hvcc's C), predicted as x86-64 does it (INT_MIN); one whose hvcc native and emcc renders differ is
 `not run` with the measured difference.
 
