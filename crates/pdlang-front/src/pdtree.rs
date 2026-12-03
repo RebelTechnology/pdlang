@@ -1494,6 +1494,8 @@ const PD_MODE_FRAGMENTS: &[(&str, &str)] = &[
         " is not a number: vanilla Pd does not create the box (its creation arguments are floats: Pd posts \"bad \
          arguments for message ...\" and \"... couldn't create\", src/m_class.c `pd_typedmess`)",
     ),
+    // `timed::TIMED_QUEUE_REFUSAL` (the static route's text, which a queue refusal follows).
+    ("needs hvcc's run-time message queue (", "needs the run-time control queue ("),
     // `host::QUEUE_FLUSH_REFUSAL`.
     (
         " (hvcc then drops the messages it scheduled during the flush)",

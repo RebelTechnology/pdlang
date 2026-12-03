@@ -274,16 +274,16 @@ fn list_type_case_variants_are_refused_with_the_true_text() {
     ] {
         let ctx = Context::create();
         let e = build_module_from_graph(&ctx, "m", &load(rel)).unwrap_err();
+        // The patch loads in the default (pdlang) mode: the text is Pd's own refusal.
         assert!(
             e.contains(&format!(
-                "`list {}`: hvcc upper-cases the list type and compiles it as `list {}`",
-                t,
-                t.to_lowercase()
+                "`list {}`: vanilla Pd's list functions are lower case and it has none named `{}`: it posts \
+                 \"list {}: unknown function\"",
+                t, t, t
             )),
             "{}",
             e
         );
-        assert!(e.contains("vanilla Pd does not accept"), "{}", e);
-        assert!(!e.contains("has no type"), "{}", e);
+        assert!(!e.contains("hvcc"), "{}", e);
     }
 }

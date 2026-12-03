@@ -413,6 +413,10 @@ mod vsnaptilde_tests;
 #[path = "build/printtilde_tests.rs"]
 mod printtilde_tests;
 
+#[cfg(test)]
+#[path = "build/pdtexts_tests.rs"]
+mod pdtexts_tests;
+
 /// The one graph-walk lowering behind both ABIs (`abi` picks where state lives
 /// and which entry points are emitted; the per-sample lowering is shared).
 /// Cycle 48 (B50): the lowering below, then — only for a patch it ACCEPTED, so no
