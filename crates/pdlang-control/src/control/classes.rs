@@ -1158,6 +1158,11 @@ pub(crate) fn check_node_class(
                 }
                 if matches!(c, "hdl" | "vdl") && patch.compat.follows_pd() {
                     super::desugar::HDL_VDL_REFUSAL.to_string()
+                } else if c == "trace"
+                    && patch.compat.follows_pd()
+                    && super::desugar::trace::trace_args_ok(n)
+                {
+                    super::desugar::trace::TRACE_TRACING_REFUSAL.to_string()
                 } else if gui_named {
                     format!(
                         "a `{}` with a send / receive name {}; hvcc knows the class (libs/pd/{}.pd)",
