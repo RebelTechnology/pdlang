@@ -192,6 +192,20 @@ const TABLE: &[Entry] = &[
         BOX_TYPE,
     ),
     (
+        "pdlang_gui_input",
+        Side::HostGuiExport,
+        "int32_t pdlang_gui_input(void *ctx, int32_t index, double delay_ms, const pdlang_atom *atoms, int32_t n);",
+        "Queue a user action on box table entry index: n atoms, none for a click; 1 = queued, 0 = refused. Until the user action is built every call is refused.",
+        ATOM_TYPE,
+    ),
+    (
+        "pdlang_box_click",
+        Side::HostGuiExport,
+        "int32_t pdlang_box_click(void *ctx, int32_t index, double delay_ms);",
+        "Queue a click on the message box at box table entry index; 1 = queued, 0 = refused. Until the user action is built every call is refused.",
+        "",
+    ),
+    (
         "pdlang_host_print",
         Side::Import,
         "void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples, const pdlang_atom *atoms, int32_t n);",
@@ -210,6 +224,13 @@ const TABLE: &[Entry] = &[
         Side::Import,
         "void pdlang_host_send(void *ctx, int32_t send, uint32_t ts_samples, const pdlang_atom *atoms, int32_t n);",
         "Called for each message the patch sends to the host (MIDI out, extern sends); send is the index of the send's pdlang_param_info entry (type 1, 3 or 5), each atom a float, a bang n == 0.",
+        ATOM_TYPE,
+    ),
+    (
+        "pdlang_host_gui",
+        Side::Import,
+        "void pdlang_host_gui(void *ctx, int32_t index, uint32_t ts_samples, const pdlang_atom *atoms, int32_t n);",
+        "-fhost-gui: called at the end of pdlang_process, in box table order, once for each box whose displayed value changed during the call (every value box on the first call); atoms is the value (a vu: rms, peak), valid only during the call; ts_samples is the time of the last change.",
         ATOM_TYPE,
     ),
     (

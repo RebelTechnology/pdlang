@@ -1884,12 +1884,15 @@ mod xargs;
 /// Drop every box the class check (`classes::check_node_class`) would refuse that has no connection, no name and no
 /// effect without input (`classes::dropped_box`), each with its [`super::warn::DROPPED_BOX`] warning
 /// ([`super::warn::emit`]): the box becomes a comment (a `#X text` placeholder), so every node keeps its index and no
-/// later stage sees it. A patch with no such box is returned as it is.
+/// later stage sees it. A patch with no such box is returned as it is. Under `-fhost-gui` a listed box and every box
+/// a listed box feeds is kept (`gui_keep_set`, empty without the flag).
 pub(crate) fn drop_inert_boxes(mut patch: Patch) -> Patch {
+    let keep = super::host::gui_keep_set(&patch);
     let drops: Vec<(usize, Warning)> = patch
         .nodes
         .iter()
         .enumerate()
+        .filter(|(_, n)| !keep.contains(&n.index))
         .filter(|(_, n)| super::classes::check_node_class(&patch, n, true, false).is_err())
         .filter_map(|(i, n)| super::classes::dropped_box(&patch, n).map(|w| (i, w)))
         .collect();
@@ -2855,6 +2858,11 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
     }
     let has_in = |i: usize| patch.edges.iter().any(|e| e.dst_node == i);
     let has_out = |i: usize| patch.edges.iter().any(|e| e.src_node == i);
+    // `-fhost-gui`: the listed boxes (none without the flag).
+    let listed: HashSet<usize> = super::host::listed_gui_boxes()
+        .iter()
+        .filter_map(|b| b.node)
+        .collect();
     let mut cands: Vec<Cand> = Vec::new();
     for n in &patch.nodes {
         if GUI_HVCC_ONLY.contains(&n.name.as_str()) && !patch.compat.follows_hvcc() {
@@ -2893,7 +2901,7 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
                 }
             }
             (NodeKind::Placeholder, "symbolatom") => {
-                if !has_in(n.index) && !has_out(n.index) {
+                if !has_in(n.index) && !has_out(n.index) && !listed.contains(&n.index) {
                     cands.push(Cand {
                         idx: n.index,
                         send: None,
@@ -2927,8 +2935,12 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
         }
         // Inert: FED (an edge or a receive name) but its value never leaves (no outgoing
         // connection, no send name). A fully unconnected GUI is NOT inert: it becomes its lowered
-        // library body like any other box (B50: never dropped silently).
-        let inert = send.is_none() && !has_out(n.index) && (has_in(n.index) || recv.is_some());
+        // library body like any other box (B50: never dropped silently). Under `-fhost-gui` a listed box is never
+        // inert: the host reads its value.
+        let inert = send.is_none()
+            && !has_out(n.index)
+            && (has_in(n.index) || recv.is_some())
+            && !listed.contains(&n.index);
         cands.push(Cand {
             idx: n.index,
             send,

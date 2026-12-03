@@ -459,7 +459,14 @@ pub struct HostOpts {
     /// index (`pdlang_box_count`, `pdlang_box_info`; docs/DESIGN-host-gui.md). `false` by default: no table, no
     /// entry point of it.
     pub host_gui: bool,
+    /// Under `-fhost-gui`, the listed boxes of the patch being lowered ([`HostOpts::add_gui_box`]; the lowering sets
+    /// them from the box table, `lower/abi/hostgui.rs`), in table order. Empty otherwise.
+    pub gui_boxes: std::sync::Arc<Vec<GuiBox>>,
 }
+
+#[path = "hostgui.rs"]
+mod hostgui;
+pub(crate) use hostgui::{gui_keep_set, listed_gui_boxes, GuiBox};
 
 impl Default for HostOpts {
     fn default() -> Self {
@@ -468,7 +475,21 @@ impl Default for HostOpts {
             sends: Vec::new(),
             max_atoms: HOST_MAX_FLOATS,
             host_gui: false,
+            gui_boxes: Default::default(),
         }
+    }
+}
+
+impl HostOpts {
+    /// Append the box-table entry `index` (class `cls`, flags `flags`: bit 0 IN, bit 1 OUT) whose node in the
+    /// loaded patch is `node` (`None`: the lowering has no node of it) to [`HostOpts::gui_boxes`].
+    pub fn add_gui_box(&mut self, index: u32, node: Option<usize>, cls: &'static str, flags: u32) {
+        std::sync::Arc::make_mut(&mut self.gui_boxes).push(GuiBox {
+            index,
+            node,
+            cls,
+            flags,
+        });
     }
 }
 

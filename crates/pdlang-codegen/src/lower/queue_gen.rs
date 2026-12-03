@@ -1356,8 +1356,28 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 }
                 QStmt::Store(c, v) => {
                     let v = self.v(v, loc);
-                    b.build_store(qwc(b, self.base, self.lay.cw(*c as usize), "cellp"), v)
-                        .unwrap();
+                    let cp = qwc(b, self.base, self.lay.cw(*c as usize), "cellp");
+                    // `-fhost-gui`: a listed box's value cell keeps the ts of its last change (docs/DESIGN-host-gui.md
+                    // section 4): the old bits, read before the store, against the new.
+                    let gui = self.q.gui_of_cell(*c).map(|g| {
+                        let old = b.build_load(i32t, cp, "gui.old").unwrap().into_int_value();
+                        (g.ts, old)
+                    });
+                    b.build_store(cp, v).unwrap();
+                    if let Some((tsc, old)) = gui {
+                        let new = b
+                            .build_bit_cast(v, i32t, "gui.new")
+                            .unwrap()
+                            .into_int_value();
+                        let ne = b
+                            .build_int_compare(IntPredicate::NE, old, new, "gui.ne")
+                            .unwrap();
+                        let tp = qwc(b, self.base, self.lay.cw(tsc as usize), "gui.tsp");
+                        let prev = b.build_load(i32t, tp, "gui.prev").unwrap().into_int_value();
+                        let pts = self.print_ts();
+                        let ts = b.build_select(ne, pts, prev, "gui.ts").unwrap();
+                        b.build_store(tp, ts).unwrap();
+                    }
                     // An hvcc-mode `tabwrite~`'s command: its value cell becomes the head the command sets, so the
                     // sample loop only tests the flag (eval/tabsig.rs `hv_tabw_sample`).
                     let hv_tabw_val = (!self.q.pd)

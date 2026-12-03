@@ -122,9 +122,9 @@ HOST_GUI.phg_same := 1
 #off	exact $@ $^
 #off	trace $@ $^
 
-#offphg_chain-libpd phg_chain-pdlang: golden/libpd-gui/phg_chain.out
-#off	exact $@ $^
-#off	trace $@ $^
+phg_chain-libpd phg_chain-pdlang: golden/libpd-gui/phg_chain.out
+	exact $@ $^
+	trace $@ $^
 
 #offphg_set-libpd phg_set-pdlang: golden/libpd-gui/phg_set.out
 #off	exact $@ $^

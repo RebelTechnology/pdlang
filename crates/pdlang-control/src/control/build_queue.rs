@@ -2827,6 +2827,8 @@ fn bq_finish(
         }
     }
     let params = bq_recv_in_params(c, params);
+    // `-fhost-gui`: the listed boxes' display cells, after every other (none without the flag).
+    let (gui, gui_first) = sim.gui_cells();
     bq_plan(
         patch,
         p,
@@ -2838,6 +2840,11 @@ fn bq_finish(
         plain_host,
         sr_floor,
     )
+    .map(|q| QueuePlan {
+        gui,
+        gui_first,
+        ..q
+    })
 }
 
 /// The cells the signal side writes or initialises (Rule P's `ext`, DESIGN-control-runtime section 40).
@@ -3315,6 +3322,9 @@ fn bq_plan(
         exts: super::ext_q::ext_boxes(p)?,
         ext_clocks: sim.ext_clock_plan,
         timer_units: sim.pdtimer_units,
+        // `-fhost-gui`'s display entries are set by `bq_finish`.
+        gui: Vec::new(),
+        gui_first: 0,
     })
 }
 

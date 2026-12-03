@@ -65,6 +65,28 @@ pub struct BoxAt {
     pub selector: String,
     /// An `#X obj` box's class as the loader resolved it (`$` resolved); `None` for an empty box or another record.
     pub class: Option<String>,
+    /// Where the box's node is in the loaded patch ([`BoxAt::node`]): the box's canvas in the loaded (inlined)
+    /// file, its position among that canvas's items, its ordinal there, and the position of its record among the
+    /// file's records that take a node (`None` for a record that takes none).
+    pub(crate) at: (CanvasId, usize, usize, Option<usize>),
+}
+
+impl BoxAt {
+    /// The index of the box's node in `patch`, the patch the same load made (its flat numbering, or the file-order
+    /// position its `nesting` records, as [`build`] places nodes), or `None` for a box the lowering has no node of
+    /// (a sub-canvas's `restore`, a record no node is made from).
+    pub fn node(&self, patch: &Patch) -> Option<usize> {
+        let (c, k, ordinal, serial) = self.at;
+        if patch.nesting.is_empty() {
+            return (c == 0 && k == ordinal && patch.node(k).is_some()).then_some(k);
+        }
+        let s = serial?;
+        patch
+            .nesting
+            .iter()
+            .find(|(i, &(_, p))| p == s && **i % SUB_BASE == ordinal)
+            .map(|(i, _)| *i)
+    }
 }
 
 impl Place {
@@ -154,7 +176,24 @@ fn walk_boxes(
     cache: &mut HashMap<*const PdFile, HashMap<usize, (CanvasId, usize)>>,
     origin: &dyn Fn(usize) -> Option<Origin>,
 ) {
-    for it in &vf.canvases[c].items {
+    let serial: HashMap<usize, usize> = (0..vf.records.len())
+        .filter(|&ri| is_serial_record(vf, ri))
+        .zip(0..)
+        .collect();
+    walk_canvas(vf, c, path, out, cache, origin, &serial);
+}
+
+/// [`walk_boxes`] of canvas `c`; `serial` is each node-taking record's position among `vf`'s.
+fn walk_canvas(
+    vf: &PdFile,
+    c: CanvasId,
+    path: &mut Vec<usize>,
+    out: &mut Vec<BoxAt>,
+    cache: &mut HashMap<*const PdFile, HashMap<usize, (CanvasId, usize)>>,
+    origin: &dyn Fn(usize) -> Option<Origin>,
+    serial: &HashMap<usize, usize>,
+) {
+    for (k, it) in vf.canvases[c].items.iter().enumerate() {
         let Some(o) = origin(it.rec) else {
             continue;
         };
@@ -174,9 +213,10 @@ fn walk_boxes(
             id: path.clone(),
             selector: vf.records[it.rec].text(1).unwrap_or("").to_string(),
             class,
+            at: (c, k, it.ordinal, serial.get(&it.rec).copied()),
         });
         if let ItemKind::Sub(child) = it.kind {
-            walk_boxes(vf, child, path, out, cache, origin);
+            walk_canvas(vf, child, path, out, cache, origin, serial);
         }
         path.pop();
     }

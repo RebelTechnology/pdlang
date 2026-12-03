@@ -956,6 +956,9 @@ pub(super) struct QueueRt<'ctx> {
     pub(super) pd: Option<usize>,
     /// Cycle 123: [`QLayout::sc`], pdlang mode's sample clock (`None` in hvcc and libpd mode).
     pub(super) sc: Option<pdlang_control::control::SClock>,
+    /// `-fhost-gui`: the report `pdlang_process` calls at its end (`abi/hostgui.rs` `build_gui_report`), for a plan
+    /// with display entries; `None` otherwise.
+    pub(super) gui: Option<FunctionValue<'ctx>>,
 }
 
 /// The pd-mode env~ / threshold~ / snapshot~ kernels split at the tick's start and end, for a block loop's run, which
@@ -1578,6 +1581,8 @@ pub(super) fn build_queue_init<'ctx>(
             )
         })
         .collect();
+    let gui = (!q.gui.is_empty())
+        .then(|| super::abi::hostgui::build_gui_report(module, builder, q, &lay));
     builder.position_at_end(saved);
     for f in &env_inits {
         builder.build_call(*f, &[base.into()], "").unwrap();
@@ -1657,6 +1662,7 @@ pub(super) fn build_queue_init<'ctx>(
         ext_clocks: q.ext_clocks.clone(),
         pd: q.pd.then_some(lay.pd),
         sc: lay.sc,
+        gui,
     }
 }
 
