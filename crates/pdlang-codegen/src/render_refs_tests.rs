@@ -48,6 +48,8 @@ fn emit(target: Target, tag: &str) -> (String, Vec<u8>) {
     };
     crate::init_all_targets();
     let ctx = Context::create();
+    // `build`'s own `result_large_err` allowance, for the closures that forward its result.
+    #[allow(clippy::result_large_err)]
     let built = compile::with_float_min_max(compile::has_float_min_max(target, None), || {
         compile::with_embed(None, || {
             compile::with_ext_path(&[], || {
