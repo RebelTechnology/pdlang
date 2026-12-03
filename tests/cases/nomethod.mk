@@ -93,3 +93,20 @@ pnm_y_sub-libpd pnm_y_sub-pdlang: golden/libpd/pnm_y_sub.out
 pnm_z_fan-libpd pnm_z_fan-pdlang: golden/libpd/pnm_z_fan.out
 	exact $@ $^
 	trace $@ $^
+
+# x_text.c: `text get` and `text delete` have a float method only (they build on the run-time queue, whose
+# `error` print is the post). A bang into `text get`, then a `1` reads line 1.
+pnm_textget-libpd pnm_textget-pdlang: golden/libpd/pnm_textget.out
+	exact $@ $^
+	trace $@ $^
+
+# A bang into `text delete` (the text keeps its two lines), then a `0` deletes line 0: `text size` prints 1.
+pnm_textdel-libpd pnm_textdel-pdlang: golden/libpd/pnm_textdel.out
+	exact $@ $^
+	trace $@ $^
+
+# x_midi.c: `poly` takes a float, `stop`, `clear`, `resize` and `steal`. A bang at load, then at 5 ms from a `del`
+# a bang and a note `60 100` (voice 1).
+pnm_poly-libpd pnm_poly-pdlang: golden/libpd/pnm_poly.out
+	exact $@ $^
+	trace $@ $^

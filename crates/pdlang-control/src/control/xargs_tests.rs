@@ -24,7 +24,7 @@ fn words(obj: &str) -> Vec<Arg> {
 }
 
 /// Each class shape whose constructor posts "ignoring extra argument", and the box Pd builds.
-const SHAPES: [(&str, &str); 20] = [
+const SHAPES: [(&str, &str); 21] = [
     ("array define xt 8 9", "array define xt 8"),
     ("array d xt 8 9 x", "array d xt 8"),
     ("text d tt 9", "text d tt"),
@@ -48,6 +48,7 @@ const SHAPES: [(&str, &str); 20] = [
     ("text insert tt 0 1", "text insert tt 0"),
     ("text delete tt 1", "text delete tt"),
     ("text tolist tt 9", "text tolist tt"),
+    ("text fromlist tt 9", "text fromlist tt"),
 ];
 
 #[test]
@@ -92,8 +93,8 @@ fn the_warning_names_the_words_and_the_box_pd_builds() {
     );
 }
 
-/// An unknown flag, a field that is not a number, a subcommand with no such post (`search`, `fromlist`, which
-/// pdlang refuses), a pointer client, `-k` on an array, and a box with every argument read: kept as they are, their
+/// An unknown flag, a field that is not a number, a subcommand with no such post (`search`), a pointer client
+/// (`text get -s`, `text fromlist -s`), `-k` on an array, and a box with every argument read: kept as they are, their
 /// refusal the one [`super::super::prims::pd_array_args`] / `text_box` gives today.
 #[test]
 fn a_box_pd_posts_about_otherwise_keeps_its_refusal() {
@@ -113,7 +114,7 @@ fn a_box_pd_posts_about_otherwise_keeps_its_refusal() {
             "text set tt x 1 2",
             "text get -s st f 0 1 2",
             "text search tt foo",
-            "text fromlist tt x",
+            "text fromlist -s st f x",
             "text sequence tt -g -w 2 x",
             "text sequence tt -q x",
             "text frob tt x",

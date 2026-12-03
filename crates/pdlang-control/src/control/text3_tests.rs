@@ -489,12 +489,19 @@ fn every_unbuilt_use_of_a_written_text_is_refused_by_name() {
         &writer_patch("text insert \\$0-t", &many, "0"),
         PD_TEXT_WRITTEN_CONTENTS_REFUSAL,
     );
-    // A bang into `text delete` (a float method only); `text fromlist`; a writer with no name.
-    refuses(
-        &writer_patch("text delete \\$0-t", "", "0")
-            .replace("#X connect 4 1 5 0;", "#X connect 4 0 5 0;"),
-        PD_TEXT_MSG_REFUSAL,
-    );
+    // A bang into `text delete` (a float method only) is Pd's post, and the text is unchanged (nomethod_tests.rs).
+    for mode in PD_MODES {
+        let body = writer_patch("text delete \\$0-t", "1 \\;", "0")
+            .replace("#X connect 4 1 5 0;", "#X connect 4 0 5 0;");
+        let out = run_ticks(&body, mode, 1);
+        assert!(
+            out.contains(&"error: text delete: no method for 'bang'".to_string()),
+            "{:?}",
+            out
+        );
+        assert!(out.contains(&"n: 1".to_string()), "{:?}", out);
+    }
+    // A float into `text fromlist` (a list of one atom: an unterminated line); a writer with no name.
     refuses(
         &writer_patch("text fromlist \\$0-t", "", "0"),
         PD_TEXT_FROMLIST_REFUSAL,
@@ -510,4 +517,92 @@ fn hvcc_mode_keeps_the_writers_refused() {
     for mode in PD_MODES {
         assert!(check_lowered_classes(&pt(body, mode)).is_ok());
     }
+}
+
+/// From a loadbang: the message box `msg` into `fromlist` (a `text fromlist` box naming `t`, `-k` contents `7 ;
+/// 8 ;`), then the line count (`[print n]`) and line 0 (`[print g]`, its terminator `[print c]`).
+fn fromlist_patch(fromlist: &str, msg: &str) -> String {
+    format!(
+        "#X obj 0 0 loadbang;\n#X obj 0 0 t b b b;\n#X msg 0 0 {};\n#X obj 0 0 {};\n\
+         #X obj 0 0 text define -k t;\n#A set 7 \\; 8 \\;;\n#X obj 0 0 text size t;\n#X obj 0 0 print n;\n\
+         #X msg 0 0 0;\n#X obj 0 0 text get t;\n#X obj 0 0 print g;\n#X obj 0 0 print c;\n#X obj 0 0 r pin;\n\
+         #X connect 0 0 1 0;\n#X connect 1 2 2 0;\n#X connect 2 0 3 0;\n#X connect 1 1 5 0;\n#X connect 5 0 6 0;\n\
+         #X connect 1 0 7 0;\n#X connect 7 0 8 0;\n#X connect 8 0 9 0;\n#X connect 8 1 10 0;\n",
+        msg, fromlist
+    )
+}
+
+#[test]
+fn text_fromlist_is_a_set_of_the_lists_atoms() {
+    let run = |msg: &str, mode| {
+        prints(
+            &queue(&pt(&fromlist_patch("text fromlist t", msg), mode)),
+            48,
+        )
+    };
+    for mode in PD_MODES {
+        // The list's atoms replace the text; `;` / `,` symbols end lines.
+        assert_eq!(
+            run("list 1 2 x \\\\\\; 4 \\\\\\;", mode),
+            v(&["n: 2", "c: 0", "g: 1 2 x"])
+        );
+        assert_eq!(
+            run("list 5 \\\\\\, 6 \\\\\\;", mode),
+            v(&["n: 2", "c: 1", "g: 5"])
+        );
+        // A list without the `list` selector, led by a float.
+        assert_eq!(run("3 4 \\\\\\;", mode), v(&["n: 1", "c: 0", "g: 3 4"]));
+        // A bang is an empty list: the text cleared (line 0 past the end: 2, then an empty list).
+        assert_eq!(run("bang", mode), v(&["n: 0", "c: 2", "g: bang"]));
+        // Two in a row: the second's text.
+        assert_eq!(
+            run("list 1 \\\\\\; \\, list 2 3 \\\\\\; 9 \\\\\\;", mode),
+            v(&["n: 2", "c: 0", "g: 2 3"])
+        );
+    }
+    // A `text fromlist` whose name inlet is fed names the text at run time (`QSim::pd_text_rt_q`): here `t`.
+    let body = format!(
+        "{}#X msg 0 0 symbol t;\n#X connect 1 3 12 0;\n#X connect 12 0 3 1;\n",
+        fromlist_patch("text fromlist u", "list 6 \\\\\\;")
+    )
+    .replace("#X obj 0 0 t b b b;\n", "#X obj 0 0 t b b b b;\n")
+    .replace("#X obj 0 0 r pin;\n", "#X obj 0 0 text define u;\n");
+    for mode in PD_MODES {
+        assert_eq!(
+            prints(&queue(&pt(&body, mode)), 48),
+            v(&["n: 1", "c: 0", "g: 6"])
+        );
+    }
+}
+
+#[test]
+fn text_fromlist_keeps_a_refusal_that_says_why() {
+    // An unterminated last line (a float or a symbol is a list of one atom).
+    for msg in ["list 1 2", "1", "symbol x", "list 1 \\\\\\; 2"] {
+        refuses(
+            &fromlist_patch("text fromlist t", msg),
+            PD_TEXT_FROMLIST_REFUSAL,
+        );
+    }
+    // A message led by another selector (Pd: "no method for 'foo'").
+    refuses(
+        &fromlist_patch("text fromlist t", "foo 1 \\\\\\;"),
+        PD_TEXT_MSG_REFUSAL,
+    );
+    // No name; a pointer client; an extra argument is the front end's (xargs_tests.rs).
+    refuses(
+        &fromlist_patch("text fromlist", "list 1 \\\\\\;"),
+        PD_TEXT_FROMLIST_REFUSAL,
+    );
+    refuses(
+        &fromlist_patch("text fromlist -s st f", "list 1 \\\\\\;"),
+        PD_TEXT_POINTER_REFUSAL,
+    );
+    // hvcc mode keeps the class refused.
+    let e = check_lowered_classes(&pt(
+        &fromlist_patch("text fromlist t", "list 1 \\\\\\;"),
+        CompatMode::Hvcc,
+    ))
+    .expect_err("hvcc mode");
+    assert!(e.contains(B50_NOT_LOWERED), "{}", e);
 }

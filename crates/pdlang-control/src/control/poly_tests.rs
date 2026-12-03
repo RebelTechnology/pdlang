@@ -489,6 +489,27 @@ fn a_bang_or_list_into_the_velocity_inlet_posts_inlet_wrong_and_changes_nothing(
 }
 
 #[test]
+fn a_bang_into_the_left_inlet_posts_no_method_and_changes_nothing() {
+    // Between a note on and its note off: the post, then the note off flushes the voice as if no bang came.
+    let got = run(
+        " 2",
+        &[("100", 1), ("60", 0), ("bang", 0), ("0", 1), ("60", 0)],
+    );
+    assert_eq!(
+        got,
+        vec![
+            "@0 o2: 100",
+            "@0 o1: 60",
+            "@0 o0: 1",
+            "@0 error: poly: no method for 'bang'",
+            "@0 o2: 0",
+            "@0 o1: 60",
+            "@0 o0: 1"
+        ]
+    );
+}
+
+#[test]
 fn a_poly_voice_search_covers_the_largest_voice_count() {
     let mut steps = vec![vel("100")];
     let pitches: Vec<String> = (0..POLY_CAP + 1).map(|k| (60 + k).to_string()).collect();
@@ -675,7 +696,7 @@ fn resize_and_every_other_message_the_poly_has_no_method_for_are_refused_by_name
         let e = refusal(&pt(&seq(" 4", &[("resize 8", 0)]), m));
         assert!(e.contains(PD_POLY_RESIZE_REFUSAL), "{}", e);
         for text in [
-            "bang", "foo", "symbol a", "stop 1", "clear 1", "steal", "steal a", "60 a",
+            "foo", "symbol a", "stop 1", "clear 1", "steal", "steal a", "60 a",
         ] {
             let e = refusal(&pt(&seq(" 4", &[(text, 0)]), m));
             assert!(e.contains(PD_POLY_MSG_REFUSAL), "{}: {}", text, e);

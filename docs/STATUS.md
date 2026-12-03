@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 352
+Last updated: cycle 353
 
 ## Legend
 
@@ -543,7 +543,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `bag` as Pd's x_midi.c: velocity add, first-match remove, `-u`, bang / count / flush / clear / unique, lists `x v`, at most 32 elements | PASS |
 | `bag` in libpd / pdlang mode: a flag but `-u`, a symbol into inlet 1, a message reaching the bag from its own bang / flush output | refused |
 | `poly` as Pd's x_midi.c: voice by the oldest freed serial, steal, `stop` in voice order, `clear`, `steal`, lists `x v`, up to 16 voices | PASS |
-| `poly` in libpd / pdlang mode: 17 voices or more, `resize`, a bang, a symbol into inlet 1, a message reaching the poly from its own output | refused |
+| `poly` in libpd / pdlang mode: a bang into its left inlet posts Pd's "no method for 'bang'" and sends nothing | PASS |
+| `poly` in libpd / pdlang mode: 17 voices or more, `resize`, a symbol into inlet 1, a message reaching the poly from its own output | refused |
 | `switch~` as Pd's d_ugen.c: off at load, a float at a tick start, off = zero `outlet~`s and no state advance; sub-patch, abstraction, root | PASS |
 | `switch~` in libpd / pdlang mode: reblocking, `set`, two per canvas, nested, an unmodelled class or message inside, a bang into state | refused |
 | `block~ N [overlap]` in pd modes over `osc~` `phasor~` `noise~` `sig~` `cos~`, binops, `sqrt~` `rsqrt~` `clip~` `expr~`, FFTs, `framp~`: N-64 delay | PASS |
@@ -594,7 +595,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A message box's symbol atom `;` / `,` (libpd / pdlang): one atom of its message, printed `\;` / `\,` as Pd's `print` | PASS |
 | A written text (libpd / pdlang): `text search` (keys, relations, `range`), `text get` with its field number / count from inlets | PASS |
 | `text` client (libpd / pdlang): the name inlet fed a bounded run-time symbol id or a constant `symbol`, an unknown id posts Pd's line | PASS |
-| `text` in libpd / pdlang mode: `fromlist`, `sort`, the pointer outside `print`, `sequence`'s name inlet or `auto` / `tempo` | refused |
+| `text fromlist` (libpd / pdlang): `text define`'s `set` of the list's atoms, a bang clearing the text | PASS |
+| A bang into `text get` / `text delete` (libpd / pdlang): Pd's "no method for 'bang'" post, nothing sent | PASS |
+| `text` in libpd / pdlang mode: an unterminated `fromlist` list, `sort`, the pointer outside `print`, `sequence`'s name inlet, `auto` / `tempo` | refused |
 | A written text (libpd / pdlang): `tolist`, `sequence`, more than 64 shapes, `-k` lines past 64 | refused |
 | `makefilename` (libpd / pdlang): glibc's strings of a constant, of an analysed bounded float or of a finite symbol set, as ids | PASS |
 | `makefilename` (libpd / pdlang): an open input, a run-time `set` format, two conversions, `%p`, a float conversion or `%s` of a run-time float | refused |
