@@ -1929,15 +1929,15 @@ fn desugar_gui_rewrites(patch: &Patch) -> Patch {
         return symbolatom_hvcc(p);
     }
     let p = trace::lower_pd_traces(&dial::lower_pd_dials(&drop_unfed_symbol_atoms(p, &unfed)));
-    // `-fhost-gui` last: a listed `tgl` as Pd's toggle, a listed slider at its creation value (a patch without one is
-    // unchanged).
+    // `-fhost-gui` last: a listed `tgl` as Pd's toggle, a listed slider at its creation value, a listed `bng` counted
+    // (a patch without one is unchanged).
     let p = super::host::lower_listed_tgls(super::vu::lower_pd_vu_receive(&lower_pd_values(
         &lower_iemgui_init(
             patch,
             &lower_pd_sends(&lower_pd_msg_dollar0(&lower_pd_dollar0_msgs(&p))),
         ),
     )));
-    super::host::start_listed_sliders(p)
+    super::host::lower_listed_bngs(super::host::start_listed_sliders(p))
 }
 
 /// libpd / pdlang mode: each message-box token that is a constant once its `$0` is realised
@@ -2471,9 +2471,15 @@ pub(crate) fn iemgui_init_value(n: &Node) -> Option<f32> {
 /// left) and that has an outgoing connection there (a send name is one) is rewritten: any other is inert or keeps its
 /// refusal, with its diagnostics unchanged.
 pub(crate) fn lower_iemgui_init(patch: &Patch, p: &Patch) -> Patch {
+    // `-fhost-gui`: a listed `tgl` is lowered with its init flag by `host::lower_listed_tgls` (none without the flag).
+    let listed_tgls: HashSet<usize> = super::host::listed_gui_boxes()
+        .iter()
+        .filter(|b| b.cls == "tgl")
+        .filter_map(|b| b.node)
+        .collect();
     let mut todo: Vec<(usize, f32)> = Vec::new();
     for n in &patch.nodes {
-        if !IEMGUI_INIT_CLASSES.contains(&n.name.as_str()) {
+        if !IEMGUI_INIT_CLASSES.contains(&n.name.as_str()) || listed_tgls.contains(&n.index) {
             continue;
         }
         let v = match iemgui_init_value(n) {
@@ -2863,8 +2869,14 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
     }
     let has_in = |i: usize| patch.edges.iter().any(|e| e.dst_node == i);
     let has_out = |i: usize| patch.edges.iter().any(|e| e.src_node == i);
-    // `-fhost-gui`: the listed boxes whose value is reported (none without the flag).
-    let listed: HashSet<usize> = super::host::displayed_gui_nodes();
+    // `-fhost-gui`: the listed boxes whose value is reported (none without the flag); an old dial only with an outgoing
+    // connection, which its lowering (`dial::lower_pd_dials`) needs: one without stays inert as without the flag.
+    let listed: HashSet<usize> = super::host::displayed_gui_nodes()
+        .into_iter()
+        .filter(|&i| {
+            has_out(i) || !patch.node(i).is_some_and(|n| dial::PD_DIALS.contains(&n.name.as_str()))
+        })
+        .collect();
     let mut cands: Vec<Cand> = Vec::new();
     for n in &patch.nodes {
         if GUI_HVCC_ONLY.contains(&n.name.as_str()) && !patch.compat.follows_hvcc() {

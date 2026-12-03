@@ -2855,7 +2855,7 @@ fn bq_finish(
     }
     let params = bq_recv_in_params(c, params);
     // `-fhost-gui`: the listed boxes' display cells, after every other (none without the flag).
-    let (gui, gui_first) = sim.gui_cells();
+    let (gui, gui_first) = sim.gui_cells(patch);
     let gui_in = super::host::gui_inputs(&targets, super::host_opts().max_atoms);
     bq_plan(
         patch,

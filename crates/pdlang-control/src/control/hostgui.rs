@@ -51,32 +51,109 @@ pub(crate) fn listed_gui_boxes() -> std::sync::Arc<Vec<GuiBox>> {
     }
 }
 
-/// The classes whose displayed value the queue reports ([`QSim::gui_cells`]): their listed boxes are kept. Every
-/// other listed box (`bng`, `msg`, `symbolatom`, `listbox`, the old dials, `knob`) is lowered, refused or dropped as
+/// The classes whose displayed value the queue reports ([`QSim::gui_cells`]; a `bng`'s bangs): their listed boxes
+/// are kept. Every other listed box (`msg`, `symbolatom`, `listbox`, `knob`) is lowered, refused or dropped as
 /// without the flag.
 const DISPLAYED: &[&str] = &[
+    "bng",
     "hsl",
     "vsl",
     "nbx",
     "hradio",
     "vradio",
+    "hdl",
+    "vdl",
     "floatatom",
     "tgl",
     "vu",
 ];
 
-/// The classes whose user action the queue lowers ([`QSim::gui_input_targets`]). Every other listed IN box (`bng`,
-/// `symbolatom`, `listbox`, the old dials, `knob`) has no input target: `pdlang_gui_input` answers 0 for it.
+/// The classes whose user action the queue lowers ([`QSim::gui_input_targets`]). Every other listed IN box
+/// (`symbolatom`, `listbox`, `knob`) has no input target: `pdlang_gui_input` answers 0 for it.
 const INPUT: &[&str] = &[
+    "bng",
     "hsl",
     "vsl",
     "nbx",
     "hradio",
     "vradio",
+    "hdl",
+    "vdl",
     "floatatom",
     "tgl",
     "msg",
 ];
+
+/// The first edge of `p` out of outlet `o` of node `s`: its destination node.
+fn out_of(p: &Patch, s: usize, o: usize) -> Option<usize> {
+    p.edges
+        .iter()
+        .find(|e| e.src_node == s && e.src_outlet == o)
+        .map(|e| e.dst_node)
+}
+
+/// Is `n` the object `name` with exactly the symbol arguments `args`?
+fn is_obj(n: &crate::control::Node, name: &str, args: &[&str]) -> bool {
+    use crate::control::{Arg, NodeKind};
+    n.kind == NodeKind::Object
+        && n.name == name
+        && n.args.len() == args.len()
+        && n.args
+            .iter()
+            .zip(args)
+            .all(|(a, s)| matches!(a, Arg::Sym(x) if x == s))
+}
+
+/// An old dial's graph in `p` (`desugar/dial.rs` `lower_pd_dials`) whose entry node (the box's node) is `node`: the
+/// dial's `[route bang float ...]`, which takes its inlet's messages, and its `ON` `[f]`, Pd's `x_on`. Without the
+/// init flag the route is at the box's node, with it a `loadbang`; either bangs the dial's `[t b b]` `T` from its
+/// outlet 0, whose outlet 0 bangs `ON`.
+fn dial_parts(p: &Patch, node: usize) -> Option<(usize, usize)> {
+    const ROUTE: &[&str] = &[
+        "bang",
+        "float",
+        "set",
+        "single_change",
+        "double_change",
+        "list",
+    ];
+    let n = p.node(node)?;
+    if !(is_obj(n, "route", ROUTE) || is_obj(n, "loadbang", &[])) {
+        return None;
+    }
+    let t = out_of(p, node, 0).filter(|&t| p.node(t).is_some_and(|x| is_obj(x, "t", &["b", "b"])))?;
+    let on = out_of(p, t, 0).filter(|&o| p.node(o).is_some_and(|x| x.name == "f"))?;
+    let route = p
+        .edges
+        .iter()
+        .filter(|e| e.dst_node == t && e.dst_inlet == 0 && e.src_outlet == 0)
+        .map(|e| e.src_node)
+        .find(|&r| p.node(r).is_some_and(|x| is_obj(x, "route", ROUTE)))?;
+    Some((route, on))
+}
+
+/// The node of `p` (the desugared patch, before the queue's expansion) whose cell is listed box `b`'s displayed
+/// value, where the lowering moved it off the box's node: a `bng`'s bang counter ([`lower_listed_bngs`]: the `[f]`
+/// its `[t b b]`'s right outlet steps), an old dial's `ON` ([`dial_parts`]), and a `tgl` with its init flag
+/// ([`lower_listed_tgls`]: the box's node is its `loadbang`, which sends the mirror into the `[t f f]` that sets
+/// the value). Every other box: its own node. `None` when `p` holds no such node.
+pub(crate) fn gui_value_node(p: &Patch, b: &GuiBox) -> Option<usize> {
+    let node = b.node?;
+    let n = p.node(node)?;
+    match b.cls {
+        "bng" => is_obj(n, "t", &["b", "b"])
+            .then(|| out_of(p, node, 1))
+            .flatten()
+            .filter(|&c| p.node(c).is_some_and(|x| x.name == "f")),
+        "hdl" | "vdl" => dial_parts(p, node).map(|(_, on)| on),
+        "tgl" if is_obj(n, "loadbang", &[]) => {
+            let mirror = out_of(p, node, 0)?;
+            let tf = out_of(p, mirror, 0)?;
+            out_of(p, tf, 1).filter(|&v| p.node(v).is_some_and(|x| x.name == "f"))
+        }
+        _ => Some(node),
+    }
+}
 
 /// The listed boxes whose user action the queue lowers ([`INPUT`], with a node); empty without the flag.
 pub(crate) fn input_gui_boxes() -> Vec<GuiBox> {
@@ -98,11 +175,17 @@ pub(crate) fn displayed_gui_nodes() -> HashSet<usize> {
 
 /// The nodes of `p` that `desugar_gui`'s drop passes keep under `-fhost-gui` (docs/DESIGN-host-gui.md section 4,
 /// "-Wdropped-box and -Wnever-fires under the flag"): every listed box whose value is reported
-/// ([`displayed_gui_nodes`]) and every node a chain from one reaches. Empty without the flag.
+/// ([`displayed_gui_nodes`]) and every node a chain from one reaches. A `bng` or old dial is kept only once its
+/// lowering for the flag took it ([`gui_value_node`]: a counted `bng`, a dial's graph); one it did not take (a `bng`
+/// with its names, a dial with no outgoing connection) is dropped or refused as without the flag. Empty without the
+/// flag.
 pub(crate) fn gui_keep_set(p: &Patch) -> HashSet<usize> {
     let mut keep: HashSet<usize> = HashSet::new();
-    let mut todo: Vec<usize> = displayed_gui_nodes()
-        .into_iter()
+    let mut todo: Vec<usize> = listed_gui_boxes()
+        .iter()
+        .filter(|b| b.flags & BOX_OUT != 0 && DISPLAYED.contains(&b.cls))
+        .filter(|b| !matches!(b.cls, "bng" | "hdl" | "vdl") || gui_value_node(p, b).is_some())
+        .filter_map(|b| b.node)
         .filter(|n| p.node(*n).is_some())
         .collect();
     while let Some(n) = todo.pop() {
@@ -195,6 +278,15 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
         } else {
             0.0
         };
+        // With the init flag the box's node is the `loadbang` that sends its value at load (it keeps the box's place
+        // in Pd's load order, as `lower_iemgui_init`'s does) and the value moves to a new node; without it the value
+        // stays at the box's node.
+        let v = if init {
+            next += 1;
+            next - 1
+        } else {
+            t
+        };
         let (route, eq, mul, tb, tf) = (next, next + 1, next + 2, next + 3, next + 4);
         next += 5;
         // send == receive: the box's names as generated boxes, wired as `desugar_gui` wires a GUI's (rewired below
@@ -231,7 +323,12 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
             p.edges.push(wire(act, 1, tf, 0));
             added.extend([r, snd, act]);
         }
-        p.nodes[at] = obj(t, "f", vec![Arg::Num(on as f64)]);
+        if init {
+            p.nodes[at] = obj(t, "loadbang", Vec::new());
+            p.nodes.push(obj(v, "f", vec![Arg::Num(on as f64)]));
+        } else {
+            p.nodes[at] = obj(t, "f", vec![Arg::Num(on as f64)]);
+        }
         p.nodes.push(obj(
             route,
             "route",
@@ -256,20 +353,35 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
         }
         // a float into the box: `toggle_float`, set and output, or only set with `x_put_in2out` cleared
         let float_in = if same.is_some() {
-            wire(route, 2, t, 1)
+            wire(route, 2, v, 1)
         } else {
             wire(route, 2, tf, 0)
         };
         edges.extend([
-            wire(route, 0, t, 0),
-            wire(route, 1, t, 1),
+            wire(route, 0, v, 0),
+            wire(route, 1, v, 1),
             float_in,
-            wire(t, 0, eq, 0),
+            wire(v, 0, eq, 0),
             wire(eq, 0, mul, 0),
             wire(mul, 0, tb, 0),
-            wire(tb, 1, t, 1),
-            wire(tf, 1, t, 1),
+            wire(tb, 1, v, 1),
+            wire(tf, 1, v, 1),
         ]);
+        if init {
+            // `toggle_loadbang`: `toggle_fout` of the value the box holds at load (an earlier `loadbang` may have set
+            // it): a mirror `[f]` set wherever the value is, sent into `[t f f]` by the box's `loadbang`.
+            let mirror = next;
+            next += 1;
+            p.nodes.push(obj(mirror, "f", vec![Arg::Num(on as f64)]));
+            let sets: Vec<Edge> = edges
+                .iter()
+                .filter(|e| e.dst_node == v && e.dst_inlet == 1)
+                .map(|e| wire(e.src_node, e.src_outlet, mirror, 1))
+                .collect();
+            edges.extend(sets);
+            edges.extend([wire(t, 0, mirror, 0), wire(mirror, 0, tf, 0)]);
+            added.extend([v, mirror]);
+        }
         p.edges = edges;
         if let Some(m) = p.nesting.get(&t).cloned() {
             for k in added {
@@ -283,8 +395,9 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
 /// The clip of a listed box's host float (docs/DESIGN-host-gui.md section 3, "Clipping"), from its record `n` as Pd's
 /// creator reads it: a slider's range, min..max in either order after `slider_check_minmax`'s fix of a log range
 /// (src/g_slider.c:292-315; the defaults 0..127 of a record `slider_new` does not read, 672-760), and a radio's
-/// cells 0..number-1 (`radio_donew`'s number, 1..=128, default 8, src/g_radio.c:606-670), truncated first (`true`).
-/// `None` for the classes a host float is not clipped in (`nbx`, `floatatom`, `tgl`, `msg`).
+/// cells 0..number-1 (`radio_donew`'s number, 1..=128, default 8, src/g_radio.c:606-670) or an old dial's, truncated
+/// first (`true`). `None` for the classes a host float is not clipped in (`nbx`, `floatatom`, `tgl`, `msg`) and the
+/// `bng`, which takes none.
 pub(crate) fn gui_input_clip(cls: &str, n: &crate::control::Node) -> (Option<(f32, f32)>, bool) {
     use crate::control::Arg;
     let num = |i: usize| match n.args.get(i) {
@@ -306,6 +419,11 @@ pub(crate) fn gui_input_clip(cls: &str, n: &crate::control::Node) -> (Option<(f3
             };
             (Some((0.0, (number - 1) as f32)), true)
         }
+        // an old dial's cells as its lowering reads them (`dial_record`; a record it does not read is not lowered)
+        "hdl" | "vdl" => match crate::control::desugar::dial::dial_record(n) {
+            Some(d) => (Some((0.0, (d.cells - 1) as f32)), true),
+            None => (None, false),
+        },
         _ => (None, false),
     }
 }
@@ -335,16 +453,20 @@ pub(crate) fn with_gui_sources(p: &Patch) -> Option<Patch> {
         let node = b.node.expect("a node");
         // A listed `tgl` lowered as Pd's toggle takes its inlet's messages at the generated `[route bang set]` that
         // feeds its `[f]` ([`lower_listed_tgls`]); every other box at its own inlet, while its node is the box's
-        // value object (`desugar_gui`: `float` for an IEM GUI, `f` for a `floatatom`) or the `msg` box. A GUI with
-        // its init flag set is moved to other nodes by the init lowering (`lower_iemgui_init`) and takes no input yet.
+        // value object (`desugar_gui`: `float` for an IEM GUI, `f` for a `floatatom`), the `msg` box, a listed
+        // `bng`'s `[t b b]` ([`lower_listed_bngs`]) or an old dial's route ([`dial_parts`]). A float GUI with its init
+        // flag set is moved to other nodes by the init lowering (`lower_iemgui_init`) and takes no input yet.
         let entry = if b.cls == "tgl" {
+            let Some(v) = gui_value_node(p, &b) else {
+                continue;
+            };
             p.edges
                 .iter()
                 .find(|e| {
-                    e.dst_node == node
+                    e.dst_node == v
                         && e.dst_inlet == 0
                         && e.src_outlet == 0
-                        && e.src_node > node
+                        && e.src_node > v
                         && p.node(e.src_node).is_some_and(|r| {
                             r.name == "route"
                                 && matches!(r.args.as_slice(), [Arg::Sym(x), Arg::Sym(y)] if x == "bang" && y == "set")
@@ -366,6 +488,10 @@ pub(crate) fn with_gui_sources(p: &Patch) -> Option<Patch> {
                         })
                         .map_or(main, |e| e.src_node)
                 })
+        } else if b.cls == "bng" {
+            gui_value_node(p, &b).map(|_| node)
+        } else if matches!(b.cls, "hdl" | "vdl") {
+            dial_parts(p, node).map(|(route, _)| route)
         } else {
             let value = if b.cls == "msg" {
                 "msg"
@@ -462,6 +588,74 @@ pub(crate) fn start_listed_sliders(patch: Patch) -> Patch {
     p
 }
 
+/// The bang counter of a listed `bng` wraps at this count (an exact float), so it always moves on a bang.
+const BNG_COUNT_WRAP: f64 = 8388608.0;
+
+/// libpd / pdlang mode under `-fhost-gui`: each listed `bng` with no send / receive name left (`desugar_gui`'s name
+/// pass turned them into generated boxes) rewritten so its bangs are counted (docs/DESIGN-host-gui.md section 4, a
+/// `bng`'s bang counter): the box becomes `[t b b]`, a bang out of its left outlet for every message as the `bng`'s
+/// expansion without the flag sends (`bng_bang2`, src/g_bang.c:230-237, 277-290), whose right outlet first steps a
+/// counter `[f 0] x [+ 1] -> [mod 8388608]`, the box's value cell. The report calls the host when the count moved.
+/// A patch without such a box is returned unchanged.
+pub(crate) fn lower_listed_bngs(patch: Patch) -> Patch {
+    use crate::control::{Arg, Edge, Node, NodeKind};
+    if !patch.compat.follows_pd() {
+        return patch;
+    }
+    let bngs: Vec<usize> = listed_gui_boxes()
+        .iter()
+        .filter(|b| b.cls == "bng")
+        .filter_map(|b| b.node)
+        .filter(|&i| {
+            patch.node(i).is_some_and(|n| {
+                n.kind == NodeKind::Object
+                    && n.name == "bng"
+                    && crate::control::msg::bng_names_empty(n)
+            })
+        })
+        .collect();
+    if bngs.is_empty() {
+        return patch;
+    }
+    let mut p = patch;
+    let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let obj = |index: usize, name: &str, args: Vec<Arg>| Node {
+        index,
+        kind: NodeKind::Object,
+        name: name.to_string(),
+        args,
+        body: Vec::new(),
+    };
+    let wire = |s: usize, o: usize, d: usize, i: usize| Edge {
+        src_node: s,
+        src_outlet: o,
+        dst_node: d,
+        dst_inlet: i,
+    };
+    for g in bngs {
+        let (count, plus, wrap) = (next, next + 1, next + 2);
+        next += 3;
+        let at = p.nodes.iter().position(|n| n.index == g).expect("bng node");
+        let b = || Arg::Sym("b".into());
+        p.nodes[at] = obj(g, "t", vec![b(), b()]);
+        p.nodes.push(obj(count, "f", vec![Arg::Num(0.0)]));
+        p.nodes.push(obj(plus, "+", vec![Arg::Num(1.0)]));
+        p.nodes.push(obj(wrap, "mod", vec![Arg::Num(BNG_COUNT_WRAP)]));
+        p.edges.extend([
+            wire(g, 1, count, 0),
+            wire(count, 0, plus, 0),
+            wire(plus, 0, wrap, 0),
+            wire(wrap, 0, count, 1),
+        ]);
+        if let Some(m) = p.nesting.get(&g).cloned() {
+            for k in [count, plus, wrap] {
+                p.nesting.insert(k, m);
+            }
+        }
+    }
+    p
+}
+
 /// The hash of listed box `index`'s input target ([`crate::control::QTarget::host`]): a name no `[r]` can have (it
 /// holds spaces), so no receiver's descriptor entry finds the target.
 fn gui_input_hash(index: u32) -> u32 {
@@ -504,7 +698,9 @@ impl<'a> QSim<'a> {
     /// docs/DESIGN-host-gui.md section 4, "A GUI input is a host node"), a host target whose arms are the box's
     /// set-and-output: a float into the box (a slider, `nbx`, radio, `floatatom`: their float method sets the value
     /// and outputs it through the outlet and the send name; a listed `tgl`'s `toggle_float` / `toggle_fout`,
-    /// [`lower_listed_tgls`]), and for a `tgl` a bang (the click, `toggle_bang`'s flip). A `msg` box's target takes a
+    /// [`lower_listed_tgls`]; an old dial's `radio_float`, its `<old> 0` / `<new> 1` pairs), and for a `tgl` a bang
+    /// (the click, `toggle_bang`'s flip). A `bng` takes only a bang, its click (`bng_click`: a bang out, counted,
+    /// [`lower_listed_bngs`]), so a float into it is refused. A `msg` box's target takes a
     /// bang, `pdlang_box_click`'s message, and runs it as `message_click`'s float 0 into the box (src/g_text.c:487-505).
     /// A box whose arms do not build (a class the queue refuses here), or past the target budget, has no target and
     /// `pdlang_gui_input` answers 0 for it; no box refuses the plan. Without the flag: no target.
@@ -526,7 +722,7 @@ impl<'a> QSim<'a> {
             else {
                 continue;
             };
-            let bang = matches!(b.cls, "tgl" | "msg");
+            let bang = matches!(b.cls, "tgl" | "msg" | "bng");
             if self.targets_used() + na as usize + usize::from(bang)
                 > crate::control::MAX_QUEUE_TARGETS
             {
@@ -538,7 +734,7 @@ impl<'a> QSim<'a> {
             self.nloc += 1;
             let built = (|| -> Result<Vec<(u32, Vec<QStmt>)>, String> {
                 let mut arms = Vec::new();
-                if b.cls != "msg" {
+                if !matches!(b.cls, "msg" | "bng") {
                     let l = self.nloc;
                     self.nloc += 1;
                     let mut a = vec![QStmt::Let(l, QE::Pay(0))];
@@ -622,9 +818,10 @@ impl<'a> QSim<'a> {
     /// `-fhost-gui`: the display entries of the listed OUT boxes the queue lowers a value of (docs/DESIGN-host-gui.md
     /// section 4), in table order, and the first-call cell; their cells are allocated after every other. A box the
     /// queue reached keeps its value cell; one it never reached (nothing feeds it) gets a cell of its creation value,
-    /// which nothing stores into. A listed box of a class whose value is not reported yet (`bng`, `symbolatom`,
-    /// `listbox`, the old dials, `knob`) is left out. Without the flag: no entry, no cell.
-    pub(in crate::control) fn gui_cells(&mut self) -> (Vec<QGui>, u32) {
+    /// which nothing stores into. A listed `bng`'s entry is its bang counter ([`lower_listed_bngs`], [`QGui::bang`]).
+    /// A listed box of a class whose value is not reported yet (`symbolatom`, `listbox`, `knob`) is left out. `patch`
+    /// is the desugared patch the queue expanded ([`gui_value_node`] reads it). Without the flag: no entry, no cell.
+    pub(in crate::control) fn gui_cells(&mut self, patch: &Patch) -> (Vec<QGui>, u32) {
         let boxes = listed_gui_boxes();
         let mut out = Vec::new();
         for b in boxes.iter().filter(|b| b.flags & BOX_OUT != 0) {
@@ -642,10 +839,11 @@ impl<'a> QSim<'a> {
                         (c, 2)
                     }
                 },
-                // A float GUI's value object, a listed `tgl`'s `x_on` ([`lower_listed_tgls`]; a `tgl` the init
-                // lowering moved has none and is left out).
-                "hsl" | "vsl" | "nbx" | "hradio" | "vradio" | "floatatom" | "tgl" => {
-                    match self.gui_value_cell(node) {
+                // A float GUI's value object, a listed `tgl`'s `x_on` ([`lower_listed_tgls`]), an old dial's `x_on`,
+                // a `bng`'s counter ([`gui_value_node`]; a float GUI the init lowering moved has none and is left
+                // out).
+                "bng" | "hsl" | "vsl" | "nbx" | "hradio" | "vradio" | "hdl" | "vdl" | "floatatom" | "tgl" => {
+                    match gui_value_node(patch, b).and_then(|v| self.gui_value_cell(v)) {
                         Some(c) => (c, 1),
                         None => continue,
                     }
@@ -665,6 +863,7 @@ impl<'a> QSim<'a> {
                 n: nv,
                 shown,
                 ts,
+                bang: b.cls == "bng",
             });
         }
         if out.is_empty() {

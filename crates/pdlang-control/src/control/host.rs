@@ -468,7 +468,7 @@ pub struct HostOpts {
 mod hostgui;
 pub(crate) use hostgui::{
     displayed_gui_nodes, gui_inputs, gui_keep_set, input_gui_boxes, listed_gui_boxes,
-    lower_listed_tgls, start_listed_sliders, with_gui_sources, GuiBox,
+    lower_listed_bngs, lower_listed_tgls, start_listed_sliders, with_gui_sources, GuiBox,
 };
 
 impl Default for HostOpts {
