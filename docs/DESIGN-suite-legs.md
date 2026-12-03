@@ -1,0 +1,470 @@
+# The full gate's legs outside the compliance suite, and how each moves
+
+`ci/run.sh full` (`ci/run.sh:336-355`) still runs its own checkers beside the compliance test suite (`tests/`,
+`tests/README.md`). The suite's goal is to hold every task probe and per-leg checker, so that `ci/run.sh` and
+`harness/` keep only the end-to-end runs (the corpus, the OWL Patch Library and FascinationMachine), with behaviour
+and code coverage each at 80% or more (`make -C tests coverage`) and each migration step's lcov diff
+(`docs/JUDGING.md` section 9) empty or explained line by line. This page reads each remaining leg's code, says
+what of it is a task-probe checker (it moves) and what is an end-to-end run (it may stay), names the suite
+mechanism a move needs that `tests/` lacks, and writes each step as a task a Worker can take as it stands.
+
+The migration rule: a migrated patch brings only its `.pd` and `.events` files into `tests/patches/<family>/`; its
+settings are row arguments or golden-path qualifiers (`tests/README.md` "Arguments", "Golden qualifiers"), never a
+marker file; a generator stays with the leg outside `tests/`.
+
+## 1. The legs of `full`
+
+Wall time: the leg's own `wall time` line in a recent warm full gate on one host (blank: the leg prints none).
+"Moves": a task-probe checker; "stays": an end-to-end run DEL9 lets stay.
+
+| Leg (`ci/run.sh`) | What it checks | Inputs | Wall (s) | Moves / stays | What the suite lacks for a move |
+|---|---|---|---|---|---|
+| `quick` (`:198-256`) | fmt, clippy, `cargo test`, the pdtree corpus driver, the layering guard, the harness runners' self-tests (`:212-254`) | the tree | | stays (unit tests, not probes); each runner's self-test leaves with its runner | none |
+| `build_candidates`: cargo build (`:266-269`) | the debug `pdlang` every later leg uses | the tree | | stays | none |
+| `build_candidates`: wasm32 render emit + link (`:274-279`) | `render-emit-mul-wasm` of hvcc's `test-osc.pd` (`-fcompat=hvcc --host-receive-all`) links with `harness/pdlang_render_shim_wasm.c` | `$PATCH` (`:159`) | | goes: `sweep_quick` emits, links and runs the same object (below) | none |
+| `build_candidates`: ARM render emit + link (`:281-285`) | `render-emit-mul-arm` of `test-osc.pd` links with `harness/pdlang_render_shim.c` for the Cortex-M4F | `$PATCH` | | goes: `sweep_quick`'s ARM link of the same row | none |
+| `build_candidates`: ARM `.f64` count (`:286-294`) | no `.f64` or `<unknown>` instruction in that object, decoded for the Cortex-M7 | the ARM object | | goes: `harness/sweep.py:373` `arm_f64_count` on the same object; the suite's `fma` check on `-hvcc-thumbv7em` rows | none |
+| `build_candidates`: Cortex-M7 ctx link (`:296-309`) | the public driver's `-c --target=thumbv7em-none-eabihf -mcpu=cortex-m7` object links with `harness/pdlang_ctx_shim.c` (FPv5-D16, `:154`) and decodes with no `<unknown>` | `$PATCH` | | moves | a CPU argument and a derived `-thumbv7em-m7` row; a decode check |
+| `example_run` (`:1543-1554`) | the user guide's commands, the C host example vs the harness render, `docs/OBJECTS.md` vs its generator | `docs/USER-GUIDE.md`, `examples/` | 4 | stays (decision D109: the `example` leg keeps them) | none |
+| `inexact_gate_run` (`:1461-1500`) | 7 specs (`:1460`) of the inexact flags: each row's render vs the row's default build, within kernel limits (probes) or a patch-level limit (library, FM rows) | `harness/testdata/inexact/probes.tsv` (7 probes), the OWL library, FascinationMachine, the OWL map from `$PDLANG_OWLPROG_SRC` (`:1443-1450`) | 333 | the 7 probes move; the library and FM rows stay | a tolerance check, derived rows per spec, the OWL map as a suite input |
+| `sweep_quick` (`:322-334`) | every corpus row vs hvcc's native and emcc builds: native / wasm32 renders on the render and ctx ABIs, ARM links, fma counts, `.f64` | `harness/corpus.txt` (286 lines) | 48 | stays (the corpus) | none |
+| `pdcheck_run` x 2 modes (`:436-445`) | no corpus patch, nor any `hvrefused` patch, crashes pdlang on `-c`, `render-emit-mul`, `render-emit-ctx` | the corpora, `tests/patches/hvrefused/` | 6 each | stays | none |
+| `pdref_gate_run` x 2 (`:463-492`) | the corpus vs vanilla Pd: every row >= 90 dB in the baseline stays so | the corpus, `harness/baselines/pdref-*.json` | 18 each | stays | none |
+| `plibpd_gate_run` x 2 (`:523-536`) | the driven OWL library patches vs vanilla Pd | `harness/plib/gate-patches.txt`, `$PDLANG_PLIB_SRC` | 24-25 each | stays (the Patch Library) | none |
+| `fmpd_gate_run` x 2 (`:568-582`) | FascinationMachine I-V vs vanilla Pd | `$PDLANG_FM_SRC`, `harness/baselines/fmpd-*.json` | 5 each | stays (FascinationMachine) | none |
+| `tests_run` (`:780-798`) | the suite (`make -C tests validate check`) and its tools' self-tests | `tests/` | 440-584 | (the suite) | none |
+| `extlib_run` (`:953-1050`) | the externals library for native / wasm32 / arm, the shim's formatter, the arm library's references and state size, the pools, 4 patches native vs wasm32 bit for bit, an lrshift~ thumbv7em link, `-emit-header` as C and C++ | `externals/`, `harness/testdata/extlib-cycle258/` (`:936`) | 8 | moves (all of it: no end-to-end part) | derived pd-mode targets with the library, checks on the library and the header |
+| `vanilla_inv_run` (`:1401-1411`) | every box vanilla Pd 0.56-5 creates: Pd's result and pdlang's per mode vs the inventory; `docs/FORMS.md`'s section; `docs/VANILLA-SCOPE.md`'s scope | `harness/forms/vanilla-0.56-5.tsv`, libpd | 11-14 | moves (section 2) | a `compiles` check, family-wide arguments, a compile-only render |
+| `fm_gate_run` (`:1294-1314`) | FascinationMachine I-V vs hvcc native + emcc (`PARITY MATCH`) | `$PDLANG_FM_SRC`, the event dirs `:1291-1293` | 163 | stays | none |
+| `plib_gate_run` (`:1367-1379`) | the OWL library patches keep their verdict vs hvcc | `harness/plib/gate-patches.txt` | 115 | stays | none |
+
+So what moves is vanilla-inv, extlib, the inexact leg's probe rows and `build_candidates`' Cortex-M7 link; the rest
+of `build_candidates` is a duplicate of `sweep_quick` and goes without rows.
+
+## 2. vanilla-inv
+
+### What the leg compares
+
+`harness/forms/vanilla.py --check` (`ci/run.sh:1408`; the check `harness/forms/vanilla.py:882-917`):
+
+1. **The row set.** `pd_classes.c`, linked with the image's libpd, lists every creator of `pd_objectmaker`
+   (`vanilla.py:211` `pd_list`) and the subcommand forms (`SUBCOMMANDS`, `:68`); the names and their order must
+   equal the tsv's (`:888`).
+2. **The Pd columns** (`PD_COLS`, `:98`: `pd`, `pd class`, `inlets`, `outlets`, `inlet kinds`, `outlet kinds`):
+   each box created in libpd, one process each (`:230` `pd_create`). These depend on libpd alone.
+3. **The per-mode results** (`MODE_COLS`, `ARGS_COLS`, `args box`; `:893`): two probes per created box, compiled in
+   hvcc, libpd and pdlang mode with `-Werror=dropped-box -Werror=dropped-unknown-class --host-receive-all -c`
+   (`:419`, `:430`):
+   - the box probe (`:328` `probe_text`): the box with no argument, an idle `[r pin]` into every control inlet, a
+     `[sig~ 1]` into every signal inlet, every outlet observed, a `*~ 0` carrier;
+   - the args probe (`:356` `args_probe_text`): typical creation arguments (`ARGS`), its partner box, a wrapping
+     sub-patch where Pd needs one; where some mode does not lower it, a third compile with an idle
+     `[r pin] -> [print]` added (`:478-487`), and a mode only that lowers is `lowered: on the run-time queue route
+     only`.
+   Each result is `lowered`, `unknown` (pdlang's unknown-class error), `refused: <first error line>` or
+   `error: ...` (`:398` `classify`: the text cut at 200 characters, a tab read as a space, `|` written `/`).
+   `class gap` is derived (`:499`).
+4. **docs/FORMS.md**: its section between the `vanilla-0.56-5` markers equals `--render`'s text from the tsv (`:898`).
+5. **The scope** (`:747` `scope_check`, `:906`): every name of `docs/VANILLA-SCOPE.md`'s Excluded and Deferred
+   tables is a created row, listed once; an excluded row is refused (never lowered, never `unknown`) by both probes
+   in every mode; a deferred row is lowered in no mode and never `unknown`; the page's stated counts equal the
+   tsv's.
+
+Measured today (the tsv): 330 rows, 317 created, 13 not created (named by the source scan only). Box probe:
+hvcc 140 lowered / 177 refused / 13 unknown; libpd and pdlang 180 / 137 / 13. Args probe: hvcc 172 / 145; libpd
+and pdlang 238 / 79, of them 5 cells on the queue route only (`until` in the pd modes, `log` in every mode). The
+args probe of 145 boxes is refused in some mode, 303 cells in all.
+
+### What becomes suite rows, and what stays a generator
+
+The per-mode results (3 above) are pdlang's behaviour: they become rows. Everything else is a property of libpd or
+of a document:
+
+- **Rows** (`cases/vanilla.mk`, `patches/vanilla/`): one patch per probe, named from its box, never by index
+  (`pvan_<slug>`, the args probe `pvan_<slug>_a`, the queue probe `pvan_<slug>_q`; the slug the box's name with
+  `~` as `_t`, a space as `_` and any other character outside `[A-Za-z0-9]` as `x<hex>`), so a new Pd class adds
+  rows and renames none. One row per probe and mode, `<patch>-<mode>`, with one check:
+  - `lowered` -> `compiles` (new check: the compile exited 0; with `-Werror` a dropped box cannot pass);
+  - `refused: <text>` -> `refused '<text>'` with the first error line whole (the generator writes it from the
+    compile's stderr, not from the tsv cell, whose `|` is written `/` and is cut at 200 characters; it escapes `$`
+    and `'` as `cases/hvrefused.mk` does);
+  - `unknown` -> `refused 'unknown object class'`;
+  - a queue-route cell: the args row `refused '<its text>'` and the `_q` row `compiles`; every other refused args
+    cell also gets its `_q` row (`refused '<text>'`), so the rows record what `--check` derived from the third
+    compile.
+  Rows: 330 x 3 box rows + 317 x 3 args rows + 308 queue rows (303 refused args cells and the 5 queue-route
+  ones) = 2249; patches 330 + 317 + 146 (the 145 boxes whose args probe some mode refuses, and `log`) = 793. No
+  row has a golden (nothing is rendered), so none derives wasm32 / thumbv7em rows.
+- **deviations.tsv**: a `refused` row needs a line (`tests/tools/validate.py:133`), so the family's about 1090
+  refused rows (490 box, 303 args, the refused queue rows) need one each, against 562 lines today. The generator
+  writes them with its rows, the reason from the inventory: an Excluded or Deferred name its category and
+  `docs/VANILLA-SCOPE.md`, an in-scope name "not lowered yet" and the same page, an `unknown` one the tsv's note;
+  `validate.py`'s stale-line check then holds them to the rows. (An alternative, `refused` needing no line in this
+  family alone, would make the refusals the one unexplained check of the suite.)
+- **Arguments** the family needs (`tests/tools/cases.py` `ARGS`, `:86`), each family-wide, as
+  `HOST_BLOCKS.<family>` already is (`tests/tools/validate.py:253`):
+  - `RECEIVE_ALL.vanilla := 1` (today per patch only, `validate.py:257-259`);
+  - `WERROR.vanilla := dropped-box dropped-unknown-class`: `tools/render.sh` adds `-Werror=<name>` for each;
+    `validate.py` accepts only names of `docs/CLI.md` "Warnings";
+  - `COMPILE_ONLY.vanilla := 1`: `tools/render.sh` stops after the compile and its `.log`, as it does for a refused
+    compile, so a `compiles` row neither links nor runs (the leg compiled only; a 48128-frame run of about 1150 lowered
+    probes would add minutes and judge nothing).
+- **The generator** stays in `harness/forms/`: `vanilla.py --build` measures and writes the tsv, the FORMS.md
+  section and, new, the 793 probes and `cases/vanilla.mk`; a new `--rows` writes the probes and the rows from a
+  re-measurement with no Pd source (what `--check` measures today) and exits 1 when that measurement differs from
+  the tsv. `--check` goes.
+- **The tsv stays**: `crates/pdlang-front/src/pdtree.rs:2135` compiles it in (`include_str!`),
+  `crates/pdlang-front/src/vanilla_classes.rs:293` tests against it, and `tests/tools/coverage.py` reads its Pd
+  columns for the behaviour measure. `validate.py` checks that each row of `cases/vanilla.mk` is the tsv cell's
+  result (a `compiles` row for `lowered`, a `refused` row whose text `classify()`'s cut and replacements turn into
+  the cell), so the tsv, the page and the rows cannot part.
+- **The Pd columns and the row set** (1, 2 above) depend on libpd only, which changes only with a new CI image (the
+  golden cache keys a golden on the image tag for the same reason, `tests/README.md` "Golden cache"). They leave
+  the gate: `vanilla.py --rows` re-measures them, and the image-bump steps of `ci/README.md` run it.
+- **docs/FORMS.md's section** (4): a generator's check, as `harness/gen_objects.py --check` is for
+  `docs/OBJECTS.md`: `vanilla.py --render --check` (exit 1 on a stale section) in `quick`.
+- **The scope** (5): its static part (the page's lists and counts vs the tsv) moves into `validate.py`; its
+  behaviour part is the rows themselves, plus a `validate.py` rule that each excluded name's rows are `refused`
+  rows in every mode (both probes) and no deferred name has a `compiles` row.
+
+`tests/README.md` gains a paragraph, "Vanilla Pd's boxes (`cases/vanilla.mk`)": the probes are generated by
+`harness/forms/vanilla.py --build` / `--rows` from the inventory, one row per probe and mode, each `compiles` or
+`refused`, built with the family's `RECEIVE_ALL`, `WERROR` and `COMPILE_ONLY` arguments; a moved result is
+re-measured with `--rows`, never edited by hand; `validate.py` holds the rows to the tsv and the scope page.
+`tests/tools/coverage.py` counts a `compiles` row as it counts a `refused` one, as no behaviour (`:165`): a compile
+that succeeds says nothing of what the box does, and the behaviour measure must not rise by 2249 rows that judge no
+output.
+
+Expected suite time: each row is one `-c` compile of a three-to-eight-box patch and one Python check. The leg does
+2379 compiles and 647 libpd processes in 11-14 s on 8 threads, so a compile is about 30-40 ms; with a check's
+interpreter start (about 50 ms) and make's per-row work, 2249 rows at the tests leg's 4 or 8 jobs (`ci/run.sh:316`
+`sweep_quick_jobs`) add about 30-60 s to
+the tests leg, against the 11-14 s the leg costs today (to be measured by the step). Every irdiff (`tools/irrows.py`
+lists each suite patch) also compiles 793 more patches, 12% more than the suite's 6737; irdiff compares them at
+its default flags (as for `HOST_ATOMS`), where a dropped box warns instead of failing.
+
+The leg's deletion removes from `ci/run.sh` the `vanilla_inv_run` / `vanilla_inv` pair (`:1392-1422`), its call
+in `full` (`:351`), its tier entry in the usage header and the `vanilla-inv` part of the `full` PASS line (`:354`);
+from `harness/`, `vanilla.py`'s `--check` and its scope runner (`scope_main`; `scope_check` moves to `validate.py`;
+the `--build` callers, `harness/testdata/vanilla-cycle144/build.sh` and the table probes' `vanilla-build.sh`, stay);
+`ci/README.md`'s tier line.
+
+## 3. extlib, the inexact probes and the Cortex-M7 link
+
+### extlib (`ci/run.sh:953-1050`)
+
+| Part | Lines | In the suite |
+|---|---|---|
+| `externals/build.sh classes` equals the descriptor folder | `:959-963` | a static check: `validate.py` (it reads `externals/` as `EXT_PATH` values already) |
+| the library builds for native, wasm32, arm (shim + 3 classes) | `:964-970` | order-only prerequisites `$BUILD/extlib/<target>/libpdlang_ext.a`, made once a run, as `libpd_render` is |
+| the shim's formatter vs `vsnprintf`, `set_heap` past the pool (`harness/test_pdshim_fmt.c`) | `:972-977` | a C self-test, not a probe: moves to `externals/`, run by the tests leg beside the other self-tests (`:785-788`) |
+| the arm library: no stdio / heap / syscall reference, shim state below 100000 bytes | `:979-992` | a check on the built library (`extlib` target of `tests/Makefile`, below) |
+| the pools (`harness/ext_pool_check.sh` and its self-test) | `:994-1000` | the script moves to `externals/` with `ext_pool_main.inc` (the `cyclone_ext` tier, `:1142`, calls it too) and runs from the same target |
+| 4 patches, native vs wasm32 bit for bit, audible, equal prints; the `choice` one posts on wasm32 | `:1002-1030` | derived rows (below) |
+| an lrshift~ patch for thumbv7em with the OWL flags links with the arm library; its `-emit-header` names the library and the setup symbol, and is C and C++ | `:1032-1048` | a derived thumbv7em row and a `header` check |
+
+The suite's render links a C external for the native target only, from `externals/src/` with libpd.a's flags for a
+class libpd has (`tests/tools/render.sh`: "a C external (pdlang_ext_*) is linked for the native target only"), and
+only hvcc-golden rows derive `-wasm32` / `-thumbv7em` rows (`tests/rules.mk:38-42`, `tools/cases.py:197`
+`derived_rows`). Linking `externals/build.sh`'s library into the existing native rows would move them: the library
+builds every class at `-O2` with IEEE arithmetic, where libpd builds `bob~` with `-O3 -ffast-math` (160-186 dB
+apart, `externals/build.sh`'s header). So the library rows are their own derived rows, from an argument
+`EXT_LIB.<patch> := 1` on a pdlang row:
+
+- `<row>-extlib`: the row's build (`-fcompat=pdlang -march=x86-64`, as `:1009`) linked with the native library;
+  checks `level` (audible) and none against Pd;
+- `<row>-extlib-wasm32`: `--target=wasm32` linked with the wasm32 library, run under wasmtime; `exact` and `trace`
+  against `<row>-extlib.out` (the row's own output, not a golden: the pattern of `-fmathhost` rows,
+  `tools/cases.py:281`), so "bit for bit" is `exact` with C1's NaN rule, which the extlib leg's `cmp` is stricter
+  than only on NaN signs;
+- `<row>-extlib-thumbv7em`: `--target=thumbv7em-none-eabihf -fmath=host -fprecision=single`, linked with the arm
+  library and `-Wl,--gc-sections`, never run; `link`, plus `header` (new: the build's `-emit-header` output names
+  `libpdlang_ext.a` and each `<class>_setup`, and compiles with `gcc` and `g++ -fsyntax-only -Wall -Werror`).
+  `render.sh` writes the header when the row has the `header` check.
+
+The 4 patches of `harness/testdata/extlib-cycle258/` go to `tests/patches/externals/` with `-libpd` / `-pdlang`
+rows vs libpd as the family's others (their checks measured in the step; the heap-full `choice` patch as
+`p259z_heap_cap`, `trace-extra` with the `ext-heap-cap` post) and the `EXT_LIB` argument. A `noise~` patch needs no
+seed argument: its library rows compare pdlang with pdlang. The library checks that judge no row (classes vs
+descriptors, the arm references and state size, the pools, the formatter) become `make -C tests extlib`
+(`tests/tools/extlib.sh`), which `tests_run` runs before `validate check`, so `extlib_run` and its tier leave
+`ci/run.sh` and `test_pdshim_fmt.c` / `ext_pool_check.sh` leave `harness/`.
+
+### The inexact probes (`ci/run.sh:1461-1500`, `harness/inexact/leg.py`)
+
+The leg's 7 probes (`harness/testdata/inexact/probes.tsv`: `pinx_mtof`, `pinx_ftom`, `pinx_dbtorms`,
+`pinx_rmstodb`, `pinx_exp`, `pinx_pow`, `pinx_sin`) are task probes; its library rows (17 to 28 a spec, chosen by
+`selected_by()`, `leg.py` docstring) and FascinationMachine rows (5) are end-to-end runs of the Patch Library and
+FascinationMachine and stay with `leg.py`. Each probe row renders the spec's build (the candidate, linked with the
+OWL map for `fmath=host`) and the mode's default build (the reference) and judges each channel with
+`harness/inexact/tolerance.py:267` `compare` / `:342` `verdict` against its kernel's limits
+(`harness/inexact/limits.tsv`). The suite has the shape already: a `-fmathhost` row is the row's build with
+`-fmath=host` against the row's own output (`tests/README.md` "Maths from the host"). It lacks:
+
+- derived rows per inexact spec: `INEXACT.<patch> := fmath=host fprecision=single fprecision=single+fmath=host`,
+  deriving `<row>-fmathowl`, `<row>-fsingle`, `<row>-fsingleowl` from the patch's rows in the modes the leg runs
+  (hvcc only for `fmath=host`, `GATED_SPECS`, `leg.py:89`);
+- a check `tol <channel spec>...`: tolerance.py's measures (SER, max absolute / relative error, cents, spectrum)
+  copied into `tests/checks/`, the limits written in the row file (thresholds live in `cases/*.mk` and nowhere
+  else; `limits.tsv`'s values move with them);
+- the OWL map as a suite input: `OWL_HOSTMATH=<libowl_hostmath.a>` on the make line, built by `ci/run.sh`'s
+  `inexact_map` (`:1443-1450`) before the tests leg; unset, the `-fmathowl` rows fail with a message naming it
+  (as an hvcc golden fails without `$PDLANG_HVCC_SRC`). The map's builder (`harness/inexact/build_owl_hostmath.sh`)
+  is an input build, not a checker: it stays, or moves to `examples/` beside `hostmath_libm.c`.
+
+The probes' events and 94 x 512-frame renders become the suite's 48128 frames with 64-frame calls (both 1.003 s);
+a probe whose host events are `.events.txt` lines needs them rewritten as `.events` lines. After the move `leg.py`
+loses its probe rows and `probes.tsv`; its kernel-limit path stays only if a library row uses it (none does: they
+take patch-level limits).
+
+### `build_candidates`' links (`ci/run.sh:264-311`)
+
+The wasm32 and ARM render-ABI emits of `test-osc.pd` (`:274-294`) are the corpus row `verbatim_test-osc`
+(`harness/corpus.txt:27`) in `sweep_quick`, with the same flags (`harness/sweep.py:216` `HVCC_MODE`:
+`-fcompat=hvcc --host-receive-all`): sweep emits `render-emit-mul-wasm`, links it with
+`pdlang_render_shim_wasm.c` and also runs it (`sweep.py:1033`), and links `render-emit-mul-arm` with
+`pdlang_render_shim.c` for the Cortex-M4F and counts `.f64` / `<unknown>` (`sweep.py:1094-1110`, `:373`). They go
+with no rows. The Cortex-M7 link (`:296-309`) is the one check nothing else makes: the public driver with
+`-mcpu=cortex-m7`, linked with FPv5-D16 flags (`:154`), every instruction decoded for that CPU. It moves as an
+argument `ARM_CPU.<patch> := cortex-m7` on an hvcc-golden row, deriving `<row>-thumbv7em-m7` (built with
+`-mcpu=cortex-m7`, linked with `host.c` and the M7 flags) with the checks `link` and `decode` (new: no `<unknown>`
+in `llvm-objdump -d --triple=thumbv7em-none-eabihf --mcpu=cortex-m7`; the M7 has double precision, so `.f64` is
+allowed there), on `hvsignal-test-osc`.
+
+Should `render.sh` build the externals library for wasm32 / thumbv7em on the ordinary pd-mode rows? Not for the
+existing rows: they are judged against libpd's golden, and a library build with other flags than libpd's moves
+`bob~`'s samples. A pd-mode row's other targets have no oracle of their own (Pd has no wasm32 build), so the only
+check they can carry is "the other target equals the native build", which is exactly the `-extlib-wasm32` row above;
+a general pd-mode `-wasm32` derivation would be the same mechanism with the default native link as its reference,
+and is worth it only when a pd-mode wasm32 fault is found that no hvcc-golden row shows.
+
+## 4. The legs that stay
+
+**sweep_quick** (`ci/run.sh:322-334`). End-to-end against hvcc over the corpus, on both render ABIs and three
+targets, and the one gate on the render ABI (`render-emit-mul*`), which no public build uses (`tests/README.md` "The
+forms sig leg in the suite"). The corpus itself is mostly task probes: of its 286 lines, 92 are suite patches
+(`tests/patches/vanobj/`), judged by the suite vs libpd already, and most of the rest are `harness/testdata/<topic>/`
+probes kept as corpus rows. DEL9 lets the corpus stay; a later step can drop the corpus lines that are suite patches
+whose `-hvcc` rows hold the same bars (as the forms sig leg moved), shrinking the leg, but nothing of sweep.py
+moves.
+
+**pdcheck** (`:436-445`). A crash check: every corpus patch and every `hvrefused` patch compiled in each pd mode on
+three emits, a crash failing. End-to-end on the corpus; nothing to move. Its `hvrefused` part reads suite patches,
+which is the right direction (a harness reading the suite).
+
+**pdref, plibpd, fmpd** (`:463-492`, `:523-536`, `:568-582`). End-to-end vs vanilla Pd on the corpus, the OWL
+library and FascinationMachine, against committed baselines. They stay. pdref's corpus rows that are suite patches
+(above) are judged twice; dropping them from the corpus is the same optional step as for the sweep. `full`'s
+plibpd probe legs already moved (`pd_leg_run`, `:868`, now runs only the `cyclone-ext` tier's rows, which no `full`
+leg calls; `tests/tools/legcov.sh` is the coverage tool of such a move).
+
+**fm-gate** (`:1294-1314`). FascinationMachine I-V vs hvcc. Its inputs under `harness/testdata/fm*-cycle*/`
+(`:1291-1293`) are the patches' parameter events, not probes: they stay with it.
+
+**plib-gate** (`:1367-1379`). The OWL library vs hvcc, `harness/plib/gate-patches.txt` (54 gated patches) and its
+self-test `harness/test_plib.py`. Stays whole.
+
+## 5. The steps
+
+In order; each is sized for about 100-150 Worker tool calls. Every step's report quotes `make -C tests
+coverage-behaviour coverage-code` before and after (`docs/JUDGING.md` section 9).
+
+### Step 1: vanilla-rows (the vanilla inventory as suite rows; the leg still runs)
+
+Facts:
+- `harness/forms/vanilla.py:419-438`: each probe compiled with `-fcompat=<mode> -Werror=dropped-box
+  -Werror=dropped-unknown-class --host-receive-all -c`, from the probe's folder; `:398-412` `classify`; `:450-496`
+  `measure` (box probe, args probe, queue probe `:478-487`); `:882-917` the check.
+- `harness/forms/vanilla-0.56-5.tsv`: 330 rows, 317 created; box probe libpd 180 lowered / 137 refused / 13
+  unknown, args probe libpd 238 / 79; 145 boxes need a queue probe (303 cells).
+- `tests/tools/cases.py:86` `ARGS`; `tests/tools/validate.py:239-280` the argument rules (`HOST_BLOCKS` takes a
+  family name, `:253`; `RECEIVE_ALL` per patch, `:257-259`); `tests/tools/render.sh` builds `-c` with
+  `-fcompat=<mode>` and the arguments' flags and writes `<row>.log` with a `pdlang-rc N` line.
+- `tests/checks/refused` (substring of the diagnostic, wraps read as a space or nothing); `cases/hvrefused.mk`
+  shows the quoting of `$` and `'`.
+- `tests/tools/coverage.py:165` counts a row with any check but `refused`.
+
+Work: the check `tests/checks/compiles`; the family-wide arguments `RECEIVE_ALL.<family>`, `WERROR.<family>` and
+`COMPILE_ONLY.<family>` (cases.py, validate.py, render.sh / rules.mk); `vanilla.py --rows` (and `--build`) writing
+`tests/patches/vanilla/pvan_*.pd` and `tests/cases/vanilla.mk` (section 2's names and checks); validate's rule
+that each vanilla row is its tsv cell; coverage.py counting `compiles` as no behaviour; `tests/README.md`'s
+paragraph. The leg keeps running.
+
+Owned files: `harness/forms/vanilla.py`, `tests/checks/compiles` (new), `tests/tools/cases.py`,
+`tests/tools/validate.py`, `tests/tools/render.sh`, `tests/rules.mk`, `tests/tools/coverage.py`,
+`tests/cases/vanilla.mk` (new, generated), `tests/patches/vanilla/` (new, generated), `tests/deviations.tsv`,
+`tests/README.md`.
+
+Definition of Done:
+1. `ci/container.sh run python3 harness/forms/vanilla.py --rows --pdlang <debug pdlang> --scratch <dir>` exits 0
+   and rewrites no committed file (the rows equal the tsv).
+2. `make -C tests validate check ROWS='pvan_*'` passes: 2249 rows (say how many `compiles` / `refused`), and the
+   time of that run quoted.
+3. `make validate` fails on a planted row whose check disagrees with its tsv cell, and on a `WERROR` value that is
+   no `docs/CLI.md` warning (each shown, then reverted).
+4. Behaviour coverage unchanged by the new rows (`compiles` counts as `refused`), code coverage quoted before and
+   after.
+5. `gate worker` passes.
+
+### Step 2: vanilla-leg (delete the leg)
+
+Facts:
+- `ci/run.sh:1392-1422` (`vanilla_inv_run`, `vanilla_inv`), `:351` (its call in `full`), `:354` (the PASS line);
+  `ci/README.md`'s `vanilla-inv` tier line.
+- `harness/forms/vanilla.py:747-803` `scope_check`, `:806` `scope_main`, `:898` the FORMS.md compare, `:882-917`
+  `--check`.
+- `docs/VANILLA-SCOPE.md`: Excluded (61 rows), Deferred (8), In scope (248), "How the scope is checked".
+- The leg's lcov: `vanilla.py --check` runs every compile as a child process, so
+  `LLVM_PROFILE_FILE=<out>/prof/pdlang-%8m.profraw python3 harness/forms/vanilla.py --check --pdlang <instrumented
+  pdlang> --scratch <out>/work` in a detached worktree of the base, then `llvm-profdata merge` and `llvm-cov
+  export` as `tests/tools/legcov.sh` does (its last lines), gives `<leg>.lcov`.
+
+Work: the scope's static and per-mode rules into `validate.py` (section 2); `vanilla.py --render --check` in
+`quick` (`ci/run.sh:198-256`); delete `--check`, `scope_main`, the leg, its tier and its mentions
+(`docs/VANILLA-SCOPE.md` "How the scope is checked", `docs/FORMS.md`'s head, `ci/README.md`).
+
+Owned files: `ci/run.sh`, `ci/README.md`, `harness/forms/vanilla.py`, `tests/tools/validate.py`,
+`docs/VANILLA-SCOPE.md`, `docs/FORMS.md` (its prose outside the generated section), `tests/README.md`.
+
+Definition of Done:
+1. `grep -n 'vanilla_inv\|vanilla-inv' ci/run.sh ci/README.md` finds nothing; `vanilla.py` has no `--check`.
+2. `make validate` fails on a planted excluded name that has a `compiles` row, and on a stated count the page does
+   not hold (each shown, then reverted); `quick` fails on a stale FORMS.md section (shown, then reverted).
+3. `make -C tests check ROWS='pvan_*'` passes.
+4. `python3 tests/tools/coverage.py covdiff <leg>.lcov <suite>.lcov --only '^crates/pdlang-(front|control|codegen)/'`
+   lists 0 lines, or each listed line is explained (both lcov files in the evidence).
+5. `gate worker` passes.
+
+### Step 3: build-candidates (the Cortex-M7 row; the duplicated emits go)
+
+Facts:
+- `ci/run.sh:274-294`: `render-emit-mul-wasm` / `-arm` of `test-osc.pd` with `-fcompat=hvcc --host-receive-all`,
+  linked with the render shims, `.f64` / `<unknown>` counted; `:296-309`: `-c --target=thumbv7em-none-eabihf
+  -mcpu=cortex-m7` linked with `ARM_M7_FLAGS` (`:154`), `<unknown>` counted with `--mcpu=cortex-m7`.
+- `harness/corpus.txt:27` `verbatim_test-osc`; `harness/sweep.py:216` `HVCC_MODE`, `:1033` the wasm render emit,
+  link and run, `:1094-1110` the ARM links, `:373` `arm_f64_count`.
+- `tests/cases/hvsignal.mk:76` `hvsignal-test-osc-hvcc` (an hvcc-golden row: it derives `-wasm32` and
+  `-thumbv7em` rows, `tools/cases.py:197`).
+
+Work: the argument `ARM_CPU.<patch> := cortex-m7` deriving `<row>-thumbv7em-m7` (built `-mcpu=cortex-m7`, linked
+with the M7 flags); the check `tests/checks/decode`; `ARM_CPU.hvsignal-test-osc := cortex-m7` in
+`cases/hvsignal.mk`; `build_candidates` keeps only its cargo build.
+
+Owned files: `ci/run.sh`, `ci/README.md`, `tests/tools/cases.py`, `tests/tools/validate.py`, `tests/tools/render.sh`,
+`tests/rules.mk`, `tests/checks/decode` (new), `tests/cases/hvsignal.mk`, `tests/README.md`.
+
+Definition of Done:
+1. `make -C tests check ROWS='hvsignal-test-osc-%'` passes with the new row `hvsignal-test-osc-hvcc-thumbv7em-m7`
+   (`link`, `decode`); `decode` fails on a planted object with an `<unknown>` (a test of the check, shown).
+2. The report shows sweep_quick's `verbatim_test-osc` row emitting, linking (wasm32 run, ARM link) and counting
+   `.f64` with the flags `build_candidates` used (its line in a `ci/gate.sh sweep` run or the full gate's sweep
+   log).
+3. `ci/run.sh`'s `build_candidates` is the cargo build alone; nothing else names `pdlang_render_wasm` /
+   `pdlang_ctx_arm_m7` (`grep`).
+4. covdiff of the deleted checks (their three compiles run with the instrumented pdlang) vs the suite's lcov:
+   0 lines or each explained (a line only the render ABI reaches is sweep_quick's, named).
+5. `gate worker` passes.
+
+### Step 4: extlib-rows (the externals library's targets as derived rows)
+
+Facts:
+- `ci/run.sh:1002-1030`: each patch of `harness/testdata/extlib-cycle258/` built `-fcompat=pdlang -march=x86-64
+  --ext-path=externals/descriptors` (`--noise-seed=1` with a `noise~`), linked with `pdlang_ctx_shim.c` and the
+  native library, run 94 x 512 frames; built `--target=wasm32`, linked with `pdlang_ctx_shim_wasm.c`
+  (`-DPDLANG_PRINT_HOOK`) and the wasm32 library, run under wasmtime; `cmp` of both renders and both stderrs; both
+  channels above 1e-3 (`extlib_audible`, `:939-950`); the `choice` patch posts on wasm32 (`:1024-1026`).
+- `:1032-1048`: `pextlib_c_lrshift_phasor.pd` with `-c -emit-header -fcompat=pdlang --target=thumbv7em-none-eabihf
+  -fmath=host -fprecision=single`, linked with `ARM_FLAGS -O2 -Wl,--gc-sections` and the arm library; the header
+  names `libpdlang_ext.a` and `lrshift_tilde_setup` and compiles as C and C++.
+- `tests/tools/render.sh`: a C external linked for native only, from `externals/src/` with libpd.a's flags;
+  `tests/tools/cases.py:281` `fmath_host_rows` (a derived row against the row's own output).
+- `externals/build.sh native|wasm32|arm <outdir>` writes `<outdir>/libpdlang_ext.a`.
+
+Work: the argument `EXT_LIB.<patch> := 1` deriving `<row>-extlib`, `-extlib-wasm32`, `-extlib-thumbv7em`
+(section 3); the three libraries as order-only prerequisites; the check `tests/checks/header`; the 4 patches into
+`tests/patches/externals/` with their `-libpd` / `-pdlang` rows (checks measured) and `EXT_LIB` arguments.
+
+Owned files: `tests/tools/cases.py`, `tests/tools/validate.py`, `tests/tools/render.sh`, `tests/rules.mk`,
+`tests/checks/header` (new), `tests/cases/externals.mk`, `tests/patches/externals/` (the 4 patches, `git mv`),
+`tests/deviations.tsv`, `tests/README.md`, `ci/run.sh` (`EXTLIB_PROBES`, `:936`, to the new folder).
+
+Definition of Done:
+1. `make -C tests check ROWS='pextlib_*'` passes: 8 rows vs libpd (or each below `exact` with its `deviations.tsv`
+   line), and the derived `-extlib`, `-extlib-wasm32` (`exact`, `trace` vs the native library render) and
+   `-extlib-thumbv7em` (`link`, `header`) rows.
+2. A planted one-sample change in the wasm32 render fails `-extlib-wasm32`'s `exact` (shown, reverted).
+3. The extlib leg still passes on the moved patches (it reads the new folder).
+4. covdiff of the leg's patch compiles vs the suite's lcov: 0 lines or each explained.
+5. `gate worker` passes.
+
+### Step 5: extlib-leg (the library checks into the tests leg; delete the leg)
+
+Facts:
+- `ci/run.sh:959-1000`: classes vs descriptors, the three builds (4 `ok` lines each), `harness/test_pdshim_fmt.c`,
+  the arm library's `nm -u` (no `vsnprintf` ... `fopen`) and `pdshim.o`'s `S` below 100000 bytes,
+  `harness/ext_pool_check.sh` and `--self-test`.
+- `ci/run.sh:1142`: the `cyclone_ext` tier calls `ext_pool_check.sh --classes`; `harness/ext_pool_main.inc` is its
+  generated host's include.
+- `ci/run.sh:785-788`: the tests leg's self-tests.
+
+Work: `tests/tools/extlib.sh` and `make -C tests extlib` (the checks above), run by `tests_run`;
+`test_pdshim_fmt.c`, `ext_pool_check.sh` and `ext_pool_main.inc` move to `externals/` (`git mv`; `cyclone_ext`
+follows); `extlib_run`, the `extlib` tier and the leg's call go.
+
+Owned files: `ci/run.sh`, `ci/README.md`, `tests/tools/extlib.sh` (new), `tests/Makefile`,
+`externals/test_pdshim_fmt.c`, `externals/ext_pool_check.sh`, `externals/ext_pool_main.inc` (moved),
+`docs/DESIGN-externals.md`, `tests/README.md`.
+
+Definition of Done:
+1. `make -C tests extlib` passes in the image and fails on a planted `printf` call in the arm shim (shown,
+   reverted).
+2. `grep -n 'extlib_run' ci/run.sh` finds nothing; `ci/run.sh cyclone-ext` still runs the pool check from its new
+   path (its log line).
+3. `make -C tests check ROWS='pextlib_*'` passes.
+4. covdiff: the leg ran no compile the suite does not (step 4's rows): 0 lines.
+5. `gate worker` passes.
+
+### Steps 6 and 7: inexact-single and inexact-host (the inexact probes)
+
+Step 6 brings the 7 probes into `tests/patches/inexact/` with the `tol` check (tolerance.py's measures copied
+into `tests/checks/`, `harness/inexact/tolerance.py:267`, `:342`) and the `-fsingle` derived rows
+(`INEXACT.<patch> := fprecision=single`, libpd and pdlang mode), limits from `harness/inexact/limits.tsv`'s
+`single:` lines written in `cases/inexact.mk`; `leg.py` stops running the probes under the single-only specs.
+Owned: `tests/checks/tol` (new), `tests/checks/_tol.py` (new), `tests/tools/cases.py`, `tests/tools/validate.py`,
+`tests/tools/render.sh`, `tests/rules.mk`, `tests/cases/inexact.mk` (new), `tests/patches/inexact/` (new),
+`harness/inexact/leg.py`, `harness/testdata/inexact/probes.tsv`, `tests/README.md`. DoD: `ROWS='pinx_*'` passes;
+`tol` fails on the leg's negative control (`--err-scale` turned into a planted render, shown); `leg.py --gate`
+under `pdlang+fprecision=single` runs library and FM rows only and passes; covdiff 0 or explained; `gate worker`.
+
+Step 7 adds `OWL_HOSTMATH` (the map from `inexact_map`, `ci/run.sh:1443-1450`) and the `-fmathowl` /
+`-fsingleowl` rows (`host:` limits), and removes the probe rows and `probes.tsv` from `leg.py`. Owned: as step 6
+plus `ci/run.sh`. DoD: `ROWS='pinx_*-fmathowl pinx_*-fsingleowl'` passes with the map, and a `-fmathowl` row fails
+with a message naming `OWL_HOSTMATH` without it; `leg.py` has no probe rows; covdiff 0 or explained; `gate worker`.
+
+## 6. Behaviour coverage (acceptance point 2)
+
+`make -C tests coverage-behaviour` (`tests/Makefile:88-93`, `tests/tools/coverage.py:148-196` `behaviour`) is a
+static reading, no build: the cells are, for each in-scope vanilla object (the tsv's created rows less the
+Excluded and Deferred tables, an alias counted as its target), one cell per method of its first inlet as Pd's
+source adds them (`class_addmethod` / `class_addfloat` / ... and `CLASS_MAINSIGNALIN`, `A_CANT` left out,
+`coverage.py:72-94`) plus one per further inlet. A row covers a cell when its patch's top-level canvas has a
+connection into that inlet delivering that method (a message box's first atom; `signal` from a `~` name; `float`
+from any other object), counting only libpd and pdlang rows with a check other than `refused`. It takes under a
+second; on this tree it reads 266 of 833 cells of 211 objects, 31.9%.
+
+Where the 567 missing cells are (the same functions, run with the sets printed):
+
+| Cause | Missing cells | What raises it |
+|---|---|---|
+| A two-word object (`list append`, `text get`, `array size`, ... ; 102 cells) is never named: the reading takes a box's first atom only, `list` | 102 | a fix of `coverage.py`, no row: reading `<atom0> <atom1>` as the object when the tsv has it covers 71 of them with today's rows (31.9% -> 40.5%) |
+| `pd` (42 cells) is read as `m_glob.c`'s `pd` receiver (`dsp`, `quit`, `menunew`, ...), not the canvas | 41 | a fix: drop the class `pd`'s receiver methods (a canvas has no first-inlet methods); 833 -> 791 cells |
+| The object is used only by `-hvcc` rows (`>`, `&&`, `sqrt~`, `rzero~`, `cpole~`, the MIDI objects, ...: the form inventory's `hvfctl`, `hvfsig`, `hvfmidi`, `hvctl` families) | 138 | `-libpd` / `-pdlang` rows on those patches vs libpd's golden: counting every non-refused row's patch in any mode covers 404 cells (48.5%) |
+| GUI methods (`color`, `label`, `send`, `receive`, `size`, `delta`, ... of the ten IEM GUIs; 127 cells) | 115 | a GUI message family: message boxes into each GUI's first inlet, judged by the GUI's output (its prints) vs libpd |
+| Messages into ordinary objects (`set`, `clear`, `bang` into a binop, `list` into a list object, `ft1`, `tempo`, `stop`, ...) | the rest | message-box rows per object: the most common missing selectors are `float` (65), `bang` (52), `list` (39), `set` (30), `clear` (15) |
+
+The two fixes and the pd-mode rows together give 485 of 833 (58.2%), 485 of 791 (61.3%) without the `pd` cells;
+the GUI and message families are the rest of the way to 80%. The vanilla inventory's rows (section 2) cover none of
+it by design: `compiles` judges no output. A pd-mode row on an hvcc-family patch is a libpd golden render each
+(about 2900 patches in `hvfctl` and `hvfsig` alone): through the golden cache it is paid once, but it is the larger
+cost, so a step takes the families with the most uncovered objects first (`hvfctl`: the control binops,
+comparisons and list objects; `hvfsig`: the filters `rpole~`, `rzero~`, `cpole~`, `czero~`).
