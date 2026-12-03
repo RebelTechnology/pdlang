@@ -82,8 +82,19 @@ pub fn mark_nounwind(module: &Module) -> usize {
 /// search of 16 or more nodes (its threshold) is left to re-roll; the 8-slot per-delay searches it
 /// skipped stay straight-line.
 ///
-/// Before the pipeline (any level but `0`), [`split_tick_runs`].
+/// Before the pipeline (any level but `0`), [`split_tick_runs`], then for a thumbv7em object
+/// [`no_runtime_unroll`].
 pub fn run(module: &Module, tm: &TargetMachine, level: u8) -> Result<(), String> {
+    run_with(module, tm, level, true)
+}
+
+/// [`run`], with [`no_runtime_unroll`] skipped when `unroll_hint` is false (the unit tests' reference).
+fn run_with(
+    module: &Module,
+    tm: &TargetMachine,
+    level: u8,
+    unroll_hint: bool,
+) -> Result<(), String> {
     if tm.get_triple() != TargetMachine::get_default_triple() {
         mark_nounwind(module);
     }
@@ -91,9 +102,74 @@ pub fn run(module: &Module, tm: &TargetMachine, level: u8) -> Result<(), String>
         return Ok(());
     };
     split_tick_runs(module);
+    if unroll_hint
+        && tm
+            .get_triple()
+            .as_str()
+            .to_string_lossy()
+            .starts_with("thumb")
+    {
+        no_runtime_unroll(module);
+    }
     module
         .run_passes(passes, tm, PassBuilderOptions::create())
         .map_err(|e| format!("could not run the optimisation pipeline: {}", e))
+}
+
+/// Mark the lowering's per-sample loops in `module` `llvm.loop.unroll.runtime.disable`; returns how many branches
+/// it marked. On an M-class Arm core LLVM's cost model asks the loop unroller for runtime unrolling of a small loop
+/// (Arm's `getUnrollingPreferences`: count 4, the remainder unrolled too), so a sample loop of the host's trip count
+/// `n` is in the object 7 times, a 4-sample body and 3 straight-line remainder samples: hvcc's test-osc in hvcc mode
+/// had a 1132-byte `pdlang_process`, 204 bytes without it, and more `.text` than hvcc's own build. A loop the cost
+/// model leaves alone (a body with a libm call or over its size limit, every gated OWL patch's) does not change.
+///
+/// A sample loop is found by its header's name: the lowering's `i.check` (the plain `i < n` loop) or `i.body` (a
+/// tick run's or block loop's body, and its `.part` copy, [`split_tick_runs`]), with LLVM's numeric suffix. Every
+/// branch to such a block gets a loop id of its own; LLVM reads the id on a loop's latch only. A loop of a constant
+/// trip count (a full tick run's 64 samples) is still unrolled: the hint stops only the runtime unroll. Nothing but
+/// the branches' metadata changes, so the output does not move. [`run`] calls it for thumbv7em objects only.
+pub fn no_runtime_unroll(module: &Module) -> usize {
+    use inkwell::llvm_sys::{core, debuginfo};
+    use inkwell::values::{AsValueRef, Operand};
+    let header = |name: &str| {
+        let base = name.strip_suffix(".part").unwrap_or(name);
+        tick_run::numbered(base, "i.check") || tick_run::numbered(base, "i.body")
+    };
+    let ctx = module.get_context().raw();
+    const KIND: &str = "llvm.loop";
+    const HINT: &str = "llvm.loop.unroll.runtime.disable";
+    // SAFETY: two metadata nodes of this module's context.
+    let (kind, hint) = unsafe {
+        let kind = core::LLVMGetMDKindIDInContext(ctx, KIND.as_ptr().cast(), KIND.len() as u32);
+        let s = core::LLVMMDStringInContext2(ctx, HINT.as_ptr().cast(), HINT.len());
+        (kind, core::LLVMMDNodeInContext2(ctx, [s].as_mut_ptr(), 1))
+    };
+    let mut n = 0;
+    for f in module.get_functions() {
+        for b in f.get_basic_block_iter() {
+            let Some(t) = b.get_terminator() else {
+                continue;
+            };
+            let into_loop = t.get_operands().flatten().any(|o| match o {
+                Operand::Block(s) => header(&s.get_name().to_string_lossy()),
+                _ => false,
+            });
+            if !into_loop {
+                continue;
+            }
+            // SAFETY: a self-referential loop id `!L = distinct !{!L, !{!"..runtime.disable"}}`, made through a
+            // temporary first operand (replaced, and freed, before the id is used), set on a live branch of this
+            // module.
+            unsafe {
+                let tmp = debuginfo::LLVMTemporaryMDNode(ctx, std::ptr::null_mut(), 0);
+                let id = core::LLVMMDNodeInContext2(ctx, [tmp, hint].as_mut_ptr(), 2);
+                debuginfo::LLVMMetadataReplaceAllUsesWith(tmp, id);
+                core::LLVMSetMetadata(t.as_value_ref(), kind, core::LLVMMetadataAsValue(ctx, id));
+            }
+            n += 1;
+        }
+    }
+    n
 }
 
 /// A tick-run body larger than this (instructions, as the lowering emits them) is not split ([`split_tick_runs`]):
@@ -653,5 +729,118 @@ mod tests {
                 assert!(!ir.contains(flag), "C4: `{}` after -O2", flag);
             }
         }
+    }
+
+    /// test-osc.pd's ctx-ABI module in hvcc mode, as `pdlang -c -fcompat=hvcc` builds it.
+    fn osc_ctx_module<'c>(ctx: &'c Context) -> Module<'c> {
+        let patch = pdparse::parse_patch_hvcc(lower::TEST_OSC_PD).unwrap();
+        lower::build_ctx_module_from_graph_opts(ctx, "m", &patch, None, lower::DEFAULT_MAX_SR_ARM)
+            .unwrap()
+    }
+
+    /// test-osc's object for `tm` at -O2, through [`run`] or, `unroll_hint` false, without [`no_runtime_unroll`];
+    /// with its -O2 IR.
+    fn osc_object(tm: &TargetMachine, unroll_hint: bool) -> (Vec<u8>, String) {
+        let ctx = Context::create();
+        let m = osc_ctx_module(&ctx);
+        m.set_triple(&tm.get_triple());
+        m.set_data_layout(&tm.get_target_data().get_data_layout());
+        run_with(&m, tm, 2, unroll_hint).unwrap();
+        assert!(m.verify().is_ok());
+        let obj = tm
+            .write_to_memory_buffer(&m, inkwell::targets::FileType::Object)
+            .unwrap();
+        (obj.as_slice().to_vec(), m.print_to_string().to_string())
+    }
+
+    /// The summed size of every `.text*` section of an object (as harness/bench_pd.py sums `size -A`).
+    fn text_bytes(obj: &[u8]) -> u64 {
+        let buf = inkwell::memory_buffer::MemoryBuffer::create_from_memory_range_copy(obj, "o");
+        let bin = buf.create_binary_file(None).unwrap();
+        let mut secs = bin.get_sections().unwrap();
+        let mut n = 0;
+        while let Some(s) = secs.next_section() {
+            if s.get_name()
+                .is_some_and(|nm| nm.to_string_lossy().starts_with(".text"))
+            {
+                n += s.get_size();
+            }
+        }
+        n
+    }
+
+    /// The `store float` lines of `pdlang_process` in -O2 IR: one per `dac~` channel when the sample loop is in the
+    /// object once.
+    fn process_stores(ir: &str) -> usize {
+        let f = ir
+            .split("\ndefine ")
+            .find(|d| d.contains("@pdlang_process("))
+            .expect("pdlang_process");
+        let f = &f[..f.find("\n}\n").unwrap_or(f.len())];
+        f.lines().filter(|l| l.contains("store float")).count()
+    }
+
+    /// hvcc's test-osc in hvcc mode on thumbv7em (cortex-m4 and cortex-m7): the sample loop is not runtime-unrolled
+    /// (its two `dac~` stores once, 14 without the hint: a body of 4 samples and 3 remainder samples) and the object's
+    /// `.text` is at most the 1056 bytes of hvcc's own patch code (docs/BENCH.md, G4); without the hint it is larger.
+    #[test]
+    fn thumbv7em_sample_loop_is_not_runtime_unrolled() {
+        for tm in [
+            tm_for(crate::ARM_TRIPLE, crate::ARM_CPU, crate::ARM_FEATURES),
+            m7_tm(),
+        ] {
+            let (obj, ir) = osc_object(&tm, true);
+            let (obj0, ir0) = osc_object(&tm, false);
+            assert_eq!(process_stores(&ir), 2, "{}", ir);
+            assert!(ir.contains("llvm.loop.unroll.runtime.disable"));
+            assert_eq!(
+                process_stores(&ir0),
+                14,
+                "the reference is unrolled\n{}",
+                ir0
+            );
+            let (t, t0) = (text_bytes(&obj), text_bytes(&obj0));
+            assert!(t <= 1056, ".text {} > hvcc's 1056", t);
+            assert!(
+                t0 > 1056,
+                "without the hint .text {} (else this test proves nothing)",
+                t0
+            );
+        }
+    }
+
+    /// A native (the host's) and a wasm32 object of test-osc are byte-identical with and without
+    /// [`no_runtime_unroll`]: [`run`] does not call it for them.
+    #[test]
+    fn host_and_wasm32_objects_do_not_move() {
+        for tm in [host_tm(), tm_for("wasm32-unknown-unknown", "generic", "")] {
+            let (obj, ir) = osc_object(&tm, true);
+            let (obj0, ir0) = osc_object(&tm, false);
+            assert_eq!(ir, ir0, "{:?}", tm.get_triple());
+            assert_eq!(obj, obj0, "{:?}", tm.get_triple());
+        }
+    }
+
+    /// [`no_runtime_unroll`] marks the three branches into the plain loop's blocks (the entry's and the latch's
+    /// into `i.check`, `i.check`'s into `i.body`), and changes nothing but their metadata: the module stays valid
+    /// and prints the same without it.
+    #[test]
+    fn no_runtime_unroll_marks_the_sample_loop_branches() {
+        let ctx = Context::create();
+        let m = osc_ctx_module(&ctx);
+        let before = m.print_to_string().to_string();
+        assert_eq!(no_runtime_unroll(&m), 3);
+        assert!(m.verify().is_ok());
+        let after = m.print_to_string().to_string();
+        assert_eq!(after.matches(", !llvm.loop !").count(), 3, "{}", after);
+        let strip = |s: &str| -> String {
+            s.lines()
+                .filter(|l| !l.starts_with('!'))
+                .map(|l| l.split(", !llvm.loop ").next().unwrap())
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        assert_eq!(strip(&after), strip(&before));
+        assert!(after.contains("!{!\"llvm.loop.unroll.runtime.disable\"}"));
     }
 }
