@@ -18,8 +18,8 @@ The first measurement (sections 2 and 3 as the spike left them, the "spike" colu
 4's main columns, section 5a) is on pdlang `f59c6b0a`; its logs are in `.10km/evidence/cycle327-worker1-bbz8zg6l/`
 (`measure.log`, `wasm-llvm.log`, `wasm-pdlang.log`). The recipe was last run whole (`build.sh all` from an empty
 scratch, then `measure.sh` with 3 runs) on pdlang `1d5094af`, with the driver's command thread in the tree:
-`.10km/evidence/cycle361-worker4-1t95bpo7/` (`wasm-build.log`, `wasm-measure.log`): the same objects as section 5
-(every one identical to the native compiler's but `p141a_nan` in hvcc mode, section 5b), `pdlang.wasm` 26,584,403
+`.10km/evidence/cycle361-worker4-1t95bpo7/` (`wasm-build.log`, `wasm-measure.log`): the same verdicts as section 4
+(every object identical to the native compiler's but `p141a_nan` in hvcc mode, section 5b), `pdlang.wasm` 26,584,403
 bytes (7,334,398 brotli).
 
 ## 1. Recipe
