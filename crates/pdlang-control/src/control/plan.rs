@@ -618,7 +618,7 @@ impl ControlPlan {
         // hold the values the host is shown (docs/DESIGN-host-gui.md section 4); one the queue does not take keeps
         // the flow below (its listed boxes then report nothing). Without the flag no box is listed.
         if patch.compat.follows_pd()
-            && !super::host::listed_gui_boxes().is_empty()
+            && !super::host::displayed_gui_nodes().is_empty()
             && check_lowered_classes_env(patch, true, true).is_ok()
         {
             if let Ok(q) = build_queue(patch) {

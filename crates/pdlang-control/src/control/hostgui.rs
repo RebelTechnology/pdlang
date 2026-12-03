@@ -39,15 +39,36 @@ pub(crate) fn listed_gui_boxes() -> std::sync::Arc<Vec<GuiBox>> {
     }
 }
 
-/// The nodes of `p` that `desugar_gui`'s drop passes keep under `-fhost-gui` (docs/DESIGN-host-gui.md section 4,
-/// "-Wdropped-box and -Wnever-fires under the flag"): every listed box and every node a chain from one reaches. Empty
+/// The classes whose displayed value the queue reports ([`QSim::gui_cells`]): their listed boxes are kept. Every
+/// other listed box (`bng`, `msg`, `symbolatom`, `listbox`, the old dials, `knob`) is lowered, refused or dropped as
 /// without the flag.
-pub(crate) fn gui_keep_set(p: &Patch) -> HashSet<usize> {
-    let boxes = listed_gui_boxes();
-    let mut keep: HashSet<usize> = HashSet::new();
-    let mut todo: Vec<usize> = boxes
+const DISPLAYED: &[&str] = &[
+    "hsl",
+    "vsl",
+    "nbx",
+    "hradio",
+    "vradio",
+    "floatatom",
+    "tgl",
+    "vu",
+];
+
+/// The nodes of the listed boxes whose value is reported ([`DISPLAYED`]); empty without the flag.
+pub(crate) fn displayed_gui_nodes() -> HashSet<usize> {
+    listed_gui_boxes()
         .iter()
+        .filter(|b| b.flags & BOX_OUT != 0 && DISPLAYED.contains(&b.cls))
         .filter_map(|b| b.node)
+        .collect()
+}
+
+/// The nodes of `p` that `desugar_gui`'s drop passes keep under `-fhost-gui` (docs/DESIGN-host-gui.md section 4,
+/// "-Wdropped-box and -Wnever-fires under the flag"): every listed box whose value is reported
+/// ([`displayed_gui_nodes`]) and every node a chain from one reaches. Empty without the flag.
+pub(crate) fn gui_keep_set(p: &Patch) -> HashSet<usize> {
+    let mut keep: HashSet<usize> = HashSet::new();
+    let mut todo: Vec<usize> = displayed_gui_nodes()
+        .into_iter()
         .filter(|n| p.node(*n).is_some())
         .collect();
     while let Some(n) = todo.pop() {

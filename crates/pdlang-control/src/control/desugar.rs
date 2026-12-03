@@ -2861,11 +2861,8 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
     }
     let has_in = |i: usize| patch.edges.iter().any(|e| e.dst_node == i);
     let has_out = |i: usize| patch.edges.iter().any(|e| e.src_node == i);
-    // `-fhost-gui`: the listed boxes (none without the flag).
-    let listed: HashSet<usize> = super::host::listed_gui_boxes()
-        .iter()
-        .filter_map(|b| b.node)
-        .collect();
+    // `-fhost-gui`: the listed boxes whose value is reported (none without the flag).
+    let listed: HashSet<usize> = super::host::displayed_gui_nodes();
     let mut cands: Vec<Cand> = Vec::new();
     for n in &patch.nodes {
         if GUI_HVCC_ONLY.contains(&n.name.as_str()) && !patch.compat.follows_hvcc() {

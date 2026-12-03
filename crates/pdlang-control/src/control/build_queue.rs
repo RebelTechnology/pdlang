@@ -2168,7 +2168,7 @@ fn bq_host_targets(
     // `-fhost-gui`: a receiver's bang arm that does not build is left out, as an optional arm is (`pdlang_send`
     // answers 0 for the bang), so a display patch whose receives feed boxes that refuse a bang still builds; without the
     // flag it refuses the plan, as it always has.
-    let gui = !super::host::listed_gui_boxes().is_empty();
+    let gui = !super::host::displayed_gui_nodes().is_empty();
     for name in host_names {
         let mut bang = host_events.contains(name);
         // the receiver's budget charge (`QSim::targets_full`): one slot per count it takes

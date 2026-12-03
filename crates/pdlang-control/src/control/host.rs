@@ -466,7 +466,9 @@ pub struct HostOpts {
 
 #[path = "hostgui.rs"]
 mod hostgui;
-pub(crate) use hostgui::{gui_keep_set, listed_gui_boxes, lower_listed_tgls, GuiBox};
+pub(crate) use hostgui::{
+    displayed_gui_nodes, gui_keep_set, listed_gui_boxes, lower_listed_tgls, GuiBox,
+};
 
 impl Default for HostOpts {
     fn default() -> Self {
