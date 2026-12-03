@@ -1359,7 +1359,7 @@ impl ControlPlan {
         Ok(())
     }
 
-    /// The `loadbang` ordering (hvcc's `__hv_init` priority).
+    /// The `loadbang` ordering: hvcc's `__hv_init` priority in hvcc mode, Pd's load-time walk in the pd modes.
     fn bmc_loadbangs<'a>(
         patch: &'a Patch,
         syn_origin: &HashMap<usize, (usize, String)>,

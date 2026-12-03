@@ -13,6 +13,9 @@
 //! computed one when the explicit value is outside the range the computed one can take, `[depth * 1000 - N,
 //! depth * 1000 - 1]`, N = an upper bound on hvcc's instance counter ([`recv_bound`]). Inside that range the order
 //! depends on hvcc's exact counter, which pdlang does not reproduce: refused.
+//!
+//! The pd modes order the same receivers by Pd's load-time walk instead ([`pd_init_order`]): no priority, none of
+//! these refusals.
 
 use super::{cerr, is_recv_obj, is_send_obj, split_msg, Arg, Node, NodeKind, Patch};
 

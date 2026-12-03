@@ -1245,7 +1245,8 @@ fn bq_delays(
     Ok((delays, delay_of, pd_pipe))
 }
 
-/// Phase 8: the loadbangs in hvcc's init order (a loadbang with an input refused).
+/// Phase 8: the loadbangs in the mode's init order, hvcc's or (the pd modes) Pd's load-time walk (a loadbang with an
+/// input refused).
 fn bq_inits(patch: &Patch, g: &BqGraph) -> Result<Vec<usize>, String> {
     let BqGraph {
         p, meta, origin, ..
