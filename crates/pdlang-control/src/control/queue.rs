@@ -468,13 +468,20 @@ pub struct QTarget {
     /// body's `If` chain tests, in chain order (the last one is the chain's final `else`). These are the messages the
     /// target takes: `pdlang_send` answers 0 for any other (docs/DESIGN-host-abi.md section 5).
     pub host_hdrs: Vec<u32>,
+    /// Past `--max-host-atoms` 4 (`npay` > HOST_MAX_FLOATS), where a header has no room for a symbol's id: each
+    /// symbol-led arm's (header, atom 0's symbol id). Such an arm is found by both: the arm of its header (one entry
+    /// of [`Self::host_hdrs`] for all the arms that share it) is an `If` chain on payload word 0, which holds atom 0's
+    /// id as its f32 value ([`Self::host_arm_sel`]). Empty at N <= 4, where the id is in the header.
+    pub host_sels: Vec<(u32, u32)>,
 }
 
 impl QTarget {
-    /// The payload word of a host message's header: after the `npay` (= HOST_MAX_FLOATS) atom words, so the words
+    /// The payload word of a host message's header: after the `npay` (= `--max-host-atoms`) atom words, so the words
     /// the range analyses give a receiver's declared range (`rule_t.rs` `host_pay`, words `0..npay`) are the atoms
     /// only, and the header reads as unknown there.
-    pub const HOST_HDR_WORD: u32 = super::HOST_MAX_FLOATS;
+    pub fn host_hdr_word(&self) -> u32 {
+        self.npay
+    }
 
     /// The header word of a host message of `n` floats (docs/DESIGN-host-abi.md section 3): `n` in bits 0-7, atom
     /// `i`'s kind in bits `8 + 2i`, `9 + 2i` (0 bang, 1 float, 2 symbol). A bang (n = 0) is 0.
@@ -510,44 +517,61 @@ impl QTarget {
     }
 
     /// The flat body's arm a host message of header `hdr` runs: the statements after the header test
-    /// (`build_queue.rs` `bq_host_targets`: `Let(h, Pay(HOST_HDR_WORD))`, then an `If` chain on `h`'s bits, the
-    /// last arm the chain's final `else`). `None` for a header the target does not take or another target.
+    /// (`build_queue.rs` `bq_host_targets`: `Let(h, Pay(host_hdr_word))`, then an `If` chain on `h`'s bits, the
+    /// last arm the chain's final `else`). `None` for a header the target does not take or another target. Past
+    /// `--max-host-atoms` 4 the arm of a symbol-led header is the chain on atom 0's id ([`Self::host_arm_sel`]).
     pub fn host_arm_hdr(&self, hdr: u32) -> Option<&[QStmt]> {
         if !self.host_takes_hdr(hdr) {
             return None;
         }
         let h = match self.body.first() {
-            Some(QStmt::Let(h, QE::Pay(w))) if *w == Self::HOST_HDR_WORD => *h,
+            Some(QStmt::Let(h, QE::Pay(w))) if *w == self.host_hdr_word() => *h,
             _ => return None,
         };
-        // A chain, or (`build_queue.rs`'s groups) a sequence of chains, each but the last ending in an arm tested with
-        // an empty `else`: `strict`, a chain that runs off its end does not hold the arm.
-        fn find(mut rest: &[QStmt], h: u32, hdr: u32, strict: bool) -> Option<&[QStmt]> {
-            let on_h =
-                |s: &QStmt| matches!(s, QStmt::If(QCond::BitsEq(QV::L(l), _), _, _) if *l == h);
-            loop {
-                match rest {
-                    [QStmt::If(QCond::BitsEq(QV::L(l), bits), a, b)] if *l == h => {
-                        if *bits == hdr {
-                            return Some(a);
-                        }
-                        if strict && b.is_empty() {
-                            return None;
-                        }
-                        rest = b;
+        Self::chain_arm(&self.body[1..], h, hdr, false)
+    }
+
+    /// Past `--max-host-atoms` 4: the arm a symbol-led host message of header `hdr` and atom 0's symbol id `id`
+    /// runs (one of [`Self::host_sels`]): inside the header's arm, `Let(w, Pay(0))` and an `If` chain on `w`'s bits
+    /// (the id's f32 value), the last arm the chain's final `else`.
+    pub fn host_arm_sel(&self, hdr: u32, id: u32) -> Option<&[QStmt]> {
+        if !self.host_sels.contains(&(hdr, id)) {
+            return None;
+        }
+        let arm = self.host_arm_hdr(hdr)?;
+        let w = match arm.first() {
+            Some(QStmt::Let(w, QE::Pay(0))) => *w,
+            _ => return None,
+        };
+        Self::chain_arm(&arm[1..], w, (id as f32).to_bits(), false)
+    }
+
+    /// The arm of `bits` in `rest`, a chain of `If`s on local `h`'s bits, or (`build_queue.rs`'s groups) a sequence of
+    /// chains, each but the last ending in an arm tested with an empty `else`: `strict`, a chain that runs off its
+    /// end does not hold the arm.
+    fn chain_arm(mut rest: &[QStmt], h: u32, bits: u32, strict: bool) -> Option<&[QStmt]> {
+        let on_h = |s: &QStmt| matches!(s, QStmt::If(QCond::BitsEq(QV::L(l), _), _, _) if *l == h);
+        loop {
+            match rest {
+                [QStmt::If(QCond::BitsEq(QV::L(l), b0), a, b)] if *l == h => {
+                    if *b0 == bits {
+                        return Some(a);
                     }
-                    [.., last] if rest.len() > 1 && rest.iter().all(on_h) => {
-                        let n = rest.len();
-                        return rest[..n - 1]
-                            .iter()
-                            .find_map(|g| find(std::slice::from_ref(g), h, hdr, true))
-                            .or_else(|| find(std::slice::from_ref(last), h, hdr, strict));
+                    if strict && b.is_empty() {
+                        return None;
                     }
-                    _ => return Some(rest),
+                    rest = b;
                 }
+                [.., last] if rest.len() > 1 && rest.iter().all(on_h) => {
+                    let n = rest.len();
+                    return rest[..n - 1]
+                        .iter()
+                        .find_map(|g| Self::chain_arm(std::slice::from_ref(g), h, bits, true))
+                        .or_else(|| Self::chain_arm(std::slice::from_ref(last), h, bits, strict));
+                }
+                _ => return Some(rest),
             }
         }
-        find(&self.body[1..], h, hdr, false)
     }
 
     /// The statement lists a dispatch of this target runs at its top level: a host target's arms, one per message
@@ -994,6 +1018,15 @@ pub struct QueuePlan {
 }
 
 impl QueuePlan {
+    /// The build's `--max-host-atoms` N: the atom words of every host target ([`QTarget::host_hdr_word`]);
+    /// HOST_MAX_FLOATS, the default, in a plan with no host target.
+    pub fn host_atoms(&self) -> u32 {
+        self.targets
+            .iter()
+            .find(|t| t.host.is_some())
+            .map_or(super::HOST_MAX_FLOATS, |t| t.npay)
+    }
+
     /// The creation time unit of the timer whose start cell is `cell` (1.0 = none).
     pub fn timer_unit(&self, cell: u32) -> f32 {
         self.timer_units
@@ -2010,7 +2043,8 @@ impl<'a> QMachine<'a> {
         for (j, x) in f.iter().enumerate() {
             self.pay[k][j] = *x;
         }
-        self.pay[k][QTarget::HOST_HDR_WORD as usize] = f32::from_bits(QTarget::host_header(n));
+        self.pay[k][self.p.targets[t].host_hdr_word() as usize] =
+            f32::from_bits(QTarget::host_header(n));
         if ts < self.qmin {
             self.qmin = ts;
         }

@@ -441,3 +441,88 @@ fn pdlang_send_refuses_bad_indices_and_atoms_hvcc() {
 fn pdlang_send_refuses_bad_indices_and_atoms_pdlang() {
     refuses(CompatMode::Pdlang);
 }
+
+/// `--max-host-atoms=8` in the pd modes (docs/DESIGN-host-abi.md section 3): a selector message past 4 atoms
+/// (`foo 1 2 3 4 5`, `set` with 7 floats) reaches `[route set foo]`'s outlet as Pd's `route_anything` passes it on;
+/// 9 atoms, and a selector no arm has, answer 0. Its header holds no id there: the target's `host_sels` pair each
+/// symbol-led arm's header (its kinds only) with atom 0's id, which the message carries in word 0, and the arm is found
+/// by both (`QTarget::host_arm_sel`). The messages of at most 4 atoms print as at the default 4, where `host_sels`
+/// is empty and the id is in the header.
+#[test]
+fn max_host_atoms_takes_a_selector_past_4_atoms() {
+    use pdlang_control::control::{with_host_opts, HostOpts, QTarget};
+    const P: &str = "#N canvas 0 0 450 300 12;\n#X obj 20 20 r h3r @hv_param;\n#X obj 20 60 route set foo;\n\
+#X obj 20 100 print set;\n#X obj 120 100 print foo;\n#X obj 220 100 print other;\n#X connect 0 0 1 0;\n\
+#X connect 1 0 2 0;\n#X connect 1 1 3 0;\n#X connect 1 2 4 0;\n";
+    let (set, foo, bar) = (c"set", c"foo", c"bar");
+    let s = |c: &std::ffi::CStr| Atom {
+        ty: 2,
+        f: 0.0,
+        s: c.as_ptr(),
+    };
+    let msg = |sel: &std::ffi::CStr, v: &[f32]| [vec![s(sel)], fl(v)].concat();
+    let short = vec![
+        (0, msg(set, &[])),
+        (0, msg(set, &[3.0])),
+        (0, msg(foo, &[1.0, 2.0, 3.0])),
+        (0, fl(&[5.0])),
+    ];
+    let long = vec![
+        (0, msg(foo, &[1.0, 2.0, 3.0, 4.0, 5.0])),
+        (0, msg(set, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0])),
+        (0, msg(set, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0])),
+        (0, msg(bar, &[4.0])),
+        (0, fl(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0])),
+    ];
+    let wide = HostOpts {
+        max_atoms: 8,
+        ..HostOpts::default()
+    };
+    let plan = |mode: CompatMode, o: HostOpts| {
+        let mut p = pdparse::parse_patch(P).expect("parses");
+        p.compat = mode;
+        with_host_opts(o, || pdlang_control::control::ControlPlan::build(&p))
+            .expect("lowers")
+            .expect("control")
+            .queue
+            .expect("a queue")
+    };
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let (_, rc4, seen4) = run_patch(P, mode, &short);
+        assert_eq!(rc4, vec![1; 4], "{mode:?}");
+        let calls = [short.clone(), long.clone()].concat();
+        let (_, rcs, seen) = with_host_opts(wide.clone(), || run_patch(P, mode, &calls));
+        assert_eq!(rcs, vec![1, 1, 1, 1, 1, 1, 0, 0, 1], "{mode:?}");
+        assert_eq!(&seen[..seen4.len()], &seen4[..], "{mode:?}");
+        let tail: Vec<(String, String)> = seen[seen4.len()..]
+            .iter()
+            .map(|(_, l, a)| (l.clone(), a.clone()))
+            .collect();
+        let want = [
+            ("foo", "1.0 2.0 3.0 4.0 5.0"),
+            ("set", "1.0 2.0 3.0 4.0 5.0 6.0 7.0"),
+            ("other", "1.0 2.0 3.0 4.0 5.0 6.0"),
+        ];
+        let want: Vec<(String, String)> = want
+            .iter()
+            .map(|(l, a)| (l.to_string(), a.to_string()))
+            .collect();
+        assert_eq!(tail, want, "{mode:?}");
+        // the plan: at 8 every symbol-led arm is found by (kinds-only header, atom 0's id); at 4 none is
+        let h = pdlang_control::control::hv_hash_str("h3r");
+        let q8 = plan(mode, wide.clone());
+        let t8 = q8.targets.iter().find(|t| t.host == Some(h)).unwrap();
+        assert_eq!(t8.npay, 8, "{mode:?}");
+        let id = |nm: &str| q8.syms.iter().position(|x| x == nm).expect("a symbol id") as u32;
+        let foo6 = QTarget::host_sym_header(&[2, 1, 1, 1, 1, 1], 0);
+        assert!(t8.host_sels.contains(&(foo6, id("foo"))), "{mode:?}");
+        assert!(t8.host_sels.contains(&(foo6, id("set"))), "{mode:?}");
+        for (hk, i) in &t8.host_sels {
+            assert!(t8.host_arm_sel(*hk, *i).is_some(), "{mode:?} {hk:#x} {i}");
+            assert!(t8.host_hdrs.contains(hk), "{mode:?}");
+        }
+        let q4 = plan(mode, HostOpts::default());
+        let t4 = q4.targets.iter().find(|t| t.host == Some(h)).unwrap();
+        assert!(t4.host_sels.is_empty() && t4.npay == 4, "{mode:?}");
+    }
+}

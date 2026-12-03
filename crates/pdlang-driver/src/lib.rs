@@ -59,7 +59,8 @@ pub fn main_entry() -> ExitCode {
 fn usage() -> String {
     "usage: pdlang <command> <file.pd> <out.o> [out.ll] [--noise-seed s1[,s2..]] \
      [--max-sample-rate <hz>] [--text-line-cap=<n>] [--max-pending-messages=<n>] \
-     [--host-atoms=float|all] [--max-host-pending=<K>] [--host-send=<name>[,<name>...]]... \
+     [--host-atoms=float|all] [--max-host-pending=<K>] [--max-host-atoms=<N>] \
+     [--host-send=<name>[,<name>...]]... \
      [--host-receive=<name>[,<name>...]]... [--host-receive-all] \
      [-fcompat=hvcc|libpd|pdlang] [-I <dir>]... \
      [--ext-path=<dir>]... [-march=<cpu>] [-mcpu=<cpu>]\n\
@@ -224,7 +225,7 @@ fn dev(raw_args: &[String]) -> u8 {
                 eprintln!(
                     "usage: pdlang dev queue-diag <file.pd> [--random-seed s1,..] [-fcompat=<mode>] [--text-line-cap=<n>] \
                      [--max-pending-messages=<n>] [--host-atoms=float|all] [--max-host-pending=<K>] \
-                     [--host-send=<name>[,<name>...]] [--host-receive=<name>[,<name>...]] \
+                     [--max-host-atoms=<N>] [--host-send=<name>[,<name>...]] [--host-receive=<name>[,<name>...]] \
                      [--host-receive-all] [--all]"
                 );
                 return EXIT_USAGE;
@@ -425,7 +426,7 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
             return EXIT_USAGE;
         }
     };
-    // `--max-host-pending=<K>`, anywhere in the argv, as the public driver.
+    // `--max-host-pending=<K>`, `--max-host-atoms=<N>`, `--host-send`, anywhere in the argv, as the public driver.
     let (args, host_opts) = match split_host_opts(&args) {
         Ok(v) => v,
         Err(e) => {
@@ -643,9 +644,9 @@ fn split_host_atoms(
     Ok((out, atoms))
 }
 
-/// Strip the host ABI's options from the argv: `--max-host-pending=<K>` (the last one wins) and every
-/// `--host-send=<names>` (the names add up); the defaults ([`pdlang_control::control::HostOpts::default`]) for each
-/// one absent.
+/// Strip the host ABI's options from the argv: `--max-host-pending=<K>` and `--max-host-atoms=<N>` (the last one
+/// wins) and every `--host-send=<names>` (the names add up); the defaults
+/// ([`pdlang_control::control::HostOpts::default`]) for each one absent.
 fn split_host_opts(
     args: &[String],
 ) -> Result<(Vec<String>, pdlang_control::control::HostOpts), String> {
@@ -654,6 +655,8 @@ fn split_host_opts(
     for a in args {
         if let Some(v) = a.strip_prefix("--max-host-pending=") {
             o.max_pending = driver::opts::max_host_pending_value(v)?;
+        } else if let Some(v) = a.strip_prefix("--max-host-atoms=") {
+            o.max_atoms = driver::opts::max_host_atoms_value(v)?;
         } else if let Some(v) = a.strip_prefix("--host-send=") {
             o.sends.extend(driver::opts::host_send_names(v)?);
         } else {

@@ -198,7 +198,7 @@ pub(in crate::control) use host::plain_host_recvs;
 pub use host::{
     has_midi_out_send, host_atoms, host_opts, host_receives, is_midi_obj, name_exposed, recv_label,
     recv_names, unused_host_sends, with_host_atoms, with_host_opts, with_host_receives,
-    without_unexposed_recvs, HostAtoms, HostOpts, HOST_MAX_FLOATS, HOST_NODES,
+    without_unexposed_recvs, HostAtoms, HostOpts, HOST_ATOMS_FLAG_MAX, HOST_MAX_FLOATS, HOST_NODES,
     HOST_PENDING_FLAG_MAX, HOST_SEL_ID_MAX,
 };
 pub(in crate::control) use host::{

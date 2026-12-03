@@ -164,6 +164,11 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
     events past the bound are `!` events); `tools/render.sh` then builds it with `--max-host-pending=<K>` (docs/CLI.md)
     in every mode. `make validate` fails on a value that is not an integer 1..65535 other than the default 256, and on
     a patch with no `.events` file. As `HOST_ATOMS`, an irdiff compares such a patch at the default.
+  - `HOST_MAX_ATOMS.<patch> := <N>`: a patch whose host messages hold up to N atoms (`phab_list6` at 8: its 6-float
+    lists; `phab_list6d` keeps the default 4, so the same lists are `!` events); `tools/render.sh` then builds it with
+    `--max-host-atoms=<N>` (docs/CLI.md) in every mode. `make validate` fails on a value that is not an integer 1..12
+    other than the default 4, and on a patch with no `.events` file. As `HOST_ATOMS`, an irdiff compares such a patch
+    at the default.
   - `HOST_SEND.<patch> := <name>[,<name>...]`: a libpd / pdlang patch whose plain sends (and `;` parts) to those names
     also go to the host (`phab_hsend`); `tools/render.sh` builds it with `--host-send=<names>` (docs/CLI.md) and runs
     `host.c --sends`, and its libpd golden is rendered with `oracle/libpd_render.c --sends <names>`, which binds each

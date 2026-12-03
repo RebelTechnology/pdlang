@@ -21,7 +21,8 @@ Fails (exit 1) when
   (HOST_BLOCKS: nor the file's own family), or its value is not its form: RECEIVE_ALL and WASM_GOLDEN `1`, EXT_PATH
   one folder of the repository by a path relative to its root, FMATH_HOST check names of tests/checks/, HOST_BLOCKS
   distinct positive integers (a patch's: one with a libpd or pdlang row), HOST_ATOMS `float` (a patch with a libpd
-  or pdlang row), HOST_PENDING an integer 1..65535 other than 256 (a patch with a .events file), HOST_SEND 1..16
+  or pdlang row), HOST_PENDING an integer 1..65535 other than 256 (a patch with a .events file), HOST_MAX_ATOMS an
+  integer 1..12 other than 4 (a patch with a .events file), HOST_SEND 1..16
   comma-separated names (a patch with a libpd or pdlang row and no -hvcc row); a RECEIVE_ALL
   patch has a .events file; a
   WASM_GOLDEN patch has no -hvcc row against its hvcc golden;
@@ -286,6 +287,11 @@ for name in cases.ARGS:
             if not (value.isdigit() and 1 <= int(value) <= 65535) or int(value) == 256:
                 errors.append(f"{where}: {name}.{key} := {value}: not an integer 1..65535 other than the default "
                               f"256")
+            if not os.path.isfile(stem_of.get(key, "") + ".events"):
+                errors.append(f"{where}: {name}.{key}: the patch has no .events file (no host message to bound)")
+        if name == "HOST_MAX_ATOMS":
+            if not (value.isdigit() and 1 <= int(value) <= 12) or int(value) == 4:
+                errors.append(f"{where}: {name}.{key} := {value}: not an integer 1..12 other than the default 4")
             if not os.path.isfile(stem_of.get(key, "") + ".events"):
                 errors.append(f"{where}: {name}.{key}: the patch has no .events file (no host message to bound)")
         if name == "HOST_SEND":

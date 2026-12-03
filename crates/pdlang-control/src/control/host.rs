@@ -133,15 +133,19 @@ pub(crate) const MIDI_IN_RECEIVERS: [&str; 8] = [
     "__hv_polytouchin",
     "__hv_touchin",
 ];
-/// Host messages of at most HOST_MAX_FLOATS atoms are delivered: 1..=HOST_MAX_FLOATS floats, and a bang (n = 0) to an
-/// `@hv_event` receiver (hvcc mode) or to every host receiver (the pd modes), whose first-hop boxes take it; in the pd
-/// modes also `symbol S` and a selector the receiver takes (docs/DESIGN-host-abi.md section 2). Any other message is
-/// refused by `pdlang_send`. Each host receiver is ONE dispatch target whose payload is the atoms in words
-/// 0..HOST_MAX_FLOATS and the message header in word `HOST_MAX_FLOATS` ([`super::QTarget::host_header`]).
+/// The default of `--max-host-atoms=N` ([`HostOpts::max_atoms`]), and the most atoms of a host message that holds a
+/// symbol after its first atom (or, in hvcc mode, a bang or symbol element) at every N: host messages of at most N
+/// atoms are delivered: 1..=N floats, and a bang (n = 0) to an `@hv_event` receiver (hvcc mode) or to every host
+/// receiver (the pd modes), whose first-hop boxes take it; in the pd modes also `symbol S` and a selector the receiver
+/// takes, with 0..N-1 floats (docs/DESIGN-host-abi.md section 2). Any other message is refused by `pdlang_send`. Each
+/// host receiver is ONE dispatch target whose payload is the atoms in words 0..N and the message header in word `N`
+/// ([`super::QTarget::host_header`], [`super::QTarget::host_hdr_word`]).
 pub const HOST_MAX_FLOATS: u32 = 4;
+/// The largest `--max-host-atoms` the driver accepts: the header's 24 kind bits (bits 8-31) hold 12 atoms.
+pub const HOST_ATOMS_FLAG_MAX: u32 = 12;
 /// A pd-mode host target has a symbol or selector arm only for a selector whose id ([`super::QueuePlan::syms`]) is
-/// below this: the id is the header's bits 16-31 ([`super::QTarget::host_sym_header`]), and below 2^14 the header's
-/// bits as an f32 are a finite, non-negative value.
+/// below this: at N <= 4 the id is the header's bits 16-31 ([`super::QTarget::host_sym_header`]), and below 2^14 the
+/// header's bits as an f32 are a finite, non-negative value.
 pub const HOST_SEL_ID_MAX: u32 = 1 << 14;
 /// The default queue nodes for pending host messages (hvcc: an 11 KB input ring buffer, test_midi.cpp's
 /// `hv_heavy_new_with_options(48000.0, 10, 11, 0)`); a send beyond them returns 0 (hvcc: false). `--max-host-pending`
@@ -447,6 +451,10 @@ pub struct HostOpts {
     /// `--host-send=<name>,...`, in command-line order: the plain sends whose messages also go to the host
     /// (`pdlang_host_send`, a type-5 descriptor entry; docs/DESIGN-host-abi.md section 6). Empty by default.
     pub sends: Vec<String>,
+    /// `--max-host-atoms=N`, 1..=[`HOST_ATOMS_FLAG_MAX`]: the most atoms of a host message (`pdlang_send` answers
+    /// 0 for `n > N`), and a host target's atom words ([`super::QTarget::host_hdr_word`]); [`HOST_MAX_FLOATS`] by
+    /// default. Past 4 a symbol atom 0's id is in payload word 0, not the header (docs/DESIGN-host-abi.md section 3).
+    pub max_atoms: u32,
 }
 
 impl Default for HostOpts {
@@ -454,6 +462,7 @@ impl Default for HostOpts {
         HostOpts {
             max_pending: HOST_NODES,
             sends: Vec::new(),
+            max_atoms: HOST_MAX_FLOATS,
         }
     }
 }

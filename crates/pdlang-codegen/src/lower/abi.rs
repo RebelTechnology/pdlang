@@ -3518,6 +3518,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             send_pd: q.send_pd,
             send_hv: q.send_hv,
             send_sel: q.send_sel.clone(),
+            send_atoms: q.send_atoms,
             send_syms: q.send_syms.clone(),
             params: q.params.clone(),
             lay: q.lay.clone(),
@@ -3920,12 +3921,10 @@ fn emit_send_by_index<'ctx>(
     let blook = ctx.append_basic_block(f, "look");
     let bcnt = ctx.append_basic_block(f, "count");
     builder.position_at_end(entry);
+    // `--max-host-atoms` N: the most atoms a message may hold
+    let na = q.send_atoms;
     let buf = builder
-        .build_array_alloca(
-            f32t,
-            i32t.const_int(pdlang_control::control::HOST_MAX_FLOATS as u64, false),
-            "floats",
-        )
+        .build_array_alloca(f32t, i32t.const_int(na as u64, false), "floats")
         .unwrap();
     // Only a plan with a symbol or selector arm builds the header from the atoms (`emit_send_pd_atoms`); every other
     // takes floats (and the bang) by the entry's word alone.
@@ -3977,14 +3976,14 @@ fn emit_send_by_index<'ctx>(
         .build_and(e, i32t.const_int(0xffff, false), "tgt")
         .unwrap();
     let takes = if q.send_pd {
-        // the pd modes' kind mask (`host_index_table`): n <= HOST_MAX_FLOATS first (a shift past the word is
-        // undefined), then bit 16 + n of the entry
+        // the pd modes' kind mask (`host_index_table`): n <= N first (a shift past the word is undefined), then
+        // bit 16 + n of the entry
         let bmask = ctx.append_basic_block(f, "kmask");
         let nok = builder
             .build_int_compare(
                 IntPredicate::ULE,
                 n,
-                i32t.const_int(pdlang_control::control::HOST_MAX_FLOATS as u64, false),
+                i32t.const_int(na as u64, false),
                 "nok",
             )
             .unwrap();
@@ -4023,10 +4022,10 @@ fn emit_send_by_index<'ctx>(
     };
     let mut next = ctx.append_basic_block(f, "atom");
     builder.build_conditional_branch(takes, next, bno).unwrap();
-    // Each atom j < n (n <= HOST_MAX_FLOATS, checked above) must be a float: its value goes to floats[j].
+    // Each atom j < n (n <= N, checked above) must be a float: its value goes to floats[j].
     let atom_ty = ctx.struct_type(&[i32t.into(), f32t.into(), ptrt.into()], false);
     let atoms = p(3).into_pointer_value();
-    for j in 0..pdlang_control::control::HOST_MAX_FLOATS {
+    for j in 0..na {
         builder.position_at_end(next);
         let jv = i32t.const_int(j as u64, false);
         let bty = ctx.append_basic_block(f, "atype");
@@ -4051,7 +4050,7 @@ fn emit_send_by_index<'ctx>(
         builder.position_at_end(bcp);
         let fp = builder.build_struct_gep(atom_ty, ap, 1, "afp").unwrap();
         let v = builder.build_load(f32t, fp, "av").unwrap();
-        // SAFETY: j < HOST_MAX_FLOATS, the array's length.
+        // SAFETY: j < N, the array's length.
         let dp = unsafe { builder.build_in_bounds_gep(f32t, buf, &[jv], "fp") }.unwrap();
         builder.build_store(dp, v).unwrap();
         builder.build_unconditional_branch(next).unwrap();
@@ -4083,13 +4082,14 @@ fn emit_send_by_index<'ctx>(
 }
 
 /// The pd modes' half of `pdlang_send` after the entry `e` is found (docs/DESIGN-host-abi.md sections 3 and 5),
-/// emitted at the builder's block of `f`: `n` at most HOST_MAX_FLOATS; each atom a float (its value) or, in a plan
-/// with a symbol or selector arm, a symbol the plan's table holds (`pdlang_q_symid`; its id as the word's f32 value),
-/// any other answered 0 at `bno` (a bang atom is a bang only as `n == 0`, an unknown symbol is refused until the
-/// run-time pool, DESIGN-symbols.md S6); the header is built from the atoms' kinds and a symbol atom 0's id
-/// (`QTarget::host_sym_header`). A message of floats (or the bang) is taken iff its count's bit is set in the entry's
-/// kind mask (`queue_init.rs` `host_index_table`), one whose atom 0 is a symbol iff (target, header) is a pair of
-/// `pdlang_send.sel` (`host_sel_table`); a taken message is queued by `pdlang_q_push` with the header.
+/// emitted at the builder's block of `f`: `n` at most N (`--max-host-atoms`); each atom a float (its value) or, in a
+/// plan with a symbol or selector arm, a symbol the plan's table holds (`pdlang_q_symid`; its id as the word's f32
+/// value), any other answered 0 at `bno` (a bang atom is a bang only as `n == 0`, an unknown symbol is refused until
+/// the run-time pool, DESIGN-symbols.md S6); the header is built from the atoms' kinds and, at N <= 4, a symbol atom
+/// 0's id (`QTarget::host_sym_header`). A message of floats (or the bang) is taken iff its count's bit is set in the
+/// entry's kind mask (`queue_init.rs` `host_index_table`), one whose atom 0 is a symbol iff (target, header) is an
+/// entry of `pdlang_send.sel` (`host_sel_table`; past 4, (target, header, id) with the id in word 0); a taken message
+/// is queued by `pdlang_q_push` with the header.
 #[allow(clippy::too_many_arguments)]
 fn emit_send_pd_atoms<'ctx>(
     ctx: &'ctx Context,
@@ -4102,8 +4102,10 @@ fn emit_send_pd_atoms<'ctx>(
     e: IntValue<'ctx>,
     bno: inkwell::basic_block::BasicBlock<'ctx>,
 ) {
-    use pdlang_control::control::HOST_MAX_FLOATS;
     let q = cl.queue.as_ref().expect("a queue");
+    let na = q.send_atoms;
+    // past 4 atoms a symbol atom 0's id stays in word 0, and the pair table holds it
+    let wide = na > pdlang_control::control::HOST_MAX_FLOATS;
     let push = q.push.expect("pdlang_q_push");
     let [buf, hdrp] = bufs;
     let i32t = ctx.i32_type();
@@ -4119,7 +4121,7 @@ fn emit_send_pd_atoms<'ctx>(
         .build_int_compare(
             IntPredicate::ULE,
             n,
-            i32t.const_int(HOST_MAX_FLOATS as u64, false),
+            i32t.const_int(na as u64, false),
             "nok",
         )
         .unwrap();
@@ -4143,7 +4145,7 @@ fn emit_send_pd_atoms<'ctx>(
         let h = builder.build_or(h, bits, "h1").unwrap();
         builder.build_store(hdrp, h).unwrap();
     };
-    for j in 0..HOST_MAX_FLOATS {
+    for j in 0..na {
         builder.position_at_end(next);
         let jv = i32t.const_int(j as u64, false);
         let bty = ctx.append_basic_block(f, "atype");
@@ -4164,7 +4166,7 @@ fn emit_send_pd_atoms<'ctx>(
         let isf = builder
             .build_int_compare(IntPredicate::EQ, ty, i32t.const_int(1, false), "isf")
             .unwrap();
-        // SAFETY: j < HOST_MAX_FLOATS, the array's length.
+        // SAFETY: j < N, the array's length.
         let dp = unsafe { builder.build_in_bounds_gep(f32t, buf, &[jv], "fp") }.unwrap();
         let bsym = if symid.is_some() || hv {
             ctx.append_basic_block(f, "asym")
@@ -4227,7 +4229,7 @@ fn emit_send_pd_atoms<'ctx>(
                 .unwrap();
             builder.build_store(dp, v).unwrap();
             let mut bits = i32t.const_int(2 << (8 + 2 * j), false);
-            if j == 0 && !hv {
+            if j == 0 && !hv && !wide {
                 let sh = builder
                     .build_left_shift(id, i32t.const_int(16, false), "sid16")
                     .unwrap();
@@ -4286,11 +4288,20 @@ fn emit_send_pd_atoms<'ctx>(
         .unwrap();
     builder.build_conditional_branch(takes, bpush, bno).unwrap();
     if !q.send_sel.is_empty() {
-        // a linear scan of the (target, header) pairs
+        // a linear scan of the (target, header) pairs; past 4 atoms (target, header, id) triples, the id the f32
+        // bits word 0 must hold, or ANY_ID for an entry whose atom 0 is no symbol
+        const ANY_ID: u32 = u32::MAX;
+        let stride: u64 = if wide { 3 } else { 2 };
         let words: Vec<_> = q
             .send_sel
             .iter()
-            .flat_map(|(tg, h)| [*tg, *h])
+            .flat_map(|(tg, h, id)| {
+                let mut e = vec![*tg, *h];
+                if wide {
+                    e.push(id.map_or(ANY_ID, |i| (i as f32).to_bits()));
+                }
+                e
+            })
             .map(|w| i32t.const_int(w as u64, false))
             .collect();
         let sty = i32t.array_type(words.len() as u32);
@@ -4318,16 +4329,15 @@ fn emit_send_pd_atoms<'ctx>(
         builder.build_conditional_branch(more, bcmp, bno).unwrap();
         builder.position_at_end(bcmp);
         let w = |o: u64, nm: &str| {
+            let ks = if wide {
+                builder.build_int_mul(kv, i32t.const_int(stride, false), "k3")
+            } else {
+                builder.build_left_shift(kv, i32t.const_int(1, false), "k2")
+            };
             let i = builder
-                .build_int_add(
-                    builder
-                        .build_left_shift(kv, i32t.const_int(1, false), "k2")
-                        .unwrap(),
-                    i32t.const_int(o, false),
-                    "ki",
-                )
+                .build_int_add(ks.unwrap(), i32t.const_int(o, false), "ki")
                 .unwrap();
-            // SAFETY: k < the pair count, so 2k + 1 < the table's length.
+            // SAFETY: k < the entry count, so stride k + o < the table's length.
             let wp = unsafe {
                 builder.build_in_bounds_gep(
                     sty,
@@ -4347,7 +4357,27 @@ fn emit_send_pd_atoms<'ctx>(
         let b = builder
             .build_int_compare(IntPredicate::EQ, sh_, hdr, "shq")
             .unwrap();
-        let hit = builder.build_and(a, b, "shit").unwrap();
+        let mut hit = builder.build_and(a, b, "shit").unwrap();
+        if wide {
+            let si = w(2, "si");
+            let any = builder
+                .build_int_compare(
+                    IntPredicate::EQ,
+                    si,
+                    i32t.const_int(ANY_ID as u64, false),
+                    "sany",
+                )
+                .unwrap();
+            let w0 = builder
+                .build_load(i32t, buf, "w0")
+                .unwrap()
+                .into_int_value();
+            let idq = builder
+                .build_int_compare(IntPredicate::EQ, si, w0, "sidq")
+                .unwrap();
+            let ok = builder.build_or(any, idq, "sidok").unwrap();
+            hit = builder.build_and(hit, ok, "shit2").unwrap();
+        }
         builder.build_conditional_branch(hit, bpush, bnext).unwrap();
         builder.position_at_end(bnext);
         let k1 = builder

@@ -9,7 +9,6 @@
 # row. tests/host.c sends a `msg` event's typed atoms through pdlang_send, and a refused send fails the render (exit
 # 3). Their goldens are made as any golden is once a row names them; a `#off` row names none, so `make golden` skips
 # them. Why each is off (docs/DESIGN-host-abi.md section 9):
-# - phab_list6 (every mode): 6 atoms, past the 4 pdlang_send takes until `--max-host-atoms` (H4).
 # - the pd-mode phab_print, phab_route, phab_unpack, phab_symbol, phab_selector: their patches do not name the
 #   symbols their events send (`foo`, `bar`, ...), which pdlang_send refuses until the run-time symbol pool (S6);
 #   the H3a / H3b rows below name theirs. phab_print also sends `list x 1` and a selector no `route` names.
@@ -83,14 +82,26 @@ phab_print-hvcc: golden/hvcc/phab_print.out
 #off	exact $@ $^
 #off	trace $@ $^
 
-# 6-float lists (past ABI 1's 4-float targets).
-#offphab_list6-libpd phab_list6-pdlang: golden/libpd/phab_list6.out
-#off	exact $@ $^
-#off	trace $@ $^
+# 6-float lists, past the default 4 atoms, at `--max-host-atoms=8` (HOST_MAX_ATOMS) in every mode.
+HOST_MAX_ATOMS.phab_list6 := 8
+phab_list6-libpd phab_list6-pdlang: golden/libpd/phab_list6.out
+	exact $@ $^
+	trace $@ $^
 
-#offphab_list6-hvcc: golden/hvcc/phab_list6.out
-#off	exact $@ $^
-#off	trace $@ $^
+phab_list6-hvcc: golden/hvcc/phab_list6.out
+	exact $@ $^
+	trace $@ $^
+
+# The same patch at the default 4 atoms: its 6-atom `msg` and `list` events are `!` events (pdlang_send answers 0;
+# the oracles send nothing for them), its 4-, 2- and 3-float ones pass. Each golden is the prints of `1 2 3 4`,
+# `5 6` and `11 12 13`, whole (`all: ...`) and through `[unpack f f f f f f]` (its outlets right to left).
+phab_list6d-libpd phab_list6d-pdlang: golden/libpd/phab_list6d.out
+	exact $@ $^
+	trace $@ $^
+
+phab_list6d-hvcc: golden/hvcc/phab_list6d.out
+	exact $@ $^
+	trace $@ $^
 
 # `set` / `add2` into a message box, each followed by a bang.
 #offphab_selector-libpd phab_selector-pdlang: golden/libpd/phab_selector.out
