@@ -528,6 +528,20 @@ cycle), `docs/USER-GUIDE.md`, `docs/CLI.md`, `docs/DESIGN-control-runtime.md`'s 
 OwlProgram wrapper's patch for the operator (D6: `PdlangPatch.cpp` stores the index, calls `pdlang_send`, matches
 `hostSend` on the index) in that step's evidence.
 
+**H5 (built), with every entry point in every object (operator request 4dd86ff3).** Every ctx object defines the ten
+entry points of `include/pdlang.h` in every mode and target and under `--symbol-prefix`; one the patch does not use
+is a stub (STATE-ABI.md "Entry points": `pdlang_num_inputs` 0, `pdlang_ctx_max_sr` `INT32_MAX` without a delay line,
+`pdlang_send` refusing every call, `pdlang_param_info` of 0 entries, `pdlang_process_in` of a patch without `adc~`
+calling `pdlang_process`, `pdlang_process` of one with `adc~` running `pdlang_process_in` on silence), so a host
+declares them plainly and links any patch: the weak fallbacks are gone from `tests/host.c` and the param, MIDI and
+OWL shims (`harness/bench_pd_driver.c` keeps its weak `pdlang_send` / `pdlang_param_info`: it also builds hvcc's
+engine). No signature changed, so `PDLANG_CTX_ABI` stays 2. `pdlang_init` calls `pdlang_init_blocks` without
+inlining it (a `noinline` call site), so an object holds the block init once (OWL-PROFILING.md "pdlang_init calls
+pdlang_init_blocks"). STATE-ABI.md's "Host message input" and "Host output", the user guide and CLI.md describe ABI 2
+throughout (index addressing, `pdlang_atom`, `--host-atoms`, `--max-host-atoms`, `--max-host-pending`, `--host-send`).
+The OwlProgram wrapper's patch (`PdlangPatch.cpp`: the index through `pdlang_param_info`, `pdlang_send`, `hostSend`
+by the send's index, no weak fallbacks and no ABI 1 declarations) is in the loop's evidence for the operator (D6).
+
 Order: H0 -> H1 -> H2 -> H3 -> H4 -> H5; H0 and H4's flag parsing beside the seam. The operator decides before H1
 removes the per-count targets only if a device measurement contradicts section 26's static result (the general path
 costs fewer instructions per 1-float message and 2.6-4.8% less summed `.text` on the 54 patches, smaller on 48 to 54
