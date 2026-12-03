@@ -1,6 +1,13 @@
-//! libpd / pdlang mode: the creation arguments of an `array` or `text` box that Pd's constructor never reads.
+//! libpd / pdlang mode: the creation arguments that Pd's constructor never reads, of an `array` or `text` box (Pd
+//! posts about them) and of the typed classes below (Pd drops them without a post).
 //!
-//! Each constructor reads its flags, its name and a fixed number of fields, then posts `warning: <class> ignoring
+//! A typed class's creator is a `class_new` / `class_addcreator` with a fixed list of argument types:
+//! `pd_typedmess` (src/m_class.c 1094-1156 at f009fd8d) takes one atom per wanted type and dispatches, and the
+//! atoms after the last wanted one are never read; an atom of the wrong type in a wanted slot fails the box's
+//! creation ([`typed_reads`] then leaves the box as it is). `biquad~` is a gimme creator whose `sigbiquad_list` reads
+//! atoms 0-4 with `atom_getfloatarg` (src/d_filter.c 400-408, 438-445), so a sixth one on is never read.
+//!
+//! An `array` / `text` constructor reads its flags, its name and a fixed number of fields, then posts `warning: <class> ignoring
 //! extra argument: ...` for whatever is left and builds the box without it: `array_define_new` (src/x_array.c 154),
 //! `array_size_new` (407; it names itself `array setline`), `array_rangeop_new` for `array sum` / `get` / `set` /
 //! `quantile` / `random` / `max` / `min` (542); `text_define_new` (src/x_text.c 294), `text_get_new` (804),
@@ -8,11 +15,11 @@
 //! `text_tolist_new` (1174), `text_fromlist_new` (1205), `text_sequence_new` (1563), at f009fd8d. `text search` reads
 //! every word as a key and has no such post.
 //!
-//! [`extra_words`] finds where those words start. A box whose words Pd reads hold something it posts about (an
-//! unknown flag, a field that is not a number), or that pdlang refuses for another reason, is left as it is: its
-//! refusal stays the one [`pd_array_args`] / [`text_box`] gives.
+//! [`extra_words`] finds where those words start. An `array` / `text` box whose words Pd reads hold something it
+//! posts about (an unknown flag, a field that is not a number), or that pdlang refuses for another reason, is left as
+//! it is: its refusal stays the one [`pd_array_args`] / [`text_box`] gives.
 
-use super::{Arg, Node};
+use super::{Arg, Node, NodeKind};
 use crate::control::prims::{is_pd_array_box, pd_array_args};
 use crate::control::symvals::text::{is_pd_text_box, text_box};
 
@@ -131,11 +138,62 @@ fn text_read(sub: Option<&str>, a: &[Arg]) -> Option<usize> {
     })
 }
 
-/// For an `array` or `text` box with arguments its Pd constructor never reads: the index of the first of them and
-/// the class and subcommand as Pd names it (`array define`, `text get`). `None` when
-/// every argument is read, the box is of another class, or the box without those arguments is still one pdlang
-/// refuses (its refusal then stays as it is).
-pub(super) fn extra_words(n: &Node) -> Option<(usize, String)> {
+/// How many leading float arguments a typed class's Pd creator reads (`A_FLOAT` / `A_DEFFLOAT` each), for the
+/// classes whose unread arguments pdlang would otherwise refuse in the pd modes, at f009fd8d:
+/// - none: the control unops `abs` `sin` `cos` `tan` `atan` `exp` `sqrt` `wrap` (src/x_arithmetic.c 910-955; `log`
+///   is a binop in Pd, with one), `stripnote` (src/x_midi.c 976), `mtof~` `ftom~` `dbtorms~` `rmstodb~` `dbtopow~`
+///   `powtodb~` (src/d_math.c 481, 526, 578, 630, 683, 734);
+/// - one: `float` / `f` (src/x_connective.c 124-126), `int` / `i` (57-59), `spigot` (1172), `moses` (1210), `swap`
+///   (1519), `change` (1564);
+/// - two: `makenote` (src/x_midi.c 936).
+fn typed_reads(name: &str) -> Option<usize> {
+    Some(match name {
+        "abs" | "sin" | "cos" | "tan" | "atan" | "exp" | "sqrt" | "wrap" | "stripnote"
+        | "mtof~" | "ftom~" | "dbtorms~" | "rmstodb~" | "dbtopow~" | "powtodb~" => 0,
+        "f" | "float" | "i" | "int" | "spigot" | "moses" | "swap" | "change" => 1,
+        "makenote" => 2,
+        _ => return None,
+    })
+}
+
+/// The arguments of a box that Pd's constructor never reads: where they start, the class as Pd names it, and
+/// whether Pd posts about them.
+pub(super) struct Extra {
+    /// The number of leading arguments Pd reads (and the box keeps).
+    pub keep: usize,
+    /// The class (and the subcommand of an `array` / `text` box: `array define`, `text get`).
+    pub class: String,
+    /// Pd posts `warning: ... ignoring extra argument` (`array` / `text`), or drops them without a post.
+    pub posts: bool,
+}
+
+/// For a typed class ([`typed_reads`]) or `biquad~` with arguments its Pd creator never reads, where they start;
+/// `None` when every argument is read, the box is of another class, or a read slot holds an atom Pd's creator
+/// refuses (a symbol where `f` wants its float: Pd does not create the box, and pdlang's refusal stays).
+fn typed_extra(n: &Node) -> Option<usize> {
+    let keep = if n.name == "biquad~" {
+        5
+    } else {
+        let k = typed_reads(&n.name)?;
+        if !n.args.iter().take(k).all(|a| matches!(a, Arg::Num(_))) {
+            return None;
+        }
+        k
+    };
+    (n.args.len() > keep).then_some(keep)
+}
+
+/// For a box with arguments its Pd constructor never reads (an `array` / `text` box, or [`typed_extra`]'s): see
+/// [`Extra`]. `None` when every argument is read, the box is of another class, or (`array` / `text`) the box without
+/// those arguments is still one pdlang refuses (its refusal then stays as it is).
+pub(super) fn extra_words(n: &Node) -> Option<Extra> {
+    if let Some(keep) = typed_extra(n).filter(|_| n.kind == NodeKind::Object) {
+        return Some(Extra {
+            keep,
+            class: n.name.clone(),
+            posts: false,
+        });
+    }
     let array = is_pd_array_box(n);
     if !array && !is_pd_text_box(n) {
         return None;
@@ -168,7 +226,11 @@ pub(super) fn extra_words(n: &Node) -> Option<(usize, String)> {
         Some("d") | None => "define",
         Some(s) => s,
     };
-    Some((keep, format!("{} {}", n.name, sub)))
+    Some(Extra {
+        keep,
+        class: format!("{} {}", n.name, sub),
+        posts: true,
+    })
 }
 
 /// One argument as Pd posts it (`postatom`: a float `%g`, here its `f32` value).
