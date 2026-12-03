@@ -230,7 +230,11 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   copies) are made from files in `$^`, so they are not in the key. `check` and `golden` print `golden: <n> rendered,
   <m> from cache`; `make golden-prune GOLDEN_CACHE=<folder> [DAYS=N]` removes the entries no golden of the tree links
   to whose last use (a hit or a store) is older than N days (default 14), and temporary folders older than a day;
-  `make realclean` leaves the cache. Unset, there is no lookup and no store.
+  `make realclean` leaves the cache. Unset, there is no lookup and no store: every golden renders again (a whole-suite
+  run then takes 85-90 min under the load of several parallel runs). So a run by hand passes the gate's cache, as
+  `ci/run.sh` does, with a fresh `GOLDEN=` folder, and names only the rows it changes:
+  `ci/container.sh run make -C tests check GOLDEN_CACHE="$PDLANG_GOLDEN_CACHE" ROWS='<pattern> ...' PDLANG=... BUILD=...
+  GOLDEN=...`.
 - hvcc goldens: a `-hvcc` row is judged against libpd's golden (`golden/libpd/<patch>.out`) when hvcc mode lowers
   the object as Pd's class (the `tabplay~` rows of `cases/tabsig.mk`), and against mainline hvcc's own C when hvcc
   mode matches hvcc (`cases/tabsighv.mk`; the `-hvcc` rows of `cases/ctlexpr.mk`, control `expr`: hvcc's

@@ -84,7 +84,7 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 
 | Tier | What it checks | Gate | Time |
 |---|---|---|---|
-| `quick` | Tool versions; `cargo fmt --all --check`; `cargo clippy --all-targets -- -D warnings`; `cargo test` (all workspace crates); the pdtree corpus driver (`cargo test -p pdlang-front --lib -- --ignored pdtree_corpus`); the layering guard `harness/check_layers.py` (`docs/ARCHITECTURE.md`); the harness self-tests (`harness/test_*.py`, `harness/test_mkprobe.py` and `harness/test_inexact.py` among them, `harness/test_irdiff_mode.sh`: its stderr compare, local-value-name compare, default-receive marker, `--keep-names` and `--drop-warning`, library-prefix selector and mode-spec flags, and `harness/check_march_cpus.sh --self-test`: the `-march` CPU list vs the image clang's note) and `ci/logsum.py --self-test`. | yes | ~1 min |
+| `quick` | Tool versions; `cargo fmt --all --check`; `cargo clippy --all-targets -- -D warnings`; `cargo test` (all workspace crates; among them the byte-for-byte check of the [committed refs](#committed-refs)); the pdtree corpus driver (`cargo test -p pdlang-front --lib -- --ignored pdtree_corpus`); the layering guard `harness/check_layers.py` (`docs/ARCHITECTURE.md`); the harness self-tests (`harness/test_*.py`, `harness/test_mkprobe.py` and `harness/test_inexact.py` among them, `harness/test_irdiff_mode.sh`: its stderr compare, local-value-name compare, default-receive marker, `--keep-names` and `--drop-warning`, library-prefix selector and mode-spec flags, and `harness/check_march_cpus.sh --self-test`: the `-march` CPU list vs the image clang's note) and `ci/logsum.py --self-test`. | yes | ~1 min |
 | `full` | `quick`, then the legs listed in [The `full` tier](#the-full-tier). | yes | ~11 min |
 | `sweep [sweep.py args]` | `harness/sweep.py --corpus harness/corpus.txt` at full strength (see [Sweep](#sweep)); `full` runs the `--quick` form. Extra args are added (`--jobs 4` unless you pass `--jobs`). Writes `table.txt`, `rows.json`, `judge_rows.txt` under `$SCRATCH_DIR/pdlang_sweep/`. | yes | minutes |
 | `sweep-neg [sweep.py args]` | `sweep.py --quick` on the negative corpus `harness/corpus-negative.txt` in [expectation mode](#expected-failures-expectfail): exactly the `expect=fail` rows must fail the SNR bar and every identity control must pass. Never add these rows to `corpus.txt`. | yes | minutes |
@@ -131,13 +131,11 @@ In order, each leg failing the tier:
    (`-fmath=host` with the OWL map within the tolerance limits, pdlang, libpd and hvcc mode, and
    `-fprecision=single` in pdlang and libpd mode, with and without `-fmath=host`; skipped without
    `PDLANG_OWLPROG_SRC`; `docs/DESIGN-inexact.md` section 4).
-5. [Committed refs](#committed-refs): `-O0` emits of `test-osc.pd` (`render-emit-mul{,-wasm,-arm}`) vs
-   `harness/testdata/pdlang_render*`.
-6. The quick corpus sweep: `harness/sweep.py --corpus harness/corpus.txt --quick --jobs J`
+5. The quick corpus sweep: `harness/sweep.py --corpus harness/corpus.txt --quick --jobs J`
    (J = 8 when `nproc` ≥ 16, else 4); fails on any failing row.
-7. For each mode of `PDREF_GATE_MODES` (`libpd pdlang`): `pdcheck --compat <mode>`, the pdref gate,
+6. For each mode of `PDREF_GATE_MODES` (`libpd pdlang`): `pdcheck --compat <mode>`, the pdref gate,
    the plibpd gate and the fmpd gate (see [Compatibility modes](#compatibility-modes)).
-8. `tests` (among its rows the `-fmath=host` builds with the libm map, byte for byte the default build's render
+7. `tests` (among its rows the `-fmath=host` builds with the libm map, byte for byte the default build's render
    and with no transcendental libm call left: the `-fmathhost` rows of `tests/cases/hostmath.mk`, hvcc
    mode's expected refusals: the `refused` rows of `tests/cases/hvrefused.mk`, one probe per row of mainline
    hvcc's `supported.md`: the rows of `tests/cases/hvscope.mk`, and hvcc's own signal test patches, among them
@@ -416,12 +414,14 @@ byte-identical hvcc renders.
 
 ## Committed refs
 
-Gated (hard `cmp`, deterministic): `pdlang_render.ll`, `pdlang_render_wasm.ll`,
-`pdlang_render_wasm.o`, `pdlang_render_arm.ll`, `pdlang_render_arm.o` in `harness/testdata/`,
-compared with `-O0` emits (the refs pin the lowering's IR, not the mid-end's). Reported, not gated:
-`pdlang_render.o` (emitted for the host CPU, so machine-specific) and the linked
-`pdlang_render.wasm` (its name section embeds the output file name, and it carries the wasi-sdk
-sysroot's libc debug sections).
+`pdlang_render.ll`, `pdlang_render_wasm.ll`, `pdlang_render_wasm.o`, `pdlang_render_arm.ll` and
+`pdlang_render_arm.o` in `harness/testdata/` are the `-O0` render-ABI emits of hvcc's `test-osc.pd`
+(`render-emit-mul{,-wasm,-arm} -fcompat=hvcc --host-receive-all -O0`; the refs pin the lowering's IR,
+not the mid-end's). The codegen unit tests `render_refs_tests`
+(`crates/pdlang-codegen/src/render_refs_tests.rs`, run by `quick`'s `cargo test`; alone:
+`bash ci/test.sh render_refs`) build the patch with the command's calls and compare each byte for
+byte. The native object is not committed: it is emitted for the host CPU, so its bytes depend on the
+machine.
 
 ## Related tools
 
