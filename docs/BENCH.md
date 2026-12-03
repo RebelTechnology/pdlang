@@ -1616,3 +1616,157 @@ audio parity and the optimisation study: `docs/OWL-PROFILING.md` section 8.
   modes, equal to the native render and libpd (`docs/OWL-PROFILING.md` section 8.2). These are the first measured
   Cortex-M4 cycle counts; where other sections of this file say "no hardware / llvm-mca estimate", this run is the
   hardware check for the patches it covers.
+
+## Cortex-M runtime unrolling
+
+hvcc's `tests/pd/signal/test-osc.pd` in hvcc mode had 1382 bytes of thumbv7em `.text` against hvcc's 1056 bytes of
+patch code: the one G4 `.text` row over hvcc. The cause is LLVM's loop unroller, asked by Arm's cost model
+(`getUnrollingPreferences`, on every M-class core: runtime unrolling by 4 with the remainder unrolled too) to unroll a
+small loop of a run-time trip count: the sample loop's body is in the object 7 times, a 4-sample body and 3
+straight-line remainder samples. LLVM 23.1.4's `opt` with pdlang's `-O2` pipeline text on the loop's `-O0` IR prints
+`unrolled loop by a factor of 4 with run-time trip count (remainder unrolled)` for thumbv7em cortex-m4 and no unroll
+for x86-64; `-unroll-runtime=false` takes `pdlang_process` from 1128 to 204 bytes. The mid-end now marks the
+lowering's sample loops `llvm.loop.unroll.runtime.disable` on thumbv7em only (`midend::no_runtime_unroll`): a loop
+of a constant trip count (a full tick run) is still unrolled, a native or wasm32 object does not change, and the
+output does not move (only branch metadata changes).
+
+How it grew, test-osc's hvcc-mode `.text` (every `.text*` section, as `bench_pd.py` sums it) by commit, each built
+with the current image (LLVM 23.1.4):
+
+| commit | `.text` | `pdlang_process` | change |
+|---|---|---|---|
+| e1befcb9 (the mid-end's merge) | 664 | 556 | the pipeline runtime-unrolls the loop already (328 before the mid-end) |
+| 3d01c286 | 806 | 556 | the block API: `pdlang_init_blocks` (104) and `pdlang_block_info` (38) |
+| 4fd775ee | 1414 | 1164 | `noalias` ctx and alias scopes on the process function (state stays in registers across samples); the unrolled loop doubled |
+| 99806477 (base) | 1382 | 1132 | |
+| this change | 454 | 204 | the loop once |
+
+Options measured (each on all 23 bench rows in 3 modes and the 54 gated OWL patches): the hint on the plain `i < n`
+loops only (`i.check`) or on every sample loop (also the pd modes' tick-run and block loops and their part paths)
+gave the same objects on every row; `llvm.loop.unroll.count 2` in place of the hint forces unrolling on loops the cost
+model leaves alone (`speed/test-00-fire` 10702 -> 22914 bytes in hvcc mode) and was dropped. The hint is on every
+sample loop in every mode: the pd modes' objects shrink on the same rows and the OWL builds do not move.
+
+### Commands
+
+```
+bash ci/gate.sh bench                                                             # the G4 table below
+ci/container.sh run sh measure_owl.sh pick.txt OUT base=<base pdlang> branch=<pdlang>   # 54 OWL patches, M4
+ci/container.sh run sh census.sh <pdlang> cortex-m4|cortex-m7 OUT                 # harness/loop_census.py, the rows below
+python3 census_cmp.py <base census.tsv> <branch census.tsv>
+```
+
+(the scripts and logs: the loop's evidence `cycle353-worker2-fhfh5q2i/`). Base: 99806477, release builds.
+
+### G4 (hvcc mode vs hvcc), `bash ci/gate.sh bench`, after
+
+| row | pdlang-hvcc ns/s | hvcc-O2 ns/s | `.text` pdlang-hvcc before / after | `.text` hvcc (patch) | `.text` <= hvcc patch |
+|---|---|---|---|---|---|
+| test-osc | 0.39 | 10.40 | 1382 / 454 | 11016 (1056) | yes |
+| speed/test-00-fire | 49.53 | 65.31 | 10702 / 10702 | 46200 (33196) | yes |
+| speed/test-01-fire | 39.36 | 50.18 | 9750 / 9750 | 45712 (32920) | yes |
+| speed/test-02-fire | 9.57 | 20.69 | 3506 / 3506 | 23652 (10796) | yes |
+| speed/test-03-fire | 3.38 | 9.56 | 1860 / 1308 | 16700 (4532) | yes |
+| speed/test-10-obj-add | 0.12 | 0.93 | 158 / 78 | 10372 (812) | yes |
+| speed/test-11-obj-bp | 174.15 | 183.52 | 5906 / 5906 | 73804 (62044) | yes |
+| speed/test-12-obj-mul | 0.13 | 0.93 | 162 / 78 | 10376 (816) | yes |
+| speed/test-13-obj-noise | 0.56 | 14.35 | 442 / 158 | 29156 (17992) | yes |
+| speed/test-14-obj-osc | 64.28 | 249.42 | 4470 / 4470 | 15848 (5888) | yes |
+| speed/test-15-obj-lop | 44.80 | 53.67 | 3182 / 3182 | 39768 (28760) | yes |
+| verbatim_test-wrap | 0.16 | 2.38 | 654 / 238 | 10948 (988) | yes |
+| d1_dac2 | 0.24 | 5.52 | 830 / 318 | 11004 (1044) | yes |
+| j2_cos_hip | 4.50 | 11.46 | 1340 / 852 | 13356 (1948) | yes |
+| verbatim_test-noise | 0.56 | 2.69 | 442 / 158 | 12452 (1288) | yes |
+| p2_tiny | 2.73 | 82.30 | 1482 / 682 | 16040 (3468) | yes |
+| r4_sig_bp_step | 2.47 | 7.19 | 1734 / 950 | 15672 (3472) | yes |
+| r50_07_tabread_in_queue | 1.43 | 6.40 | 1908 / 1908 | 14696 (2372) | yes |
+| FMI | 22.53 | 69.56 | 23906 / 23906 | 55844 (42304) | yes |
+| FMII | 45.92 | 102.82 | 24634 / 24634 | 60468 (46804) | yes |
+| FMIII | 31.96 | 80.72 | 22534 / 22534 | 52512 (38800) | yes |
+| FMIV | 21.61 | 66.49 | 22662 / 22662 | 56952 (42528) | yes |
+| FMV | 57.48 | 87.35 | 19242 / 19242 | 44860 (31124) | yes |
+
+"before" is the previous bench run on the base's code (the loop's evidence `cycle352-curator-yj8681wv/bench-full.log`);
+its hvcc-mode ns/sample are the same within their spread (native objects do not change).
+
+### thumbv7em `.text` bytes of the bench rows, before -> after (the bench's flags; one number: unchanged)
+
+| row | hvcc | libpd | pdlang |
+|---|---|---|---|
+| test-osc | 1382 -> 454 | 1544 | 1360 -> 544 |
+| speed/test-00-fire | 10702 | 14542 | 15326 |
+| speed/test-01-fire | 9750 | 12126 | 13222 |
+| speed/test-02-fire | 3506 | 4718 | 5198 |
+| speed/test-03-fire | 1860 -> 1308 | 1708 | 1708 |
+| speed/test-10-obj-add | 158 -> 78 | 158 -> 78 | 158 -> 78 |
+| speed/test-11-obj-bp | 5906 | 9338 | 9338 |
+| speed/test-12-obj-mul | 162 -> 78 | 162 -> 78 | 162 -> 78 |
+| speed/test-13-obj-noise | 442 -> 158 | 470 -> 174 | 470 -> 174 |
+| speed/test-14-obj-osc | 4470 | 11310 | 11310 |
+| speed/test-15-obj-lop | 3182 | 5022 | 5022 |
+| verbatim_test-wrap | 654 -> 238 | 878 -> 502 | 878 -> 502 |
+| d1_dac2 | 830 -> 318 | 948 | 868 -> 404 |
+| j2_cos_hip | 1340 -> 852 | 1764 | 1648 |
+| verbatim_test-noise | 442 -> 158 | 470 -> 174 | 470 -> 174 |
+| p2_tiny | 1482 -> 682 | 1354 | 1498 -> 786 |
+| r4_sig_bp_step | 1734 -> 950 | 1316 | 1458 |
+| r50_07_tabread_in_queue | 1908 | 2006 | 1910 |
+
+### The 54 gated OWL patches, cortex-m4, OwlProgram's flags, summed `.text` (llvm-size)
+
+| mode | before | after |
+|---|---|---|
+| hvcc | 564507 | 564507 |
+| libpd | 874446 | 874446 |
+| pdlang | 906838 | 906838 |
+
+All 162 objects are byte-identical: no OWL patch's sample loop was runtime-unrolled before (each holds a call or is
+over the cost model's size limit).
+
+### Loop census: asm instructions per sample, before -> after (`harness/loop_census.py`, one number: unchanged)
+
+A static count of the sample loop's instructions over its unroll factor, so the loop's own add / compare / branch
+count once a sample now, not once in 4. `*`: more than 5% worse.
+
+| probe | hvcc M4 | libpd M4 | pdlang M4 | hvcc M7 | libpd M7 | pdlang M7 |
+|---|---|---|---|---|---|---|
+| test-osc | 34.5 -> 36 | 39.5 | 33.25 -> 32 | 34.5 -> 36 | 36 | 31.25 -> 30 |
+| test-00-fire | 781 | 576 | 563 | 756 | 553 | 536 |
+| test-01-fire | 579 | 531 | 532 | 563 | 473 | 455 |
+| test-02-fire | 181 | 141 | 140 | 160 | 132 | 132 |
+| test-03-fire | 61.5 -> 62 | 57.5 | 57.5 | 37 -> 44* | 46 | 42 |
+| test-10-obj-add | 2.75 -> 4* | 2.75 -> 4* | 2.75 -> 4* | 2.75 -> 4* | 2.75 -> 4* | 2.75 -> 4* |
+| test-11-obj-bp | 981 | 697 | 697 | 992 | 581 | 581 |
+| test-12-obj-mul | 2.75 -> 4* | 2.75 -> 4* | 2.75 -> 4* | 2.75 -> 4* | 2.75 -> 4* | 2.75 -> 4* |
+| test-13-obj-noise | 8.25 -> 11* | 10.25 -> 13* | 10.25 -> 13* | 8.5 -> 12* | 10.5 -> 14* | 10.5 -> 14* |
+| test-14-obj-osc | 1065 | 2259 | 2259 | 1137 | 2013 | 2013 |
+| test-15-obj-lop | 303 | 308 | 308 | 281 | 291 | 291 |
+| test-wrap | 15.75 -> 16 | 13.75 -> 14 | 13.75 -> 14 | 13 -> 16* | 11 -> 14* | 11 -> 14* |
+| d1_dac2 | 18.5 -> 20* | 19.5 | 17.25 -> 18 | 18.75 -> 21* | 18.5 | 16.25 -> 17 |
+| j2_cos_hip | 56 -> 52 | 53.5 | 52 | 44 -> 47* | 48.5 | 47 |
+| test-noise | 8.25 -> 11* | 10.25 -> 13* | 10.25 -> 13* | 8.5 -> 12* | 10.5 -> 14* | 10.5 -> 14* |
+| p2_tiny | 36.25 -> 39* | 42 | 34.25 -> 37* | 36.25 -> 39* | 41 | 33.25 -> 36* |
+| r4_sig_bp_step | 34.5 -> 43* | 21 | 21 | 39 | 16 | 16 |
+| r50_07_tabread_in_queue | 39 | 19.75 | 20 | 39 | 18.5 | 19 |
+| pdev_clip | 33 -> 32 | 41.5 | 37.25 -> 38 | 29 -> 31* | 35.5 | 28.5 -> 29 |
+| pdev_combo | 131 | 315 | 312 | 119 | 300 | 282 |
+| pdev_delay | 28.25 -> 30* | 31.25 -> 34* | 31.25 -> 34* | 29.25 -> 31* | 32.25 -> 35* | 32.25 -> 35* |
+| pdev_hip | 19.5 -> 24* | 29 | 29 | 18.75 -> 24* | 26 | 26 |
+| pdev_line | 38 | 22 | 22 | 37 | 21 | 21 |
+| pdev_lop | 29.25 -> 31* | 34 | 32 | 28.5 -> 32* | 35 | 29.5 |
+| pdev_noise | 15.25 -> 18* | 19.25 -> 22* | 19.25 -> 22* | 15.5 -> 19* | 19.5 -> 23* | 19.5 -> 23* |
+| pdev_osc | 26.25 -> 28* | 31.5 | 27.5 -> 28 | 26.5 -> 29* | 30.25 | 26.5 -> 27 |
+| pdev_param | 45 | 31 | 31 | 49 | 30.75 | 29.5 |
+| pdev_phase | 60 | 30.5 | 58 | 58 | 30.25 | 58 |
+| pdev_phasor | 17.25 -> 19* | 16.75 -> 19* | 16.75 -> 19* | 18.25 -> 20* | 17.25 -> 20* | 17.25 -> 20* |
+| pdev_phhip | 21.5 -> 25* | 27 | 27 | 21.25 -> 25* | 24 | 24 |
+| pdev_random | 32 | 16 | 16 | 32 | 17 | 17 |
+| pdev_table | 112 | 118 | 111 | 109 | 112 | 104 |
+| pdev_vcf | 84.5 -> 79 | 250 | 251 | 74 -> 70 | 241 | 238 |
+
+The device specs (`+fmath=host+fprecision=single`) move as their plain spec, but `pdev_vcf` in hvcc mode (79 / 70
+before and after). Rows more than 5% worse, by name: test-03-fire (hvcc, M7), test-10-obj-add and test-12-obj-mul
+(every mode), test-13-obj-noise and test-noise (every mode), test-wrap (every mode, M7), d1_dac2 (hvcc), j2_cos_hip
+(hvcc, M7), p2_tiny (hvcc, pdlang), r4_sig_bp_step (hvcc, M4), pdev_clip (hvcc, M7), pdev_delay (every mode),
+pdev_hip, pdev_lop, pdev_osc and pdev_phhip (hvcc), pdev_noise and pdev_phasor (every mode). Each is a loop of at
+most 45 instructions a sample, where the loop control is a large share; no OWL patch's loop moved.
