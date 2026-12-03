@@ -5098,21 +5098,29 @@ A Pd class with neither a bang, a list nor an anything method answers a bang wit
   post is an event at the current time, as a `print`'s; on the static schedule a post at a scheduled `del` dispatch is
   refused (`a bang into `<class>` from a scheduled del bang ...`) where the schedule does not print at a dispatch's
   time, so such a patch takes the timed path (`sel` / `select`'s too, `selbang_tests.rs`).
-- **The run-time queue** (`control/qsim.rs`) does not post for these classes yet. A census (the branch build, one probe
-  per class, `loadbang -> metro 300 -> [CLASS]`, four bangs in the render; the loop's evidence
-  `cycle351-worker3-w9gqcq5a/qcensus_*`): every class builds (`dev queue-diag`: `queue: OK`) and its audio is exact vs
-  libpd; the trace lacks Pd's four posts for every class, and `makenote` sends a note per bang (`o1: 100`, `o0: bang`,
-  then `o1: 0`, `o0: bang` at 50 ms; hvcc's makenote.pd). A loadbang into `line`, `tabread`, `tabread4`, `tabwrite` or
-  `delread~` builds on the queue too (`ControlPlan::build`'s routes), so those five have no static-schedule post either.
-  `vline~` posts there already (`vline~: no method for '<sel>'`).
-- `poly`, `text get` and `list fromsymbol` stay refused at compile (Pd only posts: candidates for a tolerant accept).
-  A bang into a right (float) inlet is Pd's other post, `inlet: expected 'float' but got 'bang'`, not modelled here.
+- **The run-time queue** (`control/qsim.rs`) posts too, by the same rule: `QSim::emit` checks each connection a bang
+  takes (`symvals::pd_no_bang_box_q`, keyed on `QSim::origin` as the static check is on `syn_origin`), pushes the
+  post (`symvals::pd_bang_qpost`, an `error` print) once per box and does not follow the connection. Its classes are
+  `PD_NO_BANG_CLASSES` and `symvals::PD_NO_BANG_QUEUE_CLASSES`, the classes the pd modes build on the queue whatever
+  feeds them, one node each: a control `line` (x_time.c; the node `prims::PD_LINE`), `tabread` `tabread4`
+  `tabwrite` (d_array.c) and `delread~` (d_delay.c), each with a float method and selectors only. The check is on
+  the connection, so a metro bang, a `del` dispatch, a loadbang the queue takes and a host bang into a receive
+  (`--host-receive-all`, an `@hv_param` receive) all post; a float keeps its path. `sig~` is left out on the queue
+  for the static schedule's reason. `moses` is answered in `QSim::send_inner` at its `t a a`, `sel` / `select` at
+  their `__switchcase`, `poly` (poly.rs) and `text get` / `text delete` (text.rs) in their own lowerings; `vline~`
+  posts there already (`vline~: no method for '<sel>'`).
+- `list fromsymbol` stays refused at compile (Pd only posts: a candidate for a tolerant accept). A bang into a right
+  (float) inlet is Pd's other post, `inlet: expected 'float' but got 'bang'`, not modelled here.
 
 hvcc mode is unchanged (hvcc's `makenote.pd` sends the bang on as a note; no class posts). **Tests.**
 `control/nomethod_tests.rs` (control classes, `line~`, `sig~`'s missing post, a float then a bang through one box,
-a `del` dispatch on the timed path and its static refusal, `makenote` on the timed path, hvcc mode);
+a `del` dispatch on the timed path and its static refusal, `makenote` on the timed path, hvcc mode; on the queue: a
+metro bang into each class, a float then a bang, `makenote` with floats between bangs, a host bang into `mtof`, hvcc
+mode's queue); `control/delreadtime_cycle286_tests.rs` (a host bang into `delread~`'s receive: the post only);
 `control/selbang_tests.rs` (`sel` at a `del` dispatch, now on the timed path). The compliance suite's
-`tests/cases/nomethod.mk` (`pnm_*`, 20 patches: the 17 classes, a `del` dispatch, a sub-patch, one trigger into
-`wrap`, `makenote` and a note): `exact` + `trace` vs libpd in both pd modes, 80 of 80 (each row fails on the base).
+`tests/cases/nomethod.mk`: `pnm_*` (the static schedule and the timed path: the 17 classes, a `del` dispatch, a
+sub-patch, one trigger into `wrap`, `makenote` and a note; `text get`, `text delete` and `poly` on the queue) and
+`pnmq_*` (the queue: `loadbang -> metro 300 -> [CLASS]` for the 22 classes, a host bang into `mtof`, `makenote`
+with a float between bangs), each `exact` + `trace` vs libpd in both pd modes (each trace fails on the base).
 
 

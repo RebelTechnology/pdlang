@@ -5,8 +5,8 @@ use super::host::{
     QUEUE_TARGETS_REFUSAL,
 };
 use super::symvals::{
-    pd_bang_qpost, pd_no_bang_entry, pd_pack_has_sym_slot, pd_sel_bang_qpost, PD_ROUTE1, PD_SEL1,
-    PD_SEL_ANY_REFUSAL, PD_TRIGGER_ANY_REFUSAL,
+    pd_bang_qpost, pd_no_bang_box_q, pd_no_bang_entry, pd_pack_has_sym_slot, pd_sel_bang_qpost,
+    PD_ROUTE1, PD_SEL1, PD_SEL_ANY_REFUSAL, PD_TRIGGER_ANY_REFUSAL,
 };
 use super::{
     binop_arg_mode, binop_eval, binop_of, c_float_literal, case_hash, cerr, exp_clamp,
@@ -1173,7 +1173,22 @@ impl<'a> QSim<'a> {
         };
         let held = pd_empty_symbol_q(self.p.compat.follows_pd(), msg);
         let msg = held.as_deref().unwrap_or(msg);
+        // A bang into the left inlet of a pd-mode box whose class has no bang method ([`pd_no_bang_box_q`]) is Pd's
+        // post, once per box however many nodes of its expansion the connection feeds, and nothing is sent: the
+        // static schedule's rule (sim.rs `Sim::emit`).
+        let bang = matches!(msg.first(), Some(QAtom::Bang)) && self.p.compat.follows_pd();
+        let mut posted: Vec<usize> = Vec::new();
         for (d, di) in dsts {
+            if bang {
+                let hit = pd_no_bang_box_q(&self.origin, src, self.node(d)?, di);
+                if let Some((org, class)) = hit {
+                    if !posted.contains(&org) {
+                        posted.push(org);
+                        self.push(out, pd_bang_qpost(class))?;
+                    }
+                    continue;
+                }
+            }
             self.send(d, di, msg, out, depth + 1)?;
         }
         Ok(())

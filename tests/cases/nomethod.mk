@@ -110,3 +110,110 @@ pnm_textdel-libpd pnm_textdel-pdlang: golden/libpd/pnm_textdel.out
 pnm_poly-libpd pnm_poly-pdlang: golden/libpd/pnm_poly.out
 	exact $@ $^
 	trace $@ $^
+
+# The run-time queue: each patch is `loadbang -> metro 300 -> [CLASS ARGS]` (Pd bangs at 0, 300, 600 and 900 ms:
+# four posts, nothing sent), its outlets as above; a table or a delay line made first. The queue's `error` print
+# is the post. The classes above, and the ones the queue builds whatever feeds them: x_time.c's control `line`,
+# d_array.c's `tabread`, `tabread4` and `tabwrite`, d_delay.c's `delread~` (a float method and selectors).
+pnmq_mtof-libpd pnmq_mtof-pdlang: golden/libpd/pnmq_mtof.out
+	exact $@ $^
+	trace $@ $^
+
+pnmq_ftom-libpd pnmq_ftom-pdlang: golden/libpd/pnmq_ftom.out
+	exact $@ $^
+	trace $@ $^
+
+pnmq_powtodb-libpd pnmq_powtodb-pdlang: golden/libpd/pnmq_powtodb.out
+	exact $@ $^
+	trace $@ $^
+
+pnmq_rmstodb-libpd pnmq_rmstodb-pdlang: golden/libpd/pnmq_rmstodb.out
+	exact $@ $^
+	trace $@ $^
+
+pnmq_dbtopow-libpd pnmq_dbtopow-pdlang: golden/libpd/pnmq_dbtopow.out
+	exact $@ $^
+	trace $@ $^
+
+pnmq_dbtorms-libpd pnmq_dbtorms-pdlang: golden/libpd/pnmq_dbtorms.out
+	exact $@ $^
+	trace $@ $^
+
+pnmq_sin-libpd pnmq_sin-pdlang: golden/libpd/pnmq_sin.out
+	exact $@ $^
+	trace $@ $^
+
+pnmq_cos-libpd pnmq_cos-pdlang: golden/libpd/pnmq_cos.out
+	exact $@ $^
+	trace $@ $^
+
+pnmq_tan-libpd pnmq_tan-pdlang: golden/libpd/pnmq_tan.out
+	exact $@ $^
+	trace $@ $^
+
+pnmq_atan-libpd pnmq_atan-pdlang: golden/libpd/pnmq_atan.out
+	exact $@ $^
+	trace $@ $^
+
+pnmq_sqrt-libpd pnmq_sqrt-pdlang: golden/libpd/pnmq_sqrt.out
+	exact $@ $^
+	trace $@ $^
+
+pnmq_exp-libpd pnmq_exp-pdlang: golden/libpd/pnmq_exp.out
+	exact $@ $^
+	trace $@ $^
+
+pnmq_abs-libpd pnmq_abs-pdlang: golden/libpd/pnmq_abs.out
+	exact $@ $^
+	trace $@ $^
+
+pnmq_wrap-libpd pnmq_wrap-pdlang: golden/libpd/pnmq_wrap.out
+	exact $@ $^
+	trace $@ $^
+
+pnmq_line-libpd pnmq_line-pdlang: golden/libpd/pnmq_line.out
+	exact $@ $^
+	trace $@ $^
+
+# makenote posts and plays no note.
+pnmq_makenote-libpd pnmq_makenote-pdlang: golden/libpd/pnmq_makenote.out
+	exact $@ $^
+	trace $@ $^
+
+pnmq_stripnote-libpd pnmq_stripnote-pdlang: golden/libpd/pnmq_stripnote.out
+	exact $@ $^
+	trace $@ $^
+
+pnmq_tabread-libpd pnmq_tabread-pdlang: golden/libpd/pnmq_tabread.out
+	exact $@ $^
+	trace $@ $^
+
+pnmq_tabread4-libpd pnmq_tabread4-pdlang: golden/libpd/pnmq_tabread4.out
+	exact $@ $^
+	trace $@ $^
+
+pnmq_tabwrite-libpd pnmq_tabwrite-pdlang: golden/libpd/pnmq_tabwrite.out
+	exact $@ $^
+	trace $@ $^
+
+# `line~`
+pnmq_linesig-libpd pnmq_linesig-pdlang: golden/libpd/pnmq_linesig.out
+	exact $@ $^
+	trace $@ $^
+
+# `delread~ dcs` beside a `delwrite~ dcs 100`.
+pnmq_delread-libpd pnmq_delread-pdlang: golden/libpd/pnmq_delread.out
+	exact $@ $^
+	trace $@ $^
+
+# A host bang into `[r x @hv_param] -> [mtof]` (frames 512 and 2048, the events file), a float 69 between: two
+# posts and `o0: 440`.
+pnmq_hostmtof-libpd pnmq_hostmtof-pdlang: golden/libpd/pnmq_hostmtof.out
+	exact $@ $^
+	trace $@ $^
+
+# `metro 300 -> [t b b]`: its right outlet `[60(` into `makenote 100 50` (a note, its note-off 50 ms later), its
+# left a bang (the post), on each tick.
+pnmq_mknfloat-libpd pnmq_mknfloat-pdlang: golden/libpd/pnmq_mknfloat.out
+	exact $@ $^
+	trace $@ $^
