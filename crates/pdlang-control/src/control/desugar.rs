@@ -347,6 +347,8 @@ pub(crate) const HDL_VDL_REFUSAL: &str = "is vanilla Pd's old dial (`dial_new`, 
 
 pub(crate) mod dial;
 
+pub(crate) mod trace;
+
 /// libpd / pdlang mode: every box of a vanilla Pd alias ([`PD_CLASS_ALIASES`]) takes its target's class name, and an
 /// iemgui box with no creation arguments (`tgl` `hsl` `vsl` `nbx` `hradio` `vradio` `hdl` `vdl`, after the renaming) takes the
 /// record of Pd's defaults ([`PD_BARE_IEMGUI`]), and a `sel` / `select` / `route` / `unpack` with none takes the
@@ -1881,7 +1883,7 @@ fn desugar_gui_rewrites(patch: &Patch) -> Patch {
     if p.compat.follows_hvcc() {
         return symbolatom_hvcc(p);
     }
-    let p = dial::lower_pd_dials(&drop_unfed_symbol_atoms(p, &unfed));
+    let p = trace::lower_pd_traces(&dial::lower_pd_dials(&drop_unfed_symbol_atoms(p, &unfed)));
     super::vu::lower_pd_vu_receive(&lower_pd_values(&lower_iemgui_init(
         patch,
         &lower_pd_sends(&lower_pd_msg_dollar0(&lower_pd_dollar0_msgs(&p))),
@@ -3430,3 +3432,7 @@ mod linestatic_tests;
 #[cfg(test)]
 #[path = "desugar/dial_tests.rs"]
 mod dial_tests;
+
+#[cfg(test)]
+#[path = "desugar/trace_tests.rs"]
+mod trace_tests;
