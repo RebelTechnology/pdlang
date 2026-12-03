@@ -9,9 +9,9 @@
 #
 # The `#off` rows are written but not enabled (each line behind `#off`; removing the prefix enables the row): they
 # need the user action, which no object defines yet (pdlang_gui_input and pdlang_box_click refuse every call;
-# docs/DESIGN-host-gui.md section 6, G3); the rows on need only the displayed value (G2). A `#off` row names no golden, so
-# `make golden` skips them: `make golden/libpd-gui/<patch>.out` renders one. The HOST_GUI arguments are on: `make
-# validate` checks them against the `#off` rows.
+# docs/DESIGN-host-gui.md section 6, G3); the rows on need only the displayed value (G2). A `#off` row names no
+# golden, so `make golden` skips them: `make golden/libpd-gui/<patch>.out` renders one. The HOST_GUI arguments are
+# on: `make validate` checks them against the `#off` rows.
 #
 # What each golden's trace holds (docs/DESIGN-host-gui.md section 3; each patch's audio is silence):
 # - phg_bng: a click bangs (`B: bang`, `gui 0: bang`); two clicks in one block print two bangs and one display line;
