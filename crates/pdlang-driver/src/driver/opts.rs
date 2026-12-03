@@ -92,6 +92,10 @@ pub(crate) struct Options {
     /// `-fprecision=<double|single>`, the last one; `None` = not given (double in the pd modes).
     /// [`Options::precision`] is the resolved value.
     pub(crate) precision_flag: Option<pdlang_front::pdparse::Precision>,
+    /// `-fsample-unroll=<1|2|4>` (the last one wins; default
+    /// [`pdlang_codegen::midend::DEFAULT_SAMPLE_UNROLL`]): the most the mid-end runtime-unrolls a
+    /// sample loop by on thumbv7em (`pdlang_codegen::midend::run_unroll`); other targets ignore it.
+    pub(crate) sample_unroll: u8,
     /// `--symbol-prefix=<id>` (the last one wins): prepended to the names of the entry points the
     /// object DEFINES (`pdlang_init`, ...), so two objects compiled with different prefixes link
     /// into one binary without colliding. Empty (the default, no flag): today's names, so default
@@ -317,6 +321,10 @@ OPTIONS:
                           exact. Time (the queue's, line's, delays') stays double. hvcc mode is
                           single precision already:
                           single changes nothing there and double is an error.
+  -fsample-unroll=<1|2|4> On thumbv7em: the most a per-sample loop is unrolled by, 1 (rolled),
+                          2 (the default) or 4 (LLVM's own choice for Cortex-M). Unrolling
+                          makes the loop faster and the code larger; a loop LLVM would not
+                          unroll stays rolled. Other targets ignore it.
   --embed-file=<file>     Embed this sound file in the object for every soundfiler read at load
                           whose file name finds it (the patch's folder, then each -I folder;
                           libpd and pdlang mode). Repeatable.
@@ -437,6 +445,7 @@ const KNOWN: &[&str] = &[
     "-fcompat=",
     "-fmath=",
     "-fprecision=",
+    "-fsample-unroll=",
     "--symbol-prefix=",
     "--text-line-cap=",
     "--max-pending-messages=",
@@ -681,6 +690,21 @@ fn parse_precision(value: &str) -> Result<pdlang_front::pdparse::Precision, Usag
     })
 }
 
+/// The value of `-fsample-unroll=<v>`: one of [`pdlang_codegen::midend::SAMPLE_UNROLL_VALUES`].
+fn parse_sample_unroll(value: &str) -> Result<u8, UsageError> {
+    use pdlang_codegen::midend::{DEFAULT_SAMPLE_UNROLL, SAMPLE_UNROLL_VALUES};
+    SAMPLE_UNROLL_VALUES
+        .into_iter()
+        .find(|n| n.to_string() == value)
+        .ok_or_else(|| UsageError {
+            message: format!("invalid value '{}' in '-fsample-unroll={}'", value, value),
+            notes: vec![format!(
+                "the values are: 1, 2 and 4 (the default: {})",
+                DEFAULT_SAMPLE_UNROLL
+            )],
+        })
+}
+
 /// The value of `--symbol-prefix=<id>`: a prefix prepended to the module-DEFINED entry points'
 /// names ([`pdlang_codegen::compile::entry_sym`]), so two objects compiled with different prefixes
 /// link into one binary without colliding. A C-identifier-safe string: ASCII letters, digits and
@@ -911,6 +935,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         finite_math: None,
         math_host: false,
         precision_flag: None,
+        sample_unroll: pdlang_codegen::midend::DEFAULT_SAMPLE_UNROLL,
         sym_prefix: String::new(),
         warn: WarnOptions::default(),
     };
@@ -1009,6 +1034,9 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
             _ if a.starts_with("-fmath=") => o.math_host = parse_math(&a["-fmath=".len()..])?,
             _ if a.starts_with("-fprecision=") => {
                 o.precision_flag = Some(parse_precision(&a["-fprecision=".len()..])?)
+            }
+            _ if a.starts_with("-fsample-unroll=") => {
+                o.sample_unroll = parse_sample_unroll(&a["-fsample-unroll=".len()..])?
             }
             _ if a.starts_with("--symbol-prefix=") => {
                 o.sym_prefix = parse_sym_prefix(&a["--symbol-prefix=".len()..])?
@@ -1427,6 +1455,7 @@ mod tests {
             "-fno-finite-math-only",
             "-fmath=<libm|host>",
             "-fprecision=<double|single>",
+            "-fsample-unroll=<1|2|4>",
             "--max-sample-rate",
             "--noise-seed",
             "--random-seed",
@@ -1469,6 +1498,47 @@ mod tests {
         let e = p(&["-fmath=", "x.pd"]).expect_err("empty value");
         assert_eq!(e.message, "invalid value '' in '-fmath='");
         assert_eq!(suggestion("--fmath"), Some("-fmath="));
+    }
+
+    /// `-fsample-unroll=`: the default without one, 1, 2 or 4 as given, the last one wins, with every
+    /// target and mode; another value is clang's "invalid value" naming the flag, the values in a note.
+    #[test]
+    fn fsample_unroll_is_parsed() {
+        use pdlang_codegen::midend::DEFAULT_SAMPLE_UNROLL;
+        let unroll = |a: &[&str]| {
+            let mut v = a.to_vec();
+            v.push("x.pd");
+            opts(&v).sample_unroll
+        };
+        assert_eq!(unroll(&[]), DEFAULT_SAMPLE_UNROLL);
+        assert_eq!(unroll(&["-fsample-unroll=1"]), 1);
+        assert_eq!(unroll(&["-fsample-unroll=2"]), 2);
+        assert_eq!(unroll(&["-fsample-unroll=4"]), 4);
+        assert_eq!(unroll(&["-fsample-unroll=4", "-fsample-unroll=1"]), 1);
+        for t in [
+            "--target=wasm32",
+            "--target=thumbv7em-none-eabihf",
+            "-fcompat=hvcc",
+            "-fcompat=libpd",
+        ] {
+            assert_eq!(unroll(&[t, "-fsample-unroll=1"]), 1, "{t}");
+        }
+        for v in ["0", "3", "8", "02", "two", ""] {
+            let a = format!("-fsample-unroll={v}");
+            let e = p(&[a.as_str(), "x.pd"]).expect_err("bad value");
+            assert_eq!(
+                e.message,
+                format!("invalid value '{v}' in '-fsample-unroll={v}'")
+            );
+            assert_eq!(
+                e.notes,
+                vec![format!(
+                    "the values are: 1, 2 and 4 (the default: {})",
+                    DEFAULT_SAMPLE_UNROLL
+                )]
+            );
+        }
+        assert_eq!(suggestion("--fsample-unroll"), Some("-fsample-unroll="));
     }
 
     /// `-fprecision=`: `double` by default, `single` or `double` as given, the last one wins, with

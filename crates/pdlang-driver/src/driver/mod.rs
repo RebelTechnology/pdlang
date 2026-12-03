@@ -199,15 +199,17 @@ fn triple_of(target: Target) -> TargetTriple {
 }
 
 /// The TargetMachine `emit_*_object` use for `target`, with the module stamped for it and the
-/// mid-end run at `opt` (for the outputs `lib.rs` has no function for: assembly, bitcode, textual
-/// IR). `cpu` is the native target's `-march=<cpu>` or the thumbv7em target's `-mcpu=<cpu>`
-/// ([`Options::cpu`]). Call it once per module:
+/// mid-end run at `opt` and the sample-loop unroll `unroll` (`-fsample-unroll=`,
+/// [`midend::run_unroll`]; for the outputs `lib.rs` has no function for: assembly, bitcode, textual
+/// IR, and the thumbv7em object). `cpu` is the native target's `-march=<cpu>` or the thumbv7em
+/// target's `-mcpu=<cpu>` ([`Options::cpu`]). Call it once per module:
 /// the pipeline changes the module.
 fn stamp(
     module: &Module,
     target: Target,
     cpu: Option<&str>,
     opt: u8,
+    unroll: u8,
 ) -> Result<TargetMachine, String> {
     let triple = triple_of(target);
     let (cpu, features, level, reloc) = match target {
@@ -238,7 +240,7 @@ fn stamp(
         .ok_or_else(|| "could not create the target machine".to_string())?;
     module.set_triple(&triple);
     module.set_data_layout(&tm.get_target_data().get_data_layout());
-    midend::run(module, &tm, opt)?;
+    midend::run_unroll(module, &tm, opt, unroll)?;
     Ok(tm)
 }
 
@@ -247,11 +249,18 @@ fn opt_level(o: &Options) -> u8 {
     o.opt_level.unwrap_or(midend::DEFAULT_LEVEL)
 }
 
-/// Stamp the module for `target`, run the mid-end at `opt`, then the target's code generator
-/// once, so the IR printed afterwards is the optimised IR and carries what code generation adds
-/// (the `target-features` attributes): the same text `render-emit-ctx*` writes to its `.ll`.
-fn prepare_ir(module: &Module, target: Target, cpu: Option<&str>, opt: u8) -> Result<(), String> {
-    let tm = stamp(module, target, cpu, opt)?;
+/// Stamp the module for `target`, run the mid-end at `opt` and `unroll` ([`stamp`]), then the
+/// target's code generator once, so the IR printed afterwards is the optimised IR and carries what
+/// code generation adds (the `target-features` attributes): the same text `render-emit-ctx*` writes
+/// to its `.ll`.
+fn prepare_ir(
+    module: &Module,
+    target: Target,
+    cpu: Option<&str>,
+    opt: u8,
+    unroll: u8,
+) -> Result<(), String> {
+    let tm = stamp(module, target, cpu, opt, unroll)?;
     tm.write_to_memory_buffer(module, FileType::Object)
         .map(|_| ())
         .map_err(|e| format!("could not generate code: {}", e))
@@ -834,14 +843,15 @@ fn emit_all(
 
     let opt = opt_level(o);
     let cpu = o.cpu.as_deref();
+    let unroll = o.sample_unroll;
     match &dest.main {
         None => {
             // Standard output: `-S` only (the option parser checked it).
             let text = if o.emit_llvm {
-                prepare_ir(module, o.target, cpu, opt)?;
+                prepare_ir(module, o.target, cpu, opt, unroll)?;
                 module.print_to_string().to_string()
             } else {
-                let tm = stamp(module, o.target, cpu, opt)?;
+                let tm = stamp(module, o.target, cpu, opt, unroll)?;
                 let buf = tm
                     .write_to_memory_buffer(module, FileType::Assembly)
                     .map_err(|e| format!("could not generate assembly: {}", e))?;
@@ -856,24 +866,31 @@ fn emit_all(
             let tmp = s.tmp.clone();
             staged.push(s);
             match (o.action, o.emit_llvm) {
+                // A thumbv7em object takes `-fsample-unroll=` (the mid-end's sample-loop limit):
+                // `stamp` builds the TargetMachine `compile::emit_object` would.
+                (Action::Object, false) if o.target == Target::Arm => {
+                    let tm = stamp(module, o.target, cpu, opt, unroll)?;
+                    tm.write_to_file(module, FileType::Object, &tmp)
+                        .map_err(|e| format!("could not generate code: {}", e))?
+                }
                 (Action::Object, false) => {
                     compile::emit_object(module, compile_target(o.target), &tmp, opt, cpu)
                         .map(|_| ())
                         .map_err(|e| format!("could not generate code: {}", e))?
                 }
                 (Action::Object, true) => {
-                    prepare_ir(module, o.target, cpu, opt)?;
+                    prepare_ir(module, o.target, cpu, opt, unroll)?;
                     if !module.write_bitcode_to_path(&tmp) {
                         return Err(format!("cannot write bitcode to '{}'", path));
                     }
                 }
                 (Action::Assembly, false) => {
-                    let tm = stamp(module, o.target, cpu, opt)?;
+                    let tm = stamp(module, o.target, cpu, opt, unroll)?;
                     tm.write_to_file(module, FileType::Assembly, &tmp)
                         .map_err(|e| format!("could not generate assembly: {}", e))?;
                 }
                 (Action::Assembly, true) => {
-                    prepare_ir(module, o.target, cpu, opt)?;
+                    prepare_ir(module, o.target, cpu, opt, unroll)?;
                     std::fs::write(&tmp, module.print_to_string().to_string().as_bytes())
                         .map_err(|e| format!("cannot write '{}': {}", path, e))?;
                 }
