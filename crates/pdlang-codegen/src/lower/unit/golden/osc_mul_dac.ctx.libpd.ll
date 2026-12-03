@@ -157,7 +157,7 @@ entry:
   %block0_at = getelementptr inbounds i8, ptr %ctx, i32 0
   %blocks0 = getelementptr inbounds ptr, ptr %blocks, i32 0
   store ptr %block0_at, ptr %blocks0, align 8
-  call void @pdlang_init_blocks(ptr %blocks, double %sr)
+  call void @pdlang_init_blocks(ptr %blocks, double %sr) #1
   ret void
 }
 
@@ -193,7 +193,34 @@ b:                                                ; preds = %fill
   ret i32 1
 }
 
+define i32 @pdlang_num_inputs() {
+entry:
+  ret i32 0
+}
+
+define i32 @pdlang_ctx_max_sr() {
+entry:
+  ret i32 2147483647
+}
+
+define i32 @pdlang_send(ptr %0, i32 %1, double %2, ptr %3, i32 %4) {
+entry:
+  ret i32 0
+}
+
+define i32 @pdlang_param_info(i32 %0, ptr %1) {
+entry:
+  ret i32 0
+}
+
+define void @pdlang_process_in(ptr %0, ptr %1, ptr %2, i32 %3) {
+entry:
+  tail call void @pdlang_process(ptr %0, ptr %2, i32 %3) #1
+  ret void
+}
+
 attributes #0 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) }
+attributes #1 = { noinline }
 
 !0 = !{!1}
 !1 = !{!"pdlang_process.block0", !2}

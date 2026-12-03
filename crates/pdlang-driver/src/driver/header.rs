@@ -105,7 +105,7 @@ const TABLE: &[Entry] = &[
         "pdlang_ctx_max_sr",
         Side::Export,
         "int32_t pdlang_ctx_max_sr(void);",
-        "Highest sample rate (Hz) the delay lines are sized for; pdlang_init clamps above it.",
+        "Highest sample rate (Hz) the delay lines are sized for; pdlang_init clamps above it. INT32_MAX in a patch without delay lines (no buffer bounds the rate).",
         "",
     ),
     (
@@ -126,35 +126,35 @@ const TABLE: &[Entry] = &[
         "pdlang_process",
         Side::Export,
         "void pdlang_process(void *ctx, float *const *out, int32_t n);",
-        "Render one block of n >= 1 frames: out[0] is the left channel's buffer, out[1] the right's, each n floats.",
+        "Render one block of n >= 1 frames: out[0] is the left channel's buffer, out[1] the right's, each n floats. A patch with an adc~ reads silence (pdlang_process_in with every input zero).",
         "",
     ),
     (
         "pdlang_num_inputs",
         Side::Export,
         "int32_t pdlang_num_inputs(void);",
-        "Number of audio input channels the patch reads (the highest adc~ channel).",
+        "Number of audio input channels the patch reads (the highest adc~ channel); 0 without an adc~.",
         "",
     ),
     (
         "pdlang_process_in",
         Side::Export,
         "void pdlang_process_in(void *ctx, const float *const *in, float *const *out, int32_t n);",
-        "Like pdlang_process with input: in[c] is input channel c+1's buffer of n floats; in[c] may equal an out[k].",
+        "Like pdlang_process with input: in[c] is input channel c+1's buffer of n floats for c < pdlang_num_inputs(); in[c] may equal an out[k]. A patch without an adc~ ignores in (pdlang_process).",
         "",
     ),
     (
         "pdlang_send",
         Side::Export,
         "int32_t pdlang_send(void *ctx, int32_t receiver, double delay_ms, const pdlang_atom *atoms, int32_t n);",
-        "Queue a message for the input entry at pdlang_param_info index receiver: n float atoms, or a bang (n == 0); libpd / pdlang mode at --host-atoms=all (the default) also symbol S and selectors (atom 0 a symbol); 1 = queued, 0 = refused.",
+        "Queue a message for the input entry at pdlang_param_info index receiver: n float atoms, or a bang (n == 0); libpd / pdlang mode at --host-atoms=all (the default) also symbol S and selectors (atom 0 a symbol); 1 = queued, 0 = refused. A patch without a host receiver refuses every call.",
         ATOM_TYPE,
     ),
     (
         "pdlang_param_info",
         Side::Export,
         "int32_t pdlang_param_info(int32_t index, pdlang_param_info_t *info);",
-        "Describe host parameter number index; returns the number of entries.",
+        "Describe host parameter number index; returns the number of entries. A patch without host parameters has 0 entries and never writes info.",
         PARAM_TYPE,
     ),
     (
@@ -513,11 +513,10 @@ pub(crate) fn shared() -> String {
         }
     }
     h.push_str(&comment(&[
-        "The entry points: an object defines these and the host calls them. Every object defines",
-        ALWAYS_DEFINED,
-        "the others only when the patch needs them, and the patch's own header lists the ones its object",
-        "defines (a call to another fails at the link). An object compiled with --symbol-prefix=<id>",
-        "defines <id>pdlang_* instead, which the patch's own header declares.",
+        "The entry points: an object defines these and the host calls them. Every object defines every",
+        "one, whatever its patch; one the patch does not use is a stub (each says what it then does), so",
+        "a host needs no weak fallbacks. An object compiled with --symbol-prefix=<id> defines",
+        "<id>pdlang_* instead, which the patch's own header declares.",
     ]));
     for e in TABLE.iter().filter(|e| e.1 == Side::Export) {
         h.push_str(&format!("/* {} */\n{}\n\n", e.3, e.2));
@@ -563,11 +562,16 @@ static inline int32_t pdlang_send_message(void *ctx, int32_t receiver, double de
 
 ";
 
-/// The second line of the shared header's entry-point comment: the entry points every ctx object
-/// defines, whatever its patch (a unit test checks them on a patch with no messages, parameters or input).
+/// The entry points every ctx object defines, whatever its patch: every export of [`TABLE`], in its order (a unit
+/// test checks them on a patch with no messages, parameters, input or delay line).
 #[cfg(test)]
-pub(crate) const ALWAYS_DEFINED: &str =
-    "pdlang_ctx_size, pdlang_init, pdlang_init_blocks, pdlang_process and pdlang_block_info;";
+pub(crate) fn always_defined() -> Vec<&'static str> {
+    TABLE
+        .iter()
+        .filter(|e| e.1 == Side::Export)
+        .map(|e| e.0)
+        .collect()
+}
 
 /// A C comment of `lines`, `/* ` before the first, ` * ` before each other, ` */` after the last,
 /// then a blank line.

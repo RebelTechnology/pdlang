@@ -330,10 +330,13 @@ fn host_send_import_only_when_needed() {
     assert!(m.get_function("pdlang_host_send").is_none());
     let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 metro 10;\n#X obj 0 30 print m;\n#X obj 0 60 loadbang;\n#X connect 0 0 1 0;\n#X connect 2 0 0 0;\n");
     assert!(m.get_function("pdlang_host_send").is_none());
-    // a MIDI-output-only patch has no host receiver, so no pdlang_send either
+    // a MIDI-output-only patch has no host receiver, so its pdlang_send is the stub that refuses every call
     let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 30 5;\n#X obj 0 60 pgmout;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n");
     assert!(m.get_function("pdlang_host_send").is_some());
-    assert!(m.get_function("pdlang_send").is_none());
+    assert_eq!(
+        crate::lower::abi::test_proc::is_zero_stub(&m, "pdlang_send"),
+        Some(true)
+    );
 }
 
 /// Cycle 89 (w2-midiout, B99 (a) + (c); quotes 35ea9b65:harness/evidence/midiout-cycle89/hvcc_quotes89.txt MO02 MO05 MO10): the

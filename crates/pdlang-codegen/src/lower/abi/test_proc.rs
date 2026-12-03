@@ -21,8 +21,24 @@ fn planar_ptrs<T>(buf: *mut T, n: i32, chans: usize) -> Vec<*mut T> {
 pub(crate) struct PlanarProc<'ctx>(JitFunction<'ctx, ProcFn>);
 
 impl<'ctx> PlanarProc<'ctx> {
-    /// Look up `pdlang_process` in `ee`.
+    /// Look up `pdlang_process` in `ee`, the process entry point of a patch WITHOUT audio input: for a patch with
+    /// an `adc~` (`pdlang_num_inputs() > 0`) this is `FunctionNotFound`, since its `pdlang_process` only runs
+    /// `pdlang_process_in` on silence, so a test that takes whichever entry point the patch has gets
+    /// `pdlang_process_in` ([`PlanarProcIn`]). [`Self::get_any`] takes that stub too.
     pub(crate) fn get(ee: &ExecutionEngine<'ctx>) -> Result<Self, FunctionLookupError> {
+        type NumFn = unsafe extern "C" fn() -> i32;
+        // SAFETY: the ctx ABI's `pdlang_num_inputs` has the signature `NumFn`.
+        let nin = unsafe { ee.get_function::<NumFn>("pdlang_num_inputs") }
+            .map(|f| unsafe { f.call() })
+            .unwrap_or(0);
+        if nin > 0 {
+            return Err(FunctionLookupError::FunctionNotFound);
+        }
+        Self::get_any(ee)
+    }
+
+    /// Look up `pdlang_process` in `ee`, whatever the patch's input count.
+    pub(crate) fn get_any(ee: &ExecutionEngine<'ctx>) -> Result<Self, FunctionLookupError> {
         // SAFETY: the ctx ABI's `pdlang_process` has the signature `ProcFn`.
         unsafe { ee.get_function::<ProcFn>("pdlang_process") }.map(Self)
     }
@@ -83,4 +99,20 @@ impl<'ctx> PlanarProcIn<'ctx> {
         // SAFETY: the caller's contract.
         unsafe { self.0.call(ctx, ins.as_ptr(), outs.as_ptr(), n) }
     }
+}
+
+/// Is `name` in `m` the stub of an entry point the patch does not use (`pdlang_send` without a host receiver,
+/// `pdlang_param_info` without host parameters): one block, `ret i32 0`. `None` when `m` lacks `name`, which
+/// a ctx module never does.
+pub(crate) fn is_zero_stub(m: &inkwell::module::Module<'_>, name: &str) -> Option<bool> {
+    use inkwell::values::AnyValue;
+    let f = m.get_function(name)?;
+    let ir = f.print_to_string().to_string();
+    let body: Vec<&str> = ir
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with(';'))
+        .collect();
+    // `define ... {`, `entry:`, `ret i32 0`, `}`.
+    Some(body.len() == 4 && body[2] == "ret i32 0")
 }

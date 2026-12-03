@@ -615,16 +615,19 @@ mod tests {
                           #X obj 30 90 print hello;\n#X obj 30 120 osc~ 440;\n#X obj 30 150 dac~;\n\
                           #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n";
 
-    /// The ctx-ABI entry points every patch defines (always present), by their `format!` base
-    /// names. The conditional ones (`pdlang_ctx_max_sr` with delay lines, `pdlang_num_inputs` /
-    /// `pdlang_process_in` with audio input, `pdlang_send` with a host receiver,
-    /// `pdlang_param_info` with host params) are covered by the driver header test on a patch that
-    /// has them.
+    /// The ctx-ABI entry points, by their `format!` base names: every patch defines all of them (one
+    /// it does not use as a stub), so the tests below check each on a patch with no delay line,
+    /// audio input, host receiver or host parameter.
     const CTX_ENTRY_BASES: &[&str] = &[
         "pdlang_ctx_size",
+        "pdlang_ctx_max_sr",
         "pdlang_init",
         "pdlang_init_blocks",
         "pdlang_process",
+        "pdlang_num_inputs",
+        "pdlang_process_in",
+        "pdlang_send",
+        "pdlang_param_info",
         "pdlang_block_info",
     ];
 
@@ -718,8 +721,8 @@ mod tests {
         assert!(defines(&off, "pdlang_render"), "{}", off);
     }
 
-    /// The conditional entry points are prefixed too: a patch with a delay line
-    /// (`pdlang_ctx_max_sr`) and an `adc~` input (`pdlang_num_inputs`, `pdlang_process_in`).
+    /// The real (non-stub) forms are prefixed too: a patch with a delay line (`pdlang_ctx_max_sr`)
+    /// and an `adc~` input (`pdlang_num_inputs`, `pdlang_process_in`, and `pdlang_process` on silence).
     #[test]
     fn sym_prefix_renames_conditional_entry_points() {
         // adc~ -> delwrite~/delread~ -> dac~: delay lines and an audio input.
@@ -728,11 +731,7 @@ mod tests {
                      #X obj 30 90 delread~ d 10;\n#X obj 30 120 dac~;\n\
                      #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
         let ir = ctx_module(patch, "foo_");
-        for base in [
-            "pdlang_ctx_max_sr",
-            "pdlang_num_inputs",
-            "pdlang_process_in",
-        ] {
+        for base in CTX_ENTRY_BASES {
             assert!(
                 defines(&ir, &format!("foo_{}", base)),
                 "missing foo_{}\n{}",

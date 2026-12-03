@@ -176,8 +176,10 @@ pdlang -c --target=thumbv7em-none-eabihf examples/host-c/tone.pd -o "$OUT/tone-t
 The C interface of every object is one fixed header, `include/pdlang.h` in the pdlang repository: the types, every entry
 point an object may define and every function a host may have to define, each with its C declaration. Compile your
 program with `-I <pdlang>/include`. `-emit-header` writes the header of one object, which includes `pdlang.h` and adds
-what differs per patch: it lists the functions the object defines and the ones your program must define (a patch
-without host messages has no `pdlang_send`, a patch that prints needs `pdlang_host_print`):
+what differs per patch: it lists the functions the object defines, which are every entry point of `pdlang.h` for every
+patch (one the patch does not use is a stub: a patch without host messages has a `pdlang_send` that refuses every
+message, one without an `adc~` a `pdlang_num_inputs` of 0), and the ones your program must define (a patch that prints
+needs `pdlang_host_print`):
 
 ```sh gate
 pdlang -c -emit-header examples/host-c/tone.pd -o "$OUT/tone-h.o"
@@ -187,9 +189,12 @@ grep -E '^(int32_t|void) pdlang_(process|host_print)\(' include/pdlang.h
 
 ```text gate-expect
  *   pdlang_ctx_size
+ *   pdlang_ctx_max_sr
  *   pdlang_init
  *   pdlang_init_blocks
  *   pdlang_process
+ *   pdlang_num_inputs
+ *   pdlang_process_in
  *   pdlang_send
  *   pdlang_param_info
  *   pdlang_block_info
@@ -520,8 +525,10 @@ pdlang_init_blocks((void *const *)blocks, sr);
 **Process.** `pdlang_process(ctx, out, n)` renders one block of `n >= 1` frames into the host's channel buffers: `out[0]`
 points at the left channel's `n` floats and `out[1]` at the right channel's, so the host passes its own buffers and
 nothing is copied. `n` may differ from call to call; the audio is the same whatever the partition into blocks. A patch
-has at most two output channels (`dac~` 1 and 2). A patch with an `adc~` has `pdlang_process_in(ctx, in, out, n)`
-instead, where `in[c]` points at input channel `c + 1`'s `n` floats for `c < pdlang_num_inputs()`. An input buffer may
+has at most two output channels (`dac~` 1 and 2). A patch with an `adc~` reads its input through
+`pdlang_process_in(ctx, in, out, n)`, where `in[c]` points at input channel `c + 1`'s `n` floats for
+`c < pdlang_num_inputs()`; call it when `pdlang_num_inputs()` is above 0. Every object has both calls: `pdlang_process`
+of a patch with an `adc~` runs it on silence, `pdlang_process_in` of a patch without one ignores `in`. An input buffer may
 be an output buffer too (in place, as an OWL pedal runs); otherwise the buffers must not overlap. The rules are
 `docs/STATE-ABI.md`'s "The channel buffers". `main.c` points the two channels at the halves of one block, which it then
 writes out left then right:
@@ -537,7 +544,7 @@ pdlang_process(ctx, chans, bs); /* writes bs frames into each channel's buffer *
 **Parameters.** A `[r Name @hv_param min max default]` is a parameter the host sets, and an `@hv_event` receive takes a bang.
 The patch describes them: `pdlang_param_info(i, &info)` returns, for entry `i`, the name, a hash of the name, the kind (0 parameter
 in, 1 parameter out, 2 event in, 3 event out, 4 a plain `[r Name]` the host may send to, listed after the others) and the minimum, maximum and default; `pdlang_param_info(0, NULL)` returns how
-many entries there are. The loop of `main.c`:
+many entries there are (0 for a patch without parameters, receives or sends for the host). The loop of `main.c`:
 
 ```c from=examples/host-c/main.c
 const int32_t nparams = pdlang_param_info(0, NULL); /* NULL: only the count */
@@ -547,9 +554,13 @@ for (int32_t i = 0; i < nparams; ++i) {
 ```
 
 **Messages and parameters in.** `pdlang_send(ctx, index, delay_ms, atoms, n)` queues a message of `n` atoms (`pdlang_atom`:
-1 to 4 floats; 0 atoms for a bang to an `@hv_event`) for the receive whose descriptor entry is at `index` (an entry of type 0,
-2 or 4). It returns 1 when the message is queued and 0 when the patch cannot take it (an index of no such entry, a symbol, a
-count the receive does not take). `delay_ms` delays it from the current position: `0` means the first sample of the next block. Call it between
+each a float, `type` 1, or a symbol, `type` 2; `n == 0` is a bang) for the receive whose descriptor entry is at `index` (an
+entry of type 0, 2 or 4). What a receive takes: 1 to 4 floats (up to `--max-host-atoms`), a bang, and in the libpd and
+pdlang modes `symbol S`, a selector the receive's `[route]` knows with its floats, and a symbol after the first atom
+(`--host-atoms=float` builds floats and the `@hv_event` bang only, smaller code for a host that sends nothing else;
+[CLI.md](CLI.md)). It returns 1 when the message is queued and 0 when the patch cannot take it (an index of no such
+entry, a symbol the patch does not know, a count or kind the receive does not take, `--max-host-pending` messages
+already waiting; a patch without host receives refuses everything). `delay_ms` delays it from the current position: `0` means the first sample of the next block. Call it between
 `pdlang_process` calls. In the default pdlang mode a host message is sample-accurate (it lands exactly `delay_ms` into
 the next block, so `k * 1000 / sr` puts it at sample k), while the messages the patch schedules itself (`del`, `metro`,
 `pipe`, ...) run at the start of Pd's 64-sample tick, as in vanilla Pd; `-fcompat=libpd` applies host messages at tick
@@ -575,9 +586,10 @@ compile time depends on the range), so a host that takes user input must clamp i
 needs one you did not define fails to link (it never silently drops the message). `pdlang_host_print(ctx, label, ts_samples,
 atoms, n)` receives what a `[print label]` prints: `atoms` are bangs, floats or symbols, and the text is yours to format
 (the object never formats text, which is why it needs no `printf`; the one exception is `print~`, below).
-`pdlang_host_send(ctx, send, ts_samples, atoms, n)` receives the messages of the MIDI output objects and of an
-`[s Name @hv_param]`: `send` is the index of the send's descriptor entry (type 1 or 3 for an extern send, 5 for a
-MIDI output send, `__hv_noteout`, ...), so `pdlang_param_info(send, &info)` names it, and each atom is a float
+`pdlang_host_send(ctx, send, ts_samples, atoms, n)` receives the messages of the MIDI output objects, of an
+`[s Name @hv_param]` and of a plain `[s Name]` you name with `--host-send=Name`: `send` is the index of the send's
+descriptor entry (type 1 or 3 for an extern send, 5 for a MIDI output or `--host-send` send, `__hv_noteout`, ...), so
+`pdlang_param_info(send, &info)` names it, and each atom is a float
 (`pdlang_atom` type 1; a bang is `n == 0`). The example uses `pdlang_host_print` only; `pdlang_host_send` is described in
 STATE-ABI.md, "Host output", and is not exercised by this guide's example.
 
@@ -758,8 +770,10 @@ What you cannot do yet, or that differs from what you may expect:
 * **Libraries.** Of the 69 patches of the OWL patch library that hvcc compiles, 45 match hvcc's output under pdlang's tests
   today ([STATUS.md](STATUS.md)); the others stop at an error that names the cause.
 * **Channels.** Output is stereo: `dac~` channels 1 and 2. More outputs are not supported.
-* **Host messages** carry 1 to 4 floats or a bang. hvcc's symbols and longer lists are not taken yet. `pdlang_send`
-  returns 0 for a message the patch cannot take, and a host must look at it.
+* **Host messages** carry up to `--max-host-atoms` atoms (4 by default, at most 12): floats, a bang, and in the libpd and
+  pdlang modes symbols and selectors (a symbol after the first atom in at most 4 atoms); in `hvcc` mode typed element
+  lists reach only a receive feeding `[print]`s. `pdlang_send` returns 0 for a message the patch cannot take, and a host
+  must look at it. Messages out (`pdlang_host_send`) carry floats or a bang.
 * **Delay lines** are sized at compile time for the highest sample rate you will use: 96 kHz by default, 48 kHz for
   thumbv7em; change it with `--max-sample-rate=<hz>`. Initialising at a higher rate gives shorter delays than hvcc's (never an
   access outside the ctx); see STATE-ABI.md, "Delay lines".

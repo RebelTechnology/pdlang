@@ -4702,6 +4702,7 @@ fn bgm_finish<'ctx>(
                 },
             );
             wrap_ctx_process_hv_bang(ctx, &module, &builder, &st, ctl_rt.as_ref());
+            super::abi::emit_process_pair(ctx, &module, &builder, srp.num_inputs);
             return;
         }
     };

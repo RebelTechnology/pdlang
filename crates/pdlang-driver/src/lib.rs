@@ -1163,15 +1163,26 @@ mod tests {
             ir.lines()
                 .any(|l| l.starts_with("@pi.") && l.contains("c\"pin\\00\""))
         };
+        // Every ctx object defines `pdlang_send`; without a host receiver it is the stub, one `ret i32 0`.
+        let send_stub = |ir: &str| -> bool {
+            let mut body = ir
+                .lines()
+                .skip_while(|l| !(l.starts_with("define ") && l.contains("@pdlang_send(")))
+                .skip(1)
+                .map(str::trim)
+                .filter(|l| !l.is_empty() && !l.ends_with(':'));
+            assert!(ir.contains("@pdlang_send("), "pdlang_send defined");
+            body.next() == Some("ret i32 0") && body.next() == Some("}")
+        };
         let plain = ll(&[]);
         let all = ll(&["--host-receive-all"]);
         let named = ll(&["--host-receive=pin"]);
         let other = ll(&["--host-receive=other"]);
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(!entry(&plain) && !plain.contains("@pdlang_send("));
-        assert!(!entry(&other));
-        assert!(all.contains("@pdlang_send(") && entry(&all));
+        assert!(!entry(&plain) && send_stub(&plain));
+        assert!(!entry(&other) && send_stub(&other));
+        assert!(!send_stub(&all) && entry(&all));
         assert!(!all.contains("@pdlang_send_message("));
-        assert!(named.contains("@pdlang_send(") && entry(&named));
+        assert!(!send_stub(&named) && entry(&named));
     }
 }

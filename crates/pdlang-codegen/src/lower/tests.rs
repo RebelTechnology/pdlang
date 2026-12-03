@@ -6503,8 +6503,8 @@ fn delay_sr_above_max_is_clamped_in_bounds() {
     assert!(out.iter().all(|v| *v == 0.5));
 }
 
-/// Patches without delay lines: no new symbol, slot or global, and the
-/// max-sr option changes nothing.
+/// Patches without delay lines: no delay slot or global, the max-sr option changes nothing, and the ctx
+/// ABI's `pdlang_ctx_max_sr` is the stub returning INT32_MAX (no buffer bounds the rate).
 #[test]
 fn delay_absent_leaves_other_patches_unchanged() {
     for pd in [TEST_OSC_PD, TEST_CTX_ALLKINDS_PD] {
@@ -6513,9 +6513,10 @@ fn delay_absent_leaves_other_patches_unchanged() {
             let a = delay_build(pd, seeds, abi, DEFAULT_MAX_SR).unwrap();
             let b = delay_build(pd, seeds, abi, 48000).unwrap();
             assert_eq!(a, b);
-            assert!(
-                !a.contains("pdlang_ctx_max_sr") && !a.contains("del0") && !a.contains("memset")
-            );
+            assert!(!a.contains("del0") && !a.contains("memset"));
+            let stub = "define i32 @pdlang_ctx_max_sr() {\nentry:\n  ret i32 2147483647\n}";
+            assert_eq!(a.contains(stub), abi, "{}", a);
+            assert_eq!(a.contains("pdlang_ctx_max_sr"), abi);
         }
     }
     let ctx = Context::create();

@@ -5,9 +5,9 @@
  *
  * Renders <frames> stereo frames in 64-frame blocks (N-frame blocks with --block N, the host block of a derived
  * `<row>-hb<N>` row, tools/cases.py; any N from 1 to 8192) and writes them as little-endian float32,
- * interleaved (L R L R ...). A patch with an adc~ exports pdlang_process_in (and pdlang_num_inputs)
- * instead of pdlang_process (docs/STATE-ABI.md "Audio input"): it gets tests/input.h's two channels,
- * any further channel zero. Every [print] line goes to <out.trace> as "<ms>\t<text>", the text
+ * interleaved (L R L R ...). A patch with an adc~ (pdlang_num_inputs() > 0) is run through pdlang_process_in
+ * (docs/STATE-ABI.md "Audio input"): it gets tests/input.h's two channels, any further channel zero; every other
+ * patch through pdlang_process. Every [print] line goes to <out.trace> as "<ms>\t<text>", the text
  * formatted as Pd's console does (%g floats). Same input and output format as
  * tests/oracle/libpd_render.c, so a check compares the two files directly.
  *
@@ -49,21 +49,19 @@ typedef struct { /* include/pdlang.h's pdlang_param_info_t */
   const char *vtype;
 } pdlang_param_info_t;
 
+/* Every module defines every entry point (docs/STATE-ABI.md "Entry points"); one its patch does not use is a stub. */
 extern int32_t pdlang_ctx_size(void);
 extern void pdlang_init(void *ctx, double sr);
-/* A module exports exactly one of the two process entry points. */
-extern void pdlang_process(void *ctx, float *const *out, int32_t n) __attribute__((weak));
-extern void pdlang_process_in(void *ctx, const float *const *in, float *const *out, int32_t n) __attribute__((weak));
-extern int32_t pdlang_num_inputs(void) __attribute__((weak));
-/* Only a module with a host receiver exports these. */
-extern int32_t pdlang_send(void *ctx, int32_t receiver, double delay_ms, const pdlang_atom *atoms, int32_t n)
-    __attribute__((weak));
-extern int32_t pdlang_param_info(int32_t index, pdlang_param_info_t *info) __attribute__((weak));
+extern void pdlang_process(void *ctx, float *const *out, int32_t n);
+extern void pdlang_process_in(void *ctx, const float *const *in, float *const *out, int32_t n);
+extern int32_t pdlang_num_inputs(void);
+extern int32_t pdlang_send(void *ctx, int32_t receiver, double delay_ms, const pdlang_atom *atoms, int32_t n);
+extern int32_t pdlang_param_info(int32_t index, pdlang_param_info_t *info);
 
 /* The pdlang_param_info index of the entry named `name`: an input entry (type 0, 2 or 4) when `input`, else of any
  * type; exits 3 when the module has none. */
 static int32_t entry_index(const char *name, int input) {
-  int32_t n = pdlang_param_info ? pdlang_param_info(0, NULL) : 0;
+  int32_t n = pdlang_param_info(0, NULL);
   for (int32_t i = 0; i < n; i++) {
     pdlang_param_info_t info;
     pdlang_param_info(i, &info);
@@ -76,7 +74,7 @@ static int32_t entry_index(const char *name, int input) {
 
 /* The pdlang_param_info index of the input entry (type 0, 2 or 4) whose hash is `hash`, or -1 for none. */
 static int32_t hash_index(uint32_t hash) {
-  int32_t n = pdlang_param_info ? pdlang_param_info(0, NULL) : 0;
+  int32_t n = pdlang_param_info(0, NULL);
   for (int32_t i = 0; i < n; i++) {
     pdlang_param_info_t info;
     pdlang_param_info(i, &info);
@@ -130,7 +128,7 @@ void pdlang_host_send(void *ctx, int32_t send, uint32_t ts, const pdlang_atom *a
   (void)ctx;
   if (!g_sends) return;
   pdlang_param_info_t info;
-  int32_t k = pdlang_param_info ? pdlang_param_info(0, NULL) : 0;
+  int32_t k = pdlang_param_info(0, NULL);
   if (send < 0 || send >= k) {
     fprintf(stderr, "host: pdlang_host_send: send index %d past the descriptor's %d entries\n", (int)send, (int)k);
     exit(3);
@@ -154,9 +152,9 @@ static uint32_t f32_bits(float f) {
 static int write_info(const char *path) {
   FILE *f = fopen(path, "w");
   if (!f) { fprintf(stderr, "cannot open %s\n", path); return 2; }
-  int nin = pdlang_process_in ? (int)pdlang_num_inputs() : 0;
+  int nin = (int)pdlang_num_inputs();
   if (nin > 0) fprintf(f, "# inputs %d\n", nin);
-  int32_t k = pdlang_param_info ? pdlang_param_info(0, NULL) : 0;
+  int32_t k = pdlang_param_info(0, NULL);
   for (int32_t i = 0; i < k; i++) {
     pdlang_param_info_t p;
     if (pdlang_param_info(i, &p) != k) { fprintf(stderr, "host: pdlang_param_info(%d) != %d\n", (int)i, (int)k); return 5; }
@@ -204,11 +202,6 @@ int main(int argc, char **argv) {
   int skipped = 0;
   for (int i = 0; i < nev; i++) {
     const test_event *e = &ev[i];
-    if (e->refused && !pdlang_send) {
-      fprintf(stderr, "host: event %d (frame %ld, '!%s') is expected refused, but the module has no pdlang_send\n",
-              i + 1, e->frame, e->name);
-      return 3;
-    }
     index[i] = e->by_hash ? hash_index(e->hash) : e->by_index ? (int32_t)e->index : entry_index(e->name, !e->refused);
   }
   FILE *out = fopen(argv[1], "wb");
@@ -225,9 +218,8 @@ int main(int argc, char **argv) {
   float *inbuf[MAX_IN];
   for (int c = 0; c < MAX_IN; c++) inbuf[c] = mem + (size_t)(4 + c) * (size_t)block;
   const float *in[MAX_IN];
-  int nin = pdlang_process_in ? (int)pdlang_num_inputs() : 0;
+  int nin = (int)pdlang_num_inputs();
   if (nin < 0 || nin > MAX_IN) { fprintf(stderr, "pdlang_num_inputs() = %d\n", nin); return 2; }
-  if (!pdlang_process && !pdlang_process_in) { fprintf(stderr, "no process entry point\n"); return 2; }
   for (int c = 0; c < MAX_IN; c++) in[c] = inbuf[c];
   for (long done = 0; done < frames; done += block) {
     int n = frames - done < block ? (int)(frames - done) : block;
@@ -245,7 +237,7 @@ int main(int argc, char **argv) {
         a[k].f = e->kind == 3 && e->type[k] != TEST_ATOM_FLOAT ? 0.0f : e->value[k];
         a[k].s = e->kind == 3 && e->type[k] == TEST_ATOM_SYMBOL ? e->sym[k] : NULL;
       }
-      rc = pdlang_send ? pdlang_send(ctx, index[next], e->delay_ms, a, n) : 0;
+      rc = pdlang_send(ctx, index[next], e->delay_ms, a, n);
       if (e->refused ? rc != 0 : !rc) {
         fprintf(stderr, "host: pdlang_send %s event %d (frame %ld, '%s%s')\n",
                 e->refused ? "accepted the expected-refused" : "refused", next + 1, e->frame, e->refused ? "!" : "",
@@ -253,7 +245,7 @@ int main(int argc, char **argv) {
         return 3;
       }
     }
-    if (pdlang_process_in) {
+    if (nin > 0) {
       for (int c = 0; c < 2 && c < nin; c++)
         for (int i = 0; i < n; i++) inbuf[c][i] = test_input(done + i, c);
       pdlang_process_in(ctx, in, ch, n);

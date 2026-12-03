@@ -244,9 +244,13 @@ fn max_host_pending_bounds_the_pending_host_messages() {
     assert_eq!(cap(HostOpts::default()) - cap(opts), HOST_NODES - k);
 }
 
-/// The entry point and the descriptor exist ONLY in a patch with a host receiver.
+/// The entry point and the descriptor are real ONLY in a patch with a host receiver; every other ctx module
+/// defines both as stubs that answer 0 (`pdlang_send` refuses, `pdlang_param_info` has 0 entries).
 #[test]
 fn send_entry_only_with_host_receivers() {
+    use crate::lower::abi::test_proc::is_zero_stub;
+    use inkwell::targets::{InitializationConfig, Target};
+    use inkwell::OptimizationLevel;
     let ctx = Context::create();
     let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 metro 10;\n#X obj 0 30 print m;\n#X obj 0 60 loadbang;\n#X connect 0 0 1 0;\n#X connect 2 0 0 0;\n";
     let m = build_ctx_module_from_graph_seeded(
@@ -256,9 +260,30 @@ fn send_entry_only_with_host_receivers() {
         None,
     )
     .unwrap();
-    assert!(m.get_function("pdlang_send").is_none());
-    assert!(m.get_function("pdlang_param_info").is_none());
+    assert_eq!(is_zero_stub(&m, "pdlang_send"), Some(true));
+    assert_eq!(is_zero_stub(&m, "pdlang_param_info"), Some(true));
     assert!(m.get_function("pdlang_q_send").is_none());
+    // The stubs answer 0 when called, and the descriptor stub leaves `info` untouched.
+    Target::initialize_native(&InitializationConfig::default()).expect("native target");
+    let ee = m
+        .create_jit_execution_engine(OptimizationLevel::None)
+        .expect("jit");
+    type SendFn = unsafe extern "C" fn(*mut u8, i32, f64, *const u8, i32) -> i32;
+    type InfoFn = unsafe extern "C" fn(i32, *mut u8) -> i32;
+    let send = unsafe { ee.get_function::<SendFn>("pdlang_send") }.unwrap();
+    let info = unsafe { ee.get_function::<InfoFn>("pdlang_param_info") }.unwrap();
+    let mut ctxbuf = [0u8; 16];
+    let mut atoms = [0u8; 48];
+    for (i, n) in [(0, 0), (0, 1), (-1, 1), (7, 4)] {
+        assert_eq!(
+            unsafe { send.call(ctxbuf.as_mut_ptr(), i, 0.0, atoms.as_mut_ptr(), n) },
+            0
+        );
+    }
+    assert_eq!(unsafe { info.call(0, std::ptr::null_mut()) }, 0);
+    let mut buf = [0xA5u8; 64];
+    assert_eq!(unsafe { info.call(0, buf.as_mut_ptr()) }, 0);
+    assert!(buf.iter().all(|b| *b == 0xA5));
 }
 
 /// A module with a host receiver defines `pdlang_send` (by descriptor index), never the removed hash-addressed
@@ -414,13 +439,14 @@ fn plain_host_receiver_entry_point_only_when_connected() {
         )
     };
     let with = pdparse::parse_patch_hvcc(&pd("#X connect 2 0 3 0;\n")).unwrap();
+    use crate::lower::abi::test_proc::is_zero_stub;
     let m = build_ctx_module_from_graph_seeded(&ctx, "t", &with, None).unwrap();
-    assert!(m.get_function("pdlang_send").is_some());
-    assert!(m.get_function("pdlang_param_info").is_some());
+    assert_eq!(is_zero_stub(&m, "pdlang_send"), Some(false));
+    assert_eq!(is_zero_stub(&m, "pdlang_param_info"), Some(false));
     let without = pdparse::parse_patch_hvcc(&pd("")).unwrap();
     let m = build_ctx_module_from_graph_seeded(&ctx, "t", &without, None).unwrap();
-    assert!(m.get_function("pdlang_send").is_none());
-    assert!(m.get_function("pdlang_param_info").is_none());
+    assert_eq!(is_zero_stub(&m, "pdlang_send"), Some(true));
+    assert_eq!(is_zero_stub(&m, "pdlang_param_info"), Some(true));
     let m = build_module_from_graph_seeded(&ctx, "t", &with, None).unwrap();
     assert!(m.get_function("pdlang_send").is_none());
     assert!(m.get_function("pdlang_param_info").is_none());

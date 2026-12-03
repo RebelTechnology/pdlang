@@ -444,9 +444,10 @@ fn host_send_passes_the_param_entry_index() {
     }
 }
 
-/// `pdlang_param_info` exists ONLY in a module with a host receiver, an extern send or a MIDI output send: a MIDI
-/// input module has one (its receiver is a "receive in" entry), a MIDI output-only module has one (its libs' extern
-/// sends are no parameters but "send out" entries), a plain queue patch with no host receiver has none.
+/// `pdlang_param_info` has entries ONLY in a module with a host receiver, an extern send or a MIDI output send: a
+/// MIDI input module has some (its receiver is a "receive in" entry), a MIDI output-only module has some (its libs'
+/// extern sends are no parameters but "send out" entries), a plain queue patch with no host receiver has the stub of
+/// 0 entries.
 #[test]
 fn param_info_only_when_needed() {
     let ctx = Context::create();
@@ -456,14 +457,26 @@ fn param_info_only_when_needed() {
     };
     let (pd, _) = probe("p58b_del_to_param_send");
     let m = build(&pd);
-    assert!(m.get_function("pdlang_param_info").is_some());
+    assert_eq!(
+        crate::lower::abi::test_proc::is_zero_stub(&m, "pdlang_param_info"),
+        Some(false)
+    );
     assert!(m.get_function("pdlang_host_send").is_some());
     let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein;\n#X obj 0 30 print n;\n#X connect 0 0 1 0;\n");
-    assert!(m.get_function("pdlang_param_info").is_some());
+    assert_eq!(
+        crate::lower::abi::test_proc::is_zero_stub(&m, "pdlang_param_info"),
+        Some(false)
+    );
     let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 30 5;\n#X obj 0 60 pgmout;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n");
-    assert!(m.get_function("pdlang_param_info").is_some());
+    assert_eq!(
+        crate::lower::abi::test_proc::is_zero_stub(&m, "pdlang_param_info"),
+        Some(false)
+    );
     let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 metro 10;\n#X obj 0 30 print m;\n#X obj 0 60 loadbang;\n#X connect 0 0 1 0;\n#X connect 2 0 0 0;\n");
-    assert!(m.get_function("pdlang_param_info").is_none());
+    assert_eq!(
+        crate::lower::abi::test_proc::is_zero_stub(&m, "pdlang_param_info"),
+        Some(true)
+    );
     // the render ABI never exports it
     let r = build_module_from_graph(&ctx, "r", &pdparse::parse_patch(&pd).unwrap())
         .expect("the render ABI lowers it");
@@ -590,8 +603,11 @@ fn param_info_lists_plain_receivers_after_hvccs_entries() {
             }
         }
     }
-    // no host receiver, no extern: no descriptor
+    // no host receiver, no extern: the descriptor of 0 entries
     let ctx = Context::create();
     let (m, _ee) = engine(&ctx, head);
-    assert!(m.get_function("pdlang_param_info").is_none());
+    assert_eq!(
+        crate::lower::abi::test_proc::is_zero_stub(&m, "pdlang_param_info"),
+        Some(true)
+    );
 }

@@ -2190,3 +2190,52 @@ llvm-mca output (`static/base/`), the censuses (`static/census/`), the linked pa
 (`static/owl/`), hvcc's gcc object (`static/hvgcc_vcf/`), the `hip~` variant (`hipvar/`) and the device kit's
 `libpd-vs-native.txt` (`kit/`). The device re-measure is the operator's (D16): section 27.1's two builds, and
 `pdev_vd` in both modes on both CPUs to tie the hand-shaped probe to the table's `vd~` row.
+
+## 28. Every entry point in every object; pdlang_init calls pdlang_init_blocks (static, pdlang `07bf77cc` -> this change, M4)
+
+Two changes to what every ctx object holds (STATE-ABI.md "Entry points"). **(1)** Every object defines the ten entry
+points of `pdlang.h`; one the patch does not use is a stub: `pdlang_num_inputs`, `pdlang_send` and
+`pdlang_param_info` a `return` of a constant (4 B each on the M4), `pdlang_ctx_max_sr` `INT32_MAX` (6 B),
+`pdlang_process_in` of a patch without `adc~` a tail call of `pdlang_process`, and `pdlang_process` of a patch with
+one a clear of `out[0]` (`__aeabi_memclr4`) and a call of `pdlang_process_in` with every input `out[0]` (38 B for a
+two-input patch). **(2)** `pdlang_init` calls `pdlang_init_blocks` through a `noinline` call site. Both functions
+are exported and pdlang emits one `.text` section, so the OWL link's `--gc-sections` could not drop the copy of the
+block init LLVM inlined into `pdlang_init` (in hvcc and libpd mode, once the queue init became loops, section 26
+"Queue init as loops"); now `pdlang_init` is the 16-byte wrapper that fills the block array and calls it.
+
+`phab_list6` (`tests/patches/hostabi/`) at `--max-host-pending=256 --max-host-atoms=8`, thumbv7em, before -> after:
+
+| Mode | `pdlang_init` | `pdlang_init_blocks` | object `.text` |
+|---|---|---|---|
+| hvcc | 0x96 -> 0x10 | 0x96 | 3108 -> 3016 B |
+| libpd | 0xfc -> 0x10 | 0xfc | 9388 -> 9196 B |
+| pdlang | 0x10 (a tail call before too) | 0x1e4 | 4696 -> 4740 B (the stubs) |
+
+The 54 gated OWL patches' cortex-m4 object `.text` at the defaults (section 26's flags: `-fmath=host
+-fprecision=single`, the `Channel-*` host receives), summed, base `07bf77cc` -> this change:
+
+| Mode | Base | After | Change | Per patch (min / median / max) | Smaller |
+|---|---|---|---|---|---|
+| hvcc | 388271 B | 385383 B | -2888 B (-0.74%) | -328 / +28 / +66 B | 25 of 54 |
+| libpd | 795646 B | 796238 B | +592 B (+0.07%) | -298 / +50 / +66 B | 8 of 54 |
+| pdlang | 826086 B | 828906 B | +2820 B (+0.34%) | +28 / +50 / +66 B | 0 of 54 |
+
+A patch whose `pdlang_init` had the inlined init loses it (in hvcc mode 25 patches, 68 to 328 B net; in libpd mode
+8); every other patch grows by its stubs alone, 28 B (no `adc~`: `pdlang_ctx_max_sr`, `pdlang_num_inputs`,
+`pdlang_process_in`, and `pdlang_send` / `pdlang_param_info` where the patch has no host receive) to 66 B (an `adc~`
+patch, whose `pdlang_process` stub is the larger one). pdlang mode already kept the tail call, so there it is the stubs
+only. Nothing else moves: the release irdiffs of every mode, `--all`, differ only by the stubs and the init call
+(the loop's `.10km/evidence/cycle354-worker1-qyh79eja/irdiff/`, `stubfilter.py`: hvcc 19776, libpd 15073, pdlang
+15059 differing comparisons, every one equal once they are removed; the render kinds identical; again on base
+`92b92d1c`: hvcc 19802, libpd 15178, pdlang 15164, `.10km/evidence/cycle355-worker1-ho7k5ao9/irdiff/`).
+
+```sh
+# the 54 patches, both binaries (cycle 353's script and pick list), then the per-mode sums
+ci/container.sh run sh measure_owl.sh pick.txt $SCRATCH_DIR/owlm base=<pdlang 07bf77cc> new=<pdlang>
+sh sum_owl.sh measure_owl.log base new
+# one patch's entry points and .text, per mode
+ci/container.sh run sh probe_init.sh $SCRATCH_DIR/pinit tests/patches/hostabi/phab_list6.pd base=<..> new=<..> -- --max-host-pending=256 --max-host-atoms=8
+```
+
+The scripts, the per-patch log and table (`owl/measure_owl.log`, `owl/sum_owl.txt`) and `owl/probe_init.log` are in
+the loop's `.10km/evidence/cycle354-worker1-qyh79eja/`.

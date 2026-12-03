@@ -422,6 +422,31 @@ fn golden(name: &str, abi: &str, mode: CompatMode) -> &'static str {
     )
 }
 
+/// With `PDLANG_UNIT_GOLDEN_DIR=<dir>` set, writes every golden text this build produces to
+/// `<dir>/<name>.<abi>.<mode>.ll` (a change that moves these modules on purpose copies them over `golden/`,
+/// then reads the diff); without it, does nothing.
+#[test]
+fn write_unit_goldens_on_request() {
+    let Some(dir) = std::env::var_os("PDLANG_UNIT_GOLDEN_DIR") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    for (name, text) in unit_free_patches() {
+        for (mode, m) in [
+            (CompatMode::Hvcc, "hvcc"),
+            (CompatMode::Libpd, "libpd"),
+            (CompatMode::Pdlang, "pdlang"),
+        ] {
+            for (abi, t) in [
+                ("ctx", ir_text(&text, mode)),
+                ("render", render_text(&text, mode)),
+            ] {
+                std::fs::write(dir.join(format!("{}.{}.{}.ll", name, abi, m)), t).unwrap();
+            }
+        }
+    }
+}
+
 #[test]
 fn a_patch_without_a_unit_lowers_as_before() {
     for (name, text) in unit_free_patches() {

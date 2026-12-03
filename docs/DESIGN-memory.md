@@ -219,7 +219,7 @@ At e9cd8f9e (`crates/pdlang-codegen/src/lower/` unless a path is given). "-> X" 
 | `build.rs` | `bgm_ctl_rt`, `bgm_queue_cells` | build the schedule / queue and record `QueueRt`'s cell words (`sig_words`, `inc_words`, `mtab_words`, ...) | unchanged until B3; then a run-time table's words are (block, word) |
 | `build.rs` | `bgm_ctl_tables` | `tab<T>_buf`: hvcc construction contents, after every other slot | -> init (or dropped, Q2) |
 | `build.rs` | `bgm_finish` | calls `emit_ctx_process` | passes the block list |
-| `abi.rs` | `emit_ctx_process` | stores the k-rate constants (`store_const`: `osc<I>_inc`, `filt<I>_*`, `del<I>_size`, `vd_s1k`, `pdvd_srv`, `del<I>_pdlim`, `del<I>_szf` / `_szm1`, `phs_f2sc`, `pdphs_conv32`, `ctl_k<I>`); defines `pdlang_process` / `pdlang_process_in` and re-derives every slot pointer from its `ctx` (`pp`, `remap`); defines `pdlang_ctx_size`, `pdlang_num_inputs`, `pdlang_ctx_max_sr`, `pdlang_send` (`ctx_slot_ptr` of `ctl_now` and `q_state`), `pdlang_param_info` | constants -> hot; `pp` loads each block base once from its hot word; `pdlang_send` the same; adds `pdlang_block_info` |
+| `abi.rs` | `emit_ctx_process` | stores the k-rate constants (`store_const`: `osc<I>_inc`, `filt<I>_*`, `del<I>_size`, `vd_s1k`, `pdvd_srv`, `del<I>_pdlim`, `del<I>_szf` / `_szm1`, `phs_f2sc`, `pdphs_conv32`, `ctl_k<I>`); defines `pdlang_process` / `pdlang_process_in` and re-derives every slot pointer from its `ctx` (`pp`, `remap`); defines `pdlang_ctx_size`, `pdlang_num_inputs`, `pdlang_ctx_max_sr`, `pdlang_send` (`ctx_slot_ptr` of `ctl_now` and `q_state`), `pdlang_param_info` (each a stub where the patch does not use it); `emit_process_pair`, called by `bgm_finish` last, adds the process entry point the patch does not need as a call into the other | constants -> hot; `pp` loads each block base once from its hot word; `pdlang_send` the same; adds `pdlang_block_info` |
 | `abi.rs` | `emit_block_loop` | the per-sample body: delay write / read through `dl.tables` (buffer, head, size), `srblk` rings (`dl.blk_bufs`), queue delivery | unchanged: it uses the remapped pointers |
 | `queue_init.rs` | `QLayout::of` | the queue block's regions: `ts`, `sq`, `tg`, `pay`, `ds`, `sl`, `msk`, `cells`, `sr`, `sr64`, `dummy`, `hcnt`, `env`, the pd words, `fr`, `hint` | B3: the run-time tables leave `cells`; B5 (if needed): the node regions split from the head words |
 | `queue_init.rs` | `build_queue_init` | allocates `q_state` (`st.alloc_array(.., "q_state", lay.words)`), stores every word, the cells (`q.cell`, `q.rcell`), the mtab contents | `q_state` -> hot (control from B5); each mtab -> a table block (B3) |
@@ -544,8 +544,10 @@ callback is a host helper over the table; the compile-time map ties an object to
 Questions for the operator:
 - **Q1. Always export the block API?** (a) `pdlang_block_info` / `pdlang_init_blocks` in every ctx module (one block
   for a small patch: uniform host code, ~100 B more per module, every module's IR changes); (b) only when a module has
-  more than one block (every small module byte-identical, as `pdlang_param_info`; a host links them weak).
-  Recommendation: (a), for one OWL wrapper with no weak symbols.
+  more than one block (every small module byte-identical; a host links them weak).
+  Recommendation: (a), for one OWL wrapper with no weak symbols. (Decided (a); every other entry point followed:
+  every ctx object now defines every entry point of `pdlang.h`, a stub where the patch does not use it, STATE-ABI.md
+  "Entry points".)
 - **Q2. The hvcc-mode control tables nothing reads** (`tab<T>_buf`, 96 KB in `_Lich_TanhOD...`): (a) keep them as
   init blocks (for a future host table API, `hv_table_get`); (b) drop them (smaller ctx, no observable change today).
   Recommendation: (b) now; a host table API brings them back as blocks when it lands.

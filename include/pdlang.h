@@ -61,16 +61,15 @@ typedef struct {       /* what Pd's soundfiler outlets send; the host fills it o
   int32_t header_size, channels, bytes_per_sample, big_endian;
 } pdlang_load_result;
 
-/* The entry points: an object defines these and the host calls them. Every object defines
- * pdlang_ctx_size, pdlang_init, pdlang_init_blocks, pdlang_process and pdlang_block_info;
- * the others only when the patch needs them, and the patch's own header lists the ones its object
- * defines (a call to another fails at the link). An object compiled with --symbol-prefix=<id>
- * defines <id>pdlang_* instead, which the patch's own header declares. */
+/* The entry points: an object defines these and the host calls them. Every object defines every
+ * one, whatever its patch; one the patch does not use is a stub (each says what it then does), so
+ * a host needs no weak fallbacks. An object compiled with --symbol-prefix=<id> defines
+ * <id>pdlang_* instead, which the patch's own header declares. */
 
 /* Bytes of state to allocate (a multiple of 16). The host allocates it 16-byte aligned and frees it. */
 int32_t pdlang_ctx_size(void);
 
-/* Highest sample rate (Hz) the delay lines are sized for; pdlang_init clamps above it. */
+/* Highest sample rate (Hz) the delay lines are sized for; pdlang_init clamps above it. INT32_MAX in a patch without delay lines (no buffer bounds the rate). */
 int32_t pdlang_ctx_max_sr(void);
 
 /* Initialise the state in ctx for sample rate sr. Call once before any process call. */
@@ -79,19 +78,19 @@ void pdlang_init(void *ctx, double sr);
 /* Initialise host-placed blocks: blocks[i] is block i's base (its size/align/offset from pdlang_block_info). pdlang_init(ctx) is the single-tier wrapper. */
 void pdlang_init_blocks(void *const *blocks, double sr);
 
-/* Render one block of n >= 1 frames: out[0] is the left channel's buffer, out[1] the right's, each n floats. */
+/* Render one block of n >= 1 frames: out[0] is the left channel's buffer, out[1] the right's, each n floats. A patch with an adc~ reads silence (pdlang_process_in with every input zero). */
 void pdlang_process(void *ctx, float *const *out, int32_t n);
 
-/* Number of audio input channels the patch reads (the highest adc~ channel). */
+/* Number of audio input channels the patch reads (the highest adc~ channel); 0 without an adc~. */
 int32_t pdlang_num_inputs(void);
 
-/* Like pdlang_process with input: in[c] is input channel c+1's buffer of n floats; in[c] may equal an out[k]. */
+/* Like pdlang_process with input: in[c] is input channel c+1's buffer of n floats for c < pdlang_num_inputs(); in[c] may equal an out[k]. A patch without an adc~ ignores in (pdlang_process). */
 void pdlang_process_in(void *ctx, const float *const *in, float *const *out, int32_t n);
 
-/* Queue a message for the input entry at pdlang_param_info index receiver: n float atoms, or a bang (n == 0); libpd / pdlang mode at --host-atoms=all (the default) also symbol S and selectors (atom 0 a symbol); 1 = queued, 0 = refused. */
+/* Queue a message for the input entry at pdlang_param_info index receiver: n float atoms, or a bang (n == 0); libpd / pdlang mode at --host-atoms=all (the default) also symbol S and selectors (atom 0 a symbol); 1 = queued, 0 = refused. A patch without a host receiver refuses every call. */
 int32_t pdlang_send(void *ctx, int32_t receiver, double delay_ms, const pdlang_atom *atoms, int32_t n);
 
-/* Describe host parameter number index; returns the number of entries. */
+/* Describe host parameter number index; returns the number of entries. A patch without host parameters has 0 entries and never writes info. */
 int32_t pdlang_param_info(int32_t index, pdlang_param_info_t *info);
 
 /* Describe ctx block number index (0 = hot); returns the block count. info == NULL returns the count. */
