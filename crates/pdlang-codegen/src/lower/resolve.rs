@@ -2316,10 +2316,25 @@ fn resolve_simple_filter(
             let q_lop = q_lop_driven(srp, src.index);
             // libpd / pdlang mode: a signal connection into the cutoff inlet is Pd's signal-cutoff lop~.
             let sig_cutoff = lop_has_signal_cutoff(patch, src.index);
+            // libpd / pdlang mode: a lowered `clear` (its carrier into inlet 2, read by the constant-cutoff kernel).
+            if let Some(e) = patch
+                .edges
+                .iter()
+                .find(|e| e.dst_node == src.index && sigmeth_edge(patch, e))
+            {
+                if sig_cutoff {
+                    return Err(format!(
+                        "lop~ (node {}) `clear` (from node {}) with a signal cutoff is not supported (Pd sets the \
+                         filter's state to 0)",
+                        src.index, e.src_node
+                    ));
+                }
+            }
             if let Some(e) = patch.edges.iter().find(|e| {
                 e.dst_node == src.index
                     && e.dst_inlet != 0
                     && !((q_lop || sig_cutoff) && e.dst_inlet == 1)
+                    && !sigmeth_edge(patch, e)
             }) {
                 return Err(format!(
                     "lop~ (node {}) inlet {} is connected (from node {}); runtime cutoff \
@@ -2388,7 +2403,10 @@ fn resolve_simple_filter(
             // Cycle 68 (w1-fm4, Rule D): except cutoff edges into a hip~ the run-time queue drives ([L2]).
             let q_hip = q_lop_driven(srp, src.index);
             if let Some(e) = patch.edges.iter().find(|e| {
-                e.dst_node == src.index && e.dst_inlet != 0 && !(q_hip && e.dst_inlet == 1)
+                e.dst_node == src.index
+                    && e.dst_inlet != 0
+                    && !(q_hip && e.dst_inlet == 1)
+                    && !sigmeth_edge(patch, e)
             }) {
                 return Err(format!(
                     "hip~ (node {}) inlet {} is connected (from node {}); runtime cutoff \

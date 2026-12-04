@@ -591,8 +591,10 @@ pub(crate) const SIGMETH_TAG: &str = "__sigmeth";
 
 /// libpd / pdlang mode: the left-inlet methods of a signal filter that pdlang lowers (Pd 0.56-5): `set` and
 /// `clear` of `rpole~` `rzero~` `rzero_rev~` (`src/d_filter.c` 643 715 788) and `cpole~` `czero~` `czero_rev~`
-/// (881 971 1063), `samphold~`'s `set` and `reset` (570 572), `bp~`'s `ft1` / `ft2` (370 372) and `vcf~`'s `ft1`
-/// (`src/d_osc.c` 362). Each is (the class's Pd inlets, its carriers, the method names).
+/// (881 971 1063), `samphold~`'s `set` and `reset` (570 572), `bp~`'s `ft1` / `ft2` (370 372), `vcf~`'s `ft1`
+/// (`src/d_osc.c` 362), `hip~`'s `ft1` and `clear` (`src/d_filter.c` 134 136), `lop~`'s `clear` (239), and the
+/// `ft1` (the phase) of `osc~` and `phasor~` (`src/d_osc.c` 284 132). Each is (the class's Pd inlets, its carriers,
+/// the method names).
 fn sigmeth_class(n: &Node) -> Option<(usize, usize, &'static [&'static str])> {
     if n.kind != NodeKind::Object {
         return None;
@@ -603,6 +605,9 @@ fn sigmeth_class(n: &Node) -> Option<(usize, usize, &'static [&'static str])> {
         "samphold~" => (2, 4, &["set", "reset"]),
         "bp~" => (3, 2, &["ft1", "ft2"]),
         "vcf~" => (3, 0, &["ft1"]),
+        "hip~" => (2, 2, &["ft1", "clear"]),
+        "lop~" => (2, 1, &["clear"]),
+        "osc~" | "phasor~" => (2, 0, &["ft1"]),
         _ => return None,
     })
 }
@@ -616,7 +621,9 @@ fn sigmeth_class(n: &Node) -> Option<(usize, usize, &'static [&'static str])> {
 /// once, before the next sample. `samphold~`'s: `SetGen` / `SetVal` (r 0 / 1) for `set` (`x_lastout`), `ResetGen` /
 /// `ResetVal` (r 2 / 3) for `reset` (`x_lastin`). `bp~`'s `BpFc` / `BpQ` (r 0 / 1) hold its centre frequency and q:
 /// a float into the carrier's inlet 0 (from the `bp~`'s inlet 1 / 2) sets it, as a `sig~`'s; its inlet 1 takes the
-/// left inlet's messages, of which `ft1` / `ft2` set it ([`SigMethRole::takes_floats`]).
+/// left inlet's messages, of which `ft1` / `ft2` set it ([`SigMethRole::takes_floats`]). `hip~`'s `HipFc` (r 0) holds
+/// its cutoff the same way (from inlet 1 and `ft1`). `hip~`'s / `lop~`'s `ClearGen` (`hip~` r 1, `lop~` r 0) counts
+/// its `clear` messages; the kernel zeroes its state (`c_x`) when the count changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SigMethRole {
     RawGen(bool),
@@ -628,13 +635,18 @@ pub(crate) enum SigMethRole {
     ResetVal,
     BpFc,
     BpQ,
+    HipFc,
+    ClearGen,
 }
 
 impl SigMethRole {
     /// A carrier whose inlet 0 is a plain `sig~`'s (a float sets it) and whose inlet 1 takes the methods; every other
     /// carrier takes the methods on inlet 0 and ignores a float.
     pub(crate) fn takes_floats(self) -> bool {
-        matches!(self, SigMethRole::BpFc | SigMethRole::BpQ)
+        matches!(
+            self,
+            SigMethRole::BpFc | SigMethRole::BpQ | SigMethRole::HipFc
+        )
     }
 }
 
@@ -663,7 +675,9 @@ pub(crate) fn sigmeth_role(patch: &Patch, carrier: usize) -> Option<SigMethRole>
                 ("samphold~", _) => SigMethRole::ResetVal,
                 ("bp~", 0) => SigMethRole::BpFc,
                 ("bp~", _) => SigMethRole::BpQ,
-                ("vcf~", _) => return None,
+                ("hip~", 0) => SigMethRole::HipFc,
+                ("hip~" | "lop~", _) => SigMethRole::ClearGen,
+                ("vcf~" | "osc~" | "phasor~", _) => return None,
                 (_, 0) => SigMethRole::RawGen(nc == 3),
                 (_, 1) => SigMethRole::RawRe(nc == 3),
                 _ => SigMethRole::RawIm,
@@ -744,7 +758,11 @@ pub(crate) fn sigmeth_act(
             _ => SigMethAct::Const(1e20),
         }),
         // `bp~`'s `ft1` / `ft2` take an A_FLOAT: without a float it is Pd's "Bad arguments" error.
-        (BpFc, "ft1") | (BpQ, "ft2") => (arg(1) == MethArg::Num).then_some(SigMethAct::Arg(1)),
+        (BpFc | HipFc, "ft1") | (BpQ, "ft2") => {
+            (arg(1) == MethArg::Num).then_some(SigMethAct::Arg(1))
+        }
+        // `hip~` / `lop~` `clear` take no argument; Pd drops any it is given.
+        (ClearGen, "clear") => Some(SigMethAct::Inc),
         _ => None,
     }
 }
@@ -914,6 +932,28 @@ fn ignored_sends(
     other.map(|w| format!("a `{}` message", w))
 }
 
+/// The classes of [`sigmeth_class`] whose methods are lowered only from a message box that names them
+/// ([`names_meth`]): `hip~` `lop~` `osc~` `phasor~`. A box that passes on what it receives (a receive, `unpack`, ...)
+/// into their inlet 0 keeps the lowering it had without the methods.
+fn boxed_meths(n: &Node) -> bool {
+    matches!(n.name.as_str(), "hip~" | "lop~" | "osc~" | "phasor~")
+}
+
+/// Whether node `src` is a message box one of whose local messages has the selector `m`.
+fn names_meth(patch: &Patch, src: usize, m: &str) -> bool {
+    let Some(n) = patch.node(src) else {
+        return false;
+    };
+    if n.kind != NodeKind::Placeholder || n.name != "msg" {
+        return false;
+    }
+    super::msg::split_msg_in(patch.compat, n).is_ok_and(|sp| {
+        sp.local
+            .iter()
+            .any(|l| l.first().map(|t| t.as_str()) == Some(m))
+    })
+}
+
 /// libpd / pdlang mode: the left-inlet methods of [`sigmeth_class`], before the drops of
 /// [`drop_plain_inlet_messages_named`], which then see each control edge into the inlet as before (Pd ignores a
 /// float there beside a signal; without one a float is the inlet's scalar).
@@ -927,7 +967,11 @@ fn ignored_sends(
 ///   edge into inlet 1 / 2 is re-pointed into the carrier's inlet 0, and each method source gets an edge into each
 ///   carrier's inlet 1 (Pd's `ft1` / `ft2` are the methods inlets 1 / 2 call). The kernel computes `sigbp_docoef` from
 ///   the two. A carrier nothing writes is left out (the kernel uses the creation value).
-/// * A `vcf~` with such a source (`ft1`) gets an added `[route ft1]` from it into its q inlet 2.
+/// * A `vcf~` with such a source (`ft1`) gets an added `[route ft1]` from it into its q inlet 2; an `osc~` / `phasor~`
+///   with a message box naming `ft1` ([`boxed_meths`]) one into its phase inlet 1.
+/// * A `hip~` with a message box naming `ft1` keeps its cutoff in a carrier (`HipFc`, the creation cutoff, feeding
+///   inlet 2), into whose inlet 0 every control edge into the cutoff inlet 1 is re-pointed and into whose inlet 1 each
+///   such box is wired; a `hip~` / `lop~` with a box naming `clear` gets a count carrier (`ClearGen`, inlet 3 / 2).
 ///
 /// Every other patch is returned unchanged.
 pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
@@ -972,6 +1016,7 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                     && e.dst_inlet == 0
                     && ctl_src(e.src_node)
                     && src_sends(patch, e.src_node, meths).meth
+                    && (!boxed_meths(n) || meths.iter().any(|m| names_meth(patch, e.src_node, m)))
             })
             .cloned()
             .collect();
@@ -1025,10 +1070,12 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                     }
                 }
             }
-            "vcf~" => {
+            "vcf~" | "osc~" | "phasor~" => {
                 if msrc.is_empty() {
                     continue;
                 }
+                // `ft1` is the method the float inlet calls: vcf~'s q inlet 2, osc~'s / phasor~'s phase inlet 1.
+                let into = if n.name == "vcf~" { 2 } else { 1 };
                 let r = add(
                     &mut p,
                     n.index,
@@ -1039,7 +1086,57 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                 for e in &msrc {
                     p.edges.push(edge(e.src_node, e.src_outlet, r, 0));
                 }
-                p.edges.push(edge(r, 0, n.index, 2));
+                p.edges.push(edge(r, 0, n.index, into));
+            }
+            "hip~" => {
+                // Each method only for the sources that may send it.
+                let sends = |m: &str| -> Vec<&Edge> {
+                    msrc.iter()
+                        .filter(|e| names_meth(patch, e.src_node, m))
+                        .collect()
+                };
+                let ft1 = sends("ft1");
+                let fc = match n.args.first() {
+                    None => Some(0.0),
+                    Some(a) => a.as_num(),
+                };
+                if let (false, Some(fc)) = (ft1.is_empty(), fc) {
+                    // `HipFc` into inlet 2: every control edge into the cutoff inlet 1 re-pointed into its inlet 0,
+                    // each `ft1` source into its inlet 1.
+                    let c = add(
+                        &mut p,
+                        n.index,
+                        "sig~",
+                        vec![Arg::Num(fc)],
+                        vec![SIGMETH_TAG.to_string()],
+                    );
+                    let into1 =
+                        |e: &Edge| e.dst_node == n.index && e.dst_inlet == 1 && ctl_src(e.src_node);
+                    let moved: Vec<Edge> = p.edges.iter().filter(|e| into1(e)).cloned().collect();
+                    p.edges.retain(|e| !into1(e));
+                    for e in moved {
+                        p.edges.push(edge(e.src_node, e.src_outlet, c, 0));
+                    }
+                    p.edges.push(edge(c, 0, n.index, nin));
+                    for e in &ft1 {
+                        p.edges.push(edge(e.src_node, e.src_outlet, c, 1));
+                    }
+                }
+                // `ClearGen` into inlet 3.
+                let clear = sends("clear");
+                if !clear.is_empty() {
+                    let c = add(
+                        &mut p,
+                        n.index,
+                        "sig~",
+                        vec![Arg::Num(0.0)],
+                        vec![SIGMETH_TAG.to_string()],
+                    );
+                    p.edges.push(edge(c, 0, n.index, nin + 1));
+                    for e in &clear {
+                        p.edges.push(edge(e.src_node, e.src_outlet, c, 0));
+                    }
+                }
             }
             _ => {
                 if msrc.is_empty() {
@@ -1226,14 +1323,63 @@ fn pd_filter_scalar_inlets(patch: &Patch) -> (Patch, Vec<Warning>) {
 /// inlet 0 of each (`CLASS_MAINSIGNALIN`), `vcf~`'s centre-frequency inlet 1 (`src/d_osc.c:311`) and `samphold~`'s
 /// control-signal inlet 1 (`src/d_filter.c:515`), both `inlet_new(.., &s_signal, &s_signal)`. `bp~`'s inlets 1-2 and
 /// `vcf~`'s inlet 2 are float inlets, not signal ones. Each such scalar starts at 0 (`vcf~`'s creation argument is its
-/// q, not inlet 1's value).
+/// q, not inlet 1's value). The unary classes of [`pd_unary_sigscalar`] have such a scalar on inlet 0 too.
 fn pd_sigscalar_inlet(n: &Node, inlet: usize) -> bool {
     n.kind == NodeKind::Object
         && match n.name.as_str() {
             "vd~" | "delread4~" | "bp~" => inlet == 0,
             "vcf~" | "samphold~" => inlet <= 1,
-            _ => false,
+            _ => inlet == 0 && pd_unary_sigscalar(&n.name),
         }
+}
+
+/// Whether `e` goes into inlet 0 of a [`pd_unary_sigscalar`] class from a control source that sends no float (a method
+/// box: `tabread~`'s `set`, `hip~`'s `clear`, ...): such an edge never sets the inlet's scalar.
+fn unary_meth_edge(patch: &Patch, e: &Edge) -> bool {
+    e.dst_inlet == 0
+        && patch.node(e.dst_node).is_some_and(|d| {
+            d.kind == NodeKind::Object
+                && pd_unary_sigscalar(&d.name)
+                && !unary_float_src(patch, d, e.src_node)
+        })
+        && patch
+            .node(e.src_node)
+            .is_some_and(|s| !is_signal_obj(s) || ctl_outlet_class(patch, s))
+}
+
+/// Whether control node `src` sets the scalar of [`pd_unary_sigscalar`] class `d`'s inlet 0: it may send a float, and
+/// (for `tabread~` / `tabread4~`) it may not send their `set` (a box that may send both, a receive say, keeps the
+/// readers' own lowering of a message into them).
+fn unary_float_src(patch: &Patch, d: &Node, src: usize) -> bool {
+    let s = src_sends(patch, src, &["set"]);
+    s.float && !(matches!(d.name.as_str(), "tabread~" | "tabread4~") && s.meth)
+}
+
+/// The classes whose only signal inlet, inlet 0, is `CLASS_MAINSIGNALIN` in Pd 0.56-5 and which pdlang otherwise
+/// lowers as signal-only objects: `src/d_math.c`'s `rsqrt~` `sqrt~` `wrap~` `mtof~` `ftom~` `dbtorms~` `rmstodb~`
+/// `dbtopow~` `powtodb~` `exp~` `abs~`, `src/d_osc.c`'s `cos~`, `src/d_array.c`'s `tabread~` / `tabread4~` (the
+/// index) and `src/d_filter.c`'s `hip~` / `lop~` (the input). A float there sets the scalar, which the DSP chain
+/// reads as a constant signal while no signal is connected (`src/d_ugen.c` `ugen_doit`).
+fn pd_unary_sigscalar(name: &str) -> bool {
+    matches!(
+        name,
+        "rsqrt~"
+            | "sqrt~"
+            | "wrap~"
+            | "mtof~"
+            | "ftom~"
+            | "dbtorms~"
+            | "rmstodb~"
+            | "dbtopow~"
+            | "powtodb~"
+            | "exp~"
+            | "abs~"
+            | "cos~"
+            | "tabread~"
+            | "tabread4~"
+            | "hip~"
+            | "lop~"
+    )
 }
 
 /// hvcc's drop (every mode for env~, hvcc mode for bp~ / samphold~ / vcf~ / vd~ / delread4~ and the six raw
@@ -1246,7 +1392,8 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
             .map(|n| !is_signal_obj(n) || ctl_outlet_class(patch, n))
             .unwrap_or(false)
     };
-    // libpd / pdlang mode: a float into a signal inlet of `vd~` / `delread4~` / `vcf~` / `samphold~` / `bp~` sets that
+    // libpd / pdlang mode: a float into a signal inlet of `vd~` / `delread4~` / `vcf~` / `samphold~` / `bp~` (and into
+    // inlet 0 of the unary classes, [`pd_unary_sigscalar`]) sets that
     // inlet's scalar ([`pd_sigscalar_inlet`]), which `insert_binop_vars` turns into a message-driven `sig~`; only hvcc
     // ignores it. An inlet that also has a signal connection ignores the float in Pd (as for the raw filters), so that
     // one stays a drop.
@@ -1261,7 +1408,21 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
     let into_plain = |e: &Edge| {
         patch
             .node(e.dst_node)
-            .map(|d| e.dst_inlet < plain_signal_inlets(d) && !pd_scalar(d, e.dst_inlet))
+            .map(|d| {
+                // A unary class's inlet 0 beside a signal: a float is ignored (dropped here); a method is lowered
+                // elsewhere (`tabread~`'s `set`) or by its carriers (`hip~` / `lop~`), and anything else stays
+                // refused.
+                let unary = e.dst_inlet >= plain_signal_inlets(d)
+                    && patch.compat.follows_pd()
+                    && pd_sigscalar_inlet(d, e.dst_inlet);
+                let float = unary_float_src(patch, d, e.src_node);
+                let carried = unary
+                    && sigmeth_class(d).is_some_and(|(_, _, ms)| {
+                        ms.iter().any(|m| names_meth(patch, e.src_node, m))
+                    });
+                (e.dst_inlet < plain_signal_inlets(d) || (unary && (carried || float)))
+                    && (!pd_scalar(d, e.dst_inlet) || carried)
+            })
             .unwrap_or(false)
             && ctl_src(e.src_node)
     };
@@ -1621,11 +1782,13 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
                 n.name.as_str(),
                 "fft~" | "ifft~" | "rfft~" | "rifft~" | "framp~" | "vd~" | "delread4~"
             );
-        // libpd / pdlang mode: `vcf~` / `samphold~` / `bp~` take a float on a signal inlet as that inlet's scalar
-        // ([`pd_sigscalar_inlet`]), a message-driven `sig~` that starts at 0 whatever the creation arguments.
+        // libpd / pdlang mode: `vcf~` / `samphold~` / `bp~` and the unary classes ([`pd_unary_sigscalar`]) take a
+        // float on a signal inlet as that inlet's scalar ([`pd_sigscalar_inlet`]), a message-driven `sig~` that starts
+        // at 0 whatever the creation arguments.
         let sigscalar = patch.compat.follows_pd()
             && n.kind == NodeKind::Object
-            && matches!(n.name.as_str(), "vcf~" | "samphold~" | "bp~");
+            && (matches!(n.name.as_str(), "vcf~" | "samphold~" | "bp~")
+                || pd_unary_sigscalar(&n.name));
         let unit = unit || sigscalar;
         if n.kind != NodeKind::Object
             || !(VANILLA_SIG_BINOPS.contains(&n.name.as_str()) || cmp || unit)
@@ -1641,7 +1804,9 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
         };
         let ctl_only = |es: &[&Edge]| !es.is_empty() && es.iter().all(|e| !sig_src(e.src_node));
         let left = ins(0);
-        let left_ctl = ctl_only(&left);
+        // A unary class's scalar needs a source that may send a float ([`unary_meth_edge`] for the others).
+        let left_ctl = ctl_only(&left)
+            && (!pd_unary_sigscalar(&n.name) || left.iter().any(|e| !unary_meth_edge(patch, e)));
         // Cycle 83 (B78 BF-5, quotes83 L22 L23): pd2hv inserts the `var 0` into a LEFT inlet with NO connection
         // too (`len(conns_left) == 0`): the left operand is 0 (`-~` `/~` `max~` `min~` only).
         // Cycle 90: + the six cyclone comparisons (quotes90 CY02 CY08).
@@ -1743,6 +1908,15 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
             // the box, if it fed nothing else, below).
             if bf2 && patch.node(e.src_node).map(symbol_led_msg).unwrap_or(false) {
                 dead.push(e.src_node);
+                continue;
+            }
+            // A unary class's method source stays on its inlet 0 (`tabread~`'s `set`), or goes when its carriers
+            // take the method (`hip~` / `lop~`).
+            if inlet == 0 && unary_meth_edge(&p, &e) {
+                let carried = p.node(binop).is_some_and(|b| sigmeth_class(b).is_some());
+                if !carried {
+                    p.edges.push(e);
+                }
                 continue;
             }
             p.edges.push(Edge {

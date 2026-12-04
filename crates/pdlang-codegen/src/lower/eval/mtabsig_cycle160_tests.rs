@@ -218,17 +218,6 @@ fn each_unbuilt_shape_keeps_its_refusal() {
         // Cycle 162 (w1-ctltr4): the control `tabread4` over a written table is built (ctltr4_cycle162_tests.rs).
         // `tabread~` / `tabread4~` over a table `array size` resizes are built too (arrsizesig_tests.rs).
         (
-            written(
-                "#X obj 0 0 tabread~ tt;\n#X obj 0 0 dac~;\n#X msg 0 0 3;\n",
-                "#X connect 8 0 9 0;\n#X connect 1 0 10 0;\n#X connect 10 0 8 0;\n",
-            ),
-            // A float into the reader: a message into a signal object on the queue (plan.rs's queue-coupling text).
-            // (Cycle 169, w1-sigset: a constant `set` into it is lowered, sigset_cycle169_tests.rs.)
-            "`tabread~` (node 8): a message into this signal object (a `set` or a float into a signal table reader, say) \
-             is not lowered in a patch the run-time queue lowers in libpd / pdlang mode"
-                .to_string(),
-        ),
-        (
             // Cycle 167 (w1-tabset): a constant `set` from a message box wired to the `tabwrite` is lowered (control
             // tabset_cycle167_tests.rs); one relayed through a `t a` keeps the refusal.
             written(
@@ -251,6 +240,17 @@ fn each_unbuilt_shape_keeps_its_refusal() {
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+    // A float into the reader is its index scalar (a message-driven `sig~`, desugar's `pd_unary_sigscalar`): built.
+    // (A constant `set` into it is lowered too, sigset_cycle169_tests.rs.)
+    let float_in = written(
+        "#X obj 0 0 tabread~ tt;\n#X obj 0 0 dac~;\n#X msg 0 0 3;\n",
+        "#X connect 8 0 9 0;\n#X connect 1 0 10 0;\n#X connect 10 0 8 0;\n",
+    );
+    for mode in MODES {
+        let ctx = Context::create();
+        let r = build_ctx_module_from_graph_seeded(&ctx, "t", &pp(&float_in, mode), None);
+        assert!(r.is_ok(), "{mode:?}: {:?}", r.err());
+    }
 }
 
 /// hvcc mode is unchanged: a `tabread~` over a table a control `tabwrite` writes keeps the walk's class refusal.
