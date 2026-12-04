@@ -857,7 +857,15 @@ pub(super) fn eval_node<'ctx>(
             if let Some((cs, _)) = sigmeth_md(module, skey.expect_node()) {
                 let at = |r: usize| cs.get(r).copied().flatten();
                 let seen_set = pd_osc_word(builder, i32t, s_ptr, 1, "sh_seensp");
-                sigmeth_apply(builder, f32t, cache, at(0), seen_set, &[(at(1), s_ptr)], "sh_set");
+                sigmeth_apply(
+                    builder,
+                    f32t,
+                    cache,
+                    at(0),
+                    seen_set,
+                    &[(at(1), s_ptr)],
+                    "sh_set",
+                );
                 let seen_reset = pd_osc_word(builder, i32t, l.ym_ptr, 1, "sh_seenrp");
                 sigmeth_apply(
                     builder,
@@ -1459,7 +1467,15 @@ pub(super) fn eval_node<'ctx>(
                 if let Some((cs, _)) = sigmeth_md(module, rkey.expect_node()) {
                     let seen = pd_osc_word(builder, i32t, base, 2, "pdrpole_seenp");
                     let at = |r: usize| cs.get(r).copied().flatten();
-                    sigmeth_apply(builder, f32t, cache, at(0), seen, &[(at(1), base)], "pdrpole_m");
+                    sigmeth_apply(
+                        builder,
+                        f32t,
+                        cache,
+                        at(0),
+                        seen,
+                        &[(at(1), base)],
+                        "pdrpole_m",
+                    );
                 }
                 let last = builder
                     .build_load(f32t, base, "pdrpole_last")
@@ -2301,38 +2317,44 @@ pub(super) fn sigmeth_shape(name: &str) -> Option<(usize, usize)> {
 
 /// [`PD_SIGMETH_MD`]'s entry of filter node `node`: its carriers and the values after them, or `None` (no entry: its
 /// methods, if any, are not lowered and its kernel is unchanged).
-pub(super) fn sigmeth_md(module: &Module<'_>, node: usize) -> Option<(Vec<Option<usize>>, Vec<u32>)> {
+pub(super) fn sigmeth_md(
+    module: &Module<'_>,
+    node: usize,
+) -> Option<(Vec<Option<usize>>, Vec<u32>)> {
     if module.get_global_metadata_size(PD_SIGMETH_MD) == 0 {
         return None;
     }
     let key = node.to_string();
-    module.get_global_metadata(PD_SIGMETH_MD).iter().find_map(|md| {
-        let vals: Vec<String> = md
-            .get_node_values()
-            .unwrap_or_default()
-            .iter()
-            .filter(|v| v.is_metadata_value())
-            .filter_map(|v| {
-                v.into_metadata_value()
-                    .get_string_value()
-                    .map(|s| String::from_utf8_lossy(s).into_owned())
-            })
-            .collect();
-        if vals.first() != Some(&key) {
-            return None;
-        }
-        let rest = &vals[1..];
-        Some((
-            rest.iter()
-                .filter(|v| !v.starts_with('#'))
-                .map(|v| v.parse::<usize>().ok())
-                .collect(),
-            rest.iter()
-                .filter_map(|v| v.strip_prefix('#'))
-                .filter_map(|v| v.parse::<u32>().ok())
-                .collect(),
-        ))
-    })
+    module
+        .get_global_metadata(PD_SIGMETH_MD)
+        .iter()
+        .find_map(|md| {
+            let vals: Vec<String> = md
+                .get_node_values()
+                .unwrap_or_default()
+                .iter()
+                .filter(|v| v.is_metadata_value())
+                .filter_map(|v| {
+                    v.into_metadata_value()
+                        .get_string_value()
+                        .map(|s| String::from_utf8_lossy(s).into_owned())
+                })
+                .collect();
+            if vals.first() != Some(&key) {
+                return None;
+            }
+            let rest = &vals[1..];
+            Some((
+                rest.iter()
+                    .filter(|v| !v.starts_with('#'))
+                    .map(|v| v.parse::<usize>().ok())
+                    .collect(),
+                rest.iter()
+                    .filter_map(|v| v.strip_prefix('#'))
+                    .filter_map(|v| v.parse::<u32>().ok())
+                    .collect(),
+            ))
+        })
 }
 
 /// The value carrier `c` holds this sample (seeded into `cache` with every message-driven `sig~`'s, after the sample's
@@ -2361,7 +2383,9 @@ fn sigmeth_apply<'ctx>(
     let Some(g) = carrier_value(cache, gen) else {
         return;
     };
-    let ld = |ptr: PointerValue<'ctx>, n: &str| builder.build_load(f32t, ptr, n).unwrap().into_float_value();
+    let ld = |ptr: PointerValue<'ctx>, n: &str| {
+        builder.build_load(f32t, ptr, n).unwrap().into_float_value()
+    };
     let s = ld(seen, &format!("{}_seen", p));
     let new = builder
         .build_float_compare(inkwell::FloatPredicate::UNE, g, s, &format!("{}_new", p))

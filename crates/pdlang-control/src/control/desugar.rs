@@ -631,7 +631,9 @@ pub(crate) enum SigMethRole {
 /// for every other node, and for `bp~`'s carriers (plain message-driven `sig~`s).
 pub(crate) fn sigmeth_role(patch: &Patch, carrier: usize) -> Option<SigMethRole> {
     let c = patch.node(carrier)?;
-    if c.kind != NodeKind::Object || c.name != "sig~" || c.body.first().map(|s| s.as_str()) != Some(SIGMETH_TAG)
+    if c.kind != NodeKind::Object
+        || c.name != "sig~"
+        || c.body.first().map(|s| s.as_str()) != Some(SIGMETH_TAG)
     {
         return None;
     }
@@ -780,7 +782,12 @@ fn src_sends(patch: &Patch, src: usize, meths: &[&str]) -> SrcSends {
 /// libpd / pdlang mode: whether the control edges into inlet `k` of `n` hold a source that may send what Pd ignores
 /// there (a float, or a message pdlang does not lower) and, if so, the warning's words for it: `Some("a float")`, or
 /// `Some("a `sel` message")` when no source sends a float.
-fn ignored_sends(patch: &Patch, n: &Node, k: usize, ctl_src: &dyn Fn(usize) -> bool) -> Option<String> {
+fn ignored_sends(
+    patch: &Patch,
+    n: &Node,
+    k: usize,
+    ctl_src: &dyn Fn(usize) -> bool,
+) -> Option<String> {
     let meths: &[&str] = match sigmeth_class(n) {
         Some((_, _, m)) if k == 0 => m,
         _ => &[],
@@ -896,11 +903,14 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                     let moved: Vec<Edge> = p
                         .edges
                         .iter()
-                        .filter(|e| e.dst_node == n.index && e.dst_inlet == k && ctl_src(e.src_node))
+                        .filter(|e| {
+                            e.dst_node == n.index && e.dst_inlet == k && ctl_src(e.src_node)
+                        })
                         .cloned()
                         .collect();
-                    p.edges
-                        .retain(|e| !(e.dst_node == n.index && e.dst_inlet == k && ctl_src(e.src_node)));
+                    p.edges.retain(|e| {
+                        !(e.dst_node == n.index && e.dst_inlet == k && ctl_src(e.src_node))
+                    });
                     for e in moved {
                         p.edges.push(edge(e.src_node, e.src_outlet, c, 0));
                     }
@@ -929,7 +939,13 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                 if msrc.is_empty() {
                     continue;
                 }
-                let r = add(&mut p, n.index, "route", vec![Arg::Sym("ft1".into())], Vec::new());
+                let r = add(
+                    &mut p,
+                    n.index,
+                    "route",
+                    vec![Arg::Sym("ft1".into())],
+                    Vec::new(),
+                );
                 for e in &msrc {
                     p.edges.push(edge(e.src_node, e.src_outlet, r, 0));
                 }

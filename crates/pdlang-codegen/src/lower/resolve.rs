@@ -2831,7 +2831,12 @@ pub(super) fn sigmeth_edge(patch: &Patch, e: &pdparse::Edge) -> bool {
 
 /// The carriers of filter node `node` (libpd / pdlang mode): for each `r` in `0..nc`, the tagged `sig~` feeding its
 /// inlet `nin + r`, if one does.
-pub(super) fn sigmeth_carriers(patch: &Patch, node: usize, nin: usize, nc: usize) -> Vec<Option<usize>> {
+pub(super) fn sigmeth_carriers(
+    patch: &Patch,
+    node: usize,
+    nin: usize,
+    nc: usize,
+) -> Vec<Option<usize>> {
     (0..nc)
         .map(|r| {
             patch

@@ -3974,7 +3974,8 @@ impl<'a> QSim<'a> {
             Some(SigMethAct::Inc) => {
                 let old = self.let_(out, QE::Load(c))?;
                 let n = self.let_(out, QE::Bin(BinOp::Add, old, QV::K(1.0)))?;
-                let wrap = self.let_(out, QE::Bin(BinOp::Gte, n.clone(), QV::K(SIGMETH_GEN_WRAP)))?;
+                let wrap =
+                    self.let_(out, QE::Bin(BinOp::Gte, n.clone(), QV::K(SIGMETH_GEN_WRAP)))?;
                 let mut at_wrap = Vec::new();
                 self.push(&mut at_wrap, QStmt::Store(c, QV::K(1.0)))?;
                 let mut below = Vec::new();

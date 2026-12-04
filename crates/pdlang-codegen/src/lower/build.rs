@@ -2464,7 +2464,10 @@ fn bgm_osc_steps<'ctx>(
                 continue;
             }
             let mut vals = vec![n.index.to_string()];
-            vals.extend(cs.iter().map(|c| c.map_or("-".to_string(), |c| c.to_string())));
+            vals.extend(
+                cs.iter()
+                    .map(|c| c.map_or("-".to_string(), |c| c.to_string())),
+            );
             if n.name == "bp~" {
                 let (fc, q) = bp_args_mode(n, true)?;
                 vals.push(format!("#{}", fc.to_bits()));
@@ -2986,7 +2989,10 @@ fn bgm_filt_user<'ctx>(
             let ym_ptr = if sigmeth_slot(patch, lops_order[i].0) {
                 let p = st.alloc_array(&builder, i32t, &nm, 2);
                 builder
-                    .build_store(pd_osc_word(&builder, i32t, p, 1, &format!("{}_seen", nm)), zero)
+                    .build_store(
+                        pd_osc_word(&builder, i32t, p, 1, &format!("{}_seen", nm)),
+                        zero,
+                    )
                     .unwrap();
                 p
             } else {
@@ -3459,7 +3465,10 @@ fn bgm_filt_pd<'ctx>(
                 if meth {
                     let c = st.alloc_array(&builder, i32t, &nm, 2);
                     builder
-                        .build_store(pd_osc_word(&builder, i32t, c, 1, &format!("{}_seen", nm)), zero)
+                        .build_store(
+                            pd_osc_word(&builder, i32t, c, 1, &format!("{}_seen", nm)),
+                            zero,
+                        )
                         .unwrap();
                     c
                 } else {
