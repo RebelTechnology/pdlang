@@ -24,7 +24,7 @@ Wall time: the leg's own `wall time` line in a recent warm full gate on one host
 | `build_candidates`: wasm32 render emit + link (`:274-279`) | `render-emit-mul-wasm` of hvcc's `test-osc.pd` (`-fcompat=hvcc --host-receive-all`) links with `harness/pdlang_render_shim_wasm.c` | `$PATCH` (`:159`) | | goes: `sweep_quick` emits, links and runs the same object (below) | none |
 | `build_candidates`: ARM render emit + link (`:281-285`) | `render-emit-mul-arm` of `test-osc.pd` links with `harness/pdlang_render_shim.c` for the Cortex-M4F | `$PATCH` | | goes: `sweep_quick`'s ARM link of the same row | none |
 | `build_candidates`: ARM `.f64` count (`:286-294`) | no `.f64` or `<unknown>` instruction in that object, decoded for the Cortex-M7 | the ARM object | | goes: `harness/sweep.py:373` `arm_f64_count` on the same object; the suite's `fma` check on `-hvcc-thumbv7em` rows | none |
-| `build_candidates`: Cortex-M7 ctx link (`:296-309`) | the public driver's `-c --target=thumbv7em-none-eabihf -mcpu=cortex-m7` object links with `harness/pdlang_ctx_shim.c` (FPv5-D16, `:154`) and decodes with no `<unknown>` | `$PATCH` | | moves | a CPU argument and a derived `-thumbv7em-m7` row; a decode check |
+| `build_candidates`: Cortex-M7 ctx link (`:296-309`) | the public driver's `-c --target=thumbv7em-none-eabihf -mcpu=cortex-m7` object links with `harness/pdlang_ctx_shim.c` (FPv5-D16, `:154`) and decodes with no `<unknown>` | `$PATCH` | | moved (section 5 step 3 built: `build_candidates` is the cargo build alone) | a CPU argument and a derived `-thumbv7em-m7` row; a decode check |
 | `example_run` (`:1543-1554`) | the user guide's commands, the C host example vs the harness render, `docs/OBJECTS.md` vs its generator | `docs/USER-GUIDE.md`, `examples/` | 4 | stays (decision D109: the `example` leg keeps them) | none |
 | `inexact_gate_run` (`:1461-1500`) | 7 specs (`:1460`) of the inexact flags: each row's render vs the row's default build, within kernel limits (probes) or a patch-level limit (library, FM rows) | `harness/testdata/inexact/probes.tsv` (7 probes), the OWL library, FascinationMachine, the OWL map from `$PDLANG_OWLPROG_SRC` (`:1443-1450`) | 333 | the 7 probes move; the library and FM rows stay | a tolerance check, derived rows per spec, the OWL map as a suite input |
 | `sweep_quick` (`:322-334`) | every corpus row vs hvcc's native and emcc builds: native / wasm32 renders on the render and ctx ABIs, ARM links, fma counts, `.f64` | `harness/corpus.txt` (286 lines) | 48 | stays (the corpus) | none |
@@ -370,7 +370,28 @@ Definition of Done:
    lists 0 lines, or each listed line is explained (both lcov files in the evidence).
 5. `gate worker` passes.
 
-### Step 3: build-candidates (the Cortex-M7 row; the duplicated emits go)
+### Step 3: build-candidates (the Cortex-M7 row; the duplicated emits go) -- built
+
+Built: the argument `ARM_CPU.<patch> := cortex-m7` (`tests/tools/cases.py` `ARGS`, `ARM_CPUS`; `derived_rows`)
+derives `<patch>-hvcc-thumbv7em-m7` from the patch's hvcc-golden row: `tools/render.sh` (`ARM_CPU=cortex-m7`)
+builds it with `--target=thumbv7em-none-eabihf -mcpu=cortex-m7` and links it with `host-thumbv7em-m7.o` by
+`rules.mk`'s `ARM_M7_CC` (`-mcpu=cortex-m7 -mthumb -mfloat-abi=hard -mfpu=fpv5-d16 --specs=nosys.specs`), never
+run, with the checks `link` and `decode cortex-m7` (`tests/checks/decode`: the object disassembled with
+`llvm-objdump -d --triple=thumbv7em-none-eabihf --mcpu=cortex-m7`, failing on a refused compile, an object with no
+instruction or any `<unknown>`; `.f64` allowed). `validate.py` holds the value to `cortex-m7` and the patch to one
+with a `-hvcc` row against its hvcc golden. `cases/hvsignal.mk` has `ARM_CPU.hvsignal-test-osc := cortex-m7`:
+`hvsignal-test-osc-hvcc-thumbv7em-m7` passes `link` and `decode` (201 instructions), and `decode` fails on a copy of
+its object with one NEON `vadd.i32` linked in (`1 of 203 instructions do not decode for cortex-m7`). `build_candidates`
+is the cargo build alone; `ARM_M7_FLAGS`, `PATCH` and `BUILD` left `ci/run.sh` with it. The render-ABI emits it
+dropped are sweep_quick's `verbatim_test-osc` row, measured with the same flags (`HVCC_MODE`): `wasmM` rendered under
+wasmtime (inf dB vs the emcc oracle), `armM` linked for the Cortex-M4F (`OK`), `.f64` count 0. Coverage: the
+deleted checks' three compiles with the instrumented pdlang against the whole suite's lcov list 429 lines (158 in
+front / control / codegen); the Cortex-M7 compile alone lists 2, `crates/pdlang-driver/src/driver/mod.rs`'s branch
+for an `-o` path with a directory part (the leg's object path; `render.sh` writes `-o <row>.o`; the driver's unit
+tests pin it), and the two render-ABI emits alone list 0 against sweep.py's `verbatim_test-osc` row with the same
+pdlang, so every other line is the render ABI's, which sweep_quick reaches. Code coverage after the step 75517 of
+89176 lines (84.7%); behaviour 437 of 791 cells (55.2%), unchanged. The line numbers below are those of the tree
+before the step.
 
 Facts:
 - `ci/run.sh:274-294`: `render-emit-mul-wasm` / `-arm` of `test-osc.pd` with `-fcompat=hvcc --host-receive-all`,

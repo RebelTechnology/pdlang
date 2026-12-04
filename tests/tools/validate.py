@@ -29,7 +29,8 @@ Fails (exit 1) when
   comma-separated names (a patch with a libpd or pdlang row and no -hvcc row), HOST_GUI `1` (a patch with a libpd
   or pdlang row, no -hvcc row and no host-block row; its rows may be `#off` rows, which count here); a RECEIVE_ALL
   patch has a .events file; a
-  WASM_GOLDEN patch has no -hvcc row against its hvcc golden;
+  WASM_GOLDEN patch has no -hvcc row against its hvcc golden; an ARM_CPU value is a CPU of cases.ARM_CPUS
+  (`cortex-m7`) and its patch has a -hvcc row against its hvcc golden;
 - a tests/patches/<family>/<patch>.gui file (tests/gui_events.h) has no patch beside it, is empty, or has a line not
   in its form;
 - a row names golden/libpd-gui/<patch>.out but is not a libpd or pdlang row of its own HOST_GUI patch, or a HOST_GUI
@@ -55,7 +56,8 @@ Fails (exit 1) when
   `refused` or `warned` check.
 
 The rows the suite derives from the hvcc-golden rows (cases.derived_rows: `<patch>-hvcc-wasm32`, the row's checks,
-and `<patch>-hvcc-thumbv7em`, the check `link`) are counted in the summary line, and their check scripts must exist;
+and `<patch>-hvcc-thumbv7em`, the check `link`; an ARM_CPU patch's `<patch>-hvcc-thumbv7em-m7`, `link` and
+`decode`) are counted in the summary line, and their check scripts must exist;
 a check below exact in a derived row is covered by its row's deviations.tsv line. So are the host-block rows
 (cases.host_block_rows, each with its row's checks) and the -fmath=host rows (cases.fmath_host_rows, the FMATH_HOST
 argument's checks against the row's own render), counted apart.
@@ -365,6 +367,14 @@ for name in cases.ARGS:
         if name == "WASM_GOLDEN" and not any(r == f"{key}-hvcc" and any(cases.hvcc_golden(g, key) is not None
                                                                          for g in pre[1:]) for r, pre, _ in rows):
             errors.append(f"{where}: {name}.{key}: the patch has no -hvcc row against its hvcc golden")
+        if name == "ARM_CPU":
+            if value not in cases.ARM_CPUS:
+                errors.append(f"{where}: {name}.{key} := {value}: not a CPU the suite links for "
+                              f"({', '.join(sorted(cases.ARM_CPUS))})")
+            if not any(r == f"{key}-hvcc" and any(cases.hvcc_golden(g, key) is not None for g in pre[1:])
+                       for r, pre, _ in rows):
+                errors.append(f"{where}: {name}.{key}: the patch has no -hvcc row against its hvcc golden (only "
+                              f"such a row derives thumbv7em rows)")
         if name == "EXT_PATH" and (len(value.split()) != 1 or os.path.isabs(value)):
             errors.append(f"{where}: {name}.{key} := {value}: not one descriptor folder relative to the repository "
                           f"root")
@@ -644,7 +654,7 @@ nabs = len(absdeps.make_text(sys.argv[3:]).splitlines()) - 1
 for p in absdeps.problems(sys.argv[3:]):
     errors.append(f"missing abstraction: {p}")
 
-derived = cases.derived_rows(rows, cases.wasm_golden_patches(sys.argv[3:]))
+derived = cases.derived_rows(rows, cases.wasm_golden_patches(sys.argv[3:]), cases.arm_cpus(sys.argv[3:]))
 hb_rows = cases.host_block_rows(rows, sys.argv[3:])
 fm_rows = cases.fmath_host_rows(rows, sys.argv[3:])
 derived += hb_rows + fm_rows
@@ -657,9 +667,11 @@ nhvcc = len({p for _, pre, _ in rows for p in pre[1:] if cases.golden_dir(p) and
 for e in errors:
     print("validate:", e)
 nwasm = sum(r.endswith(cases.WASM32) for r, _, _ in derived)
+ncpu = sum(any(c == cases.DECODE_CHECK for c, _, _ in checks) for _, _, checks in derived)
 nchecks = sum(len(c) for _, _, c in rows + derived)
-print(f"validate: {len(rows) + len(derived)} rows ({nwasm} wasm32 renders and "
-      f"{len(derived) - nwasm - len(hb_rows) - len(fm_rows)} thumbv7em links derived from the hvcc-golden rows, "
+print(f"validate: {len(rows) + len(derived)} rows ({nwasm} wasm32 renders, "
+      f"{len(derived) - nwasm - ncpu - len(hb_rows) - len(fm_rows)} thumbv7em links and {ncpu} thumbv7em links for "
+      f"another CPU from {narg['ARM_CPU']} arguments derived from the hvcc-golden rows, "
       f"{len(hb_rows)} host-block rows from {narg['HOST_BLOCKS']} arguments, {len(fm_rows)} -fmath=host rows from "
       f"{narg['FMATH_HOST']} arguments), {nchecks} checks, {len(devs)} deviations, {nprov} vendored patches, "
       f"{nevents} event files, {ngui} gui files ({narg['HOST_GUI']} host-gui arguments), "

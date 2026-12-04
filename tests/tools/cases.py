@@ -36,7 +36,9 @@ or the file's own family (cases/<family>.mk: every patch of the file's rows; a p
   names and traces each message to them in host.c's form);
 - `HOST_GUI.<patch> := 1`: render.sh builds the patch's rows with -fhost-gui and links host.c's -fhost-gui build (its
   `.gui` events performed, each displayed value a trace line), and the rows are judged against
-  golden/libpd-gui/<patch>.out, the GUI oracle's render (tests/oracle/libpd_gui.c).
+  golden/libpd-gui/<patch>.out, the GUI oracle's render (tests/oracle/libpd_gui.c);
+- `ARM_CPU.<patch> := <cpu>`: the patch's hvcc-golden row also derives a thumbv7em row built and linked for that
+  CPU (ARM_CPUS: `cortex-m7` -> `<patch>-hvcc-thumbv7em-m7`, derived_rows).
 The names derived.mk writes (GENERATED) are never written by hand.
 
 An attribute that decides how an hvcc golden is rendered is part of its path (golden_dir):
@@ -49,7 +51,9 @@ derived_rows(rows) -> the rows no row file writes, which the suite derives from 
 row judged against its patch's hvcc golden also runs as `<patch>-hvcc-wasm32` (pdlang's wasm32 build of the patch,
 run under wasmtime, with the row's own checks against the same golden) and `<patch>-hvcc-thumbv7em` (pdlang's
 thumbv7em build, linked with the suite's host, never run: the check `link`, and `fma` when the row has it, which on
-thumbv7em reads the object; FMA_CHECK). Each derived row keeps the file:line
+thumbv7em reads the object; FMA_CHECK); a patch with an ARM_CPU argument also runs as `<patch>-hvcc-thumbv7em-m7`
+(the thumbv7em build with `-mcpu=cortex-m7`, linked with the Cortex-M7's flags, never run: the checks `link` and
+`decode cortex-m7`). Each derived row keeps the file:line
 of the row it comes from. read(paths, derived=True) returns them after the rows of the files. A WASM_GOLDEN patch
 (wasm_golden_patches) has its wasm32 row judged against its golden/hvcc-wasm32<qualifiers>/<patch>.out in place of
 its native golden.
@@ -92,7 +96,7 @@ CHECK = re.compile(r"^\t(\S+) \$@ \$\^(.*)$")
 # An argument line, `<NAME>.<key> := <value>` (any NAME: one not in ARGS is an error).
 ARG = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\.(\S+)\s*:=\s*(.*)$")
 ARGS = ("RECEIVE_ALL", "EXT_PATH", "WASM_GOLDEN", "FMATH_HOST", "HOST_BLOCKS", "HOST_ATOMS", "HOST_PENDING",
-        "HOST_MAX_ATOMS", "HOST_SEND", "HOST_GUI", "WERROR", "COMPILE_ONLY")
+        "HOST_MAX_ATOMS", "HOST_SEND", "HOST_GUI", "WERROR", "COMPILE_ONLY", "ARM_CPU")
 # The arguments whose key may be the row file's own family (every patch of its rows) as well as a patch.
 FAMILY_ARGS = ("RECEIVE_ALL", "HOST_BLOCKS", "WERROR", "COMPILE_ONLY")
 # The GUI oracle's golden of a HOST_GUI patch's libpd / pdlang rows.
@@ -107,6 +111,11 @@ SR, FRAMES = 48000, 48128
 GOLDEN = re.compile(r"^golden/(hvcc-wasm32|hvcc)((?:-sr([0-9]+))?(?:-f([0-9]+))?(-sends)?(-info)?)/([^/]+)\.out$")
 # The derived rows' suffixes, after the -hvcc of the row they come from.
 WASM32, THUMBV7EM = "-wasm32", "-thumbv7em"
+# The ARM_CPU values (a CPU rules.mk has link flags for) and the suffix each adds to the thumbv7em row's: the
+# `<patch>-hvcc-thumbv7em-m7` row (derived_rows).
+ARM_CPUS = {"cortex-m7": "-m7"}
+# The check of an ARM_CPU row: every instruction of its object decodes for that CPU (tests/checks/decode).
+DECODE_CHECK = "decode"
 # The host-block rows (host_block_rows): `<row>-hb<N>`, from the HOST_BLOCKS arguments.
 HB = "-hb"
 # The -fmath=host rows (fmath_host_rows): `<row>-fmathhost`, from the FMATH_HOST arguments.
@@ -199,7 +208,7 @@ def read(paths, derived=False):
     rows, _, errors = _parse(paths)
     if derived:
         written = list(rows)
-        rows.extend(derived_rows(written, wasm_golden_patches(paths)))
+        rows.extend(derived_rows(written, wasm_golden_patches(paths), arm_cpus(paths)))
         rows.extend(host_block_rows(written, paths))
         rows.extend(fmath_host_rows(written, paths))
     return rows, errors
@@ -211,9 +220,17 @@ def wasm_golden_patches(paths):
     return set(arguments(paths)[0]["WASM_GOLDEN"])
 
 
-def derived_rows(rows, wasm_golden=()):
+def arm_cpus(paths):
+    """-> {patch: cpu} of the ARM_CPU arguments (their values as written; validate.py holds them to ARM_CPUS)."""
+    return {p: v for p, (v, _) in arguments(paths)[0]["ARM_CPU"].items()}
+
+
+def derived_rows(rows, wasm_golden=(), cpus=None):
     """`wasm_golden`: the patches whose wasm32 row is judged against golden/hvcc-wasm32<qualifiers>/<patch>.out,
-    hvcc's emcc build, in place of the native golden (wasm_golden_patches)."""
+    hvcc's emcc build, in place of the native golden (wasm_golden_patches). `cpus` ({patch: cpu}, arm_cpus): a patch
+    of an ARM_CPU argument also has `<patch>-hvcc-thumbv7em<ARM_CPUS[cpu]>`, its thumbv7em build for that CPU
+    (`-mcpu=<cpu>`, linked with the CPU's flags, never run), with the checks `link` and `decode <cpu>`."""
+    cpus = cpus or {}
     out = []
     for row, pre, checks in rows:
         patch = row[:-len("-hvcc")]
@@ -228,6 +245,10 @@ def derived_rows(rows, wasm_golden=()):
         out.append((row + WASM32, [row + WASM32 + ".out", *wpre], list(checks)))
         arm = [("link", [], where)] + [(c, [], w) for c, _, w in checks if c == FMA_CHECK]
         out.append((row + THUMBV7EM, [row + THUMBV7EM + ".out"], arm))
+        cpu = cpus.get(patch)
+        if cpu in ARM_CPUS:
+            name = row + THUMBV7EM + ARM_CPUS[cpu]
+            out.append((name, [name + ".out"], [("link", [], where), (DECODE_CHECK, [cpu], where)]))
     return out
 
 
@@ -384,7 +405,7 @@ if __name__ == "__main__":
     rows, _ = read(args, derived=True)
     written = read(args)[0]
     if sys.argv[1] == "--derived-mk":
-        rows = (derived_rows(written, wasm_golden_patches(args)) + host_block_rows(written, args)
+        rows = (derived_rows(written, wasm_golden_patches(args), arm_cpus(args)) + host_block_rows(written, args)
                 + fmath_host_rows(written, args))
     if match is not None:
         rows = matching(rows, match)

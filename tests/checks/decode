@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""decode <row> <out> <cpu>: every instruction of the row's thumbv7em object decodes for <cpu> (an ARM_CPU row,
+tools/cases.py derived_rows: `decode cortex-m7` on `<patch>-hvcc-thumbv7em-m7`). Disassembles <row>.o, the object
+tools/render.sh compiled, with `llvm-objdump -d --triple=thumbv7em-none-eabihf --mcpu=<cpu>` (without the CPU a VFP
+instruction prints as `<unknown>`), and fails on a refused compile (<row>.log's `pdlang-rc N`), a failed
+disassembly, an object with no instruction, or any `<unknown>` line. The Cortex-M7's FPv5-D16 has double precision,
+so a `.f64` instruction is allowed here (the Cortex-M4F rows' `fma` check forbids it)."""
+import subprocess
+
+import _dsp
+
+name, row, (out,), (cpu,) = _dsp.args(1, 1)
+base = out[:-len(".out")]
+log = open(base + ".log").read()
+rc = int(log.split("pdlang-rc ", 1)[1].split()[0])
+if rc != 0:
+    first = log.strip().splitlines()[0] if log.strip() else ""
+    _dsp.result(name, row, False, f"pdlang rc {rc}: {first!r}")
+dis = subprocess.run(["llvm-objdump", "-d", "--triple=thumbv7em-none-eabihf", f"--mcpu={cpu}", base + ".o"],
+                     capture_output=True, text=True)
+if dis.returncode:
+    _dsp.result(name, row, False, f"llvm-objdump rc {dis.returncode}: {dis.stderr.strip()[:200]!r}")
+# An instruction line of llvm-objdump -d: `<address>: <encoding> <mnemonic> ...`, indented.
+insns = [x for x in dis.stdout.splitlines() if x.startswith(" ") and ":" in x and x.split(":", 1)[0].strip()
+         and all(c in "0123456789abcdef" for c in x.split(":", 1)[0].strip())]
+unknown = [x.strip() for x in insns if "<unknown>" in x]
+if not insns:
+    _dsp.result(name, row, False, f"no instruction in {base}.o")
+if unknown:
+    _dsp.result(name, row, False, f"{len(unknown)} of {len(insns)} instructions do not decode for {cpu}: "
+                f"{unknown[0]!r}")
+_dsp.result(name, row, True, f"{len(insns)} instructions decode for {cpu}")
