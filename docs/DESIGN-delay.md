@@ -682,6 +682,10 @@ An abstraction's `\$0-x` was already resolved per instance: two instances keep t
   compiles, no row.
 - irdiffs vs the base (default rows): hvcc mode `differing-outside-new=0` (only the 8 new probe rows, refused before);
   libpd mode `differing=0`.
+- the table objects: the rows `tests/cases/tabsighv.mk` p359 (an order-free pair, a writer in the delay line's
+  sub-patch, a writer recording a delay read, a reader before its writer into a `delwrite~`), each `exact` and
+  `trace` vs hvcc's C, native and wasm32; hvcc irdiff `differing-outside-new=0` (only the new rows); the libpd and
+  pdlang irdiffs over the table and delay classes `differing=0`.
 
 ## 14. The pd-mode ring (libpd / pdlang mode)
 
