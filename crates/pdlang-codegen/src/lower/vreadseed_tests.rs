@@ -105,19 +105,7 @@ fn a_delay_read_reached_only_by_a_sink_lowers() {
     ] {
         for mode in MODES {
             let (render, ctx) = outcome(&probe(f, mode));
-            if f == "pvrs_delread_tabw_audible.pd" && matches!(mode, CompatMode::Hvcc) {
-                // hvcc mode lowers a `tabwrite~` that has readers only in the orders its own rule lists.
-                let e = ctx.expect_err("refused");
-                assert!(
-                    e.starts_with(
-                        "`tabwrite~` (node 3): pdlang lowers `tabwrite~` in hvcc mode only as the one writer"
-                    ),
-                    "{}",
-                    e
-                );
-            } else {
-                assert_eq!(ctx, Ok(()), "{} in {:?}, ctx ABI", f, mode);
-            }
+            assert_eq!(ctx, Ok(()), "{} in {:?}, ctx ABI", f, mode);
             if let Err(e) = render {
                 assert!(!e.starts_with("panic"), "{} in {:?}: {}", f, mode, e);
             }
