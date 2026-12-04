@@ -265,7 +265,7 @@ pub(crate) fn summary(counts: &[(&str, &str)]) -> Vec<String> {
             }
         }
         // A stable sort keeps the first-raised order among equal counts.
-        by.sort_by(|a, b| b.1.cmp(&a.1));
+        by.sort_by_key(|&(_, k)| std::cmp::Reverse(k));
         let each: Vec<String> = by.iter().map(|(w, k)| format!("{} -W{}", k, w)).collect();
         lines.push(format!("note: {}", each.join(", ")));
     }

@@ -9,6 +9,8 @@
 //! beside them and shares the load -> build -> verify sequence and the object emit with them
 //! (`pdlang_codegen::compile`, cycle 156).
 
+#[cfg(test)]
+mod allerrs_tests;
 pub(crate) mod diag;
 mod header;
 pub(crate) mod opts;
@@ -444,10 +446,11 @@ fn artefact(
 /// The refusals after the first lowering refusal in `ds`: build the patch again with every refused box neutralised
 /// ([`compile::with_neutralised`]) and add each later lowering refusal that is placed at a box, until the build gets
 /// past the lowering, a refusal is placed at no box or at a box already neutralised, or a refusal of another stage
-/// (the load, the check, the verify). A refusal that may be an artefact of the neutralised boxes ([`artefact`]) is
-/// neutralised too and not reported. At `-ferror-limit=<n>` errors one more refusal is not reported: clang's fatal
-/// error ([`diag::too_many_errors`]) is, and the builds stop.
-/// `first` is the lowering text of the last diagnostic of `ds`, the first refusal.
+/// (the load, the check, the verify). A refusal that may be an artefact of the neutralised boxes ([`artefact`]), or
+/// that is of the box a reported queue cause names as the static refusal it reached the queue through
+/// ([`Diagnostic::trigger`]), is neutralised too and not reported. At `-ferror-limit=<n>` errors one more refusal is
+/// not reported: clang's fatal error ([`diag::too_many_errors`]) is, and the builds stop. `first` is the lowering text
+/// of the last diagnostic of `ds`, the first refusal.
 fn more_refusals(
     o: &Options,
     req: &compile::Request,
@@ -523,6 +526,7 @@ fn modes_that_build(
                 && (o.host_opts.host_gui || o.precision_flag == Some(Precision::Double)))
         })
         .filter(|(m, _)| {
+            // The module borrows `ctx`: the result is read before `ctx` goes.
             let ctx = Context::create();
             let ok = attempt(&ctx, o, &request(o, text, *m), tree, embed, &[])
                 .built

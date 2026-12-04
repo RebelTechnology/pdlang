@@ -714,7 +714,12 @@ examples/host-c/typo.pd:2:14: error: unknown object class 'oscc~'
              ^
 examples/host-c/typo.pd:2:14: note: did you mean 'osc~'?
 examples/host-c/typo.pd:2:14: note: object 0 at canvas position (30, 30)
+1 error generated.
 ```
+
+The last line is clang's count of the compile's diagnostics. A compile reports every box it refuses, not only the first
+(up to `-ferror-limit=`, 20 by default), and a refused patch that another `-fcompat=` mode builds says so in a `help:`
+line under its first error (CLI.md, "Diagnostics").
 
 An object that exists in Pure Data and that pdlang does not compile (here `loop~`):
 
@@ -728,6 +733,7 @@ examples/host-c/expr.pd:3:14: error: unsupported object class 'loop~': pdlang do
              ^
 examples/host-c/expr.pd:3:14: note: object 1 at canvas position (30, 70)
 examples/host-c/expr.pd:3:14: note: see docs/OBJECTS.md for the objects pdlang compiles
+1 error generated.
 ```
 
 For a program that reads the diagnostics, `-fdiagnostics-format=json` prints one line of JSON on standard error (a list of
@@ -779,6 +785,8 @@ pdlang -c sextra.pd -o sextra.o
 sextra.pd:4:14: warning: `s` (object 2): the word `x2` after the name `freq` is ignored (Pd's `s` reads only its name) [-Wextra-arguments]
 #X obj 10 70 s freq x2;
              ^
+1 warning generated.
+note: 1 -Wextra-arguments
 ```
 
 `-Wno-extra-arguments` silences it; `-Werror` (every warning) or `-Werror=extra-arguments` (this one) makes it an error, and the
@@ -792,6 +800,7 @@ cd "$OUT" && pdlang -Werror -c sextra.pd -o sextra_strict.o
 sextra.pd:4:14: error: `s` (object 2): the word `x2` after the name `freq` is ignored (Pd's `s` reads only its name) [-Werror,-Wextra-arguments]
 #X obj 10 70 s freq x2;
              ^
+1 error generated.
 ```
 
 Three more warnings name a box that has no effect in the compiled patch. `dropped-box`: a box with no connection, no name and

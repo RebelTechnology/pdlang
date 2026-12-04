@@ -75,6 +75,7 @@ No flag selects another ABI. The older render ABI exists only behind the interna
 | `-MF <file>` | With `-MD`, write the dependency file to `<file>`. |
 | `-emit-header[=<file>]` | Also write a C header for the object (default: the output's name with `.h`). The header `#include "pdlang.h"`s, the shared header in the repository's `include/` folder (a host compiles with `-I <pdlang>/include`), which declares the types, every entry point (unprefixed), every host hook and every `-fmath=host` import in one `extern "C"` block, and `#define PDLANG_CTX_ABI 2`, raised on every incompatible change to anything it declares (a host can stop with `#if PDLANG_CTX_ABI != 2` / `#error`; [STATE-ABI.md](STATE-ABI.md) "The C headers"). The object's header adds only what is per patch: a comment listing the entry points the object defines (all of them, the same for every patch), the hooks the host must define and the maths imports it calls; the target check below; for a ctx module `PDLANG_BLOCKS_ABI 1`, `PDLANG_NUM_BLOCKS` and `PDLANG_BLOCK_<i>_SIZE`; the C externals block; and with `--symbol-prefix=<id>` the declarations of the `<id>pdlang_*` entry points. A header file named `pdlang.h` (from `-o pdlang.o` or `-emit-header=pdlang.h`) would include itself instead of the shared header and is an error, `cannot write the header '<path>': it has the name of the shared header it includes; name it with '-emit-header=<file>'`, with nothing written. The header defines `PDLANG_TARGET_TRIPLE` as the object's normalized triple (`"thumbv7em-unknown-none-eabihf"`, `"wasm32-unknown-unknown"`, or the host's, e.g. `"x86_64-unknown-linux-gnu"`) and checks the C compile that includes it: a compile whose architecture is not the object's stops with `#error "pdlang: the object of this header was compiled for <triple>, but this C compile is for <architecture>"`, naming both. The object's architecture is the compiler macro of its target: `__x86_64__`, `__aarch64__`, `__wasm32__`, or for thumbv7em `__ARM_ARCH_7EM__` with `__ARM_PCS_VFP` (a soft-float Cortex-M compile, `-mfloat-abi=soft` / `softfp`, has no `__ARM_PCS_VFP` and is refused: the object passes floats in VFP registers). A host triple of another architecture gets the macro and no check. Defining `PDLANG_NO_TARGET_CHECK` before the `#include` (`-DPDLANG_NO_TARGET_CHECK`) skips the check, e.g. for a tool that reads the declarations without linking the object. The header of a patch with C externals (libpd and pdlang mode) also has a comment block that names each class with its setup symbol and the library to link (`libpdlang_ext.a`, which `sh externals/build.sh native\|wasm32\|arm <outdir>` builds; the target named is the object's), and declares the `pdlang_ext_*` entry points and the `<class>_setup` functions the object imports and that library defines ([USER-GUIDE.md](USER-GUIDE.md) "C externals"); a patch without externals gets none of it. |
 | `-fdiagnostics-format=clang\|json` | Diagnostics as text (the default) or as one line of JSON on standard error. |
+| `-ferror-limit=<n>` | clang's flag: stop after `<n>` errors (default 20; `0`: no limit). A compile reports every box the lowering refuses, not only the first ("Every refusal" below); at the limit, when one more refusal was found, it prints clang's `fatal error: too many errors emitted, stopping now [-ferror-limit=]` and stops. A value that is not a non-negative integer is clang's `pdlang: error: invalid integral value '<v>' in '-ferror-limit=<v>'`. The last one wins. |
 | `-W<name>`, `-Wno-<name>` | Turn the warning `<name>` ("Warnings" below) on (every warning is on by default) or off. `-Wall`, `-Wextra` and `-Weverything` turn every warning on. |
 | `-Werror`, `-Werror=<name>` | Make every warning, or `<name>` (which it also turns on), an error: it prints as `error: <text> [-Werror,-W<name>]`, the compile fails with exit code 1 and writes no output file (nor header or dependency file). `-Wno-error=<name>` keeps `<name>` a warning under `-Werror`; `-Wno-error` undoes `-Werror`. For one name the last of its own flags wins, and its own error setting beats `-Werror` / `-Wno-error`, in any order, as in clang. A `-W` option that names no warning is clang's `pdlang: warning: unknown warning option '-W<x>' [-Wunknown-warning-option]`; the compile goes on. |
 | `-fcompat=hvcc\|libpd\|pdlang` | Which reference pdlang follows where vanilla Pd and hvcc behave differently: `pdlang` (the default since cycle 112, D1: `libpd` mode with faster kernels that stay virtually indistinguishable from vanilla Pd, each listed in DESIGN-compat.md "pdlang-mode deviations"), `libpd` (vanilla Pd 0.56-5's kernels and rules, matching the libpd library) or `hvcc` (hvcc's output, the default of every release before D1; pass it to match an hvcc build); [DESIGN-compat.md](DESIGN-compat.md) lists what it covers. Any other value is an error naming it, with the note `the values are: hvcc, libpd and pdlang (the default)`; the old spelling `-fcompat=pd` is refused with `invalid value 'pd' in '-fcompat=pd'; it was renamed 'libpd'`. The spelling used from cycle 110 to 118 has no alias (B121). There is no OWL mode: the OWL build is a mode with the device flags, `-fcompat=pdlang` (or `hvcc`) `--target=thumbv7em-none-eabihf -fmath=host -fprecision=single -ffast-math` (USER-GUIDE.md "Compiling for the OWL"), and `-fcompat=owl` is refused with `pdlang: error: invalid value 'owl' in '-fcompat=owl'` and the note `pdlang: note: the OWL build is -fcompat=pdlang or -fcompat=hvcc with --target=thumbv7em-none-eabihf -fmath=host -fprecision=single -ffast-math`. |
@@ -135,6 +136,7 @@ c02_typo.pd:2:14: error: unknown object class 'oscc~'
              ^
 c02_typo.pd:2:14: note: did you mean 'osc~'?
 c02_typo.pd:2:14: note: object 1 at canvas position (30, 30)
+1 error generated.
 ```
 
 * The first line is `<file>:<line>:<col>: error: <message>`, or `<file>: error: <message>` when the position is not known. Lines and
@@ -155,7 +157,81 @@ c02_typo.pd:2:14: note: object 1 at canvas position (30, 30)
 * `-fdiagnostics-format=json` prints one line on standard error: a JSON array with one object per diagnostic
   (`file`, `line`, `column`, `severity`, `code`, `message`, `notes`; `line` and `column` are `null` without a position). A
   warning's `severity` is `"warning"` (`"error"` when `-Werror` made it one) and its `code` is its name; the warnings come first.
-  Command-line warnings (`pdlang: warning: ...`) stay text lines.
+  A diagnostic with a `help:` line ("Another mode" below) has a `help` array of its texts after `notes`; the others have no
+  `help` key. The fatal error of `-ferror-limit=` is an object of no file (`file`, `line` and `column` `null`), `severity`
+  `"fatal"`, `code` `"error-limit"`. Command-line warnings (`pdlang: warning: ...`) stay text lines.
+
+### Every refusal
+
+A compile reports every box of the patch the lowering refuses, not only the first, up to `-ferror-limit=` (20 by default):
+
+```
+pall_three.pd:7:14: error: lop~ (object 1) cutoff arg is not a number
+#X obj 20 60 lop~ bar;
+             ^
+pall_three.pd:7:14: note: 'bar' is not a number; this argument must be a number
+pall_three.pd:7:14: note: object 1 is [lop~ bar] at canvas position (20, 60) in the sub-patch [pd inner]
+pall_three.pd:3:14: error: lop~ (object 1) cutoff arg is not a number
+...
+pall_abs.pd:3:14: error: lop~ (object 1) cutoff arg is not a number
+...
+pall_abs.pd:3:14: note: in the abstraction instance [pall_abs] at pall_three.pd:12:15
+3 errors generated.
+```
+
+* How: after a lowering refusal placed at a box ("Positions" below; for the run-time queue's cause, the box the cause names),
+  the driver marks that box neutralised and builds the patch again, until the build gets past the lowering, a refusal is
+  placed at no box or at a box already neutralised, the build stops at another stage (the load, the check of classes and
+  connections, the verifier), or the limit. A neutralised box is dropped with its connections from the loaded patch, after
+  the load and before the check and the lowering, by its node (canvas id x `SUB_BASE` + ordinal), so a box in a sub-patch
+  or an abstraction instance is reached as a root box is (`pdlang_codegen::compile::with_neutralised`; the run-time queue's
+  verdict for the cause of a static refusal is taken on the same patch). The refusals of the check (unknown classes, a
+  signal into a control inlet) come several at once already. The compile still fails on any refusal and writes nothing.
+* A later refusal is a refusal of the patch with the earlier boxes removed, so the driver reports it only when it is not
+  plausibly an artefact of the removal (`harness/blockers.py`'s `art?` labels): its box has no input connection from a
+  neutralised box, its text names no neutralised node, it does not say the box has no input (`no connected inlet`, `no
+  signal on inlet`), its box is not in or below a canvas whose `block~` / `switch~` was neutralised, and it is not of the
+  box an earlier queue cause named as the static refusal it reached the queue through (its note says so already). An
+  artefact is neutralised too and not printed. The rule may hide a real refusal, never invent one: what is printed was
+  refused, in the patch with only reported (or hidden) refused boxes removed.
+* A `block~` / `switch~` refusal whose text names another box is a refusal caused by that box: the other box is
+  neutralised, the `block~` stays (its region keeps its block size).
+* At the limit, when one more refusal was found, clang's `fatal error: too many errors emitted, stopping now
+  [-ferror-limit=]` follows the last error (not counted), and the builds stop. `-ferror-limit=0`: no limit.
+
+### Another mode
+
+A refused patch that another `-fcompat=` mode builds says so on its first error, after the notes:
+
+```
+pall_tbl.pd:3:14: error: `tabread` (object 1): tables are outside the static loadbang schedule
+#X obj 20 60 tabread t7;
+             ^
+pall_tbl.pd:3:14: note: object 1 is [tabread t7] at canvas position (20, 60)
+pall_tbl.pd:3:14: help: this patch builds with -fcompat=libpd or -fcompat=pdlang
+1 error generated.
+```
+
+After the reports the driver builds the patch as it is (nothing neutralised; lowering and verifier, no output) in each other
+mode, with the same options; each mode that builds it is named, both pd modes on one line. A mode one of the options is
+refused in (`-fhost-gui` or `-fprecision=double` in hvcc mode) is not tried. A refusal of the load, the check or the
+lowering gets the line; a `-Werror` warning, a verifier failure or a write failure does not. In JSON the line is the
+diagnostic's `help` array.
+
+### The count
+
+After every diagnostic, text output ends with clang's count of the warnings and errors the compile printed, the
+command-line ones (`pdlang: warning: ...`) included, and, when there are warnings, a note with the count per warning name,
+the most frequent first:
+
+```
+3 warnings generated.
+note: 2 -Wextra-arguments, 1 -Wdropped-unknown-class
+```
+
+clang's words: `1 warning generated.`, `2 errors generated.`, `1 warning and 1 error generated.`; a warning `-Werror` made an
+error counts as an error, the fatal error of the limit not at all. A compile with no diagnostic prints nothing; a
+command-line error (`pdlang: error: ...`) stops before the compile and prints no count; JSON output has none.
 
 ### Warnings
 
