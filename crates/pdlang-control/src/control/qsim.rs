@@ -4044,12 +4044,18 @@ impl<'a> QSim<'a> {
         // symbol is ignored). Into the frequency inlet of an `osc~`: sPhasor_k_onMessage [S4] inlet 0,
         // floats only, the increment from the run-time sr [S3].
         if let Some(c) = self.sig_cell.get(&node).cloned() {
-            if inlet != 0 {
+            // libpd / pdlang mode: a filter method's carrier (`desugar::pd_sigmeth_inlets`) takes the method's value,
+            // never a float; `bp~`'s take a float on inlet 0 and the methods on inlet 1.
+            let role = super::desugar::sigmeth_role(self.p, node);
+            let meth_inlet = if role.is_some_and(|r| r.takes_floats()) {
+                1
+            } else {
+                0
+            };
+            if inlet != 0 && inlet != meth_inlet {
                 return Err(cerr(n, &format!("sig~ has no control inlet {}", inlet)));
             }
-            // libpd / pdlang mode: a filter method's carrier (`desugar::pd_sigmeth_inlets`) takes the method's value,
-            // never a float.
-            if let Some(role) = super::desugar::sigmeth_role(self.p, node) {
+            if let Some(role) = role.filter(|_| inlet == meth_inlet) {
                 return self.sigmeth_msg(role, c, msg, out);
             }
             return match first_f {

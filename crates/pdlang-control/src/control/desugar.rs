@@ -614,8 +614,9 @@ fn sigmeth_class(n: &Node) -> Option<(usize, usize, &'static [&'static str])> {
 /// complex ones) hold the state the last one wrote (`x_last`, or `x_lastre` / `x_lastim`); `true` marks a complex
 /// filter's. The kernel writes the state when the count differs from the one it last saw, so each message is applied
 /// once, before the next sample. `samphold~`'s: `SetGen` / `SetVal` (r 0 / 1) for `set` (`x_lastout`), `ResetGen` /
-/// `ResetVal` (r 2 / 3) for `reset` (`x_lastin`). `bp~`'s two carriers hold its centre frequency and q (r 0 / 1, plain
-/// `sig~`s: floats).
+/// `ResetVal` (r 2 / 3) for `reset` (`x_lastin`). `bp~`'s `BpFc` / `BpQ` (r 0 / 1) hold its centre frequency and q:
+/// a float into the carrier's inlet 0 (from the `bp~`'s inlet 1 / 2) sets it, as a `sig~`'s; its inlet 1 takes the
+/// left inlet's messages, of which `ft1` / `ft2` set it ([`SigMethRole::takes_floats`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SigMethRole {
     RawGen(bool),
@@ -625,6 +626,16 @@ pub(crate) enum SigMethRole {
     SetVal,
     ResetGen,
     ResetVal,
+    BpFc,
+    BpQ,
+}
+
+impl SigMethRole {
+    /// A carrier whose inlet 0 is a plain `sig~`'s (a float sets it) and whose inlet 1 takes the methods; every other
+    /// carrier takes the methods on inlet 0 and ignores a float.
+    pub(crate) fn takes_floats(self) -> bool {
+        matches!(self, SigMethRole::BpFc | SigMethRole::BpQ)
+    }
 }
 
 /// The role of carrier `sig~` node `carrier` ([`SIGMETH_TAG`]): from its edge into a filter's inlet past Pd's. `None`
@@ -650,7 +661,9 @@ pub(crate) fn sigmeth_role(patch: &Patch, carrier: usize) -> Option<SigMethRole>
                 ("samphold~", 1) => SigMethRole::SetVal,
                 ("samphold~", 2) => SigMethRole::ResetGen,
                 ("samphold~", _) => SigMethRole::ResetVal,
-                ("bp~", _) | ("vcf~", _) => return None,
+                ("bp~", 0) => SigMethRole::BpFc,
+                ("bp~", _) => SigMethRole::BpQ,
+                ("vcf~", _) => return None,
                 (_, 0) => SigMethRole::RawGen(nc == 3),
                 (_, 1) => SigMethRole::RawRe(nc == 3),
                 _ => SigMethRole::RawIm,
@@ -730,13 +743,17 @@ pub(crate) fn sigmeth_act(
             MethArg::Num => SigMethAct::Arg(1),
             _ => SigMethAct::Const(1e20),
         }),
+        // `bp~`'s `ft1` / `ft2` take an A_FLOAT: without a float it is Pd's "Bad arguments" error.
+        (BpFc, "ft1") | (BpQ, "ft2") => (arg(1) == MethArg::Num).then_some(SigMethAct::Arg(1)),
         _ => None,
     }
 }
 
 /// What a control source may send into a filter's left inlet, as the patch shows: a message box's local messages by
 /// their first word (a float, a number list or a `$` word: `float`; one of `meths`: `meth`; another word: `other`,
-/// the first such); any other source may send anything.
+/// the first such); a box that passes on what it receives or builds a message (a receive, `route`, `list`, a
+/// `trigger` with an `anything` / `symbol` / `list` / `pointer` outlet, ...: [`passes_anything`]) may send anything;
+/// any other box sends numbers (or bangs).
 #[derive(Default)]
 struct SrcSends {
     float: bool,
@@ -753,6 +770,13 @@ fn src_sends(patch: &Patch, src: usize, meths: &[&str]) -> SrcSends {
     let Some(n) = patch.node(src) else {
         return anything;
     };
+    if n.kind == NodeKind::Object && !passes_anything(n) {
+        return SrcSends {
+            float: true,
+            meth: false,
+            other: None,
+        };
+    }
     if n.kind != NodeKind::Placeholder || n.name != "msg" {
         return anything;
     }
@@ -777,6 +801,87 @@ fn src_sends(patch: &Patch, src: usize, meths: &[&str]) -> SrcSends {
         }
     }
     s
+}
+
+/// Whether object `n` may send a message whose selector is a word (it passes on what it receives, or builds a
+/// message): a receive or inlet, `route` / `sel` / `select` (a rejected message, or a list's rest), `list`, `spigot`,
+/// `pack`, `value`, `text` / `array` / `makefilename`-style builders, a `trigger` with an `a` / `s` / `l` / `p` outlet,
+/// and any class pdlang does not know to send only numbers and bangs. Conservative: a box listed here
+/// that sends only numbers just gets carriers it never writes.
+fn passes_anything(n: &Node) -> bool {
+    const NUMERIC: &[&str] = &[
+        "f",
+        "float",
+        "i",
+        "int",
+        "loadbang",
+        "bang",
+        "b",
+        "bng",
+        "tgl",
+        "toggle",
+        "nbx",
+        "hsl",
+        "vsl",
+        "hslider",
+        "vslider",
+        "hradio",
+        "vradio",
+        "knob",
+        "floatatom",
+        "del",
+        "delay",
+        "metro",
+        "timer",
+        "random",
+        "line",
+        "mtof",
+        "ftom",
+        "dbtorms",
+        "rmstodb",
+        "powtodb",
+        "dbtopow",
+        "clip",
+        "moses",
+        "change",
+        "swap",
+        "until",
+        "wrap",
+        "abs",
+        "sqrt",
+        "exp",
+        "log",
+        "sin",
+        "cos",
+        "tan",
+        "atan",
+        "atan2",
+        "snapshot~",
+        "env~",
+        "threshold~",
+        "notein",
+        "ctlin",
+        "bendin",
+        "pgmin",
+        "touchin",
+        "key",
+        "keyup",
+        "expr",
+        "samplerate~",
+        "realtime",
+        "cputime",
+    ];
+    if NUMERIC.contains(&n.name.as_str()) || super::binop_of(&n.name).is_some() {
+        return false;
+    }
+    if matches!(n.name.as_str(), "t" | "trigger") {
+        // No argument is Pd's `t b b`.
+        return n.args.iter().any(|a| match a {
+            Arg::Sym(s) => !matches!(s.as_str(), "f" | "float" | "b" | "bang"),
+            Arg::Num(_) => false,
+        });
+    }
+    true
 }
 
 /// libpd / pdlang mode: whether the control edges into inlet `k` of `n` hold a source that may send what Pd ignores
@@ -818,10 +923,10 @@ fn ignored_sends(
 ///   filter's inlet `nin + r`, and each such source gets an edge into every carrier: the control plan turns the
 ///   method into the carriers' values ([`sigmeth_act`]), the kernel the values into its state.
 /// * A `bp~` with such a source (`ft1` / `ft2`), or with a control edge into its q inlet 2, keeps its centre frequency
-///   and q in two carriers (plain `sig~`s holding its creation fc / q, feeding inlets 3 / 4): every control edge into
-///   inlet 1 / 2 is re-pointed into them, and each method source reaches them through an added `[route ft1 ft2]`
-///   (Pd's `ft1` / `ft2` are the methods inlets 1 / 2 call). The kernel computes `sigbp_docoef` from the two.
-///   A carrier nothing writes is left out (the kernel uses the creation value).
+///   and q in two carriers (`sig~`s holding its creation fc / q, feeding inlets 3 / 4; `BpFc` / `BpQ`): every control
+///   edge into inlet 1 / 2 is re-pointed into the carrier's inlet 0, and each method source gets an edge into each
+///   carrier's inlet 1 (Pd's `ft1` / `ft2` are the methods inlets 1 / 2 call). The kernel computes `sigbp_docoef` from
+///   the two. A carrier nothing writes is left out (the kernel uses the creation value).
 /// * A `vcf~` with such a source (`ft1`) gets an added `[route ft1]` from it into its q inlet 2.
 ///
 /// Every other patch is returned unchanged.
@@ -888,7 +993,6 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                 let (Some(fc), Some(q)) = (num(0), num(1)) else {
                     continue;
                 };
-                let mut carrier = [None, None];
                 for (k, v) in [(1usize, fc), (2usize, q)] {
                     if !ctl_in(k) && msrc.is_empty() {
                         continue;
@@ -915,23 +1019,9 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                         p.edges.push(edge(e.src_node, e.src_outlet, c, 0));
                     }
                     p.edges.push(edge(c, 0, n.index, nin + k - 1));
-                    carrier[k - 1] = Some(c);
-                }
-                if !msrc.is_empty() {
-                    let r = add(
-                        &mut p,
-                        n.index,
-                        "route",
-                        vec![Arg::Sym("ft1".into()), Arg::Sym("ft2".into())],
-                        Vec::new(),
-                    );
+                    // The left inlet's method sources reach the carrier's method inlet 1 (`BpFc` / `BpQ`).
                     for e in &msrc {
-                        p.edges.push(edge(e.src_node, e.src_outlet, r, 0));
-                    }
-                    for (o, c) in carrier.iter().enumerate() {
-                        if let Some(c) = c {
-                            p.edges.push(edge(r, o, *c, 0));
-                        }
+                        p.edges.push(edge(e.src_node, e.src_outlet, c, 1));
                     }
                 }
             }

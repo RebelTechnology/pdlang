@@ -2573,8 +2573,11 @@ impl<'a> Sim<'a> {
             }
             "sig~" => {
                 // libpd / pdlang mode: a filter method's carrier (`desugar::pd_sigmeth_inlets`) takes the method's
-                // value (a generation carrier the next count), never a float.
-                if let Some(role) = super::desugar::sigmeth_role(self.patch, node) {
+                // value (a generation carrier the next count), never a float; `bp~`'s take a float on inlet 0 and
+                // the methods on inlet 1.
+                let role = super::desugar::sigmeth_role(self.patch, node)
+                    .filter(|r| !(r.takes_floats() && inlet == 0));
+                if let Some(role) = role {
                     use super::desugar::{sigmeth_act, sigmeth_next_gen, MethArg, SigMethAct};
                     let sel = match msg.first() {
                         Some(MAtom::Sym(s)) => s.as_str(),
