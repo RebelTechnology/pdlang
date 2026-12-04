@@ -274,13 +274,19 @@ fn queue_lib(name: &str) -> Option<&'static str> {
 /// (through a `[t f]` when `float`: `ft1` is `A_FLOAT`, so a lone `ft1` is 0 and further atoms are dropped, as
 /// Pd's `pd_typedmess`), its reject outlet where the left inlet went.
 fn pd_inlet_method_front(mut t: Tmpl, sel: &str, float: bool) -> Tmpl {
-    let port = |t: &Tmpl, j: usize| t.objs.iter().position(|o| matches!(o, TObj::Inlet(k) if *k == j));
+    let port = |t: &Tmpl, j: usize| {
+        t.objs
+            .iter()
+            .position(|o| matches!(o, TObj::Inlet(k) if *k == j))
+    };
     let (Some(i0), Some(i1)) = (port(&t, 0), port(&t, 1)) else {
         return t;
     };
     let r = t.objs.len();
-    t.objs
-        .push(TObj::Obj("route".to_string(), vec![Arg::Sym(sel.to_string())]));
+    t.objs.push(TObj::Obj(
+        "route".to_string(),
+        vec![Arg::Sym(sel.to_string())],
+    ));
     let hit = if float {
         t.objs
             .push(TObj::Obj("t".to_string(), vec![Arg::Sym("f".to_string())]));
