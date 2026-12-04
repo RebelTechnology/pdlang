@@ -3,10 +3,10 @@
 # further inlet, at load, its output to `[print]` (control objects) or to `dac~` (signal objects). Each row checks
 # the audio and the trace in libpd and pdlang mode vs libpd. Left out, as pdlang refuses them: a message into the
 # main inlet of `log~`, `sqrt~`, `rsqrt~`, `abs~`, `cos~`, the dB / MIDI conversions, `exp~`, `wrap~`, `tabread~`,
-# `tabread4~`, `lop~`, `hip~`, `biquad~` (and into `bp~`'s q inlet), and `slop~`'s `set`. Left out as pdlang
-# ignores them: the `set` of `rpole~`, `rzero~`, `rzero_rev~`, `cpole~`, `czero~`, `czero_rev~`, `samphold~`'s
-# `set` and `reset`, `bp~`'s `ft1` / `ft2` and `vcf~`'s `ft1`. Left out as its output differs from libpd's by an
-# ulp: `rsqrt~`.
+# `tabread4~`, `lop~`, `hip~`, `biquad~`, and `slop~`'s `set`. Left out as pdlang ignores them: the `clear` of
+# `bp~` and `vcf~` at run time (at load it changes nothing). Left out as its output differs from libpd's by an ulp:
+# `rsqrt~`. The rows whose methods change a filter's state (`set`, `reset`) also send them from a `[delay]` an
+# `[r pin]` restarts (their `.events` file), on the run-time queue.
 
 # `&` `&&` `|` `||` `<<` `>>`: a float into the right inlet, a float into the left, a bang into the left; `&&` and
 # `||` also a 0 into the left.
@@ -50,7 +50,7 @@ pcmsg_j_sqrt-libpd pcmsg_j_sqrt-pdlang: golden/libpd/pcmsg_j_sqrt.out
 	trace $@ $^
 
 # `rpole~`: a coefficient into the right inlet and `clear` with an `osc~` as input; a second instance with a float
-# as its constant input.
+# as its constant input; a third with an `osc~` as input, `set 0.5` at load and `set -0.25` from the `[delay]`.
 pcmsg_m_rpole-libpd pcmsg_m_rpole-pdlang: golden/libpd/pcmsg_m_rpole.out
 	exact $@ $^
 	trace $@ $^
@@ -66,7 +66,8 @@ pcmsg_o_rzerorev-libpd pcmsg_o_rzerorev-pdlang: golden/libpd/pcmsg_o_rzerorev.ou
 	trace $@ $^
 
 # `cpole~`: `sig~` into its three further inlets and `clear` with an `osc~` as input; a second instance with a
-# float as its constant input.
+# float as its constant input; a third with an `osc~` as input, `set 0.5 0.2` at load and `set -0.3` (its
+# imaginary part 0) from the `[delay]`.
 pcmsg_p_cpole-libpd pcmsg_p_cpole-pdlang: golden/libpd/pcmsg_p_cpole.out
 	exact $@ $^
 	trace $@ $^
@@ -81,12 +82,19 @@ pcmsg_r_czerorev-libpd pcmsg_r_czerorev-pdlang: golden/libpd/pcmsg_r_czerorev.ou
 	exact $@ $^
 	trace $@ $^
 
-# `bp~`: `clear`.
+# `bp~`: `clear` and a float into its q inlet; a second instance with `ft1 800` and `ft2 5` at load and `ft1 1500`
+# and `ft2 0.5` from the `[delay]`.
 pcmsg_t_bp-libpd pcmsg_t_bp-pdlang: golden/libpd/pcmsg_t_bp.out
 	exact $@ $^
 	trace $@ $^
 
-# `vcf~`: a float into its q inlet, `clear`.
+# `vcf~`: a float into its q inlet, `clear`; a second instance with `ft1 6` at load and `ft1 0.7` from the `[delay]`.
 pcmsg_u_vcf-libpd pcmsg_u_vcf-pdlang: golden/libpd/pcmsg_u_vcf.out
+	exact $@ $^
+	trace $@ $^
+
+# `samphold~`: two holding an `osc~` at each wrap of a `phasor~ 100`, one with `set 0.5` at load and `set -0.4`
+# from the `[delay]`, one with `reset 0.2` at load and `reset` (no argument: 1e20) from it.
+pcmsg_v_samphold-libpd pcmsg_v_samphold-pdlang: golden/libpd/pcmsg_v_samphold.out
 	exact $@ $^
 	trace $@ $^

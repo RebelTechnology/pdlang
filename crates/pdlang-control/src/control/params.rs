@@ -1077,7 +1077,14 @@ pub(super) fn q_sig_target_c62(p: &Patch, n: &Node) -> bool {
     };
     let ctl = ins.iter().any(|e| !is_sig(e));
     let sig0 = ins.iter().any(|e| e.dst_inlet == 0 && is_sig(e));
-    ctl && !sig0 && (n.name == "osc~" || ins.iter().all(|e| e.dst_inlet == 0))
+    // A `bp~` method carrier (`desugar::pd_sigmeth_inlets`) also takes the left inlet's methods on inlet 1.
+    let bp_carrier = n.name == "sig~"
+        && super::desugar::sigmeth_role(p, n.index).is_some_and(|r| r.takes_floats());
+    ctl && !sig0
+        && (n.name == "osc~"
+            || ins
+                .iter()
+                .all(|e| e.dst_inlet == 0 || (bp_carrier && e.dst_inlet == 1)))
 }
 
 /// Cycle 59 (B67): a host-parameter patch whose control part meets the signal graph ONLY through

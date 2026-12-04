@@ -1305,7 +1305,14 @@ impl ControlPlan {
         if d.name == "sig~" || d.name == "osc~" {
             // Cycle 36: sig~ (`__var~f`, one inlet) and osc~ (inlet 0 =
             // frequency, inlet 1 = phase of its `__phasor_k~f`).
-            let n_in = if d.name == "sig~" { 1 } else { 2 };
+            // A `bp~` method carrier (`desugar::pd_sigmeth_inlets`) takes the left inlet's methods on inlet 1.
+            let bp_carrier = d.name == "sig~"
+                && super::desugar::sigmeth_role(patch, d.index).is_some_and(|r| r.takes_floats());
+            let n_in = if d.name == "sig~" && !bp_carrier {
+                1
+            } else {
+                2
+            };
             if e.dst_inlet >= n_in {
                 return Err(format!(
                     "control: message edge from `{}` (node {}) into `{}` (node {}) inlet {}: \
@@ -1920,6 +1927,7 @@ impl ControlPlan {
                 .map(|s| s.snaps.iter().enumerate().map(|(k, n)| (*n, k)).collect())
                 .unwrap_or_default(),
             expr_args: HashMap::new(),
+            meth_gen: HashMap::new(),
             msg_set: HashMap::new(),
             line_static,
             pd_lines: HashMap::new(),

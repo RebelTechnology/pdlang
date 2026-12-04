@@ -3937,6 +3937,54 @@ impl<'a> QSim<'a> {
         self.push(out, QStmt::If(QCond::NonZero(pos), reset, Vec::new()))
     }
 
+    /// libpd / pdlang mode: a message into the carrier `sig~` (cell `c`) of a filter method (`desugar::sigmeth_role`):
+    /// a generation carrier counts the method (`desugar::sigmeth_next_gen` at run time), a value carrier takes the
+    /// method's value (`desugar::sigmeth_act`). Anything else, a float too, leaves it unchanged. A run-time symbol
+    /// argument (an id) is refused: Pd's A_DEFFLOAT check of it is not modelled.
+    fn sigmeth_msg(
+        &mut self,
+        role: super::desugar::SigMethRole,
+        c: u32,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        use super::desugar::{sigmeth_act, MethArg, SigMethAct, SIGMETH_GEN_WRAP};
+        let Some(QAtom::Sym(sel)) = msg.first() else {
+            return Ok(());
+        };
+        if msg.iter().any(|a| matches!(a, QAtom::Id(_))) {
+            return Err(
+                "control: a filter method (`set`, `clear`, `reset`) with a run-time symbol argument is not \
+                 supported"
+                    .to_string(),
+            );
+        }
+        let arg = |i: usize| match msg.get(i) {
+            None => MethArg::Missing,
+            Some(QAtom::F(_)) => MethArg::Num,
+            Some(_) => MethArg::Sym,
+        };
+        match sigmeth_act(role, sel, arg) {
+            None => Ok(()),
+            Some(SigMethAct::Const(v)) => self.push(out, QStmt::Store(c, QV::K(v))),
+            Some(SigMethAct::Arg(i)) => match msg.get(i) {
+                Some(QAtom::F(v)) => self.push(out, QStmt::Store(c, v.clone())),
+                _ => unreachable!("sigmeth_act reads a float atom"),
+            },
+            Some(SigMethAct::Inc) => {
+                let old = self.let_(out, QE::Load(c))?;
+                let n = self.let_(out, QE::Bin(BinOp::Add, old, QV::K(1.0)))?;
+                let wrap =
+                    self.let_(out, QE::Bin(BinOp::Gte, n.clone(), QV::K(SIGMETH_GEN_WRAP)))?;
+                let mut at_wrap = Vec::new();
+                self.push(&mut at_wrap, QStmt::Store(c, QV::K(1.0)))?;
+                let mut below = Vec::new();
+                self.push(&mut below, QStmt::Store(c, n))?;
+                self.push(out, QStmt::If(QCond::NonZero(wrap), at_wrap, below))
+            }
+        }
+    }
+
     /// A message into a queue-driven signal source: `line~`, an `osc~`'s phase inlet, a message-driven `sig~`, a
     /// k-rate `osc~`.
     fn send_sig_source(
@@ -3996,8 +4044,19 @@ impl<'a> QSim<'a> {
         // symbol is ignored). Into the frequency inlet of an `osc~`: sPhasor_k_onMessage [S4] inlet 0,
         // floats only, the increment from the run-time sr [S3].
         if let Some(c) = self.sig_cell.get(&node).cloned() {
-            if inlet != 0 {
+            // libpd / pdlang mode: a filter method's carrier (`desugar::pd_sigmeth_inlets`) takes the method's value,
+            // never a float; `bp~`'s take a float on inlet 0 and the methods on inlet 1.
+            let role = super::desugar::sigmeth_role(self.p, node);
+            let meth_inlet = if role.is_some_and(|r| r.takes_floats()) {
+                1
+            } else {
+                0
+            };
+            if inlet != 0 && inlet != meth_inlet {
                 return Err(cerr(n, &format!("sig~ has no control inlet {}", inlet)));
+            }
+            if let Some(role) = role.filter(|_| inlet == meth_inlet) {
+                return self.sigmeth_msg(role, c, msg, out);
             }
             return match first_f {
                 Some(v) => self.push(out, QStmt::Store(c, v)),

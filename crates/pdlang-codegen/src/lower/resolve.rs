@@ -2463,7 +2463,10 @@ fn resolve_simple_filter(
                 .map(|q| q.bp_cells.iter().any(|(n, _)| *n == src.index))
                 .unwrap_or(false);
             if let Some(e) = patch.edges.iter().find(|e| {
-                e.dst_node == src.index && e.dst_inlet != 0 && !(q_bp && e.dst_inlet == 1)
+                e.dst_node == src.index
+                    && e.dst_inlet != 0
+                    && !(q_bp && e.dst_inlet == 1)
+                    && !sigmeth_edge(patch, e)
             }) {
                 return Err(format!(
                     "bp~ (node {}) inlet {} is connected (from node {}); runtime fc/q \
@@ -2664,7 +2667,7 @@ fn resolve_math(
             if let Some(e) = patch
                 .edges
                 .iter()
-                .find(|e| e.dst_node == src.index && e.dst_inlet >= 2)
+                .find(|e| e.dst_node == src.index && e.dst_inlet >= 2 && !sigmeth_edge(patch, e))
             {
                 return Err(format!(
                     "samphold~ (node {}) inlet {} is connected (from node {}); hvcc's samphold~ \
@@ -2812,6 +2815,39 @@ fn resolve_raw_filter(
     }
 }
 
+/// The `body` of a filter method's carrier `sig~`: the control crate's `desugar::SIGMETH_TAG` (`pd_sigmeth_inlets`
+/// adds the carriers), which it does not export; the two must agree (`sigmeth_tests`).
+pub(super) const SIGMETH_TAG: &str = "__sigmeth";
+
+/// Whether `e` is a carrier's edge into its filter: from a `sig~` tagged [`SIGMETH_TAG`]. The carrier feeds an inlet
+/// past the filter's own, which the filter reads as a method's value, never as a signal input.
+pub(super) fn sigmeth_edge(patch: &Patch, e: &pdparse::Edge) -> bool {
+    patch.node(e.src_node).is_some_and(|n| {
+        n.kind == pdparse::NodeKind::Object
+            && n.name == "sig~"
+            && n.body.first().map(String::as_str) == Some(SIGMETH_TAG)
+    })
+}
+
+/// The carriers of filter node `node` (libpd / pdlang mode): for each `r` in `0..nc`, the tagged `sig~` feeding its
+/// inlet `nin + r`, if one does.
+pub(super) fn sigmeth_carriers(
+    patch: &Patch,
+    node: usize,
+    nin: usize,
+    nc: usize,
+) -> Vec<Option<usize>> {
+    (0..nc)
+        .map(|r| {
+            patch
+                .edges
+                .iter()
+                .find(|e| e.dst_node == node && e.dst_inlet == nin + r && sigmeth_edge(patch, e))
+                .map(|e| e.src_node)
+        })
+        .collect()
+}
+
 /// `rpole~`, `rzero~` and `rzero_rev~` (`resolve_raw_filter`'s arm).
 fn resolve_real_filter(
     patch: &Patch,
@@ -2830,7 +2866,7 @@ fn resolve_real_filter(
     if let Some(e) = patch
         .edges
         .iter()
-        .find(|e| e.dst_node == src.index && e.dst_inlet >= 2)
+        .find(|e| e.dst_node == src.index && e.dst_inlet >= 2 && !sigmeth_edge(patch, e))
     {
         return Err(format!(
             "{} (node {}) inlet {} is connected (from node {}); hvcc's {} has two \
@@ -3022,7 +3058,7 @@ fn resolve_complex_filter(
     if let Some(e) = patch
         .edges
         .iter()
-        .find(|e| e.dst_node == src.index && e.dst_inlet >= 4)
+        .find(|e| e.dst_node == src.index && e.dst_inlet >= 4 && !sigmeth_edge(patch, e))
     {
         return Err(format!(
             "{} (node {}) inlet {} is connected (from node {}); hvcc's {} has four \

@@ -135,7 +135,8 @@ fn hvcc_mode_drops_the_float() {
     }
 }
 
-/// The float inlets (`bp~` 1 / 2, `vcf~` 2) are control inlets in every mode: kept, silent, and given no `sig~`.
+/// The float inlets (`bp~` 1 / 2, `vcf~` 2) are control inlets in every mode: kept, silent, and given no `sig~`
+/// (in libpd / pdlang mode `bp~`'s q inlet 2 is its carrier's, `q_inlet_of_bp_is_its_carrier`).
 #[test]
 fn float_inlets_are_untouched() {
     for mode in [CompatMode::Libpd, CompatMode::Pdlang, CompatMode::Hvcc] {
@@ -145,6 +146,9 @@ fn float_inlets_are_untouched() {
             ("vcf~ 1", 2),
             ("bp~", 1),
         ] {
+            if mode != CompatMode::Hvcc && (obj, k) == ("bp~ 1000 5", 2) {
+                continue;
+            }
             let p = pp(obj, k, false, mode);
             let (q, w) = drop_plain_inlet_messages_named(&p);
             assert!(w.is_empty(), "{:?} {} {}: {:?}", mode, obj, k, w);
@@ -155,6 +159,340 @@ fn float_inlets_are_untouched() {
                 mode,
                 obj,
                 k
+            );
+        }
+    }
+}
+
+/// A patch of `objs` (index = position; `msg ...` is a message box) and `conns` as `(src, outlet, dst, inlet)`.
+fn pm(objs: &[&str], conns: &[(usize, usize, usize, usize)], mode: CompatMode) -> Patch {
+    let mut s = String::from("#N canvas 0 0 400 300 10;\n");
+    for o in objs {
+        match o.strip_prefix("msg ") {
+            Some(m) => s.push_str(&format!("#X msg 0 0 {};\n", m)),
+            None => s.push_str(&format!("#X obj 0 0 {};\n", o)),
+        }
+    }
+    for (a, o, b, i) in conns {
+        s.push_str(&format!("#X connect {} {} {} {};\n", a, o, b, i));
+    }
+    let mut p = crate::pdtree::parse_patch_file("t.pd", &s).expect("parses");
+    p.compat = mode;
+    p
+}
+
+/// `<obj>` (node 0) fed by [osc~ 300] (1) into inlet 0, [loadbang] (2) -> [`msg`( (3) -> inlet 0, `<obj>` -> [dac~] (4).
+fn meth(obj: &str, msg: &str, mode: CompatMode) -> Patch {
+    let m = format!("msg {}", msg);
+    pm(
+        &[obj, "osc~ 300", "loadbang", &m, "dac~"],
+        &[(1, 0, 0, 0), (2, 0, 3, 0), (3, 0, 0, 0), (0, 0, 4, 0)],
+        mode,
+    )
+}
+
+/// The carriers `pd_sigmeth_inlets` added, in index (= role) order.
+fn carriers(p: &Patch) -> Vec<&Node> {
+    p.nodes
+        .iter()
+        .filter(|n| n.name == "sig~" && n.body.first().map(String::as_str) == Some(SIGMETH_TAG))
+        .collect()
+}
+
+/// A raw filter's `set` / `clear` and `samphold~`'s `set` / `reset` beside a signal: one carrier per role, each fed by
+/// the message box and feeding the filter's inlet past its own; the box's edge into the filter goes, with no warning.
+#[test]
+fn a_method_beside_a_signal_gets_its_carriers() {
+    for mode in PD_MODES {
+        for (obj, msg, nin, nc) in [
+            ("rpole~ 0.9", "set 0.5", 2, 2),
+            ("rzero~", "clear", 2, 2),
+            ("rzero_rev~ 0.5", "set", 2, 2),
+            ("cpole~ 0.5 0.2", "set 0.1 0.2", 4, 3),
+            ("czero~", "clear", 4, 3),
+            ("czero_rev~", "set 1", 4, 3),
+            ("samphold~", "set 0.5", 2, 4),
+            ("samphold~", "reset", 2, 4),
+        ] {
+            let (q, w) = drop_plain_inlet_messages_named(&meth(obj, msg, mode));
+            assert!(w.is_empty(), "{:?} {} {}: {:?}", mode, obj, msg, w);
+            let cs = carriers(&q);
+            assert_eq!(cs.len(), nc, "{} {}", obj, msg);
+            for (r, c) in cs.iter().enumerate() {
+                assert_eq!(format!("{:?}", c.args), "[Num(0.0)]", "{} {}", obj, r);
+                assert!(q
+                    .edges
+                    .iter()
+                    .any(|e| e.src_node == c.index && e.dst_node == 0 && e.dst_inlet == nin + r));
+                assert!(q
+                    .edges
+                    .iter()
+                    .any(|e| e.src_node == 3 && e.dst_node == c.index && e.dst_inlet == 0));
+            }
+            assert!(
+                !q.edges.iter().any(|e| e.src_node == 3 && e.dst_node == 0),
+                "{} {}: the edge into the filter goes",
+                obj,
+                msg
+            );
+            assert!(q.node(3).is_some(), "{} {}: the box stays", obj, msg);
+        }
+    }
+}
+
+/// Each carrier's role, from its edge into the filter; a user's `sig~` is none.
+#[test]
+fn carrier_roles() {
+    use SigMethRole::*;
+    for (obj, roles) in [
+        ("rpole~", vec![RawGen(false), RawRe(false)]),
+        ("czero~", vec![RawGen(true), RawRe(true), RawIm]),
+        ("samphold~", vec![SetGen, SetVal, ResetGen, ResetVal]),
+    ] {
+        let (q, _) = drop_plain_inlet_messages_named(&meth(obj, "set 1", CompatMode::Libpd));
+        let got: Vec<_> = carriers(&q)
+            .iter()
+            .map(|c| sigmeth_role(&q, c.index).expect("a carrier has a role"))
+            .collect();
+        assert_eq!(got, roles, "{}", obj);
+    }
+    let user = pm(
+        &["rpole~", "sig~ 3", "dac~"],
+        &[(1, 0, 0, 2), (0, 0, 2, 0)],
+        CompatMode::Libpd,
+    );
+    assert_eq!(sigmeth_role(&user, 1), None);
+}
+
+/// Pd's argument rules for each method (atom 0 is the selector).
+#[test]
+fn methods_as_pd_reads_them() {
+    use MethArg::{Num, Sym};
+    use SigMethAct::*;
+    use SigMethRole::*;
+    let act = |role: SigMethRole, sel: &str, kinds: &[MethArg]| {
+        let kinds = kinds.to_vec();
+        sigmeth_act(role, sel, move |i| {
+            kinds.get(i).copied().unwrap_or(MethArg::Missing)
+        })
+    };
+    assert_eq!(act(RawGen(false), "set", &[Sym, Num]), Some(Inc));
+    assert_eq!(act(RawRe(false), "set", &[Sym, Num]), Some(Arg(1)));
+    assert_eq!(act(RawRe(false), "set", &[Sym]), Some(Const(0.0)));
+    // A symbol argument is Pd's "Bad arguments": nothing changes.
+    assert_eq!(act(RawGen(false), "set", &[Sym, Sym]), None);
+    assert_eq!(act(RawRe(false), "set", &[Sym, Sym]), None);
+    // A real filter reads one float (a symbol after it is not read), a complex one two.
+    assert_eq!(act(RawGen(false), "set", &[Sym, Num, Sym]), Some(Inc));
+    assert_eq!(act(RawGen(true), "set", &[Sym, Num, Sym]), None);
+    assert_eq!(act(RawIm, "set", &[Sym, Num]), Some(Const(0.0)));
+    assert_eq!(act(RawIm, "set", &[Sym, Num, Num]), Some(Arg(2)));
+    assert_eq!(act(RawGen(true), "clear", &[Sym]), Some(Inc));
+    assert_eq!(act(RawIm, "clear", &[Sym]), Some(Const(0.0)));
+    assert_eq!(act(RawGen(false), "reset", &[Sym]), None);
+    assert_eq!(act(SetGen, "set", &[Sym]), Some(Inc));
+    assert_eq!(act(SetVal, "set", &[Sym]), Some(Const(0.0)));
+    assert_eq!(act(SetVal, "set", &[Sym, Num]), Some(Arg(1)));
+    assert_eq!(act(SetGen, "reset", &[Sym]), None);
+    // `reset` is A_GIMME: never an error, 1e20 without a float.
+    assert_eq!(act(ResetGen, "reset", &[Sym, Sym]), Some(Inc));
+    assert_eq!(act(ResetVal, "reset", &[Sym]), Some(Const(1e20)));
+    assert_eq!(act(ResetVal, "reset", &[Sym, Sym]), Some(Const(1e20)));
+    assert_eq!(act(ResetVal, "reset", &[Sym, Num]), Some(Arg(1)));
+    assert_eq!(act(ResetVal, "set", &[Sym, Num]), None);
+    assert_eq!(act(BpFc, "ft1", &[Sym, Num]), Some(Arg(1)));
+    assert_eq!(act(BpFc, "ft1", &[Sym]), None);
+    assert_eq!(act(BpFc, "ft2", &[Sym, Num]), None);
+    assert_eq!(act(BpQ, "ft2", &[Sym, Num]), Some(Arg(1)));
+    assert_eq!(sigmeth_next_gen(0.0), 1.0);
+    assert_eq!(sigmeth_next_gen(41.0), 42.0);
+    assert_eq!(sigmeth_next_gen(SIGMETH_GEN_WRAP - 1.0), 1.0);
+}
+
+/// `bp~`'s `ft1` / `ft2` reach its fc / q carriers (its creation values, feeding inlets 3 / 4) on their method inlet 1;
+/// `vcf~`'s `ft1` reaches its q inlet 2 through a `route ft1`.
+#[test]
+fn ft_methods_of_bp_and_vcf_are_routed() {
+    for mode in PD_MODES {
+        let (q, w) = drop_plain_inlet_messages_named(&meth("bp~ 1000 5", "ft1 800", mode));
+        assert!(w.is_empty(), "{:?}", w);
+        assert!(!q.nodes.iter().any(|n| n.name == "route"));
+        let cs = carriers(&q);
+        assert_eq!(cs.len(), 2);
+        let roles = [SigMethRole::BpFc, SigMethRole::BpQ];
+        for (j, (c, v)) in cs.iter().zip(["[Num(1000.0)]", "[Num(5.0)]"]).enumerate() {
+            assert_eq!(format!("{:?}", c.args), v);
+            assert!(q
+                .edges
+                .iter()
+                .any(|e| e.src_node == 3 && e.dst_node == c.index && e.dst_inlet == 1));
+            assert!(q
+                .edges
+                .iter()
+                .any(|e| e.src_node == c.index && e.dst_node == 0 && e.dst_inlet == 3 + j));
+            assert_eq!(sigmeth_role(&q, c.index), Some(roles[j]));
+            assert!(roles[j].takes_floats());
+        }
+        let (q, w) = drop_plain_inlet_messages_named(&meth("vcf~ 2", "ft1 4", mode));
+        assert!(w.is_empty(), "{:?}", w);
+        let r = q.nodes.iter().find(|n| n.name == "route").expect("a route");
+        assert_eq!(format!("{:?}", r.args), "[Sym(\"ft1\")]");
+        assert!(q
+            .edges
+            .iter()
+            .any(|e| e.src_node == r.index && e.dst_node == 0 && e.dst_inlet == 2));
+        assert!(carriers(&q).is_empty());
+    }
+}
+
+/// libpd / pdlang mode: a float into `bp~`'s q inlet 2 goes to its q carrier (which holds the creation q).
+#[test]
+fn q_inlet_of_bp_is_its_carrier() {
+    for mode in PD_MODES {
+        let (q, w) = drop_plain_inlet_messages_named(&pp("bp~ 1000 5", 2, false, mode));
+        assert!(w.is_empty(), "{:?}", w);
+        let cs = carriers(&q);
+        assert_eq!(cs.len(), 1);
+        assert_eq!(format!("{:?}", cs[0].args), "[Num(5.0)]");
+        assert!(q
+            .edges
+            .iter()
+            .any(|e| e.src_node == 4 && e.dst_node == cs[0].index));
+        assert!(q
+            .edges
+            .iter()
+            .any(|e| e.src_node == cs[0].index && e.dst_node == 0 && e.dst_inlet == 4));
+        assert!(!q.edges.iter().any(|e| e.dst_node == 0 && e.dst_inlet == 2));
+    }
+}
+
+/// A float into a filter's left inlet beside a signal stays ignored, with a warning that says it is a float; a message
+/// pdlang does not lower is named.
+#[test]
+fn a_float_beside_a_signal_warns_as_a_float() {
+    for mode in PD_MODES {
+        for (obj, msg) in [
+            ("rpole~ 0.9", "0.5"),
+            ("cpole~", "1"),
+            ("samphold~", "2"),
+            ("bp~ 1000 5", "3"),
+            ("vcf~ 2", "3"),
+        ] {
+            let (_, w) = drop_plain_inlet_messages_named(&meth(obj, msg, mode));
+            assert_eq!(w.len(), 1, "{:?} {}", mode, obj);
+            assert_eq!(w[0].name, super::super::warn::IGNORED_SIGNAL_MESSAGE);
+            let name = obj.split(' ').next().unwrap();
+            assert!(
+                w[0].text.contains(&format!(
+                    "a float into signal inlet 0 of `{}` is ignored",
+                    name
+                )),
+                "{}",
+                w[0].text
+            );
+        }
+        // A box that sends both: the float's warning, and the method's carriers.
+        let (q, w) = drop_plain_inlet_messages_named(&meth("rpole~", "set 0.5 \\, 0.25", mode));
+        assert_eq!(w.len(), 1);
+        assert!(
+            w[0].text.contains("a float into signal inlet 0"),
+            "{}",
+            w[0].text
+        );
+        assert_eq!(carriers(&q).len(), 2);
+        let (_, w) = drop_plain_inlet_messages_named(&meth("bp~ 1000 5", "clear", mode));
+        assert!(
+            w[0].text.contains(
+                "a `clear` message into signal inlet 0 of `bp~` is not lowered and is ignored"
+            ),
+            "{}",
+            w[0].text
+        );
+    }
+}
+
+/// The desugared patch as the lowering builds its plan from it (`insert_binop_vars`, `desugar_gui`).
+fn planned(p: &Patch) -> (Patch, super::super::ControlPlan) {
+    let (q, _) = drop_plain_inlet_messages_named(p);
+    let q = desugar_gui(&insert_binop_vars(&q));
+    let plan = super::super::ControlPlan::build(&q)
+        .expect("builds")
+        .expect("a plan");
+    (q, plan)
+}
+
+/// A `set` at load is the static schedule's: the generation carrier gets its first count and the value carrier the
+/// value, at the loadbang instant.
+#[test]
+fn a_method_at_load_sets_its_carriers_on_the_static_schedule() {
+    for mode in PD_MODES {
+        let (q, plan) = planned(&meth("rpole~ 0.9", "set 0.5", mode));
+        assert!(plan.queue.is_none(), "{:?}", mode);
+        let cs = carriers(&q);
+        for (c, v) in [(cs[0].index, 1.0f32), (cs[1].index, 0.5)] {
+            assert!(
+                plan.sigs.iter().any(|s| s.0 == c),
+                "{:?} carrier {}",
+                mode,
+                c
+            );
+            assert!(
+                plan.root_ops.iter().any(
+                    |o| matches!(o, super::super::CtlOp::SigSet { node, v: x } if *node == c && *x == v)
+                ),
+                "{:?} {}: {:?}",
+                mode,
+                c,
+                plan.root_ops
+            );
+        }
+        // `reset` with no argument: the count and 1e20.
+        let (q, plan) = planned(&meth("samphold~", "reset", mode));
+        let cs = carriers(&q);
+        for (c, v) in [(cs[2].index, 1.0f32), (cs[3].index, 1e20)] {
+            assert!(plan.root_ops.iter().any(
+                |o| matches!(o, super::super::CtlOp::SigSet { node, v: x } if *node == c && *x == v)
+            ));
+        }
+        assert!(!plan.root_ops.iter().any(
+            |o| matches!(o, super::super::CtlOp::SigSet { node, .. } if *node == cs[0].index || *node == cs[1].index)
+        ));
+    }
+}
+
+/// A `set` from a `[delay]` a receive restarts is the run-time queue's: the carriers are its message-driven `sig~`
+/// cells.
+#[test]
+fn a_method_from_a_delay_is_a_queue_cell() {
+    for mode in PD_MODES {
+        let p = pm(
+            &[
+                "cpole~",
+                "osc~ 300",
+                "loadbang",
+                "delay 10",
+                "msg set 0.5 0.1",
+                "dac~",
+                "r pin",
+            ],
+            &[
+                (1, 0, 0, 0),
+                (2, 0, 3, 0),
+                (6, 0, 3, 0),
+                (3, 0, 4, 0),
+                (4, 0, 0, 0),
+                (0, 0, 5, 0),
+            ],
+            mode,
+        );
+        let (q, plan) = planned(&p);
+        let qp = plan.queue.as_ref().expect("a queue plan");
+        for c in carriers(&q) {
+            assert!(
+                qp.sig_cells.iter().any(|(n, _)| *n == c.index),
+                "{:?} carrier {}",
+                mode,
+                c.index
             );
         }
     }

@@ -97,15 +97,16 @@ fn samphold_creation_args_are_unused() {
     );
 }
 
-/// BF-24 (DL07): a message beside a signal into samphold~ changes nothing: sh09 / sh10 render as the same patch
-/// without the message box.
+/// BF-24 (DL07): a message beside a signal into samphold~ changes nothing in hvcc mode: sh09 / sh10 render as the same
+/// patch without the message box. (Their messages are `set` / `reset`, which libpd / pdlang mode lower as Pd's methods:
+/// `desugar/sigscalar_tests.rs`, the suite's `pcmsg_v_samphold`.)
 #[test]
 fn samphold_message_beside_a_signal_is_ignored() {
     for rel in [
         "harness/forms/probes/f82_sh09.pd",
         "harness/forms/probes/f82_sh10.pd",
     ] {
-        let p = load(rel);
+        let p = pdparse::hvcc_mode(load(rel));
         let (with, _) = render(&p, BS, BLOCKS);
         let (q, w) = pdlang_control::control::drop_plain_inlet_messages(&p);
         assert_eq!(w.len(), 1, "{}: one warning", rel);
