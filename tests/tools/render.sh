@@ -30,7 +30,14 @@
 #   them); .out and .trace are left empty. A failed link is a result, as a refused compile. ARM_CPU=cortex-m7 (a
 #   derived `<row>-thumbv7em-m7` row, rules.mk) builds it with -mcpu=cortex-m7 and links it with host-thumbv7em-m7.o
 #   by $ARM_M7_CC (the Cortex-M7 with its double-precision FPU); the `decode` check reads the object, <name-mode>.o.
-# The reference host's sound-file loader (below) is built by the target's compiler; a C external, native only.
+# The reference host's sound-file loader (below) is built by the target's compiler; a C external, native only, unless
+# EXT_LIB names the target's C externals library.
+# EXT_LIB non-empty (a derived `<row>-extlib*` row, tools/cases.py ext_lib_rows) is the target's libpdlang_ext.a
+# (externals/build.sh, rules.mk): the object is linked with it in place of the shim and classes built here, the native
+# build for -march=x86-64 (a CPU with fused multiply-add would round the patch's own code otherwise than wasm32), the
+# wasm32 link with -lsetjmp (the shim's longjmp), the thumbv7em build with the OWL device flags (-fmath=host
+# -fprecision=single) and -emit-header (<name-mode>.h), linked with -Wl,--gc-sections; a thumbv7em build also writes
+# the header of the patch's native build, <name-mode>.native.h (the `header` check reads both).
 mode=$1 pd=$2 out=$3 events=$4
 base=${out%.out}
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -122,11 +129,23 @@ fi
 for w in $WERROR; do
   hostabi="$hostabi -Werror=$w"
 done
-rm -f "$base.info" "$base.devinfo" "$base.undef" "$base.O0.ll" "$base.ll"
+extlib= extlink=
+if [ -n "$EXT_LIB" ]; then
+  case $target in
+    native) extlib=-march=x86-64 ;;
+    wasm32) extlink=-lsetjmp ;;
+    thumbv7em) extlib="-fmath=host -fprecision=single -emit-header" extlink=-Wl,--gc-sections ;;
+  esac
+fi
+rm -f "$base.info" "$base.devinfo" "$base.undef" "$base.O0.ll" "$base.ll" "$base.h" "$base.native.h"
 "$PDLANG_BIN" "$pd" -fcompat="$mode" ${recv:+"$recv"} ${extpath:+"$extpath"} ${tflag:+"$tflag"} ${cpuflag:+"$cpuflag"} ${fmath:+"$fmath"} \
-  ${atoms:+"$atoms"} $hostabi -c -o "$base.o" 2> "$base.log"
+  ${atoms:+"$atoms"} $hostabi $extlib -c -o "$base.o" 2> "$base.log"
 rc=$?
 echo "pdlang-rc $rc" >> "$base.log"
+if [ "$rc" -eq 0 ] && [ -n "$EXT_LIB" ] && [ "$target" = thumbv7em ]; then
+  "$PDLANG_BIN" "$pd" -fcompat="$mode" ${recv:+"$recv"} ${extpath:+"$extpath"} ${atoms:+"$atoms"} $hostabi \
+    -march=x86-64 -emit-header -c -o "$base.native.o" 2>> "$base.log" || echo "native-header-rc $?" >> "$base.log"
+fi
 if [ -n "$info" ]; then
   "$PDLANG_BIN" dev param-info "$pd" > "$base.devinfo" 2>> "$base.log" || echo "dev-param-info-rc $?" >> "$base.log"
 fi
@@ -154,12 +173,14 @@ ext=
 if [ -n "$FMATH_HOST" ]; then
   ext=$FMATH_HOST
 fi
-if printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
+if [ -n "$EXT_LIB" ]; then
+  ext="$ext $EXT_LIB $extlink"
+elif printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
   # The shim's wasm32 and thumbv7em builds take their own flags (externals/build.sh: setjmp through wasm exception
-  # handling; the device's stdio-free formatter and pools). Only an hvcc-golden row builds for those targets, and hvcc
-  # hosts no C external, so none is built here.
+  # handling; the device's stdio-free formatter and pools): such a row links externals/build.sh's library (EXT_LIB),
+  # and an hvcc-golden row's, the other rows built for those targets, hosts none (hvcc refuses C externals).
   if [ "$target" != native ]; then
-    echo "render.sh: $pd: a C external (pdlang_ext_*) is linked for the native target only, not $target" >&2
+    echo "render.sh: $pd: a C external (pdlang_ext_*) is linked for the native target only, not $target, without EXT_LIB" >&2
     exit 1
   fi
   # shellcheck disable=SC2086

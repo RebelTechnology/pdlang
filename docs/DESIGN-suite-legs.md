@@ -33,7 +33,7 @@ Wall time: the leg's own `wall time` line in a recent warm full gate on one host
 | `plibpd_gate_run` x 2 (`:523-536`) | the driven OWL library patches vs vanilla Pd | `harness/plib/gate-patches.txt`, `$PDLANG_PLIB_SRC` | 24-25 each | stays (the Patch Library) | none |
 | `fmpd_gate_run` x 2 (`:568-582`) | FascinationMachine I-V vs vanilla Pd | `$PDLANG_FM_SRC`, `harness/baselines/fmpd-*.json` | 5 each | stays (FascinationMachine) | none |
 | `tests_run` (`:780-798`) | the suite (`make -C tests validate check`) and its tools' self-tests | `tests/` | 440-584 | (the suite) | none |
-| `extlib_run` (`:953-1050`) | the externals library for native / wasm32 / arm, the shim's formatter, the arm library's references and state size, the pools, 4 patches native vs wasm32 bit for bit, an lrshift~ thumbv7em link, `-emit-header` as C and C++ | `externals/`, `harness/testdata/extlib-cycle258/` (`:936`) | 8 | moves (all of it: no end-to-end part) | derived pd-mode targets with the library, checks on the library and the header |
+| `extlib_run` (`:953-1050`) | the externals library for native / wasm32 / arm, the shim's formatter, the arm library's references and state size, the pools, 4 patches native vs wasm32 bit for bit, an lrshift~ thumbv7em link, `-emit-header` as C and C++ | `externals/`, `harness/testdata/extlib-cycle258/` (`:936`; since step 4 `tests/patches/externals/pextlib_*.pd`) | 8 | moves (all of it: no end-to-end part) | derived pd-mode targets with the library, checks on the library and the header |
 | `vanilla_inv_run` (`:1401-1411`) | every box vanilla Pd 0.56-5 creates: Pd's result and pdlang's per mode vs the inventory; `docs/FORMS.md`'s section; `docs/VANILLA-SCOPE.md`'s scope | `harness/forms/vanilla-0.56-5.tsv`, libpd | 11-14 | moved (section 2; section 5 steps 1-2 built: the leg is gone) | a `compiles` check, family-wide arguments, a compile-only render |
 | `fm_gate_run` (`:1294-1314`) | FascinationMachine I-V vs hvcc native + emcc (`PARITY MATCH`) | `$PDLANG_FM_SRC`, the event dirs `:1291-1293` | 163 | stays | none |
 | `plib_gate_run` (`:1367-1379`) | the OWL library patches keep their verdict vs hvcc | `harness/plib/gate-patches.txt` | 115 | stays | none |
@@ -421,7 +421,36 @@ Definition of Done:
    0 lines or each explained (a line only the render ABI reaches is sweep_quick's, named).
 5. `gate worker` passes.
 
-### Step 4: extlib-rows (the externals library's targets as derived rows)
+### Step 4: extlib-rows (the externals library's targets as derived rows) -- built
+
+Built: the argument `EXT_LIB.<patch> := 1` (`tests/tools/cases.py` `ARGS`, `ext_lib_rows`) derives three rows from
+the patch's `-pdlang` row, each linked with `externals/build.sh`'s library for its target, which `tests/rules.mk`
+builds once a run into `$BUILD/extlib/{native,wasm32,arm}/libpdlang_ext.a` (explicit targets, built again when a
+file of `externals/` they come from changes; an order-only prerequisite of the rows' outputs); `tools/render.sh`
+(`EXT_LIB=<library>`) links it in place of the shim and classes it builds for a native row. `<row>-extlib`: the
+row's build for `-march=x86-64` with the native library, `exact` and `trace` against `<row>.out`, not `level` as
+section 3 planned: the library's `-O2` IEEE builds of `lrshift~` and `choice` render the same bits as libpd.a's
+`-O3 -ffast-math` ones the row links (measured on the 4 patches; the report noted them bit-identical under
+`level`), and `validate.py` refuses `EXT_LIB` on a patch with a `bob~`, whose filter does differ. Since the trace is
+judged too, the `choice` patch's heap-full post, which its `-pdlang` row's `trace-extra` finds, is proved in the
+library build. `<row>-extlib-wasm32`: the wasm32 build with the wasm32 library and `-lsetjmp`, under wasmtime,
+`exact` and `trace` against `<row>-extlib.out`. `<row>-extlib-thumbv7em`: `--target=thumbv7em-none-eabihf
+-fmath=host -fprecision=single -emit-header`, linked with the arm library and `-Wl,--gc-sections`, never run, `link`
+and the new check `tests/checks/header` (the header names `libpdlang_ext.a` and each `<class>_setup` of
+`<row>.undef`; `<row>.native.h`, the `-march=x86-64` build's header `render.sh` writes beside it, compiles with
+`gcc` and `g++ -fsyntax-only -Wall -Werror -I include`). The 4 patches moved to
+`tests/patches/externals/pextlib_*.pd` with `-libpd` / `-pdlang` rows vs libpd, all `exact`, `trace` but
+`pextlib_f_choice_heapfull`'s `trace-extra` with its post (two `deviations.tsv` lines), `EXT_PATH :=
+externals/descriptors` as the leg compiled them, and `EXT_LIB`; `make validate` counts `12 C externals library rows
+from 4 arguments`. `ROWS='pextlib_* p249* p250* p251* p252* p259*'` passes 284 checks of 144 rows; a planted one-ulp
+sample in `pextlib_c_lrshift_phasor-pdlang-extlib-wasm32.out` fails `exact`, a header without `lrshift_tilde_setup`
+fails `header`. The leg reads `EXTLIB_PROBES=tests/patches/externals`, its patches `pextlib_*.pd`, and passes. The
+noise~ patch takes no `--noise-seed` in the suite, so covdiff of the leg's 10 compiles (the base's leg with the
+instrumented pdlang) against the rows lists 2 compiler lines, `crates/pdlang-codegen/src/lower/build.rs` the
+supplied-seed branch, and 10 driver lines, `parse_seeds` / `--noise-seed=` and `mod.rs`'s branch for an `-o` with a
+directory part: cyclone-ext still compiles a noise~ patch with `-c --noise-seed=1` (`pextlib_b_avg_noise` of the
+pdlang-cyclone repo), and the driver's unit tests pin the `-o` branch. Behaviour coverage 482 of 791 cells (60.9%),
+unchanged. The line numbers below are those of the tree before the step.
 
 Facts:
 - `ci/run.sh:1002-1030`: each patch of `harness/testdata/extlib-cycle258/` built `-fcompat=pdlang -march=x86-64
@@ -455,13 +484,16 @@ Definition of Done:
 
 ### Step 5: extlib-leg (the library checks into the tests leg; delete the leg)
 
-Facts:
-- `ci/run.sh:959-1000`: classes vs descriptors, the three builds (4 `ok` lines each), `harness/test_pdshim_fmt.c`,
-  the arm library's `nm -u` (no `vsnprintf` ... `fopen`) and `pdshim.o`'s `S` below 100000 bytes,
-  `harness/ext_pool_check.sh` and `--self-test`.
-- `ci/run.sh:1142`: the `cyclone_ext` tier calls `ext_pool_check.sh --classes`; `harness/ext_pool_main.inc` is its
+Facts (the tree after step 4):
+- `ci/run.sh:905-1001` `extlib_run`, its call in `full` `:302`, the `extlib` tier `:1005-1014`; `:912-952`:
+  classes vs descriptors, the three builds (4 `ok` lines each), `harness/test_pdshim_fmt.c`, the arm library's
+  `nm -u` (no `vsnprintf` ... `fopen`) and `pdshim.o`'s `S` below 100000 bytes, `harness/ext_pool_check.sh` and
+  `--self-test`; `:954-999` the patches, which step 4's `EXT_LIB` rows judge.
+- `tests/rules.mk` builds the three libraries already (`EXT_LIBS`, `$BUILD/extlib/<target>/libpdlang_ext.a`, with
+  `classes.txt` and `obj/pdshim.o` beside each): `make -C tests extlib` can check those.
+- `ci/run.sh:1094`: the `cyclone_ext` tier calls `ext_pool_check.sh --classes`; `harness/ext_pool_main.inc` is its
   generated host's include.
-- `ci/run.sh:785-788`: the tests leg's self-tests.
+- `ci/run.sh:736-739`: the tests leg's self-tests.
 
 Work: `tests/tools/extlib.sh` and `make -C tests extlib` (the checks above), run by `tests_run`;
 `test_pdshim_fmt.c`, `ext_pool_check.sh` and `ext_pool_main.inc` move to `externals/` (`git mv`; `cyclone_ext`
@@ -477,7 +509,8 @@ Definition of Done:
 2. `grep -n 'extlib_run' ci/run.sh` finds nothing; `ci/run.sh cyclone-ext` still runs the pool check from its new
    path (its log line).
 3. `make -C tests check ROWS='pextlib_*'` passes.
-4. covdiff: the leg ran no compile the suite does not (step 4's rows): 0 lines.
+4. covdiff: the leg ran no compile the suite does not (step 4's rows): no line but the 12 step 4 named (the
+   `--noise-seed=` and `-o <dir>/` driver paths).
 5. `gate worker` passes.
 
 ### Steps 6 and 7: inexact-single and inexact-host (the inexact probes)

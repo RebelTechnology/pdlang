@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""header <row> <out>: the C header of a C externals library row's build (a `<row>-extlib-thumbv7em` row,
+tools/cases.py ext_lib_rows) names the library to link and each class's setup symbol, and the header of the same
+patch built for the host is C and C++. Reads what tools/render.sh writes for such a row: <row>.log (the compiler's
+`pdlang-rc N`), <row>.h (`-emit-header` of the thumbv7em build), <row>.undef (its object's undefined symbols: each
+`<class>_setup` it imports, `pdlang_ext_*` aside) and <row>.native.h (`-emit-header` of the `-march=x86-64` build).
+Fails on a refused compile, a missing header, an object that imports no setup symbol, a thumbv7em header without
+`libpdlang_ext.a` or one of the setup symbols, and a native header that `gcc` or `g++ -fsyntax-only -Wall -Werror -I
+include` does not compile (a C file that includes it and defines an empty main)."""
+import os
+import subprocess
+
+import _dsp
+
+name, row, (out,), _ = _dsp.args(1, 0)
+base = out[:-len(".out")]
+log = open(base + ".log").read()
+rc = int(log.split("pdlang-rc ", 1)[1].split()[0])
+if rc != 0:
+    first = log.strip().splitlines()[0] if log.strip() else ""
+    _dsp.result(name, row, False, f"pdlang rc {rc}: {first!r}")
+for h in (base + ".h", base + ".native.h"):
+    if not os.path.isfile(h):
+        _dsp.result(name, row, False, f"no header {h} (the -emit-header compile did not write it)")
+setups = sorted(s for s in open(base + ".undef").read().split() if s.endswith("_setup") and not
+                s.startswith("pdlang_ext_"))
+if not setups:
+    _dsp.result(name, row, False, f"the object imports no <class>_setup ({base}.undef): no C external to name")
+text = open(base + ".h").read()
+missing = [s for s in ["libpdlang_ext.a", *setups] if s not in text]
+if missing:
+    _dsp.result(name, row, False, f"{base}.h does not name {', '.join(missing)}")
+root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+src = base + ".hdr.c"
+with open(src, "w") as f:
+    f.write(f'#include "{os.path.abspath(base + ".native.h")}"\nint main(void) {{ return 0; }}\n')
+for cc in (["gcc"], ["g++", "-x", "c++"]):
+    r = subprocess.run([*cc, "-fsyntax-only", "-Wall", "-Werror", "-I", os.path.join(root, "include"), src],
+                       capture_output=True, text=True)
+    if r.returncode:
+        err = (r.stderr.strip().splitlines() or ["(no output)"])[0]
+        _dsp.result(name, row, False, f"the native header is not {'C++' if cc[0] == 'g++' else 'C'}: {err!r}")
+_dsp.result(name, row, True, f"names libpdlang_ext.a and {' '.join(setups)}; the native header is C and C++")

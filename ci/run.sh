@@ -82,7 +82,7 @@
 #                     # MIDI probes, hvmidi.mk); FAIL on a validate error, a FAIL or a missing result
 #   ci/run.sh extlib  # GATED, a leg of `full` after tests: the library a user links with a patch that has C externals
 #                     # (`externals/build.sh native|wasm32|arm <outdir>`: the shim and the 3 built-in classes). Each patch of
-#                     # harness/testdata/extlib-cycle258 (`lrshift~`, `choice`) is compiled, linked with it and rendered
+#                     # tests/patches/externals/pextlib_*.pd (`lrshift~`, `choice`) is compiled, linked with it and rendered
 #                     # natively and on wasm32 under wasmtime: the renders equal bit for bit, both channels audible; an `lrshift~`
 #                     # patch compiled for thumbv7em with the OWL device flags links with the arm library (not run: D16); its
 #                     # `-emit-header` names the library and compiles as C. The arm library is also checked: it references no
@@ -865,8 +865,9 @@ EXT_CORE_DESCRIPTORS="${EXT_CORE_DESCRIPTORS:-$ROOT/externals/descriptors}"
 # extlib: GATED, a leg of `full` after tests. The library a user links with a patch that has C externals
 # (externals/build.sh) for the three targets: `native`, `wasm32` and `arm` each build the shim and every built-in class
 # (3; the list `build.sh classes` prints is checked against the descriptors of externals/descriptors/). Every patch of
-# $EXTLIB_PROBES (harness/testdata/extlib-cycle258: `lrshift~` driven from phasor~ / noise~ / sig~, and a `choice` patch
-# whose heap fills; an externals library's patches are cyclone-ext's) is compiled with `-fcompat=pdlang`,
+# $EXTLIB_PROBES named pextlib_*.pd (tests/patches/externals/, the compliance suite's patches of the library, which
+# derive its rows there too: `lrshift~` driven from phasor~ / noise~ / sig~, and a `choice` patch whose heap fills; an
+# externals library's patches are cyclone-ext's) is compiled with `-fcompat=pdlang`,
 # linked with the library and rendered natively (harness/pdlang_ctx_shim.c, 94 blocks of 512 frames) and for wasm32
 # under $WASMTIME (harness/pdlang_ctx_shim_wasm.c, the same geometry): the two renders must be equal bit for bit, both
 # channels audible, and the print lines of the two runs equal (the `choice` patch posts once when its heap is full, so
@@ -884,7 +885,7 @@ EXT_CORE_DESCRIPTORS="${EXT_CORE_DESCRIPTORS:-$ROOT/externals/descriptors}"
 # must fail naming the pool. harness/test_pdshim_fmt.c compiles
 # the shim's own formatter on the host and compares it with vsnprintf. Not a vs-libpd leg: the classes' own audio
 # against libpd is the compliance suite's (tests/cases/externals.mk).
-EXTLIB_PROBES="${EXTLIB_PROBES:-$HARNESS/testdata/extlib-cycle258}"
+EXTLIB_PROBES="${EXTLIB_PROBES:-$ROOT/tests/patches/externals}"
 
 # extlib_audible FILE: both channels of a 94 x 512 render hold a sample above 1e-3
 extlib_audible () {
@@ -950,8 +951,8 @@ extlib_run () {  # $1 = pdlang binary
   tail -n 1 "$w/ext_pool_selftest.log"
   [ "$rc" = 0 ] || { cat "$w/ext_pool_selftest.log"; fail "extlib: the self-test of harness/ext_pool_check.sh failed"; }
 
-  say "extlib: each patch of $EXTLIB_PROBES, native vs wasm32 under wasmtime (bit for bit)"
-  for p in "$EXTLIB_PROBES"/*.pd; do
+  say "extlib: each patch $EXTLIB_PROBES/pextlib_*.pd, native vs wasm32 under wasmtime (bit for bit)"
+  for p in "$EXTLIB_PROBES"/pextlib_*.pd; do
     b=$(basename "$p" .pd)
     nprobe=$((nprobe + 1))
     seed=""
@@ -978,7 +979,7 @@ extlib_run () {  # $1 = pdlang binary
     esac
     echo "extlib: $b: native == wasm32 (bit for bit), audible, $(grep -c 'pdlang_host_print' "$w/$b.w.err") print lines"
   done
-  [ "$nprobe" -ge 4 ] || fail "extlib: only $nprobe patches in $EXTLIB_PROBES (at least 4)"
+  [ "$nprobe" -ge 4 ] || fail "extlib: only $nprobe patches $EXTLIB_PROBES/pextlib_*.pd (at least 4)"
 
   say "extlib: an lrshift~ patch compiled for thumbv7em (OWL flags) links with the arm library (linked, not run: D16)"
   p="$EXTLIB_PROBES/pextlib_c_lrshift_phasor.pd"

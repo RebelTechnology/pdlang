@@ -38,7 +38,9 @@ or the file's own family (cases/<family>.mk: every patch of the file's rows; a p
   `.gui` events performed, each displayed value a trace line), and the rows are judged against
   golden/libpd-gui/<patch>.out, the GUI oracle's render (tests/oracle/libpd_gui.c);
 - `ARM_CPU.<patch> := <cpu>`: the patch's hvcc-golden row also derives a thumbv7em row built and linked for that
-  CPU (ARM_CPUS: `cortex-m7` -> `<patch>-hvcc-thumbv7em-m7`, derived_rows).
+  CPU (ARM_CPUS: `cortex-m7` -> `<patch>-hvcc-thumbv7em-m7`, derived_rows);
+- `EXT_LIB.<patch> := 1`: the patch's pdlang row also derives the rows linked with the C externals library of
+  externals/build.sh, one per target (ext_lib_rows).
 The names derived.mk writes (GENERATED) are never written by hand.
 
 An attribute that decides how an hvcc golden is rendered is part of its path (golden_dir):
@@ -69,7 +71,20 @@ fmath_host_rows(rows, paths) -> the rows built with -fmath=host, `<row>-fmathhos
 of a FMATH_HOST patch: the row's build with every transcendental maths call made through the host's pdlang_* import,
 linked with the libm map (examples/host-c/hostmath_libm.c, each import its libm function), judged against the row's
 own render, `<row>.out`, by the argument's checks (`exact`, `trace`: byte for byte; `nolibm`: no transcendental libm
-call left, a pdlang_* import for each the row's build makes). read(paths, derived=True) returns them last.
+call left, a pdlang_* import for each the row's build makes). read(paths, derived=True) returns them after the
+host-block rows.
+
+ext_lib_rows(rows, paths) -> the rows linked with the C externals library (externals/build.sh native|wasm32|arm,
+one libpdlang_ext.a per target, which rules.mk builds once a run), for the `<patch>-pdlang` row of each EXT_LIB patch:
+`<row>-extlib`, the row's build for `-march=x86-64` linked with the native library, judged against the row's own
+render, `exact` and `trace` (the library builds every class at -O2 with IEEE arithmetic, the row's render a class
+libpd.a has with libpd.a's -O3 -ffast-math: one bit pattern for lrshift~ and choice, measured; bob~'s filter differs
+in its last bits, so an EXT_LIB patch holds no bob~); `<row>-extlib-wasm32`, the wasm32 build linked with the wasm32 library and run under
+wasmtime, judged `exact` and `trace` against `<row>-extlib.out` (native and wasm32 bit for bit); and
+`<row>-extlib-thumbv7em`, the thumbv7em build with the OWL device flags (`-fmath=host -fprecision=single`) linked
+with the arm library and `-Wl,--gc-sections`, never run, the checks `link` and `header` (its `-emit-header` names the
+library and each setup symbol, and the native build's header is C and C++). read(paths, derived=True) returns them
+last.
 
 A check argument naming a golden (`golden/libpd/<patch>.out` or the patch's hvcc golden, after `$^`) is a second
 golden of its row, the one that check compares with (`trace-differs` on a negative row): goldens() lists it with the
@@ -96,7 +111,7 @@ CHECK = re.compile(r"^\t(\S+) \$@ \$\^(.*)$")
 # An argument line, `<NAME>.<key> := <value>` (any NAME: one not in ARGS is an error).
 ARG = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\.(\S+)\s*:=\s*(.*)$")
 ARGS = ("RECEIVE_ALL", "EXT_PATH", "WASM_GOLDEN", "FMATH_HOST", "HOST_BLOCKS", "HOST_ATOMS", "HOST_PENDING",
-        "HOST_MAX_ATOMS", "HOST_SEND", "HOST_GUI", "WERROR", "COMPILE_ONLY", "ARM_CPU")
+        "HOST_MAX_ATOMS", "HOST_SEND", "HOST_GUI", "WERROR", "COMPILE_ONLY", "ARM_CPU", "EXT_LIB")
 # The arguments whose key may be the row file's own family (every patch of its rows) as well as a patch.
 FAMILY_ARGS = ("RECEIVE_ALL", "HOST_BLOCKS", "WERROR", "COMPILE_ONLY")
 # The GUI oracle's golden of a HOST_GUI patch's libpd / pdlang rows.
@@ -120,6 +135,10 @@ DECODE_CHECK = "decode"
 HB = "-hb"
 # The -fmath=host rows (fmath_host_rows): `<row>-fmathhost`, from the FMATH_HOST arguments.
 FMATH = "-fmathhost"
+# The C externals library rows (ext_lib_rows): `<row>-extlib`, `<row>-extlib-wasm32`, `<row>-extlib-thumbv7em`, from
+# the EXT_LIB arguments, and the thumbv7em one's check beside `link`.
+EXTLIB = "-extlib"
+HEADER_CHECK = "header"
 
 
 def golden_dir(g):
@@ -211,6 +230,7 @@ def read(paths, derived=False):
         rows.extend(derived_rows(written, wasm_golden_patches(paths), arm_cpus(paths)))
         rows.extend(host_block_rows(written, paths))
         rows.extend(fmath_host_rows(written, paths))
+        rows.extend(ext_lib_rows(written, paths))
     return rows, errors
 
 
@@ -332,6 +352,25 @@ def fmath_host_rows(rows, paths):
     return out
 
 
+def ext_lib_rows(rows, paths):
+    """The C externals library rows of each EXT_LIB patch's `<patch>-pdlang` row: `<row>-extlib` (`exact`, `trace`
+    against `<row>.out`), `<row>-extlib-wasm32` (`exact`, `trace` against `<row>-extlib.out`) and
+    `<row>-extlib-thumbv7em` (`link`, `header`)."""
+    marked = set(arguments(paths)[0]["EXT_LIB"])
+    out = []
+    for row, _, checks in rows:
+        patch, _, mode = row.rpartition("-")
+        if mode != "pdlang" or patch not in marked:
+            continue
+        where = checks[0][2] if checks else "?"
+        nat, wasm, arm = row + EXTLIB, row + EXTLIB + WASM32, row + EXTLIB + THUMBV7EM
+        same = [("exact", [], where), ("trace", [], where)]
+        out.append((nat, [nat + ".out", row + ".out"], list(same)))
+        out.append((wasm, [wasm + ".out", nat + ".out"], list(same)))
+        out.append((arm, [arm + ".out"], [("link", [], where), (HEADER_CHECK, [], where)]))
+    return out
+
+
 def arg_goldens(checks):
     return [a for _, args, _ in checks for a in args if a.startswith("golden/") and a.endswith(".out")]
 
@@ -406,7 +445,7 @@ if __name__ == "__main__":
     written = read(args)[0]
     if sys.argv[1] == "--derived-mk":
         rows = (derived_rows(written, wasm_golden_patches(args), arm_cpus(args)) + host_block_rows(written, args)
-                + fmath_host_rows(written, args))
+                + fmath_host_rows(written, args) + ext_lib_rows(written, args))
     if match is not None:
         rows = matching(rows, match)
     if sys.argv[1] == "--host-blocks":

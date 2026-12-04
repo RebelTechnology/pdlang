@@ -37,7 +37,11 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   one of another patch); `n136_pd_outlet_order-hvcc` holds that hvcc mode does not give Pd's outlet order (vs
   libpd's golden) beside its `trace` against hvcc's. It needs no `deviations.tsv` line. `link` (the thumbv7em rows, below) passes when the compile and the link both exited 0, from the
   row's `.log`. `decode <cpu>` (an `ARM_CPU` row, below) passes when every instruction of the row's object decodes for
-  that CPU (no `<unknown>` in `llvm-objdump -d`). `nolibm` (the `-fmathhost` rows, below) passes when the row's object calls no transcendental libm
+  that CPU (no `<unknown>` in `llvm-objdump -d`). `header` (an `EXT_LIB` patch's `-extlib-thumbv7em` row, below)
+  passes when the build's `-emit-header` output, `<row>.h`, names `libpdlang_ext.a` and each `<class>_setup` the
+  object imports (`<row>.undef`), and the header of the patch's native build (`-march=x86-64`, `<row>.native.h`,
+  which `tools/render.sh` writes beside it) compiles with `gcc` and `g++ -fsyntax-only -Wall -Werror -I include`;
+  a refused compile or a missing header fails it. `nolibm` (the `-fmathhost` rows, below) passes when the row's object calls no transcendental libm
   function and imports `pdlang_<name>` for each one the default build calls, from both builds' undefined symbols
   (`<row>.undef`, which `tools/render.sh` writes for every compiled object); a refused compile fails it. `fma` holds
   hvcc mode's fused multiply-add and fast-math bars on a `-hvcc` row's build and on its derived wasm32 and thumbv7em
@@ -218,6 +222,24 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
     `llvm-objdump -d --triple=thumbv7em-none-eabihf --mcpu=cortex-m7`, no `<unknown>`; the M7 has double precision,
     so `.f64` is allowed). `hvsignal-test-osc` has it: the full gate's Cortex-M7 link of `test-osc.pd` moved here.
     `make validate` fails on another CPU and on a patch with no `-hvcc` row against its hvcc golden.
+  - `EXT_LIB.<patch> := 1`: a patch with C externals (`cases/externals.mk`'s `pextlib_*`) whose `-pdlang` row also
+    derives three rows no row file writes, each linked with the C externals library a user links,
+    `externals/build.sh native|wasm32|arm <outdir>` (`libpdlang_ext.a`: the shim and every built-in class), in place
+    of the classes `tools/render.sh` builds for a native row (`tools/cases.py` `ext_lib_rows`, their rules in
+    `$BUILD/derived.mk`). The three libraries are built once a run into `$BUILD/extlib/<target>/` (`rules.mk`), an
+    order-only prerequisite of the rows' outputs, and again when a file of `externals/` they are built from changes.
+    `<row>-extlib` is the row's build for `-march=x86-64` (a CPU with fused multiply-add would round the patch's own
+    code otherwise than wasm32) linked with the native library, judged `exact` and `trace` against the row's own
+    render, `<row>.out` (the library builds each class at `-O2` with IEEE arithmetic, the row's render a class
+    libpd.a has with its `-O3 -ffast-math`: the same bits for `lrshift~` and `choice`); `<row>-extlib-wasm32` its
+    wasm32 build linked with the wasm32 library (and `-lsetjmp`, the shim's longjmp) and run under wasmtime, `exact`
+    and `trace` against `<row>-extlib.out`, so the two targets render bit for bit alike and post the same lines (the
+    heap-full post of `pextlib_f_choice_heapfull`, which its `-pdlang` row's `trace-extra` finds, is in both);
+    `<row>-extlib-thumbv7em` its thumbv7em build with the OWL device flags (`-fmath=host -fprecision=single
+    -emit-header`) linked with the arm library and `-Wl,--gc-sections` by `arm-none-eabi-gcc`, never run, the checks
+    `link` and `header` (below). `make validate` fails on another value, on a patch with no `-pdlang` row, and on a
+    patch with a `bob~` box (libpd.a builds its filter with `-O3 -ffast-math`, which moves its last bits: its
+    `-extlib` row could not be exact); its summary counts the rows, and `ROWS='%-extlib*'` selects them.
   - `WASM_GOLDEN.<patch> := 1`, `FMATH_HOST.<patch> := <check>...` and `HOST_BLOCKS.<name> := <N>...`: the emcc
     golden of a patch's wasm32 row, its `-fmathhost` rows and the host-block rows (below, "Targets", "Maths from the
     host", "Host blocks").
@@ -366,7 +388,8 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   runs the pedal, decision D16), and its check `link` fails on a refused compile or a failed link (its `.log`); a
   row with the `fma` check gives it to its thumbv7em row too, which there also reads the object.
   `make validate` and the report count them (`ROWS='%-hvcc-*'` selects them). A C external is linked for the native
-  target only (`tools/render.sh` fails the wasm32 or thumbv7em render of a patch hosting one: hvcc hosts none). The
+  target only (`tools/render.sh` fails the wasm32 or thumbv7em render of a patch hosting one: hvcc hosts none),
+  except in an `EXT_LIB` patch's rows, which link `externals/build.sh`'s library for each target (above). The
   native hvcc golden stands for the wasm oracle of decision D54 (hvcc's C built with emscripten and run under
   wasmtime): `make golden-wasm-check` builds hvcc's C with `em++ -O2 -sSTANDALONE_WASM` (`oracle/hvcc_render.sh` with
   `HVCC_TARGET=wasm32`; `oracle/hvcc_wasm_stdio.h` gives its renderer the standard streams for files, which

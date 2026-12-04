@@ -4,9 +4,10 @@
 # object leaves undefined, the class's C from externals/src/<library>/, built with libpd.a's flags (-O3 -ffast-math)
 # when libpd.a defines the class, so every row matches Pd bit for bit. One rule per patch; each row checks the audio
 # (`exact`) and the print trace (`trace`). No row needs --ext-path; the two `_zz` patches (p249_zz_core_units,
-# p250_zzz_core_control, between them all three classes) are built with --ext-path=externals/descriptors (their
-# EXT_PATH arguments), the copies of the built-in descriptors a library user passes, which leave the classes built in
-# (docs/DESIGN-externals.md 2.10). hvcc mode refuses these classes and has no row here.
+# p250_zzz_core_control, between them all three classes) and the `pextlib` ones are built with
+# --ext-path=externals/descriptors (their EXT_PATH arguments), the copies of the built-in descriptors a library user
+# passes, which leave the classes built in (docs/DESIGN-externals.md 2.10). hvcc mode refuses these classes and has
+# no row here.
 # The externals of another library (cyclone's, the pdlang-cyclone repo) are that library's tests (ci/run.sh cyclone-ext).
 
 # The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments"), each written only where it
@@ -14,6 +15,14 @@
 EXT_PATH.p249_zz_core_units := externals/descriptors
 EXT_PATH.p250_zzz_core_control := externals/descriptors
 HOST_BLOCKS.p252f_series := 37 32 480
+EXT_PATH.pextlib_c_lrshift_phasor := externals/descriptors
+EXT_PATH.pextlib_d_lrshift_noise := externals/descriptors
+EXT_PATH.pextlib_e_lrshift_sig := externals/descriptors
+EXT_PATH.pextlib_f_choice_heapfull := externals/descriptors
+EXT_LIB.pextlib_c_lrshift_phasor := 1
+EXT_LIB.pextlib_d_lrshift_noise := 1
+EXT_LIB.pextlib_e_lrshift_sig := 1
+EXT_LIB.pextlib_f_choice_heapfull := 1
 
 # p251: lrshift~: shifts 0, 1, 16, 63 (the largest in a block), 64 and 100 (past it), -5 and -64, no argument, a chain
 # of two, a host message ([r fq], p251k_hostfreq.events) driving the source's frequency and the unit inside a [pd sub]
@@ -280,3 +289,28 @@ p250_k_refused_symbol-libpd p250_k_refused_symbol-pdlang:
 
 p250_l_refused_lrshift-libpd p250_l_refused_lrshift-pdlang:
 	refused $@ $^ 'is a method call of the C external, and methods of C externals are not lowered yet'
+
+# pextlib: the patches a user links with the C externals library of externals/build.sh (docs/USER-GUIDE.md "C
+# externals"): lrshift~ 5 on a phasor~, lrshift~ -3 on a noise~, lrshift~ 1 on a phasor~ times a sig~, and a choice
+# whose heap fills (a [metro 1] adds a 10-float template every ms; a `list 1 0` at 800 ms). Each is built as the
+# library's user builds it, with --ext-path=externals/descriptors (the built-in classes stay built in), and has
+# EXT_LIB, so its pdlang row also derives the library rows (tools/cases.py ext_lib_rows): the native build linked
+# with the native library against the row's own render, its wasm32 build with the wasm32 library bit for bit against
+# that, and its thumbv7em build with the OWL device flags linked with the arm library, with the `header` check.
+# pextlib_f's trace is checked with pdlang's heap-full post (docs/DESIGN-compat.md `ext-heap-cap`; Pd has no cap)
+# left out, as p259z_heap_cap's.
+pextlib_c_lrshift_phasor-libpd pextlib_c_lrshift_phasor-pdlang: golden/libpd/pextlib_c_lrshift_phasor.out
+	exact $@ $^
+	trace $@ $^
+
+pextlib_d_lrshift_noise-libpd pextlib_d_lrshift_noise-pdlang: golden/libpd/pextlib_d_lrshift_noise.out
+	exact $@ $^
+	trace $@ $^
+
+pextlib_e_lrshift_sig-libpd pextlib_e_lrshift_sig-pdlang: golden/libpd/pextlib_e_lrshift_sig.out
+	exact $@ $^
+	trace $@ $^
+
+pextlib_f_choice_heapfull-libpd pextlib_f_choice_heapfull-pdlang: golden/libpd/pextlib_f_choice_heapfull.out
+	exact $@ $^
+	trace-extra $@ $^ "^pdlang: choice heap full \(16412 bytes requested\), message dropped"
