@@ -1,6 +1,7 @@
 # DESIGN — delay lines (`delwrite~` / `delread~`), cycle 31 (R25)
 
-Status: **design + proven model, no compiler code.** Model: `harness/delay_model.py`; evidence:
+Status: **design + proven model, no compiler code.** Model: `harness/delay_model.py` (deleted with the `ci/run.sh
+model` tier; readable as `git show 3539ec72:harness/delay_model.py`); evidence:
 `35ea9b65:harness/evidence/delay-model-cycle31.txt` (+ `delay-model-cycle31/`). All hvcc paths below are under
 `../owl-hvcc-migration/upstream/hvcc/hvcc/`; `gen:` = the seed-pinned generated `Heavy_heavy.cpp` of the verbatim
 `tests/pd/signal/test-delwrite.pd` (`harness.hvcc_generate_c(pd, dir, 1)`, sha256 prefix `a16d9930e0914aeb`).
@@ -62,7 +63,7 @@ graph, not assume write-first.
 
 ## 3. Proof (model vs hvcc), all in `pdlang-ci:c30`
 
-`bash ci/container.sh run python3 harness/delay_model.py --emcc` → verbatim patch, differing float32 samples:
+`bash ci/container.sh run python3 harness/delay_model.py --emcc` (in a worktree of 3539ec72) → verbatim patch, differing float32 samples:
 
 | geometry (sr/bs/blocks) | table size | D | delay | vs native hvcc | vs emcc hvcc |
 |---|---|---|---|---|---|

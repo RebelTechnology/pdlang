@@ -80,8 +80,8 @@ gives other ports.
 
 ## Tiers
 
-`full` is the acceptance gate; `quick` is the one to run while working. Every tier except `quick`,
-`model` and `ctlvec` starts with `cargo build` (debug; `bench` builds release). A tier marked
+`full` is the acceptance gate; `quick` is the one to run while working. Every tier except `quick`
+starts with `cargo build` (debug; `bench` builds release). A tier marked
 "leg of `full`" runs the same check `full` runs, on its own. Times are measured values on the
 16-core host with a warm cargo build and reference store; they grow with the corpora.
 
@@ -101,8 +101,6 @@ gives other ports.
 | `inexact-gate` | The inexact leg of `full`: `leg.py --gate` on `pdlang+fmath=host`, `libpd+fmath=host`, `hvcc+fmath=host`, `pdlang+fprecision=single`, `libpd+fprecision=single`, `pdlang+fprecision=single+fmath=host` and `libpd+fprecision=single+fmath=host`; also fails on a library / FM row without a patch-level limit that is not one of leg.py's `REPORT_ONLY`. Without `PDLANG_OWLPROG_SRC` there is no OWL map, so it skips the `fmath=host` specs (naming them) but still runs the two `fprecision=single` specs that need no map. | yes | ~100 s warm |
 | `fm-gate`, `plib-gate [plib_report.py args]` | The FascinationMachine / OWL library parity legs vs hvcc. | yes | not timed here |
 | `example` | The user-guide leg. | yes | |
-| `model` | Pure-Python sample-exact specs of hvcc vs the native and emcc hvcc oracles: `harness/delay_model.py --emcc` (verbatim `test-delwrite.pd`), `harness/control_model.py --emcc --schedule --mutants` (`test-line`, `test-phasor-signal`, `test-phasor-control`) and `harness/control_timed_model.py --hvcc --emcc --mutants` (hvcc's timed control output, `docs/DESIGN-control-timed.md`: the 6 timed `tests/pd/control` vectors and 8 probes line-exact, a negative probe rejected). Fails on a non-zero exit, a missing `MODEL EXACT` / `TIMED MODEL EXACT`, a non-zero `diff_native` / `diff_emcc` / `schedule_vs_model`, or a mutant that changes nothing (`diff_emcc_vs_native` and `mutant_*` counts are reported, not gated). No pdlang build. Not in `full`. | yes | ~100 s |
-| `ctlvec [control_vectors.py args]` | hvcc side only, no pdlang: every `_test_control_patch*` call in hvcc's `tests/test_control.py` run as hvcc's framework runs it (template main, x86 flavours HV_SIMD_NONE / SSE / SSE_FMA / AVX, gcc by default), stdout vs `<stem>.golden.txt`, plus the per-object inventory. Exit 0 iff the runner self-test passes and every call produced a row; hvcc's own DIFFs and crashes are findings. Extra args added (`--cc clang`, `--only test_metro`, `--strict`, `--json FILE`, `--inventory-only`). Not in `full`. | no | ~4 min |
 | `pdref [pdref.py args]` | Report: vanilla Pd (libpd, rendered `--n-pd` times, default 2) vs hvcc vs pdlang, native, per row of `harness/corpus.txt` (`--rows FILE` to replace it) at the sweep's geometries: per-channel SNRs, the intra-Pd SNR (`pd-unstable` below 90 dB), a band summary, and a lag / first-difference report for rows below 90 dB. `--pdlang-arg ARG` (repeatable) adds ARG to pdlang's argv, e.g. `--pdlang-arg=-fcompat=libpd`; without it pdlang renders in its default mode. Renders kept under `$SCRATCH_DIR/pdlang_pdref/<row>/`. Exit ≠ 0 only on a runner error. | no | long on the whole corpus |
 | `plibpd [plibpd.py args]` | Report: the driven OWL library leg's renders for any rows / mode (default `--mode libpd`); with `--baseline` it lists each moved row and fails like the gate. | no | |
 | `variants [variants.py args] SPEC.py...` | Pin a pd-mode cause with a Pd-equivalent edited copy of a row (`harness/variant-specs/`; format: `python3 harness/variants.py --help`): the variant's SNR counts only when Pd's render and trace are unchanged; fails when a variant changes Pd, or on a spec error. Results in `$SCRATCH_DIR/pdlang_variants/results.txt`. | no | seconds |

@@ -1,6 +1,6 @@
 # DESIGN — hvcc's control layer for loadbang-driven patches (cycle 33, task 33.3, R26)
 
-Status: design + executable model (cycle 33); **implemented in cycle 35 (section 8)**; cycle 36 additions in section 9. Model: `harness/control_model.py`.
+Status: design + executable model (cycle 33); **implemented in cycle 35 (section 8)**; cycle 36 additions in section 9. Model: `harness/control_model.py` (deleted with the `ci/run.sh model` tier; readable as `git show 3539ec72:harness/control_model.py`).
 Evidence: `35ea9b65:harness/evidence/control-model-cycle33.txt` (+ `control-model-cycle33/`).
 Paths are under `upstream/hvcc/hvcc/`; `static/` = `generators/ir2c/static/`. All on the `HV_SIMD_NONE`
 build both oracles use (`harness.py`, `emcc_oracle.py`), so `HV_N_SIMD = 1`.

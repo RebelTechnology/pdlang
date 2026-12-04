@@ -24,7 +24,8 @@ pub(super) fn timed_loop_refusal(body: &[QStmt]) -> Option<String> {
 // ===========================================================================
 // Cycle 45 (task 45.1, B19 step 8): the TIMED static class.
 //
-// docs/DESIGN-control-timed.md section 6 step 1, spec `harness/control_timed_model.py`.
+// docs/DESIGN-control-timed.md section 6 step 1 (judged against hvcc's own C by the
+// `ctlprobe-*-hvcc` rows, tests/cases/ctlprobe.mk).
 // A control part that has `del` / `pipe` / `timer` dispatches reaching `print` (and
 // the value objects folded since cycle 39-44), with no self-rearming delay and no
 // coupling to the signal graph, has a FINITE message history rooted at the
