@@ -90,8 +90,8 @@ fn s5_messages_order_classes_and_root_lets_refused() {
 
 /// libpd / pdlang mode: `tabwrite~`, `tabread~`, `tabread4~` and `tabreceive~` in a signal sub-patch pass the
 /// order-class check (the lowering orders them in Pd's nested DSP sort and names every shape it cannot), and so do
-/// `throw~` and, with no signal table writer in the patch, `tabosc4~` / `tabplay~`. hvcc mode keeps every one of them
-/// refused.
+/// `throw~` and, with no signal table writer in the patch, `tabosc4~` / `tabplay~`. hvcc mode passes `tabwrite~`,
+/// `tabread~` and `tabread4~` (ordered by hvcc's per-graph signal order in the lowering) and keeps the others refused.
 #[test]
 fn pd_modes_pass_the_table_classes_hvcc_keeps_the_refusal() {
     use crate::pdparse::CompatMode;
@@ -115,12 +115,19 @@ fn pd_modes_pass_the_table_classes_hvcc_keeps_the_refusal() {
                 "{obj} {mode:?}"
             );
         }
-        let e = check_sig_subpatch(&with_mode(&text, CompatMode::Hvcc)).unwrap_err();
-        assert!(
-            e.contains("inside a signal sub-patch: hvcc runs a sub-graph at its own place")
-                && e.ends_with("order-dependent class"),
-            "{obj}: {e}"
-        );
+        // hvcc mode: the lowering orders `tabwrite~` / `tabread~` / `tabread4~` by hvcc's per-graph order
+        // (`HvGraphs::before`); `tabreceive~` keeps the refusal.
+        let hv_mode = check_sig_subpatch(&with_mode(&text, CompatMode::Hvcc));
+        if obj == "tabreceive~ t" {
+            let e = hv_mode.unwrap_err();
+            assert!(
+                e.contains("inside a signal sub-patch: hvcc runs a sub-graph at its own place")
+                    && e.ends_with("order-dependent class"),
+                "{obj}: {e}"
+            );
+        } else {
+            assert!(hv_mode.is_ok(), "{obj} Hvcc: {hv_mode:?}");
+        }
     }
     // `tabosc4~`, `tabplay~` and `throw~` pass too in the pd modes (Pd's sort; no signal table writer here), and a
     // `tabreceive~` beside a `tabsend~` (the lowering places it by Pd's sort); hvcc mode keeps them refused.

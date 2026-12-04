@@ -605,12 +605,6 @@ pub(in crate::lower) fn hv_tabw_table(
                 "it has more than one argument (hvcc reads only `$1`; the others are not verified)",
             )),
         };
-    if w.index >= pdparse::SUB_BASE {
-        return Err(refuse_hvw(
-            w,
-            "it is inside a sub-patch or abstraction (not lowered this cycle)",
-        ));
-    }
     if let Some(e) = patch
         .edges
         .iter()

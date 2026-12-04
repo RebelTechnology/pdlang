@@ -732,18 +732,130 @@ fn table_readers_and_throws_in_a_signal_sub_patch() {
     }
 }
 
-/// hvcc mode keeps the order-class refusal of a `tabwrite~` in a signal sub-patch, byte for byte.
+/// Does hvcc mode emit the one `tabwrite~` of `text` before its readers (`hv_tabw_table`'s order)?
+fn hv_early(text: &str) -> bool {
+    let p = pp(text, pdparse::CompatMode::Hvcc);
+    let w = p
+        .nodes
+        .iter()
+        .find(|n| n.name == "tabwrite~")
+        .expect("a tabwrite~");
+    super::hv_tabw_table(&p, w).expect("ordered").1
+}
+
+/// hvcc mode: a `tabread~` / `tabread4~` in a signal sub-patch over a table nothing writes reads what the same readers
+/// read at the root (the table never changes, so where hvcc runs the sub-graph cannot change it).
 #[test]
-fn hvcc_mode_keeps_the_signal_sub_patch_refusal_of_a_tabwrite() {
-    let shape = TabW {
-        sub_writer: true,
-        sub_reader: true,
-        writer_created_first: true,
-    };
-    let e = refusal(&shape.text(), pdparse::CompatMode::Hvcc);
+fn hvcc_mode_lowers_a_reader_in_a_signal_sub_patch_over_an_unwritten_table() {
+    let hv = pdparse::CompatMode::Hvcc;
+    for obj in ["tabread~ tt", "tabread4~ tt"] {
+        let sub = format!(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 {RAMP};\n#X obj 0 0 *~ 64;\n#N canvas 0 0 1 1 r 0;\n#X obj 0 0 inlet~;\n\
+             #X obj 0 0 {obj};\n#X obj 0 0 outlet~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X restore 0 0 pd r;\n\
+             #X obj 0 0 dac~;\n{}#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+            array("tt", 64)
+        );
+        let root = format!(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 {RAMP};\n#X obj 0 0 *~ 64;\n#X obj 0 0 {obj};\n#X obj 0 0 dac~;\n{}\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+            array("tt", 64)
+        );
+        let got = run(&sub, hv, 48000.0, None, 64, 256);
+        assert_bits(&got, &run(&root, hv, 48000.0, None, 64, 256), obj);
+        assert!(got.iter().any(|v| *v != 0.0), "{obj}: audible");
+    }
+}
+
+/// hvcc mode: a `tabwrite~` and its `tabread~` reader, either or both in a signal sub-patch, in both creation orders.
+/// hvcc runs a sub-graph contiguously at its place in its parent's order: the writer's graph (or box) is a kept leaf
+/// with no outlet and the reader is reached only from `dac~`, which hvcc re-adds at the end of its graph, so the
+/// writer runs first in every shape, as at the root, and each shape renders what the root shape renders.
+#[test]
+fn hvcc_mode_orders_a_tabwrite_and_its_reader_across_signal_sub_patches() {
+    let hv = pdparse::CompatMode::Hvcc;
+    for writer_created_first in [true, false] {
+        let root = TabW {
+            sub_writer: false,
+            sub_reader: false,
+            writer_created_first,
+        }
+        .text();
+        assert!(hv_early(&root), "root {writer_created_first}");
+        let want = run(&root, hv, 48000.0, None, 64, 512);
+        assert!(want.iter().any(|v| *v != 0.0), "audible");
+        for (sub_writer, sub_reader) in [(false, true), (true, false), (true, true)] {
+            let text = TabW {
+                sub_writer,
+                sub_reader,
+                writer_created_first,
+            }
+            .text();
+            let what = format!(
+                "sub_writer {sub_writer} sub_reader {sub_reader} writer_created_first {writer_created_first}"
+            );
+            assert!(hv_early(&text), "{what}");
+            assert_bits(&run(&text, hv, 48000.0, None, 64, 512), &want, &what);
+            assert_bits(
+                &run(&text, hv, 48000.0, None, 37, 512),
+                &want,
+                &format!("cut {what}"),
+            );
+        }
+    }
+}
+
+/// hvcc mode: a reader that feeds its table's writer runs before it (the writer's input chain reaches it), with the
+/// reader in a signal sub-patch and the writer at the root, or the writer in a sub-patch (its bang through a control
+/// `inlet`, its signal through an `inlet~`) and the reader at the root: each renders what the root shape renders.
+#[test]
+fn hvcc_mode_runs_a_reader_that_feeds_the_writer_first_across_signal_sub_patches() {
+    let hv = pdparse::CompatMode::Hvcc;
+    let tail = |edges: &str| format!("{}{edges}", array("tt", 64));
+    // loadbang 0, RAMP 1, *~ 64 2, tabread~ 3, dac~ 4, tabwrite~ 5
+    let root = format!(
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 {RAMP};\n#X obj 0 0 *~ 64;\n#X obj 0 0 tabread~ tt;\n\
+         #X obj 0 0 dac~;\n#X obj 0 0 tabwrite~ tt;\n{}",
+        tail("#X connect 0 0 5 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 3 0 5 0;\n")
+    );
+    // loadbang 0, RAMP 1, pd r 2 (inlet~, *~ 64, tabread~, outlet~), dac~ 3, tabwrite~ 4
+    let sub_reader = format!(
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 {RAMP};\n#N canvas 0 0 1 1 r 0;\n#X obj 0 0 inlet~;\n\
+         #X obj 0 0 *~ 64;\n#X obj 0 0 tabread~ tt;\n#X obj 0 0 outlet~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+         #X connect 2 0 3 0;\n#X restore 0 0 pd r;\n#X obj 0 0 dac~;\n#X obj 0 0 tabwrite~ tt;\n{}",
+        tail("#X connect 0 0 4 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 4 0;\n")
+    );
+    // loadbang 0, RAMP 1, *~ 64 2, tabread~ 3, dac~ 4, pd w 5 (inlet, inlet~, tabwrite~)
+    let sub_writer = format!(
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 {RAMP};\n#X obj 0 0 *~ 64;\n#X obj 0 0 tabread~ tt;\n\
+         #X obj 0 0 dac~;\n#N canvas 0 0 1 1 w 0;\n#X obj 0 0 inlet;\n#X obj 50 0 inlet~;\n#X obj 0 0 tabwrite~ tt;\n\
+         #X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X restore 0 0 pd w;\n{}",
+        tail("#X connect 0 0 5 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 3 0 5 1;\n")
+    );
+    assert!(!hv_early(&root), "root");
+    let want = run(&root, hv, 48000.0, None, 64, 512);
+    assert!(want.iter().any(|v| *v != 0.0), "audible");
+    for (what, text) in [("sub reader", &sub_reader), ("sub writer", &sub_writer)] {
+        assert!(!hv_early(text), "{what}");
+        assert_bits(&run(text, hv, 48000.0, None, 64, 512), &want, what);
+    }
+}
+
+/// hvcc mode: a writer in a signal sub-patch with readers on both sides of it in hvcc's order keeps the one-order
+/// refusal, as at the root.
+#[test]
+fn hvcc_mode_refuses_readers_on_both_sides_of_a_sub_patch_writer() {
+    // loadbang 0, RAMP 1, *~ 64 2, tabread~ 3 (feeds the writer: before it), dac~ 4, pd w 5, tabread~ 6 (after it)
+    let text = format!(
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 {RAMP};\n#X obj 0 0 *~ 64;\n#X obj 0 0 tabread~ tt;\n\
+         #X obj 0 0 dac~;\n#N canvas 0 0 1 1 w 0;\n#X obj 0 0 inlet;\n#X obj 50 0 inlet~;\n#X obj 0 0 tabwrite~ tt;\n\
+         #X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X restore 0 0 pd w;\n#X obj 0 0 tabread~ tt;\n{}\
+         #X connect 0 0 5 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 3 0 5 1;\n\
+         #X connect 2 0 6 0;\n#X connect 6 0 4 1;\n",
+        array("tt", 64)
+    );
+    let e = refusal(&text, pdparse::CompatMode::Hvcc);
     assert!(
-        e.contains("inside a signal sub-patch: hvcc runs a sub-graph at its own place in its parent's signal order")
-            && e.ends_with("order-dependent class"),
+        e.contains(super::HV_TABW_REFUSAL) && e.contains("(one order per table is lowered)"),
         "{e}"
     );
 }
