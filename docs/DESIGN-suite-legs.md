@@ -581,3 +581,33 @@ in both pd modes (a message edge into a signal-only object); `slop~`'s `set` is 
 `samphold~`'s `set` / `reset` and the `ftN` methods of `bp~` / `vcf~` compile but are ignored (their output differs
 from libpd, so no row holds them); `rsqrt~`'s `signal` differs from libpd by about 1 ulp; `max`'s `anything` makes Pd
 post `no method`, which would enter the trace.
+
+### Message-box rows built: the `covctl` family
+
+Rank 1's second family is `tests/cases/covctl.mk` (patches `tests/patches/covctl/pcctl_*.pd`, 17 patches, 34 rows,
+each `-libpd` / `-pdlang` with `exact` and `trace` against libpd; `pcctl_f_log` is driven by host events,
+`pcctl_f_log.events`, as a `loadbang` + `delay` patch is folded by the static schedule and never reaches the run-time
+queue). With it the reading is 482 of 791 cells, 60.9% (45 cells over 17 golden renders):
+
+| Objects | Cells covered |
+|---|---|
+| `list store` | `delete` `get` `insert` `list` `prepend` `send` `set` |
+| `bang`; `print`; `symbol` | `anything` `bang` `list` `symbol`; `bang`; `bang` |
+| `int`; `change`; `makefilename`; `spigot`; `until` | `bang`; `set`; `bang`; `anything` `list`; `bang2` (right inlet) |
+| `delay` `metro` `timer`; `pipe`; `line` | `bang` each; `list`; `1:*` |
+| `line~`; `snapshot~`; `vsnapshot~`; `print~`; `threshold~` | `stop`; `bang` `set`; `bang`; `bang`; `1:*` |
+| `makenote`; `stripnote` | `1:*` `2:*`; `1:*` |
+| `text define`; `text sequence`; `text insert`; `text fromlist`; `text search` | `bang`; `list`; `2:*`; `1:*`; `list` |
+| `array define`; `array set` | `bang`; `list` |
+| `list`; `list append`; `list prepend`; `expr` | `1:*`; `list`; `list`; `list` |
+| `log` (no argument) | a bang into its left inlet on the run-time queue (`qsim.rs`'s stateful binop arm) |
+
+The candidate cells left out, with their cause. Refused in both pd modes: `value`'s `send` / `symbol2`, `float`'s
+`send` / `symbol`, `int`'s `send`, `text define`'s `sort` / `send`, `text sequence`'s `auto` and name inlet, `text
+set`'s field inlet, `array define`'s `send`, `array get`'s onset inlet, `poly`'s `resize`, `fexpr~`'s `set` /
+`clear` / `start` / `stop`, the `set` of `tabplay~` / `tabosc4~` / `tabsend~`, `tabosc4~`'s `ft1`, `noise~`'s `seed`.
+The refusal text for `float` / `int` says vanilla Pd has no such method, which Pd 0.56 has (`x_connective.c`
+`pdint_send`, `pdfloat_send`, `pdfloat_symbol`). Differing from libpd (one backlog item each): an inlet method sent
+by name to the left inlet (`delay` / `metro` / `line`'s `ft1`, `timer`'s `bang2`), `makenote`'s `stop` / `clear`,
+`line~`'s ramp-time inlet, `threshold~`'s `set` / `ft1` and `osc~` / `phasor~`'s `ft1` (ignored, as the filters'
+`set`).
