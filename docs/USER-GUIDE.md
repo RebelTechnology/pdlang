@@ -14,6 +14,7 @@ Every command in the guide that is marked as checked is run by the project's tes
 * [A host in C](#a-host-in-c)
 * [C externals](#c-externals)
 * [The ABI from the host's side](#the-abi-from-the-hosts-side)
+* [An editor host (`-fhost-gui`)](#an-editor-host--fhost-gui)
 * [Diagnostics and exit codes](#diagnostics-and-exit-codes)
 * [Which objects work](#which-objects-work)
 * [Known limits](#known-limits)
@@ -622,6 +623,78 @@ void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples, const 
 Rules to keep: one ctx must not be used by two threads at once; the sample rate is fixed per `pdlang_init`; do not read or write
 the ctx yourself (its layout changes between versions).
 
+## An editor host (`-fhost-gui`)
+
+An editor that previews a patch (a wasm32 build in a browser, say) wants every GUI box to behave as in Pd: the user
+moves a slider, clicks a toggle or a message box, types into a number box, and sees each box's value change, with no
+hidden `[r ...]` or `@hv_param` boxes written into the patch. Build the patch with `-fhost-gui` (libpd or pdlang mode;
+hvcc mode refuses it):
+
+```sh
+pdlang -fhost-gui --target=wasm32 patch.pd -c -o patch.o -emit-header
+```
+
+The object then lists the patch's GUI and message boxes in a table (`bng`, `tgl`, `hsl`, `vsl`, `nbx`, `hradio`,
+`vradio`, the old dials `hdl` / `vdl`, ELSE's `knob`, `floatatom`, `symbolatom`, `listbox`, `msg`, `vu`), takes a
+user action on any of them and reports each box's displayed value. The whole contract is docs/STATE-ABI.md "Host GUI
+table" and "Host GUI input and display"; this is the walk-through.
+
+**Read the table once, after `pdlang_init`.** Each entry has the box's id, its index path from the root canvas
+(`"12"` for root box 12, `"7/3"` for box 3 of the sub-patch or abstraction instance at root box 7, the indices the
+file's `#X connect` lines use), its class and whether it takes input (`PDLANG_BOX_IN`) and reports a value
+(`PDLANG_BOX_OUT`). An editor that has the file computes the same ids from the records and maps each to its index:
+
+```c
+int32_t box_index(const char *id) {
+  for (int32_t i = 0; i < pdlang_box_count(); i++) {
+    pdlang_box_info_t info;
+    if (pdlang_box_info(i, &info) && strcmp(info.id, id) == 0) return i;
+  }
+  return -1;
+}
+```
+
+**Send the user's action.** `pdlang_gui_input(ctx, index, delay_ms, atoms, n)` is what the mouse or keyboard does in
+Pd: the box takes the value and outputs it, through its outlet and its send name. No atoms is a click (a `tgl` flips, a
+`bng` bangs); one float sets a toggle, slider, number box, radio, dial, knob or `floatatom`; one symbol (`type` 2) a
+`symbolatom`; up to 4 floats and symbols a `listbox`. A slider's or knob's float is clipped to its range and a radio's
+truncated to a cell, as the pointer could reach them; a number box takes the typed value as it is. A message box takes
+`pdlang_box_click(ctx, index, delay_ms)`, which runs it as Pd's click does (`$1` is 0). Both answer 1 when the action
+is queued and 0 when the box cannot take it (an index out of range, a `vu`, a float into a `bng`, a symbol the patch
+does not know, ...); the timing is `pdlang_send`'s ("The ABI from the host's side"): call them between `pdlang_process`
+calls, `delay_ms` 0 being the first sample of the next block.
+
+```c
+pdlang_atom v = {.type = 1, .f = 64.0f};
+pdlang_gui_input(ctx, box_index("3"), 0.0, &v, 1); /* set the slider at root box 3 to 64 and output it */
+pdlang_box_click(ctx, box_index("5"), 0.0);        /* click the message box at root box 5 */
+```
+
+**Show the values.** Define `pdlang_host_gui`: the object calls it at the end of `pdlang_process`, after all the
+call's `pdlang_host_print` lines, once for each box whose value changed during the call, in table order, with the
+value the box would output (a `vu`'s two values, rms and peak; no atoms for a `bng` that banged). The first
+`pdlang_process` call reports every box's value once, so the editor learns what the patch's `loadbang` left. Changes
+within one call are merged: three slider moves in one block give one call with the last value. The atoms are valid
+during the call only.
+
+```c
+void pdlang_host_gui(void *ctx, int32_t index, uint32_t ts_samples, const pdlang_atom *atoms, int32_t n) {
+  pdlang_box_info_t info;
+  pdlang_box_info(index, &info);
+  printf("%s %s:", info.cls, info.id);
+  for (int32_t i = 0; i < n; i++) {
+    if (atoms[i].type == 1) printf(" %g", (double)atoms[i].f);
+    else printf(" %s", atoms[i].s);
+  }
+  printf("\n");
+}
+```
+
+A box the build does not lower in its form (a `symbolatom` or `listbox` with a send or receive name) is built as
+without the flag and warned about (`host-gui-box`, docs/CLI.md "Warnings"): it takes no input and reports nothing. Add
+`-Werror=host-gui-box` if your editor must not offer a box that does nothing. The compliance suite's host
+`tests/host.c` (built with `-DHOST_GUI`) is a complete editor host of this kind, checked against Pd box by box.
+
 ## Diagnostics and exit codes
 
 A successful compile prints nothing and exits 0. Any failure exits 1, writes no output file and leaves an existing output as it
@@ -807,6 +880,11 @@ of `examples/host-c/main.c`. The page [OBJECTS.md](OBJECTS.md) must equal what `
 The commands of [C externals](#c-externals) are not marked `gate`: the compliance suite runs their equivalents (the library
 for the three targets and its checks, `make -C tests extlib`; the native and wasm32 renders and the thumbv7em link, the
 `-extlib` rows).
+
+The command and snippets of [An editor host](#an-editor-host--fhost-gui) are not marked `gate` either: the suite's
+`tests/cases/hostgui.mk` rows build each `tests/patches/hostgui/` patch with `-fhost-gui` and run it with
+`tests/host.c -DHOST_GUI`, natively, against Pd; a wasm32 build of three of them under wasmtime was run by hand when
+the section was written.
 
 Not run by the gate, and run once by hand when this guide was written: `ci/container.sh shell`, the `cargo build --release` and
 `pdlang --version` lines of [Install](#install) (the gate builds with `cargo build`, the debug profile), and the `export` and

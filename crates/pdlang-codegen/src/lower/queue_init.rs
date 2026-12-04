@@ -966,6 +966,10 @@ pub(super) struct QueueRt<'ctx> {
     /// `-fhost-gui`: the report `pdlang_process` calls at its end (`abi/hostgui.rs` `build_gui_report`), for a plan
     /// with display entries; `None` otherwise.
     pub(super) gui: Option<FunctionValue<'ctx>>,
+    /// `-fhost-gui`: the box index of each display entry of the plan (`QueuePlan::gui`, box-index order), for the
+    /// `host-gui-box` warning of a listed OUT box without one (`abi/hostgui.rs` `dead_box_warnings`); empty without
+    /// the flag.
+    pub(super) gui_out: Vec<u32>,
 }
 
 /// The pd-mode env~ / threshold~ / snapshot~ kernels split at the tick's start and end, for a block loop's run, which
@@ -1693,6 +1697,7 @@ pub(super) fn build_queue_init<'ctx>(
         ext_clocks: q.ext_clocks.clone(),
         pd: q.pd.then_some(lay.pd),
         sc: lay.sc,
+        gui_out: q.gui.iter().map(|g| g.index).collect(),
         gui,
     }
 }

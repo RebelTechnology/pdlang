@@ -907,3 +907,71 @@ fn the_atom_boxes_take_symbols_and_lists_and_a_knobs_float_is_clipped() {
         assert!(run().is_empty(), "{:?}: the same list again", mode);
     }
 }
+
+/// `host-gui-box`: one warning per listed box without its input target (an IN box) or its display entry (an OUT
+/// box), saying which it lacks, with the box's index, id and node; a box with both, an OUT-only `vu` with its
+/// display entry and an IN-only `msg` with its target give none.
+#[test]
+fn a_listed_box_without_its_target_or_display_entry_is_warned() {
+    use pdlang_control::control::warn;
+    let io = BOX_IN | BOX_OUT;
+    let t = [
+        hb("0", "symbolatom", io),
+        hb("1", "floatatom", io),
+        hb("2/0", "vu", BOX_OUT),
+        hb("3", "msg", BOX_IN),
+        hb("4", "tgl", io),
+        hb("5", "msg", BOX_IN),
+        hb("6", "nbx", io),
+    ];
+    let node = |i: u32| (i != 4).then_some(10 + i as usize);
+    let w = dead_box_warnings(&t, &[1, 3, 6], &[1, 2, 4], node);
+    let got: Vec<(&str, Option<usize>, &str)> = w
+        .iter()
+        .map(|w| (w.name, w.node, w.text.as_str()))
+        .collect();
+    let both = "takes no user action from the host (`pdlang_gui_input` on it answers 0) and never reports its \
+                displayed value (`pdlang_host_gui` is never called for it)";
+    let tail = ": pdlang does not lower this form of the box in this build";
+    assert_eq!(
+        got,
+        vec![
+            (
+                warn::HOST_GUI_BOX,
+                Some(10),
+                format!("control: `symbolatom` (node 10): listed box 0 (id `0`) {}{}", both, tail).as_str()
+            ),
+            (
+                warn::HOST_GUI_BOX,
+                None,
+                format!(
+                    "control: `tgl`: listed box 4 (id `4`) takes no user action from the host (`pdlang_gui_input` \
+                     on it answers 0){}",
+                    tail
+                )
+                .as_str()
+            ),
+            (
+                warn::HOST_GUI_BOX,
+                Some(15),
+                format!(
+                    "control: `msg` (node 15): listed box 5 (id `5`) takes no click from the host \
+                     (`pdlang_box_click` on it answers 0){}",
+                    tail
+                )
+                .as_str()
+            ),
+            (
+                warn::HOST_GUI_BOX,
+                Some(16),
+                format!(
+                    "control: `nbx` (node 16): listed box 6 (id `6`) never reports its displayed value \
+                     (`pdlang_host_gui` is never called for it){}",
+                    tail
+                )
+                .as_str()
+            ),
+        ]
+    );
+    assert!(dead_box_warnings(&[], &[], &[], node).is_empty());
+}

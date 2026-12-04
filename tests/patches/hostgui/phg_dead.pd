@@ -1,0 +1,5 @@
+#N canvas 0 0 900 700 10;
+#X symbolatom 20 20 10 0 0 0 - symr syms 0;
+#X floatatom 200 20 5 0 0 0 - - - 0;
+#X obj 200 50 print F;
+#X connect 1 0 2 0;

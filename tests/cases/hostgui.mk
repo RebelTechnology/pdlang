@@ -9,7 +9,7 @@
 #
 # Every row is on (none is `#off`): they need the displayed value (docs/DESIGN-host-gui.md section 6, G2), the user
 # action of the float boxes and the msg click (G3a), the bng, the old dials and a tgl with its init flag (G3b), and
-# the symbol and list boxes (G3c). ELSE's `knob` has no row: the GUI oracle does not load ELSE, so its user action
+# the symbol and list boxes (G3c); phg_dead's rows check the `host-gui-box` warning (G4). ELSE's `knob` has no row: the GUI oracle does not load ELSE, so its user action
 # and value are judged by lower/abi/hostgui_tests.rs.
 #
 # What each golden's trace holds (docs/DESIGN-host-gui.md section 3; each patch's audio is silence):
@@ -42,6 +42,8 @@
 # - phg_set: `set 7` and `set 0` into an nbx, an hsl and a tgl: reported, nothing printed.
 # - phg_same: a tgl with send == receive: its action outputs once (`Q: 1`, `R: 1`), the send only sets it; a host
 #   float 5 to `same` sets it (`R: 5`, no `Q:`), reported.
+# - phg_dead: a named symbolatom (`gui 0: `, the empty symbol, which pdlang's build never reports: its rows have no
+#   trace check) beside a floatatom (`F: 3`, `gui 1: 3`).
 HOST_GUI.phg_bng := 1
 HOST_GUI.phg_tgl := 1
 HOST_GUI.phg_hsl := 1
@@ -61,6 +63,7 @@ HOST_GUI.phg_abs := 1
 HOST_GUI.phg_chain := 1
 HOST_GUI.phg_set := 1
 HOST_GUI.phg_same := 1
+HOST_GUI.phg_dead := 1
 
 phg_bng-libpd phg_bng-pdlang: golden/libpd-gui/phg_bng.out
 	exact $@ $^
@@ -137,3 +140,12 @@ phg_set-libpd phg_set-pdlang: golden/libpd-gui/phg_set.out
 phg_same-libpd phg_same-pdlang: golden/libpd-gui/phg_same.out
 	exact $@ $^
 	trace $@ $^
+
+# phg_dead: a listed box pdlang does not lower under the flag, a symbolatom with a send and a receive name (a named
+# atom box is lowered as without the flag), beside a floatatom that works. The build succeeds with the
+# `host-gui-box` warning naming the symbolatom's id (docs/CLI.md "Warnings"); its input is refused (`!0`), the
+# floatatom's is taken. No trace check: the golden's first block reports the symbolatom's empty symbol (`gui 0: `),
+# which pdlang's build never reports.
+phg_dead-libpd phg_dead-pdlang: golden/libpd-gui/phg_dead.out
+	exact $@ $^
+	warned $@ $^ '`symbolatom` (node 0): listed box 0 (id `0`) takes no user action from the host (`pdlang_gui_input` on it answers 0) and never reports its displayed value (`pdlang_host_gui` is never called for it): pdlang does not lower this form of the box in this build [-Whost-gui-box]'
