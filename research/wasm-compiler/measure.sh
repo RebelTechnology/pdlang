@@ -6,7 +6,9 @@
 # For each patch and mode: the native compiler's `-c --target=wasm32` wall time (whole process, RUNS runs
 # after one warm-up; median / min / max), the wasm-hosted compiler's in Node (run.cjs: RUNS timed compiles
 # after 2 warm-ups on one instance), and `cmp` of the two objects. Then the module's sizes: raw, `gzip -9`
-# and brotli quality 11 (Node's zlib, window 24). Each patch runs from a copy of its folder in OUT_DIR.
+# and brotli quality 11 (Node's zlib, window 24). Each patch runs from a copy of its folder in OUT_DIR. The two
+# fire patches in fire/ are hvcc's tests/pd/speed/test-00-fire.pd and test-01-fire.pd (also the suite's
+# tests/patches/hvctl/hvctl-test-0{0,1}-fire.pd); they load no abstraction.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
@@ -24,7 +26,7 @@ stats() { # a list of numbers on stdin -> "median=.. min=.. max=.."
 }
 
 for p in tests/patches/sigexpr/p141a_nan.pd research/wasm-compiler/patch100.pd \
-         harness/testdata/fire2-cycle64/test-00-fire.pd harness/testdata/fire1-cycle63/test-01-fire.pd; do
+         research/wasm-compiler/fire/test-00-fire.pd research/wasm-compiler/fire/test-01-fire.pd; do
   d=$OUT/$(basename "$(dirname "$p")")
   mkdir -p "$d"
   cp "$ROOT/$(dirname "$p")"/*.pd "$d/"

@@ -238,7 +238,7 @@ At e9cd8f9e (`crates/pdlang-codegen/src/lower/` unless a path is given). "-> X" 
 slot offsets and `pdlang_ctx_size` from the IR, then classifies every slot by 2.1 (`summarize.py`). Rows: the OWL
 library's 70 main files (`harness/plib/main-files.txt`; "gate" = listed in `harness/plib/gate-patches.txt`, which are
 also exactly the rows of `harness/baselines/plibpd-*.json`), FascinationMachine I-V, the 15 OWL device kit probes
-(`harness/testdata/owl-devtest/probes/`). Log: `ctxsplit.log`, data `ctxsplit.json`, tables `table.md`.
+(`harness/owl/devtest/probes/`). Log: `ctxsplit.log`, data `ctxsplit.json`, tables `table.md`.
 
 Each cell: `ctx today -> hot+control [+ n large blocks: their total]`; `!` = today's ctx does not fit DTCM (80 KB);
 `(init ..)` = init-only tables under 1 KB; `x` = the mode refuses the patch. K = 1024 bytes. The `owl` column is the
