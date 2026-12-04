@@ -9,7 +9,8 @@ use super::{
 /// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): REFUSES a plan body holding a [`QStmt::Loop`]. Rule T's
 /// elapsed-time / restartable-feeder walk assumes a finite straight-line / branching body; a run-time-counted loop
 /// has no bounded restart schedule, so it refuses (never treating the body as run once). Test-only: a real plan
-/// reaches Rule T only through `bq_timing_bound`, behind [`super::bounds::loop_writes_refusal`].
+/// reaches Rule T only through `bq_timing_bound`, on the copy of the plan in which the cells a loop writes are unknown
+/// ([`super::bounds::loop_cells_unknown`]), and only when no loop body holds a timed statement.
 #[cfg(test)]
 pub(super) fn rule_t_loop_refusal(body: &[QStmt]) -> Option<String> {
     super::sim::body_has_loop(body)

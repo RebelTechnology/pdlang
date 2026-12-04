@@ -1,0 +1,12 @@
+0 bang ck
+1024 bang go
+2560 float rd 0
+3072 float rd 1
+3584 float rd 2
+4096 float rd 3
+4608 float rd 4
+5120 float rd 5
+5632 float rd 6
+6144 float rd 7
+15360 bang go
+30720 bang go

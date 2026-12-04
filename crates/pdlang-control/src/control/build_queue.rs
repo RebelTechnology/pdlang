@@ -1459,13 +1459,26 @@ fn bq_mkfn_domains(
         };
         let (sim, sig_cells, osc_cells, _envs, snaps) = bq_pass(patch, c, 0, syms.clone())?;
         let ext = bq_ext_cells(patch, &sim, &sig_cells, &osc_cells, &snaps);
-        if let Some(e) = super::bounds::loop_writes_refusal(
-            &sim.targets,
-            "Rule I range (`range.rs`) of the `makefilename` domains",
-        ) {
+        // A cell a loop writes is unknown to the interval facts (bounds.rs `loop_cells_unknown`); a loop body with a
+        // timed statement (a schedule's payload reaches its target's facts) is not reasoned over.
+        let rule_i = "Rule I range (`range.rs`) of the `makefilename` domains";
+        let lw = super::bounds::loop_writes(&sim.targets);
+        if lw.timed {
+            return Err(super::sim::loop_analysis_refusal(rule_i));
+        }
+        if let Some(e) = super::bounds::ext_arm_refusal(&sim.targets, rule_i) {
             return Err(e);
         }
-        let facts = super::range_facts(&sim.targets, &sim.cells, &ext, &ranges);
+        let w = lw.cells();
+        let facts = if w.is_empty() {
+            super::range_facts(&sim.targets, &sim.cells, &ext, &ranges)
+        } else {
+            let fresh = sim.cells.len() as u32;
+            let ut = super::bounds::loop_cells_unknown(&sim.targets, &w, fresh);
+            let mut uext = ext.clone();
+            uext.insert(fresh);
+            super::range_facts(&ut, &sim.cells, &uext, &ranges)
+        };
         let nd = mkfn_domains(&sim.targets, &sim.mkfn.probe_tabs, facts.as_ref());
         syms = sim.syms.clone();
         if nd == doms {
@@ -2995,8 +3008,10 @@ fn bq_delay_bounds(
 ) -> Result<(Option<f64>, Vec<usize>), String> {
     let nd = delays.len();
     // A `QStmt::Loop` (a run-time-counted synchronous loop) is accepted by the pending-slot fixed point below only
-    // when its body enqueues nothing (bounds.rs `bounds_loop_refusal`, which names the rule), and by the timing rules
-    // only when it writes no cell (`timing_loop_refusal`, checked where a timing rule is consulted).
+    // when each iteration leaves at most one message of each delay it schedules (bounds.rs `bounds_loop_refusal`,
+    // the one-slot rule, which names the rule). Where a timing rule is consulted, the cells the loops write are
+    // unknown to it and a delay whose bound reads one is refused (`bq_loop_cell_refusal`); a loop body with a timed
+    // statement is not reasoned over.
     for t in targets.iter() {
         if let Some(e) = super::bounds::bounds_loop_refusal(&t.body) {
             return Err(e);
@@ -3015,6 +3030,10 @@ fn bq_delay_bounds(
         .map(|(_, c)| *c)
         .collect();
     let pairs = exclusive_pairs(targets, &sim.cells, &gates);
+    // The timing rules run on a copy of the plan in which the cells the loops write are unknown (bounds.rs
+    // `loop_cells_unknown`), with its own gate pairs; a plan whose loops write no cell is its own copy.
+    let lw = super::bounds::loop_writes(targets);
+    let unknown = BqUnknown::new(targets, &sim.cells, ext, &gates, &lw.cells());
     // Cycle 76 (w1-fm12): Rule I's declared ranges (receiver hash -> [min, max] of every PARAMETER_IN entry with a
     // finite range); cycle 79: the default (the host contract), None only under the internal opt-out
     // PDLANG_ASSUME_PARAM_RANGE=0 (Rule I is not called).
@@ -3109,24 +3128,56 @@ fn bq_delay_bounds(
             };
             if let Some(d) = (0..nd).find(|d| hi[*d] > lim(*d)) {
                 if hi[d] != u32::MAX && !timed.contains_key(&d) && !wide.contains(&d) {
+                    if lw.timed {
+                        return Err(super::sim::loop_analysis_refusal(
+                            super::bounds::TIMING_RULES,
+                        ));
+                    }
                     if let Some(e) =
-                        super::bounds::loop_writes_refusal(targets, super::bounds::TIMING_RULES)
+                        super::bounds::ext_arm_refusal(targets, super::bounds::TIMING_RULES)
                     {
                         return Err(e);
                     }
+                    let (tt, te, tp) = match &unknown {
+                        Some(u) => (u.targets.as_slice(), &u.ext, &u.pairs),
+                        None => (targets, ext, &pairs),
+                    };
                     if let Some(b) = bq_timing_bound(
-                        targets,
+                        tt,
                         &sim.cells,
                         delays,
                         d,
-                        &pairs,
-                        ext,
+                        tp,
+                        te,
                         &ranges,
                         pdc,
                         &mut sr_floor,
                     ) {
                         timed.insert(d, b);
                         continue 'proof;
+                    }
+                    if unknown.is_some() {
+                        // Does a rule bound `d` with only the cells `w` unknown (None: the loops stepped over)?
+                        let dl: &[QDelay] = delays;
+                        let bound_with = |w: Option<&HashSet<u32>>| -> bool {
+                            let mut f = sr_floor;
+                            match w
+                                .and_then(|w| BqUnknown::new(targets, &sim.cells, ext, &gates, w))
+                            {
+                                Some(u) => bq_timing_bound(
+                                    &u.targets, &sim.cells, dl, d, &u.pairs, &u.ext, &ranges, pdc,
+                                    &mut f,
+                                ),
+                                None => bq_timing_bound(
+                                    targets, &sim.cells, dl, d, &pairs, ext, &ranges, pdc, &mut f,
+                                ),
+                            }
+                            .is_some()
+                        };
+                        if let Some(e) = bq_loop_cell_refusal(patch, sim, &dl[d], &lw, &bound_with)
+                        {
+                            return Err(e);
+                        }
                     }
                     // Cycle 125: pd mode keeps a counting bound up to the cap (a larger pool, as Pd has no limit).
                     if pd_mode && hi[d] <= pool_cap {
@@ -3174,6 +3225,100 @@ fn bq_delay_bounds(
     }
     capped.sort_unstable();
     Ok((sr_floor, capped))
+}
+
+/// The plan the timing rules read when loops write cells: `targets` with the reads of those cells unknown
+/// (bounds.rs `loop_cells_unknown`), the externally written cells with the unknown cell added, and the copy's own
+/// exclusive gate pairs.
+struct BqUnknown {
+    targets: Vec<QTarget>,
+    ext: HashSet<u32>,
+    pairs: HashMap<u32, Vec<u32>>,
+}
+
+impl BqUnknown {
+    /// None when `w` is empty: the plan is its own copy.
+    fn new(
+        targets: &[QTarget],
+        cells: &[f32],
+        ext: &HashSet<u32>,
+        gates: &HashSet<u32>,
+        w: &HashSet<u32>,
+    ) -> Option<BqUnknown> {
+        if w.is_empty() {
+            return None;
+        }
+        let fresh = cells.len() as u32;
+        let targets = super::bounds::loop_cells_unknown(targets, w, fresh);
+        let mut ext = ext.clone();
+        ext.insert(fresh);
+        let pairs = exclusive_pairs(&targets, cells, gates);
+        Some(BqUnknown {
+            targets,
+            ext,
+            pairs,
+        })
+    }
+}
+
+/// The most cells of one loop [`bq_loop_cell_refusal`] tries one at a time to name the one a rule reads.
+const LOOP_CELL_TRIES: usize = 64;
+
+/// The refusal of delay `dl`, which no timing rule bounds with the cells the loops write unknown: None when no rule
+/// bounds it with the loops stepped over either (no loop is the cause: the count's own refusal follows), else the
+/// refusal naming the box whose state a loop changes and a rule reads (bounds.rs `LOOP_CELL_REFUSAL`). `bound_with(w)`
+/// is whether a rule bounds the delay with only the cells `w` unknown (None: none unknown). The cause is narrowed to
+/// the first loop whose cells alone defeat the rules, then to its first cell that alone does, preferring one a box
+/// owns; a table's points have no box, and the text then names only the delay.
+fn bq_loop_cell_refusal(
+    patch: &Patch,
+    sim: &QSim,
+    dl: &QDelay,
+    lw: &super::bounds::LoopWrites,
+    bound_with: &dyn Fn(Option<&HashSet<u32>>) -> bool,
+) -> Option<String> {
+    if !bound_with(None) {
+        return None;
+    }
+    // The user's box owning cell `c`: its node's, or that of the box a value-object expansion replaced.
+    let owner = |c: u32| -> Option<(String, usize)> {
+        let n = sim
+            .cell_of
+            .iter()
+            .filter(|(_, k)| **k == c)
+            .map(|(n, _)| *n)
+            .min()?;
+        match sim.origin.get(&n) {
+            Some((org, name)) => Some((name.clone(), *org)),
+            None => sim.node(n).ok().map(|m| (m.name.clone(), m.index)),
+        }
+    };
+    let cause = lw
+        .loops
+        .iter()
+        .find(|l| !l.is_empty() && !bound_with(Some(&l.iter().copied().collect())))
+        .and_then(|l| {
+            let read: Vec<u32> = l
+                .iter()
+                .take(LOOP_CELL_TRIES)
+                .copied()
+                .filter(|c| !bound_with(Some(&[*c].into_iter().collect())))
+                .collect();
+            read.iter()
+                .find_map(|c| owner(*c))
+                .or_else(|| l.iter().find_map(|c| owner(*c)))
+        });
+    let dn = patch.node(dl.origin).expect("delay origin");
+    Some(match cause {
+        Some((name, idx)) => format!(
+            "control: `{}` (node {}): {}",
+            name,
+            idx,
+            super::bounds::LOOP_CELL_REFUSAL
+                .replace("{}", &format!("`{}` (node {})", dn.name, dn.index))
+        ),
+        None => cerr(dn, super::bounds::LOOP_TABLE_REFUSAL),
+    })
 }
 
 /// The timing rules tried, in order, for a delay `d` the count cannot bound: the constant-period self-rearming
