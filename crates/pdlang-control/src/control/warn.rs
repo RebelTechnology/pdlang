@@ -70,6 +70,9 @@ pub const UNUSED_HOST_SEND: &str = "unused-host-send";
 /// A box that uses a `$0` number as a value, not only inside a name (pd modes): pdlang counts `$0` as Pd does
 /// but from 1001, vanilla Pd from the canvases made before the patch.
 pub const DOLLAR_ZERO_VALUE: &str = "dollar-zero-value";
+/// `-fhost-gui`: a listed box (docs/DESIGN-host-gui.md section 2) whose user action or displayed value the build does
+/// not lower: `pdlang_gui_input` on it answers 0, or `pdlang_host_gui` never reports it.
+pub const HOST_GUI_BOX: &str = "host-gui-box";
 
 /// An `#X` record of a selector Pd's canvas has no method for: Pd posts "canvas: no method for" and loads the file
 /// without it (pd modes).
@@ -182,6 +185,10 @@ pub const NAMES: &[(&str, &str)] = &[
     (
         DOLLAR_ZERO_VALUE,
         "a box uses a $0 number as a value: pdlang's $0 numbers differ from vanilla Pd's",
+    ),
+    (
+        HOST_GUI_BOX,
+        "-fhost-gui: a listed box takes no user action from the host, or never reports its value, in this build",
     ),
     (
         UNKNOWN_RECORD,

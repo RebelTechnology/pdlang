@@ -3557,6 +3557,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             pd: q.pd,
             sc: q.sc,
             gui: q.gui,
+            gui_out: q.gui_out.clone(),
         }),
         mode: cl.mode,
         k: ctl_k_slots

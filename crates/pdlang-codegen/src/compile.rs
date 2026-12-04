@@ -211,6 +211,11 @@ impl HostGuiScope {
     fn error(&self) -> Option<String> {
         HOST_GUI_SOURCE.with(|c| c.borrow_mut().as_mut().and_then(|s| s.error.take()))
     }
+
+    /// Did the lowering run in the scope fail through [`host_gui_failed`]? (Unlike [`Self::error`], keeps the reason.)
+    fn error_set(&self) -> bool {
+        HOST_GUI_SOURCE.with(|c| c.borrow().as_ref().is_some_and(|s| s.error.is_some()))
+    }
 }
 
 impl Drop for HostGuiScope {
@@ -451,8 +456,9 @@ pub fn build<'ctx, E>(
                 error: None,
             }
         });
+    let gui_on = host_gui.is_some();
     let host_gui_scope = HostGuiScope::set(host_gui);
-    let lowered = with_lowering_sym_prefix(req.sym_prefix, || {
+    let lower_all = || with_lowering_sym_prefix(req.sym_prefix, || {
         with_lowering_precision(precision, || {
             pdlang_control::control::with_text_line_cap(req.text_line_cap, || {
                 pdlang_control::control::with_max_pending_messages(req.max_pending_messages, || {
@@ -473,6 +479,19 @@ pub fn build<'ctx, E>(
             })
         })
     });
+    // Under `-fhost-gui` a lowering attempt that is refused may have listed its boxes' `host-gui-box` warnings
+    // (`abi/hostgui.rs` `dead_box_warnings`) before the refusal: they are kept only when the lowering succeeds, so a
+    // refused patch shows its refusal alone. Without the flag the warnings go out as they are raised.
+    let lowered = if gui_on {
+        let (r, ws) = warn::collect(lower_all);
+        let failed = r.is_err() || host_gui_scope.error_set();
+        ws.into_iter()
+            .filter(|w| !(failed && w.name == warn::HOST_GUI_BOX))
+            .for_each(warn::emit);
+        r
+    } else {
+        lower_all()
+    };
     let host_gui_error = host_gui_scope.error();
     drop(host_gui_scope);
     let module = match lowered {

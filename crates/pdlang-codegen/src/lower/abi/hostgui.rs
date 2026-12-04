@@ -133,6 +133,19 @@ pub(crate) fn emit_host_gui<'ctx>(
     };
     match box_table(&src.path, &src.text, &src.include) {
         Ok(t) => {
+            let q = input.and_then(|(_, cl)| cl.queue.as_ref());
+            let (ins, outs): (Vec<u32>, Vec<u32>) = match q {
+                Some(q) if q.push.is_some() => {
+                    (q.gui_in.iter().map(|g| g.0).collect(), q.gui_out.clone())
+                }
+                Some(q) => (Vec::new(), q.gui_out.clone()),
+                None => (Vec::new(), Vec::new()),
+            };
+            let nodes = pdlang_control::control::host_opts().gui_boxes;
+            let node = |i: u32| nodes.iter().find(|b| b.index == i).and_then(|b| b.node);
+            dead_box_warnings(&t, &ins, &outs, node)
+                .into_iter()
+                .for_each(pdlang_control::control::warn::emit);
             emit_box_entry_points(ctx, module, builder, &t);
             match input.filter(|(_, cl)| {
                 cl.queue
@@ -145,6 +158,55 @@ pub(crate) fn emit_host_gui<'ctx>(
         }
         Err(e) => crate::compile::host_gui_failed(e),
     }
+}
+
+/// The `host-gui-box` warnings of a `-fhost-gui` build (the operator's answer to the design's Q6: a warning, which
+/// `-Werror=host-gui-box` makes an error for a strict host): one per box of the table `t` that is listed IN but has
+/// no input target (its index not in `ins`: `pdlang_gui_input` / `pdlang_box_click` on it answer 0), or listed OUT
+/// but has no display entry (not in `outs`: `pdlang_host_gui` never reports it). Such a box is one the build
+/// lowers, refuses or drops as without the flag (docs/DESIGN-host-gui.md section 4, "`-Wdropped-box` and
+/// `-Wnever-fires` under the flag"), e.g. a named atom box. `node` gives a box's node in the loaded patch, which
+/// the driver places the warning at.
+pub(crate) fn dead_box_warnings(
+    t: &[HostBox],
+    ins: &[u32],
+    outs: &[u32],
+    node: impl Fn(u32) -> Option<usize>,
+) -> Vec<pdlang_control::control::warn::Warning> {
+    use pdlang_control::control::warn::{Warning, HOST_GUI_BOX};
+    let mut v = Vec::new();
+    for (i, b) in t.iter().enumerate() {
+        let i = i as u32;
+        let no_in = b.flags & BOX_IN != 0 && !ins.contains(&i);
+        let no_out = b.flags & BOX_OUT != 0 && !outs.contains(&i);
+        let what = match (no_in, no_out) {
+            (false, false) => continue,
+            (true, false) if b.cls == "msg" => {
+                "takes no click from the host (`pdlang_box_click` on it answers 0)"
+            }
+            (true, false) => "takes no user action from the host (`pdlang_gui_input` on it answers 0)",
+            (false, true) => "never reports its displayed value (`pdlang_host_gui` is never called for it)",
+            (true, true) => {
+                "takes no user action from the host (`pdlang_gui_input` on it answers 0) and never reports its \
+                 displayed value (`pdlang_host_gui` is never called for it)"
+            }
+        };
+        let n = node(i);
+        let at = match n {
+            Some(n) => format!("`{}` (node {})", b.cls, n),
+            None => format!("`{}`", b.cls),
+        };
+        v.push(Warning::new(
+            HOST_GUI_BOX,
+            n,
+            format!(
+                "control: {}: listed box {} (id `{}`) {}: pdlang does not lower this form of the box in this \
+                 build",
+                at, i, b.id, what
+            ),
+        ));
+    }
+    v
 }
 
 /// A private NUL-terminated string constant `s` named `name`.
