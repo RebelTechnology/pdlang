@@ -126,7 +126,7 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Strin
         }
         // Cycle 49: libs/pd/symbol.pd = float.pd's shape: inlet(x13) -> `__var \$1` in 0,
         // inlet(x124) -> in 1, one outlet. hvcc's `__var` arg is `value_type: auto`
-        // (heavy.ir.json): measured (abstractions2-cycle49/logs/symbol_hvcc_init.log)
+        // (heavy.ir.json): measured (5d0d5ee1:harness/testdata/abstractions2-cycle49/logs/symbol_hvcc_init.log)
         // `symbol 0` / `symbol 2.5` / a bare `symbol` -> cVar_init_f(k), `symbol foo`
         // -> cVar_init_s (HV_MSG_HASH). A numeric `symbol` is therefore `f` at run time.
         "symbol" => {

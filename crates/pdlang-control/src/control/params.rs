@@ -856,7 +856,7 @@ pub(super) fn q_sig_target(p: &Patch, n: &Node) -> bool {
         || q_biquad_target(p, n)
 }
 
-/// Cycle 69 (w1-fm5, quotes fm5-cycle69 [V1]): a `vcf~` whose q inlet 2 has at least one edge, every one from a
+/// Cycle 69 (w1-fm5, quotes 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [V1]): a `vcf~` whose q inlet 2 has at least one edge, every one from a
 /// CONTROL object, and every edge into its signal inlets 0 / 1 from a SIGNAL object (nothing into another inlet):
 /// the queue runs libs/pd vcf~.pd's q chain (`[f $1]` -> `[moses 1e-05]` -> invq / ampcorrect / min~ right) on each
 /// q message ([`vcf_q_values`] at run time).
@@ -874,7 +874,7 @@ pub(super) fn q_vcf_target(p: &Patch, n: &Node) -> bool {
         })
 }
 
-/// Cycle 69 (w1-fm5): libs/pd vcf~.pd's q chain folded for a q value (quotes fm5-cycle69 [V1] [V9] [V10]), cBinop
+/// Cycle 69 (w1-fm5): libs/pd vcf~.pd's q chain folded for a q value (quotes 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [V1] [V9] [V10]), cBinop
 /// f32 ops in hvcc's order: `[moses 1e-05]` right (q >= 1e-05f): min~ right = q, invq = 1 / q, ampcorrect = 2 -
 /// 2 / (q + 2); left (q < 1e-05f, or NaN: `>=` is false): min~ right = -1, invq = -1, ampcorrect = 2 - 2 / (0 + 2)
 /// = 1 (msg 0 -> `+ 2` -> msg `2 $1` -> `/` -> msg `2 $1` -> `-`). Returns [min~ right, invq, ampcorrect].
@@ -936,7 +936,7 @@ pub(super) fn q_biquad_target(p: &Patch, n: &Node) -> bool {
         && ins.iter().any(|e| !is_sig(e))
 }
 
-/// Cycle 68 (w1-fm4, Rule D, quotes fm4-cycle68 [L1] [L2]): a `lop~` / `hip~` whose cutoff inlet 1 has at least one
+/// Cycle 68 (w1-fm4, Rule D, quotes 5d0d5ee1:harness/testdata/fm4-cycle68/hvcc_quotes.txt [L1] [L2]): a `lop~` / `hip~` whose cutoff inlet 1 has at least one
 /// edge, every one from a CONTROL object, every edge into its signal inlet 0 from a SIGNAL object, and no edge into
 /// any other inlet: the queue runs libs/pd lop~.pd / hip~.pd's coefficient chain on each cutoff message.
 pub(super) fn q_lop_target(p: &Patch, n: &Node) -> bool {
@@ -985,9 +985,9 @@ pub(super) fn q_has_phase_edge(p: &Patch, n: &Node) -> bool {
         })
 }
 
-/// Cycle 67 (w1-fm3, quotes fm3-cycle67 [P1]-[P5]): a `phasor~` whose every incoming edge is a CONTROL edge into its
+/// Cycle 67 (w1-fm3, quotes 5d0d5ee1:harness/testdata/fm3-cycle67/hvcc_quotes.txt [P1]-[P5]): a `phasor~` whose every incoming edge is a CONTROL edge into its
 /// frequency inlet 0 (at least one): HLangPhasor's `__phasor_k~f`, its increment driven by the queue exactly as an
-/// osc~'s frequency (sPhasor_k_updateFrequency). Cycle 95 (w1-ctlsig, B70, quotes `ctlsig-cycle95` CS02 CS05): the
+/// osc~'s frequency (sPhasor_k_updateFrequency). Cycle 95 (w1-ctlsig, B70, quotes `35ea9b65:harness/evidence/ctlsig-cycle95/hvcc_quotes95.txt` CS02 CS05): the
 /// phase inlet 1 may take control edges too (HLangPhasor picks the form from inlet 0 alone; `sPhasor_k_onMessage` inlet
 /// 1 sets the phase), and a `phasor~` with control edges into inlet 1 ONLY keeps its creation frequency. A SIGNAL edge
 /// into either inlet, or any edge into another inlet, still makes it no target.
@@ -1041,7 +1041,7 @@ pub(super) fn q_sig_target_c62(p: &Patch, n: &Node) -> bool {
         return false;
     }
     let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
-    // Cycle 97 (w2-hpsig, _LICH_2LFO_GATER, quotes hpsig-cycle97 HP16 HP17): for a `sig~` (the var pd2hv puts in front of a
+    // Cycle 97 (w2-hpsig, _LICH_2LFO_GATER, quotes 35ea9b65:harness/evidence/hpsig-cycle97/hvcc_quotes97.txt HP16 HP17): for a `sig~` (the var pd2hv puts in front of a
     // signal binop's control inlet, or a user's `sig~`) a queue-lowered `snapshot~` is a CONTROL source: its float is a message
     // scheduled for the next sample (`__hv_sample_f`), which the queue delivers to the var's cell like any other message.
     let snap_ctl = n.name == "sig~";
@@ -1082,7 +1082,7 @@ pub(super) fn param_coupling_ok_c62(patch: &Patch) -> bool {
     param_coupling_with(patch, q_sig_target_c62)
 }
 
-/// Cycle 67 (w1-fm3, Rule C, quotes fm3-cycle67 [S1] [S2]): a `snapshot~` the run-time queue lowers: every incoming
+/// Cycle 67 (w1-fm3, Rule C, quotes 5d0d5ee1:harness/testdata/fm3-cycle67/hvcc_quotes.txt [S1] [S2]): a `snapshot~` the run-time queue lowers: every incoming
 /// edge into inlet 0 (its one `inlet~ -~>`), at least one from a SIGNAL object and at least one from a control
 /// object (the message that arms it).
 pub(super) fn q_snap_node(p: &Patch, n: &Node) -> bool {
@@ -1292,10 +1292,10 @@ pub(super) fn c63_queue_entry(patch: &Patch) -> bool {
             || patch.nodes.iter().any(|n| q_biquad_target(patch, n))
             // Cycle 95 (w1-ctlsig, B70): a `phasor~` driven on ANY control route (a `metro`, a `del`, a host-less
             // receive chain, ...) and/or with a constant phase message into its inlet 1: hvcc runs the same
-            // `sPhasor_k_onMessage` whatever sends the message (quotes ctlsig-cycle95 CS02 CS05). A queue error keeps
+            // `sPhasor_k_onMessage` whatever sends the message (quotes 35ea9b65:harness/evidence/ctlsig-cycle95/hvcc_quotes95.txt CS02 CS05). A queue error keeps
             // the static text (B26), as for the other entries.
             || patch.nodes.iter().any(|n| q_phasor_target(patch, n))
-            // Cycle 97 (w2-hpsig, quotes hpsig-cycle97 HP20 HP21): a `lop~` whose inlet 0 is fed by a message-driven `sig~`
+            // Cycle 97 (w2-hpsig, quotes 35ea9b65:harness/evidence/hpsig-cycle97/hvcc_quotes97.txt HP20 HP21): a `lop~` whose inlet 0 is fed by a message-driven `sig~`
             // (the var PdLibSignalGraph puts in front of it; TralfamadorianDelay): hvcc runs the same `sVarf_onMessage`
             // whatever sends the message.
             || patch.nodes.iter().any(|n| q_lop_input_var(patch, n)))
@@ -1306,7 +1306,7 @@ pub(super) fn c63_queue_entry(patch: &Patch) -> bool {
             && mixed_binop_inlet(patch).is_none()
             && param_coupling_ok_c67(patch)
             && patch.nodes.iter().any(expr_connected_in(patch)))
-        // Cycle 97 (w2-hpsig, quotes hpsig-cycle97 HP16 HP17): a `sig~` var set by a queue-lowered `snapshot~`
+        // Cycle 97 (w2-hpsig, quotes 35ea9b65:harness/evidence/hpsig-cycle97/hvcc_quotes97.txt HP16 HP17): a `sig~` var set by a queue-lowered `snapshot~`
         // (_LICH_2LFO_GATER). The snapshot~ is armed by a control edge (a `metro`, ...), which the plain coupling check
         // does not admit; the host-parameter path's own check ([`param_coupling_ok_c67`]) does.
         || c97_snap_sig_entry(patch)

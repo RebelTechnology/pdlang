@@ -285,7 +285,7 @@ impl InletOrder {
         // 3. reduce: binops in file order (dac~ and abstractions never permute).
         for n in &nodes {
             // Cycle 61 (B66): HLangAdc.reduce replaces the adc by `__inlet` objects, appending
-            // each connection at its destination inlet's end, outlet by outlet (quotes adc-cycle61
+            // each connection at its destination inlet's end, outlet by outlet (quotes 5d0d5ee1:harness/testdata/adc-cycle61/hvcc_quotes.txt
             // [V1] [V6]; measured on a fan-in, hvcc_gen_C.txt g5).
             if n.name == "adc~" {
                 let outlets = adc_channels(n).map(|c| c.len()).unwrap_or(0);

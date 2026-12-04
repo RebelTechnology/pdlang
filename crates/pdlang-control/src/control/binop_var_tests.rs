@@ -184,7 +184,7 @@ fn a_parameter_into_phasor_frequency_sets_its_increment() {
     let p = parse_patch(&pd).unwrap();
     assert!(q_phasor_target(&p, p.node(1).unwrap()));
     // Cycle 95 (w1-ctlsig, B70): a control edge into the PHASE inlet 1 keeps the phasor~ a queue target (hvcc picks the form from
-    // inlet 0 alone, quotes ctlsig-cycle95 CS02); it also has phase cells now.
+    // inlet 0 alone, quotes 35ea9b65:harness/evidence/ctlsig-cycle95/hvcc_quotes95.txt CS02); it also has phase cells now.
     let ph = parse_patch(&pd.replace("connect 0 0 1 0", "connect 0 0 1 1")).unwrap();
     assert!(q_phasor_target(&ph, ph.node(1).unwrap()));
     assert!(q_has_phase_edge(&ph, ph.node(1).unwrap()));
@@ -257,7 +257,7 @@ fn a_parameter_into_a_lop_or_hip_cutoff_runs_its_chain_on_the_queue() {
     }
 }
 
-/// Cycle 69 (w1-fm5): libs/pd vcf~.pd's q chain folded (quotes fm5-cycle69 [V1] [V9] [V10]): moses 1e-05's two
+/// Cycle 69 (w1-fm5): libs/pd vcf~.pd's q chain folded (quotes 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [V1] [V9] [V10]): moses 1e-05's two
 /// branches, the threshold itself, NaN and a negative q.
 #[test]
 fn vcf_q_values_folds_the_moses_chain() {
@@ -623,7 +623,7 @@ fn other_couplings_keep_their_refusal() {
     let q = plan(&line).unwrap().unwrap().queue.unwrap();
     assert_eq!(q.line_cells.len(), 1);
     // A metro into an osc~'s PHASE inlet with a CONSTANT phase: cycle 68 (w1-fm4, Rule E) lowers it on the queue
-    // (the retired corpus-errors row r60_01 is this shape and MATCHES hvcc, fm4-cycle68/retired/).
+    // (the retired corpus-errors row r60_01 is this shape and MATCHES hvcc, 5d0d5ee1:harness/testdata/fm4-cycle68/retired/).
     let ph = format!(
             "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X msg 0 0 0.5;\n#X obj 0 0 osc~ 100;\n#X obj 0 0 dac~;\n\
              #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 1;\n#X connect 3 0 4 0;\n",
@@ -639,7 +639,7 @@ fn other_couplings_keep_their_refusal() {
         .unwrap();
     assert_eq!(q2.phase_cells.len(), 1);
     // A metro into a `lop~` cutoff: cycle 83 (w1-lists, B91) makes lop~ / hip~ queue targets on every control route
-    // (as cycle 70's vcf~ q), so it LOWERS on the queue (probes harness/testdata/lists-cycle83/, b82_a10 and the
+    // (as cycle 70's vcf~ q), so it LOWERS on the queue (probes 5d0d5ee1:harness/testdata/lists-cycle83/, b82_a10 and the
     // b83 metro rows MATCH hvcc).
     let lp = format!(
             "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 noise~;\n#X obj 0 0 lop~ 100;\n\

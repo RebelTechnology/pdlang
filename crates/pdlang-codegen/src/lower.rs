@@ -722,7 +722,7 @@ mod host_param_tests;
 #[cfg(test)]
 mod param_signal_tests;
 
-/// Cycle 61 (w1-adc, B66): `adc~` on the ctx ABI (quotes harness/testdata/adc-cycle61/hvcc_quotes.txt).
+/// Cycle 61 (w1-adc, B66): `adc~` on the ctx ABI (quotes 5d0d5ee1:harness/testdata/adc-cycle61/hvcc_quotes.txt).
 #[cfg(test)]
 mod adc_cycle61_tests;
 
@@ -730,7 +730,8 @@ mod adc_cycle61_tests;
 mod env_cycle64_tests;
 
 /// Cycle 66 (w1-fm2, B74 (b)): delay lines inside a signal sub-patch in hvcc's per-graph signal order
-/// (quotes harness/testdata/fm2-cycle66/hvcc_quotes.txt; probes fm2-cycle66/probes p66a-f, n66).
+/// (quotes 5d0d5ee1:harness/testdata/fm2-cycle66/hvcc_quotes.txt; probes 5d0d5ee1:harness/testdata/fm2-cycle66/probes
+/// p66a-f, n66).
 #[cfg(test)]
 mod fm2_cycle66_tests;
 

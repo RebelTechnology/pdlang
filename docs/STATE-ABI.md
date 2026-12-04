@@ -1301,7 +1301,7 @@ above: one dispatch target taking 1..4 floats **and a bang** (`n = 0`, as an `@h
 entry of type 4 ("Host parameters": hvcc's getParameterInfo lists none, `pdlang_param_info` does, so a patch whose only
 host receivers are plain ones has entries); no extra cell. The receives of one name are one receiver whose connections run in
 hvcc's priority order (deeper first, same level in file order, HR02 HR04). Which receives: a connected `r` / `receive` (or a GUI's
-generated `receive`, gui-cycle51 G7) with a plain name that is no extern and no MIDI input name. For a receive NOTHING sends to (this
+generated `receive`, `5d0d5ee1:harness/testdata/gui-cycle51/hvcc_quotes.txt` G7) with a plain name that is no extern and no MIDI input name. For a receive NOTHING sends to (this
 paragraph's subject; cycle 94 added the ones with a sender, below) D102's proof rule must hold: **no object can send to a name chosen
 at run time** (no `list store`, no `s` whose right inlet is connected, no `s` with a name pdlang cannot read) and **no connected `s`
 or `;` part of the patch sends to that name**. A receive with NO outgoing
@@ -1733,7 +1733,7 @@ of HeavyTest.pd and two probes: `hvcc_gen_C.txt`.
 
 ## Audio input: `adc~`, `pdlang_process_in` and `pdlang_num_inputs` (cycle 61, B66)
 
-Quotes: `harness/testdata/adc-cycle61/hvcc_quotes.txt` (21 blocks, `quotes.py`, stale 0); hvcc's generated C of the two
+Quotes: `5d0d5ee1:harness/testdata/adc-cycle61/hvcc_quotes.txt` (21 blocks, `quotes.py`, stale 0); hvcc's generated C of the two
 OWL templates and of six `adc~` shapes: `hvcc_gen_C.txt` (`gen_c.py`).
 
 ```c

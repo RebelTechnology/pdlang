@@ -170,7 +170,7 @@ pub(super) fn timed_eligible(patch: &Patch) -> bool {
         .edges
         .iter()
         .all(|e| match (patch.node(e.src_node), patch.node(e.dst_node)) {
-            // Cycle 97 (w2-hpsig, quotes hpsig-cycle97 HP16 HP17): a `snapshot~` whose float sets a `sig~` var is a message
+            // Cycle 97 (w2-hpsig, quotes 35ea9b65:harness/evidence/hpsig-cycle97/hvcc_quotes97.txt HP16 HP17): a `snapshot~` whose float sets a `sig~` var is a message
             // into the signal graph (scheduled for the next sample); the timed model has no such coupling, the run-time
             // queue lowers it. (Without this guard the edge counted as signal -> signal and was dropped.)
             (Some(s), Some(d)) if s.name == "snapshot~" && d.name == "sig~" => false,
