@@ -267,3 +267,8 @@ p358e_loop-hvcc: golden/hvcc/p358e_loop.out
 p358f_subwloop-hvcc: golden/hvcc/p358f_subwloop.out
 	exact $@ $^
 	trace $@ $^
+
+# p358g: a root tabosc4~ over the table its tabwrite~ writes from a sub-patch.
+p358g_osc-hvcc: golden/hvcc/p358g_osc.out
+	exact $@ $^
+	trace $@ $^
