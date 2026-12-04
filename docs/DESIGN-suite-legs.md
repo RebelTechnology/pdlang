@@ -749,8 +749,8 @@ the patch then builds on the run-time queue (the delay chain runs a second time 
 | `nbx` | `bang` `float` `init` `lin` `list` `loadbang` `log_height` `receive` `send` `set` |
 | `bng` | `bang` `flashtime` `float` `init` `list` `loadbang` `receive` `send` |
 
-Left: `nbx`'s `range` and `log` (pdlang refuses them by name: `my_numbox_check_minmax` clips the value the box
-holds). Refused by name and so not in a row, though their cells are covered by another box of the class: `hdl`'s /
+Elsewhere: `nbx`'s `range` and `log`, and the `click` / `motion` pdlang lowers, are `covclick.mk`'s rows (`bng`,
+`tgl`, `nbx`; a `vu`'s `ft1`). Refused by name and so not in a row, though their cells are covered by another box of the class: `hdl`'s /
 `vdl`'s `number` (the cells a dial's floats are clipped to), `hradio`'s / `vradio`'s `single_change` /
 `double_change` (vanilla Pd posts "radio: no method for ..."; the cells are covered by the `hdl` row, where Pd
 takes them), `init` at load when it changes the init flag, `loadbang` after an `init` that changes it or on a `tgl`

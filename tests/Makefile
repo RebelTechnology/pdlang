@@ -6,7 +6,7 @@
 #                       golden/hvcc*/ ones; tests/README.md), each twice: a golden whose two
 #                       renders differ fails and is not kept (make check builds goldens the same way)
 #   make golden-check   manual: render every existing golden a second time and fail on any difference (e.g. after
-#                       a CI image change)
+#                       a CI image change); ROWS=<pattern>: the goldens of the matching rows only
 #   make golden-wasm-check   manual: build hvcc's C of each hvcc golden with emscripten, run it under wasmtime (the
 #                       wasm oracle, decision D54) and fail on any golden it does not reproduce (audio byte for
 #                       byte, trace line-exact with a NaN equal to any NaN); ROWS=<pattern>: the hvcc goldens of

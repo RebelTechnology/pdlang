@@ -76,8 +76,8 @@ golden_info = $(if $(filter info,$(subst -, ,$(1))),1)
 # ROWS=<patterns> (the make command line; tests/Makefile passes it on): `check` and `golden` run only the rows whose
 # name matches one of the space-separated shell patterns (`*`, `?`, `[...]`; `%` reads as `*`: tools/cases.py
 # matching), and their goldens; a ROWS that matches no row is an error. Without ROWS, every row. `golden-wasm-check`
-# takes the hvcc goldens of SEL_GOLDENS (below). The rules below are defined for every row (ALL_ROWS), so `try` takes
-# any row whatever ROWS is.
+# takes the hvcc goldens of SEL_GOLDENS (below), `golden-check` all of them. The rules below are defined for every
+# row (ALL_ROWS), so `try` takes any row whatever ROWS is.
 ifneq ($(ROWS),)
 SEL_ROWS := $(shell python3 $(TESTS)/tools/cases.py --rows --match '$(ROWS)' $(CASES))
 SEL_GOLDENS := $(shell python3 $(TESTS)/tools/cases.py --goldens --match '$(ROWS)' $(CASES))
@@ -106,8 +106,8 @@ check: $(SEL_ROWS)
 
 golden: $(SEL_GOLDENS)
 
-golden-check: $(GOLDENS:.out=.verify)
-	@echo "golden-check: $(words $(GOLDENS)) goldens rendered twice, identical"
+golden-check: $(SEL_GOLDENS:.out=.verify)
+	@echo "golden-check: $(words $(SEL_GOLDENS)) goldens rendered twice, identical"
 
 validate:
 	@python3 $(TESTS)/tools/validate.py $(TESTS)/deviations.tsv $(TESTS)/checks $(CASES)
