@@ -233,9 +233,9 @@ fn success_prints_nothing_and_matches_render_emit_ctx_byte_for_byte() {
     assert!(d.files().iter().all(|f| !f.contains("pdlang-tmp")));
 }
 
-/// `-fsample-unroll=`: the three values give three thumbv7em objects (`-mcpu=cortex-m4` and
-/// `cortex-m7`), no flag the default's; the IR of 2 carries the loop's `llvm.loop.unroll.count 2`;
-/// native and wasm32 objects are the same for every value.
+/// `-fsample-unroll=`: the four values give four thumbv7em objects (`-mcpu=cortex-m4` and
+/// `cortex-m7`), no flag (and `-O1`, `-O3`) 4's, byte for byte; the IR of 2 carries the loop's
+/// `llvm.loop.unroll.count 2`; native and wasm32 objects are the same for every value.
 #[test]
 fn fsample_unroll_moves_the_thumbv7em_object_only() {
     let d = Dir::new("unroll");
@@ -249,23 +249,31 @@ fn fsample_unroll_moves_the_thumbv7em_object_only() {
         std::fs::read(&out).unwrap()
     };
     let arm = "--target=thumbv7em-none-eabihf";
+    let values = ["1", "2", "4", "8"];
+    assert_eq!(midend::DEFAULT_SAMPLE_UNROLL, 4);
     for cpu in ["-mcpu=cortex-m4", "-mcpu=cortex-m7"] {
-        let objs: Vec<Vec<u8>> = ["1", "2", "4"]
+        let objs: Vec<Vec<u8>> = values
             .iter()
             .map(|n| {
                 let f = format!("-fsample-unroll={}", n);
                 build(&format!("arm{}.o", n), &[arm, cpu, &f])
             })
             .collect();
-        assert_ne!(objs[0], objs[1], "{}", cpu);
-        assert_ne!(objs[1], objs[2], "{}", cpu);
-        assert_ne!(objs[0], objs[2], "{}", cpu);
-        let k = match midend::DEFAULT_SAMPLE_UNROLL {
-            1 => 0,
-            2 => 1,
-            _ => 2,
-        };
-        assert_eq!(build("armdef.o", &[arm, cpu]), objs[k], "{}", cpu);
+        for i in 0..objs.len() {
+            for j in i + 1..objs.len() {
+                assert_ne!(objs[i], objs[j], "{} {} {}", cpu, values[i], values[j]);
+            }
+        }
+        assert_eq!(build("armdef.o", &[arm, cpu]), objs[2], "{}", cpu);
+        for o in ["-O1", "-O3"] {
+            assert_eq!(
+                build("armo.o", &[arm, cpu, o]),
+                build("armo4.o", &[arm, cpu, o, "-fsample-unroll=4"]),
+                "{} {}",
+                cpu,
+                o
+            );
+        }
     }
     let ll = d.p("arm2.ll");
     let (rc, _, err) = drive(&["-S", "-emit-llvm", arm, "-fsample-unroll=2", "-o", &ll, &pd]);
@@ -277,7 +285,7 @@ fn fsample_unroll_moves_the_thumbv7em_object_only() {
         text
     );
     for t in [None, Some("--target=wasm32")] {
-        let objs: Vec<Vec<u8>> = ["1", "2", "4"]
+        let objs: Vec<Vec<u8>> = values
             .iter()
             .map(|n| {
                 let f = format!("-fsample-unroll={}", n);
@@ -286,8 +294,9 @@ fn fsample_unroll_moves_the_thumbv7em_object_only() {
                 build(&format!("o{}.o", n), &a)
             })
             .collect();
-        assert_eq!(objs[0], objs[1], "{:?}", t);
-        assert_eq!(objs[0], objs[2], "{:?}", t);
+        for (n, o) in values.iter().zip(&objs) {
+            assert_eq!(&objs[0], o, "{:?} {}", t, n);
+        }
     }
 }
 

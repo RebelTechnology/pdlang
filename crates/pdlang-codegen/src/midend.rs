@@ -138,8 +138,12 @@ pub fn run(module: &Module, tm: &TargetMachine, level: u8) -> Result<(), String>
 pub const SAMPLE_UNROLL_VALUES: [u8; 4] = [1, 2, 4, 8];
 
 /// The sample loops' unroll limit [`run`] uses: the driver's without `-fsample-unroll=` and the `render-emit-*`
-/// commands'. docs/BENCH.md "Cortex-M runtime unrolling" holds the measurements it was chosen from.
-pub const DEFAULT_SAMPLE_UNROLL: u8 = 2;
+/// commands', at `-O1`..`-O3` ([`default_sample_unroll`]; `-Os` keeps 1). 4 is the cost model's own count: on
+/// the operator's device measurements it is the best overall on the Cortex-M7 and close to the best on the M4,
+/// while 8 adds 416-2,360 bytes per loop for a mixed result. G4's `.text` bar is read on an `-Os` build, so the
+/// default build's larger code is not held to hvcc's size. docs/BENCH.md "Cortex-M runtime unrolling" holds the
+/// measurements.
+pub const DEFAULT_SAMPLE_UNROLL: u8 = 4;
 
 /// [`run`] with the sample loops' runtime unroll limited to `unroll` (one of [`SAMPLE_UNROLL_VALUES`]) on a
 /// thumbv7em object; a native or wasm32 object is the same for every value. On an M-class Arm core LLVM's cost

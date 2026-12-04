@@ -231,7 +231,7 @@ impl Options {
 
     /// The sample-loop unroll limit the compile uses: the last `-fsample-unroll=` wherever it is
     /// in the command line, else the level's default
-    /// ([`pdlang_codegen::midend::default_sample_unroll`]: 1 at `-Os`, 2 at the others).
+    /// ([`pdlang_codegen::midend::default_sample_unroll`]: 1 at `-Os`, 4 at the others).
     pub(crate) fn sample_unroll(&self) -> u8 {
         self.sample_unroll_flag
             .unwrap_or_else(|| pdlang_codegen::midend::default_sample_unroll(self.opt_level()))
@@ -351,11 +351,11 @@ OPTIONS:
                           single precision already:
                           single changes nothing there and double is an error.
   -fsample-unroll=<1|2|4|8>
-                          On thumbv7em: the most a per-sample loop is unrolled by, 1 (rolled),
-                          2 (the default; 1 at -Os), 4 (LLVM's own choice for Cortex-M) or 8
-                          (about twice the loop code of 4). Unrolling makes the loop faster
-                          and the code larger; a loop LLVM would not unroll stays rolled.
-                          Other targets ignore it.
+                          On thumbv7em: the most a per-sample loop is unrolled by, 1 (rolled;
+                          the default at -Os), 2, 4 (the default; LLVM's own choice for
+                          Cortex-M) or 8 (about twice the loop code of 4). Unrolling makes
+                          the loop faster and the code larger; a loop LLVM would not unroll
+                          stays rolled. Other targets ignore it.
   --embed-file=<file>     Embed this sound file in the object for every soundfiler read at load
                           whose file name finds it (the patch's folder, then each -I folder;
                           libpd and pdlang mode). Repeatable.
@@ -1619,7 +1619,10 @@ mod tests {
             v.push("x.pd");
             opts(&v).sample_unroll()
         };
-        assert_eq!(unroll(&[]), DEFAULT_SAMPLE_UNROLL);
+        assert_eq!(DEFAULT_SAMPLE_UNROLL, 4);
+        assert_eq!(unroll(&[]), 4);
+        assert_eq!(unroll(&["-O1"]), 4);
+        assert_eq!(unroll(&["-O3"]), 4);
         // -Os's default is 1; a -fsample-unroll= anywhere wins over it.
         assert_eq!(unroll(&["-Os"]), 1);
         assert_eq!(unroll(&["-Os", "-O2"]), DEFAULT_SAMPLE_UNROLL);
