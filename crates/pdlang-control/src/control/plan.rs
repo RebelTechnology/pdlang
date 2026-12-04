@@ -1923,6 +1923,7 @@ impl ControlPlan {
             msg_set: HashMap::new(),
             line_static,
             pd_lines: HashMap::new(),
+            pd_line_in: HashMap::new(),
             disp_now: Vec::new(),
         };
         let mut root_ops = Vec::new();

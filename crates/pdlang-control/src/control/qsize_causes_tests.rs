@@ -268,7 +268,8 @@ fn a_chain_past_the_depth_limit_is_a_depth_refusal_with_no_loop_named() {
         assert!(
             e.contains(&format!(
                 "`t` (node {}): {}: a very long chain of boxes",
-                if m == CompatMode::Hvcc { 254 } else { 255 },
+                // the pd modes' metro has a `route ft1` and a `t f` in front of its template, hvcc's two boxes more
+                254,
                 QUEUE_DEPTH_REFUSAL
             )),
             "{:?}: {}",

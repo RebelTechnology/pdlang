@@ -171,6 +171,8 @@ pub(super) struct Sim<'a> {
     pub(super) line_static: bool,
     /// Each modelled `line`'s state, from the first message into it.
     pub(super) pd_lines: HashMap<usize, super::pdctlline::PdLineSt>,
+    /// In the pd modes, each `line~`'s `x_inletvalue` (its right inlet's ramp time) once a float set it (absent: 0).
+    pub(super) pd_line_in: HashMap<usize, f32>,
     /// The Pd time of each dispatch of `disp` (Pd units, `pd_time_u` over its parents), filled in as
     /// `Sim::pd_now` reads them: a long ramp's tick chain is as deep as it has ticks.
     pub(super) disp_now: Vec<f64>,
@@ -495,6 +497,12 @@ impl<'a> Sim<'a> {
         // A bang into the left inlet of a pd-mode box whose class has no bang method ([`PD_NO_BANG_CLASSES`]) is
         // Pd's post, once per box however many nodes of its expansion the connection feeds, and nothing is sent.
         let bang = matches!(msg.first(), Some(MAtom::Bang)) && self.patch.compat.follows_pd();
+        let sel = match msg.first() {
+            Some(MAtom::Stop) => Some("stop"),
+            Some(MAtom::Sym(s)) => Some(s.as_str()),
+            _ => None,
+        }
+        .filter(|_| self.patch.compat.follows_pd());
         let mut posted: Vec<usize> = Vec::new();
         for (d, di) in dsts {
             if bang {
@@ -506,6 +514,29 @@ impl<'a> Sim<'a> {
                     }
                     continue;
                 }
+            }
+            // A pd-mode `makenote`'s `stop` / `clear`: its pipe's `flush` / `clear`, once per box.
+            let dn = self.node(d)?;
+            let mk = super::msg::pd_makenote_method(&self.syn_origin, src, d, &dn.name, di, sel);
+            if let Some((org, m)) = mk {
+                if !posted.contains(&org) {
+                    posted.push(org);
+                    let pipe = self.patch.nodes.iter().find(|x| {
+                        x.name == "pipe"
+                            && self.syn_origin.get(&x.index).is_some_and(|o| o.0 == org)
+                    });
+                    let pipe =
+                        pipe.ok_or_else(|| cerr(dn, "makenote without its pipe (internal)"))?;
+                    self.send(
+                        pipe.index,
+                        0,
+                        &[MAtom::Sym(m.to_string())],
+                        cur,
+                        ops,
+                        depth + 1,
+                    )?;
+                }
+                continue;
             }
             self.send(d, di, msg, cur, ops, depth + 1)?;
         }
@@ -2179,6 +2210,12 @@ impl<'a> Sim<'a> {
                 ),
             ));
         }
+        // A further inlet's method sent by name into the left inlet (`[ft1 20(` into `delay`) is that inlet's message.
+        if inlet == 0 && n.kind == NodeKind::Object && self.patch.compat.follows_pd() {
+            if let Some(m) = super::msg::pd_inlet_method_m(&n.name, msg) {
+                return self.send_inner(node, 1, &[m], cur, ops, depth);
+            }
+        }
         // A bang into a pd-mode class with no bang method whose expansion would pass it on (`moses`): Pd's post.
         if inlet == 0 && matches!(msg.first(), Some(MAtom::Bang)) && self.patch.compat.follows_pd()
         {
@@ -2486,6 +2523,9 @@ impl<'a> Sim<'a> {
             "line~" => {
                 if inlet > 1 {
                     return Err(cerr(n, &format!("line~ has no inlet {}", inlet)));
+                }
+                if self.patch.compat.follows_pd() {
+                    return self.pd_line_tilde(node, inlet, msg, ops);
                 }
                 // sLine_onMessage ignores letIn (HvSignalLine.c:44-46).
                 match (msg.first(), msg.get(1)) {

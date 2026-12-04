@@ -1968,6 +1968,10 @@ libpd-mode plan with a timed part, keep the four cells and hvcc's kernel byte fo
 
 All seven are 0 at init. Static cells 4i keep their order; the `3 x L` `pd*` cells come right after the last
 `lineI_t` (line 0's three, then line 1's, ...). On the queue the seven words are consecutive in the 4r cell words.
+A queue `line~` with an edge into its right inlet has an eighth word right after them, `x_inletvalue` (f32, 0 at
+init; `QSim::line_in_cell`): a float into the right inlet stores it, the next float into the left inlet ramps over
+it when it is > 0 (then stores 0) and jumps otherwise (`d_ctl.c:164-178`). A `line~` with no such edge keeps seven.
+On the static schedule the same value is the compile-time simulation's (`Sim::pd_line_in`), with no cell.
 
 - **Messages** (`line_tilde_float` / `line_tilde_stop`): a ramp `<v> <ms>` with `ms > 0` stores `target = v`,
   `retarget = nticks`, `nticks = max(1, fptosi.sat((float) ms * ((float) sr / 64000)))`; on the static schedule

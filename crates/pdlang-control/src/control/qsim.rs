@@ -289,6 +289,9 @@ pub(super) struct QSim<'a> {
     /// Cycle 63 (B70): queue-driven `line~` -> its first state cell; `bp~` -> (first coefficient cell, its
     /// q clamped as the loadbang chain's `[max 0.001]`, quotes [B1]).
     pub(super) line_cell: HashMap<usize, u32>,
+    /// A pd-mode queue-driven `line~` with an edge into its right inlet -> its `x_inletvalue` cell (the ramp time
+    /// the next float into its left inlet uses, then 0), after its seven cells.
+    pub(super) line_in_cell: HashMap<usize, u32>,
     /// A pd-mode queue-driven `vline~` -> (its first cell, its segment cap) ([`super::vline`]).
     pub(super) vline_cell: HashMap<usize, (u32, u32)>,
     pub(super) bp_cell: HashMap<usize, (u32, f32)>,
@@ -1178,6 +1181,10 @@ impl<'a> QSim<'a> {
         // post, once per box however many nodes of its expansion the connection feeds, and nothing is sent: the
         // static schedule's rule (sim.rs `Sim::emit`).
         let bang = matches!(msg.first(), Some(QAtom::Bang)) && self.p.compat.follows_pd();
+        let sel = match msg.first() {
+            Some(QAtom::Sym(s)) if self.p.compat.follows_pd() => Some(s.clone()),
+            _ => None,
+        };
         let mut posted: Vec<usize> = Vec::new();
         for (d, di) in dsts {
             if bang {
@@ -1189,6 +1196,24 @@ impl<'a> QSim<'a> {
                     }
                     continue;
                 }
+            }
+            // A pd-mode `makenote`'s `stop` / `clear`: its pipe's `flush` / `clear` (the pipe's `__delay`), once per
+            // box (sim.rs `Sim::emit`).
+            let dn = self.node(d)?;
+            let mk =
+                super::msg::pd_makenote_method(&self.origin, src, d, &dn.name, di, sel.as_deref());
+            if let Some((org, m)) = mk {
+                if !posted.contains(&org) {
+                    posted.push(org);
+                    let dl = self.p.nodes.iter().find(|x| {
+                        self.delay_of.contains_key(&x.index)
+                            && self.origin.get(&x.index).is_some_and(|o| o.0 == org)
+                    });
+                    let dl = dl.ok_or_else(|| cerr(dn, "makenote without its pipe (internal)"))?;
+                    let dl = dl.index;
+                    self.send(dl, 0, &[QAtom::Sym(m.to_string())], out, depth + 1)?;
+                }
+                continue;
             }
             self.send(d, di, msg, out, depth + 1)?;
         }
@@ -2942,8 +2967,14 @@ impl<'a> QSim<'a> {
                     c
                 }
             };
+            // `bang2` sent by name into the left inlet is the right inlet's bang (`super::msg::pd_inlet_method`).
+            let bang2 = matches!(msg, [QAtom::Sym(s), ..] if s == "bang2");
             return match inlet {
-                0 => self.push(out, QStmt::PdTimerSet(c)),
+                0 if !bang2 => self.push(out, QStmt::PdTimerSet(c)),
+                0 => {
+                    let v = self.let_(out, QE::PdTimer(c))?;
+                    self.emit(node, 0, &[QAtom::F(v)], out, depth)
+                }
                 1 => {
                     let v = self.let_(out, QE::PdTimer(c))?;
                     self.emit(node, 0, &[QAtom::F(v)], out, depth)
@@ -3855,6 +3886,51 @@ impl<'a> QSim<'a> {
         }
     }
 
+    /// A message into a pd-mode queue-driven `line~` (cells from `c`) with an edge into its right inlet, whose
+    /// `x_inletvalue` is cell `ci` (`d_ctl.c:164-184`, `:200`): a float into the right inlet stores it; a float into
+    /// the left inlet is a ramp over it when it is > 0, which then resets it to 0, else a jump; a list `<v> <ms>` is
+    /// Pd's distribution (`ms` into the right inlet, then `v`); `stop` keeps it. A bang or another symbol has no
+    /// method (Pd's post): nothing.
+    fn pd_line_tilde_msg(
+        &mut self,
+        c: u32,
+        ci: u32,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        if inlet == 1 {
+            return match msg {
+                [QAtom::F(ms)] => self.push(out, QStmt::Store(ci, ms.clone())),
+                _ => Ok(()),
+            };
+        }
+        let v = match msg {
+            [QAtom::Sym(s), ..] if s == "stop" => return self.push(out, QStmt::LineStop(c)),
+            [QAtom::F(v), rest @ ..] => {
+                if let Some(QAtom::F(ms)) = rest.first() {
+                    self.push(out, QStmt::Store(ci, ms.clone()))?;
+                }
+                v.clone()
+            }
+            _ => return Ok(()),
+        };
+        // `LineSet` with an ms <= 0 is the jump (`QStmt::LineStop`'s pd-mode note).
+        let ms = self.let_(out, QE::Load(ci))?;
+        self.push(
+            out,
+            QStmt::LineSet {
+                cell: c,
+                v,
+                ms: Some(ms.clone()),
+            },
+        )?;
+        let pos = self.let_(out, QE::Bin(BinOp::Gt, ms, QV::K(0.0)))?;
+        let mut reset = Vec::new();
+        self.push(&mut reset, QStmt::Store(ci, QV::K(0.0)))?;
+        self.push(out, QStmt::If(QCond::NonZero(pos), reset, Vec::new()))
+    }
+
     /// A message into a queue-driven signal source: `line~`, an `osc~`'s phase inlet, a message-driven `sig~`, a
     /// k-rate `osc~`.
     fn send_sig_source(
@@ -3871,6 +3947,9 @@ impl<'a> QSim<'a> {
         if let Some(c) = self.line_cell.get(&node).cloned() {
             if inlet > 1 {
                 return Err(cerr(n, &format!("line~ has no inlet {}", inlet)));
+            }
+            if let Some(ci) = self.line_in_cell.get(&node).copied() {
+                return self.pd_line_tilde_msg(c, ci, inlet, msg, out);
             }
             return match (&msg[0], msg.get(1)) {
                 (QAtom::F(v), Some(QAtom::F(ms))) => self.push(
@@ -4520,6 +4599,16 @@ impl<'a> QSim<'a> {
         match inlet {
             0 => {
                 let atoms: &[QAtom] = match msg {
+                    // `ft1` sent by name into the left inlet is `line_ft1` (`super::msg::pd_inlet_method`: no argument
+                    // is 0, a symbol one is Pd's "bad arguments", no call).
+                    [QAtom::Sym(s), rest @ ..] if s == "ft1" => {
+                        let v = match rest.first() {
+                            None => QV::K(0.0),
+                            Some(QAtom::F(v)) => v.clone(),
+                            Some(_) => return Ok(()),
+                        };
+                        return self.pd_line_msg(n, node, c, 1, &[QAtom::F(v)], out, depth);
+                    }
                     [QAtom::Sym(s), ..] if s == "stop" => {
                         self.push(out, QStmt::PdLineStop(c))?;
                         return self.emit(node, 1, &[QAtom::Sym("clear".into())], out, depth);

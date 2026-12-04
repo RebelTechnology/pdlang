@@ -860,6 +860,19 @@ impl<'a> Sim<'a> {
             && !self.syn_origin.contains_key(&n.index)
     }
 
+    /// Does a `flush` into `n` send the newest pending message first? A pd-mode `pipe` ([`Self::pd_pipe`]) and the
+    /// `pipe` of a pd-mode `makenote` (`msg::pd_makenote_method`: its `flush` is `makenote_stop`,
+    /// `x_midi.c:910-921`, over the same LIFO hang list).
+    fn pd_flush_newest_first(&self, n: &Node) -> bool {
+        self.pd_pipe(n)
+            || (self.patch.compat.follows_pd()
+                && n.name == "pipe"
+                && self
+                    .syn_origin
+                    .get(&n.index)
+                    .is_some_and(|(_, c)| c == "makenote"))
+    }
+
     /// Cycle 108 (w2-pipebang): a message into a pd-mode `pipe` (see qsim.rs `pd_pipe_msg` for the rule and its
     /// Pd source lines): a bang schedules the stored float; a float or an all-float list stores atom 0 (atom 1
     /// first sets the delay) and schedules it; `flush` sends the newest first; inlet 1 takes a float only.
@@ -979,7 +992,7 @@ impl<'a> Sim<'a> {
         }
         self.tq().flushing.insert(n.index);
         let mut order: Vec<usize> = (0..self.tdelay(n)?.slots.len()).collect();
-        if self.pd_pipe(n) {
+        if self.pd_flush_newest_first(n) {
             // Cycle 108 (w2-pipebang): Pd's `pipe_flush` (`x_time.c:618-621`) ticks the head of its hang list, the
             // NEWEST pending message first (`pipe_list` pushes at the head, `:610-611`).
             let slots = self.tdelay(n)?.slots.clone();

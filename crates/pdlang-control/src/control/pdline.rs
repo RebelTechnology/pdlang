@@ -8,6 +8,10 @@
 //! f32 product Pd's perform computes from `x_inletwas`, which only the message sets) and the kernel's
 //! tick-start prologue consumes it, so the retarget and the denormal flush happen in Pd's order.
 
+#[cfg(test)]
+#[path = "pdmeth_tests.rs"]
+mod pdmeth_tests;
+
 /// `x_dspticktomsec = s_sr / (1000 * s_n)` with `s_sr` a `t_float` and `s_n = 64` (`d_ctl.c:193`).
 pub(crate) fn pd_line_dtm(sr: f64) -> f32 {
     (sr as f32) / 64000.0f32
@@ -237,5 +241,48 @@ impl PdLine {
             self.ticksleft -= 1;
         }
         y
+    }
+}
+
+impl super::sim::Sim<'_> {
+    /// A message into a pd-mode `line~` on the static schedule (`d_ctl.c:164-184`, `:200`): a float into the right
+    /// inlet is `x_inletvalue` (a `floatinlet_new`), used by the next float into the left inlet only (a ramp when
+    /// it is > 0, then reset to 0) and kept by `stop`. A list `<v> <ms>` into the left inlet is Pd's distribution:
+    /// `ms` into the right inlet, then `v`. A bang or another symbol has no method (Pd's post): nothing.
+    pub(super) fn pd_line_tilde(
+        &mut self,
+        node: usize,
+        inlet: usize,
+        msg: &[super::MAtom],
+        ops: &mut Vec<super::CtlOp>,
+    ) -> Result<(), String> {
+        use super::{CtlOp, MAtom};
+        if inlet == 1 {
+            if let [MAtom::F(ms)] = msg {
+                self.pd_line_in.insert(node, *ms);
+            }
+            return Ok(());
+        }
+        let v = match msg {
+            [MAtom::Stop, ..] => {
+                ops.push(CtlOp::LineStop { node });
+                return Ok(());
+            }
+            [MAtom::F(v), rest @ ..] => {
+                if let Some(MAtom::F(ms)) = rest.first() {
+                    self.pd_line_in.insert(node, *ms);
+                }
+                *v
+            }
+            _ => return Ok(()),
+        };
+        let ms = self.pd_line_in.get(&node).copied().unwrap_or(0.0);
+        if pd_line_is_ramp(ms) {
+            self.pd_line_in.insert(node, 0.0);
+            ops.push(CtlOp::LineRamp { node, v, ms });
+        } else {
+            ops.push(CtlOp::LineJump { node, v });
+        }
+        Ok(())
     }
 }
