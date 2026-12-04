@@ -43,7 +43,8 @@ CASES := $(sort $(wildcard $(TESTS)/cases/*.mk))
 # `<patch>-hvcc` row judged against its patch's hvcc golden also runs as `<patch>-hvcc-wasm32` (pdlang's wasm32
 # build, run under wasmtime, with the row's checks against the same golden) and `<patch>-hvcc-thumbv7em` (pdlang's
 # thumbv7em build, linked, never run: the check `link`; with an ARM_CPU argument also `<patch>-hvcc-thumbv7em-m7`, the
-# Cortex-M7 build, checks `link` and `decode`), and the `<row>-hb<N>` and `<row>-fmathhost` rows (below).
+# Cortex-M7 build, checks `link` and `decode`), and the `<row>-hb<N>`, `<row>-fmathhost`, C externals library and
+# `<row>-fsingle` rows (below).
 # derived.mk holds their rules, written from cases/*.mk (below).
 ALL_ROWS := $(shell python3 $(TESTS)/tools/cases.py --rows $(CASES))
 # The host blocks of the derived `<row>-hb<N>` rows (tools/cases.py host_block_rows: a unit patch called in blocks of
@@ -51,9 +52,11 @@ ALL_ROWS := $(shell python3 $(TESTS)/tools/cases.py --rows $(CASES))
 HOST_BLOCKS := $(shell python3 $(TESTS)/tools/cases.py --host-blocks $(CASES))
 # The suffixes of the rows' outputs, <patch>-<suffix>.out: a patch's .events file and, for a patch with an argument
 # or a qualified golden, its row file are prerequisites of each. The `<row>-fmathhost` rows (tools/cases.py
-# fmath_host_rows) are the row's build with -fmath=host.
+# fmath_host_rows) are the row's build with -fmath=host, the `<row>-fsingle` rows (inexact_rows) with
+# -fprecision=single.
 OUT_MODES := libpd pdlang hvcc hvcc-wasm32 hvcc-thumbv7em hvcc-thumbv7em-m7 $(foreach b,$(HOST_BLOCKS),libpd-hb$(b) pdlang-hb$(b)) \
-    libpd-fmathhost pdlang-fmathhost hvcc-fmathhost pdlang-extlib pdlang-extlib-wasm32 pdlang-extlib-thumbv7em
+    libpd-fmathhost pdlang-fmathhost hvcc-fmathhost pdlang-extlib pdlang-extlib-wasm32 pdlang-extlib-thumbv7em \
+    libpd-fsingle pdlang-fsingle
 GOLDENS := $(shell python3 $(TESTS)/tools/cases.py --goldens $(CASES))
 # An hvcc golden is golden/<base>[-sr<N>][-f<N>][-sends][-info]/<patch>.out (tools/cases.py golden_dir), base hvcc or
 # hvcc-wasm32: the qualifiers are the attributes its render takes, a rate other than SR, a length other than FRAMES,
@@ -112,7 +115,8 @@ validate:
 # without touching results/. REF defaults to the row's libpd golden; any .out file works (another mode's
 # output, an hvcc golden). (Not GOLDEN: tests/Makefile's GOLDEN is the goldens' directory.)
 PATCH = $(patsubst %-hvcc,%,$(patsubst %-libpd,%,$(patsubst %-pdlang,%,$(patsubst %-extlib,%,$(patsubst %-wasm32,%,$(patsubst \
-    %-thumbv7em,%,$(patsubst %-thumbv7em-m7,%,$(patsubst %-fmathhost,%,$(firstword $(subst -hb, ,$(ROW)))))))))))
+    %-thumbv7em,%,$(patsubst %-thumbv7em-m7,%,$(patsubst %-fmathhost,%,$(patsubst %-fsingle,%,$(firstword \
+    $(subst -hb, ,$(ROW))))))))))))
 REF ?= golden/libpd/$(PATCH).out
 .PHONY: try
 try: $(ROW).out $(REF)
@@ -362,6 +366,12 @@ hostmath_libm.o: $(HOSTMATH_SRC)
 %-hvcc-fmathhost.out: %.pd $(PDLANG_BIN) host.o hostmath_libm.o
 	@$(render_env) RECEIVE_ALL=$(patch_receive_all)$(patch_hvcc_ref) FMATH_HOST=hostmath_libm.o \
 	    sh $(TESTS)/tools/render.sh hvcc $(patch_pd) $@ $(patch_events)
+# A derived `<row>-fsingle` row (an INEXACT argument's `fprecision=single`, tools/cases.py inexact_rows): the libpd /
+# pdlang row's build with -fprecision=single, judged by `tol` against the row's own render.
+%-libpd-fsingle.out: %.pd $(PDLANG_BIN) host.o
+	@$(render_env) FPRECISION=single sh $(TESTS)/tools/render.sh libpd $(patch_pd) $@ $(patch_events)
+%-pdlang-fsingle.out: %.pd $(PDLANG_BIN) host.o
+	@$(render_env) FPRECISION=single sh $(TESTS)/tools/render.sh pdlang $(patch_pd) $@ $(patch_events)
 # The C externals library rows (an EXT_LIB.<patch> := 1 argument, tools/cases.py ext_lib_rows): the pdlang row's build
 # linked with externals/build.sh's library for its target, extlib/<target>/libpdlang_ext.a (native, wasm32, arm: the
 # shim and every built-in class), each built once a run, an order-only prerequisite of the rows' outputs, as

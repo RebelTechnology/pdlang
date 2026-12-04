@@ -13,6 +13,8 @@
 # A patch whose sound file the host loads (pdlang_host_load) is linked with the reference host's loader (below).
 # FMATH_HOST non-empty (a derived `<row>-fmathhost` row, tools/cases.py fmath_host_rows) is the object of a libm map
 # (rules.mk: examples/host-c/hostmath_libm.c): the patch is built with -fmath=host and linked with it.
+# FPRECISION non-empty (a derived `<row>-fsingle` row, tools/cases.py inexact_rows) builds it with
+# -fprecision=<that value>.
 # A compiled object's undefined symbols, one per line, go to <name-mode>.undef (the `nolibm` check reads them).
 # IR_FACTS non-empty (rules.mk: a patch whose rows have the `fma` check) also writes the build's IR, below.
 # HOST_GUI non-empty (the patch's HOST_GUI argument) builds it with -fhost-gui and links the host's -fhost-gui build,
@@ -96,6 +98,12 @@ fmath=
 if [ -n "$FMATH_HOST" ]; then
   fmath=-fmath=host
 fi
+# FPRECISION non-empty (a derived `<row>-fsingle` row, tools/cases.py inexact_rows: `single`) builds the patch with
+# -fprecision=<that value>.
+prec=
+if [ -n "$FPRECISION" ]; then
+  prec="-fprecision=$FPRECISION"
+fi
 # HOST_ATOMS non-empty (the patch's HOST_ATOMS argument, rules.mk: `float`) builds it with --host-atoms=<that value>.
 atoms=
 if [ -n "$HOST_ATOMS" ]; then
@@ -145,7 +153,7 @@ if [ -n "$EXT_LIB" ]; then
 fi
 rm -f "$base.info" "$base.devinfo" "$base.undef" "$base.O0.ll" "$base.ll" "$base.h" "$base.native.h"
 "$PDLANG_BIN" "$pd" -fcompat="$mode" ${recv:+"$recv"} ${extpath:+"$extpath"} ${tflag:+"$tflag"} ${cpuflag:+"$cpuflag"} ${fmath:+"$fmath"} \
-  ${atoms:+"$atoms"} $hostabi $extlib -c -o "$base.o" 2> "$base.log"
+  ${prec:+"$prec"} ${atoms:+"$atoms"} $hostabi $extlib -c -o "$base.o" 2> "$base.log"
 rc=$?
 echo "pdlang-rc $rc" >> "$base.log"
 if [ "$rc" -eq 0 ] && [ -n "$EXT_LIB" ] && [ "$target" = thumbv7em ]; then
@@ -166,7 +174,7 @@ if [ -n "$IR_FACTS" ]; then
   for lv in O0 O2; do
     if [ $lv = O0 ]; then ll=$base.O0.ll; else ll=$base.ll; fi
     "$PDLANG_BIN" "$pd" -fcompat="$mode" ${recv:+"$recv"} ${extpath:+"$extpath"} ${tflag:+"$tflag"} ${cpuflag:+"$cpuflag"} ${fmath:+"$fmath"} \
-      ${atoms:+"$atoms"} $hostabi -$lv -S -emit-llvm -o "$ll" 2>> "$base.log" || echo "ir-$lv-rc $?" >> "$base.log"
+      ${prec:+"$prec"} ${atoms:+"$atoms"} $hostabi -$lv -S -emit-llvm -o "$ll" 2>> "$base.log" || echo "ir-$lv-rc $?" >> "$base.log"
   done
 fi
 # A patch that hosts a C external (an import `pdlang_ext_*`: Pd's `lrshift~`, ...) links the pd shim and, for each

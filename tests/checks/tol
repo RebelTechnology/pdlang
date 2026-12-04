@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""tol <row> <out> <ref> <limit>...: an inexact build's render within its tolerance of the row's own render, the
+reference (a derived `<row>-fsingle` row against `<row>.out`, tools/cases.py inexact_rows). Each limit is
+`ch<N>:<measure>=<value>`: channel N's measure (_tol.MEASURES: ser_min_db, max_abs, max_rel, max_cents,
+spec_max_db, mag_min_db; _tol.py says how each is taken) at most the value, or at least it for ser_min_db and
+mag_min_db. Every limit is checked: a measure that cannot be taken (no tonal window for max_cents, a silent
+reference for max_rel) fails as `not measured`, so a limit never passes unjudged. The sample rate is SR (rules.mk's,
+default 48000)."""
+import os
+import re
+import sys
+
+import _dsp
+import _tol
+
+name = os.path.basename(sys.argv[0])
+a = sys.argv[1:]
+if len(a) < 4:
+    _dsp.usage("usage: tol <row> <out> <ref> ch<N>:<measure>=<value>...")
+row = a[0]
+files = [x for x in a[1:] if x.endswith(".out")]
+files.sort(key=lambda f: os.path.basename(f) != f"{row}.out")
+specs = [x for x in a[1:] if not x.endswith(".out")]
+if len(files) != 2:
+    _dsp.usage(f"needs 2 .out files, got {len(files)}")
+limits = []
+for s in specs:
+    m = re.fullmatch(r"ch([01]):([a-z_]+)=(\S+)", s)
+    if not m or m.group(2) not in _tol.MEASURES:
+        _dsp.usage(f"limit {s!r}: expected ch<0|1>:<measure>=<value>, the measure one of {', '.join(_tol.MEASURES)}")
+    limits.append((int(m.group(1)), m.group(2), _dsp.num(m.group(3))))
+out, ref = files
+x, y = _dsp.audio(out), _dsp.audio(ref)
+if len(x[0]) != len(y[0]):
+    _dsp.result(name, row, False, f"{len(x[0])} frames != {len(y[0])} frames")
+sr = int(os.environ.get("SR") or 48000)
+fails, passes = [], []
+for ch, measure, lim in limits:
+    v = _tol.measure(measure, y[ch], x[ch], sr)
+    op = ">=" if measure in _tol.LOWER_BOUNDS else "<="
+    if v is None:
+        fails.append(f"ch{ch} {measure} not measured (limit {lim:g})")
+    elif _tol.holds(measure, v, lim):
+        passes.append(f"ch{ch} {measure} {v:.3g} {op} {lim:g}")
+    else:
+        fails.append(f"ch{ch} {measure} {v:.3g} {'<' if op == '>=' else '>'} {lim:g}")
+_dsp.result(name, row, not fails, "; ".join(fails + passes))
