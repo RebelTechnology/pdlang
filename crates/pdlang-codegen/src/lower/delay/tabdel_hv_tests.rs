@@ -42,6 +42,13 @@ const FREE: &str = include_str!("../../../../../tests/patches/tabsighv/p359b_fre
 const SUB_WRITER: &str = include_str!("../../../../../tests/patches/tabsighv/p359c_subw.pd");
 /// The writer's input reads the delay line; its reader feeds the output.
 const DELAY_INTO_WRITER: &str = include_str!("../../../../../tests/patches/tabsighv/p359e_dlin.pd");
+/// The reader runs before its writer and feeds a `delwrite~`; the writer records another line's `delread~`.
+const LATE_WRITER: &str = include_str!("../../../../../tests/patches/tabsighv/p359g_late.pd");
+
+#[test]
+fn a_reader_before_its_writer_into_a_delay_line_builds() {
+    builds_proven(LATE_WRITER);
+}
 
 #[test]
 fn an_order_free_table_pair_builds() {

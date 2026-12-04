@@ -290,3 +290,9 @@ p359c_subw-hvcc: golden/hvcc/p359c_subw.out
 p359e_dlin-hvcc: golden/hvcc/p359e_dlin.out
 	exact $@ $^
 	trace $@ $^
+
+# p359g: the reader runs before its writer: a tabread~ in one sub-patch feeds a delwrite~ in another, whose second
+# line's delread~ (5 ms) the root writer records.
+p359g_late-hvcc: golden/hvcc/p359g_late.out
+	exact $@ $^
+	trace $@ $^
