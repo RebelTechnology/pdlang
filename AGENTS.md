@@ -84,7 +84,7 @@ files and baselines.
 | The debug / release `pdlang` (into `$SCRATCH_DIR/pdlang_cargo_target/{debug,release}/pdlang`, the gates' target dir, unless you set `CARGO_TARGET_DIR`) | `ci/container.sh run cargo build [--release]` | seconds warm; ~15 s for a release build into an empty target dir |
 | The full gate (the Curator runs it; you only if your DoD asks) | `bash ci/gate.sh full` | ~11 min warm |
 | The compliance test suite (`tests/README.md`): every row's checks (`check`, exit 1 on a FAIL; also the gate tier `bash ci/gate.sh tests`, a leg of `full`; every row renders natively, and each hvcc-golden row also runs as `<row>-wasm32`, pdlang's wasm32 build linked with `tests/host.c` by wasi-sdk's clang and run under wasmtime against the same golden, and `<row>-thumbv7em`, its thumbv7em build linked by `arm-none-eabi-gcc`, never run, the check `link`; `golden-wasm-check`: each hvcc golden against hvcc's emcc build under wasmtime, D54), one check on one row printed (`try`), behaviour and code coverage (`coverage`, or `coverage-behaviour` / `coverage-code`; `coverage-code` also writes `$BUILD/cov/pdlang.lcov` for `tests/tools/coverage.py covdiff`) | `ci/container.sh run make -C tests validate check GOLDEN_CACHE="$PDLANG_GOLDEN_CACHE" ROWS='<pattern> ...' PDLANG=<pdlang> BUILD=$SCRATCH_DIR/tb GOLDEN=$SCRATCH_DIR/tg -j4` (the gate's golden cache, `tests/README.md` "Golden cache": without it every golden renders again, 85-90 min for the whole suite under load; `ROWS='p301* %-hvcc'`: only the rows matching one of the shell patterns, and their goldens: name the rows your change touches, the Curator's full gate runs the rest); `... make -C tests try ROW=<row> CHECK="<check> [args]" [REF=<file.out>] PDLANG=... BUILD=... GOLDEN=...` (REF: default the row's libpd golden; GOLDEN is the goldens' dir); `... make -C tests coverage BUILD=... GOLDEN=...` (Pd's source: `tests/README.md`) | check: seconds; coverage-code: ~30 s instrumented build, then the rows |
-| Unit tests, failures only; a filter that matches no test prints `error: no test matched` and exits 4 | `bash ci/test.sh [filter]` | under a minute warm |
+| Unit tests, failures only; several filters run the tests matching any of them in one cargo run (passed after `--`, so cargo options such as `--lib` / `-p PKG` still go first); a filter that matches no test prints `error: no test matched '<filter>'` and exits 4 | `bash ci/test.sh [cargo options] [filter...] [-- test-binary args]` | under a minute warm |
 | pdlang vs hvcc on a few patches, native + wasm | `bash ci/probe.sh <rows-file \| patch.pd>...` | seconds to minutes |
 | pdlang vs vanilla Pd (libpd), gated per mode (`full`'s pdref leg vs `harness/baselines/pdref-pd.json`); alone, per-mode JSON under `$SCRATCH_DIR/pdlang_pdref_gate/` | `bash ci/gate.sh pdref-gate` | ~3 min with a cargo build, 10-12 s per mode warm |
 | One row's every channel, for still-low rows (the summary bands by the worst channel) | `python3 harness/pdref_baseline.py --baseline <B.json> --current <C.json> --mode <mode> --list-still-low` | seconds |
@@ -123,6 +123,7 @@ files and baselines.
 ## 6. Working rules
 
 Builds and container runs:
+- Unit tests for several filters take one `bash ci/test.sh f1 f2 ...` run, not one run per filter (a regex `a|b` matches nothing: libtest filters are substrings).
 - Run each long measurement (an irdiff, mutants, coverage, a gate) in the foreground, one command under 30 min per call,
   and commit its log before the next step (a background run ends with the wake; its scratch is reclaimed).
   A run that must go detached is awaited with `sh ci/waitrc.sh <log>.rc [seconds]` (prints the `.rc` code and exits with it; 3 on timeout: rerun).
@@ -184,6 +185,8 @@ Tests, probes and evidence:
 - A suite row's loadbang + `delay` patch is folded by the static schedule in the pd modes: a row that needs the run-time
   queue connects an `[r pin]` into the timer and has a `.events` file that sends `pin` (`tests/patches/pdmidi/`).
 - The static schedule refuses a symbol message (`[ft1 20(`): such a patch builds on the timed path or the queue.
+- A hidden `route` node a desugar pass adds (`crates/pdlang-control/src/control/desugar.rs`) does not carry a method on the static schedule: it refuses the route's symbol cases like any symbol message; a hidden carrier with a method inlet does (`pd_sigmeth_inlets`).
+- A golden from the golden cache is read-only and `cp` keeps that mode, so a second `cp` over the copy fails: `rm -f` the target first.
 - A static-path probe needs an idle `[r pin]` and a `[*~ 0]` carrier (template: `harness/testdata/pdmtof-cycle127/gen_probes.py`).
   The lowering folds `*~ 0` and drops what feeds only it: a probe of code upstream of the carrier also wires it to `dac~`.
   A loadbang-only `env~ -> sig~` probe (and, in hvcc mode, a loadbang-only `line -> sig~`) is refused by the static
