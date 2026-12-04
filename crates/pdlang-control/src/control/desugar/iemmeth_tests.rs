@@ -205,3 +205,147 @@ fn send_and_receive_names_pdlang_does_not_model_are_refused() {
         "{e}"
     );
 }
+
+/// Each class's record (one of each body kind) and the editor methods it has, with one message Pd's argument check
+/// takes for each.
+const EDITOR: &[(&str, &[&str])] = &[
+    (
+        HSL,
+        &[
+            "color 1 2 3",
+            "delta 5 5",
+            "pos 30 40",
+            "size 20 100",
+            "label foo",
+            "label",
+            "label_pos 5 -8",
+            "label_font 0 12",
+            "orientation 1",
+        ],
+    ),
+    (
+        "vradio 15 1 0 8 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0",
+        &[
+            "color #ff0000 #00ff00",
+            "size 18",
+            "orientation 0",
+            "label bar baz",
+        ],
+    ),
+    (
+        "hdl 15 1 0 8 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0",
+        &["orientation 1", "pos 1 2"],
+    ),
+    (
+        "tgl 15 0 empty empty empty 17 7 0 10 #fcfcfc #000000 #000000 0 1",
+        &["color", "delta 1 1", "label_font 1 9", "size 30"],
+    ),
+    (
+        "nbx 5 14 -1e+37 1e+37 0 0 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256",
+        &["size 8 20", "label_font 2 14", "label_pos \\$1 0"],
+    ),
+    (
+        "bng 15 250 50 0 empty empty empty 17 7 0 10 #fcfcfc #000000 #000000",
+        &["size 25", "label x", "color 0 0 0"],
+    ),
+];
+
+/// `[loadbang] -> [MSG \, 5( -> [GUI] -> [print]` (nodes 0-3), the message box also wired to the print when `fan`.
+fn editor_patch(msg: &str, gui: &str, fan: bool) -> String {
+    let fan = if fan { "#X connect 1 0 3 0;\n" } else { "" };
+    format!(
+        "{HEAD}#X msg 20 50 {msg} \\, 5;\n#X obj 20 80 {gui};\n#X obj 20 110 print G;\n#X connect 0 0 1 0;\n\
+         #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n{fan}"
+    )
+}
+
+#[test]
+fn editor_methods_are_routed_away_from_the_body() {
+    for (gui, msgs) in EDITOR {
+        for msg in *msgs {
+            let sel = msg.split(' ').next().expect("selector");
+            for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+                // The box feeds only the GUI: the method part goes, the float is what reaches the body.
+                let p = desugar_gui(
+                    &parse_patch_mode(&editor_patch(msg, gui, false), mode).expect("parse"),
+                );
+                check_lowered_classes_env(&p, false, false)
+                    .unwrap_or_else(|e| panic!("{msg} {gui}: {e}"));
+                assert_eq!(
+                    p.node(1).expect("msg").body,
+                    vec!["5".to_string()],
+                    "{msg} {gui}"
+                );
+                // The box also feeds a print: through a route whose method outlet is unconnected and whose
+                // reject outlet feeds the body the box fed before.
+                let src = editor_patch(msg, gui, true);
+                let parsed = parse_patch_mode(&src, mode).expect("parse");
+                let p = desugar_gui(&parsed);
+                check_lowered_classes_env(&p, false, false)
+                    .unwrap_or_else(|e| panic!("{msg} {gui}: {e}"));
+                let r = p
+                    .nodes
+                    .iter()
+                    .find(|n| n.name == "route" && n.args == vec![Arg::Sym(sel.into())])
+                    .unwrap_or_else(|| panic!("{msg} {gui}: no route"));
+                assert!(p
+                    .edges
+                    .iter()
+                    .any(|e| e.src_node == 1 && e.dst_node == r.index));
+                assert!(!p
+                    .edges
+                    .iter()
+                    .any(|e| e.src_node == r.index && e.src_outlet == 0));
+                let body = p
+                    .edges
+                    .iter()
+                    .find(|e| e.src_node == r.index && e.src_outlet == 1)
+                    .map(|e| e.dst_node)
+                    .unwrap_or_else(|| panic!("{msg} {gui}: no reject edge"));
+                assert!(!p
+                    .edges
+                    .iter()
+                    .any(|e| e.src_node == 1 && e.dst_node == body));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_malformed_editor_method_keeps_its_old_result() {
+    // Pd's argument check refuses these (a number for `label`'s A_DEFSYM, a symbol or nothing for `orientation`'s
+    // A_FLOAT; a `$` name pdlang does not read), and `orientation` is not a method of `tgl` / `nbx` / `bng`.
+    let cases = [
+        ("label 5", HSL),
+        ("label \\$1", HSL),
+        ("orientation", HSL),
+        (
+            "orientation foo",
+            "hradio 15 1 0 8 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0",
+        ),
+        (
+            "orientation 1",
+            "tgl 15 0 empty empty empty 17 7 0 10 #fcfcfc #000000 #000000 0 1",
+        ),
+        (
+            "orientation 1",
+            "bng 15 250 50 0 empty empty empty 17 7 0 10 #fcfcfc #000000 #000000",
+        ),
+    ];
+    for (msg, gui) in cases {
+        let src = editor_patch(msg, gui, false);
+        let parsed = parse_patch_mode(&src, CompatMode::Libpd).expect("parse");
+        let p = lowered(&src);
+        assert!(
+            !p.nodes.iter().any(|n| n.name == "route"),
+            "{msg} {gui}: routed"
+        );
+        assert_eq!(lower_pd_iemgui_methods(&parsed, &p), p, "{msg} {gui}");
+        // The whole message still reaches the body (whose symbol-message refusal is a later stage's).
+        let body: Vec<String> = format!("{msg} \\, 5")
+            .split(' ')
+            .map(String::from)
+            .collect();
+        assert_eq!(p.node(1).expect("msg").body, body, "{msg} {gui}");
+    }
+}
