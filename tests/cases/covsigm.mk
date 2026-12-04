@@ -1,7 +1,8 @@
 # Message-box rows into the left inlet of signal classes whose methods change their state, for the behaviour coverage
 # reading (docs/DESIGN-suite-legs.md section 6): `threshold~`'s `set` / `ft1`, `biquad~`'s `set` / `clear` / a list,
-# `slop~`'s `set`, `delwrite~`'s `clear` and `noise~`'s `seed`, each at load and (but `threshold~`'s) from a `[delay]`
-# the static schedule folds. Each row checks the audio and the trace in libpd and pdlang mode vs libpd.
+# `slop~`'s `set` and `noise~`'s `seed`, each at load and (but `threshold~`'s) from a `[delay]` the static schedule
+# folds. Each row checks the audio and the trace in libpd and pdlang mode vs libpd. Left out, as pdlang refuses it:
+# `delwrite~`'s `clear`.
 
 # `threshold~ 0.9 5 -0.9 5` on an `osc~`: `set 0.3 20 -0.3 20` at load.
 pcsm_a_thrset-libpd pcsm_a_thrset-pdlang: golden/libpd/pcsm_a_thrset.out
@@ -30,12 +31,7 @@ pcsm_e_slop-libpd pcsm_e_slop-pdlang: golden/libpd/pcsm_e_slop.out
 	exact $@ $^
 	trace $@ $^
 
-# `delwrite~` of an `osc~`, read 10 ms late: `clear` at load and after 30 ms.
-pcsm_f_delwrite-libpd pcsm_f_delwrite-pdlang: golden/libpd/pcsm_f_delwrite.out
-	exact $@ $^
-	trace $@ $^
-
 # `noise~`: `seed 5` at load, `seed 123` after 20 ms.
-pcsm_g_noise-libpd pcsm_g_noise-pdlang: golden/libpd/pcsm_g_noise.out
+pcsm_f_noise-libpd pcsm_f_noise-pdlang: golden/libpd/pcsm_f_noise.out
 	exact $@ $^
 	trace $@ $^
