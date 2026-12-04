@@ -259,3 +259,22 @@ fn poly_voice_search_builds_in_hvcc_mode() {
         }
     }
 }
+
+/// The pending-slot fixed point's walk counts a re-arm inside a loop body: one message pending after the loop (as
+/// after one iteration), on top of nothing, and the larger of that and what was pending when the loop may not run.
+#[test]
+fn pend_walk_counts_a_loop_body_once() {
+    let walk = |body: &[QStmt], st0: u32| {
+        let mut st = vec![st0];
+        let mut hi = vec![st0];
+        super::super::qsim::pend_walk_cap(&[], body, &mut st, &mut hi, 0, 64).expect("walks");
+        (st[0], hi[0])
+    };
+    let rearm = looped(vec![QStmt::Clear(0), sched(0)]);
+    assert_eq!(walk(&rearm, 0), (1, 1));
+    assert_eq!(walk(&rearm, 3), (3, 3));
+    // A schedule after the loop adds to what the loop left.
+    let mut then = rearm;
+    then.push(sched(0));
+    assert_eq!(walk(&then, 0), (2, 2));
+}

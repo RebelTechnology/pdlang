@@ -18,9 +18,9 @@
 # writes into hvcc's C. Each probe had a hand-written trace over the frames its event list ran, which its golden's
 # trace equals line for line over those frames; the audio spot goldens some carried are not carried: each golden's
 # audio is hvcc's own render of the suite's input (tests/input.h), which `exact` compares on every sample. Two
-# descriptor-only probes of the same batch, e97m_delread_time_host and e97n_hip_in0_host (hvcc compiles them, hvcc
-# mode refuses them), are rows of cases/hvrefused.mk; their descriptors equal those of hp97k_lop_vd_host and
-# hp97d_lop_in0_host here, one host parameter each of the same name and range.
+# probes of the same batch are rows of other families: e97n_hip_in0_host (hvcc compiles it, hvcc mode refuses it) of
+# cases/hvrefused.mk, hvdt_e97m_delread_time_host (exact vs hvcc) of cases/hvdelt.mk; their descriptors equal those
+# of hp97d_lop_in0_host and hp97k_lop_vd_host here, one host parameter each of the same name and range.
 
 # The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments"), each written only where it
 # deviates from the default.

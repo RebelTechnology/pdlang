@@ -176,7 +176,7 @@ pub(crate) fn pd_noise_step(val: i32) -> (f32, i32) {
 
 /// The canonical `test-osc.pd` patch (the authoritative copy lives at
 /// `../owl-hvcc-migration/upstream/hvcc/tests/pd/signal/test-osc.pd`, which is
-/// what `ci/run.sh` and `harness/bench.sh` compile). Unit-test fixture, kept
+/// what `ci/run.sh` compiles). Unit-test fixture, kept
 /// byte-faithful to the upstream patch.
 #[cfg(test)]
 pub(crate) const TEST_OSC_PD: &str = "#N canvas 643 316 211 81 10;\n\

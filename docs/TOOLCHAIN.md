@@ -112,8 +112,8 @@ descriptor-only rows: `harness/param_vectors.py` runs, forms `par`, and `harness
 `--audio-out-probe` rows),
 the **midi route** (`midi_vectors.hvcc_midi_ref`: `harness/midi_vectors.py` runs) and the **FascinationMachine report**
 (`fm_report.hvcc_probe_ref` for hvcc's verdict + seeds, `hvcc_param_ref` for the parity row: `fm-gate`, `fm`).
-Not cached: `control_vectors.py` run by hand (hvcc's side of `tests/test_control.py`), the
-`harness/forms/run_forms*.py` exploration scripts, `midi_vectors.py --verbatim` (it needs hvcc's C dir).
+Not cached: `control_vectors.py` run by hand (hvcc's side of `tests/test_control.py`) and
+`midi_vectors.py --verbatim` (it needs hvcc's C dir).
 The suite's `refused` rows (`tests/cases/hvrefused.mk`) never run hvcc.
 
 - **Where.** The directory `PDLANG_REFCACHE_DIR` names, outside the tree (required unless `PDLANG_REFCACHE=off`;

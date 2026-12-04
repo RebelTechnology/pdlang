@@ -7,7 +7,8 @@ number measured by `harness/control_vectors.py` (evidence: `35ea9b65:harness/evi
 
 ## 0. What the oracle measured (hvcc side only)
 
-`ci/run.sh ctlvec` runs every `self._test_control_patch*` call of hvcc's `tests/test_control.py` (108 calls,
+`harness/control_vectors.py` (run by hand; the `ci/run.sh ctlvec` tier that ran it is deleted, its vectors the
+`-hvcc` rows of `tests/cases/ctlvec.mk`) runs every `self._test_control_patch*` call of hvcc's `tests/test_control.py` (108 calls,
 108 methods) the way `tests/framework/base_control.py` + `base_test.py` do: `hvcc.compile_dataflow`, the
 notification rules of `_run_hvcc`, the template main `tests/src/test_control.c` (48000 Hz, `BLOCK_SIZE 1024`,
 `num_iterations` × `hv_processInline`, a print hook printing `[@ %.3f] %s: %s`), the template Makefile flags,
@@ -772,7 +773,8 @@ and `send` (the input queue) — needs the timed-output work (cycle 44 w2's mode
 
 ## 13. The timed static class: `del` / `pipe` / `timer` dispatches reaching `print` (cycle 45)
 
-Spec: `docs/DESIGN-control-timed.md` §6 step 1 and its executable model `harness/control_timed_model.py` (read-only here). New hvcc
+Spec: `docs/DESIGN-control-timed.md` §6 step 1 and its executable model `harness/control_timed_model.py` (read-only here; since deleted,
+`git show 3539ec72:harness/control_timed_model.py`). New hvcc
 quotes: `harness/testdata/ctltimed-cycle45/hvcc_C_quotes.txt` (`quotes.sh`); the rest are in `timedmodel-cycle44/hvcc_C_quotes.txt`.
 Code: `crates/pdlang-control/src/control/` (`explore_timed`, `TimedPlan`), `crates/pdlang-codegen/src/lower/` (`build_timed_init`, `emit_timed_delivery`).
 
@@ -844,7 +846,7 @@ input. Wrap of a `hv_uint32_t` timestamp is not modelled (bounded instead).
 
 ## 14. The run-time control queue: `metro`, control `line`, self-rearming delays (cycle 46)
 
-Spec: `docs/DESIGN-control-timed.md` sections 2-3 and 6 step 2, executable model `harness/control_timed_model.py` (read-only
+Spec: `docs/DESIGN-control-timed.md` sections 2-3 and 6 step 2, executable model `harness/control_timed_model.py` (since deleted, `3539ec72:harness/`; read-only
 here). New hvcc quotes: `35ea9b65:harness/evidence/ctlqueue-cycle46/hvcc_C_quotes.txt` (`quotes.sh`). Code: `crates/pdlang-control/src/control/`
 (`build_queue`, `QueuePlan`, `QSim`, the reference machine `QMachine`), `crates/pdlang-codegen/src/lower/` (`build_queue_init`,
 `build_queue_fns`, `emit_queue_delivery`). Layout: `docs/STATE-ABI.md` 4r.
@@ -2353,7 +2355,7 @@ Evidence: `35ea9b65:harness/evidence/fm10-cycle74/` (`baseline.txt`, `design.txt
    ([Q2] [Q5] [Q6]); a body re-entered in one dispatch (`t b b` -> the same `s`) is two complete calls, the second seeing
    the cells the first wrote. A proc receives the dispatch's ts (QE::Now, Print, HostSend, Sched), as hvcc stamps each
    outgoing message with the incoming one's ([Q4] [Q6]). The queue (node order (ts, insertion number), FIFO ties, the
-   drain [Q7], slots, flush) is untouched. `harness/control_timed_model.py` is unchanged (read-only spec).
+   drain [Q7], slots, flush) is untouched. `harness/control_timed_model.py` (since deleted, `3539ec72:harness/`) is unchanged (read-only spec).
 4. **Measured.** Dispatch program, flat -> shared statements (`pdlang dev queue-diag`, which now prints both,
    `logs/qdiag_after.log`): I 55 559 -> 1 184 (51 outlined bodies), III 5 545 -> 973 (46), IV 13 548 -> 1 217 (60),
    V 1 602 -> 432 (16) (structural counts; the old bound counted 55 643 for I). I emits in 1.17 / 0.94 / 1.36 s native / wasm / arm
@@ -5227,7 +5229,7 @@ in a sub-patch, a sub-patch in an abstraction, two instances in reverse file ord
 a `metro` in an instance on the queue): `exact` + `trace` (`jp_root`: `trace-value`, its printed `$0` numbers) vs
 libpd in both pd modes, 24 of 24, each row's trace failing on the base.
 
-## 100. Synchronous message loops of the OWL library (G6; a design, nothing built yet)
+## 100. Synchronous message loops of the OWL library (G6; a design, step S1 built)
 
 Five OWL PatchLibrary patches stop at a synchronous message loop: a box whose output reaches the same box again
 within one message, as Pd's nested method calls. This section says what each loop is, what Pd does with it, and how
@@ -5358,14 +5360,20 @@ In order; S1, S3 and S6 are independent, S2 follows S1 (both edit `bounds.rs`), 
 S4. Each is one task of about 100-150 Worker tool calls; the rows are a new `tests/patches/msgloop/` family with
 `tests/cases/msgloop.mk` (S1 creates them; later steps add rows), made from this section's probes.
 
-- **S1 `loopslot`: the one-slot rule.** A loop body whose enqueuing statements each replace their slot's only
-  pending entry is accepted by the pending-slot bound. DoD: (1) `bounds::loop_body_queues` accepts the statements of
-  100.3's list and still refuses a `pipe`, a `Call` and a many-slot `Sched`, unit tests in a new
-  `control/bounds_slot_tests.rs` declared from `bounds.rs`; (2) `pmsgloop_poly` builds in hvcc mode and matches hvcc
-  (`ci/probe.sh`, `harness/param_vectors.py` trace); (3) FmDronePoly in hvcc mode builds or its next refusal is
-  measured (`harness/blockers.py --queue`); (4) the `msgloop` family with `pmsgloop_poly`'s rows; (5) the irdiffs
-  `--all --base-tree` in each mode with `differing-outside-new=0`. Owned: `crates/pdlang-control/src/control/bounds.rs`,
-  `control/bounds_slot_tests.rs`, `tests/patches/msgloop/`, `tests/cases/msgloop.mk`.
+- **S1 `loopslot`: the one-slot rule. Built.** `bounds::loop_body_queues` accepts a `QStmt::Loop` body whose
+  every `Sched(d)` is preceded on its path, in the same iteration, by a `Clear(d)` with no other `Sched(d)` between
+  (`bounds::slot_walk`: a `delay` / `metro` re-arm, a pd-mode `line`'s grain tick; a nested loop is walked from the
+  state before it and from not clear), with `Clear`, `SetMs`, `SetSamples`, `LineSet`, `LineStop`, `PdTimerSet`,
+  `PdLineRamp`, `PdLineInv`, `PdLineStop` and the synchronous statements; a `Sched` no `Clear` covers (a `pipe`), a
+  `Flush`, a `Call` and an `ExtCall` are refused with the pending-slot text as before. Every iteration then leaves at
+  most one message of each delay it schedules, so the loop leaves at most what one iteration leaves:
+  `qsim::pend_walk_cap` walks a `Loop` body once as an optional branch, and `bounds::touches_delay` (the flush check)
+  walks it. Unit tests `control/bounds_slot_tests.rs`. The family `tests/cases/msgloop.mk` (`msgloop-poly`,
+  `msgloop-polyline`, `msgloop-polybare`: the probes `pmsgloop_poly` / `_polyline` / `_polybare` with
+  `[r .. @hv_param]` receives) is exact with its trace line-exact in every mode, the `-hvcc` rows vs hvcc's own C.
+  FmDronePoly builds in hvcc mode (`harness/blockers.py --queue`: `stop: compiles`, `queue: OK`) and matches hvcc
+  (`ci/run.sh plib`: MATCH, aN=inf, aW=inf); it is a plib gate patch with its inexact patch-level limits. Evidence:
+  the loop repo's `.10km/evidence/cycle367-worker2-doukul7n/`.
 - **S2 `loopcells`: the timing rules over a loop that writes cells.** DoD: (1) the written cells are unknown to
   Rule I, Rule T, T4, the pipe windows and `timing_bound` after the loop, unit tests; (2) the refusal stays for a
   delay whose rule reads such a cell, with 100.5's text; (3) `pmsgloop_until8` exact vs libpd in both pd modes,
@@ -5412,7 +5420,7 @@ canvas, as the driver's `note: object N is [...]` line already does; the cause f
 | Patch, mode | Today | Wanted |
 |---|---|---|
 | PolySequer, pd modes | `a run-time queue loop (a bounded synchronous message loop) is not reasoned over by the timing rules (`bounds.rs`, `range.rs`, `rule_t.rs`, `t4.rs`, `pipebound.rs`) analysis` | `` `until` (object 67): this counted loop changes `i` (object 68) each time round, and the time of the messages `<delay box>` (object N) keeps pending depends on it, which pdlang cannot bound `` (after S2, only where the delay's rule reads the cell) |
-| FmDronePoly, hvcc | `` `notein` (object 8): a MIDI input object ... does not lower ...; the run-time control queue refuses it: control: a run-time queue loop ... is not reasoned over by the pending-slot bound (`bounds.rs`) analysis `` | `` `poly 4 1` (object 33): hvcc's `poly` searches its 4 voices in a loop that starts `<box>` (object N in [pd voice]) each time round, a timed message pdlang cannot bound in a loop `` (gone after S1) |
+| FmDronePoly, hvcc | none since S1: it compiles and matches hvcc. Before S1: `` `notein` (object 8): a MIDI input object ... does not lower ...; the run-time control queue refuses it: control: a run-time queue loop ... is not reasoned over by the pending-slot bound (`bounds.rs`) analysis ``, the text S1 keeps for a loop body it still refuses (a `pipe`, a `Flush`, a `Call`) | for such a body: `` `poly 4 1` (object 33): hvcc's `poly` searches its 4 voices in a loop that starts `<box>` (object N in [pd voice]) each time round, a timed message pdlang cannot bound in a loop `` |
 | Karl, pd modes | `` `float` (node 1): value computation is not modelled by the static loadbang schedule; the run-time control queue refuses it: control: `+` (node 1048591): the run-time control queue's message chain is nested more than 256 boxes deep here: a synchronous message loop through `f` (node 1048590), entered 78 times, that the queue cannot bound `` | `` `f 0` (object 14 in [pd lark]): its output reaches it again (through `[0(` object 17 and `[bang(` object 70) before it has finished, and how often depends on values known only at run time (`sel 17`'s right inlet, `change`); pdlang cannot lower this loop yet `` (gone after S4) |
 | Karl, hvcc | the same with `` `@hv __switchcase` (node 1048749) ``, "entered 20 times" | the same as the pd modes |
 | Chiptune, pd modes | `` `+` (object 9): ... a synchronous message loop through `f` (object 2), entered 43 times, that the queue cannot bound `` (queue-diag: nodes 6291465, 40894674, 6291458) | `` `f` (object 2 in [pd OCTAVE] / [pd pitch]): its output reaches it again through `random 199` (object 16) and the number box (object 0) ... `` (gone after S3) |

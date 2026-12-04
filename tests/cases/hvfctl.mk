@@ -8,10 +8,10 @@
 # radios, `knob`, `cnv`; `loadbang` (its priority in sub-patches and abstractions), `[r __hv_init]`, `until`; `list`
 # (every subcommand); the MIDI receivers sent to from inside the patch; `else/knob`; `bitand~`: with and without
 # arguments, their cold inlets, lists and edge values), each run from its own loadbang, vs mainline hvcc's own C
-# (the hvcc goldens, golden/hvcc/; tests/README.md). Each patch is a verbatim copy of a probe in
-# harness/forms/probes/ or harness/testdata/ (init-cycle85, dac-cycle84, ctlbin-cycle81, forms14-cycle83,
-# forms15-cycle84, ctllist-cycle44, abstractions2-cycle49, cyclone-cycle56), which harness/irdiff_mode.sh and unit
-# tests still read; the five abstractions six of them load (f84x_lb, f84x_tg, p85x_hvr, p85x_lbarg, p85x_lbnest) are
+# (the hvcc goldens, golden/hvcc/; tests/README.md). Each patch is a verbatim copy of a probe of the forms batches
+# (`3539ec72:harness/forms/probes/`, `3539ec72:harness/testdata/forms14-cycle83/`, `forms15-cycle84/`) or of
+# harness/testdata/ (init-cycle85, dac-cycle84, ctlbin-cycle81, ctllist-cycle44, abstractions2-cycle49,
+# cyclone-cycle56); the five abstractions six of them load (f84x_lb, f84x_tg, p85x_hvr, p85x_lbarg, p85x_lbnest) are
 # copies beside them under their own names. Every row's trace is line-exact and its audio exact, each also on wasm32
 # and thumbv7em (the derived rows); f77_ta12's wasm32 row is judged against hvcc's emcc golden (its WASM_GOLDEN
 # argument: tan(5) prints one digit apart in glibc's and emscripten's / wasi-libc's tanf; tests/README.md). Each

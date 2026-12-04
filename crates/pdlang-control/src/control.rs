@@ -1,7 +1,6 @@
 //! pdlang's static loadbang event schedule (cycle 35, task 35.1, R26).
 //!
-//! Spec: `docs/DESIGN-control.md` (hvcc file:line refs) and its executable model
-//! `harness/control_model.py`. For the control subset {`loadbang`, `msg`,
+//! Spec: `docs/DESIGN-control.md` (hvcc file:line refs). For the control subset {`loadbang`, `msg`,
 //! `t`/`trigger`, `del`/`delay`, an input-less `bng`} driving `line~` and the
 //! `phasor~` frequency / phase inlets, NO control object reads a signal and
 //! nothing enters at runtime, so the whole control layer is a pure function of

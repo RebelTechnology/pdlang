@@ -54,8 +54,8 @@ Every timer is armed at init from `size` and `h`, both pure functions of `(sr, m
 reaches the control graph, and the patch has no `delay-ms` inlet input. The timer schedule is therefore a static
 periodic schedule computable at init: w resets every `size`, r resets at `h + k·size`. Measured: the closed form
 (no events at all) equals the event-driven model with **0 differing samples on all 13 rows** (§3), and both equal
-hvcc. Not covered (unknown): a message into `delread~`'s `delay-ms` inlet (re-runs the head/first-read chain at
-runtime — genuinely needs a scheduler), `delread~` longer than its `delwrite~` (`h > size` → `size − h` wraps u32,
+hvcc. Not covered (unknown) by that measurement: a message into `delread~`'s `delay-ms` inlet (re-runs the head/first-read
+chain at runtime; lowered on the run-time queue, "hvcc mode" in the run-time delay section below), `delread~` longer than its `delwrite~` (`h > size` → `size − h` wraps u32,
 `hv_assert` would abort; not run), several readers per table, and `delread~` placed BEFORE `delwrite~` in signal
 order (feedback). The last one matters: by reading the code (NOT run), read-before-write would make the
 `trunc(D)==size` case read the previous lap (delay `size`, not 0); pdlang must take hvcc's signal order from the
@@ -238,11 +238,12 @@ as the init head does. A flag set mid-tick (a pdlang-mode host message at its ow
 Pd's perform does. The cost is a branch-free select chain per queue-driven reader per sample; a patch without one is
 unchanged.
 
-**What stays refused.** hvcc mode, every route, with its texts unchanged: a loadbang message (the static schedule's "message
-edge ... into the signal-only object `delread~`"), a host receive (this plan's "has an incoming edge ...: runtime
-delay-time messages are not supported"), a `metro` chain (the static `metro` text; `dev queue-diag` lists the coupling with
-`DELREAD_TIME_REFUSAL` and the queue's "is not lowered by the run-time control queue"): hvcc's libs/pd/delread~.pd
-re-seeks from the table head and re-arms two `__delay` timers, which is not modelled. In the pd modes: a message box
+**hvcc mode.** Every route (a loadbang message, a host receive or parameter, a `metro` chain) takes the same two queue
+cells, the ms cell starting at the creation argument; the reader re-seeks at the message's own sample from the table's
+write head as hvcc's libs/pd/delread~.pd does (`hv_delread_apply`; docs/HVCC-SCOPE.md, "Delay time messages";
+`tests/cases/hvdelt.mk`).
+
+**What stays refused.** In the pd modes: a message box
 wired to the reader whose constant message is no float (a symbol, `set ...`, a bang, which Pd answers with a console
 error pdlang does not post) keeps the static schedule's signal-only text (`q_delread_target`); a symbol that reaches the
 reader at run time (`PD_DELREAD_MSG_REFUSAL`; a host bang is a no-op, as in Pd but without its post); a line below one tick (a reader inside a `block~ 32`
@@ -421,7 +422,7 @@ hvcc mode keeps the hold and its text (`corpus-errors` rows `herr32_e_dollar`, `
 Measured: the p300 rows (each reader class, a reader and a writer in an abstraction fed the root's `$0-d` as `$1`, the
 root's line beside an abstraction's own `$0-d` line, two lines, `d$0x`, a message-set delay, a root `$1-d` with no root
 argument), inf dB and line-exact. The root's other `$N` resolve by the same rule as every root atom (`0` past the
-arguments), so the hvcc-only rows' shapes now build in the pd modes (irdiff `lifted`: `harness/forms/probes/f82_dw08.pd`,
+arguments), so the hvcc-only rows' shapes now build in the pd modes (irdiff `lifted`: the forms probe f82_dw08, now `tests/patches/fbat/fbat-f82_dw08.pd`,
 `judge-probes-cycle33/herr/h4_dollar.pd`).
 
 **The irdiffs** (`--sel 'pipe|delwrite~|delread~|vd~'`, base 71ad976f): hvcc `differing-outside-new=0`; libpd and pdlang

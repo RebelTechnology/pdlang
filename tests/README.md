@@ -459,7 +459,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   into (31 and 16 samples differ, at most 6.0e-8); there pdlang's wasm32 render equals hvcc's emcc render byte for
   byte, and its native render is `snr` against the native golden (`deviations.tsv`). `make validate`
   fails on one whose value is not 1, or whose patch has no `-hvcc` row against its hvcc golden.
-- hvcc mode's expected refusals (`cases/hvrefused.mk`, `patches/hvrefused/`): 213 `-hvcc` rows, each a shape hvcc
+- hvcc mode's expected refusals (`cases/hvrefused.mk`, `patches/hvrefused/`): 205 `-hvcc` rows, each a shape hvcc
   mode refuses (hvcc rejects it too, or its hvcc behaviour is not verified), whose one check is `refused` with the
   whole text pdlang prints today (no golden; nothing renders, so no derived wasm32 or thumbv7em row). A reworded
   diagnostic fails its row: update the text, never the patch; a change that lifts a refusal on purpose moves the

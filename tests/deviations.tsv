@@ -457,9 +457,8 @@ r62_02_empty_outlet-hvcc	refused	hvcc mode refuses a signal sub-patch whose `inl
 r62_03_msg_into_inlet-hvcc	refused	hvcc mode refuses a signal sub-patch whose `inlet~` / `outlet~` hvcc fills with its zero buffer or a message through one, which pdlang does not lower	docs/DESIGN-control-runtime.md
 e71a_lone_symbol_into_delay-hvcc	refused	hvcc mode refuses a static symbol message or root and sub-patch signal sends whose order hvcc sets and pdlang does not model	docs/DESIGN-control-runtime.md
 e71b_sr_root_and_sub-hvcc	refused	hvcc mode refuses a static symbol message or root and sub-patch signal sends whose order hvcc sets and pdlang does not model	docs/DESIGN-control-runtime.md
-e72a_ctl_float_into_delread-hvcc	refused	hvcc mode refuses a message into `delread~`, a trigger `s` or a symbol into `f` on the run-time queue	docs/DESIGN-control-runtime.md
-e72b_trigger_s_into_float-hvcc	refused	hvcc mode refuses a message into `delread~`, a trigger `s` or a symbol into `f` on the run-time queue	docs/DESIGN-control-runtime.md
-e72c_pack_symbol_left_into_float-hvcc	refused	hvcc mode refuses a message into `delread~`, a trigger `s` or a symbol into `f` on the run-time queue	docs/DESIGN-control-runtime.md
+e72b_trigger_s_into_float-hvcc	refused	hvcc mode refuses a trigger `s` or a symbol into `f` on the run-time queue	docs/DESIGN-control-runtime.md
+e72c_pack_symbol_left_into_float-hvcc	refused	hvcc mode refuses a trigger `s` or a symbol into `f` on the run-time queue	docs/DESIGN-control-runtime.md
 e73b_queue_set_other_table-hvcc	refused	hvcc mode refuses a run-time queue shape pdlang does not lower (a `set` into another table from the queue)	docs/DESIGN-control-runtime.md
 d84e_sameleaf-hvcc	refused	hvcc mode refuses several `dac~` adds in an order pdlang cannot prove, an inlet `dac~` lacks, or no connected `dac~`	docs/HVCC-SCOPE.md
 d84e_noarg_inlet2-hvcc	refused	hvcc mode refuses several `dac~` adds in an order pdlang cannot prove, an inlet `dac~` lacks, or no connected `dac~`	docs/HVCC-SCOPE.md
@@ -492,8 +491,7 @@ f92_bz02-hvcc	refused	hvcc mode refuses a connection to an inlet or outlet hvcc'
 f92_bz03-hvcc	refused	hvcc mode refuses a connection to an inlet or outlet hvcc's abstraction lacks (hv2ir rejects it), or a signal into a scalar-argument binop's right inlet	docs/HVCC-SCOPE.md
 f92_bz10-hvcc	refused	hvcc mode refuses a connection to an inlet or outlet hvcc's abstraction lacks (hv2ir rejects it), or a signal into a scalar-argument binop's right inlet	docs/HVCC-SCOPE.md
 ds14_cascade_s_chain_delay-hvcc	refused	hvcc mode refuses a signal send fed by a delay read in a patch with cascaded delay lines: their order is not verified	docs/DESIGN-delay.md
-e97m_delread_time_host-hvcc	refused	hvcc mode refuses a host parameter into a signal object the queue does not drive (`delread~` time, `hip~` input)	docs/DESIGN-control-runtime.md
-e97n_hip_in0_host-hvcc	refused	hvcc mode refuses a host parameter into a signal object the queue does not drive (`delread~` time, `hip~` input)	docs/DESIGN-control-runtime.md
+e97n_hip_in0_host-hvcc	refused	hvcc mode refuses a host parameter into a signal object the queue does not drive (`hip~` input)	docs/DESIGN-control-runtime.md
 e98a_reroute_fanin_ident_first-hvcc	refused	hvcc mode refuses a `*~` whose re-routed fan-in or dead consumer hvcc's fma pass treats in a way pdlang does not verify	docs/HVCC-SCOPE.md
 e98b_mul_into_dead_lop-hvcc	refused	hvcc mode refuses a `*~` whose re-routed fan-in or dead consumer hvcc's fma pass treats in a way pdlang does not verify	docs/HVCC-SCOPE.md
 pw27_deleted_mul_left-hvcc	refused	hvcc mode refuses a `pow~` whose `*~ 0` feeder hvcc deletes, or a mixed or scalar-argument right inlet hvcc rejects	docs/HVCC-SCOPE.md

@@ -4990,6 +4990,16 @@ pub(super) fn pend_walk_cap(
                     }
                 }
             }
+            // A loop body the pending-slot bound accepts (`bounds::bounds_loop_refusal`, the one-slot rule) leaves
+            // after any number of iterations at most what one iteration leaves, or, run zero times, what was there:
+            // walked once, as a branch that may or may not happen.
+            QStmt::Loop { body, .. } => {
+                let mut sl = st.clone();
+                pend_walk_cap(p, body, &mut sl, hi, depth, cap)?;
+                for i in 0..st.len() {
+                    st[i] = st[i].max(sl[i]);
+                }
+            }
             _ => {}
         }
     }

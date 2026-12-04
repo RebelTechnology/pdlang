@@ -1,5 +1,5 @@
 //! Cycle 95 (w2-delfan, B-OP7 (i)): signal fan-in into `delwrite~` (hvcc quotes `35ea9b65:harness/evidence/delfan-cycle95/hvcc_quotes95d.txt`
-//! DF01-DF12; own sweep rows `harness/forms/sweep-rows-delfan.txt`).
+//! DF01-DF12; own sweep rows `7b0a12d8:harness/forms/sweep-rows-delfan.txt`).
 
 use super::*;
 use crate::lower::*;

@@ -910,9 +910,10 @@ Work: `git rm` them (under Q2, also all specs but one), and fix each document th
 `docs/BENCH.md`, `harness/baselines/README.md`, `harness/sweep.py` (docstring), `harness/variant-specs/`, `AGENTS.md`
 (its `variants` line). DoD: `git grep -n` of each deleted name finds only history-free mentions (none in a script);
 the `bench` tier and `ci/run.sh variants` still run (their log lines); no compile is removed, so covdiff is not
-needed (say so); `gate worker`.
+needed (say so); `gate worker`. Built in part: the four `forms/` files went with step 9 (and `sweep.py`'s docstring
+names none of them).
 
-#### Step 9: forms-batches (the forms apparatus and its probes)
+#### Step 9: forms-batches (the forms apparatus and its probes) -- built
 
 Facts: `harness/forms/` holds 124 scripts and outputs of the 19 forms batches (`forms*.py`, `run_forms*.py`,
 `quotes*.py`, `midisim*.py`, `hvcc_quotes*.txt`, `mismatch*.txt`, `refused*.txt`, `accepts*.txt`), 3559 probes in
@@ -927,6 +928,14 @@ entries; `docs/FORMS.md`'s prose says the tables are the batches' recorded resul
 generated section), the moved probes' `tests/patches/<family>/`, `tests/cases/<family>.mk`, `tests/deviations.tsv`.
 DoD: `irdiff_mode.sh --tag --all` lists no deleted probe; `ROWS=` the moved rows pass; covdiff 0 or each line
 explained (both lcov files in the evidence); the 48 unit-test probes untouched (`cargo test`); `gate worker`.
+
+Built: the 3323 `.pd` probes (the 3511 files less their 188 `.events.txt` / `.golden.txt`, param_vectors.py inputs
+no compile reads) compiled in the three modes reached 471 lines the suite's rows did not; 117 probes, a greedy cover
+of them, are the `fbat` family (`tests/cases/fbat.mk`, `tests/patches/fbat/`, moved verbatim, its rows built with
+`--host-receive-all` as the probes were), which leaves 2 lines (`desugar.rs`'s short `threshold~` `set`, reached
+by a probe whose render differs from Pd's: a backlog item). The 124 apparatus files, the other 3394 probe files and
+the 19 entries went (history: 3539ec72); `irdiff_mode.sh`'s `--all` row list went from 4563 to 1240 rows, the 48
+unit-test probes kept; `docs/FORMS.md` says its tables are the batches' recorded results.
 
 #### Step 10: dead-probes-judge (the judge probes and topic entries no gate reads, part 1)
 

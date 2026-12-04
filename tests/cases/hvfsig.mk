@@ -1,7 +1,7 @@
-# pdlang's hvcc-mode signal probes of the form inventory (harness/forms/probes/, and the probes of its follow-up
-# lists in harness/testdata/<topic>/): every passing signal row of the inventory, under one comment per row list.
-# Each patch is a verbatim copy of such a probe (an abstraction it loads beside it under
-# its own name), which harness/irdiff_mode.sh and unit tests still read, judged against mainline hvcc's own C (the hvcc
+# pdlang's hvcc-mode signal probes of the form inventory (the forms batches' probes, `3539ec72:harness/forms/probes/`,
+# and the probes of its follow-up lists in harness/testdata/<topic>/): every passing signal row of the inventory, under
+# one comment per row list. Each patch is a verbatim copy of such a probe (an abstraction it loads beside it under
+# its own name), judged against mainline hvcc's own C (the hvcc
 # goldens, golden/hvcc/; tests/README.md): its audio `exact`, its trace line-exact, and `fma`, the fused
 # multiply-add and fast-math bars the leg held (tests/README.md "The forms sig leg in the suite"), each also on
 # wasm32 and thumbv7em (the derived rows: `fma` reads each target's own IR, and on thumbv7em its object).
