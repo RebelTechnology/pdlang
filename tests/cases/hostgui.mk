@@ -61,6 +61,7 @@ HOST_GUI.phg_abs := 1
 HOST_GUI.phg_chain := 1
 HOST_GUI.phg_set := 1
 HOST_GUI.phg_same := 1
+HOST_GUI.phg_dead := 1
 
 phg_bng-libpd phg_bng-pdlang: golden/libpd-gui/phg_bng.out
 	exact $@ $^
@@ -137,3 +138,12 @@ phg_set-libpd phg_set-pdlang: golden/libpd-gui/phg_set.out
 phg_same-libpd phg_same-pdlang: golden/libpd-gui/phg_same.out
 	exact $@ $^
 	trace $@ $^
+
+# phg_dead: a listed box pdlang does not lower under the flag, a symbolatom with a send and a receive name (a named
+# atom box is lowered as without the flag), beside a floatatom that works. The build succeeds with the
+# `host-gui-box` warning naming the symbolatom's id (docs/CLI.md "Warnings"); its input is refused (`!0`), the
+# floatatom's is taken. No trace check: the golden's first block reports the symbolatom's empty symbol (`gui 0: `),
+# which pdlang's build never reports.
+phg_dead-libpd phg_dead-pdlang: golden/libpd-gui/phg_dead.out
+	exact $@ $^
+	warned $@ $^ '`symbolatom` (node 0): listed box 0 (id `0`) takes no user action from the host (`pdlang_gui_input` on it answers 0) and never reports its displayed value (`pdlang_host_gui` is never called for it): pdlang does not lower this form of the box in this build [-Whost-gui-box]'
