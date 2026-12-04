@@ -37,6 +37,9 @@ or the file's own family (cases/<family>.mk: every patch of the file's rows; a p
 - `HOST_GUI.<patch> := 1`: render.sh builds the patch's rows with -fhost-gui and links host.c's -fhost-gui build (its
   `.gui` events performed, each displayed value a trace line), and the rows are judged against
   golden/libpd-gui/<patch>.out, the GUI oracle's render (tests/oracle/libpd_gui.c);
+- `HOST_MIDI.<patch> := 1`: render.sh runs the patch's rows' host with --sends (each host send, a MIDI output
+  object's message among them, a trace line), and the rows are judged against golden/libpd-midi/<patch>.out, the
+  MIDI oracle's render (tests/oracle/libpd_midi.c: libpd's MIDI output hooks print each message as that line);
 - `ARM_CPU.<patch> := <cpu>`: the patch's hvcc-golden row also derives a thumbv7em row built and linked for that
   CPU (ARM_CPUS: `cortex-m7` -> `<patch>-hvcc-thumbv7em-m7`, derived_rows);
 - `EXT_LIB.<patch> := 1`: the patch's pdlang row also derives the rows linked with the C externals library of
@@ -111,11 +114,13 @@ CHECK = re.compile(r"^\t(\S+) \$@ \$\^(.*)$")
 # An argument line, `<NAME>.<key> := <value>` (any NAME: one not in ARGS is an error).
 ARG = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\.(\S+)\s*:=\s*(.*)$")
 ARGS = ("RECEIVE_ALL", "EXT_PATH", "WASM_GOLDEN", "FMATH_HOST", "HOST_BLOCKS", "HOST_ATOMS", "HOST_PENDING",
-        "HOST_MAX_ATOMS", "HOST_SEND", "HOST_GUI", "WERROR", "COMPILE_ONLY", "ARM_CPU", "EXT_LIB")
+        "HOST_MAX_ATOMS", "HOST_SEND", "HOST_GUI", "HOST_MIDI", "WERROR", "COMPILE_ONLY", "ARM_CPU", "EXT_LIB")
 # The arguments whose key may be the row file's own family (every patch of its rows) as well as a patch.
 FAMILY_ARGS = ("RECEIVE_ALL", "HOST_BLOCKS", "WERROR", "COMPILE_ONLY")
 # The GUI oracle's golden of a HOST_GUI patch's libpd / pdlang rows.
 GUI_GOLDEN = re.compile(r"^golden/libpd-gui/([^/]+)\.out$")
+# The MIDI oracle's golden of a HOST_MIDI patch's libpd / pdlang rows.
+MIDI_GOLDEN = re.compile(r"^golden/libpd-midi/([^/]+)\.out$")
 # The per-patch variables derived.mk writes (make_vars), taken from the qualifiers of the patch's goldens.
 GENERATED = ("SR", "FRAMES", "HOST_SENDS", "PARAM_INFO", "HVCC_GOLDEN")
 # The check whose patches' builds also write their IR (fma_patches) and whose thumbv7em rows keep it (derived_rows).

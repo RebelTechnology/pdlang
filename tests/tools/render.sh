@@ -8,7 +8,8 @@
 # RECEIVE_ALL argument, rules.mk) builds a patch without events with --host-receive-all too.
 # EXT_PATH non-empty (the patch's EXT_PATH argument, rules.mk: a descriptor folder relative to the repository
 # root) builds it with --ext-path=<that folder>. HOST_SENDS non-empty (the -sends
-# qualifier of the patch's hvcc golden) runs the host with --sends: each host send is a trace line too.
+# qualifier of the patch's hvcc golden) runs the host with --sends: each host send is a trace line too; so does
+# HOST_MIDI non-empty (the patch's HOST_MIDI argument: its MIDI output objects' sends).
 # A patch whose sound file the host loads (pdlang_host_load) is linked with the reference host's loader (below).
 # FMATH_HOST non-empty (a derived `<row>-fmathhost` row, tools/cases.py fmath_host_rows) is the object of a libm map
 # (rules.mk: examples/host-c/hostmath_libm.c): the patch is built with -fmath=host and linked with it.
@@ -68,6 +69,11 @@ fi
 # host send (host.c --sends).
 sends=
 if [ -n "$HOST_SENDS" ]; then
+  sends=--sends
+fi
+# HOST_MIDI non-empty (the patch's HOST_MIDI argument, rules.mk): the host traces each host send too, a MIDI output
+# object's message among them, as the MIDI oracle's golden traces Pd's (oracle/libpd_midi.c).
+if [ -n "$HOST_MIDI" ]; then
   sends=--sends
 fi
 # HOST_BLOCK non-empty (a derived `<row>-hb<N>` row, tools/cases.py): the host calls the module in blocks of that many

@@ -189,7 +189,7 @@ EVENTS := $(wildcard $(TESTS)/patches/*/*.events)
 patch_events = $(wildcard $(TESTS)/patches/*/$*.events)
 $(foreach e,$(EVENTS),$(eval golden/libpd/$(basename $(notdir $(e))).out $(call hvcc_golden_of,$(basename \
     $(notdir $(e)))) $(call wasm_golden_of,$(basename $(notdir $(e)))) \
-    golden/libpd-gui/$(basename $(notdir $(e))).out \
+    golden/libpd-gui/$(basename $(notdir $(e))).out golden/libpd-midi/$(basename $(notdir $(e))).out \
     $(foreach m,$(OUT_MODES),$(basename $(notdir $(e)))-$(m).out): $(e)))
 
 # The patches' arguments (tools/cases.py ARGS), each a line `<NAME>.<patch> := <value>` of the patch's row file,
@@ -232,7 +232,7 @@ patch_host_max_atoms = $(strip $(HOST_MAX_ATOMS.$*))
 #   trace, so the patch's row file is a prerequisite of its libpd golden (and its cache key).
 patch_host_send = $(strip $(HOST_SEND.$*))
 HOST_SEND_PATCHES := $(patsubst HOST_SEND.%,%,$(filter HOST_SEND.%,$(.VARIABLES)))
-$(foreach p,$(HOST_SEND_PATCHES),$(eval golden/libpd/$(p).out golden/libpd-gui/$(p).out: \
+$(foreach p,$(HOST_SEND_PATCHES),$(eval golden/libpd/$(p).out golden/libpd-gui/$(p).out golden/libpd-midi/$(p).out: \
     $(TESTS)/cases/$(call patch_family,$(p)).mk))
 libpd_sends = $(if $(patch_host_send),--sends $(patch_host_send))
 # - HOST_GUI.<patch> := 1: a libpd / pdlang patch built with -fhost-gui (docs/DESIGN-host-gui.md): render.sh builds it
@@ -250,6 +250,12 @@ $(foreach p,$(HOST_GUI_PATCHES),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out): 
     $(wildcard $(TESTS)/patches/*/$(p).gui)))
 $(foreach g,$(GUI_FILES),$(eval golden/libpd-gui/$(basename $(notdir $(g))).out: $(g)))
 libpd_gui_file = $(if $(patch_gui),--gui $(patch_gui))
+# - HOST_MIDI.<patch> := 1: a libpd / pdlang patch with MIDI output objects (noteout, ctlout, bendout, pgmout,
+#   touchout, polytouchout, midiout): render.sh runs its rows' host with --sends, so each MIDI message, a host send of
+#   the hvcc abstraction the pd modes lower the class through, is a trace line, and the rows are judged against
+#   golden/libpd-midi/<patch>.out, the MIDI oracle's render (oracle/libpd_midi.c, below: libpd's MIDI output hooks
+#   print each message as that line). patch_host_midi is 1 for such a patch (empty otherwise).
+patch_host_midi = $(strip $(HOST_MIDI.$*))
 
 # The attributes of an hvcc golden's render, its folder's qualifiers (hvcc_goldens above): every render of the patch,
 # its golden's and its rows' outputs alike, takes them, the golden's from its folder name (the hvcc golden rules
@@ -302,7 +308,7 @@ render_env = RECEIVE_ALL=$(patch_receive_all) EXT_PATH=$(patch_ext_path) SR=$(pa
     HOST_SENDS=$(patch_host_sends) PARAM_INFO=$(patch_param_info) HOST_ATOMS=$(patch_host_atoms) \
     HOST_PENDING=$(patch_host_pending) HOST_MAX_ATOMS=$(patch_host_max_atoms) HOST_SEND=$(patch_host_send) \
     IR_FACTS=$(patch_ir_facts) HOST_GUI=$(patch_host_gui) GUI=$(patch_gui) WERROR='$(patch_werror)' \
-    COMPILE_ONLY=$(patch_compile_only)
+    COMPILE_ONLY=$(patch_compile_only) HOST_MIDI=$(patch_host_midi)
 # The `fma` check (tests/checks/fma, _fma.py): a patch whose rows have it (FMA_PATCHES, derived.mk) has render.sh write
 # each build's IR at -O0 and -O2 (IR_FACTS), and its rows wait for hvcc's facts of its C, golden/hvcc/<patch>.fma:
 # the `__hv_fma_f` count and the dead-chain analysis of tests/oracle/hvcc_gen.py's C, in hvccfma/<patch>/ (not a
@@ -454,6 +460,28 @@ golden/libpd-gui/%.out: %.pd $(LIBPD)/lib/libpd.a $(GUI_ORACLE) | libpd_render_g
 golden/libpd-gui/%.verify: golden/libpd-gui/%.out %.pd | libpd_render_gui
 	@./libpd_render_gui $(libpd_gui_file) $(libpd_sends) $(word 2,$^) $(@:.verify=.out2) $(@:.verify=.trace2) $(SR) \
 	    $(FRAMES) $(patch_events)
+	@cmp -s $< $(@:.verify=.out2) && cmp -s $(<:.out=.trace) $(@:.verify=.trace2) || \
+	    { echo "golden-check: $<: a second render differs"; exit 1; }
+
+# The goldens of a HOST_MIDI patch's rows (above): the MIDI oracle, oracle/libpd_midi.c, which includes libpd_render.c
+# unchanged and sets libpd's MIDI output hooks, each message a trace line in host.c's --sends form, its own binary and
+# golden folder, golden/libpd-midi/. Only these goldens list its file, so the libpd goldens' keys do not move with
+# it. Rendered twice and kept only when both agree, as a libpd golden; golden-check renders each again.
+MIDI_ORACLE := $(TESTS)/oracle/libpd_midi.c $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(TESTS)/events.h
+libpd_render_midi: $(MIDI_ORACLE) $(LIBPD)/lib/libpd.a
+	$(CC) -O2 -Wall -I$(LIBPD)/include/libpd $< $(LIBPD)/lib/libpd.a -lm -lpthread -ldl -o $@
+golden/libpd-midi/%.out: %.pd $(LIBPD)/lib/libpd.a $(MIDI_ORACLE) | libpd_render_midi
+	@mkdir -p $(dir $@)$(call gc_get,-)
+	@$(gc_skip)./libpd_render_midi $(libpd_sends) $(patch_pd) $@ $(@:.out=.trace) $(SR) $(FRAMES) $(patch_events)
+	@$(gc_skip)./libpd_render_midi $(libpd_sends) $(patch_pd) $(@:.out=.out2) $(@:.out=.trace2) $(SR) $(FRAMES) \
+	    $(patch_events)
+	@$(gc_skip)if ! cmp -s $@ $(@:.out=.out2) || ! cmp -s $(@:.out=.trace) $(@:.out=.trace2); then \
+	  echo "golden: $@: a second render differs"; \
+	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2); exit 1; fi
+	@$(gc_skip)rm -f $(@:.out=.out2) $(@:.out=.trace2)$(gc_put)
+golden/libpd-midi/%.verify: golden/libpd-midi/%.out %.pd | libpd_render_midi
+	@./libpd_render_midi $(libpd_sends) $(word 2,$^) $(@:.verify=.out2) $(@:.verify=.trace2) $(SR) $(FRAMES) \
+	    $(patch_events)
 	@cmp -s $< $(@:.verify=.out2) && cmp -s $(<:.out=.trace) $(@:.verify=.trace2) || \
 	    { echo "golden-check: $<: a second render differs"; exit 1; }
 
@@ -612,7 +640,7 @@ absdeps.mk: $(CASES) $(TESTS)/tools/absdeps.py $(TESTS)/tools/cases.py $(wildcar
     $(TESTS)/patches/*/*/*.pd)
 	@python3 $(TESTS)/tools/absdeps.py --mk $(CASES) > $@.tmp && mv $@.tmp $@
 include absdeps.mk
-ABS_GOLDENS := libpd libpd-gui $(foreach b,$(HOST_BLOCKS),libpd-hb$(b) libpd-hb$(b)-in)
+ABS_GOLDENS := libpd libpd-gui libpd-midi $(foreach b,$(HOST_BLOCKS),libpd-hb$(b) libpd-hb$(b)-in)
 $(foreach p,$(ABS_PATCHES),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out) \
     $(foreach g,$(ABS_GOLDENS),golden/$(g)/$(p).out) $(call hvcc_golden_of,$(p)) $(call wasm_golden_of,$(p)): \
     $(absdeps.$(p))))
