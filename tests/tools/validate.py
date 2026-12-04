@@ -30,7 +30,8 @@ Fails (exit 1) when
   or pdlang row, no -hvcc row and no host-block row; its rows may be `#off` rows, which count here); a RECEIVE_ALL
   patch has a .events file; a
   WASM_GOLDEN patch has no -hvcc row against its hvcc golden; an ARM_CPU value is a CPU of cases.ARM_CPUS
-  (`cortex-m7`) and its patch has a -hvcc row against its hvcc golden;
+  (`cortex-m7`) and its patch has a -hvcc row against its hvcc golden; an EXT_LIB value is `1`, its patch has a
+  pdlang row and no `bob~` box (cases.ext_lib_rows);
 - a tests/patches/<family>/<patch>.gui file (tests/gui_events.h) has no patch beside it, is empty, or has a line not
   in its form;
 - a row names golden/libpd-gui/<patch>.out but is not a libpd or pdlang row of its own HOST_GUI patch, or a HOST_GUI
@@ -59,8 +60,8 @@ The rows the suite derives from the hvcc-golden rows (cases.derived_rows: `<patc
 and `<patch>-hvcc-thumbv7em`, the check `link`; an ARM_CPU patch's `<patch>-hvcc-thumbv7em-m7`, `link` and
 `decode`) are counted in the summary line, and their check scripts must exist;
 a check below exact in a derived row is covered by its row's deviations.tsv line. So are the host-block rows
-(cases.host_block_rows, each with its row's checks) and the -fmath=host rows (cases.fmath_host_rows, the FMATH_HOST
-argument's checks against the row's own render), counted apart.
+(cases.host_block_rows, each with its row's checks), the -fmath=host rows (cases.fmath_host_rows, the FMATH_HOST
+argument's checks against the row's own render) and the C externals library rows (cases.ext_lib_rows), counted apart.
 """
 import hashlib
 import os
@@ -375,6 +376,16 @@ for name in cases.ARGS:
                        for r, pre, _ in rows):
                 errors.append(f"{where}: {name}.{key}: the patch has no -hvcc row against its hvcc golden (only "
                               f"such a row derives thumbv7em rows)")
+        if name == "EXT_LIB":
+            if value != "1":
+                errors.append(f"{where}: {name}.{key} := {value}: the value is 1")
+            if not any(r == f"{key}-pdlang" for r, _, _ in rows):
+                errors.append(f"{where}: {name}.{key}: the patch has no pdlang row (only such a row derives the C "
+                              f"externals library rows)")
+            pd = stem_of.get(key, "") + ".pd"
+            if os.path.isfile(pd) and re.search(r"(^|[ ;])bob~[ ;\n]", open(pd).read()):
+                errors.append(f"{where}: {name}.{key}: the patch has a bob~, which libpd.a builds with -O3 -ffast-math "
+                              f"and the library at -O2: its `-extlib` row cannot be exact against the row's render")
         if name == "EXT_PATH" and (len(value.split()) != 1 or os.path.isabs(value)):
             errors.append(f"{where}: {name}.{key} := {value}: not one descriptor folder relative to the repository "
                           f"root")
@@ -657,7 +668,8 @@ for p in absdeps.problems(sys.argv[3:]):
 derived = cases.derived_rows(rows, cases.wasm_golden_patches(sys.argv[3:]), cases.arm_cpus(sys.argv[3:]))
 hb_rows = cases.host_block_rows(rows, sys.argv[3:])
 fm_rows = cases.fmath_host_rows(rows, sys.argv[3:])
-derived += hb_rows + fm_rows
+el_rows = cases.ext_lib_rows(rows, sys.argv[3:])
+derived += hb_rows + fm_rows + el_rows
 for row, _, checks in derived:
     for check, _, n in checks:
         if not os.path.isfile(os.path.join(checks_dir, check)):
@@ -666,14 +678,15 @@ for row, _, checks in derived:
 nhvcc = len({p for _, pre, _ in rows for p in pre[1:] if cases.golden_dir(p) and cases.golden_dir(p)[0] == "hvcc"})
 for e in errors:
     print("validate:", e)
-nwasm = sum(r.endswith(cases.WASM32) for r, _, _ in derived)
+nwasm = sum(r.endswith("-hvcc" + cases.WASM32) for r, _, _ in derived)
 ncpu = sum(any(c == cases.DECODE_CHECK for c, _, _ in checks) for _, _, checks in derived)
 nchecks = sum(len(c) for _, _, c in rows + derived)
 print(f"validate: {len(rows) + len(derived)} rows ({nwasm} wasm32 renders, "
-      f"{len(derived) - nwasm - ncpu - len(hb_rows) - len(fm_rows)} thumbv7em links and {ncpu} thumbv7em links for "
-      f"another CPU from {narg['ARM_CPU']} arguments derived from the hvcc-golden rows, "
+      f"{len(derived) - nwasm - ncpu - len(hb_rows) - len(fm_rows) - len(el_rows)} thumbv7em links and {ncpu} "
+      f"thumbv7em links for another CPU from {narg['ARM_CPU']} arguments derived from the hvcc-golden rows, "
       f"{len(hb_rows)} host-block rows from {narg['HOST_BLOCKS']} arguments, {len(fm_rows)} -fmath=host rows from "
-      f"{narg['FMATH_HOST']} arguments), {nchecks} checks, {len(devs)} deviations, {nprov} vendored patches, "
+      f"{narg['FMATH_HOST']} arguments, {len(el_rows)} C externals library rows from {narg['EXT_LIB']} arguments), "
+      f"{nchecks} checks, {len(devs)} deviations, {nprov} vendored patches, "
       f"{nevents} event files, {ngui} gui files ({narg['HOST_GUI']} host-gui arguments), "
       f"{narg['RECEIVE_ALL']} receive-all arguments, {narg['EXT_PATH']} ext-path arguments, "
       f"{nhvcc} hvcc goldens ({narg['WASM_GOLDEN']} with an emcc golden; qualified: {nqual['sends']} -sends, "

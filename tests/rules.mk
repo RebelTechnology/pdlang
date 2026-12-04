@@ -53,7 +53,7 @@ HOST_BLOCKS := $(shell python3 $(TESTS)/tools/cases.py --host-blocks $(CASES))
 # or a qualified golden, its row file are prerequisites of each. The `<row>-fmathhost` rows (tools/cases.py
 # fmath_host_rows) are the row's build with -fmath=host.
 OUT_MODES := libpd pdlang hvcc hvcc-wasm32 hvcc-thumbv7em hvcc-thumbv7em-m7 $(foreach b,$(HOST_BLOCKS),libpd-hb$(b) pdlang-hb$(b)) \
-    libpd-fmathhost pdlang-fmathhost hvcc-fmathhost
+    libpd-fmathhost pdlang-fmathhost hvcc-fmathhost pdlang-extlib pdlang-extlib-wasm32 pdlang-extlib-thumbv7em
 GOLDENS := $(shell python3 $(TESTS)/tools/cases.py --goldens $(CASES))
 # An hvcc golden is golden/<base>[-sr<N>][-f<N>][-sends][-info]/<patch>.out (tools/cases.py golden_dir), base hvcc or
 # hvcc-wasm32: the qualifiers are the attributes its render takes, a rate other than SR, a length other than FRAMES,
@@ -111,8 +111,8 @@ validate:
 # make try ROW=<row> CHECK="<check> [args]" [REF=<file>]: run one check on one row and print the result,
 # without touching results/. REF defaults to the row's libpd golden; any .out file works (another mode's
 # output, an hvcc golden). (Not GOLDEN: tests/Makefile's GOLDEN is the goldens' directory.)
-PATCH = $(patsubst %-hvcc,%,$(patsubst %-libpd,%,$(patsubst %-pdlang,%,$(patsubst %-wasm32,%,$(patsubst \
-    %-thumbv7em,%,$(patsubst %-thumbv7em-m7,%,$(patsubst %-fmathhost,%,$(firstword $(subst -hb, ,$(ROW))))))))))
+PATCH = $(patsubst %-hvcc,%,$(patsubst %-libpd,%,$(patsubst %-pdlang,%,$(patsubst %-extlib,%,$(patsubst %-wasm32,%,$(patsubst \
+    %-thumbv7em,%,$(patsubst %-thumbv7em-m7,%,$(patsubst %-fmathhost,%,$(firstword $(subst -hb, ,$(ROW)))))))))))
 REF ?= golden/libpd/$(PATCH).out
 .PHONY: try
 try: $(ROW).out $(REF)
@@ -356,6 +356,30 @@ hostmath_libm.o: $(HOSTMATH_SRC)
 %-hvcc-fmathhost.out: %.pd $(PDLANG_BIN) host.o hostmath_libm.o
 	@$(render_env) RECEIVE_ALL=$(patch_receive_all)$(patch_hvcc_ref) FMATH_HOST=hostmath_libm.o \
 	    sh $(TESTS)/tools/render.sh hvcc $(patch_pd) $@ $(patch_events)
+# The C externals library rows (an EXT_LIB.<patch> := 1 argument, tools/cases.py ext_lib_rows): the pdlang row's build
+# linked with externals/build.sh's library for its target, extlib/<target>/libpdlang_ext.a (native, wasm32, arm: the
+# shim and every built-in class), each built once a run, an order-only prerequisite of the rows' outputs, as
+# libpd_render is of the goldens; it is built again when a file of externals/ it is built from changes. render.sh
+# links it (EXT_LIB) in place of the classes it builds for a native row: `<row>-extlib` natively for -march=x86-64,
+# `<row>-extlib-wasm32` with host-wasm32.o under wasmtime, `<row>-extlib-thumbv7em` with the OWL device flags and
+# host-thumbv7em.o, never run.
+EXT_DIR := $(TESTS)/../externals
+EXT_SRC := $(EXT_DIR)/build.sh $(wildcard $(EXT_DIR)/shim/*.c $(EXT_DIR)/include/*.h $(EXT_DIR)/src/pd/*.c)
+EXT_LIBS := $(foreach t,native wasm32 arm,extlib/$(t)/libpdlang_ext.a)
+$(EXT_LIBS): extlib/%/libpdlang_ext.a: $(EXT_SRC)
+	@mkdir -p $(dir $@)
+	@WASI_SDK=$(WASI_SDK) ARM_GNU_BIN=$(ARM_GNU_BIN) sh $(EXT_DIR)/build.sh $* extlib/$* > extlib/$*.log 2>&1 || \
+	    { cat extlib/$*.log >&2; grep '^fail' extlib/$*/classes.txt >&2; echo "$@: externals/build.sh $* failed" >&2; \
+	    rm -f $@; exit 1; }
+%-pdlang-extlib.out: %.pd $(PDLANG_BIN) host.o | extlib/native/libpdlang_ext.a
+	@$(render_env) EXT_LIB=extlib/native/libpdlang_ext.a sh $(TESTS)/tools/render.sh pdlang $(patch_pd) $@ \
+	    $(patch_events)
+%-pdlang-extlib-wasm32.out: %.pd $(PDLANG_BIN) host-wasm32.o | extlib/wasm32/libpdlang_ext.a
+	@$(render_env) EXT_LIB=extlib/wasm32/libpdlang_ext.a TARGET=wasm32 sh $(TESTS)/tools/render.sh pdlang \
+	    $(patch_pd) $@ $(patch_events)
+%-pdlang-extlib-thumbv7em.out: %.pd $(PDLANG_BIN) host-thumbv7em.o | extlib/arm/libpdlang_ext.a
+	@$(render_env) EXT_LIB=extlib/arm/libpdlang_ext.a TARGET=thumbv7em sh $(TESTS)/tools/render.sh pdlang \
+	    $(patch_pd) $@ $(patch_events)
 
 # Goldens: vanilla Pd through libpd, at SR and FRAMES (a libpd golden's folder takes no qualifier).
 libpd_render: $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(TESTS)/events.h $(LIBPD)/lib/libpd.a
