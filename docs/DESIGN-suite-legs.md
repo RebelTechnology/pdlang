@@ -32,14 +32,15 @@ Wall time: the leg's own `wall time` line in a recent warm full gate on one host
 | `pdref_gate_run` x 2 (`:463-492`) | the corpus vs vanilla Pd: every row >= 90 dB in the baseline stays so | the corpus, `harness/baselines/pdref-*.json` | 18 each | stays | none |
 | `plibpd_gate_run` x 2 (`:523-536`) | the driven OWL library patches vs vanilla Pd | `harness/plib/gate-patches.txt`, `$PDLANG_PLIB_SRC` | 24-25 each | stays (the Patch Library) | none |
 | `fmpd_gate_run` x 2 (`:568-582`) | FascinationMachine I-V vs vanilla Pd | `$PDLANG_FM_SRC`, `harness/baselines/fmpd-*.json` | 5 each | stays (FascinationMachine) | none |
-| `tests_run` (`:780-798`) | the suite (`make -C tests validate check`) and its tools' self-tests | `tests/` | 440-584 | (the suite) | none |
-| `extlib_run` (`:953-1050`) | the externals library for native / wasm32 / arm, the shim's formatter, the arm library's references and state size, the pools, 4 patches native vs wasm32 bit for bit, an lrshift~ thumbv7em link, `-emit-header` as C and C++ | `externals/`, `harness/testdata/extlib-cycle258/` (`:936`; since step 4 `tests/patches/externals/pextlib_*.pd`) | 8 | moves (all of it: no end-to-end part) | derived pd-mode targets with the library, checks on the library and the header |
+| `tests_run` (`:780-798`) | the suite (`make -C tests extlib`, then `make -C tests validate check`) and its tools' self-tests | `tests/` | 440-584 | (the suite) | none |
+| `extlib_run` (`:953-1050`) | the externals library for native / wasm32 / arm, the shim's formatter, the arm library's references and state size, the pools, 4 patches native vs wasm32 bit for bit, an lrshift~ thumbv7em link, `-emit-header` as C and C++ | `externals/`, `harness/testdata/extlib-cycle258/` (`:936`; since step 4 `tests/patches/externals/pextlib_*.pd`) | 8 | moved (section 5 steps 4-5 built: the `-extlib` rows and `make -C tests extlib`; the leg is gone) | derived pd-mode targets with the library, checks on the library and the header |
 | `vanilla_inv_run` (`:1401-1411`) | every box vanilla Pd 0.56-5 creates: Pd's result and pdlang's per mode vs the inventory; `docs/FORMS.md`'s section; `docs/VANILLA-SCOPE.md`'s scope | `harness/forms/vanilla-0.56-5.tsv`, libpd | 11-14 | moved (section 2; section 5 steps 1-2 built: the leg is gone) | a `compiles` check, family-wide arguments, a compile-only render |
 | `fm_gate_run` (`:1294-1314`) | FascinationMachine I-V vs hvcc native + emcc (`PARITY MATCH`) | `$PDLANG_FM_SRC`, the event dirs `:1291-1293` | 163 | stays | none |
 | `plib_gate_run` (`:1367-1379`) | the OWL library patches keep their verdict vs hvcc | `harness/plib/gate-patches.txt` | 115 | stays | none |
 
 So what moves is vanilla-inv, extlib, the inexact leg's probe rows and `build_candidates`' Cortex-M7 link; the rest
-of `build_candidates` is a duplicate of `sweep_quick` and goes without rows.
+of `build_candidates` is a duplicate of `sweep_quick` and goes without rows. Of these, vanilla-inv, extlib and the
+Cortex-M7 link have moved (section 5 steps 1-5); the inexact probes are left (steps 6 and 7).
 
 ## 2. vanilla-inv
 
@@ -482,7 +483,25 @@ Definition of Done:
 4. covdiff of the leg's patch compiles vs the suite's lcov: 0 lines or each explained.
 5. `gate worker` passes.
 
-### Step 5: extlib-leg (the library checks into the tests leg; delete the leg)
+### Step 5: extlib-leg (the library checks into the tests leg; delete the leg) -- built
+
+Built: `make -C tests extlib` (`tests/Makefile`; no `PDLANG` needed) makes the three libraries through `rules.mk`'s
+`EXT_LIBS` targets, the ones the `-extlib` rows link, and runs `tests/tools/extlib.sh` on them: 9 checks (the classes
+of `externals/build.sh classes` are the descriptors of `externals/descriptors/`; each of the native, wasm32 and arm
+libraries holds the shim and the 3 classes; the shim's formatter equals `vsnprintf`, 1567528 compares, and
+`set_heap` past the pool posts and is counted; the arm library's `nm -u` names none of the 13 stdio / heap /
+syscall symbols; its `pdshim.o`'s `S` is 77456 bytes, below 100000; the classes fit the arm pools; the pool check's
+self-test, 14 cases), ending `extlib: 9 passed, 0 failed`. A `printf` call planted in the shim's
+`-DPDSHIM_NO_STDIO` formatter path fails it with `FAIL extlib: the arm library references printf (its objects:
+pdshim.o )`. `tests_run` runs it before `validate check` in the same build dir, so the rows reuse its libraries.
+`test_pdshim_fmt.c`, `ext_pool_check.sh` and `ext_pool_main.inc` moved to `externals/` (`git mv`; the include
+became `"shim/pdshim.c"`), and `cyclone_ext` calls `externals/ext_pool_check.sh`; `extlib_run`, the `extlib` tier,
+its call in `full`, `EXT_CORE_DESCRIPTORS` and `EXTLIB_PROBES` left `ci/run.sh` (`extlib_audible` stays:
+`cyclone_ext` uses it). The pdlang-cyclone repo's `tests/arm-pools-known.txt` names the new path, and
+`ci/cyclone.pin` moved to its tree; `cyclone-ext` passes. covdiff of the base's leg compiles (the 4 patches native
+and wasm32, the thumbv7em and native `-emit-header` compiles, with the instrumented pdlang) against the `pextlib_*`
+rows lists the 12 lines step 4 named and no other: the leg ran no compile the suite does not. The line numbers
+below are those of the tree before the step.
 
 Facts (the tree after step 4):
 - `ci/run.sh:905-1001` `extlib_run`, its call in `full` `:302`, the `extlib` tier `:1005-1014`; `:912-952`:

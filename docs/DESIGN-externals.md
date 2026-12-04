@@ -74,10 +74,10 @@ cannot hold. `externals/build.sh arm` builds the shim with smaller pools, set by
 `MAX_METHODS`, `MAX_SYMS`, `SYM_CHARS`, `MAX_SIG`, `CHAIN_WORDS`); the tables of the compiler's own limits (32 classes, 32 instances,
 64 inlets and 64 outlets) keep their size. Each value is the measured use of the 56 lowered classes, rounded up with room (the
 measurement is a host program that includes `pdshim.c`, runs the `<class>_setup` of all 56 classes in one shim, then creates one
-instance of each and runs its `dsp` method). `harness/ext_pool_check.sh` is that measurement as a check: it reads the `-D` values out
+instance of each and runs its `dsp` method). `externals/ext_pool_check.sh` is that measurement as a check: it reads the `-D` values out
 of the `arm` case of `externals/build.sh`, prints each pool's measured use against its value, and exits 1 naming a pool the 56 classes
 outgrow (the object pool, the symbols and their characters, the methods of one class, the signals and the chain words of one instance;
-the heap is an information line, as below), so a class added later cannot silently outgrow a pool. The `extlib` leg runs it:
+the heap is an information line, as below), so a class added later cannot silently outgrow a pool. `make -C tests extlib` (`tests/tools/extlib.sh`, the `tests` leg) runs it:
 
 | Pool (arm sizes) | native, wasm32 | arm | The use it holds |
 |---|---|---|---|
@@ -88,7 +88,7 @@ the heap is an information line, as below), so a class added later cannot silent
 | `PDSHIM_OBJ_BYTES`, the object structs | 16,384 | 6,144 | the largest `size` of a lowered class is 176 B (`bob~`) x the 32 instances a patch holds = 5,632 B; one instance of each of the 56 classes is 4,320 B (`midiflush`, 2,104 B, and `click~`, 1,104 B, are not lowered) |
 | `PDSHIM_HEAP_BYTES`, the heap | 65,536 | 36,864 | `choice` is `heap_ctor` 16 + `heap_msg` 16,384 = 16,400 B, `scale` 32 + 16 = 48 B, every other class 0 (`externals/descriptors/*.desc`): two `choice` boxes and 30 `scale` boxes take 34,240 B |
 
-With these `S` is 77,456 B on arm (`arm-none-eabi-nm -S` of `pdshim.o`; the `extlib` leg fails at 100,000 B), 39 KB less than the
+With these `S` is 77,456 B on arm (`arm-none-eabi-nm -S` of `pdshim.o`; `make -C tests extlib` fails at 100,000 B), 39 KB less than the
 pedal's remaining 117,000 B allow. A patch whose externals need more heap than the arm library holds (three `choice` boxes: 49,200 B)
 is not refused at compile time: `pdlang_ext_set_heap` gives it the whole heap, posts once `pdlang: the patch's externals need <n>
 bytes of heap, the library holds <m>` and counts it in `pdlang_ext_failed()`, and a `choice` that then runs out of heap drops its
@@ -99,7 +99,7 @@ The arm shim formats its posts with its own formatter (`pdshim_vformat`, compile
 `vsnprintf`, so the library references no libc stdio, heap or syscall; native and wasm32 keep `vsnprintf`, whose lines are gated
 against libpd. The formatter does what a post needs: `%d %i %u %x %X %c %s %%`, the `l` and `z` length modifiers, a width, the `-` and `0`
 flags, a precision, and `%f %e %g` of a double converted exactly (glibc's digits, `inf` and `nan` as glibc prints them), up to a
-precision of 40; `harness/test_pdshim_fmt.c` compares it with `vsnprintf` on every format the shim and the classes use, on integers,
+precision of 40; `externals/test_pdshim_fmt.c` compares it with `vsnprintf` on every format the shim and the classes use, on integers,
 strings and the whole range of doubles. `externals/build.sh arm` also compiles the shim with `-Werror`: GCC's warning that
 `va_arg(ap, t_atomtype)` names a type the default argument promotions change belongs to no `-W` option, and the object it
 writes aborts at run time.
@@ -578,7 +578,7 @@ and `perform` (**perform context**, inside a unit call).
 arm.** One class did not at first: `phasewrap~` on wasm32 and arm, `error: use of undeclared identifier 'SHARED_LOWOFFSET'`
 (cyclone's `shared.h` names the byte order of a `double` only for Linux, the BSDs and Windows); `build.sh` passes
 `-DSHARED_HIOFFSET=1 -DSHARED_LOWOFFSET=0` for those two little-endian targets, with no change to the vendored file. A class
-that fails to compile is named with its first error in `classes.txt` and the script exits 1; `ci/run.sh extlib` fails then.
+that fails to compile is named with its first error in `classes.txt` and the script exits 1; the compliance suite's library build (`make -C tests extlib`, the `-extlib` rows) fails then.
 
 - **wasm32 flags** (settled; `docs/TOOLCHAIN.md`): `-mllvm -wasm-enable-sjlj -mexception-handling -mllvm -wasm-use-legacy-eh=false`
   for the library; wasmtime 50 refuses the legacy `try` form clang emits by default. wasi-sdk 34's sysroot carries
@@ -682,7 +682,7 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   `choice`, `lrshift~`; `externals/descriptors/` holds those three and `externals/build.sh` builds them): a cyclone class
   lowers only from a descriptor loaded with `--ext-path` (the pdlang-cyclone repo's `descriptors/`), and a box of one
   without it is an `unknown object class`. The core's tests and legs create no cyclone class: the unit tests use the
-  built-ins, `loop~` and the fixture descriptors (above), and `extlib` and the compliance suite's `tests/cases/externals.mk` the built-ins. The
+  built-ins, `loop~` and the fixture descriptors (above), and the compliance suite's `tests/cases/externals.mk` (its `-extlib` rows and `make -C tests extlib` among them) the built-ins. The
   compiler reads no class name of an externals library: a method a descriptor lists is a call (`scale`'s `classic`
   among them, measured against libpd by the repo's `p273a33_scale_classic` row). The class lists of `classes.rs`
   (`PD_LOWERED_EXTERNALS`, `PD_LOWERED_CONTROL_EXTERNALS`, `PD_LOWERED_MIXED_EXTERNALS`) are read by no test, harness

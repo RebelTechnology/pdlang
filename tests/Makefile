@@ -32,6 +32,8 @@
 #   make validate       check cases/*.mk and deviations.tsv against each other and tests/checks/, the patches'
 #                       folders, the arguments and golden qualifiers, and that each abstraction a row's patch
 #                       loads exists
+#   make extlib         build the C externals library for native, wasm32 and arm (as the -extlib rows link it) and
+#                       run its own checks (tools/extlib.sh, below); needs no PDLANG
 #   make coverage       both coverage measures, each failing below COVERAGE_TARGET (default 80%):
 #                       behaviour (cells of the in-scope vanilla objects the rows exercise) and code (pdlang's
 #                       source lines, from a build of pdlang with -C instrument-coverage; also exported per line,
