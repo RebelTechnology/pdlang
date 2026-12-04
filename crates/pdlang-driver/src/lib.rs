@@ -47,11 +47,25 @@ use std::process::ExitCode;
 /// Exit status for a usage error (no / unknown command, missing argument).
 const EXIT_USAGE: u8 = 2;
 
+/// The stack of the thread a command runs on. The front end and the lowering recurse once per canvas nesting level
+/// and per signal-chain level up to their limits (`pdparse::MAX_CANVAS_DEPTH`, the resolver's `MAX_SIGNAL_DEPTH`):
+/// about 2.5 KB a level in a release build and 20 KB in a debug build (docs/DESIGN-parser.md "Depth limits"), more
+/// than the 8 MB main thread holds in a debug build. Only the pages a compile touches are committed.
+const MAIN_STACK_BYTES: usize = 256 << 20;
+
 /// The `pdlang` binary's entry point: the whole CLI
-/// lives in this crate; the root crate's `src/main.rs` only forwards here.
+/// lives in this crate; the root crate's `src/main.rs` only forwards here. The command runs on a thread of
+/// [`MAIN_STACK_BYTES`] (a panic there is re-raised here, so the exit status is the main thread's).
 pub fn main_entry() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
-    ExitCode::from(run(&args))
+    let code = std::thread::Builder::new()
+        .name("main".to_string())
+        .stack_size(MAIN_STACK_BYTES)
+        .spawn(move || run(&args))
+        .expect("spawns the command thread")
+        .join()
+        .unwrap_or_else(|e| std::panic::resume_unwind(e));
+    ExitCode::from(code)
 }
 
 /// The usage text of the internal commands (printed to stderr on a usage error of `dev` or of a

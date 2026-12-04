@@ -1,8 +1,8 @@
 diff --git a/Cargo.toml b/Cargo.toml
-index 4f511ecf..2b91e1da 100644
+index f2b00f31..8e1ff593 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
-@@ -30,7 +30,8 @@ pdlang-driver = { path = "crates/pdlang-driver" }
+@@ -36,7 +36,8 @@ pdlang-driver = { path = "crates/pdlang-driver" }
  # inkwell feature flag MUST match the container's LLVM major (ci/Dockerfile: LLVM 23.1.4,
  # `llvm-config --version` => 23.1.4, LLVM_SYS_231_PREFIX=/opt/llvm). See docs/TOOLCHAIN.md.
  # Change this flag only alongside the container's LLVM. Exact version pin (=) on purpose.
@@ -13,10 +13,10 @@ index 4f511ecf..2b91e1da 100644
  [lints.rust]
  # M8 O13 (cycle 176): a `pub` item must be reachable from outside the crate, so the
 diff --git a/crates/pdlang-codegen/src/lib.rs b/crates/pdlang-codegen/src/lib.rs
-index e199f095..0a3abaec 100644
+index bc9c5358..f5574d60 100644
 --- a/crates/pdlang-codegen/src/lib.rs
 +++ b/crates/pdlang-codegen/src/lib.rs
-@@ -24,6 +24,10 @@ pub use lower::{
+@@ -27,6 +27,10 @@ pub use lower::{
  
  /// Initialize every target backend LLVM was built with.
  pub fn init_all_targets() {
@@ -28,11 +28,11 @@ index e199f095..0a3abaec 100644
  }
  
 diff --git a/crates/pdlang-driver/src/lib.rs b/crates/pdlang-driver/src/lib.rs
-index 30a776af..03ee29b7 100644
+index 1ca07ed3..368f781c 100644
 --- a/crates/pdlang-driver/src/lib.rs
 +++ b/crates/pdlang-driver/src/lib.rs
-@@ -54,6 +54,13 @@ pub fn main_entry() -> ExitCode {
-     ExitCode::from(run(&args))
+@@ -68,6 +68,13 @@ pub fn main_entry() -> ExitCode {
+     ExitCode::from(code)
  }
  
 +/// The driver on explicit arguments (`args[0]` the program name): the wasm-hosted compiler's entry,

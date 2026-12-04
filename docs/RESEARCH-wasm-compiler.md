@@ -16,7 +16,11 @@ The first measurement (sections 2 and 3 as the spike left them, the "spike" colu
 `ed054a21` plus the spike's commits; its logs are in the loop's evidence dir `.10km/evidence/cycle325-worker3-il4daomq/`
 (`measure.log`, `objdiff.log`, `llvm-build.log`, `clean-build.log`). The re-measurement with structured memo keys (section
 4's main columns, section 5a) is on pdlang `f59c6b0a`; its logs are in `.10km/evidence/cycle327-worker1-bbz8zg6l/`
-(`measure.log`, `wasm-llvm.log`, `wasm-pdlang.log`).
+(`measure.log`, `wasm-llvm.log`, `wasm-pdlang.log`). The recipe was last run whole (`build.sh all` from an empty
+scratch, then `measure.sh` with 3 runs) on pdlang `1d5094af`, with the driver's command thread in the tree:
+`.10km/evidence/cycle361-worker4-1t95bpo7/` (`wasm-build.log`, `wasm-measure.log`): the same verdicts as section 4
+(every object identical to the native compiler's but `p141a_nan` in hvcc mode, section 5b), `pdlang.wasm` 26,584,403
+bytes (7,334,398 brotli).
 
 ## 1. Recipe
 
@@ -101,7 +105,7 @@ the control-plan build cannot break the patch:
 | `Cargo.toml` | inkwell feature `no-libffi-linking` | inkwell's build script links `-lffi` on every non-Windows target, but emscripten has no libffi. Only LLVM's interpreter needs it, and the compiler never runs that. |
 | `crates/pdlang-codegen/src/lib.rs` `init_all_targets` | `Target::initialize_webassembly` on `target_family = "wasm"` | The wasm build has only the WebAssembly backend. |
 | `crates/pdlang-control/src/control/plan.rs` `ControlPlan::build` (in the tree, not the patch) | The build's body is one closure: on `target_family = "wasm"` it is called directly on the main stack; every other target runs it on a `CTL_STACK_BYTES` (1 GiB) thread, as before | Emscripten without `-pthread` cannot spawn a thread. The main stack is 128 MiB (`WASMC_STACK_MB`), so a patch whose synchronous message recursion needs more than that overflows it. This was not exercised by the measured patches. |
-| `crates/pdlang-driver/src/lib.rs`, `src/main.rs` | `run_args` and an exported `extern "C" pdlang_run(argc, argv)` | A page compiles many patches on one instance. `main` cannot be called again, because Rust's runtime reads `argv` once and a second `callMain` sees the first call's freed argument strings. |
+| `crates/pdlang-driver/src/lib.rs`, `src/main.rs` | `run_args` and an exported `extern "C" pdlang_run(argc, argv)` | A page compiles many patches on one instance. `main` cannot be called again, because Rust's runtime reads `argv` once and a second `callMain` sees the first call's freed argument strings. `run_args` runs the driver on the module's main stack, not on the 256 MB command thread the native `main_entry` spawns (emscripten without `-pthread` cannot spawn it). |
 
 What else was not exercised: `-fmath=host`, `--ext-path` (C external descriptors), `soundfiler` reads of host sound
 files, and the `render-emit-*` / `dev` commands. All file access goes through std, and so through emscripten's MEMFS,

@@ -911,36 +911,59 @@ fn pd_dsp_walk_nested(patch: &Patch) -> Option<PdDspWalk> {
         }
         sig_edges.push((i, e));
     }
+    // A connection is one of canvas `c`'s when both ends lie in `c` or its sub-canvases and in different objects of `c`
+    // (`rep`): `c` is then the deepest canvas holding both ends, so each connection belongs to one canvas at most.
+    // Each canvas's connections `(from, outlet group, to)` with their index in `Patch::edges`, in file order.
+    type CanvasEdges = (Vec<(usize, (usize, usize), usize)>, Vec<usize>);
+    let mut by_canvas: HashMap<usize, CanvasEdges> = HashMap::new();
+    for &(i, e) in &sig_edges {
+        // the canvases from the source's up to the root, deepest first
+        let mut ups = vec![canvas(e.src_node)];
+        while let Some(&(p, _)) = ups.last().and_then(|k| patch.canvases.get(k)) {
+            ups.push(p);
+        }
+        let mut k = canvas(e.dst_node);
+        let c = loop {
+            if ups.contains(&k) {
+                break Some(k);
+            }
+            match patch.canvases.get(&k) {
+                Some(&(p, _)) if k != 0 => k = p,
+                _ => break None,
+            }
+        };
+        let Some(c) = c else { continue };
+        let (a, b) = match (rep(c, e.src_node), rep(c, e.dst_node)) {
+            (Some(a), Some(b)) if a != b => (a, b),
+            _ => continue,
+        };
+        let grp = if a == e.src_node {
+            (e.src_outlet, usize::MAX)
+        } else {
+            (usize::MAX, e.src_node)
+        };
+        let v = by_canvas.entry(c).or_default();
+        v.0.push((a, grp, b));
+        v.1.push(i);
+    }
+    // each canvas's objects: its `~` objects and kept signal lets, and its sub-patch boxes
+    let mut objs_of: HashMap<usize, Vec<usize>> = HashMap::new();
+    for &i in dsp_objs.iter().chain(box_of.keys()) {
+        objs_of.entry(canvas(i)).or_default().push(i);
+    }
     fn chain(
         c: usize,
-        dsp_objs: &[usize],
-        sig_edges: &[(usize, &pdparse::Edge)],
+        by_canvas: &HashMap<usize, CanvasEdges>,
+        objs_of: &HashMap<usize, Vec<usize>>,
         box_of: &HashMap<usize, usize>,
-        rep: &dyn Fn(usize, usize) -> Option<usize>,
-        (ranks, canvas): (
-            &std::collections::BTreeMap<usize, usize>,
-            &dyn Fn(usize) -> usize,
-        ),
+        ranks: &std::collections::BTreeMap<usize, usize>,
         (out, walk): (&mut Vec<usize>, &mut Vec<usize>),
     ) -> Option<()> {
         // this canvas's connections, and each one's index in `Patch::edges`
-        let mut edges: Vec<(usize, (usize, usize), usize)> = Vec::new();
-        let mut ids: Vec<usize> = Vec::new();
-        for &(i, e) in sig_edges {
-            let (a, b) = match (rep(c, e.src_node), rep(c, e.dst_node)) {
-                (Some(a), Some(b)) if a != b => (a, b),
-                _ => continue,
-            };
-            let grp = if a == e.src_node {
-                (e.src_outlet, usize::MAX)
-            } else {
-                (usize::MAX, e.src_node)
-            };
-            edges.push((a, grp, b));
-            ids.push(i);
-        }
+        let none: CanvasEdges = (Vec::new(), Vec::new());
+        let (edges, ids) = by_canvas.get(&c).unwrap_or(&none);
         let mut groups: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
-        for (a, g, _) in &edges {
+        for (a, g, _) in edges {
             let v = groups.entry(*a).or_default();
             if !v.contains(g) {
                 v.push(*g);
@@ -954,26 +977,20 @@ fn pd_dsp_walk_nested(patch: &Patch) -> Option<PdDspWalk> {
                 v.sort_unstable();
             }
         }
-        let mut objs: Vec<usize> = dsp_objs
-            .iter()
-            .copied()
-            .filter(|&i| canvas(i) == c)
-            .chain(box_of.keys().copied().filter(|&b| canvas(b) == c))
-            .collect();
+        let mut objs: Vec<usize> = objs_of.get(&c).cloned().unwrap_or_default();
         objs.sort_unstable();
         objs.dedup();
         objs.reverse();
-        let (sorted, walked) = pd_canvas_walk(&objs, &edges, &groups);
+        let (sorted, walked) = pd_canvas_walk(&objs, edges, &groups);
         walk.extend(walked.into_iter().map(|k| ids[k]));
         for x in sorted {
             match box_of.get(&x) {
                 Some(&k) => chain(
                     k,
-                    dsp_objs,
-                    sig_edges,
+                    by_canvas,
+                    objs_of,
                     box_of,
-                    rep,
-                    (ranks, canvas),
+                    ranks,
                     (&mut *out, &mut *walk),
                 )?,
                 None => out.push(x),
@@ -985,11 +1002,10 @@ fn pd_dsp_walk_nested(patch: &Patch) -> Option<PdDspWalk> {
     let mut walk = Vec::new();
     chain(
         0,
-        &dsp_objs,
-        &sig_edges,
+        &by_canvas,
+        &objs_of,
         &box_of,
-        &rep,
-        (&patch.outlet_ranks, &canvas),
+        &patch.outlet_ranks,
         (&mut order, &mut walk),
     )?;
     Some(PdDspWalk { order, edges: walk })

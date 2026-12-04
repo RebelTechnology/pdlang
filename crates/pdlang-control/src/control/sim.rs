@@ -212,6 +212,28 @@ pub const PD_LS_SEND_SYNC: bool = true;
 /// (hvcc's own recursion runs on the C stack; test-array's 100-step `f` / `+ 1` / `sel 100` loop
 /// through `tabread` is deeper than [`MAX_DEPTH`]). The run-time queue path keeps [`MAX_DEPTH`].
 const MAX_DEPTH_SIM: usize = 4096;
+/// The refusal of a send past [`MAX_DEPTH_SIM`] whose nesting re-enters an object (a message loop).
+pub(super) const SIM_LOOP_REFUSAL: &str =
+    "control message recursion (a message loop) is not supported";
+/// The refusal of a send past [`MAX_DEPTH_SIM`] down a chain of distinct objects (no loop).
+pub(super) fn sim_depth_refusal() -> String {
+    format!(
+        "a control message chain more than {} messages deep is not supported",
+        MAX_DEPTH_SIM
+    )
+}
+thread_local! {
+    /// The synchronous sends in progress on this thread, outermost first: each one's simulation (its address: a
+    /// simulation may run inside another's send) and node. Read only to word a [`MAX_DEPTH_SIM`] refusal.
+    static SEND_PATH: std::cell::RefCell<Vec<(usize, usize)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+/// Pops this send's [`SEND_PATH`] entry however the send returns.
+struct SendPathEntry;
+impl Drop for SendPathEntry {
+    fn drop(&mut self) {
+        SEND_PATH.with(|p| p.borrow_mut().pop());
+    }
+}
 /// Cycle 50: the stack of the thread [`ControlPlan::build`] runs on (virtual; Linux commits
 /// only what the recursion touches). A debug build's `send` -> `send_inner` -> `emit` frames
 /// at [`MAX_DEPTH_SIM`] levels need far more than a default 8 MiB main-thread stack.
@@ -762,7 +784,11 @@ impl<'a> Sim<'a> {
         ops: &mut Vec<CtlOp>,
         depth: usize,
     ) -> Result<(), String> {
+        let sim = self as *const Self as usize;
+        SEND_PATH.with(|p| p.borrow_mut().push((sim, node)));
+        let entry = SendPathEntry;
         let r = self.send_inner(node, inlet, msg, cur, ops, depth);
+        drop(entry);
         match (r, self.syn_origin.get(&node).cloned()) {
             (Err(e), Some((org, on))) => {
                 let n = self.node(node)?;
@@ -2119,9 +2145,27 @@ impl<'a> Sim<'a> {
     ) -> Result<(), String> {
         let n = self.node(node)?;
         if depth > MAX_DEPTH_SIM {
+            // a loop re-enters an object whose send is still in progress; a deep chain passes each object once
+            let sim = self as *const Self as usize;
+            let looped = SEND_PATH.with(|p| {
+                let mut nodes: Vec<usize> = p
+                    .borrow()
+                    .iter()
+                    .filter(|&&(s, _)| s == sim)
+                    .map(|&(_, k)| k)
+                    .collect();
+                let all = nodes.len();
+                nodes.sort_unstable();
+                nodes.dedup();
+                nodes.len() < all
+            });
             return Err(cerr(
                 n,
-                "control message recursion (a message loop) is not supported",
+                &if looped {
+                    SIM_LOOP_REFUSAL.to_string()
+                } else {
+                    sim_depth_refusal()
+                },
             ));
         }
         self.sends += 1;
@@ -2763,6 +2807,11 @@ mod nomethod_tests;
 #[cfg(test)]
 #[path = "simdelsend_tests.rs"]
 mod simdelsend_tests;
+
+/// The compile-time simulation's depth limit: a deep chain's refusal and a message loop's.
+#[cfg(test)]
+#[path = "simdepth_tests.rs"]
+mod simdepth_tests;
 
 /// `clip`, the six acoustics classes, `change` and `swap` whose output reaches a signal object, on the static
 /// loadbang schedule.
