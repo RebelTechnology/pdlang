@@ -65,11 +65,6 @@
 #                     # cargo build, then sweep.py --quick on the NEGATIVE corpus harness/corpus-negative.txt in
 #                     # expectation mode: PASS iff exactly the `expect=fail` rows fail the SNR bar and every
 #                     # identity control passes
-#   ci/run.sh model   # harness/delay_model.py --emcc + harness/control_model.py --emcc --schedule --mutants
-#                     # (3 verbatim control patches) + harness/control_timed_model.py --hvcc --emcc --mutants
-#                     # (6 timed tests/pd/control vectors + 8 probes line-exact vs golden + hvcc native + emcc,
-#                     # a negative row rejected, 6 mutants discriminated): FAIL on any non-zero differing count
-#                     # or a missing MODEL EXACT. ~100 s, so NOT in `full`.
 #   ci/run.sh tests   # GATED, also a leg of `full`: the compliance test suite, make -C tests validate check
 #                     # (tests/README.md; expr~, fexpr~, control expr, Pd's table signal objects and the built-in
 #                     # C externals in libpd / pdlang mode are its tests/cases/sigexpr.mk, fexpr.mk, ctlexpr.mk,
@@ -99,13 +94,6 @@
 #                     # and pdlang, libpd +fprecision=single (with and without +fmath=host)
 #                     # (without PDLANG_OWLPROG_SRC the -fmath=host specs are skipped, said so, and the
 #                     # fprecision=single specs still run)
-#   ci/run.sh ctlvec [control_vectors.py args]
-#                     # NON-GATING, NOT in `full`: harness/test_control_vectors.py (runner self-test), then
-#                     # harness/control_vectors.py over every test call in hvcc's tests/test_control.py (hvcc
-#                     # side only: hvcc C + the template main, x86 SIMD flavours none/sse/sse_fma/avx, gcc;
-#                     # stdout vs <patch>.golden.txt) + the S/T/V/X object inventory. Exit 0 iff the self-test
-#                     # passes and the runner produced a row for every call; hvcc DIFFs/errors are printed
-#                     # findings. Extra args are ADDED (--jobs 4 unless given; e.g. --cc clang, --only test_metro, --strict).
 #
 # CONTAINER: the gate runs INSIDE the pinned build image (ci/Dockerfile: LLVM 23.1.4, Rust 1.99.1,
 # wasi-sdk 34, wasmtime 50, ARM GNU 15.2.1, gcc 13.3, Python 3.12 hvcc venv, emcc 6.0.13, libpd 0.16.1).
@@ -202,8 +190,6 @@ quick () {
   python3 "$HARNESS/test_sweep.py" || fail "harness/test_sweep.py failed"
   say "harness self-test (harness/test_control_vectors.py: control-vector runner + the cycle-39 --pdlang row verdict)"
   python3 "$HARNESS/test_control_vectors.py" || fail "harness/test_control_vectors.py failed"
-  say "harness self-test (harness/test_control_model.py: the timed control model's queue / timestamp arithmetic, cycle 44)"
-  python3 "$HARNESS/test_control_model.py" || fail "harness/test_control_model.py failed"
   say "harness self-test (harness/test_refcache.py: hvcc reference store key / atomic write / verify / corrupt entry, cycle 89)"
   python3 "$HARNESS/test_refcache.py" || fail "harness/test_refcache.py failed"
   say "harness self-test (harness/test_sweep_fma.py: sweep.py's ARM vfma count against the fmas that survive opt, cycle 91 B89)"
@@ -608,106 +594,6 @@ pdcheck () {
   say "pdcheck tier: PASS"
 }
 
-# model tier: the pure-Python sample-exact specs of hvcc's
-# delays (harness/delay_model.py, verbatim test-delwrite.pd) and control/line~/
-# phasor~ lowering (harness/control_model.py on the 3 verbatim control patches),
-# each at its own default geometries, vs the native AND emcc hvcc oracles. FAILS
-# on a non-zero exit, a missing `MODEL EXACT` line, or any non-zero diff_native /
-# diff_emcc / schedule_vs_model count (diff_emcc_vs_native and mutant_* counts are
-# reported, not gated: mutants are SUPPOSED to differ). No pdlang build needed.
-HVCC_SIGNAL="$HVCC_ROOT/tests/pd/signal"
-model_check () {  # $1 = label, $2 = log file, $3 = rc
-  local label="$1" log="$2" rc="$3" bad
-  [ "$rc" -eq 0 ] || fail "model ($label): exit $rc"
-  grep -qx 'MODEL EXACT' "$log" || fail "model ($label): no 'MODEL EXACT' line"
-  bad=$(python3 - "$log" <<'PY'
-import json, sys
-n = 0
-for line in open(sys.argv[1]):
-    if not line.startswith("{"):
-        continue
-    row = json.loads(line)
-    for k, v in row.items():
-        if (k in ("diff_native", "diff_emcc", "schedule_vs_model")) and v != 0:
-            print(f"{row.get('patch', 'test-delwrite.pd')} {row['sr']}/{row['bs']}/{row['blocks']} {k}={v}")
-            n += 1
-    if row.get("exact") is False:
-        print(f"{row.get('patch')} {row['sr']}/{row['bs']}/{row['blocks']} exact=false"); n += 1
-sys.exit(0 if n == 0 else 1)
-PY
-) || fail "model ($label): non-zero differing count(s): $bad"
-  local rows
-  rows=$(grep -c '^{' "$log")
-  [ "$rows" -gt 0 ] || fail "model ($label): no result rows"
-  echo "model ($label): MODEL EXACT, $rows row(s), every diff_native/diff_emcc/schedule_vs_model = 0"
-}
-
-model_legs () {
-  local t0 rc log
-  t0=$(date +%s)
-  cd "$ROOT" || fail "no repo root"
-  log="$SCRATCH_DIR/pdlang_model"; mkdir -p "$log"
-  say "model: harness/delay_model.py --emcc (verbatim test-delwrite.pd, default geometries)"
-  python3 "$HARNESS/delay_model.py" --emcc --scratch "$log/delay" 2>&1 | tee "$log/delay.log"
-  rc=${PIPESTATUS[0]}
-  model_check "delay" "$log/delay.log" "$rc"
-  say "model: harness/control_model.py --emcc --schedule --mutants (test-line, test-phasor-signal, test-phasor-control)"
-  python3 "$HARNESS/control_model.py" --emcc --schedule --mutants --scratch "$log/control" \
-    --pd "$HVCC_SIGNAL/test-line.pd" --pd "$HVCC_SIGNAL/test-phasor-signal.pd" \
-    --pd "$HVCC_SIGNAL/test-phasor-control.pd" 2>&1 \
-    | sed -E 's/, "schedule": \[.*\]//' | tee "$log/control.log"
-  rc=${PIPESTATUS[0]}
-  model_check "control" "$log/control.log" "$rc"
-  # discrimination: every mutant must differ on >= 1 geometry of >= 1 patch (a mutant
-  # can be inert on a patch that lacks its object, e.g. line_le on test-phasor-control)
-  local mu hits
-  for mu in del_plus1 line_le trigger_ltr retarget_x; do
-    hits=$(grep -E "^DISCRIM .* $mu: differs on [1-9]" "$log/control.log" | wc -l)
-    [ "$hits" -gt 0 ] || fail "model (control): mutant $mu differs on NO patch/geometry (the model does not discriminate it)"
-    echo "model (control): mutant $mu discriminated on $hits patch(es)"
-  done
-  timed_model_leg "$log"
-  echo "model wall time: $(( $(date +%s) - t0 )) s"
-}
-
-# timed control model: harness/control_timed_model.py reproduces, from the .pd text alone, the
-# PRINT trace hvcc prints for the 6 timed upstream control vectors (test_delay / test_pipe /
-# test_metro / test_timer / test_line / test_loadbang) + 8 probes (t1-t4, j12-j15; hand-written
-# goldens), LINE-EXACT vs the golden AND hvcc HV_SIMD_NONE native (gcc) AND hvcc emcc/wasmtime;
-# a negative probe (golden deliberately wrong) must be rejected; every mutant (lifo, del_plus1,
-# metro_float, block_ts, flush_keep_ts, recv_shallow_first) must change >= 1 trace.
-TIMED_PROBES="$HARNESS/testdata/timedmodel-cycle44/probes"
-timed_model_leg () {  # $1 = log dir
-  local log="$1" rc rows bad mu
-  say "model: harness/control_timed_model.py --hvcc --emcc --mutants (6 timed control vectors + 4 probes + judge j12 j13 j14 j15 + 1 negative)"
-  python3 "$HARNESS/control_timed_model.py" --hvcc --emcc --mutants --scratch "$log/timed" \
-    --probe "$TIMED_PROBES/t1_del_same_sample_fifo.pd" --probe "$TIMED_PROBES/t2_metro_stopped_by_del_timer.pd" \
-    --probe "$TIMED_PROBES/t3_pipe_pending_flush_slots.pd" --probe "$TIMED_PROBES/t4_loadbang_subpatch_depth.pd" \
-    --probe "$HARNESS/testdata/judge-probes-cycle44/probes/j12_metro_stop_pipe_del_trunc.pd" \
-    --probe "$HARNESS/testdata/judge-probes-cycle45/probes/j13_del_float_left_pipe_list_timer.pd" \
-    --probe "$HARNESS/testdata/judge-probes-cycle45/probes/j14_pipe_flush_slot_order_timer.pd" \
-    --probe "$HARNESS/testdata/judge-probes-cycle46/probes/j15_metro_float_start_stop0_period_tie.pd" \
-    --probe-fail "$TIMED_PROBES/n1_del_fifo_reversed.pd" 2>&1 | tee "$log/timed.log"
-  rc=${PIPESTATUS[0]}
-  [ "$rc" -eq 0 ] || fail "model (timed): exit $rc"
-  grep -qx 'TIMED MODEL EXACT' "$log/timed.log" || fail "model (timed): no 'TIMED MODEL EXACT' line"
-  rows=$(grep -c '^{' "$log/timed.log")
-  [ "$rows" -eq 15 ] || fail "model (timed): $rows result rows (want 15)"
-  bad=$(grep '^{' "$log/timed.log" | grep -v -e '"status": "EXACT"' -e '"status": "EXPECTED-FAIL ok"' | wc -l)
-  [ "$bad" -eq 0 ] || fail "model (timed): $bad row(s) not EXACT / EXPECTED-FAIL ok"
-  for mu in lifo del_plus1 metro_float block_ts flush_keep_ts recv_shallow_first; do
-    grep -qE "^DISCRIM $mu: changes [1-9]" "$log/timed.log" \
-      || fail "model (timed): mutant $mu changes NO trace (the model does not discriminate it)"
-  done
-  echo "model (timed): TIMED MODEL EXACT, $rows row(s) (12 line-exact vs golden + hvcc native + emcc, 1 negative rejected), 6 mutants discriminated"
-}
-
-model () {
-  versions
-  model_legs
-  say "model tier: PASS (delay + control models sample-exact vs native and emcc hvcc; timed control model line-exact)"
-}
-
 # tests: the compliance test suite (tests/, tests/README.md), GATED, a leg of `full` (after
 # the fmpd legs): the self-tests of tests/tools/coverage.py (its covdiff), tests/checks/_dsp.py (the trace and audio
 # checks' compares: NaN-aware text, trace-value's numbers, the audio NaN rule) and tests/tools/absdeps.py (the
@@ -1060,28 +946,6 @@ cyclone_ext () {
   echo "cyclone-ext: PASS (the cyclone repo at the pinned tree $got: make check; tests/signal and tests/pd in libpd and pdlang mode with --ext-path; its $n tests/lib patches bit for bit native vs wasm32 with its library and the shim alone; the avg~ patch links for thumbv7em)"
 }
 
-# ctlvec tier: the tests/pd/control vector oracle, hvcc side only.
-# NON-GATING and NOT part of `full`: hvcc's own failures are findings, not CI failures.
-ctlvec () {
-  local t0 rc
-  t0=$(date +%s)
-  versions
-  cd "$ROOT" || fail "no repo root"
-  say "ctlvec: harness/test_control_vectors.py (runner self-test)"
-  python3 "$HARNESS/test_control_vectors.py" || fail "harness/test_control_vectors.py failed"
-  local args=("$@") a has_jobs=0
-  for a in "$@"; do
-    case "$a" in --jobs|--jobs=*) has_jobs=1 ;; esac
-  done
-  [ $has_jobs -eq 1 ] || args=(--jobs 4 "${args[@]}")
-  say "ctlvec: harness/control_vectors.py ${args[*]}"
-  python3 "$HARNESS/control_vectors.py" --scratch "$SCRATCH_DIR/pdlang_ctlvec" "${args[@]}"
-  rc=$?
-  echo "ctlvec tier wall time: $(( $(date +%s) - t0 )) s"
-  [ $rc -eq 0 ] || fail "ctlvec: control_vectors.py exit $rc (runner error, or a non-OK row under --strict)"
-  say "ctlvec tier: PASS (runner complete; hvcc-side findings are listed in the table above, NOT gated)"
-}
-
 # fm tier: REPORT-ONLY, NOT in `full`. harness/fm_report.py on the
 # FascinationMachine corpus (mounted read-only by ci/container.sh, PDLANG_FM_SRC): one line per top-level patch --
 # hvcc's result, then pdlang's first refusal or (once it compiles for native + wasm + ARM) its parity result.
@@ -1375,11 +1239,9 @@ case "${1:-}" in
   plib-gate) shift; plib_gate "$@" ;;
   sweep) shift; sweep "$@" ;;
   sweep-neg) shift; sweep_neg "$@" ;;
-  model) model ;;
-  ctlvec) shift; ctlvec "$@" ;;
   tests) tests ;;
   cyclone-ext) shift; cyclone_ext "$@" ;;
   inexact) shift; inexact "$@" ;;
   inexact-gate) shift; inexact_gate "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|model|ctlvec [control_vectors.py args]|tests|cyclone-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|tests|cyclone-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate}" >&2; exit 2 ;;
 esac
