@@ -243,8 +243,8 @@ fn hvcc_mode_keeps_its_refusal_of_each_lifted_shape() {
         assert!(e.starts_with(&lead), "{}", e);
     }
     let want = [
-        "control: `tabread4~` (node 1048579): inside a signal sub-patch: hvcc runs a sub-graph at its own place in its \
-         parent's signal order, which pdlang does not model for this order-dependent class",
+        "tabwrite~ (node 3): a patch with a delay line inside a signal sub-patch AND a signal send / receive / throw / \
+         catch / table object is not lowered: their relative order in hvcc's per-graph schedule is not modelled",
         "tabread4~ (node 2): a patch with a delay line inside a signal sub-patch AND a signal send / receive / throw / \
          catch / table object is not lowered: their relative order in hvcc's per-graph schedule is not modelled",
     ];

@@ -233,3 +233,37 @@ p192k_phase-hvcc: golden/hvcc/p192k_phase.out
 p192l_mix-hvcc: golden/hvcc/p192l_mix.out
 	exact $@ $^
 	trace $@ $^
+
+# p358: the table objects inside a signal sub-patch, which hvcc runs contiguously at its place in its parent's
+# signal order.
+# p358a: a root tabwrite~ (restarted every 3 ms) and its tabread~ / tabread4~ readers in a sub-patch, the writer's
+# boxes created first.
+p358a_rootw-hvcc: golden/hvcc/p358a_rootw.out
+	exact $@ $^
+	trace $@ $^
+
+# p358b: p358a with the readers' sub-patch created before the writer's boxes.
+p358b_subfirst-hvcc: golden/hvcc/p358b_subfirst.out
+	exact $@ $^
+	trace $@ $^
+
+# p358c: the writer in one sub-patch (its bang through a control inlet, its signal through an inlet~), the readers
+# in another.
+p358c_subw-hvcc: golden/hvcc/p358c_subw.out
+	exact $@ $^
+	trace $@ $^
+
+# p358d: both readers in a sub-patch over an 8-point #A array nothing writes, a ramp from -1 to 9.
+p358d_unwr-hvcc: golden/hvcc/p358d_unwr.out
+	exact $@ $^
+	trace $@ $^
+
+# p358e: the reader in a sub-patch feeding the root writer's input (the reader runs first: a loop through the table).
+p358e_loop-hvcc: golden/hvcc/p358e_loop.out
+	exact $@ $^
+	trace $@ $^
+
+# p358f: the writer in a sub-patch, fed by a root reader (the reader runs first), `start` through its control inlet.
+p358f_subwloop-hvcc: golden/hvcc/p358f_subwloop.out
+	exact $@ $^
+	trace $@ $^

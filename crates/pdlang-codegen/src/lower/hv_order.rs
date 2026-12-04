@@ -181,7 +181,8 @@ impl<'p> HvGraphs<'p> {
         }
     }
     /// Cycle 165 (w1-hvtabwrite): the order of an hvcc-mode `tabwrite~` and its table's readers (the cycle-66 model:
-    /// control outlets not modelled; a writer inside a sub-patch is refused before this is asked).
+    /// control outlets not modelled). The writer and its readers may each be inside a signal sub-patch: the query
+    /// compares them in their nearest common graph, where a sub-graph runs contiguously at its place.
     pub(super) fn table(patch: &'p Patch) -> Self {
         HvGraphs {
             patch,

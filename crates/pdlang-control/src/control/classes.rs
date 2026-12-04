@@ -108,6 +108,15 @@ fn pd_ordered_tab_class(patch: &Patch, n: &Node) -> bool {
             || (matches!(n.name.as_str(), "tabosc4~" | "tabplay~") && !sig_table_writer))
 }
 
+/// hvcc mode: the table classes the lowering orders itself inside a signal sub-patch. hvcc runs a sub-graph
+/// contiguously at its own place in its parent's signal order, and `lower::hv_order::HvGraphs::before` answers that
+/// order across nested graphs, as for the delay family: the one `tabwrite~` of a table is placed against each of its
+/// readers by it (`lower::eval::tabsig::hv_tabw_table`), which names every shape it cannot order; a reader of a table
+/// no signal object writes reads the same points wherever it runs.
+fn hv_ordered_tab_class(patch: &Patch, n: &Node) -> bool {
+    !patch.compat.follows_pd() && matches!(n.name.as_str(), "tabwrite~" | "tabread~" | "tabread4~")
+}
+
 /// Does canvas `c` run at a reblocked size: the nearest canvas from `c` up its owner chain that holds a `block~` or a
 /// `switch~` holds a `block~` whose first argument is above 64 (a region of `lower/unit/region.rs`)? A plain sub-patch
 /// between that canvas and `c` runs as one box of its parent's DSP chain, so it shares the region's block. The owner
@@ -231,6 +240,7 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
             && !SIGSUB_DELAY_CLASSES.contains(&n.name.as_str())
             && !SIGSUB_SENDRECV_CLASSES.contains(&n.name.as_str())
             && !pd_ordered_tab_class(patch, n)
+            && !hv_ordered_tab_class(patch, n)
     }) {
         if patch.compat.follows_pd() {
             return Err(cerr(
