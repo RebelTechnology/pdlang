@@ -1875,8 +1875,17 @@ pub fn binop_arg_warnings_named(patch: &Patch) -> Vec<Warning> {
 /// a box pdlang refuses ([`neverfire::never_fires`]).
 ///
 /// Last, every mode: the boxes [`drop_inert_boxes`] drops.
+///
+/// Under `-fhost-gui` before the lowering set the box table (`host::gui_table_pending`: the driver's receive checks),
+/// the passes do not know which boxes the host addresses: their warnings are kept from the output, and the lowering's
+/// own run, which knows them, emits its own.
 pub fn desugar_gui(patch: &Patch) -> Patch {
-    drop_inert_boxes(neverfire::never_fires(patch, desugar_gui_rewrites(patch)))
+    let run = || drop_inert_boxes(neverfire::never_fires(patch, desugar_gui_rewrites(patch)));
+    if super::host::gui_table_pending() {
+        super::warn::collect(run).0
+    } else {
+        run()
+    }
 }
 
 mod neverfire;

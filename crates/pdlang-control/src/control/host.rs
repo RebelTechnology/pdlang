@@ -462,6 +462,16 @@ pub struct HostOpts {
     /// Under `-fhost-gui`, the listed boxes of the patch being lowered ([`HostOpts::add_gui_box`]; the lowering sets
     /// them from the box table, `lower/abi/hostgui.rs`), in table order. Empty otherwise.
     pub gui_boxes: std::sync::Arc<Vec<GuiBox>>,
+    /// Under `-fhost-gui`, [`HostOpts::gui_boxes`] holds the box table (the lowering set it, empty for a patch with
+    /// no listed box). `false` before: a pass run then (the driver's receive checks) does not know which boxes are
+    /// listed, so [`super::desugar_gui`] keeps its warnings to itself there ([`gui_table_pending`]).
+    pub gui_table: bool,
+}
+
+/// Is this a `-fhost-gui` build whose box table is not set yet ([`HostOpts::gui_table`])? Never without the flag.
+pub(crate) fn gui_table_pending() -> bool {
+    let o = host_opts();
+    o.host_gui && !o.gui_table
 }
 
 #[path = "hostgui.rs"]
@@ -480,6 +490,7 @@ impl Default for HostOpts {
             max_atoms: HOST_MAX_FLOATS,
             host_gui: false,
             gui_boxes: Default::default(),
+            gui_table: false,
         }
     }
 }

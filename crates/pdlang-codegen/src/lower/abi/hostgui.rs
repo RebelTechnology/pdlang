@@ -104,6 +104,7 @@ pub(crate) fn gui_host_opts(
         Err(pdlang_front::pdtree::LoadError::Refused(r)) => return Some(Err(r.join("\n"))),
     };
     let mut o = pdlang_control::control::host_opts();
+    o.gui_table = true;
     let listed = boxes
         .iter()
         .filter_map(|b| listed_class(&b.selector, b.class.as_deref()).map(|l| (b, l)));
