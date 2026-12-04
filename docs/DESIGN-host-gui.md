@@ -6,8 +6,9 @@ table addressed by box index, takes a user action on any of them from the host (
 import). An editor's interactive preview (pd-editor's wasm preview) then needs no hidden `[r ...]` / `[s ... @hv_param]`
 boxes written into the patch. It builds on host ABI 2 (docs/DESIGN-host-abi.md: the atom type, the host node, index
 addressing, the kind mask, the pending cap, `pdlang_send`'s timing). Section 6 is the build plan; its steps G0 (the
-flag and the box table), G1 (the oracle and the suite's GUI events), G2 (the displayed value) and G3a (the user action
-of the float boxes and the `msg` click) are built, the others are not.
+flag and the box table), G1 (the oracle and the suite's GUI events), G2 (the displayed value), G3a (the user action
+of the float boxes and the `msg` click) and G3b (the `bng`, the old dials, a GUI with its init flag) are built, the
+others are not.
 
 Every Pd behaviour below is cited as `src/<file>.c:<line>` of Pd 0.56-5 at f009fd8d (`sh harness/pd_src.sh`). The
 oracle mechanism of section 5 was probed in libpd in the CI image: the driver, its patch and its log are in the loop's
@@ -442,9 +443,49 @@ pdlang mode on the 24-box patch with the pool present (its arms' continuations a
 bodies outline once in pdlang mode); the fixed part, `pdlang_gui_input`, `pdlang_box_click` and the tables, is about
 300-350 B (the one-box rows), against section 4's 130-200 B for `pdlang_gui_input`.
 
-**G3b** (not built): the `bng` (its click and bang counter), `hdl` / `vdl`, `symbolatom`, `listbox` (the symbol lookup
-shared with `pdlang_send`), `knob`, and the GUIs with their init flag set (`phg_tgl`'s second `tgl`); rows `phg_tgl`,
-`phg_bng`, `phg_hdl`, `phg_vdl`, `phg_atoms`.
+**G3b** (built): the `bng` (its click and bang count), the old dials `hdl` / `vdl` (the cell input and the pairs) and
+a `tgl` with its init flag set. A listed `bng` with no send / receive name left (the name pass's generated boxes
+carry them) becomes `[t b b]`, which bangs for every message as its expansion without the flag does, its right
+outlet first stepping a counter `[f 0] x [+ 1] -> [mod 8388608]` (`control/hostgui.rs` `lower_listed_bngs`, the last
+of `desugar_gui`'s rewrites); the counter is the box's value cell, so each bang stores the dispatch's ts as any value
+store does, and its display entry is marked a bang entry (`QueuePlan::gui`'s `QGui::bang`, bit 31 of the row's count
+word in `build_gui_report`'s table): the report compares the counter with the count last shown, calls the host with
+no atoms when it moved, and skips it on the first call unless it moved. Its input target takes only a bang (the click),
+so `pdlang_gui_input` refuses a float into it by the kind mask and `pdlang_box_click` refuses it as any box but a
+`msg`. An old dial's graph (`desugar/dial.rs`) is already Pd's `radio_float` with its `<old> 0` / `<new> 1` pairs:
+its input source is wired into the graph's route (`hostgui.rs` `dial_parts`), its float truncated and clipped to the
+cells in `pdlang_gui_input` as a radio's (the clip from the record's cells, `gui_input_clip`), and its value cell is
+the graph's `ON` `[f]`, Pd's `x_on`. A listed `tgl` with its init flag is left by the init lowering
+(`lower_iemgui_init`) to `lower_listed_tgls`, which makes the box's node the `loadbang` that keeps its place in Pd's
+load order and sends a mirror of `x_on` into the toggle's `[t f f]` (`toggle_loadbang`: `toggle_fout` of the current
+value); `x_on` moves to a new node. Where a lowering moved a box's value off its node, `gui_value_node` finds it on the
+desugared patch (the input source's entry, the display cell, the keep-set); a `bng` with its names and a dial with
+no outgoing connection, which these lowerings do not take, are lowered, refused or dropped as without the flag. Rows
+on: `phg_bng`, `phg_tgl`, `phg_hdl`, `phg_vdl` (libpd and pdlang, exact and trace; every `phg_*` row but
+`phg_atoms`'s passes). The unit test: `lower/abi/hostgui_tests.rs`
+(`the_bng_is_one_call_per_banging_process_call_and_a_dials_float_is_clipped`). Without the flag the objects are
+unchanged (the 22 `tests/patches/hostabi/` and 19 `phg_*` patches in libpd and pdlang mode: every object both sides
+build is the same); with it only `phg_bng`, `phg_hdl`, `phg_vdl` and `phg_tgl` changed.
+
+Measured cost (thumbv7em, `-fhost-gui` on G3a's build and on G3b's of the same patch; `.text` as `arm-none-eabi-size`
+counts it, rodata included; the loop's `.10km/evidence/cycle361-worker1-77uid03r/cost.log`, `cost3.sh`):
+
+| patch | mode | ctx bytes | `.text` bytes |
+|---|---|---|---|
+| `phg_bng` | libpd / pdlang | 16 -> 9344 / 16 -> 9360 | 322 -> 2104 / 322 -> 2296 |
+| `phg_hdl` | libpd / pdlang | 16 -> 9424 / 16 -> 9440 | 322 -> 2688 / 322 -> 2772 |
+| `phg_vdl` | libpd / pdlang | 16 -> 9424 / 16 -> 9440 | 322 -> 2672 / 322 -> 2764 |
+| `phg_tgl` | libpd / pdlang | 9360 -> 9360 / 9376 -> 9376 | 2565 -> 2921 / 2561 -> 2813 |
+
+On G3a's build a `bng` or old dial had no target and no display entry, so those objects held only the empty box
+table; the ctx step is mostly the host message pool, which a patch gets with its first input target (G3a's table
+above), plus the box's cells (the counter or `ON`, `shown`, `ts`, the first-call word) and the queue's own state.
+The `.text` is the queue's code for the patch (a dial's
+graph is about 25 boxes), the input target and the entry points. `phg_tgl`'s second `tgl` gains its target and
+display entry: +356 / +252 B of `.text`, no ctx (the pool was there).
+
+**G3c** (not built): `symbolatom`, `listbox` (the symbol lookup shared with `pdlang_send`) and ELSE's `knob`; row
+`phg_atoms`.
 
 **G4: the documents and the whole check.** docs/STATE-ABI.md "Host GUI" (table, calls, import, order, coalescing),
 docs/CLI.md, docs/USER-GUIDE.md (an editor host), docs/DESIGN-compat.md rows for any deviation the steps recorded,
