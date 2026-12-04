@@ -156,7 +156,8 @@ its default flags (as for `HOST_ATOMS`), where a dropped box warns instead of fa
 The leg's deletion removes from `ci/run.sh` the `vanilla_inv_run` / `vanilla_inv` pair (`:1392-1422`), its call
 in `full` (`:351`), its tier entry in the usage header and the `vanilla-inv` part of the `full` PASS line (`:354`);
 from `harness/`, `vanilla.py`'s `--check` and its scope runner (`scope_main`; `scope_check` moves to `validate.py`;
-the `--build` callers, `harness/testdata/vanilla-cycle144/build.sh` and the table probes' `vanilla-build.sh`, stay);
+the `--build` callers, `harness/testdata/vanilla-cycle144/build.sh` and the table probes' `vanilla-build.sh`, stayed,
+until step 11 deleted them: `ci/README.md` gives the `vanilla.py --build` command);
 `ci/README.md`'s tier line.
 
 ## 3. extlib, the inexact probes and the Cortex-M7 link
@@ -223,8 +224,8 @@ input build, not a checker, and stays. The probes have no host events, and the s
 calls render the first 48128 of the leg's 94 x 512: the suite's measures are the leg's to the digit (both 1.003 s).
 
 `leg.py` has no probe rows and no probes file; `limits.tsv` keeps its kernel lines, the source of the suite's
-arguments (`harness/test_inexact.py` holds them equal), read by `leg.py --rows` for the
-`harness/testdata/precision*/` probes (judged by hand under both families) and by `tolerance.py --kernel`; no
+arguments (`harness/test_inexact.py` holds them equal), read by `tolerance.py --kernel` (and, until step 11
+deleted both, by `leg.py --rows`'s kernel-probe rows for the `harness/testdata/precision*/` probes); no
 library row uses them (they take patch-level limits).
 
 ### `build_candidates`' links (`ci/run.sh:264-311`)
@@ -563,7 +564,7 @@ lists one compiler line, `crates/pdlang-control/src/control/host.rs`'s `without_
 receive exposed, which the leg's `--host-receive-all` compiles take and these rows (no host events) do not (every
 suite row with an `.events` file builds so), and the driver's two lines for an `-o` with a directory part, as step 4
 found. `limits.tsv` keeps its `single:` probe kernels: the `fprecision=single+fmath=host` specs judge the probes by
-the `host:` and `single:` families both until step 7, and the `harness/testdata/precision*/` probes take them.
+the `host:` and `single:` families both until step 7, and the `harness/testdata/precision*/` probes took them until step 11 deleted them.
 
 Step 6 brings the 7 probes into `tests/patches/inexact/` with the `tol` check (tolerance.py's measures copied
 into `tests/checks/`, `harness/inexact/tolerance.py:267`, `:342`) and the `-fsingle` derived rows

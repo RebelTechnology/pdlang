@@ -1,0 +1,8 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 sig~ 300;
+#X obj 20 90 tabosc4~ r148h;
+#X obj 20 140 dac~;
+#X obj 300 20 table r148h 35;
+#X obj 300 50 table r148h 35;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
