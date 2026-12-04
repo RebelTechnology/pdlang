@@ -5,7 +5,8 @@
 //!
 //! * left inlet, `float rms`: a bad float (NaN, inf, denormal; `PD_BADFLOAT`) is ignored, anything else is rounded to
 //!   hundredths, stored as the last left value `x_fr` and sent out of the LEFT outlet;
-//! * right inlet, `ft1 peak`: the same rule, stored as `x_fp` and sent out of the RIGHT outlet;
+//! * right inlet, `ft1 peak`: the same rule, stored as `x_fp` and sent out of the RIGHT outlet; an `ft1 peak` message
+//!   into the left inlet is the same method;
 //! * `bang`: `x_fp` out of the right outlet, then `x_fr` out of the left one (both start at -101);
 //! * `size`, `scale`, `delta`, `pos`, `color`, `label`, `label_pos`, `label_font`, `zoom` and `dialog` only change
 //!   how the box is drawn and are accepted as no-ops; `receive <name>` re-binds the receive name at run time and is
@@ -210,6 +211,11 @@ impl<'a> QSim<'a> {
         match body {
             [QAtom::Sym(s), ..] if s == "receive" => Err(cerr(n, VU_RECEIVE_REFUSAL)),
             [QAtom::Sym(s), ..] if VU_DRAW_METHODS.contains(&s.as_str()) => Ok(()),
+            // `ft1 peak` into the left inlet is the class's own `ft1` method (`A_FLOAT`: atoms past the first are
+            // ignored), what a float into the right inlet calls.
+            [QAtom::Sym(s), QAtom::F(a), ..] if s == "ft1" && inlet == 0 => {
+                self.pd_vu_float(node, 1, a, (fr, fp), out, depth)
+            }
             [QAtom::Bang] | [] if inlet == 0 => {
                 // `vu_bang`: the peak out of the right outlet, then the rms out of the left one.
                 let p = self.let_(out, QE::Load(fp))?;

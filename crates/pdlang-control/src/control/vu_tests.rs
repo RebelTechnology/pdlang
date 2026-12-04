@@ -302,6 +302,25 @@ fn a_list_goes_to_the_inlets_in_pds_order() {
     }
 }
 
+/// `ft1 peak` into the left inlet is `vu_ft1` (atoms past the first ignored); without a float it is Pd's "Bad
+/// arguments" error, and into the right inlet `inlet_wrong`'s, both refused.
+#[test]
+fn an_ft1_message_is_the_right_inlets_float() {
+    for m in PD_MODES {
+        let p = patch("vu", &["ft1 -10", "bang", "ft1 3.14159 7", "2"], m);
+        assert_eq!(
+            prints(&p),
+            ["R: -10", "R: -10", "L: -101", "R: 3.14", "L: 2"],
+            "{:?}",
+            m
+        );
+        for msg in ["ft1", "ft1 foo", "R ft1 3"] {
+            let e = refusal(&patch("vu", &[msg], m));
+            assert!(e.contains(VU_NO_METHOD_REFUSAL), "{} -> {}", msg, e);
+        }
+    }
+}
+
 #[test]
 fn draw_state_messages_are_no_ops() {
     for m in PD_MODES {
