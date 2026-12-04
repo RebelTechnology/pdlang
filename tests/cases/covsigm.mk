@@ -35,3 +35,9 @@ pcsm_e_slop-libpd pcsm_e_slop-pdlang: golden/libpd/pcsm_e_slop.out
 pcsm_f_noise-libpd pcsm_f_noise-pdlang: golden/libpd/pcsm_f_noise.out
 	exact $@ $^
 	trace $@ $^
+
+# On the run-time queue: `biquad~`'s `set` / `clear`, `slop~`'s `set` and `noise~`'s `seed` from a `[delay]` that an
+# `[r pin]` restarts (its `.events` file).
+pcsm_g_queue-libpd pcsm_g_queue-pdlang: golden/libpd/pcsm_g_queue.out
+	exact $@ $^
+	trace $@ $^
