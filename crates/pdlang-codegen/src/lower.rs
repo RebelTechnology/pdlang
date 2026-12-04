@@ -771,18 +771,18 @@ mod binop_cycle92_tests;
 
 /// Cycle 98 (w2-fma, B-OP7): `FmaPlan` replays hvcc's `reduce` (dead binops removed in object order, identity binops passed
 /// through) before it counts a `*~`'s outlet connections (quotes `35ea9b65:harness/evidence/fma-cycle98/hvcc_quotes98.txt` FM01-FM10;
-/// hvcc's C for 38 probes in `hvcc_c98.txt`; own rows `harness/forms/sweep-rows-fma98.txt`).
+/// hvcc's C for 38 probes in `hvcc_c98.txt`; own rows `7b0a12d8:harness/forms/sweep-rows-fma98.txt`).
 #[cfg(test)]
 mod fma_cycle98_tests;
 
 /// Cycle 99 (w1-pow, B-OP7): `pow~` lowered as hvcc lowers it (`Signal::Pow`, `llvm.pow.f32` = libm `powf`; quotes
 /// `35ea9b65:harness/evidence/pow-cycle99/hvcc_quotes99.txt` PW01-PW18; hvcc's C for 33 probes in `hvcc_c99.txt`; own rows
-/// `harness/forms/sweep-rows-pow99.txt`).
+/// `7b0a12d8:harness/forms/sweep-rows-pow99.txt`).
 #[cfg(test)]
 mod pow_cycle99_tests;
 
 /// Cycle 96 (w2-delsr, B15): `s~` / `r~` / `throw~` / `catch~` beside delay lines, cascaded lines with them (quotes
-/// `35ea9b65:harness/evidence/delsr-cycle96/hvcc_quotes96.txt` VS01-VS22; own rows `harness/forms/sweep-rows-delsr.txt`).
+/// `35ea9b65:harness/evidence/delsr-cycle96/hvcc_quotes96.txt` VS01-VS22; own rows `7b0a12d8:harness/forms/sweep-rows-delsr.txt`).
 #[cfg(test)]
 mod delsr_cycle96_tests;
 

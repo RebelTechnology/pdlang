@@ -2,8 +2,8 @@
 //! Their libs/cyclone abstraction reads no creation argument (a `$n`-free body: a creation argument of any kind is
 //! unused), and an inlet with no signal connection (never connected, or fed only by a message, which is dropped) reads
 //! hvcc's ZERO buffer: `x OP 0`, `0 OP y`, `0 OP 0`, `~0 = -1`. Quotes
-//! `35ea9b65:harness/evidence/cycbit-cycle91/hvcc_quotes91.txt` BT01-BT23; probes batch 19 `harness/forms/probes/f88_b[aoxn]*` and
-//! own `harness/testdata/cycbit-cycle91/probes/f91_cb*`; every expected signal below was also measured on hvcc native and
+//! `35ea9b65:harness/evidence/cycbit-cycle91/hvcc_quotes91.txt` BT01-BT23; probes batch 19 `harness/forms/probes/f88_b[aoxn]*` (the ones
+//! named below; the batch's others are the compliance suite's `tests/patches/hvfsig/hvfsig-f88_b*.pd`) and own `harness/testdata/cycbit-cycle91/probes/f91_cb*`; every expected signal below was also measured on hvcc native and
 //! emcc (`own/hvcc_check.txt`, `forms/hvcc_check.txt`).
 
 use super::*;
