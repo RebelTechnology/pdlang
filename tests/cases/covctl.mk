@@ -4,7 +4,7 @@
 # `delay`, its output to `[print]` (control objects) or to `dac~` (signal objects). Each row checks the audio and
 # the trace in libpd and pdlang mode vs libpd. Left out, as pdlang refuses them: `value`'s `send` / `symbol2`,
 # `float`'s `send` / `symbol`, `int`'s `send`, `text define`'s `sort` / `send`, `text sequence`'s `auto` and name
-# inlet, `text fromlist`'s name inlet, `text set`'s field inlet, `array define`'s `send`, `array get`'s onset inlet,
+# inlet, `text set`'s field inlet, `array define`'s `send`, `array get`'s onset inlet,
 # `poly`'s `resize`, `fexpr~`'s `set` / `clear` / `start` / `stop`, `tabplay~`'s / `tabosc4~`'s / `tabsend~`'s /
 # `tabreceive~`'s / `throw~`'s / `receive~`'s / `dac~`'s / `block~`'s `set`, `tabosc4~`'s `ft1`, `delwrite~`'s
 # `clear`, `noise~`'s `seed`, `fudiformat`, `fudiparse`, `oscformat`, `oscparse`. Left out as pdlang's output
@@ -95,6 +95,8 @@ pcctl_t_printsig-libpd pcctl_t_printsig-pdlang: golden/libpd/pcctl_t_printsig.ou
 	exact $@ $^
 	trace $@ $^
 
+# `text insert`: a text's name into its right inlet, a line number and a list, read back by `text get`;
+# `text fromlist`: the same name into its right inlet.
 pcctl_v_textins-libpd pcctl_v_textins-pdlang: golden/libpd/pcctl_v_textins.out
 	exact $@ $^
 	trace $@ $^
