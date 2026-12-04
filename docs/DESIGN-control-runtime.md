@@ -5229,7 +5229,7 @@ in a sub-patch, a sub-patch in an abstraction, two instances in reverse file ord
 a `metro` in an instance on the queue): `exact` + `trace` (`jp_root`: `trace-value`, its printed `$0` numbers) vs
 libpd in both pd modes, 24 of 24, each row's trace failing on the base.
 
-## 100. Synchronous message loops of the OWL library (G6; a design, step S1 built)
+## 100. Synchronous message loops of the OWL library (G6; a design, steps S1 and S2 built)
 
 Five OWL PatchLibrary patches stop at a synchronous message loop: a box whose output reaches the same box again
 within one message, as Pd's nested method calls. This section says what each loop is, what Pd does with it, and how
@@ -5250,7 +5250,7 @@ A refusal raised while generating pass 0 stops the build before pass 1 runs.
 |---|---|---|---|---|---|
 | `Karl_bird_generator/laserdave-karl.pd`, `[pd lark]` | 9 `[metro 500]`; 14 `[f 0]`; 15 `[+ 1]` into 14's right inlet; 16 `[sel 17]` and 41 `[>=]`, both limits from 38 `[random 17]` -> 81 `[+ 2]`; 17 `[0(` into 14's left inlet; 41 -> 42 `[change]` -> 43 `[sel 1]` -> 55 `[random 2000]` -> 10 `[+ 1]` -> 69 `[/ 90]` -> 54 `[*]` -> 70 `[bang(` into 9's left inlet (the metro outputs at once, into 14) | B: two re-entries of `[f 0]` from its own fan-out, a reset and a metro restart, each before `[f 0]`'s last outlet call; both guarded by run-time state | at most 3 entries of `[f 0]` per tick (probe B, 100.2); set by `[sel 17]`'s run-time limit (2 to 18) and `[change]`'s last value | libpd, pdlang, hvcc | pass 0, `QSim::send_inner` past `MAX_DEPTH`: `+` (node 1048591), "a synchronous message loop through `f` (node 1048590), entered 78 times"; hvcc mode `@hv __switchcase` (node 1048749), 20 times |
 | `ChiptuneGroovebox/ChiptuneGroovebox_v2.pd`, `[pd OCTAVE]` / `[pd pitch]` | 1 `[inlet start]` -> 2 `[f]`; 9 `[+ 1]` into 2's right inlet; 2 -> 10 `[select 0 25 50 75 100 125 150 175 200 225]`; its case 225 -> 15 `[t b b]`: right 16 `[random 199]` -> 0 `[floatatom]` -> 2's left inlet, left -> 0 (bang) -> 2 | C: a counter re-seeded on its last case from `[random]` through a number box | 3 entries of `[f]` at the wrap (probe C); the re-entered value is 0 to 198, never the re-entering case 225 | libpd, pdlang (hvcc mode stops before, at `tabread~` in `[pd VoiceA]`: backlog 17b4a4bb) | pass 0: `+` (object 9), "a synchronous message loop through `f` (object 2), entered 43 times" (hvcc mode's queue-diag: 29) |
-| `_Lich_Polysequencer/PolySequer.pd`, top level | 0 `[bng]` -> 66 `[t b b]`: right 73 `[0(` into 68's right inlet, left 118 `[8(` -> 67 `[until]` -> 68 `[i]` -> 72 `[+ 1]` into 68's right inlet; 68 -> 69 `[t b f]` -> 70 `[random 2]` -> 71 `[tabwrite stepSeq_01]` (index from 69); the same at 75-81, 89, 119 (`stepSeq_02`) and 82-88, 90, 120 (`stepSeq_03`) | E: a counted `until` whose body writes state cells (the counter, `random`'s seed, a table) | 8 per bang, the message box `[8(` | libpd, pdlang (hvcc mode stops before, at `[s time x2]`: ccd38318) | both passes build; `bq_finish` -> `bq_delay_bounds`: a delay whose pending count the fixed point does not bound consults the timing rules, and `bounds::loop_writes_refusal` refuses because a loop writes a cell ("... is not reasoned over by the timing rules (`bounds.rs`, ...) analysis"); which delay is not named by the text and was not identified |
+| `_Lich_Polysequencer/PolySequer.pd`, top level | 0 `[bng]` -> 66 `[t b b]`: right 73 `[0(` into 68's right inlet, left 118 `[8(` -> 67 `[until]` -> 68 `[i]` -> 72 `[+ 1]` into 68's right inlet; 68 -> 69 `[t b f]` -> 70 `[random 2]` -> 71 `[tabwrite stepSeq_01]` (index from 69); the same at 75-81, 89, 119 (`stepSeq_02`) and 82-88, 90, 120 (`stepSeq_03`) | E: a counted `until` whose body writes state cells (the counter, `random`'s seed, a table) | 8 per bang, the message box `[8(` | libpd, pdlang (hvcc mode stops before, at `[s time x2]`: ccd38318) | none since S2: both pd modes build and render (100.4). Before S2: both passes build; `bq_finish` -> `bq_delay_bounds`: a delay whose pending count the fixed point does not bound consults the timing rules, and the timing rules refused every plan whose loop writes a cell ("... is not reasoned over by the timing rules (`bounds.rs`, ...) analysis"). The delays are the seven `pipe` boxes (objects 3 and 4 of the three `[pd dbl-pipe]`, object 11 in `[pd swing]` / `[pd feel]`): no rule bounds them, with the loops' cells unknown or with the loops stepped over, so since S2 each keeps the capped pool (`-Wdelay-pool-cap`) |
 | `FmDronePoly/Fmdronepoly.pd`, top level | 8 `[notein]` -> 33 `[poly 4 1]` -> 34 `[pack f f f]` -> 35 `[route 1 2 3 4]` -> 39-42 `[pd voice]` (each with `[line~]`, object 26 in it); hvcc mode expands `poly` into hvcc's `libs/pd/poly.pd`, whose `[pd NoteOn]` / `[pd NoteOff]` search the voices in a `[pd count]` loop that outputs from inside its body | F: a counted voice search whose body reaches the voices' control `line~` | at most 4 per note: `poly`'s first creation argument (hvcc's `$1`) | hvcc (the pd modes build: `poly.rs` lowers vanilla `poly` with no loop) | both passes build; `bq_finish` -> `bq_delay_bounds` -> `bounds::bounds_loop_refusal`: the loop body reaches the voices' `line~`, whose statements the pending-slot walk counts as enqueuing (probes `pmsgloop_polybare`, `[poly 4 1]` -> `[print]`, builds in hvcc mode; `pmsgloop_polyline`, the same into a `line~`, is refused: `logs/pc_polybare.log`, `logs/pc_polyline.log`) |
 | `_Lich_Randelope/Randelope.pd`, `[pd sample&hold]` | 16 `[inlet C]` -> 7 `[tgl]` -> 8 `[metro 1]` -> 0 `[t b b]`: right 2 `[f 0]` -> 17 `[+ 1]` -> 20 `[mod 1]` into 2's right inlet and -> 3 `[select 0]` -> 5 `[s stop]`; 6 `[r stop]` -> 7 | D: a gate whose own first metro tick bangs its toggle off through a send / receive pair | 2 entries of `[tgl]` per gate (probe D); `[mod 1]` is always 0, so the second entry always stops the metro | libpd, pdlang (hvcc mode stops before, at `tabread~`, object 14) | pass 0: `@hv __var` (node 6291625), "a synchronous message loop through `tgl` (node 4194311), entered 14 times" (hvcc mode's queue-diag: `==` (node 6291618), 22) |
 
@@ -5274,7 +5274,7 @@ and compiled in every mode (`logs/pc.log`). Rows with the same result in libpd a
 | `pmsgloop_karlk` | B, limits `[sel 3]` / `[>= 3]` in the patch | `0`, `1`, `3` at each reset | refused: `QUEUE_LOOP_REFUSAL` at a hidden `t` (object 19) | refused: depth, `metro` 19 |
 | `pmsgloop_chip` | C, `[select 0 4 8 12]`, `[random 9]` | at the wrap `6`, `6`, `12` (3 entries) | the queue refuses (depth, `f` 43); the build then drops `[r go]` with `-Wunsent-receive` and compiles a patch that prints nothing (trace 116 / 0) | queue-diag: depth, 29 |
 | `pmsgloop_tgl` | D | one `tick` per gate, none for a 0 | refused: `QUEUE_LOOP_REFUSAL` at a hidden `t` (object 22) | refused: depth, `tgl` 22 |
-| `pmsgloop_until8` | E, with a `[metro 10]` -> `[pipe 35]` beside it | 8 table steps per bang | refused: the timing rules text (as PolySequer) | refused: depth, `until` 40 |
+| `pmsgloop_until8` | E, with a `[metro 10]` -> `[pipe 35]` beside it | 8 table steps per bang | builds since S2 (`msgloop-until8-*`: exact, trace line-exact); before, refused: the timing rules text (as PolySequer) | refused: depth, `until` 40 |
 | `pmsgloop_poly` | F, `[poly 4 1]` -> `[route]` -> `[del 5]` | voices 1..4, a steal | builds; trace 10 / 10 line-exact | refused: the pending-slot bound text (as FmDronePoly) |
 | `pmsgloop_polyline`, `pmsgloop_polybare` | F into a `line~`; F into `[print]` only | (not rendered) | build | `polyline` refused as `poly`; `polybare` builds |
 | `pmsgloop_ureent` | 41edaf8c: `[3(` -> `until` whose body sends `[2(` into the until's left inlet | `0 1 2 3 4` per bang | the queue refuses (`QUEUE_LOOP_REFUSAL` at `@hv __if`, node 34); the build drops `[r go]`: trace 10 / 0 | queue-diag: depth, `until` 16 |
@@ -5331,12 +5331,13 @@ iterations are not nested (`src/x_connective.c` :1235-1251 loop over `outlet_ban
     unbounded C recursion, so it takes the level cap with no post (a difference only where hvcc would overflow its
     stack).
 - **E (PolySequer): timing rules over a loop that writes cells.** The loop's count is a constant and its body
-  schedules nothing, but it writes `[i]`'s cell, `random`'s seed and a table, and `loop_writes_refusal` refuses the
-  timing rules for every delay of the patch once any loop writes any cell. Instead: the cells a loop body writes (its
-  `Store`, `StoreAt`, `Fill`, `SetBits`, `PdSeed`, `SetInc` targets) are unknown to the rules after the loop
-  (`range.rs`'s interval facts, `rule_t.rs`, `t4.rs`, `pipebound.rs`, `bounds.rs` `timing_bound`), and the refusal
-  stays only for a delay whose rule reads one of them, naming the loop's box and the delay's box (100.5). In
-  `bq_finish` / `bq_delay_bounds` (`build_queue.rs`, `bounds.rs`).
+  schedules nothing, but it writes `[i]`'s cell, `random`'s seed and a table, and the timing rules were refused for
+  every delay of the patch once any loop wrote any cell. Instead (built, S2): the cells a loop body writes (its
+  `Store`, `StoreAt`, `Fill`, `SetBits`, `PdSeed`, `HvPhase`, `SetInc` targets, and the state a `random` draw
+  advances) are unknown to the rules (`range.rs`'s interval facts, `rule_t.rs`, `t4.rs`, `pipebound.rs`, `bounds.rs`
+  `timing_bound`), and the refusal stays only for a delay whose rule reads one of them, naming the box whose state
+  the loop changes and the delay's box (100.5). In `bq_mkfn_domains` / `bq_delay_bounds` (`build_queue.rs`,
+  `bounds.rs`).
 - **F (FmDronePoly, hvcc mode): the one-slot rule.** The voice search's body reaches the voices' `line~` (`LineSet`),
   which replaces its ramp: the one-slot rule above accepts it, and a body that schedules a `delay` (the probe's
   `[del 5]`) too. A body with a many-slot timer would need the trip bound: the count is `poly`'s first argument,
@@ -5374,13 +5375,28 @@ S4. Each is one task of about 100-150 Worker tool calls; the rows are a new `tes
   FmDronePoly builds in hvcc mode (`harness/blockers.py --queue`: `stop: compiles`, `queue: OK`) and matches hvcc
   (`ci/run.sh plib`: MATCH, aN=inf, aW=inf); it is a plib gate patch with its inexact patch-level limits. Evidence:
   the loop repo's `.10km/evidence/cycle367-worker2-doukul7n/`.
-- **S2 `loopcells`: the timing rules over a loop that writes cells.** DoD: (1) the written cells are unknown to
-  Rule I, Rule T, T4, the pipe windows and `timing_bound` after the loop, unit tests; (2) the refusal stays for a
-  delay whose rule reads such a cell, with 100.5's text; (3) `pmsgloop_until8` exact vs libpd in both pd modes,
-  rows added; (4) PolySequer in both pd modes builds and renders vs libpd (`harness/plibpd.py`), or its next refusal
-  is measured; (5) irdiffs `differing-outside-new=0`. Owned: `control/bounds.rs`, `control/range.rs`,
-  `control/rule_t.rs`, `control/t4.rs`, `control/pipebound.rs`, `control/build_queue.rs` (`bq_delay_bounds`), a new
-  `control/loopcells_tests.rs`, `tests/patches/msgloop/`, `tests/cases/msgloop.mk`.
+- **S2 `loopcells`: the timing rules over a loop that writes cells. Built.** `bounds::loop_writes` lists, per
+  outermost `QStmt::Loop`, the cells its body writes (E above) and marks a body with a timed statement (`Sched`,
+  `Clear`, `Flush`, `SetMs`, `SetSamples`, `LineSet`, `LineStop`, `PdTimerSet`, `PdLineRamp` / `PdLineInv` /
+  `PdLineStop`, `PdVline`, `Call`, `ExtCall`). The timing rules (`build_queue::bq_timing_bound`) and Rule I's facts
+  for the `makefilename` domains run on `bounds::loop_cells_unknown`'s copy of the plan: every `Let` that reads a
+  written cell (a load, a table span over it, a `random` on its state) loads a cell past the plan's cells instead,
+  added to the externally written cells, so every rule reads it as any value at any time, and each loop's carried
+  locals are loaded from it after the loop. A bound proven there holds whatever the loops wrote. A delay no rule
+  bounds there but one bounds with the loops stepped over (the rule read a written cell) is refused
+  (`build_queue::bq_loop_cell_refusal`, the cause narrowed to the first loop and then the cell that alone defeats
+  the rules), with 100.5's text naming the box that owns the cell (a value object's user box) and the delay's box; a
+  delay neither bounds keeps the count's own path (a pool up to the cap, or the capped pool). A plan whose loop body
+  holds a timed statement keeps today's refusal when a timing rule is consulted (the rules do not walk a loop body,
+  and such a body changes what they count); an external arm that writes or enqueues keeps its refusal
+  (`bounds::ext_arm_refusal`). Unit tests `control/loopcells_tests.rs` (a pd-mode `until` beside a loadbang metro
+  into a `pipe` whose delay time is an `[f]`: accepted with a proven pool when the loop does not store into the
+  `[f]`, refused naming `f` and `pipe` when it does) and `control/qloop_real_tests.rs`. Rows
+  `msgloop-until8-libpd` / `-pdlang` (`pmsgloop_until8`, `[r rd @hv_param 0 7 0]`): exact, trace line-exact vs
+  libpd; its `[pipe 35]` keeps the capped pool it has without the loop (`[r ck]` restarts the metro, so no rule
+  bounds it). PolySequer builds in both pd modes and renders vs libpd (`harness/plibpd.py`: silent on both sides
+  under the library's events, trace 5 / 5 line-exact). Evidence: the loop repo's
+  `.10km/evidence/cycle368-worker1-4u47s8ka/`.
 - **S3 `selrange`: the interval fold.** DoD: (1) a new `control/qrange.rs` keeps the intervals of 100.3 and folds a
   case or comparison outside them, unit tests; (2) `pmsgloop_chip` exact vs libpd in both pd modes, rows added;
   (3) ChiptuneGroovebox_v2 in both pd modes builds and renders vs libpd, or its next refusal is measured; (4) irdiffs
@@ -5419,7 +5435,7 @@ canvas, as the driver's `note: object N is [...]` line already does; the cause f
 
 | Patch, mode | Today | Wanted |
 |---|---|---|
-| PolySequer, pd modes | `a run-time queue loop (a bounded synchronous message loop) is not reasoned over by the timing rules (`bounds.rs`, `range.rs`, `rule_t.rs`, `t4.rs`, `pipebound.rs`) analysis` | `` `until` (object 67): this counted loop changes `i` (object 68) each time round, and the time of the messages `<delay box>` (object N) keeps pending depends on it, which pdlang cannot bound `` (after S2, only where the delay's rule reads the cell) |
+| PolySequer, pd modes | none since S2: it compiles (no delay's rule reads a cell its loops write). Before S2: `a run-time queue loop (a bounded synchronous message loop) is not reasoned over by the timing rules (`bounds.rs`, `range.rs`, `rule_t.rs`, `t4.rs`, `pipebound.rs`) analysis`, which S2 keeps for a loop body with a timed statement | built by S2, where a delay's rule reads a cell a loop writes: `` `f` (object 5): a counted loop changes this box's state each time round, and the time of the messages `pipe` (object 10) keeps pending depends on it, which pdlang cannot bound `` (`loopcells_tests.rs`; with no box owning the cell, a table's points: `` `pipe` (object 10): the time of the messages this box keeps pending depends on a table or state that a counted loop changes each time round, ... ``). Wanted still: the loop's box first, `` `until` (object 67): this counted loop changes `i` (object 68) ... ``, which needs `QStmt::Loop` to carry its header's node (`queue.rs`, `qsim.rs` `send_loop`) |
 | FmDronePoly, hvcc | none since S1: it compiles and matches hvcc. Before S1: `` `notein` (object 8): a MIDI input object ... does not lower ...; the run-time control queue refuses it: control: a run-time queue loop ... is not reasoned over by the pending-slot bound (`bounds.rs`) analysis ``, the text S1 keeps for a loop body it still refuses (a `pipe`, a `Flush`, a `Call`) | for such a body: `` `poly 4 1` (object 33): hvcc's `poly` searches its 4 voices in a loop that starts `<box>` (object N in [pd voice]) each time round, a timed message pdlang cannot bound in a loop `` |
 | Karl, pd modes | `` `float` (node 1): value computation is not modelled by the static loadbang schedule; the run-time control queue refuses it: control: `+` (node 1048591): the run-time control queue's message chain is nested more than 256 boxes deep here: a synchronous message loop through `f` (node 1048590), entered 78 times, that the queue cannot bound `` | `` `f 0` (object 14 in [pd lark]): its output reaches it again (through `[0(` object 17 and `[bang(` object 70) before it has finished, and how often depends on values known only at run time (`sel 17`'s right inlet, `change`); pdlang cannot lower this loop yet `` (gone after S4) |
 | Karl, hvcc | the same with `` `@hv __switchcase` (node 1048749) ``, "entered 20 times" | the same as the pd modes |
