@@ -1,6 +1,6 @@
 # The full gate's legs outside the compliance suite, and how each moves
 
-`ci/run.sh full` (`ci/run.sh:336-355`) still runs its own checkers beside the compliance test suite (`tests/`,
+`ci/run.sh full` (`ci/run.sh:283-300`) still runs its own checkers beside the compliance test suite (`tests/`,
 `tests/README.md`). The suite's goal is to hold every task probe and per-leg checker, so that `ci/run.sh` and
 `harness/` keep only the end-to-end runs (the corpus, the OWL Patch Library and FascinationMachine), with behaviour
 and code coverage each at 80% or more (`make -C tests coverage`) and each migration step's lcov diff
@@ -15,32 +15,35 @@ marker file; a generator stays with the leg outside `tests/`.
 ## 1. The legs of `full`
 
 Wall time: the leg's own `wall time` line in a recent warm full gate on one host (blank: the leg prints none).
-"Moves": a task-probe checker; "stays": an end-to-end run DEL9 lets stay.
+"Moves": a task-probe checker; "stays": an end-to-end run DEL9 lets stay. Line numbers are those of the tree with
+section 5's steps 1-7 built; a row of a leg that is gone keeps the numbers of the tree before its step. The tiers
+outside `full`, and the `harness/` files, are section 7's.
 
 | Leg (`ci/run.sh`) | What it checks | Inputs | Wall (s) | Moves / stays | What the suite lacks for a move |
 |---|---|---|---|---|---|
-| `quick` (`:198-256`) | fmt, clippy, `cargo test`, the pdtree corpus driver, the layering guard, the harness runners' self-tests (`:212-254`) | the tree | | stays (unit tests, not probes); each runner's self-test leaves with its runner | none |
-| `build_candidates`: cargo build (`:266-269`) | the debug `pdlang` every later leg uses | the tree | | stays | none |
-| `build_candidates`: wasm32 render emit + link (`:274-279`) | `render-emit-mul-wasm` of hvcc's `test-osc.pd` (`-fcompat=hvcc --host-receive-all`) links with `harness/pdlang_render_shim_wasm.c` | `$PATCH` (`:159`) | | goes: `sweep_quick` emits, links and runs the same object (below) | none |
-| `build_candidates`: ARM render emit + link (`:281-285`) | `render-emit-mul-arm` of `test-osc.pd` links with `harness/pdlang_render_shim.c` for the Cortex-M4F | `$PATCH` | | goes: `sweep_quick`'s ARM link of the same row | none |
-| `build_candidates`: ARM `.f64` count (`:286-294`) | no `.f64` or `<unknown>` instruction in that object, decoded for the Cortex-M7 | the ARM object | | goes: `harness/sweep.py:373` `arm_f64_count` on the same object; the suite's `fma` check on `-hvcc-thumbv7em` rows | none |
+| `quick` (`:183-243`) | fmt, clippy, `cargo test`, the pdtree corpus driver, the layering guard, the harness runners' self-tests (`:197-241`) | the tree | | stays (unit tests, not probes); each runner's self-test leaves with its runner | none |
+| `build_candidates`: cargo build (`:252-258`) | the debug `pdlang` every later leg uses | the tree | | stays | none |
+| `build_candidates`: wasm32 render emit + link (`:274-279`) | `render-emit-mul-wasm` of hvcc's `test-osc.pd` (`-fcompat=hvcc --host-receive-all`) links with `harness/pdlang_render_shim_wasm.c` | `$PATCH` (`:159`) | | gone (section 5 step 3): `sweep_quick` emits, links and runs the same object (below) | none |
+| `build_candidates`: ARM render emit + link (`:281-285`) | `render-emit-mul-arm` of `test-osc.pd` links with `harness/pdlang_render_shim.c` for the Cortex-M4F | `$PATCH` | | gone (step 3): `sweep_quick`'s ARM link of the same row | none |
+| `build_candidates`: ARM `.f64` count (`:286-294`) | no `.f64` or `<unknown>` instruction in that object, decoded for the Cortex-M7 | the ARM object | | gone (step 3): `harness/sweep.py:373` `arm_f64_count` on the same object; the suite's `fma` check on `-hvcc-thumbv7em` rows | none |
 | `build_candidates`: Cortex-M7 ctx link (`:296-309`) | the public driver's `-c --target=thumbv7em-none-eabihf -mcpu=cortex-m7` object links with `harness/pdlang_ctx_shim.c` (FPv5-D16, `:154`) and decodes with no `<unknown>` | `$PATCH` | | moved (section 5 step 3 built: `build_candidates` is the cargo build alone) | a CPU argument and a derived `-thumbv7em-m7` row; a decode check |
-| `example_run` (`:1543-1554`) | the user guide's commands, the C host example vs the harness render, `docs/OBJECTS.md` vs its generator | `docs/USER-GUIDE.md`, `examples/` | 4 | stays (decision D109: the `example` leg keeps them) | none |
+| `example_run` (`:1336-1347`) | the user guide's commands, the C host example vs the harness render, `docs/OBJECTS.md` vs its generator | `docs/USER-GUIDE.md`, `examples/` | 4 | stays (decision D109: the `example` leg keeps them) | none |
 | `inexact_gate_run` (`:1254-1293`) | 7 specs (`:1253`) of the inexact flags: each library and FM row's render vs the row's default build, within its patch-level limit | the OWL library, FascinationMachine, the OWL map from `$PDLANG_OWLPROG_SRC` (`inexact_map`, `:1237-1244`) | 333 | moved (section 5 steps 6-7 built: the 7 probes are suite rows under every spec); the library and FM rows stay | none |
-| `sweep_quick` (`:322-334`) | every corpus row vs hvcc's native and emcc builds: native / wasm32 renders on the render and ctx ABIs, ARM links, fma counts, `.f64` | `harness/corpus.txt` (286 lines) | 48 | stays (the corpus) | none |
-| `pdcheck_run` x 2 modes (`:436-445`) | no corpus patch, nor any `hvrefused` patch, crashes pdlang on `-c`, `render-emit-mul`, `render-emit-ctx` | the corpora, `tests/patches/hvrefused/` | 6 each | stays | none |
-| `pdref_gate_run` x 2 (`:463-492`) | the corpus vs vanilla Pd: every row >= 90 dB in the baseline stays so | the corpus, `harness/baselines/pdref-*.json` | 18 each | stays | none |
-| `plibpd_gate_run` x 2 (`:523-536`) | the driven OWL library patches vs vanilla Pd | `harness/plib/gate-patches.txt`, `$PDLANG_PLIB_SRC` | 24-25 each | stays (the Patch Library) | none |
-| `fmpd_gate_run` x 2 (`:568-582`) | FascinationMachine I-V vs vanilla Pd | `$PDLANG_FM_SRC`, `harness/baselines/fmpd-*.json` | 5 each | stays (FascinationMachine) | none |
+| `sweep_quick` (`:269-281`) | every corpus row vs hvcc's native and emcc builds: native / wasm32 renders on the render and ctx ABIs, ARM links, fma counts, `.f64` | `harness/corpus.txt` (275 entries) | 48 | stays (the corpus) | none |
+| `pdcheck_run` x 2 modes (`:381-390`) | no corpus patch, nor any `hvrefused` patch, crashes pdlang on `-c`, `render-emit-mul`, `render-emit-ctx` | the corpora (`corpus.txt`, `corpus-negative.txt`: `harness/pdcheck.py:38`), `tests/patches/hvrefused/` | 6 each | stays | none |
+| `pdref_gate_run` x 2 (`:408-436`) | the corpus vs vanilla Pd: every row >= 90 dB in the baseline stays so | the corpus, `harness/baselines/pdref-*.json` | 18 each | stays | none |
+| `plibpd_gate_run` x 2 (`:468-481`) | the driven OWL library patches vs vanilla Pd | `harness/plib/gate-patches.txt`, `$PDLANG_PLIB_SRC` | 24-25 each | stays (the Patch Library) | none |
+| `fmpd_gate_run` x 2 (`:513-526`) | FascinationMachine I-V vs vanilla Pd | `$PDLANG_FM_SRC`, `harness/baselines/fmpd-*.json` | 5 each | stays (FascinationMachine) | none |
 | `tests_run` (`:730-762`) | the suite (`make -C tests extlib`, then `make -C tests validate check`) and its tools' self-tests | `tests/`, the OWL map (`OWL_HOSTMATH`) | 440-584 | (the suite) | none |
 | `extlib_run` (`:953-1050`) | the externals library for native / wasm32 / arm, the shim's formatter, the arm library's references and state size, the pools, 4 patches native vs wasm32 bit for bit, an lrshift~ thumbv7em link, `-emit-header` as C and C++ | `externals/`, `harness/testdata/extlib-cycle258/` (`:936`; since step 4 `tests/patches/externals/pextlib_*.pd`) | 8 | moved (section 5 steps 4-5 built: the `-extlib` rows and `make -C tests extlib`; the leg is gone) | derived pd-mode targets with the library, checks on the library and the header |
 | `vanilla_inv_run` (`:1401-1411`) | every box vanilla Pd 0.56-5 creates: Pd's result and pdlang's per mode vs the inventory; `docs/FORMS.md`'s section; `docs/VANILLA-SCOPE.md`'s scope | `harness/forms/vanilla-0.56-5.tsv`, libpd | 11-14 | moved (section 2; section 5 steps 1-2 built: the leg is gone) | a `compiles` check, family-wide arguments, a compile-only render |
-| `fm_gate_run` (`:1294-1314`) | FascinationMachine I-V vs hvcc native + emcc (`PARITY MATCH`) | `$PDLANG_FM_SRC`, the event dirs `:1291-1293` | 163 | stays | none |
-| `plib_gate_run` (`:1367-1379`) | the OWL library patches keep their verdict vs hvcc | `harness/plib/gate-patches.txt` | 115 | stays | none |
+| `fm_gate_run` (`:1119-1134`) | FascinationMachine I-V vs hvcc native + emcc (`PARITY MATCH`) | `$PDLANG_FM_SRC`, the event dirs `:1116-1118` | 163 | stays | none |
+| `plib_gate_run` (`:1192-1204`) | the OWL library patches keep their verdict vs hvcc | `harness/plib/gate-patches.txt` | 115 | stays | none |
 
 So what moves is vanilla-inv, extlib, the inexact leg's probe rows and `build_candidates`' Cortex-M7 link; the rest
 of `build_candidates` is a duplicate of `sweep_quick` and goes without rows. Of these, vanilla-inv, extlib and the
-Cortex-M7 link have moved (section 5 steps 1-5), and the inexact probes (steps 6 and 7).
+Cortex-M7 link have moved (section 5 steps 1-5), and the inexact probes (steps 6 and 7). What is left, outside
+`full` and in `harness/`, is section 7's.
 
 ## 2. vanilla-inv
 
@@ -247,28 +250,31 @@ and is worth it only when a pd-mode wasm32 fault is found that no hvcc-golden ro
 
 ## 4. The legs that stay
 
-**sweep_quick** (`ci/run.sh:322-334`). End-to-end against hvcc over the corpus, on both render ABIs and three
+**sweep_quick** (`ci/run.sh:269-281`). End-to-end against hvcc over the corpus, on both render ABIs and three
 targets, and the one gate on the render ABI (`render-emit-mul*`), which no public build uses (`tests/README.md` "The
-forms sig leg in the suite"). The corpus itself is mostly task probes: of its 286 lines, 92 are suite patches
-(`tests/patches/vanobj/`), judged by the suite vs libpd already, and most of the rest are `harness/testdata/<topic>/`
-probes kept as corpus rows. DEL9 lets the corpus stay; a later step can drop the corpus lines that are suite patches
+forms sig leg in the suite"). The corpus itself is mostly task probes: of its 275 entries, 92 are suite patches
+(`tests/patches/vanobj/`), judged by the suite vs libpd already, and 172 are `harness/testdata/<topic>/` probes kept
+as corpus rows (section 7.3), the rest hvcc's verbatim tests and `@anchors`. DEL9 lets the corpus stay; a later step can drop the corpus lines that are suite patches
 whose `-hvcc` rows hold the same bars (as the forms sig leg moved), shrinking the leg, but nothing of sweep.py
 moves.
 
-**pdcheck** (`:436-445`). A crash check: every corpus patch and every `hvrefused` patch compiled in each pd mode on
+**pdcheck** (`:381-390`). A crash check: every patch of both corpora (`corpus.txt` and the negative corpus,
+`harness/pdcheck.py:38`; section 7.4 Q3) and every `hvrefused` patch compiled in each pd mode on
 three emits, a crash failing. End-to-end on the corpus; nothing to move. Its `hvrefused` part reads suite patches,
 which is the right direction (a harness reading the suite).
 
-**pdref, plibpd, fmpd** (`:463-492`, `:523-536`, `:568-582`). End-to-end vs vanilla Pd on the corpus, the OWL
+**pdref, plibpd, fmpd** (`:408-436`, `:468-481`, `:513-526`). End-to-end vs vanilla Pd on the corpus, the OWL
 library and FascinationMachine, against committed baselines. They stay. pdref's corpus rows that are suite patches
 (above) are judged twice; dropping them from the corpus is the same optional step as for the sweep. `full`'s
-plibpd probe legs already moved (`pd_leg_run`, `:868`, now runs only the `cyclone-ext` tier's rows, which no `full`
+plibpd probe legs already moved (`pd_leg_run`, `:832`, now runs only the `cyclone-ext` tier's rows, which no `full`
 leg calls; `tests/tools/legcov.sh` is the coverage tool of such a move).
 
-**fm-gate** (`:1294-1314`). FascinationMachine I-V vs hvcc. Its inputs under `harness/testdata/fm*-cycle*/`
-(`:1291-1293`) are the patches' parameter events, not probes: they stay with it.
+**fm-gate** (`:1119-1134`). FascinationMachine I-V vs hvcc. Its inputs `harness/testdata/fm6-cycle70`,
+`fm8-cycle72`, `fm9-cycle73`, `fm10-cycle74` and `fm12-cycle76` (`:1116-1118`) are the patches' parameter events,
+not probes: they stay with it. The other `fm*-cycle*` entries are not its (section 7.3: `fm1-cycle65` is the `fm`
+tier's default events, `fm7`, `fm11`, `fm13`, `fm14` unit-test fixtures, `fm2`-`fm5` read by no gate).
 
-**plib-gate** (`:1367-1379`). The OWL library vs hvcc, `harness/plib/gate-patches.txt` (54 gated patches) and its
+**plib-gate** (`:1192-1204`). The OWL library vs hvcc, `harness/plib/gate-patches.txt` (54 gated patches) and its
 self-test `harness/test_plib.py`. Stays whole.
 
 ## 5. The steps
@@ -777,3 +783,256 @@ reading is 538 of 791 cells, 68.0% (18 cells over 7 golden renders): `noteout`, 
 `1:*` `2:*`; `bendout`, `pgmout`, `touchout` `0:float` `1:*`; `midiout` `0:float` `0:list` `1:*`. Left out: none of
 the classes' cells; `midiout`'s `0:list` and every class's out-of-range values are covered by the negative rows
 only, and `midiout`'s port (`1:*`) only by a row that does not compare it.
+
+## 7. What is left for acceptance point 4
+
+Acceptance point 4 is done when the task probes and per-leg checkers are gone from `ci/run.sh` and `harness/`; the
+corpus, Patch Library and FascinationMachine end-to-end runs may stay. A migrated patch brings only its `.pd` and
+`.events` files into `tests/patches/<family>/`, its settings row arguments (`RECEIVE_ALL`, `EXT_PATH`, `WASM_GOLDEN`,
+`FMATH_HOST`, `HOST_BLOCKS`) or golden-path qualifiers, never a marker file; a `mkprobe` `.spec` or a generator stays
+with the leg outside `tests/`. This section is the census of what is left with sections 5's steps 1-7 built, the
+steps that move or delete it (step 8 onward), and the end state.
+
+How the census was made: a script reads every tracked line of the tree and, for each `harness/` file (a few groups:
+`forms/forms*.py`, the per-object form tables, `forms/probes/`, `variant-specs/logs/`) and each entry of
+`harness/testdata/`, lists the lines that name it (`testdata/<entry>`, a glob such as `testdata/*/probes/*.pd`
+matched against the entries' files, a path joined in Python, a script's path or basename, a Python `import`). Each
+line is classed by where it is: inside a function `full` calls (the leg), `quick` (a self-test line there is
+`self-test`), a tier outside `full`, `crates/` or `src/` code (`cargo test`, a `quick` leg), `tests/` / `examples/`
+(the tests and example legs), a tool (`ci/where.py`, `research/`), or a document (a `.md` file, a comment, a
+docstring, a baseline's row key). A reader that is itself a `harness/` file passes on its own class (a script only
+its self-test runs passes on `tool`); a file inside a `harness/testdata/` entry reads only when a line names that
+file, so a runner or log left in an entry whose events or probes a leg reads reads nothing. Each item's group is its
+best class: `full` > `quick` > `self-test` > tier > tool > doc > none. The script and its output are the evidence of
+this section (the Worker's evidence dir: `census.py`, `census.out`). Its totals at this tree:
+
+- `harness/` outside `testdata/`: 232 items: 59 read by a leg of `full`, 2 by `quick` itself (`check_layers.py`,
+  `forms/probes/` through the unit tests), 32 by a self-test only (the 20 self-tests `quick` runs and the 12 tools and tier runners they test), 4 by a
+  tier outside `full` only, 128 by documents only, 7 by nothing.
+- `harness/testdata/`: 206 entries (201 directories, 5 files): 42 read by a leg of `full`, 55 by unit tests
+  (`cargo test`), 4 by a self-test, 4 by a tier outside `full` (`model`), 101 by nothing but `irdiff_mode.sh`'s probe
+  glob (`harness/irdiff_mode.sh:339`, the `--sel` / `--all` row list) and documents. 188 entries are named literally
+  by a file outside `harness/testdata/` (`git grep -q testdata/<entry> -- ':!harness/testdata'`), 18 by none, all 18
+  in the last group.
+- `harness/corpus.txt`: 368 lines, 275 entries: 92 suite patches (`tests/patches/vanobj/`), 172
+  `harness/testdata/<entry>/` probes, 10 hvcc verbatim tests, `@anchors`. `harness/corpus-negative.txt`: 65 lines, 28
+  entries.
+
+### 7.1 `ci/run.sh`: the tiers and legs section 1 does not mark moved
+
+| Tier or leg (`ci/run.sh`) | What it reads | Class | What the suite lacks to take it over |
+|---|---|---|---|
+| `quick` (`:183-243`): fmt, clippy, `cargo test`, the pdtree corpus driver, the layering guard, the self-tests (`:197-241`), `vanilla.py --render-check` (`:239-240`) | the tree; `harness/test_*.py`, `harness/inexact/test_leg.py`, `check_march_cpus.sh --self-test` | stays: unit tests and the self-tests of runners that stay; `test_control_model.py` (`:205-206`) leaves with the `model` tier (step 12), and `test_control_vectors.py` (`:203-204`) keeps only the parts of `control_vectors.py` that `fm_report.py:40` and `bench_pd.py:382` import | none |
+| the legs of `full` (`:283-300`) | section 1's table | stay: end-to-end (section 1, section 4) | none |
+| `bench` (`:306-317`) | `bench_pd.py`, `bench_fm.py` on a release build | a measurement (G4), no probe and no verdict | a question (7.4, Q1) |
+| `sweep` (`:323-345`) | `harness/corpus.txt`, all geometries | the corpus, end-to-end: may stay | none |
+| `sweep-neg` (`:351-373`) | `harness/corpus-negative.txt` (65 lines; also `harness/pdcheck.py:38`'s default corpora, so `full`'s pdcheck compiles its patches) | a per-leg checker: task-probe variants (`<orig> => <variant>`, `expect=fail`) that the sweep's SNR bar must reject, run by no gate | nothing for pdlang's output; the bar it tests is the sweep's own (a question, Q3) |
+| `model` (`:619-709`) | `delay_model.py`, `control_model.py`, `control_timed_model.py` vs hvcc native + emcc; hvcc's `test-delwrite`, `test-line`, `test-phasor-*`; the probes `harness/testdata/timedmodel-cycle44/probes/` (`:679`) and `judge-probes-cycle44/45/46` (`:686-689`) | a per-leg checker (a Python spec of hvcc, judged against hvcc) with task probes; no pdlang build | nothing: 7 of its 8 positive probes are `ctlprobe-*-hvcc` rows judged against hvcc's own C (`tests/cases/ctlprobe.mk:161-304`), `t4_loadbang_subpatch_depth` is not; the negative probe `n1` tests the model |
+| `ctlvec` (`:1065-1083`) | `control_vectors.py` over hvcc's `tests/test_control.py`, hvcc's side only (hvcc's C vs the checkout's `<patch>.golden.txt`) | a per-leg checker of hvcc itself, report-only | nothing: `tests/cases/ctlvec.mk` holds the vectors as 106 `-hvcc` rows vs hvcc's C, a golden kept only when two renders agree |
+| `variants` (`:577-595`) | `variants.py` on `harness/variant-specs/*.py` (6 specs, 2 logs) | a tool: Pd-equivalent edits that pin a pd-mode cause, FAILS only when an edit is not Pd-equivalent | a question (Q2) |
+| `fm`, `plib`, `pdref`, `plibpd` (`:1089-1105`, `:1167-1185`, `:1141-1160`, `:555-573`) | FascinationMachine, the OWL library, the corpus, the gated library patches | report-only end-to-end runs: may stay | none |
+| `pdref-gate`, `plibpd-gate`, `fmpd-gate`, `plib-gate`, `fm-gate`, `tests`, `example`, `inexact-gate`, `pdcheck` | a cargo build and one leg of `full` (`pdcheck` and `plib-gate` also their runner's self-test) | wrappers of `full`'s legs: stay | none |
+| `inexact` (`:1306-1325`) | `harness/inexact/leg.py`; with `--rows FILE` (`leg.py:678`) the kernel-limit mode, used only for the probes of `harness/testdata/precision`, `precision-ctl`, `precision-dsp` (judged by hand, `leg.py` docstring :35) | the report form of the gated leg: the library and FM rows may stay; the `--rows` probe mode and those probes are task probes | nothing the suite needs for the gated specs (steps 6-7); the 3 probe dirs are no gate's (step 11) |
+| `cyclone-ext` (`:937-1061`, with `pd_leg_check` `:781-817`, `pd_leg_run` `:832-868`, `extlib_audible` `:875-887`) | the pdlang-cyclone repo (`PDLANG_CYCLONE_SRC`): its `make check`, its `tests/signal` rows through `harness/ext_signal_check.py` (`:996-998`), its `tests/pd` rows through `pd_leg_run` vs libpd with the external's C linked into the oracle (`PDLANG_EXT_SETUPS`), its `tests/lib` patches native vs wasm32 | per-leg checkers (`pd_leg_run`, `pd_leg_check`, `ext_signal_check.py`) over another repo's probes | rows whose patches and goldens live in another repo (a cases dir given on the make line), a libpd golden with an external's C linked into the oracle, the shim-hosted reference of `ext_signal_check.py`; a question (Q4) |
+
+### 7.2 `harness/` outside `testdata/`
+
+| Group | Items | What reads them (first reader) | Class | What the suite lacks |
+|---|---|---|---|---|
+| runners of `full`'s end-to-end legs | `sweep.py` (`ci/run.sh:273`), `pdcheck.py` (`:386`), `pdref.py` (`:421`), `pdref_baseline.py` (`:428`), `plibpd.py` (`:473`), `fmpd.py` (`:518`), `fm_report.py` (`:1126`), `plib/plib_report.py` (`:1198`), `plib/inventory.py` (`plib_report.py:97`), `inexact/leg.py` (`:1279`), `inexact/tolerance.py` (`leg.py:82`), `inexact/build_owl_hostmath.sh` (`:1241`) | the legs | end-to-end runs: stay | none |
+| their libraries, shims and drivers | `harness.py`, `emcc_oracle.py`, `refcache.py`, `control_vectors.py`, `param_vectors.py`, `midi_vectors.py` (imported by `fm_report.py:40-42`, `sweep.py:202`), the C shims and drivers (`pdlang_*_shim*.c`, `render_driver.c`, `pd_io_driver.c` `plibpd.py:94`, `pd_render_driver.c`, `param_hv_main.c`, `midi_*hv_main.c`), `inexact/*.c`, `inexact/owl_hostmath.h` | the runners | parts of the end-to-end runs: stay | none |
+| inputs of `full`'s legs | `corpus.txt`, `corpus-negative.txt` (`pdcheck.py:38`), `plib/gate-patches.txt`, `plib/main-files.txt`, `midi_test_events.txt`, `inexact/limits.tsv`, the baselines the legs read (`pdref-pd.json` `:395`, `pdref-held-<mode>.json` `:398`, `deviations-pdlang.txt` `:426`, `plibpd-<mode>.json` `:469`, `fmpd-<mode>.json` `:514`, `plibpd-` / `fmpd-deviations-pdlang.txt` by name, `plibpd.py:693`, `fmpd.py:194`) | the runners | the corpus and its baselines: stay | none |
+| read by the tests and example legs | `forms/vanilla.py`, `forms/pd_classes.c`, `forms/vanilla-0.56-5.tsv` (`tests/tools/validate.py:622`, `pdtree.rs:2135`), `hvcc_scope.py` (`validate.py:571`), `pd_src.sh` (`tests/Makefile:71`), `gen_objects.py` (`examples/check_example.py:287`) | the suite and the example | generators of suite rows and docs: stay outside `tests/` (the migration rule) | none |
+| `quick` | `check_layers.py` (`:198`), `check_march_cpus.sh` (`:237`), the 20 self-tests `test_*.py` / `test_irdiff_mode.sh` / `inexact/test_leg.py` (`:200-236`; `test_plib.py` is `plib_gate_run`'s, `:1196`) | `quick` | the layering guard, the LLVM-bump check and the runners' self-tests: stay with their runners | none |
+| tier runners outside `full` | `delay_model.py`, `control_model.py`, `control_timed_model.py` (`model`), `ext_signal_check.py`, `ext_descgen_driver.c` (`cyclone-ext`), `bench_pd.py`, `bench_fm.py`, `bench_pd_driver.c` (`bench`), `variants.py`, `variant-specs/` (`variants`) | 7.1's tiers | as their tier: the models go (step 12), the rest by Q1, Q2, Q4 | as 7.1 |
+| tools (a document and at most their self-test) | `mkprobe.py`, `blockers.py`, `irdiff_mode.sh`, `aeabi_census.py`, `loop_census.py`, `ext_descgen.py` (the cyclone repo's `make check`), `wasm_candidate.sh`, `pdref-rows.txt` (the `pdref` tier's `--rows` example, `:1138`), `owl/` (9 files: the OWL pedal's dev-test tools, D6) | `AGENTS.md`, the docs | tools: may stay (no probe, no leg) | none |
+| documents only, nothing else | `bench.sh`, `bench_driver.c`, `bench_shim.c` (`docs/BENCH.md`; the `bench` tier runs `bench_pd.py` / `bench_fm.py`, though `bench.sh:10` says the tier invokes it); `baselines/pdcheck-pd.json`, `baselines/pdref-hvcc.json` (`baselines/README.md` only); `forms/emcc_macros11.sh`, `forms/ctlvec-rows-b99.txt`, `forms/sweep-rows-b99.txt`, `forms/sweep-rows-tabw101.txt` (`sweep.py:63`, a docstring); `plib/INVENTORY.md` (`inventory.py`'s output) | nothing runs them | dead | none (step 8) |
+| the forms batches' apparatus | `forms/forms*.py`, `run_forms*.py`, `quotes*.py`, `midisim*.py` and their outputs `hvcc_quotes*.txt`, `mismatch*.txt`, `refused*.txt`, `accepts*.txt` (120 files; `docs/FORMS.md:3-11` names them) | each other and documents | dead generators of the forms tables and probes | none (step 9) |
+| the forms tables | `forms/<object>.{md,tsv}` (317) | `ci/where.py:113`, `docs/FORMS.md` | documentation data of a tool: may stay (no probe, no checker) | none |
+| `forms/probes/` | 3559 `.pd`: 48 named by unit tests (`crates/pdlang-codegen/src/lower/binop_cycle92_tests.rs:88`, ...), every one by `irdiff_mode.sh:339`'s glob | the unit tests, irdiff | task probes (the 3511 no unit test reads); unit-test fixtures (48) | none (step 9) |
+
+### 7.3 `harness/testdata/`
+
+| Read by | Entries | Files (`.pd`) | Class | What the suite lacks |
+|---|---|---|---|---|
+| a leg of `full` | 42: 34 corpus entries through `corpus.txt` / `corpus-negative.txt` (`cfilt-cycle31`, `control-model-cycle33`, `ctlbinop-cycle40`, `ctlcorpus-cycle36`, `ctlmsg-cycle41`, `dacargs-cycle36`, `delay-cycle32`, `delsr-cycle96`, `gate36-cycle37`, `hvorder-cycle300`, the 14 `judge-probes-cycle29`-`42` and `-72` read by the corpora, `log2-cycle41`, `oscsig-cycle42`, `outfix-cycle34`, `polycount-cycle223`, `print-cycle39`, `shimlog2-cycle40`, `sigbr-cycle38`, `sigsub-cycle62`, `simvalue-cycle285`, `vd-cycle33`); FascinationMachine's events (`fm6`, `fm8`, `fm9`, `fm10`, `fm12`: `ci/run.sh:1116-1118`; `fm1-cycle65`: `fm_report.py:45`, the `fm` tier's default); `extpath-cycle287` (`tests/cases/extpath.mk:16`, `EXT_PATH` descriptors); `inexact` (`leg.py:687`, its patch limits and fixtures) | 669 (364) | corpus rows and leg inputs: may stay; `ctlcorpus-cycle36` and `gate36-cycle37` are read only through `corpus-negative.txt` (Q3) | none |
+| unit tests (`cargo test`) | 55 (e.g. `badconn-cycle166` `pdtree.rs:2121`, `binop-cycle92`, `fm7-cycle71`, `hvir`, `midiin-cycle54`, the 5 `pdlang_render*` refs `render_refs_tests.rs:104-135`, `soundfiler-embed`, `vreadseed`; the full list: `census.out`) | 868 (459) | unit-test fixtures of `quick`: not a harness checker's probes | a question (Q5) |
+| a self-test | 4: `aeabi-census`, `loop-census` (`test_aeabi_census.py:25`, `:277`), `plibtrace-cycle155` (`test_plibpd.py:299`), `vfma-cycle91` (`test_sweep_fma.py:27`) | 23 | fixtures of runners that stay: stay | none |
+| a tier outside `full` | 4: `timedmodel-cycle44`, `judge-probes-cycle44`, `-45`, `-46` (`model`, `:679-689`) | 23 (10) | task probes of a per-leg checker | t4's row (step 12) |
+| `irdiff_mode.sh`'s probe glob and documents only | 101: the 19 `forms<N>-cycle<M>` (their `results.json` read by `forms/forms*.py` only), 13 `judge-probes-cycle37`, `50`, `59`, `61`, `63`, `69`, `75`, `76`, `78`, `86`, `98`, `102`, `106`, `fm2`-`fm5`, `fmpd-cycle116`, `fmpdband-cycle140`, `precision`, `precision-ctl`, `precision-dsp`, `owl-devtest` (`aeabi_census.py:61`, a tool), `owl-math`, `fire1` / `fire2` (`research/wasm-compiler/measure.sh:27`), and the topic entries `abstractions*`, `adc`, `argexact`, `bitsafe`, `bp`, `clone`, `ctl*`, `cyc*`, `d3`, `exprleg`, `externals-desc`, `gui`, `held`, `hpsig`, `incpath`, `line`, `lists`, `llvm-tools`, `midirecv`, `midisig`, `paramsig`, `parsefront`, `pd*` (6), `plibpd-cycle121`, `popmenu`, `qin`, `regionctl`, `symbolatom`, `symprefix`, `tab*` (10), `textcap`, `vanilla-cycle144` / `145` | 1704 (707) | dead task probes: no gate reads them; irdiff `--all` compiles their probes against no oracle | none to delete them; a probe whose compile reaches a compiler line no suite row reaches is moved into the suite (steps 9-11) |
+
+### 7.4 Questions for the operator (the Curator raises them)
+
+- **Q1 `bench`.** A measurement tier (G4 tracks speed and `.text`), no probe and no verdict. Recommendation: it
+  stays as a tool tier outside `full`; only `bench.sh` / `bench_driver.c` / `bench_shim.c`, which it no longer runs,
+  go (step 8).
+- **Q2 `variants`.** A tool that pins a pd-mode cause with Pd-equivalent edits; its 6 specs and 2 logs in
+  `harness/variant-specs/` are one past task's inputs. Recommendation: the tier and `variants.py` stay as a tool; the
+  specs and logs go, one spec kept as the format's example (step 8).
+- **Q3 `sweep-neg`.** The negative corpus is a check of the sweep leg's own SNR bar on task-probe variants, run by no
+  gate; `full`'s pdcheck also compiles its patches. Recommendation: delete the tier, `corpus-negative.txt` and
+  `sweep.py`'s expectation mode, with one planted negative row in `test_sweep.py`'s self-test standing for the bar
+  (step 13); pdcheck keeps `corpus.txt` and the `hvrefused` patches.
+- **Q4 `cyclone-ext`.** Its probes live in the pdlang-cyclone repo, but `pd_leg_run`, `pd_leg_check` and
+  `ext_signal_check.py` are per-leg checkers in `ci/run.sh` and `harness/`. Recommendation: move them (steps 14-15):
+  the repo's rows become a suite family run from its own cases dir, so `ci/run.sh` keeps only the tier's pin check and
+  `make` calls.
+- **Q5 the unit-test fixtures.** 55 `harness/testdata/` entries and 48 `forms/probes/` files are inputs of unit tests
+  (`quick`'s `cargo test`), not of a harness checker. Recommendation: they stay where they are (moving them changes
+  only paths in about 60 test files); `AGENTS.md`'s rule "gate inputs go under `harness/testdata/<topic>/`" then names
+  them and the corpus rows as what `harness/testdata/` holds.
+
+### 7.5 The steps
+
+In order: dead inputs first (8-11), then the tiers outside `full` that duplicate suite rows (12-15), then the corpus
+rows that are suite patches (16, section 4's optional step). Each is sized for about 100-150 Worker tool calls; every
+step that deletes a probe a pdlang compile reads quotes the covdiff of `docs/JUDGING.md` section 9: the deleted
+inputs' compiles run with the instrumented pdlang (`tests/tools/legcov.sh`'s pattern, as step 2 did for
+`vanilla.py --check`) against the whole suite's lcov (`make -C tests coverage-code`), `python3
+tests/tools/coverage.py covdiff <leg>.lcov <suite>.lcov --only '^crates/pdlang-(front|control|codegen)/'`: 0 lines,
+or each line explained, or the probe that reaches it moved into the suite as a row.
+
+#### Step 8: dead-files (the harness files nothing runs)
+
+Facts: `bench.sh`, `bench_driver.c`, `bench_shim.c` are read by `docs/BENCH.md` only (`bench.sh:10` says
+`ci/run.sh bench` invokes it; `bench` runs `bench_pd.py` and `bench_fm.py`, `ci/run.sh:312-315`);
+`baselines/pdcheck-pd.json` and `baselines/pdref-hvcc.json` by `baselines/README.md:15-16` only;
+`forms/emcc_macros11.sh`, `forms/ctlvec-rows-b99.txt`, `forms/sweep-rows-b99.txt` by nothing,
+`forms/sweep-rows-tabw101.txt` by `sweep.py:63`'s docstring; `variant-specs/logs/` by `variant-specs/run.sh:3`.
+Work: `git rm` them (under Q2, also all specs but one), and fix each document that names them (`docs/BENCH.md`,
+`baselines/README.md`, `AGENTS.md`'s `variants` line, `sweep.py`'s docstring). Owned: the deleted files,
+`docs/BENCH.md`, `harness/baselines/README.md`, `harness/sweep.py` (docstring), `harness/variant-specs/`, `AGENTS.md`
+(its `variants` line). DoD: `git grep -n` of each deleted name finds only history-free mentions (none in a script);
+the `bench` tier and `ci/run.sh variants` still run (their log lines); no compile is removed, so covdiff is not
+needed (say so); `gate worker`.
+
+#### Step 9: forms-batches (the forms apparatus and its probes)
+
+Facts: `harness/forms/` holds 124 scripts and outputs of the 19 forms batches (`forms*.py`, `run_forms*.py`,
+`quotes*.py`, `midisim*.py`, `hvcc_quotes*.txt`, `mismatch*.txt`, `refused*.txt`, `accepts*.txt`), 3559 probes in
+`forms/probes/` and the 317 tables `ci/where.py:113` reads; the batches' results are the 19
+`harness/testdata/forms<N>-cycle<M>/` entries (read by `forms*.py` only). 48 probes are named by unit tests
+(`git grep -ho 'harness/forms/probes/[A-Za-z0-9_]*\.pd' -- crates src tests`). Work: covdiff of compiling the 3511
+other probes in hvcc, libpd and pdlang mode (`-c`, `--host-receive-all`, as irdiff's driver kind) against the suite;
+move each probe that reaches a line no row reaches into a suite family (a `-libpd` / `-pdlang` row vs libpd and its
+`-hvcc` row vs hvcc where hvcc builds it), else explain the line; `git rm` the apparatus, the 3511 probes and the 19
+entries; `docs/FORMS.md`'s prose says the tables are the batches' recorded results. Owned: `harness/forms/` (but
+`vanilla.py`, `pd_classes.c`, `vanilla-0.56-5.tsv` and the tables), the 19 entries, `docs/FORMS.md` (outside the
+generated section), the moved probes' `tests/patches/<family>/`, `tests/cases/<family>.mk`, `tests/deviations.tsv`.
+DoD: `irdiff_mode.sh --tag --all` lists no deleted probe; `ROWS=` the moved rows pass; covdiff 0 or each line
+explained (both lcov files in the evidence); the 48 unit-test probes untouched (`cargo test`); `gate worker`.
+
+#### Step 10: dead-probes-judge (the judge probes and topic entries no gate reads, part 1)
+
+Facts: 7.3's last group less step 9's 19 entries leaves 82; this step takes the 13 `judge-probes-*`, `fm2`-`fm5`,
+`fmpd-cycle116`, `fmpdband-cycle140` and the `abstractions*`, `adc`, `argexact`, `bitsafe`, `bp`, `clone`, `ctl*`,
+`cyc*`, `d3`, `exprleg`, `externals-desc`, `gui`, `held`, `hpsig`, `incpath`, `line`, `lists` entries (45; list them
+from `census.out`'s `tool` rows). Each holds probes, runners and their results; no line outside it names a file in it
+but documents. Work: covdiff of their probes' compiles (the mode their runner compiled, else all three) against the
+suite; move the probes that reach unique lines (with their `.events`, the settings as row arguments); `git rm` the
+rest; fix documents that cite a deleted path as live (a cited result stays citable through git history:
+`git show <commit>:<path>`, as `AGENTS.md` does for `harness/evidence/`). Owned: those entries, the moved rows'
+suite files, `docs/*.md` lines that cite them. DoD: as step 9 (no deleted probe in `irdiff_mode.sh --tag --all`, moved
+rows pass, covdiff 0 or explained, `gate worker`).
+
+#### Step 11: dead-probes-topics (part 2, and the inexact leg's probe mode)
+
+Facts: the other 37 entries of the group: `fire1` / `fire2` (`research/wasm-compiler/measure.sh:27` measures the
+wasm compiler on them: copy the two patches it needs into `research/wasm-compiler/` or point it at corpus rows),
+`llvm-tools`, `midirecv`, `midisig`, `owl-devtest` (`aeabi_census.py:61`'s default probes: give the tool a corpus or
+suite default), `owl-math`, `paramsig`, `parsefront`, the 11 `pd*`, `plibpd-cycle121`, `popmenu`, `precision`,
+`precision-ctl`, `precision-dsp` (`leg.py`'s `--rows` kernel mode, judged by hand: the mode goes with them, the
+library and FM rows and `tolerance.py --kernel` stay), `qin`, `regionctl`, `symbolatom`, `symprefix`, the 11 `tab*`,
+`textcap`, `vanilla-cycle144` / `145`. Work and DoD as step 10, plus `leg.py` without `--rows` probe rows
+(`harness/inexact/test_leg.py` follows) and `measure.sh` / `aeabi_census.py` running on their new inputs. Owned: those
+entries, `research/wasm-compiler/measure.sh`, `harness/aeabi_census.py`, `harness/test_aeabi_census.py`,
+`harness/inexact/leg.py`, `harness/inexact/test_leg.py`, the moved rows' suite files, `docs/DESIGN-inexact.md`.
+
+#### Step 12: model-ctlvec (the two tiers whose checks the suite's rows hold)
+
+Facts: `model` (`ci/run.sh:619-709`) runs no pdlang: it judges Python models of hvcc against hvcc; its probes
+`t1`-`t3`, `j12`-`j15` are `ctlprobe-*-hvcc` rows (`tests/cases/ctlprobe.mk:161-304`), `t4_loadbang_subpatch_depth`
+is not; `ctlvec` (`:1065-1083`) runs hvcc's side of `tests/test_control.py` only, whose vectors are
+`tests/cases/ctlvec.mk`'s 106 `-hvcc` rows. `control_model.py` is imported by `control_timed_model.py:63` only;
+`control_vectors.py`'s `run_hvcc`, `judge_notifs`, `TestCall` are `fm_report.py`'s (`:59-60`, `:94`). Work: `t4` into
+`tests/patches/ctlprobe/` with its `-hvcc` row vs hvcc (its golden rendered, `trace` line-exact as the model's
+golden); delete the `model` and `ctlvec` tiers (usage lines, dispatch, `ci/README.md`), `delay_model.py`,
+`control_model.py`, `control_timed_model.py`, `test_control_model.py` and its `quick` line, the entries
+`timedmodel-cycle44`, `judge-probes-cycle44/45/46`, and `control_vectors.py`'s `main` / report / inventory with the
+self-test cases that test them. Owned: `ci/run.sh`, `ci/README.md`, the deleted files, `harness/control_vectors.py`,
+`harness/test_control_vectors.py`, `tests/patches/ctlprobe/`, `tests/cases/ctlprobe.mk`. DoD: `ROWS='ctlprobe-t4*'`
+passes; `grep -n 'model\b\|ctlvec' ci/run.sh` finds only the suite's names; `fm-gate` passes (`control_vectors`'
+library); covdiff: neither tier compiled with pdlang (the model none, `ctlvec` its `--pdlang` mode only when asked):
+say so and quote `t4`'s row; `gate worker`.
+
+#### Step 13: sweep-neg (under Q3)
+
+Facts: `sweep_neg` (`ci/run.sh:351-373`), `harness/corpus-negative.txt` (65 lines, 28 entries, `expect=fail` and
+`=>` rows), `sweep.py`'s expectation mode, `harness/pdcheck.py:38` `DEFAULT_CORPORA`; `ctlcorpus-cycle36` and
+`gate36-cycle37` are read only through it. Work: a planted negative row in `harness/test_sweep.py` (a variant whose
+render the bar must fail); delete the tier, the file, the expectation mode, `pdcheck.py`'s second default corpus and
+the two entries. Owned: `ci/run.sh`, `ci/README.md`, `harness/sweep.py`, `harness/test_sweep.py`,
+`harness/pdcheck.py`, `harness/test_pdcheck.py`, `harness/corpus-negative.txt`, the two entries. DoD: `test_sweep.py`
+fails when the bar is loosened (shown, reverted); pdcheck passes in both modes; covdiff of pdcheck's compiles of the
+negative corpus's patches that `corpus.txt` lacks against the suite: 0 or explained; `gate worker`.
+
+#### Step 14: ext-family (under Q4: the suite runs another repo's rows)
+
+Facts: `cyclone_ext` (`ci/run.sh:937-1061`): `pd_leg_run` (`:832-868`) renders the repo's `tests/pd` rows in libpd
+with the external's C linked into the oracle driver (`PDLANG_EXT_SETUPS`, `PDLANG_EXT_SRC`, `PDLANG_EXT_INC`:
+`harness/plibpd.py` `build_driver`) and in pdlang with `--ext-path=<repo>/descriptors`, held to
+`<repo>/tests/baselines/ext-pd-<mode>.txt`; `ext_signal_check.py` judges `tests/signal` against the shim-hosted
+external. The suite has `EXT_PATH` (descriptors) but renders libpd goldens with libpd's own classes only. Work: a
+make variable `EXT_CASES=<dir>` (a cases dir and patches dir outside `tests/`, its goldens keyed as the suite's) and
+a row argument `EXT_ORACLE.<patch> := <setup>=<source>...` that links the external's C into `tests/oracle/`'s libpd
+driver for that patch's golden; the cyclone repo's `tests/pd` rows written as such a family (in that repo, its own
+CR). Owned: `tests/tools/cases.py`, `tests/tools/validate.py`, `tests/rules.mk`, `tests/Makefile`, `tests/oracle/`,
+`tests/README.md`. DoD: the repo's rows pass through `make -C tests check EXT_CASES=<repo>/tests/suite`, each at the
+dB its baseline holds or exact; a planted change to the external's C fails its row; `gate worker`.
+
+#### Step 15: ext-leg (under Q4: delete the per-leg checkers)
+
+Facts: after step 14. Work: `cyclone_ext` runs `make -C tests check EXT_CASES=...` in place of `pd_leg_run`, and the
+`tests/signal` and `tests/lib` checks as rows of that family (`-extlib-wasm32`'s pattern for native vs wasm32);
+`pd_leg_run`, `pd_leg_check`, `EXT_PD_BAR`, `EXTSIG_BAR`, `harness/ext_signal_check.py` go. Owned: `ci/run.sh`,
+`ci/README.md`, `harness/ext_signal_check.py`, `harness/plibpd.py` (its `PDLANG_EXT_*` driver build, if nothing else
+uses it), `tests/README.md`. DoD: `ci/run.sh cyclone-ext` passes; `grep -n 'pd_leg_\|ext_signal_check' ci/run.sh
+harness/*.py` finds nothing; covdiff of the deleted checks' compiles against the family's rows 0 or explained;
+`gate worker`.
+
+#### Step 16: corpus-suite (section 4's optional step: the corpus rows that are suite patches)
+
+Facts: 92 lines of `harness/corpus.txt` (from `:250`) are `tests/patches/vanobj/` patches; each has `-libpd` /
+`-pdlang` rows vs libpd, and the `-hvcc` rows of those with an hvcc golden derive `-wasm32` and `-thumbv7em`; the
+sweep also runs their render-ABI emits (`render-emit-mul*`, `tests/README.md` "The forms sig leg in the suite"),
+which no suite row builds; pdref's baselines key them (`harness/baselines/pdref-*.json`). Work: drop each line whose
+patch's suite rows hold the sweep's and pdref's bars (an `-hvcc` row for the sweep's native / wasm32 / ARM checks, a
+libpd row for pdref's); for the rest, add the missing row or keep the line; the baselines drop the rows with them
+(`pdref_baseline.py`'s MISSING rule). Owned: `harness/corpus.txt`, `harness/baselines/pdref-*.json`,
+`tests/cases/vanobj.mk`. DoD: sweep_quick and pdref-gate pass; covdiff of the dropped lines' sweep compiles (its six
+emits) against the suite: lines only the render ABI reaches are sweep's other rows' (named), the rest 0 or
+explained; `gate worker`.
+
+### 7.6 The end state
+
+When steps 8-16 are done (13-15 as Q3 and Q4 decide):
+
+- `ci/run.sh` tiers: `quick`; `full` with its legs (the cargo build, `example`, the inexact gate on the library and
+  FM rows, `sweep_quick`, per pd mode `pdcheck`, `pdref`, `plibpd`, `fmpd`, then `tests`, `fm-gate`, `plib-gate`);
+  their wrappers (`pdref-gate`, `plibpd-gate`, `fmpd-gate`, `plib-gate`, `fm-gate`, `tests`, `example`,
+  `inexact-gate`, `pdcheck`); the report-only end-to-end runs `sweep`, `pdref`, `plibpd`, `fm`, `plib`, `inexact`
+  (the corpus, the Patch Library, FascinationMachine: the operator's rule lets them stay); `bench` and `variants` as
+  tools (Q1, Q2); `cyclone-ext` as the pin check and `make` calls (Q4). Gone: `model`, `ctlvec`, `sweep-neg`, and
+  `pd_leg_run` / `pd_leg_check`.
+- `harness/`: the runners, libraries, shims and drivers of those runs (7.2's first two groups), their inputs (the
+  corpus, `plib/`, `inexact/`, the baselines), the generators of suite rows and docs (`forms/vanilla.py`,
+  `hvcc_scope.py`, `gen_objects.py`, `pd_src.sh`: the migration rule keeps a generator outside `tests/`), the
+  layering guard and LLVM-bump check, the self-tests of what stays, the tools (`mkprobe.py`, `blockers.py`,
+  `irdiff_mode.sh`, `aeabi_census.py`, `loop_census.py`, `ext_descgen.py`, `wasm_candidate.sh`, `owl/`), the forms
+  tables (`ci/where.py`'s data) and the 48 unit-test probes of `forms/probes/`.
+- `harness/testdata/`: the 40 corpus and leg entries (the 42 of 7.3 less step 13's two), the 4 self-test fixtures,
+  the 55 unit-test fixtures (Q5). No entry is read by a document alone.
+
+Each may stay because it is an end-to-end run (or its runner, library or input) over the corpus, the Patch Library
+or FascinationMachine, a generator of the suite or of a document, a unit test's or a self-test's input, or a tool
+no gate runs as a checker; none is a task probe judged by a leg of its own.
