@@ -1,8 +1,10 @@
-//! A control float into a signal inlet of `vcf~` (inlets 0 / 1), `samphold~` (inlets 0 / 1) or `bp~` (inlet 0)
-//! ([`pd_sigscalar_inlet`]): libpd / pdlang mode keep it as the inlet's Pd scalar, a message-driven `sig~ 0` that
-//! [`insert_binop_vars`] puts in front of the inlet, when no signal is connected there; with a signal connected the
-//! float is ignored (dropped, with its warning), as in Pd; hvcc mode drops it as before. The rows vs libpd: the
-//! compliance suite's p340 rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj/p340*`).
+//! A control float into a signal inlet of `vcf~` (inlets 0 / 1), `samphold~` (inlets 0 / 1), `bp~` (inlet 0) or a
+//! unary class (inlet 0, [`pd_unary_sigscalar`]) ([`pd_sigscalar_inlet`]): libpd / pdlang mode keep it as the inlet's
+//! Pd scalar, a message-driven `sig~ 0` that [`insert_binop_vars`] puts in front of the inlet, when no signal is
+//! connected there; with a signal connected the float is ignored (dropped, with its warning), as in Pd; hvcc mode
+//! drops it as before (the unary classes: refuses it). The filters' left-inlet methods ([`pd_sigmeth_inlets`]). The
+//! rows vs libpd: the compliance suite's p340 rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj/p340*`) and its
+//! covsigin rows (`tests/cases/covsigin.mk`).
 
 use super::*;
 use crate::pdparse::CompatMode;
@@ -496,4 +498,192 @@ fn a_method_from_a_delay_is_a_queue_cell() {
             );
         }
     }
+}
+
+/// The unary classes' inlet 0 (`pd_unary_sigscalar`), one creation text each.
+const UNARY: [&str; 16] = [
+    "rsqrt~",
+    "sqrt~",
+    "wrap~",
+    "mtof~",
+    "ftom~",
+    "dbtorms~",
+    "rmstodb~",
+    "dbtopow~",
+    "powtodb~",
+    "exp~",
+    "abs~",
+    "cos~",
+    "tabread~ t",
+    "tabread4~ t",
+    "hip~ 100",
+    "lop~ 1000",
+];
+
+/// A float into a unary class's main inlet with no signal there is its Pd scalar (a message-driven `sig~ 0`); beside
+/// a signal it is ignored, with its warning.
+#[test]
+fn a_float_into_a_unary_class_is_its_scalar() {
+    for mode in PD_MODES {
+        for obj in UNARY {
+            let (q, w) = drop_plain_inlet_messages_named(&pp(obj, 0, false, mode));
+            assert!(w.is_empty(), "{:?} {}: {:?}", mode, obj, w);
+            let r = insert_binop_vars(&q);
+            let sigs = new_sigs(&r);
+            assert_eq!(sigs.len(), 1, "{:?} {}: one sig~", mode, obj);
+            assert_eq!(format!("{:?}", sigs[0].args), "[Num(0.0)]", "{}", obj);
+            assert!(r
+                .edges
+                .iter()
+                .any(|e| e.src_node == 4 && e.dst_node == sigs[0].index && e.dst_inlet == 0));
+            assert!(r
+                .edges
+                .iter()
+                .any(|e| e.src_node == sigs[0].index && e.dst_node == 0 && e.dst_inlet == 0));
+            assert!(!r.edges.iter().any(|e| e.src_node == 4 && e.dst_node == 0));
+            let (q, w) = drop_plain_inlet_messages_named(&pp(obj, 0, true, mode));
+            assert_eq!(w.len(), 1, "{:?} {}: {:?}", mode, obj, w);
+            assert!(!q.edges.iter().any(|e| e.src_node == 4 && e.dst_node == 0));
+            assert!(new_sigs(&insert_binop_vars(&q)).is_empty(), "{}", obj);
+        }
+    }
+    // hvcc mode: the edge is kept (the control plan refuses it).
+    for obj in UNARY {
+        let (q, w) = drop_plain_inlet_messages_named(&pp(obj, 0, false, CompatMode::Hvcc));
+        assert!(w.is_empty(), "{}: {:?}", obj, w);
+        assert!(q.edges.iter().any(|e| e.src_node == 4 && e.dst_node == 0));
+        assert!(new_sigs(&insert_binop_vars(&q)).is_empty(), "{}", obj);
+    }
+}
+
+/// A `set` source into a `tabread~` keeps its edge (the reader's own lowering of `set`); only the float box goes
+/// through the `sig~`.
+#[test]
+fn a_set_into_a_table_reader_keeps_its_edge() {
+    for mode in PD_MODES {
+        let p = pm(
+            &["tabread~ t", "loadbang", "msg 2", "msg set u", "dac~"],
+            &[
+                (1, 0, 2, 0),
+                (1, 0, 3, 0),
+                (2, 0, 0, 0),
+                (3, 0, 0, 0),
+                (0, 0, 4, 0),
+            ],
+            mode,
+        );
+        let (q, w) = drop_plain_inlet_messages_named(&p);
+        assert!(w.is_empty(), "{:?}", w);
+        let r = insert_binop_vars(&q);
+        let v = r
+            .nodes
+            .iter()
+            .find(|n| n.name == "sig~" && n.index > 4)
+            .expect("a sig~");
+        assert!(r
+            .edges
+            .iter()
+            .any(|e| e.src_node == 2 && e.dst_node == v.index));
+        assert!(r.edges.iter().any(|e| e.src_node == 3 && e.dst_node == 0));
+    }
+}
+
+/// `hip~`'s `ft1` and `clear`, `lop~`'s `clear`: carriers (`HipFc` with the creation cutoff, taking the right inlet's
+/// floats on inlet 0 and `ft1` on inlet 1; `ClearGen`); `osc~` / `phasor~` `ft1`: a `route ft1` into the phase inlet 1.
+#[test]
+fn hip_lop_osc_phasor_methods() {
+    use SigMethRole::*;
+    for mode in PD_MODES {
+        // hip~ with `ft1 800` and `clear` beside a signal, and 500 into its right inlet (node 5).
+        let p = pm(
+            &[
+                "hip~ 100",
+                "osc~ 300",
+                "loadbang",
+                "msg ft1 800",
+                "dac~",
+                "msg 500",
+                "msg clear",
+            ],
+            &[
+                (1, 0, 0, 0),
+                (2, 0, 3, 0),
+                (3, 0, 0, 0),
+                (5, 0, 0, 1),
+                (6, 0, 0, 0),
+                (0, 0, 4, 0),
+            ],
+            mode,
+        );
+        let (q, w) = drop_plain_inlet_messages_named(&p);
+        assert!(w.is_empty(), "{:?}", w);
+        let cs = carriers(&q);
+        assert_eq!(cs.len(), 2);
+        assert_eq!(sigmeth_role(&q, cs[0].index), Some(HipFc));
+        assert_eq!(sigmeth_role(&q, cs[1].index), Some(ClearGen));
+        assert_eq!(format!("{:?}", cs[0].args), "[Num(100.0)]");
+        let has = |s: usize, d: usize, i: usize| {
+            q.edges
+                .iter()
+                .any(|e| e.src_node == s && e.dst_node == d && e.dst_inlet == i)
+        };
+        assert!(has(5, cs[0].index, 0) && has(3, cs[0].index, 1) && has(6, cs[1].index, 0));
+        assert!(has(cs[0].index, 0, 2) && has(cs[1].index, 0, 3));
+        assert!(!q
+            .edges
+            .iter()
+            .any(|e| e.dst_node == 0 && matches!(e.src_node, 3 | 5 | 6)));
+        // lop~ `clear` with no signal into it: its carrier, and no scalar `sig~`.
+        let p = pm(
+            &["lop~ 1000", "loadbang", "msg clear", "dac~"],
+            &[(1, 0, 2, 0), (2, 0, 0, 0), (0, 0, 3, 0)],
+            mode,
+        );
+        let (q, w) = drop_plain_inlet_messages_named(&p);
+        assert!(w.is_empty(), "{:?}", w);
+        let cs = carriers(&q);
+        assert_eq!(cs.len(), 1);
+        assert_eq!(sigmeth_role(&q, cs[0].index), Some(ClearGen));
+        assert!(!q.edges.iter().any(|e| e.src_node == 2 && e.dst_node == 0));
+        let r = insert_binop_vars(&q);
+        assert!(!r
+            .nodes
+            .iter()
+            .any(|n| n.name == "sig~" && n.body.is_empty()));
+        for obj in ["osc~ 440", "phasor~ 100"] {
+            let (q, w) = drop_plain_inlet_messages_named(&pm(
+                &[obj, "loadbang", "msg ft1 0.25", "dac~"],
+                &[(1, 0, 2, 0), (2, 0, 0, 0), (0, 0, 3, 0)],
+                mode,
+            ));
+            assert!(w.is_empty(), "{:?}", w);
+            let r = q.nodes.iter().find(|n| n.name == "route").expect("a route");
+            assert!(q
+                .edges
+                .iter()
+                .any(|e| e.src_node == r.index && e.dst_node == 0 && e.dst_inlet == 1));
+            assert!(carriers(&q).is_empty());
+        }
+        // A box that passes on what it receives (`unpack`) into osc~ gets no route.
+        let (q, _) = drop_plain_inlet_messages_named(&pm(
+            &["osc~", "loadbang", "msg 220 0.5", "unpack 0 0", "dac~"],
+            &[(1, 0, 2, 0), (2, 0, 3, 0), (3, 0, 0, 0), (0, 0, 4, 0)],
+            mode,
+        ));
+        assert!(!q.nodes.iter().any(|n| n.name == "route"));
+    }
+    let act = |role: SigMethRole, sel: &str, num: bool| {
+        sigmeth_act(role, sel, move |i| match (i, num) {
+            (1, true) => MethArg::Num,
+            (0, _) => MethArg::Sym,
+            _ => MethArg::Missing,
+        })
+    };
+    assert_eq!(act(HipFc, "ft1", true), Some(SigMethAct::Arg(1)));
+    assert_eq!(act(HipFc, "ft1", false), None);
+    assert_eq!(act(HipFc, "clear", false), None);
+    assert_eq!(act(ClearGen, "clear", false), Some(SigMethAct::Inc));
+    assert_eq!(act(ClearGen, "clear", true), Some(SigMethAct::Inc));
+    assert_eq!(act(ClearGen, "ft1", true), None);
+    assert!(HipFc.takes_floats() && !ClearGen.takes_floats());
 }

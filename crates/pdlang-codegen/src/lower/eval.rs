@@ -422,7 +422,9 @@ pub(super) fn eval_node<'ctx>(
                 };
                 // libpd / pdlang mode: a lowered `clear` (its count carrier; the seen count is word 2).
                 if let Some(n) = sig.memo_key().as_node() {
-                    sigmeth_clear(module, builder, f32t, i32t, cache, n, 0, l.ym_ptr, "pdlop_m");
+                    sigmeth_clear(
+                        module, builder, f32t, i32t, cache, n, 0, l.ym_ptr, "pdlop_m",
+                    );
                 }
                 return {
                     let run = pd_tick_run(cache);
@@ -548,7 +550,9 @@ pub(super) fn eval_node<'ctx>(
                     None => (k, l.g.expect("constant pd hip~ slot has normal")),
                 };
                 if let Some(n) = sig.memo_key().as_node() {
-                    sigmeth_clear(module, builder, f32t, i32t, cache, n, 1, l.ym_ptr, "pdhip_m");
+                    sigmeth_clear(
+                        module, builder, f32t, i32t, cache, n, 1, l.ym_ptr, "pdhip_m",
+                    );
                 }
                 let run = pd_tick_run(cache);
                 let y = pd_hip_step(builder, f32t, i32t, l.ym_ptr, z, coef, normal, run);
