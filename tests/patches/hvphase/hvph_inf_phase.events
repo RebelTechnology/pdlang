@@ -1,0 +1,6 @@
+0 float Ph 0.5
+0 float Big 0.25
+4096 float Ph 10
+4096 float Big 16777220
+8192 float Big 1e+30
+12288 float Big -1e+30

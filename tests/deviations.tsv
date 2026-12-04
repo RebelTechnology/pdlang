@@ -331,7 +331,6 @@ e02_sig_into_phase-hvcc	refused	hvcc mode refuses a signal `osc~` with a mixed o
 e09_sig_inlet1-hvcc	refused	hvcc mode refuses a `dac~` channel pdlang does not render or verify, or a message into an inlet hvcc's `sig~` / `osc~` lack	docs/HVCC-SCOPE.md
 e10_osc_inlet2-hvcc	refused	hvcc mode refuses a `dac~` channel pdlang does not render or verify, or a message into an inlet hvcc's `sig~` / `osc~` lack	docs/HVCC-SCOPE.md
 e11_sig_symarg-hvcc	refused	hvcc mode refuses a `dac~` channel pdlang does not render or verify, or a message into an inlet hvcc's `sig~` / `osc~` lack	docs/HVCC-SCOPE.md
-e12_osc_phase_one-hvcc	refused	hvcc mode refuses a `dac~` channel pdlang does not render or verify, or a message into an inlet hvcc's `sig~` / `osc~` lack	docs/HVCC-SCOPE.md
 re1_dac_11-hvcc	refused	hvcc mode refuses two `dac~` inlets on one channel, a channel outside stereo, or a message into a signal-only object	docs/HVCC-SCOPE.md
 re2_dac_ch3-hvcc	refused	hvcc mode refuses two `dac~` inlets on one channel, a channel outside stereo, or a message into a signal-only object	docs/HVCC-SCOPE.md
 re3_msg_into_abs-hvcc	refused	hvcc mode refuses two `dac~` inlets on one channel, a channel outside stereo, or a message into a signal-only object	docs/HVCC-SCOPE.md
@@ -451,7 +450,6 @@ r58_06_nonnumeric_min-hvcc	refused	hvcc mode refuses a host parameter declaratio
 r58_07_owl_min_missing_value-hvcc	refused	hvcc mode refuses a host parameter declaration hvcc rejects (conflicting or out-of-range attributes, a bad name) or a send into one pdlang does not lower	docs/DESIGN-host-abi.md
 r58_08_bad_name-hvcc	refused	hvcc mode refuses a host parameter declaration hvcc rejects (conflicting or out-of-range attributes, a bad name) or a send into one pdlang does not lower	docs/DESIGN-host-abi.md
 r58_09_conflicting_kinds-hvcc	refused	hvcc mode refuses a host parameter declaration hvcc rejects (conflicting or out-of-range attributes, a bad name) or a send into one pdlang does not lower	docs/DESIGN-host-abi.md
-r59_01_param_to_osc_phase-hvcc	refused	hvcc mode refuses a host parameter into an `osc~` phase or a mixed signal / control binop inlet, which hvcc rejects or pdlang does not lower	docs/DESIGN-host-abi.md
 r59_04_param_mixed_inlet-hvcc	refused	hvcc mode refuses a host parameter into an `osc~` phase or a mixed signal / control binop inlet, which hvcc rejects or pdlang does not lower	docs/DESIGN-host-abi.md
 p61b_adc_var_binop-hvcc	refused	hvcc mode refuses a `print` reached from a scheduled `del` bang beside `adc~`: its run-time timestamp is not modelled	docs/DESIGN-control.md
 r62_01_passthru_zero-hvcc	refused	hvcc mode refuses a signal sub-patch whose `inlet~` / `outlet~` hvcc fills with its zero buffer or a message through one, which pdlang does not lower	docs/DESIGN-control-runtime.md
@@ -493,8 +491,6 @@ f92_bz01-hvcc	refused	hvcc mode refuses a connection to an inlet or outlet hvcc'
 f92_bz02-hvcc	refused	hvcc mode refuses a connection to an inlet or outlet hvcc's abstraction lacks (hv2ir rejects it), or a signal into a scalar-argument binop's right inlet	docs/HVCC-SCOPE.md
 f92_bz03-hvcc	refused	hvcc mode refuses a connection to an inlet or outlet hvcc's abstraction lacks (hv2ir rejects it), or a signal into a scalar-argument binop's right inlet	docs/HVCC-SCOPE.md
 f92_bz10-hvcc	refused	hvcc mode refuses a connection to an inlet or outlet hvcc's abstraction lacks (hv2ir rejects it), or a signal into a scalar-argument binop's right inlet	docs/HVCC-SCOPE.md
-e93_hostr_osc_phase-hvcc	refused	hvcc mode refuses a host receive into an `osc~` phase inlet, which pdlang does not lower	docs/DESIGN-control-runtime.md
-c95n_runtime_phase-hvcc	refused	hvcc mode refuses a run-time message into a `phasor~` phase inlet, which pdlang does not lower	docs/DESIGN-control-runtime.md
 ds14_cascade_s_chain_delay-hvcc	refused	hvcc mode refuses a signal send fed by a delay read in a patch with cascaded delay lines: their order is not verified	docs/DESIGN-delay.md
 e97m_delread_time_host-hvcc	refused	hvcc mode refuses a host parameter into a signal object the queue does not drive (`delread~` time, `hip~` input)	docs/DESIGN-control-runtime.md
 e97n_hip_in0_host-hvcc	refused	hvcc mode refuses a host parameter into a signal object the queue does not drive (`delread~` time, `hip~` input)	docs/DESIGN-control-runtime.md

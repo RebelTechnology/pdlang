@@ -1,0 +1,6 @@
+0 float Ph 0.3
+2048 float Ph 1
+4096 bang Go
+6144 float Ph 2
+8192 bang Gt
+10240+0.5 bang Go

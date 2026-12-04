@@ -1,12 +1,11 @@
 # hvcc mode's refusals: each patch is a shape hvcc mode refuses, with a diagnostic naming the box and the cause
 # (hvcc rejects it too, or its hvcc behaviour is not verified). Every row compiles the patch natively in hvcc mode
 # and passes when the compile is refused with today's diagnostic text (no golden: nothing renders). A reworded
-# diagnostic fails its row: update the text here, never the patch. Two patches refuse only when their plain
-# receives are exposed to the host, as every hvcc parity build exposes them (their RECEIVE_ALL arguments).
+# diagnostic fails its row: update the text here, never the patch. One patch refuses only when its plain
+# receives are exposed to the host, as every hvcc parity build exposes them (its RECEIVE_ALL argument).
 
 # The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments"), each written only where it
 # deviates from the default.
-RECEIVE_ALL.e93_hostr_osc_phase := 1
 RECEIVE_ALL.h100_del_extra_args := 1
 
 # delay lines
@@ -90,9 +89,6 @@ e10_osc_inlet2-hvcc:
 
 e11_sig_symarg-hvcc:
 	refused $@ $^ '`sig~` (object 2): a message-driven sig~ needs no creation arg or one number'
-
-e12_osc_phase_one-hvcc:
-	refused $@ $^ '`osc~` (object 2): osc~ phase 2 wraps to a value whose (uint32)(p * 2^32) is undefined in C (non-finite or exactly 1.0)'
 
 re1_dac_11-hvcc:
 	refused $@ $^ 'dac~ (object 2) inlets 0 and 1 both write channel 1: two dac~ inlets on one channel are not verified against hvcc'
@@ -470,9 +466,6 @@ r58_08_bad_name-hvcc:
 r58_09_conflicting_kinds-hvcc:
 	refused $@ $^ '`r` (object 0): parameter `X` has conflicting extern types (param != event): hvcc rejects it too'
 
-r59_01_param_to_osc_phase-hvcc:
-	refused $@ $^ '`osc~` (object 1): a run-time message into the phase inlet of `osc~` is not lowered (the run-time control queue drives an osc~'"'"'s frequency inlet only; hvcc accepts it)'
-
 r59_04_param_mixed_inlet-hvcc:
 	refused $@ $^ '`*~` (object 2): a signal binop inlet has both a signal and a control connection (hvcc rejects it: "A binary operator cannot have both a signal and control connection to the same inlet")'
 
@@ -604,13 +597,6 @@ f92_bz03-hvcc:
 
 f92_bz10-hvcc:
 	refused $@ $^ '*~ (object 2) has no scalar arg and no signal on inlet 1: `*~` (object 1) is deleted by hvcc with its connections (its k is 0 and nothing is connected to its right inlet): the effect on object 2 inlet 1 (*~) is not modelled'
-
-# host parameters
-e93_hostr_osc_phase-hvcc:
-	refused $@ $^ '`osc~` (object 4): a run-time message into the phase inlet of `osc~` is not lowered (the run-time control queue drives an osc~'"'"'s frequency inlet only; hvcc accepts it)'
-
-c95n_runtime_phase-hvcc:
-	refused $@ $^ '`phasor~` (object 1): a run-time message into the phase inlet of `phasor~` whose value is only known at run time is not lowered (hvcc wraps it with unbounded `while` loops before (uint32)(p * 2^32); the run-time control queue lowers a constant phase only; hvcc accepts it)'
 
 # delay lines
 ds14_cascade_s_chain_delay-hvcc:
