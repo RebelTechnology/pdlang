@@ -10,7 +10,7 @@ use super::{
 
 // ---------------------------------------------------------------------------------------------
 // Cycle 51 (B19 step 14, D101): hvcc's GUI value objects, desugared the way pd2hv builds them
-// (harness/testdata/gui-cycle51/hvcc_quotes.txt [G1]-[G12]).
+// (5d0d5ee1:harness/testdata/gui-cycle51/hvcc_quotes.txt [G1]-[G12]).
 // ---------------------------------------------------------------------------------------------
 
 /// PdParser.py `arg_index` [G1]: (class, send arg index, receive arg index) of the GUIs pd2hv
@@ -54,7 +54,7 @@ fn gui_name(a: Option<&str>, none: &str) -> Result<Option<String>, ()> {
 /// Cycle 56 (w1-cyclone): hvcc's handling of a MESSAGE into a cyclone bitwise abstraction
 /// (`bitand~` `bitor~` `bitxor~` `bitnot~`, libs/cyclone/*.pd: `inlet~` -> `__bit_*~f` only). Its
 /// generated C builds such a message and sends it nowhere (test-bit-and's `mode $1`,
-/// `harness/testdata/cyclone-cycle56/hvcc_gen_C.txt`), so the edge is dropped. A message box or an
+/// `5d0d5ee1:harness/testdata/cyclone-cycle56/hvcc_gen_C.txt`), so the edge is dropped. A message box or an
 /// unnamed radio (`vradio` / `hradio`, every name `empty`) whose EVERY outgoing edge led only to
 /// such dropped edges then has no effect at all and is removed with its incoming edges, repeatedly
 /// (test-bit-and's `1` -> `vradio` -> `mode $1`). A patch without such an edge is returned unchanged.
@@ -1720,7 +1720,7 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
 }
 
 /// Cycle 57 (w1-cyclone2, B65 a): pd2hv's `PdBinopObject.validate_configuration` ([P2],
-/// `harness/testdata/cyclone2-cycle57/hvcc_quotes.txt`) for the cyclone COMPARISON binops
+/// `5d0d5ee1:harness/testdata/cyclone2-cycle57/hvcc_quotes.txt`) for the cyclone COMPARISON binops
 /// (`>~` `greaterthan~` ... `notequals~`): an inlet fed ONLY by control connections gets an
 /// inserted `var 0` (= `sig~ 0`), every control connection into that inlet re-pointed at its
 /// inlet 0 and the var wired into the binop's inlet — the left inlet always, the right inlet
@@ -2285,7 +2285,7 @@ fn pd_clip_cells(patch: &Patch, todo: &[(usize, f64, f64)]) -> Patch {
     p
 }
 
-/// Cycle 97 (w2-hpsig, TralfamadorianDelay's `r Orbit1Length -> lop~ 0.6`, quotes `harness/testdata/hpsig-cycle97/
+/// Cycle 97 (w2-hpsig, TralfamadorianDelay's `r Orbit1Length -> lop~ 0.6`, quotes `35ea9b65:harness/evidence/hpsig-cycle97/
 /// hvcc_quotes97.txt` HP20-HP23): a `lop~` is a `PdLibSignalGraph`, whose `validate_configuration` adds a `var 0` in front of
 /// its inlet 0 when that inlet has CONTROL connections and no signal connection (HP21), and re-points the control connections
 /// to the var (appended, in the inlet's connection order). pdlang's message-driven `sig~ 0` is that var, so the rewrite is the
@@ -2685,7 +2685,7 @@ pub fn binop_arg_warnings_named(patch: &Patch) -> Vec<Warning> {
 /// patch. A GUI whose hvcc reading is proven is rewritten; every other GUI is left exactly as it
 /// was, so its pre-cycle-51 refusal fires unchanged (B26).
 /// * `floatatom` ([G2]: libs/pd/floatatom.pd `inlet -> f $1 -> outlet`; hvcc's generated C
-///   initialises that `__var` to 0.0, measured in gui-cycle51/hvcc_gen_C.txt) -> `f` (init 0).
+///   initialises that `__var` to 0.0, measured in 5d0d5ee1:harness/testdata/gui-cycle51/hvcc_gen_C.txt) -> `f` (init 0).
 /// * `nbx` `hsl` `vsl` `hradio` `vradio` `knob`, and `popmenu` in hvcc mode ([G8] [G9]:
 ///   `inlet -> float 0 -> outlet`; no limits, no init flag, no clamping) -> `float 0`.
 /// * `bng` / `tgl` keep their cycle-43 / cycle-47 library expansions; only their names are

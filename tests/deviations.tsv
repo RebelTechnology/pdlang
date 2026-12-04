@@ -1895,3 +1895,11 @@ fbat-f87_ct24-hvcc	refused	the forms batches' probe f87_ct24 (`ctlout`): hvcc mo
 fbat-f87_no25-libpd	refused	the forms batches' probe f87_no25 (`noteout`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f87_no25-pdlang	refused	the forms batches' probe f87_no25 (`noteout`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f87_no25-hvcc	refused	the forms batches' probe f87_no25 (`noteout`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+jbat-pbs_denorm-libpd	refused	the step-10 probe bitsafe-cycle191/pbs_denorm (`bitsafe~`): libpd mode does not lower the class (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jbat-pbs_denorm-pdlang	refused	the step-10 probe bitsafe-cycle191/pbs_denorm (`bitsafe~`): pdlang mode does not lower the class (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jbat-v3_sel_route_pack_unpack_mixed-libpd	refused	the step-10 probe ctlvalue-cycle43/v3_sel_route_pack_unpack_mixed (`pack`): libpd mode refuses a mistyped atom into a `pack` symbol slot (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jbat-v3_sel_route_pack_unpack_mixed-pdlang	refused	the step-10 probe ctlvalue-cycle43/v3_sel_route_pack_unpack_mixed (`pack`): pdlang mode refuses a mistyped atom into a `pack` symbol slot (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jbat-pexl145e_bng-libpd	refused	the step-10 probe exprleg-cycle145/pexl145e_bng (`bng`): libpd mode refuses a `bng` with an input (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jbat-pexl145e_bng-pdlang	refused	the step-10 probe exprleg-cycle145/pexl145e_bng (`bng`): pdlang mode refuses a `bng` with an input (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jbat-pexl145e_bng-hvcc	refused	the step-10 probe exprleg-cycle145/pexl145e_bng (`bng`): hvcc mode refuses a `bng` with an input (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jbat-nj75_overlapping_gate_pair_pipe-hvcc	warned	a metro's count through two overlapping `spigot` gates into one `pipe`: hvcc's own C asserts (`__delay` cannot track more than 8 messages), so no hvcc golden exists; hvcc mode keeps 8 as hvcc's pool does and warns (`delay-pool-cap`)	docs/CLI.md

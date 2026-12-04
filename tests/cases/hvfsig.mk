@@ -2553,7 +2553,7 @@ hvfsig-f82_vc24-hvcc: golden/hvcc/hvfsig-f82_vc24.out
 	trace $@ $^
 	fma $@ $^
 
-# `bp~` / `hip~` / `sig~` / `osc~` / `phasor~` list probes, and plain-`inlet~` rows of the batch-12 filters (b82_*, f81_*; their probes harness/testdata/bp-cycle82/probes/).
+# `bp~` / `hip~` / `sig~` / `osc~` / `phasor~` list probes, and plain-`inlet~` rows of the batch-12 filters (b82_*, f81_*; their probes 5d0d5ee1:harness/testdata/bp-cycle82/probes/).
 hvfsig-f81_bp14-hvcc: golden/hvcc/hvfsig-f81_bp14.out
 	exact $@ $^
 	trace $@ $^
@@ -2695,7 +2695,7 @@ hvfsig-f83_da18-hvcc: golden/hvcc/hvfsig-f83_da18.out
 	trace $@ $^
 	fma $@ $^
 
-# `lop~` / `hip~` / `vcf~` list probes, and batch 10's `-~`, `/~`, `max~`, `min~` with a list or a second signal into the right inlet (b82_*, b83_*: harness/testdata/bp-cycle82/, lists-cycle83/; f79_*).
+# `lop~` / `hip~` / `vcf~` list probes, and batch 10's `-~`, `/~`, `max~`, `min~` with a list or a second signal into the right inlet (b82_*, b83_*: 5d0d5ee1:harness/testdata/bp-cycle82/, lists-cycle83/; f79_*).
 hvfsig-f79_sb10-hvcc: golden/hvcc/hvfsig-f79_sb10.out
 	exact $@ $^
 	trace $@ $^
@@ -4359,7 +4359,7 @@ hvfsig-f88_bn24-hvcc: golden/hvcc/hvfsig-f88_bn24.out
 	trace $@ $^
 	fma $@ $^
 
-# The batch-19 forms of the six cyclone comparisons pdlang once refused (ids 03 04 10 13 15 16 17 18 20 21 of each), then the own probes f90_cy01..cy15 (harness/testdata/cyccmp-cycle90/probes/).
+# The batch-19 forms of the six cyclone comparisons pdlang once refused (ids 03 04 10 13 15 16 17 18 20 21 of each), then the own probes f90_cy01..cy15 (5d0d5ee1:harness/testdata/cyccmp-cycle90/probes/).
 hvfsig-f88_lt03-hvcc: golden/hvcc/hvfsig-f88_lt03.out
 	exact $@ $^
 	trace $@ $^
@@ -4936,7 +4936,7 @@ hvfsig-f91_cb16-hvcc: golden/hvcc/hvfsig-f91_cb16.out
 	trace $@ $^
 	fma $@ $^
 
-# The rows an older ARM `vfma.f32` structural check failed although their audio matched hvcc's: `cos~` of a constant `sig~` (f80_cs18 f80_cs19), `czero~` (f81_cz*), `czero_rev~` (f81_cr*) and a `delread4~` / `vd~` probe (j86b, harness/testdata/judge-probes-cycle86/probes/).
+# The rows an older ARM `vfma.f32` structural check failed although their audio matched hvcc's: `cos~` of a constant `sig~` (f80_cs18 f80_cs19), `czero~` (f81_cz*), `czero_rev~` (f81_cr*) and a `delread4~` / `vd~` probe (j86b, 5d0d5ee1:harness/testdata/judge-probes-cycle86/probes/).
 hvfsig-f80_cs18-hvcc: golden/hvcc/hvfsig-f80_cs18.out
 	exact $@ $^
 	trace $@ $^
@@ -5410,7 +5410,7 @@ hvfsig-e09_throw_delwrite-hvcc: golden/hvcc/hvfsig-e09_throw_delwrite.out
 	trace $@ $^
 	fma $@ $^
 
-# In-patch run-time routes for the control edges the run-time queue drives: a `snapshot~` into a `sig~` var on a `*~`'s right inlet, a control into `lop~`'s inlet 0 (hp97*: harness/testdata/hpsig-cycle97/probes/).
+# In-patch run-time routes for the control edges the run-time queue drives: a `snapshot~` into a `sig~` var on a `*~`'s right inlet, a control into `lop~`'s inlet 0 (hp97*: 5d0d5ee1:harness/testdata/hpsig-cycle97/probes/).
 hvfsig-hp97b_snap_sig_inpatch-hvcc: golden/hvcc/hvfsig-hp97b_snap_sig_inpatch.out
 	exact $@ $^
 	trace $@ $^
@@ -5791,7 +5791,7 @@ hvfsig-f99b_e01-hvcc: golden/hvcc/hvfsig-f99b_e01.out
 	trace $@ $^
 	fma $@ $^
 
-# A control-only `pd` sub-patch beside root signal objects, each canvas numbered and connected on its own as hvcc does (d3c_*: harness/testdata/d3-cycle100/probes/; d3c_h01 loads the abstraction d3c_h01sub.pd).
+# A control-only `pd` sub-patch beside root signal objects, each canvas numbered and connected on its own as hvcc does (d3c_*: 5d0d5ee1:harness/testdata/d3-cycle100/probes/; d3c_h01 loads the abstraction d3c_h01sub.pd).
 hvfsig-d3c_a00-hvcc: golden/hvcc/hvfsig-d3c_a00.out
 	exact $@ $^
 	trace $@ $^

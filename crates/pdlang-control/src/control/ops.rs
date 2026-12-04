@@ -247,7 +247,7 @@ pub(crate) fn pd_log2(f1: f32, f2: f32) -> f32 {
 /// `self.__k = 0.0` when there is no arg and `to_hv` passes `{"k": self.__k}`
 /// EXPLICITLY, so heavy.lang.json's defaults (`/` 1, `mod` / `%` 1) are never
 /// used: hvcc generates `cBinop_k_onMessage(_c, NULL, HV_BINOP_DIVIDE, 0.0f, ..)`
-/// for a bare `[/]` (cycle 42, evidence ctlmath-cycle42; the cycle-40 value 1
+/// for a bare `[/]` (cycle 42, evidence 35ea9b65:harness/evidence/ctlmath-cycle42.txt; the cycle-40 value 1
 /// for `/` was wrong). The two abstractions take theirs from the abstraction:
 /// `libs/pd/div.pd` `@hv_arg \$1 k float 1 false`, `libs/pd/atan2.pd` a bare
 /// `@hv_obj __atan2` (heavy.ir.json `__atan2` `y` default 1).

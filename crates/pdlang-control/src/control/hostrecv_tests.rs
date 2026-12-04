@@ -220,7 +220,7 @@ fn symbol_hash_only_as_a_send_name() {
 }
 
 /// desugar_gui keeps a GUI whose receive name has no sender only if it has an outgoing edge
-/// and cannot reach a signal object. Cycle 93 (B-OP7 (c)): its generated `receive` (an ordinary one, quotes gui-cycle51 G4
+/// and cannot reach a signal object. Cycle 93 (B-OP7 (c)): its generated `receive` (an ordinary one, quotes 5d0d5ee1:harness/testdata/gui-cycle51/hvcc_quotes.txt G4
 /// G7) is a host receiver on the queue; a diagnostic names the GUI box.
 #[test]
 fn gui_hostless_receive() {

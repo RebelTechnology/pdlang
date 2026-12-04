@@ -59,7 +59,7 @@ pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
     }
     Some(match nm {
         // Cycle 61 (B66): `adc~` left this list: it is a signal source (no control inlet or outlet in
-        // hvcc, quotes adc-cycle61 [P3]), lowered by lower on the ctx ABI; the render ABI refuses it
+        // hvcc, quotes 5d0d5ee1:harness/testdata/adc-cycle61/hvcc_quotes.txt [P3]), lowered by lower on the ctx ABI; the render ABI refuses it
         // there ("driven by `adc~`"), so a control patch containing one no longer fails here.
         "r" | "receive" | "inlet" | "notein" | "ctlin" | "bendin" | "pgmin" | "touchin" | "key"
         | "keyup" | "hslider" | "vslider" | "hsl" | "vsl" | "nbx" | "tgl" | "toggle" | "hradio"

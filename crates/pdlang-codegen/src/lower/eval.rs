@@ -1715,7 +1715,7 @@ pub(super) fn eval_node<'ctx>(
                     //   yr = xr - (b2*ymr - b3*ymi);  yi = xi - (b2*ymi + b3*ymr);
                     //   ymr = yr; ymi = yi;     (ymr = ymi = 0 at sCPole_init)
                     // Cycle 69: vcf~'s inner `@hv_obj __cpole~f` takes its coefficients with NO neg
-                    // (quotes fm5-cycle69 [V1] [V2]).
+                    // (quotes 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [V1] [V2]).
                     let zero = f32t.const_float(0.0);
                     let raw = *kind == FilterKind::Vcf;
                     let neg = |a: Option<FloatValue<'ctx>>, n: &str| match a {

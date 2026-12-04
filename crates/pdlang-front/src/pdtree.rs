@@ -711,7 +711,7 @@ pub(crate) fn array_decls(f: &PdFile) -> Vec<pdparse::ArrayDecl> {
     for c in &f.canvases {
         for (ai, a) in c.arrays.iter().enumerate() {
             // B59: finalize_array runs at the canvas's `#X restore` or at the next `#X array`
-            // of the same canvas (gui-cycle51/hvcc_quotes.txt [B1] [B2] [B3]).
+            // of the same canvas (5d0d5ee1:harness/testdata/gui-cycle51/hvcc_quotes.txt [B1] [B2] [B3]).
             let finalized = c.restore.is_some() || ai + 1 < c.arrays.len();
             let rec = &f.records[a.rec];
             let mut values = Vec::new();
@@ -771,7 +771,7 @@ pub(crate) fn is_root_array_graph(f: &PdFile, c: &Canvas) -> bool {
 
 // ---------------------------------------------------------------------------------------------
 // S6 part 1 (cycle 48, D96): user abstractions, `$0` / `$N`, `#X declare -path`.
-// Quotes: harness/testdata/abstractions-cycle48/hvcc_quotes.txt [A1]-[A24].
+// Quotes: 5d0d5ee1:harness/testdata/abstractions-cycle48/hvcc_quotes.txt [A1]-[A24].
 // ---------------------------------------------------------------------------------------------
 
 // The `$0` cost table, measured by RUNNING hvcc's parser

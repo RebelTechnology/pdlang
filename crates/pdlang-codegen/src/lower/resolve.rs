@@ -764,7 +764,7 @@ fn resolve_osc(
         }
     }
     // Cycle 68 (w1-fm4, Rule E): a control edge into the phase inlet of an osc~ whose phase the run-time
-    // queue sets (its plan holds the phase cells; quotes fm4-cycle68 [O4] [O5]).
+    // queue sets (its plan holds the phase cells; quotes 5d0d5ee1:harness/testdata/fm4-cycle68/hvcc_quotes.txt [O4] [O5]).
     let q_phase = q_phase_driven(srp, src.index);
     if let Some(e) = patch.edges.iter().find(|e| {
         e.dst_node == src.index
@@ -990,7 +990,7 @@ fn resolve_adc(
     src: &pdparse::Node,
     srp: &SendRecvPlan,
 ) -> Result<Signal, String> {
-    // Cycle 61 (B66): hvcc's HLangAdc (quotes adc-cycle61 [P2] [P3] [V1]): no inlet, outlet k
+    // Cycle 61 (B66): hvcc's HLangAdc (quotes 5d0d5ee1:harness/testdata/adc-cycle61/hvcc_quotes.txt [P2] [P3] [V1]): no inlet, outlet k
     // reads input buffer `channels[k] - 1`. pd2hv refuses a control connection into adc~
     // ([P2] validate_configuration); heavy.lang.json's adc has no inlet at all, so ANY
     // incoming edge is refused here.
@@ -1042,7 +1042,7 @@ fn resolve_sig(patch: &Patch, src: &pdparse::Node, srp: &SendRecvPlan) -> Result
         .as_ref()
         .map(|c| c.sigs.iter().any(|x| x.0 == src.index))
         .unwrap_or(false);
-    // Cycle 97 (w2-hpsig, _LICH_2LFO_GATER's `snapshot~ -> *~ right` var, quotes hpsig-cycle97 HP16 HP17): a
+    // Cycle 97 (w2-hpsig, _LICH_2LFO_GATER's `snapshot~ -> *~ right` var, quotes 35ea9b65:harness/evidence/hpsig-cycle97/hvcc_quotes97.txt HP16 HP17): a
     // queue-lowered `snapshot~` has a CONTROL outlet -- its float is a message scheduled for the next sample -- so
     // an edge from one into a message-driven `sig~` is the message that sets the var, not a signal connection.
     let q_snap_src = |i: usize| {
@@ -2317,7 +2317,7 @@ fn resolve_simple_filter(
             // Inlet 1 is a CONTROL inlet (runtime cutoff) — out of scope, so any
             // edge into an inlet other than 0 is an honest hard error (C6).
             // Cycle 68 (w1-fm4, Rule D): except cutoff edges into a lop~ the run-time queue
-            // drives (its plan holds the gain / b cells; quotes fm4-cycle68 [L1]).
+            // drives (its plan holds the gain / b cells; quotes 5d0d5ee1:harness/testdata/fm4-cycle68/hvcc_quotes.txt [L1]).
             let q_lop = q_lop_driven(srp, src.index);
             // libpd / pdlang mode: a signal connection into the cutoff inlet is Pd's signal-cutoff lop~.
             let sig_cutoff = lop_has_signal_cutoff(patch, src.index);
@@ -3193,7 +3193,7 @@ fn resolve_vcf(
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, String> {
-    // Cycle 69 (w1-fm5, B-OP5 step 5): hvcc's `libs/pd/vcf~.pd` (quotes fm5-cycle69 [V1]), op for op as
+    // Cycle 69 (w1-fm5, B-OP5 step 5): hvcc's `libs/pd/vcf~.pd` (quotes 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [V1]), op for op as
     // its graph computes it (HV_SIMD_NONE; no fma applies inside it, [V12]):
     //   inlets (x order): 0 = `inlet~ in`, 1 = `inlet~ f` (centre frequency, a SIGNAL), 2 = `inlet q`
     //   w    = f * (6.28319 / sr)            *~ (13), right = the loadbang `/` (k-rate)

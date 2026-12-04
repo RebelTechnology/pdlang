@@ -1387,7 +1387,7 @@ fn bgm_feedback_close(
 // Cycle 53: the signal into each signal -> control object's inlet 0 (resolved after every
 // earlier tree, so no other patch's slot order changes). Only its SIGNAL connections count
 // (its messages are the control plan's); none = hvcc's zero buffer; a fan-in is refused.
-// Cycle 97 (w2-hpsig, _LICH_Margot_Chorus's `snapshot~` fed by three `*~`, quotes `harness/testdata/hpsig-cycle97/
+// Cycle 97 (w2-hpsig, _LICH_Margot_Chorus's `snapshot~` fed by three `*~`, quotes `35ea9b65:harness/evidence/hpsig-cycle97/
 // hvcc_quotes97.txt` HP16 HP40: HeavyGraph.cascade_expansion sums the SIGNAL connections of ANY inlet): a queue-lowered `snapshot~` (`fanin` = true) sums its signal connections as every other
 // signal inlet does, hvcc's left fold of `__add~f` in `InletOrder`'s order (only the signal edges count; the arming
 // messages are the control plan's). Every other signal -> control object keeps the cycle-53 refusal.
@@ -3202,7 +3202,7 @@ fn bgm_filt_user<'ctx>(
             }
         }
         FilterKind::Vcf => {
-            // Cycle 69 (w1-fm5): vcf~ (quotes fm5-cycle69 [V1]). Its own sr prefix (no other filter's
+            // Cycle 69 (w1-fm5): vcf~ (quotes 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [V1]). Its own sr prefix (no other filter's
             // IR moves): kw = (sr_f != 0) ? 6.28319f / sr_f : 0 (the loadbang `/` of msg `6.28319 $1`
             // <- samplerate~, cBinop DIVIDE [V10]); the q chain's three values are compile-time
             // constants (`control::vcf_q_values`); then `sCPole_init` ymr = ymi = 0.0f.

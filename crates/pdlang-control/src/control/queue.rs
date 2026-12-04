@@ -611,7 +611,7 @@ pub struct QEnv {
     pub target: u32,
 }
 
-/// Cycle 67 (w1-fm3, Rule C): one queue-lowered `snapshot~` (quotes fm3-cycle67 [S2]), in hvcc's signal order:
+/// Cycle 67 (w1-fm3, Rule C): one queue-lowered `snapshot~` (quotes 5d0d5ee1:harness/testdata/fm3-cycle67/hvcc_quotes.txt [S2]), in hvcc's signal order:
 /// its armed cell (f32 word, 0 = __HV_SAMPLE_NULL) and the target its queued float runs.
 #[derive(Clone, Debug, PartialEq)]
 pub struct QSnap {

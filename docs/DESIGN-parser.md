@@ -143,7 +143,7 @@ For `#X obj x y CLASS args…` after `$`-resolution of CLASS and args [H8], pd2h
    then in every declared search path, **last added first** (`reversed(self.search_paths)`, [H4]); `search_paths[0]` is
    the root patch's dir [H5]. Meant to be skipped if that file is already on the call stack ([H19]) — **measured
    cycle 48: that guard never fires in the pinned hvcc** (`PdGraph.__init__` overwrites `_PdGraph__pd_path` with
-   `Path()`, `abstractions-cycle48/hvcc_quotes.txt` [A25]); a recursive abstraction (and a wrapper `print.pd` that uses
+   `Path()`, `5d0d5ee1:harness/testdata/abstractions-cycle48/hvcc_quotes.txt` [A25]); a recursive abstraction (and a wrapper `print.pd` that uses
    `print`) recurses until Python's limit and hvcc reports an error (`recursion_check.py`). `block~` is ignored BEFORE
    this step ([A7]).
 2. `libs/pd_converted/CLASS.hv.json`, 3. `libs/heavy_converted/CLASS.hv.json`, 4. `libs/pd/CLASS.pd`, 5. `libs/heavy/CLASS.pd`
@@ -307,7 +307,7 @@ pdparse's text as before, or `LoadError::Refused` = rc 15 with positioned clang-
 `parse_patch_file` on the ROOT text (a rejected root keeps its exact error), then an `Expander` walks the root's records
 in order (hvcc's parse order) with hvcc's state: the `$0` counter (root 1001), `search_paths` (`[0]` = the root file's
 dir; a root-canvas `#X declare -path D` of the root file appends `root/D` when it is a directory, AT that record), and the
-call stack. Per record (quotes `harness/testdata/abstractions-cycle48/hvcc_quotes.txt` [A1]–[A25]):
+call stack. Per record (quotes `5d0d5ee1:harness/testdata/abstractions-cycle48/hvcc_quotes.txt` [A1]–[A25]):
 * `#X obj x y CLASS args`: class + args `$`-resolved on the RAW atom text (`\$N` → `graph_args[N]`, missing → `0`);
   `block~` ignored; `CLASS.pd` looked up (own dir, then search paths last added first); found → a user-abstraction
   INSTANCE: its file is parsed (tree errors → refused, positioned in that file), `$0 = ++counter`, its records are
@@ -355,12 +355,12 @@ a user abstraction after a class whose `$0` cost depends on its args (`pdnam~`).
 
 **Landing.** `cycle48/w1-abstractions` (tip `1593e59`) merged with no conflict onto master `8f0a4a3` (B50's
 `control::check_lowered_classes` runs on the Patch the loader returns, so both apply). Predicted first
-(`harness/testdata/abstractions2-cycle49/predicted_merge.txt`), then measured vs a debug build of `8f0a4a3`: compare-bin
+(`5d0d5ee1:harness/testdata/abstractions2-cycle49/predicted_merge.txt`), then measured vs a debug build of `8f0a4a3`: compare-bin
 corpus 2388 / 0, corpus-errors 864 / 0, corpus-negative 336 / 0; rc scan 10 changes = the 5 cycle-48 files (all
 predicted); `ci/run.sh full` EXIT 0 on the merge code.
 
 **`print` left `DOLLAR_HELD` (B56 first half).** A `print` box's args are resolved like any `#X obj` arg ([D2] of
-`abstractions2-cycle49/hvcc_quotes.txt`: class AND args go through `__resolve_object_args`), so its RAW first token, the
+`5d0d5ee1:harness/testdata/abstractions2-cycle49/hvcc_quotes.txt`: class AND args go through `__resolve_object_args`), so its RAW first token, the
 label control.rs reads (`print_label`), is hvcc's: `print a\$0` at the root -> `a1001`, `print a\$1` -> `a0`
 (measured by hvcc, `ctlstrict-cycle48/logs/labels_hvcc.log`), and in an abstraction instance `a<its $0>` (probe q49c:
 two instances print `a1003` / `a1005`, = hvcc's counter after `loadbang` (+1) and each instance's own `print` (+1)). The
@@ -388,7 +388,7 @@ number (`harness/testdata/tables-cycle50/hvcc_quotes.txt` [P3] [P5]) — plus th
 
 * **`ArrayDecl::finalized`** (`pdtree::array_decls`): pd2hv's `graph_from_canvas` holds ONE `obj_array` per canvas and
   runs `finalize_array` only at that canvas's `#X restore` or when a later `#X array` starts in the same canvas
-  (`harness/testdata/gui-cycle51/hvcc_quotes.txt` [B2]-[B4]); the last array of a ROOT canvas (a file's own canvas,
+  (`5d0d5ee1:harness/testdata/gui-cycle51/hvcc_quotes.txt` [B2]-[B4]); the last array of a ROOT canvas (a file's own canvas,
   which has no restore) is never finalized. `array_decls` records exactly that per array (`c.restore.is_some() ||` a
   later array of the canvas); `control::table_defs` applies it (DESIGN-control-runtime §18). Measured: g51d (root
   arrays) MATCH with hvcc agreeing.
@@ -484,7 +484,7 @@ static walk + one-box wrappers per abstraction instance shape + the top-level re
 
 ### 2.16 FascinationMachine step 2: delay lines inside a signal sub-patch in hvcc's per-graph order (cycle 66, B-OP5 / B74 (b), as built and measured)
 
-Quotes: `harness/testdata/fm2-cycle66/hvcc_quotes.txt` [O1]-[Y3] (quotes.py, 23 blocks, stale 0); model and predictions:
+Quotes: `5d0d5ee1:harness/testdata/fm2-cycle66/hvcc_quotes.txt` [O1]-[Y3] (quotes.py, 23 blocks, stale 0); model and predictions:
 `predicted.txt` (+ ADDENDUM 1).
 
 * **What hvcc does.** Each GRAPH is ordered on its own [O1]: its LEAVES (no outlet connection inside the graph, [O3]) in
@@ -692,7 +692,7 @@ hvcc's order there. Measured on `pinc_dev` (`i1/pinc_k.pd` holds `[pinc_m]`, in 
 pdlang (every mode) loads `root3/pinc_m.pd`; by the same rule pdlang finds a root-dir sibling from such an abstraction without `-I`
 too, where Pd would not create the box (from the source; not measured). The operator decided (K2, 2026-11-18, ESC21) to DEFER adopting Pd's canvas-local order here: it stays a known,
 deferred gap (not blessed as permanent), revisited only when a real input or user report hits one of these three cases (loop backlog
-B132; the `harness/testdata/incpath-cycle218/` probes are ready to become tests then).
+B132; the `5d0d5ee1:harness/testdata/incpath-cycle218/` probes and runner are ready to become tests then).
 
 ### 2.21 A `#X connect` to a missing box, outlet or inlet, or repeated (cycles 166-167, B57, as built and measured)
 

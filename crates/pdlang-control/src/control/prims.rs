@@ -306,7 +306,7 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
             }
             init.push(c_float_literal(x));
         }
-        // B59 (cycle 51, gui-cycle51/hvcc_quotes.txt [B1] [B4]): finalize_array, when it runs,
+        // B59 (cycle 51, 5d0d5ee1:harness/testdata/gui-cycle51/hvcc_quotes.txt [B1] [B4]): finalize_array, when it runs,
         // sets size = max(declared, n) but EXTENDS the values by `max(declared, n) - declared`
         // zeros (not up to the size); HLangTable then sets the length to the NUMBER OF VALUES when
         // there are any, else keeps the size. declared 3 + 4 values -> [v v v v 0] length 5;
@@ -509,7 +509,7 @@ pub(super) const LIST_TYPES: [&str; 6] = ["append", "prepend", "split", "store",
 // ---- cycle 44 (w1-ctllist): hvcc's `__list` (HvControlList.c), op for op ----
 //
 // docs/DESIGN-control-runtime.md section 12; quotes in
-// harness/testdata/ctllist-cycle44/hvcc_C_quotes.txt. A message is a Vec<MAtom>
+// 5d0d5ee1:harness/testdata/ctllist-cycle44/hvcc_C_quotes.txt. A message is a Vec<MAtom>
 // (HvMessage elements: F = HV_MSG_FLOAT, Bang = HV_MSG_BANG, Sym / Stop =
 // HV_MSG_SYMBOL; HV_MSG_HASH never reaches a list here: `__var` / `__pack`
 // refuse symbols that would become hashes). Timestamps are irrelevant (the

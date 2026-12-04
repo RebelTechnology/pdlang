@@ -1919,7 +1919,7 @@ fn lop_out_of_scope_is_error() {
     );
 }
 
-/// Cycle 69 (w1-fm5): `vcf~` (libs/pd/vcf~.pd, quotes fm5-cycle69 [V1]): both outlets of a connected vcf~ lower;
+/// Cycle 69 (w1-fm5): `vcf~` (libs/pd/vcf~.pd, quotes 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [V1]): both outlets of a connected vcf~ lower;
 /// its IR calls the libm `cosf` (hvcc's @hv_obj __cos~f) and carries no fma and no fast-math; a non-numeric q, an
 /// unconnected signal inlet, a q message outside the run-time queue, and an edge into inlet 3 are refused by name.
 #[test]
@@ -3482,7 +3482,7 @@ fn ctx_control_table_storage_init() {
     let (o0, o1) = (off("tab0_buf"), off("tab1_buf"));
     // B59 (cycle 51): `#X array a 4` with 3 `#A` values is finalized at its restore and
     // extended by max(4, 3) - 4 = 0 zeros; HLangTable then sets length = 3 values
-    // (gui-cycle51/hvcc_quotes.txt [B1] [B6]), so tab0 is 3 words, not 4.
+    // (5d0d5ee1:harness/testdata/gui-cycle51/hvcc_quotes.txt [B1] [B6]), so tab0 is 3 words, not 4.
     assert_eq!(o1, o0 + 12, "tab1 follows tab0's 3 words");
     assert!(
         !init.contains("%tab2_buf"),
@@ -5403,7 +5403,7 @@ fn sqrt_rfilt_hard_errors_and_args_ignored() {
             obj
         );
         // Cycle 82 (B78 BF-24): an unconnected inlet 0 of rpole~ / rzero~ / rzero_rev~ now lowers as hvcc's ZERO
-        // buffer (quotes12 F19 F21 F22, Q23; forms rp11 rz09 rr09 MATCH hvcc, harness/testdata/bp-cycle82/bf24/);
+        // buffer (quotes12 F19 F21 F22, Q23; forms rp11 rz09 rr09 MATCH hvcc, 5d0d5ee1:harness/testdata/bp-cycle82/bf24/);
         // sqrt~ with no input stays a hard error.
         let none_res =
             build_module_from_graph(&ctx, "m", &pdparse::parse_patch_hvcc(&none).unwrap());
@@ -6669,7 +6669,7 @@ fn vd_hard_errors() {
     assert!(err(&wired("vd~ 3", "")).contains("numeric table name"));
     assert!(err(&wired("vd~", "")).contains("no table name"));
     // Cycle 69 (w1-fm5): an arg after the name is ignored, as hvcc's vd~.pd reads only $1 (quotes
-    // fm5-cycle69 [VD1]); it used to be the "exactly one arg" hard error.
+    // 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [VD1]); it used to be the "exactly one arg" hard error.
     assert!(delay_build(&wired("vd~ a 5", ""), &[], false, DEFAULT_MAX_SR).is_ok());
     // fan-in into the delay-time inlet
     assert!(err(&wired("vd~ a", "#X connect 0 0 3 0;\n")).contains("fan-in"));

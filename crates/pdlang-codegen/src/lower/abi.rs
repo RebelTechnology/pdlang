@@ -857,7 +857,7 @@ pub(super) fn emit_block_loop<'ctx>(
     // Cycle 150 (w1-tabplaydone): per `g.sig_tabpd` entry, the player's phase before this sample's step.
     let mut tabpd_ph0: Vec<IntValue> = Vec::new();
     // Every reached `adc~` outlet reads `in[c][i]` at the START of the sample, before any output
-    // store (hvcc's signal functions load their inputs first, quotes adc-cycle61 [C2]), so an
+    // store (hvcc's signal functions load their inputs first, quotes 5d0d5ee1:harness/testdata/adc-cycle61/hvcc_quotes.txt [C2]), so an
     // in-place host (in[c] == out[k]) is safe. A cut tick passes `inp` to its first segment only (`unit::emit_tick_loop`),
     // which reads the tick's sample at `block_base + i`; a later segment reads the value from the first's tap.
     if !inp.is_empty() {
@@ -961,7 +961,7 @@ pub(super) fn emit_block_loop<'ctx>(
                 if !blk_on {
                     emit_queue_delivery(ctx, builder, func, q, now_v);
                 }
-                // Cycle 68 (w1-fm4, Rule E, quotes fm4-cycle68 [O4] [O5] [Q1]): a phase the queue set during this
+                // Cycle 68 (w1-fm4, Rule E, quotes 5d0d5ee1:harness/testdata/fm4-cycle68/hvcc_quotes.txt [O4] [O5] [Q1]): a phase the queue set during this
                 // sample's due messages lands in the oscillator's phase BEFORE the sample's phasor runs ([O6]: the output
                 // is the current phase); the pending flag is cleared. (Before the k-rate osc~ kernels below.)
                 for (slot, w, kind) in q.phase_words.iter().filter(|_| !blk_on) {
@@ -1157,7 +1157,7 @@ pub(super) fn emit_block_loop<'ctx>(
                     }
                     cache.insert(node_key(*node), y);
                 }
-                // Cycle 67 (w1-fm3, quotes fm3-cycle67 [P5]): a queue-driven phasor~ = __hv_phasor_k_f with the
+                // Cycle 67 (w1-fm3, quotes 5d0d5ee1:harness/testdata/fm3-cycle67/hvcc_quotes.txt [P5]): a queue-driven phasor~ = __hv_phasor_k_f with the
                 // cell's increment (read after this sample's due messages, [Q1]); no cosine stage.
                 for (k, (node, slot, w)) in q.phasor_words.iter().enumerate() {
                     let inc = if blk_on {
@@ -1356,7 +1356,7 @@ pub(super) fn emit_block_loop<'ctx>(
                     }
                 }
                 // Cycle 69 (w1-fm5): a queue-driven vcf~'s three k-rate values (the __var~f values its *~ / min~ read
-                // every sample, quotes fm5-cycle69 [V11]), after this sample's due messages ([Q1]).
+                // every sample, quotes 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [V11]), after this sample's due messages ([Q1]).
                 for (k, (slot, w)) in q.vcf_words.iter().enumerate() {
                     for j in 0..3 {
                         let v = if blk_on {
@@ -2117,7 +2117,7 @@ pub(super) fn emit_block_loop<'ctx>(
         }
     }
     // Cycle 67 (w1-fm3, Rule C): each queue-lowered snapshot~ after this sample's signal (__hv_sample_f among
-    // the signal functions, quotes fm3-cycle67 [S2]), in hvcc's signal order: an armed one queues this sample's
+    // the signal functions, quotes 5d0d5ee1:harness/testdata/fm3-cycle67/hvcc_quotes.txt [S2]), in hvcc's signal order: an armed one queues this sample's
     // input at ts = this sample + 1 (delivered before the NEXT sample, [Q1]).
     if let (Some(cl), Some(now)) = (ctl, now_cur) {
         if let Some(q) = &cl.queue {
@@ -3881,7 +3881,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             .unwrap();
     };
 
-    // 3b. `int32_t pdlang_num_inputs(void)` = hvcc's getNumInputChannels (numInputBuffers, quotes adc-cycle61
+    // 3b. `int32_t pdlang_num_inputs(void)` = hvcc's getNumInputChannels (numInputBuffers, quotes 5d0d5ee1:harness/testdata/adc-cycle61/hvcc_quotes.txt
     // [C6] [V4]): the patch's `adc~` channels, 0 without one.
     const_fn("pdlang_num_inputs", ni as u64);
 

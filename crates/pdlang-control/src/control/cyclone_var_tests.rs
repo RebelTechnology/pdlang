@@ -1,5 +1,5 @@
 //! Cycle 57 (w1-cyclone2, B65 a): pd2hv's `var` insertion for a cyclone comparison inlet
-//! fed only by control ([P2], `harness/testdata/cyclone2-cycle57/hvcc_quotes.txt`).
+//! fed only by control ([P2], `5d0d5ee1:harness/testdata/cyclone2-cycle57/hvcc_quotes.txt`).
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
 

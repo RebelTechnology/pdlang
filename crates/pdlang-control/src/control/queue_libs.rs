@@ -356,7 +356,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
                     None
                 };
             }
-            // Cycle 67 (w1-fm3, quotes fm3-cycle67 [T1]-[T3]): a fed, unnamed `tgl` = libs/pd tgl.pd, as the
+            // Cycle 67 (w1-fm3, quotes 5d0d5ee1:harness/testdata/fm3-cycle67/hvcc_quotes.txt [T1]-[T3]): a fed, unnamed `tgl` = libs/pd tgl.pd, as the
             // static path's expand_values (cycle 47); a named one keeps QUEUE_HOST_REFUSAL (B26).
             // Cycle 68 (w1-fm4, Rule F): so is an UNFED unnamed tgl -- tgl.pd has no loadbang, so with nothing into
             // its inlet hvcc's graph never outputs (inert); e.g. chronos.pd's tgl behind an unconnected inlet.

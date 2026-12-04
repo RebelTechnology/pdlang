@@ -160,7 +160,7 @@ pub struct Patch {
     /// patch): per flattened sub-canvas id `k` — its nodes have indices in `[k * SUB_BASE, (k + 1) *
     /// SUB_BASE)`, the root canvas is id 0 — `(parent canvas id, the sub-canvas's ordinal in its parent)`.
     /// hvcc keeps every sub-canvas as ONE graph object of its parent at that ordinal and orders each
-    /// graph's signal objects separately (quotes fm2-cycle66 [O1]-[O6]); `lower` reads this tree.
+    /// graph's signal objects separately (quotes 5d0d5ee1:harness/testdata/fm2-cycle66/hvcc_quotes.txt [O1]-[O6]); `lower` reads this tree.
     pub canvases: std::collections::BTreeMap<usize, (usize, usize)>,
     /// Filled with `canvases` by the S5 flattening: per kept signal `outlet~` node of a flattened sub-canvas, its
     /// outlet number on the sub-patch box (the box's `outlet` / `outlet~` boxes ranked by x, with Pd's tie rule in the
@@ -416,7 +416,7 @@ fn string_arg(class: &str, pos: usize) -> bool {
     }
 }
 
-/// Cycle 81 (B78 BF-7 / BF-20, harness/testdata/ctlbin-cycle81/hvcc_quotes81.txt): arg positions
+/// Cycle 81 (B78 BF-7 / BF-20, 5d0d5ee1:harness/testdata/ctlbin-cycle81/hvcc_quotes81.txt): arg positions
 /// hvcc never reads, so never converts: a control binop's args after the first (pd2hv
 /// PdBinopObject reads only `obj_args[0]`, K03; `div` reads only `$1`, K07) and every
 /// `atan2` arg (libs/pd/atan2.pd has no `$1`, K14). `min` / `max` are not listed (B41).
@@ -1407,7 +1407,7 @@ fn parse_flat_opts(text: &str, nested: bool) -> Result<Patch, ParseError> {
                         // Cycle 39: `print` keeps its raw label token (hvcc's label is
                         // the arg TEXT: `print 1.50` prints `1.50:`).
                         // Cycle 61 (B66): `adc~` keeps its raw channel tokens like `dac~`
-                        // (the same PdAudioIoObject int() parse, quotes adc-cycle61 [P2]).
+                        // (the same PdAudioIoObject int() parse, quotes 5d0d5ee1:harness/testdata/adc-cycle61/hvcc_quotes.txt [P2]).
                         // Cycle 85 (B95 / B58): `loadbang` and `r` / `receive __hv_init` keep
                         // their raw arg tokens too: hvcc's receiver priority is int() of the
                         // argument TEXT (quotes init-cycle85 J02, J06).

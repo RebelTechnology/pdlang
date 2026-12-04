@@ -13,7 +13,7 @@ The goal is G6 (every patch vanilla Pd accepts, matching libpd) for the vanilla 
 ## 0. Basis
 
 - Pd 0.56-5's `src/g_clone.c` at f009fd8d (810 lines; `sh harness/pd_src.sh` prints the tree). Cited as `g_clone.c:N`.
-- 18 probe rows `p278a`..`p278r` in `harness/testdata/clone-cycle275/probes/` (a `.spec`, the `.pd` that
+- 18 probe rows `p278a`..`p278r` in `5d0d5ee1:harness/testdata/clone-cycle275/probes/` (a `.spec`, the `.pd` that
   `python3 harness/mkprobe.py` wrote from it, the abstraction beside it, `<row>.events.txt`; `sh .../probes/gen.sh`
   regenerates all of them). Each ran in libpd (Pd 0.56.5) with
   `ci/container.sh run python3 harness/plibpd.py --mode libpd --bin $SCRATCH_DIR/pdlang_cargo_target/debug/pdlang
@@ -328,7 +328,7 @@ run its rows on the pdlang side: stop and report that.
 Facts to check first (each is a claim of the design: put what you find in `Process notes:` when one is wrong):
 `Expander::expand` / `Expander::instance` / `Expander::find` / `load_with` in `crates/pdlang-front/src/pdtree.rs`; `clone` is
 refused today with `B50_NOT_LOWERED` (`crates/pdlang-control/src/control/classes.rs`); the probes
-`harness/testdata/clone-cycle275/probes/p278*` hold the Pd traces' rows (rerun them with the command of the design's
+`5d0d5ee1:harness/testdata/clone-cycle275/probes/p278*` hold the Pd traces' rows (rerun them with the command of the design's
 section 0 for the exact lines).
 
 Do:
