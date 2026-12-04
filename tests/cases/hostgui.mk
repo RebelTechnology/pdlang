@@ -8,9 +8,9 @@
 # each tick's console lines for each box whose value changed, every value box after the first tick).
 #
 # The `#off` rows are written but not enabled (each line behind `#off`; removing the prefix enables the row): they
-# need a user action or a displayed value not lowered yet (docs/DESIGN-host-gui.md section 6, G3b: the bng, the old
-# dials, the symbol and list boxes, a GUI with its init flag set, phg_tgl's second tgl); the rows on need the displayed
-# value (G2) and the user action of the float boxes and the msg click (G3a). A `#off` row names no
+# need a user action or a displayed value not lowered yet (docs/DESIGN-host-gui.md section 6, G3c: the symbol and
+# list boxes, phg_atoms); the rows on need the displayed value (G2), the user action of the float boxes and the msg
+# click (G3a), and the bng, the old dials and a tgl with its init flag (G3b). A `#off` row names no
 # golden, so `make golden` skips them: `make golden/libpd-gui/<patch>.out` renders one. The HOST_GUI arguments are
 # on: `make validate` checks them against the `#off` rows.
 #
@@ -59,13 +59,13 @@ HOST_GUI.phg_chain := 1
 HOST_GUI.phg_set := 1
 HOST_GUI.phg_same := 1
 
-#offphg_bng-libpd phg_bng-pdlang: golden/libpd-gui/phg_bng.out
-#off	exact $@ $^
-#off	trace $@ $^
+phg_bng-libpd phg_bng-pdlang: golden/libpd-gui/phg_bng.out
+	exact $@ $^
+	trace $@ $^
 
-#offphg_tgl-libpd phg_tgl-pdlang: golden/libpd-gui/phg_tgl.out
-#off	exact $@ $^
-#off	trace $@ $^
+phg_tgl-libpd phg_tgl-pdlang: golden/libpd-gui/phg_tgl.out
+	exact $@ $^
+	trace $@ $^
 
 phg_hsl-libpd phg_hsl-pdlang: golden/libpd-gui/phg_hsl.out
 	exact $@ $^
@@ -87,13 +87,13 @@ phg_vradio-libpd phg_vradio-pdlang: golden/libpd-gui/phg_vradio.out
 	exact $@ $^
 	trace $@ $^
 
-#offphg_hdl-libpd phg_hdl-pdlang: golden/libpd-gui/phg_hdl.out
-#off	exact $@ $^
-#off	trace $@ $^
+phg_hdl-libpd phg_hdl-pdlang: golden/libpd-gui/phg_hdl.out
+	exact $@ $^
+	trace $@ $^
 
-#offphg_vdl-libpd phg_vdl-pdlang: golden/libpd-gui/phg_vdl.out
-#off	exact $@ $^
-#off	trace $@ $^
+phg_vdl-libpd phg_vdl-pdlang: golden/libpd-gui/phg_vdl.out
+	exact $@ $^
+	trace $@ $^
 
 #offphg_atoms-libpd phg_atoms-pdlang: golden/libpd-gui/phg_atoms.out
 #off	exact $@ $^

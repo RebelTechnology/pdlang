@@ -267,13 +267,17 @@ pub(crate) fn emit_box_entry_points<'ctx>(
     builder.build_return(Some(&zero)).unwrap();
 }
 
+/// The bit of a display row's count word that marks a `bng`'s entry (`QGui::bang`).
+const BANG_ENTRY: u32 = 1 << 31;
+
 /// `-fhost-gui`'s report (docs/DESIGN-host-gui.md section 4, "One call per box per pdlang_process"): the internal
 /// `void pdlang_gui_report(ptr base, ptr ctx)` that `pdlang_process` calls once at its end, after every block's
 /// dispatch. It walks the plan's display entries ([`pdlang_control::control::QueuePlan::gui`], a rodata table of
 /// `{index, value word, n, shown word, ts word}`, box-index order) and, for each box whose value cells differ bitwise
 /// from its shown cells (every box on the first call, the plan's `gui_first` cell 0), copies the value to the shown
 /// cells and calls the host import `void pdlang_host_gui(ctx, int32_t index, uint32_t ts, const pdlang_atom *atoms,
-/// int32_t n)` with the value as `n` float atoms and the ts of its last change. The builder is left where it was.
+/// int32_t n)` with the value as `n` float atoms and the ts of its last change; a `bng`'s entry ([`BANG_ENTRY`]) is
+/// its bang counter, reported with no atoms when it moved (on the first call too only when it moved). The builder is left where it was.
 pub(crate) fn build_gui_report<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
@@ -315,7 +319,7 @@ pub(crate) fn build_gui_report<'ctx>(
             i32t.const_array(&[
                 i32t.const_int(g.index as u64, false),
                 w(g.cell),
-                i32t.const_int(g.n as u64, false),
+                i32t.const_int((g.n | if g.bang { BANG_ENTRY } else { 0 }) as u64, false),
                 w(g.shown),
                 w(g.ts),
             ])
@@ -381,6 +385,28 @@ pub(crate) fn build_gui_report<'ctx>(
     let n = field(2, "gui.n");
     let shown = field(3, "gui.shown");
     let ts = field(4, "gui.tsw");
+    // A `bng`'s entry (bit 31 of its count, [`BANG_ENTRY`]): its counter is compared as a value word, reported with
+    // no atoms, and not on the first call unless it moved. Emitted only for a plan with one.
+    let (n, ncall, all) = if q.gui.iter().any(|g| g.bang) {
+        let bang = builder
+            .build_and(n, i32t.const_int(BANG_ENTRY as u64, false), "gui.bangw")
+            .unwrap();
+        let bang = builder
+            .build_int_compare(IntPredicate::NE, bang, zero, "gui.bang")
+            .unwrap();
+        let nw = builder
+            .build_and(n, i32t.const_int(!BANG_ENTRY as u64, false), "gui.nw")
+            .unwrap();
+        let ncall = builder
+            .build_select(bang, zero, nw, "gui.ncall")
+            .unwrap()
+            .into_int_value();
+        let shown = builder.build_not(bang, "gui.notbang").unwrap();
+        let all = builder.build_and(all, shown, "gui.all.i").unwrap();
+        (nw, ncall, all)
+    } else {
+        (n, n, all)
+    };
     builder.build_unconditional_branch(bcmp).unwrap();
 
     // cmp: k over the value words; `diff` = some word's bits differ from its shown word's
@@ -469,7 +495,7 @@ pub(crate) fn build_gui_report<'ctx>(
                 index.into(),
                 tsv.into(),
                 atoms.into(),
-                n.into(),
+                ncall.into(),
             ],
             "",
         )

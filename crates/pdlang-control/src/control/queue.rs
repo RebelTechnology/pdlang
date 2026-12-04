@@ -1063,6 +1063,9 @@ pub struct QGui {
     pub shown: u32,
     /// The cell holding the ts (u32 bits) of the last store that changed a value cell's bits.
     pub ts: u32,
+    /// A `bng`: the value cell is its bang counter, reported with no atoms when it moved (not on the first call
+    /// unless it moved: a bng has no value to show).
+    pub bang: bool,
 }
 
 impl QueuePlan {
