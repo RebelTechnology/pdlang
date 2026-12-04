@@ -43,7 +43,10 @@ or the file's own family (cases/<family>.mk: every patch of the file's rows; a p
 - `ARM_CPU.<patch> := <cpu>`: the patch's hvcc-golden row also derives a thumbv7em row built and linked for that
   CPU (ARM_CPUS: `cortex-m7` -> `<patch>-hvcc-thumbv7em-m7`, derived_rows);
 - `EXT_LIB.<patch> := 1`: the patch's pdlang row also derives the rows linked with the C externals library of
-  externals/build.sh, one per target (ext_lib_rows).
+  externals/build.sh, one per target (ext_lib_rows);
+- `INEXACT.<patch> := <spec> <limit>... [<spec> <limit>...]`: the patch's libpd / pdlang rows also run built with
+  each inexact spec (INEXACT_SPECS: `fprecision=single`, the row `<row>-fsingle`), judged by the `tol` check against
+  the row's own render with the limits that follow the spec, each `ch<N>:<measure>=<value>` (inexact_rows).
 The names derived.mk writes (GENERATED) are never written by hand.
 
 An attribute that decides how an hvcc golden is rendered is part of its path (golden_dir):
@@ -87,7 +90,14 @@ wasmtime, judged `exact` and `trace` against `<row>-extlib.out` (native and wasm
 `<row>-extlib-thumbv7em`, the thumbv7em build with the OWL device flags (`-fmath=host -fprecision=single`) linked
 with the arm library and `-Wl,--gc-sections`, never run, the checks `link` and `header` (its `-emit-header` names the
 library and each setup symbol, and the native build's header is C and C++). read(paths, derived=True) returns them
-last.
+after the -fmath=host rows.
+
+inexact_rows(rows, paths) -> the rows of the inexact builds (docs/DESIGN-inexact.md), for each libpd / pdlang row of an
+INEXACT patch and each spec of its argument: `<row><suffix>` (INEXACT_SPECS: `-fsingle`, the row's build with
+-fprecision=single), its one prerequisite the row's own render, `<row>.out`, and its one check `tol` with the spec's
+limits (tests/checks/tol: SER, max absolute / relative error, cents, spectrum, tests/checks/_tol.py). An inexact build
+cannot match Pd bit for bit, so it is held to how far it is from the default build, by limits written in its row file
+and nowhere else. read(paths, derived=True) returns them last.
 
 A check argument naming a golden (`golden/libpd/<patch>.out` or the patch's hvcc golden, after `$^`) is a second
 golden of its row, the one that check compares with (`trace-differs` on a negative row): goldens() lists it with the
@@ -114,7 +124,8 @@ CHECK = re.compile(r"^\t(\S+) \$@ \$\^(.*)$")
 # An argument line, `<NAME>.<key> := <value>` (any NAME: one not in ARGS is an error).
 ARG = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\.(\S+)\s*:=\s*(.*)$")
 ARGS = ("RECEIVE_ALL", "EXT_PATH", "WASM_GOLDEN", "FMATH_HOST", "HOST_BLOCKS", "HOST_ATOMS", "HOST_PENDING",
-        "HOST_MAX_ATOMS", "HOST_SEND", "HOST_GUI", "HOST_MIDI", "WERROR", "COMPILE_ONLY", "ARM_CPU", "EXT_LIB")
+        "HOST_MAX_ATOMS", "HOST_SEND", "HOST_GUI", "HOST_MIDI", "WERROR", "COMPILE_ONLY", "ARM_CPU", "EXT_LIB",
+        "INEXACT")
 # The arguments whose key may be the row file's own family (every patch of its rows) as well as a patch.
 FAMILY_ARGS = ("RECEIVE_ALL", "HOST_BLOCKS", "WERROR", "COMPILE_ONLY")
 # The GUI oracle's golden of a HOST_GUI patch's libpd / pdlang rows.
@@ -144,6 +155,11 @@ FMATH = "-fmathhost"
 # the EXT_LIB arguments, and the thumbv7em one's check beside `link`.
 EXTLIB = "-extlib"
 HEADER_CHECK = "header"
+# The inexact builds' rows (inexact_rows): each spec an INEXACT argument may name and the suffix of its row, and the
+# check that judges it; a limit of the check, `ch<N>:<measure>=<value>` (tests/checks/tol).
+INEXACT_SPECS = {"fprecision=single": "-fsingle"}
+TOL_CHECK = "tol"
+TOL_LIMIT = re.compile(r"^ch([01]):([a-z_]+)=(\S+)$")
 
 
 def golden_dir(g):
@@ -236,6 +252,7 @@ def read(paths, derived=False):
         rows.extend(host_block_rows(written, paths))
         rows.extend(fmath_host_rows(written, paths))
         rows.extend(ext_lib_rows(written, paths))
+        rows.extend(inexact_rows(written, paths))
     return rows, errors
 
 
@@ -376,6 +393,47 @@ def ext_lib_rows(rows, paths):
     return out
 
 
+def inexact_specs(paths):
+    """-> {patch: (file:line, [(spec, [limit...])] or None when malformed)} of the INEXACT arguments: the value's
+    words, each spec (a word that is no limit, TOL_LIMIT) followed by its limits. Malformed: an empty value, a value
+    that starts with a limit, a spec INEXACT_SPECS lacks or named twice, or a spec with no limit."""
+    out = {}
+    for patch, (value, where) in arguments(paths)[0]["INEXACT"].items():
+        specs = []
+        for w in value.split():
+            if TOL_LIMIT.match(w):
+                if not specs:
+                    specs = None
+                    break
+                specs[-1][1].append(w)
+            elif w in INEXACT_SPECS and w not in [s for s, _ in specs]:
+                specs.append((w, []))
+            else:
+                specs = None
+                break
+        if not specs or any(not lims for _, lims in specs):
+            specs = None
+        out[patch] = (where, specs)
+    return out
+
+
+def inexact_rows(rows, paths):
+    """The `<row><suffix>` rows of each INEXACT patch's libpd / pdlang rows, one per spec of its argument
+    (INEXACT_SPECS), each judged by `tol` with the spec's limits against `<row>.out`. A malformed argument
+    (inexact_specs: validate.py names it) derives none."""
+    marked = {p: s for p, (_, s) in inexact_specs(paths).items() if s}
+    out = []
+    for row, _, checks in rows:
+        patch, _, mode = row.rpartition("-")
+        if mode not in ("libpd", "pdlang") or patch not in marked:
+            continue
+        where = checks[0][2] if checks else "?"
+        for spec, lims in marked[patch]:
+            name = row + INEXACT_SPECS[spec]
+            out.append((name, [name + ".out", row + ".out"], [(TOL_CHECK, list(lims), where)]))
+    return out
+
+
 def arg_goldens(checks):
     return [a for _, args, _ in checks for a in args if a.startswith("golden/") and a.endswith(".out")]
 
@@ -450,7 +508,7 @@ if __name__ == "__main__":
     written = read(args)[0]
     if sys.argv[1] == "--derived-mk":
         rows = (derived_rows(written, wasm_golden_patches(args), arm_cpus(args)) + host_block_rows(written, args)
-                + fmath_host_rows(written, args) + ext_lib_rows(written, args))
+                + fmath_host_rows(written, args) + ext_lib_rows(written, args) + inexact_rows(written, args))
     if match is not None:
         rows = matching(rows, match)
     if sys.argv[1] == "--host-blocks":

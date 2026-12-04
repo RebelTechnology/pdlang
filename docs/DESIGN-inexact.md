@@ -179,7 +179,10 @@ section 4.3, the third a diagnosis (section 4.4). They link a generated C file a
   0..120 / 0..60 dB, `pinx_rmstodb` 1e-5..10 / ..0.01, `pinx_exp` [-10, 10] / [-10, 0], `pinx_pow`
   `expr~ pow($v1, 1.5)` over [1e-6, 1] / [1e-6, 1e-3], `pinx_sin` `expr~ sin($v1)` over [-pi, pi] / [0, pi / 2], each
   output held to all its kernel's measures. The events are plibpd's generated process lines (no receiver), 94 x 512
-  frames.
+  frames. Under `fprecision=single` alone (`pdlang+fprecision=single`, `libpd+fprecision=single`) the compliance
+  suite runs them, not the leg (`leg.py` `probes_in_suite`): `tests/cases/inexact.mk`'s `<row>-fsingle` rows, judged by
+  `tests/checks/tol` against the default build with these limits written in the row file (`tests/README.md`
+  "Inexact builds"); the specs with `fmath=host` keep them in the leg.
 - The OWL library: the plibpd gate rows (`harness/plib/gate-patches.txt`) whose candidate object has an undefined
   `pdlang_*` symbol other than the host hooks (`nm -u`; under a spec without `fmath=host`, a transcendental libm
   call), with plibpd's driven events and audio input. The selection
@@ -303,7 +306,7 @@ Evidence: `.10km/evidence/cycle311-worker3-ci93p788/` (`limits/` the proposing r
 `+fmath=host`, have lines of their own, by the same rule, from `leg.py --write-patch-limits` at pdlang c43594a3
 (the leg's selection of section 4.1; 30 lines per pdlang-mode spec, 33 per libpd-mode spec, less the
 REPORT_ONLY row), and `leg.py --gate` passes each. The probes are held to the `single:` limits (and `host:` with
-`+fmath=host`), and pass.
+`+fmath=host`), and pass; without `+fmath=host` they are the suite's `-fsingle` rows (section 4.1).
 
 - Without `+fmath=host` the reference differs from the candidate by the precision alone, so a line is twice the
   binary32 change's own error on that row: worst-channel SER 39.5 (5_oscillator) to 154 dB, magnitude SER and

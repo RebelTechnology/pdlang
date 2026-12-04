@@ -3,8 +3,8 @@
 on a FAIL or a missing result. Only the checks the row files list now are read, so results of removed checks are
 ignored. With --match (make check ROWS=...) only the rows matching PATTERNS (cases.matching) are reported. The rows
 the suite derives from the hvcc-golden rows (cases.derived_rows: a wasm32 render and a thumbv7em link of each) are
-reported as any row, and the totals line ends with their count and that of the -fmath=host rows
-(cases.fmath_host_rows)."""
+reported as any row, and the totals line ends with their count and those of the -fmath=host rows
+(cases.fmath_host_rows) and of the inexact builds' rows (cases.inexact_rows, judged by `tol`)."""
 import os
 import sys
 
@@ -51,6 +51,7 @@ for n in notes:
 nwasm = sum(r.endswith("-hvcc" + cases.WASM32) for r, _, _ in rows)
 narm = sum(r.endswith("-hvcc" + cases.THUMBV7EM) for r, _, _ in rows)
 nfm = sum(r.endswith(cases.FMATH) for r, _, _ in rows)
+nix = sum(any(c == cases.TOL_CHECK for c, _, _ in checks) for _, _, checks in rows)
 print(f"check: {npass} passed, {len(fails)} failed, {len(missing)} missing ({len(rows)} rows, of which {nwasm} "
-      f"wasm32 renders, {narm} thumbv7em links and {nfm} -fmath=host builds)")
+      f"wasm32 renders, {narm} thumbv7em links, {nfm} -fmath=host builds and {nix} inexact builds)")
 sys.exit(1 if fails or missing or errors else 0)

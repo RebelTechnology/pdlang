@@ -32,7 +32,9 @@ Fails (exit 1) when
   patch has a .events file; a
   WASM_GOLDEN patch has no -hvcc row against its hvcc golden; an ARM_CPU value is a CPU of cases.ARM_CPUS
   (`cortex-m7`) and its patch has a -hvcc row against its hvcc golden; an EXT_LIB value is `1`, its patch has a
-  pdlang row and no `bob~` box (cases.ext_lib_rows);
+  pdlang row and no `bob~` box (cases.ext_lib_rows); an INEXACT value is one or more distinct specs of
+  cases.INEXACT_SPECS, each followed by at least one limit `ch<0|1>:<measure>=<number>` (a measure of
+  tests/checks/_tol.py), and its patch has a libpd or pdlang row (cases.inexact_rows);
 - a tests/patches/<family>/<patch>.gui file (tests/gui_events.h) has no patch beside it, is empty, or has a line not
   in its form;
 - a row names golden/libpd-gui/<patch>.out but is not a libpd or pdlang row of its own HOST_GUI patch, or a HOST_GUI
@@ -62,7 +64,9 @@ and `<patch>-hvcc-thumbv7em`, the check `link`; an ARM_CPU patch's `<patch>-hvcc
 `decode`) are counted in the summary line, and their check scripts must exist;
 a check below exact in a derived row is covered by its row's deviations.tsv line. So are the host-block rows
 (cases.host_block_rows, each with its row's checks), the -fmath=host rows (cases.fmath_host_rows, the FMATH_HOST
-argument's checks against the row's own render) and the C externals library rows (cases.ext_lib_rows), counted apart.
+argument's checks against the row's own render), the C externals library rows (cases.ext_lib_rows) and the inexact
+builds' rows (cases.inexact_rows, the `tol` check with the INEXACT argument's limits: a tolerance, its thresholds
+written in the row file, needs no deviations.tsv line), counted apart.
 """
 import hashlib
 import os
@@ -105,6 +109,11 @@ EXACT = {"exact", "trace", "trace-differs", "param-info", "fma", "compiles"}
 MODES = ("libpd", "pdlang", "hvcc")
 
 dev_tsv, checks_dir = sys.argv[1:3]
+# The measures of the `tol` check, which an INEXACT argument's limits name (tests/checks/_tol.py).
+sys.path.insert(0, checks_dir)
+import _tol  # noqa: E402
+
+TOL_MEASURES = _tol.MEASURES
 rows, errors = cases.read(sys.argv[3:])
 used = set()
 seen = {}
@@ -387,6 +396,19 @@ for name in cases.ARGS:
             if os.path.isfile(pd) and re.search(r"(^|[ ;])bob~[ ;\n]", open(pd).read()):
                 errors.append(f"{where}: {name}.{key}: the patch has a bob~, which libpd.a builds with -O3 -ffast-math "
                               f"and the library at -O2: its `-extlib` row cannot be exact against the row's render")
+        if name == "INEXACT":
+            if cases.inexact_specs(sys.argv[3:])[key][1] is None:
+                errors.append(f"{where}: {name}.{key} := {value}: not one or more distinct specs "
+                              f"({', '.join(cases.INEXACT_SPECS)}), each followed by its limits "
+                              f"ch<0|1>:<measure>=<value>")
+            for w in value.split():
+                m = cases.TOL_LIMIT.match(w)
+                if m and (m.group(2) not in TOL_MEASURES or not is_number(m.group(3))):
+                    errors.append(f"{where}: {name}.{key}: {w}: not ch<0|1>:<measure>=<number>, the measure one of "
+                                  f"{', '.join(TOL_MEASURES)}")
+            if key not in pd_rows:
+                errors.append(f"{where}: {name}.{key}: the patch has no libpd or pdlang row (only such a row "
+                              f"derives an inexact build's row)")
         if name == "EXT_PATH" and (len(value.split()) != 1 or os.path.isabs(value)):
             errors.append(f"{where}: {name}.{key} := {value}: not one descriptor folder relative to the repository "
                           f"root")
@@ -693,7 +715,8 @@ derived = cases.derived_rows(rows, cases.wasm_golden_patches(sys.argv[3:]), case
 hb_rows = cases.host_block_rows(rows, sys.argv[3:])
 fm_rows = cases.fmath_host_rows(rows, sys.argv[3:])
 el_rows = cases.ext_lib_rows(rows, sys.argv[3:])
-derived += hb_rows + fm_rows + el_rows
+ix_rows = cases.inexact_rows(rows, sys.argv[3:])
+derived += hb_rows + fm_rows + el_rows + ix_rows
 for row, _, checks in derived:
     for check, _, n in checks:
         if not os.path.isfile(os.path.join(checks_dir, check)):
@@ -706,10 +729,12 @@ nwasm = sum(r.endswith("-hvcc" + cases.WASM32) for r, _, _ in derived)
 ncpu = sum(any(c == cases.DECODE_CHECK for c, _, _ in checks) for _, _, checks in derived)
 nchecks = sum(len(c) for _, _, c in rows + derived)
 print(f"validate: {len(rows) + len(derived)} rows ({nwasm} wasm32 renders, "
-      f"{len(derived) - nwasm - ncpu - len(hb_rows) - len(fm_rows) - len(el_rows)} thumbv7em links and {ncpu} "
+      f"{len(derived) - nwasm - ncpu - len(hb_rows) - len(fm_rows) - len(el_rows) - len(ix_rows)} thumbv7em links "
+      f"and {ncpu} "
       f"thumbv7em links for another CPU from {narg['ARM_CPU']} arguments derived from the hvcc-golden rows, "
       f"{len(hb_rows)} host-block rows from {narg['HOST_BLOCKS']} arguments, {len(fm_rows)} -fmath=host rows from "
-      f"{narg['FMATH_HOST']} arguments, {len(el_rows)} C externals library rows from {narg['EXT_LIB']} arguments), "
+      f"{narg['FMATH_HOST']} arguments, {len(el_rows)} C externals library rows from {narg['EXT_LIB']} arguments, "
+      f"{len(ix_rows)} inexact-build rows from {narg['INEXACT']} arguments), "
       f"{nchecks} checks, {len(devs)} deviations, {nprov} vendored patches, "
       f"{nevents} event files, {ngui} gui files ({narg['HOST_GUI']} host-gui arguments), "
       f"{narg['HOST_MIDI']} host-midi arguments, "

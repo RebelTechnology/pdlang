@@ -205,24 +205,28 @@ The leg's 7 probes (`harness/testdata/inexact/probes.tsv`: `pinx_mtof`, `pinx_ft
 FascinationMachine and stay with `leg.py`. Each probe row renders the spec's build (the candidate, linked with the
 OWL map for `fmath=host`) and the mode's default build (the reference) and judges each channel with
 `harness/inexact/tolerance.py:267` `compare` / `:342` `verdict` against its kernel's limits
-(`harness/inexact/limits.tsv`). The suite has the shape already: a `-fmathhost` row is the row's build with
-`-fmath=host` against the row's own output (`tests/README.md` "Maths from the host"). It lacks:
+(`harness/inexact/limits.tsv`). Under the single-only specs the suite runs them now (step 6): the 7 patches are
+`tests/patches/inexact/`, libpd / pdlang rows vs libpd (`tests/cases/inexact.mk`), and the argument
+`INEXACT.<patch> := fprecision=single <limit>...` derives `<row>-fsingle`, the row's build with `-fprecision=single`
+judged against the row's own output by the check `tol` (`tests/checks/tol`, tolerance.py's measures copied into
+`tests/checks/_tol.py`), with the `single:` limits written in the row file as `ch<N>:<measure>=<value>`
+(`tests/README.md` "Inexact builds"); `leg.py` runs no probe under those specs (`probes_in_suite`). The probes have no
+host events, and the suite's 48128 frames at 64-frame calls render the first 48128 of the leg's 94 x 512: the
+suite's measures are the leg's to the digit (both 1.003 s). Under the `fmath=host` specs the leg still runs them; the
+suite lacks for those:
 
-- derived rows per inexact spec: `INEXACT.<patch> := fmath=host fprecision=single fprecision=single+fmath=host`,
-  deriving `<row>-fmathowl`, `<row>-fsingle`, `<row>-fsingleowl` from the patch's rows in the modes the leg runs
-  (hvcc only for `fmath=host`, `GATED_SPECS`, `leg.py:89`);
-- a check `tol <channel spec>...`: tolerance.py's measures (SER, max absolute / relative error, cents, spectrum)
-  copied into `tests/checks/`, the limits written in the row file (thresholds live in `cases/*.mk` and nowhere
-  else; `limits.tsv`'s values move with them);
+- the derived rows `<row>-fmathowl` (`fmath=host`) and `<row>-fsingleowl` (`fprecision=single+fmath=host`): two more
+  specs of `INEXACT` (`tests/tools/cases.py` `INEXACT_SPECS`), in the modes the leg runs (hvcc too for `fmath=host`,
+  `GATED_SPECS`, `leg.py:89`), with their `host:` limits;
 - the OWL map as a suite input: `OWL_HOSTMATH=<libowl_hostmath.a>` on the make line, built by `ci/run.sh`'s
   `inexact_map` (`:1443-1450`) before the tests leg; unset, the `-fmathowl` rows fail with a message naming it
   (as an hvcc golden fails without `$PDLANG_HVCC_SRC`). The map's builder (`harness/inexact/build_owl_hostmath.sh`)
   is an input build, not a checker: it stays, or moves to `examples/` beside `hostmath_libm.c`.
 
-The probes' events and 94 x 512-frame renders become the suite's 48128 frames with 64-frame calls (both 1.003 s);
-a probe whose host events are `.events.txt` lines needs them rewritten as `.events` lines. After the move `leg.py`
-loses its probe rows and `probes.tsv`; its kernel-limit path stays only if a library row uses it (none does: they
-take patch-level limits).
+After that move `leg.py` loses its probe rows and `probes.tsv`, and `limits.tsv` its probe kernels' lines (the
+`single:` ones stay while the `fprecision=single+fmath=host` specs judge the probes by both families, and while the
+`harness/testdata/precision*/` probes take them); its kernel-limit path stays only if a library row uses it (none
+does: they take patch-level limits).
 
 ### `build_candidates`' links (`ci/run.sh:264-311`)
 
@@ -532,7 +536,32 @@ Definition of Done:
    `--noise-seed=` and `-o <dir>/` driver paths).
 5. `gate worker` passes.
 
-### Steps 6 and 7: inexact-single and inexact-host (the inexact probes)
+### Steps 6 and 7: inexact-single and inexact-host (the inexact probes) -- step 6 built
+
+Step 6 built: the 7 probes are `tests/patches/inexact/pinx_*.pd` (copies, `cmp`-equal, of the leg's, which keeps
+them for the `fmath=host` specs; their `.spec` stays with the leg), 14 libpd / pdlang rows vs libpd in
+`tests/cases/inexact.mk`, `exact` and `trace` but `pinx_exp` and `pinx_sin`, whose libpd renders come from glibc's
+libmvec (`_ZGVbN2v_exp`, `_ZGVbN4v_sinf`, libpd.a's `-ffast-math` vector loops) and are held at their measured SNR
+less 0.1 dB (142.88, 149.02; four `deviations.tsv` lines). The argument `INEXACT.<patch> := fprecision=single
+<limit>...` (`tests/tools/cases.py` `INEXACT_SPECS`, `inexact_specs`, `inexact_rows`) derives `<row>-fsingle` from each
+libpd / pdlang row: the build with `-fprecision=single` (`tools/render.sh`'s `FPRECISION`, `rules.mk`'s
+`%-libpd-fsingle.out` / `%-pdlang-fsingle.out`), judged against `<row>.out` by the new check `tol`, each limit
+`ch<N>:<measure>=<value>`; the values are `limits.tsv`'s `single:` lines on probes.tsv's per-channel measures
+(`pinx_ftom`'s tone the looser of `ftom~` and `mtof~`, 0.003 cents). `tests/checks/_tol.py` holds tolerance.py's
+measures, and `harness/test_inexact.py` holds each to tolerance.compare's value on synthetic renders. `make validate`
+counts `14 inexact-build rows from 7 arguments`; `ROWS='pinx_*'` passes 42 checks of 28 rows, each `tol` with the
+leg's values to the digit (e.g. `pinx_mtof` 0.000119 cents, relative 4.34e-7; `pinx_exp` and `pinx_sin` render the
+same under the flag). The error of each `-fsingle` render times 10 (as `--err-scale 10` scales the leg's) fails `tol`
+on every row (5 probes), and 10 binary32 ulps planted on every sample fail the two whose renders do not move; the
+pitch limits are 12.6x and 18x their probes' worst, so `max_cents` alone holds at 10x (the channel beside it fails). `leg.py` runs no probe row under
+`pdlang+fprecision=single` and `libpd+fprecision=single` (`probes_in_suite`, `probe_rows`; `test_leg.py` holds both
+and the copies), and `--gate` passes both on their library (28 and 31 rows) and FascinationMachine (5) rows. covdiff
+of the base's leg on its probes under both specs (the branch's instrumented pdlang) against the suite's `pinx_*` rows
+lists one compiler line, `crates/pdlang-control/src/control/host.rs`'s `without_unexposed_recvs` return for every
+receive exposed, which the leg's `--host-receive-all` compiles take and these rows (no host events) do not (every
+suite row with an `.events` file builds so), and the driver's two lines for an `-o` with a directory part, as step 4
+found. `limits.tsv` keeps its `single:` probe kernels: the `fprecision=single+fmath=host` specs judge the probes by
+the `host:` and `single:` families both until step 7, and the `harness/testdata/precision*/` probes take them.
 
 Step 6 brings the 7 probes into `tests/patches/inexact/` with the `tol` check (tolerance.py's measures copied
 into `tests/checks/`, `harness/inexact/tolerance.py:267`, `:342`) and the `-fsingle` derived rows
