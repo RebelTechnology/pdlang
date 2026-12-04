@@ -181,6 +181,9 @@ Tests, probes and evidence:
 - A hand-written `.pd` writes a box's dollar argument as Pd saves it, `\$1` (`#X msg 20 20 foo \$1 7;`): Pd expands an
   unescaped `$1` at load against the patch's own arguments (a top-level patch posts "$1: argument number out of range"
   and sends 0), while pdlang reads it as a message-time `$1`. `harness/mkprobe.py` escapes it.
+- A suite row's loadbang + `delay` patch is folded by the static schedule in the pd modes: a row that needs the run-time
+  queue connects an `[r pin]` into the timer and has a `.events` file that sends `pin` (`tests/patches/pdmidi/`).
+- The static schedule refuses a symbol message (`[ft1 20(`): such a patch builds on the timed path or the queue.
 - A static-path probe needs an idle `[r pin]` and a `[*~ 0]` carrier (template: `harness/testdata/pdmtof-cycle127/gen_probes.py`).
   The lowering folds `*~ 0` and drops what feeds only it: a probe of code upstream of the carrier also wires it to `dac~`.
   A loadbang-only `env~ -> sig~` probe (and, in hvcc mode, a loadbang-only `line -> sig~`) is refused by the static
