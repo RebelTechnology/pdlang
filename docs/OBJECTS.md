@@ -208,16 +208,16 @@ Message-rate objects. Names in one row are variants of one object.
 | `tabhead` | table I/O | `none` | not supported |
 | `makenote` `stripnote` | MIDI note helpers | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `poly` | MIDI voice allocator (hvcc mode: hvcc's libs/pd/poly.pd; libpd / pdlang mode: Pd's, at most 16 voices) | `subset` | prints and sends exactly what hvcc does (native and wasm) |
-| `tgl` | toggle; a receive name with no in-patch sender is host input | `subset` | prints and sends exactly what hvcc does (native and wasm) |
-| `bng` | bang GUI; a receive name with no in-patch sender is host input | `subset` | prints and sends exactly what hvcc does (native and wasm) |
+| `tgl` | toggle; a receive name with no in-patch sender is host input; `set`, `nonzero`, `send`, `receive`, `init`, `loadbang` | `subset` | prints and sends exactly what hvcc does (native and wasm) |
+| `bng` | bang GUI; a receive name with no in-patch sender is host input; `flashtime`, `send`, `receive`, `init`, `loadbang` messages | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `floatatom` | number box; a receive name with no in-patch sender is host input | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `symbolatom` | symbol box; a receive name nothing sends to never fires (the host sends floats only) | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `listbox` | list box; a receive name nothing sends to never fires (the host sends floats only); dead / display chains dropped | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
-| `nbx` `hsl` `vsl` `hradio` `vradio` `knob` `popmenu` | GUI value | `subset` | prints and sends exactly what hvcc does (native and wasm) |
+| `nbx` `hsl` `vsl` `hradio` `vradio` `knob` `popmenu` | GUI value; the IEM GUIs' non-editor messages (desugar/iemmeth.rs) | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `vu` | VU meter | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `cnv` | canvas (no lets) | `full` | prints and sends exactly what hvcc does (native and wasm) |
 | `toggle` `hslider` `vslider` `my_numbox` `my_canvas` `rdb` `radiobut` `radiobutton` `fswap` `page` | vanilla alias | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
-| `hdl` `vdl` | old dial (list output) | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
+| `hdl` `vdl` | old dial (list output); `send`, `receive`, `init`, `loadbang` messages | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `trace` | message pass-through with a count (Pd's tracing off) | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `bang~` | bang per process() call | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `samplerate~` | sample rate query (a control object) | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |

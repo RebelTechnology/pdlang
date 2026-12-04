@@ -195,16 +195,16 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabhead` | table I/O | none | — | — |
 | `makenote` `stripnote` | MIDI note helpers | subset | trace | trace |
 | `poly` | MIDI voice allocator (hvcc mode: hvcc's libs/pd/poly.pd; libpd / pdlang mode: Pd's, at most 16 voices) | subset | trace | trace |
-| `tgl` | toggle; a receive name with no in-patch sender is host input | subset | trace | trace |
-| `bng` | bang GUI; a receive name with no in-patch sender is host input | subset | trace | trace |
+| `tgl` | toggle; a receive name with no in-patch sender is host input; `set`, `nonzero`, `send`, `receive`, `init`, `loadbang` | subset | trace | trace |
+| `bng` | bang GUI; a receive name with no in-patch sender is host input; `flashtime`, `send`, `receive`, `init`, `loadbang` messages | subset | trace | trace |
 | `floatatom` | number box; a receive name with no in-patch sender is host input | subset | trace | trace |
 | `symbolatom` | symbol box; a receive name nothing sends to never fires (the host sends floats only) | subset | trace | trace |
 | `listbox` | list box; a receive name nothing sends to never fires (the host sends floats only); dead / display chains dropped | subset | pd only | pd only |
-| `nbx` `hsl` `vsl` `hradio` `vradio` `knob` `popmenu` | GUI value | subset | trace | trace |
+| `nbx` `hsl` `vsl` `hradio` `vradio` `knob` `popmenu` | GUI value; the IEM GUIs' non-editor messages (desugar/iemmeth.rs) | subset | trace | trace |
 | `vu` | VU meter | subset | pd only | pd only |
 | `cnv` | canvas (no lets) | full | trace | trace |
 | `toggle` `hslider` `vslider` `my_numbox` `my_canvas` `rdb` `radiobut` `radiobutton` `fswap` `page` | vanilla alias | subset | pd only | pd only |
-| `hdl` `vdl` | old dial (list output) | subset | pd only | pd only |
+| `hdl` `vdl` | old dial (list output); `send`, `receive`, `init`, `loadbang` messages | subset | pd only | pd only |
 | `trace` | message pass-through with a count (Pd's tracing off) | subset | pd only | pd only |
 | `bang~` | bang per process() call | subset | trace | trace |
 | `samplerate~` | sample rate query (a control object) | subset | pd only | pd only |

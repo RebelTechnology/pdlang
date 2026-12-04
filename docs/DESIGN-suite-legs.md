@@ -640,7 +640,57 @@ The candidate cells left out, with their cause. Refused in both pd modes: `value
 set`'s field inlet, `array define`'s `send`, `array get`'s onset inlet, `poly`'s `resize`, `fexpr~`'s `set` /
 `clear` / `start` / `stop`, the `set` of `tabplay~` / `tabosc4~` / `tabsend~`, `tabosc4~`'s `ft1`, `noise~`'s `seed`.
 The refusal text for `float` / `int` says vanilla Pd has no such method, which Pd 0.56 has (`x_connective.c`
-`pdint_send`, `pdfloat_send`, `pdfloat_symbol`). Differing from libpd (one backlog item each): an inlet method sent
-by name to the left inlet (`delay` / `metro` / `line`'s `ft1`, `timer`'s `bang2`), `makenote`'s `stop` / `clear`,
-`line~`'s ramp-time inlet, `threshold~`'s `set` / `ft1` and `osc~` / `phasor~`'s `ft1` (ignored, as the filters'
-`set`).
+`pdint_send`, `pdfloat_send`, `pdfloat_symbol`). Differing from libpd (one backlog item each): `threshold~`'s `set` /
+`ft1` and `osc~` / `phasor~`'s `ft1` (ignored, as the filters' `set`).
+
+### Control methods built: the `ctlmeth` family
+
+`tests/cases/ctlmeth.mk` (patches `tests/patches/ctlmeth/pcmeth_*.pd`, 7 patches, 14 rows, each `-libpd` /
+`-pdlang` with `exact` and `trace` against libpd) holds the control methods the pd modes now dispatch by Pd's class
+tables: `line~`'s ramp-time inlet (`d_ctl.c:164-178`: used by the next float into the left inlet only) at load and
+from a `delay` on the static schedule (`pcmeth_a_lineload`, `pcmeth_b_linedel`) and from a `metro` on the run-time
+queue (`pcmeth_c_linequeue`), each with a second float and no new time (a jump); a further inlet's method sent by
+name into the left inlet, `ft1` into `delay` / `metro` / `line` and `bang2` into `timer`, on the queue
+(`pcmeth_d_timers`) and the timed path (`pcmeth_g_timed`); `makenote`'s `stop` (both note-offs now, newest first)
+and `clear` with two notes pending on the timed path (`pcmeth_e_makenote`) and `clear` on the queue
+(`pcmeth_h_mkqueue`). With it the reading is 489 of 791 cells, 61.8% (482 before):
+
+| Objects | Cells covered |
+|---|---|
+| `line~` | `1:float` (the ramp-time inlet) |
+| `delay`; `metro`; `line` | `ft1` each (into the left inlet) |
+| `timer` | `bang2` (into the left inlet) |
+| `makenote` | `stop` `clear` |
+
+Left out: `makenote`'s `stop` on the run-time queue with more than one note pending (its pipe's `flush` walks the
+queue pool's slots, not Pd's newest-first hang list) or fed by a `metro` (the queue cannot bound a flushed `pipe`
+fed by a `metro`, as for a user `pipe`); the static schedule refuses a symbol message (`[ft1 20(`) by its own rule,
+so a `delay` fed one builds on the timed path or the queue.
+
+### Message-box rows built: the `covgui` family
+
+Rank 2 is `tests/cases/covgui.mk` (patches `tests/patches/covgui/pcgui_*.pd`, 7 patches, 14 rows, each `-libpd` /
+`-pdlang` with `exact` and `trace` against libpd), the IEM GUIs' own non-editor methods, lowered in the pd modes by
+`crates/pdlang-control/src/control/desugar/iemmeth.rs`: a message box per method wired into the GUI, at load and
+from a `delay`, each followed by floats or bangs into a `[print]`, and a `[print]` behind a `receive` of each send
+name a `send` method sets. Every patch but `pcgui_b_vsl` holds a symbol message in a patch with a `delay`, which the
+static schedule refuses, so its `delay` is also fed by `[r pin]` and its `.events` file bangs `pin` at frame 1280:
+the patch then builds on the run-time queue (the delay chain runs a second time from that event). With the
+`ctlmeth` family the reading is 520 of 791 cells, 65.7% (31 cells over 7 golden renders):
+
+| Class (its boxes) | Cells covered |
+|---|---|
+| `hsl` (`hsl`, `vsl`) | `bang` `float` `init` `lin` `loadbang` `log` `range` `receive` `send` `set` `steady` |
+| `tgl` | `bang` `float` `init` `loadbang` `nonzero` `receive` `send` `set` |
+| `hradio` (`hradio`, `vradio`, `hdl`, `vdl`) | `bang` `double_change` `float` `init` `loadbang` `number` `receive` `send` `set` `single_change` |
+| `nbx` | `bang` `float` `init` `lin` `list` `loadbang` `log_height` `receive` `send` `set` |
+| `bng` | `bang` `flashtime` `float` `init` `list` `loadbang` `receive` `send` |
+
+Left: `nbx`'s `range` and `log` (pdlang refuses them by name: `my_numbox_check_minmax` clips the value the box
+holds). Refused by name and so not in a row, though their cells are covered by another box of the class: `hdl`'s /
+`vdl`'s `number` (the cells a dial's floats are clipped to), `hradio`'s / `vradio`'s `single_change` /
+`double_change` (vanilla Pd posts "radio: no method for ..."; the cells are covered by the `hdl` row, where Pd
+takes them), `init` at load when it changes the init flag, `loadbang` after an `init` that changes it or on a `tgl`
+saved with its init flag, a `tgl`'s `set` / `nonzero` with its init flag set, and a `send` / `receive` name equal to
+the box's other name or received by another box. The editor methods (`click`, `motion`, `dialog`, `color`,
+`label*`, `pos`, `delta`, `size`, `zoom`, `orientation`) have no cell here.
