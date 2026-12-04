@@ -105,7 +105,10 @@ fn listbox_cap() -> u32 {
 /// Does an atom box's record (`n.body`: its atoms after the position) name no receive or send? They are its 6th and
 /// 7th atoms, `-` for none (src/g_text.c `gatom_new`); a missing one is none too, an empty body unknown (`false`).
 fn atom_box_unnamed(n: &crate::control::Node) -> bool {
-    !n.body.is_empty() && [5, 6].iter().all(|&i| n.body.get(i).is_none_or(|s| s == "-"))
+    !n.body.is_empty()
+        && [5, 6]
+            .iter()
+            .all(|&i| n.body.get(i).is_none_or(|s| s == "-"))
 }
 
 /// Does [`lower_listed_atom_boxes`] lower node `node` of `p` (the desugared patch before that pass), a listed box's
@@ -631,7 +634,11 @@ pub(crate) fn with_gui_sources(p: &Patch) -> Option<Patch> {
             let Some(n) = p.node(node).filter(|n| is_tagged_listbox(n)) else {
                 continue;
             };
-            let at = out.nodes.iter().position(|x| x.index == n.index).expect("listbox");
+            let at = out
+                .nodes
+                .iter()
+                .position(|x| x.index == n.index)
+                .expect("listbox");
             out.nodes[at].name = GUI_LISTBOX.to_string();
             out.nodes[at].args = vec![Arg::Num(b.index as f64)];
             out.nodes[at].body.clear();
@@ -1110,7 +1117,8 @@ impl<'a> QSim<'a> {
             .nodes
             .iter()
             .find(|n| {
-                n.name == GUI_LISTBOX && n.args.first().and_then(|a| a.as_num()) == Some(index as f64)
+                n.name == GUI_LISTBOX
+                    && n.args.first().and_then(|a| a.as_num()) == Some(index as f64)
             })
             .map(|n| n.index)
     }

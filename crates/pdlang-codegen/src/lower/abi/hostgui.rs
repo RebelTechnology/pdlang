@@ -399,7 +399,11 @@ pub(crate) fn build_gui_report<'ctx>(
     let nraw = field(2, "gui.n");
     let n = if typed {
         builder
-            .build_and(nraw, i32t.const_int(!(SYM_ENTRY | LIST_ENTRY) as u64, false), "gui.nt")
+            .build_and(
+                nraw,
+                i32t.const_int(!(SYM_ENTRY | LIST_ENTRY) as u64, false),
+                "gui.nt",
+            )
             .unwrap()
     } else {
         nraw
@@ -519,7 +523,10 @@ pub(crate) fn build_gui_report<'ctx>(
 
     builder.position_at_end(bcall);
     let ncall = match ncallp {
-        Some(p) => builder.build_load(i32t, p, "gui.ncall").unwrap().into_int_value(),
+        Some(p) => builder
+            .build_load(i32t, p, "gui.ncall")
+            .unwrap()
+            .into_int_value(),
         None => ncall,
     };
     let tsv = builder
@@ -579,7 +586,10 @@ fn emit_typed_atoms<'ctx>(
     q: &pdlang_control::control::QueuePlan,
     f: inkwell::values::FunctionValue<'ctx>,
     [atoms, ncallp]: [PointerValue<'ctx>; 2],
-    (atoms_ty, atom_ty): (inkwell::types::ArrayType<'ctx>, inkwell::types::StructType<'ctx>),
+    (atoms_ty, atom_ty): (
+        inkwell::types::ArrayType<'ctx>,
+        inkwell::types::StructType<'ctx>,
+    ),
     [nraw, ncall, cell]: [inkwell::values::IntValue<'ctx>; 3],
     word: &dyn Fn(inkwell::values::IntValue<'ctx>, &str) -> PointerValue<'ctx>,
     bcall: inkwell::basic_block::BasicBlock<'ctx>,
@@ -606,7 +616,10 @@ fn emit_typed_atoms<'ctx>(
     // The string of the symbol whose id is the f32 value of `bits` (saturated, so a list's float atom, whose string
     // is not used, reads a valid id too; an id past the table reads id 0, the empty symbol).
     let sym_str = |bits: inkwell::values::IntValue<'ctx>| {
-        let fv = builder.build_bit_cast(bits, f32t, "gs.f").unwrap().into_float_value();
+        let fv = builder
+            .build_bit_cast(bits, f32t, "gs.f")
+            .unwrap()
+            .into_float_value();
         let id = builder
             .build_call(sat, &[fv.into()], "gs.id")
             .unwrap()
@@ -622,16 +635,23 @@ fn emit_typed_atoms<'ctx>(
             .unwrap()
             .into_int_value();
         // SAFETY (of the IR): id < the offset table's length, and each offset is a string's start in the blob.
-        let op = unsafe { builder.build_in_bounds_gep(oty, go.as_pointer_value(), &[zero, id], "gs.op") }
-            .unwrap();
-        let off = builder.build_load(i32t, op, "gs.off").unwrap().into_int_value();
-        unsafe { builder.build_in_bounds_gep(bty, gb.as_pointer_value(), &[zero, off], "gs.s") }.unwrap()
+        let op = unsafe {
+            builder.build_in_bounds_gep(oty, go.as_pointer_value(), &[zero, id], "gs.op")
+        }
+        .unwrap();
+        let off = builder
+            .build_load(i32t, op, "gs.off")
+            .unwrap()
+            .into_int_value();
+        unsafe { builder.build_in_bounds_gep(bty, gb.as_pointer_value(), &[zero, off], "gs.s") }
+            .unwrap()
     };
     let set_atom = |j: inkwell::values::IntValue<'ctx>,
                     ty: inkwell::values::IntValue<'ctx>,
                     s: PointerValue<'ctx>| {
         // SAFETY (of the IR): j < the entry's value words <= the alloca's length.
-        let ap = unsafe { builder.build_in_bounds_gep(atoms_ty, atoms, &[zero, j], "gs.ap") }.unwrap();
+        let ap =
+            unsafe { builder.build_in_bounds_gep(atoms_ty, atoms, &[zero, j], "gs.ap") }.unwrap();
         let p0 = builder.build_struct_gep(atom_ty, ap, 0, "gs.a0").unwrap();
         builder.build_store(p0, ty).unwrap();
         let p2 = builder.build_struct_gep(atom_ty, ap, 2, "gs.a2").unwrap();
@@ -653,19 +673,34 @@ fn emit_typed_atoms<'ctx>(
             .unwrap()
     };
     let issym = flag(SYM_ENTRY, "gui.issym");
-    builder.build_conditional_branch(issym, bsym, bnsym).unwrap();
+    builder
+        .build_conditional_branch(issym, bsym, bnsym)
+        .unwrap();
     builder.position_at_end(bsym);
-    let bits = builder.build_load(i32t, word(cell, "gs.vp"), "gs.bits").unwrap().into_int_value();
+    let bits = builder
+        .build_load(i32t, word(cell, "gs.vp"), "gs.bits")
+        .unwrap()
+        .into_int_value();
     let s = sym_str(bits);
     set_atom(zero, i32t.const_int(2, false), s);
     builder.build_unconditional_branch(bcall).unwrap();
     builder.position_at_end(bnsym);
     let islist = flag(LIST_ENTRY, "gui.islist");
-    builder.build_conditional_branch(islist, blist, bcall).unwrap();
+    builder
+        .build_conditional_branch(islist, blist, bcall)
+        .unwrap();
     builder.position_at_end(blist);
-    let hbits = builder.build_load(i32t, word(cell, "gl.hp"), "gl.hbits").unwrap().into_int_value();
-    let hf = builder.build_bit_cast(hbits, f32t, "gl.hf").unwrap().into_float_value();
-    let h = builder.build_float_to_unsigned_int(hf, i32t, "gl.h").unwrap();
+    let hbits = builder
+        .build_load(i32t, word(cell, "gl.hp"), "gl.hbits")
+        .unwrap()
+        .into_int_value();
+    let hf = builder
+        .build_bit_cast(hbits, f32t, "gl.hf")
+        .unwrap()
+        .into_float_value();
+    let h = builder
+        .build_float_to_unsigned_int(hf, i32t, "gl.h")
+        .unwrap();
     let cnt = builder
         .build_and(h, i32t.const_int(0xff, false), "gl.cnt")
         .unwrap();
@@ -679,12 +714,21 @@ fn emit_typed_atoms<'ctx>(
     let more = builder
         .build_int_compare(IntPredicate::ULT, jv, cnt, "gl.more")
         .unwrap();
-    builder.build_conditional_branch(more, bbody, bcall).unwrap();
+    builder
+        .build_conditional_branch(more, bbody, bcall)
+        .unwrap();
     builder.position_at_end(bbody);
     let w = builder
-        .build_int_add(builder.build_int_add(cell, one, "gl.w0").unwrap(), jv, "gl.w")
+        .build_int_add(
+            builder.build_int_add(cell, one, "gl.w0").unwrap(),
+            jv,
+            "gl.w",
+        )
         .unwrap();
-    let bits = builder.build_load(i32t, word(w, "gl.vp"), "gl.bits").unwrap().into_int_value();
+    let bits = builder
+        .build_load(i32t, word(w, "gl.vp"), "gl.bits")
+        .unwrap()
+        .into_int_value();
     let sh = builder
         .build_int_add(
             builder.build_left_shift(jv, one, "gl.j2").unwrap(),
@@ -772,14 +816,17 @@ fn emit_gui_input<'ctx>(
         g.set_linkage(Linkage::Private);
         g.set_constant(true);
         g.set_unnamed_addr(true);
-        let kw: Vec<_> = kinds.iter().map(|k| i32t.const_int(*k as u64, false)).collect();
+        let kw: Vec<_> = kinds
+            .iter()
+            .map(|k| i32t.const_int(*k as u64, false))
+            .collect();
         g.set_initializer(&i32t.const_array(&kw));
         g
     });
     let symid = (typed && !q.gui_syms.is_empty()).then(|| {
-        module
-            .get_function("pdlang_q_symid")
-            .unwrap_or_else(|| crate::lower::queue_gen::build_qsym_lookup(module, builder, &q.gui_syms))
+        module.get_function("pdlang_q_symid").unwrap_or_else(|| {
+            crate::lower::queue_gen::build_qsym_lookup(module, builder, &q.gui_syms)
+        })
     });
     let tab_ty = i32t.array_type(count as u32);
     let tab = module.add_global(tab_ty, None, "hg.in");
@@ -868,10 +915,7 @@ fn emit_gui_input<'ctx>(
             n.into(),
         ];
         if hdr_arg {
-            args.push(
-                hdr.unwrap_or_else(|| host_float_header(builder, n))
-                    .into(),
-            );
+            args.push(hdr.unwrap_or_else(|| host_float_header(builder, n)).into());
         }
         let r = builder
             .build_call(push, &args, "r")
@@ -965,11 +1009,13 @@ fn emit_gui_input<'ctx>(
             )
         }
         .unwrap();
-        builder.build_load(i32t, kp, "kinds").unwrap().into_int_value()
+        builder
+            .build_load(i32t, kp, "kinds")
+            .unwrap()
+            .into_int_value()
     });
-    let hdr = hdrp.map(|p| {
-        builder.build_store(p, n).unwrap();
-        p
+    let hdr = hdrp.inspect(|p| {
+        builder.build_store(*p, n).unwrap();
     });
     for j in 0..na {
         builder.position_at_end(next);
@@ -1055,7 +1101,9 @@ fn emit_gui_input<'ctx>(
                     .unwrap();
                 builder.build_conditional_branch(known, bsk, bno).unwrap();
                 builder.position_at_end(bsk);
-                let v = builder.build_unsigned_int_to_float(id, f32t, "sidf").unwrap();
+                let v = builder
+                    .build_unsigned_int_to_float(id, f32t, "sidf")
+                    .unwrap();
                 builder.build_store(dp, v).unwrap();
                 or_hdr(2);
                 builder.build_unconditional_branch(next).unwrap();
