@@ -12,8 +12,8 @@
 //!   ascending per count. The `sig~` probes end with the last count in the `sig~` cell.
 //! - `pc223a`-`d` take the static (load-time) schedule, which never uses the queue: `ControlPlan::build` gives the
 //!   same plan, with no queue, whether the switch is at its real default or forced off.
-//! - The pending-slot bound (`bounds.rs`) accepts a loop body that enqueues nothing and refuses, by name, one that
-//!   schedules a delivery.
+//! - The pending-slot bound (`bounds.rs`) accepts a loop body that enqueues nothing or re-arms a one-slot delay, and
+//!   refuses, by name, one that schedules a delivery no `Clear` of its delay covers.
 
 use super::build_queue::LOOPS_TEST;
 use super::hvcc_test::load_patch_file;
@@ -198,7 +198,8 @@ fn static_schedule_probes_are_unaffected_by_the_switch() {
 }
 
 /// The counting loop's body schedules nothing, so the pending-slot bound accepts it; the same loop with a delivery
-/// scheduled in its body (a `Sched` per iteration, a run-time number of times) is refused by name.
+/// scheduled in its body and no `Clear` of its delay before it (a `Sched` per iteration, a run-time number of times)
+/// is refused by name, and with the `Clear` (a one-slot re-arm) accepted.
 #[test]
 fn bounds_accepts_a_loop_that_enqueues_nothing_and_refuses_one_that_does() {
     let q = queue("pc223h_host_print", None).expect("builds");
@@ -210,14 +211,19 @@ fn bounds_accepts_a_loop_that_enqueues_nothing_and_refuses_one_that_does() {
         target: 1,
         pay: vec![],
     };
-    let body = vec![QStmt::Loop {
-        carried: vec![0],
-        body: vec![QStmt::If(
-            QCond::NonZero(QV::L(0)),
-            vec![sched, QStmt::Recur(vec![QV::L(0)])],
-            vec![],
-        )],
-    }];
+    let looped = |arm: Vec<QStmt>| {
+        vec![QStmt::Loop {
+            carried: vec![0],
+            body: vec![QStmt::If(QCond::NonZero(QV::L(0)), arm, vec![])],
+        }]
+    };
+    let rearm = looped(vec![
+        QStmt::Clear(0),
+        sched.clone(),
+        QStmt::Recur(vec![QV::L(0)]),
+    ]);
+    assert!(super::bounds::bounds_loop_refusal(&rearm).is_none());
+    let body = looped(vec![sched, QStmt::Recur(vec![QV::L(0)])]);
     let e = super::bounds::bounds_loop_refusal(&body).expect("refused");
     assert!(e.contains("pending-slot bound (`bounds.rs`)"), "{}", e);
     // Nested inside an `If` arm, the loop is still found.
