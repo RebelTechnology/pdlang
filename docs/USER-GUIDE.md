@@ -360,9 +360,8 @@ arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --s
 Each host compile passes `-I include` (the repository's `include/`, where `pdlang.h` is) and finds `patch.h` beside
 `main.c`; the header's comment block names the classes and the library.
 
-`ci/run.sh extlib` builds and runs exactly these (with the project's test host in place of `main.c`) on `lrshift~` and
-`choice` patches (`tests/patches/externals/pextlib_*.pd`; the compliance suite's `EXT_LIB` rows build them the same
-way, `tests/README.md`), and `ci/run.sh cyclone-ext` on the pdlang-cyclone repository's `avg~`
+The compliance suite's `EXT_LIB` rows build and run exactly these (with the suite's test host in place of `main.c`) on
+`lrshift~` and `choice` patches (`tests/patches/externals/pextlib_*.pd`, `tests/README.md`), and `ci/run.sh cyclone-ext` on the pdlang-cyclone repository's `avg~`
 patches with its library and the shim alone: native and wasm32 renders are equal bit for bit, and the thumbv7em link is
 made but not run. Measured sizes and the soft-double calls the library makes on a Cortex-M4 are in
 [OWL-PROFILING.md](OWL-PROFILING.md) section 11.
@@ -805,8 +804,9 @@ no output file, and a `text gate-expect` block must equal the output of the comm
 of `examples/host-c/main.c`. The page [OBJECTS.md](OBJECTS.md) must equal what `python3 harness/gen_objects.py` makes from
 `docs/STATUS.md`.
 
-The commands of [C externals](#c-externals) are not marked `gate`: `ci/run.sh extlib` runs their equivalents (the library
-for the three targets, the native and wasm32 renders, the thumbv7em link).
+The commands of [C externals](#c-externals) are not marked `gate`: the compliance suite runs their equivalents (the library
+for the three targets and its checks, `make -C tests extlib`; the native and wasm32 renders and the thumbv7em link, the
+`-extlib` rows).
 
 Not run by the gate, and run once by hand when this guide was written: `ci/container.sh shell`, the `cargo build --release` and
 `pdlang --version` lines of [Install](#install) (the gate builds with `cargo build`, the debug profile), and the `export` and

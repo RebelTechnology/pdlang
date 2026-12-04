@@ -180,8 +180,7 @@ run () {
   # legs are assigned without an override in `ci/run.sh`, so they are not listed.
   for v in CARGO_TARGET_DIR BENCH_WARMUP BENCH_REPS BENCH_ARGS PDLANG_CTX_PARTITION PDLANG_REFCACHE_STATS \
            EXTSIG_BAR \
-           EXT_PD_BAR PDLANG_EXT_SETUPS \
-           EXTLIB_PROBES; do
+           EXT_PD_BAR PDLANG_EXT_SETUPS; do
     [ -n "${!v:-}" ] && envs+=(-e "$v=${!v}")
   done
   # The worktree's commit, read on the host: git inside the container cannot read a linked worktree's
