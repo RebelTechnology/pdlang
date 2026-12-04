@@ -1238,7 +1238,7 @@ fn bq_delays(
     }
     // Cycle 108 (w2-pipebang, B105 (n)): under -fcompat=libpd, the delays of a user `pipe` take Pd's `pipe_list`
     // (a bang sends the stored float; qsim.rs `pd_pipe_msg`). A `pipe` inside an expanded abstraction (makenote's)
-    // has another origin and keeps hvcc's `__delay`: a pd-mode `makenote`'s `stop` (`LIB_MAKENOTE_PD`, a `flush`)
+    // has another origin and keeps hvcc's `__delay`: a pd-mode `makenote`'s `stop` (`msg::pd_makenote_method`, a `flush`)
     // sends its note-offs in slot order, Pd's newest-first order only while at most one note is pending (Pd's
     // `pipe` rule would refuse the flush past one, `PD_PIPE_FLUSH_REFUSAL`, and cannot bound a `metro`-fed one).
     let pd_pipe: HashSet<u32> = if patch.compat.follows_pd() {

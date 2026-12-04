@@ -861,8 +861,8 @@ impl<'a> Sim<'a> {
     }
 
     /// Does a `flush` into `n` send the newest pending message first? A pd-mode `pipe` ([`Self::pd_pipe`]) and the
-    /// `pipe` of a pd-mode `makenote` (`LIB_MAKENOTE_PD`: its `flush` is `makenote_stop`, `x_midi.c:910-921`, over
-    /// the same LIFO hang list).
+    /// `pipe` of a pd-mode `makenote` (`msg::pd_makenote_method`: its `flush` is `makenote_stop`,
+    /// `x_midi.c:910-921`, over the same LIFO hang list).
     fn pd_flush_newest_first(&self, n: &Node) -> bool {
         self.pd_pipe(n)
             || (self.patch.compat.follows_pd()
