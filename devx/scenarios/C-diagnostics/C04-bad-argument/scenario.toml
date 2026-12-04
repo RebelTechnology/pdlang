@@ -113,8 +113,5 @@ kind = "absent"
 pattern = "Traceback|panicked|RUST_BACKTRACE|stack backtrace|LLVM ERROR|PARSE FAILED|GRAPH LOWERING|MODULE VERIFY|EMIT FAILED|pd2hv|hv2ir|ir2c"
 if_exit = "nonzero"
 
-[[checks]]
-id = "diagnostic_lines_le_200_chars"
-kind = "max_line_length"
-n = 200
-if_exit = "nonzero"
+# No line-length check: pdlang prints each message whole on its line and each note as a fact of its own, wrapping only
+# on a terminal (docs/CLI.md "Diagnostics"), so a long message is one long line by design.

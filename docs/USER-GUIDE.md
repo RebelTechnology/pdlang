@@ -699,7 +699,8 @@ without the flag and warned about (`host-gui-box`, docs/CLI.md "Warnings"): it t
 
 A successful compile prints nothing and exits 0. Any failure exits 1, writes no output file and leaves an existing output as it
 was. Errors in the patch are printed the way `clang` prints them: `file:line:col: error: message`, the source line, a caret, and
-`note:` lines. Positions and columns start at 1. No line is longer than 200 characters: a longer message continues in `note:` lines.
+`note:` lines. Positions and columns start at 1. A message is printed whole on its line, however long, and each note is a
+separate fact on a line of its own; only on a terminal is a line longer than the terminal's width wrapped, with its rest indented.
 
 An object that does not exist:
 
