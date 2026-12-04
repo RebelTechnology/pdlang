@@ -70,8 +70,7 @@ fn hostless_receive_is_a_host_receiver() {
 }
 
 /// Cycle 93 (B-OP7 (c)): a host-less receive into a signal object the queue drives (`osc~`'s frequency inlet) is lowered on the
-/// queue with the osc~ cell; one the queue cannot drive (`osc~`'s PHASE inlet) is refused with the old text and the queue's own
-/// cause after it. Cycle 58 (B60 step 3): `@hv_param` / `@hv_event` receives are host receivers of a queue plan with a
+/// queue with the osc~ cell, and so is one into `osc~`'s PHASE inlet (its phase cells). Cycle 58 (B60 step 3): `@hv_param` / `@hv_event` receives are host receivers of a queue plan with a
 /// descriptor entry.
 #[test]
 fn hostless_receive_to_signal_and_extern_receives() {
@@ -89,13 +88,13 @@ fn hostless_receive_to_signal_and_extern_receives() {
         && t.arms()
             .iter()
             .any(|b| b.iter().any(|s| matches!(s, QStmt::SetInc { .. })))));
-    let e = sig(1).unwrap_err();
-    assert!(e.contains("`r` (node 3): runtime / host input"), "{}", e);
-    assert!(
-        e.contains(QUEUE_REFUSES_IT) && e.contains(QUEUE_OSC_PHASE_REFUSAL),
-        "{}",
-        e
-    );
+    // into the PHASE inlet: hvcc mode lowers it too (the run-time phase conversion into the phase cells)
+    let q = sig(1).unwrap().unwrap().queue.expect("a queue plan");
+    assert_eq!(q.phase_cells.len(), 1);
+    assert!(q.targets.iter().any(|t| t.host == Some(hv_hash_str("f"))
+        && t.arms()
+            .iter()
+            .any(|b| b.iter().any(|s| matches!(s, QStmt::HvPhase { .. })))));
     for (ext, ptype) in [("@hv_param", 0), ("@hv_event", 2)] {
         let p = build(&format!(
                 "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 print p;\n#X obj 0 0 r g {};\n\

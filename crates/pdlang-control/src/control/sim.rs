@@ -10,15 +10,15 @@ use super::{
     is_bang_obj, is_expr_obj, is_hv_prim, is_recv_obj, is_send_obj, list_combine, list_i32,
     list_int_at, list_slice, list_trim, list_untrim, pd_atom_of, pd_binop, pd_garray_list,
     pd_garray_method_refusal, pd_random_msg, pd_random_seed_of, pd_random_step,
-    pd_table_list_atoms, pd_table_read, pd_unop, phasor_phase_bits, print_label, random_seed_of,
-    random_step, split_msg, substitute, sym_of, trigger_casts, trigger_casts_s, trigger_s_to_print,
-    unop_eval, unop_of, unop_of_mode, Arg, BinOp, Cast, CtlOp, Dispatch, HashMap, HashSet, MAtom,
-    Node, NodeKind, Patch, PdAtom, PdRandomMsg, PhasorMode, RawAtom, RawEv, TAct, TState, UnOp,
-    HASH_TAG, HV_CAST_B, HV_IF, HV_LIST, HV_PACK, HV_RANDOM, HV_SLICE, HV_SWITCH, HV_SYMHASH,
-    HV_TABLEN, HV_TABREAD, HV_TABWRITE, HV_UNUSED_INLET, HV_VAR, LIST_DEL_REFUSAL,
-    LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL, PD_RANDOM, PD_TABCONST_ARG_REFUSAL,
-    PD_TABLIST_ORDER_REFUSAL, PD_TABLIST_RUNTIME_REFUSAL, RANDOM_SEED_RANGE_REFUSAL,
-    RANDOM_SEED_REFUSAL, SEQ_REFUSAL, TABLE_REFUSAL, VALUE_DEL_REFUSAL,
+    pd_table_list_atoms, pd_table_read, pd_unop, phasor_phase_bits, phasor_phase_defined,
+    print_label, random_seed_of, random_step, split_msg, substitute, sym_of, trigger_casts,
+    trigger_casts_s, trigger_s_to_print, unop_eval, unop_of, unop_of_mode, Arg, BinOp, Cast, CtlOp,
+    Dispatch, HashMap, HashSet, MAtom, Node, NodeKind, Patch, PdAtom, PdRandomMsg, PhasorMode,
+    RawAtom, RawEv, TAct, TState, UnOp, HASH_TAG, HV_CAST_B, HV_IF, HV_LIST, HV_PACK, HV_RANDOM,
+    HV_SLICE, HV_SWITCH, HV_SYMHASH, HV_TABLEN, HV_TABREAD, HV_TABWRITE, HV_UNUSED_INLET, HV_VAR,
+    LIST_DEL_REFUSAL, LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL, PD_RANDOM,
+    PD_TABCONST_ARG_REFUSAL, PD_TABLIST_ORDER_REFUSAL, PD_TABLIST_RUNTIME_REFUSAL,
+    RANDOM_SEED_RANGE_REFUSAL, RANDOM_SEED_REFUSAL, SEQ_REFUSAL, TABLE_REFUSAL, VALUE_DEL_REFUSAL,
 };
 
 /// A bang into a pd-mode class with no bang method (`sel` / `select`, `moses`) from a scheduled `del` dispatch where
@@ -2553,16 +2553,19 @@ impl<'a> Sim<'a> {
                 };
                 match (inlet, mode) {
                     (1, _) => {
-                        let phase = phasor_phase_bits(v).ok_or_else(|| {
-                            cerr(
+                        // hvcc mode lowers every phase (phase 0 where hvcc's C is undefined, `phasor_phase_bits`);
+                        // the pd modes keep the refusal of those.
+                        if self.patch.compat.follows_pd() && !phasor_phase_defined(v) {
+                            return Err(cerr(
                                 n,
                                 &format!(
                                     "phase {} wraps to a value whose (uint32)(p * 2^32) is \
                                      undefined in C (non-finite or exactly 1.0)",
                                     v
                                 ),
-                            )
-                        })?;
+                            ));
+                        }
+                        let phase = phasor_phase_bits(v);
                         ops.push(CtlOp::PhasorPhase { node, phase });
                     }
                     (0, PhasorMode::Control) => ops.push(CtlOp::PhasorFreq { node, f: v }),
@@ -2622,16 +2625,17 @@ impl<'a> Sim<'a> {
                 match inlet {
                     0 => ops.push(CtlOp::PhasorFreq { node, f: v }),
                     _ => {
-                        let phase = phasor_phase_bits(v).ok_or_else(|| {
-                            cerr(
+                        if self.patch.compat.follows_pd() && !phasor_phase_defined(v) {
+                            return Err(cerr(
                                 n,
                                 &format!(
                                     "osc~ phase {} wraps to a value whose (uint32)(p * 2^32) \
                                      is undefined in C (non-finite or exactly 1.0)",
                                     v
                                 ),
-                            )
-                        })?;
+                            ));
+                        }
+                        let phase = phasor_phase_bits(v);
                         ops.push(CtlOp::PhasorPhase { node, phase });
                     }
                 }

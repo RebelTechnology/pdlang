@@ -88,31 +88,45 @@ fn a_constant_phase_message_sets_bits_and_the_flag() {
     );
 }
 
-/// A host float straight into the phase inlet is only known at run time: refused with a true text, not the osc~ text.
+/// A host float straight into the phase inlet is only known at run time: the phase cells take hvcc's conversion of it
+/// at run time (`HvPhase`), then the pending flag.
 #[test]
-fn a_run_time_phase_is_refused_with_the_phasor_text() {
-    let e = build(
+fn a_run_time_phase_is_converted_at_run_time() {
+    let q = build(
         "#X obj 0 0 r Ph @hv_param 0 1 0.5;\n#X obj 0 0 phasor~ 100;\n#X obj 0 0 dac~;\n#X connect 0 0 1 1;\n#X connect 1 0 2 0;\n",
     )
-    .unwrap_err();
-    assert!(
-        e.contains("the run-time control queue refuses it: control: `phasor~` (node 1): "),
-        "{}",
-        e
-    );
-    assert!(e.contains(QUEUE_PHASOR_PHASE_REFUSAL), "{}", e);
-    assert!(!e.contains(QUEUE_OSC_PHASE_REFUSAL), "{}", e);
+    .unwrap()
+    .unwrap()
+    .queue
+    .unwrap();
+    let c = q.phase_cells[0].1;
+    assert!(q
+        .targets
+        .iter()
+        .flat_map(|t| t.arms())
+        .any(|b| b.windows(2).any(|w| {
+            matches!(&w[0], QStmt::HvPhase { cell, f: QV::L(_) } if *cell == c)
+                && w[1] == QStmt::Store(c + 1, QV::K(1.0))
+        })));
 }
 
-/// A constant phase that wraps to exactly 1.0 (2.0: `while (p > 1) p -= 1` stops at 1.0) is undefined in C: refused.
+/// A constant phase that wraps to exactly 1.0 (2.0: `while (p > 1) p -= 1` stops at 1.0) is undefined in C: phase 0.
 #[test]
-fn a_phase_that_wraps_to_one_is_refused() {
-    let e = build(
+fn a_phase_that_wraps_to_one_is_phase_zero() {
+    let q = build(
         "#X obj 0 0 r Go @hv_event;\n#X msg 0 0 2;\n#X obj 0 0 phasor~ 100;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n\
          #X connect 1 0 2 1;\n#X connect 2 0 3 0;\n",
     )
-    .unwrap_err();
-    assert!(e.contains(QUEUE_PHASOR_PHASE_WRAP_REFUSAL), "{}", e);
+    .unwrap()
+    .unwrap()
+    .queue
+    .unwrap();
+    let c = q.phase_cells[0].1;
+    assert!(q
+        .targets
+        .iter()
+        .flat_map(|t| t.arms())
+        .any(|b| b.contains(&QStmt::SetBits { cell: c, bits: 0 })));
 }
 
 /// The retired corpus-errors row r60_02 (a metro counter into the frequency, no host input) now takes the queue: the entry

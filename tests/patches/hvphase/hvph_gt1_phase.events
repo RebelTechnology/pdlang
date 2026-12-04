@@ -1,0 +1,6 @@
+0 float Ph 1.25
+4096 float Ph 3.5
+8192 float Ph 7
+12288 float Ph 1000.3
+16384+0.25 float Ph 1.0000001
+20480 float Ph 8388607.5

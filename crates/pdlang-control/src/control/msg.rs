@@ -102,25 +102,53 @@ pub fn c_float_literal(v: f64) -> f32 {
     s.parse::<f32>().unwrap_or(v as f32)
 }
 
-/// `while (p < 0) p += 1; while (p > 1) p -= 1;` in float, then
-/// `(hv_uint32_t)(p * 2^32)` (HvSignalPhasor.c:102-115). `None` where C is UB
-/// or never terminates (non-finite, or p == 1.0 -> 2^32 out of range).
-pub(crate) fn phasor_phase_bits(p: f32) -> Option<u32> {
-    if !p.is_finite() {
-        return None;
+/// hvcc mode's phase word for a float into a phasor's phase inlet (`sPhasor_onMessage` / `sPhasor_k_onMessage`
+/// inlet 1, HvSignalPhasor.c): `while (p < 0.0f) p += 1.0f; while (p > 1.0f) p -= 1.0f;`, then
+/// `(hv_uint32_t)(p * 4294967296.0)` with the product in double.
+///
+/// For |p| < 2^24 every step of the loops but the last is exact (the operand's ulp is at most 1 and the result is
+/// smaller in magnitude), so they end at the single f32 rounding of the exact wrap: `p - floor(p)` for p < 0 (the
+/// last step rounds `q + 1` with q in [-1, 0), the same real number), `(p - ceil(p)) + 1` (exact) for p > 1. This
+/// closed form is what the run-time lowering computes (`QStmt::HvPhase`), with no loop.
+///
+/// Where hvcc's C is undefined the result is 0, the same point of the cycle as phase 1.0: a wrap that ends at
+/// exactly 1.0 ((uint32)(2^32), 0 in x86-64 gcc's conversion), a NaN (0 there too), an infinity or a |p| >= 2^24
+/// (hvcc's loops may never end there: a step can round back to p; every f32 of that size is an integer, so a loop
+/// that does end stops at 1.0 or 0, both phase 0). docs/HVCC-SCOPE.md states this rule.
+pub(crate) fn phasor_phase_bits(p: f32) -> u32 {
+    if p.is_nan() || p.abs() >= 16_777_216.0 {
+        return 0;
     }
-    let mut p = p;
-    while p < 0.0 {
-        p += 1.0;
+    let u = phasor_wrap(p) as f64 * 4294967296.0;
+    if u < 4294967296.0 {
+        u as u32
+    } else {
+        0
     }
-    while p > 1.0 {
-        p -= 1.0;
+}
+
+/// True where hvcc's phase conversion is defined C that ends: a finite phase whose wrap loops terminate below 1.0
+/// (the pd modes' static schedule keeps its refusal of the other phases; hvcc mode lowers them as phase 0,
+/// [`phasor_phase_bits`]). A |p| >= 2^24 counts as undefined unless it is negative (those loops that end reach 0).
+pub(crate) fn phasor_phase_defined(p: f32) -> bool {
+    if !p.is_finite() || p >= 16_777_216.0 {
+        return false;
     }
-    let u = p as f64 * 4294967296.0;
-    if !(0.0..4294967296.0).contains(&u) {
-        return None;
+    if p <= -16_777_216.0 {
+        return true;
     }
-    Some(u as u32)
+    phasor_wrap(p) < 1.0
+}
+
+/// hvcc's wrap of a finite phase with |p| < 2^24 (see [`phasor_phase_bits`]).
+fn phasor_wrap(p: f32) -> f32 {
+    if p < 0.0 {
+        p - p.floor()
+    } else if p > 1.0 {
+        (p - p.ceil()) + 1.0
+    } else {
+        p
+    }
 }
 
 pub(super) fn cerr(n: &Node, what: &str) -> String {
@@ -941,3 +969,6 @@ pub(crate) fn pd_inlet_method_m(class: &str, msg: &[MAtom]) -> Option<MAtom> {
         PdInletMethod::Bang => MAtom::Bang,
     })
 }
+
+#[cfg(test)]
+mod hvphase_tests;

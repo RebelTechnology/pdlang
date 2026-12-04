@@ -35,9 +35,8 @@ use super::{
     PD_TABW_MSG_REFUSAL, PD_TABW_SET_REFUSAL, PD_TIMER, PD_VALUE_ARGS_REFUSAL,
     PD_VALUE_INLET_REFUSAL, PD_VALUE_SEND_REFUSAL, PD_VALUE_SYMBOL_REFUSAL, PD_VCOMMON, PL_GOT,
     PL_GRAIN, PL_IN1, PL_SET, PL_TARGET, QE, QUEUE_BINOP_REFUSAL, QUEUE_OBJ_REFUSAL,
-    QUEUE_OSC_PHASE_REFUSAL, QUEUE_OSC_PHASE_WRAP_REFUSAL, QUEUE_PERIOD_REFUSAL,
-    QUEUE_PHASOR_PHASE_REFUSAL, QUEUE_PHASOR_PHASE_WRAP_REFUSAL, QUEUE_REMOTE_REFUSAL,
-    QUEUE_VALUE_REFUSAL, QV, RANDOM_SEED_RANGE_REFUSAL, TRIGGER_S_REFUSAL,
+    QUEUE_OSC_PHASE_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_REMOTE_REFUSAL, QUEUE_VALUE_REFUSAL, QV,
+    RANDOM_SEED_RANGE_REFUSAL, TRIGGER_S_REFUSAL,
 };
 use super::{PD_SYMBOL, QUEUE_SYMID_REFUSAL, QUEUE_SYMID_ROUTE_REFUSAL};
 
@@ -903,22 +902,17 @@ impl<'a> QSim<'a> {
         Ok((g, b))
     }
 
-    /// Cycle 68 (w1-fm4, Rule E): a message into a queue osc~'s phase inlet ([O4] [O5]). In hvcc mode: element 0 a float CONSTANT
-    /// -> the static fold `phasor_phase_bits` (hvcc's f32 wrap loops, then (u32)(p * 2^32) in double) written as bits
-    /// into cell `c`, and the pending flag `c + 1` set; a run-time value keeps QUEUE_OSC_PHASE_REFUSAL (the wrap loops
-    /// are not lowered at run time); a bang / symbol is ignored (msg_isFloat false).
+    /// Cycle 68 (w1-fm4, Rule E): a message into a queue osc~'s or phasor~'s phase inlet ([O4] [O5]). In hvcc mode
+    /// element 0 a float sets the phase word in cell `c` and the pending flag `c + 1`: a CONSTANT as the bits of
+    /// `phasor_phase_bits` (hvcc's f32 wrap loops, then (u32)(p * 2^32) in double; phase 0 where that C is
+    /// undefined), a run-time value as a [`QStmt::HvPhase`] (the same conversion, computed at run time); a bang /
+    /// symbol is ignored (msg_isFloat false).
     ///
     /// Under -fcompat=libpd / pdlang Pd stores any float (`d_osc.c` `osc_ft1`: `x_phase = COSTABLESIZE * f`;
     /// `phasor_ft1`: `x_phase = f`), so cell `c` takes the float itself, a constant or a run-time value, and the flag
     /// `c + 1` is set; the codegen turns it into Pd's phase where it applies the pending phase (`lower/abi.rs`
     /// `apply_queue_phase`). A bang / symbol is ignored there too (Pd's `ft1` method takes a float only).
-    fn phase_msg(
-        &mut self,
-        n: &Node,
-        out: &mut Vec<QStmt>,
-        msg: &[QAtom],
-        c: u32,
-    ) -> Result<(), String> {
+    fn phase_msg(&mut self, out: &mut Vec<QStmt>, msg: &[QAtom], c: u32) -> Result<(), String> {
         if self.p.compat.follows_pd() {
             return match &msg[0] {
                 QAtom::F(v) => {
@@ -928,31 +922,22 @@ impl<'a> QSim<'a> {
                 _ => Ok(()),
             };
         }
-        // Cycle 95 (w1-ctlsig, B70): a `phasor~` says so in its own refusal texts (the osc~ texts are pinned, B26).
-        let phasor = n.name == "phasor~";
         match &msg[0] {
             QAtom::F(QV::K(p)) => {
-                let bits = phasor_phase_bits(*p).ok_or_else(|| {
-                    cerr(
-                        n,
-                        if phasor {
-                            QUEUE_PHASOR_PHASE_WRAP_REFUSAL
-                        } else {
-                            QUEUE_OSC_PHASE_WRAP_REFUSAL
-                        },
-                    )
-                })?;
+                let bits = phasor_phase_bits(*p);
                 self.push(out, QStmt::SetBits { cell: c, bits })?;
                 self.push(out, QStmt::Store(c + 1, QV::K(1.0)))
             }
-            QAtom::F(QV::L(_)) => Err(cerr(
-                n,
-                if phasor {
-                    QUEUE_PHASOR_PHASE_REFUSAL
-                } else {
-                    QUEUE_OSC_PHASE_REFUSAL
-                },
-            )),
+            QAtom::F(f @ QV::L(_)) => {
+                self.push(
+                    out,
+                    QStmt::HvPhase {
+                        cell: c,
+                        f: f.clone(),
+                    },
+                )?;
+                self.push(out, QStmt::Store(c + 1, QV::K(1.0)))
+            }
             _ => Ok(()),
         }
     }
@@ -4036,7 +4021,7 @@ impl<'a> QSim<'a> {
                         &format!("osc~ inlet {} is not driven by the queue", inlet),
                     ));
                 }
-                return self.phase_msg(n, out, msg, c);
+                return self.phase_msg(out, msg, c);
             }
         }
         // Cycle 59 (B67): a message into a message-driven `sig~` (incl. pd2hv's inserted binop var):
@@ -4068,7 +4053,7 @@ impl<'a> QSim<'a> {
                 // Cycle 68 (w1-fm4, Rule E (b)): sPhasor_k_onMessage inlet 1 ([O5]) on a k-rate osc~ with phase cells.
                 if inlet == 1 {
                     if let Some(pc) = self.phase_cell.get(&node).cloned() {
-                        return self.phase_msg(n, out, msg, pc);
+                        return self.phase_msg(out, msg, pc);
                     }
                 }
                 return Err(cerr(n, QUEUE_OSC_PHASE_REFUSAL));

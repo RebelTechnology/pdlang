@@ -725,29 +725,12 @@ pub(super) fn midi_decoupled(patch: &Patch) -> bool {
         })
 }
 
-/// Cycle 59 (B67): a run-time message into an `osc~`'s PHASE inlet (sPhasor_k_onMessage inlet 1, quotes
-/// paramsig-cycle59 [S4]: `phase = (hv_uint32_t)(wrap01(p) * 2^32)` with hvcc's while-loop wrap) is not
-/// lowered on the run-time queue (hvcc accepts it).
+/// Cycle 59 (B67): a run-time message into the PHASE inlet of a queue-driven `osc~` that has no phase cells
+/// (sPhasor_k_onMessage inlet 1, quotes paramsig-cycle59 [S4]). An osc~ with a phase edge has them, and its phase
+/// messages are lowered (`QStmt::HvPhase`); this one is not (hvcc accepts it).
 pub(crate) const QUEUE_OSC_PHASE_REFUSAL: &str =
     "a run-time message into the phase inlet of `osc~` is not \
      lowered (the run-time control queue drives an osc~'s frequency inlet only; hvcc accepts it)";
-
-/// Cycle 95 (w1-ctlsig, B70): the same for a `phasor~`'s phase inlet 1 (`sPhasor_k_onMessage`, quotes `ctlsig-cycle95` CS05): a
-/// message whose value is only known at run time needs hvcc's unbounded `while (p < 0) p += 1; while (p > 1) p -= 1;` loops
-/// (they do not terminate for a large |p|), so only a constant phase (a message box's float, a folded constant) is lowered.
-pub(crate) const QUEUE_PHASOR_PHASE_REFUSAL: &str = "a run-time message into the phase inlet of `phasor~` whose value is only known at \
-     run time is not lowered (hvcc wraps it with unbounded `while` loops before (uint32)(p * 2^32); the run-time control queue \
-     lowers a constant phase only; hvcc accepts it)";
-
-/// Cycle 95 (w1-ctlsig, B70): the `phasor~` twin of [`QUEUE_OSC_PHASE_WRAP_REFUSAL`].
-pub(crate) const QUEUE_PHASOR_PHASE_WRAP_REFUSAL: &str = "a run-time-queue message into the phase inlet of `phasor~` whose phase \
-     wraps to exactly 1.0 or is not finite (hvcc's conversion of it to a 32-bit phase is undefined in C) is not lowered";
-
-/// Cycle 68 (w1-fm4, Rule E): a CONSTANT phase on the run-time queue whose hvcc wrap (`while (p < 0) p += 1; while
-/// (p > 1) p -= 1;`, quotes fm4-cycle68 [O4] [O5]) ends at exactly 1.0 or is not finite: `(hv_uint32_t)(p * 2^32)` is
-/// undefined in C there.
-pub(crate) const QUEUE_OSC_PHASE_WRAP_REFUSAL: &str = "a run-time-queue message into the phase inlet of `osc~` whose phase \
-     wraps to exactly 1.0 or is not finite (hvcc's conversion of it to a 32-bit phase is undefined in C) is not lowered";
 
 /// Cycle 67 (w1-fm3, Rule C): a queue-lowered `snapshot~` in a patch that also has an `env~` (their joint signal
 /// order on the queue is not modelled).
@@ -1739,14 +1722,13 @@ pub(super) fn queue_signal_phasors(patch: &Patch) -> Vec<(usize, PhasorMode)> {
         .collect()
 }
 
-const QUEUE_NEW: [&str; 33] = [
+const QUEUE_NEW: [&str; 32] = [
     // Cycle 73 (w1-fm9): a `set` of another table into a queue-driven `tabread`.
     QUEUE_TABSET_REFUSAL,
     // Cycle 87 (B98).
     MIDI_RECV_SIGNAL_REFUSAL,
     PARAM_SIGNAL_REFUSAL,
     QUEUE_OSC_PHASE_REFUSAL,
-    QUEUE_OSC_PHASE_WRAP_REFUSAL,
     PARAM_SHAPE_REFUSAL,
     PARAM_SEND_SHAPE_REFUSAL,
     HOST_SEND_NAMED_SHAPE_REFUSAL,

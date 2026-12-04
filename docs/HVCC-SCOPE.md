@@ -102,6 +102,23 @@ A `biquad~` fed a FLOAT / LIST message into an inlet still refuses as "a message
 (B13: a run-time coefficient message changes the filter); the hilbert~ census row no longer hits it because its
 `[msg clear]` is symbol-only and hvcc mode drops it (section 2).
 
+**Phase messages.** A float into the phase inlet of `osc~` or `phasor~` (inlet 1; hvcc's `sPhasor_onMessage` /
+`sPhasor_k_onMessage`, HvSignalPhasor.c) lowers in hvcc mode whatever its value and wherever it comes from: a constant
+on the static loadbang schedule or on the run-time queue, or a value only known at run time (a host parameter or
+receive, a counter), into a k-rate `phasor~` / `osc~` or a signal-frequency `osc~`. hvcc wraps it with `while (p <
+0.0f) p += 1.0f; while (p > 1.0f) p -= 1.0f;` and converts `(hv_uint32_t)(p * 4294967296.0)`. For |p| < 2^24 those
+loops end at one f32 rounding of the exact wrap (`p - floor(p)` for p < 0, `(p - ceil(p)) + 1` for p > 1), which the
+run-time lowering computes with no loop (`control/msg.rs` `phasor_phase_bits`, `QStmt::HvPhase`). Where hvcc's C is
+undefined, hvcc mode's rule is **phase 0**, the same point of the cycle as phase 1.0: a wrap that ends at exactly 1.0
+(1.0 itself, every integer > 1, a negative a hair below an integer such as -1e-9), a NaN, an infinity and any |p| >=
+2^24. hvcc's native (x86-64) build gives 0 for the first two and for the |p| >= 2^24 whose loops end (+-2^24,
++-(2^24 + 2)); on an infinity and on every other |p| >= 2^24 its loops never end (a step rounds back to p), so hvcc
+renders nothing to compare with. hvcc's emcc build saturates the conversion to 0xffffffff instead (a `phasor~` then
+outputs 1 - 2^-23 where the native build outputs 0): pdlang's wasm32 build follows the native one. Gated vs hvcc's
+native C by the compliance suite's `tests/cases/hvphase.mk` (exact, native and wasm32; the infinity row compiles and
+renders only) and the OWL library patches gamAray and modulAtron (`harness/plib/gate-patches.txt`). The pd modes keep
+Pd's own phase path; their static schedule still refuses a phase whose hvcc wrap is undefined.
+
 Not counted here, by design: a hand-written `pd @hv_obj <type>` box (an hvcc IR object such as `__rpole~f`, `var` or
 `table`, which pd2hv turns into a Heavy object of `<type>`). hvcc's internal IR is a non-goal: pdlang compiles Pd
 patches. Every mode refuses the first such box of a file at the box, with
