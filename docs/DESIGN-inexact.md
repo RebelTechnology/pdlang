@@ -152,7 +152,7 @@ names the same flag) and `-f<flag>` for any other (`fast-math` is `-ffast-math`)
 spec the same way (`harness/test_irdiff_mode.sh` checks both on the same specs). An exact spec is refused (exit 2);
 a spec whose flag the driver refuses is reported `UNSUPPORTED` row by row with the driver's error. Verdicts: PASS,
 FAIL, UNSET (no patch-level limit), REFUSED (the mode's default build refuses the patch), UNSUPPORTED, NO-IMPORT
-(`fmath=host`: a probe whose candidate imports nothing), LIBM-LEFT (`fmath=host`: a transcendental libm call left
+(`fmath=host`: a `--rows` probe whose candidate imports nothing), LIBM-LEFT (`fmath=host`: a transcendental libm call left
 in the candidate), ERROR, and under `--gate` NO-LIMIT (a library or FM row without a patch-level limit that is not
 one of leg.py's `REPORT_ONLY`, so a row that newly imports a maths function cannot pass unjudged); the leg exits 1
 on a FAIL, ERROR, NO-IMPORT, LIBM-LEFT or NO-LIMIT row, and refuses (exit 2, before any render) a `--json` or
@@ -169,8 +169,8 @@ section 4.3, the third a diagnosis (section 4.4). They link a generated C file a
 
 ### 4.1 Rows
 
-- Probes (`harness/testdata/inexact/probes.tsv`, one folder per probe under `probes/`, written by
-  `harness/mkprobe.py` from the `.spec` beside each), each object fed by `phasor~` (the operator's shape), two
+- Probes: compliance-suite rows under every gated spec, not the leg's (`tests/patches/inexact/`,
+  `tests/cases/inexact.mk`; written by `harness/mkprobe.py`), each object fed by `phasor~` (the operator's shape), two
   channels each, checked against the kernel's `host:` limits (`single:` under `fprecision=single`, both when a spec
   has both flags). `pinx_mtof`: a slow sweep MIDI 48..72 through mtof~ into osc~, held to cents only (the tone's
   phase drifts by its pitch error, so a sample-wise bound on it would grow without limit), and mtof~ over MIDI
@@ -178,11 +178,13 @@ section 4.3, the third a diagnosis (section 4.4). They link a generated C file a
   (cents, ftom~'s and mtof~'s limits) and ftom~ over 8.18 Hz..12.5 kHz (absolute error in MIDI); `pinx_dbtorms`
   0..120 / 0..60 dB, `pinx_rmstodb` 1e-5..10 / ..0.01, `pinx_exp` [-10, 10] / [-10, 0], `pinx_pow`
   `expr~ pow($v1, 1.5)` over [1e-6, 1] / [1e-6, 1e-3], `pinx_sin` `expr~ sin($v1)` over [-pi, pi] / [0, pi / 2], each
-  output held to all its kernel's measures. The events are plibpd's generated process lines (no receiver), 94 x 512
-  frames. Under `fprecision=single` alone (`pdlang+fprecision=single`, `libpd+fprecision=single`) the compliance
-  suite runs them, not the leg (`leg.py` `probes_in_suite`): `tests/cases/inexact.mk`'s `<row>-fsingle` rows, judged by
-  `tests/checks/tol` against the default build with these limits written in the row file (`tests/README.md`
-  "Inexact builds"); the specs with `fmath=host` keep them in the leg.
+  output held to all its kernel's measures. They have no host events; the suite renders 48128 frames, the first
+  48128 of the leg's 94 x 512, so the measures are the leg's. Each probe's libpd, pdlang and hvcc rows derive
+  `<row>-fsingle` (`fprecision=single`), `<row>-fmathowl` (`fmath=host`, linked with the OWL map, `OWL_HOSTMATH`;
+  also `nolibm`: no libm call left, an import per maths call) and `<row>-fsingleowl` (both flags) in the modes the
+  gate runs those specs, each judged by `tests/checks/tol` against the row's default build with these limits written
+  in the row file (`tests/README.md` "Inexact builds"). The leg runs the rows below; `--rows FILE` judges any probe
+  (`kind` `probe`, its kernels' limits) by hand, as for the `harness/testdata/precision*/` probes.
 - The OWL library: the plibpd gate rows (`harness/plib/gate-patches.txt`) whose candidate object has an undefined
   `pdlang_*` symbol other than the host hooks (`nm -u`; under a spec without `fmath=host`, a transcendental libm
   call), with plibpd's driven events and audio input. The selection
@@ -306,7 +308,7 @@ Evidence: `.10km/evidence/cycle311-worker3-ci93p788/` (`limits/` the proposing r
 `+fmath=host`, have lines of their own, by the same rule, from `leg.py --write-patch-limits` at pdlang c43594a3
 (the leg's selection of section 4.1; 30 lines per pdlang-mode spec, 33 per libpd-mode spec, less the
 REPORT_ONLY row), and `leg.py --gate` passes each. The probes are held to the `single:` limits (and `host:` with
-`+fmath=host`), and pass; without `+fmath=host` they are the suite's `-fsingle` rows (section 4.1).
+`+fmath=host`), and pass; they are the suite's `-fsingle` and `-fsingleowl` rows (section 4.1).
 
 - Without `+fmath=host` the reference differs from the candidate by the precision alone, so a line is twice the
   binary32 change's own error on that row: worst-channel SER 39.5 (5_oscillator) to 154 dB, magnitude SER and

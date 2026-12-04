@@ -26,13 +26,13 @@ Wall time: the leg's own `wall time` line in a recent warm full gate on one host
 | `build_candidates`: ARM `.f64` count (`:286-294`) | no `.f64` or `<unknown>` instruction in that object, decoded for the Cortex-M7 | the ARM object | | goes: `harness/sweep.py:373` `arm_f64_count` on the same object; the suite's `fma` check on `-hvcc-thumbv7em` rows | none |
 | `build_candidates`: Cortex-M7 ctx link (`:296-309`) | the public driver's `-c --target=thumbv7em-none-eabihf -mcpu=cortex-m7` object links with `harness/pdlang_ctx_shim.c` (FPv5-D16, `:154`) and decodes with no `<unknown>` | `$PATCH` | | moved (section 5 step 3 built: `build_candidates` is the cargo build alone) | a CPU argument and a derived `-thumbv7em-m7` row; a decode check |
 | `example_run` (`:1543-1554`) | the user guide's commands, the C host example vs the harness render, `docs/OBJECTS.md` vs its generator | `docs/USER-GUIDE.md`, `examples/` | 4 | stays (decision D109: the `example` leg keeps them) | none |
-| `inexact_gate_run` (`:1461-1500`) | 7 specs (`:1460`) of the inexact flags: each row's render vs the row's default build, within kernel limits (probes) or a patch-level limit (library, FM rows) | `harness/testdata/inexact/probes.tsv` (7 probes), the OWL library, FascinationMachine, the OWL map from `$PDLANG_OWLPROG_SRC` (`:1443-1450`) | 333 | the 7 probes move; the library and FM rows stay | a tolerance check, derived rows per spec, the OWL map as a suite input |
+| `inexact_gate_run` (`:1254-1293`) | 7 specs (`:1253`) of the inexact flags: each library and FM row's render vs the row's default build, within its patch-level limit | the OWL library, FascinationMachine, the OWL map from `$PDLANG_OWLPROG_SRC` (`inexact_map`, `:1237-1244`) | 333 | moved (section 5 steps 6-7 built: the 7 probes are suite rows under every spec); the library and FM rows stay | none |
 | `sweep_quick` (`:322-334`) | every corpus row vs hvcc's native and emcc builds: native / wasm32 renders on the render and ctx ABIs, ARM links, fma counts, `.f64` | `harness/corpus.txt` (286 lines) | 48 | stays (the corpus) | none |
 | `pdcheck_run` x 2 modes (`:436-445`) | no corpus patch, nor any `hvrefused` patch, crashes pdlang on `-c`, `render-emit-mul`, `render-emit-ctx` | the corpora, `tests/patches/hvrefused/` | 6 each | stays | none |
 | `pdref_gate_run` x 2 (`:463-492`) | the corpus vs vanilla Pd: every row >= 90 dB in the baseline stays so | the corpus, `harness/baselines/pdref-*.json` | 18 each | stays | none |
 | `plibpd_gate_run` x 2 (`:523-536`) | the driven OWL library patches vs vanilla Pd | `harness/plib/gate-patches.txt`, `$PDLANG_PLIB_SRC` | 24-25 each | stays (the Patch Library) | none |
 | `fmpd_gate_run` x 2 (`:568-582`) | FascinationMachine I-V vs vanilla Pd | `$PDLANG_FM_SRC`, `harness/baselines/fmpd-*.json` | 5 each | stays (FascinationMachine) | none |
-| `tests_run` (`:780-798`) | the suite (`make -C tests extlib`, then `make -C tests validate check`) and its tools' self-tests | `tests/` | 440-584 | (the suite) | none |
+| `tests_run` (`:730-762`) | the suite (`make -C tests extlib`, then `make -C tests validate check`) and its tools' self-tests | `tests/`, the OWL map (`OWL_HOSTMATH`) | 440-584 | (the suite) | none |
 | `extlib_run` (`:953-1050`) | the externals library for native / wasm32 / arm, the shim's formatter, the arm library's references and state size, the pools, 4 patches native vs wasm32 bit for bit, an lrshift~ thumbv7em link, `-emit-header` as C and C++ | `externals/`, `harness/testdata/extlib-cycle258/` (`:936`; since step 4 `tests/patches/externals/pextlib_*.pd`) | 8 | moved (section 5 steps 4-5 built: the `-extlib` rows and `make -C tests extlib`; the leg is gone) | derived pd-mode targets with the library, checks on the library and the header |
 | `vanilla_inv_run` (`:1401-1411`) | every box vanilla Pd 0.56-5 creates: Pd's result and pdlang's per mode vs the inventory; `docs/FORMS.md`'s section; `docs/VANILLA-SCOPE.md`'s scope | `harness/forms/vanilla-0.56-5.tsv`, libpd | 11-14 | moved (section 2; section 5 steps 1-2 built: the leg is gone) | a `compiles` check, family-wide arguments, a compile-only render |
 | `fm_gate_run` (`:1294-1314`) | FascinationMachine I-V vs hvcc native + emcc (`PARITY MATCH`) | `$PDLANG_FM_SRC`, the event dirs `:1291-1293` | 163 | stays | none |
@@ -40,7 +40,7 @@ Wall time: the leg's own `wall time` line in a recent warm full gate on one host
 
 So what moves is vanilla-inv, extlib, the inexact leg's probe rows and `build_candidates`' Cortex-M7 link; the rest
 of `build_candidates` is a duplicate of `sweep_quick` and goes without rows. Of these, vanilla-inv, extlib and the
-Cortex-M7 link have moved (section 5 steps 1-5); the inexact probes are left (steps 6 and 7).
+Cortex-M7 link have moved (section 5 steps 1-5), and the inexact probes (steps 6 and 7).
 
 ## 2. vanilla-inv
 
@@ -197,36 +197,32 @@ descriptors, the arm references and state size, the pools, the formatter) become
 (`tests/tools/extlib.sh`), which `tests_run` runs before `validate check`, so `extlib_run` and its tier leave
 `ci/run.sh` and `test_pdshim_fmt.c` / `ext_pool_check.sh` leave `harness/`.
 
-### The inexact probes (`ci/run.sh:1461-1500`, `harness/inexact/leg.py`)
+### The inexact probes (`ci/run.sh:1254-1293`, `harness/inexact/leg.py`)
 
-The leg's 7 probes (`harness/testdata/inexact/probes.tsv`: `pinx_mtof`, `pinx_ftom`, `pinx_dbtorms`,
-`pinx_rmstodb`, `pinx_exp`, `pinx_pow`, `pinx_sin`) are task probes; its library rows (17 to 28 a spec, chosen by
-`selected_by()`, `leg.py` docstring) and FascinationMachine rows (5) are end-to-end runs of the Patch Library and
-FascinationMachine and stay with `leg.py`. Each probe row renders the spec's build (the candidate, linked with the
-OWL map for `fmath=host`) and the mode's default build (the reference) and judges each channel with
-`harness/inexact/tolerance.py:267` `compare` / `:342` `verdict` against its kernel's limits
-(`harness/inexact/limits.tsv`). Under the single-only specs the suite runs them now (step 6): the 7 patches are
-`tests/patches/inexact/`, libpd / pdlang rows vs libpd (`tests/cases/inexact.mk`), and the argument
-`INEXACT.<patch> := fprecision=single <limit>...` derives `<row>-fsingle`, the row's build with `-fprecision=single`
-judged against the row's own output by the check `tol` (`tests/checks/tol`, tolerance.py's measures copied into
-`tests/checks/_tol.py`), with the `single:` limits written in the row file as `ch<N>:<measure>=<value>`
-(`tests/README.md` "Inexact builds"); `leg.py` runs no probe under those specs (`probes_in_suite`). The probes have no
-host events, and the suite's 48128 frames at 64-frame calls render the first 48128 of the leg's 94 x 512: the
-suite's measures are the leg's to the digit (both 1.003 s). Under the `fmath=host` specs the leg still runs them; the
-suite lacks for those:
+The 7 inexact probes (`pinx_mtof`, `pinx_ftom`, `pinx_dbtorms`, `pinx_rmstodb`, `pinx_exp`, `pinx_pow`, `pinx_sin`)
+were the leg's task probes; its library rows (17 to 30 a spec, chosen by `selected_by()`, `leg.py` docstring) and
+FascinationMachine rows (5) are end-to-end runs of the Patch Library and FascinationMachine and stay with `leg.py`,
+judged by their patch-level limits. The leg judged each probe row, the spec's build (the candidate, linked with the
+OWL map for `fmath=host`) against the mode's default build (the reference), per channel with
+`harness/inexact/tolerance.py:267` `compare` / `:342` `verdict` against its kernels' limits
+(`harness/inexact/limits.tsv`). The suite runs them now under every gated spec (steps 6 and 7): the 7 patches are
+`tests/patches/inexact/`, libpd / pdlang rows vs libpd and hvcc rows vs hvcc (`tests/cases/inexact.mk`), and the
+argument `INEXACT.<patch> := <spec> <limit>...` derives, per spec in its modes (`tests/tools/cases.py`
+`INEXACT_SPECS`, `INEXACT_MODES`), `<row>-fsingle` (`fprecision=single`, libpd and pdlang), `<row>-fmathowl`
+(`fmath=host`, libpd, pdlang and hvcc) and `<row>-fsingleowl` (`fprecision=single+fmath=host`, libpd and pdlang),
+each judged against the row's own output by the check `tol` (`tests/checks/tol`, tolerance.py's measures copied
+into `tests/checks/_tol.py`), with the spec's kernel limits written in the row file as `ch<N>:<measure>=<value>`
+(`tests/README.md` "Inexact builds"), and a `-fmathowl` row also by `nolibm`. The OWL map is a suite input,
+`OWL_HOSTMATH=<libowl_hostmath.a>` on the make line, built by `ci/run.sh`'s `inexact_map` (`:1237-1244`) in the tests
+leg (`tests_run`, `:730-762`); unset, each `-fmathowl` / `-fsingleowl` row fails with a message naming it (as an
+hvcc golden fails without `$PDLANG_HVCC_SRC`). The map's builder (`harness/inexact/build_owl_hostmath.sh`) is an
+input build, not a checker, and stays. The probes have no host events, and the suite's 48128 frames at 64-frame
+calls render the first 48128 of the leg's 94 x 512: the suite's measures are the leg's to the digit (both 1.003 s).
 
-- the derived rows `<row>-fmathowl` (`fmath=host`) and `<row>-fsingleowl` (`fprecision=single+fmath=host`): two more
-  specs of `INEXACT` (`tests/tools/cases.py` `INEXACT_SPECS`), in the modes the leg runs (hvcc too for `fmath=host`,
-  `GATED_SPECS`, `leg.py:89`), with their `host:` limits;
-- the OWL map as a suite input: `OWL_HOSTMATH=<libowl_hostmath.a>` on the make line, built by `ci/run.sh`'s
-  `inexact_map` (`:1443-1450`) before the tests leg; unset, the `-fmathowl` rows fail with a message naming it
-  (as an hvcc golden fails without `$PDLANG_HVCC_SRC`). The map's builder (`harness/inexact/build_owl_hostmath.sh`)
-  is an input build, not a checker: it stays, or moves to `examples/` beside `hostmath_libm.c`.
-
-After that move `leg.py` loses its probe rows and `probes.tsv`, and `limits.tsv` its probe kernels' lines (the
-`single:` ones stay while the `fprecision=single+fmath=host` specs judge the probes by both families, and while the
-`harness/testdata/precision*/` probes take them); its kernel-limit path stays only if a library row uses it (none
-does: they take patch-level limits).
+`leg.py` has no probe rows and no probes file; `limits.tsv` keeps its kernel lines, the source of the suite's
+arguments (`harness/test_inexact.py` holds them equal), read by `leg.py --rows` for the
+`harness/testdata/precision*/` probes (judged by hand under both families) and by `tolerance.py --kernel`; no
+library row uses them (they take patch-level limits).
 
 ### `build_candidates`' links (`ci/run.sh:264-311`)
 
@@ -536,7 +532,7 @@ Definition of Done:
    `--noise-seed=` and `-o <dir>/` driver paths).
 5. `gate worker` passes.
 
-### Steps 6 and 7: inexact-single and inexact-host (the inexact probes) -- step 6 built
+### Steps 6 and 7: inexact-single and inexact-host (the inexact probes) -- built
 
 Step 6 built: the 7 probes are `tests/patches/inexact/pinx_*.pd` (copies, `cmp`-equal, of the leg's, which keeps
 them for the `fmath=host` specs; their `.spec` stays with the leg), 14 libpd / pdlang rows vs libpd in
@@ -573,10 +569,29 @@ Owned: `tests/checks/tol` (new), `tests/checks/_tol.py` (new), `tests/tools/case
 `tol` fails on the leg's negative control (`--err-scale` turned into a planted render, shown); `leg.py --gate`
 under `pdlang+fprecision=single` runs library and FM rows only and passes; covdiff 0 or explained; `gate worker`.
 
-Step 7 adds `OWL_HOSTMATH` (the map from `inexact_map`, `ci/run.sh:1443-1450`) and the `-fmathowl` /
+Step 7 adds `OWL_HOSTMATH` (the map from `inexact_map`, `ci/run.sh:1237-1244`) and the `-fmathowl` /
 `-fsingleowl` rows (`host:` limits), and removes the probe rows and `probes.tsv` from `leg.py`. Owned: as step 6
 plus `ci/run.sh`. DoD: `ROWS='pinx_*-fmathowl pinx_*-fsingleowl'` passes with the map, and a `-fmathowl` row fails
 with a message naming `OWL_HOSTMATH` without it; `leg.py` has no probe rows; covdiff 0 or explained; `gate worker`.
+
+Step 7 built: `INEXACT_SPECS` holds `fmath=host` (`-fmathowl`, in libpd, pdlang and hvcc mode, also judged by
+`nolibm`) and `fprecision=single+fmath=host` (`-fsingleowl`, libpd and pdlang), `INEXACT_MODES` each spec's modes;
+`rules.mk`'s `owl_render` links `OWL_HOSTMATH` through `render.sh`'s `FMATH_HOST` (with `FPRECISION=single` for
+`-fsingleowl`), and unset writes an empty render whose `.log` names the variable, which `tol` quotes (`no render:
+OWL_HOSTMATH is unset ...`). The probes gained 7 `-hvcc` rows (the leg judged them under `hvcc+fmath=host` against
+hvcc mode's default build), each exact vs hvcc's C; hvcc's expr parser refuses `\$v1`, so `pinx_pow` and `pinx_sin`
+have it unescaped (Pd reads both), and `pinx_sin`'s wasm32 row is judged against hvcc's emcc build (`WASM_GOLDEN`:
+wasi-libc's `sinf`, an ulp from glibc's). The limits are `limits.tsv`'s `host:` lines on each channel's measures,
+which are also the looser under both flags. `ROWS='pinx_*'` passes 133 checks of 84 rows (49 inexact builds), each
+`tol` with the leg's values to the digit (e.g. `pinx_mtof-pdlang-fmathowl` 0.00962 cents, `pinx_ftom-hvcc-fmathowl`
+0.0325); each new row's error times 10 fails `tol` (35 of 35; the cents alone hold at 10x, the channel beside them
+fails). `tests_run` builds the map with `inexact_map` and passes it, or says it cannot. `leg.py --gate` runs library
+and FM rows only (`pdlang+fmath=host` 17 + 5, `hvcc+fmath=host` 18 + 5, `libpd+fprecision=single+fmath=host` 30 +
+5 PASS); `probes.tsv` and the probe patches left `harness/testdata/inexact/`, and `test_leg.py` holds the probes as
+suite rows under every gated spec. covdiff of the base's leg on its probes under the five `fmath=host` specs against
+the suite's `pinx_*` rows lists 6 lines, the lexer's and `pdtree.rs`'s escaped-dollar path (`esc_flag`,
+`escaped_dollars`) that `pinx_pow`'s and `pinx_sin`'s `\$v1` took; with the `p285b_expr2in` rows (an escaped `\$v1`
+in an `expr~`) beside them it is 0.
 
 ## 6. Behaviour coverage (acceptance point 2)
 
