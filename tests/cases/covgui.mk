@@ -5,8 +5,9 @@
 # mode vs libpd. Left out, as pdlang refuses them by name (`desugar/iemmeth.rs`): `nbx`'s `range` / `log` (they clip
 # the value the box holds), `hdl`'s / `vdl`'s `number` (the cells its floats are clipped to), `hradio`'s /
 # `vradio`'s `single_change` / `double_change` (vanilla Pd posts "radio: no method for ..."), `init` at load that
-# changes the init flag, `loadbang` on a `tgl` saved with its init flag. The editor methods (`click`, `motion`,
-# `dialog`, `color`, `label*`, `pos`, `delta`, `size`, `zoom`, `orientation`) are not read here.
+# changes the init flag, `loadbang` on a `tgl` saved with its init flag. The editor methods are not read here:
+# `color`, `label*`, `pos`, `delta`, `size` and `orientation` are `coveditor.mk`'s; `click`, `motion`, `dialog` and
+# `zoom` no family's.
 
 # `hsl`: at load `range`, a float, `log`, `lin`, `steady`, `set`, a bang, `init 0`, `loadbang`, `send`, a float;
 # from a delay `receive`, a float, `send empty`, a float, then a float into the new receive name.
