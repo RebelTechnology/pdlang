@@ -1725,12 +1725,18 @@ fn bq_table_cells(sim: &mut QSim) {
             sim.tabo_cell.insert(n.index, c);
         }
     }
-    // Each queue-driven pd-mode `delread~`'s two cells (the delay in ms, a pending flag), 0: none pending, so the
-    // reader keeps the delay of its creation argument, which the signal side sets at init.
+    // Each queue-driven `delread~`'s two cells (the delay in ms, a pending flag), 0: none pending, so the reader keeps
+    // the delay of its creation argument, which the signal side sets at init. hvcc mode's ms cell starts at that
+    // argument: a message whose first atom is no float re-seeks with the stored ms.
     for n in &p.nodes {
         if q_delread_target(p, n) {
             let c = sim.cells.len() as u32;
-            sim.cells.extend([0.0f32, 0.0]);
+            let ms0 = if p.compat.follows_pd() {
+                0.0
+            } else {
+                hv_delread_ms0(n)
+            };
+            sim.cells.extend([ms0, 0.0]);
             sim.delr_cell.insert(n.index, c);
         }
     }
@@ -3668,24 +3674,38 @@ pub fn q_tabosc_target(p: &Patch, n: &Node) -> bool {
             .any(|e| e.dst_node == n.index && e.dst_inlet == 1 && pd_ctl_edge(p, e))
 }
 
-/// A libpd / pdlang-mode `delread~` with at least one control edge into its delay-time inlet 0 (Pd's float method,
-/// d_delay.c `sigdelread_float`): the queue stores a float's delay and a pending flag in its two cells
-/// (`QueuePlan::delr_cells`) and the signal side re-seeks the reader at the next 64-sample tick start
-/// (lower/delay.rs `pd_delread_apply`). hvcc mode: never (its abstraction re-seeks from the table head and re-arms
-/// two `__delay` timers: params.rs `DELREAD_TIME_REFUSAL`). A message box wired to inlet 0 whose constant message
-/// is no float (a symbol, `set ...`, a bang, which Pd answers with a console error) makes it no target: the patch
-/// keeps the static schedule's refusal of a message into a signal-only object.
+/// A `delread~` with at least one control edge into its delay-time inlet 0: the queue stores the delay in ms and a
+/// pending flag in its two cells (`QueuePlan::delr_cells`) and the signal side re-seeks the reader.
+///
+/// libpd / pdlang mode: Pd's float method (d_delay.c `sigdelread_float`), re-seeked at the next 64-sample tick start
+/// (lower/delay.rs `pd_delread_apply`). A message box wired to inlet 0 whose constant message is no float (a symbol,
+/// `set ...`, a bang, which Pd answers with a console error) makes it no target: the patch keeps the static
+/// schedule's refusal of a message into a signal-only object.
+///
+/// hvcc mode: hvcc's libs/pd/delread~.pd, whose `[t b a]` stores a float's ms in `[* $2]` (any other first atom
+/// leaves the stored ms, the creation argument until a float came) and re-seeks from the table's write head at the
+/// message's own sample (lower/delay.rs `hv_delread_apply`): every message is taken, so every control edge makes
+/// it a target.
 pub fn q_delread_target(p: &Patch, n: &Node) -> bool {
     let ins = || {
         p.edges
             .iter()
             .filter(|e| e.dst_node == n.index && e.dst_inlet == 0 && pd_ctl_edge(p, e))
     };
-    p.compat.follows_pd()
-        && n.kind == NodeKind::Object
+    n.kind == NodeKind::Object
         && n.name == "delread~"
         && ins().next().is_some()
-        && ins().all(|e| p.node(e.src_node).map(delread_msg_ok).unwrap_or(true))
+        && (!p.compat.follows_pd()
+            || ins().all(|e| p.node(e.src_node).map(delread_msg_ok).unwrap_or(true)))
+}
+
+/// hvcc mode: the delay in ms a queue-driven `delread~`'s cell holds before any float, its `[* $2]`'s creation
+/// argument (the lowering refuses a `delread~` without a positive one, lower/delay.rs `delay_args`).
+fn hv_delread_ms0(n: &Node) -> f32 {
+    match n.args.get(1) {
+        Some(super::Arg::Num(x)) => *x as f32,
+        _ => 0.0,
+    }
 }
 
 /// A box a queue-driven `delread~` may take messages from: anything but a message box with a constant part that is

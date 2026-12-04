@@ -3486,7 +3486,8 @@ impl<'a> QSim<'a> {
     /// the flag; the signal side computes `delsamps` and re-seeks the reader at the next tick start, where Pd's perform
     /// routine first reads it (the last float before it wins). A list whose first atom is a float is that float
     /// (m_obj.c `obj_list`: `delread~` has no other inlet, so the rest is dropped), as are `float` / `list` messages.
-    /// A bang changes nothing (Pd posts an error); a symbol or anything else is refused.
+    /// A bang changes nothing (Pd posts an error); a symbol or anything else is refused. hvcc mode: a float first
+    /// atom is stored, and every message sets the flag (the re-seek with the stored ms).
     fn send_sig_delread(
         &mut self,
         c: u32,
@@ -3500,6 +3501,15 @@ impl<'a> QSim<'a> {
                 n,
                 &format!("delread~ inlet {} is not driven by the queue", inlet),
             ));
+        }
+        if !self.p.compat.follows_pd() {
+            // hvcc mode (libs/pd/delread~.pd): `[t b a]` sends the message to `[* $2]`'s right inlet, which keeps a
+            // float first atom only (HvControlBinop.c), then bangs the re-seek, which takes the stored ms at the
+            // message's own sample (lower/delay.rs `hv_delread_apply`).
+            if let [QAtom::F(v), ..] = msg {
+                self.push(out, QStmt::Store(c, v.clone()))?;
+            }
+            return self.push(out, QStmt::Store(c + 1, QV::K(1.0)));
         }
         let f = match msg {
             // m_class.c `pd_defaultbang`: Pd posts "no method for 'bang'" and keeps the delay (a host receive may

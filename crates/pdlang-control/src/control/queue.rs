@@ -948,13 +948,16 @@ pub struct QueuePlan {
     /// `tabosc_apply`); a flag set mid-tick (a pdlang-mode host message at its K4 offset) waits for that tick start.
     /// Empty on every earlier plan and in hvcc mode.
     pub tabo_cells: Vec<(usize, u32)>,
-    /// libpd / pdlang mode: the queue-driven `delread~`s (a control edge into the delay-time inlet 0,
+    /// The queue-driven `delread~`s (a control edge into the delay-time inlet 0,
     /// [`crate::control::q_delread_target`]), as (node, first of its two cells: the delay in ms a float sets (Pd's
     /// `x_deltime`) and a pending flag, 0 none, 1 set), both 0 at init. A float stores the delay and the flag (the
     /// last one before a tick start wins). At the next 64-sample tick start, before its signal, the signal side turns
     /// the delay into Pd's `delsamps` (d_delay.c `sigdelread_float`: rounded, clamped to the line) and moves the
     /// reader's head that far behind its line's write head, then clears the flag (lower/delay.rs
-    /// `pd_delread_apply`): Pd's perform routine reads `delsamps` once per block. Empty in hvcc mode.
+    /// `pd_delread_apply`): Pd's perform routine reads `delsamps` once per block. hvcc mode: the ms cell starts at the
+    /// creation argument, a message with a float first atom stores it and every message sets the flag; at the
+    /// message's own sample, before its signal, the signal side re-seeks the reader from the table's write head as
+    /// hvcc's libs/pd/delread~.pd does and clears the flag (lower/delay.rs `hv_delread_apply`).
     pub delr_cells: Vec<(usize, u32)>,
     /// Cycle 210 (w1-tabset-narrow, libpd / pdlang mode): the narrowed candidate list of each `set`-re-targeted
     /// signal table object (a `tabread~` / `tabread4~` reader or a `tabwrite~` writer), as (node, the ordered names:

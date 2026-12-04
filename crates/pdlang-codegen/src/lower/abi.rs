@@ -1009,9 +1009,42 @@ pub(super) fn emit_block_loop<'ctx>(
                         );
                     }
                 }
+                // hvcc mode: a message the queue left for a `delread~` during this sample's due messages re-seeks its
+                // head from the table's write head, before the sample's delay-line reads and writes (delay.rs
+                // `hv_delread_apply`).
+                let hv_q = |node: usize| {
+                    g.srp
+                        .delay
+                        .readers
+                        .iter()
+                        .any(|r| r.node == node && r.hv_queued)
+                };
+                if !q.delr_words.is_empty() {
+                    for (k, &(rp, ti, _, node)) in dl.readers.iter().enumerate() {
+                        if !hv_q(node) {
+                            continue;
+                        }
+                        let Some((_, w)) = q.delr_words.iter().find(|(n, _)| *n == node) else {
+                            continue;
+                        };
+                        let s1k = dl.s1k.expect("hvcc queue-driven delread~: s1k");
+                        let (wp, _, size) = dl.tables[ti];
+                        super::delay::hv_delread_apply(
+                            module,
+                            builder,
+                            s1k,
+                            qwc(builder, q.base, *w, &format!("hvdelq{}_c", k)),
+                            rp,
+                            wp,
+                            size,
+                            now_v,
+                            &format!("hvdelq{}", k),
+                        );
+                    }
+                }
                 // A delay the queue left for a pd-mode `delread~` re-seeks its head at the next tick start, before
                 // the sample's delay-line reads and writes (delay.rs `pd_delread_apply`).
-                if !q.delr_words.is_empty() {
+                if !q.delr_words.is_empty() && !dl.readers.iter().any(|r| hv_q(r.3)) {
                     let lo = builder
                         .build_and(now_v, i32t.const_int(63, false), "delq.lo")
                         .unwrap();
