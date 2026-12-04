@@ -792,9 +792,7 @@ pub(crate) fn sigmeth_act(
             })
         }
         // `slop~`'s `set` and `noise~`'s `seed` take an A_FLOAT: without a float it is Pd's "Bad arguments" error.
-        (SlopGen, "set") | (SeedGen, "seed") => {
-            (arg(1) == MethArg::Num).then_some(SigMethAct::Inc)
-        }
+        (SlopGen, "set") | (SeedGen, "seed") => (arg(1) == MethArg::Num).then_some(SigMethAct::Inc),
         (SlopVal, "set") | (SeedVal, "seed") => {
             (arg(1) == MethArg::Num).then_some(SigMethAct::Arg(1))
         }
@@ -1213,8 +1211,9 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                         if let Some(t) = p.nodes.iter_mut().find(|x| x.index == n.index) {
                             t.args = v.iter().map(|x| Arg::Num(*x)).collect();
                         }
-                        p.edges
-                            .retain(|e| !(e.src_node == s && e.dst_node == n.index && e.dst_inlet == 0));
+                        p.edges.retain(|e| {
+                            !(e.src_node == s && e.dst_node == n.index && e.dst_inlet == 0)
+                        });
                     }
                 }
             }

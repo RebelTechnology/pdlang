@@ -1637,7 +1637,15 @@ pub(super) fn eval_node<'ctx>(
                             super::PD_FILT_WORDS as u64,
                             "pdslop_seenp",
                         );
-                        sigmeth_apply(builder, f32t, cache, at(0), seen, &[(at(1), c0)], "pdslop_m");
+                        sigmeth_apply(
+                            builder,
+                            f32t,
+                            cache,
+                            at(0),
+                            seen,
+                            &[(at(1), c0)],
+                            "pdslop_m",
+                        );
                     }
                     let y = pd_slop_step(
                         builder,
@@ -2411,9 +2419,7 @@ fn sigmeth_seed<'ctx>(
     let iv = builder
         .build_float_to_signed_int(v, i32t, "pdnoise_seed")
         .unwrap();
-    let w = builder
-        .build_select(new, iv, old, "pdnoise_set")
-        .unwrap();
+    let w = builder.build_select(new, iv, old, "pdnoise_set").unwrap();
     builder.build_store(x, w).unwrap();
     builder.build_store(seen, g).unwrap();
 }
