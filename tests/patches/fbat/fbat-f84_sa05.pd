@@ -1,0 +1,9 @@
+#N canvas 0 0 900 700 10;
+#X symbolatom 20 20 5 0 0 0 - - ss 0;
+#X obj 150 20 loadbang;
+#X msg 280 20 bang;
+#X obj 410 20 r ss;
+#X obj 540 20 print o0;
+#X connect 1 0 2 0;
+#X connect 2 0 0 0;
+#X connect 3 0 4 0;

@@ -1676,3 +1676,224 @@ pinx_exp-libpd	snr	libpd's -ffast-math exp~ loop calls glibc libmvec _ZGVbN2v_ex
 pinx_exp-pdlang	snr	libpd's -ffast-math exp~ loop calls glibc libmvec _ZGVbN2v_exp, pdlang the scalar exp: ulps on most samples (49650 differ, max 0.0039 at e^10), held at 142.98 dB less 0.1	tests/cases/inexact.mk
 pinx_sin-libpd	snr	libpd's expr~ vector loop calls glibc libmvec _ZGVbN4v_sinf, pdlang the scalar sinf: 1-ulp differences (11779 samples, max 1.2e-7), held at 149.12 dB less 0.1	tests/cases/inexact.mk
 pinx_sin-pdlang	snr	libpd's expr~ vector loop calls glibc libmvec _ZGVbN4v_sinf, pdlang the scalar sinf: 1-ulp differences (11779 samples, max 1.2e-7), held at 149.12 dB less 0.1	tests/cases/inexact.mk
+fbat-f72_sw09-libpd	refused	the forms batches' probe f72_sw09 (`swap`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f72_sw09-pdlang	refused	the forms batches' probe f72_sw09 (`swap`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_rd20-libpd	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
+fbat-f82_rd20-pdlang	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
+fbat-f82_rd20-hvcc	refused	the forms batches' probe f82_rd20 (`osc~ 300`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f72_tm11-libpd	refused	the forms batches' probe f72_tm11 (`timer 5`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f72_tm11-pdlang	refused	the forms batches' probe f72_tm11 (`timer 5`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f84_un15-hvcc	refused	the forms batches' probe f84_un15 (`until`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_sr07-libpd	trace-except	Pd posts "warning: a: multiply defined" for a second `s~` / `delwrite~` of one name; pdlang does not; the audio matches	src/m_pd.c:217 at f009fd8d
+fbat-f82_sr07-pdlang	trace-except	Pd posts "warning: a: multiply defined" for a second `s~` / `delwrite~` of one name; pdlang does not; the audio matches	src/m_pd.c:217 at f009fd8d
+fbat-f82_sr07-hvcc	refused	the forms batches' probe f82_sr07 (`osc~ 300`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_rd21-libpd	refused	the forms batches' probe f82_rd21 (`osc~ 300`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_rd21-pdlang	refused	the forms batches' probe f82_rd21 (`osc~ 300`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_rd21-hvcc	refused	the forms batches' probe f82_rd21 (`osc~ 300`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_rd10-libpd	refused	the forms batches' probe f82_rd10 (`osc~ 300`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_rd10-pdlang	refused	the forms batches' probe f82_rd10 (`osc~ 300`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_rd10-hvcc	refused	the forms batches' probe f82_rd10 (`osc~ 300`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f72_tm13-libpd	refused	the forms batches' probe f72_tm13 (`timer`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f72_tm13-pdlang	refused	the forms batches' probe f72_tm13 (`timer`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_ev12-libpd	refused	the forms batches' probe f83_ev12 (`sig~ 1`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_ev12-pdlang	refused	the forms batches' probe f83_ev12 (`sig~ 1`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_ev12-hvcc	refused	the forms batches' probe f83_ev12 (`sig~ 1`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f72_cl13-libpd	refused	the forms batches' probe f72_cl13 (`clip foo bar`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f72_cl13-pdlang	refused	the forms batches' probe f72_cl13 (`clip foo bar`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f79_ab09-libpd	refused	the forms batches' probe f79_ab09 (`abs~`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f79_ab09-pdlang	refused	the forms batches' probe f79_ab09 (`abs~`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_tr16-libpd	refused	the forms batches' probe f83_tr16 (`tabread`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_tr16-pdlang	refused	the forms batches' probe f83_tr16 (`tabread`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_tr16-hvcc	refused	the forms batches' probe f83_tr16 (`tabread`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f70_phs14-libpd	refused	the forms batches' probe f70_phs14 (`phasor~ 440`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f70_phs14-pdlang	refused	the forms batches' probe f70_phs14 (`phasor~ 440`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f70_phs14-hvcc	refused	the forms batches' probe f70_phs14 (`phasor~ 440`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_tr11-libpd	trace-except	Pd posts "<class>: no method for '<selector>'" for a message the box has no method for, which it ignores; pdlang ignores it with no post; the print lines match	src/m_class.c:300 at f009fd8d
+fbat-f83_tr11-pdlang	trace-except	Pd posts "<class>: no method for '<selector>'" for a message the box has no method for, which it ignores; pdlang ignores it with no post; the print lines match	src/m_class.c:300 at f009fd8d
+fbat-f72_pi12-libpd	refused	the forms batches' probe f72_pi12 (`pipe foo`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f72_pi12-pdlang	refused	the forms batches' probe f72_pi12 (`pipe foo`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f72_pi12-hvcc	refused	the forms batches' probe f72_pi12 (`pipe foo`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f81_bq08-hvcc	refused	the forms batches' probe f81_bq08 (`biquad~ 1.5 -0.7 0.2 0.4 0.2 9`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_dw11-libpd	refused	the forms batches' probe f82_dw11 (`osc~ 300`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_dw11-pdlang	refused	the forms batches' probe f82_dw11 (`osc~ 300`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_sr18-libpd	refused	the forms batches' probe f82_sr18 (`osc~ 300`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_sr18-pdlang	refused	the forms batches' probe f82_sr18 (`osc~ 300`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_sr18-hvcc	refused	the forms batches' probe f82_sr18 (`osc~ 300`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_tr15-libpd	refused	the forms batches' probe f83_tr15 (`tabread zz`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_tr15-pdlang	refused	the forms batches' probe f83_tr15 (`tabread zz`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f85_lx03-libpd	refused	the forms batches' probe f85_lx03 (`list foo`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f85_lx03-pdlang	refused	the forms batches' probe f85_lx03 (`list foo`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f70_line13-libpd	refused	the forms batches' probe f70_line13 (`line~`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f70_line13-pdlang	refused	the forms batches' probe f70_line13 (`line~`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f70_line13-hvcc	refused	the forms batches' probe f70_line13 (`line~`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f70_phs15-libpd	refused	the forms batches' probe f70_phs15 (`phasor~`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f70_phs15-pdlang	refused	the forms batches' probe f70_phs15 (`phasor~`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f70_phs15-hvcc	refused	the forms batches' probe f70_phs15 (`phasor~`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f72_hp10-libpd	refused	the forms batches' probe f72_hp10 (`hip~`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f72_hp10-pdlang	refused	the forms batches' probe f72_hp10 (`hip~`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f72_hp10-hvcc	refused	the forms batches' probe f72_hp10 (`hip~`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f74_dv12-libpd	refused	the forms batches' probe f74_dv12 (`div foo`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f74_dv12-pdlang	refused	the forms batches' probe f74_dv12 (`div foo`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f74_dv12-hvcc	refused	the forms batches' probe f74_dv12 (`div foo`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f79_cl09-libpd	refused	the forms batches' probe f79_cl09 (`clip~ -0.5 0.5`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f79_cl09-pdlang	refused	the forms batches' probe f79_cl09 (`clip~ -0.5 0.5`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f79_cl09-hvcc	refused	the forms batches' probe f79_cl09 (`clip~ -0.5 0.5`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f79_wr15-libpd	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
+fbat-f79_wr15-pdlang	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
+fbat-f79_wr15-hvcc	refused	the forms batches' probe f79_wr15 (`wrap~`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f81_bq18-libpd	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
+fbat-f81_bq18-pdlang	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
+fbat-f81_bq18-hvcc	refused	the forms batches' probe f81_bq18 (`biquad~ 1.5 -0.7 0.2 0.4 0.2`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f81_cp20-libpd	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
+fbat-f81_cp20-pdlang	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
+fbat-f81_cp20-hvcc	refused	the forms batches' probe f81_cp20 (`cpole~`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f81_rp20-libpd	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
+fbat-f81_rp20-pdlang	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
+fbat-f81_rp20-hvcc	refused	the forms batches' probe f81_rp20 (`rpole~`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_dw02-libpd	refused	the forms batches' probe f82_dw02 (`osc~ 300`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_dw02-pdlang	refused	the forms batches' probe f82_dw02 (`osc~ 300`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_dw02-hvcc	refused	the forms batches' probe f82_dw02 (`osc~ 300`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_dw03-libpd	refused	the forms batches' probe f82_dw03 (`osc~ 300`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_dw03-pdlang	refused	the forms batches' probe f82_dw03 (`osc~ 300`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_dw03-hvcc	refused	the forms batches' probe f82_dw03 (`osc~ 300`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_dw10-libpd	refused	the forms batches' probe f82_dw10 (`osc~ 300`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_dw10-pdlang	refused	the forms batches' probe f82_dw10 (`osc~ 300`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_dw10-hvcc	refused	the forms batches' probe f82_dw10 (`osc~ 300`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_dw16-libpd	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
+fbat-f82_dw16-pdlang	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
+fbat-f82_dw16-hvcc	refused	the forms batches' probe f82_dw16 (`osc~ 300`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_vc22-libpd	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
+fbat-f82_vc22-pdlang	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
+fbat-f82_vc22-hvcc	refused	the forms batches' probe f82_vc22 (`vcf~ 1`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_ad08-libpd	refused	the forms batches' probe f83_ad08 (`adc~ -1`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_ad08-pdlang	refused	the forms batches' probe f83_ad08 (`adc~ -1`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_ad08-hvcc	refused	the forms batches' probe f83_ad08 (`adc~ -1`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_tr14-libpd	refused	the forms batches' probe f83_tr14 (`tabread t`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_tr14-pdlang	refused	the forms batches' probe f83_tr14 (`tabread t`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f72_pi18-hvcc	warned	nine loadbang-timed messages into one `pipe`: hvcc's own C asserts (`__delay` cannot track more than 8 messages), so no hvcc golden exists; hvcc mode keeps 8 as hvcc's pool does and warns (`delay-pool-cap`)	docs/CLI.md
+fbat-f73_rn19-libpd	refused	the forms batches' probe f73_rn19 (`random foo`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f73_rn19-pdlang	refused	the forms batches' probe f73_rn19 (`random foo`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f81_cr13-hvcc	refused	the forms batches' probe f81_cr13 (`czero_rev~`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_d415-libpd	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
+fbat-f82_d415-pdlang	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
+fbat-f82_d415-hvcc	refused	the forms batches' probe f82_d415 (`osc~ 300`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_sr16-libpd	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
+fbat-f82_sr16-pdlang	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
+fbat-f82_sr16-hvcc	refused	the forms batches' probe f82_sr16 (`osc~ 300`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_ad07-libpd	refused	the forms batches' probe f83_ad07 (`adc~ 0`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_ad07-pdlang	refused	the forms batches' probe f83_ad07 (`adc~ 0`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_ad07-hvcc	refused	the forms batches' probe f83_ad07 (`adc~ 0`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f84_bn12-libpd	refused	the forms batches' probe f84_bn12 (`bng 15 250 50 0 empty br empty 17 7 0 10 -262144 -1 -1`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f84_bn12-pdlang	refused	the forms batches' probe f84_bn12 (`bng 15 250 50 0 empty br empty 17 7 0 10 -262144 -1 -1`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f84_bn12-hvcc	refused	the forms batches' probe f84_bn12 (`bng 15 250 50 0 empty br empty 17 7 0 10 -262144 -1 -1`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f84_lb10-libpd	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
+fbat-f84_lb10-pdlang	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
+fbat-f84_lb10-hvcc	refused	the forms batches' probe f84_lb10 (`loadbang`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f81_bq09-libpd	refused	the forms batches' probe f81_bq09 (`biquad~ foo`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f81_bq09-pdlang	refused	the forms batches' probe f81_bq09 (`biquad~ foo`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f81_bq09-hvcc	refused	the forms batches' probe f81_bq09 (`biquad~ foo`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f70_lop10-libpd	refused	the forms batches' probe f70_lop10 (`lop~ foo`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f70_lop10-pdlang	refused	the forms batches' probe f70_lop10 (`lop~ foo`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f70_lop10-hvcc	refused	the forms batches' probe f70_lop10 (`lop~ foo`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f71_ln16-libpd	refused	the forms batches' probe f71_ln16 (`line`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f71_ln16-pdlang	refused	the forms batches' probe f71_ln16 (`line`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f72_hp11-libpd	refused	the forms batches' probe f72_hp11 (`hip~ foo`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f72_hp11-pdlang	refused	the forms batches' probe f72_hp11 (`hip~ foo`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f72_hp11-hvcc	refused	the forms batches' probe f72_hp11 (`hip~ foo`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f73_rn14-libpd	trace-except	Pd posts "<class>: no method for '<selector>'" for a message the box has no method for, which it ignores; pdlang ignores it with no post; the print lines match	src/m_class.c:300 at f009fd8d
+fbat-f73_rn14-pdlang	trace-except	Pd posts "<class>: no method for '<selector>'" for a message the box has no method for, which it ignores; pdlang ignores it with no post; the print lines match	src/m_class.c:300 at f009fd8d
+fbat-f73_sy10-libpd	refused	the forms batches' probe f73_sy10 (`symbol 3`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f73_sy10-pdlang	refused	the forms batches' probe f73_sy10 (`symbol 3`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f78_sn10-libpd	refused	the forms batches' probe f78_sn10 (`stripnote`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f78_sn10-pdlang	refused	the forms batches' probe f78_sn10 (`stripnote`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f79_cl12-libpd	refused	the forms batches' probe f79_cl12 (`clip~ foo 0.5`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f79_cl12-pdlang	refused	the forms batches' probe f79_cl12 (`clip~ foo 0.5`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f79_cl12-hvcc	refused	the forms batches' probe f79_cl12 (`clip~ foo 0.5`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f79_cl15-libpd	trace-except	Pd posts "inlet: expected '<type>' but got '<type>'" for a message of the wrong type into a typed inlet, which ignores it; pdlang ignores it with no post; the print lines match	src/m_obj.c:86 at f009fd8d
+fbat-f79_cl15-pdlang	trace-except	Pd posts "inlet: expected '<type>' but got '<type>'" for a message of the wrong type into a typed inlet, which ignores it; pdlang ignores it with no post; the print lines match	src/m_obj.c:86 at f009fd8d
+fbat-f81_bp13-libpd	refused	the forms batches' probe f81_bp13 (`bp~ 1000 5`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f81_bp13-pdlang	refused	the forms batches' probe f81_bp13 (`bp~ 1000 5`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f81_bp13-hvcc	refused	the forms batches' probe f81_bp13 (`bp~ 1000 5`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f82_rd19-libpd	trace-except	Pd posts "audio signal outlet connected to nonsignal inlet (ignored)" when it sorts the DSP graph and ignores the wire; pdlang ignores it with no post; the audio matches	src/d_ugen.c:812 at f009fd8d
+fbat-f82_rd19-pdlang	trace-except	Pd posts "audio signal outlet connected to nonsignal inlet (ignored)" when it sorts the DSP graph and ignores the wire; pdlang ignores it with no post; the audio matches	src/d_ugen.c:812 at f009fd8d
+fbat-f82_tc02-libpd	trace-except	Pd posts "warning: a: multiply defined" for a second `s~` / `delwrite~` of one name; pdlang does not; the audio matches	src/m_pd.c:217 at f009fd8d
+fbat-f82_tc02-pdlang	trace-except	Pd posts "warning: a: multiply defined" for a second `s~` / `delwrite~` of one name; pdlang does not; the audio matches	src/m_pd.c:217 at f009fd8d
+fbat-f83_th10-libpd	refused	the forms batches' probe f83_th10 (`sig~ 1`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_th10-pdlang	refused	the forms batches' probe f83_th10 (`sig~ 1`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_th10-hvcc	refused	the forms batches' probe f83_th10 (`sig~ 1`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_th21-libpd	refused	the forms batches' probe f83_th21 (`sig~ 1`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_th21-pdlang	refused	the forms batches' probe f83_th21 (`sig~ 1`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_th21-hvcc	refused	the forms batches' probe f83_th21 (`sig~ 1`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f84_tg15-libpd	refused	the forms batches' probe f84_tg15 (`tgl 15 0 empty tr empty 17 7 0 10 -262144 -1 -1 0 1`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f84_tg15-pdlang	refused	the forms batches' probe f84_tg15 (`tgl 15 0 empty tr empty 17 7 0 10 -262144 -1 -1 0 1`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f70_del15-libpd	refused	the forms batches' probe f70_del15 (`delay foo`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f70_del15-pdlang	refused	the forms batches' probe f70_del15 (`delay foo`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f70_del15-hvcc	refused	the forms batches' probe f70_del15 (`delay foo`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f70_flt10-libpd	refused	the forms batches' probe f70_flt10 (`float foo`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f70_flt10-pdlang	refused	the forms batches' probe f70_flt10 (`float foo`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f70_osc06-libpd	refused	the forms batches' probe f70_osc06 (`osc~ foo`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f70_osc06-pdlang	refused	the forms batches' probe f70_osc06 (`osc~ foo`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f70_osc06-hvcc	refused	the forms batches' probe f70_osc06 (`osc~ foo`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f71_pk16-libpd	refused	the forms batches' probe f71_pk16 (`pack 0 0`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f71_pk16-pdlang	refused	the forms batches' probe f71_pk16 (`pack 0 0`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f72_pi05-libpd	refused	the forms batches' probe f72_pi05 (`pipe 100`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f72_pi05-pdlang	refused	the forms batches' probe f72_pi05 (`pipe 100`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f72_pi15-libpd	trace-except	Pd posts "inlet: expected '<type>' but got '<type>'" for a message of the wrong type into a typed inlet, which ignores it; pdlang ignores it with no post; the print lines match	src/m_obj.c:86 at f009fd8d
+fbat-f72_pi15-pdlang	trace-except	Pd posts "inlet: expected '<type>' but got '<type>'" for a message of the wrong type into a typed inlet, which ignores it; pdlang ignores it with no post; the print lines match	src/m_obj.c:86 at f009fd8d
+fbat-f73_rn15-libpd	trace-except	Pd posts "bad arguments for message '<selector>' to object '<class>'" for a method message with an argument of the wrong type, and does not run the method; pdlang does not run it either and posts nothing; the print lines match	src/m_class.c:1161 at f009fd8d
+fbat-f73_rn15-pdlang	trace-except	Pd posts "bad arguments for message '<selector>' to object '<class>'" for a method message with an argument of the wrong type, and does not run the method; pdlang does not run it either and posts nothing; the print lines match	src/m_class.c:1161 at f009fd8d
+fbat-f73_sy08-libpd	refused	the forms batches' probe f73_sy08 (`symbol foo`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f73_sy08-pdlang	refused	the forms batches' probe f73_sy08 (`symbol foo`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f77_wr16-libpd	refused	the forms batches' probe f77_wr16 (`* 1e+38`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f77_wr16-pdlang	refused	the forms batches' probe f77_wr16 (`* 1e+38`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f77_wr16-hvcc	refused	the forms batches' probe f77_wr16 (`* 1e+38`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f78_mk19-libpd	refused	the forms batches' probe f78_mk19 (`makenote 100 500`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f78_mk19-pdlang	refused	the forms batches' probe f78_mk19 (`makenote 100 500`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f79_mn06-libpd	refused	the forms batches' probe f79_mn06 (`min~ 0.3`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f79_mn06-pdlang	refused	the forms batches' probe f79_mn06 (`min~ 0.3`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f79_mn06-hvcc	refused	the forms batches' probe f79_mn06 (`min~ 0.3`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f79_mx06-libpd	refused	the forms batches' probe f79_mx06 (`max~ 0.3`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f79_mx06-pdlang	refused	the forms batches' probe f79_mx06 (`max~ 0.3`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f79_mx06-hvcc	refused	the forms batches' probe f79_mx06 (`max~ 0.3`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f81_cp07-hvcc	refused	the forms batches' probe f81_cp07 (`cpole~`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_da14-libpd	refused	the forms batches' probe f83_da14 (`dac~`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_da14-pdlang	refused	the forms batches' probe f83_da14 (`dac~`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_da14-hvcc	refused	the forms batches' probe f83_da14 (`dac~`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_sn05-libpd	refused	the forms batches' probe f83_sn05 (`sig~ 1`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_sn05-pdlang	refused	the forms batches' probe f83_sn05 (`sig~ 1`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_sn16-libpd	refused	the forms batches' probe f83_sn16 (`sig~ 1`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_sn16-pdlang	refused	the forms batches' probe f83_sn16 (`sig~ 1`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_sn17-libpd	refused	the forms batches' probe f83_sn17 (`sig~ 1`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_sn17-pdlang	refused	the forms batches' probe f83_sn17 (`sig~ 1`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_sn17-hvcc	refused	the forms batches' probe f83_sn17 (`sig~ 1`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_tb05-libpd	refused	the forms batches' probe f83_tb05 (`table t -5`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_tb05-pdlang	refused	the forms batches' probe f83_tb05 (`table t -5`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_tb10-libpd	refused	the forms batches' probe f83_tb10 (`table`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_tb10-pdlang	refused	the forms batches' probe f83_tb10 (`table`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_tb10-hvcc	refused	the forms batches' probe f83_tb10 (`table`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_th24-hvcc	refused	the forms batches' probe f83_th24 (`sig~ 1`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_tw09-libpd	trace-except	Pd posts "<class>: no method for '<selector>'" for a message the box has no method for, which it ignores; pdlang ignores it with no post; the print lines match	src/m_class.c:300 at f009fd8d
+fbat-f83_tw09-pdlang	trace-except	Pd posts "<class>: no method for '<selector>'" for a message the box has no method for, which it ignores; pdlang ignores it with no post; the print lines match	src/m_class.c:300 at f009fd8d
+fbat-f83_tw20-libpd	refused	the forms batches' probe f83_tw20 (`table t 4`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f83_tw20-pdlang	refused	the forms batches' probe f83_tw20 (`table t 4`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f84_sa05-libpd	refused	the forms batches' probe f84_sa05 (`loadbang`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f84_sa05-pdlang	refused	the forms batches' probe f84_sa05 (`loadbang`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f84_tg18-libpd	refused	the forms batches' probe f84_tg18 (`tgl 15 0 empty empty empty 17 7 0 10 -262144 -1 -1 0 1`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f84_tg18-pdlang	refused	the forms batches' probe f84_tg18 (`tgl 15 0 empty empty empty 17 7 0 10 -262144 -1 -1 0 1`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f84_un08-libpd	refused	the forms batches' probe f84_un08 (`until`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f84_un08-pdlang	refused	the forms batches' probe f84_un08 (`until`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f85_bg09-hvcc	refused	the forms batches' probe f85_bg09 (`bang~ 5`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f85_kn13-libpd	refused	the forms batches' probe f85_kn13 (`knob 50 0 127`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f85_kn13-pdlang	refused	the forms batches' probe f85_kn13 (`knob 50 0 127`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f85_lx08-libpd	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
+fbat-f85_lx08-pdlang	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
+fbat-f85_lx08-hvcc	refused	the forms batches' probe f85_lx08 (`list split`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f86_bd21-libpd	refused	the forms batches' probe f86_bd21 (`bendin`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f86_bd21-pdlang	refused	the forms batches' probe f86_bd21 (`bendin`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f86_bd21-hvcc	refused	the forms batches' probe f86_bd21 (`bendin`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f87_ct24-libpd	refused	the forms batches' probe f87_ct24 (`ctlout`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f87_ct24-pdlang	refused	the forms batches' probe f87_ct24 (`ctlout`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f87_ct24-hvcc	refused	the forms batches' probe f87_ct24 (`ctlout`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f87_no25-libpd	refused	the forms batches' probe f87_no25 (`noteout`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f87_no25-pdlang	refused	the forms batches' probe f87_no25 (`noteout`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f87_no25-hvcc	refused	the forms batches' probe f87_no25 (`noteout`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
