@@ -899,6 +899,34 @@ pub(crate) fn pd_inlet_method(
     }
 }
 
+/// A pd-mode `makenote`'s `stop` / `clear` (`src/x_midi.c:910-933`, no arguments read): a message with selector `sel`
+/// from `src` into (`dst`, `inlet`), `dst` named `dst_name`, that enters the left inlet of a `makenote` expansion from
+/// outside it (hvcc's makenote.pd: its left inlet feeds the `__slice`s of an `unpack`, its right inlets `f` boxes).
+/// Returns the user's box and what its `pipe` is sent instead: `flush` for `stop` (each pending note-off now, the
+/// newest first as Pd's hang list), `clear` for `clear` (dropped).
+pub(crate) fn pd_makenote_method(
+    origin: &SynOrigin,
+    src: usize,
+    dst: usize,
+    dst_name: &str,
+    inlet: usize,
+    sel: Option<&str>,
+) -> Option<(usize, &'static str)> {
+    let (org, class) = origin.get(&dst)?;
+    if class != "makenote"
+        || inlet != 0
+        || dst_name != super::HV_SLICE
+        || origin.get(&src).is_some_and(|(o, _)| o == org)
+    {
+        return None;
+    }
+    match sel? {
+        "stop" => Some((*org, "flush")),
+        "clear" => Some((*org, "clear")),
+        _ => None,
+    }
+}
+
 /// [`pd_inlet_method`] on a static-schedule message.
 pub(crate) fn pd_inlet_method_m(class: &str, msg: &[MAtom]) -> Option<MAtom> {
     let [MAtom::Sym(sel), rest @ ..] = msg else {

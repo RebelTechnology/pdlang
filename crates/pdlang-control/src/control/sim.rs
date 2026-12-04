@@ -52,18 +52,14 @@ pub(super) const PD_NO_BANG_CLASSES: &[(&str, Option<&str>)] = &[
     ("wrap", None),
     // The pd modes' stripnote template: its inlet feeds a `t a a`; its right inlet an `unpack`.
     ("stripnote", Some("t")),
-    // The pd modes' makenote template (`LIB_MAKENOTE_PD`): its left inlet feeds a `route stop clear`, whose entry is
-    // its `__switchcase` (`expand.rs`'s route arm); its right inlets feed `f` boxes.
-    ("makenote", Some(PD_MAKENOTE_ENTRY)),
+    // hvcc's makenote.pd: its left inlet feeds an `unpack f f f`, expanded into one `__slice` per outlet; its
+    // right inlets feed `f` boxes.
+    ("makenote", Some(HV_SLICE)),
     // Not `sig~`: the pd modes put a `sig~` of their own in front of a message-fed signal inlet (`+~`'s right inlet,
     // `lop~`'s cutoff, ...), which stands for that object's inlet and is not told from a user's `sig~` here; a bang
     // there is Pd's post of that object or its inlet.
     ("line~", None),
 ];
-
-/// The node a pd-mode `makenote`'s left inlet feeds: its `route stop clear`'s `__switchcase` ([`HV_SWITCH`] and
-/// ` route`, as `expand.rs` names a route's).
-const PD_MAKENOTE_ENTRY: &str = "@hv __switchcase route";
 
 /// [`PD_BANG_DISPATCH_REFUSAL`] for a class of [`PD_NO_BANG_CLASSES`].
 fn pd_no_bang_dispatch_refusal(class: &str) -> String {
@@ -501,6 +497,12 @@ impl<'a> Sim<'a> {
         // A bang into the left inlet of a pd-mode box whose class has no bang method ([`PD_NO_BANG_CLASSES`]) is
         // Pd's post, once per box however many nodes of its expansion the connection feeds, and nothing is sent.
         let bang = matches!(msg.first(), Some(MAtom::Bang)) && self.patch.compat.follows_pd();
+        let sel = match msg.first() {
+            Some(MAtom::Stop) => Some("stop"),
+            Some(MAtom::Sym(s)) => Some(s.as_str()),
+            _ => None,
+        }
+        .filter(|_| self.patch.compat.follows_pd());
         let mut posted: Vec<usize> = Vec::new();
         for (d, di) in dsts {
             if bang {
@@ -512,6 +514,29 @@ impl<'a> Sim<'a> {
                     }
                     continue;
                 }
+            }
+            // A pd-mode `makenote`'s `stop` / `clear`: its pipe's `flush` / `clear`, once per box.
+            let dn = self.node(d)?;
+            let mk = super::msg::pd_makenote_method(&self.syn_origin, src, d, &dn.name, di, sel);
+            if let Some((org, m)) = mk {
+                if !posted.contains(&org) {
+                    posted.push(org);
+                    let pipe = self.patch.nodes.iter().find(|x| {
+                        x.name == "pipe"
+                            && self.syn_origin.get(&x.index).is_some_and(|o| o.0 == org)
+                    });
+                    let pipe =
+                        pipe.ok_or_else(|| cerr(dn, "makenote without its pipe (internal)"))?;
+                    self.send(
+                        pipe.index,
+                        0,
+                        &[MAtom::Sym(m.to_string())],
+                        cur,
+                        ops,
+                        depth + 1,
+                    )?;
+                }
+                continue;
             }
             self.send(d, di, msg, cur, ops, depth + 1)?;
         }

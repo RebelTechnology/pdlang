@@ -958,12 +958,6 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
     if pd && n.kind == NodeKind::Object && n.name == "random" {
         return pd_random_tmpl(n).map(Some);
     }
-    // Pd's `makenote` has `stop` and `clear` methods ([`super::LIB_MAKENOTE_PD`]).
-    if pd && n.kind == NodeKind::Object && n.name == "makenote" {
-        let (_, defaults) = static_lib(&n.name).expect("a static lib");
-        abs_args(n, defaults)?;
-        return heavy_lang_names(lib_template(super::LIB_MAKENOTE_PD, n)?).map(Some);
-    }
     // Pd's `symbol` (a cell holding a symbol, `pdsymbol_new`) and a `pack` with a symbol slot (`pack_new`), the
     // run-time queue's expansions; the simulation runs them as Pd does (`Sim::pd_symbol`, `Sim::pd_pack`).
     if pd && n.kind == NodeKind::Object && n.name == "symbol" {

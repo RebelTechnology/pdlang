@@ -1181,6 +1181,10 @@ impl<'a> QSim<'a> {
         // post, once per box however many nodes of its expansion the connection feeds, and nothing is sent: the
         // static schedule's rule (sim.rs `Sim::emit`).
         let bang = matches!(msg.first(), Some(QAtom::Bang)) && self.p.compat.follows_pd();
+        let sel = match msg.first() {
+            Some(QAtom::Sym(s)) if self.p.compat.follows_pd() => Some(s.clone()),
+            _ => None,
+        };
         let mut posted: Vec<usize> = Vec::new();
         for (d, di) in dsts {
             if bang {
@@ -1192,6 +1196,24 @@ impl<'a> QSim<'a> {
                     }
                     continue;
                 }
+            }
+            // A pd-mode `makenote`'s `stop` / `clear`: its pipe's `flush` / `clear` (the pipe's `__delay`), once per
+            // box (sim.rs `Sim::emit`).
+            let dn = self.node(d)?;
+            let mk =
+                super::msg::pd_makenote_method(&self.origin, src, d, &dn.name, di, sel.as_deref());
+            if let Some((org, m)) = mk {
+                if !posted.contains(&org) {
+                    posted.push(org);
+                    let dl = self.p.nodes.iter().find(|x| {
+                        self.delay_of.contains_key(&x.index)
+                            && self.origin.get(&x.index).is_some_and(|o| o.0 == org)
+                    });
+                    let dl = dl.ok_or_else(|| cerr(dn, "makenote without its pipe (internal)"))?;
+                    let dl = dl.index;
+                    self.send(dl, 0, &[QAtom::Sym(m.to_string())], out, depth + 1)?;
+                }
+                continue;
             }
             self.send(d, di, msg, out, depth + 1)?;
         }

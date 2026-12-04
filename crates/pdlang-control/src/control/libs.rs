@@ -506,68 +506,6 @@ pub(super) const LIB_MAKENOTE: &str = r#"#N canvas 156 563 504 438 10;
 #X connect 21 1 11 0;
 #X connect 21 2 5 0;
 "#;
-/// The libpd / pdlang mode `makenote`: [`LIB_MAKENOTE`] with a `[route stop clear]` (22) in front of its left
-/// inlet's `unpack`, `stop` sending `flush` (23) and `clear` sending `clear` (24) into its `pipe`. Pd's
-/// `makenote_stop` (`src/x_midi.c:910-921`) sends each pending note-off now (velocity 0, then the pitch) and
-/// `makenote_clear` (`:923-931`) drops them, both over the hang list newest first, as `pipe`'s `flush` / `clear`
-/// walk theirs.
-pub(super) const LIB_MAKENOTE_PD: &str = r#"#N canvas 156 563 504 438 10;
-#X obj 37 31 inlet pitch;
-#X obj 155 31 inlet velocity;
-#X obj 325 31 inlet duration;
-#X msg 102 342 0;
-#X obj 257 31 loadbang;
-#X obj 325 143 f \$2;
-#X obj 325 165 max 0;
-#X obj 37 250 pipe;
-#X obj 141 373 outlet velocity;
-#X obj 37 373 outlet pitch;
-#X obj 37 190 spigot 0;
-#X obj 155 105 f \$1;
-#X obj 141 314 f;
-#X obj 182 153 != 0;
-#X text 209 260 @hv_arg \$1 velocity float 0 false;
-#X text 209 281 @hv_arg \$2 duration float 0 false;
-#X obj 257 53 t a a;
-#X obj 155 129 t a a;
-#X obj 37 214 t a a;
-#X obj 37 293 t a a;
-#X obj 114 283 t a b;
-#X obj 37 53 unpack f f f;
-#X obj 37 42 route stop clear;
-#X msg 0 220 flush;
-#X msg 20 220 clear;
-#X connect 0 0 22 0;
-#X connect 1 0 11 0;
-#X connect 2 0 5 0;
-#X connect 3 0 8 0;
-#X connect 4 0 16 0;
-#X connect 5 0 6 0;
-#X connect 6 0 7 1;
-#X connect 7 0 19 0;
-#X connect 10 0 18 0;
-#X connect 11 0 17 0;
-#X connect 12 0 8 0;
-#X connect 13 0 10 1;
-#X connect 16 0 11 0;
-#X connect 16 1 5 0;
-#X connect 17 0 12 1;
-#X connect 17 1 13 0;
-#X connect 18 0 7 0;
-#X connect 18 1 20 0;
-#X connect 19 0 9 0;
-#X connect 19 1 3 0;
-#X connect 20 0 9 0;
-#X connect 20 1 12 0;
-#X connect 21 0 10 0;
-#X connect 21 1 11 0;
-#X connect 21 2 5 0;
-#X connect 22 0 23 0;
-#X connect 22 1 24 0;
-#X connect 22 2 21 0;
-#X connect 23 0 7 0;
-#X connect 24 0 7 0;
-"#;
 
 // ---- cycle 54 (B60 step 1): the MIDI input objects ------------------------------------------
 // hvcc's libs/pd/<x>in.pd, VERBATIM (harness/testdata/midiin-cycle54/hvcc_quotes.txt [L1]-[L8]). Each
