@@ -249,6 +249,43 @@ pub fn with_ext_path<R>(dirs: &[String], f: impl FnOnce() -> R) -> R {
 }
 
 thread_local! {
+    /// The neutralised nodes of the compiles on this thread ([`with_neutralised`]).
+    static NEUTRALISED: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Run `f` (a [`build`] call) with the nodes `nodes` neutralised, then restore the previous set (on a panic too).
+/// [`build`] drops each of them, with every edge into or out of it, from the loaded patch right after the load,
+/// before its `check` and the lowering ([`drop_neutralised`]). A node is its index in the loaded patch (canvas id x
+/// `SUB_BASE` + ordinal), so a box inside a sub-patch or an abstraction instance is reachable. The driver sets it to
+/// build a refused patch again without the boxes already refused, to report the next refusal. Empty (the default
+/// outside one): nothing is dropped. A setting of the compile, not a field of [`Request`], as `--ext-path` is.
+pub fn with_neutralised<R>(nodes: &[usize], f: impl FnOnce() -> R) -> R {
+    struct Restore(Vec<usize>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            NEUTRALISED.with(|p| *p.borrow_mut() = std::mem::take(&mut self.0));
+        }
+    }
+    let _restore = Restore(NEUTRALISED.with(|p| p.replace(nodes.to_vec())));
+    f()
+}
+
+/// Drop the nodes the enclosing [`with_neutralised`] names from `patch`, with their edges; nothing outside one. A
+/// caller that loads a patch itself for the same compile (the driver's queue verdict) calls it after its load.
+pub fn drop_neutralised(patch: &mut Patch) {
+    NEUTRALISED.with(|p| {
+        let gone = p.borrow();
+        if gone.is_empty() {
+            return;
+        }
+        patch.nodes.retain(|n| !gone.contains(&n.index));
+        patch
+            .edges
+            .retain(|e| !gone.contains(&e.src_node) && !gone.contains(&e.dst_node));
+    });
+}
+
+thread_local! {
     /// The sound-file embedding options of the compiles on this thread ([`with_embed`]).
     static EMBED: std::cell::RefCell<Option<Embed>> = const { std::cell::RefCell::new(None) };
 }
@@ -397,6 +434,8 @@ pub fn build<'ctx, E>(
     let (mut patch, mut info) =
         pdtree::load_patch_file_include(req.path, req.text, req.compat, req.include)
             .map_err(Failure::Load)?;
+    // `with_neutralised`: the boxes the driver has already reported as refused.
+    drop_neutralised(&mut patch);
     // `--ext-path`: the descriptors of the classes the loaded patch names, before the check (a loaded class is a known
     // one) and the lowering. hvcc mode reads no descriptor, but a directory that does not exist is an error there too.
     let ext_path = EXT_PATH.with(|p| p.borrow().clone());

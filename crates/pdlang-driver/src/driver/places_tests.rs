@@ -3,7 +3,7 @@
 //! the box text, its canvas position, its sub-patch path and the abstraction instances it is inside; in JSON the
 //! same file, line, column and notes. A node with no box (one the lowering inserts) keeps the unplaced form.
 
-use super::super::{run_io, tests::CWD, EXIT_ERROR};
+use super::super::{run_io, tests::without_summary, tests::CWD, EXIT_ERROR};
 use super::{from_lowering, render_text, Where};
 use std::path::PathBuf;
 
@@ -55,7 +55,8 @@ fn compile(d: &Dir, flags: &[&str], file: &str) -> (u8, String) {
         std::env::set_current_dir(&d.0).unwrap();
         run_io(&args, &mut o, &mut e)
     };
-    (rc, String::from_utf8_lossy(&e).to_string())
+    // The count at the end is `allerrs_tests`'.
+    (rc, without_summary(&String::from_utf8_lossy(&e)))
 }
 
 const MODES: [&str; 3] = ["-fcompat=libpd", "-fcompat=pdlang", "-fcompat=hvcc"];
