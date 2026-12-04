@@ -9,6 +9,8 @@
 //! beside them and shares the load -> build -> verify sequence and the object emit with them
 //! (`pdlang_codegen::compile`, cycle 156).
 
+#[cfg(test)]
+mod allerrs_tests;
 pub(crate) mod diag;
 mod header;
 pub(crate) mod opts;
@@ -28,7 +30,8 @@ use pdlang_codegen::compile::{self, Failure};
 use pdlang_codegen::lower::{DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM};
 use pdlang_codegen::{init_all_targets, midend};
 use pdlang_control::control::warn::{self, Warning};
-use pdlang_front::pdtree::{self, LoadError, LoadInfo, PdFile};
+use pdlang_front::pdtree::{self, LoadError, LoadInfo, PdFile, Place};
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -191,8 +194,9 @@ fn commit(staged: &[Staged]) -> Result<(), String> {
     Ok(())
 }
 
-/// Print the diagnostics (text or JSON) on `err`.
-fn report(ds: &[Diagnostic], json: bool, err: &mut dyn Write) {
+/// Print the diagnostics (text or JSON) on `err`; in text, then clang's count of them and of the command-line
+/// warnings `cl` already printed (severity, name), [`diag::summary`].
+fn report(ds: &[Diagnostic], cl: &[(&str, &str)], json: bool, err: &mut dyn Write) {
     if json {
         let _ = writeln!(err, "{}", render_json(ds));
     } else {
@@ -201,7 +205,403 @@ fn report(ds: &[Diagnostic], json: bool, err: &mut dyn Write) {
                 let _ = writeln!(err, "{}", l);
             }
         }
+        let mut counts: Vec<(&str, &str)> = cl.to_vec();
+        counts.extend(ds.iter().map(|d| (d.severity, d.code)));
+        for l in diag::summary(&counts) {
+            let _ = writeln!(err, "{}", l);
+        }
     }
+}
+
+/// The compile of `text` that `o` asks for, in mode `compat`.
+fn request<'a>(
+    o: &'a Options,
+    text: &'a str,
+    compat: pdlang_front::pdparse::CompatMode,
+) -> compile::Request<'a> {
+    compile::Request {
+        path: &o.input,
+        text,
+        compat,
+        random_seeds: o.random_seeds.clone(),
+        noise_seeds: o.noise_seeds.as_deref(),
+        max_sr: o.max_sample_rate.unwrap_or(match o.target {
+            Target::Arm => DEFAULT_MAX_SR_ARM,
+            _ => DEFAULT_MAX_SR,
+        }),
+        abi: compile::Abi::Ctx,
+        include: &o.include,
+        finite_math_only: o.finite_math_only(),
+        math_host: o.math_host,
+        precision: o.precision(),
+        sym_prefix: &o.sym_prefix,
+        text_line_cap: o.text_line_cap,
+        max_pending_messages: o.max_pending_messages,
+        host_atoms: o.host_atoms,
+        // The public driver exposes only the receives the user names (`--host-receive`), all with `--host-receive-all`.
+        host_receives: (!o.host_receive_all).then_some(o.host_receives.as_slice()),
+    }
+}
+
+/// What one build of the patch gave: its result, the warnings of the load and the lowering, and what the loader read
+/// to place a diagnostic.
+struct Attempt<'ctx> {
+    #[allow(clippy::type_complexity)]
+    built: Result<(Module<'ctx>, LoadInfo), Failure<Vec<Diagnostic>>>,
+    lowering_warnings: Vec<Warning>,
+    /// The load's warnings (a dropped `#X connect`).
+    load_warnings: Vec<Warning>,
+    /// The `dropped-unknown-class` warnings of the check (an unconnected box of an unknown class).
+    dropped_unknown: Vec<Diagnostic>,
+    /// The abstraction instances the loader expanded (none: the lowering's node numbers may be root ordinals).
+    instances: usize,
+    /// The box of each node, wherever it is (sub-patches, abstractions).
+    places: BTreeMap<usize, Place>,
+}
+
+/// Build `req` (its mode `req.compat`) with the nodes `gone` neutralised ([`compile::with_neutralised`]): load, the
+/// check between the load and the lowering (unknown classes, signals into control inlets), the lowering and the verify;
+/// nothing is emitted.
+fn attempt<'ctx>(
+    ctx: &'ctx Context,
+    o: &Options,
+    req: &compile::Request,
+    tree: &PdFile,
+    embed: &Option<compile::Embed>,
+    gone: &[usize],
+) -> Attempt<'ctx> {
+    let mut load_warnings: Vec<Warning> = Vec::new();
+    let mut instances = 0;
+    let mut places = BTreeMap::new();
+    let mut dropped_unknown: Vec<Diagnostic> = Vec::new();
+    let pd = req.compat.follows_pd();
+    let check = |_: &pdlang_front::pdparse::Patch, info: &LoadInfo| {
+        load_warnings = info
+            .warnings
+            .iter()
+            .map(|l| Warning::from_load_line(l))
+            .collect();
+        instances = info.instances;
+        places = info.places.clone();
+        let user = user_classes(info);
+        let ext = if pd {
+            pdlang_control::control::ext_class_names()
+        } else {
+            Vec::new()
+        };
+        let (dropped, mut refused): (Vec<Diagnostic>, Vec<Diagnostic>) =
+            class_diagnostics(&o.input, tree, &user, &ext, pd)
+                .into_iter()
+                .partition(|d| d.severity == "warning");
+        dropped_unknown = dropped;
+        refused.extend(signal_diagnostics(&o.input, tree, &user));
+        if refused.is_empty() {
+            Ok(())
+        } else {
+            Err(refused)
+        }
+    };
+    // The object's target and CPU (`--target`, `-mcpu=`) decide the forms that pay only with a float min / max
+    // instruction (`compile::has_float_min_max`).
+    let min_max = compile::has_float_min_max(compile_target(o.target), o.cpu.as_deref());
+    // `build`'s own `result_large_err` allowance, for the closures that forward its result.
+    #[allow(clippy::result_large_err)]
+    let (built, lowering_warnings) = compile::with_neutralised(gone, || {
+        compile::with_float_min_max(min_max, || {
+            compile::with_embed(embed.clone(), || {
+                compile::with_ext_path(&o.ext_path, || {
+                    // The host ABI's sizes (`--max-host-pending`, ...) are the build's thread setting, as `--host-atoms`
+                    // is.
+                    pdlang_control::control::with_host_opts(o.host_opts.clone(), || {
+                        compile::build_warned(ctx, req, check)
+                    })
+                })
+            })
+        })
+    });
+    Attempt {
+        built,
+        lowering_warnings,
+        load_warnings,
+        dropped_unknown,
+        instances,
+        places,
+    }
+}
+
+/// A lowering refusal `e` of `req` as the diagnostic the driver prints: the run-time queue's cause first when the
+/// static route's refusal names none ([`diag::from_lowering_queue`]), and where an unknown descriptor was looked for.
+/// Call it in the [`compile::with_neutralised`] scope of the build that refused, so the queue's verdict is of the
+/// same patch.
+fn lowering_diagnostic(o: &Options, req: &compile::Request, e: &str, w: &Where) -> Diagnostic {
+    // A static-route refusal of a run-time input that names no cause of the queue's: ask the queue (only after a
+    // refusal, so a compile that succeeds never pays for it).
+    let cause = if diag::wants_queue_cause(e) {
+        queue_refusal(req, &o.host_opts)
+    } else {
+        None
+    };
+    let mut d = diag::from_lowering_queue(e, cause.as_deref(), w);
+    // A class with no descriptor: say where the descriptors were looked for.
+    if d.code == "unsupported-class" && !o.ext_path.is_empty() {
+        let cls = d.message.split('\'').nth(1).unwrap_or_default().to_string();
+        d = d.note(if req.compat.follows_pd() {
+            format!(
+                "no '{}.desc' in the --ext-path directories ({})",
+                cls,
+                o.ext_path.join(", ")
+            )
+        } else {
+            "--ext-path is read in libpd and pdlang mode only: hvcc mode lowers no C external"
+                .to_string()
+        });
+    }
+    d
+}
+
+/// The texts of a refusal that says a box has no input: after a box was neutralised, its wire may be the one missing
+/// (`harness/blockers.py`'s `art?:no-input`).
+const NO_INPUT: [&str; 2] = ["no connected inlet", "no signal on inlet"];
+
+/// The classes that set the block size of their canvas: neutralising one runs its region at the parent's block size.
+const REBLOCK: [&str; 2] = ["block~", "switch~"];
+
+/// The node to neutralise for the refusal `d` (`msg` its lowering text) once it is reported: the box it is placed at,
+/// or, when that is a `block~` / `switch~` whose text names another placed box not yet neutralised, that box (the
+/// cause: neutralising the `block~` would turn its region into a plain canvas, `harness/blockers.py`'s
+/// `cause_first`). `None` when the refusal is placed at no box.
+fn neutralise_target(d: &Diagnostic, msg: &str, w: &Where, gone: &[usize]) -> Option<usize> {
+    let n = d.node?;
+    let class = w.places.get(&n).map(|p| p.class.as_str());
+    if class.is_some_and(|c| REBLOCK.contains(&c)) {
+        if let Some(m) = diag::node_numbers(msg)
+            .into_iter()
+            .find(|&m| m != n && !gone.contains(&m) && w.places.contains_key(&m))
+        {
+            return Some(m);
+        }
+    }
+    Some(n)
+}
+
+/// The canvas of node `n` (its index / `SUB_BASE`) and the canvases above it that `patch`'s canvas trees record.
+fn canvas_chain(patch: &pdlang_front::pdparse::Patch, n: usize) -> Vec<usize> {
+    let mut c = n / pdlang_front::pdparse::SUB_BASE;
+    let mut out = vec![c];
+    while let Some(&(parent, _)) = patch.canvases.get(&c).or_else(|| patch.hv_tree.get(&c)) {
+        if parent == c || out.contains(&parent) {
+            break;
+        }
+        out.push(parent);
+        c = parent;
+    }
+    out
+}
+
+/// Whether box `n` is in or below the canvas of box `g`: `g`'s canvas is on `n`'s chain ([`canvas_chain`]), or both
+/// are boxes of one file and abstraction instance and `g`'s sub-patch path starts `n`'s (two sub-patches of one name
+/// are not told apart: the answer may be yes for a box of the other one).
+fn below(patch: &pdlang_front::pdparse::Patch, w: &Where, n: usize, g: usize) -> bool {
+    if canvas_chain(patch, n).contains(&(g / pdlang_front::pdparse::SUB_BASE)) {
+        return true;
+    }
+    match (w.places.get(&n), w.places.get(&g)) {
+        (Some(pn), Some(pg)) => {
+            pn.file == pg.file
+                && pn.instances == pg.instances
+                && pn.canvas_path.starts_with(&pg.canvas_path)
+        }
+        _ => false,
+    }
+}
+
+/// Whether the later refusal `msg` of box `n` may be an artefact of the boxes `gone` already neutralised in the
+/// loaded `patch` (`harness/blockers.py`'s `art?` labels): the box has an input edge from a neutralised box, the text
+/// names a neutralised node, the text says the box has no input, or the box is in or below a canvas whose `block~` /
+/// `switch~` was neutralised. The rule may hide a real refusal, never invent one.
+fn artefact(
+    msg: &str,
+    n: usize,
+    gone: &[usize],
+    patch: &pdlang_front::pdparse::Patch,
+    w: &Where,
+) -> bool {
+    let fed = patch
+        .edges
+        .iter()
+        .any(|e| e.dst_node == n && gone.contains(&e.src_node));
+    let names = diag::node_numbers(msg)
+        .into_iter()
+        .any(|m| m != n && gone.contains(&m));
+    let no_input = NO_INPUT.iter().any(|t| msg.contains(t));
+    let blk_off = gone.iter().any(|&g| {
+        w.places
+            .get(&g)
+            .is_some_and(|p| REBLOCK.contains(&p.class.as_str()))
+            && below(patch, w, n, g)
+    });
+    fed || names || no_input || blk_off
+}
+
+/// The refusals after the first lowering refusal in `ds`: build the patch again with every refused box neutralised
+/// ([`compile::with_neutralised`]) and add each later lowering refusal that is placed at a box, until the build gets
+/// past the lowering, a refusal is placed at no box or at a box already neutralised, or a refusal of another stage
+/// (the load, the check, the verify). A refusal that may be an artefact of the neutralised boxes ([`artefact`]), or
+/// that is of the box a reported queue cause names as the static refusal it reached the queue through
+/// ([`Diagnostic::trigger`]), is neutralised too and not reported. At `-ferror-limit=<n>` errors one more refusal is
+/// not reported: clang's fatal error ([`diag::too_many_errors`]) is, and the builds stop. `first` is the lowering text
+/// of the last diagnostic of `ds`, the first refusal.
+fn more_refusals(
+    o: &Options,
+    req: &compile::Request,
+    tree: &PdFile,
+    embed: &Option<compile::Embed>,
+    w: &Where,
+    first: &str,
+    ds: &mut Vec<Diagnostic>,
+) {
+    let Some(n) = ds.last().and_then(|d| neutralise_target(d, first, w, &[])) else {
+        return;
+    };
+    let mut gone: Vec<usize> = vec![n];
+    // The boxes of the static refusals a reported queue cause names in its note: a later refusal of one of them is
+    // that note's again (its queue cause is gone), an artefact.
+    let mut triggers: Vec<usize> = ds.last().and_then(|d| d.trigger).into_iter().collect();
+    let Ok((patch, _)) =
+        pdtree::load_patch_file_include(req.path, req.text, req.compat, req.include)
+    else {
+        return;
+    };
+    let mut errors = ds.iter().filter(|d| d.severity == "error").count();
+    loop {
+        let ctx = Context::create();
+        let a = attempt(&ctx, o, req, tree, embed, &gone);
+        let e = match a.built {
+            Err(Failure::Lower(e, _)) => e,
+            _ => return,
+        };
+        let d = compile::with_neutralised(&gone, || lowering_diagnostic(o, req, &e, w));
+        let Some(n) = neutralise_target(&d, &e, w, &gone) else {
+            return;
+        };
+        if gone.contains(&n) || d.node.is_some_and(|m| gone.contains(&m)) {
+            return;
+        }
+        let placed = d.node.unwrap_or(n);
+        let art = triggers.contains(&placed) || artefact(&e, placed, &gone, &patch, w);
+        gone.push(n);
+        triggers.extend(d.trigger);
+        if art {
+            continue;
+        }
+        if o.error_limit > 0 && errors >= o.error_limit {
+            ds.push(diag::too_many_errors());
+            return;
+        }
+        ds.push(d);
+        errors += 1;
+    }
+}
+
+/// The modes other than `o`'s that build the patch `text` as it is (nothing neutralised; lowering and verify, no
+/// emit), in `-fcompat=` order; a mode an option of `o` is refused with (`-fhost-gui`, `-fprecision=double` in hvcc
+/// mode) is not tried.
+fn modes_that_build(
+    o: &Options,
+    text: &str,
+    tree: &PdFile,
+    embed: &Option<compile::Embed>,
+) -> Vec<&'static str> {
+    use pdlang_front::pdparse::{CompatMode, Precision};
+    let modes = [
+        (CompatMode::Hvcc, "hvcc"),
+        (CompatMode::Libpd, "libpd"),
+        (CompatMode::Pdlang, "pdlang"),
+    ];
+    let tried: Vec<(CompatMode, &'static str)> = modes
+        .into_iter()
+        .filter(|(m, _)| *m != o.compat)
+        .filter(|(m, _)| {
+            !(m.follows_hvcc()
+                && (o.host_opts.host_gui || o.precision_flag == Some(Precision::Double)))
+        })
+        .collect();
+    // Does mode `m` build the patch? (The module borrows `ctx`: the result is read before `ctx` goes.)
+    let builds = |m: CompatMode| {
+        let ctx = Context::create();
+        let ok = attempt(&ctx, o, &request(o, text, m), tree, embed, &[])
+            .built
+            .is_ok();
+        ok
+    };
+    // The modes build at once, each on a thread of the command thread's stack (a large patch's pd-mode build takes
+    // seconds); every setting of the compile is the thread's own, set again by `attempt`. A thread that cannot be
+    // made builds on this one.
+    let ok: Vec<bool> = std::thread::scope(|s| {
+        let handles: Vec<_> = tried
+            .iter()
+            .map(|&(m, _)| {
+                std::thread::Builder::new()
+                    .stack_size(crate::MAIN_STACK_BYTES)
+                    .spawn_scoped(s, move || builds(m))
+                    .map_err(|_| m)
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| match h {
+                Ok(h) => h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)),
+                Err(m) => builds(m),
+            })
+            .collect()
+    });
+    tried
+        .into_iter()
+        .zip(ok)
+        .filter(|(_, ok)| *ok)
+        .map(|((_, name), _)| name)
+        .collect()
+}
+
+/// Report a refused compile: the diagnostics `ds` (the refusals from `from` on) cut at `-ferror-limit=` with clang's
+/// fatal error, and on the first error a `help:` line naming the other modes that build the patch.
+#[allow(clippy::too_many_arguments)]
+fn refused_report(
+    o: &Options,
+    text: &str,
+    tree: &PdFile,
+    embed: &Option<compile::Embed>,
+    mut ds: Vec<Diagnostic>,
+    from: usize,
+    cl: &[(&str, &str)],
+    err: &mut dyn Write,
+) {
+    if o.error_limit > 0 {
+        let mut errors = ds[..from].iter().filter(|d| d.severity == "error").count();
+        let mut cut = None;
+        for (i, d) in ds.iter().enumerate().skip(from) {
+            if d.severity == "error" {
+                if errors >= o.error_limit {
+                    cut = Some(i);
+                    break;
+                }
+                errors += 1;
+            }
+        }
+        if let Some(i) = cut {
+            ds.truncate(i);
+            ds.push(diag::too_many_errors());
+        }
+    }
+    let modes = modes_that_build(o, text, tree, embed);
+    if !modes.is_empty() {
+        let names: Vec<String> = modes.iter().map(|m| format!("-fcompat={}", m)).collect();
+        if let Some(d) = ds.iter_mut().find(|d| d.severity == "error") {
+            d.help
+                .push(format!("this patch builds with {}", names.join(" or ")));
+        }
+    }
+    report(&ds, cl, o.diag_json, err);
 }
 
 /// The normalized triple of `target`: the host's for the native target.
@@ -373,6 +773,8 @@ fn queue_refusal(
 ) -> Option<String> {
     let (mut patch, _) =
         pdtree::load_patch_file_include(req.path, req.text, req.compat, req.include).ok()?;
+    // The boxes the driver has already reported as refused (`compile::with_neutralised`), as the build dropped them.
+    compile::drop_neutralised(&mut patch);
     patch.random_seeds = req.random_seeds.clone();
     patch.compat = req.compat;
     patch.precision = req.precision;
@@ -518,6 +920,8 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
     }
     // A warning turned into an error (`-Werror`) fails the compile; it goes on, so every diagnostic is printed.
     let mut promoted = false;
+    // The command-line warnings printed (severity, name), for the count at the end.
+    let mut cl: Vec<(&'static str, &'static str)> = Vec::new();
     for u in &o.warn.unknown {
         promoted |= command_line_warning(
             o,
@@ -525,6 +929,7 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
             warn::UNKNOWN_WARNING_OPTION,
             &format!("unknown warning option '{}'", u),
             None,
+            &mut cl,
         );
     }
     // `-ffast-math` / `-ffinite-math-only` act only in hvcc mode (C4: the pd modes' kernels rely on
@@ -539,6 +944,7 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
                 "'{}' has an effect only with '-fcompat=hvcc'",
                 flag
             )),
+            &mut cl,
         );
     }
     if o.input == "-" {
@@ -562,65 +968,7 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
 
     // The tree gives the diagnostics their positions.
     let tree = PdFile::parse(&o.input, &text);
-    let max_sr = o.max_sample_rate.unwrap_or(match o.target {
-        Target::Arm => DEFAULT_MAX_SR_ARM,
-        _ => DEFAULT_MAX_SR,
-    });
-    let req = compile::Request {
-        path: &o.input,
-        text: &text,
-        compat: o.compat,
-        random_seeds: o.random_seeds.clone(),
-        noise_seeds: o.noise_seeds.as_deref(),
-        max_sr,
-        abi: compile::Abi::Ctx,
-        include: &o.include,
-        finite_math_only: o.finite_math_only(),
-        math_host: o.math_host,
-        precision: o.precision(),
-        sym_prefix: &o.sym_prefix,
-        text_line_cap: o.text_line_cap,
-        max_pending_messages: o.max_pending_messages,
-        host_atoms: o.host_atoms,
-        // The public driver exposes only the receives the user names (`--host-receive`), all with `--host-receive-all`.
-        host_receives: (!o.host_receive_all).then_some(o.host_receives.as_slice()),
-    };
-    let ctx = Context::create();
-    // The load's warnings (a dropped `#X connect`) and whether the lowering's node numbers are the root canvas's
-    // ordinals, as the check saw them.
-    let mut load_warnings: Vec<Warning> = Vec::new();
-    let mut instances = 0;
-    // The box of each node, wherever it is (sub-patches, abstractions).
-    let mut places = std::collections::BTreeMap::new();
-    // The `dropped-unknown-class` warnings of the check (an unconnected box of an unknown class).
-    let mut dropped_unknown: Vec<Diagnostic> = Vec::new();
-    // Between the load and the build: unknown classes and signals into control inlets.
-    let check = |_: &pdlang_front::pdparse::Patch, info: &LoadInfo| {
-        load_warnings = info
-            .warnings
-            .iter()
-            .map(|l| Warning::from_load_line(l))
-            .collect();
-        instances = info.instances;
-        places = info.places.clone();
-        let user = user_classes(info);
-        let ext = if o.compat.follows_pd() {
-            pdlang_control::control::ext_class_names()
-        } else {
-            Vec::new()
-        };
-        let (dropped, mut refused): (Vec<Diagnostic>, Vec<Diagnostic>) =
-            class_diagnostics(&o.input, &tree, &user, &ext, o.compat.follows_pd())
-                .into_iter()
-                .partition(|d| d.severity == "warning");
-        dropped_unknown = dropped;
-        refused.extend(signal_diagnostics(&o.input, &tree, &user));
-        if refused.is_empty() {
-            Ok(())
-        } else {
-            Err(refused)
-        }
-    };
+    let req = request(o, &text, o.compat);
     // `--embed-file=<file>` / `-fembed-files`: the sound files the compile embeds (docs/DESIGN-soundfiler.md 6).
     let embed = match opts::embed_of(o.embed_all, &o.embed_files) {
         Ok(e) => e,
@@ -629,21 +977,15 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
             return EXIT_ERROR;
         }
     };
-    // The object's target and CPU (`--target`, `-mcpu=`) decide the forms that pay only with a float min / max
-    // instruction (`compile::has_float_min_max`).
-    let min_max = compile::has_float_min_max(compile_target(o.target), o.cpu.as_deref());
-    // `build`'s own `result_large_err` allowance, for the closures that forward its result.
-    #[allow(clippy::result_large_err)]
-    let (built, lowering_warnings) = compile::with_float_min_max(min_max, || {
-        compile::with_embed(embed, || {
-            compile::with_ext_path(&o.ext_path, || {
-                // The host ABI's sizes (`--max-host-pending`, ...) are the build's thread setting, as `--host-atoms` is.
-                pdlang_control::control::with_host_opts(o.host_opts.clone(), || {
-                    compile::build_warned(&ctx, &req, check)
-                })
-            })
-        })
-    });
+    let ctx = Context::create();
+    let Attempt {
+        built,
+        lowering_warnings,
+        load_warnings,
+        dropped_unknown,
+        instances,
+        places,
+    } = attempt(&ctx, o, &req, &tree, &embed, &[]);
     let w = Where {
         file: &o.input,
         tree: &tree,
@@ -686,43 +1028,25 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
             promoted |= warned(x, &mut ds);
         }
     }
+    // Where the warnings end: the refusals follow, and the error limit counts the errors from here.
+    let refusals_from = ds.len();
     let (module, info) = match built {
         Ok(x) => x,
         Err(Failure::Load(e)) => {
             ds.extend(load_failure(o, &tree, e));
-            report(&ds, o.diag_json, err);
+            refused_report(o, &text, &tree, &embed, ds, refusals_from, &cl, err);
             return EXIT_ERROR;
         }
         Err(Failure::Check(refused)) => {
             ds.extend(refused);
-            report(&ds, o.diag_json, err);
+            refused_report(o, &text, &tree, &embed, ds, refusals_from, &cl, err);
             return EXIT_ERROR;
         }
         Err(Failure::Lower(e, _)) => {
-            // A static-route refusal of a run-time input that names no cause of the queue's: ask the queue (only
-            // after a refusal, so a compile that succeeds never pays for it).
-            let cause = if diag::wants_queue_cause(&e) {
-                queue_refusal(&req, &o.host_opts)
-            } else {
-                None
-            };
-            let mut d = diag::from_lowering_queue(&e, cause.as_deref(), &w);
-            // A class with no descriptor: say where the descriptors were looked for.
-            if d.code == "unsupported-class" && !o.ext_path.is_empty() {
-                let cls = d.message.split('\'').nth(1).unwrap_or_default().to_string();
-                d = d.note(if o.compat.follows_pd() {
-                    format!(
-                        "no '{}.desc' in the --ext-path directories ({})",
-                        cls,
-                        o.ext_path.join(", ")
-                    )
-                } else {
-                    "--ext-path is read in libpd and pdlang mode only: hvcc mode lowers no C external"
-                        .to_string()
-                });
-            }
+            let d = lowering_diagnostic(o, &req, &e, &w);
             ds.push(d);
-            report(&ds, o.diag_json, err);
+            more_refusals(o, &req, &tree, &embed, &w, &e, &mut ds);
+            refused_report(o, &text, &tree, &embed, ds, refusals_from, &cl, err);
             return EXIT_ERROR;
         }
         Err(Failure::Verify(e)) => {
@@ -735,13 +1059,13 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
                 d = d.note(l.trim());
             }
             ds.push(d);
-            report(&ds, o.diag_json, err);
+            report(&ds, &cl, o.diag_json, err);
             return EXIT_ERROR;
         }
     };
     // A warning turned into an error: no output.
     if promoted {
-        report(&ds, o.diag_json, err);
+        report(&ds, &cl, o.diag_json, err);
         return EXIT_ERROR;
     }
 
@@ -762,21 +1086,22 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
             EXIT_ERROR
         }
     };
-    if !ds.is_empty() {
-        report(&ds, o.diag_json, err);
+    if !ds.is_empty() || !cl.is_empty() {
+        report(&ds, &cl, o.diag_json, err);
     }
     rc
 }
 
 /// Print a command-line warning `message` (with its `note`) as clang does, `pdlang: warning: <message> [-W<name>]`,
 /// unless `-Wno-<name>`; as `pdlang: error: <message> [-Werror,-W<name>]` under `-Werror` / `-Werror=<name>`.
-/// Returns whether it was turned into an error.
+/// Returns whether it was turned into an error; `printed` gets its severity and name, for the count at the end.
 fn command_line_warning(
     o: &Options,
     err: &mut dyn Write,
-    name: &str,
+    name: &'static str,
     message: &str,
     note: Option<&str>,
+    printed: &mut Vec<(&'static str, &'static str)>,
 ) -> bool {
     let level = o.warn.level(name);
     let (word, flag) = match level {
@@ -784,6 +1109,7 @@ fn command_line_warning(
         WarnLevel::Warning => ("warning", format!("-W{}", name)),
         WarnLevel::Error => ("error", format!("-Werror,-W{}", name)),
     };
+    printed.push((word, name));
     for l in render_plain(word, &format!("{} [{}]", message, flag)) {
         let _ = writeln!(err, "{}", l);
     }

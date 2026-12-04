@@ -56,6 +56,14 @@ pub(crate) struct Diagnostic {
     /// The warning option shown after the message, clang's `[-W<name>]` (`[-Werror,-W<name>]` for a warning
     /// turned into an error); `None` for an error.
     pub(crate) flag: Option<String>,
+    /// The `help:` lines under the notes (`help: this patch builds with -fcompat=hvcc`); in JSON a `help` array,
+    /// present only when there is one.
+    pub(crate) help: Vec<String>,
+    /// The node of the loaded patch the diagnostic is placed at (a lowering refusal's box); not printed.
+    pub(crate) node: Option<usize>,
+    /// For the run-time queue's cause of a static refusal ([`from_lowering_queue`]): the node of the static
+    /// refusal's box, which a note names; not printed.
+    pub(crate) trigger: Option<usize>,
 }
 
 impl Diagnostic {
@@ -69,6 +77,9 @@ impl Diagnostic {
             code,
             severity: "error",
             flag: None,
+            help: Vec::new(),
+            node: None,
+            trigger: None,
         }
     }
 
@@ -139,6 +150,8 @@ fn chunks(text: &str, first: usize, max: usize) -> Vec<String> {
 fn prefix(file: &str, pos: Option<(u32, u32)>, word: &str) -> String {
     match pos {
         Some((l, c)) => format!("{}:{}:{}: {}: ", file, l, c, word),
+        // A diagnostic of no file (clang's `fatal error: too many errors emitted ...`): the word alone.
+        None if file.is_empty() => format!("{}: ", word),
         None => format!("{}: {}: ", file, word),
     }
 }
@@ -206,6 +219,56 @@ pub(crate) fn render_text_at(d: &Diagnostic, width: Option<usize>) -> Vec<String
         let nh = prefix(&d.file, n.pos.or(d.pos), "note");
         lines.extend(fit(&nh, &n.message, width));
     }
+    for h in &d.help {
+        lines.extend(fit(&prefix(&d.file, d.pos, "help"), h, width));
+    }
+    lines
+}
+
+/// The severity word of the diagnostic that stops a compile at `-ferror-limit=` (clang's).
+pub(crate) const FATAL: &str = "fatal error";
+
+/// clang's diagnostic at the error limit: `fatal error: too many errors emitted, stopping now [-ferror-limit=]`, of
+/// no file.
+pub(crate) fn too_many_errors() -> Diagnostic {
+    let mut d = Diagnostic::error("", "error-limit", "too many errors emitted, stopping now");
+    d.severity = FATAL;
+    d.flag = Some("-ferror-limit=".to_string());
+    d
+}
+
+/// clang's count after the diagnostics of a compile, text output only: `<k> warning(s) and <m> error(s) generated.`
+/// (`1 warning generated.`, `2 errors generated.`, `1 warning and 1 error generated.`), then, when there are warnings,
+/// `note: <n> -W<name>, ...` per warning name, the most frequent first (ties in the order first raised). The fatal
+/// error of the limit is not counted (clang's). Nothing when there is no warning or error.
+pub(crate) fn summary(counts: &[(&str, &str)]) -> Vec<String> {
+    let warnings: Vec<&str> = counts
+        .iter()
+        .filter(|(sev, _)| *sev == "warning")
+        .map(|(_, name)| *name)
+        .collect();
+    let errors = counts.iter().filter(|(sev, _)| *sev == "error").count();
+    let n = |k: usize, word: &str| format!("{} {}{}", k, word, if k == 1 { "" } else { "s" });
+    let head = match (warnings.len(), errors) {
+        (0, 0) => return Vec::new(),
+        (w, 0) => n(w, "warning"),
+        (0, e) => n(e, "error"),
+        (w, e) => format!("{} and {}", n(w, "warning"), n(e, "error")),
+    };
+    let mut lines = vec![format!("{} generated.", head)];
+    if !warnings.is_empty() {
+        let mut by: Vec<(&str, usize)> = Vec::new();
+        for w in &warnings {
+            match by.iter_mut().find(|(name, _)| name == w) {
+                Some(e) => e.1 += 1,
+                None => by.push((w, 1)),
+            }
+        }
+        // A stable sort keeps the first-raised order among equal counts.
+        by.sort_by_key(|&(_, k)| std::cmp::Reverse(k));
+        let each: Vec<String> = by.iter().map(|(w, k)| format!("{} -W{}", k, w)).collect();
+        lines.push(format!("note: {}", each.join(", ")));
+    }
     lines
 }
 
@@ -249,15 +312,31 @@ pub(crate) fn render_json(ds: &[Diagnostic]) -> String {
                 None => ("null".to_string(), "null".to_string()),
             };
             let notes: Vec<String> = d.notes.iter().map(|n| json_str(&n.message)).collect();
+            // `help`: only on a diagnostic that has a help line.
+            let help = if d.help.is_empty() {
+                String::new()
+            } else {
+                let h: Vec<String> = d.help.iter().map(|h| json_str(h)).collect();
+                format!(",\"help\":[{}]", h.join(","))
+            };
             format!(
-                "{{\"file\":{},\"line\":{},\"column\":{},\"severity\":{},\"code\":{},\"message\":{},\"notes\":[{}]}}",
-                json_str(&d.file),
+                "{{\"file\":{},\"line\":{},\"column\":{},\"severity\":{},\"code\":{},\"message\":{},\"notes\":[{}]{}}}",
+                if d.file.is_empty() {
+                    "null".to_string()
+                } else {
+                    json_str(&d.file)
+                },
                 line,
                 col,
-                json_str(d.severity),
+                json_str(if d.severity == FATAL {
+                    "fatal"
+                } else {
+                    d.severity
+                }),
                 json_str(d.code),
                 json_str(&d.message),
-                notes.join(",")
+                notes.join(","),
+                help
             )
         })
         .collect();
@@ -383,7 +462,7 @@ fn captures(msg: &str, open: &str, close: &str) -> Option<String> {
 }
 
 /// Every number following the word `node ` in `msg`, in order.
-fn node_numbers(msg: &str) -> Vec<usize> {
+pub(crate) fn node_numbers(msg: &str) -> Vec<usize> {
     let mut out = Vec::new();
     let mut rest = msg;
     while let Some(i) = rest.find("node ") {
@@ -437,15 +516,27 @@ pub(crate) fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
             if let pdlang_front::pdtree::ItemKind::Obj { class: Some(t), .. } = &it.kind {
                 d = d.at(w.tree, t.start.line, t.start.col);
             }
+            // A box of the root file's root canvas: the loader's node of that ordinal there.
+            d.node = w
+                .places
+                .iter()
+                .find(|(_, p)| {
+                    p.ordinal == it.ordinal
+                        && p.file == w.file
+                        && p.canvas_path.is_empty()
+                        && p.instances.is_empty()
+                })
+                .map(|(&n, _)| n);
             d = d.note(format!(
                 "object {} at canvas position ({}, {})",
                 it.ordinal,
                 it.x.unwrap_or(0.0),
                 it.y.unwrap_or(0.0),
             ));
-        } else if let Some(p) = w.places.values().find(|p| p.class == cls) {
+        } else if let Some((&n, p)) = w.places.iter().find(|(_, p)| p.class == cls) {
             // none in the root canvas: the first box of the class in a sub-patch or an abstraction
             d = at_place(d, w, p);
+            d.node = Some(n);
             d = d.note(format!(
                 "object {} at canvas position ({}, {}){}",
                 p.ordinal,
@@ -499,6 +590,7 @@ pub(crate) fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
                     {
                         d.message = objects_for_nodes(first);
                         d = d.at(w.tree, t.start.line, t.start.col);
+                        d.node = Some(n);
                         if let Some(a) = expr_loc.and_then(|l| args.get(l.atom).map(|a| (a, l))) {
                             d = d.at(w.tree, a.0.start.line, a.0.start.col + a.1.off as u32);
                         }
@@ -535,6 +627,7 @@ pub(crate) fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
         if let Some(p) = w.places.get(&n).filter(|p| p.class == named) {
             d.message = objects_for_places(first, w.places, n);
             d = at_place(d, w, p);
+            d.node = Some(n);
             if let Some(l) = expr_loc {
                 if let Some(&(line, col)) = p.args_at.get(l.atom) {
                     d.pos = Some((line, col + l.off as u32));
@@ -608,6 +701,8 @@ fn queue_cause_first(trigger: &str, cause: &str, w: &Where) -> Option<Diagnostic
         .find_map(|n| named_place(cause, n, w).map(|p| (n, p)))?;
     let mut d = Diagnostic::error(w.file, "lowering", objects_for_places(cause, w.places, n));
     d = box_notes(at_place(d, w, p), p);
+    d.node = Some(n);
+    d.trigger = Some(t);
     // The static text without its head (`` `r` (node 3): ``), which the note says in its own words.
     let head = format!("`{}` (node {}): ", q.class, t);
     let reason = trigger

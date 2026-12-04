@@ -4,7 +4,7 @@
 //! lowering text that joins both (`<static>; the run-time control queue refuses it: <cause>`) is split the same way.
 //! A refusal the queue gives no cause for (it builds the patch) keeps the static diagnostic.
 
-use super::super::{run_io, tests::CWD, EXIT_ERROR};
+use super::super::{run_io, tests::without_summary, tests::CWD, EXIT_ERROR};
 use super::{from_lowering, from_lowering_queue, wants_queue_cause, Where};
 use std::path::PathBuf;
 
@@ -53,7 +53,8 @@ fn compile(d: &Dir, flags: &[&str], file: &str) -> (u8, String) {
         std::env::set_current_dir(&d.0).unwrap();
         run_io(&args, &mut o, &mut e)
     };
-    (rc, String::from_utf8_lossy(&e).to_string())
+    // The count at the end is `allerrs_tests`'.
+    (rc, without_summary(&String::from_utf8_lossy(&e)))
 }
 
 /// Each of `modes` (with `flags`) refuses `file` with standard error `text`; with JSON diagnostics, `json`.
@@ -226,10 +227,12 @@ fn a_refusal_the_queue_gives_no_cause_for_keeps_the_static_diagnostic() {
     );
     let text = "pq_tbl.pd:3:14: error: `tabread` (object 1): tables are outside the static loadbang schedule\n\
                 #X obj 20 60 tabread t7;\n             ^\n\
-                pq_tbl.pd:3:14: note: object 1 is [tabread t7] at canvas position (20, 60)\n";
+                pq_tbl.pd:3:14: note: object 1 is [tabread t7] at canvas position (20, 60)\n\
+                pq_tbl.pd:3:14: help: this patch builds with -fcompat=libpd or -fcompat=pdlang\n";
     let json = "[{\"file\":\"pq_tbl.pd\",\"line\":3,\"column\":14,\"severity\":\"error\",\"code\":\"lowering\",\
                 \"message\":\"`tabread` (object 1): tables are outside the static loadbang schedule\",\
-                \"notes\":[\"object 1 is [tabread t7] at canvas position (20, 60)\"]}]";
+                \"notes\":[\"object 1 is [tabread t7] at canvas position (20, 60)\"],\
+                \"help\":[\"this patch builds with -fcompat=libpd or -fcompat=pdlang\"]}]";
     refused_with(&d, &["-fcompat=hvcc"], &[], "pq_tbl.pd", text, json);
 }
 

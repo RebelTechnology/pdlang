@@ -1,0 +1,368 @@
+//! Every refusal of a patch in one compile, the `-fcompat` help line and clang's count at the end (docs/CLI.md,
+//! "Diagnostics"): a refused box is neutralised and the patch built again, so each independent refusal (root canvas,
+//! sub-patch, abstraction instance) is reported, a refusal that may be an artefact of the neutralised boxes is not,
+//! `-ferror-limit=` stops with clang's fatal error, a patch another mode builds says so on its first error, and the
+//! text output ends with `<k> warnings and <m> errors generated.` and the count per warning name.
+
+use super::{run_io, tests::CWD, EXIT_ERROR};
+use pdlang_codegen::compile::{self, Failure};
+use std::path::PathBuf;
+
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new(tag: &str) -> Dir {
+        let base = std::env::var_os("SCRATCH_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let d = base.join(format!("pdlang_allerrs_{}_{}", tag, std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        Dir(d)
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        std::fs::write(self.0.join(name), text).unwrap();
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Puts the working directory back when dropped (also when the test panics).
+struct Cwd(PathBuf);
+
+impl Drop for Cwd {
+    fn drop(&mut self) {
+        let _ = std::env::set_current_dir(&self.0);
+    }
+}
+
+/// Compile `file` of `d` with `flags`, from inside `d` (short file names in the diagnostics): the exit code and the
+/// whole standard error, the count at its end included.
+fn compile(d: &Dir, flags: &[&str], file: &str) -> (u8, String) {
+    let mut args: Vec<String> = flags.iter().map(|s| s.to_string()).collect();
+    args.extend(["-c", file, "-o", "o.o"].map(str::to_string));
+    let (mut o, mut e) = (Vec::new(), Vec::new());
+    let rc = {
+        let _g = CWD.lock().unwrap_or_else(|e| e.into_inner());
+        let _back = Cwd(std::env::current_dir().unwrap());
+        std::env::set_current_dir(&d.0).unwrap();
+        run_io(&args, &mut o, &mut e)
+    };
+    (rc, String::from_utf8_lossy(&e).to_string())
+}
+
+const MODES: [&str; 3] = ["-fcompat=libpd", "-fcompat=pdlang", "-fcompat=hvcc"];
+
+/// A root-canvas refusal, a sub-patch refusal and an abstraction-instance refusal, independent of each other: each
+/// `lop~` has a cutoff that is not a number.
+const THREE: &str = "#N canvas 0 0 600 400 12;\n#X obj 20 20 osc~ 440;\n#X obj 20 60 lop~ foo;\n#X obj 20 100 dac~;\n\
+                     #N canvas 0 0 450 300 inner 0;\n#X obj 20 20 osc~ 220;\n#X obj 20 60 lop~ bar;\n\
+                     #X obj 20 100 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X restore 200 20 pd inner;\n\
+                     #X obj 200 60 pall_abs;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+const ABS: &str = "#N canvas 0 0 450 300 12;\n#X obj 20 20 osc~ 110;\n#X obj 20 60 lop~ baz;\n#X obj 20 100 dac~;\n\
+                   #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+
+/// The three diagnostics of [`THREE`], in the order the builds meet them (the lowering meets the sub-patch's first).
+const THREE_SUB: &str = "pall_three.pd:7:14: error: lop~ (object 1) cutoff arg is not a number\n\
+                         #X obj 20 60 lop~ bar;\n             ^\n\
+                         pall_three.pd:7:14: note: 'bar' is not a number; this argument must be a number\n\
+                         pall_three.pd:7:14: note: object 1 is [lop~ bar] at canvas position (20, 60) in the sub-patch [pd inner]\n";
+const THREE_ROOT: &str = "pall_three.pd:3:14: error: lop~ (object 1) cutoff arg is not a number\n\
+                          #X obj 20 60 lop~ foo;\n             ^\n\
+                          pall_three.pd:3:14: note: 'foo' is not a number; this argument must be a number\n\
+                          pall_three.pd:3:14: note: object 1 is [lop~ foo] at canvas position (20, 60)\n";
+const THREE_ABS: &str = "pall_abs.pd:3:14: error: lop~ (object 1) cutoff arg is not a number\n\
+                         #X obj 20 60 lop~ baz;\n             ^\n\
+                         pall_abs.pd:3:14: note: 'baz' is not a number; this argument must be a number\n\
+                         pall_abs.pd:3:14: note: object 1 is [lop~ baz] at canvas position (20, 60)\n\
+                         pall_abs.pd:3:14: note: in the abstraction instance [pall_abs] at pall_three.pd:12:15\n";
+
+const THREE_SUB_JSON: &str = "{\"file\":\"pall_three.pd\",\"line\":7,\"column\":14,\"severity\":\"error\",\
+                              \"code\":\"lowering\",\"message\":\"lop~ (object 1) cutoff arg is not a number\",\
+                              \"notes\":[\"'bar' is not a number; this argument must be a number\",\
+                              \"object 1 is [lop~ bar] at canvas position (20, 60) in the sub-patch [pd inner]\"]}";
+const THREE_ROOT_JSON: &str = "{\"file\":\"pall_three.pd\",\"line\":3,\"column\":14,\"severity\":\"error\",\
+                               \"code\":\"lowering\",\"message\":\"lop~ (object 1) cutoff arg is not a number\",\
+                               \"notes\":[\"'foo' is not a number; this argument must be a number\",\
+                               \"object 1 is [lop~ foo] at canvas position (20, 60)\"]}";
+const THREE_ABS_JSON: &str = "{\"file\":\"pall_abs.pd\",\"line\":3,\"column\":14,\"severity\":\"error\",\
+                              \"code\":\"lowering\",\"message\":\"lop~ (object 1) cutoff arg is not a number\",\
+                              \"notes\":[\"'baz' is not a number; this argument must be a number\",\
+                              \"object 1 is [lop~ baz] at canvas position (20, 60)\",\
+                              \"in the abstraction instance [pall_abs] at pall_three.pd:12:15\"]}";
+
+/// [`THREE`] and its abstraction in a directory of their own (`tag`: one per test, as the tests run in parallel).
+fn three(tag: &str) -> Dir {
+    let d = Dir::new(tag);
+    d.write("pall_three.pd", THREE);
+    d.write("pall_abs.pd", ABS);
+    d
+}
+
+/// Three independent refusals, of a root-canvas box, a sub-patch box and an abstraction instance's box, are all
+/// reported, in every mode, each placed as a first refusal is, and the text ends with `3 errors generated.`; the
+/// JSON array holds the three and no count. No other mode builds the patch: no help line.
+#[test]
+fn three_independent_refusals_are_all_reported_with_clangs_count() {
+    let d = three("three");
+    let text = format!(
+        "{}{}{}3 errors generated.\n",
+        THREE_SUB, THREE_ROOT, THREE_ABS
+    );
+    let json = format!(
+        "[{},{},{}]",
+        THREE_SUB_JSON, THREE_ROOT_JSON, THREE_ABS_JSON
+    );
+    for mode in MODES {
+        let (rc, err) = compile(&d, &[mode], "pall_three.pd");
+        assert_eq!(rc, EXIT_ERROR, "{}", mode);
+        assert_eq!(err, text, "{}", mode);
+        let (rc, err) = compile(&d, &[mode, "-fdiagnostics-format=json"], "pall_three.pd");
+        assert_eq!(rc, EXIT_ERROR, "{}", mode);
+        assert_eq!(err.trim_end(), json, "{}", mode);
+        assert!(!d.0.join("o.o").exists(), "{}", mode);
+    }
+}
+
+/// `-ferror-limit=2` reports two refusals, then clang's fatal error (not counted), and stops; in JSON the fatal error
+/// is an object of no file with severity `fatal`. `-ferror-limit=0` is no limit, `-ferror-limit=1` stops after one.
+#[test]
+fn the_error_limit_stops_with_clangs_fatal_error() {
+    let d = three("limit");
+    let fatal = "fatal error: too many errors emitted, stopping now [-ferror-limit=]\n";
+    let (rc, err) = compile(&d, &["-ferror-limit=2"], "pall_three.pd");
+    assert_eq!(rc, EXIT_ERROR);
+    assert_eq!(
+        err,
+        format!("{}{}{}2 errors generated.\n", THREE_SUB, THREE_ROOT, fatal)
+    );
+    let (_, err) = compile(
+        &d,
+        &["-ferror-limit=2", "-fdiagnostics-format=json"],
+        "pall_three.pd",
+    );
+    assert_eq!(
+        err.trim_end(),
+        format!(
+            "[{},{},{{\"file\":null,\"line\":null,\"column\":null,\"severity\":\"fatal\",\"code\":\"error-limit\",\
+             \"message\":\"too many errors emitted, stopping now\",\"notes\":[]}}]",
+            THREE_SUB_JSON, THREE_ROOT_JSON
+        )
+    );
+    let (_, err) = compile(&d, &["-ferror-limit=1"], "pall_three.pd");
+    assert_eq!(err, format!("{}{}1 error generated.\n", THREE_SUB, fatal));
+    let (_, err) = compile(&d, &["-ferror-limit=0"], "pall_three.pd");
+    assert_eq!(
+        err,
+        format!(
+            "{}{}{}3 errors generated.\n",
+            THREE_SUB, THREE_ROOT, THREE_ABS
+        )
+    );
+    // The limit is three: the three refusals and no fatal error (there is no fourth).
+    let (_, err) = compile(&d, &["-ferror-limit=3"], "pall_three.pd");
+    assert!(!err.contains("fatal error"), "{}", err);
+}
+
+/// A value that is not a non-negative integer is clang's usage error.
+#[test]
+fn a_bad_error_limit_is_clangs_usage_error() {
+    let d = three("badlimit");
+    for v in ["x", "-1", ""] {
+        let (rc, err) = compile(&d, &[&format!("-ferror-limit={}", v)], "pall_three.pd");
+        assert_eq!(rc, EXIT_ERROR);
+        assert_eq!(
+            err,
+            format!(
+                "pdlang: error: invalid integral value '{}' in '-ferror-limit={}'\n",
+                v, v
+            )
+        );
+    }
+}
+
+/// The only `dac~` is fed by the refused `lop~` alone: once the `lop~` is neutralised the build refuses the `dac~`
+/// (`no connected inlet`), an artefact of the neutralised box (it has an input edge from it), which is not reported.
+#[test]
+fn a_box_fed_only_by_a_refused_box_is_an_artefact_and_not_reported() {
+    let d = Dir::new("art");
+    let patch = "#N canvas 0 0 450 300 12;\n#X obj 20 20 osc~ 440;\n#X obj 20 60 lop~ foo;\n#X obj 20 100 dac~;\n\
+                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    d.write("pall_art.pd", patch);
+    // The build with the `lop~` (node 1) neutralised refuses the `dac~`: the refusal the rule hides.
+    let ctx = inkwell::context::Context::create();
+    let path = d.0.join("pall_art.pd").to_string_lossy().to_string();
+    let o = match super::opts::parse(&[path.clone(), "-fcompat=libpd".to_string()], "x86_64") {
+        Ok(super::opts::Parsed::Compile(o)) => o,
+        _ => panic!("the options are refused"),
+    };
+    let req = super::request(&o, patch, o.compat);
+    let lowering_text = compile::with_neutralised(&[1], || {
+        match compile::build(&ctx, &req, |_, _| Ok::<(), ()>(())) {
+            Err(Failure::Lower(e, _)) => Some(e),
+            _ => None,
+        }
+    });
+    let e = lowering_text.expect("the build without the lop~ is refused in the lowering");
+    assert!(e.contains("no connected inlet"), "{}", e);
+    for mode in MODES {
+        let (rc, err) = compile(&d, &[mode], "pall_art.pd");
+        assert_eq!(rc, EXIT_ERROR, "{}", mode);
+        assert_eq!(
+            err,
+            "pall_art.pd:3:14: error: lop~ (object 1) cutoff arg is not a number\n\
+             #X obj 20 60 lop~ foo;\n             ^\n\
+             pall_art.pd:3:14: note: 'foo' is not a number; this argument must be a number\n\
+             pall_art.pd:3:14: note: object 1 is [lop~ foo] at canvas position (20, 60)\n\
+             1 error generated.\n",
+            "{}",
+            mode
+        );
+    }
+}
+
+/// hvcc mode refuses a `tabread` on the static loadbang schedule, which both pd modes build: the error carries a
+/// `help:` line naming both, in text and as the JSON object's `help` array. The pd modes build it, so they print
+/// nothing.
+#[test]
+fn a_patch_another_mode_builds_says_so_in_a_help_line() {
+    let d = Dir::new("help");
+    d.write(
+        "pall_tbl.pd",
+        "#N canvas 0 0 450 300 12;\n#X obj 20 20 loadbang;\n#X obj 20 60 tabread t7;\n#X obj 20 100 osc~;\n\
+         #X obj 20 140 dac~;\n#X obj 200 20 table t7 8;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+         #X connect 2 0 3 0;\n",
+    );
+    let (rc, err) = compile(&d, &["-fcompat=hvcc"], "pall_tbl.pd");
+    assert_eq!(rc, EXIT_ERROR);
+    assert_eq!(
+        err,
+        "pall_tbl.pd:3:14: error: `tabread` (object 1): tables are outside the static loadbang schedule\n\
+         #X obj 20 60 tabread t7;\n             ^\n\
+         pall_tbl.pd:3:14: note: object 1 is [tabread t7] at canvas position (20, 60)\n\
+         pall_tbl.pd:3:14: help: this patch builds with -fcompat=libpd or -fcompat=pdlang\n\
+         1 error generated.\n"
+    );
+    let (_, err) = compile(
+        &d,
+        &["-fcompat=hvcc", "-fdiagnostics-format=json"],
+        "pall_tbl.pd",
+    );
+    assert_eq!(
+        err.trim_end(),
+        "[{\"file\":\"pall_tbl.pd\",\"line\":3,\"column\":14,\"severity\":\"error\",\"code\":\"lowering\",\
+         \"message\":\"`tabread` (object 1): tables are outside the static loadbang schedule\",\
+         \"notes\":[\"object 1 is [tabread t7] at canvas position (20, 60)\"],\
+         \"help\":[\"this patch builds with -fcompat=libpd or -fcompat=pdlang\"]}]"
+    );
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        assert_eq!(
+            compile(&d, &[mode], "pall_tbl.pd"),
+            (0, String::new()),
+            "{}",
+            mode
+        );
+    }
+    // `-fprecision=double` is refused in hvcc mode, so hvcc mode is not tried for a pd-mode refusal with it; the
+    // refusal of a patch no mode builds (the `lop~` patches above) carries no help line.
+}
+
+/// A compile with warnings only ends with `3 warnings generated.` and the count per warning name, the most frequent
+/// first; a command-line warning is counted with them; JSON has no count.
+#[test]
+fn a_warning_only_compile_ends_with_the_count_per_warning_name() {
+    let d = Dir::new("warn");
+    d.write(
+        "pall_warn.pd",
+        "#N canvas 0 0 450 300 12;\n#X obj 20 20 loadbang;\n#X msg 20 50 440;\n#X obj 20 80 s freq x2;\n\
+         #X obj 200 20 r freq y3;\n#X obj 200 60 osc~;\n#X obj 200 100 dac~;\n#X obj 300 200 qqqnothing;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n",
+    );
+    let warnings = "pall_warn.pd:8:16: warning: unknown object class 'qqqnothing': the box has no connection and is \
+                    dropped [-Wdropped-unknown-class]\n#X obj 300 200 qqqnothing;\n               ^\n\
+                    pall_warn.pd:8:16: note: object 6 at canvas position (300, 200)\n\
+                    pall_warn.pd:4:14: warning: `s` (object 2): the word `x2` after the name `freq` is ignored \
+                    (Pd's `s` reads only its name) [-Wextra-arguments]\n#X obj 20 80 s freq x2;\n             ^\n\
+                    pall_warn.pd:5:15: warning: `r` (object 3): the word `y3` after the name `freq` is ignored \
+                    (Pd's `r` reads only its name) [-Wextra-arguments]\n#X obj 200 20 r freq y3;\n              ^\n";
+    let (rc, err) = compile(&d, &["-fcompat=libpd"], "pall_warn.pd");
+    assert_eq!(rc, 0);
+    assert_eq!(
+        err,
+        format!(
+            "{}3 warnings generated.\nnote: 2 -Wextra-arguments, 1 -Wdropped-unknown-class\n",
+            warnings
+        )
+    );
+    // A command-line warning is one more.
+    let (_, err) = compile(&d, &["-fcompat=libpd", "-Wfrobnicate"], "pall_warn.pd");
+    assert!(
+        err.ends_with(
+            "4 warnings generated.\nnote: 2 -Wextra-arguments, 1 -Wunknown-warning-option, 1 -Wdropped-unknown-class\n"
+        ),
+        "{}",
+        err
+    );
+    // `-Werror=extra-arguments`: two errors and a warning, the compile fails; the per-name note counts the warning.
+    let (rc, err) = compile(
+        &d,
+        &["-fcompat=libpd", "-Werror=extra-arguments"],
+        "pall_warn.pd",
+    );
+    assert_eq!(rc, EXIT_ERROR);
+    assert!(
+        err.ends_with("1 warning and 2 errors generated.\nnote: 1 -Wdropped-unknown-class\n"),
+        "{}",
+        err
+    );
+    let (_, err) = compile(
+        &d,
+        &["-fcompat=libpd", "-fdiagnostics-format=json"],
+        "pall_warn.pd",
+    );
+    assert!(!err.contains("generated"), "{}", err);
+    // No diagnostic: nothing at all.
+    d.write(
+        "pall_ok.pd",
+        "#N canvas 0 0 450 300 12;\n#X obj 20 20 osc~ 440;\n#X obj 20 60 dac~;\n#X connect 0 0 1 0;\n",
+    );
+    assert_eq!(compile(&d, &[], "pall_ok.pd"), (0, String::new()));
+}
+
+/// clang's words for the count: singular and plural, warnings before errors.
+#[test]
+fn the_count_is_worded_as_clang_words_it() {
+    use super::diag::summary;
+    assert!(summary(&[]).is_empty());
+    assert_eq!(summary(&[("error", "x")]), vec!["1 error generated."]);
+    assert_eq!(
+        summary(&[
+            ("error", "x"),
+            ("error", "y"),
+            (super::diag::FATAL, "error-limit")
+        ]),
+        vec!["2 errors generated."]
+    );
+    assert_eq!(
+        summary(&[("warning", "a")]),
+        vec!["1 warning generated.", "note: 1 -Wa"]
+    );
+    assert_eq!(
+        summary(&[("warning", "a"), ("error", "x")]),
+        vec!["1 warning and 1 error generated.", "note: 1 -Wa"]
+    );
+    assert_eq!(
+        summary(&[
+            ("warning", "b"),
+            ("warning", "a"),
+            ("warning", "a"),
+            ("warning", "c")
+        ]),
+        vec!["4 warnings generated.", "note: 2 -Wa, 1 -Wb, 1 -Wc"]
+    );
+}

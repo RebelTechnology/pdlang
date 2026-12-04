@@ -21,15 +21,54 @@ fn argv(a: &[&str]) -> Vec<String> {
     a.iter().map(|s| s.to_string()).collect()
 }
 
-/// Run the driver on `a`: (status, stdout, stderr).
+/// Run the driver on `a`: (status, stdout, stderr), the count at the end of the text diagnostics dropped
+/// ([`without_summary`]).
 fn drive(a: &[&str]) -> (u8, String, String) {
     let (mut o, mut e) = (Vec::new(), Vec::new());
     let rc = run_io(&argv(a), &mut o, &mut e);
     (
         rc,
         String::from_utf8_lossy(&o).to_string(),
-        String::from_utf8_lossy(&e).to_string(),
+        without_summary(&String::from_utf8_lossy(&e)),
     )
+}
+
+/// Is `l` the first line of clang's count after the diagnostics (`1 warning generated.`, `2 errors generated.`, `1
+/// warning and 1 error generated.`)?
+pub(crate) fn is_summary_line(l: &str) -> bool {
+    let Some(head) = l.strip_suffix(" generated.") else {
+        return false;
+    };
+    let part = |p: &str| {
+        let mut w = p.split(' ');
+        let n = w.next().is_some_and(|n| n.parse::<usize>().is_ok());
+        let word = w.next();
+        n && w.next().is_none() && matches!(word, Some("warning" | "warnings" | "error" | "errors"))
+    };
+    head.split(" and ").all(part)
+}
+
+/// `err` without the count [`super::diag::summary`] prints at its end (the count line and its `note: <n> -W<name>`
+/// line), so a test of the diagnostics themselves compares them alone; `allerrs_tests` pins the count. Anything else
+/// is left as it is.
+pub(crate) fn without_summary(err: &str) -> String {
+    let lines: Vec<&str> = err.lines().collect();
+    let mut end = lines.len();
+    if end > 0 && lines[end - 1].starts_with("note: ") && lines[end - 1].contains(" -W") {
+        if end > 1 && is_summary_line(lines[end - 2]) {
+            end -= 2;
+        }
+    } else if end > 0 && is_summary_line(lines[end - 1]) {
+        end -= 1;
+    }
+    if end == lines.len() {
+        return err.to_string();
+    }
+    let mut out: String = lines[..end].iter().map(|l| format!("{}\n", l)).collect();
+    if end == 0 {
+        out.clear();
+    }
+    out
 }
 
 /// The diagnostics of `err`, one string each: a `warning:` / `error:` line with its `note:` lines joined on,
@@ -972,7 +1011,8 @@ fn a_loaded_signal_unit_compiles_in_the_pd_modes_and_is_unknown_in_hvcc_mode() {
     let (_, _, err) = drive_in(&d, &["l.pd", "-o", "y.o", "-fcompat=hvcc"]);
     assert_eq!(
         err,
-        "l.pd:3:14: error: unknown object class 'pfxdelta~'\n#X obj 30 70 pfxdelta~;\n             ^\nl.pd:3:14: note: object 1 at canvas position (30, 70)\n"
+        "l.pd:3:14: error: unknown object class 'pfxdelta~'\n#X obj 30 70 pfxdelta~;\n             ^\nl.pd:3:14: note: object 1 at canvas position (30, 70)\n\
+         l.pd:3:14: help: this patch builds with -fcompat=libpd or -fcompat=pdlang\n"
     );
 }
 

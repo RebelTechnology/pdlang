@@ -107,7 +107,13 @@ pub(crate) struct Options {
     pub(crate) sym_prefix: String,
     /// `-W<name>`, `-Wno-<name>`, `-Werror[=<name>]`, `-Wno-error[=<name>]`: what each warning is.
     pub(crate) warn: WarnOptions,
+    /// `-ferror-limit=<n>` (clang's flag, the last one wins): the most lowering refusals one compile reports before it
+    /// stops with clang's `too many errors emitted` line; 0 = no limit. Default [`DEFAULT_ERROR_LIMIT`].
+    pub(crate) error_limit: usize,
 }
+
+/// The default of `-ferror-limit=` (clang's).
+pub(crate) const DEFAULT_ERROR_LIMIT: usize = 20;
 
 /// What a warning is in this compile ([`WarnOptions::level`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -310,6 +316,10 @@ OPTIONS:
   -fdiagnostics-format=<clang|json>
                           Diagnostics as 'file:line:col: error: message' (the default) or
                           as one line of JSON on standard error.
+  -ferror-limit=<n>       Stop after <n> refused objects (default 20; 0: no limit). A compile
+                          reports every object the lowering refuses, not only the first, and
+                          ends with a count ('2 errors generated.'); a refused patch another
+                          -fcompat mode builds says so in a help line.
   -W<name>, -Wno-<name>   Turn the warning <name> on (the default for every warning) or off.
                           Each warning names itself as [-W<name>]; docs/CLI.md lists them.
   -Werror, -Werror=<name> Make every warning, or <name>, an error: the compile fails and
@@ -468,6 +478,7 @@ const KNOWN: &[&str] = &[
     "-fmath=",
     "-fprecision=",
     "-fsample-unroll=",
+    "-ferror-limit=",
     "--symbol-prefix=",
     "--text-line-cap=",
     "--max-pending-messages=",
@@ -847,6 +858,17 @@ pub(crate) fn text_line_cap_value(value: &str) -> Result<usize, String> {
     Ok(n)
 }
 
+/// The value of `-ferror-limit=<n>`: a non-negative integer (0: no limit). Anything else is clang's `invalid integral
+/// value` error.
+fn parse_error_limit(value: &str) -> Result<usize, UsageError> {
+    value.parse::<usize>().map_err(|_| {
+        err(format!(
+            "invalid integral value '{}' in '-ferror-limit={}'",
+            value, value
+        ))
+    })
+}
+
 fn parse_text_line_cap(value: &str) -> Result<usize, UsageError> {
     text_line_cap_value(value).map_err(|why| {
         err(format!(
@@ -1004,6 +1026,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         sample_unroll_flag: None,
         sym_prefix: String::new(),
         warn: WarnOptions::default(),
+        error_limit: DEFAULT_ERROR_LIMIT,
     };
     let mut inputs: Vec<String> = Vec::new();
     // `-march=<cpu>` and `-mcpu=<cpu>`, the last of each; checked against the target after every
@@ -1104,6 +1127,9 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
             }
             _ if a.starts_with("-fsample-unroll=") => {
                 o.sample_unroll_flag = Some(parse_sample_unroll(&a["-fsample-unroll=".len()..])?)
+            }
+            _ if a.starts_with("-ferror-limit=") => {
+                o.error_limit = parse_error_limit(&a["-ferror-limit=".len()..])?
             }
             _ if a.starts_with("--symbol-prefix=") => {
                 o.sym_prefix = parse_sym_prefix(&a["--symbol-prefix=".len()..])?
