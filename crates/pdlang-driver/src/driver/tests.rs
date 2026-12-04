@@ -1436,6 +1436,55 @@ fn host_gui_defines_the_box_table_entry_points() {
     }
 }
 
+/// `-fhost-gui`: a listed box the build does not lower (a symbolatom with a send and a receive name) is a
+/// `host-gui-box` warning naming its id, in libpd and pdlang mode, beside a floatatom that works (no warning);
+/// `-Werror=host-gui-box` makes it an error (exit 1, no output file). Without the flag no such warning.
+#[test]
+fn host_gui_warns_of_a_listed_box_it_does_not_lower() {
+    let d = Dir::new("host_gui_dead");
+    d.write(
+        "phg_dead.pd",
+        "#N canvas 0 0 900 700 10;\n#X symbolatom 20 20 10 0 0 0 - symr syms 0;\n\
+         #X floatatom 200 20 5 0 0 0 - - - 0;\n#X obj 200 50 print F;\n#X connect 1 0 2 0;\n",
+    );
+    let want = "phg_dead.pd: warning: `symbolatom` (node 0): listed box 0 (id `0`) takes no user action from the \
+                host (`pdlang_gui_input` on it answers 0) and never reports its displayed value (`pdlang_host_gui` \
+                is never called for it): pdlang does not lower this form of the box in this build \
+                [-Whost-gui-box]";
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        let (rc, _, err) = drive_in(&d, &[mode, "-fhost-gui", "phg_dead.pd", "-o", "w.o"]);
+        assert_eq!(rc, 0, "{}: {}", mode, err);
+        let named: Vec<String> = joined(&err)
+            .into_iter()
+            .filter(|l| l.contains("host-gui-box"))
+            .collect();
+        assert_eq!(named, vec![want.to_string()], "{}", mode);
+        let (rc, _, err) = drive_in(
+            &d,
+            &[
+                mode,
+                "-fhost-gui",
+                "-Werror=host-gui-box",
+                "phg_dead.pd",
+                "-o",
+                "e.o",
+            ],
+        );
+        assert_eq!(rc, EXIT_ERROR, "{}: {}", mode, err);
+        let as_error = want
+            .replace(": warning: ", ": error: ")
+            .replace("[-Whost-gui-box]", "[-Werror,-Whost-gui-box]");
+        assert!(joined(&err).contains(&as_error), "{}: {}", mode, err);
+        assert!(!d.0.join("e.o").exists(), "{}", mode);
+        let (rc, _, err) = drive_in(
+            &d,
+            &[mode, "-Werror=host-gui-box", "phg_dead.pd", "-o", "p.o"],
+        );
+        assert_eq!(rc, 0, "{}: {}", mode, err);
+        assert!(!err.contains("host-gui-box"), "{}: {}", mode, err);
+    }
+}
+
 #[test]
 fn emit_header_declares_exactly_what_the_object_defines() {
     let d = Dir::new("header");
