@@ -272,3 +272,21 @@ p358f_subwloop-hvcc: golden/hvcc/p358f_subwloop.out
 p358g_osc-hvcc: golden/hvcc/p358g_osc.out
 	exact $@ $^
 	trace $@ $^
+
+# p359: the table objects beside a delay line inside a signal sub-patch (docs/DESIGN-delay.md section 13). Each
+# tabwrite~ is restarted every 3 ms over a 100-point `table`, read through a 50 Hz ramp from 0 to 120.
+# p359b: order-free: a root writer / reader pair sharing no signal path with a sub-patch delay line (1 ms).
+p359b_free-hvcc: golden/hvcc/p359b_free.out
+	exact $@ $^
+	trace $@ $^
+
+# p359c: the writer inside the sub-patch that holds the delay line (1 ms), the reader in another sub-patch.
+p359c_subw-hvcc: golden/hvcc/p359c_subw.out
+	exact $@ $^
+	trace $@ $^
+
+# p359e: the writer's input reads the delay line: a sub-patch delwrite~ / delread~ (2 ms) pair's output recorded at
+# the root, its reader in another sub-patch.
+p359e_dlin-hvcc: golden/hvcc/p359e_dlin.out
+	exact $@ $^
+	trace $@ $^

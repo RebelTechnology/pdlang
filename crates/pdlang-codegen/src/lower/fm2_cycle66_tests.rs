@@ -66,8 +66,8 @@ fn hv_order_cross_coupled() {
 }
 
 /// A delay line in a sub-patch AND a signal send in the patch: an unconnected `s~` builds (it shares no signal path
-/// with the delay line); a signal table writer is refused with the cycle-66 cause. The S5 check no longer refuses the
-/// delay classes themselves, still `s~` inside a sub-patch.
+/// with the delay line), so does a signal table writer; a `tabosc4~` is refused with the cycle-66 cause. The S5 check
+/// no longer refuses the delay classes themselves, still `s~` inside a sub-patch.
 #[test]
 fn hv_mode_refusals() {
     let mixed = SUB_READ_FIRST.replace(
@@ -79,9 +79,14 @@ fn hv_mode_refusals() {
         "#X obj 10 90 dac~;\n",
         "#X obj 10 90 dac~;\n#X obj 200 10 tabwrite~ q;\n",
     );
-    let e = DelayPlan::build(&parse(&table)).expect_err("refused");
+    assert!(DelayPlan::build(&parse(&table)).is_ok());
+    let osc = SUB_READ_FIRST.replace(
+        "#X obj 10 90 dac~;\n",
+        "#X obj 10 90 dac~;\n#X obj 200 10 tabosc4~ q;\n",
+    );
+    let e = DelayPlan::build(&parse(&osc)).expect_err("refused");
     assert!(
-        e.contains("a delay line inside a signal sub-patch AND") && e.contains("tabwrite~"),
+        e.contains("a delay line inside a signal sub-patch AND") && e.contains("tabosc4~"),
         "{}",
         e
     );

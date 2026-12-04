@@ -3,7 +3,8 @@
 //! table readers theirs against the writer (`pd_dsp_order_tab`), and where a signal path couples them -- a delay read
 //! into the `tabwrite~`, a `tabread4~` of its table into the `delwrite~` -- the per-sample body follows both. Each
 //! coupled shape renders the bits of the same boxes flattened into the root, whose sort is the same, in both creation
-//! orders of the delay pair; hvcc mode keeps its per-graph order refusal (`pdorder_cycle288_tests.rs`). The renders
+//! orders of the delay pair; hvcc mode refuses the shape for its 0 ms `delread~` (hvcc mode's table objects beside a
+//! sub-patch delay line: `tabdel_hv_tests.rs`). The renders
 //! against libpd: the p335 rows of `tests/cases/vanobj.mk`.
 
 use crate::lower::*;
@@ -228,8 +229,8 @@ fn a_coupled_table_writer_beside_a_sub_patch_delay_line_renders_as_flattened() {
     }
 }
 
-/// hvcc mode keeps its refusal of the coupled shape: a table object beside a delay line inside a signal sub-patch,
-/// whose relative order in hvcc's per-graph schedule `DelayPlan` does not model.
+/// hvcc mode refuses the coupled shape for its 0 ms `delread~` (hvcc mode lowers only a positive delay time), no
+/// longer for the table objects beside the sub-patch delay line (`lower/delay/tabdel_hv_tests.rs`).
 #[test]
 fn the_coupled_shape_stays_refused_in_hvcc_mode() {
     let ctx = Context::create();
@@ -238,10 +239,7 @@ fn the_coupled_shape_stays_refused_in_hvcc_mode() {
         .map(|_| ())
         .expect_err("refused");
     assert!(
-        e.ends_with(
-            "a patch with a delay line inside a signal sub-patch AND a signal send / receive / throw / catch / table \
-             object is not lowered: their relative order in hvcc's per-graph schedule is not modelled"
-        ),
+        e.ends_with("delay time 0 ms must be a positive finite number (unverified otherwise)"),
         "{}",
         e
     );

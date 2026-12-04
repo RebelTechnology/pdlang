@@ -43,6 +43,11 @@ pub(super) const HV_SEQ_OTHER_ORDER: &[&str] = &[
     "tabsend~",
 ];
 
+/// The signal table objects of [`HV_SEQ_OTHER_ORDER`] that hvcc mode lowers beside a delay line inside a signal
+/// sub-patch (`DelayPlan::build_hv_mode`): each touches only its table, the delay-line objects only their lines, so
+/// the two orders meet only where a signal path joins them.
+pub(super) const HV_TABLE_ORDER: &[&str] = &["tabwrite~", "tabread~", "tabread4~"];
+
 /// Cycle 66: Pd classes hvcc REPLACES in reduce (re-added at the end of their graph's dict):
 /// `dac~` / `adc~` (HLangDac / HLangAdc, [K3] [K4]) and the HLang binops ([K5] [K6]).
 const HV_REPLACED: &[&str] = &[

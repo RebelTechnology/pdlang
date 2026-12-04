@@ -2,8 +2,9 @@
 //! cannot prove hvcc's per-graph schedule, and the outlet ranks of a sub-patch box in that sort (docs/DESIGN-delay.md
 //! section 12). Each lifted shape builds in both pd modes and keeps its hvcc-mode refusal, text unchanged, except the
 //! shapes hvcc mode compiles in an assumed order with an `unproven-signal-order` warning (signal sends of two names in
-//! a sub-patch, two queue `snapshot~`s in one, a signal bus object on the path of a sub-patch delay line). The renders
-//! against libpd: the p304 / p305 rows of `tests/cases/vanobj.mk`.
+//! a sub-patch, two queue `snapshot~`s in one, a signal bus object on the path of a sub-patch delay line) and a signal
+//! table writer fed by a sub-patch delay read, which hvcc mode builds unwarned. The renders against libpd: the p304 /
+//! p305 rows of `tests/cases/vanobj.mk`.
 
 use crate::lower::*;
 use inkwell::context::Context;
@@ -136,28 +137,26 @@ fn unconnected_bus_beside_a_sub_patch_delay_line_is_not_warned() {
     }
 }
 
-/// hvcc mode: a signal table object beside a sub-patch delay line keeps the per-graph order refusal, text unchanged.
+/// hvcc mode: a signal table writer fed by a sub-patch delay read builds, unwarned (a `tabwrite~` touches only its
+/// table: `lower/delay/tabdel_hv_tests.rs`; the renders against hvcc: the p359 rows of `tests/cases/tabsighv.mk`).
 #[test]
-fn table_object_beside_a_sub_patch_delay_line_stays_refused_in_hvcc_mode() {
+fn table_writer_beside_a_sub_patch_delay_line_builds_in_hvcc_mode() {
     let t = format!(
         "#N canvas 0 0 450 300 10;\n#X obj 10 10 phasor~ 50;\n{SUB_LINE}#X obj 10 70 tabwrite~ tb;\n\
          #X obj 10 100 table tb 64;\n#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
          #X connect 1 0 4 0;\n"
     );
-    let e = build(&loaded(&t, CompatMode::Hvcc)).expect_err("refused");
+    use pdlang_control::control::warn;
+    let (r, ws) = warn::collect(|| build(&loaded(&t, CompatMode::Hvcc)));
+    assert_eq!(r, Ok(()));
     assert!(
-        e.contains(
-            "tabwrite~ (node 2): a patch with a delay line inside a signal sub-patch AND a signal send / receive / \
-             throw / catch / table object is not lowered: their relative order in hvcc's per-graph schedule is not \
-             modelled"
-        ),
-        "{}",
-        e
+        ws.iter().all(|w| w.name != warn::UNPROVEN_SIGNAL_ORDER),
+        "{:?}",
+        ws
     );
 }
 
-/// The same with a `tabwrite~` at the root (a signal table writer) fed by the sub-patch's delay read: the pd modes
-/// build it in Pd's order (renders: `lower/delay/tabwrite_order_tests.rs`), hvcc mode keeps the refusal above.
+/// The same patch in the pd modes: they build it in Pd's order (renders: `lower/delay/tabwrite_order_tests.rs`).
 #[test]
 fn table_writer_beside_a_sub_patch_delay_line_builds_in_the_pd_modes() {
     let t = format!(

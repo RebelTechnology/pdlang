@@ -224,7 +224,8 @@ fn the_shapes_still_refused_name_why_the_line_is_written_last() {
     }
 }
 
-/// hvcc mode has no cut tick for a `vd~`: each lifted shape keeps its refusal.
+/// hvcc mode has no cut tick for a `vd~`: each lifted shape keeps its refusal, but for the early table writer's,
+/// which needs none there.
 #[test]
 fn hvcc_mode_keeps_its_refusal_of_each_lifted_shape() {
     let shapes = [
@@ -242,14 +243,10 @@ fn hvcc_mode_keeps_its_refusal_of_each_lifted_shape() {
         );
         assert!(e.starts_with(&lead), "{}", e);
     }
-    let want = [
-        "tabwrite~ (node 3): a patch with a delay line inside a signal sub-patch AND a signal send / receive / throw / \
-         catch / table object is not lowered: their relative order in hvcc's per-graph schedule is not modelled",
-        "tabread4~ (node 2): a patch with a delay line inside a signal sub-patch AND a signal send / receive / throw / \
-         catch / table object is not lowered: their relative order in hvcc's per-graph schedule is not modelled",
-    ];
-    for (region, want) in [true, false].into_iter().zip(want) {
+    // The early table writer that records a sub-patch `vd~` builds in hvcc mode (it drops the `block~`s): its reader
+    // feeds no delay-line object, so the writer is stored after the sample's delay-line block, as its input needs.
+    for region in [true, false] {
         let (s, _) = early_writer_vd(region);
-        assert_eq!(lower(&s, CompatMode::Hvcc).expect_err("refused"), want);
+        lower(&s, CompatMode::Hvcc).unwrap_or_else(|e| panic!("region {}: {}", region, e));
     }
 }

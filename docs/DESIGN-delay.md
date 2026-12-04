@@ -646,9 +646,22 @@ a signal path, so:
   order, which names the coupled bus objects and the delay-line order taken (`delwrite~` (object 1), then `vd~` (object
   3)). `-Werror=unproven-signal-order` refuses the patch, `-Wno-` silences it.
 - Where a bus object is itself a leaf that decides the delay-line order, `HvGraphs::before` still refuses with its own
-  cause (the kept / replaced status of that leaf is not modelled). A signal table object (`tabread~`, `tabwrite~`,
-  `tabosc4~`, ...) or an `expr~` beside a sub-patch delay line keeps the refusal text of section 12's table: only the bus
-  classes are measured. The pd modes are unchanged (Pd's DSP order, section 12).
+  cause (the kept / replaced status of that leaf is not modelled). A `tabosc4~`, a `tabplay~`, a `tabsend~` /
+  `tabreceive~` or an `expr~` beside a sub-patch delay line keeps the refusal text of section 12's table. The pd modes
+  are unchanged (Pd's DSP order, section 12).
+
+**The table objects.** `tabwrite~`, `tabread~` and `tabread4~` beside a sub-patch delay line compile, with no warning
+(`HV_TABLE_ORDER`). Nothing is assumed: a table object reads or writes only its table and a delay-line object only its
+line, so the two orders can meet only along a signal path, which the per-sample body follows as a data dependence
+(hvcc's per-graph order also runs a producer before its consumer); the writer's place against its readers is hvcc's
+(`hv_tabw_table`, `HvGraphs::before`, as without a delay line); hvcc under `HV_SIMD_NONE` runs each object one sample
+at a time, so the per-sample order is the whole story. The one place the emission order can break this is a writer
+whose readers run after it: it is stored after the sample's delay-line block (`lower/abi.rs`), so a reader of its
+table that feeds a delay-line object's signal input (a `delwrite~`'s, a `vd~`'s or `delread4~`'s delay time) would be
+read before the store, where hvcc reads it after. `hv_tabw_table` refuses that shape ("its reader (node R) feeds the
+delay-line object `delwrite~` (node D): pdlang evaluates that object's input before the writer stores the sample").
+ChiptuneGroovebox_v2 is that shape (a root `tabwrite~ sampleA`, its `tabread~` in `[pd VoiceA]` into the echo's
+`delwrite~`).
 
 **`$0` in a root-file delay-line name.** hvcc's root graph is built with the args `[$0]` (PdParser.py `graph_from_file`:
 `__DOLLAR_ZERO` starts at 1000 and is incremented per graph file, so the root's is 1001) and a sub-canvas inherits its
