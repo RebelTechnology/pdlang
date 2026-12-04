@@ -39,6 +39,11 @@ pub(crate) const EXIT_ERROR: u8 = 1;
 pub(crate) fn run(args: &[String]) -> u8 {
     let so = std::io::stdout();
     let se = std::io::stderr();
+    // Diagnostics wrap only on a terminal; a pipe or a file gets each message whole on its line.
+    diag::set_wrap_width(diag::terminal_width(
+        std::io::IsTerminal::is_terminal(&se),
+        std::env::var("COLUMNS").ok().as_deref(),
+    ));
     run_io(args, &mut so.lock(), &mut se.lock())
 }
 
@@ -55,7 +60,7 @@ pub(crate) fn run_io(args: &[String], out: &mut dyn Write, err: &mut dyn Write) 
             0
         }
         Ok(Parsed::Version) => {
-            let _ = writeln!(out, "pdlang version {}", env!("CARGO_PKG_VERSION"));
+            let _ = writeln!(out, "{}", version_line());
             0
         }
         Ok(Parsed::Compile(o)) => compile(&o, &host, out, err),
@@ -71,8 +76,22 @@ pub(crate) fn run_io(args: &[String], out: &mut dyn Write, err: &mut dyn Write) 
     }
 }
 
-/// Print a command-line level error (`pdlang: error: ...`), a long one continued in `note:` lines
-/// so that no line is longer than 200 characters.
+/// The `--version` line: `pdlang version <version> (<commit>)`, the commit's first 12 hex digits and `, dirty`
+/// when the tree had uncommitted changes, or `(unknown commit)` when the build knew none (build.rs).
+pub(crate) fn version_line() -> String {
+    version_text(env!("CARGO_PKG_VERSION"), env!("PDLANG_BUILD_COMMIT"))
+}
+
+/// [`version_line`] for a version and a commit text (empty: no commit known).
+pub(crate) fn version_text(version: &str, commit: &str) -> String {
+    if commit.is_empty() {
+        format!("pdlang version {} (unknown commit)", version)
+    } else {
+        format!("pdlang version {} ({})", version, commit)
+    }
+}
+
+/// Print a command-line level error (`pdlang: error: ...`), one line (wrapped on a terminal).
 fn plain_error(err: &mut dyn Write, message: &str) {
     for l in render_plain("error", message) {
         let _ = writeln!(err, "{}", l);
@@ -486,7 +505,7 @@ fn signal_diagnostics(file: &str, tree: &PdFile, user: &[String]) -> Vec<Diagnos
 /// The whole compile. Returns the exit status.
 fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     if o.verbose {
-        let _ = writeln!(err, "pdlang version {}", env!("CARGO_PKG_VERSION"));
+        let _ = writeln!(err, "{}", version_line());
         let _ = writeln!(
             err,
             "Target: {}",
@@ -769,7 +788,9 @@ fn command_line_warning(
         let _ = writeln!(err, "{}", l);
     }
     if let Some(n) = note {
-        let _ = writeln!(err, "pdlang: note: {}", n);
+        for l in render_plain("note", n) {
+            let _ = writeln!(err, "{}", l);
+        }
     }
     level == WarnLevel::Error
 }

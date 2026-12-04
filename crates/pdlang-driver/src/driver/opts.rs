@@ -495,17 +495,61 @@ const KNOWN: &[&str] = &[
     "-h",
 ];
 
-/// The option an unknown `arg` most likely meant: the one whose name ends with it
-/// (`--sample-rate` -> `--max-sample-rate`) or differs only in case.
-fn suggestion(arg: &str) -> Option<&'static str> {
+/// The option an unknown `arg` most likely meant, compared without its leading dashes and its `=value`:
+/// the one whose name ends with it (`--sample-rate` -> `--max-sample-rate`) or differs only in case; else
+/// the nearest by edit distance (a typo: `--host-recieve` -> `--host-receive`, `-ffast-mat` ->
+/// `-ffast-math`), when it is at most 2 edits and at most a third of the name; else none.
+pub(crate) fn suggestion(arg: &str) -> Option<&'static str> {
     let bare = arg.split('=').next().unwrap_or(arg).trim_start_matches('-');
     if bare.len() < 3 {
         return None;
     }
-    KNOWN.iter().copied().find(|k| {
-        let kb = k.trim_start_matches('-').trim_end_matches('=');
-        kb.len() > 2 && (kb.ends_with(bare) || kb.eq_ignore_ascii_case(bare))
-    })
+    let names = || {
+        KNOWN.iter().copied().filter_map(|k| {
+            let kb = k.trim_start_matches('-').trim_end_matches('=');
+            (kb.len() > 2).then_some((k, kb))
+        })
+    };
+    if let Some((k, _)) =
+        names().find(|(_, kb)| kb.ends_with(bare) || kb.eq_ignore_ascii_case(bare))
+    {
+        return Some(k);
+    }
+    let typed = bare.to_ascii_lowercase();
+    let limit = (typed.chars().count() / 3).min(2);
+    names()
+        .map(|(k, kb)| (edit_distance(&typed, &kb.to_ascii_lowercase()), k))
+        .filter(|&(d, _)| d <= limit)
+        .min_by_key(|&(d, _)| d)
+        .map(|(_, k)| k)
+}
+
+/// The optimal-string-alignment distance from `a` to `b`: insertions, deletions, substitutions and swaps of
+/// two adjacent characters, each one edit.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    // d[i][j]: the distance between a[..i] and b[..j].
+    let mut d = vec![vec![0usize; b.len() + 1]; a.len() + 1];
+    for (i, row) in d.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for j in 0..=b.len() {
+        d[0][j] = j;
+    }
+    for i in 1..=a.len() {
+        for j in 1..=b.len() {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            let mut v = (d[i - 1][j] + 1)
+                .min(d[i][j - 1] + 1)
+                .min(d[i - 1][j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                v = v.min(d[i - 2][j - 2] + 1);
+            }
+            d[i][j] = v;
+        }
+    }
+    d[a.len()][b.len()]
 }
 
 /// The target a `--target` value names. `host_triple` is the host's default triple.

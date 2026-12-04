@@ -1,4 +1,4 @@
-//! The driver's diagnostics: clang's form, no stage names, no line over 200 characters.
+//! The driver's diagnostics: clang's form, no stage names, each message and each note on one line.
 //!
 //! ```text
 //! c02_typo.pd:2:14: error: unknown object class 'oscc~'
@@ -7,7 +7,10 @@
 //! c02_typo.pd:2:14: note: did you mean 'osc~'?
 //! ```
 //!
-//! A message longer than the limit continues in `note:` lines. With
+//! A message is printed in one piece and every note is a fact of its own, so a tool reading standard error
+//! (a gate, a script, an editor) gets the whole message on its line. Only when standard error is a terminal
+//! is a line longer than the terminal's width wrapped, at a space, its rest on lines indented under the
+//! message's start ([`set_wrap_width`]). With
 //! `-fdiagnostics-format=json` the same diagnostics are one JSON array on one line of standard
 //! error. The lowering's own messages (`lower` / `control`) are rewritten here: the stage prefix is
 //! dropped, `node N` becomes `object N` where the number is the box's ordinal in the file, and a
@@ -20,9 +23,12 @@
 
 use pdlang_front::pdtree::{PdFile, Place};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// The longest line the driver prints (the DevX suite's `diagnostic_lines_le_200_chars`).
-pub(crate) const MAX_LINE: usize = 200;
+/// The width diagnostic lines are wrapped at; 0: never wrapped (standard error is not a terminal).
+static WRAP_WIDTH: AtomicUsize = AtomicUsize::new(0);
+/// The narrowest width a wrapped line keeps for its text, however narrow the terminal.
+const MIN_ROOM: usize = 20;
 /// How much of a source line is echoed under a diagnostic.
 const MAX_ECHO: usize = 120;
 
@@ -81,12 +87,40 @@ impl Diagnostic {
     }
 }
 
-/// Split `text` into chunks of at most `max` bytes, at spaces where there is one (a UTF-8
-/// boundary otherwise).
-fn chunks(text: &str, max: usize) -> Vec<String> {
+/// Wrap the diagnostics [`render_text`] and [`render_plain`] print at `width` columns (`None`: never).
+/// The driver sets it once, from the terminal standard error is ([`terminal_width`]).
+pub(crate) fn set_wrap_width(width: Option<usize>) {
+    WRAP_WIDTH.store(width.unwrap_or(0), Ordering::Relaxed);
+}
+
+fn wrap_width() -> Option<usize> {
+    Some(WRAP_WIDTH.load(Ordering::Relaxed)).filter(|&w| w > 0)
+}
+
+/// The width to wrap at when standard error is a terminal: `COLUMNS` when it holds a number, else 80;
+/// `None` when standard error is not a terminal (a pipe, a file: every gate and test).
+pub(crate) fn terminal_width(is_terminal: bool, columns: Option<&str>) -> Option<usize> {
+    if !is_terminal {
+        return None;
+    }
+    Some(
+        columns
+            .and_then(|c| c.trim().parse::<usize>().ok())
+            .filter(|&c| c > 0)
+            .unwrap_or(80),
+    )
+}
+
+/// Split `text` into chunks, the first of at most `first` bytes and the others of at most `max`, at
+/// spaces where there is one (a UTF-8 boundary otherwise).
+fn chunks(text: &str, first: usize, max: usize) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = text.trim_end();
-    while rest.len() > max {
+    loop {
+        let max = if out.is_empty() { first } else { max };
+        if rest.len() <= max {
+            break;
+        }
         let mut cut = max;
         while !rest.is_char_boundary(cut) {
             cut -= 1;
@@ -125,25 +159,42 @@ fn echo(text: &str) -> String {
     format!("{} ...", &t[..cut])
 }
 
-/// The diagnostic as clang prints it: every line at most [`MAX_LINE`] characters.
+/// `head` and `text` as one line, or, with a `width` the line is longer than, wrapped at spaces: the
+/// first line `head` and the start of `text`, the rest of `text` on lines indented to where it began
+/// (four spaces when `head` takes more than half the width), each at most `width` bytes where a space
+/// allows it.
+fn fit(head: &str, text: &str, width: Option<usize>) -> Vec<String> {
+    let w = match width {
+        Some(w) if head.len() + text.len() > w => w,
+        _ => return vec![format!("{}{}", head, text)],
+    };
+    let indent = if head.len() <= w / 2 { head.len() } else { 4 };
+    let first = w.saturating_sub(head.len()).max(MIN_ROOM);
+    let rest = w.saturating_sub(indent).max(MIN_ROOM);
+    let pad = " ".repeat(indent);
+    chunks(text, first, rest)
+        .into_iter()
+        .enumerate()
+        .map(|(i, c)| format!("{}{}", if i == 0 { head } else { &pad }, c))
+        .collect()
+}
+
+/// The diagnostic as clang prints it: the message on one line, then the echoed source line and caret,
+/// then one line per note; wrapped only at the width [`set_wrap_width`] set.
 pub(crate) fn render_text(d: &Diagnostic) -> Vec<String> {
-    let mut lines = Vec::new();
+    render_text_at(d, wrap_width())
+}
+
+/// [`render_text`] wrapped at `width` (`None`: every message and note on one line).
+pub(crate) fn render_text_at(d: &Diagnostic, width: Option<usize>) -> Vec<String> {
     let head = prefix(&d.file, d.pos, d.severity);
-    let note_head = prefix(&d.file, d.pos, "note");
-    // The flag (` [-W<name>]`) ends the last line: every line keeps room for it.
+    // The flag (` [-W<name>]`) ends the message.
     let flag = d
         .flag
         .as_ref()
         .map(|f| format!(" [{}]", f))
         .unwrap_or_default();
-    let room = MAX_LINE.saturating_sub(head.len() + flag.len()).max(40);
-    let mut parts = chunks(&d.message, room);
-    if let Some(last) = parts.last_mut() {
-        last.push_str(&flag);
-    }
-    let mut parts = parts.into_iter();
-    lines.push(format!("{}{}", head, parts.next().unwrap_or_default()));
-    let more: Vec<String> = parts.collect();
+    let mut lines = fit(&head, &format!("{}{}", d.message, flag), width);
     if let (Some(src), Some((_, col))) = (&d.source_line, d.pos) {
         let e = echo(src);
         lines.push(e.clone());
@@ -151,35 +202,22 @@ pub(crate) fn render_text(d: &Diagnostic) -> Vec<String> {
             lines.push(format!("{}^", " ".repeat(col as usize - 1)));
         }
     }
-    for m in more {
-        lines.push(format!("{}{}", note_head, m));
-    }
     for n in &d.notes {
         let nh = prefix(&d.file, n.pos.or(d.pos), "note");
-        let room = MAX_LINE.saturating_sub(nh.len()).max(40);
-        for c in chunks(&n.message, room) {
-            lines.push(format!("{}{}", nh, c));
-        }
+        lines.extend(fit(&nh, &n.message, width));
     }
     lines
 }
 
-/// A command-line level message (`pdlang: error: ...`, `pdlang: note: ...`) as lines of at most
-/// [`MAX_LINE`] characters: the first line is `pdlang: <word>: <start of the message>`, the rest of a
-/// long message continues in `pdlang: note: ...` lines (clang's form, as [`render_text`] does for a
-/// patch diagnostic).
+/// A command-line level message (`pdlang: error: ...`, `pdlang: note: ...`): `pdlang: <word>: <message>`,
+/// one line; wrapped only at the width [`set_wrap_width`] set.
 pub(crate) fn render_plain(word: &str, message: &str) -> Vec<String> {
-    let head = format!("pdlang: {}: ", word);
-    let note_head = "pdlang: note: ";
-    let room = MAX_LINE.saturating_sub(head.len()).max(40);
-    let mut parts = chunks(message, room).into_iter();
-    let mut lines = vec![format!("{}{}", head, parts.next().unwrap_or_default())];
-    // The `note:` head is one character shorter than the `error:` head, so a chunk cut for the
-    // error head always fits.
-    for p in parts {
-        lines.push(format!("{}{}", note_head, p));
-    }
-    lines
+    render_plain_at(word, message, wrap_width())
+}
+
+/// [`render_plain`] wrapped at `width` (`None`: one line).
+pub(crate) fn render_plain_at(word: &str, message: &str, width: Option<usize>) -> Vec<String> {
+    fit(&format!("pdlang: {}: ", word), message.trim_end(), width)
 }
 
 /// JSON string escaping (RFC 8259).
@@ -726,48 +764,109 @@ mod tests {
         assert_eq!(render_text(&d("boom")), vec!["p.pd: error: boom"]);
     }
 
-    #[test]
-    fn long_message_continues_in_note_lines_all_within_the_limit() {
+    /// A long warning with two notes, at a position, its source line echoed.
+    fn long_warning() -> Diagnostic {
         let words: Vec<String> = (0..120).map(|i| format!("word{}", i)).collect();
-        let long = words.join(" ");
-        let lines = render_text(&d(&long));
-        assert!(lines.len() > 2);
-        assert!(lines[0].starts_with("p.pd: error: word0 word1"));
-        assert!(lines[1..].iter().all(|l| l.starts_with("p.pd: note: ")));
-        assert!(lines.iter().all(|l| l.len() <= MAX_LINE), "{:?}", lines);
-        let joined: Vec<String> = lines
-            .iter()
-            .map(|l| l.splitn(3, ": ").nth(2).unwrap().to_string())
-            .collect();
-        assert_eq!(joined.join(" "), long);
+        let mut x = d(&words.join(" "));
+        x.severity = "warning";
+        x.flag = Some("-Wsome-warning".into());
+        x.pos = Some((2, 14));
+        x.source_line = Some("#X obj 30 30 osc~ 440;".into());
+        let note: Vec<String> = (0..80).map(|i| format!("fact{}", i)).collect();
+        x = x.note(format!("Reached through {}", note.join(" ")));
+        x.note("the second fact")
     }
 
     #[test]
-    fn an_unbreakable_token_is_cut_at_the_limit() {
+    fn a_long_message_is_one_line_and_each_note_a_separate_fact() {
+        let x = long_warning();
+        let lines = render_text_at(&x, None);
+        // The message, the source line, the caret, then exactly one line per note: no note continues the
+        // message or another note.
+        assert_eq!(lines.len(), 5, "{:?}", lines);
+        assert_eq!(
+            lines[0],
+            format!("p.pd:2:14: warning: {} [-Wsome-warning]", x.message)
+        );
+        assert_eq!(lines[1], "#X obj 30 30 osc~ 440;");
+        assert_eq!(lines[2], format!("{}^", " ".repeat(13)));
+        for (l, n) in lines[3..].iter().zip(&x.notes) {
+            assert_eq!(*l, format!("p.pd:2:14: note: {}", n.message));
+        }
+        // An unbreakable token is not cut either.
         let long = "a/".repeat(300);
-        let lines = render_text(&d(&long));
-        assert!(lines.len() >= 3);
-        assert!(lines.iter().all(|l| l.len() <= MAX_LINE));
+        assert_eq!(
+            render_text_at(&d(&long), None),
+            vec![format!("p.pd: error: {}", long)]
+        );
     }
 
     #[test]
-    fn plain_message_is_one_line_when_short_and_wraps_into_notes_when_long() {
+    fn text_and_json_hold_the_same_message_and_notes() {
+        let x = long_warning();
+        let text = render_text_at(&x, None);
+        let json = render_json(std::slice::from_ref(&x));
+        assert!(json.contains(&format!("\"message\":{}", json_str(&x.message))));
+        assert!(text[0].contains(&x.message));
+        for n in &x.notes {
+            assert!(json.contains(&json_str(&n.message)));
+            assert_eq!(text.iter().filter(|l| l.contains(&n.message)).count(), 1);
+        }
+    }
+
+    #[test]
+    fn on_a_terminal_a_long_line_wraps_at_the_width_with_an_indent() {
+        let x = long_warning();
+        let lines = render_text_at(&x, Some(60));
+        assert!(lines.iter().all(|l| l.len() <= 60), "{:?}", lines);
+        // The message's rest is indented under its start, before the source line; no line is a `note:`
+        // but the notes' own first lines.
+        let head = "p.pd:2:14: warning: ";
+        assert!(lines[0].starts_with(head));
+        assert!(lines[1].starts_with(&" ".repeat(head.len())));
+        assert!(lines[1][head.len()..].starts_with("word"));
+        let notes = lines.iter().filter(|l| l.contains(": note: ")).count();
+        assert_eq!(notes, x.notes.len(), "{:?}", lines);
+        // Read back without the indent, the message and each note are whole.
+        let text = lines.join("\n");
+        let flat: String = text
+            .split('\n')
+            .map(str::trim)
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(flat.contains(&format!("{} [-Wsome-warning]", x.message)));
+        assert!(flat.contains(&x.notes[0].message));
+        // A line that fits is left alone, at any width.
+        assert_eq!(
+            render_text_at(&d("boom"), Some(60)),
+            vec!["p.pd: error: boom"]
+        );
+        // The width comes from a terminal only: `COLUMNS`, else 80.
+        assert_eq!(terminal_width(false, Some("100")), None);
+        assert_eq!(terminal_width(true, Some("100")), Some(100));
+        assert_eq!(terminal_width(true, Some("x")), Some(80));
+        assert_eq!(terminal_width(true, None), Some(80));
+    }
+
+    #[test]
+    fn plain_message_is_one_line_and_wraps_only_on_a_terminal() {
         assert_eq!(
             render_plain("error", "no input file"),
             vec!["pdlang: error: no input file".to_string()]
         );
         let words: Vec<String> = (0..60).map(|i| format!("word{}", i)).collect();
-        let lines = render_plain("error", &words.join(" "));
+        let msg = words.join(" ");
+        assert_eq!(
+            render_plain_at("error", &msg, None),
+            vec![format!("pdlang: error: {}", msg)]
+        );
+        let lines = render_plain_at("error", &msg, Some(50));
         assert!(lines.len() >= 2);
         assert!(lines[0].starts_with("pdlang: error: word0 "));
-        assert!(lines[1..].iter().all(|l| l.starts_with("pdlang: note: ")));
-        assert!(lines.iter().all(|l| l.len() <= MAX_LINE), "{:?}", lines);
-        // Joined again the words are all there, in order.
-        let back: Vec<String> = lines
-            .iter()
-            .map(|l| l.splitn(3, ": ").nth(2).unwrap().to_string())
-            .collect();
-        assert_eq!(back.join(" "), words.join(" "));
+        assert!(lines[1..].iter().all(|l| l.starts_with(&" ".repeat(15))));
+        assert!(lines.iter().all(|l| l.len() <= 50), "{:?}", lines);
+        let back: Vec<&str> = lines.iter().map(|l| l.trim_start()).collect();
+        assert_eq!(back.join(" "), format!("pdlang: error: {}", msg));
     }
 
     #[test]
