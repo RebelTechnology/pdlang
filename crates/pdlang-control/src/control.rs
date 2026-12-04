@@ -131,8 +131,8 @@ pub(in crate::control) use msg::{
     TRIGGER_S_REFUSAL, VALUE_DEL_REFUSAL,
 };
 pub(crate) use msg::{
-    bus_name, is_seq_msg, phasor_phase_bits, print_label, split_msg, LS_SEND_NAME_REFUSAL,
-    LS_SEND_RECV_REFUSAL, SEQ_REFUSAL, SYMBOLATOM_REFUSAL,
+    bus_name, is_seq_msg, phasor_phase_bits, phasor_phase_defined, print_label, split_msg,
+    LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL, SEQ_REFUSAL, SYMBOLATOM_REFUSAL,
 };
 pub use msg::{c_float_literal, HV_TABREAD_REFUSAL};
 mod sim;
@@ -235,8 +235,7 @@ pub use params::{env_args, has_host_param, pd_biquad_list, queue_census, vcf_q_v
 pub(crate) use params::{
     extern_decl, param_coupling_failures, random_seed_map, HOST_SEND_NAMED_SHAPE_REFUSAL,
     MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS, MAX_QUEUE_TARGETS, PARAM_SEND_SHAPE_REFUSAL,
-    PD_BIQUAD_SET_REFUSAL, QUEUE_OSC_PHASE_REFUSAL, QUEUE_OSC_PHASE_WRAP_REFUSAL,
-    QUEUE_PHASOR_PHASE_REFUSAL, QUEUE_PHASOR_PHASE_WRAP_REFUSAL, QUEUE_SNAP_ENV_REFUSAL,
+    PD_BIQUAD_SET_REFUSAL, QUEUE_OSC_PHASE_REFUSAL, QUEUE_SNAP_ENV_REFUSAL,
 };
 pub use params::{host_params, param_info_lines, ExternKind, HostParam};
 #[cfg(test)]

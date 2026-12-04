@@ -464,6 +464,7 @@ impl T4Walk<'_> {
                 // a cell written other than by Store: its entry value is gone on this path
                 QStmt::SetBits { cell, .. }
                 | QStmt::PdSeed { cell, .. }
+                | QStmt::HvPhase { cell, .. }
                 | QStmt::SetInc { cell, .. } => {
                     if self.tracked.contains(cell) {
                         self.err = Some(format!("T4: counter c{} written by a non-Store", cell));

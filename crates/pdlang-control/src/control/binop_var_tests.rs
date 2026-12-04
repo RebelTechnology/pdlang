@@ -131,27 +131,28 @@ fn a_parameter_into_osc_frequency_sets_the_increment() {
     assert!(q.targets.iter().flat_map(|t| t.arms()).any(|b| b
         .iter()
         .any(|s| matches!(s, QStmt::SetInc { cell, .. } if *cell == c))));
-    // its phase inlet is refused, named.
-    let e = ControlPlan::build(
-        &parse_patch(&pd.replace("connect 0 0 1 0", "connect 0 0 1 1")).unwrap(),
-    )
-    .unwrap_err();
-    assert!(e.contains(QUEUE_OSC_PHASE_REFUSAL), "{}", e);
+    // into its phase inlet instead: phase cells and the run-time phase conversion.
+    let q = qp(&pd.replace("connect 0 0 1 0", "connect 0 0 1 1"));
+    let c = q.phase_cells[0].1;
+    assert!(q.targets.iter().flat_map(|t| t.arms()).any(|b| b
+        .iter()
+        .any(|s| matches!(s, QStmt::HvPhase { cell, .. } if *cell == c))));
 }
 
 #[test]
 fn other_couplings_keep_the_parameter_refusal_and_mixed_inlets_get_hvcc_cause() {
-    // phasor~ PHASE inlet (cycle 67 lowered its frequency inlet), snapshot~ (signal -> control): cycle 58's
-    // text (B26).
-    for pd in [
-            format!("{}#X obj 0 0 r F @hv_param;\n#X obj 0 0 phasor~;\n#X obj 0 0 dac~;\n\
-                     #X connect 0 0 1 1;\n#X connect 1 0 2 0;\n", H),
-            format!("{}#X obj 0 0 r G @hv_param;\n#X obj 0 0 osc~ 2;\n#X obj 0 0 snapshot~;\n\
-                     #X obj 0 0 print S;\n#X connect 0 0 3 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n", H),
-        ] {
-            let e = ControlPlan::build(&insert_binop_vars(&parse_patch(&pd).unwrap())).unwrap_err();
-            assert!(e.contains(PARAM_SIGNAL_REFUSAL), "{}", e);
-        }
+    // snapshot~ (signal -> control): cycle 58's text (B26).
+    let pd = format!("{}#X obj 0 0 r G @hv_param;\n#X obj 0 0 osc~ 2;\n#X obj 0 0 snapshot~;\n\
+                     #X obj 0 0 print S;\n#X connect 0 0 3 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n", H);
+    let e = ControlPlan::build(&insert_binop_vars(&parse_patch(&pd).unwrap())).unwrap_err();
+    assert!(e.contains(PARAM_SIGNAL_REFUSAL), "{}", e);
+    // a parameter into phasor~'s PHASE inlet is lowered (its run-time phase conversion)
+    let pd = format!(
+        "{}#X obj 0 0 r F @hv_param;\n#X obj 0 0 phasor~;\n#X obj 0 0 dac~;\n\
+                     #X connect 0 0 1 1;\n#X connect 1 0 2 0;\n",
+        H
+    );
+    assert_eq!(qp(&pd).phase_cells.len(), 1);
     let pd = format!(
         "{}#X obj 0 0 r G @hv_param;\n#X obj 0 0 osc~ 2;\n#X obj 0 0 *~;\n#X obj 0 0 dac~;\n\
              #X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
@@ -343,7 +344,7 @@ fn a_parameter_into_a_vcf_q_runs_its_chain_on_the_queue() {
 
 /// Cycle 68 (w1-fm4, Rule E): a constant phase into a signal-frequency osc~ (bits from phasor_phase_bits + the
 /// pending flag); a k-rate osc~ with a phase edge gets both its increment cell and phase cells; a run-time phase
-/// value keeps QUEUE_OSC_PHASE_REFUSAL; a phase that wraps to 1.0 is refused, named.
+/// value is an `HvPhase` of the phase cells; a phase that wraps to 1.0 is phase 0 (bits 0).
 #[test]
 fn a_constant_phase_message_sets_an_osc_phase_on_the_queue() {
     let pd = format!(
@@ -357,7 +358,7 @@ fn a_constant_phase_message_sets_an_osc_phase_on_the_queue() {
     assert!(q.osc_cells.is_empty());
     assert_eq!(q.phase_cells.len(), 1);
     let c = q.phase_cells[0].1;
-    let bits = phasor_phase_bits(1.6).unwrap();
+    let bits = phasor_phase_bits(1.6);
     assert!(q
         .targets
         .iter()
@@ -375,18 +376,31 @@ fn a_constant_phase_message_sets_an_osc_phase_on_the_queue() {
     );
     let qk = qp(&k);
     assert_eq!((qk.osc_cells.len(), qk.phase_cells.len()), (1, 1));
-    // a run-time phase value (a parameter straight into the phase inlet): the cycle-59 refusal, unchanged
+    // a run-time phase value (a parameter straight into the phase inlet): the run-time conversion, then the flag
     let rt = format!(
         "{}#X obj 0 0 r Ph @hv_param 0 1 0;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 dac~;\n\
              #X connect 0 0 1 1;\n#X connect 1 0 2 0;\n",
         H
     );
-    let e = ControlPlan::build(&insert_binop_vars(&parse_patch(&rt).unwrap())).unwrap_err();
-    assert!(e.contains(QUEUE_OSC_PHASE_REFUSAL), "{}", e);
-    // a constant that wraps to exactly 1.0 ((u32)(1.0 * 2^32) is undefined in C)
-    let one = k.replace("msg 0 0 -0.4", "msg 0 0 2");
-    let e = ControlPlan::build(&insert_binop_vars(&parse_patch(&one).unwrap())).unwrap_err();
-    assert!(e.contains(QUEUE_OSC_PHASE_WRAP_REFUSAL), "{}", e);
+    let qr = qp(&rt);
+    assert_eq!(qr.phase_cells.len(), 1);
+    let c = qr.phase_cells[0].1;
+    assert!(qr
+        .targets
+        .iter()
+        .flat_map(|t| t.arms())
+        .any(|b| b.windows(2).any(|w| {
+            matches!(&w[0], QStmt::HvPhase { cell, f: QV::L(_) } if *cell == c)
+                && w[1] == QStmt::Store(c + 1, QV::K(1.0))
+        })));
+    // a constant that wraps to exactly 1.0 ((u32)(1.0 * 2^32) is undefined in C): phase 0
+    let one = qp(&k.replace("msg 0 0 -0.4", "msg 0 0 2"));
+    let c = one.phase_cells[0].1;
+    assert!(one
+        .targets
+        .iter()
+        .flat_map(|t| t.arms())
+        .any(|b| b.contains(&QStmt::SetBits { cell: c, bits: 0 })));
 }
 
 /// Cycle 67 (w1-fm3, Rule C): an armed snapshot~ (control + signal into inlet 0) is a queue node both ways: a
@@ -617,15 +631,13 @@ fn other_couplings_keep_their_refusal() {
         );
     let qph = plan(&ph).unwrap().unwrap().queue.unwrap();
     assert_eq!((qph.osc_cells.len(), qph.phase_cells.len()), (1, 1));
-    // ... while a phase that wraps to exactly 1.0 keeps the static text with the queue's cause appended.
-    let e = plan(&ph.replace("msg 0 0 0.5", "msg 0 0 2")).unwrap_err();
-    assert!(
-        e.contains(STATIC_RUNTIME_TIMED_REFUSAL)
-            && e.contains("; the run-time control queue refuses it: ")
-            && e.contains(QUEUE_OSC_PHASE_WRAP_REFUSAL),
-        "{}",
-        e
-    );
+    // ... and so does a phase that wraps to exactly 1.0, as phase 0 (hvcc mode's rule where its C is undefined).
+    let q2 = plan(&ph.replace("msg 0 0 0.5", "msg 0 0 2"))
+        .unwrap()
+        .unwrap()
+        .queue
+        .unwrap();
+    assert_eq!(q2.phase_cells.len(), 1);
     // A metro into a `lop~` cutoff: cycle 83 (w1-lists, B91) makes lop~ / hip~ queue targets on every control route
     // (as cycle 70's vcf~ q), so it LOWERS on the queue (probes harness/testdata/lists-cycle83/, b82_a10 and the
     // b83 metro rows MATCH hvcc).

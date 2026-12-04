@@ -182,6 +182,10 @@ fn map_stmt(s: &QStmt, f: &dyn Fn(u32) -> QV, def: &dyn Fn(u32) -> u32) -> QStmt
             cell: *cell,
             f: map_qv(x, f),
         },
+        QStmt::HvPhase { cell, f: x } => QStmt::HvPhase {
+            cell: *cell,
+            f: map_qv(x, f),
+        },
         QStmt::LineSet { cell, v, ms } => QStmt::LineSet {
             cell: *cell,
             v: map_qv(v, f),

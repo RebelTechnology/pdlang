@@ -263,6 +263,14 @@ pub enum QStmt {
         cell: u32,
         f: QV,
     },
+    /// hvcc mode: a float `f` that may be a run-time value into a phasor's phase inlet (`sPhasor_k_onMessage` /
+    /// `sPhasor_onMessage` inlet 1): the u32 phase word held as BITS in `cell` becomes
+    /// [`super::phasor_phase_bits`]`(f)` (hvcc's wrap loops in closed form, then `(u32)(p * 2^32)`; 0 where that
+    /// C is undefined). A compile-time `f` is lowered as a [`QStmt::SetBits`] instead.
+    HvPhase {
+        cell: u32,
+        f: QV,
+    },
     /// Cycle 117 (w2-pdmetro, D2): Pd's `timer_bang` (`x_time.c:362-366`) in a pd-mode plan: the dispatched node's Pd
     /// time `cur` (f64) into cells `c` (low word of its bits) and `c + 1` (high word).
     PdTimerSet(u32),
@@ -2329,6 +2337,10 @@ impl<'a> QMachine<'a> {
                 QStmt::PdSeed { cell, f } => {
                     self.cells[*cell as usize] =
                         f32::from_bits(super::pd_random_seed_of(Self::val(loc, f)))
+                }
+                QStmt::HvPhase { cell, f } => {
+                    self.cells[*cell as usize] =
+                        f32::from_bits(super::phasor_phase_bits(Self::val(loc, f)))
                 }
                 QStmt::PdLineRamp { cell, f } => {
                     let c = *cell as usize;

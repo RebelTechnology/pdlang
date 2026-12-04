@@ -2040,6 +2040,61 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     b.build_store(qwc(b, self.base, self.lay.cw(*cell as usize), "seedp"), s)
                         .unwrap();
                 }
+                // hvcc's phase-inlet wrap `while (p < 0.0f) p += 1.0f; while (p > 1.0f) p -= 1.0f;` in its closed
+                // form (`pdlang_control::control::phasor_phase_bits`): `p - floor(p)` for p < 0, `(p - ceil(p)) + 1`
+                // for p > 1, each one f32 rounding; then `(u32)(p * 2^32)` in double. A NaN, an infinity or
+                // |p| >= 2^24, and a product of exactly 2^32 (a wrap ending at 1.0), give 0, so no fptoui is out of
+                // range.
+                QStmt::HvPhase { cell, f } => {
+                    let x = self.v(f, loc);
+                    let zero = f32t.const_float(0.0);
+                    let one = f32t.const_float(1.0);
+                    let ax = self.intr1("llvm.fabs.f32", x);
+                    let small = b
+                        .build_float_compare(
+                            inkwell::FloatPredicate::OLT,
+                            ax,
+                            f32t.const_float(16_777_216.0),
+                            "phok",
+                        )
+                        .unwrap();
+                    let fl = self.intr1("llvm.floor.f32", x);
+                    let neg = b.build_float_sub(x, fl, "phneg").unwrap();
+                    let ce = self.intr1("llvm.ceil.f32", x);
+                    let pf = b.build_float_sub(x, ce, "phfrac").unwrap();
+                    let pos = b.build_float_add(pf, one, "phpos").unwrap();
+                    let lt0 = b
+                        .build_float_compare(inkwell::FloatPredicate::OLT, x, zero, "phlt0")
+                        .unwrap();
+                    let gt1 = b
+                        .build_float_compare(inkwell::FloatPredicate::OGT, x, one, "phgt1")
+                        .unwrap();
+                    let w = b
+                        .build_select(gt1, pos, x, "phw1")
+                        .unwrap()
+                        .into_float_value();
+                    let w = b
+                        .build_select(lt0, neg, w, "phw0")
+                        .unwrap()
+                        .into_float_value();
+                    let w = b
+                        .build_select(small, w, zero, "phw")
+                        .unwrap()
+                        .into_float_value();
+                    let we = b.build_float_ext(w, f64t, "phwe").unwrap();
+                    let two32 = f64t.const_float(4_294_967_296.0);
+                    let u = b.build_float_mul(we, two32, "phu").unwrap();
+                    let fits = b
+                        .build_float_compare(inkwell::FloatPredicate::OLT, u, two32, "phfits")
+                        .unwrap();
+                    let u = b
+                        .build_select(fits, u, f64t.const_float(0.0), "phu0")
+                        .unwrap()
+                        .into_float_value();
+                    let bits = b.build_float_to_unsigned_int(u, i32t, "phbits").unwrap();
+                    b.build_store(qwc(b, self.base, self.lay.cw(*cell as usize), "php"), bits)
+                        .unwrap();
+                }
                 // Cycle 137 (w1-pdline, D2): a pd-mode control `line`'s state statements (control::QStmt docs).
                 QStmt::PdLineRamp { cell, f } => {
                     use pdlang_control::control::{PL_IN1, PL_PREV, PL_SET, PL_TARGET, PL_TTIME};

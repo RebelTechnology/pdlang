@@ -138,10 +138,11 @@ fn literals_round_like_c() {
     assert_eq!(c_float_literal(0.6), 0.6f32);
     assert_eq!(c_float_literal(1.3333), 1.3333f32);
     assert_eq!(c_float_literal(-440.0), -440.0f32);
-    assert_eq!(phasor_phase_bits(0.25), Some(0x4000_0000));
-    assert_eq!(phasor_phase_bits(-0.75), Some(0x4000_0000));
-    assert_eq!(phasor_phase_bits(1.0), None);
-    assert_eq!(phasor_phase_bits(f32::NAN), None);
+    assert_eq!(phasor_phase_bits(0.25), 0x4000_0000);
+    assert_eq!(phasor_phase_bits(-0.75), 0x4000_0000);
+    // hvcc's C is undefined at 1.0 and for a NaN: phase 0
+    assert_eq!(phasor_phase_bits(1.0), 0);
+    assert_eq!(phasor_phase_bits(f32::NAN), 0);
     assert_eq!(ms2samples(7.3, 48000.0), 350);
     assert_eq!(ms2samples(-5.0, 48000.0), 0);
 }
@@ -243,13 +244,16 @@ fn section5_hard_errors() {
     assert!(e.contains("line~ creation"), "{}", e);
     let e = err("#X obj 50 50 del 1 2 msec;\n#X connect 0 0 3 0;\n");
     assert!(e.contains("time units"), "{}", e);
-    // phasor~ phase that wraps to exactly 1.0 (UB in C)
-    let e = plan(
+    // phasor~ phase that wraps to exactly 1.0 (UB in C): hvcc mode lowers it as phase 0
+    let p = plan(
         "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 phasor~ 5;\n\
              #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n",
     )
-    .unwrap_err();
-    assert!(e.contains("undefined"), "{}", e);
+    .unwrap()
+    .unwrap();
+    assert!(p
+        .root_ops
+        .contains(&CtlOp::PhasorPhase { node: 2, phase: 0 }));
     // a message into the frequency inlet of a signal-rate phasor~
     let e = plan(
         "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 3;\n#X obj 0 0 phasor~;\n\

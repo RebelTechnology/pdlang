@@ -94,6 +94,7 @@ fn loop_body_queues(body: &[QStmt]) -> bool {
         | QStmt::Fill { .. }
         | QStmt::SetBits { .. }
         | QStmt::PdSeed { .. }
+        | QStmt::HvPhase { .. }
         | QStmt::SetInc { .. }
         | QStmt::Print { .. }
         | QStmt::HostSend { .. }
@@ -467,6 +468,7 @@ pub(super) fn non_store_cells(body: &[QStmt], out: &mut HashSet<u32>) {
             }
             QStmt::SetBits { cell, .. }
             | QStmt::PdSeed { cell, .. }
+            | QStmt::HvPhase { cell, .. }
             | QStmt::SetInc { cell, .. } => {
                 out.insert(*cell);
             }
@@ -689,6 +691,7 @@ pub(super) fn sched_count_ps(body: &[QStmt], x: u32, pairs: &HashMap<u32, Vec<u3
                 }
                 QStmt::SetBits { cell, .. }
                 | QStmt::PdSeed { cell, .. }
+                | QStmt::HvPhase { cell, .. }
                 | QStmt::SetInc { cell, .. } => sts.iter_mut().for_each(|(f, _)| f.forget(*cell)),
                 QStmt::PdTimerSet(c) => sts.iter_mut().for_each(|(f, _)| {
                     f.forget(*c);
@@ -1166,6 +1169,7 @@ impl RelCtx<'_> {
                 }
                 QStmt::SetBits { cell, .. }
                 | QStmt::PdSeed { cell, .. }
+                | QStmt::HvPhase { cell, .. }
                 | QStmt::SetInc { cell, .. } => {
                     self.stored.insert(*cell);
                 }
