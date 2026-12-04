@@ -892,7 +892,13 @@ inputs' compiles run with the instrumented pdlang (`tests/tools/legcov.sh`'s pat
 tests/tools/coverage.py covdiff <leg>.lcov <suite>.lcov --only '^crates/pdlang-(front|control|codegen)/'`: 0 lines,
 or each line explained, or the probe that reaches it moved into the suite as a row.
 
-#### Step 8: dead-files (the harness files nothing runs)
+#### Step 8: dead-files (the harness files nothing runs) -- built in part
+
+Built: `harness/bench.sh`, `bench_driver.c`, `bench_shim.c`, `harness/baselines/pdcheck-pd.json` and
+`pdref-hvcc.json` are deleted; `docs/BENCH.md` and `harness/baselines/README.md` cite them as
+`git show 3539ec72:<path>`. `ci/run.sh bench` still runs `bench_pd.py` and `bench_fm.py`. What stays: the
+`harness/forms/` files (`emcc_macros11.sh`, `ctlvec-rows-b99.txt`, `sweep-rows-b99.txt`,
+`sweep-rows-tabw101.txt`), which go with step 9, and the `harness/variant-specs/` part, which waits on Q2.
 
 Facts: `bench.sh`, `bench_driver.c`, `bench_shim.c` are read by `docs/BENCH.md` only (`bench.sh:10` says
 `ci/run.sh bench` invokes it; `bench` runs `bench_pd.py` and `bench_fm.py`, `ci/run.sh:312-315`);
@@ -948,7 +954,21 @@ library and FM rows and `tolerance.py --kernel` stay), `qin`, `regionctl`, `symb
 entries, `research/wasm-compiler/measure.sh`, `harness/aeabi_census.py`, `harness/test_aeabi_census.py`,
 `harness/inexact/leg.py`, `harness/inexact/test_leg.py`, the moved rows' suite files, `docs/DESIGN-inexact.md`.
 
-#### Step 12: model-ctlvec (the two tiers whose checks the suite's rows hold)
+#### Step 12: model-ctlvec (the two tiers whose checks the suite's rows hold) -- built
+
+Built: `t4_loadbang_subpatch_depth` is `tests/patches/ctlprobe/ctlprobe-t4_loadbang_subpatch_depth.pd` (moved), its
+row `ctlprobe-t4_loadbang_subpatch_depth-hvcc` vs hvcc's C, `exact` and `trace`; hvcc's golden trace equals the
+model's hand-written one line for line. The `model` and `ctlvec` tiers (functions, usage, dispatch, `ci/README.md`),
+`quick`'s `test_control_model.py` line, `delay_model.py`, `control_model.py`, `control_timed_model.py`,
+`test_control_model.py` and the entries `judge-probes-cycle45` and `-46` are deleted. Neither tier compiled with
+pdlang (the models call no pdlang; `ctlvec` passed `control_vectors.py` no `--pdlang`), so no compile was removed
+and covdiff has nothing to compare. What stays:
+- `timedmodel-cycle44` (less t4) and `judge-probes-cycle44`: unit tests read their probes and hand traces
+  (`crates/pdlang-control/src/control/queue_tests.rs`, `timed_tests.rs`), so they are Q5's unit-test fixtures.
+- `harness/control_vectors.py` and `test_control_vectors.py`, unchanged: `fm_report.py`, `bench_pd.py`,
+  `midi_vectors.py`, `param_vectors.py`, `plib/plib_report.py` and `test_refcache.py` import it, and an edit there changes the hvcc
+  reference store's keys (`run_hvcc`). Its `main` (hvcc's side of `tests/test_control.py`, the inventory) is a tool
+  run by hand (7.6).
 
 Facts: `model` (`ci/run.sh:619-709`) runs no pdlang: it judges Python models of hvcc against hvcc; its probes
 `t1`-`t3`, `j12`-`j15` are `ctlprobe-*-hvcc` rows (`tests/cases/ctlprobe.mk:161-304`), `t4_loadbang_subpatch_depth`
@@ -1028,10 +1048,13 @@ When steps 8-16 are done (13-15 as Q3 and Q4 decide):
   corpus, `plib/`, `inexact/`, the baselines), the generators of suite rows and docs (`forms/vanilla.py`,
   `hvcc_scope.py`, `gen_objects.py`, `pd_src.sh`: the migration rule keeps a generator outside `tests/`), the
   layering guard and LLVM-bump check, the self-tests of what stays, the tools (`mkprobe.py`, `blockers.py`,
-  `irdiff_mode.sh`, `aeabi_census.py`, `loop_census.py`, `ext_descgen.py`, `wasm_candidate.sh`, `owl/`), the forms
+  `irdiff_mode.sh`, `aeabi_census.py`, `loop_census.py`, `ext_descgen.py`, `wasm_candidate.sh`, `owl/`;
+  `control_vectors.py`, a library of the end-to-end runners whose `main`, hvcc's side of `tests/test_control.py`,
+  is run by hand since the `ctlvec` tier went), the forms
   tables (`ci/where.py`'s data) and the 48 unit-test probes of `forms/probes/`.
 - `harness/testdata/`: the 40 corpus and leg entries (the 42 of 7.3 less step 13's two), the 4 self-test fixtures,
-  the 55 unit-test fixtures (Q5). No entry is read by a document alone.
+  the 55 unit-test fixtures (Q5) and two more found by step 12 (`timedmodel-cycle44`, `judge-probes-cycle44`). No
+  entry is read by a document alone.
 
 Each may stay because it is an end-to-end run (or its runner, library or input) over the corpus, the Patch Library
 or FascinationMachine, a generator of the suite or of a document, a unit test's or a self-test's input, or a tool
