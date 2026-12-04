@@ -95,9 +95,9 @@ phg_vdl-libpd phg_vdl-pdlang: golden/libpd-gui/phg_vdl.out
 	exact $@ $^
 	trace $@ $^
 
-#offphg_atoms-libpd phg_atoms-pdlang: golden/libpd-gui/phg_atoms.out
-#off	exact $@ $^
-#off	trace $@ $^
+phg_atoms-libpd phg_atoms-pdlang: golden/libpd-gui/phg_atoms.out
+	exact $@ $^
+	trace $@ $^
 
 phg_vu-libpd phg_vu-pdlang: golden/libpd-gui/phg_vu.out
 	exact $@ $^

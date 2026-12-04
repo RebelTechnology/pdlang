@@ -265,6 +265,8 @@ pub(super) struct QSim<'a> {
     pub(super) expr_cells: HashMap<usize, u32>,
     /// Each `vu`'s first state cell (`x_fr`; `x_fp` follows it), -101 at creation (vu.rs).
     pub(super) pd_vu_cell: HashMap<usize, u32>,
+    /// `-fhost-gui`: each listed `listbox`'s first value cell (its header, then its atoms; `host::hostgui`).
+    pub(super) gui_list_cell: HashMap<usize, u32>,
     pub(super) delays: Vec<QDelay>,
     pub(super) delay_of: HashMap<usize, u32>,
     pub(super) targets: Vec<QTarget>,
@@ -1692,6 +1694,10 @@ impl<'a> QSim<'a> {
         }
         if msg.is_empty() {
             return Err(cerr(n, "an empty message (internal)"));
+        }
+        // `-fhost-gui`: a listed `listbox` (`host::hostgui`; none without the flag).
+        if n.kind == NodeKind::Object && n.name == super::host::GUI_LISTBOX {
+            return self.gui_listbox_q(node, n, inlet, msg, out, depth);
         }
         // A bang into a pd-mode class with no bang method (`moses`): Pd's post, and nothing is sent.
         if inlet == 0 && matches!(msg[0], QAtom::Bang) && self.p.compat.follows_pd() {

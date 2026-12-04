@@ -3521,6 +3521,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             send_atoms: q.send_atoms,
             send_syms: q.send_syms.clone(),
             gui_in: q.gui_in.clone(),
+            gui_syms: q.gui_syms.clone(),
             params: q.params.clone(),
             lay: q.lay.clone(),
             sig_words: q.sig_words.clone(),
@@ -4230,19 +4231,20 @@ fn emit_send_by_index<'ctx>(
     let nowp = ctx_slot_ptr(builder, c, off(cl.now), "ctl_now");
     let base = ctx_slot_ptr(builder, c, off(q.base), "q_state");
     let now = builder.build_load(i32t, nowp, "now").unwrap();
+    let mut args: Vec<inkwell::values::BasicMetadataValueEnum> = vec![
+        base.into(),
+        now.into(),
+        t.into(),
+        p(2).into(),
+        buf.into(),
+        n.into(),
+    ];
+    // `-fhost-gui`: a `symbolatom` or `listbox` input makes `pdlang_q_push` take the header; floats' is computed.
+    if push.count_params() == 7 {
+        args.push(super::queue_init::host_float_header(builder, n).into());
+    }
     let r = builder
-        .build_call(
-            push,
-            &[
-                base.into(),
-                now.into(),
-                t.into(),
-                p(2).into(),
-                buf.into(),
-                n.into(),
-            ],
-            "r",
-        )
+        .build_call(push, &args, "r")
         .unwrap()
         .try_as_basic_value()
         .basic()

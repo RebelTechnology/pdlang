@@ -52,8 +52,7 @@ pub(crate) fn listed_gui_boxes() -> std::sync::Arc<Vec<GuiBox>> {
 }
 
 /// The classes whose displayed value the queue reports ([`QSim::gui_cells`]; a `bng`'s bangs): their listed boxes
-/// are kept. Every other listed box (`msg`, `symbolatom`, `listbox`, `knob`) is lowered, refused or dropped as
-/// without the flag.
+/// are kept (an atom box only where [`lower_listed_atom_boxes`] lowers it). A listed `msg` reports nothing.
 const DISPLAYED: &[&str] = &[
     "bng",
     "hsl",
@@ -63,13 +62,15 @@ const DISPLAYED: &[&str] = &[
     "vradio",
     "hdl",
     "vdl",
+    "knob",
     "floatatom",
+    "symbolatom",
+    "listbox",
     "tgl",
     "vu",
 ];
 
-/// The classes whose user action the queue lowers ([`QSim::gui_input_targets`]). Every other listed IN box
-/// (`symbolatom`, `listbox`, `knob`) has no input target: `pdlang_gui_input` answers 0 for it.
+/// The classes whose user action the queue lowers ([`QSim::gui_input_targets`]).
 const INPUT: &[&str] = &[
     "bng",
     "hsl",
@@ -79,10 +80,107 @@ const INPUT: &[&str] = &[
     "vradio",
     "hdl",
     "vdl",
+    "knob",
     "floatatom",
+    "symbolatom",
+    "listbox",
     "tgl",
     "msg",
 ];
+
+/// The name of a listed `listbox` on the run-time queue ([`lower_listed_atom_boxes`], [`with_gui_sources`]): a name
+/// no library or Pd class has, so the queue's expansion leaves the box as it is; [`QSim::gui_listbox_q`] lowers what
+/// reaches it.
+pub(crate) const GUI_LISTBOX: &str = "@gui listbox";
+
+/// The most atoms a listed `listbox` holds on the run-time queue: `--max-host-atoms` up to 4. Its input target has
+/// one arm per count and kinds of atoms (30 at 4), and its header's f32 value stays exact.
+const LISTBOX_MAX: u32 = 4;
+
+/// The atoms a listed `listbox` holds in this build ([`LISTBOX_MAX`], at most `--max-host-atoms`).
+fn listbox_cap() -> u32 {
+    host_opts().max_atoms.min(LISTBOX_MAX)
+}
+
+/// Does an atom box's record (`n.body`: its atoms after the position) name no receive or send? They are its 6th and
+/// 7th atoms, `-` for none (src/g_text.c `gatom_new`); a missing one is none too, an empty body unknown (`false`).
+fn atom_box_unnamed(n: &crate::control::Node) -> bool {
+    !n.body.is_empty() && [5, 6].iter().all(|&i| n.body.get(i).is_none_or(|s| s == "-"))
+}
+
+/// Does [`lower_listed_atom_boxes`] lower node `node` of `p` (the desugared patch before that pass), a listed box's
+/// node? Libpd / pdlang mode: a `symbolatom` without names, a `listbox` without names and with no incoming
+/// connection (only the host fills it). Every other node: `true`.
+pub(crate) fn atom_box_lowered(p: &Patch, node: usize) -> bool {
+    use crate::control::NodeKind;
+    let Some(n) = p.node(node) else {
+        return true;
+    };
+    if n.kind != NodeKind::Placeholder {
+        return true;
+    }
+    match n.name.as_str() {
+        "symbolatom" => p.compat.follows_pd() && atom_box_unnamed(n),
+        "listbox" => {
+            p.compat.follows_pd()
+                && atom_box_unnamed(n)
+                && !p.edges.iter().any(|e| e.dst_node == node)
+        }
+        _ => true,
+    }
+}
+
+/// The body tag of a listed `listbox` that [`lower_listed_atom_boxes`] lowered: a `[t a]` until the queue's
+/// expansion, where [`with_gui_sources`] names it [`GUI_LISTBOX`].
+const LISTBOX_TAG: &str = "@gui listbox tag";
+
+/// Is `n` a listed `listbox` that [`lower_listed_atom_boxes`] lowered?
+fn is_tagged_listbox(n: &crate::control::Node) -> bool {
+    n.body.first().is_some_and(|s| s == LISTBOX_TAG)
+}
+
+/// libpd / pdlang mode under `-fhost-gui`: each listed atom box [`atom_box_lowered`] takes, rewritten for the queue
+/// (docs/DESIGN-host-gui.md section 3): a `symbolatom` becomes Pd's `[symbol]`, which stores the symbol it is sent
+/// and outputs it (`gatom_symbol`; a float is the symbol `float`, as `atom_getsymbol` reads it in `gatom_set`) and
+/// outputs it on a bang (`gatom_bang`), starting at the empty symbol; a `listbox` becomes a `[t a]` tagged
+/// [`LISTBOX_TAG`] (the class check and the drop passes see a box that passes its input on), which the queue lowers
+/// as [`GUI_LISTBOX`]. A patch without such a box is returned unchanged.
+pub(crate) fn lower_listed_atom_boxes(patch: Patch) -> Patch {
+    use crate::control::{Arg, NodeKind};
+    if !patch.compat.follows_pd() {
+        return patch;
+    }
+    let boxes = listed_gui_boxes();
+    let atoms: Vec<(usize, &'static str)> = boxes
+        .iter()
+        .filter(|b| matches!(b.cls, "symbolatom" | "listbox"))
+        .filter_map(|b| b.node.map(|n| (n, b.cls)))
+        .filter(|&(n, cls)| {
+            patch
+                .node(n)
+                .is_some_and(|x| x.kind == NodeKind::Placeholder && x.name == cls)
+                && atom_box_lowered(&patch, n)
+        })
+        .collect();
+    if atoms.is_empty() {
+        return patch;
+    }
+    let mut p = patch;
+    for (i, cls) in atoms {
+        let n = p.nodes.iter_mut().find(|n| n.index == i).expect("atom box");
+        n.kind = NodeKind::Object;
+        if cls == "symbolatom" {
+            n.name = "symbol".to_string();
+            n.args.clear();
+            n.body.clear();
+        } else {
+            n.name = "t".to_string();
+            n.args = vec![Arg::Sym("a".into())];
+            n.body = vec![LISTBOX_TAG.to_string()];
+        }
+    }
+    p
+}
 
 /// The first edge of `p` out of outlet `o` of node `s`: its destination node.
 fn out_of(p: &Patch, s: usize, o: usize) -> Option<usize> {
@@ -176,16 +274,23 @@ pub(crate) fn displayed_gui_nodes() -> HashSet<usize> {
 
 /// The nodes of `p` that `desugar_gui`'s drop passes keep under `-fhost-gui` (docs/DESIGN-host-gui.md section 4,
 /// "-Wdropped-box and -Wnever-fires under the flag"): every listed box whose value is reported
-/// ([`displayed_gui_nodes`]) and every node a chain from one reaches. A `bng` or old dial is kept only once its
-/// lowering for the flag took it ([`gui_value_node`]: a counted `bng`, a dial's graph); one it did not take (a `bng`
-/// with its names, a dial with no outgoing connection) is dropped or refused as without the flag. Empty without the
-/// flag.
+/// ([`displayed_gui_nodes`]) and every node a chain from one reaches. A `bng`, old dial or atom box is kept only once
+/// its lowering for the flag took it ([`gui_value_node`]: a counted `bng`, a dial's graph; [`lower_listed_atom_boxes`]:
+/// a `symbolatom`'s `[symbol]`, a `listbox`'s tagged box); one it did not take (a `bng` with its names, a dial with no
+/// outgoing connection, an atom box with a name) is dropped or refused as without the flag. Empty without the flag.
 pub(crate) fn gui_keep_set(p: &Patch) -> HashSet<usize> {
     let mut keep: HashSet<usize> = HashSet::new();
     let mut todo: Vec<usize> = listed_gui_boxes()
         .iter()
         .filter(|b| b.flags & BOX_OUT != 0 && DISPLAYED.contains(&b.cls))
         .filter(|b| !matches!(b.cls, "bng" | "hdl" | "vdl") || gui_value_node(p, b).is_some())
+        .filter(|b| {
+            !matches!(b.cls, "symbolatom" | "listbox")
+                || b.node.and_then(|n| p.node(n)).is_some_and(|n| {
+                    n.kind == crate::control::NodeKind::Object
+                        && (n.name == "symbol" || is_tagged_listbox(n))
+                })
+        })
         .filter_map(|b| b.node)
         .filter(|n| p.node(*n).is_some())
         .collect();
@@ -429,8 +534,32 @@ pub(crate) fn gui_input_clip(cls: &str, n: &crate::control::Node) -> (Option<(f3
             Some(d) => (Some((0.0, (d.cells - 1) as f32)), true),
             None => (None, false),
         },
+        "knob" => (
+            knob_range(n).map(|(lo, hi)| (lo.min(hi) as f32, lo.max(hi) as f32)),
+            false,
+        ),
         _ => (None, false),
     }
+}
+
+/// An ELSE `knob` record's range as `knob_new` reads it (ELSE `Source/Control/knob.c:2283-2700`): its positional
+/// min and max (arguments 2 and 3, 0 when absent; the defaults 0 and 127 of a record of no arguments), `None` where a
+/// host float is not clipped: the infinite mode (`x_circular` 2, argument 12, `knob_set` 1093-1098), a range of equal
+/// ends (`knob_range` refuses it, 1415-1428) and a record of flags (`-range`, ...), which this reading does not take.
+fn knob_range(n: &crate::control::Node) -> Option<(f64, f64)> {
+    use crate::control::Arg;
+    let num = |i: usize| match n.args.get(i) {
+        Some(Arg::Num(v)) => Some(*v),
+        None => Some(0.0),
+        Some(Arg::Sym(_)) => None,
+    };
+    let (min, max) = match n.args.first() {
+        None => (0.0, 127.0),
+        Some(Arg::Num(_)) => (num(1)?, num(2)?),
+        Some(Arg::Sym(_)) => return None,
+    };
+    let circular = num(11).unwrap_or(0.0) as i32;
+    (min != max && circular != 2).then_some((min, max))
 }
 
 /// The class of a listed IN box's input source ([`with_gui_sources`]): a name no library or Pd class has, so the
@@ -497,11 +626,23 @@ pub(crate) fn with_gui_sources(p: &Patch) -> Option<Patch> {
             gui_value_node(p, &b).map(|_| node)
         } else if matches!(b.cls, "hdl" | "vdl") {
             dial_parts(p, node).map(|(route, _)| route)
+        } else if b.cls == "listbox" {
+            // the tagged box of [`lower_listed_atom_boxes`], named for the queue (its table index its argument)
+            let Some(n) = p.node(node).filter(|n| is_tagged_listbox(n)) else {
+                continue;
+            };
+            let at = out.nodes.iter().position(|x| x.index == n.index).expect("listbox");
+            out.nodes[at].name = GUI_LISTBOX.to_string();
+            out.nodes[at].args = vec![Arg::Num(b.index as f64)];
+            out.nodes[at].body.clear();
+            Some(node)
         } else {
             let value = if b.cls == "msg" {
                 "msg"
             } else if b.cls == "floatatom" {
                 "f"
+            } else if b.cls == "symbolatom" {
+                "symbol"
             } else {
                 "float"
             };
@@ -562,10 +703,22 @@ fn slider_min_max(n: &crate::control::Node) -> (f64, f64) {
 
 /// The value a listed box's value object starts at under `-fhost-gui`, where it differs from the body `desugar_gui`
 /// makes (`float 0`): a slider's `x_fval` at creation, `slider_getfval` of `x_val` 0, which is `x_min`
-/// (src/g_slider.c:345-360; a slider of range 100..0 starts at 100). `None` for every other class. (A slider with its
-/// init flag set starts at its saved value, which the init lowering sets.)
+/// (src/g_slider.c:345-360; a slider of range 100..0 starts at 100), and an ELSE `knob`'s load value (argument 5)
+/// clipped to its range (`knob_new`'s `knob_set`, ELSE `Source/Control/knob.c:2690`; [`knob_range`]). `None` for
+/// every other class. (A slider with its init flag set starts at its saved value, which the init lowering sets.)
 pub(crate) fn gui_start_value(cls: &str, n: &crate::control::Node) -> Option<f32> {
-    matches!(cls, "hsl" | "vsl").then(|| slider_min_max(n).0 as f32)
+    match cls {
+        "hsl" | "vsl" => Some(slider_min_max(n).0 as f32),
+        "knob" => {
+            let (lo, hi) = knob_range(n)?;
+            let load = match n.args.get(4) {
+                Some(crate::control::Arg::Num(v)) => *v,
+                _ => 0.0,
+            };
+            Some(load.clamp(lo.min(hi), lo.max(hi)) as f32)
+        }
+        _ => None,
+    }
 }
 
 /// libpd / pdlang mode under `-fhost-gui`: each listed slider whose body is still `desugar_gui`'s `float 0` starts at
@@ -670,7 +823,8 @@ fn gui_input_hash(index: u32) -> u32 {
 
 /// `-fhost-gui`: the input entries of the plan whose targets are `targets` (docs/DESIGN-host-gui.md section 4, "Index
 /// addressing"), one per input target ([`QSim::gui_input_targets`]) in box-index order: its kind mask over 0..=`na`
-/// floats and its clip ([`GuiBox::clip`]).
+/// atoms and the kinds of atom its arms take (bit 0 a float, bit 1 a symbol, from the arms' headers), and its clip
+/// ([`GuiBox::clip`]).
 pub(crate) fn gui_inputs(
     targets: &[crate::control::QTarget],
     na: u32,
@@ -682,13 +836,16 @@ pub(crate) fn gui_inputs(
         .filter_map(|(k, t)| {
             let index = t.gui_in?;
             let b = boxes.iter().find(|b| b.index == index)?;
-            let mask = (0..=na)
-                .filter(|n| t.host_takes(*n))
-                .fold(0u32, |m, n| m | 1 << n);
+            let counts = t.host_hdrs.iter().map(|h| h & 0xff).filter(|n| *n <= na);
+            let mask = counts.fold(0u32, |m, n| m | 1 << n);
+            let kinds = t.host_hdrs.iter().fold(0u32, |m, h| {
+                (0..(h & 0xff)).fold(m, |m, i| m | (h >> (8 + 2 * i)) & 3)
+            });
             Some(crate::control::queue::QGuiIn {
                 index,
                 target: k as u32,
                 mask,
+                kinds,
                 range: b.clip,
                 trunc: b.trunc,
                 click: b.cls == "msg",
@@ -740,6 +897,42 @@ impl<'a> QSim<'a> {
             self.nloc += 1;
             let built = (|| -> Result<Vec<(u32, Vec<QStmt>)>, String> {
                 let mut arms = Vec::new();
+                if b.cls == "symbolatom" {
+                    // `gatom_symbol`: a symbol, its id in payload word 0
+                    let l = self.nloc;
+                    self.nloc += 1;
+                    let mut a = vec![QStmt::Let(l, QE::Pay(0))];
+                    let m = [QAtom::Sym("symbol".into()), QAtom::Id(QV::L(l))];
+                    self.emit(entry, 0, &m, &mut a, 0)?;
+                    arms.push((QTarget::host_sym_header(&[2], 0), a));
+                    return Ok(arms);
+                }
+                if b.cls == "listbox" {
+                    // `gatom_list`: one arm per count (1..=the cap) and kinds of atoms, a symbol's id in its word
+                    for n in 1..=listbox_cap() {
+                        for bits in 0..1u32 << n {
+                            let kinds: Vec<u32> = (0..n).map(|i| 1 + (bits >> i & 1)).collect();
+                            let mut a = Vec::new();
+                            let mut m = Vec::new();
+                            for (i, k) in kinds.iter().enumerate() {
+                                let l = self.nloc;
+                                self.nloc += 1;
+                                a.push(QStmt::Let(l, QE::Pay(i as u32)));
+                                m.push(if *k == 1 {
+                                    QAtom::F(QV::L(l))
+                                } else {
+                                    QAtom::Id(QV::L(l))
+                                });
+                            }
+                            if kinds[0] == 2 {
+                                m.insert(0, QAtom::Sym("list".into()));
+                            }
+                            self.emit(entry, 0, &m, &mut a, 0)?;
+                            arms.push((QTarget::host_sym_header(&kinds, 0), a));
+                        }
+                    }
+                    return Ok(arms);
+                }
                 if !matches!(b.cls, "msg" | "bng") {
                     let l = self.nloc;
                     self.nloc += 1;
@@ -848,13 +1041,41 @@ impl<'a> QSim<'a> {
                 // A float GUI's value object, a listed `tgl`'s `x_on` ([`lower_listed_tgls`]), an old dial's `x_on`,
                 // a `bng`'s counter ([`gui_value_node`]; a float GUI the init lowering moved has none and is left
                 // out).
-                "bng" | "hsl" | "vsl" | "nbx" | "hradio" | "vradio" | "hdl" | "vdl"
+                "bng" | "hsl" | "vsl" | "nbx" | "hradio" | "vradio" | "hdl" | "vdl" | "knob"
                 | "floatatom" | "tgl" => {
                     match gui_value_node(patch, b).and_then(|v| self.gui_value_cell(v)) {
                         Some(c) => (c, 1),
                         None => continue,
                     }
                 }
+                // A `symbolatom`'s `[symbol]` ([`lower_listed_atom_boxes`]): the cell of its expansion's
+                // `PD_SYMBOL`, the empty symbol (id 0) where nothing reached it.
+                "symbolatom" => {
+                    if !patch.node(node).is_some_and(|n| n.name == "symbol") {
+                        continue;
+                    }
+                    let mut ks: Vec<usize> = self
+                        .origin
+                        .iter()
+                        .filter(|(_, (o, _))| *o == node)
+                        .map(|(k, _)| *k)
+                        .collect();
+                    ks.sort_unstable();
+                    let Some(k) = ks.into_iter().find(|k| {
+                        self.p
+                            .node(*k)
+                            .is_some_and(|n| n.name == crate::control::PD_SYMBOL)
+                    }) else {
+                        continue;
+                    };
+                    self.syms.intern("");
+                    (self.cell(k, 0.0), 1)
+                }
+                // A `listbox`'s header and atoms ([`QSim::gui_listbox_q`]), no atoms where nothing reached it.
+                "listbox" => match self.gui_list_node(b.index) {
+                    Some(k) => (self.gui_list_base(k), 1 + listbox_cap()),
+                    None => continue,
+                },
                 _ => continue,
             };
             let shown = self.cells.len() as u32;
@@ -871,6 +1092,8 @@ impl<'a> QSim<'a> {
                 shown,
                 ts,
                 bang: b.cls == "bng",
+                sym: b.cls == "symbolatom",
+                list: b.cls == "listbox",
             });
         }
         if out.is_empty() {
@@ -879,5 +1102,103 @@ impl<'a> QSim<'a> {
         let first = self.cells.len() as u32;
         self.cells.push(0.0);
         (out, first)
+    }
+
+    /// The queue's node of listed `listbox` `index` ([`GUI_LISTBOX`], its argument the index), if any.
+    fn gui_list_node(&self, index: u32) -> Option<usize> {
+        self.p
+            .nodes
+            .iter()
+            .find(|n| {
+                n.name == GUI_LISTBOX && n.args.first().and_then(|a| a.as_num()) == Some(index as f64)
+            })
+            .map(|n| n.index)
+    }
+
+    /// The first value cell of the listed `listbox` at `node`: its header, then [`listbox_cap`] atom cells, all 0 at
+    /// creation (no atoms, `gui <id>:` on the first report).
+    fn gui_list_base(&mut self, node: usize) -> u32 {
+        if let Some(c) = self.gui_list_cell.get(&node) {
+            return *c;
+        }
+        let c = self.cells.len() as u32;
+        for _ in 0..=listbox_cap() {
+            self.cells.push(0.0);
+        }
+        self.gui_list_cell.insert(node, c);
+        c
+    }
+
+    /// A message into a listed `listbox` ([`GUI_LISTBOX`]): `gatom_list` / `gatom_float` / `gatom_symbol`
+    /// (src/g_text.c:767-805), which set its atoms (`gatom_set`, 665-713) and output them (`gatom_bang`, 717-765): a
+    /// list (a leading `list` dropped), a float or a `symbol` message of 1..=[`listbox_cap`] floats and symbols.
+    /// Its header and atoms are stored, the cells past the count zeroed (so the report's compare sees the atoms
+    /// only), and the atoms leave as Pd's `outlet_list` sends them: one float a float, one symbol a `symbol`
+    /// message, a list led by a symbol with its `list` selector. A bang (its stored list, of a kind known only at run
+    /// time), `set`, any other selector and a list past the cap are refused.
+    pub(in crate::control) fn gui_listbox_q(
+        &mut self,
+        node: usize,
+        n: &crate::control::Node,
+        inlet: usize,
+        msg: &[crate::control::QAtom],
+        out: &mut Vec<crate::control::QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        use crate::control::{cerr, QAtom, QStmt, QTarget, QV};
+        let refuse = || {
+            cerr(
+                n,
+                "a message into a `listbox` other than a list, float or symbol of at most 4 atoms is not lowered \
+                 by pdlang",
+            )
+        };
+        if inlet != 0 {
+            return Err(refuse());
+        }
+        let atoms = match msg {
+            [QAtom::Sym(s), rest @ ..] if s == "list" => rest,
+            [QAtom::Sym(s), x] if s == "symbol" => std::slice::from_ref(x),
+            [QAtom::Sym(_) | QAtom::Id(_) | QAtom::Bang, ..] => return Err(refuse()),
+            m => m,
+        };
+        let cap = listbox_cap();
+        if atoms.is_empty() || atoms.len() > cap as usize {
+            return Err(refuse());
+        }
+        let mut kinds = Vec::with_capacity(atoms.len());
+        let mut vals = Vec::with_capacity(atoms.len());
+        for a in atoms {
+            match a {
+                QAtom::F(v) => {
+                    kinds.push(1);
+                    vals.push(v.clone());
+                }
+                QAtom::Id(v) => {
+                    kinds.push(2);
+                    vals.push(v.clone());
+                }
+                QAtom::Sym(s) => {
+                    kinds.push(2);
+                    vals.push(QV::K(self.syms.intern(s) as f32));
+                }
+                QAtom::Bang => return Err(refuse()),
+            }
+        }
+        let base = self.gui_list_base(node);
+        let hdr = QTarget::host_sym_header(&kinds, 0);
+        self.push(out, QStmt::Store(base, QV::K(hdr as f32)))?;
+        for k in 0..cap as usize {
+            let v = vals.get(k).cloned().unwrap_or(QV::K(0.0));
+            self.push(out, QStmt::Store(base + 1 + k as u32, v))?;
+        }
+        let mut m: Vec<QAtom> = atoms.to_vec();
+        match (m.len(), kinds[0]) {
+            (1, 1) => {}
+            (1, _) => m.insert(0, QAtom::Sym("symbol".into())),
+            (_, 2) => m.insert(0, QAtom::Sym("list".into())),
+            _ => {}
+        }
+        self.emit(node, 0, &m, out, depth)
     }
 }

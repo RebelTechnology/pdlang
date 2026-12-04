@@ -1038,9 +1038,12 @@ pub struct QGuiIn {
     pub index: u32,
     /// The box's input target, a host target ([`QTarget::gui_in`]).
     pub target: u32,
-    /// The messages of floats the target takes, as `pdlang_send`'s kind mask: bit `n` set iff it takes `n` floats
-    /// (`n` = 0: a bang, the click of a `tgl`).
+    /// The atom counts the target takes, as `pdlang_send`'s kind mask: bit `n` set iff it takes `n` atoms (`n` = 0: a
+    /// bang, the click of a `tgl`), each of a kind [`Self::kinds`] allows.
     pub mask: u32,
+    /// The kinds of atom the target takes: bit 0 a float, bit 1 a symbol (one the plan's symbol table names, its id
+    /// in the payload word). A `symbolatom` takes symbols only, a `listbox` both, every other box floats only.
+    pub kinds: u32,
     /// A float is clipped to `lo..=hi` before it is queued (sliders, radios); `None`: not clipped.
     pub range: Option<(f32, f32)>,
     /// A float is truncated to an integer before the clip (radios: the cell a click selects).
@@ -1066,6 +1069,13 @@ pub struct QGui {
     /// A `bng`: the value cell is its bang counter, reported with no atoms when it moved (not on the first call
     /// unless it moved: a bng has no value to show).
     pub bang: bool,
+    /// A `symbolatom`: its one value cell holds a symbol's id ([`QueuePlan::syms`]) as its f32 value, reported as
+    /// that symbol.
+    pub sym: bool,
+    /// A `listbox`: value cell 0 holds the header of its atoms ([`QTarget::host_sym_header`] of their kinds, id 0) as
+    /// its f32 value, cells 1.. the atoms (a float, or a symbol's id as its f32 value), 0 past the count; reported as
+    /// the header's count of atoms.
+    pub list: bool,
 }
 
 impl QueuePlan {

@@ -6,3 +6,9 @@
 384 gui 4 s:a s:b
 448 gui 4 f:7
 512 gui !2 f:1
+512 gui !2 s:nope
+576 gui 4 f:1 s:a f:2 s:b
+640 gui !4 f:1 f:2 f:3 f:4 f:5
+640 gui !4 s:nope
+704 gui 4 s:x
+768 gui 2 s:world
