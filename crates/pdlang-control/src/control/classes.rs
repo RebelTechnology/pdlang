@@ -646,6 +646,7 @@ pub(crate) fn dropped_box(patch: &Patch, n: &Node) -> Option<Warning> {
         NodeKind::Object => {
             if c.is_empty()
                 || NEVER_DROPPED.contains(&c)
+                || c == super::desugar::iemmeth::IEMMETH_REFUSED
                 || (matches!(c, "block~" | "switch~") && patch.compat.follows_pd())
                 || (NAMED_BY_ARGUMENTS.contains(&c) && !n.args.is_empty())
                 || !gui_names_empty(n)
@@ -933,6 +934,10 @@ pub(crate) fn check_node_class(
     {
         if adc_ok && n.kind == NodeKind::Object && n.name == "adc~" {
             return Ok(());
+        }
+        // libpd / pdlang mode: an IEM GUI's method that `desugar::iemmeth` refuses, named on the GUI's box.
+        if let Some((gui, why)) = super::desugar::iemmeth::refused(n) {
+            return Err(cerr(&gui, &why));
         }
         if env_ok && n.kind == NodeKind::Object && n.name == "env~" {
             return Ok(());

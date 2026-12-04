@@ -108,8 +108,8 @@ fn an_unnamed_nbx_and_hvcc_mode_keep_the_value_refusal() {
     for m in PD_MODES {
         let text = three_steps("set 0.75", false).replace("ns nr empty", "empty empty empty");
         let p = pt(&format!("{}#X connect 4 0 6 0;\n", text), m);
-        let e = refusal(&p);
-        assert!(e.contains(QUEUE_VALUE_REFUSAL), "{:?}: {}", m, e);
+        // The pd modes lower an unnamed nbx's `set` (desugar/iemmeth.rs: the body `float`'s right inlet).
+        assert!(build_queue(&desugar_gui(&p)).is_ok(), "{:?}", m);
     }
     let e = refusal(&pt(&three_steps("set 0.75", false), CompatMode::Hvcc));
     assert!(!e.contains(PD_NBX_SET_REFUSAL), "hvcc: {}", e);

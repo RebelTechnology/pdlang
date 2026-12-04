@@ -347,6 +347,8 @@ pub(crate) const HDL_VDL_REFUSAL: &str = "is vanilla Pd's old dial (`dial_new`, 
 
 pub(crate) mod dial;
 
+pub(crate) mod iemmeth;
+
 pub(crate) mod trace;
 
 /// libpd / pdlang mode: every box of a vanilla Pd alias ([`PD_CLASS_ALIASES`]) takes its target's class name, and an
@@ -1931,12 +1933,14 @@ fn desugar_gui_rewrites(patch: &Patch) -> Patch {
     let p = trace::lower_pd_traces(&dial::lower_pd_dials(&drop_unfed_symbol_atoms(p, &unfed)));
     // `-fhost-gui` last: a listed `tgl` as Pd's toggle, a listed slider at its creation value, a listed `bng` counted
     // (a patch without one is unchanged).
-    let p = super::host::lower_listed_tgls(super::vu::lower_pd_vu_receive(&lower_pd_values(
-        &lower_iemgui_init(
+    // Then the IEM GUIs' methods sent from a message box (`iemmeth`, a patch without one is unchanged).
+    let p = super::host::lower_listed_tgls(iemmeth::lower_pd_iemgui_methods(
+        patch,
+        &super::vu::lower_pd_vu_receive(&lower_pd_values(&lower_iemgui_init(
             patch,
             &lower_pd_sends(&lower_pd_msg_dollar0(&lower_pd_dollar0_msgs(&p))),
-        ),
-    )));
+        ))),
+    ));
     super::host::lower_listed_bngs(super::host::start_listed_sliders(p))
 }
 
