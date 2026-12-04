@@ -139,7 +139,10 @@ fn line_tilde_ramp_time_inlet_on_the_queue() {
         let (inv, _) = q.run_cell(48000.0, 960, c + 7);
         assert_eq!((target[10], retarget[10].to_bits()), (1.0, 37), "{mode:?}");
         assert_eq!((target[900], retarget[900].to_bits()), (0.5, 0), "{mode:?}");
-        assert!(inv.iter().all(|v| *v == 0.0), "{mode:?}: reset by the float");
+        assert!(
+            inv.iter().all(|v| *v == 0.0),
+            "{mode:?}: reset by the float"
+        );
     }
 }
 
@@ -167,8 +170,7 @@ fn delay_ft1_into_the_left_inlet_on_the_queue() {
                 #X connect 0 0 1 0;\n#X connect 1 1 2 0;\n#X connect 1 0 3 0;\n#X connect 2 0 4 0;\n\
                 #X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n#X connect 6 0 7 0;\n";
     for mode in MODES {
-        let mut p =
-            parse_patch(&format!("#N canvas 0 0 450 300 10;\n{body}")).expect("parses");
+        let mut p = parse_patch(&format!("#N canvas 0 0 450 300 10;\n{body}")).expect("parses");
         p.compat = mode;
         let e = ControlPlan::build_mode_lift(&insert_binop_vars(&p), false, true).unwrap_err();
         assert!(e.contains("symbol atom `ft1`"), "{mode:?}: {e}");
