@@ -1697,7 +1697,7 @@ of HeavyTest.pd and two probes: `hvcc_gen_C.txt`.
   through control edges into (a) a `sig~` — including the `sig~ 0` / `sig~ <k>` pdlang inserts for pd2hv's `var` at a
   vanilla signal binop inlet fed only by control ([P1] [P2]; hv2ir `fc`, [V2]) — or (b) the frequency inlet of an `osc~`
   with no signal there (its inner phasor is `__phasor_k~f`, [V3]). Any other coupling keeps PARAM_SIGNAL_REFUSAL; a
-  run-time message into an osc~'s phase inlet is QUEUE_OSC_PHASE_REFUSAL; a binop inlet fed by a signal AND control is
+  run-time message into an osc~'s phase inlet sets its phase cells (docs/HVCC-SCOPE.md "Phase messages"); a binop inlet fed by a signal AND control is
   refused with hvcc's own cause (MIXED_INLET_REFUSAL: hvcc rejects it).
   *Cycle 88 (B99 (b)):* a MIDI patch (a MIDI input object, a user `[r __hv_<x>in]` or a MIDI output object) whose control
   part meets the signal graph takes the SAME coupling rules and the same cells (`control::plan::midi_signal_plan`): a host

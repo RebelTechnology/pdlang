@@ -54,8 +54,8 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   below). `refused <text>` passes when pdlang refused the patch with a diagnostic holding `<text>`; `warned
   <text>` is its mirror for a box pdlang drops instead (the `dropped-box` warning): it passes when the patch compiled
   with a warning holding `<text>` (`ctlvec-test-tabread_no_args-hvcc`). Both read the row's `.log` and take a
-  `deviations.tsv` line. The driver wraps a long diagnostic at a space, or inside a word when no space is near, and
-  where it breaks moves with the patch's path: in both checks a line break reads as a space or as nothing. `compiles`
+  `deviations.tsv` line. The driver prints each message whole on its line and each note as a fact of its own (it
+  wraps only on a terminal, docs/CLI.md "Diagnostics"); in both checks a line break still reads as a space or as nothing. `compiles`
   passes when the compile exited 0 (the row's `.log`): it judges that the patch builds, not what it does, takes no
   `deviations.tsv` line, and `tools/coverage.py` counts it, as `refused`, as no behaviour (`cases/vanilla.mk`,
   below). `trace-trim` is `trace` with the spaces at the end of each line not compared
@@ -66,7 +66,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   (Pd prints 6 significant digits, so an ulp can move the last digit: `1e-5`). The audio checks `exact` and `snr`
   hold the same NaN rule: a NaN sample equals any NaN sample, an infinity only itself (`snr` is taken over the
   samples finite on both sides). `python3 tests/checks/_dsp.py --self-test` tests these compares and runs `refused`
-  / `warned` on logs broken inside a word (the `tests` leg runs it).
+  / `warned` on the driver's logs and on one a terminal broke inside a word (the `tests` leg runs it).
 - `patches/`: the test patches, one folder per row family: `patches/<family>/` holds the patches of
   `cases/<family>.mk`, their `.events` files and the abstractions they load (Pd and pdlang
   look for an abstraction in the patch's own folder). A row's output and its goldens depend on the abstractions its

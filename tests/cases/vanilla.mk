@@ -1887,9 +1887,7 @@ pvan_cos_t_a-hvcc pvan_cos_t_a-libpd pvan_cos_t_a-pdlang:
 	compiles $@ $^
 
 # [osc~]
-pvan_osc_t-hvcc:
-	refused $@ $^ 'osc~ (object 4) inlet 1 is connected (from object 0): only a constant osc~ <f> or loadbang-schedule messages into its frequency / phase inlets are supported (a signal-rate osc~ input is not)'
-pvan_osc_t-libpd pvan_osc_t-pdlang:
+pvan_osc_t-hvcc pvan_osc_t-libpd pvan_osc_t-pdlang:
 	compiles $@ $^
 pvan_osc_t_a-hvcc pvan_osc_t_a-libpd pvan_osc_t_a-pdlang:
 	compiles $@ $^

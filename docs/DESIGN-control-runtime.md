@@ -1700,7 +1700,8 @@ before the compare-bin; logs). As built and measured:
    MIXED_INLET_REFUSAL (hvcc's own cause, it rejects a mixed binop inlet). `build_queue` allocates each target's state cell
    first; `QSim` lowers a float into a sig~ as `QStmt::Store(cell, v)` ([S1]; a bang / symbol is ignored) and into an
    osc~'s frequency inlet as `QStmt::SetInc { cell, f }` (`(int32)(f * (2^32 / sr))`, double product, run-time sr, [S3]);
-   a message into an osc~'s phase inlet is refused (QUEUE_OSC_PHASE_REFUSAL; hvcc accepts, r59_01). `ControlPlan.sigs` /
+   a message into an osc~'s phase inlet sets its phase cells (Rule E below; r59_01 is the row `hvph_r59_01_param_to_osc_phase`
+   of `tests/cases/hvphase.mk`). `ControlPlan.sigs` /
    `.oscs` list the targets so the signal walk treats them as message-driven (`Signal::Ctl`); a bare queue-driven `osc~`
    starts at frequency 0 (hvcc's `sPhasor_k_init(.., 0.0f, ..)`; the static path keeps its "no numeric freq arg" refusal).
 4. **lower.** The cells live in the queue block (STATE-ABI "Run-time control into the signal graph"); `pdlang_init` writes
@@ -1990,13 +1991,16 @@ census). All three rules are on the run-time queue only; every static / timed pa
    key region `usize::MAX / 256`); `Signal::RPole` reads b (and lop~'s k) and `Signal::HipGain` reads g from it -- the
    `__var~f` values hvcc's `__hv_rpole_f` / `__hv_mul_f` read every sample [V1] [R2]. The lop~ / hip~ arms accept the
    inlet-1 edge only for such a node.
-2. **Rule E: a constant phase into `osc~`.** Targets: `q_osc_phase_target` (a SIGNAL frequency -- every inlet-0 edge from
+2. **Rule E: a phase into `osc~`.** Targets: `q_osc_phase_target` (a SIGNAL frequency -- every inlet-0 edge from
    a signal object -- and >= 1 control edge into inlet 1: `__phasor~f`, sPhasor_onMessage [O4]) and the cycle-59 k-rate
    osc~ with a phase edge (`__phasor_k~f`, sPhasor_k_onMessage [O5]). Two cells `[bits, flag]` per such osc~
-   (`QueuePlan::phase_cells`). A float CONSTANT p: `bits = phasor_phase_bits(p)` (the static fold: hvcc's f32 wrap loops,
-   then `(u32)(p * 2^32)` in double) as `SetBits` + `Store(flag, 1)`; a p that wraps to exactly 1.0 or is not finite is
-   `QUEUE_OSC_PHASE_WRAP_REFUSAL`; a RUN-TIME value keeps `QUEUE_OSC_PHASE_REFUSAL` (B26: the wrap loops are not lowered at
-   run time -- honest limit, r59_01 unchanged); a bang / symbol is ignored. Each sample, right after its due messages and
+   (`QueuePlan::phase_cells`). A float CONSTANT p: `bits = phasor_phase_bits(p)` (the static fold of hvcc's f32 wrap loops,
+   then `(u32)(p * 2^32)` in double) as `SetBits` + `Store(flag, 1)`; a RUN-TIME value: `HvPhase { cell, f }` +
+   `Store(flag, 1)`, the same conversion at run time with no loop (for |p| < 2^24 the loops end at one f32 rounding of the
+   exact wrap, `p - floor(p)` for p < 0, `(p - ceil(p)) + 1` for p > 1). Where hvcc's C is undefined -- a wrap that ends at
+   exactly 1.0, a NaN, an infinity, |p| >= 2^24 (hvcc's loops may never end) -- the phase is 0, as hvcc's native build
+   converts the cases it renders (docs/HVCC-SCOPE.md, "Phase messages"; `tests/cases/hvphase.mk`). A bang / symbol is
+   ignored. Each sample, right after its due messages and
    BEFORE the k-rate oscillator kernels, a set flag copies the bits into the oscillator's phase and clears ([O6]: the
    sample's output is the current phase). The increment is untouched. This is hvcc mode's rule; the pd modes store any
    float and apply Pd's phase (section 89).
@@ -2660,12 +2664,11 @@ ChiptuneGroovebox).
    `q_has_phase_edge` covers a `phasor~`, so `build_queue` allocates its phase cell pair; `qsim.rs` already routed an `osc_cell`
    node's inlet 1 to `phase_msg`; the signal side (`lower/abi.rs` `phase_words`, `rt.rs`) is generic over the phase slot and needed
    no edit. A host-less patch (a `metro`, a `del` chain, a counter) enters the queue through `c63_queue_entry`, which now also
-   admits a patch with a queue-driven `phasor~` (the corpus-errors row r60_02 retired: lowered + MATCH, audio inf / inf). Only a
-   CONSTANT phase is lowered (a message box's float, a folded constant): a phase only known at run time (a host parameter straight
-   into inlet 1) needs hvcc's unbounded wrap loops, and a constant that wraps to exactly 1.0 makes `(uint32)(p * 2^32)` undefined;
-   both are refused with `phasor~`'s own texts (`QUEUE_PHASOR_PHASE_REFUSAL`, `QUEUE_PHASOR_PHASE_WRAP_REFUSAL`; the osc~ texts are
-   pinned, B26). A signal edge into either inlet still means `__phasor~f`, which is not queue-lowered. Both texts are hvcc
-   mode's: the pd modes lower every float (section 89).
+   admits a patch with a queue-driven `phasor~` (the corpus-errors row r60_02 retired: lowered + MATCH, audio inf / inf). Its
+   phase messages follow Rule E above: a constant as `SetBits`, a value only known at run time (a host parameter straight into
+   inlet 1) as `HvPhase`, phase 0 where hvcc's C is undefined (the OWL library patch modulAtron, MATCH). A signal edge into either
+   inlet still means `__phasor~f`, which is not queue-lowered. This is hvcc mode's rule: the pd modes lower every float as Pd
+   does (section 89).
 4. **`clip~` (the further target).** libs/pd/clip~.pd is `inlet~ -> [min~ $2] -> [max~ $1] -> outlet~` with inlet 1 into the max~'s
    right inlet and inlet 2 into the min~'s (CS20). `control::expand_clip_controls` (before `insert_binop_vars`, at the three places
    that run the front-end rewrites) turns a `clip~` with control edges into inlet 1 / 2 (signal edges only into inlet 0, numeric or
@@ -2676,9 +2679,9 @@ ChiptuneGroovebox).
    wasm + ARM): all PASS, aN = aW = inf, aG MATCH; master refuses every one (`logs/`). compare-bin vs master: corpus.txt 2472 /
    2472 identical, corpus-negative 336 / 336, corpus-errors 1272 identical + the 6 diagnostics of the one new row (c95n), rc scan 0 /
    293. FascinationMachine I-V: native objects IDENTICAL on all five, ARM identical for I, II-V identical under the same seeds.
-6. **Limits.** A `phasor~` whose phase is a run-time value is refused (c95n, modulAtron and SlowCollapse's `r` -> inlet 1); a
-   host receive WITH an in-patch sender into inlet 1 compiles only when the sender's value is a folded constant (c95i), otherwise
-   the receive loses its host input with the B102 warning. `lop~` / `hip~` inlet 0, `osc~` inlet 0 fed by `r` / `random`, `adc~`,
+6. **Limits.** A `phasor~` whose phase is a run-time value was refused here (c95n, modulAtron and SlowCollapse's `r` -> inlet
+   1), and a host receive WITH an in-patch sender into inlet 1 lost its host input with the B102 warning (c95i); both lower
+   now (Rule E, `HvPhase`; c95n is `tests/cases/hvphase.mk`'s `hvph_c95n_runtime_phase`). `lop~` / `hip~` inlet 0, `osc~` inlet 0 fed by `r` / `random`, `adc~`,
    `delread~` / `delwrite~` and `tabwrite~` inlets keep their refusals.
 
 ## 46. The pd-mode pending bound: a pool sized to the proof, Pd's ms periods, the phase split (cycle 125, B77)

@@ -167,7 +167,8 @@ Evidence: `35ea9b65:harness/evidence/line-cycle35.txt`.
   with `,` / `;`, control fan-out, more than one `loadbang`, a `del` touched from more than one dispatch
   (self-retriggering / re-armed by a later `del`), `del` time units, `line~` creation args, `t` casts
   other than a/b/f, messages into a signal-rate `phasor~`'s frequency inlet, a signal into `line~` or
-  a `phasor~` phase inlet, a phase that wraps to exactly 1.0 (C UB), more than 64 scheduled bangs.
+  a `phasor~` phase inlet, more than 64 scheduled bangs. (A phase that wraps to exactly 1.0, C UB, was refused here too;
+  hvcc mode now lowers it as phase 0, docs/HVCC-SCOPE.md "Phase messages".)
 - **Not changed:** `dac~` channel args are still ignored (inlet k = output channel k); a `dac~ 1`
   patch renders hvcc's channel 0 on pdlang's L with R = +0.0 (the shims are fixed stereo). The SIMD
   hvcc variants (section 6) remain unmodelled.
@@ -198,8 +199,8 @@ Evidence: `35ea9b65:harness/evidence/dacargs-cycle36.txt` (+ `dacargs-cycle36/`)
   (`CtlOp::PhasorFreq` / `PhasorPhase`) on the osc~'s phase slot, and its output is the unchanged osc~
   kernel with the increment read from a mutable cell. Hard errors: a SIGNAL into either osc~ inlet (was
   silently ignored before cycle 36), any other incoming edge on a non-schedule osc~, a message into
-  sig~ inlet ≥ 1 / osc~ inlet ≥ 2, a message-driven sig~ with a non-numeric / multi creation arg, an osc~
-  phase that wraps to exactly 1.0 (C UB).
+  sig~ inlet ≥ 1 / osc~ inlet ≥ 2, a message-driven sig~ with a non-numeric / multi creation arg (and then an
+  osc~ phase that wraps to exactly 1.0, C UB, which hvcc mode now lowers as phase 0: docs/HVCC-SCOPE.md "Phase messages").
 - **Measured:** 5 dac~ probes + 7 sig~/osc~ probes × 48000/480/100, 44100/37/300, 48000/1/3000,
   96000/64/500, ctx partition 1,7,64,480,13: 48/48 rows inf / 0 differing (native render + ctx vs native
   hvcc, wasm render + ctx vs emcc), fma == hvcc, 0 fast-math, ARM link OK, 0 `.f64`; 2 `dac~ 1` mono
