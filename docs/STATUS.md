@@ -360,6 +360,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | An `r~` / `catch~` that Pd's DSP order runs before its `s~` / `throw~` reads the previous block | PASS |
 | An `r~` / `catch~` with no connected `s~` / `throw~` of its name reads zero, an `unsent-receive` warning at the box (hvcc mode: refused) | PASS |
 | An init `hsl` `vsl` `tgl` `nbx` `hradio` `vradio` starts at its saved value, sends its current value at load (cross-canvas order: open) | PASS |
+| The IEM GUIs' editor methods (`color` `delta` `pos` `size` `label*` `orientation`) and `vu`'s: no output, as Pd's | PASS |
 | `biquad~` as Pd's `sigbiquad_list`: a missing creation-arg coefficient is 0 (hvcc mode keeps ff1's default 1) | PASS |
 | `mtof` as Pd's: 0 at <= -1500, clamped to 1499, `exp` in double, static and run-time | PASS |
 | `ftom` as Pd's: -1500 at <= 0, `log` in double, static and run-time | PASS |
