@@ -166,6 +166,11 @@ ctlprobe-t3_pipe_pending_flush_slots-hvcc: golden/hvcc/ctlprobe-t3_pipe_pending_
 	exact $@ $^
 	trace $@ $^
 
+# Loadbang order: a sub-patch's loadbang fires before its parent's, the parent's in box order.
+ctlprobe-t4_loadbang_subpatch_depth-hvcc: golden/hvcc/ctlprobe-t4_loadbang_subpatch_depth.out
+	exact $@ $^
+	trace $@ $^
+
 ctlprobe-c1_del_retrigger_rightinlet-hvcc: golden/hvcc/ctlprobe-c1_del_retrigger_rightinlet.out
 	exact $@ $^
 	trace $@ $^
