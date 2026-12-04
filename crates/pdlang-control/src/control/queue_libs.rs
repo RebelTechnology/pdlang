@@ -490,8 +490,8 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
         // `super::msg::pd_inlet_method`): sent into the left inlet it is that inlet's message.
         let t = match x.name.as_str() {
             _ if !(p.compat.follows_pd() && x.kind == NodeKind::Object) => t,
-            "delay" | "metro" | "line" => pd_inlet_method_front(t, "ft1", true),
-            "timer" => pd_inlet_method_front(t, "bang2", false),
+            "delay" | "metro" => pd_inlet_method_front(t, "ft1", true),
+            // `line` and `timer` are one primitive each: `qsim.rs` reads the selector there.
             _ => t,
         };
         let org = origin

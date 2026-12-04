@@ -2945,8 +2945,14 @@ impl<'a> QSim<'a> {
                     c
                 }
             };
+            // `bang2` sent by name into the left inlet is the right inlet's bang (`super::msg::pd_inlet_method`).
+            let bang2 = matches!(msg, [QAtom::Sym(s), ..] if s == "bang2");
             return match inlet {
-                0 => self.push(out, QStmt::PdTimerSet(c)),
+                0 if !bang2 => self.push(out, QStmt::PdTimerSet(c)),
+                0 => {
+                    let v = self.let_(out, QE::PdTimer(c))?;
+                    self.emit(node, 0, &[QAtom::F(v)], out, depth)
+                }
                 1 => {
                     let v = self.let_(out, QE::PdTimer(c))?;
                     self.emit(node, 0, &[QAtom::F(v)], out, depth)
@@ -4571,6 +4577,16 @@ impl<'a> QSim<'a> {
         match inlet {
             0 => {
                 let atoms: &[QAtom] = match msg {
+                    // `ft1` sent by name into the left inlet is `line_ft1` (`super::msg::pd_inlet_method`: no argument
+                    // is 0, a symbol one is Pd's "bad arguments", no call).
+                    [QAtom::Sym(s), rest @ ..] if s == "ft1" => {
+                        let v = match rest.first() {
+                            None => QV::K(0.0),
+                            Some(QAtom::F(v)) => v.clone(),
+                            Some(_) => return Ok(()),
+                        };
+                        return self.pd_line_msg(n, node, c, 1, &[QAtom::F(v)], out, depth);
+                    }
                     [QAtom::Sym(s), ..] if s == "stop" => {
                         self.push(out, QStmt::PdLineStop(c))?;
                         return self.emit(node, 1, &[QAtom::Sym("clear".into())], out, depth);

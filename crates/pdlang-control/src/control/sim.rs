@@ -52,14 +52,18 @@ pub(super) const PD_NO_BANG_CLASSES: &[(&str, Option<&str>)] = &[
     ("wrap", None),
     // The pd modes' stripnote template: its inlet feeds a `t a a`; its right inlet an `unpack`.
     ("stripnote", Some("t")),
-    // hvcc's makenote.pd: its left inlet feeds an `unpack f f f`, expanded into one `__slice` per outlet; its
-    // right inlets feed `f` boxes.
-    ("makenote", Some(HV_SLICE)),
+    // The pd modes' makenote template (`LIB_MAKENOTE_PD`): its left inlet feeds a `route stop clear`, whose entry is
+    // its `__switchcase` (`expand.rs`'s route arm); its right inlets feed `f` boxes.
+    ("makenote", Some(PD_MAKENOTE_ENTRY)),
     // Not `sig~`: the pd modes put a `sig~` of their own in front of a message-fed signal inlet (`+~`'s right inlet,
     // `lop~`'s cutoff, ...), which stands for that object's inlet and is not told from a user's `sig~` here; a bang
     // there is Pd's post of that object or its inlet.
     ("line~", None),
 ];
+
+/// The node a pd-mode `makenote`'s left inlet feeds: its `route stop clear`'s `__switchcase` ([`HV_SWITCH`] and
+/// ` route`, as `expand.rs` names a route's).
+const PD_MAKENOTE_ENTRY: &str = "@hv __switchcase route";
 
 /// [`PD_BANG_DISPATCH_REFUSAL`] for a class of [`PD_NO_BANG_CLASSES`].
 fn pd_no_bang_dispatch_refusal(class: &str) -> String {
