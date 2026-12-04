@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 362
+Last updated: cycle 364
 
 ## Legend
 
@@ -352,10 +352,11 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `vcf~`'s qinv / ampcorrect (libpd and pdlang mode): computed only when q's bits change (a NaN q too), bit for bit with Pd's per-block values | PASS |
 | `lop~` / `hip~` as Pd's `siglop_perf_scalar` / `sighip_perform`: Pd's coefficients, a cutoff from its block on, `hip~ 0` passes, the block-end flush | PASS |
 | A signal inlet with no connection reads Pd's zeros (`lop~` `abs~` `cos~` `mtof~` `biquad~`, `vcf~`'s centre, a `delwrite~`, a sub-patch `inlet~`) | PASS |
-| `bp~` as Pd's `sigbp`: fc / q defaults 0, Pd's coefficients at the DSP rate, a run-time fc (list: its first float), the block-end flush | PASS |
+| `bp~` as Pd's `sigbp`: fc / q defaults 0, Pd's coefficients at the DSP rate, a run-time fc or q (list: first float), the block-end flush | PASS |
 | A float into a signal inlet of `vcf~` (0, 1), `samphold~` (0, 1), `bp~` (0) with no signal there is its Pd scalar, from 0 (p340) | PASS |
 | `rpole~` `rzero~` `rzero_rev~` as Pd's: a creation arg is the coefficient while inlet 1 has no signal, `rpole~`'s block-end flush | PASS |
 | `cpole~` `czero~` `czero_rev~` as Pd's kernels: their operation order, the creation args, `cpole~`'s block-end flush | PASS |
+| Pd's filter methods: the raw filters' `set` / `clear`, `samphold~`'s `set` / `reset`, `bp~`'s `ft1` / `ft2`, `vcf~`'s `ft1` | PASS |
 | An `r~` / `catch~` that Pd's DSP order runs before its `s~` / `throw~` reads the previous block | PASS |
 | An `r~` / `catch~` with no connected `s~` / `throw~` of its name reads zero, an `unsent-receive` warning at the box (hvcc mode: refused) | PASS |
 | An init `hsl` `vsl` `tgl` `nbx` `hradio` `vradio` starts at its saved value, sends its current value at load (cross-canvas order: open) | PASS |
