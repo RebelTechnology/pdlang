@@ -7,8 +7,8 @@ import). An editor's interactive preview (pd-editor's wasm preview) then needs n
 boxes written into the patch. It builds on host ABI 2 (docs/DESIGN-host-abi.md: the atom type, the host node, index
 addressing, the kind mask, the pending cap, `pdlang_send`'s timing). Section 6 is the build plan; its steps G0 (the
 flag and the box table), G1 (the oracle and the suite's GUI events), G2 (the displayed value), G3a (the user action
-of the float boxes and the `msg` click) and G3b (the `bng`, the old dials, a GUI with its init flag) are built, the
-others are not.
+of the float boxes and the `msg` click), G3b (the `bng`, the old dials, a GUI with its init flag) and G3c (the
+`symbolatom`, the `listbox`, ELSE's `knob`) are built; G4 (the documents and the whole check) is not.
 
 Every Pd behaviour below is cited as `src/<file>.c:<line>` of Pd 0.56-5 at f009fd8d (`sh harness/pd_src.sh`). The
 oracle mechanism of section 5 was probed in libpd in the CI image: the driver, its patch and its log are in the loop's
@@ -484,8 +484,59 @@ The `.text` is the queue's code for the patch (a dial's
 graph is about 25 boxes), the input target and the entry points. `phg_tgl`'s second `tgl` gains its target and
 display entry: +356 / +252 B of `.text`, no ctx (the pool was there).
 
-**G3c** (not built): `symbolatom`, `listbox` (the symbol lookup shared with `pdlang_send`) and ELSE's `knob`; row
-`phg_atoms`.
+**G3c** (built): the `symbolatom`, the `listbox` and ELSE's `knob`. A listed `symbolatom` with no send / receive
+name becomes Pd's `[symbol]` (`control/hostgui.rs` `lower_listed_atom_boxes`, the last of `desugar_gui`'s
+rewrites): it stores the symbol it is sent and outputs it, as `gatom_symbol` does, starts at the empty symbol and
+outputs it on a bang; its value cell is the `[symbol]`'s, a symbol's id (`QueuePlan::syms`) as its f32 value. A
+listed `listbox` with no name and no incoming connection (only the host fills it) becomes a `[t a]` tagged for the
+queue, which `with_gui_sources` names `@gui listbox` before the expansion (the class check and the drop passes see
+a box that passes its input on); the queue lowers a message into it (`QSim::gui_listbox_q`: a list, float or
+`symbol` message of 1..N atoms, N `--max-host-atoms` up to 4) as `gatom_list`: N + 1 value cells, the header of the
+atoms' kinds (`QTarget::host_sym_header` with id 0) as its f32 value and the atoms (a float, a symbol's id), the
+cells past the count zeroed so the report's bitwise compare sees the atoms only, then the atoms out as
+`outlet_list` sends them (one float a float, one symbol a `symbol` message, a list led by a symbol with `list`).
+A named atom box, a `listbox` fed in the patch and a bang into the `listbox` (its stored list, of a kind known only
+at run time) are lowered, refused or dropped as without the flag. The input targets (`QSim::gui_input_targets`):
+the `symbolatom` one arm, `symbol` with the payload word's id; the `listbox` one arm per count and kinds of atoms
+(30 at N = 4). `QGuiIn::kinds` says which atoms a box takes (float, symbol); `pdlang_gui_input` (`lower/abi/
+hostgui.rs` `emit_gui_input`) then reads a per-box kinds word (`hg.kinds`, emitted only for a plan with such a
+box), looks a symbol up in the plan's table (`pdlang_q_symid`, shared with `pdlang_send`; an unknown symbol is
+refused until the run-time pool S6), builds the header from the atoms' kinds and queues it with them
+(`pdlang_q_push` then takes a header). The report (`build_gui_report`) marks a `symbolatom`'s row (bit 30 of its
+count word) and a `listbox`'s (bit 29): the first is called with one symbol atom, the string of the plan's symbol
+table (`pdlang_qsyms`), the second with the header's count of atoms, each a float or a symbol. A `knob` is lowered
+as a slider is (`float 0`, `GUI_FLOAT_LIBS`): its float is clipped to its record's range in either order
+(`gui_input_clip`, `knob_range`: arguments 2 and 3; not in the infinite mode, argument 12 `x_circular` 2, nor for a
+range of equal ends or a record of flags), and it starts at its load value (argument 5) clipped to the range. Its
+float method sets and outputs it. Under the flag, a `desugar_gui` run before the lowering set the box table (the
+driver's receive checks, `host::without_unexposed_recvs` and `compile.rs` `warn_unused_host_receives`) keeps its
+warnings (`host::gui_table_pending`): it does not know which boxes are listed, and the lowering's own run warns.
+Rows on: `phg_atoms` (libpd and pdlang, exact and trace; every `phg_*` row passes, none is `#off`), whose patch names
+the symbols its events send (a loadbang's `symbol ...` messages into a `[symbol]`'s right inlet). `knob` has no row
+(no oracle). The unit test: `lower/abi/hostgui_tests.rs`
+(`the_atom_boxes_take_symbols_and_lists_and_a_knobs_float_is_clipped`). Without the flag the objects are unchanged
+(the 22 `tests/patches/hostabi/` and 20 `tests/patches/hostgui/` patches in libpd and pdlang mode: every object both
+sides build is the same); with it only `phg_atoms` changed.
+
+Measured cost (thumbv7em, `-fhost-gui --host-receive-all` on G3b's build and on G3c's of the same patch; `.text` as
+`arm-none-eabi-size` counts it, rodata included; the loop's `.10km/evidence/cycle363-worker1-h66b12ij/`, `cost.sh`,
+`cost.log`, `cost2.log`):
+
+| patch | mode | IN boxes with a target | ctx bytes | `.text` bytes |
+|---|---|---|---|---|
+| `phg_atoms` | libpd / pdlang | 2 -> 4 | 9344 -> 9408 / 9360 -> 9424 | 2299 -> 14851 / 2535 -> 12271 |
+| `[symbolatom] -> [print]` | libpd / pdlang | 0 -> 1 | 16 -> 9344 / 16 -> 9360 | 281 -> 2079 / 281 -> 2251 |
+| `[listbox] -> [print]` | libpd / pdlang | 0 -> 1 | 16 -> 9376 / 16 -> 9392 | 278 -> 11844 / 278 -> 9440 |
+| `[knob 50 0 127 ...] -> [print]` | libpd / pdlang | 0 -> 1 | 16 -> 9344 / 16 -> 9360 | 275 -> 2085 / 275 -> 2277 |
+
+On G3b's build these boxes had no target and no display entry (`phg_atoms`' floatatom and message box had theirs).
+The ctx step is again the host message pool, which a patch gets with its first input target, plus a box's cells: a
+`symbolatom` 12 B (value, `shown`, `ts`), a `listbox` 8 (N + 1) + 4 = 44 B at N = 4, section 4's estimate. The
+`listbox`'s `.text` (about 9-11.5 KB) is its 30 arms, each storing N + 1 cells and sending a list of its own kinds to
+the print: a list's kinds are known only at run time and each downstream message is compiled for its kinds. A
+`symbolatom` or `knob` costs about what a slider does (the symbol lookup, about 600 B in section 4, is shared).
+
+G4, the documents and the whole check, is next.
 
 **G4: the documents and the whole check.** docs/STATE-ABI.md "Host GUI" (table, calls, import, order, coalescing),
 docs/CLI.md, docs/USER-GUIDE.md (an editor host), docs/DESIGN-compat.md rows for any deviation the steps recorded,

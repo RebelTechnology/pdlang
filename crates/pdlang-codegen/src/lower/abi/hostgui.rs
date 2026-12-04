@@ -282,7 +282,9 @@ const LIST_ENTRY: u32 = 1 << 29;
 /// from its shown cells (every box on the first call, the plan's `gui_first` cell 0), copies the value to the shown
 /// cells and calls the host import `void pdlang_host_gui(ctx, int32_t index, uint32_t ts, const pdlang_atom *atoms,
 /// int32_t n)` with the value as `n` float atoms and the ts of its last change; a `bng`'s entry ([`BANG_ENTRY`]) is
-/// its bang counter, reported with no atoms when it moved (on the first call too only when it moved). The builder is left where it was.
+/// its bang counter, reported with no atoms when it moved (on the first call too only when it moved); a
+/// `symbolatom`'s ([`SYM_ENTRY`]) and a `listbox`'s ([`LIST_ENTRY`]) atoms are typed ([`emit_typed_atoms`]). The
+/// builder is left where it was.
 pub(crate) fn build_gui_report<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
@@ -768,9 +770,11 @@ fn emit_typed_atoms<'ctx>(
 /// - `int32_t pdlang_gui_input(void *ctx, int32_t index, double delay_ms, const pdlang_atom *atoms, int32_t n)`:
 ///   answers 0 for an index out of range, a box without an input target (an OUT-only box, a class whose action is
 ///   not lowered), a `msg` box, `n` past `--max-host-atoms`, a count the target does not take (the entry's kind
-///   mask: a slider takes 1 float, a `tgl` also none, its click), an atom that is not a float, and a full pending
-///   pool (`pdlang_q_push`); otherwise it clips a float to the box's range (a radio's truncated to an integer first,
-///   section 3 "Clipping"), queues the message at the target and answers 1.
+///   mask: a slider takes 1 float, a `tgl` also none, its click), an atom of a kind the box does not take (a float
+///   box takes floats, a `symbolatom` a symbol, a `listbox` both: `hg.kinds`), a symbol the plan's table does not
+///   name, and a full pending pool (`pdlang_q_push`); otherwise it clips a float to the box's range (a radio's
+///   truncated to an integer first, section 3 "Clipping"), queues the message at the target (with the header of its
+///   atoms' kinds where a box takes symbols) and answers 1.
 /// - `int32_t pdlang_box_click(void *ctx, int32_t index, double delay_ms)`: answers 0 for any box but a `msg` and a
 ///   full pool; otherwise it queues a bang at the box's target (which runs it as a float 0 into the box) and answers 1.
 ///

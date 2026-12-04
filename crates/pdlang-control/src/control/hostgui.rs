@@ -571,10 +571,11 @@ pub(crate) const GUI_SOURCE: &str = "@gui input";
 
 /// `-fhost-gui`, before the queue's expansion (`build_queue.rs` `bq_graph`): `p` with one source box per listed IN
 /// box whose user action the queue lowers ([`input_gui_boxes`]), a [`GUI_SOURCE`] box of the box's table index wired
-/// into the box's inlet, so the expansion connects it to whatever takes that inlet (a slider's value object, a
-/// `floatatom`'s `f`; a listed `tgl`'s `[route bang set]`, [`lower_listed_tgls`]) and the box's input target sends
-/// out of it ([`QSim::gui_input_targets`]). Nothing sends into a source. `None` when there is no such box (every
-/// build without the flag).
+/// into the box's inlet, so the expansion connects it to whatever takes that inlet (a slider's or knob's value object,
+/// a `floatatom`'s `f`, a `symbolatom`'s `[symbol]`; a listed `tgl`'s `[route bang set]`, [`lower_listed_tgls`]) and
+/// the box's input target sends out of it ([`QSim::gui_input_targets`]). A lowered `listbox`'s tagged box is named
+/// [`GUI_LISTBOX`] here, its table index its argument. Nothing sends into a source. `None` when there is no such box
+/// (every build without the flag).
 pub(crate) fn with_gui_sources(p: &Patch) -> Option<Patch> {
     use crate::control::{Arg, Edge, Node, NodeKind};
     let boxes: Vec<GuiBox> = input_gui_boxes()
@@ -590,8 +591,9 @@ pub(crate) fn with_gui_sources(p: &Patch) -> Option<Patch> {
         let node = b.node.expect("a node");
         // A listed `tgl` lowered as Pd's toggle takes its inlet's messages at the generated `[route bang set]` that
         // feeds its `[f]` ([`lower_listed_tgls`]); every other box at its own inlet, while its node is the box's
-        // value object (`desugar_gui`: `float` for an IEM GUI, `f` for a `floatatom`), the `msg` box, a listed
-        // `bng`'s `[t b b]` ([`lower_listed_bngs`]) or an old dial's route ([`dial_parts`]). A float GUI with its init
+        // value object (`desugar_gui`: `float` for an IEM GUI or `knob`, `f` for a `floatatom`, `[symbol]` for a
+        // `symbolatom`), the `msg` box, a listed `bng`'s `[t b b]` ([`lower_listed_bngs`]), an old dial's route
+        // ([`dial_parts`]) or a `listbox`'s tagged box ([`lower_listed_atom_boxes`]). A float GUI with its init
         // flag set is moved to other nodes by the init lowering (`lower_iemgui_init`) and takes no input yet.
         let entry = if b.cls == "tgl" {
             let Some(v) = gui_value_node(p, &b) else {
@@ -728,9 +730,9 @@ pub(crate) fn gui_start_value(cls: &str, n: &crate::control::Node) -> Option<f32
     }
 }
 
-/// libpd / pdlang mode under `-fhost-gui`: each listed slider whose body is still `desugar_gui`'s `float 0` starts at
-/// its creation value ([`GuiBox::start`], `x_min`), the value Pd outputs on a bang and the host is shown first. A
-/// patch without such a box is returned unchanged.
+/// libpd / pdlang mode under `-fhost-gui`: each listed slider or `knob` whose body is still `desugar_gui`'s `float 0`
+/// starts at its creation value ([`GuiBox::start`]: a slider's `x_min`, a knob's clipped load value), the value it
+/// outputs on a bang and the host is shown first. A patch without such a box is returned unchanged.
 pub(crate) fn start_listed_sliders(patch: Patch) -> Patch {
     use crate::control::{Arg, NodeKind};
     if !patch.compat.follows_pd() {
@@ -872,6 +874,9 @@ impl<'a> QSim<'a> {
     /// (the click, `toggle_bang`'s flip). A `bng` takes only a bang, its click (`bng_click`: a bang out, counted,
     /// [`lower_listed_bngs`]), so a float into it is refused. A `msg` box's target takes a
     /// bang, `pdlang_box_click`'s message, and runs it as `message_click`'s float 0 into the box (src/g_text.c:487-505).
+    /// A `symbolatom`'s takes one symbol (its id in payload word 0), sent as `symbol <id>` into its `[symbol]`
+    /// (`gatom_symbol`); a `listbox`'s one list per count (1..=[`listbox_cap`]) and kinds of atoms (`gatom_list`,
+    /// [`QSim::gui_listbox_q`]); an ELSE `knob`'s a float, as a slider's.
     /// A box whose arms do not build (a class the queue refuses here), or past the target budget, has no target and
     /// `pdlang_gui_input` answers 0 for it; no box refuses the plan. Without the flag: no target.
     pub(in crate::control) fn gui_input_targets(&mut self) {
@@ -1025,7 +1030,8 @@ impl<'a> QSim<'a> {
     /// section 4), in table order, and the first-call cell; their cells are allocated after every other. A box the
     /// queue reached keeps its value cell; one it never reached (nothing feeds it) gets a cell of its creation value,
     /// which nothing stores into. A listed `bng`'s entry is its bang counter ([`lower_listed_bngs`], [`QGui::bang`]).
-    /// A listed box of a class whose value is not reported yet (`symbolatom`, `listbox`, `knob`) is left out. `patch`
+    /// A `symbolatom`'s entry is its `[symbol]`'s cell ([`QGui::sym`]), a `listbox`'s its header and atoms
+    /// ([`QGui::list`]); an atom box [`lower_listed_atom_boxes`] did not lower, and a `msg`, have none. `patch`
     /// is the desugared patch the queue expanded ([`gui_value_node`] reads it). Without the flag: no entry, no cell.
     pub(in crate::control) fn gui_cells(&mut self, patch: &Patch) -> (Vec<QGui>, u32) {
         let boxes = listed_gui_boxes();
