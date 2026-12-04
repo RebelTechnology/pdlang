@@ -109,10 +109,8 @@ id = "no_internal_stage_names"
 kind = "absent"
 pattern = "Traceback|panicked|RUST_BACKTRACE|stack backtrace|LLVM ERROR|PARSE FAILED|GRAPH LOWERING|MODULE VERIFY|EMIT FAILED|pd2hv|hv2ir|ir2c"
 
-[[checks]]
-id = "diagnostic_lines_le_200_chars"
-kind = "max_line_length"
-n = 200
+# No line-length check: pdlang prints each message whole on its line and each note as a fact of its own, wrapping only
+# on a terminal (docs/CLI.md "Diagnostics"), so a long message is one long line by design.
 
 [[checks]]
 id = "no_artifact_left_after_error"

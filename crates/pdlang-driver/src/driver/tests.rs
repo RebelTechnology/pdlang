@@ -32,8 +32,8 @@ fn drive(a: &[&str]) -> (u8, String, String) {
     )
 }
 
-/// The diagnostics of `err`, one string each: a `warning:` / `error:` line with its `note:` lines joined on (a
-/// long message continues in them), the echoed source line and caret skipped.
+/// The diagnostics of `err`, one string each: a `warning:` / `error:` line with its `note:` lines joined on,
+/// the echoed source line and caret skipped.
 fn joined(err: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for l in err.lines() {
@@ -96,8 +96,7 @@ impl Drop for Cwd {
 
 /// Run the driver from inside `d`, with `a` naming its files relative to `d`. A diagnostic then
 /// starts with the short name (`c01.pd:5:1: error: ...`) whatever the scratch path, so a test can
-/// compare whole lines: a long absolute path would push the message past the printer's
-/// 200-character limit and split it across `error:` and `note:` lines (B8 (f)).
+/// compare whole lines.
 fn drive_in(d: &Dir, a: &[&str]) -> (u8, String, String) {
     let _g = CWD.lock().unwrap_or_else(|e| e.into_inner());
     let _back = Cwd(std::env::current_dir().unwrap());
@@ -114,11 +113,54 @@ fn help_goes_to_stdout_and_exits_0() {
     }
     let (rc, out, err) = drive(&["--version"]);
     assert_eq!(rc, 0);
-    assert_eq!(
-        out,
-        format!("pdlang version {}\n", env!("CARGO_PKG_VERSION"))
-    );
+    assert_eq!(out, format!("{}\n", super::version_line()));
+    assert!(out.starts_with(&format!("pdlang version {} (", env!("CARGO_PKG_VERSION"))));
     assert!(err.is_empty());
+}
+
+/// The build script's own logic, for the commit text `--version` prints.
+#[allow(dead_code)]
+#[path = "../../build.rs"]
+mod build_script;
+
+#[test]
+fn version_names_the_commit_and_a_build_without_git_still_has_a_version() {
+    use build_script::describe;
+    let sha = "0123456789abcdef0123456789abcdef01234567";
+    // The environment's commit (ci/container.sh's), dirty only when it says so; git's otherwise.
+    assert_eq!(describe(Some(sha), None, None), "0123456789ab");
+    assert_eq!(describe(Some(sha), Some("1"), None), "0123456789ab, dirty");
+    assert_eq!(
+        describe(None, None, Some((sha.to_string(), true))),
+        "0123456789ab, dirty"
+    );
+    assert_eq!(
+        describe(Some(""), None, Some((sha.to_string(), false))),
+        "0123456789ab"
+    );
+    // No git and no environment: no commit, and the line says so.
+    assert_eq!(describe(None, None, None), "");
+    assert_eq!(
+        super::version_text("0.0.1", ""),
+        "pdlang version 0.0.1 (unknown commit)"
+    );
+    assert_eq!(
+        super::version_text("0.0.1", "0123456789ab, dirty"),
+        "pdlang version 0.0.1 (0123456789ab, dirty)"
+    );
+    // This build's line is one of the two forms (an unknown commit in a build without git).
+    let line = super::version_line();
+    let inner = line
+        .strip_prefix(&format!("pdlang version {} (", env!("CARGO_PKG_VERSION")))
+        .and_then(|r| r.strip_suffix(')'))
+        .unwrap_or_else(|| panic!("{}", line));
+    let hex = inner.strip_suffix(", dirty").unwrap_or(inner);
+    assert!(
+        inner == "unknown commit"
+            || (hex.len() == 12 && hex.chars().all(|c| c.is_ascii_hexdigit())),
+        "{}",
+        line
+    );
 }
 
 #[test]
@@ -427,8 +469,8 @@ fn verbose_prints_the_version_and_target_on_stderr() {
     assert_eq!(
         err,
         format!(
-            "pdlang version {}\nTarget: wasm32-unknown-unknown\n",
-            env!("CARGO_PKG_VERSION")
+            "{}\nTarget: wasm32-unknown-unknown\n",
+            super::version_line()
         )
     );
 }
@@ -482,8 +524,9 @@ fn command_line_errors_name_the_problem_and_write_nothing() {
 }
 
 #[test]
-fn a_long_command_line_error_continues_in_note_lines() {
-    // Judge 97: "more than one input file" with several long names was a single 287-character line.
+fn a_long_command_line_error_is_one_line_and_its_note_a_separate_fact() {
+    // "more than one input file" with several long names: the whole message on its line (standard error is
+    // not a terminal here), then the note, which says a fact of its own.
     let names: Vec<String> = (0..6)
         .map(|i| format!("{}{}.pd", "patch_with_a_long_name_".repeat(2), i))
         .collect();
@@ -491,54 +534,48 @@ fn a_long_command_line_error_continues_in_note_lines() {
     let (rc, out, err) = drive(&args);
     assert_eq!(rc, 1);
     assert!(out.is_empty());
-    let lines: Vec<&str> = err.lines().collect();
-    assert!(
-        lines.iter().all(|l| l.len() <= diag::MAX_LINE),
-        "a line is longer than {}: {:?}",
-        diag::MAX_LINE,
-        lines
-    );
-    assert!(lines.len() >= 3, "{:?}", lines);
-    assert!(
-        lines[0].starts_with("pdlang: error: more than one input file: '"),
-        "{}",
-        lines[0]
-    );
-    // The continuation is `note:` lines, and nothing of the message is lost.
-    assert!(lines[1].starts_with("pdlang: note: "), "{}", lines[1]);
-    for n in &names {
-        assert!(err.contains(n.as_str()), "{} is missing from {}", n, err);
-    }
+    let quoted: Vec<String> = names.iter().map(|n| format!("'{}'", n)).collect();
     assert_eq!(
-        lines.last().copied(),
-        Some("pdlang: note: pdlang compiles one patch at a time")
+        err,
+        format!(
+            "pdlang: error: more than one input file: {}\npdlang: note: pdlang compiles one patch at a time\n",
+            quoted.join(", ")
+        )
     );
-    // A message that fits stays one line.
-    let (_, _, short) = drive(&["a.pd", "b.pd"]);
+    // A long name with no space is not cut either.
+    let path = format!("/nonexistent/{}/missing.pd", "d".repeat(260));
+    let (rc, _, err) = drive(&[&path]);
+    assert_eq!(rc, 1);
     assert_eq!(
-        short,
-        "pdlang: error: more than one input file: 'a.pd', 'b.pd'\npdlang: note: pdlang compiles one patch at a time\n"
+        err,
+        format!("pdlang: error: no such file or directory: '{}'\n", path)
     );
 }
 
 #[test]
-fn a_long_missing_file_name_is_cut_into_note_lines() {
-    let path = format!("/nonexistent/{}/missing.pd", "d".repeat(260));
-    let (rc, out, err) = drive(&[&path]);
+fn an_unknown_flag_names_the_closest_known_flag() {
+    let near = [
+        ("--host-recieve=x", Some("--host-receive=")),
+        ("--host-recieve", Some("--host-receive=")),
+        ("-ffast-mat", Some("-ffast-math")),
+        ("--noise-sed", Some("--noise-seed")),
+        ("-fcompatt=hvcc", Some("-fcompat=")),
+        ("--sample-rate", Some("--max-sample-rate")),
+        ("--Version", Some("--version")),
+        // Far from every flag: no guess.
+        ("--block-size", None),
+        ("--frobnicate", None),
+        ("-xyz", None),
+    ];
+    for (typed, want) in near {
+        assert_eq!(opts::suggestion(typed), want, "{}", typed);
+    }
+    let (rc, _, err) = drive(&["--host-recieve", "x", "a.pd"]);
     assert_eq!(rc, 1);
-    assert!(out.is_empty());
-    assert!(err.lines().all(|l| l.len() <= diag::MAX_LINE), "{}", err);
-    assert!(err.starts_with("pdlang: error: no such file or directory: '/nonexistent/"));
-    // Every character of the name is printed (a name with no space is cut at the limit).
-    let rebuilt: String = err
-        .lines()
-        .map(|l| {
-            l.strip_prefix("pdlang: error: ")
-                .or_else(|| l.strip_prefix("pdlang: note: "))
-                .unwrap()
-        })
-        .collect();
-    assert!(rebuilt.contains(&path), "{}", rebuilt);
+    assert_eq!(
+        err,
+        "pdlang: error: unknown argument: '--host-recieve'\npdlang: note: did you mean '--host-receive'?\n"
+    );
 }
 
 #[test]
@@ -1163,10 +1200,11 @@ fn a_bad_connection_is_dropped_with_a_warning_in_the_pd_modes() {
             "{:?}",
             mode
         );
-        // Each is at its record, echoed with a caret; no line is over the limit.
+        // Each is at its record, echoed with a caret.
         let lines: Vec<&str> = err.lines().collect();
         assert_eq!(&lines[1..3], &["#X connect 0 0 6 0;", "^"], "{}", err);
-        assert!(lines.iter().all(|l| l.len() <= diag::MAX_LINE), "{}", err);
+        // The whole message on its line: no `note:` continues it.
+        assert!(!err.contains(": note: "), "{}", err);
         let g = with("c06_good.pd", "good.o");
         let (rc, _, err) = drive_in(&d, &g.iter().map(String::as_str).collect::<Vec<_>>());
         assert_eq!((rc, err.as_str()), (0, ""));
@@ -1259,19 +1297,39 @@ fn a_truncated_record_is_located_and_explained() {
 }
 
 #[test]
-fn no_diagnostic_line_is_longer_than_200_characters() {
+fn a_long_diagnostic_is_one_line_and_each_note_a_separate_fact() {
     let d = Dir::new("long");
     let class = "q".repeat(450);
-    // A short file name: the prefix of a patch path longer than ~160 characters is itself past
-    // the limit, which no wrapping of the message can help.
     d.write("long.pd", &patch_with(&class));
     let (rc, _, err) = drive_in(&d, &["long.pd", "-o", "x.o"]);
     assert_eq!(rc, 1);
-    assert!(err.lines().count() >= 4);
-    for l in err.lines() {
-        assert!(l.len() <= 200, "{} chars: {}", l.len(), l);
+    let lines: Vec<&str> = err.lines().collect();
+    // The whole message on its line, then the echoed source line (cut) and its caret.
+    assert!(
+        lines[0].starts_with(&format!(
+            "long.pd:2:14: error: unknown object class '{}'",
+            class
+        )),
+        "{}",
+        err
+    );
+    assert_eq!(lines[2], format!("{}^", " ".repeat(13)));
+    // Every later line is a note that starts a fact of its own: none starts mid-sentence (lower case after a cut
+    // message, or a `q` run of the class name).
+    for l in &lines[3..] {
+        let (_, text) = l
+            .split_once(": note: ")
+            .unwrap_or_else(|| panic!("{}", err));
+        assert!(!text.starts_with('q'), "{}", err);
     }
-    assert!(err.contains("error: unknown object class 'qqq"));
+    // The text and JSON forms hold the same message.
+    let (_, _, json) = drive_in(&d, &["long.pd", "-o", "x.o", "-fdiagnostics-format=json"]);
+    let msg = lines[0].split_once(": error: ").unwrap().1;
+    assert!(
+        json.contains(&format!("\"message\":\"{}\"", msg)),
+        "{}",
+        json
+    );
 }
 
 #[test]
@@ -2690,7 +2748,7 @@ fn a_cyclone_prefixed_name_that_is_not_lowered_keeps_its_text() {
 /// Four producers of a named warning: the load (a connection to a missing box), the front-end passes (a signal
 /// binop's argument), the run-time queue (a host-fed `pipe`, its receive an `@hv_event`, a host entry) and the host
 /// exposure (a receive nothing sends to that no `--host-receive` names), each with its mode, file, the clang form of its
-/// warning (joined over its note lines) and its name.
+/// warning and its name.
 const W_BINOP: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 60 -~ foo;\n\
                        #X obj 30 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
 const W_DROP: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 dac~;\n\
@@ -2776,7 +2834,8 @@ fn a_named_warning_prints_in_clang_form_with_its_flag() {
         );
         let lines: Vec<&str> = err.lines().collect();
         assert_eq!(lines[2].trim(), "^", "{}: {}", file, err);
-        assert!(lines.iter().all(|l| l.len() <= diag::MAX_LINE), "{}", err);
+        // The whole message on its line: no `note:` continues it.
+        assert!(!err.contains(": note: "), "{}", err);
         assert!(d.0.join("w.o").exists(), "{}", file);
         std::fs::remove_file(d.0.join("w.o")).unwrap();
     }

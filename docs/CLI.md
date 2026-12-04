@@ -96,7 +96,7 @@ No flag selects another ABI. The older render ABI exists only behind the interna
 | `--noise-seed=<s1,s2,..>` | The seeds hvcc passed to `cRandom_init` for each `noise~`, in file order, to reproduce an hvcc build. In `libpd` / `pdlang` mode a seed is the object's raw state, as Pd's `seed` message sets it. Without the option the k-th `noise~` (0-based, file order) is seeded with the state Pd's k-th `noise~` starts at in a fresh process, `307 * 1319^(k+1)` in 32-bit wrapping `int` arithmetic (`d_osc.c`), in every mode: in `hvcc` mode that value goes through `cRandom_init` exactly as a listed seed would (hvcc itself draws a fresh seed per build, so no value is hvcc's). A shorter list seeds the first objects and defaults the rest; a longer list is an error, `patch has N noise~ object(s) but M noise seed(s) were supplied`. Nothing is reported when the default is used. |
 | `--random-seed=<s1,..>` | The same for each `random` object. Its default for the k-th `random` is the state Pd's k-th `random` starts at, the (k+1)-th value of Pd's `makeseed()` (`x_misc.c`: `1489853723` stepped by `* 435898247 + 938284287`, unsigned, masked to 31 bits). In `hvcc` mode it is passed to `cRandom_init` as a C `int`: an unsigned value that does not fit an `int` would be taken as its two's-complement `int`, but the default is below 2^31, so it is its own value. The shorter-list and longer-list rules are `--noise-seed`'s (`patch has N random object(s) but M random seed(s) were supplied`). |
 | `-v` | Print the version and the target on standard error, then compile. |
-| `--version` | Print `pdlang version <n>` on standard output and exit 0. |
+| `--version` | Print `pdlang version <n> (<commit>)` on standard output and exit 0: `<commit>` is the first 12 hex digits of the git commit the compiler was built from, followed by `, dirty` when a tracked file differed from it (`pdlang version 0.0.1 (85567b147beb, dirty)`), or `unknown commit` for a build that knew none (`pdlang version 0.0.1 (unknown commit)`: no git, or a source tree outside one). The build script (`crates/pdlang-driver/build.rs`) takes the commit from `PDLANG_COMMIT` and `PDLANG_COMMIT_DIRTY=1` when set (`ci/container.sh` sets both from the host's git, which works where git in the container does not), else from `git` in the source tree. `-v` prints the same line. |
 | `-h`, `--help` | Print the usage on standard output and exit 0. |
 
 `--help` lists the public options only. The internal commands are not listed.
@@ -118,9 +118,14 @@ pdlang: note: did you mean '--max-sample-rate'?
 pdlang: note: the sample rate and the block size are set by the host at run time (pdlang_init, pdlang_process), not when compiling
 ```
 
-Like a patch diagnostic, a command-line error is never longer than 200 characters a line: a longer message (several long input
-file names after "more than one input file", a very long path in "no such file or directory") continues in further `pdlang: note:`
-lines, cut at a space where there is one.
+An unknown argument gets the `did you mean` note when a known option is near it, compared without the leading dashes and
+the `=value`: one whose name ends with the typed one (`--sample-rate`), one that differs only in case, or else the nearest
+by edit distance (insertions, deletions, substitutions and swaps of two adjacent characters) when it is at most 2 edits and
+at most a third of the typed name (`--host-recieve=x` -> `--host-receive`, `-ffast-mat` -> `-ffast-math`); a name far from
+every option (`--block-size`) gets no guess.
+
+Like a patch diagnostic, a command-line error is one line, however long (several long input file names after "more than one
+input file", a very long path in "no such file or directory"), and each note is a line of its own.
 
 An error in a patch is printed like clang's, on standard error:
 
@@ -134,7 +139,11 @@ c02_typo.pd:2:14: note: object 1 at canvas position (30, 30)
 
 * The first line is `<file>:<line>:<col>: error: <message>`, or `<file>: error: <message>` when the position is not known. Lines and
   columns are 1-based. The file is the path as given on the command line.
-* No line is longer than 200 characters. A longer message continues in `note:` lines.
+* The message is printed in one piece on its line, however long, and every `note:` line is a fact of its own: no note
+  continues the message or another note, so a script reading standard error gets each message whole. The
+  `-fdiagnostics-format=json` form holds the same message and notes. Only when standard error is a terminal is a line
+  longer than the terminal's width (`COLUMNS`, else 80) wrapped, at a space where there is one, the rest on lines indented
+  to where the message (or note) began, or by four spaces when the prefix takes more than half the width.
 * A class that pdlang knows and does not compile (`unsupported object class`) gets the note `see docs/OBJECTS.md for the objects
   pdlang compiles`.
 * Messages name no internal stage (there is no "GRAPH LOWERING FAILED"), and no internal tracking id or hvcc source file:

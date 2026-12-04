@@ -9,7 +9,9 @@ Two halves:
 
 - **Deterministic half**, scored here by `run_devx.py`: exit codes, whether a message names the right file / object / line /
   coordinates, artifact exists and has the right format, number of commands and time to the first artifact, quiet success,
-  machine-readable errors. A failed check is a finding, not a test failure.
+  machine-readable errors. A failed check is a finding, not a test failure. The C (diagnostics) scenarios check no line
+  length (`max_line_length` stays for other uses): pdlang prints each message whole on its line and each note as a fact
+  of its own, wrapping only on a terminal (docs/CLI.md "Diagnostics").
 - **Judged half**, scored by the separate DevX judge (PLAN escalation E1, proposal section 10.1): discoverability, effort,
   localisation, cause and fix, verbosity, patcher vocabulary, runtime traceability, scriptability. The runner never scores
   these: reports show `pending (E1)`.

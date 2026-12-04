@@ -149,10 +149,11 @@ def without(lines, rx):
 
 def wrapped_has(lines, text):
     """Does `text` occur in the message the wrapped `lines` make (the refused / warned checks; each line with its
-    diagnostic prefix already dropped)? The driver wraps a long message at a space when one lies in the second half
-    of the line, else inside a word (crates/pdlang-driver/src/driver/diag.rs `chunks`), and drops the break's space:
-    so each line break reads as a space or as nothing, whichever matches. Inside a line and in `text`, every
-    whitespace run reads as one space."""
+    diagnostic prefix already dropped)? Off a terminal the driver prints each message and each note whole on its
+    line (crates/pdlang-driver/src/driver/diag.rs); on a terminal it wraps a long one at a space when one lies in the
+    second half of the line, else inside a word (`chunks`), dropping the break's space. So each line break reads as
+    a space or as nothing, whichever matches. Inside a line and in `text`, every whitespace run reads as one
+    space."""
     words = text.split()
     if not words:
         return True
@@ -285,23 +286,31 @@ def self_test():
         ("wrapped: a regex character is text", wrapped_has(["inlet~ (or) outlet~"], "inlet~ (or) outlet~"), True),
         ("wrapped: a regex character is no pattern", wrapped_has(["ab"], "a."), False),
     ]
-    # The refused / warned scripts themselves on a log whose diagnostic the driver broke inside a word.
+    # The refused / warned scripts themselves on the driver's logs (each message whole on its line, each note a fact of
+    # its own) and on a log copied from a terminal, whose message the driver wrapped inside a word.
     path = "/a/long/worktree/path/tests/patches/ctlvec/p.pd"
     refused_log = (f"{path}:3:1: error: top-level graphs may not contain inlet~ or outlet~ objects (use adc~ and dac~): "
-                   "hvcc rejects it too (ERROR_NO_TOPLEVEL_SIG\n#X obj 10 10 inlet~;\n^\n"
-                   f"{path}:3:1: note: NAL_LETS)\npdlang-rc 15\n")
-    warned_log = (f"{path}:2:1: warning: an unconnected tabread with no arr\n"
-                  f"{path}:2:1: note: ay name has no effect [-Wdropped-box]\npdlang-rc 0\n")
+                   "hvcc rejects it too (ERROR_NO_TOPLEVEL_SIGNAL_LETS)\n#X obj 10 10 inlet~;\n^\n"
+                   f"{path}:3:1: note: object 0 is [inlet~] at canvas position (10, 10)\npdlang-rc 15\n")
+    warned_log = (f"{path}:2:1: warning: an unconnected tabread with no array name has no effect [-Wdropped-box]\n"
+                  "#X obj 10 40 tabread;\n^\n"
+                  f"{path}:2:1: note: object 1 is [tabread] at canvas position (10, 40)\npdlang-rc 0\n")
+    term_log = (f"{path}:2:1: warning: an unconnected tabread with no arr\n"
+                "                    ay name has no effect [-Wdropped-box]\npdlang-rc 0\n")
     cases += [
-        ("refused: a break inside a word",
+        ("refused: the whole message",
          _run_check("refused", refused_log, "hvcc rejects it too (ERROR_NO_TOPLEVEL_SIGNAL_LETS)"), "PASS"),
-        ("refused: a break at a space", _run_check("refused", refused_log, "(use adc~ and dac~): hvcc"), "PASS"),
+        ("refused: across spaces", _run_check("refused", refused_log, "(use adc~ and dac~): hvcc"), "PASS"),
+        ("refused: a note's fact", _run_check("refused", refused_log, "[inlet~] at canvas position"), "PASS"),
         ("refused: another text", _run_check("refused", refused_log, "ERROR_NO_TOPLEVEL_SIGNAL_LET)"), "FAIL"),
         ("refused: a compiled patch", _run_check("refused", warned_log, "tabread"), "FAIL"),
-        ("warned: a break inside a word", _run_check("warned", warned_log, "with no array name has no effect"), "PASS"),
-        ("warned: a break read as a space", _run_check("warned", warned_log, "with no arr ay name"), "PASS"),
-        ("warned: a word the break does not make", _run_check("warned", warned_log, "no arrays name"), "FAIL"),
+        ("warned: the whole message", _run_check("warned", warned_log, "with no array name has no effect"), "PASS"),
+        ("warned: a note's fact", _run_check("warned", warned_log, "[tabread] at canvas position"), "PASS"),
+        ("warned: another text", _run_check("warned", warned_log, "no arrays name"), "FAIL"),
         ("warned: a refused patch", _run_check("warned", refused_log, "hvcc"), "FAIL"),
+        ("refused: a terminal's break inside a word", _run_check("refused", refused_log.replace("SIGNAL_LETS",
+         "SIG\n" + " " * 20 + "NAL_LETS"), "(ERROR_NO_TOPLEVEL_SIGNAL_LETS)"), "PASS"),
+        ("warned: a terminal's break is not a warning line", _run_check("warned", term_log, "no array name"), "FAIL"),
     ]
     bad = [name for name, got, want in cases if (bool(got) if isinstance(want, bool) else got) != want]
     for name in bad:

@@ -44,7 +44,8 @@
 # the leg overrides `ci/run.sh` reads (the *_PD_PROBES / *_PROBES dirs, *_PD_BASELINES, *_BAR,
 # PDLANG_EXT_SETUPS; passed in when set, any path in the worktree or $SCRATCH_DIR; the list is in `run` below),
 # PDLANG_COMMIT (not a knob: set in the container to the host's `git -C <worktree root> rev-parse HEAD`,
-# unset when that fails; harness/owl/devtest/build.sh writes it to its manifest),
+# unset when that fails; harness/owl/devtest/build.sh writes it to its manifest, `pdlang --version` names it),
+# PDLANG_COMMIT_DIRTY (not a knob: 1 when a tracked file of the worktree differs from that commit),
 # PDLANG_CARGO_JOBS (N in the cargo home's config.toml `[build] jobs = N` written when that
 # file is missing, default 4; an existing file is never changed), DOCKER (the docker command, default docker).
 set -euo pipefail
@@ -188,6 +189,10 @@ run () {
   local commit
   if commit="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)" && [ -n "$commit" ]; then
     envs+=(-e "PDLANG_COMMIT=$commit")
+    # A tracked file differs from that commit: `pdlang --version` says `dirty` (crates/pdlang-driver/build.rs).
+    if [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+      envs+=(-e "PDLANG_COMMIT_DIRTY=1")
+    fi
   fi
   # The hvcc reference store, READ-WRITE, plus the image ID (part of every cache key).
   # PDLANG_REFCACHE=off mounts nothing. An unusable store is not an error: the harness behaves as
