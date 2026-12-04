@@ -573,6 +573,10 @@ impl<'a> Res<'a> {
 
     /// The set of cell `c`'s value after `pre` (continuing at `up`).
     fn cell_in(&mut self, c: u32, pre: &[QStmt], up: &Up) -> R {
+        // a cell no message changes holds its creation value wherever it is read
+        if let Some(r) = (self.fixed)(c) {
+            return r;
+        }
         let s = self.scan(c, pre, up);
         match (s.through, s.found) {
             (false, Some(r)) => r,
@@ -586,7 +590,7 @@ impl<'a> Res<'a> {
 
     fn cell_up(&mut self, c: u32, up: &Up) -> R {
         match *up {
-            Up::None => (self.fixed)(c).unwrap_or(R::TOP),
+            Up::None => R::TOP,
             Up::Seq(p, u) | Up::Call(_, p, u) => self.cell(c, p, u),
             Up::Frame(k) => {
                 let fu = self.frame_up(k);
