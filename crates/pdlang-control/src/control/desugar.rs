@@ -565,6 +565,15 @@ pub fn drop_plain_inlet_messages(patch: &Patch) -> (Patch, Vec<String>) {
 
 /// [`drop_plain_inlet_messages`] with `ignored-signal-message` warnings.
 pub fn drop_plain_inlet_messages_named(patch: &Patch) -> (Patch, Vec<Warning>) {
+    // libpd / pdlang mode: the methods of a filter's left inlet get their carriers first ([`pd_sigmeth_inlets`]); the
+    // drops below then remove only what Pd ignores (a float beside a signal).
+    let lifted;
+    let patch = if patch.compat.follows_pd() {
+        lifted = pd_sigmeth_inlets(patch);
+        &lifted
+    } else {
+        patch
+    };
     // Cycle 134 (w1-pdfiltcoef): in libpd / pdlang mode the six raw filters' control edges are Pd's scalar
     // inlets ([`pd_filter_scalar_inlets`]), so none of them reaches the hvcc drop below.
     if patch.compat.follows_pd() && patch.nodes.iter().any(|n| pd_scalar_filter(n).is_some()) {
@@ -574,6 +583,379 @@ pub fn drop_plain_inlet_messages_named(patch: &Patch) -> (Patch, Vec<Warning>) {
         return (q, warns);
     }
     drop_plain_inlet_messages_hvcc(patch)
+}
+
+/// The `body` of a carrier `sig~` that [`pd_sigmeth_inlets`] adds (an object's `body` is otherwise empty): it tells
+/// the carrier from a user's `sig~` wherever its edge into a filter is read.
+pub(crate) const SIGMETH_TAG: &str = "__sigmeth";
+
+/// libpd / pdlang mode: the left-inlet methods of a signal filter that pdlang lowers (Pd 0.56-5): `set` and
+/// `clear` of `rpole~` `rzero~` `rzero_rev~` (`src/d_filter.c` 643 715 788) and `cpole~` `czero~` `czero_rev~`
+/// (881 971 1063), `samphold~`'s `set` and `reset` (570 572), `bp~`'s `ft1` / `ft2` (370 372) and `vcf~`'s `ft1`
+/// (`src/d_osc.c` 362). Each is (the class's Pd inlets, its carriers, the method names).
+fn sigmeth_class(n: &Node) -> Option<(usize, usize, &'static [&'static str])> {
+    if n.kind != NodeKind::Object {
+        return None;
+    }
+    Some(match n.name.as_str() {
+        "rpole~" | "rzero~" | "rzero_rev~" => (2, 2, &["set", "clear"]),
+        "cpole~" | "czero~" | "czero_rev~" => (4, 3, &["set", "clear"]),
+        "samphold~" => (2, 4, &["set", "reset"]),
+        "bp~" => (3, 2, &["ft1", "ft2"]),
+        "vcf~" => (3, 0, &["ft1"]),
+        _ => return None,
+    })
+}
+
+/// What a carrier [`pd_sigmeth_inlets`] added to a filter holds; the carrier feeds the filter's inlet `nin + r`
+/// (`nin` its Pd inlets, `r` the role's place below).
+///
+/// A raw filter's carriers: `RawGen` (r 0) counts its `set` / `clear` messages, `RawRe` (r 1) and `RawIm` (r 2, the
+/// complex ones) hold the state the last one wrote (`x_last`, or `x_lastre` / `x_lastim`); `true` marks a complex
+/// filter's. The kernel writes the state when the count differs from the one it last saw, so each message is applied
+/// once, before the next sample. `samphold~`'s: `SetGen` / `SetVal` (r 0 / 1) for `set` (`x_lastout`), `ResetGen` /
+/// `ResetVal` (r 2 / 3) for `reset` (`x_lastin`). `bp~`'s two carriers hold its centre frequency and q (r 0 / 1, plain
+/// `sig~`s: floats).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SigMethRole {
+    RawGen(bool),
+    RawRe(bool),
+    RawIm,
+    SetGen,
+    SetVal,
+    ResetGen,
+    ResetVal,
+}
+
+/// The role of carrier `sig~` node `carrier` ([`SIGMETH_TAG`]): from its edge into a filter's inlet past Pd's. `None`
+/// for every other node, and for `bp~`'s carriers (plain message-driven `sig~`s).
+pub(crate) fn sigmeth_role(patch: &Patch, carrier: usize) -> Option<SigMethRole> {
+    let c = patch.node(carrier)?;
+    if c.kind != NodeKind::Object || c.name != "sig~" || c.body.first().map(|s| s.as_str()) != Some(SIGMETH_TAG)
+    {
+        return None;
+    }
+    patch
+        .edges
+        .iter()
+        .filter(|e| e.src_node == carrier)
+        .find_map(|e| {
+            let d = patch.node(e.dst_node)?;
+            let (nin, nc, _) = sigmeth_class(d)?;
+            let r = e.dst_inlet.checked_sub(nin).filter(|r| *r < nc)?;
+            Some(match (d.name.as_str(), r) {
+                ("samphold~", 0) => SigMethRole::SetGen,
+                ("samphold~", 1) => SigMethRole::SetVal,
+                ("samphold~", 2) => SigMethRole::ResetGen,
+                ("samphold~", _) => SigMethRole::ResetVal,
+                ("bp~", _) | ("vcf~", _) => return None,
+                (_, 0) => SigMethRole::RawGen(nc == 3),
+                (_, 1) => SigMethRole::RawRe(nc == 3),
+                _ => SigMethRole::RawIm,
+            })
+        })
+}
+
+/// One argument of a method message as [`sigmeth_act`] reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MethArg {
+    Num,
+    Sym,
+    Missing,
+}
+
+/// What a method message does to a carrier ([`sigmeth_act`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum SigMethAct {
+    /// The count goes up by one ([`sigmeth_next_gen`]).
+    Inc,
+    /// The value is the message's atom `i` (0 is the selector).
+    Arg(usize),
+    /// The value is this constant.
+    Const(f32),
+}
+
+/// The largest count a generation carrier holds before it starts again at 1 (every count up to it is exact in f32).
+pub(crate) const SIGMETH_GEN_WRAP: f32 = 8_388_608.0;
+
+/// The count after `g` ([`SigMethAct::Inc`]): `g + 1`, or 1 from [`SIGMETH_GEN_WRAP`] on. Never 0, the count the
+/// kernel starts from, so the first message is always seen.
+pub(crate) fn sigmeth_next_gen(g: f32) -> f32 {
+    let n = g + 1.0;
+    if n >= SIGMETH_GEN_WRAP {
+        1.0
+    } else {
+        n
+    }
+}
+
+/// What the message `sel` (with its arguments' kinds, `arg(i)` for atom `i`) does to a carrier of role `role`, as
+/// Pd's method: `None` when it leaves it unchanged. `set` of the raw filters and of `samphold~` takes A_DEFFLOAT
+/// arguments (a missing one is 0; a symbol one is Pd's "Bad arguments" error, and the method is not called); `clear`
+/// writes 0; `samphold~`'s `reset` is A_GIMME: its first atom when it is a float, else 1e20.
+pub(crate) fn sigmeth_act(
+    role: SigMethRole,
+    sel: &str,
+    arg: impl Fn(usize) -> MethArg,
+) -> Option<SigMethAct> {
+    use SigMethRole::*;
+    let deffloat = |i: usize| match arg(i) {
+        MethArg::Num => Some(SigMethAct::Arg(i)),
+        MethArg::Missing => Some(SigMethAct::Const(0.0)),
+        MethArg::Sym => None,
+    };
+    match (role, sel) {
+        (RawGen(_) | RawRe(_) | RawIm, "clear") => Some(match role {
+            RawGen(_) => SigMethAct::Inc,
+            _ => SigMethAct::Const(0.0),
+        }),
+        (RawGen(_) | RawRe(_) | RawIm, "set") => {
+            // A complex filter's `set` reads two floats, a real one's one: a symbol in any of them is the error.
+            let complex = matches!(role, RawGen(true) | RawRe(true) | RawIm);
+            if arg(1) == MethArg::Sym || (complex && arg(2) == MethArg::Sym) {
+                return None;
+            }
+            match role {
+                RawGen(_) => Some(SigMethAct::Inc),
+                RawRe(_) => deffloat(1),
+                _ => deffloat(2),
+            }
+        }
+        (SetGen, "set") => (arg(1) != MethArg::Sym).then_some(SigMethAct::Inc),
+        (SetVal, "set") => deffloat(1),
+        (ResetGen, "reset") => Some(SigMethAct::Inc),
+        (ResetVal, "reset") => Some(match arg(1) {
+            MethArg::Num => SigMethAct::Arg(1),
+            _ => SigMethAct::Const(1e20),
+        }),
+        _ => None,
+    }
+}
+
+/// What a control source may send into a filter's left inlet, as the patch shows: a message box's local messages by
+/// their first word (a float, a number list or a `$` word: `float`; one of `meths`: `meth`; another word: `other`,
+/// the first such); any other source may send anything.
+#[derive(Default)]
+struct SrcSends {
+    float: bool,
+    meth: bool,
+    other: Option<String>,
+}
+
+fn src_sends(patch: &Patch, src: usize, meths: &[&str]) -> SrcSends {
+    let anything = SrcSends {
+        float: true,
+        meth: true,
+        other: None,
+    };
+    let Some(n) = patch.node(src) else {
+        return anything;
+    };
+    if n.kind != NodeKind::Placeholder || n.name != "msg" {
+        return anything;
+    }
+    let Ok(sp) = super::msg::split_msg_in(patch.compat, n) else {
+        return anything;
+    };
+    let mut s = SrcSends::default();
+    for m in &sp.local {
+        match m.first().map(|t| t.as_str()) {
+            Some(t) if t.parse::<f64>().is_ok() || t == "list" || t == "float" => s.float = true,
+            Some(t) if t.starts_with('$') => {
+                s.float = true;
+                s.meth = true;
+            }
+            Some(t) if meths.contains(&t) => s.meth = true,
+            Some(t) => {
+                s.other.get_or_insert_with(|| t.to_string());
+            }
+            None => {
+                s.other.get_or_insert_with(|| "bang".to_string());
+            }
+        }
+    }
+    s
+}
+
+/// libpd / pdlang mode: whether the control edges into inlet `k` of `n` hold a source that may send what Pd ignores
+/// there (a float, or a message pdlang does not lower) and, if so, the warning's words for it: `Some("a float")`, or
+/// `Some("a `sel` message")` when no source sends a float.
+fn ignored_sends(patch: &Patch, n: &Node, k: usize, ctl_src: &dyn Fn(usize) -> bool) -> Option<String> {
+    let meths: &[&str] = match sigmeth_class(n) {
+        Some((_, _, m)) if k == 0 => m,
+        _ => &[],
+    };
+    let mut other = None;
+    for e in patch
+        .edges
+        .iter()
+        .filter(|e| e.dst_node == n.index && e.dst_inlet == k && ctl_src(e.src_node))
+    {
+        let s = src_sends(patch, e.src_node, meths);
+        if s.float {
+            return Some("a float".to_string());
+        }
+        if other.is_none() {
+            other = s.other;
+        }
+    }
+    other.map(|w| format!("a `{}` message", w))
+}
+
+/// libpd / pdlang mode: the left-inlet methods of [`sigmeth_class`], before the drops of
+/// [`drop_plain_inlet_messages_named`], which then see each control edge into the inlet as before (Pd ignores a
+/// float there beside a signal; without one a float is the inlet's scalar).
+///
+/// * A raw filter or `samphold~` with a control edge into inlet 0 from a source that may send one of its methods
+///   ([`src_sends`]) gets its carriers (`sig~ 0` with [`SIGMETH_TAG`], one per [`SigMethRole`]), each feeding the
+///   filter's inlet `nin + r`, and each such source gets an edge into every carrier: the control plan turns the
+///   method into the carriers' values ([`sigmeth_act`]), the kernel the values into its state.
+/// * A `bp~` with such a source (`ft1` / `ft2`), or with a control edge into its q inlet 2, keeps its centre frequency
+///   and q in two carriers (plain `sig~`s holding its creation fc / q, feeding inlets 3 / 4): every control edge into
+///   inlet 1 / 2 is re-pointed into them, and each method source reaches them through an added `[route ft1 ft2]`
+///   (Pd's `ft1` / `ft2` are the methods inlets 1 / 2 call). The kernel computes `sigbp_docoef` from the two.
+///   A carrier nothing writes is left out (the kernel uses the creation value).
+/// * A `vcf~` with such a source (`ft1`) gets an added `[route ft1]` from it into its q inlet 2.
+///
+/// Every other patch is returned unchanged.
+pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
+    let ctl_src = |i: usize| {
+        patch
+            .node(i)
+            .map(|n| !is_signal_obj(n) || ctl_outlet_class(patch, n))
+            .unwrap_or(false)
+    };
+    let mut p = patch.clone();
+    let mut next = patch.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let mut add = |p: &mut Patch, near: usize, name: &str, args: Vec<Arg>, body: Vec<String>| {
+        let i = next;
+        next += 1;
+        p.nodes.push(Node {
+            index: i,
+            kind: NodeKind::Object,
+            name: name.to_string(),
+            args,
+            body,
+        });
+        if let Some(m) = patch.nesting.get(&near).cloned() {
+            p.nesting.insert(i, m);
+        }
+        i
+    };
+    let edge = |s: usize, so: usize, d: usize, di: usize| Edge {
+        src_node: s,
+        src_outlet: so,
+        dst_node: d,
+        dst_inlet: di,
+    };
+    for n in &patch.nodes {
+        let Some((nin, nc, meths)) = sigmeth_class(n) else {
+            continue;
+        };
+        let msrc: Vec<Edge> = patch
+            .edges
+            .iter()
+            .filter(|e| {
+                e.dst_node == n.index
+                    && e.dst_inlet == 0
+                    && ctl_src(e.src_node)
+                    && src_sends(patch, e.src_node, meths).meth
+            })
+            .cloned()
+            .collect();
+        match n.name.as_str() {
+            "bp~" => {
+                let ctl_in = |k: usize| {
+                    patch
+                        .edges
+                        .iter()
+                        .any(|e| e.dst_node == n.index && e.dst_inlet == k && ctl_src(e.src_node))
+                };
+                if msrc.is_empty() && !ctl_in(2) {
+                    continue;
+                }
+                let num = |j: usize| match n.args.get(j) {
+                    None => Some(0.0),
+                    Some(a) => a.as_num(),
+                };
+                let (Some(fc), Some(q)) = (num(0), num(1)) else {
+                    continue;
+                };
+                let mut carrier = [None, None];
+                for (k, v) in [(1usize, fc), (2usize, q)] {
+                    if !ctl_in(k) && msrc.is_empty() {
+                        continue;
+                    }
+                    let c = add(
+                        &mut p,
+                        n.index,
+                        "sig~",
+                        vec![Arg::Num(v)],
+                        vec![SIGMETH_TAG.to_string()],
+                    );
+                    let moved: Vec<Edge> = p
+                        .edges
+                        .iter()
+                        .filter(|e| e.dst_node == n.index && e.dst_inlet == k && ctl_src(e.src_node))
+                        .cloned()
+                        .collect();
+                    p.edges
+                        .retain(|e| !(e.dst_node == n.index && e.dst_inlet == k && ctl_src(e.src_node)));
+                    for e in moved {
+                        p.edges.push(edge(e.src_node, e.src_outlet, c, 0));
+                    }
+                    p.edges.push(edge(c, 0, n.index, nin + k - 1));
+                    carrier[k - 1] = Some(c);
+                }
+                if !msrc.is_empty() {
+                    let r = add(
+                        &mut p,
+                        n.index,
+                        "route",
+                        vec![Arg::Sym("ft1".into()), Arg::Sym("ft2".into())],
+                        Vec::new(),
+                    );
+                    for e in &msrc {
+                        p.edges.push(edge(e.src_node, e.src_outlet, r, 0));
+                    }
+                    for (o, c) in carrier.iter().enumerate() {
+                        if let Some(c) = c {
+                            p.edges.push(edge(r, o, *c, 0));
+                        }
+                    }
+                }
+            }
+            "vcf~" => {
+                if msrc.is_empty() {
+                    continue;
+                }
+                let r = add(&mut p, n.index, "route", vec![Arg::Sym("ft1".into())], Vec::new());
+                for e in &msrc {
+                    p.edges.push(edge(e.src_node, e.src_outlet, r, 0));
+                }
+                p.edges.push(edge(r, 0, n.index, 2));
+            }
+            _ => {
+                if msrc.is_empty() {
+                    continue;
+                }
+                for r in 0..nc {
+                    let c = add(
+                        &mut p,
+                        n.index,
+                        "sig~",
+                        vec![Arg::Num(0.0)],
+                        vec![SIGMETH_TAG.to_string()],
+                    );
+                    p.edges.push(edge(c, 0, n.index, nin + r));
+                    for e in &msrc {
+                        p.edges.push(edge(e.src_node, e.src_outlet, c, 0));
+                    }
+                }
+            }
+        }
+    }
+    p
 }
 
 /// Cycle 134 (w1-pdfiltcoef): the number of inlets of a Pd raw filter (`rpole~` `rzero~` `rzero_rev~`: 2;
@@ -662,19 +1044,23 @@ fn pd_filter_scalar_inlets(patch: &Patch) -> (Patch, Vec<Warning>) {
     let mut warns = Vec::new();
     let mut seen = HashSet::new();
     for (d, k) in &dropped {
+        let n = patch.node(*d).expect("filter node exists");
+        // A method into inlet 0 is lowered (its carriers, `pd_sigmeth_inlets`): only what Pd ignores is warned about.
+        let Some(what) = ignored_sends(patch, n, *k, &ctl_src) else {
+            continue;
+        };
         if !seen.insert(*d) {
             continue;
         }
-        let n = patch.node(*d).expect("filter node exists");
         warns.push(Warning::new(
             super::warn::IGNORED_SIGNAL_MESSAGE,
             Some(n.index),
             cerr(
                 n,
                 &format!(
-                    "a control message into signal inlet {} of `{}` is ignored (as in Pd: the inlet has a signal \
-                     connection, which replaces its scalar)",
-                    k, n.name
+                    "{} into signal inlet {} of `{}` is ignored (as in Pd: the inlet has a signal connection, \
+                     which replaces its scalar)",
+                    what, k, n.name
                 ),
             ),
         ));
@@ -779,10 +1165,20 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
     let mut warns = Vec::new();
     let mut seen = HashSet::new();
     for e in patch.edges.iter().filter(|e| into_plain(e)) {
+        let d = patch.node(e.dst_node).expect("edge target exists");
+        // libpd / pdlang mode: a lowered method into inlet 0 has its route / carriers (`pd_sigmeth_inlets`); only
+        // what is left ignored is warned about.
+        let ignored = if patch.compat.follows_pd() {
+            match ignored_sends(patch, d, e.dst_inlet, &ctl_src) {
+                Some(w) => Some(w),
+                None => continue,
+            }
+        } else {
+            None
+        };
         if !seen.insert(e.dst_node) {
             continue;
         }
-        let d = patch.node(e.dst_node).expect("edge target exists");
         let text = if matches!(
             d.name.as_str(),
             "rzero~" | "rzero_rev~" | "czero~" | "czero_rev~"
@@ -797,11 +1193,17 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
             let sig_in = patch.edges.iter().any(|f| {
                 f.dst_node == d.index && f.dst_inlet == e.dst_inlet && !ctl_src(f.src_node)
             });
-            if sig_in {
+            let what = ignored.unwrap_or_default();
+            if sig_in && what == "a float" {
                 format!(
-                    "a control message into signal inlet {} of `{}` is ignored, as in Pd: a float there sets the \
-                     inlet's scalar, which Pd reads only while no signal is connected to the inlet",
+                    "a float into signal inlet {} of `{}` is ignored, as in Pd: a float there sets the inlet's \
+                     scalar, which Pd reads only while no signal is connected to the inlet",
                     e.dst_inlet, d.name
+                )
+            } else if sig_in {
+                format!(
+                    "{} into signal inlet {} of `{}` is not lowered and is ignored",
+                    what, e.dst_inlet, d.name
                 )
             } else {
                 format!(

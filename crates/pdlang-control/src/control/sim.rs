@@ -162,6 +162,8 @@ pub(super) struct Sim<'a> {
     pub(super) snap_k: HashMap<usize, usize>,
     /// Cycle 136 (w1-ctlexpr): each control `expr`'s `args` (`ControlExpr::args`, 0.0f at init).
     pub(super) expr_args: HashMap<usize, Vec<f32>>,
+    /// libpd / pdlang mode: each filter method's generation carrier's count (`desugar::SigMethRole`; absent: 0).
+    pub(super) meth_gen: HashMap<usize, f32>,
     /// In the pd modes, each message box whose contents a `set` message replaced (`message_set`, src/g_text.c):
     /// its atoms now, every one a constant.
     pub(super) msg_set: HashMap<usize, Vec<MAtom>>,
@@ -2570,6 +2572,35 @@ impl<'a> Sim<'a> {
                 Ok(())
             }
             "sig~" => {
+                // libpd / pdlang mode: a filter method's carrier (`desugar::pd_sigmeth_inlets`) takes the method's
+                // value (a generation carrier the next count), never a float.
+                if let Some(role) = super::desugar::sigmeth_role(self.patch, node) {
+                    use super::desugar::{sigmeth_act, sigmeth_next_gen, MethArg, SigMethAct};
+                    let sel = match msg.first() {
+                        Some(MAtom::Sym(s)) => s.as_str(),
+                        _ => return Ok(()),
+                    };
+                    let arg = |i: usize| match msg.get(i) {
+                        None => MethArg::Missing,
+                        Some(MAtom::F(_)) => MethArg::Num,
+                        Some(_) => MethArg::Sym,
+                    };
+                    let v = match sigmeth_act(role, sel, arg) {
+                        None => return Ok(()),
+                        Some(SigMethAct::Const(v)) => v,
+                        Some(SigMethAct::Arg(i)) => match msg.get(i) {
+                            Some(MAtom::F(v)) => *v,
+                            _ => unreachable!("sigmeth_act reads a float atom"),
+                        },
+                        Some(SigMethAct::Inc) => {
+                            let g = self.meth_gen.entry(node).or_insert(0.0);
+                            *g = sigmeth_next_gen(*g);
+                            *g
+                        }
+                    };
+                    ops.push(CtlOp::SigSet { node, v });
+                    return Ok(());
+                }
                 // sVarf_onMessage (HvSignalVar.c:41-45): only a float element 0
                 // updates `v` (HV_SIMD_NONE `o->v = k`, :31-32); bang / stop ignored.
                 if let Some(MAtom::F(v)) = msg.first() {
@@ -2738,7 +2769,11 @@ pub(super) fn print_only_nodes(
                     || n.name == HV_TABWRITE
                     || n.name == HV_TABLEN
                     || (sigctl
-                        && (n.name == "sig~" || crate::pdparse::is_sigctl_class(&n.name))))
+                        && (n.name == "sig~" || crate::pdparse::is_sigctl_class(&n.name)))
+                    // libpd / pdlang mode: a filter method's carrier (`desugar::pd_sigmeth_inlets`) takes the
+                    // method's selector (`Sim`'s `sig~`) and has no control outlet.
+                    || (n.name == "sig~"
+                        && n.body.first().map(String::as_str) == Some(super::desugar::SIGMETH_TAG)))
         })
         .map(|n| n.index)
         .collect();
@@ -2943,7 +2978,9 @@ pub(super) fn pd_sym_ready(n: &Node) -> bool {
             || n.name == HV_IF
             || n.name == super::soundfiler::SF_EMBEDDED
             || is_bang_obj(n)
-            || (n.name == HV_PACK && super::symvals::pd_pack_has_sym_slot(n)))
+            || (n.name == HV_PACK && super::symvals::pd_pack_has_sym_slot(n))
+            // A filter method's carrier (`desugar::pd_sigmeth_inlets`): `Sim`'s `sig~` reads the method.
+            || (n.name == "sig~" && n.body.first().map(String::as_str) == Some(super::desugar::SIGMETH_TAG)))
 }
 
 /// Is `n` a slice of a pd-mode `unpack` (`expand::pd_unpack_typed_tmpl`: a `__slice` whose third argument is its

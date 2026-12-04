@@ -1920,6 +1920,7 @@ impl ControlPlan {
                 .map(|s| s.snaps.iter().enumerate().map(|(k, n)| (*n, k)).collect())
                 .unwrap_or_default(),
             expr_args: HashMap::new(),
+            meth_gen: HashMap::new(),
             msg_set: HashMap::new(),
             line_static,
             pd_lines: HashMap::new(),

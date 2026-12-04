@@ -2449,6 +2449,33 @@ fn bgm_osc_steps<'ctx>(
                 .map_err(|e| format!("pd osc~ metadata: {e}"))?;
         }
     }
+    // libpd / pdlang mode: the filters whose left-inlet methods are lowered (`set`, `clear`, `reset`, `ft1`, `ft2`:
+    // their carriers), for the kernels (eval.rs `PD_SIGMETH_MD`), added only when one exists.
+    if patch.compat.follows_pd() {
+        for n in &patch.nodes {
+            if n.kind != pdparse::NodeKind::Object {
+                continue;
+            }
+            let Some((nin, nc)) = super::eval::sigmeth_shape(&n.name) else {
+                continue;
+            };
+            let cs = super::resolve::sigmeth_carriers(patch, n.index, nin, nc);
+            if cs.iter().all(Option::is_none) {
+                continue;
+            }
+            let mut vals = vec![n.index.to_string()];
+            vals.extend(cs.iter().map(|c| c.map_or("-".to_string(), |c| c.to_string())));
+            if n.name == "bp~" {
+                let (fc, q) = bp_args_mode(n, true)?;
+                vals.push(format!("#{}", fc.to_bits()));
+                vals.push(format!("#{}", q.to_bits()));
+            }
+            let md: Vec<_> = vals.iter().map(|v| ctx.metadata_string(v).into()).collect();
+            module
+                .add_global_metadata(super::eval::PD_SIGMETH_MD, &ctx.metadata_node(&md))
+                .map_err(|e| format!("filter method metadata: {e}"))?;
+        }
+    }
     let mut steplos: Vec<Option<IntValue>> = vec![None; oscs_order.len()];
     let incs: Vec<IntValue> = oscs_order
         .iter()
@@ -2908,6 +2935,20 @@ fn bgm_filt_hv<'ctx>(
     }
 }
 
+/// libpd / pdlang mode: whether filter node `node` has lowered left-inlet methods (its carriers,
+/// `resolve::sigmeth_carriers`): its slot then keeps the seen count the kernel compares (eval.rs `sigmeth_apply`).
+fn sigmeth_slot(patch: &Patch, node: usize) -> bool {
+    patch.compat.follows_pd()
+        && patch
+            .node(node)
+            .and_then(|n| super::eval::sigmeth_shape(&n.name))
+            .is_some_and(|(nin, nc)| {
+                super::resolve::sigmeth_carriers(patch, node, nin, nc)
+                    .iter()
+                    .any(Option::is_some)
+            })
+}
+
 /// Phase 12b: the per-sample-coefficient user filters, biquad~, Pd's rpole~ / cpole~, cpole~ / czero~ /
 /// czero_rev~ (both modes) and hvcc's vcf~.
 #[allow(clippy::needless_borrow)]
@@ -2941,7 +2982,16 @@ fn bgm_filt_user<'ctx>(
                 FilterKind::RPoleSig => format!("rpole{}_ym", i),
                 _ => format!("rzero{}_x1", i),
             };
-            let ym_ptr = st.alloc(&builder, f32t.into(), &nm);
+            // libpd / pdlang mode: a lowered `set` / `clear` keeps its seen count in a second word (eval.rs).
+            let ym_ptr = if sigmeth_slot(patch, lops_order[i].0) {
+                let p = st.alloc_array(&builder, i32t, &nm, 2);
+                builder
+                    .build_store(pd_osc_word(&builder, i32t, p, 1, &format!("{}_seen", nm)), zero)
+                    .unwrap();
+                p
+            } else {
+                st.alloc(&builder, f32t.into(), &nm)
+            };
             builder.build_store(ym_ptr, zero).unwrap();
             FilterInstance {
                 kind: *kind,
@@ -3009,8 +3059,19 @@ fn bgm_filt_user<'ctx>(
         }
         FilterKind::PdRPole => {
             // Cycle 124 (w3-pdcpole, D2): Pd's rpole~ (sigrpole_new): `x_last = 0` and the block count 0.
-            let base = st.alloc_array(&builder, i32t, &format!("pdrpole{}_st", i), PD_FILT_WORDS);
+            // A lowered `set` / `clear` keeps its seen count in word 2 (eval.rs).
+            let meth = sigmeth_slot(patch, lops_order[i].0);
+            let words = PD_FILT_WORDS + usize::from(meth);
+            let base = st.alloc_array(&builder, i32t, &format!("pdrpole{}_st", i), words);
             builder.build_store(base, zero).unwrap();
+            if meth {
+                builder
+                    .build_store(
+                        pd_osc_word(&builder, i32t, base, 2, &format!("pdrpole{}_seen", i)),
+                        zero,
+                    )
+                    .unwrap();
+            }
             builder
                 .build_store(
                     pd_osc_word(&builder, i32t, base, 1, &format!("pdrpole{}_np", i)),
@@ -3033,8 +3094,19 @@ fn bgm_filt_user<'ctx>(
         FilterKind::PdCPole => {
             // Cycle 124 (w3-pdcpole, D2): Pd's cpole~ (sigcpole_new): `x_lastre = x_lastim = 0` and the
             // block count 0, one [`PD_CFILT_WORDS`] slot.
-            let base = st.alloc_array(&builder, i32t, &format!("pdcpole{}_st", i), PD_CFILT_WORDS);
+            // A lowered `set` / `clear` keeps its seen count in word 3 (eval.rs).
+            let meth = sigmeth_slot(patch, lops_order[i].0);
+            let words = PD_CFILT_WORDS + usize::from(meth);
+            let base = st.alloc_array(&builder, i32t, &format!("pdcpole{}_st", i), words);
             builder.build_store(base, zero).unwrap();
+            if meth {
+                builder
+                    .build_store(
+                        pd_osc_word(&builder, i32t, base, 3, &format!("pdcpole{}_seen", i)),
+                        zero,
+                    )
+                    .unwrap();
+            }
             // `x1_ptr` is the slot itself (the ctx ABI remaps only allocated slots); eval.rs takes word 1.
             let im = pd_osc_word(&builder, i32t, base, 1, &format!("pdcpole{}_imp", i));
             builder.build_store(im, zero).unwrap();
@@ -3078,7 +3150,19 @@ fn bgm_filt_user<'ctx>(
             };
             let c0 = st.alloc(&builder, f32t.into(), &format!("{}{}_{}", p, i, n0));
             builder.build_store(c0, zero).unwrap();
-            let c1 = st.alloc(&builder, f32t.into(), &format!("{}{}_{}", p, i, n1));
+            // libpd / pdlang mode: a lowered `set` / `clear` keeps its seen count in word 1 of the second cell.
+            let c1 = if sigmeth_slot(patch, lops_order[i].0) {
+                let c = st.alloc_array(&builder, i32t, &format!("{}{}_{}", p, i, n1), 2);
+                builder
+                    .build_store(
+                        pd_osc_word(&builder, i32t, c, 1, &format!("{}{}_seen", p, i)),
+                        zero,
+                    )
+                    .unwrap();
+                c
+            } else {
+                st.alloc(&builder, f32t.into(), &format!("{}{}_{}", p, i, n1))
+            };
             builder.build_store(c1, zero).unwrap();
             FilterInstance {
                 kind: *kind,
@@ -3369,9 +3453,22 @@ fn bgm_filt_pd<'ctx>(
         FilterKind::Samphold => {
             // samphold~ (cycle 38): `sDel1_init` x = 0.0f (the control's
             // delay) then `sSamphold_init` s = 0.0f. No constants.
-            let c0 = st.alloc(&builder, f32t.into(), &format!("samphold{}_x1", i));
+            // libpd / pdlang mode: a lowered `reset` / `set` keeps its seen count in word 1 of each cell (eval.rs).
+            let meth = sigmeth_slot(patch, lops_order[i].0);
+            let cell = |nm: String| {
+                if meth {
+                    let c = st.alloc_array(&builder, i32t, &nm, 2);
+                    builder
+                        .build_store(pd_osc_word(&builder, i32t, c, 1, &format!("{}_seen", nm)), zero)
+                        .unwrap();
+                    c
+                } else {
+                    st.alloc(&builder, f32t.into(), &nm)
+                }
+            };
+            let c0 = cell(format!("samphold{}_x1", i));
             builder.build_store(c0, zero).unwrap();
-            let c1 = st.alloc(&builder, f32t.into(), &format!("samphold{}_s", i));
+            let c1 = cell(format!("samphold{}_s", i));
             builder.build_store(c1, zero).unwrap();
             FilterInstance {
                 kind: FilterKind::Samphold,

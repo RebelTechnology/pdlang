@@ -620,6 +620,8 @@ pub(super) fn eval_node<'ctx>(
             if lops[*slot].kind == FilterKind::PdBiquad {
                 pd_biquad_sample(builder, f32t, i32t, q, *ni, x, cache)
             } else if lops[*slot].kind == FilterKind::PdBp {
+                // `ft1` / `ft2` and floats into the fc / q inlets, when their carriers hold them.
+                sigmeth_bp_coefs(module, builder, f32t, &lops[*slot], *ni, cache);
                 let run = pd_tick_run(cache);
                 let y = pd_bp_sample(builder, f32t, i32t, q, *ni, x, cache, run);
                 if run {
@@ -836,7 +838,7 @@ pub(super) fn eval_node<'ctx>(
             builder.build_store(o.phase_ptr, next).unwrap();
             out
         }
-        Signal::Samphold(_, slot, x, ctl) => {
+        Signal::Samphold(skey, slot, x, ctl) => {
             // samphold~ (cycle 38), hvcc HV_SIMD_NONE in its generated order:
             //   d = del1.x; del1.x = c;            __hv_del1_f(c)
             //   lt = (c < d) ? 1.0f : 0.0f         __hv_lt_f(c, d)
@@ -850,6 +852,23 @@ pub(super) fn eval_node<'ctx>(
             );
             let l = &lops[*slot];
             let s_ptr = l.x1_ptr.expect("samphold~ slot has its s cell");
+            // libpd / pdlang mode: a lowered `set` (`x_lastout`, the s cell) and `reset` (`x_lastin`, the delay cell);
+            // each seen count is word 1 of its cell.
+            if let Some((cs, _)) = sigmeth_md(module, skey.expect_node()) {
+                let at = |r: usize| cs.get(r).copied().flatten();
+                let seen_set = pd_osc_word(builder, i32t, s_ptr, 1, "sh_seensp");
+                sigmeth_apply(builder, f32t, cache, at(0), seen_set, &[(at(1), s_ptr)], "sh_set");
+                let seen_reset = pd_osc_word(builder, i32t, l.ym_ptr, 1, "sh_seenrp");
+                sigmeth_apply(
+                    builder,
+                    f32t,
+                    cache,
+                    at(2),
+                    seen_reset,
+                    &[(at(3), l.ym_ptr)],
+                    "sh_reset",
+                );
+            }
             let d = builder
                 .build_load(f32t, l.ym_ptr, "sh_d")
                 .unwrap()
@@ -1419,7 +1438,7 @@ pub(super) fn eval_node<'ctx>(
                 .unwrap()
                 .into_float_value()
         }
-        Signal::RPoleSig(_, slot, input, coef) => {
+        Signal::RPoleSig(rkey, slot, input, coef) => {
             // hvcc rpole~ (HV_SIMD_NONE): `b = a * -1.0f` (`__hv_neg_f`; the ZERO
             // buffer when inlet 1 is unconnected), `y = x - b * ym; ym = y`.
             // ONE load + ONE store of this node's own cell per sample (memoised).
@@ -1436,6 +1455,12 @@ pub(super) fn eval_node<'ctx>(
                     c, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
                 );
                 let base = lops[*slot].ym_ptr;
+                // A lowered `set` / `clear` (its carriers; the seen count is the slot's word 2).
+                if let Some((cs, _)) = sigmeth_md(module, rkey.expect_node()) {
+                    let seen = pd_osc_word(builder, i32t, base, 2, "pdrpole_seenp");
+                    let at = |r: usize| cs.get(r).copied().flatten();
+                    sigmeth_apply(builder, f32t, cache, at(0), seen, &[(at(1), base)], "pdrpole_m");
+                }
                 let last = builder
                     .build_load(f32t, base, "pdrpole_last")
                     .unwrap()
@@ -1471,7 +1496,7 @@ pub(super) fn eval_node<'ctx>(
             builder.build_store(ym_ptr, y).unwrap();
             y
         }
-        Signal::RZeroSig(_, slot, input, coef, rev) => {
+        Signal::RZeroSig(rkey, slot, input, coef, rev) => {
             // hvcc rzero~ / rzero_rev~ (HV_SIMD_NONE): `d = o->x; o->x = x;`
             //   rzero~:     z = x - d * a        (unconnected a: z = x)
             //   rzero_rev~: z = d - x * a        (unconnected a: z = d)
@@ -1485,6 +1510,12 @@ pub(super) fn eval_node<'ctx>(
                 )
             });
             let x1 = lops[*slot].ym_ptr;
+            // libpd / pdlang mode: a lowered `set` / `clear` (its carriers; the seen count is the slot's word 1).
+            if let Some((cs, _)) = sigmeth_md(module, rkey.expect_node()) {
+                let seen = pd_osc_word(builder, i32t, x1, 1, "rzero_seenp");
+                let at = |r: usize| cs.get(r).copied().flatten();
+                sigmeth_apply(builder, f32t, cache, at(0), seen, &[(at(1), x1)], "rzero_m");
+            }
             let d = builder
                 .build_load(f32t, x1, "rzero_d")
                 .unwrap()
@@ -1568,13 +1599,33 @@ pub(super) fn eval_node<'ctx>(
                     // computes them (`objdump -d d_filter.o`; 35ea9b65:harness/evidence/pdcpole-cycle124/RESULTS.md):
                     // ins = [nextre, nextim, coefre, coefim], all set in pd modes (resolve).
                     let g = |j: usize| v[j].expect("pd cpole~ / czero~ inputs are set (resolve)");
-                    let (nr, ni, cr, ci) = (g(0), g(1), g(2), g(3));
                     // cpole~'s one [`PD_CFILT_WORDS`] slot: lastim is word 1 (czero~'s are two cells).
                     let c1 = if *kind == FilterKind::PdCPole {
                         pd_osc_word(builder, i32t, c0, 1, "pdcp_imp")
                     } else {
                         c1
                     };
+                    // A lowered `set` / `clear` (its carriers): the seen count is cpole~'s slot word 3, czero~'s
+                    // word 1 of its second cell.
+                    if let Some((cs, _)) = sigmeth_md(module, *ni) {
+                        let seen = if *kind == FilterKind::PdCPole {
+                            pd_osc_word(builder, i32t, c0, 3, "pdcf_seenp")
+                        } else {
+                            let im = f.x1_ptr.expect("complex filter slot has two cells");
+                            pd_osc_word(builder, i32t, im, 1, "pdcf_seenp")
+                        };
+                        let at = |r: usize| cs.get(r).copied().flatten();
+                        sigmeth_apply(
+                            builder,
+                            f32t,
+                            cache,
+                            at(0),
+                            seen,
+                            &[(at(1), c0), (at(2), c1)],
+                            "pdcf_m",
+                        );
+                    }
+                    let (nr, ni, cr, ci) = (g(0), g(1), g(2), g(3));
                     let lr = ld(c0, "pdcf_lr");
                     let li = ld(c1, "pdcf_li");
                     let x = [nr, ni, cr, ci];
@@ -2228,6 +2279,219 @@ fn pd_biquad_sample<'ctx>(
     builder.build_store(q.xm2, last).unwrap();
     builder.build_store(q.xm1, wn).unwrap();
     out
+}
+
+/// Module named metadata that build.rs adds only to a libpd / pdlang-mode module with a filter whose left-inlet methods
+/// are lowered (`pdlang_control`'s `desugar::pd_sigmeth_inlets`): one node per such filter, the filter's node index,
+/// then each of its carriers' node index (`-` for none, [`super::resolve::sigmeth_carriers`] order), then for a `bp~`
+/// its creation fc and q as f32 bits, each after a `#`. The kernels have no Patch access; [`sigmeth_md`] reads it.
+pub(super) const PD_SIGMETH_MD: &str = "pdlang.pd_sigmeth";
+
+/// The class shape of a filter whose left-inlet methods are lowered: (its Pd inlets, its carriers), as
+/// `desugar::sigmeth_class` (`vcf~`'s `ft1` needs none: it is routed into its q inlet).
+pub(super) fn sigmeth_shape(name: &str) -> Option<(usize, usize)> {
+    match name {
+        "rpole~" | "rzero~" | "rzero_rev~" => Some((2, 2)),
+        "cpole~" | "czero~" | "czero_rev~" => Some((4, 3)),
+        "samphold~" => Some((2, 4)),
+        "bp~" => Some((3, 2)),
+        _ => None,
+    }
+}
+
+/// [`PD_SIGMETH_MD`]'s entry of filter node `node`: its carriers and the values after them, or `None` (no entry: its
+/// methods, if any, are not lowered and its kernel is unchanged).
+pub(super) fn sigmeth_md(module: &Module<'_>, node: usize) -> Option<(Vec<Option<usize>>, Vec<u32>)> {
+    if module.get_global_metadata_size(PD_SIGMETH_MD) == 0 {
+        return None;
+    }
+    let key = node.to_string();
+    module.get_global_metadata(PD_SIGMETH_MD).iter().find_map(|md| {
+        let vals: Vec<String> = md
+            .get_node_values()
+            .unwrap_or_default()
+            .iter()
+            .filter(|v| v.is_metadata_value())
+            .filter_map(|v| {
+                v.into_metadata_value()
+                    .get_string_value()
+                    .map(|s| String::from_utf8_lossy(s).into_owned())
+            })
+            .collect();
+        if vals.first() != Some(&key) {
+            return None;
+        }
+        let rest = &vals[1..];
+        Some((
+            rest.iter()
+                .filter(|v| !v.starts_with('#'))
+                .map(|v| v.parse::<usize>().ok())
+                .collect(),
+            rest.iter()
+                .filter_map(|v| v.strip_prefix('#'))
+                .filter_map(|v| v.parse::<u32>().ok())
+                .collect(),
+        ))
+    })
+}
+
+/// The value carrier `c` holds this sample (seeded into `cache` with every message-driven `sig~`'s, after the sample's
+/// due messages), if it is there: a later segment of a cut tick has no entry, and none is needed there (messages are
+/// delivered at tick starts only).
+fn carrier_value<'ctx>(
+    cache: &std::collections::HashMap<MemoKey, FloatValue<'ctx>>,
+    c: Option<usize>,
+) -> Option<FloatValue<'ctx>> {
+    c.and_then(|c| cache.get(&node_key(c)).copied())
+}
+
+/// A filter's lowered `set` / `clear` / `reset` (`desugar::SigMethRole`), before its kernel reads its state: when the
+/// generation carrier `gen` holds another count than the `seen` word (the last count applied, 0 at init), each
+/// `(value carrier, state word)` pair stores the carrier's value into the word, and `seen` takes the count. So a
+/// method is applied once, at the first sample after it, as Pd writes the state between DSP ticks.
+fn sigmeth_apply<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    cache: &std::collections::HashMap<MemoKey, FloatValue<'ctx>>,
+    gen: Option<usize>,
+    seen: PointerValue<'ctx>,
+    writes: &[(Option<usize>, PointerValue<'ctx>)],
+    p: &str,
+) {
+    let Some(g) = carrier_value(cache, gen) else {
+        return;
+    };
+    let ld = |ptr: PointerValue<'ctx>, n: &str| builder.build_load(f32t, ptr, n).unwrap().into_float_value();
+    let s = ld(seen, &format!("{}_seen", p));
+    let new = builder
+        .build_float_compare(inkwell::FloatPredicate::UNE, g, s, &format!("{}_new", p))
+        .unwrap();
+    for (j, (c, ptr)) in writes.iter().enumerate() {
+        let Some(v) = carrier_value(cache, *c) else {
+            continue;
+        };
+        let old = ld(*ptr, &format!("{}_old{}", p, j));
+        let w = builder
+            .build_select(new, v, old, &format!("{}_set{}", p, j))
+            .unwrap()
+            .into_float_value();
+        builder.build_store(*ptr, w).unwrap();
+    }
+    builder.build_store(seen, g).unwrap();
+}
+
+/// Pd's `sigbp_docoef` (`src/d_filter.c`) as [`super::pd_bp_coefs_ir`] computes it, with the q a run-time value too:
+/// a `bp~` whose q its carrier holds ([`PD_SIGMETH_MD`]). `q' = q < 0 ? 0 : q` and the `(double) q' < 0.001` branch
+/// become selects; every other step is that function's, op for op. Returns `(gain, coef1, coef2)`.
+fn pd_bp_coefs_rt<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    fc: FloatValue<'ctx>,
+    q: FloatValue<'ctx>,
+    sr_f: FloatValue<'ctx>,
+    p: &str,
+) -> (FloatValue<'ctx>, FloatValue<'ctx>, FloatValue<'ctx>) {
+    use inkwell::FloatPredicate as P;
+    let f64t = f32t.get_context().f64_type();
+    let k = |bits: u32| f32t.const_float(f32::from_bits(bits) as f64);
+    let one = f32t.const_float(1.0);
+    let zero = f32t.const_zero();
+    let n = |s: &str| format!("{}_{}", p, s);
+    let mul = |a, b, s: &str| builder.build_float_mul(a, b, &n(s)).unwrap();
+    let add = |a, b, s: &str| builder.build_float_add(a, b, &n(s)).unwrap();
+    let sel = |c, a: FloatValue<'ctx>, b: FloatValue<'ctx>, s: &str| {
+        builder
+            .build_select(c, a, b, &n(s))
+            .unwrap()
+            .into_float_value()
+    };
+    let fcd = builder.build_float_ext(fc, f64t, &n("fcd")).unwrap();
+    let low = builder
+        .build_float_compare(P::OLT, fcd, f64t.const_float(0.001), &n("flow"))
+        .unwrap();
+    let f = sel(low, f32t.const_float(10.0), fc, "f");
+    let fx = mul(f, k(super::PD_BP_TWOPI_BITS), "fx");
+    let omega = builder.build_float_div(fx, sr_f, &n("omega")).unwrap();
+    let qneg = builder
+        .build_float_compare(P::OLT, q, zero, &n("qneg"))
+        .unwrap();
+    let qq = sel(qneg, zero, q, "qq");
+    let qqd = builder.build_float_ext(qq, f64t, &n("qqd")).unwrap();
+    let small = builder
+        .build_float_compare(P::OLT, qqd, f64t.const_float(0.001), &n("qsmall"))
+        .unwrap();
+    let od = builder.build_float_div(omega, qq, &n("od")).unwrap();
+    let lt = builder
+        .build_float_compare(P::OLT, od, one, &n("odlt"))
+        .unwrap();
+    let om = sel(lt, od, one, "om");
+    let r = builder.build_float_sub(one, om, &n("r")).unwrap();
+    let omm1 = builder.build_float_sub(om, one, &n("omm1")).unwrap();
+    let coef2 = mul(omm1, r, "coef2");
+    let rw = add(mul(omega, r, "rw"), om, "rwo");
+    let gain = mul(rw, add(om, om, "om2"), "gain");
+    let r2 = add(r, r, "r2");
+    let gain = sel(small, f32t.const_float(2.0), gain, "gainq");
+    let r2 = sel(small, zero, r2, "r2q");
+    let coef2 = sel(small, zero, coef2, "coef2q");
+    let bound = f32::from_bits(super::PD_BP_QCOS_BOUND_BITS) as f64;
+    let ge = builder
+        .build_float_compare(P::OGE, omega, f32t.const_float(-bound), &n("ge"))
+        .unwrap();
+    let le = builder
+        .build_float_compare(P::OLE, omega, f32t.const_float(bound), &n("le"))
+        .unwrap();
+    let inr = builder.build_and(ge, le, &n("inr")).unwrap();
+    let g = mul(omega, omega, "g");
+    let poly = add(
+        mul(g, k(super::PD_BP_C720_BITS), "g720"),
+        k(super::PD_BP_C24_BITS),
+        "p24",
+    );
+    let pg = mul(poly, mul(g, g, "gg"), "pg");
+    let gd = builder.build_float_ext(g, f64t, &n("gd")).unwrap();
+    let half = builder
+        .build_float_mul(gd, f64t.const_float(0.5), &n("gh"))
+        .unwrap();
+    let t = builder
+        .build_float_sub(f64t.const_float(1.0), half, &n("t"))
+        .unwrap();
+    let pgd = builder.build_float_ext(pg, f64t, &n("pgd")).unwrap();
+    let sd = builder.build_float_add(pgd, t, &n("sd")).unwrap();
+    let qc = builder.build_float_trunc(sd, f32t, &n("qcos")).unwrap();
+    let coef1 = sel(inr, mul(qc, r2, "c1"), zero, "coef1");
+    (gain, coef1, coef2)
+}
+
+/// A `bp~` whose fc / q its carriers hold ([`PD_SIGMETH_MD`]): this sample's coefficients from them (a missing
+/// carrier: the creation value), seeded into `cache` as a queue-driven bp~'s are (`bp_coef_key`) for
+/// [`pd_bp_sample`].
+fn sigmeth_bp_coefs<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    l: &FilterInstance<'ctx>,
+    ni: usize,
+    cache: &mut std::collections::HashMap<MemoKey, FloatValue<'ctx>>,
+) {
+    let Some((cs, vals)) = sigmeth_md(module, ni) else {
+        return;
+    };
+    let (Some(fc0), Some(q0)) = (vals.first(), vals.get(1)) else {
+        return;
+    };
+    let fc = carrier_value(cache, cs.first().copied().flatten());
+    let q = carrier_value(cache, cs.get(1).copied().flatten());
+    if fc.is_none() && q.is_none() {
+        return;
+    }
+    let fc = fc.unwrap_or_else(|| f32t.const_float(f32::from_bits(*fc0) as f64));
+    let q = q.unwrap_or_else(|| f32t.const_float(f32::from_bits(*q0) as f64));
+    let sr = l.k.expect("a pd bp~ slot has x_sr");
+    let (g, c1, c2) = pd_bp_coefs_rt(builder, f32t, fc, q, sr, "pdbp_m");
+    for (j, v) in [g, c1, c2].into_iter().enumerate() {
+        cache.insert(bp_coef_key(ni, j), v);
+    }
 }
 
 /// One sample of Pd 0.56-5's `sigbp_perform` (`src/d_filter.c`) as the `-ffast-math` libpd.a computes it (f32, no fma,
