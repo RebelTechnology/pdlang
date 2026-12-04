@@ -725,7 +725,8 @@ model () {
 # whose patch, an abstraction it loads, oracle, libpd or hvcc changed); nothing is written in the tree. With
 # PDLANG_GOLDEN_CACHE set (ci/container.sh mounts it), the goldens come from that shared cache when an entry was
 # rendered from the same inputs (GOLDEN_CACHE, tests/README.md "Golden cache"), and the log has a `golden: <n>
-# rendered, <m> from cache` line.
+# rendered, <m> from cache` line. The OWL map (inexact_map, from $PDLANG_OWLPROG_SRC) is the inexact probes'
+# OWL_HOSTMATH; without OwlProgram the leg says so and passes none, so their -fmathowl / -fsingleowl rows fail.
 tests_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc b="$SCRATCH_DIR/pdlang_tests" g="$SCRATCH_DIR/pdlang_tests_golden"
   t0=$(date +%s)
@@ -740,8 +741,17 @@ tests_run () {  # $1 = pdlang binary
   rc=$?
   grep -E "^(extlib: |FAIL )" "$b.extlib.log"
   [ $rc -eq 0 ] || { tail -n 20 "$b.extlib.log"; fail "tests: make -C tests extlib failed (rc=$rc, $b.extlib.log)"; }
+  # The inexact probes' -fmathowl / -fsingleowl rows link the OWL map (tests/rules.mk OWL_HOSTMATH): built from
+  # $PDLANG_OWLPROG_SRC (inexact_map); without it those rows fail, each naming OWL_HOSTMATH.
+  local owl=
+  if inexact_map; then
+    owl="$SCRATCH_DIR/pdlang_inexact/owlmap/libowl_hostmath.a"
+    say "tests: OWL_HOSTMATH=$owl"
+  else
+    say "tests: PDLANG_OWLPROG_SRC is not mounted, so there is no OWL map: no OWL_HOSTMATH, and the -fmathowl / -fsingleowl rows fail"
+  fi
   say "tests: make -C tests validate check (-j $(sweep_quick_jobs))"
-  make --no-print-directory -C tests validate check PDLANG="$bin" BUILD="$b" GOLDEN="$g" \
+  make --no-print-directory -C tests validate check PDLANG="$bin" BUILD="$b" GOLDEN="$g" ${owl:+OWL_HOSTMATH="$owl"} \
     ${PDLANG_GOLDEN_CACHE:+GOLDEN_CACHE="$PDLANG_GOLDEN_CACHE"} -j"$(sweep_quick_jobs)" > "$b.log" 2>&1
   rc=$?
   grep -E "^(validate|check|golden|FAIL|MISSING|ERROR|NOTE)[: ]" "$b.log"
@@ -1219,8 +1229,9 @@ fm_gate () {
 # (docs/DESIGN-inexact.md section 4, harness/inexact/leg.py). cargo build, the OWL map
 # (harness/inexact/build_owl_hostmath.sh from $PDLANG_OWLPROG_SRC, into $SCRATCH_DIR/pdlang_inexact/owlmap), then
 # each row rendered with the inexact spec (default pdlang+fmath=host; the candidate linked with the map) and the
-# default spec of its mode, judged by tolerance.py against the kernel limits (probes) or the row's patch-level limit
-# (library and FM rows). Args go to leg.py (--spec SPEC, --rows FILE, --json OUT, the negative control's
+# default spec of its mode, judged by tolerance.py against the row's patch-level limit (library and FM rows; the
+# inexact probes are compliance-suite rows, tests/cases/inexact.mk) or, a `--rows FILE` probe, its kernels' limits
+# (harness/inexact/limits.tsv). Args go to leg.py (--spec SPEC, --rows FILE, --json OUT, the negative control's
 # --owl-tables fallback / --err-scale K, ...). FAILS on a runner error, or a row FAIL / ERROR / NO-IMPORT /
 # LIBM-LEFT.
 inexact_map () {  # build the OWL map into $SCRATCH_DIR/pdlang_inexact/owlmap; rc 1 when OwlProgram is not mounted
@@ -1234,9 +1245,8 @@ inexact_map () {  # build the OWL map into $SCRATCH_DIR/pdlang_inexact/owlmap; r
 
 # inexact gate, a leg of `full`: the tolerance leg (harness/inexact/leg.py --gate) on the specs of
 # leg.py's GATED_SPECS (pdlang, libpd and hvcc +fmath=host; pdlang and libpd +fprecision=single, with and without
-# +fmath=host), each
-# row against its kernel limits (probes) or its patch-level limit (library and FM rows; a row without one that is
-# not REPORT_ONLY is NO-LIMIT). FAILS on a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT / NO-LIMIT or a runner error.
+# +fmath=host), each library and FM row against its patch-level limit (a row without one that is not REPORT_ONLY is
+# NO-LIMIT; the inexact probes are the tests leg's rows, tests/cases/inexact.mk). FAILS on a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT / NO-LIMIT or a runner error.
 # Without $PDLANG_OWLPROG_SRC there is no OWL map: says so and skips the -fmath=host specs, but still runs the
 # fprecision=single specs that need no map (leg.py accepts a missing --hostmath for a spec without fmath=host);
 # without $PDLANG_FM_SRC / $PDLANG_PLIB_SRC leg.py says so and runs the other rows.

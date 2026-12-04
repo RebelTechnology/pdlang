@@ -11,10 +11,12 @@
 # qualifier of the patch's hvcc golden) runs the host with --sends: each host send is a trace line too; so does
 # HOST_MIDI non-empty (the patch's HOST_MIDI argument: its MIDI output objects' sends).
 # A patch whose sound file the host loads (pdlang_host_load) is linked with the reference host's loader (below).
-# FMATH_HOST non-empty (a derived `<row>-fmathhost` row, tools/cases.py fmath_host_rows) is the object of a libm map
-# (rules.mk: examples/host-c/hostmath_libm.c): the patch is built with -fmath=host and linked with it.
-# FPRECISION non-empty (a derived `<row>-fsingle` row, tools/cases.py inexact_rows) builds it with
-# -fprecision=<that value>.
+# FMATH_HOST non-empty is a map of the pdlang_* maths imports: the patch is built with -fmath=host and linked with it,
+# the object of the libm map (rules.mk: examples/host-c/hostmath_libm.c) for a derived `<row>-fmathhost` row
+# (tools/cases.py fmath_host_rows), the OWL map's archive (rules.mk OWL_HOSTMATH) for a `<row>-fmathowl` or
+# `<row>-fsingleowl` row (inexact_rows).
+# FPRECISION non-empty (a derived `<row>-fsingle` or `<row>-fsingleowl` row, tools/cases.py inexact_rows) builds it
+# with -fprecision=<that value>.
 # A compiled object's undefined symbols, one per line, go to <name-mode>.undef (the `nolibm` check reads them).
 # IR_FACTS non-empty (rules.mk: a patch whose rows have the `fma` check) also writes the build's IR, below.
 # HOST_GUI non-empty (the patch's HOST_GUI argument) builds it with -fhost-gui and links the host's -fhost-gui build,
@@ -98,8 +100,8 @@ fmath=
 if [ -n "$FMATH_HOST" ]; then
   fmath=-fmath=host
 fi
-# FPRECISION non-empty (a derived `<row>-fsingle` row, tools/cases.py inexact_rows: `single`) builds the patch with
-# -fprecision=<that value>.
+# FPRECISION non-empty (a derived `<row>-fsingle` or `<row>-fsingleowl` row, tools/cases.py inexact_rows: `single`)
+# builds the patch with -fprecision=<that value>.
 prec=
 if [ -n "$FPRECISION" ]; then
   prec="-fprecision=$FPRECISION"
