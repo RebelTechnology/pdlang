@@ -735,6 +735,21 @@ impl<'a> QSim<'a> {
                     ),
                     _ => return Err(refuse()),
                 };
+                if is_f != sym {
+                    // A message that can never equal the case the cell holds here, or always does, takes one outlet
+                    // (`qrange`).
+                    use super::qsim::qrange::{decide_cmp, RQ};
+                    let (rv, rc) = (self.rng_v(out, &v), self.rng(out, RQ::Cell(c)));
+                    match decide_cmp(super::BinOp::Eq, &rv, &rc) {
+                        Some(true) if rv.varies() || rc.varies() => {
+                            return self.emit(node, 0, &[QAtom::Bang], out, depth)
+                        }
+                        Some(false) if rv.varies() || rc.varies() => {
+                            return self.emit(node, 1, &rej, out, depth)
+                        }
+                        _ => {}
+                    }
+                }
                 let mut b = Vec::new();
                 self.emit(node, 1, &rej, &mut b, depth)?;
                 if is_f == sym {
