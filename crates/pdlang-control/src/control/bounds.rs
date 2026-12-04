@@ -9,6 +9,10 @@ use super::{
 #[path = "bounds_slot_tests.rs"]
 mod bounds_slot_tests;
 
+#[cfg(test)]
+#[path = "loopcells_tests.rs"]
+mod loopcells_tests;
+
 // ---- cycle 48 (w2-ctlstrict, B48): a timing bound for a metro-fed delay -------
 //
 // DESIGN-control-runtime §14a. The counting proof above has no notion of time: a
@@ -98,7 +102,7 @@ pub(super) fn any_ext_arm(body: &[QStmt], f: &dyn Fn(&[QStmt]) -> bool) -> bool 
 ///
 /// Refused: a `Sched` no `Clear` of its delay covers (a `pipe`, or a raw `__delay`: one more message per iteration),
 /// a `Flush` (it dispatches every pending message from inside the loop), a `Call` and an `ExtCall` (bodies this rule
-/// does not walk). The timing rules' reading of the cells a loop writes is [`loop_writes_refusal`]'s.
+/// does not walk). How the timing rules read the cells a loop writes: [`loop_cells_unknown`].
 fn loop_body_queues(body: &[QStmt]) -> bool {
     fn bad_stmt(body: &[QStmt]) -> bool {
         body.iter().any(|s| match s {
@@ -185,25 +189,208 @@ pub(super) fn slot_walk(body: &[QStmt], d: u32, mut clear: bool) -> Option<bool>
     Some(clear)
 }
 
-/// REFUSES consulting the timing rules ([`super::build_queue`]'s `bq_timing_bound`: [`timing_bound`],
-/// [`timing_bound_rel`], Rule I `range.rs`, Rule T `rule_t.rs`, T4 `t4.rs`, with `pipebound.rs`'s windows) for a
-/// plan holding a [`QStmt::Loop`] whose body writes a state cell. Those rules read the cells' values and stores
-/// along each body and step over a `Loop`; a cell written by a loop takes a new value per iteration, a run-time
-/// number of times, which their facts would miss. A loop that writes no cell is invisible to them (its lets are
-/// its own, it schedules nothing by [`bounds_loop_refusal`]), so it is accepted. The same holds for Rule I's
-/// interval facts read by the pd-mode `makefilename` domains (`analysis` names the reader).
-pub(super) fn loop_writes_refusal(targets: &[QTarget], analysis: &str) -> Option<String> {
-    if targets
-        .iter()
-        .any(|t| any_loop_body(&t.body, &loop_body_writes))
-    {
-        return Some(super::sim::loop_analysis_refusal(analysis));
+// ---- The timing rules over a plan whose loops write cells (docs/DESIGN-control-runtime.md section 100.3, shape E) ----
+//
+// The timing rules ([`super::build_queue`]'s `bq_timing_bound`: [`timing_bound`], [`timing_bound_rel`], Rule I
+// `range.rs`, Rule T `rule_t.rs`, T4 `t4.rs`, with `pipebound.rs`'s windows) and Rule I's interval facts read by the
+// pd-mode `makefilename` domains walk each flat body's lets, stores and schedules, and step over a [`QStmt::Loop`]: a
+// cell a loop body writes takes a new value each time round, a run-time number of times, which their facts miss. So
+// the rules are run on a copy of the plan in which every read of such a cell is UNKNOWN ([`loop_cells_unknown`]):
+// each `Let` whose expression reads one becomes a load of a cell past the plan's cells, which the caller adds to the
+// externally written cells (`ext`), so every rule reads it as any value at any time. A bound proven on that copy
+// holds whatever the loops wrote: the rules derive nothing from those cells, and a loop writes no other cell. A
+// delay only the plan with the loops stepped over bounds has a rule that reads such a cell, and is refused by name
+// ([`LOOP_CELL_REFUSAL`]). A loop whose body holds a timed statement ([`LoopWrites::timed`]) changes what the rules
+// count (a schedule, a period, a ramp), not only cells, so a plan holding one is not reasoned over at all.
+
+/// The cells the loops of a plan write ([`loop_writes`]).
+#[derive(Debug, Default)]
+pub(super) struct LoopWrites {
+    /// Per outermost [`QStmt::Loop`] (in walk order, nested loops in their outer one's): the cells its body writes,
+    /// sorted and without repeats.
+    pub(super) loops: Vec<Vec<u32>>,
+    /// Does some loop body hold a timed statement ([`body_writes`]'s list)?
+    pub(super) timed: bool,
+}
+
+impl LoopWrites {
+    /// Every cell some loop writes.
+    pub(super) fn cells(&self) -> HashSet<u32> {
+        self.loops.iter().flatten().copied().collect()
     }
-    // The same rule for what a C external's outlets reach (an [`QStmt::ExtCall`] arm): the facts read a body's stores
-    // and schedules, and the timing rules do not walk the arms, so an arm that writes a cell or enqueues is refused.
+}
+
+/// The cells each loop of `targets`' flat bodies writes, and whether a loop body holds a timed statement.
+pub(super) fn loop_writes(targets: &[QTarget]) -> LoopWrites {
+    fn walk(body: &[QStmt], lw: &mut LoopWrites) {
+        for s in body {
+            match s {
+                QStmt::Loop { body, .. } => {
+                    let mut cells = Vec::new();
+                    body_writes(body, &mut cells, &mut lw.timed);
+                    cells.sort_unstable();
+                    cells.dedup();
+                    lw.loops.push(cells);
+                }
+                QStmt::If(_, a, b) => {
+                    walk(a, lw);
+                    walk(b, lw);
+                }
+                QStmt::ExtCall { arms, .. } => arms.iter().for_each(|a| walk(&a.body, lw)),
+                _ => {}
+            }
+        }
+    }
+    let mut lw = LoopWrites::default();
+    for t in targets {
+        walk(&t.body, &mut lw);
+    }
+    lw
+}
+
+/// The cells `body` (through `If` arms and nested loops) writes, into `out`: a `Store`, `StoreAt` / `Fill` (the
+/// table's whole span), `SetBits`, `PdSeed`, `HvPhase` and `SetInc` target, and the state cell a `random` draw
+/// (`QE::Rand`, `QE::PdRand`, `QE::PdArrRand`) advances. `timed` is set by a statement the timing rules count
+/// beyond its cells: `Sched`, `Clear`, `Flush`, `SetMs`, `SetSamples`, a control `line~`'s `LineSet` / `LineStop`,
+/// `PdTimerSet`, a pd-mode `line`'s `PdLineRamp` / `PdLineInv` / `PdLineStop`, `PdVline`, `Call` and `ExtCall`.
+fn body_writes(body: &[QStmt], out: &mut Vec<u32>, timed: &mut bool) {
+    for s in body {
+        match s {
+            QStmt::Store(c, _)
+            | QStmt::SetBits { cell: c, .. }
+            | QStmt::PdSeed { cell: c, .. }
+            | QStmt::HvPhase { cell: c, .. }
+            | QStmt::SetInc { cell: c, .. } => out.push(*c),
+            QStmt::StoreAt { base, len, .. } | QStmt::Fill { base, len, .. } => {
+                out.extend(*base..base + len)
+            }
+            QStmt::Let(_, QE::Rand(c) | QE::PdRand(c) | QE::PdArrRand(c)) => out.push(*c),
+            QStmt::Let(..) | QStmt::Print { .. } | QStmt::HostSend { .. } | QStmt::Recur(_) => {}
+            QStmt::If(_, a, b) => {
+                body_writes(a, out, timed);
+                body_writes(b, out, timed);
+            }
+            QStmt::Loop { body, .. } => body_writes(body, out, timed),
+            QStmt::Sched { .. }
+            | QStmt::Clear(_)
+            | QStmt::Flush(_)
+            | QStmt::SetMs { .. }
+            | QStmt::SetSamples { .. }
+            | QStmt::LineSet { .. }
+            | QStmt::LineStop(_)
+            | QStmt::PdTimerSet(_)
+            | QStmt::PdLineRamp { .. }
+            | QStmt::PdLineInv(_)
+            | QStmt::PdLineStop(_)
+            | QStmt::PdVline { .. }
+            | QStmt::Call { .. }
+            | QStmt::ExtCall { .. } => *timed = true,
+        }
+    }
+}
+
+/// Does `e` read one of the cells `w`? A block whose extent the expression does not state (a `vsnapshot~`'s, a pd-mode
+/// `line`'s, a table of run-time length) counts as every cell from its first.
+fn qe_reads(e: &QE, w: &HashSet<u32>) -> bool {
+    let span = |base: u32, len: u32| {
+        w.iter()
+            .any(|c| (base..base.saturating_add(len)).contains(c))
+    };
+    let from = |base: u32| w.iter().any(|c| *c >= base);
+    match e {
+        QE::Load(c) | QE::Rand(c) | QE::PdArrRand(c) => w.contains(c),
+        QE::PdRand(c) | QE::PdTimer(c) => span(*c, 2),
+        QE::PdLineVal(c) | QE::PdLineDone(c) | QE::PdLineGo(c) => span(*c, PD_LINE_CELLS),
+        QE::PdVSnap(c) => from(*c),
+        QE::CellAt(base, len, _)
+        | QE::CellRange(_, base, len, _, _)
+        | QE::Cell4(base, len, _)
+        | QE::CellQuant(base, len, _, _, _) => span(*base, *len),
+        QE::CellAtL(base, _, _) | QE::CellRangeL(_, base, _, _, _) | QE::Cell4L(base, _, _) => {
+            from(*base)
+        }
+        QE::Bin(..)
+        | QE::Sr
+        | QE::Now
+        | QE::Pay(_)
+        | QE::Floor(_)
+        | QE::Ceil(_)
+        | QE::Un(..)
+        | QE::TabRead(..)
+        | QE::Expr(..)
+        | QE::PdExpr(..)
+        | QE::PdIdx(..)
+        | QE::PdTab4(..) => false,
+    }
+}
+
+/// `targets` with every read of a cell of `w` unknown: each `Let` whose expression reads one ([`qe_reads`]) loads
+/// cell `fresh` instead (a cell past the plan's cells, which the caller marks externally written), and each loop's
+/// carried locals are loaded from it after the loop (a `Recur` rebinds them). The copy is only read by the timing
+/// rules, never lowered.
+pub(super) fn loop_cells_unknown(
+    targets: &[QTarget],
+    w: &HashSet<u32>,
+    fresh: u32,
+) -> Vec<QTarget> {
+    fn body(b: &[QStmt], w: &HashSet<u32>, fresh: u32) -> Vec<QStmt> {
+        let mut out = Vec::with_capacity(b.len());
+        for s in b {
+            match s {
+                QStmt::Let(l, e) if qe_reads(e, w) => out.push(QStmt::Let(*l, QE::Load(fresh))),
+                QStmt::If(c, x, y) => {
+                    out.push(QStmt::If(c.clone(), body(x, w, fresh), body(y, w, fresh)))
+                }
+                QStmt::Loop { carried, body: lb } => {
+                    out.push(QStmt::Loop {
+                        carried: carried.clone(),
+                        body: body(lb, w, fresh),
+                    });
+                    out.extend(carried.iter().map(|l| QStmt::Let(*l, QE::Load(fresh))));
+                }
+                QStmt::ExtCall {
+                    inst,
+                    method,
+                    args,
+                    arms,
+                } => out.push(QStmt::ExtCall {
+                    inst: *inst,
+                    method: *method,
+                    args: args.clone(),
+                    arms: arms
+                        .iter()
+                        .map(|a| super::QExtArm {
+                            body: body(&a.body, w, fresh),
+                            ..a.clone()
+                        })
+                        .collect(),
+                }),
+                s => out.push(s.clone()),
+            }
+        }
+        out
+    }
     targets
         .iter()
-        .any(|t| any_ext_arm(&t.body, &loop_body_writes))
+        .map(|t| QTarget {
+            body: body(&t.body, w, fresh),
+            ..t.clone()
+        })
+        .collect()
+}
+
+/// REFUSES Rule I's interval facts or the timing rules (`analysis` names the reader) for a plan in which a C
+/// external's outlet reaches a statement that writes a state cell or enqueues (an [`QStmt::ExtCall`] arm): the facts
+/// read a body's stores and schedules, and the rules do not walk the arms.
+pub(super) fn ext_arm_refusal(targets: &[QTarget], analysis: &str) -> Option<String> {
+    let writes = |b: &[QStmt]| {
+        let (mut cells, mut timed) = (Vec::new(), false);
+        body_writes(b, &mut cells, &mut timed);
+        timed || !cells.is_empty()
+    };
+    targets
+        .iter()
+        .any(|t| any_ext_arm(&t.body, &writes))
         .then(|| {
             format!(
                 "control: a C external's outlet that reaches a statement writing a state cell or enqueuing a message \
@@ -213,19 +400,20 @@ pub(super) fn loop_writes_refusal(targets: &[QTarget], analysis: &str) -> Option
         })
 }
 
-/// The timing rules' name in [`loop_writes_refusal`].
+/// The timing rules' name in [`ext_arm_refusal`] and in the refusal of a plan whose loop body holds a timed statement.
 pub(super) const TIMING_RULES: &str =
     "timing rules (`bounds.rs`, `range.rs`, `rule_t.rs`, `t4.rs`, `pipebound.rs`)";
 
-/// Does `body` (through `If` arms and nested loops) write a state cell?
-fn loop_body_writes(body: &[QStmt]) -> bool {
-    body.iter().any(|s| match s {
-        QStmt::If(_, a, b) => loop_body_writes(a) || loop_body_writes(b),
-        QStmt::Loop { body, .. } => loop_body_writes(body),
-        QStmt::Let(..) | QStmt::Print { .. } | QStmt::HostSend { .. } | QStmt::Recur(_) => false,
-        _ => true,
-    })
-}
+/// The refusal of a delay whose timing rule reads a cell a loop writes, after the box owning the cell (`{}`: the
+/// delay's box and node, as `` `pipe 35` (node 19) ``).
+pub(super) const LOOP_CELL_REFUSAL: &str =
+    "a counted loop changes this box's state each time round, and the time \
+     of the messages {} keeps pending depends on it, which pdlang cannot bound";
+
+/// [`LOOP_CELL_REFUSAL`] after the delay's box when no box owns the cell (a table's points).
+pub(super) const LOOP_TABLE_REFUSAL: &str =
+    "the time of the messages this box keeps pending depends on a table or \
+     state that a counted loop changes each time round, which pdlang cannot bound";
 
 /// Every statement of `body`, If arms included, with whether it is at top level.
 pub(super) fn walk_stmts<'a>(body: &'a [QStmt], top: bool, out: &mut Vec<(&'a QStmt, bool)>) {

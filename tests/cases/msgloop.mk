@@ -34,3 +34,14 @@ msgloop-polybare-hvcc: golden/hvcc/msgloop-polybare.out
 msgloop-polybare-libpd msgloop-polybare-pdlang: golden/libpd/msgloop-polybare.out
 	exact $@ $^
 	trace $@ $^
+
+# Shape E of section 100.1 (PolySequer's step sequencer): a bang into `[r go]` fills an 8-point table with
+# `[random 2]` through a counted `until` (`[8(` -> `until` -> `i` / `+ 1`, reset by a `[0(`), whose body writes the
+# counter, `random`'s seed and the table, while `[r ck]` starts a `[metro 10]` into a `[pipe 35]` that keeps
+# messages pending; host floats into `[r rd @hv_param 0 7 0]` read the table back. The timing rules see the cells the
+# loop writes as unknown, and the pipe's bound reads none of them, so the pd modes build it as without the loop.
+# hvcc mode refuses the patch (the `until` unrolled past the queue's depth), so it has no `-hvcc` row.
+
+msgloop-until8-libpd msgloop-until8-pdlang: golden/libpd/msgloop-until8.out
+	exact $@ $^
+	trace $@ $^

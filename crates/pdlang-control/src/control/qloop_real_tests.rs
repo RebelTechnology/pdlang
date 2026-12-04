@@ -231,13 +231,24 @@ fn bounds_accepts_a_loop_that_enqueues_nothing_and_refuses_one_that_does() {
     assert!(super::bounds::bounds_loop_refusal(&nested).is_some());
 }
 
-/// A loop that writes a state cell (the counting loop stores its `f`, `<` and `spigot` cells) is refused by the
-/// timing rules by name when one is consulted; one that writes none is accepted.
+/// The cells a loop writes (the counting loop stores its `f`, `<` and `spigot` cells) are listed for the timing rules,
+/// which read them as unknown (`loopcells_tests.rs`); a loop whose body schedules a delivery is marked timed, which
+/// the timing rules refuse by name when one is consulted; one that writes nothing lists no cell.
 #[test]
-fn timing_rules_refuse_a_loop_that_writes_a_cell() {
+fn timing_rules_list_the_cells_a_loop_writes() {
     let q = queue("pc223h_host_print", None).expect("builds");
-    let e = super::bounds::loop_writes_refusal(&q.targets, super::bounds::TIMING_RULES)
-        .expect("the counting loop writes cells");
+    let lw = super::bounds::loop_writes(&q.targets);
+    assert!(!lw.cells().is_empty(), "the counting loop writes cells");
+    assert!(!lw.timed, "{:?}", lw);
+    let sched = QTarget {
+        body: vec![QStmt::Loop {
+            carried: vec![],
+            body: vec![QStmt::Clear(0)],
+        }],
+        ..QTarget::default()
+    };
+    assert!(super::bounds::loop_writes(&[sched]).timed);
+    let e = super::sim::loop_analysis_refusal(super::bounds::TIMING_RULES);
     assert!(e.contains("timing rules"), "{}", e);
     let print_only = QTarget {
         body: vec![QStmt::Loop {
@@ -249,5 +260,6 @@ fn timing_rules_refuse_a_loop_that_writes_a_cell() {
         }],
         ..QTarget::default()
     };
-    assert!(super::bounds::loop_writes_refusal(&[print_only], "x").is_none());
+    let lw = super::bounds::loop_writes(&[print_only]);
+    assert!(lw.cells().is_empty() && !lw.timed, "{:?}", lw);
 }
