@@ -96,7 +96,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `vcf~` | voltage-controlled band-pass filter (libpd / pdlang mode: a float into inlet 0 / 1 is its scalar, p340) | subset | inf | inf |
 | `biquad~` | 2-pole 2-zero filter | subset | inf | inf |
 | `samphold~` | sample and hold (libpd / pdlang mode: a float into inlet 0 / 1 is its scalar, p340) | full | inf | inf |
-| `delwrite~` `delread~` | delay line, the delay a creation argument (or a message in libpd / pdlang mode) | subset | inf | inf |
+| `delwrite~` `delread~` | delay line, the delay a creation argument or a message (hvcc mode: hvcc's re-seek from the table head) | subset | inf | inf |
 | `vd~` `delread4~` | variable delay | full | inf | inf |
 | `s~` `r~` | signal bus; an `r~` with no connected `s~` reads zero in the pd modes | subset | inf | inf |
 | `throw~` `catch~` | summing bus; a `catch~` with no connected `throw~` outputs zero in the pd modes | subset | inf | inf |
@@ -289,6 +289,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `symbol stop` into `delay` takes the `stop` case (hvcc's switchcase skips a leading `symbol`) | PASS |
 | `s~` / `r~` inside a signal sub-patch run in hvcc's per-graph order (remapped vars at the end of the sub's dict) | PASS |
 | A signal edge into `delread~`'s control inlet 0 is dropped (the creation-argument delay stays) | PASS |
+| A control message into `delread~`'s delay-time inlet in hvcc mode (loadbang, host parameter, metro; hvcc's re-seek) | PASS |
+| `poly`'s voice search in hvcc mode as a run-time queue loop whose body re-arms a delay or sets a `line~` (one-slot rule) | PASS |
 | `t s` into `print` as `__cast_s` (bang → `bang`, float → `float`, a symbol message as is) | PASS |
 | A symbol into `pack`'s left inlet stored as its hash (printed `0x%X`) | PASS |
 | Cyclone bitwise ops truncate each operand to int; a message into their `inlet~` is dropped | PASS |

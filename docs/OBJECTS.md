@@ -107,7 +107,7 @@ Audio-rate objects (names ending in `~`). Names in one row are variants of one o
 | `vcf~` | voltage-controlled band-pass filter (libpd / pdlang mode: a float into inlet 0 / 1 is its scalar, p340) | `subset` | identical to hvcc, sample for sample (native and wasm) |
 | `biquad~` | 2-pole 2-zero filter | `subset` | identical to hvcc, sample for sample (native and wasm) |
 | `samphold~` | sample and hold (libpd / pdlang mode: a float into inlet 0 / 1 is its scalar, p340) | `full` | identical to hvcc, sample for sample (native and wasm) |
-| `delwrite~` `delread~` | delay line, the delay a creation argument (or a message in libpd / pdlang mode) | `subset` | identical to hvcc, sample for sample (native and wasm) |
+| `delwrite~` `delread~` | delay line, the delay a creation argument or a message (hvcc mode: hvcc's re-seek from the table head) | `subset` | identical to hvcc, sample for sample (native and wasm) |
 | `vd~` `delread4~` | variable delay | `full` | identical to hvcc, sample for sample (native and wasm) |
 | `s~` `r~` | signal bus; an `r~` with no connected `s~` reads zero in the pd modes | `subset` | identical to hvcc, sample for sample (native and wasm) |
 | `throw~` `catch~` | summing bus; a `catch~` with no connected `throw~` outputs zero in the pd modes | `subset` | identical to hvcc, sample for sample (native and wasm) |
