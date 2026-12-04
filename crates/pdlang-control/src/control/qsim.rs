@@ -1425,6 +1425,7 @@ impl<'a> QSim<'a> {
                 p
             }
             None => {
+                let snap = self.loop_snap();
                 let m = self.memo.as_mut().expect("memo");
                 let p = m.procs.len() as u32;
                 m.procs.push(QProc::default());
@@ -1486,8 +1487,23 @@ impl<'a> QSim<'a> {
                     if let Some(v) = m.keys.get_mut(&key) {
                         v.retain(|q| *q != p);
                     }
+                    p
+                } else {
+                    // Another proc of the key whose answers differ from these but whose body is the same (the
+                    // answers decided no fold differently) is that proc: this one is rolled back, as the key was
+                    // shared before the fold, when the rollback can undo what its generation allocated.
+                    let same = m.keys.get(&key).and_then(|v| {
+                        v.iter().copied().find(|q| {
+                            *q != p
+                                && !m.busy[*q as usize]
+                                && m.procs[*q as usize] == m.procs[p as usize]
+                        })
+                    });
+                    match same {
+                        Some(q) if self.loop_rollback(&snap) => q,
+                        _ => p,
+                    }
                 }
-                p
             }
         };
         self.push(
