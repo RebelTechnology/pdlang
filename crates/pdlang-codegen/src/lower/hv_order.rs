@@ -6,7 +6,7 @@ use pdlang_control::control::warn;
 
 // ---- cycle 66 (w1-fm2, B74 (b)): hvcc's per-graph signal order for the delay family ----------
 //
-// Quotes `harness/testdata/fm2-cycle66/hvcc_quotes.txt`. hvcc orders each GRAPH on its own [O1]:
+// Quotes `5d0d5ee1:harness/testdata/fm2-cycle66/hvcc_quotes.txt`. hvcc orders each GRAPH on its own [O1]:
 // for every LEAF (no outlet connection inside its graph, [O3]) in the graph's object-dict order, the
 // depth-first parent order [O2], each object once. A sub-canvas / abstraction instance is ONE object
 // of its parent [D2] [D3] whose body runs contiguously at its place [O6] [O7]. The dict order is

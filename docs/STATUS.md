@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 366
+Last updated: cycle 368
 
 ## Legend
 
@@ -258,6 +258,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `snapshot~` armed on the run-time queue by a host parameter: samples at the message, sends at ts + 1 | PASS |
 | A run-time-queue `snapshot~` beside an `env~` (libpd / pdlang): the message loads its value, `env~`'s output a clock | PASS |
 | `until` (libpd / pdlang) as Pd's on the static schedule and the run-time queue: a count truncated (below 0: none), a bang until stopped | PASS |
+| `until` (libpd / pdlang): a counted loop that writes cells (counter, `random` seed, table) beside timed delays | PASS |
 | A fed `tgl` on the run-time queue as libs/pd tgl.pd (`f 1` → `== 0` store) | PASS |
 | A queued value into `phasor~`'s frequency updates the increment and keeps the phase | PASS |
 | A run-time `lop~` / `hip~` cutoff recomputes the coefficients through lop~.pd / hip~.pd's f32 chain | PASS |
@@ -330,7 +331,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabread~` `tabread4~` as libs/pd's graphs over hvcc's table: float clamp, truncation, `tabread4~` linear and fused | PASS |
 | `tabread~` `tabread4~` in hvcc mode over a table something writes, a message into a reader, an `@hv_table` | refused |
 | `tabwrite~` as libs/pd's graph: switchcase, a stoppable head, the `__delay` stop in hvcc's float ms, readers either side | PASS |
-| `tabwrite~` in hvcc mode: `set`, two writers, a sub-patch, readers on both sides, a control `tabread`, an `@hv_table` | refused |
+| `tabwrite~` `tabread~` `tabread4~` in hvcc mode inside a signal sub-patch: hvcc's per-graph order, the sub-graph at its place | PASS |
+| `tabwrite~` in hvcc mode: `set`, two writers, readers on both sides, a control `tabread`, an `@hv_table`, a sub-patch delay line | refused |
 | A control `tabwrite` / `tabread` of a table declared in another canvas (sub-patch, abstraction, top) in hvcc mode: one table by name, as hvcc | PASS |
 | `tabosc4~` as libs/pd's graph: hvcc's phasor (message, signal or receive), phase × (n − 2), floor, linear and fused | PASS |
 | `tabosc4~` in hvcc mode: `set`, a control-written table, fewer than 2 points, a signal phase, a signal beside a message | refused |

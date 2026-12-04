@@ -76,7 +76,7 @@ with linear interpolation, `lower/eval/tabsig.rs` `expand_hv_tabosc`; over a tab
 `tabwrite~` writes; the frequency as a message, a signal or a receive, the phase inlet; gated in `tests/cases/tabsighv.mk` by
 its `p192` rows, bit-identical to hvcc's own C natively; inf dB native and wasm when lowered). `bitsafe~` / `cyclone/bitsafe~`
 lower as their libs/cyclone/bitsafe~.pd body's one op, `__bitsafe~f` (`lower/resolve.rs` `cyclone_un`; hvcc mode only;
-gated by test_bitsafe and the `harness/testdata/bitsafe-cycle191/` probes, NaN / +-inf / denormal / after `/~ 0`, inf dB
+gated by test_bitsafe and measured on the `5d0d5ee1:harness/testdata/bitsafe-cycle191/` probes, NaN / +-inf / denormal / after `/~ 0`, inf dB
 native and wasm). `popmenu` / `else/popmenu` lower as libs/else/popmenu.pd builds them (`inlet -> float 0 -> outlet`,
 the same body as `knob`; the GUI send name is argument 7, the receive name argument 6, PdParser.py:575-587 at 6fa166d;
 `control/desugar.rs` `GUI_NAME_ARGS` and `else_knob_as_knob`; hvcc mode only: in the pd modes it is ELSE's compiled
@@ -286,8 +286,9 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    any statement. `bounds.rs` accepts a loop whose body enqueues nothing (`bounds_loop_refusal`, the pending-slot
    fixed point and flush check count only queue statements) and refuses one that does by name; the timing rules
    (`bq_timing_bound`: `bounds.rs` timing bounds, Rule I `range.rs`, Rule T `rule_t.rs`, T4 `t4.rs` with
-   `pipebound.rs`) and the pd-mode `makefilename` domains (Rule I) refuse a loop that writes a cell when consulted
-   (`loop_writes_refusal`); `timed.rs` runs before the queue and never sees a loop. Proven by
+   `pipebound.rs`) and the pd-mode `makefilename` domains (Rule I) read the cells a loop writes as unknown and
+   refuse a delay whose bound reads one, or a loop body with a timed statement (`bounds::loop_cells_unknown`,
+   docs/DESIGN-control-runtime.md section 100.4 S2); `timed.rs` runs before the queue and never sees a loop. Proven by
    `control/qloop_real_tests.rs`: every probe's golden trace (`C: 0` .. `C: N-1`) on the reference machine, the
    `sig~` probes' last count, `pc223a`-`d`'s static schedule unchanged by the switch. A3 (w1-poly-loop-shaped) is
    done: `loops_on` returns `true` for every real build (`LOOPS_TEST` is now a force override, `None` = the real

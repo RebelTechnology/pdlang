@@ -70,7 +70,7 @@ const SIGSUB_ORDER_CLASSES: &[&str] = &[
 
 /// Cycle 66 (B74 (b)): the delay-line classes of [`SIGSUB_ORDER_CLASSES`] that ARE lowered inside a
 /// signal sub-patch: `lower` emits their reads and writes in hvcc's per-graph signal order
-/// (`lower::DelayPlan`, quotes fm2-cycle66) or refuses the shape with its cause.
+/// (`lower::DelayPlan`, quotes 5d0d5ee1:harness/testdata/fm2-cycle66/hvcc_quotes.txt) or refuses the shape with its cause.
 pub const SIGSUB_DELAY_CLASSES: &[&str] = &["delwrite~", "delread~", "delread4~", "vd~"];
 
 /// Cycle 71 (B-OP5 step 7, B74 (b)): the signal send / receive classes of [`SIGSUB_ORDER_CLASSES`] that ARE

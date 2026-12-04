@@ -884,8 +884,8 @@ downstream of each connected outlet as `arms` (`QExtArm { outlet, nfloats, param
 `param`) instead of pointing at a shared `QProc`: the answer to U2. A walker of a dispatch body sees what the external's
 outlets reach exactly as it sees an `If` arm, so the pending-slot count (`pend_walk_cap`, `sched_count`, the flush check)
 counts a `[delay]` behind `choice`; the first test (`ext_q_tests.rs` `a_delay_after_the_external_is_bounded_and_runs`) has
-the `Sched` only in the arm. The timing rules (Rule I / T / T4, `pipebound`) do not walk arms: `loop_writes_refusal` refuses
-a plan whose arm writes a cell or enqueues when one of them is consulted, as it does for a `Loop`. Each arm is assumed to
+the `Sched` only in the arm. The timing rules (Rule I / T / T4, `pipebound`) do not walk arms: `bounds::ext_arm_refusal` refuses
+a plan whose arm writes a cell or enqueues when one of them is consulted. Each arm is assumed to
 run at most once per call (`choice` sends one float per call); a class that sends more per call needs a count in its
 descriptor. `QueuePlan::exts` holds the boxes in box order (`QExt`: class, setup, constant creation floats, the let kinds and
 the heap bytes `heap_ctor + heap_msg`); `QTarget::ext_clock` is DE7's and is not there. (2) The reference machine takes an

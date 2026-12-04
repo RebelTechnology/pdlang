@@ -178,7 +178,7 @@ pub(super) fn pd_srms_ir<'ctx>(
 /// unverified form, as `delay_args`).
 pub(super) fn vd_name(n: &pdparse::Node) -> Result<String, String> {
     // Cycle 69 (w1-fm5): hvcc's libs/pd/vd~.pd / delread4~.pd read only `$1` (`@hv_arg $1 table string "" true`,
-    // quotes fm5-cycle69 [VD1] [VD2]): a creation arg after the name is unused by hvcc, so it is ignored here too
+    // quotes 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [VD1] [VD2]): a creation arg after the name is unused by hvcc, so it is ignored here too
     // (FascinationMachine's pingpong2vd~.pd: `vd~ $0-ping 100`). The name's own checks are unchanged.
     let args = match n.args.as_slice() {
         [first, _, ..] => std::slice::from_ref(first),

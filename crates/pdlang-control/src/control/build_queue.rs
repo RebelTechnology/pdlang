@@ -1914,7 +1914,7 @@ fn bq_coef_cells(sim: &mut QSim, n: &Node) -> Result<bool, String> {
     let p = sim.p;
     if q_vcf_target(p, n) {
         // Cycle 69 (w1-fm5): the vcf~'s three k-rate values, initialised to the creation q's folded loadbang
-        // chain (`f $1` = $1, default 0, quotes fm5-cycle69 [V1]), then the stored q of its `[f $1]`.
+        // chain (`f $1` = $1, default 0, quotes 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [V1]), then the stored q of its `[f $1]`.
         let q = match n.args.first() {
             None => 0.0,
             Some(a) => match a.as_num() {

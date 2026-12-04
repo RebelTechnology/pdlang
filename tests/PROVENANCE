@@ -264,7 +264,8 @@ tests/patches/hvmidi/hvmidi-test-polytouchout-pack.pd | tests/pd/midi_out/test-p
 tests/patches/hvmidi/hvmidi-test-polytouchout.pd | tests/pd/midi_out/test-polytouchout.pd | 6fa166d0 | bd48665db79adcf9c8d96db2fc571877b01050492d547becde3325bac296d75b | GPL-3.0 (hvcc LICENSE)
 tests/patches/hvmidi/hvmidi-test-touchout-pack.pd | tests/pd/midi_out/test-touchout-pack.pd | 6fa166d0 | 382680a780886940474c3c0ca691b99b5f45bc56b3f64641eab0fa7163a639f0 | GPL-3.0 (hvcc LICENSE)
 tests/patches/hvmidi/hvmidi-test-touchout.pd | tests/pd/midi_out/test-touchout.pd | 6fa166d0 | 44b8acd7bb02a069ad7c03e77ea5e2106d9f9e380d1c6681ff75e0543868672b | GPL-3.0 (hvcc LICENSE)
-# The OWL patches of the hvparam rows (harness/testdata/{hvparam-cycle58,paramsig-cycle59,adc-cycle61}/owl/SOURCES.txt):
+# The OWL patches of the hvparam rows (harness/testdata/{hvparam-cycle58,paramsig-cycle59}/owl/SOURCES.txt,
+# 5d0d5ee1:harness/testdata/adc-cycle61/owl/SOURCES.txt):
 # OwlProgram's test patch (https://github.com/RebelTechnology/OwlProgram; the file is unchanged since the commit that added
 # it) and two patches of the owl-patches collection, which is not a git repository and states no licence.
 tests/patches/hvparam/hvparam-HeavyTest.pd | TestPatches/HeavyTest/HeavyTest.pd | 93574e46 | 9bc7bc8cf5e5abc48797b554c69fe86c99ccb311512c3b1ae0273ac0e554fc19 | GPL-3.0 (OwlProgram LICENSE)

@@ -855,7 +855,7 @@ impl<'a> QSim<'a> {
         Ok((b0, a1, a2))
     }
 
-    /// Cycle 68 (w1-fm4, Rule D): libs/pd lop~.pd / hip~.pd's cutoff chain (quotes fm4-cycle68 [L1] [L2] [L3], the
+    /// Cycle 68 (w1-fm4, Rule D): libs/pd lop~.pd / hip~.pd's cutoff chain (quotes 5d0d5ee1:harness/testdata/fm4-cycle68/hvcc_quotes.txt [L1] [L2] [L3], the
     /// queue's cBinop ops [B1]-[B3]) on a run-time fc, in hvcc's f32 order -- the same ops lower folds at init for a
     /// constant lop~ / hip~. Returns (gain, b):
     ///   lop~: w = 6.28319 / sr;  k = max(min(fc * w, 1), 0);  (k, k - 1)
@@ -3243,7 +3243,7 @@ impl<'a> QSim<'a> {
         }
         // Cycle 68 (w1-fm4, Rule D): a message into a queue-driven `lop~` / `hip~`'s cutoff inlet: the abstraction's
         // `[f $1]` (a float stores and continues, a bang continues with the stored fc), then its coefficient chain
-        // (quotes fm4-cycle68 [L1] [L2]) in hvcc's f32 order; the gain (lop~ k / hip~ g) and the rpole coefficient
+        // (quotes 5d0d5ee1:harness/testdata/fm4-cycle68/hvcc_quotes.txt [L1] [L2]) in hvcc's f32 order; the gain (lop~ k / hip~ g) and the rpole coefficient
         // land in their cells (the __var~f values [V1] the filter reads every sample [R2]).
         if let Some(c) = self.lop_cell.get(&node).cloned() {
             if inlet != 1 {
@@ -3675,7 +3675,7 @@ impl<'a> QSim<'a> {
             self.push(&mut hi, QStmt::If(QCond::NonZero(e), s2, z2))?;
             return self.push(out, QStmt::If(QCond::NonZero(neg), lo, hi));
         }
-        // Cycle 69 (w1-fm5): a message into a queue-driven `vcf~`'s q inlet 2 (quotes fm5-cycle69 [V1]): its `[f $1]`
+        // Cycle 69 (w1-fm5): a message into a queue-driven `vcf~`'s q inlet 2 (quotes 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [V1]): its `[f $1]`
         // (a float stores and continues, a bang continues with the stored q, a symbol is refused), then `[moses
         // 1e-05]` and the invq / ampcorrect chains in hvcc's f32 order (`vcf_q_values`, here as queue ops); the
         // three values land in their cells (the __var~f values [V11] the signal reads every sample).
