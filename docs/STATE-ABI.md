@@ -46,8 +46,9 @@ point the patch does not use is a stub:
 | `pdlang_send` | a host receiver | refuses every call (returns 0), queues nothing |
 | `pdlang_param_info` | a host parameter, receiver or send | 0 entries: returns 0 for every index, NULL `info` or not, and never writes `info` |
 
-The exception is `-fhost-gui`'s box table, `pdlang_box_count` and `pdlang_box_info` ("Host GUI table"): only an
-object compiled with the flag defines them, with no stub elsewhere, so every object built without it is unchanged.
+The exception is `-fhost-gui`'s entry points, `pdlang_box_count` and `pdlang_box_info` ("Host GUI table"),
+`pdlang_gui_input` and `pdlang_box_click` ("Host GUI input and display"): only an object compiled with the flag
+defines them, with no stub elsewhere, so every object built without it is unchanged.
 
 A host that reads `pdlang_num_inputs()` and calls `pdlang_process_in` when it is above 0, else `pdlang_process`, runs
 every patch through its real entry point (`tests/host.c`, `harness/pdlang_param_shim.c`); one that always calls
@@ -1625,9 +1626,67 @@ object, listed by its `-emit-header` header. No ctx argument: the table is the b
 - **Layout**: an entry is two pointers and a `uint32_t` in the target's C layout (12 bytes on wasm32 and thumbv7em, 24
   on x86-64 with the padding); one string per id and one per class name, shared by its entries.
 
-This step defines the table only: no user action reaches a box and no displayed value is reported yet
-(docs/DESIGN-host-gui.md section 6, steps G1-G3). A build without the flag computes no table and defines neither entry
-point, so its object is byte-identical to one built before the flag existed.
+A build without the flag computes no table and defines neither entry point, so its object is byte-identical to one
+built before the flag existed. The table's boxes take user actions and report their values through the entry points
+and the import of the next section.
+
+## Host GUI input and display: `pdlang_gui_input`, `pdlang_box_click`, the `pdlang_host_gui` import (`-fhost-gui`)
+
+```c
+int32_t pdlang_gui_input(void *ctx, int32_t index, double delay_ms,
+                         const pdlang_atom *atoms, int32_t n);          /* 1 = queued, 0 = refused */
+int32_t pdlang_box_click(void *ctx, int32_t index, double delay_ms);    /* 1 = queued, 0 = refused */
+void pdlang_host_gui(void *ctx, int32_t index, uint32_t ts_samples,
+                     const pdlang_atom *atoms, int32_t n);              /* the host defines it */
+```
+
+Defined (the two entry points) and imported (`pdlang_host_gui`) only by an object compiled with `-fhost-gui`, as the
+table ("Entry points": the exception); `index` is the box's entry in the table above, found by its id through
+`pdlang_box_info` once after `pdlang_init`. What each class's user action and displayed value are, with the Pd source
+of each, is docs/DESIGN-host-gui.md section 3; the run-time model is its section 4.
+
+- **The user action, `pdlang_gui_input`**: Pd's mouse or keyboard action on the box, set and output (through its
+  outlet and its send name, whatever the box's `x_put_in2out` says): `n` 0 is a click (a `tgl` flips between 0 and
+  its nonzero value, a `bng` bangs); one float atom sets a `tgl`, slider, `nbx`, radio, old dial, `knob` or
+  `floatatom` to the value and outputs it; one symbol atom (`type` 2) sets a `symbolatom`; 1..N atoms, each a float or
+  a symbol, set a `listbox` (N = `--max-host-atoms` up to 4) and output them as Pd's `outlet_list` does (one float a
+  float, one symbol a `symbol` message, a list led by a symbol with `list`).
+- **The clip**: a slider's or a `knob`'s float is clipped to its range (min..max in either order, from the box's
+  record), a radio's or old dial's truncated toward zero to an integer and clipped to its cells 0..number-1, as the
+  pointer could reach; an `nbx` and a `floatatom` take the value as typed, unclipped; a `knob` in its infinite mode
+  (the record's `x_circular` 2) is not clipped. The clip is done before the message is queued.
+- **The click, `pdlang_box_click`**: a `msg` box only, Pd's `message_click`: the box's contents run with one float
+  argument 0 (`$1` is 0; a `$2` and up posts Pd's `error: $2: argument number out of range` line through
+  `pdlang_host_print` and reads 0).
+- **Refusals (0, nothing queued)**: `pdlang_gui_input` answers 0 for an index out of range (negative included), a box
+  without an input target (an OUT-only `vu`; a `msg`, which takes only `pdlang_box_click`; a box whose user action the
+  build does not lower, the `host-gui-box` warning of docs/CLI.md), `n` past `--max-host-atoms`, a count the box does
+  not take (its kind mask, as `pdlang_send`'s: a slider takes 1 atom, a `tgl` 0 or 1, a `bng` 0, a `listbox` 1..N),
+  an atom of a kind the box does not take (a float box takes floats, a `symbolatom` symbols, a `listbox` both), a
+  symbol the plan's symbol table does not name (as `pdlang_send`, until the run-time symbol pool), and a full pending
+  pool. `pdlang_box_click` answers 0 for any box but a `msg` with its target, and for a full pool. A build whose
+  plan has no input target defines both as stubs that answer 0 for every call, so a host that names them links.
+- **Timing**: as `pdlang_send`'s ("Host message input"): the action is a node of the run-time queue with the same
+  header and payload words, the same pool (`--max-host-pending`, shared with `pdlang_send`) and the same timestamp,
+  delivered `delay_ms` after the start of the next `pdlang_process` call, sample-accurate in pdlang mode, at Pd's tick
+  in libpd mode, FIFO behind every message already queued for that time. The contract is `pdlang_send`'s: call them
+  between `pdlang_process` calls, not from inside a host hook; not thread-safe per ctx.
+- **The displayed value, `pdlang_host_gui`**: called at the end of `pdlang_process`, after every block of the call
+  (its audio and all its dispatch, so after every `pdlang_host_print`, `pdlang_host_print_str` and
+  `pdlang_host_send` call the call made), at most once per box, in box-index order, for each box whose value changed
+  during the call: `atoms` the value the box outputs on a bang (1 float for a float box, a `vu`'s rms then peak in dB
+  rounded to hundredths, a `symbolatom`'s symbol, a `listbox`'s 0..N atoms, none for a `bng`, which is called when it
+  banged), `ts_samples` the time of the last change in the run's samples (as `pdlang_host_print`'s `ts`; in libpd mode
+  Pd's logical time, "Control output"). A change is a store that changes the value's bits: several actions in one
+  call give one call with the last value, a value changed and changed back within the call gives none, an action that
+  sets the value the box already has gives none (it still outputs). The first `pdlang_process` call reports every
+  listed value box once (a `bng` only if it banged), the state `pdlang_init`'s loadbang left, with ts 0 for an
+  unchanged box: a host needs no read call. `atoms` and its strings are valid during the call only. An object with no
+  box whose value is reported does not import `pdlang_host_gui`.
+- **Tests**: `crates/pdlang-codegen/src/lower/abi/hostgui_tests.rs` (the report, the user action, the refusals, per
+  class, JIT), the suite's `tests/cases/hostgui.mk` rows (every class against Pd by box index, `tests/README.md`), whose
+  host `tests/host.c -DHOST_GUI` is the reference: it maps ids to indices, performs `<patch>.gui`'s events and prints
+  each `pdlang_host_gui` call as a trace line.
 
 ## Run-time control into the signal graph: queue-driven `sig~` / `osc~` cells (cycle 59, B67 = B60 step 4)
 

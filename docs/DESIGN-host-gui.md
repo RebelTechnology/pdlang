@@ -7,8 +7,10 @@ import). An editor's interactive preview (pd-editor's wasm preview) then needs n
 boxes written into the patch. It builds on host ABI 2 (docs/DESIGN-host-abi.md: the atom type, the host node, index
 addressing, the kind mask, the pending cap, `pdlang_send`'s timing). Section 6 is the build plan; its steps G0 (the
 flag and the box table), G1 (the oracle and the suite's GUI events), G2 (the displayed value), G3a (the user action
-of the float boxes and the `msg` click), G3b (the `bng`, the old dials, a GUI with its init flag) and G3c (the
-`symbolatom`, the `listbox`, ELSE's `knob`) are built; G4 (the documents and the whole check) is not.
+of the float boxes and the `msg` click), G3b (the `bng`, the old dials, a GUI with its init flag), G3c (the
+`symbolatom`, the `listbox`, ELSE's `knob`) and G4 (the `host-gui-box` warning, the documents and the whole check) are
+built. The host's contract is docs/STATE-ABI.md "Host GUI table" and "Host GUI input and display"; a walk-through,
+docs/USER-GUIDE.md "An editor host"; what the build does less than Pd, docs/DESIGN-compat.md "Host GUI boxes".
 
 Every Pd behaviour below is cited as `src/<file>.c:<line>` of Pd 0.56-5 at f009fd8d (`sh harness/pd_src.sh`). The
 oracle mechanism of section 5 was probed in libpd in the CI image: the driver, its patch and its log are in the loop's
@@ -201,9 +203,13 @@ order. A host's trace (section 5) therefore prints a block's console lines, then
 boxes and every chain fed from them (a listed IN box is a live source: the host feeds it). So an unconnected `tgl`
 keeps its index and its cell, and its input sets and echoes it; a display chain (`r x -> nbx`) is kept and reports.
 A listed box pdlang cannot lower in the mode (a STATUS.md "subset" form, e.g. a `listbox` or `symbolatom` feature the
-queue refuses) is lowered, refused or dropped as without the flag; a later step adds a named warning naming the box's
-id (the operator's answer to Q6: a warning, not a compile error), as the host would otherwise address a box that
-does nothing. Unlisted boxes are dropped as today. Without the flag nothing changes.
+queue refuses) is lowered, refused or dropped as without the flag. When the build succeeds, each listed box left with
+no input target although listed IN, or no display entry although listed OUT, gets the `host-gui-box` warning naming
+its table index, its id and what the host cannot do (`lower/abi/hostgui.rs` `dead_box_warnings`, from the plan's
+`QueuePlan::gui_in` and `QueuePlan::gui`; docs/CLI.md "Warnings"), so a host is told before it addresses a box that
+does nothing; `-Werror=host-gui-box` makes it an error for a strict host (the operator's answer to Q6: a warning, not
+a compile error). A build that is refused shows its refusal only (`compile.rs` keeps the warning only for a lowering
+that succeeds). Unlisted boxes are dropped as today. Without the flag nothing changes.
 
 **Cost per listed box** (estimates; G2 and G3 measure them):
 - **ctx**: 8 B for a float box (`shown` 4 + `ts` 4), plus 4 B for a value cell that is folded today (an unconnected or
@@ -545,7 +551,7 @@ detached); a wasm32 build of a `phg_*` probe run under wasmtime against its gold
 
 **Open questions for the operator** (filed as ESC52; the operator answered Q1: the value the outlet carries; Q3:
 `hdl` / `vdl` and ELSE's `knob` listed, `clone` instances' boxes and `cnv` not; Q4: as drafted; Q5: the first call
-reports every value box. Sections 2 and 3 follow the answers):
+reports every value box; Q6: a named warning, not an error. Sections 2-4 follow the answers):
 - Q1. The value reported for a slider and a radio: the value the box outputs on a bang (`x_fval`: not clipped by an
   inlet float or `set`, so `float 200` into a 0..127 slider reports 200; a radio given 2.7 reports 2.7 while drawing
   cell 2), or the drawn position (the slider's value clipped to its range, the radio's integer cell)? The design
@@ -559,5 +565,7 @@ reports every value box. Sections 2 and 3 follow the answers):
   the click (flip). A float into a `bng` is refused rather than taken as a click.
 - Q5. The first `pdlang_process` reports every value box once (the state after the loadbang), so the host needs no
   read call; or a `pdlang_box_value(ctx, index, ...)` read call instead.
-- Q6. A listed box pdlang cannot lower in the mode is a compile error under the flag (the host would address a dead
-  box), not the warning-and-drop of a build without it.
+- Q6. A listed box pdlang cannot lower in the mode: a compile error under the flag (the host would address a dead
+  box), or the warning-and-drop of a build without it? The operator's answer: "NOT a compile error: a listed box pdlang
+  cannot lower is a warning (named, -Werror=<name> for strict hosts) unless addressing the dead box would break the
+  patch." Built in G4 as the `host-gui-box` warning (section 4, "`-Wdropped-box` and `-Wnever-fires` under the flag").
