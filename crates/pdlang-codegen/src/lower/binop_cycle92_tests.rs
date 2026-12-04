@@ -3,7 +3,8 @@
 //! `35ea9b65:harness/evidence/binop-cycle92/hvcc_quotes92.txt` BN01-BN16); a `*~` whose k is 0 with nothing on its right inlet is
 //! removed by hv2ir with its connections (BN05 BN08), so it is a `+0` source for a `dac~` or a right inlet and refused
 //! anywhere else; and the cyclone bitwise objects refuse a connection into / out of a let they do not have (BN17-BN22).
-//! Probes: batch 1 `harness/forms/probes/f70_{add,mul}*`, batch 19 `f88_{ba,bo,bx,bn}{29,23}` and own
+//! Probes: batch 1 `harness/forms/probes/f70_{add,mul}*` (the ones named below; the batch's others are at
+//! `3539ec72:harness/forms/probes/`), batch 19 `f88_{ba,bo,bx,bn}{29,23}` and own
 //! `harness/testdata/binop-cycle92/probes/f92_*` (the refused ones, and the `f88_` ones, are the compliance suite's
 //! `tests/patches/hvrefused/`); each expected signal was also measured on hvcc native and emcc (`own/hvcc_check.txt`,
 //! `logs/`).

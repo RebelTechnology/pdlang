@@ -3,7 +3,8 @@
 This page, outside its last section, and the per-object tables `harness/forms/<name>.md` / `.tsv` are the recorded
 results of the 19 forms batches: what each batch measured, at the commit that ran it. Nothing runs the batches any
 more, and no gate reads these tables (`ci/where.sh` prints an object's table); do not edit them by hand. Each batch
-probed every form of its objects (`harness/forms/probes/`) in pdlang and in hvcc, and wrote its rows from the
+probed every form of its objects (a probe each in `harness/forms/probes/`, which now holds only the 48 that unit
+tests read) in pdlang and in hvcc, and wrote its rows from the
 measured results (`harness/testdata/forms<N>-cycle<M>/results.json`) and from hvcc source quotes, each quote an id
 `Qxx` (`hvcc_quotes.txt`), `Rxx` (`hvcc_quotes2.txt`), ..., `Cxx` (`hvcc_quotes19.txt`) that the rows cite. The
 batches' scripts (`forms.py`, `forms2.py` ... `forms19.py`, their `run_forms*.py` runners and `quotes*.py`), the

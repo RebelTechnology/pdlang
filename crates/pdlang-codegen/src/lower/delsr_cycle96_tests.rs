@@ -1,6 +1,6 @@
 //! Cycle 96 (w2-delsr, BACKLOG B15): signal `s~` / `r~` / `throw~` / `catch~` in a patch with delay lines, and cascaded delay lines
 //! with them (hvcc quotes `35ea9b65:harness/evidence/delsr-cycle96/hvcc_quotes96.txt` VS01-VS22; own sweep rows
-//! `harness/forms/sweep-rows-delsr.txt`, probes under `harness/testdata/delsr-cycle96/probes/`).
+//! `7b0a12d8:harness/forms/sweep-rows-delsr.txt`, probes under `harness/testdata/delsr-cycle96/probes/`).
 
 use super::*;
 use inkwell::context::Context;

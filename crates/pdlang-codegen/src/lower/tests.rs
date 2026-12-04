@@ -6376,7 +6376,7 @@ fn delay_hard_errors() {
                   #X obj 10 160 r~ x;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n\
                   #X connect 0 0 4 0;\n#X connect 5 0 3 1;\n";
     // cycle 96 (w2-delsr, B15): lowered in hvcc's order (the delay-line writes are kept leaves, before every var write;
-    // own rows harness/forms/sweep-rows-delsr.txt, tests in lower/delsr_cycle96_tests.rs)
+    // own rows 7b0a12d8:harness/forms/sweep-rows-delsr.txt, tests in lower/delsr_cycle96_tests.rs)
     assert!(delay_build(sr, &[], false, DEFAULT_MAX_SR).is_ok());
 }
 

@@ -2,7 +2,7 @@
 //! queue path -- the three things behind the "`float` ... value computation is not modelled by the static loadbang schedule; the run-time
 //! control queue refuses it: ..." refusals of quadsine, jrp-encrypter and jrp-harm-reso. Quotes `harness/testdata/qin-cycle100/
 //! hvcc_quotes100b.txt` (QI01-QI13); the shapes `35ea9b65:harness/evidence/qin-cycle100/logs/shapes100_*.txt`; the probes
-//! `harness/testdata/qin-cycle100/probes/q100*.pd` (rows `hvfpar-q100*-hvcc` of `tests/cases/hvfpar.mk` and `harness/forms/sweep-rows-qin100.txt`).
+//! `harness/testdata/qin-cycle100/probes/q100*.pd` (rows `hvfpar-q100*-hvcc` of `tests/cases/hvfpar.mk` and `7b0a12d8:harness/forms/sweep-rows-qin100.txt`).
 
 use super::hvcc_test::parse_patch_file;
 use super::*;

@@ -3,7 +3,8 @@
 //! take a float there as the inlet's Pd scalar), an unconnected signal inlet of
 //! `samphold~` / `vd~` / `delread4~` / `vcf~`'s inlet 0 reads ZERO, `samphold~`'s creation arguments are unused, and
 //! `else/knob` is `knob` (quotes `35ea9b65:harness/evidence/delay-cycle86/hvcc_quotes86.txt` DL01-DL35; probes batch 13
-//! `harness/forms/probes/f82_*`, batch 16 `f85_kn*`, own `harness/testdata/delay-cycle86/probes/p86_*`).
+//! `harness/forms/probes/f82_*`, batch 16 `f85_kn*` (the ones named below; the batches' others are at
+//! `3539ec72:harness/forms/probes/`), own `harness/testdata/delay-cycle86/probes/p86_*`).
 
 use super::*;
 

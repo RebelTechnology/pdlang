@@ -5,8 +5,8 @@
 //! missing / non-number argument (with hvcc's warning), a control message into either inlet through the message-driven
 //! `sig~`, a dead `pow~` removed by hv2ir, and a connection into a let `pow~` does not have refused.
 //! Probes: `harness/testdata/pow-cycle99/probes/pw*.pd`, the refused ones (pw27, pw30-pw33) the compliance suite's
-//! `tests/patches/hvrefused/`; each expected signal is ALSO measured against hvcc native and emcc by
-//! `harness/forms/sweep-rows-pow99.txt` (harness/sweep.py), this module checks the lowering itself in the JIT.
+//! `tests/patches/hvrefused/`; each expected signal was also measured against hvcc native and emcc by the sweep rows
+//! `7b0a12d8:harness/forms/sweep-rows-pow99.txt` (harness/sweep.py), this module checks the lowering itself in the JIT.
 
 use super::*;
 use pdlang_front::pdparse::CompatMode;

@@ -6855,7 +6855,7 @@ mod fm9_tests {
 /// Cycle 101 (w1-sublets, B-OP7 (d), `35ea9b65:harness/evidence/sublets-cycle101/hvcc_quotes101.txt` BE01-BE09): a sub-canvas holding
 /// `#X coords`, an `#X array` / `#A`, or closed by `#X restore x y graph`, at any depth, no longer sends the file to the flat
 /// (D3) parse under Compat::Hvcc, so its `inlet~` / `outlet~` stay sub-patch lets (never root objects); Compat::Pdparse is
-/// unchanged (the S2 proof). The probe files are the rows of `harness/forms/sweep-rows-sublets101.txt`.
+/// unchanged (the S2 proof). The probe files are the rows of `7b0a12d8:harness/forms/sweep-rows-sublets101.txt`.
 #[cfg(test)]
 mod sublets101_tests {
     use super::*;
