@@ -518,22 +518,48 @@ fn modes_that_build(
         (CompatMode::Libpd, "libpd"),
         (CompatMode::Pdlang, "pdlang"),
     ];
-    modes
+    let tried: Vec<(CompatMode, &'static str)> = modes
         .into_iter()
         .filter(|(m, _)| *m != o.compat)
         .filter(|(m, _)| {
             !(m.follows_hvcc()
                 && (o.host_opts.host_gui || o.precision_flag == Some(Precision::Double)))
         })
-        .filter(|(m, _)| {
-            // The module borrows `ctx`: the result is read before `ctx` goes.
-            let ctx = Context::create();
-            let ok = attempt(&ctx, o, &request(o, text, *m), tree, embed, &[])
-                .built
-                .is_ok();
-            ok
-        })
-        .map(|(_, name)| name)
+        .collect();
+    // Does mode `m` build the patch? (The module borrows `ctx`: the result is read before `ctx` goes.)
+    let builds = |m: CompatMode| {
+        let ctx = Context::create();
+        let ok = attempt(&ctx, o, &request(o, text, m), tree, embed, &[])
+            .built
+            .is_ok();
+        ok
+    };
+    // The modes build at once, each on a thread of the command thread's stack (a large patch's pd-mode build takes
+    // seconds); every setting of the compile is the thread's own, set again by `attempt`. A thread that cannot be
+    // made builds on this one.
+    let ok: Vec<bool> = std::thread::scope(|s| {
+        let handles: Vec<_> = tried
+            .iter()
+            .map(|&(m, _)| {
+                std::thread::Builder::new()
+                    .stack_size(crate::MAIN_STACK_BYTES)
+                    .spawn_scoped(s, move || builds(m))
+                    .map_err(|_| m)
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| match h {
+                Ok(h) => h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)),
+                Err(m) => builds(m),
+            })
+            .collect()
+    });
+    tried
+        .into_iter()
+        .zip(ok)
+        .filter(|(_, ok)| *ok)
+        .map(|((_, name), _)| name)
         .collect()
 }
 
