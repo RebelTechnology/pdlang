@@ -8,6 +8,10 @@
 //! f32 product Pd's perform computes from `x_inletwas`, which only the message sets) and the kernel's
 //! tick-start prologue consumes it, so the retarget and the denormal flush happen in Pd's order.
 
+#[cfg(test)]
+#[path = "pdmeth_tests.rs"]
+mod pdmeth_tests;
+
 /// `x_dspticktomsec = s_sr / (1000 * s_n)` with `s_sr` a `t_float` and `s_n = 64` (`d_ctl.c:193`).
 pub(crate) fn pd_line_dtm(sr: f64) -> f32 {
     (sr as f32) / 64000.0f32
