@@ -713,3 +713,23 @@ takes them), `init` at load when it changes the init flag, `loadbang` after an `
 saved with its init flag, a `tgl`'s `set` / `nonzero` with its init flag set, and a `send` / `receive` name equal to
 the box's other name or received by another box. The editor methods (`click`, `motion`, `dialog`, `color`,
 `label*`, `pos`, `delta`, `size`, `zoom`, `orientation`) have no cell here.
+
+### MIDI output rows built: the `pdmidi` family
+
+`tests/cases/pdmidi.mk` (patches `tests/patches/pdmidi/pmido_*.pd`, 7 patches, 14 rows, each `-libpd` / `-pdlang`)
+judges the seven MIDI output classes against a MIDI oracle, `tests/oracle/libpd_midi.c` (`golden/libpd-midi/`, the
+`HOST_MIDI` argument, `tests/README.md`): libpd's MIDI output hooks (`src/s_libpdmidi.c` at f009fd8d) print each
+message Pd sends as the trace line `tests/host.c --sends` prints for pdlang's host send of it, the send of hvcc's
+abstraction the pd modes lower the class through. Each patch sends from its loadbang and from a `delay` an
+`[r pin]` starts (its `.events` file bangs `pin`), so the later sends run on the run-time queue. With integer values
+in MIDI's ranges the sends equal Pd's (`exact` and `trace`: `pmido_note`, `pmido_ctl`, `pmido_poly`, `pmido_two`);
+`midiout`'s rows leave out the port lines (`trace-extra`: the abstraction sends the port on its own send,
+`__hv_midioutport`, at load and on each port float, which Pd's output path has no message for; the port itself is
+not compared). Two rows are negative (`trace-differs`), their differences measured: a list into `midiout` is three
+byte lines in Pd and one list send in pdlang (`pmido_rawlist`), and a fractional or out-of-range value is truncated
+and clipped by Pd and sent unchanged by pdlang (`pmido_clip`: noteout 60.7 / velocity 200 sends `60.7 200 0` where Pd
+sends `60 127 0`; ctlout -5, bendout 9000, pgmout 200, touchout 3.5, polytouchout -1, midiout 300 likewise). The
+reading is 538 of 791 cells, 68.0% (18 cells over 7 golden renders): `noteout`, `ctlout`, `polytouchout` `0:float`
+`1:*` `2:*`; `bendout`, `pgmout`, `touchout` `0:float` `1:*`; `midiout` `0:float` `0:list` `1:*`. Left out: none of
+the classes' cells; `midiout`'s `0:list` and every class's out-of-range values are covered by the negative rows
+only, and `midiout`'s port (`1:*`) only by a row that does not compare it.

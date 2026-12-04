@@ -161,6 +161,14 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   files, so the other goldens' cache keys do not move with them. The rows are `cases/hostgui.mk`'s, `#off` until the
   module defines the run-time half: `make golden/libpd-gui/<patch>.out` (with the usual `GOLDEN_CACHE`, `BUILD`,
   `GOLDEN`) renders one golden directly, as `make golden` skips a `#off` row's.
+- MIDI output (`noteout`, `ctlout`, `bendout`, `pgmout`, `touchout`, `polytouchout`, `midiout`): the pd modes lower
+  each class through hvcc's abstraction of it, which ends in a host send (`__hv_noteout`, ...). A `HOST_MIDI` patch's
+  rows run the host with `--sends` (each host send a trace line, `<ms>\tsend 0x<hash>: <floats>`) and are judged
+  against `golden/libpd-midi/<patch>.out`, the MIDI oracle's render (`oracle/libpd_midi.c`, the binary
+  `libpd_render_midi`: `libpd_render.c` included unchanged, plus libpd's MIDI output hooks, each call printed at once
+  as that line: the hash of the abstraction's send, the values in its `[pack]` order, the channel 0-based, a
+  `midiout` byte one line each and no port). Only that golden rule lists the oracle's file, so the other goldens'
+  cache keys do not move with it. The rows are `cases/pdmidi.mk`'s.
 - Arguments: a patch that deviates from the default in how its rows render or which rows derive from it has one
   line per attribute near the top of its row file `cases/<family>.mk`, `<NAME>.<key> := <value>` (`tools/cases.py`
   `ARGS`; make reads them as variables, `rules.mk` includes the row files), written only for such a patch. A patch
@@ -215,6 +223,10 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
     judged against `golden/libpd-gui/<patch>.out` ("GUI events" above). `make validate` fails on another value, on a
     patch with no libpd or pdlang row, with a `-hvcc` row or a host-block row (its `#off` rows count), on such a
     patch's row judged against another golden, and on a `golden/libpd-gui/` golden of any other row.
+  - `HOST_MIDI.<patch> := 1`: a libpd / pdlang patch with MIDI output objects, its rows' host run with `--sends` and
+    judged against `golden/libpd-midi/<patch>.out` ("MIDI output" above). `make validate` fails on another value, on
+    a patch with no libpd or pdlang row, with a `-hvcc` row, a host-block row or a `HOST_GUI` argument, on such a
+    patch's row judged against another golden, and on a `golden/libpd-midi/` golden of any other row.
   - `ARM_CPU.<patch> := cortex-m7`: the patch's hvcc-golden row also derives `<patch>-hvcc-thumbv7em-m7`, its
     thumbv7em build with `-mcpu=cortex-m7`, linked with `host.c` by `arm-none-eabi-gcc` for the Cortex-M7
     (`-mcpu=cortex-m7 -mthumb -mfloat-abi=hard -mfpu=fpv5-d16 --specs=nosys.specs`, OwlProgram's OWL3 flags), never
