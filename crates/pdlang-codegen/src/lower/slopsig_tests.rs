@@ -665,13 +665,11 @@ fn set_is_refused_by_name() {
         // `set <float>` is lowered (its carriers; the rows vs libpd: tests/cases/covsigm.mk); a `set` without its
         // float (Pd's "Bad arguments") stays refused.
         assert!(builds(&with("set 0.5"), mode), "{mode:?}");
-        for body in ["set"] {
-            let e = refusal(&with(body), mode);
-            assert!(
-                e.contains("`slop~` (node 0)") && e.contains("`set`") && e.contains("not lowered"),
-                "{mode:?} {body}: {e}"
-            );
-        }
+        let e = refusal(&with("set"), mode);
+        assert!(
+            e.contains("`slop~` (node 0)") && e.contains("`set`") && e.contains("not lowered"),
+            "{mode:?}: {e}"
+        );
         assert!(builds(&with("0.5"), mode), "{mode:?}");
     }
 }
