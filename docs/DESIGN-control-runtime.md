@@ -1121,7 +1121,7 @@ New refusal rows r49_01 (loadbang priority arg) and r49_02 (`symbol foo`); hvcc 
 
 ## 18. Control tables: `table`, `#X array` graphs, `tabread`, `tabwrite` (cycle 50, B19 step 13)
 
-Quotes: `harness/testdata/tables-cycle50/hvcc_quotes.txt` (`quotes.py`, 25 blocks, stale 0) and the GENERATED C of the
+Quotes: `844c83ab:harness/testdata/tables-cycle50/hvcc_quotes.txt` (`quotes.py`, 25 blocks, stale 0) and the GENERATED C of the
 8 table vectors `hvcc_gen_C.txt` (`gen_c.py`, runs hvcc). Code: `crates/pdlang-control/src/control/` (`TableDef`, `table_defs`,
 `table_ref`, `table_resolves`, `expansion` `"tabread"` / `"tabwrite"`, `Sim::table_prim`, `HV_TABREAD` / `HV_TABWRITE`
 / `HV_TABLEN`, `MAX_DEPTH_SIM`, `ControlPlan::build`'s stack thread), `crates/pdlang-front/src/pdtree.rs` (`array_decls`,
@@ -1815,7 +1815,7 @@ witch-template.pd, template.pd and six shapes `gen/g1..g6`: `hvcc_gen_C.txt` (`g
 
 ## 30. hvcc's speed patch test-01-fire.pd: `random` seeded from the build, queue -> `line~`, queue -> `bp~` centre frequency (cycle 63, B54 + B70 parts, R28)
 
-Quotes (regenerating, stale 0): `harness/testdata/fire1-cycle63/hvcc_quotes.txt` (`quotes.py`, committed first: [R1]-[R6]
+Quotes (regenerating, stale 0): `844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt` (`quotes.py`, committed first: [R1]-[R6]
 random, [M1] [M2] the `,` box, [D1]-[D3] delay re-arm + ms -> samples, [L1]-[L5] line~, [B1]-[B7] bp~, [U1] log, [Q1] the
 per-sample dispatch); hvcc's own C of test-01-fire's control part + process(), p63b, p63d: `hvcc_gen_C.txt` (gen_c.py).
 
@@ -1880,7 +1880,7 @@ per-sample dispatch); hvcc's own C of test-01-fire's control part + process(), p
 
 ## 31. `env~` (signal -> control) on the run-time queue; `moses` on the queue; hvcc's speed patch test-00-fire.pd (cycle 64, B70, R28)
 
-Quotes (regenerating, stale 0): `harness/testdata/fire2-cycle64/hvcc_quotes.txt` (`quotes.py`, committed first: [E1]-[E10]
+Quotes (regenerating, stale 0): `844c83ab:harness/testdata/fire2-cycle64/hvcc_quotes.txt` (`quotes.py`, committed first: [E1]-[E10]
 env~.pd / heavy.ir `__env~f` / ir2c SignalEnvelope / HvSignalEnvelope.c HV_SIMD_NONE, [Q1]-[Q5] when the message runs,
 [M1]-[M4] moses.pd / `__if`); hvcc's own C of test-00-fire's env~ part + process(), p64a, p64d: `hvcc_gen_C.txt` (gen_c.py).
 Layout: docs/STATE-ABI.md "env~ on the run-time queue".

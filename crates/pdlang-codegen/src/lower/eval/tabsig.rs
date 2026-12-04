@@ -4,7 +4,7 @@
 //! built from this file's `tabread~` kernel at an in-range integral index.
 //!
 //! Source: `src/d_array.c` at pure-data f009fd8d; the kernels as the image's `-ffast-math` `/opt/libpd/lib/libpd.a`
-//! compiles them (`harness/testdata/tabsig-cycle146/perform.dis`, constants in `rodata.txt`):
+//! compiles them (`844c83ab:harness/testdata/tabsig-cycle146/perform.dis`, constants in `rodata.txt`):
 //!
 //! * `tabread~` (one signal inlet, the index): `int index = *in` (`cvttss2si`: NaN and every value outside the int
 //!   range give INT_MIN), `index < 0 -> 0`, `index > n - 1 -> n - 1`, `out = buf[index]`.
@@ -729,10 +729,11 @@ pub(in crate::lower) fn hv_tabw_table(
         }
     }
     let early = after.map(|(a, _)| a).unwrap_or(false);
-    // A writer whose readers run after it is stored after the sample's delay-line block (lower/abi.rs): a reader of
-    // its table that feeds a delay-line object's signal input (a `delwrite~`'s, a `vd~`'s or `delread4~`'s delay
-    // time) is evaluated in that block, before the store, where hvcc runs it after the writer.
-    if early {
+    // A writer whose readers run after it is stored before the sample's delay-line block, or after it when its input
+    // reads a delay line (lower/abi.rs): then a reader of its table that feeds a delay-line object's signal input (a
+    // `delwrite~`'s, a `vd~`'s or `delread4~`'s delay time) is evaluated in that block, before the store, where hvcc
+    // runs it after the writer.
+    if early && reads_delay_line(patch, w.index) {
         if let Some((r, d)) = readers
             .iter()
             .find_map(|r| feeds_delay_line(patch, *r).map(|d| (*r, d)))
@@ -740,8 +741,9 @@ pub(in crate::lower) fn hv_tabw_table(
             return Err(refuse_hvw(
                 w,
                 &format!(
-                    "table `{}`: its readers run after the writer, and its reader (node {}) feeds the delay-line \
-                     object `{}` (node {}): pdlang evaluates that object's input before the writer stores the sample",
+                    "table `{}`: its readers run after the writer, its input reads a delay line, and its reader \
+                     (node {}) feeds the delay-line object `{}` (node {}): pdlang evaluates that object's input \
+                     before the writer stores the sample",
                     name,
                     r,
                     patch.node(d).map(|n| n.name.as_str()).unwrap_or(""),
@@ -751,6 +753,28 @@ pub(in crate::lower) fn hv_tabw_table(
         }
     }
     Ok((data, early))
+}
+
+/// Whether a signal path into node `w` comes from a delay-line read (`delread~`, `vd~`, `delread4~`).
+fn reads_delay_line(patch: &Patch, w: usize) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    let mut st = vec![w];
+    while let Some(y) = st.pop() {
+        for e in patch.edges.iter().filter(|e| e.dst_node == y) {
+            if !seen.insert(e.src_node) {
+                continue;
+            }
+            if patch
+                .node(e.src_node)
+                .map(|n| matches!(n.name.as_str(), "delread~" | "vd~" | "delread4~"))
+                .unwrap_or(false)
+            {
+                return true;
+            }
+            st.push(e.src_node);
+        }
+    }
+    false
 }
 
 /// The first delay-line object (`delwrite~`, `vd~`, `delread4~`) a signal path from node `r` reaches, if any.
@@ -2716,7 +2740,7 @@ pub(in crate::lower) fn tabw_ref_tick(t: &mut [f32], ph: &mut Option<i64>, input
 // Cycle 148 (w1-tabosc, GOALS D5 step 2b): vanilla Pd 0.56-5's `tabosc4~` in libpd and pdlang mode (both exact).
 //
 // Source: `src/d_osc.c` at pure-data f009fd8d, as the image's `-ffast-math` libpd.a compiles it (d_osc.o;
-// harness/testdata/tabosc-cycle148/perform.dis, constants in rodata.txt, RESULTS.md section 1):
+// 844c83ab:harness/testdata/tabosc-cycle148/perform.dis, constants in rodata.txt, RESULTS.md section 1):
 //
 // * `tabosc4_tilde_dsp`: `x_conv = 1.0f / sr` (divss), then `tabosc4_tilde_set`: a table of `p` points is used only
 //   when `p - 3 == 1 << ilog2(p - 3)` (`ilog2(n <= 0)` is 0, so 4, 5, 7, 11, 19, ... 2^k + 3 points); then
@@ -2734,7 +2758,7 @@ pub(in crate::lower) fn tabw_ref_tick(t: &mut [f32], ph: &mut Option<i64>, input
 // * `x_phase` starts at 0 (`pd_new` zeroes the object); the float inlet (`ft1`) sets it, `set` re-targets the table
 //   (`set` is refused here: it needs a table named at run time).
 // * Cycle 151 (w1-taboscphase): `tabosc4_tilde_ft1(x, f)` is `x->x_phase = f` (cvtss2sd, movsd to 0x50:
-//   harness/testdata/taboscphase-cycle151/ft1.dis). The perform reads `x_phase` only at a tick start and rewrites it
+//   844c83ab:harness/testdata/taboscphase-cycle151/ft1.dis). The perform reads `x_phase` only at a tick start and rewrites it
 //   at the tick end, and Pd runs messages between ticks, so a phase set during the gap before tick k is the one tick
 //   k starts from (the last one wins) and overrides the tick end's renormalised value. The queue keeps it in two
 //   cells ([`tabosc_apply`] applies them at the tick start).
@@ -3951,7 +3975,7 @@ pub(in crate::lower) fn tabosc_ref_tick(
 // Cycle 149 (w1-tabplay, GOALS D5 step 2b): vanilla Pd 0.56-5's `tabplay~` in libpd and pdlang mode (both exact).
 //
 // Source: `src/d_array.c` at pure-data f009fd8d, as the image's libpd.a compiles it (d_array.o;
-// harness/testdata/tabplay-cycle149/perform.dis, RESULTS.md section 1):
+// 844c83ab:harness/testdata/tabplay-cycle149/perform.dis, RESULTS.md section 1):
 //
 // * `tabplay_tilde_new`: every channel's `d_phase = 0x7fffffff` (not playing), `x_limit = 0`.
 // * `tabplay_tilde_list` (a `bang` is the empty list, a float a one-atom list): `start = (long)atom_getfloatarg(0)`,

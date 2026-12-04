@@ -180,7 +180,7 @@ fn dev(raw_args: &[String]) -> u8 {
             }
         }
         Some("queue-diag") => {
-            // Cycle 64: measurement only (fire_blockers64.py): the run-time queue's OWN verdict on a patch
+            // Cycle 64: measurement only (844c83ab:harness/testdata/fire2-cycle64/fire_blockers64.py): the run-time queue's OWN verdict on a patch
             // (`control::build_queue` after lower's front-end rewrites), whichever route the patch takes.
             let (rest, seeds) = match split_seed_flag(args, "--random-seed") {
                 Ok(x) => x,

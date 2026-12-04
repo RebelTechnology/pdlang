@@ -1870,6 +1870,15 @@ const CASCADE_SEND_READ_CAUSE: &str =
     "the order of that read against the signal send's var read is not modelled";
 
 impl DelayPlan {
+    /// Whether signal `s` reads a delay line: it holds a `delread~`, `vd~` or `delread4~` node of this plan.
+    pub(super) fn reads_in(&self, s: &super::Signal) -> bool {
+        self.readers
+            .iter()
+            .map(|r| r.node)
+            .chain(self.vds.iter().map(|v| v.node))
+            .any(|n| s.find(super::node_key(n)).is_some())
+    }
+
     pub(super) fn build(patch: &Patch) -> Result<DelayPlan, String> {
         match Self::build_in(patch, false) {
             // Cycle 95 (w2-delfan): a cascaded / cross-coupled shape the historical (cycle 32) rules refuse is tried in

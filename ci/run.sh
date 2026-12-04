@@ -1094,10 +1094,9 @@ fm_gate () {
 # (harness/inexact/build_owl_hostmath.sh from $PDLANG_OWLPROG_SRC, into $SCRATCH_DIR/pdlang_inexact/owlmap), then
 # each row rendered with the inexact spec (default pdlang+fmath=host; the candidate linked with the map) and the
 # default spec of its mode, judged by tolerance.py against the row's patch-level limit (library and FM rows; the
-# inexact probes are compliance-suite rows, tests/cases/inexact.mk) or, a `--rows FILE` probe, its kernels' limits
-# (harness/inexact/limits.tsv). Args go to leg.py (--spec SPEC, --rows FILE, --json OUT, the negative control's
-# --owl-tables fallback / --err-scale K, ...). FAILS on a runner error, or a row FAIL / ERROR / NO-IMPORT /
-# LIBM-LEFT.
+# inexact probes are compliance-suite rows, tests/cases/inexact.mk). Args go to leg.py (--spec SPEC, --rows FILE
+# of library / FM rows, --json OUT, the negative control's --owl-tables fallback / --err-scale K, ...). FAILS on a
+# runner error, or a row FAIL / ERROR / LIBM-LEFT.
 inexact_map () {  # build the OWL map into $SCRATCH_DIR/pdlang_inexact/owlmap; rc 1 when OwlProgram is not mounted
   local map="$SCRATCH_DIR/pdlang_inexact/owlmap"
   mkdir -p "$map"
@@ -1110,7 +1109,7 @@ inexact_map () {  # build the OWL map into $SCRATCH_DIR/pdlang_inexact/owlmap; r
 # inexact gate, a leg of `full`: the tolerance leg (harness/inexact/leg.py --gate) on the specs of
 # leg.py's GATED_SPECS (pdlang, libpd and hvcc +fmath=host; pdlang and libpd +fprecision=single, with and without
 # +fmath=host), each library and FM row against its patch-level limit (a row without one that is not REPORT_ONLY is
-# NO-LIMIT; the inexact probes are the tests leg's rows, tests/cases/inexact.mk). FAILS on a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT / NO-LIMIT or a runner error.
+# NO-LIMIT; the inexact probes are the tests leg's rows, tests/cases/inexact.mk). FAILS on a row FAIL / ERROR / LIBM-LEFT / NO-LIMIT or a runner error.
 # Without $PDLANG_OWLPROG_SRC there is no OWL map: says so and skips the -fmath=host specs, but still runs the
 # fprecision=single specs that need no map (leg.py accepts a missing --hostmath for a spec without fmath=host);
 # without $PDLANG_FM_SRC / $PDLANG_PLIB_SRC leg.py says so and runs the other rows.
@@ -1152,7 +1151,7 @@ inexact_gate_run () {
     [ $rc -eq 0 ] && rc=$r
   done
   echo "inexact gate wall time: $(( $(date +%s) - t0 )) s"
-  [ $rc -eq 0 ] || fail "inexact gate: a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT / NO-LIMIT, or a runner error (leg.py rc=$rc; rows above)"
+  [ $rc -eq 0 ] || fail "inexact gate: a row FAIL / ERROR / LIBM-LEFT / NO-LIMIT, or a runner error (leg.py rc=$rc; rows above)"
   echo "inexact gate: PASS ($run_specs)"
 }
 
@@ -1184,7 +1183,7 @@ inexact () {
     --work "$SCRATCH_DIR/pdlang_inexact" "$@"
   rc=$?
   echo "inexact wall time: $(( $(date +%s) - t0 )) s"
-  [ $rc -eq 0 ] || fail "inexact: rc=$rc (2 = a usage or runner error, 1 = a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT)"
+  [ $rc -eq 0 ] || fail "inexact: rc=$rc (2 = a usage or runner error, 1 = a row FAIL / ERROR / LIBM-LEFT)"
   say "inexact tier: done"
 }
 

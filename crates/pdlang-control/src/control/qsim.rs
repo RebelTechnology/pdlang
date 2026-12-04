@@ -950,7 +950,7 @@ impl<'a> QSim<'a> {
         self.let_(out, QE::Bin(op, a, b))
     }
 
-    /// Cycle 63 (B70): libs/pd/bp~.pd's coefficient chain (quotes fire1-cycle63 [B1]) on a run-time fc, in
+    /// Cycle 63 (B70): libs/pd/bp~.pd's coefficient chain (quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [B1]) on a run-time fc, in
     /// hvcc's message order and f32 ops (the same formulas lower's `bp_coeffs_ir` folds at init; `pow 2`
     /// is the queue's run-time `pow`, hvcc's `powf` call [B1]):
     ///   omega = (fc * 6.28319f) / sr;  c2 = cosf(omega) * 2;  onemr = fminf(omega / qq, 1);
@@ -2763,7 +2763,7 @@ impl<'a> QSim<'a> {
                 QAtom::Bang => Ok(()),
             };
         }
-        // `__random` (cRandom_onMessage, quotes fire1-cycle63 [R4]) with its box's seeded state (supplied or
+        // `__random` (cRandom_onMessage, quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [R4]) with its box's seeded state (supplied or
         // default, `random_seed_map`) in a cell (as bits). A `__random` with no user box behind it has no seed
         // and is refused (QUEUE_OBJ_REFUSAL, B26).
         if nm == HV_RANDOM {
@@ -4207,7 +4207,7 @@ impl<'a> QSim<'a> {
         first_f: Option<QV>,
     ) -> Result<(), String> {
         // Cycle 63 (B70): a message into a queue-driven `line~` (sLine_onMessage ignores the inlet, quotes
-        // fire1-cycle63 [L1] [L4]): `<v> <ms>` a ramp, `<v>` (or a float and a non-float) a jump, `stop`.
+        // 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [L1] [L4]): `<v> <ms>` a ramp, `<v>` (or a float and a non-float) a jump, `stop`.
         if let Some(c) = self.line_cell.get(&node).cloned() {
             if inlet > 1 {
                 return Err(cerr(n, &format!("line~ has no inlet {}", inlet)));

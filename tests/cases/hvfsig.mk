@@ -5882,7 +5882,7 @@ hvfsig-d3c_h01-hvcc: golden/hvcc/hvfsig-d3c_h01.out
 	trace $@ $^
 	fma $@ $^
 
-# Value-GUI receives and `delay` arguments on the run-time queue, with no host message: the patches compile and their output equals hvcc's (q100*: harness/testdata/qin-cycle100/probes/; their host-message rows are hvfpar-q100*).
+# Value-GUI receives and `delay` arguments on the run-time queue, with no host message: the patches compile and their output equals hvcc's (q100*: 844c83ab:harness/testdata/qin-cycle100/probes/; their host-message rows are hvfpar-q100*).
 hvfsig-q100a_delay_extra_args-hvcc: golden/hvcc/hvfsig-q100a_delay_extra_args.out
 	exact $@ $^
 	trace $@ $^

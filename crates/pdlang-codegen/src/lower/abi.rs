@@ -1609,6 +1609,44 @@ pub(super) fn emit_block_loop<'ctx>(
     for (key, tap) in g.tap_seeds {
         cache.insert(*key, seg_vec_load(builder, f32t, dl.taps[*tap], i_w, "tap"));
     }
+    // Cycle 165 (w1-hvtabwrite, hvcc mode): each message-driven tabwrite~ whose readers run after it in hvcc's signal
+    // order is stored before the sample's outputs (its input holds no reader of a written table: build.rs checks), so
+    // they read this sample's write (eval/tabsig.rs `hv_tabw_sample`). One whose input reads no delay line is stored
+    // before the delay-line block, so a reader of its table that feeds a delay-line object reads this sample's write
+    // too; one whose input reads a delay line is stored after the block, which reads it (and then no reader of its
+    // table feeds a delay-line object: eval/tabsig.rs `hv_tabw_table` checks).
+    macro_rules! hv_tabw_early {
+        ($pre_delays:expr) => {
+            for (i, tw) in g.tab_ws.iter().enumerate() {
+                if tw.hv != Some(true) || g.srp.delay.reads_in(&tw.input) == $pre_delays {
+                    continue;
+                }
+                let x = eval_node(
+                    &tw.input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt,
+                    &mut cache,
+                );
+                let cmd = ctl.and_then(|cl| cl.queue.as_ref()).and_then(|q| {
+                    q.tabw_words
+                        .iter()
+                        .find(|(n, _)| *n == tw.node)
+                        .map(|(_, w)| qwc(builder, q.base, *w, &format!("hvtabw{}_cmd", i)))
+                });
+                super::eval::tabsig::hv_tabw_sample(
+                    module,
+                    builder,
+                    func,
+                    lops[tw.slot].ym_ptr,
+                    tw.data.len() as u64,
+                    lops[tw.slot].tabw_pts,
+                    lops[tw.slot].pts_ptr,
+                    x,
+                    cmd,
+                    &format!("hvtabw{}", i),
+                );
+            }
+        };
+    }
+    hv_tabw_early!(true);
     // Delay lines (cycle 32): hvcc's per-sample order (DelayPlan): readers that
     // feed their own writer first, then every table write, then the other
     // readers; each read is pre-seeded into the memo. Ring heads wrap at `size`
@@ -1805,36 +1843,7 @@ pub(super) fn emit_block_loop<'ctx>(
             }
         }
     }
-    // Cycle 165 (w1-hvtabwrite, hvcc mode): each message-driven tabwrite~ whose readers run after it in hvcc's signal
-    // order, before the sample's outputs (its input holds no reader of a written table: build.rs checks), so they
-    // read this sample's write (eval/tabsig.rs `hv_tabw_sample`).
-    for (i, tw) in g.tab_ws.iter().enumerate() {
-        if tw.hv != Some(true) {
-            continue;
-        }
-        let x = eval_node(
-            &tw.input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt,
-            &mut cache,
-        );
-        let cmd = ctl.and_then(|cl| cl.queue.as_ref()).and_then(|q| {
-            q.tabw_words
-                .iter()
-                .find(|(n, _)| *n == tw.node)
-                .map(|(_, w)| qwc(builder, q.base, *w, &format!("hvtabw{}_cmd", i)))
-        });
-        super::eval::tabsig::hv_tabw_sample(
-            module,
-            builder,
-            func,
-            lops[tw.slot].ym_ptr,
-            tw.data.len() as u64,
-            lops[tw.slot].tabw_pts,
-            lops[tw.slot].pts_ptr,
-            x,
-            cmd,
-            &format!("hvtabw{}", i),
-        );
-    }
+    hv_tabw_early!(false);
     // hvcc's dac~ (HLangDac.py:41-56): each CONNECTED channel is one `__add~f`
     // whose inlet 0 is the (cascade-summed) signal and inlet 1 the output buffer
     // O<k>, zeroed every block (`__hv_zero_f`, Heavy_NAME.cpp:230-233), so the

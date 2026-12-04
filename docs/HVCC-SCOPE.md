@@ -80,7 +80,7 @@ gated by test_bitsafe and measured on the `5d0d5ee1:harness/testdata/bitsafe-cyc
 native and wasm). `popmenu` / `else/popmenu` lower as libs/else/popmenu.pd builds them (`inlet -> float 0 -> outlet`,
 the same body as `knob`; the GUI send name is argument 7, the receive name argument 6, PdParser.py:575-587 at 6fa166d;
 `control/desugar.rs` `GUI_NAME_ARGS` and `else_knob_as_knob`; hvcc mode only: in the pd modes it is ELSE's compiled
-object and stays refused; the `harness/testdata/popmenu-cycle194/` probes, inf dB native and wasm, traces equal to
+object and stays refused; the `844c83ab:harness/testdata/popmenu-cycle194/` probes, inf dB native and wasm, traces equal to
 hvcc's on the host-parameter oracle). `hilbert~` lowers as Pd's extra abstraction builds it (four constant-argument
 `biquad~`, each fed a `[msg clear]` into inlet 0 from the abstraction's control inlet): hvcc mode drops a symbol-only
 message into a constant-argument `biquad~` inlet 0 (cycle 222, w1-hilbert; `control/plan.rs` `hv_biquad_drops_ctl_msg`,
@@ -180,8 +180,8 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    second part: one writer per table, its readers all before it or all after it in hvcc's signal order; the writer
    and the `tabread~` / `tabread4~` readers may each be in a signal sub-patch, which hvcc runs contiguously at its
    place in its parent's order (`HvGraphs::before`; `tests/cases/tabsighv.mk` p358); beside a delay line inside a
-   signal sub-patch too (docs/DESIGN-delay.md section 13; p359), but for a writer whose readers run after it while
-   one of them feeds a delay-line object; a `set`, a second writer, an `@hv_table` and readers on both sides are
+   signal sub-patch too (docs/DESIGN-delay.md section 13; p359), but for a writer whose readers run after it and
+   whose input reads a delay line while one of its readers feeds a delay-line object; a `set`, a second writer, an `@hv_table` and readers on both sides are
    refused, each with its cause), and `tabosc4~` over the same tables (a `set`, a table a control object writes, a
    table of fewer than 2 points, a signal into the phase inlet and, as for `expr~`, a delay line inside a signal
    sub-patch in the same patch are refused, each with its cause). `tabplay~` is done as an

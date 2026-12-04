@@ -1,8 +1,8 @@
 //! hvcc mode: `tabwrite~` / `tabread~` / `tabread4~` beside a delay line inside a signal sub-patch
 //! (`DelayPlan::build_hv_mode`, docs/DESIGN-delay.md section 13). The table objects compile with no
 //! `unproven-signal-order` warning, order-free or on a delay line's signal path, except a writer whose readers run
-//! after it while one of them feeds a delay-line object (`hv_tabw_table`); `tabosc4~` and `expr~` keep the per-graph
-//! order refusal, text unchanged. The renders against hvcc's C: the p359 rows of `tests/cases/tabsighv.mk`.
+//! after it and whose input reads a delay line while one of its readers feeds a delay-line object (`hv_tabw_table`);
+//! `tabosc4~` and `expr~` keep the per-graph order refusal, text unchanged. The renders against hvcc's C: the p359 rows of `tests/cases/tabsighv.mk`.
 
 use crate::lower::*;
 use inkwell::context::Context;
@@ -77,17 +77,30 @@ const CHIP: &str = "#N canvas 0 0 900 700 10;\n#X obj 20 20 loadbang;\n#X obj 20
                     #X connect 1 0 3 0;\n#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n\
                     #X connect 6 0 7 0;\n#X connect 6 0 8 0;\n#X connect 7 0 8 1;\n";
 
-/// A reader that runs after its writer and feeds a delay-line object is read in the delay-line block, before the
-/// writer's store: refused, naming the reader and that object.
+/// A reader that runs after its writer and feeds a delay-line object: the writer, whose input reads no delay line, is
+/// stored before the sample's delay-line block.
 #[test]
-fn a_late_reader_into_a_delay_line_is_refused() {
-    let e = build(CHIP).0.expect_err("refused");
+fn a_reader_after_its_writer_into_a_delay_line_builds() {
+    builds_proven(CHIP);
+}
+
+/// CHIP with the writer recording a `delread~` of a second sub-patch's line (`[pd echo2]`, created first): its store
+/// must follow that block, and the reader feeding the first line is read in it, before the store: refused, naming the
+/// reader and the object it feeds.
+#[test]
+fn a_reader_after_a_delay_fed_writer_into_a_delay_line_is_refused() {
+    let echo2 = "#N canvas 0 22 450 300 echo2 0;\n#X obj 100 50 osc~ 333;\n#X obj 100 80 delwrite~ d2 50;\n\
+                 #X obj 100 110 delread~ d2 5;\n#X obj 100 140 outlet~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n\
+                 #X restore 20 80 pd echo2;\n";
+    // echo2 takes osc~'s place (node 2) as the writer's input.
+    let t = CHIP.replace("#X obj 20 80 osc~ 333;\n", echo2);
+    let e = build(&t).0.expect_err("refused");
     assert_eq!(
         e,
         format!(
-            "`tabwrite~` (node 3): {}: table `t`: its readers run after the writer, and its reader (node 1048577) \
-             feeds the delay-line object `delwrite~` (node 2097153): pdlang evaluates that object's input before the \
-             writer stores the sample",
+            "`tabwrite~` (node 3): {}: table `t`: its readers run after the writer, its input reads a delay line, \
+             and its reader (node 2097153) feeds the delay-line object `delwrite~` (node 3145729): pdlang evaluates \
+             that object's input before the writer stores the sample",
             super::super::eval::tabsig::HV_TABW_REFUSAL
         )
     );

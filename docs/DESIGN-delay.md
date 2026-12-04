@@ -655,13 +655,14 @@ a signal path, so:
 line, so the two orders can meet only along a signal path, which the per-sample body follows as a data dependence
 (hvcc's per-graph order also runs a producer before its consumer); the writer's place against its readers is hvcc's
 (`hv_tabw_table`, `HvGraphs::before`, as without a delay line); hvcc under `HV_SIMD_NONE` runs each object one sample
-at a time, so the per-sample order is the whole story. The one place the emission order can break this is a writer
-whose readers run after it: it is stored after the sample's delay-line block (`lower/abi.rs`), so a reader of its
-table that feeds a delay-line object's signal input (a `delwrite~`'s, a `vd~`'s or `delread4~`'s delay time) would be
-read before the store, where hvcc reads it after. `hv_tabw_table` refuses that shape ("its reader (node R) feeds the
-delay-line object `delwrite~` (node D): pdlang evaluates that object's input before the writer stores the sample").
-ChiptuneGroovebox_v2 is that shape (a root `tabwrite~ sampleA`, its `tabread~` in `[pd VoiceA]` into the echo's
-`delwrite~`).
+at a time, so the per-sample order is the whole story. The one place the emission order matters is a writer whose
+readers run after it: a reader of its table that feeds a delay-line object's signal input (a `delwrite~`'s, a `vd~`'s
+or `delread4~`'s delay time) is evaluated in the sample's delay-line block, so the writer is stored before that block
+(`lower/abi.rs`, `DelayPlan::reads_in`), unless its input reads a delay line, which needs the block first: then it is
+stored after it, and `hv_tabw_table` refuses the shape where one of its readers also feeds a delay-line object ("its
+input reads a delay line, and its reader (node R) feeds the delay-line object `delwrite~` (node D): pdlang evaluates
+that object's input before the writer stores the sample"). ChiptuneGroovebox_v2 has the first shape (a root
+`tabwrite~ sampleA`, its `tabread~` in `[pd VoiceA]` into the echo's `delwrite~`; `tests/cases/tabsighv.mk` p359a).
 
 **`$0` in a root-file delay-line name.** hvcc's root graph is built with the args `[$0]` (PdParser.py `graph_from_file`:
 `__DOLLAR_ZERO` starts at 1000 and is incremented per graph file, so the root's is 1001) and a sub-canvas inherits its

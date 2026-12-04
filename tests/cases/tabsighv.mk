@@ -147,7 +147,7 @@ p165n_mul-hvcc: golden/hvcc/p165n_mul.out
 
 # t101: tabwrite~ shapes over a phasor~ 1000, read back by a tabread~: a loadbang start (start0), a `stop` after
 # 10 ms (stop), a 700-point table written to its end (end), `start 300` (startf), a float 300 (float), a `metro 7`
-# after `del 3.3` (metro). Copies of harness/testdata/tabw-cycle101/probes/, which other gates read.
+# after `del 3.3` (metro). Copies of 844c83ab:harness/testdata/tabw-cycle101/probes/.
 t101_start0-hvcc: golden/hvcc/t101_start0.out
 	exact $@ $^
 	trace $@ $^
@@ -275,6 +275,12 @@ p358g_osc-hvcc: golden/hvcc/p358g_osc.out
 
 # p359: the table objects beside a delay line inside a signal sub-patch (docs/DESIGN-delay.md section 13). Each
 # tabwrite~ is restarted every 3 ms over a 100-point `table`, read through a 50 Hz ramp from 0 to 120.
+# p359a: ChiptuneGroovebox's shape: a root writer, its tabread~ in one sub-patch feeding a delwrite~ / delread~
+# (20 ms) pair in another.
+p359a_chip-hvcc: golden/hvcc/p359a_chip.out
+	exact $@ $^
+	trace $@ $^
+
 # p359b: order-free: a root writer / reader pair sharing no signal path with a sub-patch delay line (1 ms).
 p359b_free-hvcc: golden/hvcc/p359b_free.out
 	exact $@ $^
@@ -285,9 +291,20 @@ p359c_subw-hvcc: golden/hvcc/p359c_subw.out
 	exact $@ $^
 	trace $@ $^
 
+# p359d: a tabread4~ reader in a sub-patch feeding a delwrite~ in another, read back by a delread~ (1 ms) and a
+# vd~ (3 ms).
+p359d_tr4-hvcc: golden/hvcc/p359d_tr4.out
+	exact $@ $^
+	trace $@ $^
+
 # p359e: the writer's input reads the delay line: a sub-patch delwrite~ / delread~ (2 ms) pair's output recorded at
 # the root, its reader in another sub-patch.
 p359e_dlin-hvcc: golden/hvcc/p359e_dlin.out
+	exact $@ $^
+	trace $@ $^
+
+# p359f: a root tabread~ that sets a sub-patch vd~'s delay time (1 + 4 x the table's value, in ms).
+p359f_vdtime-hvcc: golden/hvcc/p359f_vdtime.out
 	exact $@ $^
 	trace $@ $^
 
