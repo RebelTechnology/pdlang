@@ -420,6 +420,10 @@ pub(super) fn eval_node<'ctx>(
                     }
                     None => (k, l.g.expect("constant pd lop~ slot has 1 - coef")),
                 };
+                // libpd / pdlang mode: a lowered `clear` (its count carrier; the seen count is word 2).
+                if let Some(n) = sig.memo_key().as_node() {
+                    sigmeth_clear(module, builder, f32t, i32t, cache, n, 0, l.ym_ptr, "pdlop_m");
+                }
                 return {
                     let run = pd_tick_run(cache);
                     let y = pd_lop_step(builder, f32t, i32t, l.ym_ptr, x, coef, fb, run);
@@ -524,14 +528,28 @@ pub(super) fn eval_node<'ctx>(
                 // Cycle 122 (w2-pdlop): Pd's hip~ on the raw input `z`. A queue-driven cutoff's coef is sighip_ft1's
                 // from the cell (changed only at tick starts, so equal to the coef the block start read); else the
                 // init-time constants.
+                // libpd / pdlang mode: a lowered `ft1` / right-inlet cutoff (its `HipFc` carrier, whose value is the
+                // cutoff: sighip_ft1's coef is taken from it as from a queue-driven cell) and `clear` (its count
+                // carrier; the seen count is word 2).
+                let cs = sig
+                    .memo_key()
+                    .as_node()
+                    .and_then(|n| sigmeth_md(module, n))
+                    .map(|(cs, _)| cs);
+                let fc_c = cs
+                    .as_ref()
+                    .and_then(|cs| carrier_value(cache, cs.first().copied().flatten()));
                 let k = l.k.expect("pd hip~ slot has k");
-                let (coef, normal) = match cache.get(&lop_coef_key(*slot, 1)).copied() {
+                let (coef, normal) = match fc_c.or(cache.get(&lop_coef_key(*slot, 1)).copied()) {
                     Some(hz) => {
                         let c = pd_hip_coef(builder, f32t, hz, k, "pdhip_coef");
                         (c, pd_hip_normal(builder, f32t, c, "pdhip_normal"))
                     }
                     None => (k, l.g.expect("constant pd hip~ slot has normal")),
                 };
+                if let Some(n) = sig.memo_key().as_node() {
+                    sigmeth_clear(module, builder, f32t, i32t, cache, n, 1, l.ym_ptr, "pdhip_m");
+                }
                 let run = pd_tick_run(cache);
                 let y = pd_hip_step(builder, f32t, i32t, l.ym_ptr, z, coef, normal, run);
                 if run {
@@ -2304,15 +2322,64 @@ fn pd_biquad_sample<'ctx>(
 pub(super) const PD_SIGMETH_MD: &str = "pdlang.pd_sigmeth";
 
 /// The class shape of a filter whose left-inlet methods are lowered: (its Pd inlets, its carriers), as
-/// `desugar::sigmeth_class` (`vcf~`'s `ft1` needs none: it is routed into its q inlet).
+/// `desugar::sigmeth_class` (`vcf~`'s, `osc~`'s, `phasor~`'s and `hip~`'s `ft1` need none: each is routed into the
+/// float inlet that calls it; `hip~`'s / `lop~`'s `clear` has one, its count).
 pub(super) fn sigmeth_shape(name: &str) -> Option<(usize, usize)> {
     match name {
         "rpole~" | "rzero~" | "rzero_rev~" => Some((2, 2)),
         "cpole~" | "czero~" | "czero_rev~" => Some((4, 3)),
         "samphold~" => Some((2, 4)),
         "bp~" => Some((3, 2)),
+        "hip~" => Some((2, 2)),
+        "lop~" => Some((2, 1)),
         _ => None,
     }
+}
+
+/// `hip~`'s / `lop~`'s lowered `clear` (`desugar::SigMethRole::ClearGen`, carrier `r`), before the kernel reads
+/// `last`: when the count carrier holds another count than the `seen` word, `last` (word 0 of `base`) becomes 0 and
+/// `seen` takes the count (Pd's `sighip_clear` / `siglop_clear`: `c_x = 0` between DSP ticks).
+#[allow(clippy::too_many_arguments)]
+fn sigmeth_clear<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    cache: &std::collections::HashMap<MemoKey, FloatValue<'ctx>>,
+    node: usize,
+    r: usize,
+    base: PointerValue<'ctx>,
+    p: &str,
+) {
+    let Some((cs, _)) = sigmeth_md(module, node) else {
+        return;
+    };
+    let Some(g) = carrier_value(cache, cs.get(r).copied().flatten()) else {
+        return;
+    };
+    let seen = pd_osc_word(
+        builder,
+        i32t,
+        base,
+        super::PD_FILT_WORDS as u64,
+        &format!("{}_seenp", p),
+    );
+    let s = builder
+        .build_load(f32t, seen, &format!("{}_seen", p))
+        .unwrap()
+        .into_float_value();
+    let new = builder
+        .build_float_compare(inkwell::FloatPredicate::UNE, g, s, &format!("{}_new", p))
+        .unwrap();
+    let old = builder
+        .build_load(f32t, base, &format!("{}_old", p))
+        .unwrap()
+        .into_float_value();
+    let w = builder
+        .build_select(new, f32t.const_zero(), old, &format!("{}_clr", p))
+        .unwrap();
+    builder.build_store(base, w).unwrap();
+    builder.build_store(seen, g).unwrap();
 }
 
 /// [`PD_SIGMETH_MD`]'s entry of filter node `node`: its carriers and the values after them, or `None` (no entry: its

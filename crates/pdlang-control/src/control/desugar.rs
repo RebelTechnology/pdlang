@@ -591,8 +591,10 @@ pub(crate) const SIGMETH_TAG: &str = "__sigmeth";
 
 /// libpd / pdlang mode: the left-inlet methods of a signal filter that pdlang lowers (Pd 0.56-5): `set` and
 /// `clear` of `rpole~` `rzero~` `rzero_rev~` (`src/d_filter.c` 643 715 788) and `cpole~` `czero~` `czero_rev~`
-/// (881 971 1063), `samphold~`'s `set` and `reset` (570 572), `bp~`'s `ft1` / `ft2` (370 372) and `vcf~`'s `ft1`
-/// (`src/d_osc.c` 362). Each is (the class's Pd inlets, its carriers, the method names).
+/// (881 971 1063), `samphold~`'s `set` and `reset` (570 572), `bp~`'s `ft1` / `ft2` (370 372), `vcf~`'s `ft1`
+/// (`src/d_osc.c` 362), `hip~`'s `ft1` and `clear` (`src/d_filter.c` 134 136), `lop~`'s `clear` (239), and the
+/// `ft1` (the phase) of `osc~` and `phasor~` (`src/d_osc.c` 284 132). Each is (the class's Pd inlets, its carriers,
+/// the method names).
 fn sigmeth_class(n: &Node) -> Option<(usize, usize, &'static [&'static str])> {
     if n.kind != NodeKind::Object {
         return None;
@@ -603,6 +605,9 @@ fn sigmeth_class(n: &Node) -> Option<(usize, usize, &'static [&'static str])> {
         "samphold~" => (2, 4, &["set", "reset"]),
         "bp~" => (3, 2, &["ft1", "ft2"]),
         "vcf~" => (3, 0, &["ft1"]),
+        "hip~" => (2, 2, &["ft1", "clear"]),
+        "lop~" => (2, 1, &["clear"]),
+        "osc~" | "phasor~" => (2, 0, &["ft1"]),
         _ => return None,
     })
 }
@@ -616,7 +621,9 @@ fn sigmeth_class(n: &Node) -> Option<(usize, usize, &'static [&'static str])> {
 /// once, before the next sample. `samphold~`'s: `SetGen` / `SetVal` (r 0 / 1) for `set` (`x_lastout`), `ResetGen` /
 /// `ResetVal` (r 2 / 3) for `reset` (`x_lastin`). `bp~`'s `BpFc` / `BpQ` (r 0 / 1) hold its centre frequency and q:
 /// a float into the carrier's inlet 0 (from the `bp~`'s inlet 1 / 2) sets it, as a `sig~`'s; its inlet 1 takes the
-/// left inlet's messages, of which `ft1` / `ft2` set it ([`SigMethRole::takes_floats`]).
+/// left inlet's messages, of which `ft1` / `ft2` set it ([`SigMethRole::takes_floats`]). `hip~`'s `HipFc` (r 0) holds
+/// its cutoff the same way (from inlet 1 and `ft1`). `hip~`'s / `lop~`'s `ClearGen` (`hip~` r 1, `lop~` r 0) counts
+/// its `clear` messages; the kernel zeroes its state (`c_x`) when the count changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SigMethRole {
     RawGen(bool),
@@ -628,13 +635,18 @@ pub(crate) enum SigMethRole {
     ResetVal,
     BpFc,
     BpQ,
+    HipFc,
+    ClearGen,
 }
 
 impl SigMethRole {
     /// A carrier whose inlet 0 is a plain `sig~`'s (a float sets it) and whose inlet 1 takes the methods; every other
     /// carrier takes the methods on inlet 0 and ignores a float.
     pub(crate) fn takes_floats(self) -> bool {
-        matches!(self, SigMethRole::BpFc | SigMethRole::BpQ)
+        matches!(
+            self,
+            SigMethRole::BpFc | SigMethRole::BpQ | SigMethRole::HipFc
+        )
     }
 }
 
@@ -663,7 +675,9 @@ pub(crate) fn sigmeth_role(patch: &Patch, carrier: usize) -> Option<SigMethRole>
                 ("samphold~", _) => SigMethRole::ResetVal,
                 ("bp~", 0) => SigMethRole::BpFc,
                 ("bp~", _) => SigMethRole::BpQ,
-                ("vcf~", _) => return None,
+                ("hip~", 0) => SigMethRole::HipFc,
+                ("hip~" | "lop~", _) => SigMethRole::ClearGen,
+                ("vcf~" | "osc~" | "phasor~", _) => return None,
                 (_, 0) => SigMethRole::RawGen(nc == 3),
                 (_, 1) => SigMethRole::RawRe(nc == 3),
                 _ => SigMethRole::RawIm,
@@ -744,7 +758,11 @@ pub(crate) fn sigmeth_act(
             _ => SigMethAct::Const(1e20),
         }),
         // `bp~`'s `ft1` / `ft2` take an A_FLOAT: without a float it is Pd's "Bad arguments" error.
-        (BpFc, "ft1") | (BpQ, "ft2") => (arg(1) == MethArg::Num).then_some(SigMethAct::Arg(1)),
+        (BpFc | HipFc, "ft1") | (BpQ, "ft2") => {
+            (arg(1) == MethArg::Num).then_some(SigMethAct::Arg(1))
+        }
+        // `hip~` / `lop~` `clear` take no argument; Pd drops any it is given.
+        (ClearGen, "clear") => Some(SigMethAct::Inc),
         _ => None,
     }
 }
@@ -1025,10 +1043,12 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                     }
                 }
             }
-            "vcf~" => {
+            "vcf~" | "osc~" | "phasor~" => {
                 if msrc.is_empty() {
                     continue;
                 }
+                // `ft1` is the method the float inlet calls: vcf~'s q inlet 2, osc~'s / phasor~'s phase inlet 1.
+                let into = if n.name == "vcf~" { 2 } else { 1 };
                 let r = add(
                     &mut p,
                     n.index,
@@ -1039,7 +1059,57 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                 for e in &msrc {
                     p.edges.push(edge(e.src_node, e.src_outlet, r, 0));
                 }
-                p.edges.push(edge(r, 0, n.index, 2));
+                p.edges.push(edge(r, 0, n.index, into));
+            }
+            "hip~" => {
+                // Each method only for the sources that may send it.
+                let sends = |m: &str| -> Vec<&Edge> {
+                    msrc.iter()
+                        .filter(|e| src_sends(patch, e.src_node, &[m]).meth)
+                        .collect()
+                };
+                let ft1 = sends("ft1");
+                let fc = match n.args.first() {
+                    None => Some(0.0),
+                    Some(a) => a.as_num(),
+                };
+                if let (false, Some(fc)) = (ft1.is_empty(), fc) {
+                    // `HipFc` into inlet 2: every control edge into the cutoff inlet 1 re-pointed into its inlet 0,
+                    // each `ft1` source into its inlet 1.
+                    let c = add(
+                        &mut p,
+                        n.index,
+                        "sig~",
+                        vec![Arg::Num(fc)],
+                        vec![SIGMETH_TAG.to_string()],
+                    );
+                    let into1 =
+                        |e: &Edge| e.dst_node == n.index && e.dst_inlet == 1 && ctl_src(e.src_node);
+                    let moved: Vec<Edge> = p.edges.iter().filter(|e| into1(e)).cloned().collect();
+                    p.edges.retain(|e| !into1(e));
+                    for e in moved {
+                        p.edges.push(edge(e.src_node, e.src_outlet, c, 0));
+                    }
+                    p.edges.push(edge(c, 0, n.index, nin));
+                    for e in &ft1 {
+                        p.edges.push(edge(e.src_node, e.src_outlet, c, 1));
+                    }
+                }
+                // `ClearGen` into inlet 3.
+                let clear = sends("clear");
+                if !clear.is_empty() {
+                    let c = add(
+                        &mut p,
+                        n.index,
+                        "sig~",
+                        vec![Arg::Num(0.0)],
+                        vec![SIGMETH_TAG.to_string()],
+                    );
+                    p.edges.push(edge(c, 0, n.index, nin + 1));
+                    for e in &clear {
+                        p.edges.push(edge(e.src_node, e.src_outlet, c, 0));
+                    }
+                }
             }
             _ => {
                 if msrc.is_empty() {

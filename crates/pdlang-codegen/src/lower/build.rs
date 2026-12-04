@@ -3270,15 +3270,31 @@ fn bgm_filt_pd<'ctx>(
             // hip~: x_sr).
             let lop = *kind == FilterKind::PdLop;
             let p = if lop { "pdlop" } else { "pdhip" };
-            let base = st.alloc_array(&builder, i32t, &format!("{}{}_st", p, i), PD_FILT_WORDS);
+            // A lowered `clear` keeps its seen count in word 2 (eval.rs `sigmeth_clear`).
+            let meth = sigmeth_slot(patch, lops_order[i].0);
+            let words = PD_FILT_WORDS + usize::from(meth);
+            let base = st.alloc_array(&builder, i32t, &format!("{}{}_st", p, i), words);
             builder.build_store(base, zero).unwrap();
+            if meth {
+                builder
+                    .build_store(
+                        pd_osc_word(&builder, i32t, base, 2, &format!("{}{}_seen", p, i)),
+                        zero,
+                    )
+                    .unwrap();
+            }
             builder
                 .build_store(
                     pd_osc_word(&builder, i32t, base, 1, &format!("{}{}_np", p, i)),
                     i32t.const_zero(),
                 )
                 .unwrap();
-            let queued = q_lop_driven(&srp, lops_order[i].0);
+            // A hip~ whose cutoff a lowered `ft1` carrier holds (`desugar::SigMethRole::HipFc`, carrier 0) computes its
+            // coef per sample from it, as a queue-driven one does from its cell.
+            let fc_carrier = !lop
+                && sigmeth_slot(patch, lops_order[i].0)
+                && super::resolve::sigmeth_carriers(patch, lops_order[i].0, 2, 2)[0].is_some();
+            let queued = q_lop_driven(&srp, lops_order[i].0) || fc_carrier;
             let hz = f32t.const_float(*fc as f64);
             let (k, g) = if lop {
                 let conv = pd_lop_conv(&builder, f32t, sr, &format!("pdlop{}_conv", i));

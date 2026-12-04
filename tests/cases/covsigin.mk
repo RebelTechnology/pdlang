@@ -2,7 +2,8 @@
 # (docs/DESIGN-suite-legs.md section 6): a float into the main inlet of a class with no signal connected there (Pd's
 # `CLASS_MAINSIGNALIN` scalar, read as a constant signal), and the left-inlet methods `ft1` / `clear` of `hip~`,
 # `lop~`, `osc~` and `phasor~`. Each row checks the audio and the trace in libpd and pdlang mode vs libpd; the
-# `pcsi_g_queue` row sends them from a `[delay]` an `[r pin]` restarts (its `.events` file), on the run-time queue.
+# `pcsi_g_queue` and `pcsi_h_qfilt` rows send them from a `[delay]` an `[r pin]` restarts (their `.events` files), on
+# the run-time queue.
 
 # A float at load into the main inlet of `cos~` `dbtopow~` `dbtorms~` `exp~` `wrap~` `ftom~` `mtof~` `powtodb~`
 # `rmstodb~`.
@@ -36,7 +37,13 @@ pcsi_f_ft1-libpd pcsi_f_ft1-pdlang: golden/libpd/pcsi_f_ft1.out
 	trace $@ $^
 
 # On the run-time queue: floats into `cos~` / `tabread~` at load and from the `[delay]`, `ft1` into `osc~` /
-# `phasor~` / `hip~` and `clear` into `hip~` / `lop~` from the `[delay]`.
+# `phasor~` from the `[delay]`.
 pcsi_g_queue-libpd pcsi_g_queue-pdlang: golden/libpd/pcsi_g_queue.out
+	exact $@ $^
+	trace $@ $^
+
+# On the run-time queue: `hip~` with a float into its right inlet at load, `ft1` and `clear` from the `[delay]`;
+# `lop~` with `clear` from the `[delay]`.
+pcsi_h_qfilt-libpd pcsi_h_qfilt-pdlang: golden/libpd/pcsi_h_qfilt.out
 	exact $@ $^
 	trace $@ $^
