@@ -934,6 +934,10 @@ pub(crate) fn check_node_class(
         if adc_ok && n.kind == NodeKind::Object && n.name == "adc~" {
             return Ok(());
         }
+        // libpd / pdlang mode: an IEM GUI's method that `desugar::iemmeth` refuses, named on the GUI's box.
+        if let Some((gui, why)) = super::desugar::iemmeth::refused(n) {
+            return Err(cerr(&gui, &why));
+        }
         if env_ok && n.kind == NodeKind::Object && n.name == "env~" {
             return Ok(());
         }
