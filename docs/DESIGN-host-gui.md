@@ -542,12 +542,22 @@ The ctx step is again the host message pool, which a patch gets with its first i
 the print: a list's kinds are known only at run time and each downstream message is compiled for its kinds. A
 `symbolatom` or `knob` costs about what a slider does (the symbol lookup, about 600 B in section 4, is shared).
 
-G4, the documents and the whole check, is next.
-
-**G4: the documents and the whole check.** docs/STATE-ABI.md "Host GUI" (table, calls, import, order, coalescing),
-docs/CLI.md, docs/USER-GUIDE.md (an editor host), docs/DESIGN-compat.md rows for any deviation the steps recorded,
-this document's "built" marks; an irdiff `--all` in libpd and pdlang mode of 0 without the flag (release builds,
-detached); a wasm32 build of a `phg_*` probe run under wasmtime against its golden (the editor's target).
+**G4: the warning, the documents and the whole check** (built). The `host-gui-box` warning of section 4 (Q6):
+`lower/abi/hostgui.rs` `dead_box_warnings` names each listed box of a successful build with no input target although
+IN, or no display entry although OUT (a `symbolatom` or `listbox` with a send or receive name, which `lower_listed_atom_boxes`
+does not take; a named `floatatom` is lowered and gets none), `-Werror=host-gui-box` refuses the patch, and
+`compile.rs` drops it from a refused lowering (a `bng` with a send / receive name keeps its refusal alone); rows
+`phg_dead` (`exact` and `warned`, libpd and pdlang), unit test `a_listed_box_without_its_target_or_display_entry_is_warned`,
+driver test `host_gui_warns_of_a_listed_box_it_does_not_lower`. The documents: docs/STATE-ABI.md "Host GUI input and
+display", docs/CLI.md (the flag's row, the warning's row), docs/USER-GUIDE.md "An editor host", docs/DESIGN-compat.md
+"Host GUI boxes" (the unlowered box, the listbox's cap, the symbol table, the knob's loadbang). The whole check:
+without the flag an irdiff `--all` against the step's base differs in 0 comparisons in libpd mode (24041, the suite's
+6048 among them) and in pdlang mode (24029; 6036); a wasm32 build (`--target=wasm32 -fhost-gui`, `tests/host.c
+-DHOST_GUI` linked by wasi-sdk's clang, run under wasmtime with the `.gui` events) of `phg_hsl`, `phg_atoms` and
+`phg_bng` in both pd modes writes the native row's output byte for byte and passes `exact` and `trace` against the
+GUI golden (the loop's `.10km/evidence/cycle364-worker2-nukz3lw5/`: `ird_libpd.log`, `ird_pdlang.log`,
+`wasm/wasm_gui.sh`, `wasm/wasm_gui.log`). The suite runs the GUI rows natively only (`tools/render.sh`: a `HOST_GUI`
+row is not derived for wasm32).
 
 **Open questions for the operator** (filed as ESC52; the operator answered Q1: the value the outlet carries; Q3:
 `hdl` / `vdl` and ELSE's `knob` listed, `clone` instances' boxes and `cnv` not; Q4: as drafted; Q5: the first call
