@@ -1226,14 +1226,41 @@ fn pd_filter_scalar_inlets(patch: &Patch) -> (Patch, Vec<Warning>) {
 /// inlet 0 of each (`CLASS_MAINSIGNALIN`), `vcf~`'s centre-frequency inlet 1 (`src/d_osc.c:311`) and `samphold~`'s
 /// control-signal inlet 1 (`src/d_filter.c:515`), both `inlet_new(.., &s_signal, &s_signal)`. `bp~`'s inlets 1-2 and
 /// `vcf~`'s inlet 2 are float inlets, not signal ones. Each such scalar starts at 0 (`vcf~`'s creation argument is its
-/// q, not inlet 1's value).
+/// q, not inlet 1's value). The unary classes of [`pd_unary_sigscalar`] have such a scalar on inlet 0 too.
 fn pd_sigscalar_inlet(n: &Node, inlet: usize) -> bool {
     n.kind == NodeKind::Object
         && match n.name.as_str() {
             "vd~" | "delread4~" | "bp~" => inlet == 0,
             "vcf~" | "samphold~" => inlet <= 1,
-            _ => false,
+            _ => inlet == 0 && pd_unary_sigscalar(&n.name),
         }
+}
+
+/// The classes whose only signal inlet, inlet 0, is `CLASS_MAINSIGNALIN` in Pd 0.56-5 and which pdlang otherwise
+/// lowers as signal-only objects: `src/d_math.c`'s `rsqrt~` `sqrt~` `wrap~` `mtof~` `ftom~` `dbtorms~` `rmstodb~`
+/// `dbtopow~` `powtodb~` `exp~` `abs~`, `src/d_osc.c`'s `cos~`, `src/d_array.c`'s `tabread~` / `tabread4~` (the
+/// index) and `src/d_filter.c`'s `hip~` / `lop~` (the input). A float there sets the scalar, which the DSP chain
+/// reads as a constant signal while no signal is connected (`src/d_ugen.c` `ugen_doit`).
+fn pd_unary_sigscalar(name: &str) -> bool {
+    matches!(
+        name,
+        "rsqrt~"
+            | "sqrt~"
+            | "wrap~"
+            | "mtof~"
+            | "ftom~"
+            | "dbtorms~"
+            | "rmstodb~"
+            | "dbtopow~"
+            | "powtodb~"
+            | "exp~"
+            | "abs~"
+            | "cos~"
+            | "tabread~"
+            | "tabread4~"
+            | "hip~"
+            | "lop~"
+    )
 }
 
 /// hvcc's drop (every mode for env~, hvcc mode for bp~ / samphold~ / vcf~ / vd~ / delread4~ and the six raw
@@ -1261,7 +1288,11 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
     let into_plain = |e: &Edge| {
         patch
             .node(e.dst_node)
-            .map(|d| e.dst_inlet < plain_signal_inlets(d) && !pd_scalar(d, e.dst_inlet))
+            .map(|d| {
+                (e.dst_inlet < plain_signal_inlets(d)
+                    || (patch.compat.follows_pd() && pd_sigscalar_inlet(d, e.dst_inlet)))
+                    && !pd_scalar(d, e.dst_inlet)
+            })
             .unwrap_or(false)
             && ctl_src(e.src_node)
     };
@@ -1621,11 +1652,13 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
                 n.name.as_str(),
                 "fft~" | "ifft~" | "rfft~" | "rifft~" | "framp~" | "vd~" | "delread4~"
             );
-        // libpd / pdlang mode: `vcf~` / `samphold~` / `bp~` take a float on a signal inlet as that inlet's scalar
-        // ([`pd_sigscalar_inlet`]), a message-driven `sig~` that starts at 0 whatever the creation arguments.
+        // libpd / pdlang mode: `vcf~` / `samphold~` / `bp~` and the unary classes ([`pd_unary_sigscalar`]) take a
+        // float on a signal inlet as that inlet's scalar ([`pd_sigscalar_inlet`]), a message-driven `sig~` that starts
+        // at 0 whatever the creation arguments.
         let sigscalar = patch.compat.follows_pd()
             && n.kind == NodeKind::Object
-            && matches!(n.name.as_str(), "vcf~" | "samphold~" | "bp~");
+            && (matches!(n.name.as_str(), "vcf~" | "samphold~" | "bp~")
+                || pd_unary_sigscalar(&n.name));
         let unit = unit || sigscalar;
         if n.kind != NodeKind::Object
             || !(VANILLA_SIG_BINOPS.contains(&n.name.as_str()) || cmp || unit)
