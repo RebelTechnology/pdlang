@@ -125,10 +125,10 @@ int32_t pdlang_box_count(void);
 /* Describe box table entry index (0 <= index < pdlang_box_count()): fills info (when not NULL) and returns 1; any other index returns 0 and leaves info untouched. */
 int32_t pdlang_box_info(int32_t index, pdlang_box_info_t *info);
 
-/* Queue a user action on box table entry index: n atoms, none for a click; 1 = queued, 0 = refused. Until the user action is built every call is refused. */
+/* Queue a user action on box table entry index (Pd's click or typed value: set and output it, delivered as pdlang_send's message): n atoms, none for a click; 1 = queued, 0 = refused (a box without a user action, a kind or count it does not take, a full pool; docs/STATE-ABI.md, Host GUI input and display). */
 int32_t pdlang_gui_input(void *ctx, int32_t index, double delay_ms, const pdlang_atom *atoms, int32_t n);
 
-/* Queue a click on the message box at box table entry index; 1 = queued, 0 = refused. Until the user action is built every call is refused. */
+/* Queue a click on the message box at box table entry index (Pd's click: the box runs with $1 = 0); 1 = queued, 0 = refused (any box but a message box, a full pool). */
 int32_t pdlang_box_click(void *ctx, int32_t index, double delay_ms);
 
 /* The host hooks: the object calls these and the host defines the ones its object calls (the

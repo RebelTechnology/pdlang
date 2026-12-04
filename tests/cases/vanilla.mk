@@ -1643,8 +1643,10 @@ pvan_lop_t_q-hvcc:
 	refused $@ $^ 'lop~ (object 4) inlet 1 is connected (from object 0); runtime cutoff changes (control inlet 1) are out of the signal-graph scope'
 
 # [bp~]
-pvan_bp_t-hvcc pvan_bp_t-libpd pvan_bp_t-pdlang:
+pvan_bp_t-hvcc:
 	refused $@ $^ 'bp~ (object 4) inlet 1 is connected (from object 0); runtime fc/q changes (control inlets 1, 2) are out of the signal-graph scope'
+pvan_bp_t-libpd pvan_bp_t-pdlang:
+	compiles $@ $^
 pvan_bp_t_a-hvcc pvan_bp_t_a-libpd pvan_bp_t_a-pdlang:
 	compiles $@ $^
 
