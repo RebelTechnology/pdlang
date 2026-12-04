@@ -852,12 +852,16 @@ impl<'a> Sim<'a> {
     }
 
     /// Cycle 108 (w2-pipebang, B105 (n)): a user `pipe` under `-fcompat=libpd` takes Pd's `pipe_list` (`x_time.c`);
-    /// a `pipe` of an expanded abstraction (makenote.pd's) keeps hvcc's `__delay`.
+    /// so does the `pipe` of a pd-mode `makenote` (`LIB_MAKENOTE_PD`: its `flush` is `makenote_stop`, newest first).
+    /// A `pipe` of another expanded abstraction keeps hvcc's `__delay`.
     fn pd_pipe(&self, n: &Node) -> bool {
         self.patch.compat.follows_pd()
             && n.kind == NodeKind::Object
             && n.name == "pipe"
-            && !self.syn_origin.contains_key(&n.index)
+            && self
+                .syn_origin
+                .get(&n.index)
+                .is_none_or(|(_, c)| c == "makenote")
     }
 
     /// Cycle 108 (w2-pipebang): a message into a pd-mode `pipe` (see qsim.rs `pd_pipe_msg` for the rule and its

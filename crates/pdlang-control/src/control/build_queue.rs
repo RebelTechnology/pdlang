@@ -1237,8 +1237,8 @@ fn bq_delays(
         }
     }
     // Cycle 108 (w2-pipebang, B105 (n)): under -fcompat=libpd, the delays of a user `pipe` take Pd's `pipe_list`
-    // (a bang sends the stored float; qsim.rs `pd_pipe_msg`). A `pipe` inside an expanded abstraction (makenote's)
-    // has another origin and keeps hvcc's `__delay`.
+    // (a bang sends the stored float; qsim.rs `pd_pipe_msg`). So does the one `pipe` of a pd-mode `makenote`
+    // (`LIB_MAKENOTE_PD`, its delay's origin the `makenote`): its `flush` is `makenote_stop`, newest first.
     let pd_pipe: HashSet<u32> = if patch.compat.follows_pd() {
         delays
             .iter()
@@ -1246,7 +1246,9 @@ fn bq_delays(
             .filter(|(_, dl)| {
                 patch
                     .node(dl.origin)
-                    .map(|o| o.kind == NodeKind::Object && o.name == "pipe")
+                    .map(|o| {
+                        o.kind == NodeKind::Object && (o.name == "pipe" || o.name == "makenote")
+                    })
                     .unwrap_or(false)
             })
             .map(|(i, _)| i as u32)
