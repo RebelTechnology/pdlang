@@ -1,8 +1,9 @@
 # Control methods the pd modes dispatch by Pd's class tables (docs/DESIGN-suite-legs.md section 6): `line~`'s
 # ramp time into its right inlet, used by the next float into its left inlet only, on the static schedule (at load
 # and from a `delay`) and on the run-time queue (from a `metro`); a further inlet's method sent by name into the
-# left inlet (`delay`'s / `metro`'s / `line`'s `ft1`, `timer`'s `bang2`); `makenote`'s `stop` and `clear` with
-# notes pending. Each row checks the audio and the trace in libpd and pdlang mode vs libpd.
+# left inlet (`delay`'s / `metro`'s / `line`'s `ft1`, `timer`'s `bang2`, on the run-time queue and the timed path);
+# `makenote`'s `stop` and `clear` with notes pending (the timed path, `clear` on the queue). Each row checks the
+# audio and the trace in libpd and pdlang mode vs libpd.
 
 # `line~`: a ramp time into its right inlet and a target at load, a second target with no new time after 100 ms (a
 # jump), a target and a ramp time as one list after 200 ms, then `stop`.
@@ -30,5 +31,18 @@ pcmeth_d_timers-libpd pcmeth_d_timers-pdlang: golden/libpd/pcmeth_d_timers.out
 # `makenote 0 500`: two pitches, then `stop` (both note-offs, the newest first); two pitches, then `clear` (no
 # note-off); a fifth pitch and its note-off.
 pcmeth_e_makenote-libpd pcmeth_e_makenote-pdlang: golden/libpd/pcmeth_e_makenote.out
+	exact $@ $^
+	trace $@ $^
+
+# On the timed path: `delay`'s `ft1` into the left inlet, then a bang; `timer`: a bang, then `bang2` into its left
+# inlet after 50 ms.
+pcmeth_g_timed-libpd pcmeth_g_timed-pdlang: golden/libpd/pcmeth_g_timed.out
+	exact $@ $^
+	trace $@ $^
+
+# `makenote 100 300` on the run-time queue (pitches from a `metro`): `clear` twice, each with two notes pending.
+# Not here: `stop` on the queue, a `flush` of its pipe (a metro-fed one the queue cannot bound; with more than one
+# note pending its slot order is not Pd's newest first).
+pcmeth_h_mkqueue-libpd pcmeth_h_mkqueue-pdlang: golden/libpd/pcmeth_h_mkqueue.out
 	exact $@ $^
 	trace $@ $^
