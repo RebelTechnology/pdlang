@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 364
+Last updated: cycle 366
 
 ## Legend
 
@@ -261,7 +261,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A fed `tgl` on the run-time queue as libs/pd tgl.pd (`f 1` → `== 0` store) | PASS |
 | A queued value into `phasor~`'s frequency updates the increment and keeps the phase | PASS |
 | A run-time `lop~` / `hip~` cutoff recomputes the coefficients through lop~.pd / hip~.pd's f32 chain | PASS |
-| A constant phase message into `osc~` (signal-rate or k-rate) on the run-time queue, wrapped as HvSignalPhasor | PASS |
+| A phase message into `osc~` (signal-rate or k-rate), constant or run-time, wrapped as HvSignalPhasor; phase 0 where its C is undefined | PASS |
 | An unfed unnamed `tgl` on the run-time queue is inert (tgl.pd has no loadbang) | PASS |
 | `vcf~` as libs/pd vcf~.pd: a `q` below 1e-05 passes the input through (L = x, R = 0) | PASS |
 | A host-parameter `q` into `vcf~` on the run-time queue runs vcf~.pd's moses chain at its sample | PASS |
@@ -303,7 +303,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A `pipe` whose delay follows a `metro` period from one run-time value, or fed through an exclusive spigot pair | PASS |
 | A control-only vanilla signal binop inlet becomes a `var` (pd2hv; `fc` var = the arg), queued value applied before its sample | PASS |
 | A queued value into `osc~`'s frequency updates the increment and keeps the phase | PASS |
-| A constant phase into `phasor~`'s inlet 1 and its frequency from any queue route (`t`, `metro`, `del`, a receive) | PASS |
+| A phase into `phasor~`'s inlet 1 (constant or run-time) and its frequency from any queue route (`t`, `metro`, `del`, a receive) | PASS |
 | `clip~` thresholds from control messages: hvcc's `min~` / `max~` pair in hvcc mode, a value cell per bound into Pd's `CLIP_DO` in the pd modes | PASS |
 | Signal fan-in into `delwrite~` summed in hvcc's cascade order (also with a `delread~` feedback source) | PASS |
 | Cascaded delay lines (a delay output into another line's writer) in hvcc's per-graph order | PASS |
@@ -371,7 +371,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `mtof~` `ftom~` `dbtopow~` `dbtorms~` `powtodb~` `rmstodb~` as Pd's: the control objects' clamps and branches, `exp` / `log` in double, rounded once | PASS |
 | `log~` as Pd's: -1000 at <= 0, `log` in double, a float multiplier for a scalar base, `logf` for a signal base of 1 or <= 0 | PASS |
 | `pow~` as Pd's: 0 to a negative power and a negative base to a non-integer power are 0; `pow` in double, rounded once | PASS |
-| `slop~` as Pd's: clamped increments and limits, both slews, the block-end state flush; `set` refused; a `log~` / `slop~` fan-in sums in DSP order | PASS |
+| `slop~` as Pd's: clamped increments and limits, both slews, the block-end state flush; `set` lowered; a `log~` / `slop~` fan-in sums in DSP order | PASS |
 | `lop~` with a signal cutoff as Pd's: a clamped coefficient per sample, a float beside the signal ignored, the block-end flush; hvcc refuses | PASS |
 | `fft~` `ifft~` as Pd's: unnormalised radix-2 over the 64-point tick, binary64 in libpd mode, binary32 in pdlang mode (`fft-float`) | PASS |
 | `rfft~` `rifft~` as Pd's: the packed half spectrum (zeros above bin 32), `rifft~` unnormalised, binary64 in libpd mode, binary32 in pdlang mode | PASS |
@@ -472,6 +472,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Control binops / unops as Pd's x_arithmetic.c: `pow` `atan2` `div` `mod` `max` `min` `&&` `\|\|` `log` `exp`; a list sets f2 | PASS |
 | Control `log` as Pd's binop: the base from its right inlet or argument (<= 0: natural log), a bang re-outputs; static and run-time | PASS |
 | A float into an `rpole~` `rzero~` `cpole~` `czero~` (`_rev`) inlet sets its scalar; a `biquad~` list as `sigbiquad_list`, Pd's kernel | PASS |
+| `biquad~` `set` / `clear` (its state words), `noise~` `seed`, static schedule and run-time queue | PASS |
+| `threshold~` `ft1` (the state) and a `set` at load (the creation arguments); a later `set` is ignored | PASS |
+| `delwrite~` `clear` in libpd / pdlang mode | refused |
 | Control `line` as Pd's: each value once in double from the segment start, re-armed at `min(grain, ms left)`, grain <= 0 is 20; `stop`, `set`, lists | PASS |
 | A fed `tgl` as Pd's: a bang sends the record's nonzero (arg 14 of 14; a 0 is 1) when off or NaN, else +0; a float is stored and sent | PASS |
 | A fed init-on `tgl` with a nonzero other than 1 | refused |
@@ -654,7 +657,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | hvcc verbatim `tests/pd/speed/*.pd` passing native + wasm (audio) | 9 of 10 |
 | OwlProgram patches passing native + wasm (audio + trace) | 3 |
 | FascinationMachine patches passing native + wasm | 5 of 5 |
-| OWL patch library patches matching hvcc native + wasm (`ci/run.sh plib`, silent ones included) | 50 of 69 |
+| OWL patch library patches matching hvcc native + wasm (`ci/run.sh plib`, silent ones included) | 57 of 69 |
 | Objects with Parser `full` | 48 |
 | Objects fully compliant | 48 |
 
