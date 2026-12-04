@@ -7,8 +7,12 @@
 
 ## What it measures
 
-`ci/run.sh bench` times the **steady-state render loop** of `test-osc.pd`
-(`osc~ -> dac~`) on both engines and reports **ns/sample** and **reference-TSC
+This section and the next three describe the first instrument, `harness/bench.sh` with
+`harness/bench_driver.c` and `harness/bench_shim.c`, which `ci/run.sh bench` no longer runs (it runs
+`bench_pd.py` and `bench_fm.py`, below) and which are deleted; they stay readable as
+`git show 3539ec72:harness/bench.sh` (and `bench_driver.c`, `bench_shim.c`). It timed the
+**steady-state render loop** of `test-osc.pd`
+(`osc~ -> dac~`) on both engines and reported **ns/sample** and **reference-TSC
 cycles/sample**, each as **median + min + spread** over N timed reps:
 
 - **pdlang** — one call to `pdlang_render(buf, sr, bs, nblk)`, the real LLVM-IR
@@ -20,8 +24,8 @@ cycles/sample**, each as **median + min + spread** over N timed reps:
   parity oracle, so we time the SAME hvcc renderer that G1 parity is proven
   against.
 
-Driver: `harness/bench_driver.c` (links both engines, times both). Runner:
-`harness/bench.sh` (self-contained). Geometry self-check: `harness/bench_shim.c`.
+Driver: `bench_driver.c` (linked both engines, timed both). Runner:
+`bench.sh` (self-contained). Geometry self-check: `bench_shim.c` (all three at `3539ec72:harness/`).
 
 ## What it excludes (steady-state only)
 
@@ -38,7 +42,7 @@ Before any timing the driver asserts **both engines render exactly the same
 work**: `sr=48000, bs=480, nblk=100, 2ch => 96000 samples / 384000 bytes`. It
 queries the hvcc context's channel count, compares it to pdlang's stereo
 contract, and **aborts with a non-zero exit** (emitting NO number) on any
-mismatch. `bench.sh` additionally runs `bench_shim` first to confirm the pdlang
+mismatch. `bench.sh` additionally ran `bench_shim` first to confirm the pdlang
 side renders the pinned 96000/384000 geometry. A ratio is never reported on
 mismatched work.
 
@@ -55,26 +59,15 @@ mismatched work.
   **"reference-TSC cycles/sample"** and print the measured TSC rate (GHz),
   derived against `CLOCK_MONOTONIC` in the same run, so ns and TSC cross-check.
   We do **not** claim retired-uop core cycles.
-- **N + warmup + spread:** `ci/run.sh bench` runs `warmup=50` discarded then
+- **N + warmup + spread:** the instrument ran `warmup=50` discarded then
   `reps=200` timed (override with `BENCH_WARMUP` / `BENCH_REPS`; the driver
   enforces reps ≥ 10). We report **median + min + spread**, never a single shot.
 
 ## Reproduce
 
-From a FRESH shell with nothing exported (it sets its own env):
-
-```bash
-ci/run.sh bench
-```
-
-or directly (same env), with custom warmup/reps:
-
-```bash
-harness/bench.sh 50 200
-```
-
-Exit 0 on a clean run; non-zero **only** on a harness error (build/link/geometry/
-hvcc failure). A measurement is a number, not a pass/fail this cycle.
+The instrument ran as `harness/bench.sh 50 200` (warmup, reps) from a worktree of 3539ec72; exit 0 on a
+clean run, non-zero **only** on a harness error (build/link/geometry/hvcc failure). Today's
+`ci/run.sh bench` runs `bench_pd.py` and `bench_fm.py` (the later sections).
 
 ## Cycle-5 baseline numbers
 
@@ -185,7 +178,7 @@ evidence, the exact build/opt posture of every piece of the native bench, so the
 only residual asymmetry is the named, A4-blocked IR mid-end. **No perf claim, no
 G4 verdict** (C6). No `opt` shell-out, no LLVM bump, no fast-math (A4-gated).
 
-**Per-piece opt-level posture (read from `ci/run.sh` + `harness/bench.sh`):**
+**Per-piece opt-level posture (read from `ci/run.sh` + `bench.sh`, `3539ec72:harness/bench.sh`):**
 
 | piece | built by | opt level |
 |---|---|---|
@@ -195,7 +188,7 @@ G4 verdict** (C6). No `opt` shell-out, no LLVM bump, no fast-math (A4-gated).
 | geometry self-check `bench_shim` | `gcc -O2 bench_shim.c` | `-O2` |
 | native parity shim | `gcc -O2 pdlang_render_shim.c` | `-O2` |
 
-**The timing harness is already symmetric.** `harness/bench_driver.c` is a single
+**The timing harness is already symmetric.** `bench_driver.c` (`3539ec72:harness/`) is a single
 `-O2` compilation unit that times BOTH engines in the same binary — pdlang via
 `pdlang_render(...)` and hvcc via a per-block `hv_processInline(...)` loop — with
 the same `rdtscp`+`CLOCK_MONOTONIC` instrumentation and the same median/spread
@@ -389,7 +382,7 @@ As in the cycle-107 section, with two changes to `harness/bench_pd.py`:
 
 - **Every pdlang column names its mode (D112).** The columns are `pdlang -c -fcompat=hvcc` (pdlang-hvcc, with hvcc's
   pinned noise seeds), `-fcompat=libpd` (pdlang-pd) and `-fcompat=pdlang` (pdlang-pdlang, new), native and
-  `--target=thumbv7em-none-eabihf`. `harness/bench.sh` (`bash ci/gate.sh bench`) passes `-fcompat=hvcc` to
+  `--target=thumbv7em-none-eabihf`. `bench.sh` (`3539ec72:harness/bench.sh`) passes `-fcompat=hvcc` to
   `render-emit-mul`. So both benches measure the same thing before and after the default flips. Check: on master
   80c56c5a (default still hvcc), every hvcc-mode object both benches build is byte-identical with and without the pin:
   36 bench_pd.py objects (18 rows x native / thumbv7em; the 3 refused rows refuse with the same error) and bench.sh's
@@ -658,7 +651,7 @@ changed is the bench (`harness/bench_pd.py`, `harness/bench_pd_driver.c`, the ne
   delay, and libpd through `libpd_float` at the block its delay falls in (libpd has no sub-block delay). The V
   render is 3200 blocks long (the event list), the others 750 (1 s).
 - `bash ci/gate.sh bench` runs `bench_pd.py` and then `bench_fm.py` on a release build. It is report-only and fails
-  only on a harness error. It no longer runs the cycle-5 `harness/bench.sh`, which can still be run by hand.
+  only on a harness error. It no longer runs the first instrument, `bench.sh` (deleted; `git show 3539ec72:harness/bench.sh`).
 
 Setup: image `pdlang-ci:c31`, the shared 16-core x86-64 dev box with other loop workers running. Three runs per
 bench, alternating (bench_pd, bench_fm, bench_pd, ...), each with 11 interleaved rounds of 5 timed renders after 2

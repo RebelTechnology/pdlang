@@ -112,7 +112,7 @@ descriptor-only rows: `harness/param_vectors.py` runs, forms `par`, and `harness
 `--audio-out-probe` rows),
 the **midi route** (`midi_vectors.hvcc_midi_ref`: `harness/midi_vectors.py` runs) and the **FascinationMachine report**
 (`fm_report.hvcc_probe_ref` for hvcc's verdict + seeds, `hvcc_param_ref` for the parity row: `fm-gate`, `fm`).
-Not cached: the hvcc-only `ctlvec` tier, `control_model.py`, `delay_model.py`, `control_timed_model.py`, the
+Not cached: `control_vectors.py` run by hand (hvcc's side of `tests/test_control.py`), the
 `harness/forms/run_forms*.py` exploration scripts, `midi_vectors.py --verbatim` (it needs hvcc's C dir).
 The suite's `refused` rows (`tests/cases/hvrefused.mk`) never run hvcc.
 

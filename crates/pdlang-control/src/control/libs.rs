@@ -3,8 +3,8 @@
 // ===========================================================================
 // Cycle 46 (task 46.1, B19 step 9): the RUN-TIME control queue.
 //
-// docs/DESIGN-control-timed.md sections 2-3 and 6 step 2; executable spec
-// `harness/control_timed_model.py`; docs/DESIGN-control-runtime.md section 14;
+// docs/DESIGN-control-timed.md sections 2-3 and 6 step 2 (judged against hvcc's
+// own C by the `ctlprobe-*-hvcc` rows, tests/cases/ctlprobe.mk); docs/DESIGN-control-runtime.md section 14;
 // docs/STATE-ABI.md 4r. A control-only patch with a SELF-REARMING delay (`metro`,
 // control `line`, a `del` / `pipe` re-arming its own left inlet) has an unbounded
 // message history, so the cycle-45 compile-time simulation cannot tabulate it. Here
