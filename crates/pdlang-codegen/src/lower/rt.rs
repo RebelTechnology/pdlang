@@ -617,7 +617,8 @@ pub(super) struct DelayRt<'ctx> {
     /// cell, SZ, SZ - 1))` when a vd~ reads the table.
     #[allow(clippy::type_complexity)]
     pub(super) vt: Vec<Option<(PointerValue<'ctx>, FloatValue<'ctx>, FloatValue<'ctx>)>>,
-    /// `(float) sr / 1000.0f` for vd~ (`None` without vd~).
+    /// `(float) sr / 1000.0f` for vd~ and for an hvcc-mode `delread~` whose delay time the queue sets
+    /// (`DelayReader::hv_queued`, `delay::hv_delread_apply`); `None` without either.
     pub(super) s1k: Option<FloatValue<'ctx>>,
     /// Per used vd~ (first-encounter order): its table index.
     pub(super) vds: Vec<usize>,
