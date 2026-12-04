@@ -228,8 +228,8 @@ fn a_coupled_table_writer_beside_a_sub_patch_delay_line_renders_as_flattened() {
     }
 }
 
-/// hvcc mode keeps its refusal of the coupled shape: a `tabwrite~` inside a signal sub-patch, whose place in hvcc's
-/// per-graph order pdlang does not model (the control layer's text, unchanged).
+/// hvcc mode keeps its refusal of the coupled shape: a table object beside a delay line inside a signal sub-patch,
+/// whose relative order in hvcc's per-graph schedule `DelayPlan` does not model.
 #[test]
 fn the_coupled_shape_stays_refused_in_hvcc_mode() {
     let ctx = Context::create();
@@ -238,9 +238,9 @@ fn the_coupled_shape_stays_refused_in_hvcc_mode() {
         .map(|_| ())
         .expect_err("refused");
     assert!(
-        e.starts_with(
-            "control: `tabwrite~` (node 1048578): inside a signal sub-patch: hvcc runs a sub-graph at its own place in \
-             its parent's signal order, which pdlang does not model"
+        e.ends_with(
+            "a patch with a delay line inside a signal sub-patch AND a signal send / receive / throw / catch / table \
+             object is not lowered: their relative order in hvcc's per-graph schedule is not modelled"
         ),
         "{}",
         e
