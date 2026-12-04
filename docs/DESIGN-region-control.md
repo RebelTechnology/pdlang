@@ -12,7 +12,7 @@ Evidence: `$LOOP_ROOT/.10km/evidence/cycle294-worker2-5xf7z2ju/` (`libpd/` the p
 
 ## 1. Pd's behaviour (measured)
 
-The probes are `harness/testdata/regionctl-cycle294/` (README there): 45 rows, each region a one-canvas abstraction,
+The probes are `844c83ab:harness/testdata/regionctl-cycle294/` (README there): 45 rows, each region a one-canvas abstraction,
 rendered by `run.sh` in libpd for 48128 frames at 48 kHz with the host called one 64-frame tick at a time, so a host
 event at sample `S` is sent before tick `floor(S / 64)`. `analyse.py` prints what each row pins
 (`libpd/analyse.txt`); every row exits 0 and posts nothing but libpd's banner (`libpd/<row>.txt`).
@@ -223,7 +223,7 @@ plibpd rows (`harness/plibpd.py`, both pd modes, inf dB and line-exact the bar),
 offsets (512 = before tick 8, 1536 = tick 24) as `send NAME 0 v` lines after the 1st and 3rd `process 512`; the `b` rows
 (100, 700) stay libpd-only references of the rule.
 
-| step | rows (from `harness/testdata/regionctl-cycle294`, each with an `.events.txt` and the idle `[r pin]` a gated row needs) | expected |
+| step | rows (from `844c83ab:harness/testdata/regionctl-cycle294`, each with an `.events.txt` and the idle `[r pin]` a gated row needs) | expected |
 |---|---|---|
 | 1 | `prc_mul_{1024_4,1024_1,256_1}{a,c}`, `prc_clip_*{a,c}`, `prc_expr_*{a,c}` (18 rows); the `_64_1` rows as the no-region control | inf dB, line-exact, both pd modes |
 | 1 | a scalar into a region binop fed by a control chain inside the canvas (I05's `r -> expr -> clip~` is `prc_expr_*`) and by a root number box with a receive name (I05's shape: new row `prc_expr_atom`) | the same |
@@ -240,7 +240,7 @@ No corpus patch renders before `soundfiler` is built and the rows of section 5 a
 **Step 1 (~150 calls): a scalar into a region (I05L, I06L's squelch; I04L's `mask-level`, I07L's `lock`).**
 Owned: `crates/pdlang-codegen/src/lower/unit/region.rs`, `lower/unit/region_tests.rs`, a new `lower/unit/regionctl_tests.rs`
 (declared from `region.rs`), `crates/pdlang-control/src/control/desugar.rs` (the var's canvas, 2.2 item 2),
-`harness/testdata/regionctl-cycle294/` (events files, the plibpd rows), `harness/baselines/` (the new rows),
+`844c83ab:harness/testdata/regionctl-cycle294/` (events files, the plibpd rows), `harness/baselines/` (the new rows),
 `docs/DESIGN-block-unit.md` (a BT line), `docs/STATUS.md` / `docs/OBJECTS.md` if a row moves.
 Definition of Done:
 1. The region check refuses only 2.2 item 1's edges; control boxes in a region build; unit tests pin each kept text.

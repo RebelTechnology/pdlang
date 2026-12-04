@@ -1954,7 +1954,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         .unwrap();
                 }
                 QStmt::SetInc { cell, f } => {
-                    // Cycle 59 (B67): sPhasor_k_updateFrequency HV_SIMD_NONE (quotes paramsig-cycle59
+                    // Cycle 59 (B67): sPhasor_k_updateFrequency HV_SIMD_NONE (quotes 844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt
                     // [S3]): step.s = (hv_int32_t)(f * (HV_PHASOR_2_32 / r)), r = the run-time sr
                     // (double), the product in double, C truncation (fptosi, as the static
                     // `freq_to_inc`); inc = step.s; the phase is kept.
@@ -2287,7 +2287,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         cur,
                     );
                 }
-                // Cycle 63 (B70): sLine_onMessage HV_SIMD_NONE (quotes fire1-cycle63 [L4]) on the four
+                // Cycle 63 (B70): sLine_onMessage HV_SIMD_NONE (quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [L4]) on the four
                 // cells n (i32) x m t of a queue-driven line~.
                 // Cycle 107 (B105 step 3 part 3, rule L): line_tilde_float / line_tilde_stop (d_ctl.c:164-184)
                 // on a pd-mode line~'s seven cells (control::PdLine): ticksleft value inc target biginc f
@@ -2680,7 +2680,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
     }
 
     /// Cycle 63: `(int) hv_millisecondsToSamples(ms)` = `(hv_uint32_t)(hv_max_f(0.0f, ms) * sampleRate /
-    /// 1000.0)` with the run-time double sr (quotes fire1-cycle63 [D3]), the QStmt::SetMs run-time arm.
+    /// 1000.0)` with the run-time double sr (quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [D3]), the QStmt::SetMs run-time arm.
     /// Cycle 107: the sample rate (f64) from the layout's two `sr64` words.
     fn ld_sr(&self, nm: &str) -> FloatValue<'ctx> {
         let b = self.builder;

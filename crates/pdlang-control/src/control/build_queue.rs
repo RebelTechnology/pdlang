@@ -838,7 +838,7 @@ fn build_queue_with(
     cap: bool,
 ) -> Result<QueuePlan, String> {
     // Cycle 87 (B39, MIDI half): a `;` remote send to a MIDI input receiver name is pd2hv's [msg] -> [s <name>]
-    // (quotes midirecv-cycle87 RV19-RV21); every other `;` shape is unchanged.
+    // (quotes 35ea9b65:harness/evidence/midirecv-cycle87/hvcc_quotes87.txt RV19-RV21); every other `;` shape is unchanged.
     let lowered = lower_midi_remote_sends(patch);
     let patch = &lowered;
     bq_prechecks(patch)?;
@@ -1067,7 +1067,7 @@ fn bq_host_recvs(
     // Cycle 54 (B60 step 1): in a patch with a MIDI input object, every receive of one of hvcc's
     // MIDI input receiver names is a HOST receiver (a type-4 descriptor entry, addressed by its index, `pdlang_send`).
     // Cycle 87 (B98): with or without a MIDI input object (hvcc's receiver set keys on the receiver names, quotes
-    // midirecv-cycle87 RV01-RV05).
+    // 35ea9b65:harness/evidence/midirecv-cycle87/hvcc_quotes87.txt RV01-RV05).
     let midi = patch
         .nodes
         .iter()
@@ -2480,7 +2480,7 @@ fn bq_host_targets(
 /// Targets 2: one target per `env~`, in hvcc's signal order; returns the plan's env~ entries.
 fn bq_env_targets(sim: &mut QSim) -> Result<Vec<QEnv>, String> {
     let p = sim.p;
-    // Cycle 64 (B70): one target per `env~` (quotes fire2-cycle64 [E6] [Q4]): the scheduled float leaves
+    // Cycle 64 (B70): one target per `env~` (quotes 844c83ab:harness/testdata/fire2-cycle64/hvcc_quotes.txt [E6] [Q4]): the scheduled float leaves
     // the env~'s outlet synchronously into every receiver (its `sEnv_<id>_sendMessage`), with the message's
     // own ts. Ordered as hvcc's signal functions ([Q5]), so equal-stamp messages queue in that order.
     let env_nodes: Vec<&Node> = p

@@ -201,7 +201,7 @@ fn a_counter_loop_only_the_receive_starts_is_taken() {
 
 #[test]
 fn a_receive_only_the_chain_sends_to_goes_too() {
-    // pdhost-cycle107 h09: [r go] -> [t b b]; its right outlet -> [send rx( -> [list store 5], its left -> [; ry 7(;
+    // 844c83ab:harness/testdata/pdhost-cycle107/probes/h09_liststore.pd: [r go] -> [t b b]; its right outlet -> [send rx( -> [list store 5], its left -> [; ry 7(;
     // [r rx] -> [sig~] and [r ry] -> [sig~] into [dac~]. Once the chain is gone, nothing sends to rx or ry. The pd
     // modes' loader (Pd's built-in classes first) reads it as the compile does.
     let body = "#X obj 30 30 r go;\n#X obj 30 60 t b b;\n#X msg 120 90 send rx;\n#X obj 120 120 list store 5;\n\

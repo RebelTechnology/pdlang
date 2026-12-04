@@ -1,6 +1,6 @@
 //! Cycle 59 (w1-paramsig, B67 + B65 e): pd2hv's `var` insertion at a VANILLA signal binop inlet fed only by
 //! control, hv2ir's `fc` var, the arg-less `+~` / `-~` k = 0, and the run-time queue's sig~ / osc~ cells
-//! (`harness/testdata/paramsig-cycle59/hvcc_quotes.txt` [P1] [P2] [V2] [S1] [S3] [S4]).
+//! (`844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt` [P1] [P2] [V2] [S1] [S3] [S4]).
 use super::*;
 use crate::pdparse::{parse_patch_hvcc as parse_patch, CompatMode};
 
@@ -619,7 +619,7 @@ fn other_couplings_keep_their_refusal() {
         H
     );
     // Cycle 63 (B70): `line~` is now a queue target, so a metro into it LOWERS on the queue (the retired
-    // corpus-errors row herr35_h01_metro is this shape and MATCHES hvcc, fire1-cycle63/retired/).
+    // corpus-errors row herr35_h01_metro is this shape and MATCHES hvcc, 844c83ab:harness/testdata/fire1-cycle63/retired/).
     let q = plan(&line).unwrap().unwrap().queue.unwrap();
     assert_eq!(q.line_cells.len(), 1);
     // A metro into an osc~'s PHASE inlet with a CONSTANT phase: cycle 68 (w1-fm4, Rule E) lowers it on the queue

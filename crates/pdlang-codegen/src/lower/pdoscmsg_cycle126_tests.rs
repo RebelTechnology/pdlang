@@ -2,7 +2,7 @@
 //! queue sets Pd's whole step in libpd mode, its low 11 bits included (`QueuePlan::pd_osc_lo`: a
 //! second queue cell after the increment cell). Before, the queue wrote only the bits above them and
 //! the low 11 stayed the init frequency's, so a float into `osc~` drifted from Pd (probe
-//! `harness/testdata/plibpd-cycle121/probes/p10_osc_float.pd`, 90.94 dB). pdlang mode (`osc-1word`)
+//! `844c83ab:harness/testdata/plibpd-cycle121/probes/p10_osc_float.pd`, 90.94 dB). pdlang mode (`osc-1word`)
 //! and hvcc mode keep one cell.
 
 use super::pdosc_cycle105_tests::{assert_bits, jit, left, pd_osc_ref};

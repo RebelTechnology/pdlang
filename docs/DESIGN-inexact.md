@@ -151,14 +151,13 @@ without the dash for the inexact flags (`fmath=host` is `-fmath=host`; the leadi
 names the same flag) and `-f<flag>` for any other (`fast-math` is `-ffast-math`); `irdiff_mode.sh --modes` reads a
 spec the same way (`harness/test_irdiff_mode.sh` checks both on the same specs). An exact spec is refused (exit 2);
 a spec whose flag the driver refuses is reported `UNSUPPORTED` row by row with the driver's error. Verdicts: PASS,
-FAIL, UNSET (no patch-level limit), REFUSED (the mode's default build refuses the patch), UNSUPPORTED, NO-IMPORT
-(`fmath=host`: a `--rows` probe whose candidate imports nothing), LIBM-LEFT (`fmath=host`: a transcendental libm call left
+FAIL, UNSET (no patch-level limit), REFUSED (the mode's default build refuses the patch), UNSUPPORTED, LIBM-LEFT
+(`fmath=host`: a transcendental libm call left
 in the candidate), ERROR, and under `--gate` NO-LIMIT (a library or FM row without a patch-level limit that is not
 one of leg.py's `REPORT_ONLY`, so a row that newly imports a maths function cannot pass unjudged); the leg exits 1
-on a FAIL, ERROR, NO-IMPORT, LIBM-LEFT or NO-LIMIT row, and refuses (exit 2, before any render) a `--json` or
+on a FAIL, ERROR, LIBM-LEFT or NO-LIMIT row, and refuses (exit 2, before any render) a `--json` or
 `--write-patch-limits` path it cannot write (a container run cannot write outside its mounts). A spec without
-`fmath=host` (`libpd+fprecision=single`) calls the float libm functions by design: it has neither NO-IMPORT nor
-LIBM-LEFT, and selects the library rows by their libm calls (section 4.1). About 30-40 s per spec warm (debug
+`fmath=host` (`libpd+fprecision=single`) calls the float libm functions by design: it has no LIBM-LEFT verdict, and selects the library rows by their libm calls (section 4.1). About 30-40 s per spec warm (debug
 pdlang, 8 jobs); the gate's seven specs about 4 min.
 
 Not the device's map (the leg's header line says so; work dir `<spec>+<perturbation>`): `--owl-tables fallback`
@@ -183,8 +182,8 @@ section 4.3, the third a diagnosis (section 4.4). They link a generated C file a
   `<row>-fsingle` (`fprecision=single`), `<row>-fmathowl` (`fmath=host`, linked with the OWL map, `OWL_HOSTMATH`;
   also `nolibm`: no libm call left, an import per maths call) and `<row>-fsingleowl` (both flags) in the modes the
   gate runs those specs, each judged by `tests/checks/tol` against the row's default build with these limits written
-  in the row file (`tests/README.md` "Inexact builds"). The leg runs the rows below; `--rows FILE` judges any probe
-  (`kind` `probe`, its kernels' limits) by hand, as for the `harness/testdata/precision*/` probes.
+  in the row file (`tests/README.md` "Inexact builds"). The leg runs the rows below; `--rows FILE` replaces them with
+  library or FM rows of its own (row, kind `plib` or `fm`, patch), each judged by its patch-level limit.
 - The OWL library: the plibpd gate rows (`harness/plib/gate-patches.txt`) whose candidate object has an undefined
   `pdlang_*` symbol other than the host hooks (`nm -u`; under a spec without `fmath=host`, a transcendental libm
   call), with plibpd's driven events and audio input. The selection
@@ -441,7 +440,7 @@ S3's signal half is done: `kernels::pd_acoustic_single_f32` is the six signal ob
 (`harness/inexact/kernel_err.c`'s `single` case; the JIT equals it bit for bit at every branch edge and on a
 dense ramp, `lower/kernels/precision_tests.rs`). `irdiff_mode.sh --modes pdlang,pdlang+precision=single` (default
 rows) differs on 18 rows (36 comparisons, driver and thumbv7em), each holding one of the six objects. The probes
-(`harness/testdata/precision/`: one per object on two ramps over its domain, and a tone probe judged in cents) pass
+(`844c83ab:harness/testdata/precision/`, judged by hand: one per object on two ramps over its domain, and a tone probe judged in cents) pass
 their `single:` limits in both pd modes, with and without `-fmath=host` (the host build linked with the libm map
 renders what the plain single build renders). dbtopow~ and powtodb~ measure, by `kernel_err.c`'s method (2^22
 inputs; dbtopow~ over 0..120 dB, powtodb~ over power 1e-10..100), a relative 1.90e-6 (8.3e-6 dB of power) and
@@ -493,7 +492,7 @@ and their limits (`single:<kernel>` in `harness/inexact/limits.tsv`, about twice
 segments of 1 .. 10000 ms) relative 1.57e-4 with tolerance.py's 1e-3 floor, 3.3e-7 of the peak absolute (limits
 3.2e-4, 6.6e-4 at a peak of 1000); `tabread4` (a table within [-1, 1]) 1.6e-7 (3.2e-7); `array sum` (at most 64
 points within [-1, 1]) 3.95e-6 (8e-6); `array quantile` one index, at 9 of 2^22 draws (1); env~ (1024 / 512 and
-256 / 128 windows, constant and sinusoidal inputs) 1.15e-5 dB (2.3e-5). The probes (`harness/testdata/precision-ctl/`,
+256 / 128 windows, constant and sinusoidal inputs) 1.15e-5 dB (2.3e-5). The probes (`844c83ab:harness/testdata/precision-ctl/`,
 13: the six control acoustic objects judged by their signal objects' rows, `line`, `tabread4`, `array sum`,
 `array quantile`, env~, control `expr` and `expr~` `pow` judged by `single:pow`) pass in both pd modes, with and
 without `-fmath=host`. `irdiff_mode.sh --modes pdlang,pdlang+precision=single` (default rows) differs on 107 rows
@@ -547,7 +546,7 @@ same 129: S3's signal half's 18 and 111 that hold an S4 object (106 in the row's
 an abstraction); every one holds a moved object (`--tag`). With S3's control half and S5 also built, the number of
 moved rows is not measured on the merged tree.
 
-The probes (`harness/testdata/precision-dsp/`, one per kernel, a `.spec` beside each) pass their `single:` limits in
+The probes (`844c83ab:harness/testdata/precision-dsp/`, one per kernel, a `.spec` beside each) pass their `single:` limits in
 both pd modes, with and without `-fmath=host` (the same renders: these kernels import nothing). The kernels' errors
 by `kernel_err.c`'s method over each probe's domain (2^22 inputs; a phase by simulating one second of it), against the
 default build's:

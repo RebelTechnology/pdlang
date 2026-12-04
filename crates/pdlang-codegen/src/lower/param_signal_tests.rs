@@ -1,5 +1,5 @@
 //! Cycle 59 (w1-paramsig, B67): the run-time queue drives the signal graph through state cells
-//! (`harness/testdata/paramsig-cycle59/hvcc_quotes.txt` [S1]-[S4] [Q2]).
+//! (`844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt` [S1]-[S4] [Q2]).
 use super::*;
 
 fn ir(pd: &str) -> String {

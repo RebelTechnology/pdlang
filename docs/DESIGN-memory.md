@@ -2,7 +2,7 @@
 
 How the one host-owned ctx (`docs/STATE-ABI.md`) is split into blocks that a host with tiered memory can place one by
 one, what the ABI looks like, where the code changes, what it buys on the measured patches, and the build steps.
-Background and the operator's prototype: `docs/RESEARCH-memory.md` section 4 and `harness/testdata/owl-math/RESULTS.md`
+Background and the operator's prototype: `docs/RESEARCH-memory.md` section 4 and `844c83ab:harness/testdata/owl-math/RESULTS.md`
 section 4 (one delay buffer moved to its own block: 3300 -> 900 cycles/sample on OWL Genius, output bit-identical).
 Every code site below is named as it is at project commit e9cd8f9e. The measurements (section 5) and their scripts are
 in the loop repo's `evidence/cycle199/w4-memdesign/` (`ctxsplit.py`, `summarize.py`, `table.md`, `probe/`).
@@ -238,7 +238,7 @@ At e9cd8f9e (`crates/pdlang-codegen/src/lower/` unless a path is given). "-> X" 
 slot offsets and `pdlang_ctx_size` from the IR, then classifies every slot by 2.1 (`summarize.py`). Rows: the OWL
 library's 70 main files (`harness/plib/main-files.txt`; "gate" = listed in `harness/plib/gate-patches.txt`, which are
 also exactly the rows of `harness/baselines/plibpd-*.json`), FascinationMachine I-V, the 15 OWL device kit probes
-(`harness/testdata/owl-devtest/probes/`). Log: `ctxsplit.log`, data `ctxsplit.json`, tables `table.md`.
+(`harness/owl/devtest/probes/`). Log: `ctxsplit.log`, data `ctxsplit.json`, tables `table.md`.
 
 Each cell: `ctx today -> hot+control [+ n large blocks: their total]`; `!` = today's ctx does not fit DTCM (80 KB);
 `(init ..)` = init-only tables under 1 KB; `x` = the mode refuses the patch. K = 1024 bytes. The `owl` column is the

@@ -731,7 +731,7 @@ mod misc_tests;
 mod strict_tests;
 
 /// Cycle 50 (w1-tables): control tables (B19 step 13), quotes
-/// harness/testdata/tables-cycle50/hvcc_quotes.txt.
+/// 844c83ab:harness/testdata/tables-cycle50/hvcc_quotes.txt.
 #[cfg(test)]
 mod tables_tests;
 #[cfg(test)]
@@ -775,7 +775,7 @@ mod binop_var_tests;
 mod pdmtof_cycle127_tests;
 
 /// Cycle 63 (w1-fire1, B54 / B70): `random` seeded from the build, queue -> `line~`, queue -> `bp~` centre frequency, the
-/// new queue entry's guards (quotes harness/testdata/fire1-cycle63/hvcc_quotes.txt).
+/// new queue entry's guards (quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt).
 #[cfg(test)]
 mod fire1_cycle63_tests;
 

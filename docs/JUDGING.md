@@ -99,7 +99,8 @@ row whose status you could not reproduce is a finding, not an accepted status.
 
 One-off checks the LLVM tool review adopted (`docs/RESEARCH-llvm-tools.md`); none is a gate leg yet. Run them when
 the change is of the kind named, on pdlang's output for the change's own patches and probes. Each names the script
-that ran it on real builds, in `harness/testdata/llvm-tools/` (`README.md`: order and inputs; the runs' outputs: `35ea9b65:harness/evidence/llvm-tools/`); run in the image
+that ran it on real builds, kept in git history: `git show 844c83ab:harness/testdata/llvm-tools/<file>` (`README.md`:
+order and inputs; the runs' outputs: `35ea9b65:harness/evidence/llvm-tools/`); run in the image
 (`ci/container.sh run ...`). `$PIPE` is `PIPELINE_O2` from `crates/pdlang-codegen/src/midend.rs`.
 
 - **IR verifier and lint** (any lowering or kernel change; `s3_verify.sh`):
@@ -113,7 +114,7 @@ that ran it on real builds, in `harness/testdata/llvm-tools/` (`README.md`: orde
   sanitizer, then run `prof_host.c` with it:
   `sed '/^define/ s/ {$/ sanitize_address {/' p.O2.ll > a.ll`,
   `clang -O1 -fsanitize=address -Wno-override-module -c a.ll -o a.o`,
-  `clang -O1 -g -fsanitize=address harness/testdata/llvm-tools/prof_host.c a.o -lm -o h`, `./h 2000` (and the same
+  `clang -O1 -g -fsanitize=address prof_host.c a.o -lm -o h` (`prof_host.c` from that history), `./h 2000` (and the same
   with `sanitize_memory` / `-fsanitize=memory`). Must exit 0 with no report; `./h 10 64 48000 64` (state 64 bytes
   short) must report a heap-buffer-overflow, which shows the build is instrumented. x86-64 host only.
 - **Compiler coverage** (a change that adds compiler code its probes should reach; `s4_cov.sh`):

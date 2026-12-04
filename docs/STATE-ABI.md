@@ -1690,7 +1690,7 @@ of each, is docs/DESIGN-host-gui.md section 3; the run-time model is its section
 
 ## Run-time control into the signal graph: queue-driven `sig~` / `osc~` cells (cycle 59, B67 = B60 step 4)
 
-Quotes: `harness/testdata/paramsig-cycle59/hvcc_quotes.txt` ([P1]-[P4], [V1]-[V3], [S1]-[S4], [Q1]-[Q4]); hvcc's generated C
+Quotes: `844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt` ([P1]-[P4], [V1]-[V3], [S1]-[S4], [Q1]-[Q4]); hvcc's generated C
 of HeavyTest.pd and two probes: `hvcc_gen_C.txt`.
 
 - **Which patches.** A host-parameter patch (cycle 58's run-time queue path) whose control part meets the signal graph only
@@ -1778,7 +1778,7 @@ void    pdlang_process_in(void *ctx, const float *const *in, float *const *out, 
 
 ## `env~` on the run-time queue: the env~ words of cell group 4r (cycle 64, B70)
 
-Quotes: `harness/testdata/fire2-cycle64/hvcc_quotes.txt` ([E1]-[E10], [Q1]-[Q5], [M1]-[M4]; `quotes.py`, stale 0).
+Quotes: `844c83ab:harness/testdata/fire2-cycle64/hvcc_quotes.txt` ([E1]-[E10], [Q1]-[Q5], [M1]-[M4]; `quotes.py`, stale 0).
 
 - **Which modules.** A queue patch with a queue-lowered `env~` (control.rs `c64_queue_entry`: every env~ has a signal input
   and an output edge). Every other module is byte-identical (compare-bin vs dcab21e: corpus 2436, corpus-errors 1104,

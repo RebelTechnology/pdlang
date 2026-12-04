@@ -126,7 +126,7 @@ pub(super) fn lib_template_opts(src: &str, n: &Node, zero_default: bool) -> Resu
         }
     }
     // Cycle 87 (B78 BF-29): an abstraction's graph args are ALL its creation args and only a `\$k` written inside it
-    // reads one (quotes midirecv-cycle87 RV09 RV10): a MIDI input object's args past its highest `\$k` (notein's $1,
+    // reads one (quotes 35ea9b65:harness/evidence/midirecv-cycle87/hvcc_quotes87.txt RV09 RV10): a MIDI input object's args past its highest `\$k` (notein's $1,
     // ctlin's $2, none in midiin / midirealtimein: RV11-RV18) are never read, so hvcc ignores them, whatever they are.
     // Cycle 89 (B99 (a)): the same for `midiout`, whose only `\$k` is `\$1` (the port): `midiout 3 5` reads 3 (quotes89
     // MO03; forms mo12 measured on hvcc native + emcc). The six other MIDI output objects keep BF-29's refusal (B78).

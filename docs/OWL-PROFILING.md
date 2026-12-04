@@ -330,7 +330,7 @@ pdlang-mode patches; the `minmax` subset is the only strategy from the study wor
 `harness/owl/README.md` section 1 is the operator's runbook: build, link, upload, record, compare. It repeats 8.2's
 method without hand work on the loop side, and is not a gate leg.
 
-- **Probes:** 15 timecoded probes in `harness/testdata/owl-devtest/probes/`. They are 8.2's nine tests, plus seeded
+- **Probes:** 15 timecoded probes in `harness/owl/devtest/probes/`. They are 8.2's nine tests, plus seeded
   `noise~` and `random`, `metro`-driven `line~` and phase resets, `tabwrite~` / `tabread4~`, and the `Channel-A` /
   `Channel-B` parameters.
 - **Build:** `harness/owl/devtest/build.sh` builds, in both modes, the pedal objects and the native references, plus
@@ -434,7 +434,7 @@ of calls executed, and no cycle count: the pedal measures what the sites cost (s
   declared parameter every block, so a site a parameter drives runs once per device block.
 - **Rows.** 275, all built in every spec: the sweep corpus (`harness/corpus.txt` with its `@anchors`, 206 rows), the
   49 plibpd gate patches (`harness/plib/gate-patches.txt`), FascinationMachine I-V and the 15 device-kit probes
-  (`harness/testdata/owl-devtest/probes/`). 6 specs: libpd and pdlang mode, each default, `+fprecision=single` and
+  (`harness/owl/devtest/probes/`). 6 specs: libpd and pdlang mode, each default, `+fprecision=single` and
   `+fprecision=single+fmath=host`. 1,650 builds in 51 s (8 jobs).
 
 Run on master 3e309732. A change of this cycle to vd~ / delread~'s `x_sr` under the flag (`delay.rs` `pd_srms_ir`)
@@ -2070,7 +2070,7 @@ cycles per block, pdlang `3c7cf49a`) left three single-object probes slower than
 mode's `vd~` against hvcc mode on the M7, 15,457 against 9,395 (1.65x; on M4 code 18,112 against 19,255, faster);
 (c) pdlang mode's `hip~` against hvcc mode, M7 2,322 against 1,943 (1.20x), M4 code 3,671 against 2,955 (1.24x).
 Per sample below, the device figures are divided by the 128-frame block (section 24). The probes are
-`harness/testdata/owl-devtest/probes/pdev_vcf.pd`, `pdev_hip.pd` and `pdev_vd.pd`; the last is a hand-shaped `vd~`
+`harness/owl/devtest/probes/pdev_vcf.pd`, `pdev_hip.pd` and `pdev_vd.pd`; the last is a hand-shaped `vd~`
 probe (a `noise~` into `delwrite~ pdevvd 1000`, read by `vd~ pdevvd` at `osc~ 0.3` x 200 + 300 ms, x 0.7), not the
 operator's own, which the loop does not have. All three hold the kit's `noise~` timecode on the right channel.
 

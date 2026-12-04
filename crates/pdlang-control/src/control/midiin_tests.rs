@@ -166,7 +166,7 @@ fn midi_refusals_and_d102_unchanged() {
         "{}",
         e
     );
-    // Cycle 87 (B78 BF-29): `notein 1 2` lowers (hvcc ignores the unread 2nd arg, quotes midirecv-cycle87 RV09-RV11).
+    // Cycle 87 (B78 BF-29): `notein 1 2` lowers (hvcc ignores the unread 2nd arg, quotes 35ea9b65:harness/evidence/midirecv-cycle87/hvcc_quotes87.txt RV09-RV11).
     let _ = plan("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein 1 2;\n#X obj 0 30 print n;\n#X connect 0 0 1 0;\n");
     let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 ctlin foo;\n#X obj 0 30 print n;\n#X connect 0 0 1 0;\n");
     assert!(e.contains(QUEUE_ARGS_REFUSAL), "{}", e);

@@ -58,7 +58,7 @@ fn prints(p: &ControlPlan) -> Vec<String> {
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
-/// p13 (harness/testdata/plibpd-cycle121/probes/p13_table_list.pd), ACID_Groovebox's `pd major`: a loadbang list
+/// p13 (844c83ab:harness/testdata/plibpd-cycle121/probes/p13_table_list.pd), ACID_Groovebox's `pd major`: a loadbang list
 /// written into a table a host-driven `tabread` reads at run time.
 fn p13(msg: &str) -> String {
     format!(

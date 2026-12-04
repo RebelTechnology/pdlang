@@ -24,7 +24,7 @@ fn build(text: &str, mode: pdparse::CompatMode) -> Result<(), String> {
     build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None).map(|_| ())
 }
 
-/// Probe r152u_usersig0 (harness/testdata/taboscwritten-cycle152/b88): loadbang -> msg 300 -> a user `sig~ 0` (node
+/// Probe r152u_usersig0 (844c83ab:harness/testdata/taboscwritten-cycle152/b88): loadbang -> msg 300 -> a user `sig~ 0` (node
 /// 8, created last) -> `tabosc4~ r152u`; metro 10 -> `tabwrite~ r152u` fed by `phasor~ 5`.
 const USER_LAST: &str = "#N canvas 0 0 900 700 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 300;\n\
      #X obj 20 90 tabosc4~ r152u;\n#X obj 20 140 dac~;\n#X obj 200 20 metro 10;\n#X obj 200 50 phasor~ 5;\n\

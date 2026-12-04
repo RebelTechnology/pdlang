@@ -156,7 +156,8 @@ its default flags (as for `HOST_ATOMS`), where a dropped box warns instead of fa
 The leg's deletion removes from `ci/run.sh` the `vanilla_inv_run` / `vanilla_inv` pair (`:1392-1422`), its call
 in `full` (`:351`), its tier entry in the usage header and the `vanilla-inv` part of the `full` PASS line (`:354`);
 from `harness/`, `vanilla.py`'s `--check` and its scope runner (`scope_main`; `scope_check` moves to `validate.py`;
-the `--build` callers, `harness/testdata/vanilla-cycle144/build.sh` and the table probes' `vanilla-build.sh`, stay);
+the `--build` callers, `harness/testdata/vanilla-cycle144/build.sh` and the table probes' `vanilla-build.sh`, stayed,
+until step 11 deleted them: `ci/README.md` gives the `vanilla.py --build` command);
 `ci/README.md`'s tier line.
 
 ## 3. extlib, the inexact probes and the Cortex-M7 link
@@ -223,8 +224,8 @@ input build, not a checker, and stays. The probes have no host events, and the s
 calls render the first 48128 of the leg's 94 x 512: the suite's measures are the leg's to the digit (both 1.003 s).
 
 `leg.py` has no probe rows and no probes file; `limits.tsv` keeps its kernel lines, the source of the suite's
-arguments (`harness/test_inexact.py` holds them equal), read by `leg.py --rows` for the
-`harness/testdata/precision*/` probes (judged by hand under both families) and by `tolerance.py --kernel`; no
+arguments (`harness/test_inexact.py` holds them equal), read by `tolerance.py --kernel` (and, until step 11
+deleted both, by `leg.py --rows`'s kernel-probe rows for the `harness/testdata/precision*/` probes); no
 library row uses them (they take patch-level limits).
 
 ### `build_candidates`' links (`ci/run.sh:264-311`)
@@ -563,7 +564,7 @@ lists one compiler line, `crates/pdlang-control/src/control/host.rs`'s `without_
 receive exposed, which the leg's `--host-receive-all` compiles take and these rows (no host events) do not (every
 suite row with an `.events` file builds so), and the driver's two lines for an `-o` with a directory part, as step 4
 found. `limits.tsv` keeps its `single:` probe kernels: the `fprecision=single+fmath=host` specs judge the probes by
-the `host:` and `single:` families both until step 7, and the `harness/testdata/precision*/` probes take them.
+the `host:` and `single:` families both until step 7, and the `harness/testdata/precision*/` probes took them until step 11 deleted them.
 
 Step 6 brings the 7 probes into `tests/patches/inexact/` with the `tol` check (tolerance.py's measures copied
 into `tests/checks/`, `harness/inexact/tolerance.py:267`, `:342`) and the `-fsingle` derived rows
@@ -856,11 +857,11 @@ this section (the Worker's evidence dir: `census.py`, `census.out`). Its totals 
 | Read by | Entries | Files (`.pd`) | Class | What the suite lacks |
 |---|---|---|---|---|
 | a leg of `full` | 42: 34 corpus entries through `corpus.txt` / `corpus-negative.txt` (`cfilt-cycle31`, `control-model-cycle33`, `ctlbinop-cycle40`, `ctlcorpus-cycle36`, `ctlmsg-cycle41`, `dacargs-cycle36`, `delay-cycle32`, `delsr-cycle96`, `gate36-cycle37`, `hvorder-cycle300`, the 14 `judge-probes-cycle29`-`42` and `-72` read by the corpora, `log2-cycle41`, `oscsig-cycle42`, `outfix-cycle34`, `polycount-cycle223`, `print-cycle39`, `shimlog2-cycle40`, `sigbr-cycle38`, `sigsub-cycle62`, `simvalue-cycle285`, `vd-cycle33`); FascinationMachine's events (`fm6`, `fm8`, `fm9`, `fm10`, `fm12`: `ci/run.sh:1116-1118`; `fm1-cycle65`: `fm_report.py:45`, the `fm` tier's default); `extpath-cycle287` (`tests/cases/extpath.mk:16`, `EXT_PATH` descriptors); `inexact` (`leg.py:687`, its patch limits and fixtures) | 669 (364) | corpus rows and leg inputs: may stay; `ctlcorpus-cycle36` and `gate36-cycle37` are read only through `corpus-negative.txt` (Q3) | none |
-| unit tests (`cargo test`) | 55 (e.g. `badconn-cycle166` `pdtree.rs:2121`, `binop-cycle92`, `fm7-cycle71`, `hvir`, `midiin-cycle54`, the 5 `pdlang_render*` refs `render_refs_tests.rs:104-135`, `soundfiler-embed`, `vreadseed`; the full list: `census.out`), and 4 found since: `timedmodel-cycle44`, `judge-probes-cycle44` (step 12), `ctltimed-cycle45` (`timed_tests.rs:175-387`, a path joined in code), `judge-probes-cycle106` (`pdpipe_cycle108_tests.rs:89`) (step 10) | 868 (459), and 65 (35) | unit-test fixtures of `quick`: not a harness checker's probes | a question (Q5) |
+| unit tests (`cargo test`) | 55 (e.g. `badconn-cycle166` `pdtree.rs:2121`, `binop-cycle92`, `fm7-cycle71`, `hvir`, `midiin-cycle54`, the 5 `pdlang_render*` refs `render_refs_tests.rs:104-135`, `soundfiler-embed`, `vreadseed`; the full list: `census.out`), and 5 found since: `timedmodel-cycle44`, `judge-probes-cycle44` (step 12), `ctltimed-cycle45` (`timed_tests.rs:175-387`, a path joined in code), `judge-probes-cycle106` (`pdpipe_cycle108_tests.rs:89`) (step 10), `pdpipe-cycle108` (`pdpipe_cycle108_tests.rs:114-248`, step 11) | 868 (459), and 71 (41) | unit-test fixtures of `quick`: not a harness checker's probes | a question (Q5) |
 | a self-test | 4: `aeabi-census`, `loop-census` (`test_aeabi_census.py:25`, `:277`), `plibtrace-cycle155` (`test_plibpd.py:299`), `vfma-cycle91` (`test_sweep_fma.py:27`), and `externals-desc` (`test_ext_descgen.py:21`, found by step 10) | 23, and 4 | fixtures of runners that stay: stay | none |
 | a tier outside `full` | step 12 removed `model` and its 4 entries (2 deleted, 2 unit-test fixtures above); found by step 10: `judge-probes-cycle98`, `-102` (`harness/pdref-rows.txt:10-23`, the `pdref` tier's `--rows` example) | 14 (12) | probes of a report-only tier: stay with `pdref-rows.txt` | none |
 | a generator of a pasted table | `abstractions-cycle48`: `gen_libcost.py` and its output `libcost.rs.txt` (the table at `pdtree.rs:774-781`; the rest of the entry went with step 10) | 2 | a tool: stays | none |
-| `irdiff_mode.sh`'s probe glob and documents only | 37, step 11's (step 9 deleted the 19 `forms<N>-cycle<M>`; step 10 deleted 40 of its 45 and moved 11 probes into the `jbat` family, and the census's readers it missed keep the other 5 and part of `abstractions-cycle48`, above): `precision`, `precision-ctl`, `precision-dsp`, `owl-devtest` (`aeabi_census.py:61`, a tool), `owl-math`, `fire1` / `fire2` (`research/wasm-compiler/measure.sh:27`), and the topic entries `llvm-tools`, `midirecv`, `midisig`, `paramsig`, `parsefront`, the 11 `pd*`, `plibpd-cycle121`, `popmenu`, `qin`, `regionctl`, `symbolatom`, `symprefix`, the 11 `tab*`, `textcap`, `vanilla-cycle144` / `145` | 720 (317) | dead task probes: no gate reads them; irdiff `--all` compiles their probes against no oracle | none to delete them; a probe whose compile reaches a compiler line no suite row reaches is moved into the suite (step 11) |
+| `irdiff_mode.sh`'s probe glob and documents only | none: step 9 deleted the 19 `forms<N>-cycle<M>`; step 10 deleted 40 of its 45 and moved 11 probes into the `jbat` family; step 11 deleted 35 of its 37, moved 27 probes into the `jtop` family, the `owl-devtest` probes to `harness/owl/devtest/probes/` and the two fire patches to `research/wasm-compiler/fire/`, and kept `pdpipe-cycle108` (a unit-test fixture, above) | 0 | | |
 
 ### 7.4 Questions for the operator (the Curator raises them)
 
@@ -970,7 +971,25 @@ rest; fix documents that cite a deleted path as live (a cited result stays citab
 suite files, `docs/*.md` lines that cite them. DoD: as step 9 (no deleted probe in `irdiff_mode.sh --tag --all`, moved
 rows pass, covdiff 0 or explained, `gate worker`).
 
-#### Step 11: dead-probes-topics (part 2, and the inexact leg's probe mode)
+#### Step 11: dead-probes-topics (part 2, and the inexact leg's probe mode) -- built
+
+Built: the 295 `.pd` files of the 35 entries deleted or moved, compiled in hvcc, libpd and pdlang mode (`-c`,
+`--host-receive-all`; the `precision*` probes also with `-fprecision=single` and with `-fmath=host`, as `leg.py
+--rows` judged them), reached 552 lines the suite's rows did not; 27 probes, a greedy cover of the 318 the
+default-flag compiles reach, are the `jtop` family (`tests/cases/jtop.mk`, `tests/patches/jtop/`, moved verbatim,
+two regionctl roots with their region abstraction; 22 of them refusals of the table objects' and the run-time
+queue's rules), which leaves 238 lines: 234 reached only by the `precision*` probes' `-fprecision=single` builds
+(the suite's only single-precision builds are the seven `pinx_*` `-fsingle` rows), `pdline.rs`'s `line~` rule
+reached by the two fire patches in the pd modes (their suite copies, `hvctl-test-0{0,1}-fire`, have `-hvcc` rows
+only), and one `desugar.rs` line of hvcc mode's region compile, whose hvcc render fails (no golden): a backlog item.
+The other 661 files went (history: 844c83ab); `irdiff_mode.sh`'s `--all` row list went from 1023 to 805 rows.
+`leg.py` lost its kernel-probe rows (the `probe` kind, the `chN=OBJ` kernel checks, `--limits`, NO-IMPORT): a
+`--rows` file now holds library and FM rows (row, kind, patch), each judged by its patch-level limit; `limits.tsv`
+stays for `tolerance.py --kernel` and as the suite's inexact limits' source. What stayed or moved, for readers:
+`pdpipe-cycle108` (`control/pdpipe_cycle108_tests.rs`, a Q5 unit-test fixture); `owl-devtest`'s probes, now
+`harness/owl/devtest/probes/` (the OWL device test kit's `build.sh` and `aeabi_census.py`'s `devtest` set); and
+the two fire patches `research/wasm-compiler/measure.sh` measures, now `research/wasm-compiler/fire/`. Comments and
+documents that cited a deleted file cite `844c83ab:harness/testdata/<entry>/<file>`.
 
 Facts: the other 37 entries of the group: `fire1` / `fire2` (`research/wasm-compiler/measure.sh:27` measures the
 wasm compiler on them: copy the two patches it needs into `research/wasm-compiler/` or point it at corpus rows),
@@ -1082,8 +1101,8 @@ When steps 8-16 are done (13-15 as Q3 and Q4 decide):
   is run by hand since the `ctlvec` tier went), the forms
   tables (`ci/where.py`'s data) and the 48 unit-test probes of `forms/probes/`.
 - `harness/testdata/`: the 40 corpus and leg entries (the 42 of 7.3 less step 13's two), the 5 self-test fixtures
-  (`externals-desc` found by step 10), the 55 unit-test fixtures (Q5) and four more found by steps 12 and 10
-  (`timedmodel-cycle44`, `judge-probes-cycle44`, `ctltimed-cycle45`, `judge-probes-cycle106`), the `pdref` tier's
+  (`externals-desc` found by step 10), the 55 unit-test fixtures (Q5) and five more found by steps 12, 10 and 11
+  (`timedmodel-cycle44`, `judge-probes-cycle44`, `ctltimed-cycle45`, `judge-probes-cycle106`, `pdpipe-cycle108`), the `pdref` tier's
   two probe entries (`judge-probes-cycle98`, `-102`) and `abstractions-cycle48`'s table generator. No entry is read by
   a document alone.
 

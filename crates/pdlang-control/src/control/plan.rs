@@ -476,7 +476,7 @@ impl ControlPlan {
         // Cycle 55 (B60 step 2): so is a patch with a MIDI OUTPUT object (its extern sends are
         // host output calls); no earlier row has one but r54_04.
         // Cycle 87 (B98): so is a patch whose only MIDI input is a user receive of a MIDI input receiver name (hvcc's
-        // receiver set keys on the names, quotes midirecv-cycle87 RV01-RV05): it was lowered on the static path with
+        // receiver set keys on the names, quotes 35ea9b65:harness/evidence/midirecv-cycle87/hvcc_quotes87.txt RV01-RV05): it was lowered on the static path with
         // the receive inert, which dropped the host's MIDI input.
         let m_in = patch.nodes.iter().find(|n| is_midi_in_obj(n));
         let r_in = patch.nodes.iter().find(|n| is_midi_in_recv(n));
@@ -498,7 +498,7 @@ impl ControlPlan {
                     MIDI_SEND_SIGNAL_REFUSAL
                 };
                 // Cycle 88 (B99 (b)): host MIDI messages are run-time queue messages like host parameters (quotes
-                // midisig-cycle88 MS01-MS10: one scheduler queue, dispatched per sample before that sample's signal
+                // 35ea9b65:harness/evidence/midisig-cycle88/hvcc_quotes88.txt MS01-MS10: one scheduler queue, dispatched per sample before that sample's signal
                 // functions), so a MIDI patch whose control part meets the signal graph takes the host-parameter
                 // path's signal coupling; a coupling that path does not lower is refused with its cause.
                 return midi_signal_plan(patch, m, why, false);
@@ -520,7 +520,7 @@ impl ControlPlan {
             // frequency inlet; every other coupling keeps cycle 58's refusal (B26).
             if !param_coupling_ok_c67(patch) {
                 // hvcc's own error first: a signal binop inlet fed by a signal AND a control edge is
-                // HLangBinop's 'm' format (quotes paramsig-cycle59 [V2] lines 215-220: an ERROR).
+                // HLangBinop's 'm' format (quotes 844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt [V2] lines 215-220: an ERROR).
                 if let Some(n) = mixed_binop_inlet(patch) {
                     return Err(binop_mix_refusal(patch, n));
                 }
@@ -678,7 +678,7 @@ impl ControlPlan {
         // its env~, or engaged nothing and the class check refused it). If the queue refuses it, the flow below
         // runs unchanged and keeps its text (B26), with the queue's cause appended where the static path
         // names env~.
-        // Cycle 100 (w2-qin, B-OP7, quotes qin-cycle100 QI01-QI03): `adc~` is lowered on the ctx ABI, the only ABI with a run-time
+        // Cycle 100 (w2-qin, B-OP7, quotes 35ea9b65:harness/evidence/qin-cycle100/hvcc_quotes100b.txt QI01-QI03): `adc~` is lowered on the ctx ABI, the only ABI with a run-time
         // queue input (as in the plain-host-receiver flow of cycle 93 and the host-parameter flow of cycle 94), and has no control side
         // at all, so the queue cannot change what it is. `adc_ok` was `false` here: jrp-encrypter and jrp-harm-reso (an `adc~` and a
         // control `env~`) were refused for the `adc~`. lower runs the class check again with the ABI's own answer, so the render ABI
@@ -2447,7 +2447,7 @@ impl ControlPlan {
 /// Cycle 88 (B99 (b)): the plan of a MIDI patch (a MIDI input object, a user `[r __hv_<x>in]` or a MIDI output
 /// object; `m` is that node, `why` its refusal text) whose control part has an edge to or from a signal object. hvcc
 /// puts a host MIDI message on the one scheduler queue every control message uses and dispatches it per sample before
-/// that sample's signal functions (quotes midisig-cycle88 MS02 MS04-MS09), exactly as a host parameter's message, and
+/// that sample's signal functions (quotes 35ea9b65:harness/evidence/midisig-cycle88/hvcc_quotes88.txt MS02 MS04-MS09), exactly as a host parameter's message, and
 /// an extern MIDI output send calls the send hook inside that dispatch (MS20). So the patch takes the host-parameter
 /// path's coupling rules (plan.rs `has_host_param` branch, cycles 59-70): a coupling that path does not lower is
 /// refused with `why` and the first failing coupling (or the queue's own refusal) appended.
@@ -2465,7 +2465,7 @@ pub(super) fn midi_signal_plan(
         )
     };
     if !param_coupling_ok_c67(patch) {
-        // hvcc's own error first (HLangBinop's 'm' format, quotes paramsig-cycle59 [V2]).
+        // hvcc's own error first (HLangBinop's 'm' format, quotes 844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt [V2]).
         if let Some(n) = mixed_binop_inlet(patch) {
             return Err(binop_mix_refusal(patch, n));
         }

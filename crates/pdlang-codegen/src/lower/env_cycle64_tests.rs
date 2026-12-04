@@ -92,7 +92,7 @@ fn jit_o(pd: &str, total: u32, parts: &[u32], level: u8) -> (Vec<(u32, String, f
     (SEEN.with(|s| s.borrow().clone()), l)
 }
 
-/// sEnv HV_SIMD_NONE (quotes fire2-cycle64 [E5]-[E7]) in f32, the reference for the JIT.
+/// sEnv HV_SIMD_NONE (quotes 844c83ab:harness/testdata/fire2-cycle64/hvcc_quotes.txt [E5]-[E7]) in f32, the reference for the JIT.
 fn env_ref(x: impl Fn(usize) -> f32, total: usize, w: usize, p: usize) -> Vec<(usize, f32)> {
     let mut h: Vec<f32> = (0..w)
         .map(|i| {

@@ -185,7 +185,7 @@ pub(super) const HV_TABLEN: &str = "@hv __tablen";
 pub const MAX_TABLE_LEN: u64 = 1 << 20;
 
 /// Cycle 50 (B19 step 13): one control table as hvcc builds it (quotes
-/// `harness/testdata/tables-cycle50/hvcc_quotes.txt` [P1]-[P8] [R1]-[R6] [C1]-[C5]): a `table NAME
+/// `844c83ab:harness/testdata/tables-cycle50/hvcc_quotes.txt` [P1]-[P8] [R1]-[R6] [C1]-[C5]): a `table NAME
 /// [SIZE [@hv_table]]` object or an `#X array` record. `init` holds exactly `len` binary32
 /// values: the `#A` values as hvcc's C literals (`{float(v)}f`), zero-padded to `len` (hvcc's
 /// `hTable_init` / `hTable_initWithData` zero the buffer first). Under HV_SIMD_NONE (every oracle

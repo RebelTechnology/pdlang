@@ -347,8 +347,9 @@ In order, each leg failing the tier:
   and counts the tsv's); `quick` fails when `docs/FORMS.md`'s "Vanilla Pd 0.56-5 objects" section is not the
   one `harness/forms/vanilla.py --render` writes (`--render-check`). A change that moves a row measures it again:
   `ci/container.sh run python3 harness/forms/vanilla.py --rows --pdlang <pdlang> --scratch <dir>` writes the rows
-  (exit 1 when a result differs from the tsv); `ci/container.sh run sh harness/testdata/vanilla-cycle144/build.sh
-  <pure-data f009fd8d source>` measures the tsv, the rows and the FORMS.md section. The tsv's Pd columns (what
+  (exit 1 when a result differs from the tsv); `ci/container.sh run python3 harness/forms/vanilla.py --build --pdsrc
+  <pure-data f009fd8d source> --pdlang <pdlang> --scratch <dir>` measures the tsv and the rows, then `vanilla.py
+  --render` the FORMS.md section (a Pd source in the container's mounts: `AGENTS.md` section 6). The tsv's Pd columns (what
   libpd creates, its classes and ports) depend on the image's libpd alone: an image bump runs `--rows`, which fails
   when they moved.
 

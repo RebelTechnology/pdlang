@@ -3397,7 +3397,7 @@ pub(super) fn build_ctl_rt<'ctx>(
         build_queue_init(module, builder, st, sr, q, print_ctx, &pd_cells)
     });
     // Cycle 59 (B67): the queue-driven osc~ increment cells start at the creation arg's increment
-    // (sPhasor_k_init, quotes paramsig-cycle59 [S4]: the constant osc~'s own `inc`).
+    // (sPhasor_k_init, quotes 844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt [S4]: the constant osc~'s own `inc`).
     let queue = queue.map(|mut qr| {
         if let Some(q) = cp.queue.as_ref() {
             for (node, c) in &q.osc_cells {
