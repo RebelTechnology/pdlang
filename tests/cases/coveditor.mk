@@ -6,7 +6,7 @@
 # (`desugar/iemmeth.rs` head; `vu`: `control/vu.rs`). Each row checks the audio and the trace in libpd and pdlang
 # mode vs libpd. Left out: `zoom` (`A_CANT`: a message box cannot send it), `cnv`'s methods (`cnv` has no inlet,
 # `CLASS_NOINLET`, so no message box is wired to it; its receive name is not read here), and the methods that
-# change the value or the names (`click`, `motion`, `dialog`: not lowered).
+# change the value or the names (`click`, `motion`: `covclick.mk`; `dialog`: not lowered).
 
 # `hsl`: at load `color`, `label foo`, `label_font`, `label_pos`, `pos`, `delta`, `size`, `orientation 1`, a float;
 # `vsl`: `orientation 0`, `size`, a float; from a delay `orientation 0`, `size`, `color` with hex symbols, `label`

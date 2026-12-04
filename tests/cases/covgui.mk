@@ -2,12 +2,12 @@
 # non-editor methods: each patch drives one GUI class or two with a message box per method into the GUI's inlet, at
 # load and from a `delay`, each followed by floats or bangs whose output a `[print]` shows (and a `[print]` behind a
 # `receive` of each send name a `send` method sets). Each row checks the audio and the trace in libpd and pdlang
-# mode vs libpd. Left out, as pdlang refuses them by name (`desugar/iemmeth.rs`): `nbx`'s `range` / `log` (they clip
-# the value the box holds), `hdl`'s / `vdl`'s `number` (the cells its floats are clipped to), `hradio`'s /
-# `vradio`'s `single_change` / `double_change` (vanilla Pd posts "radio: no method for ..."), `init` at load that
-# changes the init flag, `loadbang` on a `tgl` saved with its init flag. The editor methods are not read here:
-# `color`, `label*`, `pos`, `delta`, `size` and `orientation` are `coveditor.mk`'s; `click`, `motion`, `dialog` and
-# `zoom` no family's.
+# mode vs libpd. Left out, as pdlang refuses them by name (`desugar/iemmeth.rs`): `hdl`'s / `vdl`'s `number` (the
+# cells its floats are clipped to), `hradio`'s / `vradio`'s `single_change` / `double_change` (vanilla Pd posts
+# "radio: no method for ..."), `init` at load that changes the init flag, `loadbang` on a `tgl` saved with its init
+# flag. The editor methods are not read here: `color`, `label*`, `pos`, `delta`, `size` and `orientation` are
+# `coveditor.mk`'s; `click`, `motion` and an `nbx`'s `range` / `log` `covclick.mk`'s; `dialog` and `zoom` no
+# family's.
 
 # `hsl`: at load `range`, a float, `log`, `lin`, `steady`, `set`, a bang, `init 0`, `loadbang`, `send`, a float;
 # from a delay `receive`, a float, `send empty`, a float, then a float into the new receive name.
