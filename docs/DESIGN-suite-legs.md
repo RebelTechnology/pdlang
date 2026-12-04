@@ -384,8 +384,14 @@ with a `-hvcc` row against its hvcc golden. `cases/hvsignal.mk` has `ARM_CPU.hvs
 its object with one NEON `vadd.i32` linked in (`1 of 203 instructions do not decode for cortex-m7`). `build_candidates`
 is the cargo build alone; `ARM_M7_FLAGS`, `PATCH` and `BUILD` left `ci/run.sh` with it. The render-ABI emits it
 dropped are sweep_quick's `verbatim_test-osc` row, measured with the same flags (`HVCC_MODE`): `wasmM` rendered under
-wasmtime (inf dB vs the emcc oracle), `armM` linked for the Cortex-M4F (`OK`), `.f64` count 0. The line numbers
-below are those of the tree before the step.
+wasmtime (inf dB vs the emcc oracle), `armM` linked for the Cortex-M4F (`OK`), `.f64` count 0. Coverage: the
+deleted checks' three compiles with the instrumented pdlang against the whole suite's lcov list 429 lines (158 in
+front / control / codegen); the Cortex-M7 compile alone lists 2, `crates/pdlang-driver/src/driver/mod.rs`'s branch
+for an `-o` path with a directory part (the leg's object path; `render.sh` writes `-o <row>.o`; the driver's unit
+tests pin it), and the two render-ABI emits alone list 0 against sweep.py's `verbatim_test-osc` row with the same
+pdlang, so every other line is the render ABI's, which sweep_quick reaches. Code coverage after the step 75517 of
+89176 lines (84.7%); behaviour 437 of 791 cells (55.2%), unchanged. The line numbers below are those of the tree
+before the step.
 
 Facts:
 - `ci/run.sh:274-294`: `render-emit-mul-wasm` / `-arm` of `test-osc.pd` with `-fcompat=hvcc --host-receive-all`,
