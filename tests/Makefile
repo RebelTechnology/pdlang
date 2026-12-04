@@ -24,7 +24,8 @@
 # thumbv7em-none-eabihf and linked with host.c by arm-none-eabi-gcc, never run: the check `link`), and <row>-hb<N>
 # (a unit patch's row with the host calling in blocks of N frames, from the HOST_BLOCKS arguments of cases/*.mk),
 # and <row>-fmathhost (the row's build with -fmath=host and the libm map, judged against the row's own render, from
-# the FMATH_HOST arguments), and <row>-fsingle (the row's build with -fprecision=single, judged by `tol` against the
+# the FMATH_HOST arguments), and <row>-fsingle, <row>-fmathowl and <row>-fsingleowl (the row's build with
+# -fprecision=single, with -fmath=host linked with the OWL map OWL_HOSTMATH, or with both, judged by `tol` against the
 # row's own render with the limits of the INEXACT arguments). tests/README.md.
 #   make try ROW=<row> CHECK="<check> [args]" [REF=<file>]   run one check on one row against REF (default: its
 #                       libpd golden), print the result
@@ -48,7 +49,8 @@
 # make -j N runs rows in parallel. Builds and results go to $(BUILD), goldens to $(GOLDEN); git ignores both.
 # Variables: PDLANG (the compiler, default: pdlang on PATH), LIBPD (default /opt/libpd), CC, ROWS, GOLDEN_CACHE
 # (the shared golden cache's folder: a golden whose inputs an entry was rendered from is linked from it, not rendered;
-# unset: no cache; tests/README.md "Golden cache").
+# unset: no cache; tests/README.md "Golden cache"), OWL_HOSTMATH (an absolute path to the OWL map libowl_hostmath.a,
+# harness/inexact/build_owl_hostmath.sh, which the -fmathowl / -fsingleowl rows link; unset: those rows fail, naming it).
 # ROWS="<pattern> ..." runs `check` and `golden` on the rows whose name (`<patch>-<mode>`) matches one of the
 # space-separated shell patterns (`*`, `?`, `[...]`, or make's `%` for `*`): `make check ROWS='p301*'`,
 # `ROWS='%-hvcc'`, `ROWS='p164a_ramp-hvcc p301*-pdlang'`; their goldens only, and the report counts only them. A

@@ -44,7 +44,7 @@ CASES := $(sort $(wildcard $(TESTS)/cases/*.mk))
 # build, run under wasmtime, with the row's checks against the same golden) and `<patch>-hvcc-thumbv7em` (pdlang's
 # thumbv7em build, linked, never run: the check `link`; with an ARM_CPU argument also `<patch>-hvcc-thumbv7em-m7`, the
 # Cortex-M7 build, checks `link` and `decode`), and the `<row>-hb<N>`, `<row>-fmathhost`, C externals library and
-# `<row>-fsingle` rows (below).
+# inexact (`<row>-fsingle`, `<row>-fmathowl`, `<row>-fsingleowl`) rows (below).
 # derived.mk holds their rules, written from cases/*.mk (below).
 ALL_ROWS := $(shell python3 $(TESTS)/tools/cases.py --rows $(CASES))
 # The host blocks of the derived `<row>-hb<N>` rows (tools/cases.py host_block_rows: a unit patch called in blocks of
@@ -53,7 +53,8 @@ HOST_BLOCKS := $(shell python3 $(TESTS)/tools/cases.py --host-blocks $(CASES))
 # The suffixes of the rows' outputs, <patch>-<suffix>.out: a patch's .events file and, for a patch with an argument
 # or a qualified golden, its row file are prerequisites of each. The `<row>-fmathhost` rows (tools/cases.py
 # fmath_host_rows) are the row's build with -fmath=host, the `<row>-fsingle` rows (inexact_rows) with
-# -fprecision=single.
+# -fprecision=single, the `<row>-fmathowl` / `<row>-fsingleowl` rows with -fmath=host (and -fprecision=single) linked
+# with the OWL map.
 OUT_MODES := libpd pdlang hvcc hvcc-wasm32 hvcc-thumbv7em hvcc-thumbv7em-m7 $(foreach b,$(HOST_BLOCKS),libpd-hb$(b) pdlang-hb$(b)) \
     libpd-fmathhost pdlang-fmathhost hvcc-fmathhost pdlang-extlib pdlang-extlib-wasm32 pdlang-extlib-thumbv7em \
     libpd-fsingle pdlang-fsingle libpd-fmathowl pdlang-fmathowl hvcc-fmathowl libpd-fsingleowl pdlang-fsingleowl

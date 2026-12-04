@@ -4,22 +4,28 @@
 # error); pinx_ftom: ftom~ -> mtof~ -> osc~ over 200..400 Hz (left) and ftom~ over 8.18..12500 Hz (right); the others
 # their object on two ramps over its domain (dbtorms~ over 0..120 and 0..60 dB, rmstodb~ over 1e-5..10 and
 # 1e-5..0.01, exp~ over [-10, 10] and [-10, 0], expr~ pow(x, 1.5) over (0, 1] and (0, 0.001], expr~ sin over
-# [-pi, pi] and [0, pi/2]). Each is a copy of the leg's probe,
-# harness/testdata/inexact/probes/<patch>/<patch>.pd, written by harness/mkprobe.py from the .spec kept there.
+# [-pi, pi] and [0, pi/2]). Each was written by harness/mkprobe.py; pinx_pow's and pinx_sin's `$v1` are unescaped,
+# as hvcc's expr parser needs them (Pd reads both forms).
 #
 # The pd modes vs libpd: every probe is exact but pinx_exp and pinx_sin, where libpd's -ffast-math vector loops call
 # glibc's libmvec (_ZGVbN2v_exp, _ZGVbN4v_sinf) and pdlang the scalar function: ulps on most samples, held at the
-# measured SNR less 0.1 dB (deviations.tsv).
+# measured SNR less 0.1 dB (deviations.tsv). hvcc mode vs hvcc's own C: every probe exact; hvcc's emcc build of
+# pinx_sin parts from its native build by an ulp of wasi-libc's sinf, so its wasm32 row is judged against it
+# (WASM_GOLDEN).
 #
-# Each patch has an INEXACT argument, so its rows also run as `<row>-fsingle` (tools/cases.py inexact_rows): the
-# row's build with -fprecision=single (Pd's formulas in binary32), judged by `tol` against the row's own render, the
-# default build. The limits are the `single:<object>` kernel limits of harness/inexact/limits.tsv, about twice each
-# kernel's measured worst error over its input domain (harness/inexact/kernel_err.c; the table of
-# docs/DESIGN-inexact.md), on the measures the leg judged each channel by (harness/testdata/inexact/probes.tsv's
-# checks): a pitch kernel's tone (mtof~ into osc~) is held to cents only, since its phase drifts by the pitch error
-# and a sample-wise measure on the tone grows without bound; the object's own output to its relative or absolute
-# error (max_abs in the output's unit: MIDI pitch for ftom~, dB for rmstodb~); dbtorms~ also to the level of its
-# loud third-octave bands (spec_max_db, dB). pinx_ftom's tone takes the looser of ftom~'s and mtof~'s cents (0.003).
+# Each patch has an INEXACT argument, so its rows also run as `<row>-fsingle` (libpd, pdlang: the row's build with
+# -fprecision=single, Pd's formulas in binary32), `<row>-fmathowl` (libpd, pdlang, hvcc: with -fmath=host, linked with
+# the OWL map, rules.mk OWL_HOSTMATH: OwlProgram's kernels and the firmware-size tables, as on the pedal; also judged by
+# `nolibm`) and `<row>-fsingleowl` (libpd, pdlang: both flags) (tools/cases.py inexact_rows), each judged by `tol`
+# against the row's own render, the default build. The limits are the kernel limits of harness/inexact/limits.tsv,
+# about twice each kernel's measured worst error over its input domain (harness/inexact/kernel_err.c; the table of
+# docs/DESIGN-inexact.md): `single:<object>` for -fsingle, `host:<object>` for -fmathowl, the looser of the two for
+# -fsingleowl (the host: ones, each the looser here; harness/test_inexact.py holds the arguments to the file). A pitch
+# kernel's tone (mtof~ into osc~) is held to cents only, since its phase drifts by the pitch error and a sample-wise
+# measure on the tone grows without bound; the object's own output to its relative or absolute error (max_abs in the
+# output's unit: MIDI pitch for ftom~, dB for rmstodb~); dbtorms~, exp~ and pow also to the level of their loud
+# third-octave bands (spec_max_db, dB) where their kernel has that limit. pinx_ftom's tone takes the looser of
+# ftom~'s and mtof~'s cents (0.003 single, 0.6 host).
 
 # The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments").
 WASM_GOLDEN.pinx_sin := 1
