@@ -6,7 +6,7 @@ use crate::control::check_lowered_classes_env;
 use crate::pdparse::CompatMode;
 
 fn parse_patch_mode(src: &str, mode: CompatMode) -> Result<Patch, String> {
-    let mut p = crate::pdtree::parse_patch_file("t.pd", src)?;
+    let mut p = crate::pdtree::parse_patch_file("t.pd", src).map_err(|e| format!("{e:?}"))?;
     p.compat = mode;
     Ok(p)
 }
@@ -35,12 +35,19 @@ fn nbx_range_is_refused_by_name() {
 }
 
 #[test]
-fn slider_range_lowers_to_an_unconnected_route_outlet() {
-    let src = format!(
+fn slider_range_lowers_to_nothing() {
+    // The message box feeds only the slider: its `range` part is dropped, the float kept.
+    let only = format!(
         "{HEAD}#X msg 20 50 range 0 10 \\, 5;\n#X obj 20 80 hsl 128 15 0 127 0 0 empty empty empty -2 -8 0 10 \
          #fcfcfc #000000 #000000 0 1;\n#X obj 20 110 print H;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
          #X connect 2 0 3 0;\n"
     );
+    let p = lowered(&only);
+    check_lowered_classes_env(&p, false, false).expect("lowered");
+    assert_eq!(p.node(1).expect("msg").body, vec!["5".to_string()]);
+    assert!(!p.nodes.iter().any(|n| n.name == "route"));
+    // It also feeds a print: the slider's edge goes through a route whose `range` outlet is unconnected.
+    let src = format!("{only}#X connect 1 0 3 0;\n");
     let p = lowered(&src);
     check_lowered_classes_env(&p, false, false).expect("lowered");
     let r = p.nodes.iter().find(|n| n.name == "route").expect("route");
@@ -98,4 +105,103 @@ fn a_patch_without_methods_is_unchanged() {
     let parsed = parse_patch_mode(&src, CompatMode::Libpd).expect("parse");
     let p = lowered(&src);
     assert_eq!(lower_pd_iemgui_methods(&parsed, &p), p);
+}
+
+const HSL: &str = "hsl 128 15 0 127 0 0 empty empty empty -2 -8 0 10 #fcfcfc #000000 #000000 0 1";
+
+/// The class check's refusal of `[loadbang] -> [MSG( -> [GUI] -> [print]` (nodes 0-3) plus the `extra` records and
+/// connections, in both pd modes (the same text).
+fn refusal_of(msg: &str, gui: &str, extra: &str) -> String {
+    let src = format!(
+        "{HEAD}#X msg 20 50 {msg};\n#X obj 20 80 {gui};\n#X obj 20 110 print G;\n{extra}#X connect 0 0 1 0;\n\
+         #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n"
+    );
+    let mut texts = [CompatMode::Libpd, CompatMode::Pdlang].map(|m| {
+        let p = desugar_gui(&parse_patch_mode(&src, m).expect("parse"));
+        check_lowered_classes_env(&p, false, false).unwrap_err()
+    });
+    assert_eq!(texts[0], texts[1]);
+    std::mem::take(&mut texts[0])
+}
+
+#[test]
+fn dial_number_is_refused_by_name() {
+    let e = refusal_of(
+        "number 4",
+        "hdl 15 1 0 8 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0",
+        "",
+    );
+    assert!(
+        e.contains(
+            "`hdl` (node 2): `hdl`'s `number` method (it changes the number of cells the dial's floats are \
+             clipped to)"
+        ),
+        "{e}"
+    );
+}
+
+#[test]
+fn loadbang_after_an_init_that_changes_the_flag_is_refused() {
+    // The `init 1` comes from a delay (not at load), the `loadbang` message at load.
+    let e = refusal_of(
+        "loadbang",
+        HSL,
+        "#X obj 120 20 delay 5;\n#X msg 120 50 init 1;\n#X connect 0 0 4 0;\n#X connect 4 0 5 0;\n\
+         #X connect 5 0 2 0;\n",
+    );
+    assert!(
+        e.contains(
+            "`hsl`'s `loadbang` method (an `init` message changes whether it sends the box's value) is not \
+             supported"
+        ),
+        "{e}"
+    );
+}
+
+#[test]
+fn tgl_methods_with_its_init_flag_are_refused() {
+    let off = "tgl 15 1 empty empty empty 17 7 0 10 #fcfcfc #000000 #000000 0 1";
+    let e = refusal_of("loadbang", off, "");
+    assert!(
+        e.contains(
+            "`tgl`'s `loadbang` method (on a `tgl` saved with its init flag, it sends the value"
+        ),
+        "{e}"
+    );
+    let e = refusal_of("set 1", off, "");
+    assert!(
+        e.contains("`tgl`'s `set` method (on a `tgl` saved with its init flag, the value it sets"),
+        "{e}"
+    );
+    let on = "tgl 15 1 empty empty empty 17 7 0 10 #fcfcfc #000000 #000000 1 1";
+    let e = refusal_of("nonzero 3", on, "");
+    assert!(
+        e.contains(
+            "`tgl`'s `nonzero` method (on a `tgl` saved on with its init flag) is not supported"
+        ),
+        "{e}"
+    );
+}
+
+#[test]
+fn send_and_receive_names_pdlang_does_not_model_are_refused() {
+    let rcv_foo = "hsl 128 15 0 127 0 0 empty foo empty -2 -8 0 10 #fcfcfc #000000 #000000 0 1";
+    let e = refusal_of("send foo", rcv_foo, "");
+    assert!(
+        e.contains(
+            "`hsl`'s `send` method (a send name equal to the box's receive name stops it sending"
+        ),
+        "{e}"
+    );
+    let e = refusal_of(
+        "receive bar",
+        HSL,
+        "#X obj 120 20 r bar;\n#X obj 120 50 print R;\n#X connect 4 0 5 0;\n",
+    );
+    assert!(
+        e.contains(
+            "`hsl`'s `receive` method (another box receives the name: the order of the receivers"
+        ),
+        "{e}"
+    );
 }
