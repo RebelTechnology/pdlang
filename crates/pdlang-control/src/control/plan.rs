@@ -1367,6 +1367,17 @@ impl ControlPlan {
             if binop_inlet_is_mixed(patch, d, e.dst_inlet) {
                 return Err(binop_mix_refusal(patch, d));
             }
+            // libpd / pdlang mode: `delwrite~`'s `clear` (`sigdelwrite_clear`) is a method pdlang does not lower.
+            if patch.compat.follows_pd()
+                && d.name == "delwrite~"
+                && e.dst_inlet == 0
+                && super::desugar::names_meth(patch, s.index, "clear")
+            {
+                return Err(format!(
+                    "control: message edge from `{}` (node {}) into `delwrite~` (node {}) inlet 0: {}",
+                    s.name, s.index, d.index, PD_DELWRITE_CLEAR_REFUSAL
+                ));
+            }
             return Err(format!(
                 "control: message edge from `{}` (node {}) into the signal-only object `{}` \
                  (node {}) inlet {}: a message edge into a signal-only object is not \
@@ -2703,6 +2714,10 @@ pub(crate) const PD_TABRECV_MSG_REFUSAL: &str =
 /// Why a message into a libpd / pdlang-mode `tabsend~` is not lowered: its only method is `set`, which renames the
 /// table it writes at run time, and a float into its main signal inlet is the scalar it writes when no signal is
 /// connected (neither is built).
+/// Why a pd-mode `clear` into `delwrite~` is refused on the static schedule.
+pub(crate) const PD_DELWRITE_CLEAR_REFUSAL: &str =
+    "the `clear` message is not lowered (Pd's `clear` zeroes the delay line)";
+
 pub(crate) const PD_TABSEND_MSG_REFUSAL: &str =
     "a message into `tabsend~` is not lowered: a `set` re-targets it at run time, and a float into its signal inlet \
      is the scalar it writes when no signal is connected";

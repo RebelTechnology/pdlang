@@ -1032,7 +1032,7 @@ fn load_thr_set(patch: &Patch, src: usize) -> Option<[f64; 4]> {
 }
 
 /// Whether node `src` is a message box one of whose local messages has the selector `m`.
-fn names_meth(patch: &Patch, src: usize, m: &str) -> bool {
+pub(crate) fn names_meth(patch: &Patch, src: usize, m: &str) -> bool {
     let Some(n) = patch.node(src) else {
         return false;
     };
