@@ -18,20 +18,241 @@ fn lowered(src: &str) -> Patch {
 const HEAD: &str = "#N canvas 0 0 450 300 10;\n#X obj 20 20 loadbang;\n";
 
 #[test]
-fn nbx_range_is_refused_by_name() {
+fn nbx_range_in_log_mode_is_refused_by_name() {
     let src = format!(
-        "{HEAD}#X msg 20 50 range 0 10;\n#X obj 20 80 nbx 5 14 -1e+37 1e+37 0 0 empty empty empty 0 -8 0 10 \
+        "{HEAD}#X msg 20 50 range 0 10;\n#X obj 20 80 nbx 5 14 1 1000 1 0 empty empty empty 0 -8 0 10 \
          #fcfcfc #000000 #000000 0 256;\n#X obj 20 110 print N;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
          #X connect 2 0 3 0;\n"
     );
     let e = check_lowered_classes_env(&lowered(&src), false, false).unwrap_err();
     assert!(
         e.contains(
-            "`nbx` (node 2): `nbx`'s `range` method (it clips the value the box holds to the new range, \
-             `my_numbox_check_minmax`) is not supported in libpd / pdlang mode"
+            "`nbx` (node 2): `nbx`'s `range` method (on a box in log mode, or with a `log` message, the minimum \
+             it sets depends on the box's mode, `my_numbox_check_minmax`) is not supported in libpd / pdlang mode"
         ),
         "{e}"
     );
+}
+
+/// The prints of `[loadbang] -> [delay 1]`, whose bang goes to each message box of `msgs` in order (each into the
+/// left inlet of GUI box `GUI`, printed as `G`, or of `GUI2`, printed as `H`, when it starts with `2 `), on the
+/// plan's schedule (the static one folds the delay, or the queue) in both pd modes (the same prints).
+fn queue_prints(gui: &str, gui2: &str, msgs: &[&str]) -> Vec<String> {
+    let mut body = format!(
+        "#N canvas 0 0 450 300 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 delay 1;\n#X obj 0 0 {gui};\n\
+         #X obj 0 0 print G;\n#X obj 0 0 {gui2};\n#X obj 0 0 print H;\n"
+    );
+    let mut wires = String::from("#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n");
+    let n = msgs.len();
+    let mut t = String::from("t");
+    for _ in 0..n {
+        t += " b";
+    }
+    body += &format!("#X obj 0 0 {t};\n");
+    wires += "#X connect 1 0 6 0;\n";
+    for (i, m) in msgs.iter().enumerate() {
+        let (to, text) = match m.strip_prefix("2 ") {
+            Some(t) => (4, t),
+            None => (2, *m),
+        };
+        body += &format!("#X msg 0 0 {text};\n");
+        wires += &format!(
+            "#X connect 6 {} {} 0;\n#X connect {} 0 {to} 0;\n",
+            n - 1 - i,
+            7 + i,
+            7 + i
+        );
+    }
+    let src = body + &wires;
+    let mut out = [CompatMode::Libpd, CompatMode::Pdlang].map(|m| {
+        use crate::control::{CtlOp, MAtom, TVal};
+        let p = desugar_gui(&parse_patch_mode(&src, m).expect("parse"));
+        let plan = crate::control::ControlPlan::build(&p)
+            .unwrap_or_else(|e| panic!("{m:?}: {e}"))
+            .expect("engaged");
+        let run = match (plan.queue, plan.timed) {
+            (Some(q), _) => Some(q.run(48000.0, 4800)),
+            (None, Some(t)) => Some(t.trace_at(48000.0, 4800)),
+            _ => None,
+        };
+        match run {
+            Some(lines) => lines
+                .into_iter()
+                .map(|(_, label, atoms)| {
+                    let v: Vec<String> = atoms
+                        .iter()
+                        .map(|a| match a {
+                            TVal::F(f) => format!("{f}"),
+                            TVal::S(s) => s.clone(),
+                            TVal::Bang => "bang".to_string(),
+                        })
+                        .collect();
+                    format!("{label}: {}", v.join(" "))
+                })
+                .collect::<Vec<String>>(),
+            None => plan
+                .root_ops
+                .iter()
+                .filter_map(|o| match o {
+                    CtlOp::Print { label, atoms } => {
+                        let v: Vec<String> = atoms
+                            .iter()
+                            .map(|a| match a {
+                                MAtom::F(f) => format!("{f}"),
+                                MAtom::Bang => "bang".to_string(),
+                                MAtom::Stop => "stop".to_string(),
+                                MAtom::Sym(s) => s.clone(),
+                            })
+                            .collect();
+                        Some(format!("{label}: {}", v.join(" ")))
+                    }
+                    _ => None,
+                })
+                .collect(),
+        }
+    });
+    assert_eq!(out[0], out[1]);
+    std::mem::take(&mut out[0])
+}
+
+const NBX: &str = "nbx 5 14 0 100 0 0 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256";
+
+/// Pd's prints (libpd 0.56-5): `motion` subtracts `dy` and clips, a non-zero `up` does nothing, `range` clips the
+/// held value without output (a minimum above the maximum gives the maximum), `log` moves a minimum <= 0 to a
+/// hundredth of the maximum and clips.
+#[test]
+fn nbx_motion_range_and_log_are_pds() {
+    let p = queue_prints(
+        NBX,
+        "nbx 5 14 -5 100 0 0 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256",
+        &[
+            "motion 0 -3",
+            "motion 0 -200",
+            "50",
+            "range 0 10",
+            "bang",
+            "motion 1 2 1 \\, motion 0 0.5 0",
+            "range 20 5 \\, bang \\, motion 3 -1",
+            "2 1000 \\, log \\, bang \\, -3 \\, log \\, bang",
+        ],
+    );
+    assert_eq!(
+        p,
+        [
+            "G: 3", "G: 100", "G: 50", "G: 10", "G: 9.5", "G: 5", "G: 5", "H: 1000", "H: 100",
+            "H: -3", "H: 1"
+        ]
+    );
+}
+
+/// A `motion` part is cut to its `dy`; the body's value comes from a mirror `[f]` fed by the body's outlet and every
+/// edge into its right inlet.
+#[test]
+fn nbx_motion_reads_a_mirror_of_the_body() {
+    let src = format!(
+        "{HEAD}#X msg 20 50 motion 0 -3 0;\n#X obj 20 80 {NBX};\n#X obj 20 110 print N;\n\
+         #X msg 120 50 set 4;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+         #X connect 0 0 4 0;\n#X connect 4 0 2 0;\n"
+    );
+    let p = lowered(&src);
+    check_lowered_classes_env(&p, false, false).expect("lowered");
+    assert_eq!(p.node(1).expect("msg").body, ["motion", "-3"]);
+    let route = p.nodes.iter().find(|n| n.name == "route").expect("route");
+    let body = p
+        .edges
+        .iter()
+        .find(|e| e.src_node == route.index && e.src_outlet == route.args.len())
+        .map(|e| e.dst_node)
+        .expect("reject outlet");
+    let mirror = p
+        .nodes
+        .iter()
+        .find(|n| {
+            n.name == "f"
+                && p.edges
+                    .iter()
+                    .any(|e| e.src_node == body && e.dst_node == n.index)
+        })
+        .expect("mirror");
+    assert_eq!(mirror.args, [Arg::Num(0.0)]);
+    // The `set` outlet sets the body and the mirror.
+    let set = route
+        .args
+        .iter()
+        .position(|a| *a == Arg::Sym("set".into()))
+        .expect("set");
+    for d in [body, mirror.index] {
+        assert!(
+            p.edges.iter().any(|e| e.src_node == route.index
+                && e.src_outlet == set
+                && e.dst_node == d
+                && e.dst_inlet == 1),
+            "{d}"
+        );
+    }
+}
+
+/// `toggle_click` is `toggle_bang`: a box that feeds only the `tgl` sends a bang, one that also feeds another box
+/// goes through a route whose `click` outlet is a `[t b]` into the body.
+#[test]
+fn tgl_click_is_a_bang() {
+    let tgl = "tgl 15 0 empty empty empty 17 7 0 10 #fcfcfc #000000 #000000 0 1";
+    assert_eq!(
+        queue_prints(tgl, NBX, &["click 0 0 0 0 0", "click 1 2 3 4 5 \\, 7"]),
+        ["G: 1", "G: 0", "G: 7"]
+    );
+    let src = format!(
+        "{HEAD}#X msg 20 50 click 0 0 0 0 0;\n#X obj 20 80 {tgl};\n#X obj 20 110 print T;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 1 0 3 0;\n"
+    );
+    let p = lowered(&src);
+    check_lowered_classes_env(&p, false, false).expect("lowered");
+    let route = p.nodes.iter().find(|n| n.name == "route").expect("route");
+    assert_eq!(route.args, [Arg::Sym("click".into())]);
+    let t = p
+        .edges
+        .iter()
+        .find(|e| e.src_node == route.index && e.src_outlet == 0)
+        .and_then(|e| p.node(e.dst_node))
+        .expect("click outlet");
+    assert_eq!(
+        (t.name.as_str(), &t.args[..]),
+        ("t", &[Arg::Sym("b".into())][..])
+    );
+}
+
+#[test]
+fn click_and_motion_pd_cannot_run_headless_or_pdlang_cannot_place_are_refused() {
+    let slider = "hsl 128 15 0 127 0 0 empty empty empty -2 -8 0 10 #fcfcfc #000000 #000000 0 1";
+    let radio = "hradio 15 1 0 8 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0";
+    let nbx_log = "nbx 5 14 1 1000 1 0 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256";
+    let cases = [
+        ("click 30 5 0 0 0", slider, "click", GRAB),
+        ("click 0 0 0 0 0", NBX, "click", GRAB),
+        ("click 50 5 0 0 0", radio, "click", RADIO_CLICK),
+        ("motion 5 0", slider, "motion", SLIDER_MOTION),
+        ("motion 0 -3", nbx_log, "motion", NBX_LOG_MOTION),
+        ("log \\, motion 0 -3", NBX, "motion", NBX_LOG_MOTION),
+        ("motion 0 \\$1", NBX, "motion", NBX_MOTION_ARGS),
+        ("send foo \\, motion 0 -3", NBX, "motion", NBX_IN2OUT),
+        ("log \\, range 0 10", NBX, "range", NBX_RANGE_MODE),
+        ("range 5", NBX, "range", NBX_RANGE_ARGS),
+        ("range 0 foo", NBX, "range", NBX_RANGE_ARGS),
+    ];
+    for (msg, gui, sel, why) in cases {
+        let class = gui.split(' ').next().expect("class");
+        let e = refusal_of(msg, gui, "");
+        assert!(
+            e.contains(&format!(
+                "`{class}` (node 2): {}",
+                refusal_text(class, sel, why)
+            )),
+            "{msg} {gui}: {e}"
+        );
+    }
+    // A `motion` from a message box that also feeds another box.
+    let e = refusal_of("motion 0 -3", NBX, "#X connect 1 0 3 0;\n");
+    assert!(e.contains(NBX_MOTION_ARGS), "{e}");
 }
 
 #[test]

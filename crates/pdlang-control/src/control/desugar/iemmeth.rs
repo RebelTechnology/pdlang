@@ -32,6 +32,19 @@
 //!   `tgl` becomes the graph of [`tgl_graph`] with those cells.
 //! * `loadbang` (no argument: `LB_LOAD`): with the init flag set the box sends what it holds (`slider_loadbang`,
 //!   `my_numbox_loadbang`, `radio_loadbang`, `bng_loadbang`): a bang into the body; without it nothing.
+//! * a `tgl`'s `click` (five numbers, `A_FLOAT` each): `toggle_click` is `toggle_bang` (`src/g_toggle.c` :233), so
+//!   the part becomes a bang (through a NEW `[t b]` when the box also feeds another box). A `bng`'s `click` and
+//!   every other message into a `bng` are a bang already (`src/g_bang.c` :264-290): nothing is read here.
+//! * an `nbx`'s `motion dx dy [up]` in linear mode for good (the record's and no `log` message), from a message box
+//!   of numbers that feeds only the box (`src/g_numbox.c` `my_numbox_motion` :435-450): a non-zero `up` returns at
+//!   once (the part goes); else the part is cut to `motion dy`, and the value the body holds minus `dy`, clipped
+//!   to the range (`[max lo]` -> `[min hi]`, `my_numbox_clip`'s order), goes into the body, which sends it. Pd
+//!   subtracts in double and stores a float: the float subtraction rounds the same exact difference once.
+//! * an `nbx`'s `range min max` (two numbers) in linear mode for good (`my_numbox_range` :547,
+//!   `my_numbox_check_minmax` :329): the range `motion` clips to, and the held value clipped to it and set, no
+//!   output. An `nbx`'s `log` (`my_numbox_log` :588) with no `range` message: the record's range adjusted as log
+//!   mode adjusts it, the held value clipped to it and set, no output. Both read the held value from a NEW `[f]`
+//!   mirror that takes every value the body sends or is set to.
 //! * `send NAME` / `receive NAME` (`src/g_all_guis.c` `iemgui_send` / `iemgui_receive`, `empty` = none): each name
 //!   the box may send to (the record's and each `send` message's) gets a NEW `[spigot]` on the body's outlet into a
 //!   `[send NAME]`, open only for the record's name, and each `send` message closes every spigot but its name's (a
@@ -39,7 +52,13 @@
 //!   gets a `[receive NAME]` through a spigot into the route.
 //!
 //! Refused by name ([`IEMMETH_REFUSED`], raised by the class check, `classes::check_node_class`), with what Pd does:
-//! an `nbx`'s `range` / `log` (`my_numbox_check_minmax` clips the stored value), a dial's `number` (the cells its
+//! a slider's and an `nbx`'s `click` (after a slider sets and sends its value, both call `glist_grab`, which reads the
+//! canvas's editor: a patch with no window has none and libpd crashes), a radio's `click` (the cell is where the click
+//! is relative to the box's canvas position, which the lowered patch lacks), a slider's `motion` (it moves the held
+//! pixel position `x_pos`), an `nbx`'s `motion` in log mode (a double-precision power of the step), with an argument
+//! that is not a number, from a message box that also feeds another box, or on a box whose send name may equal its
+//! receive name (`motion` sends where the float method does not), an `nbx`'s `range` in log mode or with a `log`
+//! message, or with other than two numbers, a dial's `number` (the cells its
 //! floats are clipped to), an `hradio` / `vradio`'s `single_change` / `double_change` (Pd posts an error), `init` at
 //! load that may change the flag, `loadbang` when an `init` message may change the flag or on a `tgl` with its init
 //! flag set, a `tgl`'s `set` with its init flag set, and a `send` / `receive` name that another box receives or that
@@ -71,11 +90,36 @@ enum Meth {
     Init,
     Send,
     Receive,
+    /// A `tgl`'s `click`: `toggle_click` is `toggle_bang`.
+    Click,
+    /// An `nbx`'s `motion dx dy [up]` in linear mode: the value minus `dy`, clipped to the range, sent.
+    Motion,
+    /// An `nbx`'s `range min max` in linear mode: the new range, the value clipped to it, nothing sent.
+    Range,
+    /// An `nbx`'s `log`: log mode, the range adjusted for it, the value clipped to it, nothing sent.
+    NbxLog,
     Refuse(&'static str),
 }
 
-const NBX_CLIP: &str =
-    "it clips the value the box holds to the new range, `my_numbox_check_minmax`";
+const GRAB: &str =
+    "Pd grabs the mouse through the canvas's editor, which a patch with no window lacks \
+                    (`glist_grab`, `src/g_graph.c`): libpd crashes";
+const RADIO_CLICK: &str =
+    "it picks the cell from where the click is relative to the box's position on the \
+                           canvas, which the lowered patch does not hold";
+const SLIDER_MOTION: &str =
+    "it moves the slider's held pixel position `x_pos`, which the lowered box does not hold";
+const NBX_LOG_MOTION: &str =
+    "in log mode it scales the value by a double-precision power of the box's step";
+const NBX_MOTION_ARGS: &str =
+    "with an argument that is not a number, or from a message box that also feeds another box";
+const NBX_RANGE_MODE: &str =
+    "on a box in log mode, or with a `log` message, the minimum it sets depends on \
+                              the box's mode, `my_numbox_check_minmax`";
+const NBX_RANGE_ARGS: &str = "with other than two numbers";
+const NBX_IN2OUT: &str =
+    "on a box whose send name may equal its receive name, it sends what Pd's float \
+                          method does not (`x_put_in2out`)";
 const DIAL_NUMBER: &str = "it changes the number of cells the dial's floats are clipped to";
 const RADIO_CHANGE: &str =
     "vanilla Pd posts \"radio: no method for '...'\" for a radio that is not an old dial";
@@ -90,6 +134,8 @@ enum Shape {
     DefSym,
     NoArg,
     Any,
+    /// `n` x `A_FLOAT` (more arguments are ignored), then perhaps an `A_DEFFLOAT`.
+    Floats(usize),
 }
 
 fn method(class: &str, sel: &str) -> Option<(Meth, Shape)> {
@@ -107,7 +153,13 @@ fn method(class: &str, sel: &str) -> Option<(Meth, Shape)> {
         "steady" if slider => (Meth::Nop, Shape::Float),
         "lin" if nbx => (Meth::Nop, Shape::Any),
         "log_height" if nbx => (Meth::Nop, Shape::Float),
-        "range" | "log" if nbx => (Meth::Refuse(NBX_CLIP), Shape::Any),
+        "range" if nbx => (Meth::Range, Shape::Any),
+        "log" if nbx => (Meth::NbxLog, Shape::Any),
+        "click" if class == "tgl" => (Meth::Click, Shape::Floats(5)),
+        "click" if slider || nbx => (Meth::Refuse(GRAB), Shape::Floats(5)),
+        "click" if radio => (Meth::Refuse(RADIO_CLICK), Shape::Floats(5)),
+        "motion" if slider => (Meth::Refuse(SLIDER_MOTION), Shape::Floats(2)),
+        "motion" if nbx => (Meth::Motion, Shape::Floats(2)),
         "number" if radio => (Meth::Nop, Shape::Float),
         "number" if dial => (Meth::Refuse(DIAL_NUMBER), Shape::Float),
         "single_change" | "double_change" if radio => (Meth::Refuse(RADIO_CHANGE), Shape::Any),
@@ -256,6 +308,7 @@ fn read_gui(patch: &Patch, g: &Node) -> Result<Option<Vec<Part>>, &'static str> 
                 Shape::DefSym => args.first().is_none_or(|a| plain_name(a)),
                 Shape::NoArg => args.is_empty(),
                 Shape::Any => true,
+                Shape::Floats(k) => args.len() >= k && args[..k].iter().all(|a| number_like(a)),
             } && !(matches!(meth, Meth::Set | Meth::Nonzero) && args.len() != 1);
             if !ok {
                 return Ok(None);
@@ -283,6 +336,9 @@ fn refusal(patch: &Patch, g: &Node, plan: &[Part]) -> Option<String> {
         if let Meth::Refuse(why) = p.meth {
             return Some(refusal_text(class, &p.sel, why));
         }
+    }
+    if let Some(why) = nbx_refusal(patch, g, plan) {
+        return Some(why);
     }
     let flag = init_flag(g);
     let may_change = |p: &Part| match p.args[0].parse::<f64>() {
@@ -377,6 +433,77 @@ fn refusal(patch: &Patch, g: &Node, plan: &[Part]) -> Option<String> {
                 "another box receives the name: the order of the receivers is not modelled",
             ));
         }
+    }
+    None
+}
+
+/// Does message box `m` feed only GUI `g`'s left inlet?
+fn feeds_only(patch: &Patch, m: usize, g: usize) -> bool {
+    patch
+        .edges
+        .iter()
+        .filter(|e| e.src_node == m)
+        .all(|e| e.dst_node == g && e.dst_inlet == 0)
+}
+
+/// The record's log flag of an `nbx` (`lin0_log1`, atom 4).
+fn nbx_log_flag(g: &Node) -> bool {
+    matches!(g.args.get(4), Some(Arg::Num(v)) if *v as i64 != 0)
+}
+
+/// The record's range of an `nbx` (atoms 2 and 3), as `my_numbox_new` passes it to `my_numbox_check_minmax`.
+fn nbx_record_range(g: &Node) -> (f64, f64) {
+    let f = |i: usize| match g.args.get(i) {
+        Some(Arg::Num(v)) => *v as f32 as f64,
+        _ => 0.0,
+    };
+    (f(2), f(3))
+}
+
+/// `my_numbox_check_minmax`'s range in log mode (`src/g_numbox.c` :333-347): a range through 0 is moved off it.
+fn nbx_log_range(mut min: f64, mut max: f64) -> (f64, f64) {
+    if min == 0.0 && max == 0.0 {
+        max = 1.0;
+    }
+    if max > 0.0 {
+        if min <= 0.0 {
+            min = 0.01 * max;
+        }
+    } else if min > 0.0 {
+        max = 0.01 * min;
+    }
+    (min, max)
+}
+
+/// Why an `nbx`'s `motion` / `range` / `log` cannot be lowered. They are lowered in linear mode for good (a
+/// `motion`, a `range`) or with the range the record sets (a `log`), where the range and the step are known.
+fn nbx_refusal(patch: &Patch, g: &Node, plan: &[Part]) -> Option<String> {
+    if g.name != "nbx" {
+        return None;
+    }
+    let has_log = plan.iter().any(|p| p.meth == Meth::NbxLog);
+    let lin_for_good = !nbx_log_flag(g) && !has_log;
+    let literal = |a: &[String]| a.iter().all(|t| t.parse::<f64>().is_ok());
+    let (s0, r0) = record_names(g);
+    let names_may_meet = (s0.is_some() && s0 == r0)
+        || plan
+            .iter()
+            .any(|p| matches!(p.meth, Meth::Send | Meth::Receive));
+    for p in plan {
+        let why = match p.meth {
+            Meth::Motion if !lin_for_good => NBX_LOG_MOTION,
+            Meth::Motion
+                if !literal(&p.args[..p.args.len().min(3)])
+                    || !feeds_only(patch, p.msg, g.index) =>
+            {
+                NBX_MOTION_ARGS
+            }
+            Meth::Motion if names_may_meet => NBX_IN2OUT,
+            Meth::Range if !lin_for_good => NBX_RANGE_MODE,
+            Meth::Range if p.args.len() != 2 || !literal(&p.args) => NBX_RANGE_ARGS,
+            _ => continue,
+        };
+        return Some(refusal_text("nbx", &p.sel, why));
     }
     None
 }
@@ -559,6 +686,12 @@ pub(crate) fn lower_pd_iemgui_methods(parsed: &Patch, p: &Patch) -> Patch {
                 .filter_map(|p| match method(&g.name, &p[0]).map(|x| x.0) {
                     Some(Meth::Nop | Meth::Init) => None,
                     Some(Meth::Loadbang) => flag.then(|| vec!["bang".to_string()]),
+                    Some(Meth::Click) => Some(vec!["bang".to_string()]),
+                    // `motion dx dy [up]`: a non-zero `up` returns at once; else only `dy` is read.
+                    Some(Meth::Motion) => match p.get(3).map(|u| u.parse::<f64>()) {
+                        Some(Ok(u)) if u != 0.0 => None,
+                        _ => Some(vec!["motion".to_string(), p[2].clone()]),
+                    },
                     _ => Some(p),
                 })
                 .collect();
@@ -622,9 +755,89 @@ pub(crate) fn lower_pd_iemgui_methods(parsed: &Patch, p: &Patch) -> Patch {
             .unwrap_or_else(|| outlet_node(parsed, p, g.index).unwrap_or(b));
         edge(&mut out, route, sels.len(), b, 0);
         let (s0, r0) = record_names(g);
+        // An `nbx`'s `motion` / `range` / `log`: each reads the value the body holds from a mirror `[f]` of it, and
+        // clips with a `[max lo]` -> `[min hi]` pair (`my_numbox_clip`'s order: a minimum above the maximum gives
+        // the maximum); `motion`'s pair holds the range each `range` message sets.
+        let v0 = match out.node(b).and_then(|n| n.args.first()) {
+            Some(Arg::Num(v)) => *v,
+            _ => 0.0,
+        };
+        let (rmin, rmax) = nbx_record_range(g);
+        let mut mirrors: Vec<usize> = Vec::new();
+        let mclip = sels
+            .iter()
+            .any(|(_, m)| *m == Meth::Motion)
+            .then(|| clip_pair(&mut out, &mut bld, rmin, rmax));
         for (j, (sel, meth)) in sels.iter().enumerate() {
             match meth {
                 Meth::Nop | Meth::Init | Meth::Refuse(_) => {}
+                Meth::Click => {
+                    let t = bld.obj(&mut out, "t", vec![Arg::Sym("b".into())], Vec::new());
+                    edge(&mut out, route, j, t, 0);
+                    edge(&mut out, t, 0, b, 0);
+                }
+                Meth::Motion => {
+                    // The route sends `dy` (the message box's part was cut to it): held value - dy, clipped, into
+                    // the body, which sends it.
+                    let (lo, hi) = mclip.expect("motion clip");
+                    let t = bld.obj(
+                        &mut out,
+                        "t",
+                        vec![Arg::Sym("b".into()), Arg::Sym("f".into())],
+                        Vec::new(),
+                    );
+                    let m = bld.obj(&mut out, "f", vec![Arg::Num(v0)], Vec::new());
+                    let sub = bld.obj(&mut out, "-", Vec::new(), Vec::new());
+                    mirrors.push(m);
+                    edge(&mut out, route, j, t, 0);
+                    edge(&mut out, t, 1, sub, 1);
+                    edge(&mut out, t, 0, m, 0);
+                    edge(&mut out, m, 0, sub, 0);
+                    edge(&mut out, sub, 0, lo, 0);
+                    edge(&mut out, hi, 0, b, 0);
+                }
+                Meth::Range => {
+                    // The route sends `min max`: both clip pairs take the range, then the held value, clipped,
+                    // is set without output.
+                    let t = bld.obj(
+                        &mut out,
+                        "t",
+                        vec![Arg::Sym("b".into()), Arg::Sym("a".into())],
+                        Vec::new(),
+                    );
+                    let u = bld.obj(
+                        &mut out,
+                        "unpack",
+                        vec![Arg::Sym("f".into()), Arg::Sym("f".into())],
+                        Vec::new(),
+                    );
+                    let (lo, hi) = clip_pair(&mut out, &mut bld, rmin, rmax);
+                    let m = bld.obj(&mut out, "f", vec![Arg::Num(v0)], Vec::new());
+                    mirrors.push(m);
+                    edge(&mut out, route, j, t, 0);
+                    edge(&mut out, t, 1, u, 0);
+                    edge(&mut out, u, 1, hi, 1);
+                    edge(&mut out, u, 0, lo, 1);
+                    if let Some((mlo, mhi)) = mclip {
+                        edge(&mut out, u, 1, mhi, 1);
+                        edge(&mut out, u, 0, mlo, 1);
+                    }
+                    edge(&mut out, t, 0, m, 0);
+                    edge(&mut out, m, 0, lo, 0);
+                    edge(&mut out, hi, 0, b, 1);
+                }
+                Meth::NbxLog => {
+                    // The record's range as log mode adjusts it (no `range` message reaches a box with `log`), the
+                    // held value clipped to it and set without output.
+                    let (lmin, lmax) = nbx_log_range(rmin, rmax);
+                    let (lo, hi) =
+                        clip_pair(&mut out, &mut bld, lmin as f32 as f64, lmax as f32 as f64);
+                    let m = bld.obj(&mut out, "f", vec![Arg::Num(v0)], Vec::new());
+                    mirrors.push(m);
+                    edge(&mut out, route, j, m, 0);
+                    edge(&mut out, m, 0, lo, 0);
+                    edge(&mut out, hi, 0, b, 1);
+                }
                 Meth::Set => match cells {
                     Some((x, _, _)) => edge(&mut out, route, j, x, 1),
                     None => edge(&mut out, route, j, b, 1),
@@ -730,8 +943,34 @@ pub(crate) fn lower_pd_iemgui_methods(parsed: &Patch, p: &Patch) -> Patch {
                 }
             }
         }
+        // Each mirror holds what the body holds: every value it sends, and every value set into its right inlet.
+        for &m in &mirrors {
+            let setters: Vec<(usize, usize)> = out
+                .edges
+                .iter()
+                .filter(|e| e.dst_node == b && e.dst_inlet == 1)
+                .map(|e| (e.src_node, e.src_outlet))
+                .collect();
+            for (s, so) in setters {
+                edge(&mut out, s, so, m, 1);
+            }
+            edge(&mut out, b, 0, m, 1);
+        }
     }
     out
+}
+
+/// A `[max lo]` -> `[min hi]` pair, returned as (the `max`, the `min`).
+fn clip_pair(out: &mut Patch, bld: &mut Builder, lo: f64, hi: f64) -> (usize, usize) {
+    let a = bld.obj(out, "max", vec![Arg::Num(lo)], Vec::new());
+    let z = bld.obj(out, "min", vec![Arg::Num(hi)], Vec::new());
+    out.edges.push(Edge {
+        src_node: a,
+        src_outlet: 0,
+        dst_node: z,
+        dst_inlet: 0,
+    });
+    (a, z)
 }
 
 /// Replace the `tgl` body `b` by Pd's toggle (`toggle_bang` / `toggle_float`, as `expand::pd_tgl_tmpl` builds it) with
