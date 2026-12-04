@@ -1,5 +1,5 @@
-//! libpd / pdlang mode: the IEM GUIs' own non-editor methods sent from a message box, lowered as Pd's methods do or
-//! refused by name.
+//! libpd / pdlang mode: the IEM GUIs' own methods sent from a message box, lowered as Pd's methods do or refused by
+//! name.
 //!
 //! [`super::desugar_gui`] lowers an IEM GUI as its value (a `float` body for `hsl` `vsl` `nbx` `hradio` `vradio`,
 //! Pd's toggle for `tgl`, a bang for `bng`, the graph of [`super::dial`] for `hdl` / `vdl`), which takes floats and
@@ -15,6 +15,18 @@
 //!   `vradio`'s `number` (`src/g_radio.c` `radio_number`: `x_on`, the drawn cell; `radio_bang` sends `x_fval`), a
 //!   `bng`'s `flashtime` (the drawing), and `init` (`x_loadinit`, read only when the box is sent `loadbang`) unless
 //!   it may change the flag while the patch loads ([`at_load`]) or the patch also sends the box `loadbang`.
+//! * the editor methods, likewise no effect on what the box sends and no console post on a headless Pd (every body
+//!   only sets drawing state and redraws when the canvas is visible): `color`, `delta`, `pos`, `size`, `label_pos`,
+//!   `label_font` (`A_GIMME`, any arguments) and `label` (`A_DEFSYM`: none or a name; a number is Pd's "Bad
+//!   arguments" error) on every class here, `orientation` (`A_FLOAT`) on a slider and a radio (`hdl` / `vdl` make
+//!   a radio). The shared bodies are `src/g_all_guis.c` `iemgui_label` :534, `iemgui_label_pos` :541,
+//!   `iemgui_label_font` :549, `iemgui_size` :593, `iemgui_delta` :603, `iemgui_pos` :611, `iemgui_color` :619; the
+//!   per-class ones that do more: `src/g_slider.c` `slider_size` (re-clips the drawn range `x_val` / drag step `x_k`,
+//!   then `slider_set(x, x_fval)`, which returns at once for the value it holds), `slider_orientation` (swaps width
+//!   and height), `src/g_numbox.c` `my_numbox_size` / `my_numbox_label_font` (the digit width), `src/g_radio.c`
+//!   `radio_orientation`, `src/g_toggle.c` / `src/g_bang.c` `*_size` (the square's side). Registered at
+//!   `src/g_slider.c` :785-814, `src/g_toggle.c` :391-399, `src/g_bang.c` :437-456, `src/g_numbox.c` :775-794,
+//!   `src/g_radio.c` :702-725.
 //! * `set f` (a slider, `nbx`, radio): the value, no output: the body `float`'s right inlet. A `tgl`'s `set` and
 //!   `nonzero` (`src/g_toggle.c` `toggle_set` / `toggle_nonzero`) change Pd's toggle's `x_on` / `x_nonzero`: the
 //!   `tgl` becomes the graph of [`tgl_graph`] with those cells.
@@ -69,11 +81,13 @@ const RADIO_CHANGE: &str =
     "vanilla Pd posts \"radio: no method for '...'\" for a radio that is not an old dial";
 
 /// The argument shape Pd's method takes (`class_addmethod`'s types): `A_FLOAT` (exactly one number taken; more are
-/// ignored by Pd, one is required), `A_DEFSYM`, `A_DEFFLOAT` / none, `A_GIMME`.
+/// ignored by Pd, one is required), `A_DEFSYM` (a name, read only when it is the only argument: `Sym`; or none or a
+/// symbol, more ignored: `DefSym`), `A_DEFFLOAT` / none, `A_GIMME`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Shape {
     Float,
     Sym,
+    DefSym,
     NoArg,
     Any,
 }
@@ -98,6 +112,9 @@ fn method(class: &str, sel: &str) -> Option<(Meth, Shape)> {
         "number" if dial => (Meth::Refuse(DIAL_NUMBER), Shape::Float),
         "single_change" | "double_change" if radio => (Meth::Refuse(RADIO_CHANGE), Shape::Any),
         "flashtime" if class == "bng" => (Meth::Nop, Shape::Any),
+        "color" | "delta" | "pos" | "size" | "label_pos" | "label_font" => (Meth::Nop, Shape::Any),
+        "label" => (Meth::Nop, Shape::DefSym),
+        "orientation" if slider || radio || dial => (Meth::Nop, Shape::Float),
         "set" if slider || radio || nbx || class == "tgl" => (Meth::Set, Shape::Float),
         "nonzero" if class == "tgl" => (Meth::Nonzero, Shape::Float),
         _ => return None,
@@ -236,6 +253,7 @@ fn read_gui(patch: &Patch, g: &Node) -> Result<Option<Vec<Part>>, &'static str> 
             let ok = match shape {
                 Shape::Float => !args.is_empty() && number_like(&args[0]),
                 Shape::Sym => args.len() == 1 && plain_name(&args[0]),
+                Shape::DefSym => args.first().is_none_or(|a| plain_name(a)),
                 Shape::NoArg => args.is_empty(),
                 Shape::Any => true,
             } && !(matches!(meth, Meth::Set | Meth::Nonzero) && args.len() != 1);
