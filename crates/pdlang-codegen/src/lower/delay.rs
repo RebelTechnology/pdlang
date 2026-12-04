@@ -1,5 +1,6 @@
 //! The delay family (`delwrite~` / `delread~` / `delread4~` / `vd~`): tables, readers, `DelayPlan`.
 
+use super::hv_order::HV_TABLE_ORDER;
 use super::pdparse;
 use super::rt::PdTick;
 use super::{
@@ -1926,7 +1927,8 @@ impl DelayPlan {
 
     /// `build_in` phase 1: hv mode (the per-graph order) and its refusals. In hvcc mode the signal send / receive / throw /
     /// catch objects beside a delay line inside a signal sub-patch that share a signal path with a delay-line object
-    /// are pushed on `coupled` (their order against the delay lines is assumed, warned once the plan is built).
+    /// are pushed on `coupled` (their order against the delay lines is assumed, warned once the plan is built); the
+    /// `tabwrite~` / `tabread~` / `tabread4~` objects there are not (docs/DESIGN-delay.md section 13).
     fn build_hv_mode(
         patch: &Patch,
         force_hv: bool,
@@ -2001,9 +2003,12 @@ impl DelayPlan {
                 })
                 .collect();
             if !others.is_empty() {
-                // hvcc mode: a signal table object or an `expr~` (pd2hv's `__expr~`, kept in place) beside such a
-                // delay line stays refused; only the signal send / receive / throw / catch objects are measured.
-                if let Some(x) = others.iter().find(|n| sendrecv_class(&n.name).is_none()) {
+                // hvcc mode: an `expr~` (pd2hv's `__expr~`, kept in place), a `tabosc4~` and the other signal
+                // table objects but `tabwrite~` / `tabread~` / `tabread4~` beside such a delay line stay refused;
+                // only the signal send / receive / throw / catch objects and those three table objects are measured.
+                if let Some(x) = others.iter().find(|n| {
+                    sendrecv_class(&n.name).is_none() && !HV_TABLE_ORDER.contains(&n.name.as_str())
+                }) {
                     return Err(format!(
                         "{} (node {}): a patch with a delay line inside a signal sub-patch AND a signal \
                          send / receive / throw / catch / table object is not lowered: their relative order \
@@ -2017,9 +2022,16 @@ impl DelayPlan {
                 // joins a delay-line object and a bus object: those objects are `coupled`, and their order against
                 // the delay lines is assumed (warned). One that shares no path with a delay-line object cannot change
                 // a value through it, nor the delay lines its value.
+                // The table objects are not assumed: a `tabwrite~` and a `tabread~` / `tabread4~` touch only their
+                // table and the delay-line objects only their lines, so the two orders meet only along a signal
+                // path, which the per-sample body follows as a data dependence; the writer's place against its
+                // readers is hvcc's (`hv_tabw_table`, `HvGraphs::before`), and the one place the body's emission
+                // order could break it (a writer stored after the delay-line block although a reader of its table
+                // feeds a delay-line object) is refused there.
                 coupled.extend(
                     others
                         .iter()
+                        .filter(|n| sendrecv_class(&n.name).is_some())
                         .filter(|n| Self::delay_coupled(patch, n.index))
                         .map(|n| n.index),
                 );
@@ -2843,6 +2855,9 @@ mod pdorder_cycle288_tests;
 // A signal table writer beside a delay line inside a sub-patch, in Pd's order (pd modes).
 #[cfg(test)]
 mod tabwrite_order_tests;
+// hvcc mode: `tabwrite~` / `tabread~` / `tabread4~` beside a delay line inside a sub-patch.
+#[cfg(test)]
+mod tabdel_hv_tests;
 // Cycle 123 (w3-adcorder, R1): an adc~ in Pd's delay-read order.
 #[cfg(test)]
 mod pdadc_cycle123_tests;

@@ -179,10 +179,12 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    still refused, each with its cause), and `tabwrite~` with the readers over the table it writes (cycle 165, D7 step 3
    second part: one writer per table, its readers all before it or all after it in hvcc's signal order; the writer
    and the `tabread~` / `tabread4~` readers may each be in a signal sub-patch, which hvcc runs contiguously at its
-   place in its parent's order (`HvGraphs::before`; `tests/cases/tabsighv.mk` p358); a `set`, a second writer, an
-   `@hv_table`, readers on both sides and a delay line inside a signal sub-patch in the same patch are refused, each
-   with its cause), and `tabosc4~` over the same tables (a `set`, a table a control object writes, a table of fewer
-   than 2 points, a signal into the phase inlet are refused, each with its cause). `tabplay~` is done as an
+   place in its parent's order (`HvGraphs::before`; `tests/cases/tabsighv.mk` p358); beside a delay line inside a
+   signal sub-patch too (docs/DESIGN-delay.md section 13; p359), but for a writer whose readers run after it while
+   one of them feeds a delay-line object; a `set`, a second writer, an `@hv_table` and readers on both sides are
+   refused, each with its cause), and `tabosc4~` over the same tables (a `set`, a table a control object writes, a
+   table of fewer than 2 points, a signal into the phase inlet and, as for `expr~`, a delay line inside a signal
+   sub-patch in the same patch are refused, each with its cause). `tabplay~` is done as an
    hvcc-mode vanilla row (D124): hvcc mode reuses the pd modes' lowering (`q_tabplay_target`, `pd_tabplay`) over hvcc's
    own table rules, with a message into inlet 0 (`bang`, a float onset, `stop`) on the hvcc run-time queue plan
    (`hv_tabw_queue_plan`) and its done outlet a control outlet as in Pd; it is judged against libpd in the compliance test

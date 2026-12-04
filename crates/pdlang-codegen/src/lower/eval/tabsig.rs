@@ -729,25 +729,50 @@ pub(in crate::lower) fn hv_tabw_table(
         }
     }
     let early = after.map(|(a, _)| a).unwrap_or(false);
+    // A writer whose readers run after it is stored after the sample's delay-line block (lower/abi.rs): a reader of
+    // its table that feeds a delay-line object's signal input (a `delwrite~`'s, a `vd~`'s or `delread4~`'s delay
+    // time) is evaluated in that block, before the store, where hvcc runs it after the writer.
     if early {
-        if let Some(n) = patch.nodes.iter().find(|n| {
-            n.kind == NodeKind::Object
-                && matches!(
-                    n.name.as_str(),
-                    "delwrite~" | "delread~" | "delread4~" | "vd~"
-                )
-        }) {
+        if let Some((r, d)) = readers
+            .iter()
+            .find_map(|r| feeds_delay_line(patch, *r).map(|d| (*r, d)))
+        {
             return Err(refuse_hvw(
                 w,
                 &format!(
-                    "table `{}`: its readers run after the writer and the patch has a delay line (`{}`, node {}), \
-                     whose hvcc-order reads and writes are not ordered with the writer",
-                    name, n.name, n.index
+                    "table `{}`: its readers run after the writer, and its reader (node {}) feeds the delay-line \
+                     object `{}` (node {}): pdlang evaluates that object's input before the writer stores the sample",
+                    name,
+                    r,
+                    patch.node(d).map(|n| n.name.as_str()).unwrap_or(""),
+                    d
                 ),
             ));
         }
     }
     Ok((data, early))
+}
+
+/// The first delay-line object (`delwrite~`, `vd~`, `delread4~`) a signal path from node `r` reaches, if any.
+fn feeds_delay_line(patch: &Patch, r: usize) -> Option<usize> {
+    let mut seen = std::collections::HashSet::new();
+    let mut st = vec![r];
+    while let Some(y) = st.pop() {
+        for e in patch.edges.iter().filter(|e| e.src_node == y) {
+            if !seen.insert(e.dst_node) {
+                continue;
+            }
+            if patch
+                .node(e.dst_node)
+                .map(|n| matches!(n.name.as_str(), "delwrite~" | "vd~" | "delread4~"))
+                .unwrap_or(false)
+            {
+                return Some(e.dst_node);
+            }
+            st.push(e.dst_node);
+        }
+    }
+    None
 }
 
 /// Cycle 165 (w1-hvtabwrite, D7 step 3): one sample of an hvcc-mode `tabwrite~` (`__hv_tabwrite_stoppable_f`,
