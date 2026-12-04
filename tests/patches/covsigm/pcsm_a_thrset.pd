@@ -1,0 +1,16 @@
+#N canvas 0 0 900 700 10;
+#X obj 10 10 loadbang;
+#X msg 10 40 set 0.3 20 -0.3 20;
+#X obj 200 10 osc~ 100;
+#X obj 10 100 threshold~ 0.9 5 -0.9 5;
+#X obj 10 140 print hi;
+#X obj 100 140 print lo;
+#X obj 200 100 *~ 0.1;
+#X obj 200 140 dac~;
+#X connect 0 0 1 0;
+#X connect 1 0 3 0;
+#X connect 2 0 3 0;
+#X connect 3 0 4 0;
+#X connect 3 1 5 0;
+#X connect 2 0 6 0;
+#X connect 6 0 7 0;

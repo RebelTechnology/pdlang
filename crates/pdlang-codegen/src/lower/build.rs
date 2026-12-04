@@ -625,7 +625,12 @@ fn build_graph_module_inner<'ctx>(
     let steps = bgm_osc_steps(ir, patch, max_sr, &oscs_order)?;
     let oscs = bgm_osc_slots(ir, patch, &srp, &oscs_order, steps);
     let lops = bgm_filters(ir, patch, &srp, &lops_order, &sigs.tab_ws);
-    let (noises, var_ptrs) = bgm_state_slots(ir, pd_noise, &noise_inits, &sigs.var_sends)?;
+    let noise_meth: Vec<bool> = noises_order
+        .iter()
+        .map(|n| sigmeth_slot(patch, *n))
+        .collect();
+    let (noises, var_ptrs) =
+        bgm_state_slots(ir, pd_noise, &noise_inits, &noise_meth, &sigs.var_sends)?;
     let mut del_rt = bgm_blk_rings(ir, &sigs.blk_sends, sigs.tabrecv, &sigs.tab_seeds);
     bgm_delay_lines(ir, &srp.delay, del, &mut del_rt);
     bgm_units(ir, patch, &srp, abi, &mut sigs, &mut del_rt)?;
@@ -3036,7 +3041,20 @@ fn bgm_filt_user<'ctx>(
                 builder.build_store(p, zero).unwrap();
                 p
             };
-            let xm1 = cell("xm1");
+            // A lowered `set` / `clear` keeps its seen count in word 1 of the `last` cell (eval.rs).
+            let xm1 = if sigmeth_slot(patch, lops_order[i].0) {
+                let p = st.alloc_array(&builder, i32t, &format!("biquad{}_xm1", i), 2);
+                builder.build_store(p, zero).unwrap();
+                builder
+                    .build_store(
+                        pd_osc_word(&builder, i32t, p, 1, &format!("biquad{}_seen", i)),
+                        zero,
+                    )
+                    .unwrap();
+                p
+            } else {
+                cell("xm1")
+            };
             let xm2 = cell("xm2");
             let ym1 = cell("ym1");
             let ym2 = cell("ym2");
@@ -3451,8 +3469,19 @@ fn bgm_filt_pd<'ctx>(
                 "pdlopsig"
             };
             let coef = pd_lop_conv(&builder, f32t, sr, &format!("{}{}_coef", p, i));
-            let base = st.alloc_array(&builder, i32t, &format!("{}{}_st", p, i), PD_FILT_WORDS);
+            // A lowered `set` keeps its seen count in word 2 (eval.rs).
+            let meth = sigmeth_slot(patch, lops_order[i].0);
+            let words = PD_FILT_WORDS + usize::from(meth);
+            let base = st.alloc_array(&builder, i32t, &format!("{}{}_st", p, i), words);
             builder.build_store(base, zero).unwrap();
+            if meth {
+                builder
+                    .build_store(
+                        pd_osc_word(&builder, i32t, base, 2, &format!("{}{}_seen", p, i)),
+                        zero,
+                    )
+                    .unwrap();
+            }
             builder
                 .build_store(
                     pd_osc_word(&builder, i32t, base, 1, &format!("{}{}_np", p, i)),
@@ -3766,6 +3795,7 @@ fn bgm_state_slots<'ctx>(
     ir: BgmIr<'_, 'ctx>,
     pd_noise: bool,
     noise_inits: &[i32],
+    noise_meth: &[bool],
     var_sends: &[usize],
 ) -> Result<(Vec<PointerValue<'ctx>>, Vec<PointerValue<'ctx>>), String> {
     let BgmIr {
@@ -3786,7 +3816,19 @@ fn bgm_state_slots<'ctx>(
         .iter()
         .enumerate()
         .map(|(i, init)| {
-            let p = st.alloc(&builder, i32t.into(), &format!("noise{}_x", i));
+            // A lowered `seed` keeps its seen count in word 1 (eval.rs `sigmeth_seed`).
+            let p = if noise_meth.get(i).copied().unwrap_or(false) {
+                let p = st.alloc_array(&builder, i32t, &format!("noise{}_x", i), 2);
+                builder
+                    .build_store(
+                        pd_osc_word(&builder, i32t, p, 1, &format!("noise{}_seen", i)),
+                        i32t.const_zero(),
+                    )
+                    .unwrap();
+                p
+            } else {
+                st.alloc(&builder, i32t.into(), &format!("noise{}_x", i))
+            };
             builder
                 .build_store(p, i32t.const_int(*init as u32 as u64, false))
                 .unwrap();

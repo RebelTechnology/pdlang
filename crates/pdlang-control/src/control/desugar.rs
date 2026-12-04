@@ -608,6 +608,10 @@ fn sigmeth_class(n: &Node) -> Option<(usize, usize, &'static [&'static str])> {
         "hip~" => (2, 2, &["ft1", "clear"]),
         "lop~" => (2, 1, &["clear"]),
         "osc~" | "phasor~" => (2, 0, &["ft1"]),
+        "threshold~" => (2, 0, &["ft1", "set"]),
+        "biquad~" => (1, 3, &["set", "clear"]),
+        "slop~" => (6, 2, &["set"]),
+        "noise~" => (1, 2, &["seed"]),
         _ => return None,
     })
 }
@@ -637,6 +641,13 @@ pub(crate) enum SigMethRole {
     BpQ,
     HipFc,
     ClearGen,
+    BqGen,
+    BqLast,
+    BqPrev,
+    SlopGen,
+    SlopVal,
+    SeedGen,
+    SeedVal,
 }
 
 impl SigMethRole {
@@ -677,7 +688,14 @@ pub(crate) fn sigmeth_role(patch: &Patch, carrier: usize) -> Option<SigMethRole>
                 ("bp~", _) => SigMethRole::BpQ,
                 ("hip~", 0) => SigMethRole::HipFc,
                 ("hip~" | "lop~", _) => SigMethRole::ClearGen,
-                ("vcf~" | "osc~" | "phasor~", _) => return None,
+                ("biquad~", 0) => SigMethRole::BqGen,
+                ("biquad~", 1) => SigMethRole::BqLast,
+                ("biquad~", _) => SigMethRole::BqPrev,
+                ("slop~", 0) => SigMethRole::SlopGen,
+                ("slop~", _) => SigMethRole::SlopVal,
+                ("noise~", 0) => SigMethRole::SeedGen,
+                ("noise~", _) => SigMethRole::SeedVal,
+                ("vcf~" | "osc~" | "phasor~" | "threshold~", _) => return None,
                 (_, 0) => SigMethRole::RawGen(nc == 3),
                 (_, 1) => SigMethRole::RawRe(nc == 3),
                 _ => SigMethRole::RawIm,
@@ -763,6 +781,21 @@ pub(crate) fn sigmeth_act(
         }
         // `hip~` / `lop~` `clear` take no argument; Pd drops any it is given.
         (ClearGen, "clear") => Some(SigMethAct::Inc),
+        // `biquad~`'s `set` and `clear` are one A_GIMME method (`sigbiquad_set`): its two state words take atoms 1
+        // and 2 by `atom_getfloatarg`, 0 for a missing or symbol one.
+        (BqGen, "set" | "clear") => Some(SigMethAct::Inc),
+        (BqLast | BqPrev, "set" | "clear") => {
+            let i = if role == BqLast { 1 } else { 2 };
+            Some(match arg(i) {
+                MethArg::Num => SigMethAct::Arg(i),
+                _ => SigMethAct::Const(0.0),
+            })
+        }
+        // `slop~`'s `set` and `noise~`'s `seed` take an A_FLOAT: without a float it is Pd's "Bad arguments" error.
+        (SlopGen, "set") | (SeedGen, "seed") => (arg(1) == MethArg::Num).then_some(SigMethAct::Inc),
+        (SlopVal, "set") | (SeedVal, "seed") => {
+            (arg(1) == MethArg::Num).then_some(SigMethAct::Arg(1))
+        }
         _ => None,
     }
 }
@@ -936,11 +969,79 @@ fn ignored_sends(
 /// ([`names_meth`]): `hip~` `lop~` `osc~` `phasor~`. A box that passes on what it receives (a receive, `unpack`, ...)
 /// into their inlet 0 keeps the lowering it had without the methods.
 fn boxed_meths(n: &Node) -> bool {
-    matches!(n.name.as_str(), "hip~" | "lop~" | "osc~" | "phasor~")
+    matches!(
+        n.name.as_str(),
+        "hip~" | "lop~" | "osc~" | "phasor~" | "threshold~" | "biquad~" | "slop~" | "noise~"
+    )
+}
+
+/// The classes whose lowered methods take the box's edge into the left inlet away: an inlet of no float use (a
+/// signal input beside them, or none). [`pd_sigmeth_inlets`] re-points a box that sends only their methods
+/// ([`only_meths`]) into the carriers alone.
+fn moved_meths(n: &Node) -> bool {
+    matches!(n.name.as_str(), "biquad~" | "slop~" | "noise~")
+}
+
+/// Whether node `src` is a message box every local message of which has one of the selectors `meths`.
+/// Each message must also be one the count carrier of role `gen` takes ([`sigmeth_act`]: Pd calls the method, with no
+/// "Bad arguments" error); a `$` argument is not known at compile time, so its box is not.
+fn only_meths(patch: &Patch, src: usize, meths: &[&str], gen: SigMethRole) -> bool {
+    let Some(n) = patch.node(src) else {
+        return false;
+    };
+    if n.kind != NodeKind::Placeholder || n.name != "msg" {
+        return false;
+    }
+    let called = |l: &Vec<String>| {
+        let Some(sel) = l.first().filter(|t| meths.contains(&t.as_str())) else {
+            return false;
+        };
+        if l.iter().any(|t| t.starts_with('$')) {
+            return false;
+        }
+        let arg = |i: usize| match l.get(i) {
+            None => MethArg::Missing,
+            Some(t) if t.parse::<f64>().is_ok() => MethArg::Num,
+            Some(_) => MethArg::Sym,
+        };
+        sigmeth_act(gen, sel, arg).is_some()
+    };
+    super::msg::split_msg_in(patch.compat, n)
+        .is_ok_and(|sp| !sp.local.is_empty() && sp.local.iter().all(called))
+}
+
+/// The four numbers of a `threshold~` `set` that Pd applies at load, from message box `src` into its left inlet: the
+/// box's one local message is `set` and at least four numbers (A_FLOAT x 4; Pd drops the rest), and only `loadbang`s
+/// feed the box. `None` for every other source (its `set` is not lowered).
+fn load_thr_set(patch: &Patch, src: usize) -> Option<[f64; 4]> {
+    let n = patch.node(src)?;
+    if n.kind != NodeKind::Placeholder || n.name != "msg" {
+        return None;
+    }
+    let sp = super::msg::split_msg_in(patch.compat, n).ok()?;
+    if sp.local.len() != 1 || !sp.remote.is_empty() {
+        return None;
+    }
+    let m = &sp.local[0];
+    if m.first().map(String::as_str) != Some("set") || m.len() < 5 {
+        return None;
+    }
+    let mut v = [0.0; 4];
+    for (k, t) in m[1..5].iter().enumerate() {
+        v[k] = t.parse::<f64>().ok()?;
+    }
+    let ins: Vec<&Edge> = patch.edges.iter().filter(|e| e.dst_node == src).collect();
+    let all_lb = !ins.is_empty()
+        && ins.iter().all(|e| {
+            patch
+                .node(e.src_node)
+                .is_some_and(|s| s.kind == NodeKind::Object && s.name == "loadbang")
+        });
+    all_lb.then_some(v)
 }
 
 /// Whether node `src` is a message box one of whose local messages has the selector `m`.
-fn names_meth(patch: &Patch, src: usize, m: &str) -> bool {
+pub(crate) fn names_meth(patch: &Patch, src: usize, m: &str) -> bool {
     let Some(n) = patch.node(src) else {
         return false;
     };
@@ -1088,6 +1189,45 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                 }
                 p.edges.push(edge(r, 0, n.index, into));
             }
+            "threshold~" => {
+                // `ft1` is the method its right inlet calls (`inlet_new(.., &s_float, gensym("ft1"))`): an added
+                // `[route ft1]` from each box naming it into inlet 1.
+                let ft1: Vec<&Edge> = msrc
+                    .iter()
+                    .filter(|e| names_meth(patch, e.src_node, "ft1"))
+                    .collect();
+                if !ft1.is_empty() {
+                    let r = add(
+                        &mut p,
+                        n.index,
+                        "route",
+                        vec![Arg::Sym("ft1".into())],
+                        Vec::new(),
+                    );
+                    for e in &ft1 {
+                        p.edges.push(edge(e.src_node, e.src_outlet, r, 0));
+                    }
+                    p.edges.push(edge(r, 0, n.index, 1));
+                }
+                // A `set` at load (one box, [`load_thr_set`]) runs `threshold_tilde_set` before the first DSP tick,
+                // as the creation arguments do: it becomes them, and its edge goes.
+                let set: Vec<&Edge> = msrc
+                    .iter()
+                    .filter(|e| names_meth(patch, e.src_node, "set"))
+                    .collect();
+                let srcs: HashSet<usize> = set.iter().map(|e| e.src_node).collect();
+                if srcs.len() == 1 {
+                    let s = set[0].src_node;
+                    if let Some(v) = load_thr_set(patch, s) {
+                        if let Some(t) = p.nodes.iter_mut().find(|x| x.index == n.index) {
+                            t.args = v.iter().map(|x| Arg::Num(*x)).collect();
+                        }
+                        p.edges.retain(|e| {
+                            !(e.src_node == s && e.dst_node == n.index && e.dst_inlet == 0)
+                        });
+                    }
+                }
+            }
             "hip~" => {
                 // Each method only for the sources that may send it.
                 let sends = |m: &str| -> Vec<&Edge> {
@@ -1153,6 +1293,24 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                     p.edges.push(edge(c, 0, n.index, nin + r));
                     for e in &msrc {
                         p.edges.push(edge(e.src_node, e.src_outlet, c, 0));
+                    }
+                }
+                // The count carrier's role (`sigmeth_role` of carrier 0).
+                let gen = match n.name.as_str() {
+                    "biquad~" => Some(SigMethRole::BqGen),
+                    "slop~" => Some(SigMethRole::SlopGen),
+                    "noise~" => Some(SigMethRole::SeedGen),
+                    _ => None,
+                };
+                if let Some(gen) = gen.filter(|_| moved_meths(n)) {
+                    // A box that sends only the methods, each called, now reaches the carriers alone.
+                    for e in msrc
+                        .iter()
+                        .filter(|e| only_meths(patch, e.src_node, meths, gen))
+                    {
+                        if let Some(k) = p.edges.iter().position(|f| f == e) {
+                            p.edges.remove(k);
+                        }
                     }
                 }
             }

@@ -1108,8 +1108,13 @@ fn resolve_noise(
     // folded into an init-time int32 constant from the build's seed.
     //
     // The only inlet is the control "set state" inlet — out of scope, so
-    // ANY edge into noise~ is an honest hard error (C6).
-    if let Some(e) = patch.edges.iter().find(|e| e.dst_node == src.index) {
+    // ANY edge into noise~ is an honest hard error (C6), but in libpd / pdlang mode a lowered `seed`'s carriers
+    // (eval.rs `sigmeth_seed`).
+    if let Some(e) = patch
+        .edges
+        .iter()
+        .find(|e| e.dst_node == src.index && !sigmeth_edge(patch, e))
+    {
         return Err(format!(
             "noise~ (node {}) inlet {} is connected (from node {}); the \"set state\" \
                      control inlet is out of the signal-graph scope",
@@ -1665,7 +1670,7 @@ fn resolve_slop(
     if let Some(e) = patch
         .edges
         .iter()
-        .find(|e| e.dst_node == src.index && e.dst_inlet >= SLOP_INLETS)
+        .find(|e| e.dst_node == src.index && e.dst_inlet >= SLOP_INLETS && !sigmeth_edge(patch, e))
     {
         return Err(format!(
             "slop~ (node {}) inlet {} is connected (from node {}); slop~ has {} signal inlets",
@@ -3009,7 +3014,7 @@ fn resolve_biquad(
     if let Some(e) = patch
         .edges
         .iter()
-        .find(|e| e.dst_node == src.index && e.dst_inlet != 0)
+        .find(|e| e.dst_node == src.index && e.dst_inlet != 0 && !sigmeth_edge(patch, e))
     {
         return Err(format!(
             "biquad~ (node {}) inlet {} is connected (from node {}); hvcc's biquad~ has \

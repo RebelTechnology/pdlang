@@ -1017,12 +1017,13 @@ mod pdfiltcoef_cycle134 {
                     #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
             let (l, _) = render(&pp(bang, mode));
             assert!(l.iter().all(|b| *b == 0), "{:?} bang", mode);
-            // `set` (sigbiquad_set, the filter state) is refused by name.
-            let e = refusal(&pp(
+            // `set` (sigbiquad_set, the filter state) is lowered on the queue too (its carriers; the rows vs libpd:
+            // tests/cases/covsigm.mk `pcsm_g_queue`): the state words it writes change the output.
+            let set = render(&pp(
                 &ctl_patch("biquad~ 0.1 0.1 1 1 1", 0, "set 0.5 0.25", true),
                 mode,
             ));
-            assert!(e.contains("sigbiquad_set"), "{:?}: {}", mode, e);
+            assert_ne!(set, want, "{:?} set", mode);
         }
     }
 

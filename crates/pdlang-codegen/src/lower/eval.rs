@@ -569,7 +569,7 @@ pub(super) fn eval_node<'ctx>(
             let g = cache.get(&lop_coef_key(*slot, 0)).copied().unwrap_or(g);
             builder.build_float_mul(z, g, "hip_out").unwrap()
         }
-        Signal::Noise(_, slot) => {
+        Signal::Noise(key, slot) => {
             // hvcc noise~ (HV_SIMD_NONE): `__hv_mul_i` = `bIn0 * bIn1` on `int`
             // (wrapping two's-complement — a plain LLVM `mul`, no nsw/nuw),
             // `__hv_cast_if` = `(float) bIn` (`sitofp`, round-to-nearest),
@@ -577,6 +577,10 @@ pub(super) fn eval_node<'ctx>(
             // writes the multiplied state back. ONE load + ONE store per sample
             // (memoised by node index). No fast-math, no fma (C2).
             let x = noises[*slot];
+            // libpd / pdlang mode: a lowered `seed` (its carriers; the seen count is word 1 of the state).
+            if let Some(n) = key.as_node() {
+                sigmeth_seed(module, builder, f32t, i32t, cache, n, x);
+            }
             let s = builder
                 .build_load(i32t, x, "noise_s")
                 .unwrap()
@@ -640,6 +644,21 @@ pub(super) fn eval_node<'ctx>(
                 .as_ref()
                 .expect("Biquad slot must be a bp~ slot with biquad state");
             if lops[*slot].kind == FilterKind::PdBiquad {
+                // libpd / pdlang mode: a lowered `set` / `clear` (`sigbiquad_set`: `last` and `prev` take its two
+                // value carriers; the seen count is word 1 of the `last` cell).
+                if let Some((cs, _)) = sigmeth_md(module, *ni) {
+                    let at = |r: usize| cs.get(r).copied().flatten();
+                    let seen = pd_osc_word(builder, i32t, q.xm1, 1, "pdbq_seenp");
+                    sigmeth_apply(
+                        builder,
+                        f32t,
+                        cache,
+                        at(0),
+                        seen,
+                        &[(at(1), q.xm1), (at(2), q.xm2)],
+                        "pdbq_m",
+                    );
+                }
                 pd_biquad_sample(builder, f32t, i32t, q, *ni, x, cache)
             } else if lops[*slot].kind == FilterKind::PdBp {
                 // `ft1` / `ft2` and floats into the fc / q inlets, when their carriers hold them.
@@ -1608,6 +1627,26 @@ pub(super) fn eval_node<'ctx>(
                     // Pd's slop_tilde_perform; ins = the six signal inlets (resolve), one output.
                     let g = |j: usize| v[j].expect("pd slop~ inputs are set (resolve)");
                     let coef = f.k.expect("pd slop~ slot has k");
+                    // A lowered `set` (`slop_tilde_set`: `x_last` takes its value carrier; the seen count is word 2).
+                    if let Some((cs, _)) = sigmeth_md(module, *ni) {
+                        let at = |r: usize| cs.get(r).copied().flatten();
+                        let seen = pd_osc_word(
+                            builder,
+                            i32t,
+                            c0,
+                            super::PD_FILT_WORDS as u64,
+                            "pdslop_seenp",
+                        );
+                        sigmeth_apply(
+                            builder,
+                            f32t,
+                            cache,
+                            at(0),
+                            seen,
+                            &[(at(1), c0)],
+                            "pdslop_m",
+                        );
+                    }
                     let y = pd_slop_step(
                         builder,
                         f32t,
@@ -2327,7 +2366,8 @@ pub(super) const PD_SIGMETH_MD: &str = "pdlang.pd_sigmeth";
 
 /// The class shape of a filter whose left-inlet methods are lowered: (its Pd inlets, its carriers), as
 /// `desugar::sigmeth_class` (`vcf~`'s, `osc~`'s, `phasor~`'s and `hip~`'s `ft1` need none: each is routed into the
-/// float inlet that calls it; `hip~`'s / `lop~`'s `clear` has one, its count).
+/// float inlet that calls it; `hip~`'s / `lop~`'s `clear` has one, its count; `biquad~`'s `set` / `clear` three, the
+/// count and its two state words; `slop~`'s `set` and `noise~`'s `seed` two, the count and the value).
 pub(super) fn sigmeth_shape(name: &str) -> Option<(usize, usize)> {
     match name {
         "rpole~" | "rzero~" | "rzero_rev~" => Some((2, 2)),
@@ -2336,8 +2376,52 @@ pub(super) fn sigmeth_shape(name: &str) -> Option<(usize, usize)> {
         "bp~" => Some((3, 2)),
         "hip~" => Some((2, 2)),
         "lop~" => Some((2, 1)),
+        "biquad~" => Some((1, 3)),
+        "slop~" => Some((6, 2)),
+        "noise~" => Some((1, 2)),
         _ => None,
     }
+}
+
+/// `noise~`'s lowered `seed` (`desugar::SigMethRole::SeedGen` / `SeedVal`), before the kernel reads its state: when the
+/// count carrier holds another count than the `seen` word (word 1 of the state `x`), the state becomes the value
+/// carrier's `(int)` (Pd's `noise_float`: `x_val = (int)f` between DSP ticks) and `seen` takes the count.
+fn sigmeth_seed<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    cache: &std::collections::HashMap<MemoKey, FloatValue<'ctx>>,
+    node: usize,
+    x: PointerValue<'ctx>,
+) {
+    let Some((cs, _)) = sigmeth_md(module, node) else {
+        return;
+    };
+    let (Some(g), Some(v)) = (
+        carrier_value(cache, cs.first().copied().flatten()),
+        carrier_value(cache, cs.get(1).copied().flatten()),
+    ) else {
+        return;
+    };
+    let seen = pd_osc_word(builder, i32t, x, 1, "pdnoise_seenp");
+    let s = builder
+        .build_load(f32t, seen, "pdnoise_seen")
+        .unwrap()
+        .into_float_value();
+    let new = builder
+        .build_float_compare(inkwell::FloatPredicate::UNE, g, s, "pdnoise_new")
+        .unwrap();
+    let old = builder
+        .build_load(i32t, x, "pdnoise_old")
+        .unwrap()
+        .into_int_value();
+    let iv = builder
+        .build_float_to_signed_int(v, i32t, "pdnoise_seed")
+        .unwrap();
+    let w = builder.build_select(new, iv, old, "pdnoise_set").unwrap();
+    builder.build_store(x, w).unwrap();
+    builder.build_store(seen, g).unwrap();
 }
 
 /// `hip~`'s / `lop~`'s lowered `clear` (`desugar::SigMethRole::ClearGen`, carrier `r`), before the kernel reads

@@ -1,9 +1,10 @@
 # Message-box rows for the behaviour coverage reading (docs/DESIGN-suite-legs.md section 6): each patch drives one
 # object or a small group of one class family with a message box per method of its first inlet and a wire into each
 # further inlet, at load, its output to `[print]` (control objects) or to `dac~` (signal objects). Each row checks
-# the audio and the trace in libpd and pdlang mode vs libpd. Left out, as pdlang refuses them: a message into the
-# main inlet of `log~` and `biquad~`, and `slop~`'s `set`. The floats into the main inlet of the other unary signal
-# classes and the `ft1` / `clear` of `hip~`, `lop~`, `osc~` and `phasor~` are the covsigin rows (covsigin.mk).
+# the audio and the trace in libpd and pdlang mode vs libpd. Left out, as pdlang refuses it: a message into the
+# main inlet of `log~`. The floats into the main inlet of the other unary signal classes and the `ft1` / `clear` of
+# `hip~`, `lop~`, `osc~` and `phasor~` are the covsigin rows (covsigin.mk); `biquad~`'s `set` / `clear` / list and
+# `slop~`'s `set` the covsigm rows (covsigm.mk).
 # Left out as pdlang ignores them: the `clear` of
 # `bp~` and `vcf~` at run time (at load it changes nothing). Left out as its output differs from libpd's by an ulp:
 # `rsqrt~`. The rows whose methods change a filter's state (`set`, `reset`) also send them from a `[delay]` an

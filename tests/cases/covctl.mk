@@ -7,9 +7,9 @@
 # inlet, `text set`'s field inlet, `array define`'s `send`, `array get`'s onset inlet,
 # `poly`'s `resize`, `fexpr~`'s `set` / `clear` / `start` / `stop`, `tabplay~`'s / `tabosc4~`'s / `tabsend~`'s /
 # `tabreceive~`'s / `throw~`'s / `receive~`'s / `dac~`'s / `block~`'s `set`, `tabosc4~`'s `ft1`, `delwrite~`'s
-# `clear`, `noise~`'s `seed`, `fudiformat`, `fudiparse`, `oscformat`, `oscparse`. Left out as pdlang's output
-# differs from libpd's: `threshold~`'s `set` / `ft1`, `osc~`'s / `phasor~`'s `ft1`. `delay`'s / `metro`'s /
-# `line`'s `ft1`, `timer`'s `bang2`, `makenote`'s `stop` / `clear` and `line~`'s ramp-time inlet: `ctlmeth.mk`.
+# `clear`, `fudiformat`, `fudiparse`, `oscformat`, `oscparse`. `threshold~`'s `set` / `ft1` and `noise~`'s `seed`:
+# `covsigm.mk`; `osc~`'s / `phasor~`'s `ft1`: `covsigin.mk`. `delay`'s / `metro`'s / `line`'s `ft1`, `timer`'s
+# `bang2`, `makenote`'s `stop` / `clear` and `line~`'s ramp-time inlet: `ctlmeth.mk`.
 
 # `list store 1 2 3`: `list`, `prepend`, `insert`, `delete`, `set`, `get`, `send` to a receive, then a bang.
 pcctl_a_liststore-libpd pcctl_a_liststore-pdlang: golden/libpd/pcctl_a_liststore.out

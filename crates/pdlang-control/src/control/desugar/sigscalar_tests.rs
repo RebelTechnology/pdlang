@@ -687,3 +687,171 @@ fn hip_lop_osc_phasor_methods() {
     assert_eq!(act(ClearGen, "ft1", true), None);
     assert!(HipFc.takes_floats() && !ClearGen.takes_floats());
 }
+
+/// `biquad~`'s `set` / `clear`, `slop~`'s `set` and `noise~`'s `seed` from a box that sends only them: one carrier per
+/// role into the inlets past the class's own, the box's edge into inlet 0 gone; a box that also sends a float keeps
+/// its edge. The roles' actions are Pd's methods' (`sigbiquad_set`, `slop_tilde_set`, `noise_float`). The rows vs
+/// libpd: `tests/cases/covsigm.mk`.
+#[test]
+fn biquad_slop_noise_methods_get_carriers() {
+    use SigMethRole::*;
+    for mode in PD_MODES {
+        for (obj, msg, nin, roles) in [
+            (
+                "biquad~ 0.5 0 1 0 0",
+                "set 0.1 0.2",
+                1,
+                vec![BqGen, BqLast, BqPrev],
+            ),
+            ("biquad~", "clear", 1, vec![BqGen, BqLast, BqPrev]),
+            ("slop~ 50 0 0 0 0", "set 0.5", 6, vec![SlopGen, SlopVal]),
+            ("noise~", "seed 5", 1, vec![SeedGen, SeedVal]),
+        ] {
+            // noise~ has no signal input: the osc~ feeds the dac~ only.
+            let p = pm(
+                &[obj, "osc~ 300", "loadbang", &format!("msg {}", msg), "dac~"],
+                &[
+                    (1, 0, if obj == "noise~" { 4 } else { 0 }, 0),
+                    (2, 0, 3, 0),
+                    (3, 0, 0, 0),
+                    (0, 0, 4, 0),
+                ],
+                mode,
+            );
+            let (q, w) = drop_plain_inlet_messages_named(&p);
+            assert!(w.is_empty(), "{:?} {}: {:?}", mode, obj, w);
+            let cs = carriers(&q);
+            assert_eq!(cs.len(), roles.len(), "{:?} {}", mode, obj);
+            for (r, (c, role)) in cs.iter().zip(&roles).enumerate() {
+                assert_eq!(
+                    sigmeth_role(&q, c.index),
+                    Some(*role),
+                    "{} carrier {}",
+                    obj,
+                    r
+                );
+                assert!(q
+                    .edges
+                    .iter()
+                    .any(|e| e.src_node == c.index && e.dst_node == 0 && e.dst_inlet == nin + r));
+                assert!(q
+                    .edges
+                    .iter()
+                    .any(|e| e.src_node == 3 && e.dst_node == c.index));
+            }
+            assert!(
+                !q.edges.iter().any(|e| e.src_node == 3 && e.dst_node == 0),
+                "{:?} {}: the box's edge into inlet 0 goes",
+                mode,
+                obj
+            );
+        }
+        // A box that also sends a list keeps its edge (refused as before).
+        let (q, _) =
+            drop_plain_inlet_messages_named(&meth("biquad~", "set 0 0 \\, 0.5 0 1 0 0", mode));
+        assert!(q.edges.iter().any(|e| e.src_node == 3 && e.dst_node == 0));
+    }
+    let act = |role: SigMethRole, sel: &str, a1: MethArg, a2: MethArg| {
+        sigmeth_act(role, sel, move |i| match i {
+            1 => a1,
+            2 => a2,
+            _ => MethArg::Missing,
+        })
+    };
+    use MethArg::{Missing, Num, Sym};
+    assert_eq!(act(BqGen, "clear", Missing, Missing), Some(SigMethAct::Inc));
+    assert_eq!(act(BqLast, "set", Num, Num), Some(SigMethAct::Arg(1)));
+    assert_eq!(act(BqPrev, "set", Num, Num), Some(SigMethAct::Arg(2)));
+    // `atom_getfloatarg`: a missing or symbol atom is 0.
+    assert_eq!(act(BqPrev, "set", Num, Sym), Some(SigMethAct::Const(0.0)));
+    assert_eq!(
+        act(BqLast, "clear", Missing, Missing),
+        Some(SigMethAct::Const(0.0))
+    );
+    // A_FLOAT: without a float Pd posts "Bad arguments" and the method is not called.
+    assert_eq!(act(SlopGen, "set", Num, Missing), Some(SigMethAct::Inc));
+    assert_eq!(act(SlopVal, "set", Num, Missing), Some(SigMethAct::Arg(1)));
+    assert_eq!(act(SlopGen, "set", Missing, Missing), None);
+    assert_eq!(act(SeedGen, "seed", Sym, Missing), None);
+    assert_eq!(act(SeedVal, "seed", Num, Missing), Some(SigMethAct::Arg(1)));
+    assert_eq!(act(SeedVal, "set", Num, Missing), None);
+}
+
+/// `threshold~`: `ft1` from a box gets a `[route ft1]` into its right inlet (the method that inlet calls); a `set` of
+/// four numbers from a box only a `loadbang` feeds becomes its creation arguments, the box's edge gone; a `set` from a
+/// `delay` keeps its edge and the arguments. The rows vs libpd: `tests/cases/covsigm.mk`.
+#[test]
+fn threshold_ft1_route_and_load_set() {
+    for mode in PD_MODES {
+        let (q, _) =
+            drop_plain_inlet_messages_named(&meth("threshold~ 0.5 10 -0.5 10", "ft1 1", mode));
+        let r = q.nodes.iter().find(|n| n.name == "route").expect("a route");
+        assert!(q
+            .edges
+            .iter()
+            .any(|e| e.src_node == r.index && e.dst_node == 0 && e.dst_inlet == 1));
+        assert!(q
+            .edges
+            .iter()
+            .any(|e| e.src_node == 3 && e.dst_node == r.index));
+        let (q, _) = drop_plain_inlet_messages_named(&meth(
+            "threshold~ 0.5 10 -0.5 10",
+            "set 0.3 20 -0.3 20",
+            mode,
+        ));
+        assert_eq!(
+            format!("{:?}", q.node(0).expect("threshold~").args),
+            "[Num(0.3), Num(20.0), Num(-0.3), Num(20.0)]"
+        );
+        assert!(!q.edges.iter().any(|e| e.src_node == 3 && e.dst_node == 0));
+        // Three numbers are Pd's "Bad arguments": not folded.
+        let (q, _) = drop_plain_inlet_messages_named(&meth(
+            "threshold~ 0.5 10 -0.5 10",
+            "set 0.3 20 -0.3",
+            mode,
+        ));
+        assert_eq!(
+            format!("{:?}", q.node(0).expect("threshold~").args[0]),
+            "Num(0.5)"
+        );
+        // From a `delay` (node 5) the `set` runs at a later tick: not folded.
+        let p = pm(
+            &[
+                "threshold~ 0.5 10 -0.5 10",
+                "osc~ 300",
+                "loadbang",
+                "msg set 0.3 20 -0.3 20",
+                "dac~",
+                "delay 10",
+            ],
+            &[
+                (1, 0, 0, 0),
+                (2, 0, 5, 0),
+                (5, 0, 3, 0),
+                (3, 0, 0, 0),
+                (1, 0, 4, 0),
+            ],
+            mode,
+        );
+        let (q, _) = drop_plain_inlet_messages_named(&p);
+        assert_eq!(
+            format!("{:?}", q.node(0).expect("threshold~").args[0]),
+            "Num(0.5)"
+        );
+        assert!(q.edges.iter().any(|e| e.src_node == 3 && e.dst_node == 0));
+    }
+}
+
+/// `delwrite~`'s `clear` is not lowered: the pd modes' static schedule refuses it by name; hvcc mode keeps its
+/// signal-only-object text.
+#[test]
+fn delwrite_clear_is_refused_by_name() {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang, CompatMode::Hvcc] {
+        let (q, _) = drop_plain_inlet_messages_named(&meth("delwrite~ pcsm_dl 100", "clear", mode));
+        let q = desugar_gui(&insert_binop_vars(&q));
+        let e = super::super::ControlPlan::build(&q).expect_err("refused");
+        let named =
+            e.contains("into `delwrite~` (node 0) inlet 0: the `clear` message is not lowered");
+        assert_eq!(named, mode != CompatMode::Hvcc, "{:?}: {}", mode, e);
+    }
+}

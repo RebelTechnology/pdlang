@@ -2,8 +2,8 @@
 //! `eval::pd_slop_step`; `src/d_filter.c` `slop_tilde_perform`): it lowers in both pd modes and is refused in hvcc mode
 //! with the text it had before; the JIT's samples equal a Rust model of the `-ffast-math` libpd.a kernel bit for bit
 //! over edge and random inputs (the clamps, both slew branches, NaN and infinite inputs, the block-end flush); the
-//! scalar of every unconnected inlet is its creation argument; a float into an inlet sets its scalar; `set` is
-//! refused by name; a fan-in of `log~` / `slop~` sources sums in Pd's DSP order.
+//! scalar of every unconnected inlet is its creation argument; a float into an inlet sets its scalar; `set <float>`
+//! lowers and a `set` without its float is refused by name; a fan-in of `log~` / `slop~` sources sums in Pd's DSP order.
 use crate::compile::{build, Abi, Failure, Precision, Request};
 use inkwell::context::Context;
 use pdlang_front::pdparse::CompatMode;
@@ -645,8 +645,8 @@ fn a_float_into_a_connected_inlet_is_ignored() {
     }
 }
 
-/// `set` into a `slop~` is not lowered: refused naming `slop~` and `set`, in both pd modes, ahead of the control
-/// plan's generic text for a `set` symbol. A plain float into the same inlet lowers.
+/// A `set` without its float into a `slop~` is not lowered: refused naming `slop~` and `set`, in both pd modes, ahead
+/// of the control plan's generic text for a `set` symbol. `set 0.5` and a plain float into the same inlet lower.
 #[test]
 fn set_is_refused_by_name() {
     let with = |body: &str| {
@@ -662,13 +662,14 @@ fn set_is_refused_by_name() {
         p.text()
     };
     for mode in PD_MODES {
-        for body in ["set 0.5", "set"] {
-            let e = refusal(&with(body), mode);
-            assert!(
-                e.contains("`slop~` (node 0)") && e.contains("`set`") && e.contains("not lowered"),
-                "{mode:?} {body}: {e}"
-            );
-        }
+        // `set <float>` is lowered (its carriers; the rows vs libpd: tests/cases/covsigm.mk); a `set` without its
+        // float (Pd's "Bad arguments") stays refused.
+        assert!(builds(&with("set 0.5"), mode), "{mode:?}");
+        let e = refusal(&with("set"), mode);
+        assert!(
+            e.contains("`slop~` (node 0)") && e.contains("`set`") && e.contains("not lowered"),
+            "{mode:?}: {e}"
+        );
         assert!(builds(&with("0.5"), mode), "{mode:?}");
     }
 }
