@@ -1,6 +1,6 @@
 #N canvas 0 0 900 700 10;
-#X obj 120 20 r vel;
-#X obj 20 20 r nn;
+#X obj 120 20 r vel @hv_param 0 127 0;
+#X obj 20 20 r nn @hv_param 0 127 0;
 #X obj 20 60 poly 4 1;
 #X obj 20 100 pack f f f;
 #X obj 20 140 print voice;

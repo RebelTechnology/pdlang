@@ -3,7 +3,7 @@
 //! pending (a `Sched` covered by a `Clear` of its delay earlier in the same iteration) and its other timing
 //! statements only replace a cell's state; a `pipe`-like `Sched`, a `Flush`, a `Call` and an `ExtCall` are refused.
 //! The real loop is hvcc's `poly` voice search (`libs/pd/poly.pd`'s `pd count`) in the `tests/patches/msgloop/`
-//! probes, whose body re-arms a `delay` (`pmsgloop_poly`) or sets a `line~` (`pmsgloop_polyline`).
+//! probes, whose body re-arms a `delay` (`msgloop-poly`) or sets a `line~` (`msgloop-polyline`).
 use super::super::hvcc_test::load_patch_file;
 use super::super::*;
 use super::{bounds_loop_refusal, slot_walk, touches_delay};
@@ -220,8 +220,8 @@ fn touches_delay_walks_a_loop_body() {
 }
 
 /// hvcc's `poly` voice search builds in hvcc mode under the one-slot rule: its loop body re-arms the `[del 5]` the
-/// voices reach (`pmsgloop_poly`), sets the voices' `line~` (`pmsgloop_polyline`) or only prints
-/// (`pmsgloop_polybare`).
+/// voices reach (`msgloop-poly`), sets the voices' `line~` (`msgloop-polyline`) or only prints
+/// (`msgloop-polybare`).
 #[test]
 fn poly_voice_search_builds_in_hvcc_mode() {
     fn find<'a>(b: &'a [QStmt], f: &dyn Fn(&QStmt) -> bool, in_loop: bool) -> bool {
@@ -237,12 +237,12 @@ fn poly_voice_search_builds_in_hvcc_mode() {
     let is_sched = |s: &QStmt| matches!(s, QStmt::Sched { .. });
     let is_line = |s: &QStmt| matches!(s, QStmt::LineSet { .. });
     for (name, want) in [
-        ("pmsgloop_poly", Some(&is_sched as &dyn Fn(&QStmt) -> bool)),
+        ("msgloop-poly", Some(&is_sched as &dyn Fn(&QStmt) -> bool)),
         (
-            "pmsgloop_polyline",
+            "msgloop-polyline",
             Some(&is_line as &dyn Fn(&QStmt) -> bool),
         ),
-        ("pmsgloop_polybare", None),
+        ("msgloop-polybare", None),
     ] {
         let q = queue(name).unwrap_or_else(|e| panic!("{}: {}", name, e));
         let any_loop = q.targets.iter().any(|t| find(&t.body, &|_| true, false));
