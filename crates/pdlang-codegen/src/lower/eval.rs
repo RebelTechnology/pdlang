@@ -644,6 +644,21 @@ pub(super) fn eval_node<'ctx>(
                 .as_ref()
                 .expect("Biquad slot must be a bp~ slot with biquad state");
             if lops[*slot].kind == FilterKind::PdBiquad {
+                // libpd / pdlang mode: a lowered `set` / `clear` (`sigbiquad_set`: `last` and `prev` take its two
+                // value carriers; the seen count is word 1 of the `last` cell).
+                if let Some((cs, _)) = sigmeth_md(module, *ni) {
+                    let at = |r: usize| cs.get(r).copied().flatten();
+                    let seen = pd_osc_word(builder, i32t, q.xm1, 1, "pdbq_seenp");
+                    sigmeth_apply(
+                        builder,
+                        f32t,
+                        cache,
+                        at(0),
+                        seen,
+                        &[(at(1), q.xm1), (at(2), q.xm2)],
+                        "pdbq_m",
+                    );
+                }
                 pd_biquad_sample(builder, f32t, i32t, q, *ni, x, cache)
             } else if lops[*slot].kind == FilterKind::PdBp {
                 // `ft1` / `ft2` and floats into the fc / q inlets, when their carriers hold them.
@@ -1612,6 +1627,18 @@ pub(super) fn eval_node<'ctx>(
                     // Pd's slop_tilde_perform; ins = the six signal inlets (resolve), one output.
                     let g = |j: usize| v[j].expect("pd slop~ inputs are set (resolve)");
                     let coef = f.k.expect("pd slop~ slot has k");
+                    // A lowered `set` (`slop_tilde_set`: `x_last` takes its value carrier; the seen count is word 2).
+                    if let Some((cs, _)) = sigmeth_md(module, *ni) {
+                        let at = |r: usize| cs.get(r).copied().flatten();
+                        let seen = pd_osc_word(
+                            builder,
+                            i32t,
+                            c0,
+                            super::PD_FILT_WORDS as u64,
+                            "pdslop_seenp",
+                        );
+                        sigmeth_apply(builder, f32t, cache, at(0), seen, &[(at(1), c0)], "pdslop_m");
+                    }
                     let y = pd_slop_step(
                         builder,
                         f32t,

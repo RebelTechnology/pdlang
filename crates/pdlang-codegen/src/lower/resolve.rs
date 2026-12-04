@@ -1670,7 +1670,7 @@ fn resolve_slop(
     if let Some(e) = patch
         .edges
         .iter()
-        .find(|e| e.dst_node == src.index && e.dst_inlet >= SLOP_INLETS)
+        .find(|e| e.dst_node == src.index && e.dst_inlet >= SLOP_INLETS && !sigmeth_edge(patch, e))
     {
         return Err(format!(
             "slop~ (node {}) inlet {} is connected (from node {}); slop~ has {} signal inlets",
@@ -3014,7 +3014,7 @@ fn resolve_biquad(
     if let Some(e) = patch
         .edges
         .iter()
-        .find(|e| e.dst_node == src.index && e.dst_inlet != 0)
+        .find(|e| e.dst_node == src.index && e.dst_inlet != 0 && !sigmeth_edge(patch, e))
     {
         return Err(format!(
             "biquad~ (node {}) inlet {} is connected (from node {}); hvcc's biquad~ has \

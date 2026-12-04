@@ -3041,7 +3041,20 @@ fn bgm_filt_user<'ctx>(
                 builder.build_store(p, zero).unwrap();
                 p
             };
-            let xm1 = cell("xm1");
+            // A lowered `set` / `clear` keeps its seen count in word 1 of the `last` cell (eval.rs).
+            let xm1 = if sigmeth_slot(patch, lops_order[i].0) {
+                let p = st.alloc_array(&builder, i32t, &format!("biquad{}_xm1", i), 2);
+                builder.build_store(p, zero).unwrap();
+                builder
+                    .build_store(
+                        pd_osc_word(&builder, i32t, p, 1, &format!("biquad{}_seen", i)),
+                        zero,
+                    )
+                    .unwrap();
+                p
+            } else {
+                cell("xm1")
+            };
             let xm2 = cell("xm2");
             let ym1 = cell("ym1");
             let ym2 = cell("ym2");
@@ -3456,8 +3469,19 @@ fn bgm_filt_pd<'ctx>(
                 "pdlopsig"
             };
             let coef = pd_lop_conv(&builder, f32t, sr, &format!("{}{}_coef", p, i));
-            let base = st.alloc_array(&builder, i32t, &format!("{}{}_st", p, i), PD_FILT_WORDS);
+            // A lowered `set` keeps its seen count in word 2 (eval.rs).
+            let meth = sigmeth_slot(patch, lops_order[i].0);
+            let words = PD_FILT_WORDS + usize::from(meth);
+            let base = st.alloc_array(&builder, i32t, &format!("{}{}_st", p, i), words);
             builder.build_store(base, zero).unwrap();
+            if meth {
+                builder
+                    .build_store(
+                        pd_osc_word(&builder, i32t, base, 2, &format!("{}{}_seen", p, i)),
+                        zero,
+                    )
+                    .unwrap();
+            }
             builder
                 .build_store(
                     pd_osc_word(&builder, i32t, base, 1, &format!("{}{}_np", p, i)),
