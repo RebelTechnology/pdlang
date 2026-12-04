@@ -609,6 +609,9 @@ fn sigmeth_class(n: &Node) -> Option<(usize, usize, &'static [&'static str])> {
         "lop~" => (2, 1, &["clear"]),
         "osc~" | "phasor~" => (2, 0, &["ft1"]),
         "threshold~" => (2, 0, &["ft1", "set"]),
+        "biquad~" => (1, 3, &["set", "clear"]),
+        "slop~" => (6, 2, &["set"]),
+        "noise~" => (1, 2, &["seed"]),
         _ => return None,
     })
 }
@@ -638,6 +641,13 @@ pub(crate) enum SigMethRole {
     BpQ,
     HipFc,
     ClearGen,
+    BqGen,
+    BqLast,
+    BqPrev,
+    SlopGen,
+    SlopVal,
+    SeedGen,
+    SeedVal,
 }
 
 impl SigMethRole {
@@ -678,6 +688,13 @@ pub(crate) fn sigmeth_role(patch: &Patch, carrier: usize) -> Option<SigMethRole>
                 ("bp~", _) => SigMethRole::BpQ,
                 ("hip~", 0) => SigMethRole::HipFc,
                 ("hip~" | "lop~", _) => SigMethRole::ClearGen,
+                ("biquad~", 0) => SigMethRole::BqGen,
+                ("biquad~", 1) => SigMethRole::BqLast,
+                ("biquad~", _) => SigMethRole::BqPrev,
+                ("slop~", 0) => SigMethRole::SlopGen,
+                ("slop~", _) => SigMethRole::SlopVal,
+                ("noise~", 0) => SigMethRole::SeedGen,
+                ("noise~", _) => SigMethRole::SeedVal,
                 ("vcf~" | "osc~" | "phasor~" | "threshold~", _) => return None,
                 (_, 0) => SigMethRole::RawGen(nc == 3),
                 (_, 1) => SigMethRole::RawRe(nc == 3),
@@ -764,6 +781,23 @@ pub(crate) fn sigmeth_act(
         }
         // `hip~` / `lop~` `clear` take no argument; Pd drops any it is given.
         (ClearGen, "clear") => Some(SigMethAct::Inc),
+        // `biquad~`'s `set` and `clear` are one A_GIMME method (`sigbiquad_set`): its two state words take atoms 1
+        // and 2 by `atom_getfloatarg`, 0 for a missing or symbol one.
+        (BqGen, "set" | "clear") => Some(SigMethAct::Inc),
+        (BqLast | BqPrev, "set" | "clear") => {
+            let i = if role == BqLast { 1 } else { 2 };
+            Some(match arg(i) {
+                MethArg::Num => SigMethAct::Arg(i),
+                _ => SigMethAct::Const(0.0),
+            })
+        }
+        // `slop~`'s `set` and `noise~`'s `seed` take an A_FLOAT: without a float it is Pd's "Bad arguments" error.
+        (SlopGen, "set") | (SeedGen, "seed") => {
+            (arg(1) == MethArg::Num).then_some(SigMethAct::Inc)
+        }
+        (SlopVal, "set") | (SeedVal, "seed") => {
+            (arg(1) == MethArg::Num).then_some(SigMethAct::Arg(1))
+        }
         _ => None,
     }
 }
@@ -939,8 +973,32 @@ fn ignored_sends(
 fn boxed_meths(n: &Node) -> bool {
     matches!(
         n.name.as_str(),
-        "hip~" | "lop~" | "osc~" | "phasor~" | "threshold~"
+        "hip~" | "lop~" | "osc~" | "phasor~" | "threshold~" | "biquad~" | "slop~" | "noise~"
     )
+}
+
+/// The classes whose lowered methods take the box's edge into the left inlet away: an inlet of no float use (a
+/// signal input beside them, or none). [`pd_sigmeth_inlets`] re-points a box that sends only their methods
+/// ([`only_meths`]) into the carriers alone.
+fn moved_meths(n: &Node) -> bool {
+    matches!(n.name.as_str(), "biquad~" | "slop~" | "noise~")
+}
+
+/// Whether node `src` is a message box every local message of which has one of the selectors `meths`.
+fn only_meths(patch: &Patch, src: usize, meths: &[&str]) -> bool {
+    let Some(n) = patch.node(src) else {
+        return false;
+    };
+    if n.kind != NodeKind::Placeholder || n.name != "msg" {
+        return false;
+    }
+    super::msg::split_msg_in(patch.compat, n).is_ok_and(|sp| {
+        !sp.local.is_empty()
+            && sp
+                .local
+                .iter()
+                .all(|l| l.first().is_some_and(|t| meths.contains(&t.as_str())))
+    })
 }
 
 /// The four numbers of a `threshold~` `set` that Pd applies at load, from message box `src` into its left inlet: the
@@ -1225,6 +1283,14 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                     p.edges.push(edge(c, 0, n.index, nin + r));
                     for e in &msrc {
                         p.edges.push(edge(e.src_node, e.src_outlet, c, 0));
+                    }
+                }
+                if moved_meths(n) {
+                    // A box that sends only the methods now reaches the carriers alone.
+                    for e in msrc.iter().filter(|e| only_meths(patch, e.src_node, meths)) {
+                        if let Some(k) = p.edges.iter().position(|f| f == e) {
+                            p.edges.remove(k);
+                        }
                     }
                 }
             }

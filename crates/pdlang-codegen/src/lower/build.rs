@@ -625,7 +625,12 @@ fn build_graph_module_inner<'ctx>(
     let steps = bgm_osc_steps(ir, patch, max_sr, &oscs_order)?;
     let oscs = bgm_osc_slots(ir, patch, &srp, &oscs_order, steps);
     let lops = bgm_filters(ir, patch, &srp, &lops_order, &sigs.tab_ws);
-    let (noises, var_ptrs) = bgm_state_slots(ir, pd_noise, &noise_inits, &sigs.var_sends)?;
+    let noise_meth: Vec<bool> = noises_order
+        .iter()
+        .map(|n| sigmeth_slot(patch, *n))
+        .collect();
+    let (noises, var_ptrs) =
+        bgm_state_slots(ir, pd_noise, &noise_inits, &noise_meth, &sigs.var_sends)?;
     let mut del_rt = bgm_blk_rings(ir, &sigs.blk_sends, sigs.tabrecv, &sigs.tab_seeds);
     bgm_delay_lines(ir, &srp.delay, del, &mut del_rt);
     bgm_units(ir, patch, &srp, abi, &mut sigs, &mut del_rt)?;
@@ -3766,6 +3771,7 @@ fn bgm_state_slots<'ctx>(
     ir: BgmIr<'_, 'ctx>,
     pd_noise: bool,
     noise_inits: &[i32],
+    noise_meth: &[bool],
     var_sends: &[usize],
 ) -> Result<(Vec<PointerValue<'ctx>>, Vec<PointerValue<'ctx>>), String> {
     let BgmIr {
@@ -3786,7 +3792,19 @@ fn bgm_state_slots<'ctx>(
         .iter()
         .enumerate()
         .map(|(i, init)| {
-            let p = st.alloc(&builder, i32t.into(), &format!("noise{}_x", i));
+            // A lowered `seed` keeps its seen count in word 1 (eval.rs `sigmeth_seed`).
+            let p = if noise_meth.get(i).copied().unwrap_or(false) {
+                let p = st.alloc_array(&builder, i32t, &format!("noise{}_x", i), 2);
+                builder
+                    .build_store(
+                        pd_osc_word(&builder, i32t, p, 1, &format!("noise{}_seen", i)),
+                        i32t.const_zero(),
+                    )
+                    .unwrap();
+                p
+            } else {
+                st.alloc(&builder, i32t.into(), &format!("noise{}_x", i))
+            };
             builder
                 .build_store(p, i32t.const_int(*init as u32 as u64, false))
                 .unwrap();
