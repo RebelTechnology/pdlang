@@ -983,20 +983,31 @@ fn moved_meths(n: &Node) -> bool {
 }
 
 /// Whether node `src` is a message box every local message of which has one of the selectors `meths`.
-fn only_meths(patch: &Patch, src: usize, meths: &[&str]) -> bool {
+/// Each message must also be one the count carrier of role `gen` takes ([`sigmeth_act`]: Pd calls the method, with no
+/// "Bad arguments" error); a `$` argument is not known at compile time, so its box is not.
+fn only_meths(patch: &Patch, src: usize, meths: &[&str], gen: SigMethRole) -> bool {
     let Some(n) = patch.node(src) else {
         return false;
     };
     if n.kind != NodeKind::Placeholder || n.name != "msg" {
         return false;
     }
-    super::msg::split_msg_in(patch.compat, n).is_ok_and(|sp| {
-        !sp.local.is_empty()
-            && sp
-                .local
-                .iter()
-                .all(|l| l.first().is_some_and(|t| meths.contains(&t.as_str())))
-    })
+    let called = |l: &Vec<String>| {
+        let Some(sel) = l.first().filter(|t| meths.contains(&t.as_str())) else {
+            return false;
+        };
+        if l.iter().any(|t| t.starts_with('$')) {
+            return false;
+        }
+        let arg = |i: usize| match l.get(i) {
+            None => MethArg::Missing,
+            Some(t) if t.parse::<f64>().is_ok() => MethArg::Num,
+            Some(_) => MethArg::Sym,
+        };
+        sigmeth_act(gen, sel, arg).is_some()
+    };
+    super::msg::split_msg_in(patch.compat, n)
+        .is_ok_and(|sp| !sp.local.is_empty() && sp.local.iter().all(called))
 }
 
 /// The four numbers of a `threshold~` `set` that Pd applies at load, from message box `src` into its left inlet: the
@@ -1284,9 +1295,19 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                         p.edges.push(edge(e.src_node, e.src_outlet, c, 0));
                     }
                 }
-                if moved_meths(n) {
-                    // A box that sends only the methods now reaches the carriers alone.
-                    for e in msrc.iter().filter(|e| only_meths(patch, e.src_node, meths)) {
+                // The count carrier's role (`sigmeth_role` of carrier 0).
+                let gen = match n.name.as_str() {
+                    "biquad~" => Some(SigMethRole::BqGen),
+                    "slop~" => Some(SigMethRole::SlopGen),
+                    "noise~" => Some(SigMethRole::SeedGen),
+                    _ => None,
+                };
+                if let Some(gen) = gen.filter(|_| moved_meths(n)) {
+                    // A box that sends only the methods, each called, now reaches the carriers alone.
+                    for e in msrc
+                        .iter()
+                        .filter(|e| only_meths(patch, e.src_node, meths, gen))
+                    {
                         if let Some(k) = p.edges.iter().position(|f| f == e) {
                             p.edges.remove(k);
                         }
