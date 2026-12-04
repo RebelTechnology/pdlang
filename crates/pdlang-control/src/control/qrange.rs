@@ -99,11 +99,12 @@ impl R {
         (!self.iv.nan && self.iv.lo == self.iv.hi).then_some(self.iv.lo)
     }
 
-    /// Does the set hold more than one value? A fold decides only on such a set: a value that is one constant at run
-    /// time (a constant stored in a cell and loaded back) keeps its run-time test, as the counted loops the run-time
-    /// queue builds expect (`QSim::send_loop`: a counter that `[0(` starts is tested where its cell is read).
+    /// Is the set an interval of more than one value with finite bounds? A fold decides only on such a set. A value
+    /// that is one constant at run time (a constant stored in a cell and loaded back) keeps its run-time test, as the
+    /// counted loops the run-time queue builds expect (`QSim::send_loop`: a counter that `[0(` starts is tested where
+    /// its cell is read); a value known only to be an integer keeps its tests too.
     pub(crate) fn varies(&self) -> bool {
-        self.point().is_none()
+        self.point().is_none() && self.iv.lo.is_finite() && self.iv.hi.is_finite()
     }
 }
 

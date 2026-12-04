@@ -932,12 +932,14 @@ impl<'a> QSim<'a> {
         if !rt_binop_ok(op) {
             return Err(cerr(n, QUEUE_BINOP_REFUSAL));
         }
-        // A comparison with one outcome for every value its operands can take is that constant ([`qrange`]): what
-        // it feeds (a `sel`, a `moses`' `__if`) then takes one branch.
+        // A comparison box (`==`, `<`, ..., `moses`' `>=`) with one outcome for every value its operands can take
+        // is that constant ([`qrange`]): what it feeds (a `sel`, a `moses`' `__if`) then takes one branch. The
+        // comparisons other lowerings make (a `text`'s bounds check) keep theirs.
         if matches!(
             op,
             BinOp::Eq | BinOp::Neq | BinOp::Lt | BinOp::Lte | BinOp::Gt | BinOp::Gte
-        ) {
+        ) && binop_of(&n.name).is_some()
+        {
             let (ra, rb) = (self.rng_v(out, &a), self.rng_v(out, &b));
             if ra.varies() || rb.varies() {
                 if let Some(t) = qrange::decide_cmp(op, &ra, &rb) {
