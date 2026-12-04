@@ -1,10 +1,10 @@
 //! Cycle 149 (w1-tabplay, D5 step 2b): the pd-mode `tabplay~` through the JIT of the ctx module in both pd modes
 //! against a scalar model of d_array.c's `tabplay_tilde_list` / `_stop` / `_perform` as libpd.a computes them
-//! (harness/testdata/tabplay-cycle149/perform.dis); wrong variants (the onset rounded, the limit off by one) that must
+//! (844c83ab:harness/testdata/tabplay-cycle149/perform.dis); wrong variants (the onset rounded, the limit off by one) that must
 //! differ; a table a message-driven tabwrite~ writes (readers first); the refusals; hvcc mode unchanged.
 //!
 //! Part 1 (up to `---- part 2`) uses only items the parent commit has, so it is the test-side diff checked to fail on
-//! 69abda39 (harness/testdata/tabplay-cycle149/parent-tests.diff).
+//! 69abda39 (844c83ab:harness/testdata/tabplay-cycle149/parent-tests.diff).
 use crate::lower::*;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];

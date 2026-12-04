@@ -273,19 +273,19 @@ node rule; its 6 flattened parses have identical node multisets. Every differenc
   debug build of the cycle base `727bbef` (temporary detached worktree, removed): `corpus.txt` 199 patches 2388 identical / 0
   differing / 0 emit errors; `corpus-errors.txt` 128 / 768 / 0 / 0 (diagnostic text compared on every expect-error emit);
   `corpus-negative.txt` 28 / 336 / 0 / 0. `ci/run.sh full` EXIT 0 on `8d90c0f`.
-* **S4 `Compat::Hvcc`** (`9f82e3f`), hvcc's `split_line` + `pd_obj_counter` (quotes `parsefront-cycle47/hvcc_quotes.txt`
+* **S4 `Compat::Hvcc`** (`9f82e3f`), hvcc's `split_line` + `pd_obj_counter` (quotes `35ea9b65:harness/evidence/parsefront-cycle47/hvcc_quotes.txt`
   [Q1]–[Q12]): `#X declare` / `#X f` are non-node records (counted in `ignored_records`, like `#X coords`), in the flat loop
   and in the flattening meta alike; atoms split only on NON-escaped whitespace, then `\ ` → ` ` (`bladie\ @hv_table` →
   one arg `bladie @hv_table`); every other escape stays raw (`\$1`, `\,`), the `, f N` rule, D3's flat parse and the
   control flattening are `Pdparse`'s. **Production** (`408d4fa`): `PRODUCTION = Compat::Hvcc`.
-* **Predicted first** (`f83bd9d`, `parsefront-cycle47/predicted.txt`, before any S4 run): compare-bin 0 on the 3 corpora;
+* **Predicted first** (`f83bd9d`, `35ea9b65:harness/evidence/parsefront-cycle47/predicted.txt`, before any S4 run): compare-bin 0 on the 3 corpora;
   Hvcc ≠ Pdparse on exactly the 8 D1 / D2 carriers, each with its node / edge change. **Measured:** compare-bin vs the S3
   build 2388/0, 768/0, 336/0 (0 differing: as predicted); the driver (`pdtree_corpus`, now also `Compat::Hvcc` vs
   `Compat::Pdparse` per file, asserting the set = the driver's own D1 + D2 carrier set and no accept / reject change):
   769 files, different 8 = the 8 predicted (test-declare −2 `declare`; test-dollar_arg / -float / -loadbang / -route −1
   `declare`, every edge naming the next box; test-subpatch −1 `f`, edges unchanged; test-extern_table /
   -tabwrite_hv_table 2 boxes `X\|@hv_table` → `X @hv_table`), 0 in the corpora, accept / reject changed 0.
-* **hvcc's own reading** (`parsefront-cycle47/hvcc_crosscheck.py`, hvcc `PdParser().graph_from_file` in the container's hvcc
+* **hvcc's own reading** (`35ea9b65:harness/evidence/parsefront-cycle47/hvcc_crosscheck.py`, hvcc `PdParser().graph_from_file` in the container's hvcc
   venv; endpoints named by their source record at the object's (x, y), hvcc's line reader; control sub-patches flattened
   through inlet / outlet let index as pdlang does): **Compat::Hvcc's resolved connections = hvcc's on 8 / 8** (0 hvcc
   errors, 0 naming ambiguities); Compat::Pdparse's differ on the 6 predicted (4 D1 files with connects, 2 D2 files) and
@@ -376,7 +376,7 @@ never held them. Cycle 50 adds `Patch::arrays: Vec<ArrayDecl>` (`pdparse.rs`), f
 Per array, in FILE order across all canvases: the name atom unescaped (`array1\ @hv_table` -> `array1 @hv_table`, the
 D2-fixed reading), the SIZE atom's text, and the value atoms of every `#A` row of that array APPENDED in record order —
 pd2hv checks that a row's start index is a number and then IGNORES it, and skips a row any of whose values is not a
-number (`harness/testdata/tables-cycle50/hvcc_quotes.txt` [P3] [P5]) — plus the record's `file:line:col`.
+number (`844c83ab:harness/testdata/tables-cycle50/hvcc_quotes.txt` [P3] [P5]) — plus the record's `file:line:col`.
 `PdFile::to_patch` (either `Compat`) and `pdparse::parse_patch` leave `arrays` empty, so the S2 proof (`to_patch(Pdparse)
 == parse_patch`), the S4 carrier set (`bits_eq` compares nodes / edges / nesting, not `arrays`) and S6's
 `load_patch_file == parse_patch_file` on a file that loads nothing (both fill it from the same tree) are unchanged

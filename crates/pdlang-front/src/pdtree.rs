@@ -699,7 +699,7 @@ pub fn parse_patch_file(path: &str, text: &str) -> Result<Patch, ParseError> {
 }
 
 /// Cycle 50 (B19 step 13): every `#X array` record of `f` (all canvases, FILE order) as pd2hv
-/// reads it (`harness/testdata/tables-cycle50/hvcc_quotes.txt` [P3] [P5]): the name atom
+/// reads it (`844c83ab:harness/testdata/tables-cycle50/hvcc_quotes.txt` [P3] [P5]): the name atom
 /// unescaped (an escaped space kept: `array1 @hv_table`), the size atom's text, and the values of
 /// every `#A` row of that array APPENDED in record order — hvcc checks that a row's start index
 /// is a number and then ignores it, and skips a row any of whose values is not a number

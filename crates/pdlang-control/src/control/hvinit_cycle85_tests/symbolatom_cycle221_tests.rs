@@ -1,7 +1,7 @@
 //! hvcc mode lowers a connected `symbolatom` (libs/pd/symbolatom.pd = `[inlet] -> [symbol $1] -> [outlet]`, a `__var`
 //! that starts as hash(`symbolatom`)); the pd modes and every shape that lets the stored hash escape a print keep the
 //! refusal. The hvcc-measured forms are the forms batch's `f84_sa01..08` (the compliance suite's
-//! `tests/patches/hvfctl/hvfctl-f84_sa*.pd`) and `harness/testdata/symbolatom-cycle221/`.
+//! `tests/patches/hvfctl/hvfctl-f84_sa*.pd`) and `844c83ab:harness/testdata/symbolatom-cycle221/`.
 
 use super::*;
 use crate::pdparse::CompatMode;

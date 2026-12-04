@@ -153,7 +153,7 @@ References and parity:
   passed as `--pdsrc`.
 - A Pd kernel's reference is the `-ffast-math` `/opt/libpd/lib/libpd.a` in the image:
   `ci/container.sh run sh -c 'ar x /opt/libpd/lib/libpd.a <obj>.o && objdump -d <obj>.o'`.
-- ACID_Groovebox compiles in hvcc mode with the default seeds; the bench and llvm-tools scripts pass
+- ACID_Groovebox compiles in hvcc mode with the default seeds; the bench scripts pass
   `--random-seed=1,2,3 --noise-seed=1,2`. A bench checksum does not prove a whole patch's output.
 - A pd-mode kernel change checks `bash ci/gate.sh plibpd-gate` (`harness/plibpd.py --baseline`, both pd modes), and stops
   blocked with a fallen row pinned (a gated row, or a row that was >= 90 dB, now below it). Never retake a baseline to hide a fall.
@@ -187,7 +187,7 @@ Tests, probes and evidence:
 - The static schedule refuses a symbol message (`[ft1 20(`): such a patch builds on the timed path or the queue.
 - A hidden `route` node a desugar pass adds (`crates/pdlang-control/src/control/desugar.rs`) does not carry a method on the static schedule: it refuses the route's symbol cases like any symbol message; a hidden carrier with a method inlet does (`pd_sigmeth_inlets`).
 - A golden from the golden cache is read-only and `cp` keeps that mode, so a second `cp` over the copy fails: `rm -f` the target first.
-- A static-path probe needs an idle `[r pin]` and a `[*~ 0]` carrier (template: `harness/testdata/pdmtof-cycle127/gen_probes.py`).
+- A static-path probe needs an idle `[r pin]` and a `[*~ 0]` carrier (template: `tests/patches/vanilla/pvan_abs_t.pd`).
   The lowering folds `*~ 0` and drops what feeds only it: a probe of code upstream of the carrier also wires it to `dac~`.
   A loadbang-only `env~ -> sig~` probe (and, in hvcc mode, a loadbang-only `line -> sig~`) is refused by the static
   route although the queue builds it (`dev queue-diag`: `queue: OK`); the pd modes build a loadbang-only `line` into a

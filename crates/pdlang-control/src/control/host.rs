@@ -182,7 +182,7 @@ pub(crate) fn is_midi_in_obj(n: &Node) -> bool {
 }
 
 /// Cycle 87 (B98): is `n` a receive (`r` / `receive`) of one of hvcc's 8 MIDI input receiver names? hvcc's receiver
-/// set is every `__receive` grouped by NAME (quotes midirecv-cycle87 RV01 RV02), its MIDI inputs are the receivers of
+/// set is every `__receive` grouped by NAME (quotes 35ea9b65:harness/evidence/midirecv-cycle87/hvcc_quotes87.txt RV01 RV02), its MIDI inputs are the receivers of
 /// these names (RV03), and a host message reaches the receiver of its hash whatever objects the patch has (RV04 RV05):
 /// such a receive is a HOST receiver with or without a MIDI input object.
 pub(crate) fn is_midi_in_recv(n: &Node) -> bool {

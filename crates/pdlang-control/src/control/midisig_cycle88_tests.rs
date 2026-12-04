@@ -132,7 +132,7 @@ fn midi_output_beside_a_signal_path_lowers() {
 
 /// Rule: a coupling the host-parameter path does not lower is refused with a TRUE text naming the MIDI node and the
 /// first failing edge (env~ signal -> control; bp~'s q inlet), and hvcc's own error comes first for a binop inlet
-/// fed by a signal AND a control edge (HLangBinop 'm', quotes paramsig-cycle59 [V2]). Text priority: a MIDI input
+/// fed by a signal AND a control edge (HLangBinop 'm', quotes 844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt [V2]). Text priority: a MIDI input
 /// object's text, else the user receiver's, else the output object's.
 #[test]
 fn midi_coupling_refusals_are_true() {

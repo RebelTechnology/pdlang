@@ -1083,7 +1083,7 @@ pub(super) fn emit_block_loop<'ctx>(
                     ));
                 }
                 // Cycle 59 (B67): the queue-driven signal cells, read AFTER this sample's due messages
-                // (Heavy_NAME.cpp's per-sample loop, quotes paramsig-cycle59 [Q2]): a sig~ is
+                // (Heavy_NAME.cpp's per-sample loop, quotes 844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt [Q2]): a sig~ is
                 // `__hv_varread_f` ([S2]), an osc~ the osc~ kernel with the cell's increment.
                 for (k, (node, w)) in q.sig_words.iter().enumerate() {
                     let y = if blk_on {
@@ -1178,7 +1178,7 @@ pub(super) fn emit_block_loop<'ctx>(
                     );
                     cache.insert(node_key(*node), y);
                 }
-                // Cycle 63 (B70): __hv_line_f HV_SIMD_NONE (quotes fire1-cycle63 [L5]) on a queue-driven
+                // Cycle 63 (B70): __hv_line_f HV_SIMD_NONE (quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [L5]) on a queue-driven
                 // line~'s cells: out = (n < 0) ? t : x; n -= 1; x += m.
                 for (k, (node, w)) in q.line_words.iter().enumerate() {
                     // Cycle 107 (B105 step 3 part 3, rule L): a pd-mode queue line~ is Pd's block ramp on

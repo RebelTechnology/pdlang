@@ -123,7 +123,7 @@ now (section 5a).
 two inputs of `rev1-final $0 $0-del10 9 1509.27`, its outputs to `dac~`, plus a `test-11-obj-bp` instance). Its two
 abstractions are verbatim copies of `tests/patches/hvscope/rev1-final.pd` (45 boxes: Pd extra's
 `rev1~` final stage, with its arguments as `rev1~.pd` line 26 passes them) and
-`harness/testdata/fire2-cycle64/test-11-obj-bp.pd` (52 boxes: 50 `bp~`), so 101 boxes in all. The planner's
+`tests/patches/hvctl/hvctl-test-11-obj-bp.pd` (hvcc's `tests/pd/speed/test-11-obj-bp.pd`; 52 boxes: 50 `bp~`), so 101 boxes in all. The planner's
 candidates did not fit: only four in-tree patches have 80 or more boxes. The 97-box `rev2~.pd` is refused under a
 wrapper (`dbtorms`: "value computation is not modelled by the static loadbang schedule"), and the fire patches have
 154 and 174 boxes.
@@ -146,9 +146,9 @@ Module start, the same on every row (± 5 ms): `WebAssembly.compile` 52-53 ms, f
 | | hvcc | 42.5 (42.1-43.1) | 398 | 78.5 (58.1-80.2) | 1.8x | **differs** (7,052 vs 7,300 bytes; cause 5b) | differs, the same |
 | **`patch100.pd` (101)** | **pdlang** | **76.2 (75.6-78.2)** | **533** | **136.7 (132.8-188.8)** | **1.8x** | **identical** (20,480 bytes) | identical |
 | | **hvcc** | **60.4 (59.5-63.0)** | **458** | **97.1 (89.8-122.7)** | **1.6x** | **identical** (9,424 bytes) | identical |
-| `harness/testdata/fire2-cycle64/test-00-fire.pd` (154) | pdlang | 110.3 (109.1-112.1) | 674 | 212.0 (205.5-248.4) | 1.9x | identical (14,940 bytes) | differed (11,721 bytes; 5a) |
+| `research/wasm-compiler/fire/test-00-fire.pd` (154) | pdlang | 110.3 (109.1-112.1) | 674 | 212.0 (205.5-248.4) | 1.9x | identical (14,940 bytes) | differed (11,721 bytes; 5a) |
 | | hvcc | 75.9 (74.7-76.9) | 558 | 132.9 (128.6-179.9) | 1.8x | identical (10,115 bytes) | failed: `error: internal: fma plan fuses *~ (node 1048585) into add 1070596093 but the tree does not have it as an operand` (5a) |
-| `harness/testdata/fire1-cycle63/test-01-fire.pd` (174) | pdlang | 91.3 (89.5-92.1) | 622 | 170.6 (166.5-219.1) | 1.9x | identical (13,834 bytes) | differed (10,372 bytes; 5a) |
+| `research/wasm-compiler/fire/test-01-fire.pd` (174) | pdlang | 91.3 (89.5-92.1) | 622 | 170.6 (166.5-219.1) | 1.9x | identical (13,834 bytes) | differed (10,372 bytes; 5a) |
 | | hvcc | 83.0 (82.2-84.5) | 571 | 153.2 (148.7-195.9) | 1.8x | identical (11,541 bytes) | failed, as fire2 (5a) |
 
 The spike's own times (`ed054a21`, its `measure.log`) for the rows it built right were within 3 % of these; its fire

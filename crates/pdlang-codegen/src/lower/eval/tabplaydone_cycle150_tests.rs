@@ -7,7 +7,7 @@
 //! j148b), the outlet >= 2 refusal and hvcc mode's refusal unchanged.
 //!
 //! Every test here fails on the parent 71c54785: a connected right outlet was refused there, and the j148 patches
-//! were refused by the delread~ order model (harness/testdata/tabplaydone-cycle150/parent-tests.txt).
+//! were refused by the delread~ order model (844c83ab:harness/testdata/tabplaydone-cycle150/parent-tests.txt).
 use crate::lower::*;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];

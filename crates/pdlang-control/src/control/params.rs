@@ -726,7 +726,7 @@ pub(super) fn midi_decoupled(patch: &Patch) -> bool {
 }
 
 /// Cycle 59 (B67): a run-time message into the PHASE inlet of a queue-driven `osc~` that has no phase cells
-/// (sPhasor_k_onMessage inlet 1, quotes paramsig-cycle59 [S4]). An osc~ with a phase edge has them, and its phase
+/// (sPhasor_k_onMessage inlet 1, quotes 844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt [S4]). An osc~ with a phase edge has them, and its phase
 /// messages are lowered (`QStmt::HvPhase`); this one is not (hvcc accepts it).
 pub(crate) const QUEUE_OSC_PHASE_REFUSAL: &str =
     "a run-time message into the phase inlet of `osc~` is not \
@@ -738,7 +738,7 @@ pub(crate) const QUEUE_SNAP_ENV_REFUSAL: &str = "a run-time-queue `snapshot~` in
      lowered (their joint hvcc signal order on the run-time queue is not modelled; hvcc accepts it)";
 
 /// Cycle 59 (B67): hvcc REJECTS a signal binop inlet fed by both a signal and a control connection
-/// (HLangBinop.reduce, quotes paramsig-cycle59 [V2]: "A binary operator cannot have both a signal and control
+/// (HLangBinop.reduce, quotes 844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt [V2]: "A binary operator cannot have both a signal and control
 /// connection to the same inlet").
 pub(crate) const MIXED_INLET_REFUSAL: &str = "a signal binop inlet has both a signal and a control connection \
      (hvcc rejects it: \"A binary operator cannot have both a signal and control connection to the same inlet\")";
@@ -1001,7 +1001,7 @@ pub(super) fn q_phasor_target(p: &Patch, n: &Node) -> bool {
 }
 
 /// Cycle 63 (B70): a `line~` with a CONTROL edge and no signal edge (libs/pd/line~.pd: both inlets go to
-/// heavy `__line~f`, which ignores the inlet, quotes fire1-cycle63 [L1] [L4]): the queue drives its state.
+/// heavy `__line~f`, which ignores the inlet, quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [L1] [L4]): the queue drives its state.
 pub(super) fn q_line_target(p: &Patch, n: &Node) -> bool {
     if n.kind != NodeKind::Object || n.name != "line~" {
         return false;
@@ -1376,7 +1376,7 @@ pub(super) fn c63_vcf_only_entry(patch: &Patch) -> bool {
 pub(crate) const ENV_MAX_WINDOW: u32 = 16384;
 
 /// Cycle 64 (B70): an `env~` the run-time queue lowers: one or more SIGNAL edges into inlet 0 only (no
-/// message into it: heavy `__env~f` has a signal inlet only, quotes fire2-cycle64 [E2]) and at least one
+/// message into it: heavy `__env~f` has a signal inlet only, quotes 844c83ab:harness/testdata/fire2-cycle64/hvcc_quotes.txt [E2]) and at least one
 /// edge out of its control outlet.
 fn q_env_source(p: &Patch, n: &Node) -> bool {
     if n.kind != NodeKind::Object || n.name != "env~" {
@@ -1611,7 +1611,7 @@ pub(crate) fn random_boxes(patch: &Patch) -> Vec<usize> {
 /// the box count is an error naming both counts; a shorter one seeds the first boxes.
 ///
 /// hvcc mode: the seed goes through `cRandom_init` (`state = seed != 0 ? seed : 1`, an int into a hv_uint32_t,
-/// quotes fire1-cycle63 [R4]); a supplied seed outside C's int is an error. hvcc itself draws a fresh seed per
+/// quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [R4]); a supplied seed outside C's int is an error. hvcc itself draws a fresh seed per
 /// build, so the default stands in for that draw; it is below 2^31 (`makeseed` masks it), so it fits the int.
 ///
 /// `-fcompat=libpd` / `pdlang`: the seed is box k's raw `x_state`, as Pd's `seed` sets it (an int or unsigned

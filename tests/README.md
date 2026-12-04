@@ -98,7 +98,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   committed, `tools/gen_sounds.py` writes them from formulas into `$BUILD/snd/`, and both sides render a copy,
   `$BUILD/sf/<patch>.pd`, so `snd/` is the folder beside the copy's; their goldens depend on `gen_sounds.py` too. The
   six `t101_` patches of the hvcc-mode table rows (`cases/tabsighv.mk`, `patches/tabsighv/`) are copies of
-  `harness/testdata/tabw-cycle101/probes/`, which other gates read.
+  `844c83ab:harness/testdata/tabw-cycle101/probes/`.
   A compiled patch that imports `pdlang_host_load` (a load-time read the object does not embed) is linked by
   `tools/render.sh` with the reference host's loader, `examples/host-c/pdlang_soundfile.c`, which reads
   `$PDLANG_FILE_DIR/<name>`, PDLANG_FILE_DIR the copy's folder. `host.c` runs a compiled patch; `oracle/libpd_render.c` renders the libpd goldens (the hvcc goldens: below).

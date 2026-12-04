@@ -67,7 +67,7 @@ pub enum QE {
     /// Cycle 60 (B69): any other control unop on a run-time value ([`rt_unop`]).
     Un(UnOp, QV),
     /// Cycle 63 (B54): one `cRandom_onMessage` inlet-0 step on the u32 state held (as bits) in state cell
-    /// `c` (quotes fire1-cycle63 [R4]): `state = (u32)((u64 state * 279470273) % 4294967291)`, stored
+    /// `c` (quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [R4]): `state = (u32)((u64 state * 279470273) % 4294967291)`, stored
     /// back; the value is `(float)(state >> 9) * 0.00000011920929f`. Side-effecting: evaluated exactly
     /// once, where the dispatch reaches it (as every `Let`).
     Rand(u32),
@@ -230,14 +230,14 @@ pub enum QStmt {
         v: QV,
     },
     /// Cycle 59 (B67): a float into the frequency inlet of a message-driven `osc~` (its inner
-    /// `__phasor_k~f`, quotes paramsig-cycle59 [S3] [S4]): the i32 increment held in state cell `cell`
+    /// `__phasor_k~f`, quotes 844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt [S3] [S4]): the i32 increment held in state cell `cell`
     /// becomes `(hv_int32_t)(f * (2^32 / sr))` with the product in DOUBLE and the run-time sr; the phase
     /// is kept. (A float into a message-driven `sig~` is a plain [`QStmt::Store`] into its cell, [S1].)
     SetInc {
         cell: u32,
         f: QV,
     },
-    /// Cycle 63 (B70): `sLine_onMessage` HV_SIMD_NONE (quotes fire1-cycle63 [L4]) on a queue-driven
+    /// Cycle 63 (B70): `sLine_onMessage` HV_SIMD_NONE (quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [L4]) on a queue-driven
     /// `line~` whose state is the four cells `cell..cell+3` = n (i32 bits), x, m, t. `ms: Some` = a ramp:
     /// `x = (n > 0) ? x + m : t; n = (int) hv_millisecondsToSamples(ms); m = (v - x) / (float) n; t = v`;
     /// `ms: None` = a jump: `n = 0; x = v; m = 0; t = v`.
@@ -462,7 +462,7 @@ pub struct QTarget {
     pub(crate) nlocals: u32,
     pub body: Vec<QStmt>,
     /// Cycle 64 (B70): an `env~` OUTLET target: the index into [`QueuePlan::envs`] whose message
-    /// (one float, the dB value, quotes fire2-cycle64 [E6]) the signal loop schedules.
+    /// (one float, the dB value, quotes 844c83ab:harness/testdata/fire2-cycle64/hvcc_quotes.txt [E6]) the signal loop schedules.
     pub(crate) env: Option<u32>,
     /// Cycle 74 (w1-fm10, B77 (b)): the SHARED form of `body` (with [`QStmt::Call`]s into [`QueuePlan::procs`]) and
     /// its local count; what the IR and the reference machine run. None = no shared body is used by this plan
@@ -599,7 +599,7 @@ impl QTarget {
     }
 }
 
-/// Cycle 64 (B70): one `env~` (libs/pd/env~.pd = heavy `__env~f`, quotes fire2-cycle64 [E1]-[E7]) whose
+/// Cycle 64 (B70): one `env~` (libs/pd/env~.pd = heavy `__env~f`, quotes 844c83ab:harness/testdata/fire2-cycle64/hvcc_quotes.txt [E1]-[E7]) whose
 /// output message enters the run-time queue: its window / period after sEnv_init's HV_SIMD_NONE clamps
 /// ([E5]) and its dispatch target (the outlet's propagation, [Q4]). The signal loop owns its state
 /// (`n`, the hanning weights, the 2 * window buffer, in the queue block after every other word).

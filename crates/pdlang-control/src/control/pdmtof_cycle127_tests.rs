@@ -1,6 +1,6 @@
 //! Cycle 127 (w1-pdmtof, D2): Pd 0.56-5's x_acoustics (`mtof ftom dbtopow dbtorms powtodb rmstodb`) under libpd /
 //! pdlang on the static and run-time-queue paths (`ops.rs` `pd_acoustic`); hvcc mode keeps hvcc's libs/pd
-//! abstractions (C3). The renders vs libpd (every probe inf in both modes) are `harness/testdata/pdmtof-cycle127/`.
+//! abstractions (C3). The renders vs libpd (every probe inf in both modes) are `35ea9b65:harness/evidence/pdmtof-cycle127/` (its probe generator `844c83ab:harness/testdata/pdmtof-cycle127/gen_probes.py`).
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
 

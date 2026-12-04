@@ -416,7 +416,7 @@ fn after_file_serial(patch: &Patch) -> usize {
 }
 
 /// Cycle 87 (B39, its MIDI half): a message box's `;` remote messages to one of hvcc's 8 MIDI input receiver names,
-/// as pd2hv builds them (quotes midirecv-cycle87 RV19-RV21): each remote part becomes a NEW message box (the part's
+/// as pd2hv builds them (quotes 35ea9b65:harness/evidence/midirecv-cycle87/hvcc_quotes87.txt RV19-RV21): each remote part becomes a NEW message box (the part's
 /// atoms) -> a NEW `[s <receiver>]`, and every connection into the ORIGINAL box's inlet 0 is copied, from its source's
 /// OUTLET 0, into the new box's inlet 0, after all the patch's own connections (they fire after them: RV22). The
 /// original box keeps its local message. Only a box whose remote parts ALL name a MIDI input receiver with a
@@ -1828,7 +1828,7 @@ fn remove_dead_msgs(p: &mut Patch, mut dead: Vec<usize>) {
 }
 
 /// Cycle 59 (B67 / B65 e): the VANILLA signal binops pd2hv's `PdBinopObject` covers (quotes
-/// paramsig-cycle59 [P1]: `+~ -~ *~ /~ max~ min~ pow~`; the cyclone comparisons keep cycle 57's
+/// 844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt [P1]: `+~ -~ *~ /~ max~ min~ pow~`; the cyclone comparisons keep cycle 57's
 /// [`insert_cyclone_cmp_vars`]).
 pub(crate) const VANILLA_SIG_BINOPS: [&str; 7] = ["+~", "-~", "*~", "/~", "max~", "min~", "pow~"];
 
@@ -1880,7 +1880,7 @@ fn next_in_canvas(p: &Patch, canvas: usize, first: &mut usize) -> usize {
 }
 
 /// Cycle 59 (B67 = B60 step 4, B65 e): pd2hv's control -> signal conversion at a VANILLA signal binop's
-/// inlet, BEFORE the control layer and the signal walk see the patch (quotes paramsig-cycle59 [P1] [P2]
+/// inlet, BEFORE the control layer and the signal walk see the patch (quotes 844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt [P1] [P2]
 /// [V1] [V2]):
 /// * LEFT inlet fed ONLY by control connections -> a `var 0` (pdlang's message-driven `sig~ 0`, the same
 ///   heavy `var` [P3]) whose signal outlet feeds the left inlet;
@@ -3858,7 +3858,7 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
                 // A receive name with no in-patch sender is kept too when the GUI's value leaves
                 // it (an outgoing connection or a send name), whatever its output reaches: every value GUI (an IEM GUI, `bng`,
                 // `tgl`, `floatatom`) is then a host receiver. pd2hv adds the GUI's `receive`
-                // unconditionally (quotes `harness/testdata/qin-cycle100/hvcc_quotes100b.txt`
+                // unconditionally (quotes `35ea9b65:harness/evidence/qin-cycle100/hvcc_quotes100b.txt`
                 // QI10), and a receive nothing sends to is a host receiver on the run-time queue
                 // (`plain_host_recvs_all`): the host value sets the GUI and outputs it as Pd
                 // does (`floatatom` stores and outputs it, src/g_text.c `gatom_float`; `tgl`

@@ -720,7 +720,7 @@ fn resolve_osc(
     // whatever sets it later (the static loadbang schedule, the run-time queue, a host float)
     // or nothing at all: Pd's `osc_new` takes an `A_DEFFLOAT` (default 0, src/d_osc.c), and
     // hvcc's generated C initialises the phasor with `sPhasor_k_init(&.., 0.0f, ..)`
-    // (harness evidence paramsig-cycle59/hvcc_gen_C.txt). Unconnected it is DC 1 (cos 0).
+    // (844c83ab:harness/testdata/paramsig-cycle59/hvcc_gen_C.txt). Unconnected it is DC 1 (cos 0).
     // A first argument that is not a number (a symbol) stays refused.
     let freq = match src.args.first().and_then(|a| a.as_num()) {
         Some(f) => f,
@@ -2478,7 +2478,7 @@ fn resolve_simple_filter(
             // Inlets 1 (fc) and 2 (q) are CONTROL inlets (runtime retune) — out
             // of scope, so any edge into an inlet other than 0 is a hard error (C6).
             // Cycle 63 (B70): except fc edges into a bp~ the run-time queue drives (its plan holds the
-            // coefficient cells; quotes fire1-cycle63 [B1] [B3]).
+            // coefficient cells; quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [B1] [B3]).
             let q_bp = srp
                 .ctl
                 .as_ref()

@@ -509,7 +509,7 @@ fn sub_div_scalars_are_live_in_codegen() {
     );
 }
 
-/// Cycle 59: an arg-less `-~` is pd2hv's k = 0.0 (paramsig-cycle59 [P1]), hv2ir's `f_` identity
+/// Cycle 59: an arg-less `-~` is pd2hv's k = 0.0 (844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt [P1]), hv2ir's `f_` identity
 /// ([V2]): it lowers exactly as `-~ 0`. Cycle 83 (B78 BF-5, quotes83 L22 L25): an arg-less `/~` with nothing
 /// on inlet 1 is k = 0 too (`f_`: `__div~f` with `__var_k~f` 0): it lowers exactly as `/~ 0` (before: refused).
 #[test]
@@ -539,7 +539,7 @@ fn sub_div_with_no_second_operand_is_error() {
     assert_eq!(ir("-~ foo"), ir("-~ 0"));
 }
 
-/// Cycle 59: an arg-less `+~` with nothing on inlet 1 is pd2hv's k = 0.0 (paramsig-cycle59 [P1]),
+/// Cycle 59: an arg-less `+~` with nothing on inlet 1 is pd2hv's k = 0.0 (844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt [P1]),
 /// hv2ir's `f_` identity ([V2] lines 101-126): it lowers exactly as `+~ 0` (before cycle 59: refused).
 #[test]
 fn add_with_no_second_operand_is_error() {

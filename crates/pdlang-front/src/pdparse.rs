@@ -179,13 +179,13 @@ pub struct Patch {
     /// `canvases` keeps its S5-only meaning.
     pub hv_tree: std::collections::BTreeMap<usize, (usize, usize)>,
     /// Cycle 50 (B19 step 13): every `#X array` declaration of the patch, in file order, as
-    /// hvcc's pd2hv reads it (`harness/testdata/tables-cycle50/hvcc_quotes.txt` [P1]-[P5]).
+    /// hvcc's pd2hv reads it (`844c83ab:harness/testdata/tables-cycle50/hvcc_quotes.txt` [P1]-[P5]).
     /// Filled ONLY by the binary's front end (`pdtree::parse_patch_file` /
     /// `pdtree::load_patch_file`, which read the canvas tree); `parse_patch` and
     /// `pdtree::to_patch` leave it empty (an array is a record, not a node).
     pub arrays: Vec<ArrayDecl>,
     /// Cycle 63 (B54): the build's `random` seeds -- the integers hvcc's generated C passes to
-    /// `cRandom_init(&cRandom_<id>, <seed>)` for each user `random` box (quotes fire1-cycle63 [R2] [R3]),
+    /// `cRandom_init(&cRandom_<id>, <seed>)` for each user `random` box (quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [R2] [R3]),
     /// one per box in FILE order (the internal `render-emit-*` option `--random-seed s1[,s2..]`, read by
     /// the harness from hvcc's own C, as `--noise-seed`). `None` (every earlier path): no seed is known
     /// and an unseeded `random` output keeps its cycle-47 refusal.

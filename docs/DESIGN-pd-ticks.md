@@ -145,7 +145,7 @@ STATE-ABI section.
   -> u32` (accumulating `A` as Pd does; `check_rule.py`'s `tpt` / `pd_effect` are the model), with the table of section 1 as
   cases (t01 448 / 384, t02 0, t03 448, t17 768, t22 448 / 192 / 64, t04 / t20 every bang), and `pd_tpt` against `tpt.txt`
   for the twelve listed rates. A libpd-mode `line~` model (`nticks`, the per-tick values) against
-  `harness/testdata/pdkernels-cycle103/line_model.c`'s dump.
+  `844c83ab:harness/testdata/pdkernels-cycle103/line_model.c`'s dump.
 - **Renders**: `harness/pdref.py --rows 35ea9b65:harness/evidence/pdticks-cycle104/rows.txt --pdlang-arg -fcompat=libpd` (w2-pdref2 adds
   `--pdlang-arg` this cycle): snr(pd, pdlang) = inf on t01-t05, t12, t14, t17, t18, t20-t22 at every geometry; t07-t09, t16
   and hvcc's `test-line.pd` at 44.1 / 48 kHz (`k_line48`) inf or above 90 dB. `check_rule.py`'s pd prediction applied to the

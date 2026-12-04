@@ -2,7 +2,7 @@
 
 How the one host-owned ctx (`docs/STATE-ABI.md`) is split into blocks that a host with tiered memory can place one by
 one, what the ABI looks like, where the code changes, what it buys on the measured patches, and the build steps.
-Background and the operator's prototype: `docs/RESEARCH-memory.md` section 4 and `harness/testdata/owl-math/RESULTS.md`
+Background and the operator's prototype: `docs/RESEARCH-memory.md` section 4 and `844c83ab:harness/testdata/owl-math/RESULTS.md`
 section 4 (one delay buffer moved to its own block: 3300 -> 900 cycles/sample on OWL Genius, output bit-identical).
 Every code site below is named as it is at project commit e9cd8f9e. The measurements (section 5) and their scripts are
 in the loop repo's `evidence/cycle199/w4-memdesign/` (`ctxsplit.py`, `summarize.py`, `table.md`, `probe/`).

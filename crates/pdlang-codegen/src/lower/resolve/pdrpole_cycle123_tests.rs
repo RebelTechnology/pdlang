@@ -114,7 +114,7 @@ fn pd_modes_take_the_creation_argument_as_the_coefficient() {
 
 #[test]
 fn pd_modes_round_the_argument_as_pd_atof_then_t_float() {
-    // p8_rpole_lop.pd's coefficient (plibpd-cycle121): the f64 rounded once to f32.
+    // p8_rpole_lop.pd's coefficient (844c83ab:harness/testdata/plibpd-cycle121/probes/): the f64 rounded once to f32.
     let a = 0.999973834f64 as f32;
     for mode in PD_MODES {
         let text = filt_patch("rpole~ 0.999973834", None);
