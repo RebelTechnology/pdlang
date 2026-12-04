@@ -49,18 +49,14 @@ fn delread_signal_edge_dropped() {
 
 #[test]
 fn delread_other_edges_keep_refusal() {
-    // a control message into delread~ (the [D1] re-seek path): refused (the control part's text first)
-    // the compliance suite's hvcc-mode refusal patch (also its `refused` row)
-    let p = load_in("tests/patches/hvrefused", "e72a_ctl_float_into_delread.pd");
-    let e = match DelayPlan::build(&p) {
-        Err(e) => e,
-        Ok(_) => panic!("e72a: refused"),
-    };
-    assert!(
-        e.contains("runtime delay-time messages are not supported"),
-        "{}",
-        e
+    // a control message into delread~ (the [D1] re-seek path): the run-time queue drives the reader
+    // (the compliance suite's hvcc-mode row cases/hvdelt.mk)
+    let p = load_in(
+        "tests/patches/hvdelt",
+        "hvdt_e72a_ctl_float_into_delread.pd",
     );
+    let plan = DelayPlan::build(&p).expect("e72a: a queue-driven reader");
+    assert!(plan.readers.iter().all(|r| r.hv_queued));
     // a signal -> control object's outlet (snapshot~: a control outlet) into delread~: not dropped
     let pd = "#N canvas 0 0 400 300 10;\n#X obj 10 10 sig~ 1;\n#X obj 10 40 delwrite~ q 100;\n\
                   #X obj 100 10 snapshot~;\n#X obj 100 70 delread~ q 10;\n#X obj 100 100 dac~;\n\
@@ -72,7 +68,8 @@ fn delread_other_edges_keep_refusal() {
         .find(|e| e.dst_node == 3)
         .expect("edge into delread~");
     assert!(!delread_dropped_signal_edge(&p, e));
-    assert!(DelayPlan::build(&p).is_err());
+    // a control message into the reader: the run-time queue drives it
+    assert!(DelayPlan::build(&p).expect("plans").readers[0].hv_queued);
     assert!(pdlang_control::control::is_signal_only_outlet_class(
         "line~"
     ));

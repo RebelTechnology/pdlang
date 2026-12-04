@@ -1,8 +1,9 @@
 //! A control message into `delread~`'s delay-time inlet in libpd / pdlang mode (Pd 0.56-5 d_delay.c
 //! `sigdelread_float`): every route (a loadbang message, a host receive, a `metro` chain) goes to the run-time queue,
 //! which keeps the reader's delay and a pending flag in two cells (`QueuePlan::delr_cells`); the signal side re-seeks
-//! the reader at the next tick start (lower/delay.rs `pd_delread_apply`). hvcc mode keeps its three refusals. The
-//! renders against libpd: the p297 / p298 rows of `tests/cases/vanobj.mk`.
+//! the reader at the next tick start (lower/delay.rs `pd_delread_apply`). hvcc mode takes every route and every
+//! message into the same two cells, re-seeked at the message's own sample (lower/delay.rs `hv_delread_apply`). The
+//! renders against libpd: the p297 / p298 rows of `tests/cases/vanobj.mk`; against hvcc: `tests/cases/hvdelt.mk`.
 
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
@@ -178,37 +179,47 @@ fn a_symbol_message_is_refused() {
     }
 }
 
-/// hvcc mode keeps its three refusals: the static schedule's signal-only text (a loadbang message), the queue
-/// census's coupling and object rows (a metro chain), and no queue target at all.
+/// hvcc mode (libs/pd/delread~.pd): every route takes the queue too, the reader a target whose ms cell starts at its
+/// creation argument (`[* $2]`); a message with a float first atom stores it, and every message, a symbol or a bang
+/// included (its `[t b a]` bangs the re-seek, which takes the stored ms), sets the flag. The queue census of the
+/// metro chain has no `delread~` row.
 #[test]
-fn hvcc_mode_keeps_its_refusals() {
-    let lb = patch(&lb_msg(" 10", "12.5"), CompatMode::Hvcc);
-    assert!(!q_delread_target(&lb, lb.node(2).unwrap()));
-    let e = ControlPlan::build(&lb).unwrap_err();
-    assert!(
-        e.contains("message edge from `msg` (node 5) into the signal-only object `delread~` (node 2) inlet 0"),
-        "{e}"
-    );
-    let mt = patch(&metro_chain(), CompatMode::Hvcc);
-    let rows = queue_census(&mt);
-    assert!(
-        rows.iter().any(|r| r
-            == &format!(
-                "coupling: a control edge into a signal object the queue does not drive: `*` (node 9) outlet 0 -> \
-                 `delread~` (node 2) inlet 0{}",
-                super::params::DELREAD_TIME_REFUSAL
-            )),
-        "{rows:?}"
-    );
-    assert!(
-        rows.iter().any(|r| {
-            r
-            == "refusal: control: `delread~` (node 2): is not lowered by the run-time control queue"
-        }),
-        "{rows:?}"
-    );
-    let h = patch(&host_rx(), CompatMode::Hvcc);
-    assert!(!q_delread_target(&h, h.node(2).unwrap()));
+fn hvcc_mode_takes_every_message() {
+    let m = CompatMode::Hvcc;
+    for (what, text) in [
+        ("loadbang", lb_msg(" 10", "12.5")),
+        ("host", host_rx()),
+        ("metro", metro_chain()),
+    ] {
+        let p = patch(&text, m);
+        assert!(q_delread_target(&p, p.node(2).unwrap()), "{what}");
+        let q = queue(&text, m);
+        let (c, f) = delr(&q);
+        let ms0 = if what == "metro" { 0.0 } else { 10.0 };
+        assert_eq!(
+            (q.cells[c as usize], q.cells[f as usize]),
+            (ms0, 0.0),
+            "{what}"
+        );
+    }
+    for (msg, want) in [
+        ("12.5", 12.5f32),
+        ("20 7", 20.0),
+        ("-5", -5.0),
+        ("bang", 3.0),
+        ("foo", 3.0),
+        ("float 40", 3.0),
+    ] {
+        let p = patch(&lb_msg(" 3", msg), m);
+        assert!(q_delread_target(&p, p.node(2).unwrap()), "{msg}");
+        let q = queue(&lb_msg(" 3", msg), m);
+        let (c, f) = delr(&q);
+        let (ms, _) = q.run_cell(SR, 64, c);
+        let (fl, _) = q.run_cell(SR, 64, f);
+        assert_eq!((ms[0], fl[0]), (want, 1.0), "{msg}");
+    }
+    let rows = queue_census(&patch(&metro_chain(), m));
+    assert!(!rows.iter().any(|r| r.contains("delread~")), "{rows:?}");
 }
 
 /// In the pd modes the queue census of the metro chain has no `delread~` row.

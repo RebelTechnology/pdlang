@@ -1540,7 +1540,12 @@ pub(super) fn hv_delread_apply<'ctx>(
         .unwrap()
         .into_int_value();
     let w0 = b
-        .build_int_compare(IntPredicate::EQ, w, i32t.const_zero(), &format!("{}_w0", nm))
+        .build_int_compare(
+            IntPredicate::EQ,
+            w,
+            i32t.const_zero(),
+            &format!("{}_w0", nm),
+        )
         .unwrap();
     let ran = b
         .build_int_compare(
@@ -2280,7 +2285,8 @@ impl DelayPlan {
                 delay_args(n)?
             };
             // A pd-mode table's reader, or (hvcc mode, `!pd_mode`) any reader, the run-time queue drives.
-            let queued = (pd_table || !pd_mode) && pdlang_control::control::q_delread_target(patch, n);
+            let queued =
+                (pd_table || !pd_mode) && pdlang_control::control::q_delread_target(patch, n);
             Self::build_delread_edges(patch, n, queued)?;
             let table = plan
                 .tables
