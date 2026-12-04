@@ -240,6 +240,12 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
     `link` and `header` (below). `make validate` fails on another value, on a patch with no `-pdlang` row, and on a
     patch with a `bob~` box (libpd.a builds its filter with `-O3 -ffast-math`, which moves its last bits: its
     `-extlib` row could not be exact); its summary counts the rows, and `ROWS='%-extlib*'` selects them.
+    `make extlib` (no `PDLANG` needed; `ci/run.sh`'s tests leg runs it before `validate check`) builds the same three
+    libraries in `$BUILD/extlib/` and checks what judges no row (`tools/extlib.sh`): `externals/build.sh classes`
+    equals the descriptors of `externals/descriptors/`; each library holds the shim and every class; the shim's own
+    formatter equals `vsnprintf` (`externals/test_pdshim_fmt.c`); the arm library references no stdio, heap or
+    syscall symbol (`arm-none-eabi-nm -u`) and its shim state `S` is below 100000 bytes; the classes fit the arm
+    shim's pools (`externals/ext_pool_check.sh` and its `--self-test`). It ends `extlib: <n> passed, 0 failed`.
   - `WASM_GOLDEN.<patch> := 1`, `FMATH_HOST.<patch> := <check>...` and `HOST_BLOCKS.<name> := <N>...`: the emcc
     golden of a patch's wasm32 row, its `-fmathhost` rows and the host-block rows (below, "Targets", "Maths from the
     host", "Host blocks").

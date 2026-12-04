@@ -32,6 +32,8 @@
 #   make validate       check cases/*.mk and deviations.tsv against each other and tests/checks/, the patches'
 #                       folders, the arguments and golden qualifiers, and that each abstraction a row's patch
 #                       loads exists
+#   make extlib         build the C externals library for native, wasm32 and arm (as the -extlib rows link it) and
+#                       run its own checks (tools/extlib.sh, below); needs no PDLANG
 #   make coverage       both coverage measures, each failing below COVERAGE_TARGET (default 80%):
 #                       behaviour (cells of the in-scope vanilla objects the rows exercise) and code (pdlang's
 #                       source lines, from a build of pdlang with -C instrument-coverage; also exported per line,
@@ -86,6 +88,17 @@ golden/%: FORCE
 	@mkdir -p $(BUILD) $(GOLDEN)
 	@ln -sfn $(GOLDEN) $(BUILD)/golden
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(TESTS)/rules.mk TESTS=$(TESTS) $@
+
+# make extlib: the C externals library's checks that judge no row (tools/extlib.sh: classes vs descriptors, the three
+# libraries' class lists, the shim's formatter, the arm library's references and state size, the pools and their
+# self-test), on the libraries rules.mk builds for the `-extlib*` rows ($(BUILD)/extlib/<target>/, built again when
+# a file of externals/ they come from changes). Needs no PDLANG; ci/run.sh's tests leg runs it before validate check.
+EXT_LIB_FILES := $(foreach t,native wasm32 arm,extlib/$(t)/libpdlang_ext.a)
+.PHONY: extlib
+extlib:
+	@mkdir -p $(BUILD)
+	@$(MAKE) --no-print-directory -C $(BUILD) -f $(TESTS)/rules.mk TESTS=$(TESTS) $(EXT_LIB_FILES)
+	@sh $(TESTS)/tools/extlib.sh $(BUILD)/extlib
 
 clean:
 	rm -rf $(BUILD)

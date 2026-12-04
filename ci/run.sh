@@ -11,7 +11,7 @@
 #                     # leg (harness/plibpd.py vs harness/baselines/plibpd-<mode>.json) and the
 #                     # FascinationMachine vs libpd leg (harness/fmpd.py vs harness/baselines/fmpd-<mode>.json);
 #                     # then the legs
-#                     # tests, extlib,
+#                     # tests,
 #                     # fm-gate and plib-gate, in that order (hvcc mode's expected
 #                     # refusals are the tests leg's `refused` rows, tests/cases/hvrefused.mk; mainline hvcc's
 #                     # supported.md rows its tests/cases/hvscope.mk rows)
@@ -79,15 +79,10 @@
 #                     # hvcc's test_control.py vectors, ctlvec.mk, pdlang's own hvcc-mode control probes,
 #                     # ctlprobe.mk and ctlabs.mk, and hvcc's test_signal_cyclone vectors and the cyclone signal
 #                     # objects' probes, hvcyclone.mk, and hvcc's test_midi.py / test_midi_out.py vectors and the
-#                     # MIDI probes, hvmidi.mk); FAIL on a validate error, a FAIL or a missing result
-#   ci/run.sh extlib  # GATED, a leg of `full` after tests: the library a user links with a patch that has C externals
-#                     # (`externals/build.sh native|wasm32|arm <outdir>`: the shim and the 3 built-in classes). Each patch of
-#                     # tests/patches/externals/pextlib_*.pd (`lrshift~`, `choice`) is compiled, linked with it and rendered
-#                     # natively and on wasm32 under wasmtime: the renders equal bit for bit, both channels audible; an `lrshift~`
-#                     # patch compiled for thumbv7em with the OWL device flags links with the arm library (not run: D16); its
-#                     # `-emit-header` names the library and compiles as C. The arm library is also checked: it references no
-#                     # stdio, heap or syscall symbol, its shim state is below 100000 bytes, and the shim's own formatter
-#                     # (harness/test_pdshim_fmt.c) equals vsnprintf
+#                     # MIDI probes, hvmidi.mk); before them `make -C tests extlib`, the C externals library's own
+#                     # checks (tests/tools/extlib.sh: the library of externals/build.sh for native, wasm32 and arm,
+#                     # the arm library's references and state size, its pools, the shim's formatter; the library's
+#                     # patches are the -extlib rows of externals.mk); FAIL on a validate error, a FAIL or a missing result
 #   ci/run.sh cyclone-ext
 #                     # GATED, NOT a leg of quick or full: the cyclone externals library (the pdlang-cyclone repo,
 #                     # mounted from PDLANG_CYCLONE_SRC) at the tree ci/cyclone.pin names: its `make check`, its
@@ -298,11 +293,10 @@ full () {
     plibpd_gate_run "$BIN" "$mode"  # the driven OWL library patches vs libpd
     fmpd_gate_run "$BIN" "$mode"    # FascinationMachine I-V vs libpd
   done
-  tests_run "$BIN"  # the compliance test suite (tests/): make -C tests validate check
-  extlib_run "$BIN"  # externals/build.sh for native, wasm32 and arm; the arm pools hold the classes; lrshift~ / choice patches equal bit for bit native vs wasm32 under wasmtime; an lrshift~ patch links for thumbv7em
+  tests_run "$BIN"  # the compliance test suite (tests/): make -C tests extlib, then validate check
   fm_gate_run "$BIN"
   plib_gate_run "$BIN"
-  say "full tier: PASS (quick corpus sweep passes, its wasm32 runs and ARM links among its rows; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; every check of the compliance test suite (tests/: expr~, fexpr~, control expr (expr~ and control expr in hvcc mode vs hvcc's own C too, native and wasm32, a thumbv7em link) and the table signal objects tabread~ / tabread4~ / tabwrite~ / tabosc4~ / tabplay~, value / v, switch~, the array subcommands, run-time tables, constant set / symbol re-targets, route with symbol arguments, tabsend~ / tabreceive~, vsnapshot~, print~, delread~'s delay time and live control in reblocked canvases, the built-in C externals lrshift~ / bob~ / choice and loop~ compiled from a descriptor loaded with --ext-path vs libpd, and hvcc-mode tabread~ / tabread4~, tabwrite~, tabosc4~, the cyclone signal objects, host MIDI input and output, and host parameters, their descriptors and the run-time control they drive vs hvcc's own C, and the maths objects' -fmath=host builds with the libm map, byte for byte the default build's render, and every box vanilla Pd 0.56-5 creates compiled or refused per mode as harness/forms/vanilla-0.56-5.tsv says (tests/cases/vanilla.mk), among its rows) passes; the C externals library of externals/build.sh builds for native, wasm32 and thumbv7em, its avg~ / lrshift~ / choice patches render bit for bit equal natively and on wasm32 under wasmtime (the choice patch reaches the shim's heap-full exit there too), an avg~ patch links for thumbv7em with the OWL flags and its -emit-header names the library and the setup symbols (extlib); FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc)"
+  say "full tier: PASS (quick corpus sweep passes, its wasm32 runs and ARM links among its rows; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; every check of the compliance test suite (tests/: expr~, fexpr~, control expr (expr~ and control expr in hvcc mode vs hvcc's own C too, native and wasm32, a thumbv7em link) and the table signal objects tabread~ / tabread4~ / tabwrite~ / tabosc4~ / tabplay~, value / v, switch~, the array subcommands, run-time tables, constant set / symbol re-targets, route with symbol arguments, tabsend~ / tabreceive~, vsnapshot~, print~, delread~'s delay time and live control in reblocked canvases, the built-in C externals lrshift~ / bob~ / choice and loop~ compiled from a descriptor loaded with --ext-path vs libpd, and hvcc-mode tabread~ / tabread4~, tabwrite~, tabosc4~, the cyclone signal objects, host MIDI input and output, and host parameters, their descriptors and the run-time control they drive vs hvcc's own C, and the maths objects' -fmath=host builds with the libm map, byte for byte the default build's render, and every box vanilla Pd 0.56-5 creates compiled or refused per mode as harness/forms/vanilla-0.56-5.tsv says (tests/cases/vanilla.mk), among its rows, and the C externals library of externals/build.sh for native, wasm32 and thumbv7em linked with its lrshift~ / choice patches, natively, on wasm32 under wasmtime bit for bit the native render, and for thumbv7em with the OWL flags, its -emit-header naming the library and the setup symbols) passes, and so do the library's own checks (make -C tests extlib: no stdio, heap or syscall reference in the arm library, its shim state and pools, the shim's formatter); FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc)"
 }
 
 # bench tier: MEASUREMENT, not a pass/fail gate. harness/bench_pd.py (hvcc speed patches + kernel
@@ -717,7 +711,11 @@ model () {
 # tests: the compliance test suite (tests/, tests/README.md), GATED, a leg of `full` (after
 # the fmpd legs): the self-tests of tests/tools/coverage.py (its covdiff), tests/checks/_dsp.py (the trace and audio
 # checks' compares: NaN-aware text, trace-value's numbers, the audio NaN rule) and tests/tools/absdeps.py (the
-# abstraction lookup behind each row's prerequisites and validate's missing-abstraction check), then `make -C tests validate check`
+# abstraction lookup behind each row's prerequisites and validate's missing-abstraction check), then `make -C tests extlib`
+# (tests/tools/extlib.sh: the C externals library of externals/build.sh built for native, wasm32 and arm with every
+# class, the arm library's stdio / heap / syscall references and shim state size, the pools of the arm shim
+# (externals/ext_pool_check.sh and its self-test) and the shim's formatter vs vsnprintf (externals/test_pdshim_fmt.c);
+# the libraries it builds in the build dir are the ones the -extlib rows link), then `make -C tests validate check`
 # with the leg's pdlang. validate checks the row files
 # (tests/cases/*.mk) against tests/deviations.tsv and tests/checks/; check renders each golden with
 # libpd, or an hvcc golden with mainline hvcc's own C (twice, kept only when both renders agree), compiles and
@@ -737,6 +735,11 @@ tests_run () {  # $1 = pdlang binary
   python3 tests/checks/_dsp.py --self-test || fail "tests: tests/checks/_dsp.py --self-test failed"
   python3 tests/checks/_fma.py --self-test || fail "tests: tests/checks/_fma.py --self-test failed"
   python3 tests/tools/absdeps.py --self-test || fail "tests: tests/tools/absdeps.py --self-test failed"
+  say "tests: make -C tests extlib (the C externals library's own checks, tests/tools/extlib.sh)"
+  make --no-print-directory -C tests extlib BUILD="$b" > "$b.extlib.log" 2>&1
+  rc=$?
+  grep -E "^(extlib: |FAIL )" "$b.extlib.log"
+  [ $rc -eq 0 ] || { tail -n 20 "$b.extlib.log"; fail "tests: make -C tests extlib failed (rc=$rc, $b.extlib.log)"; }
   say "tests: make -C tests validate check (-j $(sweep_quick_jobs))"
   make --no-print-directory -C tests validate check PDLANG="$bin" BUILD="$b" GOLDEN="$g" \
     ${PDLANG_GOLDEN_CACHE:+GOLDEN_CACHE="$PDLANG_GOLDEN_CACHE"} -j"$(sweep_quick_jobs)" > "$b.log" 2>&1
@@ -745,7 +748,7 @@ tests_run () {  # $1 = pdlang binary
   echo "tests wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || { tail -n 5 "$b.log"; fail "tests: make -C tests validate check failed (rc=$rc, $b.log)"; }
   grep -qE "^check: [0-9]+ passed, 0 failed, 0 missing" "$b.log" || fail "tests: no clean check total line ($b.log)"
-  echo "tests: PASS (tests/cases/*.mk valid against tests/deviations.tsv, every check of every row passes)"
+  echo "tests: PASS (the C externals library's checks pass, tests/cases/*.mk valid against tests/deviations.tsv, every check of every row passes)"
 }
 
 tests () {
@@ -857,37 +860,8 @@ pd_leg_run () {
 # The bar of harness/ext_signal_check.py (cyclone-ext's tests/signal rows): each row audible and at least this many dB
 # vs the shim-hosted run of the same C; the expected result is inf.
 EXTSIG_BAR="${EXTSIG_BAR:-120}"
-# The descriptors of the classes externals/build.sh builds (externals/descriptors/): the ones the compiler embeds (bob~,
-# choice, lrshift~). Every compile of extlib passes the dir with --ext-path, as a user of a
-# library does (docs/DESIGN-externals.md 2.10): a copy of a built-in descriptor in the dir leaves that class built in.
-EXT_CORE_DESCRIPTORS="${EXT_CORE_DESCRIPTORS:-$ROOT/externals/descriptors}"
 
-# extlib: GATED, a leg of `full` after tests. The library a user links with a patch that has C externals
-# (externals/build.sh) for the three targets: `native`, `wasm32` and `arm` each build the shim and every built-in class
-# (3; the list `build.sh classes` prints is checked against the descriptors of externals/descriptors/). Every patch of
-# $EXTLIB_PROBES named pextlib_*.pd (tests/patches/externals/, the compliance suite's patches of the library, which
-# derive its rows there too: `lrshift~` driven from phasor~ / noise~ / sig~, and a `choice` patch whose heap fills; an
-# externals library's patches are cyclone-ext's) is compiled with `-fcompat=pdlang`,
-# linked with the library and rendered natively (harness/pdlang_ctx_shim.c, 94 blocks of 512 frames) and for wasm32
-# under $WASMTIME (harness/pdlang_ctx_shim_wasm.c, the same geometry): the two renders must be equal bit for bit, both
-# channels audible, and the print lines of the two runs equal (the `choice` patch posts once when its heap is full, so
-# the wasm32 run reaches the shim's longjmp). The native object is built for `-march=x86-64`: a CPU with fused multiply-add
-# would round the patch's own code differently from wasm32. An `lrshift~` patch is then compiled for thumbv7em with the OWL
-# device flags (`-fmath=host -fprecision=single`) and linked with arm-none-eabi-gcc and the library; it is linked, not run
-# (D16). The header of that patch (`-emit-header`) must name the library and compile as C. The arm library is built
-# without libc stdio (`-DPDSHIM_NO_STDIO`, `-Werror`: externals/build.sh): `nm -u` over it must name none of vsnprintf,
-# snprintf, printf, puts, putchar, malloc, free, _write, _read, _close, _lseek, _sbrk, fopen (`--specs=nosys.specs` of the
-# link hides an undefined syscall, so the link alone proves nothing), and `nm -S` of its shim object gives the state `S`
-# below 100000 bytes (an OWL2 pedal has 144 KiB of patch RAM for the whole patch). harness/ext_pool_check.sh then measures
-# the use of the built-in classes in one shim (object pool, symbols and their characters, methods of a class, signals and
-# chain words of an instance) and fails naming a pool whose use is above the -D value of the arm case of
-# externals/build.sh; its table is in the leg's output, and its --self-test (a pool one below its use, a class of size 900)
-# must fail naming the pool. harness/test_pdshim_fmt.c compiles
-# the shim's own formatter on the host and compares it with vsnprintf. Not a vs-libpd leg: the classes' own audio
-# against libpd is the compliance suite's (tests/cases/externals.mk).
-EXTLIB_PROBES="${EXTLIB_PROBES:-$ROOT/tests/patches/externals}"
-
-# extlib_audible FILE: both channels of a 94 x 512 render hold a sample above 1e-3
+# extlib_audible FILE: both channels of a 94 x 512 render hold a sample above 1e-3 (cyclone-ext's tests/lib patches)
 extlib_audible () {
   python3 -I -c '
 import array, sys
@@ -902,117 +876,6 @@ sys.exit(0 if left > 1e-3 and right > 1e-3 else 1)
 ' "$1"
 }
 
-extlib_run () {  # $1 = pdlang binary
-  local bin="$1" t0 w t n p b seed rc nprobe=0
-  t0=$(date +%s)
-  cd "$ROOT" || fail "no repo root"
-  w="$SCRATCH_DIR/pdlang_extlib"
-  rm -rf "$w"
-  mkdir -p "$w"
-  say "extlib: externals/build.sh builds the shim and every built-in class for native, wasm32 and arm"
-  [ "$(sh "$ROOT/externals/build.sh" classes | sort | tr '\n' ' ')" \
-    = "$(cd "$EXT_CORE_DESCRIPTORS" && ls -- *.desc | sed 's/\.desc$//' | sort | tr '\n' ' ')" ] \
-    || fail "extlib: the classes of externals/build.sh are not the descriptors of externals/descriptors/"
-  for t in native wasm32 arm; do
-    sh "$ROOT/externals/build.sh" "$t" "$w/lib/$t" > "$w/build_$t.log" 2>&1 \
-      || { cat "$w/build_$t.log"; grep '^fail' "$w/lib/$t/classes.txt"; fail "extlib: externals/build.sh $t left a class out"; }
-    n=$(grep -c '^ok ' "$w/lib/$t/classes.txt")
-    [ "$n" = 4 ] || fail "extlib: externals/build.sh $t built $n of 4 (the shim and 3 classes)"
-    tail -n 1 "$w/build_$t.log"
-  done
-
-  say "extlib: the shim's own formatter (-DPDSHIM_NO_STDIO) vs vsnprintf, and set_heap past the pool (harness/test_pdshim_fmt.c)"
-  gcc -O1 -I "$ROOT/externals/include" -o "$w/test_pdshim_fmt" "$HARNESS/test_pdshim_fmt.c" -lm \
-    || fail "extlib: harness/test_pdshim_fmt.c does not compile"
-  "$w/test_pdshim_fmt" > "$w/test_pdshim_fmt.log" 2>&1 \
-    || { tail -n 45 "$w/test_pdshim_fmt.log"; fail "extlib: the shim's formatter differs from vsnprintf, or set_heap past the pool is not posted and counted"; }
-  tail -n 2 "$w/test_pdshim_fmt.log"
-
-  say "extlib: the arm library needs no stdio, heap or syscall, and the shim's state fits the OWL2 pedal"
-  local arm_nm="$ARM_GNU_BIN/arm-none-eabi-nm" s_hex s_size
-  "$arm_nm" -u "$w/lib/arm/libpdlang_ext.a" | awk '$1 == "U" {print $2}' | sort -u > "$w/arm_undef.txt"
-  "$arm_nm" -g --defined-only "$w/lib/arm/libpdlang_ext.a" | awk 'NF == 3 {print $3}' | sort -u > "$w/arm_defined.txt"
-  for s in vsnprintf snprintf printf puts putchar malloc free _write _read _close _lseek _sbrk fopen; do
-    ! grep -qx "$s" "$w/arm_undef.txt" || fail "extlib: the arm library references $s (its objects: $("$arm_nm" -A -u "$w/lib/arm/libpdlang_ext.a" | grep -w "$s" | cut -d: -f2 | sort -u | tr '\n' ' '))"
-  done
-  echo "extlib: arm-none-eabi-nm -u: $(wc -l < "$w/arm_undef.txt") undefined names, none of vsnprintf snprintf printf puts putchar malloc free _write _read _close _lseek _sbrk fopen"
-  echo "extlib: undefined in the arm library and defined by none of its objects: $(comm -23 "$w/arm_undef.txt" "$w/arm_defined.txt" | tr '\n' ' ')"
-  s_hex=$("$arm_nm" -S "$w/lib/arm/obj/pdshim.o" | awk '$4 == "S" {print $2}')
-  [ -n "$s_hex" ] || fail "extlib: no symbol S in the arm shim object"
-  s_size=$((16#$s_hex))
-  echo "extlib: arm pdshim.o: S (the shim's state) = $s_size bytes (limit 99999; the OWL2 pedal's PATCHRAM is 147456 bytes for everything)"
-  [ "$s_size" -lt 100000 ] || fail "extlib: the arm shim's state is $s_size bytes, not below 100000"
-
-  say "extlib: the lowered classes fit the pools of the arm library (harness/ext_pool_check.sh, and its self-test)"
-  sh "$HARNESS/ext_pool_check.sh" > "$w/ext_pool_check.log" 2>&1; rc=$?
-  cat "$w/ext_pool_check.log"
-  [ "$rc" = 0 ] || fail "extlib: a lowered class outgrows a pool of the arm library (harness/ext_pool_check.sh exit $rc; the FAIL line above names the pool)"
-  sh "$HARNESS/ext_pool_check.sh" --self-test > "$w/ext_pool_selftest.log" 2>&1; rc=$?
-  tail -n 1 "$w/ext_pool_selftest.log"
-  [ "$rc" = 0 ] || { cat "$w/ext_pool_selftest.log"; fail "extlib: the self-test of harness/ext_pool_check.sh failed"; }
-
-  say "extlib: each patch $EXTLIB_PROBES/pextlib_*.pd, native vs wasm32 under wasmtime (bit for bit)"
-  for p in "$EXTLIB_PROBES"/pextlib_*.pd; do
-    b=$(basename "$p" .pd)
-    nprobe=$((nprobe + 1))
-    seed=""
-    grep -q 'noise~' "$p" && seed="--noise-seed=1"
-    # shellcheck disable=SC2086
-    "$bin" -c -fcompat=pdlang -march=x86-64 $seed "--ext-path=$EXT_CORE_DESCRIPTORS" "$p" -o "$w/$b.n.o" \
-      || fail "extlib: $b: native compile failed"
-    gcc -O2 -o "$w/$b.host" "$HARNESS/pdlang_ctx_shim.c" "$w/$b.n.o" "$w/lib/native/libpdlang_ext.a" -lm \
-      || fail "extlib: $b: native link failed"
-    "$w/$b.host" "$w/$b.n.f32" 48000 512 94 > /dev/null 2> "$w/$b.n.err" || fail "extlib: $b: native run failed"
-    # shellcheck disable=SC2086
-    "$bin" -c -fcompat=pdlang $seed --target=wasm32 "--ext-path=$EXT_CORE_DESCRIPTORS" "$p" -o "$w/$b.w.o" \
-      || fail "extlib: $b: wasm32 compile failed"
-    "$WASI_CLANG" --target="$WASI_TARGET" --sysroot="$WASI_SYSROOT" -O2 -DBS=512 -DNBLK=94 -DPDLANG_PRINT_HOOK \
-      -o "$w/$b.wasm" "$HARNESS/pdlang_ctx_shim_wasm.c" "$w/$b.w.o" "$w/lib/wasm32/libpdlang_ext.a" -lsetjmp \
-      || fail "extlib: $b: wasm32 link failed"
-    "$WASMTIME" run "$w/$b.wasm" > "$w/$b.w.f32" 2> "$w/$b.w.err" || fail "extlib: $b: wasm32 run failed (see $w/$b.w.err)"
-    cmp -s "$w/$b.n.f32" "$w/$b.w.f32" || fail "extlib: $b: the native and wasm32 renders differ ($w)"
-    extlib_audible "$w/$b.n.f32" || fail "extlib: $b: a channel of the render is silent"
-    cmp -s "$w/$b.n.err" "$w/$b.w.err" || fail "extlib: $b: the print lines of the native and wasm32 runs differ ($w)"
-    case "$b" in
-      *choice*) grep -q 'label=pdlang_post' "$w/$b.w.err" \
-        || fail "extlib: $b: the wasm32 run never posted (the heap-full path was not reached)" ;;
-    esac
-    echo "extlib: $b: native == wasm32 (bit for bit), audible, $(grep -c 'pdlang_host_print' "$w/$b.w.err") print lines"
-  done
-  [ "$nprobe" -ge 4 ] || fail "extlib: only $nprobe patches $EXTLIB_PROBES/pextlib_*.pd (at least 4)"
-
-  say "extlib: an lrshift~ patch compiled for thumbv7em (OWL flags) links with the arm library (linked, not run: D16)"
-  p="$EXTLIB_PROBES/pextlib_c_lrshift_phasor.pd"
-  "$bin" -c -emit-header -fcompat=pdlang --target=thumbv7em-none-eabihf -fmath=host -fprecision=single \
-    "--ext-path=$EXT_CORE_DESCRIPTORS" "$p" -o "$w/ext_arm.o" \
-    || fail "extlib: the thumbv7em compile of the lrshift~ patch failed"
-  "$ARM_GCC" "${ARM_FLAGS[@]}" -O2 -Wl,--gc-sections -Wl,--no-warnings -Wl,--no-warn-execstack -o "$w/ext_arm.elf" \
-    "$HARNESS/pdlang_ctx_shim.c" "$w/ext_arm.o" "$w/lib/arm/libpdlang_ext.a" -lm > "$w/ext_arm.link.log" 2>&1 \
-    || { cat "$w/ext_arm.link.log"; fail "extlib: the thumbv7em link failed"; }
-  "$ARM_GNU_BIN/arm-none-eabi-size" "$w/ext_arm.elf"
-  grep -q 'libpdlang_ext.a' "$w/ext_arm.h" && grep -q 'lrshift_tilde_setup' "$w/ext_arm.h" \
-    || fail "extlib: the header of the thumbv7em object does not name the library and the setup symbol"
-  "$bin" -c -emit-header -fcompat=pdlang -march=x86-64 "--ext-path=$EXT_CORE_DESCRIPTORS" "$p" -o "$w/ext_nat.o" \
-    || fail "extlib: the native -emit-header failed"
-  printf '#include "%s"\nint main(void) { return 0; }\n' "$w/ext_nat.h" > "$w/hdr.c"
-  gcc -fsyntax-only -Wall -Werror -I "$ROOT/include" "$w/hdr.c" || fail "extlib: the header of the lrshift~ patch is not C"
-  g++ -fsyntax-only -Wall -Werror -I "$ROOT/include" -x c++ "$w/hdr.c" || fail "extlib: the header of the lrshift~ patch is not C++"
-  echo "extlib wall time: $(( $(date +%s) - t0 )) s"
-  echo "extlib: PASS ($nprobe patches equal bit for bit native vs wasm32 under wasmtime; the library builds for native, wasm32 and arm; the arm library has no stdio, heap or syscall reference and its shim state is $s_size bytes; the built-in classes fit the arm pools (ext_pool_check.sh); the shim's formatter equals vsnprintf; the lrshift~ patch links for thumbv7em; -emit-header names the externals)"
-}
-
-extlib () {
-  versions
-  cd "$SRC" || fail "cannot cd to $SRC"
-  say "cargo build"
-  cargo build || fail "cargo build failed"
-  BIN="$CARGO_TARGET_DIR/debug/pdlang"
-  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
-  cd "$ROOT" || fail "no repo root"
-  extlib_run "$BIN"
-  say "extlib tier: PASS"
-}
-
 # cyclone-ext: GATED, but NOT a leg of `quick` or `full` (they never read the cyclone repo): the cyclone externals
 # library, the repo pdlang-cyclone, mounted read-only by ci/container.sh from PDLANG_CYCLONE_SRC (ci/README.md "Inputs").
 #   1. The mount must exist, and the git tree of its files must be the one ci/cyclone.pin names (the tree, not a commit:
@@ -1021,7 +884,7 @@ extlib () {
 #   2. `make -C <repo> check PDLANG=<this tree> O=<scratch>`: the repo's provenance, its descriptors regenerated through
 #      harness/ext_descgen.py --manifest and equal byte for byte to the committed ones, its classes created in libpd
 #      with their descriptors' lets, and its library built for native, wasm32 and arm (externals/build.sh --classes).
-#      Then harness/ext_pool_check.sh --classes over the repo's classes (its manifest, include dirs and descriptors) against
+#      Then externals/ext_pool_check.sh --classes over the repo's classes (its manifest, include dirs and descriptors) against
 #      the arm shim's pools, with the outgrown pools the repo records (--known <repo>/tests/arm-pools-known.txt): any other
 #      pool outgrown, or a known one grown past its recorded use, fails naming the pool, which a tampered copy of the
 #      descriptors (the object pool) and of externals/build.sh (MAX_SIG one below the use) must show.
@@ -1033,7 +896,7 @@ extlib () {
 #      (PDLANG_EXT_SETUPS from its manifest, PDLANG_EXT_SRC / PDLANG_EXT_INC: harness/plibpd.py).
 #   4. Each patch of its tests/lib (`avg~` from phasor~ and noise~) compiled with --ext-path and linked with the repo's
 #      library and the shim alone (externals/build.sh --shim-only) renders natively and on wasm32 under $WASMTIME the
-#      same bits, both channels audible, with the same print lines (extlib's check). Without --ext-path the avg~ patch
+#      same bits, both channels audible, with the same print lines. Without --ext-path the avg~ patch
 #      is refused as an unknown class (the compiler embeds no cyclone class); with it, compiled for thumbv7em with the
 #      OWL flags, it links with the repo's arm library and the arm shim, and its -emit-header names avg~ as loaded.
 CYCLONE_PIN="$ROOT/ci/cyclone.pin"
@@ -1091,15 +954,15 @@ cyclone_ext () {
     || { tail -n 40 "$w/make.log"; fail "cyclone-ext: make check failed in the cyclone repo ($w/make.log)"; }
   grep -E '^(check|check-[a-z]+|descriptors): |^externals/build.sh ' "$w/make.log"
 
-  say "cyclone-ext: the cyclone classes fit the pools of the arm shim (harness/ext_pool_check.sh --classes, the repo's known outgrown pools)"
+  say "cyclone-ext: the cyclone classes fit the pools of the arm shim (externals/ext_pool_check.sh --classes, the repo's known outgrown pools)"
   # the classes as the repo's `make lib` lists them (its Makefile), its include dirs, its descriptors
   awk -F '|' '!/^ *#/ && /\|/ { gsub(/ /, "", $1); gsub(/ /, "", $3); print $1 ":" $3 }' "$c/manifest.txt" > "$w/pool.classes.in"
   inc=$(awk '$1 == "include" && !/\|/ { for (i = 2; i <= NF; i++) printf " --inc %s/%s", root, $i }' root="$c" "$c/manifest.txt")
   # shellcheck disable=SC2086
-  sh "$HARNESS/ext_pool_check.sh" --known "$c/tests/arm-pools-known.txt" --classes "$w/pool.classes.in" --src "$c" $inc \
+  sh "$ROOT/externals/ext_pool_check.sh" --known "$c/tests/arm-pools-known.txt" --classes "$w/pool.classes.in" --src "$c" $inc \
     --desc-dir "$c/descriptors" > "$w/ext_pool_check.log" 2>&1; rc=$?
   cat "$w/ext_pool_check.log"
-  [ "$rc" = 0 ] || fail "cyclone-ext: a cyclone class outgrows a pool of the arm shim (harness/ext_pool_check.sh exit $rc; the FAIL line above names the pool)"
+  [ "$rc" = 0 ] || fail "cyclone-ext: a cyclone class outgrows a pool of the arm shim (externals/ext_pool_check.sh exit $rc; the FAIL line above names the pool)"
   # a tampered copy of the descriptors (the first class 4000 B) outgrows the object pool past the known use; a copy of
   # externals/build.sh with MAX_SIG one below the measured use fails the signals pool
   rm -rf "$w/pool_tampered"
@@ -1107,7 +970,7 @@ cyclone_ext () {
   b=$(head -n 1 "$w/pool.classes.in" | cut -d: -f1)
   sed 's/^size .*/size               4000/' "$c/descriptors/$b.desc" > "$w/pool_tampered/$b.desc"
   # shellcheck disable=SC2086
-  sh "$HARNESS/ext_pool_check.sh" --known "$c/tests/arm-pools-known.txt" --classes "$w/pool.classes.in" --src "$c" $inc \
+  sh "$ROOT/externals/ext_pool_check.sh" --known "$c/tests/arm-pools-known.txt" --classes "$w/pool.classes.in" --src "$c" $inc \
     --desc-dir "$w/pool_tampered" > "$w/ext_pool_tampered.log" 2>&1; rc=$?
   grep -E '^FAIL: object pool: ' "$w/ext_pool_tampered.log" && [ "$rc" = 1 ] \
     || { cat "$w/ext_pool_tampered.log"; fail "cyclone-ext: $b at size 4000 gave exit $rc and no FAIL line naming the object pool"; }
@@ -1115,7 +978,7 @@ cyclone_ext () {
   [ -n "$n" ] || fail "cyclone-ext: no signals line in $w/ext_pool_check.log"
   sed "s/-DMAX_SIG=[0-9][0-9]*/-DMAX_SIG=$((n - 1))/" "$ROOT/externals/build.sh" > "$w/pool_build.sh"
   # shellcheck disable=SC2086
-  EXT_POOL_BUILD_SH="$w/pool_build.sh" sh "$HARNESS/ext_pool_check.sh" --known "$c/tests/arm-pools-known.txt" \
+  EXT_POOL_BUILD_SH="$w/pool_build.sh" sh "$ROOT/externals/ext_pool_check.sh" --known "$c/tests/arm-pools-known.txt" \
     --classes "$w/pool.classes.in" --src "$c" $inc --desc-dir "$c/descriptors" > "$w/ext_pool_sig.log" 2>&1; rc=$?
   grep -E '^FAIL: signals of one instance: ' "$w/ext_pool_sig.log" && [ "$rc" = 1 ] \
     || { cat "$w/ext_pool_sig.log"; fail "cyclone-ext: MAX_SIG=$((n - 1)) gave exit $rc and no FAIL line naming the signals pool"; }
@@ -1505,9 +1368,8 @@ case "${1:-}" in
   model) model ;;
   ctlvec) shift; ctlvec "$@" ;;
   tests) tests ;;
-  extlib) shift; extlib "$@" ;;
   cyclone-ext) shift; cyclone_ext "$@" ;;
   inexact) shift; inexact "$@" ;;
   inexact-gate) shift; inexact_gate "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|model|ctlvec [control_vectors.py args]|tests|extlib|cyclone-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|model|ctlvec [control_vectors.py args]|tests|cyclone-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate}" >&2; exit 2 ;;
 esac

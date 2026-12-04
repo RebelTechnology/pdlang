@@ -48,8 +48,8 @@ uid:gid with `HOME` in scratch, so nothing becomes root-owned. Passed into the c
 `ci/run.sh` appends every harness process's hvcc reference-store events
 to `PDLANG_REFCACHE_STATS` and prints one per-kind summary line at exit: a path you set (inside the mounts) is
 used and left in place for `harness/refcache.py summary <file>`; unset, a temporary file in scratch is used and
-removed. Other knobs `ci/run.sh` reads (`BENCH_ARGS`, the probe-dir
-overrides `EXTLIB_PROBES`, ...) take effect only when set
+removed. Other knobs `ci/run.sh` reads (`BENCH_ARGS`, the bars
+`EXTSIG_BAR`, `EXT_PD_BAR`, ...) take effect only when set
 inside the container (`ci/container.sh run bash -c '... bash ci/run.sh <tier>'`).
 
 The central `.git` is not mounted, so `git` does not work inside the container from a linked
@@ -94,9 +94,8 @@ gives other ports.
 | `pdref-gate [--baseline FILE]` | The gated pdref leg, per mode of `PDREF_GATE_MODES` (see [Compatibility modes](#compatibility-modes)). `--baseline` is for testing the gate only. | yes | 10-16 s per mode; ~3 min with a cold cargo build |
 | `plibpd-gate [--baseline FILE]` | The driven OWL library leg, per mode. | yes | ~7 s per mode |
 | `fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']` | The FascinationMachine vs libpd leg, per mode. The options are for testing the gate only. | yes | ~8 s per mode |
-| `tests` | The compliance test suite (`tests/README.md`): `make -C tests validate check` with the debug `pdlang`, the build in `$SCRATCH_DIR/pdlang_tests/` (fresh each run, its log `pdlang_tests.log`) and the goldens in `$SCRATCH_DIR/pdlang_tests_golden/` (kept). Fails on a validate error, a FAIL or a missing result. Leg of `full`. | yes | ~2 s warm (debug build) |
-| `extlib` | The C externals library (`externals/build.sh native\|wasm32\|arm <outdir>`: the shim and the 3 built-in classes): `tests/patches/externals/pextlib_*.pd`'s `lrshift~` / `choice` patches render bit for bit equal natively and on wasm32 under wasmtime, an `lrshift~` patch links for thumbv7em, its `-emit-header` names the library; the arm library has no stdio / heap / syscall reference (`nm -u`), its shim state is below 100,000 B, the lowered classes fit the arm pools (`harness/ext_pool_check.sh`), and the shim's formatter equals `vsnprintf` (`harness/test_pdshim_fmt.c`). | yes | ~1 min warm (debug build) |
-| `cyclone-ext` | The cyclone externals library, the repo `pdlang-cyclone` mounted from `PDLANG_CYCLONE_SRC` (not part of `quick` or `full`, which never read it): fails when the mount is missing (naming `PDLANG_CYCLONE_SRC`) or its files make another git tree than `ci/cyclone.pin` (naming both); then the repo's `make check`, its classes against the arm shim's pools (`harness/ext_pool_check.sh --classes` with the repo's manifest and descriptors and `--known <repo>/tests/arm-pools-known.txt`: another pool outgrown, or a known one grown past its recorded use, fails naming the pool; a tampered copy of the descriptors and of `externals/build.sh` must fail naming the object and the signals pool), its `tests/signal` probes through `harness/ext_signal_check.py` (below) and its `tests/pd` rows through `pd_leg_run` (vs libpd running the real external, its `tests/baselines`) in both pd modes with `--ext-path=<repo>/descriptors` and the repo's C, and its `tests/lib` patches linked with the repo's library and the shim alone, native == wasm32 bit for bit, one linked for thumbv7em (below). Run it as `PDLANG_CYCLONE_SRC="$(realpath ../pdlang-cyclone)" bash ci/gate.sh cyclone-ext`. | yes | not timed here |
+| `tests` | The compliance test suite (`tests/README.md`): `make -C tests extlib` (the C externals library's own checks, below; its log `pdlang_tests.extlib.log`), then `make -C tests validate check` with the debug `pdlang`, the build in `$SCRATCH_DIR/pdlang_tests/` (fresh each run, its log `pdlang_tests.log`) and the goldens in `$SCRATCH_DIR/pdlang_tests_golden/` (kept). Fails on a validate error, a FAIL or a missing result. Leg of `full`. | yes | ~2 s warm (debug build) |
+| `cyclone-ext` | The cyclone externals library, the repo `pdlang-cyclone` mounted from `PDLANG_CYCLONE_SRC` (not part of `quick` or `full`, which never read it): fails when the mount is missing (naming `PDLANG_CYCLONE_SRC`) or its files make another git tree than `ci/cyclone.pin` (naming both); then the repo's `make check`, its classes against the arm shim's pools (`externals/ext_pool_check.sh --classes` with the repo's manifest and descriptors and `--known <repo>/tests/arm-pools-known.txt`: another pool outgrown, or a known one grown past its recorded use, fails naming the pool; a tampered copy of the descriptors and of `externals/build.sh` must fail naming the object and the signals pool), its `tests/signal` probes through `harness/ext_signal_check.py` (below) and its `tests/pd` rows through `pd_leg_run` (vs libpd running the real external, its `tests/baselines`) in both pd modes with `--ext-path=<repo>/descriptors` and the repo's C, and its `tests/lib` patches linked with the repo's library and the shim alone, native == wasm32 bit for bit, one linked for thumbv7em (below). Run it as `PDLANG_CYCLONE_SRC="$(realpath ../pdlang-cyclone)" bash ci/gate.sh cyclone-ext`. | yes | not timed here |
 | `inexact [--spec SPEC] [--rows FILE] [leg.py args]` | Report-only: the tolerance leg of the inexact build flags (`harness/inexact/leg.py`, `docs/DESIGN-inexact.md` section 4) on any spec, e.g. `libpd+fprecision=single`: the OWL map from `PDLANG_OWLPROG_SRC`, then each probe, OWL library row with a maths call (a `pdlang_*` import under `fmath=host`; under `fprecision=single` also a row whose object the flag changes) and FascinationMachine row rendered under SPEC (default `pdlang+fmath=host`) and its mode's default build, judged by `tolerance.py` against the kernel or patch-level limits; fails on a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT. `--owl-tables fallback` / `--err-scale K` run the negative control (not the device's map: every row whose import reaches its output must FAIL), `--libm powf,...` sends imports to libm. | no | ~30 s per spec warm |
 | `inexact-gate` | The inexact leg of `full`: `leg.py --gate` on `pdlang+fmath=host`, `libpd+fmath=host`, `hvcc+fmath=host`, `pdlang+fprecision=single`, `libpd+fprecision=single`, `pdlang+fprecision=single+fmath=host` and `libpd+fprecision=single+fmath=host`; also fails on a library / FM row without a patch-level limit that is not one of leg.py's `REPORT_ONLY`. Without `PDLANG_OWLPROG_SRC` there is no OWL map, so it skips the `fmath=host` specs (naming them) but still runs the two `fprecision=single` specs that need no map. | yes | ~100 s warm |
 | `fm-gate`, `plib-gate [plib_report.py args]` | The FascinationMachine / OWL library parity legs vs hvcc. | yes | not timed here |
@@ -151,7 +150,7 @@ In order, each leg failing the tier:
    `test-osc.pd` vs hvcc's C on native, wasm32 and thumbv7em: the rows of `tests/cases/hvsignal.mk`, and
    every box vanilla Pd 0.56-5 creates compiled per mode as `harness/forms/vanilla-0.56-5.tsv` says: the rows of
    `tests/cases/vanilla.mk`, below),
-   `extlib`, `fm-gate`, `plib-gate` (below).
+   `fm-gate`, `plib-gate` (below).
 
 ### Legs vs hvcc
 
@@ -267,12 +266,11 @@ In order, each leg failing the tier:
   probes per prefix; `--self-test` (run first) checks that leaving a `_zz` patch out makes the check name the classes it
   alone holds. Pd's own `extra/` classes the compiler embeds (`lrshift~`, `bob~`, `choice`) are the compliance suite's
   `tests/cases/externals.mk` rows, vs libpd running the real external.
-- **The descriptors of extlib.** The compiler embeds only Pd's `extra/` descriptors (`bob~`,
-  `choice`, `lrshift~`), which `externals/descriptors/` holds; every compile of the leg passes
-  `--ext-path=externals/descriptors` (`EXT_CORE_DESCRIPTORS` in `ci/run.sh` replaces the directory), the copies of the
-  built-in ones there leaving those classes built in (`docs/DESIGN-externals.md` 2.10). The compliance suite's
-  `tests/cases/externals.mk` rows compile with no `--ext-path` (the classes are built in) but for its two `_zz`
-  patches, built with `--ext-path=externals/descriptors` (their `EXT_PATH` arguments); its `tests/cases/extpath.mk`
+- **The built-in descriptors.** The compiler embeds only Pd's `extra/` descriptors (`bob~`,
+  `choice`, `lrshift~`), which `externals/descriptors/` holds; the copies of the built-in ones there leave those classes
+  built in when a compile passes `--ext-path=externals/descriptors` (`docs/DESIGN-externals.md` 2.10). The compliance
+  suite's `tests/cases/externals.mk` rows compile with no `--ext-path` (the classes are built in) but for its two `_zz`
+  patches and its `pextlib_*` patches, built with `--ext-path=externals/descriptors` (their `EXT_PATH` arguments); its `tests/cases/extpath.mk`
   rows (`loop~`) with `--ext-path=harness/testdata/extpath-cycle287/descriptors`.
 - **The externals' check vs libpd (`pd_leg_run`)**: the rows of an externals library (cyclone's: the pdlang-cyclone
   repo's `tests/pd`), run by `cyclone-ext`, against libpd running the real external, in libpd and pdlang mode, every
@@ -297,34 +295,32 @@ In order, each leg failing the tier:
   in the scratch copy of a probe put a Pd kernel that differs from libpd's in the last bits ahead of the external
   (`phasor~ 440` -> `*~ 3` -> `exp~` -> `delta~` measures 130.18 dB in libpd mode) and hold more than that (140); a
   silent row is a probe whose every signal is multiplied by `*~ 0`.
-- **extlib**: `externals/build.sh` for `native`, `wasm32` and `arm` (the shim and every built-in class, `build.sh classes`
-  checked against the descriptors of `externals/descriptors/`; the build exits 1 and names a class that does not compile for
-  the target). The leg then checks four things of the library itself: `harness/test_pdshim_fmt.c` (compiled with the host `gcc`;
+- **The C externals library (`make -C tests extlib`, run by the `tests` leg before `validate check`)**: the suite builds
+  `externals/build.sh`'s library for `native`, `wasm32` and `arm` once a run, in `<build>/extlib/<target>/` (the shim and
+  every built-in class; the build exits 1 and names a class that does not compile for the target), and links it into the
+  `-extlib`, `-extlib-wasm32` and `-extlib-thumbv7em` rows of `tests/cases/externals.mk` (`tests/README.md`): its
+  `pextlib_*` patches natively, on wasm32 under wasmtime bit for bit the native render (`exact`, `trace`; the `choice`
+  patch's heap-full post proves the shim's `longjmp` exit runs there), and for thumbv7em with the OWL flags, linked, its
+  `-emit-header` naming the library and compiling as C and C++ (`header`). `tests/tools/extlib.sh` then checks what judges
+  no row: `build.sh classes` equals the descriptors of `externals/descriptors/`, each library holds the shim and every
+  class, and four things of the library itself: `externals/test_pdshim_fmt.c` (compiled with the host `cc`;
   it includes `pdshim.c` under `-DPDSHIM_NO_STDIO`, so the formatter the arm library posts with is compared with `vsnprintf`
   on the formats of the shim and the classes, integers, strings and doubles, and `pdlang_ext_set_heap` past the pool must post
   once and be counted by `pdlang_ext_failed`); `arm-none-eabi-nm -u` over the arm `libpdlang_ext.a` must name none of `vsnprintf`,
   `snprintf`, `printf`, `puts`, `putchar`, `malloc`, `free`, `_write`, `_read`, `_close`, `_lseek`, `_sbrk`, `fopen` (the
-  link's `--specs=nosys.specs` stubs a missing syscall, so a link proves nothing here; the leg also prints the library's
+  link's `--specs=nosys.specs` stubs a missing syscall, so a link proves nothing here; the script also prints the library's
   other undefined names); `nm -S` gives the shim's state `S` in the arm `pdshim.o` below 100,000 bytes; and
-  `harness/ext_pool_check.sh` measures the use of the lowered classes in one native shim and checks it against the `-D` values
+  `externals/ext_pool_check.sh` measures the use of the lowered classes in one native shim and checks it against the `-D` values
   of the arm case of `externals/build.sh` (object pool = the largest class struct x the 32 instances of a patch, symbols and
   their characters, named methods of one class, signals and chain words of one instance), printing the table
   `pool | measured | arm value | headroom` and failing with a line that names a pool past its value; `--self-test` (also run
-  by the leg) lowers each value to one below the use and doctors a class size to 900, and must fail naming the pool. The same
+  by the script) lowers each value to one below the use and doctors a class size to 900, and must fail naming the pool. The same
   script measures an externals library kept outside the tree with `--classes FILE --src DIR [--inc DIR]... --desc-dir DIR`
   (the options `externals/build.sh --classes` takes; its arm build links beside the arm shim, so the pools are the same `-D`
   values), and `--known FILE` lets a library record a pool its classes are known to outgrow (`<pool label>|<measured>|<why>`:
   at or below that use a `KNOWN:` line, above it a failure); cyclone-ext runs it on the cyclone repo. The arm shim is
-  compiled with `-Werror` (`build.sh arm`), which makes GCC's `va_arg` type-promotion warning a build failure. Then each patch `tests/patches/externals/pextlib_*.pd` (`EXTLIB_PROBES`; at least 4: `lrshift~`
-  driven from `phasor~` / `noise~` / `sig~`, and a `choice` patch whose heap fills) is compiled with `-fcompat=pdlang`, linked
-  with the library and rendered natively (`harness/pdlang_ctx_shim.c`) and on wasm32 under wasmtime
-  (`harness/pdlang_ctx_shim_wasm.c`, built with `-DBS=512 -DNBLK=94 -DPDLANG_PRINT_HOOK`: a ctx with externals runs blocks of a
-  multiple of 64 frames, which the shim's default 480 is not). The two renders must be equal bit for bit with both channels
-  audible and the same print lines; the `choice` patch must post on wasm32, which proves the shim's `longjmp` exit runs
-  there (`docs/TOOLCHAIN.md`: the wasm32 flags). The native patch is built with `-march=x86-64`, because a fused multiply-add
-  on the host CPU would round the patch's own code differently from wasm32. An `lrshift~` patch is compiled for thumbv7em with
-  `-fmath=host -fprecision=single` and linked with `arm-none-eabi-gcc` (not run: D16), and the header written for it must
-  name `libpdlang_ext.a` and compile as C.
+  compiled with `-Werror` (`build.sh arm`), which makes GCC's `va_arg` type-promotion warning a build failure. The script's
+  work files are in `<build>/extlib/check/`; it needs no `pdlang`.
 - **cyclone-ext** (not a leg of `full`): the cyclone externals library kept in its own repo, `pdlang-cyclone`
   (`docs/DESIGN-externals.md` 2.10). `ci/container.sh` mounts `PDLANG_CYCLONE_SRC` read-only at `C_CYCLONE`; without it the leg
   fails with `cyclone-ext: the cyclone externals repo is not mounted: set PDLANG_CYCLONE_SRC ...`. The git tree of the mount's
@@ -340,7 +336,7 @@ In order, each leg failing the tier:
   `PDLANG_EXT_INC`: `harness/plibpd.py`); every compile of both checks reads `--ext-path=<repo>/descriptors`. Last, each
   patch of the repo's `tests/lib` (`avg~` from `phasor~` and `noise~`) compiled with `--ext-path=<repo>/descriptors`, linked
   with the repo's `libpdlang_cyclone.a` and `externals/build.sh <target> <dir> --shim-only`'s `libpdlang_shim.a`, must render
-  natively and on wasm32 under wasmtime the same bits, both channels audible, with the same print lines (extlib's check);
+  natively and on wasm32 under wasmtime the same bits, both channels audible, with the same print lines;
   the `avg~` patch compiled without `--ext-path` must be refused as `unknown object class 'avg~'` (the compiler embeds no
   cyclone class), and with it, for thumbv7em with the OWL flags, must link with the repo's arm library and the arm shim,
   its `-emit-header` naming `avg~` as loaded from `--ext-path`. The repo's `make check` also runs its census
