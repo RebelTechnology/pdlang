@@ -270,6 +270,42 @@ fn queue_lib(name: &str) -> Option<&'static str> {
     })
 }
 
+/// Puts a `[route <sel>]` in front of template `t`'s left inlet: its match outlet goes where the right inlet goes
+/// (through a `[t f]` when `float`: `ft1` is `A_FLOAT`, so a lone `ft1` is 0 and further atoms are dropped, as
+/// Pd's `pd_typedmess`), its reject outlet where the left inlet went.
+fn pd_inlet_method_front(mut t: Tmpl, sel: &str, float: bool) -> Tmpl {
+    let port = |t: &Tmpl, j: usize| t.objs.iter().position(|o| matches!(o, TObj::Inlet(k) if *k == j));
+    let (Some(i0), Some(i1)) = (port(&t, 0), port(&t, 1)) else {
+        return t;
+    };
+    let r = t.objs.len();
+    t.objs
+        .push(TObj::Obj("route".to_string(), vec![Arg::Sym(sel.to_string())]));
+    let hit = if float {
+        t.objs
+            .push(TObj::Obj("t".to_string(), vec![Arg::Sym("f".to_string())]));
+        t.conns.push((r, 0, r + 1, 0));
+        (r + 1, 0)
+    } else {
+        (r, 0)
+    };
+    let right: Vec<(usize, usize)> = t
+        .conns
+        .iter()
+        .filter(|c| c.0 == i1)
+        .map(|c| (c.2, c.3))
+        .collect();
+    for c in t.conns.iter_mut().filter(|c| c.0 == i0) {
+        c.0 = r;
+        c.1 = 1;
+    }
+    t.conns.push((i0, 0, r, 0));
+    for (d, di) in right {
+        t.conns.push((hit.0, hit.1, d, di));
+    }
+    t
+}
+
 /// Per node of the expanded graph: (canvas depth of the graph it is in, parse key)
 /// — hvcc's receiver priority order is (deeper first, then instantiation order).
 type QMeta = HashMap<usize, (u32, Vec<usize>)>;
@@ -443,6 +479,14 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
                 expansion_mode(&x, has_input || x.name == "tgl", p.compat.follows_pd())?
                     .expect("value objects expand")
             }
+        };
+        // A pd-mode `delay` / `metro` / `line` / `timer` has its right inlet's method by name (`ft1` / `bang2`,
+        // `super::msg::pd_inlet_method`): sent into the left inlet it is that inlet's message.
+        let t = match x.name.as_str() {
+            _ if !(p.compat.follows_pd() && x.kind == NodeKind::Object) => t,
+            "delay" | "metro" | "line" => pd_inlet_method_front(t, "ft1", true),
+            "timer" => pd_inlet_method_front(t, "bang2", false),
+            _ => t,
         };
         let org = origin
             .get(&x.index)

@@ -866,3 +866,50 @@ pub(super) fn bng_names_empty(n: &Node) -> bool {
     };
     name(4) && name(5)
 }
+
+/// What a further inlet's method does when it is sent by name into the left inlet (libpd / pdlang mode). Each
+/// further inlet of these classes is an `inlet_new(..., gensym("float" | "bang"), gensym("ft1" | "bang2"))`, so
+/// the class has the method itself and `[ft1 20(` into the left inlet is what `20` into the right inlet is:
+/// `delay` / `del` (`src/x_time.c:119`, the delay time), `metro` (`:203`, the period), `line` (`:332`, the ramp
+/// time), `timer` (`:390`, `bang2`: output the elapsed time). `ft1` is `A_FLOAT` (no argument is 0, further
+/// atoms are dropped); a symbol argument (Pd's "bad arguments" post) is not mapped.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum PdInletMethod {
+    /// A float into inlet 1.
+    Float(f32),
+    /// A bang into inlet 1.
+    Bang,
+}
+
+/// The further-inlet method a message `sel args` into the left inlet of a `class` names ([`PdInletMethod`]), with
+/// `arg0` its first argument (`None`: none, `Some(None)`: not a float). `None` when `sel` is none of the class's.
+pub(crate) fn pd_inlet_method(
+    class: &str,
+    sel: &str,
+    arg0: Option<Option<f32>>,
+) -> Option<PdInletMethod> {
+    match (class, sel) {
+        ("delay" | "del" | "metro" | "line", "ft1") => match arg0 {
+            None => Some(PdInletMethod::Float(0.0)),
+            Some(Some(v)) => Some(PdInletMethod::Float(v)),
+            Some(None) => None,
+        },
+        ("timer", "bang2") => Some(PdInletMethod::Bang),
+        _ => None,
+    }
+}
+
+/// [`pd_inlet_method`] on a static-schedule message.
+pub(crate) fn pd_inlet_method_m(class: &str, msg: &[MAtom]) -> Option<MAtom> {
+    let [MAtom::Sym(sel), rest @ ..] = msg else {
+        return None;
+    };
+    let arg0 = rest.first().map(|a| match a {
+        MAtom::F(v) => Some(*v),
+        _ => None,
+    });
+    Some(match pd_inlet_method(class, sel, arg0)? {
+        PdInletMethod::Float(v) => MAtom::F(v),
+        PdInletMethod::Bang => MAtom::Bang,
+    })
+}

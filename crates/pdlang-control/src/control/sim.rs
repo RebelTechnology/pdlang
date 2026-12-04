@@ -171,6 +171,8 @@ pub(super) struct Sim<'a> {
     pub(super) line_static: bool,
     /// Each modelled `line`'s state, from the first message into it.
     pub(super) pd_lines: HashMap<usize, super::pdctlline::PdLineSt>,
+    /// In the pd modes, each `line~`'s `x_inletvalue` (its right inlet's ramp time) once a float set it (absent: 0).
+    pub(super) pd_line_in: HashMap<usize, f32>,
     /// The Pd time of each dispatch of `disp` (Pd units, `pd_time_u` over its parents), filled in as
     /// `Sim::pd_now` reads them: a long ramp's tick chain is as deep as it has ticks.
     pub(super) disp_now: Vec<f64>,
@@ -2179,6 +2181,12 @@ impl<'a> Sim<'a> {
                 ),
             ));
         }
+        // A further inlet's method sent by name into the left inlet (`[ft1 20(` into `delay`) is that inlet's message.
+        if inlet == 0 && n.kind == NodeKind::Object && self.patch.compat.follows_pd() {
+            if let Some(m) = super::msg::pd_inlet_method_m(&n.name, msg) {
+                return self.send_inner(node, 1, &[m], cur, ops, depth);
+            }
+        }
         // A bang into a pd-mode class with no bang method whose expansion would pass it on (`moses`): Pd's post.
         if inlet == 0 && matches!(msg.first(), Some(MAtom::Bang)) && self.patch.compat.follows_pd()
         {
@@ -2486,6 +2494,9 @@ impl<'a> Sim<'a> {
             "line~" => {
                 if inlet > 1 {
                     return Err(cerr(n, &format!("line~ has no inlet {}", inlet)));
+                }
+                if self.patch.compat.follows_pd() {
+                    return self.pd_line_tilde(node, inlet, msg, ops);
                 }
                 // sLine_onMessage ignores letIn (HvSignalLine.c:44-46).
                 match (msg.first(), msg.get(1)) {
