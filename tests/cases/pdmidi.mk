@@ -18,7 +18,7 @@
 # - pmido_raw: midiout, floats into the data inlet and a port into the right inlet. The abstraction sends the port on
 #   its own send, __hv_midioutport (0x165707e4), at load and on each port float; Pd has no such message (it passes
 #   the port with each byte), so those lines are left out (`trace-extra`). The port itself is not compared.
-# - pmido_rawlist (negative, `trace-differs`): a list `144 60 100` into midiout. Pd sends each float as a byte, three
+# - pmido_rawlist (negative, `trace-differs`): a list `[list 144 60 100(` into midiout. Pd sends each float as a byte, three
 #   lines `send 0x6511de55: 144` ...; the abstraction sends the list whole, one line `send 0x6511de55: 144 60 100`
 #   (and the port line at load).
 # - pmido_clip (negative, `trace-differs`): out-of-range and fractional values into each class. Pd's lines are
