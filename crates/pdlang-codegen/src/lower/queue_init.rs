@@ -886,6 +886,9 @@ pub(super) struct QueueRt<'ctx> {
     /// word ([`gui_input_word`]) and its clip; empty without the flag or without a ctx (`pdlang_gui_input` /
     /// `pdlang_box_click` then refuse every call).
     pub(super) gui_in: Vec<GuiInEntry>,
+    /// `-fhost-gui`: the plan's symbol table (`QueuePlan::syms`) when an input entry takes a symbol atom:
+    /// `pdlang_gui_input` looks it up there (`pdlang_q_symid`, shared with `pdlang_send`). Empty otherwise.
+    pub(super) gui_syms: Vec<String>,
     /// Cycle 58: the parameter descriptor (exported by the ctx ABI only, `pdlang_param_info`).
     pub(super) params: Vec<pdlang_control::control::HostParam>,
     /// The queue block's layout, for the word of a plan cell ([`QLayout::cw`]).
@@ -1531,9 +1534,16 @@ pub(super) fn build_queue_init<'ctx>(
                     g.index,
                     gui_input_word(g.target, g.mask, g.trunc, g.click),
                     g.range,
+                    g.kinds,
                 )
             })
             .collect()
+    } else {
+        Vec::new()
+    };
+    // `pdlang_gui_input` looks a symbol atom up in the plan's table where a box takes one (`symbolatom`, `listbox`).
+    let gui_syms = if gui_in.iter().any(|g| g.3 & 2 != 0) {
+        q.syms.clone()
     } else {
         Vec::new()
     };
@@ -1620,6 +1630,7 @@ pub(super) fn build_queue_init<'ctx>(
         send_atoms: q.host_atoms(),
         send_syms,
         gui_in,
+        gui_syms,
         params: q.params.clone(),
         lay: lay.clone(),
         sig_words: Vec::new(),
@@ -4075,7 +4086,7 @@ pub(super) fn build_queue_push<'ctx>(
         ptrt.into(),
         i32t.into(),
     ];
-    let hdr_arg = !host_sel_table(q).is_empty();
+    let hdr_arg = !host_sel_table(q).is_empty() || gui_typed_headers(q);
     if hdr_arg {
         params.push(i32t.into());
     }
@@ -4155,8 +4166,8 @@ pub(super) fn host_index_table(q: &pdlang_control::control::QueuePlan) -> Vec<i3
 }
 
 /// A `-fhost-gui` input entry at run time ([`QueueRt::gui_in`]): the box's table index, its index word
-/// ([`gui_input_word`]) and its clip.
-pub(super) type GuiInEntry = (u32, i32, Option<(f32, f32)>);
+/// ([`gui_input_word`]), its clip and the kinds of atom it takes (`QGuiIn::kinds`: bit 0 a float, bit 1 a symbol).
+pub(super) type GuiInEntry = (u32, i32, Option<(f32, f32)>, u32);
 
 /// Bit 29 of a `-fhost-gui` index word ([`gui_input_word`]): a `msg` box, which only `pdlang_box_click` queues to.
 pub(super) const GUI_WORD_CLICK: u32 = 1 << 29;
@@ -4182,13 +4193,27 @@ pub(super) fn gui_input_word(target: u32, mask: u32, trunc: bool, click: bool) -
     w as i32
 }
 
+/// Does a `-fhost-gui` input target take a message whose header is not floats only or the bang (a `symbolatom`'s
+/// symbol, a `listbox`'s atoms)? Then `pdlang_q_push` takes the header `pdlang_gui_input` builds from the atoms.
+fn gui_typed_headers(q: &pdlang_control::control::QueuePlan) -> bool {
+    use pdlang_control::control::QTarget;
+    q.targets.iter().any(|tg| {
+        tg.gui_in.is_some()
+            && tg
+                .host_hdrs
+                .iter()
+                .any(|h| *h != QTarget::host_header(*h & 0xff))
+    })
+}
+
 /// The second kind table of `pdlang_send` (docs/DESIGN-host-abi.md section 5): `(target, header)` of every host
 /// target's arm whose message is not floats only or the bang (a symbol anywhere, `symbol S`, a selector,
 /// `QTarget::host_sym_header`; in hvcc mode also a bang element among others), in target order. Such a message is
 /// taken iff its target and header are a pair of it. Empty for a plan with no such arm (every plan at
 /// `--host-atoms=float`). Past `--max-host-atoms` 4 a symbol-led arm's header holds no id: its entry is one per
 /// (header, atom 0's id) of `QTarget::host_sels`, the third field the id, which the message's word 0 must hold
-/// (its f32 value); every other entry's third field is `None`.
+/// (its f32 value); every other entry's third field is `None`. A `-fhost-gui` input target is not listed:
+/// `pdlang_send` never finds one ([`gui_typed_headers`]).
 pub(super) fn host_sel_table(
     q: &pdlang_control::control::QueuePlan,
 ) -> Vec<(u32, u32, Option<u32>)> {
@@ -4196,7 +4221,7 @@ pub(super) fn host_sel_table(
     q.targets
         .iter()
         .enumerate()
-        .filter(|(_, tg)| tg.host.is_some())
+        .filter(|(_, tg)| tg.host.is_some() && tg.gui_in.is_none())
         .flat_map(|(k, tg)| {
             tg.host_hdrs
                 .iter()

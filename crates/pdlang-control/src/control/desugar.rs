@@ -1875,8 +1875,17 @@ pub fn binop_arg_warnings_named(patch: &Patch) -> Vec<Warning> {
 /// a box pdlang refuses ([`neverfire::never_fires`]).
 ///
 /// Last, every mode: the boxes [`drop_inert_boxes`] drops.
+///
+/// Under `-fhost-gui` before the lowering set the box table (`host::gui_table_pending`: the driver's receive checks),
+/// the passes do not know which boxes the host addresses: their warnings are kept from the output, and the lowering's
+/// own run, which knows them, emits its own.
 pub fn desugar_gui(patch: &Patch) -> Patch {
-    drop_inert_boxes(neverfire::never_fires(patch, desugar_gui_rewrites(patch)))
+    let run = || drop_inert_boxes(neverfire::never_fires(patch, desugar_gui_rewrites(patch)));
+    if super::host::gui_table_pending() {
+        super::warn::collect(run).0
+    } else {
+        run()
+    }
 }
 
 mod neverfire;
@@ -1941,7 +1950,9 @@ fn desugar_gui_rewrites(patch: &Patch) -> Patch {
             &lower_pd_sends(&lower_pd_msg_dollar0(&lower_pd_dollar0_msgs(&p))),
         ))),
     ));
-    super::host::lower_listed_bngs(super::host::start_listed_sliders(p))
+    super::host::lower_listed_atom_boxes(super::host::lower_listed_bngs(
+        super::host::start_listed_sliders(p),
+    ))
 }
 
 /// libpd / pdlang mode: each message-box token that is a constant once its `$0` is realised
@@ -2874,7 +2885,8 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
     let has_in = |i: usize| patch.edges.iter().any(|e| e.dst_node == i);
     let has_out = |i: usize| patch.edges.iter().any(|e| e.src_node == i);
     // `-fhost-gui`: the listed boxes whose value is reported (none without the flag); an old dial only with an outgoing
-    // connection, which its lowering (`dial::lower_pd_dials`) needs: one without stays inert as without the flag.
+    // connection, which its lowering (`dial::lower_pd_dials`) needs: one without stays inert as without the flag; an
+    // atom box only where `host::lower_listed_atom_boxes` lowers it.
     let listed: HashSet<usize> = super::host::displayed_gui_nodes()
         .into_iter()
         .filter(|&i| {
@@ -2883,6 +2895,7 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
                     .node(i)
                     .is_some_and(|n| dial::PD_DIALS.contains(&n.name.as_str()))
         })
+        .filter(|&i| super::host::atom_box_lowered(patch, i))
         .collect();
     let mut cands: Vec<Cand> = Vec::new();
     for n in &patch.nodes {

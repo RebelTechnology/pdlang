@@ -7,12 +7,10 @@
 # their index in the canvas's gl_list, each box's value read from its struct after every tick, a display line after
 # each tick's console lines for each box whose value changed, every value box after the first tick).
 #
-# The `#off` rows are written but not enabled (each line behind `#off`; removing the prefix enables the row): they
-# need a user action or a displayed value not lowered yet (docs/DESIGN-host-gui.md section 6, G3c: the symbol and
-# list boxes, phg_atoms); the rows on need the displayed value (G2), the user action of the float boxes and the msg
-# click (G3a), and the bng, the old dials and a tgl with its init flag (G3b). A `#off` row names no
-# golden, so `make golden` skips them: `make golden/libpd-gui/<patch>.out` renders one. The HOST_GUI arguments are
-# on: `make validate` checks them against the `#off` rows.
+# Every row is on (none is `#off`): they need the displayed value (docs/DESIGN-host-gui.md section 6, G2), the user
+# action of the float boxes and the msg click (G3a), the bng, the old dials and a tgl with its init flag (G3b), and
+# the symbol and list boxes (G3c). ELSE's `knob` has no row: the GUI oracle does not load ELSE, so its user action
+# and value are judged by lower/abi/hostgui_tests.rs.
 #
 # What each golden's trace holds (docs/DESIGN-host-gui.md section 3; each patch's audio is silence):
 # - phg_bng: a click bangs (`B: bang`, `gui 0: bang`); two clicks in one block print two bangs and one display line;
@@ -25,8 +23,13 @@
 #   hradio's inlet through [r rin] holds 2.7 and reports it.
 # - phg_hdl, phg_vdl: the old dials: `<old> 0` / `<new> 1` pairs (vdl's single change: `<new> 1` only); the value
 #   reported is the selected cell.
-# - phg_atoms: floatatom (not clipped), symbolatom, listbox (floats and symbols); a float into the symbolatom is
-#   refused.
+# - phg_atoms: the first block shows `gui 0: 0`, the symbolatom's empty symbol (`gui 2: `) and the listbox's no atoms
+#   (`gui 4:`); then the floatatom (not clipped: -200000), the symbolatom (`Y: symbol hello`, `Y: symbol world`;
+#   `world` again outputs, no display line) and the listbox (`L: 1 2 x`, `L: list a b`, `L: 7`, `L: 1 a 2 b`, a
+#   lone symbol `L: symbol x`), each with its display line. A loadbang's `symbol ...` messages into a `[symbol]`'s
+#   right inlet (it never outputs) name every symbol the events send, so they are in the plan's symbol table;
+#   refused: a float and the unknown `nope` into the symbolatom, 5 atoms (past --max-host-atoms 4) and `nope` into
+#   the listbox.
 # - phg_vu: rms and peak through [r vin] / [r vpk], dB rounded to hundredths, one line of both; input refused.
 # - phg_coal: three inputs in one block, one display line of the last; a change and change back, none.
 # - phg_msg: `foo $1 $2` clicked posts `error: $2: argument number out of range` and sends `foo 0 0`; `bar 0`; a
@@ -95,9 +98,9 @@ phg_vdl-libpd phg_vdl-pdlang: golden/libpd-gui/phg_vdl.out
 	exact $@ $^
 	trace $@ $^
 
-#offphg_atoms-libpd phg_atoms-pdlang: golden/libpd-gui/phg_atoms.out
-#off	exact $@ $^
-#off	trace $@ $^
+phg_atoms-libpd phg_atoms-pdlang: golden/libpd-gui/phg_atoms.out
+	exact $@ $^
+	trace $@ $^
 
 phg_vu-libpd phg_vu-pdlang: golden/libpd-gui/phg_vu.out
 	exact $@ $^

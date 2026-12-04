@@ -718,3 +718,192 @@ fn the_bng_is_one_call_per_banging_process_call_and_a_dials_float_is_clipped() {
         );
     }
 }
+
+/// The G3c probe: a `symbolatom` (box 0), a `listbox` (1), an ELSE `knob` of range 100..0 (2) into an `nbx` (3),
+/// a `knob` in its infinite mode (4, argument 12 `x_circular` 2), and a loadbang's `[symbol hello(` into a
+/// `[symbol]`'s right inlet (5-7), which names `hello` in the plan's symbol table (the `[symbol]` never outputs).
+/// Nothing prints: the report shows each box's value.
+const G3C: &str = "#N canvas 0 0 600 400 12;
+#X symbolatom 20 20 10 0 0 0 - - - 0;
+#X listbox 20 50 20 0 0 0 - - - 0;
+#X obj 20 80 knob 50 100 0 0 0 empty empty;
+#X obj 20 140 nbx 5 14 -1e+37 1e+37 0 0 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256;
+#X obj 120 80 knob 50 0 127 0 0 empty empty #dfdfdf #7c7c7c #000000 1 2;
+#X obj 200 20 loadbang;
+#X msg 200 50 symbol hello;
+#X obj 200 80 symbol;
+#X connect 2 0 3 0;
+#X connect 5 0 6 0;
+#X connect 6 0 7 1;
+#X connect 7 0 0 0;
+";
+
+/// One atom a typed `pdlang_host_gui` call reported.
+#[derive(Debug, PartialEq)]
+enum Seen {
+    F(f32),
+    S(String),
+}
+
+thread_local! {
+    /// The typed `pdlang_host_gui` calls of the running test: (index, the atoms).
+    static TYPED_SEEN: std::cell::RefCell<Vec<(i32, Vec<Seen>)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The test's `pdlang_host_gui` for typed atoms: records each float and each symbol's string.
+extern "C" fn typed_hook(_ctx: *mut u8, index: i32, _ts: u32, atoms: *const Atom, n: i32) {
+    // SAFETY: the module passes `n` atoms at `atoms`, valid during the call, a symbol's string NUL-terminated.
+    let a = unsafe { std::slice::from_raw_parts(atoms, n as usize) };
+    let v = a
+        .iter()
+        .map(|x| match x.ty {
+            1 => Seen::F(x.f),
+            2 => {
+                assert!(!x.s.is_null(), "a symbol atom's string");
+                Seen::S(
+                    unsafe { std::ffi::CStr::from_ptr(x.s) }
+                        .to_string_lossy()
+                        .into_owned(),
+                )
+            }
+            t => panic!("atom type {t}"),
+        })
+        .collect();
+    TYPED_SEEN.with(|s| s.borrow_mut().push((index, v)));
+}
+
+/// The atom boxes and ELSE's `knob` under `-fhost-gui` (docs/DESIGN-host-gui.md section 3), JIT-run in libpd and
+/// pdlang mode: the first call reports the `symbolatom`'s empty symbol, the `listbox`'s no atoms and each float
+/// box's 0. `pdlang_gui_input` takes a symbol the plan names into the `symbolatom` and answers 0 for one it does not
+/// name, a float, no atoms and two atoms; the `listbox` takes a list of floats and symbols and answers 0 past
+/// `--max-host-atoms` (5 atoms), for no atoms and for an unknown symbol; a `knob`'s float is clipped to its range
+/// given in either order (150 -> 100, -5 -> 0) and output (the `nbx` it feeds shows it), not clipped in the infinite
+/// mode. A value set again is not reported again; a one-symbol list is the symbol.
+#[test]
+fn the_atom_boxes_take_symbols_and_lists_and_a_knobs_float_is_clipped() {
+    use inkwell::targets::{InitializationConfig, Target};
+    Target::initialize_native(&InitializationConfig::default()).expect("native target");
+    type SizeFn = unsafe extern "C" fn() -> i32;
+    type InitFn = unsafe extern "C" fn(*mut u8, f64);
+    type ProcFn = unsafe extern "C" fn(*mut u8, *const *mut f32, i32);
+    type InputFn = unsafe extern "C" fn(*mut u8, i32, f64, *const Atom, i32) -> i32;
+    let fl = |v: f32| Atom {
+        ty: 1,
+        f: v,
+        s: std::ptr::null(),
+    };
+    let sy = |s: &'static std::ffi::CStr| Atom {
+        ty: 2,
+        f: 0.0,
+        s: s.as_ptr(),
+    };
+    let s = |x: &str| Seen::S(x.to_string());
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let ctx = Context::create();
+        let m = ctx_module(&ctx, "phg_g3c.pd", G3C, mode, true);
+        let ee = m
+            .create_jit_execution_engine(inkwell::OptimizationLevel::None)
+            .expect("jit");
+        let f = m
+            .get_function("pdlang_host_gui")
+            .expect("imports pdlang_host_gui");
+        ee.add_global_mapping(&f, typed_hook as *const () as usize);
+        // SAFETY: the signatures of include/pdlang.h.
+        let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+        let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+        let process = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+        let input = unsafe { ee.get_function::<InputFn>("pdlang_gui_input") }.unwrap();
+        let sz = unsafe { size.call() } as usize;
+        let mut ctxbuf = vec![0u128; sz.div_ceil(16)];
+        let cp = ctxbuf.as_mut_ptr() as *mut u8;
+        let mut l = vec![0f32; 64];
+        let mut r = vec![0f32; 64];
+        let chans = [l.as_mut_ptr(), r.as_mut_ptr()];
+        unsafe { init.call(cp, 48000.0) };
+        let run = || {
+            TYPED_SEEN.with(|s| s.borrow_mut().clear());
+            unsafe { process.call(cp, chans.as_ptr(), 64) };
+            TYPED_SEEN.with(|s| std::mem::take(&mut *s.borrow_mut()))
+        };
+        assert_eq!(
+            run(),
+            vec![
+                (0, vec![s("")]),
+                (1, vec![]),
+                (2, vec![Seen::F(0.0)]),
+                (3, vec![Seen::F(0.0)]),
+                (4, vec![Seen::F(0.0)]),
+            ],
+            "{:?}: the first call: the empty symbol, no atoms, the floats' 0",
+            mode
+        );
+        let send = |i: i32, atoms: &[Atom]| unsafe {
+            input.call(cp, i, 0.0, atoms.as_ptr(), atoms.len() as i32)
+        };
+        let refused: [(i32, Vec<Atom>, &str); 8] = [
+            (0, vec![sy(c"nope")], "a symbol the plan does not name"),
+            (0, vec![fl(1.0)], "a float into the symbolatom"),
+            (0, vec![], "no atoms into the symbolatom"),
+            (
+                0,
+                vec![sy(c"hello"), sy(c"hello")],
+                "two atoms into the symbolatom",
+            ),
+            (
+                1,
+                (0..5).map(|k| fl(k as f32)).collect(),
+                "5 atoms into the listbox",
+            ),
+            (1, vec![], "no atoms into the listbox"),
+            (1, vec![fl(1.0), sy(c"nope")], "an unknown symbol in a list"),
+            (2, vec![sy(c"hello")], "a symbol into the knob"),
+        ];
+        for (i, a, what) in &refused {
+            assert_eq!(send(*i, a), 0, "{:?}: {}", mode, what);
+        }
+        assert!(
+            run().is_empty(),
+            "{:?}: a refused input changes nothing",
+            mode
+        );
+        assert_eq!(send(0, &[sy(c"hello")]), 1, "{:?}: the symbolatom", mode);
+        assert_eq!(
+            send(1, &[fl(1.0), sy(c"hello"), fl(-2.5), fl(4.0)]),
+            1,
+            "{:?}: a list of 4",
+            mode
+        );
+        assert_eq!(send(2, &[fl(150.0)]), 1);
+        assert_eq!(send(4, &[fl(1000.0)]), 1);
+        assert_eq!(
+            run(),
+            vec![
+                (0, vec![s("hello")]),
+                (
+                    1,
+                    vec![Seen::F(1.0), s("hello"), Seen::F(-2.5), Seen::F(4.0)]
+                ),
+                (2, vec![Seen::F(100.0)]),
+                (3, vec![Seen::F(100.0)]),
+                (4, vec![Seen::F(1000.0)]),
+            ],
+            "{:?}: the symbol, the list, the clipped knob and its output, the infinite knob",
+            mode
+        );
+        assert_eq!(send(0, &[sy(c"hello")]), 1);
+        assert_eq!(send(1, &[sy(c"hello")]), 1);
+        assert_eq!(send(2, &[fl(-5.0)]), 1);
+        assert_eq!(
+            run(),
+            vec![
+                (1, vec![s("hello")]),
+                (2, vec![Seen::F(0.0)]),
+                (3, vec![Seen::F(0.0)])
+            ],
+            "{:?}: the same symbol again (no call), a one-symbol list, the knob's other end",
+            mode
+        );
+        assert_eq!(send(1, &[sy(c"hello")]), 1);
+        assert!(run().is_empty(), "{:?}: the same list again", mode);
+    }
+}
