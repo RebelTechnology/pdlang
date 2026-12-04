@@ -27,7 +27,8 @@ Fails (exit 1) when
   or pdlang row), HOST_PENDING an integer 1..65535 other than 256 (a patch with a .events file), HOST_MAX_ATOMS an
   integer 1..12 other than 4 (a patch with a .events file), HOST_SEND 1..16
   comma-separated names (a patch with a libpd or pdlang row and no -hvcc row), HOST_GUI `1` (a patch with a libpd
-  or pdlang row, no -hvcc row and no host-block row; its rows may be `#off` rows, which count here); a RECEIVE_ALL
+  or pdlang row, no -hvcc row and no host-block row; its rows may be `#off` rows, which count here), HOST_MIDI `1` (a
+  patch with a libpd or pdlang row, no -hvcc row, no host-block row and no HOST_GUI argument); a RECEIVE_ALL
   patch has a .events file; a
   WASM_GOLDEN patch has no -hvcc row against its hvcc golden; an ARM_CPU value is a CPU of cases.ARM_CPUS
   (`cortex-m7`) and its patch has a -hvcc row against its hvcc golden; an EXT_LIB value is `1`, its patch has a
@@ -35,7 +36,7 @@ Fails (exit 1) when
 - a tests/patches/<family>/<patch>.gui file (tests/gui_events.h) has no patch beside it, is empty, or has a line not
   in its form;
 - a row names golden/libpd-gui/<patch>.out but is not a libpd or pdlang row of its own HOST_GUI patch, or a HOST_GUI
-  patch's libpd or pdlang row names another golden;
+  patch's libpd or pdlang row names another golden; the same for golden/libpd-midi/<patch>.out and a HOST_MIDI patch;
 - a golden a row or a check argument names is golden/libpd/<patch>.out or an hvcc golden
   golden/hvcc[-sr<N>][-f<N>][-sends][-info]/<patch>.out (tools/cases.py golden_dir: qualifiers only on hvcc, in that
   order, N a positive integer, -sr not SR's 48000 nor -f FRAMES' 48128) of the row's own patch, and a patch's hvcc
@@ -427,6 +428,19 @@ for name in cases.ARGS:
             if any(r.rsplit("-", 1)[0] == key and r.rsplit("-", 1)[-1] == "hvcc" for r, _, _ in rows):
                 errors.append(f"{where}: {name}.{key}: the patch has a -hvcc row (hvcc's oracle has no --host-send; "
                               f"hvcc mode's hook is pinned by a unit test)")
+        if name == "HOST_MIDI":
+            if value != "1":
+                errors.append(f"{where}: {name}.{key} := {value}: the value is 1")
+            if key not in pd_rows:
+                errors.append(f"{where}: {name}.{key}: the patch has no libpd or pdlang row")
+            if any(r.rsplit("-", 1)[0] == key and r.rsplit("-", 1)[-1] == "hvcc" for r, _, _ in rows):
+                errors.append(f"{where}: {name}.{key}: the patch has a -hvcc row (hvcc mode's MIDI sends are judged "
+                              f"against hvcc's own C: an hvcc golden with -sends)")
+            if key in hb_patches:
+                errors.append(f"{where}: {name}.{key}: the patch has a host-block row (its golden has no MIDI hooks)")
+            if key in args["HOST_GUI"]:
+                errors.append(f"{where}: {name}.{key}: the patch has a HOST_GUI argument too (each names the one "
+                              f"oracle its rows are judged against)")
 
 # Golden qualifiers (tools/cases.py golden_dir): a golden a row or a check names is golden/libpd/<patch>.out, an hvcc
 # one with its qualifiers in order (validated above as the row's own patch's), or a derived row's; N a positive
@@ -436,16 +450,26 @@ for name in cases.ARGS:
 # descriptor files only such a row's renders write), and a `param-info` check is on a -info patch's row only.
 quals = {}
 gui_patches = set(args["HOST_GUI"])
+midi_patches = set(args["HOST_MIDI"])
 for row, pre, checks in rows:
     patch, mode = row.rsplit("-", 1)
     if patch in gui_patches and mode in ("libpd", "pdlang") and pre[1:] != [f"golden/libpd-gui/{patch}.out"]:
         errors.append(f"{row}: a HOST_GUI patch's row is judged against golden/libpd-gui/{patch}.out, the GUI oracle's "
                       f"render, not {' '.join(pre[1:]) or 'no golden'}")
+    if patch in midi_patches and mode in ("libpd", "pdlang") and pre[1:] != [f"golden/libpd-midi/{patch}.out"]:
+        errors.append(f"{row}: a HOST_MIDI patch's row is judged against golden/libpd-midi/{patch}.out, the MIDI "
+                      f"oracle's render, not {' '.join(pre[1:]) or 'no golden'}")
     for g in pre[1:] + cases.arg_goldens(checks):
         m = cases.GUI_GOLDEN.match(g)
         if m:
             if m.group(1) != patch or patch not in gui_patches or mode not in ("libpd", "pdlang"):
                 errors.append(f"{row}: {g}: a GUI oracle golden is that of a libpd or pdlang row of its own HOST_GUI "
+                              f"patch")
+            continue
+        m = cases.MIDI_GOLDEN.match(g)
+        if m:
+            if m.group(1) != patch or patch not in midi_patches or mode not in ("libpd", "pdlang"):
+                errors.append(f"{row}: {g}: a MIDI oracle golden is that of a libpd or pdlang row of its own HOST_MIDI "
                               f"patch")
             continue
         d = cases.golden_dir(g)
@@ -688,6 +712,7 @@ print(f"validate: {len(rows) + len(derived)} rows ({nwasm} wasm32 renders, "
       f"{narg['FMATH_HOST']} arguments, {len(el_rows)} C externals library rows from {narg['EXT_LIB']} arguments), "
       f"{nchecks} checks, {len(devs)} deviations, {nprov} vendored patches, "
       f"{nevents} event files, {ngui} gui files ({narg['HOST_GUI']} host-gui arguments), "
+      f"{narg['HOST_MIDI']} host-midi arguments, "
       f"{narg['RECEIVE_ALL']} receive-all arguments, {narg['EXT_PATH']} ext-path arguments, "
       f"{nhvcc} hvcc goldens ({narg['WASM_GOLDEN']} with an emcc golden; qualified: {nqual['sends']} -sends, "
       f"{nqual['info']} -info, {nqual['sr']} -sr, {nqual['f']} -f), {nscope} hvcc supported.md "
