@@ -116,7 +116,7 @@ pub fn c_float_literal(v: f64) -> f32 {
 /// (hvcc's loops may never end there: a step can round back to p; every f32 of that size is an integer, so a loop
 /// that does end stops at 1.0 or 0, both phase 0). docs/HVCC-SCOPE.md states this rule.
 pub(crate) fn phasor_phase_bits(p: f32) -> u32 {
-    if !(p.abs() < 16_777_216.0) {
+    if p.is_nan() || p.abs() >= 16_777_216.0 {
         return 0;
     }
     let u = phasor_wrap(p) as f64 * 4294967296.0;
