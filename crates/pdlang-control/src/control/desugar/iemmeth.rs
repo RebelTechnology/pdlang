@@ -495,14 +495,6 @@ pub(crate) fn lower_pd_iemgui_methods(parsed: &Patch, p: &Patch) -> Patch {
                 dst_inlet: di,
             })
         };
-        let retarget = |out: &mut Patch, to: usize| {
-            for e in out.edges.iter_mut() {
-                if e.dst_node == b && msgs.contains(&e.src_node) {
-                    e.dst_node = to;
-                    e.dst_inlet = 0;
-                }
-            }
-        };
         // A `tgl` saved on with its init flag has the body of `lower_iemgui_init`, not Pd's toggle.
         let refuse = refusal(parsed, g, &plan).or_else(|| {
             plan.iter()
@@ -510,14 +502,18 @@ pub(crate) fn lower_pd_iemgui_methods(parsed: &Patch, p: &Patch) -> Patch {
                 .filter(|_| g.name == "tgl" && body_class != "tgl")
                 .map(|p| refusal_text("tgl", &p.sel, "on a `tgl` saved on with its init flag"))
         });
+        // A refusal: the message boxes' edges into the body go, so no earlier stage (the plan's edge check, the
+        // simulation) reports the message first, and an unconnected refusal node (never dropped, `classes::dropped_box`)
+        // makes the class check name the method.
         if let Some(why) = refuse {
-            let r = bld.obj(
+            bld.obj(
                 &mut out,
                 IEMMETH_REFUSED,
                 vec![Arg::Sym(g.name.clone()), Arg::Num(g.index as f64)],
                 vec![why],
             );
-            retarget(&mut out, r);
+            out.edges
+                .retain(|e| !(e.dst_node == b && msgs.contains(&e.src_node)));
             continue;
         }
         // A message box that feeds only this box loses the parts that change nothing it sends (the static schedule

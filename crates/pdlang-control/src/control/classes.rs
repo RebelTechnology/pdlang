@@ -646,6 +646,7 @@ pub(crate) fn dropped_box(patch: &Patch, n: &Node) -> Option<Warning> {
         NodeKind::Object => {
             if c.is_empty()
                 || NEVER_DROPPED.contains(&c)
+                || c == super::desugar::iemmeth::IEMMETH_REFUSED
                 || (matches!(c, "block~" | "switch~") && patch.compat.follows_pd())
                 || (NAMED_BY_ARGUMENTS.contains(&c) && !n.args.is_empty())
                 || !gui_names_empty(n)
