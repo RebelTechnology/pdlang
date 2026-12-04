@@ -46,8 +46,9 @@ fn without_the_flag_nothing_is_kept_listed_or_reported() {
     let p = set_patch();
     assert!(gui_keep_set(&p).is_empty());
     let q = build_queue(&desugar_gui(&p));
-    // the unnamed nbx's `set` keeps the queue's value refusal without the flag
-    assert!(q.is_err(), "{:?}", q.map(|q| q.gui));
+    // without the flag the boxes' `set` is lowered (desugar/iemmeth.rs) and nothing is reported to a host
+    let q = q.expect("lowered");
+    assert!(q.gui.is_empty() && q.gui_in.is_empty());
 }
 
 #[test]
