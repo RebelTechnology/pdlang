@@ -5218,3 +5218,213 @@ loaded from files on the static schedule and the queue, hvcc's rule kept). The c
 in a sub-patch, a sub-patch in an abstraction, two instances in reverse file order, a `tgl` init beside a loadbang,
 a `metro` in an instance on the queue): `exact` + `trace` (`jp_root`: `trace-value`, its printed `$0` numbers) vs
 libpd in both pd modes, 24 of 24, each row's trace failing on the base.
+
+## 100. Synchronous message loops of the OWL library (G6; a design, nothing built yet)
+
+Five OWL PatchLibrary patches stop at a synchronous message loop: a box whose output reaches the same box again
+within one message, as Pd's nested method calls. This section says what each loop is, what Pd does with it, and how
+the run-time queue is to lower it or say what in the patch it cannot bound. Measured on a release build of 85567b14
+in the container: `pdlang -fcompat=<mode> --host-receive-all -c <patch>.pd` and `pdlang dev queue-diag <patch>.pd
+-fcompat=<mode> --host-receive-all --all` in each patch's folder, under `ulimit -v 8000000` (the loop's evidence
+`cycle366-worker5-3nz8oo2r/`: `logs/full.log`, `logs/qd.log`; the hand-written probes and their libpd traces under
+`probes/`). `dev queue-diag` must get the build's receive flags: without `--host-receive-all` it reports `queue: OK`
+for Karl, whose `r` boxes are then inert.
+
+### 100.1 The five loops
+
+Objects are box ordinals in the canvas named (Pd's numbering, comments counted). "Pass" is `build_queue::bq_passes`:
+pass 0 generates the flat program, pass 1 the memo program; `bq_finish` then runs the analyses on pass 0's targets.
+A refusal raised while generating pass 0 stops the build before pass 1 runs.
+
+| Patch, canvas | Loop boxes | Shape | Trip count, and what sets it | Refused in | First refusal, where |
+|---|---|---|---|---|---|
+| `Karl_bird_generator/laserdave-karl.pd`, `[pd lark]` | 9 `[metro 500]`; 14 `[f 0]`; 15 `[+ 1]` into 14's right inlet; 16 `[sel 17]` and 41 `[>=]`, both limits from 38 `[random 17]` -> 81 `[+ 2]`; 17 `[0(` into 14's left inlet; 41 -> 42 `[change]` -> 43 `[sel 1]` -> 55 `[random 2000]` -> 10 `[+ 1]` -> 69 `[/ 90]` -> 54 `[*]` -> 70 `[bang(` into 9's left inlet (the metro outputs at once, into 14) | B: two re-entries of `[f 0]` from its own fan-out, a reset and a metro restart, each before `[f 0]`'s last outlet call; both guarded by run-time state | at most 3 entries of `[f 0]` per tick (probe B, 100.2); set by `[sel 17]`'s run-time limit (2 to 18) and `[change]`'s last value | libpd, pdlang, hvcc | pass 0, `QSim::send_inner` past `MAX_DEPTH`: `+` (node 1048591), "a synchronous message loop through `f` (node 1048590), entered 78 times"; hvcc mode `@hv __switchcase` (node 1048749), 20 times |
+| `ChiptuneGroovebox/ChiptuneGroovebox_v2.pd`, `[pd OCTAVE]` / `[pd pitch]` | 1 `[inlet start]` -> 2 `[f]`; 9 `[+ 1]` into 2's right inlet; 2 -> 10 `[select 0 25 50 75 100 125 150 175 200 225]`; its case 225 -> 15 `[t b b]`: right 16 `[random 199]` -> 0 `[floatatom]` -> 2's left inlet, left -> 0 (bang) -> 2 | C: a counter re-seeded on its last case from `[random]` through a number box | 3 entries of `[f]` at the wrap (probe C); the re-entered value is 0 to 198, never the re-entering case 225 | libpd, pdlang (hvcc mode stops before, at `tabread~` in `[pd VoiceA]`: backlog 17b4a4bb) | pass 0: `+` (object 9), "a synchronous message loop through `f` (object 2), entered 43 times" (hvcc mode's queue-diag: 29) |
+| `_Lich_Polysequencer/PolySequer.pd`, top level | 0 `[bng]` -> 66 `[t b b]`: right 73 `[0(` into 68's right inlet, left 118 `[8(` -> 67 `[until]` -> 68 `[i]` -> 72 `[+ 1]` into 68's right inlet; 68 -> 69 `[t b f]` -> 70 `[random 2]` -> 71 `[tabwrite stepSeq_01]` (index from 69); the same at 75-81, 89, 119 (`stepSeq_02`) and 82-88, 90, 120 (`stepSeq_03`) | E: a counted `until` whose body writes state cells (the counter, `random`'s seed, a table) | 8 per bang, the message box `[8(` | libpd, pdlang (hvcc mode stops before, at `[s time x2]`: ccd38318) | both passes build; `bq_finish` -> `bq_delay_bounds`: a delay whose pending count the fixed point does not bound consults the timing rules, and `bounds::loop_writes_refusal` refuses because a loop writes a cell ("... is not reasoned over by the timing rules (`bounds.rs`, ...) analysis"); which delay is not named by the text and was not identified |
+| `FmDronePoly/Fmdronepoly.pd`, top level | 8 `[notein]` -> 33 `[poly 4 1]` -> 34 `[pack f f f]` -> 35 `[route 1 2 3 4]` -> 39-42 `[pd voice]` (each with `[line~]`, object 26 in it); hvcc mode expands `poly` into hvcc's `libs/pd/poly.pd`, whose `[pd NoteOn]` / `[pd NoteOff]` search the voices in a `[pd count]` loop that outputs from inside its body | F: a counted voice search whose body reaches the voices' control `line~` | at most 4 per note: `poly`'s first creation argument (hvcc's `$1`) | hvcc (the pd modes build: `poly.rs` lowers vanilla `poly` with no loop) | both passes build; `bq_finish` -> `bq_delay_bounds` -> `bounds::bounds_loop_refusal`: the loop body reaches the voices' `line~`, whose statements the pending-slot walk counts as enqueuing (probes `pmsgloop_polybare`, `[poly 4 1]` -> `[print]`, builds in hvcc mode; `pmsgloop_polyline`, the same into a `line~`, is refused: `logs/pc_polybare.log`, `logs/pc_polyline.log`) |
+| `_Lich_Randelope/Randelope.pd`, `[pd sample&hold]` | 16 `[inlet C]` -> 7 `[tgl]` -> 8 `[metro 1]` -> 0 `[t b b]`: right 2 `[f 0]` -> 17 `[+ 1]` -> 20 `[mod 1]` into 2's right inlet and -> 3 `[select 0]` -> 5 `[s stop]`; 6 `[r stop]` -> 7 | D: a gate whose own first metro tick bangs its toggle off through a send / receive pair | 2 entries of `[tgl]` per gate (probe D); `[mod 1]` is always 0, so the second entry always stops the metro | libpd, pdlang (hvcc mode stops before, at `tabread~`, object 14) | pass 0: `@hv __var` (node 6291625), "a synchronous message loop through `tgl` (node 4194311), entered 14 times" (hvcc mode's queue-diag: `==` (node 6291618), 22) |
+
+Every refusal's `dev queue-diag --all` stops at it ("the refusal names no node to remove"). The trip counts in the
+fourth column are what Pd does; the "entered N times" of a depth refusal is how far the simulator unrolled before
+`MAX_DEPTH` (256 boxes), not a property of the patch. None of the five is the counter loop with a constant limit
+that the item supposed: in B, C and D the stop depends on a value known only at run time, and E and F are already
+built as a `QStmt::Loop` whose count is a constant the patch states, refused by an analysis after generation.
+
+### 100.2 The shapes as probes, and what Pd does
+
+Each shape is a hand-written probe (`probes/specs/<row>.spec` through `harness/mkprobe.py`, host events from
+`probes/gen_events.py`, made by `probes/mk.sh`), rendered by `harness/plibpd.py --rows` in both pd modes (Pd's
+traces `probes/traces/<row>.pd.trace.txt`; pdlang's `<row>.<mode>.trace.txt` where it built; `logs/plibpd_*.log`)
+and compiled in every mode (`logs/pc.log`). Rows with the same result in libpd and pdlang mode are one line.
+
+| Probe | Shape | Pd 0.56-5 (libpd) | libpd / pdlang mode | hvcc mode |
+|---|---|---|---|---|
+| `pmsgloop_ctr` | A: a counter whose `[sel 5]` sends a constant `[0(` back into its hot inlet | 0 1 2 3 4 5 0 ... | builds; trace 112 / 112 line-exact | builds |
+| `pmsgloop_karl` | B, limit from `[r lim]` | at the reset tick `0`, `1`, `4` (3 entries) | refused: depth, `f` entered 85 times | refused: depth, 28 |
+| `pmsgloop_karlk` | B, limits `[sel 3]` / `[>= 3]` in the patch | `0`, `1`, `3` at each reset | refused: `QUEUE_LOOP_REFUSAL` at a hidden `t` (object 19) | refused: depth, `metro` 19 |
+| `pmsgloop_chip` | C, `[select 0 4 8 12]`, `[random 9]` | at the wrap `6`, `6`, `12` (3 entries) | the queue refuses (depth, `f` 43); the build then drops `[r go]` with `-Wunsent-receive` and compiles a patch that prints nothing (trace 116 / 0) | queue-diag: depth, 29 |
+| `pmsgloop_tgl` | D | one `tick` per gate, none for a 0 | refused: `QUEUE_LOOP_REFUSAL` at a hidden `t` (object 22) | refused: depth, `tgl` 22 |
+| `pmsgloop_until8` | E, with a `[metro 10]` -> `[pipe 35]` beside it | 8 table steps per bang | refused: the timing rules text (as PolySequer) | refused: depth, `until` 40 |
+| `pmsgloop_poly` | F, `[poly 4 1]` -> `[route]` -> `[del 5]` | voices 1..4, a steal | builds; trace 10 / 10 line-exact | refused: the pending-slot bound text (as FmDronePoly) |
+| `pmsgloop_polyline`, `pmsgloop_polybare` | F into a `line~`; F into `[print]` only | (not rendered) | build | `polyline` refused as `poly`; `polybare` builds |
+| `pmsgloop_ureent` | 41edaf8c: `[3(` -> `until` whose body sends `[2(` into the until's left inlet | `0 1 2 3 4` per bang | the queue refuses (`QUEUE_LOOP_REFUSAL` at `@hv __if`, node 34); the build drops `[r go]`: trace 10 / 0 | queue-diag: depth, `until` 16 |
+| `pmsgloop_deep` | Pd's limit: `[f]` -> `[+ 1]` -> `[moses 600]` -> `[f]` (3 nested outlet calls a step), and the same to 300 | `done300: 300`; the 600 counter posts `error: stack overflow`, its `[moses]` right outlet never fires, and `last600: bang` (`[r go]`'s next connection) still prints | builds (a tail `QStmt::Loop`) and prints `done600: 600`: trace 5 / 5, differs at line 0 | builds |
+
+**Pd's limit.** `src/m_obj.c` :357-387, :572-583: every outlet call (`outlet_bang` ... `outlet_anything`) runs
+`stackcount_add`, which counts nested outlet calls per thread and sets `overflow` at the 1000th (`STACKITER`). While
+`overflow` is set, each outlet call posts `stack overflow` (`outlet_stackerror`, a `pd_error`) and delivers nothing;
+`stackcount_release` clears it only when the count is back at 0, when the whole event has unwound. So past the limit
+every remaining outlet call of the event is dropped, each with a post, while deliveries already under way inside an
+outlet's connection loop (the next `pd_bang` of `[r go]`'s outlet) still happen: `pmsgloop_deep`'s trace. `until`'s
+iterations are not nested (`src/x_connective.c` :1235-1251 loop over `outlet_bang`), so the limit never bounds an
+`until`, only a loop through outlets.
+
+### 100.3 The design, per shape
+
+- **A (constant re-entry).** Lowered today: the re-entered constant folds `[sel]` to false on its second entry.
+- **C (Chiptune): an interval fold.** The re-entry is dead because the value cannot match the case. QSim keeps an
+  interval per local and cell value it generates (`random N`: the integers 0 to N - 1; `+ k`, `- k`, `* k`, `mod k`,
+  `% k`, `clip`, `abs`, `i`, a constant; a number box or `f` passes its input's interval), and a `select` / `sel` /
+  `route` case, `==`, `!=`, `<`, `>`, `moses` whose constant lies outside the input's interval folds to its other
+  branch before the arm is generated (where the arms are made: `symvals.rs` `pd_sel1_q`, `qsim.rs` `switchcase`
+  and the comparison primitives). Chiptune's `[select ... 225]` on 0..198 never takes the re-entering case, so the
+  chain is 3 deep, as Pd's. Pass 0, `qsim.rs`; no analysis changes. Exact: it removes only dead code.
+- **B (Karl), D (Randelope) and an `until` re-entered with a float (41edaf8c): a re-entrant procedure.** No
+  constant bounds these and the re-entry is not a tail call, so neither unrolling nor `QStmt::Loop` lowers them. Pd
+  runs them as nested method calls; the queue is to do the same. Where `QSim::send_loop` today refuses (the widening
+  retry recurs but `body_tail_recur_ok` fails: `QUEUE_LOOP_REFUSAL`; or the attempt passes `MAX_DEPTH` with a
+  repeated key: `QUEUE_DEPTH_REFUSAL`), the header's widened body (its float atoms bound to locals, as the widening
+  retry already makes it) becomes a procedure with those locals as parameters, and each re-entry a new statement
+  `QStmt::CallSelf { proc, args }` (`queue.rs`). `queue_gen.rs` emits it as a call of the procedure's own LLVM
+  function (`pfns` already holds each memo proc as a function). Object state lives in cells, so the nested call reads
+  and changes the state Pd's nested method does (`[f]`'s value, `[change]`'s last value, the toggle, `until`'s count
+  cell, whose nested `[2(` replaces the outer count as Pd's `x_count` does). Pass 0 and pass 1 make the same
+  procedure (the widened body is generated flat, as a `Loop`'s is, and `share_plan` compares it).
+  - The analyses see a body run a run-time number of times. Karl's and Randelope's bodies restart a metro (a
+    `Clear` then a `Sched` of its one slot), which the pending-slot walk refuses today in any loop body. **One-slot
+    rule** (`bounds.rs` `loop_body_queues`): a statement that replaces the only pending entry of its slot (a metro or
+    `delay` re-arm, `Clear(d)` then `Sched(d)` on a one-slot delay; `LineSet` / `LineStop` on a control `line~`;
+    `PdTimerSet`; `PdLineRamp` / `PdLineStop`) adds at most one pending delivery however many times the body runs,
+    so a loop or procedure body holding only those, and synchronous statements, is accepted. A `pipe` (many slots)
+    or a `Call` is not. The timing rules read cells: see E.
+  - **Pd's depth limit, exactly.** A `stack` cell counts Pd's nested outlet calls: each `CallSelf` site adds the
+    outlet calls on the path from the procedure's head to it (known when the site is generated) before the call and
+    subtracts them after; a call that would reach 1000 sets an `overflow` cell and is not made. Every outlet call the
+    generator emits after a `CallSelf` in the same event is guarded by `overflow` (posts `error: stack overflow`, a
+    `Print` of Pd's console text, and sends nothing), and the target clears both cells on return. This reproduces
+    `pmsgloop_deep`'s trace. The same counter is added to the tail `QStmt::Loop` (the outlet calls per iteration are
+    known per `Recur` site), which today runs past Pd's limit (`done600: 600`).
+  - **Native stack.** Each level is a native call; past Pd's limit there are at most 500 (a re-entry is at least two
+    outlet calls). The frame of a procedure on thumbv7em is to be measured (`-mcpu=cortex-m4`, the object's stack
+    sizes) before Cortex-M builds take it: if 500 frames exceed the OWL stack, the arm target caps the levels lower
+    with the same post, a `docs/DESIGN-compat.md` row. hvcc mode builds the same procedure; hvcc's recursion is
+    unbounded C recursion, so it takes the level cap with no post (a difference only where hvcc would overflow its
+    stack).
+- **E (PolySequer): timing rules over a loop that writes cells.** The loop's count is a constant and its body
+  schedules nothing, but it writes `[i]`'s cell, `random`'s seed and a table, and `loop_writes_refusal` refuses the
+  timing rules for every delay of the patch once any loop writes any cell. Instead: the cells a loop body writes (its
+  `Store`, `StoreAt`, `Fill`, `SetBits`, `PdSeed`, `SetInc` targets) are unknown to the rules after the loop
+  (`range.rs`'s interval facts, `rule_t.rs`, `t4.rs`, `pipebound.rs`, `bounds.rs` `timing_bound`), and the refusal
+  stays only for a delay whose rule reads one of them, naming the loop's box and the delay's box (100.5). In
+  `bq_finish` / `bq_delay_bounds` (`build_queue.rs`, `bounds.rs`).
+- **F (FmDronePoly, hvcc mode): the one-slot rule.** The voice search's body reaches the voices' `line~` (`LineSet`),
+  which replaces its ramp: the one-slot rule above accepts it, and a body that schedules a `delay` (the probe's
+  `[del 5]`) too. A body with a many-slot timer would need the trip bound: the count is `poly`'s first argument,
+  read where the header is widened (the counter's constant start, step and limit); not needed by these patches.
+- **An `until` nothing stops (41edaf8c's last point).** Derived from the template, not run (it would hang the
+  host): `expand::pd_until_tmpl` keeps the count in an f32 `[f]` decremented by `[- 1]` from -1 after a bang; at
+  -16777216 the decrement rounds back to -16777216, so the count never reaches 0 and the built loop never ends in
+  the audio callback. Pd's `until_bang` counts an `int` down from -1, about 2^32 iterations (past `INT_MIN`, undefined
+  in C, which wraps in practice): Pd does not return for those 2^32 iterations either. A bang into an `until` whose body has no path
+  to its right inlet (`until_bang2`) and no box that stops it is refused (100.5's text); one with such a path builds
+  as today.
+- **A receive dropped because the queue refused the patch** (`pmsgloop_chip`, `pmsgloop_ureent`): a patch with no
+  timing class falls back to the static schedule, which keeps the host receive inert with `-Wunsent-receive` and
+  compiles; Pd prints 116 and 10 lines where pdlang prints none. The warning (`plan.rs`, `UNSENT_RECEIVE`) is to name
+  the queue's refusal after its text ("... so it never fires: the run-time control queue refuses this patch: <its
+  refusal>"), so the user sees the loop.
+
+### 100.4 Build steps
+
+In order; S1, S3 and S6 are independent, S2 follows S1 (both edit `bounds.rs`), S4 follows S1 and S2, S5 follows
+S4. Each is one task of about 100-150 Worker tool calls; the rows are a new `tests/patches/msgloop/` family with
+`tests/cases/msgloop.mk` (S1 creates them; later steps add rows), made from this section's probes.
+
+- **S1 `loopslot`: the one-slot rule.** A loop body whose enqueuing statements each replace their slot's only
+  pending entry is accepted by the pending-slot bound. DoD: (1) `bounds::loop_body_queues` accepts the statements of
+  100.3's list and still refuses a `pipe`, a `Call` and a many-slot `Sched`, unit tests in a new
+  `control/bounds_slot_tests.rs` declared from `bounds.rs`; (2) `pmsgloop_poly` builds in hvcc mode and matches hvcc
+  (`ci/probe.sh`, `harness/param_vectors.py` trace); (3) FmDronePoly in hvcc mode builds or its next refusal is
+  measured (`harness/blockers.py --queue`); (4) the `msgloop` family with `pmsgloop_poly`'s rows; (5) the irdiffs
+  `--all --base-tree` in each mode with `differing-outside-new=0`. Owned: `crates/pdlang-control/src/control/bounds.rs`,
+  `control/bounds_slot_tests.rs`, `tests/patches/msgloop/`, `tests/cases/msgloop.mk`.
+- **S2 `loopcells`: the timing rules over a loop that writes cells.** DoD: (1) the written cells are unknown to
+  Rule I, Rule T, T4, the pipe windows and `timing_bound` after the loop, unit tests; (2) the refusal stays for a
+  delay whose rule reads such a cell, with 100.5's text; (3) `pmsgloop_until8` exact vs libpd in both pd modes,
+  rows added; (4) PolySequer in both pd modes builds and renders vs libpd (`harness/plibpd.py`), or its next refusal
+  is measured; (5) irdiffs `differing-outside-new=0`. Owned: `control/bounds.rs`, `control/range.rs`,
+  `control/rule_t.rs`, `control/t4.rs`, `control/pipebound.rs`, `control/build_queue.rs` (`bq_delay_bounds`), a new
+  `control/loopcells_tests.rs`, `tests/patches/msgloop/`, `tests/cases/msgloop.mk`.
+- **S3 `selrange`: the interval fold.** DoD: (1) a new `control/qrange.rs` keeps the intervals of 100.3 and folds a
+  case or comparison outside them, unit tests; (2) `pmsgloop_chip` exact vs libpd in both pd modes, rows added;
+  (3) ChiptuneGroovebox_v2 in both pd modes builds and renders vs libpd, or its next refusal is measured; (4) irdiffs
+  in every mode `differing-outside-new=0` (hvcc mode `differing=0` unless a row only lifts). Owned:
+  `control/qrange.rs`, `control/qsim.rs` (the fold call where an arm is made), `control/symvals.rs` (`pd_sel1_q`),
+  `tests/patches/msgloop/`, `tests/cases/msgloop.mk`.
+- **S4 `reentry`: the re-entrant procedure.** DoD: (1) `QStmt::CallSelf` and its procedure, made by
+  `QSim::send_loop` where it refuses today, with every walker of `QStmt` taking it (`bounds.rs`, `build_queue.rs`,
+  `queue.rs`, `qsim.rs`, `queue_gen.rs`, `queue_init.rs`, `lower.rs`), unit tests on a `CTL_STACK_BYTES` thread;
+  (2) `pmsgloop_karl`, `pmsgloop_karlk`, `pmsgloop_tgl`, `pmsgloop_ureent` exact vs libpd in both pd modes, rows
+  added; (3) Karl and Randelope in both pd modes build and render vs libpd, or their next refusals are measured;
+  (4) the thumbv7em frame size of a procedure measured and the arm cap decided (100.3); (5) irdiffs
+  `differing-outside-new=0`. Owned: `control/queue.rs`, `control/qsim.rs`, `control/bounds.rs`,
+  `control/build_queue.rs`, `crates/pdlang-codegen/src/lower/queue_gen.rs`, `lower/queue_init.rs`, a new
+  `control/reentry_tests.rs` (declared from `qsim.rs`), `tests/patches/msgloop/`, `tests/cases/msgloop.mk`.
+- **S5 `stackiter`: Pd's 1000-call limit.** DoD: (1) the `stack` and `overflow` cells of 100.3 on `CallSelf` and on
+  the tail `Loop`, with the guarded outlet calls after them; (2) `pmsgloop_deep` exact vs libpd in both pd modes
+  (its `error: stack overflow` lines and `last600: bang`), rows added; (3) every queue row of the suite with a loop
+  unchanged (`make -C tests check ROWS=...` on the `qloop` / `pduntil` / `msgloop` families); (4) irdiffs
+  `differing-outside-new=0`. Owned: `control/qsim.rs`, `crates/pdlang-codegen/src/lower/queue_gen.rs`,
+  `docs/DESIGN-compat.md` (a row if the arm cap of S4 differs from Pd), `tests/patches/msgloop/`,
+  `tests/cases/msgloop.mk`.
+- **S6 `loopdiag`: the refusal texts of 100.5.** DoD: (1) each text of 100.5's table as written there (an
+  interface change this step is allowed), with its test in `control/qsize_causes_tests.rs`; (2) the unstopped
+  `until` refusal (100.3), unit test and a suite row that checks the error; (3) `-Wunsent-receive` names the queue's
+  refusal; (4) `harness/blockers.py --queue` on the five patches shows the new texts. Owned: `control/host.rs`,
+  `control/sim.rs` (`LOOP_ANALYSIS_REFUSAL`), `control/qsim.rs` (`depth_refusal`), `control/bounds.rs` (the two
+  refusal sites), `control/plan.rs` (the warning), `control/expand.rs` (`pd_until_tmpl`'s stop check),
+  `control/qsize_causes_tests.rs`, `tests/patches/msgloop/`, `tests/cases/msgloop.mk`. Overlaps backlog c143ac60:
+  that item's `diag_refs_tests` change is its own.
+
+### 100.5 Refusal texts that name Rust files or internal nodes (backlog c143ac60)
+
+Each loop refusal of these patches, and the text it should have (an object is named by its ordinal, box text and
+canvas, as the driver's `note: object N is [...]` line already does; the cause first):
+
+| Patch, mode | Today | Wanted |
+|---|---|---|
+| PolySequer, pd modes | `a run-time queue loop (a bounded synchronous message loop) is not reasoned over by the timing rules (`bounds.rs`, `range.rs`, `rule_t.rs`, `t4.rs`, `pipebound.rs`) analysis` | `` `until` (object 67): this counted loop changes `i` (object 68) each time round, and the time of the messages `<delay box>` (object N) keeps pending depends on it, which pdlang cannot bound `` (after S2, only where the delay's rule reads the cell) |
+| FmDronePoly, hvcc | `` `notein` (object 8): a MIDI input object ... does not lower ...; the run-time control queue refuses it: control: a run-time queue loop ... is not reasoned over by the pending-slot bound (`bounds.rs`) analysis `` | `` `poly 4 1` (object 33): hvcc's `poly` searches its 4 voices in a loop that starts `<box>` (object N in [pd voice]) each time round, a timed message pdlang cannot bound in a loop `` (gone after S1) |
+| Karl, pd modes | `` `float` (node 1): value computation is not modelled by the static loadbang schedule; the run-time control queue refuses it: control: `+` (node 1048591): the run-time control queue's message chain is nested more than 256 boxes deep here: a synchronous message loop through `f` (node 1048590), entered 78 times, that the queue cannot bound `` | `` `f 0` (object 14 in [pd lark]): its output reaches it again (through `[0(` object 17 and `[bang(` object 70) before it has finished, and how often depends on values known only at run time (`sel 17`'s right inlet, `change`); pdlang cannot lower this loop yet `` (gone after S4) |
+| Karl, hvcc | the same with `` `@hv __switchcase` (node 1048749) ``, "entered 20 times" | the same as the pd modes |
+| Chiptune, pd modes | `` `+` (object 9): ... a synchronous message loop through `f` (object 2), entered 43 times, that the queue cannot bound `` (queue-diag: nodes 6291465, 40894674, 6291458) | `` `f` (object 2 in [pd OCTAVE] / [pd pitch]): its output reaches it again through `random 199` (object 16) and the number box (object 0) ... `` (gone after S3) |
+| Randelope, pd modes | `` `@hv __var` (node 6291625): ... a synchronous message loop through `tgl` (node 4194311), entered 14 times, that the queue cannot bound (inside `tgl`, node 4194311) `` | `` `tgl` (object 7 in [pd sample&hold]): its output reaches it again through `s stop` (object 5) and `r stop` (object 6) ... `` (gone after S4) |
+| probes `karlk`, `tgl`, `ureent` | `` `t` (object 19) `` / `` `@hv __if` (node 34) ``: `a synchronous message loop through this box ... that is not a bounded tail loop` (the box is one pdlang added) | the user box the loop re-enters (`f`, `tgl`, `until`) with the box that sends it back (gone after S4) |
+| an unstopped `until` | builds, never ends at run time (100.3) | `` `until` (object N): a bang starts a loop that nothing in the patch stops (no path reaches its right inlet); Pd runs it about 4 billion times, which stops the audio; send it a count, or connect a stop to its right inlet `` |
+
+The depth text's "node" names come from `QSim::depth_refusal` (`qsim.rs`), which prints `Node::index` (canvas id
+times `SUB_BASE` plus the ordinal, or a hidden node a desugar or expansion pass added) where the driver's `object N`
+note reads the canvas; the static-route preface (`` `float` (node 1): value computation is not modelled ... ``)
+comes before the cause in Karl, the order c143ac60 asks to reverse.
+
+### 100.6 41edaf8c's points
+
+- **The PatchLibrary depth cause** (PolySequer, Chiptune, Karl, FmDronePoly): measured here (100.1), with Randelope.
+  None is a deep counter: B, C, D are short loops whose bound is run-time state, E and F are built loops an
+  analysis refuses.
+- **A float re-entering `until`'s left inlet from its body:** measured (`pmsgloop_ureent`: Pd prints `0 1 2 3 4`,
+  the nested count replacing the outer one; pdlang's queue refuses it and the build then drops the receive).
+  Settled by S4's procedure, which keeps the count in the same cell.
+- **A bang into an `until` nothing stops:** derived (100.3: the f32 count sticks at -16777216, an endless loop;
+  Pd's about 2^32 iterations), not run. Settled by S6's refusal.
+- **hvcc mode's `until` internal error:** not touched here.
