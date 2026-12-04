@@ -44,9 +44,11 @@ or the file's own family (cases/<family>.mk: every patch of the file's rows; a p
   CPU (ARM_CPUS: `cortex-m7` -> `<patch>-hvcc-thumbv7em-m7`, derived_rows);
 - `EXT_LIB.<patch> := 1`: the patch's pdlang row also derives the rows linked with the C externals library of
   externals/build.sh, one per target (ext_lib_rows);
-- `INEXACT.<patch> := <spec> <limit>... [<spec> <limit>...]`: the patch's libpd / pdlang rows also run built with
-  each inexact spec (INEXACT_SPECS: `fprecision=single`, the row `<row>-fsingle`), judged by the `tol` check against
-  the row's own render with the limits that follow the spec, each `ch<N>:<measure>=<value>` (inexact_rows).
+- `INEXACT.<patch> := <spec> <limit>... [<spec> <limit>...]`: the patch's rows also run built with each inexact
+  spec (INEXACT_SPECS: `fprecision=single`, the row `<row>-fsingle`; `fmath=host`, `<row>-fmathowl`, linked with
+  the OWL map; `fprecision=single+fmath=host`, `<row>-fsingleowl`), in the spec's modes (INEXACT_MODES), judged by
+  the `tol` check against the row's own render with the limits that follow the spec, each
+  `ch<N>:<measure>=<value>` (inexact_rows).
 The names derived.mk writes (GENERATED) are never written by hand.
 
 An attribute that decides how an hvcc golden is rendered is part of its path (golden_dir):
@@ -92,10 +94,12 @@ with the arm library and `-Wl,--gc-sections`, never run, the checks `link` and `
 library and each setup symbol, and the native build's header is C and C++). read(paths, derived=True) returns them
 after the -fmath=host rows.
 
-inexact_rows(rows, paths) -> the rows of the inexact builds (docs/DESIGN-inexact.md), for each libpd / pdlang row of an
-INEXACT patch and each spec of its argument: `<row><suffix>` (INEXACT_SPECS: `-fsingle`, the row's build with
--fprecision=single), its one prerequisite the row's own render, `<row>.out`, and its one check `tol` with the spec's
-limits (tests/checks/tol: SER, max absolute / relative error, cents, spectrum, tests/checks/_tol.py). An inexact build
+inexact_rows(rows, paths) -> the rows of the inexact builds (docs/DESIGN-inexact.md), for each row of an INEXACT
+patch and each spec of its argument whose modes hold the row's (INEXACT_MODES: libpd and pdlang; hvcc too for
+`fmath=host`): `<row><suffix>` (INEXACT_SPECS: `-fsingle`, the row's build with -fprecision=single; `-fmathowl`, with
+-fmath=host linked with the OWL map; `-fsingleowl`, with both), its one prerequisite the row's own render,
+`<row>.out`, and its check `tol` with the spec's limits (tests/checks/tol: SER, max absolute / relative error, cents,
+spectrum, tests/checks/_tol.py), and for `-fmathowl` `nolibm` (INEXACT_CHECKS). An inexact build
 cannot match Pd bit for bit, so it is held to how far it is from the default build, by limits written in its row file
 and nowhere else. read(paths, derived=True) returns them last.
 
@@ -155,9 +159,16 @@ FMATH = "-fmathhost"
 # the EXT_LIB arguments, and the thumbv7em one's check beside `link`.
 EXTLIB = "-extlib"
 HEADER_CHECK = "header"
-# The inexact builds' rows (inexact_rows): each spec an INEXACT argument may name and the suffix of its row, and the
-# check that judges it; a limit of the check, `ch<N>:<measure>=<value>` (tests/checks/tol).
-INEXACT_SPECS = {"fprecision=single": "-fsingle"}
+# The inexact builds' rows (inexact_rows): each spec an INEXACT argument may name and the suffix of its row, the
+# modes whose rows derive it (INEXACT_MODES: -fprecision=single changes a pd mode's build only, hvcc mode's maths
+# being binary32 already) and the checks beside `tol` (INEXACT_CHECKS: an -fmath=host build's `nolibm`, a pdlang_*
+# import for each maths call of the row's build and no libm call left); the check that judges each, and its limit,
+# `ch<N>:<measure>=<value>` (tests/checks/tol). The `fmath=host` specs' rows link the OWL map (rules.mk OWL_HOSTMATH).
+INEXACT_SPECS = {"fprecision=single": "-fsingle", "fmath=host": "-fmathowl",
+                 "fprecision=single+fmath=host": "-fsingleowl"}
+INEXACT_MODES = {"fprecision=single": ("libpd", "pdlang"), "fmath=host": ("libpd", "pdlang", "hvcc"),
+                 "fprecision=single+fmath=host": ("libpd", "pdlang")}
+INEXACT_CHECKS = {"fmath=host": ("nolibm",)}
 TOL_CHECK = "tol"
 TOL_LIMIT = re.compile(r"^ch([01]):([a-z_]+)=(\S+)$")
 
@@ -418,19 +429,22 @@ def inexact_specs(paths):
 
 
 def inexact_rows(rows, paths):
-    """The `<row><suffix>` rows of each INEXACT patch's libpd / pdlang rows, one per spec of its argument
-    (INEXACT_SPECS), each judged by `tol` with the spec's limits against `<row>.out`. A malformed argument
-    (inexact_specs: validate.py names it) derives none."""
+    """The `<row><suffix>` rows of each INEXACT patch's rows, one per spec of its argument (INEXACT_SPECS) whose
+    modes (INEXACT_MODES) hold the row's, each judged by `tol` with the spec's limits against `<row>.out`, and by the
+    spec's INEXACT_CHECKS. A malformed argument (inexact_specs: validate.py names it) derives none."""
     marked = {p: s for p, (_, s) in inexact_specs(paths).items() if s}
     out = []
     for row, _, checks in rows:
         patch, _, mode = row.rpartition("-")
-        if mode not in ("libpd", "pdlang") or patch not in marked:
+        if patch not in marked:
             continue
         where = checks[0][2] if checks else "?"
         for spec, lims in marked[patch]:
+            if mode not in INEXACT_MODES[spec]:
+                continue
             name = row + INEXACT_SPECS[spec]
-            out.append((name, [name + ".out", row + ".out"], [(TOL_CHECK, list(lims), where)]))
+            more = [(c, [], where) for c in INEXACT_CHECKS.get(spec, ())]
+            out.append((name, [name + ".out", row + ".out"], [(TOL_CHECK, list(lims), where)] + more))
     return out
 
 

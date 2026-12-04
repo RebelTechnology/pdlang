@@ -56,7 +56,7 @@ HOST_BLOCKS := $(shell python3 $(TESTS)/tools/cases.py --host-blocks $(CASES))
 # -fprecision=single.
 OUT_MODES := libpd pdlang hvcc hvcc-wasm32 hvcc-thumbv7em hvcc-thumbv7em-m7 $(foreach b,$(HOST_BLOCKS),libpd-hb$(b) pdlang-hb$(b)) \
     libpd-fmathhost pdlang-fmathhost hvcc-fmathhost pdlang-extlib pdlang-extlib-wasm32 pdlang-extlib-thumbv7em \
-    libpd-fsingle pdlang-fsingle
+    libpd-fsingle pdlang-fsingle libpd-fmathowl pdlang-fmathowl hvcc-fmathowl libpd-fsingleowl pdlang-fsingleowl
 GOLDENS := $(shell python3 $(TESTS)/tools/cases.py --goldens $(CASES))
 # An hvcc golden is golden/<base>[-sr<N>][-f<N>][-sends][-info]/<patch>.out (tools/cases.py golden_dir), base hvcc or
 # hvcc-wasm32: the qualifiers are the attributes its render takes, a rate other than SR, a length other than FRAMES,
@@ -115,8 +115,8 @@ validate:
 # without touching results/. REF defaults to the row's libpd golden; any .out file works (another mode's
 # output, an hvcc golden). (Not GOLDEN: tests/Makefile's GOLDEN is the goldens' directory.)
 PATCH = $(patsubst %-hvcc,%,$(patsubst %-libpd,%,$(patsubst %-pdlang,%,$(patsubst %-extlib,%,$(patsubst %-wasm32,%,$(patsubst \
-    %-thumbv7em,%,$(patsubst %-thumbv7em-m7,%,$(patsubst %-fmathhost,%,$(patsubst %-fsingle,%,$(firstword \
-    $(subst -hb, ,$(ROW))))))))))))
+    %-thumbv7em,%,$(patsubst %-thumbv7em-m7,%,$(patsubst %-fmathhost,%,$(patsubst %-fsingle,%,$(patsubst \
+    %-fmathowl,%,$(patsubst %-fsingleowl,%,$(firstword $(subst -hb, ,$(ROW))))))))))))))
 REF ?= golden/libpd/$(PATCH).out
 .PHONY: try
 try: $(ROW).out $(REF)
@@ -372,6 +372,27 @@ hostmath_libm.o: $(HOSTMATH_SRC)
 	@$(render_env) FPRECISION=single sh $(TESTS)/tools/render.sh libpd $(patch_pd) $@ $(patch_events)
 %-pdlang-fsingle.out: %.pd $(PDLANG_BIN) host.o
 	@$(render_env) FPRECISION=single sh $(TESTS)/tools/render.sh pdlang $(patch_pd) $@ $(patch_events)
+# A derived `<row>-fmathowl` row (an INEXACT argument's `fmath=host`: libpd, pdlang and hvcc rows) and `<row>-fsingleowl`
+# row (`fprecision=single+fmath=host`: libpd and pdlang rows): the row's build with -fmath=host (and
+# -fprecision=single) linked with the OWL map OWL_HOSTMATH, an absolute path to libowl_hostmath.a
+# (harness/inexact/build_owl_hostmath.sh: each pdlang_* import OwlProgram's kernel, with the firmware-size tables, as
+# on the pedal), judged by `tol` against the row's own render. OWL_HOSTMATH unset: the render is empty and its .log
+# names the variable, so each such row's `tol` fails with that line (as an hvcc golden fails without
+# $PDLANG_HVCC_SRC). $(call owl_render,<mode>,<settings>) is the render, <settings> render.sh's further variables.
+OWL_HOSTMATH ?=
+owl_render = $(if $(OWL_HOSTMATH),$(render_env) $(2) FMATH_HOST=$(OWL_HOSTMATH) sh $(TESTS)/tools/render.sh $(1) \
+    $(patch_pd) $@ $(patch_events),{ echo "OWL_HOSTMATH is unset: set it to the OWL map libowl_hostmath.a \
+    (harness/inexact/build_owl_hostmath.sh)" > $(@:.out=.log); rm -f $(@:.out=.undef); : > $(@:.out=.trace); : > $@; })
+%-libpd-fmathowl.out: %.pd $(PDLANG_BIN) host.o $(OWL_HOSTMATH)
+	@$(call owl_render,libpd)
+%-pdlang-fmathowl.out: %.pd $(PDLANG_BIN) host.o $(OWL_HOSTMATH)
+	@$(call owl_render,pdlang)
+%-hvcc-fmathowl.out: %.pd $(PDLANG_BIN) host.o $(OWL_HOSTMATH)
+	@$(call owl_render,hvcc,RECEIVE_ALL=$(patch_receive_all)$(patch_hvcc_ref))
+%-libpd-fsingleowl.out: %.pd $(PDLANG_BIN) host.o $(OWL_HOSTMATH)
+	@$(call owl_render,libpd,FPRECISION=single)
+%-pdlang-fsingleowl.out: %.pd $(PDLANG_BIN) host.o $(OWL_HOSTMATH)
+	@$(call owl_render,pdlang,FPRECISION=single)
 # The C externals library rows (an EXT_LIB.<patch> := 1 argument, tools/cases.py ext_lib_rows): the pdlang row's build
 # linked with externals/build.sh's library for its target, extlib/<target>/libpdlang_ext.a (native, wasm32, arm: the
 # shim and every built-in class), each built once a run, an order-only prerequisite of the rows' outputs, as

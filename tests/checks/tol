@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """tol <row> <out> <ref> <limit>...: an inexact build's render within its tolerance of the row's own render, the
-reference (a derived `<row>-fsingle` row against `<row>.out`, tools/cases.py inexact_rows). Each limit is
+reference (a derived `<row>-fsingle`, `<row>-fmathowl` or `<row>-fsingleowl` row against `<row>.out`, tools/cases.py
+inexact_rows). An empty render beside a non-empty reference fails with the first line of the render's .log (the
+compiler's error, or rules.mk's `OWL_HOSTMATH is unset` line). Each limit is
 `ch<N>:<measure>=<value>`: channel N's measure (_tol.MEASURES: ser_min_db, max_abs, max_rel, max_cents,
 spec_max_db, mag_min_db; _tol.py says how each is taken) at most the value, or at least it for ser_min_db and
 mag_min_db. Every limit is checked: a measure that cannot be taken (no tonal window for max_cents, a silent
@@ -31,6 +33,11 @@ for s in specs:
     limits.append((int(m.group(1)), m.group(2), _dsp.num(m.group(3))))
 out, ref = files
 x, y = _dsp.audio(out), _dsp.audio(ref)
+log = out[: -len(".out")] + ".log"
+if not x[0] and y[0] and os.path.isfile(log):
+    # no render (a refused compile, or a derived row's input missing: rules.mk's OWL_HOSTMATH): the .log says why
+    first = next((ln.strip() for ln in open(log) if ln.strip()), "an empty .log")
+    _dsp.result(name, row, False, f"no render: {first}")
 if len(x[0]) != len(y[0]):
     _dsp.result(name, row, False, f"{len(x[0])} frames != {len(y[0])} frames")
 sr = int(os.environ.get("SR") or 48000)

@@ -2,10 +2,10 @@
 #X obj 20 20 phasor~ 1;
 #X obj 20 50 *~ 6.283185;
 #X obj 20 80 -~ 3.141593;
-#X obj 20 110 expr~ sin(\$v1);
+#X obj 20 110 expr~ sin($v1);
 #X obj 20 140 phasor~ 0.5;
 #X obj 20 170 *~ 1.570796;
-#X obj 20 200 expr~ sin(\$v1);
+#X obj 20 200 expr~ sin($v1);
 #X obj 20 230 dac~;
 #X connect 0 0 1 0;
 #X connect 1 0 2 0;

@@ -22,13 +22,14 @@
 # loud third-octave bands (spec_max_db, dB). pinx_ftom's tone takes the looser of ftom~'s and mtof~'s cents (0.003).
 
 # The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments").
-INEXACT.pinx_mtof := fprecision=single ch0:max_cents=0.0015 ch1:max_rel=8.5e-7
-INEXACT.pinx_ftom := fprecision=single ch0:max_cents=0.003 ch1:max_abs=2.9e-5
-INEXACT.pinx_dbtorms := fprecision=single ch0:max_rel=2e-6 ch0:spec_max_db=2e-5 ch1:max_rel=2e-6 ch1:spec_max_db=2e-5
-INEXACT.pinx_rmstodb := fprecision=single ch0:max_abs=2.5e-5 ch1:max_abs=2.5e-5
-INEXACT.pinx_exp := fprecision=single ch0:max_rel=1.2e-7 ch1:max_rel=1.2e-7
-INEXACT.pinx_pow := fprecision=single ch0:max_rel=1.2e-7 ch1:max_rel=1.2e-7
-INEXACT.pinx_sin := fprecision=single ch0:max_abs=6.5e-8 ch1:max_abs=6.5e-8
+WASM_GOLDEN.pinx_sin := 1
+INEXACT.pinx_mtof := fprecision=single ch0:max_cents=0.0015 ch1:max_rel=8.5e-7 fmath=host ch0:max_cents=0.6 ch1:max_rel=4e-4 fprecision=single+fmath=host ch0:max_cents=0.6 ch1:max_rel=4e-4
+INEXACT.pinx_ftom := fprecision=single ch0:max_cents=0.003 ch1:max_abs=2.9e-5 fmath=host ch0:max_cents=0.6 ch1:max_abs=1.1e-3 fprecision=single+fmath=host ch0:max_cents=0.6 ch1:max_abs=1.1e-3
+INEXACT.pinx_dbtorms := fprecision=single ch0:max_rel=2e-6 ch0:spec_max_db=2e-5 ch1:max_rel=2e-6 ch1:spec_max_db=2e-5 fmath=host ch0:max_rel=3.5e-4 ch0:spec_max_db=0.003 ch1:max_rel=3.5e-4 ch1:spec_max_db=0.003 fprecision=single+fmath=host ch0:max_rel=3.5e-4 ch0:spec_max_db=0.003 ch1:max_rel=3.5e-4 ch1:spec_max_db=0.003
+INEXACT.pinx_rmstodb := fprecision=single ch0:max_abs=2.5e-5 ch1:max_abs=2.5e-5 fmath=host ch0:max_abs=5.4e-4 ch1:max_abs=5.4e-4 fprecision=single+fmath=host ch0:max_abs=5.4e-4 ch1:max_abs=5.4e-4
+INEXACT.pinx_exp := fprecision=single ch0:max_rel=1.2e-7 ch1:max_rel=1.2e-7 fmath=host ch0:max_rel=3.5e-4 ch0:spec_max_db=0.003 ch1:max_rel=3.5e-4 ch1:spec_max_db=0.003 fprecision=single+fmath=host ch0:max_rel=3.5e-4 ch0:spec_max_db=0.003 ch1:max_rel=3.5e-4 ch1:spec_max_db=0.003
+INEXACT.pinx_pow := fprecision=single ch0:max_rel=1.2e-7 ch1:max_rel=1.2e-7 fmath=host ch0:max_rel=4.4e-4 ch0:spec_max_db=0.004 ch1:max_rel=4.4e-4 ch1:spec_max_db=0.004 fprecision=single+fmath=host ch0:max_rel=4.4e-4 ch0:spec_max_db=0.004 ch1:max_rel=4.4e-4 ch1:spec_max_db=0.004
+INEXACT.pinx_sin := fprecision=single ch0:max_abs=6.5e-8 ch1:max_abs=6.5e-8 fmath=host ch0:max_abs=3.8e-5 ch1:max_abs=3.8e-5 fprecision=single+fmath=host ch0:max_abs=3.8e-5 ch1:max_abs=3.8e-5
 
 pinx_mtof-libpd pinx_mtof-pdlang: golden/libpd/pinx_mtof.out
 	exact $@ $^
@@ -56,4 +57,32 @@ pinx_pow-libpd pinx_pow-pdlang: golden/libpd/pinx_pow.out
 
 pinx_sin-libpd pinx_sin-pdlang: golden/libpd/pinx_sin.out
 	snr $@ $^ 149.02
+	trace $@ $^
+
+pinx_mtof-hvcc: golden/hvcc/pinx_mtof.out
+	exact $@ $^
+	trace $@ $^
+
+pinx_ftom-hvcc: golden/hvcc/pinx_ftom.out
+	exact $@ $^
+	trace $@ $^
+
+pinx_dbtorms-hvcc: golden/hvcc/pinx_dbtorms.out
+	exact $@ $^
+	trace $@ $^
+
+pinx_rmstodb-hvcc: golden/hvcc/pinx_rmstodb.out
+	exact $@ $^
+	trace $@ $^
+
+pinx_exp-hvcc: golden/hvcc/pinx_exp.out
+	exact $@ $^
+	trace $@ $^
+
+pinx_pow-hvcc: golden/hvcc/pinx_pow.out
+	exact $@ $^
+	trace $@ $^
+
+pinx_sin-hvcc: golden/hvcc/pinx_sin.out
+	exact $@ $^
 	trace $@ $^
