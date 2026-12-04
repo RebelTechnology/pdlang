@@ -7233,11 +7233,14 @@ fn ctl_sig_osc_hard_errors() {
         "{}",
         e
     );
-    let e = lower_err(&pd36(
+    // a phase that wraps to exactly 1.0 (C UB in hvcc) lowers as phase 0 (docs/HVCC-SCOPE.md "Phase messages")
+    let ctx = Context::create();
+    let p = pdparse::parse_patch_hvcc(&pd36(
         &["loadbang", "msg 2", "osc~ 100", "dac~"],
         &[(0, 0, 1, 0), (1, 0, 2, 1), (2, 0, 3, 0)],
-    ));
-    assert!(e.contains("osc~ phase 2 wraps"), "{}", e);
+    ))
+    .unwrap();
+    assert!(build_module_from_graph(&ctx, "e", &p).is_ok());
 }
 
 // ---- cycle 37 (B27, docs/DESIGN-args.md): creation args as hvcc's C literal ----
