@@ -119,6 +119,28 @@ native C by the compliance suite's `tests/cases/hvphase.mk` (exact, native and w
 renders only) and the OWL library patches gamAray and modulAtron (`harness/plib/gate-patches.txt`). The pd modes keep
 Pd's own phase path; their static schedule still refuses a phase whose hvcc wrap is undefined.
 
+**Delay time messages.** A message into `delread~`'s delay-time inlet (inlet 0; hvcc's libs/pd/delread~.pd) lowers in
+hvcc mode from every route: a loadbang message, a host parameter or receive, a `metro` chain. The queue keeps the ms
+(the creation argument until a message with a float first atom stores another: `[t b a]` into `[* $2]`, whose right
+inlet takes a float only, HvControlBinop.c) and a pending flag; any message sets the flag, so a bang or a symbol
+re-seeks with the stored ms. At the message's own sample, before that sample's signal (HV_N_SIMD is 1 in the parity
+build), the reader is re-seeked as the abstraction does: `D = max((sr / 1000) * ms, 1)` and `x = H - D` in float32,
+`H` the table's head (`__tabhead`: the head after the last write, which right at a wrap of the write head is still the
+line's size, since `__tabwrite~f`'s reset bang moves only its local head); `__tabread~f` takes `trunc(x)` for `x >= 0`
+and `size - trunc(-x)` below (HvSignalTabread.c), so a fractional `D` delays `ceil(D)` or `floor(D)` samples by the
+sign of `x`. The re-armed `__delay` timers then rewind the head to the table's start when it reaches the end and every
+`size` samples after: the reader advances with the writer, as the static read head does (`lower/delay.rs`
+`hv_delread_apply`). **Past the line**: a delay longer than the line wraps by hvcc's own arithmetic while `trunc(-x) <
+size` (a delay up to the line plus the write head reads `size - trunc(D - H)`); from `trunc(-x) >= size` on, hvcc's
+`size - h` wraps its u32 head, the timer's `size - head` is negative, `__delay` clamps it to 0 and rewinds the head to
+the table's start at the same sample, before anything is read, so the reader reads from index 0. pdlang lowers that
+rule as measured; a delay of 0 or below is hvcc's one sample. Gated vs hvcc's native C by the compliance suite's
+`tests/cases/hvdelt.mk` (exact, native and wasm32: a loadbang message, a host parameter, a ramp of fractional delays,
+0 ms and a negative delay, delays at and past the line, delays sent at the write head's wrap, two readers of one line,
+one in its writer's feedback loop) and the OWL library patch Pluck (`harness/plib/gate-patches.txt`). The model was
+checked sample by sample against hvcc's goldens before the lowering (each sample's delay measured from a delayed
+`phasor~`). The pd modes keep Pd's own path (`sigdelread_float`, re-seeked at the next 64-sample tick).
+
 Not counted here, by design: a hand-written `pd @hv_obj <type>` box (an hvcc IR object such as `__rpole~f`, `var` or
 `table`, which pd2hv turns into a Heavy object of `<type>`). hvcc's internal IR is a non-goal: pdlang compiles Pd
 patches. Every mode refuses the first such box of a file at the box, with

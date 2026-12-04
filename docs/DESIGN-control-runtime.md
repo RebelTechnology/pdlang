@@ -2221,9 +2221,8 @@ run; phase A (hvcc native + emcc only) `logs/phaseA_ctl.log` / `logs/phaseA_audi
    pdlang lowers with signal outlets only (`control::is_signal_only_outlet_class`: a `LOWERED_SIGNAL` class other than
    the sinks and `snapshot~` / `threshold~` / `env~`), `lower::delread_dropped_signal_edge`. The read is then the
    cycle-32 fixed read at the creation argument, and the source is not pulled (no output depends on it; hvcc computes
-   it into a dead buffer). Every other edge into `delread~` keeps its refusal: a CONTROL message (the [D1] re-seek
-   path; the control part reports `a message edge into a signal-only object is not supported` first, row `e72a`), a
-   signal -> control object's outlet, a sub-patch `outlet~`. Probes: p72a (`line~` -> `delread~`), p72b (V's fan-out:
+   it into a dead buffer). A CONTROL message (the [D1] re-seek path), and so a signal -> control object's outlet, is
+   lowered on the run-time queue (item 8); a sub-patch `outlet~` into `delread~` keeps its refusal. Probes: p72a (`line~` -> `delread~`), p72b (V's fan-out:
    ONE line~ ramping 0 -> 50 ms over 960 samples -- a new value every sample, inside every block -- into two delread~
    of two tables: no delay ever changes, per block or per sample), p72c (p72a inside a signal sub-patch, the cycle-66
    per-graph delay order) PASS aN / aW inf, aG MATCH; n72b (a golden that applies the line~ as the delay) EXPECTED-FAIL
@@ -2262,8 +2261,13 @@ run; phase A (hvcc native + emcc only) `logs/phaseA_ctl.log` / `logs/phaseA_audi
    (`control::fm8_cycle72_tests` x4, `lower::fm8_cycle72_tests` x2); `lower::tests::delay_hard_errors` and
    `fm7_cycle71_tests::fm_v_birds_read_first` updated to the new rule (a `sig~` edge into delread~ lowers; V's
    SendRecvPlan builds, both pingpong5~ reads at 100 ms).
-8. **Limits.** A CONTROL delay time into `delread~` (the [D1] `__tabhead` / `__delay` re-seek on the message path) is not
-   lowered: neither V nor any corpus patch has one (row e72a). `t s` into anything but a print, a symbol into `pack`'s
+8. **Limits.** A CONTROL delay time into `delread~` (the [D1] `__tabhead` / `__delay` re-seek on the message path) is
+   lowered on the run-time queue from every route: `control::q_delread_target` gives the reader two queue cells (the
+   ms, the creation argument until a float first atom stores another; a pending flag every message sets), and at the
+   message's own sample, before its signal, `lower/delay.rs` `hv_delread_apply` re-seeks the read head from the table's
+   head as libs/pd/delread~.pd does (the rule and the delay past the line: docs/HVCC-SCOPE.md, "Delay time
+   messages"; rows `tests/cases/hvdelt.mk`, among them e72a as `hvdt_e72a_ctl_float_into_delread`, and the library
+   patch Pluck). `t s` into anything but a print, a symbol into `pack`'s
    left inlet whose pack output reaches a non-print object, and both on the run-time queue: refused. The static
    schedule's timed table (the same `Sim` code, a `del` dispatch) takes the same two rules: probe p72g (`t s` and a
    `pack` symbol from a `del 10` dispatch) PASS (`logs/phaseB_ctl_p72g.log`); `pipe` / `timer` dispatches are not
@@ -2682,7 +2686,8 @@ ChiptuneGroovebox).
 6. **Limits.** A `phasor~` whose phase is a run-time value was refused here (c95n, modulAtron and SlowCollapse's `r` -> inlet
    1), and a host receive WITH an in-patch sender into inlet 1 lost its host input with the B102 warning (c95i); both lower
    now (Rule E, `HvPhase`; c95n is `tests/cases/hvphase.mk`'s `hvph_c95n_runtime_phase`). `lop~` / `hip~` inlet 0, `osc~` inlet 0 fed by `r` / `random`, `adc~`,
-   `delread~` / `delwrite~` and `tabwrite~` inlets keep their refusals.
+   `delwrite~` and `tabwrite~` inlets keep their refusals (`delread~`'s delay-time inlet lowers since: section 37
+   item 8).
 
 ## 46. The pd-mode pending bound: a pool sized to the proof, Pd's ms periods, the phase split (cycle 125, B77)
 

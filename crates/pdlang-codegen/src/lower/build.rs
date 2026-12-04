@@ -4147,6 +4147,11 @@ fn bgm_delay_lines<'ctx>(
             one,
             del_rt,
         );
+        // A queue-driven hvcc-mode delread~ turns a message's ms into samples with `sr1k` (its `samplerate~` ->
+        // `/ 1000`, delay.rs `hv_delread_apply`).
+        if del_rt.s1k.is_none() && del_used.iter().any(|ri| dp.readers[*ri].hv_queued) {
+            del_rt.s1k = Some(sr1k);
+        }
         // A queue-driven pd-mode delread~ turns its delay into samples at a tick start with Pd's `x_sr`.
         if del_rt.pd_srv.is_none() && del_rt.pd_qrd.iter().any(Option::is_some) {
             del_rt.pd_srv = Some(super::delay::pd_srms_ir(

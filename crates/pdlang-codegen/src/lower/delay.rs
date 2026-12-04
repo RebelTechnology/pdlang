@@ -74,6 +74,9 @@ pub(super) struct DelayReader {
     pub(super) read_first: bool,
     /// Cycle 105: `Some` iff the table is a pd-mode table (`DelayTable::pd`); then `rms` is unused.
     pub(super) pd: Option<PdRead>,
+    /// hvcc mode: the run-time queue drives the delay-time inlet ([`pdlang_control::control::q_delread_target`]):
+    /// a message re-seeks the reader at its own sample ([`hv_delread_apply`]); `rms` is the delay until then.
+    pub(super) hv_queued: bool,
 }
 
 /// Fixed-delay `delwrite~` / `delread~` plan (cycle 32, R25, `docs/DESIGN-delay.md`),
@@ -1463,6 +1466,164 @@ pub(super) fn pd_delread_apply<'ctx>(
     b.build_store(fp, f1).unwrap();
 }
 
+/// hvcc mode: at a sample whose due messages left a pending flag in a queue-driven `delread~`'s cells (`cells`: the
+/// ms, the flag; `QueuePlan::delr_cells`), the re-seek of hvcc's libs/pd/delread~.pd, before the sample's delay-line
+/// reads and writes (hvcc runs a message before the signal of its sample; HV_N_SIMD is 1 in the parity build):
+///
+///   D = max(s1k * ms, 1)        `samplerate~` -> `/ 1000` -> `* ms` -> `max @HV_N_SIMD` (float32, `fmaxf`)
+///   H = the table's head        `__tabhead`: the head after the last write, `w`; at a wrap (`w` = 0 after a
+///                               write, `now` > 0) still `size`, as `__tabwrite~f`'s reset bang moves only its
+///                               local head (HvSignalTabwrite.c)
+///   x = H - D                   `-` (float32)
+///   r = trunc(x) if x >= 0, else size - trunc(-x)       `__tabread~f`'s float seek (HvSignalTabread.c)
+///
+/// then `__tabread~f` outputs `r` and the re-armed `__delay` (inlet 2, samples) waits `max(size - r, 0)` before it
+/// rewinds the head to 0, after which the second `__delay` rewinds it every `size` samples: the reader advances
+/// with the writer and wraps at `size`, as the static read head does. A `trunc(-x)` of `size` or more (a delay
+/// past the line by at least the line less the write head) makes `size - r` zero or negative, so the rewind is
+/// due at once, at the same sample: the head is 0; so it is at `r = size`. The flag is cleared. Branch-free: the
+/// head and the flag keep their values when nothing is due. Measured exact vs hvcc (tests/cases/hvdelt.mk).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn hv_delread_apply<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    s1k: FloatValue<'ctx>,
+    cells: PointerValue<'ctx>,
+    rp: PointerValue<'ctx>,
+    wp: PointerValue<'ctx>,
+    size: IntValue<'ctx>,
+    now: IntValue<'ctx>,
+    nm: &str,
+) {
+    let llctx = module.get_context();
+    let f32t = llctx.f32_type();
+    let i32t = llctx.i32_type();
+    let b = builder;
+    // SAFETY: the plan gives every queue-driven reader two cells.
+    let fp = unsafe {
+        b.build_in_bounds_gep(
+            f32t,
+            cells,
+            &[i32t.const_int(1, false)],
+            &format!("{}_fp", nm),
+        )
+    }
+    .unwrap();
+    let flag = b
+        .build_load(f32t, fp, &format!("{}_flag", nm))
+        .unwrap()
+        .into_float_value();
+    let ms = b
+        .build_load(f32t, cells, &format!("{}_ms", nm))
+        .unwrap()
+        .into_float_value();
+    let pend = b
+        .build_float_compare(
+            inkwell::FloatPredicate::UNE,
+            flag,
+            f32t.const_zero(),
+            &format!("{}_pend", nm),
+        )
+        .unwrap();
+    let d0 = b.build_float_mul(s1k, ms, &format!("{}_d0", nm)).unwrap();
+    let d = build_fp_binop_intrinsic(
+        module,
+        b,
+        f32t,
+        "llvm.maxnum.f32",
+        d0,
+        f32t.const_float(1.0),
+        &format!("{}_d", nm),
+    );
+    let w = b
+        .build_load(i32t, wp, &format!("{}_w", nm))
+        .unwrap()
+        .into_int_value();
+    let w0 = b
+        .build_int_compare(
+            IntPredicate::EQ,
+            w,
+            i32t.const_zero(),
+            &format!("{}_w0", nm),
+        )
+        .unwrap();
+    let ran = b
+        .build_int_compare(
+            IntPredicate::NE,
+            now,
+            i32t.const_zero(),
+            &format!("{}_ran", nm),
+        )
+        .unwrap();
+    let wrap = b.build_and(w0, ran, &format!("{}_wrap", nm)).unwrap();
+    let h = b
+        .build_select(wrap, size, w, &format!("{}_head", nm))
+        .unwrap()
+        .into_int_value();
+    let hf = b
+        .build_unsigned_int_to_float(h, f32t, &format!("{}_headf", nm))
+        .unwrap();
+    let x = b.build_float_sub(hf, d, &format!("{}_x", nm)).unwrap();
+    let neg = b
+        .build_float_compare(
+            inkwell::FloatPredicate::OLT,
+            x,
+            f32t.const_zero(),
+            &format!("{}_neg", nm),
+        )
+        .unwrap();
+    // x >= 0: x < H <= size, so the conversion is in range; the other arm's value is not selected.
+    let rpos = b
+        .build_float_to_unsigned_int(x, i32t, &format!("{}_rpos", nm))
+        .unwrap();
+    let nx = b.build_float_neg(x, &format!("{}_nx", nm)).unwrap();
+    let sizef = b
+        .build_unsigned_int_to_float(size, f32t, &format!("{}_sizef", nm))
+        .unwrap();
+    let past = b
+        .build_float_compare(
+            inkwell::FloatPredicate::OGE,
+            nx,
+            sizef,
+            &format!("{}_past", nm),
+        )
+        .unwrap();
+    // Only selected when -x < size (`past` false): in range.
+    let hn = b
+        .build_float_to_unsigned_int(nx, i32t, &format!("{}_hn", nm))
+        .unwrap();
+    let rn = b.build_int_sub(size, hn, &format!("{}_rn", nm)).unwrap();
+    let rn = b
+        .build_select(past, i32t.const_zero(), rn, &format!("{}_rneg", nm))
+        .unwrap()
+        .into_int_value();
+    let r = b
+        .build_select(neg, rn, rpos, &format!("{}_rs", nm))
+        .unwrap()
+        .into_int_value();
+    let at_end = b
+        .build_int_compare(IntPredicate::EQ, r, size, &format!("{}_end", nm))
+        .unwrap();
+    let r = b
+        .build_select(at_end, i32t.const_zero(), r, &format!("{}_rnew", nm))
+        .unwrap()
+        .into_int_value();
+    let rold = b
+        .build_load(i32t, rp, &format!("{}_rold", nm))
+        .unwrap()
+        .into_int_value();
+    let r1 = b
+        .build_select(pend, r, rold, &format!("{}_r1", nm))
+        .unwrap()
+        .into_int_value();
+    b.build_store(rp, r1).unwrap();
+    let f1 = b
+        .build_select(pend, f32t.const_zero(), flag, &format!("{}_f1", nm))
+        .unwrap()
+        .into_float_value();
+    b.build_store(fp, f1).unwrap();
+}
+
 /// Cycle 117 (w1-pdvd, D2): one output sample of a pd-mode `vd~` / `delread4~`, Pd 0.56-5's `sigvd_perform`
 /// (d_delay.c:342-391) with `n` = 64, in float32 except where the C promotes to double (`1.-frac`), and with the
 /// interpolation's float part in the order libpd's GCC `-ffast-math` build evaluates it (see the body):
@@ -2123,7 +2284,9 @@ impl DelayPlan {
             } else {
                 delay_args(n)?
             };
-            let queued = pd_table && pdlang_control::control::q_delread_target(patch, n);
+            // A pd-mode table's reader, or (hvcc mode, `!pd_mode`) any reader, the run-time queue drives.
+            let queued =
+                (pd_table || !pd_mode) && pdlang_control::control::q_delread_target(patch, n);
             Self::build_delread_edges(patch, n, queued)?;
             let table = plan
                 .tables
@@ -2160,6 +2323,7 @@ impl DelayPlan {
                 rms,
                 read_first: false,
                 pd,
+                hv_queued: queued && !pd_table,
             });
         }
         Ok(())

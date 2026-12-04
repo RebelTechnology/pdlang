@@ -665,6 +665,14 @@ impl ControlPlan {
                 return Ok(Some(queue_plan_with_signal_cells(patch, q)));
             }
         }
+        // hvcc mode: a `delread~` whose delay-time inlet takes messages (a loadbang message, a metro chain, a host
+        // parameter) re-seeks at the message's own sample, from the queue's cells (`q_delread_target`); the static
+        // schedule has no such target. A patch the queue does not take keeps the flow below and its text.
+        if hv_delread_entry(patch) {
+            if let Ok(q) = build_queue(patch) {
+                return Ok(Some(queue_plan_with_signal_cells(patch, q)));
+            }
+        }
         // Cycle 64 (B70): a patch whose every `env~` is connected and whose couplings the run-time queue lowers
         // (c64_queue_entry) goes to the queue FIRST: no such patch had a plan before (the static path refused
         // its env~, or engaged nothing and the class check refused it). If the queue refuses it, the flow below
@@ -2874,6 +2882,7 @@ fn hv_tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
         } else {
             (q_hv_tabw_target(patch, d) && e.dst_inlet == 0)
                 || (q_tabplay_target(patch, d) && e.dst_inlet == 0)
+                || (q_delread_target(patch, d) && e.dst_inlet == 0)
                 || q_sig_target(patch, d)
                 || q_snap_node(patch, d)
                 || q_line_target(patch, d)
@@ -2905,6 +2914,14 @@ fn hv_samplerate_entry(patch: &Patch) -> bool {
             .nodes
             .iter()
             .any(|n| n.kind == NodeKind::Object && n.name == "samplerate~")
+        && check_lowered_classes_opts(patch, true).is_ok()
+}
+
+/// hvcc mode, a patch with a queue-driven `delread~` ([`q_delread_target`]) whose every class pdlang lowers on the
+/// ctx ABI: a run-time-queue entry of [`ControlPlan::build_static_family`].
+fn hv_delread_entry(patch: &Patch) -> bool {
+    !patch.compat.follows_pd()
+        && patch.nodes.iter().any(|n| q_delread_target(patch, n))
         && check_lowered_classes_opts(patch, true).is_ok()
 }
 

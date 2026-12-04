@@ -2,7 +2,7 @@
 //! re-seeked at the tick start after the message (`pd_delread_apply`), so a reader whose delay a loadbang message sets
 //! renders what a reader created with that delay renders, and a metro's change takes effect at the tick of its
 //! message, also in a canvas below one tick. What stays refused: a line a canvas below one tick shares with a reader
-//! outside it, and every hvcc-mode shape. The renders against libpd: the p297 / p298 rows of
+//! outside it. An hvcc-mode reader is queue-driven too (`DelayReader::hv_queued`). The renders against libpd: the p297 / p298 rows of
 //! `tests/cases/vanobj.mk`, and `tests/cases/subtick.mk`'s `psub_delmsg1`.
 
 use super::*;
@@ -147,17 +147,19 @@ fn a_queued_reader_below_one_tick() {
     }
 }
 
-/// hvcc mode keeps the delay plan's text for a host receive into the reader (its other two texts are the control
-/// layer's: control/delreadtime_cycle286_tests.rs).
+/// hvcc mode: a host receive into the reader makes it a queue-driven hvcc reader (`hv_delread_apply`; no pd-mode
+/// `PdRead`), its creation delay kept until a message; the renders against hvcc: `tests/cases/hvdelt.mk`.
 #[test]
-fn hvcc_mode_keeps_the_runtime_delay_text() {
+fn hvcc_mode_queues_the_runtime_delay() {
     let t = line_with(" 10", "#X obj 0 0 r tm;\n#X connect 4 0 2 0;\n", false);
-    let e = DelayPlan::build(&parsed(&t, CompatMode::Hvcc)).unwrap_err();
-    assert_eq!(
-        e,
-        "delread~ (node 2) has an incoming edge (from node 4 into inlet 0): runtime delay-time messages are not \
-         supported (no control scheduler)"
-    );
+    let plan = DelayPlan::build(&parsed(&t, CompatMode::Hvcc)).expect("plans");
+    let r = &plan.readers[0];
+    assert!(r.hv_queued && r.pd.is_none(), "{r:?}");
+    assert_eq!(r.rms, 10.0);
+    for mode in PD_MODES {
+        let plan = DelayPlan::build(&parsed(&t, mode)).expect("plans");
+        assert!(!plan.readers[0].hv_queued, "{mode:?}");
+    }
 }
 
 /// In the pd modes a reader of a name no `delwrite~` writes is no queue-driven reader: a message into it keeps the
