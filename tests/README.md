@@ -43,7 +43,11 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   which `tools/render.sh` writes beside it) compiles with `gcc` and `g++ -fsyntax-only -Wall -Werror -I include`;
   a refused compile or a missing header fails it. `nolibm` (the `-fmathhost` rows, below) passes when the row's object calls no transcendental libm
   function and imports `pdlang_<name>` for each one the default build calls, from both builds' undefined symbols
-  (`<row>.undef`, which `tools/render.sh` writes for every compiled object); a refused compile fails it. `fma` holds
+  (`<row>.undef`, which `tools/render.sh` writes for every compiled object); a refused compile fails it. `tol
+  ch<N>:<measure>=<value>...` (the `-fsingle` rows, below) holds an inexact build's render within its tolerance of the
+  row's own render, per channel and measure (`checks/_tol.py`: `ser_min_db`, `max_abs`, `max_rel`, `max_cents`,
+  `spec_max_db`, `mag_min_db`, `harness/inexact/tolerance.py`'s measures, copied); a measure it cannot take (no tonal
+  window for `max_cents`) fails as `not measured`. `fma` holds
   hvcc mode's fused multiply-add and fast-math bars on a `-hvcc` row's build and on its derived wasm32 and thumbv7em
   builds (below, "The forms sig leg in the suite"). `param-info` compares the row's host-parameter descriptors with hvcc's (the `-info` golden qualifier,
   below). `refused <text>` passes when pdlang refused the patch with a diagnostic holding `<text>`; `warned
@@ -261,6 +265,8 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   - `WASM_GOLDEN.<patch> := 1`, `FMATH_HOST.<patch> := <check>...` and `HOST_BLOCKS.<name> := <N>...`: the emcc
     golden of a patch's wasm32 row, its `-fmathhost` rows and the host-block rows (below, "Targets", "Maths from the
     host", "Host blocks").
+  - `INEXACT.<patch> := fprecision=single ch<N>:<measure>=<value>...`: the patch's `-fsingle` rows and their `tol`
+    limits (below, "Inexact builds").
 - Golden qualifiers: an attribute that decides how an hvcc golden renders is part of the golden's path,
   `golden/<base>[-sr<N>][-f<N>][-sends][-info]/<patch>.out` (`tools/cases.py` `golden_dir`; base `hvcc`, or
   `hvcc-wasm32` for an emcc golden, which takes its native golden's qualifiers), the qualifiers in that order. The
@@ -520,6 +526,21 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   prerequisite of the patch's rows' outputs (their `nolibm` reads both builds' `.undef`). `make validate` fails on a
   check name that is no script of `tests/checks/`; its summary counts the `-fmathhost` rows, and `ROWS='%-fmathhost'`
   selects them.
+- Inexact builds (`cases/inexact.mk`, `patches/inexact/`, docs/DESIGN-inexact.md): the 7 probes of the inexact leg
+  (`harness/inexact/leg.py`; copies of `harness/testdata/inexact/probes/<patch>/<patch>.pd`, whose `.spec` stays
+  there), each a maths object on two channels, are libpd / pdlang rows vs libpd (`exact`, or the libmvec `snr` bar of
+  `pinx_exp` and `pinx_sin`, and `trace`). A patch with the argument `INEXACT.<patch> := fprecision=single <limit>...`
+  derives from each of its libpd and pdlang rows `<row>-fsingle` (`tools/cases.py` `inexact_rows`, its rule in
+  `$BUILD/derived.mk`): the row's build with `-fprecision=single` (`tools/render.sh`'s `FPRECISION`), which cannot
+  match Pd bit for bit, judged by `tol` with the argument's limits against the row's own render, `<row>.out` (the
+  default build), not a golden. The limits, `ch<N>:<measure>=<value>`, are the `single:<object>` kernel limits of
+  `harness/inexact/limits.tsv` (about twice each kernel's measured worst error) on the measures the leg judged each
+  channel by, and they are written in the row file only: a tolerance takes no `deviations.tsv` line. Under
+  `-fprecision=single` alone the leg runs no probe (`leg.py` `probes_in_suite`); its library and FascinationMachine
+  rows stay there. `make validate` fails on a spec other than `fprecision=single`, a spec without a limit, a limit not
+  in that form or of an unknown measure, or a patch with no libpd or pdlang row; its summary counts the inexact-build
+  rows, and `ROWS='%-fsingle'` selects them. The 7 probes render the leg's samples (48128 frames at 64-frame calls are
+  the first 48128 of its 94 x 512) and measure its values to the digit.
 
 `ci/run.sh tests` (`bash ci/gate.sh tests`), a leg of the full gate, runs `validate check` with the gate's pdlang,
 building in `$SCRATCH_DIR`.

@@ -24,7 +24,8 @@
 # thumbv7em-none-eabihf and linked with host.c by arm-none-eabi-gcc, never run: the check `link`), and <row>-hb<N>
 # (a unit patch's row with the host calling in blocks of N frames, from the HOST_BLOCKS arguments of cases/*.mk),
 # and <row>-fmathhost (the row's build with -fmath=host and the libm map, judged against the row's own render, from
-# the FMATH_HOST arguments). tests/README.md.
+# the FMATH_HOST arguments), and <row>-fsingle (the row's build with -fprecision=single, judged by `tol` against the
+# row's own render with the limits of the INEXACT arguments). tests/README.md.
 #   make try ROW=<row> CHECK="<check> [args]" [REF=<file>]   run one check on one row against REF (default: its
 #                       libpd golden), print the result
 #   make golden/<folder>/<patch>.out   render that one golden (a `#off` row's, which `make golden` skips), twice,
