@@ -1829,7 +1829,7 @@ impl<'a> QSim<'a> {
             }
         } else if let Err(e) = at.r {
             let me = &at.key;
-            if !(me.widen || me.flat) || at.outer_marked || !self.loop_rollback(&snap) {
+            if !(me.widen || me.flat) || at.outer_marked || !self.loop_rollback_keyed(&snap, pd) {
                 return Ok(Some(Err(e)));
             }
             let widen = me.widen;
@@ -1839,7 +1839,7 @@ impl<'a> QSim<'a> {
             // The pd modes try a third time where the widened attempt fails: a re-entry whose float atoms differ
             // from the header's (a constant `[0(` back into the widened `[f]`, which the widened attempt unrolls
             // until it passes `MAX_DEPTH`) also re-enters the header, as a nested call of its procedure.
-            if r.is_err() && pd && self.loop_rollback(&snap) {
+            if r.is_err() && pd && self.loop_rollback_keyed(&snap, pd) {
                 r = self.widened_attempt(node, inlet, msg, out, depth, widen, true, pre_w, msg_w);
             }
             match r {
@@ -1851,7 +1851,7 @@ impl<'a> QSim<'a> {
                     widened = true;
                 }
                 Err(()) => {
-                    self.loop_rollback(&snap);
+                    self.loop_rollback_keyed(&snap, pd);
                     return Ok(Some(Err(e)));
                 }
             }
@@ -1879,7 +1879,7 @@ impl<'a> QSim<'a> {
                 // outlet call with a `stack overflow` post, which is not built): the refusal it had.
                 return Ok(Some(match abs_err {
                     Some(e) => {
-                        self.loop_rollback(&snap);
+                        self.loop_rollback_keyed(&snap, pd);
                         Err(e)
                     }
                     None => Err(cerr(self.node(node)?, QUEUE_LOOP_REFUSAL)),
@@ -2074,12 +2074,19 @@ impl<'a> QSim<'a> {
     /// counters cannot undo. State cells it allocated stay: they are keyed by node and the
     /// widened attempt reuses them, and both passes allocate them in the same order.
     fn loop_rollback(&mut self, s: &LoopSnap) -> bool {
+        self.loop_rollback_keyed(s, false)
+    }
+
+    /// [`QSim::loop_rollback`]; with `keyed` (the pd modes' loop path) the cells of a run-time-written table and the
+    /// state cells of a `random` the attempt reached stay as other state cells do: they are keyed by the table's
+    /// name ([`QSim::mtab_cells`]) and by the node, and the widened attempt reuses them.
+    fn loop_rollback_keyed(&mut self, s: &LoopSnap, keyed: bool) -> bool {
         if self.targets.len() != s.targets
             || self.todo.len() != s.todo
             || self.delays.len() != s.delays
             || self.tables.len() != s.tables
-            || self.mtabs.len() != s.mtabs
-            || self.rand_cells.len() != s.rand_cells
+            || (self.mtabs.len() != s.mtabs && !keyed)
+            || (self.rand_cells.len() != s.rand_cells && !keyed)
             || self.lprep_epoch() != s.lprep_epoch
             || self.cells.len() < s.cells
         {
