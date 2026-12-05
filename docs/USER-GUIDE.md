@@ -49,7 +49,8 @@ the device flags ("Compiling for the OWL" below). The commands in this guide use
   supported, even when vanilla Pd has it (the project's plan is to widen to vanilla Pd later);
 * a compiler for every form of the expression objects yet: in libpd / pdlang mode (the default) `expr`, `expr~` and
   `fexpr~` follow vanilla Pd's semantics, in hvcc mode `expr` and `expr~` follow hvcc's and `fexpr~` is refused (hvcc has
-  none); symbols, tables, strings and an `fexpr~` history index that is not a constant integer are refused in every mode;
+  none); symbols, tables, strings, `fexpr~`'s `$f` / `$i` inlets and its messages, and a constant `fexpr~` history
+  index outside the history Pd keeps are refused in every mode;
 * able to compile every patch: [OBJECTS.md](OBJECTS.md) lists what works. **A patch pdlang cannot compile is refused with an
   error that names the object and the line, and nothing is written. The project's rule is that it never produces a wrong
   output silently**: the places where pdlang's output differs from hvcc's are measured and listed under
@@ -839,7 +840,9 @@ hvcc's on native and on wasm32.
 
 What you cannot do yet, or that differs from what you may expect:
 
-* **Objects.** `fexpr~` is lowered in libpd / pdlang mode only (hvcc has none), with constant integer history indices.
+* **Objects.** `fexpr~` is lowered in libpd / pdlang mode only (hvcc has none), with integer, fractional and run-time
+  history indices (`$x1[-1.5]`, `$x1[-$x2]`) read as Pd reads them; a run-time index builds with the
+  `fexpr-run-time-index` warning, as pdlang does not make Pd's console post when it leaves the history.
   `tabread~` and `tabread4~` are lowered in libpd / pdlang mode only, over a table nothing in the patch writes or sends to
   but one `tabwrite~`. `tabwrite~` is lowered in libpd / pdlang mode only, as the one writer of its table, driven by `bang`,
   `start` and `stop`, when Pd runs every reader of the table before it (a writer Pd runs first is refused).
