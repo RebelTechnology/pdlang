@@ -99,11 +99,12 @@ fn names_boxes(d: &Dir, flags: &[&str], file: &str, rc: u8, want: &[&str]) {
 }
 
 /// A table that a `phasor~ -> tabread4~` reads, its `sinesum` and `normalize` sent by two message boxes' `;` parts
-/// in `[pd init]` at load.
+/// in `[pd init]` at load; the `sinesum`'s size is no power of two (Pd rounds it with a post), so the load-time fold
+/// leaves it and the build is refused at that box.
 const SUB_SEMI: &str = "#N canvas 0 50 450 300 12;\n#X obj 200 20 phasor~ 100;\n#X obj 200 60 tabread4~ tab1;\n\
 #X obj 200 100 dac~;\n#N canvas 0 50 450 250 (subpatch) 0;\n#X array tab1 67 float 3;\n\
 #X coords 0 1 67 -1 200 140 1;\n#X restore 30 200 graph;\n#N canvas 0 50 450 300 init 0;\n#X obj 30 20 loadbang;\n\
-#X msg 30 50 \\; tab1 sinesum 64 1 0.5;\n#X msg 30 90 \\; tab1 normalize 1;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n\
+#X msg 30 50 \\; tab1 sinesum 63 1 0.5;\n#X msg 30 90 \\; tab1 normalize 1;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n\
 #X restore 30 120 pd init;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
 
 /// `[r pin] -> [t b b]`: `[8( -> [until]` counts `[f]` x `[+ 1]` into `[t b f] -> [random 2] -> [tabwrite tab2]`
@@ -144,7 +145,7 @@ fn a_send_made_from_a_message_box_part_is_the_message_box() {
             super::super::EXIT_ERROR,
             &[
                 "pdn_semi.pd:11:14: error: `msg` (object 1): a `sinesum` message sent to table `tab1`",
-                "object 1 is [; tab1 sinesum 64 1 0.5] at canvas position (30, 50) in the sub-patch [pd init]",
+                "object 1 is [; tab1 sinesum 63 1 0.5] at canvas position (30, 50) in the sub-patch [pd init]",
             ],
         );
     }

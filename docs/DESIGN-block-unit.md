@@ -255,7 +255,7 @@ the Pd-equivalent variant's figures, and compiles with no refusal in either mode
 step (891.09 ms, tick 668), the first time those boxes are re-filled, and differs from there on. A minimal patch,
 `[metro 200] -> [0.25( -> [t b f]`, right outlet `[set $1(` into `[0.9(`, left outlet bangs it into `[sig~]`, renders
 -8.30 dB vs libpd (the same with `[delay 100]`, which the static schedule runs, is inf). The Pd-equivalent variant
-`harness/variant-specs/cs1_msgset.py` (each re-filled box -> `[f]` / `[pack]` holding the value on its cold inlet,
+`git show 8549208c:harness/variant-specs/cs1_msgset.py` (each re-filled box -> `[f]` / `[pack]` holding the value on its cold inlet,
 `pd clix`'s fed through a `[t b]`) leaves Pd's render and trace byte-identical and takes clickstrings1 to 166.91 dB
 (libpd mode) and 166.59 dB (pdlang mode). The `pdref` runner cannot render the row (hvcc fails on it), so the variant
 is measured with plibpd on its `--dry-run` copy. The two remaining divergences an earlier note listed (`pd dualdelay1m`

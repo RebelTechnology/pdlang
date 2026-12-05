@@ -225,7 +225,6 @@ sa.pd:4:14: help: this patch builds with -fcompat=hvcc
 | A send / receive with words after its name that the mode does not drop (`extra-arguments`): a number among them (`[s jf 3]`, `[r ...]`, `[send ...]`, `[receive ...]` in the pd modes' run-time queue; a receiver priority `[r jf 5]` in hvcc mode), no word an `@` flag, the name not a number | each mode that refuses it | write [s jf] here: Pd's `s` reads only its name and ignores `3` |
 | `unknown object class 'output~'` (Pd's own abstraction, in its `extra` folder) | libpd, pdlang | replace it with `[dac~]`, or pass `-I` with the folder holding Pd's `extra/output~.pd` |
 | the same | hvcc (which does not build Pd's `output~.pd`) | replace it with `[dac~]` |
-| A control box into `tabread~` / `tabread4~`'s left inlet that hvcc mode's run-time queue does not drive (`a control edge into a signal object the queue does not drive: ...`), that wire the inlet's only one | hvcc | put a [sig~] between [% 1] and [tabread~ array1]: ... (a float into the left inlet is a constant signal, as `[sig~]` outputs) |
 
 A help is keyed on the refusal's cause (the text constant it is built from, its code and the boxes it names), never on its
 wording, and is given only for the shapes a driver test compiles edited as the help says
