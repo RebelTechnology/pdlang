@@ -31,9 +31,11 @@
 # (signal objects), are verbatim copies of the probes of the harness/testdata/precision-ctl/ and precision-dsp/
 # entries (in history at 844c83ab, each with the mkprobe.py spec that wrote it and says what it sweeps), which reach
 # compiler lines no other row reaches under -fprecision=single (tests/README.md "Coverage"): control array quantile
-# and sum over a table written at run time, dbtopow, dbtorms, env~ (its [r pin] exposed: RECEIVE_ALL), ftom, line,
-# mtof, powtodb, rmstodb and tabread4; tabosc4~ tones, hip~ with stepped cutoffs, tabread4~ far into a table and vcf~
-# with stepped q. Their default builds are exact vs libpd; their only inexact row is `-fsingle`, judged by the
+# and sum over a table written at run time, dbtopow, dbtorms, env~, ftom, line, mtof, powtodb, rmstodb and
+# tabread4; tabosc4~ tones, hip~ with stepped cutoffs, tabread4~ far into a table and vcf~
+# with stepped q. ppreccl_env and ppreccl_line build with their idle [r pin] exposed (RECEIVE_ALL), as the entries
+# built them: that puts them on the run-time queue (unexposed, the pd modes refuse env~ into sig~ and fold the
+# loadbang line on the static schedule). Their default builds are exact vs libpd; their only inexact row is `-fsingle`, judged by the
 # `single:` limits of each channel's kernel (a control object takes its signal object's: dbtopow~ for dbtopow), all
 # of the kernel's measures but max_cents on a pitch kernel's own output (mtof, ftom), as pinx_mtof's and pinx_ftom's
 # right channels.
@@ -41,6 +43,7 @@
 # The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments").
 WASM_GOLDEN.pinx_sin := 1
 RECEIVE_ALL.ppreccl_env := 1
+RECEIVE_ALL.ppreccl_line := 1
 INEXACT.pinx_mtof := fprecision=single ch0:max_cents=0.0015 ch1:max_rel=8.5e-7 fmath=host ch0:max_cents=0.6 ch1:max_rel=4e-4 fprecision=single+fmath=host ch0:max_cents=0.6 ch1:max_rel=4e-4
 INEXACT.pinx_ftom := fprecision=single ch0:max_cents=0.003 ch1:max_abs=2.9e-5 fmath=host ch0:max_cents=0.6 ch1:max_abs=1.1e-3 fprecision=single+fmath=host ch0:max_cents=0.6 ch1:max_abs=1.1e-3
 INEXACT.pinx_dbtorms := fprecision=single ch0:max_rel=2e-6 ch0:spec_max_db=2e-5 ch1:max_rel=2e-6 ch1:spec_max_db=2e-5 fmath=host ch0:max_rel=3.5e-4 ch0:spec_max_db=0.003 ch1:max_rel=3.5e-4 ch1:spec_max_db=0.003 fprecision=single+fmath=host ch0:max_rel=3.5e-4 ch0:spec_max_db=0.003 ch1:max_rel=3.5e-4 ch1:spec_max_db=0.003
