@@ -43,7 +43,7 @@
 # CARGO_TARGET_DIR (passed in when set; `run` defaults it to $SCRATCH_DIR/pdlang_cargo_target, or with
 # PDLANG_CARGO_CACHE to the cache's target; one under neither the worktree, $SCRATCH_DIR nor the cache
 # exits 2 before docker runs, naming the variable and the mounts), PDLANG_CARGO_CACHE (unset: no cache),
-# BENCH_WARMUP, BENCH_REPS, BENCH_ARGS, PDLANG_CTX_PARTITION, PDLANG_REFCACHE_STATS (passed in when set, any path
+# BENCH_ARGS, PDLANG_CTX_PARTITION, PDLANG_REFCACHE_STATS (passed in when set, any path
 # in the worktree or $SCRATCH_DIR; the list is in `run` below),
 # PDLANG_COMMIT (not a knob: set in the container to the host's `git -C <worktree root> rev-parse HEAD`,
 # unset when that fails; harness/owl/devtest/build.sh writes it to its manifest, `pdlang --version` names it),
@@ -182,7 +182,7 @@ run () {
   # dir is not mounted, and a host-only input (PDLANG_HVCC_SRC, PDLANG_FM_SRC, PDLANG_PLIB_SRC, PDLANG_OWLPROG_SRC,
   # PDLANG_REFCACHE_DIR, PDLANG_CYCLONE_SRC, PDLANG_BENCH_SRC) has its own mount point above and is not listed here. The probe dirs of the timed and ctlvec
   # legs are assigned without an override in `ci/run.sh`, so they are not listed.
-  for v in CARGO_TARGET_DIR BENCH_WARMUP BENCH_REPS BENCH_ARGS PDLANG_CTX_PARTITION PDLANG_REFCACHE_STATS; do
+  for v in CARGO_TARGET_DIR BENCH_ARGS PDLANG_CTX_PARTITION PDLANG_REFCACHE_STATS; do
     [ -n "${!v:-}" ] && envs+=(-e "$v=${!v}")
   done
   # The worktree's commit, read on the host: git inside the container cannot read a linked worktree's

@@ -1,0 +1,13 @@
+# p93a (cycle 93): two plain receives that nothing in the patch sends to, no signal path. quotes93 HR01-HR05 HR09 HR10: a plain
+# `r NAME` (extern None) is a receiver the host addresses by the hash of its name; `Channel-B` has a `-` (HR06: the \W name
+# check is for externs only). At ts 0, in send order (HR17 HR18): a float, a bang, a 2-float list (HR12: the receive forwards the
+# message as it is; HR14 HR15: floats / bang / lists are all host shapes), then a float to the other receiver. After 64 samples:
+# `Channel-B -2` at ts 64 (1.333 ms) and `hostA 7` with 1.5 ms = 72 samples at ts 136 (2.833 ms) (HR16).
+send hostA 0 3
+send hostA 0
+send hostA 0 1 2
+send Channel-B 0 0.5
+process 64
+send hostA 1.5 7
+send Channel-B 0 -2
+process 128

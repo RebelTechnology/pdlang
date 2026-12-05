@@ -355,7 +355,7 @@ fn refusals_name_their_cause() {
     assert!(e.contains("inlet 1 is connected"), "{}", e);
     // A message into an inlet: hvcc's C generator fails (35ea9b65:harness/evidence/sigexpr-cycle137/logs/hvcc-msginlet.log).
     let path = format!(
-        "{}/harness/testdata/sigexpr-cycle137/probes/p137_msginlet.pd",
+        "{}/crates/pdlang-codegen/testdata/sigexpr-cycle137/probes/p137_msginlet.pd",
         concat!(env!("CARGO_MANIFEST_DIR"), "/../..")
     );
     let text = std::fs::read_to_string(&path).expect("probe");

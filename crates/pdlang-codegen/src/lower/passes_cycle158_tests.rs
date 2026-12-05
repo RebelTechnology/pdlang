@@ -123,7 +123,10 @@ const CARRIER_DIRS: &[(&str, &str)] = &[
     ("harness/testdata/init-cycle85/ctl", ""),
     ("harness/testdata/binop-cycle92/probes", ""),
     ("harness/testdata/cycbit-cycle91/probes", ""),
-    ("harness/testdata/judge-probes-cycle82/probes", ""),
+    (
+        "crates/pdlang-codegen/testdata/judge-probes-cycle82/probes",
+        "",
+    ),
 ];
 
 fn walk_pd_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {

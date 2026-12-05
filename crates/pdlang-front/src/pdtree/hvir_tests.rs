@@ -1,7 +1,7 @@
 //! A `pd @hv_obj <type>` box of a type pdlang does not collapse (`log2` / `log10`) is an object of hvcc's internal IR, a
 //! non-goal: the loader refuses it at the box, in every mode, before any later check sees the patch ([`hv_ir_box`]).
 //! The refused probes are the compliance suite's `tests/patches/hvrefused/phvir_*.pd` (also its `refused` rows); the
-//! one that loads, `phvir_log2.pd`, is in `harness/testdata/hvir/`.
+//! one that loads, `phvir_log2.pd`, is in `crates/pdlang-front/testdata/hvir/`.
 
 use super::*;
 use crate::pdparse::CompatMode;
@@ -20,9 +20,9 @@ fn probe(name: &str) -> (String, String) {
     probe_in("tests/patches/hvrefused", name)
 }
 
-/// The probe `phvir_log2.pd` of `harness/testdata/hvir/`, which loads.
+/// The probe `phvir_log2.pd` of `crates/pdlang-front/testdata/hvir/`, which loads.
 fn log2_probe() -> (String, String) {
-    probe_in("harness/testdata/hvir", "phvir_log2.pd")
+    probe_in("crates/pdlang-front/testdata/hvir", "phvir_log2.pd")
 }
 
 /// The load of probe `name` in `mode`: its diagnostics when refused, else `None`.

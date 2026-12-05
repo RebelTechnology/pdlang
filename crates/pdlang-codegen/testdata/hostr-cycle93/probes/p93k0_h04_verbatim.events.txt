@@ -1,0 +1,10 @@
+# p93k0 (cycle 93): the retired row herr35_h04_host_r's graph byte for byte (`dac~ 1`: ONE output). Not in the rows file: hvcc never writes
+# the second output channel of a one-channel `dac~ 1`, so the harness's right channel holds stale buffer content on the hvcc side
+# (B-OP7 (g)'s family) and the SNR column cannot be inf; the LEFT channel is compared sample by sample by audiodiff93.py instead.
+process 64
+send foo 0 0.25 1
+process 128
+send foo 0.5 0.75
+process 4096
+send foo 0 2 3
+process 2048

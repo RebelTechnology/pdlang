@@ -1,0 +1,17 @@
+# hq230g_b: `table $0-t $1` in the abstraction's top canvas; its pd sub writes and reads it. A read before a write is 0.
+send rd 0 3
+process 96
+send wi 0 3
+send wv 0 42
+process 96
+send rd 0 3
+send rd 0 1
+process 96
+send wv 0 7
+send wi 0 1
+send wv 0 -9
+process 96
+send rd 0 3
+send rd 0 1
+send rd 0 0
+process 96

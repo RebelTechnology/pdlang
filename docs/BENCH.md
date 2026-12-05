@@ -69,8 +69,7 @@ mismatched work.
   derived against `CLOCK_MONOTONIC` in the same run, so ns and TSC cross-check.
   We do **not** claim retired-uop core cycles.
 - **N + warmup + spread:** the instrument ran `warmup=50` discarded then
-  `reps=200` timed (override with `BENCH_WARMUP` / `BENCH_REPS`; the driver
-  enforces reps ≥ 10). We report **median + min + spread**, never a single shot.
+  `reps=200` timed (the driver enforced reps ≥ 10). We report **median + min + spread**, never a single shot.
 
 ## Reproduce
 

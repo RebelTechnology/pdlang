@@ -1,13 +1,13 @@
 //! Cycle 120 (w2-iemguiinit, D2): an iemgui with the init flag sends its saved value at load in libpd / pdlang mode
 //! (`iemgui_init_value`, `lower_iemgui_init`); hvcc mode is unchanged (C3). The values and orders are the ones vanilla
-//! Pd 0.56-5 printed for harness/testdata/iemguiinit-cycle120/probes/*.pd (RESULTS.md there).
+//! Pd 0.56-5 printed for crates/pdlang-control/testdata/iemguiinit-cycle120/probes/*.pd (RESULTS.md there).
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
 
 const H: &str = "#N canvas 0 0 100 100 10;\n";
 const PROBES: &str = concat!(
     concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
-    "/harness/testdata/iemguiinit-cycle120/probes"
+    "/crates/pdlang-control/testdata/iemguiinit-cycle120/probes"
 );
 
 fn obj(rec: &str) -> Node {
@@ -180,12 +180,12 @@ fn h1_order() {
 
 /// Cycle 131 (w2-pdtglinit): Pd sets an init GUI's value at creation and at load sends its CURRENT value, so a
 /// `[loadbang]` created before it acts first and the init then repeats what the GUI holds (Pd printed these for
-/// harness/testdata/pdtglinit-cycle131/probes/h2_float_init.pd: `H: 0.2`, `N: 7`, `H: 0.2`, `N: 7`, `I: 0.575758`).
+/// crates/pdlang-control/testdata/pdtglinit-cycle131/probes/h2_float_init.pd: `H: 0.2`, `N: 7`, `H: 0.2`, `N: 7`, `I: 0.575758`).
 #[test]
 fn float_gui_sends_current_value() {
     let path = concat!(
         concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
-        "/harness/testdata/pdtglinit-cycle131/probes/h2_float_init.pd"
+        "/crates/pdlang-control/testdata/pdtglinit-cycle131/probes/h2_float_init.pd"
     );
     let body = format!(
         "#X obj 0 0 loadbang;\n#X msg 0 0 0.2;\n#X obj 0 0 hsl 100 15 0 1 0 1 {} 5730 1;\n#X obj 0 0 print H;\n\
@@ -222,7 +222,7 @@ const T1: &str = concat!(
 );
 const T2: &str = concat!(
     concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
-    "/harness/testdata/pdtglinit-cycle131/probes/t2_tgl_on.pd"
+    "/crates/pdlang-control/testdata/pdtglinit-cycle131/probes/t2_tgl_on.pd"
 );
 
 /// Cycle 131: plibpin-cycle130's t1 (a `[loadbang]` toggles an init tgl saved off, then the init sends the current 1,

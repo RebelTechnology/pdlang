@@ -1,26 +1,21 @@
 //! A `block~` that reblocks a canvas holding a signal object is refused in libpd / pdlang mode (vanilla Pd delays such
 //! a canvas's output by N - 64 samples, `src/d_ugen.c` `block_prolog` / `block_epilog`, `src/g_io.c`
 //! `vinlet_doprolog` / `voutlet_doepilog`); hvcc mode ignores `block~` as hvcc does. The probes are in
-//! `harness/testdata/blocksafe-cycle242/`.
+//! `crates/pdlang-codegen/testdata/blocksafe-cycle242/`.
 use crate::lower::switch::{BLOCK_REBLOCK_REFUSAL, SWITCH_ARGS_REFUSAL};
 use crate::lower::*;
 use pdlang_front::pdparse::CompatMode;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
-const A: &str =
-    include_str!("../../../../../harness/testdata/blocksafe-cycle242/p242a_block256.pd");
-const B: &str =
-    include_str!("../../../../../harness/testdata/blocksafe-cycle242/p242b_block256_root.pd");
-const C: &str = include_str!("../../../../../harness/testdata/blocksafe-cycle242/p242c_overlap.pd");
-const D: &str =
-    include_str!("../../../../../harness/testdata/blocksafe-cycle242/p242d_resample.pd");
-const E: &str = include_str!("../../../../../harness/testdata/blocksafe-cycle242/p242e_nested.pd");
-const F: &str =
-    include_str!("../../../../../harness/testdata/blocksafe-cycle242/p242f_control_only.pd");
-const G: &str = include_str!("../../../../../harness/testdata/blocksafe-cycle242/p242g_keep64.pd");
-const H: &str =
-    include_str!("../../../../../harness/testdata/blocksafe-cycle242/p242h_switch256.pd");
+const A: &str = include_str!("../../../testdata/blocksafe-cycle242/p242a_block256.pd");
+const B: &str = include_str!("../../../testdata/blocksafe-cycle242/p242b_block256_root.pd");
+const C: &str = include_str!("../../../testdata/blocksafe-cycle242/p242c_overlap.pd");
+const D: &str = include_str!("../../../testdata/blocksafe-cycle242/p242d_resample.pd");
+const E: &str = include_str!("../../../testdata/blocksafe-cycle242/p242e_nested.pd");
+const F: &str = include_str!("../../../testdata/blocksafe-cycle242/p242f_control_only.pd");
+const G: &str = include_str!("../../../testdata/blocksafe-cycle242/p242g_keep64.pd");
+const H: &str = include_str!("../../../testdata/blocksafe-cycle242/p242h_switch256.pd");
 
 fn patch(text: &str, mode: CompatMode) -> pdlang_front::pdparse::Patch {
     let mut p = pdlang_front::pdtree::parse_patch_file("t.pd", text).expect("parses");

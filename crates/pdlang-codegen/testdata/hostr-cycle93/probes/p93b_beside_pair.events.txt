@@ -1,0 +1,8 @@
+# p93b (cycle 93): an unsent plain `r hostC` (TWO receives of the one name) beside an in-patch `s pair` / `r pair`. quotes93 HR04: the
+# receives of one name are ONE receiver whose connections run in priority order (same level: instantiation order, so print C1
+# before print C2); HR18: the constructor's loadbang (ts 0) runs before a host message at ts 0, so `P: 5` comes first. The in-patch
+# pair is not touched by the host (this probe never sends to `pair`: hvcc would deliver such a message (HR13), pdlang does not).
+# A second message 0.5 ms = 24 samples later.
+send hostC 0 9
+send hostC 0.5 4
+process 64

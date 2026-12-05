@@ -1,0 +1,11 @@
+#N canvas 0 0 450 300 12;
+#X obj 10 10 osc~ 440;
+#N canvas 0 0 450 300 s256 0;
+#X obj 10 10 inlet~;
+#X obj 10 60 outlet~;
+#X obj 100 10 block~ 256;
+#X connect 0 0 1 0;
+#X restore 10 50 pd s256;
+#X obj 10 130 dac~;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;

@@ -32,8 +32,9 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 - The gates are the bar: a build or test you did not run is not done.
 - Parity is measured per target as an SNR cluster (>= 90 dB, seeds pinned). In pdlang mode a deviation from libpd
   also needs spectrum and phase very close (`harness/pdref.py --spectrum`) and its row in `docs/DESIGN-compat.md`.
-- Gate inputs (the probes, rows and expected outputs a gate or test reads) go under `harness/testdata/<topic>/`.
-  Evidence (results, logs, measurements) goes in the loop's evidence dir, never the project tree, and is cited by path.
+- A unit test's fixtures (the probes, dumps and expected outputs only `cargo test` reads) live in its crate's
+  `crates/<crate>/testdata/<topic>/`; an input a harness runner, corpus or gate leg reads goes under
+  `harness/testdata/<topic>/`, which is being emptied step by step (`docs/DESIGN-suite-legs.md` 7.5). Evidence (results, logs, measurements) goes in the loop's evidence dir, never the project tree, and is cited by path.
 - A change that moves an object's status edits its row in `docs/STATUS.md` (protocol at its end) and regenerates
   `docs/OBJECTS.md` (`python3 harness/gen_objects.py > docs/OBJECTS.md`) in the same commit; `full` fails if they disagree.
 - Diagnostics are an interface: do not change an existing error text unless the task says so. The driver follows clang conventions.
@@ -58,8 +59,9 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 - `src/` — the root crate `pdlang`: `lib.rs` re-exports the member crates' modules under their old paths (`pdlang::lower`,
   `pdlang::control`, ...), `main.rs` is only the thin `pdlang` binary that forwards to the driver, plus one test module.
 - `harness/` — parity harness against hvcc and libpd (`harness.py`, `sweep.py`, `pdref.py`, `pdcheck.py`), corpora
-  (`corpus*.txt`), models, C shims; `harness/testdata/` holds the gate inputs (probes, rows, expected outputs, committed
-  references). Earlier evidence is history: `git show 35ea9b65:harness/evidence/<path>`.
+  (`corpus*.txt`), models, C shims; `harness/testdata/` holds what the harness runners, corpora and legs read (probes, rows,
+  expected outputs, committed references) and is emptied step by step; a unit test's fixtures are in its crate's
+  `testdata/` (section 3). Earlier evidence is history: `git show 35ea9b65:harness/evidence/<path>`.
 - `docs/` — `STATUS.md` (scoreboard), `CLI.md`, `USER-GUIDE.md`, `STATE-ABI.md`, `ARCHITECTURE.md` (the measured architecture,
   the target layering and the ranked refactor steps, M8), `DESIGN-*.md`, `RESEARCH-*.md`, `BENCH.md`,
   `OWL-PROFILING.md` (every OWL pedal measurement and Cortex-M4 estimate), `TOOLCHAIN.md`.
@@ -169,7 +171,9 @@ Tests, probes and evidence:
 - Unit-test modules are declared in `crates/pdlang-codegen/src/lower.rs` / `crates/pdlang-control/src/control.rs` (shared files):
   a change that does not own them declares its test module from a file it owns (e.g. `crates/pdlang-codegen/src/lower/delay.rs`
   declares the tests in `crates/pdlang-codegen/src/lower/delay/`).
-- Gate inputs go under `harness/testdata/<topic>/`, run results in the loop's evidence dir (section 3).
+- A unit test's fixtures go in its crate's `testdata/<topic>/` (a path joined to `env!("CARGO_MANIFEST_DIR")`; a test
+  in another crate reads them through `/../<crate>/testdata/...`), a harness runner's or leg's inputs under
+  `harness/testdata/<topic>/`, run results in the loop's evidence dir (section 3).
 - A new probe that runs from its own `loadbang`, `metro`, `adc~`, ... or from host bangs and floats into its plain
   receives goes in the compliance test suite, not `harness/testdata/`: its patch in `tests/patches/<family>/` (its host
   events in `tests/patches/<family>/<patch>.events`), its rows in `tests/cases/<family>.mk`, a check below exact with its

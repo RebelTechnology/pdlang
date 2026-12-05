@@ -1,7 +1,7 @@
 //! hvcc-mode `bang~` (libs/pd/bang~.pd on the run-time queue): the JIT of the ctx module bangs once at load and once
 //! per `pdlang_process` call after the first, at that call's first sample, stamped with the previous call's start
 //! (hvcc's process() posts `__hv_bang~` after its inbound drain; the next call drains it first). The trace is
-//! hvcc's own for the same event list (harness/testdata/bang-cycle220/pbang_mix.golden.txt, in ms at 48 kHz).
+//! hvcc's own for the same event list (crates/pdlang-codegen/testdata/bang-cycle220/pbang_mix.golden.txt, in ms at 48 kHz).
 use super::*;
 use std::cell::RefCell;
 
@@ -60,7 +60,7 @@ fn jit(pd: &str, calls: &[i32]) -> Vec<(u32, String)> {
     SEEN.with(|s| s.borrow().clone())
 }
 
-const MIX: &str = include_str!("../../../../../harness/testdata/bang-cycle220/pbang_mix.pd");
+const MIX: &str = include_str!("../../../testdata/bang-cycle220/pbang_mix.pd");
 
 #[test]
 fn bang_tilde_bangs_at_load_and_after_each_process_call() {

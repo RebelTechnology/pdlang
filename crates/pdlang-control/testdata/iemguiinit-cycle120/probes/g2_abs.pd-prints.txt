@@ -1,0 +1,5 @@
+@0 a_hsl: 2.44094
+@0 a_lb: bang
+@0 a_tgl: 1
+@0 root_lb: bang
+@0 root_hsl: 0.448819

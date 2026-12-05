@@ -1381,7 +1381,7 @@ fn samplerate_lowered_in_hvcc_mode() {
 /// hvcc mode lowers `bang~` (libs/pd/bang~.pd: `[loadbang]` and `[r __hv_bang~]` into its outlet) on the run-time
 /// queue: the class check passes it, the plan is a queue plan whose `__hv_bang~` is a host target (a bang), which
 /// the module posts after every process() call (the per-call trace is pinned by the codegen JIT test
-/// `lower/build/hvbang_tests.rs` and the paramvec probes under harness/testdata/bang-cycle220/), and the load bang
+/// `lower/build/hvbang_tests.rs` and the paramvec probes under crates/pdlang-codegen/testdata/bang-cycle220/), and the load bang
 /// fires at the loadbang instant, before a user loadbang (deeper first). A `bang~` beside a `samplerate~` lowers too.
 /// The pd modes lower it as Pd's per-tick clock instead (a queue kernel, no bang at load); `env~` / `snapshot~` /
 /// `threshold~` / `sig2float~` keep their hvcc-mode refusals where no route takes them, with the same texts.

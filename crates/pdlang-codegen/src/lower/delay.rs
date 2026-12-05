@@ -847,7 +847,7 @@ pub(super) fn pd_dsp_walk(patch: &Patch) -> Option<PdDspWalk> {
 /// objects, kept signal lets and child boxes, newest first, a child box being ONE object whose signal connections are
 /// those into its `inlet~` lets and out of its `outlet~` lets. When the sort schedules a box, the child canvas's own
 /// chain is added there (`canvas_dsp` -> `canvas_dodsp` from the box's `dsp` method); inside it an `inlet~` is a
-/// source. Measured: probes `harness/testdata/pdsnapfanin-cycle133/probes/n*.pd`. `None` when a `~` object or let
+/// source. Measured: probes `crates/pdlang-codegen/testdata/pdsnapfanin-cycle133/probes/n*.pd`. `None` when a `~` object or let
 /// lies in a canvas outside the tree, a signal edge comes from a class pdlang does not know as signal-only, or a box
 /// has 2+ connected signal outlets whose outlet numbers are not known (a box's outlets are walked in outlet order,
 /// `Patch::outlet_ranks`, which the S5 flattening fills). An `inlet~` the

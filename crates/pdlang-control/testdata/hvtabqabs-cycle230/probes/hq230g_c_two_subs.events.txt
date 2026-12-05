@@ -1,0 +1,19 @@
+# hq230g_c: the table in the abstraction's top canvas; pd on writes it, pd off reads it and writes the value + 100 back.
+send rd 0 2
+process 96
+send wi 0 2
+send wv 0 5
+process 96
+send rd 0 2
+process 96
+send rd 0 2
+send rd 0 1
+process 96
+send wi 0 1
+send wv 0 -20
+send rd 0 1
+process 96
+send rd 0 1
+send rd 0 3
+send rd 0 3
+process 96

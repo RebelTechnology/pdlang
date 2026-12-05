@@ -1,0 +1,7 @@
+#N canvas 0 0 600 400 10;
+#X obj 400 20 table tq 4;
+#X obj 20 20 r wv @hv_param -100 100 0;
+#X obj 160 20 r wi @hv_param -100 100 0;
+#X obj 20 80 p230abs_wr tq;
+#X connect 1 0 3 0;
+#X connect 2 0 3 1;
