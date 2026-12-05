@@ -437,7 +437,8 @@ OPTIONS:
   --host-receive=<name>[,<name>...]
                           Expose these plain receives to the host (repeatable): each takes
                           pdlang_send (a bang, 1-4 floats) and has a
-                          descriptor entry.
+                          descriptor entry. A name with $0 ('$0-freq', quoted for the
+                          shell) is the root canvas's receive written so ($0 = 1001).
                           Receives with an extern attribute (@hv_param, @hv_event, ...), the
                           MIDI input names and a value GUI's receive nothing sends to are
                           exposed anyway;

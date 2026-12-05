@@ -1244,7 +1244,11 @@ fn written_receive(mut d: Diagnostic, raw: &str, p: &Place) -> Diagnostic {
     let zero = written
         .split_once("$0")
         .and_then(|(pre, _)| name.strip_prefix(pre))
-        .map(|r| r.chars().take_while(char::is_ascii_digit).collect::<String>())
+        .map(|r| {
+            r.chars()
+                .take_while(char::is_ascii_digit)
+                .collect::<String>()
+        })
         .filter(|z| !z.is_empty() && written.replace("$0", z) == name);
     match zero {
         Some(z) => d.note(format!(

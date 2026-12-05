@@ -1091,3 +1091,20 @@ pub(super) fn host_send_of(n: &Node) -> Option<(u32, u32)> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod root_name_tests {
+    use super::*;
+
+    /// A `--host-receive` name reads each `$0` as the root canvas's; `$01` (an argument number) and `$1` stay.
+    #[test]
+    fn a_host_receive_name_reads_dollar_zero_as_the_roots() {
+        assert_eq!(root_name("$0-freq"), "1001-freq");
+        assert_eq!(root_name("a$0b$0"), "a1001b1001");
+        assert_eq!(root_name("$01-x"), "$01-x");
+        assert_eq!(root_name("$1-x"), "$1-x");
+        assert_eq!(root_name("freq"), "freq");
+        let got = with_host_receives(Some(vec!["$0-freq".into(), "pin".into()]), host_receives);
+        assert_eq!(got, Some(vec!["1001-freq".to_string(), "pin".to_string()]));
+    }
+}

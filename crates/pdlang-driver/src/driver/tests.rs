@@ -3911,6 +3911,21 @@ fn a_dollar_zero_receive_is_suggested_as_written_and_exposed_by_it() {
             "{}",
             mode
         );
+        // A sub-patch of the root file shares the root's `$0`.
+        let sub = "#N canvas 0 50 450 300 12;\n#N canvas 0 50 450 300 sub 0;\n#X obj 20 20 r \\$0-freq;\n\
+                   #X obj 20 60 osc~;\n#X obj 20 100 outlet~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                   #X restore 20 20 pd sub;\n#X obj 20 60 dac~;\n#X connect 0 0 1 0;\n";
+        let (rc, err, _) = hr_ir(&d, sub, &[mode]);
+        assert_eq!(rc, 0, "{}: {}", mode, err);
+        assert!(
+            err.contains("(--host-receive='$0-freq' to expose it)"),
+            "{}: {}",
+            mode,
+            err
+        );
+        let (rc, err, ir) = hr_ir(&d, sub, &[mode, "--host-receive=$0-freq"]);
+        assert_eq!((rc, err.as_str()), (0, ""), "{}", mode);
+        assert!(hr_target(&ir, "1001-freq"), "{}", mode);
         let inside = "phr_osc.pd:2:14: warning: `r` (object 0): receive '1002-freq' has no sender and is not exposed \
                       to the host; it never fires (--host-receive=1002-freq to expose it) [-Wunexposed-receive] \
                       object 0 is [r $0-freq] at canvas position (20, 20) in the abstraction instance [phr_osc] at \
