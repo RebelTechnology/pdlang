@@ -428,12 +428,22 @@ pub(super) fn table_resolves(n: &Node, defs: &[TableDef]) -> bool {
 // there: the first atom is the start index (`int firstindex = atom_getfloat(argv)`), the rest go in from it, a
 // negative start drops that many values, the end of the array clips. hvcc's `table` has no receiver (pd2hv
 // PdTableObject: a `table` IR object with no name binding), so in hvcc mode such a send reaches nothing (unchanged).
+//
+// A name that a table and `receive` boxes share is one bind list in Pd (`pd_bind`, m_pd.c): a message sent there
+// reaches its members newest-bound first, the table's method among the receives at the table's place in creation
+// order (plan.rs `pd_table_bind_serial`). The static schedule (sim.rs) and the run-time queue (qsim.rs
+// `send_to_name`) deliver it so: the receives created after the table, the table's write (the rules here,
+// unchanged), the receives created before it. A float, a bang or a symbol writes nothing (`garray_list` returns on
+// fewer than two atoms), so only the receives see it. docs/DESIGN-control-runtime.md, "A name bound by a table and
+// receives".
 
 /// Cycle 122: a list sent at run time to a table's name, refused in libpd / pdlang mode.
 pub(crate) const PD_TABLIST_RUNTIME_REFUSAL: &str =
     "a list sent to a table's name at run time or with a run-time value \
      (Pd's garray_list) is not supported in libpd / pdlang mode (only a list of constants at load)";
-/// Cycle 122: a table name that also has an in-patch receive (Pd's bind order decides who goes first).
+/// A write to a table whose name an in-patch receive shares, when the table's place in Pd's bind order is not known
+/// (an `#X array` that `pd_table_bind_serial` cannot match to its graph: two arrays in one graph, an empty `[pd]`
+/// sub-patch beside it).
 pub(crate) const PD_TABLIST_ORDER_REFUSAL: &str =
     "a list sent to a name that is both a table and a `receive` \
      (Pd's bind order) is not supported in libpd / pdlang mode";

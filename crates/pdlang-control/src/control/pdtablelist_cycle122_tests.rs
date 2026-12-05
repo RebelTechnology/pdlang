@@ -184,8 +184,10 @@ fn static_read_after_write() {
     assert_eq!(prints(&plan(pd, CompatMode::Hvcc)), ["tab: 0"]);
 }
 
-/// A list sent to a table's name at run time, or a table name with an in-patch `receive`, is refused in libpd /
-/// pdlang mode with a diagnostic that names it; hvcc mode still lowers both.
+/// A list sent at run time to the name of a table nothing else writes at run time is refused in libpd / pdlang mode
+/// with a diagnostic that names it. A table name with an in-patch `receive` builds: the receive, created after the
+/// table, gets the load-time list first (Pd's bind order, newest-bound first), so its `tabread` reads the point
+/// before the write (tabbind_tests.rs has the other orders). hvcc mode still lowers both.
 #[test]
 fn runtime_and_bound_forms_are_refused() {
     let run = "#N canvas 0 0 450 300 10;\n#X obj 10 10 r pin;\n#X msg 10 40 0 \\$1;\n#X obj 10 70 s tlist;\n\
@@ -193,15 +195,22 @@ fn runtime_and_bound_forms_are_refused() {
                #X obj 200 120 print tab;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 4 0 5 0;\n\
                #X connect 5 0 6 0;\n";
     let bound = format!(
-        "{}#X obj 300 10 r tlist;\n#X obj 300 40 print rx;\n#X connect 7 0 8 0;\n",
+        "{}#X obj 300 10 r tlist;\n#X obj 300 40 t b;\n#X msg 300 70 1;\n#X obj 300 100 tabread tlist;\n\
+         #X obj 300 130 print rd;\n#X connect 7 0 8 0;\n#X connect 8 0 9 0;\n#X connect 9 0 10 0;\n\
+         #X connect 10 0 11 0;\n",
         p13("0 1 2")
     );
     for m in PD_MODES {
         let e = refusal(run, m);
         assert!(e.contains(PD_TABLIST_RUNTIME_REFUSAL), "{}", e);
         assert!(e.contains("`s`") || e.contains("node 2"), "{}", e);
-        let e = refusal(&bound, m);
-        assert!(e.contains(PD_TABLIST_ORDER_REFUSAL), "{}", e);
+        let q = plan(&bound, m).queue.expect("a run-time queue plan");
+        let rd: Vec<String> = q
+            .run(48000.0, 64)
+            .into_iter()
+            .map(|(_, l, a)| format!("{}: {:?}", l, a))
+            .collect();
+        assert_eq!(rd, ["rd: [F(0.0)]"], "{:?}", m);
     }
     plan(run, CompatMode::Hvcc);
     plan(&bound, CompatMode::Hvcc);

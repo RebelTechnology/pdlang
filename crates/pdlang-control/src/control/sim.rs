@@ -2419,6 +2419,20 @@ impl<'a> Sim<'a> {
                 if self.patch.compat.follows_pd() {
                     let nm = self.send_name.get(&node).cloned().unwrap_or_default();
                     if self.tables.contains_key(&nm) {
+                        // Pd's bind order (docs/DESIGN-control-runtime.md, "A name bound by a table and receives"):
+                        // the receivers created after the table first, then the table's method, then the rest. A
+                        // table whose place is not known keeps the receivers' order, and a write to it is refused.
+                        let split = if rs.is_empty() {
+                            Some(0)
+                        } else {
+                            let key = |i: usize| super::plan::pd_bind_serial(self.patch, i);
+                            super::plan::pd_table_bind_split(self.patch, &nm, &rs, key)
+                        };
+                        let unordered = split.is_none();
+                        let k = split.unwrap_or(0);
+                        for r in &rs[..k] {
+                            self.emit(*r, 0, msg, cur, ops, depth)?;
+                        }
                         // Pd's other `garray` methods (prims.rs, "Pd's `garray` method messages"): a load-time
                         // `const [g]` sets every point; any other selector into a table something reads is refused.
                         if let [MAtom::Sym(sel), args @ ..] = msg {
@@ -2428,7 +2442,7 @@ impl<'a> Sim<'a> {
                                         return Err(cerr(n, &pd_garray_method_refusal(sel, &nm)));
                                     }
                                 } else {
-                                    if !rs.is_empty() {
+                                    if unordered {
                                         return Err(cerr(n, PD_TABLIST_ORDER_REFUSAL));
                                     }
                                     let g = match args {
@@ -2442,12 +2456,16 @@ impl<'a> Sim<'a> {
                             }
                         }
                         if let Some((first, vals)) = pd_table_list_atoms(msg) {
-                            if !rs.is_empty() {
+                            if unordered {
                                 return Err(cerr(n, PD_TABLIST_ORDER_REFUSAL));
                             }
                             let t = self.tables.get_mut(&nm).expect("table");
                             pd_garray_list(t, first, &vals).map_err(|w| cerr(n, w))?;
                         }
+                        for r in &rs[k..] {
+                            self.emit(*r, 0, msg, cur, ops, depth)?;
+                        }
+                        return Ok(());
                     }
                 }
                 for r in rs {
