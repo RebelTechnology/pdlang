@@ -27,6 +27,7 @@ pub(in crate::lower) mod dead;
 pub(in crate::lower) mod ext;
 mod fft;
 mod framp;
+mod garrfold;
 pub(in crate::lower) mod loadfix;
 mod lrshift;
 pub(in crate::lower) mod region;

@@ -42,6 +42,7 @@
 //! load and so after the resize.
 
 use super::dead::dead_nodes;
+use super::garrfold;
 use super::region::{canvas_of, is_region_block, strictly_within};
 use pdlang_control::control::{
     dollsym_atom, name_exposed, pd_dollsym_matches, pd_realize_dollsym, warn, ControlPlan, CtlOp,
@@ -335,8 +336,24 @@ fn load_trace(
     let label = |k: usize| format!("__pdlang_load_sink{}", k);
     let mut q = p.clone();
     q.nodes.retain(|n| keep.contains(&n.index));
-    q.edges
-        .retain(|e| keep.contains(&e.src_node) && keep.contains(&e.dst_node));
+    // The kept connections and each sink's `print`, in the patch's connection order: an outlet sends along its
+    // connections in the order they were made (`obj_connect` appends, `src/m_obj.c`), so a sink's message is logged
+    // in its place among its source's other connections, before the sink's own box (when kept) gets it.
+    let at: HashMap<Sink, usize> = all.iter().enumerate().map(|(k, s)| (*s, k)).collect();
+    q.edges.clear();
+    for e in p.edges.iter().filter(|e| keep.contains(&e.src_node)) {
+        if let Some(k) = at.get(&(e.dst_node, e.dst_inlet)) {
+            q.edges.push(Edge {
+                src_node: e.src_node,
+                src_outlet: e.src_outlet,
+                dst_node: base + k,
+                dst_inlet: 0,
+            });
+        }
+        if keep.contains(&e.dst_node) {
+            q.edges.push(e.clone());
+        }
+    }
     // The static schedule takes no receive (the plan sends a patch with one to the run-time queue): each kept bus is
     // wired straight from its senders to its kept receives, all made `t a` (Pd delivers a send at once). Pd sends to
     // several receives of one name one after another, the last bound first (`pd_bind` and `bindlist_float`,
@@ -404,7 +421,7 @@ fn load_trace(
         }
     }
     q.edges.extend(wires);
-    for (k, s) in all.iter().enumerate() {
+    for k in 0..all.len() {
         q.nodes.push(Node {
             index: base + k,
             kind: NodeKind::Object,
@@ -413,18 +430,6 @@ fn load_trace(
             args: vec![Arg::Sym(label(k))],
             body: vec![label(k)],
         });
-        for e in p
-            .edges
-            .iter()
-            .filter(|e| (e.dst_node, e.dst_inlet) == *s && keep.contains(&e.src_node))
-        {
-            q.edges.push(Edge {
-                src_node: e.src_node,
-                src_outlet: e.src_outlet,
-                dst_node: base + k,
-                dst_inlet: 0,
-            });
-        }
     }
     // An init GUI's load-time send is the control layer's GUI rewrite (`desugar_gui`, as the build applies it after
     // this fold); a copy without one is built as it is.
@@ -647,6 +652,56 @@ fn resize_points(msgs: &[Vec<MAtom>]) -> Option<(i64, i64)> {
     n
 }
 
+/// The points a table of declared size `size` and `#A` values `values` has after the garray messages `seq` in order
+/// ([`garrfold::apply`]): Pd's array starts at its size, the `#A` values its first points and the rest 0. `None` when a
+/// message is not folded or the size or a value is no number.
+fn folded_points(size: &str, values: &[String], seq: &[Vec<MAtom>]) -> Option<Vec<f32>> {
+    let n = garrfold::atom_f32(size)? as i64;
+    if n < 1 || n as u64 > pdlang_control::control::MAX_TABLE_LEN {
+        return None;
+    }
+    let mut pts: Vec<f32> = values
+        .iter()
+        .take(n as usize)
+        .map(|v| garrfold::atom_f32(v))
+        .collect::<Option<_>>()?;
+    pts.resize(n as usize, 0.0);
+    for m in seq {
+        garrfold::apply(&mut pts, m)?;
+    }
+    Some(pts)
+}
+
+/// The classes that never send at once on a message: each sets a clock (`delay`, `pipe`, `src/x_time.c`), so what
+/// they send comes after load.
+const CLOCK_CLASSES: &[&str] = &["delay", "del", "pipe"];
+
+/// The boxes load time can make send: the load-only boxes ([`load_only`]) and what they reach through connections
+/// and sends, short of a clock ([`CLOCK_CLASSES`]), which the walk reaches but does not pass.
+fn load_reach(p: &Patch, live: &HashSet<usize>) -> HashSet<usize> {
+    let mut seen: HashSet<usize> = HashSet::new();
+    let mut stack: Vec<usize> = live.iter().copied().collect();
+    while let Some(x) = stack.pop() {
+        if !seen.insert(x) {
+            continue;
+        }
+        let Some(n) = p.node(x) else {
+            continue;
+        };
+        if n.kind == NodeKind::Object && CLOCK_CLASSES.contains(&n.name.as_str()) {
+            continue;
+        }
+        stack.extend(
+            p.edges
+                .iter()
+                .filter(|e| e.src_node == x)
+                .map(|e| e.dst_node),
+        );
+        stack.extend(receivers(p, n).iter().map(|r| r.index));
+    }
+    seen
+}
+
 /// A message box's body cut at its `;` separators (the body's `\;` tokens): the outlet part, then each `;` part (its
 /// first token the destination). `None` when a token holds a separator inside other text, or a part holds a `,`
 /// (several messages to one destination are not modelled here).
@@ -778,14 +833,27 @@ fn fold_resizes(p: &Patch) -> Patch {
     }
     let live = load_only(p);
     let dead = dead_nodes(p);
+    let reach = load_reach(p, &live);
     let mut q = p.clone();
     // The `;` parts cut, per message box.
     let mut cut: BTreeMap<usize, HashSet<usize>> = BTreeMap::new();
     for (nm, sends, boxes) in targets {
-        if !sends.iter().chain(&boxes).all(|s| {
+        // The senders load time fires. Another sender may stay when load time cannot make it send (no load-only box
+        // reaches it but through a clock): what it sends comes after load, so after these, to the table they leave.
+        let at_load = |s: &usize| {
             all_live(p, &live, &dead, *s, 0)
                 && !p.edges.iter().any(|e| e.dst_node == *s && e.dst_inlet > 0)
-        }) {
+        };
+        if sends
+            .iter()
+            .chain(&boxes)
+            .any(|s| !at_load(s) && reach.contains(s))
+        {
+            continue;
+        }
+        let sends: Vec<usize> = sends.into_iter().filter(at_load).collect();
+        let boxes: Vec<usize> = boxes.into_iter().filter(at_load).collect();
+        if sends.is_empty() && boxes.is_empty() {
             continue;
         }
         let senders: Vec<usize> = sends.iter().chain(&boxes).copied().collect();
@@ -815,9 +883,9 @@ fn fold_resizes(p: &Patch) -> Patch {
             }
         }
         let mut msgs = vec![Vec::new(); senders.len()];
-        for (k, m) in trace {
-            if k < senders.len() {
-                msgs[k].push(m);
+        for (k, m) in &trace {
+            if *k < senders.len() {
+                msgs[*k].push(m.clone());
             }
         }
         // What each sender sends the table at load: an `s` all it gets; a message box its parts to the table. A
@@ -839,18 +907,44 @@ fn fold_resizes(p: &Patch) -> Patch {
         if !known {
             continue;
         }
-        // The senders run one after another in the load schedule; with more than one, which comes last is not known
-        // here, so they must agree.
+        // Only `resize`: the senders run one after another in the load schedule; with more than one, which comes last
+        // is not known here, so they must agree.
         let sizes: Vec<Option<(i64, i64)>> = sent.iter().map(|m| resize_points(m)).collect();
-        let Some(Some((n, least))) = sizes.first().copied() else {
-            continue;
+        let resized = match sizes.first().copied() {
+            Some(Some(s)) if sizes.iter().all(|x| *x == Some(s)) => Some(s),
+            _ => None,
         };
-        if sizes.iter().any(|s| *s != Some((n, least))) {
-            continue;
-        }
-        if let Some(a) = q.arrays.iter_mut().find(|a| a.name == nm) {
-            a.size = n.to_string();
-            a.values.truncate(least as usize);
+        if let Some((n, least)) = resized {
+            if let Some(a) = q.arrays.iter_mut().find(|a| a.name == nm) {
+                a.size = n.to_string();
+                a.values.truncate(least as usize);
+            }
+        } else {
+            // Another method among them: every message to the table, in the trace's (Pd's load) order, run on its
+            // declared points ([`garrfold::apply`]).
+            let mut seq: Vec<Vec<MAtom>> = Vec::new();
+            for (k, m) in &trace {
+                if *k < sends.len() {
+                    seq.push(m.clone());
+                } else if *k < senders.len() {
+                    let to_tbl = p
+                        .node(boxes[*k - sends.len()])
+                        .and_then(|n| msg_to_table(n, std::slice::from_ref(m), &nm));
+                    seq.extend(to_tbl.map(|(t, _)| t).unwrap_or_default());
+                }
+            }
+            let only_resize = seq.iter().all(|m| resize_points(std::slice::from_ref(m)).is_some());
+            let Some(a) = q.arrays.iter_mut().find(|a| a.name == nm) else {
+                continue;
+            };
+            let Some(pts) = (!only_resize)
+                .then(|| folded_points(&a.size, &a.values, &seq))
+                .flatten()
+            else {
+                continue;
+            };
+            a.size = pts.len().to_string();
+            a.values = pts.into_iter().map(garrfold::point_text).collect();
         }
         q.edges
             .retain(|e| !sends.contains(&e.src_node) && !sends.contains(&e.dst_node));
