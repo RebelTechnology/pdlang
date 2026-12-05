@@ -1392,7 +1392,11 @@ fn dofo_ref(n: usize, partials: &[f32], sine: bool) -> Vec<f32> {
             let x = i as f64 * inc;
             let mut sum = 0.0f64;
             for (j, v) in partials.iter().enumerate() {
-                let a = if sine { (j as f64 + 1.0) * x } else { j as f64 * x };
+                let a = if sine {
+                    (j as f64 + 1.0) * x
+                } else {
+                    j as f64 * x
+                };
                 sum += f64::from(*v) * if sine { a.sin() } else { a.cos() };
             }
             sum as f32
@@ -1441,7 +1445,12 @@ fn a_load_time_cosinesum_is_the_tables_points() {
     for mode in MODES {
         let q = super::loadfix::fold(&parsed(&garr_patch(&top, 9, &saved), mode));
         assert_eq!(q.arrays[0].size, "7", "{:?}", mode);
-        assert_eq!(points(&q), dofo_ref(4, &[0.25, 0.5, 0.25], false), "{:?}", mode);
+        assert_eq!(
+            points(&q),
+            dofo_ref(4, &[0.25, 0.5, 0.25], false),
+            "{:?}",
+            mode
+        );
         same_as_saved(&top, 9, &saved, &[1, 2], mode);
     }
 }
@@ -1504,7 +1513,10 @@ fn a_garray_message_the_fold_does_not_run_keeps_its_refusal() {
     for (msg, want) in [
         ("sinesum 6 1", "a `sinesum` message sent to table `t`"),
         ("sinesum 8", "a `sinesum` message sent to table `t`"),
-        ("cosinesum 3 1 0.5", "a `cosinesum` message sent to table `t`"),
+        (
+            "cosinesum 3 1 0.5",
+            "a `cosinesum` message sent to table `t`",
+        ),
         ("normalize foo", "a `normalize` message sent to table `t`"),
         ("sinesum 2097152 1", "a `sinesum` message sent to table `t`"),
     ] {
@@ -1613,8 +1625,16 @@ fn five_or_more_partials_sum_in_libpds_lanes() {
                 .enumerate()
                 .map(|(j, v)| f64::from(*v) * ((j as f64 + 1.0) * x).sin())
                 .sum();
-            assert!((f64::from(*g) - src).abs() < 1e-6, "{} partials, point {}", k, i);
+            assert!(
+                (f64::from(*g) - src).abs() < 1e-6,
+                "{} partials, point {}",
+                k,
+                i
+            );
         }
     }
-    assert_eq!(super::garrfold::dofo(0.0, &[1.0], false).map(|v| v.len()), Some(4099));
+    assert_eq!(
+        super::garrfold::dofo(0.0, &[1.0], false).map(|v| v.len()),
+        Some(4099)
+    );
 }

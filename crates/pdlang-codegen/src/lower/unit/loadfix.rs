@@ -933,7 +933,9 @@ fn fold_resizes(p: &Patch) -> Patch {
                     seq.extend(to_tbl.map(|(t, _)| t).unwrap_or_default());
                 }
             }
-            let only_resize = seq.iter().all(|m| resize_points(std::slice::from_ref(m)).is_some());
+            let only_resize = seq
+                .iter()
+                .all(|m| resize_points(std::slice::from_ref(m)).is_some());
             let Some(a) = q.arrays.iter_mut().find(|a| a.name == nm) else {
                 continue;
             };
