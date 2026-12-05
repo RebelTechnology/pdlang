@@ -677,7 +677,11 @@ fn every_rejected_argument_shape_posts() {
         .iter()
         .map(|s| bad(s, "nbx"))
         .collect();
-    want.extend(["nonzero", "click", "receive"].iter().map(|s| bad(s, "tgl")));
+    want.extend(
+        ["nonzero", "click", "receive"]
+            .iter()
+            .map(|s| bad(s, "tgl")),
+    );
     want.extend(["G: 0".to_string(), "H: 1".to_string()]);
     assert_eq!(p, want);
 }
@@ -752,11 +756,7 @@ fn rejected_parts_go_to_an_error_print_not_the_body() {
             vec!["__iemgui_post0", "\\,", "2"],
             "{mode:?}"
         );
-        let route = p
-            .nodes
-            .iter()
-            .find(|n| n.name == "route")
-            .expect("route");
+        let route = p.nodes.iter().find(|n| n.name == "route").expect("route");
         assert_eq!(route.args, vec![Arg::Sym("__iemgui_post0".into())]);
         assert_eq!(from(4), vec![route.index], "{mode:?}");
         assert_eq!(from(route.index).len(), 2, "{mode:?}");

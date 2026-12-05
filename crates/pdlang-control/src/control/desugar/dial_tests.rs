@@ -383,9 +383,7 @@ fn a_message_pd_rejects_posts_pds_error_and_leaves_the_dial() {
             );
             assert_eq!(
                 text_prints(&p, true),
-                vec![
-                    "out: 0 0", "out: 3 1", bad, "out: 3 1", none, "out: 3 0", "out: 5 1"
-                ],
+                vec!["out: 0 0", "out: 3 1", bad, "out: 3 1", none, "out: 3 0", "out: 5 1"],
                 "{} {:?}",
                 class,
                 mode

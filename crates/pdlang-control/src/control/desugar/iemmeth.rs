@@ -50,6 +50,18 @@
 //!   `[send NAME]`, open only for the record's name, and each `send` message closes every spigot but its name's (a
 //!   NEW `[route NAME ...]` on the route's outlet, `[0(` / `[1(` boxes into the spigots); a receive name likewise
 //!   gets a `[receive NAME]` through a spigot into the route.
+//! * a message Pd rejects ([`pd_post`], read against the class's whole method table, not only the methods above,
+//!   for every class here but `bng`; the old dials are radios): a selector with no method posts `<class>: no method
+//!   for '<sel>'` (`pd_defaultanything`, `src/m_class.c` :298-301), arguments the method's types refuse (a missing
+//!   or symbol `A_FLOAT`, a symbol `A_DEFFLOAT`, a number `A_DEFSYM`, any `A_CANT`) post `bad arguments for message
+//!   '<sel>' to object '<class>'` (`pd_typedmess` :1160-1162), `<class>` being the class Pd made (`hsl` for `vsl`,
+//!   `hradio` for `vradio`, `hdl`, `vdl`); the box is not changed. Read only from a message box that feeds nothing
+//!   but the GUI: a box whose parts are all rejected sends the posts' words into a NEW `[print error]` (Pd's error
+//!   posts reach libpd's print hook as `error: ...` lines) and no longer feeds the body; in a box with other parts
+//!   each rejected one becomes a marker message ([`POST_SEL`], one per post text) that the route sends to a NEW
+//!   message box of the post's words, into the print, so each post keeps its place among the box's messages. A
+//!   fixed-slot selector (`bang`, `float`, `symbol`, `list`, `pointer`) and a part decided by a token pdlang cannot
+//!   read for sure (a `$` argument, `inf`) are not read here.
 //!
 //! Refused by name ([`IEMMETH_REFUSED`], raised by the class check, `classes::check_node_class`), with what Pd does:
 //! a slider's and an `nbx`'s `click` (after a slider sets and sends its value, both call `glist_grab`, which reads the
@@ -66,9 +78,10 @@
 //! sent).
 //!
 //! Left as it was (the earlier refusal): a GUI `-fhost-gui` lists, one whose body [`super::desugar_gui`] did not lower,
-//! a message box with a `;` part or a `$` in a method's name argument, a method message whose arguments are not
-//! the ones Pd's argument check takes (a `set` with other than one number, ...), and a method sent through the
-//! GUI's receive name or from anything but a message box wired to it.
+//! a message box with a `;` part or a `$` in a method's name argument, a method message pdlang does not lower
+//! although Pd's argument check takes it (a `set` with two numbers, a `dialog`, ...), a part Pd rejects from a
+//! message box that also feeds another box, and a method or a rejected message sent through the GUI's receive name
+//! or from anything but a message box wired to it (a symbol that reaches the body at run time).
 
 use super::{is_recv_obj, Arg, Edge, HashSet, Node, NodeKind, Patch, GUI_GEN_TAG};
 
@@ -195,12 +208,15 @@ enum PdArg {
     Cant,
 }
 
+/// A method of Pd's class table: its selector and its argument types.
+type PdMethod = (&'static str, &'static [PdArg]);
+
 /// The name Pd's posts give the class of GUI `class` (`class_new`'s name: `vsl` is made by `slider_class`, `hsl`,
 /// `vradio` and the old dials by `radio_class`, `hradio`) and its method table (Pd 0.56-5 at f009fd8d:
 /// `src/g_radio.c` :692-746, `src/g_slider.c` :773-816, `src/g_numbox.c` :762-804, `src/g_toggle.c` :382-403), past
 /// the fixed slots `bang` / `float` / `symbol` / `list` / `pointer`. `None` for a class not read here (`bng` takes
 /// every message as a bang, `src/g_bang.c` :264-290).
-fn pd_table(class: &str) -> Option<(&'static str, Vec<(&'static str, &'static [PdArg])>)> {
+fn pd_table(class: &str) -> Option<(&'static str, Vec<PdMethod>)> {
     use PdArg::*;
     let (name, own): (&str, &[(&str, &[PdArg])]) = match class {
         "hsl" | "vsl" => (
@@ -267,7 +283,9 @@ enum Tok {
 
 fn token(t: &str) -> Tok {
     if t.parse::<f64>().is_ok() {
-        if t.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | '+' | '-' | 'e' | 'E')) {
+        if t.chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, '.' | '+' | '-' | 'e' | 'E'))
+        {
             Tok::Num
         } else {
             Tok::Unknown
@@ -858,15 +876,15 @@ pub(crate) fn lower_pd_iemgui_methods(parsed: &Patch, p: &Patch) -> Patch {
                         return Some(vec![sel]);
                     }
                     match method(&g.name, &p[0]).map(|x| x.0) {
-                    Some(Meth::Nop | Meth::Init) => None,
-                    Some(Meth::Loadbang) => flag.then(|| vec!["bang".to_string()]),
-                    Some(Meth::Click) => Some(vec!["bang".to_string()]),
-                    // `motion dx dy [up]`: a non-zero `up` returns at once; else only `dy` is read.
-                    Some(Meth::Motion) => match p.get(3).map(|u| u.parse::<f64>()) {
-                        Some(Ok(u)) if u != 0.0 => None,
-                        _ => Some(vec!["motion".to_string(), p[2].clone()]),
-                    },
-                    _ => Some(p),
+                        Some(Meth::Nop | Meth::Init) => None,
+                        Some(Meth::Loadbang) => flag.then(|| vec!["bang".to_string()]),
+                        Some(Meth::Click) => Some(vec!["bang".to_string()]),
+                        // `motion dx dy [up]`: a non-zero `up` returns at once; else only `dy` is read.
+                        Some(Meth::Motion) => match p.get(3).map(|u| u.parse::<f64>()) {
+                            Some(Ok(u)) if u != 0.0 => None,
+                            _ => Some(vec!["motion".to_string(), p[2].clone()]),
+                        },
+                        _ => Some(p),
                     }
                 })
                 .collect();
