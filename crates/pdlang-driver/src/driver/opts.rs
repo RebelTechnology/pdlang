@@ -263,11 +263,13 @@ fn err(message: impl Into<String>) -> UsageError {
     }
 }
 
-/// The most lines of [`HELP`] and the most columns of one of its lines: one 80 x 24 terminal screen.
+/// The most lines of [`HELP`] and the most columns of one of its lines: one 80 x 24 terminal screen (a unit
+/// test holds the text to it).
+#[cfg(test)]
 pub(crate) const HELP_SCREEN: (usize, usize) = (24, 80);
 
 /// The text of `pdlang --help` / `-h` (standard output, exit 0): the everyday options in groups and a few
-/// examples, in one screen ([`HELP_SCREEN`]). Every option is in [`HELP_ALL`].
+/// examples, in one 80 x 24 screen (`HELP_SCREEN`). Every option is in [`HELP_ALL`].
 pub(crate) const HELP: &str = "\
 USAGE: pdlang [options] <file.pd>
 Compiles one patch to an object file. The everyday options (docs/CLI.md):
