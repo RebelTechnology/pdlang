@@ -197,11 +197,11 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
     `make validate` fails on another value, and on such a patch's row that names a golden or has a check other than
     `compiles` and `refused`.
   - `EXT_PATH.<patch> := <folder>`: a patch with a class pdlang has no built-in descriptor for (Pd's `loop~`, the
-    `cases/extpath.mk` rows), the descriptor folder relative to the repository root
+    `cases/extpath.mk` rows), the descriptor folder relative to `ROOT_DIR`, the repository root by default
     (`harness/testdata/extpath-cycle287/descriptors`); `tools/render.sh` then builds it with `--ext-path=<that
     folder>` and links the class's C as for a built-in external (above). Only pdlang's side reads it: libpd carries
-    the class itself. Per patch, not per family, so a row of any family can load a descriptor. `make validate` fails
-    on a value that is not one folder of the repository.
+    the class itself, or an `ORACLE_C` argument links it into the oracle. Per patch, not per family, so a row of any
+    family can load a descriptor. `make validate` fails on a value that is not one folder under `ROOT_DIR`.
   - `HOST_ATOMS.<patch> := float`: a libpd / pdlang patch whose receivers must take floats only, and a bang only as
     an `@hv_event` receiver (`phab_h3float`: its bang and `symbol` events are `!` events); `tools/render.sh` then
     builds it with `--host-atoms=float` (docs/CLI.md). `make validate` fails on another value and on a patch with no
@@ -232,6 +232,23 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
     judged against `golden/libpd-midi/<patch>.out` ("MIDI output" above). `make validate` fails on another value, on
     a patch with no libpd or pdlang row, with a `-hvcc` row, a host-block row or a `HOST_GUI` argument, on such a
     patch's row judged against another golden, and on a `golden/libpd-midi/` golden of any other row.
+  - `ORACLE_C.<patch> := <setup>=<source.c> ...`: a libpd / pdlang patch whose classes come from C that libpd does
+    not carry (an externals library's, another repository's: "Running another repository's rows" below), each
+    source relative to `ROOT_DIR`. Its rows are judged against `golden/libpd-c/<patch>.out`, the linked-C oracle's
+    render (`oracle/libpd_c.c`, a binary per patch, `$BUILD/oracle-c/<patch>/libpd_render_c`: `libpd_render.c`
+    included unchanged, with the sources compiled by `$(CC) -O2 -w -DPD` against libpd's headers and linked in, and
+    each setup called right after `libpd_init()`, before the patch opens, while libpd's start-up print hook still
+    drops every post, so a setup's console lines are no part of the trace). `tools/render.sh` links the same source
+    for each of those setups the patch's build imports (a class pdlang hosts through its C externals shim, built at
+    `-O2` as there), before it looks in `externals/src/`. The golden's key holds the oracle's files, the sources and
+    the include folders' headers (up to two folders deep); only that golden rule lists them, so the other goldens'
+    keys do not move with them. `make try` takes that golden as its default `REF`. `make validate` fails on an item
+    not `<setup>=<source.c>`, a setup named twice, a source that is no file under `ROOT_DIR`, a patch with no libpd
+    or pdlang row, with a `HOST_GUI` or `HOST_MIDI` argument or a host-block row, on such a patch's row judged
+    against another golden, and on a `golden/libpd-c/` golden of any other row.
+  - `ORACLE_INC.<name> := <folder>...`: the include folders, relative to `ROOT_DIR`, of both sides' builds of a
+    patch's `ORACLE_C` sources (first on the include path); its key may be the row file's own family, as
+    `RECEIVE_ALL`'s. `make validate` fails on a folder that is not one under `ROOT_DIR`.
   - `ARM_CPU.<patch> := cortex-m7`: the patch's hvcc-golden row also derives `<patch>-hvcc-thumbv7em-m7`, its
     thumbv7em build with `-mcpu=cortex-m7`, linked with `host.c` by `arm-none-eabi-gcc` for the Cortex-M7
     (`-mcpu=cortex-m7 -mthumb -mfloat-abi=hard -mfpu=fpv5-d16 --specs=nosys.specs`, OwlProgram's OWL3 flags), never
@@ -306,7 +323,9 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   is rendered only when no run rendered one from the same inputs, whatever the files' times, and every session shares
   the folder. Each golden rule's recipe computes the golden's key (`tools/goldcache.sh`; the first 16 hex characters
   of a sha256) from its folder name (the qualifiers, the host block), the sha256 of each of its prerequisites (make's
-  `$^`, named relative to `tests/`: the patch, the abstractions it loads, its `.events` file, the oracle's sources,
+  `$^`, named relative to `tests/`, or a file of a location variable's folder outside it as `patches/<path>`,
+  `cases/<path>` or `root/<path>` ("Running another repository's rows"): the patch, the abstractions it loads, its
+  `.events` file, the oracle's sources,
   `tools/tap.py` or `tools/gen_sounds.py`, an emcc golden's native golden), the CI image tag `$PDLANG_IMAGE` in place
   of `libpd.a` (libpd changes only with a new image), one hash of all hvcc's files for an hvcc golden, and SR and
   FRAMES. An entry is `<folder>/<key>/`: the golden's files (`.out`, `.trace`, `.info`), read-only, and a `MANIFEST`
@@ -556,6 +575,39 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
 
 `ci/run.sh tests` (`bash ci/gate.sh tests`), a leg of the full gate, runs `validate check` with the gate's pdlang,
 building in `$SCRATCH_DIR`.
+
+## Running another repository's rows
+
+The suite reads its inputs at five locations, make variables a run may set (`tests/Makefile`, `rules.mk`), each an
+absolute path:
+
+| Variable | What it holds | Default |
+|---|---|---|
+| `CASES_DIR` | the row files, `<family>.mk` | `tests/cases` |
+| `PATCHES_DIR` | the patches, `<family>/<patch>.pd`, with their `.events` / `.gui` files | `tests/patches` |
+| `DEVIATIONS` | the deviations file | `tests/deviations.tsv` |
+| `CHECKS_DIR` | the check scripts | `tests/checks` |
+| `ROOT_DIR` | the folder the arguments' relative paths are relative to (`EXT_PATH`, `ORACLE_C`, `ORACLE_INC`; a `PROVENANCE` file beside `DEVIATIONS`) | the repository root |
+
+A run that sets them runs the rows they hold and only those, with this tree's tools, oracles and checks: another
+repository keeps a family of rows (its row file, its patches folder, an empty deviations file) and runs them with
+this suite, its classes' C linked into the libpd oracle by `ORACLE_C` and its descriptors named by `EXT_PATH`. The
+goldens are keyed as the suite's own ("Golden cache": a file of `PATCHES_DIR` is named `patches/<family>/<file>`,
+as in this tree, one of `ROOT_DIR` `root/<path>`), so every checkout of either repository shares the cache's
+entries. `make validate` holds the other repository's files to the same rules, less what only this tree has
+(`tools/relocate.py`'s placement check); a link in a family folder may also lead, relatively, to a file of the
+same name outside the patches folder (a patch the repository keeps where its other tools read it). `PATCHES_DIR` and
+`ROOT_DIR` are exported to the tools (`tools/cases.py` `patches_dir` and `root_dir`, `tools/render.sh`).
+
+The cyclone externals repository (`PDLANG_CYCLONE_SRC`, pinned by `ci/cyclone.pin`) holds its `tests/pd` rows so,
+written by its `scripts/gen_suite.py` into `tests/suite/` (1172 rows, `exact` and `trace` against
+`golden/libpd-c/`), and runs them with its `make suite` (its README). By hand, from this tree, with the repository
+mounted (`ci/container.sh` mounts `PDLANG_CYCLONE_SRC` at its `C_CYCLONE` path):
+
+    C=/work/crew/workspace/pdlang-cyclone
+    PDLANG_CYCLONE_SRC=$(realpath ../pdlang-cyclone) ci/container.sh run make -C tests validate check \
+      CASES_DIR=$C/tests/suite/cases PATCHES_DIR=$C/tests/suite/patches DEVIATIONS=$C/tests/suite/deviations.tsv \
+      ROOT_DIR=$C PDLANG=<pdlang> BUILD=$SCRATCH_DIR/tb GOLDEN=$SCRATCH_DIR/tg GOLDEN_CACHE="$PDLANG_GOLDEN_CACHE" -j4
 
 ## The forms sig leg in the suite
 

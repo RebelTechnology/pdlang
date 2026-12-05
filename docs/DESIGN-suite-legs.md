@@ -834,7 +834,7 @@ this section (the Worker's evidence dir: `census.py`, `census.out`). Its totals 
 | `fm`, `plib`, `pdref`, `plibpd` (`:1089-1105`, `:1167-1185`, `:1141-1160`, `:555-573`) | FascinationMachine, the OWL library, the corpus, the gated library patches | report-only end-to-end runs: may stay | none |
 | `pdref-gate`, `plibpd-gate`, `fmpd-gate`, `plib-gate`, `fm-gate`, `tests`, `example`, `inexact-gate`, `pdcheck` | a cargo build and one leg of `full` (`pdcheck` and `plib-gate` also their runner's self-test) | wrappers of `full`'s legs: stay | none |
 | `inexact` (`:1306-1325`) | `harness/inexact/leg.py`; with `--rows FILE` (`leg.py:678`) the kernel-limit mode, used only for the probes of `harness/testdata/precision`, `precision-ctl`, `precision-dsp` (judged by hand, `leg.py` docstring :35) | the report form of the gated leg: the library and FM rows may stay; the `--rows` probe mode and those probes are task probes | nothing the suite needs for the gated specs (steps 6-7); the 3 probe dirs are no gate's (step 11) |
-| `cyclone-ext` (`:937-1061`, with `pd_leg_check` `:781-817`, `pd_leg_run` `:832-868`, `extlib_audible` `:875-887`) | the pdlang-cyclone repo (`PDLANG_CYCLONE_SRC`): its `make check`, its `tests/signal` rows through `harness/ext_signal_check.py` (`:996-998`), its `tests/pd` rows through `pd_leg_run` vs libpd with the external's C linked into the oracle (`PDLANG_EXT_SETUPS`), its `tests/lib` patches native vs wasm32 | per-leg checkers (`pd_leg_run`, `pd_leg_check`, `ext_signal_check.py`) over another repo's probes | rows whose patches and goldens live in another repo (a cases dir given on the make line), a libpd golden with an external's C linked into the oracle, the shim-hosted reference of `ext_signal_check.py`; a question (Q4) |
+| `cyclone-ext` (`:937-1061`, with `pd_leg_check` `:781-817`, `pd_leg_run` `:832-868`, `extlib_audible` `:875-887`) | the pdlang-cyclone repo (`PDLANG_CYCLONE_SRC`): its `make check`, its `tests/signal` rows through `harness/ext_signal_check.py` (`:996-998`), its `tests/pd` rows through `pd_leg_run` vs libpd with the external's C linked into the oracle (`PDLANG_EXT_SETUPS`), its `tests/lib` patches native vs wasm32 | per-leg checkers (`pd_leg_run`, `pd_leg_check`, `ext_signal_check.py`) over another repo's probes | the shim-hosted reference of `ext_signal_check.py` (Q4); rows whose patches and goldens live in another repo and a libpd golden with an external's C linked into the oracle are built (step 14: the location variables, `ORACLE_C`) |
 
 ### 7.2 `harness/` outside `testdata/`
 
@@ -1061,7 +1061,29 @@ the two entries. Owned: `ci/run.sh`, `ci/README.md`, `harness/sweep.py`, `harnes
 fails when the bar is loosened (shown, reverted); pdcheck passes in both modes; covdiff of pdcheck's compiles of the
 negative corpus's patches that `corpus.txt` lacks against the suite: 0 or explained; `gate worker`.
 
-#### Step 14: ext-family (under Q4: the suite runs another repo's rows)
+#### Step 14: ext-family (under Q4: the suite runs another repo's rows) -- built
+
+Built, under the operator's answer to Q4 ((a), with the suite's locations set with `?=` so a run targets an
+external without naming it external; no `EXT_CASES`): the suite's inputs are five make variables a run may set,
+`CASES_DIR`, `PATCHES_DIR`, `DEVIATIONS`, `CHECKS_DIR` and `ROOT_DIR` (the base of `EXT_PATH` and the new
+arguments' paths), defaulting to this tree's (`tests/Makefile`, `tests/rules.mk`; `tools/cases.py` `patches_dir` /
+`root_dir`, `tools/validate.py` and `tools/render.sh` read the exported ones; `tests/README.md` "Running another
+repository's rows"). A row argument `ORACLE_C.<patch> := <setup>=<source.c> ...` (with `ORACLE_INC.<patch or
+family> := <folder>...`) renders the patch's libpd golden, `golden/libpd-c/<patch>.out`, with a per-patch build of
+the new `tests/oracle/libpd_c.c` (`libpd_render.c` included unchanged, the sources linked, each setup called after
+`libpd_init()`), the sources and the include folders' headers in its key; `render.sh` links the same source for a
+setup the pdlang build imports. `tools/goldcache.sh` names a key's files relative to the first of `tests/` and the
+location folders that holds them (`patches/<family>/<patch>.pd` as in this tree), so the suite's own keys are
+unchanged (a default-location run of `p243k* p301a* p301b* p164a_ramp-hvcc`: 0 rendered, 9 from cache). The cyclone
+repository's `scripts/gen_suite.py` writes its 586 `tests/pd` rows into `tests/suite/` (`cases/cyclone.mk`: each row
+`-libpd` and `-pdlang`, `exact` and `trace` against `golden/libpd-c/`, its `EXT_PATH` the repository's
+`descriptors`, its `ORACLE_C` the setup and source of each manifest class it creates; `patches/cyclone/`: a link to
+each row's `.pd`, which stays where `pd_leg_run` reads it, and its events converted to `tests/events.h`'s form; an
+empty `deviations.tsv`), held to the script by its `make check-suite` and run by its `make suite`: all 1172 rows
+pass (583 goldens rendered). A copy of the repository with `atodb~`'s C changed (`20*log10` to `21*log10`) re-keys
+its rows' goldens (2 rendered, none from the cache); with those goldens, the rows built from the unchanged C fail
+`exact` (pdlang links the same source for a class its shim hosts, so the planted C must reach the oracle alone to
+show the comparison). `ci/run.sh` is unchanged (step 15).
 
 Facts: `cyclone_ext` (`ci/run.sh:937-1061`): `pd_leg_run` (`:832-868`) renders the repo's `tests/pd` rows in libpd
 with the external's C linked into the oracle driver (`PDLANG_EXT_SETUPS`, `PDLANG_EXT_SRC`, `PDLANG_EXT_INC`:
@@ -1077,7 +1099,11 @@ dB its baseline holds or exact; a planted change to the external's C fails its r
 
 #### Step 15: ext-leg (under Q4: delete the per-leg checkers)
 
-Facts: after step 14. Work: `cyclone_ext` runs `make -C tests check EXT_CASES=...` in place of `pd_leg_run`, and the
+Facts: after step 14: the cyclone repository's `make suite PDLANG=<pdlang> BIN=<compiler> O=<dir>` runs its
+`tests/suite/` family through `make -C tests validate check` with `CASES_DIR`, `PATCHES_DIR`, `DEVIATIONS` and
+`ROOT_DIR` pointing into it (1172 rows, `golden/libpd-c/` goldens from the `ORACLE_C` arguments, `EXT_PATH
+descriptors`); its `tests/pd/` stays where `pd_leg_run` reads it until this step (the family's `.pd` files link to it).
+Work: `cyclone_ext` runs that target (or the `make -C tests` line it runs) in place of `pd_leg_run`, and the
 `tests/signal` and `tests/lib` checks as rows of that family (`-extlib-wasm32`'s pattern for native vs wasm32);
 `pd_leg_run`, `pd_leg_check`, `EXT_PD_BAR`, `EXTSIG_BAR`, `harness/ext_signal_check.py` go. Owned: `ci/run.sh`,
 `ci/README.md`, `harness/ext_signal_check.py`, `harness/plibpd.py` (its `PDLANG_EXT_*` driver build, if nothing else
