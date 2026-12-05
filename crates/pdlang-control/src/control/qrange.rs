@@ -907,3 +907,7 @@ pub(super) fn record(log: Vec<(usize, RQ, R)>) {
 #[cfg(test)]
 #[path = "qrange_tests.rs"]
 mod qrange_tests;
+
+#[cfg(test)]
+#[path = "qrange_cost_tests.rs"]
+mod qrange_cost_tests;
