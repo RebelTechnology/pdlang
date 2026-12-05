@@ -160,35 +160,7 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Strin
             )
         }
         // libs/pd/int.pd
-        "int" => {
-            let a = abs_args(n, &[0.0])?;
-            tmpl(
-                vec![
-                    TObj::Inlet(0),
-                    o("f", &[a[0]]),
-                    TObj::Inlet(1),
-                    TObj::Outlet(0),
-                    o(HV_IF, &[a[0]]),
-                    o(">", &[0.0]),
-                    o(HV_FLOOR, &[]),
-                    o(HV_CEIL, &[]),
-                    TObj::Skip,
-                    os("t", &["a", "a"]),
-                ],
-                &[
-                    (0, 0, 1, 0),
-                    (1, 0, 9, 0),
-                    (2, 0, 1, 1),
-                    (4, 0, 7, 0),
-                    (4, 1, 6, 0),
-                    (5, 0, 4, 1),
-                    (6, 0, 3, 0),
-                    (7, 0, 3, 0),
-                    (9, 0, 4, 0),
-                    (9, 1, 5, 0),
-                ],
-            )
-        }
+        "int" => int_tmpl(abs_args(n, &[0.0])?[0], false),
         // libs/pd/change.pd (`pd @hv_obj if` with no arg: heavy.lang `if` k 0)
         "change" => {
             let a = abs_args(n, &[0.0])?;
@@ -871,6 +843,46 @@ pub(super) fn pd_list_sym_tmpl(from: bool) -> Tmpl {
     )
 }
 
+/// libs/pd/int.pd, object for object: `[f]` (the stored value, `arg` its creation argument) into `[t a a]`, whose
+/// `[> 0]` picks `[__floor]` (positive) or `[__ceil]` (zero or negative) through `[__if]`.
+///
+/// `pd` (libpd / pdlang mode) adds `[+ 0]` (object 10) after `[__ceil]`: Pd's `pdint_float` outputs
+/// `(t_float)(int64_t)f` (src/x_connective.c:45 at f009fd8d), and the cast of a value in (-1, 0) is the integer 0, so
+/// Pd outputs +0 where `ceil` gives -0 (printed `-0`). IEEE addition in round-to-nearest gives -0 + 0 = +0 and leaves
+/// every other value as it is; the lowering emits it as a plain `fadd x, 0.0`, which LLVM folds only under `nsz`.
+fn int_tmpl(arg: f64, pd: bool) -> Tmpl {
+    let mut objs = vec![
+        TObj::Inlet(0),
+        o("f", &[arg]),
+        TObj::Inlet(1),
+        TObj::Outlet(0),
+        o(HV_IF, &[arg]),
+        o(">", &[0.0]),
+        o(HV_FLOOR, &[]),
+        o(HV_CEIL, &[]),
+        TObj::Skip,
+        os("t", &["a", "a"]),
+    ];
+    let mut conns = vec![
+        (0, 0, 1, 0),
+        (1, 0, 9, 0),
+        (2, 0, 1, 1),
+        (4, 0, 7, 0),
+        (4, 1, 6, 0),
+        (5, 0, 4, 1),
+        (6, 0, 3, 0),
+        (7, 0, 3, 0),
+        (9, 0, 4, 0),
+        (9, 1, 5, 0),
+    ];
+    if pd {
+        objs.push(o("+", &[0.0]));
+        conns[7] = (7, 0, 10, 0);
+        conns.push((10, 0, 3, 0));
+    }
+    tmpl(objs, &conns)
+}
+
 /// Cycle 116 (w1-pdrandom, D2): a user `random` under `-fcompat=libpd` / `pdlang` is Pd's object, one
 /// [`PD_RANDOM`] primitive between its two inlets and its outlet (every path: the static and timed expansion and
 /// the run-time queue's). Pd's creation arg is `A_DEFFLOAT` (`x_misc.c:93-94`): none is 0, extra args are ignored
@@ -957,6 +969,9 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
     }
     if pd && n.kind == NodeKind::Object && n.name == "random" {
         return pd_random_tmpl(n).map(Some);
+    }
+    if pd && n.kind == NodeKind::Object && n.name == "int" {
+        return Ok(Some(int_tmpl(abs_args(n, &[0.0])?[0], true)));
     }
     // Pd's `symbol` (a cell holding a symbol, `pdsymbol_new`) and a `pack` with a symbol slot (`pack_new`), the
     // run-time queue's expansions; the simulation runs them as Pd does (`Sim::pd_symbol`, `Sim::pd_pack`).
