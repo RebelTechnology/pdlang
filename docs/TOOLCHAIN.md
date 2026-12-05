@@ -104,7 +104,7 @@ not owned by the host user after a full run). Other settings: `PDLANG_IMAGE`,
 Every gate used to regenerate hvcc's references (hvcc codegen, gcc build + render, emcc build + wasmtime
 render) for every row of every run. `harness/refcache.py` keeps what the harness READS from an hvcc build in a
 content-addressed store, so a later run with an identical key reuses it. Step 1 (cycle 89) covers the **sweep
-route** (`harness.render_n`, `emcc_oracle.render_n_emcc`, `harness.gen_info`: `ci/run.sh sweep`, `sweep-neg`, the
+route** (`harness.render_n`, `emcc_oracle.render_n_emcc`, `harness.gen_info`: `ci/run.sh sweep`, the
 quick sweep of `full`) and the **control route**
 (`control_vectors.hvcc_ctl_ref`: `cyclone`, forms `ctl`). Step 2 (cycle 90) covers the **param
 route** (`param_vectors.hvcc_param_ref` for every probe / fail / audio / audiofail row, `hvcc_desc_ref` for the

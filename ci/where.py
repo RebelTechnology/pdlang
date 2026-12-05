@@ -9,7 +9,7 @@ For each object it prints:
                line numbers of the first matches (a `"lop~" =>` match arm first);
   * tests      the unit-test modules that mention it, with counts;
   * harness    its form inventory (harness/forms/<name>.md / .tsv), and how many
-               rows of corpus.txt / corpus-negative.txt use a patch that contains
+               rows of corpus.txt use a patch that contains
                the object, and how many patches of hvcc mode's expected refusals
                (tests/patches/hvrefused/) contain it;
   * docs       the docs/DESIGN-*.md and other docs that mention it, with counts.
@@ -70,7 +70,7 @@ def patch_has(path, obj):
 
 def corpus_counts(obj):
     out = []
-    for name in ("corpus.txt", "corpus-negative.txt"):
+    for name in ("corpus.txt",):
         f = ROOT / "harness" / name
         if not f.exists():
             continue
