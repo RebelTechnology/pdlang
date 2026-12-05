@@ -62,7 +62,7 @@ unchanged by `cmp` of objects (as docs/DESIGN-host-abi.md section 9 H4 part (d) 
 | `nbx` | `nbx`, `my_numbox` (`src/g_numbox.c:759-761`) | IN, OUT |
 | `hradio`, `vradio` | `hradio`, `vradio`, and `rdb` / `radiobut` / `radiobutton` (`src/g_radio.c:684-690`) | IN, OUT |
 | `hdl`, `vdl` | `hdl`, `vdl`, the old dials (`src/g_radio.c:742-743`: `dial_new`, a radio with `x_compat` set) | IN, OUT |
-| `knob` | ELSE's `knob`, `else/knob` (ELSE `Source/Control/knob.c:2755`) | IN, OUT |
+| `knob` | ELSE's `knob`, `else/knob` (ELSE `Source/Control/knob.c:2755`; not a vanilla class: [VANILLA-SCOPE.md](VANILLA-SCOPE.md) "Classes outside vanilla Pd that the pd modes lower") | IN, OUT |
 | `floatatom` | `#X floatatom` | IN, OUT |
 | `symbolatom` | `#X symbolatom` | IN, OUT |
 | `listbox` | `#X listbox` | IN, OUT |
