@@ -247,8 +247,8 @@ Objects Pd creates: 317 rows (32 aliases, 53 subcommand forms, 11 `extra/` objec
 | fed inlets | libpd | 182 | 135 | 0 | 0 |
 | fed inlets | pdlang | 182 | 135 | 0 | 0 |
 | args | hvcc | 172 | 145 | 0 | 0 |
-| args | libpd | 238 | 79 | 0 | 0 |
-| args | pdlang | 238 | 79 | 0 | 0 |
+| args | libpd | 237 | 80 | 0 | 0 |
+| args | pdlang | 237 | 80 | 0 | 0 |
 
 Class gaps (libpd mode lowers neither probe): 78 of 317 created rows.
 
@@ -325,7 +325,7 @@ Class gaps (libpd mode lowers neither probe): 78 of 317 created rows.
 | `t` | trigger | control | c | cc | yes | 2 | no | lowered | lowered | lowered | `t b f` | lowered | lowered | lowered | no |
 | `spigot` |  | control | cc | c | yes | 2 | yes | lowered | lowered | lowered | `spigot 1` | lowered | lowered | lowered | no |
 | `moses` |  | control | cc | cc | yes | 2 | no | lowered | lowered | lowered | `moses 0.5` | lowered | lowered | lowered | no |
-| `until` |  | control | cc | c | yes | 15 | no | lowered | lowered | lowered | `until` | lowered | lowered | lowered | no |
+| `until` |  | control | cc | c | yes | 15 | no | lowered | lowered | lowered | `until` | lowered | refused | refused | no |
 | `makefilename` |  | control | c | c | no |  |  | refused | refused | refused | `makefilename p145%d` | refused | lowered | lowered | no |
 | `swap` |  | control | cc | cc | yes | 3 | no | lowered | lowered | lowered | `swap 1` | lowered | lowered | lowered | no |
 | `fswap` | swap | control | cc | cc | no | 3 | no | refused | lowered | lowered | `fswap 1` | refused | lowered | lowered | no |
@@ -752,6 +752,7 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `setsize` (`setsize`): refused: `setsize` (object 4): is not a supported control target
 - `append` (`append`): refused: `append` (object 4): is not a supported control target
 - `clone` (`clone`): refused: `clone` (object 4): class `clone` is not lowered by pdlang yet (a vanilla Pd class)
+- `until` (`until`): refused: `until` (object 4): a bang whose loop no bang into the right inlet stops within 100000 control messages at compile time (round 100000) is not supported by the static loadbang schedule (Pd loo
 - `array` (`array`): refused: `array` (object 4): `array define` with no table name (Pd names it `table<k>`, which no reader can name) is not lowered in libpd / pdlang mode
 - `sysexin` (`sysexin`): refused: `sysexin` (object 4): is not a supported control source (loadbang, msg, t, del, bng)
 - `namecanvas` (`namecanvas p145n`): refused: `namecanvas` (object 4): class `namecanvas` is not lowered by pdlang: it needs the Pd editor, the keyboard or a dialog, so it is outside pdlang's scope
