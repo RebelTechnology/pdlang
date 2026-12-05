@@ -1033,7 +1033,24 @@ passes; `grep -n 'model\b\|ctlvec' ci/run.sh` finds only the suite's names; `fm-
 library); covdiff: neither tier compiled with pdlang (the model none, `ctlvec` its `--pdlang` mode only when asked):
 say so and quote `t4`'s row; `gate worker`.
 
-#### Step 13: sweep-neg (under Q3)
+#### Step 13: sweep-neg (under Q3) -- built
+
+Built: `harness/test_sweep.py`'s `SnrBar` runs one planted row through `sweep_row` with fake hvcc and pdlang renders
+(the wasm and ARM emits refused, so the native columns are the ones scored): a candidate 0.1 % louder than its oracle
+(60 dB) fails both native columns on the bar, its identity control passes at inf; with the bar loosened to 50 dB the
+planted test fails. The `sweep-neg` tier (function, usage, dispatch, `ci/README.md` row and section),
+`harness/corpus-negative.txt`, `sweep.py`'s expectation mode (`--expect-fail`, `expect=fail`, now an unknown marker,
+a failing row) and the `<orig> => <variant>` row form, which no other corpus used, are deleted, with the 18
+variant patches and the 3 hand-run `disc/disc.txt` corpora no other file named: `ctlcorpus-cycle36` and
+`gate36-cycle37` whole, and the `disc/` or `neg/` folders of `ctlbinop-cycle40/sig`, `judge-probes-cycle32` / `33`,
+`log2-cycle41`, `oscsig-cycle42`, `sigbr-cycle38`, `vd-cycle33` (their originals stay: `corpus.txt` rows).
+`pdcheck.py`'s default corpus is `corpus.txt` (with the `hvrefused` patches: 520 patches per mode, 0 crashed in
+libpd and in hvcc mode), and `pdtree.rs`'s corpus test reads `corpus.txt` and the refused rows. covdiff of pdcheck's
+three emits of the 18 variants in libpd, pdlang and hvcc mode against the suite: 166 lines, all on paths the suite
+does not take: 164 reached by `render-emit-*` only (the render ABI's `pdlang_render` loop and buffers, the render
+commands' parse dump) and 2 by `-c` only with `--noise-seed` (its length check), which the suite never passes. Against
+the suite merged with `full`'s pdcheck of `corpus.txt` (the same instrumented binary): 0 lines, so the deletion
+removes no line `full` reaches.
 
 Facts: `sweep_neg` (`ci/run.sh:351-373`), `harness/corpus-negative.txt` (65 lines, 28 entries, `expect=fail` and
 `=>` rows), `sweep.py`'s expectation mode, `harness/pdcheck.py:38` `DEFAULT_CORPORA`; `ctlcorpus-cycle36` and
