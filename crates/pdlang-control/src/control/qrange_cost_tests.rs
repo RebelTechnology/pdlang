@@ -20,7 +20,9 @@ fn chain(n: usize) -> String {
     for k in 0..n {
         let t = 3 + 3 * k;
         let y = 70 + 30 * k;
-        s += &format!("#X obj 10 {y} t f f;\n#X obj 60 {y} select 1000;\n#X obj 140 {y} print hit;\n");
+        s += &format!(
+            "#X obj 10 {y} t f f;\n#X obj 60 {y} select 1000;\n#X obj 140 {y} print hit;\n"
+        );
         wires += &format!(
             "#X connect {prev} 0 {t} 0;\n#X connect {t} 1 {sel} 0;\n#X connect {sel} 0 {p} 0;\n",
             sel = t + 1,
@@ -79,7 +81,8 @@ fn a_long_chain_of_questions_is_folded_in_linear_work() {
         let q = q.unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
         // every `select 1000` is folded: no `print hit` is generated
         assert!(
-            !q.targets.iter().any(|t| has_print(&t.body)) && !q.procs.iter().any(|p| has_print(&p.body)),
+            !q.targets.iter().any(|t| has_print(&t.body))
+                && !q.procs.iter().any(|p| has_print(&p.body)),
             "{:?}: a print survived",
             mode
         );
@@ -87,6 +90,12 @@ fn a_long_chain_of_questions_is_folded_in_linear_work() {
         assert!(w.fixed <= N as u64, "{:?}: {:?}", mode, w);
         // doubling the chain about doubles the work
         let (_, w2) = build(&chain(2 * N), mode);
-        assert!(4 * w2.stmts <= 10 * w.stmts, "{:?}: {:?} then {:?}", mode, w, w2);
+        assert!(
+            4 * w2.stmts <= 10 * w.stmts,
+            "{:?}: {:?} then {:?}",
+            mode,
+            w,
+            w2
+        );
     }
 }
