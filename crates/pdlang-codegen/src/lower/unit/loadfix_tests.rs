@@ -1167,9 +1167,9 @@ fn a_semicolon_resize_beside_a_part_to_a_receive_keeps_that_part() {
 
 #[test]
 fn a_semicolon_resize_that_is_no_load_time_size_keeps_its_refusal() {
-    // A `;` resize a host receive can fire after load; a `;` part with another garray method beside a load-time
-    // resize; two load-time `;` resizes that disagree (which comes last is not known to the fold): the table keeps its
-    // size and each `;` box its body, and the build is refused as before.
+    // A `;` resize a host receive can fire after load; a `;` part with a garray method the fold does not run (`read`)
+    // beside a load-time resize; two load-time `;` resizes that disagree (which comes last is not known to the fold):
+    // the table keeps its size and each `;` box its body, and the build is refused as before.
     let host = [
         "#X obj 0 0 r pin;",
         "#X msg 0 0 \\; tbl resize \\$1;",
@@ -1177,7 +1177,7 @@ fn a_semicolon_resize_that_is_no_load_time_size_keeps_its_refusal() {
     ];
     let other = [
         "#X obj 0 0 loadbang;",
-        "#X msg 0 0 \\; tbl resize 32 \\; tbl normalize 1;",
+        "#X msg 0 0 \\; tbl resize 32 \\; tbl read x.txt;",
         "#X connect 1 0 2 0;",
     ];
     let two = [
@@ -1335,4 +1335,306 @@ fn a_resize_before_every_load_time_use_is_the_tables_size() {
         let q = super::loadfix::fold(&loaded(&t, mode));
         assert_eq!(q.arrays[0].size, "256", "{:?}", mode);
     }
+}
+
+/// A root patch: the graph `#X array t SIZE` (node 0; its `#A` points `saved`, none when empty), the `top` boxes
+/// (nodes 1..) and their connections (numbered from 1), then `phasor~ 100 -> *~ 8 -> tabread4~ t -> dac~`.
+fn garr_patch(top: &[&str], size: usize, saved: &[String]) -> String {
+    let (conns, boxes): (Vec<&str>, Vec<&str>) =
+        top.iter().partition(|l| l.starts_with("#X connect"));
+    let mut s = format!(
+        "#N canvas 0 0 450 300 12;\n#N canvas 0 0 450 300 (subpatch) 0;\n#X array t {} float {};\n",
+        size,
+        if saved.is_empty() { 0 } else { 1 }
+    );
+    if !saved.is_empty() {
+        s.push_str(&format!("#A 0 {};\n", saved.join(" ")));
+    }
+    s.push_str("#X restore 0 0 graph;\n");
+    for b in &boxes {
+        s.push_str(b);
+        s.push('\n');
+    }
+    let o = boxes.len() + 1;
+    s.push_str(&format!(
+        "#X obj 0 0 phasor~ 100;\n#X obj 0 0 *~ 8;\n#X obj 0 0 tabread4~ t;\n#X obj 0 0 dac~;\n\
+         #X connect {a} 0 {b} 0;\n#X connect {b} 0 {c} 0;\n#X connect {c} 0 {d} 0;\n#X connect {c} 0 {d} 1;\n",
+        a = o,
+        b = o + 1,
+        c = o + 2,
+        d = o + 3
+    ));
+    for c in &conns {
+        s.push_str(c);
+        s.push('\n');
+    }
+    s
+}
+
+fn texts(v: &[f32]) -> Vec<String> {
+    v.iter().map(|x| format!("{}", *x as f64)).collect()
+}
+
+fn points(q: &pdlang_front::pdparse::Patch) -> Vec<f32> {
+    q.arrays[0]
+        .values
+        .iter()
+        .map(|v| v.parse::<f64>().expect("a number") as f32)
+        .collect()
+}
+
+/// Pd's `garray_dofo` sum for point `i` of an `n`-point period with two or fewer terms after the first, where the
+/// source's `(j + 1) * i * phaseincr` and libpd's `(j + 1) * (i * phaseincr)` are the same double.
+fn dofo_ref(n: usize, partials: &[f32], sine: bool) -> Vec<f32> {
+    let inc = 2.0 * std::f64::consts::PI / n as f64;
+    (0..n + 3)
+        .map(|i| {
+            let x = i as f64 * inc;
+            let mut sum = 0.0f64;
+            for (j, v) in partials.iter().enumerate() {
+                let a = if sine {
+                    (j as f64 + 1.0) * x
+                } else {
+                    j as f64 * x
+                };
+                sum += f64::from(*v) * if sine { a.sin() } else { a.cos() };
+            }
+            sum as f32
+        })
+        .collect()
+}
+
+/// A folded table builds the IR of the same patch with the senders made comments and the points saved.
+fn same_as_saved(top: &[&str], size: usize, saved: &[String], gone: &[usize], mode: CompatMode) {
+    let t = garr_patch(top, size, saved);
+    let q = super::loadfix::fold(&parsed(&t, mode));
+    let pts = texts(&points(&q));
+    let n: usize = q.arrays[0].size.parse().expect("a size");
+    let kept = without(top, gone);
+    let lit = garr_patch(&refs(&kept), n, &pts);
+    assert_eq!(ir(&t, mode), ir(&lit, mode), "{:?}", mode);
+}
+
+#[test]
+fn a_load_time_sinesum_is_the_tables_points() {
+    // Pd's `sinesum 8 1 0.5`: the table resized to 8 + 3 points, each `sin(x) + 0.5 sin(2x)`, `x = 2 pi i / 8`; the
+    // `;` box and the loadbang that fed only it go.
+    let top = [
+        "#X obj 0 0 loadbang;",
+        "#X msg 0 0 \\; t sinesum 8 1 0.5;",
+        "#X connect 1 0 2 0;",
+    ];
+    for mode in MODES {
+        let q = super::loadfix::fold(&parsed(&garr_patch(&top, 4, &[]), mode));
+        assert_eq!(q.arrays[0].size, "11", "{:?}", mode);
+        assert_eq!(points(&q), dofo_ref(8, &[1.0, 0.5], true), "{:?}", mode);
+        assert!(q.node(1).is_none() && q.node(2).is_none(), "{:?}", mode);
+        same_as_saved(&top, 4, &[], &[1, 2], mode);
+    }
+}
+
+#[test]
+fn a_load_time_cosinesum_is_the_tables_points() {
+    // `cosinesum 4 0.25 0.5 0.25`: 7 points of `0.25 + 0.5 cos(x) + 0.25 cos(2x)` over the table's 9 saved points.
+    let top = [
+        "#X obj 0 0 loadbang;",
+        "#X msg 0 0 \\; t cosinesum 4 0.25 0.5 0.25;",
+        "#X connect 1 0 2 0;",
+    ];
+    let saved = texts(&[0.5; 9]);
+    for mode in MODES {
+        let q = super::loadfix::fold(&parsed(&garr_patch(&top, 9, &saved), mode));
+        assert_eq!(q.arrays[0].size, "7", "{:?}", mode);
+        assert_eq!(
+            points(&q),
+            dofo_ref(4, &[0.25, 0.5, 0.25], false),
+            "{:?}",
+            mode
+        );
+        same_as_saved(&top, 9, &saved, &[1, 2], mode);
+    }
+}
+
+#[test]
+fn a_load_time_normalize_scales_the_saved_points() {
+    // `normalize 0.5` over saved points: each times 0.5 / 0.4 (the largest magnitude), in double; `normalize` with no
+    // factor or one of 0 or less is `normalize 1`; over zeros (a resize's new points) it leaves them.
+    let saved = texts(&[0.1, -0.4, 0.2, 0.3]);
+    for (msg, f) in [
+        ("normalize 0.5", 0.5f64),
+        ("normalize", 1.0),
+        ("normalize -2", 1.0),
+    ] {
+        let m = format!("#X msg 0 0 \\; t {};", msg);
+        let top = ["#X obj 0 0 loadbang;", m.as_str(), "#X connect 1 0 2 0;"];
+        for mode in MODES {
+            let q = super::loadfix::fold(&parsed(&garr_patch(&top, 4, &saved), mode));
+            let want: Vec<f32> = [0.1f32, -0.4, 0.2, 0.3]
+                .iter()
+                .map(|v| (f64::from(*v) * (f / f64::from(0.4f32))) as f32)
+                .collect();
+            assert_eq!(q.arrays[0].size, "4", "{:?} {}", mode, msg);
+            assert_eq!(points(&q), want, "{:?} {}", mode, msg);
+            same_as_saved(&top, 4, &saved, &[1, 2], mode);
+        }
+    }
+    let top = [
+        "#X obj 0 0 loadbang;",
+        "#X msg 0 0 \\; t resize 32 \\; t normalize 1;",
+        "#X connect 1 0 2 0;",
+    ];
+    for mode in MODES {
+        let q = super::loadfix::fold(&parsed(&garr_patch(&top, 64, &[]), mode));
+        assert_eq!(q.arrays[0].size, "32", "{:?}", mode);
+        assert_eq!(points(&q), vec![0.0; 32], "{:?}", mode);
+    }
+}
+
+#[test]
+fn a_resize_then_a_sinesum_takes_its_size_plus_3() {
+    // The table declared 50, resized to 100, then `sinesum 16 1`: Pd resizes it again, to 19.
+    let top = [
+        "#X obj 0 0 loadbang;",
+        "#X msg 0 0 \\; t resize 100 \\; t sinesum 16 1;",
+        "#X connect 1 0 2 0;",
+    ];
+    for mode in MODES {
+        let q = super::loadfix::fold(&parsed(&garr_patch(&top, 50, &[]), mode));
+        assert_eq!(q.arrays[0].size, "19", "{:?}", mode);
+        assert_eq!(points(&q), dofo_ref(16, &[1.0], true), "{:?}", mode);
+        same_as_saved(&top, 50, &[], &[1, 2], mode);
+    }
+}
+
+#[test]
+fn a_garray_message_the_fold_does_not_run_keeps_its_refusal() {
+    // A size that is no power of two (Pd posts "rounding to 4 points"), a `sinesum` with no partial (Pd's error), a
+    // symbol factor, a size past the tables' limit: the table and the boxes stay, and the build is refused by name.
+    for (msg, want) in [
+        ("sinesum 6 1", "a `sinesum` message sent to table `t`"),
+        ("sinesum 8", "a `sinesum` message sent to table `t`"),
+        (
+            "cosinesum 3 1 0.5",
+            "a `cosinesum` message sent to table `t`",
+        ),
+        ("normalize foo", "a `normalize` message sent to table `t`"),
+        ("sinesum 2097152 1", "a `sinesum` message sent to table `t`"),
+    ] {
+        let m = format!("#X msg 0 0 \\; t {};", msg);
+        let top = ["#X obj 0 0 loadbang;", m.as_str(), "#X connect 1 0 2 0;"];
+        let t = garr_patch(&top, 4, &[]);
+        for mode in MODES {
+            let p = parsed(&t, mode);
+            let q = super::loadfix::fold(&p);
+            assert_eq!(q.arrays[0].size, "4", "{:?} {}", mode, msg);
+            assert_eq!(q.nodes, p.nodes, "{:?} {}", mode, msg);
+            let e = refusal(&t, mode);
+            assert!(e.contains(want), "{:?} {}: {}", mode, msg, e);
+        }
+    }
+}
+
+#[test]
+fn a_run_time_message_to_the_table_keeps_the_load_time_fold() {
+    // A load-time `sinesum` and a `normalize` that only a host receive or a clock fires: the table takes the sinesum's
+    // points, the run-time box stays and is refused by name (a run-time garray method is not lowered).
+    for src in ["#X obj 0 0 r pin;", "#X obj 0 0 delay 10;"] {
+        let top = [
+            "#X obj 0 0 loadbang;",
+            "#X msg 0 0 \\; t sinesum 8 1;",
+            src,
+            "#X msg 0 0 \\; t normalize 1;",
+            "#X connect 1 0 2 0;",
+            "#X connect 1 0 3 0;",
+            "#X connect 3 0 4 0;",
+        ];
+        let mut top = top.to_vec();
+        if src.contains("r pin") {
+            top.retain(|l| *l != "#X connect 1 0 3 0;");
+        }
+        let t = garr_patch(&top, 4, &[]);
+        for mode in MODES {
+            let p = parsed(&t, mode);
+            let q = super::loadfix::fold(&p);
+            assert_eq!(q.arrays[0].size, "11", "{:?} {}", mode, src);
+            assert_eq!(points(&q), dofo_ref(8, &[1.0], true), "{:?} {}", mode, src);
+            assert!(q.node(2).is_none(), "{:?} {}", mode, src);
+            assert_eq!(q.node(4), p.node(4), "{:?} {}", mode, src);
+            let e = refusal(&t, mode);
+            assert!(
+                e.contains("a `normalize` message sent to table `t`"),
+                "{:?} {}: {}",
+                mode,
+                src,
+                e
+            );
+        }
+    }
+    // A box both load time and a host receive fire sends at load too, which the fold does not split: unfolded.
+    let both = [
+        "#X obj 0 0 loadbang;",
+        "#X msg 0 0 \\; t sinesum 8 1;",
+        "#X obj 0 0 r pin;",
+        "#X msg 0 0 \\; t normalize 1;",
+        "#X connect 1 0 2 0;",
+        "#X connect 1 0 4 0;",
+        "#X connect 3 0 4 0;",
+    ];
+    for mode in MODES {
+        let q = super::loadfix::fold(&parsed(&garr_patch(&both, 4, &[]), mode));
+        assert_eq!(q.arrays[0].size, "4", "{:?}", mode);
+    }
+}
+
+#[test]
+fn the_load_order_of_a_fan_out_is_its_connection_order() {
+    // One loadbang into a `normalize 0.5` box (node 2) and a `sinesum` box (node 3): Pd sends along an outlet's
+    // connections in the order they were made, whatever the boxes' order. Sinesum first: the points normalized to
+    // 0.5; normalize first (over zeros, a no-op): the sinesum's points.
+    let boxes = [
+        "#X obj 0 0 loadbang;",
+        "#X msg 0 0 \\; t normalize 0.5;",
+        "#X msg 0 0 \\; t sinesum 8 1;",
+    ];
+    let sine = dofo_ref(8, &[1.0], true);
+    let mut normed = sine.clone();
+    super::garrfold::normalize(&mut normed, 0.5);
+    let (to_sine, to_norm) = ("#X connect 1 0 3 0;", "#X connect 1 0 2 0;");
+    for (wires, want) in [([to_sine, to_norm], normed), ([to_norm, to_sine], sine)] {
+        let mut top = boxes.to_vec();
+        top.extend(wires);
+        for mode in MODES {
+            let q = super::loadfix::fold(&parsed(&garr_patch(&top, 4, &[]), mode));
+            assert_eq!(points(&q), want, "{:?} {:?}", mode, wires);
+        }
+    }
+}
+
+#[test]
+fn five_or_more_partials_sum_in_libpds_lanes() {
+    // Partials 1..4k in two lanes, then the rest one by one (garrfold.rs's module text): the same sum as the source's
+    // to well within a float's precision; a size of 0 is 4096.
+    for k in [4usize, 5, 6, 9, 13] {
+        let partials: Vec<f32> = (0..k).map(|j| 1.0 / (j as f32 + 1.0)).collect();
+        let got = super::garrfold::dofo(64.0, &partials, true).expect("folds");
+        let inc = 2.0 * std::f64::consts::PI / 64.0;
+        for (i, g) in got.iter().enumerate() {
+            let x = i as f64 * inc;
+            let src: f64 = partials
+                .iter()
+                .enumerate()
+                .map(|(j, v)| f64::from(*v) * ((j as f64 + 1.0) * x).sin())
+                .sum();
+            assert!(
+                (f64::from(*g) - src).abs() < 1e-6,
+                "{} partials, point {}",
+                k,
+                i
+            );
+        }
+    }
+    assert_eq!(
+        super::garrfold::dofo(0.0, &[1.0], false).map(|v| v.len()),
+        Some(4099)
+    );
 }

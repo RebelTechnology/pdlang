@@ -1188,12 +1188,22 @@ hvcc-mode patch as it is, and the queue's `nbx` rule reads only pd-mode origins)
   symbol box, list box or IEM GUI receives on its name: the host sets the GUI by that name (docs/DESIGN-control-runtime.md
   section 20), and every receive of it can then fire after load. I07's window size comes from the floatatom whose receive name
   is `window-size`, so I07's `block~` keeps its message and its refusal: a block size the host can change at run time.
-- **A table resized at load** (`loadfix::fold_resizes`). An `#X array` whose only senders are `s NAME` boxes fed by load-only
-  boxes alone (no `;` message names it) and whose messages at load are all `resize N` (the sends agreeing) takes the last N as
-  its size: Pd's `garray_resize_long` (src/g_array.c:1327: the float truncated, at least 1; the first points kept, the new
-  ones zero) runs before the first DSP tick. The `s` boxes are dropped, and the load-only boxes that fed only them. The table
-  is then no longer "written at run time: `s` sends a message to it" (`lower/eval/tabsig.rs`); every other message to a table
-  keeps that text (a `resize` a host receive can fire, a `const` beside the `resize`).
+- **A table resized at load** (`loadfix::fold_resizes`, the methods in `lower/unit/garrfold.rs`). An `#X array` whose
+  senders load time fires (`s NAME` boxes and `;` parts of message boxes, fed by load-only boxes alone) send it, in Pd's load
+  order, only `resize N`, `sinesum N p...`, `cosinesum N p...` and `normalize [f]` with constant atoms takes the size and points
+  those leave as its `#A` data, so they hold from the first DSP tick. All `resize` (the senders agreeing): the last N, at least
+  1, the first points kept (`garray_resize_long`, src/g_array.c:1327). With another method the messages run in the load
+  trace's order (an outlet sends along its connections in the order they were made, `obj_connect`, src/m_obj.c) on the
+  declared points: `sinesum` / `cosinesum` (`garray_dofo`, :955) resize to N + 3 (N 0 is 4096) and write every point's sum of
+  the partials as libpd's `-ffast-math` build computes it (`garrfold.rs`'s module text: the reassociated argument
+  `(j + 1) * (i * 2pi / N)`, two-lane sums from five partials on, there with libmvec's `sin` that the fold computes with
+  glibc's); `normalize` (:1036) scales by `f / max |point|` (f <= 0 is 1; all zeros stay). The folded `s` boxes and `;`
+  parts go, and the load-only boxes that fed only them. A sender that no load-only box reaches but through a clock
+  (`delay`, `pipe`; a host receive) stays, and the table keeps the folded points under it: the run-time writer starts from
+  them (`pd_mtab_init`), and a run-time garray method keeps its refusal by name (`QSim::pd_garray_method_q`). Not folded,
+  each keeping today's refusal: a `sinesum` / `cosinesum` N that is no power of two (Pd posts "rounding to M points") or
+  whose N + 3 is past `MAX_TABLE_LEN`, fewer than two atoms (Pd's error post), a symbol atom, another method (`read`, `const` beside a
+  `resize`, ...), a sender load time and run time both fire, and two senders' `resize` sizes that disagree.
 - **A `set` into an `nbx`** (`QSim::pd_nbx_set`, `control/qsim.rs`). Pd's `my_numbox_set` (src/g_numbox.c:489, registered
   with one `A_FLOAT` at :773) stores the float and outputs nothing; atoms after it are not read. An empty `set` and a symbol
   first fail `pd_typedmess`'s `A_FLOAT` (src/m_class.c:1113): Pd posts "bad arguments for message 'set' to object 'nbx'" and
@@ -1206,7 +1216,10 @@ hvcc-mode patch as it is, and the queue's `nbx` rule reads only pd-mode origins)
   (static and queue), a table resized at load read by `tabreceive~` and written by `tabwrite~`, shrunk and grown, a `set` then
   a bang into a named `nbx`, a metro counter `set`ting it between the bangs of a second metro, and the compressor's load side
   (a number box into a sub-patch that resizes the Hann table and sets the region's `block~`). All 9 inf dB and line-exact vs
-  libpd in both pd modes; the base build refuses all 9.
+  libpd in both pd modes; the base build refuses all 9. `tests/cases/garrload.mk` (`garrload_a`-`j`): each load-time method
+  into a `tabread4~` table, one box's `sinesum` then `normalize`, `resize` then `sinesum`, a table with no saved points, a
+  `[pd init]` loadbang into two boxes, a fan-out whose connection order is not its boxes' order, seven partials; all exact
+  and line-exact vs libpd in both pd modes.
 - **The corpus** (`harness/blockers.py`, `-I` a copy of Pd's `extra/`, each patch with `[loadbang] -> [level 1(` into its root
   `output~`; libpd and pdlang mode give the same rows, before and after):
 

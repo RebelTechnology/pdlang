@@ -1,6 +1,6 @@
 //! hvcc mode's OWL PatchLibrary shapes: a message sent to a table's name (an `[s NAME]`, a message box's `; NAME ...`
 //! part) is no writer of the table, as hvcc gives a table no receiver (`tabsig.rs` `hv_writer_of`), so the readers read
-//! its saved `#A` points; the pd modes keep the refusal. An unconnected `hip~` / `lop~` signal inlet reads hvcc's zero
+//! its saved `#A` points; the pd modes keep the refusal of one that can come after load. An unconnected `hip~` / `lop~` signal inlet reads hvcc's zero
 //! buffer (`resolve.rs` `HV_ZERO_INLET_CLASSES`); other classes keep the refusal. The rows against hvcc's own C are
 //! the compliance suite's `tests/cases/hvplib.mk`.
 
@@ -116,13 +116,20 @@ fn hv_other_addressers_stay_refused() {
     }
 }
 
-/// The pd modes keep each refusal: Pd's table receives the message (`garray_list`, `garray_sinesum`).
+/// The pd modes keep each refusal of a message that can come after load: Pd's table receives the message
+/// (`garray_list`, `garray_sinesum`). A `sinesum` only load time sends is the table's points from the start
+/// (`unit/loadfix.rs`), so that build lowers.
 #[test]
 fn pd_sends_to_a_table_name_stay_refused() {
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let load = "#X obj 0 0 loadbang;\n#X msg 0 0 \\; t sinesum 4 1 0.5;\n";
+        let ctx = Context::create();
+        let p = patch(&reader("tabread~", load, "#X connect 3 0 4 0;\n"), mode);
+        let r = build_module_from_graph(&ctx, "m", &p).map(|_| ());
+        assert!(r.is_ok(), "{mode:?}: {:?}", r.err());
         for (extra, wires, want) in [
             (
-                "#X obj 0 0 loadbang;\n#X msg 0 0 \\; t sinesum 4 1 0.5;\n",
+                "#X obj 0 0 r pin;\n#X msg 0 0 \\; t sinesum 4 1 0.5;\n",
                 "#X connect 3 0 4 0;\n",
                 "a `sinesum` message sent to table `t`",
             ),
