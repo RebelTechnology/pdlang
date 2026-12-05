@@ -66,6 +66,10 @@ pub(crate) const RULES: &[Rule] = &[
         texts: &["an hvcc IR object, not a Pd object"],
     },
     Rule {
+        code: "ext-descriptor",
+        texts: &[".desc: descriptor of `", "the --ext-path directory '"],
+    },
+    Rule {
         code: "old-dial",
         texts: &["is vanilla Pd's old dial"],
     },
@@ -363,10 +367,7 @@ pub(crate) const RULES: &[Rule] = &[
     },
     Rule {
         code: "time-unit",
-        texts: &[
-            "time unit",
-            "time units",
-        ],
+        texts: &["time unit", "time units"],
     },
     Rule {
         code: "static-schedule",
@@ -425,7 +426,10 @@ pub(crate) const RULES: &[Rule] = &[
     },
     Rule {
         code: "outside-scope",
-        texts: &["outside pdlang's scope", "deferred until the core objects are built"],
+        texts: &[
+            "outside pdlang's scope",
+            "deferred until the core objects are built",
+        ],
     },
     Rule {
         code: "hvcc-unknown-class",

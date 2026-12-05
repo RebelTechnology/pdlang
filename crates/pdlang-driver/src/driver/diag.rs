@@ -1236,7 +1236,7 @@ mod tests {
 
     #[test]
     fn short_message_is_one_line() {
-        assert_eq!(render_text(&d("boom")), vec!["p.pd: error: boom"]);
+        assert_eq!(render_text(&d("boom")), vec!["p.pd: error: boom [t]"]);
     }
 
     /// A long warning with two notes, at a position, its source line echoed.
@@ -1272,7 +1272,7 @@ mod tests {
         let long = "a/".repeat(300);
         assert_eq!(
             render_text_at(&d(&long), None),
-            vec![format!("p.pd: error: {}", long)]
+            vec![format!("p.pd: error: {} [t]", long)]
         );
     }
 
@@ -1314,7 +1314,7 @@ mod tests {
         // A line that fits is left alone, at any width.
         assert_eq!(
             render_text_at(&d("boom"), Some(60)),
-            vec!["p.pd: error: boom"]
+            vec!["p.pd: error: boom [t]"]
         );
         // The width comes from a terminal only: `COLUMNS`, else 80.
         assert_eq!(terminal_width(false, Some("100")), None);
@@ -1513,7 +1513,7 @@ mod tests {
         assert_eq!(
             render_text(&x),
             vec![
-                "p.pd: error: a thing went wrong".to_string(),
+                "p.pd: error: a thing went wrong [refused]".to_string(),
                 "p.pd: note: second line".to_string()
             ]
         );

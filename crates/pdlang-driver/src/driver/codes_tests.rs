@@ -18,6 +18,8 @@ const SAMPLES: &[(&str, &str)] = &[
     ("undriven-signal-edge", "a control edge into a signal object the queue does not drive: `r` (object 0) outlet 0 -> `hip~` (object 1) inlet 0"),
     ("garray-method", "`msg` (object 52): a `sinesum` message sent to table `waveform1` (Pd's garray method changes the table's points at message time) is not lowered in libpd / pdlang mode (a list and `const` are)"),
     ("hvcc-ir-object", "`pd @hv_obj var`: an hvcc IR object, not a Pd object: pdlang compiles Pd patches, not hvcc's internal IR (a `pd @hv_obj` box is supported only as hvcc's `log2` / `log10`)"),
+    ("ext-descriptor", "desc/p287bad~.desc: descriptor of `p287bad~`: key `alloc_in_perform`: `maybe` is neither `yes` nor `no`"),
+    ("ext-descriptor", "the --ext-path directory 'no_such_dir' does not exist or is not a directory"),
     ("old-dial", "`hdl` (object 2): is vanilla Pd's old dial (`dial_new`, src/g_radio.c: a radio with `x_compat` set, which sends an (index, 1) list, after an (old index, 0) list when the index changes, where `hradio` / `vradio` send a float); pdlang does not lower it"),
     ("external-method", "message edge from `msg` (object 4) into `lrshift~` (object 1) inlet 0: the message `clear` is not a float, so it is a method call of the C external, and methods of C externals are not lowered yet"),
     ("toplevel-lets", "`inlet~` (object 4): top-level graphs may not contain inlet~ or outlet~ objects (use adc~ and dac~): hvcc rejects it too (ERROR_NO_TOPLEVEL_SIGNAL_LETS)"),
@@ -131,9 +133,14 @@ fn the_codes_are_unique_kebab_case_names_apart_from_the_warnings() {
             && !c.starts_with('-')
             && !c.ends_with('-')
             && !c.contains("--")
-            && c.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-');
+            && c.chars()
+                .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-');
         assert!(kebab, "`{}` is not kebab-case", c);
-        assert!(!warnings.iter().any(|w| w == c), "`{}` is a warning's name", c);
+        assert!(
+            !warnings.iter().any(|w| w == c),
+            "`{}` is a warning's name",
+            c
+        );
     }
     // No fragment is empty: an empty one would name every text.
     for r in RULES {
@@ -185,7 +192,8 @@ fn compile(tag: &str, text: &str, flags: &[&str]) -> (u8, String) {
 }
 
 /// `lop~ bar`: a lowering refusal (`bad-argument`).
-const LOP_BAR: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 60 lop~ bar;\n\
+const LOP_BAR: &str =
+    "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 60 lop~ bar;\n\
                        #X obj 30 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
 
 #[test]

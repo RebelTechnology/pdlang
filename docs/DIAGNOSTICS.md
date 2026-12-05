@@ -25,6 +25,7 @@ is in [OBJECTS.md](OBJECTS.md).
 | `unsupported-class` | A box's class is known but pdlang does not compile it (yet). | Replace the box with objects pdlang compiles (OBJECTS.md), or pass the descriptor's folder with `--ext-path` for an external. |
 | `class-not-lowered` | A class pdlang does not lower in this mode or in this form (a vanilla class not built yet, a box allowed only unconnected, a class vanilla Pd does not have). | Replace the box, leave it unconnected where the message says that is allowed, or try another mode. |
 | `outside-scope` | A class outside pdlang's scope: it needs the file system, the editor, sockets, wall-clock time or the canvas (docs/VANILLA-SCOPE.md "Excluded"), or is an external deferred until the core objects are built. | Remove the box; a compiled patch cannot use it. |
+| `ext-descriptor` | An `--ext-path` directory that does not exist, or an external's descriptor (`<class>.desc`) with a key that is missing or wrong. | Fix the path, or the key the message names in the descriptor file. |
 | `hvcc-unknown-class` | hvcc mode: a class hvcc does not know, which hvcc refuses too. | Build in a pd mode, or replace the box with one hvcc knows. |
 | `hvcc-ir-object` | A `pd @hv_obj` box: an object of hvcc's internal IR, not of a Pd patch. | Use the Pd object it stands for (only `log2` / `log10` are taken). |
 | `old-dial` | Vanilla Pd's old dial (`hdl` / `vdl`), a radio that sends (index, 1) lists where `hradio` / `vradio` send a float. | Use `hradio` / `vradio`. |
@@ -88,6 +89,6 @@ is in [OBJECTS.md](OBJECTS.md).
 |---|---|---|
 | `error-limit` | `-ferror-limit=` errors were printed and there was one more (`fatal error`, not counted). | Fix the errors shown, or raise the limit (`-ferror-limit=0`: none). |
 | `write` | An output file could not be written. | Check the directory and its permissions. |
-| `emit` | LLVM could not emit the object for the target. | Report it: this is a compiler bug. |
+| `emit` | An output could not be made: its directory does not exist, two outputs (`-o`, `-emit-header=`, `-MF`) have one name, or the object could not be emitted for the target. | Name an existing directory and a file of its own for each output; anything else is a compiler bug to report. |
 | `internal` | The generated code failed verification. | Report it: this is a compiler bug. |
 | `refused` | Any other refusal: no code above names its rule yet. | Read the message: it names the box and what is refused. |

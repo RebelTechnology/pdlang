@@ -68,30 +68,30 @@ const ABS: &str = "#N canvas 0 0 450 300 12;\n#X obj 20 20 osc~ 110;\n#X obj 20 
                    #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
 
 /// The three diagnostics of [`THREE`], in the order the builds meet them (the lowering meets the sub-patch's first).
-const THREE_SUB: &str = "pall_three.pd:7:14: error: lop~ (object 1) cutoff arg is not a number\n\
+const THREE_SUB: &str = "pall_three.pd:7:14: error: lop~ (object 1) cutoff arg is not a number [bad-argument]\n\
                          #X obj 20 60 lop~ bar;\n             ^\n\
                          pall_three.pd:7:14: note: 'bar' is not a number; this argument must be a number\n\
                          pall_three.pd:7:14: note: object 1 is [lop~ bar] at canvas position (20, 60) in the sub-patch [pd inner]\n";
-const THREE_ROOT: &str = "pall_three.pd:3:14: error: lop~ (object 1) cutoff arg is not a number\n\
+const THREE_ROOT: &str = "pall_three.pd:3:14: error: lop~ (object 1) cutoff arg is not a number [bad-argument]\n\
                           #X obj 20 60 lop~ foo;\n             ^\n\
                           pall_three.pd:3:14: note: 'foo' is not a number; this argument must be a number\n\
                           pall_three.pd:3:14: note: object 1 is [lop~ foo] at canvas position (20, 60)\n";
-const THREE_ABS: &str = "pall_abs.pd:3:14: error: lop~ (object 1) cutoff arg is not a number\n\
+const THREE_ABS: &str = "pall_abs.pd:3:14: error: lop~ (object 1) cutoff arg is not a number [bad-argument]\n\
                          #X obj 20 60 lop~ baz;\n             ^\n\
                          pall_abs.pd:3:14: note: 'baz' is not a number; this argument must be a number\n\
                          pall_abs.pd:3:14: note: object 1 is [lop~ baz] at canvas position (20, 60)\n\
                          pall_abs.pd:3:14: note: in the abstraction instance [pall_abs] at pall_three.pd:12:15\n";
 
 const THREE_SUB_JSON: &str = "{\"file\":\"pall_three.pd\",\"line\":7,\"column\":14,\"severity\":\"error\",\
-                              \"code\":\"lowering\",\"message\":\"lop~ (object 1) cutoff arg is not a number\",\
+                              \"code\":\"bad-argument\",\"message\":\"lop~ (object 1) cutoff arg is not a number\",\
                               \"notes\":[\"'bar' is not a number; this argument must be a number\",\
                               \"object 1 is [lop~ bar] at canvas position (20, 60) in the sub-patch [pd inner]\"]}";
 const THREE_ROOT_JSON: &str = "{\"file\":\"pall_three.pd\",\"line\":3,\"column\":14,\"severity\":\"error\",\
-                               \"code\":\"lowering\",\"message\":\"lop~ (object 1) cutoff arg is not a number\",\
+                               \"code\":\"bad-argument\",\"message\":\"lop~ (object 1) cutoff arg is not a number\",\
                                \"notes\":[\"'foo' is not a number; this argument must be a number\",\
                                \"object 1 is [lop~ foo] at canvas position (20, 60)\"]}";
 const THREE_ABS_JSON: &str = "{\"file\":\"pall_abs.pd\",\"line\":3,\"column\":14,\"severity\":\"error\",\
-                              \"code\":\"lowering\",\"message\":\"lop~ (object 1) cutoff arg is not a number\",\
+                              \"code\":\"bad-argument\",\"message\":\"lop~ (object 1) cutoff arg is not a number\",\
                               \"notes\":[\"'baz' is not a number; this argument must be a number\",\
                               \"object 1 is [lop~ baz] at canvas position (20, 60)\",\
                               \"in the abstraction instance [pall_abs] at pall_three.pd:12:15\"]}";
@@ -215,7 +215,7 @@ fn a_box_fed_only_by_a_refused_box_is_an_artefact_and_not_reported() {
         assert_eq!(rc, EXIT_ERROR, "{}", mode);
         assert_eq!(
             err,
-            "pall_art.pd:3:14: error: lop~ (object 1) cutoff arg is not a number\n\
+            "pall_art.pd:3:14: error: lop~ (object 1) cutoff arg is not a number [bad-argument]\n\
              #X obj 20 60 lop~ foo;\n             ^\n\
              pall_art.pd:3:14: note: 'foo' is not a number; this argument must be a number\n\
              pall_art.pd:3:14: note: object 1 is [lop~ foo] at canvas position (20, 60)\n\
@@ -242,7 +242,8 @@ fn a_patch_another_mode_builds_says_so_in_a_help_line() {
     assert_eq!(rc, EXIT_ERROR);
     assert_eq!(
         err,
-        "pall_tbl.pd:3:14: error: `tabread` (object 1): tables are outside the static loadbang schedule\n\
+        "pall_tbl.pd:3:14: error: `tabread` (object 1): tables are outside the static loadbang schedule \
+         [static-schedule]\n\
          #X obj 20 60 tabread t7;\n             ^\n\
          pall_tbl.pd:3:14: note: object 1 is [tabread t7] at canvas position (20, 60)\n\
          pall_tbl.pd:3:14: help: this patch builds with -fcompat=libpd or -fcompat=pdlang\n\
@@ -255,7 +256,7 @@ fn a_patch_another_mode_builds_says_so_in_a_help_line() {
     );
     assert_eq!(
         err.trim_end(),
-        "[{\"file\":\"pall_tbl.pd\",\"line\":3,\"column\":14,\"severity\":\"error\",\"code\":\"lowering\",\
+        "[{\"file\":\"pall_tbl.pd\",\"line\":3,\"column\":14,\"severity\":\"error\",\"code\":\"static-schedule\",\
          \"message\":\"`tabread` (object 1): tables are outside the static loadbang schedule\",\
          \"notes\":[\"object 1 is [tabread t7] at canvas position (20, 60)\"],\
          \"help\":[\"this patch builds with -fcompat=libpd or -fcompat=pdlang\"]}]"
