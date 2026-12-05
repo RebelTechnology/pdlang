@@ -85,8 +85,9 @@ jtop-r148d_float_written-hvcc: golden/hvcc/jtop-r148d_float_written.out
 jtop-r146j_send-libpd jtop-r146j_send-pdlang:
 	refused $@ $^ '`tabread~` (object 1): pdlang lowers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~`'
 
-jtop-r146j_send-hvcc:
-	refused $@ $^ '`tabread~` (object 1): pdlang lowers `tabread~` / `tabread4~` in hvcc mode only over a'
+jtop-r146j_send-hvcc: golden/hvcc/jtop-r146j_send.out
+	exact $@ $^
+	trace $@ $^
 
 # tabosc-cycle148/refusals/r148f_subpatch.pd
 jtop-r148f_subpatch-libpd jtop-r148f_subpatch-pdlang:

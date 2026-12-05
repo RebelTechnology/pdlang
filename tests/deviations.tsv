@@ -1921,7 +1921,6 @@ jtop-r148d_float_written-libpd	refused	the step-11 probe tabosc-cycle148/refusal
 jtop-r148d_float_written-pdlang	refused	the step-11 probe tabosc-cycle148/refusals/r148d_float_written: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
 jtop-r146j_send-libpd	refused	the step-11 probe tabsig-cycle146/refusals/r146j_send: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
 jtop-r146j_send-pdlang	refused	the step-11 probe tabsig-cycle146/refusals/r146j_send: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r146j_send-hvcc	refused	the step-11 probe tabsig-cycle146/refusals/r146j_send: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
 jtop-r148f_subpatch-libpd	refused	the step-11 probe tabosc-cycle148/refusals/r148f_subpatch: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
 jtop-r148f_subpatch-pdlang	refused	the step-11 probe tabosc-cycle148/refusals/r148f_subpatch: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
 jtop-r148f_subpatch-hvcc	refused	the step-11 probe tabosc-cycle148/refusals/r148f_subpatch: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
