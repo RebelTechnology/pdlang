@@ -1075,7 +1075,7 @@ Built: each of the 92 `tests/patches/vanobj/` patches `harness/corpus.txt` swept
 of the p292, p296, p303, p314 and p316 row lists), with its derived `-hvcc-wasm32` and `-hvcc-thumbv7em` rows: 276
 rows, 736 checks, every one exact at the suite's 64-frame host calls, so none takes `snr` or a `deviations.tsv`
 line; `golden-wasm-check` holds that hvcc's emcc build reproduces each of the 92 native goldens. The 92 lines and
-their 16 comment lines are gone from the corpus (266 rows left, sweep_quick passes). pdref's baselines held none of
+their 16 comment lines are gone from the corpus (sweep_quick passes on its 266 rows left). pdref's baselines held none of
 them (their libpd bar is the `-libpd` / `-pdlang` rows'), so they are unchanged and pdref-gate reports `missing=0`.
 covdiff of the 92 rows' sweep compiles (`-c` and the six emits) against the 276 rows' lcov: 174 lines, every one
 on a path no suite row builds: the render ABI (`Abi::Render`'s `build_module_from_graph_opts`, the render block
