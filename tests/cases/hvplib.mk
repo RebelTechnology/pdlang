@@ -25,3 +25,10 @@ hvplib-hip-hvcc: golden/hvcc/hvplib-hip.out
 hvplib-lop-hvcc: golden/hvcc/hvplib-lop.out
 	exact $@ $^
 	trace $@ $^
+
+# An `s~` in a sub-patch fed only by a `*~` hvcc deletes (no argument, nothing on its right inlet), its root `r~`
+# into a `*~` by an oscillator into `dac~` (ChiptuneGroovebox_v2.pd's [pd BELL] shape), beside an audible oscillator:
+# hvcc removes the send's only connection, then the `r~` with its connections.
+hvplib-bell-hvcc: golden/hvcc/hvplib-bell.out
+	exact $@ $^
+	trace $@ $^

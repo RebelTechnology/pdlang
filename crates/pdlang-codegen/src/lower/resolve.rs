@@ -173,6 +173,63 @@ fn hv_zero_inlet(patch: &Patch, dst_node: usize, dst_inlet: usize) -> bool {
             .any(|e| e.dst_node == dst_node && e.dst_inlet == dst_inlet)
 }
 
+/// hvcc mode: whether `dst` is an `s~` whose name's every `s~` takes signal only from `*~`s hvcc deletes (k 0, nothing
+/// on the right inlet), and whose every `r~` feeds only `dac~`s, or the left inlet of `*~`s that feed only `dac~`s.
+/// hv2ir deletes those `*~`s with their connections, so no `s~` of the name has a signal connection and
+/// `remap_send_receive` skips the name (HeavyGraph.py: "there are no signals going into this send"); each `r~` is then
+/// removed with its connections, and what it fed reads hvcc's zero buffer: a `dac~` adds nothing, and a `*~` of a zero
+/// input outputs zeros (or is deleted in turn, adding nothing to its `dac~`). Reading the send as +0 gives those
+/// values; any other consumer of the `r~` (an `osc~` whose frequency inlet loses its wire, a nonlinear class, a chain
+/// past the `*~`) is not modelled and keeps the refusal.
+fn hv_dead_send(patch: &Patch, dst: usize, srp: &SendRecvPlan) -> bool {
+    let named = |class: &str, name: &str| {
+        patch
+            .nodes
+            .iter()
+            .filter(|n| {
+                n.kind == pdparse::NodeKind::Object
+                    && n.name == class
+                    && matches!(n.args.as_slice(), [pdparse::Arg::Sym(s)] if s == name)
+            })
+            .map(|n| n.index)
+            .collect::<Vec<_>>()
+    };
+    let Some(d) = patch.node(dst) else {
+        return false;
+    };
+    let name = match (
+        d.kind == pdparse::NodeKind::Object && d.name == "s~",
+        d.args.as_slice(),
+    ) {
+        (true, [pdparse::Arg::Sym(s)]) if !s.contains('$') => s.clone(),
+        _ => return false,
+    };
+    let into_dacs = |n: usize| {
+        patch
+            .edges
+            .iter()
+            .filter(|e| e.src_node == n)
+            .all(|e| patch.node(e.dst_node).is_some_and(|d| d.name == "dac~"))
+    };
+    let sends_dead = named("s~", &name).iter().all(|&s| {
+        patch
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == s)
+            .all(|e| srp.inlet_order.dropped.contains(&e.src_node))
+    });
+    let reads_ok = named("r~", &name).iter().all(|&r| {
+        patch.edges.iter().filter(|e| e.src_node == r).all(|e| {
+            patch.node(e.dst_node).is_some_and(|c| {
+                c.kind == pdparse::NodeKind::Object
+                    && (c.name == "dac~"
+                        || (c.name == "*~" && e.dst_inlet == 0 && into_dacs(c.index)))
+            })
+        })
+    });
+    sends_dead && reads_ok
+}
+
 /// The left fold `((c0 + c1) + c2) + ..` of the edges `order` into `(dst_node, list_inlet)` (`resolve_fanin`'s body).
 #[allow(clippy::too_many_arguments)]
 fn fold_fanin(
@@ -401,7 +458,7 @@ pub(super) fn resolve_edge(
         let pd_product = patch.compat.follows_pd()
             && !(ok && srp.inlet_order.edges(dst_node, dst_inlet).len() == 1);
         if !pd_product {
-            if !ok {
+            if !ok && !(!patch.compat.follows_pd() && hv_dead_send(patch, dst_node, srp)) {
                 return Err(format!(
                     "`*~` (node {}) is deleted by hvcc with its connections (its k is 0 and nothing is connected to its \
                      right inlet): the effect on node {} inlet {} ({}) is not modelled",

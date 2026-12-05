@@ -153,3 +153,48 @@ fn hv_unconnected_filter_reads_zero() {
     let e = refusal(&patch(&text("wrap~"), CompatMode::Hvcc));
     assert!(e.contains("no connection into"), "wrap~: {e}");
 }
+
+/// `[pd b: osc~ 440 -> *~ -> s~ x]`, a root `[r~ x]` into `CONSUMER`, `[osc~ 330] -> [dac~]` beside it.
+fn dead_send(consumer: &str) -> String {
+    format!(
+        "#N canvas 0 0 900 700 10;\n#N canvas 0 22 450 300 b 0;\n#X obj 20 20 osc~ 440;\n#X obj 20 50 *~;\n\
+         #X obj 20 80 s~ x;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X restore 20 20 pd b;\n\
+         #X obj 20 80 r~ x;\n#X obj 200 80 osc~ 330;\n#X obj 20 180 dac~;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n\
+         {consumer}"
+    )
+}
+
+/// hvcc mode: an `s~` fed only by a `*~` hvcc deletes reads +0 when its `r~` feeds `dac~`, or a `*~` into `dac~`
+/// (`resolve.rs` `hv_dead_send`): the output is the other oscillator's alone. Another consumer keeps the refusal; the
+/// pd modes keep Pd's product (`x * 0`).
+#[test]
+fn hv_dead_send_reads_zero() {
+    let into_dac = "#X connect 1 0 3 0;\n";
+    let into_mul =
+        "#X obj 20 140 *~;\n#X obj 120 110 osc~ 220;\n#X connect 1 0 4 0;\n#X connect 5 0 4 1;\n\
+                    #X connect 4 0 3 0;\n";
+    let alone = run_ctx(&patch(&dead_send(""), CompatMode::Hvcc));
+    assert!(alone.iter().any(|v| *v != 0.0));
+    for consumer in [into_dac, into_mul] {
+        let p = dead_send(consumer);
+        assert_eq!(run_ctx(&patch(&p, CompatMode::Hvcc)), alone, "{consumer}");
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let ctx = Context::create();
+            let r = build_module_from_graph(&ctx, "m", &patch(&p, mode)).map(|_| ());
+            assert!(r.is_ok(), "{mode:?} {consumer}: {:?}", r.err());
+        }
+    }
+    for consumer in [
+        // the `r~` into an `osc~`'s frequency inlet: hvcc's osc~ would keep running with its wire gone
+        "#X obj 20 140 osc~;\n#X connect 1 0 4 0;\n#X connect 4 0 3 0;\n",
+        // a chain past the `*~`
+        "#X obj 20 140 *~;\n#X obj 120 110 osc~ 220;\n#X obj 20 160 +~ 1;\n#X connect 1 0 4 0;\n\
+         #X connect 5 0 4 1;\n#X connect 4 0 6 0;\n#X connect 6 0 3 0;\n",
+    ] {
+        let e = refusal(&patch(&dead_send(consumer), CompatMode::Hvcc));
+        assert!(
+            e.contains("is deleted by hvcc with its connections"),
+            "{consumer}: {e}"
+        );
+    }
+}
