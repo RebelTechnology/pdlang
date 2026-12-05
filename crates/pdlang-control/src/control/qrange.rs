@@ -17,6 +17,11 @@
 //! generation into a fresh body, [`RFrame`]), the caller's statements before the send, and so on outwards. An `If`
 //! arm being generated starts with nothing known.
 //!
+//! A deep chain of sends asks many questions whose walks cross the same frames, so the answers about the end of a
+//! frame's caller are kept with the frame ([`RFrame::seen`]) and an unchanging cell's value while the frames are open
+//! ([`fixed_memo`]): neither changes while the frame lives, and a kept answer gives again the answers across proc
+//! frames it gave, so the questions recorded with a proc are the ones a fresh walk would record.
+//!
 //! The run-time queue generates its program twice (`build_queue::bq_passes`): pass 0 flat, pass 1 with each send
 //! generated once as a proc that `share_plan` checks, inlined, against the flat program. So a fold in a proc must be
 //! decided as pass 0 decides it where the proc is inlined. A proc body's statements are not preceded by its caller's,
