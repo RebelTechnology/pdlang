@@ -2508,7 +2508,7 @@ pub(super) fn midi_signal_plan(
 /// Cycle 132 (w3-pdrecvorder): a receive's place in Pd's creation order, for the libpd / pdlang bus order. Pd's
 /// `pd_bind` puts a new binding at the HEAD of the name's bind list, so a send, a `;` message or a host message calls
 /// the receivers newest-created first: the REVERSE of creation order, whatever the canvas depth (probes r1-r4,
-/// `harness/testdata/pdrecvorder-cycle132/`). Pd creates the objects in the file's text order, a sub-patch's and an
+/// `crates/pdlang-control/testdata/pdrecvorder-cycle132/`). Pd creates the objects in the file's text order, a sub-patch's and an
 /// inlined abstraction instance's contents at their place in it, which is `Patch::nesting`'s serial (a flat patch has
 /// none and its node index is the file order). A GUI's generated receive (desugar_gui's body tag) binds where its GUI
 /// is created.

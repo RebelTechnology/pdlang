@@ -359,7 +359,7 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    (`HV_TABWRITE_SET_REFUSAL`; a statically proven write past the end after a `set` keeps its static refusal,
    `r50_04`, `r50_09`). A signal reader (`tabread~` and kin) of a written table keeps its own refusal.
    Not probed: the index inlet's `hv_uint32_t` cast of a float of 2^32 or more (C undefined behaviour, as `r50_09`).
-   Shape B step B2 (the `$0-` tables of an abstraction instance) is done: `harness/testdata/hvtabqabs-cycle230/`
+   Shape B step B2 (the `$0-` tables of an abstraction instance) is done: `crates/pdlang-control/testdata/hvtabqabs-cycle230/`
    (five lowered probes `hq230a`-`e`, the suite rows `hvctl-hq230a_write_read-hvcc` .. `hvctl-hq230e_two_instances-hvcc`
    of `tests/cases/hvctl.mk`, exact vs hvcc's own C, native and wasm32; one refused probe `hq230f`). The loader resolves `table \$0-t \$1` of each abstraction instance to its own name (`$0` of the
    instance, from 1001) and the parser flattens the instance into its own canvas (node index / `SUB_BASE`), so the
@@ -395,7 +395,7 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    Shape C is done (the measure above is superseded; `docs/DESIGN-control-runtime.md` section 82): the canvas test
    in `bq_hv_mtab_init` was a safety predicate, not a need of the cells. hvcc takes a table as one public name whichever
    canvas holds the `table`, `tabwrite` and `tabread` boxes (hvcc native and emcc print the same trace on all five
-   shapes, `harness/testdata/hvtabqabs-cycle230/probes/hq230g_*`, the suite rows `hvctl-hq230g_*-hvcc`: a top table with its accesses in a `pd sub`; the
+   shapes, `crates/pdlang-control/testdata/hvtabqabs-cycle230/probes/hq230g_*`, the suite rows `hvctl-hq230g_*-hvcc`: a top table with its accesses in a `pd sub`; the
    `$0-` table of an abstraction with its accesses in a `pd sub`; two sub-patches, one writing and one reading and
    writing; the top table written by an abstraction; the top table written at the top and read in a `pd sub`), and the
    loader has already resolved `$0` per abstraction instance, so the resolved name keys the cells. The rule now: the

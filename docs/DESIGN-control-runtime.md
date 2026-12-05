@@ -882,7 +882,7 @@ one, whose every class is lowered, goes to the queue first (`plan.rs` `hv_bang_e
 `__hv_bang~` a host target, and the module posts the bang as a host message after every call: the ctx ABI's exported
 `pdlang_process` reads the call's first sample `t0`, runs the body (`pdlang_process.body`), then calls `pdlang_q_push`
 with the `__hv_bang~` target and ts `t0` (`build.rs` `wrap_ctx_process_hv_bang`, `queue_init.rs` `emit_hv_bang_post`); the render ABI does the
-same after each block. Traces equal hvcc's on calls of 48 to 144 samples (`harness/testdata/bang-cycle220/`). The post
+same after each block. Traces equal hvcc's on calls of 48 to 144 samples (`crates/pdlang-codegen/testdata/bang-cycle220/`). The post
 takes a host node until the next call dispatches it. A `bang~` beside a host parameter keeps the host-parameter
 refusal; the pd modes keep the class refused.
 
@@ -4074,7 +4074,7 @@ then one number per instance in parse order) and `\$1` from the instance's argum
 `table` object, each `tabwrite` and each `tabread` of the name share one canvas (lifted in section 82), and each name
 owns its cells (`QSim::mtab`, one range per name), so two instances of one abstraction get two independent tables, as
 hvcc's `$0` does. A name keeps its refusal when a `$` is still in the name and for the shapes of section 74. Probes:
-`harness/testdata/hvtabqabs-cycle230/`. Unit tests: `control/hvtabq_tests.rs`.
+`crates/pdlang-control/testdata/hvtabqabs-cycle230/`. Unit tests: `control/hvtabq_tests.rs`.
 
 ## 76. poly.pd re-measured: the two shapes left (D7, B131 poly shapes C and D)
 
@@ -4362,7 +4362,7 @@ queue is built a table has one plain name; the table's cells (`QSim::mtab`, one 
 `queue_tabread` and `table_resolves` already key everything by that name.
 
 **What hvcc does.** Five shapes were run in hvcc's native build (`HV_SIMD_NONE`) and in the emcc build on a host-fed
-event list (`harness/testdata/hvtabqabs-cycle230/probes/hq230g_*`, README there); the two builds print the same trace
+event list (`crates/pdlang-control/testdata/hvtabqabs-cycle230/probes/hq230g_*`, README there); the two builds print the same trace
 on every one, and each trace reads as one table by name: (a) `table tq 4` in the top patch with `tabwrite tq` and
 `tabread tq` in a `pd sub`; (b) `table $0-t $1` in an abstraction's top canvas with the accesses in its `pd sub`;
 (c) poly's nesting, `pd on` writing and `pd off` reading and writing back; (d) the top patch's `tq` written by an

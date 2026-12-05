@@ -120,7 +120,8 @@ In order, each leg failing the tier:
    the Cortex-M7's FPv5-D16 flags, every instruction decoded for that CPU), and its `-O0` render IR by
    the committed refs (below).
 3. (No leg of its own: CLI hygiene runs in `quick`'s `cargo test`.) From an empty directory
-   (`docs/CLI.md`): `--help` / `-h` print the usage on stdout and exit 0; command-line errors print
+   (`docs/CLI.md`): `--help` / `-h` print the short usage (the everyday options) and `--help-all` the
+   full reference on stdout and exit 0; command-line errors print
    `pdlang: error: ...` on stderr and exit 1; the internal commands print their usage and exit 2; a
    refused patch prints `<file>:<line>:<col>: error: ...` and exits 1; a good patch prints nothing
    and writes exactly one `<stem>.o`. No error writes a file. The real binary is checked by the root

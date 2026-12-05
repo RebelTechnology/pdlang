@@ -277,7 +277,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | MIDI input objects ignore creation arguments past the highest `$k` their abstraction reads | PASS |
 | Host MIDI input drives `osc~` / `line~` / `lop~` / `phasor~` / `sig~` / a binop var through the host-parameter coupling | PASS |
 | A MIDI output object beside a signal path sends to the host hook while the patch renders audio | PASS |
-| `midiout` passes any float list or bang to the host hook unconverted; its port goes to `__hv_midioutport` at init | PASS |
+| hvcc mode: `midiout` passes any float list or bang to the host hook unconverted; its port goes to `__hv_midioutport` at init | PASS |
+| The pd modes' MIDI outputs truncate and clamp each value as Pd (libpd's hooks); `midiout` sends a list byte by byte | PASS |
 | A user `[s __hv_<x>out @hv_param]` of a float list reaches the host hook whole (the hook reads its first floats) | PASS |
 | Queue `snapshot~`s in nested sub-patches deliver in hvcc's per-graph order (control outlets are leaves) | PASS |
 | A signal-fed `phasor~` frequency on the run-time queue | PASS |
@@ -550,7 +551,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `const` into a table a control `tabwrite` or one `tabsend~` (with a control `tabread`) writes: one more writer of its cells, in message order | PASS |
 | A `[$0] -> [; $1-NAME ...(` message box whose `[$0]` only bangs reach (libpd / pdlang): its `$1-NAME` is `<$0>-NAME` | PASS |
 | `resize`, `sinesum`, `cosinesum`, `normalize` that only load time sends to a table something reads (libpd / pdlang): its points from the first tick | PASS |
-| Another garray method (`read`, ...), or one a run-time message sends (a `normalize` after a `delay`), to a table something reads (libpd / pdlang) | refused |
+| A run-time `normalize [f]`, f a constant, sent to a table something reads (libpd / pdlang): Pd's garray_normalize on its queue cells at message time | PASS |
+| Another garray method (`read`, a run-time `sinesum`, ...), or a `normalize` with a run-time factor, to a table something reads (libpd / pdlang) | refused |
 | A list or `const` sent to a name a table and receives share (libpd / pdlang): Pd's bind order, receives created after the table first | PASS |
 | A write to a name a table and receives share whose `#X array` cannot be placed (two arrays in one graph, an empty `[pd]`) (libpd / pdlang) | refused |
 | `const` with a run-time or symbol argument, or into a table two `tabsend~` / a `tabwrite~` / a `soundfiler` write (libpd / pdlang) | refused |
