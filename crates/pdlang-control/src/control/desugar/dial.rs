@@ -23,6 +23,12 @@
 //!   list -> [list split 1]: its first atom -> [t b f]
 //! A list of two or more atoms is `radio_float` of its first atom (`pd_defaultlist`, `obj_list`); a `set` with no
 //! argument is refused by Pd's argument check (`bad arguments for message 'set'`) and changes nothing.
+//!
+//! A message Pd rejects (a `set` with a symbol or with nothing, a selector with no method) from a message box wired
+//! straight into the dial never reaches this graph: [`super::iemmeth`] reads the dial as the radio it is and turns
+//! the part into a print of Pd's post (`... to object 'hradio'`, `hradio: no method for '...'`). One that arrives
+//! otherwise at run time does: a symbol `set` argument reaches `[i]`, and an unknown selector leaves by the route's
+//! unconnected reject outlet with no post.
 //! I = [i] -> [+ 0] -> [clip 0 N-1] -> ON:1           ON = [f S], OLD = [f S], HOLD = [f]
 //! T = [t b b]: first OLD (-> NE:1, HOLD:1), then ON -> [t f f f]: NE:0, then OLD:1, then [pack 0 1]
 //! NE = [!=] -> AND = [&& C] -> [sel 1] -> HOLD -> [pack 0 0]

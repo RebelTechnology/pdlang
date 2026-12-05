@@ -307,3 +307,87 @@ fn the_shapes_left_keep_the_refusal_and_hvcc_mode_is_unchanged() {
         );
     }
 }
+
+/// The plan's prints `label: atoms`, a symbol as its text: the static plan's, or the queue's on its reference machine.
+fn text_prints(p: &Patch, queue: bool) -> Vec<String> {
+    if queue {
+        return build_queue(p)
+            .unwrap()
+            .run(48000.0, 2400)
+            .into_iter()
+            .map(|(_, label, atoms)| {
+                let v = atoms.iter().map(|a| match a {
+                    TVal::F(f) => format!("{}", f),
+                    TVal::S(s) => s.clone(),
+                    TVal::Bang => "bang".to_string(),
+                });
+                format!("{}: {}", label, atoms_text(v))
+            })
+            .collect();
+    }
+    ControlPlan::build(p)
+        .unwrap()
+        .expect("a control plan")
+        .all_ops()
+        .filter_map(|o| match o {
+            CtlOp::Print { label, atoms } => {
+                let v = atoms.iter().map(|a| match a {
+                    MAtom::F(f) => format!("{}", f),
+                    MAtom::Sym(s) => s.clone(),
+                    a => format!("{:?}", a),
+                });
+                Some(format!("{}: {}", label, atoms_text(v)))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// libpd's traces (tests/patches/iempost/iempost_dial.pd, iempost_vdl.pd): a dial is a radio, so a `set` with a
+/// symbol or with nothing fails `radio_set`'s `A_FLOAT` and a selector it has no method for posts, each under the
+/// class name `hradio`, and the dial keeps its cell. The box of such parts only prints, on both routes; a box that
+/// mixes them with floats and bangs (here on the queue) prints each in its place.
+#[test]
+fn a_message_pd_rejects_posts_pds_error_and_leaves_the_dial() {
+    let bad = "error: bad arguments for message 'set' to object 'hradio'";
+    let none = "error: hradio: no method for 'foo'";
+    for mode in PD {
+        for class in PD_DIALS_FOR_TEST {
+            for queue in [false, true] {
+                let p = lowered(
+                    &chain(
+                        "set foo \\, foo 1 \\, set",
+                        class,
+                        &rec(1, 0, 8, "empty", "empty", 0.0),
+                        queue,
+                    ),
+                    mode,
+                );
+                assert_eq!(
+                    text_prints(&p, queue),
+                    vec![bad, none, bad],
+                    "{} {:?} queue={}",
+                    class,
+                    mode,
+                    queue
+                );
+            }
+            let p = lowered(
+                &chain(
+                    "3 \\, set foo \\, bang \\, foo 1 \\, set 5 \\, bang",
+                    class,
+                    &rec(1, 0, 8, "empty", "empty", 0.0),
+                    true,
+                ),
+                mode,
+            );
+            assert_eq!(
+                text_prints(&p, true),
+                vec!["out: 0 0", "out: 3 1", bad, "out: 3 1", none, "out: 3 0", "out: 5 1"],
+                "{} {:?}",
+                class,
+                mode
+            );
+        }
+    }
+}

@@ -50,6 +50,18 @@
 //!   `[send NAME]`, open only for the record's name, and each `send` message closes every spigot but its name's (a
 //!   NEW `[route NAME ...]` on the route's outlet, `[0(` / `[1(` boxes into the spigots); a receive name likewise
 //!   gets a `[receive NAME]` through a spigot into the route.
+//! * a message Pd rejects ([`pd_post`], read against the class's whole method table, not only the methods above,
+//!   for every class here but `bng`; the old dials are radios): a selector with no method posts `<class>: no method
+//!   for '<sel>'` (`pd_defaultanything`, `src/m_class.c` :298-301), arguments the method's types refuse (a missing
+//!   or symbol `A_FLOAT`, a symbol `A_DEFFLOAT`, a number `A_DEFSYM`, any `A_CANT`) post `bad arguments for message
+//!   '<sel>' to object '<class>'` (`pd_typedmess` :1160-1162), `<class>` being the class Pd made (`hsl` for `vsl`,
+//!   `hradio` for `vradio`, `hdl`, `vdl`); the box is not changed. Read only from a message box that feeds nothing
+//!   but the GUI: a box whose parts are all rejected sends the posts' words into a NEW `[print error]` (Pd's error
+//!   posts reach libpd's print hook as `error: ...` lines) and no longer feeds the body; in a box with other parts
+//!   each rejected one becomes a marker message ([`POST_SEL`], one per post text) that the route sends to a NEW
+//!   message box of the post's words, into the print, so each post keeps its place among the box's messages. A
+//!   fixed-slot selector (`bang`, `float`, `symbol`, `list`, `pointer`) and a part decided by a token pdlang cannot
+//!   read for sure (a `$` argument, `inf`) are not read here.
 //!
 //! Refused by name ([`IEMMETH_REFUSED`], raised by the class check, `classes::check_node_class`), with what Pd does:
 //! a slider's and an `nbx`'s `click` (after a slider sets and sends its value, both call `glist_grab`, which reads the
@@ -66,9 +78,10 @@
 //! sent).
 //!
 //! Left as it was (the earlier refusal): a GUI `-fhost-gui` lists, one whose body [`super::desugar_gui`] did not lower,
-//! a message box with a `;` part or a `$` in a method's name argument, a method message whose arguments are not
-//! the ones Pd's argument check takes (a `set` with other than one number, ...), and a method sent through the
-//! GUI's receive name or from anything but a message box wired to it.
+//! a message box with a `;` part or a `$` in a method's name argument, a method message pdlang does not lower
+//! although Pd's argument check takes it (a `set` with two numbers, a `dialog`, ...), a part Pd rejects from a
+//! message box that also feeds another box, and a method or a rejected message sent through the GUI's receive name
+//! or from anything but a message box wired to it (a symbol that reaches the body at run time).
 
 use super::{is_recv_obj, Arg, Edge, HashSet, Node, NodeKind, Patch, GUI_GEN_TAG};
 
@@ -98,6 +111,9 @@ enum Meth {
     Range,
     /// An `nbx`'s `log`: log mode, the range adjusted for it, the value clipped to it, nothing sent.
     NbxLog,
+    /// A message Pd rejects: its post, printed as `error` (the part's args hold the post's text, its selector the
+    /// marker [`POST_SEL`] the box sends in its place).
+    Post,
     Refuse(&'static str),
 }
 
@@ -171,6 +187,149 @@ fn method(class: &str, sel: &str) -> Option<(Meth, Shape)> {
         "nonzero" if class == "tgl" => (Meth::Nonzero, Shape::Float),
         _ => return None,
     })
+}
+
+/// The selector of the message a box sends in place of a part Pd rejects (`__iemgui_post<k>`, one per post text of
+/// a GUI): the GUI's route sends it to the box that prints the post.
+const POST_SEL: &str = "__iemgui_post";
+
+/// An argument type of a method in Pd's class table (`class_addmethod`'s list).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum PdArg {
+    /// `A_FLOAT`: a number, required.
+    F,
+    /// `A_DEFFLOAT`: a number or nothing.
+    DefF,
+    /// `A_DEFSYM`: a symbol or nothing.
+    DefS,
+    /// `A_GIMME`: anything.
+    Gimme,
+    /// `A_CANT`: never from a message (Pd's argument check rejects every message).
+    Cant,
+}
+
+/// A method of Pd's class table: its selector and its argument types.
+type PdMethod = (&'static str, &'static [PdArg]);
+
+/// The name Pd's posts give the class of GUI `class` (`class_new`'s name: `vsl` is made by `slider_class`, `hsl`,
+/// `vradio` and the old dials by `radio_class`, `hradio`) and its method table (Pd 0.56-5 at f009fd8d:
+/// `src/g_radio.c` :692-746, `src/g_slider.c` :773-816, `src/g_numbox.c` :762-804, `src/g_toggle.c` :382-403), past
+/// the fixed slots `bang` / `float` / `symbol` / `list` / `pointer`. `None` for a class not read here (`bng` takes
+/// every message as a bang, `src/g_bang.c` :264-290).
+fn pd_table(class: &str) -> Option<(&'static str, Vec<PdMethod>)> {
+    use PdArg::*;
+    let (name, own): (&str, &[(&str, &[PdArg])]) = match class {
+        "hsl" | "vsl" => (
+            "hsl",
+            &[
+                ("motion", &[F, F, DefF]),
+                ("range", &[Gimme]),
+                ("log", &[]),
+                ("lin", &[]),
+                ("steady", &[F]),
+                ("orientation", &[F]),
+            ],
+        ),
+        "nbx" => (
+            "nbx",
+            &[
+                ("motion", &[F, F, DefF]),
+                ("range", &[Gimme]),
+                ("log", &[]),
+                ("lin", &[]),
+                ("log_height", &[F]),
+            ],
+        ),
+        "hradio" | "vradio" | "hdl" | "vdl" => (
+            "hradio",
+            &[
+                ("number", &[F]),
+                ("orientation", &[F]),
+                ("single_change", &[]),
+                ("double_change", &[]),
+            ],
+        ),
+        "tgl" => ("tgl", &[("nonzero", &[F])]),
+        _ => return None,
+    };
+    let shared: &[(&str, &[PdArg])] = &[
+        ("click", &[F, F, F, F, F]),
+        ("dialog", &[Gimme]),
+        ("loadbang", &[DefF]),
+        ("set", &[F]),
+        ("size", &[Gimme]),
+        ("delta", &[Gimme]),
+        ("pos", &[Gimme]),
+        ("color", &[Gimme]),
+        ("send", &[DefS]),
+        ("receive", &[DefS]),
+        ("label", &[DefS]),
+        ("label_pos", &[Gimme]),
+        ("label_font", &[Gimme]),
+        ("init", &[F]),
+        ("zoom", &[Cant]),
+    ];
+    Some((name, shared.iter().chain(own).copied().collect()))
+}
+
+/// What Pd's argument check reads a message box token as: a number, a symbol, or neither for sure (a `$`
+/// argument, an escape, or a text such as `inf` that Rust reads as a number).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Tok {
+    Num,
+    Sym,
+    Unknown,
+}
+
+fn token(t: &str) -> Tok {
+    if t.parse::<f64>().is_ok() {
+        if t.chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, '.' | '+' | '-' | 'e' | 'E'))
+        {
+            Tok::Num
+        } else {
+            Tok::Unknown
+        }
+    } else if plain_name(t) {
+        Tok::Sym
+    } else {
+        Tok::Unknown
+    }
+}
+
+/// Pd's post for message part `part` (selector first) sent to GUI `class`, when Pd rejects it: a selector with no
+/// method (`pd_defaultanything`, `src/m_class.c` :298-301: `<class>: no method for '<sel>'`), or arguments the
+/// method's types refuse (`pd_typedmess`'s `badarg`, :1160-1162: `bad arguments for message '<sel>' to object
+/// '<class>'`: a missing or symbol `A_FLOAT`, a symbol `A_DEFFLOAT`, a number `A_DEFSYM`, any `A_CANT`). `None` when
+/// Pd takes it, for a fixed-slot selector, and when a token pdlang cannot read for sure decides it.
+pub(crate) fn pd_post(class: &str, part: &[String]) -> Option<String> {
+    let (name, table) = pd_table(class)?;
+    let sel = part.first()?.as_str();
+    if matches!(sel, "bang" | "float" | "symbol" | "list" | "pointer") || token(sel) != Tok::Sym {
+        return None;
+    }
+    let types = match table.iter().find(|(s, _)| *s == sel) {
+        Some((_, t)) => *t,
+        None => return Some(format!("{name}: no method for '{sel}'")),
+    };
+    let bad = Some(format!(
+        "bad arguments for message '{sel}' to object '{name}'"
+    ));
+    let mut args = part[1..].iter().map(|t| token(t));
+    for t in types {
+        let a = match t {
+            PdArg::Gimme => return None,
+            PdArg::Cant => return bad,
+            _ => args.next(),
+        };
+        match (t, a) {
+            (_, Some(Tok::Unknown)) => return None,
+            (PdArg::F, None) => return bad,
+            (PdArg::F | PdArg::DefF, Some(Tok::Sym)) | (PdArg::DefS, Some(Tok::Num)) => return bad,
+            _ => {}
+        }
+    }
+    None
 }
 
 /// A number token or a `$N` (a message-time argument).
@@ -274,6 +433,13 @@ struct Part {
     msg: usize,
 }
 
+/// The marker selector of post `text` in the plan, once a part has it.
+fn post_marker(plan: &[Part], text: &str) -> Option<String> {
+    plan.iter()
+        .find(|q| q.meth == Meth::Post && q.args[0] == text)
+        .map(|q| q.sel.clone())
+}
+
 /// The GUI's lowering plan, or `Err(reason)` for its first refused method, or `Ok(None)` to leave it as it was.
 fn read_gui(patch: &Patch, g: &Node) -> Result<Option<Vec<Part>>, &'static str> {
     let mut out: Vec<Part> = Vec::new();
@@ -296,6 +462,26 @@ fn read_gui(patch: &Patch, g: &Node) -> Result<Option<Vec<Part>>, &'static str> 
             }
         };
         for p in ps {
+            if let Some(text) = pd_post(&g.name, &p) {
+                // Only a box that feeds nothing else can send the marker in the part's place.
+                if !feeds_only(patch, m.index, g.index) {
+                    return Ok(None);
+                }
+                any = true;
+                let sel = post_marker(&out, &text).unwrap_or_else(|| {
+                    let k = out.iter().filter(|q| q.meth == Meth::Post).count();
+                    format!("{POST_SEL}{k}")
+                });
+                if out.iter().all(|q| q.msg != m.index || q.sel != sel) {
+                    out.push(Part {
+                        meth: Meth::Post,
+                        sel,
+                        args: vec![text],
+                        msg: m.index,
+                    });
+                }
+                continue;
+            }
             let (meth, shape) = match method(&g.name, &p[0]) {
                 Some(x) => x,
                 None => continue,
@@ -666,6 +852,8 @@ pub(crate) fn lower_pd_iemgui_methods(parsed: &Patch, p: &Patch) -> Patch {
         // its edges. The boxes still holding a method part go through the route.
         let flag = init_flag(g);
         let mut routed: Vec<usize> = Vec::new();
+        // The GUI's `[print error]`, made for its first post.
+        let mut print: Option<usize> = None;
         for &m in &msgs {
             let only_g = parsed
                 .edges
@@ -683,19 +871,52 @@ pub(crate) fn lower_pd_iemgui_methods(parsed: &Patch, p: &Patch) -> Patch {
             };
             let keep: Vec<Vec<String>> = ps
                 .into_iter()
-                .filter_map(|p| match method(&g.name, &p[0]).map(|x| x.0) {
-                    Some(Meth::Nop | Meth::Init) => None,
-                    Some(Meth::Loadbang) => flag.then(|| vec!["bang".to_string()]),
-                    Some(Meth::Click) => Some(vec!["bang".to_string()]),
-                    // `motion dx dy [up]`: a non-zero `up` returns at once; else only `dy` is read.
-                    Some(Meth::Motion) => match p.get(3).map(|u| u.parse::<f64>()) {
-                        Some(Ok(u)) if u != 0.0 => None,
-                        _ => Some(vec!["motion".to_string(), p[2].clone()]),
-                    },
-                    _ => Some(p),
+                .filter_map(|p| {
+                    if let Some(sel) = pd_post(&g.name, &p).and_then(|t| post_marker(&plan, &t)) {
+                        return Some(vec![sel]);
+                    }
+                    match method(&g.name, &p[0]).map(|x| x.0) {
+                        Some(Meth::Nop | Meth::Init) => None,
+                        Some(Meth::Loadbang) => flag.then(|| vec!["bang".to_string()]),
+                        Some(Meth::Click) => Some(vec!["bang".to_string()]),
+                        // `motion dx dy [up]`: a non-zero `up` returns at once; else only `dy` is read.
+                        Some(Meth::Motion) => match p.get(3).map(|u| u.parse::<f64>()) {
+                            Some(Ok(u)) if u != 0.0 => None,
+                            _ => Some(vec!["motion".to_string(), p[2].clone()]),
+                        },
+                        _ => Some(p),
+                    }
                 })
                 .collect();
-            if keep.iter().any(|p| method(&g.name, &p[0]).is_some()) && !routed.contains(&m) {
+            let posts: Vec<&str> = keep
+                .iter()
+                .filter_map(|p| plan.iter().find(|q| q.meth == Meth::Post && q.sel == p[0]))
+                .map(|q| q.args[0].as_str())
+                .collect();
+            if !keep.is_empty() && posts.len() == keep.len() {
+                // Every part is one Pd rejects: the box sends the posts themselves, into the `error` print.
+                let body: Vec<String> = posts
+                    .iter()
+                    .map(|t| t.split(' ').map(String::from).collect::<Vec<String>>())
+                    .collect::<Vec<Vec<String>>>()
+                    .join(&"\\,".to_string());
+                let pr = *print.get_or_insert_with(|| error_print(&mut out, &mut bld));
+                if let Some(n) = out.nodes.iter_mut().find(|n| n.index == m) {
+                    n.body = body;
+                }
+                for e in out.edges.iter_mut() {
+                    if e.src_node == m && e.dst_node == b {
+                        e.dst_node = pr;
+                        e.dst_inlet = 0;
+                    }
+                }
+                continue;
+            }
+            if keep
+                .iter()
+                .any(|p| method(&g.name, &p[0]).is_some() || p[0].starts_with(POST_SEL))
+                && !routed.contains(&m)
+            {
                 routed.push(m);
             }
             let body: Vec<String> = keep.join(&"\\,".to_string());
@@ -771,6 +992,24 @@ pub(crate) fn lower_pd_iemgui_methods(parsed: &Patch, p: &Patch) -> Patch {
         for (j, (sel, meth)) in sels.iter().enumerate() {
             match meth {
                 Meth::Nop | Meth::Init | Meth::Refuse(_) => {}
+                Meth::Post => {
+                    // The marker's bang sends a NEW box holding the post into the `error` print.
+                    let text = plan
+                        .iter()
+                        .find(|p| p.sel == *sel)
+                        .map(|p| p.args[0].clone())
+                        .unwrap_or_default();
+                    let pr = *print.get_or_insert_with(|| error_print(&mut out, &mut bld));
+                    let m = bld.node(
+                        &mut out,
+                        NodeKind::Placeholder,
+                        "msg",
+                        Vec::new(),
+                        text.split(' ').map(String::from).collect(),
+                    );
+                    edge(&mut out, route, j, m, 0);
+                    edge(&mut out, m, 0, pr, 0);
+                }
                 Meth::Click => {
                     let t = bld.obj(&mut out, "t", vec![Arg::Sym("b".into())], Vec::new());
                     edge(&mut out, route, j, t, 0);
@@ -958,6 +1197,17 @@ pub(crate) fn lower_pd_iemgui_methods(parsed: &Patch, p: &Patch) -> Patch {
         }
     }
     out
+}
+
+/// A NEW `[print error]`: Pd's error posts enter libpd's print hook as a print with the label `error`.
+fn error_print(out: &mut Patch, bld: &mut Builder) -> usize {
+    // The label is read from the box's text (its body), as for a parsed `[print error]`.
+    bld.obj(
+        out,
+        "print",
+        vec![Arg::Sym("error".into())],
+        vec!["error".to_string()],
+    )
 }
 
 /// A `[max lo]` -> `[min hi]` pair, returned as (the `max`, the `min`).

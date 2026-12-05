@@ -534,27 +534,20 @@ fn editor_methods_are_routed_away_from_the_body() {
 
 #[test]
 fn a_malformed_editor_method_keeps_its_old_result() {
-    // Pd's argument check refuses these (a number for `label`'s A_DEFSYM, a symbol or nothing for `orientation`'s
-    // A_FLOAT; a `$` name pdlang does not read), and `orientation` is not a method of `tgl` / `nbx` / `bng`.
+    // A `$` name pdlang does not read, a `bng` (every message is a bang to it), and a part Pd rejects from a box
+    // that also feeds another box (the box cannot send a marker in its place).
     let cases = [
-        ("label 5", HSL),
-        ("label \\$1", HSL),
-        ("orientation", HSL),
-        (
-            "orientation foo",
-            "hradio 15 1 0 8 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0",
-        ),
-        (
-            "orientation 1",
-            "tgl 15 0 empty empty empty 17 7 0 10 #fcfcfc #000000 #000000 0 1",
-        ),
+        ("label \\$1", HSL, false),
         (
             "orientation 1",
             "bng 15 250 50 0 empty empty empty 17 7 0 10 #fcfcfc #000000 #000000",
+            false,
         ),
+        ("set foo", HRADIO, true),
+        ("foo 1", HRADIO, true),
     ];
-    for (msg, gui) in cases {
-        let src = editor_patch(msg, gui, false);
+    for (msg, gui, fan) in cases {
+        let src = editor_patch(msg, gui, fan);
         let parsed = parse_patch_mode(&src, CompatMode::Libpd).expect("parse");
         let p = lowered(&src);
         assert!(
@@ -569,4 +562,227 @@ fn a_malformed_editor_method_keeps_its_old_result() {
             .collect();
         assert_eq!(p.node(1).expect("msg").body, body, "{msg} {gui}");
     }
+}
+
+const HRADIO: &str = "hradio 15 1 0 8 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0";
+const TGL: &str = "tgl 15 0 empty empty empty 17 7 0 10 #fcfcfc #000000 #000000 0 1";
+
+fn bad(sel: &str, class: &str) -> String {
+    format!("error: bad arguments for message '{sel}' to object '{class}'")
+}
+
+fn no_method(sel: &str, class: &str) -> String {
+    format!("error: {class}: no method for '{sel}'")
+}
+
+/// libpd's traces (tests/patches/iempost/iempost_hrad.pd, iempost_nbx.pd): a `set` with a symbol and a selector
+/// with no method post Pd's errors, and the box keeps and sends the value it held.
+#[test]
+fn a_rejected_message_prints_pds_post_and_leaves_the_box() {
+    let p = queue_prints(
+        HRADIO,
+        NBX,
+        &[
+            "3", "set foo", "foo 1", "bang", "set 5", "bang", "2 7", "2 set x", "2 foo", "2 bang",
+        ],
+    );
+    assert_eq!(
+        p,
+        vec![
+            "G: 3".to_string(),
+            bad("set", "hradio"),
+            no_method("foo", "hradio"),
+            "G: 3".to_string(),
+            "G: 5".to_string(),
+            "H: 7".to_string(),
+            bad("set", "nbx"),
+            no_method("foo", "nbx"),
+            "H: 7".to_string(),
+        ]
+    );
+}
+
+/// Pd's posts name the class Pd made: `hsl` for a `vsl`, `hradio` for a `vradio` (tests/patches/iempost/); a `tgl`
+/// has no `orientation`.
+#[test]
+fn each_class_posts_under_the_name_pd_gives_it() {
+    let vsl = "vsl 15 128 0 127 0 0 empty empty empty 0 -9 0 10 #fcfcfc #000000 #000000 0 1";
+    let vradio = "vradio 15 1 0 8 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0";
+    // A bang last, so that each box is fed (a `tgl` fed by nothing is refused by the static schedule).
+    for (gui, class, held) in [
+        (HSL, "hsl", "0"),
+        (vsl, "hsl", "0"),
+        (vradio, "hradio", "0"),
+        (NBX, "nbx", "0"),
+        (TGL, "tgl", "1"),
+    ] {
+        let p = queue_prints(gui, NBX, &["set foo", "foo 1", "bang"]);
+        assert_eq!(
+            p,
+            vec![
+                bad("set", class),
+                no_method("foo", class),
+                format!("G: {held}")
+            ],
+            "{gui}"
+        );
+    }
+    let p = queue_prints(TGL, NBX, &["orientation 1", "bang"]);
+    assert_eq!(p, vec![no_method("orientation", "tgl"), "G: 1".to_string()]);
+}
+
+/// libpd's trace of tests/patches/iempost/iempost_shapes.pd: every argument shape Pd's check rejects posts, the
+/// accepted parts beside them (`range a b`, `lin`) change nothing, and each box keeps its value.
+#[test]
+fn every_rejected_argument_shape_posts() {
+    let p = queue_prints(
+        HRADIO,
+        HSL,
+        &[
+            "set \\, init foo \\, send 5 \\, number foo \\, zoom 1 \\, loadbang foo \\, click a 1 2 3 4 \\, \
+             label 7 \\, orientation x",
+            "2 steady foo \\, motion foo 1 \\, range a b \\, set bar",
+            "bang",
+            "2 bang",
+        ],
+    );
+    let mut want: Vec<String> = [
+        "set",
+        "init",
+        "send",
+        "number",
+        "zoom",
+        "loadbang",
+        "click",
+        "label",
+        "orientation",
+    ]
+    .iter()
+    .map(|s| bad(s, "hradio"))
+    .collect();
+    want.extend(["steady", "motion", "set"].iter().map(|s| bad(s, "hsl")));
+    want.extend(["G: 0".to_string(), "H: 0".to_string()]);
+    assert_eq!(p, want);
+    let p = queue_prints(
+        NBX,
+        TGL,
+        &[
+            "log_height foo \\, motion 1 x \\, lin \\, init",
+            "2 nonzero foo \\, click 1 2 3 4 \\, receive 3",
+            "bang",
+            "2 bang",
+        ],
+    );
+    let mut want: Vec<String> = ["log_height", "motion", "init"]
+        .iter()
+        .map(|s| bad(s, "nbx"))
+        .collect();
+    want.extend(
+        ["nonzero", "click", "receive"]
+            .iter()
+            .map(|s| bad(s, "tgl")),
+    );
+    want.extend(["G: 0".to_string(), "H: 1".to_string()]);
+    assert_eq!(p, want);
+}
+
+/// libpd's trace of tests/patches/iempost/iempost_mixed.pd: a rejected part posts in its place among the box's
+/// floats, methods and bangs.
+#[test]
+fn a_rejected_part_posts_in_its_place_in_the_box() {
+    let p = queue_prints(
+        HRADIO,
+        NBX,
+        &[
+            "set foo \\, 2",
+            "label 5 \\, 3 \\, foo",
+            "foo \\, set 4 \\, bang \\, set x",
+        ],
+    );
+    assert_eq!(
+        p,
+        vec![
+            bad("set", "hradio"),
+            "G: 2".to_string(),
+            bad("label", "hradio"),
+            "G: 3".to_string(),
+            no_method("foo", "hradio"),
+            no_method("foo", "hradio"),
+            "G: 4".to_string(),
+            bad("set", "hradio"),
+        ]
+    );
+}
+
+/// The graph: a box of rejected parts only sends the posts into a NEW `[print error]` and no longer feeds the
+/// body; a mixed box sends a marker for each rejected part, which the GUI's route sends to a NEW box holding the
+/// post, into the print.
+#[test]
+fn rejected_parts_go_to_an_error_print_not_the_body() {
+    let src = format!(
+        "{HEAD}#X msg 20 50 set foo \\, foo 1;\n#X obj 20 80 {HRADIO};\n#X obj 20 110 print G;\n\
+         #X msg 120 50 set x \\, 2;\n#X connect 0 0 1 0;\n#X connect 0 0 4 0;\n#X connect 1 0 2 0;\n\
+         #X connect 2 0 3 0;\n#X connect 4 0 2 0;\n"
+    );
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let p = desugar_gui(&parse_patch_mode(&src, mode).expect("parse"));
+        check_lowered_classes_env(&p, false, false).unwrap_or_else(|e| panic!("{mode:?}: {e}"));
+        let post: Vec<String> = format!(
+            "{} \\, {}",
+            &bad("set", "hradio")["error: ".len()..],
+            &no_method("foo", "hradio")["error: ".len()..]
+        )
+        .split(' ')
+        .map(String::from)
+        .collect();
+        assert_eq!(p.node(1).expect("msg").body, post, "{mode:?}");
+        let print = p
+            .nodes
+            .iter()
+            .find(|n| n.name == "print" && n.body == vec!["error".to_string()])
+            .expect("error print")
+            .index;
+        let from = |s: usize| -> Vec<usize> {
+            p.edges
+                .iter()
+                .filter(|e| e.src_node == s)
+                .map(|e| e.dst_node)
+                .collect()
+        };
+        assert_eq!(from(1), vec![print], "{mode:?}");
+        // The mixed box: the marker, then the float, through the route.
+        assert_eq!(
+            p.node(4).expect("msg").body,
+            vec!["__iemgui_post0", "\\,", "2"],
+            "{mode:?}"
+        );
+        let route = p.nodes.iter().find(|n| n.name == "route").expect("route");
+        assert_eq!(route.args, vec![Arg::Sym("__iemgui_post0".into())]);
+        assert_eq!(from(4), vec![route.index], "{mode:?}");
+        assert_eq!(from(route.index).len(), 2, "{mode:?}");
+        let out_of = |o: usize| {
+            p.edges
+                .iter()
+                .find(|e| e.src_node == route.index && e.src_outlet == o)
+                .map(|e| e.dst_node)
+                .expect("route edge")
+        };
+        let held = [out_of(0), out_of(1)];
+        let m = p.node(held[0]).expect("post box");
+        assert_eq!(
+            m.body.join(" "),
+            &bad("set", "hradio")["error: ".len()..],
+            "{mode:?}"
+        );
+        assert_eq!(from(m.index), vec![print], "{mode:?}");
+        assert_eq!(p.node(held[1]).expect("body").name, "float", "{mode:?}");
+    }
+}
+
+/// hvcc mode builds its GUIs from hvcc's abstractions: the pass leaves the patch as it is.
+#[test]
+fn hvcc_mode_is_unchanged() {
+    let src = editor_patch("set foo", HRADIO, false);
+    let parsed = parse_patch_mode(&src, CompatMode::Hvcc).expect("parse");
+    assert_eq!(lower_pd_iemgui_methods(&parsed, &parsed), parsed);
 }
