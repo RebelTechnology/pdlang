@@ -143,8 +143,10 @@ fn mcpu_with_another_target_is_refused() {
 
 #[test]
 fn help_names_mcpu() {
-    assert!(HELP.contains("-mcpu=<cpu>"));
-    assert!(HELP.lines().all(|l| l.len() <= 100));
+    // A reference flag: in `--help-all`, not in the short `--help`.
+    assert!(HELP_ALL.contains("-mcpu=<cpu>"));
+    assert!(!HELP.contains("-mcpu"));
+    assert!(HELP_ALL.lines().all(|l| l.len() <= 100));
 }
 
 #[test]
