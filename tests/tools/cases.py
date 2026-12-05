@@ -17,8 +17,14 @@ or the file's own family (cases/<family>.mk: every patch of the file's rows; a p
   "Warnings" name);
 - `COMPILE_ONLY.<name> := 1`: render.sh stops after the compile and its .log, so nothing is linked or run (a row
   whose checks judge only the compile: `compiles`, `refused`);
-- `EXT_PATH.<patch> := <folder>`: the descriptor folder (relative to the repository root) render.sh passes as
-  --ext-path;
+- `EXT_PATH.<patch> := <folder>`: the descriptor folder (relative to the suite's root, root_dir()) render.sh passes
+  as --ext-path;
+- `ORACLE_C.<patch> := <setup>=<source.c> ...`: the patch's libpd golden is rendered by an oracle with that C compiled
+  and linked in, each setup function called before the patch opens (tests/oracle/libpd_c.c), its rows judged against
+  golden/libpd-c/<patch>.out; render.sh links the same source for a setup the patch's build imports; the sources
+  relative to the suite's root;
+- `ORACLE_INC.<name> := <folder>...`: the include folders (relative to the suite's root) of the ORACLE_C sources'
+  builds, `name` the file's own family or a patch;
 - `WASM_GOLDEN.<patch> := 1`: hvcc's emcc build renders the patch otherwise than hvcc's native build (a libm result),
   so its wasm32 row is judged against golden/hvcc-wasm32<qualifiers>/<patch>.out, that emcc build's render;
 - `FMATH_HOST.<patch> := <check>...`: the patch's rows also run built with -fmath=host (fmath_host_rows), with those
@@ -129,9 +135,13 @@ CHECK = re.compile(r"^\t(\S+) \$@ \$\^(.*)$")
 ARG = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\.(\S+)\s*:=\s*(.*)$")
 ARGS = ("RECEIVE_ALL", "EXT_PATH", "WASM_GOLDEN", "FMATH_HOST", "HOST_BLOCKS", "HOST_ATOMS", "HOST_PENDING",
         "HOST_MAX_ATOMS", "HOST_SEND", "HOST_GUI", "HOST_MIDI", "WERROR", "COMPILE_ONLY", "ARM_CPU", "EXT_LIB",
-        "INEXACT")
+        "INEXACT", "ORACLE_C", "ORACLE_INC")
 # The arguments whose key may be the row file's own family (every patch of its rows) as well as a patch.
-FAMILY_ARGS = ("RECEIVE_ALL", "HOST_BLOCKS", "WERROR", "COMPILE_ONLY")
+FAMILY_ARGS = ("RECEIVE_ALL", "HOST_BLOCKS", "WERROR", "COMPILE_ONLY", "ORACLE_INC")
+# The linked-C oracle's golden of an ORACLE_C patch's libpd / pdlang rows.
+C_GOLDEN = re.compile(r"^golden/libpd-c/([^/]+)\.out$")
+# An ORACLE_C item, `<setup>=<source.c>`.
+ORACLE_ITEM = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(\S+)$")
 # The GUI oracle's golden of a HOST_GUI patch's libpd / pdlang rows.
 GUI_GOLDEN = re.compile(r"^golden/libpd-gui/([^/]+)\.out$")
 # The MIDI oracle's golden of a HOST_MIDI patch's libpd / pdlang rows.
@@ -312,8 +322,26 @@ def fma_patches(rows):
 
 
 def patches_dir(paths):
-    """The patches/ folder beside the row files' cases/."""
+    """The suite's patches folder: PATCHES_DIR from the environment (rules.mk exports its location variable), else
+    the patches/ folder beside the row files' cases/."""
+    if os.environ.get("PATCHES_DIR"):
+        return os.path.abspath(os.environ["PATCHES_DIR"])
     return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(paths[0]))), "patches") if paths else ""
+
+
+def root_dir():
+    """The folder the arguments' relative paths (EXT_PATH, ORACLE_C, ORACLE_INC) are relative to: ROOT_DIR from the
+    environment (rules.mk exports its location variable), else this repository's root."""
+    return os.path.abspath(os.environ.get("ROOT_DIR") or
+                           os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
+
+def oracle_items(value):
+    """-> [(setup, source)] of an ORACLE_C value, or None when a word is not `<setup>=<source.c>` or there is none."""
+    items = [ORACLE_ITEM.match(w) for w in value.split()]
+    if not items or not all(items):
+        return None
+    return [(m.group(1), m.group(2)) for m in items]
 
 
 def host_blocks(paths):

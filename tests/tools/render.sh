@@ -6,8 +6,8 @@
 # (tests/events.h) is built with --host-receive-all, so its plain receives take them, and the host sends
 # them; a receive the build does not expose fails the render. RECEIVE_ALL non-empty (the patch's
 # RECEIVE_ALL argument, rules.mk) builds a patch without events with --host-receive-all too.
-# EXT_PATH non-empty (the patch's EXT_PATH argument, rules.mk: a descriptor folder relative to the repository
-# root) builds it with --ext-path=<that folder>. HOST_SENDS non-empty (the -sends
+# EXT_PATH non-empty (the patch's EXT_PATH argument, rules.mk: a descriptor folder relative to ROOT_DIR, default the
+# repository root) builds it with --ext-path=<that folder>. HOST_SENDS non-empty (the -sends
 # qualifier of the patch's hvcc golden) runs the host with --sends: each host send is a trace line too; so does
 # HOST_MIDI non-empty (the patch's HOST_MIDI argument: its MIDI output objects' sends).
 # A patch whose sound file the host loads (pdlang_host_load) is linked with the reference host's loader (below).
@@ -87,7 +87,7 @@ if [ -n "$HOST_BLOCK" ]; then
 fi
 extpath=
 if [ -n "$EXT_PATH" ]; then
-  extpath="--ext-path=$root/$EXT_PATH"
+  extpath="--ext-path=${ROOT_DIR:-$root}/$EXT_PATH"
 fi
 # PARAM_INFO non-empty (the -info qualifier of the patch's hvcc golden, rules.mk): two descriptor files for
 # the `param-info` check, <name-mode>.devinfo (`pdlang dev param-info`, the front end's) and, from a compiled and run
@@ -180,9 +180,11 @@ if [ -n "$IR_FACTS" ]; then
   done
 fi
 # A patch that hosts a C external (an import `pdlang_ext_*`: Pd's `lrshift~`, ...) links the pd shim and, for each
-# undefined `<class>_setup`, the external's own C from externals/src/<library>/, as harness/plibpd.py's
-# `ext_link_objects` does: a class libpd.a defines is built with libpd.a's flags (-O3 -ffast-math), so both sides run
-# one build of the same C; any other with -O2.
+# undefined `<class>_setup`, the external's own C, as harness/plibpd.py's `ext_link_objects` does: the source the
+# patch's ORACLE_C argument names for that setup (ORACLE_C, `<setup>=<absolute source>` words, built with the
+# ORACLE_INC folders first on the include path: the C the linked-C oracle runs, rules.mk), else the file of
+# externals/src/<library>/ that defines it. A class libpd.a defines is built with libpd.a's flags (-O3 -ffast-math),
+# so both sides run one build of the same C; any other with -O2.
 undef=$($nm -u "$base.o" | awk '{print $NF}')
 printf '%s\n' "$undef" | sort -u > "$base.undef"
 ext=
@@ -202,17 +204,26 @@ elif printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
   # shellcheck disable=SC2086
   $tcc -std=c99 -O2 -I "$root/externals/include" -c "$root/externals/shim/pdshim.c" -o "$base.pdshim.o" || exit 1
   ext="$ext $base.pdshim.o"
+  inc=
+  for d in $ORACLE_INC; do
+    inc="$inc -I $d"
+  done
   for s in $(printf '%s\n' "$undef" | grep '_setup$' | grep -v '^pdlang_ext_'); do
-    src=$(grep -lE "^[[:space:]]*([A-Za-z_]+[[:space:]]+)*void[[:space:]]+$s[[:space:]]*\([[:space:]]*void[[:space:]]*\)" \
+    src=
+    for item in $ORACLE_C; do
+      if [ "${item%%=*}" = "$s" ]; then src=${item#*=}; fi
+    done
+    [ -n "$src" ] || src=$(grep -lE \
+      "^[[:space:]]*([A-Za-z_]+[[:space:]]+)*void[[:space:]]+$s[[:space:]]*\([[:space:]]*void[[:space:]]*\)" \
       "$root"/externals/src/*/*.c | head -n 1)
-    [ -n "$src" ] || { echo "render.sh: no C source under externals/src defines $s" >&2; exit 1; }
+    [ -n "$src" ] || { echo "render.sh: no ORACLE_C source and no C source under externals/src defines $s" >&2; exit 1; }
     if nm -g --defined-only "${LIBPD:-/opt/libpd}/lib/libpd.a" 2> /dev/null | grep -q " $s\$"; then
       flags="-O3 -ffast-math"
     else
       flags="-O2"
     fi
     # shellcheck disable=SC2086
-    $tcc -w -DPD $flags -I "$root/externals/include" -c "$src" -o "$base.ext_$s.o" || exit 1
+    $tcc -w -DPD $flags $inc -I "$root/externals/include" -c "$src" -o "$base.ext_$s.o" || exit 1
     ext="$ext $base.ext_$s.o"
   done
 fi

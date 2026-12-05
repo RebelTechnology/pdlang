@@ -57,10 +57,24 @@
 # ROWS that matches no row is an error. `golden-wasm-check ROWS=...` verifies the hvcc goldens of the matching rows
 # (an error when they have none). `validate` always checks every file (its checks are between the files), `try`
 # takes its one ROW whatever ROWS is.
+#
+# The suite's inputs are at locations a run may set (tests/README.md "Running another repository's rows"), each an
+# absolute path: CASES_DIR (the row files, default cases/), PATCHES_DIR (the patches, one folder per family, default
+# patches/), DEVIATIONS (default deviations.tsv), CHECKS_DIR (the check scripts, default checks/) and ROOT_DIR (the
+# folder the arguments' relative paths are relative to, EXT_PATH, ORACLE_C and ORACLE_INC; default the repository
+# root). A run that sets them runs the rows they hold, and only those, with the goldens and the golden cache keyed as
+# the suite's own: another repository's rows, with its own C linked into the oracle (ORACLE_C).
 
 TESTS := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 BUILD ?= $(TESTS)/build
 GOLDEN ?= $(TESTS)/golden
+CASES_DIR ?= $(TESTS)/cases
+PATCHES_DIR ?= $(TESTS)/patches
+DEVIATIONS ?= $(TESTS)/deviations.tsv
+CHECKS_DIR ?= $(TESTS)/checks
+ROOT_DIR ?= $(abspath $(TESTS)/..)
+$(foreach v,CASES_DIR PATCHES_DIR DEVIATIONS CHECKS_DIR ROOT_DIR,$(if $(filter /%,$($(v))),,$(error $(v)=$($(v)): \
+    an absolute path (the rules run in the build folder))))
 
 COVERAGE_TARGET ?= 80
 # Pd's source for coverage-behaviour: PD_SRC; else harness/pd_src.sh's cache when PDLANG_PD_SRC is set; else
@@ -117,7 +131,7 @@ coverage-behaviour:
 	@test -n "$(PD_SRC)" || { echo "coverage: set PD_SRC=<Pd 0.56-5 source tree>"; exit 2; }
 	@python3 $(TESTS)/tools/coverage.py behaviour --target $(COVERAGE_TARGET) \
 	    --tsv $(TESTS)/../harness/forms/vanilla-0.56-5.tsv --scope $(TESTS)/../docs/VANILLA-SCOPE.md \
-	    --pd-src $(PD_SRC) --patches $(TESTS)/patches $(sort $(wildcard $(TESTS)/cases/*.mk))
+	    --pd-src $(PD_SRC) --patches $(PATCHES_DIR) $(sort $(wildcard $(CASES_DIR)/*.mk))
 
 # An instrumented pdlang in its own target dir; every row compiled again with it in $(COV)/run (a fresh
 # directory, so nothing is skipped as up to date); the profiles merged and summarised, and exported per line as
