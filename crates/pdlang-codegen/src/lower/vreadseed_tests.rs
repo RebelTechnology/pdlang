@@ -11,11 +11,7 @@ const MODES: [CompatMode; 3] = [CompatMode::Pdlang, CompatMode::Libpd, CompatMod
 
 /// A probe file loaded as the driver loads it (its arrays included).
 fn probe(name: &str, mode: CompatMode) -> Patch {
-    let path = format!(
-        "{}/testdata/vreadseed/{}",
-        env!("CARGO_MANIFEST_DIR"),
-        name
-    );
+    let path = format!("{}/testdata/vreadseed/{}", env!("CARGO_MANIFEST_DIR"), name);
     let text = std::fs::read_to_string(&path).expect("probe");
     let mut p = pdlang_front::pdtree::load_patch_file(&path, &text).expect("loads");
     p.compat = mode;
