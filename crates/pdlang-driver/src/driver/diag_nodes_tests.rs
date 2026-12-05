@@ -108,11 +108,13 @@ const SUB_SEMI: &str = "#N canvas 0 50 450 300 12;\n#X obj 200 20 phasor~ 100;\n
 #X restore 30 120 pd init;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
 
 /// `[r pin] -> [t b b]`: `[8( -> [until]` counts `[f]` x `[+ 1]` into `[t b f] -> [random 2] -> [tabwrite tab2]`
-/// (index from the `f`), the counter reset by `[0(`; a `tabread4~` reads the table.
+/// (index from the `f`), the counter reset by `[0(`; a `tabread4~` reads the table. hvcc mode reads the table the
+/// `tabwrite` writes from the queue's cells; an unconnected `[tab2(` message box names the table, so the reader is
+/// refused, naming that box.
 const UNTIL_LOOP: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 20 r pin;\n#X obj 30 50 t b b;\n#X msg 30 80 8;\n\
 #X obj 30 110 until;\n#X obj 30 140 f;\n#X obj 70 140 + 1;\n#X obj 30 170 t b f;\n#X obj 30 200 random 2;\n\
 #X obj 30 230 tabwrite tab2;\n#X msg 120 80 0;\n#X obj 200 20 phasor~ 100;\n#X obj 200 60 tabread4~ tab2;\n\
-#X obj 200 100 dac~;\n#X obj 300 20 table tab2 8;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 1 9 0;\n\
+#X obj 200 100 dac~;\n#X obj 300 20 table tab2 8;\n#X msg 300 60 tab2;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 1 9 0;\n\
 #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 4 0 6 0;\n#X connect 5 0 4 1;\n\
 #X connect 6 0 7 0;\n#X connect 6 1 8 1;\n#X connect 7 0 8 0;\n#X connect 9 0 4 1;\n#X connect 10 0 11 0;\n\
 #X connect 11 0 12 0;\n#X connect 11 0 12 1;\n";
@@ -162,7 +164,7 @@ fn an_hvcc_library_node_is_its_instance_box() {
         super::super::EXIT_ERROR,
         &[
             "pdn_until.pd:13:15: error: `tabread4~` (object 11): ",
-            "`tabwrite` writes it (object 8)",
+            "a message box names it (object 14)",
         ],
     );
 }

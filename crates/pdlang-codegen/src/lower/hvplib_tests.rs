@@ -109,6 +109,7 @@ fn hv_other_addressers_stay_refused() {
         ("#X msg 0 0 \\; other t;\n", "a message box names it"),
         ("#X msg 0 0 \\; \\$1 1;\n", "a receiver named at run time"),
         ("#X obj 0 0 s;\n", "`s` names its receiver at run time"),
+        // no timing class: no run-time queue holds the table in cells, so the `tabwrite` stays a refused writer
         ("#X obj 0 0 tabwrite t;\n", "`tabwrite` writes it"),
     ] {
         let e = refusal(&patch(&reader("tabread~", extra, ""), CompatMode::Hvcc));
