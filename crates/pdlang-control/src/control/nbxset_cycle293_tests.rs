@@ -95,8 +95,17 @@ fn a_set_with_no_float_is_refused_by_name() {
     // value (scratch probes pmnb_a / pmnb_b, the session's evidence).
     for m in PD_MODES {
         for set in ["set", "set foo"] {
-            let e = refusal(&pt(&three_steps(set, false), m));
-            assert!(e.contains(PD_NBX_SET_REFUSAL), "{:?} {}: {}", m, set, e);
+            assert_eq!(
+                prints(&pt(&three_steps(set, false), m), 4800),
+                [
+                    "A: 0.25",
+                    "error: bad arguments for message 'set' to object 'nbx'",
+                    "A: 0.25"
+                ],
+                "{:?} {}",
+                m,
+                set
+            );
         }
     }
 }
