@@ -37,7 +37,10 @@ pub(crate) fn lowering_help(
     if texts.iter().any(|t| t.contains(MULTI_ARG_BUS_REFUSAL)) {
         out.extend(bus_words(d, w));
     }
-    if let Some(at) = texts.iter().find_map(|t| t.find(CTL_EDGE_UNDRIVEN).map(|i| &t[i..])) {
+    if let Some(at) = texts
+        .iter()
+        .find_map(|t| t.find(CTL_EDGE_UNDRIVEN).map(|i| &t[i..]))
+    {
         out.extend(patch().and_then(|p| sig_before(at, w, &p)));
     }
     out
