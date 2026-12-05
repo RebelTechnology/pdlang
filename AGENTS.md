@@ -207,8 +207,7 @@ Tests, probes and evidence:
   patch past 300 s is `pdlang-timeout`. Both fail the row as `error` does (`--baseline`: NEWERR; the trace list: ERROR).
 - plibpd host events (`pd_events`, `harness/plibpd.py` lines 83-112): `send NAME 0 v` is a bang (no value) or a float (one value);
   a line with more atoms is skipped. A probe that needs a list or a symbol feeds it through `[r goN] -> [msg(`.
-- A rows file for plibpd lists `<row>/<row>.pd` only: a glob `*/*.pd` also lists an abstraction in a row's folder as a row
-  (`pd_leg_run` in `ci/run.sh` lists the main file only).
+- A rows file for plibpd lists `<row>/<row>.pd` only: a glob `*/*.pd` also lists an abstraction in a row's folder as a row.
 - plibpd names a row by its `.pd`'s folder (`harness/plibpd.py` `row_name`: the row's work dir and baseline key), so each row
   needs a folder of its own: a row list where two rows share a folder name (two `.pd` files in one folder, two folders of one
   name in different probe dirs, or one path twice) exits 2 before anything renders, a `plibpd: rows collide: <name>: <path>,
