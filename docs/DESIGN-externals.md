@@ -318,24 +318,19 @@ suite's `tests/cases/externals.mk`: every row `exact` (bit for bit) with a line-
 suite's libpd oracle (`tests/oracle/`), the compiled patch linked with the shim and the class's C by `tests/tools/render.sh`.
 A class compiled from a descriptor loaded with `--ext-path` and carried by libpd (`loop~`) is a row family of the suite
 too, `tests/cases/extpath.mk`, held to the same `exact` and line-exact trace (each patch's `EXT_PATH` argument gives the
-descriptor folder, `tests/README.md`). An externals library's rows (`cyclone-ext`), whose classes libpd lacks, go
-through `harness/plibpd.py` (`pd_leg_run` in `ci/run.sh`, `pd_leg_check` its checker). Bar there: every
-row **>= 90 dB** vs libpd (DEL8a's acceptance), not below the dB its held list holds for it (`inf` held means inf), audible,
-with the print trace line-exact except Pd's console posts, which the by-value compare drops as for every object
-(`plibpd.py`'s `is_console` / `value_compare`, D116). At least 8 rows per prefix (the existing leg rule).
+descriptor folder, `tests/README.md`). An externals library's rows (`cyclone-ext`), whose classes libpd lacks, are a
+family of the same suite kept in the library's repository (`tests/README.md` "Running another repository's rows"): its
+probes of control and signal behaviour (`tests/pd`), its signal probes (`tests/signal`) and its library patches
+(`tests/lib`), each `exact` and `trace` in both pd modes against vanilla Pd running the real external, a check below
+that a line of the family's `deviations.tsv`.
 
 How libpd gets the real external: three of the five (`lrshift~`, `bob~`, `choice`) are **already in the image's libpd**
 (`libpd_init` runs their `*_setup`), so their oracle needs nothing. For a cyclone class (`avg~`, `peakamp~`, and every DEL8b
-class) the harness's libpd host is built with the class's C compiled against the image's `m_pd.h` and its `*_setup` called after
-`libpd_init`: `harness/pd_io_driver.c` has an `#ifdef PDLANG_EXT_SETUPS` hook (a list `X(setup_a) X(setup_b)`, declared and
-called right after `libpd_init()`) and `harness/plibpd.py` `build_driver` builds it from the environment variable of the
-same name, whitespace-separated `<setup>=<source.c>` items (a relative source is relative to the repository root, e.g.
-`avg_tilde_setup=<pdlang-cyclone>/src/avg.c` as `cyclone-ext` passes it; the sources must be inside the container's mounts), compiling each
-C against libpd's headers and linking it in; with the variable unset the driver is built as it always was. Measured on
-`avg~`: the driver so built creates `[avg~]` with no "couldn't create" post and a bang to it prints the average. Pass the
-variable into a container run with `ci/container.sh run env PDLANG_EXT_SETUPS=... <command>`. The pdlang side of a row is
-linked by `plibpd.py` `ext_link_objects` with `externals/shim/pdshim.c` and the C of each `<class>_setup` the compiled
-object imports (a patch with no `pdlang_ext_*` import links as before). The
+class) the suite's linked-C oracle (`tests/oracle/libpd_c.c`, a row's `ORACLE_C` argument) is built with the class's C
+compiled against the image's `m_pd.h` and its `*_setup` called after `libpd_init`, while libpd's start-up print hook still
+drops every post (a class's setup-time posts belong to loading the class, and pdlang runs no setup). The pdlang side of a
+row is linked by `tests/tools/render.sh` with `externals/shim/pdshim.c` and the same C for each `<class>_setup` the
+compiled object imports. The
 prototype did the same on `harness/forms/pd_classes.c` (`proto/oracle_lets.sh`): `avg~`, `peakamp~` created by libpd with the
 cyclone objects linked, the lets read through `obj_issignalinlet`, identical to the shim's (4.1).
 
@@ -665,16 +660,17 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   this one), written to be copied as the template of another externals library: the vendored C verbatim under `src/` with
   `PROVENANCE` and `licenses/` (the repo's own files are GPL-3.0-or-later), `manifest.txt` (one row per class: setup, source,
   upstream path, licence, kind, `heap_msg`, creation-argument vectors; and the library's include directories, cross-target
-  flags and library name: everything library-specific), `descriptors/` (committed), `tests/signal` and `tests/pd` (the rows of
-  `harness/ext_signal_check.py` and of `pd_leg_run`'s vs libpd, whose patches create a cyclone class, with their baselines) and a Makefile with no cyclone
-  logic. Its targets run in this project's image with `PDLANG=<checkout>` and write only under `O=`: `descriptors`
+  flags and library name: everything library-specific), `descriptors/` (committed), `tests/signal`, `tests/pd` and `tests/lib`
+  (patches that create a cyclone class), `tests/suite/` (those patches as a family of the compliance suite, written by its
+  `scripts/gen_suite.py`) and a Makefile with no cyclone logic. Its targets run in this project's image with `PDLANG=<checkout>` and write only under `O=`: `descriptors`
   (`harness/ext_descgen.py --manifest`, the bring-your-own path over a whole manifest: the 65 descriptors equal
   `externals/descriptors/` byte for byte), `check-descriptors`, `check-lets` (`ext_descgen.py --check --manifest`), `lib
   TARGET=native|wasm32|arm` (`externals/build.sh --classes`: the classes alone, linked beside the shim alone, `build.sh
   --shim-only`), `check-provenance` and `check`. This tree pins the repo's git tree in `ci/cyclone.pin` and mounts it
   read-only from `PDLANG_CYCLONE_SRC`; the leg `cyclone-ext` (not in `quick` or `full`, which never read the repo) checks the
-  pin, runs `make check`, its tests through `harness/ext_signal_check.py` and `pd_leg_run`'s with `--ext-path=<repo>/descriptors` and the
-  repo's C, and links the repo's `tests/lib` patches with its library and the shim alone (`ci/README.md`). The repo also
+  pin, runs `make check`, the arm pool checks and the repo's `make suite`: its family through `make -C tests validate
+  check` with `--ext-path=<repo>/descriptors` and the repo's C, the `tests/lib` patches also linked with a library of their
+  classes and the shim alone (`ci/README.md`). The repo also
   holds cyclone's census (`census/ext_census.py`, its `docs/EXTERNALS.md`) and the tests of its classes through the shim.
   Pd's `extra/` classes (`lrshift~`, `bob~`, `loop~`, `choice`) stay here: they are vanilla Pd's and the core's test
   externals for the descriptor and link path.
@@ -1364,7 +1360,8 @@ no file with BT3 and may run beside it; nothing that edits `lower/unit.rs` (DE3)
 
 **DEL8a's acceptance:** the rows of the built-in classes vs libpd with the real external loaded (DE4 for the signal rows; DE5,
 DE6, DE7 add their classes' rows), per row, in `libpd` and `pdlang` mode: the compliance suite's `tests/cases/externals.mk`,
-every row exact (above the bar of >= 90 dB); an externals library's rows are `cyclone-ext`'s, >= 90 dB and its held lists. DEL8a is
+every row exact (above the bar of >= 90 dB); an externals library's rows are `cyclone-ext`'s suite family, exact but where
+its `deviations.tsv` says. DEL8a is
 met when the five classes have their rows, DE8 has linked the device image and the operator has run it.
 
 ## 6. Escalations (for the Curator)
@@ -1393,3 +1390,9 @@ Written out in full in the spike's evidence (`escalations.md`); one line each he
 - **U10** Pd's order between `loadbang` and an object's `dsp` method when a patch opens with DSP already on (2.4): measured in DE3's first probe.
 - **U11** Whether `pdlang_ext_*` calls from a unit body need the object's `--symbol-prefix`; the callback table makes the shim -> pdlang direction prefix-free, the pdlang -> shim names are prefixed by DE1's build script.
 - **D1 (defect in the inventory)** `libinv` counts `lrshift~`, `bob~`, `choice`, `loop~`, `sigmund~`, `bonk~`, `fiddle~`, `pique` as vanilla (`vanilla-0.56-5.tsv:251-260` "refused: unsupported object class"), though they are externals shipped in `extra/`: DEL8a's three Pd-extra classes are therefore already "known" and refused today by name, not unknown.
+- **D2 (defect: a float into a signal inlet without a float method)** A float message into the main signal inlet of a
+  cyclone class with no float method (`atodb~`, `dbtoa~`, `delta~`): vanilla Pd posts `<class>: no method for 'float'` and
+  the inlet stays at 0, while pdlang takes the float as a constant signal. The shim-hosted reference made the same
+  assumption, so only the comparison with libpd shows it. The pdlang-cyclone repo's `p253_c_atodb_const` (the same audio
+  either way) is judged `trace-except` that post; `p253_f_dbtoa_const` and `p253_i_delta_const`, whose audio differs, are
+  left out of its suite family (its `scripts/gen_suite.py` `HELD_OUT`) until pdlang gives Pd's behaviour.

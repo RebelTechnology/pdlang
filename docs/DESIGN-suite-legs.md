@@ -1097,7 +1097,37 @@ CR). Owned: `tests/tools/cases.py`, `tests/tools/validate.py`, `tests/rules.mk`,
 `tests/README.md`. DoD: the repo's rows pass through `make -C tests check EXT_CASES=<repo>/tests/suite`, each at the
 dB its baseline holds or exact; a planted change to the external's C fails its row; `gate worker`.
 
-#### Step 15: ext-leg (under Q4: delete the per-leg checkers)
+#### Step 15: ext-leg (under Q4: delete the per-leg checkers) -- built
+
+Built: the cyclone repository's `scripts/gen_suite.py` writes its `tests/signal` probes and `tests/lib` patches into
+its family beside the `tests/pd` rows (729 patches, 1464 rows): each a `-libpd` and a `-pdlang` row, `exact` and
+`trace` against `golden/libpd-c/` (vanilla Pd running the repo's C), as H1 expected for 135 of the 143 probes; the 5
+`_refused_` probes `refused` rows (`methods of C externals are not lowered yet`, a deviations line each). The other
+three hold a float message into the main signal inlet of a class with no float method (`atodb~`, `dbtoa~`,
+`delta~`): vanilla Pd posts `<class>: no method for 'float'` and leaves the inlet at 0, pdlang takes a constant
+signal, which the shim-hosted reference shared (`docs/DESIGN-externals.md` 7, D2): `p253_c_atodb_const`, the same
+audio, is judged `trace-except` that post; `p253_f_dbtoa_const` and `p253_i_delta_const` are left out, named in the
+row file. The two `tests/lib` patches carry `EXT_LIB`: for a patch with an `ORACLE_C` argument `tests/rules.mk` links
+the `-extlib*` rows with a library of its `ORACLE_C` classes (`externals/build.sh --classes`, its `ORACLE_INC`
+folders) and the shim alone (`--shim-only`) per target, in place of `libpdlang_ext.a` (H2: a row argument's value
+need not change; a source needing a library's `cross-cflags` does not build there, which `avg~` does not need).
+`ext_signal_check.py`'s coverage rule is the script's: every manifest class of kind `signal`, `mixed` or `control`
+is created by a row that is not a `_refused_` one, and `--self-test` (in the repo's `make check-suite`) shows that
+without the rows creating a class the rule names it (53 classes). `cyclone_ext` keeps the pin check, the repo's `make
+check` and the arm pool checks, then runs the repo's `make suite` (with the golden cache and the tests leg's jobs)
+and checks that a cyclone class without `--ext-path` is unknown; `pd_leg_run`, `pd_leg_check`, `EXT_PD_BAR`,
+`EXTSIG_BAR`, `extlib_audible`, `cyclone_ext_setups`, `harness/ext_signal_check.py` and the repo's `tests/baselines/`
+went, and with them (H3: nothing else set them) `plibpd.py`'s `PDLANG_EXT_*` driver build, `pd_io_driver.c`'s setup
+hook and `ci/container.sh`'s forwarding. `cyclone-ext` passes in 277 s (415 s before). A copy of the repository with
+`atodb~`'s C changed passes on its own goldens; the unchanged repository's rows against those goldens fail `exact` for
+the six patches whose audio `atodb~` reaches (`p253_a`, `p253_b`, `p254a`, `p254b`, `p257_o`, `p262_zz_all29`) in both
+modes, and `p253_c_atodb_const` still passes (`21*log10(0)` is `20*log10(0)`, -inf). covdiff of the base's
+`ext_signal_check.py` compiles (with the instrumented pdlang) against the 282 `tests/signal` rows lists 275 lines of
+the compiler's crates: 43 that the probes' own `render-emit-ctx --host-receive-all` compiles reach (the render ABI's
+`compile.rs` branch, `pdparse::dump`, `host.rs`'s receive-all paths) and 232 only the checker's variant patches reach
+(each external replaced by `*~ 1` to recover an inlet's input: `abi.rs` `emit_block_loop`, `rt.rs`
+`emit_pd_line_run_start`, `desugar.rs`'s binop and message passes); the two left-out probes' `-c` compiles reach none
+of them. The line numbers below are those of the tree before the step.
 
 Facts: after step 14: the cyclone repository's `make suite PDLANG=<pdlang> BIN=<compiler> O=<dir>` runs its
 `tests/suite/` family through `make -C tests validate check` with `CASES_DIR`, `PATCHES_DIR`, `DEVIATIONS` and
@@ -1148,8 +1178,8 @@ When steps 8-16 are done (13-15 as Q3 and Q4 decide):
   their wrappers (`pdref-gate`, `plibpd-gate`, `fmpd-gate`, `plib-gate`, `fm-gate`, `tests`, `example`,
   `inexact-gate`, `pdcheck`); the report-only end-to-end runs `sweep`, `pdref`, `plibpd`, `fm`, `plib`, `inexact`
   (the corpus, the Patch Library, FascinationMachine: the operator's rule lets them stay); `bench` and `variants` as
-  tools (Q1, Q2); `cyclone-ext` as the pin check and `make` calls (Q4). Gone: `model`, `ctlvec`, `sweep-neg`, and
-  `pd_leg_run` / `pd_leg_check`.
+  tools (Q1, Q2); `cyclone-ext` as the pin check, the arm pool checks and `make` calls (Q4). Gone: `model`, `ctlvec`,
+  `sweep-neg`, and `pd_leg_run` / `pd_leg_check` with `harness/ext_signal_check.py` (step 15).
 - `harness/`: the runners, libraries, shims and drivers of those runs (7.2's first two groups), their inputs (the
   corpus, `plib/`, `inexact/`, the baselines), the generators of suite rows and docs (`forms/vanilla.py`,
   `hvcc_scope.py`, `gen_objects.py`, `pd_src.sh`: the migration rule keeps a generator outside `tests/`), the
