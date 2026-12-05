@@ -147,6 +147,11 @@ VS16 VS17). `order_signal_objects` walks the LEAVES in dict order, each with its
 * A delay READ whose only leaf is a var write or a `dac~` runs after the `delwrite~` of its table, which is what `DelayPlan` already
   gives a reader outside its own writer's input chain. So the var leaves never change a delay read's order, and a `delread~` / `vd~`
   inside an `s~`'s input chain needs no new delay model (rows ds05 ds07 ds15 ds16 = Cloud_Delay's and PD_Phaser's shapes).
+* In hvcc mode `HvGraphs::before` has the same three leaf classes in every graph: a connected `s~` / `send~` / `throw~`
+  is a var leaf, after the graph's kept leaves and before its replaced ones, the var leaves of one graph in
+  `remap_send_receive`'s order (`hv_remap_order`: names by their first object in file order, a sub-patch's boxes at
+  the place of its `#N canvas` line). So an `s~` that ends a delay-line read's path inside a sub-patch places that
+  read after the graph's `delwrite~` leaves (row `hvbus-bell`), as at the root. The pd modes keep the two classes.
 * `HvGraphs::var_reach(r, sends)` classifies the leaves that reach a `r~` / `catch~` as kept / var / replaced; `SendRecvPlan` turns
   that into Alias / Delayed / the two-send sum / the `catch~` mix. An unmodelled leaf class is that read's own error. Without delay
   lines the historical rule (var writes only) is untouched.
@@ -470,7 +475,7 @@ sub-patch delay line (section 13).
 | Refusal (hvcc mode, text unchanged) | libpd / pdlang mode now |
 |---|---|
 | `hv_order.rs` `hv_snap_order`: two run-time-queue `snapshot~`s in a nested patch whose hvcc order is not proven (hvcc mode: compiled, warned) | `pd_snap_order`: the plan order, as for a flat patch (a Pd `snapshot~` outputs when banged); 2+ `print~` in Pd's DSP order |
-| `sendrecv.rs` `sub_graph_reads`: signal sends of 2 names in one sub-canvas (hvcc mode: compiled, warned), an `s~` fed by a delay read, a root `s~` beside a sub-patch `r~`, ... | the root rules, then `pd_reads` decides every read with a connected writer by `pd_writer_first` |
+| `sendrecv.rs` `sub_graph_reads`: signal sends of 2 names in one sub-canvas (hvcc mode: compiled, warned), an `s~` fed by a delay read, a root `s~` beside a sub-patch `r~`, a name in two graphs (hvcc mode: these three compile, section 13), ... | the root rules, then `pd_reads` decides every read with a connected writer by `pd_writer_first` |
 | `delay.rs` `build_hv_mode`: a delay line in a signal sub-patch beside a signal send / receive / throw / catch / table object (hvcc mode: a send / receive / throw / catch compiles, section 13) | lowered; the delay reads take `pd_writer_first`, a signal table writer (`tabwrite~` / `tabsend~`) and its readers `pd_dsp_order_tab` (below the table) |
 | `delay.rs` `pd_writer_first`: "too many orders to check" (> 720 box outlet orders) | a box's outlets are walked in outlet order (below); the enumeration is kept only for a box whose ranks are missing |
 | `classes.rs` `check_sig_subpatch`: an order-dependent class inside a signal sub-patch | passes for `throw~` / `catch~` (`pd_reads`), `tabreceive~` (`tabsend_runs_first`), and `tabosc4~` / `tabplay~` when no signal table writer is in the patch; a `tabsend~` outside a reblocked canvas, and a `tabosc4~` / `tabplay~` beside a signal table writer, keep a pd-mode refusal naming Pd's sort |
@@ -538,6 +543,8 @@ row, never a silent pass.
   name's `__varwrite~f` added at the end of its graph's dict, so after the kept objects and before the objects reduce
   re-adds. `HvGraphs::var_read_first` places a read first when the first leaf that reaches it is a kept leaf or the var
   write of a name before its own, and after its write when that leaf is a later name's var write or a replaced object.
+  A read whose send is in another graph (a root `r~` of a sub-patch `s~`, or the reverse), and a `catch~` of several
+  throws, are ordered by `HvGraphs::before` in the two objects' nearest common graph (`cross_graph_read`, section 13).
 - Both lfo-lich.pd and grindy-lich.pd then MATCH hvcc in the plib report (aN=inf, the 502 trace lines of lfo-lich
   line-exact) and are in `harness/plib/gate-patches.txt`; their pd-mode IR is unchanged.
 
@@ -645,10 +652,33 @@ a signal path, so:
   `coupled`: the plan compiles with ONE `unproven-signal-order` warning, placed at the first delay-line object of the
   order, which names the coupled bus objects and the delay-line order taken (`delwrite~` (object 1), then `vd~` (object
   3)). `-Werror=unproven-signal-order` refuses the patch, `-Wno-` silences it.
-- Where a bus object is itself a leaf that decides the delay-line order, `HvGraphs::before` still refuses with its own
-  cause (the kept / replaced status of that leaf is not modelled). A `tabosc4~`, a `tabplay~`, a `tabsend~` /
-  `tabreceive~` or an `expr~` beside a sub-patch delay line keeps the refusal text of section 12's table. The pd modes
-  are unchanged (Pd's DSP order, section 12).
+- Where a connected `s~` / `send~` / `throw~` is itself a leaf that decides the delay-line order, it is that graph's
+  var leaf (section 8: after the kept leaves, before the replaced ones), and hvcc mode compiles the shape (row
+  `hvbus-bell`); in the pd modes `HvGraphs::before` keeps the two leaf classes. A `tabosc4~`, a `tabplay~`, a
+  `tabsend~` / `tabreceive~` or an `expr~` beside a sub-patch delay line keeps the refusal text of section 12's table.
+  The pd modes are unchanged (Pd's DSP order, section 12).
+
+**A signal bus across graphs (hvcc mode).** hvcc's `remap_send_receive` (hv2ir `HeavyGraph.py`) removes every signal
+send and receive: a connected send's input moves onto a `__varwrite~f` `add_object`ed to the send's graph, and each
+receive's outlet connections onto a `__varread~f` added to the receive's own graph (`__add~f` over one read per send
+when a name has several). The var write is a leaf of its graph (section 8's var class), the var read a root placed at
+the first leaf of its graph that reaches it, and a sub-patch is one kept object of its parent that runs at its place.
+So a read and a send in different graphs are ordered in their nearest common graph by `HvGraphs::before(read, send)`
+(`SendRecvPlan::cross_graph_read`): the read runs before the write (`Delayed`, the previous sample) or after it
+(`Alias`, the current sample). An `r~` of two sends sums their current samples (`Sum2`), a `catch~` mixes its throws
+(`Mix`), one flag per throw; an `r~` of two sends with one written after it, 3+ sends, or a pair `before` does not
+prove (both first reached from one leaf, a leaf of a class it does not classify), is refused with that cause
+("`r~` (node N) `x`: its signal send `s~` (node M) is in another graph, and hvcc's order of the two is not proven:
+..."). `throw~` / `catch~` inside a signal sub-patch pass the S5 class check in hvcc mode, as `s~` / `r~` do
+(`hv_ordered_tab_class`). The send-chain refusal of `sub_graph_reads` (a delay-line object in an `s~`'s input chain)
+is lifted in hvcc mode: the var write and the delay-line reads and writes are ordered by the one model.
+Rows `tests/cases/hvbus.mk` (each `exact` and `trace` vs hvcc's C, native and wasm32): `hvbus-bell` (the `s~` leaf
+above, its root `r~` after the sub-patch), `hvbus-root` and `e71b_sr_root_and_sub` (a root `r~` placed by the root
+`dac~`, after the sub-patch: the current sample), `hvbus-early` (a root `r~` into a sub-patch placed before the
+writing one: the previous sample), `hvbus-throw`, `hvbus-mix` (a root `catch~` between two throwing sub-patches: one
+current, one previous sample), `hvbus-names` (two names from one sub-patch, and a root `s~` read in a sub-patch that is
+a kept leaf of the root: read first), `hvbus-echo` (a feedback bus through a delay line in one sub-patch). The pd
+modes keep their rules (section 12).
 
 **The table objects.** `tabwrite~`, `tabread~` and `tabread4~` beside a sub-patch delay line compile, with no warning
 (`HV_TABLE_ORDER`). Nothing is assumed: a table object reads or writes only its table and a delay-line object only its

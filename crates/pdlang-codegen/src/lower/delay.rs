@@ -1956,8 +1956,9 @@ impl DelayPlan {
             });
         if hv_mode {
             // Cycle 71 (w1-fm7): when every signal send / receive is inside a sub-canvas,
-            // `SendRecvPlan::sub_graph_reads` orders them (or refuses with its cause), and this delay model refuses
-            // any delay-line order an `s~` leaf would decide (`s~` is neither kept nor replaced in `before`).
+            // `SendRecvPlan::sub_graph_reads` orders them (or refuses with its cause); a connected `s~` leaf that
+            // decides a delay-line order is a var leaf of `HvGraphs::before` in hvcc mode (the pd modes order the delay
+            // reads by Pd's sort, `pd_writer_first`).
             let sr_all_sub = patch
                 .nodes
                 .iter()

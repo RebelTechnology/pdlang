@@ -498,12 +498,14 @@ impl SendRecvPlan {
     }
 
     /// Cycle 71 (w1-fm7, B-OP5 step 7, B74 (b)): resolve every `r~` of a patch with an `s~` / `r~` inside a signal
-    /// sub-patch by hvcc's per-graph order (`HvGraphs::var_read_first`, quotes fm7-cycle71 [R1]-[R13]). The shapes
-    /// proved: every send / receive of the patch inside sub-canvases (none at the root), every object of a name in
-    /// ONE canvas, at most one name with a connected `s~` per canvas (several names take hvcc's remap order as modelled,
-    /// with an `unproven-signal-order` warning in hvcc mode), at most one connected `s~` per name, and (with
-    /// delay lines in the patch) no delay-line object in any `s~`'s input chain, so the var and the delay lines share
-    /// no value that depends on where in the sample pdlang evaluates it. Anything else: refused with its cause.
+    /// sub-patch by hvcc's per-graph order (`HvGraphs::var_read_first`, quotes fm7-cycle71 [R1]-[R13]). A read and
+    /// its one connected `s~` in one canvas: `var_read_first` (several names in a canvas take hvcc's remap order as
+    /// modelled, with an `unproven-signal-order` warning in hvcc mode). hvcc mode also orders a read whose sends are in
+    /// another graph (the root among them), and a `catch~` of several throws, by `cross_graph_read`, and a send whose
+    /// input chain holds a delay-line object by the same leaf model the delay plan uses (`HvGraphs::before`). The pd
+    /// modes refuse those shapes here (every send / receive inside sub-canvases, every object of a name in ONE canvas,
+    /// no delay-line object in an `s~`'s input chain) and take the root rules and Pd's sort instead (`pd_reads`).
+    /// Anything else: refused with its cause.
     fn sub_graph_reads(
         patch: &Patch,
         plan: &mut SendRecvPlan,
