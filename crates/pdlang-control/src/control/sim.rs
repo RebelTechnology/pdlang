@@ -190,13 +190,13 @@ pub(super) const MAX_DEPTH: usize = 256;
 pub(super) const LOOP_ANALYSIS_REFUSAL: &str =
     "a run-time queue loop (a bounded synchronous message loop) is not reasoned over by the {} analysis";
 
-/// Does any statement of `body` (through `If` arms) hold a [`super::queue::QStmt::Loop`]? Read by the test-only
-/// loop refusals and the loop-on queue tests.
+/// Does any statement of `body` (through `If` arms) hold a [`super::queue::QStmt::Loop`] or a re-entrant procedure
+/// ([`super::queue::QStmt::Reentrant`])? Read by the test-only loop refusals and the loop-on queue tests.
 #[cfg(test)]
 pub(super) fn body_has_loop(body: &[super::queue::QStmt]) -> bool {
     use super::queue::QStmt;
     body.iter().any(|s| match s {
-        QStmt::Loop { .. } => true,
+        QStmt::Loop { .. } | QStmt::Reentrant { .. } => true,
         QStmt::If(_, a, b) => body_has_loop(a) || body_has_loop(b),
         _ => false,
     })

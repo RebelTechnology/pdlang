@@ -45,3 +45,32 @@ msgloop-polybare-libpd msgloop-polybare-pdlang: golden/libpd/msgloop-polybare.ou
 msgloop-until8-libpd msgloop-until8-pdlang: golden/libpd/msgloop-until8.out
 	exact $@ $^
 	trace $@ $^
+
+# Shapes B and D of section 100.1 and a float sent back into a running `until`: a box re-entered from its own output
+# before it has finished, with a stop that depends on run-time state, which the pd modes build as a re-entrant
+# procedure (`QStmt::Reentrant`, each re-entry a nested call, as Pd's nested method calls). msgloop-karl
+# (laserdave-karl.pd's `[pd lark]`): a `[metro 50]` into a counter `[f 0] x [+ 1]` whose limit comes from the host
+# (`[r lim @hv_param 0 20 0]` into `[sel 17]`'s and `[>=]`'s right inlets); at the limit `[sel]` resets the count
+# (`[0(` into the `[f]`) and `[>=]` -> `[change]` -> `[sel 1]` -> `[bang(` restarts the metro, which outputs into the
+# `[f]` again at once: three entries of the `[f]` at the reset tick. msgloop-karlk: the same with `[sel 3]` /
+# `[>= 3]`. msgloop-tgl (Randelope.pd's `[pd sample&hold]`): a gate into a toggle starts `[metro 1]`, whose first
+# tick sends `[s pstop]` back into the toggle through a counter that is always 0, so the toggle's second entry stops
+# the metro: one tick per gate. msgloop-ureent: a counted `until` (3) whose body sends `[2(` into its left inlet
+# while it runs; Pd's nested `until_float` replaces the count, so it prints 0 1 2 3 4. hvcc mode refuses all four
+# (the loop unrolled past the queue's depth), so they have no `-hvcc` rows.
+
+msgloop-karl-libpd msgloop-karl-pdlang: golden/libpd/msgloop-karl.out
+	exact $@ $^
+	trace $@ $^
+
+msgloop-karlk-libpd msgloop-karlk-pdlang: golden/libpd/msgloop-karlk.out
+	exact $@ $^
+	trace $@ $^
+
+msgloop-tgl-libpd msgloop-tgl-pdlang: golden/libpd/msgloop-tgl.out
+	exact $@ $^
+	trace $@ $^
+
+msgloop-ureent-libpd msgloop-ureent-pdlang: golden/libpd/msgloop-ureent.out
+	exact $@ $^
+	trace $@ $^

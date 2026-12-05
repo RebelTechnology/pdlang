@@ -239,19 +239,40 @@ fn bang_loop() -> String {
 
 #[test]
 fn a_loop_that_recurses_before_its_last_step_is_a_loop_refusal_at_its_header() {
-    // The loop path tries a loop at T1; the print after the recursion makes it a non-tail one. With the loop path
-    // off, the counter (a cell the simulator reads as a run-time value) never ends the unrolling: the depth cause.
+    // The loop path tries a loop at T1; the print after the recursion makes it a non-tail one, which hvcc mode
+    // refuses. The pd modes build it as a re-entrant procedure whose re-entry is a nested call, as Pd runs it
+    // (`reentry_tests.rs`). With the loop path off, the counter (a cell the simulator reads as a run-time value)
+    // never ends the unrolling: the depth cause, in every mode.
+    let e = refusal(&bang_loop(), CompatMode::Hvcc);
+    assert!(
+        e.contains(&format!("`t` (node 4): {}", QUEUE_LOOP_REFUSAL)),
+        "{}",
+        e
+    );
+    for m in [CompatMode::Libpd, CompatMode::Pdlang] {
+        assert!(builds(&bang_loop(), m), "{:?}", m);
+    }
     for m in MODES {
-        let e = refusal(&bang_loop(), m);
-        assert!(
-            e.contains(&format!("`t` (node 4): {}", QUEUE_LOOP_REFUSAL)),
-            "{:?}: {}",
-            m,
-            e
-        );
         let e = refusal_loops(&bang_loop(), m, Some(false));
         assert!(e.contains(QUEUE_DEPTH_REFUSAL), "{:?}: {}", m, e);
     }
+}
+
+/// Does the run-time queue build `pd` in mode `m` (as [`refusal`] runs it)?
+fn builds(pd: &str, m: CompatMode) -> bool {
+    let mut p = parse_patch(pd).expect("parses");
+    p.compat = m;
+    std::thread::scope(|s| {
+        std::thread::Builder::new()
+            .stack_size(CTL_STACK_BYTES)
+            .spawn_scoped(s, || {
+                check_lowered_classes_env(&p, true, true).and_then(|_| build_queue(&p))
+            })
+            .expect("spawns")
+            .join()
+            .expect("joins")
+    })
+    .is_ok()
 }
 
 #[test]
@@ -281,34 +302,40 @@ fn a_chain_past_the_depth_limit_is_a_depth_refusal_with_no_loop_named() {
 
 #[test]
 fn a_loop_the_queue_cannot_bound_is_a_depth_refusal_naming_the_box_it_reenters() {
-    // metro -> random 10 -> f -> sel 5: a 5 draws again (Pd ends the loop at the first other draw).
-    let pd = patch(
-        &objs(&[
-            "obj 10 10 loadbang",
-            "obj 10 40 metro 100",
-            "obj 10 70 random 10",
-            "obj 10 100 f",
-            "obj 10 130 sel 5",
-            "obj 10 160 print R",
-        ]),
-        &[
-            (0, 0, 1, 0),
-            (1, 0, 2, 0),
-            (2, 0, 3, 0),
-            (3, 0, 4, 0),
-            (4, 0, 2, 0),
-            (4, 1, 5, 0),
-        ],
+    // metro -> random 10 -> f -> sel 5: a 5 draws again (Pd ends the loop at the first other draw). hvcc mode
+    // refuses it; the pd modes build it as a re-entrant procedure (`reentry_tests.rs`), and refuse it when the `f`
+    // also feeds a `pipe` (one more pending message per draw, which no procedure bounds).
+    let mut o = objs(&[
+        "obj 10 10 loadbang",
+        "obj 10 40 metro 100",
+        "obj 10 70 random 10",
+        "obj 10 100 f",
+        "obj 10 130 sel 5",
+        "obj 10 160 print R",
+    ]);
+    let mut c = vec![
+        (0, 0, 1, 0),
+        (1, 0, 2, 0),
+        (2, 0, 3, 0),
+        (3, 0, 4, 0),
+        (4, 0, 2, 0),
+        (4, 1, 5, 0),
+    ];
+    let pd = patch(&o, &c);
+    assert!(builds(&pd, CompatMode::Libpd) && builds(&pd, CompatMode::Pdlang));
+    o.push("obj 100 130 pipe 5".into());
+    c.push((3, 0, 6, 0));
+    let piped = patch(&o, &c);
+    let e = refusal(&pd, CompatMode::Hvcc);
+    assert!(e.contains(QUEUE_DEPTH_REFUSAL), "{}", e);
+    assert!(
+        e.contains("a synchronous message loop through `random` (node 2), entered "),
+        "{}",
+        e
     );
-    for m in MODES {
-        let e = refusal(&pd, m);
-        assert!(e.contains(QUEUE_DEPTH_REFUSAL), "{:?}: {}", m, e);
-        assert!(
-            e.contains("a synchronous message loop through `random` (node 2), entered "),
-            "{:?}: {}",
-            m,
-            e
-        );
+    for m in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let e = refusal(&piped, m);
+        assert!(e.contains("pending-slot bound"), "{:?}: {}", m, e);
     }
 }
 

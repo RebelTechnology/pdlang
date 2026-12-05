@@ -67,10 +67,13 @@ pub(super) fn bounds_loop_refusal(body: &[QStmt]) -> Option<String> {
         .then(|| super::sim::loop_analysis_refusal("pending-slot bound (`bounds.rs`)"))
 }
 
-/// Does some [`QStmt::Loop`] in `body` (through `If` arms and nested loops) have a body for which `f` holds?
+/// Does some [`QStmt::Loop`] or [`QStmt::Reentrant`] (a body run a run-time number of times, each nested run whole)
+/// in `body` (through `If` arms and nested loops) have a body for which `f` holds?
 pub(super) fn any_loop_body(body: &[QStmt], f: &dyn Fn(&[QStmt]) -> bool) -> bool {
     body.iter().any(|s| match s {
-        QStmt::Loop { body: b, .. } => f(b) || any_loop_body(b, f),
+        QStmt::Loop { body: b, .. } | QStmt::Reentrant { body: b, .. } => {
+            f(b) || any_loop_body(b, f)
+        }
         QStmt::If(_, a, b) => any_loop_body(a, f) || any_loop_body(b, f),
         QStmt::ExtCall { arms, .. } => arms.iter().any(|a| any_loop_body(&a.body, f)),
         _ => false,
@@ -82,7 +85,7 @@ pub(super) fn any_loop_body(body: &[QStmt], f: &dyn Fn(&[QStmt]) -> bool) -> boo
 pub(super) fn any_ext_arm(body: &[QStmt], f: &dyn Fn(&[QStmt]) -> bool) -> bool {
     body.iter().any(|s| match s {
         QStmt::ExtCall { arms, .. } => arms.iter().any(|a| f(&a.body) || any_ext_arm(&a.body, f)),
-        QStmt::Loop { body: b, .. } => any_ext_arm(b, f),
+        QStmt::Loop { body: b, .. } | QStmt::Reentrant { body: b, .. } => any_ext_arm(b, f),
         QStmt::If(_, a, b) => any_ext_arm(a, f) || any_ext_arm(b, f),
         _ => false,
     })
@@ -107,7 +110,7 @@ fn loop_body_queues(body: &[QStmt]) -> bool {
     fn bad_stmt(body: &[QStmt]) -> bool {
         body.iter().any(|s| match s {
             QStmt::If(_, a, b) => bad_stmt(a) || bad_stmt(b),
-            QStmt::Loop { body, .. } => bad_stmt(body),
+            QStmt::Loop { body, .. } | QStmt::Reentrant { body, .. } => bad_stmt(body),
             QStmt::Flush(_) | QStmt::Call { .. } | QStmt::ExtCall { .. } => true,
             QStmt::Let(..)
             | QStmt::Store(..)
@@ -121,6 +124,7 @@ fn loop_body_queues(body: &[QStmt]) -> bool {
             | QStmt::HostSend { .. }
             | QStmt::PdVline { .. }
             | QStmt::Recur(_)
+            | QStmt::CallSelf { .. }
             | QStmt::Sched { .. }
             | QStmt::Clear(_)
             | QStmt::SetMs { .. }
@@ -141,7 +145,7 @@ fn loop_body_queues(body: &[QStmt]) -> bool {
                     scheds(a, out);
                     scheds(b, out);
                 }
-                QStmt::Loop { body, .. } => scheds(body, out),
+                QStmt::Loop { body, .. } | QStmt::Reentrant { body, .. } => scheds(body, out),
                 _ => {}
             }
         }
@@ -175,13 +179,16 @@ pub(super) fn slot_walk(body: &[QStmt], d: u32, mut clear: bool) -> Option<bool>
                 let cb = slot_walk(b, d, clear)?;
                 clear = ca && cb;
             }
-            QStmt::Loop { body, .. } => {
+            // A procedure's body runs once from here and, nested at each `CallSelf`, from whatever its caller left.
+            QStmt::Loop { body, .. } | QStmt::Reentrant { body, .. } => {
                 let once = slot_walk(body, d, clear)?;
                 if !(clear && once) {
                     slot_walk(body, d, false)?;
                 }
                 clear = clear && once;
             }
+            // A nested run may leave a message of `d` pending.
+            QStmt::CallSelf { .. } => clear = false,
             QStmt::Flush(_) | QStmt::Call { .. } | QStmt::ExtCall { .. } => return None,
             _ => {}
         }
@@ -225,7 +232,7 @@ pub(super) fn loop_writes(targets: &[QTarget]) -> LoopWrites {
     fn walk(body: &[QStmt], lw: &mut LoopWrites) {
         for s in body {
             match s {
-                QStmt::Loop { body, .. } => {
+                QStmt::Loop { body, .. } | QStmt::Reentrant { body, .. } => {
                     let mut cells = Vec::new();
                     body_writes(body, &mut cells, &mut lw.timed);
                     cells.sort_unstable();
@@ -265,12 +272,18 @@ fn body_writes(body: &[QStmt], out: &mut Vec<u32>, timed: &mut bool) {
                 out.extend(*base..base + len)
             }
             QStmt::Let(_, QE::Rand(c) | QE::PdRand(c) | QE::PdArrRand(c)) => out.push(*c),
-            QStmt::Let(..) | QStmt::Print { .. } | QStmt::HostSend { .. } | QStmt::Recur(_) => {}
+            QStmt::Let(..)
+            | QStmt::Print { .. }
+            | QStmt::HostSend { .. }
+            | QStmt::Recur(_)
+            | QStmt::CallSelf { .. } => {}
             QStmt::If(_, a, b) => {
                 body_writes(a, out, timed);
                 body_writes(b, out, timed);
             }
-            QStmt::Loop { body, .. } => body_writes(body, out, timed),
+            QStmt::Loop { body, .. } | QStmt::Reentrant { body, .. } => {
+                body_writes(body, out, timed)
+            }
             QStmt::Sched { .. }
             | QStmt::Clear(_)
             | QStmt::Flush(_)
@@ -348,6 +361,10 @@ pub(super) fn loop_cells_unknown(
                     });
                     out.extend(carried.iter().map(|l| QStmt::Let(*l, QE::Load(fresh))));
                 }
+                QStmt::Reentrant { params, body: rb } => out.push(QStmt::Reentrant {
+                    params: params.clone(),
+                    body: body(rb, w, fresh),
+                }),
                 QStmt::ExtCall {
                     inst,
                     method,
@@ -639,7 +656,9 @@ pub(super) fn touches_delay(p: &[QTarget], body: &[QStmt], d: u32, depth: usize)
         QStmt::If(_, a, b) => touches_delay(p, a, d, depth) || touches_delay(p, b, d, depth),
         QStmt::ExtCall { arms, .. } => arms.iter().any(|a| touches_delay(p, &a.body, d, depth)),
         // A loop body may schedule a one-slot delay ([`bounds_loop_refusal`]).
-        QStmt::Loop { body, .. } => touches_delay(p, body, d, depth),
+        QStmt::Loop { body, .. } | QStmt::Reentrant { body, .. } => {
+            touches_delay(p, body, d, depth)
+        }
         _ => false,
     })
 }
