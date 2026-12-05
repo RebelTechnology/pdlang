@@ -254,8 +254,8 @@ fn pdprint_cycle109_deferred_list_store_send() {
     // cycle 52's p52c probe. Cycle 114 (w2-sends, D2): in pd mode the `list store` sends are no longer deferred (Pd's
     // send is synchronous): each prints in its own instant, depth-first (F before P), with no deferred-event table.
     let pd = std::fs::read_to_string(concat!(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
-        "/harness/testdata/hostrecv-cycle52/probes/p52c_list_store_send_next_block.pd"
+        env!("CARGO_MANIFEST_DIR"),
+        "/testdata/hostrecv-cycle52/probes/p52c_list_store_send_next_block.pd"
     ))
     .unwrap();
     let r = |t: u32, l: &str, a: &str| (t, l.to_string(), a.to_string());

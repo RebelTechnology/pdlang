@@ -1,0 +1,10 @@
+{"row": "test_delay", "dispatched": 5, "scheduled": 6, "cancelled": 1, "max_queue": 5, "max_slots": 1, "prints": 3, "horizon_samples": 1024, "delays": 4, "self_rearming_delays": 0, "system": 0, "prims": 29}
+{"row": "test_pipe", "dispatched": 4, "scheduled": 6, "cancelled": 2, "max_queue": 3, "max_slots": 2, "prints": 3, "horizon_samples": 102400, "delays": 2, "self_rearming_delays": 0, "system": 0, "prims": 16}
+{"row": "test_metro", "dispatched": 24, "scheduled": 26, "cancelled": 2, "max_queue": 3, "max_slots": 1, "prints": 14, "horizon_samples": 102400, "delays": 2, "self_rearming_delays": 2, "system": 2, "prims": 44}
+{"row": "test_timer", "dispatched": 4, "scheduled": 4, "cancelled": 0, "max_queue": 2, "max_slots": 1, "prints": 3, "horizon_samples": 20480, "delays": 3, "self_rearming_delays": 0, "system": 3, "prims": 27}
+{"row": "test_line", "dispatched": 7, "scheduled": 10, "cancelled": 3, "max_queue": 5, "max_slots": 1, "prints": 7, "horizon_samples": 1024, "delays": 4, "self_rearming_delays": 1, "system": 2, "prims": 85}
+{"row": "test_loadbang", "dispatched": 1, "scheduled": 1, "cancelled": 0, "max_queue": 1, "max_slots": 0, "prints": 2, "horizon_samples": 1024, "delays": 0, "self_rearming_delays": 0, "system": 0, "prims": 4}
+{"row": "t1_del_same_sample_fifo", "dispatched": 6, "scheduled": 6, "cancelled": 0, "max_queue": 5, "max_slots": 1, "prints": 5, "horizon_samples": 1024, "delays": 5, "self_rearming_delays": 0, "system": 0, "prims": 28}
+{"row": "t2_metro_stopped_by_del_timer", "dispatched": 7, "scheduled": 8, "cancelled": 1, "max_queue": 4, "max_slots": 1, "prints": 6, "horizon_samples": 1024, "delays": 3, "self_rearming_delays": 1, "system": 4, "prims": 37}
+{"row": "t3_pipe_pending_flush_slots", "dispatched": 3, "scheduled": 6, "cancelled": 3, "max_queue": 5, "max_slots": 3, "prints": 4, "horizon_samples": 1024, "delays": 2, "self_rearming_delays": 0, "system": 0, "prims": 15}
+{"row": "t4_loadbang_subpatch_depth", "dispatched": 1, "scheduled": 1, "cancelled": 0, "max_queue": 1, "max_slots": 0, "prints": 3, "horizon_samples": 1024, "delays": 0, "self_rearming_delays": 0, "system": 0, "prims": 6}

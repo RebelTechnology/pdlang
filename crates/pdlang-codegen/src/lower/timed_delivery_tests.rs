@@ -108,8 +108,8 @@ fn r(ts: u32, l: &str, a: &str) -> (u32, String, String) {
 #[test]
 fn deferred_list_store_send_delivery() {
     let pd = std::fs::read_to_string(concat!(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
-        "/harness/testdata/hostrecv-cycle52/probes/p52c_list_store_send_next_block.pd"
+        env!("CARGO_MANIFEST_DIR"),
+        "/testdata/hostrecv-cycle52/probes/p52c_list_store_send_next_block.pd"
     ))
     .unwrap();
     // 1024-sample blocks (hvcc's test main): the p52c golden.
@@ -155,8 +155,8 @@ fn pd_list_store_send_synchronous_timed() {
         return;
     }
     let pd = std::fs::read_to_string(concat!(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
-        "/harness/testdata/hostrecv-cycle52/probes/p52c_list_store_send_next_block.pd"
+        env!("CARGO_MANIFEST_DIR"),
+        "/testdata/hostrecv-cycle52/probes/p52c_list_store_send_next_block.pd"
     ))
     .unwrap();
     let want = vec![
@@ -281,8 +281,8 @@ fn cyclone_trig_six_snapshots_one_instant() {
 #[test]
 fn snapshot_values_and_order() {
     let pd = std::fs::read_to_string(concat!(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
-        "/harness/testdata/sigctl-cycle53/probes/p53a_snapshot_phasor_times.pd"
+        env!("CARGO_MANIFEST_DIR"),
+        "/testdata/sigctl-cycle53/probes/p53a_snapshot_phasor_times.pd"
     ))
     .unwrap();
     let want = vec![

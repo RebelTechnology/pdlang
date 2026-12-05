@@ -241,8 +241,8 @@ fn b48_timing_bound_metro_fed_pipe() {
     assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
     // A metro period written at run time (row s48_r11): not a constant period.
     let r11 = std::fs::read_to_string(format!(
-        "{}/harness/testdata/ctlstrict-cycle48/herr/s48_r11_pipe_metro_period_changed.pd",
-        EV
+        "{}/testdata/ctlstrict-cycle48/herr/s48_r11_pipe_metro_period_changed.pd",
+        env!("CARGO_MANIFEST_DIR")
     ));
     // Cycle 75 (w1-fm11): it is not the cycle-48 rule's, but Rule R bounds it: pipe 2 ms vs the periods 5 ms
     // (loadbang) and 3 ms (the del's message), ratio 2/3 >= 1/2 -> c0 + 2c = 3.
@@ -694,8 +694,9 @@ fn b77_rule_i_interval_soundness_brute_force() {
 
 fn fm13_probe(stem: &str) -> Option<String> {
     std::fs::read_to_string(format!(
-        "{}/harness/testdata/fm13-cycle77/probes/{}.pd",
-        EV, stem
+        "{}/testdata/fm13-cycle77/probes/{}.pd",
+        env!("CARGO_MANIFEST_DIR"),
+        stem
     ))
     .ok()
 }
@@ -935,8 +936,9 @@ fn b77_rule_t_elapsed_and_window_brute_force() {
 
 fn fm14_probe(stem: &str) -> Option<String> {
     std::fs::read_to_string(format!(
-        "{}/harness/testdata/fm14-cycle78/probes/{}.pd",
-        EV, stem
+        "{}/testdata/fm14-cycle78/probes/{}.pd",
+        env!("CARGO_MANIFEST_DIR"),
+        stem
     ))
     .ok()
 }
@@ -964,8 +966,8 @@ fn b78_t4_probe_bounds() {
         }
     }
     let nj77 = std::fs::read_to_string(format!(
-        "{}/harness/testdata/judge-probes-cycle77/probes/nj77_ts0_timer_zero_del_burst.pd",
-        EV
+        "{}/testdata/judge-probes-cycle77/probes/nj77_ts0_timer_zero_del_burst.pd",
+        env!("CARGO_MANIFEST_DIR")
     ))
     .ok();
     for pd in [fm14_probe("n78_burst_gate_overflow"), nj77]

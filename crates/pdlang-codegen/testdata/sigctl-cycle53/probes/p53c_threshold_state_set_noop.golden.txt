@@ -1,0 +1,3 @@
+[@ 0.000] rest: bang
+[@ 1.000] trig: bang
+[@ 2.000] rest: bang

@@ -724,7 +724,7 @@ own `connect-range` diagnostic no longer refuses it in these modes. A patch with
 
 **hvcc mode = hvcc refuses.** `PdGraph.add_parsed_connection` catches the error and calls `add_error("There was an error while
 connecting two objects ...")` (pd2hv), or hv2ir reports `connects to out-of-range let`; either fails the compile (measured on every
-probe: `harness/testdata/badconn-cycle166/runs/hvcc_verdict*.txt`). The refusals go to `LoadInfo::hvcc_refusals` and
+probe: `crates/pdlang-front/testdata/badconn-cycle166/runs/hvcc_verdict*.txt`). The refusals go to `LoadInfo::hvcc_refusals` and
 `compile::build` raises them only after the check and the lowering pass, so a patch some other diagnostic refused before keeps that
 diagnostic (`dac~ (object 1) has 2 inlet(s) but ...`, every `harness/corpus-errors.txt` text). An outlet / inlet of an hvcc library
 abstraction is checked against hvcc's own file (`libs/pd/<class>.pd`'s lets, the generated `HVCC_LIB_LETS`): hvcc's `list` has 3
@@ -829,7 +829,7 @@ files of the other corpora into scratch first. Measured (2026-12-01, the commit 
 
 | Corpus | Files | Connections | Invalid endpoints |
 |---|---|---|---|
-| this repository's `.pd` files | 8321 | 65410 | 8, in 7 files: the 6 deliberate bad-connection probes of `harness/testdata/badconn-cycle166/` (`pbh_comment`, `pbcabs_half`, `pbc_box`, `pbc_boxsrc`, `pbc_j165c`, `pbc_sub`) and `harness/testdata/pdpipe-cycle108/probes/p1_bang_2slot.pd` (2: it connects its last box, box 7, as box 8; Pd drops both: "connection failed") |
+| this repository's `.pd` files | 8321 | 65410 | 8, in 7 files: the 6 deliberate bad-connection probes of `crates/pdlang-front/testdata/badconn-cycle166/` (`pbh_comment`, `pbcabs_half`, `pbc_box`, `pbc_boxsrc`, `pbc_j165c`, `pbc_sub`) and `crates/pdlang-control/testdata/pdpipe-cycle108/probes/p1_bang_2slot.pd` (2: it connects its last box, box 7, as box 8; Pd drops both: "connection failed") |
 | Pd 0.56-5's tree (`sh harness/pd_src.sh`: 348 in `doc/`, 26 in `extra/`; 571 `#X scalar`, 140 `#X declare`, 49 `#N struct`, 2 `#X xlabel` / `ylabel`) | 377 | 15599 | 0 |
 | cyclone + ELSE (`pd-libs`; 588 `#X declare`, 75 `#X f`, 29 `#X scalar`) | 1793 | 94739 | 0 |
 | the OWL patch library (`$PDLANG_PLIB_SRC`) | 120 | 15586 | 0 |

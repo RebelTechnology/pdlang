@@ -77,13 +77,10 @@ fn assert_cell(q: &QueuePlan, node: usize, sr: f64, n: usize, want: &[f32]) {
     }
 }
 
+/// A fixture of this crate's `testdata/`.
 fn ev(name: &str) -> String {
-    std::fs::read_to_string(format!(
-        "{}/harness/testdata/{}",
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
-        name
-    ))
-    .expect("evidence patch")
+    std::fs::read_to_string(format!("{}/testdata/{}", env!("CARGO_MANIFEST_DIR"), name))
+        .expect("evidence patch")
 }
 
 const J106H: &str = "judge-probes-cycle106/probes/j106h_bang_pipe_float.pd";

@@ -112,8 +112,8 @@ const HV: &str =
 #[test]
 fn jit_equals_reference_across_partitions_and_rates() {
     let q5 = format!(
-        "{}/harness/testdata/ctlqueue-cycle46/probes/q5_free_metros_counter_line.pd",
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../..")
+        "{}/testdata/ctlqueue-cycle46/probes/q5_free_metros_counter_line.pd",
+        env!("CARGO_MANIFEST_DIR")
     );
     for (pd, total) in [
         (read(&format!("{}/test-metro.pd", HV)), 100 * 1024usize),

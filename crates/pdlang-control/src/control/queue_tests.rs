@@ -8,12 +8,17 @@ const HV: &str =
 fn read(p: &str) -> String {
     std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {}", p, e))
 }
+/// A file of a `harness/testdata/` entry.
 fn ev(p: &str) -> String {
     format!(
         "{}/harness/testdata/{}",
         concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
         p
     )
+}
+/// A fixture of this crate's `testdata/`.
+fn td(p: &str) -> String {
+    format!("{}/testdata/{}", env!("CARGO_MANIFEST_DIR"), p)
 }
 fn qplan(pd: &str) -> QueuePlan {
     let p = ControlPlan::build(&parse_patch(pd).expect("parses"))
@@ -213,13 +218,13 @@ fn targets_match_goldens() {
             1,
         ),
         (
-            ev("timedmodel-cycle44/probes/t2_metro_stopped_by_del_timer.pd"),
-            ev("timedmodel-cycle44/probes/t2_metro_stopped_by_del_timer.golden.txt"),
+            td("timedmodel-cycle44/probes/t2_metro_stopped_by_del_timer.pd"),
+            td("timedmodel-cycle44/probes/t2_metro_stopped_by_del_timer.golden.txt"),
             1,
         ),
         (
-            ev("judge-probes-cycle44/probes/j12_metro_stop_pipe_del_trunc.pd"),
-            ev("judge-probes-cycle44/probes/j12_metro_stop_pipe_del_trunc.golden.txt"),
+            td("judge-probes-cycle44/probes/j12_metro_stop_pipe_del_trunc.pd"),
+            td("judge-probes-cycle44/probes/j12_metro_stop_pipe_del_trunc.golden.txt"),
             1,
         ),
     ] {
@@ -288,7 +293,7 @@ fn capacity_refused_at_compile_time() {
     assert!(e.contains(TIMED_QUEUE_REFUSAL), "{}", e);
     assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
     // 2 pending (j12's `7 \, 8` into `pipe 3`) is fine
-    let q = qplan(&read(&ev(
+    let q = qplan(&read(&td(
         "judge-probes-cycle44/probes/j12_metro_stop_pipe_del_trunc.pd",
     )));
     assert!(q.delays.iter().any(|d| d.bound == 2));

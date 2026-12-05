@@ -1,0 +1,6 @@
+[@ 0.000] tick: bang
+[@ 0.021] timer: 0.0208333
+[@ 1.000] tick: bang
+[@ 2.000] tick: bang
+[@ 3.000] tick: bang
+[@ 4.000] tick: bang

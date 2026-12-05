@@ -1,0 +1,528 @@
+# hvcc GENERATED C for the cycle-53 target vectors (snapshot~, inlet~, threshold~) (gen_c.py); hvcc root: /work/crew/workspace/owl-hvcc-migration/upstream/hvcc
+
+######## test-inlet.pd   hvcc errors=0 warnings=0
+   86|   numBytes += sSample_init(&sSample_fIgCYiYq);
+   87|   numBytes += cDelay_init(this, &cDelay_X94wMvCN, 5.0f);
+   88|   numBytes += cDelay_init(this, &cDelay_9ZDXchhb, 10.0f);
+   91|   scheduleMessageForReceiver(0xCE5CC65B, msg_initWithBang(HV_MESSAGE_ON_STACK(1), 0));
+  174|   msg_init(m, 1, msg_getTimestamp(n));
+  213|   msg_init(m, 1, msg_getTimestamp(n));
+  229|   msg_init(m, 1, msg_getTimestamp(n));
+  238|   msg_init(m, 1, msg_getTimestamp(n));
+  --- Heavy_heavy.cpp:140-142
+  140| void Heavy_heavy::sSample_fIgCYiYq_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  141|   cPrint_onMessage(_c, m, "left");
+  142| }
+  --- Heavy_heavy.cpp:144-164
+  144| void Heavy_heavy::cSwitchcase_rxENcsNi_onMessage(HeavyContextInterface *_c, void *o, int letIn, const HvMessage *const m, void *sendMessage) {
+  145|   int msgIndex = 0;
+  146|   switch (msg_getHash(m, msgIndex)) {
+  147|     case 0x6D60E6E: { // "symbol"
+  148|       msgIndex = 1;
+  149|       break;
+  150|     }
+  151|   }
+  152|   switch (msg_getHash(m, msgIndex)) {
+  153|     case 0x7A5B032D: { // "stop"
+  154|       cMsg_TaxQ6dS8_sendMessage(_c, 0, m);
+  155|       break;
+  156|     }
+  157|     default: {
+  158|       cMsg_TaxQ6dS8_sendMessage(_c, 0, m);
+  159|       cDelay_onMessage(_c, &Context(_c)->cDelay_X94wMvCN, 1, m, &cDelay_X94wMvCN_sendMessage);
+  160|       cCast_onMessage(_c, HV_CAST_BANG, 0, m, &cCast_h03oNw0p_sendMessage);
+  161|       break;
+  162|     }
+  163|   }
+  164| }
+  --- Heavy_heavy.cpp:166-169
+  166| void Heavy_heavy::cDelay_X94wMvCN_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const m) {
+  167|   cDelay_clearExecutingMessage(&Context(_c)->cDelay_X94wMvCN, m);
+  168|   sSample_onMessage(_c, &Context(_c)->sSample_fIgCYiYq, 1, m);
+  169| }
+  --- Heavy_heavy.cpp:171-177
+  171| void Heavy_heavy::cMsg_TaxQ6dS8_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
+  172|   HvMessage *m = nullptr;
+  173|   m = HV_MESSAGE_ON_STACK(1);
+  174|   msg_init(m, 1, msg_getTimestamp(n));
+  175|   msg_setSymbol(m, 0, "clear");
+  176|   cDelay_onMessage(_c, &Context(_c)->cDelay_X94wMvCN, 0, m, &cDelay_X94wMvCN_sendMessage);
+  177| }
+  --- Heavy_heavy.cpp:179-181
+  179| void Heavy_heavy::cCast_h03oNw0p_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  180|   cDelay_onMessage(_c, &Context(_c)->cDelay_X94wMvCN, 0, m, &cDelay_X94wMvCN_sendMessage);
+  181| }
+  --- Heavy_heavy.cpp:183-203
+  183| void Heavy_heavy::cSwitchcase_K6wVeQ82_onMessage(HeavyContextInterface *_c, void *o, int letIn, const HvMessage *const m, void *sendMessage) {
+  184|   int msgIndex = 0;
+  185|   switch (msg_getHash(m, msgIndex)) {
+  186|     case 0x6D60E6E: { // "symbol"
+  187|       msgIndex = 1;
+  188|       break;
+  189|     }
+  190|   }
+  191|   switch (msg_getHash(m, msgIndex)) {
+  192|     case 0x7A5B032D: { // "stop"
+  193|       cMsg_NjpYX7Bp_sendMessage(_c, 0, m);
+  194|       break;
+  195|     }
+  196|     default: {
+  197|       cMsg_NjpYX7Bp_sendMessage(_c, 0, m);
+  198|       cDelay_onMessage(_c, &Context(_c)->cDelay_9ZDXchhb, 1, m, &cDelay_9ZDXchhb_sendMessage);
+  199|       cCast_onMessage(_c, HV_CAST_BANG, 0, m, &cCast_ikMBa49z_sendMessage);
+  200|       break;
+  201|     }
+  202|   }
+  203| }
+  --- Heavy_heavy.cpp:210-216
+  210| void Heavy_heavy::cMsg_NjpYX7Bp_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
+  211|   HvMessage *m = nullptr;
+  212|   m = HV_MESSAGE_ON_STACK(1);
+  213|   msg_init(m, 1, msg_getTimestamp(n));
+  214|   msg_setSymbol(m, 0, "clear");
+  215|   cDelay_onMessage(_c, &Context(_c)->cDelay_9ZDXchhb, 0, m, &cDelay_9ZDXchhb_sendMessage);
+  216| }
+  --- Heavy_heavy.cpp:218-220
+  218| void Heavy_heavy::cCast_ikMBa49z_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  219|   cDelay_onMessage(_c, &Context(_c)->cDelay_9ZDXchhb, 0, m, &cDelay_9ZDXchhb_sendMessage);
+  220| }
+  --- Heavy_heavy.cpp:226-233
+  226| void Heavy_heavy::cMsg_Rm81yWO0_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
+  227|   HvMessage *m = nullptr;
+  228|   m = HV_MESSAGE_ON_STACK(1);
+  229|   msg_init(m, 1, msg_getTimestamp(n));
+  230|   msg_setSymbol(m, 0, "test2");
+  231|   cPrint_onMessage(_c, m, "right");
+  232|   cCast_onMessage(_c, HV_CAST_BANG, 0, m, &cCast_e6GTmHwx_sendMessage);
+  233| }
+  --- Heavy_heavy.cpp:235-242
+  235| void Heavy_heavy::cMsg_DmsqjS97_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
+  236|   HvMessage *m = nullptr;
+  237|   m = HV_MESSAGE_ON_STACK(1);
+  238|   msg_init(m, 1, msg_getTimestamp(n));
+  239|   msg_setSymbol(m, 0, "test");
+  240|   cPrint_onMessage(_c, m, "right");
+  241|   cCast_onMessage(_c, HV_CAST_BANG, 0, m, &cCast_e6GTmHwx_sendMessage);
+  242| }
+  --- Heavy_heavy.cpp:265-312
+  265| int Heavy_heavy::process(float **inputBuffers, float **outputBuffers, int n) {
+  266|   while (hLp_hasData(&inQueue)) {
+  267|     hv_uint32_t numBytes = 0;
+  268|     ReceiverMessagePair *p = reinterpret_cast<ReceiverMessagePair *>(hLp_getReadBuffer(&inQueue, &numBytes));
+  269|     hv_assert(numBytes >= sizeof(ReceiverMessagePair));
+  270|     scheduleMessageForReceiver(p->receiverHash, &p->msg);
+  271|     hLp_consume(&inQueue);
+  272|   }
+  273| 
+  274|   sendBangToReceiver(0xDD21C0EB); // send to __hv_bang~ on next cycle
+  275|   const int n4 = n & ~HV_N_SIMD_MASK; // ensure that the block size is a multiple of HV_N_SIMD
+  276| 
+  277|   // temporary signal vars
+  278|   hv_bufferf_t Bf0;
+  279| 
+  280|   // input and output vars
+  281| 
+  282|   // declare and init the zero buffer
+  283|   hv_bufferf_t ZERO; __hv_zero_f(VOf(ZERO));
+  284| 
+  285|   hv_uint32_t nextBlock = blockStartTimestamp;
+  286|   for (int n = 0; n < n4; n += HV_N_SIMD) {
+  287| 
+  288|     // process all of the messages for this block
+  289|     nextBlock += HV_N_SIMD;
+  290|     while (mq_hasMessageBefore(&mq, nextBlock)) {
+  291|       MessageNode *const node = mq_peek(&mq);
+  292|       node->sendMessage(this, node->let, node->m);
+  293|       mq_pop(&mq);
+  294|     }
+  295| 
+  296|     
+  297| 
+  298|     
+  299| 
+  300|     // process all signal functions
+  301|     __hv_var_k_f(VOf(Bf0), 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f);
+  302|     __hv_sample_f(this, &sSample_fIgCYiYq, VIf(Bf0), &sSample_fIgCYiYq_sendMessage);
+  303| 
+  304|     // save output vars to output buffer
+  305|     // no output channels
+  306|   }
+  307| 
+  308|   blockStartTimestamp = nextBlock;
+  309| 
+  310|   return n4; // return the number of frames processed
+  311| 
+  312| }
+
+######## test-threshold.pd   hvcc errors=0 warnings=0
+   86|   numBytes += sSchmitt_init(&sSchmitt_xZMyBeXp, 1.0, 100.0, 0.1, 100.0);
+   87|   numBytes += cSlice_init(&cSlice_eIm8IrGj, 1, 1);
+   89|   numBytes += sVarf_init(&sVarf_AVxsK6lZ, 0.0f, 0.0f, false);
+   90|   numBytes += cDelay_init(this, &cDelay_sp65OHc5, 1.0f);
+   91|   numBytes += cDelay_init(this, &cDelay_fa5wg8sb, 500.0f);
+   92|   numBytes += cDelay_init(this, &cDelay_UdZxTyym, 1500.0f);
+   93|   numBytes += cDelay_init(this, &cDelay_IBcoSj7e, 1000.0f);
+   94|   numBytes += cDelay_init(this, &cDelay_JIvNoK3K, 100.0f);
+   97|   scheduleMessageForReceiver(0xCE5CC65B, msg_initWithBang(HV_MESSAGE_ON_STACK(1), 0));
+  243|   msg_init(m, 1, msg_getTimestamp(n));
+  284|   msg_init(m, 1, msg_getTimestamp(n));
+  323|   msg_init(m, 1, msg_getTimestamp(n));
+  364|   msg_init(m, 1, msg_getTimestamp(n));
+  403|   msg_init(m, 1, msg_getTimestamp(n));
+  415|   msg_init(m, 1, msg_getTimestamp(n));
+  423|   msg_init(m, 1, msg_getTimestamp(n));
+  431|   msg_init(m, 5, msg_getTimestamp(n));
+  465|   msg_init(m, 1, msg_getTimestamp(n));
+  473|   msg_init(m, 1, msg_getTimestamp(n));
+  481|   msg_init(m, 1, msg_getTimestamp(n));
+  501|   msg_init(m, 1, msg_getTimestamp(n));
+  521|   msg_init(m, 1, msg_getTimestamp(n));
+  541|   msg_init(m, 5, msg_getTimestamp(n));
+  553|   msg_init(m, 1, msg_getTimestamp(n));
+  561|   msg_init(m, 5, msg_getTimestamp(n));
+  --- Heavy_heavy.cpp:142-144
+  142| void Heavy_heavy::cCast_vVuVS3aQ_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  143|   cPrint_onMessage(_c, m, "trigger");
+  144| }
+  --- Heavy_heavy.cpp:146-163
+  146| void Heavy_heavy::cSwitchcase_DMl0LTCq_onMessage(HeavyContextInterface *_c, void *o, int letIn, const HvMessage *const m, void *sendMessage) {
+  147|   int msgIndex = 0;
+  148|   switch (msg_getHash(m, msgIndex)) {
+  149|     case 0x6D60E6E: { // "symbol"
+  150|       msgIndex = 1;
+  151|       break;
+  152|     }
+  153|   }
+  154|   switch (msg_getHash(m, msgIndex)) {
+  155|     case 0x3E004DAB: { // "set"
+  156|       cSlice_onMessage(_c, &Context(_c)->cSlice_eIm8IrGj, 0, m, &cSlice_eIm8IrGj_sendMessage);
+  157|       break;
+  158|     }
+  159|     default: {
+  160|       break;
+  161|     }
+  162|   }
+  163| }
+  --- Heavy_heavy.cpp:165-177
+  165| void Heavy_heavy::sSchmitt_xZMyBeXp_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  166|   switch (letIn) {
+  167|     case 0: {
+  168|       cCast_onMessage(_c, HV_CAST_BANG, 0, m, &cCast_vVuVS3aQ_sendMessage);
+  169|       break;
+  170|     }
+  171|     case 1: {
+  172|       cCast_onMessage(_c, HV_CAST_BANG, 0, m, &cCast_co6HDbxa_sendMessage);
+  173|       break;
+  174|     }
+  175|     default: return;
+  176|   }
+  177| }
+  --- Heavy_heavy.cpp:179-190
+  179| void Heavy_heavy::cSlice_eIm8IrGj_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  180|   switch (letIn) {
+  181|     case 0: {
+  182|       sSchmitt_onMessage(_c, &Context(_c)->sSchmitt_xZMyBeXp, 1, m);
+  183|       break;
+  184|     }
+  185|     case 1: {
+  186|       break;
+  187|     }
+  188|     default: return;
+  189|   }
+  190| }
+  --- Heavy_heavy.cpp:192-195
+  192| void Heavy_heavy::cVar_U3eoJOwB_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  193|   cBinop_k_onMessage(_c, NULL, HV_BINOP_EQ, 0.0f, 0, m, &cBinop_YB5Oz22X_sendMessage);
+  194|   sSchmitt_onMessage(_c, &Context(_c)->sSchmitt_xZMyBeXp, 2, m);
+  195| }
+  --- Heavy_heavy.cpp:197-199
+  197| void Heavy_heavy::cBinop_YB5Oz22X_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  198|   cVar_onMessage(_c, &Context(_c)->cVar_U3eoJOwB, 1, m, &cVar_U3eoJOwB_sendMessage);
+  199| }
+  --- Heavy_heavy.cpp:201-203
+  201| void Heavy_heavy::cCast_co6HDbxa_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  202|   cPrint_onMessage(_c, m, "rest");
+  203| }
+  --- Heavy_heavy.cpp:213-233
+  213| void Heavy_heavy::cSwitchcase_0ksho3bn_onMessage(HeavyContextInterface *_c, void *o, int letIn, const HvMessage *const m, void *sendMessage) {
+  214|   int msgIndex = 0;
+  215|   switch (msg_getHash(m, msgIndex)) {
+  216|     case 0x6D60E6E: { // "symbol"
+  217|       msgIndex = 1;
+  218|       break;
+  219|     }
+  220|   }
+  221|   switch (msg_getHash(m, msgIndex)) {
+  222|     case 0x7A5B032D: { // "stop"
+  223|       cMsg_NFfCtYPQ_sendMessage(_c, 0, m);
+  224|       break;
+  225|     }
+  226|     default: {
+  227|       cMsg_NFfCtYPQ_sendMessage(_c, 0, m);
+  228|       cDelay_onMessage(_c, &Context(_c)->cDelay_sp65OHc5, 1, m, &cDelay_sp65OHc5_sendMessage);
+  229|       cCast_onMessage(_c, HV_CAST_BANG, 0, m, &cCast_hCWparnb_sendMessage);
+  230|       break;
+  231|     }
+  232|   }
+  233| }
+  --- Heavy_heavy.cpp:240-246
+  240| void Heavy_heavy::cMsg_NFfCtYPQ_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
+  241|   HvMessage *m = nullptr;
+  242|   m = HV_MESSAGE_ON_STACK(1);
+  243|   msg_init(m, 1, msg_getTimestamp(n));
+  244|   msg_setSymbol(m, 0, "clear");
+  245|   cDelay_onMessage(_c, &Context(_c)->cDelay_sp65OHc5, 0, m, &cDelay_sp65OHc5_sendMessage);
+  246| }
+  --- Heavy_heavy.cpp:248-250
+  248| void Heavy_heavy::cCast_hCWparnb_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  249|   cDelay_onMessage(_c, &Context(_c)->cDelay_sp65OHc5, 0, m, &cDelay_sp65OHc5_sendMessage);
+  250| }
+  --- Heavy_heavy.cpp:252-272
+  252| void Heavy_heavy::cSwitchcase_2dqQxhD3_onMessage(HeavyContextInterface *_c, void *o, int letIn, const HvMessage *const m, void *sendMessage) {
+  253|   int msgIndex = 0;
+  254|   switch (msg_getHash(m, msgIndex)) {
+  255|     case 0x6D60E6E: { // "symbol"
+  256|       msgIndex = 1;
+  257|       break;
+  258|     }
+  259|   }
+  260|   switch (msg_getHash(m, msgIndex)) {
+  261|     case 0x7A5B032D: { // "stop"
+  262|       cMsg_B5nN4P9m_sendMessage(_c, 0, m);
+  263|       break;
+  264|     }
+  265|     default: {
+  266|       cMsg_B5nN4P9m_sendMessage(_c, 0, m);
+  267|       cDelay_onMessage(_c, &Context(_c)->cDelay_fa5wg8sb, 1, m, &cDelay_fa5wg8sb_sendMessage);
+  268|       cCast_onMessage(_c, HV_CAST_BANG, 0, m, &cCast_HJbbHAFo_sendMessage);
+  269|       break;
+  270|     }
+  271|   }
+  272| }
+  --- Heavy_heavy.cpp:281-287
+  281| void Heavy_heavy::cMsg_B5nN4P9m_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
+  282|   HvMessage *m = nullptr;
+  283|   m = HV_MESSAGE_ON_STACK(1);
+  284|   msg_init(m, 1, msg_getTimestamp(n));
+  285|   msg_setSymbol(m, 0, "clear");
+  286|   cDelay_onMessage(_c, &Context(_c)->cDelay_fa5wg8sb, 0, m, &cDelay_fa5wg8sb_sendMessage);
+  287| }
+  --- Heavy_heavy.cpp:289-291
+  289| void Heavy_heavy::cCast_HJbbHAFo_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  290|   cDelay_onMessage(_c, &Context(_c)->cDelay_fa5wg8sb, 0, m, &cDelay_fa5wg8sb_sendMessage);
+  291| }
+  --- Heavy_heavy.cpp:293-313
+  293| void Heavy_heavy::cSwitchcase_g9WCuzce_onMessage(HeavyContextInterface *_c, void *o, int letIn, const HvMessage *const m, void *sendMessage) {
+  294|   int msgIndex = 0;
+  295|   switch (msg_getHash(m, msgIndex)) {
+  296|     case 0x6D60E6E: { // "symbol"
+  297|       msgIndex = 1;
+  298|       break;
+  299|     }
+  300|   }
+  301|   switch (msg_getHash(m, msgIndex)) {
+  302|     case 0x7A5B032D: { // "stop"
+  303|       cMsg_4FXS5J1g_sendMessage(_c, 0, m);
+  304|       break;
+  305|     }
+  306|     default: {
+  307|       cMsg_4FXS5J1g_sendMessage(_c, 0, m);
+  308|       cDelay_onMessage(_c, &Context(_c)->cDelay_UdZxTyym, 1, m, &cDelay_UdZxTyym_sendMessage);
+  309|       cCast_onMessage(_c, HV_CAST_BANG, 0, m, &cCast_IyCYVFxL_sendMessage);
+  310|       break;
+  311|     }
+  312|   }
+  313| }
+  --- Heavy_heavy.cpp:320-326
+  320| void Heavy_heavy::cMsg_4FXS5J1g_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
+  321|   HvMessage *m = nullptr;
+  322|   m = HV_MESSAGE_ON_STACK(1);
+  323|   msg_init(m, 1, msg_getTimestamp(n));
+  324|   msg_setSymbol(m, 0, "clear");
+  325|   cDelay_onMessage(_c, &Context(_c)->cDelay_UdZxTyym, 0, m, &cDelay_UdZxTyym_sendMessage);
+  326| }
+  --- Heavy_heavy.cpp:328-330
+  328| void Heavy_heavy::cCast_IyCYVFxL_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  329|   cDelay_onMessage(_c, &Context(_c)->cDelay_UdZxTyym, 0, m, &cDelay_UdZxTyym_sendMessage);
+  330| }
+  --- Heavy_heavy.cpp:332-352
+  332| void Heavy_heavy::cSwitchcase_ncKlpoen_onMessage(HeavyContextInterface *_c, void *o, int letIn, const HvMessage *const m, void *sendMessage) {
+  333|   int msgIndex = 0;
+  334|   switch (msg_getHash(m, msgIndex)) {
+  335|     case 0x6D60E6E: { // "symbol"
+  336|       msgIndex = 1;
+  337|       break;
+  338|     }
+  339|   }
+  340|   switch (msg_getHash(m, msgIndex)) {
+  341|     case 0x7A5B032D: { // "stop"
+  342|       cMsg_pTRLwTzh_sendMessage(_c, 0, m);
+  343|       break;
+  344|     }
+  345|     default: {
+  346|       cMsg_pTRLwTzh_sendMessage(_c, 0, m);
+  347|       cDelay_onMessage(_c, &Context(_c)->cDelay_IBcoSj7e, 1, m, &cDelay_IBcoSj7e_sendMessage);
+  348|       cCast_onMessage(_c, HV_CAST_BANG, 0, m, &cCast_X0vewJvb_sendMessage);
+  349|       break;
+  350|     }
+  351|   }
+  352| }
+  --- Heavy_heavy.cpp:361-367
+  361| void Heavy_heavy::cMsg_pTRLwTzh_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
+  362|   HvMessage *m = nullptr;
+  363|   m = HV_MESSAGE_ON_STACK(1);
+  364|   msg_init(m, 1, msg_getTimestamp(n));
+  365|   msg_setSymbol(m, 0, "clear");
+  366|   cDelay_onMessage(_c, &Context(_c)->cDelay_IBcoSj7e, 0, m, &cDelay_IBcoSj7e_sendMessage);
+  367| }
+  --- Heavy_heavy.cpp:369-371
+  369| void Heavy_heavy::cCast_X0vewJvb_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  370|   cDelay_onMessage(_c, &Context(_c)->cDelay_IBcoSj7e, 0, m, &cDelay_IBcoSj7e_sendMessage);
+  371| }
+  --- Heavy_heavy.cpp:373-393
+  373| void Heavy_heavy::cSwitchcase_Hw0ugobz_onMessage(HeavyContextInterface *_c, void *o, int letIn, const HvMessage *const m, void *sendMessage) {
+  374|   int msgIndex = 0;
+  375|   switch (msg_getHash(m, msgIndex)) {
+  376|     case 0x6D60E6E: { // "symbol"
+  377|       msgIndex = 1;
+  378|       break;
+  379|     }
+  380|   }
+  381|   switch (msg_getHash(m, msgIndex)) {
+  382|     case 0x7A5B032D: { // "stop"
+  383|       cMsg_rL2UBl8X_sendMessage(_c, 0, m);
+  384|       break;
+  385|     }
+  386|     default: {
+  387|       cMsg_rL2UBl8X_sendMessage(_c, 0, m);
+  388|       cDelay_onMessage(_c, &Context(_c)->cDelay_JIvNoK3K, 1, m, &cDelay_JIvNoK3K_sendMessage);
+  389|       cCast_onMessage(_c, HV_CAST_BANG, 0, m, &cCast_jIS1dWYT_sendMessage);
+  390|       break;
+  391|     }
+  392|   }
+  393| }
+  --- Heavy_heavy.cpp:400-406
+  400| void Heavy_heavy::cMsg_rL2UBl8X_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
+  401|   HvMessage *m = nullptr;
+  402|   m = HV_MESSAGE_ON_STACK(1);
+  403|   msg_init(m, 1, msg_getTimestamp(n));
+  404|   msg_setSymbol(m, 0, "clear");
+  405|   cDelay_onMessage(_c, &Context(_c)->cDelay_JIvNoK3K, 0, m, &cDelay_JIvNoK3K_sendMessage);
+  406| }
+  --- Heavy_heavy.cpp:408-410
+  408| void Heavy_heavy::cCast_jIS1dWYT_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  409|   cDelay_onMessage(_c, &Context(_c)->cDelay_JIvNoK3K, 0, m, &cDelay_JIvNoK3K_sendMessage);
+  410| }
+  --- Heavy_heavy.cpp:412-418
+  412| void Heavy_heavy::cMsg_B6ROamK2_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
+  413|   HvMessage *m = nullptr;
+  414|   m = HV_MESSAGE_ON_STACK(1);
+  415|   msg_init(m, 1, msg_getTimestamp(n));
+  416|   msg_setFloat(m, 0, 1.0f);
+  417|   cVar_onMessage(_c, &Context(_c)->cVar_U3eoJOwB, 0, m, &cVar_U3eoJOwB_sendMessage);
+  418| }
+  --- Heavy_heavy.cpp:420-426
+  420| void Heavy_heavy::cMsg_PlJWKaKD_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
+  421|   HvMessage *m = nullptr;
+  422|   m = HV_MESSAGE_ON_STACK(1);
+  423|   msg_init(m, 1, msg_getTimestamp(n));
+  424|   msg_setFloat(m, 0, 0.0f);
+  425|   cVar_onMessage(_c, &Context(_c)->cVar_U3eoJOwB, 0, m, &cVar_U3eoJOwB_sendMessage);
+  426| }
+  --- Heavy_heavy.cpp:462-468
+  462| void Heavy_heavy::cMsg_uICxDDMR_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
+  463|   HvMessage *m = nullptr;
+  464|   m = HV_MESSAGE_ON_STACK(1);
+  465|   msg_init(m, 1, msg_getTimestamp(n));
+  466|   msg_setFloat(m, 0, 1.0f);
+  467|   sVarf_onMessage(_c, &Context(_c)->sVarf_AVxsK6lZ, m);
+  468| }
+  --- Heavy_heavy.cpp:470-476
+  470| void Heavy_heavy::cMsg_NwFf7L8N_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
+  471|   HvMessage *m = nullptr;
+  472|   m = HV_MESSAGE_ON_STACK(1);
+  473|   msg_init(m, 1, msg_getTimestamp(n));
+  474|   msg_setFloat(m, 0, 0.0f);
+  475|   sVarf_onMessage(_c, &Context(_c)->sVarf_AVxsK6lZ, m);
+  476| }
+  --- Heavy_heavy.cpp:478-484
+  478| void Heavy_heavy::cMsg_Xfx46Ora_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
+  479|   HvMessage *m = nullptr;
+  480|   m = HV_MESSAGE_ON_STACK(1);
+  481|   msg_init(m, 1, msg_getTimestamp(n));
+  482|   msg_setFloat(m, 0, 0.0f);
+  483|   sVarf_onMessage(_c, &Context(_c)->sVarf_AVxsK6lZ, m);
+  484| }
+  --- Heavy_heavy.cpp:498-504
+  498| void Heavy_heavy::cMsg_QbSAhtfR_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
+  499|   HvMessage *m = nullptr;
+  500|   m = HV_MESSAGE_ON_STACK(1);
+  501|   msg_init(m, 1, msg_getTimestamp(n));
+  502|   msg_setFloat(m, 0, 1.0f);
+  503|   sVarf_onMessage(_c, &Context(_c)->sVarf_AVxsK6lZ, m);
+  504| }
+  --- Heavy_heavy.cpp:518-524
+  518| void Heavy_heavy::cMsg_mMZMmPq9_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
+  519|   HvMessage *m = nullptr;
+  520|   m = HV_MESSAGE_ON_STACK(1);
+  521|   msg_init(m, 1, msg_getTimestamp(n));
+  522|   msg_setFloat(m, 0, 10.0f);
+  523|   sVarf_onMessage(_c, &Context(_c)->sVarf_AVxsK6lZ, m);
+  524| }
+  --- Heavy_heavy.cpp:550-556
+  550| void Heavy_heavy::cMsg_MgJMWwQ5_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
+  551|   HvMessage *m = nullptr;
+  552|   m = HV_MESSAGE_ON_STACK(1);
+  553|   msg_init(m, 1, msg_getTimestamp(n));
+  554|   msg_setFloat(m, 0, 0.0f);
+  555|   sVarf_onMessage(_c, &Context(_c)->sVarf_AVxsK6lZ, m);
+  556| }
+  --- Heavy_heavy.cpp:590-637
+  590| int Heavy_heavy::process(float **inputBuffers, float **outputBuffers, int n) {
+  591|   while (hLp_hasData(&inQueue)) {
+  592|     hv_uint32_t numBytes = 0;
+  593|     ReceiverMessagePair *p = reinterpret_cast<ReceiverMessagePair *>(hLp_getReadBuffer(&inQueue, &numBytes));
+  594|     hv_assert(numBytes >= sizeof(ReceiverMessagePair));
+  595|     scheduleMessageForReceiver(p->receiverHash, &p->msg);
+  596|     hLp_consume(&inQueue);
+  597|   }
+  598| 
+  599|   sendBangToReceiver(0xDD21C0EB); // send to __hv_bang~ on next cycle
+  600|   const int n4 = n & ~HV_N_SIMD_MASK; // ensure that the block size is a multiple of HV_N_SIMD
+  601| 
+  602|   // temporary signal vars
+  603|   hv_bufferf_t Bf0;
+  604| 
+  605|   // input and output vars
+  606| 
+  607|   // declare and init the zero buffer
+  608|   hv_bufferf_t ZERO; __hv_zero_f(VOf(ZERO));
+  609| 
+  610|   hv_uint32_t nextBlock = blockStartTimestamp;
+  611|   for (int n = 0; n < n4; n += HV_N_SIMD) {
+  612| 
+  613|     // process all of the messages for this block
+  614|     nextBlock += HV_N_SIMD;
+  615|     while (mq_hasMessageBefore(&mq, nextBlock)) {
+  616|       MessageNode *const node = mq_peek(&mq);
+  617|       node->sendMessage(this, node->let, node->m);
+  618|       mq_pop(&mq);
+  619|     }
+  620| 
+  621|     
+  622| 
+  623|     
+  624| 
+  625|     // process all signal functions
+  626|     __hv_varread_f(&sVarf_AVxsK6lZ, VOf(Bf0));
+  627|     __hv_schmitt_f(this, &sSchmitt_xZMyBeXp, VIf(Bf0), &sSchmitt_xZMyBeXp_sendMessage);
+  628| 
+  629|     // save output vars to output buffer
+  630|     // no output channels
+  631|   }
+  632| 
+  633|   blockStartTimestamp = nextBlock;
+  634| 
+  635|   return n4; // return the number of frames processed
+  636| 
+  637| }

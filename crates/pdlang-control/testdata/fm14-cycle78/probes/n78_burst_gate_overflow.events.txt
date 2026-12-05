@@ -1,0 +1,24 @@
+# n78 (NEGATIVE): p78a's shape with `<= 40` (a 40-message burst at ts 0) and `pipe 100`: 10 of the burst pass the
+# `% 4` gate at ONE ts, so hvcc's 9th Sched on the pipe trips hv_assert at ts 0. T = 0 (period 250 ms). 20 x 480
+# samples.
+send T 0 0
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480

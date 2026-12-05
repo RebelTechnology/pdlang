@@ -1,0 +1,1618 @@
+hvcc sources quoted by harness/control_timed_model.py (cycle 44, w2-timedmodel).
+Checkout: /work/crew/workspace/owl-hvcc-migration/upstream/hvcc  (git 6fa166d)
+
+##### 1. the libs/pd abstractions of the six timed targets
+
+=== hvcc/interpreters/pd2hv/libs/pd/delay.pd:1-26
+    1  #N canvas 362 256 269 251 10;
+    2  #X obj 21 20 inlet;
+    3  #X obj 144 20 inlet;
+    4  #X obj 21 221 outlet;
+    5  #X text 67 221 @hv_arg \$1 delay float 0 false;
+    6  #N canvas 0 22 450 300 @hv_obj 0;
+    7  #X obj 179 47 inlet;
+    8  #X obj 275 124 outlet;
+    9  #X obj 209 124 outlet;
+   10  #X restore 21 43 pd @hv_obj __switchcase stop;
+   11  #X msg 21 149 clear;
+   12  #N canvas 377 209 450 300 @hv_obj 0;
+   13  #X obj 152 38 inlet;
+   14  #X obj 261 44 inlet;
+   15  #X obj 199 177 outlet;
+   16  #X restore 21 196 pd @hv_obj __delay \$1;
+   17  #X obj 186 67 t b a a;
+   18  #X connect 0 0 4 0;
+   19  #X connect 1 0 6 1;
+   20  #X connect 4 0 5 0;
+   21  #X connect 4 1 7 0;
+   22  #X connect 5 0 6 0;
+   23  #X connect 6 0 2 0;
+   24  #X connect 7 0 6 0;
+   25  #X connect 7 1 6 1;
+   26  #X connect 7 2 5 0;
+
+=== hvcc/interpreters/pd2hv/libs/pd/del.pd:1-9
+    1  #N canvas 66 332 226 143 10;
+    2  #X obj 13 16 inlet;
+    3  #X obj 58 16 inlet;
+    4  #X obj 13 67 outlet;
+    5  #X text 12 94 @hv_arg \$1 delay float 0 false;
+    6  #X obj 13 42 delay \$1;
+    7  #X connect 0 0 4 0;
+    8  #X connect 1 0 4 1;
+    9  #X connect 4 0 2 0;
+
+=== hvcc/interpreters/pd2hv/libs/pd/pipe.pd:1-13
+    1  #N canvas 715 492 262 117 10;
+    2  #X obj 14 16 inlet;
+    3  #X obj 137 16 inlet;
+    4  #X obj 14 62 outlet;
+    5  #X text 12 87 @hv_arg \$1 delay float 0 false;
+    6  #N canvas 377 209 450 300 @hv_obj 0;
+    7  #X obj 152 38 inlet;
+    8  #X obj 261 44 inlet;
+    9  #X obj 199 177 outlet;
+   10  #X restore 14 39 pd @hv_obj __delay \$1;
+   11  #X connect 0 0 4 0;
+   12  #X connect 1 0 4 1;
+   13  #X connect 4 0 2 0;
+
+=== hvcc/interpreters/pd2hv/libs/pd/metro.pd:1-49
+    1  #N canvas 115 218 483 232 10;
+    2  #X obj 62 50 inlet;
+    3  #X obj 255 7 inlet;
+    4  #X obj 62 205 outlet;
+    5  #X text 112 206 @hv_arg \$1 period float 1000 false;
+    6  #N canvas 0 22 450 300 @hv_obj 0;
+    7  #X obj 158 79 inlet;
+    8  #X obj 173 183 outlet;
+    9  #X obj 275 180 outlet;
+   10  #X obj 116 183 outlet;
+   11  #X restore 62 76 pd @hv_obj __switchcase 0 stop;
+   12  #X msg 150 145 clear;
+   13  #X obj 62 175 t a a;
+   14  #N canvas 0 22 450 300 @hv_obj 0;
+   15  #X obj 133 43 inlet;
+   16  #X obj 197 44 inlet;
+   17  #X obj 179 240 outlet;
+   18  #X obj 272 47 inlet;
+   19  #X restore 150 175 pd @hv_obj __delay;
+   20  #X obj 62 122 bang;
+   21  #X obj 62 145 t a a;
+   22  #X text 264 162 minimum period is set to one sample;
+   23  #X obj 255 145 max 1;
+   24  #X obj 292 76 samplerate~;
+   25  #X obj 292 99 / 1000;
+   26  #X obj 255 123 *;
+   27  #X obj 255 76 f \$1;
+   28  #X obj 265 52 t a a;
+   29  #X obj 265 29 loadbang;
+   30  #X connect 0 0 4 0;
+   31  #X connect 1 0 15 0;
+   32  #X connect 4 0 5 0;
+   33  #X connect 4 1 5 0;
+   34  #X connect 4 2 8 0;
+   35  #X connect 5 0 7 0;
+   36  #X connect 6 0 2 0;
+   37  #X connect 6 1 7 0;
+   38  #X connect 7 0 6 0;
+   39  #X connect 8 0 9 0;
+   40  #X connect 9 0 6 0;
+   41  #X connect 9 1 5 0;
+   42  #X connect 11 0 7 2;
+   43  #X connect 12 0 13 0;
+   44  #X connect 13 0 14 1;
+   45  #X connect 14 0 11 0;
+   46  #X connect 15 0 14 0;
+   47  #X connect 16 0 15 0;
+   48  #X connect 16 1 12 0;
+   49  #X connect 17 0 16 0;
+
+=== hvcc/interpreters/pd2hv/libs/pd/timer.pd:1-36
+    1  #N canvas 192 130 288 304 10;
+    2  #X obj 24 23 inlet, f 6;
+    3  #X obj 136 23 inlet;
+    4  #X obj 83 272 outlet;
+    5  #N canvas 0 22 450 300 @hv_obj 0;
+    6  #X obj 145 62 inlet;
+    7  #X obj 150 127 outlet;
+    8  #X restore 24 115 pd @hv_obj system;
+    9  #X msg 24 85 currentTime;
+   10  #X obj 82 161 -;
+   11  #N canvas 0 22 450 300 @hv_obj 0;
+   12  #X obj 145 62 inlet;
+   13  #X obj 150 127 outlet;
+   14  #X restore 136 115 pd @hv_obj system;
+   15  #X msg 136 85 currentTime;
+   16  #X obj 83 247 /;
+   17  #X obj 136 53 t a a;
+   18  #N canvas 0 22 450 300 @hv_obj 0;
+   19  #X obj 145 62 inlet;
+   20  #X obj 150 127 outlet;
+   21  #X restore 163 177 pd @hv_obj system;
+   22  #X msg 163 147 samplerate;
+   23  #X obj 163 207 / 1000;
+   24  #X connect 0 0 4 0;
+   25  #X connect 1 0 9 0;
+   26  #X connect 3 0 5 1;
+   27  #X connect 4 0 3 0;
+   28  #X connect 5 0 8 0;
+   29  #X connect 6 0 5 0;
+   30  #X connect 7 0 6 0;
+   31  #X connect 8 0 2 0;
+   32  #X connect 9 0 7 0;
+   33  #X connect 9 1 11 0;
+   34  #X connect 10 0 12 0;
+   35  #X connect 11 0 10 0;
+   36  #X connect 12 0 8 1;
+
+=== hvcc/interpreters/pd2hv/libs/pd/line.pd:1-121
+    1  #N canvas 300 23 663 743 10;
+    2  #X obj 118 709 outlet;
+    3  #X obj 22 17 inlet target;
+    4  #X obj 452 120 samplerate~;
+    5  #X obj 437 317 / 1000;
+    6  #X obj 437 293 *;
+    7  #X obj 118 409 metro 20;
+    8  #X obj 464 341 *;
+    9  #X obj 465 363 / 1000;
+   10  #X obj 118 449 f;
+   11  #X obj 148 449 -;
+   12  #X msg 118 378 1;
+   13  #X obj 118 509 sel 0 1;
+   14  #X msg 174 569 0;
+   15  #X obj 118 479 <= 0;
+   16  #X obj 159 649 +;
+   17  #X obj 371 287 / 20;
+   18  #X obj 270 457 /;
+   19  #X obj 371 263 t f f;
+   20  #X obj 190 276 t f f;
+   21  #X obj 137 539 t b b;
+   22  #X text 482 316 num samples to target;
+   23  #X text 295 460 slope;
+   24  #X obj 214 709 +;
+   25  #X text 469 397 next output value;
+   26  #X obj 452 142 t a a;
+   27  #X obj 22 47 route stop set;
+   28  #X msg 22 232 0;
+   29  #X obj 165 202 inlet ramp;
+   30  #X obj 373 17 inlet grain;
+   31  #X text 284 691 @hv_arg \$1 initial_value float 0 false;
+   32  #X text 284 707 @hv_arg \$2 grain float 20 false;
+   33  #X obj 150 232 f 0;
+   34  #X msg 103 93 0;
+   35  #X obj 373 120 f \$2;
+   36  #X obj 373 70 max 0;
+   37  #X obj 373 143 sel 0;
+   38  #X msg 373 167 20;
+   39  #X obj 432 397 f \$1;
+   40  #X obj 137 569 f;
+   41  #X obj 118 649 f \$1;
+   42  #X obj 62 187 t f b;
+   43  #X obj 190 306 -;
+   44  #X obj 174 597 t a a;
+   45  #X obj 174 621 t a a;
+   46  #X obj 195 458 t a a b;
+   47  #X obj 373 193 t a a a;
+   48  #X obj 118 679 t a a;
+   49  #X obj 413 96 t a a a;
+   50  #X obj 137 114 unpack f f;
+   51  #X obj 103 70 t b b a b;
+   52  #X obj 413 71 loadbang;
+   53  #X connect 1 0 25 0;
+   54  #X connect 2 0 24 0;
+   55  #X connect 3 0 8 1;
+   56  #X connect 4 0 3 0;
+   57  #X connect 5 0 8 0;
+   58  #X connect 6 0 7 0;
+   59  #X connect 7 0 9 1;
+   60  #X connect 8 0 9 0;
+   61  #X connect 8 0 13 0;
+   62  #X connect 9 0 8 1;
+   63  #X connect 10 0 5 0;
+   64  #X connect 11 0 39 0;
+   65  #X connect 11 1 19 0;
+   66  #X connect 12 0 42 0;
+   67  #X connect 13 0 11 0;
+   68  #X connect 14 0 39 1;
+   69  #X connect 15 0 16 1;
+   70  #X connect 16 0 43 0;
+   71  #X connect 17 0 15 0;
+   72  #X connect 17 1 4 0;
+   73  #X connect 18 0 41 0;
+   74  #X connect 18 1 38 1;
+   75  #X connect 19 0 38 0;
+   76  #X connect 19 1 12 0;
+   77  #X connect 22 0 37 0;
+   78  #X connect 24 0 4 1;
+   79  #X connect 24 1 6 1;
+   80  #X connect 25 0 26 0;
+   81  #X connect 25 1 40 0;
+   82  #X connect 25 2 49 0;
+   83  #X connect 26 0 5 0;
+   84  #X connect 27 0 31 1;
+   85  #X connect 28 0 34 0;
+   86  #X connect 31 0 17 0;
+   87  #X connect 32 0 31 1;
+   88  #X connect 33 0 35 0;
+   89  #X connect 34 0 33 0;
+   90  #X connect 35 0 36 0;
+   91  #X connect 35 1 45 0;
+   92  #X connect 36 0 45 0;
+   93  #X connect 37 0 41 1;
+   94  #X connect 38 0 39 0;
+   95  #X connect 39 0 14 0;
+   96  #X connect 39 0 46 0;
+   97  #X connect 40 0 44 0;
+   98  #X connect 40 1 26 0;
+   99  #X connect 41 0 16 0;
+  100  #X connect 42 0 43 0;
+  101  #X connect 42 1 5 0;
+  102  #X connect 43 0 14 1;
+  103  #X connect 43 1 22 1;
+  104  #X connect 44 0 39 1;
+  105  #X connect 44 1 22 0;
+  106  #X connect 44 2 12 0;
+  107  #X connect 45 0 5 1;
+  108  #X connect 45 1 15 1;
+  109  #X connect 45 2 6 0;
+  110  #X connect 46 0 0 0;
+  111  #X connect 46 1 22 0;
+  112  #X connect 47 0 33 0;
+  113  #X connect 47 1 37 0;
+  114  #X connect 47 2 2 0;
+  115  #X connect 48 0 18 0;
+  116  #X connect 48 1 17 0;
+  117  #X connect 49 0 32 0;
+  118  #X connect 49 1 10 0;
+  119  #X connect 49 2 48 0;
+  120  #X connect 49 3 31 0;
+  121  #X connect 50 0 47 0;
+
+=== hvcc/interpreters/pd2hv/libs/pd/loadbang.pd:1-5
+    1  #N canvas 880 53 226 80 10;
+    2  #X obj 12 11 r __hv_init \$1;
+    3  #X obj 12 34 outlet;
+    4  #X text 12 58 @hv_arg \$1 priority int 0 false;
+    5  #X connect 0 0 1 0;
+
+=== hvcc/interpreters/pd2hv/libs/pd/samplerate~.pd:1-11
+    1  #N canvas 698 370 281 258 10;
+    2  #X obj 19 11 inlet;
+    3  #X obj 19 84 outlet;
+    4  #X msg 19 35 samplerate;
+    5  #N canvas 0 22 450 300 @hv_obj 0;
+    6  #X obj 119 57 inlet;
+    7  #X obj 119 97 outlet;
+    8  #X restore 19 59 pd @hv_obj system;
+    9  #X connect 0 0 2 0;
+   10  #X connect 2 0 3 0;
+   11  #X connect 3 0 1 0;
+
+=== hvcc/interpreters/pd2hv/libs/pd/bang.pd:1-9
+    1  #N canvas 638 45 161 94 10;
+    2  #X obj 9 10 inlet -->;
+    3  #N canvas 0 22 450 300 @hv_obj 0;
+    4  #X obj 143 44 inlet;
+    5  #X obj 146 94 outlet;
+    6  #X restore 9 33 pd @hv_obj __cast_b;
+    7  #X obj 9 57 outlet -->;
+    8  #X connect 0 0 1 0;
+    9  #X connect 1 0 2 0;
+
+=== hvcc/interpreters/pd2hv/libs/pd/f.pd:1-13
+    1  #N canvas 0 149 210 157 10;
+    2  #X text 11 119 @hv_arg \$1 k float 0 false;
+    3  #N canvas 0 22 183 125 @hv_obj 0;
+    4  #X obj 78 24 inlet;
+    5  #X obj 19 66 outlet;
+    6  #X obj 19 24 inlet;
+    7  #X restore 13 60 pd @hv_obj __var \$1;
+    8  #X obj 13 90 outlet;
+    9  #X obj 13 20 inlet -->;
+   10  #X obj 124 20 inlet -->;
+   11  #X connect 1 0 2 0;
+   12  #X connect 3 0 1 0;
+   13  #X connect 4 0 1 1;
+
+=== hvcc/interpreters/pd2hv/libs/pd/print.pd:1-7
+    1  #N canvas 801 225 258 123 10;
+    2  #N canvas 0 22 450 300 @hv_obj 0;
+    3  #X obj 46 72 inlet;
+    4  #X restore 21 51 pd @hv_obj print \$1;
+    5  #X obj 21 21 inlet;
+    6  #X text 19 83 @hv_arg \$1 label string print false;
+    7  #X connect 1 0 0 0;
+
+##### 2. the primitives they end in
+
+=== hvcc/generators/ir2c/static/HvControlDelay.h:20-31   (8 slots)
+   20  #define __HV_DELAY_MAX_MESSAGES 8
+   21  
+   22  #include "HvHeavyInternal.h"
+   23  
+   24  #ifdef __cplusplus
+   25  extern "C" {
+   26  #endif
+   27  
+   28  typedef struct ControlDelay {
+   29    hv_uint32_t delay; // delay in samples
+   30    HvMessage *msgs[__HV_DELAY_MAX_MESSAGES];
+   31  } ControlDelay;
+
+=== hvcc/generators/ir2c/static/HvControlDelay.c:19-92   (__delay: flush (slot order, ts := now), clear, schedule ts+delay; inlet 1 ms, inlet 2 samples)
+   19  hv_size_t cDelay_init(HeavyContextInterface *_c, ControlDelay *o, float delayMs) {
+   20    o->delay = hv_millisecondsToSamples(_c, delayMs);
+   21    hv_memclear(o->msgs, __HV_DELAY_MAX_MESSAGES*sizeof(HvMessage *));
+   22    return 0;
+   23  }
+   24  
+   25  void cDelay_onMessage(HeavyContextInterface *_c, ControlDelay *o, int letIn, const HvMessage *m,
+   26      void (*sendMessage)(HeavyContextInterface *, int, const HvMessage *)) {
+   27    switch (letIn) {
+   28      case 0: {
+   29        if (msg_compareSymbol(m, 0, "flush")) {
+   30          // send all messages immediately
+   31          for (int i = 0; i < __HV_DELAY_MAX_MESSAGES; i++) {
+   32            HvMessage *n = o->msgs[i];
+   33            if (n != NULL) {
+   34              msg_setTimestamp(n, msg_getTimestamp(m)); // update the timestamp to now
+   35              sendMessage(_c, 0, n); // send the message
+   36              hv_cancelMessage(_c, n, sendMessage); // then clear it
+   37              // NOTE(mhroth): there may be a problem here if a flushed message causes a clear message to return
+   38              // to this object in the same step
+   39            }
+   40          }
+   41          hv_memclear(o->msgs, __HV_DELAY_MAX_MESSAGES*sizeof(HvMessage *));
+   42        } else if (msg_compareSymbol(m, 0, "clear")) {
+   43          // cancel (clear) all (pending) messages
+   44          for (int i = 0; i < __HV_DELAY_MAX_MESSAGES; i++) {
+   45            HvMessage *n = o->msgs[i];
+   46            if (n != NULL) {
+   47              hv_cancelMessage(_c, n, sendMessage);
+   48            }
+   49          }
+   50          hv_memclear(o->msgs, __HV_DELAY_MAX_MESSAGES*sizeof(HvMessage *));
+   51        } else {
+   52          hv_uint32_t ts = msg_getTimestamp(m);
+   53          msg_setTimestamp((HvMessage *) m, ts+o->delay); // update the timestamp to set the delay
+   54          int i;
+   55          for (i = 0; i < __HV_DELAY_MAX_MESSAGES; i++) {
+   56            if (o->msgs[i] == NULL) {
+   57              o->msgs[i] = hv_scheduleMessageForObject(_c, m, sendMessage, 0);
+   58              break;
+   59            }
+   60          }
+   61          hv_assert((i < __HV_DELAY_MAX_MESSAGES) && // scheduled message limit reached
+   62              "[__delay] cannot track any more messages. Try increasing the size of __HV_DELAY_MAX_MESSAGES.");
+   63          msg_setTimestamp((HvMessage *) m, ts); // return to the original timestamp
+   64        }
+   65        break;
+   66      }
+   67      case 1: {
+   68        if (msg_isFloat(m,0)) {
+   69          // set delay in milliseconds (cannot be negative!)
+   70          o->delay = hv_millisecondsToSamples(_c, msg_getFloat(m,0));
+   71        }
+   72        break;
+   73      }
+   74      case 2: {
+   75        if (msg_isFloat(m,0)) {
+   76          // set delay in samples (cannot be negative!)
+   77          o->delay = (hv_uint32_t) hv_max_f(0.0f, msg_getFloat(m,0));
+   78        }
+   79        break;
+   80      }
+   81      default: break;
+   82    }
+   83  }
+   84  
+   85  void cDelay_clearExecutingMessage(ControlDelay *o, const HvMessage *m) {
+   86    for (int i = 0; i < __HV_DELAY_MAX_MESSAGES; ++i) {
+   87      if (o->msgs[i] == m) {
+   88        o->msgs[i] = NULL;
+   89        break;
+   90      }
+   91    }
+   92  }
+
+=== hvcc/generators/ir2c/ControlDelay.py:38-77   (init {float(delay)}f; the scheduled message's sendMessage clears its slot first)
+   38      def get_C_init(cls, obj_type: str, obj_id: str, args: Dict) -> List[str]:
+   39          return [
+   40              "{0}_init(this, &{0}_{1}, {2}f);".format(
+   41                  cls.preamble,
+   42                  obj_id,
+   43                  float(args["delay"]))
+   44          ]
+   45  
+   46      @classmethod
+   47      def get_C_free(cls, obj_type: str, obj_id: str, args: Dict) -> List[str]:
+   48          return []  # no need to free any control binop objects
+   49  
+   50      @classmethod
+   51      def get_C_onMessage(cls, obj_type: str, obj_id: str, inlet_index: int, args: Dict) -> List[str]:
+   52          return [
+   53              "{0}_onMessage(_c, &Context(_c)->{0}_{1}, {2}, m, "
+   54              "&{0}_{1}_sendMessage);".format(
+   55                  cls.preamble,
+   56                  obj_id,
+   57                  inlet_index)
+   58          ]
+   59  
+   60      @classmethod
+   61      def get_C_impl(
+   62          cls,
+   63          obj_type: str,
+   64          obj_id: str,
+   65          on_message_list: List[List[IROnMessage]],
+   66          get_obj_class: Callable,
+   67          objects: Dict[str, IRObjectdict],
+   68          args: Dict
+   69      ) -> List[str]:
+   70          send_message_list = [
+   71              f"cDelay_{obj_id}_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const m) {{"
+   72          ]
+   73          send_message_list.append(f"cDelay_clearExecutingMessage(&Context(_c)->cDelay_{obj_id}, m);")
+   74          send_message_list.extend(
+   75              cls._get_on_message_list(on_message_list[0], get_obj_class, objects))
+   76          send_message_list.append("}")  # end function
+   77          return send_message_list
+
+=== hvcc/generators/ir2c/static/HvControlSystem.c:19-46   (system: samplerate, currentTime = (float) ts)
+   19  void cSystem_onMessage(HeavyContextInterface *_c, void *o, int letIn, const HvMessage *m,
+   20      void (*sendMessage)(HeavyContextInterface *, int, const HvMessage *)) {
+   21  
+   22    HvMessage *n = HV_MESSAGE_ON_STACK(1);
+   23    if (msg_compareSymbol(m, 0, "samplerate")) {
+   24  
+   25      msg_initWithFloat(n, msg_getTimestamp(m), (float) hv_getSampleRate(_c));
+   26    } else if (msg_compareSymbol(m, 0, "numInputChannels")) {
+   27      msg_initWithFloat(n, msg_getTimestamp(m), (float) hv_getNumInputChannels(_c));
+   28    } else if (msg_compareSymbol(m, 0, "numOutputChannels")) {
+   29      msg_initWithFloat(n, msg_getTimestamp(m), (float) hv_getNumOutputChannels(_c));
+   30    } else if (msg_compareSymbol(m, 0, "currentTime")) {
+   31      msg_initWithFloat(n, msg_getTimestamp(m), (float) msg_getTimestamp(m));
+   32    } else if (msg_compareSymbol(m, 0, "table")) {
+   33      // NOTE(mhroth): no need to check message format for symbols as table lookup will fail otherwise
+   34      HvTable *table = hv_table_get(_c, msg_getHash(m,1));
+   35      if (table != NULL) {
+   36        if (msg_compareSymbol(m, 2, "length")) {
+   37          msg_initWithFloat(n, msg_getTimestamp(m), (float) hTable_getLength(table));
+   38        } else if (msg_compareSymbol(m, 2, "size")) {
+   39          msg_initWithFloat(n, msg_getTimestamp(m), (float) hTable_getSize(table));
+   40        } else if (msg_compareSymbol(m, 2, "head")) {
+   41          msg_initWithFloat(n, msg_getTimestamp(m), (float) hTable_getHead(table));
+   42        } else return;
+   43      } else return;
+   44    } else return;
+   45    sendMessage(_c, 0, n);
+   46  }
+
+=== hvcc/generators/ir2c/static/HvControlVar.c:35-83   (__var (f / float / number box))
+   35  void cVar_onMessage(HeavyContextInterface *_c, ControlVar *o, int letIn, const HvMessage *m,
+   36      void (*sendMessage)(HeavyContextInterface *, int, const HvMessage *)) {
+   37    switch (letIn) {
+   38      case 0: {
+   39        switch (msg_getType(m,0)) {
+   40          case HV_MSG_BANG: {
+   41            HvMessage *n = HV_MESSAGE_ON_STACK(1);
+   42            if (o->e.type == HV_MSG_FLOAT) msg_initWithFloat(n, msg_getTimestamp(m), o->e.data.f);
+   43            else if (o->e.type == HV_MSG_HASH) msg_initWithHash(n, msg_getTimestamp(m), o->e.data.h);
+   44            else return;
+   45            sendMessage(_c, 0, n);
+   46            break;
+   47          }
+   48          case HV_MSG_FLOAT: {
+   49            o->e.type = HV_MSG_FLOAT;
+   50            o->e.data.f = msg_getFloat(m,0);
+   51            sendMessage(_c, 0, m);
+   52            break;
+   53          }
+   54          case HV_MSG_SYMBOL:
+   55          case HV_MSG_HASH: {
+   56            o->e.type = HV_MSG_HASH;
+   57            o->e.data.h = msg_getHash(m,0);
+   58            sendMessage(_c, 0, m);
+   59            break;
+   60          }
+   61          default: return;
+   62        }
+   63        break;
+   64      }
+   65      case 1: {
+   66        switch (msg_getType(m,0)) {
+   67          case HV_MSG_FLOAT: {
+   68            o->e.type = HV_MSG_FLOAT;
+   69            o->e.data.f = msg_getFloat(m,0);
+   70            break;
+   71          }
+   72          case HV_MSG_SYMBOL:
+   73          case HV_MSG_HASH: {
+   74            o->e.type = HV_MSG_HASH;
+   75            o->e.data.h = msg_getHash(m,0);
+   76            break;
+   77          }
+   78          default: break;
+   79        }
+   80      }
+   81      default: return;
+   82    }
+   83  }
+
+=== hvcc/generators/ir2c/static/HvControlCast.c:19-60   (__cast_b / __cast_f / __cast_s)
+   19  void cCast_onMessage(HeavyContextInterface *_c, CastType castType, int letIn, const HvMessage *m,
+   20      void (*sendMessage)(HeavyContextInterface *, int, const HvMessage *)) {
+   21    switch (castType) {
+   22      case HV_CAST_BANG: {
+   23        HvMessage *n = HV_MESSAGE_ON_STACK(1);
+   24        msg_initWithBang(n, msg_getTimestamp(m));
+   25        sendMessage(_c, 0, n);
+   26        break;
+   27      }
+   28      case HV_CAST_FLOAT: {
+   29        if (msg_isFloat(m, 0)) {
+   30          HvMessage *n = HV_MESSAGE_ON_STACK(1);
+   31          msg_initWithFloat(n, msg_getTimestamp(m), msg_getFloat(m, 0));
+   32          sendMessage(_c, 0, n);
+   33        }
+   34        break;
+   35      }
+   36      case HV_CAST_SYMBOL: {
+   37        switch (msg_getType(m, 0)) {
+   38          case HV_MSG_BANG: {
+   39            HvMessage *n = HV_MESSAGE_ON_STACK(1);
+   40            msg_initWithSymbol(n, msg_getTimestamp(m), "bang");
+   41            sendMessage(_c, 0, n);
+   42            break;
+   43          }
+   44          case HV_MSG_FLOAT: {
+   45            HvMessage *n = HV_MESSAGE_ON_STACK(1);
+   46            msg_initWithSymbol(n, msg_getTimestamp(m), "float");
+   47            sendMessage(_c, 0, n);
+   48            break;
+   49          }
+   50          case HV_MSG_SYMBOL: {
+   51            sendMessage(_c, 0, m);
+   52            break;
+   53          }
+   54          default: return;
+   55        }
+   56        break;
+   57      }
+   58      default: return;
+   59    }
+   60  }
+
+=== hvcc/generators/ir2c/static/HvControlSlice.c:25-62   (__slice (route / unpack))
+   25  void cSlice_onMessage(HeavyContextInterface *_c, ControlSlice *o, int letIn, const HvMessage *m,
+   26      void (*sendMessage)(HeavyContextInterface *, int, const HvMessage *)) {
+   27    switch (letIn) {
+   28      case 0: {
+   29        // if the start point is greater than the number of elements in the source message, do nothing
+   30        if (o->i < msg_getNumElements(m)) {
+   31          int x = msg_getNumElements(m) - o->i; // number of elements in the new message
+   32          if (o->n > 0) x = hv_min_i(x, o->n);
+   33          HvMessage *n = HV_MESSAGE_ON_STACK(x);
+   34          msg_init(n, x, msg_getTimestamp(m));
+   35          hv_memcpy(&n->elem, &m->elem+o->i, x*sizeof(Element));
+   36          sendMessage(_c, 0, n);
+   37        } else {
+   38          // if nothing can be sliced, send a bang out of the right outlet
+   39          HvMessage *n = HV_MESSAGE_ON_STACK(1);
+   40          msg_initWithBang(n, msg_getTimestamp(m));
+   41          sendMessage(_c, 1, n);
+   42        }
+   43        break;
+   44      }
+   45      case 1: {
+   46        if (msg_isFloat(m,0)) {
+   47          o->i = (int) msg_getFloat(m,0);
+   48          if (msg_isFloat(m,1)) {
+   49            o->n = (int) msg_getFloat(m,1);
+   50          }
+   51        }
+   52        break;
+   53      }
+   54      case 2: {
+   55        if (msg_isFloat(m,0)) {
+   56          o->n = (int) msg_getFloat(m,0);
+   57        }
+   58        break;
+   59      }
+   60      default: break;
+   61    }
+   62  }
+
+=== hvcc/generators/ir2c/static/HvControlBinop.c:24-111   (binop ops (f32), stateful vs _k)
+   24  static float cBinop_perform_op(BinopType op, float f, float k) {
+   25    switch (op) {
+   26      case HV_BINOP_ADD: return f + k;
+   27      case HV_BINOP_SUBTRACT: return f - k;
+   28      case HV_BINOP_MULTIPLY: return f * k;
+   29      case HV_BINOP_DIVIDE: return (k != 0.0f) ? (f/k) : 0.0f;
+   30      case HV_BINOP_INT_DIV: {
+   31        const int ik = (int) k;
+   32        return (ik != 0) ? (float) (((int) f) / ik) : 0.0f;
+   33      }
+   34      case HV_BINOP_MOD_BIPOLAR: {
+   35        const int ik = (int) k;
+   36        return (ik != 0) ? (float) (((int) f) % ik) : 0.0f;
+   37      }
+   38      case HV_BINOP_MOD_UNIPOLAR: {
+   39        f = (k == 0.0f) ? 0.0f : (float) ((int) f % (int) k);
+   40        return (f < 0.0f) ? f + hv_abs_f(k) : f;
+   41      }
+   42      case HV_BINOP_BIT_LEFTSHIFT: return (float) (((int) f) << ((int) k));
+   43      case HV_BINOP_BIT_RIGHTSHIFT: return (float) (((int) f) >> ((int) k));
+   44      case HV_BINOP_BIT_AND: return (float) ((int) f & (int) k);
+   45      case HV_BINOP_BIT_XOR: return (float) ((int) f ^ (int) k);
+   46      case HV_BINOP_BIT_OR: return (float) ((int) f | (int) k);
+   47      case HV_BINOP_EQ: return (f == k) ? 1.0f : 0.0f;
+   48      case HV_BINOP_NEQ: return (f != k) ? 1.0f : 0.0f;
+   49      case HV_BINOP_LOGICAL_AND: return ((f == 0.0f) || (k == 0.0f)) ? 0.0f : 1.0f;
+   50      case HV_BINOP_LOGICAL_OR: return ((f == 0.0f) && (k == 0.0f)) ? 0.0f : 1.0f;
+   51      case HV_BINOP_LESS_THAN: return (f < k) ? 1.0f : 0.0f;
+   52      case HV_BINOP_LESS_THAN_EQL: return (f <= k) ? 1.0f : 0.0f;
+   53      case HV_BINOP_GREATER_THAN: return (f > k) ? 1.0f : 0.0f;
+   54      case HV_BINOP_GREATER_THAN_EQL: return (f >= k) ? 1.0f : 0.0f;
+   55      case HV_BINOP_MAX: return hv_max_f(f, k);
+   56      case HV_BINOP_MIN: return hv_min_f(f, k);
+   57      case HV_BINOP_POW: return (f > 0.0f) ? hv_pow_f(f, k) : 0.0f;
+   58      case HV_BINOP_ATAN2: return ((f == 0.0f) && (k == 0.0f)) ? 0.0f : hv_atan2_f(f, k);
+   59      default: return 0.0f;
+   60    }
+   61  }
+   62  
+   63  void cBinop_onMessage(HeavyContextInterface *_c, ControlBinop *o, BinopType op, int letIn,
+   64      const HvMessage *m,
+   65      void (*sendMessage)(HeavyContextInterface *, int, const HvMessage *)) {
+   66    switch (letIn) {
+   67      case 0: {
+   68        if (msg_isFloat(m, 0)) {
+   69          // Note(joe): supporting Pd's ability to perform operations of packs
+   70          // of floats is likely to not be supported in the future.
+   71          if (msg_isFloat(m, 1)) o->k = msg_getFloat(m, 1);
+   72          HvMessage *n = HV_MESSAGE_ON_STACK(1);
+   73          float f = cBinop_perform_op(op, msg_getFloat(m, 0), o->k);
+   74          msg_initWithFloat(n, msg_getTimestamp(m), f);
+   75          sendMessage(_c, 0, n);
+   76        }
+   77        break;
+   78      }
+   79      case 1: {
+   80        if (msg_isFloat(m, 0)) {
+   81          o->k = msg_getFloat(m, 0);
+   82        }
+   83        break;
+   84      }
+   85      default: break;
+   86    }
+   87  }
+   88  
+   89  void cBinop_k_onMessage(HeavyContextInterface *_c, void *o, BinopType op, float k,
+   90      int letIn, const HvMessage *m,
+   91      void (*sendMessage)(HeavyContextInterface *, int, const HvMessage *)) {
+   92    if (msg_isFloat(m, 0)) {
+   93      // NOTE(mhroth): Heavy does not support sending bangs to binop objects to return the previous output
+   94      float f = (msg_isFloat(m, 1)) ? msg_getFloat(m, 1) : k;
+   95      HvMessage *n = HV_MESSAGE_ON_STACK(1);
+   96      f = cBinop_perform_op(op, msg_getFloat(m, 0), f);
+   97      msg_initWithFloat(n, msg_getTimestamp(m), f);
+   98      sendMessage(_c, 0, n);
+   99    }
+  100  }
+
+=== hvcc/generators/ir2c/ControlSwitchcase.py:48-104   (__switchcase (sel / route / metro))
+   48      def get_C_impl(
+   49          cls,
+   50          obj_type: str,
+   51          obj_id: str,
+   52          on_message_list: List[List[IROnMessage]],
+   53          get_obj_class: Callable,
+   54          objects: Dict[str, IRObjectdict],
+   55          args: Dict
+   56      ) -> List[str]:
+   57          # generate the onMessage implementation
+   58          out_list = [
+   59              f"cSwitchcase_{obj_id}_onMessage(HeavyContextInterface *_c, void *o, int letIn, "
+   60              f"const HvMessage *const m, void *sendMessage) {{"
+   61          ]
+   62          out_list.append("int msgIndex = 0;")
+   63          out_list.append("switch (msg_getHash(m, msgIndex)) {")
+   64          out_list.append(f"case {cls.get_hash_string('symbol')}: {{ // \"symbol\"")
+   65          out_list.append("msgIndex = 1;")
+   66          out_list.append("break;")
+   67          out_list.append("}")  # end symbol case
+   68          out_list.append("}")  # end type switch
+   69  
+   70          cases = objects[obj_id].args["cases"]
+   71  
+   72          # special float case, if present route float messages on first switch
+   73          if objects[obj_id].args.get("is_route", False) and cases[0] == "float":
+   74              out_list.append("if (msg_getNumElements(m) == 1 && msg_getType(m, 0) == HV_MSG_FLOAT) {")
+   75              out_list.append("HvMessage *n = HV_MESSAGE_ON_STACK(2);")
+   76              out_list.append("msg_init(n, 2, msg_getTimestamp(m));")
+   77              out_list.append("msg_setSymbol(n, 0, \"float\");")
+   78              out_list.append('msg_setElementToFrom(n, 1, m, 0);')
+   79  
+   80              om_list = []
+   81              for om in on_message_list[0]:
+   82                  om_list.append(f"cSlice_onMessage(_c, &Context(_c)->cSlice_{om.id}, {om.inletIndex}, "
+   83                                 f"n, &cSlice_{om.id}_sendMessage);")
+   84              out_list.extend(om_list)
+   85              out_list.append("return;")
+   86              out_list.append("}")
+   87  
+   88          out_list.append("switch (msg_getHash(m, msgIndex)) {")
+   89          for i, c in enumerate(cases):
+   90              hv_hash = cls.get_hash_string(c)
+   91              out_list.append(f"case {hv_hash}: {{ // \"{c}\"")
+   92              out_list.extend(
+   93                  cls._get_on_message_list(on_message_list[i], get_obj_class, objects))
+   94              out_list.append("break;")
+   95              out_list.append("}")
+   96          out_list.append("default: {")
+   97          out_list.extend(
+   98              cls._get_on_message_list(on_message_list[-1], get_obj_class, objects))
+   99          out_list.append("break;")
+  100          out_list.append("}")  # end default
+  101          out_list.append("}")  # end switch
+  102          out_list.append("}")  # end function
+  103  
+  104          return out_list
+
+=== hvcc/generators/ir2c/static/HvControlPrint.c:17-27   (print hook)
+   17  #include "HvControlPrint.h"
+   18  
+   19  void cPrint_onMessage(HeavyContextInterface *_c, const HvMessage *m, const char *name) {
+   20    if (hv_getPrintHook(_c) != NULL) {
+   21      char *s = msg_toString(m);
+   22      hv_getPrintHook(_c)(_c, name, s, m);
+   23      hv_free(s);
+   24    }
+   25  }
+
+=== hvcc/generators/ir2c/static/HvMessage.c:161-201   (msg_toString)
+  161  char *msg_toString(const HvMessage *m) {
+  162    hv_assert(msg_getNumElements(m) > 0);
+  163    int *len = (int *) hv_alloca(msg_getNumElements(m)*sizeof(int));
+  164    int size = 0; // the total length of our final buffer
+  165  
+  166    // loop through every element in our list of atoms
+  167    // first loop figures out how long our buffer should be
+  168    for (int i = 0; i < msg_getNumElements(m); i++) {
+  169      // length of our string is each atom plus a space, or \0 on the end
+  170      switch (msg_getType(m, i)) {
+  171        case HV_MSG_BANG: len[i] = hv_snprintf(NULL, 0, "%s", "bang") + 1; break;
+  172        case HV_MSG_FLOAT: len[i] = hv_snprintf(NULL, 0, "%g", msg_getFloat(m, i)) + 1; break;
+  173        case HV_MSG_SYMBOL: len[i] = hv_snprintf(NULL, 0, "%s", msg_getSymbol(m, i)) + 1; break;
+  174        case HV_MSG_HASH: len[i] = hv_snprintf(NULL, 0, "0x%X", msg_getHash(m, i)) + 1; break;
+  175        default: break;
+  176      }
+  177      size += len[i];
+  178    }
+  179  
+  180    hv_assert(size > 0);
+  181  
+  182    // now we do the piecewise concatenation into our final string
+  183    // the final buffer we will pass back after concatenating all strings - user should free it
+  184    char *finalString = (char *) hv_malloc(size*sizeof(char));
+  185    hv_assert(finalString != NULL);
+  186    int pos = 0;
+  187    for (int i = 0; i < msg_getNumElements(m); i++) {
+  188      // put a string representation of each atom into the final string
+  189      switch (msg_getType(m, i)) {
+  190        case HV_MSG_BANG: hv_snprintf(finalString+pos, len[i], "%s", "bang"); break;
+  191        case HV_MSG_FLOAT: hv_snprintf(finalString+pos, len[i], "%g", msg_getFloat(m, i)); break;
+  192        case HV_MSG_SYMBOL: hv_snprintf(finalString+pos, len[i], "%s", msg_getSymbol(m, i)); break;
+  193        case HV_MSG_HASH: hv_snprintf(finalString+pos, len[i], "0x%X", msg_getHash(m, i)); break;
+  194        default: break;
+  195      }
+  196      pos += len[i];
+  197      finalString[pos-1] = 32; // ASCII space
+  198    }
+  199    finalString[size-1] = '\0'; // ensure that the string is null terminated
+  200    return finalString;
+  201  }
+
+##### 3. the queue and the process loop
+
+=== hvcc/generators/ir2c/static/HvMessageQueue.h:68-70   (dispatch iff head.ts < nextBlock)
+   68  static inline bool mq_hasMessageBefore(HvMessageQueue *const q, const hv_uint32_t timestamp) {
+   69    return mq_hasMessage(q) && (msg_getTimestamp(mq_node_getMessage(q->head)) < timestamp);
+   70  }
+
+=== hvcc/generators/ir2c/static/HvMessageQueue.c:82-170   (FIFO on equal ts; pop; remove (cancel))
+   82  HvMessage *mq_addMessageByTimestamp(HvMessageQueue *q, const HvMessage *m, int let,
+   83      void (*sendMessage)(HeavyContextInterface *, int, const HvMessage *)) {
+   84    if (mq_hasMessage(q)) {
+   85      MessageNode *n = mq_getOrCreateNodeFromPool(q);
+   86      n->m = mp_addMessage(&q->mp, m);
+   87      n->let = let;
+   88      n->sendMessage = sendMessage;
+   89  
+   90      if (msg_getTimestamp(m) < msg_getTimestamp(q->head->m)) {
+   91        // the message occurs before the current head
+   92        n->next = q->head;
+   93        q->head->prev = n;
+   94        n->prev = NULL;
+   95        q->head = n;
+   96      } else if (msg_getTimestamp(m) >= msg_getTimestamp(q->tail->m)) {
+   97        // the message occurs after the current tail
+   98        n->next = NULL;
+   99        n->prev = q->tail;
+  100        q->tail->next = n;
+  101        q->tail = n;
+  102      } else {
+  103        // the message occurs somewhere between the head and tail
+  104        MessageNode *node = q->head;
+  105        while (node != NULL) {
+  106          if (msg_getTimestamp(m) < msg_getTimestamp(node->next->m)) {
+  107            MessageNode *r = node->next;
+  108            node->next = n;
+  109            n->next = r;
+  110            n->prev = node;
+  111            r->prev = n;
+  112            break;
+  113          }
+  114          node = node->next;
+  115        }
+  116      }
+  117      return n->m;
+  118    } else {
+  119      // add a message to the head
+  120      return mq_addMessage(q, m, let, sendMessage);
+  121    }
+  122  }
+  123  
+  124  void mq_pop(HvMessageQueue *q) {
+  125    if (mq_hasMessage(q)) {
+  126      MessageNode *n = q->head;
+  127  
+  128      mp_freeMessage(&q->mp, n->m);
+  129      n->m = NULL;
+  130  
+  131      n->let = 0;
+  132      n->sendMessage = NULL;
+  133  
+  134      q->head = n->next;
+  135      if (q->head == NULL) {
+  136        q->tail = NULL;
+  137      } else {
+  138        q->head->prev = NULL;
+  139      }
+  140      n->next = q->pool;
+  141      n->prev = NULL;
+  142      q->pool = n;
+  143    }
+  144  }
+  145  
+  146  bool mq_removeMessage(HvMessageQueue *q, HvMessage *m, void (*sendMessage)(HeavyContextInterface *, int, const HvMessage *)) {
+  147    if (mq_hasMessage(q)) {
+  148      if (mq_node_getMessage(q->head) == m) { // msg in head node
+  149        // only remove the message if sendMessage is the same as the stored one,
+  150        // if the sendMessage argument is NULL, it is not checked and will remove any matching message pointer
+  151        if (sendMessage == NULL || q->head->sendMessage == sendMessage) {
+  152          mq_pop(q);
+  153          return true;
+  154        }
+  155      } else {
+  156        MessageNode *prevNode = q->head;
+  157        MessageNode *currNode = q->head->next;
+  158        while ((currNode != NULL) && (currNode->m != m)) {
+  159          prevNode = currNode;
+  160          currNode = currNode->next;
+  161        }
+  162        if (currNode != NULL) {
+  163          if (sendMessage == NULL || currNode->sendMessage == sendMessage) {
+  164            mp_freeMessage(&q->mp, m);
+  165            currNode->m = NULL;
+  166            currNode->let = 0;
+  167            currNode->sendMessage = NULL;
+  168            if (currNode == q->tail) { // msg in tail node
+  169              prevNode->next = NULL;
+  170              q->tail = prevNode;
+
+=== hvcc/generators/ir2c/static/HeavyContext.hpp:38-39   (ms <-> samples)
+   38    float samplesToMilliseconds(hv_uint32_t numSamples) override { return (float) (1000.0*numSamples/sampleRate); }
+   39    hv_uint32_t millisecondsToSamples(float ms) override { return (hv_uint32_t) (hv_max_f(0.0f,ms)*sampleRate/1000.0); }
+
+=== hvcc/generators/ir2c/static/HeavyContext.cpp:139-148   (cancel / schedule)
+  139  bool HeavyContext::cancelMessage(HvMessage *m, void (*sendMessage)(HeavyContextInterface *, int, const HvMessage *)) {
+  140    return mq_removeMessage(&mq, m, sendMessage);
+  141  }
+  142  
+  143  HvMessage *HeavyContext::scheduleMessageForObject(const HvMessage *m,
+  144      void (*sendMessage)(HeavyContextInterface *, int, const HvMessage *),
+  145      int letIndex) {
+  146    HvMessage *n = mq_addMessageByTimestamp(&mq, m, letIndex, sendMessage);
+  147    return n;
+  148  }
+
+=== hvcc/generators/ir2c/templates/Heavy_NAME.cpp:61-70   (ctor: loadbang = bang @ ts 0 to __hv_init)
+   61  Heavy_{{name}}::Heavy_{{name}}(double sampleRate, int poolKb, int inQueueKb, int outQueueKb)
+   62      : HeavyContext(sampleRate, poolKb, inQueueKb, outQueueKb) {
+   63    {%- for x in init_list %}
+   64    numBytes += {{x}}
+   65    {%- endfor %}
+   66    {% if "__hv_init" in send_receive %}
+   67    // schedule a message to trigger all loadbangs via the __hv_init receiver
+   68    scheduleMessageForReceiver({{send_receive["__hv_init"]["hash"]}}, msg_initWithBang(HV_MESSAGE_ON_STACK(1), 0));
+   69    {%- endif %}
+   70  }
+
+=== hvcc/generators/ir2c/templates/Heavy_NAME.cpp:178-266   (process(): per HV_N_SIMD chunk dispatch, then signal; nodsp variant)
+  178  int Heavy_{{name}}::process(float **inputBuffers, float **outputBuffers, int n) {
+  179    while (hLp_hasData(&inQueue)) {
+  180      hv_uint32_t numBytes = 0;
+  181      ReceiverMessagePair *p = reinterpret_cast<ReceiverMessagePair *>(hLp_getReadBuffer(&inQueue, &numBytes));
+  182      hv_assert(numBytes >= sizeof(ReceiverMessagePair));
+  183      scheduleMessageForReceiver(p->receiverHash, &p->msg);
+  184      hLp_consume(&inQueue);
+  185    }
+  186  
+  187    sendBangToReceiver(0xDD21C0EB); // send to __hv_bang~ on next cycle
+  188  
+  189    {%- if nodsp is sameas false %}
+  190    const int n4 = n & ~HV_N_SIMD_MASK; // ensure that the block size is a multiple of HV_N_SIMD
+  191  
+  192    // temporary signal vars
+  193    {%- if signal.numTemporaryBuffers.float > 0 %}
+  194    hv_bufferf_t {% for i in range(signal.numTemporaryBuffers.float) %}Bf{{i}}{% if not loop.last %}, {%endif%}{% endfor %};
+  195    {%- endif %}
+  196    {%- if signal.numTemporaryBuffers.integer > 0 %}
+  197    hv_bufferi_t {% for i in range(signal.numTemporaryBuffers.integer) %}Bi{{i}}{% if not loop.last %}, {%endif%}{% endfor %};
+  198    {%- endif %}
+  199  
+  200    // input and output vars
+  201    {%- if signal.numOutputBuffers > 0 %}
+  202    hv_bufferf_t {% for i in range(signal.numOutputBuffers) %}O{{i}}{% if not loop.last %}, {%endif%}{% endfor %};
+  203    {%- endif %}
+  204    {%- if signal.numInputBuffers > 0 %}
+  205    hv_bufferf_t {% for i in range(signal.numInputBuffers) %}I{{i}}{% if not loop.last %}, {%endif%}{% endfor %};
+  206    {%- endif %}
+  207  
+  208    // declare and init the zero buffer
+  209    hv_bufferf_t ZERO; __hv_zero_f(VOf(ZERO));
+  210  
+  211    hv_uint32_t nextBlock = blockStartTimestamp;
+  212    for (int n = 0; n < n4; n += HV_N_SIMD) {
+  213  
+  214      // process all of the messages for this block
+  215      nextBlock += HV_N_SIMD;
+  216      while (mq_hasMessageBefore(&mq, nextBlock)) {
+  217        MessageNode *const node = mq_peek(&mq);
+  218        node->sendMessage(this, node->let, node->m);
+  219        mq_pop(&mq);
+  220      }
+  221  
+  222      {% if signal.numInputBuffers > 0 -%}
+  223      // load input buffers
+  224      {%- for i in range(signal.numInputBuffers) %}
+  225      __hv_load_f(inputBuffers[{{i}}]+n, VOf(I{{i}}));
+  226      {%- endfor %}
+  227      {%- endif %}
+  228  
+  229      {% if signal.numOutputBuffers > 0 -%}
+  230      // zero output buffers
+  231      {%- for i in range(signal.numOutputBuffers) %}
+  232      __hv_zero_f(VOf(O{{i}}));
+  233      {%- endfor %}
+  234      {%- endif %}
+  235  
+  236      // process all signal functions
+  237      {%- for f in process_list %}
+  238      {{f}}
+  239      {%- endfor %}
+  240  
+  241      // save output vars to output buffer
+  242      {%- if signal.numOutputBuffers > 0 %}
+  243      {%- for i in range(signal.numOutputBuffers) %}
+  244      __hv_store_f(outputBuffers[{{i}}]+n, VIf(O{{i}}));
+  245      {%- endfor %}
+  246      {%- else %}
+  247      // no output channels
+  248      {%- endif %}
+  249    }
+  250  
+  251    blockStartTimestamp = nextBlock;
+  252  
+  253    return n4; // return the number of frames processed
+  254    {%- else %}
+  255    {# if this is a control-only patch, the process loop is substantially simpler. #}
+  256    hv_uint32_t nextBlock = blockStartTimestamp + n;
+  257    while (mq_hasMessageBefore(&mq, nextBlock)) {
+  258      MessageNode *const node = mq_peek(&mq);
+  259      node->sendMessage(this, node->let, node->m);
+  260      mq_pop(&mq);
+  261    }
+  262  
+  263    blockStartTimestamp = nextBlock;
+  264    return n;
+  265    {%- endif %}
+  266  
+
+##### 4. pd2hv / hv2ir graph rules (order, priorities, args)
+
+=== hvcc/interpreters/pd2hv/PdReceiveObject.py:26-63   (instance counter, explicit priority)
+   26  
+   27      __INSTANCE_COUNTER = 0
+   28  
+   29      def __init__(
+   30          self,
+   31          obj_type: str,
+   32          obj_args: Optional[list] = None,
+   33          pos_x: int = 0,
+   34          pos_y: int = 0
+   35      ) -> None:
+   36          assert obj_type in {"r", "r~", "receive", "receive~", "catch~"}
+   37          super().__init__(obj_type, obj_args, pos_x, pos_y)
+   38  
+   39          self.__receiver_name = ""
+   40          self.__extern_type = None
+   41          self.__attributes: dict = {}
+   42          self.__priority = None  # priority is not set
+   43  
+   44          PdReceiveObject.__INSTANCE_COUNTER += 1
+   45          self.__instance = PdReceiveObject.__INSTANCE_COUNTER
+   46  
+   47          try:
+   48              # receive objects don't necessarily need to have a name
+   49              self.__receiver_name = self.obj_args[0]
+   50  
+   51              # only extern control rate receivers
+   52              if obj_type in ("r", "receive"):
+   53                  # NOTE(mhroth): the second argument is _either_ externing the receiver or setting the priority
+   54                  # This means that right now priority cannot be set on externed receivers
+   55                  if self.obj_args[1] == "@hv_param":
+   56                      self.__extern_type = "param"
+   57                  elif self.obj_args[1] == "@hv_event":
+   58                      self.__extern_type = "event"
+   59                  elif int(self.obj_args[1]):
+   60                      self.__priority = int(self.obj_args[1])
+   61          except Exception:
+   62              pass
+   63  
+
+=== hvcc/interpreters/pd2hv/PdReceiveObject.py:109-127   (priority = depth*1000 - instance (deeper first))
+  109          # note: control rate send objects should not modify their name argument
+  110          names = {
+  111              "r": "",
+  112              "receive": "",
+  113              "r~": "sndrcv_sig_",
+  114              "receive~": "sndrcv_sig_",
+  115              "catch~": "thrwctch_sig_"
+  116          }
+  117  
+  118          # NOTE(mhroth): we follow Pd's execution rule: deeper receivers fire first.
+  119          # Receivers on the same level fire in the order of instantiation.
+  120          if self.parent_graph is not None and \
+  121                  ((self.__priority is None) or (self.__receiver_name == "__hv_init" and self.__priority == 0)):
+  122              self.__priority = (self.parent_graph.get_depth() * 1000) - self.__instance
+  123  
+  124          return Heavy(
+  125              type="receive",
+  126              args={
+  127                  "name": f"{names[self.obj_type]}{self.__receiver_name}",
+
+=== hvcc/core/hv2ir/HeavyGraph.py:743-790   (group_control_receivers: sort by priority desc)
+  743      def group_control_receivers(self) -> None:
+  744          """ Group all control receivers with the same name under one receiver
+  745              with that name. This way only one message must be scheduled to hit
+  746              all receivers.
+  747          """
+  748  
+  749          for name, receivers in self.local_vars.get_registered_objects_for_type("__receive").items():
+  750  
+  751              # ensure that all receiver arguments are consistent
+  752              extern = list(set([r.args["extern"] for r in receivers]) - set([None]))
+  753              attributes = [r.args["attributes"] for r in receivers if len(r.args["attributes"]) > 0]
+  754              scope = list(set([r.annotations["scope"] for r in receivers]))
+  755  
+  756              if len(extern) > 1:
+  757                  self.add_error(f"Parameter \"{name}\" has conflicting extern types: {extern[0]} != {extern[1]}")
+  758  
+  759              # NOTE(mhroth): not checking for conflicting scope types right now. Not sure what to do with it.
+  760  
+  761              if not all(attributes[0] == a for a in attributes):
+  762                  self.add_error(f"Conflicting min/max/default values for parameter \"{name}\"")
+  763  
+  764              # create a new receiver
+  765              recv = HIrReceive("__receive",
+  766                                args={
+  767                                    "name": name,
+  768                                    "extern": extern[0] if len(extern) > 0 else None,
+  769                                    "attributes": attributes[0] if len(attributes) > 0 else {},
+  770                                },
+  771                                annotations={"scope": scope[0]})
+  772  
+  773              # add new receiver to the top level graph
+  774              self.add_object(recv)
+  775  
+  776              # sort receivers by priority
+  777              receivers.sort(key=lambda x: x.args["priority"], reverse=True)
+  778  
+  779              # move all connections to new receiver
+  780              for r in receivers:
+  781                  for c in r.outlet_connections[0]:
+  782                      self.connect_objects(c.copy(from_object=recv), require_intra_graph_connection=False)
+  783  
+  784              # remove old receivers
+  785              for r in receivers:
+  786                  r.graph.remove_object(r)
+  787  
+  788      @property
+  789      def does_process_signal(self) -> bool:
+  790          # this graph processes a signal if it contains any adc~ (__inlet
+
+=== hvcc/interpreters/pd2hv/PdGraph.py:80-92   (inlets / outlets sorted by x)
+   80          self.__objs.append(obj)
+   81  
+   82          if obj.obj_type in ["inlet", "inlet~"]:
+   83              self.__inlet_objects.append(obj)
+   84              # set correct let index by sorting on x position
+   85              self.__inlet_objects.sort(key=lambda o: o.pos_x)
+   86              for i, o in enumerate(self.__inlet_objects):
+   87                  o.let_index = i
+   88          elif obj.obj_type in ["outlet", "outlet~"]:
+   89              self.__outlet_objects.append(obj)
+   90              self.__outlet_objects.sort(key=lambda o: o.pos_x)
+   91              for i, o in enumerate(self.__outlet_objects):
+   92                  o.let_index = i
+
+=== hvcc/interpreters/pd2hv/PdGraph.py:213-222   (depth: root = 1)
+  213      def get_depth(self) -> int:
+  214          """ Returns the depth of this graph, with the root being at 1.
+  215          """
+  216          if self.is_root:
+  217              return 1
+  218          elif self.parent_graph is not None:
+  219              return 1 + self.parent_graph.get_depth()
+  220          else:
+  221              # NOTE(dromer): we should never get here
+  222              raise Exception("parent_graph argument is None")
+
+=== hvcc/interpreters/pd2hv/PdParser.py:59-67   (RE_DOLLAR / RE_WIDTH)
+   59      # detect a dollar argument in a string
+   60      RE_DOLLAR = re.compile(r"\$(\d+)")
+   61  
+   62      # detect width parameter e.g. "#X obj 172 79 t b b, f 22;"
+   63      RE_WIDTH = re.compile(r", f \d+$")
+   64  
+   65      # split arguments on non-escaped spaces e.g. "test\ ing"
+   66      RE_SPACE = re.compile(r'(?<!\\)\ ')
+   67  
+
+=== hvcc/interpreters/pd2hv/PdParser.py:151-169   (abstraction search: local, then declared paths (last first))
+  151      def find_abstraction_path(self, local_dir: Path, abs_name: str) -> Optional[Path]:
+  152          """ Finds the full path for an abstraction.
+  153              Checks the local directory first, then all declared paths.
+  154          """
+  155  
+  156          abs_filename = f"{abs_name}.pd"
+  157  
+  158          # check local directory first
+  159          abs_path = Path(local_dir.absolute(), abs_filename)
+  160          if abs_path.is_file():
+  161              return abs_path
+  162  
+  163          # check search paths in reverse order (last added search path first)
+  164          for d in reversed(self.search_paths):
+  165              abs_path = Path(d, abs_filename)
+  166              if abs_path.is_file():
+  167                  return abs_path
+  168  
+  169          return None
+
+=== hvcc/interpreters/pd2hv/PdParser.py:283-330   (#N canvas / @hv_obj restore)
+  283              for li in file_iterator:
+  284                  line = self.split_line(li)
+  285  
+  286                  if line[0] == "#N":
+  287                      if line[1] == "canvas":
+  288                          x = self.graph_from_canvas(
+  289                              file_iterator,
+  290                              file_hv_arg_dict,
+  291                              canvas_line=li,
+  292                              graph_args=graph_args,  # subpatch inherits parent graph arguments, including $0
+  293                              pd_path=pd_path,
+  294                              pos_x=int(line[2]),
+  295                              pos_y=int(line[3]))
+  296                          index = g.add_object(x)
+  297                          pd_index_to_graph_indices[pd_obj_counter] = [index]
+  298                          pd_obj_counter += 1
+  299  
+  300                  elif line[0] == "#X":
+  301                      if line[1] == "restore":
+  302                          if len(line) > 5 and line[5] == "@hv_obj":
+  303                              obj_args = self.__resolve_object_args(
+  304                                  obj_args=line[7:],
+  305                                  graph=g,
+  306                                  raise_on_failure=False,
+  307                                  is_root=is_root)
+  308                              if line[6] == "__switchcase":
+  309                                  x = HvSwitchcase(
+  310                                      obj_type=line[6],
+  311                                      obj_args=obj_args,
+  312                                      pos_x=int(line[2]),
+  313                                      pos_y=int(line[3]))
+  314                              else:
+  315                                  x = HeavyObject(
+  316                                      obj_type=line[6],
+  317                                      obj_args=obj_args,
+  318                                      pos_x=int(line[2]),
+  319                                      pos_y=int(line[3]))
+  320                              return x  # return a Heavy object instead of a graph
+  321                          else:
+  322                              # are we restoring an array object?
+  323                              # do some final sanity checks
+  324                              if obj_array is not None:
+  325                                  finalize_array(obj_array)
+  326  
+  327                                  obj_array = None  # done parsing the array
+  328  
+  329                              # set the subpatch name
+  330                              g.subpatch_name = " ".join(line[5:]) if len(line) > 5 else "subpatch"
+
+=== hvcc/interpreters/pd2hv/PdParser.py:385-418   (abstraction lookup (local / declared) before libs/pd, then the Python classes)
+  385                          # do we have an abstraction for this object?
+  386                          abs_path = self.find_abstraction_path(pd_path.parent, obj_type)
+  387                          if abs_path is not None and not g.is_abstraction_on_call_stack(abs_path):
+  388                              # ensure that infinite recursion into abstractions is not possible
+  389                              x = self.graph_from_file(
+  390                                  file_path=abs_path,
+  391                                  obj_args=obj_args,
+  392                                  pos_x=int(line[2]), pos_y=int(line[3]),
+  393                                  is_root=False)
+  394  
+  395                          # is this object in lib/pd_converted?
+  396                          elif Path(self.__PDLIB_CONVERTED_DIR, f"{obj_type}.hv.json").is_file():
+  397                              self.obj_counter[obj_type] += 1
+  398                              hv_path = Path(self.__PDLIB_CONVERTED_DIR, f"{obj_type}.hv.json")
+  399                              x = HeavyGraph(
+  400                                  hv_path=hv_path,
+  401                                  obj_args=obj_args,
+  402                                  pos_x=int(line[2]), pos_y=int(line[3]))
+  403  
+  404                          # is this object in lib/heavy_converted?
+  405                          elif Path(self.__HVLIB_CONVERTED_DIR, f"{obj_type}.hv.json").is_file():
+  406                              self.obj_counter[obj_type] += 1
+  407                              hv_path = Path(self.__HVLIB_CONVERTED_DIR, f"{obj_type}.hv.json")
+  408                              x = HeavyGraph(
+  409                                  hv_path=hv_path,
+  410                                  obj_args=obj_args,
+  411                                  pos_x=int(line[2]), pos_y=int(line[3]))
+  412  
+  413                          # is this object in lib/pd?
+  414                          elif Path(self.__PDLIB_DIR, f"{obj_type}.pd").is_file():
+  415                              self.obj_counter[obj_type] += 1
+  416                              pdlib_path = Path(self.__PDLIB_DIR, f"{obj_type}.pd")
+  417  
+  418                              # mapping of pd/lib abstraction objects to classes
+
+=== hvcc/interpreters/pd2hv/PdParser.py:683-699   (declare -path)
+  683                      elif line[1] == "declare":
+  684                          if not is_root:
+  685                              g.add_warning(
+  686                                  "[declare] objects are not supported in abstractions. "
+  687                                  "They can only be in the root canvas.")
+  688                          elif len(line) >= 4 and line[2] == "-path":
+  689                              pd_parent = pd_path.parent
+  690                              pd_search = Path(pd_parent, line[3])
+  691                              did_add = self.add_relative_search_directory(pd_search)
+  692                              if not did_add:
+  693                                  g.add_warning(
+  694                                      f"\"{line[3]}\" is not a valid relative abstraction "
+  695                                      "search path. It will be ignored.")
+  696  
+  697                          else:
+  698                              g.add_warning(
+  699                                  "Heavy only supports the -path flag for the "
+
+=== hvcc/interpreters/pd2hv/PdParser.py:740-795   (__resolve_object_args)
+  740      def __resolve_object_args(
+  741          cls,
+  742          obj_args: list,
+  743          graph: PdGraph,
+  744          raise_on_failure: bool = True,
+  745          is_root: bool = False
+  746      ) -> Any:
+  747          """ Resolve object arguments against the given graph arguments.
+  748              By default this function raises an Exception if it cannot resolve an
+  749              argument.
+  750              This behaviour may be disabled, in which case the unresolved argument
+  751              is replaced with None (which is an otherwise invalid value). A value of
+  752              None typically indicates to a HeavyObject that the default value
+  753              may be used.
+  754          """
+  755          # TODO(mhroth): can this be done more elegantly?
+  756          resolved_obj_args = list(obj_args)  # make a copy of the original obj_args
+  757          for i, a in enumerate(obj_args):
+  758              for m in set(cls.RE_DOLLAR.findall(a)):
+  759                  assert isinstance(a, str)
+  760                  x = int(m)  # the dollar index (i.e. $x)
+  761                  if len(graph.obj_args) > x:
+  762                      a = a.replace(fr"\${m}", str(graph.obj_args[x]))
+  763  
+  764                  # check if hv_args can be used to supply a default value
+  765                  elif len(graph.hv_args) > (x - 1):  # heavy args are zero-indexed
+  766                      if not graph.hv_args[x - 1]["required"]:
+  767                          a = a.replace(fr"\${m}", str(graph.hv_args[x - 1]["default"]))
+  768                      else:
+  769                          graph.add_error(
+  770                              f"There is a missing required argument named \"{graph.hv_args[x - 1]['name']}\".",
+  771                              NotificationEnum.ERROR_MISSING_REQUIRED_ARGUMENT)
+  772  
+  773                  elif is_root:
+  774                      # NOTE(mhroth): this case is questionable, but since Pd
+  775                      # defaults to this behavior without warning, so will we.
+  776                      # graph.add_warning(
+  777                      #     "${0} in \"{1}\" in the top-level graph is resolved to "
+  778                      #     "\"0\". It is recommended that you remove $-arguments "
+  779                      #     "from the top-level graph.".format(m, a))
+  780                      a = a.replace(fr"\${m}", "0")
+  781  
+  782                  else:
+  783                      if raise_on_failure:
+  784                          # NOTE(mhroth): this case is questionable, but since Pd
+  785                          # defaults to this behavior without warning, so will we.
+  786                          # graph.add_warning(
+  787                          #     "Object [{0}] requires argument \"{1}\" but the parent "
+  788                          #     "patch does not provide one ({2}). A default value of "
+  789                          #     "\"0\" will be used.".format(obj_type, a, graph.obj_args))
+  790                          a = a.replace(fr"\${m}", "0")
+  791                      else:
+  792                          a = None  # indicate that this argument could not be resolved by replacing it with None
+  793              resolved_obj_args[i] = a
+  794          return resolved_obj_args
+  795  
+
+=== hvcc/core/hv2ir/HLangSequence.py:41-80   (trigger: right to left, casts)
+   41  
+   42      def reduce(self) -> tuple:
+   43          cast_objs: List = []
+   44          for a in self.args[self.name_for_arg()]:
+   45              if a in {"a", "anything", "l", "list"}:
+   46                  cast_objs.append(None)  # pass through
+   47              elif a in {"b", "bang"}:
+   48                  cast_objs.append(HeavyIrObject("__cast_b", {}))
+   49              elif a in {"f", "float"}:
+   50                  cast_objs.append(HeavyIrObject("__cast_f", {}))
+   51              elif a in {"s", "symbol"}:
+   52                  cast_objs.append(HeavyIrObject("__cast_s", {}))
+   53              else:
+   54                  raise HeavyException(f"Unsupported cast type '{a}'.")
+   55  
+   56          connections = []
+   57  
+   58          # establish connections from inlet objects to the cast objects
+   59          for ci in self.inlet_connections[0]:
+   60              c_list = []
+   61              for i in range(self.num_outlets - 1, -1, -1):
+   62                  if cast_objs[i] is not None:
+   63                      c_list.append(Connection.copy(ci, to_object=cast_objs[i], inlet_index=0))
+   64                  else:
+   65                      # for anything casts, establish a connection directly to the target
+   66                      for co in self.outlet_connections[i]:
+   67                          c_list.append(Connection.copy(ci, to_object=co.to_object, inlet_index=co.inlet_index))
+   68              connections.append((ci, c_list))
+   69  
+   70          # establish connections from the cast objects
+   71          for i in range(self.num_outlets - 1, -1, -1):
+   72              if cast_objs[i] is not None:
+   73                  for c in self.outlet_connections[i]:
+   74                      connections.append((c, [c.copy(from_object=cast_objs[i], outlet_index=0)]))
+   75  
+   76          # remove None objects from cast_objs. It was only used as a placeholder
+   77          # to indicate that a cast passthrough
+   78          objects = set(cast_objs)
+   79          objects.discard(None)
+   80  
+
+=== hvcc/core/hv2ir/HLangBinop.py:71-78   (binop removed without a left inlet / outlet)
+   71      def reduce(self) -> Optional[tuple]:
+   72          if self.has_inlet_connection_format("__") or \
+   73                  self.has_inlet_connection_format("_c") or \
+   74                  self.has_inlet_connection_format("_f") or \
+   75                  self.has_outlet_connection_format("_"):
+   76              # binary operator objects must have a left inlet or outlet connection.
+   77              return (set(), [])  # remove this object
+   78  
+
+=== hvcc/core/hv2ir/HLangBinop.py:183-197   (cc -> stateful, c_ -> _k)
+  183          elif self.has_inlet_connection_format("cc"):
+  184              ir_type = HLangBinop.__HEAVY_DICT[self.type][0]
+  185              # standardise the operation's constant argument name to "k"
+  186              args = {"k": self.args[self.name_for_arg()]}
+  187              x = HeavyIrObject(ir_type, args)
+  188              return ({x}, self.get_connection_move_list(x))
+  189  
+  190          elif self.has_inlet_connection_format("c_"):
+  191              # if the right inlet is empty, generate a constant variation of the object
+  192              ir_type = [x for x in HLangBinop.__HEAVY_DICT[self.type] if x.endswith("_k")][0]
+  193              # standardise the operation's constant argument name to "k"
+  194              args = {"k": self.args[self.name_for_arg()]}
+  195              x = HeavyIrObject(ir_type, args)
+  196              return ({x}, self.get_connection_move_list(x))
+  197  
+
+=== hvcc/interpreters/pd2hv/PdUnpackObject.py:40-90   (unpack = slices, reversed)
+   40      def to_hv(self) -> Heavy:
+   41          """ Creates a graph dynamically based on the number of arguments.
+   42  
+   43              [inlet                                                ]
+   44              |                        |      |
+   45              [@hv_obj __slice 0 1]    ...    [@hv_obj __slice N-1 1]
+   46              |                        |      |
+   47              [outlet_0]               ...    [outlet_N-1]
+   48          """
+   49  
+   50          hv_graph = Heavy(
+   51              type="graph",
+   52              args=[],
+   53              objects={
+   54                  "inlet": Heavy(
+   55                      type="inlet",
+   56                      args={
+   57                          "type": "-->",
+   58                          "index": 0
+   59                      }
+   60                  )
+   61              },
+   62              properties=HvPos(x=self.pos_x, y=self.pos_y)
+   63          )
+   64  
+   65          # NOTE(mhroth): reverse the iteration such that connections are
+   66          # added in the correct order
+   67          for i in reversed(range(len(self.obj_args))):
+   68              # add slices to graph
+   69              hv_graph.objects[f"slice_{i}"] = Heavy(
+   70                  type="slice",
+   71                  args={
+   72                      "index": i,
+   73                      "length": 1
+   74                  }
+   75              )
+   76  
+   77              # add outlets to graph
+   78              hv_graph.objects[f"outlet_{i}"] = Heavy(
+   79                  type="outlet",
+   80                  args={
+   81                      "type": "-->",
+   82                      "index": i
+   83                  }
+   84              )
+   85  
+   86              # add connection from inlet to slice
+   87              hv_graph.connections.append(
+   88                  HvConn(
+   89                      type="-->",
+   90                      conn_from=HvConnFrom(id="inlet", outlet=0),
+
+##### 5. the test framework: how render time becomes [@ <ms>]
+
+=== tests/src/test_control.c:18-45   (48000 Hz, BLOCK_SIZE 1024, print hook: the MESSAGE timestamp)
+   18  #include <stdio.h>
+   19  #include <stdlib.h>
+   20  
+   21  #include "Heavy_heavy.h"
+   22  
+   23  #define BLOCK_SIZE 1024
+   24  
+   25  void printHook(HeavyContextInterface *c, const char *name, const char *s, const HvMessage *m) {
+   26    printf("[@ %.3f] %s: %s\n", hv_samplesToMilliseconds(c, hv_msg_getTimestamp(m)), name, s);
+   27  }
+   28  
+   29  int main(int argc, const char *argv[]) {
+   30    const int numIterations = (argc > 1) ? atoi(argv[1]) : 1;
+   31  
+   32    const int numOutputChannels = 2;
+   33    HeavyContextInterface *context = hv_heavy_new(48000.0);
+   34    hv_setPrintHook(context, &printHook);
+   35  
+   36    float *outBuffers = (float *) malloc(numOutputChannels * BLOCK_SIZE * sizeof(float));
+   37  
+   38    for (int i = 0; i < numIterations; ++i) {
+   39      hv_processInline(context, NULL, outBuffers, BLOCK_SIZE);
+   40    }
+   41  
+   42    hv_delete(context);
+   43    free(outBuffers);
+   44    return 0;
+   45  }
+
+=== tests/framework/base_control.py:30-50   (heavy <num_iterations>)
+   30  
+   31      def compile_and_run(
+   32          self,
+   33          source_files: List[Path],
+   34          out_dir: Path,
+   35          num_iterations: int,
+   36          flag: Optional[str] = None
+   37      ) -> List[str]:
+   38          exe_path = self._compile_and_run(source_files, out_dir, flag)
+   39  
+   40          # run executable (returns stdout)
+   41          output = subprocess.check_output([
+   42              exe_path,
+   43              str(num_iterations)]
+   44          ).splitlines()
+   45  
+   46          return [x.decode('utf-8') for x in output]
+   47  
+   48      def create_fail_message(
+   49          self,
+   50          result: str,
+
+=== tests/test_control.py:85-86
+   85      def test_delay(self):
+   86          self._test_control_patch("test-delay.pd")
+
+=== tests/test_control.py:142-143
+  142      def test_line(self):
+  143          self._test_control_patch("test-line.pd")
+
+=== tests/test_control.py:145-146
+  145      def test_loadbang(self):
+  146          self._test_control_patch("test-loadbang.pd")
+
+=== tests/test_control.py:166-167
+  166      def test_metro(self):
+  167          self._test_control_patch("test-metro.pd", num_iterations=100)
+
+=== tests/test_control.py:211-212
+  211      def test_pipe(self):
+  212          self._test_control_patch("test-pipe.pd", num_iterations=100)
+
+=== tests/test_control.py:295-296
+  295      def test_timer(self):
+  296          self._test_control_patch("test-timer.pd", num_iterations=20)
+
+##### 6. generated C (hvcc compile_dataflow, this checkout)
+
+=== /work/crew/scratch/runtime-3ab96899/tm/run1/test_loadbang/build/c/Heavy_heavy.cpp:133-136   (test-loadbang: the grouped __hv_init receiver, abstraction (deeper) first)
+  133  void Heavy_heavy::cReceive_yvoFmjVY_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  134    cPrint_onMessage(_c, m, "abs");
+  135    cPrint_onMessage(_c, m, "main");
+  136  }
+
+=== /work/crew/scratch/runtime-3ab96899/tm/run1/test_metro/build/c/Heavy_heavy.cpp:165-170   (test-metro: a scheduled __delay message clears its slot, then fans out)
+  165  void Heavy_heavy::cDelay_2PKTRlft_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const m) {
+  166    cDelay_clearExecutingMessage(&Context(_c)->cDelay_2PKTRlft, m);
+  167    cDelay_onMessage(_c, &Context(_c)->cDelay_2PKTRlft, 0, m, &cDelay_2PKTRlft_sendMessage);
+  168    cVar_onMessage(_c, &Context(_c)->cVar_QB9iNb4j, 0, m, &cVar_QB9iNb4j_sendMessage);
+  169  }
+  170  
+
+=== /work/crew/scratch/runtime-3ab96899/tm/run1/test_metro/build/c/Heavy_heavy.cpp:414-444   (test-metro: a control-only patch still runs the per-sample (n4) loop (nodsp=False))
+  414  int Heavy_heavy::process(float **inputBuffers, float **outputBuffers, int n) {
+  415    while (hLp_hasData(&inQueue)) {
+  416      hv_uint32_t numBytes = 0;
+  417      ReceiverMessagePair *p = reinterpret_cast<ReceiverMessagePair *>(hLp_getReadBuffer(&inQueue, &numBytes));
+  418      hv_assert(numBytes >= sizeof(ReceiverMessagePair));
+  419      scheduleMessageForReceiver(p->receiverHash, &p->msg);
+  420      hLp_consume(&inQueue);
+  421    }
+  422  
+  423    sendBangToReceiver(0xDD21C0EB); // send to __hv_bang~ on next cycle
+  424    const int n4 = n & ~HV_N_SIMD_MASK; // ensure that the block size is a multiple of HV_N_SIMD
+  425  
+  426    // temporary signal vars
+  427  
+  428    // input and output vars
+  429  
+  430    // declare and init the zero buffer
+  431    hv_bufferf_t ZERO; __hv_zero_f(VOf(ZERO));
+  432  
+  433    hv_uint32_t nextBlock = blockStartTimestamp;
+  434    for (int n = 0; n < n4; n += HV_N_SIMD) {
+  435  
+  436      // process all of the messages for this block
+  437      nextBlock += HV_N_SIMD;
+  438      while (mq_hasMessageBefore(&mq, nextBlock)) {
+  439        MessageNode *const node = mq_peek(&mq);
+  440        node->sendMessage(this, node->let, node->m);
+  441        mq_pop(&mq);
+  442      }
+  443  
+  444      

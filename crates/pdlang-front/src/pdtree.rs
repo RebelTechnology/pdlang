@@ -2115,10 +2115,10 @@ pub fn signal_into_control(f: &PdFile, user_classes: &[String]) -> Vec<SignalInt
 }
 
 /// Cycle 166 (B57): hvcc's lets of each of its library abstractions (`libs/pd/<class>.pd`'s root-canvas `inlet(~)` /
-/// `outlet(~)` objects), generated from the pinned hvcc by harness/testdata/badconn-cycle166/gen_hvlets.py.
+/// `outlet(~)` objects), generated from the pinned hvcc by crates/pdlang-front/testdata/badconn-cycle166/gen_hvlets.py.
 #[allow(unreachable_pub)] // the generated file declares `pub` items
 mod hvcc_liblets {
-    include!("../../../harness/testdata/badconn-cycle166/hvlets.rs.txt");
+    include!("../testdata/badconn-cycle166/hvlets.rs.txt");
 }
 
 /// `(inlets, outlets)` hvcc gives its library abstraction `class` (`None`: not one).
@@ -2835,7 +2835,7 @@ impl Expander {
         let mut changed = false;
         // Cycle 166 (B57): a `#X connect` naming a box, outlet or inlet that does not exist. Pd drops it with
         // "connection failed" and loads the patch (`canvas_connect`): the pd modes drop it with a warning. hvcc
-        // reports an error and fails (harness/testdata/badconn-cycle166/runs/hvcc_verdict*.txt): hvcc mode refuses,
+        // reports an error and fails (crates/pdlang-front/testdata/badconn-cycle166/runs/hvcc_verdict*.txt): hvcc mode refuses,
         // with hvcc's own lets for an hvcc library abstraction (`list` has 3 outlets there, Pd's `list append` one:
         // harness/forms/probes/f85_la18.pd compiles in hvcc).
         let bad = bad_connects(f, &|class| self.abs_ports(&local, class));

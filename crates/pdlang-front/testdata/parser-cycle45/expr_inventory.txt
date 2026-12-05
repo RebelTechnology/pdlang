@@ -1,0 +1,36 @@
+# expr inventory (expr_inventory.py over manifest.tsv)
+files scanned: 764
+boxes: {'expr': 76, 'expr~': 79}
+features (box class, feature): count  e.g. file
+  expr    $f                                 60  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-abs.pd
+  expr    $i                                 23  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-add-sub.pd
+  expr    multiple expressions (\;)           1  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-multi-line.pd
+  expr    op %                                2  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-modulo.pd
+  expr    op & (bitand)                       2  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-bit-and.pd
+  expr    op &&                               2  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-log-and.pd
+  expr    op < > (strict)                     4  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-if.pd
+  expr    op << >>                            2  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-shift.pd
+  expr    op <= >=                            2  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-if2.pd
+  expr    op == !=                            1  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-eq-neq.pd
+  expr    op ^                                2  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-exc-or.pd
+  expr    op | (bitor)                        2  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-bit-or.pd
+  expr    op ||                               2  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-log-or.pd
+  expr    unary ~                             2  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-tilde.pd
+  expr~   $f                                  1  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-var-types.pd
+  expr~   $i                                  1  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-var-types.pd
+  expr~   $v                                 79  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_cyclone/test-bitsafe.pd
+  expr~   multiple expressions (\;)           1  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-multi-line.pd
+  expr~   op %                                2  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-modulo.pd
+  expr~   op & (bitand)                       2  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-bit-and.pd
+  expr~   op &&                               2  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-log-and.pd
+  expr~   op < > (strict)                     4  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-if.pd
+  expr~   op << >>                            2  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-shift.pd
+  expr~   op <= >=                            2  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-if2.pd
+  expr~   op == !=                            1  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-eq-neq.pd
+  expr~   op ^                                2  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-exc-or.pd
+  expr~   op | (bitor)                        2  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-bit-or.pd
+  expr~   op ||                               2  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-log-or.pd
+  expr~   unary !                             1  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-unary-not.pd
+  expr~   unary ~                             1  e.g. /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-unary-tilde.pd
+function names called: {'abs': 2, 'acos': 2, 'acosh': 2, 'asin': 2, 'asinh': 2, 'atan': 2, 'atan2': 2, 'atanh': 3, 'cbrt': 2, 'ceil': 2, 'copysign': 2, 'cos': 2, 'cosh': 2, 'erf': 2, 'erfc': 2, 'exp': 2, 'expm1': 2, 'fact': 2, 'finite': 2, 'float': 2, 'floor': 2, 'fmod': 2, 'if': 10, 'imodf': 2, 'int': 2, 'isinf': 2, 'isnan': 2, 'ldexp': 2, 'ln': 2, 'log': 5, 'log10': 2, 'log1p': 2, 'max': 2, 'min': 2, 'modf': 2, 'nearbyint': 2, 'pow': 2, 'remainder': 2, 'rint': 2, 'round': 2, 'sin': 4, 'sinh': 2, 'sqrt': 2, 'tan': 2, 'tanh': 4, 'trunc': 2}
+$N-prefix hazard atoms (both $1 and $1x in ONE atom): 0

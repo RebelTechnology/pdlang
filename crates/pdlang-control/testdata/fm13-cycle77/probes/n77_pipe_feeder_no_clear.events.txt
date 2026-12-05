@@ -1,0 +1,23 @@
+# n77 (NEGATIVE): `metro 10` -> `pipe 1` (a feeder that never clears) -> `pipe 100`: one message per tick stays
+# pending 100 ms, the 9th Sched (at 81 ms) trips hvcc's hv_assert. T = 0 (period 10 ms). 20 x 480 samples.
+send T 0 0
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
