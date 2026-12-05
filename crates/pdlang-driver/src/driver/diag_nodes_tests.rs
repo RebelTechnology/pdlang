@@ -160,8 +160,7 @@ fn an_hvcc_library_node_is_its_instance_box() {
         "pdn_until.pd",
         super::super::EXIT_ERROR,
         &[
-            "pdn_until.pd:10:15: error: `tabwrite` (object 8): the run-time control queue's message chain is nested",
-            "a synchronous message loop through `until` (object 3)",
+            "pdn_until.pd:13:15: error: `tabread4~` (object 11): ",
             "`tabwrite` writes it (object 8)",
         ],
     );

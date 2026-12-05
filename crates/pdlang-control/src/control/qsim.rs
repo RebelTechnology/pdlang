@@ -514,12 +514,12 @@ pub(super) struct ActiveKey {
     widened_hdr: bool,
     /// The `Recur`s emitted to this entry so far (a header wraps its body in a loop only when it has one).
     recurs: u32,
-    /// libpd / pdlang mode: a widened header's generation id (from [`REENTRY_GID`]; 0 otherwise). Each re-entry of
+    /// A widened header's generation id (from [`REENTRY_GID`]; 0 for an exact attempt). Each re-entry of
     /// the header is generated as a [`QStmt::CallSelf`] whose `proc` is this id, which the header replaces when its
     /// body is complete ([`reentry_close`]): by a `Recur` where the re-entry is a tail call, by a nested call of the
     /// header's [`QStmt::Reentrant`] where it is not.
     gid: u32,
-    /// This header was pushed by the abs-matching attempt ([`QSim::send_loop`]'s third one, pd modes): a re-entry
+    /// This header was pushed by the abs-matching attempt ([`QSim::send_loop`]'s third one): a re-entry
     /// whose message differs from the header's only in its float atoms (a constant `[0(` back into a widened `[f]`)
     /// also re-enters it.
     abs_hdr: bool,
@@ -553,7 +553,7 @@ fn holds_reentrant(body: &[QStmt], reent: &[bool]) -> bool {
     })
 }
 
-/// The first generation id of a widened header in the pd modes ([`ActiveKey::gid`]); a [`QStmt::CallSelf`] `proc`
+/// The first generation id of a widened header ([`ActiveKey::gid`]); a [`QStmt::CallSelf`] `proc`
 /// below it counts enclosing procedures.
 pub(super) const REENTRY_GID: u32 = 1 << 31;
 
@@ -1745,14 +1745,14 @@ impl<'a> QSim<'a> {
     /// that holds it and a `Recur` is never inside a `Call`, so both passes emit the same loop and
     /// [`super::build_queue`]'s `share_plan` check compares it like any other statement.
     ///
-    /// The pd modes (docs/DESIGN-control-runtime.md section 100.3, shapes B and D): a widened header's re-entries are
-    /// generated as its [`QStmt::CallSelf`]s ([`ActiveKey::gid`]). When every one is in tail position the header
-    /// forms the loop above, each a `Recur`; otherwise its body becomes a [`QStmt::Reentrant`] procedure whose
-    /// parameters are the carried locals, each re-entry not in tail position a nested call of it (one in tail
-    /// position stays a `Recur` of a loop inside it), as Pd's nested method calls. Where the widened attempt fails
-    /// (a re-entry with other float atoms, a constant count, unrolls past [`MAX_DEPTH`]), a third, abs-matching
-    /// attempt also takes such a re-entry as a nested call. A procedure that calls itself on every path keeps the
-    /// refusal it had, as does every header in hvcc mode.
+    /// Re-entrant procedures (docs/DESIGN-control-runtime.md section 100.3, shapes B and D; 100.4 S4 and S4h): a
+    /// widened header's re-entries are generated as its [`QStmt::CallSelf`]s ([`ActiveKey::gid`]). When every one is
+    /// in tail position the header forms the loop above, each a `Recur`; otherwise its body becomes a
+    /// [`QStmt::Reentrant`] procedure whose parameters are the carried locals, each re-entry not in tail position a
+    /// nested call of it (one in tail position stays a `Recur` of a loop inside it), as Pd's nested method calls and
+    /// hvcc's C recursion (in hvcc mode through hvcc's own abstractions). Where the widened attempt fails (a re-entry
+    /// with other float atoms, a constant count, unrolls past [`MAX_DEPTH`]), a third, abs-matching attempt also
+    /// takes such a re-entry as a nested call. A procedure that calls itself on every path keeps the refusal it had.
     fn send_loop(
         &mut self,
         node: usize,
@@ -1783,8 +1783,8 @@ impl<'a> QSim<'a> {
             // Re-entry into a WIDENED header: jump to the loop header with the carried floats. Tail position is
             // proven by the header. Only a widened header (poly's counting loop) matches here; an exactly
             // unrollable recursion (`until`) re-enters an exact header, which is not matched, so it keeps unrolling
-            // into its plain body and never forms a loop. In the pd modes the re-entry is the header's
-            // `CallSelf`, which the header makes a `Recur` or a nested call when its body is complete.
+            // into its plain body and never forms a loop. The re-entry is the header's `CallSelf`, which the
+            // header makes a `Recur` or a nested call when its body is complete.
             let a = &mut self.active[i];
             a.recurs += 1;
             let s = if a.gid != 0 {
@@ -1824,7 +1824,7 @@ impl<'a> QSim<'a> {
         // `until`'s head. An exactly unrollable recursion leaves it false: the exact attempt succeeds with no
         // re-entry, so no loop.
         let mut widened = direct;
-        // The refusal the widened attempt kept when the abs-matching one formed the header (pd modes).
+        // The refusal the widened attempt kept when the abs-matching one formed the header.
         let mut abs_err: Option<String> = None;
         if direct {
             if let Err(e) = at.r {
@@ -1870,7 +1870,7 @@ impl<'a> QSim<'a> {
             return Ok(Some(Ok(())));
         }
         if at.key.gid != 0 {
-            // The pd modes: the header's re-entries are its `CallSelf`s. All in tail position: the loop above, each
+            // The header's re-entries are its `CallSelf`s. All in tail position: the loop above, each
             // a `Recur`. Otherwise a re-entrant procedure whose parameters are the carried locals, each re-entry in
             // tail position still a `Recur` of a loop inside it and every other a nested call. A re-entry of an
             // outer header stays that header's `CallSelf`, a nested call of its procedure.
@@ -1983,7 +1983,7 @@ impl<'a> QSim<'a> {
     /// One generation of a loop-header candidate ([`QSim::send_loop`]): `msg` into a fresh body with its key active
     /// (pass 1's memo set aside when `flat`, so the body is flat as pass 0's and a `Recur` is never inside a
     /// `Call`; `flat` also tags the header as a WIDENED one, so only a re-entry of a widened header forms a `Recur`).
-    /// `abs_hdr`: the pd modes' third attempt ([`ActiveKey::abs_hdr`]). Returns the result, the body, the key as the
+    /// `abs_hdr`: the third attempt ([`ActiveKey::abs_hdr`]). Returns the result, the body, the key as the
     /// body left it (its marks and `Recur` count), whether an outer entry was marked, and whether the body recurred
     /// to an outer entry.
     #[allow(clippy::too_many_arguments)]
@@ -2087,13 +2087,16 @@ impl<'a> QSim<'a> {
     }
 
     /// [`QSim::loop_rollback`]; with `keyed` (the loop path, [`QSim::send_loop`]) the cells of a run-time-written
-    /// table, the state cells of a `random` and the delivery targets the attempt reached stay as other state cells
-    /// do: they are keyed by the table's name ([`QSim::mtab_cells`]), by the node and by the delay and message shape
-    /// ([`QSim::target`]; still queued to be generated), and the widened attempt reuses them. hvcc's `metro.pd`
-    /// schedules its `__delay` (a target) inside the loop it restarts.
+    /// table and the state cells of a `random` the attempt reached stay as other state cells do: they are keyed by
+    /// the table's name ([`QSim::mtab_cells`]) and by the node, and the widened attempt reuses them. In hvcc mode the
+    /// delivery targets it reached stay too, keyed by the delay and message shape ([`QSim::target`]; still queued to
+    /// be generated): hvcc's `metro.pd` schedules its `__delay` inside the loop it restarts. The pd modes keep the
+    /// rollback they had, so their refusals do not move (a `pipe` first scheduled inside a loop keeps the depth
+    /// refusal, `reentry_tests.rs`).
     fn loop_rollback_keyed(&mut self, s: &LoopSnap, keyed: bool) -> bool {
-        if (self.targets.len() != s.targets && !keyed)
-            || (self.todo.len() != s.todo && !keyed)
+        let tkeyed = keyed && !self.p.compat.follows_pd();
+        if (self.targets.len() != s.targets && !tkeyed)
+            || (self.todo.len() != s.todo && !tkeyed)
             || self.delays.len() != s.delays
             || self.tables.len() != s.tables
             || (self.mtabs.len() != s.mtabs && !keyed)
