@@ -664,6 +664,21 @@ fn user_segment(seg: &str, w: &Where) -> String {
             }
         }
     }
+    // A later `` `s` `` with no box is a send made from a message box's `;` part too (a user's `s` box is placed).
+    let named: Vec<String> = text
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .map(String::from)
+        .collect();
+    let named: Vec<&str> = named.iter().map(String::as_str).collect();
+    for r in node_refs(&text).into_iter().filter(|r| r.start > 0).rev() {
+        let sent =
+            matches!(&r.class, Some((c, true)) if c == "s") && !w.places.contains_key(&r.node);
+        if let Some(m) = sent.then(|| remote_part_box(w, &named)).flatten() {
+            text.replace_range(r.start..r.end, &class_ref("msg", true, m));
+        }
+    }
     text
 }
 
@@ -735,6 +750,13 @@ fn user_objects(text: &str, w: &Where, file: &str, at: Option<usize>) -> String 
                 p.ordinal,
                 elsewhere(p, r.node, w, file, at)
             )),
+            // A connection's end that names no box: the number its `#X connect` record wrote.
+            None if r.node < sub
+                && (text[..r.start].ends_with("edge src ")
+                    || text[..r.start].ends_with("edge dst ")) =>
+            {
+                Some(format!("object {}", r.node))
+            }
             None => ((w.flat || r.node < sub) && w.tree.root_item(r.node).is_some()).then(|| {
                 let away = !w.flat && at.is_some_and(|a| a >= sub);
                 format!(
