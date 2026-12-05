@@ -1060,7 +1060,7 @@ IR/asm on every iteration, device specs (libpd / pdlang; the `fprecision=single`
 | `plc_vcf` | 54/48 -> 52/45 | 88/76 -> 90/70 | 88/78 -> 90/70 |
 
 The asm count on every iteration falls on every probe and spec but hvcc-mode `plc_tabwrite` (50 -> 51). On the host
-(x86-64, `harness/bench_pd.py`, 5 rounds, base vs this change): hvcc mode within 0.5% on every row; the pd modes
+(x86-64, the loop repo's `pdlang-tools/bench/bench_pd.py`, 5 rounds, base vs this change): hvcc mode within 0.5% on every row; the pd modes
 unchanged or faster, e.g. `speed/test-15-obj-lop` 74.7 -> 48.3 ns/sample, `r4_sig_bp_step` 7.10 -> 2.73,
 `speed/test-11-obj-bp` 117.8 -> 106.5. Static counts and host timings only: no device figure was taken (D16).
 
@@ -1288,7 +1288,7 @@ flags) are now unrolled twice (they were not), so their loop control counts half
 window's one wrap, cause A's two. The tick index (`fn = n - 1 - i` and its counter, 4 instructions) stays per sample;
 section 20 takes it to 3.
 
-Host timings (`harness/bench_pd.py`'s columns and timing loop on two `vd~` rows, x86-64, ns per output frame, the
+Host timings (the loop repo's `pdlang-tools/bench/bench_pd.py`'s columns and timing loop on two `vd~` rows, x86-64, ns per output frame, the
 minimum of 11 interleaved rounds; two runs each of base and branch, alternating, whose pdlang columns agreed to 0.01
 ns; vanilla libpd's column is the range over the four runs): a moving `vd~`
 on a 1 s line (`pvdg_one`) and three `vd~`s on one line (`pvdg_three`). `.text` is the thumbv7em object's.
@@ -1355,7 +1355,7 @@ python3 harness/loop_census.py --summary $SCRATCH_DIR/lc     # and the same with
 # the library patches: copies under $SCRATCH_DIR, each passed as --probe <copy>
 ```
 
-Host timings: no row of `harness/bench_pd.py`'s default list holds a `tabread4~`, so its columns and timing loop
+Host timings: no row of the loop repo's `pdlang-tools/bench/bench_pd.py`'s default list holds a `tabread4~`, so its columns and timing loop
 ran on two rows of their own (x86-64, ns per output frame, the minimum of 11 interleaved rounds; two runs each of
 base and branch, alternating, whose pd-mode columns agreed to 0.01 ns, the first of each shown; vanilla libpd's
 column is the range over the four runs): one moving reader over 1024 points (`ptr4b_one`) and three (`ptr4b_three`, one sweeping past both of
@@ -1434,7 +1434,7 @@ ci/container.sh run python3 harness/loop_census.py --pdlang <release pdlang> --o
 python3 harness/loop_census.py --summary $SCRATCH_DIR/lc     # and the same with --mcpu cortex-m7
 ```
 
-Host timings with section 18's rows and wrapper (`harness/bench_pd.py`'s columns and timing loop, x86-64, ns per
+Host timings with section 18's rows and wrapper (the loop repo's `pdlang-tools/bench/bench_pd.py`'s columns and timing loop, x86-64, ns per
 output frame, the minimum of 11 interleaved rounds; three runs each of base and branch, alternating, whose pd-mode
 columns agreed to 0.01 ns; vanilla libpd's column is the range over the six runs). `.text` is the thumbv7em object's.
 

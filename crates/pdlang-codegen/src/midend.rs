@@ -1104,7 +1104,7 @@ mod tests {
         (obj.as_slice().to_vec(), m.print_to_string().to_string())
     }
 
-    /// The summed size of every `.text*` section of an object (as harness/bench_pd.py sums `size -A`).
+    /// The summed size of every `.text*` section of an object (as the loop repo's pdlang-tools/bench/bench_pd.py sums `size -A`).
     fn text_bytes(obj: &[u8]) -> u64 {
         let buf = inkwell::memory_buffer::MemoryBuffer::create_from_memory_range_copy(obj, "o");
         let bin = buf.create_binary_file(None).unwrap();
