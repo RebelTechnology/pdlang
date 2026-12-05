@@ -11,37 +11,26 @@
 //! |---|---|---|
 //! | `[s NAME WORD...]` / `[r NAME WORD...]` (a send / receive with words after its name, none an `@` flag, one a number: the words each mode drops itself are gone) | all | `write [s NAME] here: ...` |
 //! | `unknown object class 'output~'` | all | `replace [output~] with [dac~]` (pd modes: or `-I` Pd's `extra` folder) |
-//! | a control box into `tabread~` / `tabread4~`'s left inlet, refused by the run-time queue | hvcc | `put a [sig~] between ...` |
 
-use super::diag::{node_numbers, Diagnostic, Where};
-use pdlang_control::control::{CTL_EDGE_UNDRIVEN, MULTI_ARG_BUS_REFUSAL};
+use super::diag::{Diagnostic, Where};
+use pdlang_control::control::MULTI_ARG_BUS_REFUSAL;
 use pdlang_front::pdparse::{CompatMode, Patch};
 
 /// The send / receive classes whose words after the name Pd ignores (`send_new` / `receive_new` read one symbol).
 const BUS_CLASSES: [&str; 4] = ["s", "send", "r", "receive"];
 
-/// The signal objects whose left inlet takes a float as a constant signal (Pd's main signal inlet), which the
-/// run-time queue does not drive: a `[sig~]` before the inlet gives the same signal on a box the queue drives.
-const SIG_INLET0_CLASSES: [&str; 2] = ["tabread~", "tabread4~"];
-
 /// The help lines for a lowering refusal: `texts` are the lowering's own texts the diagnostic `d` was made from (the
-/// static route's refusal and the run-time queue's cause, node numbers unrewritten); `patch` loads the patch, only
-/// when a help needs its edges.
+/// static route's refusal and the run-time queue's cause, node numbers unrewritten); `_patch` loads the patch, for a
+/// help that needs its edges (none does today).
 pub(crate) fn lowering_help(
     texts: &[&str],
     d: &Diagnostic,
     w: &Where,
-    patch: impl FnOnce() -> Option<Patch>,
+    _patch: impl FnOnce() -> Option<Patch>,
 ) -> Vec<String> {
     let mut out = Vec::new();
     if texts.iter().any(|t| t.contains(MULTI_ARG_BUS_REFUSAL)) {
         out.extend(bus_words(d, w));
-    }
-    if let Some(at) = texts
-        .iter()
-        .find_map(|t| t.find(CTL_EDGE_UNDRIVEN).map(|i| &t[i..]))
-    {
-        out.extend(patch().and_then(|p| sig_before(at, w, &p)));
     }
     out
 }
@@ -85,41 +74,5 @@ fn bus_words(d: &Diagnostic, w: &Where) -> Option<String> {
         name,
         class,
         ignored.join(" ")
-    ))
-}
-
-/// A control box into `tabread~`'s left inlet (`at`: the queue's text from [`CTL_EDGE_UNDRIVEN`] on, `` `S` (node
-/// a) outlet o -> `D` (node b) inlet i ``): put a `[sig~]` between them. Only when that wire is the inlet's only
-/// one (a signal wire into it too would be summed with the `[sig~]`, where Pd ignores the float).
-fn sig_before(at: &str, w: &Where, patch: &Patch) -> Option<String> {
-    let at = at.lines().next().unwrap_or(at);
-    let (src, dst) = match node_numbers(at).as_slice() {
-        [s, d, ..] => (*s, *d),
-        _ => return None,
-    };
-    // The inlet: the number after ` inlet ` past the `->`.
-    let tail = &at[at.find("->")?..];
-    let digits: String = tail[tail.find(" inlet ")? + " inlet ".len()..]
-        .chars()
-        .take_while(char::is_ascii_digit)
-        .collect();
-    let inlet: usize = digits.parse().ok()?;
-    let d = patch.node(dst)?;
-    if inlet != 0 || !SIG_INLET0_CLASSES.contains(&d.name.as_str()) {
-        return None;
-    }
-    let wires = patch
-        .edges
-        .iter()
-        .filter(|e| e.dst_node == dst && e.dst_inlet == inlet)
-        .count();
-    if wires != 1 {
-        return None;
-    }
-    let (ps, pd) = (w.places.get(&src)?, w.places.get(&dst)?);
-    Some(format!(
-        "put a [sig~] between [{}] and [{}]: a float into `{}`'s left inlet is a constant signal, as [sig~] \
-         outputs, and the run-time queue drives [sig~]",
-        ps.text, pd.text, d.name
     ))
 }

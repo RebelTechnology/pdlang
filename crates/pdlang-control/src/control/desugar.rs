@@ -1540,9 +1540,21 @@ fn pd_unary_sigscalar(name: &str) -> bool {
     )
 }
 
-/// hvcc's drop (every mode for env~, hvcc mode for bp~ / samphold~ / vcf~ / vd~ / delread4~ and the six raw
-/// filters; a pd mode keeps a float into a [`pd_sigscalar_inlet`] with no signal connection): see
-/// [`drop_plain_inlet_messages`].
+/// hvcc mode: whether `inlet` is the index inlet (inlet 0) of `tabread~` / `tabread4~`. hvcc's abstractions
+/// (`hvcc/interpreters/pd2hv/libs/pd/tabread~.pd`, `tabread4~.pd`) feed their `[inlet~]` to `min~` (the index
+/// signal) and to a `__switchcase set` whose no-match outlet is unconnected: a float there goes nowhere, and the
+/// reader reads the inlet's signal (the zero buffer while none is connected, so table point 0). A source that may
+/// also send `set` keeps its edge ([`unary_float_src`]): `set` re-targets the table.
+fn hv_reader_index(patch: &Patch, d: &Node, inlet: usize) -> bool {
+    !patch.compat.follows_pd()
+        && inlet == 0
+        && d.kind == NodeKind::Object
+        && matches!(d.name.as_str(), "tabread~" | "tabread4~")
+}
+
+/// hvcc's drop (every mode for env~, hvcc mode for bp~ / samphold~ / vcf~ / vd~ / delread4~, the six raw
+/// filters and a float into `tabread~` / `tabread4~`'s index ([`hv_reader_index`]); a pd mode keeps a float into a
+/// [`pd_sigscalar_inlet`] with no signal connection): see [`drop_plain_inlet_messages`].
 fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
     let ctl_src = |i: usize| {
         patch
@@ -1578,7 +1590,9 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
                     && sigmeth_class(d).is_some_and(|(_, _, ms)| {
                         ms.iter().any(|m| names_meth(patch, e.src_node, m))
                     });
-                (e.dst_inlet < plain_signal_inlets(d) || (unary && (carried || float)))
+                (e.dst_inlet < plain_signal_inlets(d)
+                    || (unary && (carried || float))
+                    || (hv_reader_index(patch, d, e.dst_inlet) && float))
                     && (!pd_scalar(d, e.dst_inlet) || carried)
             })
             .unwrap_or(false)
@@ -1638,6 +1652,12 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
                     e.dst_inlet, d.name
                 )
             }
+        } else if hv_reader_index(patch, d, e.dst_inlet) {
+            format!(
+                "a float into the index inlet of `{}` is ignored, as hvcc ignores it: the reader reads the inlet's \
+                 signal, so with no signal connected it reads table point 0",
+                d.name
+            )
         } else {
             format!(
                 "a control message into signal inlet {} of `{}` is ignored (hvcc: the inlet is a plain \

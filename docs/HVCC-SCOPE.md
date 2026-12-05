@@ -155,9 +155,14 @@ its host-path meaning or its refusal, and a receiver priority (`[r x 5]`, hvcc's
 an `[inlet~ -~>]` into a `min~`; a control float wired there does not reach the signal path: hvcc's C reads the
 index from its zero buffer (`__hv_min_f(VIf(ZERO), ...)`), so the reader outputs the table's point 0 (`tabread4~`
 too) whatever the float, where a `[sig~]` before the reader reads the indexed point (measured on a metro-fed counter,
-both variants built by hvcc). hvcc mode still refuses the edge ("a control edge into a signal object the queue does not
-drive"); the OWL library's Randelope (`[% 1] -> [tabread~ array1]`) stops there. The other libs/pd abstractions with an
-`[inlet~ -~>]` left inlet are `biquad~`, `delwrite~`, `snapshot~`, `threshold~` and `tabwrite~`.
+both variants built by hvcc). The float goes nowhere in hvcc: the inlet's control outlet feeds only a
+`__switchcase set` whose no-match outlet is unconnected. hvcc mode drops the edge the same way, with an
+`ignored-signal-message` warning, when its source sends only floats (`control/desugar.rs` `hv_reader_index`), so the
+reader reads point 0 as hvcc's does; a source that may also send `set` (a plain `[r x]`, a `[set u(` box) keeps its
+edge and its refusal. The compliance suite's `tests/cases/hvtabrd.mk` gates both readers vs hvcc's native C (exact +
+trace) and the same patches vs libpd (Pd's scalar inlet: the indexed point). The OWL library's Randelope (`[% 1] ->
+[tabread~ array1]`) gets past that edge. The other libs/pd abstractions with an `[inlet~ -~>]` left inlet are
+`biquad~`, `delwrite~`, `snapshot~`, `threshold~` and `tabwrite~` (their control edges are unchanged).
 
 Not counted here, by design: a hand-written `pd @hv_obj <type>` box (an hvcc IR object such as `__rpole~f`, `var` or
 `table`, which pd2hv turns into a Heavy object of `<type>`). hvcc's internal IR is a non-goal: pdlang compiles Pd

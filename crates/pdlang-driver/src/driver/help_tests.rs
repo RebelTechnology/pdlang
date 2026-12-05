@@ -62,8 +62,6 @@ fn json_help(err: &str) -> &str {
     &err[i..=i + err[i..].rfind("]}").unwrap()]
 }
 
-const MODE_HELP: &str = "this patch builds with -fcompat=libpd or -fcompat=pdlang";
-
 /// A host parameter (`@owl`) sends to a `[s time x2]`, which hvcc mode refuses; `[r time]` prints it.
 fn bus_patch(send: &str, recv: &str) -> String {
     format!(
@@ -263,9 +261,9 @@ fn output_tilde_help() {
     }
 }
 
-/// A host parameter's control value into `tabread~` / `tabread4~`'s left inlet, which hvcc mode's run-time queue
-/// does not drive: the help says to put a `[sig~]` between the boxes, and the patch with it builds. With a signal
-/// wire into that inlet too (the `[sig~]` would be summed with it), no help names the edit.
+/// A host parameter's control value into `tabread~` / `tabread4~`'s left inlet: hvcc ignores the float (the reader
+/// reads table point 0), so hvcc mode builds the patch with an `ignored-signal-message` warning and no help, with or
+/// without a signal wire into that inlet too; with a `[sig~]` between the boxes it builds with no warning.
 #[test]
 fn sig_before_tabread_help() {
     let d = Dir::new("sig");
@@ -288,34 +286,20 @@ fn sig_before_tabread_help() {
     };
     for class in ["tabread~", "tabread4~"] {
         let reader = format!("{} t1", class);
-        d.write("psig.pd", &patch(&reader, false, false));
-        let help = format!(
-            "put a [sig~] between [% 1] and [{}]: a float into `{}`'s left inlet is a constant signal, as [sig~] \
-             outputs, and the run-time queue drives [sig~]",
-            reader, class
+        let warning = format!(
+            "a float into the index inlet of `{}` is ignored, as hvcc ignores it: the reader reads the inlet's \
+             signal, so with no signal connected it reads table point 0 [-Wignored-signal-message]",
+            class
         );
-        let (rc, err) = compile(&d, &["-fcompat=hvcc"], "psig.pd");
-        assert_eq!(rc, EXIT_ERROR, "{}", err);
-        assert_eq!(
-            helps(&err),
-            [
-                format!("psig.pd:3:14: help: {}", help),
-                format!("psig.pd:3:14: help: {}", MODE_HELP)
-            ],
-            "{}",
-            err
-        );
-        let (_, json) = compile(
-            &d,
-            &["-fcompat=hvcc", "-fdiagnostics-format=json"],
-            "psig.pd",
-        );
-        assert_eq!(
-            json_help(&json),
-            format!("[\"{}\",\"{}\"]", help, MODE_HELP),
-            "{}",
-            json
-        );
+        for (file, noise) in [("psig.pd", false), ("psig_n.pd", true)] {
+            d.write(file, &patch(&reader, false, noise));
+            let (rc, err) = compile(&d, &["-fcompat=hvcc"], file);
+            assert_eq!(rc, 0, "{} {}", file, err);
+            let warns: Vec<&str> = err.lines().filter(|l| l.contains(": warning: ")).collect();
+            assert_eq!(warns.len(), 1, "{} {}", file, err);
+            assert!(warns[0].ends_with(&warning), "{} {}", file, err);
+            assert!(helps(&err).is_empty(), "{} {}", file, err);
+        }
         d.write("psig_e.pd", &patch(&reader, true, false));
         assert_eq!(
             compile(&d, &["-fcompat=hvcc"], "psig_e.pd"),
@@ -323,8 +307,5 @@ fn sig_before_tabread_help() {
             "{}",
             class
         );
-        d.write("psig_n.pd", &patch(&reader, false, true));
-        let (_, err) = compile(&d, &["-fcompat=hvcc"], "psig_n.pd");
-        assert!(!err.contains("put a [sig~]"), "{}", err);
     }
 }

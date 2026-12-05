@@ -197,6 +197,20 @@ fn hv_unconnected_reads_point_0() {
     assert!(l.iter().chain(r.iter()).all(|v| same(*v, TAB[0])));
 }
 
+/// A float into the index inlet goes nowhere in hvcc (its `__switchcase set` has no default outlet): the edge is
+/// dropped, and each reader reads point 0 as unconnected.
+#[test]
+fn hv_float_into_index_reads_point_0() {
+    let pd = format!(
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 tabread~ t;\n#X obj 0 0 tabread4~ t;\n#X obj 0 0 dac~;\n\
+         #X obj 0 0 loadbang;\n#X msg 0 0 3;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 3 0 4 0;\n\
+         #X connect 4 0 0 0;\n#X connect 4 0 1 0;\n{}",
+        array_decl("t", "7", TAB_A)
+    );
+    let (l, r) = run(&pd);
+    assert!(l.iter().chain(r.iter()).all(|v| same(*v, TAB[0])));
+}
+
 /// Each new hvcc-mode refusal, by its text (both prefixes are `HV_TABSIG_REFUSAL`).
 #[test]
 fn hv_refusals_name_their_cause() {
@@ -268,8 +282,9 @@ fn hv_refusals_name_their_cause() {
         assert!(e.contains(want), "{want}: {e}");
         assert!(!e.contains(TABSIG_REFUSAL), "{want}: {e}");
     }
-    // A message into either inlet (`set`, a float, the onset "fake" inlet) is refused by the control layer's
-    // signal-only text first (hvcc mode; `hv_table` refuses it too when lower is reached another way).
+    // A `set` into either inlet (the index inlet, the onset "fake" inlet) is refused by the control layer's
+    // signal-only text first (hvcc mode; `hv_table` refuses it too when lower is reached another way). A float-only
+    // source into the index inlet is dropped instead, as hvcc drops it (`hv_float_into_index_reads_point_0`).
     for (obj, inlet) in [("tabread~ t", 0), ("tabread4~ t", 0), ("tabread4~ t", 1)] {
         let e = refusal(&format!(
             "{head}#X msg 0 0 set t;\n#X obj 0 0 {obj};\n#X obj 0 0 dac~;\n#X obj 0 0 sig~ 1;\n\

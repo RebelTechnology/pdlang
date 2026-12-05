@@ -2,7 +2,8 @@
 //! unary class (inlet 0, [`pd_unary_sigscalar`]) ([`pd_sigscalar_inlet`]): libpd / pdlang mode keep it as the inlet's
 //! Pd scalar, a message-driven `sig~ 0` that [`insert_binop_vars`] puts in front of the inlet, when no signal is
 //! connected there; with a signal connected the float is ignored (dropped, with its warning), as in Pd; hvcc mode
-//! drops it as before (the unary classes: refuses it). The filters' left-inlet methods ([`pd_sigmeth_inlets`]). The
+//! drops it as before (the unary classes: refuses it, except a float into `tabread~` / `tabread4~`'s index, which
+//! hvcc drops too). The filters' left-inlet methods ([`pd_sigmeth_inlets`]). The
 //! rows vs libpd: the compliance suite's p340 rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj/p340*`) and its
 //! covsigin rows (`tests/cases/covsigin.mk`).
 
@@ -547,11 +548,24 @@ fn a_float_into_a_unary_class_is_its_scalar() {
             assert!(new_sigs(&insert_binop_vars(&q)).is_empty(), "{}", obj);
         }
     }
-    // hvcc mode: the edge is kept (the control plan refuses it).
+    // hvcc mode: a float into a table reader's index is dropped, as hvcc drops it (the reader reads table point 0),
+    // with one warning; every other unary class keeps the edge (the control plan refuses it).
     for obj in UNARY {
         let (q, w) = drop_plain_inlet_messages_named(&pp(obj, 0, false, CompatMode::Hvcc));
-        assert!(w.is_empty(), "{}: {:?}", obj, w);
-        assert!(q.edges.iter().any(|e| e.src_node == 4 && e.dst_node == 0));
+        let reader = obj.starts_with("tabread");
+        if reader {
+            assert_eq!(w.len(), 1, "{}: {:?}", obj, w);
+            assert_eq!(w[0].name, crate::control::warn::IGNORED_SIGNAL_MESSAGE);
+            assert!(w[0].line().contains("reads table point 0"), "{:?}", w);
+        } else {
+            assert!(w.is_empty(), "{}: {:?}", obj, w);
+        }
+        assert_eq!(
+            q.edges.iter().any(|e| e.src_node == 4 && e.dst_node == 0),
+            !reader,
+            "{}",
+            obj
+        );
         assert!(new_sigs(&insert_binop_vars(&q)).is_empty(), "{}", obj);
     }
 }
@@ -586,6 +600,22 @@ fn a_set_into_a_table_reader_keeps_its_edge() {
             .any(|e| e.src_node == 2 && e.dst_node == v.index));
         assert!(r.edges.iter().any(|e| e.src_node == 3 && e.dst_node == 0));
     }
+    // hvcc mode: the float box's edge is dropped (with its message box), the `set` box keeps its edge.
+    let p = pm(
+        &["tabread~ t", "loadbang", "msg 2", "msg set u", "dac~"],
+        &[
+            (1, 0, 2, 0),
+            (1, 0, 3, 0),
+            (2, 0, 0, 0),
+            (3, 0, 0, 0),
+            (0, 0, 4, 0),
+        ],
+        CompatMode::Hvcc,
+    );
+    let (q, w) = drop_plain_inlet_messages_named(&p);
+    assert_eq!(w.len(), 1, "{:?}", w);
+    assert!(!q.edges.iter().any(|e| e.src_node == 2));
+    assert!(q.edges.iter().any(|e| e.src_node == 3 && e.dst_node == 0));
 }
 
 /// `hip~`'s `ft1` and `clear`, `lop~`'s `clear`: carriers (`HipFc` with the creation cutoff, taking the right inlet's
