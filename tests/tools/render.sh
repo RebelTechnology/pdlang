@@ -38,7 +38,8 @@
 # The reference host's sound-file loader (below) is built by the target's compiler; a C external, native only, unless
 # EXT_LIB names the target's C externals library.
 # EXT_LIB non-empty (a derived `<row>-extlib*` row, tools/cases.py ext_lib_rows) is the target's libpdlang_ext.a
-# (externals/build.sh, rules.mk): the object is linked with it in place of the shim and classes built here, the native
+# (externals/build.sh, rules.mk), or for a patch with an ORACLE_C argument the library of those classes and the shim
+# library, in that order: the object is linked with it in place of the shim and classes built here, the native
 # build for -march=x86-64 (a CPU with fused multiply-add would round the patch's own code otherwise than wasm32), the
 # wasm32 link with -lsetjmp (the shim's longjmp), the thumbv7em build with the OWL device flags (-fmath=host
 # -fprecision=single) and -emit-header (<name-mode>.h), linked with -Wl,--gc-sections; a thumbv7em build also writes
