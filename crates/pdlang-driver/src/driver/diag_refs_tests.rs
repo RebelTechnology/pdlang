@@ -20,7 +20,10 @@ const ALLOWED: &[(&str, &str)] = &[
     // The generated `pdlang.h` names the source its tables come from, for a developer who would edit it.
     ("crates/pdlang-driver/src/driver/header.rs", "header.rs"),
     // An LLVM basic-block name prefix in the emitted IR, read by nobody but a developer of the queue pool.
-    ("crates/pdlang-codegen/src/lower/queue_gen/pool.rs", "pool.rs"),
+    (
+        "crates/pdlang-codegen/src/lower/queue_gen/pool.rs",
+        "pool.rs",
+    ),
 ];
 
 fn workspace_root() -> PathBuf {

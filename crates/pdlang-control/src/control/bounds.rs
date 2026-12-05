@@ -63,12 +63,11 @@ pub(super) fn sched_count(body: &[QStmt], x: u32) -> u32 {
 /// it schedules pending, whatever was pending before: the **one-slot rule**. Then any number of iterations leaves
 /// what one iteration leaves (or, run zero times, what was there), and one walk of the body bounds them all.
 pub(super) fn bounds_loop_refusal(body: &[QStmt]) -> Option<String> {
-    any_loop_body(body, &loop_body_queues)
-        .then(|| {
-            super::sim::loop_analysis_refusal(
-                "pending-slot bound (how many messages each delay keeps pending)",
-            )
-        })
+    any_loop_body(body, &loop_body_queues).then(|| {
+        super::sim::loop_analysis_refusal(
+            "pending-slot bound (how many messages each delay keeps pending)",
+        )
+    })
 }
 
 /// Does some [`QStmt::Loop`] or [`QStmt::Reentrant`] (a body run a run-time number of times, each nested run whole)

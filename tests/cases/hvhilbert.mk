@@ -8,7 +8,7 @@
 # coefficient inlets of `__biquad_k~f`; every receiver (`cBinop_k_onMessage`, `sBiquad_k_onMessage`) acts only
 # `if (msg_isFloat(m,0))`, so a symbol leaves the creation-argument coefficients unchanged, and hvcc mode drops the
 # symbol message as well. A float or list message there changes a coefficient at run time, which hvcc mode refuses
-# ("a message edge from `msg` (node 4) into the signal-only object `biquad~`"; the refusal's unit tests are in
+# ("a message edge from `msg` (object 4) into the signal-only object `biquad~`"; the refusal's unit tests are in
 # crates/pdlang-control/src/control/hpsig_cycle97_tests.rs), so philbert_floatmsg and philbert_listmsg have no hvcc
 # row. In the pd modes the symbol `clear` is refused with the same diagnostic, so philbert_clearfire has no pd-mode
 # row, while Pd's own float (the main signal inlet's scalar) and list (the five coefficients) into inlet 0 build.

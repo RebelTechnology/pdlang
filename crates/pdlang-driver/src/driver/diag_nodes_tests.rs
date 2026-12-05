@@ -62,7 +62,11 @@ fn internal_names(err: &str) -> Vec<String> {
             .chars()
             .take_while(char::is_ascii_digit)
             .collect();
-        let word = i > 0 && err[..i].chars().next_back().is_some_and(char::is_alphanumeric);
+        let word = i > 0
+            && err[..i]
+                .chars()
+                .next_back()
+                .is_some_and(char::is_alphanumeric);
         if !digits.is_empty() && !word {
             out.push(format!("node {}", digits));
         }
@@ -173,8 +177,10 @@ fn a_listed_box_of_another_canvas_says_its_sub_patch() {
             &[mode, "--host-receive-all"],
             "pdn_recv.pd",
             0,
-            &["`r` (object 0) `rv9`, `r` (object 0 in the sub-patch [pd b]) `rv10`, \
-               `r` (object 1 in the sub-patch [pd b]) `rv11`: receives with an in-patch sender"],
+            &[
+                "`r` (object 0) `rv9`, `r` (object 0 in the sub-patch [pd b]) `rv10`, \
+               `r` (object 1 in the sub-patch [pd b]) `rv11`: receives with an in-patch sender",
+            ],
         );
     }
 }

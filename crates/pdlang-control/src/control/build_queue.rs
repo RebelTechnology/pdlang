@@ -1502,7 +1502,10 @@ fn bq_mkfn_domains(
         let ext = bq_ext_cells(patch, &sim, &sig_cells, &osc_cells, &snaps);
         // A cell a loop writes is unknown to the interval facts (bounds.rs `loop_cells_unknown`); a loop body with a
         // timed statement (a schedule's payload reaches its target's facts) is not reasoned over.
-        let rule_i = format!("{} of the `makefilename` names", super::range::RANGE_ANALYSIS);
+        let rule_i = format!(
+            "{} of the `makefilename` names",
+            super::range::RANGE_ANALYSIS
+        );
         let rule_i = rule_i.as_str();
         let lw = super::bounds::loop_writes(&sim.targets);
         if lw.timed {

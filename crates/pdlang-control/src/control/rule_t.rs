@@ -13,10 +13,11 @@ use super::{
 /// ([`super::bounds::loop_cells_unknown`]), and only when no loop body holds a timed statement.
 #[cfg(test)]
 pub(super) fn rule_t_loop_refusal(body: &[QStmt]) -> Option<String> {
-    super::sim::body_has_loop(body)
-        .then(|| {
-            super::sim::loop_analysis_refusal("restart-timing analysis (the time a restarted delay waits)")
-        })
+    super::sim::body_has_loop(body).then(|| {
+        super::sim::loop_analysis_refusal(
+            "restart-timing analysis (the time a restarted delay waits)",
+        )
+    })
 }
 
 // ---- cycle 77 (w1-fm13, B77 (a)): Rule T's pass-2 walk -- T2's elapsed-time seeds and the constant arms ----------

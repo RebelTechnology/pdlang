@@ -66,7 +66,7 @@ jbat-pbs_denorm-libpd jbat-pbs_denorm-pdlang:
 
 # ctlvalue-cycle43/probes/v3_sel_route_pack_unpack_mixed.pd: `sel`, `route`, `pack` and `unpack` on mixed atoms
 jbat-v3_sel_route_pack_unpack_mixed-libpd jbat-v3_sel_route_pack_unpack_mixed-pdlang:
-	refused $@ $^ '`@hv __pack` (node 51): a message into a `pack` with a symbol slot whose atom does not match the slot it sets (vanilla Pd posts "wrong type" or "inlet: expected"), or a selector it has no method for, is not lowered (inside `pack`, node 32)'
+	refused $@ $^ '`pack` (object 32): a message into a `pack` with a symbol slot whose atom does not match the slot it sets (vanilla Pd posts "wrong type" or "inlet: expected"), or a selector it has no method for, is not lowered'
 
 # exprleg-cycle145/probes/pexl145e_bng/pexl145e_bng.pd: a `bng` a load-time `del` bangs, into a message box and `sig~`
 jbat-pexl145e_bng-libpd jbat-pexl145e_bng-pdlang jbat-pexl145e_bng-hvcc:

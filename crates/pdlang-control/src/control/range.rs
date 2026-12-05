@@ -13,8 +13,7 @@ use super::{
 /// only when no loop body holds a timed statement: the facts then miss nothing a loop does.
 #[cfg(test)]
 pub(super) fn range_loop_refusal(body: &[QStmt]) -> Option<String> {
-    super::sim::body_has_loop(body)
-        .then(|| super::sim::loop_analysis_refusal(RANGE_ANALYSIS))
+    super::sim::body_has_loop(body).then(|| super::sim::loop_analysis_refusal(RANGE_ANALYSIS))
 }
 
 /// The range analysis's name in a loop-analysis refusal (`sim::LOOP_ANALYSIS_REFUSAL`), in the patch's terms: what

@@ -22,11 +22,11 @@ pvan_pd_a-hvcc pvan_pd_a-libpd pvan_pd_a-pdlang:
 pvan_page-hvcc pvan_page-libpd pvan_page-pdlang:
 	refused $@ $^ '`page` (object 4): an unconnected, unnamed `page` box has no effect without input: dropped [-Werror,-Wdropped-box]'
 pvan_page_a-hvcc:
-	refused $@ $^ '`inlet~` (node 4): top-level graphs may not contain inlet~ or outlet~ objects (use adc~ and dac~): hvcc rejects it too (ERROR_NO_TOPLEVEL_SIGNAL_LETS)'
+	refused $@ $^ '`inlet~` (object 4): top-level graphs may not contain inlet~ or outlet~ objects (use adc~ and dac~): hvcc rejects it too (ERROR_NO_TOPLEVEL_SIGNAL_LETS)'
 pvan_page_a-libpd pvan_page_a-pdlang:
 	compiles $@ $^
 pvan_page_q-hvcc:
-	refused $@ $^ '`inlet~` (node 4): top-level graphs may not contain inlet~ or outlet~ objects (use adc~ and dac~): hvcc rejects it too (ERROR_NO_TOPLEVEL_SIGNAL_LETS)'
+	refused $@ $^ '`inlet~` (object 4): top-level graphs may not contain inlet~ or outlet~ objects (use adc~ and dac~): hvcc rejects it too (ERROR_NO_TOPLEVEL_SIGNAL_LETS)'
 
 # [declare]
 pvan_declare-hvcc pvan_declare-libpd pvan_declare-pdlang:
@@ -1506,7 +1506,7 @@ pvan_vsnapshot_t-hvcc:
 pvan_vsnapshot_t-libpd pvan_vsnapshot_t-pdlang:
 	compiles $@ $^
 pvan_vsnapshot_t_a-hvcc:
-	refused $@ $^ 'signal edge from `vsnapshot~` (node 4) into the control object `print` (node 5) inlet 0: control that reads a signal is outside the static loadbang schedule'
+	refused $@ $^ 'signal edge from `vsnapshot~` (object 4) into the control object `print` (object 5) inlet 0: control that reads a signal is outside the static loadbang schedule'
 pvan_vsnapshot_t_a-libpd pvan_vsnapshot_t_a-pdlang:
 	compiles $@ $^
 pvan_vsnapshot_t_q-hvcc:
@@ -1930,7 +1930,7 @@ pvan_soundfiler_q-libpd pvan_soundfiler_q-pdlang:
 pvan_readsf_t-hvcc pvan_readsf_t-libpd pvan_readsf_t-pdlang:
 	refused $@ $^ 'unsupported object class '"'"'readsf~'"'"': pdlang does not lower it yet'
 pvan_readsf_t_a-hvcc pvan_readsf_t_a-libpd pvan_readsf_t_a-pdlang:
-	refused $@ $^ 'signal edge from `readsf~` (node 4) into the control object `print` (node 5) inlet 0: control that reads a signal is outside the static loadbang schedule'
+	refused $@ $^ 'signal edge from `readsf~` (object 4) into the control object `print` (object 5) inlet 0: control that reads a signal is outside the static loadbang schedule'
 pvan_readsf_t_q-hvcc pvan_readsf_t_q-libpd pvan_readsf_t_q-pdlang:
 	refused $@ $^ 'a signal -> control edge: `readsf~` (object 4) outlet 1 -> `print` (object 5) inlet 0'
 
@@ -2004,7 +2004,7 @@ pvan_bonk_t-hvcc:
 pvan_bonk_t-libpd pvan_bonk_t-pdlang:
 	refused $@ $^ '`bonk~` (object 4): class `bonk~` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built (docs/VANILLA-SCOPE.md, "Deferred")'
 pvan_bonk_t_a-hvcc pvan_bonk_t_a-libpd pvan_bonk_t_a-pdlang:
-	refused $@ $^ 'signal edge from `bonk~` (node 4) into the control object `print` (node 5) inlet 0: control that reads a signal is outside the static loadbang schedule'
+	refused $@ $^ 'signal edge from `bonk~` (object 4) into the control object `print` (object 5) inlet 0: control that reads a signal is outside the static loadbang schedule'
 pvan_bonk_t_q-hvcc pvan_bonk_t_q-libpd pvan_bonk_t_q-pdlang:
 	refused $@ $^ 'a signal -> control edge: `bonk~` (object 4) outlet 0 -> `print` (object 5) inlet 0'
 
@@ -2026,7 +2026,7 @@ pvan_fiddle_t-hvcc:
 pvan_fiddle_t-libpd pvan_fiddle_t-pdlang:
 	refused $@ $^ '`fiddle~` (object 4): class `fiddle~` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built (docs/VANILLA-SCOPE.md, "Deferred")'
 pvan_fiddle_t_a-hvcc pvan_fiddle_t_a-libpd pvan_fiddle_t_a-pdlang:
-	refused $@ $^ 'signal edge from `fiddle~` (node 4) into the control object `print` (node 5) inlet 0: control that reads a signal is outside the static loadbang schedule'
+	refused $@ $^ 'signal edge from `fiddle~` (object 4) into the control object `print` (object 5) inlet 0: control that reads a signal is outside the static loadbang schedule'
 pvan_fiddle_t_q-hvcc pvan_fiddle_t_q-libpd pvan_fiddle_t_q-pdlang:
 	refused $@ $^ 'a signal -> control edge: `fiddle~` (object 4) outlet 0 -> `print` (object 5) inlet 0'
 
@@ -2066,7 +2066,7 @@ pvan_lrshift_t_q-hvcc:
 pvan_pd_t-hvcc pvan_pd_t-libpd pvan_pd_t-pdlang:
 	refused $@ $^ 'unsupported object class '"'"'pd~'"'"': pdlang does not lower it yet'
 pvan_pd_t_a-hvcc pvan_pd_t_a-libpd pvan_pd_t_a-pdlang:
-	refused $@ $^ 'signal edge from `pd~` (node 4) into the control object `print` (node 5) inlet 0: control that reads a signal is outside the static loadbang schedule'
+	refused $@ $^ 'signal edge from `pd~` (object 4) into the control object `print` (object 5) inlet 0: control that reads a signal is outside the static loadbang schedule'
 pvan_pd_t_q-hvcc pvan_pd_t_q-libpd pvan_pd_t_q-pdlang:
 	refused $@ $^ 'a signal -> control edge: `pd~` (object 4) outlet 0 -> `print` (object 5) inlet 0'
 
@@ -2086,7 +2086,7 @@ pvan_sigmund_t-hvcc:
 pvan_sigmund_t-libpd pvan_sigmund_t-pdlang:
 	refused $@ $^ '`sigmund~` (object 4): class `sigmund~` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built (docs/VANILLA-SCOPE.md, "Deferred")'
 pvan_sigmund_t_a-hvcc pvan_sigmund_t_a-libpd pvan_sigmund_t_a-pdlang:
-	refused $@ $^ 'signal edge from `sigmund~` (node 4) into the control object `print` (node 5) inlet 0: control that reads a signal is outside the static loadbang schedule'
+	refused $@ $^ 'signal edge from `sigmund~` (object 4) into the control object `print` (object 5) inlet 0: control that reads a signal is outside the static loadbang schedule'
 pvan_sigmund_t_q-hvcc pvan_sigmund_t_q-libpd pvan_sigmund_t_q-pdlang:
 	refused $@ $^ 'a signal -> control edge: `sigmund~` (object 4) outlet 0 -> `print` (object 5) inlet 0'
 
@@ -2504,7 +2504,7 @@ pvan_list_fromsymbol_a-libpd pvan_list_fromsymbol_a-pdlang:
 pvan_list_fromsymbol_q-hvcc:
 	refused $@ $^ '`list` (object 4): `list fromsymbol`: hvcc'"'"'s `__list` has no type `fromsymbol` (its types: append prepend split store trim length), so it is not supported'
 pvan_list_fromsymbol_q-libpd pvan_list_fromsymbol_q-pdlang:
-	refused $@ $^ '`r` (object 6): runtime / host input is outside the static loadbang schedule; the run-time control queue refuses it: control: `@hv __pd_list_fromsymbol` (object 8): `list fromsymbol` / `list tosymbol` on the run-time queue (a list whose length is a run-time symbol'"'"'s, or a symbol made at run time) is not modelled; only the static loadbang schedule lowers them (inside `list`, object 4)'
+	refused $@ $^ '`list` (object 4): `list fromsymbol` / `list tosymbol` on the run-time queue (a list whose length is a run-time symbol'"'"'s, or a symbol made at run time) is not modelled; only the static loadbang schedule lowers them'
 
 # [list tosymbol]
 pvan_list_tosymbol-hvcc pvan_list_tosymbol-libpd pvan_list_tosymbol-pdlang:

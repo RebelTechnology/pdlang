@@ -725,15 +725,22 @@ fn user_objects(text: &str, w: &Where, file: &str, at: Option<usize>) -> String 
     for r in node_refs(text) {
         out.push_str(&text[last..r.start]);
         last = r.end;
-        // In a flat root canvas a node number is its box's ordinal, also for a box with no place.
+        // A root canvas node number is its box's ordinal, also for a box with no place (a sub-patch's box).
+        let sub = pdlang_front::pdparse::SUB_BASE;
         let obj = match w.places.get(&r.node) {
             Some(p) => Some(format!(
                 "object {}{}",
                 p.ordinal,
                 elsewhere(p, r.node, w, file, at)
             )),
-            None => (w.flat && w.tree.root_item(r.node).is_some())
-                .then(|| format!("object {}", r.node)),
+            None => ((w.flat || r.node < sub) && w.tree.root_item(r.node).is_some()).then(|| {
+                let away = !w.flat && at.is_some_and(|a| a >= sub);
+                format!(
+                    "object {}{}",
+                    r.node,
+                    if away { " in the root canvas" } else { "" }
+                )
+            }),
         };
         match (&r.class, obj) {
             (None, Some(o)) => out.push_str(&o),
@@ -1128,7 +1135,12 @@ pub(crate) fn from_warning(
     let msg = msg.as_str();
     d.message = msg.to_string();
     // The warning's box: the user's box its leading node became, when the warning is about that node.
-    let head = |t: &str| node_refs(t).first().filter(|r| r.start == 0).map(|r| r.node);
+    let head = |t: &str| {
+        node_refs(t)
+            .first()
+            .filter(|r| r.start == 0)
+            .map(|r| r.node)
+    };
     let node = w.node.map(|n| match (head(raw), head(msg)) {
         (Some(o), Some(m)) if o == n => m,
         _ => n,
@@ -1324,7 +1336,9 @@ mod tests {
 
     #[test]
     fn node_words_become_object_words() {
-        let refs = node_refs("dac~ (node 1) has 2 inlet(s) but node 0 connects to inlet 5 of `*~ 0` (node 3)");
+        let refs = node_refs(
+            "dac~ (node 1) has 2 inlet(s) but node 0 connects to inlet 5 of `*~ 0` (node 3)",
+        );
         let got: Vec<_> = refs.iter().map(|r| (r.class.clone(), r.node)).collect();
         assert_eq!(
             got,

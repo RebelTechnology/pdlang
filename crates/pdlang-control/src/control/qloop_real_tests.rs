@@ -225,7 +225,11 @@ fn bounds_accepts_a_loop_that_enqueues_nothing_and_refuses_one_that_does() {
     assert!(super::bounds::bounds_loop_refusal(&rearm).is_none());
     let body = looped(vec![sched, QStmt::Recur(vec![QV::L(0)])]);
     let e = super::bounds::bounds_loop_refusal(&body).expect("refused");
-    assert!(e.contains("pending-slot bound (how many messages each delay keeps pending)"), "{}", e);
+    assert!(
+        e.contains("pending-slot bound (how many messages each delay keeps pending)"),
+        "{}",
+        e
+    );
     // Nested inside an `If` arm, the loop is still found.
     let nested = vec![QStmt::If(QCond::NonZero(QV::L(1)), body, vec![])];
     assert!(super::bounds::bounds_loop_refusal(&nested).is_some());
