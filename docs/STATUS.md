@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 370
+Last updated: cycle 371
 
 ## Legend
 
@@ -283,6 +283,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A list into `lop~`'s cutoff stores element 1 as hz2rad's k; into `vcf~`'s q it is that message's threshold | PASS |
 | An unconnected left inlet of `+~` `-~` `*~` `/~` `max~` `min~` reads a `var 0`; a symbol-led message into the var is ignored | PASS |
 | A `*~` with k 0 and an unconnected right inlet is deleted (a `+0` into a `dac~` or a binop right inlet) | PASS |
+| An `s~` fed only by `*~`s hvcc deletes reads +0 where each `r~` of its name feeds only `dac~` (or a `*~` into `dac~`) | PASS |
+| A message to a table's name (`[s NAME]`, a `; NAME ...` box part) writes no table: hvcc's table has no receiver; `[r NAME]` gets it | PASS |
+| An unconnected `hip~` / `lop~` signal inlet reads hvcc's zero buffer | PASS |
 | A connection into an inlet a cyclone bitwise abstraction lacks is rejected | PASS |
 | Several `dac~` objects add into the shared output buffers in hvcc's signal order | PASS |
 | A `threshold~` bang made at a process() call's last sample is sent at the start of the next call | PASS |
@@ -543,6 +546,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `const` into a table a control `tabwrite` or one `tabsend~` (with a control `tabread`) writes: one more writer of its cells, in message order | PASS |
 | A `[$0] -> [; $1-NAME ...(` message box whose `[$0]` only bangs reach (libpd / pdlang): its `$1-NAME` is `<$0>-NAME` | PASS |
 | Another garray method (`normalize`, `sinesum`, `resize`, `read`, ...) sent to a table something reads (libpd / pdlang) | refused |
+| A list or `const` sent to a name a table and receives share (libpd / pdlang): Pd's bind order, receives created after the table first | PASS |
+| A write to a name a table and receives share whose `#X array` cannot be placed (two arrays in one graph, an empty `[pd]`) (libpd / pdlang) | refused |
 | `const` with a run-time or symbol argument, or into a table two `tabsend~` / a `tabwrite~` / a `soundfiler` write (libpd / pdlang) | refused |
 | An `#X array` only load-time `resize N` sends (`s NAME`) reach (libpd / pdlang): N points from the first tick, the first saved ones kept | PASS |
 | `tabwrite~` in a patch with a block unit (a `block~ N` canvas, FFT): staged per tick, committed after the units; readers run first | PASS |
@@ -664,7 +669,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | hvcc verbatim `tests/pd/speed/*.pd` passing native + wasm (audio) | 9 of 10 |
 | OwlProgram patches passing native + wasm (audio + trace) | 3 |
 | FascinationMachine patches passing native + wasm | 5 of 5 |
-| OWL patch library patches matching hvcc native + wasm (`ci/run.sh plib`, silent ones included) | 57 of 69 |
+| OWL patch library patches matching hvcc native + wasm (`ci/run.sh plib`, silent ones included) | 61 of 69 |
 | Objects with Parser `full` | 48 |
 | Objects fully compliant | 48 |
 
