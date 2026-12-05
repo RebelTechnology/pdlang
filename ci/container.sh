@@ -40,9 +40,8 @@
 # CARGO_TARGET_DIR (passed in when set; `run` defaults it to $SCRATCH_DIR/pdlang_cargo_target, or with
 # PDLANG_CARGO_CACHE to the cache's target; one under neither the worktree, $SCRATCH_DIR nor the cache
 # exits 2 before docker runs, naming the variable and the mounts), PDLANG_CARGO_CACHE (unset: no cache),
-# BENCH_WARMUP, BENCH_REPS, BENCH_ARGS, PDLANG_CTX_PARTITION, PDLANG_REFCACHE_STATS (passed in when set),
-# the leg overrides `ci/run.sh` reads (the *_PD_PROBES / *_PROBES dirs, *_PD_BASELINES, *_BAR,
-# PDLANG_EXT_SETUPS; passed in when set, any path in the worktree or $SCRATCH_DIR; the list is in `run` below),
+# BENCH_WARMUP, BENCH_REPS, BENCH_ARGS, PDLANG_CTX_PARTITION, PDLANG_REFCACHE_STATS (passed in when set, any path
+# in the worktree or $SCRATCH_DIR; the list is in `run` below),
 # PDLANG_COMMIT (not a knob: set in the container to the host's `git -C <worktree root> rev-parse HEAD`,
 # unset when that fails; harness/owl/devtest/build.sh writes it to its manifest, `pdlang --version` names it),
 # PDLANG_COMMIT_DIRTY (not a knob: 1 when a tracked file of the worktree differs from that commit),
@@ -173,15 +172,12 @@ run () {
               -e "CARGO_HOME=$CARGO_HOME_DIR"
               -e "PDLANG_IMAGE=$IMAGE" -e "PDLANG_HVCC_SRC=$C_HVCC")
   local v
-  # Variables passed in only when set (an unset or empty one is not forwarded). The overrides of a leg's rows,
-  # probes, baselines, bars and extra options are those `ci/run.sh` reads as `${NAME:-default}`. A forwarded path
+  # Variables passed in only when set (an unset or empty one is not forwarded). A forwarded path
   # must lie in the worktree or in $SCRATCH_DIR, the only host mounts that exist in the container: the evidence
   # dir is not mounted, and a host-only input (PDLANG_HVCC_SRC, PDLANG_FM_SRC, PDLANG_PLIB_SRC, PDLANG_OWLPROG_SRC,
   # PDLANG_REFCACHE_DIR, PDLANG_CYCLONE_SRC) has its own mount point above and is not listed here. The probe dirs of the timed and ctlvec
   # legs are assigned without an override in `ci/run.sh`, so they are not listed.
-  for v in CARGO_TARGET_DIR BENCH_WARMUP BENCH_REPS BENCH_ARGS PDLANG_CTX_PARTITION PDLANG_REFCACHE_STATS \
-           EXTSIG_BAR \
-           EXT_PD_BAR PDLANG_EXT_SETUPS; do
+  for v in CARGO_TARGET_DIR BENCH_WARMUP BENCH_REPS BENCH_ARGS PDLANG_CTX_PARTITION PDLANG_REFCACHE_STATS; do
     [ -n "${!v:-}" ] && envs+=(-e "$v=${!v}")
   done
   # The worktree's commit, read on the host: git inside the container cannot read a linked worktree's
