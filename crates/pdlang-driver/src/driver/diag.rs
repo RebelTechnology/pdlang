@@ -13,7 +13,9 @@
 //! message's start ([`set_wrap_width`]). With
 //! `-fdiagnostics-format=json` the same diagnostics are one JSON array on one line of standard
 //! error. The lowering's own messages (`lower` / `control`) are rewritten here: the stage prefix is
-//! dropped, `node N` becomes `object N` where the number is the box's ordinal in the file, and a
+//! dropped and every node a message names is a box of the user's files ([`user_nodes`], [`user_objects`]):
+//! `object M`, `M` the box's ordinal in its canvas, with that canvas when it is not the diagnostic's; a library
+//! expansion's node is the box it expands; a node with no box is `a box the compiler adds`. A
 //! position is attached where the message names a box or a connection of the root canvas
 //! unambiguously. In a patch with sub-patches or abstractions a message naming a box is placed at the box
 //! the loader found for its node, in the file holding it (an abstraction's own file), with notes giving
