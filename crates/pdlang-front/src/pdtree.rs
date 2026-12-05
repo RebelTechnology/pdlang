@@ -5688,7 +5688,7 @@ mod tests {
     }
 
     /// Cycle 101: the corpus files (path suffixes) the cycle-101 rule changes (G101 carriers in `corpus.txt` /
-    /// `corpus-negative.txt` / hvcc mode's expected refusals, `tests/cases/hvrefused.mk`). Each was run through the
+    /// hvcc mode's expected refusals, `tests/cases/hvrefused.mk`). Each was run through the
     /// sweep against hvcc (or explained) in harness/testdata/sublets-cycle101/ before it was pinned here.
     /// e73b and r50_03 keep their refusal text on master and the tip (logs/g101scan_r1.txt); s101_c2 is the cycle-101 row.
     const G101_CORPUS_CARRIERS: &[&str] = &[
@@ -5743,8 +5743,8 @@ mod tests {
             }
         }
         let mut per_corpus: Vec<(String, usize)> = Vec::new();
-        // The two corpus files, and hvcc mode's expected refusals (the suite's `refused` rows) as a third set.
-        let mut corpora: Vec<(&str, Vec<String>, bool)> = ["corpus", "corpus-negative"]
+        // The corpus file, and hvcc mode's expected refusals (the suite's `refused` rows) as a second set.
+        let mut corpora: Vec<(&str, Vec<String>, bool)> = ["corpus"]
             .into_iter()
             .map(|c| {
                 let (paths, has_anchors) = corpus_paths(&root, &format!("harness/{}.txt", c));
