@@ -1390,9 +1390,3 @@ Written out in full in the spike's evidence (`escalations.md`); one line each he
 - **U10** Pd's order between `loadbang` and an object's `dsp` method when a patch opens with DSP already on (2.4): measured in DE3's first probe.
 - **U11** Whether `pdlang_ext_*` calls from a unit body need the object's `--symbol-prefix`; the callback table makes the shim -> pdlang direction prefix-free, the pdlang -> shim names are prefixed by DE1's build script.
 - **D1 (defect in the inventory)** `libinv` counts `lrshift~`, `bob~`, `choice`, `loop~`, `sigmund~`, `bonk~`, `fiddle~`, `pique` as vanilla (`vanilla-0.56-5.tsv:251-260` "refused: unsupported object class"), though they are externals shipped in `extra/`: DEL8a's three Pd-extra classes are therefore already "known" and refused today by name, not unknown.
-- **D2 (defect: a float into a signal inlet without a float method)** A float message into the main signal inlet of a
-  cyclone class with no float method (`atodb~`, `dbtoa~`, `delta~`): vanilla Pd posts `<class>: no method for 'float'` and
-  the inlet stays at 0, while pdlang takes the float as a constant signal. The shim-hosted reference made the same
-  assumption, so only the comparison with libpd shows it. The pdlang-cyclone repo's `p253_c_atodb_const` (the same audio
-  either way) is judged `trace-except` that post; `p253_f_dbtoa_const` and `p253_i_delta_const`, whose audio differs, are
-  left out of its suite family (its `scripts/gen_suite.py` `HELD_OUT`) until pdlang gives Pd's behaviour.

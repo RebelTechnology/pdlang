@@ -1105,9 +1105,9 @@ its family beside the `tests/pd` rows (729 patches, 1464 rows): each a `-libpd` 
 `_refused_` probes `refused` rows (`methods of C externals are not lowered yet`, a deviations line each). The other
 three hold a float message into the main signal inlet of a class with no float method (`atodb~`, `dbtoa~`,
 `delta~`): vanilla Pd posts `<class>: no method for 'float'` and leaves the inlet at 0, pdlang takes a constant
-signal, which the shim-hosted reference shared (`docs/DESIGN-externals.md` 7, D2): `p253_c_atodb_const`, the same
-audio, is judged `trace-except` that post; `p253_f_dbtoa_const` and `p253_i_delta_const` are left out, named in the
-row file. The two `tests/lib` patches carry `EXT_LIB`: for a patch with an `ORACLE_C` argument `tests/rules.mk` links
+signal, which the shim-hosted reference shared (the known deviation `float-main-inlet`, `docs/DESIGN-compat.md`):
+`p253_c_atodb_const`, the same audio, is judged `trace-except` that post; `p253_f_dbtoa_const` and
+`p253_i_delta_const` are left out, named in the row file (the script's `HELD_OUT`). The two `tests/lib` patches carry `EXT_LIB`: for a patch with an `ORACLE_C` argument `tests/rules.mk` links
 the `-extlib*` rows with a library of its `ORACLE_C` classes (`externals/build.sh --classes`, its `ORACLE_INC`
 folders) and the shim alone (`--shim-only`) per target, in place of `libpdlang_ext.a` (H2: a row argument's value
 need not change; a source needing a library's `cross-cflags` does not build there, which `avg~` does not need).
