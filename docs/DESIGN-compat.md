@@ -459,6 +459,24 @@ is `pdlang_send`'s (pdlang mode's `sample-clock` above: sample-accurate, where P
 | `gui-symbol-table` | a `symbolatom` or `listbox` given a symbol | any symbol (`gensym`) | a symbol the plan's symbol table does not name is refused (0), as `pdlang_send`'s, until the run-time symbol pool (docs/DESIGN-symbols.md section 5, S6); a patch names its symbols in a message box | row `phg_atoms` (`nope` refused); the same unit test |
 | `gui-knob-loadbang` | ELSE's `knob` with its loadbang flag set (argument 27, `x_lb`) | `knob_loadbang` outputs the knob's value at load (ELSE `Source/Control/knob.c:2242-2245`) | the flag is not read (`control/hostgui.rs` reads the knob's range, its load value and its infinite mode only): the knob does not output at load; its first report still shows the load value | none: the GUI oracle does not load ELSE, so the knob has no row (by inspection of the lowering) |
 
+## MIDI output values (both pd modes)
+
+`noteout`, `ctlout`, `bendout`, `pgmout`, `touchout`, `polytouchout` and `midiout` end in the host sends of hvcc's
+abstractions (`__hv_noteout`, ...: type-5 entries, docs/DESIGN-host-abi.md section 4) in every mode, with the same send
+names and value order. hvcc mode expands hvcc's abstractions verbatim, which pass each value on as it arrives. The pd
+modes expand their own copies (`control/libs.rs` `PD_LIB_NOTEOUT` ...), which send what libpd's MIDI hooks receive
+(Pd's `src/x_midi.c` `noteout_float` ... `midiout_list` and libpd's `src/s_libpdmidi.c` at f009fd8d): each value
+truncated toward zero and clamped, a pitch, velocity, controller, value, touch or program to 0..127, a bend + 8192 to
+0..16383 (the abstraction's form of the hook's -8192..8191), a byte to 0..255; a program `(int)(program - 1)`; the channel
+`(int)(channel - 1)`, 0 below 0, past 65535 the hook's port field clamped to 4095 (65520 plus the channel's low four
+bits). `midiout` sends one byte per float atom of a list, in order, and nothing for a bang. What still differs from Pd:
+`midiout`'s port goes on its own send, `__hv_midioutport` (at load and on each port float), where Pd passes it with each
+byte (rows `pmido_raw`, `pmido_rawlist`, `pmido_clip`, `pmido_trunc`: `trace-extra`); a list holding a symbol into
+`midiout` is refused at compile time, where Pd skips the symbol atom. Pinned by rows `pmido_*` (`tests/cases/pdmidi.mk`,
+against the MIDI oracle), `control/midiout_tests.rs` `pd_<class>_truncates_and_clamps`,
+`pd_midiout_sends_bytes_truncated_and_clamped` and `pd_midiout_refuses_a_symbol_atom`, and `lower/host_output_tests.rs`
+`jit_equals_reference_midiout_and_user_sends`.
+
 ## A float into the main inlet of a signal class with no float method (both pd modes)
 
 This is not a `pdlang`-mode kernel deviation (`PDLANG_DEVIATIONS`) and no kernel is involved: it is the lowering's, and

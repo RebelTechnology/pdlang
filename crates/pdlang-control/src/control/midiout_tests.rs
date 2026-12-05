@@ -378,3 +378,22 @@ fn pd_midiout_sends_bytes_truncated_and_clamped() {
         ["6511de55: 144 60.5 100", "6511de55: 300", "6511de55: "]
     );
 }
+
+/// A list holding a symbol into the pd modes' midiout stays refused (Pd would skip the symbol atom and send the
+/// float ones): the symbol reaches a value object of the expansion, which the run-time queue does not lower.
+#[test]
+fn pd_midiout_refuses_a_symbol_atom() {
+    let pd = at_load("midiout", &[(0, "list 144 foo 100")]);
+    for mode in [
+        crate::pdparse::CompatMode::Libpd,
+        crate::pdparse::CompatMode::Pdlang,
+    ] {
+        let mut p = crate::pdparse::parse_patch(&pd).expect("parses");
+        p.compat = mode;
+        let e = ControlPlan::build(&p).expect_err("refused");
+        assert!(
+            e.contains("a symbol stored by a value object") && e.contains("inside `midiout`"),
+            "{e}"
+        );
+    }
+}
