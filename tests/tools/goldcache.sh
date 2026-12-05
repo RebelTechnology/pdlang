@@ -4,12 +4,15 @@
 # inputs the key is the sha256 of (its first 16 hex characters): the golden's folder name (its qualifiers or host
 # block), the CI image tag ($PDLANG_IMAGE, which fixes libpd and the image's compilers), the hash of hvcc's files (an
 # hvcc golden; `-` for the others), SR, FRAMES and the sha256 of each file of the rule's prerequisites ($^), named
-# relative to tests/ (relative paths, a golden's native golden for an emcc one, as they are), so every checkout and
-# session computes the same key. A golden in the run's golden folder is a symbolic link to its entry's file: the cache
+# relative to the first of the roots that holds it (relative paths, a golden's native golden for an emcc one, as they
+# are), so every checkout and session computes the same key. The roots are `<label>=<folder>` items, `:`-separated
+# (rules.mk GC_ROOTS: tests/ first, labelled `.`, then the suite's location variables'): a file under a `.` folder is
+# named by its relative path, one under another by `<label>/<relative path>`, any other by its path as given.
+# A golden in the run's golden folder is a symbolic link to its entry's file: the cache
 # is mounted at the same path on the host and in the CI container, and a hard link cannot cross the container's bind
 # mounts (EXDEV). The entry's files are read-only, so a render never writes through a link.
 #
-#   goldcache.sh get <cache> <tests> <hvcc hash | -> <golden.out> <file>...
+#   goldcache.sh get <cache> <roots> <hvcc hash | -> <golden.out> <file>...
 #       The key of the golden from its inputs, written with its manifest to <golden>.gcman. The golden's old files
 #       are removed (make remakes it). On a hit their links are made, the entry's time is refreshed (its last use,
 #       golden-prune) and <golden>.gchit marks the hit: the recipe's render lines are skipped.
@@ -31,9 +34,24 @@ files_of () {  # the golden's files: <stem>.<suffix> for each suffix
   for s in $SUFFIXES; do echo "$1.$s"; done
 }
 
+name_of () {  # name_of <roots> <file>: the file's name in a key, relative to the first root that holds it
+  rest=$1
+  while [ -n "$rest" ]; do
+    item=${rest%%:*}
+    case $rest in *:*) rest=${rest#*:} ;; *) rest= ;; esac
+    label=${item%%=*} dir=${item#*=}
+    case $2 in
+      "$dir"/*)
+        if [ "$label" = . ]; then echo "${2#"$dir"/}"; else echo "$label/${2#"$dir"/}"; fi
+        return ;;
+    esac
+  done
+  echo "$2"
+}
+
 case "${1:-}" in
   get)
-    cache=$2 tests=$3 hvcc=$4 golden=$5
+    cache=$2 roots=$3 hvcc=$4 golden=$5
     shift 5
     stem=${golden%.out}
     dir=$(basename "$(dirname "$golden")")
@@ -45,7 +63,7 @@ case "${1:-}" in
       echo "frames ${FRAMES:?}"
       for f in "$@"; do
         h=$(sha256sum < "$f" | cut -d' ' -f1)
-        echo "file ${f#"$tests"/} $h"
+        echo "file $(name_of "$roots" "$f") $h"
       done | LC_ALL=C sort
     } > "$stem.gcman"
     key=$(sha256sum < "$stem.gcman" | cut -c1-16)

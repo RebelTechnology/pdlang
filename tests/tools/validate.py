@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """validate.py <deviations.tsv> <checks dir> <cases/*.mk ...>: the suite is consistent.
 
+The patches' folder is PATCHES_DIR from the environment, else tests/patches/ (tools/cases.py patches_dir), and the
+arguments' relative paths and tests/PROVENANCE's are relative to ROOT_DIR, else the repository root (cases.root_dir):
+tests/rules.mk exports both, its location variables (tests/README.md "Running another repository's rows"). The tree
+names below are the defaults'.
+
 Fails (exit 1) when
 - a line of a row file is not a row, a check or an argument line (tools/cases.py), or a row has no check;
 - a target is not <patch>-<mode> with mode libpd, pdlang or hvcc, or appears in two rules;
@@ -34,11 +39,15 @@ Fails (exit 1) when
   (`cortex-m7`) and its patch has a -hvcc row against its hvcc golden; an EXT_LIB value is `1`, its patch has a
   pdlang row and no `bob~` box (cases.ext_lib_rows); an INEXACT value is one or more distinct specs of
   cases.INEXACT_SPECS, each followed by at least one limit `ch<0|1>:<measure>=<number>` (a measure of
-  tests/checks/_tol.py), and its patch has a libpd or pdlang row (cases.inexact_rows);
+  tests/checks/_tol.py), and its patch has a libpd or pdlang row (cases.inexact_rows); an ORACLE_C value is one or
+  more `<setup>=<source.c>` items of distinct setups, each source a file by a path relative to the root, its patch
+  has a libpd or pdlang row, no HOST_GUI or HOST_MIDI argument and no host-block row (those goldens are other
+  oracles'); an ORACLE_INC value is folders by paths relative to the root;
 - a tests/patches/<family>/<patch>.gui file (tests/gui_events.h) has no patch beside it, is empty, or has a line not
   in its form;
 - a row names golden/libpd-gui/<patch>.out but is not a libpd or pdlang row of its own HOST_GUI patch, or a HOST_GUI
-  patch's libpd or pdlang row names another golden; the same for golden/libpd-midi/<patch>.out and a HOST_MIDI patch;
+  patch's libpd or pdlang row names another golden; the same for golden/libpd-midi/<patch>.out and a HOST_MIDI patch,
+  and for golden/libpd-c/<patch>.out and an ORACLE_C patch;
 - a golden a row or a check argument names is golden/libpd/<patch>.out or an hvcc golden
   golden/hvcc[-sr<N>][-f<N>][-sends][-info]/<patch>.out (tools/cases.py golden_dir: qualifiers only on hvcc, in that
   order, N a positive integer, -sr not SR's 48000 nor -f FRAMES' 48128) of the row's own patch, and a patch's hvcc
@@ -161,9 +170,12 @@ for key in sorted(used - devs.keys()):
 for key in sorted(devs.keys() - used):
     errors.append(f"{dev_tsv}:{devs[key]}: {key[0]} {key[1]}: matches no check in cases/")
 
-# tests/PROVENANCE (beside deviations.tsv): each vendored patch's line names a file of the tree, its sha256 and a licence.
+# tests/PROVENANCE (beside deviations.tsv): each vendored patch's line names a file of the tree (relative to the root),
+# its sha256 and a licence.
 prov = os.path.join(os.path.dirname(os.path.abspath(dev_tsv)), "PROVENANCE")
-root = os.path.dirname(os.path.dirname(os.path.abspath(dev_tsv)))
+# root: the arguments' relative paths' (ROOT_DIR); repo: this repository's, whose docs and generators the checks read.
+root = cases.root_dir()
+repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 nprov = 0
 for n, line in enumerate(open(prov) if os.path.isfile(prov) else [], 1):
     if not line.strip() or line.startswith("#"):
@@ -182,7 +194,8 @@ for n, line in enumerate(open(prov) if os.path.isfile(prov) else [], 1):
 # tests/patches/shared/ for an abstraction several families load, with a link ../shared/<name> to it in each of their
 # folders (tools/relocate.py moves a file to its folder). A name is in one folder only, and a row's patch is in its
 # own family's folder.
-patches = os.path.join(os.path.dirname(os.path.abspath(dev_tsv)), "patches")
+patches = cases.patches_dir(sys.argv[3:])
+own_patches = os.path.join(repo, "tests", "patches")
 SHARED = "shared"
 family_of = {os.path.splitext(os.path.basename(mk))[0]: mk for mk in sys.argv[3:]}
 located = {}
@@ -197,8 +210,17 @@ for folder in sorted(os.listdir(patches)) if os.path.isdir(patches) else []:
     for name in sorted(os.listdir(fpath)):
         path = os.path.join(fpath, name)
         if os.path.islink(path):
-            if folder == SHARED or os.readlink(path) != f"../{SHARED}/{name}" or not os.path.isfile(path):
-                errors.append(f"{path}: a link, but not one to an abstraction ../{SHARED}/{name}")
+            # a link to ../shared/<name>, or (another repository's patches folder) a relative link out of the
+            # patches folder to a file of the same name: a patch its repository keeps where its other tools read it
+            target = os.readlink(path)
+            outside = (not os.path.isabs(target) and os.path.basename(target) == name and os.path.isfile(path)
+                       and not os.path.realpath(path).startswith(os.path.realpath(patches) + os.sep))
+            if folder != SHARED and outside:
+                located.setdefault(name, []).append(folder)
+                files.append((folder, name, path))
+            elif folder == SHARED or target != f"../{SHARED}/{name}" or not os.path.isfile(path):
+                errors.append(f"{path}: a link, but not one to an abstraction ../{SHARED}/{name} nor a relative link "
+                              f"to a file {name} outside the patches folder")
             continue
         located.setdefault(name, []).append(folder)
         files.append((folder, name, path))
@@ -217,8 +239,8 @@ for fam, mk in sorted(family_of.items()):
         where = ", ".join(f"tests/patches/{f}/" for f in folders) or "no folder"
         errors.append(f"{row}: its patch {patch}.pd is in {where}, not in its family's folder tests/patches/{fam}/ ({mk})")
 # tools/relocate.py's placement check reads the whole tree beside this script (every family, not only the row files
-# given), as `relocate.py --check` does.
-if os.path.isdir(patches):
+# given), as `relocate.py --check` does: so only a run of this tree's patches makes it.
+if os.path.isdir(patches) and os.path.realpath(patches) == os.path.realpath(own_patches):
     import relocate
 
     for p in relocate.problems():
@@ -323,7 +345,7 @@ for mk in sys.argv[3:]:
             off_rows.setdefault(t.rsplit("-", 1)[0], set()).add((t.rsplit("-", 1)[-1], mk))
 hb_patches = {r[: r.rindex(cases.HB)].rsplit("-", 1)[0] for r, _, _ in cases.host_block_rows(rows, sys.argv[3:])}
 # The warning names a WERROR argument takes: the first column of docs/CLI.md's "Warnings" table.
-cli = open(os.path.join(root, "docs", "CLI.md")).read()
+cli = open(os.path.join(repo, "docs", "CLI.md")).read()
 wsec = re.search(r"^### Warnings$(.*?)(?=^#)", cli, re.M | re.S)
 warnings = set(re.findall(r"^\| `([a-z-]+)` \|", wsec.group(1) if wsec else "", re.M))
 if not warnings:
@@ -414,6 +436,26 @@ for name in cases.ARGS:
                           f"root")
         elif name == "EXT_PATH" and not os.path.isdir(os.path.join(root, value)):
             errors.append(f"{where}: {name}.{key}: {value}: no such folder in the repository")
+        if name == "ORACLE_C":
+            items = cases.oracle_items(value)
+            if items is None or len({s for s, _ in items}) != len(items):
+                errors.append(f"{where}: {name}.{key} := {value}: not <setup>=<source.c> items of distinct setups")
+            for _, src in items or []:
+                if os.path.isabs(src) or not os.path.isfile(os.path.join(root, src)):
+                    errors.append(f"{where}: {name}.{key}: {src}: no such file by a path relative to the root {root}")
+            if key not in pd_rows:
+                errors.append(f"{where}: {name}.{key}: the patch has no libpd or pdlang row")
+            for other in ("HOST_GUI", "HOST_MIDI"):
+                if key in args[other]:
+                    errors.append(f"{where}: {name}.{key}: the patch has a {other} argument too (each names the one "
+                                  f"oracle its rows are judged against)")
+            if key in hb_patches:
+                errors.append(f"{where}: {name}.{key}: the patch has a host-block row (its golden has no linked C)")
+        if name == "ORACLE_INC":
+            for d in value.split() or [""]:
+                if not d or os.path.isabs(d) or not os.path.isdir(os.path.join(root, d)):
+                    errors.append(f"{where}: {name}.{key}: {d or '(none)'}: no such folder by a path relative to the "
+                                  f"root {root}")
         if name == "FMATH_HOST":
             for c in value.split() or [""]:
                 if not c or c.startswith("_") or not os.path.isfile(os.path.join(checks_dir, c)):
@@ -473,8 +515,12 @@ for name in cases.ARGS:
 quals = {}
 gui_patches = set(args["HOST_GUI"])
 midi_patches = set(args["HOST_MIDI"])
+c_patches = set(args["ORACLE_C"])
 for row, pre, checks in rows:
     patch, mode = row.rsplit("-", 1)
+    if patch in c_patches and mode in ("libpd", "pdlang") and pre[1:] != [f"golden/libpd-c/{patch}.out"]:
+        errors.append(f"{row}: an ORACLE_C patch's row is judged against golden/libpd-c/{patch}.out, the linked-C "
+                      f"oracle's render, not {' '.join(pre[1:]) or 'no golden'}")
     if patch in gui_patches and mode in ("libpd", "pdlang") and pre[1:] != [f"golden/libpd-gui/{patch}.out"]:
         errors.append(f"{row}: a HOST_GUI patch's row is judged against golden/libpd-gui/{patch}.out, the GUI oracle's "
                       f"render, not {' '.join(pre[1:]) or 'no golden'}")
@@ -493,6 +539,12 @@ for row, pre, checks in rows:
             if m.group(1) != patch or patch not in midi_patches or mode not in ("libpd", "pdlang"):
                 errors.append(f"{row}: {g}: a MIDI oracle golden is that of a libpd or pdlang row of its own HOST_MIDI "
                               f"patch")
+            continue
+        m = cases.C_GOLDEN.match(g)
+        if m:
+            if m.group(1) != patch or patch not in c_patches or mode not in ("libpd", "pdlang"):
+                errors.append(f"{row}: {g}: a linked-C oracle golden is that of a libpd or pdlang row of its own "
+                              f"ORACLE_C patch")
             continue
         d = cases.golden_dir(g)
         if d is None and not g.startswith("golden/libpd/"):
@@ -589,7 +641,7 @@ nvan = 0
 vscope = "no vanilla scope (no cases/vanilla.mk)"
 van_mk = family_of.get("vanilla")
 if van_mk is not None:
-    sys.path.insert(0, os.path.join(root, "harness", "forms"))
+    sys.path.insert(0, os.path.join(repo, "harness", "forms"))
     import vanilla
 
     want = {}  # row -> (check, how its message is judged: None any, ("=", text) that text, ("cell", cell) a start)
@@ -642,7 +694,7 @@ if van_mk is not None:
     # stays in": a box pdlang lowers moves into scope); neither is refused as an unknown class (Pd creates each of
     # them, so pdlang refuses it with a diagnostic of its own).
     scope_md = vanilla.SCOPE
-    page = os.path.relpath(scope_md, root)
+    page = os.path.relpath(scope_md, repo)
     with open(scope_md) as f:
         excluded, deferred, stated = vanilla.scope_excluded(f.read())
     created = [r["name"] for r in vanilla.read_tsv() if r["pd"] == "created"]
@@ -708,8 +760,19 @@ if van_mk is not None:
 import absdeps
 
 nabs = len(absdeps.make_text(sys.argv[3:]).splitlines()) - 1
-for p in absdeps.problems(sys.argv[3:]):
-    errors.append(f"missing abstraction: {p}")
+if os.path.realpath(root) == os.path.realpath(repo):
+    for p in absdeps.problems(sys.argv[3:]):
+        errors.append(f"missing abstraction: {p}")
+else:
+    # absdeps.problems reads an EXT_PATH folder relative to this repository; another root's (ROOT_DIR) is passed to
+    # absdeps.missing whole, as the same check makes it.
+    refusing = {r.rsplit("-", 1)[0] for r, _, checks in rows if any(c in absdeps.REFUSAL_CHECKS for c, _, _ in checks)}
+    known = absdeps.known_classes()
+    for name, path in absdeps.row_patches(sys.argv[3:]).items():
+        ext = args["EXT_PATH"].get(name)
+        for f, c in [] if name in refusing else absdeps.missing(path, known, ext and os.path.join(root, ext[0])):
+            errors.append(f"missing abstraction: {path} instantiates `{c}`, which is no class pdlang knows and no "
+                          f"abstraction file: {os.path.join(os.path.dirname(f), c + '.pd')} is missing")
 
 derived = cases.derived_rows(rows, cases.wasm_golden_patches(sys.argv[3:]), cases.arm_cpus(sys.argv[3:]))
 hb_rows = cases.host_block_rows(rows, sys.argv[3:])
