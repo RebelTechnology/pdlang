@@ -1836,8 +1836,25 @@ fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), String> {
                 ));
             }
         }
+        if b.has_run() {
+            pdlang_control::control::warn::emit(fexpr_run_time_index_warning(n.index));
+        }
     }
     Ok(())
+}
+
+/// The warning of a pd-mode `fexpr~` (node `ni`) with a history index computed at every sample.
+pub(super) fn fexpr_run_time_index_warning(ni: usize) -> pdlang_control::control::warn::Warning {
+    pdlang_control::control::warn::Warning::new(
+        pdlang_control::control::warn::FEXPR_RUN_TIME_INDEX,
+        Some(ni),
+        format!(
+            "`fexpr~` (node {}): a history index computed at every sample reads the samples vanilla Pd reads, but \
+             when it leaves the history Pd keeps (an `$x` index above 0, a `$y` index of 0 or above, or one before \
+             the previous 64-sample block) Pd posts to its console once and pdlang posts nothing",
+            ni
+        ),
+    )
 }
 
 /// Cycle 142: resolve the value on pd-mode `fexpr~` node `src`'s outlet `outlet` (every outlet's [`Signal::Fexpr`]
@@ -1942,9 +1959,8 @@ pub(super) fn eval_pd_fexpr<'ctx>(
                 .unwrap()
         }
     };
-    let mut args = Vec::with_capacity(b.leaves.len());
-    // Cycle 144 ([`FexprBox::x1_zero`]): the sample's position in Pd's 64-sample block, after the rings.
-    let bw = b.x1_zero.then(|| {
+    // The sample's position in Pd's 64-sample block, after the rings ([`FexprBox::has_blk`]).
+    let bw = b.has_blk().then(|| {
         let at = 1 + b.depth * (b.xr.len() + b.yr.len());
         let p = unsafe {
             builder
@@ -1957,10 +1973,10 @@ pub(super) fn eval_pd_fexpr<'ctx>(
             .into_int_value();
         (p, v)
     });
-    for &(k, n, m) in &b.leaves {
+    // The value `m` (a constant) samples back of inlet / expression `n`.
+    let hist = |k: VarKind, n: u32, m: u32| -> FloatValue<'ctx> {
         if k == VarKind::X && m == 0 {
-            args.push(ins[n as usize - 1]);
-            continue;
+            return ins[n as usize - 1];
         }
         let p = pos.expect("a ring leaf has a ring");
         // (pos - m) mod depth: the value m samples back (pos is where this sample's value goes).
@@ -1981,10 +1997,10 @@ pub(super) fn eval_pd_fexpr<'ctx>(
             .build_load(f32t, word(b.ring(k, n), at), "fx_h")
             .unwrap()
             .into_float_value();
-        args.push(match bw {
+        match bw {
             // Pd's inlet 1 typed ET_YO: m samples back before the block start reads the never-written,
             // calloc'ed buffer (+0.0); inside the block the true input (cal_sigidx, x_vexp.c:1787-1819).
-            Some((_, blk)) if k == VarKind::X && n == 1 => {
+            Some((_, blk)) if b.x1_zero && k == VarKind::X && n == 1 => {
                 let inb = builder
                     .build_int_compare(
                         IntPredicate::UGE,
@@ -1999,24 +2015,74 @@ pub(super) fn eval_pd_fexpr<'ctx>(
                     .into_float_value()
             }
             _ => h,
-        });
-    }
-    let em = PEm {
-        c: CEm {
-            m: module,
-            b: builder,
-            args: &args,
-        },
-        ff: true,
+        }
     };
-    let outs: Vec<FloatValue<'ctx>> = b
-        .exprs
-        .iter()
-        .map(|e| {
-            let v = em.ev(e);
-            em.to_f32(v)
-        })
-        .collect();
+    // A constant leaf: one ring read, or (a fractional index) cal_sigidx's blend of two, `a + rem * (a - b)` in
+    // binary32 as libpd computes it (subss, mulss, addss).
+    let const_leaf = |l: &FxLeaf| -> FloatValue<'ctx> {
+        match *l {
+            FxLeaf::At(k, n, m) => hist(k, n, m),
+            FxLeaf::Frac(k, n, m, rem) => {
+                let (a, z) = (hist(k, n, m), hist(k, n, m + 1));
+                pd_fexpr_blend(builder, a, z, f32t.const_float(rem as f64))
+            }
+            FxLeaf::Run(..) => unreachable!("a run-time leaf is computed per expression"),
+        }
+    };
+    let ev = |e: &Ex, args: &[FloatValue<'ctx>]| -> FloatValue<'ctx> {
+        let em = PEm {
+            c: CEm {
+                m: module,
+                b: builder,
+                args,
+            },
+            ff: true,
+        };
+        let v = em.ev(e);
+        em.to_f32(v)
+    };
+    let outs: Vec<FloatValue<'ctx>> = if !b.has_run() {
+        let args: Vec<FloatValue<'ctx>> = b.leaves.iter().map(const_leaf).collect();
+        b.exprs.iter().map(|e| ev(e, &args)).collect()
+    } else {
+        // Expression by expression, each leaf computed just before the first expression that reads it: a run-time
+        // `$y` index reaching the current sample reads the results of the box's earlier expressions.
+        let p = pos.expect("a run-time index has a ring");
+        let blk = bw.expect("a run-time index keeps the block position").1;
+        let mut args: Vec<FloatValue<'ctx>> = Vec::with_capacity(b.leaves.len());
+        let mut outs: Vec<FloatValue<'ctx>> = Vec::with_capacity(b.exprs.len());
+        for (j, e) in b.exprs.iter().enumerate() {
+            while args.len() < b.args_of(j) {
+                let v = match &b.leaves[args.len()] {
+                    FxLeaf::Run(k, n, ix, jl) => {
+                        let fi = PEm {
+                            c: CEm {
+                                m: module,
+                                b: builder,
+                                args: &args,
+                            },
+                            ff: true,
+                        }
+                        .ev(ix);
+                        let r = FxRun {
+                            k: *k,
+                            n: *n,
+                            j: *jl,
+                            pos: p,
+                            blk,
+                            ring: b.ring(*k, *n),
+                            x1_zero: b.x1_zero && *k == VarKind::X && *n == 1,
+                        };
+                        pd_fexpr_run(&r, fi, ins, &outs, base, module, builder)
+                    }
+                    l => const_leaf(l),
+                };
+                args.push(v);
+            }
+            outs.push(ev(e, &args));
+        }
+        outs
+    };
     if let Some(p) = pos {
         // expr_perform: the inputs, then the results, into the previous-block buffers.
         for (r, &n) in b.xr.iter().enumerate() {
@@ -2058,4 +2124,170 @@ pub(super) fn eval_pd_fexpr<'ctx>(
         builder.build_store(p, np).unwrap();
     }
     outs
+}
+
+/// cal_sigidx's blend of the value `a` at a fractional index with its older neighbour `z` (x_vexp.c:1784-1814):
+/// `a + rem * (a - z)` in binary32, the order of libpd's subss, mulss, addss.
+fn pd_fexpr_blend<'ctx>(
+    builder: &Builder<'ctx>,
+    a: FloatValue<'ctx>,
+    z: FloatValue<'ctx>,
+    rem: FloatValue<'ctx>,
+) -> FloatValue<'ctx> {
+    let s = builder.build_float_sub(a, z, "fx_bs").unwrap();
+    let m = builder.build_float_mul(rem, s, "fx_bm").unwrap();
+    builder.build_float_add(a, m, "fx_ba").unwrap()
+}
+
+/// Where a run-time history read ([`FxLeaf::Run`]) of a box looks: `$x` / `$y` `n` read in (0-based) expression
+/// `j`, the ring position and block position of this sample, the ring's index in the slot, and whether it is
+/// inlet 1 of a box whose inlet 1 Pd never saves ([`FexprBox::x1_zero`]).
+struct FxRun<'ctx> {
+    k: VarKind,
+    n: u32,
+    j: usize,
+    pos: IntValue<'ctx>,
+    blk: IntValue<'ctx>,
+    ring: usize,
+    x1_zero: bool,
+}
+
+/// One run-time history read, `fi` its index's value this sample: Pd's `eval_sigidx` then `cal_sigidx`
+/// (x_vexp.c:1668-1822). `i = (int) fi` (cvttss2si; a long index: its low 32 bits) and `rem_i = fi - i`; an `$x`
+/// index above 0 reads index 0, an `$y` index of 0 or above index -1 with `rem_i` kept. With idx the sample's
+/// position in Pd's 64-sample block, `i + idx > -64` reads the value `-i` samples back, blended with the one a
+/// sample older when `rem_i` is not 0 (a NaN reads as 0, libpd's `comiss` / `je`); `i + idx <= -64` reads the
+/// previous block's first sample, `idx + 64` back, unblended. The current sample (`-i` = 0) of an `$x` is the
+/// inlet's; of a `$y` it is Pd's `exp_tmpres` entry, this sample's result for an earlier expression of the box
+/// and the one 64 samples back for this or a later one. Pd's console post when an index leaves its range is not
+/// made. The rings hold 1..=128 samples back ([`FEXPR_RUN_DEPTH`]); every read reaches at most 127.
+fn pd_fexpr_run<'ctx>(
+    r: &FxRun<'ctx>,
+    fi: PdV<'ctx>,
+    ins: &[FloatValue<'ctx>],
+    outs: &[FloatValue<'ctx>],
+    base: PointerValue<'ctx>,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+) -> FloatValue<'ctx> {
+    let c = module.get_context();
+    let (f32t, i32t, i64t) = (c.f32_type(), c.i32_type(), c.i64_type());
+    let (fv, i, rem) = match fi {
+        PdV::I(l) => (
+            builder
+                .build_signed_int_to_float(l, f32t, "fx_ilf")
+                .unwrap(),
+            builder.build_int_truncate(l, i32t, "fx_ili").unwrap(),
+            f32t.const_zero(),
+        ),
+        PdV::F(f) => {
+            let i = c_int(builder, f32t, i32t, f);
+            let fl = builder
+                .build_signed_int_to_float(i, f32t, "fx_if")
+                .unwrap();
+            (f, i, builder.build_float_sub(f, fl, "fx_rem").unwrap())
+        }
+    };
+    let zero = f32t.const_zero();
+    let (i, rem) = if r.k == VarKind::X {
+        let up = cmp(builder, P::OGT, fv, zero);
+        let i = builder
+            .build_select(up, i32t.const_zero(), i, "fx_xi")
+            .unwrap()
+            .into_int_value();
+        let rem = builder
+            .build_select(up, zero, rem, "fx_xr")
+            .unwrap()
+            .into_float_value();
+        (i, rem)
+    } else {
+        let up = cmp(builder, P::OGE, fv, zero);
+        let i = builder
+            .build_select(up, i32t.const_all_ones(), i, "fx_yi")
+            .unwrap()
+            .into_int_value();
+        (i, rem)
+    };
+    let d = FEXPR_RUN_DEPTH as u64;
+    // The ring word m (1..=128) samples back.
+    let ring_at = |m: IntValue<'ctx>| -> FloatValue<'ctx> {
+        let raw = builder.build_int_sub(r.pos, m, "fx_rraw").unwrap();
+        let at = builder
+            .build_and(raw, i32t.const_int(d - 1, false), "fx_rat")
+            .unwrap();
+        let off = builder
+            .build_int_add(at, i32t.const_int(1 + r.ring as u64 * d, false), "fx_roff")
+            .unwrap();
+        let w = unsafe {
+            builder
+                .build_in_bounds_gep(i32t, base, &[off], "fx_rw")
+                .unwrap()
+        };
+        builder
+            .build_load(f32t, w, "fx_rh")
+            .unwrap()
+            .into_float_value()
+    };
+    let cur = if r.k == VarKind::X {
+        ins[r.n as usize - 1]
+    } else if (r.n as usize) <= r.j {
+        outs[r.n as usize - 1]
+    } else {
+        ring_at(i32t.const_int(FEXPR_VSIZE as u64, false))
+    };
+    // The value m samples back (0..=127).
+    let read = |m: IntValue<'ctx>| -> FloatValue<'ctx> {
+        let h = ring_at(m);
+        let now = builder
+            .build_int_compare(IntPredicate::EQ, m, i32t.const_zero(), "fx_now")
+            .unwrap();
+        let v = builder
+            .build_select(now, cur, h, "fx_rv")
+            .unwrap()
+            .into_float_value();
+        if !r.x1_zero {
+            return v;
+        }
+        // Inlet 1 typed ET_YO: Pd's previous block of it is never written (+0.0).
+        let inb = builder
+            .build_int_compare(IntPredicate::UGE, r.blk, m, "fx_rinb")
+            .unwrap();
+        builder
+            .build_select(inb, v, zero, "fx_rv0")
+            .unwrap()
+            .into_float_value()
+    };
+    let at = builder
+        .build_int_add(
+            builder.build_int_s_extend(i, i64t, "fx_i64").unwrap(),
+            builder.build_int_z_extend(r.blk, i64t, "fx_b64").unwrap(),
+            "fx_n",
+        )
+        .unwrap();
+    let oob = builder
+        .build_int_compare(
+            IntPredicate::SLE,
+            at,
+            i64t.const_int((-FEXPR_VSIZE) as u64, true),
+            "fx_oob",
+        )
+        .unwrap();
+    let ma = builder.build_int_neg(i, "fx_ma").unwrap();
+    let mz = builder
+        .build_int_add(ma, i32t.const_int(1, false), "fx_mz")
+        .unwrap();
+    let mo = builder
+        .build_int_add(r.blk, i32t.const_int(FEXPR_VSIZE as u64, false), "fx_mo")
+        .unwrap();
+    let (a, z, o) = (read(ma), read(mz), read(mo));
+    let bl = pd_fexpr_blend(builder, a, z, rem);
+    let nz = cmp(builder, P::ONE, rem, zero);
+    let inb = builder
+        .build_select(nz, bl, a, "fx_inb")
+        .unwrap()
+        .into_float_value();
+    builder
+        .build_select(oob, o, inb, "fx_run")
+        .unwrap()
+        .into_float_value()
 }

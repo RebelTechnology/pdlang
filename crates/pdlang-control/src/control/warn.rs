@@ -78,6 +78,10 @@ pub const HOST_GUI_BOX: &str = "host-gui-box";
 /// without it (pd modes).
 pub const UNKNOWN_RECORD: &str = "unknown-record";
 
+/// An `fexpr~` history index computed at every sample (pd modes): it reads the samples Pd reads, but Pd's one
+/// console post when the index leaves the history it keeps is not made.
+pub const FEXPR_RUN_TIME_INDEX: &str = "fexpr-run-time-index";
+
 /// The words of a [`DOLLAR_ZERO_VALUE`] load line that [`Warning::from_load_line`] names it by.
 pub const DOLLAR_ZERO_VALUE_TEXT: &str = "uses a `$0` number as a value";
 /// The words of an [`UNKNOWN_RECORD`] load line that [`Warning::from_load_line`] names it by.
@@ -193,6 +197,10 @@ pub const NAMES: &[(&str, &str)] = &[
     (
         UNKNOWN_RECORD,
         "a record Pd's canvas has no method for is ignored, as Pd ignores it",
+    ),
+    (
+        FEXPR_RUN_TIME_INDEX,
+        "an fexpr~ history index computed at every sample: Pd's console post when it leaves the history is not made",
     ),
 ];
 

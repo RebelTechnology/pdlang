@@ -220,17 +220,12 @@ pub const FEXPR_PD_CONTROL_INLET: &str = "a `$f` / `$i` (control) inlet of an `f
 pub const FEXPR_PD_MESSAGE_REFUSAL: &str = "a message into an `fexpr~` inlet (its `set` / `clear` / `start` / \
      `stop` methods, or a float into an inlet) is not built in libpd / pdlang mode; feed values through `sig~`";
 
-/// Cycle 142: the refusal of a history index that does not fold to a constant.
-pub const FEXPR_PD_INDEX_NOT_CONST: &str =
-    "an `fexpr~` history index that is not a constant (vanilla Pd evaluates \
-     it at every sample) is not built in libpd / pdlang mode; use a constant integer index";
+/// The refusal of a constant `$y` history index strictly between -1 and 0.
+pub const FEXPR_PD_Y_INDEX_CURRENT: &str = "a constant `$y` history index between -1 and 0 (vanilla Pd blends the \
+     result being computed, which for this expression still holds the sample of 64 samples back, with the previous \
+     one) is not built in libpd / pdlang mode; use an index of -1 or below";
 
-/// Cycle 142: the refusal of a fractional history index.
-pub const FEXPR_PD_INDEX_FRACTION: &str =
-    "a fractional `fexpr~` history index (vanilla Pd interpolates linearly \
-     between two samples) is not built in libpd / pdlang mode; use an integer index";
-
-/// Cycle 142: the refusal of a history index outside the range this lowering builds.
+/// Cycle 142: the refusal of a constant history index outside the range this lowering builds.
 pub const FEXPR_PD_INDEX_RANGE: &str = "an `fexpr~` history index outside -64..0 for `$x` or -64..-1 for `$y` \
      (vanilla Pd posts to its console and reads index 0 for a later `$x`, -1 for a later `$y`, the oldest sample \
      for an earlier one) is not built in libpd / pdlang mode";
@@ -243,16 +238,36 @@ pub const FEXPR_PD_Y_RANGE: &str =
 /// Cycle 142: the vector size whose history Pd's fexpr~ keeps (`exp_vsize`, Pd's 64-sample block).
 pub const FEXPR_VSIZE: i64 = 64;
 
+/// The ring depth of a box with a run-time history index ([`FxLeaf::Run`]): Pd's current and previous 64-sample
+/// blocks, the furthest a `cal_sigidx` read reaches (x_vexp.c:1772-1822: the previous block's first sample at the
+/// current block's last position is 127 samples back).
+pub const FEXPR_RUN_DEPTH: usize = 2 * FEXPR_VSIZE as usize;
+
+/// One history read of a pd-mode `fexpr~` (`$xN[k]` / `$yN[k]`, a bare `$xN` / `$yN` as `[0]` / `[-1]`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum FxLeaf {
+    /// A constant integer index: (`X` | `Y`, N >= 1, m = samples back: `$x` 0..=64, `$y` 1..=64).
+    At(VarKind, u32, u32),
+    /// A constant fractional index k in (-64, 0) for `$x`, (-64, -1) for `$y`: m = -(int) k samples back and
+    /// `rem` = k - (int) k (binary32, negative). Pd's `cal_sigidx` reads `a + rem * (a - b)`, `a` the value m
+    /// samples back and `b` the one m + 1 back, in each case of its current / previous block split.
+    Frac(VarKind, u32, u32, f32),
+    /// An index evaluated at every sample: its expression (history leaves replaced as in [`FexprBox::exprs`]) and
+    /// the (0-based) expression of the box it is read in. Pd's whole rule, `eval_sigidx` then `cal_sigidx`.
+    Run(VarKind, u32, Ex, usize),
+}
+
 /// Cycle 142: a pd-mode `fexpr~` box as this lowering builds it.
 #[derive(Clone, Debug)]
 pub struct FexprBox {
     /// The expressions in box order, every history leaf replaced by `$f(L+1)`, `L` its index in `leaves`.
     pub exprs: Vec<Ex>,
-    /// The distinct history leaves: (`X` | `Y`, N >= 1, m = samples back: `$x` 0..=64, `$y` 1..=64).
-    pub leaves: Vec<(VarKind, u32, u32)>,
+    /// The history leaves: the constant ones distinct, each run-time one on its own. A [`FxLeaf::Run`] leaf
+    /// comes after the leaves its index reads.
+    pub leaves: Vec<FxLeaf>,
     /// The box's inlets: its largest `$xN`, at least one.
     pub inlets: usize,
-    /// Words per ring: the largest m the box reads (0: no ring).
+    /// Words per ring: the furthest the box reads back (0: no ring); [`FEXPR_RUN_DEPTH`] with a run-time index.
     pub depth: usize,
     /// The inlets (1-based) read with m >= 1, in ring order.
     pub xr: Vec<u32>,
@@ -266,9 +281,26 @@ pub struct FexprBox {
 
 impl FexprBox {
     /// The words of the box's state slot: 0 = the ring position (i32, 0..depth-1), then each ring's `depth` f32s,
-    /// then (cycle 144, [`FexprBox::x1_zero`]) the block position.
+    /// then (cycle 144, [`FexprBox::x1_zero`], or a run-time index) the block position.
     pub fn words(&self) -> usize {
-        1 + self.depth * (self.xr.len() + self.yr.len()) + self.x1_zero as usize
+        1 + self.depth * (self.xr.len() + self.yr.len()) + self.has_blk() as usize
+    }
+
+    /// Does the box read a history index evaluated at every sample ([`FxLeaf::Run`])?
+    pub fn has_run(&self) -> bool {
+        self.leaves.iter().any(|l| matches!(l, FxLeaf::Run(..)))
+    }
+
+    /// Does the slot keep the sample's position in Pd's 64-sample block (its last word)?
+    pub fn has_blk(&self) -> bool {
+        self.x1_zero || self.has_run()
+    }
+
+    /// How many leading leaves expression `j` reads: its largest `$f` argument number (0: none).
+    pub fn args_of(&self, j: usize) -> usize {
+        let mut vs = Vec::new();
+        self.exprs[j].vars(&mut vs);
+        vs.iter().map(|v| v.1 as usize).max().unwrap_or(0)
     }
 
     pub fn ring(&self, kind: VarKind, n: u32) -> usize {
@@ -280,31 +312,39 @@ impl FexprBox {
     }
 }
 
-/// A history index's constant value (Pd's fold of the index expression), or the refusal.
-fn fexpr_index(i: &Ex) -> Result<i64, expr::ExprError> {
+/// A history index as Pd's `eval_sigidx` splits it (x_vexp.c:1668-1700): a constant's `i = (int) k` and
+/// `rem_i = k - i`, or one evaluated at every sample.
+enum FxIdx {
+    Int(i64),
+    Frac(i64, f32),
+    Run,
+}
+
+/// A history index's constant value (Pd's fold of the index expression), [`FxIdx::Run`] when it reads a
+/// variable, or the refusal.
+fn fexpr_index(i: &Ex) -> Result<FxIdx, expr::ExprError> {
     use expr::pdfold::PVal;
     let mut vs = Vec::new();
     i.vars(&mut vs);
-    let nc = || expr::ExprError::at(i.loc(), FEXPR_PD_INDEX_NOT_CONST);
     if !vs.is_empty() {
-        return Err(nc());
+        return Ok(FxIdx::Run);
     }
-    match pd_scalar(i).map_err(|_| nc())? {
-        PVal::I(k) => Ok(k),
+    match pd_scalar(i)? {
+        PVal::I(k) => Ok(FxIdx::Int(k)),
         PVal::F(f) if !f.is_finite() => Err(expr::ExprError::at(i.loc(), FEXPR_PD_INDEX_RANGE)),
         // eval_sigidx: `i = (int) f; rem_i = f - i`: an integral float is the integer index.
-        PVal::F(f) if f.fract() != 0.0 => {
-            Err(expr::ExprError::at(i.loc(), FEXPR_PD_INDEX_FRACTION))
-        }
-        PVal::F(f) => Ok(f as i64),
+        PVal::F(f) if f.fract() == 0.0 => Ok(FxIdx::Int(f as i64)),
+        PVal::F(f) => Ok(FxIdx::Frac(f.trunc() as i64, f - f.trunc())),
     }
 }
 
-/// `e` with every history leaf replaced by its `$f` argument (pushed into `leaves`), and the pd-mode gate.
+/// `e` (expression `j` of the box) with every history leaf replaced by its `$f` argument (pushed into `leaves`),
+/// and the pd-mode gate.
 fn fexpr_rewrite(
     e: &Ex,
     nexpr: usize,
-    leaves: &mut Vec<(VarKind, u32, u32)>,
+    j: usize,
+    leaves: &mut Vec<FxLeaf>,
 ) -> Result<Ex, expr::ExprError> {
     use expr::pdfold;
     Ok(match e {
@@ -314,17 +354,33 @@ fn fexpr_rewrite(
                 if !x && *n as usize > nexpr {
                     return Err(expr::ExprError::at(*loc, FEXPR_PD_Y_RANGE));
                 }
-                let k = match idx {
-                    None => -(!x as i64),
-                    Some(i) => fexpr_index(i)?,
-                };
+                let l = idx.as_ref().map(|i| i.loc()).unwrap_or(*loc);
+                let range = || expr::ExprError::at(l, FEXPR_PD_INDEX_RANGE);
                 let hi = if x { 0 } else { -1 };
-                if k > hi || k < -FEXPR_VSIZE {
-                    let l = idx.as_ref().map(|i| i.loc()).unwrap_or(*loc);
-                    return Err(expr::ExprError::at(l, FEXPR_PD_INDEX_RANGE));
-                }
-                let leaf = (*kind, *n, (-k) as u32);
-                let li = match leaves.iter().position(|l| *l == leaf) {
+                let leaf = match idx {
+                    None => FxLeaf::At(*kind, *n, !x as u32),
+                    Some(i) => match fexpr_index(i)? {
+                        FxIdx::Int(k) if k > hi || k < -FEXPR_VSIZE => return Err(range()),
+                        FxIdx::Int(k) => FxLeaf::At(*kind, *n, (-k) as u32),
+                        // A fractional k lies strictly between two integers: `(int) k` = t, k in (t - 1, t).
+                        FxIdx::Frac(t, _) if t > 0 || t <= -FEXPR_VSIZE => return Err(range()),
+                        FxIdx::Frac(_, rem) if rem > 0.0 => return Err(range()),
+                        FxIdx::Frac(0, _) if !x => {
+                            return Err(expr::ExprError::at(l, FEXPR_PD_Y_INDEX_CURRENT))
+                        }
+                        FxIdx::Frac(t, rem) => FxLeaf::Frac(*kind, *n, (-t) as u32, rem),
+                        FxIdx::Run => {
+                            let r = fexpr_rewrite(i, nexpr, j, leaves)?;
+                            pdfold::check(std::slice::from_ref(&r))?;
+                            pdfold::check_rt(&r)?;
+                            FxLeaf::Run(*kind, *n, r, j)
+                        }
+                    },
+                };
+                let li = match leaves
+                    .iter()
+                    .position(|l| *l == leaf && !matches!(l, FxLeaf::Run(..)))
+                {
                     Some(i) => i,
                     None => {
                         leaves.push(leaf);
@@ -347,20 +403,20 @@ fn fexpr_rewrite(
         Ex::Num { .. } => e.clone(),
         Ex::Un { op, e: x, loc } => Ex::Un {
             op: *op,
-            e: Box::new(fexpr_rewrite(x, nexpr, leaves)?),
+            e: Box::new(fexpr_rewrite(x, nexpr, j, leaves)?),
             loc: *loc,
         },
         Ex::Bin { op, l, r, loc } => Ex::Bin {
             op: *op,
-            l: Box::new(fexpr_rewrite(l, nexpr, leaves)?),
-            r: Box::new(fexpr_rewrite(r, nexpr, leaves)?),
+            l: Box::new(fexpr_rewrite(l, nexpr, j, leaves)?),
+            r: Box::new(fexpr_rewrite(r, nexpr, j, leaves)?),
             loc: *loc,
         },
         Ex::Call { f, args, loc } => Ex::Call {
             f,
             args: args
                 .iter()
-                .map(|a| fexpr_rewrite(a, nexpr, leaves))
+                .map(|a| fexpr_rewrite(a, nexpr, j, leaves))
                 .collect::<Result<_, _>>()?,
             loc: *loc,
         },
@@ -394,8 +450,8 @@ pub fn pd_fexpr_box(n: &pdparse::Node) -> Result<FexprBox, String> {
     }
     let mut leaves = Vec::new();
     let mut exprs = Vec::with_capacity(ne);
-    for e in &b.exprs {
-        let r = fexpr_rewrite(e, ne, &mut leaves).map_err(|e| at(&e))?;
+    for (j, e) in b.exprs.iter().enumerate() {
+        let r = fexpr_rewrite(e, ne, j, &mut leaves).map_err(|e| at(&e))?;
         pdfold::check(std::slice::from_ref(&r)).map_err(|e| at(&e))?;
         pdfold::check_rt(&r).map_err(|e| at(&e))?;
         exprs.push(r);
@@ -403,11 +459,17 @@ pub fn pd_fexpr_box(n: &pdparse::Node) -> Result<FexprBox, String> {
     let mut xr: Vec<u32> = Vec::new();
     let mut yr: Vec<u32> = Vec::new();
     let (mut inlets, mut depth) = (1usize, 0usize);
-    for &(k, n, m) in &leaves {
+    for l in &leaves {
+        // The furthest this leaf reads back (a fractional index also reads one sample further).
+        let (k, n, m) = match *l {
+            FxLeaf::At(k, n, m) => (k, n, m as usize),
+            FxLeaf::Frac(k, n, m, _) => (k, n, m as usize + 1),
+            FxLeaf::Run(k, n, _, _) => (k, n, FEXPR_RUN_DEPTH),
+        };
         if k == VarKind::X {
             inlets = inlets.max(n as usize);
         }
-        depth = depth.max(m as usize);
+        depth = depth.max(m);
         let r = if k == VarKind::X { &mut xr } else { &mut yr };
         if m >= 1 && !r.contains(&n) {
             r.push(n);
