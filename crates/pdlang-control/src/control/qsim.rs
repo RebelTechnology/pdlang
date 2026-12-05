@@ -1874,9 +1874,15 @@ impl<'a> QSim<'a> {
             let gid = at.key.gid;
             let tail = reentry_tail_ok(&body, gid, true);
             let (body, rec) = reentry_close(body, gid, true, 0);
-            if !tail && reenters_always(&body, 0) {
+            let hn = self.node(node)?;
+            let guarded = super::poly::is_pd_poly_box(hn)
+                || super::bag::is_pd_bag_box(hn)
+                || super::ext_q::is_pd_ext_box(hn);
+            if !tail && (reenters_always(&body, 0) || guarded) {
                 // A procedure that calls itself on every path never returns (Pd stops it at its 1000th nested
-                // outlet call with a `stack overflow` post, which is not built): the refusal it had.
+                // outlet call with a `stack overflow` post, which is not built), and a `poly`, `bag` or C external
+                // re-entered from its own output is refused by its own lowering (a nested call would pass by its
+                // guard): the refusal it had.
                 return Ok(Some(match abs_err {
                     Some(e) => {
                         self.loop_rollback_keyed(&snap, pd);
