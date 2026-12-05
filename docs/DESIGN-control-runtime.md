@@ -5487,8 +5487,9 @@ S4. Each is one task of about 100-150 Worker tool calls; the rows are a new `tes
   Evidence: the loop repo's `.10km/evidence/cycle373-worker2-o3riuuby/`.
 - **S5 `stackiter`: Pd's 1000-call limit. Built (the pd modes).** The generation counts Pd's outlet calls: in the
   pd modes each `QSim::emit` from one user box into another (a library expansion's boxes are one box), or out of a
-  user box's unconnected outlet, is one, and the count of those active on the path, from the event's first emit,
-  is what Pd's `stackcount` holds there while no loop has nested. A widened header whose re-entries are nested in
+  user box's unconnected outlet, is one, and so is each sub-patch `inlet` / `outlet` box a connection passes (they
+  are inlined away; counted by canvas depth, `QSim::sub_crossings`); the count of those active on the path, from the
+  event's first emit, is what Pd's `stackcount` holds there while no loop has nested. A widened header whose re-entries are nested in
   outlet calls made since it was entered (`ActiveKey::nests`; every widened header outside an `until`, and an
   `until` re-entered with a float, which is generated again) carries a count local (`ActiveKey::sd`): one more
   parameter of its `Reentrant`, one more carried local of its `Loop`, 0 on the first run (or the enclosing header's
@@ -5506,13 +5507,15 @@ S4. Each is one task of about 100-150 Worker tool calls; the rows are a new `tes
   depths of its call site); in the pd modes pass 1 binds a header message's floats where its memo found the
   re-entry first, as pass 0 does, so a procedure re-entered with a run-time float matches the flat program. A
   procedure that re-enters on every path now builds in the pd modes (Pd's limit ends it); hvcc mode keeps its
-  refusals and IR (hvcc's C recursion has no limit). Not counted: the outlet calls of an abstraction's `inlet` /
-  `outlet` boxes (inlined), and an unconnected outlet of a library expansion. Unit tests `control/stackiter_tests.rs`
+  refusals and IR (hvcc's C recursion has no limit). Not counted as Pd counts them: a connection out of one
+  sub-patch into a sibling at the same depth (2 calls, counted 0), a sub-patch `outlet` feeding several boxes (one
+  call, counted and posted once per box), and an unconnected outlet of a library expansion (none). Unit tests `control/stackiter_tests.rs`
   (a tail loop and a procedure past the limit, a re-entry that never stops, the counted `until`) and
   `qsize_causes_tests.rs`' unbounded feedback loop. Rows `msgloop-deep` (100.2's probe), `msgloop-deept` (the
   counter through a `[t b f f]` whose unconnected left outlet is called after each nested run: 252 posts, and the
-  stored count 248 read back) and `msgloop-deepn` (no stop: one post, the count 498), `-libpd` / `-pdlang`: exact,
-  trace line-exact vs libpd. Not built: the arm target's lower cap of 100.3 "Native stack" (500 levels of up to
+  stored count 248 read back), `msgloop-deepn` (no stop: one post, the count 498) and `msgloop-subcnt` (hvcc's
+  `poly.pd` count in a `[pd count]` sub-patch, a host count of 400 stopped at the limit, where its `inlet` and
+  `outlet` boxes move the stop by a step), `-libpd` / `-pdlang`: exact, trace line-exact vs libpd. Not built: the arm target's lower cap of 100.3 "Native stack" (500 levels of up to
   200 bytes past OWL2's patch region): it needs the cap as a smaller limit on thumbv7em (the test's 1000 a
   per-target constant the driver passes the control layer), its `docs/DESIGN-compat.md` row, and hvcc mode's cap
   with no post. Evidence: the loop repo's `.10km/evidence/cycle375-worker1-lcdqukh6/`.

@@ -1510,15 +1510,8 @@ impl<'a> QSim<'a> {
                 s.live = false;
             });
         }
-        let owner = |n: usize| self.origin.get(&n).map_or(n, |o| o.0);
-        let r = if dsts.is_empty() || dsts.iter().any(|(d, _)| owner(*d) != owner(src)) {
-            let calls = stk(|s| {
-                s.calls += 1;
-                s.calls
-            });
-            let r = self.emit_guarded(src, msg, dsts, out, depth, calls);
-            stk(|s| s.calls -= 1);
-            r
+        let r = if dsts.is_empty() || dsts.iter().any(|(d, _)| self.owner(*d) != self.owner(src)) {
+            self.outlet_call(out, |s, a| s.emit_to(src, msg, dsts, a, depth))
         } else {
             self.emit_to(src, msg, dsts, out, depth)
         };
@@ -1530,24 +1523,54 @@ impl<'a> QSim<'a> {
         Ok(())
     }
 
-    /// One of Pd's outlet calls, the `calls`-th nested one of the event on the generation's path: inside a loop or
-    /// procedure that nests outlet calls (the innermost [`ActiveKey::sd`]) the call fails when `sd + calls` reaches
-    /// [`PD_STACKITER`] or Pd's `overflow` is set, and sets it; after such a loop in the event ([`StkState::live`]) it
-    /// fails while `overflow` is set. A failed call posts Pd's `stack overflow` and delivers nothing
-    /// (`outlet_bang` ... `outlet_anything`, src/m_obj.c :572-583). Anywhere else Pd's count is the static `calls`,
-    /// below the limit (the generation stops at [`MAX_DEPTH`] boxes), so the call is made as before.
-    fn emit_guarded(
+    /// The user box a node is (a library expansion's node: the box it expands).
+    fn owner(&self, n: usize) -> usize {
+        self.origin.get(&n).map_or(n, |o| o.0)
+    }
+
+    /// The pd modes: the sub-patch `inlet` / `outlet` boxes a connection from `src` into `dst` passes (they are
+    /// inlined away): each of Pd's `vinlet` / `voutlet` methods is one more nested outlet call (`outlet_float` on
+    /// the box's own outlet). Counted by canvas depth, so a connection out of one sub-patch into a sibling's counts
+    /// none; 0 in a patch with no sub-patch.
+    fn sub_crossings(&self, src: usize, dst: usize) -> u32 {
+        let depth = |n: usize| self.p.nesting.get(&self.owner(n)).map(|x| x.0);
+        match (depth(src), depth(dst)) {
+            (Some(a), Some(b)) => a.abs_diff(b),
+            _ => 0,
+        }
+    }
+
+    /// One of Pd's outlet calls, `deliver` its deliveries: counted as the next nested one of the event on the
+    /// generation's path ([`StkState::calls`]). Inside a loop or procedure that nests outlet calls (the innermost
+    /// [`ActiveKey::sd`]) the call fails when `sd + calls` reaches [`PD_STACKITER`] or Pd's `overflow` is set, and
+    /// sets it; after such a loop in the event ([`StkState::live`]) it fails while `overflow` is set. A failed call
+    /// posts Pd's `stack overflow` and delivers nothing (`outlet_bang` ... `outlet_anything`, src/m_obj.c
+    /// :572-583). Anywhere else Pd's count is the static `calls`, below the limit (the generation stops at
+    /// [`MAX_DEPTH`] boxes), so the call is made as before.
+    fn outlet_call(
         &mut self,
-        src: usize,
-        msg: &[QAtom],
-        dsts: Vec<(usize, usize)>,
         out: &mut Vec<QStmt>,
-        depth: usize,
+        deliver: impl FnOnce(&mut Self, &mut Vec<QStmt>) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let calls = stk(|s| {
+            s.calls += 1;
+            s.calls
+        });
+        let r = self.outlet_guard(out, calls, deliver);
+        stk(|s| s.calls -= 1);
+        r
+    }
+
+    /// [`QSim::outlet_call`]'s test and deliveries, the call the `calls`-th nested one.
+    fn outlet_guard(
+        &mut self,
+        out: &mut Vec<QStmt>,
         calls: u32,
+        deliver: impl FnOnce(&mut Self, &mut Vec<QStmt>) -> Result<(), String>,
     ) -> Result<(), String> {
         let sd = self.active.iter().rev().find_map(|a| a.sd);
         if sd.is_none() && !stk(|s| s.live) {
-            return self.emit_to(src, msg, dsts, out, depth);
+            return deliver(self, out);
         }
         let ovf = self.cell(STK_OVF_NODE, 0.0);
         let o = self.let_(out, QE::Load(ovf))?;
@@ -1563,8 +1586,27 @@ impl<'a> QSim<'a> {
             None => o,
         };
         self.push(&mut fail, pd_stack_post())?;
-        let ok = self.arm(out, |s, a| s.emit_to(src, msg, dsts, a, depth))?;
+        let ok = self.arm(out, deliver)?;
         self.push(out, QStmt::If(QCond::NonZero(cond), fail, ok))
+    }
+
+    /// `msg` into `node`'s `inlet` through `cross` sub-patch boundaries ([`QSim::sub_crossings`]), each one more of
+    /// Pd's outlet calls nested around the send.
+    fn cross_send(
+        &mut self,
+        cross: u32,
+        node: usize,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if cross == 0 {
+            return self.send(node, inlet, msg, out, depth);
+        }
+        self.outlet_call(out, |s, a| {
+            s.cross_send(cross - 1, node, inlet, msg, a, depth)
+        })
     }
 
     /// [`QSim::emit`]'s deliveries: `msg` into each of `dsts`, in order.
@@ -1616,7 +1658,11 @@ impl<'a> QSim<'a> {
                 }
                 continue;
             }
-            self.send(d, di, msg, out, depth + 1)?;
+            let cross = match self.p.compat.follows_pd() {
+                true => self.sub_crossings(src, d),
+                false => 0,
+            };
+            self.cross_send(cross, d, di, msg, out, depth + 1)?;
         }
         Ok(())
     }

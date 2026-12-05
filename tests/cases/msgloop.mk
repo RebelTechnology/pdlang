@@ -109,7 +109,10 @@ msgloop-ureent-libpd msgloop-ureent-pdlang: golden/libpd/msgloop-ureent.out
 # right outlet stores each count in a second `[f]`, read back by `[r show]`, and whose unconnected left outlet is
 # called again after the recursion returns: past the limit each level's left outlet posts once more. msgloop-deepn:
 # `[f]` -> `[+ 1]` back into `[f]` with no stop, each count stored in a second `[f]` first: Pd ends it at the limit
-# with one post. The pd modes build the loops counting Pd's outlet calls (docs/DESIGN-control-runtime.md 100.4 S5).
+# with one post. msgloop-subcnt (the harness probe pc223h_host_print, hvcc's `poly.pd` count: a `[spigot]` recursion
+# in a `[pd count]` sub-patch, fed host counts): its counts up to 20 print whole, and a count of 400 stops at the
+# limit, which the sub-patch's `inlet` and `outlet` boxes (each one more of Pd's outlet calls) move by a step. The pd
+# modes build the loops counting Pd's outlet calls (docs/DESIGN-control-runtime.md 100.4 S5).
 
 msgloop-deep-libpd msgloop-deep-pdlang: golden/libpd/msgloop-deep.out
 	exact $@ $^
@@ -120,5 +123,9 @@ msgloop-deept-libpd msgloop-deept-pdlang: golden/libpd/msgloop-deept.out
 	trace $@ $^
 
 msgloop-deepn-libpd msgloop-deepn-pdlang: golden/libpd/msgloop-deepn.out
+	exact $@ $^
+	trace $@ $^
+
+msgloop-subcnt-libpd msgloop-subcnt-pdlang: golden/libpd/msgloop-subcnt.out
 	exact $@ $^
 	trace $@ $^
