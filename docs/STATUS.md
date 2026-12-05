@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 375
+Last updated: cycle 376
 
 ## Legend
 
@@ -262,6 +262,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `until` (libpd / pdlang) as Pd's on the static schedule and the run-time queue: a count truncated (below 0: none), a bang until stopped | PASS |
 | `until`, every mode: a counted loop that writes cells (counter, `random` seed, table) beside timed delays | PASS |
 | A message loop re-entering a box before it has finished, every mode: a counter reset, a metro restart, a float into a running `until` | PASS |
+| A bang into an `until` nothing in the patch stops (libpd / pdlang, queue): refused, as Pd would loop about 4 billion times | PASS |
 | A run-time-queue counter re-seeded from `random` (libpd / pdlang): a `select` case or comparison its value cannot reach is not generated | PASS |
 | A fed `tgl` on the run-time queue as libs/pd tgl.pd (`f 1` → `== 0` store) | PASS |
 | A queued value into `phasor~`'s frequency updates the increment and keeps the phase | PASS |
@@ -376,6 +377,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | An `r~` / `catch~` with no connected `s~` / `throw~` of its name reads zero, an `unsent-receive` warning at the box (hvcc mode: refused) | PASS |
 | An init `hsl` `vsl` `tgl` `nbx` `hradio` `vradio` starts at its saved value, sends its current value at load (cross-canvas order: open) | PASS |
 | The IEM GUIs' editor methods (`color` `delta` `pos` `size` `label*` `orientation`) and `vu`'s: no output, as Pd's | PASS |
+| A wired message box sends an IEM GUI a message Pd rejects (a symbol for a float, no method): Pd's error post, the GUI unchanged | PASS |
 | `biquad~` as Pd's `sigbiquad_list`: a missing creation-arg coefficient is 0 (hvcc mode keeps ff1's default 1) | PASS |
 | `mtof` as Pd's: 0 at <= -1500, clamped to 1499, `exp` in double, static and run-time | PASS |
 | `ftom` as Pd's: -1500 at <= 0, `log` in double, static and run-time | PASS |
@@ -515,7 +517,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `expr~` as Pd's x_vexp: scalar subtrees as control `expr`, float vector elements, `cmpps` NaN compares, float libm, one `if` branch | PASS |
 | `expr~` in libpd / pdlang mode: `$f` / `$i` inlets, a message into an inlet, `$s`, tables, `drem`, Pd's functions hvcc lacks | refused |
 | `fexpr~` as Pd's x_vexp: per sample in box order, control `expr` typing, `$x` / `$y` history across blocks, float libm | PASS |
-| `fexpr~` in libpd / pdlang mode: a non-constant, fractional or out-of-range index, `$y` past the last expression, `$f` / `$i`, messages | refused |
+| `fexpr~` in libpd / pdlang mode: a fractional or run-time `$x` / `$y` index as Pd's eval_sigidx / cal_sigidx (128-sample history) | PASS |
+| `fexpr~` in libpd / pdlang mode: a constant out-of-range index or `$y` index in (-1, 0), `$y` past the last expression, `$f` / `$i`, messages | refused |
 | `fexpr~` in libpd / pdlang mode: `$x1` after a bare `$y`, refused as vanilla Pd refuses it ("inlets can only have one type") | PASS |
 | `fexpr~` in libpd / pdlang mode: inlet 1 typed by a bare `$y` last, a `$x1[-k]` before the block start reads 0, as Pd's | PASS |
 | A box name vanilla Pd creates is its built-in class even beside a same-named `.pd` (libpd / pdlang; hvcc mode: the file) | PASS |
@@ -641,7 +644,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A run-time send name (libpd / pdlang): an open id set, a name a table / text / delay line binds, a `;` target `$k` that is no symbol | refused |
 | `floatatom` `set` (libpd / pdlang) as Pd's gatom_set: the first atom stored (a symbol is 0), no output; an empty `set` does nothing | PASS |
 | `nbx` `set` (libpd / pdlang, a named `nbx`) as Pd's my_numbox_set: the float stored, no output, atoms after it not read | PASS |
-| A `set` into a plain `f`, a `floatatom` with neither name, an `nbx` with no name, or a `set` with no float into an `nbx` (libpd / pdlang) | refused |
+| A `set` into a plain `f`, a `floatatom` with neither name, an `nbx` with no name, (libpd / pdlang) | refused |
 | A `set` message box no path of which reaches a table object leaves `tabwrite~` / `tabreceive~` tables as they are (libpd / pdlang) | PASS |
 | Run-time queue (libpd / pdlang): `set` into a message box of floats as Pd's message_set, the atoms replaced, no output, sent by a later bang | PASS |
 | Run-time queue (libpd / pdlang): `add*` into a message box; `set` of another shape, or into a box with `$k`, a symbol, `,` `;` or a `send` | refused |

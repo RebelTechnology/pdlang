@@ -1,7 +1,7 @@
 //! A `set` message into a named `nbx` on the pd-mode run-time queue (`QSim::pd_nbx_set`, src/g_numbox.c
 //! `my_numbox_set`): the float is stored and nothing is output, atoms after it are not read; a later bang outputs it.
-//! A `set` with no float (Pd posts "bad arguments for message 'set' to object 'nbx'", measured on libpd) is refused by
-//! name; an `nbx` with no name and every hvcc-mode `set` keep the queue's value refusal. Run through `desugar_gui` and
+//! A `set` with no float from a wired message box posts Pd's "bad arguments for message 'set' to object 'nbx'"
+//! (measured on libpd) and keeps the value (desugar/iemmeth.rs); an `nbx` with no name and every hvcc-mode `set` keep the queue's value refusal. Run through `desugar_gui` and
 //! the queue's reference machine; the renders against libpd are the compliance suite's p315 rows
 //! (tests/cases/vanobj.mk).
 use super::super::host::PD_NBX_SET_REFUSAL;
@@ -90,7 +90,7 @@ fn a_set_into_a_named_nbx_stores_without_output_as_pd_does() {
 }
 
 #[test]
-fn a_set_with_no_float_is_refused_by_name() {
+fn a_set_with_no_float_posts_pds_error_and_keeps_the_value() {
     // libpd: `[set(` and `[set foo(` into an nbx post "bad arguments for message 'set' to object 'nbx'" and keep the
     // value (scratch probes pmnb_a / pmnb_b, the session's evidence).
     for m in PD_MODES {
