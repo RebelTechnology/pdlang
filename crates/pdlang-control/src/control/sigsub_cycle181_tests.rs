@@ -58,14 +58,13 @@ fn s5_messages_order_classes_and_root_lets_refused() {
     // a signal send inside the sub-patch keeps the S5 order-class refusal.
     assert!(check_sig_subpatch(&hv(d)).is_ok());
     // Cycle 71 (B-OP5 step 7): `s~` / `r~` pass this check too (lower orders them per graph or refuses);
-    // `throw~` keeps the S5 order-class refusal in hvcc mode.
+    // so does `throw~` in hvcc mode (hvcc's signal send under another name prefix, ordered as `s~` is).
     let s = d.replace("delwrite~ dl 10", "s~ dl");
     assert!(check_sig_subpatch(&hv(&s)).is_ok());
     let t = d.replace("delwrite~ dl 10", "throw~ dl");
     let mut pt = hv(&t);
     pt.compat = crate::pdparse::CompatMode::Hvcc;
-    let e = check_sig_subpatch(&pt).unwrap_err();
-    assert!(e.contains("order-dependent class"), "{}", e);
+    assert!(check_sig_subpatch(&pt).is_ok());
     // A ROOT-canvas outlet~ in a flattened (S5) file keeps hvcc's top-level text.
     let r = "#N canvas 0 0 400 300 10;\n#N canvas 0 0 300 200 g 0;\n#X obj 10 10 osc~ 3;\n\
             #X obj 10 60 outlet~;\n#X connect 0 0 1 0;\n#X restore 10 10 pd g;\n#X obj 10 60 outlet~;\n\
@@ -130,7 +129,8 @@ fn pd_modes_pass_the_table_classes_hvcc_keeps_the_refusal() {
         }
     }
     // `tabosc4~`, `tabplay~` and `throw~` pass too in the pd modes (Pd's sort; no signal table writer here), and a
-    // `tabreceive~` beside a `tabsend~` (the lowering places it by Pd's sort); hvcc mode keeps them refused.
+    // `tabreceive~` beside a `tabsend~` (the lowering places it by Pd's sort); hvcc mode keeps them refused but
+    // `throw~` (ordered as hvcc's signal send).
     let sender = shape("tabreceive~ t").replace(
         "#X obj 10 90 dac~;",
         "#X obj 10 90 dac~;\n#X obj 90 90 tabsend~ t;",
@@ -147,7 +147,12 @@ fn pd_modes_pass_the_table_classes_hvcc_keeps_the_refusal() {
                 "{mode:?}: {text}"
             );
         }
-        let e = check_sig_subpatch(&with_mode(&text, CompatMode::Hvcc)).unwrap_err();
+        let hv_mode = check_sig_subpatch(&with_mode(&text, CompatMode::Hvcc));
+        if text == shape("throw~ t") {
+            assert!(hv_mode.is_ok(), "{hv_mode:?}");
+            continue;
+        }
+        let e = hv_mode.unwrap_err();
         assert!(e.contains("order-dependent class"), "{e}");
     }
     // With a signal table writer in the patch a `tabosc4~` / `tabplay~` keeps a refusal in the pd modes, naming Pd's
