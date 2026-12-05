@@ -43,4 +43,4 @@ listsym-f_tscode-libpd listsym-f_tscode-pdlang:
 
 # Refused: `list fromsymbol` and `list tosymbol` fed by a `metro`, on the run-time queue.
 listsym-g_queue-libpd listsym-g_queue-pdlang:
-	refused $@ $^ '`list fromsymbol` / `list tosymbol` on the run-time queue (a list whose length is a run-time symbol'"'"'s, or a symbol made at run time) is not modelled; only the static loadbang schedule lowers them (inside `list`, object 3)'
+	refused $@ $^ '`list fromsymbol` / `list tosymbol` on the run-time queue (a list whose length is a run-time symbol'"'"'s, or a symbol made at run time) is not modelled; only the static loadbang schedule lowers them'

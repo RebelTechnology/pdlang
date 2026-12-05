@@ -1087,7 +1087,7 @@ fn a_message_into_the_main_inlet_of_a_float_method_class_is_refused_with_the_cla
             assert_eq!(rc, 1, "{} {}", class, mode);
             assert!(out.is_empty());
             assert!(
-                err.contains(&format!("into `{}` (node 2) inlet 0", class)),
+                err.contains(&format!("into `{}` (object 2) inlet 0", class)),
                 "{}",
                 err
             );
@@ -1109,7 +1109,7 @@ fn a_method_message_into_a_lowered_external_is_refused_with_the_class_named() {
     assert_eq!(rc, 1);
     assert!(out.is_empty());
     // the driver wraps a long message onto a note line
-    assert!(err.contains("into `bob~` (node 2) inlet 0"), "{}", err);
+    assert!(err.contains("into `bob~` (object 2) inlet 0"), "{}", err);
     assert!(err.contains("methods of C externals are not"), "{}", err);
     assert!(err.contains("lowered yet"), "{}", err);
     assert!(!d.files().contains(&"x.o".to_string()));
@@ -1554,7 +1554,7 @@ fn host_gui_warns_of_a_listed_box_it_does_not_lower() {
         "#N canvas 0 0 900 700 10;\n#X symbolatom 20 20 10 0 0 0 - symr syms 0;\n\
          #X floatatom 200 20 5 0 0 0 - - - 0;\n#X obj 200 50 print F;\n#X connect 1 0 2 0;\n",
     );
-    let want = "phg_dead.pd: warning: `symbolatom` (node 0): listed box 0 (id `0`) takes no user action from the \
+    let want = "phg_dead.pd: warning: `symbolatom` (object 0): listed box 0 (id `0`) takes no user action from the \
                 host (`pdlang_gui_input` on it answers 0) and never reports its displayed value (`pdlang_host_gui` \
                 is never called for it): pdlang does not lower this form of the box in this build \
                 [-Whost-gui-box]";
@@ -3103,7 +3103,8 @@ fn a_bus_beside_a_sub_patch_delay_line_is_warned_in_hvcc_mode() {
     let d = Dir::new("unprovendelay");
     d.write("w_delay.pd", W_DELAY);
     let want = "w_delay.pd:5:14: warning: delwrite~ (object 1): this delay line inside a signal sub-patch shares a \
-                signal path with the signal send / receive object `throw~` (node 2), whose order against it in \
+                signal path with the signal send / receive object `throw~` (object 2 in the root canvas), whose \
+                order against it in \
                 hvcc's per-graph schedule is not proven; pdlang assumes the delay-line reads and writes run in their \
                 graph's order (`delwrite~` (object 1), then `delread~` (object 2)) and each send / receive in its own \
                 model's order, so a value may differ from hvcc's by one block";
