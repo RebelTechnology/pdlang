@@ -4853,7 +4853,10 @@ impl<'a> QSim<'a> {
                 Some(0)
             } else {
                 let key = |i: usize| {
-                    super::plan::pd_bind_serial(self.p, self.origin.get(&i).map(|o| o.0).unwrap_or(i))
+                    super::plan::pd_bind_serial(
+                        self.p,
+                        self.origin.get(&i).map(|o| o.0).unwrap_or(i),
+                    )
                 };
                 super::plan::pd_table_bind_split(self.p, nm, &rs, key)
             };

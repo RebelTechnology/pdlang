@@ -2543,7 +2543,11 @@ pub(super) fn pd_table_bind_serial(patch: &Patch, name: &str) -> Option<usize> {
         .filter(|(c, _)| {
             in_root_file(**c)
                 && !patch.nodes.iter().any(|n| n.index / sub == **c)
-                && patch.nesting.range(**c * sub..(**c + 1) * sub).next().is_none()
+                && patch
+                    .nesting
+                    .range(**c * sub..(**c + 1) * sub)
+                    .next()
+                    .is_none()
         })
         .map(|(_, pc)| pc.parent * sub + pc.ordinal)
         .collect();

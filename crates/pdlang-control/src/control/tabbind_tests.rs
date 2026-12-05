@@ -193,7 +193,12 @@ fn an_array_without_a_known_place_is_refused() {
               #X connect 3 0 4 0;\n";
     for m in PD_MODES {
         let p = patch(pd, m);
-        assert_eq!(super::super::plan::pd_table_bind_serial(&p, "t"), None, "{:?}", m);
+        assert_eq!(
+            super::super::plan::pd_table_bind_serial(&p, "t"),
+            None,
+            "{:?}",
+            m
+        );
         match ControlPlan::build(&p) {
             Err(e) => assert!(e.contains(PD_TABLIST_ORDER_REFUSAL), "{:?}: {}", m, e),
             Ok(_) => panic!("{:?}: expected the order refusal", m),
@@ -211,9 +216,18 @@ fn an_emptied_sub_patch_is_no_graph() {
     for m in PD_MODES {
         let mut p = patch(pd, m);
         let sub = crate::pdparse::SUB_BASE;
-        let e = p.pd_canvases.iter().find(|(_, c)| c.ordinal == 0).map(|(k, _)| *k);
+        let e = p
+            .pd_canvases
+            .iter()
+            .find(|(_, c)| c.ordinal == 0)
+            .map(|(k, _)| *k);
         p.nodes.retain(|n| Some(n.index / sub) != e);
         // creation order: [pd e]'s r (0), the sub box (1), r (2), graph t (3)
-        assert_eq!(super::super::plan::pd_table_bind_serial(&p, "t"), Some(3), "{:?}", m);
+        assert_eq!(
+            super::super::plan::pd_table_bind_serial(&p, "t"),
+            Some(3),
+            "{:?}",
+            m
+        );
     }
 }
