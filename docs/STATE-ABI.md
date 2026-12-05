@@ -1984,12 +1984,14 @@ order with the other filters; `pdfexprI_st`) of `1 + depth * (X + Y)` words (one
 |---|---|---|
 | 0 | i32 | the ring position, 0 .. depth-1: where this sample's values go |
 | 1 + r * depth + j | f32 | ring r's word j: the `$x` inlets read with an index below 0 first (inlet order), then the expressions read as `$y` (box order) |
-| 1 + depth * (X + Y) | i32 | cycle 144, only when inlet 1 ends typed by a bare `$y` (Pd's ET_YO) and the box reads `$x1` back: the sample's position in Pd's 64-sample block, 0 .. 63; a `$x1[-m]` read at a position below m is 0 (Pd never saves inlet 1's block then; `35ea9b65:harness/evidence/fexprhist-cycle144/RESULTS.md`) |
+| 1 + depth * (X + Y) | i32 | only when inlet 1 ends typed by a bare `$y` (Pd's ET_YO) and the box reads `$x1` back, or when the box has a history index computed at every sample: the sample's position in Pd's 64-sample block, 0 .. 63; with ET_YO a `$x1[-m]` read at a position below m is 0 (Pd never saves inlet 1's block then; `35ea9b65:harness/evidence/fexprhist-cycle144/RESULTS.md`); a run-time index reads it for Pd's out-of-bound rule (docs/DESIGN-parser.md §3.9) |
 
-`depth` is the largest number of samples the box reads back (1 .. 64; a box that reads only `$xN` itself has depth 0
-and one word). Each sample loads the words it reads, computes every expression, stores this sample's inputs and
-results at the position and advances it (mod depth). The rings span process calls of any length: they hold samples,
-not Pd's blocks.
+`depth` is the largest number of samples the box reads back (1 .. 64; a constant fractional index reads one sample
+further than its integer part; a box that reads only `$xN` itself has depth 0 and one word). A box with a history
+index computed at every sample (`$x1[-$x2]`) has depth 128, Pd's current and previous 64-sample blocks of each
+inlet and expression it reads back: `1 + 128 * (X + Y) + 1` words. Each sample loads the words it reads, computes
+every expression, stores this sample's inputs and results at the position and advances it (mod depth). The rings
+span process calls of any length: they hold samples, not Pd's blocks.
 
 ## Tables written at run time in libpd / pdlang mode (cycle 158, w1-mtab, D5 / B88)
 

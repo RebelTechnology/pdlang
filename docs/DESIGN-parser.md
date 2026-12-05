@@ -1146,14 +1146,36 @@ over Pd's `%g` atoms; `sigexpr::pd_fexpr_box` checks it and lowers every history
   of the depth it reads per `$x` inlet and `$y` expression read (`FilterKind::PdFexpr`: one slot, zeroed at init, in
   both ABIs: docs/STATE-ABI.md), read at the sample's start and written after its expressions. The index is folded at
   plan time with Pd's rules (`-(1+1)` is -2; an integral float index is its integer).
-* **Refused in the pd modes, each named**: a history index that is not a constant (`FEXPR_PD_INDEX_NOT_CONST`), a
-  fractional one (`FEXPR_PD_INDEX_FRACTION`: Pd interpolates), one outside the range above (`FEXPR_PD_INDEX_RANGE`: Pd
-  posts and substitutes), `$yN` above the expression count (`FEXPR_PD_Y_RANGE`: Pd reads 0), a `$f` / `$i` inlet
-  (`FEXPR_PD_CONTROL_INLET`), `$v` (`expr::FEXPR_NO_V`), any message connection, so `set` / `clear` / `start` / `stop`
-  and a float into an inlet (`FEXPR_PD_MESSAGE_REFUSAL`), and §3.7's `$s` / tables / strings / `drem` / unary `+`.
-* **Measured** (the compliance test suite's `tests/cases/fexpr.mk`, run by `ci/run.sh tests`, a gated leg of `full`):
-  the 19 p142-p144 patches' audio bit-identical to libpd in both pd modes, 18 traces identical; `p142c_x64`'s trace
-  differs only by the console posts Pd's `cal_sigidx` makes for index -64 (its value is right; `tests/deviations.tsv`).
+* **Fractional and run-time indices** (`FxLeaf`, x_vexp.c:1668-1822). `eval_sigidx` splits the index value fi into
+  `i = (int) fi` (truncation, x86's `cvttss2si`; a long index's low 32 bits) and `rem_i = fi - i`; an `$x` index above 0
+  reads index 0, a `$y` index of 0 or above index -1 with `rem_i` kept. With idx the sample's position in Pd's 64-sample
+  block, `cal_sigidx` reads, for `i + idx > -64`, the value a = `-i` samples back and, when `rem_i` is not 0 (a NaN
+  counts as 0: libpd's `comiss` / `je`), `a + rem_i * (a - b)` with b one sample older, in binary32 (libpd's subss,
+  mulss, addss); for `i + idx <= -64` (out of bound) the previous block's first sample, `idx + 64` back, unblended.
+  The current sample of a `$y` (`-i` = 0, an index in (-1, 0)) is Pd's `exp_tmpres` slot: this sample's result for an
+  earlier expression of the box, the one of 64 samples back for this or a later one. A constant fractional index in
+  (-64, 0) (`$x`) or (-64, -1) (`$y`) is two ring reads and the blend (`FxLeaf::Frac`, no new state). An index that
+  reads a variable (`$x1[-$x2]`, `$y1[-1-$x2]`) is evaluated at every sample with control `expr`'s typing
+  (`FxLeaf::Run`, `sigexpr::pd_fexpr_run`): its box's rings are 128 deep (Pd's current and previous blocks: a read
+  reaches at most 127 samples back) and its slot keeps the block position, as `x1_zero` does; a `$x1` of a box whose
+  inlet 1 a bare `$y` types (Pd never saves its block) reads 0 before the block start, the out-of-bound read too. The
+  expressions of such a box are computed in order with each leaf just before the first expression reading it. A box
+  with constant indices only keeps its IR. Pd's console post when a run-time index leaves the history ("input vector
+  index > 0", "input vector index < -VectorSize", "bad output index", once until the next DSP start) is not made:
+  each such box gets the `fexpr-run-time-index` warning (docs/CLI.md "Warnings").
+* **Refused in the pd modes, each named**: a constant index outside the range above, integral or fractional
+  (`FEXPR_PD_INDEX_RANGE`: Pd posts and substitutes), a constant `$y` index in (-1, 0) (`FEXPR_PD_Y_INDEX_CURRENT`: Pd
+  blends the current slot, which a run-time index reads as above), `$yN` above the expression count
+  (`FEXPR_PD_Y_RANGE`: Pd reads 0), a `$f` / `$i` inlet (`FEXPR_PD_CONTROL_INLET`), `$v` (`expr::FEXPR_NO_V`), any
+  message connection, so `set` / `clear` / `start` / `stop` and a float into an inlet (`FEXPR_PD_MESSAGE_REFUSAL`),
+  and §3.7's `$s` / tables / strings / `drem` / unary `+`.
+* **Measured** (the compliance test suite's `tests/cases/fexpr.mk` and `tests/cases/fxidx.mk`, run by `ci/run.sh
+  tests`, a gated leg of `full`): the 19 p142-p144 patches' audio bit-identical to libpd in both pd modes, 18 traces
+  identical; `p142c_x64`'s trace differs only by the console posts Pd's `cal_sigidx` makes for index -64 (its value is
+  right; `tests/deviations.tsv`). The 4 fxidx patches (constant fractional indices; run-time indices in range, with
+  inlet 1 typed by a bare `$y`, and leaving the history: an `$x` below -64 and above 0, a `$y` below -64, at 0 and
+  above, and in (-1, 0)) bit-identical in both pd modes, the in-range traces identical and `fxidx_oob`'s differing
+  only by Pd's posts; `lower/fxidx_tests.rs` checks each rule against `cal_sigidx` written out over Pd's buffers.
 
 ## 4. Migration plan (each step separately proven; B-OP3's gate everywhere)
 
