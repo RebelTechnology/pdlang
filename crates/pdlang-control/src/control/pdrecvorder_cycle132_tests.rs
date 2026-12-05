@@ -41,7 +41,7 @@ fn labels(lines: &[String]) -> Vec<String> {
         .collect()
 }
 
-const R1: &str = "harness/testdata/plibpin-cycle130/probes/r1_recv_order.pd";
+const R1: &str = "crates/pdlang-control/testdata/plibpin-cycle130/probes/r1_recv_order.pd";
 const R2: &str = "crates/pdlang-control/testdata/pdrecvorder-cycle132/probes/r2_subcanvas.pd";
 const R3: &str = "crates/pdlang-control/testdata/pdrecvorder-cycle132/probes/r3_abstraction.pd";
 const R4: &str = "crates/pdlang-control/testdata/pdrecvorder-cycle132/probes/r4_delivery.pd";

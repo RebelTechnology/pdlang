@@ -1,0 +1,155 @@
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-abs.pd	abs($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-add-sub.pd	$f1+$f2-$i3
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-atan2.pd	atan2($f1 \, $f2)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-bit-and.pd	11 & $i1
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-bit-and.pd	$i1 & 3
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-bit-or.pd	$i1 | 3
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-bit-or.pd	11 | $i1
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-cbrt.pd	cbrt($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-ceil-floor.pd	ceil($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-ceil-floor.pd	floor($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-complex-expr1.pd	sin($f1 + $f2) - ($f3 / $f4) * $f5 - ($f6 + $f7) - ($f8 / $f9) * $f10 * ($f11 + $f12 - ($f13 / $f14) * $f15) + ($f16 + $f17 - tanh($f18 / $f19) * $f20)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-copysign.pd	copysign($f1 \, $f2)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-cos-acos-cosh-acosh.pd	cos($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-cos-acos-cosh-acosh.pd	acos($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-cos-acos-cosh-acosh.pd	cosh($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-cos-acos-cosh-acosh.pd	acosh($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-div.pd	($f1/$f2)/$i3
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-eq-neq.pd	($f1 == $i2) != $f3
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-erf-erfc.pd	erf($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-erf-erfc.pd	erfc($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-exc-or.pd	$i1 ^ 3
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-exc-or.pd	11 ^ $i1
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-exp.pd	exp($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-expm1.pd	expm1($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-fact.pd	fact($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-finite.pd	finite($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-float.pd	float($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-if.pd	if($f1 < $f2 \, $f1 \, 0)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-if2.pd	if($f1 > 0 \, $f1 * 10 \, $f1 - 1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-if2.pd	if($f1 > 10 \, 10 \, if($f1 < -10 \, -10 \, $f1))
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-if2.pd	if($f1 >= 0 \, 1 \, -1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-imodf.pd	imodf($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-int.pd	int($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-int.pd	trunc($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-isinf.pd	isinf($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-isnan.pd	isnan($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-isnan.pd	log(-1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-ldexp.pd	ldexp($f1 \, $f2)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-ln-log.pd	ln($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-ln-log.pd	log($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-log-and.pd	$i1 && $f2
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-log-and.pd	0 && $i1
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-log-or.pd	$i1 || $f2
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-log-or.pd	0 || $i1
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-log10.pd	log10($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-log1p.pd	log1p($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-lt-gt.pd	($f1 < $f2) > $i3
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-lte-gte.pd	($f1 <= $i2) >= $f3
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-min-max.pd	min($f1 \, 5)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-min-max.pd	max($f1 \, 5)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-modf.pd	modf($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-modulo.pd	$i1%2
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-modulo.pd	$i1%3
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-mult.pd	$f1*$f2*$i3
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-multi-line.pd	$f1+$f2 \; $f2-$i3 \; $i3+$f2
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-pow.pd	pow($f1 \, $f2)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-remainder-fmod.pd	remainder($f1 \, 2)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-remainder-fmod.pd	fmod($f1 \, 2.1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-rint.pd	rint($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-rint.pd	round($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-rint.pd	nearbyint($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-shift.pd	2 << $i1
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-shift.pd	$i1 >> 2
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-sin-asin-sinh-asinh.pd	sin($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-sin-asin-sinh-asinh.pd	asin($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-sin-asin-sinh-asinh.pd	sinh($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-sin-asin-sinh-asinh.pd	asinh($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-skip-var.pd	$f1 + $f3
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-sqrt.pd	sqrt($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-tan-atan-tanh-atanh.pd	tan($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-tan-atan-tanh-atanh.pd	atan($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-tan-atan-tanh-atanh.pd	tanh($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-tan-atan-tanh-atanh.pd	atanh($f1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-tilde.pd	~$i1
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control_expr/test-tilde.pd	~$i1
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_cyclone/test-bitsafe.pd	log($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_cyclone/test-bitsafe.pd	atanh($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-abs.pd	abs($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-add-sub.pd	$v1-$v2-$v3
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-add-sub.pd	$v1+$v2+$v3
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-add.pd	$v1+$v2+$v3
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-atan2.pd	atan2($v1 \, $v2)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-bit-and.pd	$v1 & 3
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-bit-and.pd	11 & $v1
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-bit-or.pd	$v1 | 3
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-bit-or.pd	11 | $v1
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-cbrt.pd	cbrt($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-ceil-floor.pd	ceil($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-ceil-floor.pd	floor($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-complex-expr1.pd	sin($v1 + $v2) - ($v3 / $v4) * $v5 - ($v6 + $v7) - ($v8 / $v9) * $v10 * ($v11 + $v12 - ($v13 / $v14) * $v15) + ($v16 + $v17 - tanh($v18 / $v19) * $v20)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-copysign.pd	copysign($v1 \, $v2)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-cos-acos-cosh-acosh.pd	cos($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-cos-acos-cosh-acosh.pd	acos($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-cos-acos-cosh-acosh.pd	cosh($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-cos-acos-cosh-acosh.pd	acosh($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-div.pd	$v1/$v2/$v3
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-eq-neq.pd	($v1 == $v2) != $v3
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-erf-erfc.pd	erf($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-erf-erfc.pd	erfc($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-exc-or.pd	$v1 ^ 3
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-exc-or.pd	11 ^ $v1
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-exp.pd	exp($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-expm1.pd	expm1($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-fact.pd	fact($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-finite.pd	finite($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-float.pd	float($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-if.pd	if($v1 < $v2 \, $v1 \, 0)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-if2.pd	if($v1 >= 0 \, 1 \, -1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-if2.pd	if($v1 > 10 \, 10 \, if($v1 < -10 \, -10 \, $v1))
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-if2.pd	if($v1 > 0 \, $v1 * 10 \, $v1 - 1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-imodf.pd	imodf($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-int.pd	int($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-int.pd	trunc($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-isinf.pd	isinf($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-isnan.pd	isnan($v1)
+expr	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-isnan.pd	log(-1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-ldexp.pd	ldexp($v1 \, $v2)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-ln-log.pd	ln($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-ln-log.pd	log($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-log-and.pd	$v1 && $v2
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-log-and.pd	0 && $v1
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-log-or.pd	$v1 || $v2
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-log-or.pd	0 || $v1
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-log10.pd	log10($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-log1p.pd	log1p($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-lt-gt.pd	($v1 < $v2) > $v3
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-lte-gte.pd	($v1 <= $v2) >= $v3
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-min-max.pd	min($v1 \, 5)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-min-max.pd	max($v1 \, 5)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-modf.pd	modf($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-modulo.pd	$v1%2
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-modulo.pd	$v1%3
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-mult.pd	$v1*$v2*$v3
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-multi-line.pd	$v1+$v2+$v3 \; $v1-$v2-$v3 \; $v1+$v3
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-pow.pd	pow($v1 \, $v2)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-remainder-fmod.pd	remainder($v1 \, 2)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-remainder-fmod.pd	fmod($v1 \, 2.1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-rint.pd	rint($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-rint.pd	round($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-rint.pd	nearbyint($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-shift.pd	$v1 >> 2
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-shift.pd	2 << $v1
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-sin-asin-sinh-asinh.pd	sin($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-sin-asin-sinh-asinh.pd	asin($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-sin-asin-sinh-asinh.pd	sinh($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-sin-asin-sinh-asinh.pd	asinh($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-sqrt.pd	sqrt($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-tan-atan-tanh-atanh.pd	tan($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-tan-atan-tanh-atanh.pd	atan($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-tan-atan-tanh-atanh.pd	tanh($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-tan-atan-tanh-atanh.pd	atanh($v1)
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-unary-neg.pd	-$v1
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-unary-not.pd	!$v1
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-unary-tilde.pd	~ $v1
+expr~	/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal_expr/test-var-types.pd	$v1 + $f2 + $i3

@@ -218,7 +218,7 @@ fn file(path: &str, mode: CompatMode) -> Patch {
 
 const T1: &str = concat!(
     concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
-    "/harness/testdata/plibpin-cycle130/probes/t1_tgl_init.pd"
+    "/crates/pdlang-control/testdata/plibpin-cycle130/probes/t1_tgl_init.pd"
 );
 const T2: &str = concat!(
     concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),

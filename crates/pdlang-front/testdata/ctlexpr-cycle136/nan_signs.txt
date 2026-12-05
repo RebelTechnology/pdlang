@@ -1,0 +1,36 @@
+test-sqrt: native/emcc agree
+  hvcc-native  1:-nan
+  hvcc-emcc    1:-nan
+  golden       1:-nan
+  golden-arm   1:nan
+test-ln-log: native/emcc agree
+  hvcc-native  1:-nan 2:-nan
+  hvcc-emcc    1:-nan 2:-nan
+  golden       1:-nan 2:-nan
+  golden-arm   1:nan 2:nan
+test-log10: native/emcc DIFFER
+  hvcc-native  1:nan
+  hvcc-emcc    1:-nan
+  golden       1:nan
+  golden-arm   -
+test-log1p: native/emcc agree
+  hvcc-native  1:-nan
+  hvcc-emcc    1:-nan
+  golden       1:-nan
+  golden-arm   1:nan
+test-sin-asin-sinh-asinh: native/emcc DIFFER
+  hvcc-native  2:nan 6:nan 10:nan
+  hvcc-emcc    2:-nan 6:-nan 10:-nan
+  golden       2:nan 6:nan 10:nan
+  golden-arm   -
+test-cos-acos-cosh-acosh: native/emcc DIFFER
+  hvcc-native  2:nan 6:nan 8:-nan 10:nan
+  hvcc-emcc    2:-nan 6:-nan 8:-nan 10:-nan
+  golden       2:nan 6:nan 8:-nan 10:nan
+  golden-arm   2:nan 6:nan 8:nan 10:nan
+test-tan-atan-tanh-atanh: native/emcc DIFFER
+  hvcc-native  4:-nan 8:-nan 12:-nan
+  hvcc-emcc    4:-nan 8:nan 12:-nan
+  golden       4:-nan 8:-nan 12:-nan
+  golden-arm   4:nan 8:nan 12:nan
+# 4 of 7 patches: hvcc's native and emcc builds print a different NaN sign (line:text of each NaN line)

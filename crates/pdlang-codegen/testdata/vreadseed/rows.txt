@@ -1,0 +1,11 @@
+# Delayed r~ read (a feedback loop's r~) whose var or ring no earlier tree interns: the rows `ci/gate.sh pdref --rows` compares
+# against libpd. harness/corpus.txt line format. The loop is `r~ a -> *~ 0.5 -> +~ <- osc~ 440 -> s~ a`.
+# the loop's r~ / *~ into a tabwrite~, the table read back to dac~ (audible)
+crates/pdlang-codegen/testdata/vreadseed/pvrs_audible_tabw.pd
+crates/pdlang-codegen/testdata/vreadseed/pvrs_audible_tabw_g.pd
+# a delread~ reached only by a tabwrite~ (no dac~ tree interns its reader)
+crates/pdlang-codegen/testdata/vreadseed/pvrs_delread_tabw_audible.pd
+# the loop's r~ into dac~ (interned by the dac~ tree), and through delay lines
+crates/pdlang-codegen/testdata/vreadseed/pvrs_fb_dac.pd
+crates/pdlang-codegen/testdata/vreadseed/pvrs_fb_delw.pd
+crates/pdlang-codegen/testdata/vreadseed/pvrs_fb_vd.pd

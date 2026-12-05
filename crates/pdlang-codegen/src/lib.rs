@@ -17,7 +17,7 @@ use std::path::Path;
 pub mod compile;
 pub mod lower;
 pub mod midend;
-/// The committed render-ABI refs `harness/testdata/pdlang_render*`, byte for byte.
+/// The committed render-ABI refs `crates/pdlang-codegen/testdata/render-refs/pdlang_render*`, byte for byte.
 #[cfg(test)]
 mod render_refs_tests;
 pub use lower::{
@@ -154,7 +154,7 @@ pub fn emit_object_for_triple_opt(
 /// Emit `module` to a native object file at `out` via the host TargetMachine.
 /// Returns the host triple used. Runs no pipeline (-O0): the plain `emit_*` functions emit the
 /// lowering's IR as-is (on wasm32 and thumbv7em with `nounwind` added, [`midend::run`]), which the
-/// IR locks (unit tests; the committed `harness/testdata/pdlang_render*` refs, which `render_refs_tests` checks) pin. The product paths (driver, `render-emit-*`) call the `_opt` variants.
+/// IR locks (unit tests; the committed `crates/pdlang-codegen/testdata/render-refs/pdlang_render*` refs, which `render_refs_tests` checks) pin. The product paths (driver, `render-emit-*`) call the `_opt` variants.
 pub fn emit_native_object(module: &Module, out: &Path) -> Result<String, String> {
     emit_native_object_opt(module, out, 0)
 }
@@ -310,7 +310,7 @@ mod tests {
 
     /// `test-osc.pd` (osc~ 440 / osc~ 880 -> dac~) lowered through the graph
     /// walk -- the module `render-emit-mul{,-wasm,-arm} test-osc.pd` emits (the
-    /// committed `harness/testdata/pdlang_render*` refs, checked byte for byte by
+    /// committed `crates/pdlang-codegen/testdata/render-refs/pdlang_render*` refs, checked byte for byte by
     /// `render_refs_tests`).
     fn test_osc_module<'c>(ctx: &'c Context, name: &str) -> Module<'c> {
         let patch = pdparse::parse_patch_hvcc(lower::TEST_OSC_PD).expect("test-osc.pd parses");

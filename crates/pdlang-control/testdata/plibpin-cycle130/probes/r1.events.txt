@@ -1,0 +1,4 @@
+0 float pin 0.5
+64 float pin 1
+128 float pin 0.9
+192 float pin 0.2

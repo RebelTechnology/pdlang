@@ -125,7 +125,7 @@ order and inputs; the runs' outputs: `35ea9b65:harness/evidence/llvm-tools/`); r
   `llvm-cov show <that pdlang> -instr-profile=c.profdata crates/<crate>/src/<changed file>.rs`: lines with count 0 are code no
   probe ran. A finding to report, not a failure by itself.
 - **The mid-end's pipeline text** (a change to `crates/pdlang-codegen/src/midend.rs` or an LLVM pin): regenerate and compare with
-  `harness/testdata/midend-cycle113/gen_pipelines.sh` (`opt -print-pipeline-passes`; `s2_pipeline.sh` compares
+  `crates/pdlang-codegen/testdata/midend-cycle113/gen_pipelines.sh` (`opt -print-pipeline-passes`; `s2_pipeline.sh` compares
   `default<O2>` with pdlang's O2).
 
 ## 9. A migration step into `tests/`

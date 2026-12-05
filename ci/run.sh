@@ -223,7 +223,7 @@ quick () {
 # render-ABI emits (render-emit-mul{-wasm,-arm}, -fcompat=hvcc --host-receive-all) are the corpus row
 # verbatim_test-osc of sweep_quick (the wasm32 object linked and run, the ARM object linked for the
 # Cortex-M4F with no .f64 or undecodable instruction); their -O0 IR and objects are pinned against the
-# committed refs harness/testdata/pdlang_render* by the codegen unit tests render_refs_tests (the quick
+# committed refs crates/pdlang-codegen/testdata/render-refs/pdlang_render* by the codegen unit tests render_refs_tests (the quick
 # tier's cargo test); its renders vs hvcc and its Cortex-M7 build are the compliance suite's rows
 # hvsignal-test-osc-hvcc{,-wasm32,-thumbv7em,-thumbv7em-m7} (the tests leg).
 build_candidates () {

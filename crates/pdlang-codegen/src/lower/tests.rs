@@ -10,7 +10,7 @@ fn build_from_text<'c>(ctx: &'c Context, name: &str, text: &str) -> Module<'c> {
 /// Byte-identity anchor for `test-osc.pd` (replaces the cycle-11 comparison
 /// with the hand-built osc~/dac~ builder, deleted in cycle 43): the graph
 /// walk, emitted to wasm32 exactly as `render-emit-mul-wasm` does, prints
-/// the committed `harness/testdata/pdlang_render_wasm.ll` byte for byte.
+/// the committed `crates/pdlang-codegen/testdata/render-refs/pdlang_render_wasm.ll` byte for byte.
 /// That ref was re-baselined in cycle 43 from the hand-built builder's
 /// output with only the module name changed
 /// (`35ea9b65:harness/evidence/mainclean-cycle43/`).
@@ -25,7 +25,7 @@ fn graph_walk_test_osc_matches_committed_wasm_ref() {
     let _ = std::fs::remove_file(&out);
     assert_eq!(
         m.print_to_string().to_string(),
-        include_str!("../../../../harness/testdata/pdlang_render_wasm.ll"),
+        include_str!("../../testdata/render-refs/pdlang_render_wasm.ll"),
         "graph-walk IR for test-osc.pd must equal the committed wasm ref"
     );
 }

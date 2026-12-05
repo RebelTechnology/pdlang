@@ -1,0 +1,6314 @@
+[
+ {
+  "probe": "h07_env",
+  "events": [],
+  "host_block": 64,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    [
+     [
+      512,
+      100.00000762939453
+     ]
+    ],
+    [
+     [
+      448,
+      1.0
+     ]
+    ]
+   ],
+   "prints": []
+  },
+  "pdlang": {
+   "hvcc": {
+    "error": "RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `env~` (node 4): control that reads a signal is outside the static loadbang schedule",
+    "trace": "denvthr-cycle115/run.py\", line 84, in one\n    v, prints, dropped = P.render_pdlang_ctx(binp, pd, dm, SR, BS, NBLK, nch, [], events, hb,\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/pdlang-loop-worktrees/cycle115-w1-envthr/harness/pdref.py\", line 978, in render_pdlang_ctx\n    raise RuntimeError(f\"pdlang ctx emit rc={e.returncode}: {S.first_line(e.stderr)}\")\nRuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `env~` (node 4): control that reads a signal is outside the static loadbang schedule\n"
+   },
+   "libpd": {
+    "changes": [
+     [
+      [
+       512,
+       100.00000762939453
+      ]
+     ],
+     [
+      [
+       448,
+       1.0
+      ]
+     ]
+    ],
+    "prints": [],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     [
+      [
+       512,
+       100.00000762939453
+      ]
+     ],
+     [
+      [
+       448,
+       1.0
+      ]
+     ]
+    ],
+    "prints": [],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "h07_env",
+  "events": [],
+  "host_block": 512,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    [
+     [
+      512,
+      100.00000762939453
+     ]
+    ],
+    [
+     [
+      448,
+      1.0
+     ]
+    ]
+   ],
+   "prints": []
+  },
+  "pdlang": {
+   "hvcc": {
+    "error": "RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `env~` (node 4): control that reads a signal is outside the static loadbang schedule",
+    "trace": "denvthr-cycle115/run.py\", line 84, in one\n    v, prints, dropped = P.render_pdlang_ctx(binp, pd, dm, SR, BS, NBLK, nch, [], events, hb,\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/pdlang-loop-worktrees/cycle115-w1-envthr/harness/pdref.py\", line 978, in render_pdlang_ctx\n    raise RuntimeError(f\"pdlang ctx emit rc={e.returncode}: {S.first_line(e.stderr)}\")\nRuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `env~` (node 4): control that reads a signal is outside the static loadbang schedule\n"
+   },
+   "libpd": {
+    "changes": [
+     [
+      [
+       512,
+       100.00000762939453
+      ]
+     ],
+     [
+      [
+       448,
+       1.0
+      ]
+     ]
+    ],
+    "prints": [],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     [
+      [
+       512,
+       100.00000762939453
+      ]
+     ],
+     [
+      [
+       448,
+       1.0
+      ]
+     ]
+    ],
+    "prints": [],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "h07_env",
+  "events": [],
+  "host_block": 32,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    [
+     [
+      512,
+      100.00000762939453
+     ]
+    ],
+    [
+     [
+      448,
+      1.0
+     ]
+    ]
+   ],
+   "prints": []
+  },
+  "pdlang": {
+   "hvcc": {
+    "error": "RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `env~` (node 4): control that reads a signal is outside the static loadbang schedule",
+    "trace": "denvthr-cycle115/run.py\", line 84, in one\n    v, prints, dropped = P.render_pdlang_ctx(binp, pd, dm, SR, BS, NBLK, nch, [], events, hb,\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/pdlang-loop-worktrees/cycle115-w1-envthr/harness/pdref.py\", line 978, in render_pdlang_ctx\n    raise RuntimeError(f\"pdlang ctx emit rc={e.returncode}: {S.first_line(e.stderr)}\")\nRuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `env~` (node 4): control that reads a signal is outside the static loadbang schedule\n"
+   },
+   "libpd": {
+    "changes": [
+     [
+      [
+       512,
+       100.00000762939453
+      ]
+     ],
+     [
+      [
+       448,
+       1.0
+      ]
+     ]
+    ],
+    "prints": [],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     [
+      [
+       512,
+       100.00000762939453
+      ]
+     ],
+     [
+      [
+       448,
+       1.0
+      ]
+     ]
+    ],
+    "prints": [],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "h07_env",
+  "events": [],
+  "host_block": 37,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    [
+     [
+      512,
+      100.00000762939453
+     ]
+    ],
+    [
+     [
+      448,
+      1.0
+     ]
+    ]
+   ],
+   "prints": []
+  },
+  "pdlang": {
+   "hvcc": {
+    "error": "RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `env~` (node 4): control that reads a signal is outside the static loadbang schedule",
+    "trace": "denvthr-cycle115/run.py\", line 84, in one\n    v, prints, dropped = P.render_pdlang_ctx(binp, pd, dm, SR, BS, NBLK, nch, [], events, hb,\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/pdlang-loop-worktrees/cycle115-w1-envthr/harness/pdref.py\", line 978, in render_pdlang_ctx\n    raise RuntimeError(f\"pdlang ctx emit rc={e.returncode}: {S.first_line(e.stderr)}\")\nRuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `env~` (node 4): control that reads a signal is outside the static loadbang schedule\n"
+   },
+   "libpd": {
+    "changes": [
+     [
+      [
+       512,
+       100.00000762939453
+      ]
+     ],
+     [
+      [
+       448,
+       1.0
+      ]
+     ]
+    ],
+    "prints": [],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     [
+      [
+       512,
+       100.00000762939453
+      ]
+     ],
+     [
+      [
+       448,
+       1.0
+      ]
+     ]
+    ],
+    "prints": [],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "h08_threshold",
+  "events": [],
+  "host_block": 64,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    [
+     [
+      512,
+      1.0
+     ]
+    ],
+    [
+     [
+      448,
+      1.0
+     ]
+    ]
+   ],
+   "prints": []
+  },
+  "pdlang": {
+   "hvcc": {
+    "error": "RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 4): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events (cycle 53)",
+    "trace": "er_pdlang_ctx(binp, pd, dm, SR, BS, NBLK, nch, [], events, hb,\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/pdlang-loop-worktrees/cycle115-w1-envthr/harness/pdref.py\", line 978, in render_pdlang_ctx\n    raise RuntimeError(f\"pdlang ctx emit rc={e.returncode}: {S.first_line(e.stderr)}\")\nRuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 4): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events (cycle 53)\n"
+   },
+   "libpd": {
+    "changes": [
+     [
+      [
+       512,
+       1.0
+      ]
+     ],
+     [
+      [
+       448,
+       1.0
+      ]
+     ]
+    ],
+    "prints": [],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     [
+      [
+       512,
+       1.0
+      ]
+     ],
+     [
+      [
+       448,
+       1.0
+      ]
+     ]
+    ],
+    "prints": [],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "h08_threshold",
+  "events": [],
+  "host_block": 512,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    [
+     [
+      512,
+      1.0
+     ]
+    ],
+    [
+     [
+      448,
+      1.0
+     ]
+    ]
+   ],
+   "prints": []
+  },
+  "pdlang": {
+   "hvcc": {
+    "error": "RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 4): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events (cycle 53)",
+    "trace": "er_pdlang_ctx(binp, pd, dm, SR, BS, NBLK, nch, [], events, hb,\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/pdlang-loop-worktrees/cycle115-w1-envthr/harness/pdref.py\", line 978, in render_pdlang_ctx\n    raise RuntimeError(f\"pdlang ctx emit rc={e.returncode}: {S.first_line(e.stderr)}\")\nRuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 4): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events (cycle 53)\n"
+   },
+   "libpd": {
+    "changes": [
+     [
+      [
+       512,
+       1.0
+      ]
+     ],
+     [
+      [
+       448,
+       1.0
+      ]
+     ]
+    ],
+    "prints": [],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     [
+      [
+       512,
+       1.0
+      ]
+     ],
+     [
+      [
+       448,
+       1.0
+      ]
+     ]
+    ],
+    "prints": [],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "h08_threshold",
+  "events": [],
+  "host_block": 32,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    [
+     [
+      512,
+      1.0
+     ]
+    ],
+    [
+     [
+      448,
+      1.0
+     ]
+    ]
+   ],
+   "prints": []
+  },
+  "pdlang": {
+   "hvcc": {
+    "error": "RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 4): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events (cycle 53)",
+    "trace": "er_pdlang_ctx(binp, pd, dm, SR, BS, NBLK, nch, [], events, hb,\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/pdlang-loop-worktrees/cycle115-w1-envthr/harness/pdref.py\", line 978, in render_pdlang_ctx\n    raise RuntimeError(f\"pdlang ctx emit rc={e.returncode}: {S.first_line(e.stderr)}\")\nRuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 4): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events (cycle 53)\n"
+   },
+   "libpd": {
+    "changes": [
+     [
+      [
+       512,
+       1.0
+      ]
+     ],
+     [
+      [
+       448,
+       1.0
+      ]
+     ]
+    ],
+    "prints": [],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     [
+      [
+       512,
+       1.0
+      ]
+     ],
+     [
+      [
+       448,
+       1.0
+      ]
+     ]
+    ],
+    "prints": [],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "h08_threshold",
+  "events": [],
+  "host_block": 37,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    [
+     [
+      512,
+      1.0
+     ]
+    ],
+    [
+     [
+      448,
+      1.0
+     ]
+    ]
+   ],
+   "prints": []
+  },
+  "pdlang": {
+   "hvcc": {
+    "error": "RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 4): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events (cycle 53)",
+    "trace": "er_pdlang_ctx(binp, pd, dm, SR, BS, NBLK, nch, [], events, hb,\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/pdlang-loop-worktrees/cycle115-w1-envthr/harness/pdref.py\", line 978, in render_pdlang_ctx\n    raise RuntimeError(f\"pdlang ctx emit rc={e.returncode}: {S.first_line(e.stderr)}\")\nRuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 4): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events (cycle 53)\n"
+   },
+   "libpd": {
+    "changes": [
+     [
+      [
+       512,
+       1.0
+      ]
+     ],
+     [
+      [
+       448,
+       1.0
+      ]
+     ]
+    ],
+    "prints": [],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     [
+      [
+       512,
+       1.0
+      ]
+     ],
+     [
+      [
+       448,
+       1.0
+      ]
+     ]
+    ],
+    "prints": [],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "f83_ev07",
+  "events": [],
+  "host_block": 64,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    []
+   ],
+   "prints": [
+    "@64 o0: 65.9025",
+    "@576 o0: 91.9206",
+    "@1088 o0: 93.9794",
+    "@1600 o0: 93.9794",
+    "@2112 o0: 93.9794",
+    "@2624 o0: 93.9794",
+    "@3136 o0: 93.9794",
+    "@3648 o0: 93.9794"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ],
+    "prints_total": 4095
+   },
+   "libpd": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@63.984 o0: 65.9025",
+     "@576 o0: 91.9206",
+     "@1088.02 o0: 93.9794",
+     "@1599.98 o0: 93.9794",
+     "@2112 o0: 93.9794",
+     "@2624.02 o0: 93.9794",
+     "@3135.98 o0: 93.9794",
+     "@3648 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@63.984 o0: 65.9025",
+     "@576 o0: 91.9206",
+     "@1088.02 o0: 93.9794",
+     "@1599.98 o0: 93.9794",
+     "@2112 o0: 93.9794",
+     "@2624.02 o0: 93.9794",
+     "@3135.98 o0: 93.9794",
+     "@3648 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "f83_ev07",
+  "events": [],
+  "host_block": 512,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    []
+   ],
+   "prints": [
+    "@64 o0: 65.9025",
+    "@576 o0: 91.9206",
+    "@1088 o0: 93.9794",
+    "@1600 o0: 93.9794",
+    "@2112 o0: 93.9794",
+    "@2624 o0: 93.9794",
+    "@3136 o0: 93.9794",
+    "@3648 o0: 93.9794"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ],
+    "prints_total": 4095
+   },
+   "libpd": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@63.984 o0: 65.9025",
+     "@576 o0: 91.9206",
+     "@1088.02 o0: 93.9794",
+     "@1599.98 o0: 93.9794",
+     "@2112 o0: 93.9794",
+     "@2624.02 o0: 93.9794",
+     "@3135.98 o0: 93.9794",
+     "@3648 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@63.984 o0: 65.9025",
+     "@576 o0: 91.9206",
+     "@1088.02 o0: 93.9794",
+     "@1599.98 o0: 93.9794",
+     "@2112 o0: 93.9794",
+     "@2624.02 o0: 93.9794",
+     "@3135.98 o0: 93.9794",
+     "@3648 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "f83_ev07",
+  "events": [],
+  "host_block": 32,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    []
+   ],
+   "prints": [
+    "@64 o0: 65.9025",
+    "@576 o0: 91.9206",
+    "@1088 o0: 93.9794",
+    "@1600 o0: 93.9794",
+    "@2112 o0: 93.9794",
+    "@2624 o0: 93.9794",
+    "@3136 o0: 93.9794",
+    "@3648 o0: 93.9794"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ],
+    "prints_total": 4095
+   },
+   "libpd": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@63.984 o0: 65.9025",
+     "@576 o0: 91.9206",
+     "@1088.02 o0: 93.9794",
+     "@1599.98 o0: 93.9794",
+     "@2112 o0: 93.9794",
+     "@2624.02 o0: 93.9794",
+     "@3135.98 o0: 93.9794",
+     "@3648 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@63.984 o0: 65.9025",
+     "@576 o0: 91.9206",
+     "@1088.02 o0: 93.9794",
+     "@1599.98 o0: 93.9794",
+     "@2112 o0: 93.9794",
+     "@2624.02 o0: 93.9794",
+     "@3135.98 o0: 93.9794",
+     "@3648 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "f83_ev07",
+  "events": [],
+  "host_block": 37,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    []
+   ],
+   "prints": [
+    "@64 o0: 65.9025",
+    "@576 o0: 91.9206",
+    "@1088 o0: 93.9794",
+    "@1600 o0: 93.9794",
+    "@2112 o0: 93.9794",
+    "@2624 o0: 93.9794",
+    "@3136 o0: 93.9794",
+    "@3648 o0: 93.9794"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@74.976 o0: -nan",
+     "@74.976 o0: -nan",
+     "@74.976 o0: -nan",
+     "@74.976 o0: -nan",
+     "@74.976 o0: -nan",
+     "@74.976 o0: -nan"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ],
+    "prints_total": 4095
+   },
+   "libpd": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@63.984 o0: 65.9025",
+     "@576 o0: 91.9206",
+     "@1088.02 o0: 93.9794",
+     "@1599.98 o0: 93.9794",
+     "@2112 o0: 93.9794",
+     "@2624.02 o0: 93.9794",
+     "@3135.98 o0: 93.9794",
+     "@3648 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@63.984 o0: 65.9025",
+     "@576 o0: 91.9206",
+     "@1088.02 o0: 93.9794",
+     "@1599.98 o0: 93.9794",
+     "@2112 o0: 93.9794",
+     "@2624.02 o0: 93.9794",
+     "@3135.98 o0: 93.9794",
+     "@3648 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "f83_ev08",
+  "events": [],
+  "host_block": 64,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    []
+   ],
+   "prints": [
+    "@64 o0: 65.9025",
+    "@576 o0: 91.9206",
+    "@1088 o0: 93.9794",
+    "@1600 o0: 93.9794",
+    "@2112 o0: 93.9794",
+    "@2624 o0: 93.9794",
+    "@3136 o0: 93.9794",
+    "@3648 o0: 93.9794"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ],
+    "prints_total": 4095
+   },
+   "libpd": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@63.984 o0: 65.9025",
+     "@576 o0: 91.9206",
+     "@1088.02 o0: 93.9794",
+     "@1599.98 o0: 93.9794",
+     "@2112 o0: 93.9794",
+     "@2624.02 o0: 93.9794",
+     "@3135.98 o0: 93.9794",
+     "@3648 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@63.984 o0: 65.9025",
+     "@576 o0: 91.9206",
+     "@1088.02 o0: 93.9794",
+     "@1599.98 o0: 93.9794",
+     "@2112 o0: 93.9794",
+     "@2624.02 o0: 93.9794",
+     "@3135.98 o0: 93.9794",
+     "@3648 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "f83_ev08",
+  "events": [],
+  "host_block": 512,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    []
+   ],
+   "prints": [
+    "@64 o0: 65.9025",
+    "@576 o0: 91.9206",
+    "@1088 o0: 93.9794",
+    "@1600 o0: 93.9794",
+    "@2112 o0: 93.9794",
+    "@2624 o0: 93.9794",
+    "@3136 o0: 93.9794",
+    "@3648 o0: 93.9794"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ],
+    "prints_total": 4095
+   },
+   "libpd": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@63.984 o0: 65.9025",
+     "@576 o0: 91.9206",
+     "@1088.02 o0: 93.9794",
+     "@1599.98 o0: 93.9794",
+     "@2112 o0: 93.9794",
+     "@2624.02 o0: 93.9794",
+     "@3135.98 o0: 93.9794",
+     "@3648 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@63.984 o0: 65.9025",
+     "@576 o0: 91.9206",
+     "@1088.02 o0: 93.9794",
+     "@1599.98 o0: 93.9794",
+     "@2112 o0: 93.9794",
+     "@2624.02 o0: 93.9794",
+     "@3135.98 o0: 93.9794",
+     "@3648 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "f83_ev08",
+  "events": [],
+  "host_block": 32,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    []
+   ],
+   "prints": [
+    "@64 o0: 65.9025",
+    "@576 o0: 91.9206",
+    "@1088 o0: 93.9794",
+    "@1600 o0: 93.9794",
+    "@2112 o0: 93.9794",
+    "@2624 o0: 93.9794",
+    "@3136 o0: 93.9794",
+    "@3648 o0: 93.9794"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@33.024 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan",
+     "@64.992 o0: -nan"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ],
+    "prints_total": 4095
+   },
+   "libpd": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@63.984 o0: 65.9025",
+     "@576 o0: 91.9206",
+     "@1088.02 o0: 93.9794",
+     "@1599.98 o0: 93.9794",
+     "@2112 o0: 93.9794",
+     "@2624.02 o0: 93.9794",
+     "@3135.98 o0: 93.9794",
+     "@3648 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@63.984 o0: 65.9025",
+     "@576 o0: 91.9206",
+     "@1088.02 o0: 93.9794",
+     "@1599.98 o0: 93.9794",
+     "@2112 o0: 93.9794",
+     "@2624.02 o0: 93.9794",
+     "@3135.98 o0: 93.9794",
+     "@3648 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "f83_ev08",
+  "events": [],
+  "host_block": 37,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    []
+   ],
+   "prints": [
+    "@64 o0: 65.9025",
+    "@576 o0: 91.9206",
+    "@1088 o0: 93.9794",
+    "@1600 o0: 93.9794",
+    "@2112 o0: 93.9794",
+    "@2624 o0: 93.9794",
+    "@3136 o0: 93.9794",
+    "@3648 o0: 93.9794"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@1.008 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@38.016 o0: -nan",
+     "@74.976 o0: -nan",
+     "@74.976 o0: -nan",
+     "@74.976 o0: -nan",
+     "@74.976 o0: -nan",
+     "@74.976 o0: -nan",
+     "@74.976 o0: -nan"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ],
+    "prints_total": 4095
+   },
+   "libpd": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@63.984 o0: 65.9025",
+     "@576 o0: 91.9206",
+     "@1088.02 o0: 93.9794",
+     "@1599.98 o0: 93.9794",
+     "@2112 o0: 93.9794",
+     "@2624.02 o0: 93.9794",
+     "@3135.98 o0: 93.9794",
+     "@3648 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@63.984 o0: 65.9025",
+     "@576 o0: 91.9206",
+     "@1088.02 o0: 93.9794",
+     "@1599.98 o0: 93.9794",
+     "@2112 o0: 93.9794",
+     "@2624.02 o0: 93.9794",
+     "@3135.98 o0: 93.9794",
+     "@3648 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "e1_env1024_print",
+  "events": [],
+  "host_block": 64,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    []
+   ],
+   "prints": [
+    "@64 o0: 65.9025",
+    "@576 o0: 91.9206",
+    "@1088 o0: 93.9794",
+    "@1600 o0: 93.9794",
+    "@2112 o0: 93.9794",
+    "@2624 o0: 93.9794",
+    "@3136 o0: 93.9794",
+    "@3648 o0: 93.9794"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@961.008 o0: 93.9794",
+     "@1473.02 o0: 93.9794",
+     "@1984.99 o0: 93.9794",
+     "@2497.01 o0: 93.9794",
+     "@3009.02 o0: 93.9794",
+     "@3520.99 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   },
+   "libpd": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@63.984 o0: 65.9025",
+     "@576 o0: 91.9206",
+     "@1088.02 o0: 93.9794",
+     "@1599.98 o0: 93.9794",
+     "@2112 o0: 93.9794",
+     "@2624.02 o0: 93.9794",
+     "@3135.98 o0: 93.9794",
+     "@3648 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@63.984 o0: 65.9025",
+     "@576 o0: 91.9206",
+     "@1088.02 o0: 93.9794",
+     "@1599.98 o0: 93.9794",
+     "@2112 o0: 93.9794",
+     "@2624.02 o0: 93.9794",
+     "@3135.98 o0: 93.9794",
+     "@3648 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "e1_env1024_print",
+  "events": [],
+  "host_block": 512,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    []
+   ],
+   "prints": [
+    "@64 o0: 65.9025",
+    "@576 o0: 91.9206",
+    "@1088 o0: 93.9794",
+    "@1600 o0: 93.9794",
+    "@2112 o0: 93.9794",
+    "@2624 o0: 93.9794",
+    "@3136 o0: 93.9794",
+    "@3648 o0: 93.9794"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@513.024 o0: 93.9794",
+     "@1024.99 o0: 93.9794",
+     "@1537.01 o0: 93.9794",
+     "@2049.02 o0: 93.9794",
+     "@2560.99 o0: 93.9794",
+     "@3073.01 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   },
+   "libpd": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@63.984 o0: 65.9025",
+     "@576 o0: 91.9206",
+     "@1088.02 o0: 93.9794",
+     "@1599.98 o0: 93.9794",
+     "@2112 o0: 93.9794",
+     "@2624.02 o0: 93.9794",
+     "@3135.98 o0: 93.9794",
+     "@3648 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@63.984 o0: 65.9025",
+     "@576 o0: 91.9206",
+     "@1088.02 o0: 93.9794",
+     "@1599.98 o0: 93.9794",
+     "@2112 o0: 93.9794",
+     "@2624.02 o0: 93.9794",
+     "@3135.98 o0: 93.9794",
+     "@3648 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "e1_env1024_print",
+  "events": [],
+  "host_block": 32,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    []
+   ],
+   "prints": [
+    "@64 o0: 65.9025",
+    "@576 o0: 91.9206",
+    "@1088 o0: 93.9794",
+    "@1600 o0: 93.9794",
+    "@2112 o0: 93.9794",
+    "@2624 o0: 93.9794",
+    "@3136 o0: 93.9794",
+    "@3648 o0: 93.9794"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@993.024 o0: 93.9794",
+     "@1504.99 o0: 93.9794",
+     "@2017.01 o0: 93.9794",
+     "@2529.02 o0: 93.9794",
+     "@3040.99 o0: 93.9794",
+     "@3553.01 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   },
+   "libpd": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@63.984 o0: 65.9025",
+     "@576 o0: 91.9206",
+     "@1088.02 o0: 93.9794",
+     "@1599.98 o0: 93.9794",
+     "@2112 o0: 93.9794",
+     "@2624.02 o0: 93.9794",
+     "@3135.98 o0: 93.9794",
+     "@3648 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@63.984 o0: 65.9025",
+     "@576 o0: 91.9206",
+     "@1088.02 o0: 93.9794",
+     "@1599.98 o0: 93.9794",
+     "@2112 o0: 93.9794",
+     "@2624.02 o0: 93.9794",
+     "@3135.98 o0: 93.9794",
+     "@3648 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "e1_env1024_print",
+  "events": [],
+  "host_block": 37,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    []
+   ],
+   "prints": [
+    "@64 o0: 65.9025",
+    "@576 o0: 91.9206",
+    "@1088 o0: 93.9794",
+    "@1600 o0: 93.9794",
+    "@2112 o0: 93.9794",
+    "@2624 o0: 93.9794",
+    "@3136 o0: 93.9794",
+    "@3648 o0: 93.9794"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@999.984 o0: 93.9794",
+     "@1518 o0: 93.9794",
+     "@2036.02 o0: 93.9794",
+     "@2553.98 o0: 93.9794",
+     "@3072 o0: 93.9794",
+     "@3553.01 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   },
+   "libpd": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@63.984 o0: 65.9025",
+     "@576 o0: 91.9206",
+     "@1088.02 o0: 93.9794",
+     "@1599.98 o0: 93.9794",
+     "@2112 o0: 93.9794",
+     "@2624.02 o0: 93.9794",
+     "@3135.98 o0: 93.9794",
+     "@3648 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     []
+    ],
+    "prints": [
+     "@63.984 o0: 65.9025",
+     "@576 o0: 91.9206",
+     "@1088.02 o0: 93.9794",
+     "@1599.98 o0: 93.9794",
+     "@2112 o0: 93.9794",
+     "@2624.02 o0: 93.9794",
+     "@3135.98 o0: 93.9794",
+     "@3648 o0: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "e2_env1024_512_ctl",
+  "events": [],
+  "host_block": 64,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    [
+     [
+      64,
+      59.88185501098633
+     ],
+     [
+      576,
+      86.1504135131836
+     ],
+     [
+      1088,
+      93.02400970458984
+     ],
+     [
+      1600,
+      93.97940063476562
+     ]
+    ],
+    [
+     [
+      64,
+      77.44780731201172
+     ],
+     [
+      192,
+      87.53580474853516
+     ],
+     [
+      320,
+      87.95880126953125
+     ],
+     [
+      576,
+      91.91779327392578
+     ],
+     [
+      704,
+      93.97940063476562
+     ]
+    ]
+   ],
+   "prints": [
+    "@64 e256: 77.4478",
+    "@192 e256: 87.5358",
+    "@320 e256: 87.9588",
+    "@448 e256: 87.9588",
+    "@576 e256: 91.9178",
+    "@704 e256: 93.9794",
+    "@832 e256: 93.9794",
+    "@960 e256: 93.9794",
+    "@1088 e256: 93.9794",
+    "@1216 e256: 93.9794",
+    "@1344 e256: 93.9794",
+    "@1472 e256: 93.9794",
+    "@1600 e256: 93.9794",
+    "@1728 e256: 93.9794",
+    "@1856 e256: 93.9794",
+    "@1984 e256: 93.9794",
+    "@2112 e256: 93.9794",
+    "@2240 e256: 93.9794",
+    "@2368 e256: 93.9794",
+    "@2496 e256: 93.9794",
+    "@2624 e256: 93.9794",
+    "@2752 e256: 93.9794",
+    "@2880 e256: 93.9794",
+    "@3008 e256: 93.9794",
+    "@3136 e256: 93.9794",
+    "@3264 e256: 93.9794",
+    "@3392 e256: 93.9794",
+    "@3520 e256: 93.9794",
+    "@3648 e256: 93.9794",
+    "@3776 e256: 93.9794",
+    "@3904 e256: 93.9794",
+    "@4032 e256: 93.9794"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "error": "RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `env~` (node 4): control that reads a signal is outside the static loadbang schedule",
+    "trace": "denvthr-cycle115/run.py\", line 84, in one\n    v, prints, dropped = P.render_pdlang_ctx(binp, pd, dm, SR, BS, NBLK, nch, [], events, hb,\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/pdlang-loop-worktrees/cycle115-w1-envthr/harness/pdref.py\", line 978, in render_pdlang_ctx\n    raise RuntimeError(f\"pdlang ctx emit rc={e.returncode}: {S.first_line(e.stderr)}\")\nRuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `env~` (node 4): control that reads a signal is outside the static loadbang schedule\n"
+   },
+   "libpd": {
+    "changes": [
+     [
+      [
+       64,
+       59.88185501098633
+      ],
+      [
+       576,
+       86.1504135131836
+      ],
+      [
+       1088,
+       93.02400970458984
+      ],
+      [
+       1600,
+       93.97940063476562
+      ]
+     ],
+     [
+      [
+       64,
+       77.44780731201172
+      ],
+      [
+       192,
+       87.53580474853516
+      ],
+      [
+       320,
+       87.95880126953125
+      ],
+      [
+       576,
+       91.91779327392578
+      ],
+      [
+       704,
+       93.97940063476562
+      ]
+     ]
+    ],
+    "prints": [
+     "@63.984 e256: 77.4478",
+     "@192 e256: 87.5358",
+     "@320.016 e256: 87.9588",
+     "@447.984 e256: 87.9588",
+     "@576 e256: 91.9178",
+     "@704.016 e256: 93.9794",
+     "@831.984 e256: 93.9794",
+     "@960 e256: 93.9794",
+     "@1088.02 e256: 93.9794",
+     "@1215.98 e256: 93.9794",
+     "@1344 e256: 93.9794",
+     "@1472.02 e256: 93.9794",
+     "@1599.98 e256: 93.9794",
+     "@1728 e256: 93.9794",
+     "@1856.02 e256: 93.9794",
+     "@1983.98 e256: 93.9794",
+     "@2112 e256: 93.9794",
+     "@2240.02 e256: 93.9794",
+     "@2367.98 e256: 93.9794",
+     "@2496 e256: 93.9794",
+     "@2624.02 e256: 93.9794",
+     "@2751.98 e256: 93.9794",
+     "@2880 e256: 93.9794",
+     "@3008.02 e256: 93.9794",
+     "@3135.98 e256: 93.9794",
+     "@3264 e256: 93.9794",
+     "@3392.02 e256: 93.9794",
+     "@3519.98 e256: 93.9794",
+     "@3648 e256: 93.9794",
+     "@3776.02 e256: 93.9794",
+     "@3903.98 e256: 93.9794",
+     "@4032 e256: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     [
+      [
+       64,
+       59.88185501098633
+      ],
+      [
+       576,
+       86.1504135131836
+      ],
+      [
+       1088,
+       93.02400970458984
+      ],
+      [
+       1600,
+       93.97940063476562
+      ]
+     ],
+     [
+      [
+       64,
+       77.44780731201172
+      ],
+      [
+       192,
+       87.53580474853516
+      ],
+      [
+       320,
+       87.95880126953125
+      ],
+      [
+       576,
+       91.91779327392578
+      ],
+      [
+       704,
+       93.97940063476562
+      ]
+     ]
+    ],
+    "prints": [
+     "@63.984 e256: 77.4478",
+     "@192 e256: 87.5358",
+     "@320.016 e256: 87.9588",
+     "@447.984 e256: 87.9588",
+     "@576 e256: 91.9178",
+     "@704.016 e256: 93.9794",
+     "@831.984 e256: 93.9794",
+     "@960 e256: 93.9794",
+     "@1088.02 e256: 93.9794",
+     "@1215.98 e256: 93.9794",
+     "@1344 e256: 93.9794",
+     "@1472.02 e256: 93.9794",
+     "@1599.98 e256: 93.9794",
+     "@1728 e256: 93.9794",
+     "@1856.02 e256: 93.9794",
+     "@1983.98 e256: 93.9794",
+     "@2112 e256: 93.9794",
+     "@2240.02 e256: 93.9794",
+     "@2367.98 e256: 93.9794",
+     "@2496 e256: 93.9794",
+     "@2624.02 e256: 93.9794",
+     "@2751.98 e256: 93.9794",
+     "@2880 e256: 93.9794",
+     "@3008.02 e256: 93.9794",
+     "@3135.98 e256: 93.9794",
+     "@3264 e256: 93.9794",
+     "@3392.02 e256: 93.9794",
+     "@3519.98 e256: 93.9794",
+     "@3648 e256: 93.9794",
+     "@3776.02 e256: 93.9794",
+     "@3903.98 e256: 93.9794",
+     "@4032 e256: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "e2_env1024_512_ctl",
+  "events": [],
+  "host_block": 512,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    [
+     [
+      64,
+      59.88185501098633
+     ],
+     [
+      576,
+      86.1504135131836
+     ],
+     [
+      1088,
+      93.02400970458984
+     ],
+     [
+      1600,
+      93.97940063476562
+     ]
+    ],
+    [
+     [
+      64,
+      77.44780731201172
+     ],
+     [
+      192,
+      87.53580474853516
+     ],
+     [
+      320,
+      87.95880126953125
+     ],
+     [
+      576,
+      91.91779327392578
+     ],
+     [
+      704,
+      93.97940063476562
+     ]
+    ]
+   ],
+   "prints": [
+    "@64 e256: 77.4478",
+    "@192 e256: 87.5358",
+    "@320 e256: 87.9588",
+    "@448 e256: 87.9588",
+    "@576 e256: 91.9178",
+    "@704 e256: 93.9794",
+    "@832 e256: 93.9794",
+    "@960 e256: 93.9794",
+    "@1088 e256: 93.9794",
+    "@1216 e256: 93.9794",
+    "@1344 e256: 93.9794",
+    "@1472 e256: 93.9794",
+    "@1600 e256: 93.9794",
+    "@1728 e256: 93.9794",
+    "@1856 e256: 93.9794",
+    "@1984 e256: 93.9794",
+    "@2112 e256: 93.9794",
+    "@2240 e256: 93.9794",
+    "@2368 e256: 93.9794",
+    "@2496 e256: 93.9794",
+    "@2624 e256: 93.9794",
+    "@2752 e256: 93.9794",
+    "@2880 e256: 93.9794",
+    "@3008 e256: 93.9794",
+    "@3136 e256: 93.9794",
+    "@3264 e256: 93.9794",
+    "@3392 e256: 93.9794",
+    "@3520 e256: 93.9794",
+    "@3648 e256: 93.9794",
+    "@3776 e256: 93.9794",
+    "@3904 e256: 93.9794",
+    "@4032 e256: 93.9794"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "error": "RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `env~` (node 4): control that reads a signal is outside the static loadbang schedule",
+    "trace": "denvthr-cycle115/run.py\", line 84, in one\n    v, prints, dropped = P.render_pdlang_ctx(binp, pd, dm, SR, BS, NBLK, nch, [], events, hb,\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/pdlang-loop-worktrees/cycle115-w1-envthr/harness/pdref.py\", line 978, in render_pdlang_ctx\n    raise RuntimeError(f\"pdlang ctx emit rc={e.returncode}: {S.first_line(e.stderr)}\")\nRuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `env~` (node 4): control that reads a signal is outside the static loadbang schedule\n"
+   },
+   "libpd": {
+    "changes": [
+     [
+      [
+       64,
+       59.88185501098633
+      ],
+      [
+       576,
+       86.1504135131836
+      ],
+      [
+       1088,
+       93.02400970458984
+      ],
+      [
+       1600,
+       93.97940063476562
+      ]
+     ],
+     [
+      [
+       64,
+       77.44780731201172
+      ],
+      [
+       192,
+       87.53580474853516
+      ],
+      [
+       320,
+       87.95880126953125
+      ],
+      [
+       576,
+       91.91779327392578
+      ],
+      [
+       704,
+       93.97940063476562
+      ]
+     ]
+    ],
+    "prints": [
+     "@63.984 e256: 77.4478",
+     "@192 e256: 87.5358",
+     "@320.016 e256: 87.9588",
+     "@447.984 e256: 87.9588",
+     "@576 e256: 91.9178",
+     "@704.016 e256: 93.9794",
+     "@831.984 e256: 93.9794",
+     "@960 e256: 93.9794",
+     "@1088.02 e256: 93.9794",
+     "@1215.98 e256: 93.9794",
+     "@1344 e256: 93.9794",
+     "@1472.02 e256: 93.9794",
+     "@1599.98 e256: 93.9794",
+     "@1728 e256: 93.9794",
+     "@1856.02 e256: 93.9794",
+     "@1983.98 e256: 93.9794",
+     "@2112 e256: 93.9794",
+     "@2240.02 e256: 93.9794",
+     "@2367.98 e256: 93.9794",
+     "@2496 e256: 93.9794",
+     "@2624.02 e256: 93.9794",
+     "@2751.98 e256: 93.9794",
+     "@2880 e256: 93.9794",
+     "@3008.02 e256: 93.9794",
+     "@3135.98 e256: 93.9794",
+     "@3264 e256: 93.9794",
+     "@3392.02 e256: 93.9794",
+     "@3519.98 e256: 93.9794",
+     "@3648 e256: 93.9794",
+     "@3776.02 e256: 93.9794",
+     "@3903.98 e256: 93.9794",
+     "@4032 e256: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     [
+      [
+       64,
+       59.88185501098633
+      ],
+      [
+       576,
+       86.1504135131836
+      ],
+      [
+       1088,
+       93.02400970458984
+      ],
+      [
+       1600,
+       93.97940063476562
+      ]
+     ],
+     [
+      [
+       64,
+       77.44780731201172
+      ],
+      [
+       192,
+       87.53580474853516
+      ],
+      [
+       320,
+       87.95880126953125
+      ],
+      [
+       576,
+       91.91779327392578
+      ],
+      [
+       704,
+       93.97940063476562
+      ]
+     ]
+    ],
+    "prints": [
+     "@63.984 e256: 77.4478",
+     "@192 e256: 87.5358",
+     "@320.016 e256: 87.9588",
+     "@447.984 e256: 87.9588",
+     "@576 e256: 91.9178",
+     "@704.016 e256: 93.9794",
+     "@831.984 e256: 93.9794",
+     "@960 e256: 93.9794",
+     "@1088.02 e256: 93.9794",
+     "@1215.98 e256: 93.9794",
+     "@1344 e256: 93.9794",
+     "@1472.02 e256: 93.9794",
+     "@1599.98 e256: 93.9794",
+     "@1728 e256: 93.9794",
+     "@1856.02 e256: 93.9794",
+     "@1983.98 e256: 93.9794",
+     "@2112 e256: 93.9794",
+     "@2240.02 e256: 93.9794",
+     "@2367.98 e256: 93.9794",
+     "@2496 e256: 93.9794",
+     "@2624.02 e256: 93.9794",
+     "@2751.98 e256: 93.9794",
+     "@2880 e256: 93.9794",
+     "@3008.02 e256: 93.9794",
+     "@3135.98 e256: 93.9794",
+     "@3264 e256: 93.9794",
+     "@3392.02 e256: 93.9794",
+     "@3519.98 e256: 93.9794",
+     "@3648 e256: 93.9794",
+     "@3776.02 e256: 93.9794",
+     "@3903.98 e256: 93.9794",
+     "@4032 e256: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "e2_env1024_512_ctl",
+  "events": [],
+  "host_block": 32,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    [
+     [
+      64,
+      59.88185501098633
+     ],
+     [
+      576,
+      86.1504135131836
+     ],
+     [
+      1088,
+      93.02400970458984
+     ],
+     [
+      1600,
+      93.97940063476562
+     ]
+    ],
+    [
+     [
+      64,
+      77.44780731201172
+     ],
+     [
+      192,
+      87.53580474853516
+     ],
+     [
+      320,
+      87.95880126953125
+     ],
+     [
+      576,
+      91.91779327392578
+     ],
+     [
+      704,
+      93.97940063476562
+     ]
+    ]
+   ],
+   "prints": [
+    "@64 e256: 77.4478",
+    "@192 e256: 87.5358",
+    "@320 e256: 87.9588",
+    "@448 e256: 87.9588",
+    "@576 e256: 91.9178",
+    "@704 e256: 93.9794",
+    "@832 e256: 93.9794",
+    "@960 e256: 93.9794",
+    "@1088 e256: 93.9794",
+    "@1216 e256: 93.9794",
+    "@1344 e256: 93.9794",
+    "@1472 e256: 93.9794",
+    "@1600 e256: 93.9794",
+    "@1728 e256: 93.9794",
+    "@1856 e256: 93.9794",
+    "@1984 e256: 93.9794",
+    "@2112 e256: 93.9794",
+    "@2240 e256: 93.9794",
+    "@2368 e256: 93.9794",
+    "@2496 e256: 93.9794",
+    "@2624 e256: 93.9794",
+    "@2752 e256: 93.9794",
+    "@2880 e256: 93.9794",
+    "@3008 e256: 93.9794",
+    "@3136 e256: 93.9794",
+    "@3264 e256: 93.9794",
+    "@3392 e256: 93.9794",
+    "@3520 e256: 93.9794",
+    "@3648 e256: 93.9794",
+    "@3776 e256: 93.9794",
+    "@3904 e256: 93.9794",
+    "@4032 e256: 93.9794"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "error": "RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `env~` (node 4): control that reads a signal is outside the static loadbang schedule",
+    "trace": "denvthr-cycle115/run.py\", line 84, in one\n    v, prints, dropped = P.render_pdlang_ctx(binp, pd, dm, SR, BS, NBLK, nch, [], events, hb,\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/pdlang-loop-worktrees/cycle115-w1-envthr/harness/pdref.py\", line 978, in render_pdlang_ctx\n    raise RuntimeError(f\"pdlang ctx emit rc={e.returncode}: {S.first_line(e.stderr)}\")\nRuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `env~` (node 4): control that reads a signal is outside the static loadbang schedule\n"
+   },
+   "libpd": {
+    "changes": [
+     [
+      [
+       64,
+       59.88185501098633
+      ],
+      [
+       576,
+       86.1504135131836
+      ],
+      [
+       1088,
+       93.02400970458984
+      ],
+      [
+       1600,
+       93.97940063476562
+      ]
+     ],
+     [
+      [
+       64,
+       77.44780731201172
+      ],
+      [
+       192,
+       87.53580474853516
+      ],
+      [
+       320,
+       87.95880126953125
+      ],
+      [
+       576,
+       91.91779327392578
+      ],
+      [
+       704,
+       93.97940063476562
+      ]
+     ]
+    ],
+    "prints": [
+     "@63.984 e256: 77.4478",
+     "@192 e256: 87.5358",
+     "@320.016 e256: 87.9588",
+     "@447.984 e256: 87.9588",
+     "@576 e256: 91.9178",
+     "@704.016 e256: 93.9794",
+     "@831.984 e256: 93.9794",
+     "@960 e256: 93.9794",
+     "@1088.02 e256: 93.9794",
+     "@1215.98 e256: 93.9794",
+     "@1344 e256: 93.9794",
+     "@1472.02 e256: 93.9794",
+     "@1599.98 e256: 93.9794",
+     "@1728 e256: 93.9794",
+     "@1856.02 e256: 93.9794",
+     "@1983.98 e256: 93.9794",
+     "@2112 e256: 93.9794",
+     "@2240.02 e256: 93.9794",
+     "@2367.98 e256: 93.9794",
+     "@2496 e256: 93.9794",
+     "@2624.02 e256: 93.9794",
+     "@2751.98 e256: 93.9794",
+     "@2880 e256: 93.9794",
+     "@3008.02 e256: 93.9794",
+     "@3135.98 e256: 93.9794",
+     "@3264 e256: 93.9794",
+     "@3392.02 e256: 93.9794",
+     "@3519.98 e256: 93.9794",
+     "@3648 e256: 93.9794",
+     "@3776.02 e256: 93.9794",
+     "@3903.98 e256: 93.9794",
+     "@4032 e256: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     [
+      [
+       64,
+       59.88185501098633
+      ],
+      [
+       576,
+       86.1504135131836
+      ],
+      [
+       1088,
+       93.02400970458984
+      ],
+      [
+       1600,
+       93.97940063476562
+      ]
+     ],
+     [
+      [
+       64,
+       77.44780731201172
+      ],
+      [
+       192,
+       87.53580474853516
+      ],
+      [
+       320,
+       87.95880126953125
+      ],
+      [
+       576,
+       91.91779327392578
+      ],
+      [
+       704,
+       93.97940063476562
+      ]
+     ]
+    ],
+    "prints": [
+     "@63.984 e256: 77.4478",
+     "@192 e256: 87.5358",
+     "@320.016 e256: 87.9588",
+     "@447.984 e256: 87.9588",
+     "@576 e256: 91.9178",
+     "@704.016 e256: 93.9794",
+     "@831.984 e256: 93.9794",
+     "@960 e256: 93.9794",
+     "@1088.02 e256: 93.9794",
+     "@1215.98 e256: 93.9794",
+     "@1344 e256: 93.9794",
+     "@1472.02 e256: 93.9794",
+     "@1599.98 e256: 93.9794",
+     "@1728 e256: 93.9794",
+     "@1856.02 e256: 93.9794",
+     "@1983.98 e256: 93.9794",
+     "@2112 e256: 93.9794",
+     "@2240.02 e256: 93.9794",
+     "@2367.98 e256: 93.9794",
+     "@2496 e256: 93.9794",
+     "@2624.02 e256: 93.9794",
+     "@2751.98 e256: 93.9794",
+     "@2880 e256: 93.9794",
+     "@3008.02 e256: 93.9794",
+     "@3135.98 e256: 93.9794",
+     "@3264 e256: 93.9794",
+     "@3392.02 e256: 93.9794",
+     "@3519.98 e256: 93.9794",
+     "@3648 e256: 93.9794",
+     "@3776.02 e256: 93.9794",
+     "@3903.98 e256: 93.9794",
+     "@4032 e256: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "e2_env1024_512_ctl",
+  "events": [],
+  "host_block": 37,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    [
+     [
+      64,
+      59.88185501098633
+     ],
+     [
+      576,
+      86.1504135131836
+     ],
+     [
+      1088,
+      93.02400970458984
+     ],
+     [
+      1600,
+      93.97940063476562
+     ]
+    ],
+    [
+     [
+      64,
+      77.44780731201172
+     ],
+     [
+      192,
+      87.53580474853516
+     ],
+     [
+      320,
+      87.95880126953125
+     ],
+     [
+      576,
+      91.91779327392578
+     ],
+     [
+      704,
+      93.97940063476562
+     ]
+    ]
+   ],
+   "prints": [
+    "@64 e256: 77.4478",
+    "@192 e256: 87.5358",
+    "@320 e256: 87.9588",
+    "@448 e256: 87.9588",
+    "@576 e256: 91.9178",
+    "@704 e256: 93.9794",
+    "@832 e256: 93.9794",
+    "@960 e256: 93.9794",
+    "@1088 e256: 93.9794",
+    "@1216 e256: 93.9794",
+    "@1344 e256: 93.9794",
+    "@1472 e256: 93.9794",
+    "@1600 e256: 93.9794",
+    "@1728 e256: 93.9794",
+    "@1856 e256: 93.9794",
+    "@1984 e256: 93.9794",
+    "@2112 e256: 93.9794",
+    "@2240 e256: 93.9794",
+    "@2368 e256: 93.9794",
+    "@2496 e256: 93.9794",
+    "@2624 e256: 93.9794",
+    "@2752 e256: 93.9794",
+    "@2880 e256: 93.9794",
+    "@3008 e256: 93.9794",
+    "@3136 e256: 93.9794",
+    "@3264 e256: 93.9794",
+    "@3392 e256: 93.9794",
+    "@3520 e256: 93.9794",
+    "@3648 e256: 93.9794",
+    "@3776 e256: 93.9794",
+    "@3904 e256: 93.9794",
+    "@4032 e256: 93.9794"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "error": "RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `env~` (node 4): control that reads a signal is outside the static loadbang schedule",
+    "trace": "denvthr-cycle115/run.py\", line 84, in one\n    v, prints, dropped = P.render_pdlang_ctx(binp, pd, dm, SR, BS, NBLK, nch, [], events, hb,\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/pdlang-loop-worktrees/cycle115-w1-envthr/harness/pdref.py\", line 978, in render_pdlang_ctx\n    raise RuntimeError(f\"pdlang ctx emit rc={e.returncode}: {S.first_line(e.stderr)}\")\nRuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `env~` (node 4): control that reads a signal is outside the static loadbang schedule\n"
+   },
+   "libpd": {
+    "changes": [
+     [
+      [
+       64,
+       59.88185501098633
+      ],
+      [
+       576,
+       86.1504135131836
+      ],
+      [
+       1088,
+       93.02400970458984
+      ],
+      [
+       1600,
+       93.97940063476562
+      ]
+     ],
+     [
+      [
+       64,
+       77.44780731201172
+      ],
+      [
+       192,
+       87.53580474853516
+      ],
+      [
+       320,
+       87.95880126953125
+      ],
+      [
+       576,
+       91.91779327392578
+      ],
+      [
+       704,
+       93.97940063476562
+      ]
+     ]
+    ],
+    "prints": [
+     "@63.984 e256: 77.4478",
+     "@192 e256: 87.5358",
+     "@320.016 e256: 87.9588",
+     "@447.984 e256: 87.9588",
+     "@576 e256: 91.9178",
+     "@704.016 e256: 93.9794",
+     "@831.984 e256: 93.9794",
+     "@960 e256: 93.9794",
+     "@1088.02 e256: 93.9794",
+     "@1215.98 e256: 93.9794",
+     "@1344 e256: 93.9794",
+     "@1472.02 e256: 93.9794",
+     "@1599.98 e256: 93.9794",
+     "@1728 e256: 93.9794",
+     "@1856.02 e256: 93.9794",
+     "@1983.98 e256: 93.9794",
+     "@2112 e256: 93.9794",
+     "@2240.02 e256: 93.9794",
+     "@2367.98 e256: 93.9794",
+     "@2496 e256: 93.9794",
+     "@2624.02 e256: 93.9794",
+     "@2751.98 e256: 93.9794",
+     "@2880 e256: 93.9794",
+     "@3008.02 e256: 93.9794",
+     "@3135.98 e256: 93.9794",
+     "@3264 e256: 93.9794",
+     "@3392.02 e256: 93.9794",
+     "@3519.98 e256: 93.9794",
+     "@3648 e256: 93.9794",
+     "@3776.02 e256: 93.9794",
+     "@3903.98 e256: 93.9794",
+     "@4032 e256: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     [
+      [
+       64,
+       59.88185501098633
+      ],
+      [
+       576,
+       86.1504135131836
+      ],
+      [
+       1088,
+       93.02400970458984
+      ],
+      [
+       1600,
+       93.97940063476562
+      ]
+     ],
+     [
+      [
+       64,
+       77.44780731201172
+      ],
+      [
+       192,
+       87.53580474853516
+      ],
+      [
+       320,
+       87.95880126953125
+      ],
+      [
+       576,
+       91.91779327392578
+      ],
+      [
+       704,
+       93.97940063476562
+      ]
+     ]
+    ],
+    "prints": [
+     "@63.984 e256: 77.4478",
+     "@192 e256: 87.5358",
+     "@320.016 e256: 87.9588",
+     "@447.984 e256: 87.9588",
+     "@576 e256: 91.9178",
+     "@704.016 e256: 93.9794",
+     "@831.984 e256: 93.9794",
+     "@960 e256: 93.9794",
+     "@1088.02 e256: 93.9794",
+     "@1215.98 e256: 93.9794",
+     "@1344 e256: 93.9794",
+     "@1472.02 e256: 93.9794",
+     "@1599.98 e256: 93.9794",
+     "@1728 e256: 93.9794",
+     "@1856.02 e256: 93.9794",
+     "@1983.98 e256: 93.9794",
+     "@2112 e256: 93.9794",
+     "@2240.02 e256: 93.9794",
+     "@2367.98 e256: 93.9794",
+     "@2496 e256: 93.9794",
+     "@2624.02 e256: 93.9794",
+     "@2751.98 e256: 93.9794",
+     "@2880 e256: 93.9794",
+     "@3008.02 e256: 93.9794",
+     "@3135.98 e256: 93.9794",
+     "@3264 e256: 93.9794",
+     "@3392.02 e256: 93.9794",
+     "@3519.98 e256: 93.9794",
+     "@3648 e256: 93.9794",
+     "@3776.02 e256: 93.9794",
+     "@3903.98 e256: 93.9794",
+     "@4032 e256: 93.9794"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "e3_thr_dead",
+  "events": [],
+  "host_block": 64,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    [
+     [
+      64,
+      1.0
+     ],
+     [
+      384,
+      0.0
+     ],
+     [
+      640,
+      1.0
+     ],
+     [
+      960,
+      0.0
+     ],
+     [
+      1280,
+      1.0
+     ],
+     [
+      1600,
+      0.0
+     ],
+     [
+      1920,
+      1.0
+     ],
+     [
+      2240,
+      0.0
+     ]
+    ],
+    [
+     [
+      0,
+      1.0
+     ],
+     [
+      1,
+      0.999228298664093
+     ],
+     [
+      2,
+      0.9969161748886108
+     ],
+     [
+      3,
+      0.9930673241615295
+     ],
+     [
+      4,
+      0.9876875877380371
+     ],
+     [
+      5,
+      0.9807852506637573
+     ],
+     [
+      6,
+      0.9723691940307617
+     ],
+     [
+      7,
+      0.9624541401863098
+     ]
+    ]
+   ],
+   "prints": [
+    "@64 hi: bang",
+    "@384 lo: bang",
+    "@640 hi: bang",
+    "@960 lo: bang",
+    "@1280 hi: bang",
+    "@1600 lo: bang",
+    "@1920 hi: bang",
+    "@2240 lo: bang",
+    "@2560 hi: bang",
+    "@2880 lo: bang",
+    "@3200 hi: bang",
+    "@3520 lo: bang",
+    "@3840 hi: bang"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "error": "RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 1): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events (cycle 53)",
+    "trace": "er_pdlang_ctx(binp, pd, dm, SR, BS, NBLK, nch, [], events, hb,\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/pdlang-loop-worktrees/cycle115-w1-envthr/harness/pdref.py\", line 978, in render_pdlang_ctx\n    raise RuntimeError(f\"pdlang ctx emit rc={e.returncode}: {S.first_line(e.stderr)}\")\nRuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 1): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events (cycle 53)\n"
+   },
+   "libpd": {
+    "changes": [
+     [
+      [
+       64,
+       1.0
+      ],
+      [
+       384,
+       0.0
+      ],
+      [
+       640,
+       1.0
+      ],
+      [
+       960,
+       0.0
+      ],
+      [
+       1280,
+       1.0
+      ],
+      [
+       1600,
+       0.0
+      ],
+      [
+       1920,
+       1.0
+      ],
+      [
+       2240,
+       0.0
+      ]
+     ],
+     [
+      [
+       0,
+       1.0
+      ],
+      [
+       1,
+       0.999228298664093
+      ],
+      [
+       2,
+       0.9969161748886108
+      ],
+      [
+       3,
+       0.9930673241615295
+      ],
+      [
+       4,
+       0.9876875877380371
+      ],
+      [
+       5,
+       0.9807852506637573
+      ],
+      [
+       6,
+       0.9723691940307617
+      ],
+      [
+       7,
+       0.9624541401863098
+      ]
+     ]
+    ],
+    "prints": [
+     "@63.984 hi: bang",
+     "@384 lo: bang",
+     "@639.984 hi: bang",
+     "@960 lo: bang",
+     "@1280.02 hi: bang",
+     "@1599.98 lo: bang",
+     "@1920 hi: bang",
+     "@2240.02 lo: bang",
+     "@2559.98 hi: bang",
+     "@2880 lo: bang",
+     "@3200.02 hi: bang",
+     "@3519.98 lo: bang",
+     "@3840 hi: bang"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     [
+      [
+       64,
+       1.0
+      ],
+      [
+       384,
+       0.0
+      ],
+      [
+       640,
+       1.0
+      ],
+      [
+       960,
+       0.0
+      ],
+      [
+       1280,
+       1.0
+      ],
+      [
+       1600,
+       0.0
+      ],
+      [
+       1920,
+       1.0
+      ],
+      [
+       2240,
+       0.0
+      ]
+     ],
+     [
+      [
+       0,
+       1.0
+      ],
+      [
+       1,
+       0.999228298664093
+      ],
+      [
+       2,
+       0.9969161748886108
+      ],
+      [
+       3,
+       0.9930673241615295
+      ],
+      [
+       4,
+       0.9876875877380371
+      ],
+      [
+       5,
+       0.9807852506637573
+      ],
+      [
+       6,
+       0.9723691940307617
+      ],
+      [
+       7,
+       0.9624541401863098
+      ]
+     ]
+    ],
+    "prints": [
+     "@63.984 hi: bang",
+     "@384 lo: bang",
+     "@639.984 hi: bang",
+     "@960 lo: bang",
+     "@1280.02 hi: bang",
+     "@1599.98 lo: bang",
+     "@1920 hi: bang",
+     "@2240.02 lo: bang",
+     "@2559.98 hi: bang",
+     "@2880 lo: bang",
+     "@3200.02 hi: bang",
+     "@3519.98 lo: bang",
+     "@3840 hi: bang"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "e3_thr_dead",
+  "events": [],
+  "host_block": 512,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    [
+     [
+      64,
+      1.0
+     ],
+     [
+      384,
+      0.0
+     ],
+     [
+      640,
+      1.0
+     ],
+     [
+      960,
+      0.0
+     ],
+     [
+      1280,
+      1.0
+     ],
+     [
+      1600,
+      0.0
+     ],
+     [
+      1920,
+      1.0
+     ],
+     [
+      2240,
+      0.0
+     ]
+    ],
+    [
+     [
+      0,
+      1.0
+     ],
+     [
+      1,
+      0.999228298664093
+     ],
+     [
+      2,
+      0.9969161748886108
+     ],
+     [
+      3,
+      0.9930673241615295
+     ],
+     [
+      4,
+      0.9876875877380371
+     ],
+     [
+      5,
+      0.9807852506637573
+     ],
+     [
+      6,
+      0.9723691940307617
+     ],
+     [
+      7,
+      0.9624541401863098
+     ]
+    ]
+   ],
+   "prints": [
+    "@64 hi: bang",
+    "@384 lo: bang",
+    "@640 hi: bang",
+    "@960 lo: bang",
+    "@1280 hi: bang",
+    "@1600 lo: bang",
+    "@1920 hi: bang",
+    "@2240 lo: bang",
+    "@2560 hi: bang",
+    "@2880 lo: bang",
+    "@3200 hi: bang",
+    "@3520 lo: bang",
+    "@3840 hi: bang"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "error": "RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 1): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events (cycle 53)",
+    "trace": "er_pdlang_ctx(binp, pd, dm, SR, BS, NBLK, nch, [], events, hb,\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/pdlang-loop-worktrees/cycle115-w1-envthr/harness/pdref.py\", line 978, in render_pdlang_ctx\n    raise RuntimeError(f\"pdlang ctx emit rc={e.returncode}: {S.first_line(e.stderr)}\")\nRuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 1): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events (cycle 53)\n"
+   },
+   "libpd": {
+    "changes": [
+     [
+      [
+       64,
+       1.0
+      ],
+      [
+       384,
+       0.0
+      ],
+      [
+       640,
+       1.0
+      ],
+      [
+       960,
+       0.0
+      ],
+      [
+       1280,
+       1.0
+      ],
+      [
+       1600,
+       0.0
+      ],
+      [
+       1920,
+       1.0
+      ],
+      [
+       2240,
+       0.0
+      ]
+     ],
+     [
+      [
+       0,
+       1.0
+      ],
+      [
+       1,
+       0.999228298664093
+      ],
+      [
+       2,
+       0.9969161748886108
+      ],
+      [
+       3,
+       0.9930673241615295
+      ],
+      [
+       4,
+       0.9876875877380371
+      ],
+      [
+       5,
+       0.9807852506637573
+      ],
+      [
+       6,
+       0.9723691940307617
+      ],
+      [
+       7,
+       0.9624541401863098
+      ]
+     ]
+    ],
+    "prints": [
+     "@63.984 hi: bang",
+     "@384 lo: bang",
+     "@639.984 hi: bang",
+     "@960 lo: bang",
+     "@1280.02 hi: bang",
+     "@1599.98 lo: bang",
+     "@1920 hi: bang",
+     "@2240.02 lo: bang",
+     "@2559.98 hi: bang",
+     "@2880 lo: bang",
+     "@3200.02 hi: bang",
+     "@3519.98 lo: bang",
+     "@3840 hi: bang"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     [
+      [
+       64,
+       1.0
+      ],
+      [
+       384,
+       0.0
+      ],
+      [
+       640,
+       1.0
+      ],
+      [
+       960,
+       0.0
+      ],
+      [
+       1280,
+       1.0
+      ],
+      [
+       1600,
+       0.0
+      ],
+      [
+       1920,
+       1.0
+      ],
+      [
+       2240,
+       0.0
+      ]
+     ],
+     [
+      [
+       0,
+       1.0
+      ],
+      [
+       1,
+       0.999228298664093
+      ],
+      [
+       2,
+       0.9969161748886108
+      ],
+      [
+       3,
+       0.9930673241615295
+      ],
+      [
+       4,
+       0.9876875877380371
+      ],
+      [
+       5,
+       0.9807852506637573
+      ],
+      [
+       6,
+       0.9723691940307617
+      ],
+      [
+       7,
+       0.9624541401863098
+      ]
+     ]
+    ],
+    "prints": [
+     "@63.984 hi: bang",
+     "@384 lo: bang",
+     "@639.984 hi: bang",
+     "@960 lo: bang",
+     "@1280.02 hi: bang",
+     "@1599.98 lo: bang",
+     "@1920 hi: bang",
+     "@2240.02 lo: bang",
+     "@2559.98 hi: bang",
+     "@2880 lo: bang",
+     "@3200.02 hi: bang",
+     "@3519.98 lo: bang",
+     "@3840 hi: bang"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "e3_thr_dead",
+  "events": [],
+  "host_block": 32,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    [
+     [
+      64,
+      1.0
+     ],
+     [
+      384,
+      0.0
+     ],
+     [
+      640,
+      1.0
+     ],
+     [
+      960,
+      0.0
+     ],
+     [
+      1280,
+      1.0
+     ],
+     [
+      1600,
+      0.0
+     ],
+     [
+      1920,
+      1.0
+     ],
+     [
+      2240,
+      0.0
+     ]
+    ],
+    [
+     [
+      0,
+      1.0
+     ],
+     [
+      1,
+      0.999228298664093
+     ],
+     [
+      2,
+      0.9969161748886108
+     ],
+     [
+      3,
+      0.9930673241615295
+     ],
+     [
+      4,
+      0.9876875877380371
+     ],
+     [
+      5,
+      0.9807852506637573
+     ],
+     [
+      6,
+      0.9723691940307617
+     ],
+     [
+      7,
+      0.9624541401863098
+     ]
+    ]
+   ],
+   "prints": [
+    "@64 hi: bang",
+    "@384 lo: bang",
+    "@640 hi: bang",
+    "@960 lo: bang",
+    "@1280 hi: bang",
+    "@1600 lo: bang",
+    "@1920 hi: bang",
+    "@2240 lo: bang",
+    "@2560 hi: bang",
+    "@2880 lo: bang",
+    "@3200 hi: bang",
+    "@3520 lo: bang",
+    "@3840 hi: bang"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "error": "RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 1): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events (cycle 53)",
+    "trace": "er_pdlang_ctx(binp, pd, dm, SR, BS, NBLK, nch, [], events, hb,\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/pdlang-loop-worktrees/cycle115-w1-envthr/harness/pdref.py\", line 978, in render_pdlang_ctx\n    raise RuntimeError(f\"pdlang ctx emit rc={e.returncode}: {S.first_line(e.stderr)}\")\nRuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 1): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events (cycle 53)\n"
+   },
+   "libpd": {
+    "changes": [
+     [
+      [
+       64,
+       1.0
+      ],
+      [
+       384,
+       0.0
+      ],
+      [
+       640,
+       1.0
+      ],
+      [
+       960,
+       0.0
+      ],
+      [
+       1280,
+       1.0
+      ],
+      [
+       1600,
+       0.0
+      ],
+      [
+       1920,
+       1.0
+      ],
+      [
+       2240,
+       0.0
+      ]
+     ],
+     [
+      [
+       0,
+       1.0
+      ],
+      [
+       1,
+       0.999228298664093
+      ],
+      [
+       2,
+       0.9969161748886108
+      ],
+      [
+       3,
+       0.9930673241615295
+      ],
+      [
+       4,
+       0.9876875877380371
+      ],
+      [
+       5,
+       0.9807852506637573
+      ],
+      [
+       6,
+       0.9723691940307617
+      ],
+      [
+       7,
+       0.9624541401863098
+      ]
+     ]
+    ],
+    "prints": [
+     "@63.984 hi: bang",
+     "@384 lo: bang",
+     "@639.984 hi: bang",
+     "@960 lo: bang",
+     "@1280.02 hi: bang",
+     "@1599.98 lo: bang",
+     "@1920 hi: bang",
+     "@2240.02 lo: bang",
+     "@2559.98 hi: bang",
+     "@2880 lo: bang",
+     "@3200.02 hi: bang",
+     "@3519.98 lo: bang",
+     "@3840 hi: bang"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     [
+      [
+       64,
+       1.0
+      ],
+      [
+       384,
+       0.0
+      ],
+      [
+       640,
+       1.0
+      ],
+      [
+       960,
+       0.0
+      ],
+      [
+       1280,
+       1.0
+      ],
+      [
+       1600,
+       0.0
+      ],
+      [
+       1920,
+       1.0
+      ],
+      [
+       2240,
+       0.0
+      ]
+     ],
+     [
+      [
+       0,
+       1.0
+      ],
+      [
+       1,
+       0.999228298664093
+      ],
+      [
+       2,
+       0.9969161748886108
+      ],
+      [
+       3,
+       0.9930673241615295
+      ],
+      [
+       4,
+       0.9876875877380371
+      ],
+      [
+       5,
+       0.9807852506637573
+      ],
+      [
+       6,
+       0.9723691940307617
+      ],
+      [
+       7,
+       0.9624541401863098
+      ]
+     ]
+    ],
+    "prints": [
+     "@63.984 hi: bang",
+     "@384 lo: bang",
+     "@639.984 hi: bang",
+     "@960 lo: bang",
+     "@1280.02 hi: bang",
+     "@1599.98 lo: bang",
+     "@1920 hi: bang",
+     "@2240.02 lo: bang",
+     "@2559.98 hi: bang",
+     "@2880 lo: bang",
+     "@3200.02 hi: bang",
+     "@3519.98 lo: bang",
+     "@3840 hi: bang"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "e3_thr_dead",
+  "events": [],
+  "host_block": 37,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    [
+     [
+      64,
+      1.0
+     ],
+     [
+      384,
+      0.0
+     ],
+     [
+      640,
+      1.0
+     ],
+     [
+      960,
+      0.0
+     ],
+     [
+      1280,
+      1.0
+     ],
+     [
+      1600,
+      0.0
+     ],
+     [
+      1920,
+      1.0
+     ],
+     [
+      2240,
+      0.0
+     ]
+    ],
+    [
+     [
+      0,
+      1.0
+     ],
+     [
+      1,
+      0.999228298664093
+     ],
+     [
+      2,
+      0.9969161748886108
+     ],
+     [
+      3,
+      0.9930673241615295
+     ],
+     [
+      4,
+      0.9876875877380371
+     ],
+     [
+      5,
+      0.9807852506637573
+     ],
+     [
+      6,
+      0.9723691940307617
+     ],
+     [
+      7,
+      0.9624541401863098
+     ]
+    ]
+   ],
+   "prints": [
+    "@64 hi: bang",
+    "@384 lo: bang",
+    "@640 hi: bang",
+    "@960 lo: bang",
+    "@1280 hi: bang",
+    "@1600 lo: bang",
+    "@1920 hi: bang",
+    "@2240 lo: bang",
+    "@2560 hi: bang",
+    "@2880 lo: bang",
+    "@3200 hi: bang",
+    "@3520 lo: bang",
+    "@3840 hi: bang"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "error": "RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 1): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events (cycle 53)",
+    "trace": "er_pdlang_ctx(binp, pd, dm, SR, BS, NBLK, nch, [], events, hb,\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/pdlang-loop-worktrees/cycle115-w1-envthr/harness/pdref.py\", line 978, in render_pdlang_ctx\n    raise RuntimeError(f\"pdlang ctx emit rc={e.returncode}: {S.first_line(e.stderr)}\")\nRuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 1): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events (cycle 53)\n"
+   },
+   "libpd": {
+    "changes": [
+     [
+      [
+       64,
+       1.0
+      ],
+      [
+       384,
+       0.0
+      ],
+      [
+       640,
+       1.0
+      ],
+      [
+       960,
+       0.0
+      ],
+      [
+       1280,
+       1.0
+      ],
+      [
+       1600,
+       0.0
+      ],
+      [
+       1920,
+       1.0
+      ],
+      [
+       2240,
+       0.0
+      ]
+     ],
+     [
+      [
+       0,
+       1.0
+      ],
+      [
+       1,
+       0.999228298664093
+      ],
+      [
+       2,
+       0.9969161748886108
+      ],
+      [
+       3,
+       0.9930673241615295
+      ],
+      [
+       4,
+       0.9876875877380371
+      ],
+      [
+       5,
+       0.9807852506637573
+      ],
+      [
+       6,
+       0.9723691940307617
+      ],
+      [
+       7,
+       0.9624541401863098
+      ]
+     ]
+    ],
+    "prints": [
+     "@63.984 hi: bang",
+     "@384 lo: bang",
+     "@639.984 hi: bang",
+     "@960 lo: bang",
+     "@1280.02 hi: bang",
+     "@1599.98 lo: bang",
+     "@1920 hi: bang",
+     "@2240.02 lo: bang",
+     "@2559.98 hi: bang",
+     "@2880 lo: bang",
+     "@3200.02 hi: bang",
+     "@3519.98 lo: bang",
+     "@3840 hi: bang"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     [
+      [
+       64,
+       1.0
+      ],
+      [
+       384,
+       0.0
+      ],
+      [
+       640,
+       1.0
+      ],
+      [
+       960,
+       0.0
+      ],
+      [
+       1280,
+       1.0
+      ],
+      [
+       1600,
+       0.0
+      ],
+      [
+       1920,
+       1.0
+      ],
+      [
+       2240,
+       0.0
+      ]
+     ],
+     [
+      [
+       0,
+       1.0
+      ],
+      [
+       1,
+       0.999228298664093
+      ],
+      [
+       2,
+       0.9969161748886108
+      ],
+      [
+       3,
+       0.9930673241615295
+      ],
+      [
+       4,
+       0.9876875877380371
+      ],
+      [
+       5,
+       0.9807852506637573
+      ],
+      [
+       6,
+       0.9723691940307617
+      ],
+      [
+       7,
+       0.9624541401863098
+      ]
+     ]
+    ],
+    "prints": [
+     "@63.984 hi: bang",
+     "@384 lo: bang",
+     "@639.984 hi: bang",
+     "@960 lo: bang",
+     "@1280.02 hi: bang",
+     "@1599.98 lo: bang",
+     "@1920 hi: bang",
+     "@2240.02 lo: bang",
+     "@2559.98 hi: bang",
+     "@2880 lo: bang",
+     "@3200.02 hi: bang",
+     "@3519.98 lo: bang",
+     "@3840 hi: bang"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "e4_env_thr_order",
+  "events": [],
+  "host_block": 64,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    [
+     [
+      448,
+      1.0
+     ]
+    ],
+    []
+   ],
+   "prints": [
+    "@64 E: 0",
+    "@128 E: 0",
+    "@192 E: 0",
+    "@256 E: 0",
+    "@320 E: 0",
+    "@384 E: 0",
+    "@448 E: 0",
+    "@512 T: bang",
+    "@512 E: 100",
+    "@576 E: 100",
+    "@640 E: 100",
+    "@704 E: 100",
+    "@768 E: 100",
+    "@832 E: 100",
+    "@896 E: 100",
+    "@960 E: 100",
+    "@1024 E: 100",
+    "@1088 E: 100",
+    "@1152 E: 100",
+    "@1216 E: 100",
+    "@1280 E: 100",
+    "@1344 E: 100",
+    "@1408 E: 100",
+    "@1472 E: 100",
+    "@1536 E: 100",
+    "@1600 E: 100",
+    "@1664 E: 100",
+    "@1728 E: 100",
+    "@1792 E: 100",
+    "@1856 E: 100",
+    "@1920 E: 100",
+    "@1984 E: 100",
+    "@2048 E: 100",
+    "@2112 E: 100",
+    "@2176 E: 100",
+    "@2240 E: 100",
+    "@2304 E: 100",
+    "@2368 E: 100",
+    "@2432 E: 100",
+    "@2496 E: 100",
+    "@2560 E: 100",
+    "@2624 E: 100",
+    "@2688 E: 100",
+    "@2752 E: 100",
+    "@2816 E: 100",
+    "@2880 E: 100",
+    "@2944 E: 100",
+    "@3008 E: 100",
+    "@3072 E: 100",
+    "@3136 E: 100",
+    "@3200 E: 100",
+    "@3264 E: 100",
+    "@3328 E: 100",
+    "@3392 E: 100",
+    "@3456 E: 100",
+    "@3520 E: 100",
+    "@3584 E: 100",
+    "@3648 E: 100",
+    "@3712 E: 100",
+    "@3776 E: 100",
+    "@3840 E: 100",
+    "@3904 E: 100",
+    "@3968 E: 100",
+    "@4032 E: 100"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "error": "RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `env~` (node 4): control that reads a signal is outside the static loadbang schedule",
+    "trace": "denvthr-cycle115/run.py\", line 84, in one\n    v, prints, dropped = P.render_pdlang_ctx(binp, pd, dm, SR, BS, NBLK, nch, [], events, hb,\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/pdlang-loop-worktrees/cycle115-w1-envthr/harness/pdref.py\", line 978, in render_pdlang_ctx\n    raise RuntimeError(f\"pdlang ctx emit rc={e.returncode}: {S.first_line(e.stderr)}\")\nRuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `env~` (node 4): control that reads a signal is outside the static loadbang schedule\n"
+   },
+   "libpd": {
+    "changes": [
+     [
+      [
+       448,
+       1.0
+      ]
+     ],
+     []
+    ],
+    "prints": [
+     "@63.984 E: 0",
+     "@128.016 E: 0",
+     "@192 E: 0",
+     "@255.984 E: 0",
+     "@320.016 E: 0",
+     "@384 E: 0",
+     "@447.984 E: 0",
+     "@512.016 T: bang",
+     "@512.016 E: 100",
+     "@576 E: 100",
+     "@639.984 E: 100",
+     "@704.016 E: 100",
+     "@768 E: 100",
+     "@831.984 E: 100",
+     "@896.016 E: 100",
+     "@960 E: 100",
+     "@1023.98 E: 100",
+     "@1088.02 E: 100",
+     "@1152 E: 100",
+     "@1215.98 E: 100",
+     "@1280.02 E: 100",
+     "@1344 E: 100",
+     "@1407.98 E: 100",
+     "@1472.02 E: 100",
+     "@1536 E: 100",
+     "@1599.98 E: 100",
+     "@1664.02 E: 100",
+     "@1728 E: 100",
+     "@1791.98 E: 100",
+     "@1856.02 E: 100",
+     "@1920 E: 100",
+     "@1983.98 E: 100",
+     "@2048.02 E: 100",
+     "@2112 E: 100",
+     "@2175.98 E: 100",
+     "@2240.02 E: 100",
+     "@2304 E: 100",
+     "@2367.98 E: 100",
+     "@2432.02 E: 100",
+     "@2496 E: 100",
+     "@2559.98 E: 100",
+     "@2624.02 E: 100",
+     "@2688 E: 100",
+     "@2751.98 E: 100",
+     "@2816.02 E: 100",
+     "@2880 E: 100",
+     "@2943.98 E: 100",
+     "@3008.02 E: 100",
+     "@3072 E: 100",
+     "@3135.98 E: 100",
+     "@3200.02 E: 100",
+     "@3264 E: 100",
+     "@3327.98 E: 100",
+     "@3392.02 E: 100",
+     "@3456 E: 100",
+     "@3519.98 E: 100",
+     "@3584.02 E: 100",
+     "@3648 E: 100",
+     "@3711.98 E: 100",
+     "@3776.02 E: 100",
+     "@3840 E: 100",
+     "@3903.98 E: 100",
+     "@3968.02 E: 100",
+     "@4032 E: 100"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     [
+      [
+       448,
+       1.0
+      ]
+     ],
+     []
+    ],
+    "prints": [
+     "@63.984 E: 0",
+     "@128.016 E: 0",
+     "@192 E: 0",
+     "@255.984 E: 0",
+     "@320.016 E: 0",
+     "@384 E: 0",
+     "@447.984 E: 0",
+     "@512.016 T: bang",
+     "@512.016 E: 100",
+     "@576 E: 100",
+     "@639.984 E: 100",
+     "@704.016 E: 100",
+     "@768 E: 100",
+     "@831.984 E: 100",
+     "@896.016 E: 100",
+     "@960 E: 100",
+     "@1023.98 E: 100",
+     "@1088.02 E: 100",
+     "@1152 E: 100",
+     "@1215.98 E: 100",
+     "@1280.02 E: 100",
+     "@1344 E: 100",
+     "@1407.98 E: 100",
+     "@1472.02 E: 100",
+     "@1536 E: 100",
+     "@1599.98 E: 100",
+     "@1664.02 E: 100",
+     "@1728 E: 100",
+     "@1791.98 E: 100",
+     "@1856.02 E: 100",
+     "@1920 E: 100",
+     "@1983.98 E: 100",
+     "@2048.02 E: 100",
+     "@2112 E: 100",
+     "@2175.98 E: 100",
+     "@2240.02 E: 100",
+     "@2304 E: 100",
+     "@2367.98 E: 100",
+     "@2432.02 E: 100",
+     "@2496 E: 100",
+     "@2559.98 E: 100",
+     "@2624.02 E: 100",
+     "@2688 E: 100",
+     "@2751.98 E: 100",
+     "@2816.02 E: 100",
+     "@2880 E: 100",
+     "@2943.98 E: 100",
+     "@3008.02 E: 100",
+     "@3072 E: 100",
+     "@3135.98 E: 100",
+     "@3200.02 E: 100",
+     "@3264 E: 100",
+     "@3327.98 E: 100",
+     "@3392.02 E: 100",
+     "@3456 E: 100",
+     "@3519.98 E: 100",
+     "@3584.02 E: 100",
+     "@3648 E: 100",
+     "@3711.98 E: 100",
+     "@3776.02 E: 100",
+     "@3840 E: 100",
+     "@3903.98 E: 100",
+     "@3968.02 E: 100",
+     "@4032 E: 100"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "e4_env_thr_order",
+  "events": [],
+  "host_block": 512,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    [
+     [
+      448,
+      1.0
+     ]
+    ],
+    []
+   ],
+   "prints": [
+    "@64 E: 0",
+    "@128 E: 0",
+    "@192 E: 0",
+    "@256 E: 0",
+    "@320 E: 0",
+    "@384 E: 0",
+    "@448 E: 0",
+    "@512 T: bang",
+    "@512 E: 100",
+    "@576 E: 100",
+    "@640 E: 100",
+    "@704 E: 100",
+    "@768 E: 100",
+    "@832 E: 100",
+    "@896 E: 100",
+    "@960 E: 100",
+    "@1024 E: 100",
+    "@1088 E: 100",
+    "@1152 E: 100",
+    "@1216 E: 100",
+    "@1280 E: 100",
+    "@1344 E: 100",
+    "@1408 E: 100",
+    "@1472 E: 100",
+    "@1536 E: 100",
+    "@1600 E: 100",
+    "@1664 E: 100",
+    "@1728 E: 100",
+    "@1792 E: 100",
+    "@1856 E: 100",
+    "@1920 E: 100",
+    "@1984 E: 100",
+    "@2048 E: 100",
+    "@2112 E: 100",
+    "@2176 E: 100",
+    "@2240 E: 100",
+    "@2304 E: 100",
+    "@2368 E: 100",
+    "@2432 E: 100",
+    "@2496 E: 100",
+    "@2560 E: 100",
+    "@2624 E: 100",
+    "@2688 E: 100",
+    "@2752 E: 100",
+    "@2816 E: 100",
+    "@2880 E: 100",
+    "@2944 E: 100",
+    "@3008 E: 100",
+    "@3072 E: 100",
+    "@3136 E: 100",
+    "@3200 E: 100",
+    "@3264 E: 100",
+    "@3328 E: 100",
+    "@3392 E: 100",
+    "@3456 E: 100",
+    "@3520 E: 100",
+    "@3584 E: 100",
+    "@3648 E: 100",
+    "@3712 E: 100",
+    "@3776 E: 100",
+    "@3840 E: 100",
+    "@3904 E: 100",
+    "@3968 E: 100",
+    "@4032 E: 100"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "error": "RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `env~` (node 4): control that reads a signal is outside the static loadbang schedule",
+    "trace": "denvthr-cycle115/run.py\", line 84, in one\n    v, prints, dropped = P.render_pdlang_ctx(binp, pd, dm, SR, BS, NBLK, nch, [], events, hb,\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/pdlang-loop-worktrees/cycle115-w1-envthr/harness/pdref.py\", line 978, in render_pdlang_ctx\n    raise RuntimeError(f\"pdlang ctx emit rc={e.returncode}: {S.first_line(e.stderr)}\")\nRuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `env~` (node 4): control that reads a signal is outside the static loadbang schedule\n"
+   },
+   "libpd": {
+    "changes": [
+     [
+      [
+       448,
+       1.0
+      ]
+     ],
+     []
+    ],
+    "prints": [
+     "@63.984 E: 0",
+     "@128.016 E: 0",
+     "@192 E: 0",
+     "@255.984 E: 0",
+     "@320.016 E: 0",
+     "@384 E: 0",
+     "@447.984 E: 0",
+     "@512.016 T: bang",
+     "@512.016 E: 100",
+     "@576 E: 100",
+     "@639.984 E: 100",
+     "@704.016 E: 100",
+     "@768 E: 100",
+     "@831.984 E: 100",
+     "@896.016 E: 100",
+     "@960 E: 100",
+     "@1023.98 E: 100",
+     "@1088.02 E: 100",
+     "@1152 E: 100",
+     "@1215.98 E: 100",
+     "@1280.02 E: 100",
+     "@1344 E: 100",
+     "@1407.98 E: 100",
+     "@1472.02 E: 100",
+     "@1536 E: 100",
+     "@1599.98 E: 100",
+     "@1664.02 E: 100",
+     "@1728 E: 100",
+     "@1791.98 E: 100",
+     "@1856.02 E: 100",
+     "@1920 E: 100",
+     "@1983.98 E: 100",
+     "@2048.02 E: 100",
+     "@2112 E: 100",
+     "@2175.98 E: 100",
+     "@2240.02 E: 100",
+     "@2304 E: 100",
+     "@2367.98 E: 100",
+     "@2432.02 E: 100",
+     "@2496 E: 100",
+     "@2559.98 E: 100",
+     "@2624.02 E: 100",
+     "@2688 E: 100",
+     "@2751.98 E: 100",
+     "@2816.02 E: 100",
+     "@2880 E: 100",
+     "@2943.98 E: 100",
+     "@3008.02 E: 100",
+     "@3072 E: 100",
+     "@3135.98 E: 100",
+     "@3200.02 E: 100",
+     "@3264 E: 100",
+     "@3327.98 E: 100",
+     "@3392.02 E: 100",
+     "@3456 E: 100",
+     "@3519.98 E: 100",
+     "@3584.02 E: 100",
+     "@3648 E: 100",
+     "@3711.98 E: 100",
+     "@3776.02 E: 100",
+     "@3840 E: 100",
+     "@3903.98 E: 100",
+     "@3968.02 E: 100",
+     "@4032 E: 100"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     [
+      [
+       448,
+       1.0
+      ]
+     ],
+     []
+    ],
+    "prints": [
+     "@63.984 E: 0",
+     "@128.016 E: 0",
+     "@192 E: 0",
+     "@255.984 E: 0",
+     "@320.016 E: 0",
+     "@384 E: 0",
+     "@447.984 E: 0",
+     "@512.016 T: bang",
+     "@512.016 E: 100",
+     "@576 E: 100",
+     "@639.984 E: 100",
+     "@704.016 E: 100",
+     "@768 E: 100",
+     "@831.984 E: 100",
+     "@896.016 E: 100",
+     "@960 E: 100",
+     "@1023.98 E: 100",
+     "@1088.02 E: 100",
+     "@1152 E: 100",
+     "@1215.98 E: 100",
+     "@1280.02 E: 100",
+     "@1344 E: 100",
+     "@1407.98 E: 100",
+     "@1472.02 E: 100",
+     "@1536 E: 100",
+     "@1599.98 E: 100",
+     "@1664.02 E: 100",
+     "@1728 E: 100",
+     "@1791.98 E: 100",
+     "@1856.02 E: 100",
+     "@1920 E: 100",
+     "@1983.98 E: 100",
+     "@2048.02 E: 100",
+     "@2112 E: 100",
+     "@2175.98 E: 100",
+     "@2240.02 E: 100",
+     "@2304 E: 100",
+     "@2367.98 E: 100",
+     "@2432.02 E: 100",
+     "@2496 E: 100",
+     "@2559.98 E: 100",
+     "@2624.02 E: 100",
+     "@2688 E: 100",
+     "@2751.98 E: 100",
+     "@2816.02 E: 100",
+     "@2880 E: 100",
+     "@2943.98 E: 100",
+     "@3008.02 E: 100",
+     "@3072 E: 100",
+     "@3135.98 E: 100",
+     "@3200.02 E: 100",
+     "@3264 E: 100",
+     "@3327.98 E: 100",
+     "@3392.02 E: 100",
+     "@3456 E: 100",
+     "@3519.98 E: 100",
+     "@3584.02 E: 100",
+     "@3648 E: 100",
+     "@3711.98 E: 100",
+     "@3776.02 E: 100",
+     "@3840 E: 100",
+     "@3903.98 E: 100",
+     "@3968.02 E: 100",
+     "@4032 E: 100"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "e4_env_thr_order",
+  "events": [],
+  "host_block": 32,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    [
+     [
+      448,
+      1.0
+     ]
+    ],
+    []
+   ],
+   "prints": [
+    "@64 E: 0",
+    "@128 E: 0",
+    "@192 E: 0",
+    "@256 E: 0",
+    "@320 E: 0",
+    "@384 E: 0",
+    "@448 E: 0",
+    "@512 T: bang",
+    "@512 E: 100",
+    "@576 E: 100",
+    "@640 E: 100",
+    "@704 E: 100",
+    "@768 E: 100",
+    "@832 E: 100",
+    "@896 E: 100",
+    "@960 E: 100",
+    "@1024 E: 100",
+    "@1088 E: 100",
+    "@1152 E: 100",
+    "@1216 E: 100",
+    "@1280 E: 100",
+    "@1344 E: 100",
+    "@1408 E: 100",
+    "@1472 E: 100",
+    "@1536 E: 100",
+    "@1600 E: 100",
+    "@1664 E: 100",
+    "@1728 E: 100",
+    "@1792 E: 100",
+    "@1856 E: 100",
+    "@1920 E: 100",
+    "@1984 E: 100",
+    "@2048 E: 100",
+    "@2112 E: 100",
+    "@2176 E: 100",
+    "@2240 E: 100",
+    "@2304 E: 100",
+    "@2368 E: 100",
+    "@2432 E: 100",
+    "@2496 E: 100",
+    "@2560 E: 100",
+    "@2624 E: 100",
+    "@2688 E: 100",
+    "@2752 E: 100",
+    "@2816 E: 100",
+    "@2880 E: 100",
+    "@2944 E: 100",
+    "@3008 E: 100",
+    "@3072 E: 100",
+    "@3136 E: 100",
+    "@3200 E: 100",
+    "@3264 E: 100",
+    "@3328 E: 100",
+    "@3392 E: 100",
+    "@3456 E: 100",
+    "@3520 E: 100",
+    "@3584 E: 100",
+    "@3648 E: 100",
+    "@3712 E: 100",
+    "@3776 E: 100",
+    "@3840 E: 100",
+    "@3904 E: 100",
+    "@3968 E: 100",
+    "@4032 E: 100"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "error": "RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `env~` (node 4): control that reads a signal is outside the static loadbang schedule",
+    "trace": "denvthr-cycle115/run.py\", line 84, in one\n    v, prints, dropped = P.render_pdlang_ctx(binp, pd, dm, SR, BS, NBLK, nch, [], events, hb,\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/pdlang-loop-worktrees/cycle115-w1-envthr/harness/pdref.py\", line 978, in render_pdlang_ctx\n    raise RuntimeError(f\"pdlang ctx emit rc={e.returncode}: {S.first_line(e.stderr)}\")\nRuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `env~` (node 4): control that reads a signal is outside the static loadbang schedule\n"
+   },
+   "libpd": {
+    "changes": [
+     [
+      [
+       448,
+       1.0
+      ]
+     ],
+     []
+    ],
+    "prints": [
+     "@63.984 E: 0",
+     "@128.016 E: 0",
+     "@192 E: 0",
+     "@255.984 E: 0",
+     "@320.016 E: 0",
+     "@384 E: 0",
+     "@447.984 E: 0",
+     "@512.016 T: bang",
+     "@512.016 E: 100",
+     "@576 E: 100",
+     "@639.984 E: 100",
+     "@704.016 E: 100",
+     "@768 E: 100",
+     "@831.984 E: 100",
+     "@896.016 E: 100",
+     "@960 E: 100",
+     "@1023.98 E: 100",
+     "@1088.02 E: 100",
+     "@1152 E: 100",
+     "@1215.98 E: 100",
+     "@1280.02 E: 100",
+     "@1344 E: 100",
+     "@1407.98 E: 100",
+     "@1472.02 E: 100",
+     "@1536 E: 100",
+     "@1599.98 E: 100",
+     "@1664.02 E: 100",
+     "@1728 E: 100",
+     "@1791.98 E: 100",
+     "@1856.02 E: 100",
+     "@1920 E: 100",
+     "@1983.98 E: 100",
+     "@2048.02 E: 100",
+     "@2112 E: 100",
+     "@2175.98 E: 100",
+     "@2240.02 E: 100",
+     "@2304 E: 100",
+     "@2367.98 E: 100",
+     "@2432.02 E: 100",
+     "@2496 E: 100",
+     "@2559.98 E: 100",
+     "@2624.02 E: 100",
+     "@2688 E: 100",
+     "@2751.98 E: 100",
+     "@2816.02 E: 100",
+     "@2880 E: 100",
+     "@2943.98 E: 100",
+     "@3008.02 E: 100",
+     "@3072 E: 100",
+     "@3135.98 E: 100",
+     "@3200.02 E: 100",
+     "@3264 E: 100",
+     "@3327.98 E: 100",
+     "@3392.02 E: 100",
+     "@3456 E: 100",
+     "@3519.98 E: 100",
+     "@3584.02 E: 100",
+     "@3648 E: 100",
+     "@3711.98 E: 100",
+     "@3776.02 E: 100",
+     "@3840 E: 100",
+     "@3903.98 E: 100",
+     "@3968.02 E: 100",
+     "@4032 E: 100"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     [
+      [
+       448,
+       1.0
+      ]
+     ],
+     []
+    ],
+    "prints": [
+     "@63.984 E: 0",
+     "@128.016 E: 0",
+     "@192 E: 0",
+     "@255.984 E: 0",
+     "@320.016 E: 0",
+     "@384 E: 0",
+     "@447.984 E: 0",
+     "@512.016 T: bang",
+     "@512.016 E: 100",
+     "@576 E: 100",
+     "@639.984 E: 100",
+     "@704.016 E: 100",
+     "@768 E: 100",
+     "@831.984 E: 100",
+     "@896.016 E: 100",
+     "@960 E: 100",
+     "@1023.98 E: 100",
+     "@1088.02 E: 100",
+     "@1152 E: 100",
+     "@1215.98 E: 100",
+     "@1280.02 E: 100",
+     "@1344 E: 100",
+     "@1407.98 E: 100",
+     "@1472.02 E: 100",
+     "@1536 E: 100",
+     "@1599.98 E: 100",
+     "@1664.02 E: 100",
+     "@1728 E: 100",
+     "@1791.98 E: 100",
+     "@1856.02 E: 100",
+     "@1920 E: 100",
+     "@1983.98 E: 100",
+     "@2048.02 E: 100",
+     "@2112 E: 100",
+     "@2175.98 E: 100",
+     "@2240.02 E: 100",
+     "@2304 E: 100",
+     "@2367.98 E: 100",
+     "@2432.02 E: 100",
+     "@2496 E: 100",
+     "@2559.98 E: 100",
+     "@2624.02 E: 100",
+     "@2688 E: 100",
+     "@2751.98 E: 100",
+     "@2816.02 E: 100",
+     "@2880 E: 100",
+     "@2943.98 E: 100",
+     "@3008.02 E: 100",
+     "@3072 E: 100",
+     "@3135.98 E: 100",
+     "@3200.02 E: 100",
+     "@3264 E: 100",
+     "@3327.98 E: 100",
+     "@3392.02 E: 100",
+     "@3456 E: 100",
+     "@3519.98 E: 100",
+     "@3584.02 E: 100",
+     "@3648 E: 100",
+     "@3711.98 E: 100",
+     "@3776.02 E: 100",
+     "@3840 E: 100",
+     "@3903.98 E: 100",
+     "@3968.02 E: 100",
+     "@4032 E: 100"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "e4_env_thr_order",
+  "events": [],
+  "host_block": 37,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    [
+     [
+      448,
+      1.0
+     ]
+    ],
+    []
+   ],
+   "prints": [
+    "@64 E: 0",
+    "@128 E: 0",
+    "@192 E: 0",
+    "@256 E: 0",
+    "@320 E: 0",
+    "@384 E: 0",
+    "@448 E: 0",
+    "@512 T: bang",
+    "@512 E: 100",
+    "@576 E: 100",
+    "@640 E: 100",
+    "@704 E: 100",
+    "@768 E: 100",
+    "@832 E: 100",
+    "@896 E: 100",
+    "@960 E: 100",
+    "@1024 E: 100",
+    "@1088 E: 100",
+    "@1152 E: 100",
+    "@1216 E: 100",
+    "@1280 E: 100",
+    "@1344 E: 100",
+    "@1408 E: 100",
+    "@1472 E: 100",
+    "@1536 E: 100",
+    "@1600 E: 100",
+    "@1664 E: 100",
+    "@1728 E: 100",
+    "@1792 E: 100",
+    "@1856 E: 100",
+    "@1920 E: 100",
+    "@1984 E: 100",
+    "@2048 E: 100",
+    "@2112 E: 100",
+    "@2176 E: 100",
+    "@2240 E: 100",
+    "@2304 E: 100",
+    "@2368 E: 100",
+    "@2432 E: 100",
+    "@2496 E: 100",
+    "@2560 E: 100",
+    "@2624 E: 100",
+    "@2688 E: 100",
+    "@2752 E: 100",
+    "@2816 E: 100",
+    "@2880 E: 100",
+    "@2944 E: 100",
+    "@3008 E: 100",
+    "@3072 E: 100",
+    "@3136 E: 100",
+    "@3200 E: 100",
+    "@3264 E: 100",
+    "@3328 E: 100",
+    "@3392 E: 100",
+    "@3456 E: 100",
+    "@3520 E: 100",
+    "@3584 E: 100",
+    "@3648 E: 100",
+    "@3712 E: 100",
+    "@3776 E: 100",
+    "@3840 E: 100",
+    "@3904 E: 100",
+    "@3968 E: 100",
+    "@4032 E: 100"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "error": "RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `env~` (node 4): control that reads a signal is outside the static loadbang schedule",
+    "trace": "denvthr-cycle115/run.py\", line 84, in one\n    v, prints, dropped = P.render_pdlang_ctx(binp, pd, dm, SR, BS, NBLK, nch, [], events, hb,\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/pdlang-loop-worktrees/cycle115-w1-envthr/harness/pdref.py\", line 978, in render_pdlang_ctx\n    raise RuntimeError(f\"pdlang ctx emit rc={e.returncode}: {S.first_line(e.stderr)}\")\nRuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `env~` (node 4): control that reads a signal is outside the static loadbang schedule\n"
+   },
+   "libpd": {
+    "changes": [
+     [
+      [
+       448,
+       1.0
+      ]
+     ],
+     []
+    ],
+    "prints": [
+     "@63.984 E: 0",
+     "@128.016 E: 0",
+     "@192 E: 0",
+     "@255.984 E: 0",
+     "@320.016 E: 0",
+     "@384 E: 0",
+     "@447.984 E: 0",
+     "@512.016 T: bang",
+     "@512.016 E: 100",
+     "@576 E: 100",
+     "@639.984 E: 100",
+     "@704.016 E: 100",
+     "@768 E: 100",
+     "@831.984 E: 100",
+     "@896.016 E: 100",
+     "@960 E: 100",
+     "@1023.98 E: 100",
+     "@1088.02 E: 100",
+     "@1152 E: 100",
+     "@1215.98 E: 100",
+     "@1280.02 E: 100",
+     "@1344 E: 100",
+     "@1407.98 E: 100",
+     "@1472.02 E: 100",
+     "@1536 E: 100",
+     "@1599.98 E: 100",
+     "@1664.02 E: 100",
+     "@1728 E: 100",
+     "@1791.98 E: 100",
+     "@1856.02 E: 100",
+     "@1920 E: 100",
+     "@1983.98 E: 100",
+     "@2048.02 E: 100",
+     "@2112 E: 100",
+     "@2175.98 E: 100",
+     "@2240.02 E: 100",
+     "@2304 E: 100",
+     "@2367.98 E: 100",
+     "@2432.02 E: 100",
+     "@2496 E: 100",
+     "@2559.98 E: 100",
+     "@2624.02 E: 100",
+     "@2688 E: 100",
+     "@2751.98 E: 100",
+     "@2816.02 E: 100",
+     "@2880 E: 100",
+     "@2943.98 E: 100",
+     "@3008.02 E: 100",
+     "@3072 E: 100",
+     "@3135.98 E: 100",
+     "@3200.02 E: 100",
+     "@3264 E: 100",
+     "@3327.98 E: 100",
+     "@3392.02 E: 100",
+     "@3456 E: 100",
+     "@3519.98 E: 100",
+     "@3584.02 E: 100",
+     "@3648 E: 100",
+     "@3711.98 E: 100",
+     "@3776.02 E: 100",
+     "@3840 E: 100",
+     "@3903.98 E: 100",
+     "@3968.02 E: 100",
+     "@4032 E: 100"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     [
+      [
+       448,
+       1.0
+      ]
+     ],
+     []
+    ],
+    "prints": [
+     "@63.984 E: 0",
+     "@128.016 E: 0",
+     "@192 E: 0",
+     "@255.984 E: 0",
+     "@320.016 E: 0",
+     "@384 E: 0",
+     "@447.984 E: 0",
+     "@512.016 T: bang",
+     "@512.016 E: 100",
+     "@576 E: 100",
+     "@639.984 E: 100",
+     "@704.016 E: 100",
+     "@768 E: 100",
+     "@831.984 E: 100",
+     "@896.016 E: 100",
+     "@960 E: 100",
+     "@1023.98 E: 100",
+     "@1088.02 E: 100",
+     "@1152 E: 100",
+     "@1215.98 E: 100",
+     "@1280.02 E: 100",
+     "@1344 E: 100",
+     "@1407.98 E: 100",
+     "@1472.02 E: 100",
+     "@1536 E: 100",
+     "@1599.98 E: 100",
+     "@1664.02 E: 100",
+     "@1728 E: 100",
+     "@1791.98 E: 100",
+     "@1856.02 E: 100",
+     "@1920 E: 100",
+     "@1983.98 E: 100",
+     "@2048.02 E: 100",
+     "@2112 E: 100",
+     "@2175.98 E: 100",
+     "@2240.02 E: 100",
+     "@2304 E: 100",
+     "@2367.98 E: 100",
+     "@2432.02 E: 100",
+     "@2496 E: 100",
+     "@2559.98 E: 100",
+     "@2624.02 E: 100",
+     "@2688 E: 100",
+     "@2751.98 E: 100",
+     "@2816.02 E: 100",
+     "@2880 E: 100",
+     "@2943.98 E: 100",
+     "@3008.02 E: 100",
+     "@3072 E: 100",
+     "@3135.98 E: 100",
+     "@3200.02 E: 100",
+     "@3264 E: 100",
+     "@3327.98 E: 100",
+     "@3392.02 E: 100",
+     "@3456 E: 100",
+     "@3519.98 E: 100",
+     "@3584.02 E: 100",
+     "@3648 E: 100",
+     "@3711.98 E: 100",
+     "@3776.02 E: 100",
+     "@3840 E: 100",
+     "@3903.98 E: 100",
+     "@3968.02 E: 100",
+     "@4032 E: 100"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "e5_thr_env_order",
+  "events": [],
+  "host_block": 64,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    [
+     [
+      448,
+      1.0
+     ]
+    ],
+    []
+   ],
+   "prints": [
+    "@64 E: 0",
+    "@128 E: 0",
+    "@192 E: 0",
+    "@256 E: 0",
+    "@320 E: 0",
+    "@384 E: 0",
+    "@448 E: 0",
+    "@512 U: bang",
+    "@512 E: 100",
+    "@512 T: bang",
+    "@576 E: 100",
+    "@640 E: 100",
+    "@704 E: 100",
+    "@768 E: 100",
+    "@832 E: 100",
+    "@896 E: 100",
+    "@960 E: 100",
+    "@1024 E: 100",
+    "@1088 E: 100",
+    "@1152 E: 100",
+    "@1216 E: 100",
+    "@1280 E: 100",
+    "@1344 E: 100",
+    "@1408 E: 100",
+    "@1472 E: 100",
+    "@1536 E: 100",
+    "@1600 E: 100",
+    "@1664 E: 100",
+    "@1728 E: 100",
+    "@1792 E: 100",
+    "@1856 E: 100",
+    "@1920 E: 100",
+    "@1984 E: 100",
+    "@2048 E: 100",
+    "@2112 E: 100",
+    "@2176 E: 100",
+    "@2240 E: 100",
+    "@2304 E: 100",
+    "@2368 E: 100",
+    "@2432 E: 100",
+    "@2496 E: 100",
+    "@2560 E: 100",
+    "@2624 E: 100",
+    "@2688 E: 100",
+    "@2752 E: 100",
+    "@2816 E: 100",
+    "@2880 E: 100",
+    "@2944 E: 100",
+    "@3008 E: 100",
+    "@3072 E: 100",
+    "@3136 E: 100",
+    "@3200 E: 100",
+    "@3264 E: 100",
+    "@3328 E: 100",
+    "@3392 E: 100",
+    "@3456 E: 100",
+    "@3520 E: 100",
+    "@3584 E: 100",
+    "@3648 E: 100",
+    "@3712 E: 100",
+    "@3776 E: 100",
+    "@3840 E: 100",
+    "@3904 E: 100",
+    "@3968 E: 100",
+    "@4032 E: 100"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "error": "RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 4): control that reads a signal is outside the static loadbang schedule",
+    "trace": "r-cycle115/run.py\", line 84, in one\n    v, prints, dropped = P.render_pdlang_ctx(binp, pd, dm, SR, BS, NBLK, nch, [], events, hb,\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/pdlang-loop-worktrees/cycle115-w1-envthr/harness/pdref.py\", line 978, in render_pdlang_ctx\n    raise RuntimeError(f\"pdlang ctx emit rc={e.returncode}: {S.first_line(e.stderr)}\")\nRuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 4): control that reads a signal is outside the static loadbang schedule\n"
+   },
+   "libpd": {
+    "changes": [
+     [
+      [
+       448,
+       1.0
+      ]
+     ],
+     []
+    ],
+    "prints": [
+     "@63.984 E: 0",
+     "@128.016 E: 0",
+     "@192 E: 0",
+     "@255.984 E: 0",
+     "@320.016 E: 0",
+     "@384 E: 0",
+     "@447.984 E: 0",
+     "@512.016 U: bang",
+     "@512.016 E: 100",
+     "@512.016 T: bang",
+     "@576 E: 100",
+     "@639.984 E: 100",
+     "@704.016 E: 100",
+     "@768 E: 100",
+     "@831.984 E: 100",
+     "@896.016 E: 100",
+     "@960 E: 100",
+     "@1023.98 E: 100",
+     "@1088.02 E: 100",
+     "@1152 E: 100",
+     "@1215.98 E: 100",
+     "@1280.02 E: 100",
+     "@1344 E: 100",
+     "@1407.98 E: 100",
+     "@1472.02 E: 100",
+     "@1536 E: 100",
+     "@1599.98 E: 100",
+     "@1664.02 E: 100",
+     "@1728 E: 100",
+     "@1791.98 E: 100",
+     "@1856.02 E: 100",
+     "@1920 E: 100",
+     "@1983.98 E: 100",
+     "@2048.02 E: 100",
+     "@2112 E: 100",
+     "@2175.98 E: 100",
+     "@2240.02 E: 100",
+     "@2304 E: 100",
+     "@2367.98 E: 100",
+     "@2432.02 E: 100",
+     "@2496 E: 100",
+     "@2559.98 E: 100",
+     "@2624.02 E: 100",
+     "@2688 E: 100",
+     "@2751.98 E: 100",
+     "@2816.02 E: 100",
+     "@2880 E: 100",
+     "@2943.98 E: 100",
+     "@3008.02 E: 100",
+     "@3072 E: 100",
+     "@3135.98 E: 100",
+     "@3200.02 E: 100",
+     "@3264 E: 100",
+     "@3327.98 E: 100",
+     "@3392.02 E: 100",
+     "@3456 E: 100",
+     "@3519.98 E: 100",
+     "@3584.02 E: 100",
+     "@3648 E: 100",
+     "@3711.98 E: 100",
+     "@3776.02 E: 100",
+     "@3840 E: 100",
+     "@3903.98 E: 100",
+     "@3968.02 E: 100",
+     "@4032 E: 100"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     [
+      [
+       448,
+       1.0
+      ]
+     ],
+     []
+    ],
+    "prints": [
+     "@63.984 E: 0",
+     "@128.016 E: 0",
+     "@192 E: 0",
+     "@255.984 E: 0",
+     "@320.016 E: 0",
+     "@384 E: 0",
+     "@447.984 E: 0",
+     "@512.016 U: bang",
+     "@512.016 E: 100",
+     "@512.016 T: bang",
+     "@576 E: 100",
+     "@639.984 E: 100",
+     "@704.016 E: 100",
+     "@768 E: 100",
+     "@831.984 E: 100",
+     "@896.016 E: 100",
+     "@960 E: 100",
+     "@1023.98 E: 100",
+     "@1088.02 E: 100",
+     "@1152 E: 100",
+     "@1215.98 E: 100",
+     "@1280.02 E: 100",
+     "@1344 E: 100",
+     "@1407.98 E: 100",
+     "@1472.02 E: 100",
+     "@1536 E: 100",
+     "@1599.98 E: 100",
+     "@1664.02 E: 100",
+     "@1728 E: 100",
+     "@1791.98 E: 100",
+     "@1856.02 E: 100",
+     "@1920 E: 100",
+     "@1983.98 E: 100",
+     "@2048.02 E: 100",
+     "@2112 E: 100",
+     "@2175.98 E: 100",
+     "@2240.02 E: 100",
+     "@2304 E: 100",
+     "@2367.98 E: 100",
+     "@2432.02 E: 100",
+     "@2496 E: 100",
+     "@2559.98 E: 100",
+     "@2624.02 E: 100",
+     "@2688 E: 100",
+     "@2751.98 E: 100",
+     "@2816.02 E: 100",
+     "@2880 E: 100",
+     "@2943.98 E: 100",
+     "@3008.02 E: 100",
+     "@3072 E: 100",
+     "@3135.98 E: 100",
+     "@3200.02 E: 100",
+     "@3264 E: 100",
+     "@3327.98 E: 100",
+     "@3392.02 E: 100",
+     "@3456 E: 100",
+     "@3519.98 E: 100",
+     "@3584.02 E: 100",
+     "@3648 E: 100",
+     "@3711.98 E: 100",
+     "@3776.02 E: 100",
+     "@3840 E: 100",
+     "@3903.98 E: 100",
+     "@3968.02 E: 100",
+     "@4032 E: 100"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "e5_thr_env_order",
+  "events": [],
+  "host_block": 512,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    [
+     [
+      448,
+      1.0
+     ]
+    ],
+    []
+   ],
+   "prints": [
+    "@64 E: 0",
+    "@128 E: 0",
+    "@192 E: 0",
+    "@256 E: 0",
+    "@320 E: 0",
+    "@384 E: 0",
+    "@448 E: 0",
+    "@512 U: bang",
+    "@512 E: 100",
+    "@512 T: bang",
+    "@576 E: 100",
+    "@640 E: 100",
+    "@704 E: 100",
+    "@768 E: 100",
+    "@832 E: 100",
+    "@896 E: 100",
+    "@960 E: 100",
+    "@1024 E: 100",
+    "@1088 E: 100",
+    "@1152 E: 100",
+    "@1216 E: 100",
+    "@1280 E: 100",
+    "@1344 E: 100",
+    "@1408 E: 100",
+    "@1472 E: 100",
+    "@1536 E: 100",
+    "@1600 E: 100",
+    "@1664 E: 100",
+    "@1728 E: 100",
+    "@1792 E: 100",
+    "@1856 E: 100",
+    "@1920 E: 100",
+    "@1984 E: 100",
+    "@2048 E: 100",
+    "@2112 E: 100",
+    "@2176 E: 100",
+    "@2240 E: 100",
+    "@2304 E: 100",
+    "@2368 E: 100",
+    "@2432 E: 100",
+    "@2496 E: 100",
+    "@2560 E: 100",
+    "@2624 E: 100",
+    "@2688 E: 100",
+    "@2752 E: 100",
+    "@2816 E: 100",
+    "@2880 E: 100",
+    "@2944 E: 100",
+    "@3008 E: 100",
+    "@3072 E: 100",
+    "@3136 E: 100",
+    "@3200 E: 100",
+    "@3264 E: 100",
+    "@3328 E: 100",
+    "@3392 E: 100",
+    "@3456 E: 100",
+    "@3520 E: 100",
+    "@3584 E: 100",
+    "@3648 E: 100",
+    "@3712 E: 100",
+    "@3776 E: 100",
+    "@3840 E: 100",
+    "@3904 E: 100",
+    "@3968 E: 100",
+    "@4032 E: 100"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "error": "RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 4): control that reads a signal is outside the static loadbang schedule",
+    "trace": "r-cycle115/run.py\", line 84, in one\n    v, prints, dropped = P.render_pdlang_ctx(binp, pd, dm, SR, BS, NBLK, nch, [], events, hb,\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/pdlang-loop-worktrees/cycle115-w1-envthr/harness/pdref.py\", line 978, in render_pdlang_ctx\n    raise RuntimeError(f\"pdlang ctx emit rc={e.returncode}: {S.first_line(e.stderr)}\")\nRuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 4): control that reads a signal is outside the static loadbang schedule\n"
+   },
+   "libpd": {
+    "changes": [
+     [
+      [
+       448,
+       1.0
+      ]
+     ],
+     []
+    ],
+    "prints": [
+     "@63.984 E: 0",
+     "@128.016 E: 0",
+     "@192 E: 0",
+     "@255.984 E: 0",
+     "@320.016 E: 0",
+     "@384 E: 0",
+     "@447.984 E: 0",
+     "@512.016 U: bang",
+     "@512.016 E: 100",
+     "@512.016 T: bang",
+     "@576 E: 100",
+     "@639.984 E: 100",
+     "@704.016 E: 100",
+     "@768 E: 100",
+     "@831.984 E: 100",
+     "@896.016 E: 100",
+     "@960 E: 100",
+     "@1023.98 E: 100",
+     "@1088.02 E: 100",
+     "@1152 E: 100",
+     "@1215.98 E: 100",
+     "@1280.02 E: 100",
+     "@1344 E: 100",
+     "@1407.98 E: 100",
+     "@1472.02 E: 100",
+     "@1536 E: 100",
+     "@1599.98 E: 100",
+     "@1664.02 E: 100",
+     "@1728 E: 100",
+     "@1791.98 E: 100",
+     "@1856.02 E: 100",
+     "@1920 E: 100",
+     "@1983.98 E: 100",
+     "@2048.02 E: 100",
+     "@2112 E: 100",
+     "@2175.98 E: 100",
+     "@2240.02 E: 100",
+     "@2304 E: 100",
+     "@2367.98 E: 100",
+     "@2432.02 E: 100",
+     "@2496 E: 100",
+     "@2559.98 E: 100",
+     "@2624.02 E: 100",
+     "@2688 E: 100",
+     "@2751.98 E: 100",
+     "@2816.02 E: 100",
+     "@2880 E: 100",
+     "@2943.98 E: 100",
+     "@3008.02 E: 100",
+     "@3072 E: 100",
+     "@3135.98 E: 100",
+     "@3200.02 E: 100",
+     "@3264 E: 100",
+     "@3327.98 E: 100",
+     "@3392.02 E: 100",
+     "@3456 E: 100",
+     "@3519.98 E: 100",
+     "@3584.02 E: 100",
+     "@3648 E: 100",
+     "@3711.98 E: 100",
+     "@3776.02 E: 100",
+     "@3840 E: 100",
+     "@3903.98 E: 100",
+     "@3968.02 E: 100",
+     "@4032 E: 100"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     [
+      [
+       448,
+       1.0
+      ]
+     ],
+     []
+    ],
+    "prints": [
+     "@63.984 E: 0",
+     "@128.016 E: 0",
+     "@192 E: 0",
+     "@255.984 E: 0",
+     "@320.016 E: 0",
+     "@384 E: 0",
+     "@447.984 E: 0",
+     "@512.016 U: bang",
+     "@512.016 E: 100",
+     "@512.016 T: bang",
+     "@576 E: 100",
+     "@639.984 E: 100",
+     "@704.016 E: 100",
+     "@768 E: 100",
+     "@831.984 E: 100",
+     "@896.016 E: 100",
+     "@960 E: 100",
+     "@1023.98 E: 100",
+     "@1088.02 E: 100",
+     "@1152 E: 100",
+     "@1215.98 E: 100",
+     "@1280.02 E: 100",
+     "@1344 E: 100",
+     "@1407.98 E: 100",
+     "@1472.02 E: 100",
+     "@1536 E: 100",
+     "@1599.98 E: 100",
+     "@1664.02 E: 100",
+     "@1728 E: 100",
+     "@1791.98 E: 100",
+     "@1856.02 E: 100",
+     "@1920 E: 100",
+     "@1983.98 E: 100",
+     "@2048.02 E: 100",
+     "@2112 E: 100",
+     "@2175.98 E: 100",
+     "@2240.02 E: 100",
+     "@2304 E: 100",
+     "@2367.98 E: 100",
+     "@2432.02 E: 100",
+     "@2496 E: 100",
+     "@2559.98 E: 100",
+     "@2624.02 E: 100",
+     "@2688 E: 100",
+     "@2751.98 E: 100",
+     "@2816.02 E: 100",
+     "@2880 E: 100",
+     "@2943.98 E: 100",
+     "@3008.02 E: 100",
+     "@3072 E: 100",
+     "@3135.98 E: 100",
+     "@3200.02 E: 100",
+     "@3264 E: 100",
+     "@3327.98 E: 100",
+     "@3392.02 E: 100",
+     "@3456 E: 100",
+     "@3519.98 E: 100",
+     "@3584.02 E: 100",
+     "@3648 E: 100",
+     "@3711.98 E: 100",
+     "@3776.02 E: 100",
+     "@3840 E: 100",
+     "@3903.98 E: 100",
+     "@3968.02 E: 100",
+     "@4032 E: 100"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "e5_thr_env_order",
+  "events": [],
+  "host_block": 32,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    [
+     [
+      448,
+      1.0
+     ]
+    ],
+    []
+   ],
+   "prints": [
+    "@64 E: 0",
+    "@128 E: 0",
+    "@192 E: 0",
+    "@256 E: 0",
+    "@320 E: 0",
+    "@384 E: 0",
+    "@448 E: 0",
+    "@512 U: bang",
+    "@512 E: 100",
+    "@512 T: bang",
+    "@576 E: 100",
+    "@640 E: 100",
+    "@704 E: 100",
+    "@768 E: 100",
+    "@832 E: 100",
+    "@896 E: 100",
+    "@960 E: 100",
+    "@1024 E: 100",
+    "@1088 E: 100",
+    "@1152 E: 100",
+    "@1216 E: 100",
+    "@1280 E: 100",
+    "@1344 E: 100",
+    "@1408 E: 100",
+    "@1472 E: 100",
+    "@1536 E: 100",
+    "@1600 E: 100",
+    "@1664 E: 100",
+    "@1728 E: 100",
+    "@1792 E: 100",
+    "@1856 E: 100",
+    "@1920 E: 100",
+    "@1984 E: 100",
+    "@2048 E: 100",
+    "@2112 E: 100",
+    "@2176 E: 100",
+    "@2240 E: 100",
+    "@2304 E: 100",
+    "@2368 E: 100",
+    "@2432 E: 100",
+    "@2496 E: 100",
+    "@2560 E: 100",
+    "@2624 E: 100",
+    "@2688 E: 100",
+    "@2752 E: 100",
+    "@2816 E: 100",
+    "@2880 E: 100",
+    "@2944 E: 100",
+    "@3008 E: 100",
+    "@3072 E: 100",
+    "@3136 E: 100",
+    "@3200 E: 100",
+    "@3264 E: 100",
+    "@3328 E: 100",
+    "@3392 E: 100",
+    "@3456 E: 100",
+    "@3520 E: 100",
+    "@3584 E: 100",
+    "@3648 E: 100",
+    "@3712 E: 100",
+    "@3776 E: 100",
+    "@3840 E: 100",
+    "@3904 E: 100",
+    "@3968 E: 100",
+    "@4032 E: 100"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "error": "RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 4): control that reads a signal is outside the static loadbang schedule",
+    "trace": "r-cycle115/run.py\", line 84, in one\n    v, prints, dropped = P.render_pdlang_ctx(binp, pd, dm, SR, BS, NBLK, nch, [], events, hb,\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/pdlang-loop-worktrees/cycle115-w1-envthr/harness/pdref.py\", line 978, in render_pdlang_ctx\n    raise RuntimeError(f\"pdlang ctx emit rc={e.returncode}: {S.first_line(e.stderr)}\")\nRuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 4): control that reads a signal is outside the static loadbang schedule\n"
+   },
+   "libpd": {
+    "changes": [
+     [
+      [
+       448,
+       1.0
+      ]
+     ],
+     []
+    ],
+    "prints": [
+     "@63.984 E: 0",
+     "@128.016 E: 0",
+     "@192 E: 0",
+     "@255.984 E: 0",
+     "@320.016 E: 0",
+     "@384 E: 0",
+     "@447.984 E: 0",
+     "@512.016 U: bang",
+     "@512.016 E: 100",
+     "@512.016 T: bang",
+     "@576 E: 100",
+     "@639.984 E: 100",
+     "@704.016 E: 100",
+     "@768 E: 100",
+     "@831.984 E: 100",
+     "@896.016 E: 100",
+     "@960 E: 100",
+     "@1023.98 E: 100",
+     "@1088.02 E: 100",
+     "@1152 E: 100",
+     "@1215.98 E: 100",
+     "@1280.02 E: 100",
+     "@1344 E: 100",
+     "@1407.98 E: 100",
+     "@1472.02 E: 100",
+     "@1536 E: 100",
+     "@1599.98 E: 100",
+     "@1664.02 E: 100",
+     "@1728 E: 100",
+     "@1791.98 E: 100",
+     "@1856.02 E: 100",
+     "@1920 E: 100",
+     "@1983.98 E: 100",
+     "@2048.02 E: 100",
+     "@2112 E: 100",
+     "@2175.98 E: 100",
+     "@2240.02 E: 100",
+     "@2304 E: 100",
+     "@2367.98 E: 100",
+     "@2432.02 E: 100",
+     "@2496 E: 100",
+     "@2559.98 E: 100",
+     "@2624.02 E: 100",
+     "@2688 E: 100",
+     "@2751.98 E: 100",
+     "@2816.02 E: 100",
+     "@2880 E: 100",
+     "@2943.98 E: 100",
+     "@3008.02 E: 100",
+     "@3072 E: 100",
+     "@3135.98 E: 100",
+     "@3200.02 E: 100",
+     "@3264 E: 100",
+     "@3327.98 E: 100",
+     "@3392.02 E: 100",
+     "@3456 E: 100",
+     "@3519.98 E: 100",
+     "@3584.02 E: 100",
+     "@3648 E: 100",
+     "@3711.98 E: 100",
+     "@3776.02 E: 100",
+     "@3840 E: 100",
+     "@3903.98 E: 100",
+     "@3968.02 E: 100",
+     "@4032 E: 100"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     [
+      [
+       448,
+       1.0
+      ]
+     ],
+     []
+    ],
+    "prints": [
+     "@63.984 E: 0",
+     "@128.016 E: 0",
+     "@192 E: 0",
+     "@255.984 E: 0",
+     "@320.016 E: 0",
+     "@384 E: 0",
+     "@447.984 E: 0",
+     "@512.016 U: bang",
+     "@512.016 E: 100",
+     "@512.016 T: bang",
+     "@576 E: 100",
+     "@639.984 E: 100",
+     "@704.016 E: 100",
+     "@768 E: 100",
+     "@831.984 E: 100",
+     "@896.016 E: 100",
+     "@960 E: 100",
+     "@1023.98 E: 100",
+     "@1088.02 E: 100",
+     "@1152 E: 100",
+     "@1215.98 E: 100",
+     "@1280.02 E: 100",
+     "@1344 E: 100",
+     "@1407.98 E: 100",
+     "@1472.02 E: 100",
+     "@1536 E: 100",
+     "@1599.98 E: 100",
+     "@1664.02 E: 100",
+     "@1728 E: 100",
+     "@1791.98 E: 100",
+     "@1856.02 E: 100",
+     "@1920 E: 100",
+     "@1983.98 E: 100",
+     "@2048.02 E: 100",
+     "@2112 E: 100",
+     "@2175.98 E: 100",
+     "@2240.02 E: 100",
+     "@2304 E: 100",
+     "@2367.98 E: 100",
+     "@2432.02 E: 100",
+     "@2496 E: 100",
+     "@2559.98 E: 100",
+     "@2624.02 E: 100",
+     "@2688 E: 100",
+     "@2751.98 E: 100",
+     "@2816.02 E: 100",
+     "@2880 E: 100",
+     "@2943.98 E: 100",
+     "@3008.02 E: 100",
+     "@3072 E: 100",
+     "@3135.98 E: 100",
+     "@3200.02 E: 100",
+     "@3264 E: 100",
+     "@3327.98 E: 100",
+     "@3392.02 E: 100",
+     "@3456 E: 100",
+     "@3519.98 E: 100",
+     "@3584.02 E: 100",
+     "@3648 E: 100",
+     "@3711.98 E: 100",
+     "@3776.02 E: 100",
+     "@3840 E: 100",
+     "@3903.98 E: 100",
+     "@3968.02 E: 100",
+     "@4032 E: 100"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   }
+  }
+ },
+ {
+  "probe": "e5_thr_env_order",
+  "events": [],
+  "host_block": 37,
+  "pd": {
+   "create_errors": 0,
+   "changes": [
+    [
+     [
+      448,
+      1.0
+     ]
+    ],
+    []
+   ],
+   "prints": [
+    "@64 E: 0",
+    "@128 E: 0",
+    "@192 E: 0",
+    "@256 E: 0",
+    "@320 E: 0",
+    "@384 E: 0",
+    "@448 E: 0",
+    "@512 U: bang",
+    "@512 E: 100",
+    "@512 T: bang",
+    "@576 E: 100",
+    "@640 E: 100",
+    "@704 E: 100",
+    "@768 E: 100",
+    "@832 E: 100",
+    "@896 E: 100",
+    "@960 E: 100",
+    "@1024 E: 100",
+    "@1088 E: 100",
+    "@1152 E: 100",
+    "@1216 E: 100",
+    "@1280 E: 100",
+    "@1344 E: 100",
+    "@1408 E: 100",
+    "@1472 E: 100",
+    "@1536 E: 100",
+    "@1600 E: 100",
+    "@1664 E: 100",
+    "@1728 E: 100",
+    "@1792 E: 100",
+    "@1856 E: 100",
+    "@1920 E: 100",
+    "@1984 E: 100",
+    "@2048 E: 100",
+    "@2112 E: 100",
+    "@2176 E: 100",
+    "@2240 E: 100",
+    "@2304 E: 100",
+    "@2368 E: 100",
+    "@2432 E: 100",
+    "@2496 E: 100",
+    "@2560 E: 100",
+    "@2624 E: 100",
+    "@2688 E: 100",
+    "@2752 E: 100",
+    "@2816 E: 100",
+    "@2880 E: 100",
+    "@2944 E: 100",
+    "@3008 E: 100",
+    "@3072 E: 100",
+    "@3136 E: 100",
+    "@3200 E: 100",
+    "@3264 E: 100",
+    "@3328 E: 100",
+    "@3392 E: 100",
+    "@3456 E: 100",
+    "@3520 E: 100",
+    "@3584 E: 100",
+    "@3648 E: 100",
+    "@3712 E: 100",
+    "@3776 E: 100",
+    "@3840 E: 100",
+    "@3904 E: 100",
+    "@3968 E: 100",
+    "@4032 E: 100"
+   ]
+  },
+  "pdlang": {
+   "hvcc": {
+    "error": "RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 4): control that reads a signal is outside the static loadbang schedule",
+    "trace": "r-cycle115/run.py\", line 84, in one\n    v, prints, dropped = P.render_pdlang_ctx(binp, pd, dm, SR, BS, NBLK, nch, [], events, hb,\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/pdlang-loop-worktrees/cycle115-w1-envthr/harness/pdref.py\", line 978, in render_pdlang_ctx\n    raise RuntimeError(f\"pdlang ctx emit rc={e.returncode}: {S.first_line(e.stderr)}\")\nRuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 4): control that reads a signal is outside the static loadbang schedule\n"
+   },
+   "libpd": {
+    "changes": [
+     [
+      [
+       448,
+       1.0
+      ]
+     ],
+     []
+    ],
+    "prints": [
+     "@63.984 E: 0",
+     "@128.016 E: 0",
+     "@192 E: 0",
+     "@255.984 E: 0",
+     "@320.016 E: 0",
+     "@384 E: 0",
+     "@447.984 E: 0",
+     "@512.016 U: bang",
+     "@512.016 E: 100",
+     "@512.016 T: bang",
+     "@576 E: 100",
+     "@639.984 E: 100",
+     "@704.016 E: 100",
+     "@768 E: 100",
+     "@831.984 E: 100",
+     "@896.016 E: 100",
+     "@960 E: 100",
+     "@1023.98 E: 100",
+     "@1088.02 E: 100",
+     "@1152 E: 100",
+     "@1215.98 E: 100",
+     "@1280.02 E: 100",
+     "@1344 E: 100",
+     "@1407.98 E: 100",
+     "@1472.02 E: 100",
+     "@1536 E: 100",
+     "@1599.98 E: 100",
+     "@1664.02 E: 100",
+     "@1728 E: 100",
+     "@1791.98 E: 100",
+     "@1856.02 E: 100",
+     "@1920 E: 100",
+     "@1983.98 E: 100",
+     "@2048.02 E: 100",
+     "@2112 E: 100",
+     "@2175.98 E: 100",
+     "@2240.02 E: 100",
+     "@2304 E: 100",
+     "@2367.98 E: 100",
+     "@2432.02 E: 100",
+     "@2496 E: 100",
+     "@2559.98 E: 100",
+     "@2624.02 E: 100",
+     "@2688 E: 100",
+     "@2751.98 E: 100",
+     "@2816.02 E: 100",
+     "@2880 E: 100",
+     "@2943.98 E: 100",
+     "@3008.02 E: 100",
+     "@3072 E: 100",
+     "@3135.98 E: 100",
+     "@3200.02 E: 100",
+     "@3264 E: 100",
+     "@3327.98 E: 100",
+     "@3392.02 E: 100",
+     "@3456 E: 100",
+     "@3519.98 E: 100",
+     "@3584.02 E: 100",
+     "@3648 E: 100",
+     "@3711.98 E: 100",
+     "@3776.02 E: 100",
+     "@3840 E: 100",
+     "@3903.98 E: 100",
+     "@3968.02 E: 100",
+     "@4032 E: 100"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   },
+   "pdlang": {
+    "changes": [
+     [
+      [
+       448,
+       1.0
+      ]
+     ],
+     []
+    ],
+    "prints": [
+     "@63.984 E: 0",
+     "@128.016 E: 0",
+     "@192 E: 0",
+     "@255.984 E: 0",
+     "@320.016 E: 0",
+     "@384 E: 0",
+     "@447.984 E: 0",
+     "@512.016 U: bang",
+     "@512.016 E: 100",
+     "@512.016 T: bang",
+     "@576 E: 100",
+     "@639.984 E: 100",
+     "@704.016 E: 100",
+     "@768 E: 100",
+     "@831.984 E: 100",
+     "@896.016 E: 100",
+     "@960 E: 100",
+     "@1023.98 E: 100",
+     "@1088.02 E: 100",
+     "@1152 E: 100",
+     "@1215.98 E: 100",
+     "@1280.02 E: 100",
+     "@1344 E: 100",
+     "@1407.98 E: 100",
+     "@1472.02 E: 100",
+     "@1536 E: 100",
+     "@1599.98 E: 100",
+     "@1664.02 E: 100",
+     "@1728 E: 100",
+     "@1791.98 E: 100",
+     "@1856.02 E: 100",
+     "@1920 E: 100",
+     "@1983.98 E: 100",
+     "@2048.02 E: 100",
+     "@2112 E: 100",
+     "@2175.98 E: 100",
+     "@2240.02 E: 100",
+     "@2304 E: 100",
+     "@2367.98 E: 100",
+     "@2432.02 E: 100",
+     "@2496 E: 100",
+     "@2559.98 E: 100",
+     "@2624.02 E: 100",
+     "@2688 E: 100",
+     "@2751.98 E: 100",
+     "@2816.02 E: 100",
+     "@2880 E: 100",
+     "@2943.98 E: 100",
+     "@3008.02 E: 100",
+     "@3072 E: 100",
+     "@3135.98 E: 100",
+     "@3200.02 E: 100",
+     "@3264 E: 100",
+     "@3327.98 E: 100",
+     "@3392.02 E: 100",
+     "@3456 E: 100",
+     "@3519.98 E: 100",
+     "@3584.02 E: 100",
+     "@3648 E: 100",
+     "@3711.98 E: 100",
+     "@3776.02 E: 100",
+     "@3840 E: 100",
+     "@3903.98 E: 100",
+     "@3968.02 E: 100",
+     "@4032 E: 100"
+    ],
+    "dropped": 0,
+    "snr": [
+     "inf",
+     "inf"
+    ]
+   }
+  }
+ }
+]

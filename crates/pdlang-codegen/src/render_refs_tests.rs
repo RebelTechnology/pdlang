@@ -1,4 +1,4 @@
-//! The committed render-ABI refs of hvcc's `test-osc.pd` (`harness/testdata/pdlang_render*`), byte for byte.
+//! The committed render-ABI refs of hvcc's `test-osc.pd` (`crates/pdlang-codegen/testdata/render-refs/pdlang_render*`), byte for byte.
 //!
 //! Each test builds the patch as `pdlang render-emit-mul{,-wasm,-arm} test-osc.pd <o> <ll> -fcompat=hvcc
 //! --host-receive-all -O0` does (`crates/pdlang-driver/src/lib.rs` `render_emit_mul`): the same
@@ -101,8 +101,8 @@ fn render_refs_native_ll() {
     let (ll, _) = emit(Target::Native, "native");
     same(
         ll.as_bytes(),
-        include_bytes!("../../../harness/testdata/pdlang_render.ll"),
-        "harness/testdata/pdlang_render.ll",
+        include_bytes!("../testdata/render-refs/pdlang_render.ll"),
+        "crates/pdlang-codegen/testdata/render-refs/pdlang_render.ll",
     );
 }
 
@@ -111,13 +111,13 @@ fn render_refs_wasm32_ll_and_object() {
     let (ll, obj) = emit(Target::Wasm, "wasm");
     same(
         ll.as_bytes(),
-        include_bytes!("../../../harness/testdata/pdlang_render_wasm.ll"),
-        "harness/testdata/pdlang_render_wasm.ll",
+        include_bytes!("../testdata/render-refs/pdlang_render_wasm.ll"),
+        "crates/pdlang-codegen/testdata/render-refs/pdlang_render_wasm.ll",
     );
     same(
         &obj,
-        include_bytes!("../../../harness/testdata/pdlang_render_wasm.o"),
-        "harness/testdata/pdlang_render_wasm.o",
+        include_bytes!("../testdata/render-refs/pdlang_render_wasm.o"),
+        "crates/pdlang-codegen/testdata/render-refs/pdlang_render_wasm.o",
     );
 }
 
@@ -126,12 +126,12 @@ fn render_refs_thumbv7em_ll_and_object() {
     let (ll, obj) = emit(Target::Arm, "arm");
     same(
         ll.as_bytes(),
-        include_bytes!("../../../harness/testdata/pdlang_render_arm.ll"),
-        "harness/testdata/pdlang_render_arm.ll",
+        include_bytes!("../testdata/render-refs/pdlang_render_arm.ll"),
+        "crates/pdlang-codegen/testdata/render-refs/pdlang_render_arm.ll",
     );
     same(
         &obj,
-        include_bytes!("../../../harness/testdata/pdlang_render_arm.o"),
-        "harness/testdata/pdlang_render_arm.o",
+        include_bytes!("../testdata/render-refs/pdlang_render_arm.o"),
+        "crates/pdlang-codegen/testdata/render-refs/pdlang_render_arm.o",
     );
 }

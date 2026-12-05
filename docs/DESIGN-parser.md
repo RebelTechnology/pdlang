@@ -962,7 +962,7 @@ table.
   and comma operator. The 47 function names with their arity; more than 100 variables (hvcc's `MAX_EXPR_ARGS`) refused.
   Unit tests (`expr::tests`): every adjacent level pair of both profiles, associativity, `a < b <= c` per profile, every
   function and its arity error, every error class with its position, and all 155 corpus boxes
-  (`harness/testdata/ctlexpr-cycle136/expr_boxes.txt`: 76 `expr`, 79 `expr~`) parse.
+  (`crates/pdlang-front/testdata/ctlexpr-cycle136/expr_boxes.txt`: 76 `expr`, 79 `expr~`) parse.
 * **Control `expr`, hvcc mode** (`crates/pdlang-front/src/expr/cfold.rs`, `crates/pdlang-control/src/control/ctlexpr.rs`): hvcc compiles the box as ONE C++
   expression returning `float` [H24], so the compile-time fold reproduces C's typing: `int` / `float` / `double` values,
   the usual arithmetic conversions, integer `/` and `%`, `int`-valued comparisons and logic, short-circuit `&&` / `||`,
@@ -972,7 +972,7 @@ table.
   0..31), an int-only operator on a float (hvcc's C build fails), `fmaxf` / `fminf` of a +0 / -0 pair, `copysign` from a
   NaN, and a NaN result a receiver could observe (only another `expr`, a comparison / `&&` / `||` binop or a `__var`
   passing on to one may receive it; hvcc's own native and emcc builds print `-nan` / `nan` differently on 4 of hvcc's 7
-  NaN vectors: `harness/testdata/ctlexpr-cycle136/nan_signs.txt`). Inlets and outlets as pd2hv: the inlet count is the
+  NaN vectors: `crates/pdlang-front/testdata/ctlexpr-cycle136/nan_signs.txt`). Inlets and outlets as pd2hv: the inlet count is the
   largest variable (at least 1), a `\;` box is split into one object per expression in REVERSED order (outlet j carries
   expression n-1-j; the split objects fire j = 0, 1, ...), `cExpr_onMessage`'s inlet rules. Only the static loadbang
   instant folds an `expr`: one reached from a `del` dispatch, on the timed schedule or in a patch only the run-time

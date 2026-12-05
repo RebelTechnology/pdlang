@@ -279,12 +279,12 @@ fn multi_expression_boxes_split_at_escaped_semicolons() {
 }
 
 /// Every expr / expr~ box of the corpus parses with its profile
-/// (harness/testdata/ctlexpr-cycle136/expr_boxes.txt, written by expr_boxes.py).
+/// (crates/pdlang-front/testdata/ctlexpr-cycle136/expr_boxes.txt, written by expr_boxes.py).
 #[test]
 fn corpus_boxes_parse() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../harness/testdata/ctlexpr-cycle136/expr_boxes.txt"
+        "/testdata/ctlexpr-cycle136/expr_boxes.txt"
     );
     let text = std::fs::read_to_string(path).expect("expr_boxes.txt");
     let mut n = [0usize; 2];

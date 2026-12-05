@@ -19,7 +19,7 @@ use std::rc::Rc;
 // math, two true FMAs) and the plain `build_float_mul` (0 fast-math, C2). NO new
 // DSP kernel is invented; NO fast-math flags. For `test-osc.pd` the walk emits
 // the IR of the original hand-built osc~/dac~ builder (deleted in cycle 43; its
-// output is the committed `harness/testdata/pdlang_render*` refs, checked byte for
+// output is the committed `crates/pdlang-codegen/testdata/render-refs/pdlang_render*` refs, checked byte for
 // byte by `crate::render_refs_tests`).
 // ===========================================================================
 
