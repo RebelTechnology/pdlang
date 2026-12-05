@@ -1237,7 +1237,7 @@ message is sent to the index of its receiver's entry (`notein`: the floats note,
 `__hv_notein`). Every host in the tree sends through `pdlang_send`: the suite's `tests/host.c` (an event by name to its
 entry's index, an event by hvcc hash to the index of the input entry with that hash, one whose hash no entry has skipped
 and counted on stderr, as hvcc drops it), `harness/pdlang_param_shim.c`, `harness/pdlang_midi_shim.c`,
-`harness/owl/pdlang_owl_shim.c` and `harness/bench_pd_driver.c` (each `send <hash>` line to the index of the input entry
+`harness/owl/pdlang_owl_shim.c` and the loop repo's `pdlang-tools/bench/bench_pd_driver.c` (each `send <hash>` line to the index of the input entry
 with that hash, looked up in the descriptor's hash field, so their Python drivers still write hashes; the bench driver
 once after `pdlang_init`, outside its clock) and `examples/host-c/main.c` (by the index of its `Freq` entry, once through
 `pdlang_send` and once through the `pdlang_send_message` wrapper). The OWL wrapper (`PdlangPatch.cpp`, the operator's,

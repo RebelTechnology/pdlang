@@ -5,11 +5,20 @@
 > "faster/slower" claim** — that is a cycle-6+ conclusion (charter G4) this
 > instrument will adjudicate. The numbers below are raw instrumentation output.
 
+The bench scripts live in the loop repo, not in this tree: `pdlang-tools/bench/` (`bench_pd.py`, `bench_fm.py`,
+`bench_pd_driver.c`, `test_bench_pd.py` and its `README.md`; `../loop/pdlang-tools/bench` beside a session's pdlang
+worktree). Every `pdlang-tools/bench/...` path below, and every bare `bench_pd.py` / `bench_fm.py` /
+`bench_pd_driver.c`, names that directory; until 8549208c they were `harness/<file>` in this tree
+(`git show 8549208c:harness/bench_pd.py`), which is where the commands of the older sections ran them from.
+`bash ci/gate.sh bench` runs them with `PDLANG_BENCH_SRC` set to that directory (`ci/README.md` "Inputs"):
+
+    PDLANG_BENCH_SRC="$(realpath ../loop/pdlang-tools/bench)" bash ci/gate.sh bench
+
 ## What it measures
 
 This section and the next three describe the first instrument, `harness/bench.sh` with
-`harness/bench_driver.c` and `harness/bench_shim.c`, which `ci/run.sh bench` no longer runs (it runs
-`bench_pd.py` and `bench_fm.py`, below) and which are deleted; they stay readable as
+`harness/bench_driver.c` and `harness/bench_shim.c`, which `ci/run.sh bench` no longer runs (it runs the loop
+repo's `pdlang-tools/bench/bench_pd.py` and `bench_fm.py`, below) and which are deleted; they stay readable as
 `git show 3539ec72:harness/bench.sh` (and `bench_driver.c`, `bench_shim.c`). It timed the
 **steady-state render loop** of `test-osc.pd`
 (`osc~ -> dac~`) on both engines and reported **ns/sample** and **reference-TSC
@@ -67,7 +76,7 @@ mismatched work.
 
 The instrument ran as `harness/bench.sh 50 200` (warmup, reps) from a worktree of 3539ec72; exit 0 on a
 clean run, non-zero **only** on a harness error (build/link/geometry/hvcc failure). Today's
-`ci/run.sh bench` runs `bench_pd.py` and `bench_fm.py` (the later sections).
+`ci/run.sh bench` runs the loop repo's `pdlang-tools/bench/bench_pd.py` and `bench_fm.py` (the later sections).
 
 ## Cycle-5 baseline numbers
 
@@ -236,7 +245,7 @@ default. This is a measurement only (D19: tracked, not blocked). It makes no cla
 
 ### Method
 
-`harness/bench_pd.py` with one driver, `harness/bench_pd_driver.c`, compiled once per engine (`-DBENCH_ENGINE=1|2|3`):
+`pdlang-tools/bench/bench_pd.py` with one driver, `pdlang-tools/bench/bench_pd_driver.c`, compiled once per engine (`-DBENCH_ENGINE=1|2|3`):
 
 | column | what is timed |
 |---|---|
@@ -259,7 +268,7 @@ default. This is a measurement only (D19: tracked, not blocked). It makes no cla
 One command from a fresh shell, at the repo root. It re-execs itself in the pinned image through `ci/container.sh` and runs `cargo build`:
 
 ```
-python3 harness/bench_pd.py            # options: --rounds 11 --inner 5 --warmup 2 --nblk 750 --only <row>
+python3 pdlang-tools/bench/bench_pd.py            # options: --rounds 11 --inner 5 --warmup 2 --nblk 750 --only <row>
 ```
 
 It wrote `35ea9b65:harness/evidence/pdbench-cycle107/bench_pd.log` (the table below, the failures and the `rintf` lines) and `bench_pd.json` (every round). Run time: 80 s for 18 rows. Since cycle 112 the default `--log` / `--json` are under `35ea9b65:harness/evidence/pdlangbench-cycle112/`, and every pdlang column passes its `-fcompat=` mode explicitly (see the cycle-112 section below).
@@ -332,8 +341,8 @@ for the per-sample `osc~` split, `lrint_small_nonneg_i32` in `crates/pdlang-code
 and byte-identical on 180 libpd-mode renders (141 rows). Details, commands and the per-row table: `35ea9b65:harness/evidence/pdcost-cycle108/RESULTS.md`.
 
 ```
-python3 harness/bench_pd.py --bin <master pdlang> --log 35ea9b65:harness/evidence/pdcost-cycle108/bench_master.log --json <json>
-python3 harness/bench_pd.py --bin <branch pdlang> --log 35ea9b65:harness/evidence/pdcost-cycle108/bench_branch.log --json <json>
+python3 pdlang-tools/bench/bench_pd.py --bin <master pdlang> --log 35ea9b65:harness/evidence/pdcost-cycle108/bench_master.log --json <json>
+python3 pdlang-tools/bench/bench_pd.py --bin <branch pdlang> --log 35ea9b65:harness/evidence/pdcost-cycle108/bench_branch.log --json <json>
 ```
 
 | row | libpd-mode ns/s master / branch | pd/hvcc-mode | ARM .text pd (object) | `rintf` calls |
@@ -355,7 +364,7 @@ python3 harness/bench_pd.py --bin <branch pdlang> --log 35ea9b65:harness/evidenc
 ## What libpd mode's `osc~` cost is made of (cycle 109)
 
 Measurement only (no compiler change): five variants of master's libpd-mode `osc~`, each removing or replacing one part, benched
-with `harness/bench_pd.py` on 4 rows. Details, patches, commands and logs: `35ea9b65:harness/evidence/pdcost-cycle109/RESULTS.md`.
+with `pdlang-tools/bench/bench_pd.py` on 4 rows. Details, patches, commands and logs: `35ea9b65:harness/evidence/pdcost-cycle109/RESULTS.md`.
 
 | row | libpd mode (master) | no block-end rounding (v1) | exact i64 split (v3) | 1-word phase + Pd table (v5) | hvcc mode |
 |---|---|---|---|---|---|
@@ -378,7 +387,7 @@ beyond the numbers below (C6). Evidence: `35ea9b65:harness/evidence/pdlangbench-
 
 ### Method
 
-As in the cycle-107 section, with two changes to `harness/bench_pd.py`:
+As in the cycle-107 section, with two changes to `pdlang-tools/bench/bench_pd.py`:
 
 - **Every pdlang column names its mode (D112).** The columns are `pdlang -c -fcompat=hvcc` (pdlang-hvcc, with hvcc's
   pinned noise seeds), `-fcompat=libpd` (pdlang-pd) and `-fcompat=pdlang` (pdlang-pdlang, new), native and
@@ -397,7 +406,7 @@ the bench's rows the two modes emit **byte-identical objects**: 30 of 30 native 
 ### Command
 
 ```
-python3 harness/bench_pd.py --log 35ea9b65:harness/evidence/pdlangbench-cycle112/bench_pd.run<i>.log \
+python3 pdlang-tools/bench/bench_pd.py --log 35ea9b65:harness/evidence/pdlangbench-cycle112/bench_pd.run<i>.log \
     --json 35ea9b65:harness/evidence/pdlangbench-cycle112/bench_pd.run<i>.json        # i = 1, 2, 3, one after the other
 python3 35ea9b65:harness/evidence/pdlangbench-cycle112/spread.py                    # run-to-run spread -> spread.md
 ```
@@ -473,7 +482,7 @@ snr below equals the cycle-112 table's, and the full gate's audio legs hold (RES
 ### Command
 
 ```
-python3 harness/bench_pd.py --bin <pdlang> --log <log> --json <json>                 # 3 runs per binary
+python3 pdlang-tools/bench/bench_pd.py --bin <pdlang> --log <log> --json <json>                 # 3 runs per binary
 bash ci/container.sh run python3 35ea9b65:harness/evidence/midend-cycle113/bench_fm.py --bin <pdlang> --log <log> --json <json>   # 2 runs
 python3 35ea9b65:harness/evidence/midend-cycle113/summarize.py bench_pd 3     # -> bench_pd.summary.md (and bench_fm 2)
 ```
@@ -634,7 +643,7 @@ the same before and after (`bench_fm.before.run1.json`).
 
 Deliverable D3 (G4: hvcc mode no slower and no larger than hvcc). This section only measures; nothing was
 optimised and the compiler is unchanged (C3): the pdlang binary is a release build of master 9fe0eb4e's code. What
-changed is the bench (`harness/bench_pd.py`, `harness/bench_pd_driver.c`, the new `harness/bench_fm.py`):
+changed is the bench (`pdlang-tools/bench/bench_pd.py`, `pdlang-tools/bench/bench_pd_driver.c`, the new `pdlang-tools/bench/bench_fm.py`):
 
 - It builds pdlang with `cargo build --release` unless `--debug` or `--bin` says otherwise, and writes its log and
   json to `$SCRATCH_DIR/bench/` unless `--log` / `--json` name a file.
@@ -644,7 +653,7 @@ changed is the bench (`harness/bench_pd.py`, `harness/bench_pd_driver.c`, the ne
   cycle 114 only a top-level `noise~` got a seed, so FascinationMachineII-V (whose `noise~` / `random` are in
   abstractions) and `speed/test-00/01/02-fire` (`random`) were refused in hvcc mode for want of a seed, not by the
   compiler. All of them now build in hvcc mode.
-- `harness/bench_fm.py` runs the same row code on FascinationMachineI..V.pd (`$PDLANG_FM_SRC`). FascinationMachineV's
+- `pdlang-tools/bench/bench_fm.py` runs the same row code on FascinationMachineI..V.pd (`$PDLANG_FM_SRC`). FascinationMachineV's
   host parameters (Birds, Tweetiness, Intensity) are driven by the full gate's event list
   (`harness/testdata/fm8-cycle72/FascinationMachineV.events.txt`, 8 sends over 400 x 512 samples), replayed in every
   render: pdlang through `pdlang_send_message` and hvcc through `hv_sendMessageToReceiverV`, both with the event's
@@ -909,7 +918,7 @@ readings: `35ea9b65:harness/evidence/hvqueue-cycle121/RESULTS.md`.
     bash ci/gate.sh bench
 
 `$M` is master e2b68b81's release pdlang and `$B` the branch's. bench_acid.py links each `pdlang -c` object into
-harness/bench_pd_driver.c (gcc -O2) and replays K `Channel-A 0.5` host messages before each 64-frame block.
+pdlang-tools/bench/bench_pd_driver.c (gcc -O2) and replays K `Channel-A 0.5` host messages before each 64-frame block.
 
 ### ACID_Groovebox, native x86-64 ns/sample and the cost of a host message
 
@@ -946,7 +955,7 @@ column:
 - Without host input ACID costs the same (27.53 ns/sample). A host message costs 13.6x less at K = 1.
 - `pdlang_q_ins` / `pdlang_q_unlink` are `noinline`. Inlined into every delay slot of every clear, they made FMIII
   39322 B (> hvcc's 38800). Out of line, ACID pays +288 B of `.text`.
-- FascinationMachine hvcc mode, native ns/sample, master (`python3 harness/bench_fm.py --bin $M --rounds 5`) ->
+- FascinationMachine hvcc mode, native ns/sample, master (`python3 pdlang-tools/bench/bench_fm.py --bin $M --rounds 5`) ->
   branch (the gate run): FMI 42.56 -> 22.04, FMII 68.16 -> 46.23, FMIII 63.11 -> 31.61, FMIV 51.55 -> 21.29, FMV
   57.60 -> 57.58. The O(N) pop scan and first-free searches were up to half of FM's time. FMV has the fewest queue
   nodes and does not move.
@@ -964,11 +973,11 @@ cycle-116 Arm search re-roll is removed (no search left to re-roll). Full eviden
 
     ci/container.sh run python3 35ea9b65:harness/evidence/pdqueue-cycle122/bench_acid.py --base $M --new $P --variants scan,scanb,list,hint --out DIR --rounds 11
     ci/container.sh run python3 35ea9b65:harness/evidence/pdqueue-cycle122/bench_acid.py --base $M --new $B --out DIR --rounds 11
-    python3 harness/bench_fm.py --bin $M --rounds 5; python3 harness/bench_fm.py --bin $B --rounds 5
+    python3 pdlang-tools/bench/bench_fm.py --bin $M --rounds 5; python3 pdlang-tools/bench/bench_fm.py --bin $B --rounds 5
     bash ci/gate.sh bench
 
 `$M` is master 808122a6's release pdlang. `$P` is the prototype (commit 9aef97a9, variants behind `PDLANG_PDQ`) and
-`$B` the branch. The host program is harness/bench_pd_driver.c (gcc -O2) with K `Channel-A 0.5` host messages
+`$B` the branch. The host program is pdlang-tools/bench/bench_pd_driver.c (gcc -O2) with K `Channel-A 0.5` host messages
 before each 64-frame block.
 
 ### ACID_Groovebox, native x86-64 ns/sample and the cost of a host message
@@ -1024,7 +1033,7 @@ compared and the logs: `35ea9b65:harness/evidence/pdclock-cycle123/RESULTS.md`.
 
     ci/container.sh run python3 35ea9b65:harness/evidence/pdqueue-cycle122/bench_acid.py --base $M --new $B --out DIR --rounds 11
     ci/container.sh run sh 35ea9b65:harness/evidence/pdclock-cycle123/mca.sh pdlang $M $B DIR
-    ci/container.sh run python3 harness/bench_fm.py --bin <pdlang> --rounds 5
+    ci/container.sh run python3 pdlang-tools/bench/bench_fm.py --bin <pdlang> --rounds 5
 
 ### ACID_Groovebox, pdlang mode, master -> branch
 
@@ -1066,7 +1075,7 @@ their own sample, and everything the patch schedules runs on Pd's tick rule on t
 
     ci/container.sh run python3 35ea9b65:harness/evidence/pdqueue-cycle122/bench_acid.py --base $M --new $B --out DIR --rounds 11
     ci/container.sh run sh 35ea9b65:harness/evidence/pdclock-cycle123/mca.sh pdlang $M $B DIR
-    ci/container.sh run python3 harness/bench_fm.py --bin <pdlang> --rounds 5
+    ci/container.sh run python3 pdlang-tools/bench/bench_fm.py --bin <pdlang> --rounds 5
 
 ### ACID_Groovebox, pdlang mode, master -> branch
 

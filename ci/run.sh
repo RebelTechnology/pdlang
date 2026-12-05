@@ -15,8 +15,9 @@
 #                     # fm-gate and plib-gate, in that order (hvcc mode's expected
 #                     # refusals are the tests leg's `refused` rows, tests/cases/hvrefused.mk; mainline hvcc's
 #                     # supported.md rows its tests/cases/hvscope.mk rows)
-#   ci/run.sh bench   # harness/bench_pd.py + harness/bench_fm.py on a release pdlang (each mode vs hvcc -O2
-#                     # and libpd) -- NUMBERS, not a pass/fail; exits non-zero only on a harness error
+#   ci/run.sh bench   # the loop repo's pdlang-tools/bench (mounted from PDLANG_BENCH_SRC): its self-test, then
+#                     # bench_pd.py + bench_fm.py on a release pdlang (each mode vs hvcc -O2 and libpd) -- NUMBERS,
+#                     # not a pass/fail; exits non-zero only on a missing mount or a harness error
 #   ci/run.sh fm [fm_report.py args]
 #                     # REPORT-ONLY, NOT in `full`: harness/fm_report.py, one line per FascinationMachine
 #                     # top-level patch (hvcc result + pdlang first refusal or parity result)
@@ -38,10 +39,6 @@
 #   ci/run.sh plibpd [plibpd.py args]
 #                     # REPORT-ONLY: harness/plibpd.py, the gated OWL library patches in vanilla Pd vs pdlang,
 #                     # both driven with plib's events + audio input (default --mode libpd)
-#   ci/run.sh variants [variants.py args] SPEC.py...
-#                     # NOT in `full`: cargo build + harness/variants.py, Pd-equivalent edited copies of a row
-#                     # (spec files: harness/variant-specs/) vs the row, per pd mode; FAILS when a variant changed
-#                     # Pd's render or trace (or a spec's replacement count is wrong). Results: <work>/results.txt
 #   ci/run.sh plibpd-gate [--baseline FILE]
 #                     # cargo build + `full`'s driven OWL library leg per mode of PDREF_GATE_MODES; FAILS on
 #                     # a fallen row, a broken trace, a new error or a missing row vs harness/baselines/plibpd-<mode>.json
@@ -193,7 +190,6 @@ quick () {
   python3 "$HARNESS/test_sweep_fma.py" || fail "harness/test_sweep_fma.py failed"
   say "harness self-test (harness/test_pdref.py: pdref.py's band / summary / closer-to-pd functions, cycle 103)"
   python3 "$HARNESS/test_pdref.py" || fail "harness/test_pdref.py failed"
-  python3 "$HARNESS/test_bench_pd.py" || fail "harness/test_bench_pd.py failed"  # bench_pd.py's pure helpers
   say "harness self-test (harness/test_pdcheck.py: pdcheck.py's verdicts on a fake pdlang that panics / refuses / hangs, cycle 106)"
   python3 "$HARNESS/test_pdcheck.py" || fail "harness/test_pdcheck.py failed"
   python3 "$HARNESS/test_ext_descgen.py" || fail "harness/test_ext_descgen.py failed"
@@ -203,8 +199,6 @@ quick () {
   python3 "$HARNESS/test_plibpd.py" || fail "harness/test_plibpd.py failed"
   say "harness self-test (harness/test_fmpd.py: the FascinationMachine vs libpd leg's row verdicts + comparator, cycle 130)"
   python3 "$HARNESS/test_fmpd.py" || fail "harness/test_fmpd.py failed"
-  say "harness self-test (harness/test_variants.py: variants.py's replacement count + Pd-identical checks, library never written, cycle 131)"
-  python3 "$HARNESS/test_variants.py" || fail "harness/test_variants.py failed"
   say "harness self-test (harness/test_irdiff_mode.sh: irdiff_mode.sh's stderr compare on fake pdlang binaries + its library-prefix selector)"
   sh "$HARNESS/test_irdiff_mode.sh" || fail "harness/test_irdiff_mode.sh failed"
   say "harness self-test (harness/test_mkprobe.py: mkprobe.py rebuilds six committed probes from specs, one with an #A record, one with an array, two with sub-patches, + the \$<n>, comma and semicolon escapes, raw records' box indices, sub-patch ports and its errors; a comma box and a raw-record probe read back through the debug pdlang)"
@@ -282,19 +276,32 @@ full () {
   say "full tier: PASS (quick corpus sweep passes, its wasm32 runs and ARM links among its rows; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; every check of the compliance test suite (tests/: expr~, fexpr~, control expr (expr~ and control expr in hvcc mode vs hvcc's own C too, native and wasm32, a thumbv7em link) and the table signal objects tabread~ / tabread4~ / tabwrite~ / tabosc4~ / tabplay~, value / v, switch~, the array subcommands, run-time tables, constant set / symbol re-targets, route with symbol arguments, tabsend~ / tabreceive~, vsnapshot~, print~, delread~'s delay time and live control in reblocked canvases, the built-in C externals lrshift~ / bob~ / choice and loop~ compiled from a descriptor loaded with --ext-path vs libpd, and hvcc-mode tabread~ / tabread4~, tabwrite~, tabosc4~, the cyclone signal objects, host MIDI input and output, and host parameters, their descriptors and the run-time control they drive vs hvcc's own C, and the maths objects' -fmath=host builds with the libm map, byte for byte the default build's render, and every box vanilla Pd 0.56-5 creates compiled or refused per mode as harness/forms/vanilla-0.56-5.tsv says (tests/cases/vanilla.mk), among its rows, and the C externals library of externals/build.sh for native, wasm32 and thumbv7em linked with its lrshift~ / choice patches, natively, on wasm32 under wasmtime bit for bit the native render, and for thumbv7em with the OWL flags, its -emit-header naming the library and the setup symbols) passes, and so do the library's own checks (make -C tests extlib: no stdio, heap or syscall reference in the arm library, its shim state and pools, the shim's formatter); FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc)"
 }
 
-# bench tier: MEASUREMENT, not a pass/fail gate. harness/bench_pd.py (hvcc speed patches + kernel
-# rows) and harness/bench_fm.py (FascinationMachine I-V), each pdlang mode vs hvcc -O2 and libpd,
-# thumbv7em .text, on a release pdlang; logs / json in $SCRATCH_DIR/bench/. Fails only on a
+# bench tier: MEASUREMENT, not a pass/fail gate. The bench lives in the loop repo's pdlang-tools/bench,
+# mounted read-only by ci/container.sh from PDLANG_BENCH_SRC (ci/README.md "Inputs"), and measures this
+# tree (its harness modules and testdata, found through PDLANG_TREE): bench_pd.py (hvcc speed patches + kernel
+# rows) and bench_fm.py (FascinationMachine I-V), each pdlang mode vs hvcc -O2 and libpd, thumbv7em .text,
+# on a release pdlang; logs / json in $SCRATCH_DIR/bench/. Fails on a missing mount, its self-test or a
 # harness error, never on a number. BENCH_ARGS: extra options for both.
 bench () {
+  local b="${PDLANG_BENCH_SRC:-}"
   versions
+  say "bench tier: the bench scripts' mount"
+  [ -n "$b" ] && [ -d "$b" ] \
+    || fail "bench: the bench scripts are not mounted: set PDLANG_BENCH_SRC to the host path of the loop repo's pdlang-tools/bench (ci/container.sh mounts it read-only)"
+  [ -f "$b/bench_pd.py" ] && [ -f "$b/bench_fm.py" ] && [ -f "$b/test_bench_pd.py" ] \
+    || fail "bench: $b (PDLANG_BENCH_SRC) has no bench_pd.py, bench_fm.py and test_bench_pd.py"
+  echo "bench: PDLANG_BENCH_SRC is mounted at $b"
+  cd "$ROOT" || fail "no repo root"
+  export PDLANG_TREE="$ROOT"
+  say "bench self-test ($b/test_bench_pd.py: bench_pd.py's pure helpers and file layout)"
+  python3 "$b/test_bench_pd.py" || fail "bench: test_bench_pd.py failed"
   say "bench tier: bench_pd.py + bench_fm.py (pdlang hvcc/libpd/pdlang mode vs hvcc -O2 and the libpd library) — MEASUREMENT, not a claim"
   cargo build --release -q || fail "cargo build --release failed"
   local rbin="$CARGO_TARGET_DIR/release/pdlang"
   # shellcheck disable=SC2086
-  python3 "$HARNESS/bench_pd.py" --bin "$rbin" ${BENCH_ARGS:-} || fail "bench_pd.py harness error"
+  python3 "$b/bench_pd.py" --bin "$rbin" ${BENCH_ARGS:-} || fail "bench_pd.py harness error"
   # shellcheck disable=SC2086
-  python3 "$HARNESS/bench_fm.py" --bin "$rbin" ${BENCH_ARGS:-} || fail "bench_fm.py harness error"
+  python3 "$b/bench_fm.py" --bin "$rbin" ${BENCH_ARGS:-} || fail "bench_fm.py harness error"
   # "tier: PASS" = both harnesses ran (ci/logsum.py shows it); the numbers are never a verdict
   say "bench tier: PASS (both benches ran; numbers above and in $SCRATCH_DIR/bench/ are report-only — no perf claim, C6)"
 }
@@ -525,28 +532,6 @@ plibpd () {
   echo "plibpd tier wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "plibpd: rc=$rc (2 = runner error, 1 = a --baseline gate failure)"
   say "plibpd tier: done"
-}
-
-# Pd-equivalent variants: harness/variants.py renders a row and each spec's edited copy
-# (harness/variant-specs/*.py) in Pd and pdlang per pd mode; a variant's SNR counts only when Pd is unchanged.
-variants () {
-  local t0 rc
-  t0=$(date +%s)
-  versions
-  cd "$SRC" || fail "cannot cd to $SRC"
-  say "cargo build"
-  cargo build || fail "cargo build failed"
-  BIN="$CARGO_TARGET_DIR/debug/pdlang"
-  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
-  cd "$ROOT" || fail "no repo root"
-  say "variants self-test (harness/test_variants.py)"
-  python3 "$HARNESS/test_variants.py" || fail "harness/test_variants.py failed"
-  say "variants: harness/variants.py (Pd-equivalent edited copies vs the row, vanilla Pd vs pdlang)"
-  python3 "$HARNESS/variants.py" --bin "$BIN" --work "$SCRATCH_DIR/pdlang_variants" "$@"
-  rc=$?
-  echo "variants tier wall time: $(( $(date +%s) - t0 )) s"
-  [ $rc -eq 0 ] || fail "variants: rc=$rc (1 = a variant changed Pd or has no SNR, 2 = a spec or runner error)"
-  say "variants tier: PASS (results: $SCRATCH_DIR/pdlang_variants/results.txt unless --work)"
 }
 
 pdcheck () {
@@ -1021,7 +1006,6 @@ case "${1:-}" in
   pdref) shift; pdref "$@" ;;
   pdref-gate) shift; pdref_gate "$@" ;;
   plibpd) shift; plibpd "$@" ;;
-  variants) shift; variants "$@" ;;
   plibpd-gate) shift; plibpd_gate "$@" ;;
   fmpd-gate) shift; fmpd_gate "$@" ;;
   pdcheck) shift; pdcheck "$@" ;;
@@ -1031,5 +1015,5 @@ case "${1:-}" in
   cyclone-ext) shift; cyclone_ext "$@" ;;
   inexact) shift; inexact "$@" ;;
   inexact-gate) shift; inexact_gate "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|example|sweep [sweep.py args]|tests|cyclone-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|example|sweep [sweep.py args]|tests|cyclone-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate}" >&2; exit 2 ;;
 esac

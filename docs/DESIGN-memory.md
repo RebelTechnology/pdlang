@@ -229,7 +229,7 @@ At e9cd8f9e (`crates/pdlang-codegen/src/lower/` unless a path is given). "-> X" 
 | `delay.rs` | `pd_size_ir`, `pd_head_ir`, `pd_vd_ir` | Pd's delay size / head in init, vd~'s read through `v.buf` | unchanged (they get the buffer pointer) |
 | `build.rs` (doc comment near line 97), `docs/STATE-ABI.md` | the ctx ABI's documentation | | the block table section, the per-block layout |
 | `crates/pdlang-driver/src/driver/header.rs` | `generate` | the C header of the exports | 3.4 |
-| host side: `examples/host-c/main.c`, `harness/pdlang_ctx_shim.c`, `harness/pdlang_param_shim.c`, `harness/pdlang_print_shim.c`, `harness/pdlang_midi_shim.c`, `harness/pdlang_ctx_shim_wasm.c`, `harness/bench_pd_driver.c`, `harness/owl/pdlang_owl_shim.c`, `devx/hosts/host_pdlang.c` | allocate `pdlang_ctx_size()` and call `pdlang_init` | unchanged (wrapper); one shim gains a block-placing mode for the self-check (B2), the OWL shim allocates per block (B6) |
+| host side: `examples/host-c/main.c`, `harness/pdlang_ctx_shim.c`, `harness/pdlang_param_shim.c`, `harness/pdlang_print_shim.c`, `harness/pdlang_midi_shim.c`, `harness/pdlang_ctx_shim_wasm.c`, the loop repo's `pdlang-tools/bench/bench_pd_driver.c`, `harness/owl/pdlang_owl_shim.c`, `devx/hosts/host_pdlang.c` | allocate `pdlang_ctx_size()` and call `pdlang_init` | unchanged (wrapper); one shim gains a block-placing mode for the self-check (B2), the OWL shim allocates per block (B6) |
 
 ## 5. Measurements
 
