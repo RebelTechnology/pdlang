@@ -206,11 +206,56 @@ pub(super) struct RFrame {
     pub(super) assume: Vec<(RQ, R)>,
     /// Pass 1's memo while a flat body sets it aside (`QSim::loop_attempt`): the procs the code before it calls.
     pub(super) stash: Option<super::QMemo>,
+    /// The answers already found about the end of [`RFrame::caller`] (continuing below the frame), by (question,
+    /// [`Res::depth`]), each with the answers it gave across proc frames ([`Res::log`]), kept across questions
+    /// ([`Res::at_frame`]). The caller's statements, the frames below and the procs their calls name do not change
+    /// while the frame lives, so the answer does not either.
+    seen: RefCell<HashMap<(RQ, usize), Sub>>,
+}
+
+/// An answer and the answers it gave across proc frames (each (frame, question) once, the first answer kept).
+type Sub = (R, Vec<(usize, RQ, R)>);
+
+/// The entries of `log` with the first answer of each (frame, question) only, in order.
+fn dedup(log: &[(usize, RQ, R)]) -> Vec<(usize, RQ, R)> {
+    let mut out: Vec<(usize, RQ, R)> = Vec::new();
+    for e in log {
+        if !out.iter().any(|(k, q, _)| *k == e.0 && *q == e.1) {
+            out.push(*e);
+        }
+    }
+    out
 }
 
 thread_local! {
     /// The frames of the generation running on this thread, innermost last.
     static FRAMES: RefCell<Vec<RFrame>> = const { RefCell::new(Vec::new()) };
+    /// `QSim::fixed_cell`'s answers by cell while [`FRAMES`] holds frames of one simulator ([`fixed_memo`]); emptied
+    /// when its first frame is pushed and when its last is popped.
+    static FIXED: RefCell<HashMap<u32, Option<R>>> = RefCell::new(HashMap::new());
+}
+
+/// `f()`, the value of cell `c` when no message changes it (`QSim::fixed_cell` of the simulator at `sim`), kept for
+/// later reads while the frames of `sim`'s generation are open. The answer depends only on the patch, its wires, the
+/// node that owns the cell and the cell's creation value; none of these changes while a plan is simulated (cells are
+/// only appended, never removed or rewritten), so a kept answer is the one `f` would give again. A cell `c` that
+/// does not exist yet (`exists` false) is never kept.
+pub(super) fn fixed_memo(
+    sim: usize,
+    c: u32,
+    exists: bool,
+    f: impl FnOnce() -> Option<R>,
+) -> Option<R> {
+    let open = exists && FRAMES.with(|fr| fr.borrow().last().is_some_and(|t| t.sim == sim));
+    if !open {
+        return f();
+    }
+    if let Some(r) = FIXED.with(|m| m.borrow().get(&c).copied()) {
+        return r;
+    }
+    let r = f();
+    FIXED.with(|m| m.borrow_mut().insert(c, r));
+    r
 }
 
 /// The address of a vector, the identity [`RFrame::body`] records.
@@ -237,6 +282,9 @@ pub(super) fn push_frame(
             // a frame left by another simulator's generation (one that stopped by a panic): not this one's
             f.clear();
         }
+        if f.is_empty() {
+            FIXED.with(|m| m.borrow_mut().clear());
+        }
         let caller_top = f.last().is_some_and(|t| t.body == addr(caller));
         f.push(RFrame {
             sim,
@@ -247,6 +295,7 @@ pub(super) fn push_frame(
             proc,
             assume: Vec::new(),
             stash,
+            seen: RefCell::new(HashMap::new()),
         });
     })
 }
@@ -266,7 +315,11 @@ pub(super) fn live_assume(sim: usize, p: u32) -> Option<Vec<(RQ, R)>> {
 /// stashed memo are returned.
 pub(super) fn pop_frame(caller: &mut Vec<QStmt>) -> (Vec<(RQ, R)>, Option<super::QMemo>) {
     FRAMES.with(|f| {
-        let fr = f.borrow_mut().pop().expect("an interval-fold frame");
+        let mut f = f.borrow_mut();
+        let fr = f.pop().expect("an interval-fold frame");
+        if f.is_empty() {
+            FIXED.with(|m| m.borrow_mut().clear());
+        }
         *caller = fr.caller;
         (fr.assume, fr.stash)
     })
@@ -367,6 +420,10 @@ fn join_opt(a: Option<R>, b: Option<R>) -> Option<R> {
     }
 }
 
+/// [`Res::memo`]'s key: (a cell, not a local; its number; the statements before the point, as their address and
+/// length; where they continue, [`uid`]; [`Res::depth`]).
+type MemoKey = (bool, u32, usize, usize, u64, usize);
+
 /// Answers questions about the values of the code before a point.
 pub(super) struct Res<'a> {
     frames: &'a [RFrame],
@@ -380,7 +437,7 @@ pub(super) struct Res<'a> {
     depth: usize,
     /// The answers already found in this question, by (local or cell, its number, the statements before the point,
     /// where they continue, depth): an `If` whose arms both reach the code before it would read that code twice.
-    memo: HashMap<(bool, u32, usize, usize, u64, usize), R>,
+    memo: HashMap<MemoKey, Sub>,
     /// [`Res::may_write`]'s answers by (sequence, cell).
     mw: HashMap<(usize, usize, u32), bool>,
 }
@@ -449,11 +506,36 @@ impl<'a> Res<'a> {
             uid(up),
             self.depth,
         );
-        if let Some(r) = self.memo.get(&key) {
+        self.memoized(key, |s| s.local_in(l, pre, up))
+    }
+
+    /// `f`'s answer, kept in [`Res::memo`] by `key`. A kept answer also gives again the answers across proc frames
+    /// it gave ([`Res::log`]), so the log of a question holds every answer its walk would give without the memo.
+    fn memoized(&mut self, key: MemoKey, f: impl FnOnce(&mut Self) -> R) -> R {
+        if let Some((r, log)) = self.memo.get(&key) {
+            self.log.extend_from_slice(log);
             return *r;
         }
-        let r = self.local_in(l, pre, up);
-        self.memo.insert(key, r);
+        let n = self.log.len();
+        let r = f(self);
+        let sub = dedup(&self.log[n..]);
+        self.memo.insert(key, (r, sub));
+        r
+    }
+
+    /// `f`'s answer to `q` about the end of frame `k`'s caller, kept with the frame across questions
+    /// ([`RFrame::seen`]); a kept answer gives again its answers across proc frames, as [`Res::memoized`] does.
+    fn at_frame(&mut self, k: usize, q: RQ, f: impl FnOnce(&mut Self) -> R) -> R {
+        let frames = self.frames;
+        let key = (q, self.depth);
+        if let Some((r, log)) = frames[k].seen.borrow().get(&key) {
+            self.log.extend_from_slice(log);
+            return *r;
+        }
+        let n = self.log.len();
+        let r = f(self);
+        let sub = dedup(&self.log[n..]);
+        frames[k].seen.borrow_mut().insert(key, (r, sub));
         r
     }
 
@@ -466,12 +548,7 @@ impl<'a> Res<'a> {
             uid(up),
             self.depth,
         );
-        if let Some(r) = self.memo.get(&key) {
-            return *r;
-        }
-        let r = self.cell_in(c, pre, up);
-        self.memo.insert(key, r);
-        r
+        self.memoized(key, |s| s.cell_in(c, pre, up))
     }
 
     fn val(&mut self, v: &QV, pre: &[QStmt], up: &Up) -> R {
@@ -503,10 +580,13 @@ impl<'a> Res<'a> {
                 let frames = self.frames;
                 let fr = &frames[k];
                 match &fr.params {
-                    None => self.local(l, &fr.caller, &fu),
+                    None => self.at_frame(k, RQ::Local(l), |s| s.local(l, &fr.caller, &fu)),
                     Some(ps) => {
                         let r = match ps.get(l as usize) {
-                            Some(a) => self.val(a, &fr.caller, &fu),
+                            Some(QV::K(v)) => R::k(*v),
+                            Some(QV::L(a)) => {
+                                self.at_frame(k, RQ::Local(*a), |s| s.local(*a, &fr.caller, &fu))
+                            }
                             None => return R::TOP,
                         };
                         self.log.push((k, RQ::Local(l), r));
@@ -599,7 +679,7 @@ impl<'a> Res<'a> {
                 let fu = self.frame_up(k);
                 let frames = self.frames;
                 let fr = &frames[k];
-                let r = self.cell(c, &fr.caller, &fu);
+                let r = self.at_frame(k, RQ::Cell(c), |s| s.cell(c, &fr.caller, &fu));
                 if fr.params.is_some() {
                     self.log.push((k, RQ::Cell(c), r));
                 }
