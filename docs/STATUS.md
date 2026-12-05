@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 369
+Last updated: cycle 370
 
 ## Legend
 
@@ -259,6 +259,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A run-time-queue `snapshot~` beside an `env~` (libpd / pdlang): the message loads its value, `env~`'s output a clock | PASS |
 | `until` (libpd / pdlang) as Pd's on the static schedule and the run-time queue: a count truncated (below 0: none), a bang until stopped | PASS |
 | `until` (libpd / pdlang): a counted loop that writes cells (counter, `random` seed, table) beside timed delays | PASS |
+| A message loop re-entering a box before it has finished (libpd / pdlang): a counter reset, a metro restart, a float into a running `until` | PASS |
 | A run-time-queue counter re-seeded from `random` (libpd / pdlang): a `select` case or comparison its value cannot reach is not generated | PASS |
 | A fed `tgl` on the run-time queue as libs/pd tgl.pd (`f 1` → `== 0` store) | PASS |
 | A queued value into `phasor~`'s frequency updates the increment and keeps the phase | PASS |
@@ -289,7 +290,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A user `[r __hv_init]` receives the loadbang bang | PASS |
 | Init receivers ordered by an explicit int() priority argument, else `depth * 1000 - instance` | PASS |
 | `symbol stop` into `delay` takes the `stop` case (hvcc's switchcase skips a leading `symbol`) | PASS |
-| `s~` / `r~` inside a signal sub-patch run in hvcc's per-graph order (remapped vars at the end of the sub's dict) | PASS |
+| `s~` / `r~` / `throw~` / `catch~` in a signal sub-patch or read across graphs (the root among them) run in hvcc's per-graph order | PASS |
 | A signal edge into `delread~`'s control inlet 0 is dropped (the creation-argument delay stays) | PASS |
 | A control message into `delread~`'s delay-time inlet in hvcc mode (loadbang, host parameter, metro; hvcc's re-seek) | PASS |
 | `poly`'s voice search in hvcc mode as a run-time queue loop whose body re-arms a delay or sets a `line~` (one-slot rule) | PASS |
