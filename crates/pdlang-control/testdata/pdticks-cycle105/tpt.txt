@@ -1,0 +1,12 @@
+sr=8000    TPT=112896.00536227226 integral=0 first tick where sum != k*TPT: 19026
+sr=11025   TPT=81919.998496770859 integral=0 first tick where sum != k*TPT: 26218
+sr=16000   TPT=56448.002681136131 integral=0 first tick where sum != k*TPT: 19026
+sr=22050   TPT=40959.999248385429 integral=0 first tick where sum != k*TPT: 26218
+sr=32000   TPT=28224.001340568066 integral=0 first tick where sum != k*TPT: 19026
+sr=44100   TPT=20479.999624192715 integral=0 first tick where sum != k*TPT: 26218
+sr=48000   TPT=18815.999798476696 integral=0 first tick where sum != k*TPT: 28534
+sr=88200   TPT=10239.999812096357 integral=0 first tick where sum != k*TPT: 26218
+sr=96000   TPT=9407.999899238348 integral=0 first tick where sum != k*TPT: 28534
+sr=176400  TPT=5119.9999060481787 integral=0 first tick where sum != k*TPT: 26218
+sr=192000  TPT=4703.999949619174 integral=0 first tick where sum != k*TPT: 28534
+sr=37000   TPT=24409.945551306009 integral=0 first tick where sum != k*TPT: 10998

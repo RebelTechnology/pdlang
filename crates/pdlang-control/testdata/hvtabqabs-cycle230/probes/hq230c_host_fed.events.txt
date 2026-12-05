@@ -1,0 +1,17 @@
+# hq230c: host-fed value and index: several indices, an overwrite, a dropped out-of-range write index, clamped reads.
+send wi 0 2
+send wv 0 5
+process 96
+send wi 0 6
+send wv 0 7
+send wv 0 8
+process 96
+send wi 0 20
+send wv 0 99
+process 96
+send rd 0 2
+send rd 0 6
+send rd 0 4
+send rd 0 20
+send rd 0 -3
+process 96

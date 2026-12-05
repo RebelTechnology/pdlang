@@ -1,0 +1,11 @@
+@0 hsl_lin: 63
+@0 hsl_log: 8.80809
+@0 lb1: bang
+@0 vsl: 1
+@0 tgl1: 1
+@0 tgl5: 5
+@0 tgl0: 0
+@0 nbx: 42.5
+@0 nbxclip: 10
+@0 hradio: 3
+@0 vradio: 11

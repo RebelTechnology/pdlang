@@ -1,0 +1,11 @@
+# hq230g_f: two instances of the abstraction whose table is read and written in its pd sub: each reads only its own table.
+send wi 0 2
+send wa 0 5
+send wb 0 7
+process 96
+send rd 0 2
+send rd 0 0
+process 96
+send wa 0 11
+send rd 0 2
+process 96

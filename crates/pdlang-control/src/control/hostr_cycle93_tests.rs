@@ -1,6 +1,6 @@
 //! Cycle 93 (w1-hostr, BACKLOG B-OP7 (c)): a plain `r NAME` that nothing in the patch sends to is a host receiver on the
 //! run-time queue. Quotes: `35ea9b65:harness/evidence/hostr-cycle93/hvcc_quotes93.txt` (HR01-HR18). Probes with hvcc's own traces:
-//! `harness/testdata/hostr-cycle93/probes/` (their rows are the `hvfpar-p93*-hvcc` rows of `tests/cases/hvfpar.mk`).
+//! `crates/pdlang-codegen/testdata/hostr-cycle93/probes/` (their rows are the `hvfpar-p93*-hvcc` rows of `tests/cases/hvfpar.mk`).
 
 use super::hvcc_test::parse_patch_file;
 use super::*;

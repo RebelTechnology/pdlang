@@ -42,9 +42,9 @@ fn labels(lines: &[String]) -> Vec<String> {
 }
 
 const R1: &str = "harness/testdata/plibpin-cycle130/probes/r1_recv_order.pd";
-const R2: &str = "harness/testdata/pdrecvorder-cycle132/probes/r2_subcanvas.pd";
-const R3: &str = "harness/testdata/pdrecvorder-cycle132/probes/r3_abstraction.pd";
-const R4: &str = "harness/testdata/pdrecvorder-cycle132/probes/r4_delivery.pd";
+const R2: &str = "crates/pdlang-control/testdata/pdrecvorder-cycle132/probes/r2_subcanvas.pd";
+const R3: &str = "crates/pdlang-control/testdata/pdrecvorder-cycle132/probes/r3_abstraction.pd";
+const R4: &str = "crates/pdlang-control/testdata/pdrecvorder-cycle132/probes/r4_delivery.pd";
 
 /// One canvas (cycle 130's r1): Pd R3 R2 R1; hvcc mode keeps R1 R2 R3.
 #[test]

@@ -401,7 +401,7 @@ schedule) is line-exact in both pd modes since the static schedule carries symbo
 that schedule: `info: 44100 44 1 2 l` / `hz: 44.1` / `size: 1000` (evidence
 `.10km/evidence/cycle306-worker2-q9yovy7v/dod3/`); its queue form `psf_play`, the same chain into a `tabread4~`,
 renders too. The audible probe
-`harness/testdata/soundfiler-embed/p317_play` is inf dB in both modes. I05L with `-fembed-files` and `-I` Pd's
+`crates/pdlang-driver/testdata/soundfiler-embed/p317_play` is inf dB in both modes. I05L with `-fembed-files` and `-I` Pd's
 `extra/` (`blockers.py`, both pd modes, the same six rows): (1) `expr` (node 1048590) live control in the reblocked
 region; (2) `tabread4~` (node 2097156) over `1001-sample`, which `s 1001-sample` (node 11534359, the recorder's
 `resize`) sends a message to; (3)-(4) the Hann table's writer sorted before its reader (B112 (a)); (5) `tabwrite~`

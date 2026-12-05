@@ -1,0 +1,5 @@
+#N canvas 0 0 450 300 12;
+#X obj 10 10 osc~ 440;
+#X obj 10 50 block~ 256;
+#X obj 10 90 dac~;
+#X connect 0 0 2 0;

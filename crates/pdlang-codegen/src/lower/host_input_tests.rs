@@ -336,7 +336,7 @@ fn jit_equals_reference_plain_host_receivers() {
     let h = |n: &str| pdlang_control::control::hv_hash_str(n);
     let probe = |n: &str| {
         std::fs::read_to_string(format!(
-            "{}/harness/testdata/hostr-cycle93/probes/{}.pd",
+            "{}/crates/pdlang-codegen/testdata/hostr-cycle93/probes/{}.pd",
             root, n
         ))
         .unwrap()

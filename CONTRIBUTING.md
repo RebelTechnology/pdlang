@@ -11,7 +11,7 @@ accepted is in [docs/JUDGING.md](docs/JUDGING.md).
 |---|---|
 | `crates/`, `src/`, `Cargo.toml`, `rust-toolchain.toml` | The compiler, a Cargo workspace: the front end `crates/pdlang-front`, the control layer `crates/pdlang-control`, the lowering and object emit `crates/pdlang-codegen`, the command-line driver `crates/pdlang-driver`; the root crate (`src/`) is the `pdlang` binary and a library that re-exports them. Module map: [docs/DESIGN-modules.md](docs/DESIGN-modules.md). |
 | `ci/` | The gates and tools, all run in the pinned build container. Details: [ci/README.md](ci/README.md). |
-| `harness/` | The parity harness (pdlang against hvcc), corpora, models and shims. `harness/testdata/` holds the gate inputs (probes, rows, expected outputs, committed references). |
+| `harness/` | The parity harness (pdlang against hvcc), corpora, models and shims. `harness/testdata/` holds what the harness runners, corpora and gate legs read (probes, rows, expected outputs, committed references); it is emptied step by step, and a unit test's fixtures live in its crate's `crates/<crate>/testdata/<topic>/`. |
 | `examples/` | A C host program for a compiled patch; the user guide's commands are checked against it. |
 | `devx/` | The developer-experience suite. |
 | `docs/` | Design notes, the user guide, the object scoreboard (`STATUS.md`), the user's object list (`OBJECTS.md`). The backlog is not in this repository. |
@@ -70,8 +70,10 @@ source files, tests, corpus rows and docs.
   a build you did not run or a test you did not execute is not done.
 - **Parity is measured, never assumed.** pdlang's output is compared with hvcc's
   as an SNR cluster per target (at least 90 dB, seeds pinned), never bit for bit.
-- **Gate inputs are committed; evidence is not.** The probes, rows and expected
-  outputs a gate or test reads go under `harness/testdata/<topic>/`. Evidence (results,
+- **Gate inputs are committed; evidence is not.** A unit test's fixtures (probes,
+  dumps, expected outputs only `cargo test` reads) live in its crate's
+  `crates/<crate>/testdata/<topic>/`; the inputs a harness runner, corpus or gate leg
+  reads go under `harness/testdata/<topic>/`. Evidence (results,
   logs, measurements) goes in the loop's evidence dir, never the project tree, and is
   cited by path.
 - **Keep the scoreboard true.** A change that moves an object's status edits its

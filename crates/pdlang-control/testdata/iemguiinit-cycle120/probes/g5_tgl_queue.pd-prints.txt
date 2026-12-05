@@ -1,0 +1,10 @@
+@0 tgl_on: 1
+@0 tgl_off: 1
+@0 m: bang
+@0 hsl_q: 127
+@14400 tgl_off: 0
+@14400 m: bang
+@28800 tgl_off: 1
+@28800 m: bang
+@43200 tgl_off: 0
+@43200 m: bang

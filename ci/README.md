@@ -45,7 +45,7 @@ The five inputs above have no host defaults. Inside the container they are alway
 fixed paths (the `C_*` values at the top of `ci/container.sh`), which the harness, the corpus files
 and the baselines name; the repo root and the scratch are mounted at their host paths. The container runs as the host
 uid:gid with `HOME` in scratch, so nothing becomes root-owned. Passed into the container when set:
-`CARGO_TARGET_DIR`, `BENCH_WARMUP`, `BENCH_REPS`, `PDLANG_CTX_PARTITION`, `PDLANG_REFCACHE_STATS`.
+`CARGO_TARGET_DIR`, `PDLANG_CTX_PARTITION`, `PDLANG_REFCACHE_STATS`.
 `ci/run.sh` appends every harness process's hvcc reference-store events
 to `PDLANG_REFCACHE_STATS` and prints one per-kind summary line at exit: a path you set (inside the mounts) is
 used and left in place for `harness/refcache.py summary <file>`; unset, a temporary file in scratch is used and

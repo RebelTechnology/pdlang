@@ -1,0 +1,5 @@
+# hq230d: a metro counter inside the abstraction writes tab[c] = 10 c + 1 and reads tab[c], c = 0 .. 3 repeating.
+send go 0 1
+process 480
+send go 0 0
+process 96

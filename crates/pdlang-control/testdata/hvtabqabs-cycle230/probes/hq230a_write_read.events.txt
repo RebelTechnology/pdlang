@@ -1,0 +1,8 @@
+# hq230a: in the abstraction, write 42 at index 3 and read it back; a read before the write is 0.
+send rd 0 3
+process 96
+send wi 0 3
+send wv 0 42
+process 96
+send rd 0 3
+process 96

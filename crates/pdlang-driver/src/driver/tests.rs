@@ -3538,11 +3538,11 @@ fn m16_wav() -> Vec<u8> {
     v
 }
 
-/// The soundfiler-embed probe (`harness/testdata/soundfiler-embed/p317_play.pd`) laid out as `row/p317_play.pd`
+/// The soundfiler-embed probe (`crates/pdlang-driver/testdata/soundfiler-embed/p317_play.pd`) laid out as `row/p317_play.pd`
 /// beside `snd/m16.wav` in `d`.
 fn soundfiler_row(d: &Dir) {
     let probe = format!(
-        "{}/../../harness/testdata/soundfiler-embed/p317_play.pd",
+        "{}/../../crates/pdlang-driver/testdata/soundfiler-embed/p317_play.pd",
         env!("CARGO_MANIFEST_DIR")
     );
     std::fs::create_dir_all(d.0.join("row")).unwrap();

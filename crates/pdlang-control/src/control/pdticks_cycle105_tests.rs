@@ -1,7 +1,7 @@
 //! Cycle 105 (w2-ticks1, B105 step 3 part 1; docs/DESIGN-pd-ticks.md sections 1, 3 item 1 and 4): Pd's
 //! 64-sample message tick on the static schedule under `-fcompat=libpd`. The reference functions `pd_tpt`,
 //! `pd_time`, `pd_effect` against the measured table of section 1 and Pd's own `SYSTIMEPERTICK`
-//! (`harness/testdata/pdticks-cycle105/tpt.txt`, the output of cycle 104's `tpt.c`), and the plan's pd
+//! (`crates/pdlang-control/testdata/pdticks-cycle105/tpt.txt`, the output of cycle 104's `tpt.c`), and the plan's pd
 //! order. The renders are in `35ea9b65:harness/evidence/pdticks-cycle105/RESULTS.md`.
 
 use super::*;
@@ -43,7 +43,7 @@ fn pdticks_cycle105_section1_table() {
 #[test]
 fn pdticks_cycle105_tpt_matches_pd() {
     // Pd's own values, printed with %.17g (round-trips binary64): exact equality.
-    let txt = include_str!("../../../../harness/testdata/pdticks-cycle105/tpt.txt");
+    let txt = include_str!("../../../../crates/pdlang-control/testdata/pdticks-cycle105/tpt.txt");
     let mut n = 0;
     for line in txt.lines() {
         let sr: f64 = line
@@ -85,7 +85,7 @@ fn pdticks_cycle105_metro_chain_accumulates_exactly() {
 fn pdticks_cycle105_plan_orders_by_pd_time() {
     // t21: del 10.31 -> 1, del 10.30 -> 2 (hvcc: both at sample 494, FIFO, final 2; Pd: 10.30 first, final 1).
     let pd =
-        include_str!("../../../../harness/testdata/pdticks-cycle104/probes/t21_sig_sametrunc.pd");
+        include_str!("../../../../crates/pdlang-control/testdata/pdticks-cycle104/probes/t21_sig_sametrunc.pd");
     let h = plan(pd, CompatMode::Hvcc);
     assert!(h.pd_ticks.is_none(), "hvcc mode keeps the cycle-35 table");
     let (ts, ord) = h.order_at(48000.0);

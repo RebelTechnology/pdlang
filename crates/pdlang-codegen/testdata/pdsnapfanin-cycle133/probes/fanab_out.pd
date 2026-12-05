@@ -1,0 +1,4 @@
+#N canvas 0 0 300 200 10;
+#X obj 10 10 sig~ 100000000;
+#X obj 10 60 outlet~;
+#X connect 0 0 1 0;

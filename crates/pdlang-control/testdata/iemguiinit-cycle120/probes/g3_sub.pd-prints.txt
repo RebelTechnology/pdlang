@@ -1,0 +1,5 @@
+@0 i_radio: 5
+@0 s_nbx: 7
+@0 s_lb: bang
+@0 r_hsl: 12
+@0 r_lb: bang

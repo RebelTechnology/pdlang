@@ -1,0 +1,12 @@
+#N canvas 0 0 450 300 10;
+#X obj 10 10 r x;
+#X obj 10 40 print X\$1;
+#N canvas 0 0 450 300 inner 0;
+#X obj 10 10 r x;
+#X obj 10 40 print I\$1;
+#X connect 0 0 1 0;
+#X restore 10 100 pd inner;
+#X obj 100 10 r x;
+#X obj 100 40 print Y\$1;
+#X connect 0 0 1 0;
+#X connect 3 0 4 0;
