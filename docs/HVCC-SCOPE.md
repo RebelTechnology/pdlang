@@ -67,7 +67,8 @@ K = methods hvcc does not skip).
 Of the 206 lowered rows, 205 lower plainly (`noise~` and `random` with the default seeds) and `log` only on the
 run-time queue route. `tabplay~` lowers as Pd's class, an hvcc-mode vanilla row (D124, `docs/DESIGN-compat.md`):
 judged against libpd in the compliance test suite (`tests/cases/tabsig.mk`), not against hvcc. Cycle 164 (w1-hvtabread, D7 step 3) lowered `tabread~` and `tabread4~` (hvcc's own libs/pd graphs,
-`lower/resolve.rs` `resolve_hv_tabread`; gated vs hvcc's own C in the compliance test suite, `tests/cases/tabsighv.mk`). Cycle 165 (w1-hvtabwrite, D7 step 3) lowered
+`lower/resolve.rs` `resolve_hv_tabread`; gated vs hvcc's own C in the compliance test suite, `tests/cases/tabsighv.mk`); over a
+table control `tabwrite` boxes write on the run-time queue they read its queue cells (`tests/cases/hvtabw.mk`). Cycle 165 (w1-hvtabwrite, D7 step 3) lowered
 `tabwrite~` (libs/pd/tabwrite~.pd's control part on the run-time queue, `QSim::send_hv_tabw`, and
 `__tabwrite_stoppable~f` in the signal loop, `lower/eval/tabsig.rs` `hv_tabw_sample`; the two readers read the table it
 writes; gated in `tests/cases/tabsighv.mk`, 35ea9b65:harness/evidence/hvtabwrite-cycle165/RESULTS.md). `tabosc4~` lowers as
@@ -198,8 +199,10 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
 ## 5. Proposed order of D7's next steps
 
 1. **The table objects in hvcc mode**: `tabread~` and `tabread4~` are done (cycle 164, D7 step 3 first part: over a
-   table nothing writes; a table a control `tabwrite` writes, a `set` or a float into a reader and an `@hv_table` are
-   still refused, each with its cause), and `tabwrite~` with the readers over the table it writes (cycle 165, D7 step 3
+   table nothing writes, and over a table control `tabwrite` boxes write on the run-time queue, read from the
+   queue's cells of the table as hvcc's `__tabread~if` reads the HvTable its `cTabwrite` writes (`tests/cases/hvtabw.mk`);
+   a table a loadbang-only `tabwrite`, an `array set` or a `soundfiler` writes, a `set` into a reader and an
+   `@hv_table` are still refused, each with its cause), and `tabwrite~` with the readers over the table it writes (cycle 165, D7 step 3
    second part: one writer per table, its readers all before it or all after it in hvcc's signal order; the writer
    and the `tabread~` / `tabread4~` readers may each be in a signal sub-patch, which hvcc runs contiguously at its
    place in its parent's order (`HvGraphs::before`; `tests/cases/tabsighv.mk` p358); beside a delay line inside a
