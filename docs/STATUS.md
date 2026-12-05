@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 371
+Last updated: cycle 372
 
 ## Legend
 
@@ -247,7 +247,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Host message to an exposed receive that also has an in-patch sender is delivered | PASS |
 | A receive the plan cannot make a host receiver: `pdlang_send` returns 0, with a compile-time warning | PASS |
 | `list store` `send` delivered at the next block, stamped with the sending block | PASS |
-| Symbol words after an `s` `r` `r~` `throw~` name dropped with an `extra-arguments` warning (libpd / pdlang) | PASS || Sub-patch `inlet~` carries a signal and messages (control half on outlet 1) | PASS |
+| Symbol words after an `s` `r` `r~` `throw~` name dropped with an `extra-arguments` warning (libpd / pdlang) | PASS |
+| Words after an `s` `r` name that hvcc ignores dropped with an `extra-arguments` warning (hvcc; a priority or `@` word stays refused) | PASS |
+| Sub-patch `inlet~` carries a signal and messages (control half on outlet 1) | PASS |
 | Signal lets ranked by x per canvas and flattened as pass-throughs (nested, fan-in, fan-out) | PASS |
 | Sub-patch `inlet~` (libpd / pdlang): a float is its constant (also from inside), other messages leave outlet 1; empty `outlet~` 0 | PASS |
 | Sub-patch `inlet~` (libpd / pdlang): a source that may send a float or another message while its right outlet is connected | refused |
