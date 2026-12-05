@@ -4844,37 +4844,51 @@ impl<'a> QSim<'a> {
             }
         }
         let rs = self.bus.get(nm).cloned().unwrap_or_default();
-        // Pd's `garray` methods (prims.rs, "Pd's `garray` method messages"): `const` fills a run-time-written table's
-        // cells, or folds into a load-time table's contents at load; a list into a run-time-written table writes its
-        // cells; any other selector into a table something reads is refused by name.
-        if self.p.compat.follows_pd()
-            && self.tab_defs.contains_key(nm)
-            && self.pd_garray_method_q(n, nm, msg, &rs, out)?
-        {
-            for r in rs {
-                self.emit(r, 0, msg, out, depth)?;
+        if self.p.compat.follows_pd() && self.tab_defs.contains_key(nm) {
+            // Pd's bind order (docs/DESIGN-control-runtime.md, "A name bound by a table and receives"): the receivers
+            // created after the table first, then the table's method, then the receivers created before it. A table
+            // whose place is not known (`pd_table_bind_split`: `None`) keeps the receivers' order, and a write to it
+            // is refused below.
+            let split = if rs.is_empty() {
+                Some(0)
+            } else {
+                let key = |i: usize| {
+                    super::plan::pd_bind_serial(self.p, self.origin.get(&i).map(|o| o.0).unwrap_or(i))
+                };
+                super::plan::pd_table_bind_split(self.p, nm, &rs, key)
+            };
+            let unordered = split.is_none();
+            let k = split.unwrap_or(0);
+            for r in &rs[..k] {
+                self.emit(*r, 0, msg, out, depth)?;
+            }
+            // Pd's `garray` methods (prims.rs, "Pd's `garray` method messages"): `const` fills a run-time-written
+            // table's cells, or folds into a load-time table's contents at load; a list into a run-time-written table
+            // writes its cells; any other selector into a table something reads is refused by name.
+            if !self.pd_garray_method_q(n, nm, msg, unordered, out)? {
+                // Cycle 122 (w3-tablelist): a list sent to a table's name is Pd's `garray_list`. A list of constants
+                // in the loadbang chain is folded into the table's contents (the run-time copy is taken at its first
+                // run-time read, after init); any other form is refused.
+                if let Some(atoms) = q_table_list_atoms(msg) {
+                    if unordered {
+                        return Err(cerr(n, PD_TABLIST_ORDER_REFUSAL));
+                    }
+                    let ks: Option<Vec<f32>> = atoms.into_iter().collect();
+                    let ks = match ks {
+                        Some(k) if self.init_gen => k,
+                        _ => return Err(cerr(n, PD_TABLIST_RUNTIME_REFUSAL)),
+                    };
+                    if self.tab_idx.contains_key(nm) {
+                        return Err(cerr(n, PD_TABLIST_READ_REFUSAL));
+                    }
+                    let t = self.tab_defs.get_mut(nm).expect("table");
+                    pd_garray_list(t, ks[0], &ks[1..]).map_err(|w| cerr(n, w))?;
+                }
+            }
+            for r in &rs[k..] {
+                self.emit(*r, 0, msg, out, depth)?;
             }
             return Ok(());
-        }
-        // Cycle 122 (w3-tablelist): under libpd / pdlang a list sent to a table's name is Pd's
-        // `garray_list`. A list of constants in the loadbang chain is folded into the table's contents
-        // (the run-time copy is taken at its first run-time read, after init); any other form is refused.
-        if self.p.compat.follows_pd() && self.tab_defs.contains_key(nm) {
-            if let Some(atoms) = q_table_list_atoms(msg) {
-                if !rs.is_empty() {
-                    return Err(cerr(n, PD_TABLIST_ORDER_REFUSAL));
-                }
-                let ks: Option<Vec<f32>> = atoms.into_iter().collect();
-                let ks = match ks {
-                    Some(k) if self.init_gen => k,
-                    _ => return Err(cerr(n, PD_TABLIST_RUNTIME_REFUSAL)),
-                };
-                if self.tab_idx.contains_key(nm) {
-                    return Err(cerr(n, PD_TABLIST_READ_REFUSAL));
-                }
-                let t = self.tab_defs.get_mut(nm).expect("table");
-                pd_garray_list(t, ks[0], &ks[1..]).map_err(|w| cerr(n, w))?;
-            }
         }
         for r in rs {
             self.emit(r, 0, msg, out, depth)?;
@@ -6633,7 +6647,10 @@ impl<'a> QSim<'a> {
         if len == 0 {
             return self.emit(node, 0, &[QAtom::F(QV::K(0.0))], out, depth);
         }
-        if let (QV::K(x), false) = (&f, folded) {
+        // A constant index reads the contents as they are: a load-time table's always, a list-filled one's while the
+        // loadbang chain is generated (a read there before a later fold sees the points Pd's bind order leaves it,
+        // `send_to_name`), the run-time copy otherwise.
+        if let (QV::K(x), false) = (&f, folded && !self.init_gen) {
             let x = *x;
             let v = if four {
                 pd_tabread4(&data, x)
@@ -6669,12 +6686,15 @@ impl<'a> QSim<'a> {
     ///   none); into a load-time table at load, folded into its contents (as a list is); else refused.
     /// - a list into a run-time-written table: Pd's `garray_list` on its cells, from a constant start index.
     /// - any other selector into a table something reads: refused by name.
+    ///
+    /// `unordered`: the name has receivers and the table's place in Pd's bind order is not known
+    /// ([`super::plan::pd_table_bind_split`]): a write is refused ([`PD_TABLIST_ORDER_REFUSAL`]).
     fn pd_garray_method_q(
         &mut self,
         n: &Node,
         nm: &str,
         msg: &[QAtom],
-        rs: &[usize],
+        unordered: bool,
         out: &mut Vec<QStmt>,
     ) -> Result<bool, String> {
         let mtab = self.mtab_init.contains_key(nm);
@@ -6691,7 +6711,7 @@ impl<'a> QSim<'a> {
                 if !mtab {
                     return Ok(false);
                 }
-                if !rs.is_empty() {
+                if unordered {
                     return Err(cerr(n, PD_TABLIST_ORDER_REFUSAL));
                 }
                 let first = match atoms[0] {
@@ -6737,7 +6757,7 @@ impl<'a> QSim<'a> {
             }
             return Ok(false);
         }
-        if !rs.is_empty() {
+        if unordered {
             return Err(cerr(n, PD_TABLIST_ORDER_REFUSAL));
         }
         let g = match args {
@@ -7388,3 +7408,8 @@ pub(super) mod qrange;
 #[cfg(test)]
 #[path = "reentry_tests.rs"]
 mod reentry_tests;
+
+/// A message to a name that a table and `receive` boxes share, delivered in Pd's bind order (libpd / pdlang mode).
+#[cfg(test)]
+#[path = "tabbind_tests.rs"]
+mod tabbind_tests;

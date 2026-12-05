@@ -2502,6 +2502,74 @@ pub(super) fn pd_bind_serial(patch: &Patch, i: usize) -> usize {
     patch.nesting.get(&i).map(|(_, s)| *s).unwrap_or(i)
 }
 
+/// The place in Pd's creation order (as [`pd_bind_serial`]) where table `name` binds its name, for the libpd /
+/// pdlang bus order of a message sent to a name that a table and `receive` boxes share (docs/DESIGN-control-runtime.md,
+/// "A name bound by a table and receives"). A `table NAME` / `array define NAME` box binds when it is created
+/// (`table_new` / `table_donew`, g_array.c): its own serial. An `#X array` binds when its record is read
+/// (`graph_array`, g_array.c), inside its graph canvas, whose box takes its serial at the canvas's `#X restore`, just
+/// after the array; a graph holds no other box, so the graph box's serial orders the array against every receive. The
+/// patch keeps no record position for an `#X array` (`Patch::arrays` is in file order, without its canvas), so the
+/// array is matched to its graph by order: the root file's sub-canvases that hold no box of their own, in canvas-id
+/// (header) order, one array each. `None` when that match is not one to one (a graph of two arrays, an empty `[pd]`
+/// sub-patch, an unflattened patch) or no table of the name is found: the caller refuses the shared name.
+pub(super) fn pd_table_bind_serial(patch: &Patch, name: &str) -> Option<usize> {
+    if let Some(t) = patch.nodes.iter().find(|t| {
+        t.kind == NodeKind::Object
+            && ((t.name == "table" && matches!(t.args.first(), Some(Arg::Sym(s)) if s == name))
+                || (super::prims::is_pd_array_box(t)
+                    && matches!(
+                        super::prims::pd_array_args(t),
+                        Ok((super::prims::PdArrayOp::Define, tn, _, _)) if tn == name
+                    )))
+    }) {
+        return Some(pd_bind_serial(patch, t.index));
+    }
+    let k = patch
+        .arrays
+        .iter()
+        .position(|a| a.name.split(' ').next() == Some(name))?;
+    let sub = crate::pdparse::SUB_BASE;
+    let in_root_file = |mut c: usize| loop {
+        match patch.pd_canvases.get(&c) {
+            Some(pc) if pc.abstraction => return false,
+            Some(pc) => c = pc.parent,
+            None => return c == 0,
+        }
+    };
+    let graphs: Vec<usize> = patch
+        .pd_canvases
+        .iter()
+        .filter(|(c, _)| {
+            in_root_file(**c)
+                && !patch.nodes.iter().any(|n| n.index / sub == **c)
+        })
+        .map(|(_, pc)| pc.parent * sub + pc.ordinal)
+        .collect();
+    if graphs.len() != patch.arrays.len() {
+        return None;
+    }
+    let b = graphs[k];
+    match patch.node(b) {
+        Some(n) if n.kind == NodeKind::Placeholder && n.name == "restore" => {
+            Some(pd_bind_serial(patch, b))
+        }
+        _ => None,
+    }
+}
+
+/// How many of `rs` (a name's receivers in Pd's bus order, newest-created first; `key` gives each one's creation
+/// serial) Pd calls before the write of table `name` that shares the name: those created after the table
+/// ([`pd_table_bind_serial`]). `None` when the table's place is not known.
+pub(super) fn pd_table_bind_split(
+    patch: &Patch,
+    name: &str,
+    rs: &[usize],
+    key: impl Fn(usize) -> usize,
+) -> Option<usize> {
+    let ts = pd_table_bind_serial(patch, name)?;
+    Some(rs.iter().take_while(|r| key(**r) > ts).count())
+}
+
 /// A libpd / pdlang-mode `delay` / `metro` / `timer` whose creation tempo and unit are not a fixed multiple of a
 /// millisecond: a sample unit (`samp`, `persamp`: Pd's `clock_setunit` makes the clock count samples, which depend on
 /// the run-time sample rate), an empty or unknown unit name (Pd posts an error and uses 1 ms). Pd's `delay_new` /
