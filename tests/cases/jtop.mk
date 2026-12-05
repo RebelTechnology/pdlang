@@ -11,7 +11,10 @@
 # diagnostic; and an `-hvcc` row where the hvcc-mode compile does: against hvcc's own C (golden/hvcc/) when it
 # compiles, else `refused`. Most are refusals: the table objects' and the run-time queue's rules for what they do
 # not lower. Each check below exact has its tests/deviations.tsv line. A reworded diagnostic fails its row: update
-# the text here, never the patch. The comment above each rule names the probe's entry and its file.
+# the text here, never the patch. The comment above each rule names the probe's entry and its file. Two patches are
+# no topic entry's: `jtop-test-00-fire` and `jtop-test-01-fire`, verbatim copies of cases/hvctl.mk's hvcc speed
+# patches, whose pd-mode compiles reach lines no other row does; their hvcc goldens' `-f` qualifier leaves the hvctl
+# patches no libpd golden (tests/README.md "Golden qualifiers"), so their pd-mode rows are here, at FRAMES.
 
 # The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments").
 RECEIVE_ALL.jtop-h09_liststore := 1
@@ -180,6 +183,25 @@ jtop-ppm_e_names_print-hvcc: golden/hvcc/jtop-ppm_e_names_print.out
 
 # regionctl-cycle294/probes/prc_mul_64_1a/prc_mul_64_1a.pd (its region prcab_mul.pd)
 jtop-prc_mul_64_1a-libpd jtop-prc_mul_64_1a-pdlang: golden/libpd/jtop-prc_mul_64_1a.out
+	exact $@ $^
+	trace $@ $^
+
+# regionctl-cycle294/probes/prc_clip_64_1a/prc_clip_64_1a.pd (its region prcab_clip.pd)
+jtop-prc_clip_64_1a-libpd jtop-prc_clip_64_1a-pdlang: golden/libpd/jtop-prc_clip_64_1a.out
+	exact $@ $^
+	trace $@ $^
+
+# hvcc renders no golden of it: its host event's receive `c0` is a plain `r`, which hvcc does not expose
+jtop-prc_clip_64_1a-hvcc:
+	compiles $@ $^
+
+# hvcc's tests/pd/speed/test-00-fire.pd and test-01-fire.pd (cases/hvctl.mk's hvctl-test-00-fire and
+# hvctl-test-01-fire, whose -f312064 hvcc goldens leave them no libpd golden), in the pd modes at FRAMES
+jtop-test-00-fire-libpd jtop-test-00-fire-pdlang: golden/libpd/jtop-test-00-fire.out
+	exact $@ $^
+	trace $@ $^
+
+jtop-test-01-fire-libpd jtop-test-01-fire-pdlang: golden/libpd/jtop-test-01-fire.out
 	exact $@ $^
 	trace $@ $^
 
