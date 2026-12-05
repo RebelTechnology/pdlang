@@ -695,6 +695,15 @@ impl ControlPlan {
         match Self::build_mode_lift(patch, false, lift) {
             Ok(p) => Ok(p),
             Err(e) => {
+                // hvcc mode: the static schedule refused a `tabread~` / `tabread4~` whose table only control
+                // `tabwrite` boxes write (a loadbang write, or one a `delay` defers): only the run-time queue holds
+                // such a table in cells (`bq_hv_mtab_init`), which the reader then reads. A queue refusal keeps the
+                // static text.
+                if e.contains(HV_TABREAD_REFUSAL) && hv_mtab_entry(patch) {
+                    if let Ok(q) = build_queue(patch) {
+                        return Ok(Some(queue_plan_with_signal_cells(patch, q)));
+                    }
+                }
                 if !timed_eligible(patch) {
                     // Cycle 60 (B69 a): a patch with NO host parameter whose run-time control (a `metro`, `del`,
                     // control `line`, ...) reaches the signal graph only through the cycle-59 queue targets is lowered
@@ -1084,6 +1093,8 @@ impl ControlPlan {
             // (`bq_hv_mtab_init`), which lower's `tabread~` / `tabread4~` then read: when another box of the patch
             // needs the queue (a run-time-timed class this route refuses), that box's refusal is the route's, so
             // the patch reaches the queue whatever the boxes' order (lower refuses the reader if no cells hold it).
+            // When no box needs it, this refusal is the static route's, and `build_static_family` takes the patch to
+            // the queue for the table alone (`hv_mtab_entry`); a patch the queue does not take keeps this text.
             let prefix = if n.name == "tabosc4~" {
                 super::msg::HV_TABOSC_REFUSAL
             } else {
@@ -3019,6 +3030,31 @@ fn hv_bang_entry(patch: &Patch) -> bool {
             .nodes
             .iter()
             .any(|n| n.kind == NodeKind::Object && n.name == "bang~")
+        && check_lowered_classes_opts(patch, true).is_ok()
+}
+
+/// hvcc mode, a patch with a `tabread~` / `tabread4~` whose table at least one control `tabwrite` writes and no
+/// other writer (`array`, `soundfiler`) names, and whose every class pdlang lowers on the ctx ABI: the run-time-queue
+/// entry of [`ControlPlan::build_static_family`] for a table the static schedule holds no cells for.
+fn hv_mtab_entry(patch: &Patch) -> bool {
+    let tabwrite_only = |t: &str| {
+        let writers: Vec<&Node> = patch
+            .nodes
+            .iter()
+            .filter(|w| {
+                w.kind == NodeKind::Object
+                    && matches!(w.name.as_str(), "tabwrite" | "array" | "soundfiler")
+                    && w.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == t))
+            })
+            .collect();
+        !writers.is_empty() && writers.iter().all(|w| w.name == "tabwrite")
+    };
+    !patch.compat.follows_pd()
+        && patch.nodes.iter().any(|n| {
+            n.kind == NodeKind::Object
+                && matches!(n.name.as_str(), "tabread~" | "tabread4~")
+                && matches!(n.args.first(), Some(Arg::Sym(t)) if tabwrite_only(t))
+        })
         && check_lowered_classes_opts(patch, true).is_ok()
 }
 

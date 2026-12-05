@@ -32,3 +32,23 @@ hvtabw_sh-hvcc: golden/hvcc/hvtabw_sh.out
 hvtabw_sh-libpd: golden/libpd/hvtabw_sh.out
 	exact $@ $^
 	trace $@ $^
+
+# Only `loadbang` writes the table: `[t b b]` sets `[tabwrite tq]`'s index to 0, then `[delay 4] -> [0.7(` writes
+# point 0 of an 8-point table, read by `[sig~ 0] -> [tabread~ tq]`. With no timing class the patch takes the run-time
+# queue for the table's cells alone.
+hvtabw_del-hvcc: golden/hvcc/hvtabw_del.out
+	exact $@ $^
+	trace $@ $^
+
+hvtabw_del-libpd: golden/libpd/hvtabw_del.out
+	exact $@ $^
+	trace $@ $^
+
+# The same with no `delay`: the write runs at load, before the first sample.
+hvtabw_lb-hvcc: golden/hvcc/hvtabw_lb.out
+	exact $@ $^
+	trace $@ $^
+
+hvtabw_lb-libpd: golden/libpd/hvtabw_lb.out
+	exact $@ $^
+	trace $@ $^

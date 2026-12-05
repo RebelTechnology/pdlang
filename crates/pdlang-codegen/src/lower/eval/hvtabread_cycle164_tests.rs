@@ -266,16 +266,6 @@ fn hv_refusals_name_their_cause() {
             ),
             "one `#A` point",
         ),
-        // a loadbang-only control `tabwrite` writes the table (the control layer's refusal: the static route holds
-        // no cells; a metro-driven one takes the queue, `hv_readers_read_the_cells_a_control_tabwrite_writes`)
-        (
-            format!(
-                "{head}#X obj 0 0 sig~ 1;\n#X obj 0 0 tabread~ t;\n#X obj 0 0 dac~;\n#X obj 0 0 loadbang;\n\
-                 #X msg 0 0 0.5;\n#X obj 0 0 tabwrite t;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
-                 #X connect 3 0 4 0;\n#X connect 4 0 5 0;\n{arr}"
-            ),
-            "table `t`: a control `tabwrite` writes it (node 5)",
-        ),
     ];
     for (pd, want) in cases {
         let e = refusal(&pd);
@@ -400,7 +390,33 @@ fn hv_readers_read_the_cells_a_control_tabwrite_writes() {
     let want: Vec<f32> = (0..l.len()).map(|s| 0.25 * (s / 48) as f32).collect();
     assert_eq!(l, want, "tabread~");
     assert_eq!(r, want, "tabread4~");
-    // The same patch with no metro (a loadbang-only write) takes the static route, which holds no cells: refused.
-    let e = refusal(&text.replace("metro 1", "t b"));
-    assert!(e.contains(HV_TABSIG_REFUSAL), "{e}");
+    // The same patch with no metro (one loadbang write of 0 at load) reads 0 from the first sample, never 0.11.
+    let (l, r) = run_blocks(&text.replace("metro 1", "t b"), 2);
+    assert_eq!(l, vec![0.0; 128], "tabread~, loadbang only");
+    assert_eq!(r, vec![0.0; 128], "tabread4~, loadbang only");
+}
+
+/// hvcc mode: a table only `loadbang`-driven control `tabwrite` boxes write, with no timing class in the patch, is
+/// read from the run-time queue's cells too: `[loadbang] -> [0.5( -> [tabwrite t]` is read from the first sample;
+/// with a `[delay 1]` (48 samples) before the message, the load value 0.11 is read up to the write's sample and 0.5
+/// from it on (rows tests/cases/hvtabw.mk `hvtabw_lb`, `hvtabw_del` vs hvcc's C).
+#[test]
+fn hv_readers_read_a_loadbang_tabwrite() {
+    let patch = |timer: &str| {
+        format!(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 0;\n#X obj 0 0 tabread~ t;\n#X obj 0 0 tabread4~ t;\n\
+             #X obj 0 0 dac~;\n#X obj 0 0 loadbang;\n#X obj 0 0 {timer};\n#X msg 0 0 0.5;\n#X obj 0 0 tabwrite t;\n\
+             #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 3 0;\n#X connect 2 0 3 1;\n\
+             #X connect 4 0 5 0;\n#X connect 5 0 6 0;\n#X connect 6 0 7 0;\n{}",
+            array_decl("t", "7", TAB_A)
+        )
+    };
+    for (timer, at) in [("t b", 0), ("delay 1", 48)] {
+        let (l, r) = run_blocks(&patch(timer), 2);
+        let want: Vec<f32> = (0..128)
+            .map(|s| if s < at { TAB[0] } else { 0.5 })
+            .collect();
+        assert_eq!(l, want, "tabread~, {timer}");
+        assert_eq!(r, want, "tabread4~, {timer}");
+    }
 }
