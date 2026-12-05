@@ -547,7 +547,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `const [g]` sent to a table something reads (libpd / pdlang): every point g (0 with none) at message time, queue and loadbang routes | PASS |
 | `const` into a table a control `tabwrite` or one `tabsend~` (with a control `tabread`) writes: one more writer of its cells, in message order | PASS |
 | A `[$0] -> [; $1-NAME ...(` message box whose `[$0]` only bangs reach (libpd / pdlang): its `$1-NAME` is `<$0>-NAME` | PASS |
-| Another garray method (`normalize`, `sinesum`, `resize`, `read`, ...) sent to a table something reads (libpd / pdlang) | refused |
+| `resize`, `sinesum`, `cosinesum`, `normalize` that only load time sends to a table something reads (libpd / pdlang): its points from the first tick | PASS |
+| Another garray method (`read`, ...), or one a run-time message sends (a `normalize` after a `delay`), to a table something reads (libpd / pdlang) | refused |
 | A list or `const` sent to a name a table and receives share (libpd / pdlang): Pd's bind order, receives created after the table first | PASS |
 | A write to a name a table and receives share whose `#X array` cannot be placed (two arrays in one graph, an empty `[pd]`) (libpd / pdlang) | refused |
 | `const` with a run-time or symbol argument, or into a table two `tabsend~` / a `tabwrite~` / a `soundfiler` write (libpd / pdlang) | refused |
