@@ -41,8 +41,9 @@ fn sub_graph_read_order_probes() {
     }
 }
 
-/// The refused shapes keep a cause (C6): an s~ / r~ at the root beside one in a sub-patch, one name in two
-/// graphs, two connected s~ of one name in a sub-patch, a sub-patch read reaching an unmodelled leaf.
+/// The refused shapes keep a cause (C6): a read and its send in two graphs first reached from one leaf, two connected
+/// s~ of one name in a sub-patch, a sub-patch read reaching an unmodelled leaf. An `r~` at the root beside sends and
+/// receives in a sub-patch is planned on its own (here: no send of its name, the read's own error).
 #[test]
 fn sub_graph_refusals() {
     let base = "#N canvas 0 0 400 300 10;\n#X obj 10 10 sig~ 1;\n#N canvas 0 0 300 200 sr 0;\n\
@@ -58,19 +59,31 @@ fn sub_graph_refusals() {
         "#X obj 10 90 dac~;\n",
         "#X obj 10 90 dac~;\n#X obj 200 10 r~ z;\n",
     );
-    let e = SendRecvPlan::build(&parse(&root)).unwrap_err();
+    let plan = SendRecvPlan::build(&parse(&root)).expect("plans");
     assert!(
-        e.contains("at the root") && e.contains("their order across graphs is not modelled"),
-        "{}",
-        e
+        matches!(plan.reads.get(&3), Some(ReadKind::Error(e)) if e.contains("has no connected s~")),
+        "{:?}",
+        plan.reads
     );
+    assert_eq!(plan.reads.get(&(B + 2)), Some(&ReadKind::Delayed(B + 1)));
+    // `pd b`'s `r~ q` and `pd sr`'s `s~ q`: both sub-patches feed the root `dac~`, the one leaf that places them.
     let two = format!(
             "{}#N canvas 0 0 100 100 b 0;\n#X obj 0 0 r~ q;\n#X obj 0 30 outlet~;\n#X connect 0 0 1 0;\n\
              #X restore 0 0 pd b;\n#X connect 3 0 2 1;\n",
             base
         );
     let e = SendRecvPlan::build(&parse(&two)).unwrap_err();
-    assert!(e.contains("two graphs"), "{}", e);
+    assert_eq!(
+        e,
+        format!(
+            "r~ (node {}) `q`: its signal send `s~` (node {}) is in another graph, and hvcc's order of the two is \
+             not proven: `sub-canvas 2` and `sub-canvas 1` (a signal receive and a send of its name) are first \
+             reached from the same leaf: their order depends on hvcc's connection order there, which is not \
+             modelled",
+            2 * B,
+            B + 1
+        )
+    );
     let sends = base.replace(
         "#X obj 100 60 outlet~;\n",
         "#X obj 100 60 outlet~;\n#X obj 200 60 s~ q;\n#X connect 0 0 4 0;\n",
@@ -173,5 +186,92 @@ fn two_send_names_in_one_sub_patch_take_the_remap_order() {
         (B + 6, ReadKind::Delayed(B + 5)),
         "{:?}",
         swapped
+    );
+}
+
+/// A suite patch of `tests/cases/hvbus.mk`, loaded in hvcc mode.
+fn hvbus(name: &str) -> Patch {
+    let path = format!(
+        "{}/tests/patches/hvbus/{}.pd",
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
+        name
+    );
+    let text = std::fs::read_to_string(&path).expect("patch");
+    pdlang_front::pdparse::hvcc_mode(
+        pdlang_front::pdtree::load_patch_file(&path, &text).expect("loads"),
+    )
+}
+
+/// A read and its send in different graphs take hvcc's order in their nearest common graph (each send's var write a
+/// leaf of its graph after the kept objects, a sub-patch running at its place): a root `r~` placed by the root `dac~`
+/// reads after a sub-patch's write (hvbus-root, e71b's shape), one feeding a sub-patch placed before the writing one
+/// reads first (hvbus-early); a `catch~` placed between two throwing sub-patches mixes the first throw's current sample
+/// with the second's previous one (hvbus-mix); a root `s~` read in a sub-patch that is a kept leaf of the root is read
+/// before the root's var write (hvbus-names). The suite rows judge each against hvcc's C.
+#[test]
+fn reads_across_graphs_take_hvccs_order() {
+    assert_eq!(
+        reads(&hvbus("hvbus-root")),
+        vec![(1, ReadKind::Alias(B + 1))]
+    );
+    assert_eq!(
+        reads(&hvbus("hvbus-early")),
+        vec![(1, ReadKind::Delayed(2 * B + 1))]
+    );
+    assert_eq!(
+        reads(&hvbus("hvbus-throw")),
+        vec![(1, ReadKind::Alias(B + 1))]
+    );
+    assert_eq!(
+        reads(&hvbus("hvbus-mix")),
+        vec![(1, ReadKind::Mix(vec![(B + 1, false), (3 * B + 1, true)]))]
+    );
+    assert_eq!(
+        reads(&hvbus("hvbus-names")),
+        vec![
+            (1, ReadKind::Alias(B + 1)),
+            (2, ReadKind::Alias(B + 3)),
+            (2 * B, ReadKind::Delayed(5))
+        ]
+    );
+}
+
+/// An `s~` that ends a delay-line read's path inside a signal sub-patch is hvcc's `__varwrite~f` there: a leaf after
+/// the graph's kept `delwrite~`, so the line is written before it is read (hvbus-bell). The var leaves follow
+/// `remap_send_receive`'s order: names by their first object in file order, a sub-patch's boxes at its place.
+#[test]
+fn a_send_leaf_orders_a_sub_patch_delay_line() {
+    let p = hvbus("hvbus-bell");
+    let srp = SendRecvPlan::build(&p).expect("plans");
+    assert_eq!(
+        srp.delay.hv_seq,
+        Some(vec![DelOp::Write(0), DelOp::Read(B + 4)])
+    );
+    assert_eq!(srp.reads.get(&1), Some(&ReadKind::Alias(B + 5)));
+    let hg = HvGraphs::delay(&p);
+    assert_eq!(hg.before(B + 3, B + 4), Ok(true));
+    assert_eq!(hv_remap_order(&hvbus("hvbus-names")), vec![B + 1, B + 3, 5]);
+    // The feedback bus in one sub-patch: the `delwrite~` leaf reaches the `r~`, which reads the previous sample.
+    let echo = SendRecvPlan::build(&hvbus("hvbus-echo")).expect("plans");
+    assert_eq!(echo.reads.get(&B), Some(&ReadKind::Delayed(B + 6)));
+}
+
+/// An `r~` with two sends in other graphs, one written before it and one after, is refused with its cause.
+#[test]
+fn a_read_of_two_sends_across_graphs_with_one_delayed_is_refused() {
+    let t = std::fs::read_to_string(format!(
+        "{}/tests/patches/hvbus/hvbus-mix.pd",
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../..")
+    ))
+    .expect("patch")
+    .replace("throw~ mix", "s~ mix")
+    .replace("catch~ mix", "r~ mix");
+    let p = pdlang_front::pdparse::hvcc_mode(
+        pdlang_front::pdtree::load_patch_file("t.pd", &t).expect("loads"),
+    );
+    assert_eq!(
+        SendRecvPlan::build(&p).unwrap_err(),
+        "r~ (node 1) `mix` has 2 connected signal sends, one in another graph: only one, or two whose current \
+         samples it sums, is modelled"
     );
 }

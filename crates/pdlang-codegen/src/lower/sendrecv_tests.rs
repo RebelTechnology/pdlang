@@ -106,8 +106,7 @@ fn cases() -> Vec<(String, usize, &'static str, &'static str)> {
             sub("catch~ zz"),
             s1,
             "no throw~ is named `zz`: it outputs zero",
-            // hvcc mode refuses a sub-patch catch~ earlier, for its place in the parent's signal order.
-            "inside a signal sub-patch: hvcc runs a sub-graph at its own place",
+            "catch~ (node 1048576) `zz` has no connected throw~ with that name: hvcc drops it",
         ),
     ]
 }

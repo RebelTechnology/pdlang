@@ -112,9 +112,15 @@ fn pd_ordered_tab_class(patch: &Patch, n: &Node) -> bool {
 /// contiguously at its own place in its parent's signal order, and `lower::hv_order::HvGraphs::before` answers that
 /// order across nested graphs, as for the delay family: the one `tabwrite~` of a table is placed against each of its
 /// readers by it (`lower::eval::tabsig::hv_tabw_table`), which names every shape it cannot order; a reader of a table
-/// no signal object writes reads the same points wherever it runs.
+/// no signal object writes reads the same points wherever it runs. `throw~` / `catch~` are hvcc's signal send and
+/// receive under another name prefix (`PdSendObject`, `PdReceiveObject`), ordered as `s~` / `r~` are
+/// (`lower::SendRecvPlan`'s per-graph rules), which name every shape they cannot order.
 fn hv_ordered_tab_class(patch: &Patch, n: &Node) -> bool {
-    !patch.compat.follows_pd() && matches!(n.name.as_str(), "tabwrite~" | "tabread~" | "tabread4~")
+    !patch.compat.follows_pd()
+        && matches!(
+            n.name.as_str(),
+            "tabwrite~" | "tabread~" | "tabread4~" | "throw~" | "catch~"
+        )
 }
 
 /// Does canvas `c` run at a reblocked size: the nearest canvas from `c` up its owner chain that holds a `block~` or a

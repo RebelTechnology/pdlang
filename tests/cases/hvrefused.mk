@@ -486,8 +486,11 @@ r62_03_msg_into_inlet-hvcc:
 e71a_lone_symbol_into_delay-hvcc:
 	refused $@ $^ '`msg` (node 2): symbol atom `symbol`: symbols other than `stop` are not supported by the static schedule'
 
-e71b_sr_root_and_sub-hvcc:
-	refused $@ $^ 'r~ (object 2): a signal send / receive at the root of a patch that has one inside a signal sub-patch: their order across graphs is not modelled'
+# A root `r~` of an `s~` inside a signal sub-patch: no longer refused, it compiles in hvcc's order across graphs
+# (cases/hvbus.mk) and is judged against hvcc's own C like those rows.
+e71b_sr_root_and_sub-hvcc: golden/hvcc/e71b_sr_root_and_sub.out
+	exact $@ $^
+	trace $@ $^
 
 # the run-time control queue
 e72b_trigger_s_into_float-hvcc:

@@ -498,12 +498,14 @@ impl SendRecvPlan {
     }
 
     /// Cycle 71 (w1-fm7, B-OP5 step 7, B74 (b)): resolve every `r~` of a patch with an `s~` / `r~` inside a signal
-    /// sub-patch by hvcc's per-graph order (`HvGraphs::var_read_first`, quotes fm7-cycle71 [R1]-[R13]). The shapes
-    /// proved: every send / receive of the patch inside sub-canvases (none at the root), every object of a name in
-    /// ONE canvas, at most one name with a connected `s~` per canvas (several names take hvcc's remap order as modelled,
-    /// with an `unproven-signal-order` warning in hvcc mode), at most one connected `s~` per name, and (with
-    /// delay lines in the patch) no delay-line object in any `s~`'s input chain, so the var and the delay lines share
-    /// no value that depends on where in the sample pdlang evaluates it. Anything else: refused with its cause.
+    /// sub-patch by hvcc's per-graph order (`HvGraphs::var_read_first`, quotes fm7-cycle71 [R1]-[R13]). A read and
+    /// its one connected `s~` in one canvas: `var_read_first` (several names in a canvas take hvcc's remap order as
+    /// modelled, with an `unproven-signal-order` warning in hvcc mode). hvcc mode also orders a read whose sends are in
+    /// another graph (the root among them), and a `catch~` of several throws, by `cross_graph_read`, and a send whose
+    /// input chain holds a delay-line object by the same leaf model the delay plan uses (`HvGraphs::before`). The pd
+    /// modes refuse those shapes here (every send / receive inside sub-canvases, every object of a name in ONE canvas,
+    /// no delay-line object in an `s~`'s input chain) and take the root rules and Pd's sort instead (`pd_reads`).
+    /// Anything else: refused with its cause.
     fn sub_graph_reads(
         patch: &Patch,
         plan: &mut SendRecvPlan,
@@ -512,7 +514,10 @@ impl SendRecvPlan {
         use std::collections::{HashMap, HashSet};
         let cv = |ni: usize| ni / pdparse::SUB_BASE;
         let nm_of = |ni: usize| patch.node(ni).map(|n| n.name.clone()).unwrap_or_default();
-        if let Some((ni, _, _)) = objs.iter().find(|(ni, _, _)| cv(*ni) == 0) {
+        // hvcc mode orders a read against a send in another graph by hvcc's per-graph order (`HvGraphs::before`,
+        // below); the pd modes take Pd's sort (`pd_reads`) from the root rules, so these shapes stay refused here.
+        let pd = patch.compat.follows_pd();
+        if let Some((ni, _, _)) = objs.iter().find(|(ni, _, _)| pd && cv(*ni) == 0) {
             return Err(format!(
                 "{} (node {}): a signal send / receive at the root of a patch that has one inside a signal \
                  sub-patch: their order across graphs is not modelled",
@@ -523,7 +528,7 @@ impl SendRecvPlan {
         let mut canvas_of_name: HashMap<&str, usize> = HashMap::new();
         for (ni, _, nm) in objs {
             if let Some(c) = canvas_of_name.insert(nm.as_str(), cv(*ni)) {
-                if c != cv(*ni) {
+                if pd && c != cv(*ni) {
                     return Err(format!(
                         "{} (node {}): the signal send / receive name is used in two graphs (sub-canvases {} and \
                          {}): hvcc's order of its var across graphs is not modelled",
@@ -621,7 +626,9 @@ impl SendRecvPlan {
         let hg = HvGraphs::delay(patch);
         for (ri, is_send, nm) in objs {
             if *is_send {
-                if !plan.delay.is_empty() && connected(*ri) {
+                // hvcc mode: the send's var write is a leaf of its graph, ordered against the delay-line reads and
+                // writes by `HvGraphs::before` (the delay plan) and against its reads below, from one model.
+                if pd && !plan.delay.is_empty() && connected(*ri) {
                     if let Some(d) = ancestors(*ri).into_iter().find(|x| {
                         patch
                             .node(*x)
@@ -651,7 +658,18 @@ impl SendRecvPlan {
                 .filter(|(ni, s, n)| *s && n == nm && connected(*ni))
                 .map(|(ni, _, _)| *ni)
                 .collect();
+            let is_catch = nm_of(*ri) == "catch~";
+            if sends.iter().any(|s| cv(*s) != cv(*ri)) || (is_catch && sends.len() >= 2) {
+                plan.reads
+                    .insert(*ri, Self::cross_graph_read(patch, *ri, disp, &sends)?);
+                continue;
+            }
             let kind = match sends.as_slice() {
+                [] if is_catch => ReadKind::Error(format!(
+                    "catch~ (node {}) `{}` has no connected throw~ with that name: hvcc drops it and its connections \
+                     (not reproduced in pdlang)",
+                    ri, disp
+                )),
                 [] => ReadKind::Error(format!(
                     "r~ (node {}) `{}` has no connected s~ with that name: hvcc drops it and its \
                      connections (unconnected-inlet semantics not reproduced in pdlang)",
@@ -693,6 +711,63 @@ impl SendRecvPlan {
                 .for_each(pdlang_control::control::warn::emit);
         }
         Ok(())
+    }
+
+    /// hvcc mode: the read kind of signal receive / catch node `ri` (`disp` its name) whose connected sends `sends`
+    /// include one in another graph, or of a `catch~` with several throws. `remap_send_receive` gives each send a `__varwrite~f`, a leaf of the send's
+    /// graph, and the receive a `__varread~f`, a root of its own graph placed at the first leaf that reaches it; a
+    /// sub-patch is one object of its parent whose body runs at its place. `HvGraphs::before(ri, s)` is that order in
+    /// the two objects' nearest common graph: the read runs before the write (the previous sample, `Delayed`) or
+    /// after it (the current one, `Alias`). An `r~` with two sends sums their current samples (`Sum2`, hvcc's
+    /// `__add~f`), a `catch~` mixes its throws (`Mix`); any other shape, or an order the model does not prove, is
+    /// refused with its cause.
+    fn cross_graph_read(
+        patch: &Patch,
+        ri: usize,
+        disp: &str,
+        sends: &[usize],
+    ) -> Result<ReadKind, String> {
+        let hg = HvGraphs::bus(patch);
+        let cls = patch.node(ri).map(|n| n.name.clone()).unwrap_or_default();
+        if !patch.edges.iter().any(|e| e.src_node == ri) {
+            return Ok(ReadKind::Alias(sends[0])); // value unused
+        }
+        let mut delayed: Vec<(usize, bool)> = Vec::new();
+        for s in sends {
+            let first = hg.before(ri, *s).map_err(|cause| {
+                format!(
+                    "{} (node {}) `{}`: its signal send `{}` (node {}) is in another graph, and hvcc's order of the \
+                     two is not proven: {}",
+                    cls,
+                    ri,
+                    disp,
+                    patch.node(*s).map(|n| n.name.as_str()).unwrap_or(""),
+                    s,
+                    cause
+                )
+            })?;
+            delayed.push((*s, first));
+        }
+        let one = |(s, d): (usize, bool)| {
+            if d {
+                ReadKind::Delayed(s)
+            } else {
+                ReadKind::Alias(s)
+            }
+        };
+        match (cls == "catch~", delayed.as_slice()) {
+            (_, [x]) => Ok(one(*x)),
+            (true, _) => Ok(ReadKind::Mix(delayed)),
+            (false, [(a, false), (b, false)]) => Ok(ReadKind::Sum2(*a, *b)),
+            (false, _) => Err(format!(
+                "{} (node {}) `{}` has {} connected signal sends, one in another graph: only one, or two whose \
+                 current samples it sums, is modelled",
+                cls,
+                ri,
+                disp,
+                sends.len()
+            )),
+        }
     }
 
     /// Cycle 125: intern the 64-sample block ring written by `s~` / `throw~` node `s`.
