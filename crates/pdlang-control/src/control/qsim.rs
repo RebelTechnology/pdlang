@@ -870,7 +870,11 @@ impl<'a> QSim<'a> {
 
     /// The interval fold's answer to `q` at the end of `out`, the vector being generated ([`qrange::ask`]).
     pub(super) fn rng(&self, out: &Vec<QStmt>, q: qrange::RQ) -> qrange::R {
-        let fixed = |c: u32| self.fixed_cell(c);
+        let sim = self.sim_id();
+        let fixed = |c: u32| {
+            let exists = (c as usize) < self.cells.len();
+            qrange::fixed_memo(sim, c, exists, || self.fixed_cell(c))
+        };
         let (r, log) = qrange::ask(self.sim_id(), out, q, self.memo.as_ref(), &fixed);
         qrange::record(log);
         r
