@@ -219,13 +219,13 @@ fn hv_refusals_name_their_cause() {
             ),
             "it names no table",
         ),
-        // a `send` to the table's name
+        // a `send` whose receiver is named at run time (a `send` to the table's name reaches no table in hvcc)
         (
             format!(
-                "{head}#X obj 0 0 sig~ 1;\n#X obj 0 0 tabread~ t;\n#X obj 0 0 dac~;\n#X obj 0 0 s t;\n\
+                "{head}#X obj 0 0 sig~ 1;\n#X obj 0 0 tabread~ t;\n#X obj 0 0 dac~;\n#X obj 0 0 s;\n\
                  #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n{arr}"
             ),
-            "table `t`: `s` sends a message to it",
+            "table `t`: `s` names its receiver at run time",
         ),
         // an `@hv_table` the host may write
         (

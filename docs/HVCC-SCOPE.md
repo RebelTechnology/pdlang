@@ -191,6 +191,15 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    suite (`tests/cases/tabsig.mk`, 12 rows, bit-identical but one at 133.36 dB), and its measured difference from hvcc and the six `p149` / `p150` rows hvcc mode does not pass
    are listed in `docs/DESIGN-compat.md`. B-OP7's `tabwrite~`
    loopers: the plib report in 35ea9b65:harness/evidence/hvtabwrite-cycle165/RESULTS.md section 4.
+   A message sent to a table's name (an `[s NAME]`, a message box's `; NAME ...` part, `sinesum` included) is no
+   writer of the table in hvcc mode: hvcc gives a table no receiver (pd2hv's PdTableObject.py; hv2ir groups only
+   `__receive` objects under a name), so the message reaches the `[r NAME]` boxes alone and the readers
+   (`tabread~`, `tabread4~`, `tabosc4~`) and a `tabwrite~` keep the saved `#A` points (`lower/eval/tabsig.rs`
+   `hv_writer_of`; `tests/cases/hvplib.mk`; complexoscV2/buchla_sweep_u.pd matches hvcc). The pd modes keep the refusal.
+   Beside the tables, two hv2ir removals the OWL library relies on are lowered (`lower/resolve.rs`): a `hip~` /
+   `lop~` with nothing connected to its signal inlet reads hvcc's zero buffer (`HV_ZERO_INLET_CLASSES`; another class
+   keeps "no connection into ..."), and an `s~` fed only by a `*~` hvcc deletes (k 0, nothing on its right inlet) reads
+   +0 when its `r~` feeds only `dac~`s or `*~`s into `dac~`s (`hv_dead_send`); ChiptuneGroovebox_v2.pd matches hvcc.
 2. **The OWL library's host-input couplings** (B-OP7: MIDI couplings, host parameters beside a signal edge),
    measured by `plib` / `plib-gate`, not by this census (its probes take no host input). The library's `pd @hv_obj`
    boxes are not among them: they are a non-goal, refused at the box (section 3).

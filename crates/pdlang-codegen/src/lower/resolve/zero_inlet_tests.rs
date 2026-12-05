@@ -74,6 +74,13 @@ fn unconnected_inlet_reads_zero() {
                 &out[..4]
             );
         }
+        // hvcc mode reads hip~'s / lop~'s unconnected inlet as hvcc's zero buffer (`HV_ZERO_INLET_CLASSES`).
+        if bx.starts_with("hip~") || bx.starts_with("lop~") {
+            let ctx = Context::create();
+            let r = build_module_from_graph(&ctx, "m", &patch(&text, CompatMode::Hvcc)).map(|_| ());
+            assert!(r.is_ok(), "{}: {:?}", bx, r.err());
+            continue;
+        }
         let e = refusal(&patch(&text, CompatMode::Hvcc));
         assert!(e.contains("no connection into"), "{}: {}", bx, e);
     }

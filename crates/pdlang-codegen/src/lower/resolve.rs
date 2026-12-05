@@ -154,6 +154,82 @@ fn resolve_fanin(
     )
 }
 
+/// The hvcc-mode classes whose signal inlet 0 with no connection at all pdlang builds as hvcc's C runs it. hvcc's
+/// abstraction (libs/pd/hip~.pd, lop~.pd) takes that inlet through an `inlet~`, and hv2ir gives a graph inlet with no
+/// connection its zero buffer (HeavyGraph.py: an inlet with no connections "already contains the zero buffer"); a
+/// one-pole filter of a zero input from a zero state outputs zeros, whatever its cutoff.
+pub(super) const HV_ZERO_INLET_CLASSES: &[&str] = &["hip~", "lop~"];
+
+/// Whether `(dst_node, dst_inlet)` is the signal inlet 0, with no connection at all (no message either), of a class of
+/// [`HV_ZERO_INLET_CLASSES`].
+fn hv_zero_inlet(patch: &Patch, dst_node: usize, dst_inlet: usize) -> bool {
+    dst_inlet == 0
+        && patch.node(dst_node).is_some_and(|n| {
+            n.kind == pdparse::NodeKind::Object && HV_ZERO_INLET_CLASSES.contains(&n.name.as_str())
+        })
+        && !patch
+            .edges
+            .iter()
+            .any(|e| e.dst_node == dst_node && e.dst_inlet == dst_inlet)
+}
+
+/// hvcc mode: whether `dst` is an `s~` whose name's every `s~` takes signal only from `*~`s hvcc deletes (k 0, nothing
+/// on the right inlet), and whose every `r~` feeds only `dac~`s, or the left inlet of `*~`s that feed only `dac~`s.
+/// hv2ir deletes those `*~`s with their connections, so no `s~` of the name has a signal connection and
+/// `remap_send_receive` skips the name (HeavyGraph.py: "there are no signals going into this send"); each `r~` is then
+/// removed with its connections, and what it fed reads hvcc's zero buffer: a `dac~` adds nothing, and a `*~` of a zero
+/// input outputs zeros (or is deleted in turn, adding nothing to its `dac~`). Reading the send as +0 gives those
+/// values; any other consumer of the `r~` (an `osc~` whose frequency inlet loses its wire, a nonlinear class, a chain
+/// past the `*~`) is not modelled and keeps the refusal.
+fn hv_dead_send(patch: &Patch, dst: usize, srp: &SendRecvPlan) -> bool {
+    let named = |class: &str, name: &str| {
+        patch
+            .nodes
+            .iter()
+            .filter(|n| {
+                n.kind == pdparse::NodeKind::Object
+                    && n.name == class
+                    && matches!(n.args.as_slice(), [pdparse::Arg::Sym(s)] if s == name)
+            })
+            .map(|n| n.index)
+            .collect::<Vec<_>>()
+    };
+    let Some(d) = patch.node(dst) else {
+        return false;
+    };
+    let name = match (
+        d.kind == pdparse::NodeKind::Object && d.name == "s~",
+        d.args.as_slice(),
+    ) {
+        (true, [pdparse::Arg::Sym(s)]) if !s.contains('$') => s.clone(),
+        _ => return false,
+    };
+    let into_dacs = |n: usize| {
+        patch
+            .edges
+            .iter()
+            .filter(|e| e.src_node == n)
+            .all(|e| patch.node(e.dst_node).is_some_and(|d| d.name == "dac~"))
+    };
+    let sends_dead = named("s~", &name).iter().all(|&s| {
+        patch
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == s)
+            .all(|e| srp.inlet_order.dropped.contains(&e.src_node))
+    });
+    let reads_ok = named("r~", &name).iter().all(|&r| {
+        patch.edges.iter().filter(|e| e.src_node == r).all(|e| {
+            patch.node(e.dst_node).is_some_and(|c| {
+                c.kind == pdparse::NodeKind::Object
+                    && (c.name == "dac~"
+                        || (c.name == "*~" && e.dst_inlet == 0 && into_dacs(c.index)))
+            })
+        })
+    });
+    sends_dead && reads_ok
+}
+
 /// The left fold `((c0 + c1) + c2) + ..` of the edges `order` into `(dst_node, list_inlet)` (`resolve_fanin`'s body).
 #[allow(clippy::too_many_arguments)]
 fn fold_fanin(
@@ -173,7 +249,10 @@ fn fold_fanin(
         // messages (a main signal inlet's floats: its scalar changes) stays refused here, for the run-time queue's
         // cells; a block unit's inlet with no signal reads 0 whatever else feeds it, keyed by its own node. Every other
         // class's 0 is keyed by `zero_inlet_key` (one key per node: every unconnected inlet's value is the same 0).
-        // hvcc mode refuses it.
+        // hvcc mode reads it as hvcc does only for the classes of [`HV_ZERO_INLET_CLASSES`]; it refuses the others.
+        if !patch.compat.follows_pd() && hv_zero_inlet(patch, dst_node, dst_inlet) {
+            return Ok(Signal::Sig(zero_inlet_key(dst_node), 0.0));
+        }
         if patch.compat.follows_pd() {
             let is_unit = patch
                 .node(dst_node)
@@ -379,7 +458,7 @@ pub(super) fn resolve_edge(
         let pd_product = patch.compat.follows_pd()
             && !(ok && srp.inlet_order.edges(dst_node, dst_inlet).len() == 1);
         if !pd_product {
-            if !ok {
+            if !ok && !(!patch.compat.follows_pd() && hv_dead_send(patch, dst_node, srp)) {
                 return Err(format!(
                     "`*~` (node {}) is deleted by hvcc with its connections (its k is 0 and nothing is connected to its \
                      right inlet): the effect on node {} inlet {} ({}) is not modelled",
@@ -3875,3 +3954,9 @@ mod sharing_tests;
 /// A signal chain compiles up to `MAX_SIGNAL_DEPTH` levels and is refused past it, never overflowing the stack.
 #[cfg(test)]
 mod depth_tests;
+
+/// hvcc mode: messages to a table's name write no table (`tabsig.rs` `hv_writer_of`); an unconnected `hip~` / `lop~`
+/// inlet reads hvcc's zero buffer ([`HV_ZERO_INLET_CLASSES`]).
+#[cfg(test)]
+#[path = "hvplib_tests.rs"]
+mod hvplib_tests;
