@@ -2547,7 +2547,8 @@ const HOST_ANNOTATIONS: [&str; 4] = ["@hv_param", "@hv_event", "@raw", "@owl"];
 /// without a post (src/m_class.c 1094-1156). A box is kept as it is (its refusal unchanged) when a word after its
 /// name is a number (a receiver priority, refused) or a host annotation ([`HOST_ANNOTATIONS`], read by the host
 /// path), or its name is not a symbol. `s~` / `send~` / `catch~` read a channel count after the name (`A_DEFFLOAT`:
-/// a symbol there fails the box's creation in Pd), so they are not touched; nor is any box in hvcc mode.
+/// a symbol there fails the box's creation in Pd), so they are not touched. hvcc mode drops the words hvcc ignores
+/// instead ([`drop_hvcc_bus_words`]) and nothing else.
 ///
 /// The same holds for the arguments an `array` or `text` box's constructor never reads (Pd posts `warning: ...
 /// ignoring extra argument: ...` and builds the box without them, [`xargs`]): they are dropped with one
@@ -2558,7 +2559,7 @@ const HOST_ANNOTATIONS: [&str; 4] = ["@hv_param", "@hv_event", "@raw", "@owl"];
 /// class checks after this pass see the box Pd builds.
 pub fn drop_extra_bus_words(patch: &Patch) -> (Patch, Vec<Warning>) {
     if !patch.compat.follows_pd() {
-        return (patch.clone(), Vec::new());
+        return drop_hvcc_bus_words(patch);
     }
     let mut out: Option<Patch> = None;
     let mut warns = Vec::new();
@@ -2649,6 +2650,66 @@ pub fn drop_extra_bus_words(patch: &Patch) -> (Patch, Vec<Warning>) {
             cerr(
                 n,
                 &format!("{} (Pd's `{}` reads only its name)", what, n.name),
+            ),
+        ));
+        out.get_or_insert_with(|| patch.clone()).nodes[k]
+            .args
+            .truncate(1);
+    }
+    (out.unwrap_or_else(|| patch.clone()), warns)
+}
+
+/// hvcc mode: the words after the name of a `s` / `send` / `r` / `receive` box that hvcc ignores are dropped, one
+/// `extra-arguments` warning per box naming them. pd2hv's send reads its name and, as the second word, `@hv_param` /
+/// `@hv_event` (`PdSendObject.py` 41-50); its receive reads its name and, as the second word, `@hv_param`,
+/// `@hv_event` or a priority, the word's `int()` when that is not zero (`PdReceiveObject.py` 52-63: `int()` of a word
+/// that is not an integer raises and is caught, so `[r x w]`, `[r x 2.5]` and `[r x 0]` are plain receives); both
+/// read `@raw` / `@owl` anywhere. Every other word is ignored. A box is kept as it is (its refusal unchanged) when a
+/// word after its name starts with `@`, when it is a receive whose second word is a non-zero integer (a priority), or
+/// when its name is not a symbol. `r~` / `throw~` and the other signal buses are not touched.
+fn drop_hvcc_bus_words(patch: &Patch) -> (Patch, Vec<Warning>) {
+    let mut out: Option<Patch> = None;
+    let mut warns = Vec::new();
+    for (k, n) in patch.nodes.iter().enumerate() {
+        let recv = matches!(n.name.as_str(), "r" | "receive");
+        let send = matches!(n.name.as_str(), "s" | "send");
+        if n.kind != NodeKind::Object || !(recv || send) || n.args.len() < 2 {
+            continue;
+        }
+        let Some(Arg::Sym(name)) = n.args.first() else {
+            continue;
+        };
+        let flag = n.args[1..]
+            .iter()
+            .any(|a| matches!(a, Arg::Sym(s) if s.starts_with('@')));
+        let priority = recv && matches!(n.args[1], Arg::Num(v) if v.fract() == 0.0 && v != 0.0);
+        if flag || priority {
+            continue;
+        }
+        let words: Vec<String> = n.args[1..].iter().map(xargs::word).collect();
+        let what = if words.len() == 1 {
+            format!(
+                "the word `{}` after the name `{}` is ignored",
+                words[0], name
+            )
+        } else {
+            format!(
+                "the words `{}` after the name `{}` are ignored",
+                words.join(" "),
+                name
+            )
+        };
+        let reads = if recv {
+            "its name and a second word that is `@hv_param`, `@hv_event` or a non-zero integer priority"
+        } else {
+            "its name and a second word that is `@hv_param` or `@hv_event`"
+        };
+        warns.push(Warning::new(
+            super::warn::EXTRA_ARGUMENTS,
+            Some(n.index),
+            cerr(
+                n,
+                &format!("{} (hvcc's `{}` reads only {})", what, n.name, reads),
             ),
         ));
         out.get_or_insert_with(|| patch.clone()).nodes[k]

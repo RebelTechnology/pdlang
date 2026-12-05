@@ -162,8 +162,8 @@ fn extra_symbol_words_after_a_bus_name_are_dropped_with_one_warning() {
 }
 
 /// Kept as they are, with their refusal: a numeric word (a receiver priority), a host annotation beside the extra
-/// word, a non-symbol name, `s~` / `send~` / `catch~` (Pd reads a channel count after the name), and every box in
-/// hvcc mode.
+/// word, a non-symbol name, `s~` / `send~` / `catch~` (Pd reads a channel count after the name); in hvcc mode a word
+/// hvcc reads.
 #[test]
 fn a_number_an_annotation_a_channel_count_and_hvcc_mode_keep_the_box() {
     let kept = |obj: &str, mode: CompatMode| {
@@ -199,12 +199,80 @@ fn a_number_an_annotation_a_channel_count_and_hvcc_mode_keep_the_box() {
             mode
         );
     }
-    for obj in ["s time x2", "r time x2", "r~ time x2", "throw~ time x2"] {
+    // hvcc mode: a word hvcc reads (an `@` flag, a receive's non-zero integer priority) keeps the box and its
+    // refusal; the signal buses are not touched.
+    for obj in [
+        "r time 5",
+        "r time -3",
+        "r time 5 x2",
+        "r time x2 @hv_param",
+        "s time @raw x2",
+        "s time x2 @owl A",
+        "r time @hv_param 0 1 0.5",
+        "r~ time x2",
+        "throw~ time x2",
+        "s~ time x2",
+        "r time",
+        "s",
+    ] {
         let q = kept(obj, CompatMode::Hvcc);
-        if obj.starts_with("s ") || obj.starts_with("r ") {
+        if obj.starts_with("r time 5") || obj == "r time -3" {
             assert!(bus_name(&q.nodes[2])
                 .unwrap_err()
                 .contains("more than one argument"));
         }
+    }
+}
+
+/// hvcc mode drops the words after a send / receive name that hvcc ignores (pd2hv's `PdSendObject` reads only an
+/// `@hv_param` / `@hv_event` second word, `PdReceiveObject` also a non-zero integer priority), one
+/// `extra-arguments` warning per box naming hvcc's rule; the box is then the plain bus every route reads.
+#[test]
+fn hvcc_mode_drops_the_bus_words_hvcc_ignores() {
+    let send = "its name and a second word that is `@hv_param` or `@hv_event`";
+    let recv = "its name and a second word that is `@hv_param`, `@hv_event` or a non-zero integer priority";
+    for (obj, words, reads) in [
+        ("s time x2", "the word `x2` after the name `time` is", send),
+        ("send time 5", "the word `5` after the name `time` is", send),
+        (
+            "s time x2 y",
+            "the words `x2 y` after the name `time` are",
+            send,
+        ),
+        ("r time x2", "the word `x2` after the name `time` is", recv),
+        (
+            "r time 2.5",
+            "the word `2.5` after the name `time` is",
+            recv,
+        ),
+        (
+            "receive time 0",
+            "the word `0` after the name `time` is",
+            recv,
+        ),
+        (
+            "r time x2 5",
+            "the words `x2 5` after the name `time` are",
+            recv,
+        ),
+    ] {
+        let p = one_box(obj, CompatMode::Hvcc);
+        let (q, w) = drop_extra_bus_words(&p);
+        let cls = obj.split(' ').next().unwrap();
+        assert_eq!(q.nodes[2].args, vec![Arg::Sym("time".into())], "{}", obj);
+        assert_eq!(bus_name(&q.nodes[2]).as_deref(), Ok("time"));
+        assert_eq!(w.len(), 1, "{}", obj);
+        assert_eq!((w[0].name, w[0].node), (warn::EXTRA_ARGUMENTS, Some(2)));
+        assert_eq!(
+            w[0].text,
+            format!(
+                "control: `{}` (node 2): {} ignored (hvcc's `{}` reads only {})",
+                cls, words, cls, reads
+            ),
+            "{}",
+            obj
+        );
+        assert_eq!(q.nodes[..2], p.nodes[..2]);
+        assert_eq!(q.edges, p.edges);
     }
 }

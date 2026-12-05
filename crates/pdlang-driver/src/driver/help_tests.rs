@@ -74,76 +74,57 @@ fn bus_patch(send: &str, recv: &str) -> String {
     )
 }
 
-/// hvcc mode: a send / receive with a word after its name says to drop it (`s`, `send`, `r`), and the box as the
-/// help writes it builds; the libpd and pdlang modes build the patch as it is (a `-Wextra-arguments` warning).
+/// hvcc mode: a send / receive with a word after its name that hvcc ignores (`s`, `send`, `r`) builds, with a
+/// `-Wextra-arguments` warning and no help, as in the libpd and pdlang modes. What stays refused in hvcc mode is a
+/// word hvcc reads: a receiver priority (`[r time 5]`), whose help says to drop it, and an `@` flag
+/// (`[s x @hv_param x2]`), whose help names no edit.
 #[test]
 fn bus_extra_words_help() {
     let d = Dir::new("bus");
-    let cases = [
-        (
-            "s time x2",
-            "r time",
-            "4:14",
-            "write [s time] here: Pd's `s` reads only its name and ignores `x2`",
-            "s time",
-            "r time",
-        ),
-        (
-            "send time x2",
-            "r time",
-            "4:14",
-            "write [send time] here: Pd's `send` reads only its name and ignores `x2`",
-            "send time",
-            "r time",
-        ),
-        (
-            "s time",
-            "r time x2 y",
-            "5:15",
-            "write [r time] here: Pd's `r` reads only its name and ignores `x2` `y`",
-            "s time",
-            "r time",
-        ),
-    ];
-    for (send, recv, at, help, send_e, recv_e) in cases {
+    for (send, recv) in [
+        ("s time x2", "r time"),
+        ("send time x2", "r time"),
+        ("s time", "r time x2 y"),
+        ("s time", "r time 2.5"),
+    ] {
         d.write("pbus.pd", &bus_patch(send, recv));
-        let (rc, err) = compile(&d, &["-fcompat=hvcc"], "pbus.pd");
-        assert_eq!(rc, EXIT_ERROR, "{}", err);
-        assert_eq!(
-            helps(&err),
-            [
-                format!("pbus.pd:{}: help: {}", at, help),
-                format!("pbus.pd:{}: help: {}", at, MODE_HELP)
-            ],
-            "{}",
-            err
-        );
-        let (_, json) = compile(
-            &d,
-            &["-fcompat=hvcc", "-fdiagnostics-format=json"],
-            "pbus.pd",
-        );
-        assert_eq!(
-            json_help(&json),
-            format!("[\"{}\",\"{}\"]", help, MODE_HELP),
-            "{}",
-            json
-        );
-        for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        // A number after a name is no word the pd modes drop (`bus_extra_words_help_pd_modes`).
+        let modes: &[&str] = if recv.ends_with("2.5") {
+            &["-fcompat=hvcc"]
+        } else {
+            &["-fcompat=hvcc", "-fcompat=libpd", "-fcompat=pdlang"]
+        };
+        for mode in modes {
             let (rc, err) = compile(&d, &[mode], "pbus.pd");
-            assert_eq!(rc, 0, "{} {}", mode, err);
+            assert_eq!(rc, 0, "{} {} / {}: {}", mode, send, recv, err);
             assert!(helps(&err).is_empty(), "{}", err);
+            assert!(err.contains("[-Wextra-arguments]"), "{} {}", mode, err);
         }
-        d.write("pbus_e.pd", &bus_patch(send_e, recv_e));
-        assert_eq!(
-            compile(&d, &["-fcompat=hvcc"], "pbus_e.pd"),
-            (0, String::new()),
-            "{} / {}",
-            send_e,
-            recv_e
-        );
     }
-    // A word that is an `@` flag is hvcc's own (`[s x @hv_param]`): no help names an edit.
+    // A receiver priority: the help says to drop it (Pd's `r` ignores it), and the box as the help writes it builds
+    // (the pd modes refuse the number too, so no mode help).
+    d.write("pbus.pd", &bus_patch("s time", "r time 5"));
+    let help = "write [r time] here: Pd's `r` reads only its name and ignores `5`";
+    let (rc, err) = compile(&d, &["-fcompat=hvcc"], "pbus.pd");
+    assert_eq!(rc, EXIT_ERROR, "{}", err);
+    assert_eq!(
+        helps(&err),
+        [format!("pbus.pd:5:15: help: {}", help)],
+        "{}",
+        err
+    );
+    let (_, json) = compile(
+        &d,
+        &["-fcompat=hvcc", "-fdiagnostics-format=json"],
+        "pbus.pd",
+    );
+    assert_eq!(json_help(&json), format!("[\"{}\"]", help), "{}", json);
+    d.write("pbus_e.pd", &bus_patch("s time", "r time"));
+    assert_eq!(
+        compile(&d, &["-fcompat=hvcc"], "pbus_e.pd"),
+        (0, String::new())
+    );
+    // A word that is an `@` flag is hvcc's own (`[s x @hv_param x2]`): no help names an edit.
     d.write("pbus.pd", &bus_patch("s time @hv_param x2", "r time"));
     let (rc, err) = compile(&d, &["-fcompat=hvcc"], "pbus.pd");
     assert_eq!(rc, EXIT_ERROR, "{}", err);
@@ -202,9 +183,13 @@ fn bus_extra_words_help_pd_modes() {
             d.write(target, &text);
             let (rc, err) = compile(&d, &[mode], file);
             assert_eq!(rc, EXIT_ERROR, "{} {}", mode, err);
+            // hvcc mode builds the patch as it is (its send reads no number after the name).
             assert_eq!(
                 helps(&err),
-                [format!("{}: {}", at, help)],
+                [
+                    format!("{}: {}", at, help),
+                    format!("{}: help: this patch builds with -fcompat=hvcc", at)
+                ],
                 "{} {}",
                 mode,
                 err
