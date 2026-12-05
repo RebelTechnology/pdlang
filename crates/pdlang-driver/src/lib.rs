@@ -69,7 +69,7 @@ pub fn main_entry() -> ExitCode {
 }
 
 /// The usage text of the internal commands (printed to stderr on a usage error of `dev` or of a
-/// `render-emit-*` command; the public `--help` is `driver::opts::HELP`).
+/// `render-emit-*` command; the public `--help` is `driver::opts::HELP`, `--help-all` `driver::opts::HELP_ALL`).
 fn usage() -> String {
     "usage: pdlang <command> <file.pd> <out.o> [out.ll] [--noise-seed s1[,s2..]] \
      [--max-sample-rate <hz>] [--text-line-cap=<n>] [--max-pending-messages=<n>] \
@@ -952,7 +952,7 @@ mod tests {
 
     /// B35 (cycle 97, D108): the internal commands used wrongly (a missing argument, an unknown
     /// `dev` command) exit 2; the driver's command-line errors (no input, an option it does not
-    /// know, a second input file, a deleted command name) exit 1; `--help` / `-h` exit 0. None
+    /// know, a second input file, a deleted command name) exit 1; `--help` / `-h` / `--help-all` exit 0. None
     /// writes a file. Run in-process from a fresh, empty working directory (one test: the cwd is
     /// process-global), so any relative output path a regressed command took (as `--help` / `-o`
     /// once were) would land in that directory.
@@ -973,6 +973,7 @@ mod tests {
             (&[], 1),
             (&["--help"], 0),
             (&["-h"], 0),
+            (&["--help-all"], 0),
             (&["-o"], 1),
             (&["out.o"], 1),
             (&["frobnicate", "x.pd", "y.o"], 1),

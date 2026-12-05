@@ -68,6 +68,10 @@ pub(crate) fn run_io(args: &[String], out: &mut dyn Write, err: &mut dyn Write) 
             let _ = out.write_all(opts::HELP.as_bytes());
             0
         }
+        Ok(Parsed::HelpAll) => {
+            let _ = out.write_all(opts::HELP_ALL.as_bytes());
+            0
+        }
         Ok(Parsed::Version) => {
             let _ = writeln!(out, "{}", version_line());
             0

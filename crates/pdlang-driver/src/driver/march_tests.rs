@@ -128,8 +128,10 @@ fn march_with_a_non_host_target_is_refused() {
 
 #[test]
 fn help_names_march() {
-    assert!(HELP.contains("-march=<cpu>"));
-    assert!(HELP.lines().all(|l| l.len() <= 100));
+    // A reference flag: in `--help-all`, not in the short `--help`.
+    assert!(HELP_ALL.contains("-march=<cpu>"));
+    assert!(!HELP.contains("-march"));
+    assert!(HELP_ALL.lines().all(|l| l.len() <= 100));
 }
 
 #[test]

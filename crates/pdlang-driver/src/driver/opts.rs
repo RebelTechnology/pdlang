@@ -1,6 +1,6 @@
 //! Command-line parsing of the public driver (`pdlang [options] <file.pd>`), clang's conventions.
 //!
-//! The grammar is small and strict: every argument is either an option listed in [`HELP`] or the
+//! The grammar is small and strict: every argument is either an option listed in [`HELP_ALL`] or the
 //! one input file. An unknown option, a missing option value, a second input file and a missing
 //! input are errors (`pdlang: error: ...`, exit 1) before anything is read or written.
 
@@ -241,7 +241,10 @@ impl Options {
 /// What the command line asks for.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Parsed {
+    /// `--help` / `-h`: [`HELP`].
     Help,
+    /// `--help-all`: [`HELP_ALL`].
+    HelpAll,
     Version,
     Compile(Box<Options>),
 }
@@ -260,8 +263,41 @@ fn err(message: impl Into<String>) -> UsageError {
     }
 }
 
-/// The text of `pdlang --help` (standard output, exit 0).
+/// The most lines of [`HELP`] and the most columns of one of its lines: one 80 x 24 terminal screen (a unit
+/// test holds the text to it).
+#[cfg(test)]
+pub(crate) const HELP_SCREEN: (usize, usize) = (24, 80);
+
+/// The text of `pdlang --help` / `-h` (standard output, exit 0): the everyday options in groups and a few
+/// examples, in one 80 x 24 screen (`HELP_SCREEN`). Every option is in [`HELP_ALL`].
 pub(crate) const HELP: &str = "\
+USAGE: pdlang [options] <file.pd>
+Compiles one patch to an object file. The everyday options (docs/CLI.md):
+Input and output:
+  -o <file>               Write the output to <file> (default: <input stem>.o)
+  -c, -S, -emit-llvm      An object file (the default), assembly or LLVM IR
+  -I <dir>                Add a folder searched for abstractions (repeatable)
+  -emit-header[=<file>]   Also write a C header for the object
+Optimisation:
+  -O0, -O1, -O2, -O3, -Os The optimisation level (default -O2)
+  --target=<triple>       wasm32, thumbv7em-none-eabihf or the host (default)
+Modes:
+  -fcompat=<hvcc|libpd|pdlang>  hvcc, vanilla Pd or pdlang (the default)
+Warnings:
+  -W<name>, -Wno-<name>   Turn a warning on or off; -Werror: every one an error
+Host exposure:
+  --host-receive=<name>   Expose this plain receive to the host (repeatable)
+  --host-receive-all      Expose every connected plain receive
+  --host-send=<name>      Pass the messages sent to <name> to the host
+EXAMPLES:
+  pdlang patch.pd                       (writes patch.o for this host)
+  pdlang -fcompat=hvcc -O3 -o fx.o fx.pd
+  pdlang --target=thumbv7em-none-eabihf -Os -emit-header pedal.pd
+Every option: pdlang --help-all. Also -v, --version, -h, --help.
+";
+
+/// The text of `pdlang --help-all` (standard output, exit 0): every option, the full reference.
+pub(crate) const HELP_ALL: &str = "\
 OVERVIEW: pdlang - a compiler for Pure Data patches
 
 USAGE: pdlang [options] <file.pd>
@@ -425,7 +461,8 @@ OPTIONS:
   --random-seed=<s1,..>   The same for each random object.
   -v                      Print the version and the target to standard error.
   --version               Print the version and exit.
-  -h, --help              Print this help and exit.
+  -h, --help              Print a short help (the everyday options) and exit.
+  --help-all              Print this help (every option) and exit.
 
 EXIT STATUS: 0 on success, 1 on any error. A compile prints nothing on success, apart from
 its warnings (a receive nothing sends to; in the pd modes a connection to a missing box,
@@ -503,6 +540,7 @@ const KNOWN: &[&str] = &[
     "-v",
     "--version",
     "--help",
+    "--help-all",
     "-h",
 ];
 
@@ -1048,6 +1086,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         };
         match a {
             "--help" | "-h" => return Ok(Parsed::Help),
+            "--help-all" => return Ok(Parsed::HelpAll),
             "--version" => return Ok(Parsed::Version),
             "-c" => o.action = Action::Object,
             "-S" => o.action = Action::Assembly,
@@ -1295,9 +1334,11 @@ mod tests {
             COMPAT_VALUES_NOTE,
             "the values are: hvcc, libpd and pdlang (the default)"
         );
-        assert!(HELP.contains("-fcompat=<hvcc|libpd|pdlang>"));
-        assert!(!HELP.contains("owl"));
-        assert!(HELP.contains(
+        for text in [HELP, HELP_ALL] {
+            assert!(text.contains("-fcompat=<hvcc|libpd|pdlang>"));
+            assert!(!text.contains("owl"));
+        }
+        assert!(HELP_ALL.contains(
             "pdlang\n                          (the default: libpd mode with faster kernels"
         ));
     }
@@ -1393,7 +1434,81 @@ mod tests {
     fn help_and_version_win() {
         assert_eq!(p(&["--help"]), Ok(Parsed::Help));
         assert_eq!(p(&["-h"]), Ok(Parsed::Help));
+        assert_eq!(p(&["--help-all"]), Ok(Parsed::HelpAll));
+        assert_eq!(p(&["x.pd", "--help-all", "-c"]), Ok(Parsed::HelpAll));
         assert_eq!(p(&["x.pd", "--version"]), Ok(Parsed::Version));
+    }
+
+    /// The option names a help text shows: every word that starts with `-` (in a flag column, a description
+    /// or an example), cut before its value (`--target=<triple>` and `--target=wasm32` are `--target=`,
+    /// `-emit-header[=<file>]` is `-emit-header`, `-W<name>` is `-W`).
+    fn help_flags(text: &str) -> Vec<String> {
+        let mut v = Vec::new();
+        for w in text.split_whitespace() {
+            let w = w
+                .trim_start_matches('(')
+                .trim_end_matches([',', '.', ';', ':', ')']);
+            if w.len() < 2 || !w.starts_with('-') {
+                continue;
+            }
+            let name = match w.find(['=', '<', '[']) {
+                Some(i) if w[i..].starts_with('=') => &w[..=i],
+                Some(i) => &w[..i],
+                None => w,
+            };
+            if !v.iter().any(|n| n == name) {
+                v.push(name.to_string());
+            }
+        }
+        v
+    }
+
+    /// `--help` is the everyday options in one screen and names `--help-all`; `--help-all` is the full
+    /// reference: it shows every option the parser knows ([`KNOWN`]) and every option `--help` shows, so
+    /// every flag is in one of them. Each is printed whole on standard output.
+    #[test]
+    fn short_help_fits_one_screen_and_help_all_has_every_flag() {
+        let (rows, cols) = HELP_SCREEN;
+        assert!(
+            HELP.lines().count() <= rows,
+            "--help has {} lines",
+            HELP.lines().count()
+        );
+        for l in HELP.lines() {
+            assert!(l.chars().count() <= cols, "--help line too long: {:?}", l);
+        }
+        assert!(HELP.lines().any(|l| l.starts_with("USAGE: pdlang ")));
+        assert!(HELP.contains("pdlang --help-all"));
+        for group in [
+            "Input and output:",
+            "Optimisation:",
+            "Modes:",
+            "Warnings:",
+            "Host exposure:",
+            "EXAMPLES:",
+        ] {
+            assert!(HELP.lines().any(|l| l == group), "--help lacks {}", group);
+        }
+        for k in KNOWN {
+            assert!(HELP_ALL.contains(k), "--help-all lacks {}", k);
+        }
+        let short = help_flags(HELP);
+        assert!(short.len() >= 20, "{:?}", short);
+        for f in &short {
+            assert!(HELP_ALL.contains(f.as_str()), "--help-all lacks {}", f);
+            assert!(
+                KNOWN.contains(&f.as_str()) || f.starts_with("-W"),
+                "--help shows {}, which the parser does not know",
+                f
+            );
+        }
+        for (arg, text) in [("--help", HELP), ("-h", HELP), ("--help-all", HELP_ALL)] {
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            let rc = crate::driver::run_io(&[arg.to_string()], &mut out, &mut err);
+            assert_eq!(rc, 0, "{}", arg);
+            assert_eq!(String::from_utf8(out).unwrap(), text, "{}", arg);
+            assert!(err.is_empty(), "{}", arg);
+        }
     }
 
     #[test]
@@ -1572,10 +1687,10 @@ mod tests {
             "--version",
             "--help",
         ] {
-            assert!(HELP.contains(k), "--help lacks {}", k);
+            assert!(HELP_ALL.contains(k), "--help-all lacks {}", k);
         }
         assert!(
-            HELP.lines().all(|l| l.len() <= 100),
+            HELP_ALL.lines().all(|l| l.len() <= 100),
             "a help line is too long"
         );
     }
@@ -1787,7 +1902,7 @@ mod tests {
                 .host_opts
                 .host_gui
         );
-        assert!(HELP.contains("  -fhost-gui "));
+        assert!(HELP_ALL.contains("  -fhost-gui "));
     }
 
     /// `--text-line-cap=<n>`: 64 by default, an integer in 1..=1024, the last one wins; anything else

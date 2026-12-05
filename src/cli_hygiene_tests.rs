@@ -68,7 +68,7 @@ fn cli_hygiene() {
     let d = Dir::new();
     let none: Vec<String> = Vec::new();
 
-    for a in ["--help", "-h"] {
+    for a in ["--help", "-h", "--help-all"] {
         let (rc, out, err) = d.run(&[a]);
         assert_eq!(rc, 0, "pdlang {}: exit", a);
         assert!(
