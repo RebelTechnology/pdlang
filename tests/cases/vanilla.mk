@@ -626,7 +626,7 @@ pvan_until_a-hvcc:
 pvan_until_a-libpd pvan_until_a-pdlang:
 	refused $@ $^ '`until` (object 4): a bang whose loop no bang into the right inlet stops within 100000 control messages at compile time (round 100000) is not supported by the static loadbang schedule (Pd loops until that bang; never stopped, Pd hangs)'
 pvan_until_q-libpd pvan_until_q-pdlang:
-	compiles $@ $^
+	refused $@ $^ '`until` (object 4): a bang starts a loop that nothing in the patch stops (no path reaches its right inlet)'
 
 # [makefilename]
 pvan_makefilename-hvcc:

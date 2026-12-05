@@ -818,8 +818,10 @@ pvan_clone_q-pdlang	refused	`clone` is in the vanilla scope and its queue probe 
 pvan_trace-hvcc	refused	hvcc mode does not lower `trace`'s box probe (no argument, every inlet fed): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_trace_a-hvcc	refused	hvcc mode does not lower `trace`'s args probe: hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_trace_q-hvcc	refused	hvcc mode does not lower `trace`'s queue probe (the args probe plus an idle [r pin] -> [print p145q]): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
-pvan_until_a-libpd	refused	`until`'s args probe is lowered in libpd mode on the run-time queue route only (its _q row compiles): the static loadbang schedule refuses it	docs/VANILLA-SCOPE.md
-pvan_until_a-pdlang	refused	`until`'s args probe is lowered in pdlang mode on the run-time queue route only (its _q row compiles): the static loadbang schedule refuses it	docs/VANILLA-SCOPE.md
+pvan_until_a-libpd	refused	`until`'s args probe: a loadbang into an `until` nothing stops, which Pd loops about 4 billion times and never returns from; the static loadbang schedule refuses it, and so does the run-time queue (its _q row)	docs/DESIGN-control-runtime.md (100.5)
+pvan_until_a-pdlang	refused	`until`'s args probe: a loadbang into an `until` nothing stops, which Pd loops about 4 billion times and never returns from; the static loadbang schedule refuses it, and so does the run-time queue (its _q row)	docs/DESIGN-control-runtime.md (100.5)
+pvan_until_q-libpd	refused	a loadbang into an `until` nothing stops (Pd loops about 4 billion times and never returns): the run-time queue refuses the bang	docs/DESIGN-control-runtime.md (100.5)
+pvan_until_q-pdlang	refused	a loadbang into an `until` nothing stops (Pd loops about 4 billion times and never returns): the run-time queue refuses the bang	docs/DESIGN-control-runtime.md (100.5)
 pvan_makefilename-hvcc	refused	hvcc mode does not lower `makefilename`'s box probe (no argument, every inlet fed): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_makefilename-libpd	refused	`makefilename` is in the vanilla scope and its box probe (no argument, every inlet fed) is not lowered yet in libpd mode	docs/VANILLA-SCOPE.md
 pvan_makefilename-pdlang	refused	`makefilename` is in the vanilla scope and its box probe (no argument, every inlet fed) is not lowered yet in pdlang mode	docs/VANILLA-SCOPE.md
