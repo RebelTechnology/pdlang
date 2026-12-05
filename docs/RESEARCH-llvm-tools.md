@@ -42,7 +42,7 @@ Sections 2 and 3 (cycle 153):
 
 | Tool | In image | Verdict | Where |
 |---|---|---|---|
-| `opt -print-pipeline-passes` | yes | adopt (in use) | the mid-end regeneration recipe (`harness/testdata/midend-cycle113/gen_pipelines.sh`) |
+| `opt -print-pipeline-passes` | yes | adopt (in use) | the mid-end regeneration recipe (`crates/pdlang-codegen/testdata/midend-cycle113/gen_pipelines.sh`) |
 | optimisation remarks (`opt -pass-remarks*`, `-pass-remarks-output`) | yes | adopt | one-off recipe (`s2_remarks.sh`); a pdlang remarks flag later |
 | llvm-remarkutil | yes | adopt | with the remarks recipe; `size-diff` for stack / instruction growth |
 | opt-viewer | scripts yes, Python deps no | later | needs PyYAML + Pygments in the image (B8) |
@@ -236,7 +236,7 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
   `simplifycfg` instances). Then opt with pdlang's O2 text on pdlang's `-O0` IR, against pdlang's `-O2` IR: all 5
   modules differ (osc14 pdlang host / thumbv7em / wasm32, fm1 pdlang thumbv7em, hypersaw hvcc host: 931 to 14612 diff
   lines), because pdlang's printed IR has been through the code generator's IR passes (the finding above).
-- Verdict: adopt, as now: the regeneration recipe for `src/midend.rs` (`harness/testdata/midend-cycle113/gen_pipelines.sh`).
+- Verdict: adopt, as now: the regeneration recipe for `src/midend.rs` (`crates/pdlang-codegen/testdata/midend-cycle113/gen_pipelines.sh`).
   No new use.
 
 **Optimisation remarks: `-pass-remarks`, `-pass-remarks-missed`, `-pass-remarks-analysis`, `-pass-remarks-output`**

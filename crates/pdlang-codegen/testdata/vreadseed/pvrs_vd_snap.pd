@@ -1,0 +1,18 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 osc~ 220;
+#X obj 20 50 dac~;
+#X obj 20 80 loadbang;
+#X obj 20 110 metro 100;
+#X obj 20 140 print x;
+#X obj 20 170 osc~ 440;
+#X obj 20 200 delwrite~ d1 100;
+#X obj 20 230 vd~ d1;
+#X obj 20 260 snapshot~;
+#X obj 20 290 sig~ 5;
+#X connect 0 0 1 0;
+#X connect 2 0 3 0;
+#X connect 5 0 6 0;
+#X connect 9 0 7 0;
+#X connect 7 0 8 0;
+#X connect 3 0 8 0;
+#X connect 8 0 4 0;

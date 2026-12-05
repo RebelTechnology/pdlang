@@ -1,0 +1,5 @@
+/work/crew/workspace/owl-patch-repos/PatchLibrary/_LICH_ADSR_envelope/lich_adsr.pd
+/work/crew/workspace/owl-patch-repos/PatchLibrary/Liches_Brew_v1/Liches_Brew_v1.pd
+/work/crew/workspace/owl-patch-repos/PatchLibrary/Fascination_I/_main_pluckstringfm.pd
+/work/crew/workspace/owl-patch-repos/PatchLibrary/Filtremolo/Filtremolo.pd
+/work/crew/workspace/owl-patch-repos/PatchLibrary/5_oscillator/multisaw75.pd

@@ -1,7 +1,7 @@
 //! A delayed `r~` / `catch~` read (the previous sample's, or block's, value of its writer) whose var or block ring no
 //! tree resolved before the signal -> control inputs and table writers is still resolved and seeded at the sample start,
 //! and a resolved tree holding a read nothing seeds is refused at build time instead of failing at evaluation.
-//! Probes: `harness/testdata/vreadseed/`.
+//! Probes: `crates/pdlang-codegen/testdata/vreadseed/`.
 
 use super::super::*;
 use inkwell::context::Context;
@@ -11,11 +11,7 @@ const MODES: [CompatMode; 3] = [CompatMode::Pdlang, CompatMode::Libpd, CompatMod
 
 /// A probe file loaded as the driver loads it (its arrays included).
 fn probe(name: &str, mode: CompatMode) -> Patch {
-    let path = format!(
-        "{}/../../harness/testdata/vreadseed/{}",
-        env!("CARGO_MANIFEST_DIR"),
-        name
-    );
+    let path = format!("{}/testdata/vreadseed/{}", env!("CARGO_MANIFEST_DIR"), name);
     let text = std::fs::read_to_string(&path).expect("probe");
     let mut p = pdlang_front::pdtree::load_patch_file(&path, &text).expect("loads");
     p.compat = mode;

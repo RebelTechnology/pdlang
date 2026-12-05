@@ -1,5 +1,5 @@
 //! `makefilename` over finite input sets (symvals/makefilename.rs): the format scan, every conversion's strings
-//! against the image's glibc (harness/testdata/mkfn-cycle197/glibc_rows.tsv, made by `glibc_rows.c` beside it),
+//! against the image's glibc (crates/pdlang-control/testdata/mkfn-cycle197/glibc_rows.tsv, made by `glibc_rows.c` beside it),
 //! the lookup over an analysed range on the queue's reference machine, and each refusal. The renders against
 //! libpd are the p197 rows of the compliance test suite (tests/cases/vanobj.mk).
 use super::super::super::*;
@@ -10,7 +10,7 @@ const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 const ROWS: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../harness/testdata/mkfn-cycle197/glibc_rows.tsv"
+    "/testdata/mkfn-cycle197/glibc_rows.tsv"
 ));
 
 fn pt(body: &str, mode: CompatMode) -> Patch {

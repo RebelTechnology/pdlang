@@ -394,7 +394,7 @@ byte-identical hvcc renders.
 ## Committed refs
 
 `pdlang_render.ll`, `pdlang_render_wasm.ll`, `pdlang_render_wasm.o`, `pdlang_render_arm.ll` and
-`pdlang_render_arm.o` in `harness/testdata/` are the `-O0` render-ABI emits of hvcc's `test-osc.pd`
+`pdlang_render_arm.o` in `crates/pdlang-codegen/testdata/render-refs/` are the `-O0` render-ABI emits of hvcc's `test-osc.pd`
 (`render-emit-mul{,-wasm,-arm} -fcompat=hvcc --host-receive-all -O0`; the refs pin the lowering's IR,
 not the mid-end's). The codegen unit tests `render_refs_tests`
 (`crates/pdlang-codegen/src/render_refs_tests.rs`, run by `quick`'s `cargo test`; alone:
