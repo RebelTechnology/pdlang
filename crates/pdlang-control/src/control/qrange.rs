@@ -566,7 +566,8 @@ impl<'a> Res<'a> {
                 } else {
                     f.hi.min(2_147_483_647.0).trunc()
                 };
-                R::range(0.0, top - 1.0, true)
+                // the draw leaves as the f32 it rounds to (`pdrandom.rs`): above 2^24 `top - 1` may round up
+                R::range(0.0, ((top - 1.0) as f32) as f64, true)
             }
             _ => R::TOP,
         }

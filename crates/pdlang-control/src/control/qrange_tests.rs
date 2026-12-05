@@ -225,6 +225,23 @@ fn a_draw_keeps_the_cases_it_can_take_and_a_host_float_keeps_every_case() {
     }
 }
 
+#[test]
+fn a_draw_above_2_24_keeps_the_case_its_top_rounds_to() {
+    // `[random 16777220]` draws at most 16777219, which leaves as the f32 16777220
+    let big = SEL
+        .replace("#X connect 7 0 3 0;\n", "")
+        .replace("random 9", "random 16777220")
+        .replace("select 4 12", "select 4 16777220");
+    for mode in PD_MODES {
+        let q = queue(&pt(&big, mode)).unwrap();
+        assert!(
+            case_bits(&q).contains(&16_777_220.0f32.to_bits()),
+            "{:?}",
+            mode
+        );
+    }
+}
+
 /// `[r go] -> [t b] -> [random 9] -> [moses 20]` and `-> [> 20]`, printed.
 const CMP: &str = "#X obj 10 10 r go;\n#X obj 10 40 t b;\n#X obj 10 70 random 9;\n#X obj 10 100 moses 20;\n\
      #X obj 10 130 print lo;\n#X obj 80 130 print hi;\n#X obj 150 100 > 20;\n#X obj 150 130 print gt;\n\
