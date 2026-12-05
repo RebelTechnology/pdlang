@@ -210,7 +210,7 @@ pub(super) struct RFrame {
     /// [`Res::depth`]), each with the answers it gave across proc frames ([`Res::log`]), kept across questions
     /// ([`Res::at_frame`]). The caller's statements, the frames below and the procs their calls name do not change
     /// while the frame lives, so the answer does not either.
-    seen: RefCell<HashMap<(RQ, usize), Sub>>,
+    seen: RefCell<FxMap<(RQ, usize), Sub>>,
 }
 
 /// An answer and the answers it gave across proc frames (each (frame, question) once, the first answer kept).
@@ -232,7 +232,45 @@ thread_local! {
     static FRAMES: RefCell<Vec<RFrame>> = const { RefCell::new(Vec::new()) };
     /// `QSim::fixed_cell`'s answers by cell while [`FRAMES`] holds frames of one simulator ([`fixed_memo`]); emptied
     /// when its first frame is pushed and when its last is popped.
-    static FIXED: RefCell<HashMap<u32, Option<R>>> = RefCell::new(HashMap::new());
+    static FIXED: RefCell<FxMap<u32, Option<R>>> = RefCell::new(FxMap::default());
+    /// [`Res::memo`] and [`Res::mw`] between questions, empty: a question reuses their storage rather than growing
+    /// new maps.
+    static MAPS: RefCell<(FxMap<MemoKey, Sub>, FxMap<(usize, usize, u32), bool>)> =
+        RefCell::new((FxMap::default(), FxMap::default()));
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The fold's work on this thread so far ([`work`]).
+    static WORK: std::cell::Cell<Work> = const { std::cell::Cell::new(Work { stmts: 0, fixed: 0 }) };
+}
+
+/// How much the fold has done on a thread: the statements its walks read, and `QSim::fixed_cell` evaluations.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Work {
+    pub(crate) stmts: u64,
+    pub(crate) fixed: u64,
+}
+
+/// The fold's work on this thread so far: a unit test's deterministic measure of its cost (`qrange_cost_tests.rs`).
+#[cfg(test)]
+pub(crate) fn work() -> Work {
+    WORK.with(|w| w.get())
+}
+
+/// Count `stmts` statements read and `fixed` fixed-cell evaluations in [`work`] (unit tests only).
+#[inline(always)]
+fn count(stmts: u64, fixed: u64) {
+    #[cfg(test)]
+    WORK.with(|w| {
+        let mut x = w.get();
+        x.stmts += stmts;
+        x.fixed += fixed;
+        w.set(x);
+    });
+    #[cfg(not(test))]
+    let _ = (stmts, fixed);
 }
 
 /// `f()`, the value of cell `c` when no message changes it (`QSim::fixed_cell` of the simulator at `sim`), kept for
@@ -248,11 +286,13 @@ pub(super) fn fixed_memo(
 ) -> Option<R> {
     let open = exists && FRAMES.with(|fr| fr.borrow().last().is_some_and(|t| t.sim == sim));
     if !open {
+        count(0, 1);
         return f();
     }
     if let Some(r) = FIXED.with(|m| m.borrow().get(&c).copied()) {
         return r;
     }
+    count(0, 1);
     let r = f();
     FIXED.with(|m| m.borrow_mut().insert(c, r));
     r
@@ -295,7 +335,7 @@ pub(super) fn push_frame(
             proc,
             assume: Vec::new(),
             stash,
-            seen: RefCell::new(HashMap::new()),
+            seen: RefCell::new(FxMap::default()),
         });
     })
 }
@@ -420,6 +460,37 @@ fn join_opt(a: Option<R>, b: Option<R>) -> Option<R> {
     }
 }
 
+/// A fast hasher for the fold's maps, whose keys are small tuples of integers compared whole on lookup (the
+/// multiply-rotate hash rustc uses for its own tables): the default SipHash took a large share of the fold's time.
+#[derive(Default)]
+struct FxHasher(u64);
+
+impl std::hash::Hasher for FxHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.write_u64(*b as u64);
+        }
+    }
+    fn write_u8(&mut self, i: u8) {
+        self.write_u64(i as u64);
+    }
+    fn write_u32(&mut self, i: u32) {
+        self.write_u64(i as u64);
+    }
+    fn write_usize(&mut self, i: usize) {
+        self.write_u64(i as u64);
+    }
+    fn write_u64(&mut self, i: u64) {
+        self.0 = (self.0.rotate_left(5) ^ i).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+/// A map with [`FxHasher`].
+type FxMap<K, V> = HashMap<K, V, std::hash::BuildHasherDefault<FxHasher>>;
+
 /// [`Res::memo`]'s key: (a cell, not a local; its number; the statements before the point, as their address and
 /// length; where they continue, [`uid`]; [`Res::depth`]).
 type MemoKey = (bool, u32, usize, usize, u64, usize);
@@ -437,9 +508,9 @@ pub(super) struct Res<'a> {
     depth: usize,
     /// The answers already found in this question, by (local or cell, its number, the statements before the point,
     /// where they continue, depth): an `If` whose arms both reach the code before it would read that code twice.
-    memo: HashMap<MemoKey, Sub>,
+    memo: FxMap<MemoKey, Sub>,
     /// [`Res::may_write`]'s answers by (sequence, cell).
-    mw: HashMap<(usize, usize, u32), bool>,
+    mw: FxMap<(usize, usize, u32), bool>,
 }
 
 /// An identity of `up` (where the statements before a sequence continue) for [`Res::memo`].
@@ -478,7 +549,9 @@ impl<'a> Res<'a> {
             return *w;
         }
         let mut w = false;
+        let mut read = 0;
         for s in b {
+            read += 1;
             w = match fx(s) {
                 Fx::None => false,
                 Fx::Writes(x) => x == c,
@@ -493,6 +566,7 @@ impl<'a> Res<'a> {
                 break;
             }
         }
+        count(read, 0);
         self.mw.insert(key, w);
         w
     }
@@ -559,14 +633,19 @@ impl<'a> Res<'a> {
     }
 
     fn local_in(&mut self, l: u32, pre: &[QStmt], up: &Up) -> R {
-        for i in (0..pre.len()).rev() {
-            match &pre[i] {
-                QStmt::Let(x, e) if *x == l => return self.expr(e, &pre[..i], up),
-                // a loop rebinds its carried locals each time round
-                QStmt::Loop { carried, .. } if carried.contains(&l) => return R::TOP,
-                QStmt::Reentrant { params, .. } if params.contains(&l) => return R::TOP,
-                _ => {}
-            }
+        let at = pre.iter().rposition(|s| match s {
+            QStmt::Let(x, _) => *x == l,
+            // a loop rebinds its carried locals each time round
+            QStmt::Loop { carried, .. } => carried.contains(&l),
+            QStmt::Reentrant { params, .. } => params.contains(&l),
+            _ => false,
+        });
+        count((pre.len() - at.unwrap_or(0)) as u64, 0);
+        if let Some(i) = at {
+            return match &pre[i] {
+                QStmt::Let(_, e) => self.expr(e, &pre[..i], up),
+                _ => R::TOP,
+            };
         }
         match *up {
             Up::None => R::TOP,
@@ -693,6 +772,7 @@ impl<'a> Res<'a> {
     fn scan(&mut self, c: u32, pre: &[QStmt], up: &Up) -> Scan {
         let mut acc: Option<R> = None;
         for i in (0..pre.len()).rev() {
+            count(1, 0);
             match fx(&pre[i]) {
                 Fx::None => {}
                 Fx::Writes(x) if x != c => {}
@@ -793,13 +873,16 @@ pub(super) fn ask(
             fixed,
             log: Vec::new(),
             depth: 0,
-            memo: HashMap::new(),
-            mw: HashMap::new(),
+            memo: MAPS.with(|m| std::mem::take(&mut m.borrow_mut().0)),
+            mw: MAPS.with(|m| std::mem::take(&mut m.borrow_mut().1)),
         };
         let r = match q {
             RQ::Local(l) => res.local(l, out, &up),
             RQ::Cell(c) => res.cell(c, out, &up),
         };
+        res.memo.clear();
+        res.mw.clear();
+        MAPS.with(|m| *m.borrow_mut() = (res.memo, res.mw));
         (r, res.log)
     })
 }
