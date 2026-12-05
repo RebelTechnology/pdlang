@@ -390,7 +390,32 @@ pub fn host_receives() -> Option<Vec<String>> {
     HOST_RECEIVES.with(|c| c.borrow().clone())
 }
 
-/// Run `f` with [`host_receives`] = `names`, then restore the previous value (on a panic too).
+/// The `$0` of the root canvas, in every mode: the loader numbers the root 1001, as Pd does for a patch opened first and
+/// as hvcc's counter starts (`pdlang_front::pdtree`'s `$0` rule).
+const ROOT_DOLLAR_ZERO: &str = "1001";
+
+/// `nm` with each `$0` read as the root canvas's ([`ROOT_DOLLAR_ZERO`]), as a box of the root canvas spells the name:
+/// `$0-freq` -> `1001-freq`. A `$` followed by more digits (`$01`, an argument number in Pd) and every other `$N` stay
+/// as they are (the root canvas has no arguments).
+fn root_name(nm: &str) -> String {
+    let mut out = String::new();
+    let mut rest = nm;
+    while let Some(i) = rest.find("$0") {
+        let after = &rest[i + 2..];
+        out.push_str(&rest[..i]);
+        if after.starts_with(|c: char| c.is_ascii_digit()) {
+            out.push_str("$0");
+        } else {
+            out.push_str(ROOT_DOLLAR_ZERO);
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Run `f` with [`host_receives`] = `names`, then restore the previous value (on a panic too). A name holding `$0`
+/// (`--host-receive='$0-freq'`) is the root canvas's receive of that name: it is matched with `$0` read as the root's.
 pub fn with_host_receives<R>(names: Option<Vec<String>>, f: impl FnOnce() -> R) -> R {
     struct Restore(Option<Vec<String>>);
     impl Drop for Restore {
@@ -398,6 +423,7 @@ pub fn with_host_receives<R>(names: Option<Vec<String>>, f: impl FnOnce() -> R) 
             HOST_RECEIVES.with(|c| *c.borrow_mut() = self.0.take());
         }
     }
+    let names = names.map(|ns| ns.iter().map(|nm| root_name(nm)).collect());
     let _restore = Restore(HOST_RECEIVES.with(|c| c.replace(names)));
     f()
 }
@@ -1063,5 +1089,22 @@ pub(super) fn host_send_of(n: &Node) -> Option<(u32, u32)> {
             .find(|(m, _)| m == s)
             .map(|(m, k)| (hv_hash_str(m), *k)),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod root_name_tests {
+    use super::*;
+
+    /// A `--host-receive` name reads each `$0` as the root canvas's; `$01` (an argument number) and `$1` stay.
+    #[test]
+    fn a_host_receive_name_reads_dollar_zero_as_the_roots() {
+        assert_eq!(root_name("$0-freq"), "1001-freq");
+        assert_eq!(root_name("a$0b$0"), "a1001b1001");
+        assert_eq!(root_name("$01-x"), "$01-x");
+        assert_eq!(root_name("$1-x"), "$1-x");
+        assert_eq!(root_name("freq"), "freq");
+        let got = with_host_receives(Some(vec!["$0-freq".into(), "pin".into()]), host_receives);
+        assert_eq!(got, Some(vec!["1001-freq".to_string(), "pin".to_string()]));
     }
 }
