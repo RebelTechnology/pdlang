@@ -154,6 +154,25 @@ fn resolve_fanin(
     )
 }
 
+/// The hvcc-mode classes whose signal inlet 0 with no connection at all pdlang builds as hvcc's C runs it. hvcc's
+/// abstraction (libs/pd/hip~.pd, lop~.pd) takes that inlet through an `inlet~`, and hv2ir gives a graph inlet with no
+/// connection its zero buffer (HeavyGraph.py: an inlet with no connections "already contains the zero buffer"); a
+/// one-pole filter of a zero input from a zero state outputs zeros, whatever its cutoff.
+pub(super) const HV_ZERO_INLET_CLASSES: &[&str] = &["hip~", "lop~"];
+
+/// Whether `(dst_node, dst_inlet)` is the signal inlet 0, with no connection at all (no message either), of a class of
+/// [`HV_ZERO_INLET_CLASSES`].
+fn hv_zero_inlet(patch: &Patch, dst_node: usize, dst_inlet: usize) -> bool {
+    dst_inlet == 0
+        && patch.node(dst_node).is_some_and(|n| {
+            n.kind == pdparse::NodeKind::Object && HV_ZERO_INLET_CLASSES.contains(&n.name.as_str())
+        })
+        && !patch
+            .edges
+            .iter()
+            .any(|e| e.dst_node == dst_node && e.dst_inlet == dst_inlet)
+}
+
 /// The left fold `((c0 + c1) + c2) + ..` of the edges `order` into `(dst_node, list_inlet)` (`resolve_fanin`'s body).
 #[allow(clippy::too_many_arguments)]
 fn fold_fanin(
@@ -173,7 +192,10 @@ fn fold_fanin(
         // messages (a main signal inlet's floats: its scalar changes) stays refused here, for the run-time queue's
         // cells; a block unit's inlet with no signal reads 0 whatever else feeds it, keyed by its own node. Every other
         // class's 0 is keyed by `zero_inlet_key` (one key per node: every unconnected inlet's value is the same 0).
-        // hvcc mode refuses it.
+        // hvcc mode reads it as hvcc does only for the classes of [`HV_ZERO_INLET_CLASSES`]; it refuses the others.
+        if !patch.compat.follows_pd() && hv_zero_inlet(patch, dst_node, dst_inlet) {
+            return Ok(Signal::Sig(zero_inlet_key(dst_node), 0.0));
+        }
         if patch.compat.follows_pd() {
             let is_unit = patch
                 .node(dst_node)

@@ -484,7 +484,7 @@ fn hv_table_of(
         }
         _ => None,
     };
-    if let Some((n, why)) = writer_of(patch, &name, skip, false) {
+    if let Some((n, why)) = hv_writer_of(patch, &name, skip) {
         return Err(refuse_hv(
             reader,
             &format!("table `{}`: {} (node {})", name, why, n),
@@ -635,7 +635,7 @@ pub(in crate::lower) fn hv_tabw_table(
             ),
         ));
     }
-    if let Some((n, why)) = writer_of(patch, &name, Some(w.index), false) {
+    if let Some((n, why)) = hv_writer_of(patch, &name, Some(w.index)) {
         return Err(refuse_hvw(
             w,
             &format!("table `{}`: {} (node {})", name, why, n),
@@ -1607,13 +1607,22 @@ fn writer_of(patch: &Patch, name: &str, skip: Option<usize>, ctl: bool) -> Optio
 /// [`writer_of`] that passes over every node of `skip` (a `tabsend~` the caller checks itself, besides the `tabwrite~`).
 /// A `tabsend~` with no argument writes nothing (Pd's empty array name), so it is no writer of any table.
 fn writer_of_skip(patch: &Patch, name: &str, skip: &[usize], ctl: bool) -> Option<(usize, String)> {
-    writer_of_fill(patch, name, skip, ctl, false)
+    writer_of_fill(patch, name, skip, ctl, false, false)
+}
+
+/// hvcc mode's [`writer_of`]: hvcc gives a table no receiver (pd2hv's PdTableObject.py `to_hv` emits a `table` with
+/// no name binding; hv2ir's HeavyGraph.py `group_control_receivers` groups only `__receive` objects under a name), so
+/// an `[s NAME]` or a message box's `; NAME ...` part addressed to the table's name reaches only the `[r NAME]` boxes
+/// of that name and changes no point of the table: neither is a writer. Every other writer the pd modes see stays one.
+fn hv_writer_of(patch: &Patch, name: &str, skip: Option<usize>) -> Option<(usize, String)> {
+    let skip = skip.into_iter().collect::<Vec<_>>();
+    writer_of_fill(patch, name, &skip, false, false, true)
 }
 
 /// The pd modes' [`writer_of_skip`]: a `[loadbang] -> [const V( -> [s NAME]` fill ([`loadfill_of`]) is no run-time
 /// writer, the table is `V` throughout from the first tick.
 fn pd_writer_of_skip(patch: &Patch, name: &str, skip: &[usize]) -> Option<(usize, String)> {
-    writer_of_fill(patch, name, skip, false, true)
+    writer_of_fill(patch, name, skip, false, true, false)
 }
 
 /// The value the table `name` holds from the first tick when the only messages sent to it are Pd's array method
@@ -1730,6 +1739,7 @@ fn writer_of_fill(
     skip: &[usize],
     ctl: bool,
     fills: bool,
+    hv: bool,
 ) -> Option<(usize, String)> {
     let fill = fills && loadfill_of(patch, name).is_some();
     let names_it = |n: &pdparse::Node| n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name));
@@ -1787,7 +1797,9 @@ fn writer_of_fill(
             NodeKind::Object if matches!(n.name.as_str(), "s" | "send") => {
                 if matches!(n.args.first(), Some(Arg::Sym(s)) if s == name) {
                     // A run-time queue table's `const` send fills its cells at message time (the queue's `Fill`).
+                    // In hvcc mode the send reaches only the `[r NAME]` boxes ([`hv_writer_of`]).
                     if fill
+                        || hv
                         || (ctl
                             && pdlang_control::control::pd_table_send_writes_cells(patch, n, name))
                     {
@@ -1818,7 +1830,9 @@ fn writer_of_fill(
                 let mut after_semi = false;
                 for t in &n.body {
                     let w = t.trim_end_matches(['\\', ',', ';']);
-                    if w == name {
+                    // In hvcc mode a `; NAME ...` part (the name in a receiver's place) reaches only the
+                    // `[r NAME]` boxes ([`hv_writer_of`]); the name anywhere else stays an addresser.
+                    if w == name && !(hv && after_semi) {
                         return Some((n.index, "a message box names it".into()));
                     }
                     if after_semi && t.contains('$') {
