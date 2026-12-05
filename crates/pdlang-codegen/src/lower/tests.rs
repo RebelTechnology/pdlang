@@ -1902,7 +1902,8 @@ fn lop_out_of_scope_is_error() {
                     #X connect 0 0 1 0;\n\
                     #X connect 0 0 1 1;\n";
     let patch = pdparse::parse_patch_hvcc(none).expect("parses");
-    assert!(build_module_from_graph(&ctx, "m", &patch).is_err());
+    // An unconnected signal inlet reads hvcc's zero buffer (resolve.rs `HV_ZERO_INLET_CLASSES`).
+    assert!(build_module_from_graph(&ctx, "m", &patch).is_ok());
     // rpole~ is a user object since cycle 28 and cpole~ since cycle 31 (its
     // creation args ignored); vcf~ since cycle 69, but not with its centre-frequency
     // inlet 1 unconnected (an unverified hvcc reduction, refused by name).
@@ -2335,7 +2336,8 @@ fn hip_out_of_scope_is_error() {
                     #X connect 0 0 1 0;\n\
                     #X connect 0 0 1 1;\n";
     let patch = pdparse::parse_patch_hvcc(none).expect("parses");
-    assert!(build_module_from_graph(&ctx, "m", &patch).is_err());
+    // An unconnected signal inlet reads hvcc's zero buffer (resolve.rs `HV_ZERO_INLET_CLASSES`).
+    assert!(build_module_from_graph(&ctx, "m", &patch).is_ok());
     // rzero~ is a user object since cycle 28; czero~ since cycle 31, but only
     // with all four signal inlets connected (this shape is a hard error).
     let rz = osc_hip_pd(" 440").replace("hip~ 440", "czero~ 1");
