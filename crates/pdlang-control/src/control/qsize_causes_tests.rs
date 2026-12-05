@@ -524,3 +524,97 @@ fn the_unsent_receive_warning_names_the_queues_refusal() {
     );
     assert!(!w[0].contains("does not take it"), "{}", w[0]);
 }
+
+/// tests/patches/msgloop/msgloop-karlk.pd with a 14 `[pipe 5]` between its 2 `[f 0]` and its 10 `[print karl]`
+/// (`reentry_tests.rs`' `a_pipe_in_the_loop_keeps_its_refusal`): one more pending message per entry of the loop, so
+/// no procedure is formed and the simulator unrolls the loop past [`MAX_DEPTH`].
+fn karlk_piped() -> String {
+    std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/patches/msgloop/msgloop-karlk.pd"
+    ))
+    .expect("row patch")
+    .replace("r go @hv_param 0 1 0", "loadbang")
+    .replace(
+        "#X connect 2 0 10 0;",
+        "#X connect 2 0 14 0;\n#X connect 14 0 10 0;",
+    ) + "#X obj 220 180 pipe 5;\n"
+}
+
+#[test]
+fn a_loop_past_the_depth_limit_names_its_box_and_the_box_that_sends_it_back() {
+    for m in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let e = refusal(&karlk_piped(), m);
+        assert_eq!(
+            e,
+            format!(
+                "control: `metro` (node 1): its output reaches it again through `msg` (node 9) before it has finished, \
+                 and pdlang cannot bound how often (a synchronous message loop): {}",
+                QUEUE_DEPTH_REFUSAL
+            ),
+            "{:?}",
+            m
+        );
+    }
+}
+
+/// Every loop text these constants make: none names an analysis, a Rust file, a node pdlang numbers or an hvcc
+/// box, apart from the `(node N)` box names the driver prints as `object N` ([`strip_boxes`]).
+#[test]
+fn no_loop_text_names_an_analysis_a_file_or_an_internal_box() {
+    use crate::control::host::PD_UNTIL_UNSTOPPED_REFUSAL;
+    let mut texts: Vec<String> = vec![
+        QUEUE_LOOP_REFUSAL.to_string(),
+        QUEUE_DEPTH_REFUSAL.to_string(),
+        PD_UNTIL_UNSTOPPED_REFUSAL.to_string(),
+    ];
+    texts.extend(
+        crate::control::sim::loop_analysis_texts()
+            .into_iter()
+            .map(|(_, t)| t),
+    );
+    // The texts reached on patches (the sites' own words around the constants).
+    let feedback = patch(
+        &objs(&[
+            "obj 10 10 loadbang",
+            "obj 10 40 metro 100",
+            "obj 10 70 f",
+            "obj 10 100 + 1",
+        ]),
+        &[(0, 0, 1, 0), (1, 0, 2, 0), (2, 0, 3, 0), (3, 0, 2, 0)],
+    );
+    texts.push(refusal(&feedback, CompatMode::Hvcc));
+    texts.push(refusal(&karlk_piped(), CompatMode::Libpd));
+    texts.push(refusal(&until_patch(&[], &[]), CompatMode::Pdlang));
+    let mut chain = objs(&["obj 10 10 loadbang", "obj 10 40 metro 100"]);
+    chain.extend((0..300).map(|i| format!("obj 10 {} t b", 70 + i)));
+    let mut c = vec![(0, 0, 1, 0), (1, 0, 2, 0)];
+    c.extend((0..299).map(|i| (2 + i, 0, 3 + i, 0)));
+    texts.push(refusal(&patch(&chain, &c), CompatMode::Libpd));
+    for t in &texts {
+        let bare = strip_boxes(t);
+        for bad in ["node ", "analysis", ".rs", "@hv", "entered "] {
+            assert!(!bare.contains(bad), "`{}` in {}", bad, t);
+        }
+    }
+}
+
+/// `t` with every `` `class` (node N) `` box name (the driver's `object N`) dropped.
+fn strip_boxes(t: &str) -> String {
+    let mut out = String::new();
+    let mut rest = t;
+    while let Some(i) = rest.find(" (node ") {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + " (node ".len()..];
+        let digits = after.chars().take_while(|c| c.is_ascii_digit()).count();
+        rest = match after[digits..].strip_prefix(')') {
+            Some(r) if digits > 0 => r,
+            _ => {
+                out.push_str(" (node ");
+                after
+            }
+        };
+    }
+    out.push_str(rest);
+    out
+}

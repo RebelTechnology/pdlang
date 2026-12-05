@@ -181,7 +181,11 @@ fn bounds_refuses_a_loop_that_enqueues_naming_itself() {
         "{}",
         e
     );
-    assert!(e.contains("a counted loop's body sends into a box"), "{}", e);
+    assert!(
+        e.contains("a counted loop's body sends into a box"),
+        "{}",
+        e
+    );
     // The same schedule after a `Clear` of its delay (a one-slot re-arm) is accepted.
     let rearm = vec![QStmt::Loop {
         carried: vec![0],
@@ -249,11 +253,7 @@ fn pipebound_refuses_a_loop_naming_itself() {
 #[test]
 fn rule_t_refuses_a_loop_naming_itself() {
     let e = super::rule_t::rule_t_loop_refusal(&body_with_loop()).expect("Rule T refuses a loop");
-    assert!(
-        e.contains("how long a restarted `delay` waits"),
-        "{}",
-        e
-    );
+    assert!(e.contains("how long a restarted `delay` waits"), "{}", e);
     assert!(super::rule_t::rule_t_loop_refusal(&[]).is_none());
 }
 
