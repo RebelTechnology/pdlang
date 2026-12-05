@@ -81,7 +81,7 @@ is in [OBJECTS.md](OBJECTS.md).
 | `control-target` | A box of a class that cannot receive messages on the static schedule. | Remove the connection into it, or build in a mode whose queue lowers it. |
 | `control-source` | A box of a class that cannot send messages on the static schedule. | Start the chain from a `loadbang`, a message box, `t`, `del` or `bng`. |
 | `queue-class` | A box of a class the run-time control queue does not lower. | Remove the box, or replace it with objects the queue lowers (OBJECTS.md). |
-| `message-loop` | A synchronous message loop the compiler cannot bound: a chain nested more than 256 boxes deep, a recursion, or a feedback path. | Break the loop with a `del 0`, or bound it with a counter the compiler can see. |
+| `message-loop` | A synchronous message loop the compiler cannot bound: a chain nested more than 256 boxes deep, a recursion, or a feedback path (the box the loop re-enters, and the box that sends the message back into it); a counted loop whose body sends into a `pipe`, `delay` or `metro` whose pending messages it cannot bound; a bang into an `until` that nothing in the patch stops. | Break the loop with a `del 0`, or bound it with a counter the compiler can see; send an `until` a count, or connect a stop to its right inlet. |
 
 ## The driver
 
