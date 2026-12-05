@@ -131,7 +131,7 @@ input file", a very long path in "no such file or directory"), and each note is 
 An error in a patch is printed like clang's, on standard error:
 
 ```
-c02_typo.pd:2:14: error: unknown object class 'oscc~'
+c02_typo.pd:2:14: error: unknown object class 'oscc~' [unknown-class]
 #X obj 30 30 oscc~ 440;
              ^
 c02_typo.pd:2:14: note: did you mean 'osc~'?
@@ -139,8 +139,12 @@ c02_typo.pd:2:14: note: object 1 at canvas position (30, 30)
 1 error generated.
 ```
 
-* The first line is `<file>:<line>:<col>: error: <message>`, or `<file>: error: <message>` when the position is not known. Lines and
-  columns are 1-based. The file is the path as given on the command line.
+* The first line is `<file>:<line>:<col>: error: <message> [<code>]`, or `<file>: error: <message> [<code>]` when the position
+  is not known. Lines and columns are 1-based. The file is the path as given on the command line.
+* `<code>` is the error's rule, a stable kebab-case name (`unknown-class`, `table-access`, `message-loop`, ...), the same as
+  the JSON `code`: [DIAGNOSTICS.md](DIAGNOSTICS.md) lists every code, what the patch does and what to change. A warning ends
+  with its option instead (`[-W<name>]`, `[-Werror,-W<name>]`, "Warnings" below), and a command-line error
+  (`pdlang: error: ...`) has no code.
 * The message is printed in one piece on its line, however long, and every `note:` line is a fact of its own: no note
   continues the message or another note, so a script reading standard error gets each message whole. The
   `-fdiagnostics-format=json` form holds the same message and notes. Only when standard error is a terminal is a line
@@ -155,7 +159,8 @@ c02_typo.pd:2:14: note: object 1 at canvas position (30, 30)
   (excluded, deferred, or a vanilla class not lowered yet) or, for a class vanilla Pd does not have, Pd's "couldn't
   create". hvcc mode keeps hvcc's reasons (`pdtree::pd_mode_text` rewords one text into the other).
 * `-fdiagnostics-format=json` prints one line on standard error: a JSON array with one object per diagnostic
-  (`file`, `line`, `column`, `severity`, `code`, `message`, `notes`; `line` and `column` are `null` without a position). A
+  (`file`, `line`, `column`, `severity`, `code`, `message`, `notes`; `line` and `column` are `null` without a position). An
+  error's `code` is the one its text line ends with (the `message` does not hold it). A
   warning's `severity` is `"warning"` (`"error"` when `-Werror` made it one) and its `code` is its name; the warnings come first.
   A diagnostic with `help:` lines ("An edit to the patch", "Another mode" below) has a `help` array of their texts after
   `notes`, in the order printed; the others have no
@@ -167,14 +172,14 @@ c02_typo.pd:2:14: note: object 1 at canvas position (30, 30)
 A compile reports every box of the patch the lowering refuses, not only the first, up to `-ferror-limit=` (20 by default):
 
 ```
-pall_three.pd:7:14: error: lop~ (object 1) cutoff arg is not a number
+pall_three.pd:7:14: error: lop~ (object 1) cutoff arg is not a number [bad-argument]
 #X obj 20 60 lop~ bar;
              ^
 pall_three.pd:7:14: note: 'bar' is not a number; this argument must be a number
 pall_three.pd:7:14: note: object 1 is [lop~ bar] at canvas position (20, 60) in the sub-patch [pd inner]
-pall_three.pd:3:14: error: lop~ (object 1) cutoff arg is not a number
+pall_three.pd:3:14: error: lop~ (object 1) cutoff arg is not a number [bad-argument]
 ...
-pall_abs.pd:3:14: error: lop~ (object 1) cutoff arg is not a number
+pall_abs.pd:3:14: error: lop~ (object 1) cutoff arg is not a number [bad-argument]
 ...
 pall_abs.pd:3:14: note: in the abstraction instance [pall_abs] at pall_three.pd:12:15
 3 errors generated.
@@ -206,7 +211,7 @@ Where a refusal has an obvious edit that builds, its diagnostic names it in a `h
 own terms (the box as written, the box to put in), before the "Another mode" line:
 
 ```
-sa.pd:4:14: error: `s` (object 2): a control send / receive with more than one argument (`@hv_param`, `@hv_event`, a receiver priority) is not supported
+sa.pd:4:14: error: `s` (object 2): a control send / receive with more than one argument (`@hv_param`, `@hv_event`, a receiver priority) is not supported [send-receive]
 #X obj 20 80 s jf 3;
              ^
 sa.pd:4:14: note: object 2 is [s jf 3] at canvas position (20, 80)
@@ -231,7 +236,7 @@ wording, and is given only for the shapes a driver test compiles edited as the h
 A refused patch that another `-fcompat=` mode builds says so on its first error, after the notes:
 
 ```
-pall_tbl.pd:3:14: error: `tabread` (object 1): tables are outside the static loadbang schedule
+pall_tbl.pd:3:14: error: `tabread` (object 1): tables are outside the static loadbang schedule [static-schedule]
 #X obj 20 60 tabread t7;
              ^
 pall_tbl.pd:3:14: note: object 1 is [tabread t7] at canvas position (20, 60)
@@ -336,7 +341,7 @@ Positioned (`file:line:col`) today:
   canvas down; for a box inside an abstraction, the instances from the patch file down:
 
   ```text
-  fx.pd:3:14: error: lop~ (object 1) cutoff arg is not a number
+  fx.pd:3:14: error: lop~ (object 1) cutoff arg is not a number [bad-argument]
   #X obj 20 60 lop~ \$1;
                ^
   fx.pd:3:14: note: 'foo' is not a number; this argument must be a number
@@ -355,7 +360,7 @@ Positioned (`file:line:col`) today:
   `extra-arguments` warning on `[r jf c]` left out):
 
   ```text
-  sa.pd:4:14: error: `s` (object 2): a control send / receive with more than one argument (`@hv_param`, `@hv_event`, a receiver priority) is not supported
+  sa.pd:4:14: error: `s` (object 2): a control send / receive with more than one argument (`@hv_param`, `@hv_event`, a receiver priority) is not supported [send-receive]
   #X obj 20 80 s jf 3;
                ^
   sa.pd:4:14: note: object 2 is [s jf 3] at canvas position (20, 80)

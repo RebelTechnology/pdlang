@@ -94,11 +94,11 @@ fn a_root_box_beside_a_sub_patch_is_placed_as_in_a_flat_root() {
     refused_with(
         &d,
         "p_root.pd",
-        "p_root.pd:10:15: error: hip~ (object 2) cutoff arg is not a number\n\
+        "p_root.pd:10:15: error: hip~ (object 2) cutoff arg is not a number [bad-argument]\n\
          #X obj 30 120 hip~ bar;\n              ^\n\
          p_root.pd:10:15: note: 'bar' is not a number; this argument must be a number\n\
          p_root.pd:10:15: note: object 2 is [hip~ bar] at canvas position (30, 120)\n",
-        "[{\"file\":\"p_root.pd\",\"line\":10,\"column\":15,\"severity\":\"error\",\"code\":\"lowering\",\
+        "[{\"file\":\"p_root.pd\",\"line\":10,\"column\":15,\"severity\":\"error\",\"code\":\"bad-argument\",\
          \"message\":\"hip~ (object 2) cutoff arg is not a number\",\"notes\":[\"'bar' is not a number; this \
          argument must be a number\",\"object 2 is [hip~ bar] at canvas position (30, 120)\"]}]",
     );
@@ -114,11 +114,11 @@ fn a_sub_patch_box_is_placed_with_its_canvas_path() {
     refused_with(
         &d,
         "p_sub.pd",
-        "p_sub.pd:5:14: error: lop~ (object 1) cutoff arg is not a number\n\
+        "p_sub.pd:5:14: error: lop~ (object 1) cutoff arg is not a number [bad-argument]\n\
          #X obj 20 60 lop~ foo;\n             ^\n\
          p_sub.pd:5:14: note: 'foo' is not a number; this argument must be a number\n\
          p_sub.pd:5:14: note: object 1 is [lop~ foo] at canvas position (20, 60) in the sub-patch [pd inner]\n",
-        "[{\"file\":\"p_sub.pd\",\"line\":5,\"column\":14,\"severity\":\"error\",\"code\":\"lowering\",\
+        "[{\"file\":\"p_sub.pd\",\"line\":5,\"column\":14,\"severity\":\"error\",\"code\":\"bad-argument\",\
          \"message\":\"lop~ (object 1) cutoff arg is not a number\",\"notes\":[\"'foo' is not a number; this \
          argument must be a number\",\"object 1 is [lop~ foo] at canvas position (20, 60) in the sub-patch \
          [pd inner]\"]}]",
@@ -139,12 +139,12 @@ fn a_box_two_sub_patches_deep_is_placed_with_both() {
     refused_with(
         &d,
         "p_deep.pd",
-        "p_deep.pd:7:14: error: lop~ (object 1) cutoff arg is not a number\n\
+        "p_deep.pd:7:14: error: lop~ (object 1) cutoff arg is not a number [bad-argument]\n\
          #X obj 20 60 lop~ foo;\n             ^\n\
          p_deep.pd:7:14: note: 'foo' is not a number; this argument must be a number\n\
          p_deep.pd:7:14: note: object 1 is [lop~ foo] at canvas position (20, 60) in the sub-patch [pd outer] / \
          [pd inner]\n",
-        "[{\"file\":\"p_deep.pd\",\"line\":7,\"column\":14,\"severity\":\"error\",\"code\":\"lowering\",\
+        "[{\"file\":\"p_deep.pd\",\"line\":7,\"column\":14,\"severity\":\"error\",\"code\":\"bad-argument\",\
          \"message\":\"lop~ (object 1) cutoff arg is not a number\",\"notes\":[\"'foo' is not a number; this \
          argument must be a number\",\"object 1 is [lop~ foo] at canvas position (20, 60) in the sub-patch \
          [pd outer] / [pd inner]\"]}]",
@@ -175,12 +175,12 @@ fn an_abstraction_box_is_placed_in_the_abstraction_file() {
     refused_with(
         &d,
         "abs/main.pd",
-        "abs/pdg_a.pd:3:14: error: lop~ (object 1) cutoff arg is not a number\n\
+        "abs/pdg_a.pd:3:14: error: lop~ (object 1) cutoff arg is not a number [bad-argument]\n\
          #X obj 20 60 lop~ foo;\n             ^\n\
          abs/pdg_a.pd:3:14: note: 'foo' is not a number; this argument must be a number\n\
          abs/pdg_a.pd:3:14: note: object 1 is [lop~ foo] at canvas position (20, 60)\n\
          abs/pdg_a.pd:3:14: note: in the abstraction instance [pdg_a] at abs/main.pd:3:14\n",
-        "[{\"file\":\"abs/pdg_a.pd\",\"line\":3,\"column\":14,\"severity\":\"error\",\"code\":\"lowering\",\
+        "[{\"file\":\"abs/pdg_a.pd\",\"line\":3,\"column\":14,\"severity\":\"error\",\"code\":\"bad-argument\",\
          \"message\":\"lop~ (object 1) cutoff arg is not a number\",\"notes\":[\"'foo' is not a number; this \
          argument must be a number\",\"object 1 is [lop~ foo] at canvas position (20, 60)\",\"in the abstraction \
          instance [pdg_a] at abs/main.pd:3:14\"]}]",
@@ -198,13 +198,13 @@ fn a_nested_abstraction_box_is_placed_with_the_instance_chain() {
     refused_with(
         &d,
         "nest/main.pd",
-        "nest/pdg_c.pd:3:14: error: lop~ (object 1) cutoff arg is not a number\n\
+        "nest/pdg_c.pd:3:14: error: lop~ (object 1) cutoff arg is not a number [bad-argument]\n\
          #X obj 20 60 lop~ \\$1;\n             ^\n\
          nest/pdg_c.pd:3:14: note: 'foo' is not a number; this argument must be a number\n\
          nest/pdg_c.pd:3:14: note: object 1 is [lop~ $1] at canvas position (20, 60)\n\
          nest/pdg_c.pd:3:14: note: in the abstraction instances [pdg_b] at nest/main.pd:3:14 / [pdg_c foo] at \
          nest/pdg_b.pd:3:14\n",
-        "[{\"file\":\"nest/pdg_c.pd\",\"line\":3,\"column\":14,\"severity\":\"error\",\"code\":\"lowering\",\
+        "[{\"file\":\"nest/pdg_c.pd\",\"line\":3,\"column\":14,\"severity\":\"error\",\"code\":\"bad-argument\",\
          \"message\":\"lop~ (object 1) cutoff arg is not a number\",\"notes\":[\"'foo' is not a number; this \
          argument must be a number\",\"object 1 is [lop~ $1] at canvas position (20, 60)\",\"in the abstraction \
          instances [pdg_b] at nest/main.pd:3:14 / [pdg_c foo] at nest/pdg_b.pd:3:14\"]}]",
@@ -283,7 +283,10 @@ fn a_node_with_no_box_keeps_the_unplaced_form() {
     ] {
         let x = from_lowering(&msg, &w);
         assert_eq!(x.pos, None, "{}", msg);
-        assert_eq!(render_text(&x), vec![format!("{}: error: {}", path, text)]);
+        assert_eq!(
+            render_text(&x),
+            vec![format!("{}: error: {} [refused]", path, text)]
+        );
     }
     // Placed at the sub-patch's `lop~`, a root box the message also names says its canvas: a bare `object 2` would
     // read as the sub-patch's third box.

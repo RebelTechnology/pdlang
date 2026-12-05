@@ -641,7 +641,8 @@ fn an_output_in_a_missing_directory_and_two_outputs_with_one_name_are_refused_be
     assert!(out.is_empty());
     assert_eq!(
         err,
-        "hello.pd: error: cannot write 'no_such_dir/hello.o': the directory 'no_such_dir' does not exist\n"
+        "hello.pd: error: cannot write 'no_such_dir/hello.o': the directory 'no_such_dir' does not exist \
+         [emit]\n"
     );
     // The header and the dependency file are checked too.
     let (rc, _, err) = drive(&["hello.pd", "-o", "a.o", "-emit-header=nope/a.h"]);
@@ -664,13 +665,13 @@ fn an_output_in_a_missing_directory_and_two_outputs_with_one_name_are_refused_be
     assert!(out.is_empty());
     assert_eq!(
         err,
-        "hello.pd: error: the output and the header would both be written to 'same.o'\n"
+        "hello.pd: error: the output and the header would both be written to 'same.o' [emit]\n"
     );
     let (rc, _, err) = drive(&["hello.pd", "-o", "same.o", "-MD", "-MF", "same.o"]);
     assert_eq!(rc, 1);
     assert_eq!(
         err,
-        "hello.pd: error: the output and the dependency file would both be written to 'same.o'\n"
+        "hello.pd: error: the output and the dependency file would both be written to 'same.o' [emit]\n"
     );
     let after = d.files();
     std::env::set_current_dir(old).unwrap();
@@ -852,7 +853,10 @@ fn an_unknown_class_is_refused_with_file_line_col_before_lowering() {
     let lines: Vec<&str> = err.lines().collect();
     assert_eq!(
         lines[0],
-        format!("{}:2:14: error: unknown object class 'oscc~'", pd)
+        format!(
+            "{}:2:14: error: unknown object class 'oscc~' [unknown-class]",
+            pd
+        )
     );
     assert_eq!(lines[1], "#X obj 30 30 oscc~ 440;");
     assert_eq!(lines[2], format!("{}^", " ".repeat(13)));
@@ -900,7 +904,8 @@ fn a_known_class_that_is_not_lowered_says_unsupported() {
     assert_eq!(
         lines[0],
         format!(
-            "{}:3:14: error: unsupported object class 'bonk~': pdlang does not lower it yet",
+            "{}:3:14: error: unsupported object class 'bonk~': pdlang does not lower it yet \
+             [unsupported-class]",
             pd
         )
     );
@@ -939,7 +944,8 @@ fn the_lowered_externals_compile_in_the_pd_modes_and_are_refused_in_hvcc_mode_as
         assert_eq!(
             err.lines().next().unwrap(),
             format!(
-                "l.pd:3:14: error: unsupported object class '{}': pdlang does not lower it yet",
+                "l.pd:3:14: error: unsupported object class '{}': pdlang does not lower it yet \
+                 [unsupported-class]",
                 class
             )
         );
@@ -1003,7 +1009,7 @@ fn a_loaded_signal_unit_compiles_in_the_pd_modes_and_is_unknown_in_hvcc_mode() {
             assert!(out.is_empty());
             assert!(
                 err.starts_with(&format!(
-                    "l.pd:3:14: error: unknown object class '{}'\n#X obj 30 70 {};\n             ^\n",
+                    "l.pd:3:14: error: unknown object class '{}' [unknown-class]\n#X obj 30 70 {};\n             ^\n",
                     class, text
                 )),
                 "{}",
@@ -1020,7 +1026,7 @@ fn a_loaded_signal_unit_compiles_in_the_pd_modes_and_is_unknown_in_hvcc_mode() {
     let (_, _, err) = drive_in(&d, &["l.pd", "-o", "y.o", "-fcompat=hvcc"]);
     assert_eq!(
         err,
-        "l.pd:3:14: error: unknown object class 'pfxdelta~'\n#X obj 30 70 pfxdelta~;\n             ^\nl.pd:3:14: note: object 1 at canvas position (30, 70)\n\
+        "l.pd:3:14: error: unknown object class 'pfxdelta~' [unknown-class]\n#X obj 30 70 pfxdelta~;\n             ^\nl.pd:3:14: note: object 1 at canvas position (30, 70)\n\
          l.pd:3:14: help: this patch builds with -fcompat=libpd or -fcompat=pdlang\n"
     );
 }
@@ -1157,7 +1163,8 @@ fn a_signal_outlet_into_print_is_refused_and_a_message_into_a_signal_inlet_is_no
     let lines: Vec<&str> = err.lines().collect();
     assert_eq!(
         lines[0],
-        "c06_sig2ctl.pd:5:1: error: signal outlet 0 of [osc~] (object 0) is connected to a control inlet of [print c06] (object 1)"
+        "c06_sig2ctl.pd:5:1: error: signal outlet 0 of [osc~] (object 0) is connected to a control inlet of [print c06] (object 1) \
+         [signal-into-control]"
     );
     assert_eq!(lines[1], "#X connect 0 0 1 0;");
     assert!(err.contains(
@@ -1188,7 +1195,7 @@ fn a_bad_connection_points_at_its_connect_record() {
     assert_eq!(
         lines[0],
         format!(
-            "{}:4:1: error: dac~ (object 1) has 2 inlet(s) but object 0 connects to inlet 5",
+            "{}:4:1: error: dac~ (object 1) has 2 inlet(s) but object 0 connects to inlet 5 [bad-connection]",
             pd
         )
     );
@@ -1205,7 +1212,7 @@ fn a_bad_connection_points_at_its_connect_record() {
         lines[0],
         format!(
             "{}:5:1: error: `#X connect 0 3 1 1`: [osc~] (object 0) has no outlet 3 (it has 1): hvcc refuses the \
-             patch",
+             patch [bad-connection]",
             pd
         )
     );
@@ -1312,7 +1319,7 @@ fn a_bad_argument_points_at_its_box() {
     assert_eq!(rc, 1);
     assert!(
         err.starts_with(&format!(
-            "{}:3:14: error: lop~ (object 1) cutoff arg is not a number\n",
+            "{}:3:14: error: lop~ (object 1) cutoff arg is not a number [bad-argument]\n",
             pd
         )),
         "{}",
@@ -1335,7 +1342,8 @@ fn a_truncated_record_is_located_and_explained() {
     assert_eq!(
         lines[0],
         format!(
-            "{}:5:1: error: record 5 is cut off: it is not terminated by ';' and `#X connect` needs 4 integer fields",
+            "{}:5:1: error: record 5 is cut off: it is not terminated by ';' and `#X connect` needs 4 integer fields \
+             [unterminated-record]",
             pd
         )
     );
@@ -1371,9 +1379,10 @@ fn a_long_diagnostic_is_one_line_and_each_note_a_separate_fact() {
             .unwrap_or_else(|| panic!("{}", err));
         assert!(!text.starts_with('q'), "{}", err);
     }
-    // The text and JSON forms hold the same message.
+    // The text and JSON forms hold the same message (the text's ends with the code).
     let (_, _, json) = drive_in(&d, &["long.pd", "-o", "x.o", "-fdiagnostics-format=json"]);
     let msg = lines[0].split_once(": error: ").unwrap().1;
+    let msg = msg.strip_suffix(" [unknown-class]").unwrap_or(msg);
     assert!(
         json.contains(&format!("\"message\":\"{}\"", msg)),
         "{}",
@@ -3466,7 +3475,7 @@ fn an_unconnected_unknown_class_is_dropped_with_its_own_warning() {
     let (rc, _, err) = drive_in(&d, &["c.pd", "-o", "c.o"]);
     assert_eq!(rc, EXIT_ERROR);
     assert!(
-        err.starts_with("c.pd:4:14: error: unknown object class 'oscc~'\n"),
+        err.starts_with("c.pd:4:14: error: unknown object class 'oscc~' [unknown-class]\n"),
         "{}",
         err
     );

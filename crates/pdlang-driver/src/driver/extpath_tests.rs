@@ -87,7 +87,7 @@ fn hvcc_mode_still_refuses_a_loaded_class() {
     assert_eq!(rc, 1);
     assert_eq!(
         err.lines().next().unwrap(),
-        "l.pd:3:14: error: unsupported object class 'loop~': pdlang does not lower it yet"
+        "l.pd:3:14: error: unsupported object class 'loop~': pdlang does not lower it yet [unsupported-class]"
     );
     assert!(err.contains("note: --ext-path is read in libpd and pdlang mode only: hvcc mode lowers no C external"), "{}", err);
     assert!(!d.files().contains(&"x.o".to_string()));
@@ -102,7 +102,8 @@ fn an_ext_path_dir_that_does_not_exist_is_an_error() {
         assert_eq!(rc, 1);
         assert_eq!(
             err,
-            "l.pd: error: the --ext-path directory 'no_such_dir' does not exist or is not a directory\n",
+            "l.pd: error: the --ext-path directory 'no_such_dir' does not exist or is not a directory \
+             [ext-descriptor]\n",
             "{}",
             mode
         );
@@ -132,7 +133,7 @@ fn a_descriptor_that_fails_validation_is_an_error_naming_the_file_the_class_and_
     assert_eq!(
         err,
         "l.pd: error: desc/p287bad~.desc: descriptor of `p287bad~`: key `alloc_in_perform`: `maybe` is neither `yes` \
-         nor `no`\n"
+         nor `no` [ext-descriptor]\n"
     );
 }
 
@@ -146,7 +147,7 @@ fn a_class_with_no_descriptor_in_the_path_keeps_its_error_with_a_note() {
     let lines: Vec<&str> = err.lines().collect();
     assert_eq!(
         lines[0],
-        "l.pd:3:14: error: unsupported object class 'bonk~': pdlang does not lower it yet"
+        "l.pd:3:14: error: unsupported object class 'bonk~': pdlang does not lower it yet [unsupported-class]"
     );
     assert!(
         err.contains("note: no 'bonk~.desc' in the --ext-path directories (empty)"),

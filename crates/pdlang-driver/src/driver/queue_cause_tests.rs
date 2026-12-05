@@ -104,7 +104,7 @@ fn a_root_receive_the_static_route_refuses_shows_the_queues_cause_at_the_send() 
     );
     let text = format!(
         "{}#X obj 20 110 r jf c;\n              ^\n\
-         pq_root.pd:4:14: error: `s` (object 2): {SEND_ARG}\n#X obj 20 80 s jf 3;\n             ^\n\
+         pq_root.pd:4:14: error: `s` (object 2): {SEND_ARG} [send-receive]\n#X obj 20 80 s jf 3;\n             ^\n\
          pq_root.pd:4:14: note: object 2 is [s jf 3] at canvas position (20, 80)\n\
          pq_root.pd:4:14: note: reached through `r` (object 3) at pq_root.pd:5:15: runtime / host input is outside \
          the static loadbang schedule\n\
@@ -114,7 +114,7 @@ fn a_root_receive_the_static_route_refuses_shows_the_queues_cause_at_the_send() 
     let json = format!(
         "[{{\"file\":\"pq_root.pd\",\"line\":5,\"column\":15,\"severity\":\"warning\",\"code\":\"extra-arguments\",\
          \"message\":\"`r` (object 3): the word `c` after the name `jf` is ignored (Pd's `r` reads only its name)\",\
-         \"notes\":[]}},{{\"file\":\"pq_root.pd\",\"line\":4,\"column\":14,\"severity\":\"error\",\"code\":\"lowering\",\
+         \"notes\":[]}},{{\"file\":\"pq_root.pd\",\"line\":4,\"column\":14,\"severity\":\"error\",\"code\":\"send-receive\",\
          \"message\":\"`s` (object 2): {SEND_ARG}\",\"notes\":[\"object 2 is [s jf 3] at canvas position (20, 80)\",\
          \"reached through `r` (object 3) at pq_root.pd:5:15: runtime / host input is outside the static loadbang \
          schedule\"],\"help\":[\"{SEND_HELP}\",\"{HV_HELP}\"]}}]"
@@ -134,7 +134,7 @@ fn a_sub_patch_receive_shows_the_queues_cause_at_the_send_in_the_sub_patch() {
     let text = format!(
         "{}#X obj 20 20 r jf c;\n             ^\n\
          pq_sub.pd:3:14: note: object 0 is [r jf c] at canvas position (20, 20) in the sub-patch [pd inner]\n\
-         pq_sub.pd:4:14: error: `s` (object 1): {SEND_ARG}\n#X obj 20 50 s jf 3;\n             ^\n\
+         pq_sub.pd:4:14: error: `s` (object 1): {SEND_ARG} [send-receive]\n#X obj 20 50 s jf 3;\n             ^\n\
          pq_sub.pd:4:14: note: object 1 is [s jf 3] at canvas position (20, 50) in the sub-patch [pd inner]\n\
          pq_sub.pd:4:14: note: reached through `r` (object 0) at pq_sub.pd:3:14 in the sub-patch [pd inner]: runtime \
          / host input is outside the static loadbang schedule\n\
@@ -145,7 +145,7 @@ fn a_sub_patch_receive_shows_the_queues_cause_at_the_send_in_the_sub_patch() {
         "[{{\"file\":\"pq_sub.pd\",\"line\":3,\"column\":14,\"severity\":\"warning\",\"code\":\"extra-arguments\",\
          \"message\":\"`r` (object 0): the word `c` after the name `jf` is ignored (Pd's `r` reads only its name)\",\
          \"notes\":[\"object 0 is [r jf c] at canvas position (20, 20) in the sub-patch [pd inner]\"]}},\
-         {{\"file\":\"pq_sub.pd\",\"line\":4,\"column\":14,\"severity\":\"error\",\"code\":\"lowering\",\
+         {{\"file\":\"pq_sub.pd\",\"line\":4,\"column\":14,\"severity\":\"error\",\"code\":\"send-receive\",\
          \"message\":\"`s` (object 1): {SEND_ARG}\",\"notes\":[\"object 1 is [s jf 3] at canvas position (20, 50) in \
          the sub-patch [pd inner]\",\"reached through `r` (object 0) at pq_sub.pd:3:14 in the sub-patch [pd inner]: \
          runtime / host input is outside the static loadbang schedule\"],\"help\":[\"{SEND_HELP}\",\"{HV_HELP}\"]}}]"
@@ -172,7 +172,7 @@ fn an_abstraction_receive_shows_the_queues_cause_at_the_send_in_the_instance() {
         "{}#X obj 20 110 r jf c;\n              ^\n\
          pqsendarg.pd:5:15: note: object 3 is [r jf c] at canvas position (20, 110)\n\
          pqsendarg.pd:5:15: note: {inst}\n\
-         pqsendarg.pd:4:14: error: `s` (object 2): {SEND_ARG}\n#X obj 20 80 s jf 3;\n             ^\n\
+         pqsendarg.pd:4:14: error: `s` (object 2): {SEND_ARG} [send-receive]\n#X obj 20 80 s jf 3;\n             ^\n\
          pqsendarg.pd:4:14: note: object 2 is [s jf 3] at canvas position (20, 80)\n\
          pqsendarg.pd:4:14: note: {inst}\n\
          pqsendarg.pd:4:14: note: reached through `r` (object 3) at pqsendarg.pd:5:15: runtime / host input is outside \
@@ -184,7 +184,7 @@ fn an_abstraction_receive_shows_the_queues_cause_at_the_send_in_the_instance() {
         "[{{\"file\":\"pqsendarg.pd\",\"line\":5,\"column\":15,\"severity\":\"warning\",\"code\":\"extra-arguments\",\
          \"message\":\"`r` (object 3): the word `c` after the name `jf` is ignored (Pd's `r` reads only its name)\",\
          \"notes\":[\"object 3 is [r jf c] at canvas position (20, 110)\",\"{inst}\"]}},\
-         {{\"file\":\"pqsendarg.pd\",\"line\":4,\"column\":14,\"severity\":\"error\",\"code\":\"lowering\",\
+         {{\"file\":\"pqsendarg.pd\",\"line\":4,\"column\":14,\"severity\":\"error\",\"code\":\"send-receive\",\
          \"message\":\"`s` (object 2): {SEND_ARG}\",\"notes\":[\"object 2 is [s jf 3] at canvas position (20, 80)\",\
          \"{inst}\",\"reached through `r` (object 3) at pqsendarg.pd:5:15: runtime / host input is outside the static \
          loadbang schedule\"],\"help\":[\"{SEND_HELP}\",\"{HV_HELP}\"]}}]"
@@ -207,11 +207,11 @@ fn a_joined_refusal_shows_the_queues_cause_at_the_signal_object() {
     let via = "reached through `r` (object 0) at pq_pin.pd:2:14: runtime / host input is outside the static \
                loadbang schedule";
     let text = format!(
-        "pq_pin.pd:6:16: error: {cause}\n#X obj 200 150 phasor~;\n               ^\n\
+        "pq_pin.pd:6:16: error: {cause} [undriven-signal-edge]\n#X obj 200 150 phasor~;\n               ^\n\
          pq_pin.pd:6:16: note: object 4 is [phasor~] at canvas position (200, 150)\npq_pin.pd:6:16: note: {via}\n"
     );
     let json = format!(
-        "[{{\"file\":\"pq_pin.pd\",\"line\":6,\"column\":16,\"severity\":\"error\",\"code\":\"lowering\",\
+        "[{{\"file\":\"pq_pin.pd\",\"line\":6,\"column\":16,\"severity\":\"error\",\"code\":\"undriven-signal-edge\",\
          \"message\":\"{cause}\",\"notes\":[\"object 4 is [phasor~] at canvas position (200, 150)\",\"{via}\"]}}]"
     );
     refused_with(
@@ -234,11 +234,12 @@ fn a_refusal_the_queue_gives_no_cause_for_keeps_the_static_diagnostic() {
          #X obj 20 140 dac~;\n#X obj 200 20 table t7 8;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
          #X connect 2 0 3 0;\n",
     );
-    let text = "pq_tbl.pd:3:14: error: `tabread` (object 1): tables are outside the static loadbang schedule\n\
+    let text = "pq_tbl.pd:3:14: error: `tabread` (object 1): tables are outside the static loadbang schedule \
+                [static-schedule]\n\
                 #X obj 20 60 tabread t7;\n             ^\n\
                 pq_tbl.pd:3:14: note: object 1 is [tabread t7] at canvas position (20, 60)\n\
                 pq_tbl.pd:3:14: help: this patch builds with -fcompat=libpd or -fcompat=pdlang\n";
-    let json = "[{\"file\":\"pq_tbl.pd\",\"line\":3,\"column\":14,\"severity\":\"error\",\"code\":\"lowering\",\
+    let json = "[{\"file\":\"pq_tbl.pd\",\"line\":3,\"column\":14,\"severity\":\"error\",\"code\":\"static-schedule\",\
                 \"message\":\"`tabread` (object 1): tables are outside the static loadbang schedule\",\
                 \"notes\":[\"object 1 is [tabread t7] at canvas position (20, 60)\"],\
                 \"help\":[\"this patch builds with -fcompat=libpd or -fcompat=pdlang\"]}]";

@@ -698,9 +698,11 @@ without the flag and warned about (`host-gui-box`, docs/CLI.md "Warnings"): it t
 ## Diagnostics and exit codes
 
 A successful compile prints nothing and exits 0. Any failure exits 1, writes no output file and leaves an existing output as it
-was. Errors in the patch are printed the way `clang` prints them: `file:line:col: error: message`, the source line, a caret, and
-`note:` lines. Positions and columns start at 1. A message is printed whole on its line, however long, and each note is a
-separate fact on a line of its own; only on a terminal is a line longer than the terminal's width wrapped, with its rest indented.
+was. Errors in the patch are printed the way `clang` prints them: `file:line:col: error: message [code]`, the source line, a
+caret, and `note:` lines. Positions and columns start at 1. A message is printed whole on its line, however long, and each note
+is a separate fact on a line of its own; only on a terminal is a line longer than the terminal's width wrapped, with its rest
+indented. The code at the end of an error is the rule the patch breaks, a stable name: [DIAGNOSTICS.md](DIAGNOSTICS.md) says
+what each one means and what to change.
 
 An object that does not exist:
 
@@ -709,7 +711,7 @@ pdlang -c examples/host-c/typo.pd -o "$OUT/typo.o"
 ```
 
 ```text gate-expect
-examples/host-c/typo.pd:2:14: error: unknown object class 'oscc~'
+examples/host-c/typo.pd:2:14: error: unknown object class 'oscc~' [unknown-class]
 #X obj 30 30 oscc~ 440;
              ^
 examples/host-c/typo.pd:2:14: note: did you mean 'osc~'?
@@ -728,7 +730,7 @@ pdlang -c examples/host-c/expr.pd -o "$OUT/expr.o"
 ```
 
 ```text gate-expect
-examples/host-c/expr.pd:3:14: error: unsupported object class 'loop~': pdlang does not lower it yet
+examples/host-c/expr.pd:3:14: error: unsupported object class 'loop~': pdlang does not lower it yet [unsupported-class]
 #X obj 30 70 loop~;
              ^
 examples/host-c/expr.pd:3:14: note: object 1 at canvas position (30, 70)
