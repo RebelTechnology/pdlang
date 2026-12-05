@@ -409,10 +409,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             }
             _ => x.clone(),
         };
-        let t = match (
-            queue_lib(&x.name),
-            midi_lib(&x.name, p.compat.follows_pd()),
-        ) {
+        let t = match (queue_lib(&x.name), midi_lib(&x.name, p.compat.follows_pd())) {
             (Some(_), _) if pd_metro.is_some() => {
                 lib_template(&pd_metro_text(pd_metro.unwrap_or(1.0), unit), &xl)?
             }
