@@ -3542,7 +3542,7 @@ fn m16_wav() -> Vec<u8> {
 /// beside `snd/m16.wav` in `d`.
 fn soundfiler_row(d: &Dir) {
     let probe = format!(
-        "{}/../../crates/pdlang-driver/testdata/soundfiler-embed/p317_play.pd",
+        "{}/testdata/soundfiler-embed/p317_play.pd",
         env!("CARGO_MANIFEST_DIR")
     );
     std::fs::create_dir_all(d.0.join("row")).unwrap();

@@ -8,7 +8,7 @@ use inkwell::attributes::{Attribute, AttributeLoc};
 
 /// `examples/host-c/tone.pd` (a parameter `r`, `osc~`, `*~`, `dac~`, a `print`): without the
 /// attribute its objects reference `pr0` and `pr1` at -O0 and `pr1` at -O2, in every mode.
-const TONE: &str = include_str!("../../../../crates/pdlang-codegen/testdata/devlink-cycle202/pdevlink_tone.pd");
+const TONE: &str = include_str!("../../testdata/devlink-cycle202/pdevlink_tone.pd");
 
 /// Whether the object bytes name an ARM EHABI personality routine. The name can only be in the
 /// symbol string table, and pdlang never defines it, so a hit is an undefined reference.

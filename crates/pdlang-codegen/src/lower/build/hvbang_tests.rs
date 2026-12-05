@@ -60,7 +60,7 @@ fn jit(pd: &str, calls: &[i32]) -> Vec<(u32, String)> {
     SEEN.with(|s| s.borrow().clone())
 }
 
-const MIX: &str = include_str!("../../../../../crates/pdlang-codegen/testdata/bang-cycle220/pbang_mix.pd");
+const MIX: &str = include_str!("../../../testdata/bang-cycle220/pbang_mix.pd");
 
 #[test]
 fn bang_tilde_bangs_at_load_and_after_each_process_call() {

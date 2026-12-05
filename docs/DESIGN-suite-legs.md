@@ -1194,7 +1194,8 @@ Built: the 17 `harness/testdata/` entries no harness script, `ci/` or `tests/` f
 `crates/pdlang-driver/testdata/soundfiler-embed`. Each is read from one crate (`bang-cycle220` and `hostr-cycle93`
 are named by a control test's comment only). Every reader joins its path to the repository root, so one text
 rewrite, `harness/testdata/<entry>` -> `crates/<crate>/testdata/<entry>`, fixed code, comments and docs alike
-(41 sites; history citations `<commit>:harness/...` left). `irdiff_mode.sh`'s probe glob also takes
+(41 sites; history citations `<commit>:harness/...` left); the `include_str!` / `include_bytes!` paths and the
+driver's then take the short way from their own crate (`../../testdata/...`, `CARGO_MANIFEST_DIR/testdata/...`). `irdiff_mode.sh`'s probe glob also takes
 `crates/*/testdata/*/probes/*.pd` and `.../probes/*/*.pd`: its `--all` probe rows are the same 549 paths, the 79
 moved ones at their new place (a row's key is its path, so those 79 keys changed; an irdiff with `--base-tree` of a
 commit before this step counts them `tag=new`). `AGENTS.md` and `CONTRIBUTING.md` state the rule (section 3 and
