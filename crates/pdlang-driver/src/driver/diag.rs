@@ -476,27 +476,337 @@ pub(crate) fn node_numbers(msg: &str) -> Vec<usize> {
     out
 }
 
-/// `node 1` -> `object 1` for the numbers that are the ordinals of the file.
-fn objects_for_nodes(msg: &str) -> String {
-    let mut out = String::new();
-    let mut rest = msg;
-    while let Some(i) = rest.find("node ") {
-        let (head, tail) = rest.split_at(i);
-        out.push_str(head);
-        let after = &tail[5..];
-        if after.chars().next().is_some_and(|c| c.is_ascii_digit()) {
-            out.push_str("object ");
-        } else {
-            out.push_str("node ");
+/// A `node N` the lowering's text names: `` `C` (node N) `` or `C (node N)` (`class` the word or backticked words
+/// before the parenthesis, `ticks` whether they are backticked), or a bare `node N` (`class` `None`). `start..end`
+/// is the whole reference in the text.
+struct NodeRef {
+    start: usize,
+    end: usize,
+    class: Option<(String, bool)>,
+    node: usize,
+}
+
+/// Every `node N` reference in `text`, in order.
+fn node_refs(text: &str) -> Vec<NodeRef> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(i) = text[from..].find("node ").map(|i| i + from) {
+        let after = i + 5;
+        from = after;
+        let digits = text[after..]
+            .find(|c: char| !c.is_ascii_digit())
+            .map_or(text.len(), |k| k + after);
+        let Ok(node) = text[after..digits].parse::<usize>() else {
+            continue;
+        };
+        // A word that ends in `node` (`subnode 3`) is not a reference.
+        if text[..i]
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_')
+        {
+            continue;
         }
-        rest = after;
+        let paren = text[..i].ends_with('(') && text[digits..].starts_with(')');
+        let class = paren
+            .then(|| {
+                let head = text[..i - 1].strip_suffix(' ')?;
+                if let Some(h) = head.strip_suffix('`') {
+                    let s = h.rfind('`')?;
+                    Some((s, h[s + 1..].to_string(), true))
+                } else {
+                    let s = head.rfind(char::is_whitespace).map_or(0, |k| k + 1);
+                    let w = &head[s..];
+                    (!w.is_empty()).then(|| (s, w.to_string(), false))
+                }
+            })
+            .flatten();
+        match class {
+            Some((s, c, ticks)) => out.push(NodeRef {
+                start: s,
+                end: digits + 1,
+                class: Some((c, ticks)),
+                node,
+            }),
+            None => out.push(NodeRef {
+                start: i,
+                end: digits,
+                class: None,
+                node,
+            }),
+        }
     }
-    out.push_str(rest);
     out
 }
 
-/// A lowering failure (`lower` / `control` message) as a diagnostic.
+/// `` `C` (node N) `` (`C (node N)` without the backticks).
+fn class_ref(class: &str, ticks: bool, node: usize) -> String {
+    if ticks {
+        format!("`{}` (node {})", class, node)
+    } else {
+        format!("{} (node {})", class, node)
+    }
+}
+
+/// The `(inside `X`, node M)` notes in `text` the run-time queue adds to a refusal of a node of a library expansion:
+/// each note's span, `X` (the user's box the expansion replaced) and `M`.
+fn inside_notes(text: &str) -> Vec<(usize, usize, String, usize)> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(i) = text[from..].find(" (inside `").map(|i| i + from) {
+        from = i + 1;
+        let a = i + " (inside `".len();
+        let Some(b) = text[a..].find("`, node ").map(|k| k + a) else {
+            continue;
+        };
+        let c = b + "`, node ".len();
+        let Some(d) = text[c..].find(')').map(|k| k + c) else {
+            continue;
+        };
+        if let Ok(m) = text[c..d].parse::<usize>() {
+            out.push((i, d + 1, text[a..b].to_string(), m));
+        }
+    }
+    out
+}
+
+/// The receiver and selector of each of a message box's `;` parts (the two atoms after each `;`; the selector `None`
+/// for a part of one atom), from its text as written.
+fn remote_parts(text: &str) -> Vec<(&str, Option<&str>)> {
+    let atoms: Vec<&str> = text.split_whitespace().collect();
+    (0..atoms.len())
+        .filter(|&i| (atoms[i] == "\\;" || atoms[i] == ";") && i + 1 < atoms.len())
+        .map(|i| {
+            (
+                atoms[i + 1],
+                atoms
+                    .get(i + 2)
+                    .copied()
+                    .filter(|a| *a != "\\;" && *a != ";"),
+            )
+        })
+        .collect()
+}
+
+/// The one message box of `w` with a `;` part to a receiver `named` holds (and, when several boxes have one, with
+/// that part's selector named too).
+fn remote_part_box(w: &Where, named: &[&str]) -> Option<usize> {
+    let has = |n: &str| named.contains(&n);
+    let boxes = |sel: bool| -> Vec<usize> {
+        w.places
+            .iter()
+            .filter(|(_, p)| {
+                p.class == "msg"
+                    && remote_parts(&p.text)
+                        .iter()
+                        .any(|(r, s)| has(r) && (!sel || s.is_some_and(has)))
+            })
+            .map(|(&n, _)| n)
+            .collect()
+    };
+    match boxes(false)[..] {
+        [m] => Some(m),
+        [] => None,
+        _ => match boxes(true)[..] {
+            [m] => Some(m),
+            _ => None,
+        },
+    }
+}
+
+/// One lowering text from its start or from a `control: ` stage prefix to the next: its leading reference (the box
+/// the text is about) made a box of the user's files when it is a node the lowering inserted or a node of a library
+/// expansion (no place, or a place of another class): the box the `(inside ...)` note names, the message box whose
+/// `;` part a send made from it sends to a receiver the text names, else the placed box of that node under its own
+/// class. Every other `(node N)` of a placed box of another class is named by the box's class.
+fn user_segment(seg: &str, w: &Where) -> String {
+    let mut text = seg.to_string();
+    if let Some(h) = node_refs(&text).into_iter().next().filter(|r| r.start == 0) {
+        if let Some((c, ticks)) = &h.class {
+            let placed = w.places.get(&h.node);
+            if placed.is_none_or(|p| p.class != *c && !c.starts_with(&format!("{} ", p.class))) {
+                let notes = inside_notes(&text);
+                if let Some((_, _, x, m)) = notes
+                    .iter()
+                    .rev()
+                    .find(|(_, _, _, m)| w.places.contains_key(m))
+                    .cloned()
+                {
+                    // The box the expansion replaced: the note is the reference now.
+                    let mut out = String::new();
+                    let mut at = h.end;
+                    for (s, e, _, _) in notes.iter().filter(|n| n.3 == m) {
+                        out.push_str(&text[at..*s]);
+                        at = *e;
+                    }
+                    out.push_str(&text[at..]);
+                    text = format!("{}{}", class_ref(&x, *ticks, m), out);
+                } else if placed.is_none() && (c == "s" || c == "msg") {
+                    // A send the lowering made from a message box's `;` part: the one message box with a part to a
+                    // receiver the text names.
+                    let named: Vec<&str> = text.split('`').skip(1).step_by(2).collect();
+                    if let Some(m) = remote_part_box(w, &named) {
+                        text = format!("{}{}", class_ref("msg", *ticks, m), &text[h.end..]);
+                    }
+                }
+            }
+        }
+    }
+    // A placed node the text names by another class (a library expansion's node that took the user box's number).
+    let mut out = String::new();
+    let mut at = 0;
+    for r in node_refs(&text) {
+        let (Some((c, ticks)), Some(p)) = (&r.class, w.places.get(&r.node)) else {
+            continue;
+        };
+        if p.class != *c && !c.starts_with(&format!("{} ", p.class)) {
+            out.push_str(&text[at..r.start]);
+            out.push_str(&class_ref(&p.class, *ticks, r.node));
+            at = r.end;
+        }
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
+/// `text` with the nodes it names made boxes of the user's files ([`user_segment`], each segment of a text that
+/// joins several stages' texts, `control: ` the separator), still as `node N` numbers.
+fn user_nodes(text: &str, w: &Where) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    loop {
+        match rest.find("control: ") {
+            Some(i) => {
+                out.push_str(&user_segment(&rest[..i], w));
+                out.push_str("control: ");
+                rest = &rest[i + "control: ".len()..];
+            }
+            None => {
+                out.push_str(&user_segment(rest, w));
+                return out;
+            }
+        }
+    }
+}
+
+/// Where box `p` is, said from a diagnostic in file `file` on the box of node `at` (`None`: a diagnostic of the root
+/// file's root canvas): nothing in the same canvas; else its sub-patch path, its file when it is another, and the
+/// abstraction instance it is inside when the diagnostic's box is not in it.
+fn elsewhere(p: &Place, n: usize, w: &Where, file: &str, at: Option<usize>) -> String {
+    let sub = pdlang_front::pdparse::SUB_BASE;
+    let here = at.and_then(|a| w.places.get(&a).map(|q| (a, q)));
+    let same = match here {
+        Some((a, _)) => a / sub == n / sub,
+        None => p.file == file && p.canvas_path.is_empty() && p.instances.is_empty(),
+    };
+    if same {
+        return String::new();
+    }
+    let mut s = in_canvas(p);
+    if p.file != file {
+        s.push_str(if s.is_empty() { " in " } else { " of " });
+        s.push_str(&p.file);
+    } else if s.is_empty() {
+        s.push_str(" in the root canvas");
+    }
+    let other_instance = here.is_none_or(|(_, q)| q.instances != p.instances);
+    if let (true, Some(i)) = (other_instance, p.instances.last()) {
+        s.push_str(&format!(
+            " of the instance [{}] at {}:{}:{}",
+            i.text, i.file, i.line, i.col
+        ));
+    }
+    s
+}
+
+/// `text` with every `node N` read as the user's box: `object M` (`M` the box's ordinal in its canvas, with
+/// [`elsewhere`]'s words for a box of another canvas than the diagnostic's), the class a message or atom box's node
+/// is named by kept. A node with no box (one the lowering adds with no user box it is made from) becomes `a box the
+/// compiler adds`, a library expansion's class (`@hv ...`) dropped.
+fn user_objects(text: &str, w: &Where, file: &str, at: Option<usize>) -> String {
+    let mut out = String::new();
+    let mut last = 0;
+    for r in node_refs(text) {
+        out.push_str(&text[last..r.start]);
+        last = r.end;
+        let obj = w
+            .places
+            .get(&r.node)
+            .map(|p| format!("object {}{}", p.ordinal, elsewhere(p, r.node, w, file, at)));
+        match (&r.class, obj) {
+            (None, Some(o)) => out.push_str(&o),
+            (Some((c, true)), Some(o)) => out.push_str(&format!("`{}` ({})", c, o)),
+            (Some((c, false)), Some(o)) => out.push_str(&format!("{} ({})", c, o)),
+            (Some((c, ticks)), None) if !c.starts_with("@hv ") => {
+                let q = if *ticks { "`" } else { "" };
+                out.push_str(&format!("{q}{c}{q} (a box the compiler adds)"));
+            }
+            _ => out.push_str("a box the compiler adds"),
+        }
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
+/// `d`'s message and notes with every node read as the user's box ([`user_objects`]), the diagnostic on the box of
+/// node `at`.
+fn user_boxes(mut d: Diagnostic, w: &Where, at: Option<usize>) -> Diagnostic {
+    let file = d.file.clone();
+    d.message = user_objects(&d.message, w, &file, at);
+    for n in &mut d.notes {
+        n.message = user_objects(&n.message, w, &file, at);
+    }
+    d
+}
+
+/// The selectors a message or atom box's place has for its class ([`Place::class`]).
+const NON_OBJECT_BOXES: [&str; 4] = ["msg", "floatatom", "symbolatom", "listbox"];
+
+/// Whether node `n` is placed at an `#X obj` box (not a message or atom box).
+pub(crate) fn is_object_box(w: &Where, n: usize) -> bool {
+    w.places
+        .get(&n)
+        .is_some_and(|p| !NON_OBJECT_BOXES.contains(&p.class.as_str()))
+}
+
+/// The places of `#X obj` boxes only.
+pub(crate) fn object_places(w: &Where) -> BTreeMap<usize, Place> {
+    w.places
+        .iter()
+        .filter(|(_, p)| !NON_OBJECT_BOXES.contains(&p.class.as_str()))
+        .map(|(&n, p)| (n, p.clone()))
+        .collect()
+}
+
+/// `d` printed as it is, with the nodes the driver acts on ([`Diagnostic::node`], [`Diagnostic::trigger`]: the box
+/// neutralised before the next build, the box a help is for) those of `raw`, the same refusal read from the
+/// lowering's own text against the object boxes alone, so that naming a box differently never changes what the
+/// driver builds next.
+fn acting_on(mut d: Diagnostic, raw: Diagnostic) -> Diagnostic {
+    d.node = raw.node;
+    d.trigger = raw.trigger;
+    d
+}
+
+/// A lowering failure (`lower` / `control` message) as a diagnostic, every node it names a box of the user's files
+/// (the driver's own path is [`from_lowering_queue`], which falls back to the same diagnostic).
+#[cfg(test)]
 pub(crate) fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
+    let objs = object_places(w);
+    let raw = lowering_at(
+        msg,
+        &Where {
+            places: &objs,
+            ..*w
+        },
+    );
+    let d = lowering_at(&user_nodes(msg, w), w);
+    let at = d.node;
+    acting_on(user_boxes(d, w, at), raw)
+}
+
+/// [`from_lowering`] of a text whose nodes are the user's boxes ([`user_nodes`]), before [`user_boxes`].
+fn lowering_at(msg: &str, w: &Where) -> Diagnostic {
     // Cycle 136 (w1-ctlexpr): an `expr` diagnostic carries the box atom and offset it points at.
     let (msg, expr_loc) = pdlang_front::expr::split_expr_at(msg);
     let msg = msg.trim();
@@ -563,7 +873,7 @@ pub(crate) fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
             {
                 if let Some(c) = w.tree.root_connect(src, dst, inlet) {
                     d.code = "bad-connection";
-                    d.message = objects_for_nodes(first);
+                    d.message = first.to_string();
                     d = d.at(w.tree, c.pos.line, c.pos.col);
                     if let Some(it) = w.tree.root_item(dst) {
                         d = d.note(format!(
@@ -588,7 +898,7 @@ pub(crate) fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
                         args,
                     } = &it.kind
                     {
-                        d.message = objects_for_nodes(first);
+                        d.message = first.to_string();
                         d = d.at(w.tree, t.start.line, t.start.col);
                         d.node = Some(n);
                         if let Some(a) = expr_loc.and_then(|l| args.get(l.atom).map(|a| (a, l))) {
@@ -727,6 +1037,23 @@ fn queue_cause_first(trigger: &str, cause: &str, w: &Where) -> Option<Diagnostic
 /// the box it names (other than the static refusal's), and the static refusal's box becomes a note. Anything else,
 /// and a cause naming no other box, is [`from_lowering`]'s diagnostic.
 pub(crate) fn from_lowering_queue(msg: &str, queue: Option<&str>, w: &Where) -> Diagnostic {
+    let objs = object_places(w);
+    let raw = queue_at(
+        msg,
+        queue,
+        &Where {
+            places: &objs,
+            ..*w
+        },
+    );
+    let q = queue.map(|q| user_nodes(q, w));
+    let d = queue_at(&user_nodes(msg, w), q.as_deref(), w);
+    let at = d.node;
+    acting_on(user_boxes(d, w, at), raw)
+}
+
+/// [`from_lowering_queue`] of the texts as they are, before [`user_boxes`].
+fn queue_at(msg: &str, queue: Option<&str>, w: &Where) -> Diagnostic {
     let (text, _) = pdlang_front::expr::split_expr_at(msg);
     let first = lowering_first_line(&text);
     let pair = match first.find(QUEUE_REFUSES_IT) {
@@ -746,7 +1073,7 @@ pub(crate) fn from_lowering_queue(msg: &str, queue: Option<&str>, w: &Where) -> 
         }
         return d;
     }
-    from_lowering(msg, w)
+    lowering_at(msg, w)
 }
 
 /// `<file>:<line>:<col>: <rest>` at the start of a load warning's text.
@@ -794,9 +1121,18 @@ pub(crate) fn from_warning(
         };
         return d;
     }
-    let msg = w.text.strip_prefix("control: ").unwrap_or(&w.text);
+    let raw = w.text.strip_prefix("control: ").unwrap_or(&w.text);
+    let msg = user_nodes(raw, at);
+    let msg = msg.as_str();
     d.message = msg.to_string();
-    if let (false, Some(n)) = (at.flat, w.node) {
+    // The warning's box: the user's box its leading node became, when the warning is about that node.
+    let head = |t: &str| node_refs(t).first().filter(|r| r.start == 0).map(|r| r.node);
+    let node = w.node.map(|n| match (head(raw), head(msg)) {
+        (Some(o), Some(m)) if o == n => m,
+        _ => n,
+    });
+    let mut placed = None;
+    if let (false, Some(n)) = (at.flat, node) {
         // A patch with sub-patches or abstractions: the box, when its class is the one the text names the node
         // with (or names first); a box of a sub-patch or an abstraction gets the notes that say where it is.
         if let Some(p) = at.places.get(&n).filter(|p| {
@@ -805,26 +1141,30 @@ pub(crate) fn from_warning(
         }) {
             d.message = objects_for_places(msg, at.places, n);
             d = at_place(d, at, p);
+            placed = Some(n);
             if !(p.canvas_path.is_empty() && p.instances.is_empty()) {
                 d = box_notes(d, p);
             }
         }
     }
-    if let (true, Some(n)) = (at.flat, w.node) {
+    if let (true, Some(n)) = (at.flat, node) {
         let named = captures(msg, "`", "`");
         if let Some(it) = at.tree.root_item(n) {
             if let (Some(cls), pdlang_front::pdtree::ItemKind::Obj { class: Some(t), .. }) =
                 (named, &it.kind)
             {
                 if t.text == cls {
-                    d.message = objects_for_nodes(msg);
                     d = d.at(at.tree, t.start.line, t.start.col);
                 }
             }
         }
     }
-    d
+    user_boxes(d, at, placed)
 }
+
+#[cfg(test)]
+#[path = "diag_nodes_tests.rs"]
+mod diag_nodes_tests;
 
 #[cfg(test)]
 #[path = "diag_refs_tests.rs"]
@@ -982,9 +1322,15 @@ mod tests {
 
     #[test]
     fn node_words_become_object_words() {
+        let refs = node_refs("dac~ (node 1) has 2 inlet(s) but node 0 connects to inlet 5 of `*~ 0` (node 3)");
+        let got: Vec<_> = refs.iter().map(|r| (r.class.clone(), r.node)).collect();
         assert_eq!(
-            objects_for_nodes("dac~ (node 1) has 2 inlet(s) but node 0 connects to inlet 5"),
-            "dac~ (object 1) has 2 inlet(s) but object 0 connects to inlet 5"
+            got,
+            vec![
+                (Some(("dac~".to_string(), false)), 1),
+                (None, 0),
+                (Some(("*~ 0".to_string(), true)), 3)
+            ]
         );
         assert_eq!(node_numbers("a (node 3) b node 12 c"), vec![3, 12]);
     }

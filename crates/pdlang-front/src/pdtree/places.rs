@@ -31,7 +31,8 @@ pub struct Place {
     pub file: String,
     /// The box's ordinal in its canvas.
     pub ordinal: usize,
-    /// The class as the lowering sees it (`$` resolved).
+    /// The class as the lowering sees it (`$` resolved); for a message or atom box its selector (`msg`,
+    /// `floatatom`, `symbolatom`, `listbox`).
     pub class: String,
     /// The creation arguments as the lowering sees them (`$` resolved).
     pub args: Vec<String>,
@@ -278,9 +279,11 @@ pub(crate) fn box_text(f: &PdFile, ri: usize) -> String {
     words.join(" ")
 }
 
-/// The place of every `#X obj` node of `patch` (loaded from the virtual file `vf`) whose box is found:
-/// `origin(r)` is the user-file record record `r` of `vf` came from. A node is placed only when its index's
-/// ordinal is its box's ordinal in `vf`; a node with no box (one the lowering inserts later) has no place.
+/// The place of every `#X obj`, `#X msg`, `#X floatatom`, `#X symbolatom` and `#X listbox` node of `patch` (loaded
+/// from the virtual file `vf`) whose box is found: `origin(r)` is the user-file record record `r` of `vf` came from.
+/// A message or atom box's class is its node's name (`msg`, `floatatom`, ...), its text the box's atoms. A node is
+/// placed only when its index's ordinal is its box's ordinal in `vf`; a node with no box (one the lowering inserts
+/// later) has no place.
 pub(crate) fn build(
     patch: &Patch,
     vf: &PdFile,
@@ -324,12 +327,21 @@ pub(crate) fn build(
         if vit.ordinal != n.index % SUB_BASE {
             continue;
         }
-        let ItemKind::Obj {
-            class: Some(vclass),
-            args: vargs,
-        } = &vit.kind
-        else {
-            continue;
+        // An object box's class and arguments; a message or atom box's selector (`msg`, `floatatom`, ...), the name
+        // the lowering gives its node.
+        let (vclass, vargs) = match &vit.kind {
+            ItemKind::Obj {
+                class: Some(vclass),
+                args: vargs,
+            } => (
+                vclass.text.clone(),
+                vargs.iter().map(|a| a.text.clone()).collect(),
+            ),
+            ItemKind::Msg { .. }
+            | ItemKind::FloatAtom { .. }
+            | ItemKind::SymbolAtom { .. }
+            | ItemKind::ListBox { .. } => (n.name.clone(), Vec::new()),
+            _ => continue,
         };
         let Some(o) = origin(vrec) else {
             continue;
@@ -342,12 +354,24 @@ pub(crate) fn build(
             continue;
         };
         let it = &f.canvases[c].items[k];
-        let ItemKind::Obj {
-            class: Some(t),
-            args,
-        } = &it.kind
-        else {
-            continue;
+        // The atom the box is placed at: an object's class atom, a message or atom box's first atom after its
+        // position (its selector when it has none).
+        let (t, args) = match &it.kind {
+            ItemKind::Obj {
+                class: Some(t),
+                args,
+            } => (t, args.as_slice()),
+            ItemKind::Msg { .. }
+            | ItemKind::FloatAtom { .. }
+            | ItemKind::SymbolAtom { .. }
+            | ItemKind::ListBox { .. } => {
+                let atoms = &f.records[it.rec].atoms;
+                match atoms.get(4).or_else(|| atoms.get(1)) {
+                    Some(t) => (t, &[][..]),
+                    None => continue,
+                }
+            }
+            _ => continue,
         };
         let mut path = Vec::new();
         let mut at = c;
@@ -361,8 +385,8 @@ pub(crate) fn build(
             Place {
                 file: f.path.clone(),
                 ordinal: it.ordinal,
-                class: vclass.text.clone(),
-                args: vargs.iter().map(|a| a.text.clone()).collect(),
+                class: vclass,
+                args: vargs,
                 text: box_text(f, it.rec),
                 line: t.start.line,
                 col: t.start.col,
