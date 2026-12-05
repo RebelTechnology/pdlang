@@ -204,7 +204,10 @@ and button per block (PdlangPatch.cpp, `ab2fbcc2`), so `--max-host-pending=16` w
   parameters"), and two lists join pdlang's own: the MIDI input names a patch receives on (`__hv_notein`, ...; today
   host receivers with no entry) become type-4 entries, and the MIDI output sends (`__hv_noteout`, `__hv_midiout`, ...;
   today hash-addressed with no entry) and the `--host-send` names (section 6) type-5 entries. hvcc's own entries keep
-  their indices, so `hv_getParameterInfo`'s comparison in `harness/param_vectors.py` is unchanged.
+  their indices, so `hv_getParameterInfo`'s comparison in `harness/param_vectors.py` is unchanged. A MIDI output
+  send's values are hvcc's (each value as it arrives) in hvcc mode and, in the pd modes, Pd's: truncated toward zero
+  and clamped as libpd's MIDI hooks receive them, `midiout` one byte per float atom (docs/DESIGN-compat.md "MIDI output
+  values").
 - A host maps names to indices once after `pdlang_init` (OwlProgram's `PdlangPatch.cpp` `addParameters` already walks
   the table by name and keeps a per-entry record; it stores the index where it stored the hash). The call is O(1):
   a bounds check and one rodata table from entry index to the receiver's dispatch target (-1 for an output entry), so

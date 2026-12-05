@@ -381,16 +381,33 @@ fn jit_equals_reference_midiout_and_user_sends() {
         assert_eq!(jit(pd, &ev, &[1024]), want, "{}", what);
         assert_eq!(jit(pd, &ev, &[1, 7, 64, 480, 13]), want, "{}", what);
     }
-    // The first case, call by call (the order among the init-instant calls is hvcc's init order, not pinned here).
+    // The first case, call by call (the order among the init-instant calls is hvcc's init order, not pinned here): in
+    // hvcc mode the data message as it arrives (the list whole, the bang with no floats); in the pd modes one call per
+    // float atom and none for the bang, as Pd's `midiout_list` sends a byte per atom.
     let (_, pd, evs) = &cases[0];
-    let got = jit(pd, &events(evs), &[1024]);
-    let data: Vec<&Vec<f32>> = got.iter().filter(|c| c.1 == h_data).map(|c| &c.2).collect();
+    let data_of = |mode| {
+        let got = jit_mode(pd, mode, &events(evs), &[1024]);
+        let data: Vec<Vec<f32>> = got
+            .iter()
+            .filter(|c| c.1 == h_data)
+            .map(|c| c.2.clone())
+            .collect();
+        let port: Vec<Vec<f32>> = got
+            .iter()
+            .filter(|c| c.1 == h_port)
+            .map(|c| c.2.clone())
+            .collect();
+        assert_eq!(port, [vec![2.0]]);
+        data
+    };
     assert_eq!(
-        data,
-        [&vec![144.0, 60.0, 100.0], &vec![7.0], &Vec::<f32>::new()]
+        data_of(pdparse::CompatMode::Hvcc),
+        [vec![144.0, 60.0, 100.0], vec![7.0], Vec::<f32>::new()]
     );
-    let port: Vec<&Vec<f32>> = got.iter().filter(|c| c.1 == h_port).map(|c| &c.2).collect();
-    assert_eq!(port, [&vec![2.0]]);
+    assert_eq!(
+        data_of(pdparse::CompatMode::Pdlang),
+        [vec![144.0], vec![60.0], vec![100.0], vec![7.0]]
+    );
     // The last case: the whole 4-float list reaches the host (the test hook reads the first 3).
     let (_, pd, evs) = &cases[3];
     let got = jit(pd, &events(evs), &[1024]);

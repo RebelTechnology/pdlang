@@ -169,3 +169,231 @@ fn midi_out_refusals() {
         [QStmt::HostSend { atoms, .. }] if atoms.is_empty()
     ));
 }
+
+/// A patch whose loadbang sends `msgs` in order, each `(inlet, message)` into the one box `class`.
+fn at_load(class: &str, msgs: &[(usize, &str)]) -> String {
+    let n = msgs.len();
+    let mut s = format!(
+        "#N canvas 0 0 100 100 10;\n#X obj 0 0 {class};\n#X obj 0 30 loadbang;\n#X obj 0 60 t{};\n",
+        " b".repeat(n)
+    );
+    for (_, m) in msgs {
+        s += &format!("#X msg 0 90 {m};\n");
+    }
+    s += "#X connect 1 0 2 0;\n";
+    for (i, (inlet, _)) in msgs.iter().enumerate() {
+        s += &format!("#X connect 2 {} {} 0;\n", n - 1 - i, 3 + i);
+        s += &format!("#X connect {} 0 0 {inlet};\n", 3 + i);
+    }
+    s
+}
+
+/// The host sends of `pd` in `mode` at load, each `<hash>: <values>` with every float written whole (`{}`: a
+/// fraction or a -0 shows), the port send of `midiout` (0x165707e4) left out.
+fn sends_in(mode: crate::pdparse::CompatMode, pd: &str) -> Vec<String> {
+    let mut p = crate::pdparse::parse_patch(pd).expect("parses");
+    p.compat = mode;
+    let q = ControlPlan::build(&p)
+        .expect("lowers")
+        .expect("engaged")
+        .queue
+        .expect("a queue plan");
+    q.run_host(48000.0, &super::midiin_tests::events("process 1\n"))
+        .0
+        .into_iter()
+        .filter_map(|(_, l, a)| {
+            let h = l.strip_prefix(HOST_SEND_LABEL)?;
+            (h != "165707e4").then(|| {
+                let f: Vec<String> = a
+                    .iter()
+                    .map(|x| match x {
+                        TVal::F(f) => format!("{}", f),
+                        _ => "!".into(),
+                    })
+                    .collect();
+                format!("{h}: {}", f.join(" "))
+            })
+        })
+        .collect()
+}
+
+/// `sends_in` in both pd modes, which must agree.
+fn pd_sends(pd: &str) -> Vec<String> {
+    let libpd = sends_in(crate::pdparse::CompatMode::Libpd, pd);
+    assert_eq!(
+        libpd,
+        sends_in(crate::pdparse::CompatMode::Pdlang, pd),
+        "{pd}"
+    );
+    libpd
+}
+
+/// The pd modes' noteout truncates the pitch and velocity toward zero and clamps them to 0..127 (Pd's
+/// `noteout_float` passes `(int)` values, libpd's `outmidi_noteon` clamps them); the channel is `(int)(channel - 1)`,
+/// 0 below 0, and past 65535 the hook's port field clamps (65555 -> 65520 + 2). A -0.5 is 0, never -0.
+#[test]
+fn pd_noteout_truncates_and_clamps() {
+    let pd = at_load(
+        "noteout",
+        &[
+            (0, "60.7 200"),
+            (0, "-0.5 -3"),
+            (2, "17.9"),
+            (0, "128"),
+            (2, "65555"),
+            (1, "126.5"),
+            (0, "1"),
+            (2, "0.5"),
+            (0, "2"),
+        ],
+    );
+    assert_eq!(
+        pd_sends(&pd),
+        [
+            "0d1d4ac2: 60 127 0",
+            "0d1d4ac2: 0 0 0",
+            "0d1d4ac2: 127 0 16",
+            "0d1d4ac2: 1 126 65522",
+            "0d1d4ac2: 2 126 0",
+        ]
+    );
+    // hvcc mode keeps hvcc's abstraction: each value as it arrives.
+    assert_eq!(
+        sends_in(crate::pdparse::CompatMode::Hvcc, &pd)[0],
+        "0d1d4ac2: 60.7 200 0"
+    );
+}
+
+/// The pd modes' ctlout: the value and the controller truncated and clamped to 0..127, the channel as noteout's.
+#[test]
+fn pd_ctlout_truncates_and_clamps() {
+    let pd = at_load(
+        "ctlout 200 0.5",
+        &[(0, "64.9"), (0, "-5"), (1, "-0.5"), (0, "127")],
+    );
+    assert_eq!(
+        pd_sends(&pd),
+        [
+            "e5e2a040: 64 127 0",
+            "e5e2a040: 0 127 0",
+            "e5e2a040: 127 0 0"
+        ]
+    );
+}
+
+/// The pd modes' bendout: `(int)bend + 8192` clamped to 0..16383 (libpd's `CLAMP14BIT`; the host gets the
+/// abstraction's 0..16383 form, the oracle prints the hook's value + 8192).
+#[test]
+fn pd_bendout_truncates_and_clamps() {
+    let pd = at_load(
+        "bendout",
+        &[
+            (0, "9000"),
+            (0, "-8192.7"),
+            (0, "-0.5"),
+            (0, "8191.9"),
+            (1, "3"),
+        ],
+    );
+    assert_eq!(
+        pd_sends(&pd),
+        [
+            "e8458013: 16383 0",
+            "e8458013: 0 0",
+            "e8458013: 8192 0",
+            "e8458013: 16383 0",
+        ]
+    );
+}
+
+/// The pd modes' pgmout: `(int)(program - 1)` clamped to 0..127 (Pd's `pgmout_float`).
+#[test]
+fn pd_pgmout_truncates_and_clamps() {
+    let pd = at_load(
+        "pgmout 2",
+        &[(0, "200"), (0, "1"), (0, "0.5"), (0, "2.9"), (0, "-4")],
+    );
+    assert_eq!(
+        pd_sends(&pd),
+        [
+            "8753e39e: 127 1",
+            "8753e39e: 0 1",
+            "8753e39e: 0 1",
+            "8753e39e: 1 1",
+            "8753e39e: 0 1",
+        ]
+    );
+}
+
+/// The pd modes' touchout: the touch truncated and clamped to 0..127.
+#[test]
+fn pd_touchout_truncates_and_clamps() {
+    let pd = at_load("touchout 16", &[(0, "3.5"), (0, "-0.9"), (0, "127.5")]);
+    assert_eq!(
+        pd_sends(&pd),
+        ["476d4387: 3 15", "476d4387: 0 15", "476d4387: 127 15"]
+    );
+}
+
+/// The pd modes' polytouchout: the touch and the note truncated and clamped to 0..127.
+#[test]
+fn pd_polytouchout_truncates_and_clamps() {
+    let pd = at_load("polytouchout", &[(0, "127.99 -0.5"), (1, "200"), (0, "-1")]);
+    assert_eq!(pd_sends(&pd), ["d5aca9d1: 127 0 0", "d5aca9d1: 0 127 0"]);
+}
+
+/// The pd modes' midiout: one byte per float atom, in order (Pd's `midiout_list`), each truncated and clamped to
+/// 0..255; a bang sends nothing. hvcc mode passes the message whole.
+#[test]
+fn pd_midiout_sends_bytes_truncated_and_clamped() {
+    let pd = at_load(
+        "midiout",
+        &[
+            (0, "list 144 60 100"),
+            (0, "300"),
+            (0, "-0.5"),
+            (0, "bang"),
+            (0, "list 0 255 -3 256.5 1.9"),
+        ],
+    );
+    assert_eq!(
+        pd_sends(&pd),
+        [
+            "6511de55: 144",
+            "6511de55: 60",
+            "6511de55: 100",
+            "6511de55: 255",
+            "6511de55: 0",
+            "6511de55: 0",
+            "6511de55: 255",
+            "6511de55: 0",
+            "6511de55: 255",
+            "6511de55: 1",
+        ]
+    );
+    // hvcc mode (which refuses a `list`-selector message into the send) passes a message of floats whole.
+    let pd = at_load("midiout", &[(0, "144 60.5 100"), (0, "300"), (0, "bang")]);
+    assert_eq!(
+        sends_in(crate::pdparse::CompatMode::Hvcc, &pd),
+        ["6511de55: 144 60.5 100", "6511de55: 300", "6511de55: "]
+    );
+}
+
+/// A list holding a symbol into the pd modes' midiout stays refused (Pd would skip the symbol atom and send the
+/// float ones): the symbol reaches a value object of the expansion, which the run-time queue does not lower.
+#[test]
+fn pd_midiout_refuses_a_symbol_atom() {
+    let pd = at_load("midiout", &[(0, "list 144 foo 100")]);
+    for mode in [
+        crate::pdparse::CompatMode::Libpd,
+        crate::pdparse::CompatMode::Pdlang,
+    ] {
+        let mut p = crate::pdparse::parse_patch(&pd).expect("parses");
+        p.compat = mode;
+        let e = ControlPlan::build(&p).expect_err("refused");
+        assert!(
+            e.contains("a symbol stored by a value object") && e.contains("inside `midiout`"),
+            "{e}"
+        );
+    }
+}

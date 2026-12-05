@@ -696,14 +696,15 @@ fbat-f86_bd21-hvcc:
 
 # f87_ct24: [ctlout]
 fbat-f87_ct24-libpd fbat-f87_ct24-pdlang:
-	refused $@ $^ '`ctlout` (object 0): a symbol stored by a value object (hvcc stores its hash) is not lowered by the run-time queue'
+	refused $@ $^ 'patch has no dac~ node'
 
 fbat-f87_ct24-hvcc:
 	refused $@ $^ '`ctlout` (object 0): a symbol stored by a value object (hvcc stores its hash) is not lowered by the run-time queue'
 
 # f87_no25: [noteout]
-fbat-f87_no25-libpd fbat-f87_no25-pdlang:
-	refused $@ $^ '`noteout` (object 0): a symbol stored by a value object (hvcc stores its hash) is not lowered by the run-time queue'
+fbat-f87_no25-libpd fbat-f87_no25-pdlang: golden/libpd/fbat-f87_no25.out
+	exact $@ $^
+	trace-except $@ $^ 'expected .float. but got .foo.$$'
 
 fbat-f87_no25-hvcc:
 	refused $@ $^ '`noteout` (object 0): a symbol stored by a value object (hvcc stores its hash) is not lowered by the run-time queue'
