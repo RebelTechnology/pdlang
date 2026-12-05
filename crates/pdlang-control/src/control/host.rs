@@ -66,16 +66,22 @@ pub(crate) const QUEUE_STMTS_REFUSAL: &str =
 pub(crate) const QUEUE_TARGETS_REFUSAL: &str =
     "the run-time control queue would need more than 256 dispatch targets (one per delay and message shape, host \
      receiver and float count, env~ / snapshot~ / threshold~ / tabplay~ / bang~ outlet and external clock)";
-/// A synchronous message loop through the named box that the queue cannot emit as a bounded tail loop: its body
-/// recurses other than as its last step, or to an enclosing loop's header, or (with the loop path off) re-enters a
-/// send still being built.
+/// A synchronous message loop through the named box that the queue cannot emit as a bounded loop: its body recurses
+/// other than as its last step, or to an enclosing loop's header, or (with the loop path off) re-enters a send still
+/// being built. The site (`QSim::loop_refusal`) names the user box the loop re-enters and, before this text, the box
+/// that sends the message back into it.
 pub(crate) const QUEUE_LOOP_REFUSAL: &str =
-    "a synchronous message loop through this box on the run-time control queue that is not a bounded tail loop (it \
-     re-enters this box before its last step, or re-enters an enclosing loop)";
-/// One message's chain of boxes nested past `MAX_DEPTH`; the site (`QSim::depth_refusal`) appends the synchronous
-/// message loop it found on the chain, or "a very long chain of boxes, or ..." when no box repeats.
+    "a synchronous message loop the run-time control queue cannot build (it re-enters this box before its last \
+     step, or re-enters an enclosing loop)";
+/// One message's chain of boxes nested past `MAX_DEPTH`; the site (`QSim::depth_refusal`) names the loop it found on
+/// the chain (the user box entered most often and the box that sends the message back into it) before this text, or
+/// appends "a very long chain of boxes, or ..." when no box repeats.
 pub(crate) const QUEUE_DEPTH_REFUSAL: &str =
     "the run-time control queue's message chain is nested more than 256 boxes deep here";
+/// A bang into a libpd / pdlang-mode `until` whose loop nothing in the patch can stop (`QSim::pd_until_unstopped`).
+pub(crate) const PD_UNTIL_UNSTOPPED_REFUSAL: &str =
+    "a bang starts a loop that nothing in the patch stops (no path reaches its right inlet); Pd runs it about 4 \
+     billion times, which stops the audio; send it a count, or connect a stop to its right inlet";
 /// The library / value-object expansion of the queue path did not finish within `MAX_EXPAND_ROUNDS`.
 pub(crate) const QUEUE_EXPAND_REFUSAL: &str =
     "the run-time control queue expands more than 10000 library and value boxes (a self-expanding abstraction?)";

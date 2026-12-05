@@ -76,7 +76,7 @@ fn every_text_names_the_route_and_its_limit() {
     assert!(
         t.contains("run-time control queue")
             && t.contains("synchronous message loop")
-            && t.contains("not a bounded tail loop"),
+            && t.contains("cannot build"),
         "{}",
         t
     );
@@ -195,11 +195,14 @@ fn an_unbounded_feedback_loop_is_a_loop_refusal_at_its_box_in_hvcc_mode() {
             (2, 0, 4, 0),
         ],
     );
+    // The loop's box and the box that sends the message back into it, user boxes both (hvcc's `f` is expanded).
     let e = refusal(&pd, CompatMode::Hvcc);
-    assert!(
-        e.contains(&format!("`+` (node 3): {}", QUEUE_LOOP_REFUSAL)),
-        "{}",
-        e
+    assert_eq!(
+        e,
+        format!(
+            "control: `+` (node 3): its output reaches it again through `f` (node 2) before it has finished, {}",
+            QUEUE_LOOP_REFUSAL
+        )
     );
     let mut want = vec!["error: stack overflow".to_string()];
     want.extend((0..499).rev().map(|v| format!("F: {}", v)));
@@ -329,9 +332,9 @@ fn a_chain_past_the_depth_limit_is_a_depth_refusal_with_no_loop_named() {
 fn a_loop_the_queue_cannot_bound_is_a_depth_refusal_naming_the_box_it_reenters() {
     // metro -> random 10 -> f -> sel 5: a 5 draws again (Pd ends the loop at the first other draw). Every mode builds
     // it as a re-entrant procedure (`reentry_tests.rs`). When the `f` also feeds a `pipe` (one more pending message
-    // per draw, which no procedure bounds) the pd modes refuse it with the pending-slot text, and hvcc mode with the
-    // depth text naming the box the loop re-enters: there the pipe's target, made inside the loop's first attempt,
-    // stays for the widened one, whose procedure the pending-slot bound refuses.
+    // per draw, which no procedure bounds) every mode refuses it with the pending-slot bound's text: in hvcc mode the
+    // pipe's target, made inside the loop's first attempt, stays for the widened one, whose procedure that bound
+    // refuses.
     let mut o = objs(&[
         "obj 10 10 loadbang",
         "obj 10 40 metro 100",
@@ -356,7 +359,17 @@ fn a_loop_the_queue_cannot_bound_is_a_depth_refusal_naming_the_box_it_reenters()
     assert!(builds(&pd, CompatMode::Hvcc));
     for m in MODES {
         let e = refusal(&piped, m);
-        assert!(e.contains("pending-slot bound"), "{:?}: {}", m, e);
+        assert_eq!(
+            e,
+            crate::control::sim::loop_analysis_refusal("pending-slot bound"),
+            "{:?}",
+            m
+        );
+        assert!(
+            e.contains("how many messages each `delay`, `pipe` or `metro` keeps pending only outside a loop"),
+            "{}",
+            e
+        );
     }
 }
 
@@ -378,4 +391,136 @@ fn an_expansion_past_its_limit_names_the_box_it_stopped_at() {
         "{}",
         e
     );
+}
+
+// ---- the loop texts in the patch's terms (docs/DESIGN-control-runtime.md 100.5) ---------------------------------
+
+/// `[r go]` -> 1 `until` -> 2 `[f]` x 3 `[+ 1]`, 2 -> 4 `[print n]` (tests/patches/msgloop/msgloop-unstop.pd's
+/// shape), with `extra` boxes from 5 on and `conns` added.
+fn until_patch(extra: &[&str], conns: &[(usize, usize, usize, usize)]) -> String {
+    let mut o = objs(&[
+        "obj 20 20 r go",
+        "obj 20 60 until",
+        "obj 20 100 f",
+        "obj 80 100 + 1",
+        "obj 20 140 print n",
+    ]);
+    o.extend(objs(extra));
+    let mut c = vec![
+        (0, 0, 1, 0),
+        (1, 0, 2, 0),
+        (2, 0, 3, 0),
+        (3, 0, 2, 1),
+        (2, 0, 4, 0),
+    ];
+    c.extend_from_slice(conns);
+    patch(&o, &c)
+}
+
+#[test]
+fn an_until_nothing_stops_is_refused_in_the_pd_modes_and_builds_in_hvcc_mode() {
+    let pd = until_patch(&[], &[]);
+    for m in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let e = refusal(&pd, m);
+        assert_eq!(
+            e,
+            format!(
+                "control: `until` (node 1): {}",
+                crate::control::host::PD_UNTIL_UNSTOPPED_REFUSAL
+            ),
+            "{:?}",
+            m
+        );
+    }
+    // hvcc mode keeps hvcc's `until`: no such refusal, and the patch builds.
+    assert!(!refusal(&pd, CompatMode::Hvcc).contains("a bang starts a loop"));
+    let hv = hvcc_mode(parse_patch(&pd).expect("parses"));
+    assert!(ControlPlan::build(&hv).is_ok());
+    // Behind a `[t b]` the bang is the same.
+    let tb = patch(
+        &objs(&[
+            "obj 20 20 r go",
+            "obj 20 40 t b",
+            "obj 20 60 until",
+            "obj 20 100 print n",
+        ]),
+        &[(0, 0, 1, 0), (1, 0, 2, 0), (2, 0, 3, 0)],
+    );
+    for m in [CompatMode::Libpd, CompatMode::Pdlang] {
+        assert!(
+            refusal(&tb, m).contains("`until` (node 2): a bang starts a loop"),
+            "{:?}",
+            m
+        );
+    }
+}
+
+#[test]
+fn an_until_with_a_count_or_a_stop_still_builds() {
+    let shapes = [
+        // A count: `[4(` into the until.
+        until_patch(&["msg 20 40 4"], &[(0, 0, 5, 0)]).replace("#X connect 0 0 1 0;\n", "")
+            + "#X connect 5 0 1 0;\n",
+        // A stop from the body: `[+ 1]` -> `[sel 10]` -> the right inlet.
+        until_patch(&["obj 140 100 sel 10"], &[(3, 0, 5, 0), (5, 0, 1, 1)]),
+        // A `[bang(` the body sends into the right inlet.
+        until_patch(
+            &["obj 140 100 moses 10", "msg 140 130 bang"],
+            &[(3, 0, 5, 0), (5, 1, 6, 0), (6, 0, 1, 1)],
+        ),
+        // A stop through a send: the body's `[s stopit]` -> `[r stopit]` -> the right inlet.
+        until_patch(
+            &[
+                "obj 140 100 sel 10",
+                "obj 140 130 s stopit",
+                "obj 200 20 r stopit",
+            ],
+            &[(3, 0, 5, 0), (5, 0, 6, 0), (7, 0, 1, 1)],
+        ),
+    ];
+    for (i, pd) in shapes.iter().enumerate() {
+        for m in [CompatMode::Libpd, CompatMode::Pdlang] {
+            assert!(builds(pd, m), "shape {} {:?}: {}", i, m, pd);
+        }
+    }
+}
+
+/// The patch's plan as the driver builds it ([`ControlPlan::build`]): its `-Wunsent-receive` texts, and whether the
+/// run-time queue took it.
+fn plan_warnings(pd: &str, m: CompatMode) -> (bool, Vec<String>) {
+    let mut p = parse_patch(pd).expect("parses");
+    p.compat = m;
+    if m == CompatMode::Hvcc {
+        p = hvcc_mode(p);
+    }
+    let plan = ControlPlan::build(&p).expect("builds").expect("a plan");
+    let w = plan
+        .warnings
+        .iter()
+        .filter(|w| w.name == crate::control::warn::UNSENT_RECEIVE)
+        .map(|w| w.text.clone())
+        .collect();
+    (plan.queue.is_some(), w)
+}
+
+#[test]
+fn the_unsent_receive_warning_names_the_queues_refusal() {
+    // The unstopped `until` behind `[r go]`: the queue refuses it, the static schedule keeps `r go` inert.
+    let (queued, w) = plan_warnings(
+        &until_patch(
+            &["obj 300 60 osc~ 440", "obj 300 100 dac~"],
+            &[(5, 0, 6, 0)],
+        ),
+        CompatMode::Libpd,
+    );
+    assert!(!queued);
+    assert_eq!(w.len(), 1, "{:?}", w);
+    assert!(
+        w[0].contains(
+            "(the run-time control queue refuses this patch: `until` (node 1): a bang starts a loop that nothing"
+        ),
+        "{}",
+        w[0]
+    );
+    assert!(!w[0].contains("does not take it"), "{}", w[0]);
 }

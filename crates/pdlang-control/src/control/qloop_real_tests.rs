@@ -226,7 +226,7 @@ fn bounds_accepts_a_loop_that_enqueues_nothing_and_refuses_one_that_does() {
     let body = looped(vec![sched, QStmt::Recur(vec![QV::L(0)])]);
     let e = super::bounds::bounds_loop_refusal(&body).expect("refused");
     assert!(
-        e.contains("pending-slot bound (how many messages each delay keeps pending)"),
+        e.contains("how many messages each `delay`, `pipe` or `metro` keeps pending"),
         "{}",
         e
     );
@@ -253,7 +253,11 @@ fn timing_rules_list_the_cells_a_loop_writes() {
     };
     assert!(super::bounds::loop_writes(&[sched]).timed);
     let e = super::sim::loop_analysis_refusal(super::bounds::TIMING_RULES);
-    assert!(e.contains("timing rules"), "{}", e);
+    assert!(
+        e.contains("when the messages each `delay`, `pipe` or `metro` keeps pending come out"),
+        "{}",
+        e
+    );
     let print_only = QTarget {
         body: vec![QStmt::Loop {
             carried: vec![],

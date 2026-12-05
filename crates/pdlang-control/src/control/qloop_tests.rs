@@ -177,11 +177,11 @@ fn bounds_refuses_a_loop_that_enqueues_naming_itself() {
     }];
     let e = super::bounds::bounds_loop_refusal(&b).expect("bounds refuses a loop");
     assert!(
-        e.contains("pending-slot bound (how many messages each delay keeps pending)"),
+        e.contains("how many messages each `delay`, `pipe` or `metro` keeps pending"),
         "{}",
         e
     );
-    assert!(e.contains("is not reasoned over"), "{}", e);
+    assert!(e.contains("a counted loop's body sends into a box"), "{}", e);
     // The same schedule after a `Clear` of its delay (a one-slot re-arm) is accepted.
     let rearm = vec![QStmt::Loop {
         carried: vec![0],
@@ -205,7 +205,7 @@ fn bounds_refuses_a_loop_that_enqueues_naming_itself() {
 fn t4_refuses_a_loop_naming_itself() {
     let e = super::t4::t4_loop_refusal(&body_with_loop()).expect("T4 refuses a loop");
     assert!(
-        e.contains("counting bound (the sends a reset counter lets through)"),
+        e.contains("how many messages a counter that is reset lets through"),
         "{}",
         e
     );
@@ -216,7 +216,7 @@ fn t4_refuses_a_loop_naming_itself() {
 fn timed_refuses_a_loop_naming_itself() {
     let e = super::timed::timed_loop_refusal(&body_with_loop()).expect("TIMED refuses a loop");
     assert!(
-        e.contains("static timed schedule (the send times fixed at compile time)"),
+        e.contains("the times of the messages a patch with no run-time input sends"),
         "{}",
         e
     );
@@ -227,7 +227,7 @@ fn timed_refuses_a_loop_naming_itself() {
 fn range_refuses_a_loop_naming_itself() {
     let e = super::range::range_loop_refusal(&body_with_loop()).expect("Rule I refuses a loop");
     assert!(
-        e.contains("range analysis (each value's range from the parameters' declared ranges)"),
+        e.contains("the range of each value from the host parameters' declared ranges"),
         "{}",
         e
     );
@@ -239,7 +239,7 @@ fn pipebound_refuses_a_loop_naming_itself() {
     let e = super::pipebound::pipebound_loop_refusal(&body_with_loop())
         .expect("pipe bound refuses a loop");
     assert!(
-        e.contains("pipe bound (the messages each `pipe` keeps pending)"),
+        e.contains("how many messages each `pipe` keeps pending"),
         "{}",
         e
     );
@@ -250,7 +250,7 @@ fn pipebound_refuses_a_loop_naming_itself() {
 fn rule_t_refuses_a_loop_naming_itself() {
     let e = super::rule_t::rule_t_loop_refusal(&body_with_loop()).expect("Rule T refuses a loop");
     assert!(
-        e.contains("restart-timing analysis (the time a restarted delay waits)"),
+        e.contains("how long a restarted `delay` waits"),
         "{}",
         e
     );

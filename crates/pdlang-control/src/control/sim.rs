@@ -181,14 +181,47 @@ pub(super) struct Sim<'a> {
 }
 
 pub(super) const MAX_DEPTH: usize = 256;
-/// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): a plan body holds a [`super::queue::QStmt::Loop`] (poly.pd's
-/// counting loop), whose trip count is a run-time host value, where an analysis assumes a finite straight-line /
-/// branching body. Each analysis that cannot bound the loop refuses with this text prefixed by its own name (never
-/// silently treating the body as run once). The widened poly counting loop a real build forms passes the analyses
-/// consulted on its path (its body enqueues nothing, so the pending-slot bound accepts it); a build whose loop a
-/// consulted analysis cannot bound keeps refusing. The `{}` is the analysis's name.
+/// A plan body holds a [`super::queue::QStmt::Loop`] (a counting loop whose trip count is a run-time value) where an
+/// analysis assumes a finite straight-line / branching body. Each analysis that cannot bound the loop refuses with
+/// this text (never silently treating the body as run once), in the patch's terms: the `{}` is what the analysis
+/// bounds ([`LOOP_ANALYSIS_WHAT`]). The widened counting loop a real build forms passes the analyses consulted on its
+/// path (its body enqueues nothing, so the pending-slot bound accepts it); a build whose loop a consulted analysis
+/// cannot bound keeps refusing.
 pub(super) const LOOP_ANALYSIS_REFUSAL: &str =
-    "a run-time queue loop (a bounded synchronous message loop) is not reasoned over by the {} analysis";
+    "a counted loop's body sends into a box whose pending messages (a `pipe`, `delay` or `metro`) or state pdlang \
+     cannot bound in a loop: it bounds {} only outside a loop";
+
+/// Each analysis's name as its callers pass it to [`loop_analysis_refusal`] (the start of the name), and what it
+/// bounds in the patch's terms, for [`LOOP_ANALYSIS_REFUSAL`]. A name not listed reads as the last entry's words.
+const LOOP_ANALYSIS_WHAT: &[(&str, &str)] = &[
+    (
+        "pending-slot bound",
+        "how many messages each `delay`, `pipe` or `metro` keeps pending",
+    ),
+    ("pipe bound", "how many messages each `pipe` keeps pending"),
+    (
+        "timing rules",
+        "when the messages each `delay`, `pipe` or `metro` keeps pending come out",
+    ),
+    (
+        "range analysis (each value's range from the parameters' declared ranges) of the `makefilename` names",
+        "the names a `makefilename` makes from the values the host sends",
+    ),
+    (
+        "range analysis",
+        "the range of each value from the host parameters' declared ranges",
+    ),
+    (
+        "counting bound",
+        "how many messages a counter that is reset lets through",
+    ),
+    ("restart-timing analysis", "how long a restarted `delay` waits"),
+    (
+        "static timed schedule",
+        "the times of the messages a patch with no run-time input sends",
+    ),
+    ("", "the messages each box keeps pending"),
+];
 
 /// Does any statement of `body` (through `If` arms) hold a [`super::queue::QStmt::Loop`] or a re-entrant procedure
 /// ([`super::queue::QStmt::Reentrant`])? Read by the test-only loop refusals and the loop-on queue tests.
@@ -202,9 +235,23 @@ pub(super) fn body_has_loop(body: &[super::queue::QStmt]) -> bool {
     })
 }
 
-/// Cycle 225: the refusal of the named analysis for a plan holding a loop ([`LOOP_ANALYSIS_REFUSAL`]).
+/// The refusal of the named analysis for a plan holding a loop ([`LOOP_ANALYSIS_REFUSAL`]), the analysis named by
+/// what it bounds ([`LOOP_ANALYSIS_WHAT`]: the first entry whose name starts `analysis`).
 pub(super) fn loop_analysis_refusal(analysis: &str) -> String {
-    format!("control: {}", LOOP_ANALYSIS_REFUSAL.replace("{}", analysis))
+    let what = LOOP_ANALYSIS_WHAT
+        .iter()
+        .find(|(name, _)| analysis.starts_with(name))
+        .map_or("", |(_, what)| what);
+    format!("control: {}", LOOP_ANALYSIS_REFUSAL.replace("{}", what))
+}
+
+/// Every (analysis name, refusal) pair of [`LOOP_ANALYSIS_WHAT`]: the texts the scan in `qsize_causes_tests.rs` reads.
+#[cfg(test)]
+pub(super) fn loop_analysis_texts() -> Vec<(&'static str, String)> {
+    LOOP_ANALYSIS_WHAT
+        .iter()
+        .map(|(name, _)| (*name, loop_analysis_refusal(name)))
+        .collect()
 }
 
 /// Cycle 114 (w2-sends, D2): on the timed path, a `list store` `send` under libpd / pdlang prints in its trigger's
