@@ -17,8 +17,11 @@ use super::{
 /// run once.
 #[cfg(test)]
 pub(super) fn timed_loop_refusal(body: &[QStmt]) -> Option<String> {
-    super::sim::body_has_loop(body)
-        .then(|| super::sim::loop_analysis_refusal("TIMED static schedule (`timed.rs`)"))
+    super::sim::body_has_loop(body).then(|| {
+        super::sim::loop_analysis_refusal(
+            "static timed schedule (the send times fixed at compile time)",
+        )
+    })
 }
 
 // ===========================================================================

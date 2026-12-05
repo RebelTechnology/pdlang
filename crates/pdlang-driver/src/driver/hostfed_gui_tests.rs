@@ -86,10 +86,10 @@ fn an_unfed_symbol_box_receive_is_a_named_warning() {
     for mode in MODES3 {
         let (rc, err) = drive(&[mode, "-c", &pd, "-o", &o]);
         assert_eq!(rc, 0, "{}: {}", mode, err);
-        // An atom box is a `#X symbolatom` record, not an object: the warning names it by its node number. A long
+        // An atom box is a `#X symbolatom` record, not an object: the warning names it by its ordinal. A long
         // path splits the text over `note:` lines.
         assert!(
-            err.contains("warning: `symbolatom` (node 0): the receive name `name`")
+            err.contains("warning: `symbolatom` (object 0): the receive name `name`")
                 && err.contains("[-Whost-symbol-receive]"),
             "{}: {}",
             mode,
@@ -99,7 +99,7 @@ fn an_unfed_symbol_box_receive_is_a_named_warning() {
         let (rc, err) = drive(&[mode, "-c", &pd, "-o", &o, "-Werror=host-symbol-receive"]);
         assert_eq!(rc, EXIT_ERROR, "{}: {}", mode, err);
         assert!(
-            err.contains("error: `symbolatom` (node 0)")
+            err.contains("error: `symbolatom` (object 0)")
                 && err.contains("[-Werror,-Whost-symbol-receive]"),
             "{}: {}",
             mode,

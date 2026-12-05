@@ -12,7 +12,7 @@
 //!   ascending per count. The `sig~` probes end with the last count in the `sig~` cell.
 //! - `pc223a`-`d` take the static (load-time) schedule, which never uses the queue: `ControlPlan::build` gives the
 //!   same plan, with no queue, whether the switch is at its real default or forced off.
-//! - The pending-slot bound (`bounds.rs`) accepts a loop body that enqueues nothing or re-arms a one-slot delay, and
+//! - The pending-slot bound (`bounds_loop_refusal`) accepts a loop body that enqueues nothing or re-arms a one-slot delay, and
 //!   refuses, by name, one that schedules a delivery no `Clear` of its delay covers.
 
 use super::build_queue::LOOPS_TEST;
@@ -225,7 +225,11 @@ fn bounds_accepts_a_loop_that_enqueues_nothing_and_refuses_one_that_does() {
     assert!(super::bounds::bounds_loop_refusal(&rearm).is_none());
     let body = looped(vec![sched, QStmt::Recur(vec![QV::L(0)])]);
     let e = super::bounds::bounds_loop_refusal(&body).expect("refused");
-    assert!(e.contains("pending-slot bound (`bounds.rs`)"), "{}", e);
+    assert!(
+        e.contains("pending-slot bound (how many messages each delay keeps pending)"),
+        "{}",
+        e
+    );
     // Nested inside an `If` arm, the loop is still found.
     let nested = vec![QStmt::If(QCond::NonZero(QV::L(1)), body, vec![])];
     assert!(super::bounds::bounds_loop_refusal(&nested).is_some());

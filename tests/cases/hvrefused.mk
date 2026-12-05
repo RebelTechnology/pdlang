@@ -32,7 +32,7 @@ h5_vdtime_from_delay-hvcc:
 
 # signal fan-in
 k4_refused_mulzero_fanin-hvcc:
-	refused $@ $^ 'node 4 inlet 1 has 2 signal connections and one comes from `*~ 0` (node 3), which hvcc deletes with its connections: that fan-in is not verified'
+	refused $@ $^ 'object 4 inlet 1 has 2 signal connections and one comes from `*~ 0` (object 3), which hvcc deletes with its connections: that fan-in is not verified'
 
 # the static control schedule
 h05_env-hvcc:
@@ -42,13 +42,13 @@ h10_self_retrigger-hvcc:
 	refused $@ $^ '`del` (object 3): a del reached from more than one scheduled instant (a self-retriggering del / metro-like loop, or a del re-armed by a later del) is outside the static schedule'
 
 h11_msg_into_dac-hvcc:
-	refused $@ $^ 'message edge from `msg` (node 9) into the signal-only object `dac~` (node 2) inlet 0: a message edge into a signal-only object is not supported'
+	refused $@ $^ 'message edge from `msg` (object 9) into the signal-only object `dac~` (object 2) inlet 0: a message edge into a signal-only object is not supported'
 
 h12_signal_into_msg-hvcc:
 	refused $@ $^ 'signal outlet 0 of [line~] (object 1) is connected to a control inlet of [message box] (object 9)'
 
 h13_dollar0-hvcc:
-	refused $@ $^ '`msg` (node 9): message atom `\$$0` ($$0 / non-numeric $$) is not supported'
+	refused $@ $^ '`msg` (object 9): message atom `\$$0` ($$0 / non-numeric $$) is not supported'
 
 h17_del_units-hvcc:
 	refused $@ $^ '`del` (object 3): del with more than one arg (time units) is not supported'
@@ -82,10 +82,10 @@ e02_sig_into_phase-hvcc:
 	refused $@ $^ 'osc~ (object 2) inlet 1 is connected (from object 0): only a constant osc~ <f> or loadbang-schedule messages into its frequency / phase inlets are supported (a signal-rate osc~ input is not)'
 
 e09_sig_inlet1-hvcc:
-	refused $@ $^ 'message edge from `msg` (node 1) into `sig~` (node 2) inlet 1: sig~ has 1 inlet(s) in hvcc'
+	refused $@ $^ 'message edge from `msg` (object 1) into `sig~` (object 2) inlet 1: sig~ has 1 inlet(s) in hvcc'
 
 e10_osc_inlet2-hvcc:
-	refused $@ $^ 'message edge from `msg` (node 1) into `osc~` (node 2) inlet 2: osc~ has 2 inlet(s) in hvcc'
+	refused $@ $^ 'message edge from `msg` (object 1) into `osc~` (object 2) inlet 2: osc~ has 2 inlet(s) in hvcc'
 
 e11_sig_symarg-hvcc:
 	refused $@ $^ '`sig~` (object 2): a message-driven sig~ needs no creation arg or one number'
@@ -97,7 +97,7 @@ re2_dac_ch3-hvcc:
 	refused $@ $^ 'dac~ (object 1) channel 3 is outside 1..2: pdlang renders stereo only'
 
 re3_msg_into_abs-hvcc:
-	refused $@ $^ 'message edge from `msg` (node 1) into the signal-only object `abs~` (node 2) inlet 0: a message edge into a signal-only object is not supported'
+	refused $@ $^ 'message edge from `msg` (object 1) into the signal-only object `abs~` (object 2) inlet 0: a message edge into a signal-only object is not supported'
 
 # throw~ / catch~, samphold~ and the mtof~ family
 e01_catch_inlet-hvcc:
@@ -154,13 +154,13 @@ j5x_selfcold_hvcc_crash-hvcc:
 
 # message boxes and sends
 e02_remote_from_outlet1-hvcc:
-	refused $@ $^ '`msg` (node 2): a message box with `;` remote messages fed from outlet 1 of node 1: hvcc re-wires its remote parts from OUTLET 0 of that object (pd2hv __create_send_recv); not supported'
+	refused $@ $^ '`msg` (object 2): a message box with `;` remote messages fed from outlet 1 of object 1: hvcc re-wires its remote parts from OUTLET 0 of that object (pd2hv __create_send_recv); not supported'
 
 e04_send_right_inlet-hvcc:
 	refused $@ $^ '`s` (object 2): a connection into the right inlet of a control send is not supported (hvcc: a name should be given)'
 
 e05_remote_in_subpatch-hvcc:
-	refused $@ $^ '`msg` (node 1048577): a message box with `;` remote messages inside a sub-patch is not supported (hvcc wires its remote parts from the sub-patch'"'"'s own upstream objects)'
+	refused $@ $^ '`msg` (object 1): a message box with `;` remote messages inside a sub-patch is not supported (hvcc wires its remote parts from the sub-patch'"'"'s own upstream objects)'
 
 e06_recv_priority_arg-hvcc:
 	refused $@ $^ '`r` (object 2): a control send / receive with more than one argument (`@hv_param`, `@hv_event`, a receiver priority) is not supported'
@@ -198,10 +198,10 @@ e13_mod_left_int_ub-hvcc:
 
 # control values
 e02_symbol_into_f-hvcc:
-	refused $@ $^ '`@hv __var` (node 4): a symbol into `f` / `float` (hvcc stores the symbol'"'"'s hash and outputs that number) is not supported (inside `f`, node 2)'
+	refused $@ $^ '`f` (object 2): a symbol into `f` / `float` (hvcc stores the symbol'"'"'s hash and outputs that number) is not supported'
 
 e03_symbol_into_pack-hvcc:
-	refused $@ $^ '`@hv __pack` (node 4): a symbol into `pack` (hvcc stores a hash, or reads element 1 of the message) is not supported (inside `pack`, node 2)'
+	refused $@ $^ '`pack` (object 2): a symbol into `pack` (hvcc stores a hash, or reads element 1 of the message) is not supported'
 
 e04_sel_no_args-hvcc:
 	refused $@ $^ '`sel` (object 2): `sel` needs at least one argument (hvcc: "At least one argument is required.")'
@@ -213,7 +213,7 @@ e06_route_underscore_case-hvcc:
 	refused $@ $^ '`route` (object 2): `route` case `1_0`: Python'"'"'s float() reads it as a number but pdlang does not (digit underscores), so its hash is not verified'
 
 e07_lone_symbol_into_route-hvcc:
-	refused $@ $^ '`@hv __switchcase route` (node 4): a lone `symbol` atom into `sel` / `route` / `swap`: hvcc reads element 1 of a 1-element message (past its end: undefined) (inside `route`, node 2)'
+	refused $@ $^ '`route` (object 2): a lone `symbol` atom into `sel` / `route` / `swap`: hvcc reads element 1 of a 1-element message (past its end: undefined)'
 
 e08_unpack_no_args-hvcc:
 	refused $@ $^ '`unpack` (object 2): `unpack` needs at least one argument (hvcc: "Unpack requires at least one argument.")'
@@ -244,28 +244,28 @@ e04_list_split_creation_arg-hvcc:
 	refused $@ $^ '`list` (object 2): `list split` with creation args after the sub-selector: hvcc'"'"'s libs/pd/list.pd passes only `$$1` to `__list` and drops the rest (Pd would use them), so it is not supported'
 
 e06_store_insert_uaf-hvcc:
-	refused $@ $^ '`@hv __list` (node 26): `list store`: `insert` rebuilds the stored list while it keeps a symbol copied in by the right inlet: hvcc frees the old buffer that symbol'"'"'s string lives in (use-after-free; measured: emcc hvcc prints garbage), so it is not supported (inside `list`, node 23)'
+	refused $@ $^ '`list` (object 23): `list store`: `insert` rebuilds the stored list while it keeps a symbol copied in by the right inlet: hvcc frees the old buffer that symbol'"'"'s string lives in (use-after-free; measured: emcc hvcc prints garbage), so it is not supported'
 
 e07_list_reentrant-hvcc:
-	refused $@ $^ '`@hv __list` (node 5): `list append` receives a message while its own output is still being propagated (a feedback path): hvcc'"'"'s outgoing message may point into the stored list it is about to replace (use-after-free), so it is not supported (inside `list`, node 2) (inside `list`, node 2)'
+	refused $@ $^ '`list` (object 2): `list append` receives a message while its own output is still being propagated (a feedback path): hvcc'"'"'s outgoing message may point into the stored list it is about to replace (use-after-free), so it is not supported'
 
 e08_split_point_symbol-hvcc:
-	refused $@ $^ '`@hv __list` (node 6): `list split`: the split point: hvcc reads a symbol element of the message as a float (its pointer bits, target-dependent), so it is not supported (inside `list`, node 4)'
+	refused $@ $^ '`list` (object 4): `list split`: the split point: hvcc reads a symbol element of the message as a float (its pointer bits, target-dependent), so it is not supported'
 
 e09_store_get_no_index-hvcc:
-	refused $@ $^ '`@hv __list` (node 7): `list store`: the `get` index: hvcc reads element 1 of a 1-element message, past its end (undefined), so it is not supported (inside `list`, node 4)'
+	refused $@ $^ '`list` (object 4): `list store`: the `get` index: hvcc reads element 1 of a 1-element message, past its end (undefined), so it is not supported'
 
 e10_store_set_negative_index-hvcc:
-	refused $@ $^ '`@hv __list` (node 7): `list store`: `set` at index -1: hvcc writes before the start of the stored list (undefined), so it is not supported (inside `list`, node 5)'
+	refused $@ $^ '`list` (object 5): `list store`: `set` at index -1: hvcc writes before the start of the stored list (undefined), so it is not supported'
 
 e11_pack_symbol_from_list-hvcc:
-	refused $@ $^ '`@hv __pack` (node 8): a symbol into a `pack` `s` slot that may come from a list object'"'"'s buffer (hvcc stores only the pointer; that buffer can be freed later) is not supported (inside `pack`, node 5)'
+	refused $@ $^ '`pack` (object 5): a symbol into a `pack` `s` slot that may come from a list object'"'"'s buffer (hvcc stores only the pointer; that buffer can be freed later) is not supported'
 
 e12_store_set_fed_by_list-hvcc:
-	refused $@ $^ '`@hv __list` (node 9): `list store`: `set` stores a symbol that may come from another list object'"'"'s buffer (hvcc copies only the pointer; that buffer can be freed later), so it is not supported (inside `list`, node 6)'
+	refused $@ $^ '`list` (object 6): `list store`: `set` stores a symbol that may come from another list object'"'"'s buffer (hvcc copies only the pointer; that buffer can be freed later), so it is not supported'
 
 e14_split_point_int_overflow-hvcc:
-	refused $@ $^ '`@hv __list` (node 7): `list split`: the split point: `(int) 3000000000` is undefined in C, so it is not supported (inside `list`, node 4)'
+	refused $@ $^ '`list` (object 4): `list split`: the split point: `(int) 3000000000` is undefined in C, so it is not supported'
 
 # timed control
 r06_ts_2pow32-hvcc:
@@ -288,20 +288,20 @@ q46_r01_metro_period_2pow32-hvcc:
 	refused $@ $^ '`metro` (object 1): needs hvcc'"'"'s run-time message queue (a periodic `metro`, a control `line`, or a `del` / `pipe` whose output re-arms its own left inlet): not lowered yet (the static timed table covers only a finite message history); the run-time control queue refuses it: control: `metro` (object 1): a delay period whose sample count is not representable as hvcc'"'"'s 32-bit unsigned sample count for some sample rate <= 192 kHz (hvcc'"'"'s conversion is undefined there)'
 
 q46_r04_remote_send_from_metro-hvcc:
-	refused $@ $^ '`metro` (object 1): needs hvcc'"'"'s run-time message queue (a periodic `metro`, a control `line`, or a `del` / `pipe` whose output re-arms its own left inlet): not lowered yet (the static timed table covers only a finite message history); the run-time control queue refuses it: control: `msg` (object 2): a `;` remote send on the run-time control queue path is not lowered'
+	refused $@ $^ '`msg` (object 2): a `;` remote send on the run-time control queue path is not lowered'
 
 q46_r07_symbol_into_f-hvcc:
-	refused $@ $^ '`metro` (object 1): needs hvcc'"'"'s run-time message queue (a periodic `metro`, a control `line`, or a `del` / `pipe` whose output re-arms its own left inlet): not lowered yet (the static timed table covers only a finite message history); the run-time control queue refuses it: control: `@hv __var` (object 18): a symbol stored by a value object (hvcc stores its hash) is not lowered by the run-time queue (inside `f`, object 3)'
+	refused $@ $^ '`f` (object 3): a symbol stored by a value object (hvcc stores its hash) is not lowered by the run-time queue'
 
 q46_r08_metro_unit_args-hvcc:
 	refused $@ $^ '`metro` (object 1): needs hvcc'"'"'s run-time message queue (a periodic `metro`, a control `line`, or a `del` / `pipe` whose output re-arms its own left inlet): not lowered yet (the static timed table covers only a finite message history); the run-time control queue refuses it: control: `metro` (object 1): creation args of a libs/pd abstraction that pdlang does not verify on the run-time queue path: `metro` takes at most 1 creation arg(s) in hvcc'"'"'s libs/pd/metro.pd'
 
 # libs/pd abstractions
 m47_r02_random_seed_negative-hvcc:
-	refused $@ $^ '`@hv __random` (node 7): a `random` seed whose conversion to hvcc'"'"'s 32-bit unsigned state is undefined in C (NaN, or not in (-1, 2^32)), so it is not supported (inside `random`, node 3)'
+	refused $@ $^ '`random` (object 3): a `random` seed whose conversion to hvcc'"'"'s 32-bit unsigned state is undefined in C (NaN, or not in (-1, 2^32)), so it is not supported'
 
 m47_r03_random_seed_2pow32-hvcc:
-	refused $@ $^ '`@hv __random` (node 7): a `random` seed whose conversion to hvcc'"'"'s 32-bit unsigned state is undefined in C (NaN, or not in (-1, 2^32)), so it is not supported (inside `random`, node 3)'
+	refused $@ $^ '`random` (object 3): a `random` seed whose conversion to hvcc'"'"'s 32-bit unsigned state is undefined in C (NaN, or not in (-1, 2^32)), so it is not supported'
 
 m47_r05_lib_loadbang_tie-hvcc:
 	refused $@ $^ '`makenote` (object 1): its libs/pd abstraction has a loadbang at the same canvas depth as the patch'"'"'s own loadbang: hvcc orders the two by pd2hv'"'"'s receiver instance counter (PdReceiveObject priority `depth * 1000 - instance`), which pdlang does not model, so it is not supported'
@@ -330,7 +330,7 @@ p85_hv14-hvcc:
 	refused $@ $^ '`s` (object 4): a send to `__hv_init` (an `s` / `send` fed by a message, or a `;` part of a message box) makes every loadbang and every `r __hv_init` of the patch (and of hvcc'"'"'s libs/pd abstractions) fire again: hvcc'"'"'s init receivers all share that name. This is not modelled, so it is not supported'
 
 p85_hv19-hvcc:
-	refused $@ $^ '`msg` (node 3): a send to `__hv_init` (an `s` / `send` fed by a message, or a `;` part of a message box) makes every loadbang and every `r __hv_init` of the patch (and of hvcc'"'"'s libs/pd abstractions) fire again: hvcc'"'"'s init receivers all share that name. This is not modelled, so it is not supported'
+	refused $@ $^ '`msg` (object 3): a send to `__hv_init` (an `s` / `send` fed by a message, or a `;` part of a message box) makes every loadbang and every `r __hv_init` of the patch (and of hvcc'"'"'s libs/pd abstractions) fire again: hvcc'"'"'s init receivers all share that name. This is not modelled, so it is not supported'
 
 p85_hv16-hvcc:
 	refused $@ $^ '`r` (object 0): an extern `__hv_init` receiver (`@hv_param` / `@hv_event` / `@raw` / `@owl`: the init receiver as a host parameter) is not supported'
@@ -359,7 +359,7 @@ r50_03_array_value_inf-hvcc:
 	refused $@ $^ 'control table `ai`: the `#A` value `inf` is not finite (hvcc writes `{float(v)}f` into its C, which does not compile)'
 
 r50_04_tabwrite_past_end_after_set-hvcc:
-	refused $@ $^ '`@hv __tabwrite` (node 10): control table: a write at index 4 of `w2` (2 floats) after a `set`: hvcc writes past the end of the table'"'"'s buffer (its index was checked against the previous table) (inside `tabwrite`, node 9)'
+	refused $@ $^ '`tabwrite` (object 9): control table: a write at index 4 of `w2` (2 floats) after a `set`: hvcc writes past the end of the table'"'"'s buffer (its index was checked against the previous table)'
 
 r50_05_table_size_fraction-hvcc:
 	refused $@ $^ '`table` (object 2): control table `tf`: a `table` size that is not a non-negative integer is not supported (hvcc'"'"'s `int()` reading not verified)'
@@ -371,7 +371,7 @@ r50_08_table_too_long-hvcc:
 	refused $@ $^ '`table` (object 2): control table `tl`: 1048577 floats is more than the 1048576 pdlang lowers'
 
 r50_09_tabwrite_index_u32_overflow-hvcc:
-	refused $@ $^ '`@hv __tabwrite` (node 6): control table: index 5000000000 is 2^32 or more (hvcc'"'"'s conversion of such an index to an unsigned 32-bit integer is undefined) (inside `tabwrite`, node 5)'
+	refused $@ $^ '`tabwrite` (object 5): control table: index 5000000000 is 2^32 or more (hvcc'"'"'s conversion of such an index to an unsigned 32-bit integer is undefined)'
 
 # GUI boxes
 r51_01_gui_recv_shared_with_r-hvcc:
@@ -381,11 +381,11 @@ r51_02_gui_send_eq_recv-hvcc:
 	refused $@ $^ '`hsl` (object 3): runtime / host input is outside the static loadbang schedule'
 
 r51_03_floatatom_numeric_send-hvcc:
-	refused $@ $^ '`floatatom` (node 2): a GUI atom is runtime / host input'
+	refused $@ $^ '`floatatom` (object 2): a GUI atom is runtime / host input'
 
 # list store sends and host receives
 r52_01_ls_send_float_name-hvcc:
-	refused $@ $^ '`@hv __list` (node 8): `list store`: a `list store` `send` whose name element is not a symbol (hvcc hashes a symbol; any other atom gives hash 0) is not supported (inside `list`, node 4)'
+	refused $@ $^ '`list` (object 4): `list store`: a `list store` `send` whose name element is not a symbol (hvcc hashes a symbol; any other atom gives hash 0) is not supported'
 
 r52_02_ls_send_recv_not_print-hvcc:
 	refused $@ $^ '`r` (object 6): a receive reached by `list store` `send` (delivered through hvcc'"'"'s input queue at the start of the NEXT process() call, stamped with the current call'"'"'s start) must connect only to `print` inlets: any other object would run at a host-block-dependent time, which pdlang does not model'
@@ -413,7 +413,7 @@ r53_06_signal_into_threshold_right-hvcc:
 	refused $@ $^ '`threshold~` (object 2): a signal into a signal -> control object inlet other than its left (signal) inlet'
 
 r53_07_snapshot_signal_fanin-hvcc:
-	refused $@ $^ 'node 4 inlet 0 has 2 signal connections: a signal fan-in into a signal -> control object is not verified (Pd sums the signals into its inlet; pdlang lowers this object from one signal connection only)'
+	refused $@ $^ 'object 4 inlet 0 has 2 signal connections: a signal fan-in into a signal -> control object is not verified (Pd sums the signals into its inlet; pdlang lowers this object from one signal connection only)'
 
 r53_08_inlet_tilde_no_signal_outlet0-hvcc:
 	refused $@ $^ '`inlet~` (object 0): a message into a sub-patch `inlet~` that has no signal connection while its left outlet is connected: whether hvcc sends the message there is not modelled'
@@ -484,7 +484,7 @@ r62_03_msg_into_inlet-hvcc:
 	refused $@ $^ '`inlet~` (object 0, in a sub-patch): a message through a signal sub-patch'"'"'s `inlet~` / `outlet~` is not lowered (only its signal connections are)'
 
 e71a_lone_symbol_into_delay-hvcc:
-	refused $@ $^ '`msg` (node 2): symbol atom `symbol`: symbols other than `stop` are not supported by the static schedule'
+	refused $@ $^ '`msg` (object 2): symbol atom `symbol`: symbols other than `stop` are not supported by the static schedule'
 
 # A root `r~` of an `s~` inside a signal sub-patch: no longer refused, it compiles in hvcc's order across graphs
 # (cases/hvbus.mk) and is judged against hvcc's own C like those rows.
@@ -497,10 +497,10 @@ e72b_trigger_s_into_float-hvcc:
 	refused $@ $^ '`t` (object 2): trigger cast `s` is not supported (only a, b, f)'
 
 e72c_pack_symbol_left_into_float-hvcc:
-	refused $@ $^ '`@hv __var` (node 6): a symbol into `f` / `float` (hvcc stores the symbol'"'"'s hash and outputs that number) is not supported (inside `f`, node 3)'
+	refused $@ $^ '`f` (object 3): a symbol into `f` / `float` (hvcc stores the symbol'"'"'s hash and outputs that number) is not supported'
 
 e73b_queue_set_other_table-hvcc:
-	refused $@ $^ '`metro` (object 1): needs hvcc'"'"'s run-time message queue (a periodic `metro`, a control `line`, or a `del` / `pipe` whose output re-arms its own left inlet): not lowered yet (the static timed table covers only a finite message history); the run-time control queue refuses it: control: `@hv __tabread` (node 22): a `set` naming another table into `tabread` on the run-time control queue (it re-targets the table at run time) is not lowered (the queue lowers `tabread` of its own read-only table only) (inside `tabread`, object 4)'
+	refused $@ $^ '`tabread` (object 4): a `set` naming another table into `tabread` on the run-time control queue (it re-targets the table at run time) is not lowered (the queue lowers `tabread` of its own read-only table only)'
 
 # dac~ arguments and sig~ / osc~ messages
 d84e_sameleaf-hvcc:
@@ -535,13 +535,13 @@ m88_ref_bpq-hvcc:
 
 # forms hvcc rejects or pdlang does not verify
 f87_mo06-hvcc:
-	refused $@ $^ '`s` (node 3): a message into an extern MIDI output send that takes any message (`midiout`'"'"'s `s __hv_midiout @hv_param` / `s __hv_midioutport @hv_param`) that is not a bang or a list of floats is not lowered (`pdlang_host_send` gives the host floats only; hvcc'"'"'s hook reads element 0 as a float whatever its type, and a symbol'"'"'s bits are a pointer, so hvcc'"'"'s own output is build dependent) (inside `midiout`, node 0)'
+	refused $@ $^ '`midiout` (object 0): a message into an extern MIDI output send that takes any message (`midiout`'"'"'s `s __hv_midiout @hv_param` / `s __hv_midioutport @hv_param`) that is not a bang or a list of floats is not lowered (`pdlang_host_send` gives the host floats only; hvcc'"'"'s hook reads element 0 as a float whatever its type, and a symbol'"'"'s bits are a pointer, so hvcc'"'"'s own output is build dependent)'
 
 f87_mo11-hvcc:
 	refused $@ $^ '`midiout` (object 0): creation args of a libs/pd abstraction that pdlang does not verify on the run-time queue path: creation arg 1 of `midiout` is not a finite number (pd2hv substitutes it as text into `\$$k`; only numbers are verified)'
 
 f87_mo16-hvcc:
-	refused $@ $^ '`@hv __var` (node 9): a symbol stored by a value object (hvcc stores its hash) is not lowered by the run-time queue (inside `midiout`, node 0)'
+	refused $@ $^ '`midiout` (object 0): a symbol stored by a value object (hvcc stores its hash) is not lowered by the run-time queue'
 
 f87_no35-hvcc:
 	refused $@ $^ '`s` (object 0): a message into an extern MIDI output send (`s __hv_<x>out @hv_param`) with fewer floats than its send hook reads, or with an element that is not a float, is not lowered (hvcc'"'"'s send hook reads the floats at fixed places: a shorter message stops hvcc'"'"'s run; a symbol or a mixed message cannot be passed, `pdlang_host_send` gives the host floats only)'
@@ -659,14 +659,14 @@ phvir_abs-hvcc:
 
 # the run-time control queue
 h100_hsl_shared_recv-hvcc:
-	refused $@ $^ '*~ (object 3) has no scalar arg and no signal on inlet 1: sig~ (object 5) inlet 0 is connected (from object 0); sig~ has only a control inlet (runtime value), out of the signal-graph scope'
+	refused $@ $^ '*~ (object 3) has no scalar arg and no signal on inlet 1: sig~ (a box the compiler adds) inlet 0 is connected (from object 0); sig~ has only a control inlet (runtime value), out of the signal-graph scope'
 
 h100_del_extra_args-hvcc:
 	refused $@ $^ '`del` (object 1): creation args of a libs/pd abstraction that pdlang does not verify on the run-time queue path: `del` takes at most 1 creation arg(s) in hvcc'"'"'s libs/pd/del.pd'
 
 # signal sub-patches
 s101_c2-hvcc:
-	refused $@ $^ '*~ (object 7) has no scalar arg and no signal on inlet 1: sig~ (node 1048587) inlet 0 is connected (from object 6); sig~ has only a control inlet (runtime value), out of the signal-graph scope'
+	refused $@ $^ '*~ (object 7) has no scalar arg and no signal on inlet 1: sig~ (a box the compiler adds) inlet 0 is connected (from object 6); sig~ has only a control inlet (runtime value), out of the signal-graph scope'
 
 # control tables
 t101_set-hvcc:

@@ -148,4 +148,4 @@ phg_same-libpd phg_same-pdlang: golden/libpd-gui/phg_same.out
 # which pdlang's build never reports.
 phg_dead-libpd phg_dead-pdlang: golden/libpd-gui/phg_dead.out
 	exact $@ $^
-	warned $@ $^ '`symbolatom` (node 0): listed box 0 (id `0`) takes no user action from the host (`pdlang_gui_input` on it answers 0) and never reports its displayed value (`pdlang_host_gui` is never called for it): pdlang does not lower this form of the box in this build [-Whost-gui-box]'
+	warned $@ $^ '`symbolatom` (object 0): listed box 0 (id `0`) takes no user action from the host (`pdlang_gui_input` on it answers 0) and never reports its displayed value (`pdlang_host_gui` is never called for it): pdlang does not lower this form of the box in this build [-Whost-gui-box]'

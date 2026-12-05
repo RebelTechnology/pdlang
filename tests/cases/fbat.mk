@@ -15,7 +15,7 @@ RECEIVE_ALL.fbat := 1
 
 # f72_sw09: [swap]
 fbat-f72_sw09-libpd fbat-f72_sw09-pdlang:
-	refused $@ $^ '`@hv __var` (node 13): a symbol message into `swap`, which takes numbers (vanilla Pd posts "no method for" the symbol or "inlet: expected '"'"'float'"'"' but got '"'"'symbol'"'"'" and the box does nothing), is not lowered (inside `swap`, node 0)'
+	refused $@ $^ '`swap` (object 0): a symbol message into `swap`, which takes numbers (vanilla Pd posts "no method for" the symbol or "inlet: expected '"'"'float'"'"' but got '"'"'symbol'"'"'" and the box does nothing), is not lowered'
 
 # f82_rd20: [osc~ 300]
 fbat-f82_rd20-libpd fbat-f82_rd20-pdlang: golden/libpd/fbat-f82_rd20.out
@@ -71,7 +71,7 @@ fbat-f82_rd10-hvcc:
 
 # f72_tm13: [timer]
 fbat-f72_tm13-libpd fbat-f72_tm13-pdlang:
-	refused $@ $^ '`msg` (node 3): a `tempo` message (Pd'"'"'s run-time time units, `clock_setunit`) is not supported in libpd / pdlang mode: this message box sends it to `timer`'
+	refused $@ $^ '`msg` (object 3): a `tempo` message (Pd'"'"'s run-time time units, `clock_setunit`) is not supported in libpd / pdlang mode: this message box sends it to `timer`'
 
 # f83_ev12: [sig~ 1]
 fbat-f83_ev12-libpd fbat-f83_ev12-pdlang:
@@ -91,7 +91,7 @@ fbat-f72_cl13-libpd fbat-f72_cl13-pdlang:
 
 # f79_ab09: [abs~]
 fbat-f79_ab09-libpd fbat-f79_ab09-pdlang:
-	refused $@ $^ 'message edge from `msg` (node 6) into the signal-only object `abs~` (node 0) inlet 0: a message edge into a signal-only object is not supported'
+	refused $@ $^ 'message edge from `msg` (object 6) into the signal-only object `abs~` (object 0) inlet 0: a message edge into a signal-only object is not supported'
 
 # f83_tr16: [tabread]
 fbat-f83_tr16-libpd fbat-f83_tr16-pdlang:
@@ -134,7 +134,7 @@ fbat-f81_bq08-hvcc:
 
 # f82_dw11: [osc~ 300]
 fbat-f82_dw11-libpd fbat-f82_dw11-pdlang:
-	refused $@ $^ 'message edge from `msg` (node 5) into `delwrite~` (node 1) inlet 0: the `clear` message is not lowered (Pd'"'"'s `clear` zeroes the delay line)'
+	refused $@ $^ 'message edge from `msg` (object 5) into `delwrite~` (object 1) inlet 0: the `clear` message is not lowered (Pd'"'"'s `clear` zeroes the delay line)'
 
 # f82_sr18: [osc~ 300]
 fbat-f82_sr18-libpd fbat-f82_sr18-pdlang:
@@ -153,10 +153,10 @@ fbat-f85_lx03-libpd fbat-f85_lx03-pdlang:
 
 # f70_line13: [line~]
 fbat-f70_line13-libpd fbat-f70_line13-pdlang:
-	refused $@ $^ 'signal edge from `sig~` (node 1) into `line~` (node 0) inlet 0: line~ takes only control messages'
+	refused $@ $^ 'signal edge from `sig~` (object 1) into `line~` (object 0) inlet 0: line~ takes only control messages'
 
 fbat-f70_line13-hvcc:
-	refused $@ $^ 'signal edge from `sig~` (node 1) into `line~` (node 0) inlet 0: line~ takes only control messages'
+	refused $@ $^ 'signal edge from `sig~` (object 1) into `line~` (object 0) inlet 0: line~ takes only control messages'
 
 # f70_phs15: [phasor~]
 fbat-f70_phs15-libpd fbat-f70_phs15-pdlang:
@@ -264,7 +264,7 @@ fbat-f83_ad08-hvcc:
 
 # f83_tr14: [tabread t]
 fbat-f83_tr14-libpd fbat-f83_tr14-pdlang:
-	refused $@ $^ '`tabread` (object 1): `tabread` with a `set` naming `nosuch`, no table of the patch (message box node 4; Pd posts "nosuch: no such array" on its next float) is not lowered in libpd / pdlang mode'
+	refused $@ $^ '`tabread` (object 1): `tabread` with a `set` naming `nosuch`, no table of the patch (message box object 4; Pd posts "nosuch: no such array" on its next float) is not lowered in libpd / pdlang mode'
 
 # f72_pi06: [pipe 100]
 fbat-f72_pi06-libpd fbat-f72_pi06-pdlang: golden/libpd/fbat-f72_pi06.out
@@ -399,7 +399,7 @@ fbat-f73_sy10-libpd fbat-f73_sy10-pdlang:
 
 # f78_sn10: [stripnote]
 fbat-f78_sn10-libpd fbat-f78_sn10-pdlang:
-	refused $@ $^ '`t` (node 10): a message whose selector is a run-time symbol into a `trigger` with an outlet other than `a` or `b` (vanilla Pd posts "generic messages can only be converted to '"'"'b'"'"' or '"'"'a'"'"'") is not lowered (inside `stripnote`, node 0)'
+	refused $@ $^ '`stripnote` (object 0): a message whose selector is a run-time symbol into a `trigger` with an outlet other than `a` or `b` (vanilla Pd posts "generic messages can only be converted to '"'"'b'"'"' or '"'"'a'"'"'") is not lowered'
 
 # f79_cl12: [clip~ foo 0.5]
 fbat-f79_cl12-libpd fbat-f79_cl12-pdlang:
@@ -415,10 +415,10 @@ fbat-f79_cl15-libpd fbat-f79_cl15-pdlang: golden/libpd/fbat-f79_cl15.out
 
 # f81_bp13: [bp~ 1000 5]
 fbat-f81_bp13-libpd fbat-f81_bp13-pdlang:
-	refused $@ $^ 'message edge from `msg` (node 4) into the signal-only object `bp~` (node 0) inlet 1: a message edge into a signal-only object is not supported'
+	refused $@ $^ 'message edge from `msg` (object 4) into the signal-only object `bp~` (object 0) inlet 1: a message edge into a signal-only object is not supported'
 
 fbat-f81_bp13-hvcc:
-	refused $@ $^ 'message edge from `msg` (node 4) into the signal-only object `bp~` (node 0) inlet 1: a message edge into a signal-only object is not supported'
+	refused $@ $^ 'message edge from `msg` (object 4) into the signal-only object `bp~` (object 0) inlet 1: a message edge into a signal-only object is not supported'
 
 # f82_rd19: [osc~ 300]
 fbat-f82_rd19-libpd fbat-f82_rd19-pdlang: golden/libpd/fbat-f82_rd19.out
@@ -478,7 +478,7 @@ fbat-f70_osc06-hvcc:
 
 # f71_pk16: [pack 0 0]
 fbat-f71_pk16-libpd fbat-f71_pk16-pdlang:
-	refused $@ $^ '`@hv __pack` (node 4): a symbol message into `pack` is not modelled by the static loadbang schedule (inside `pack`, node 0)'
+	refused $@ $^ '`pack` (object 0): a symbol message into `pack` is not modelled by the static loadbang schedule'
 
 # f71_tr06: [t s]
 fbat-f71_tr06-libpd fbat-f71_tr06-pdlang: golden/libpd/fbat-f71_tr06.out
@@ -511,7 +511,7 @@ fbat-f73_sy05-libpd fbat-f73_sy05-pdlang: golden/libpd/fbat-f73_sy05.out
 
 # f73_sy08: [symbol foo]
 fbat-f73_sy08-libpd fbat-f73_sy08-pdlang:
-	refused $@ $^ '`@hv __pd_symbol` (node 6): a message other than a symbol into the right inlet of `symbol` (vanilla Pd posts "inlet: expected '"'"'symbol'"'"'") is not lowered (inside `symbol`, node 0)'
+	refused $@ $^ '`symbol` (object 0): a message other than a symbol into the right inlet of `symbol` (vanilla Pd posts "inlet: expected '"'"'symbol'"'"'") is not lowered'
 
 # f74_dv22: [div -2]
 fbat-f74_dv22-libpd fbat-f74_dv22-pdlang: golden/libpd/fbat-f74_dv22.out
@@ -552,7 +552,7 @@ fbat-f77_wr16-hvcc:
 
 # f78_mk19: [makenote 100 500]
 fbat-f78_mk19-libpd fbat-f78_mk19-pdlang:
-	refused $@ $^ '`pipe` (node 9): is not a supported control target'
+	refused $@ $^ '`pipe` (a box the compiler adds): is not a supported control target'
 
 # f78_mk33: [loadbang]
 fbat-f78_mk33-libpd fbat-f78_mk33-pdlang: golden/libpd/fbat-f78_mk33.out
@@ -657,7 +657,7 @@ fbat-f84_hs05-libpd fbat-f84_hs05-pdlang: golden/libpd/fbat-f84_hs05.out
 
 # f84_sa05: [loadbang]
 fbat-f84_sa05-libpd fbat-f84_sa05-pdlang:
-	refused $@ $^ '`symbolatom` (node 0): a `symbolatom` is libs/pd/symbolatom.pd = [symbol $$1] with $$1 = the class name (hvcc wires no send / receive for it): a symbol-valued `__var` (it starts as hash(symbolatom)), which pdlang does not lower'
+	refused $@ $^ '`symbolatom` (object 0): a `symbolatom` is libs/pd/symbolatom.pd = [symbol $$1] with $$1 = the class name (hvcc wires no send / receive for it): a symbol-valued `__var` (it starts as hash(symbolatom)), which pdlang does not lower'
 
 # f84_tg18: [tgl 15 0 empty empty empty 17 7 0 10 -262144 -1 -1 0 1]
 fbat-f84_tg18-libpd fbat-f84_tg18-pdlang:
@@ -696,14 +696,14 @@ fbat-f86_bd21-hvcc:
 
 # f87_ct24: [ctlout]
 fbat-f87_ct24-libpd fbat-f87_ct24-pdlang:
-	refused $@ $^ '`@hv __pack` (node 12): a symbol stored by a value object (hvcc stores its hash) is not lowered by the run-time queue (inside `ctlout`, node 0)'
+	refused $@ $^ '`ctlout` (object 0): a symbol stored by a value object (hvcc stores its hash) is not lowered by the run-time queue'
 
 fbat-f87_ct24-hvcc:
-	refused $@ $^ '`@hv __pack` (node 12): a symbol stored by a value object (hvcc stores its hash) is not lowered by the run-time queue (inside `ctlout`, node 0)'
+	refused $@ $^ '`ctlout` (object 0): a symbol stored by a value object (hvcc stores its hash) is not lowered by the run-time queue'
 
 # f87_no25: [noteout]
 fbat-f87_no25-libpd fbat-f87_no25-pdlang:
-	refused $@ $^ '`@hv __pack` (node 12): a symbol stored by a value object (hvcc stores its hash) is not lowered by the run-time queue (inside `noteout`, node 0)'
+	refused $@ $^ '`noteout` (object 0): a symbol stored by a value object (hvcc stores its hash) is not lowered by the run-time queue'
 
 fbat-f87_no25-hvcc:
-	refused $@ $^ '`@hv __pack` (node 12): a symbol stored by a value object (hvcc stores its hash) is not lowered by the run-time queue (inside `noteout`, node 0)'
+	refused $@ $^ '`noteout` (object 0): a symbol stored by a value object (hvcc stores its hash) is not lowered by the run-time queue'

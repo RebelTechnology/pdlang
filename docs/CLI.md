@@ -264,7 +264,7 @@ command-line error (`pdlang: error: ...`) stops before the compile and prints no
 
 A warning in a patch is printed as an error is, `<file>:<line>:<col>: warning: <text> [-W<name>]` with the source line and a caret
 (the same placement: a load warning at its record, in its own file; a lowering warning at its box where the top-level canvas places
-it unambiguously, with `object N` for the box; else `<file>: warning: ...` naming the box by its node number). The warnings of a
+it unambiguously, with `object N` for the box; else `<file>: warning: ...` naming the box as "Positions" below does). The warnings of a
 compile come before any error, in the order they were raised, each once; `-W<name>` / `-Wno-<name>` / `-Werror[=<name>]` /
 `-Wno-error[=<name>]` (Options above) control each by its name:
 
@@ -287,7 +287,7 @@ compile come before any error, in the order they were raised, each once; `-W<nam
 | `binop-argument` | an operator's argument is not a number (`[-~ foo]`, `[+ foo]`): it defaults to zero, as in hvcc | the operator |
 | `ignored-signal-message` | a control message into a signal inlet is ignored: in the pd modes a float into a signal inlet with a signal connection, or a message the object's lowering does not take (named in the text, e.g. `bp~`'s `clear`); in hvcc mode any message, the inlet being hvcc's plain `[inlet~]` | the signal object |
 | `delay-pool-cap` | no rule bounds a delay's pending messages, so it keeps a fixed number: libpd / pdlang mode 256 (`--max-pending-messages=<n>` sets it, and the warning names the cap in force; the first drop posts), hvcc mode hvcc's 8 (a drop is silent) | the `pipe` / `delay` |
-| `unproven-signal-order` | hvcc mode: hvcc compiles signal objects inside a sub-patch in an order pdlang cannot prove (two `snapshot~`s banged together, connected `s~` of more than one name in one sub-patch, a signal send / receive / throw / catch on the signal path of a delay line inside a sub-patch), so pdlang compiles the order it assumes and names it; a wrong guess shifts a value by one block against hvcc. `-Werror=unproven-signal-order` refuses the patch instead | the first box named (a box inside a sub-patch: `<file>: warning:` with its node number) |
+| `unproven-signal-order` | hvcc mode: hvcc compiles signal objects inside a sub-patch in an order pdlang cannot prove (two `snapshot~`s banged together, connected `s~` of more than one name in one sub-patch, a signal send / receive / throw / catch on the signal path of a delay line inside a sub-patch), so pdlang compiles the order it assumes and names it; a wrong guess shifts a value by one block against hvcc. `-Werror=unproven-signal-order` refuses the patch instead | the first box named |
 | `ext-descriptor-override` | an `--ext-path` descriptor replaces a built-in one | none (the patch file) |
 | `soundfile-embedded` | libpd / pdlang mode: `--embed-file` / `-fembed-files` embedded a file for a `soundfiler read`: `embedding '<path>' (<frames> frames, <channels> channels, <bytes> bytes in the object) for table '<name>'`, one per table | the soundfiler |
 | `soundfile-not-found` | libpd / pdlang mode: `-fembed-files` found no file for a load-time read (or one that is no sound file Pd reads): the read fails at load as Pd's does, printing Pd's `error: [soundfiler] read: ...` line | the soundfiler |
@@ -324,7 +324,14 @@ Positioned (`file:line:col`) today:
 * a lowering error or warning whose message starts with a box (`lop~ (node N) cutoff arg is not a number`), wherever the box is:
   the top-level canvas, a sub-patch at any depth, or an abstraction (nested ones too). It is placed at the box's class atom in the
   file that holds the box (an abstraction's own `.pd` file), with that line echoed and a caret, and `node N` reads `object M`, `M`
-  the box's ordinal in its own canvas, for every box of that canvas the message names (a box of another canvas keeps `node N`). The notes give the box text as written (`$1` unresolved; a "not a number" note names the
+  the box's ordinal in its own canvas, for every box the message names. A box of another canvas than the diagnostic's says
+  where it is: `object M in the sub-patch [pd a] / [pd b]`, `object M in the root canvas`, `object M of FILE` (another
+  abstraction file) or `object M of the instance [abs] at FILE:LINE:COL` (another instance of the same file). Message and atom
+  boxes (`#X msg`, `#X floatatom`, `#X symbolatom`, `#X listbox`) are boxes too: a send made by a message box's `;` part is
+  that message box. A refusal of a box an hvcc library abstraction expands into (`` `@hv __var` ``, ...) is the refusal of the
+  user's box the expansion replaced, and a node with no box in the files (one the lowering inserts, such as the `sig~` in front
+  of a binop's control inlet) reads `a box the compiler adds`: no diagnostic names an internal node number. The notes give the
+  box text as written (`$1` unresolved; a "not a number" note names the
   value the lowering refused), its canvas position and, for a box of a sub-patch, the sub-patch boxes from the file's top-level
   canvas down; for a box inside an abstraction, the instances from the patch file down:
 
@@ -360,8 +367,7 @@ Positioned (`file:line:col`) today:
 
 Not positioned: a message about a node that has no box in the files (one the lowering inserts, such as the `sig~` in front of a
 binop's control inlet), a box whose class is not the one the message names, a bad connection inside a sub-patch or an
-abstraction, and the other lowering errors. They are printed as `<file>: error: <message>` with the node's internal number
-(`node N`).
+abstraction, and the other lowering errors. They are printed as `<file>: error: <message>`, the boxes named as above.
 
 ## Not supported yet
 

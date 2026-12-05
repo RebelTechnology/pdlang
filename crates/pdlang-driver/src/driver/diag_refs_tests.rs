@@ -1,6 +1,7 @@
 //! Diagnostics are written for a patch author: no text names the project's internal tracking ids (a backlog item, a
-//! plan step, a cycle, a loop decision) or hvcc's source internals (a `.cpp` / `Hv*.c` / `Hv*.h` file, a
-//! `HeavyGraph.<fn>`, an hvcc C function or macro). The scan reads every string literal of the workspace's non-test
+//! plan step, a cycle, a loop decision), pdlang's own sources (a `.rs` file) or a lowering node number (`node 12`; the
+//! driver names a box by its ordinal, `diag_nodes_tests` checks the compiled texts), or hvcc's source internals (a
+//! `.cpp` / `Hv*.c` / `Hv*.h` file, a `HeavyGraph.<fn>`, an hvcc C function or macro). The scan reads every string literal of the workspace's non-test
 //! sources (`crates/*/src`, `src`): a test file, a `*_tests` directory and a `#[cfg(test)] mod ... { }` block are
 //! skipped, as are comments, where such a reference may stay to explain a limit to a developer.
 //!
@@ -16,6 +17,13 @@ const ALLOWED: &[(&str, &str)] = &[
     ("crates/pdlang-driver/src/driver/opts.rs", "D16"),
     // The `--noise-seed` help names the call a user reads the seeds from in hvcc's generated C (docs/CLI.md).
     ("crates/pdlang-driver/src/driver/opts.rs", "cRandom_init"),
+    // The generated `pdlang.h` names the source its tables come from, for a developer who would edit it.
+    ("crates/pdlang-driver/src/driver/header.rs", "header.rs"),
+    // An LLVM basic-block name prefix in the emitted IR, read by nobody but a developer of the queue pool.
+    (
+        "crates/pdlang-codegen/src/lower/queue_gen/pool.rs",
+        "pool.rs",
+    ),
 ];
 
 fn workspace_root() -> PathBuf {
@@ -48,8 +56,9 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Each string literal of `src` outside comments and `#[cfg(test)] mod` blocks: its text (a `\` line continuation
-/// folded as Rust folds it) with the source line of each character.
+/// Each string literal of `src` outside comments and `#[cfg(test)] mod` blocks, but a `#[path = ...]` or
+/// `include!(...)` file path: its text (a `\` line continuation folded as Rust folds it) with the source line of each
+/// character.
 fn literals(src: &str) -> Vec<Vec<(char, usize)>> {
     let c: Vec<char> = src.chars().collect();
     let n = c.len();
@@ -163,7 +172,14 @@ fn literals(src: &str) -> Vec<Vec<(char, usize)>> {
                 }
                 j += 1;
             }
-            out.push(lit);
+            // A module's or an included file's path (`#[path = "x_tests.rs"]`, `include!("...")`) is no text.
+            let before: String = c[i.saturating_sub(16)..i].iter().collect();
+            if !["#[path = ", "include!(", "include_str!(", "include_bytes!("]
+                .iter()
+                .any(|p| before.ends_with(p))
+            {
+                out.push(lit);
+            }
             i = j + 1;
             continue;
         }
@@ -240,6 +256,11 @@ fn references(t: &[char]) -> Vec<(usize, String)> {
             if hit.is_none() && at(i, "backlog") {
                 hit = Some(i + "backlog".len());
             }
+            // A lowering node number (`node 12`): a user reads the box's ordinal in its canvas (`object 12`).
+            let p = i + "node ".len();
+            if hit.is_none() && at(i, "node ") && p < n && t[p].is_ascii_digit() {
+                hit = Some(digits(p));
+            }
             if hit.is_none() {
                 let e = word_end(i);
                 let w = text(i, e);
@@ -273,8 +294,9 @@ fn references(t: &[char]) -> Vec<(usize, String)> {
                     .strip_prefix("hv_")
                     .is_some_and(|rest| rest.starts_with(|ch: char| ch.is_ascii_alphabetic()))
                     && !(i > 0 && t[i - 1] == '@');
+                // pdlang's own Rust sources (`bounds.rs`).
                 let file = dotted
-                    && ((ext == "cpp" && e > i)
+                    && (((ext == "cpp" || ext == "rs") && e > i)
                         || (w.starts_with("Hv") && (ext == "c" || ext == "h")));
                 if file {
                     hit = Some(ext_end);
@@ -364,6 +386,10 @@ fn the_scan_finds_each_reference_form_and_passes_the_user_names() {
         ("test_midi_out.cpp:66", "test_midi_out.cpp"),
         ("HvControlDelay.c:61", "HvControlDelay.c"),
         ("HvControlList.h", "HvControlList.h"),
+        ("the pending-slot bound (`bounds.rs`)", "bounds.rs"),
+        ("Rule T (`rule_t.rs`)", "rule_t.rs"),
+        ("`s` (node 2097173):", "node 2097173"),
+        ("but node 0 connects", "node 0"),
         ("(HeavyGraph.order_signal_objects)", "HeavyGraph."),
         ("(HLangRandom.reduce)", "HLangRandom."),
         ("an hv_assert in", "hv_assert"),
@@ -394,6 +420,10 @@ fn the_scan_finds_each_reference_form_and_passes_the_user_names() {
         "a block size other than 64, 32-bit, 2^32",
         "ABS1 x5 cos 1D3x",
         "the steps 3",
+        "`sel` (object 43)",
+        "a subnode 3",
+        "the node (a box)",
+        "a .rs suffix",
     ] {
         assert!(
             refs(text).is_empty(),
@@ -407,7 +437,8 @@ fn the_scan_finds_each_reference_form_and_passes_the_user_names() {
 #[test]
 fn the_scan_folds_continuations_and_skips_comments_and_test_modules() {
     let src = "// cycle 1 in a comment\nconst A: &str = \"x (cycle \\\n     53) y\";\n/* B2 */\n\
-               #[cfg(test)]\nmod tests {\n    const T: &str = \"B3\";\n}\nconst C: char = '\"';\nconst D: &str = r#\"B4\"#;\n";
+               #[cfg(test)]\nmod tests {\n    const T: &str = \"B3\";\n}\nconst C: char = '\"';\nconst D: &str = r#\"B4\"#;\n\
+               #[path = \"a_tests.rs\"]\nmod a;\ninclude!(\"b.rs\");\n";
     let lits = literals(src);
     let texts: Vec<String> = lits
         .iter()

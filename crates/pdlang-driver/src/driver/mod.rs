@@ -347,7 +347,13 @@ fn lowering_diagnostic(o: &Options, req: &compile::Request, e: &str, w: &Where) 
     let mut d = diag::from_lowering_queue(e, cause.as_deref(), w);
     // An edit to the patch that removes the refusal, where there is an obvious one.
     let texts: Vec<&str> = std::iter::once(e).chain(cause.as_deref()).collect();
-    let more = help::lowering_help(&texts, &d, w, || {
+    // The helps are for object boxes (a message or atom box's place only names it in the text).
+    let objs = diag::object_places(w);
+    let wo = Where {
+        places: &objs,
+        ..*w
+    };
+    let more = help::lowering_help(&texts, &d, &wo, || {
         pdtree::load_patch_file_include(req.path, req.text, req.compat, req.include)
             .ok()
             .map(|(p, _)| p)
@@ -387,7 +393,7 @@ fn neutralise_target(d: &Diagnostic, msg: &str, w: &Where, gone: &[usize]) -> Op
     if class.is_some_and(|c| REBLOCK.contains(&c)) {
         if let Some(m) = diag::node_numbers(msg)
             .into_iter()
-            .find(|&m| m != n && !gone.contains(&m) && w.places.contains_key(&m))
+            .find(|&m| m != n && !gone.contains(&m) && diag::is_object_box(w, m))
         {
             return Some(m);
         }

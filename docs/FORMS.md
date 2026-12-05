@@ -773,16 +773,16 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `snake_out~` (`snake_out~`): refused: unsupported object class 'snake_out~': pdlang does not lower it yet
 - `snake~` (`snake~`): refused: unsupported object class 'snake~': pdlang does not lower it yet
 - `soundfiler` (`soundfiler`): refused: `soundfiler` (object 4): `soundfiler` has no method for `bang` (Pd: "no method"; only `read` is built)
-- `readsf~` (`readsf~`): refused: signal edge from `readsf~` (node 4) into the control object `print` (node 5) inlet 0: control that reads a signal is outside the static loadbang schedule
+- `readsf~` (`readsf~`): refused: signal edge from `readsf~` (object 4) into the control object `print` (object 5) inlet 0: control that reads a signal is outside the static loadbang schedule
 - `writesf~` (`writesf~`): refused: `writesf~` (object 4): class `writesf~` is not lowered by pdlang: it needs the file system, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Excluded")
 - `libpd_receive` (`libpd_receive`): refused: `libpd_receive` (object 4): is not a supported control target
-- `bonk~` (`bonk~`): refused: signal edge from `bonk~` (node 4) into the control object `print` (node 5) inlet 0: control that reads a signal is outside the static loadbang schedule
-- `fiddle~` (`fiddle~`): refused: signal edge from `fiddle~` (node 4) into the control object `print` (node 5) inlet 0: control that reads a signal is outside the static loadbang schedule
+- `bonk~` (`bonk~`): refused: signal edge from `bonk~` (object 4) into the control object `print` (object 5) inlet 0: control that reads a signal is outside the static loadbang schedule
+- `fiddle~` (`fiddle~`): refused: signal edge from `fiddle~` (object 4) into the control object `print` (object 5) inlet 0: control that reads a signal is outside the static loadbang schedule
 - `fiddle` (`fiddle`): refused: `fiddle` (object 4): class `fiddle` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built
 - `loop~` (`loop~`): refused: unsupported object class 'loop~': pdlang does not lower it yet
-- `pd~` (`pd~`): refused: signal edge from `pd~` (node 4) into the control object `print` (node 5) inlet 0: control that reads a signal is outside the static loadbang schedule
+- `pd~` (`pd~`): refused: signal edge from `pd~` (object 4) into the control object `print` (object 5) inlet 0: control that reads a signal is outside the static loadbang schedule
 - `pique` (`pique`): refused: `pique` (object 4): is not a supported control target
-- `sigmund~` (`sigmund~`): refused: signal edge from `sigmund~` (node 4) into the control object `print` (node 5) inlet 0: control that reads a signal is outside the static loadbang schedule
+- `sigmund~` (`sigmund~`): refused: signal edge from `sigmund~` (object 4) into the control object `print` (object 5) inlet 0: control that reads a signal is outside the static loadbang schedule
 - `stdout` (`stdout`): refused: `stdout` (object 4): is not a supported control target
 - `array define` (`array define p145a 64`): refused: `array` (object 4): a connection from `array define`'s outlet (a bang outputs a pointer to its table) is not lowered in libpd / pdlang mode
 - `array d` (`array d p145a 64`): refused: `array` (object 4): a connection from `array define`'s outlet (a bang outputs a pointer to its table) is not lowered in libpd / pdlang mode
