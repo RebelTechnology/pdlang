@@ -3723,7 +3723,7 @@ stays refused; release irdiff, hvcc mode, 0 differing).
 
 Semantics, refusals and Pd citations: `control/makefilename.rs`'s module doc. Probes:
 the p197 rows of `tests/cases/vanobj.mk`; unit tests: `control/makefilename_tests.rs` and the
-glibc table `harness/testdata/mkfn-cycle197/glibc_rows.tsv` (made by `glibc_rows.c` beside it).
+glibc table `crates/pdlang-control/testdata/mkfn-cycle197/glibc_rows.tsv` (made by `glibc_rows.c` beside it).
 
 ## 68. Send-name switches and `makefilename`'s `set` in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S5 part 2a)
 
