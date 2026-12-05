@@ -315,7 +315,7 @@ fn front_end_passes_checked(
     // Cycle 86 (B78): `else/knob` is the same libs/else abstraction as `knob` (renamed first).
     // libpd / pdlang mode: the words after a send / receive name, and an `array` / `text` box's creation arguments
     // its constructor ignores, which Pd never reads, are dropped (each box warned about once), before any route reads
-    // the box.
+    // the box; hvcc mode: the words after a control send / receive name that hvcc ignores.
     let (plain, extra_warns) = pdlang_control::control::drop_extra_bus_words(patch);
     for w in extra_warns {
         warn(w);
