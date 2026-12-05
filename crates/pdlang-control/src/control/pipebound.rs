@@ -40,7 +40,7 @@ use super::{
 #[cfg(test)]
 pub(super) fn pipebound_loop_refusal(body: &[QStmt]) -> Option<String> {
     super::sim::body_has_loop(body)
-        .then(|| super::sim::loop_analysis_refusal("pd-mode pipe bound (`pipebound.rs`)"))
+        .then(|| super::sim::loop_analysis_refusal("pipe bound (the messages each `pipe` keeps pending)"))
 }
 
 /// The default largest pd-mode pool of one delay (`--max-pending-messages=<n>` sets it per build,

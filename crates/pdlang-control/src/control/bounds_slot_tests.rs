@@ -156,7 +156,7 @@ fn many_slot_statements_are_refused_in_a_loop() {
     for (i, c) in cases.into_iter().enumerate() {
         let e = bounds_loop_refusal(&looped(c.clone()));
         let e = e.unwrap_or_else(|| panic!("case {} accepted: {:?}", i, c));
-        assert!(e.contains("pending-slot bound (`bounds.rs`)"), "{}", e);
+        assert!(e.contains("pending-slot bound (how many messages each delay keeps pending)"), "{}", e);
     }
 }
 

@@ -64,7 +64,11 @@ pub(super) fn sched_count(body: &[QStmt], x: u32) -> u32 {
 /// what one iteration leaves (or, run zero times, what was there), and one walk of the body bounds them all.
 pub(super) fn bounds_loop_refusal(body: &[QStmt]) -> Option<String> {
     any_loop_body(body, &loop_body_queues)
-        .then(|| super::sim::loop_analysis_refusal("pending-slot bound (`bounds.rs`)"))
+        .then(|| {
+            super::sim::loop_analysis_refusal(
+                "pending-slot bound (how many messages each delay keeps pending)",
+            )
+        })
 }
 
 /// Does some [`QStmt::Loop`] or [`QStmt::Reentrant`] (a body run a run-time number of times, each nested run whole)
@@ -419,7 +423,7 @@ pub(super) fn ext_arm_refusal(targets: &[QTarget], analysis: &str) -> Option<Str
 
 /// The timing rules' name in [`ext_arm_refusal`] and in the refusal of a plan whose loop body holds a timed statement.
 pub(super) const TIMING_RULES: &str =
-    "timing rules (`bounds.rs`, `range.rs`, `rule_t.rs`, `t4.rs`, `pipebound.rs`)";
+    "timing rules (the bounds on the messages each delay, pipe and metro keeps pending)";
 
 /// The refusal of a delay whose timing rule reads a cell a loop writes, after the box owning the cell (`{}`: the
 /// delay's box and node, as `` `pipe 35` (node 19) ``).

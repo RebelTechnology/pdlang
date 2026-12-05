@@ -1,7 +1,8 @@
 //! A lowering error or warning on a box of a sub-patch or an abstraction, or on a root box of a patch with
 //! sub-patches, is placed at the box: its file, line and column, the line echoed with a caret, and notes giving
 //! the box text, its canvas position, its sub-patch path and the abstraction instances it is inside; in JSON the
-//! same file, line, column and notes. A node with no box (one the lowering inserts) keeps the unplaced form.
+//! same file, line, column and notes. A node with no box (one the lowering inserts) is not placed and is named as a
+//! box the compiler adds.
 
 use super::super::{run_io, tests::without_summary, tests::CWD, EXIT_ERROR};
 use super::{from_lowering, render_text, Where};
@@ -268,20 +269,31 @@ fn a_node_with_no_box_keeps_the_unplaced_form() {
         flat: false,
         places: &info.places,
     };
-    for msg in [
-        format!("sig~ (node {}) has no source", base + 3),
-        format!("sig~ (node {}) has no source", base + 1),
+    // A node with no box is not placed and is named as one the compiler adds; a box of another class than the text
+    // names is not placed at either (the text's own word is kept).
+    for (msg, text) in [
+        (
+            format!("sig~ (node {}) has no source", base + 3),
+            "sig~ (a box the compiler adds) has no source",
+        ),
+        (
+            format!("sig~ (node {}) has no source", base + 1),
+            "sig~ (object 1 in the sub-patch [pd inner]) has no source",
+        ),
     ] {
         let x = from_lowering(&msg, &w);
         assert_eq!(x.pos, None, "{}", msg);
-        assert_eq!(render_text(&x), vec![format!("{}: error: {}", path, msg)]);
+        assert_eq!(render_text(&x), vec![format!("{}: error: {}", path, text)]);
     }
-    // Placed at the sub-patch's `lop~`, a root box the message also names keeps its node number: `object 2` would
+    // Placed at the sub-patch's `lop~`, a root box the message also names says its canvas: a bare `object 2` would
     // read as the sub-patch's third box.
     let x = from_lowering(
         &format!("lop~ (node {}) feeds `dac~` (node 2)", base + 1),
         &w,
     );
     assert_eq!(x.pos, Some((5, 14)));
-    assert_eq!(x.message, "lop~ (object 1) feeds `dac~` (node 2)");
+    assert_eq!(
+        x.message,
+        "lop~ (object 1) feeds `dac~` (object 2 in the root canvas)"
+    );
 }

@@ -614,17 +614,24 @@ fn remote_part_box(w: &Where, named: &[&str]) -> Option<usize> {
     }
 }
 
+/// Whether the backticked class `c` the text names box `p` with is not the box's own (with or without its
+/// arguments, `` `*~ 0` ``): a library expansion's node that took the user box's number. A word without backticks
+/// before `(node N)` may be any word (`writes it (node 8)`), never read as a class.
+fn other_class(c: &str, ticks: bool, p: &Place) -> bool {
+    ticks && p.class != c && !c.starts_with(&format!("{} ", p.class))
+}
+
 /// One lowering text from its start or from a `control: ` stage prefix to the next: its leading reference (the box
 /// the text is about) made a box of the user's files when it is a node the lowering inserted or a node of a library
 /// expansion (no place, or a place of another class): the box the `(inside ...)` note names, the message box whose
 /// `;` part a send made from it sends to a receiver the text names, else the placed box of that node under its own
-/// class. Every other `(node N)` of a placed box of another class is named by the box's class.
+/// class. A later reference keeps its words (a backticked name there may be a send's name, `` `a` (node 1) ``).
 fn user_segment(seg: &str, w: &Where) -> String {
     let mut text = seg.to_string();
     if let Some(h) = node_refs(&text).into_iter().next().filter(|r| r.start == 0) {
         if let Some((c, ticks)) = &h.class {
             let placed = w.places.get(&h.node);
-            if placed.is_none_or(|p| p.class != *c && !c.starts_with(&format!("{} ", p.class))) {
+            if placed.is_none_or(|p| other_class(c, *ticks, p)) {
                 let notes = inside_notes(&text);
                 if let Some((_, _, x, m)) = notes
                     .iter()
@@ -648,25 +655,14 @@ fn user_segment(seg: &str, w: &Where) -> String {
                     if let Some(m) = remote_part_box(w, &named) {
                         text = format!("{}{}", class_ref("msg", *ticks, m), &text[h.end..]);
                     }
+                } else if let Some(p) = placed {
+                    // A library expansion's node that took the user box's number: the box's own class.
+                    text = format!("{}{}", class_ref(&p.class, *ticks, h.node), &text[h.end..]);
                 }
             }
         }
     }
-    // A placed node the text names by another class (a library expansion's node that took the user box's number).
-    let mut out = String::new();
-    let mut at = 0;
-    for r in node_refs(&text) {
-        let (Some((c, ticks)), Some(p)) = (&r.class, w.places.get(&r.node)) else {
-            continue;
-        };
-        if p.class != *c && !c.starts_with(&format!("{} ", p.class)) {
-            out.push_str(&text[at..r.start]);
-            out.push_str(&class_ref(&p.class, *ticks, r.node));
-            at = r.end;
-        }
-    }
-    out.push_str(&text[at..]);
-    out
+    text
 }
 
 /// `text` with the nodes it names made boxes of the user's files ([`user_segment`], each segment of a text that
@@ -729,10 +725,16 @@ fn user_objects(text: &str, w: &Where, file: &str, at: Option<usize>) -> String 
     for r in node_refs(text) {
         out.push_str(&text[last..r.start]);
         last = r.end;
-        let obj = w
-            .places
-            .get(&r.node)
-            .map(|p| format!("object {}{}", p.ordinal, elsewhere(p, r.node, w, file, at)));
+        // In a flat root canvas a node number is its box's ordinal, also for a box with no place.
+        let obj = match w.places.get(&r.node) {
+            Some(p) => Some(format!(
+                "object {}{}",
+                p.ordinal,
+                elsewhere(p, r.node, w, file, at)
+            )),
+            None => (w.flat && w.tree.root_item(r.node).is_some())
+                .then(|| format!("object {}", r.node)),
+        };
         match (&r.class, obj) {
             (None, Some(o)) => out.push_str(&o),
             (Some((c, true)), Some(o)) => out.push_str(&format!("`{}` ({})", c, o)),

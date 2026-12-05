@@ -19,7 +19,9 @@ mod t4_cycle157_tests;
 #[cfg(test)]
 pub(super) fn t4_loop_refusal(body: &[QStmt]) -> Option<String> {
     super::sim::body_has_loop(body)
-        .then(|| super::sim::loop_analysis_refusal("T4 counting bound (`t4.rs`)"))
+        .then(|| {
+            super::sim::loop_analysis_refusal("counting bound (the sends a reset counter lets through)")
+        })
 }
 
 // ---- cycle 78 (w1-fm14, B77 (a)): T4 -- a per-burst COUNTING bound (a reset counter bounds the feeder's dispatches
