@@ -5230,7 +5230,7 @@ in a sub-patch, a sub-patch in an abstraction, two instances in reverse file ord
 a `metro` in an instance on the queue): `exact` + `trace` (`jp_root`: `trace-value`, its printed `$0` numbers) vs
 libpd in both pd modes, 24 of 24, each row's trace failing on the base.
 
-## 100. Synchronous message loops of the OWL library (G6; a design, steps S1, S2, S3, S4 and S4h built)
+## 100. Synchronous message loops of the OWL library (G6; a design, steps S1, S2, S3, S4, S4h and S5 built)
 
 Five OWL PatchLibrary patches stop at a synchronous message loop: a box whose output reaches the same box again
 within one message, as Pd's nested method calls. This section says what each loop is, what Pd does with it, and how
@@ -5279,7 +5279,7 @@ and compiled in every mode (`logs/pc.log`). Rows with the same result in libpd a
 | `pmsgloop_poly` | F, `[poly 4 1]` -> `[route]` -> `[del 5]` | voices 1..4, a steal | builds; trace 10 / 10 line-exact | refused: the pending-slot bound text (as FmDronePoly) |
 | `pmsgloop_polyline`, `pmsgloop_polybare` | F into a `line~`; F into `[print]` only | (not rendered) | build | `polyline` refused as `poly`; `polybare` builds |
 | `pmsgloop_ureent` | 41edaf8c: `[3(` -> `until` whose body sends `[2(` into the until's left inlet | `0 1 2 3 4` per bang | builds since S4 (`msgloop-ureent-*`: exact, trace line-exact); before, the queue refused (`QUEUE_LOOP_REFUSAL` at `@hv __if`, node 34) and the build dropped `[r go]`: trace 10 / 0 | builds since S4h (`msgloop-ureent-hvcc`: exact, trace line-exact); before, queue-diag: depth, `until` 16 |
-| `pmsgloop_deep` | Pd's limit: `[f]` -> `[+ 1]` -> `[moses 600]` -> `[f]` (3 nested outlet calls a step), and the same to 300 | `done300: 300`; the 600 counter posts `error: stack overflow`, its `[moses]` right outlet never fires, and `last600: bang` (`[r go]`'s next connection) still prints | builds (a tail `QStmt::Loop`) and prints `done600: 600`: trace 5 / 5, differs at line 0 | builds |
+| `pmsgloop_deep` | Pd's limit: `[f]` -> `[+ 1]` -> `[moses 600]` -> `[f]` (3 nested outlet calls a step), and the same to 300 | `done300: 300`; the 600 counter posts `error: stack overflow`, its `[moses]` right outlet never fires, and `last600: bang` (`[r go]`'s next connection) still prints | builds (a tail `QStmt::Loop`); since S5 (`msgloop-deep-*`) exact, trace line-exact; before, it printed `done600: 600`: trace 5 / 5, differing at line 0 | builds |
 
 **Pd's limit.** `src/m_obj.c` :357-387, :572-583: every outlet call (`outlet_bang` ... `outlet_anything`) runs
 `stackcount_add`, which counts nested outlet calls per thread and sets `overflow` at the 1000th (`STACKITER`). While
@@ -5485,13 +5485,37 @@ S4. Each is one task of about 100-150 Worker tool calls; the rows are a new `tes
   in the pd modes and recurses without end at run time, as hvcc's C does; S5's cap is to bound it. Unit tests
   `control/reentry_tests.rs` (the hvcc shapes; the Karl counter and the nested `until` on the reference machine).
   Evidence: the loop repo's `.10km/evidence/cycle373-worker2-o3riuuby/`.
-- **S5 `stackiter`: Pd's 1000-call limit.** DoD: (1) the `stack` and `overflow` cells of 100.3 on `CallSelf` and on
-  the tail `Loop`, with the guarded outlet calls after them; (2) `pmsgloop_deep` exact vs libpd in both pd modes
-  (its `error: stack overflow` lines and `last600: bang`), rows added; (3) every queue row of the suite with a loop
-  unchanged (`make -C tests check ROWS=...` on the `qloop` / `pduntil` / `msgloop` families); (4) irdiffs
-  `differing-outside-new=0`. Owned: `control/qsim.rs`, `crates/pdlang-codegen/src/lower/queue_gen.rs`,
-  `docs/DESIGN-compat.md` (a row if the arm cap of S4 differs from Pd), `tests/patches/msgloop/`,
-  `tests/cases/msgloop.mk`.
+- **S5 `stackiter`: Pd's 1000-call limit. Built (the pd modes).** The generation counts Pd's outlet calls: in the
+  pd modes each `QSim::emit` from one user box into another (a library expansion's boxes are one box), or out of a
+  user box's unconnected outlet, is one, and the count of those active on the path, from the event's first emit,
+  is what Pd's `stackcount` holds there while no loop has nested. A widened header whose re-entries are nested in
+  outlet calls made since it was entered (`ActiveKey::nests`; every widened header outside an `until`, and an
+  `until` re-entered with a float, which is generated again) carries a count local (`ActiveKey::sd`): one more
+  parameter of its `Reentrant`, one more carried local of its `Loop`, 0 on the first run (or the enclosing header's
+  value), and each re-entry passes it grown by the outlet calls on its path (3 a step in `pmsgloop_deep`). Each
+  outlet call generated inside such a body, and after it in the same event, is an `If` on Pd's `overflow` cell (a
+  plain cell, `STK_OVF_NODE`) and, inside, on `sd + calls >= 1000`: the failing arm sets `overflow` and prints
+  Pd's `error: stack overflow`, the other delivers; the event's first emit clears `overflow` when it returns. So the
+  failing call falls where Pd's does, every later outlet call of the event posts once, and deliveries already
+  under way in an outlet's connection loop still happen. No new statement: `Let`, `Store`, `If` and `Print`, which
+  `queue.rs`'s reference machine and `queue_gen.rs` already run (H1: they agree, the unit tests on the machine
+  and the rows on the IR). A loop whose iterations are not nested keeps no count, whatever its trip count: a
+  pd-mode `until`'s `spigot` re-enters after the body's outlet calls returned (Pd's `until_bang` loops over
+  `outlet_bang`), so a counted `until` of 2000 runs whole and its IR is as before. Pass 1's memo key holds whether
+  `overflow` may be set, and a proc whose generation formed a counting loop is not reused (its tests hold the
+  depths of its call site); in the pd modes pass 1 binds a header message's floats where its memo found the
+  re-entry first, as pass 0 does, so a procedure re-entered with a run-time float matches the flat program. A
+  procedure that re-enters on every path now builds in the pd modes (Pd's limit ends it); hvcc mode keeps its
+  refusals and IR (hvcc's C recursion has no limit). Not counted: the outlet calls of an abstraction's `inlet` /
+  `outlet` boxes (inlined), and an unconnected outlet of a library expansion. Unit tests `control/stackiter_tests.rs`
+  (a tail loop and a procedure past the limit, a re-entry that never stops, the counted `until`) and
+  `qsize_causes_tests.rs`' unbounded feedback loop. Rows `msgloop-deep` (100.2's probe), `msgloop-deept` (the
+  counter through a `[t b f f]` whose unconnected left outlet is called after each nested run: 252 posts, and the
+  stored count 248 read back) and `msgloop-deepn` (no stop: one post, the count 498), `-libpd` / `-pdlang`: exact,
+  trace line-exact vs libpd. Not built: the arm target's lower cap of 100.3 "Native stack" (500 levels of up to
+  200 bytes past OWL2's patch region): it needs the cap as a smaller limit on thumbv7em (the test's 1000 a
+  per-target constant the driver passes the control layer), its `docs/DESIGN-compat.md` row, and hvcc mode's cap
+  with no post. Evidence: the loop repo's `.10km/evidence/cycle375-worker1-lcdqukh6/`.
 - **S6 `loopdiag`: the refusal texts of 100.5.** DoD: (1) each text of 100.5's table as written there (an
   interface change this step is allowed), with its test in `control/qsize_causes_tests.rs`; (2) the unstopped
   `until` refusal (100.3), unit test and a suite row that checks the error; (3) `-Wunsent-receive` names the queue's
