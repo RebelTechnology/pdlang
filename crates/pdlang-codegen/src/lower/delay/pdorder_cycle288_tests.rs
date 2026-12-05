@@ -3,7 +3,8 @@
 //! section 12). Each lifted shape builds in both pd modes and keeps its hvcc-mode refusal, text unchanged, except the
 //! shapes hvcc mode compiles in an assumed order with an `unproven-signal-order` warning (signal sends of two names in
 //! a sub-patch, two queue `snapshot~`s in one, a signal bus object on the path of a sub-patch delay line) and a signal
-//! table writer fed by a sub-patch delay read, which hvcc mode builds unwarned. The renders against libpd: the p304 /
+//! table writer fed by a sub-patch delay read and a signal receive / catch of a send in another graph, which hvcc mode
+//! builds unwarned (the latter in hvcc's order across graphs). The renders against libpd: the p304 /
 //! p305 rows of `tests/cases/vanobj.mk`.
 
 use crate::lower::*;
@@ -25,15 +26,13 @@ fn build(p: &Patch) -> Result<(), String> {
     build_ctx_module_from_graph_seeded(&ctx, "t", p, None).map(|m| m.verify().expect("verifies"))
 }
 
-/// `text` builds in both pd modes; in hvcc mode it is refused with an error holding `hvcc`.
-fn lifted(text: &str, hvcc: &str) {
-    for mode in PD_MODES {
+/// `text` builds in both pd modes and in hvcc mode.
+fn everywhere(text: &str) {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang, CompatMode::Hvcc] {
         if let Err(e) = build(&loaded(text, mode)) {
             panic!("{:?}: {}", mode, e);
         }
     }
-    let e = build(&loaded(text, CompatMode::Hvcc)).expect_err("hvcc mode refuses");
-    assert!(e.contains(hvcc), "{}", e);
 }
 
 /// `text` builds in every mode with no `unproven-signal-order` warning in the pd modes; in hvcc mode it builds with
@@ -188,16 +187,18 @@ fn sends_of_two_names_inside_a_sub_patch() {
     );
 }
 
-/// An `s~` at the root, its `r~` inside a sub-patch.
+/// An `s~` at the root, its `r~` inside a sub-patch: hvcc mode builds it too, in hvcc's order across graphs (the root
+/// `s~`'s var write runs before the `dac~` that places the sub-patch, so the read is the current sample).
 #[test]
 fn root_send_into_a_sub_patch_receive() {
     let t = "#N canvas 0 0 450 300 10;\n#X obj 10 10 osc~ 220;\n#X obj 10 40 s~ x;\n#N canvas 0 0 450 300 rcv 0;\n\
              #X obj 10 10 r~ x;\n#X obj 10 40 outlet~;\n#X connect 0 0 1 0;\n#X restore 10 70 pd rcv;\n\
              #X obj 10 100 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
-    lifted(
-        t,
-        "s~ (node 1): a signal send / receive at the root of a patch that has one inside a signal sub-patch: their \
-         order across graphs is not modelled",
+    everywhere(t);
+    let plan = SendRecvPlan::build(&loaded(t, CompatMode::Hvcc)).expect("plans");
+    assert_eq!(
+        plan.reads.get(&pdlang_front::pdparse::SUB_BASE),
+        Some(&ReadKind::Alias(1))
     );
 }
 
@@ -233,17 +234,19 @@ fn two_queue_snapshots_inside_a_sub_patch() {
     );
 }
 
-/// A `catch~` inside a sub-patch (no delay line), its `throw~` at the root.
+/// A `catch~` inside a sub-patch (no delay line), its `throw~` at the root: built in every mode, hvcc mode in hvcc's
+/// order across graphs (as for `r~` above).
 #[test]
 fn catch_inside_a_sub_patch() {
     let t = "#N canvas 0 0 450 300 10;\n#X obj 10 10 osc~ 220;\n#X obj 10 40 throw~ t;\n#N canvas 0 0 450 300 c 0;\n\
              #X obj 10 10 catch~ t;\n#X obj 10 40 *~ 0.5;\n#X obj 10 70 outlet~;\n#X connect 0 0 1 0;\n\
              #X connect 1 0 2 0;\n#X restore 10 70 pd c;\n#X obj 10 100 dac~;\n#X connect 0 0 1 0;\n\
              #X connect 2 0 3 0;\n";
-    lifted(
-        t,
-        "control: `catch~` (node 1048576): inside a signal sub-patch: hvcc runs a sub-graph at its own place in its \
-         parent's signal order, which pdlang does not model for this order-dependent class",
+    everywhere(t);
+    let plan = SendRecvPlan::build(&loaded(t, CompatMode::Hvcc)).expect("plans");
+    assert_eq!(
+        plan.reads.get(&pdlang_front::pdparse::SUB_BASE),
+        Some(&ReadKind::Alias(1))
     );
 }
 

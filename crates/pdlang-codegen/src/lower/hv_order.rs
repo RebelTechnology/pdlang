@@ -143,6 +143,13 @@ const HV_WHAT_TABLE: HvWhat = HvWhat {
     one: "a `tabwrite~` or a reader of its table",
 };
 
+/// The order of a signal receive / catch against a send / throw of its name in another graph.
+const HV_WHAT_BUS: HvWhat = HvWhat {
+    path: "a signal send / receive",
+    pair: "a signal receive and a send of its name",
+    one: "a signal receive or a send of its name",
+};
+
 /// The order of `dac~` adds into a shared output buffer (B92).
 const HV_WHAT_DAC: HvWhat = HvWhat {
     path: "a `dac~` that adds into a shared output buffer",
@@ -193,6 +200,16 @@ impl<'p> HvGraphs<'p> {
             patch,
             lets: false,
             what: &HV_WHAT_TABLE,
+        }
+    }
+    /// The order of a signal receive's `__varread~f` against the `__varwrite~f` of a send of its name in another
+    /// graph (`SendRecvPlan::cross_graph_read`): the delay-line model (control outlets not modelled), with the bus
+    /// words.
+    pub(super) fn bus(patch: &'p Patch) -> Self {
+        HvGraphs {
+            patch,
+            lets: false,
+            what: &HV_WHAT_BUS,
         }
     }
     fn canvas_of(&self, node: usize) -> usize {
@@ -350,8 +367,14 @@ impl<'p> HvGraphs<'p> {
                 HvItem::Graph(c) => format!("sub-canvas {}", c),
             }
         };
-        // Leaves in hvcc's dict order: kept ones by ordinal, then the replaced ones by ordinal.
-        let mut leaves: Vec<(bool, usize, HvItem)> = Vec::new();
+        // Leaves in hvcc's dict order: kept ones by ordinal, then (hvcc mode) the `__varwrite~f` of the graph's
+        // connected signal sends in `remap_send_receive`'s order, then the replaced ones by ordinal.
+        let remap = if self.patch.compat.follows_pd() {
+            Vec::new()
+        } else {
+            hv_remap_order(self.patch)
+        };
+        let mut leaves: Vec<(u8, usize, HvItem)> = Vec::new();
         for it in items.iter().copied() {
             let cl = closure(it);
             let relevant = cl.contains(&a) || cl.contains(&b);
@@ -367,16 +390,24 @@ impl<'p> HvGraphs<'p> {
             if has_out.contains(&it) {
                 continue;
             }
-            let replaced = match it {
-                HvItem::Graph(_) => false,
+            let rank: u8 = match it {
+                HvItem::Graph(_) => 0,
                 // Cycle 70: a modelled control outlet is hvcc's kept `__outlet` ([O6] [O9]).
-                HvItem::Node(n) if outs.contains(&n) => false,
+                HvItem::Node(n) if outs.contains(&n) => 0,
+                // A connected signal send is removed by `remap_send_receive`, which `add_object`s its
+                // `__varwrite~f` (a leaf) at the end of the send's graph: after the kept objects, before the
+                // objects reduce re-adds, the sends of the graph in remap order.
+                HvItem::Node(n) if remap.contains(&n) => {
+                    let k = remap.iter().position(|x| *x == n).unwrap_or(usize::MAX);
+                    leaves.push((1, k, it));
+                    continue;
+                }
                 HvItem::Node(n) => {
                     let nm = self.patch.node(n).map(|n| n.name.as_str()).unwrap_or("");
                     if HV_REPLACED.contains(&nm) {
-                        true
+                        2
                     } else if HV_KEPT_LIB.contains(&nm) || pdparse::is_sig_let(nm) {
-                        false
+                        0
                     } else if relevant {
                         return Err(format!(
                             "`{}` ends a path through {} inside a signal sub-patch: whether hvcc \
@@ -389,7 +420,7 @@ impl<'p> HvGraphs<'p> {
                     }
                 }
             };
-            leaves.push((replaced, self.ordinal(g, it), it));
+            leaves.push((rank, self.ordinal(g, it), it));
         }
         leaves.sort();
         let first = |it: HvItem| leaves.iter().position(|l| closure(l.2).contains(&it));
@@ -941,6 +972,45 @@ pub(super) fn hv_delay_seq(
 pub(super) fn delay_size_at(sr: u32, wms: f32) -> u64 {
     let n = ((sr as f32) / 1000.0f32) * wms;
     n.ceil().max(1.0) as u64
+}
+
+/// The connected signal sends (`s~` / `send~` / `throw~` with an inlet connection) in the order hvcc's
+/// `remap_send_receive` (hv2ir `HeavyGraph.py`) gives their `__varwrite~f`: the names in the order each was first
+/// registered (its first send or receive object as the graphs are built: file order, a sub-patch's boxes at the place
+/// of its `#N canvas` line, `Patch::nesting`), and per name its sends in that order. Each var write is
+/// `add_object`ed at the end of its send's graph, so inside one graph the var leaves follow this order.
+pub(super) fn hv_remap_order(patch: &Patch) -> Vec<usize> {
+    let file_pos = |ni: usize| patch.nesting.get(&ni).map(|d| d.1).unwrap_or(ni);
+    let mut objs: Vec<(usize, bool, String)> = patch
+        .nodes
+        .iter()
+        .filter_map(|n| {
+            let is_send = sendrecv_class(&n.name)?;
+            match n.args.as_slice() {
+                [pdparse::Arg::Sym(s)] => {
+                    Some((n.index, is_send, format!("{}{}", sendrecv_ns(&n.name), s)))
+                }
+                _ => None,
+            }
+        })
+        .collect();
+    objs.sort_by_key(|(ni, _, _)| (file_pos(*ni), *ni));
+    let mut names: Vec<&str> = Vec::new();
+    for (_, _, nm) in &objs {
+        if !names.contains(&nm.as_str()) {
+            names.push(nm.as_str());
+        }
+    }
+    let connected = |ni: usize| patch.edges.iter().any(|e| e.dst_node == ni);
+    let mut out: Vec<usize> = Vec::new();
+    for nm in names {
+        out.extend(
+            objs.iter()
+                .filter(|(ni, s, n)| *s && n == nm && connected(*ni))
+                .map(|(ni, _, _)| *ni),
+        );
+    }
+    out
 }
 
 pub(super) fn sendrecv_class(name: &str) -> Option<bool> {

@@ -91,12 +91,14 @@ fn hv_mode_refusals() {
         e
     );
     assert!(pdlang_control::control::check_sig_subpatch(&parse(SUB_READ_FIRST)).is_ok());
-    // Cycle 71: `s~` inside a sub-patch passes the S5 check (SendRecvPlan::sub_graph_reads orders it);
-    // `throw~` keeps the order-class refusal.
+    // `s~` and `throw~` inside a sub-patch pass the S5 check in hvcc mode (SendRecvPlan orders them, hvcc's `throw~`
+    // being its signal send under another name prefix); a `tabplay~` keeps the order-class refusal.
     let s_in_sub = SUB_READ_FIRST.replace("delwrite~ t 100", "s~ t");
     assert!(pdlang_control::control::check_sig_subpatch(&parse(&s_in_sub)).is_ok());
     let t_in_sub = SUB_READ_FIRST.replace("delwrite~ t 100", "throw~ t");
-    let e = pdlang_control::control::check_sig_subpatch(&parse(&t_in_sub)).expect_err("refused");
+    assert!(pdlang_control::control::check_sig_subpatch(&parse(&t_in_sub)).is_ok());
+    let p_in_sub = SUB_READ_FIRST.replace("delwrite~ t 100", "tabplay~ t");
+    let e = pdlang_control::control::check_sig_subpatch(&parse(&p_in_sub)).expect_err("refused");
     assert!(e.contains("order-dependent class"), "{}", e);
 }
 
