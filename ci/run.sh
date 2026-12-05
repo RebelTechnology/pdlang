@@ -76,10 +76,11 @@
 #                     # patches are the -extlib rows of externals.mk); FAIL on a validate error, a FAIL or a missing result
 #   ci/run.sh cyclone-ext
 #                     # GATED, NOT a leg of quick or full: the cyclone externals library (the pdlang-cyclone repo,
-#                     # mounted from PDLANG_CYCLONE_SRC) at the tree ci/cyclone.pin names: its `make check`, its
-#                     # tests/signal rows through harness/ext_signal_check.py and its tests/pd rows through pd_leg_run (vs libpd
-#                     # running the real external, its baselines), every compile with --ext-path=<repo>/descriptors, and its tests/lib patches
-#                     # linked with its library and the shim alone, native == wasm32 bit for bit, one linked for thumbv7em
+#                     # mounted from PDLANG_CYCLONE_SRC) at the tree ci/cyclone.pin names: its `make check`, the arm
+#                     # shim's pools, and its `make suite`: its tests/suite family (tests/pd, tests/signal, tests/lib)
+#                     # through make -C tests validate check, vs libpd running the real external, every compile with
+#                     # --ext-path=<repo>/descriptors, the tests/lib patches' EXT_LIB rows linked with their classes
+#                     # and the shim alone (native == wasm32 bit for bit, thumbv7em linked)
 #   ci/run.sh inexact [--spec SPEC] [--rows FILE] [leg.py args]
 #                     # REPORT-ONLY: harness/inexact/leg.py, the tolerance leg of the inexact build flags
 #                     # (docs/DESIGN-inexact.md section 4): per row the inexact spec (default
@@ -627,119 +628,6 @@ tests () {
   say "tests tier: PASS"
 }
 
-# pd_leg_check LEG MODE PLIBPD-LOG ROWS-FILE HELD-LIST BAR: each row of ROWS-FILE (named by its .pd's folder) against
-# plibpd's line of it (`<row> <dB|inf> audible <n>/<n> same ...`) and HELD-LIST (`<row> <dB|inf>`, `#` comments). A
-# row fails when it is missing, unlisted, not audible, has no line-exact trace, is below BAR dB, or is below its held dB
-# (held `inf`: not inf); a row above its held dB is reported as improved. Prints the counts, each line led by the leg's
-# name LEG (e.g. ext-pd); exit 1 on a failure.
-pd_leg_check () {
-  local r
-  : > "$3.names"
-  while read -r r; do basename "$(dirname "$r")" >> "$3.names"; done < "$4"
-  awk -v leg="$1" -v mode="$2" -v list="$5" -v names="$3.names" -v bar="$6" '
-    BEGIN {
-      while ((getline l < list) > 0) { sub(/#.*/, "", l); if (split(l, f, " ") >= 2) held[f[1]] = f[2] }
-      while ((getline l < names) > 0) { order[++m] = l; want[l] = 1 }
-    }
-    ($1 in want) && NF >= 5 && !($1 in seen) { seen[$1] = 1; db[$1] = $2; st[$1] = $3; tr[$1] = $4; sm[$1] = $5 }
-    END {
-      bad = 0; ninf = 0; nhold = 0
-      for (i = 1; i <= m; i++) {
-        r = order[i]
-        if (!(r in seen)) { print leg " (" mode "): MISSING " r; bad++; continue }
-        if (!(r in held)) { print leg " (" mode "): UNLISTED " r " " db[r]; bad++; continue }
-        c = db[r]; h = held[r]
-        if (st[r] != "audible" || (c != "inf" && c !~ /^[0-9][0-9.]*$/)) {
-          print leg " (" mode "): NOT AUDIBLE OR IN ERROR " r " (" c " " st[r] ")"; bad++; continue
-        }
-        split(tr[r], t, "/")
-        if (t[1] == "" || t[1] != t[2] || sm[r] != "same") {
-          print leg " (" mode "): TRACE not line-exact " r " (" tr[r] " " sm[r] ")"; bad++
-        }
-        if (c != "inf" && c + 0 < bar + 0) {
-          print leg " (" mode "): BELOW " bar " dB " r ": " c; bad++; continue
-        }
-        if (c == "inf") ninf++
-        if (h == "inf" && c != "inf") { print leg " (" mode "): FELL " r ": held inf, now " c; bad++ }
-        else if (h != "inf" && c != "inf" && c + 0 < h + 0) { print leg " (" mode "): FELL " r ": held " h ", now " c; bad++ }
-        else if (h != "inf" && (c == "inf" || c + 0 > h + 0)) print leg " (" mode "): improved " r ": held " h ", now " c
-        if (h == c) nhold++
-      }
-      print leg " (" mode "): rows at inf dB: " ninf " of " m "; at exactly the held dB: " nhold " of " m
-      exit (bad > 0)
-    }' "$3"
-}
-
-# The dB bar of pd_leg_run (cyclone-ext's tests/pd rows) vs libpd running the real external: 90,
-# replaced by the caller's value for testing the check. The expected result is inf: the compiled unit calls the
-# external's own C. A class the image's libpd lacks (an externals library's, cyclone-ext) is linked into the oracle
-# driver through the environment variable PDLANG_EXT_SETUPS (harness/plibpd.py `build_driver`); that C is built with the
-# same flags on both sides, the driver's and the pdlang side's (plibpd.py `EXT_LINKED_FLAGS`, IEEE -O2, so a NaN stays a
-# NaN). The driver (harness/pd_io_driver.c) drops the console posts the *_setup calls make: a class's own setup-time
-# posts belong to loading the class, not to a patch's behaviour, and pdlang runs no setup, so the trace compared is what
-# the patch itself posts, line-exact. Posts made after the setup calls (object creation, a method, the DSP) are kept.
-EXT_PD_BAR="${EXT_PD_BAR:-90}"
-
-# pd_leg_run LEG PROBES BASELINES BAR BIN [PDLANG-ARG]: the rows of every folder of PROBES (a space-separated list of
-# dirs) through harness/plibpd.py in libpd and pdlang mode, each judged by pd_leg_check against BASELINES/LEG-<mode>.txt
-# and BAR. PDLANG-ARG, when given, is one more argument of every pdlang compile (plibpd.py's --pdlang-arg).
-pd_leg_run () {
-  local leg="$1" probes="$2" baselines="$3" bar="$4" bin="$5" t0 rc mode w rows d f r n p pn prefixes
-  local -a extra=()
-  [ -n "${6:-}" ] && extra=("--pdlang-arg=$6")
-  t0=$(date +%s)
-  cd "$ROOT" || fail "no repo root"
-  for mode in libpd pdlang; do
-    w="$SCRATCH_DIR/pdlang_${leg//-/_}/$mode"
-    mkdir -p "$w"
-    rows="$w/rows.txt"
-    : > "$rows"
-    n=0
-    for d in $probes; do
-      for f in "$d"/*/; do
-        r=$(basename "$f")
-        [ -f "$f$r.pd" ] && { echo "$f$r.pd" >> "$rows"; n=$((n + 1)); }
-      done
-    done
-    prefixes=$(sed 's|.*/||; s|^\(p[0-9]*\).*|\1|' "$rows" | sort -u | tr '\n' ' ')
-    prefixes=${prefixes% }
-    [ -n "$prefixes" ] || fail "$leg: no probe in $probes"
-    for p in $prefixes; do
-      pn=$(grep -c "/$p[^/]*\.pd\$" "$rows")
-      [ "$pn" -ge 8 ] || fail "$leg: $pn $p probes in $probes, want at least 8"
-    done
-    say "$leg ($mode): harness/plibpd.py ($n ${prefixes// / / } probes, each >= $bar dB vs libpd with a line-exact trace)"
-    python3 "$HARNESS/plibpd.py" --mode "$mode" --bin "$bin" --rows "$rows" --work "$w/work" --jobs 8 "${extra[@]}" \
-      > "$w/plibpd.log" 2>&1
-    rc=$?
-    grep -E "^(${prefixes// /|})|^plibpd \(" "$w/plibpd.log"
-    [ $rc -eq 0 ] || fail "$leg ($mode): plibpd.py failed (rc=$rc, $w/plibpd.log)"
-    pd_leg_check "$leg" "$mode" "$w/plibpd.log" "$rows" "$baselines/$leg-$mode.txt" "$bar" \
-      || fail "$leg ($mode): a row is below $bar dB, below the dB $baselines/$leg-$mode.txt holds, without a line-exact trace, or unlisted ($w/plibpd.log)"
-  done
-  echo "$leg wall time: $(( $(date +%s) - t0 )) s"
-  echo "$leg: PASS (every probe audible, >= $bar dB vs libpd, not below its held dB and line-exact in its print trace in libpd and pdlang mode, at least 8 per prefix; the prefixes counted, from the probe files: $prefixes)"
-}
-
-# The bar of harness/ext_signal_check.py (cyclone-ext's tests/signal rows): each row audible and at least this many dB
-# vs the shim-hosted run of the same C; the expected result is inf.
-EXTSIG_BAR="${EXTSIG_BAR:-120}"
-
-# extlib_audible FILE: both channels of a 94 x 512 render hold a sample above 1e-3 (cyclone-ext's tests/lib patches)
-extlib_audible () {
-  python3 -I -c '
-import array, sys
-a = array.array("f")
-a.frombytes(open(sys.argv[1], "rb").read())
-bs, nb = 512, 94
-if len(a) != 2 * bs * nb:
-    sys.exit(1)
-left = max(abs(a[b * 2 * bs + i]) for b in range(nb) for i in range(bs))
-right = max(abs(a[b * 2 * bs + bs + i]) for b in range(nb) for i in range(bs))
-sys.exit(0 if left > 1e-3 and right > 1e-3 else 1)
-' "$1"
-}
-
 # cyclone-ext: GATED, but NOT a leg of `quick` or `full` (they never read the cyclone repo): the cyclone externals
 # library, the repo pdlang-cyclone, mounted read-only by ci/container.sh from PDLANG_CYCLONE_SRC (ci/README.md "Inputs").
 #   1. The mount must exist, and the git tree of its files must be the one ci/cyclone.pin names (the tree, not a commit:
@@ -752,17 +640,14 @@ sys.exit(0 if left > 1e-3 and right > 1e-3 else 1)
 #      the arm shim's pools, with the outgrown pools the repo records (--known <repo>/tests/arm-pools-known.txt): any other
 #      pool outgrown, or a known one grown past its recorded use, fails naming the pool, which a tampered copy of the
 #      descriptors (the object pool) and of externals/build.sh (MAX_SIG one below the use) must show.
-#   3. Its tests/signal probes through harness/ext_signal_check.py --manifest (the self-test, each row
-#      audible and >= $EXTSIG_BAR dB vs the shim-hosted external), its tests/pd rows through pd_leg_run (pd_leg_check:
-#      >= $EXT_PD_BAR dB vs libpd running the real external, line-exact traces, not below the dB of
-#      tests/baselines/ext-pd-<mode>.txt), in libpd and pdlang mode. Every pdlang compile reads the repo's descriptors
-#      (--ext-path=<repo>/descriptors), and the externals' C, the oracle driver's and the linked side's, is the repo's
-#      (PDLANG_EXT_SETUPS from its manifest, PDLANG_EXT_SRC / PDLANG_EXT_INC: harness/plibpd.py).
-#   4. Each patch of its tests/lib (`avg~` from phasor~ and noise~) compiled with --ext-path and linked with the repo's
-#      library and the shim alone (externals/build.sh --shim-only) renders natively and on wasm32 under $WASMTIME the
-#      same bits, both channels audible, with the same print lines. Without --ext-path the avg~ patch
-#      is refused as an unknown class (the compiler embeds no cyclone class); with it, compiled for thumbv7em with the
-#      OWL flags, it links with the repo's arm library and the arm shim, and its -emit-header names avg~ as loaded.
+#   3. `make -C <repo> suite`: its tests/suite family (the tests/pd, tests/signal and tests/lib patches, written by its
+#      scripts/gen_suite.py) through this tree's compliance suite, `make -C tests validate check` with the suite's
+#      locations in the repo (tests/README.md "Running another repository's rows"): every row in libpd and pdlang mode,
+#      `exact` and `trace` against vanilla Pd running the real external (the `ORACLE_C` goldens) but the checks below
+#      exact its deviations.tsv explains, every compile with --ext-path=<repo>/descriptors; the tests/lib patches'
+#      `EXT_LIB` rows link a library of their classes and the shim alone, native == wasm32 bit for bit, and for
+#      thumbv7em with the OWL flags, its header naming the setup symbols. Then the avg~ patch without --ext-path must
+#      be refused as an unknown class: the compiler embeds no cyclone class.
 CYCLONE_PIN="$ROOT/ci/cyclone.pin"
 
 # cyclone_ext_tree DIR: the git tree id of DIR's files (`git rev-parse HEAD^{tree}` of a clean checkout of it)
@@ -774,22 +659,8 @@ cyclone_ext_tree () {
   git --git-dir="$g" write-tree
 }
 
-# cyclone_ext_setups REPO: the PDLANG_EXT_SETUPS value for its tests/pd rows: `<setup>=<source>` for each manifest class
-# a row creates
-cyclone_ext_setups () {
-  local used="$SCRATCH_DIR/pdlang_cyclone_ext/used.txt"
-  find "$1/tests/pd" -name '*.pd' -exec grep -hoE '^#X obj -?[0-9]+ -?[0-9]+ [^ ;]+' {} + | awk '{print $5}' | sort -u > "$used"
-  awk -F '|' -v root="$1" -v used="$used" '
-    BEGIN { while ((getline l < used) > 0) want[l] = 1 }
-    !/^ *#/ && /\|/ {
-      gsub(/ /, "", $1); gsub(/ /, "", $2); gsub(/ /, "", $3)
-      if ($1 in want) { printf "%s%s=%s/%s", sep, $2, root, $3; sep = " " }
-    }
-  ' "$1/manifest.txt"
-}
-
 cyclone_ext () {
-  local c="${PDLANG_CYCLONE_SRC:-}" w want got t0 b inc rc n p t seed
+  local c="${PDLANG_CYCLONE_SRC:-}" w want got t0 b inc rc n p
   t0=$(date +%s)
   versions
   say "cyclone-ext: the cyclone repo's mount and its pin"
@@ -847,71 +718,22 @@ cyclone_ext () {
   grep -E '^FAIL: signals of one instance: ' "$w/ext_pool_sig.log" && [ "$rc" = 1 ] \
     || { cat "$w/ext_pool_sig.log"; fail "cyclone-ext: MAX_SIG=$((n - 1)) gave exit $rc and no FAIL line naming the signals pool"; }
 
-  say "cyclone-ext: the cyclone repo's tests/signal rows (harness/ext_signal_check.py, --ext-path=<repo>/descriptors)"
-  python3 -I "$HARNESS/ext_signal_check.py" --self-test --manifest "$c/manifest.txt" --probes "$c/tests/signal" \
-    || fail "cyclone-ext: ext_signal_check.py's self-test failed on the cyclone repo's probes"
-  python3 "$HARNESS/ext_signal_check.py" --bin "$BIN" --manifest "$c/manifest.txt" --probes "$c/tests/signal" \
-    --work "$w/extsig" --bar "$EXTSIG_BAR" "--pdlang-arg=--ext-path=$c/descriptors" > "$w/extsig.log" 2>&1
+  say "cyclone-ext: make suite in the cyclone repo (its tests/suite rows through make -C tests validate check, -j $(sweep_quick_jobs))"
+  make --no-print-directory -C "$c" suite PDLANG="$ROOT" BIN="$BIN" O="$w/suite" \
+    ${PDLANG_GOLDEN_CACHE:+GOLDEN_CACHE="$PDLANG_GOLDEN_CACHE"} -j"$(sweep_quick_jobs)" > "$w/suite.log" 2>&1
   rc=$?
-  grep -E '^extsig( \([a-z]+\): rows|: )' "$w/extsig.log"
-  grep -E ' (ERROR|SILENT) ' "$w/extsig.log"
-  [ $rc -eq 0 ] || fail "cyclone-ext: the tests/signal rows failed ext_signal_check.py (rc=$rc, $w/extsig.log)"
+  grep -E "^(validate|check|golden|FAIL|MISSING|ERROR|NOTE)[: ]" "$w/suite.log"
+  [ $rc -eq 0 ] || { tail -n 5 "$w/suite.log"; fail "cyclone-ext: make suite failed in the cyclone repo (rc=$rc, $w/suite.log)"; }
+  grep -qE "^check: [0-9]+ passed, 0 failed, 0 missing" "$w/suite.log" || fail "cyclone-ext: no clean check total line ($w/suite.log)"
 
-  say "cyclone-ext: the cyclone repo's tests/pd rows (pd_leg_check vs libpd, --ext-path=<repo>/descriptors)"
-  inc=$(awk '$1 == "include" && !/\|/ { printf "%s%s/%s", sep, root, $2; sep = ":" }' root="$c" "$c/manifest.txt")
-  PDLANG_EXT_SETUPS="$(cyclone_ext_setups "$c")" PDLANG_EXT_SRC="$c/src" PDLANG_EXT_INC="$inc" \
-    pd_leg_run ext-pd "$c/tests/pd" "$c/tests/baselines" "$EXT_PD_BAR" "$BIN" "--ext-path=$c/descriptors"
-
-  say "cyclone-ext: the cyclone repo's tests/lib patches, its library + the shim alone, native vs wasm32 (bit for bit)"
-  for t in native wasm32 arm; do
-    sh "$ROOT/externals/build.sh" "$t" "$w/shim/$t" --shim-only > "$w/shim_$t.log" 2>&1 \
-      || { cat "$w/shim_$t.log"; fail "cyclone-ext: externals/build.sh $t --shim-only failed"; }
-  done
-  n=0
-  for p in "$c"/tests/lib/*.pd; do
-    b=$(basename "$p" .pd)
-    n=$((n + 1))
-    seed=""
-    grep -q 'noise~' "$p" && seed="--noise-seed=1"
-    # shellcheck disable=SC2086
-    "$BIN" -c -fcompat=pdlang -march=x86-64 $seed "--ext-path=$c/descriptors" "$p" -o "$w/$b.n.o" 2> "$w/$b.n.cerr" \
-      || { cat "$w/$b.n.cerr"; fail "cyclone-ext: $b: native compile failed"; }
-    gcc -O2 -o "$w/$b.host" "$HARNESS/pdlang_ctx_shim.c" "$w/$b.n.o" "$w/make/lib/native/libpdlang_cyclone.a" \
-      "$w/shim/native/libpdlang_shim.a" -lm || fail "cyclone-ext: $b: native link with the repo's library and the shim failed"
-    "$w/$b.host" "$w/$b.n.f32" 48000 512 94 > /dev/null 2> "$w/$b.n.err" || fail "cyclone-ext: $b: native run failed"
-    # shellcheck disable=SC2086
-    "$BIN" -c -fcompat=pdlang $seed --target=wasm32 "--ext-path=$c/descriptors" "$p" -o "$w/$b.w.o" \
-      || fail "cyclone-ext: $b: wasm32 compile failed"
-    "$WASI_CLANG" --target="$WASI_TARGET" --sysroot="$WASI_SYSROOT" -O2 -DBS=512 -DNBLK=94 -DPDLANG_PRINT_HOOK \
-      -o "$w/$b.wasm" "$HARNESS/pdlang_ctx_shim_wasm.c" "$w/$b.w.o" "$w/make/lib/wasm32/libpdlang_cyclone.a" \
-      "$w/shim/wasm32/libpdlang_shim.a" -lsetjmp || fail "cyclone-ext: $b: wasm32 link failed"
-    "$WASMTIME" run "$w/$b.wasm" > "$w/$b.w.f32" 2> "$w/$b.w.err" || fail "cyclone-ext: $b: wasm32 run failed (see $w/$b.w.err)"
-    cmp -s "$w/$b.n.f32" "$w/$b.w.f32" || fail "cyclone-ext: $b: the native and wasm32 renders differ ($w)"
-    extlib_audible "$w/$b.n.f32" || fail "cyclone-ext: $b: a channel of the render is silent"
-    cmp -s "$w/$b.n.err" "$w/$b.w.err" || fail "cyclone-ext: $b: the print lines of the native and wasm32 runs differ ($w)"
-    echo "cyclone-ext: $b: libpdlang_cyclone.a + libpdlang_shim.a, native == wasm32 (bit for bit, $(wc -c < "$w/$b.n.f32") bytes), audible"
-  done
-  [ "$n" -ge 2 ] || fail "cyclone-ext: only $n patches in $c/tests/lib (at least 2)"
-
-  say "cyclone-ext: the avg~ patch for thumbv7em (OWL flags) links with the repo's arm library and the arm shim (linked, not run: D16)"
+  say "cyclone-ext: without --ext-path a cyclone class is an unknown class (the compiler embeds none)"
   p="$c/tests/lib/pextlib_a_avg_phasor.pd"
-  b=pextlib_a_avg_phasor
-  # the compiler embeds no cyclone class: without --ext-path the avg~ box is an unknown class
   ! "$BIN" -c -fcompat=pdlang -march=x86-64 "$p" -o "$w/avg_none.o" 2> "$w/avg_none.err" \
     || fail "cyclone-ext: the avg~ patch compiled without --ext-path (the compiler embeds a cyclone descriptor)"
   grep -q "unknown object class 'avg~'" "$w/avg_none.err" \
     || { cat "$w/avg_none.err"; fail "cyclone-ext: the avg~ patch without --ext-path is not refused as an unknown class"; }
-  "$BIN" -c -emit-header -fcompat=pdlang --target=thumbv7em-none-eabihf -fmath=host -fprecision=single \
-    "--ext-path=$c/descriptors" "$p" -o "$w/avg_arm.o" || fail "cyclone-ext: the thumbv7em compile of the avg~ patch failed"
-  "$ARM_GCC" "${ARM_FLAGS[@]}" -O2 -Wl,--gc-sections -Wl,--no-warnings -Wl,--no-warn-execstack -o "$w/avg_arm.elf" \
-    "$HARNESS/pdlang_ctx_shim.c" "$w/avg_arm.o" "$w/make/lib/arm/libpdlang_cyclone.a" "$w/shim/arm/libpdlang_shim.a" -lm \
-    > "$w/avg_arm.link.log" 2>&1 || { cat "$w/avg_arm.link.log"; fail "cyclone-ext: the thumbv7em link failed"; }
-  "$ARM_GNU_BIN/arm-none-eabi-size" "$w/avg_arm.elf"
-  # the compile read the repo's descriptor: the header names the class as loaded
-  grep -q 'avg~  (setup symbol avg_tilde_setup; loaded from --ext-path' "$w/avg_arm.h" \
-    || { cat "$w/avg_arm.h"; fail "cyclone-ext: $b: the header does not name avg~ as loaded from the repo's descriptor"; }
   echo "cyclone-ext wall time: $(( $(date +%s) - t0 )) s"
-  echo "cyclone-ext: PASS (the cyclone repo at the pinned tree $got: make check; tests/signal and tests/pd in libpd and pdlang mode with --ext-path; its $n tests/lib patches bit for bit native vs wasm32 with its library and the shim alone; the avg~ patch links for thumbv7em)"
+  echo "cyclone-ext: PASS (the cyclone repo at the pinned tree $got: make check; its classes fit the arm shim's pools; every row of its tests/suite family (tests/pd, tests/signal, tests/lib) in libpd and pdlang mode with --ext-path, exact vs libpd running its C but where its deviations.tsv says, its tests/lib patches also linked with their classes and the shim alone, native == wasm32 bit for bit and for thumbv7em; avg~ without --ext-path an unknown class)"
 }
 
 # fm tier: REPORT-ONLY, NOT in `full`. harness/fm_report.py on the

@@ -853,7 +853,7 @@ vectors are the ones above; the cut, the levels, the taps and the rules of the l
 the tick start, the DSP-loop refusal) apply unchanged. hvcc mode keeps refusing the class. The compiled module defines no
 shim code: it imports these symbols, which the host links from `pdshim.c` and the external's C (a user builds both into
 `libpdlang_ext.a` with `externals/build.sh`; `docs/USER-GUIDE.md` "C externals" has the link line per target, and `-emit-header`
-names the library; the tests build them themselves, `tests/tools/render.sh` and `harness/ext_signal_check.py`):
+names the library; the tests build them themselves, `tests/tools/render.sh`):
 
 | Import | Called | With |
 |---|---|---|
