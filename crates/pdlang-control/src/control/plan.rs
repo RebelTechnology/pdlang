@@ -57,6 +57,35 @@ struct BmcPre {
     line_static: bool,
 }
 
+/// The `-Wunsent-receive` warning's parenthesis for a receive the static schedule keeps inert: the receive has no
+/// outgoing connection (hvcc removes it), or a box that can send to a run-time-chosen name keeps "no sender"
+/// unproven. Where the run-time queue refused the patch, [`unsent_queue_refuses`] replaces it.
+const UNSENT_QUEUE_NOT_TAKEN: &str = "(the run-time control queue does not take it)";
+
+/// The `-Wunsent-receive` parenthesis naming the queue's refusal `cause` (its box first, its `control: ` stage
+/// prefix dropped).
+fn unsent_queue_refuses(cause: &str) -> String {
+    format!(
+        "(the run-time control queue refuses this patch: {})",
+        cause.strip_prefix("control: ").unwrap_or(cause)
+    )
+}
+
+/// The `-Wunsent-receive` warning for receive `i` of `name` that never fires, `why` its parenthesis. A GUI's
+/// generated receive names the GUI box (desugar_gui's body tag).
+fn unsent_receive_warning(patch: &Patch, i: usize, name: &str, why: &str) -> super::Warning {
+    let (cls, at) = recv_label(patch, i);
+    super::Warning::new(
+        super::warn::UNSENT_RECEIVE,
+        at.parse().ok(),
+        format!(
+            "control: `{}` (node {}): receive `{}` has no in-patch sender and is not lowered as a host receiver in \
+             this patch {}, so it never fires",
+            cls, at, name, why
+        ),
+    )
+}
+
 impl ControlPlan {
     /// Build the static schedule for `patch`. `Ok(None)`: the patch has no
     /// control at all (no msg / loadbang / t / del / bng / line~ and no edge into
@@ -596,12 +625,46 @@ impl ControlPlan {
                             Err(format!("{}{}{}", e, QUEUE_REFUSES_IT, cause))
                         }
                         Ok(Some(mut plan)) if plan.queue.is_none() => {
+                            // The receives this plan keeps inert are so because the queue refused the patch: their
+                            // warning names its refusal.
+                            for w in plan.warnings.iter_mut() {
+                                if w.name == super::warn::UNSENT_RECEIVE {
+                                    w.text = w.text.replace(
+                                        UNSENT_QUEUE_NOT_TAKEN,
+                                        &unsent_queue_refuses(&cause),
+                                    );
+                                }
+                            }
                             plan.no_host_input = hostless
                                 .iter()
                                 .filter(|(_, _, sent)| *sent)
                                 .map(|(i, nm, _)| (*i, nm.clone(), cause.clone()))
                                 .collect();
                             Ok(Some(plan))
+                        }
+                        // An unstopped pd-mode `until` the queue refuses, in a patch with no control the static
+                        // schedule builds: the receives nothing sends to are inert all the same (the loop never
+                        // starts), and a plan holding only their warnings says why. Any other refusal there keeps the
+                        // patch's lowering with no plan and no warning.
+                        Ok(None)
+                            if unsent
+                                && cause.contains(super::host::PD_UNTIL_UNSTOPPED_REFUSAL) =>
+                        {
+                            Ok(Some(ControlPlan {
+                                warnings: hostless
+                                    .iter()
+                                    .filter(|(_, _, sent)| !*sent)
+                                    .map(|(i, name, _)| {
+                                        unsent_receive_warning(
+                                            patch,
+                                            *i,
+                                            name,
+                                            &unsent_queue_refuses(&cause),
+                                        )
+                                    })
+                                    .collect(),
+                                ..ControlPlan::default()
+                            }))
                         }
                         other => other,
                     };
@@ -2036,22 +2099,12 @@ impl ControlPlan {
                 .iter()
                 .filter(|(_, name)| !ls_sent.contains(name))
                 .map(|(i, name)| {
-                    // A GUI's generated receive names the GUI box (desugar_gui's body tag).
-                    let (cls, at) = recv_label(patch, *i);
                     // Cycle 93 (B-OP7 (c)): a receive that is lowered as a HOST receiver never gets here (the run-time queue
                     // takes the patch). This plan keeps the receive inert only where the queue does not take it: the receive
                     // has no outgoing connection (hvcc removes it), or an object that can send to a run-time-chosen name keeps
                     // "no sender" unproven, or the queue refuses the patch for another reason (`pdlang dev queue-diag` lists it).
-                    super::Warning::new(
-                        super::warn::UNSENT_RECEIVE,
-                        at.parse().ok(),
-                        format!(
-                            "control: `{}` (node {}): receive `{}` has no in-patch \
-                             sender and is not lowered as a host receiver in this patch (the run-time \
-                             control queue does not take it), so it never fires",
-                            cls, at, name
-                        ),
-                    )
+                    // Where the queue refused the patch, `build_on_stack_lift` puts its refusal in the parenthesis.
+                    unsent_receive_warning(patch, *i, name, UNSENT_QUEUE_NOT_TAKEN)
                 })
                 .collect(),
         }))

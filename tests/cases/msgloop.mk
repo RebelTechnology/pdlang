@@ -11,6 +11,11 @@
 # velocities into `[r nn]` / `[r vel]`. The `-hvcc` rows are judged against hvcc's own C (golden/hvcc/), the `-libpd`
 # / `-pdlang` rows against libpd; every row is exact, trace line-exact.
 
+# msgloop-unstop and msgloop-pipe (the loop refusals, at the end) have no events: their `[r go]` reaches the run-time
+# queue only when exposed.
+RECEIVE_ALL.msgloop-unstop := 1
+RECEIVE_ALL.msgloop-pipe := 1
+
 msgloop-poly-hvcc: golden/hvcc/msgloop-poly.out
 	exact $@ $^
 	trace $@ $^
@@ -129,3 +134,16 @@ msgloop-deepn-libpd msgloop-deepn-pdlang: golden/libpd/msgloop-deepn.out
 msgloop-subcnt-libpd msgloop-subcnt-pdlang: golden/libpd/msgloop-subcnt.out
 	exact $@ $^
 	trace $@ $^
+
+# The loops the run-time queue refuses, named in the patch's terms (docs/DESIGN-control-runtime.md 100.5). Each patch
+# falls back to the static schedule, which keeps its `[r go]` inert: the `-Wunsent-receive` warning names the queue's
+# refusal. msgloop-unstop: `[r go]` -> `[until]` -> a counter, nothing into the until's right inlet: a bang would loop
+# about 4 billion times in Pd, which never returns (so no golden, and no events). msgloop-pipe: a counted `until`
+# (`[4(`) whose body sends each count into a `[pipe 10]`, whose pending messages pdlang cannot bound in a loop.
+
+msgloop-unstop-libpd msgloop-unstop-pdlang:
+	warned $@ $^ '`r` (object 0): receive `go` has no in-patch sender and is not lowered as a host receiver in this patch (the run-time control queue refuses this patch: `until` (object 1): a bang starts a loop that nothing in the patch stops (no path reaches its right inlet)'
+
+msgloop-pipe-libpd msgloop-pipe-pdlang:
+	warned $@ $^ '(the run-time control queue refuses this patch: a counted loop'
+	warned $@ $^ 'body sends into a box whose pending messages (a `pipe`, `delay` or `metro`) or state pdlang cannot bound in a loop: it bounds how many messages each `delay`, `pipe` or `metro` keeps pending only outside a loop), so it never fires'

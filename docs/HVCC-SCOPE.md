@@ -260,10 +260,10 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    and without stealing, a repeated pitch, a note-off of a pitch not held, velocity 0, `stop`, `clear`, `poly 1 1`,
    `poly 64 1`, `poly` and `poly 3` with fewer arguments, two boxes, one inside an abstraction used twice, one fed from
    host parameters and an event) are exact vs hvcc's own C (trace and audio); the libpd and pdlang modes refuse
-   the box as before. A host-fed `poly` whose patch also sends `clear` from a host event is refused by the run-time
-   queue ("the run-time control queue's message chain is nested more than 256 boxes deep here: a synchronous message
-   loop through `f` (node 7340037), entered 48 times, that the queue cannot bound (inside `tabwrite`, node 6291467)":
-   poly.pd's `Clear` counting loop is unrolled, `docs/DESIGN-control-runtime.md` section 86); with `stop` only, or
+   the box as before. A host-fed `poly` whose patch also sends `clear` from a host event was refused by the run-time
+   queue when this was measured (its depth refusal: the message chain nested more than 256 boxes deep in a loop
+   through poly.pd's `f`: poly.pd's `Clear` counting loop is unrolled, `docs/DESIGN-control-runtime.md` section 86;
+   the loop texts now name the user boxes, section 100.5 there); with `stop` only, or
    load-driven, it builds. The notes that follow
    are the measurements that led there. The counting loop is measured, not lowered
    (`harness/testdata/polycount-cycle223/`): fed at load with no signal consumer it already passes (the static
@@ -383,11 +383,10 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
      comparable to shape B (cycles 229-230).
    - **Shape D — the voice-scan spigot loop** (1 `@hv __if` refusal): the per-voice scan fans a `spigot`-gated message
      loop across the N voices, reported then with the single size-or-loop text on the `spigot`'s `@hv __if` (node
-     8388663). With the causes split, the poly probes that still meet it (`tests/patches/vanobj/`
-     `p275g_clear.pd`, hvcc mode) read "the run-time control queue's message chain is nested more than 256 boxes deep
-     here: a synchronous message loop through `f` (node 5242885), entered 46 times, that the queue cannot bound
-     (inside `spigot`, node 4194314)": an unrolled loop, not `MAX_QUEUE_STMTS` (`docs/DESIGN-control-runtime.md`
-     section 86). This is NOT the counting-loop shape the A3 loop path folds (that path is gated to the
+     8388663). With the causes split, the poly probes that met it then (`tests/patches/vanobj/`
+     `p275g_clear.pd`, hvcc mode, which now builds) read the depth refusal (the message chain nested more than 256
+     boxes deep in a loop through poly.pd's `f`, inside its `spigot`): an unrolled loop, not `MAX_QUEUE_STMTS`
+     (`docs/DESIGN-control-runtime.md` section 86). This is NOT the counting-loop shape the A3 loop path folds (that path is gated to the
      WIDENED `pd count` shape only, `qsim.rs` `send_loop`, `qloop_real_tests.rs`); poly's voice scan is a different
      synchronous spigot fan-out that inlines and blows past the cap. Folding it needs a new loop / outline recognition
      (a spigot-gated fan-out across a bounded voice count). Size: comparable to shape A (cycles 223-228). The two

@@ -1294,7 +1294,11 @@ pdlang's rule, from the cycle that added each part:
   store`, no `s` whose right inlet is connected, every `s` / `;` name readable) or the receive stays refused. A patch the queue
   does not take keeps the inert lowering of cycle 52, now with the warning "is not lowered as a host receiver in this patch (the
   run-time control queue does not take it), so it never fires", and a refusal gets `; the run-time control queue refuses it:
-  <cause>` appended. On the render ABI (`pdlang_render`, no host input) such a receive never fires and the build warns, once per
+  <cause>` appended. Where the queue refused the patch, the warning's parenthesis is its refusal, its box first: "(the
+  run-time control queue refuses this patch: `until` (object 1): a bang starts a loop that nothing in the patch stops
+  ...)"; the other causes (the receive has no outgoing connection, a box can send to a run-time-chosen name) keep "does
+  not take it". A patch the static schedule finds no control in keeps no plan and no warning, except one whose refusal
+  is the unstopped `until` (section 100.4 S6), which gets a plan holding only the warnings. On the render ABI (`pdlang_render`, no host input) such a receive never fires and the build warns, once per
   name.
 - **Cycle 94 (B102): a receive that HAS an in-patch sender is a host receiver too.** hvcc delivers the host message to it (judge
   93's j93e printed `P: 4`, `P: 2`; pdlang dropped the second). An in-patch `s` calls the receivers' code synchronously (HA01
@@ -5230,7 +5234,7 @@ in a sub-patch, a sub-patch in an abstraction, two instances in reverse file ord
 a `metro` in an instance on the queue): `exact` + `trace` (`jp_root`: `trace-value`, its printed `$0` numbers) vs
 libpd in both pd modes, 24 of 24, each row's trace failing on the base.
 
-## 100. Synchronous message loops of the OWL library (G6; a design, steps S1, S2, S3, S4, S4h and S5 built)
+## 100. Synchronous message loops of the OWL library (G6; a design, steps S1, S2, S3, S4, S4h, S5 and S6 built)
 
 Five OWL PatchLibrary patches stop at a synchronous message loop: a box whose output reaches the same box again
 within one message, as Pd's nested method calls. This section says what each loop is, what Pd does with it, and how
@@ -5351,14 +5355,14 @@ iterations are not nested (`src/x_connective.c` :1235-1251 loop over `outlet_ban
   host): `expand::pd_until_tmpl` keeps the count in an f32 `[f]` decremented by `[- 1]` from -1 after a bang; at
   -16777216 the decrement rounds back to -16777216, so the count never reaches 0 and the built loop never ends in
   the audio callback. Pd's `until_bang` counts an `int` down from -1, about 2^32 iterations (past `INT_MIN`, undefined
-  in C, which wraps in practice): Pd does not return for those 2^32 iterations either. A bang into an `until` whose body has no path
-  to its right inlet (`until_bang2`) and no box that stops it is refused (100.5's text); one with such a path builds
-  as today.
+  in C, which wraps in practice): Pd does not return for those 2^32 iterations either. In the pd modes a bang into an
+  `until` whose body has no path to its right inlet (`until_bang2`) and no box that stops it is refused (100.5's text,
+  built by S6); one with such a path, or a count, builds as before. hvcc mode keeps hvcc's `until`.
 - **A receive dropped because the queue refused the patch** (`pmsgloop_chip`, `pmsgloop_ureent`): a patch with no
   timing class falls back to the static schedule, which keeps the host receive inert with `-Wunsent-receive` and
-  compiles; Pd prints 116 and 10 lines where pdlang prints none. The warning (`plan.rs`, `UNSENT_RECEIVE`) is to name
-  the queue's refusal after its text ("... so it never fires: the run-time control queue refuses this patch: <its
-  refusal>"), so the user sees the loop.
+  compiles; Pd prints 116 and 10 lines where pdlang prints none. The warning (`plan.rs`, `UNSENT_RECEIVE`) names the
+  queue's refusal in its parenthesis ("(the run-time control queue refuses this patch: <its refusal>), so it never
+  fires", S6), so the user sees the loop.
 
 ### 100.4 Build steps
 
@@ -5519,14 +5523,32 @@ S4. Each is one task of about 100-150 Worker tool calls; the rows are a new `tes
   200 bytes past OWL2's patch region): it needs the cap as a smaller limit on thumbv7em (the test's 1000 a
   per-target constant the driver passes the control layer), its `docs/DESIGN-compat.md` row, and hvcc mode's cap
   with no post. Evidence: the loop repo's `.10km/evidence/cycle375-worker1-lcdqukh6/`.
-- **S6 `loopdiag`: the refusal texts of 100.5.** DoD: (1) each text of 100.5's table as written there (an
-  interface change this step is allowed), with its test in `control/qsize_causes_tests.rs`; (2) the unstopped
-  `until` refusal (100.3), unit test and a suite row that checks the error; (3) `-Wunsent-receive` names the queue's
-  refusal; (4) `harness/blockers.py --queue` on the five patches shows the new texts. Owned: `control/host.rs`,
-  `control/sim.rs` (`LOOP_ANALYSIS_REFUSAL`), `control/qsim.rs` (`depth_refusal`), `control/bounds.rs` (the two
-  refusal sites), `control/plan.rs` (the warning), `control/expand.rs` (`pd_until_tmpl`'s stop check),
-  `control/qsize_causes_tests.rs`, `tests/patches/msgloop/`, `tests/cases/msgloop.mk`. Overlaps backlog c143ac60:
-  that item's `diag_refs_tests` change is its own.
+- **S6 `loopdiag`: the refusal texts of 100.5. Built.** The loop texts name the patch's boxes. `QSim::loop_refusal`
+  (`QUEUE_LOOP_REFUSAL`, hvcc mode's unbounded re-entry: `` `+` (node 3): its output reaches it again through `f`
+  (node 2) before it has finished, a synchronous message loop the run-time control queue cannot build ... ``) names
+  the user box of the header (a library box's user object, `origin`) and the user box whose send re-entered it last
+  (`ActiveKey::back`); `QSim::depth_refusal` names the user box entered most often on the send path (an expansion's
+  boxes in a row are one entry) and the nearest other user box before its last entry, `... and pdlang cannot bound how
+  often (a synchronous message loop): the run-time control queue's message chain is nested more than 256 boxes deep
+  here`, with no count (msgloop-karlk with a `[pipe 5]` in its loop, the pd modes: `metro` re-entered through
+  `[bang(`); the driver prints each `(node N)` as the box's `object N` in its canvas. `LOOP_ANALYSIS_REFUSAL` says
+  what the patch does, `a counted loop's body sends into a box whose pending messages (a `pipe`, `delay` or `metro`)
+  or state pdlang cannot bound in a loop: it bounds <what> only outside a loop`, each caller's analysis name mapped
+  to what it bounds by `sim.rs`' `LOOP_ANALYSIS_WHAT`. In the pd modes a bang that reaches a pd-mode `until`'s `[-1(`
+  (`expand::pd_until_tmpl`) is refused when nothing can stop the loop (`QSim::pd_until_unstopped`: no message out of
+  the expansion's boxes reaches its `[0(` stop through connections and `s` / `r` buses, and no box on the way sends
+  to a run-time name or is a GUI), with 100.5's text; hvcc mode is unchanged. A patch whose queue refusal leaves its
+  host receive inert says so in `-Wunsent-receive` (`plan.rs` `unsent_queue_refuses`; a patch with no other control,
+  as `msgloop-unstop`, gets a plan holding only that warning). The driver's `message-loop` code holds the new texts
+  (`codes.rs`). `harness/blockers.py --queue --bin "<pdlang> --host-receive-all"` shows the until's and the pipe's
+  texts on the two probes in the pd modes (hvcc mode: backlog d765891c's internal error); the five library patches
+  compile in every mode as at the base. Unit tests `control/qsize_causes_tests.rs` (each text on a shape that reaches
+  it, a scan of every loop text for `node `, `analysis`, `.rs`, `@hv`, the unstopped `until` refused in the pd modes
+  and built with a count, a `[sel]` stop, a `[bang(` stop and a stop through a send). Rows `msgloop-unstop` and
+  `msgloop-pipe` (`-libpd` / `-pdlang`, `warned` on the warning's new text). The `QUEUE_LOOP_REFUSAL` text is
+  pinned on an hvcc-mode shape only: no pd-mode shape was found that reaches it (the pd modes build every re-entry
+  since S4 / S5); the depth text is reached in every mode. Not built: 100.5's PolySequer and FmDronePoly wanted
+  texts (both patches build; the first needs `QStmt::Loop` to carry its header's node) and 100.3's arm-target cap. Evidence: the loop repo's `.10km/evidence/cycle376-worker1-s7q73nhe/`.
 
 ### 100.5 Refusal texts that name Rust files or internal nodes (backlog c143ac60)
 
@@ -5544,10 +5566,12 @@ canvas, as the driver's `note: object N is [...]` line already does; the cause f
 | probes `karlk`, `tgl`, `ureent` | pd modes: none since S4 (they compile). Before S4, and hvcc mode's `QUEUE_LOOP_REFUSAL` still: `` `t` (object 19) `` / `` `@hv __if` (node 34) ``: `a synchronous message loop through this box ... that is not a bounded tail loop` (the box is one pdlang added) | the user box the loop re-enters (`f`, `tgl`, `until`) with the box that sends it back (gone after S4) |
 | an unstopped `until` | builds, never ends at run time (100.3) | `` `until` (object N): a bang starts a loop that nothing in the patch stops (no path reaches its right inlet); Pd runs it about 4 billion times, which stops the audio; send it a count, or connect a stop to its right inlet `` |
 
-The depth text's "node" names come from `QSim::depth_refusal` (`qsim.rs`), which prints `Node::index` (canvas id
-times `SUB_BASE` plus the ordinal, or a hidden node a desugar or expansion pass added) where the driver's `object N`
-note reads the canvas; the static-route preface (`` `float` (node 1): value computation is not modelled ... ``)
-comes before the cause in Karl, the order c143ac60 asks to reverse.
+The "Today" column is what the texts read before S6. The depth text's "node" names came from `QSim::depth_refusal`
+(`qsim.rs`), which printed `Node::index` (canvas id times `SUB_BASE` plus the ordinal, or a hidden node a desugar or
+expansion pass added); since S6 it and the loop text name a library or value box's expansion by its user object, which
+the driver prints as `object N` in its canvas (a box a desugar pass adds, which has no user object, the driver prints
+as `a box the compiler adds`). The static-route preface (`` `float` (node 1): value computation is not
+modelled ... ``) came before the cause in Karl, the order c143ac60 asks to reverse; Karl now builds.
 
 ### 100.6 41edaf8c's points
 

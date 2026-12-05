@@ -47,6 +47,9 @@ pub(crate) const RULES: &[Rule] = &[
         code: "message-loop",
         texts: &[
             "message chain is nested more than 256 boxes deep",
+            "a synchronous message loop the run-time control queue cannot build",
+            "a counted loop's body sends into a box whose pending messages",
+            "a bang starts a loop that nothing in the patch stops",
             "control message recursion (a message loop)",
             "while its own output is still being propagated (a feedback path)",
             "whose loop no bang into the right inlet stops",

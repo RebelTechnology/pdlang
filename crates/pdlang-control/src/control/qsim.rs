@@ -1,8 +1,8 @@
 //! Run-time queue path: the evaluator `QSim` that builds the dispatch program.
 
 use super::host::{
-    PD_NBX_SET_REFUSAL, QUEUE_DEPTH_REFUSAL, QUEUE_FLAT_STMTS_REFUSAL, QUEUE_LOOP_REFUSAL,
-    QUEUE_TARGETS_REFUSAL,
+    PD_NBX_SET_REFUSAL, PD_UNTIL_UNSTOPPED_REFUSAL, QUEUE_DEPTH_REFUSAL, QUEUE_FLAT_STMTS_REFUSAL,
+    QUEUE_LOOP_REFUSAL, QUEUE_TARGETS_REFUSAL,
 };
 use super::prims::{PD_LIST_FROMSYM, PD_LIST_SYM_QUEUE_REFUSAL, PD_LIST_TOSYM};
 use super::symvals::{
@@ -535,6 +535,9 @@ pub(super) struct ActiveKey {
     /// add to [`StkState::calls`] (0 on its first run): one more parameter of the procedure, carried by its loop.
     /// Each outlet call generated inside tests it against [`PD_STACKITER`].
     sd: Option<u32>,
+    /// The box whose send re-entered this header last (the send path's innermost entry then), which a loop
+    /// refusal names as the box that sends the message back ([`QSim::loop_refusal`]).
+    back: Option<usize>,
 }
 
 /// Does every path through `body` make a nested call of the procedure `level` out ([`QStmt::CallSelf`]): one in its
@@ -1751,7 +1754,7 @@ impl<'a> QSim<'a> {
                             a.flat = true;
                         }
                     }
-                    return Err(cerr(self.node(node)?, QUEUE_LOOP_REFUSAL));
+                    return Err(self.loop_refusal(node, self.active.last().map(|a| a.node)));
                 }
                 p
             }
@@ -1997,7 +2000,9 @@ impl<'a> QSim<'a> {
                 }
                 _ => None,
             };
+            let back = self.active.last().map(|a| a.node);
             let a = &mut self.active[i];
+            a.back = back;
             a.recurs += 1;
             a.nests |= grow > 0;
             let s = if a.gid != 0 {
@@ -2112,7 +2117,7 @@ impl<'a> QSim<'a> {
             {
                 // Pd's count grows each time round, or a procedure nests: generated again with the count.
                 if !self.loop_rollback_keyed(&snap, true) {
-                    return Ok(Some(Err(cerr(self.node(node)?, QUEUE_LOOP_REFUSAL))));
+                    return Ok(Some(Err(self.loop_refusal(node, at.key.back))));
                 }
                 return self.send_loop(node, inlet, msg, out, depth, true);
             }
@@ -2126,7 +2131,7 @@ impl<'a> QSim<'a> {
                         self.loop_rollback_keyed(&snap, true);
                         Err(e)
                     }
-                    None => Err(cerr(self.node(node)?, QUEUE_LOOP_REFUSAL)),
+                    None => Err(self.loop_refusal(node, at.key.back)),
                 }));
             }
             let params: Vec<u32> = at
@@ -2168,7 +2173,7 @@ impl<'a> QSim<'a> {
         if at.outer_recurs || !body_tail_recur_ok(&body) {
             // A recursion to an outer header from inside this loop (its `Recur` would jump to this header), or a
             // non-tail recursion, cannot be a bounded loop.
-            return Ok(Some(Err(cerr(self.node(node)?, QUEUE_LOOP_REFUSAL))));
+            return Ok(Some(Err(self.loop_refusal(node, at.key.back))));
         }
         // The carried locals are the run-time float parameters of the key's message (the count), in order.
         let carried_locals: Vec<u32> = wmsg
@@ -2274,6 +2279,7 @@ impl<'a> QSim<'a> {
             calls: stk(|s| s.calls),
             nests: false,
             sd,
+            back: None,
         };
         let at = self.active.len();
         let outer_before: u32 = self.active.iter().map(|a| a.recurs).sum();
@@ -2389,37 +2395,185 @@ impl<'a> QSim<'a> {
         true
     }
 
+    /// The user's box `node` is made from, as (node, class): a library or value box's user object (`origin`), else
+    /// the box itself. The driver prints the node as the box's `object N` in its canvas.
+    fn user_box(&self, node: usize) -> Option<(usize, String)> {
+        match self.origin.get(&node) {
+            Some((org, on)) => Some((*org, on.clone())),
+            None => self.node(node).ok().map(|m| (m.index, m.name.clone())),
+        }
+    }
+
+    /// `` `f` (node 2): its output reaches it again through `+` (node 3) before it has finished `` for a loop that
+    /// re-enters the user box of `node`, sent back by the user box of `back` (left out when it is the same box or
+    /// unknown): the head of a loop refusal.
+    fn loop_head(&self, node: usize, back: Option<usize>) -> String {
+        let (idx, name) = self
+            .user_box(node)
+            .unwrap_or_else(|| (node, String::from("(unknown)")));
+        let through = match back.and_then(|b| self.user_box(b)) {
+            Some((b, bn)) if b != idx => format!(" through `{}` (node {})", bn, b),
+            _ => String::new(),
+        };
+        format!(
+            "control: `{}` (node {}): its output reaches it again{} before it has finished",
+            name, idx, through
+        )
+    }
+
+    /// [`QUEUE_LOOP_REFUSAL`] for a loop whose header is `node`, re-entered by `back` ([`ActiveKey::back`]).
+    fn loop_refusal(&self, node: usize, back: Option<usize>) -> String {
+        format!("{}, {}", self.loop_head(node, back), QUEUE_LOOP_REFUSAL)
+    }
+
     /// [`QUEUE_DEPTH_REFUSAL`] at `n`. When the send path ([`QSim::active`], the loop path's header candidates: every
-    /// send on a real build) enters one box more than once, the text also names the box entered most often (the
-    /// first on the path among equals; a library box's user object, as `send_plain_err` names it) and the count: the
-    /// synchronous message loop the simulator kept unrolling.
+    /// send on a real build) enters one user box more than once (a library box counts as its user object), the text
+    /// names the loop the simulator kept unrolling: the user box entered most often (the first on the path among
+    /// equals) and the user box whose send entered it last. Otherwise it is at `n`'s user box.
     fn depth_refusal(&self, n: &Node) -> String {
+        let users: Vec<Option<usize>> = self
+            .active
+            .iter()
+            .map(|a| self.user_box(a.node).map(|u| u.0))
+            .collect();
+        // A message through a library box's expansion enters several of its boxes in a row: one entry of its user box.
+        let entered = |j: usize| users[j].is_some() && (j == 0 || users[j - 1] != users[j]);
         let mut count: HashMap<usize, usize> = HashMap::new();
-        for a in &self.active {
-            *count.entry(a.node).or_default() += 1;
+        for j in (0..users.len()).filter(|j| entered(*j)) {
+            *count.entry(users[j].expect("entered")).or_default() += 1;
         }
         let mut best: Option<(usize, usize)> = None;
-        for a in &self.active {
-            let k = count[&a.node];
+        for j in (0..users.len()).filter(|j| entered(*j)) {
+            let k = count[&users[j].expect("entered")];
             if k > 1 && best.is_none_or(|(_, bk)| k > bk) {
-                best = Some((a.node, k));
+                best = Some((self.active[j].node, k));
             }
         }
-        let named = best.and_then(|(node, k)| match self.origin.get(&node) {
-            Some((org, on)) => Some((*org, on.clone(), k)),
-            None => self.node(node).ok().map(|m| (m.index, m.name.clone(), k)),
-        });
-        let what = match named {
-            Some((idx, name, k)) => format!(
-                "{}: a synchronous message loop through `{}` (node {}), entered {} times, that the queue cannot bound",
-                QUEUE_DEPTH_REFUSAL, name, idx, k
-            ),
-            None => format!(
-                "{}: a very long chain of boxes, or a synchronous message loop the queue cannot bound",
-                QUEUE_DEPTH_REFUSAL
-            ),
+        match best {
+            Some((node, _)) => {
+                // The last entry of the loop's box on the path, and the nearest other user box before it.
+                let u = self.user_box(node).map(|u| u.0);
+                let last = users.iter().rposition(|x| *x == u).unwrap_or(0);
+                let back = (0..last)
+                    .rev()
+                    .find(|j| users[*j].is_some() && users[*j] != u)
+                    .map(|j| self.active[j].node);
+                format!(
+                    "{}, and pdlang cannot bound how often (a synchronous message loop): {}",
+                    self.loop_head(node, back),
+                    QUEUE_DEPTH_REFUSAL
+                )
+            }
+            None => {
+                let (idx, name) = self
+                    .user_box(n.index)
+                    .unwrap_or_else(|| (n.index, n.name.clone()));
+                format!(
+                    "control: `{}` (node {}): {}: a very long chain of boxes, or a synchronous message loop the \
+                     queue cannot bound",
+                    name, idx, QUEUE_DEPTH_REFUSAL
+                )
+            }
+        }
+    }
+
+    /// Is the libpd / pdlang-mode `until` whose user box is `org` one that nothing in the patch can stop
+    /// (docs/DESIGN-control-runtime.md 100.3 "An `until` nothing stops")? Its stop is the `[0(` its right inlet feeds
+    /// in `expand::pd_until_tmpl`; it is stopped when a message out of any box of its expansion (its loop body and
+    /// what that reaches) can reach that box, following the connections and the `s` / `r` buses. A box on the way
+    /// that may send to a name chosen at run time (an `s` with no plain name or a connected right inlet, a `;` part
+    /// with a `$` target, a `list store`, a `text` / `qlist` sequencer) or a GUI box (its send name) counts as a
+    /// stop, as does an expansion whose stop box is not found.
+    fn pd_until_unstopped(&self, org: usize) -> bool {
+        let mine = |i: &usize| {
+            self.origin
+                .get(i)
+                .is_some_and(|(o, on)| *o == org && on == "until")
         };
-        cerr(n, &what)
+        let boxes: Vec<usize> = self
+            .p
+            .nodes
+            .iter()
+            .map(|n| n.index)
+            .filter(|i| mine(i))
+            .collect();
+        let Some(stop) = boxes.iter().copied().find(|i| {
+            self.p.node(*i).is_some_and(|n| {
+                n.kind == NodeKind::Placeholder && n.name == "msg" && n.body == ["0"]
+            })
+        }) else {
+            return false;
+        };
+        let mut succ: HashMap<usize, Vec<usize>> = HashMap::new();
+        for e in &self.p.edges {
+            succ.entry(e.src_node).or_default().push(e.dst_node);
+        }
+        // The stop box and an expansion box wired into it (the right inlet, where the expansion keeps it as a box):
+        // a connection into one of them from outside the expansion stops the loop.
+        let mut stops: HashSet<usize> = HashSet::from([stop]);
+        stops.extend(
+            boxes
+                .iter()
+                .copied()
+                .filter(|i| succ.get(i).is_some_and(|d| d.contains(&stop))),
+        );
+        let fed_right = |i: usize| {
+            self.p
+                .edges
+                .iter()
+                .any(|e| e.dst_node == i && e.dst_inlet == 1)
+        };
+        let mut seen: HashSet<usize> = HashSet::new();
+        let mut stack = boxes;
+        while let Some(x) = stack.pop() {
+            if !seen.insert(x) {
+                continue;
+            }
+            let Some(n) = self.p.node(x) else {
+                return false;
+            };
+            let runtime_named = match n.kind {
+                NodeKind::Placeholder => n.name != "msg" || n.body.iter().any(|t| t == "\\;"),
+                _ => {
+                    (super::msg::is_send_obj(n)
+                        && (!self.send_name.contains_key(&x) || fed_right(x)))
+                        || super::msg::is_list_store(n)
+                        || matches!(
+                            n.name.as_str(),
+                            "text"
+                                | "qlist"
+                                | "textfile"
+                                | "bng"
+                                | "tgl"
+                                | "nbx"
+                                | "hsl"
+                                | "vsl"
+                                | "hslider"
+                                | "vslider"
+                                | "hradio"
+                                | "vradio"
+                                | "hdl"
+                                | "vdl"
+                                | "knob"
+                                | "vu"
+                                | "cnv"
+                        )
+                }
+            };
+            if runtime_named {
+                return false;
+            }
+            for d in succ.get(&x).into_iter().flatten() {
+                if stops.contains(d) && !mine(&x) {
+                    return false;
+                }
+                stack.push(*d);
+            }
+            if let Some(nm) = self.send_name.get(&x) {
+                stack.extend(self.bus.get(nm).into_iter().flatten().copied());
+            }
+        }
+        true
     }
 
     /// A message into `node`'s `inlet`: the dispatcher. Cycle 160 (w2-sendinner, M8 O7): it tests each object family
@@ -2489,6 +2643,17 @@ impl<'a> QSim<'a> {
             return self.pd_host_load_q(node, n, reads, out, depth);
         }
         if n.kind == NodeKind::Placeholder {
+            // A bang into a pd-mode `until` reaches its expansion's `[-1(` (`expand::pd_until_tmpl`: a count of -1,
+            // a loop until stopped): refused when nothing can stop it.
+            if n.name == "msg" && n.body == ["-1"] && self.pd_until_node(node) {
+                let org = self.origin[&node].0;
+                if self.pd_until_unstopped(org) {
+                    return Err(format!(
+                        "control: `until` (node {}): {}",
+                        org, PD_UNTIL_UNSTOPPED_REFUSAL
+                    ));
+                }
+            }
             return self.send_msg_box(node, n, msg, out, depth);
         }
         let nm = n.name.as_str();

@@ -13,7 +13,10 @@ const CLI: &str = include_str!("../../../../docs/CLI.md");
 /// One refusal text per code, as the compliance suite's refused rows and the PatchLibrary compiles print it (the
 /// `` `object N` `` names are the driver's, as printed).
 const SAMPLES: &[(&str, &str)] = &[
-    ("message-loop", "`tgl` (object 7): the run-time control queue's message chain is nested more than 256 boxes deep here: a synchronous message loop through `tgl` (object 7), entered 22 times, that the queue cannot bound"),
+    ("message-loop", "`metro` (object 1): its output reaches it again through `msg` (object 9) before it has finished, and pdlang cannot bound how often (a synchronous message loop): the run-time control queue's message chain is nested more than 256 boxes deep here"),
+    ("message-loop", "`+` (object 3): its output reaches it again through `f` (object 2) before it has finished, a synchronous message loop the run-time control queue cannot build (it re-enters this box before its last step, or re-enters an enclosing loop)"),
+    ("message-loop", "a counted loop's body sends into a box whose pending messages (a `pipe`, `delay` or `metro`) or state pdlang cannot bound in a loop: it bounds how many messages each `delay`, `pipe` or `metro` keeps pending only outside a loop"),
+    ("message-loop", "`until` (object 1): a bang starts a loop that nothing in the patch stops (no path reaches its right inlet); Pd runs it about 4 billion times, which stops the audio; send it a count, or connect a stop to its right inlet"),
     ("message-loop", "`+` (object 2): control message recursion (a message loop) is not supported"),
     ("undriven-signal-edge", "a control edge into a signal object the queue does not drive: `r` (object 0) outlet 0 -> `hip~` (object 1) inlet 0"),
     ("garray-method", "`msg` (object 52): a `sinesum` message sent to table `waveform1` (Pd's garray method changes the table's points at message time) is not lowered in libpd / pdlang mode (a list and `const` are)"),
