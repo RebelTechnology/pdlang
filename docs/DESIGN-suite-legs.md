@@ -1068,7 +1068,22 @@ uses it), `tests/README.md`. DoD: `ci/run.sh cyclone-ext` passes; `grep -n 'pd_l
 harness/*.py` finds nothing; covdiff of the deleted checks' compiles against the family's rows 0 or explained;
 `gate worker`.
 
-#### Step 16: corpus-suite (section 4's optional step: the corpus rows that are suite patches)
+#### Step 16: corpus-suite (section 4's optional step: the corpus rows that are suite patches) -- built
+
+Built: each of the 92 `tests/patches/vanobj/` patches `harness/corpus.txt` swept has an `-hvcc` row in
+`tests/cases/vanobj.mk` vs hvcc's own C (`exact`, `trace`, `fma`, the `hvfsig` rows' checks, one block after each
+of the p292, p296, p303, p314 and p316 row lists), with its derived `-hvcc-wasm32` and `-hvcc-thumbv7em` rows: 276
+rows, 736 checks, every one exact at the suite's 64-frame host calls, so none takes `snr` or a `deviations.tsv`
+line; `golden-wasm-check` holds that hvcc's emcc build reproduces each of the 92 native goldens. The 92 lines and
+their 16 comment lines are gone from the corpus (sweep_quick passes on its 266 rows left). pdref's baselines held none of
+them (their libpd bar is the `-libpd` / `-pdlang` rows'), so they are unchanged and pdref-gate reports `missing=0`.
+covdiff of the 92 rows' sweep compiles (`-c` and the six emits) against the 276 rows' lcov: 174 lines, every one
+on a path no suite row builds: the render ABI (`Abi::Render`'s `build_module_from_graph_opts`, the render block
+loop in `bgm_finish` and `emit_block_loop`, `entry_alloca`'s state slots, the render-ABI queue branches of
+`bgm_plans`, `queue_init.rs` and `rt.rs`), `emit_object`'s ARM emit for a CPU (`emit_arm_object_cpu`, the
+`render-emit-*-arm` commands) and `pdparse::dump`. The corpus rows left still reach every one:
+`r50_07_tabread_in_queue` 171 of them, `pc223e_n8_sig` the other three (`build.rs` `bgm_plans`, `entry_alloca`,
+`pdparse::dump`).
 
 Facts: 92 lines of `harness/corpus.txt` (from `:250`) are `tests/patches/vanobj/` patches; each has `-libpd` /
 `-pdlang` rows vs libpd, and the `-hvcc` rows of those with an hvcc golden derive `-wasm32` and `-thumbv7em`; the

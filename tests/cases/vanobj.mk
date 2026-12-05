@@ -3183,6 +3183,84 @@ p292l_unfed_f-libpd p292l_unfed_f-pdlang: golden/libpd/p292l_unfed_f.out
 	exact $@ $^
 	trace $@ $^
 
+# The p291 / p292 patches hvcc builds, hvcc mode vs hvcc's own C (golden/hvcc/): audio `exact`, the trace line-exact,
+# and `fma`, the fused multiply-add and fast-math bars, each also on wasm32 and thumbv7em (the derived rows;
+# tests/README.md "The forms sig leg in the suite").
+p291a_f_sig-hvcc: golden/hvcc/p291a_f_sig.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p291c_i_sig-hvcc: golden/hvcc/p291c_i_sig.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p291d_int_sig_neg-hvcc: golden/hvcc/p291d_int_sig_neg.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p291e_f_osc_left-hvcc: golden/hvcc/p291e_f_osc_left.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p291f_f_osc_right-hvcc: golden/hvcc/p291f_f_osc_right.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p291g_f_mul_right-hvcc: golden/hvcc/p291g_f_mul_right.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p291i_f_arg_bang-hvcc: golden/hvcc/p291i_f_arg_bang.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p291j_i_arg_bang-hvcc: golden/hvcc/p291j_i_arg_bang.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p292a_right_then_bang-hvcc: golden/hvcc/p292a_right_then_bang.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p292c_f_counter-hvcc: golden/hvcc/p292c_f_counter.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p292d_i_counter-hvcc: golden/hvcc/p292d_i_counter.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p292e_two_sends_fanout-hvcc: golden/hvcc/p292e_two_sends_fanout.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p292h_binop_chain-hvcc: golden/hvcc/p292h_binop_chain.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p292j_int_zero_neg-hvcc: golden/hvcc/p292j_int_zero_neg.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p292l_unfed_f-hvcc: golden/hvcc/p292l_unfed_f.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
 # p295: `sel` / `select`, `route`, `spigot` and `moses` fed from `loadbang` that reach a signal object on the static
 # loadbang schedule: `sig~`, an `osc~` inlet, a `*~` right inlet; matching and rejected floats, the thresholds.
 p295a_sel_match_sig-libpd p295a_sel_match_sig-pdlang: golden/libpd/p295a_sel_match_sig.out
@@ -3279,6 +3357,124 @@ p296k_route_bang_rejects-libpd p296k_route_bang_rejects-pdlang: golden/libpd/p29
 p296l_chain_f_moses_sel_spigot-libpd p296l_chain_f_moses_sel_spigot-pdlang: golden/libpd/p296l_chain_f_moses_sel_spigot.out
 	exact $@ $^
 	trace $@ $^
+
+# The p295 / p296 patches hvcc builds, hvcc mode vs hvcc's own C, checked as the p291 / p292 hvcc rows are. hvcc's
+# `sel` / `route` ignore their right inlet and match a float by its bits, so p296a, p296b and p296h take the reject
+# outlet here and the case outlet in Pd.
+p295a_sel_match_sig-hvcc: golden/hvcc/p295a_sel_match_sig.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p295b_sel_reject_sig-hvcc: golden/hvcc/p295b_sel_reject_sig.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p295c_select_reject_osc-hvcc: golden/hvcc/p295c_select_reject_osc.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p295d_route_match_osc_phase-hvcc: golden/hvcc/p295d_route_match_osc_phase.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p295e_route_list_rest_osc-hvcc: golden/hvcc/p295e_route_list_rest_osc.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p295f_route_reject_sig-hvcc: golden/hvcc/p295f_route_reject_sig.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p295g_spigot_open_mul_right-hvcc: golden/hvcc/p295g_spigot_open_mul_right.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p295h_spigot_closed_sig-hvcc: golden/hvcc/p295h_spigot_closed_sig.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p295i_moses_below_sig-hvcc: golden/hvcc/p295i_moses_below_sig.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p295j_moses_above_osc-hvcc: golden/hvcc/p295j_moses_above_osc.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p295k_moses_at_threshold-hvcc: golden/hvcc/p295k_moses_at_threshold.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p296a_sel_right_inlet_sets_case-hvcc: golden/hvcc/p296a_sel_right_inlet_sets_case.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p296b_route_right_inlet_sets_case-hvcc: golden/hvcc/p296b_route_right_inlet_sets_case.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p296c_sel_cases_middle-hvcc: golden/hvcc/p296c_sel_cases_middle.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p296d_sel_cases_reject-hvcc: golden/hvcc/p296d_sel_cases_reject.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p296e_spigot_right_inlet_opens-hvcc: golden/hvcc/p296e_spigot_right_inlet_opens.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p296f_spigot_open_pass_close_block-hvcc: golden/hvcc/p296f_spigot_open_pass_close_block.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p296g_moses_right_inlet-hvcc: golden/hvcc/p296g_moses_right_inlet.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p296h_sel_zero_matches_minus_zero-hvcc: golden/hvcc/p296h_sel_zero_matches_minus_zero.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p296i_fanout_two_classes_one_sig-hvcc: golden/hvcc/p296i_fanout_two_classes_one_sig.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p296j_route_two_cases_list-hvcc: golden/hvcc/p296j_route_two_cases_list.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p296k_route_bang_rejects-hvcc: golden/hvcc/p296k_route_bang_rejects.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p296l_chain_f_moses_sel_spigot-hvcc: golden/hvcc/p296l_chain_f_moses_sel_spigot.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
 
 # p302: `clip`, `mtof`, `ftom`, `dbtopow`, `dbtorms`, `powtodb`, `rmstodb`, `change` and `swap` fed from `loadbang` that
 # reach a signal object on the static loadbang schedule: `sig~`, an `osc~` frequency, a `*~` right inlet.
@@ -3412,6 +3608,164 @@ p303o_chain_clip_mtof_change_swap-libpd p303o_chain_clip_mtof_change_swap-pdlang
 p303p_fanout_clip_mtof_one_sig-libpd p303p_fanout_clip_mtof_one_sig-pdlang: golden/libpd/p303p_fanout_clip_mtof_one_sig.out
 	exact $@ $^
 	trace $@ $^
+
+# The p302 / p303 patches hvcc builds, hvcc mode vs hvcc's own C, checked as the p291 / p292 hvcc rows are. p303d has
+# no hvcc row: hvcc's `mtof` (libs/pd/mtof.pd) has no clamp, so `mtof 1600` overflows to inf there and the render is
+# non-finite (Pd clamps at 1499).
+p302a_clip_hi_sig-hvcc: golden/hvcc/p302a_clip_hi_sig.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p302b_clip_lo_osc-hvcc: golden/hvcc/p302b_clip_lo_osc.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p302c_clip_pass_mul_right-hvcc: golden/hvcc/p302c_clip_pass_mul_right.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p302d_mtof_osc-hvcc: golden/hvcc/p302d_mtof_osc.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p302e_mtof_floor_sig-hvcc: golden/hvcc/p302e_mtof_floor_sig.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p302f_mtof_fraction_mul_right-hvcc: golden/hvcc/p302f_mtof_fraction_mul_right.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p302g_ftom_sig-hvcc: golden/hvcc/p302g_ftom_sig.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p302h_ftom_osc-hvcc: golden/hvcc/p302h_ftom_osc.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p302i_dbtorms_mul_right-hvcc: golden/hvcc/p302i_dbtorms_mul_right.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p302j_rmstodb_sig-hvcc: golden/hvcc/p302j_rmstodb_sig.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p302k_dbtopow_mul_right-hvcc: golden/hvcc/p302k_dbtopow_mul_right.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p302l_powtodb_osc-hvcc: golden/hvcc/p302l_powtodb_osc.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p302m_change_sig-hvcc: golden/hvcc/p302m_change_sig.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p302n_change_osc-hvcc: golden/hvcc/p302n_change_osc.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p302o_swap_left_osc-hvcc: golden/hvcc/p302o_swap_left_osc.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p302p_swap_right_mul_right-hvcc: golden/hvcc/p302p_swap_right_mul_right.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p303a_clip_lo_above_hi_sig-hvcc: golden/hvcc/p303a_clip_lo_above_hi_sig.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p303b_clip_right_inlets_then_bang-hvcc: golden/hvcc/p303b_clip_right_inlets_then_bang.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p303c_clip_bang_repeats_stored-hvcc: golden/hvcc/p303c_clip_bang_repeats_stored.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p303e_ftom_negative_floor-hvcc: golden/hvcc/p303e_ftom_negative_floor.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p303f_rmstodb_powtodb_floor-hvcc: golden/hvcc/p303f_rmstodb_powtodb_floor.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p303g_dbtorms_clamp_rmstodb-hvcc: golden/hvcc/p303g_dbtorms_clamp_rmstodb.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p303h_dbtopow_dbtorms_floor-hvcc: golden/hvcc/p303h_dbtopow_dbtorms_floor.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p303i_dbtopow_round_trip-hvcc: golden/hvcc/p303i_dbtopow_round_trip.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p303j_change_drops_repeat-hvcc: golden/hvcc/p303j_change_drops_repeat.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p303k_change_bang_outputs_stored-hvcc: golden/hvcc/p303k_change_bang_outputs_stored.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p303l_change_arg_drops_equal-hvcc: golden/hvcc/p303l_change_arg_drops_equal.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p303m_swap_right_then_bang-hvcc: golden/hvcc/p303m_swap_right_then_bang.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p303n_swap_bang_first-hvcc: golden/hvcc/p303n_swap_bang_first.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p303o_chain_clip_mtof_change_swap-hvcc: golden/hvcc/p303o_chain_clip_mtof_change_swap.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p303p_fanout_clip_mtof_one_sig-hvcc: golden/hvcc/p303p_fanout_clip_mtof_one_sig.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
 
 # p306: extra words after a send / receive name, which Pd never reads and the pd modes drop with an `extra-arguments`
 # warning: `s` / `send` / `r` / `receive` on the static schedule and on the run-time queue (a `del`, a `metro` counter),
@@ -3599,7 +3953,7 @@ p312j_dead_send-libpd p312j_dead_send-pdlang: golden/libpd/p312j_dead_send.out
 # p314: `pack` / `unpack` with float slots fed from `loadbang` that reach a signal object on the static loadbang
 # schedule: unpack's right-to-left outlets, a truncated and a short list, pack's right inlets, a bang, a spread list,
 # the default slots, chains through both into `sig~`, an `osc~` frequency, a `*~` right inlet; `pack 0 50` into `line~`
-# (the run-time queue's). The hvcc-mode rows of these shapes are harness/corpus.txt's.
+# (the run-time queue's). Their hvcc-mode rows follow the p314 rows below.
 p314a_unpack_right_sig-libpd p314a_unpack_right_sig-pdlang: golden/libpd/p314a_unpack_right_sig.out
 	exact $@ $^
 	trace $@ $^
@@ -3667,6 +4021,93 @@ p314p_pack_line_ramp-libpd p314p_pack_line_ramp-pdlang: golden/libpd/p314p_pack_
 p314q_pack_unpack_sig_and_osc-libpd p314q_pack_unpack_sig_and_osc-pdlang: golden/libpd/p314q_pack_unpack_sig_and_osc.out
 	exact $@ $^
 	trace $@ $^
+
+# The p314 patches, hvcc mode vs hvcc's own C, checked as the p291 / p292 hvcc rows are (hvcc's `unpack` fans out to
+# its last `__slice` first, as Pd's outlets go right to left).
+p314a_unpack_right_sig-hvcc: golden/hvcc/p314a_unpack_right_sig.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p314b_unpack_left_osc-hvcc: golden/hvcc/p314b_unpack_left_osc.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p314c_unpack_mul_right-hvcc: golden/hvcc/p314c_unpack_mul_right.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p314d_unpack_order_into_plus-hvcc: golden/hvcc/p314d_unpack_order_into_plus.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p314e_unpack_order_last_wins-hvcc: golden/hvcc/p314e_unpack_order_last_wins.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p314f_unpack_float-hvcc: golden/hvcc/p314f_unpack_float.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p314g_unpack_long_list_truncated-hvcc: golden/hvcc/p314g_unpack_long_list_truncated.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p314h_unpack_short_list_right_silent-hvcc: golden/hvcc/p314h_unpack_short_list_right_silent.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p314i_pack_right_then_left_sig-hvcc: golden/hvcc/p314i_pack_right_then_left_sig.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p314j_pack_unpack_osc-hvcc: golden/hvcc/p314j_pack_unpack_osc.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p314k_pack_bang_outputs_stored-hvcc: golden/hvcc/p314k_pack_bang_outputs_stored.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p314l_pack_list_spreads-hvcc: golden/hvcc/p314l_pack_list_spreads.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p314m_pack_default_two_slots-hvcc: golden/hvcc/p314m_pack_default_two_slots.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p314n_pack_long_list_truncated-hvcc: golden/hvcc/p314n_pack_long_list_truncated.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p314o_unpack_into_pack_order-hvcc: golden/hvcc/p314o_unpack_into_pack_order.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p314p_pack_line_ramp-hvcc: golden/hvcc/p314p_pack_line_ramp.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p314q_pack_unpack_sig_and_osc-hvcc: golden/hvcc/p314q_pack_unpack_sig_and_osc.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
 
 # p316: `list append` / `prepend` / `split` / `trim` / `length` and `[list <float>...]` fed from `loadbang` that reach a
 # signal object on the static loadbang schedule: Pd's creation arguments, the right inlets, split's three outlets (a
@@ -3746,6 +4187,38 @@ p316r_split_three_outlets-libpd p316r_split_three_outlets-pdlang: golden/libpd/p
 p316s_list_chain_osc-libpd p316s_list_chain_osc-pdlang: golden/libpd/p316s_list_chain_osc.out
 	exact $@ $^
 	trace $@ $^
+
+# The p316 patches hvcc compiles with Pd's meaning, hvcc mode vs hvcc's own C, checked as the p291 / p292 hvcc rows
+# are; a creation argument, which hvcc drops, and a bang into `split` / `length` keep their refusals in hvcc mode.
+p316b_append_noarg_osc-hvcc: golden/hvcc/p316b_append_noarg_osc.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p316c_append_right_then_bang_mul-hvcc: golden/hvcc/p316c_append_right_then_bang_mul.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p316e_prepend_right_osc-hvcc: golden/hvcc/p316e_prepend_right_osc.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p316k_split_noarg_mul-hvcc: golden/hvcc/p316k_split_noarg_mul.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p316l_trim_sig-hvcc: golden/hvcc/p316l_trim_sig.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
+
+p316m_length_osc-hvcc: golden/hvcc/p316m_length_osc.out
+	exact $@ $^
+	trace $@ $^
+	fma $@ $^
 
 # p322: a bare `osc~` (no creation argument): frequency 0 and phase 0 until a float sets it: unconnected (DC 1), set at
 # load by a message, through `unpack`'s left outlet, a nameless `floatatom` or `[f]`, its phase only, both, two bare
