@@ -61,10 +61,6 @@
 #                     # tests + probes) x native/wasm/ARM x mul/ctx vs both oracles. `full` runs the --quick
 #                     # form. Extra args are ADDED to the defaults (--jobs 4 unless you pass --jobs); prints
 #                     # the wall time.
-#   ci/run.sh sweep-neg [sweep.py args]
-#                     # cargo build, then sweep.py --quick on the NEGATIVE corpus harness/corpus-negative.txt in
-#                     # expectation mode: PASS iff exactly the `expect=fail` rows fail the SNR bar and every
-#                     # identity control passes
 #   ci/run.sh tests   # GATED, also a leg of `full`: the compliance test suite, make -C tests validate check
 #                     # (tests/README.md; expr~, fexpr~, control expr, Pd's table signal objects and the built-in
 #                     # C externals in libpd / pdlang mode are its tests/cases/sigexpr.mk, fexpr.mk, ctlexpr.mk,
@@ -330,35 +326,7 @@ sweep () {
   say "sweep tier: PASS (every corpus row passes the bar)"
 }
 
-# sweep-neg tier: the NEGATIVE corpus harness/corpus-negative.txt at --quick. sweep.py runs in
-# EXPECTATION MODE (rows marked `expect=fail`): exit 0 iff exactly the expected rows fail the SNR
-# bar and every identity control passes. Extra args are ADDED (--jobs 4 kept unless given; a
-# later --corpus FILE replaces the default).
-sweep_neg () {
-  local t0 rc
-  t0=$(date +%s)
-  versions
-  cd "$SRC" || fail "cannot cd to $SRC"
-  say "cargo build"
-  cargo build || fail "cargo build failed"
-  BIN="$CARGO_TARGET_DIR/debug/pdlang"
-  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
-  cd "$ROOT" || fail "no repo root"
-  local args=("$@") a has_jobs=0
-  for a in "$@"; do
-    case "$a" in --jobs|--jobs=*) has_jobs=1 ;; esac
-  done
-  [ $has_jobs -eq 1 ] || args=(--jobs 4 "${args[@]}")
-  say "sweep-neg: harness/sweep.py --corpus harness/corpus-negative.txt --quick ${args[*]}"
-  python3 "$HARNESS/sweep.py" --bin "$BIN" --corpus "$HARNESS/corpus-negative.txt" --quick \
-    --out "$SCRATCH_DIR/pdlang_sweep_neg" "${args[@]}"
-  rc=$?
-  echo "sweep-neg tier wall time: $(( $(date +%s) - t0 )) s"
-  [ $rc -eq 0 ] || fail "sweep-neg: the negative corpus did not fail exactly as expected (sweep.py rc=$rc; UNEXPECTED rows listed above)"
-  say "sweep-neg tier: PASS (exactly the expected rows fail; every identity control passes)"
-}
-
-# pdcheck: harness/pdcheck.py compiles every patch of corpus.txt and corpus-negative.txt, and the
+# pdcheck: harness/pdcheck.py compiles every patch of corpus.txt, and the
 # patches of the compliance suite's hvcc-mode `refused` rows (tests/cases/hvrefused.mk), with -fcompat=libpd (or --compat's mode) through the driver (-c),
 # render-emit-mul and render-emit-ctx, and FAILS on a crash (exit 101 panic, a signal, a timeout,
 # a non-zero exit with no diagnostic) or a missing patch; a clean refusal passes. `full` runs it
@@ -1237,10 +1205,9 @@ case "${1:-}" in
   pdcheck) shift; pdcheck "$@" ;;
   plib-gate) shift; plib_gate "$@" ;;
   sweep) shift; sweep "$@" ;;
-  sweep-neg) shift; sweep_neg "$@" ;;
   tests) tests ;;
   cyclone-ext) shift; cyclone_ext "$@" ;;
   inexact) shift; inexact "$@" ;;
   inexact-gate) shift; inexact_gate "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|tests|cyclone-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|example|sweep [sweep.py args]|tests|cyclone-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate}" >&2; exit 2 ;;
 esac

@@ -90,8 +90,7 @@ starts with `cargo build` (debug; `bench` builds release). A tier marked
 | `quick` | Tool versions; `cargo fmt --all --check`; `cargo clippy --all-targets -- -D warnings`; `cargo test` (all workspace crates; among them the byte-for-byte check of the [committed refs](#committed-refs)); the pdtree corpus driver (`cargo test -p pdlang-front --lib -- --ignored pdtree_corpus`); the layering guard `harness/check_layers.py` (`docs/ARCHITECTURE.md`); the harness self-tests (`harness/test_*.py`, `harness/test_mkprobe.py` and `harness/test_inexact.py` among them, `harness/test_irdiff_mode.sh`: its stderr compare, local-value-name compare, default-receive marker, `--keep-names` and `--drop-warning`, library-prefix selector and mode-spec flags, and `harness/check_march_cpus.sh --self-test`: the `-march` CPU list vs the image clang's note), `harness/forms/vanilla.py --render-check` (`docs/FORMS.md`'s "Vanilla Pd 0.56-5 objects" section is the one `--render` writes from the inventory) and `ci/logsum.py --self-test`. | yes | ~1 min |
 | `full` | `quick`, then the legs listed in [The `full` tier](#the-full-tier). | yes | ~11 min |
 | `sweep [sweep.py args]` | `harness/sweep.py --corpus harness/corpus.txt` at full strength (see [Sweep](#sweep)); `full` runs the `--quick` form. Extra args are added (`--jobs 4` unless you pass `--jobs`). Writes `table.txt`, `rows.json`, `judge_rows.txt` under `$SCRATCH_DIR/pdlang_sweep/`. | yes | minutes |
-| `sweep-neg [sweep.py args]` | `sweep.py --quick` on the negative corpus `harness/corpus-negative.txt` in [expectation mode](#expected-failures-expectfail): exactly the `expect=fail` rows must fail the SNR bar and every identity control must pass. Never add these rows to `corpus.txt`. | yes | minutes |
-| `pdcheck [pdcheck.py args]` | `harness/pdcheck.py`: every patch of the two corpora (`corpus.txt`, `corpus-negative.txt`) and of hvcc mode's expected refusals (the `refused` rows of `tests/cases/hvrefused.mk`) compiled with `-fcompat=libpd` (or `--compat MODE`; `both` adds hvcc mode) through the driver (`-c`), `render-emit-mul` and `render-emit-ctx`; fails on a crash (panic, signal, timeout, non-zero exit with no diagnostic) or a missing patch; a clean refusal passes. `--bin X` checks another binary. Leg of `full` per mode. | yes | ~5 s per mode |
+| `pdcheck [pdcheck.py args]` | `harness/pdcheck.py`: every patch of the corpus (`corpus.txt`) and of hvcc mode's expected refusals (the `refused` rows of `tests/cases/hvrefused.mk`) compiled with `-fcompat=libpd` (or `--compat MODE`; `both` adds hvcc mode) through the driver (`-c`), `render-emit-mul` and `render-emit-ctx`; fails on a crash (panic, signal, timeout, non-zero exit with no diagnostic) or a missing patch; a clean refusal passes. `--bin X` checks another binary. Leg of `full` per mode. | yes | ~5 s per mode |
 | `pdref-gate [--baseline FILE]` | The gated pdref leg, per mode of `PDREF_GATE_MODES` (see [Compatibility modes](#compatibility-modes)). `--baseline` is for testing the gate only. | yes | 10-16 s per mode; ~3 min with a cold cargo build |
 | `plibpd-gate [--baseline FILE]` | The driven OWL library leg, per mode. | yes | ~7 s per mode |
 | `fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']` | The FascinationMachine vs libpd leg, per mode. The options are for testing the gate only. | yes | ~8 s per mode |
@@ -365,7 +364,7 @@ legs for `libpd` and `pdlang`. The `example` leg compiles with the default, as a
 ## Sweep
 
 `harness/sweep.py` reads a corpus (`harness/corpus.txt`): one patch per line (`#` comments,
-`<path> as <name>`, `<orig> => <variant>` negative controls, a trailing `@geom SR:BS:BLOCKS ...`) and
+`<path> as <name>`, a trailing `@geom SR:BS:BLOCKS ...`) and
 the `@anchors` directive (the `const TEST_*_PD` strings of `crates/pdlang-codegen/src/lower.rs` and
 `crates/pdlang-front/src/pdparse.rs`). A missing or unsupported entry is a failing row, never
 skipped. Per row: the native hvcc reference (`--n`, default 1) and the emcc hvcc reference
@@ -375,20 +374,13 @@ fast-math, ARM hard-float link with no `.f64`. Other options: `--patches <files|
 <regex>`, `--no-emcc`, `--quick`, `--geom SR:BS:BLOCKS` (repeatable, default `48000:480:100`; a
 non-default row is named `<name>@sr/bs/blocks`), `--ctx-partition LIST` (native ctx candidate only),
 `--compare-bin <old pdlang>` (`.ll` + `.o` byte-identity of all 6 `render-emit-*` commands, old vs
-`--bin`).
-
-### Expected failures (`expect=fail`)
-
-A corpus line ending in `expect=fail` (last token, after any `@geom`), or a row named with
-`--expect-fail NAME[,NAME...]`, must fail. Once any row is so marked, the exit is 0 iff every
-expected-fail row fails **on the SNR bar** (a row failing only on MISSING / EMIT_ERR / ORACLE_ERR /
-GEOMETRY / link / run does not count) and every other row passes; each row prints `EXPECTED-FAIL ok`,
-`CONTROL pass ok` or `UNEXPECTED ...`. An `--expect-fail` name that matches no row exits 2.
+`--bin`). That the SNR bar rejects a wrong candidate is `harness/test_sweep.py`'s `SnrBar` (`quick`): a
+planted row whose candidate is 0.1 % louder than its oracle must fail, its identity control must pass.
 
 ### Expected hard errors (`expect=error`)
 
 A line ending in `expect=error` or `expect=error:/REGEX/` (REGEX runs to the last `/`, may contain
-spaces, not `#`) has no oracle, no render and no `@geom` (a `@geom` or `=>` on it is a failing row).
+spaces, not `#`) has no oracle, no render and no `@geom` (a `@geom` on it is a failing row; so is any other `expect=` marker).
 It passes iff every `render-emit-{mul,ctx}{,-wasm,-arm}` exits rc 15 with a non-empty stderr
 diagnostic matching REGEX (`re.search`); rc 0, another rc or a non-matching diagnostic fails it.
 With `--compare-bin` both binaries must refuse with rc 15 and the same diagnostic. hvcc mode's
