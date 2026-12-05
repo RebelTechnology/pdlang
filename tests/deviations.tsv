@@ -1897,8 +1897,8 @@ fbat-f86_bd21-hvcc	refused	the forms batches' probe f86_bd21 (`bendin`): hvcc mo
 fbat-f87_ct24-libpd	refused	the forms batches' probe f87_ct24 (`ctlout`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f87_ct24-pdlang	refused	the forms batches' probe f87_ct24 (`ctlout`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f87_ct24-hvcc	refused	the forms batches' probe f87_ct24 (`ctlout`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
-fbat-f87_no25-libpd	refused	the forms batches' probe f87_no25 (`noteout`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
-fbat-f87_no25-pdlang	refused	the forms batches' probe f87_no25 (`noteout`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
+fbat-f87_no25-libpd	trace-except	Pd posts "inlet: expected 'float' but got 'foo'" for the symbol into noteout's velocity inlet and keeps the velocity; pdlang drops the symbol with no post; both send the note 60 0 0 (the host's --sends trace, not this family's)	src/m_obj.c inlet_wrong at f009fd8d
+fbat-f87_no25-pdlang	trace-except	Pd posts "inlet: expected 'float' but got 'foo'" for the symbol into noteout's velocity inlet and keeps the velocity; pdlang drops the symbol with no post; both send the note 60 0 0 (the host's --sends trace, not this family's)	src/m_obj.c inlet_wrong at f009fd8d
 fbat-f87_no25-hvcc	refused	the forms batches' probe f87_no25 (`noteout`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 jbat-pbs_denorm-libpd	refused	the step-10 probe bitsafe-cycle191/pbs_denorm (`bitsafe~`): libpd mode does not lower the class (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
 jbat-pbs_denorm-pdlang	refused	the step-10 probe bitsafe-cycle191/pbs_denorm (`bitsafe~`): pdlang mode does not lower the class (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
