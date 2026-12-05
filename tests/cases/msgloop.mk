@@ -42,6 +42,10 @@ msgloop-polybare-libpd msgloop-polybare-pdlang: golden/libpd/msgloop-polybare.ou
 # loop writes as unknown, and the pipe's bound reads none of them, so the pd modes build it as without the loop.
 # hvcc mode refuses the patch (the `until` unrolled past the queue's depth), so it has no `-hvcc` row.
 
+msgloop-until8hv-hvcc: golden/hvcc/msgloop-until8hv.out
+	exact $@ $^
+	trace $@ $^
+
 msgloop-until8-libpd msgloop-until8-pdlang: golden/libpd/msgloop-until8.out
 	exact $@ $^
 	trace $@ $^
@@ -59,7 +63,15 @@ msgloop-until8-libpd msgloop-until8-pdlang: golden/libpd/msgloop-until8.out
 # while it runs; Pd's nested `until_float` replaces the count, so it prints 0 1 2 3 4. hvcc mode refuses all four
 # (the loop unrolled past the queue's depth), so they have no `-hvcc` rows.
 
+msgloop-karl-hvcc: golden/hvcc/msgloop-karl.out
+	exact $@ $^
+	trace $@ $^
+
 msgloop-karl-libpd msgloop-karl-pdlang: golden/libpd/msgloop-karl.out
+	exact $@ $^
+	trace $@ $^
+
+msgloop-karlk-hvcc: golden/hvcc/msgloop-karlk.out
 	exact $@ $^
 	trace $@ $^
 
@@ -67,7 +79,15 @@ msgloop-karlk-libpd msgloop-karlk-pdlang: golden/libpd/msgloop-karlk.out
 	exact $@ $^
 	trace $@ $^
 
+msgloop-tgl-hvcc: golden/hvcc/msgloop-tgl.out
+	exact $@ $^
+	trace $@ $^
+
 msgloop-tgl-libpd msgloop-tgl-pdlang: golden/libpd/msgloop-tgl.out
+	exact $@ $^
+	trace $@ $^
+
+msgloop-ureent-hvcc: golden/hvcc/msgloop-ureent.out
 	exact $@ $^
 	trace $@ $^
 

@@ -1761,7 +1761,6 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<Option<Result<(), String>>, String> {
-        let pd = self.p.compat.follows_pd();
         let shape = shape_key(msg);
         let abs = abs_shape_key(msg);
         let carried: Vec<QV> = msg
@@ -1833,17 +1832,17 @@ impl<'a> QSim<'a> {
             }
         } else if let Err(e) = at.r {
             let me = &at.key;
-            if !(me.widen || me.flat) || at.outer_marked || !self.loop_rollback_keyed(&snap, pd) {
+            if !(me.widen || me.flat) || at.outer_marked || !self.loop_rollback_keyed(&snap, true) {
                 return Ok(Some(Err(e)));
             }
             let widen = me.widen;
             let (pre_w, msg_w) = (&mut pre, &mut wmsg);
             let mut r =
                 self.widened_attempt(node, inlet, msg, out, depth, widen, false, pre_w, msg_w);
-            // The pd modes try a third time where the widened attempt fails: a re-entry whose float atoms differ
-            // from the header's (a constant `[0(` back into the widened `[f]`, which the widened attempt unrolls
-            // until it passes `MAX_DEPTH`) also re-enters the header, as a nested call of its procedure.
-            if r.is_err() && pd && self.loop_rollback_keyed(&snap, pd) {
+            // A third try where the widened attempt fails: a re-entry whose float atoms differ from the header's (a
+            // constant `[0(` back into the widened `[f]`, which the widened attempt unrolls until it passes
+            // `MAX_DEPTH`) also re-enters the header, as a nested call of its procedure.
+            if r.is_err() && self.loop_rollback_keyed(&snap, true) {
                 r = self.widened_attempt(node, inlet, msg, out, depth, widen, true, pre_w, msg_w);
             }
             match r {
@@ -1855,7 +1854,7 @@ impl<'a> QSim<'a> {
                     widened = true;
                 }
                 Err(()) => {
-                    self.loop_rollback_keyed(&snap, pd);
+                    self.loop_rollback_keyed(&snap, true);
                     return Ok(Some(Err(e)));
                 }
             }
@@ -1889,7 +1888,7 @@ impl<'a> QSim<'a> {
                 // guard): the refusal it had.
                 return Ok(Some(match abs_err {
                     Some(e) => {
-                        self.loop_rollback_keyed(&snap, pd);
+                        self.loop_rollback_keyed(&snap, true);
                         Err(e)
                     }
                     None => Err(cerr(self.node(node)?, QUEUE_LOOP_REFUSAL)),
@@ -1998,7 +1997,7 @@ impl<'a> QSim<'a> {
         flat: bool,
         abs_hdr: bool,
     ) -> LoopAttempt {
-        let gid = if flat && self.p.compat.follows_pd() {
+        let gid = if flat {
             self.hdr_gid += 1;
             REENTRY_GID + self.hdr_gid
         } else {
@@ -2087,12 +2086,14 @@ impl<'a> QSim<'a> {
         self.loop_rollback_keyed(s, false)
     }
 
-    /// [`QSim::loop_rollback`]; with `keyed` (the pd modes' loop path) the cells of a run-time-written table and the
-    /// state cells of a `random` the attempt reached stay as other state cells do: they are keyed by the table's
-    /// name ([`QSim::mtab_cells`]) and by the node, and the widened attempt reuses them.
+    /// [`QSim::loop_rollback`]; with `keyed` (the loop path, [`QSim::send_loop`]) the cells of a run-time-written
+    /// table, the state cells of a `random` and the delivery targets the attempt reached stay as other state cells
+    /// do: they are keyed by the table's name ([`QSim::mtab_cells`]), by the node and by the delay and message shape
+    /// ([`QSim::target`]; still queued to be generated), and the widened attempt reuses them. hvcc's `metro.pd`
+    /// schedules its `__delay` (a target) inside the loop it restarts.
     fn loop_rollback_keyed(&mut self, s: &LoopSnap, keyed: bool) -> bool {
-        if self.targets.len() != s.targets
-            || self.todo.len() != s.todo
+        if (self.targets.len() != s.targets && !keyed)
+            || (self.todo.len() != s.todo && !keyed)
             || self.delays.len() != s.delays
             || self.tables.len() != s.tables
             || (self.mtabs.len() != s.mtabs && !keyed)
