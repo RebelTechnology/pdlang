@@ -1,0 +1,264 @@
+//! The error codes (docs/DIAGNOSTICS.md): each rule's sample refusal is named by its code, the page lists exactly the
+//! codes the driver gives, the codes are unique kebab-case names apart from the warnings', and a refused compile
+//! prints its code at the end of the error's text and as its JSON `code`, warnings and command-line errors as before.
+
+use super::codes::{self, classify, DRIVER_CODES, FALLBACK, RULES};
+use super::{run_io, tests::CWD};
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+const PAGE: &str = include_str!("../../../../docs/DIAGNOSTICS.md");
+const CLI: &str = include_str!("../../../../docs/CLI.md");
+
+/// One refusal text per code, as the compliance suite's refused rows and the PatchLibrary compiles print it (the
+/// `` `object N` `` names are the driver's, as printed).
+const SAMPLES: &[(&str, &str)] = &[
+    ("message-loop", "`tgl` (object 7): the run-time control queue's message chain is nested more than 256 boxes deep here: a synchronous message loop through `tgl` (object 7), entered 22 times, that the queue cannot bound"),
+    ("message-loop", "`+` (object 2): control message recursion (a message loop) is not supported"),
+    ("undriven-signal-edge", "a control edge into a signal object the queue does not drive: `r` (object 0) outlet 0 -> `hip~` (object 1) inlet 0"),
+    ("garray-method", "`msg` (object 52): a `sinesum` message sent to table `waveform1` (Pd's garray method changes the table's points at message time) is not lowered in libpd / pdlang mode (a list and `const` are)"),
+    ("hvcc-ir-object", "`pd @hv_obj var`: an hvcc IR object, not a Pd object: pdlang compiles Pd patches, not hvcc's internal IR (a `pd @hv_obj` box is supported only as hvcc's `log2` / `log10`)"),
+    ("old-dial", "`hdl` (object 2): is vanilla Pd's old dial (`dial_new`, src/g_radio.c: a radio with `x_compat` set, which sends an (index, 1) list, after an (old index, 0) list when the index changes, where `hradio` / `vradio` send a float); pdlang does not lower it"),
+    ("external-method", "message edge from `msg` (object 4) into `lrshift~` (object 1) inlet 0: the message `clear` is not a float, so it is a method call of the C external, and methods of C externals are not lowered yet"),
+    ("toplevel-lets", "`inlet~` (object 4): top-level graphs may not contain inlet~ or outlet~ objects (use adc~ and dac~): hvcc rejects it too (ERROR_NO_TOPLEVEL_SIGNAL_LETS)"),
+    ("toplevel-lets", "`inlet~` (object 0): an `inlet~` / `outlet~` on the top-level patch is not lowered by pdlang: in Pd no parent patch feeds or reads it (the patch's audio goes through `adc~` and `dac~`)"),
+    ("host-parameter", "`r` (object 1): conflicting min/max/default values for parameter `X`: hvcc rejects it too"),
+    ("hvcc-undefined", "`%` (object 2): `-2147483648 % -1` overflows int in C"),
+    ("soundfiler", "`soundfiler` (object 4): a `soundfiler read` at run time is not built (only a read the load cascade sends is loaded through the host, during `pdlang_init`)"),
+    ("bad-connection", "dac~ (object 2) has 1 inlet(s) but object 1 connects to inlet 1"),
+    ("list-function", "`list` (object 2): `list 3`: hvcc's `__list` has no type `3` (its types: append prepend split store trim length), so it is not supported"),
+    ("no-table-name", "vd~ (object 4) has no table name: `vd~ <name>` is required"),
+    ("table-access", "`array` (object 4): a connection from `array define`'s outlet (a bang outputs a pointer to its table) is not lowered in libpd / pdlang mode"),
+    ("delay-line", "delread~ (object 2) delay time `foo` is not a number"),
+    ("signal-bus", "r~ (object 2) takes exactly one name argument, got 2"),
+    ("mixed-inlet", "`*~` (object 2): a signal binop inlet has both a signal and a control connection (hvcc rejects it: \"A binary operator cannot have both a signal and control connection to the same inlet\")"),
+    ("hvcc-port", "`tgl` (object 0): has no inlet 1 in hvcc"),
+    ("hvcc-port", "adc~ (object 4) has an incoming connection (from object 0, inlet 0): hvcc's adc has no inlet"),
+    ("message-into-signal", "message edge from `msg` (object 6) into the signal-only object `abs~` (object 0) inlet 0: a message edge into a signal-only object is not supported"),
+    ("signal-into-control", "a signal -> control edge: `pd~` (object 4) outlet 0 -> `print` (object 5) inlet 0"),
+    ("io-channel", "adc~ (object 0) channel 0 is outside 1..64"),
+    ("no-output", "patch has no dac~ node"),
+    ("runtime-value", "`threshold~` (object 1): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events"),
+    ("hvcc-graph", "rmstodb~ (object 0) has no signal into inlet 0: hvcc's zero-buffer input to its `__log2~f` chain (logf(+0) = -inf) is not verified in pdlang"),
+    ("symbol-value", "`pack` (object 0): a symbol message into `pack` is not modelled by the static loadbang schedule"),
+    ("runtime-symbol", "`stripnote` (object 0): a message whose selector is a run-time symbol into a `trigger` with an outlet other than `a` or `b` (vanilla Pd posts \"generic messages can only be converted to 'b' or 'a'\") is not lowered"),
+    ("no-method", "`soundfiler` (object 4): `soundfiler` has no method for `bang` (Pd: \"no method\"; only `read` is built)"),
+    ("send-receive", "`msg` (object 2): a `;` remote send on the run-time control queue path is not lowered"),
+    ("send-receive", "`s` (object 2): a control send / receive with more than one argument (`@hv_param`, `@hv_event`, a receiver priority) is not supported"),
+    ("time-unit", "`del` (object 3): del with more than one arg (time units) is not supported"),
+    ("static-schedule", "`tabread` (object 1): tables are outside the static loadbang schedule"),
+    ("static-schedule", "`floatatom` (object 2): a GUI atom is runtime / host input"),
+    ("bad-argument", "osc~ (object 0) has no numeric freq arg"),
+    ("bad-argument", "lop~ (object 1) cutoff arg is not a number"),
+    ("reblock", "`block~` (object 7): reblocks its canvas (a block size other than 64, an overlap other than 1, resampling or an offset: Pd then delays its signal output by N - 64 samples), which is not built"),
+    ("outside-scope", "`file` (object 4): class `file` is not lowered by pdlang: it needs the file system, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, \"Excluded\")"),
+    ("hvcc-unknown-class", "`v` (object 4): class `v` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object \"v\")"),
+    ("control-source", "`text` (object 4): is not a supported control source (loadbang, msg, t, del, bng)"),
+    ("control-target", "`vu` (object 4): is not a supported control target"),
+    ("queue-class", "`vu` (object 4): is not lowered by the run-time control queue"),
+    // The queue's cause names it, not the static refusal it is joined to (`static-schedule` alone).
+    ("queue-class", "`array` (object 4): tables are outside the static loadbang schedule; the run-time control queue refuses it: control: `array` (object 4): is not lowered by the run-time control queue"),
+    ("class-not-lowered", "`pd` (object 4): class `pd` is not lowered by pdlang yet (a vanilla Pd class)"),
+    (FALLBACK, "`snapshot~` (object 2): has no such inlet on the timed path"),
+];
+
+#[test]
+fn each_rules_sample_refusal_is_named_by_its_code() {
+    for (code, msg) in SAMPLES {
+        assert_eq!(classify(msg), *code, "{}", msg);
+    }
+    let sampled: BTreeSet<&str> = SAMPLES.iter().map(|(c, _)| *c).collect();
+    for r in RULES {
+        assert!(sampled.contains(r.code), "no sample of `{}`", r.code);
+    }
+}
+
+/// Every code the driver gives: the rules', the driver's own and the fallback.
+fn all_codes() -> BTreeSet<&'static str> {
+    RULES
+        .iter()
+        .map(|r| r.code)
+        .chain(DRIVER_CODES.iter().copied())
+        .chain(std::iter::once(FALLBACK))
+        .collect()
+}
+
+/// The first cell of each table row of `page` whose cell is one code in backticks, under the heading `under` (to
+/// the next heading of its level or above); the whole page when `under` is empty.
+fn row_codes(page: &str, under: &str) -> Vec<String> {
+    let mut on = under.is_empty();
+    let level = under.chars().take_while(|&c| c == '#').count();
+    let mut out = Vec::new();
+    for l in page.lines() {
+        if !under.is_empty() && l.starts_with('#') {
+            let h = l.chars().take_while(|&c| c == '#').count();
+            if l == under {
+                on = true;
+                continue;
+            }
+            if on && h <= level {
+                break;
+            }
+        }
+        if !on {
+            continue;
+        }
+        if let Some(cell) = l.strip_prefix("| `").and_then(|r| r.split_once("` |")) {
+            out.push(cell.0.to_string());
+        }
+    }
+    out
+}
+
+#[test]
+fn the_page_lists_every_code_once_and_no_other() {
+    let rows = row_codes(PAGE, "");
+    let listed: BTreeSet<String> = rows.iter().cloned().collect();
+    assert_eq!(listed.len(), rows.len(), "a code listed twice: {:?}", rows);
+    let want: BTreeSet<String> = all_codes().iter().map(|c| c.to_string()).collect();
+    assert_eq!(listed, want);
+}
+
+#[test]
+fn the_codes_are_unique_kebab_case_names_apart_from_the_warnings() {
+    let rules: Vec<&str> = RULES.iter().map(|r| r.code).collect();
+    let set: BTreeSet<&str> = rules.iter().copied().collect();
+    assert_eq!(set.len(), rules.len(), "a rule's code twice: {:?}", rules);
+    let warnings = row_codes(CLI, "### Warnings");
+    assert!(warnings.len() > 20, "{:?}", warnings);
+    for c in all_codes() {
+        let kebab = !c.is_empty()
+            && !c.starts_with('-')
+            && !c.ends_with('-')
+            && !c.contains("--")
+            && c.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-');
+        assert!(kebab, "`{}` is not kebab-case", c);
+        assert!(!warnings.iter().any(|w| w == c), "`{}` is a warning's name", c);
+    }
+    // No fragment is empty: an empty one would name every text.
+    for r in RULES {
+        assert!(r.texts.iter().all(|t| !t.is_empty()), "{}", r.code);
+    }
+}
+
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new(tag: &str) -> Dir {
+        let base = std::env::var_os("SCRATCH_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let d = base.join(format!("pdlang_codes_{}_{}", tag, std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        Dir(d)
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Puts the working directory back when dropped (also when the test panics).
+struct Cwd(PathBuf);
+
+impl Drop for Cwd {
+    fn drop(&mut self) {
+        let _ = std::env::set_current_dir(&self.0);
+    }
+}
+
+/// Compile `text` as `p.pd` from inside a scratch directory with `flags`: (status, stderr).
+fn compile(tag: &str, text: &str, flags: &[&str]) -> (u8, String) {
+    let d = Dir::new(tag);
+    std::fs::write(d.0.join("p.pd"), text).unwrap();
+    let _g = CWD.lock().unwrap_or_else(|e| e.into_inner());
+    let _back = Cwd(std::env::current_dir().unwrap());
+    std::env::set_current_dir(&d.0).unwrap();
+    let mut args: Vec<String> = flags.iter().map(|s| s.to_string()).collect();
+    args.extend(["-c".to_string(), "p.pd".to_string()]);
+    let (mut o, mut e) = (Vec::new(), Vec::new());
+    let rc = run_io(&args, &mut o, &mut e);
+    (rc, String::from_utf8_lossy(&e).to_string())
+}
+
+/// `lop~ bar`: a lowering refusal (`bad-argument`).
+const LOP_BAR: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 60 lop~ bar;\n\
+                       #X obj 30 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+
+#[test]
+fn a_refused_compile_ends_its_error_with_the_code_and_json_has_the_same_code() {
+    let (rc, err) = compile("text", LOP_BAR, &[]);
+    assert_eq!(rc, 1, "{}", err);
+    let first = err.lines().next().unwrap_or("");
+    assert_eq!(
+        first,
+        "p.pd:3:14: error: lop~ (object 1) cutoff arg is not a number [bad-argument]"
+    );
+    // Notes, the echo and the count carry no code.
+    for l in err.lines().skip(1) {
+        assert!(!l.ends_with("[bad-argument]"), "{}", l);
+    }
+    let (rc, json) = compile("json", LOP_BAR, &["-fdiagnostics-format=json"]);
+    assert_eq!(rc, 1, "{}", json);
+    assert!(
+        json.contains("\"severity\":\"error\",\"code\":\"bad-argument\",\"message\":\"lop~ (object 1) cutoff arg is not a number\""),
+        "{}",
+        json
+    );
+    assert!(!json.contains("\"code\":\"lowering\""), "{}", json);
+}
+
+#[test]
+fn an_unknown_class_error_ends_with_its_own_code() {
+    let pd = "#N canvas 0 50 450 300 12;\n#X obj 30 30 oscc~ 440;\n#X obj 30 80 dac~;\n#X connect 0 0 1 0;\n";
+    let (rc, err) = compile("unknown", pd, &[]);
+    assert_eq!(rc, 1, "{}", err);
+    assert!(
+        err.starts_with("p.pd:2:14: error: unknown object class 'oscc~' [unknown-class]\n"),
+        "{}",
+        err
+    );
+}
+
+#[test]
+fn warnings_and_command_line_errors_print_as_before() {
+    // A warning ends with its option, never a code; `-Werror` makes it `[-Werror,-W<name>]`.
+    let pd = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 80 dac~;\n#X obj 200 30 oscc~;\n\
+              #X connect 0 0 1 0;\n";
+    let (rc, err) = compile("warn", pd, &[]);
+    assert_eq!(rc, 0, "{}", err);
+    assert!(
+        err.starts_with(
+            "p.pd:4:15: warning: unknown object class 'oscc~': the box has no connection and is dropped \
+             [-Wdropped-unknown-class]\n"
+        ),
+        "{}",
+        err
+    );
+    let (rc, err) = compile("werror", pd, &["-Werror"]);
+    assert_eq!(rc, 1, "{}", err);
+    assert!(
+        err.starts_with(
+            "p.pd:4:15: error: unknown object class 'oscc~': the box has no connection and is dropped \
+             [-Werror,-Wdropped-unknown-class]\n"
+        ),
+        "{}",
+        err
+    );
+    let (rc, err) = compile("cl", pd, &["--frobnicate"]);
+    assert_eq!(rc, 1);
+    assert_eq!(err, "pdlang: error: unknown argument: '--frobnicate'\n");
+}
+
+#[test]
+fn a_diagnostic_with_another_code_keeps_it() {
+    let d = super::diag::Diagnostic::error("p.pd", "unknown-class", "unknown object class 'oscc~'");
+    assert_eq!(codes::assign(d).code, "unknown-class");
+    let d = super::diag::Diagnostic::error("p.pd", "lowering", "patch has no dac~ node");
+    assert_eq!(codes::assign(d).code, "no-output");
+    let d = super::diag::Diagnostic::error("p.pd", "refused", "something no rule names");
+    assert_eq!(codes::assign(d).code, FALLBACK);
+}

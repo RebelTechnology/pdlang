@@ -51,7 +51,8 @@ pub(crate) struct Diagnostic {
     pub(crate) notes: Vec<Note>,
     /// The source line at `pos`, echoed with a caret.
     pub(crate) source_line: Option<String>,
-    /// A stable machine name (`unknown-class`, `unterminated-record`, ...; a warning's name).
+    /// A stable machine name (`unknown-class`, `unterminated-record`, ...; a warning's name): an error prints it at
+    /// the end of its message, ` [<code>]` ([`render_text`]; the codes: [`super::codes`], docs/DIAGNOSTICS.md).
     pub(crate) code: &'static str,
     /// `error` or `warning`.
     pub(crate) severity: &'static str,
@@ -203,12 +204,13 @@ pub(crate) fn render_text(d: &Diagnostic) -> Vec<String> {
 /// [`render_text`] wrapped at `width` (`None`: every message and note on one line).
 pub(crate) fn render_text_at(d: &Diagnostic, width: Option<usize>) -> Vec<String> {
     let head = prefix(&d.file, d.pos, d.severity);
-    // The flag (` [-W<name>]`) ends the message.
-    let flag = d
-        .flag
-        .as_ref()
-        .map(|f| format!(" [{}]", f))
-        .unwrap_or_default();
+    // The flag ends the message: a warning's ` [-W<name>]`, else an error's code (` [<code>]`,
+    // docs/DIAGNOSTICS.md).
+    let flag = match (&d.flag, d.severity) {
+        (Some(f), _) => format!(" [{}]", f),
+        (None, "error") if !d.code.is_empty() => format!(" [{}]", d.code),
+        _ => String::new(),
+    };
     let mut lines = fit(&head, &format!("{}{}", d.message, flag), width);
     if let (Some(src), Some((_, col))) = (&d.source_line, d.pos) {
         let e = echo(src);
@@ -835,7 +837,7 @@ pub(crate) fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
     );
     let d = lowering_at(&user_nodes(msg, w), w);
     let at = d.node;
-    acting_on(user_boxes(d, w, at), raw)
+    super::codes::assign(acting_on(user_boxes(d, w, at), raw))
 }
 
 /// [`from_lowering`] of a text whose nodes are the user's boxes ([`user_nodes`]), before [`user_boxes`].
@@ -1005,7 +1007,7 @@ fn lowering_at(msg: &str, w: &Where) -> Diagnostic {
 
 /// The separator the lowering puts between a static-route refusal and the run-time control queue's own cause of
 /// it (`pdlang_control`'s `QUEUE_REFUSES_IT`, not exported).
-const QUEUE_REFUSES_IT: &str = "; the run-time control queue refuses it: ";
+pub(crate) const QUEUE_REFUSES_IT: &str = "; the run-time control queue refuses it: ";
 /// The words every static-route refusal of a run-time input, a control output, a table or a timed object ends with
 /// (`pdlang_control`'s `refused_reason`): the patch may have reached the static route from the run-time queue.
 const OUTSIDE_STATIC: &str = " outside the static loadbang schedule";
@@ -1082,7 +1084,7 @@ pub(crate) fn from_lowering_queue(msg: &str, queue: Option<&str>, w: &Where) -> 
     let q = queue.map(|q| user_nodes(q, w));
     let d = queue_at(&user_nodes(msg, w), q.as_deref(), w);
     let at = d.node;
-    acting_on(user_boxes(d, w, at), raw)
+    super::codes::assign(acting_on(user_boxes(d, w, at), raw))
 }
 
 /// [`from_lowering_queue`] of the texts as they are, before [`user_boxes`].

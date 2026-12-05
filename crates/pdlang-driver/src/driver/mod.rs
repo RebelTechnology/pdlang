@@ -11,6 +11,9 @@
 
 #[cfg(test)]
 mod allerrs_tests;
+pub(crate) mod codes;
+#[cfg(test)]
+mod codes_tests;
 pub(crate) mod diag;
 mod header;
 mod help;
@@ -764,8 +767,14 @@ fn parse_failure(file: &str, tree: &PdFile, record: usize, reason: &str) -> Diag
     }
 }
 
-/// A loader refusal (already `file:line:col: error: message`) as a diagnostic with its source line.
+/// A loader refusal (already `file:line:col: error: message`) as a diagnostic with its source line, its code the
+/// rule the message names ([`codes::assign`]).
 fn refusal(file: &str, tree: &PdFile, s: &str) -> Diagnostic {
+    codes::assign(loader_refusal(file, tree, s))
+}
+
+/// [`refusal`] before its code is assigned.
+fn loader_refusal(file: &str, tree: &PdFile, s: &str) -> Diagnostic {
     // `<path>:<line>:<col>: error: <message>`; the path may be an abstraction's.
     let mut parts = s.splitn(2, ": error: ");
     let head = parts.next().unwrap_or("");
