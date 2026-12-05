@@ -70,7 +70,7 @@ is in [OBJECTS.md](OBJECTS.md).
 | Code | The patch | What to change |
 |---|---|---|
 | `table-access` | A table read or written in a way the mode does not lower: a second writer, a writer at run time, no table of that name, a bang that outputs a pointer, a table re-targeted at run time. | Keep one writer per table, name a table of the patch, and set the table at load. |
-| `garray-method` | A message to a table that runs one of Pd's array methods at message time (`sinesum`, `cosinesum`, `normalize`, ...). | Fill the table at load with a list or `const`, or compute the waveform in the patch. |
+| `garray-method` | A message to a table that runs one of Pd's array methods at message time (`sinesum`, `cosinesum`, `resize`, `read`, ...), a `normalize` whose factor is not one constant float, or a load-time `sinesum` / `cosinesum` whose size is no power of two (Pd rounds it and posts "rounding to M points"). | Fill the table at load with a list, `const` or a power-of-two `sinesum`, give `normalize` a constant factor, or compute the waveform in the patch. |
 | `soundfiler` | A `soundfiler` read pdlang does not embed: at run time, inside an abstraction, or a `write`. | Read the file from the load cascade with `--embed-file`, in the root patch. |
 
 ## Control

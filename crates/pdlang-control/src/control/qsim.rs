@@ -4874,8 +4874,9 @@ impl<'a> QSim<'a> {
                 self.emit(*r, 0, msg, out, depth)?;
             }
             // Pd's `garray` methods (prims.rs, "Pd's `garray` method messages"): `const` fills a run-time-written
-            // table's cells, or folds into a load-time table's contents at load; a list into a run-time-written table
-            // writes its cells; any other selector into a table something reads is refused by name.
+            // table's cells and `normalize` scales them, or each folds into a load-time table's contents at load; a
+            // list into a run-time-written table writes its cells; any other selector into a table something reads is
+            // refused by name.
             if !self.pd_garray_method_q(n, nm, msg, unordered, out)? {
                 // Cycle 122 (w3-tablelist): a list sent to a table's name is Pd's `garray_list`. A list of constants
                 // in the loadbang chain is folded into the table's contents (the run-time copy is taken at its first
@@ -6696,7 +6697,9 @@ impl<'a> QSim<'a> {
     /// - `const [g]`: into a run-time-written table ([`QSim::mtab`]) a [`QStmt::Fill`] of its cells with `g` (0 with
     ///   none); into a load-time table at load, folded into its contents (as a list is); else refused.
     /// - a list into a run-time-written table: Pd's `garray_list` on its cells, from a constant start index.
-    /// - any other selector into a table something reads: refused by name.
+    /// - `normalize [f]`: [`QSim::pd_normalize_q`].
+    /// - any other selector into a table something reads: refused by name (a `sinesum` / `cosinesum` size Pd rounds
+    ///   with that reason, `pd_garray_refusal_of`).
     ///
     /// `unordered`: the name has receivers and the table's place in Pd's bind order is not known
     /// ([`super::plan::pd_table_bind_split`]): a write is refused ([`PD_TABLIST_ORDER_REFUSAL`]).
