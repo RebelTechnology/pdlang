@@ -735,6 +735,9 @@ pub(super) struct LoopSnap {
     live: bool,
 }
 
+/// A [`QMemo`] key: (node, inlet, atoms, [`QSim::lprep_epoch`], [`StkState::live`]) at the send.
+type MemoKey = (usize, usize, Vec<QKAtom>, u32, bool);
+
 /// Cycle 74 (w1-fm10): pass 2's memo -- exact key (node, inlet, atoms, [`QSim::lprep_epoch`] at the send) -> proc,
 /// the procs, and which are being built. The epoch keeps a body generated before the init target replaced a
 /// list's stored list from being reused after it (the body holds the old list as constants). A key holds one proc per
@@ -743,7 +746,7 @@ pub(super) struct LoopSnap {
 /// generated where Pd's `overflow` may be set tests it at each outlet call, one generated before any loop does not.
 #[derive(Clone, Default)]
 pub(super) struct QMemo {
-    keys: HashMap<(usize, usize, Vec<QKAtom>, u32, bool), Vec<u32>>,
+    keys: HashMap<MemoKey, Vec<u32>>,
     pub(super) procs: Vec<QProc>,
     busy: Vec<bool>,
     /// Per proc: the questions about the code before it that its generation asked, with the answers (so far, while
