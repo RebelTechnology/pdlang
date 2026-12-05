@@ -1170,6 +1170,10 @@ fn param_coupling_with(patch: &Patch, tgt: fn(&Patch, &Node) -> bool) -> bool {
         })
 }
 
+/// The kind of a coupling edge from a control box into a signal object the run-time queue does not drive, as
+/// [`param_coupling_failures`] words it (the driver's `help:` line keys on it).
+pub const CTL_EDGE_UNDRIVEN: &str = "a control edge into a signal object the queue does not drive";
+
 /// Cycle 67 (w1-fm3 step 1, unmask): the coupling edges [`param_coupling_ok`] rejects, in edge order, each
 /// described as `<kind>: `S` (node a) outlet o -> `D` (node b) inlet i`. Measurement / diagnostics only.
 pub(crate) fn param_coupling_failures(patch: &Patch) -> Vec<String> {
@@ -1189,7 +1193,7 @@ pub(crate) fn param_coupling_failures(patch: &Patch) -> Vec<String> {
         let kind = if is_signal_obj(s) {
             "a signal -> control edge"
         } else {
-            "a control edge into a signal object the queue does not drive"
+            CTL_EDGE_UNDRIVEN
         };
         out.push(format!(
             "{}: `{}` (node {}) outlet {} -> `{}` (node {}) inlet {}",

@@ -133,7 +133,7 @@ pub(crate) use msg::{
     bus_name, is_seq_msg, phasor_phase_bits, phasor_phase_defined, print_label, split_msg,
     LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL, SEQ_REFUSAL, SYMBOLATOM_REFUSAL,
 };
-pub use msg::{c_float_literal, HV_TABREAD_REFUSAL};
+pub use msg::{c_float_literal, HV_TABREAD_REFUSAL, MULTI_ARG_BUS_REFUSAL};
 mod sim;
 pub mod soundfiler;
 pub(crate) use sim::MAX_DISPATCHES;
@@ -236,7 +236,7 @@ pub(crate) use params::{
     MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS, MAX_QUEUE_TARGETS, PARAM_SEND_SHAPE_REFUSAL,
     PD_BIQUAD_SET_REFUSAL, QUEUE_OSC_PHASE_REFUSAL, QUEUE_SNAP_ENV_REFUSAL,
 };
-pub use params::{host_params, param_info_lines, ExternKind, HostParam};
+pub use params::{host_params, param_info_lines, ExternKind, HostParam, CTL_EDGE_UNDRIVEN};
 #[cfg(test)]
 pub(crate) use params::{ExternAttrs, MIXED_INLET_REFUSAL, PARAM_SIGNAL_REFUSAL};
 mod queue;

@@ -479,13 +479,14 @@ pub(crate) fn bus_name(n: &Node) -> Result<String, String> {
             n,
             "a numeric control send / receive name is not supported (hvcc renames it)",
         )),
-        _ => Err(cerr(
-            n,
-            "a control send / receive with more than one argument (`@hv_param`, `@hv_event`, a \
-             receiver priority) is not supported",
-        )),
+        _ => Err(cerr(n, MULTI_ARG_BUS_REFUSAL)),
     }
 }
+
+/// The refusal of a control send / receive with words after its name (the driver's `help:` line keys on it).
+pub const MULTI_ARG_BUS_REFUSAL: &str =
+    "a control send / receive with more than one argument (`@hv_param`, `@hv_event`, a \
+     receiver priority) is not supported";
 
 /// Cycle 52: the `body` tag of a `send` / `receive` that desugar_gui generated for a GUI.
 pub(super) const GUI_GEN_TAG: &str = "__gui";

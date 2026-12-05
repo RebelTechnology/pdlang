@@ -13,6 +13,9 @@
 mod allerrs_tests;
 pub(crate) mod diag;
 mod header;
+mod help;
+#[cfg(test)]
+mod help_tests;
 pub(crate) mod opts;
 pub(crate) mod soundfile;
 #[cfg(test)]
@@ -342,6 +345,14 @@ fn lowering_diagnostic(o: &Options, req: &compile::Request, e: &str, w: &Where) 
         None
     };
     let mut d = diag::from_lowering_queue(e, cause.as_deref(), w);
+    // An edit to the patch that removes the refusal, where there is an obvious one.
+    let texts: Vec<&str> = std::iter::once(e).chain(cause.as_deref()).collect();
+    let more = help::lowering_help(&texts, &d, w, || {
+        pdtree::load_patch_file_include(req.path, req.text, req.compat, req.include)
+            .ok()
+            .map(|(p, _)| p)
+    });
+    d.help.extend(more);
     // A class with no descriptor: say where the descriptors were looked for.
     if d.code == "unsupported-class" && !o.ext_path.is_empty() {
         let cls = d.message.split('\'').nth(1).unwrap_or_default().to_string();
@@ -564,7 +575,9 @@ fn modes_that_build(
 }
 
 /// Report a refused compile: the diagnostics `ds` (the refusals from `from` on) cut at `-ferror-limit=` with clang's
-/// fatal error, and on the first error a `help:` line naming the other modes that build the patch.
+/// fatal error, the `help:` lines naming an edit to the patch on the check's refusals ([`help::check_help`]; a lowering
+/// refusal's are added where it is made, [`lowering_diagnostic`]), and on the first error a `help:` line naming the
+/// other modes that build the patch.
 #[allow(clippy::too_many_arguments)]
 fn refused_report(
     o: &Options,
@@ -592,6 +605,10 @@ fn refused_report(
             ds.truncate(i);
             ds.push(diag::too_many_errors());
         }
+    }
+    for d in ds.iter_mut().skip(from) {
+        let more = help::check_help(d, o.compat);
+        d.help.extend(more);
     }
     let modes = modes_that_build(o, text, tree, embed);
     if !modes.is_empty() {

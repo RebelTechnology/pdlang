@@ -1,0 +1,345 @@
+//! The `help:` lines that name an edit to the patch (`help.rs`, docs/CLI.md "Diagnostics"): each refused patch
+//! prints its help in text and JSON, and the patch edited as the help says compiles in that mode.
+
+use super::{run_io, tests::CWD, EXIT_ERROR};
+use std::path::PathBuf;
+
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new(tag: &str) -> Dir {
+        let base = std::env::var_os("SCRATCH_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let d = base.join(format!("pdlang_help_{}_{}", tag, std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        Dir(d)
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        std::fs::write(self.0.join(name), text).unwrap();
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Puts the working directory back when dropped (also when the test panics).
+struct Cwd(PathBuf);
+
+impl Drop for Cwd {
+    fn drop(&mut self) {
+        let _ = std::env::set_current_dir(&self.0);
+    }
+}
+
+/// Compile `file` of `d` with `flags` and `--host-receive-all`, from inside `d`: the exit code and standard error.
+fn compile(d: &Dir, flags: &[&str], file: &str) -> (u8, String) {
+    let mut args: Vec<String> = flags.iter().map(|s| s.to_string()).collect();
+    args.extend(["--host-receive-all", "-c", file, "-o", "o.o"].map(str::to_string));
+    let (mut o, mut e) = (Vec::new(), Vec::new());
+    let rc = {
+        let _g = CWD.lock().unwrap_or_else(|e| e.into_inner());
+        let _back = Cwd(std::env::current_dir().unwrap());
+        std::env::set_current_dir(&d.0).unwrap();
+        run_io(&args, &mut o, &mut e)
+    };
+    (rc, String::from_utf8_lossy(&e).to_string())
+}
+
+/// The `help:` lines of a text report.
+fn helps(err: &str) -> Vec<&str> {
+    err.lines().filter(|l| l.contains(": help: ")).collect()
+}
+
+/// The `help` array of a one-diagnostic JSON report, as written (the object's last field: it ends at `]}`).
+fn json_help(err: &str) -> &str {
+    let i = err.find(",\"help\":[").expect("a help array") + ",\"help\":".len();
+    &err[i..=i + err[i..].rfind("]}").unwrap()]
+}
+
+const MODE_HELP: &str = "this patch builds with -fcompat=libpd or -fcompat=pdlang";
+
+/// A host parameter (`@owl`) sends to a `[s time x2]`, which hvcc mode refuses; `[r time]` prints it.
+fn bus_patch(send: &str, recv: &str) -> String {
+    format!(
+        "#N canvas 0 0 450 300 10;\n#X obj 10 10 r knob @owl A;\n#X obj 10 40 / 2;\n#X obj 10 70 {};\n\
+         #X obj 100 10 {};\n#X obj 100 40 print t;\n#X obj 200 10 osc~ 440;\n#X obj 200 40 dac~;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 5 0 6 0;\n",
+        send, recv
+    )
+}
+
+/// hvcc mode: a send / receive with a word after its name says to drop it (`s`, `send`, `r`), and the box as the
+/// help writes it builds; the libpd and pdlang modes build the patch as it is (a `-Wextra-arguments` warning).
+#[test]
+fn bus_extra_words_help() {
+    let d = Dir::new("bus");
+    let cases = [
+        (
+            "s time x2",
+            "r time",
+            "4:14",
+            "write [s time] here: Pd's `s` reads only its name and ignores `x2`",
+            "s time",
+            "r time",
+        ),
+        (
+            "send time x2",
+            "r time",
+            "4:14",
+            "write [send time] here: Pd's `send` reads only its name and ignores `x2`",
+            "send time",
+            "r time",
+        ),
+        (
+            "s time",
+            "r time x2 y",
+            "5:15",
+            "write [r time] here: Pd's `r` reads only its name and ignores `x2` `y`",
+            "s time",
+            "r time",
+        ),
+    ];
+    for (send, recv, at, help, send_e, recv_e) in cases {
+        d.write("pbus.pd", &bus_patch(send, recv));
+        let (rc, err) = compile(&d, &["-fcompat=hvcc"], "pbus.pd");
+        assert_eq!(rc, EXIT_ERROR, "{}", err);
+        assert_eq!(
+            helps(&err),
+            [
+                format!("pbus.pd:{}: help: {}", at, help),
+                format!("pbus.pd:{}: help: {}", at, MODE_HELP)
+            ],
+            "{}",
+            err
+        );
+        let (_, json) = compile(
+            &d,
+            &["-fcompat=hvcc", "-fdiagnostics-format=json"],
+            "pbus.pd",
+        );
+        assert_eq!(
+            json_help(&json),
+            format!("[\"{}\",\"{}\"]", help, MODE_HELP),
+            "{}",
+            json
+        );
+        for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+            let (rc, err) = compile(&d, &[mode], "pbus.pd");
+            assert_eq!(rc, 0, "{} {}", mode, err);
+            assert!(helps(&err).is_empty(), "{}", err);
+        }
+        d.write("pbus_e.pd", &bus_patch(send_e, recv_e));
+        assert_eq!(
+            compile(&d, &["-fcompat=hvcc"], "pbus_e.pd"),
+            (0, String::new()),
+            "{} / {}",
+            send_e,
+            recv_e
+        );
+    }
+    // A word that is an `@` flag is hvcc's own (`[s x @hv_param]`): no help names an edit.
+    d.write("pbus.pd", &bus_patch("s time @hv_param x2", "r time"));
+    let (rc, err) = compile(&d, &["-fcompat=hvcc"], "pbus.pd");
+    assert_eq!(rc, EXIT_ERROR, "{}", err);
+    assert!(!err.contains("write ["), "{}", err);
+}
+
+/// The libpd and pdlang modes: the run-time queue refuses a loadbang-fed `[s jf 3]` that a `[r jf c]` hears (the
+/// patches of `queue_cause_tests.rs`, root canvas, sub-patch and abstraction), and the help says to drop the `3`;
+/// with `[s jf]` each builds (the `[r jf c]` keeps its `-Wextra-arguments` warning).
+#[test]
+fn bus_extra_words_help_pd_modes() {
+    let d = Dir::new("buspd");
+    let root = |send: &str| {
+        format!(
+            "#N canvas 0 0 900 700 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 440;\n#X obj 20 80 {};\n\
+             #X obj 20 110 r jf c;\n#X obj 20 140 osc~;\n#X obj 20 170 dac~;\n#X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n",
+            send
+        )
+    };
+    let sub = |send: &str| {
+        format!(
+            "#N canvas 0 0 900 700 10;\n#N canvas 0 22 450 300 inner 0;\n#X obj 20 20 r jf c;\n#X obj 20 50 {};\n\
+             #X obj 20 80 loadbang;\n#X msg 20 110 440;\n#X connect 2 0 3 0;\n#X connect 3 0 1 0;\n\
+             #X restore 20 20 pd inner;\n#X obj 20 50 osc~ 220;\n#X obj 20 80 dac~;\n#X connect 1 0 2 0;\n",
+            send
+        )
+    };
+    d.write(
+        "pb_abs.pd",
+        "#N canvas 0 0 450 300 12;\n#X obj 20 20 osc~ 220;\n#X obj 20 60 pbsendarg;\n#X obj 20 100 dac~;\n\
+         #X connect 0 0 2 0;\n",
+    );
+    let help = "help: write [s jf] here: Pd's `s` reads only its name and ignores `3`";
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        for (file, at, text, edited) in [
+            (
+                "pb_root.pd",
+                "pb_root.pd:4:14",
+                root("s jf 3"),
+                root("s jf"),
+            ),
+            ("pb_sub.pd", "pb_sub.pd:4:14", sub("s jf 3"), sub("s jf")),
+            (
+                "pb_abs.pd",
+                "pbsendarg.pd:4:14",
+                root("s jf 3").replace("dac~", "outlet~"),
+                root("s jf").replace("dac~", "outlet~"),
+            ),
+        ] {
+            let target = if file == "pb_abs.pd" {
+                "pbsendarg.pd"
+            } else {
+                file
+            };
+            d.write(target, &text);
+            let (rc, err) = compile(&d, &[mode], file);
+            assert_eq!(rc, EXIT_ERROR, "{} {}", mode, err);
+            assert_eq!(
+                helps(&err),
+                [format!("{}: {}", at, help)],
+                "{} {}",
+                mode,
+                err
+            );
+            d.write(target, &edited);
+            let (rc, err) = compile(&d, &[mode], file);
+            assert_eq!(rc, 0, "{} {}: {}", mode, file, err);
+            assert!(err.contains("[-Wextra-arguments]"), "{}", err);
+        }
+    }
+}
+
+/// `[output~]` (an abstraction of Pd's `extra` folder): every mode says to replace it with `[dac~]`, the pd modes
+/// also to pass `-I` with the folder holding it; `[dac~]` builds in each mode, and in the pd modes so does `-I` with
+/// a folder holding an `output~.pd` (here a stand-in with Pd's two signal inlets; Pd's own
+/// `extra/output~.pd` builds the same way in the pd modes and is refused in hvcc mode, probed by hand).
+#[test]
+fn output_tilde_help() {
+    let d = Dir::new("out");
+    let patch = |class: &str| {
+        format!(
+            "#N canvas 0 0 450 300 10;\n#X obj 10 10 osc~ 440;\n#X obj 10 40 {};\n#X connect 0 0 1 0;\n\
+             #X connect 0 0 1 1;\n",
+            class
+        )
+    };
+    d.write("pout.pd", &patch("output~"));
+    d.write("pout_e.pd", &patch("dac~"));
+    std::fs::create_dir_all(d.0.join("extra")).unwrap();
+    d.write(
+        "extra/output~.pd",
+        "#N canvas 0 0 450 300 10;\n#X obj 10 10 inlet~;\n#X obj 60 10 inlet~;\n#X obj 10 40 dac~;\n\
+         #X connect 0 0 2 0;\n#X connect 1 0 2 1;\n",
+    );
+    let pd = "[output~] is an abstraction of Pd's `extra` folder (a volume control in front of [dac~]): replace it \
+              with [dac~], or pass -I with the folder holding Pd's `extra/output~.pd`";
+    let hv = "[output~] is an abstraction of Pd's `extra` folder (a volume control in front of [dac~]) that hvcc mode \
+              does not build: replace it with [dac~]";
+    for (mode, help) in [
+        ("-fcompat=libpd", pd),
+        ("-fcompat=pdlang", pd),
+        ("-fcompat=hvcc", hv),
+    ] {
+        let (rc, err) = compile(&d, &[mode], "pout.pd");
+        assert_eq!(rc, EXIT_ERROR, "{}", err);
+        assert_eq!(
+            helps(&err),
+            [format!("pout.pd:3:14: help: {}", help)],
+            "{} {}",
+            mode,
+            err
+        );
+        // The note naming the nearest class stays.
+        assert!(err.contains("note: did you mean 'outlet~'?"), "{}", err);
+        let (_, json) = compile(&d, &[mode, "-fdiagnostics-format=json"], "pout.pd");
+        assert_eq!(json_help(&json), format!("[\"{}\"]", help), "{}", json);
+        assert_eq!(
+            compile(&d, &[mode], "pout_e.pd"),
+            (0, String::new()),
+            "{}",
+            mode
+        );
+    }
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        assert_eq!(
+            compile(&d, &[mode, "-I", "extra"], "pout.pd"),
+            (0, String::new()),
+            "{}",
+            mode
+        );
+    }
+}
+
+/// A host parameter's control value into `tabread~` / `tabread4~`'s left inlet, which hvcc mode's run-time queue
+/// does not drive: the help says to put a `[sig~]` between the boxes, and the patch with it builds. With a signal
+/// wire into that inlet too (the `[sig~]` would be summed with it), no help names the edit.
+#[test]
+fn sig_before_tabread_help() {
+    let d = Dir::new("sig");
+    let patch = |reader: &str, sig: bool, noise: bool| {
+        let mut p = format!(
+            "#N canvas 0 0 450 300 10;\n#X obj 10 10 r knob @owl A;\n#X obj 10 40 % 1;\n#X obj 10 70 {};\n\
+             #X obj 10 100 dac~;\n#X obj 200 10 table t1 8;\n#X obj 10 55 sig~;\n#X obj 100 40 noise~;\n\
+             #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n",
+            reader
+        );
+        p.push_str(if sig {
+            "#X connect 1 0 5 0;\n#X connect 5 0 2 0;\n"
+        } else {
+            "#X connect 1 0 2 0;\n"
+        });
+        if noise {
+            p.push_str("#X connect 6 0 2 0;\n");
+        }
+        p
+    };
+    for class in ["tabread~", "tabread4~"] {
+        let reader = format!("{} t1", class);
+        d.write("psig.pd", &patch(&reader, false, false));
+        let help = format!(
+            "put a [sig~] between [% 1] and [{}]: a float into `{}`'s left inlet is a constant signal, as [sig~] \
+             outputs, and the run-time queue drives [sig~]",
+            reader, class
+        );
+        let (rc, err) = compile(&d, &["-fcompat=hvcc"], "psig.pd");
+        assert_eq!(rc, EXIT_ERROR, "{}", err);
+        assert_eq!(
+            helps(&err),
+            [
+                format!("psig.pd:3:14: help: {}", help),
+                format!("psig.pd:3:14: help: {}", MODE_HELP)
+            ],
+            "{}",
+            err
+        );
+        let (_, json) = compile(
+            &d,
+            &["-fcompat=hvcc", "-fdiagnostics-format=json"],
+            "psig.pd",
+        );
+        assert_eq!(
+            json_help(&json),
+            format!("[\"{}\",\"{}\"]", help, MODE_HELP),
+            "{}",
+            json
+        );
+        d.write("psig_e.pd", &patch(&reader, true, false));
+        assert_eq!(
+            compile(&d, &["-fcompat=hvcc"], "psig_e.pd"),
+            (0, String::new()),
+            "{}",
+            class
+        );
+        d.write("psig_n.pd", &patch(&reader, false, true));
+        let (_, err) = compile(&d, &["-fcompat=hvcc"], "psig_n.pd");
+        assert!(!err.contains("put a [sig~]"), "{}", err);
+    }
+}

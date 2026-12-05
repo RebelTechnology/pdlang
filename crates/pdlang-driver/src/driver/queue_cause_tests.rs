@@ -79,6 +79,9 @@ const SEND_ARG: &str =
     "a control send / receive with more than one argument (`@hv_param`, `@hv_event`, a receiver \
                         priority) is not supported";
 
+/// The help on it: Pd's `s` ignores the `3` (`help_tests.rs` builds the patch with `[s jf]`).
+const SEND_HELP: &str = "write [s jf] here: Pd's `s` reads only its name and ignores `3`";
+
 /// The warning on `[r jf c]`'s extra word, at `place` (`file:line:col`).
 fn extra_word(place: &str, ordinal: usize) -> String {
     format!(
@@ -101,7 +104,8 @@ fn a_root_receive_the_static_route_refuses_shows_the_queues_cause_at_the_send() 
          pq_root.pd:4:14: error: `s` (object 2): {SEND_ARG}\n#X obj 20 80 s jf 3;\n             ^\n\
          pq_root.pd:4:14: note: object 2 is [s jf 3] at canvas position (20, 80)\n\
          pq_root.pd:4:14: note: reached through `r` (object 3) at pq_root.pd:5:15: runtime / host input is outside \
-         the static loadbang schedule\n",
+         the static loadbang schedule\n\
+         pq_root.pd:4:14: help: {SEND_HELP}\n",
         extra_word("pq_root.pd:5:15", 3)
     );
     let json = format!(
@@ -110,7 +114,7 @@ fn a_root_receive_the_static_route_refuses_shows_the_queues_cause_at_the_send() 
          \"notes\":[]}},{{\"file\":\"pq_root.pd\",\"line\":4,\"column\":14,\"severity\":\"error\",\"code\":\"lowering\",\
          \"message\":\"`s` (object 2): {SEND_ARG}\",\"notes\":[\"object 2 is [s jf 3] at canvas position (20, 80)\",\
          \"reached through `r` (object 3) at pq_root.pd:5:15: runtime / host input is outside the static loadbang \
-         schedule\"]}}]"
+         schedule\"],\"help\":[\"{SEND_HELP}\"]}}]"
     );
     refused_with(&d, &PD_MODES, &[], "pq_root.pd", &text, &json);
 }
@@ -130,7 +134,8 @@ fn a_sub_patch_receive_shows_the_queues_cause_at_the_send_in_the_sub_patch() {
          pq_sub.pd:4:14: error: `s` (object 1): {SEND_ARG}\n#X obj 20 50 s jf 3;\n             ^\n\
          pq_sub.pd:4:14: note: object 1 is [s jf 3] at canvas position (20, 50) in the sub-patch [pd inner]\n\
          pq_sub.pd:4:14: note: reached through `r` (object 0) at pq_sub.pd:3:14 in the sub-patch [pd inner]: runtime \
-         / host input is outside the static loadbang schedule\n",
+         / host input is outside the static loadbang schedule\n\
+         pq_sub.pd:4:14: help: {SEND_HELP}\n",
         extra_word("pq_sub.pd:3:14", 0)
     );
     let json = format!(
@@ -140,7 +145,7 @@ fn a_sub_patch_receive_shows_the_queues_cause_at_the_send_in_the_sub_patch() {
          {{\"file\":\"pq_sub.pd\",\"line\":4,\"column\":14,\"severity\":\"error\",\"code\":\"lowering\",\
          \"message\":\"`s` (object 1): {SEND_ARG}\",\"notes\":[\"object 1 is [s jf 3] at canvas position (20, 50) in \
          the sub-patch [pd inner]\",\"reached through `r` (object 0) at pq_sub.pd:3:14 in the sub-patch [pd inner]: \
-         runtime / host input is outside the static loadbang schedule\"]}}]"
+         runtime / host input is outside the static loadbang schedule\"],\"help\":[\"{SEND_HELP}\"]}}]"
     );
     refused_with(&d, &PD_MODES, &[], "pq_sub.pd", &text, &json);
 }
@@ -168,7 +173,8 @@ fn an_abstraction_receive_shows_the_queues_cause_at_the_send_in_the_instance() {
          pqsendarg.pd:4:14: note: object 2 is [s jf 3] at canvas position (20, 80)\n\
          pqsendarg.pd:4:14: note: {inst}\n\
          pqsendarg.pd:4:14: note: reached through `r` (object 3) at pqsendarg.pd:5:15: runtime / host input is outside \
-         the static loadbang schedule\n",
+         the static loadbang schedule\n\
+         pqsendarg.pd:4:14: help: {SEND_HELP}\n",
         extra_word("pqsendarg.pd:5:15", 3)
     );
     let json = format!(
@@ -178,7 +184,7 @@ fn an_abstraction_receive_shows_the_queues_cause_at_the_send_in_the_instance() {
          {{\"file\":\"pqsendarg.pd\",\"line\":4,\"column\":14,\"severity\":\"error\",\"code\":\"lowering\",\
          \"message\":\"`s` (object 2): {SEND_ARG}\",\"notes\":[\"object 2 is [s jf 3] at canvas position (20, 80)\",\
          \"{inst}\",\"reached through `r` (object 3) at pqsendarg.pd:5:15: runtime / host input is outside the static \
-         loadbang schedule\"]}}]"
+         loadbang schedule\"],\"help\":[\"{SEND_HELP}\"]}}]"
     );
     refused_with(&d, &PD_MODES, &[], "pq_abs.pd", &text, &json);
 }

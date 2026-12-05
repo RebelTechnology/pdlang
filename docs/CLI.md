@@ -157,7 +157,8 @@ c02_typo.pd:2:14: note: object 1 at canvas position (30, 30)
 * `-fdiagnostics-format=json` prints one line on standard error: a JSON array with one object per diagnostic
   (`file`, `line`, `column`, `severity`, `code`, `message`, `notes`; `line` and `column` are `null` without a position). A
   warning's `severity` is `"warning"` (`"error"` when `-Werror` made it one) and its `code` is its name; the warnings come first.
-  A diagnostic with a `help:` line ("Another mode" below) has a `help` array of its texts after `notes`; the others have no
+  A diagnostic with `help:` lines ("An edit to the patch", "Another mode" below) has a `help` array of their texts after
+  `notes`, in the order printed; the others have no
   `help` key. The fatal error of `-ferror-limit=` is an object of no file (`file`, `line` and `column` `null`), `severity`
   `"fatal"`, `code` `"error-limit"`. Command-line warnings (`pdlang: warning: ...`) stay text lines.
 
@@ -198,6 +199,32 @@ pall_abs.pd:3:14: note: in the abstraction instance [pall_abs] at pall_three.pd:
   neutralised, the `block~` stays (its region keeps its block size).
 * At the limit, when one more refusal was found, clang's `fatal error: too many errors emitted, stopping now
   [-ferror-limit=]` follows the last error (not counted), and the builds stop. `-ferror-limit=0`: no limit.
+
+### An edit to the patch
+
+Where a refusal has an obvious edit that builds, its diagnostic names it in a `help:` line after the notes, in the patch's
+own terms (the box as written, the box to put in), before the "Another mode" line:
+
+```
+PolySequer.pd:1453:16: error: `s` (object 20): a control send / receive with more than one argument (`@hv_param`, `@hv_event`, a receiver priority) is not supported
+#X obj 102 419 s time x2;
+               ^
+PolySequer.pd:1453:16: note: object 20 is [s time x2] at canvas position (102, 419) in the sub-patch [pd swing]
+PolySequer.pd:1453:16: note: reached through `ctlin` (object 19) at PolySequer.pd:207:16 in the sub-patch [pd oscLow]: ...
+PolySequer.pd:1453:16: help: write [s time] here: Pd's `s` reads only its name and ignores `x2`
+PolySequer.pd:1453:16: help: this patch builds with -fcompat=libpd or -fcompat=pdlang
+```
+
+| Refusal | Modes | Help |
+|---|---|---|
+| A send / receive with words after its name (`[s time x2]`, `[send ...]`, `[r ...]`, `[receive ...]`; no word an `@` flag, the name not a number) | each mode that refuses it (hvcc mode; the pd modes' run-time queue) | write [s time] here: Pd's `s` reads only its name and ignores `x2` |
+| `unknown object class 'output~'` (Pd's own abstraction, in its `extra` folder) | libpd, pdlang | replace it with `[dac~]`, or pass `-I` with the folder holding Pd's `extra/output~.pd` |
+| the same | hvcc (which does not build Pd's `output~.pd`) | replace it with `[dac~]` |
+| A control box into `tabread~` / `tabread4~`'s left inlet that hvcc mode's run-time queue does not drive (`a control edge into a signal object the queue does not drive: ...`), that wire the inlet's only one | hvcc | put a [sig~] between [% 1] and [tabread~ array1]: ... (a float into the left inlet is a constant signal, as `[sig~]` outputs) |
+
+A help is keyed on the refusal's cause (the text constant it is built from, its code and the boxes it names), never on its
+wording, and is given only for the shapes a driver test compiles edited as the help says
+(`crates/pdlang-driver/src/driver/help_tests.rs`; the table is `crates/pdlang-driver/src/driver/help.rs`).
 
 ### Another mode
 
