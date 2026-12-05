@@ -1,6 +1,7 @@
 //! libpd / pdlang mode: a signal inlet with no connection reads zeros, as in Pd (a zero vector; a main signal
 //! inlet's scalar, 0 while no float arrives): `fold_fanin`'s empty fan-in, `vcf~`'s inlet 1 (the centre) and an
-//! unconnected `delwrite~`. hvcc mode keeps each refusal. The gated rows against libpd are the compliance suite's
+//! unconnected `delwrite~`. hvcc mode keeps each refusal except an unconnected `hip~` / `lop~` inlet, which reads
+//! hvcc's zero buffer there too. The gated rows against libpd are the compliance suite's
 //! p351 rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj/p351*`).
 
 use crate::lower::*;
@@ -45,7 +46,7 @@ fn refusal(p: &Patch) -> String {
 
 /// `BOX -> dac~` (both channels), the box's signal inlets unconnected: Pd's output for a zero input on every sample
 /// (`src/d_filter.c`, `src/d_math.c`: `mtof~` of 0 is 8.17579891564 Hz, `cos~` of 0 is 1); hvcc mode refuses the
-/// empty fan-in.
+/// empty fan-in, except into `hip~` / `lop~`.
 #[test]
 fn unconnected_inlet_reads_zero() {
     for (bx, want) in [
