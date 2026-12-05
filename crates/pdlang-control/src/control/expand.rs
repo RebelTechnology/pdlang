@@ -1108,6 +1108,10 @@ mod listprep_cl0_tests;
 #[path = "pduntil_static_tests.rs"]
 mod pduntil_static_tests;
 
+#[cfg(test)]
+#[path = "pdint_tests.rs"]
+mod pdint_tests;
+
 /// Cycle 138 (w2-pdctlfix, B105 C): Pd's `x_nonzero` of a tgl record (`toggle_new`, libpd.a g_toggle.o,
 /// `35ea9b65:harness/evidence/pdctlfix-cycle138/dis/g_toggle.dis`): arg 14 when the record has exactly 14 args and it is a
 /// float, else 1; a 0 (or NaN) nonzero becomes 1.
