@@ -1,0 +1,29 @@
+# Cycle 53 (w1-sigctl) — PREDICTED effect, committed BEFORE any compare-bin / rc scan.
+#
+# Every changed code path is gated on a signal -> control class (`snapshot~` / `threshold~`) being an
+# object of the patch (or, in the front end, of the file text being parsed):
+#  - pdparse::parse_nested / pdtree::legacy::nested: a sub-canvas with `~` objects stays flattenable only
+#    when the file has a snapshot~ / threshold~ `#X obj` (file_has_sigctl); `inlet~` joins the let list,
+#    but in every other file a canvas holding an `inlet~` is not flattenable (it ends with `~`), and
+#    splice_child is the old loop when no `inlet~` is a let.
+#  - control.rs: is_engaging / timed_eligible / refused_reason_m / is_ctl_supported_m / observable_values /
+#    print_only_nodes / the edge rules / the Sim's timed_send cases act only on snapshot~ / threshold~ (and
+#    sig~ only in such a patch). LOWERED_SIGNAL gains the two names (check_lowered_classes: such patches
+#    only). The timestamp comparisons (dominated, le_constraint, decide_le, ts_eval, the bound) are
+#    unchanged for a TsExpr without the new one-sample term, which only a snapshot~ output creates.
+#  - slice0.rs: new cells / kernels / resolution only when ControlPlan::sigctl is Some; plan_prints gains
+#    a threshold~ term (None elsewhere).
+#
+# harness/corpus.txt          : no row (and no abstraction a row loads) holds snapshot~ / threshold~ /
+#                               inlet~ (grep) -> 0 emitted bytes change, 0 emit errors.
+# harness/corpus-negative.txt : same -> 0 changes.
+# harness/corpus-errors.txt   : no row holds those classes -> every row identical (rc 15, same text).
+#                               No row is retired. NEW rows r53_01..r53_07 (new refusal shapes) are added.
+# hvcc tests/pd/** rc scan (render-emit-mul + render-emit-ctx):
+#   EXACTLY 4 changes, all 15 -> 0:
+#     control/test-inlet.pd     x 2   (snapshot~ + the sub-patch inlet~ control half, the targets)
+#     control/test-threshold.pd x 2   (threshold~ + timed sig~, the target)
+#   UNCHANGED (still 15), though they hold snapshot~: signal_expr/* (expr~, Phase 5), signal_cyclone/*
+#   (cyclone/* signal objects, not lowered by pdlang), guerilla/gg_snapshot.pd + parts/gg_snapshot.pd (a
+#   top-level inlet~: hvcc rejects it too), guerilla/016_*.pd (inline gg_snapshot; refused for other
+#   classes / the abstraction rule — the least certain line of this prediction).

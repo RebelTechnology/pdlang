@@ -1,0 +1,6 @@
+#N canvas 0 0 450 300 12;
+#X obj 30 20 noise~;
+#X obj 30 60 *~ 0.5;
+#X obj 30 100 outlet~;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;

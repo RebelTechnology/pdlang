@@ -1,0 +1,22 @@
+# nj77 (judge 77, NEGATIVE): timer measured at ts 0 -> del 0 ms burst of 12 into pipe 100; hvcc aborts at ts 0. 20 x 480.
+send T 0 0
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480

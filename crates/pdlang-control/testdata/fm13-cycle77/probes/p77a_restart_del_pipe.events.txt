@@ -1,0 +1,33 @@
+# p77a: `metro 100` restarts a `del 30` that re-arms itself twice (counter < 3); each del dispatch sends into
+# `pipe 50`. T = 0 (period 100 ms, in range [0, 1]) at ts 0. 30 x 480 samples (300 ms).
+send T 0 0
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480
+process 480

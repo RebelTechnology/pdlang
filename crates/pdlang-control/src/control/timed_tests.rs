@@ -19,13 +19,20 @@ fn up(name: &str) -> String {
         .expect("hvcc test patch")
 }
 
+/// A fixture of this crate's `testdata/`.
 fn ev(name: &str) -> String {
+    std::fs::read_to_string(format!("{}/testdata/{}", env!("CARGO_MANIFEST_DIR"), name))
+        .expect("evidence patch")
+}
+
+/// A probe of `fm7-cycle71`, a fixture of pdlang-codegen (whose `lower/fm7_cycle71_tests.rs` reads it too).
+fn fm7(name: &str) -> String {
     std::fs::read_to_string(format!(
-        "{}/harness/testdata/{}",
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
+        "{}/../pdlang-codegen/testdata/fm7-cycle71/probes/{}",
+        env!("CARGO_MANIFEST_DIR"),
         name
     ))
-    .expect("evidence patch")
+    .expect("fm7-cycle71 probe")
 }
 
 /// The compliance suite's hvcc-mode refusal patch `name` (`tests/patches/hvrefused/`, also its `refused` rows).
@@ -105,15 +112,15 @@ fn b79_symbol_stop_into_delay() {
         tr(p.timed.as_ref().expect("a timed plan"), 48000.0, 4096)
     };
     assert_eq!(
-        trace(&ev("fm7-cycle71/probes/p71a_del_symstop_same_instant.pd")),
+        trace(&fm7("p71a_del_symstop_same_instant.pd")),
         vec![row(144, "E", "bang")]
     );
     assert_eq!(
-        trace(&ev("fm7-cycle71/probes/p71b_del_symdog_sym7_retrigger.pd")),
+        trace(&fm7("p71b_del_symdog_sym7_retrigger.pd")),
         vec![row(1200, "D", "bang"), row(2400, "D", "bang")]
     );
     let p = ControlPlan::build_mode(
-        &parse_patch(&ev("fm7-cycle71/probes/p71a_del_symstop_same_instant.pd")).expect("parses"),
+        &parse_patch(&fm7("p71a_del_symstop_same_instant.pd")).expect("parses"),
         false,
     );
     if let Ok(Some(p)) = p {

@@ -1,0 +1,88 @@
+diff --git a/src/driver/tests.rs b/src/driver/tests.rs
+index 651da196..ab677519 100644
+--- a/src/driver/tests.rs
++++ b/src/driver/tests.rs
+@@ -603,11 +603,14 @@ fn a_signal_outlet_into_print_is_refused_and_a_message_into_a_signal_inlet_is_no
+ 
+ #[test]
+ fn a_bad_connection_points_at_its_connect_record() {
++    // Cycle 166 (B57): in hvcc mode a refusal the lowering gave before is unchanged (the pd modes drop this connect
++    // with a warning: `a_bad_connection_is_dropped_with_a_warning...`); a bad connect nothing refused before (hvcc
++    // fails on it: crates/pdlang-front/testdata/badconn-cycle166) is refused, pointing at its connect record.
+     let d = Dir::new("conn");
+     let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 dac~;\n#X connect 0 0 1 5;\n";
+     d.write("c05_badinlet.pd", src);
+     let pd = "c05_badinlet.pd";
+-    let (rc, _, err) = drive_in(&d, &[pd, "-o", "x.o"]);
++    let (rc, _, err) = drive_in(&d, &[pd, "-fcompat=hvcc", "-o", "x.o"]);
+     assert_eq!(rc, 1);
+     let lines: Vec<&str> = err.lines().collect();
+     assert_eq!(
+@@ -619,6 +622,67 @@ fn a_bad_connection_points_at_its_connect_record() {
+     );
+     assert_eq!(lines[1], "#X connect 0 0 1 5;");
+     assert!(err.contains("object 1 is at canvas position (30, 70)"));
++    let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 dac~;\n#X connect 0 0 1 0;\n\
++               #X connect 0 3 1 1;\n";
++    d.write("c05_badoutlet.pd", src);
++    let pd = "c05_badoutlet.pd";
++    let (rc, _, err) = drive_in(&d, &[pd, "-fcompat=hvcc", "-o", "x.o"]);
++    assert_eq!(rc, 1);
++    let lines: Vec<&str> = err.lines().collect();
++    assert_eq!(
++        lines[0],
++        format!(
++            "{}:5:1: error: `#X connect 0 3 1 1`: [osc~] (object 0) has no outlet 3 (it has 1): hvcc refuses the \
++             patch",
++            pd
++        )
++    );
++    assert_eq!(lines[1], "#X connect 0 3 1 1;");
++    assert!(d.files().iter().all(|f| f != "x.o"));
++}
++
++/// Cycle 166 (B57): in the pd modes (the default `pdlang` included) a `#X connect` to a missing box, outlet or
++/// inlet is dropped, as vanilla Pd drops it, with one `pdlang: warning:` line each naming the file, the record
++/// and what is missing; the object is the one of the patch without those connects.
++#[test]
++fn a_bad_connection_is_dropped_with_a_warning_in_the_pd_modes() {
++    let d = Dir::new("connwarn");
++    let good = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 dac~;\n#X connect 0 0 1 0;\n";
++    let bad = format!(
++        "{}#X connect 0 0 6 0;\n#X connect 0 3 1 1;\n#X connect 0 0 1 5;\n",
++        good
++    );
++    d.write("c06_good.pd", good);
++    d.write("c06_bad.pd", &bad);
++    for mode in [None, Some("-fcompat=libpd"), Some("-fcompat=pdlang")] {
++        let with = |pd: &str, o: &str| -> Vec<String> {
++            let mut a = vec![pd.to_string(), "-o".to_string(), o.to_string()];
++            a.extend(mode.map(str::to_string));
++            a
++        };
++        let a: Vec<String> = with("c06_bad.pd", "bad.o");
++        let (rc, out, err) = drive_in(&d, &a.iter().map(String::as_str).collect::<Vec<_>>());
++        assert_eq!((rc, out.as_str()), (0, ""), "{:?}: {}", mode, err);
++        let lines: Vec<&str> = err.lines().collect();
++        assert_eq!(
++            lines,
++            vec![
++                "pdlang: warning: c06_bad.pd:5:1: `#X connect 0 0 6 0`: destination object 6 does not exist (the \
++                 patch has 2 object(s)); the connection is dropped, as vanilla Pd drops it (\"connection failed\")",
++                "pdlang: warning: c06_bad.pd:6:1: `#X connect 0 3 1 1`: [osc~] (object 0) has no outlet 3 (it has \
++                 1); the connection is dropped, as vanilla Pd drops it (\"connection failed\")",
++                "pdlang: warning: c06_bad.pd:7:1: `#X connect 0 0 1 5`: [dac~] (object 1) has no inlet 5 (it has \
++                 2); the connection is dropped, as vanilla Pd drops it (\"connection failed\")",
++            ],
++            "{:?}",
++            mode
++        );
++        let g = with("c06_good.pd", "good.o");
++        let (rc, _, err) = drive_in(&d, &g.iter().map(String::as_str).collect::<Vec<_>>());
++        assert_eq!((rc, err.as_str()), (0, ""));
++        let rd = |n: &str| std::fs::read(d.0.join(n)).unwrap();
++        assert_eq!(rd("bad.o"), rd("good.o"), "{:?}: same object", mode);
++    }
+ }
+ 
+ #[test]

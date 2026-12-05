@@ -22,7 +22,7 @@ pub(super) fn rule_t_loop_refusal(body: &[QStmt]) -> Option<String> {
 
 // ---- cycle 77 (w1-fm13, B77 (a)): Rule T's pass-2 walk -- T2's elapsed-time seeds and the constant arms ----------
 //
-// docs/DESIGN-control-runtime.md section 42, harness/testdata/fm13-cycle77/design.txt. Used ONLY by Rule T (switch ON);
+// docs/DESIGN-control-runtime.md section 42, crates/pdlang-control/testdata/fm13-cycle77/design.txt. Used ONLY by Rule T (switch ON);
 // Rule I's own analysis (pass 1) runs range_walk with `tw = None`, exactly as in cycle 76.
 
 /// The cells stored before on SOME path / on EVERY path of a body, after one `If` arm.
@@ -722,7 +722,7 @@ pub(super) fn timing_bound_range(
 // ---- cycle 77 (w1-fm13, B77 (a)): Rule T -- a RESTARTABLE feeder (T1) with a `timer` elapsed-time bound (T2), proven
 // for sr >= TIMED_SR_FLOOR_HZ (T3, B62's floor) ----------------------------------------------------------------------
 //
-// docs/DESIGN-control-runtime.md section 42, harness/testdata/fm13-cycle77/design.txt. Switch ON only (it is reached
+// docs/DESIGN-control-runtime.md section 42, crates/pdlang-control/testdata/fm13-cycle77/design.txt. Switch ON only (it is reached
 // through Rule I's declared ranges), LAST in the chain, only for a delay every earlier rule refused.
 
 /// T1: on every path of `body`, is every `Sched(d)` preceded by a `Clear(d)` with no `Sched(d)` between? `clear` = the

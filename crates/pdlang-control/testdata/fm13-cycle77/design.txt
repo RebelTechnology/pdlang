@@ -1,0 +1,127 @@
+# cycle 77 (w1-fm13): DESIGN -- T1 (a restartable `del` feeder) + T2 (an elapsed-time lower bound for `timer`) for the
+# run-time queue's pending proof, behind the SAME internal switch as Rule I (PDLANG_ASSUME_PARAM_RANGE=1). B-OP5 step 13
+# = B77 (a). Written and committed BEFORE any implementation commit and before any run on a modified tree (DoD a), except
+# the measurement-only diagnostic below (t_diag.patch on a DETACHED scratch worktree of master e39e987, never committed
+# to src -- the cycle-76 range_diag precedent).
+# Inputs: logs/baseline_master.log (master e39e987: II refused OFF and ON at `pipe` node 3145747, all three emits),
+# logs/t_diag_II.log (the queue program the proof sees), hvcc_quotes.txt [T1]-[T6], fm11-cycle75/hvcc_quotes.txt
+# [D1]-[D7] [M1] [P1], DESIGN-control-runtime sections 14a / 40 / 41, fm12-cycle76/design.txt.
+
+## II's refused delay, as the queue plan sees it (logs/t_diag_II.log)
+  X = d2 (swinger4 #2's `pipe`, node 3145747), init 0 ms; Sched(d2) only in t5 = d7's dispatch (target 21), under five
+      levels of swing gates (Rule P: 1 per path, cycle 75); its delay is written only by the Tempo host targets
+      t11..t14 (SetMs, Rule I: [62.5, 137.5] ms in range).
+  M = d7 (phoreo's `del 1000`, init 1000 ms), the ONLY feeder:
+      - Sched(d7) in t0 and t4 (= d0's dispatch, the swing metro), each inside the phoreo input path: `If NonZero(spigot)
+        { Clear(7); Sched(7) }` then `Clear(7); Sched(7)` -- phoreo's `t b b b` outlets 2 and 1 -- and in t5 (its own
+        re-arm, `If NonZero(spigot) { Clear(7); Sched(7) }`): EVERY Sched(d7) directly follows a Clear(d7).
+      - its delay is written (SetMs) in t0 and t4 only, AFTER those Scheds (outlet 0: the parity counter -> `timer`):
+        `L(Now) - Load(274)` / `Load(273)` / `Load(93)`, inside `If BitsEq(v, 1.0f)` (sel 1 = timer measure), v =
+        (Load(272) + 1) % 2 (phoreo's [f] -> [+ 1] -> [% 2]: the value AFTER + 1, so phoreo's FIRST input bang measures);
+        the reset arm `If BitsEq(v, 0)` stores `Store(274, Now)`; both are arms of one switch-case chain (exclusive);
+        Store(273, Sr / 1000) directly precedes the load in the measure arm ([T1]: samplerate first); c93 = phoreo's
+        multiplier, stored in t0 (`int` of its creation arg, Floor / Ceil arms).
+  P = d0 (the swing `metro`, origin 11, init 0): t0 writes it in metro.pd's form max(Load(77) * Load(76), 1) at TOP
+      level (c76 = Sr / 1000 stored just before), then Clear(0); Sched(0) at top level; t4 (its own body) re-arms with
+      Sched(0) first; the Tempo host bodies write max(B * S, 1) (Rule I: B in [250, 550] ms in range).
+  The phoreo input path in t0 sits inside the swing gate `If BitsEq(L335, "symbol") / If BitsEq(L335, 1.0f) / else`
+  (L335 = a `<` of counter cells). Whether t0 reaches it is decided by target 0's constant state (below, the walk).
+
+## Why the earlier rules stop (unchanged, measured cycle 76)
+  Rule I's I1 needs Sched(M) only in t0 and M's bodies with one Sched per path of target 0: Sched(d7) is in t4 (twice)
+  and twice on one path of t0. I4 needs M's delay in metro.pd's form: d7's is a SetMs of a `timer` quotient, TOP + NaN in
+  intervals (Now and the stored ts are each unbounded).
+
+## Rule T (this cycle) for a delay X every earlier rule refused -- switch ON only, LAST in the chain
+  T0 one feeding delay M != X (every target other than 0 that schedules X is a dispatch of M); Sched(X) only in target 0
+     and M's bodies; no flush reaches X or M (Rule I's I2); every write of X's delay is SetMs (a pipe / del, Rule I's I3);
+     every write of M's delay is SetMs (a `del`-type feeder; a metro-form M stays Rule I's case, unchanged).
+  T1 RESTARTABLE M: walking every body path by path, every Sched(M) is preceded on its path by a Clear(M) with no
+     Sched(M) between; target 0 and M's own dispatch bodies START "clear" (none pending yet / the executing message was
+     removed first, [D3] [D4]); every other body starts "unknown". By induction over the dispatch order at most ONE M
+     message is pending at any time (a Clear empties, a Sched then adds one, a dispatch removes it). So schedules and
+     dispatches of M alternate: tau_1 <= s_1 <= tau_2 <= s_2 <= ... in (ts, insertion) order (a Sched while one is
+     pending would first clear it, so that one is never dispatched), and s_{k+1} - s_k >= tau_{k+1} + D_{k+1} - s_k >=
+     D_{k+1}: consecutive M dispatches are >= Dmin(M) samples apart, Dmin(M) = the smallest value M's delay register
+     holds at any Sched, >= min(floor(init_ms(M) r), floor(v r) for every written v) (r = sr / 1000; [T6] / [D5] in
+     double: (u32)(fmaxf(0, v) * sr / 1000.0) >= v r (1 - 1e-9) - 1).
+  T2 ELAPSED TIME (timer). A TIMESTAMP cell c: not signal-written, written only by Store, init finite and <= 0, every
+     Store(c, L) anywhere has L := Now and lies in target 0 or in the bodies of ONE delay P; P is restartable (T1, its own
+     bodies start clear), every write of P's delay is metro.pd's form SetSamples(P, max(B * S, 1)) (Rule R / I's
+     recognizer) with B's interval (Rule I's analysis, pass 1) finite, NaN-free, lo_B > 0, and target 0 writes P in that
+     form at TOP level before its first top-level statement containing a Sched(P) (P's init register value is dead).
+     Then every P dispatch is >= Pmin = min over the writes of (u32) fmaxf(0, fl(max(fl(B S), 1))) >= max(1,
+     floor(lo_B r (1 - 1e-5))) samples after the previous one, and the first is >= Pmin after target 0 (T1 for P). In a
+     body of P, on a path where c was NOT stored before in that body, Load(c) holds (float) of the ts of target 0 (0,
+     [H4]), of an EARLIER P dispatch (>= Pmin before Now), or the init (<= 0): the real difference is >= Pmin samples.
+     f32 ([T3] [T4]): ts < 2^32 (hvcc's hv_uint32_t; wrap not modelled, as section 14), (float) of an integer below 2^32
+     is within 128 of it, so N - T >= Pmin - 256 > 0 and fl(N - T) >= (N - T)(1 - 2^-24); S = fl(fl(sr) / 1000) <=
+     r (1 + 2^-24)^2; q = fl(fl(N - T) / S) >= (Pmin - 256) / r (1 - 1e-6) >= (lo_B (1 - 1e-5) - 257 / r) (1 - 1e-6) ms.
+     PASS 2 of the interval analysis seeds such a quotient Let q = Bin(Div, E, S) (E = Bin(Sub, Now, Load(c)), S = an
+     sr value: `Sr / 1000` inline, or a load of an sr cell (every store = Sr / 1000) stored before on that path in this
+     body or by target 0 at top level) with [q_lo, +inf), NaN-free, q_lo = that bound at r = r_F rounded DOWN to an f32.
+     Everything else is pass 1 unchanged (Rule I's seeds: only the declared host ranges).
+  WALK the constant arms (pass 2 only): an `If` whose condition is decided for EVERY value of its operand's interval
+     (NonZero of an interval without 0 and NaN, or of exactly 0; BitsEq of a non-zero point (bits exact) or of a zero
+     point against a hash that is neither +0 nor -0, or of an interval without NaN that excludes the hash's float value)
+     walks only the taken arm; a binop / unop of non-NaN POINT operands is folded exactly with rt_binop / rt_unop (every
+     sign of a zero operand tried; the result is the join). Sound: an over-approximation of every run's values decides
+     the branch for every run. This is the "target-0 constant walk" that makes the first `timer` load follow its store
+     (or removes a target-0 load whose Now would be 0). Rule I's own analysis (pass 1) is NOT changed: it walks both arms
+     as in cycle 76 (so no Rule I verdict moves).
+  T3 THE SAMPLE-RATE FLOOR. Dmin(M) can be 0 at a low rate (a `del`'s floor(v r)), and the f32 timestamp rounding (256
+     samples) swamps Pmin when Pmin = lo_B r is small: no spacing bound holds "for every sr > 0". Rule T therefore proves
+     its bound for every sr >= F = TIMED_SR_FLOOR_HZ = 8000 Hz -- pdlang's EXISTING sample-rate floor (B62, cycle 56,
+     STATE-ABI "Timed plans below the sample-rate floor"); no new constant, no public flag. Below F the proof says
+     nothing: pdlang's emitted Sched has a run-time guard (slice0 QStmt::Sched: no free slot / node -> the message is not
+     queued -- defined, never out of bounds) where hvcc's build trips hv_assert ([D1] [D6]); so below F pdlang's output
+     can differ from hvcc's only in a run where hvcc itself has more than 8 pending on that delay. The plan records the
+     floor (QueuePlan::sr_floor = Some(8000) iff Rule T admitted a delay; None everywhere else -> no layout / IR change).
+     Whether that floor is acceptable as policy is the judge's / operator's call (E1 context: a second question).
+  BOUND (sr in [F, 192 kHz]; I5: hi_x * 192 < 2^32): X's messages are sent at target 0 (<= c0, Rule P's count) and at M
+     dispatches (<= c per dispatch, the largest Rule P count over M's bodies); a message sent at s with delay Dx is pending
+     within [s, s + Dx]; at any time t the M dispatches that sent a still-pending message lie in [t - DxMax, t] and are
+     >= Dmin apart, so there are <= floor(DxMax / Dmin) + 1 of them:
+        pending(X) <= c0 + c * (floor(rho) + 1),  rho = hi_x r_F (1 + 1e-9) / (min(init_ms(M), v_lo) r_F (1 - 1e-9) - 1)
+     with hi_x = the largest of init_ms(X) and every X write's hi (pass 2), v_lo = the smallest M write's lo (pass 2); the
+     ratio x r / (y r - 1) DECREASES in r, so its value at r_F bounds every sr >= F; the denominator must be >= 1. Accepted
+     iff <= 8.
+  Never admits a patch whose in-range behaviour exceeds 8 for sr >= F: the bound is an upper bound of every such run's
+  pending count (T1, T2 and the window argument above; the ranges enter only through Rule I's seeds, E1's assumption).
+
+## Prediction for II (switch ON)
+  t0's phoreo input path: if target 0's constant walk shows the swing gate does NOT reach phoreo at the loadbang tick,
+  target 0 neither schedules d7 nor measures the timer; the first measure is in t4 (the counter's init gives parity 1 at
+  phoreo's first bang): E = Now - init 0 >= the first t4's ts >= Pmin. Then: lo_B = 250 ms -> q >= (250 (1 - 1e-5) - 257 /
+  8)(1 - 1e-6) = 217.87 ms, / c93 (= 4 if the walk keeps c93 a point) -> v_lo = 54.47 ms (init 1000); hi_x = 137.5 ->
+  rho = 1100 / 434.7 = 2.53 -> bound 0 + 1 * 3 = 3 <= 8: d2 ADMITTED, and II's next blocker (or its parity line) is
+  measured. If instead target 0 DOES reach phoreo (parity 1 -> the timer measures (0 - 0) at ts 0: d7's delay becomes 0),
+  d7's delay really is 0 ms after the loadbang and Dmin(d7) = 0: Rule T refuses d2, correctly (d7 then re-arms at one ts
+  up to `repetitions` times); II stays refused at the same node with the same text.
+  PREDICTION (from the t_diag dump alone, not evaluated by hand): unknown which; reported as measured.
+
+## Probes (probes/GOLDENS.md, goldens written first)
+  p77a (T1): metro 100 restarts del 30, which re-arms itself twice; del -> pipe 50. Refused OFF and by Rule I ON (I1);
+       Rule T: Dmin 30 ms, hi_x 50 -> rho = 400 / 239 -> bound 2.
+  p77b (T2 + T1): phoreo's shape, parity reset-first: metro 200 restarts del 60, timer / 4 sets the del; del -> pipe 100.
+       Refused OFF / Rule I ON (I1 and the timer write); Rule T: q >= 167.87 ms, v_lo 41.97 -> rho 2.39 -> bound 3.
+  n77 (NEGATIVE): metro 10 -> pipe 1 (never clears) -> pipe 100: hvcc aborts at 81 ms; T1 refuses (and every rule OFF).
+
+## ADDENDUM 1 (after the implementation commit b4679f1, before the first compare-bin; Rule T above is unchanged)
+- Measured with the diagnostic t_why.patch (a detached scratch worktree of b4679f1; logs/t_why.log), switch ON:
+  p77a: Rule T Ok(2); p77b: Ok(3) (target 0's parity switch: `BitsEq(v, 0)` undecided for a zero point, the measure arm
+  `BitsEq(v, 1.0f)` decided false -> pruned); n77: Err "T1: a Sched(d1) without a Clear before it" -- all as designed.
+- FascinationMachine II: the SECOND branch of "Prediction for II". Target 0's constant walk decides every swing gate on
+  the loadbang tick (L335 = 0 -> the phoreo input path IS reached), the spigot is open (L339 = 1) and phoreo's parity is
+  v = (0 + 1) % 2 = 1 -> the MEASURE arm runs at ts 0: d7's delay := (0 - 0) / (sr / 1000) / 4 = 0 ms. Rule T stops at
+  "d7's write in t0 may be NaN" (pass 2 cannot see that the sr cell stored in that arm is > 0: Sr is [0, inf) in the
+  interval domain); with that refined it would stop one step later, Dmin(d7) = 0 (T3: no spacing). Either way it is a
+  correct refusal of a SPACING proof: the 0-sample d7 delay is real.
+- hvcc confirms it (hvII77.py, logs/hvII77.log: hvcc's own II, 48 kHz, the two in-range event files, an instrumented
+  HvControlDelay.c copy in scratch): the __delay with the 1000 ms init (phoreo's `del`, index 6) is scheduled with a
+  0-sample delay 17 / 18 times, first at ts 48000, and up to 15 / 9 times at ONE timestamp (a burst; `repetitions`
+  re-arms at delay 0); pipe #2 (index 7, 62.5..137.5 ms = 3000..6600 samples) still peaks at only 3 / 2 pending -- the
+  swing gates between d7's dispatch and pipe #2 pass at most 3 of a burst. So II's next blocker is NOT a missing spacing
+  fact but a COUNTING one: the number of pipe #2 sends per d7 burst through swinger4's gate pattern (and phoreo's
+  `repetitions` counter), which no rule here models. No sample-rate floor or range assumption changes that: the burst
+  happens at every sr (the timer measures 0 at ts 0 for any sr).

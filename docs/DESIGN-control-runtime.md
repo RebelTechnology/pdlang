@@ -775,7 +775,7 @@ and `send` (the input queue) — needs the timed-output work (cycle 44 w2's mode
 
 Spec: `docs/DESIGN-control-timed.md` §6 step 1 and its executable model `harness/control_timed_model.py` (read-only here; since deleted,
 `git show 3539ec72:harness/control_timed_model.py`). New hvcc
-quotes: `harness/testdata/ctltimed-cycle45/hvcc_C_quotes.txt` (`quotes.sh`); the rest are in `timedmodel-cycle44/hvcc_C_quotes.txt`.
+quotes: `crates/pdlang-control/testdata/ctltimed-cycle45/hvcc_C_quotes.txt` (`quotes.sh`); the rest are in `timedmodel-cycle44/hvcc_C_quotes.txt`.
 Code: `crates/pdlang-control/src/control/` (`explore_timed`, `TimedPlan`), `crates/pdlang-codegen/src/lower/` (`build_timed_init`, `emit_timed_delivery`).
 
 **When.** `ControlPlan::build` runs the unchanged static path first. Only a patch it REFUSES, that has a `del` / `delay` / `pipe` /
@@ -1257,7 +1257,7 @@ such box as written (hvcc has none of these names). Probes: the p202 rows of `te
 
 ## 20. Receives with no in-patch sender (D102), `list store` `send`, the `symbol` hash name (cycle 52, B19 step 15)
 
-Quotes: `harness/testdata/hostrecv-cycle52/hvcc_quotes.txt` (`quotes.py`, 21 blocks, stale 0) and the GENERATED C of
+Quotes: `crates/pdlang-codegen/testdata/hostrecv-cycle52/hvcc_quotes.txt` (`quotes.py`, 21 blocks, stale 0) and the GENERATED C of
 test-gui-send-receive / test-list_store2 / test-poly `hvcc_gen_C.txt` (`gen_c.py`). Code: `crates/pdlang-control/src/control/`
 (`ControlPlan::build_mode` / `build_mode_core`, `HostLess`, `raw_reaches_signal`, `desugar_gui`, `list_store`'s `send`
 arm, `symhash_ok` / `HV_SYMHASH`, `TimedPlan::deferred`), `crates/pdlang-codegen/src/lower/` (`DeferredRt`,
@@ -1376,7 +1376,7 @@ fired from a pipe flush; a `send` to a receive that ALSO has an in-patch `s` (th
 
 ## 21. Signal -> control: `snapshot~`, the sub-patch `inlet~` control half, `threshold~` (cycle 53, B19 step 16)
 
-Quotes (file:line, verbatim): `harness/testdata/sigctl-cycle53/hvcc_quotes.txt` (`quotes.py`, 16 blocks, stale 0); hvcc's
+Quotes (file:line, verbatim): `crates/pdlang-codegen/testdata/sigctl-cycle53/hvcc_quotes.txt` (`quotes.py`, 16 blocks, stale 0); hvcc's
 generated C of test-inlet / test-threshold: `hvcc_gen_C.txt` (`gen_c.py`). Code: `crates/pdlang-control/src/control/` (`SigCtl`,
 `ThrPlan`, `TAct`, `TS_ONE_SAMPLE`, the `Sim::timed_send` cases, `TNodeKind`), `crates/pdlang-codegen/src/lower/` (`SigCtlRt`,
 `ThrRt`, the kernels after the sample's signal in `emit_block_loop`), the front end in DESIGN-parser §2.13. Cells:
@@ -2142,7 +2142,7 @@ targets and MATCHES hvcc (the first of the five).
 
 ## 36. B79 (`[symbol stop(` into `delay`), FascinationMachine III gated + benchmarked, `s~` / `r~` inside a signal sub-patch (cycle 71, B-OP5 step 7)
 
-Quotes `harness/testdata/fm7-cycle71/hvcc_quotes.txt` (quotes.py, stale 0, committed before any code); predictions
+Quotes `crates/pdlang-codegen/testdata/fm7-cycle71/hvcc_quotes.txt` (quotes.py, stale 0, committed before any code); predictions
 `predicted.txt` (+ ADDENDUM 1); logs under `35ea9b65:harness/evidence/fm7-cycle71/logs/`.
 
 1. **B79, a wrong output on master.** hvcc's generated `__switchcase` ([W1], ControlSwitchcase.get_C_impl) sets

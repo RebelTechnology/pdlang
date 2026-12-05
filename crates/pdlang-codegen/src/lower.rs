@@ -739,7 +739,7 @@ mod fm2_cycle66_tests;
 mod fm6_cycle70_tests;
 
 /// Cycle 71 (w1-fm7, B-OP5 step 7): signal `s~` / `r~` inside a signal sub-patch in hvcc's per-graph order
-/// (quotes `harness/testdata/fm7-cycle71/hvcc_quotes.txt` [R1]-[R13]).
+/// (quotes `crates/pdlang-codegen/testdata/fm7-cycle71/hvcc_quotes.txt` [R1]-[R13]).
 #[cfg(test)]
 mod fm7_cycle71_tests;
 

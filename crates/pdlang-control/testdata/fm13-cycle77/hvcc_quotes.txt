@@ -1,0 +1,87 @@
+# hvcc commit: 6fa166d06370833ccb97e851cf78d7d43532194a
+
+[T1] hvcc/interpreters/pd2hv/libs/pd/timer.pd:1-31 -- timer: inlet 0 (reset) -> currentTime -> the RIGHT inlet (k) of [-]; inlet 1 [t a a]: samplerate -> [/ 1000] -> the right inlet of [/] FIRST, then currentTime -> [-] (now - k) -> [/] -> outlet: (now - reset ts) / (sr / 1000) ms
+     1: #N canvas 192 130 288 304 10;
+     2: #X obj 24 23 inlet, f 6;
+     3: #X obj 136 23 inlet;
+     4: #X obj 83 272 outlet;
+     5: #N canvas 0 22 450 300 @hv_obj 0;
+     6: #X obj 145 62 inlet;
+     7: #X obj 150 127 outlet;
+     8: #X restore 24 115 pd @hv_obj system;
+     9: #X msg 24 85 currentTime;
+    10: #X obj 82 161 -;
+    11: #N canvas 0 22 450 300 @hv_obj 0;
+    12: #X obj 145 62 inlet;
+    13: #X obj 150 127 outlet;
+    14: #X restore 136 115 pd @hv_obj system;
+    15: #X msg 136 85 currentTime;
+    16: #X obj 83 247 /;
+    17: #X obj 136 53 t a a;
+    18: #N canvas 0 22 450 300 @hv_obj 0;
+    19: #X obj 145 62 inlet;
+    20: #X obj 150 127 outlet;
+    21: #X restore 163 177 pd @hv_obj system;
+    22: #X msg 163 147 samplerate;
+    23: #X obj 163 207 / 1000;
+    24: #X connect 0 0 4 0;
+    25: #X connect 1 0 9 0;
+    26: #X connect 3 0 5 1;
+    27: #X connect 4 0 3 0;
+    28: #X connect 5 0 8 0;
+    29: #X connect 6 0 5 0;
+    30: #X connect 7 0 6 0;
+    31: #X connect 8 0 2 0;
+
+[T2] hvcc/interpreters/pd2hv/libs/pd/delay.pd:1-18 -- del: inlet 0 [__switchcase stop]: stop -> clear; anything else -> [t b a a]: right to left: clear, inlet 1 of __delay, then the bang (schedule); inlet 1 -> __delay inlet 1 (ms)
+     1: #N canvas 362 256 269 251 10;
+     2: #X obj 21 20 inlet;
+     3: #X obj 144 20 inlet;
+     4: #X obj 21 221 outlet;
+     5: #X text 67 221 @hv_arg \$1 delay float 0 false;
+     6: #N canvas 0 22 450 300 @hv_obj 0;
+     7: #X obj 179 47 inlet;
+     8: #X obj 275 124 outlet;
+     9: #X obj 209 124 outlet;
+    10: #X restore 21 43 pd @hv_obj __switchcase stop;
+    11: #X msg 21 149 clear;
+    12: #N canvas 377 209 450 300 @hv_obj 0;
+    13: #X obj 152 38 inlet;
+    14: #X obj 261 44 inlet;
+    15: #X obj 199 177 outlet;
+    16: #X restore 21 196 pd @hv_obj __delay \$1;
+    17: #X obj 186 67 t b a a;
+    18: #X connect 0 0 4 0;
+
+[T3] hvcc/generators/ir2c/static/HvControlSystem.c:19-31 -- system: samplerate = (float) hv_getSampleRate; currentTime = (float) msg_getTimestamp(m) (a hv_uint32_t, below)
+    19: void cSystem_onMessage(HeavyContextInterface *_c, void *o, int letIn, const HvMessage *m,
+    20:     void (*sendMessage)(HeavyContextInterface *, int, const HvMessage *)) {
+    21: 
+    22:   HvMessage *n = HV_MESSAGE_ON_STACK(1);
+    23:   if (msg_compareSymbol(m, 0, "samplerate")) {
+    24: 
+    25:     msg_initWithFloat(n, msg_getTimestamp(m), (float) hv_getSampleRate(_c));
+    26:   } else if (msg_compareSymbol(m, 0, "numInputChannels")) {
+    27:     msg_initWithFloat(n, msg_getTimestamp(m), (float) hv_getNumInputChannels(_c));
+    28:   } else if (msg_compareSymbol(m, 0, "numOutputChannels")) {
+    29:     msg_initWithFloat(n, msg_getTimestamp(m), (float) hv_getNumOutputChannels(_c));
+    30:   } else if (msg_compareSymbol(m, 0, "currentTime")) {
+    31:     msg_initWithFloat(n, msg_getTimestamp(m), (float) msg_getTimestamp(m));
+
+[T4] hvcc/generators/ir2c/static/HvMessage.h:43-43 -- the timestamp is a hv_uint32_t sample index
+    43:   hv_uint32_t timestamp; // the sample at which this message should be processed
+
+[T5] hvcc/generators/ir2c/static/HvControlBinop.c:25-29 -- binop: subtract f - k; divide (k != 0.0f) ? f / k : 0.0f (in float)
+    25:   switch (op) {
+    26:     case HV_BINOP_ADD: return f + k;
+    27:     case HV_BINOP_SUBTRACT: return f - k;
+    28:     case HV_BINOP_MULTIPLY: return f * k;
+    29:     case HV_BINOP_DIVIDE: return (k != 0.0f) ? (f/k) : 0.0f;
+
+[T6] hvcc/generators/ir2c/static/HeavyContext.hpp:35-39 -- getSampleRate is a double; millisecondsToSamples = (hv_uint32_t)(hv_max_f(0.0f, ms) * sampleRate / 1000.0), the product in double
+    35:   double getSampleRate() override { return sampleRate; }
+    36: 
+    37:   hv_uint32_t getCurrentSample() override { return blockStartTimestamp; }
+    38:   float samplesToMilliseconds(hv_uint32_t numSamples) override { return (float) (1000.0*numSamples/sampleRate); }
+    39:   hv_uint32_t millisecondsToSamples(float ms) override { return (hv_uint32_t) (hv_max_f(0.0f,ms)*sampleRate/1000.0); }
+

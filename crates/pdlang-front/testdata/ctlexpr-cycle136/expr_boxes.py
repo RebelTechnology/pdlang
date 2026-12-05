@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """cycle 136 (w1-ctlexpr): every `expr` / `expr~` / `fexpr~` box of cycle 45's corpus manifest
-(harness/testdata/parser-cycle45/manifest.tsv, the files expr_inventory.txt counted) that still
+(crates/pdlang-front/testdata/parser-cycle45/manifest.tsv, the files expr_inventory.txt counted) that still
 exists, plus every .pd under hvcc's tests/pd/control_expr and tests/pd/signal_expr, written as
 `class<TAB>file<TAB>raw atoms joined by single spaces` (the box's argument atoms as the file holds
 them, `\\,` / `\\;` / `\\$` escapes kept, a trailing `, f N` width dropped). src/expr/tests.rs parses

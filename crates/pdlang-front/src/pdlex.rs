@@ -7,7 +7,7 @@
 //!
 //! ## The rules (Pd's own, `src/m_binbuf.c` `binbuf_text` + `binbuf_restore`)
 //!
-//! Quoted verbatim in `harness/testdata/parser-cycle45/hvcc_quotes.txt` (§P1, §P2).
+//! Quoted verbatim in `crates/pdlang-front/testdata/parser-cycle45/hvcc_quotes.txt` (§P1, §P2).
 //! * Whitespace is space, tab, CR and LF; runs of it separate atoms.
 //! * An UNESCAPED `;` or `,` is an atom of its own ([`Kind::Semi`] / [`Kind::Comma`]) and ends
 //!   the atom before it. A `;` ends a record (a Pd message).
@@ -940,7 +940,7 @@ mod tests {
     // ---------------------------------------------------------------------------------
     // The step-4 proof driver (cycle 45). Run in the container:
     //   cargo test --lib -- --ignored corpus_driver --nocapture
-    // with PDLEX_MANIFEST (default harness/testdata/parser-cycle45/manifest.tsv) and
+    // with PDLEX_MANIFEST (default crates/pdlang-front/testdata/parser-cycle45/manifest.tsv) and
     // PDLEX_REPORT (where to write the full report).
     // ---------------------------------------------------------------------------------
     use crate::pdparse;
@@ -1128,8 +1128,7 @@ mod tests {
     #[test]
     #[ignore]
     fn corpus_driver() {
-        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-        let ev = root.join("harness/testdata/parser-cycle45");
+        let ev = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/parser-cycle45");
         let manifest = std::env::var("PDLEX_MANIFEST")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|_| ev.join("manifest.tsv"));

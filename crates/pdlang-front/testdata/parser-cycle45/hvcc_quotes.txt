@@ -1,0 +1,1200 @@
+# parser-cycle45 — verbatim quotes the parser design (docs/DESIGN-parser.md) relies on
+# hvcc: mainline checkout /work/crew/workspace/owl-hvcc-migration/upstream/hvcc @ 6fa166d (Merge branch 'v0.17.3')
+# Pd:   pure-data/pure-data master @ 75381de0ff127e9bfb36cacb589c1a0f6df4397d (src/m_binbuf.c, src/x_vexp.c, src/x_vexp.h; fetched 2026-10-29)
+# Format: [TAG] file:from-to — why; then the lines, numbered. Nothing is paraphrased inside a block.
+
+=== [H1] hvcc/interpreters/pd2hv/PdParser.py:48-66 — library dirs, RE_DOLLAR / RE_WIDTH / RE_SPACE
+   48| class PdParser:
+   49| 
+   50|     # library search paths
+   51|     __LIB_DIR = Path(Path(__file__).parent, "libs")
+   52|     __HVLIB_DIR = Path(Path(__file__).parent, "libs", "heavy")
+   53|     __HVLIB_CONVERTED_DIR = Path(Path(__file__).parent, "libs", "heavy_converted")
+   54|     __PDLIB_DIR = Path(Path(__file__).parent, "libs", "pd")
+   55|     __ELSELIB_DIR = Path(Path(__file__).parent, "libs", "else")
+   56|     __CYCLONE_DIR = Path(Path(__file__).parent, "libs", "cyclone")
+   57|     __PDLIB_CONVERTED_DIR = Path(Path(__file__).parent, "libs", "pd_converted")
+   58| 
+   59|     # detect a dollar argument in a string
+   60|     RE_DOLLAR = re.compile(r"\$(\d+)")
+   61| 
+   62|     # detect width parameter e.g. "#X obj 172 79 t b b, f 22;"
+   63|     RE_WIDTH = re.compile(r", f \d+$")
+   64| 
+   65|     # split arguments on non-escaped spaces e.g. "test\ ing"
+   66|     RE_SPACE = re.compile(r'(?<!\\)\ ')
+
+=== [H2] hvcc/interpreters/pd2hv/PdParser.py:70-79 — $0 counter starts at 1000; search_paths
+   70|         # Note(joe): set a high starting value to avoid potential user naming conflicts
+   71|         self.__DOLLAR_ZERO = 1000
+   72| 
+   73|         # a counter of all Pd objects in the graph
+   74|         self.obj_counter: Counter = Counter()
+   75| 
+   76|         # search paths at this graph level
+   77|         self.search_paths: list[Path] = []
+   78| 
+   79|     @classmethod
+
+=== [H3] hvcc/interpreters/pd2hv/PdParser.py:110-135 — get_pd_line (records end at a PHYSICAL line ending ';' but not '\;'; continuation lines joined with a space) + split_line
+  110|     @classmethod
+  111|     def get_pd_line(cls, pd_path: Path) -> Generator:
+  112|         concat = ""  # concatination state
+  113|         with open(pd_path, "r") as f:
+  114|             for li in f:
+  115|                 # concatenate split lines in the Pd file here
+  116|                 li = li.rstrip("\r\n")  # account for windows CRLF
+  117|                 if li.endswith(";") and not li.endswith(r"\;"):
+  118|                     out = li[:-1]  # remove single ";"
+  119|                     if len(concat) > 0:
+  120|                         out = f'{concat} {out}'
+  121|                         concat = ""  # reset concatenation state
+  122|                     yield out
+  123|                 else:
+  124|                     concat = (f'{concat} {li}') if len(concat) > 0 else f'{li}'
+  125| 
+  126|     @classmethod
+  127|     def split_line(cls, li: str) -> list[str]:
+  128|         # remove width parameter
+  129|         li = cls.RE_WIDTH.sub("", li)
+  130|         # split on non-escaped spaces
+  131|         line = cls.RE_SPACE.split(li)
+  132|         # replace escaped spaces
+  133|         line = [i.replace('\\ ', ' ') for i in line]
+  134| 
+  135|         return line
+
+=== [H4] hvcc/interpreters/pd2hv/PdParser.py:137-169 — search directories + find_abstraction_path (local dir first, then declared paths LAST-ADDED FIRST)
+  137|     def add_absolute_search_directory(self, search_dir: Path) -> bool:
+  138|         if search_dir.is_dir():
+  139|             self.search_paths.append(search_dir)
+  140|             return True
+  141|         else:
+  142|             return False
+  143| 
+  144|     def add_relative_search_directory(self, search_dir: Path) -> bool:
+  145|         search_dir = Path(
+  146|             self.search_paths[0],
+  147|             search_dir
+  148|         ).absolute()
+  149|         return self.add_absolute_search_directory(search_dir)
+  150| 
+  151|     def find_abstraction_path(self, local_dir: Path, abs_name: str) -> Optional[Path]:
+  152|         """ Finds the full path for an abstraction.
+  153|             Checks the local directory first, then all declared paths.
+  154|         """
+  155| 
+  156|         abs_filename = f"{abs_name}.pd"
+  157| 
+  158|         # check local directory first
+  159|         abs_path = Path(local_dir.absolute(), abs_filename)
+  160|         if abs_path.is_file():
+  161|             return abs_path
+  162| 
+  163|         # check search paths in reverse order (last added search path first)
+  164|         for d in reversed(self.search_paths):
+  165|             abs_path = Path(d, abs_filename)
+  166|             if abs_path.is_file():
+  167|                 return abs_path
+  168| 
+  169|         return None
+
+=== [H5] hvcc/interpreters/pd2hv/PdParser.py:171-219 — graph_from_file: root dir is search_paths[0]; $0 incremented per FILE instance; graph_args = [$0] + obj_args
+  171|     def graph_from_file(
+  172|         self,
+  173|         file_path: Path,
+  174|         obj_args: Optional[list] = None,
+  175|         pos_x: int = 0,
+  176|         pos_y: int = 0,
+  177|         is_root: bool = True,
+  178|         pd_graph_class: Type[PdGraph] = PdGraph
+  179|     ) -> Any:
+  180|         """ Instantiate a PdGraph from a file.
+  181|             Note that obj_args does not include $0.
+  182|             @param pd_graph_class  The python class to handle specific graph types
+  183|         """
+  184|         # add main patch directory. The first entry of self.search_paths is
+  185|         # assumed to be the root path of the whole system
+  186| 
+  187|         if is_root:
+  188|             self.search_paths.append(file_path.parent)
+  189| 
+  190|         file_hv_arg_dict = self.__get_hv_args(file_path)
+  191|         file_iterator = self.get_pd_line(file_path)
+  192|         canvas_line: str = file_iterator.__next__()
+  193| 
+  194|         self.__DOLLAR_ZERO += 1  # increment $0
+  195|         graph_args = [self.__DOLLAR_ZERO] + (obj_args or [])
+  196| 
+  197|         if not canvas_line.startswith("#N canvas"):
+  198|             g_cls = pd_graph_class(graph_args, file_path, pos_x, pos_y)
+  199|             g_cls.add_error(f"Pd files must begin with \"#N canvas\": {canvas_line}")
+  200|             return g_cls
+  201| 
+  202|         g: PdGraph = self.graph_from_canvas(
+  203|             file_iterator,
+  204|             file_hv_arg_dict,
+  205|             canvas_line,
+  206|             graph_args,
+  207|             file_path,
+  208|             pos_x, pos_y,
+  209|             is_root,
+  210|             pd_graph_class)
+  211| 
+  212|         if is_root:
+  213|             if g.get_notices().has_error:
+  214|                 # return the graph early here as there are already errors and it is
+  215|                 # clearly invalid, avoids triggering unrelated errors in validation
+  216|                 return g
+  217|             g.validate_configuration()
+  218| 
+  219|         return g
+
+=== [H6] hvcc/interpreters/pd2hv/PdParser.py:284-300 — nested #N canvas: subpatch inherits parent graph_args (incl. $0); takes ONE parent ordinal
+  284|                 line = self.split_line(li)
+  285| 
+  286|                 if line[0] == "#N":
+  287|                     if line[1] == "canvas":
+  288|                         x = self.graph_from_canvas(
+  289|                             file_iterator,
+  290|                             file_hv_arg_dict,
+  291|                             canvas_line=li,
+  292|                             graph_args=graph_args,  # subpatch inherits parent graph arguments, including $0
+  293|                             pd_path=pd_path,
+  294|                             pos_x=int(line[2]),
+  295|                             pos_y=int(line[3]))
+  296|                         index = g.add_object(x)
+  297|                         pd_index_to_graph_indices[pd_obj_counter] = [index]
+  298|                         pd_obj_counter += 1
+  299| 
+  300|                 elif line[0] == "#X":
+
+=== [H7] hvcc/interpreters/pd2hv/PdParser.py:301-332 — #X restore: @hv_obj -> a Heavy object; else close the graph
+  301|                     if line[1] == "restore":
+  302|                         if len(line) > 5 and line[5] == "@hv_obj":
+  303|                             obj_args = self.__resolve_object_args(
+  304|                                 obj_args=line[7:],
+  305|                                 graph=g,
+  306|                                 raise_on_failure=False,
+  307|                                 is_root=is_root)
+  308|                             if line[6] == "__switchcase":
+  309|                                 x = HvSwitchcase(
+  310|                                     obj_type=line[6],
+  311|                                     obj_args=obj_args,
+  312|                                     pos_x=int(line[2]),
+  313|                                     pos_y=int(line[3]))
+  314|                             else:
+  315|                                 x = HeavyObject(
+  316|                                     obj_type=line[6],
+  317|                                     obj_args=obj_args,
+  318|                                     pos_x=int(line[2]),
+  319|                                     pos_y=int(line[3]))
+  320|                             return x  # return a Heavy object instead of a graph
+  321|                         else:
+  322|                             # are we restoring an array object?
+  323|                             # do some final sanity checks
+  324|                             if obj_array is not None:
+  325|                                 finalize_array(obj_array)
+  326| 
+  327|                                 obj_array = None  # done parsing the array
+  328| 
+  329|                             # set the subpatch name
+  330|                             g.subpatch_name = " ".join(line[5:]) if len(line) > 5 else "subpatch"
+  331|                             g = self.__create_send_recv(g, msg_send, gui_send, gui_recv)
+  332|                             return g  # pop the graph
+
+=== [H8] hvcc/interpreters/pd2hv/PdParser.py:334-384 — #X text advances the ordinal; #X obj: class + args $-resolved; empty obj and block~ are placeholders
+  334|                     elif line[1] == "text":
+  335|                         # @hv_arg arguments are pre-parsed
+  336|                         # TODO(mhroth): is it necessary to split the entire line at once?
+  337|                         # always add the comment to the graph, regardless
+  338|                         self.obj_counter["text"] += 1
+  339|                         g.add_object(HeavyObject(
+  340|                             obj_type="comment",
+  341|                             obj_args=[" ".join(line[4:])],
+  342|                             pos_x=int(line[2]),
+  343|                             pos_y=int(line[3])))
+  344|                         pd_obj_counter += 1
+  345| 
+  346|                     elif line[1] == "obj":
+  347|                         x = None  # a PdObject
+  348|                         if len(line) > 4:
+  349|                             obj_type = line[4]
+  350|                             # sometimes objects have $ arguments in them as well
+  351|                             obj_type = self.__resolve_object_args(
+  352|                                 obj_args=[obj_type],
+  353|                                 graph=g,
+  354|                                 is_root=is_root)[0]
+  355|                             obj_args = self.__resolve_object_args(
+  356|                                 obj_args=line[5:],
+  357|                                 graph=g,
+  358|                                 is_root=is_root)
+  359|                         else:
+  360|                             g.add_warning(
+  361|                                 "This graph contains an empty object. "
+  362|                                 "It should be removed or defined.",
+  363|                                 NotificationEnum.WARNING_EMPTY_OBJECT)
+  364|                             g.add_object(HeavyObject(
+  365|                                 obj_type="comment",
+  366|                                 obj_args=["null object placeholder"],
+  367|                                 pos_x=int(line[2]),
+  368|                                 pos_y=int(line[3])))
+  369|                             pd_obj_counter += 1
+  370|                             continue
+  371| 
+  372|                         if obj_type in ('block~',):
+  373|                             # we ignore the object and continue
+  374|                             g.add_warning(
+  375|                                 f"This graph contains a {obj_type} object that is ignored.",
+  376|                                 NotificationEnum.WARNING_USELESS_OBJECT)
+  377|                             g.add_object(HeavyObject(
+  378|                                 obj_type="comment",
+  379|                                 obj_args=[f"{obj_type} object placeholder"],
+  380|                                 pos_x=int(line[2]),
+  381|                                 pos_y=int(line[3])))
+  382|                             pd_obj_counter += 1
+  383|                             continue
+  384| 
+
+=== [H9] hvcc/interpreters/pd2hv/PdParser.py:385-400 — abstraction lookup comes FIRST, before every library and built-in class; recursion guard
+  385|                         # do we have an abstraction for this object?
+  386|                         abs_path = self.find_abstraction_path(pd_path.parent, obj_type)
+  387|                         if abs_path is not None and not g.is_abstraction_on_call_stack(abs_path):
+  388|                             # ensure that infinite recursion into abstractions is not possible
+  389|                             x = self.graph_from_file(
+  390|                                 file_path=abs_path,
+  391|                                 obj_args=obj_args,
+  392|                                 pos_x=int(line[2]), pos_y=int(line[3]),
+  393|                                 is_root=False)
+  394| 
+  395|                         # is this object in lib/pd_converted?
+  396|                         elif Path(self.__PDLIB_CONVERTED_DIR, f"{obj_type}.hv.json").is_file():
+  397|                             self.obj_counter[obj_type] += 1
+  398|                             hv_path = Path(self.__PDLIB_CONVERTED_DIR, f"{obj_type}.hv.json")
+  399|                             x = HeavyGraph(
+  400|                                 hv_path=hv_path,
+
+=== [H10] hvcc/interpreters/pd2hv/PdParser.py:401-420 — then libs/pd_converted, libs/heavy_converted, libs/pd
+  401|                                 obj_args=obj_args,
+  402|                                 pos_x=int(line[2]), pos_y=int(line[3]))
+  403| 
+  404|                         # is this object in lib/heavy_converted?
+  405|                         elif Path(self.__HVLIB_CONVERTED_DIR, f"{obj_type}.hv.json").is_file():
+  406|                             self.obj_counter[obj_type] += 1
+  407|                             hv_path = Path(self.__HVLIB_CONVERTED_DIR, f"{obj_type}.hv.json")
+  408|                             x = HeavyGraph(
+  409|                                 hv_path=hv_path,
+  410|                                 obj_args=obj_args,
+  411|                                 pos_x=int(line[2]), pos_y=int(line[3]))
+  412| 
+  413|                         # is this object in lib/pd?
+  414|                         elif Path(self.__PDLIB_DIR, f"{obj_type}.pd").is_file():
+  415|                             self.obj_counter[obj_type] += 1
+  416|                             pdlib_path = Path(self.__PDLIB_DIR, f"{obj_type}.pd")
+  417| 
+  418|                             # mapping of pd/lib abstraction objects to classes
+  419|                             # for checking connection validity
+  420|                             pd_class = {
+
+=== [H11] hvcc/interpreters/pd2hv/PdParser.py:457-503 — then libs/heavy (pdnam~ path fix), libs/else, libs/cyclone, libs/ (sub-dir names e.g. else/knob)
+  457| 
+  458|                             # make sure that the nam file argument is an absolute path
+  459|                             if obj_type == "pdnam~":
+  460|                                 path = Path(obj_args[0])
+  461|                                 if not path.is_absolute():
+  462|                                     path = pd_path.parent / path
+  463|                                 obj_args = [str(path)]
+  464| 
+  465|                             x = self.graph_from_file(
+  466|                                 file_path=hvlib_path,
+  467|                                 obj_args=obj_args,
+  468|                                 pos_x=int(line[2]), pos_y=int(line[3]),
+  469|                                 is_root=False)
+  470| 
+  471|                         # is this object in lib/else?
+  472|                         elif Path(self.__ELSELIB_DIR, f"{obj_type}.pd").is_file():
+  473|                             self.obj_counter[obj_type] += 1
+  474|                             hvlib_path = Path(self.__ELSELIB_DIR, f"{obj_type}.pd")
+  475|                             x = self.graph_from_file(
+  476|                                 file_path=hvlib_path,
+  477|                                 obj_args=obj_args,
+  478|                                 pos_x=int(line[2]), pos_y=int(line[3]),
+  479|                                 is_root=False)
+  480| 
+  481|                         # is this object in lib/cyclone?
+  482|                         elif Path(self.__CYCLONE_DIR, f"{obj_type}.pd").is_file():
+  483|                             self.obj_counter[obj_type] += 1
+  484|                             hvlib_path = Path(self.__CYCLONE_DIR, f"{obj_type}.pd")
+  485|                             x = self.graph_from_file(
+  486|                                 file_path=hvlib_path,
+  487|                                 obj_args=obj_args,
+  488|                                 pos_x=int(line[2]), pos_y=int(line[3]),
+  489|                                 is_root=False)
+  490| 
+  491|                         # is this object in lib? (sub-directory)
+  492|                         elif Path(self.__LIB_DIR, f"{obj_type}.pd").is_file():
+  493|                             self.obj_counter[obj_type] += 1
+  494|                             hvlib_path = Path(self.__LIB_DIR, f"{obj_type}.pd")
+  495|                             x = self.graph_from_file(
+  496|                                 file_path=hvlib_path,
+  497|                                 obj_args=obj_args,
+  498|                                 pos_x=int(line[2]), pos_y=int(line[3]),
+  499|                                 is_root=False)
+  500| 
+  501|                         # is this an object that must be programatically parsed?
+  502|                         elif obj_type in self.__PD_CLASSES:
+  503| 
+
+=== [H12] hvcc/interpreters/pd2hv/PdParser.py:503-555 — built-in classes; expr / expr~ split on '\;' (expr reversed); float literal objects; unknown -> error
+  503| 
+  504|                             # split expressions into separate objects
+  505|                             if obj_type in ['expr', 'expr~']:
+  506|                                 expressions = [e.strip() for e in " ".join(obj_args).split("\\;")]
+  507|                                 if obj_type == 'expr':
+  508|                                     # only expr seems to require this (see tests)
+  509|                                     expressions.reverse()
+  510|                                 split_indices = []
+  511| 
+  512|                                 # find the highest inlet reference across all expressions
+  513|                                 all_args = " ".join(expressions)
+  514|                                 max_inlet = max(
+  515|                                     (int(m[2:]) for m in re.findall(r'\$[fisv]\d+', all_args)),
+  516|                                     default=1
+  517|                                 )
+  518| 
+  519|                                 if max_inlet > 100:
+  520|                                     g.add_error("Heavy expr supports up to 100 variables")
+  521| 
+  522|                                 for i in expressions:
+  523|                                     self.obj_counter[obj_type] += 1
+  524|                                     obj_class = self.__PD_CLASSES[obj_type]
+  525|                                     x = obj_class(obj_type, [i], pos_x=int(line[2]), pos_y=int(line[3]))
+  526|                                     x.num_inlets = max_inlet  # override with the shared inlet count
+  527|                                     assert x is not None
+  528|                                     split_indices.append(g.add_object(x))
+  529| 
+  530|                                 pd_index_to_graph_indices[pd_obj_counter] = split_indices
+  531|                                 pd_obj_counter += 1
+  532|                                 continue
+  533|                             else:
+  534|                                 self.obj_counter[obj_type] += 1
+  535|                                 obj_class = self.__PD_CLASSES[obj_type]
+  536|                                 x = obj_class(
+  537|                                     obj_type,
+  538|                                     obj_args,
+  539|                                     pos_x=int(line[2]), pos_y=int(line[3]))
+  540| 
+  541|                         elif self.__is_float(obj_type):
+  542|                             # parse float literals
+  543|                             self.obj_counter["float"] += 1
+  544|                             x = HeavyObject(
+  545|                                 obj_type="__var",
+  546|                                 obj_args=[float(obj_type)],
+  547|                                 pos_x=int(line[2]), pos_y=int(line[3]))
+  548| 
+  549|                         else:
+  550|                             g.add_error(
+  551|                                 f"Don't know how to parse object \"{obj_type}\". Is it an "
+  552|                                 "object supported by Heavy? Is it an abstraction? "
+  553|                                 "Have the search paths been correctly configured?",
+  554|                                 NotificationEnum.ERROR_UNKNOWN_OBJECT)
+  555|                             x = HeavyObject(
+
+=== [H13] hvcc/interpreters/pd2hv/PdParser.py:589-612 — floatatom / symbolatom are libs/pd abstractions fed line[1:]
+  589|                     elif line[1] in ("floatatom", "symbolatom"):
+  590|                         self.obj_counter[line[1]] += 1
+  591|                         obj_args = self.__resolve_object_args(
+  592|                                 obj_args=line[1:],
+  593|                                 graph=g,
+  594|                                 is_root=is_root)
+  595|                         x = self.graph_from_file(
+  596|                             file_path=Path(self.__PDLIB_DIR, f"{line[1]}.pd"),
+  597|                             obj_args=obj_args,
+  598|                             pos_x=int(line[2]), pos_y=int(line[3]),
+  599|                             is_root=False)
+  600|                         index = g.add_object(x)
+  601|                         pd_index_to_graph_indices[pd_obj_counter] = [index]
+  602|                         pd_obj_counter += 1
+  603| 
+  604|                         # symbolatom is not supported
+  605|                         # due to symbol/__var implementation
+  606|                         if line[1] == "floatatom":
+  607|                             if obj_args[9] != "-":
+  608|                                 gui_send[index] = obj_args[9]
+  609| 
+  610|                             if obj_args[8] != "-":
+  611|                                 gui_recv[index] = obj_args[8]
+  612| 
+
+=== [H14] hvcc/interpreters/pd2hv/PdParser.py:613-638 — #X array: $-resolved name, NO ordinal; size via Decimal
+  613|                     elif line[1] == "array":
+  614|                         # are we still parsing a previous array? finalize it.
+  615|                         if obj_array is not None:
+  616|                             finalize_array(obj_array)
+  617| 
+  618|                         # array names can have dollar arguments in them.
+  619|                         # ensure that they are resolved
+  620|                         table_def = self.__resolve_object_args(
+  621|                             obj_args=[line[2]],
+  622|                             graph=g)[0].split(" ")
+  623|                         table_name = table_def[0]
+  624|                         # check if we need to extern the table
+  625|                         if len(table_def) > 1:
+  626|                             table_extern = table_def[1] == "@hv_table"
+  627|                         else:
+  628|                             table_extern = False
+  629|                         # Pd encodes arrays with length greater than 999,999 with
+  630|                         # scientific notatation (e.g. 1e6) which Python's int() can't parse
+  631|                         table_size = int(decimal.Decimal(line[3]))
+  632|                         obj_array = HeavyObject(
+  633|                             obj_type="table",
+  634|                             # ensure that obj_array has its own values instance
+  635|                             obj_args=[table_name, table_size, [], table_extern])
+  636|                         # TODO(mhroth): position information
+  637|                         g.add_object(obj_array)
+  638| 
+
+=== [H15] hvcc/interpreters/pd2hv/PdParser.py:639-682 — #X msg (joined body) and #X connect (expr split remap)
+  639|                     elif line[1] == "msg":
+  640|                         self.obj_counter["msg"] += 1
+  641|                         msg = PdMessageObject(
+  642|                             obj_type="msg",
+  643|                             obj_args=[" ".join(line[4:])],
+  644|                             pos_x=int(line[2]),
+  645|                             pos_y=int(line[3]))
+  646| 
+  647|                         index = g.add_object(msg)
+  648|                         pd_index_to_graph_indices[pd_obj_counter] = [index]
+  649|                         pd_obj_counter += 1
+  650| 
+  651|                         if len(msg.obj_dict) > 0:
+  652|                             msg_send[index] = []
+  653| 
+  654|                             for remote in msg.obj_dict["remote"]:
+  655|                                 msg_send[index].append(remote)
+  656| 
+  657|                     elif line[1] == "connect":
+  658|                         from_pd = int(line[2])
+  659|                         from_outlet = int(line[3])
+  660|                         to_pd = int(line[4])
+  661|                         to_inlet = int(line[5])
+  662| 
+  663|                         # remap outlet: outlet N -> split object N, outlet 0
+  664|                         from_graph_indices = pd_index_to_graph_indices.get(from_pd)
+  665|                         if from_graph_indices is not None and len(from_graph_indices) > 1:
+  666|                             if from_outlet < len(from_graph_indices):
+  667|                                 from_index = from_graph_indices[from_outlet]
+  668|                             else:
+  669|                                 from_index = from_graph_indices[0]
+  670|                             from_outlet = 0
+  671|                         else:
+  672|                             from_index = from_graph_indices[0] if from_graph_indices else from_pd
+  673| 
+  674|                         # fan out inlet connections to all split objects
+  675|                         to_graph_indices = pd_index_to_graph_indices.get(to_pd)
+  676|                         if to_graph_indices is not None and len(to_graph_indices) > 1:
+  677|                             for to_index in to_graph_indices:
+  678|                                 g.add_parsed_connection(from_index, from_outlet, to_index, to_inlet)
+  679|                         else:
+  680|                             to_index = to_graph_indices[0] if to_graph_indices else to_pd
+  681|                             g.add_parsed_connection(from_index, from_outlet, to_index, to_inlet)
+  682| 
+
+=== [H16] hvcc/interpreters/pd2hv/PdParser.py:683-723 — #X declare (root only, -path only), #X coords, #X f ignored (NO ordinal); #A rows
+  683|                     elif line[1] == "declare":
+  684|                         if not is_root:
+  685|                             g.add_warning(
+  686|                                 "[declare] objects are not supported in abstractions. "
+  687|                                 "They can only be in the root canvas.")
+  688|                         elif len(line) >= 4 and line[2] == "-path":
+  689|                             pd_parent = pd_path.parent
+  690|                             pd_search = Path(pd_parent, line[3])
+  691|                             did_add = self.add_relative_search_directory(pd_search)
+  692|                             if not did_add:
+  693|                                 g.add_warning(
+  694|                                     f"\"{line[3]}\" is not a valid relative abstraction "
+  695|                                     "search path. It will be ignored.")
+  696| 
+  697|                         else:
+  698|                             g.add_warning(
+  699|                                 "Heavy only supports the -path flag for the "
+  700|                                 "declare object.",
+  701|                                 NotificationEnum.WARNING_DECLARE_PATH)
+  702| 
+  703|                     elif line[1] == "coords":
+  704|                         pass  # don't do anything with this command
+  705|                     elif line[1] == "f":
+  706|                         # A line such as "#X f 123"
+  707|                         # is found after a "#X restore" when the [pd afasdfasd]
+  708|                         # object's box has been resized
+  709|                         pass  # don't do anything with this command
+  710| 
+  711|                     else:
+  712|                         g.add_error(f"Don't know how to parse line: {' '.join(line)}")
+  713| 
+  714|                 elif line[0] == "#A" and obj_array is not None:
+  715|                     # Test that we have an array continuation and extend the array values.
+  716|                     try:
+  717|                         float(line[1])
+  718|                         obj_array.obj_dict["values"].extend([float(f) for f in line[2:] if f != ""])
+  719|                     except ValueError:
+  720|                         continue
+  721| 
+  722|                 else:
+  723|                     g.add_error(f"Don't know how to parse line: {' '.join(line)}")
+
+=== [H17] hvcc/interpreters/pd2hv/PdParser.py:740-795 — __resolve_object_args: \$N -> graph arg / hv_arg default / '0' at root
+  740|     def __resolve_object_args(
+  741|         cls,
+  742|         obj_args: list,
+  743|         graph: PdGraph,
+  744|         raise_on_failure: bool = True,
+  745|         is_root: bool = False
+  746|     ) -> Any:
+  747|         """ Resolve object arguments against the given graph arguments.
+  748|             By default this function raises an Exception if it cannot resolve an
+  749|             argument.
+  750|             This behaviour may be disabled, in which case the unresolved argument
+  751|             is replaced with None (which is an otherwise invalid value). A value of
+  752|             None typically indicates to a HeavyObject that the default value
+  753|             may be used.
+  754|         """
+  755|         # TODO(mhroth): can this be done more elegantly?
+  756|         resolved_obj_args = list(obj_args)  # make a copy of the original obj_args
+  757|         for i, a in enumerate(obj_args):
+  758|             for m in set(cls.RE_DOLLAR.findall(a)):
+  759|                 assert isinstance(a, str)
+  760|                 x = int(m)  # the dollar index (i.e. $x)
+  761|                 if len(graph.obj_args) > x:
+  762|                     a = a.replace(fr"\${m}", str(graph.obj_args[x]))
+  763| 
+  764|                 # check if hv_args can be used to supply a default value
+  765|                 elif len(graph.hv_args) > (x - 1):  # heavy args are zero-indexed
+  766|                     if not graph.hv_args[x - 1]["required"]:
+  767|                         a = a.replace(fr"\${m}", str(graph.hv_args[x - 1]["default"]))
+  768|                     else:
+  769|                         graph.add_error(
+  770|                             f"There is a missing required argument named \"{graph.hv_args[x - 1]['name']}\".",
+  771|                             NotificationEnum.ERROR_MISSING_REQUIRED_ARGUMENT)
+  772| 
+  773|                 elif is_root:
+  774|                     # NOTE(mhroth): this case is questionable, but since Pd
+  775|                     # defaults to this behavior without warning, so will we.
+  776|                     # graph.add_warning(
+  777|                     #     "${0} in \"{1}\" in the top-level graph is resolved to "
+  778|                     #     "\"0\". It is recommended that you remove $-arguments "
+  779|                     #     "from the top-level graph.".format(m, a))
+  780|                     a = a.replace(fr"\${m}", "0")
+  781| 
+  782|                 else:
+  783|                     if raise_on_failure:
+  784|                         # NOTE(mhroth): this case is questionable, but since Pd
+  785|                         # defaults to this behavior without warning, so will we.
+  786|                         # graph.add_warning(
+  787|                         #     "Object [{0}] requires argument \"{1}\" but the parent "
+  788|                         #     "patch does not provide one ({2}). A default value of "
+  789|                         #     "\"0\" will be used.".format(obj_type, a, graph.obj_args))
+  790|                         a = a.replace(fr"\${m}", "0")
+  791|                     else:
+  792|                         a = None  # indicate that this argument could not be resolved by replacing it with None
+  793|             resolved_obj_args[i] = a
+  794|         return resolved_obj_args
+  795| 
+
+=== [H18] hvcc/interpreters/pd2hv/PdGraph.py:78-94 — inlet / outlet let index = sort by x position
+   78|     def add_object(self, obj: PdObject) -> int:
+   79|         obj.parent_graph = self
+   80|         self.__objs.append(obj)
+   81| 
+   82|         if obj.obj_type in ["inlet", "inlet~"]:
+   83|             self.__inlet_objects.append(obj)
+   84|             # set correct let index by sorting on x position
+   85|             self.__inlet_objects.sort(key=lambda o: o.pos_x)
+   86|             for i, o in enumerate(self.__inlet_objects):
+   87|                 o.let_index = i
+   88|         elif obj.obj_type in ["outlet", "outlet~"]:
+   89|             self.__outlet_objects.append(obj)
+   90|             self.__outlet_objects.sort(key=lambda o: o.pos_x)
+   91|             for i, o in enumerate(self.__outlet_objects):
+   92|                 o.let_index = i
+   93| 
+   94|         return (len(self.__objs) - 1)
+
+=== [H19] hvcc/interpreters/pd2hv/PdGraph.py:175-222 — abstraction recursion guard; get_depth (root = 1)
+  175|     def is_abstraction_on_call_stack(self, abs_path: Path) -> bool:
+  176|         """ Returns True if the given abstraction name is already on the call
+  177|             stack (i.e. it is currently being parsed). This function is used to
+  178|             detect recursion within abstractions.
+  179|         """
+  180|         if self.__pd_path == abs_path:
+  181|             return True
+  182|         elif not self.is_root and self.parent_graph:
+  183|             return self.parent_graph.is_abstraction_on_call_stack(abs_path)
+  184|         else:
+  185|             return False
+  186| 
+  187|     def get_notices(self) -> CompilerNotif:
+  188|         notices = PdObject.get_notices(self)
+  189|         for o in self.__objs:
+  190|             n = o.get_notices()
+  191|             notices.warnings.extend(n.warnings)
+  192|             notices.errors.extend(n.errors)
+  193| 
+  194|         # remove ERROR_EXCEPTION if there are already other errors.
+  195|         # The exception is always a result of some other error
+  196|         if any((n.enum != NotificationEnum.ERROR_EXCEPTION) for n in notices.errors):
+  197|             notices.errors = [n for n in notices.errors if n.enum != NotificationEnum.ERROR_EXCEPTION]
+  198| 
+  199|         return notices
+  200| 
+  201|     def get_graph_heirarchy(self) -> list:
+  202|         """ Returns the "path" of this graph, indicating where it is in the
+  203|             graph heirarchy (i.e. with file names, etc.)
+  204|         """
+  205|         if self.is_root:
+  206|             return [str(self)]
+  207|         elif self.parent_graph is not None:
+  208|             return self.parent_graph.get_graph_heirarchy() + [str(self)]
+  209|         else:
+  210|             # NOTE(dromer): we should never get here
+  211|             raise Exception("parent_graph argument is None")
+  212| 
+  213|     def get_depth(self) -> int:
+  214|         """ Returns the depth of this graph, with the root being at 1.
+  215|         """
+  216|         if self.is_root:
+  217|             return 1
+  218|         elif self.parent_graph is not None:
+  219|             return 1 + self.parent_graph.get_depth()
+  220|         else:
+  221|             # NOTE(dromer): we should never get here
+  222|             raise Exception("parent_graph argument is None")
+
+=== [H20] hvcc/interpreters/pd2hv/PdMessageObject.py:41-75 — message box: '\$' -> '$', split remote on '\;', local on '\,'; dollars must be whole atoms
+   41|         self.obj_dict: dict = {}
+   42|         semi_split: list = []
+   43| 
+   44|         # parse messages
+   45|         # remove prepended slash from $. Heavy does not use that.
+   46|         if obj_args is not None:
+   47|             semi_split = obj_args[0].replace(r"\$", "$").split(r"\;")
+   48|             semi_split = [x for x in semi_split if x]  # remove empty strings
+   49| 
+   50|         # parse local messages
+   51|         # ensure that empty message are not passed on
+   52|         if len(semi_split) > 0:
+   53|             self.obj_dict["local"] = [li.strip().split() for li in semi_split[0].split(r"\,") if len(li.strip()) > 0]
+   54|         else:
+   55|             self.obj_dict["local"] = []
+   56|             self.add_warning(
+   57|                 "Message object is empty. Can it be removed?",
+   58|                 NotificationEnum.WARNING_EMPTY_MESSAGE)
+   59| 
+   60|         # heavy does not support messages such as "$1-$2"
+   61|         for li in self.obj_dict["local"]:
+   62|             for m in li:
+   63|                 x = self.__RE_DOLLAR.search(m)
+   64|                 if x and len(x.group(0)) < len(m):
+   65|                     self.add_error(
+   66|                         "Heavy does not yet support message concatenation. "
+   67|                         "Dollar arguments must be alone: " + m)
+   68| 
+   69|         # parse remote messages
+   70|         self.obj_dict["remote"] = []
+   71|         for li in semi_split[1:]:
+   72|             l_split = li.strip().split()
+   73|             self.obj_dict["remote"].append({
+   74|                 "receiver": l_split[0],
+   75|                 "message": l_split[1:]
+
+=== [H21] hvcc/interpreters/pd2hv/PdExprObject.py:45-60 — expr: one expression per object
+   45|         assert obj_type in ["expr", "expr~"]
+   46|         super().__init__(obj_type, obj_args, pos_x, pos_y)
+   47| 
+   48|         # turn the arguments into a list of expressions, but only one for now
+   49|         if len(self.obj_args) == 0:
+   50|             self.add_error("Empty expression")
+   51| 
+   52|         expressions = [e.strip() for e in " ".join(self.obj_args).split("\\;")]
+   53|         if len(expressions) > 1:
+   54|             self.add_error("Heavy expr does not support multiple expressions")
+   55|         else:
+   56|             self.expressions = expressions
+   57| 
+   58|         # this is overridden by PdParser
+   59|         self.num_inlets = 1
+   60| 
+
+=== [H22] hvcc/generators/ir2c/expr/expr_arpeggio_grammar.py:27-107 — the expr~ PEG (the ONLY grammar hvcc has for expr)
+   27| 
+   28| def expr():     return none  # EOF                                                                  # noqa
+   29| def none():     return lor, ZeroOrMore(" ", lor)  # needed for logical `or`: `||`                   # noqa
+   30| def lor():      return land, ZeroOrMore("||", land)                                                 # noqa
+   31| def land():     return bor, ZeroOrMore("&&", bor)                                                   # noqa
+   32| def bor():      return xor, ZeroOrMore("|", xor)                                                    # noqa
+   33| def xor():      return band, ZeroOrMore("^", band)                                                  # noqa
+   34| def band():     return eq, ZeroOrMore("&", eq)                                                      # noqa
+   35| def eq():       return gtlte, ZeroOrMore(["==","!="], gtlte)                                        # noqa
+   36| def gtlte():    return gtlt, ZeroOrMore(["<=",">="], gtlt)                                          # noqa
+   37| def gtlt():     return shift, ZeroOrMore(["<",">"], shift)                                          # noqa
+   38| def shift():    return term, ZeroOrMore(["<<",">>"], term)                                          # noqa
+   39| def term():     return factor, ZeroOrMore(["+","-"], factor)    # RtoL                              # noqa
+   40| def factor():   return unary, ZeroOrMore(["*","/","%"], unary)                                      # noqa
+   41| def unary():    return [(["-","~","!"], unary), primary]        # RtoL                              # noqa
+   42| def primary():  return [number, var, func, group]                                                   # noqa
+   43| def number():   return [num_f, num_i]                                                               # noqa
+   44| def var():      return regex(r"\$[fisv]\d+")                                                        # noqa
+   45| def func():     return [                                                                            # noqa
+   46|                     (f_name, hide("("), expr, hide(")")),                                           # noqa
+   47|                     (f_name, hide("("), expr, hide(r"\,"), expr, hide(")")),                        # noqa
+   48|                     (f_name, hide("("), expr, hide(r"\,"), expr, hide(r"\,"), expr, hide(")"))      # noqa
+   49|                 ]                                                                                   # noqa
+   50| def group():    return hide("("), expr, hide(")")                                                   # noqa
+   51| def num_f():    return regex(r"\d+\.\d+")  # prob need to cover exponential syntax, others?         # noqa
+   52| def num_i():    return regex(r"\d+")       # need to cover bin/octal/hex?                           # noqa
+   53| def f_name():   return [                                                                            # noqa
+   54|                     regex(r"\babs(?=\()"),
+   55|                     regex(r"\bacos(?=\()"),
+   56|                     regex(r"\bacosh(?=\()"),
+   57|                     regex(r"\basin(?=\()"),
+   58|                     regex(r"\basinh(?=\()"),
+   59|                     regex(r"\batan(?=\()"),
+   60|                     regex(r"\batan2(?=\()"),
+   61|                     regex(r"\batanh(?=\()"),
+   62|                     regex(r"\bcbrt(?=\()"),
+   63|                     regex(r"\bceil(?=\()"),
+   64|                     regex(r"\bcopysign(?=\()"),
+   65|                     regex(r"\bcos(?=\()"),
+   66|                     regex(r"\bcosh(?=\()"),
+   67|                     regex(r"\bdrem(?=\()"),
+   68|                     regex(r"\berf(?=\()"),
+   69|                     regex(r"\berfc(?=\()"),
+   70|                     regex(r"\bexp(?=\()"),
+   71|                     regex(r"\bexpm1(?=\()"),
+   72|                     regex(r"\bfact(?=\()"),
+   73|                     regex(r"\bfinite(?=\()"),
+   74|                     regex(r"\bfloat(?=\()"),
+   75|                     regex(r"\bfloor(?=\()"),
+   76|                     regex(r"\bfmod(?=\()"),
+   77|                     regex(r"\bif(?=\()"),
+   78|                     regex(r"\bimodf(?=\()"),
+   79|                     regex(r"\bint(?=\()"),
+   80|                     regex(r"\bisinf(?=\()"),
+   81|                     regex(r"\bisnan(?=\()"),
+   82|                     regex(r"\bldexp(?=\()"),
+   83|                     regex(r"\bln(?=\()"),
+   84|                     regex(r"\blog(?=\()"),
+   85|                     regex(r"\blog10(?=\()"),
+   86|                     regex(r"\blog1p(?=\()"),
+   87|                     regex(r"\bmax(?=\()"),
+   88|                     regex(r"\bmin(?=\()"),
+   89|                     regex(r"\bmodf(?=\()"),
+   90|                     regex(r"\bpow(?=\()"),
+   91|                     regex(r"\bremainder(?=\()"),
+   92|                     regex(r"\brint(?=\()"),
+   93|                     regex(r"\bround(?=\()"),
+   94|                     regex(r"\bnearbyint(?=\()"),
+   95|                     regex(r"\bsin(?=\()"),
+   96|                     regex(r"\bsinh(?=\()"),
+   97|                     # regex(r"\bsize(?=\()"),
+   98|                     regex(r"\bsqrt(?=\()"),
+   99|                     # regex(r"\bsum(?=\()"),
+  100|                     # regex(r"\bSum(?=\()"),
+  101|                     regex(r"\btan(?=\()"),
+  102|                     regex(r"\btanh(?=\()"),
+  103|                     regex(r"\btrunc(?=\()"),
+  104|                 ]
+  105| 
+  106| 
+  107| expr_grammar = ParserPython(expr, reduce_tree=True)
+
+=== [H23] hvcc/generators/ir2c/expr/expr_arpeggio_parser.py:60-104 — AST: unary right-recursive; every binary level folded LEFT-to-right
+   60|     @classmethod
+   61|     def to_expr_tree(cls, expr: ParseExpr) -> ExprNode:
+   62|         if expr.rule_name in ("num_i", "num_f", "var"):
+   63|             return ExprNode(expr.rule_name, expr.value)
+   64|         elif expr.rule_name == "func":
+   65|             return ExprNode("func", expr[0].value, [cls.to_expr_tree(p) for p in expr[1:]])
+   66|         elif expr.rule_name == "unary":
+   67|             return ExprNode("unary", expr[0].value, [cls.to_expr_tree(expr[1])])
+   68|         # elif expr.rule_name in ():
+   69|         #     # Note: this rule is not used by any expression
+   70|         #     # this is RtoL associativity
+   71|         #     val = None
+   72|         #     tmp = None
+   73|         #     subtree = None
+   74|         #     for i in range(len(expr)):
+   75|         #         if i % 2 == 0:
+   76|         #             val = cls.to_expr_tree(expr[i])
+   77|         #         else:
+   78|         #             foo = ExprNode("binary", str(expr[i]), [val])
+   79|         #             if subtree is None:
+   80|         #                 subtree = foo
+   81|         #             else:
+   82|         #                 assert tmp
+   83|         #                 tmp.nodes.append(foo)
+   84|         #             tmp = foo
+   85|         #     assert val and tmp and subtree
+   86|         #     tmp.nodes.append(val)
+   87|         #     return subtree
+   88|         elif expr.rule_name in (
+   89|             "lor", "land", "bor", "xor", "band", "eq", "gtlte", "gtlt", "shift", "factor", "term"
+   90|         ):
+   91|             # this is LtoR associativity
+   92|             subtree = None
+   93|             for i in range(len(expr)):
+   94|                 if i % 2 == 0:
+   95|                     if subtree is None:
+   96|                         subtree = cls.to_expr_tree(expr[i])
+   97|                     else:
+   98|                         subtree.nodes.append(cls.to_expr_tree(expr[i]))
+   99|                 else:
+  100|                     subtree = ExprNode("binary", str(expr[i]), [subtree])
+  101|             assert subtree
+  102|             return subtree
+  103|         else:
+  104|             raise ValueError(f"Unknown rule {expr.rule_name}")
+
+=== [H24] hvcc/generators/ir2c/ControlExpr.py:83-133 — control expr is NOT parsed: the text is rewritten into a C expression (\, -> ',', $fN -> args[N-1], names -> hv_*) and compiled by the C compiler
+   83|         expr = args["expressions"][0]
+   84|         bound_expr = bind_expr(expr, "args")
+   85|         lines.extend([
+   86|             "",
+   87|             f"float Heavy_{{{{name}}}}::{cls.preamble}_{obj_id}_evaluate(const float* args) {{",
+   88|             f"\treturn {bound_expr};",
+   89|             "}",
+   90|         ])
+   91|         return lines
+   92| 
+   93| 
+   94| def var_n(a_name: str, var: str) -> str:
+   95|     """ Rewrite the input expression into one that uses local variables
+   96|         that have been cast to either float or int
+   97| 
+   98|         todo(dgb): need to handle the 's' type
+   99|     """
+  100|     parts = re.match(r"\$([fi])(\d+)", var)
+  101|     assert parts
+  102|     type = "float" if parts[1] == "f" else "int"
+  103|     return f"(({type})({a_name}[{int(parts[2])-1}]))"
+  104| 
+  105| 
+  106| def internal_expr(exp: str) -> str:
+  107|     """ Convert function names to C or internal names
+  108|     """
+  109|     internal: List[Tuple[str, str]] = [
+  110|         (r"\\,",           ","),
+  111|         (r"\bfact(?=\()",  "expr_fact"),
+  112|         (r"\bimodf(?=\()", "expr_imodf"),
+  113|     ]
+  114| 
+  115|     for r in internal + hv_utils:
+  116|         exp = re.sub(r[0], r[1], exp)
+  117| 
+  118|     return exp
+  119| 
+  120| 
+  121| def bind_expr(exp: str = "$f1+2", a_name: str = "a") -> str:
+  122|     vars = re.findall(r"\$[fis]\d+", exp)
+  123|     exp = internal_expr(exp)
+  124| 
+  125|     if vars:
+  126|         # reverse list so we start replacing the bigger variables
+  127|         # and don't get conflicts. eg. $f11 vs $f1
+  128|         vars.sort(reverse=True)
+  129|         for var in vars:
+  130|             exp = exp.replace(var, var_n(a_name, var))
+  131| 
+  132|     return exp
+  133| 
+
+=== [P1] src/m_binbuf.c:68-197 — binbuf_text: Pd's lexer (whitespace, ';' ',' atoms, backslash, float state machine, dollar)
+   68| void binbuf_text(t_binbuf *x, const char *text, size_t size)
+   69| {
+   70|     char buf[MAXPDSTRING+1], *bufp, *ebuf = buf+MAXPDSTRING;
+   71|     const char *textp = text, *etext = text+size;
+   72|     t_atom *ap;
+   73|     int nalloc = 16, natom = 0;
+   74|     binbuf_clear(x);
+   75|     if (!binbuf_resize(x, nalloc)) return;
+   76|     ap = x->b_vec;
+   77|     while (1)
+   78|     {
+   79|         int type;
+   80|             /* skip leading space */
+   81|         while ((textp != etext) && (*textp == ' ' || *textp == '\n'
+   82|             || *textp == '\r' || *textp == '\t')) textp++;
+   83|         if (textp == etext) break;
+   84|         if (*textp == ';') SETSEMI(ap), textp++;
+   85|         else if (*textp == ',') SETCOMMA(ap), textp++;
+   86|         else
+   87|         {
+   88|                 /* it's an atom other than a comma or semi */
+   89|             char c;
+   90|             int floatstate = 0, slash = 0, lastslash = 0, dollar = 0;
+   91|             bufp = buf;
+   92|             do
+   93|             {
+   94|                 c = *bufp = *textp++;
+   95|                 lastslash = slash;
+   96|                 slash = (c == '\\');
+   97| 
+   98|                 if (floatstate >= 0)
+   99|                 {
+  100|                     int digit = (c >= '0' && c <= '9'),
+  101|                         dot = (c == '.'), minus = (c == '-'),
+  102|                         plusminus = (minus || (c == '+')),
+  103|                         expon = (c == 'e' || c == 'E');
+  104|                     if (floatstate == 0)    /* beginning */
+  105|                     {
+  106|                         if (minus) floatstate = 1;
+  107|                         else if (digit) floatstate = 2;
+  108|                         else if (dot) floatstate = 3;
+  109|                         else floatstate = -1;
+  110|                     }
+  111|                     else if (floatstate == 1)   /* got minus */
+  112|                     {
+  113|                         if (digit) floatstate = 2;
+  114|                         else if (dot) floatstate = 3;
+  115|                         else floatstate = -1;
+  116|                     }
+  117|                     else if (floatstate == 2)   /* got digits */
+  118|                     {
+  119|                         if (dot) floatstate = 4;
+  120|                         else if (expon) floatstate = 6;
+  121|                         else if (!digit) floatstate = -1;
+  122|                     }
+  123|                     else if (floatstate == 3)   /* got '.' without digits */
+  124|                     {
+  125|                         if (digit) floatstate = 5;
+  126|                         else floatstate = -1;
+  127|                     }
+  128|                     else if (floatstate == 4)   /* got '.' after digits */
+  129|                     {
+  130|                         if (digit) floatstate = 5;
+  131|                         else if (expon) floatstate = 6;
+  132|                         else floatstate = -1;
+  133|                     }
+  134|                     else if (floatstate == 5)   /* got digits after . */
+  135|                     {
+  136|                         if (expon) floatstate = 6;
+  137|                         else if (!digit) floatstate = -1;
+  138|                     }
+  139|                     else if (floatstate == 6)   /* got 'e' */
+  140|                     {
+  141|                         if (plusminus) floatstate = 7;
+  142|                         else if (digit) floatstate = 8;
+  143|                         else floatstate = -1;
+  144|                     }
+  145|                     else if (floatstate == 7)   /* got plus or minus */
+  146|                     {
+  147|                         if (digit) floatstate = 8;
+  148|                         else floatstate = -1;
+  149|                     }
+  150|                     else if (floatstate == 8)   /* got digits */
+  151|                     {
+  152|                         if (!digit) floatstate = -1;
+  153|                     }
+  154|                 }
+  155|                 if (!lastslash && c == '$' && (textp != etext &&
+  156|                     textp[0] >= '0' && textp[0] <= '9'))
+  157|                         dollar = 1;
+  158|                 if (!slash) bufp++;
+  159|                 else if (lastslash)
+  160|                 {
+  161|                     bufp++;
+  162|                     slash = 0;
+  163|                 }
+  164|             }
+  165|             while (textp != etext && bufp != ebuf &&
+  166|                 (slash || (*textp != ' ' && *textp != '\n' && *textp != '\r'
+  167|                     && *textp != '\t' &&*textp != ',' && *textp != ';')));
+  168|             *bufp = 0;
+  169| #if 0
+  170|             post("binbuf_text: buf %s", buf);
+  171| #endif
+  172|             if (floatstate == 2 || floatstate == 4 || floatstate == 5 ||
+  173|                 floatstate == 8)
+  174|                     SETFLOAT(ap, atof(buf));
+  175|                 /* LATER try to figure out how to mix "$" and "\$" correctly;
+  176|                 here, the backslashes were already stripped so we assume all
+  177|                 "$" chars are real dollars.  In fact, we only know at least one
+  178|                 was. */
+  179|             else if (dollar)
+  180|             {
+  181|                 if (buf[0] != '$')
+  182|                     dollar = 0;
+  183|                 for (bufp = buf+1; *bufp; bufp++)
+  184|                     if (*bufp < '0' || *bufp > '9')
+  185|                         dollar = 0;
+  186|                 if (dollar)
+  187|                     SETDOLLAR(ap, atoi(buf+1));
+  188|                 else SETDOLLSYM(ap, gensym(buf));
+  189|             }
+  190|             else SETSYMBOL(ap, gensym(buf));
+  191|         }
+  192|         ap++;
+  193|         natom++;
+  194|         if (natom == nalloc)
+  195|         {
+  196|             if (!binbuf_resize(x, nalloc*2)) break;
+  197|             nalloc = nalloc * 2;
+
+=== [P2] src/m_binbuf.c:358-440 — binbuf_restore: symbol ';' / ',' -> SEMI / COMMA; $N symbols -> A_DOLLAR / A_DOLLSYM
+  358| void binbuf_restore(t_binbuf *x, int argc, const t_atom *argv)
+  359| {
+  360|     int previoussize = x->b_n;
+  361|     int newsize = previoussize + argc, i;
+  362|     t_atom *ap;
+  363| 
+  364|     if (!binbuf_resize(x, newsize))
+  365|     {
+  366|         pd_error(0, "binbuf_restore: out of space");
+  367|         return;
+  368|     }
+  369| 
+  370|     for (ap = x->b_vec + previoussize, i = argc; i--; ap++)
+  371|     {
+  372|         if (argv->a_type == A_SYMBOL)
+  373|         {
+  374|             const char *str = argv->a_w.w_symbol->s_name, *str2;
+  375|             if (!strcmp(str, ";")) SETSEMI(ap);
+  376|             else if (!strcmp(str, ",")) SETCOMMA(ap);
+  377|             else
+  378|             {
+  379|                 char buf[MAXPDSTRING], *sp1;
+  380|                 const char *sp2, *usestr;
+  381|                 int dollar = 0;
+  382|                 if (strchr(str, '\\'))
+  383|                 {
+  384|                     int slashed = 0;
+  385|                     for (sp1 = buf, sp2 = argv->a_w.w_symbol->s_name;
+  386|                         *sp2 && sp1 < buf + (MAXPDSTRING-1);
+  387|                             sp2++)
+  388|                     {
+  389|                         if (slashed)
+  390|                             *sp1++ = *sp2, slashed = 0;
+  391|                         else if (*sp2 == '\\')
+  392|                             slashed = 1;
+  393|                         else
+  394|                         {
+  395|                             if (*sp2 == '$' && sp2[1] >= '0' && sp2[1] <= '9')
+  396|                                 dollar = 1;
+  397|                             *sp1++ = *sp2;
+  398|                             slashed = 0;
+  399|                         }
+  400|                     }
+  401|                     *sp1 = 0;
+  402|                     usestr = buf;
+  403|                 }
+  404|                 else usestr = str;
+  405|                 if (dollar || (usestr == str && (str2 = str_dollar(usestr))))
+  406|                 {
+  407|                     int dollsym = 0;
+  408|                     if (*usestr != '$')
+  409|                         dollsym = 1;
+  410|                     else for (str2 = usestr + 1; *str2; str2++)
+  411|                         if (*str2 < '0' || *str2 > '9')
+  412|                     {
+  413|                         dollsym = 1;
+  414|                         break;
+  415|                     }
+  416|                     if (dollsym)
+  417|                         SETDOLLSYM(ap, usestr == str ?
+  418|                             argv->a_w.w_symbol : gensym(usestr));
+  419|                     else
+  420|                     {
+  421|                         int dollar = 0;
+  422|                         sscanf(usestr + 1, "%d", &dollar);
+  423|                         SETDOLLAR(ap, dollar);
+  424|                     }
+  425|                 }
+  426|                 else SETSYMBOL(ap, usestr == str ?
+  427|                     argv->a_w.w_symbol : gensym(usestr));
+  428|                 /* fprintf(stderr, "arg %s -> binbuf %s type %d\n",
+  429|                     argv->a_w.w_symbol->s_name, usestr, ap->a_type); */
+  430|             }
+  431|             argv++;
+  432|         }
+  433|         else *ap = *(argv++);
+  434|     }
+  435| }
+  436| 
+  437| void binbuf_print(const t_binbuf *x)
+  438| {
+  439|     int i, startedpost = 0, newline = 1;
+  440|     for (i = 0; i < x->b_n; i++)
+
+=== [P3] src/x_vexp.h:90-123 — Pd expr operator codes: precedence in the high 16 bits
+   90|  * the lower the number the lower the precedence
+   91|  * separators are defines as operators just for convenience
+   92|  */
+   93| 
+   94| #define OP_SEMI         ((long)(1<<16|1))               /* ; */
+   95| #define OP_COMMA        ((long)(2<<16|2))               /* , */
+   96| #define OP_STORE        ((long)(3<<16|28))             /* = */
+   97| #define OP_LOR          ((long)(4<<16|3))               /* || */
+   98| #define OP_LAND         ((long)(5<<16|4))               /* && */
+   99| #define OP_OR           ((long)(6<<16|5))               /* | */
+  100| #define OP_XOR          ((long)(7<<16|6))               /* ^ */
+  101| #define OP_AND          ((long)(8<<16|7))               /* & */
+  102| #define OP_NE           ((long)(9<<16|8))               /* != */
+  103| #define OP_EQ           ((long)(9<<16|9))               /* == */
+  104| #define OP_GE           ((long)(10<<16|10))              /* >= */
+  105| #define OP_GT           ((long)(10<<16|11))              /* > */
+  106| #define OP_LE           ((long)(10<<16|12))              /* <= */
+  107| #define OP_LT           ((long)(10<<16|13))              /* < */
+  108| #define OP_SR           ((long)(11<<16|14))             /* >> */
+  109| #define OP_SL           ((long)(11<<16|15))             /* << */
+  110| #define OP_SUB          ((long)(12<<16|16))             /* - */
+  111| #define OP_ADD          ((long)(12<<16|17))             /* + */
+  112| #define OP_MOD          ((long)(13<<16|18))             /* % */
+  113| #define OP_DIV          ((long)(13<<16|19))             /* / */
+  114| #define OP_MUL          ((long)(13<<16|20))             /* * */
+  115| #define OP_UMINUS       ((long)(14<<16|21))             /* - unary minus */
+  116| #define OP_NEG          ((long)(14<<16|22))             /* ~ one complement */
+  117| #define OP_NOT          ((long)(14<<16|23))             /* ! */
+  118| #define OP_RB           ((long)(15<<16|24))             /* ] */
+  119| #define OP_LB           ((long)(15<<16|25))             /* [ */
+  120| #define OP_RP           ((long)(15<<16|26))             /* ) */
+  121| #define OP_LP           ((long)(15<<16|27))             /* ( */
+  122| #define HI_PRE          ((long)(100<<16))       /* infinite precedence */
+  123| #define PRE_MASK        ((long)0xffff0000)      /* precedence level mask */
+
+=== [P4] src/x_vexp.c:59-75 — x_vexp: operator-precedence parser; $i/$f/$s inlets, tables name[index]
+   59| /*
+   60|  * vexp.c -- a variable expression evaluator
+   61|  *
+   62|  * This modules implements an expression evaluator using the
+   63|  * operator-precedence parsing.  It transforms an infix expression
+   64|  * to a prefix stack ready to be evaluated.  The expression sysntax
+   65|  * is close to that of C.  There are a few operators that are not
+   66|  * supported and functions are also recognized.  Strings can be
+   67|  * passed to functions when they are quoted in '"'s. "[]" are implemented
+   68|  * as an easy way of accessing the content of tables, and the syntax
+   69|  * table_name[index].
+   70|  * Variables (inlets) are specified with the following syntax: $x#,
+   71|  * where x is either i(integers), f(floats), and s(strings); and #
+   72|  * is a digit that corresponds to the inlet number.  The string variables
+   73|  * can be used as strings when they are quoted and can also be used as
+   74|  * table names when they are followed by "[]".
+   75|  *
+
+=== [P5] src/x_vexp.c:683-699 — ex_parse picks the LAST lowest-precedence operator (<=): binary ops are left-associative
+  683|                         if (eptr->ex_op == OP_COMMA) {
+  684|                                 if (!argc || !count || !eptr[1].ex_type) {
+  685|                                         post("expr: '%s' - syntax error: illegal comma\n",
+  686|                                                                 x->exp_string);
+  687|                                         return (exNULL);
+  688|                                 }
+  689|                         }
+  690|                         if (!eptr[1].ex_type) {
+  691|                                 post("expr: '%s' - syntax error: missing operand\n",
+  692|                                                                 x->exp_string);
+  693|                                 return (exNULL);
+  694|                         }
+  695|                         if ((eptr->ex_op & PRE_MASK) <= pre) {
+  696|                                 pre = eptr->ex_op & PRE_MASK;
+  697|                                 lowpre = eptr;
+  698|                         }
+  699|                         break;

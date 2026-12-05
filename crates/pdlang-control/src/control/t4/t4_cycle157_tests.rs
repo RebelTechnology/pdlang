@@ -1,14 +1,12 @@
 //! Cycle 157 (w4-tests2, M8 O6): unit tests of T4 (`src/control/t4.rs`), the per-burst counting bound. Expected
 //! values come from the documented rule: docs/DESIGN-control-runtime.md section 43 and
-//! harness/testdata/fm14-cycle78/design.txt (T4.0-T4.5); the pd-mode window count from src/control/pipebound.rs's
+//! crates/pdlang-control/testdata/fm14-cycle78/design.txt (T4.0-T4.5); the pd-mode window count from src/control/pipebound.rs's
 //! module doc (section 46). The whole-rule tests start from probe p78a's queue program (fm14-cycle78/probes, bound 3)
 //! and change one statement, cell or delay at a time so that exactly one T4 condition fails.
 
 use super::*;
 use crate::control::*;
 use crate::pdparse::CompatMode;
-
-const EV: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
 // ---- the abstract walk (T4.1) --------------------------------------------------------------------------------------
 
@@ -630,8 +628,8 @@ fn t4_reset_walk_call_and_unstored_arms() {
 /// p78a's queue program (switch ON) in `mode`, and its declared ranges (as build_queue builds them).
 fn p78a(mode: CompatMode) -> (QueuePlan, HashMap<u32, (f32, f32)>) {
     let pd = std::fs::read_to_string(format!(
-        "{}/harness/testdata/fm14-cycle78/probes/p78a_burst_sel_pipe.pd",
-        EV
+        "{}/testdata/fm14-cycle78/probes/p78a_burst_sel_pipe.pd",
+        env!("CARGO_MANIFEST_DIR")
     ))
     .expect("probe p78a");
     let mut p = crate::pdparse::parse_patch(&pd).expect("parses");

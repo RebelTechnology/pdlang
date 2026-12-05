@@ -4,8 +4,8 @@ const B: usize = pdparse::SUB_BASE;
 
 fn load(rel: &str) -> Patch {
     let path = format!(
-        "{}/harness/testdata/fm7-cycle71/probes/{}",
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
+        "{}/testdata/fm7-cycle71/probes/{}",
+        env!("CARGO_MANIFEST_DIR"),
         rel
     );
     let text = std::fs::read_to_string(&path).expect("probe");

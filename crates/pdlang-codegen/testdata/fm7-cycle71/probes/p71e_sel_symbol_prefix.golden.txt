@@ -1,0 +1,2 @@
+[@ 0.000] S0: bang
+[@ 0.000] SR: symbol baz
