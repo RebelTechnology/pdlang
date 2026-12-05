@@ -346,17 +346,18 @@ fn only_a_const_from_loadbang_alone_is_a_fill() {
             e.contains("`s` sends a message to it"),
             "{mode:?} a const from a metro: {e}"
         );
-        let e = refusal(
-            &filled(
-                "1",
-                64,
-                "#X msg 0 0 normalize 1;\n#X connect 0 0 5 0;\n#X connect 5 0 2 0;\n",
-            ),
-            mode,
+        // A load-time `normalize 1` connected before the `const 0.5` (Pd's fan-out runs the connections in the order
+        // they were made): it scales the zero points (no change), then the `const` sets 0.5.
+        let norm = filled(
+            "0.5",
+            64,
+            "#X msg 0 0 normalize 1;\n#X connect 0 0 5 0;\n#X connect 5 0 2 0;\n",
         );
-        assert!(
-            e.contains("a `normalize` message sent to table `tt`"),
-            "{mode:?} normalize: {e}"
+        let w: Vec<f32> = (0..128).map(|_| 0.5).collect();
+        assert_bits(
+            &run(&norm, mode, 48000.0, None, 64, 128),
+            &w,
+            &format!("{mode:?} normalize then const"),
         );
     }
 }

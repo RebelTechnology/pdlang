@@ -117,14 +117,8 @@ pub(super) fn dofo(n: f32, partials: &[f32], sine: bool) -> Option<Vec<f32>> {
 }
 
 /// `garray_normalize`: a factor of 0 or less is 1; every point times `f / max |point|` (in double, stored as a float)
-/// when that maximum is above 0, else the points stay.
+/// when that maximum is above 0, else the points stay. The same function the run-time queue's `normalize` runs
+/// ([`pdlang_control::control::pd_garray_normalize`]).
 pub(super) fn normalize(pts: &mut [f32], f: f32) {
-    let f = if f <= 0.0 { 1.0 } else { f };
-    let maxv = pts.iter().fold(0.0f64, |m, v| m.max(f64::from(*v).abs()));
-    if maxv > 0.0 {
-        let r = f64::from(f) / maxv;
-        for v in pts.iter_mut() {
-            *v = (f64::from(*v) * r) as f32;
-        }
-    }
+    pdlang_control::control::pd_garray_normalize(pts, f);
 }

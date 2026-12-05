@@ -6836,8 +6836,16 @@ impl<'a> QSim<'a> {
         if unordered {
             return Err(cerr(n, PD_TABLIST_ORDER_REFUSAL));
         }
-        if !self.mtab_init.contains_key(nm) || self.resize_of(nm)?.is_some() || self.host_resized(nm)
-        {
+        let mtab = self.mtab_init.contains_key(nm);
+        if !mtab && self.init_gen && !self.tab_idx.contains_key(nm) {
+            // A load-time `normalize` before any read, into a table that is no queue cells (a relay `[r x] -> [s NAME]`
+            // sends it): folded into the table's contents, as a load-time `const` is.
+            if let Some(t) = self.tab_defs.get_mut(nm) {
+                super::pd_garray_normalize(t, f);
+            }
+            return Ok(true);
+        }
+        if !mtab || self.resize_of(nm)?.is_some() || self.host_resized(nm) {
             return Err(cerr(n, &super::pd_garray_method_refusal("normalize", nm)));
         }
         let (base, len) = self.mtab(n, nm)?;

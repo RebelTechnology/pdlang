@@ -105,12 +105,17 @@ fn hvcc_mode_has_no_fill() {
     assert!(pd_const_tables(&patch(&pd, CompatMode::Hvcc)).is_empty());
 }
 
-/// Any other `garray` method into a table something reads is refused by name, on the run-time queue and on the static
-/// loadbang schedule, never dropped.
+/// Any other `garray` method than `const` and `normalize` into a table something reads is refused by name, on the
+/// run-time queue and on the static loadbang schedule, never dropped.
 #[test]
 fn other_methods_are_refused_by_name() {
     for m in PD_MODES {
-        for sel in ["normalize 1", "sinesum 8 1", "resize 16", "read x.txt"] {
+        for sel in [
+            "sinesum 8 1",
+            "cosinesum 16 1 0.5",
+            "resize 16",
+            "read x.txt",
+        ] {
             let e = refusal(&plainr(&format!("\\; tl {}", sel)), m);
             let s = sel.split(' ').next().unwrap();
             assert!(
@@ -119,18 +124,176 @@ fn other_methods_are_refused_by_name() {
                 "{m:?} {sel}: {e}"
             );
         }
-        // the static loadbang schedule: loadbang -> t b b, the right outlet normalizes, the left reads
-        let ld = "#N canvas 0 0 450 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 t b b;\n#X msg 10 70 3;\n\
-                  #X obj 10 100 tabread tl;\n#X obj 10 130 print rd;\n#X msg 200 70 \\; tl normalize 1;\n\
-                  #N canvas 0 0 450 300 (subpatch) 0;\n#X array tl 8 float 2;\n#X coords 0 1 8 -1 200 140 1;\n\
-                  #A 0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8;\n#X restore 300 10 graph;\n\
-                  #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n\
-                  #X connect 1 1 5 0;\n";
-        let e = refusal(ld, m);
+        // the static loadbang schedule: loadbang -> t b b, the right outlet resizes, the left reads
+        let e = refusal(&ldr("resize 16"), m);
         assert!(
-            e.contains("a `normalize` message sent to table `tl`"),
+            e.contains("a `resize` message sent to table `tl`"),
             "{m:?}: {e}"
         );
+    }
+}
+
+/// The static loadbang schedule's shape: loadbang -> `t b b`, the right outlet sends `msg` to `tl` (a `;` part), the
+/// left reads point 3 into `[print rd]`.
+fn ldr(msg: &str) -> String {
+    format!(
+        "#N canvas 0 0 450 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 t b b;\n#X msg 10 70 3;\n\
+         #X obj 10 100 tabread tl;\n#X obj 10 130 print rd;\n#X msg 200 70 \\; tl {};\n\
+         #N canvas 0 0 450 300 (subpatch) 0;\n#X array tl 8 float 2;\n#X coords 0 1 8 -1 200 140 1;\n\
+         #A 0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8;\n#X restore 300 10 graph;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n\
+         #X connect 1 1 5 0;\n",
+        msg
+    )
+}
+
+/// Point 3 (0.4) of `plainr`'s table after Pd's `garray_normalize` with factor `f`.
+fn normed3(f: f32) -> f32 {
+    let mut t: Vec<f32> = [0.1f32, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8].to_vec();
+    pd_garray_normalize(&mut t, f);
+    t[3]
+}
+
+/// Does `body` (through `If` arms) hold a `Normalize`?
+fn has_normalize(body: &[QStmt]) -> bool {
+    body.iter().any(|s| match s {
+        QStmt::Normalize { .. } => true,
+        QStmt::If(_, a, b) => has_normalize(a) || has_normalize(b),
+        _ => false,
+    })
+}
+
+/// Pd's `garray_normalize` itself: the largest `|point|` scaled to `f` in double, a factor of 0 or less is 1, all-zero
+/// points stay, a NaN point is skipped by the max.
+#[test]
+fn garray_normalize_is_pds() {
+    let mut t = vec![0.25f32, -0.5, 0.125];
+    pd_garray_normalize(&mut t, 2.0);
+    assert_eq!(t, vec![1.0, -2.0, 0.5]);
+    for f in [0.0f32, -3.0] {
+        let mut t = vec![0.25f32, -0.5];
+        pd_garray_normalize(&mut t, f);
+        assert_eq!(t, vec![0.5, -1.0], "{f}");
+    }
+    let mut z = vec![0.0f32; 4];
+    pd_garray_normalize(&mut z, 1.0);
+    assert_eq!(z, vec![0.0; 4]);
+    let mut n = vec![f32::NAN, 0.5];
+    pd_garray_normalize(&mut n, 1.0);
+    assert!(n[0].is_nan() && n[1] == 1.0, "{n:?}");
+    // 0.4 / 0.8 in double, then stored: the double product rounded once.
+    assert_eq!(
+        normed3(1.0),
+        (f64::from(0.4f32) * (1.0 / f64::from(0.8f32))) as f32
+    );
+}
+
+/// A run-time `normalize [f]` into a load-time table a control `tabread` reads: the table is queue cells, the message
+/// a `Normalize` of them at message time; every read after it sees the scaled points, with no argument or one of 0 or
+/// less as factor 1. The table's place among the reads is Pd's (the reads before the first one see the load points).
+#[test]
+fn normalize_scales_a_load_time_table_at_message_time() {
+    for m in PD_MODES {
+        for (arg, f) in [
+            ("0.5", 0.5f32),
+            ("", 1.0),
+            ("0", 1.0),
+            ("-2", 1.0),
+            ("3", 3.0),
+        ] {
+            let pd = plainr(&format!("\\; tl normalize {arg}"));
+            let q = build(&pd, m).unwrap().unwrap().queue.unwrap();
+            assert!(
+                q.targets.iter().any(|t| has_normalize(&t.body))
+                    || q.procs.iter().any(|p| has_normalize(&p.body)),
+                "{m:?} {arg}: no Normalize"
+            );
+            let r = reads(&pd, m, 100);
+            assert!(!r.is_empty(), "{m:?}");
+            let w = normed3(f);
+            assert!(
+                r.iter().filter(|(t, _)| *t > 0).all(|(_, v)| *v == w),
+                "{m:?} {arg}: {r:?}"
+            );
+        }
+    }
+}
+
+/// A load-time `normalize` before a read in the same loadbang instant: the table is queue cells (`pd_const_tables`)
+/// and the read prints the scaled point. Through a `[r cc] -> [s tl]` relay the table is no queue cells: the queue folds
+/// the load-time `normalize` into the table's contents (as a load-time `const`).
+#[test]
+fn a_load_time_normalize_scales_the_table_before_the_read() {
+    for m in PD_MODES {
+        let pd = ldr("normalize 0.5");
+        let r = reads(&pd, m, 10);
+        assert_eq!(r, vec![(0, normed3(0.5))], "{m:?}");
+        let relay = ldr("normalize 0.5").replace("\\; tl normalize", "\\; cc normalize")
+            + "#X obj 200 100 r cc;\n#X obj 200 130 s tl;\n#X connect 7 0 8 0;\n";
+        assert!(pd_const_tables(&patch(&relay, m)).is_empty(), "{m:?}");
+        assert_eq!(reads(&relay, m, 10), vec![(0, normed3(0.5))], "{m:?} relay");
+    }
+}
+
+/// A `normalize` whose factor is not one constant float (a symbol, a second atom) is refused by name; so is one into a
+/// table whose cells no `[normalize ...(` box writes (a `[r cc] -> [s tl]` relay).
+#[test]
+fn a_non_constant_normalize_factor_is_refused() {
+    for m in PD_MODES {
+        for arg in ["foo", "1 2"] {
+            let e = refusal(&plainr(&format!("\\; tl normalize {arg}")), m);
+            assert!(
+                e.contains("a `normalize` message sent to table `tl`")
+                    && e.contains("with a factor other than one constant float")
+                    && e.contains(PD_GARRAY_METHOD_WHY),
+                "{m:?} {arg}: {e}"
+            );
+        }
+        let relay = plainr("\\; cc normalize 1").replace(
+            "#X msg 200 70 \\; cc normalize 1;\n",
+            "#X msg 200 70 \\; cc normalize 1;\n#X obj 200 100 r cc;\n#X obj 200 130 s tl;\n",
+        ) + "#X connect 7 0 8 0;\n";
+        // The relay's patch takes no route (`refusal`); the queue's own refusal names the method (the driver reports it,
+        // `ControlPlan::pd_garray_method_err`).
+        let p = patch(&relay, m);
+        assert!(pd_const_tables(&p).is_empty(), "{m:?}");
+        refusal(&relay, m);
+        let e = build_queue(&p).err().expect("the queue refuses it");
+        assert!(
+            e.contains("a `normalize` message sent to table `tl`")
+                && e.contains(PD_GARRAY_METHOD_WHY),
+            "{m:?}: {e}"
+        );
+    }
+}
+
+/// A `sinesum` / `cosinesum` whose size is no power of two (Pd rounds it down and posts "rounding to N points", a
+/// console line the trace would hold) is refused with that reason, its text starting as every garray refusal's.
+#[test]
+fn a_rounded_sinesum_size_says_why() {
+    for m in PD_MODES {
+        for (sel, n, r) in [
+            ("sinesum", "6", 4),
+            ("cosinesum", "100", 64),
+            ("sinesum", "-3", 1),
+        ] {
+            let want = format!("rounds it to {r} points and posts \"rounding to {r} points\"");
+            for pd in [
+                plainr(&format!("\\; tl {sel} {n} 1")),
+                ldr(&format!("{sel} {n} 1")),
+            ] {
+                let e = refusal(&pd, m);
+                assert!(
+                    e.contains(&format!("a `{sel}` message sent to table `tl`"))
+                        && e.contains(PD_GARRAY_METHOD_WHY)
+                        && e.contains(&want),
+                    "{m:?} {sel} {n}: {e}"
+                );
+            }
+        }
+        // A power of two keeps the generic text.
+        let e = refusal(&plainr("\\; tl sinesum 8 1"), m);
+        assert!(!e.contains("rounding"), "{m:?}: {e}");
     }
 }
 

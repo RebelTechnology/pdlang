@@ -3402,10 +3402,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         let pj = b.build_phi(i32t, "norm.j").unwrap();
         let j = pj.as_basic_value().into_int_value();
         let p = ptr(j, "norm.q");
-        let x = b
-            .build_load(f32t, p, "norm.y")
-            .unwrap()
-            .into_float_value();
+        let x = b.build_load(f32t, p, "norm.y").unwrap().into_float_value();
         let y = b.build_float_ext(x, f64t, "norm.yd").unwrap();
         let y = b.build_float_mul(y, r, "norm.s").unwrap();
         let y = b.build_float_trunc(y, f32t, "norm.st").unwrap();

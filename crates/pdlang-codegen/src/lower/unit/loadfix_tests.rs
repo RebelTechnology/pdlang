@@ -1530,6 +1530,18 @@ fn a_garray_message_the_fold_does_not_run_keeps_its_refusal() {
             assert_eq!(q.nodes, p.nodes, "{:?} {}", mode, msg);
             let e = refusal(&t, mode);
             assert!(e.contains(want), "{:?} {}: {}", mode, msg, e);
+            // The rounded sizes say why (Pd's console post); the others keep the generic text.
+            let why = match msg {
+                "sinesum 6 1" => Some("rounds it to 4 points and posts \"rounding to 4 points\""),
+                "cosinesum 3 1 0.5" => {
+                    Some("rounds it to 2 points and posts \"rounding to 2 points\"")
+                }
+                _ => None,
+            };
+            match why {
+                Some(w) => assert!(e.contains(w), "{:?} {}: {}", mode, msg, e),
+                None => assert!(!e.contains("rounding"), "{:?} {}: {}", mode, msg, e),
+            }
         }
     }
 }
@@ -1537,7 +1549,7 @@ fn a_garray_message_the_fold_does_not_run_keeps_its_refusal() {
 #[test]
 fn a_run_time_message_to_the_table_keeps_the_load_time_fold() {
     // A load-time `sinesum` and a `normalize` that only a host receive or a clock fires: the table takes the sinesum's
-    // points, the run-time box stays and is refused by name (a run-time garray method is not lowered).
+    // points, the run-time box stays, and the queue runs it on the table's cells when it arrives.
     for src in ["#X obj 0 0 r pin;", "#X obj 0 0 delay 10;"] {
         let top = [
             "#X obj 0 0 loadbang;",
@@ -1560,14 +1572,7 @@ fn a_run_time_message_to_the_table_keeps_the_load_time_fold() {
             assert_eq!(points(&q), dofo_ref(8, &[1.0], true), "{:?} {}", mode, src);
             assert!(q.node(2).is_none(), "{:?} {}", mode, src);
             assert_eq!(q.node(4), p.node(4), "{:?} {}", mode, src);
-            let e = refusal(&t, mode);
-            assert!(
-                e.contains("a `normalize` message sent to table `t`"),
-                "{:?} {}: {}",
-                mode,
-                src,
-                e
-            );
+            assert!(ir(&t, mode).contains("norm.scale"), "{:?} {}", mode, src);
         }
     }
     // A box both load time and a host receive fire sends at load too, which the fold does not split: unfolded.

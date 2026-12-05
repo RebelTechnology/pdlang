@@ -135,6 +135,11 @@ fn loop_writes_lists_every_written_cell() {
             len: 2,
             v: QV::K(0.0),
         },
+        QStmt::Normalize {
+            base: 22,
+            len: 2,
+            f: 1.0,
+        },
         QStmt::SetBits { cell: 2, bits: 7 },
         QStmt::PdSeed {
             cell: 3,
@@ -168,7 +173,10 @@ fn loop_writes_lists_every_written_cell() {
     ])]);
     assert_eq!(
         lw.loops,
-        vec![vec![1, 2, 3, 4, 5, 6, 10, 11, 12, 20, 21, 31], vec![41]]
+        vec![
+            vec![1, 2, 3, 4, 5, 6, 10, 11, 12, 20, 21, 22, 23, 31],
+            vec![41]
+        ]
     );
     assert!(!lw.timed);
     assert!(!lw.cells().contains(&40), "a store outside a loop");
