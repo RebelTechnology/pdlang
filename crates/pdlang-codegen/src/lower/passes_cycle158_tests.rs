@@ -205,7 +205,15 @@ fn pass_list_equals_old_chains_on_corpus() {
             let old = old_graph_chain(&p, &mut ow);
             let new = new_graph_chain(&p, &mut nw);
             assert_eq!(old, new, "graph chain: {} {:?}", path.display(), mode);
-            assert_eq!(ow, nw, "graph warnings: {} {:?}", path.display(), mode);
+            // hvcc mode's `extra-arguments` warning on the words hvcc ignores after a send / receive name
+            // (`drop_extra_bus_words`) has no counterpart in the old chain.
+            let hv_bus = |w: &String| {
+                mode == CompatMode::Hvcc
+                    && w.contains("(hvcc's `")
+                    && w.contains("` reads only its name")
+            };
+            let nw_old: Vec<String> = nw.iter().filter(|w| !hv_bus(w)).cloned().collect();
+            assert_eq!(ow, nw_old, "graph warnings: {} {:?}", path.display(), mode);
             warned += !nw.is_empty() as usize;
             let (oq, nq) = (old_queue_chain(&p), new_queue_chain(&p));
             if oq != nq {
