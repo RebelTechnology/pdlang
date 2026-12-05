@@ -12,8 +12,9 @@ use super::{
     HOST_SEND_SHAPE_REFUSAL, HVCC_REJECTS, LIB_BENDIN, LIB_BENDOUT, LIB_CTLIN, LIB_CTLOUT,
     LIB_MIDIIN, LIB_MIDIOUT, LIB_MIDIREALTIMEIN, LIB_NOTEIN, LIB_NOTEOUT, LIB_PGMIN, LIB_PGMOUT,
     LIB_POLYTOUCHIN, LIB_POLYTOUCHOUT, LIB_TOUCHIN, LIB_TOUCHOUT, MIDI_OUT_SIGNAL_REFUSAL,
-    MIDI_RECV_SIGNAL_REFUSAL, MIDI_SEND_SIGNAL_REFUSAL, MIDI_SIGNAL_REFUSAL, PD_PIPE_FLUSH_REFUSAL,
-    PD_PIPE_MSG_REFUSAL, QUEUE_ARGS_REFUSAL, QUEUE_BINOP_REFUSAL, QUEUE_FLUSH_REFUSAL,
+    MIDI_RECV_SIGNAL_REFUSAL, MIDI_SEND_SIGNAL_REFUSAL, MIDI_SIGNAL_REFUSAL, PD_LIB_BENDOUT,
+    PD_LIB_CTLOUT, PD_LIB_MIDIOUT, PD_LIB_NOTEOUT, PD_LIB_PGMOUT, PD_LIB_POLYTOUCHOUT, PD_LIB_TOUCHOUT,
+    PD_PIPE_FLUSH_REFUSAL, PD_PIPE_MSG_REFUSAL, QUEUE_ARGS_REFUSAL, QUEUE_BINOP_REFUSAL, QUEUE_FLUSH_REFUSAL,
     QUEUE_HOST_REFUSAL, QUEUE_OBJ_REFUSAL, QUEUE_PD_SLOTS_REFUSAL, QUEUE_PERIOD_REFUSAL,
     QUEUE_REMOTE_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_TABSET_REFUSAL, QUEUE_UNOP_REFUSAL,
     QUEUE_VALUE_REFUSAL, VANILLA_SIG_BINOPS,
@@ -691,7 +692,21 @@ pub(super) fn qbus_name(n: &Node) -> Result<String, String> {
     }
 }
 
-pub(super) fn midi_lib(name: &str) -> Option<&'static str> {
+/// The abstraction text a MIDI object expands to on the run-time queue: hvcc's libs/pd text, except that the pd modes
+/// (`pd`) take the MIDI outputs' own texts, which truncate and clamp each value as Pd does (`PD_LIB_NOTEOUT` ...).
+pub(super) fn midi_lib(name: &str, pd: bool) -> Option<&'static str> {
+    if pd {
+        match name {
+            "midiout" => return Some(PD_LIB_MIDIOUT),
+            "noteout" => return Some(PD_LIB_NOTEOUT),
+            "ctlout" => return Some(PD_LIB_CTLOUT),
+            "bendout" => return Some(PD_LIB_BENDOUT),
+            "pgmout" => return Some(PD_LIB_PGMOUT),
+            "touchout" => return Some(PD_LIB_TOUCHOUT),
+            "polytouchout" => return Some(PD_LIB_POLYTOUCHOUT),
+            _ => {}
+        }
+    }
     Some(match name {
         "notein" => LIB_NOTEIN,
         "ctlin" => LIB_CTLIN,

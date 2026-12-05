@@ -363,7 +363,8 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             if n.name == "tgl" {
                 return tgl_names_empty(n).then(|| (n.clone(), has_input()));
             }
-            if is_value_obj(n) || queue_lib(&n.name).is_some() || midi_lib(&n.name).is_some() {
+            if is_value_obj(n) || queue_lib(&n.name).is_some() || midi_lib(&n.name, false).is_some()
+            {
                 Some((n.clone(), has_input()))
             } else {
                 None
@@ -408,7 +409,10 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             }
             _ => x.clone(),
         };
-        let t = match (queue_lib(&x.name), midi_lib(&x.name)) {
+        let t = match (
+            queue_lib(&x.name),
+            midi_lib(&x.name, p.compat.follows_pd()),
+        ) {
             (Some(_), _) if pd_metro.is_some() => {
                 lib_template(&pd_metro_text(pd_metro.unwrap_or(1.0), unit), &xl)?
             }
@@ -477,7 +481,8 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             {
                 super::expand::pd_until_tmpl()
             }
-            // Cycle 54: a MIDI input object = its libs/pd text, `\$k` defaulting to 0.
+            // A MIDI object = its libs/pd text (a pd-mode MIDI output: pdlang's text with Pd's value rule,
+            // `midi_lib`), `\$k` defaulting to 0.
             (None, Some(src)) => lib_template_opts(src, &x, true)?,
             // Cycle 68 (w1-fm4, Rule F): an unfed unnamed tgl gets the same tgl.pd template (the template does not
             // depend on the input; the gate in `expansion` is the static path's).
