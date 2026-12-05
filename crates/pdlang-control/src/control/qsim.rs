@@ -6762,9 +6762,19 @@ impl<'a> QSim<'a> {
                 return Ok(true);
             }
         };
+        if sel == "normalize" {
+            return self.pd_normalize_q(n, nm, args, unordered, out);
+        }
         if sel != "const" {
             if super::pd_table_read(self.p, nm) {
-                return Err(cerr(n, &super::pd_garray_method_refusal(sel, nm)));
+                let fs: Vec<Option<f32>> = args
+                    .iter()
+                    .map(|a| match a {
+                        QAtom::F(QV::K(f)) => Some(*f),
+                        _ => None,
+                    })
+                    .collect();
+                return Err(cerr(n, &super::pd_garray_refusal_of(sel, nm, &fs)));
             }
             return Ok(false);
         }
@@ -6800,6 +6810,40 @@ impl<'a> QSim<'a> {
             return Ok(true);
         }
         Err(cerr(n, &super::pd_tabconst_runtime_refusal(nm)))
+    }
+
+    /// A `normalize [f]` sent to table `nm` ([`QSim::pd_garray_method_q`]): into a run-time-written table a
+    /// [`QStmt::Normalize`] of its cells at message time (Pd's `garray_normalize`, `f` 0 when absent, then 1 for 0 or
+    /// less); into a table nothing reads nothing (Pd's points change, no one sees them); else refused by name, as is a
+    /// factor other than one constant float (a run-time `$1`, a symbol, a second atom) and a table `array size` or
+    /// the host resizes (its run-time length is not modelled here).
+    fn pd_normalize_q(
+        &mut self,
+        n: &Node,
+        nm: &str,
+        args: &[QAtom],
+        unordered: bool,
+        out: &mut Vec<QStmt>,
+    ) -> Result<bool, String> {
+        if !super::pd_table_read(self.p, nm) {
+            return Ok(true);
+        }
+        let f = match args {
+            [] => 0.0,
+            [QAtom::F(QV::K(f))] => *f,
+            _ => return Err(cerr(n, &super::pd_normalize_arg_refusal(nm))),
+        };
+        if unordered {
+            return Err(cerr(n, PD_TABLIST_ORDER_REFUSAL));
+        }
+        if !self.mtab_init.contains_key(nm) || self.resize_of(nm)?.is_some() || self.host_resized(nm)
+        {
+            return Err(cerr(n, &super::pd_garray_method_refusal("normalize", nm)));
+        }
+        let (base, len) = self.mtab(n, nm)?;
+        let f = if f <= 0.0 { 1.0 } else { f };
+        self.push(out, QStmt::Normalize { base, len, f })?;
+        Ok(true)
     }
 
     /// Cycle 158: `tabwrite_float`'s store of `v` at the clamped `(int) x_ft1` (cell `ix`).

@@ -131,6 +131,7 @@ fn bad_stmt(body: &[QStmt]) -> bool {
         | QStmt::Store(..)
         | QStmt::StoreAt { .. }
         | QStmt::Fill { .. }
+        | QStmt::Normalize { .. }
         | QStmt::SetBits { .. }
         | QStmt::PdSeed { .. }
         | QStmt::HvPhase { .. }
@@ -341,9 +342,9 @@ fn body_writes(body: &[QStmt], out: &mut Vec<u32>, timed: &mut bool) {
             | QStmt::PdSeed { cell: c, .. }
             | QStmt::HvPhase { cell: c, .. }
             | QStmt::SetInc { cell: c, .. } => out.push(*c),
-            QStmt::StoreAt { base, len, .. } | QStmt::Fill { base, len, .. } => {
-                out.extend(*base..base + len)
-            }
+            QStmt::StoreAt { base, len, .. }
+            | QStmt::Fill { base, len, .. }
+            | QStmt::Normalize { base, len, .. } => out.extend(*base..base + len),
             QStmt::Let(_, QE::Rand(c) | QE::PdRand(c) | QE::PdArrRand(c)) => out.push(*c),
             QStmt::Let(..)
             | QStmt::Print { .. }
