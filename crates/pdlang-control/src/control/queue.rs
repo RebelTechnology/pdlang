@@ -337,6 +337,26 @@ pub enum QStmt {
     /// simulator proves that before emitting one ([`QSim::body_tail_recur_ok`]). The walk stops the current body
     /// after it (it never falls out of the loop on a `Recur` path).
     Recur(Vec<QV>),
+    /// A re-entrant procedure (libpd / pdlang mode): a synchronous message loop whose box is re-entered from its own
+    /// output before it has finished, with a stop that depends on run-time state (a counter reset by `[sel]` against
+    /// a received limit, a toggle switched off from its metro's first tick, a float sent back into a running
+    /// `until`). Pd runs each re-entry as a nested method call; so does this: `body` runs once here with `params`
+    /// (locals defined before the statement, the header message's run-time floats) as they are, and each
+    /// [`QStmt::CallSelf`] inside it runs `body` again, nested, with `params` bound to its arguments, returning to the
+    /// statement after it with the caller's locals. `body` reads no local defined before the statement other than
+    /// `params`; object state lives in cells, so a nested run reads and changes what Pd's nested method does. Made by
+    /// [`super::qsim`]'s `send_loop` where the re-entry is not a tail call; `queue_gen.rs` lowers it to an internal
+    /// LLVM function with one float parameter per entry of `params`, called here and at each `CallSelf`.
+    Reentrant {
+        params: Vec<u32>,
+        body: Vec<QStmt>,
+    },
+    /// A nested run of an enclosing [`QStmt::Reentrant`]'s body with its `params` bound to `args`. `proc` counts the
+    /// enclosing `Reentrant` statements out from this one: 0 is the innermost. Never outside a `Reentrant`.
+    CallSelf {
+        proc: u32,
+        args: Vec<QV>,
+    },
     /// Call method `method` of C external instance `inst` ([`QueuePlan::exts`]) with the message's floats `args` (a bang
     /// has none). The method is resolved at build time with Pd's own default rules (docs/DESIGN-externals.md 1.2): 0..=4
     /// the class's bang / float / symbol / list / anything slot, `5 + i` the `i`-th entry of its method table (or a write
@@ -1466,7 +1486,7 @@ impl QueuePlan {
             b.iter().any(|s| match s {
                 QStmt::HostSend { .. } => true,
                 QStmt::If(_, a, c) => any(a) || any(c),
-                QStmt::Loop { body, .. } => any(body),
+                QStmt::Loop { body, .. } | QStmt::Reentrant { body, .. } => any(body),
                 QStmt::ExtCall { arms, .. } => arms.iter().any(|a| any(&a.body)),
                 _ => false,
             })
@@ -1480,7 +1500,7 @@ impl QueuePlan {
             b.iter().any(|s| match s {
                 QStmt::Print { .. } | QStmt::ExtCall { .. } => true,
                 QStmt::If(_, a, c) => any(a) || any(c),
-                QStmt::Loop { body, .. } => any(body),
+                QStmt::Loop { body, .. } | QStmt::Reentrant { body, .. } => any(body),
                 _ => false,
             })
         }
@@ -1778,6 +1798,9 @@ pub(super) struct QMachine<'a> {
     /// `Recur` runs, through nested `If` arms) up to the enclosing `Loop`, which rebinds the carried locals and
     /// restarts its body. `None` on every plan without a loop (unchanged behaviour).
     recur: Option<Vec<f32>>,
+    /// The enclosing [`QStmt::Reentrant`] statements of the walk, innermost last: each one's parameters and body,
+    /// which a [`QStmt::CallSelf`] runs again.
+    reent: Vec<(&'a [u32], &'a [QStmt])>,
     /// What answers a [`QStmt::ExtCall`] (set by [`QueuePlan::run_ext`]; a plan with an external run without one panics).
     ext: Option<&'a mut dyn ExtHost>,
     /// Per [`QueuePlan::ext_clocks`] entry the queue node holding the clock's pending firing.
@@ -1863,6 +1886,7 @@ impl<'a> QMachine<'a> {
             ptk: sclock_tick(sr, sclock_rule()),
             pfrac: 0,
             recur: None,
+            reent: Vec::new(),
             ext: None,
             xnode: vec![None; p.ext_clocks.len()],
         };
@@ -2691,6 +2715,32 @@ impl<'a> QMachine<'a> {
                 QStmt::Recur(vals) => {
                     let v: Vec<f32> = vals.iter().map(|x| Self::val(loc, x)).collect();
                     self.recur = Some(v);
+                }
+                // A re-entrant procedure: its body runs here with the parameters as they are; a `CallSelf` inside it
+                // runs it again, nested.
+                QStmt::Reentrant { params, body } => {
+                    self.reent.push((params, body));
+                    self.walk(body, ts, pay, loc);
+                    self.reent.pop();
+                }
+                // A nested run of an enclosing procedure: its parameters bound to the arguments, every local restored
+                // after it (a native call's frame), and the procedures enclosing it the only ones it sees.
+                QStmt::CallSelf { proc, args } => {
+                    let at = self
+                        .reent
+                        .len()
+                        .checked_sub(1 + *proc as usize)
+                        .expect("a CallSelf inside its Reentrant (internal)");
+                    let (params, pbody) = self.reent[at];
+                    let a: Vec<f32> = args.iter().map(|x| Self::val(loc, x)).collect();
+                    let saved_loc = loc.clone();
+                    let saved_reent = self.reent.split_off(at + 1);
+                    for (p, v) in params.iter().zip(a) {
+                        loc[*p as usize] = v;
+                    }
+                    self.walk(pbody, ts, pay, loc);
+                    self.reent.extend(saved_reent);
+                    *loc = saved_loc;
                 }
                 // A C external's method: the host answers with what the external sends out, in order; each message
                 // runs its outlet's arm to completion before the next, as Pd's `outlet_float` does.

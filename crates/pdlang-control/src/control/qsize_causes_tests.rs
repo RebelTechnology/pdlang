@@ -239,19 +239,40 @@ fn bang_loop() -> String {
 
 #[test]
 fn a_loop_that_recurses_before_its_last_step_is_a_loop_refusal_at_its_header() {
-    // The loop path tries a loop at T1; the print after the recursion makes it a non-tail one. With the loop path
-    // off, the counter (a cell the simulator reads as a run-time value) never ends the unrolling: the depth cause.
+    // The loop path tries a loop at T1; the print after the recursion makes it a non-tail one, which hvcc mode
+    // refuses. The pd modes build it as a re-entrant procedure whose re-entry is a nested call, as Pd runs it
+    // (`reentry_tests.rs`). With the loop path off, the counter (a cell the simulator reads as a run-time value)
+    // never ends the unrolling: the depth cause, in every mode.
+    let e = refusal(&bang_loop(), CompatMode::Hvcc);
+    assert!(
+        e.contains(&format!("`t` (node 4): {}", QUEUE_LOOP_REFUSAL)),
+        "{}",
+        e
+    );
+    for m in [CompatMode::Libpd, CompatMode::Pdlang] {
+        assert!(builds(&bang_loop(), m), "{:?}", m);
+    }
     for m in MODES {
-        let e = refusal(&bang_loop(), m);
-        assert!(
-            e.contains(&format!("`t` (node 4): {}", QUEUE_LOOP_REFUSAL)),
-            "{:?}: {}",
-            m,
-            e
-        );
         let e = refusal_loops(&bang_loop(), m, Some(false));
         assert!(e.contains(QUEUE_DEPTH_REFUSAL), "{:?}: {}", m, e);
     }
+}
+
+/// Does the run-time queue build `pd` in mode `m` (as [`refusal`] runs it)?
+fn builds(pd: &str, m: CompatMode) -> bool {
+    let mut p = parse_patch(pd).expect("parses");
+    p.compat = m;
+    std::thread::scope(|s| {
+        std::thread::Builder::new()
+            .stack_size(CTL_STACK_BYTES)
+            .spawn_scoped(s, || {
+                check_lowered_classes_env(&p, true, true).and_then(|_| build_queue(&p))
+            })
+            .expect("spawns")
+            .join()
+            .expect("joins")
+    })
+    .is_ok()
 }
 
 #[test]

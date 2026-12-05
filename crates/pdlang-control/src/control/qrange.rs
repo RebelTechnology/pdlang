@@ -487,6 +487,7 @@ impl<'a> Res<'a> {
                 QStmt::Let(x, e) if *x == l => return self.expr(e, &pre[..i], up),
                 // a loop rebinds its carried locals each time round
                 QStmt::Loop { carried, .. } if carried.contains(&l) => return R::TOP,
+                QStmt::Reentrant { params, .. } if params.contains(&l) => return R::TOP,
                 _ => {}
             }
         }

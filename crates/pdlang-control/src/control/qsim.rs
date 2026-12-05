@@ -424,6 +424,8 @@ pub(super) struct QSim<'a> {
     /// to constants); otherwise the recursion keeps refusing ([`QUEUE_LOOP_REFUSAL`], or [`QUEUE_DEPTH_REFUSAL`] when
     /// it unrolls past [`MAX_DEPTH`]).
     pub(super) active: Vec<ActiveKey>,
+    /// The next widened header's generation id ([`ActiveKey::gid`]), counted from [`REENTRY_GID`].
+    pub(super) hdr_gid: u32,
     /// Each C external box ([`super::ext_q::is_pd_ext_box`], libpd / pdlang mode) -> its instance number in
     /// [`super::QueuePlan::exts`] (box order).
     pub(super) ext_inst: HashMap<usize, u32>,
@@ -512,6 +514,131 @@ pub(super) struct ActiveKey {
     widened_hdr: bool,
     /// The `Recur`s emitted to this entry so far (a header wraps its body in a loop only when it has one).
     recurs: u32,
+    /// libpd / pdlang mode: a widened header's generation id (from [`REENTRY_GID`]; 0 otherwise). Each re-entry of
+    /// the header is generated as a [`QStmt::CallSelf`] whose `proc` is this id, which the header replaces when its
+    /// body is complete ([`reentry_close`]): by a `Recur` where the re-entry is a tail call, by a nested call of the
+    /// header's [`QStmt::Reentrant`] where it is not.
+    gid: u32,
+    /// This header was pushed by the abs-matching attempt ([`QSim::send_loop`]'s third one, pd modes): a re-entry
+    /// whose message differs from the header's only in its float atoms (a constant `[0(` back into a widened `[f]`)
+    /// also re-enters it.
+    abs_hdr: bool,
+    /// The positions in the header's message of its run-time atoms (the carried locals, the procedure's
+    /// parameters): a re-entry's arguments are its message's atoms there.
+    pos: Vec<usize>,
+}
+
+/// Does every path through `body` make a nested call of the procedure `level` out ([`QStmt::CallSelf`]): one in its
+/// sequence, in both arms of an `If`, or in the body of a `Loop` (run at least once) or a nested procedure?
+pub(super) fn reenters_always(body: &[QStmt], level: u32) -> bool {
+    body.iter().any(|s| match s {
+        QStmt::CallSelf { proc, .. } => *proc == level,
+        QStmt::If(_, a, b) => reenters_always(a, level) && reenters_always(b, level),
+        QStmt::Loop { body, .. } => reenters_always(body, level),
+        QStmt::Reentrant { body, .. } => reenters_always(body, level + 1),
+        _ => false,
+    })
+}
+
+/// Does `body` (through `If` arms, loops, external arms and the procs it calls, `reent` per proc) hold a
+/// [`QStmt::Reentrant`]?
+fn holds_reentrant(body: &[QStmt], reent: &[bool]) -> bool {
+    body.iter().any(|s| match s {
+        QStmt::Reentrant { .. } => true,
+        QStmt::Call { proc, .. } => reent.get(*proc as usize).copied().unwrap_or(false),
+        QStmt::If(_, a, b) => holds_reentrant(a, reent) || holds_reentrant(b, reent),
+        QStmt::Loop { body, .. } => holds_reentrant(body, reent),
+        QStmt::ExtCall { arms, .. } => arms.iter().any(|a| holds_reentrant(&a.body, reent)),
+        _ => false,
+    })
+}
+
+/// The first generation id of a widened header in the pd modes ([`ActiveKey::gid`]); a [`QStmt::CallSelf`] `proc`
+/// below it counts enclosing procedures.
+pub(super) const REENTRY_GID: u32 = 1 << 31;
+
+/// Is each re-entry of the header `gid` in `body` in tail position, as [`body_tail_recur_ok`] decides for a
+/// `Recur`: the last statement of its sequence, or inside an `If` that is, never inside a nested `Loop`,
+/// procedure or external's arm (those run on after it returns)? `tail`: the sequence is itself in tail position.
+pub(super) fn reentry_tail_ok(body: &[QStmt], gid: u32, tail: bool) -> bool {
+    body.iter().enumerate().all(|(i, s)| {
+        let t = tail && i + 1 == body.len();
+        match s {
+            QStmt::CallSelf { proc, .. } => *proc != gid || t,
+            QStmt::If(_, a, b) => reentry_tail_ok(a, gid, t) && reentry_tail_ok(b, gid, t),
+            QStmt::Loop { body, .. } | QStmt::Reentrant { body, .. } => {
+                reentry_tail_ok(body, gid, false)
+            }
+            QStmt::ExtCall { arms, .. } => {
+                arms.iter().all(|a| reentry_tail_ok(&a.body, gid, false))
+            }
+            _ => true,
+        }
+    })
+}
+
+/// The header `gid`'s complete body with its re-entries replaced: one in tail position (`tail`, as
+/// [`reentry_tail_ok`]) by a `Recur` of the loop the header forms, every other by a nested call of its procedure,
+/// `CallSelf { proc: level }` (`level`: the procedures entered on the way to it). Returns the body and whether it
+/// holds such a `Recur`.
+pub(super) fn reentry_close(
+    body: Vec<QStmt>,
+    gid: u32,
+    tail: bool,
+    level: u32,
+) -> (Vec<QStmt>, bool) {
+    let n = body.len();
+    let mut rec = false;
+    let out = body
+        .into_iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let t = tail && i + 1 == n;
+            match s {
+                QStmt::CallSelf { proc, args } if proc == gid => {
+                    if t {
+                        rec = true;
+                        QStmt::Recur(args)
+                    } else {
+                        QStmt::CallSelf { proc: level, args }
+                    }
+                }
+                QStmt::If(c, a, b) => {
+                    let (a, ra) = reentry_close(a, gid, t, level);
+                    let (b, rb) = reentry_close(b, gid, t, level);
+                    rec |= ra || rb;
+                    QStmt::If(c, a, b)
+                }
+                QStmt::Loop { carried, body } => QStmt::Loop {
+                    carried,
+                    body: reentry_close(body, gid, false, level).0,
+                },
+                QStmt::Reentrant { params, body } => QStmt::Reentrant {
+                    params,
+                    body: reentry_close(body, gid, false, level + 1).0,
+                },
+                QStmt::ExtCall {
+                    inst,
+                    method,
+                    args,
+                    arms,
+                } => QStmt::ExtCall {
+                    inst,
+                    method,
+                    args,
+                    arms: arms
+                        .into_iter()
+                        .map(|a| super::QExtArm {
+                            body: reentry_close(a.body, gid, false, level).0,
+                            ..a
+                        })
+                        .collect(),
+                },
+                s => s,
+            }
+        })
+        .collect();
+    (out, rec)
 }
 
 /// One generation of a loop-header candidate ([`QSim::loop_attempt`]).
@@ -567,6 +694,10 @@ pub(super) struct QMemo {
     assume: Vec<Vec<(qrange::RQ, qrange::R)>>,
     /// Per completed proc: the cells its body may write ([`qrange::wsum`]).
     wr: Vec<qrange::WSum>,
+    /// Per completed proc: does its body (or a proc it calls) hold a [`QStmt::Reentrant`]? Such a proc is never
+    /// reused: which box of the loop becomes its procedure depends on the loop headers active where the send is
+    /// generated (the flat pass regenerates the send there), so each send gets its own body.
+    reent: Vec<bool>,
 }
 
 impl QMemo {
@@ -1388,6 +1519,9 @@ impl<'a> QSim<'a> {
             .unwrap_or_default();
         let mut found = None;
         for p in cands {
+            if self.memo.as_ref().expect("memo").reent[p as usize] {
+                continue;
+            }
             // A proc still being generated has asked only some of its questions so far (its frame holds them).
             let asks = match qrange::live_assume(self.sim_id(), p) {
                 Some(a) => a,
@@ -1437,6 +1571,7 @@ impl<'a> QSim<'a> {
                     any: true,
                     ..Default::default()
                 });
+                m.reent.push(false);
                 m.keys.entry(key.clone()).or_default().push(p);
                 let loads0 = self.host_loads.len();
                 let pmsg: Vec<QAtom> = msg
@@ -1476,6 +1611,7 @@ impl<'a> QSim<'a> {
                 r?;
                 let m = self.memo.as_mut().expect("memo");
                 m.wr[p as usize] = qrange::wsum(&body, &m.wr);
+                m.reent[p as usize] = holds_reentrant(&body, &m.reent);
                 m.procs[p as usize] = QProc {
                     nparams: args.len() as u32,
                     nlocals: nl,
@@ -1604,6 +1740,15 @@ impl<'a> QSim<'a> {
     /// The widened body is generated flat (pass 1's memo is set aside for it): a `Loop` stays inline inside the proc
     /// that holds it and a `Recur` is never inside a `Call`, so both passes emit the same loop and
     /// [`super::build_queue`]'s `share_plan` check compares it like any other statement.
+    ///
+    /// The pd modes (docs/DESIGN-control-runtime.md section 100.3, shapes B and D): a widened header's re-entries are
+    /// generated as its [`QStmt::CallSelf`]s ([`ActiveKey::gid`]). When every one is in tail position the header
+    /// forms the loop above, each a `Recur`; otherwise its body becomes a [`QStmt::Reentrant`] procedure whose
+    /// parameters are the carried locals, each re-entry not in tail position a nested call of it (one in tail
+    /// position stays a `Recur` of a loop inside it), as Pd's nested method calls. Where the widened attempt fails
+    /// (a re-entry with other float atoms, a constant count, unrolls past [`MAX_DEPTH`]), a third, abs-matching
+    /// attempt also takes such a re-entry as a nested call. A procedure that calls itself on every path keeps the
+    /// refusal it had, as does every header in hvcc mode.
     fn send_loop(
         &mut self,
         node: usize,
@@ -1612,6 +1757,7 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<Option<Result<(), String>>, String> {
+        let pd = self.p.compat.follows_pd();
         let shape = shape_key(msg);
         let abs = abs_shape_key(msg);
         let carried: Vec<QV> = msg
@@ -1621,17 +1767,37 @@ impl<'a> QSim<'a> {
                 _ => None,
             })
             .collect();
-        if let Some(a) = self
+        let hit = self
             .active
-            .iter_mut()
-            .find(|a| a.node == node && a.inlet == inlet && a.shape == shape && a.widened_hdr)
-        {
+            .iter()
+            .position(|a| a.node == node && a.inlet == inlet && a.shape == shape && a.widened_hdr)
+            .or_else(|| {
+                self.active
+                    .iter()
+                    .position(|a| a.node == node && a.inlet == inlet && a.abs_hdr && a.abs == abs)
+            });
+        if let Some(i) = hit {
             // Re-entry into a WIDENED header: jump to the loop header with the carried floats. Tail position is
             // proven by the header. Only a widened header (poly's counting loop) matches here; an exactly
             // unrollable recursion (`until`) re-enters an exact header, which is not matched, so it keeps unrolling
-            // into its plain body and never forms a loop.
+            // into its plain body and never forms a loop. In the pd modes the re-entry is the header's
+            // `CallSelf`, which the header makes a `Recur` or a nested call when its body is complete.
+            let a = &mut self.active[i];
             a.recurs += 1;
-            let r = self.push(out, QStmt::Recur(carried));
+            let s = if a.gid != 0 {
+                let args = a
+                    .pos
+                    .iter()
+                    .map(|p| match &msg[*p] {
+                        QAtom::F(v) | QAtom::Id(v) => v.clone(),
+                        _ => QV::K(0.0),
+                    })
+                    .collect();
+                QStmt::CallSelf { proc: a.gid, args }
+            } else {
+                QStmt::Recur(carried)
+            };
+            let r = self.push(out, s);
             return Ok(Some(r));
         }
         if let Some(a) = self
@@ -1648,13 +1814,15 @@ impl<'a> QSim<'a> {
         let direct = self.pd_until_node(node);
         // Header candidate: run the send into a fresh body with the key marked active.
         let snap = self.loop_snap();
-        let mut at = self.loop_attempt(node, inlet, msg, out, depth, direct);
+        let mut at = self.loop_attempt(node, inlet, msg, out, depth, direct, false);
         let mut pre: Vec<QStmt> = Vec::new();
         let mut wmsg: Vec<QAtom> = msg.to_vec();
         // Set only when the loop is formed through the WIDENING retry below (poly's counting loop) or at a pd-mode
         // `until`'s head. An exactly unrollable recursion leaves it false: the exact attempt succeeds with no
         // re-entry, so no loop.
         let mut widened = direct;
+        // The refusal the widened attempt kept when the abs-matching one formed the header (pd modes).
+        let mut abs_err: Option<String> = None;
         if direct {
             if let Err(e) = at.r {
                 return Ok(Some(Err(e)));
@@ -1665,25 +1833,20 @@ impl<'a> QSim<'a> {
                 return Ok(Some(Err(e)));
             }
             let widen = me.widen;
-            let retry = (|| {
-                wmsg.clear();
-                for a in msg {
-                    wmsg.push(match a {
-                        QAtom::F(v) if widen => QAtom::F(
-                            self.let_(&mut pre, QE::Bin(BinOp::Add, v.clone(), QV::K(-0.0)))
-                                .map_err(|_| ())?,
-                        ),
-                        a => a.clone(),
-                    });
-                }
-                let at = self.loop_attempt(node, inlet, &wmsg, out, depth, true);
-                match at.r {
-                    Ok(()) if at.key.recurs > 0 => Ok(at),
-                    _ => Err(()),
-                }
-            })();
-            match retry {
+            let (pre_w, msg_w) = (&mut pre, &mut wmsg);
+            let mut r =
+                self.widened_attempt(node, inlet, msg, out, depth, widen, false, pre_w, msg_w);
+            // The pd modes try a third time where the widened attempt fails: a re-entry whose float atoms differ
+            // from the header's (a constant `[0(` back into the widened `[f]`, which the widened attempt unrolls
+            // until it passes `MAX_DEPTH`) also re-enters the header, as a nested call of its procedure.
+            if r.is_err() && pd && self.loop_rollback(&snap) {
+                r = self.widened_attempt(node, inlet, msg, out, depth, widen, true, pre_w, msg_w);
+            }
+            match r {
                 Ok(a) => {
+                    if a.key.abs_hdr {
+                        abs_err = Some(e);
+                    }
                     at = a;
                     widened = true;
                 }
@@ -1702,6 +1865,53 @@ impl<'a> QSim<'a> {
             out.extend(pre);
             out.extend(body);
             return Ok(Some(Ok(())));
+        }
+        if at.key.gid != 0 {
+            // The pd modes: the header's re-entries are its `CallSelf`s. All in tail position: the loop above, each
+            // a `Recur`. Otherwise a re-entrant procedure whose parameters are the carried locals, each re-entry in
+            // tail position still a `Recur` of a loop inside it and every other a nested call. A re-entry of an
+            // outer header stays that header's `CallSelf`, a nested call of its procedure.
+            let gid = at.key.gid;
+            let tail = reentry_tail_ok(&body, gid, true);
+            let (body, rec) = reentry_close(body, gid, true, 0);
+            if !tail && reenters_always(&body, 0) {
+                // A procedure that calls itself on every path never returns (Pd stops it at its 1000th nested
+                // outlet call with a `stack overflow` post, which is not built): the refusal it had.
+                return Ok(Some(match abs_err {
+                    Some(e) => {
+                        self.loop_rollback(&snap);
+                        Err(e)
+                    }
+                    None => Err(cerr(self.node(node)?, QUEUE_LOOP_REFUSAL)),
+                }));
+            }
+            let params: Vec<u32> = at
+                .key
+                .pos
+                .iter()
+                .filter_map(|p| match &wmsg[*p] {
+                    QAtom::F(QV::L(l)) | QAtom::Id(QV::L(l)) => Some(*l),
+                    _ => None,
+                })
+                .collect();
+            out.extend(pre);
+            let s = if tail {
+                QStmt::Loop {
+                    carried: params,
+                    body,
+                }
+            } else if rec {
+                QStmt::Reentrant {
+                    params: params.clone(),
+                    body: vec![QStmt::Loop {
+                        carried: params,
+                        body,
+                    }],
+                }
+            } else {
+                QStmt::Reentrant { params, body }
+            };
+            return Ok(Some(self.push(out, s)));
         }
         if at.outer_recurs || !body_tail_recur_ok(&body) {
             // A recursion to an outer header from inside this loop (its `Recur` would jump to this header), or a
@@ -1727,11 +1937,47 @@ impl<'a> QSim<'a> {
         Ok(Some(r))
     }
 
+    /// [`QSim::send_loop`]'s widening retry: each float atom of `msg` bound to a fresh local (its `Let` into `pre`)
+    /// when `widen`, the result into `wmsg`, then one widened generation of the header (`abs_hdr`: also re-entered
+    /// by a message whose float atoms differ). `Err` unless it succeeds and re-enters the header.
+    #[allow(clippy::too_many_arguments)]
+    fn widened_attempt(
+        &mut self,
+        node: usize,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+        widen: bool,
+        abs_hdr: bool,
+        pre: &mut Vec<QStmt>,
+        wmsg: &mut Vec<QAtom>,
+    ) -> Result<LoopAttempt, ()> {
+        pre.clear();
+        wmsg.clear();
+        for a in msg {
+            wmsg.push(match a {
+                QAtom::F(v) if widen => QAtom::F(
+                    self.let_(pre, QE::Bin(BinOp::Add, v.clone(), QV::K(-0.0)))
+                        .map_err(|_| ())?,
+                ),
+                a => a.clone(),
+            });
+        }
+        let at = self.loop_attempt(node, inlet, wmsg, out, depth, true, abs_hdr);
+        match at.r {
+            Ok(()) if at.key.recurs > 0 => Ok(at),
+            _ => Err(()),
+        }
+    }
+
     /// One generation of a loop-header candidate ([`QSim::send_loop`]): `msg` into a fresh body with its key active
     /// (pass 1's memo set aside when `flat`, so the body is flat as pass 0's and a `Recur` is never inside a
     /// `Call`; `flat` also tags the header as a WIDENED one, so only a re-entry of a widened header forms a `Recur`).
-    /// Returns the result, the body, the key as the body left it (its marks and `Recur` count), whether an outer
-    /// entry was marked, and whether the body recurred to an outer entry.
+    /// `abs_hdr`: the pd modes' third attempt ([`ActiveKey::abs_hdr`]). Returns the result, the body, the key as the
+    /// body left it (its marks and `Recur` count), whether an outer entry was marked, and whether the body recurred
+    /// to an outer entry.
+    #[allow(clippy::too_many_arguments)]
     fn loop_attempt(
         &mut self,
         node: usize,
@@ -1740,8 +1986,24 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
         flat: bool,
+        abs_hdr: bool,
     ) -> LoopAttempt {
+        let gid = if flat && self.p.compat.follows_pd() {
+            self.hdr_gid += 1;
+            REENTRY_GID + self.hdr_gid
+        } else {
+            0
+        };
+        let pos = msg
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| matches!(a, QAtom::F(QV::L(_)) | QAtom::Id(QV::L(_))))
+            .map(|(i, _)| i)
+            .collect();
         let key = ActiveKey {
+            gid,
+            abs_hdr,
+            pos,
             node,
             inlet,
             shape: shape_key(msg),
@@ -1830,6 +2092,7 @@ impl<'a> QSim<'a> {
             m.busy.truncate(n);
             m.assume.truncate(n);
             m.wr.truncate(n);
+            m.reent.truncate(n);
             for v in m.keys.values_mut() {
                 v.retain(|p| (*p as usize) < n);
             }
@@ -5220,10 +5483,39 @@ pub(super) fn pend_walk_cap(
                     st[i] = st[i].max(sl[i]);
                 }
             }
+            // A procedure's body runs once, walked with its `CallSelf`s stepped over. Under the one-slot rule each
+            // nested run clears a delay before it schedules it, so it leaves at most one message of each delay it
+            // schedules: after the procedure each holds at most the walk's count or one.
+            QStmt::Reentrant { body, .. } => {
+                pend_walk_cap(p, body, st, hi, depth, cap)?;
+                let mut ds = Vec::new();
+                sched_delays(body, &mut ds);
+                for d in ds {
+                    let d = d as usize;
+                    st[d] = st[d].max(1);
+                    hi[d] = hi[d].max(1);
+                }
+            }
             _ => {}
         }
     }
     Ok(())
+}
+
+/// The delays `body` (through `If` arms, loops, procedures and external arms) schedules on.
+fn sched_delays(body: &[QStmt], out: &mut Vec<u32>) {
+    for s in body {
+        match s {
+            QStmt::Sched { delay, .. } if !out.contains(delay) => out.push(*delay),
+            QStmt::If(_, a, b) => {
+                sched_delays(a, out);
+                sched_delays(b, out);
+            }
+            QStmt::Loop { body, .. } | QStmt::Reentrant { body, .. } => sched_delays(body, out),
+            QStmt::ExtCall { arms, .. } => arms.iter().for_each(|a| sched_delays(&a.body, out)),
+            _ => {}
+        }
+    }
 }
 
 /// Cycle 131 (w1-pdbinoptrig): the run-time form of [`super::sim::pd_trigger_f`]: what a libpd / pdlang-mode
@@ -7079,3 +7371,7 @@ mod listdollar_tests;
 /// decide (docs/DESIGN-control-runtime.md section 100.3).
 #[path = "qrange.rs"]
 pub(super) mod qrange;
+
+#[cfg(test)]
+#[path = "reentry_tests.rs"]
+mod reentry_tests;

@@ -214,6 +214,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             pfns: self.pfns,
             pd_cells: self.pd_cells,
             loops: Default::default(),
+            reent: self.reent.clone(),
         }
     }
 

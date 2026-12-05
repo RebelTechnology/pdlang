@@ -107,6 +107,7 @@ pub(super) fn build_queue_fns<'ctx>(
             pfns: &pfns,
             pd_cells,
             loops: Default::default(),
+            reent: Vec::new(),
         };
         let mut loc = std::collections::HashMap::new();
         for i in 0..pr.nparams {
@@ -134,6 +135,7 @@ pub(super) fn build_queue_fns<'ctx>(
             pfns: &pfns,
             pd_cells,
             loops: Default::default(),
+            reent: Vec::new(),
         };
         let mut loc = std::collections::HashMap::new();
         // Cycle 74 (w1-fm10): the shared form when the plan has one.
@@ -614,6 +616,9 @@ struct QGen<'a, 'ctx> {
             Vec<PointerValue<'ctx>>,
         )>,
     >,
+    /// The functions of the enclosing re-entrant procedures (`QStmt::Reentrant`), innermost last: a
+    /// `QStmt::CallSelf` calls one of them.
+    reent: Vec<FunctionValue<'ctx>>,
 }
 
 impl<'a, 'ctx> QGen<'a, 'ctx> {
@@ -855,6 +860,48 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             .build_load(i32t, qwc(self.builder, self.base, w, nm), nm)
             .unwrap()
             .into_int_value()
+    }
+
+    /// A new internal function `void pdlang_q_r<n>(ptr base, ptr ctx, i32 ts, float x nparams)` for a re-entrant
+    /// procedure, `n` the first unused number.
+    fn reent_fn(&self, nparams: usize) -> FunctionValue<'ctx> {
+        let llctx = self.module.get_context();
+        let ptrt = llctx.ptr_type(AddressSpace::default());
+        let mut ps: Vec<inkwell::types::BasicMetadataTypeEnum> =
+            vec![ptrt.into(), ptrt.into(), llctx.i32_type().into()];
+        ps.extend(
+            (0..nparams)
+                .map(|_| -> inkwell::types::BasicMetadataTypeEnum { llctx.f32_type().into() }),
+        );
+        let mut k = 0;
+        while self
+            .module
+            .get_function(&format!("pdlang_q_r{}", k))
+            .is_some()
+        {
+            k += 1;
+        }
+        self.module.add_function(
+            &format!("pdlang_q_r{}", k),
+            llctx.void_type().fn_type(&ps, false),
+            Some(Linkage::Internal),
+        )
+    }
+
+    /// A call of procedure function `pf` with the dispatch's base, ctx and ts and the values of `args`.
+    fn call_reent(
+        &self,
+        pf: FunctionValue<'ctx>,
+        args: &[pdlang_control::control::QV],
+        loc: &std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) {
+        let mut av: Vec<inkwell::values::BasicMetadataValueEnum> =
+            vec![self.base.into(), self.pctx.into(), self.ts.into()];
+        av.extend(
+            args.iter()
+                .map(|a| -> inkwell::values::BasicMetadataValueEnum { self.v(a, loc).into() }),
+        );
+        self.builder.build_call(pf, &av, "").unwrap();
     }
 
     /// Whether the current block already ends in a terminator (a `Recur`'s branch back to its loop header).
@@ -2600,6 +2647,57 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     args,
                     arms,
                 } => self.ext_call(*inst, *method, args, arms, loc),
+                // A re-entrant procedure: its body is an internal function `void pdlang_q_r<n>(ptr base, ptr ctx,
+                // i32 ts, float x params)`, called here with the parameters' values and at each `CallSelf`. Its
+                // locals are the function's own, so a nested call leaves the caller's as they were.
+                QStmt::Reentrant { params, body } => {
+                    let pf = self.reent_fn(params.len());
+                    let back = b.get_insert_block().expect("a block");
+                    b.position_at_end(llctx.append_basic_block(pf, "entry"));
+                    let mut reent = self.reent.clone();
+                    reent.push(pf);
+                    let g = QGen {
+                        module: self.module,
+                        builder: b,
+                        f: pf,
+                        base: pf.get_nth_param(0).unwrap().into_pointer_value(),
+                        pctx: pf.get_nth_param(1).unwrap().into_pointer_value(),
+                        ts: pf.get_nth_param(2).unwrap().into_int_value(),
+                        // a procedure is a send's body, which never reads a payload
+                        pay: ptrt.const_null(),
+                        lay: self.lay.clone(),
+                        q: self.q,
+                        msk: self.msk,
+                        tfns: self.tfns,
+                        pfns: self.pfns,
+                        pd_cells: self.pd_cells,
+                        loops: Default::default(),
+                        reent,
+                    };
+                    let mut pl = std::collections::HashMap::new();
+                    for (i, p) in params.iter().enumerate() {
+                        let v = pf.get_nth_param(3 + i as u32).unwrap().into_float_value();
+                        pl.insert(*p, v);
+                    }
+                    g.stmts(body, &mut pl);
+                    if !g.terminated() {
+                        b.build_return(None).unwrap();
+                    }
+                    b.position_at_end(back);
+                    let args: Vec<pdlang_control::control::QV> = params
+                        .iter()
+                        .map(|p| pdlang_control::control::QV::L(*p))
+                        .collect();
+                    self.call_reent(pf, &args, loc);
+                }
+                QStmt::CallSelf { proc, args } => {
+                    let at = self
+                        .reent
+                        .len()
+                        .checked_sub(1 + *proc as usize)
+                        .expect("a CallSelf inside its Reentrant (internal)");
+                    self.call_reent(self.reent[at], args, loc);
+                }
                 QStmt::Recur(vals) => {
                     let (bh, slots) = self
                         .loops

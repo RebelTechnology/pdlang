@@ -245,6 +245,24 @@ fn map_stmt(s: &QStmt, f: &dyn Fn(u32) -> QV, def: &dyn Fn(u32) -> u32) -> QStmt
             body: body.iter().map(|x| map_stmt(x, f, def)).collect(),
         },
         QStmt::Recur(vs2) => QStmt::Recur(vs(vs2)),
+        // A procedure's parameters as a loop's carried locals.
+        QStmt::Reentrant { params, body } => QStmt::Reentrant {
+            params: params
+                .iter()
+                .map(|c| match map_qv(&QV::L(*c), f) {
+                    QV::L(l) => l,
+                    QV::K(_) => panic!(
+                        "a QStmt::Reentrant parameter {} maps to a constant (build_queue::map_stmt)",
+                        c
+                    ),
+                })
+                .collect(),
+            body: body.iter().map(|x| map_stmt(x, f, def)).collect(),
+        },
+        QStmt::CallSelf { proc, args } => QStmt::CallSelf {
+            proc: *proc,
+            args: vs(args),
+        },
         // An outlet arm's float parameter is a definition, like a `Let`'s local.
         QStmt::ExtCall {
             inst,
@@ -274,7 +292,7 @@ pub(super) fn qsize(b: &[QStmt]) -> usize {
         .map(|s| match s {
             QStmt::If(_, a, c) => 1 + qsize(a) + qsize(c),
             // Cycle 225: a `Loop` = 1 + its body ([`QStmt::Recur`] counts 1).
-            QStmt::Loop { body, .. } => 1 + qsize(body),
+            QStmt::Loop { body, .. } | QStmt::Reentrant { body, .. } => 1 + qsize(body),
             QStmt::ExtCall { arms, .. } => 1 + arms.iter().map(|a| qsize(&a.body)).sum::<usize>(),
             _ => 1,
         })
@@ -352,7 +370,7 @@ fn count_calls(b: &[QStmt], sites: &mut [u32]) {
                 count_calls(c, sites);
             }
             // Cycle 225 (w1-poly-loop-plan): a loop body may hold Calls; count them (sound, structural).
-            QStmt::Loop { body, .. } => count_calls(body, sites),
+            QStmt::Loop { body, .. } | QStmt::Reentrant { body, .. } => count_calls(body, sites),
             QStmt::ExtCall { arms, .. } => {
                 for a in arms {
                     count_calls(&a.body, sites);
@@ -383,7 +401,9 @@ fn body_flat_size(b: &[QStmt], procs: &[QProc], memo: &mut Vec<Option<u64>>) -> 
                 .saturating_add(body_flat_size(c, procs, memo)),
             // Cycle 225 (w1-poly-loop-plan): a loop counts 1 + its body's flat size: the trip count is a run-time
             // value, so it multiplies no code (the body is emitted once, A2 lowers it as a counted loop in IR).
-            QStmt::Loop { body, .. } => 1u64.saturating_add(body_flat_size(body, procs, memo)),
+            QStmt::Loop { body, .. } | QStmt::Reentrant { body, .. } => {
+                1u64.saturating_add(body_flat_size(body, procs, memo))
+            }
             QStmt::ExtCall { arms, .. } => arms.iter().fold(1u64, |n, a| {
                 n.saturating_add(body_flat_size(&a.body, procs, memo))
             }),
@@ -435,6 +455,13 @@ fn splice(
                 let body2 = splice(body, procs, keep, fin, next);
                 out.push(QStmt::Loop {
                     carried: carried.clone(),
+                    body: body2,
+                });
+            }
+            QStmt::Reentrant { params, body } => {
+                let body2 = splice(body, procs, keep, fin, next);
+                out.push(QStmt::Reentrant {
+                    params: params.clone(),
                     body: body2,
                 });
             }
@@ -528,6 +555,20 @@ fn canon_text(b: &[QStmt]) -> String {
                     walk(body, m, &mut body2);
                     out.push(QStmt::Loop {
                         carried: carried2,
+                        body: body2,
+                    });
+                }
+                // A procedure's parameters are defined before it (read here as uses); its body is walked with
+                // the same map, and a `CallSelf`'s arguments read locals.
+                QStmt::Reentrant { params, body } => {
+                    let params2 = params
+                        .iter()
+                        .map(|c| *m.get(c).unwrap_or(&u32::MAX))
+                        .collect();
+                    let mut body2 = Vec::new();
+                    walk(body, m, &mut body2);
+                    out.push(QStmt::Reentrant {
+                        params: params2,
                         body: body2,
                     });
                 }
@@ -679,7 +720,7 @@ fn share_plan(s0: &QSim, s1: &QSim, o0: PassSide, o1: PassSide) -> Result<Shared
                     renum(c, newid);
                 }
                 // Cycle 225 (w1-poly-loop-plan): renumber Calls in a loop body too (sound, structural).
-                QStmt::Loop { body, .. } => renum(body, newid),
+                QStmt::Loop { body, .. } | QStmt::Reentrant { body, .. } => renum(body, newid),
                 QStmt::ExtCall { arms, .. } => {
                     for a in arms.iter_mut() {
                         renum(&mut a.body, newid);
@@ -1661,6 +1702,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         // loop only for the widened poly counting-loop shape, never for an exactly-unrollable recursion.
         allow_loops: loops_on(),
         active: Vec::new(),
+        hdr_gid: 0,
         ext_inst: super::ext_q::ext_numbers(p),
     }
 }
