@@ -235,7 +235,7 @@ thread_local! {
     static FIXED: RefCell<FxMap<u32, Option<R>>> = RefCell::new(FxMap::default());
     /// [`Res::memo`] and [`Res::mw`] between questions, empty: a question reuses their storage rather than growing
     /// new maps.
-    static MAPS: RefCell<(FxMap<MemoKey, Sub>, FxMap<(usize, usize, u32), bool>)> =
+    static MAPS: RefCell<(FxMap<MemoKey, Sub>, FxMap<MwKey, bool>)> =
         RefCell::new((FxMap::default(), FxMap::default()));
 }
 
@@ -495,6 +495,9 @@ type FxMap<K, V> = HashMap<K, V, std::hash::BuildHasherDefault<FxHasher>>;
 /// length; where they continue, [`uid`]; [`Res::depth`]).
 type MemoKey = (bool, u32, usize, usize, u64, usize);
 
+/// [`Res::mw`]'s key: (a sequence's address and length, the cell).
+type MwKey = (usize, usize, u32);
+
 /// Answers questions about the values of the code before a point.
 pub(super) struct Res<'a> {
     frames: &'a [RFrame],
@@ -510,7 +513,7 @@ pub(super) struct Res<'a> {
     /// where they continue, depth): an `If` whose arms both reach the code before it would read that code twice.
     memo: FxMap<MemoKey, Sub>,
     /// [`Res::may_write`]'s answers by (sequence, cell).
-    mw: FxMap<(usize, usize, u32), bool>,
+    mw: FxMap<MwKey, bool>,
 }
 
 /// An identity of `up` (where the statements before a sequence continue) for [`Res::memo`].
