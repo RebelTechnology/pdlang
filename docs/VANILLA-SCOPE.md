@@ -78,6 +78,29 @@ of `make -C tests validate`: ``248 in scope (with a `compiles` row: hvcc N, libp
   (`fft~` `ifft~` `rfft~` `rifft~` and `framp~` are lowered in libpd and pdlang mode as block units over the root's
   64-point tick, refused in hvcc mode: `docs/DESIGN-block-unit.md`, `docs/DESIGN-compat.md` `fft-float`.)
 
+## Classes outside vanilla Pd that the pd modes lower
+
+The tsv holds only what vanilla Pd 0.56-5 creates, and this page's counts and DEL5 (the in-scope vanilla rows) are
+over it. libpd and pdlang mode also lower some boxes of two external libraries, each with that library's behaviour:
+
+- **cyclone** (DEL8b): the class's own C, run through the shim against a committed descriptor
+  (`docs/DESIGN-externals.md`).
+- **ELSE's `knob`** (also spelled `else/knob`). Pd 0.56-5 has no `knob` class: its `src/` names it only in a comment,
+  `src/g_all_guis.c:1163` at f009fd8d ("for compatibility with pre-0.47 unofficial IEM GUIS like "knob""), so the
+  image's libpd cannot create the box (`knob ... couldn't create`). pdlang lowers it on purpose as ELSE's class
+  (`pd-else` `ea4610c`, `Source/Control/knob.c`, the class made at 2755): a GUI value box whose float is clipped to
+  its range, with its send and receive names (`control/desugar.rs` `GUI_FLOAT_LIBS`, `else_knob_as_knob`), and with
+  `-fhost-gui` a listed host box (`control/hostgui.rs`, [DESIGN-host-gui.md](DESIGN-host-gui.md)); its listed
+  deviation, the loadbang flag it does not read, is `gui-knob-loadbang` ([DESIGN-compat.md](DESIGN-compat.md)).
+  Unlike a cyclone class, it is pdlang's own model of ELSE's C, not that C run through the shim.
+
+`knob` has no libpd oracle: its pd-mode rows would need ELSE loaded into the suite's libpd. So it is not one of the
+317 tsv rows and is not counted in DEL5. Its suite rows are hvcc-mode rows (`tests/cases/hvfctl.mk`,
+`tests/cases/hvscope.mk`, `ctlprobe`'s `g51e`) and one pd-mode refusal (`fbat-f85_kn13`: a bare `knob 50 0 127`
+with no host input is outside the static loadbang schedule). ELSE's other GUI value box, `popmenu` (`else/popmenu`),
+is lowered in hvcc mode only, as hvcc's `libs/else/popmenu.pd` builds it; the pd modes refuse it
+(`control/desugar.rs` `GUI_HVCC_ONLY`).
+
 ## Priority (recorded use)
 
 Measured use (2026-11-12) in the ELSE library's 275 abstractions (`35ea9b65:harness/evidence/libinv-2026-11-12/`) and, earlier,
