@@ -9,7 +9,7 @@
 //!
 //! | Refusal | Mode | Help |
 //! |---|---|---|
-//! | `[s NAME WORD...]` / `[r NAME WORD...]` (a send / receive with words after its name, none an `@` flag) | hvcc | `write [s NAME] here: ...` |
+//! | `[s NAME WORD...]` / `[r NAME WORD...]` (a send / receive with words after its name, none an `@` flag, one a number: the words each mode drops itself are gone) | all | `write [s NAME] here: ...` |
 //! | `unknown object class 'output~'` | all | `replace [output~] with [dac~]` (pd modes: or `-I` Pd's `extra` folder) |
 //! | a control box into `tabread~` / `tabread4~`'s left inlet, refused by the run-time queue | hvcc | `put a [sig~] between ...` |
 
@@ -62,8 +62,9 @@ pub(crate) fn check_help(d: &Diagnostic, compat: CompatMode) -> Vec<String> {
     Vec::new()
 }
 
-/// `[s time x2]`: Pd's `s` / `r` reads only its name, so the words after it change nothing; `[s time]` builds. Not
-/// for a word that is an `@` flag (`@hv_param`: the words are hvcc's) or a name that is a number.
+/// `[s jf 3]` in the pd modes, `[r jf 5]` in hvcc mode (each mode drops the words its reference ignores, so what is
+/// left refused holds a number): Pd's `s` / `r` reads only its name, so the words after it change nothing in Pd;
+/// `[s jf]` builds. Not for a word that is an `@` flag (`@hv_param`: the words are hvcc's) or a name that is a number.
 fn bus_words(d: &Diagnostic, w: &Where) -> Option<String> {
     let p = w.places.get(&d.node?)?;
     let words: Vec<&str> = p.text.split_whitespace().collect();

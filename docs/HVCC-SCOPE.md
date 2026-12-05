@@ -141,6 +141,24 @@ one in its writer's feedback loop) and the OWL library patch Pluck (`harness/pli
 checked sample by sample against hvcc's goldens before the lowering (each sample's delay measured from a delayed
 `phasor~`). The pd modes keep Pd's own path (`sigdelread_float`, re-seeked at the next 64-sample tick).
 
+**Send / receive words.** pd2hv's control send reads its name and an `@hv_param` / `@hv_event` second word
+(`PdSendObject.py` 41-50), its receive its name and a second word that is `@hv_param`, `@hv_event` or a priority,
+`int()` of the word when not zero (`PdReceiveObject.py` 52-63; `int()` of a word that is not an integer raises and is
+caught); both read `@raw` / `@owl` anywhere, and ignore every other word. hvcc mode drops those words with an
+`extra-arguments` warning (`control/desugar.rs` `drop_hvcc_bus_words`): `[s time x2]` (the OWL library's PolySequer),
+`[s x 5]`, `[r x w]`, `[r x 2.5]` and `[r x 0]` are plain buses, gated vs hvcc's native C by the compliance suite's
+`tests/cases/hvbw.mk` (exact + trace; hvcc's five goldens are identical). A box with a word starting with `@` keeps
+its host-path meaning or its refusal, and a receiver priority (`[r x 5]`, hvcc's receiver order) stays refused
+(`tests/cases/hvrefused.mk` `e06_recv_priority_arg`).
+
+**A float into a table reader's index.** hvcc's `tabread~` / `tabread4~` are libs/pd abstractions whose left inlet is
+an `[inlet~ -~>]` into a `min~`; a control float wired there does not reach the signal path: hvcc's C reads the
+index from its zero buffer (`__hv_min_f(VIf(ZERO), ...)`), so the reader outputs the table's point 0 (`tabread4~`
+too) whatever the float, where a `[sig~]` before the reader reads the indexed point (measured on a metro-fed counter,
+both variants built by hvcc). hvcc mode still refuses the edge ("a control edge into a signal object the queue does not
+drive"); the OWL library's Randelope (`[% 1] -> [tabread~ array1]`) stops there. The other libs/pd abstractions with an
+`[inlet~ -~>]` left inlet are `biquad~`, `delwrite~`, `snapshot~`, `threshold~` and `tabwrite~`.
+
 Not counted here, by design: a hand-written `pd @hv_obj <type>` box (an hvcc IR object such as `__rpole~f`, `var` or
 `table`, which pd2hv turns into a Heavy object of `<type>`). hvcc's internal IR is a non-goal: pdlang compiles Pd
 patches. Every mode refuses the first such box of a file at the box, with

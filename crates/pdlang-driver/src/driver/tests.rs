@@ -3257,9 +3257,9 @@ fn warn_options_resolve_as_clang_does() {
 }
 
 /// `[s freq x2]` (PatchLibrary's `[s time x2]` shape): the pd modes compile it with an `extra-arguments` warning at
-/// the box, once; hvcc mode keeps its refusal.
+/// the box, once, as does hvcc mode with hvcc's reason; hvcc mode keeps the refusal of a receiver priority.
 #[test]
-fn an_extra_word_on_a_send_is_warned_about_and_dropped_in_the_pd_modes() {
+fn an_extra_word_on_a_send_is_warned_about_and_dropped() {
     let d = Dir::new("sextra");
     d.write(
         "qa_sextra.pd",
@@ -3291,21 +3291,31 @@ fn an_extra_word_on_a_send_is_warned_about_and_dropped_in_the_pd_modes() {
         );
         assert!(!d.0.join("e.o").exists());
     }
+    // hvcc mode drops it too (pd2hv's send reads only an `@hv_param` / `@hv_event` second word), naming hvcc's rule.
     let (rc, _, err) = drive_in(&d, &["-fcompat=hvcc", "qa_sextra.pd", "-o", "h.o"]);
-    assert_eq!(rc, EXIT_ERROR);
-    // The run-time queue's cause (the send's extra word) is the error; the receive the static route refused is a note.
-    assert!(
-        err.starts_with(
-            "qa_sextra.pd:4:14: error: `s` (object 2): a control send / receive with more than one argument"
-        ),
+    assert_eq!(rc, 0, "{}", err);
+    assert_eq!(
+        err.lines().collect::<Vec<_>>(),
+        vec![
+            "qa_sextra.pd:4:14: warning: `s` (object 2): the word `x2` after the name `freq` is ignored (hvcc's \
+             `s` reads only its name and a second word that is `@hv_param` or `@hv_event`) [-Wextra-arguments]",
+            "#X obj 10 70 s freq x2;",
+            "             ^",
+        ],
         "{}",
         err
     );
+    // A receiver priority hvcc reads keeps hvcc mode's refusal.
+    d.write(
+        "qa_rprio.pd",
+        "#N canvas 0 0 400 300 10;\n#X obj 10 10 loadbang;\n#X msg 10 40 330;\n#X obj 10 70 s freq;\n\
+         #X obj 100 10 r freq 5;\n#X obj 100 70 osc~;\n#X obj 100 120 dac~;\n#X connect 0 0 1 0;\n\
+         #X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n",
+    );
+    let (rc, _, err) = drive_in(&d, &["-fcompat=hvcc", "qa_rprio.pd", "-o", "p.o"]);
+    assert_eq!(rc, EXIT_ERROR);
     assert!(
-        err.contains(
-            "qa_sextra.pd:4:14: note: reached through `r` (object 3) at qa_sextra.pd:5:15: runtime / host input is \
-             outside the static loadbang schedule\n"
-        ),
+        err.contains("error: `r` (object 3): a control send / receive with more than one argument"),
         "{}",
         err
     );
