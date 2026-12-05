@@ -258,7 +258,9 @@ fn a_non_constant_normalize_factor_is_refused() {
         let p = patch(&relay, m);
         assert!(pd_const_tables(&p).is_empty(), "{m:?}");
         refusal(&relay, m);
-        let e = build_queue(&p).err().expect("the queue refuses it");
+        let Err(e) = build_queue(&p) else {
+            panic!("{m:?}: the queue refuses it")
+        };
         assert!(
             e.contains("a `normalize` message sent to table `tl`")
                 && e.contains(PD_GARRAY_METHOD_WHY),
