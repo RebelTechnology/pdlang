@@ -1824,7 +1824,19 @@ fn resolve_hv_tabread(
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, String> {
-    let (data, writer) = tabsig::hv_table(patch, src)?;
+    // A table control `tabwrite` boxes write at run time is in the hvcc queue's cells (`QueuePlan::mtabs`, keyed by
+    // its loader-resolved name): the reader reads them (eval.rs `Signal::TabRead`, `tabsig::mtab_buf`), so a write is
+    // seen from the sample after its delivery, as hvcc's `__tabread~if` reads the HvTable `cTabwrite` writes.
+    let tname = match src.args.first() {
+        Some(pdparse::Arg::Sym(s)) => s.as_str(),
+        _ => "",
+    };
+    let cells = srp
+        .ctl
+        .as_ref()
+        .and_then(|c| c.queue.as_ref())
+        .is_some_and(|q| q.mtabs.iter().any(|(t, _, _)| t == tname));
+    let (data, writer) = tabsig::hv_table(patch, src, cells)?;
     // Cycle 165 (w1-hvtabwrite): a table a message-driven hvcc-mode tabwrite~ writes is read from its run-time slot.
     let slot = writer.map(|w| {
         match lops_order
@@ -1856,8 +1868,10 @@ fn resolve_hv_tabread(
         )?
     };
     let k = |j| hv_tab_key(src.index, j);
-    // One constant global per table (`table_global` keys it by name), apart from any pd-mode name.
+    // One constant global per table (`table_global` keys it by name), apart from any pd-mode name; a cell table keeps
+    // its own name, the key `mtab_buf` finds its cells by.
     let gname = match src.args.first() {
+        Some(pdparse::Arg::Sym(s)) if cells && src.name != "tabosc4~" => s.clone(),
         Some(pdparse::Arg::Sym(s)) => format!("hv.{}", s),
         _ => String::new(),
     };

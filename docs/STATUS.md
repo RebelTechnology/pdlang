@@ -337,7 +337,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `pow~` is an unguarded `powf`: NaN for a negative base to a fraction, inf for 0 to a negative power | PASS |
 | `tabread~` `tabread4~` as libs/pd's graphs over hvcc's table: float clamp, truncation, `tabread4~` linear and fused | PASS |
 | `tabread~` `tabread4~` in hvcc mode: a control float into the index is ignored as hvcc ignores it (reads point 0, a warning) | PASS |
-| `tabread~` `tabread4~` in hvcc mode over a table something writes, a `set` into a reader, an `@hv_table` | refused |
+| `tabread~` `tabread4~` in hvcc mode over a table run-time-queue control `tabwrite` boxes write: its queue cells, as hvcc | PASS |
+| `tabread~` `tabread4~` in hvcc mode over a table something else writes, a `set` into a reader, an `@hv_table` | refused |
 | `tabwrite~` as libs/pd's graph: switchcase, a stoppable head, the `__delay` stop in hvcc's float ms, readers either side | PASS |
 | `tabwrite~` `tabread~` `tabread4~` in hvcc mode inside a signal sub-patch: hvcc's per-graph order, the sub-graph at its place | PASS |
 | `tabwrite~` `tabread~` `tabread4~` beside a delay line inside a signal sub-patch (hvcc mode): unwarned, the orders meeting only on signal paths | PASS |

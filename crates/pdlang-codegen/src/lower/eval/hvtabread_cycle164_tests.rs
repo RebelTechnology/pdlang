@@ -266,7 +266,8 @@ fn hv_refusals_name_their_cause() {
             ),
             "one `#A` point",
         ),
-        // a control `tabwrite` writes the table (the control layer's refusal)
+        // a loadbang-only control `tabwrite` writes the table (the control layer's refusal: the static route holds
+        // no cells; a metro-driven one takes the queue, `hv_readers_read_the_cells_a_control_tabwrite_writes`)
         (
             format!(
                 "{head}#X obj 0 0 sig~ 1;\n#X obj 0 0 tabread~ t;\n#X obj 0 0 dac~;\n#X obj 0 0 loadbang;\n\
@@ -348,4 +349,58 @@ fn pd_modes_keep_pds_readers() {
 fn reader_table_pd(p: &Patch) -> Vec<f32> {
     let r = p.nodes.iter().find(|n| n.name == "tabread4~").unwrap();
     pd_table(p, r).unwrap().to_vec()
+}
+
+/// Both dac~ channels of `text` in hvcc mode over `blocks` host blocks of 64 samples (48 kHz).
+fn run_blocks(text: &str, blocks: usize) -> (Vec<f32>, Vec<f32>) {
+    use inkwell::targets::{InitializationConfig, Target};
+    use inkwell::OptimizationLevel;
+    Target::initialize_native(&InitializationConfig::default()).expect("native target");
+    let ctx = Context::create();
+    let patch = pp(text, pdparse::CompatMode::Hvcc);
+    let m = build_ctx_module_from_graph_seeded(&ctx, "t", &patch, None).expect("lowers");
+    m.verify().expect("verifies");
+    let ee = m
+        .create_jit_execution_engine(OptimizationLevel::None)
+        .expect("jit");
+    type SizeFn = unsafe extern "C" fn() -> i32;
+    type InitFn = unsafe extern "C" fn(*mut u8, f64);
+    let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+    let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+    let proc_ = crate::lower::abi::test_proc::PlanarProc::get(&ee).unwrap();
+    let sz = unsafe { size.call() } as usize;
+    let mut ctxbuf = vec![0u128; sz / 16 + 1];
+    let cp = ctxbuf.as_mut_ptr() as *mut u8;
+    let mut out = vec![0f32; 2 * 64];
+    let (mut l, mut r) = (Vec::new(), Vec::new());
+    unsafe { init.call(cp, 48000.0) };
+    for _ in 0..blocks {
+        unsafe { proc_.call(cp, out.as_mut_ptr(), 64) };
+        l.extend_from_slice(&out[..64]);
+        r.extend_from_slice(&out[64..]);
+    }
+    (l, r)
+}
+
+/// hvcc mode: a `tabread~` / `tabread4~` over a table a metro-driven control `tabwrite` writes reads the run-time
+/// queue's cells of the table (hvcc's `__tabread~if` reads the HvTable its `cTabwrite` writes): a metro (1 ms = 48
+/// samples) counter `c` stores `0.25 c` at point 0 of the 7-point table, read at index 0 by both readers. The load
+/// value 0.11 is never read (the loadbang's write of 0 comes first), and each write is read from its delivery on.
+#[test]
+fn hv_readers_read_the_cells_a_control_tabwrite_writes() {
+    let text = format!(
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 0;\n#X obj 0 0 tabread~ t;\n#X obj 0 0 tabread4~ t;\n\
+         #X obj 0 0 dac~;\n#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n\
+         #X obj 0 0 * 0.25;\n#X obj 0 0 tabwrite t;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 3 0;\n\
+         #X connect 2 0 3 1;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n#X connect 6 0 7 0;\n#X connect 7 0 6 1;\n\
+         #X connect 6 0 8 0;\n#X connect 8 0 9 0;\n{}",
+        array_decl("t", "7", TAB_A)
+    );
+    let (l, r) = run_blocks(&text, 6);
+    let want: Vec<f32> = (0..l.len()).map(|s| 0.25 * (s / 48) as f32).collect();
+    assert_eq!(l, want, "tabread~");
+    assert_eq!(r, want, "tabread4~");
+    // The same patch with no metro (a loadbang-only write) takes the static route, which holds no cells: refused.
+    let e = refusal(&text.replace("metro 1", "t b"));
+    assert!(e.contains(HV_TABSIG_REFUSAL), "{e}");
 }

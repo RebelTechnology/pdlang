@@ -384,9 +384,13 @@ fn refuse_hv(src: &pdparse::Node, why: &str) -> String {
 /// its node when messages drive it (the reader then reads its run-time slot), `None` for a read-only table.
 /// An hvcc-mode `tabosc4~` (after [`expand_hv_tabosc`], its `phasor~` the only edge into it) is checked here too, with
 /// its own refusal prefix ([`HV_TABOSC_REFUSAL`]) and at least 2 points.
+/// `cells`: the hvcc run-time queue holds the table in cells (its `QueuePlan::mtabs`, the tables control `tabwrite`
+/// boxes write, `bq_hv_mtab_init`); a `tabread~` / `tabread4~` then reads those cells (`mtab_buf`), as hvcc's
+/// `__tabread~if` reads the HvTable its `cTabwrite` writes, and those `tabwrite` boxes are no refused writers.
 pub(in crate::lower) fn hv_table(
     patch: &Patch,
     reader: &pdparse::Node,
+    cells: bool,
 ) -> Result<(Rc<[f32]>, Option<usize>), String> {
     let name =
         match reader.args.as_slice() {
@@ -448,15 +452,18 @@ pub(in crate::lower) fn hv_table(
             ),
         ));
     }
-    hv_table_of(patch, reader, &name)
+    let cells = cells && matches!(reader.name.as_str(), "tabread~" | "tabread4~");
+    hv_table_of(patch, reader, &name, cells)
 }
 
 /// hvcc mode's table `name` for `reader` (a reader class, or a `tabplay~` that Pd's rules lower in hvcc mode): its points
-/// and the one message-driven `tabwrite~` that writes it, with hvcc's table and writer checks.
+/// and the one message-driven `tabwrite~` that writes it, with hvcc's table and writer checks. `cells`: the queue holds
+/// the table in cells ([`hv_table`]), so the control `tabwrite` boxes naming it are passed over.
 fn hv_table_of(
     patch: &Patch,
     reader: &pdparse::Node,
     name: &str,
+    cells: bool,
 ) -> Result<(Rc<[f32]>, Option<usize>), String> {
     let name = name.to_string();
     // Cycle 165 (w1-hvtabwrite): one hvcc-mode `tabwrite~` may write the table (checked by [`hv_tabw_table`]): a
@@ -484,7 +491,21 @@ fn hv_table_of(
         }
         _ => None,
     };
-    if let Some((n, why)) = hv_writer_of(patch, &name, skip) {
+    let mut pass: Vec<usize> = skip.into_iter().collect();
+    if cells {
+        pass.extend(
+            patch
+                .nodes
+                .iter()
+                .filter(|w| {
+                    w.kind == NodeKind::Object
+                        && w.name == "tabwrite"
+                        && matches!(w.args.as_slice(), [Arg::Sym(s)] if *s == name)
+                })
+                .map(|w| w.index),
+        );
+    }
+    if let Some((n, why)) = hv_writer_of(patch, &name, &pass) {
         return Err(refuse_hv(
             reader,
             &format!("table `{}`: {} (node {})", name, why, n),
@@ -635,7 +656,7 @@ pub(in crate::lower) fn hv_tabw_table(
             ),
         ));
     }
-    if let Some((n, why)) = hv_writer_of(patch, &name, Some(w.index)) {
+    if let Some((n, why)) = hv_writer_of(patch, &name, &[w.index]) {
         return Err(refuse_hvw(
             w,
             &format!("table `{}`: {} (node {})", name, why, n),
@@ -1614,9 +1635,9 @@ fn writer_of_skip(patch: &Patch, name: &str, skip: &[usize], ctl: bool) -> Optio
 /// no name binding; hv2ir's HeavyGraph.py `group_control_receivers` groups only `__receive` objects under a name), so
 /// an `[s NAME]` or a message box's `; NAME ...` part addressed to the table's name reaches only the `[r NAME]` boxes
 /// of that name and changes no point of the table: neither is a writer. Every other writer the pd modes see stays one.
-fn hv_writer_of(patch: &Patch, name: &str, skip: Option<usize>) -> Option<(usize, String)> {
-    let skip = skip.into_iter().collect::<Vec<_>>();
-    writer_of_fill(patch, name, &skip, false, false, true)
+/// `skip`: the writers the caller checks itself (a `tabwrite~`, the control `tabwrite` boxes of a queue cell table).
+fn hv_writer_of(patch: &Patch, name: &str, skip: &[usize]) -> Option<(usize, String)> {
+    writer_of_fill(patch, name, skip, false, false, true)
 }
 
 /// The pd modes' [`writer_of_skip`]: a `[loadbang] -> [const V( -> [s NAME]` fill ([`loadfill_of`]) is no run-time
@@ -4110,7 +4131,7 @@ pub(in crate::lower) fn pd_tabplay(
     // hvcc mode: the table as hvcc's own table and writer rules lower it (a message-driven `tabwrite~` writes a
     // run-time slot, read from the writer's cells).
     if !patch.compat.follows_pd() {
-        let (data, writer) = hv_table_of(patch, src, &name)?;
+        let (data, writer) = hv_table_of(patch, src, &name, false)?;
         return Ok((data, writer.map(|w| (w, 0.0))));
     }
     // Cycle 161 (w1-mtabosc, B88): a table a control `tabwrite` / `array set` writes at run time is played from its

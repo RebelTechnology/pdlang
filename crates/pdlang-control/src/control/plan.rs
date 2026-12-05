@@ -1079,14 +1079,32 @@ impl ControlPlan {
         if n.kind == NodeKind::Object
             && matches!(n.name.as_str(), "tabread~" | "tabread4~" | "tabosc4~")
         {
-            // A table the control layer writes at run time is refused here, naming the reader (hvcc's reader
-            // takes the table's size once, at load; reading the written ctx table is a later step).
+            // A table the control layer writes at run time is refused here, naming the reader: this route holds no
+            // cells for it. Only the run-time queue does, for a table control `tabwrite` boxes alone write
+            // (`bq_hv_mtab_init`), which lower's `tabread~` / `tabread4~` then read: when another box of the patch
+            // needs the queue (a run-time-timed class this route refuses), that box's refusal is the route's, so
+            // the patch reaches the queue whatever the boxes' order (lower refuses the reader if no cells hold it).
             let prefix = if n.name == "tabosc4~" {
                 super::msg::HV_TABOSC_REFUSAL
             } else {
                 HV_TABREAD_REFUSAL
             };
             if let Some(Arg::Sym(t)) = n.args.first() {
+                let names_t = |w: &Node| w.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == t));
+                let tabwrite_only = n.name != "tabosc4~"
+                    && patch.nodes.iter().all(|w| {
+                        w.kind != NodeKind::Object
+                            || !matches!(w.name.as_str(), "tabwrite" | "array" | "soundfiler")
+                            || !names_t(w)
+                            || w.name == "tabwrite"
+                    });
+                let needs_queue = patch.nodes.iter().any(|m| {
+                    matches!(refused_reason_m(m, timed), Some(r)
+                        if r == STATIC_RUNTIME_TIMED_REFUSAL || r == TIMED_QUEUE_REFUSAL)
+                });
+                if tabwrite_only && needs_queue {
+                    return Ok(());
+                }
                 if let Some(w) = patch.nodes.iter().find(|w| {
                     w.kind == NodeKind::Object
                         && matches!(w.name.as_str(), "tabwrite" | "array" | "soundfiler")
