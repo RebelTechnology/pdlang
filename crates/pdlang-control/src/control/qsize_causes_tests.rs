@@ -174,8 +174,11 @@ fn a_dispatch_target_past_its_limit_names_the_delay_that_needs_it() {
 }
 
 #[test]
-fn an_unbounded_feedback_loop_is_a_loop_refusal_at_its_box() {
-    // metro -> f -> + 1 -> back into f's left inlet: Pd recurses until its stack overflows.
+fn an_unbounded_feedback_loop_is_a_loop_refusal_at_its_box_in_hvcc_mode() {
+    // metro -> f -> + 1 -> back into f's left inlet: Pd recurses until its 1000th nested outlet call. hvcc's C
+    // recursion has no such limit: hvcc mode keeps the refusal. The pd modes stop it there, as Pd: `[f]` outputs count
+    // `v` at nested outlet call 2 + 2v (the metro's is the first), so its output of 499 is the 1000th, refused with
+    // Pd's post, and each count below it reaches `[print F]` as the recursion returns (`stackiter_tests.rs`).
     let pd = patch(
         &objs(&[
             "obj 10 10 loadbang",
@@ -192,14 +195,42 @@ fn an_unbounded_feedback_loop_is_a_loop_refusal_at_its_box() {
             (2, 0, 4, 0),
         ],
     );
-    for m in MODES {
-        let e = refusal(&pd, m);
-        assert!(
-            e.contains(&format!("`+` (node 3): {}", QUEUE_LOOP_REFUSAL)),
-            "{:?}: {}",
-            m,
-            e
-        );
+    let e = refusal(&pd, CompatMode::Hvcc);
+    assert!(
+        e.contains(&format!("`+` (node 3): {}", QUEUE_LOOP_REFUSAL)),
+        "{}",
+        e
+    );
+    let mut want = vec!["error: stack overflow".to_string()];
+    want.extend((0..499).rev().map(|v| format!("F: {}", v)));
+    for m in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let mut p = parse_patch(&pd).expect("parses");
+        p.compat = m;
+        let got: Vec<String> = std::thread::scope(|s| {
+            std::thread::Builder::new()
+                .stack_size(CTL_STACK_BYTES)
+                .spawn_scoped(s, || {
+                    let q = build_queue(&p).unwrap_or_else(|e| panic!("{:?}: {}", m, e));
+                    q.run(48000.0, 64)
+                })
+                .expect("spawns")
+                .join()
+                .expect("joins")
+        })
+        .into_iter()
+        .map(|(_, l, a)| {
+            let a: Vec<String> = a
+                .iter()
+                .map(|x| match x {
+                    TVal::F(f) => format!("{}", f),
+                    TVal::S(s) => s.clone(),
+                    TVal::Bang => "bang".into(),
+                })
+                .collect();
+            format!("{}: {}", l, a.join(" "))
+        })
+        .collect();
+        assert_eq!(got, want, "{:?}", m);
     }
 }
 

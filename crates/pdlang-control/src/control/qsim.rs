@@ -526,6 +526,15 @@ pub(super) struct ActiveKey {
     /// The positions in the header's message of its run-time atoms (the carried locals, the procedure's
     /// parameters): a re-entry's arguments are its message's atoms there.
     pos: Vec<usize>,
+    /// The pd modes: [`StkState::calls`] where the header is entered.
+    calls: u32,
+    /// A re-entry of this header is nested in outlet calls made since it was entered (Pd's count grows each time
+    /// round): the header is generated again with [`ActiveKey::sd`] (`QSim::send_loop`).
+    nests: bool,
+    /// The local that holds, in the header's body, how many outlet calls the nested runs and iterations around it
+    /// add to [`StkState::calls`] (0 on its first run): one more parameter of the procedure, carried by its loop.
+    /// Each outlet call generated inside tests it against [`PD_STACKITER`].
+    sd: Option<u32>,
 }
 
 /// Does every path through `body` make a nested call of the procedure `level` out ([`QStmt::CallSelf`]): one in its
@@ -556,6 +565,51 @@ fn holds_reentrant(body: &[QStmt], reent: &[bool]) -> bool {
 /// The first generation id of a widened header ([`ActiveKey::gid`]); a [`QStmt::CallSelf`] `proc`
 /// below it counts enclosing procedures.
 pub(super) const REENTRY_GID: u32 = 1 << 31;
+
+/// Pd's limit on nested outlet calls (`STACKITER`, src/m_obj.c :357-387): the outlet call that would be the 1000th
+/// nested one of an event sets `overflow`, and while it is set every outlet call posts `error: stack overflow` and
+/// delivers nothing, until the event's outermost outlet call returns.
+pub(super) const PD_STACKITER: u32 = 1000;
+
+/// The [`QSim::cell_of`] key of the pd modes' `overflow` cell (no node has it): 1.0 while Pd's flag is set.
+const STK_OVF_NODE: usize = usize::MAX;
+
+/// Pd's outlet-call count as the pd modes' generation follows it (docs/DESIGN-control-runtime.md 100.3 "Pd's depth
+/// limit, exactly"), kept per thread as the interval fold's frames are ([`qrange`]): the simulator's constructor is
+/// not this file's. Every field is set again where it is read from: `calls` and `live` at each event's first emit
+/// (an emit at depth 0), so two simulators on one thread never see each other's.
+#[derive(Default)]
+struct StkState {
+    /// The outlet calls of user boxes active on the generation's path, the event's own counted from its entry: the
+    /// count Pd's `stackcount` holds there, when no loop of the event has nested (each nested level adds its
+    /// [`ActiveKey::sd`] at run time).
+    calls: u32,
+    /// The event has formed a loop or procedure that nests outlet calls, so `overflow` may be set from here on: each
+    /// outlet call generated after it tests it.
+    live: bool,
+    /// The loops and procedures that nest outlet calls formed so far (never reset): a pass-1 proc whose generation
+    /// formed one is not reused ([`QMemo::reent`]), as its tests hold the depths of the place it was made for.
+    formed: u32,
+}
+
+thread_local! {
+    static STK: std::cell::RefCell<StkState> = std::cell::RefCell::new(StkState::default());
+}
+
+fn stk<R>(f: impl FnOnce(&mut StkState) -> R) -> R {
+    STK.with(|s| f(&mut s.borrow_mut()))
+}
+
+/// Pd's `outlet_stackerror` post (`pd_error(x->o_owner, "stack overflow")`).
+fn pd_stack_post() -> QStmt {
+    QStmt::Print {
+        label: "error".to_string(),
+        atoms: vec![
+            QAtom::Sym("stack".to_string()),
+            QAtom::Sym("overflow".to_string()),
+        ],
+    }
+}
 
 /// Is each re-entry of the header `gid` in `body` in tail position, as [`body_tail_recur_ok`] decides for a
 /// `Recur`: the last statement of its sequence, or inside an `If` that is, never inside a nested `Loop`,
@@ -677,16 +731,22 @@ pub(super) struct LoopSnap {
     rand_cells: usize,
     procs: Option<usize>,
     lprep_epoch: u32,
+    /// [`StkState::live`] at the snapshot.
+    live: bool,
 }
+
+/// A [`QMemo`] key: (node, inlet, atoms, [`QSim::lprep_epoch`], [`StkState::live`]) at the send.
+type MemoKey = (usize, usize, Vec<QKAtom>, u32, bool);
 
 /// Cycle 74 (w1-fm10): pass 2's memo -- exact key (node, inlet, atoms, [`QSim::lprep_epoch`] at the send) -> proc,
 /// the procs, and which are being built. The epoch keeps a body generated before the init target replaced a
 /// list's stored list from being reused after it (the body holds the old list as constants). A key holds one proc per
 /// set of answers its generation read about the code before it (`assume`, [`qrange`]): a send reuses the first whose
-/// every answer is the same at its call site.
+/// every answer is the same at its call site. The key's last field is [`StkState::live`] at the send: a body
+/// generated where Pd's `overflow` may be set tests it at each outlet call, one generated before any loop does not.
 #[derive(Clone, Default)]
 pub(super) struct QMemo {
-    keys: HashMap<(usize, usize, Vec<QKAtom>, u32), Vec<u32>>,
+    keys: HashMap<MemoKey, Vec<u32>>,
     pub(super) procs: Vec<QProc>,
     busy: Vec<bool>,
     /// Per proc: the questions about the code before it that its generation asked, with the answers (so far, while
@@ -696,7 +756,9 @@ pub(super) struct QMemo {
     wr: Vec<qrange::WSum>,
     /// Per completed proc: does its body (or a proc it calls) hold a [`QStmt::Reentrant`]? Such a proc is never
     /// reused: which box of the loop becomes its procedure depends on the loop headers active where the send is
-    /// generated (the flat pass regenerates the send there), so each send gets its own body.
+    /// generated (the flat pass regenerates the send there), so each send gets its own body. So is one whose
+    /// generation formed a loop that nests outlet calls ([`StkState::formed`]): its tests of Pd's limit hold the
+    /// outlet-call depths of the place it was generated for.
     reent: Vec<bool>,
 }
 
@@ -706,7 +768,7 @@ impl QMemo {
         self.keys
             .iter()
             .find(|(_, q)| q.contains(&(p as u32)))
-            .map(|((node, _, _, _), _)| *node)
+            .map(|((node, _, _, _, _), _)| *node)
     }
 }
 
@@ -1419,6 +1481,10 @@ impl<'a> QSim<'a> {
         Ok((t, pay))
     }
 
+    /// The message `msg` out of `src`'s outlet `outlet`, to each of its connections in turn. In the pd modes an emit
+    /// from one user box into another is one of Pd's outlet calls, counted towards Pd's limit ([`PD_STACKITER`]): an
+    /// event starts at its first emit (depth 0), and where Pd's `overflow` may be set by then ([`StkState::live`])
+    /// that emit ends by clearing it, as Pd's count returning to 0 does.
     pub(super) fn emit(
         &mut self,
         src: usize,
@@ -1427,10 +1493,131 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
+        let pd = self.p.compat.follows_pd();
         let dsts = match self.out.get(&(src, outlet)) {
             Some(v) => v.clone(),
+            // An unconnected outlet of a user box is still one of Pd's outlet calls (it posts past the limit). One
+            // of a library expansion's boxes is not told from a dead end inside the expansion, so it counts none.
+            None if pd && depth > 0 && !self.origin.contains_key(&src) => Vec::new(),
             None => return Ok(()),
         };
+        if !pd {
+            return self.emit_to(src, msg, dsts, out, depth);
+        }
+        if depth == 0 {
+            stk(|s| {
+                s.calls = 0;
+                s.live = false;
+            });
+        }
+        let r = if dsts.is_empty() || dsts.iter().any(|(d, _)| self.owner(*d) != self.owner(src)) {
+            self.outlet_call(out, |s, a| s.emit_to(src, msg, dsts, a, depth))
+        } else {
+            self.emit_to(src, msg, dsts, out, depth)
+        };
+        r?;
+        if depth == 0 && stk(|s| std::mem::take(&mut s.live)) {
+            let ovf = self.cell(STK_OVF_NODE, 0.0);
+            self.push(out, QStmt::Store(ovf, QV::K(0.0)))?;
+        }
+        Ok(())
+    }
+
+    /// The user box a node is (a library expansion's node: the box it expands).
+    fn owner(&self, n: usize) -> usize {
+        self.origin.get(&n).map_or(n, |o| o.0)
+    }
+
+    /// The pd modes: the sub-patch `inlet` / `outlet` boxes a connection from `src` into `dst` passes (they are
+    /// inlined away): each of Pd's `vinlet` / `voutlet` methods is one more nested outlet call (`outlet_float` on
+    /// the box's own outlet). Counted by canvas depth, so a connection out of one sub-patch into a sibling's counts
+    /// none; 0 in a patch with no sub-patch.
+    fn sub_crossings(&self, src: usize, dst: usize) -> u32 {
+        let depth = |n: usize| self.p.nesting.get(&self.owner(n)).map(|x| x.0);
+        match (depth(src), depth(dst)) {
+            (Some(a), Some(b)) => a.abs_diff(b),
+            _ => 0,
+        }
+    }
+
+    /// One of Pd's outlet calls, `deliver` its deliveries: counted as the next nested one of the event on the
+    /// generation's path ([`StkState::calls`]). Inside a loop or procedure that nests outlet calls (the innermost
+    /// [`ActiveKey::sd`]) the call fails when `sd + calls` reaches [`PD_STACKITER`] or Pd's `overflow` is set, and
+    /// sets it; after such a loop in the event ([`StkState::live`]) it fails while `overflow` is set. A failed call
+    /// posts Pd's `stack overflow` and delivers nothing (`outlet_bang` ... `outlet_anything`, src/m_obj.c
+    /// :572-583). Anywhere else Pd's count is the static `calls`, below the limit (the generation stops at
+    /// [`MAX_DEPTH`] boxes), so the call is made as before.
+    fn outlet_call(
+        &mut self,
+        out: &mut Vec<QStmt>,
+        deliver: impl FnOnce(&mut Self, &mut Vec<QStmt>) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let calls = stk(|s| {
+            s.calls += 1;
+            s.calls
+        });
+        let r = self.outlet_guard(out, calls, deliver);
+        stk(|s| s.calls -= 1);
+        r
+    }
+
+    /// [`QSim::outlet_call`]'s test and deliveries, the call the `calls`-th nested one.
+    fn outlet_guard(
+        &mut self,
+        out: &mut Vec<QStmt>,
+        calls: u32,
+        deliver: impl FnOnce(&mut Self, &mut Vec<QStmt>) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let sd = self.active.iter().rev().find_map(|a| a.sd);
+        if sd.is_none() && !stk(|s| s.live) {
+            return deliver(self, out);
+        }
+        let ovf = self.cell(STK_OVF_NODE, 0.0);
+        let o = self.let_(out, QE::Load(ovf))?;
+        let mut fail = Vec::new();
+        let cond = match sd {
+            Some(sd) => {
+                let n = self.let_(out, QE::Bin(BinOp::Add, QV::L(sd), QV::K(calls as f32)))?;
+                let lim = QV::K(PD_STACKITER as f32);
+                let over = self.let_(out, QE::Bin(BinOp::Gte, n, lim))?;
+                self.push(&mut fail, QStmt::Store(ovf, QV::K(1.0)))?;
+                self.let_(out, QE::Bin(BinOp::Add, over, o))?
+            }
+            None => o,
+        };
+        self.push(&mut fail, pd_stack_post())?;
+        let ok = self.arm(out, deliver)?;
+        self.push(out, QStmt::If(QCond::NonZero(cond), fail, ok))
+    }
+
+    /// `msg` into `node`'s `inlet` through `cross` sub-patch boundaries ([`QSim::sub_crossings`]), each one more of
+    /// Pd's outlet calls nested around the send.
+    fn cross_send(
+        &mut self,
+        cross: u32,
+        node: usize,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if cross == 0 {
+            return self.send(node, inlet, msg, out, depth);
+        }
+        self.outlet_call(out, |s, a| {
+            s.cross_send(cross - 1, node, inlet, msg, a, depth)
+        })
+    }
+
+    /// [`QSim::emit`]'s deliveries: `msg` into each of `dsts`, in order.
+    fn emit_to(
+        &mut self,
+        src: usize,
+        msg: &[QAtom],
+        dsts: Vec<(usize, usize)>,
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
         let held = pd_empty_symbol_q(self.p.compat.follows_pd(), msg);
         let msg = held.as_deref().unwrap_or(msg);
         // A bang into the left inlet of a pd-mode box whose class has no bang method ([`pd_no_bang_box_q`]) is Pd's
@@ -1471,7 +1658,11 @@ impl<'a> QSim<'a> {
                 }
                 continue;
             }
-            self.send(d, di, msg, out, depth + 1)?;
+            let cross = match self.p.compat.follows_pd() {
+                true => self.sub_crossings(src, d),
+                false => 0,
+            };
+            self.cross_send(cross, d, di, msg, out, depth + 1)?;
         }
         Ok(())
     }
@@ -1513,7 +1704,7 @@ impl<'a> QSim<'a> {
                 QAtom::Id(QV::L(l)) => QKAtom::I(param(l)),
             })
             .collect();
-        let key = (node, inlet, key, self.lprep_epoch());
+        let key = (node, inlet, key, self.lprep_epoch(), stk(|s| s.live));
         // The key's procs, each reused only where the answers its generation read about the code before it are the
         // same here ([`qrange`]): the flat pass generates this send in this place, so it folds what they folded.
         let cands = self
@@ -1606,7 +1797,9 @@ impl<'a> QSim<'a> {
                     Some((p, params)),
                     None,
                 );
+                let formed = stk(|s| s.formed);
                 let r = self.send_plain(node, inlet, &pmsg, &mut body, depth);
+                let nests = stk(|s| s.formed) != formed;
                 let (asks, _) = qrange::pop_frame(out);
                 self.mtab_ovr = ovr;
                 let nl = self.nloc;
@@ -1615,7 +1808,7 @@ impl<'a> QSim<'a> {
                 r?;
                 let m = self.memo.as_mut().expect("memo");
                 m.wr[p as usize] = qrange::wsum(&body, &m.wr);
-                m.reent[p as usize] = holds_reentrant(&body, &m.reent);
+                m.reent[p as usize] = holds_reentrant(&body, &m.reent) || nests;
                 m.procs[p as usize] = QProc {
                     nparams: args.len() as u32,
                     nlocals: nl,
@@ -1670,7 +1863,7 @@ impl<'a> QSim<'a> {
         // returns `Ok(None)` for everything else, so a finite, exactly-unrollable recursion (`until`) falls through
         // to the unchanged `send_inner` below and keeps its unrolled program. A unit test can force the path off.
         if self.allow_loops {
-            if let Some(r) = self.send_loop(node, inlet, msg, out, depth)? {
+            if let Some(r) = self.send_loop(node, inlet, msg, out, depth, false)? {
                 return r;
             }
         }
@@ -1753,6 +1946,13 @@ impl<'a> QSim<'a> {
     /// hvcc's C recursion (in hvcc mode through hvcc's own abstractions). Where the widened attempt fails (a re-entry
     /// with other float atoms, a constant count, unrolls past [`MAX_DEPTH`]), a third, abs-matching attempt also
     /// takes such a re-entry as a nested call. A procedure that calls itself on every path keeps the refusal it had.
+    ///
+    /// Pd's limit (docs/DESIGN-control-runtime.md 100.3 "Pd's depth limit, exactly"): in the pd modes a header whose
+    /// re-entries are nested in outlet calls (Pd's count grows each time round: [`ActiveKey::nests`]), and every
+    /// procedure, is generated again with `guard`: a count local ([`ActiveKey::sd`]) is one more parameter, each
+    /// re-entry passes it grown by the outlet calls on its path, and each outlet call inside tests it
+    /// ([`QSim::emit_guarded`]). A loop whose iterations are not nested (a pd-mode `until`'s, whose `spigot`
+    /// re-enters after the body's outlet calls returned) keeps no count and is generated as before.
     fn send_loop(
         &mut self,
         node: usize,
@@ -1760,6 +1960,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
+        guard: bool,
     ) -> Result<Option<Result<(), String>>, String> {
         let shape = shape_key(msg);
         let abs = abs_shape_key(msg);
@@ -1785,10 +1986,22 @@ impl<'a> QSim<'a> {
             // unrollable recursion (`until`) re-enters an exact header, which is not matched, so it keeps unrolling
             // into its plain body and never forms a loop. The re-entry is the header's `CallSelf`, which the
             // header makes a `Recur` or a nested call when its body is complete.
+            // The outlet calls this re-entry is nested in since the header was entered: Pd's count grows by them
+            // each time round. A header generated with its count local passes it on, grown by them; one generated
+            // without is generated again with it (`nests`).
+            let grow = stk(|s| s.calls).saturating_sub(self.active[i].calls);
+            let cur = self.active.iter().rev().find_map(|a| a.sd);
+            let sd_arg = match (self.active[i].sd, cur) {
+                (Some(_), Some(c)) => {
+                    Some(self.let_(out, QE::Bin(BinOp::Add, QV::L(c), QV::K(grow as f32)))?)
+                }
+                _ => None,
+            };
             let a = &mut self.active[i];
             a.recurs += 1;
+            a.nests |= grow > 0;
             let s = if a.gid != 0 {
-                let args = a
+                let mut args: Vec<QV> = a
                     .pos
                     .iter()
                     .map(|p| match &msg[*p] {
@@ -1796,6 +2009,7 @@ impl<'a> QSim<'a> {
                         _ => QV::K(0.0),
                     })
                     .collect();
+                args.extend(sd_arg);
                 QStmt::CallSelf { proc: a.gid, args }
             } else {
                 QStmt::Recur(carried)
@@ -1817,8 +2031,12 @@ impl<'a> QSim<'a> {
         let direct = self.pd_until_node(node);
         // Header candidate: run the send into a fresh body with the key marked active.
         let snap = self.loop_snap();
-        let mut at = self.loop_attempt(node, inlet, msg, out, depth, direct, false);
         let mut pre: Vec<QStmt> = Vec::new();
+        let sd = match guard && direct {
+            true => Some(self.stk_local(&mut pre)?),
+            false => None,
+        };
+        let mut at = self.loop_attempt(node, inlet, msg, out, depth, direct, false, sd);
         let mut wmsg: Vec<QAtom> = msg.to_vec();
         // Set only when the loop is formed through the WIDENING retry below (poly's counting loop) or at a pd-mode
         // `until`'s head. An exactly unrollable recursion leaves it false: the exact attempt succeeds with no
@@ -1835,15 +2053,23 @@ impl<'a> QSim<'a> {
             if !(me.widen || me.flat) || at.outer_marked || !self.loop_rollback_keyed(&snap, true) {
                 return Ok(Some(Err(e)));
             }
-            let widen = me.widen;
+            // Pass 0 forms a loop only through `widen`, which binds the message's floats to new locals; in the pd
+            // modes pass 1 binds them too where its memo found the re-entry first (`flat`), as its program must be
+            // pass 0's (a procedure re-entered with a run-time float, now that every procedure builds there).
+            let widen = me.widen || (me.flat && self.p.compat.follows_pd());
+            // In the pd modes a widened header outside an `until` re-enters through user boxes' outlets, so it
+            // counts them from its first generation (generated again, a loop that made a target or a delay would
+            // not roll back).
+            let guard = guard || self.p.compat.follows_pd();
             let (pre_w, msg_w) = (&mut pre, &mut wmsg);
-            let mut r =
-                self.widened_attempt(node, inlet, msg, out, depth, widen, false, pre_w, msg_w);
+            let hdr = (widen, false, guard);
+            let mut r = self.widened_attempt(node, inlet, msg, out, depth, hdr, pre_w, msg_w);
             // A third try where the widened attempt fails: a re-entry whose float atoms differ from the header's (a
             // constant `[0(` back into the widened `[f]`, which the widened attempt unrolls until it passes
             // `MAX_DEPTH`) also re-enters the header, as a nested call of its procedure.
             if r.is_err() && self.loop_rollback_keyed(&snap, true) {
-                r = self.widened_attempt(node, inlet, msg, out, depth, widen, true, pre_w, msg_w);
+                let hdr = (widen, true, guard);
+                r = self.widened_attempt(node, inlet, msg, out, depth, hdr, pre_w, msg_w);
             }
             match r {
                 Ok(a) => {
@@ -1881,11 +2107,20 @@ impl<'a> QSim<'a> {
             let guarded = super::poly::is_pd_poly_box(hn)
                 || super::bag::is_pd_bag_box(hn)
                 || super::ext_q::is_pd_ext_box(hn);
+            let pd = self.p.compat.follows_pd();
+            if pd && !guard && at.key.sd.is_none() && (at.key.nests || !tail) && !(guarded && !tail)
+            {
+                // Pd's count grows each time round, or a procedure nests: generated again with the count.
+                if !self.loop_rollback_keyed(&snap, true) {
+                    return Ok(Some(Err(cerr(self.node(node)?, QUEUE_LOOP_REFUSAL))));
+                }
+                return self.send_loop(node, inlet, msg, out, depth, true);
+            }
             if !tail && (reenters_always(&body, 0) || guarded) {
-                // A procedure that calls itself on every path never returns (Pd stops it at its 1000th nested
-                // outlet call with a `stack overflow` post, which is not built), and a `poly`, `bag` or C external
+                // A procedure that calls itself on every path never returns, and a `poly`, `bag` or C external
                 // re-entered from its own output is refused by its own lowering (a nested call would pass by its
-                // guard): the refusal it had.
+                // guard): the refusal it had. (In the pd modes each re-entry is an outlet call that Pd's limit
+                // stops, so no procedure calls itself on every path there.)
                 return Ok(Some(match abs_err {
                     Some(e) => {
                         self.loop_rollback_keyed(&snap, true);
@@ -1903,6 +2138,14 @@ impl<'a> QSim<'a> {
                     _ => None,
                 })
                 .collect();
+            let mut params = params;
+            if let Some(sd) = at.key.sd {
+                params.push(sd);
+                stk(|s| {
+                    s.formed += 1;
+                    s.live = true;
+                });
+            }
             out.extend(pre);
             let s = if tail {
                 QStmt::Loop {
@@ -1948,7 +2191,8 @@ impl<'a> QSim<'a> {
 
     /// [`QSim::send_loop`]'s widening retry: each float atom of `msg` bound to a fresh local (its `Let` into `pre`)
     /// when `widen`, the result into `wmsg`, then one widened generation of the header (`abs_hdr`: also re-entered
-    /// by a message whose float atoms differ). `Err` unless it succeeds and re-enters the header.
+    /// by a message whose float atoms differ; `guard`: with Pd's count local, [`ActiveKey::sd`], its `Let` into
+    /// `pre` too). `Err` unless it succeeds and re-enters the header.
     #[allow(clippy::too_many_arguments)]
     fn widened_attempt(
         &mut self,
@@ -1957,8 +2201,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-        widen: bool,
-        abs_hdr: bool,
+        (widen, abs_hdr, guard): (bool, bool, bool),
         pre: &mut Vec<QStmt>,
         wmsg: &mut Vec<QAtom>,
     ) -> Result<LoopAttempt, ()> {
@@ -1973,7 +2216,11 @@ impl<'a> QSim<'a> {
                 a => a.clone(),
             });
         }
-        let at = self.loop_attempt(node, inlet, wmsg, out, depth, true, abs_hdr);
+        let sd = match guard {
+            true => Some(self.stk_local(pre).map_err(|_| ())?),
+            false => None,
+        };
+        let at = self.loop_attempt(node, inlet, wmsg, out, depth, true, abs_hdr, sd);
         match at.r {
             Ok(()) if at.key.recurs > 0 => Ok(at),
             _ => Err(()),
@@ -1985,7 +2232,7 @@ impl<'a> QSim<'a> {
     /// `Call`; `flat` also tags the header as a WIDENED one, so only a re-entry of a widened header forms a `Recur`).
     /// `abs_hdr`: the third attempt ([`ActiveKey::abs_hdr`]). Returns the result, the body, the key as the
     /// body left it (its marks and `Recur` count), whether an outer entry was marked, and whether the body recurred
-    /// to an outer entry.
+    /// to an outer entry. `sd`: the header's count local ([`ActiveKey::sd`]).
     #[allow(clippy::too_many_arguments)]
     fn loop_attempt(
         &mut self,
@@ -1996,6 +2243,7 @@ impl<'a> QSim<'a> {
         depth: usize,
         flat: bool,
         abs_hdr: bool,
+        sd: Option<u32>,
     ) -> LoopAttempt {
         let gid = if flat {
             self.hdr_gid += 1;
@@ -2023,6 +2271,9 @@ impl<'a> QSim<'a> {
             // widened one: a re-entry forms a `Recur` only when it re-enters a widened header ([`QSim::send_loop`]).
             widened_hdr: flat,
             recurs: 0,
+            calls: stk(|s| s.calls),
+            nests: false,
+            sd,
         };
         let at = self.active.len();
         let outer_before: u32 = self.active.iter().map(|a| a.recurs).sum();
@@ -2054,6 +2305,17 @@ impl<'a> QSim<'a> {
         }
     }
 
+    /// A new header's count local ([`ActiveKey::sd`]), its `Let` into `pre`: on the header's first run the nested
+    /// outlet calls Pd's count holds beyond the static count are those of the header it is in (0 outside any).
+    fn stk_local(&mut self, pre: &mut Vec<QStmt>) -> Result<u32, String> {
+        let cur = self.active.iter().rev().find_map(|a| a.sd);
+        let v = cur.map_or(QV::K(0.0), QV::L);
+        match self.let_(pre, QE::Bin(BinOp::Add, v, QV::K(-0.0)))? {
+            QV::L(l) => Ok(l),
+            QV::K(_) => unreachable!("a let is a local"),
+        }
+    }
+
     /// Is `node` a box of a libpd / pdlang-mode `until`'s expansion (`expand::pd_until_tmpl`, its boxes expanded in
     /// turn, so the `spigot` its loop re-enters is an `@hv` box by now)?
     fn pd_until_node(&self, node: usize) -> bool {
@@ -2074,6 +2336,7 @@ impl<'a> QSim<'a> {
             rand_cells: self.rand_cells.len(),
             procs: self.memo.as_ref().map(|m| m.procs.len()),
             lprep_epoch: self.lprep_epoch(),
+            live: stk(|s| s.live),
         }
     }
 
@@ -2108,6 +2371,10 @@ impl<'a> QSim<'a> {
         }
         self.nstmt = s.nstmt;
         self.nloc = s.nloc;
+        if keyed {
+            // the attempt is generated again: what it formed is gone
+            stk(|k| k.live = s.live);
+        }
         if let (Some(m), Some(n)) = (self.memo.as_mut(), s.procs) {
             m.procs.truncate(n);
             m.busy.truncate(n);
@@ -7474,6 +7741,10 @@ pub(super) mod qrange;
 #[cfg(test)]
 #[path = "reentry_tests.rs"]
 mod reentry_tests;
+
+#[cfg(test)]
+#[path = "stackiter_tests.rs"]
+mod stackiter_tests;
 
 /// A message to a name that a table and `receive` boxes share, delivered in Pd's bind order (libpd / pdlang mode).
 #[cfg(test)]

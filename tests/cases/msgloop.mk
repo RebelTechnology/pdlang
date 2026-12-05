@@ -99,3 +99,33 @@ msgloop-ureent-hvcc: golden/hvcc/msgloop-ureent.out
 msgloop-ureent-libpd msgloop-ureent-pdlang: golden/libpd/msgloop-ureent.out
 	exact $@ $^
 	trace $@ $^
+
+# Pd's limit on nested outlet calls (`STACKITER`, src/m_obj.c): the outlet call that would be an event's 1000th
+# nested one sets Pd's `overflow`, and until the event's outermost outlet call returns every outlet call posts
+# `error: stack overflow` and delivers nothing. msgloop-deep: a counter `[f]` -> `[+ 1]` -> `[moses 600]` back into
+# `[f]` (3 nested outlet calls a step) stops at the limit, so `[print done600]` never prints and the post comes once
+# (the refused call is the last the chain makes), while `[r go]`'s next connection `[print last600]` still prints; the
+# same to 300 from `[r go2]` stays under it. msgloop-deept: the counter through a `[t b f f]` (4 calls a step) whose
+# right outlet stores each count in a second `[f]`, read back by `[r show]`, and whose unconnected left outlet is
+# called again after the recursion returns: past the limit each level's left outlet posts once more. msgloop-deepn:
+# `[f]` -> `[+ 1]` back into `[f]` with no stop, each count stored in a second `[f]` first: Pd ends it at the limit
+# with one post. msgloop-subcnt (the harness probe pc223h_host_print, hvcc's `poly.pd` count: a `[spigot]` recursion
+# in a `[pd count]` sub-patch, fed host counts): its counts up to 20 print whole, and a count of 400 stops at the
+# limit, which the sub-patch's `inlet` and `outlet` boxes (each one more of Pd's outlet calls) move by a step. The pd
+# modes build the loops counting Pd's outlet calls (docs/DESIGN-control-runtime.md 100.4 S5).
+
+msgloop-deep-libpd msgloop-deep-pdlang: golden/libpd/msgloop-deep.out
+	exact $@ $^
+	trace $@ $^
+
+msgloop-deept-libpd msgloop-deept-pdlang: golden/libpd/msgloop-deept.out
+	exact $@ $^
+	trace $@ $^
+
+msgloop-deepn-libpd msgloop-deepn-pdlang: golden/libpd/msgloop-deepn.out
+	exact $@ $^
+	trace $@ $^
+
+msgloop-subcnt-libpd msgloop-subcnt-pdlang: golden/libpd/msgloop-subcnt.out
+	exact $@ $^
+	trace $@ $^
