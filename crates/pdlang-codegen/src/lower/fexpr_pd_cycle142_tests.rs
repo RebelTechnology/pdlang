@@ -205,8 +205,12 @@ fn pd_mode_refusals_name_their_cause() {
     use crate::lower::sigexpr as s;
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         let cases: &[(&str, &str)] = &[
-            ("\\$x1[\\$x1]", s::FEXPR_PD_INDEX_NOT_CONST),
-            ("\\$x1[-1.5]", s::FEXPR_PD_INDEX_FRACTION),
+            // A constant index outside the history, integral or fractional (a run-time one is built: fxidx_tests).
+            ("\\$x1[0.5]", s::FEXPR_PD_INDEX_RANGE),
+            ("\\$x1[-64.5]", s::FEXPR_PD_INDEX_RANGE),
+            ("\\$y1[0.5]", s::FEXPR_PD_INDEX_RANGE),
+            ("\\$y1[-64.25]", s::FEXPR_PD_INDEX_RANGE),
+            ("\\$y1[-0.5]", s::FEXPR_PD_Y_INDEX_CURRENT),
             ("\\$x1[1]", s::FEXPR_PD_INDEX_RANGE),
             ("\\$x1[-65]", s::FEXPR_PD_INDEX_RANGE),
             ("\\$y1[0]", s::FEXPR_PD_INDEX_RANGE),

@@ -53,6 +53,10 @@ mod fexpr_pd_cycle142_tests;
 mod fexpr_pd_cycle144_tests;
 
 #[cfg(test)]
+#[path = "fxidx_tests.rs"]
+mod fxidx_tests;
+
+#[cfg(test)]
 mod sigexpr_cycle157_tests;
 
 mod inlets;
@@ -2182,9 +2186,7 @@ fn pd_fexpr_run<'ctx>(
         ),
         PdV::F(f) => {
             let i = c_int(builder, f32t, i32t, f);
-            let fl = builder
-                .build_signed_int_to_float(i, f32t, "fx_if")
-                .unwrap();
+            let fl = builder.build_signed_int_to_float(i, f32t, "fx_if").unwrap();
             (f, i, builder.build_float_sub(f, fl, "fx_rem").unwrap())
         }
     };
