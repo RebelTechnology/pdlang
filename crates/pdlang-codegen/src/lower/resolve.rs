@@ -3897,3 +3897,9 @@ mod sharing_tests;
 /// A signal chain compiles up to `MAX_SIGNAL_DEPTH` levels and is refused past it, never overflowing the stack.
 #[cfg(test)]
 mod depth_tests;
+
+/// hvcc mode: messages to a table's name write no table (`tabsig.rs` `hv_writer_of`); an unconnected `hip~` / `lop~`
+/// inlet reads hvcc's zero buffer ([`HV_ZERO_INLET_CLASSES`]).
+#[cfg(test)]
+#[path = "hvplib_tests.rs"]
+mod hvplib_tests;
