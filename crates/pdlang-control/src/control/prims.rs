@@ -2623,13 +2623,18 @@ pub fn pd_sendtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, Strin
 //
 // Pd binds every `table` / `#X array` to its name, so a message sent there (a `;` part of a message box, `[s NAME]`,
 // `[send NAME]`) runs the `garray` method of its selector at message time (`src/g_array.c` at f009fd8d ~1382-1426).
-// `const [g]` (`garray_const` ~942) sets every point to `g` (0 with none). In libpd / pdlang mode a table that a
-// `[const ...(` message box sends to ([`pd_const_tables`]) is run-time queue cells, as a table a control `tabwrite`
-// writes ([`pd_mtab_init`]), and the queue fills them when the message arrives (`QStmt::Fill`); every other selector
-// into a table something reads is refused by name ([`pd_garray_method_refusal`]). A list is Pd's `garray_list`, above.
+// `const [g]` (`garray_const` ~942) sets every point to `g` (0 with none); `normalize [f]` (`garray_normalize` ~1036)
+// scales every point by `f / max |point|` ([`pd_garray_normalize`]). In libpd / pdlang mode a table that a
+// `[const ...(` or `[normalize ...(` message box sends to ([`pd_const_tables`]) is run-time queue cells, as a table a
+// control `tabwrite` writes ([`pd_mtab_init`]), and the queue runs the method on them when the message arrives
+// (`QStmt::Fill`, `QStmt::Normalize`); every other selector into a table something reads is refused by name
+// ([`pd_garray_method_refusal`]). A list is Pd's `garray_list`, above.
 
-/// Is `n` a `[s NAME]` / `[send NAME]` of table `name` that a message box starting with `const` feeds (its inlet 1
-/// unconnected)? Such a send is one more writer of the table's run-time cells, in message order.
+/// The selectors of the `garray` methods the queue runs on a table's run-time cells ([`pd_const_sender`]).
+const PD_CELL_METHODS: &[&str] = &["const", "normalize"];
+
+/// Is `n` a `[s NAME]` / `[send NAME]` of table `name` that a message box starting with `const` or `normalize` feeds
+/// (its inlet 1 unconnected)? Such a send is one more writer of the table's run-time cells, in message order.
 pub fn pd_const_sender(patch: &Patch, n: &Node, name: &str) -> bool {
     n.kind == NodeKind::Object
         && matches!(n.name.as_str(), "s" | "send")
@@ -2643,9 +2648,33 @@ pub fn pd_const_sender(patch: &Patch, n: &Node, name: &str) -> bool {
                 && patch.node(e.src_node).is_some_and(|m| {
                     m.kind == NodeKind::Placeholder
                         && m.name == "msg"
-                        && m.body.first().map(String::as_str) == Some("const")
+                        && m.body
+                            .first()
+                            .is_some_and(|h| PD_CELL_METHODS.contains(&h.as_str()))
                 })
         })
+}
+
+/// Pd's `garray_normalize` (`src/g_array.c` ~1036 at f009fd8d) on the points `pts`: a factor `f` of 0 or less is 1;
+/// when the largest `|point|` (read as a double) is above 0, every point is multiplied by the double `f / max` and
+/// stored back as a float; else the points stay.
+pub fn pd_garray_normalize(pts: &mut [f32], f: f32) {
+    let f = if f <= 0.0 { 1.0 } else { f };
+    let maxv = pts.iter().fold(0.0f64, |m, v| {
+        let v = f64::from(*v);
+        let m = if v > m { v } else { m };
+        if -v > m {
+            -v
+        } else {
+            m
+        }
+    });
+    if maxv > 0.0 {
+        let r = f64::from(f) / maxv;
+        for v in pts.iter_mut() {
+            *v = (f64::from(*v) * r) as f32;
+        }
+    }
 }
 
 /// Is `n` a `[s NAME]` / `[send NAME]` of table `name` (its inlet 1 unconnected) that writes the table's run-time cells:
@@ -2763,6 +2792,63 @@ pub(crate) fn pd_garray_method_refusal(sel: &str, name: &str) -> String {
         "a `{}` message sent to table `{}` {} is not lowered in libpd / pdlang mode (a list and `const` are)",
         sel, name, PD_GARRAY_METHOD_WHY
     )
+}
+
+/// The refusal of a `normalize` sent to table `name` (which something reads) whose factor is not one constant float:
+/// a run-time value (a `$1`), a symbol or a second atom.
+pub(crate) fn pd_normalize_arg_refusal(name: &str) -> String {
+    format!(
+        "a `normalize` message sent to table `{}` {} with a factor other than one constant float (a run-time value, \
+         a symbol, a second atom) is not lowered in libpd / pdlang mode",
+        name, PD_GARRAY_METHOD_WHY
+    )
+}
+
+/// The refusal of a `sinesum` / `cosinesum` (selector `sel`) of size `n` sent to table `name`, which something reads,
+/// when `n` is no power of two: Pd rounds it down to `rounded` points and posts "rounding to `rounded` points" to the
+/// console (`garray_dofo`, `src/g_array.c` ~969), a line the patch's print trace would hold.
+pub(crate) fn pd_garray_round_refusal(sel: &str, name: &str, n: i64, rounded: i64) -> String {
+    format!(
+        "a `{}` message sent to table `{}` {} is not lowered in libpd / pdlang mode: its size {} is no power of two, so \
+         Pd rounds it to {} points and posts \"rounding to {} points\" to the console",
+        sel, name, PD_GARRAY_METHOD_WHY, n, rounded, rounded
+    )
+}
+
+/// The size a `sinesum` / `cosinesum` whose atoms are `args` asks for, when it is no power of two and Pd rounds it
+/// (`garray_dofo`: a float truncated to a long, 0 is 4096, then `1 << ilog2(n)`): `(n, rounded)`. `None` for a size
+/// Pd keeps, a missing or non-constant size, or one past what `ilog2`'s `int` takes.
+fn pd_dofo_rounding(args: &[Option<f32>]) -> Option<(i64, i64)> {
+    let n = (*args.first()?)?;
+    if !n.is_finite() || args.len() < 2 {
+        return None;
+    }
+    let n = match n as i64 {
+        0 => 4096,
+        k => k,
+    };
+    if n > i64::from(i32::MAX) || (n > 0 && (n as u64).is_power_of_two()) {
+        return None;
+    }
+    // Pd's `ilog2` is 0 for a size of 0 or less, so such a size rounds to 1 point.
+    let rounded = if n <= 0 {
+        1
+    } else {
+        1i64 << (63 - n.leading_zeros())
+    };
+    Some((n, rounded))
+}
+
+/// The refusal of `garray` method `sel` (atoms `args`, `None` for one that is no constant float) sent to table
+/// `name`, which something reads: [`pd_garray_round_refusal`] for a `sinesum` / `cosinesum` whose size Pd rounds,
+/// else [`pd_garray_method_refusal`].
+pub(crate) fn pd_garray_refusal_of(sel: &str, name: &str, args: &[Option<f32>]) -> String {
+    if matches!(sel, "sinesum" | "cosinesum") {
+        if let Some((n, rounded)) = pd_dofo_rounding(args) {
+            return pd_garray_round_refusal(sel, name, n, rounded);
+        }
+    }
+    pd_garray_method_refusal(sel, name)
 }
 
 /// The part of every [`pd_garray_method_refusal`] that names the cause (the plan's diagnostic check finds it).

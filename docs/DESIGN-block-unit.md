@@ -1200,9 +1200,12 @@ hvcc-mode patch as it is, and the queue's `nbx` rule reads only pd-mode origins)
   glibc's); `normalize` (:1036) scales by `f / max |point|` (f <= 0 is 1; all zeros stay). The folded `s` boxes and `;`
   parts go, and the load-only boxes that fed only them. A sender that no load-only box reaches but through a clock
   (`delay`, `pipe`; a host receive) stays, and the table keeps the folded points under it: the run-time writer starts from
-  them (`pd_mtab_init`), and a run-time garray method keeps its refusal by name (`QSim::pd_garray_method_q`). Not folded,
-  each keeping today's refusal: a `sinesum` / `cosinesum` N that is no power of two (Pd posts "rounding to M points") or
-  whose N + 3 is past `MAX_TABLE_LEN`, fewer than two atoms (Pd's error post), a symbol atom, another method (`read`, `const` beside a
+  them (`pd_mtab_init`): a run-time `normalize` runs on the table's queue cells when it arrives (`QStmt::Normalize`,
+  docs/DESIGN-control-runtime.md section 102), every other run-time garray method keeps its refusal by name
+  (`QSim::pd_garray_method_q`). The fold's `normalize` and the queue's are one function (`pd_garray_normalize`). Not
+  folded, each keeping its refusal: a `sinesum` / `cosinesum` N that is no power of two (the refusal says why: Pd rounds
+  N down and posts "rounding to M points" to the console, a line the trace would hold) or whose N + 3 is past
+  `MAX_TABLE_LEN`, fewer than two atoms (Pd's error post), a symbol atom, another method (`read`, `const` beside a
   `resize`, ...), a sender load time and run time both fire, and two senders' `resize` sizes that disagree.
 - **A `set` into an `nbx`** (`QSim::pd_nbx_set`, `control/qsim.rs`). Pd's `my_numbox_set` (src/g_numbox.c:489, registered
   with one `A_FLOAT` at :773) stores the float and outputs nothing; atoms after it are not read. An empty `set` and a symbol
@@ -1604,9 +1607,10 @@ libpd and pdlang mode; hvcc mode unchanged (hvcc's `table` has no receiver).
 - **The reference machine** runs `Fill` on its cells (`queue.rs`), so a control `tabread` after the `const` reads the
   constant there too (`control/constmsg_tests.rs`); a `tabsend~`'s stores are not modelled there (BT5b19).
 - **Stays refused**, each with a unit test (`control/constmsg_tests.rs`, `lower/eval/tabrecv_written_tests.rs`,
-  `lower/unit/loadfix_tests.rs`): any other `garray` method into a table something reads ("a `normalize` message sent to
-  table `tl` (Pd's garray method changes the table's points at message time) is not lowered in libpd / pdlang mode (a
-  list and `const` are)", the public diagnostic too, whatever route the patch took); a `const` whose argument is not
+  `lower/unit/loadfix_tests.rs`): any other `garray` method than `normalize` (docs/DESIGN-control-runtime.md section
+  102) into a table something reads ("a `sinesum` message sent to table `tl` (Pd's garray method changes the table's
+  points at message time) is not lowered in libpd / pdlang mode (a list and `const` are)", the public diagnostic too,
+  whatever route the patch took); a `const` whose argument is not
   one constant float; two `tabsend~` of the table or a `tabwrite~` beside it (their BT5b19 texts; a `soundfiler` keeps
   section 50's); a `const` into a `tabsend~` table no control `tabread` reads (the lowering's `tabsend~` check: "`s`
   sends a message to it"); a run-time `const` from a box other than a `[const ...(` message box ("a `const` sent at run

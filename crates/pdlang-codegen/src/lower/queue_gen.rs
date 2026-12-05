@@ -1455,6 +1455,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     let v = self.v(v, loc);
                     self.mtab_fill(*base, *len, v);
                 }
+                QStmt::Normalize { base, len, f } => self.mtab_normalize(*base, *len, *f),
                 QStmt::If(c, x, y) => {
                     let cond = match c {
                         QCond::BitsEq(v, h) => {
@@ -3326,6 +3327,92 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             .unwrap();
         b.build_conditional_branch(more, body, done).unwrap();
         pi.add_incoming(&[(&i32t.const_zero(), entry), (&next, body)]);
+        b.position_at_end(done);
+    }
+
+    /// A [`QStmt::Normalize`]: Pd's `garray_normalize` (`src/g_array.c` ~1036) over the run-time-written table in
+    /// cells `base .. base + len`, `f` the factor (already 1 for one of 0 or less). One loop takes the largest
+    /// `|point|` in double as Pd's does (`if (v > maxv) maxv = v; if (-v > maxv) maxv = -v;`, ordered compares, so a
+    /// NaN point is skipped); when it is above 0, a second loop multiplies every point, widened to double, by the
+    /// double `f / max` and stores it back as a float. Always double, as Pd's `double` locals (no fast-math flag).
+    fn mtab_normalize(&self, base: u32, len: u32, f: f32) {
+        use inkwell::FloatPredicate as FP;
+        if len == 0 {
+            return;
+        }
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let f32t = llctx.f32_type();
+        let f64t = llctx.f64_type();
+        let (rb, w0) = q_run(b, self.base, &self.lay, base, "norm.b");
+        let one = i32t.const_int(1, false);
+        let lenk = i32t.const_int(len as u64, false);
+        let ptr = |i: inkwell::values::IntValue<'ctx>, nm: &str| {
+            let w = b
+                .build_int_add(i, i32t.const_int(w0 as u64, false), nm)
+                .unwrap();
+            qw(b, rb, w, nm)
+        };
+        // The max loop.
+        let entry = b.get_insert_block().expect("block");
+        let mbody = llctx.append_basic_block(self.f, "norm.max");
+        let mdone = llctx.append_basic_block(self.f, "norm.maxd");
+        b.build_unconditional_branch(mbody).unwrap();
+        b.position_at_end(mbody);
+        let pi = b.build_phi(i32t, "norm.i").unwrap();
+        let pm = b.build_phi(f64t, "norm.m").unwrap();
+        let i = pi.as_basic_value().into_int_value();
+        let m = pm.as_basic_value().into_float_value();
+        let x = b
+            .build_load(f32t, ptr(i, "norm.p"), "norm.x")
+            .unwrap()
+            .into_float_value();
+        let v = b.build_float_ext(x, f64t, "norm.v").unwrap();
+        let gt = b.build_float_compare(FP::OGT, v, m, "norm.gt").unwrap();
+        let m1 = b
+            .build_select(gt, v, m, "norm.m1")
+            .unwrap()
+            .into_float_value();
+        let nv = b.build_float_neg(v, "norm.nv").unwrap();
+        let ngt = b.build_float_compare(FP::OGT, nv, m1, "norm.ngt").unwrap();
+        let m2 = b
+            .build_select(ngt, nv, m1, "norm.m2")
+            .unwrap()
+            .into_float_value();
+        let next = b.build_int_add(i, one, "norm.n").unwrap();
+        let more = b
+            .build_int_compare(IntPredicate::ULT, next, lenk, "norm.more")
+            .unwrap();
+        b.build_conditional_branch(more, mbody, mdone).unwrap();
+        pi.add_incoming(&[(&i32t.const_zero(), entry), (&next, mbody)]);
+        pm.add_incoming(&[(&f64t.const_zero(), entry), (&m2, mbody)]);
+        // The scale loop, when the max is above 0.
+        b.position_at_end(mdone);
+        let sbody = llctx.append_basic_block(self.f, "norm.scale");
+        let done = llctx.append_basic_block(self.f, "norm.done");
+        let pos = b
+            .build_float_compare(FP::OGT, m2, f64t.const_zero(), "norm.pos")
+            .unwrap();
+        let r = b
+            .build_float_div(f64t.const_float(f64::from(f)), m2, "norm.r")
+            .unwrap();
+        b.build_conditional_branch(pos, sbody, done).unwrap();
+        b.position_at_end(sbody);
+        let pj = b.build_phi(i32t, "norm.j").unwrap();
+        let j = pj.as_basic_value().into_int_value();
+        let p = ptr(j, "norm.q");
+        let x = b.build_load(f32t, p, "norm.y").unwrap().into_float_value();
+        let y = b.build_float_ext(x, f64t, "norm.yd").unwrap();
+        let y = b.build_float_mul(y, r, "norm.s").unwrap();
+        let y = b.build_float_trunc(y, f32t, "norm.st").unwrap();
+        b.build_store(p, y).unwrap();
+        let jn = b.build_int_add(j, one, "norm.jn").unwrap();
+        let more = b
+            .build_int_compare(IntPredicate::ULT, jn, lenk, "norm.jmore")
+            .unwrap();
+        b.build_conditional_branch(more, sbody, done).unwrap();
+        pj.add_incoming(&[(&i32t.const_zero(), mdone), (&jn, sbody)]);
         b.position_at_end(done);
     }
 

@@ -4935,9 +4935,10 @@ point to `g`, 0 with no argument. The signal side is `docs/DESIGN-block-unit.md`
    `$1-NAME` becomes a constant send. A box with any other dollar symbol is left as it is: the static schedule realises
    it at message time (section 94).
 5. **What is refused**, by name, in both pd modes (`pd_garray_method_err` makes it the patch's diagnostic whatever route
-   the patch took): any other selector into a table something reads (`pd_garray_method_refusal`: "a `normalize` message
-   sent to table `tl` (Pd's garray method changes the table's points at message time) ..."; before, a `const` or another
-   method into a load-time table a control `tabread` reads was dropped silently); a `const` whose argument is not one
+   the patch took): any other selector than `normalize` (section 102) into a table something reads
+   (`pd_garray_method_refusal`: "a `sinesum` message sent to table `tl` (Pd's garray method changes the table's points
+   at message time) ..."; before, a `const` or another method into a load-time table a control `tabread` reads was
+   dropped silently); a `const` whose argument is not one
    constant float (`PD_TABCONST_ARG_REFUSAL`); a `const` at run time into a table that is not cells, or into one `array
    size` resizes (`pd_tabconst_runtime_refusal`). The second writers sections 50 and 90 refuse keep their texts (two
    `tabsend~`, a `tabwrite~`, a `soundfiler`). hvcc mode is unchanged.
@@ -5571,3 +5572,42 @@ atoms; `pd_defaultfloat` / `pd_defaultbang` call it with one or none), so only t
    receives around a table, each exact and trace line-exact vs libpd in both pd modes. A signal reader (`tabread~`)
    over a table only lists write is not lowered (the lowering's rule), so the rows that play the table make it cells
    with an unfed `[const 0(` into the same send.
+
+## 102. A run-time `normalize` of a table, libpd / pdlang mode (G6)
+
+Pd's `garray_normalize` (`src/g_array.c` ~1036 at f009fd8d, registered with one `A_DEFFLOAT`): a factor `f <= 0` is 1;
+`maxv` is the largest `|point|`, each point read as a double (`if (v > maxv) maxv = v; if (-v > maxv) maxv = -v;`, so a
+NaN point is skipped); when `maxv > 0`, every point is multiplied by the double `renormer = f / maxv` and stored back
+as a float, else the points stay. `prims.rs` `pd_garray_normalize` is that rule; the load-time fold
+(`lower/unit/garrfold.rs`, docs/DESIGN-block-unit.md "A table resized at load") calls it too. A `normalize` sent at
+load before a clock is folded there; one a clock, a host receive or a run-time box sends (OWL PatchLibrary's
+complexoscV2/buchla_sweep_u.pd: `[loadbang] -> [delay 10] -> [; waveform1 normalize 1(`) reaches the queue.
+
+1. **Which tables are cells.** A `[normalize ...(` message box into a table's `[s NAME]` (a `;` part is one, after
+   `lower_pd_sends`) is a cell writer as a `[const ...(` box is (`pd_const_sender`, its first atom `const` or
+   `normalize`): the table is in `pd_const_tables` and `pd_mtab_init` (its load-time points, the folded `sinesum`'s
+   when the fold ran), and the patch builds on the run-time queue (section 91, item 1).
+2. **The statement.** `qsim.rs` `pd_normalize_q`, from `pd_garray_method_q`: with no argument or one constant float, into
+   cells, `QStmt::Normalize { base, len, f }`, `f` after Pd's `f <= 0` -> 1. `queue.rs` runs `pd_garray_normalize` on the
+   cells; `queue_gen.rs` `mtab_normalize` emits one loop that takes the max in double with Pd's two ordered compares
+   and, when it is above 0, a second loop that widens each point, multiplies it by the double `f / max` and truncates it
+   back (no fast-math flag; always double, `-fprecision=single` too). Every walker reads it as a `Fill` (a write of
+   the whole span: `bounds.rs` `body_writes` / `bad_stmt`, `range.rs` `store_at_cells`; `build_queue.rs` copies it).
+3. **At load.** A `normalize` on the loadbang chain into a table that is no cells (a `[r x] -> [s NAME]` relay), before
+   any read of it, folds into the queue's copy of the table (`tab_defs`), as a load-time `const` does; the static
+   loadbang schedule (`sim.rs`) scales its own copy of the table so too.
+4. **What is refused**, by name, in both pd modes: a factor other than one constant float (a `$1`, a symbol, a second
+   atom: `pd_normalize_arg_refusal`, "a `normalize` message sent to table `tl` (Pd's garray method ...) with a factor
+   other than one constant float ..."); a run-time `normalize` into a table that is no cells (a relay), or that `array
+   size` or the host resizes (`pd_garray_method_refusal`). A table nothing reads takes it as nothing. A `sinesum` /
+   `cosinesum` keeps its refusal (Pd resizes the table to N + 3 at message time); one whose N is no power of two says
+   why: Pd rounds N down and posts "rounding to M points" to the console, a line the print trace would hold
+   (`pd_garray_refusal_of`, `pd_garray_round_refusal`). hvcc mode is unchanged.
+5. **Tests.** `control/constmsg_tests.rs` (the rule itself; a `Normalize` on the queue and the reads after it for
+   factors 0.5, none, 0, -2, 3; the load-time relay; the refused factors; the rounding text on the queue and the static
+   schedule), `lower/unit/loadfix_tests.rs` (a load-time `sinesum` and a clock- or host-fired `normalize`: the fold
+   keeps the box and the IR holds the scale loop; the load-time rounding refusal), `lower/eval/tabrecv_written_tests.rs`
+   (a load-time `normalize` before a `const` into a `tabreceive~` table, in Pd's connection order). The suite's
+   `tests/cases/garrrt.mk`: `normalize 0.5` 5 ms after load, `normalize` with no argument behind an `[r pin]`, and a
+   run-time `tabwrite` then two `normalize`s with a read after each, `exact` + `trace` vs libpd in both pd modes.
+   buchla_sweep_u.pd compiles in both pd modes and renders inf dB, its trace line-exact, vs libpd (`harness/plibpd.py`).

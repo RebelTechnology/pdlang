@@ -319,6 +319,15 @@ pub enum QStmt {
         len: u32,
         v: QV,
     },
+    /// Pd's `garray_normalize` (`src/g_array.c` ~1036, [`super::pd_garray_normalize`]) on a run-time-written table, at
+    /// message time: the largest `|point|` of the cells `base .. base + len` in double; when it is above 0, every
+    /// point times the double `f / max`, stored as a float. `f` is the method's factor with Pd's `f <= 0` -> 1 applied.
+    /// Every walker treats it as a [`QStmt::Fill`] (a write of the whole span) that also reads the span.
+    Normalize {
+        base: u32,
+        len: u32,
+        f: f32,
+    },
     /// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): a bounded tail-recursive loop (poly.pd's `pd count`
     /// through a `spigot`, hvcc's C recursion). `carried` names the loop's carried-value locals (the message floats
     /// the recursion re-sends, the count); the body runs the loop iteration. A path that reaches a [`QStmt::Recur`]
@@ -2692,6 +2701,12 @@ impl<'a> QMachine<'a> {
                 QStmt::Fill { base, len, v } => {
                     let x = Self::val(loc, v);
                     self.cells[*base as usize..(*base + *len) as usize].fill(x);
+                }
+                QStmt::Normalize { base, len, f } => {
+                    super::pd_garray_normalize(
+                        &mut self.cells[*base as usize..(*base + *len) as usize],
+                        *f,
+                    );
                 }
                 // Cycle 225 (w1-poly-loop-plan): a bounded tail-recursive loop. Run the body; a `Recur` on a path
                 // sets `self.recur` with the new carried values and unwinds back to here (no statement after it

@@ -17,6 +17,8 @@ const SAMPLES: &[(&str, &str)] = &[
     ("message-loop", "`+` (object 2): control message recursion (a message loop) is not supported"),
     ("undriven-signal-edge", "a control edge into a signal object the queue does not drive: `r` (object 0) outlet 0 -> `hip~` (object 1) inlet 0"),
     ("garray-method", "`msg` (object 52): a `sinesum` message sent to table `waveform1` (Pd's garray method changes the table's points at message time) is not lowered in libpd / pdlang mode (a list and `const` are)"),
+    ("garray-method", "`msg` (object 2): a `sinesum` message sent to table `tab1` (Pd's garray method changes the table's points at message time) is not lowered in libpd / pdlang mode: its size 6 is no power of two, so Pd rounds it to 4 points and posts \"rounding to 4 points\" to the console"),
+    ("garray-method", "`s` (object 8): a `normalize` message sent to table `tl` (Pd's garray method changes the table's points at message time) with a factor other than one constant float (a run-time value, a symbol, a second atom) is not lowered in libpd / pdlang mode"),
     ("hvcc-ir-object", "`pd @hv_obj var`: an hvcc IR object, not a Pd object: pdlang compiles Pd patches, not hvcc's internal IR (a `pd @hv_obj` box is supported only as hvcc's `log2` / `log10`)"),
     ("ext-descriptor", "desc/p287bad~.desc: descriptor of `p287bad~`: key `alloc_in_perform`: `maybe` is neither `yes` nor `no`"),
     ("ext-descriptor", "the --ext-path directory 'no_such_dir' does not exist or is not a directory"),
