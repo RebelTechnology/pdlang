@@ -2509,9 +2509,10 @@ pub(super) fn pd_bind_serial(patch: &Patch, i: usize) -> usize {
 /// (`graph_array`, g_array.c), inside its graph canvas, whose box takes its serial at the canvas's `#X restore`, just
 /// after the array; a graph holds no other box, so the graph box's serial orders the array against every receive. The
 /// patch keeps no record position for an `#X array` (`Patch::arrays` is in file order, without its canvas), so the
-/// array is matched to its graph by order: the root file's sub-canvases that hold no box of their own, in canvas-id
-/// (header) order, one array each. `None` when that match is not one to one (a graph of two arrays, an empty `[pd]`
-/// sub-patch, an unflattened patch) or no table of the name is found: the caller refuses the shared name.
+/// array is matched to its graph by order: the root file's sub-canvases that created no box (no node and no
+/// `Patch::nesting` entry in their index range: a later pass that drops a box keeps its `nesting` entry), in
+/// canvas-id (header) order, one array each. `None` when that match is not one to one (a graph of two arrays, an
+/// empty `[pd]` sub-patch, an unflattened patch) or no table of the name is found: the caller refuses the shared name.
 pub(super) fn pd_table_bind_serial(patch: &Patch, name: &str) -> Option<usize> {
     if let Some(t) = patch.nodes.iter().find(|t| {
         t.kind == NodeKind::Object
@@ -2542,19 +2543,14 @@ pub(super) fn pd_table_bind_serial(patch: &Patch, name: &str) -> Option<usize> {
         .filter(|(c, _)| {
             in_root_file(**c)
                 && !patch.nodes.iter().any(|n| n.index / sub == **c)
+                && patch.nesting.range(**c * sub..(**c + 1) * sub).next().is_none()
         })
         .map(|(_, pc)| pc.parent * sub + pc.ordinal)
         .collect();
     if graphs.len() != patch.arrays.len() {
         return None;
     }
-    let b = graphs[k];
-    match patch.node(b) {
-        Some(n) if n.kind == NodeKind::Placeholder && n.name == "restore" => {
-            Some(pd_bind_serial(patch, b))
-        }
-        _ => None,
-    }
+    patch.nesting.get(&graphs[k]).map(|(_, s)| *s)
 }
 
 /// How many of `rs` (a name's receivers in Pd's bus order, newest-created first; `key` gives each one's creation

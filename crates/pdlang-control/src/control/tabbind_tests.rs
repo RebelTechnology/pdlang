@@ -200,3 +200,20 @@ fn an_array_without_a_known_place_is_refused() {
         }
     }
 }
+
+/// A `[pd]` sub-patch whose boxes a lowering pass dropped (MelSputter's `[pd dbl-pipe]`) is no graph: its boxes keep
+/// their `Patch::nesting` entries, so the array still matches its own graph.
+#[test]
+fn an_emptied_sub_patch_is_no_graph() {
+    let pd = "#N canvas 0 0 450 300 10;\n#N canvas 0 0 450 300 e 0;\n#X obj 10 10 r q;\n#X restore 10 10 pd e;\n\
+              #X obj 10 40 r t;\n#N canvas 0 0 450 300 (subpatch) 0;\n#X array t 4 float 3;\n#A 0 1 2 3 4;\n\
+              #X coords 0 1 4 0 200 140 1;\n#X restore 20 80 graph;\n";
+    for m in PD_MODES {
+        let mut p = patch(pd, m);
+        let sub = crate::pdparse::SUB_BASE;
+        let e = p.pd_canvases.iter().find(|(_, c)| c.ordinal == 0).map(|(k, _)| *k);
+        p.nodes.retain(|n| Some(n.index / sub) != e);
+        // creation order: [pd e]'s r (0), the sub box (1), r (2), graph t (3)
+        assert_eq!(super::super::plan::pd_table_bind_serial(&p, "t"), Some(3), "{:?}", m);
+    }
+}
