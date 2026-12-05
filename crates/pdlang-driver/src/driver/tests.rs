@@ -3876,6 +3876,72 @@ fn an_unexposed_receive_never_fires_and_has_no_entry() {
     assert!(!hr_target(&ir, "x") && !hr_entry(&ir, "x"));
 }
 
+/// A receive written `[r $0-freq]` on the root canvas: its `unexposed-receive` suggestion names it as the patch writes it,
+/// shell-quoted, and `--host-receive=$0-freq` (the argv word the shell passes for `'$0-freq'`) exposes it: no warning, and
+/// a host target with a descriptor entry under the expanded name. Inside an abstraction instance `$0` is the instance's
+/// own number: the suggestion keeps the number, a note says why, the `$0` name exposes nothing there and the number
+/// does. In each mode.
+#[test]
+fn a_dollar_zero_receive_is_suggested_as_written_and_exposed_by_it() {
+    let d = Dir::new("hr_dollar0");
+    let root = "#N canvas 0 50 450 300 12;\n#X obj 20 20 r \\$0-freq;\n#X obj 20 60 osc~;\n#X obj 20 100 dac~;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
+    d.write(
+        "phr_osc.pd",
+        "#N canvas 0 50 450 300 12;\n#X obj 20 20 r \\$0-freq;\n#X obj 20 60 osc~;\n#X obj 20 100 outlet~;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+    );
+    let main = "#N canvas 0 50 450 300 12;\n#X obj 20 20 phr_osc;\n#X obj 20 60 dac~;\n#X connect 0 0 1 0;\n";
+    for mode in ["-fcompat=pdlang", "-fcompat=libpd", "-fcompat=hvcc"] {
+        let (rc, err, ir) = hr_ir(&d, root, &[mode]);
+        assert_eq!(rc, 0, "{}: {}", mode, err);
+        assert_eq!(
+            joined(&err),
+            vec!["hr.pd:2:14: warning: `r` (object 0): receive '1001-freq' has no sender and is not exposed to the \
+                  host; it never fires (--host-receive='$0-freq' to expose it) [-Wunexposed-receive]"
+                .to_string()],
+            "{}",
+            mode
+        );
+        assert!(!hr_target(&ir, "1001-freq"), "{}", mode);
+        let (rc, err, ir) = hr_ir(&d, root, &[mode, "--host-receive=$0-freq"]);
+        assert_eq!((rc, err.as_str()), (0, ""), "{}", mode);
+        assert!(
+            hr_target(&ir, "1001-freq") && hr_entry(&ir, "1001-freq"),
+            "{}",
+            mode
+        );
+        let inside = "phr_osc.pd:2:14: warning: `r` (object 0): receive '1002-freq' has no sender and is not exposed \
+                      to the host; it never fires (--host-receive=1002-freq to expose it) [-Wunexposed-receive] \
+                      object 0 is [r $0-freq] at canvas position (20, 20) in the abstraction instance [phr_osc] at \
+                      hr.pd:2:14 `$0` is 1002 in this abstraction instance (each instance has its own): \
+                      --host-receive names this receive by its number; a `$0` name is the root canvas's";
+        let (rc, err, _) = hr_ir(&d, main, &[mode]);
+        assert_eq!(rc, 0, "{}: {}", mode, err);
+        assert_eq!(joined(&err), vec![inside.to_string()], "{}", mode);
+        let (rc, err, _) = hr_ir(&d, main, &[mode, "--host-receive=$0-freq"]);
+        assert_eq!(rc, 0, "{}: {}", mode, err);
+        assert_eq!(
+            joined(&err),
+            vec![
+                inside.to_string(),
+                "hr.pd: warning: --host-receive '$0-freq' is not used: no receive of the patch has this name \
+                 [-Wunused-host-receive]"
+                    .to_string()
+            ],
+            "{}",
+            mode
+        );
+        let (rc, err, ir) = hr_ir(&d, main, &[mode, "--host-receive=1002-freq"]);
+        assert_eq!((rc, err.as_str()), (0, ""), "{}", mode);
+        assert!(
+            hr_target(&ir, "1002-freq") && hr_entry(&ir, "1002-freq"),
+            "{}",
+            mode
+        );
+    }
+}
+
 /// A `--host-receive` name no receive of the patch uses warns once, in command-line order; `-Wno-` and `-Werror=` apply to
 /// both host-receive warnings.
 #[test]

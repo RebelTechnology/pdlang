@@ -1199,7 +1199,61 @@ pub(crate) fn from_warning(
             }
         }
     }
-    user_boxes(d, at, placed)
+    let d = user_boxes(d, at, placed);
+    match node.and_then(|n| at.places.get(&n)) {
+        Some(p) if w.name == pdlang_control::control::warn::UNEXPOSED_RECEIVE => {
+            written_receive(d, raw, p)
+        }
+        _ => d,
+    }
+}
+
+/// An `unexposed-receive` warning `d` (lowering text `raw`) on receive box `p` whose name is written with `$0`: on the
+/// root file's canvases its `--host-receive=` suggestion names the receive as written, shell-quoted
+/// (`--host-receive='$0-freq'`, which the option reads with the root canvas's `$0`); inside an abstraction instance,
+/// where `$0` is the instance's own number, the suggestion keeps the number and a note says why.
+fn written_receive(mut d: Diagnostic, raw: &str, p: &Place) -> Diagnostic {
+    let Some(name) = captures(raw, "receive '", "'") else {
+        return d;
+    };
+    let written = match p.text.split_whitespace().collect::<Vec<_>>().as_slice() {
+        [cls, nm, ..] if matches!(*cls, "r" | "receive") => nm.replace("\\$", "$"),
+        _ => return d,
+    };
+    if !written.contains("$0") {
+        return d;
+    }
+    let suggested = format!("--host-receive={} to expose it", name);
+    if p.instances.is_empty() {
+        // The name the option matches for the written one; the suggestion changes only when it is this receive's.
+        let matched = pdlang_control::control::with_host_receives(
+            Some(vec![written.clone()]),
+            pdlang_control::control::host_receives,
+        );
+        if matched.as_deref() == Some(std::slice::from_ref(&name)) {
+            d.message = d.message.replace(
+                &suggested,
+                &format!("--host-receive='{}' to expose it", written),
+            );
+        }
+        return d;
+    }
+    if !d.message.contains(&suggested) {
+        return d;
+    }
+    let zero = written
+        .split_once("$0")
+        .and_then(|(pre, _)| name.strip_prefix(pre))
+        .map(|r| r.chars().take_while(char::is_ascii_digit).collect::<String>())
+        .filter(|z| !z.is_empty() && written.replace("$0", z) == name);
+    match zero {
+        Some(z) => d.note(format!(
+            "`$0` is {} in this abstraction instance (each instance has its own): --host-receive names this \
+             receive by its number; a `$0` name is the root canvas's",
+            z
+        )),
+        None => d,
+    }
 }
 
 #[cfg(test)]

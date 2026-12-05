@@ -400,12 +400,18 @@ pub enum Failure<E> {
 }
 
 /// One `unused-host-receive` warning per `--host-receive` name (first mention, command-line order) that no receive of `patch`
-/// uses, a GUI's receive name included.
+/// uses, a GUI's receive name included. A name is matched as the control layer matches it (a `$0` in it read as the root
+/// canvas's, `with_host_receives`) and named in the warning as the user wrote it.
 fn warn_unused_host_receives(patch: &Patch, names: &[String]) {
     let used = pdlang_control::control::recv_names(&pdlang_control::control::desugar_gui(patch));
+    let matched: Vec<String> = pdlang_control::control::with_host_receives(
+        Some(names.to_vec()),
+        pdlang_control::control::host_receives,
+    )
+    .unwrap_or_default();
     let mut seen: Vec<&String> = Vec::new();
-    for nm in names {
-        if used.contains(nm) || seen.contains(&nm) {
+    for (nm, m) in names.iter().zip(&matched) {
+        if used.contains(m) || seen.contains(&nm) {
             continue;
         }
         seen.push(nm);
