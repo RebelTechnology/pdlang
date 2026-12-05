@@ -40,7 +40,14 @@ msgloop-polybare-libpd msgloop-polybare-pdlang: golden/libpd/msgloop-polybare.ou
 # counter, `random`'s seed and the table, while `[r ck]` starts a `[metro 10]` into a `[pipe 35]` that keeps
 # messages pending; host floats into `[r rd @hv_param 0 7 0]` read the table back. The timing rules see the cells the
 # loop writes as unknown, and the pipe's bound reads none of them, so the pd modes build it as without the loop.
-# hvcc mode refuses the patch (the `until` unrolled past the queue's depth), so it has no `-hvcc` row.
+# hvcc mode expands `until` into hvcc's `libs/pd/until.pd`, a `[spigot]` recursion it builds as the same counted loop.
+# Its row is msgloop-until8hv-hvcc: the same patch with `[r go]` and `[r ck]` as `@hv_param` receives, the only
+# receives hvcc's build takes host events into (adding them to msgloop-until8.pd would change its pd-mode rows'
+# parameter table).
+
+msgloop-until8hv-hvcc: golden/hvcc/msgloop-until8hv.out
+	exact $@ $^
+	trace $@ $^
 
 msgloop-until8-libpd msgloop-until8-pdlang: golden/libpd/msgloop-until8.out
 	exact $@ $^
@@ -56,10 +63,20 @@ msgloop-until8-libpd msgloop-until8-pdlang: golden/libpd/msgloop-until8.out
 # `[>= 3]`. msgloop-tgl (Randelope.pd's `[pd sample&hold]`): a gate into a toggle starts `[metro 1]`, whose first
 # tick sends `[s pstop]` back into the toggle through a counter that is always 0, so the toggle's second entry stops
 # the metro: one tick per gate. msgloop-ureent: a counted `until` (3) whose body sends `[2(` into its left inlet
-# while it runs; Pd's nested `until_float` replaces the count, so it prints 0 1 2 3 4. hvcc mode refuses all four
-# (the loop unrolled past the queue's depth), so they have no `-hvcc` rows.
+# while it runs; Pd's nested `until_float` replaces the count, so it prints 0 1 2 3 4. hvcc mode builds the same
+# procedures from hvcc's own `metro.pd`, `tgl.pd` and `until.pd`, as hvcc's C runs them (each outlet a direct call,
+# so a re-entry is a nested call): the `-hvcc` rows are judged against hvcc's C, which prints `5` and `4` at
+# msgloop-karl's first reset tick where Pd prints `0`, `1` and `4`.
+
+msgloop-karl-hvcc: golden/hvcc/msgloop-karl.out
+	exact $@ $^
+	trace $@ $^
 
 msgloop-karl-libpd msgloop-karl-pdlang: golden/libpd/msgloop-karl.out
+	exact $@ $^
+	trace $@ $^
+
+msgloop-karlk-hvcc: golden/hvcc/msgloop-karlk.out
 	exact $@ $^
 	trace $@ $^
 
@@ -67,7 +84,15 @@ msgloop-karlk-libpd msgloop-karlk-pdlang: golden/libpd/msgloop-karlk.out
 	exact $@ $^
 	trace $@ $^
 
+msgloop-tgl-hvcc: golden/hvcc/msgloop-tgl.out
+	exact $@ $^
+	trace $@ $^
+
 msgloop-tgl-libpd msgloop-tgl-pdlang: golden/libpd/msgloop-tgl.out
+	exact $@ $^
+	trace $@ $^
+
+msgloop-ureent-hvcc: golden/hvcc/msgloop-ureent.out
 	exact $@ $^
 	trace $@ $^
 

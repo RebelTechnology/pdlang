@@ -61,25 +61,27 @@ pub(super) fn sched_count(body: &[QStmt], x: u32) -> u32 {
 /// ([`super::build_queue::bq_finish`], `pend_walk_cap`) counts `Sched`s per delay and a run-time trip count has no
 /// finite bound, so a loop body is accepted only when every iteration ends with at most one message of each delay
 /// it schedules pending, whatever was pending before: the **one-slot rule**. Then any number of iterations leaves
-/// what one iteration leaves (or, run zero times, what was there), and one walk of the body bounds them all.
+/// what one iteration leaves (or, run zero times, what was there), and one walk of the body bounds them all. A
+/// procedure's body ([`QStmt::Reentrant`]) is also accepted when it is inside the rule read from where it is
+/// entered ([`reentrant_body_one_slot`]).
 pub(super) fn bounds_loop_refusal(body: &[QStmt]) -> Option<String> {
-    any_loop_body(body, &loop_body_queues).then(|| {
+    /// Does some loop or procedure in `body` (through `If` arms, nested loops and external arms) fall outside the
+    /// rule?
+    fn bad(body: &[QStmt]) -> bool {
+        body.iter().any(|s| match s {
+            QStmt::Loop { body: b, .. } => loop_body_queues(b) || bad(b),
+            QStmt::Reentrant { body: b, .. } => {
+                (loop_body_queues(b) && !reentrant_body_one_slot(b)) || bad(b)
+            }
+            QStmt::If(_, a, b) => bad(a) || bad(b),
+            QStmt::ExtCall { arms, .. } => arms.iter().any(|a| bad(&a.body)),
+            _ => false,
+        })
+    }
+    bad(body).then(|| {
         super::sim::loop_analysis_refusal(
             "pending-slot bound (how many messages each delay keeps pending)",
         )
-    })
-}
-
-/// Does some [`QStmt::Loop`] or [`QStmt::Reentrant`] (a body run a run-time number of times, each nested run whole)
-/// in `body` (through `If` arms and nested loops) have a body for which `f` holds?
-pub(super) fn any_loop_body(body: &[QStmt], f: &dyn Fn(&[QStmt]) -> bool) -> bool {
-    body.iter().any(|s| match s {
-        QStmt::Loop { body: b, .. } | QStmt::Reentrant { body: b, .. } => {
-            f(b) || any_loop_body(b, f)
-        }
-        QStmt::If(_, a, b) => any_loop_body(a, f) || any_loop_body(b, f),
-        QStmt::ExtCall { arms, .. } => arms.iter().any(|a| any_loop_body(&a.body, f)),
-        _ => false,
     })
 }
 
@@ -110,55 +112,123 @@ pub(super) fn any_ext_arm(body: &[QStmt], f: &dyn Fn(&[QStmt]) -> bool) -> bool 
 /// a `Flush` (it dispatches every pending message from inside the loop), a `Call` and an `ExtCall` (bodies this rule
 /// does not walk). How the timing rules read the cells a loop writes: [`loop_cells_unknown`].
 fn loop_body_queues(body: &[QStmt]) -> bool {
-    fn bad_stmt(body: &[QStmt]) -> bool {
-        body.iter().any(|s| match s {
-            QStmt::If(_, a, b) => bad_stmt(a) || bad_stmt(b),
-            QStmt::Loop { body, .. } | QStmt::Reentrant { body, .. } => bad_stmt(body),
-            QStmt::Flush(_) | QStmt::Call { .. } | QStmt::ExtCall { .. } => true,
-            QStmt::Let(..)
-            | QStmt::Store(..)
-            | QStmt::StoreAt { .. }
-            | QStmt::Fill { .. }
-            | QStmt::SetBits { .. }
-            | QStmt::PdSeed { .. }
-            | QStmt::HvPhase { .. }
-            | QStmt::SetInc { .. }
-            | QStmt::Print { .. }
-            | QStmt::HostSend { .. }
-            | QStmt::PdVline { .. }
-            | QStmt::Recur(_)
-            | QStmt::CallSelf { .. }
-            | QStmt::Sched { .. }
-            | QStmt::Clear(_)
-            | QStmt::SetMs { .. }
-            | QStmt::SetSamples { .. }
-            | QStmt::LineSet { .. }
-            | QStmt::LineStop(_)
-            | QStmt::PdTimerSet(_)
-            | QStmt::PdLineRamp { .. }
-            | QStmt::PdLineInv(_)
-            | QStmt::PdLineStop(_) => false,
-        })
-    }
-    fn scheds(body: &[QStmt], out: &mut Vec<u32>) {
-        for s in body {
-            match s {
-                QStmt::Sched { delay, .. } if !out.contains(delay) => out.push(*delay),
-                QStmt::If(_, a, b) => {
-                    scheds(a, out);
-                    scheds(b, out);
-                }
-                QStmt::Loop { body, .. } | QStmt::Reentrant { body, .. } => scheds(body, out),
-                _ => {}
-            }
-        }
-    }
     if bad_stmt(body) {
         return true;
     }
     let mut ds = Vec::new();
     scheds(body, &mut ds);
     ds.into_iter().any(|d| slot_walk(body, d, false).is_none())
+}
+
+/// Does `body` (through `If` arms, loops and procedures) hold a statement the one-slot rule refuses whatever came
+/// before it: a `Flush`, a `Call` or an `ExtCall` ([`loop_body_queues`])?
+fn bad_stmt(body: &[QStmt]) -> bool {
+    body.iter().any(|s| match s {
+        QStmt::If(_, a, b) => bad_stmt(a) || bad_stmt(b),
+        QStmt::Loop { body, .. } | QStmt::Reentrant { body, .. } => bad_stmt(body),
+        QStmt::Flush(_) | QStmt::Call { .. } | QStmt::ExtCall { .. } => true,
+        QStmt::Let(..)
+        | QStmt::Store(..)
+        | QStmt::StoreAt { .. }
+        | QStmt::Fill { .. }
+        | QStmt::SetBits { .. }
+        | QStmt::PdSeed { .. }
+        | QStmt::HvPhase { .. }
+        | QStmt::SetInc { .. }
+        | QStmt::Print { .. }
+        | QStmt::HostSend { .. }
+        | QStmt::PdVline { .. }
+        | QStmt::Recur(_)
+        | QStmt::CallSelf { .. }
+        | QStmt::Sched { .. }
+        | QStmt::Clear(_)
+        | QStmt::SetMs { .. }
+        | QStmt::SetSamples { .. }
+        | QStmt::LineSet { .. }
+        | QStmt::LineStop(_)
+        | QStmt::PdTimerSet(_)
+        | QStmt::PdLineRamp { .. }
+        | QStmt::PdLineInv(_)
+        | QStmt::PdLineStop(_) => false,
+    })
+}
+
+/// The delays `body` (through `If` arms, loops and procedures) schedules on, each once.
+fn scheds(body: &[QStmt], out: &mut Vec<u32>) {
+    for s in body {
+        match s {
+            QStmt::Sched { delay, .. } if !out.contains(delay) => out.push(*delay),
+            QStmt::If(_, a, b) => {
+                scheds(a, out);
+                scheds(b, out);
+            }
+            QStmt::Loop { body, .. } | QStmt::Reentrant { body, .. } => scheds(body, out),
+            _ => {}
+        }
+    }
+}
+
+/// Is the body of a procedure ([`QStmt::Reentrant`]) inside the one-slot rule, read from where it is entered
+/// ([`entry_walk`])? Its first run is entered from the code before it, and a `Sched(d)` it makes before any
+/// `Clear(d)` adds one message to what that code left pending, as the same statement outside a procedure does (the
+/// pending-slot walk, `qsim::pend_walk_cap`, counts it there). Each nested run (a `CallSelf`) must then be entered
+/// with nothing of `d` pending (a `Clear(d)` and no `Sched(d)` since): it leaves at most one message, and no `Sched(d)`
+/// may follow it uncovered. hvcc's `metro.pd` is such a header: its `[t a a]` schedules the next tick before it
+/// outputs, and the tick's chain re-enters it through the metro's `clear` (`[pd lark]`'s restart).
+fn reentrant_body_one_slot(body: &[QStmt]) -> bool {
+    if bad_stmt(body) {
+        return false;
+    }
+    let mut ds = Vec::new();
+    scheds(body, &mut ds);
+    ds.into_iter().all(|d| {
+        slot_walk(body, d, false).is_some() || entry_walk(body, d, SlotSt::Entry).is_some()
+    })
+}
+
+/// The state of one delay's slot along an [`entry_walk`]: ordered, a join is the larger.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum SlotSt {
+    /// Nothing of the delay is pending (a `Clear` and no `Sched` since).
+    Clear,
+    /// What the code before the procedure left pending, nothing added since.
+    Entry,
+    /// One message more than at a `Clear` or at the entry, or what a nested run left: no `Sched` may follow uncovered.
+    Added,
+}
+
+/// The walk of [`reentrant_body_one_slot`] for delay `d` from `st`: the state at the end, or `None` when a `Sched(d)`
+/// follows an `Added` state, a `CallSelf` is reached with something of `d` possibly pending, or the body holds a
+/// statement the one-slot rule refuses. A nested loop or procedure runs zero or more times: walked to a fixed point.
+fn entry_walk(body: &[QStmt], d: u32, mut st: SlotSt) -> Option<SlotSt> {
+    for s in body {
+        match s {
+            QStmt::Clear(e) if *e == d => st = SlotSt::Clear,
+            QStmt::Sched { delay, .. } if *delay == d => {
+                if st == SlotSt::Added {
+                    return None;
+                }
+                st = SlotSt::Added;
+            }
+            QStmt::If(_, a, b) => st = entry_walk(a, d, st)?.max(entry_walk(b, d, st)?),
+            QStmt::Loop { body, .. } | QStmt::Reentrant { body, .. } => loop {
+                let j = st.max(entry_walk(body, d, st)?);
+                if j == st {
+                    break;
+                }
+                st = j;
+            },
+            QStmt::CallSelf { .. } => {
+                if st != SlotSt::Clear {
+                    return None;
+                }
+                st = SlotSt::Added;
+            }
+            QStmt::Flush(_) | QStmt::Call { .. } | QStmt::ExtCall { .. } => return None,
+            _ => {}
+        }
+    }
+    Some(st)
 }
 
 /// The one-slot walk of delay `d` over `body`: is every `Sched(d)` preceded on its path by a `Clear(d)` with no
