@@ -5506,3 +5506,42 @@ comes before the cause in Karl, the order c143ac60 asks to reverse.
 - **A bang into an `until` nothing stops:** derived (100.3: the f32 count sticks at -16777216, an endless loop;
   Pd's about 2^32 iterations), not run. Settled by S6's refusal.
 - **hvcc mode's `until` internal error:** not touched here.
+
+## 101. A name bound by a table and receives, libpd / pdlang mode (G6)
+
+Pd 0.56-5 keeps one bind list per name (`pd_bind`, `src/m_pd.c` at f009fd8d 129-158): a new binding goes at its
+head, and `bindlist_list` / `bindlist_anything` (101-115) deliver from the head, so the object bound last gets a
+message first. A `table` / `array define` binds its name when its box is created (`table_donew`, `src/g_array.c`
+1249), an `#X array` when its record is read inside its graph (180, 349, 508), a `receive` when it is created
+(`src/x_connective.c` 352). So a message sent to a name that a table and receives share (a `;` part, `[s NAME]`,
+`[send NAME]`) reaches the receives created
+after the table, then the table's `garray` method (section 91: a list's `garray_list`, `const`), then the receives
+created before it. A float, a bang or a symbol writes nothing (`garray_list`, 1072-1095, returns on fewer than two
+atoms; `pd_defaultfloat` / `pd_defaultbang` call it with one or none), so only the receives see it.
+
+1. **The table's place** (`plan.rs` `pd_table_bind_serial`): a `table NAME` / `array define NAME` box's creation
+   serial (`pd_bind_serial`, the creation order the receives' bus order already follows). An `#X array`
+   has no node; its graph canvas's box takes its serial at the graph's `#X restore`, just after the array, and a graph
+   holds no other box, so that serial orders the array against every receive. `Patch::arrays` holds no canvas, so an
+   array is matched to its graph by order: the root file's sub-canvases that created no box (no node and no
+   `Patch::nesting` entry in their range; a later pass that drops a box keeps its `nesting` entry, as MelSputter's
+   emptied `[pd dbl-pipe]` showed), in canvas-id (header) order, one array each.
+2. **The split** (`plan.rs` `pd_table_bind_split`): how many of the name's receivers, in bus order (newest first),
+   were created after the table. The run-time queue (`qsim.rs` `send_to_name`, each receive keyed at its expansion's
+   user object as the bus sort is) and the static schedule (`sim.rs`, the `s` arm) emit those receivers, then the
+   table's write by the rules of section 91 (unchanged: a loadbang list of constants folds into the
+   table, a list into run-time cells writes them, `const`), then the rest.
+3. **A read before a fold.** A receive that runs before a loadbang list's fold and reads the table with a constant
+   index reads the contents as they are then (`qsim.rs` `pd_tab_q_at`: while the loadbang chain is generated, a
+   list-filled table's constant read is the current contents, not the run-time copy), so the later fold does not
+   change what it saw. A read with a run-time index there still takes the run-time copy and refuses the later fold
+   (`PD_TABLIST_READ_REFUSAL`).
+4. **Still refused** (`PD_TABLIST_ORDER_REFUSAL`): a write to a shared name whose table's place is not known, an
+   `#X array` the order match cannot place (a graph of two arrays, an empty `[pd]` sub-patch beside it, a patch read
+   flat). hvcc mode is unchanged (its `table` has no receiver).
+5. **Tests.** `control/tabbind_tests.rs` (both orders at load and at run time on the reference machine, a float, the
+   array's place, the refused shape); the suite's `tests/cases/tabbind.mk`: load-time lists in both creation orders
+   (`tabbind-loadfold` is MelSputter.pd's folded shape), run-time lists into cells, run-time floats and a bang, two
+   receives around a table, each exact and trace line-exact vs libpd in both pd modes. A signal reader (`tabread~`)
+   over a table only lists write is not lowered (the lowering's rule), so the rows that play the table make it cells
+   with an unfed `[const 0(` into the same send.

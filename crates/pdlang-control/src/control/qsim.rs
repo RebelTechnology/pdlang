@@ -6634,8 +6634,8 @@ impl<'a> QSim<'a> {
             return self.emit(node, 0, &[QAtom::F(v)], out, depth);
         }
         // A table only a loadbang list fills (cycle 122's `garray_list` fold: `s NAME` / `; NAME ...`) reads its
-        // folded contents, as master's spliced hvcc `tabread` did; the read registers it (`tab_idx`), so a list
-        // written after it is refused (PD_TABLIST_READ_REFUSAL).
+        // folded contents, as master's spliced hvcc `tabread` did; a read of the run-time copy registers it
+        // (`tab_idx`), so a list written after it is refused (PD_TABLIST_READ_REFUSAL).
         let (data, folded) = match pd_table_contents(self.p, n, &t) {
             Ok(d) => (d, false),
             Err(w) => match self.tab_defs.get(&t) {
