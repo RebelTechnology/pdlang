@@ -455,8 +455,7 @@ p61b_adc_var_binop-hvcc	refused	hvcc mode refuses a `print` reached from a sched
 r62_01_passthru_zero-hvcc	refused	hvcc mode refuses a signal sub-patch whose `inlet~` / `outlet~` hvcc fills with its zero buffer or a message through one, which pdlang does not lower	docs/DESIGN-control-runtime.md
 r62_02_empty_outlet-hvcc	refused	hvcc mode refuses a signal sub-patch whose `inlet~` / `outlet~` hvcc fills with its zero buffer or a message through one, which pdlang does not lower	docs/DESIGN-control-runtime.md
 r62_03_msg_into_inlet-hvcc	refused	hvcc mode refuses a signal sub-patch whose `inlet~` / `outlet~` hvcc fills with its zero buffer or a message through one, which pdlang does not lower	docs/DESIGN-control-runtime.md
-e71a_lone_symbol_into_delay-hvcc	refused	hvcc mode refuses a static symbol message or root and sub-patch signal sends whose order hvcc sets and pdlang does not model	docs/DESIGN-control-runtime.md
-e71b_sr_root_and_sub-hvcc	refused	hvcc mode refuses a static symbol message or root and sub-patch signal sends whose order hvcc sets and pdlang does not model	docs/DESIGN-control-runtime.md
+e71a_lone_symbol_into_delay-hvcc	refused	hvcc mode refuses a static symbol message	docs/DESIGN-control-runtime.md
 e72b_trigger_s_into_float-hvcc	refused	hvcc mode refuses a trigger `s` or a symbol into `f` on the run-time queue	docs/DESIGN-control-runtime.md
 e72c_pack_symbol_left_into_float-hvcc	refused	hvcc mode refuses a trigger `s` or a symbol into `f` on the run-time queue	docs/DESIGN-control-runtime.md
 e73b_queue_set_other_table-hvcc	refused	hvcc mode refuses a run-time queue shape pdlang does not lower (a `set` into another table from the queue)	docs/DESIGN-control-runtime.md
