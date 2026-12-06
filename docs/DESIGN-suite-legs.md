@@ -857,7 +857,7 @@ this section (the Worker's evidence dir: `census.py`, `census.out`). Its totals 
 | Read by | Entries | Files (`.pd`) | Class | What the suite lacks |
 |---|---|---|---|---|
 | a leg of `full` | 42: 34 corpus entries through `corpus.txt` / `corpus-negative.txt` (`cfilt-cycle31`, `control-model-cycle33`, `ctlbinop-cycle40`, `ctlcorpus-cycle36`, `ctlmsg-cycle41`, `dacargs-cycle36`, `delay-cycle32`, `delsr-cycle96`, `gate36-cycle37`, `hvorder-cycle300`, the 14 `judge-probes-cycle29`-`42` and `-72` read by the corpora, `log2-cycle41`, `oscsig-cycle42`, `outfix-cycle34`, `polycount-cycle223`, `print-cycle39`, `shimlog2-cycle40`, `sigbr-cycle38`, `sigsub-cycle62`, `simvalue-cycle285`, `vd-cycle33`); FascinationMachine's events (`fm6`, `fm8`, `fm9`, `fm10`, `fm12`: `ci/run.sh:1116-1118`; `fm1-cycle65`: `fm_report.py:45`, the `fm` tier's default); `extpath-cycle287` (`tests/cases/extpath.mk:16`, `EXT_PATH` descriptors); `inexact` (`leg.py:687`, its patch limits and fixtures) | 669 (364) | corpus rows and leg inputs: may stay; `ctlcorpus-cycle36` and `gate36-cycle37` are read only through `corpus-negative.txt` (Q3) | none |
-| unit tests (`cargo test`) | 55 (e.g. `badconn-cycle166` `pdtree.rs:2121`, `binop-cycle92`, `fm7-cycle71`, `hvir`, `midiin-cycle54`, the 5 `pdlang_render*` refs `render_refs_tests.rs:104-135`, `soundfiler-embed`, `vreadseed`; the full list: `census.out`), and 5 found since: `timedmodel-cycle44`, `judge-probes-cycle44` (step 12), `ctltimed-cycle45` (`timed_tests.rs:175-387`, a path joined in code), `judge-probes-cycle106` (`pdpipe_cycle108_tests.rs:89`) (step 10), `pdpipe-cycle108` (`pdpipe_cycle108_tests.rs:114-248`, step 11) | 868 (459), and 71 (41) | unit-test fixtures of `quick`: not a harness checker's probes; under Q5 they move to `crates/*/testdata/` (step 17 moved 17 of them, step 18 the 5 refs and 7 more, step 19 15 more, step 20 5 more; step 21 moved the 48 `harness/forms/probes/` fixtures, outside this table, the same way) | none (Q5 decided) |
+| unit tests (`cargo test`) | 55 (e.g. `badconn-cycle166` `pdtree.rs:2121`, `binop-cycle92`, `fm7-cycle71`, `hvir`, `midiin-cycle54`, the 5 `pdlang_render*` refs `render_refs_tests.rs:104-135`, `soundfiler-embed`, `vreadseed`; the full list: `census.out`), and 5 found since: `timedmodel-cycle44`, `judge-probes-cycle44` (step 12), `ctltimed-cycle45` (`timed_tests.rs:175-387`, a path joined in code), `judge-probes-cycle106` (`pdpipe_cycle108_tests.rs:89`) (step 10), `pdpipe-cycle108` (`pdpipe_cycle108_tests.rs:114-248`, step 11) | 868 (459), and 71 (41) | unit-test fixtures of `quick`: not a harness checker's probes; under Q5 they move to `crates/*/testdata/` (step 17 moved 17 of them, step 18 the 5 refs and 7 more, step 19 15 more, step 20 5 more, step 22 9 more; step 21 moved the 48 `harness/forms/probes/` fixtures, outside this table, the same way) | none (Q5 decided) |
 | a self-test | 4: `aeabi-census`, `loop-census` (`test_aeabi_census.py:25`, `:277`), `plibtrace-cycle155` (`test_plibpd.py:299`), `vfma-cycle91` (`test_sweep_fma.py:27`), and `externals-desc` (`test_ext_descgen.py:21`, found by step 10) | 23, and 4 | fixtures of runners that stay: stay | none |
 | a tier outside `full` | step 12 removed `model` and its 4 entries (2 deleted, 2 unit-test fixtures above); found by step 10: `judge-probes-cycle98`, `-102` (`harness/pdref-rows.txt:10-23`, the `pdref` tier's `--rows` example) | 14 (12) | probes of a report-only tier: stay with `pdref-rows.txt` | none |
 | a generator of a pasted table | `abstractions-cycle48`: `gen_libcost.py` and its output `libcost.rs.txt` (the table at `pdtree.rs:774-781`; the rest of the entry went with step 10) | 2 | a tool: moved beside its table, to `crates/pdlang-front/testdata/` (step 18) | none |
@@ -892,7 +892,8 @@ this section (the Worker's evidence dir: `census.py`, `census.out`). Its totals 
   of the crate whose tests read it (an entry two crates read: the lower of front < control < codegen < driver, the
   other reading it through `/../<crate>/testdata/`), and `AGENTS.md` / `CONTRIBUTING.md` say so. Step 17 is the first
   move, step 18 the second (the render-ABI refs and seven more entries), step 19 the third (fifteen more entries),
-  step 20 the fourth (the five entries step 19 left), step 21 the fifth (the 48 `forms/probes/` files).
+  step 20 the fourth (the five entries step 19 left), step 21 the fifth (the 48 `forms/probes/` files), step 22
+  the sixth (nine entries only comments in the suite's `.mk` files named besides their unit tests).
 
 ### 7.5 The steps
 
@@ -1280,6 +1281,35 @@ after `CARGO_MANIFEST_DIR` is crate-relative, every other mention repo-relative;
 Left for later steps: the entries a harness runner, corpus, baseline, `ci/` or `tests/` file or another entry
 reads (the census's `RUNNER` class, e.g. `binop-cycle92`, `midiin-cycle54`: they stay or move with their runner).
 
+#### Step 22: unit-fixtures (under Q5, part 6: the `RUNNER` entries only comments named) -- built
+
+Built: 9 entries (213 files) of the census's `RUNNER` class that no runner reads, moved with `git mv`, name and
+inner layout kept: their only mentions outside the unit tests that read them were comments (`tests/cases/hvfsig.mk`,
+`hvfctl.mk`), the `init-cycle85` scripts' method citations and docs. `crates/pdlang-codegen/testdata/`
+`binop-cycle92` (39 files; `lower/binop_cycle92_tests.rs`, `lower/passes_cycle158_tests.rs`'s carrier dirs),
+`cycbit-cycle91` (17; `lower/cycbit_cycle91_tests.rs`, the carrier dirs), `delay-cycle86` (19;
+`lower/inletzero_cycle86_tests.rs`), `delfan-cycle95` (15; `lower/delay/fanin_cycle95_tests.rs`), `fma-cycle98`
+(39; `lower/fma_cycle98_tests.rs`), `pow-cycle99` (28; `lower/pow_cycle99_tests.rs`), `dac-cycle84` (35;
+`lower/multi_dac_cycle84_tests.rs`, quoted by `lower/threshold_env_cycle84_tests.rs`); `crates/pdlang-control/testdata/`
+`binsc-cycle99` (12; `control/binsc_cycle99_tests.rs`); `crates/pdlang-front/testdata/` `sublets-cycle101` (9;
+`pdtree.rs`'s `sublets101_tests`). One transform script rewrote every mention: a string the `Path::join` load
+helpers join to the repository root is `concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/<entry>/...")`, a
+`"{}/harness/testdata/..."` with `CARGO_MANIFEST_DIR/../..` joins the crate's `CARGO_MANIFEST_DIR`, an
+`include_str!` is relative to its source file; the helpers that join with `format!("{}/{}", root, rel)` (an
+absolute path would not survive it: `fma_cycle98_tests.rs`'s `probe`, `pow_cycle99_tests.rs` and
+`multi_dac_cycle84_tests.rs`'s `load_in`) and the carrier dirs (beside the repo-relative `init-cycle85/ctl`) take
+the repo-relative `crates/pdlang-codegen/testdata/<entry>`, as every other mention does (comments, docs, the moved
+scripts' usage lines); the moved Python scripts that found the repository root or `harness/` by depth take one
+level more. History citations `<commit>:harness/...` and bare entry names (`quotes dac-cycle84 M19`) stay. The 174
+moved `probes/*.pd` stay `irdiff_mode.sh` rows through `crates/*/testdata/*/probes/*.pd`, under new keys (`tag=new`
+against a `--base-tree` before this step).
+
+Left for later steps: the 50 entries in `harness/testdata/` are the ones a runner, corpus, baseline or self-test
+really reads: 7.3's corpus and leg entries (`harness/corpus.txt`, `ci/run.sh`'s `fm*` events, `extpath-cycle287`,
+`inexact`), its self-test fixtures and `pdref` probes, and the `RUNNER` entries a harness runner reads beside its
+unit tests (`hvparam-cycle58`: `harness/param_vectors.py`; `midiin-cycle54`: `harness/midi_vectors.py`,
+`midi_hv_main.c`; `midiout-cycle55`: `harness/midi_out_hv_main.c`): they stay or move with their runner.
+
 ### 7.6 The end state
 
 When steps 8-16 are done (13-15 as Q3 and Q4 decide):
@@ -1304,7 +1334,8 @@ When steps 8-16 are done (13-15 as Q3 and Q4 decide):
   (`externals-desc` found by step 10), the 55 unit-test fixtures (Q5) and five more found by steps 12, 10 and 11
   (`timedmodel-cycle44`, `judge-probes-cycle44`, `ctltimed-cycle45`, `judge-probes-cycle106`, `pdpipe-cycle108`), the `pdref` tier's
   two probe entries (`judge-probes-cycle98`, `-102`); under Q5 the unit-test fixtures leave it (steps 17-20 moved 44
-  entries and the render-ABI refs to `crates/*/testdata/`; the `RUNNER` entries are left). No entry is read by
+  entries and the render-ABI refs to `crates/*/testdata/`, step 22 the nine `RUNNER` entries only comments named;
+  the `RUNNER` entries a runner reads are left). No entry is read by
   a document alone.
 
 Each may stay because it is an end-to-end run (or its runner, library or input) over the corpus, the Patch Library
