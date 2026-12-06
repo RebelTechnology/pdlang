@@ -5671,13 +5671,22 @@ impl<'a> QSim<'a> {
         match inlet {
             0 => {
                 let atoms: &[QAtom] = match msg {
-                    // `ft1` sent by name into the left inlet is `line_ft1` (`super::msg::pd_inlet_method`: no argument
-                    // is 0, a symbol one is Pd's "bad arguments", no call).
+                    // `ft1` sent by name into the left inlet is `line_ft1` (`super::msg::pd_inlet_method`: a float
+                    // first argument is the ramp time; no argument or a symbol one is Pd's "bad arguments" post, no
+                    // call).
                     [QAtom::Sym(s), rest @ ..] if s == "ft1" => {
                         let v = match rest.first() {
-                            None => QV::K(0.0),
                             Some(QAtom::F(v)) => v.clone(),
-                            Some(_) => return Ok(()),
+                            _ => {
+                                let post = QStmt::Print {
+                                    label: "error".to_string(),
+                                    atoms: super::msg::pd_badarg_words("line", "ft1")
+                                        .into_iter()
+                                        .map(QAtom::Sym)
+                                        .collect(),
+                                };
+                                return self.push(out, post);
+                            }
                         };
                         return self.pd_line_msg(n, node, c, 1, &[QAtom::F(v)], out, depth);
                     }

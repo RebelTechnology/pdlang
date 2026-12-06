@@ -276,10 +276,13 @@ fn queue_lib(name: &str) -> Option<&'static str> {
     })
 }
 
-/// Puts a `[route <sel>]` in front of template `t`'s left inlet: its match outlet goes where the right inlet goes
-/// (through a `[t f]` when `float`: `ft1` is `A_FLOAT`, so a lone `ft1` is 0 and further atoms are dropped, as
-/// Pd's `pd_typedmess`), its reject outlet where the left inlet went.
-fn pd_inlet_method_front(mut t: Tmpl, sel: &str, float: bool) -> Tmpl {
+/// Puts a `[route <sel>]` in front of template `t`'s left inlet, for a box of `class` whose further inlet's method
+/// `sel` is `A_FLOAT` (`super::msg::pd_inlet_method`); its reject outlet goes where the left inlet went. Its match
+/// outlet feeds a `[route float list]`: a float first argument (`ft1 30` is a float out of the `route`, `ft1 30 foo` a
+/// list) goes through a `[t f]` (further atoms dropped, as Pd's `pd_typedmess`) where the right inlet goes; no
+/// argument (a bang out of the `route`) or a symbol one (an anything) is Pd's `badarg` post through a message box
+/// and a `[print error]` ([`super::msg::pd_badarg_words`]), nothing sent.
+fn pd_inlet_method_front(mut t: Tmpl, class: &str, sel: &str) -> Tmpl {
     let port = |t: &Tmpl, j: usize| {
         t.objs
             .iter()
@@ -293,14 +296,25 @@ fn pd_inlet_method_front(mut t: Tmpl, sel: &str, float: bool) -> Tmpl {
         "route".to_string(),
         vec![Arg::Sym(sel.to_string())],
     ));
-    let hit = if float {
-        t.objs
-            .push(TObj::Obj("t".to_string(), vec![Arg::Sym("f".to_string())]));
-        t.conns.push((r, 0, r + 1, 0));
-        (r + 1, 0)
-    } else {
-        (r, 0)
-    };
+    // r + 1: `[route float list]`; r + 2: `[t f]`; r + 3: the post's message box; r + 4: `[print error]`.
+    t.objs.push(TObj::Obj(
+        "route".to_string(),
+        vec![Arg::Sym("float".to_string()), Arg::Sym("list".to_string())],
+    ));
+    t.objs
+        .push(TObj::Obj("t".to_string(), vec![Arg::Sym("f".to_string())]));
+    t.objs
+        .push(TObj::Msg(super::msg::pd_badarg_words(class, sel)));
+    t.objs.push(TObj::ObjBody(
+        "print".to_string(),
+        vec!["error".to_string()],
+    ));
+    t.conns.push((r, 0, r + 1, 0));
+    t.conns.push((r + 1, 0, r + 2, 0));
+    t.conns.push((r + 1, 1, r + 2, 0));
+    t.conns.push((r + 1, 2, r + 3, 0));
+    t.conns.push((r + 3, 0, r + 4, 0));
+    let hit = (r + 2, 0);
     let right: Vec<(usize, usize)> = t
         .conns
         .iter()
@@ -498,7 +512,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
         // `super::msg::pd_inlet_method`): sent into the left inlet it is that inlet's message.
         let t = match x.name.as_str() {
             _ if !(p.compat.follows_pd() && x.kind == NodeKind::Object) => t,
-            "delay" | "metro" => pd_inlet_method_front(t, "ft1", true),
+            "delay" | "metro" => pd_inlet_method_front(t, &x.name, "ft1"),
             // `line` and `timer` are one primitive each: `qsim.rs` reads the selector there.
             _ => t,
         };

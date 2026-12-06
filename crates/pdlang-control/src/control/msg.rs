@@ -905,14 +905,31 @@ pub(super) fn bng_names_empty(n: &Node) -> bool {
 /// further inlet of these classes is an `inlet_new(..., gensym("float" | "bang"), gensym("ft1" | "bang2"))`, so
 /// the class has the method itself and `[ft1 20(` into the left inlet is what `20` into the right inlet is:
 /// `delay` / `del` (`src/x_time.c:119`, the delay time), `metro` (`:203`, the period), `line` (`:332`, the ramp
-/// time), `timer` (`:390`, `bang2`: output the elapsed time). `ft1` is `A_FLOAT` (no argument is 0, further
-/// atoms are dropped); a symbol argument (Pd's "bad arguments" post) is not mapped.
+/// time), `timer` (`:390`, `bang2`: output the elapsed time). `ft1` is `A_FLOAT`: a float first argument is
+/// the inlet's float and further atoms are dropped; no argument or a symbol one is `pd_typedmess`'s `badarg`
+/// (`src/m_class.c:1113-1121`, `:1160-1162`): Pd's "bad arguments" post and no call.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum PdInletMethod {
     /// A float into inlet 1.
     Float(f32),
     /// A bang into inlet 1.
     Bang,
+    /// Pd's post ([`pd_badarg_words`]) and nothing sent.
+    BadArgs,
+}
+
+/// The words of Pd's `badarg` post (`src/m_class.c:1160-1162`) for method `sel` of a box of `class`: `bad arguments
+/// for message '<sel>' to object '<class>'`, the class's own name (`delay` for a `del` box, Pd's alias).
+pub(crate) fn pd_badarg_words(class: &str, sel: &str) -> Vec<String> {
+    let class = if class == "del" { "delay" } else { class };
+    let mut w: Vec<String> = ["bad", "arguments", "for", "message"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    w.push(format!("'{sel}'"));
+    w.extend(["to", "object"].iter().map(|s| s.to_string()));
+    w.push(format!("'{class}'"));
+    w
 }
 
 /// The further-inlet method a message `sel args` into the left inlet of a `class` names ([`PdInletMethod`]), with
@@ -924,9 +941,8 @@ pub(crate) fn pd_inlet_method(
 ) -> Option<PdInletMethod> {
     match (class, sel) {
         ("delay" | "del" | "metro" | "line", "ft1") => match arg0 {
-            None => Some(PdInletMethod::Float(0.0)),
             Some(Some(v)) => Some(PdInletMethod::Float(v)),
-            Some(None) => None,
+            None | Some(None) => Some(PdInletMethod::BadArgs),
         },
         ("timer", "bang2") => Some(PdInletMethod::Bang),
         _ => None,
@@ -961,8 +977,9 @@ pub(crate) fn pd_makenote_method(
     }
 }
 
-/// [`pd_inlet_method`] on a static-schedule message.
-pub(crate) fn pd_inlet_method_m(class: &str, msg: &[MAtom]) -> Option<MAtom> {
+/// [`pd_inlet_method`] on a static-schedule or timed-path message: `Ok` with the message for inlet 1, or `Err` with
+/// the words of Pd's post ([`pd_badarg_words`]) when nothing is sent.
+pub(crate) fn pd_inlet_method_m(class: &str, msg: &[MAtom]) -> Option<Result<MAtom, Vec<String>>> {
     let [MAtom::Sym(sel), rest @ ..] = msg else {
         return None;
     };
@@ -971,8 +988,9 @@ pub(crate) fn pd_inlet_method_m(class: &str, msg: &[MAtom]) -> Option<MAtom> {
         _ => None,
     });
     Some(match pd_inlet_method(class, sel, arg0)? {
-        PdInletMethod::Float(v) => MAtom::F(v),
-        PdInletMethod::Bang => MAtom::Bang,
+        PdInletMethod::Float(v) => Ok(MAtom::F(v)),
+        PdInletMethod::Bang => Ok(MAtom::Bang),
+        PdInletMethod::BadArgs => Err(pd_badarg_words(class, sel)),
     })
 }
 
