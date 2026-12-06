@@ -2055,3 +2055,7 @@ mod regionsr_tests;
 #[cfg(test)]
 #[path = "regionexpr_tests.rs"]
 mod regionexpr_tests;
+
+#[cfg(test)]
+#[path = "regionfilt_tests.rs"]
+mod regionfilt_tests;

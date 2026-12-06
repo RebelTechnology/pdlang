@@ -68,14 +68,14 @@ fn a_reblocking_subpatch_over_the_stateless_signal_classes_is_a_region() {
 
 #[test]
 fn a_reblocking_subpatch_over_another_signal_class_names_it() {
-    // The same canvas with a `lop~` in it: the first signal object outside the region's classes is named.
+    // The same canvas with a `print~` in it: the first signal object outside the region's classes is named.
     let base = pdlang_front::pdparse::SUB_BASE;
     let text = A.replace(
         "#X obj 10 60 outlet~;",
-        "#X obj 10 60 outlet~;\n#X obj 10 30 lop~ 100;",
+        "#X obj 10 60 outlet~;\n#X obj 10 30 print~ x;",
     );
     for mode in PD_MODES {
-        assert_block_refusal(&refusal(&text, mode), base + 3, "lop~", base + 2);
+        assert_block_refusal(&refusal(&text, mode), base + 3, "print~", base + 2);
     }
 }
 
@@ -106,11 +106,11 @@ fn a_signal_object_two_canvases_below_is_checked_against_the_region_classes() {
     // The inner canvas's `osc~` and `outlet~` are region classes: the nested plain canvas lowers as part of the region.
     for mode in PD_MODES {
         lower(E, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
-        let text = E.replace("osc~ 440", "lop~ 440");
+        let text = E.replace("osc~ 440;", "osc~ 440;\n#X obj 10 90 print~ x;");
         let e = refusal(&text, mode);
         assert!(e.contains("`block~` (node"), "{}", e);
         assert!(e.contains(BLOCK_REBLOCK_REFUSAL), "{}", e);
-        assert!(e.contains("`lop~` (node"), "{}", e);
+        assert!(e.contains("`print~` (node"), "{}", e);
         assert!(!e.contains("(node 0)"), "{}", e);
     }
 }
