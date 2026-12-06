@@ -2644,7 +2644,8 @@ pub fn pd_sendtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, Strin
 // Pd binds every `table` / `#X array` to its name, so a message sent there (a `;` part of a message box, `[s NAME]`,
 // `[send NAME]`) runs the `garray` method of its selector at message time (`src/g_array.c` at f009fd8d ~1382-1426).
 // `const [g]` (`garray_const` ~942) sets every point to `g` (0 with none); `normalize [f]` (`garray_normalize` ~1036)
-// scales every point by `f / max |point|` ([`pd_garray_normalize`]). In libpd / pdlang mode a table that a
+// scales every point by `f / max |point|` ([`pd_garray_normalize`]; `f` a constant or a message-time `$1`, 1 for
+// one of 0 or less). In libpd / pdlang mode a table that a
 // `[const ...(` or `[normalize ...(` message box sends to ([`pd_const_tables`]) is run-time queue cells, as a table a
 // control `tabwrite` writes ([`pd_mtab_init`]), and the queue runs the method on them when the message arrives
 // (`QStmt::Fill`, `QStmt::Normalize`); every other selector into a table something reads is refused by name
@@ -2814,12 +2815,12 @@ pub(crate) fn pd_garray_method_refusal(sel: &str, name: &str) -> String {
     )
 }
 
-/// The refusal of a `normalize` sent to table `name` (which something reads) whose factor is not one constant float:
-/// a run-time value (a `$1`), a symbol or a second atom.
+/// The refusal of a `normalize` sent to table `name` (which something reads) whose factor is not one float (a
+/// constant or a run-time value): a symbol or a second atom.
 pub(crate) fn pd_normalize_arg_refusal(name: &str) -> String {
     format!(
-        "a `normalize` message sent to table `{}` {} with a factor other than one constant float (a run-time value, \
-         a symbol, a second atom) is not lowered in libpd / pdlang mode",
+        "a `normalize` message sent to table `{}` {} with a factor other than one float (a symbol, a second atom) \
+         is not lowered in libpd / pdlang mode",
         name, PD_GARRAY_METHOD_WHY
     )
 }

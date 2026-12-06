@@ -235,7 +235,7 @@ fn a_load_time_normalize_scales_the_table_before_the_read() {
     }
 }
 
-/// A `normalize` whose factor is not one constant float (a symbol, a second atom) is refused by name; so is one into a
+/// A `normalize` whose factor is not one float (a symbol, a second atom) is refused by name; so is one into a
 /// table whose cells no `[normalize ...(` box writes (a `[r cc] -> [s tl]` relay).
 #[test]
 fn a_non_constant_normalize_factor_is_refused() {
@@ -244,7 +244,7 @@ fn a_non_constant_normalize_factor_is_refused() {
             let e = refusal(&plainr(&format!("\\; tl normalize {arg}")), m);
             assert!(
                 e.contains("a `normalize` message sent to table `tl`")
-                    && e.contains("with a factor other than one constant float")
+                    && e.contains("with a factor other than one float (a symbol, a second atom)")
                     && e.contains(PD_GARRAY_METHOD_WHY),
                 "{m:?} {arg}: {e}"
             );
@@ -266,6 +266,174 @@ fn a_non_constant_normalize_factor_is_refused() {
                 && e.contains(PD_GARRAY_METHOD_WHY),
             "{m:?}: {e}"
         );
+    }
+}
+
+/// The suite's run-time-factor shape (`tests/patches/garrrt/garrrt_host.pd` without its print): a 67-point `tq` read
+/// by `tabread4~`, and `[r nf]` into `msg`: `[; tq normalize $1(` (`relay` false) or `[normalize $1( -> [s tq]`
+/// (`relay` true). The suite's load-time `sinesum` is folded into the table's points by the lowering (codegen's
+/// `loadfix`), not by the control plan: here the table holds saved points (`#A`) of the same kind and the `sinesum`
+/// box is an idle `[0(`, so every box keeps its index.
+fn hostnorm(msg_relay: bool) -> String {
+    let pts: Vec<String> = (0..67)
+        .map(|i| format!("{}", (i as f32 * 0.37).sin() * 0.6 - 0.1))
+        .collect();
+    let head = format!(
+        "#N canvas 0 0 900 700 10;\n#X obj 20 20 loadbang;\n#X obj 20 50 t b b;\n\
+         #X msg 20 80 0;\n#X obj 20 110 phasor~ 220;\n\
+         #X obj 20 140 *~ 64;\n#X obj 20 170 +~ 1;\n#X obj 20 200 tabread4~ tq;\n#X obj 20 230 dac~;\n\
+         #N canvas 0 0 450 300 (subpatch) 0;\n#X array tq 67 float 1;\n#A 0 {};\n\
+         #X coords 0 1 67 -1 200 140 1 0 0;\n#X restore 20 260 graph;\n#X obj 20 290 r nf;\n",
+        pts.join(" ")
+    );
+    let wires = "#X connect 0 0 1 0;\n#X connect 1 1 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n\
+                 #X connect 5 0 6 0;\n#X connect 6 0 7 0;\n#X connect 6 0 7 1;\n#X connect 9 0 10 0;\n";
+    if msg_relay {
+        format!(
+            "{head}#X msg 20 320 normalize \\$1;\n#X obj 20 350 s tq;\n{wires}#X connect 10 0 11 0;\n"
+        )
+    } else {
+        format!("{head}#X msg 20 320 \\; tq normalize \\$1;\n{wires}")
+    }
+}
+
+/// Does `body` (through `If` arms) hold a `Normalize` whose factor is a run-time value?
+fn has_runtime_normalize(body: &[QStmt]) -> bool {
+    body.iter().any(|s| match s {
+        QStmt::Normalize { f: QV::L(_), .. } => true,
+        QStmt::If(_, a, b) => has_runtime_normalize(a) || has_runtime_normalize(b),
+        _ => false,
+    })
+}
+
+/// A `normalize $1` whose factor arrives at message time (a host float into `[r nf]`, sent by a `;` part or through an
+/// `[s tq]` relay) is a `Normalize` of the table's queue cells with a run-time factor; on the reference machine the
+/// floats 0.5, 2, 0 and -3 leave the cells Pd's `garray_normalize` gives (0 and -3 as factor 1), each applied to the
+/// points the one before left.
+#[test]
+fn a_run_time_normalize_factor_scales_at_message_time() {
+    for m in PD_MODES {
+        for relay in [false, true] {
+            let pd = hostnorm(relay);
+            let q = build(&pd, m)
+                .unwrap_or_else(|e| panic!("{m:?} relay={relay}: {e}"))
+                .expect("engaged")
+                .queue
+                .expect("a run-time queue plan");
+            assert!(
+                q.targets.iter().any(|t| has_runtime_normalize(&t.body))
+                    || q.procs.iter().any(|p| has_runtime_normalize(&p.body)),
+                "{m:?} relay={relay}: no Normalize with a run-time factor"
+            );
+            let &(_, base, len) = q
+                .mtabs
+                .iter()
+                .find(|(n, _, _)| n == "tq")
+                .expect("tq is queue cells");
+            assert_eq!(len, 67, "{m:?}");
+            let fs = [0.5f32, 2.0, 0.0, -3.0];
+            let mut events: Vec<HostEvent> = vec![Err(64)];
+            for f in fs {
+                events.push(Ok((hv_hash_str("nf"), 0.0, vec![f])));
+                events.push(Err(64));
+            }
+            // Each cell's value at the end of every 64-sample block: the load points, then after each float.
+            let cols: Vec<Vec<f32>> = (base..base + len)
+                .map(|c| {
+                    let (tr, _) = q.run_host_cell(48000.0, &events, c);
+                    (0..=fs.len()).map(|k| tr[k * 64 + 63]).collect()
+                })
+                .collect();
+            let mut want: Vec<f32> = cols.iter().map(|c| c[0]).collect();
+            assert!(want.iter().any(|v| *v != 0.0), "{m:?}: the sinesum points");
+            for (k, f) in fs.iter().enumerate() {
+                pd_garray_normalize(&mut want, *f);
+                let got: Vec<f32> = cols.iter().map(|c| c[k + 1]).collect();
+                assert_eq!(
+                    got.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                    want.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                    "{m:?} relay={relay} after {f}"
+                );
+            }
+        }
+    }
+}
+
+/// A host bang into `[r nf]` makes the box's `$1` Pd's out-of-range argument (`binbuf_eval`): the post
+/// `error: $1: argument number out of range`, then the factor 0, i.e. 1. A patch holding a literal `normalize bang`
+/// (Pd's "Bad arguments", no change) keeps the refusal, as do a second atom and a symbol factor.
+#[test]
+fn a_host_bang_normalizes_with_factor_one_after_pds_post() {
+    for m in PD_MODES {
+        for relay in [false, true] {
+            let pd = hostnorm(relay);
+            let q = build(&pd, m).unwrap().unwrap().queue.unwrap();
+            let &(_, base, len) = q.mtabs.iter().find(|(n, _, _)| n == "tq").unwrap();
+            let events: Vec<HostEvent> = vec![
+                Err(64),
+                Ok((hv_hash_str("nf"), 0.0, vec![0.25])),
+                Err(64),
+                Ok((hv_hash_str("nf"), 0.0, Vec::new())),
+                Err(64),
+            ];
+            let cols: Vec<[f32; 2]> = (base..base + len)
+                .map(|c| {
+                    let (tr, _) = q.run_host_cell(48000.0, &events, c);
+                    [tr[127], tr[191]]
+                })
+                .collect();
+            let mut want: Vec<f32> = cols.iter().map(|c| c[0]).collect();
+            pd_garray_normalize(&mut want, 1.0);
+            let got: Vec<f32> = cols.iter().map(|c| c[1]).collect();
+            assert_eq!(got, want, "{m:?} relay={relay}");
+            let prints: Vec<String> = q
+                .run_host(48000.0, &events)
+                .0
+                .into_iter()
+                .map(|(t, l, v)| {
+                    let a: Vec<String> = v
+                        .iter()
+                        .map(|x| match x {
+                            TVal::Bang => "bang".to_string(),
+                            TVal::F(f) => format!("{f}"),
+                            TVal::S(s) => s.clone(),
+                        })
+                        .collect();
+                    format!("{t} {l}: {}", a.join(" "))
+                })
+                .collect();
+            assert_eq!(
+                prints,
+                vec!["128 error: $1: argument number out of range".to_string()],
+                "{m:?} relay={relay}"
+            );
+        }
+    }
+}
+
+/// A run-time `normalize` with a second atom after its `$1`, a symbol factor or a literal `bang` keeps the factor
+/// refusal.
+#[test]
+fn a_run_time_normalize_with_two_atoms_is_refused() {
+    for m in PD_MODES {
+        // The literal box (node 11) is banged at load by the loadbang's trigger.
+        let lit = "#X msg 20 400 \\; tq normalize bang;\n#X connect 1 0 11 0;\n";
+        for (from, to) in [
+            ("normalize \\$1;", "normalize \\$1 2;".to_string()),
+            ("normalize \\$1;", "normalize foo;".to_string()),
+            (
+                "#X connect 9 0 10 0;\n",
+                format!("#X connect 9 0 10 0;\n{lit}"),
+            ),
+        ] {
+            let pd = hostnorm(false).replace(from, &to);
+            let e = refusal(&pd, m);
+            assert!(
+                e.contains("a `normalize` message sent to table `tq`")
+                    && e.contains("with a factor other than one float (a symbol, a second atom)"),
+                "{m:?} {to}: {e}"
+            );
+        }
     }
 }
 

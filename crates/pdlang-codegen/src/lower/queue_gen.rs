@@ -1455,7 +1455,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     let v = self.v(v, loc);
                     self.mtab_fill(*base, *len, v);
                 }
-                QStmt::Normalize { base, len, f } => self.mtab_normalize(*base, *len, *f),
+                QStmt::Normalize { base, len, f } => self.mtab_normalize(*base, *len, f, loc),
                 QStmt::If(c, x, y) => {
                     let cond = match c {
                         QCond::BitsEq(v, h) => {
@@ -3331,12 +3331,21 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
     }
 
     /// A [`QStmt::Normalize`]: Pd's `garray_normalize` (`src/g_array.c` ~1036) over the run-time-written table in
-    /// cells `base .. base + len`, `f` the factor (already 1 for one of 0 or less). One loop takes the largest
-    /// `|point|` in double as Pd's does (`if (v > maxv) maxv = v; if (-v > maxv) maxv = -v;`, ordered compares, so a
-    /// NaN point is skipped); when it is above 0, a second loop multiplies every point, widened to double, by the
-    /// double `f / max` and stores it back as a float. Always double, as Pd's `double` locals (no fast-math flag).
-    fn mtab_normalize(&self, base: u32, len: u32, f: f32) {
+    /// cells `base .. base + len`, `f` the factor: a constant (already 1 for one of 0 or less) or a run-time value,
+    /// on which Pd's `if (f <= 0) f = 1;` runs here (an ordered compare: a NaN factor stays NaN, as in Pd). One loop
+    /// takes the largest `|point|` in double as Pd's does (`if (v > maxv) maxv = v; if (-v > maxv) maxv = -v;`,
+    /// ordered compares, so a NaN point is skipped); when it is above 0, a second loop multiplies every point, widened
+    /// to double, by the double `f / max` and stores it back as a float. Always double, as Pd's `double` locals (no
+    /// fast-math flag).
+    fn mtab_normalize(
+        &self,
+        base: u32,
+        len: u32,
+        f: &pdlang_control::control::QV,
+        loc: &std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) {
         use inkwell::FloatPredicate as FP;
+        use pdlang_control::control::QV;
         if len == 0 {
             return;
         }
@@ -3394,9 +3403,21 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         let pos = b
             .build_float_compare(FP::OGT, m2, f64t.const_zero(), "norm.pos")
             .unwrap();
-        let r = b
-            .build_float_div(f64t.const_float(f64::from(f)), m2, "norm.r")
-            .unwrap();
+        let fd = match f {
+            QV::K(k) => f64t.const_float(f64::from(*k)),
+            QV::L(_) => {
+                let x = self.v(f, loc);
+                let le = b
+                    .build_float_compare(FP::OLE, x, f32t.const_zero(), "norm.fle")
+                    .unwrap();
+                let x = b
+                    .build_select(le, f32t.const_float(1.0), x, "norm.f")
+                    .unwrap()
+                    .into_float_value();
+                b.build_float_ext(x, f64t, "norm.fd").unwrap()
+            }
+        };
+        let r = b.build_float_div(fd, m2, "norm.r").unwrap();
         b.build_conditional_branch(pos, sbody, done).unwrap();
         b.position_at_end(sbody);
         let pj = b.build_phi(i32t, "norm.j").unwrap();
