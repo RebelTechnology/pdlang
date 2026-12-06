@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""hvII78.py (cycle 78, w1-fm14): MEASUREMENT ONLY -- mainline hvcc's OWN FascinationMachine II (native gcc, HV_SIMD_NONE,
+"""hvII78.py: MEASUREMENT ONLY -- mainline hvcc's OWN FascinationMachine II (native gcc, HV_SIMD_NONE,
 param_vectors.py's hvcc build, no NDEBUG) on IN-RANGE host events at several SAMPLE RATES, with an instrumented copy of
 hvcc's static HvControlDelay.c and HvControlIf.c (scratch only; the reference build is untouched; the driver copy with
-its one `hv_heavy_new_with_options(48000.0, ...)` sample rate replaced lives in scratch, as fm12-cycle76/hvII76.py).
-It re-uses fm13-cycle77/hvII77.py's probe point (after a schedule, `o->msgs` occupancy) and adds a TRACE FILE:
+its one `hv_heavy_new_with_options(48000.0, ...)` sample rate replaced lives in scratch).
+It re-uses crates/pdlang-control/testdata/fm13-cycle77/hvII77.py's probe point (after a schedule, `o->msgs` occupancy) and adds a TRACE FILE:
   S <delay#> <ts> <delay samples> <occupancy after the schedule>   every __delay schedule (inlet 0, not clear / flush)
   I <if#> <ts> <k>                                                 every `__if` (spigot) inlet-0 message (k = open)
 (delay# / if# = order of first use.) From it, per sample rate and events file:

@@ -1,12 +1,12 @@
 #!/bin/bash
-# cycle 77 (w1-fm13): MEASUREMENT ONLY. The queue program of FascinationMachine II's refused delay as the pending proof
-# sees it, through the diagnostic t_diag.patch (never committed to Project/src; applied to a DETACHED scratch worktree
-# of master e39e987): the delays that feed the refused delay (transitively, 3 levels), the cells their delay writes
+# MEASUREMENT ONLY. The queue program of FascinationMachine II's refused delay as the pending proof
+# sees it, through the diagnostic t_diag.patch (never committed to the source; applied to a DETACHED scratch
+# worktree): the delays that feed the refused delay (transitively, 3 levels), the cells their delay writes
 # load, every statement of every body that touches them (Ifs with their condition's definition chain), and target 0's
 # top level up to the first statement that schedules the feeder, with the init of every cell it loads.
 # Run INSIDE the image from this worktree root:
 #   bash crates/pdlang-control/testdata/fm13-cycle77/t_diag.sh <DIAG_BIN> <SCRATCH>
-# Output: stdout (committed as logs/t_diag_II.log).
+# Output: stdout.
 set -u
 B=$1; S=$2
 FM=${PDLANG_FM_SRC:-/work/crew/workspace/owl-patch-repos/FascinationMachine}

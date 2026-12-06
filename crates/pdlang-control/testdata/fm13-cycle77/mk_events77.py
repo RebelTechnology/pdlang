@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""cycle 77 (w1-fm13): writes the probes' event lists (probes/<stem>.events.txt). 48 kHz, one block = 480 samples
+"""Writes the probes' event lists (probes/<stem>.events.txt). 48 kHz, one block = 480 samples
 = 10 ms. Every host value is INSIDE the declared range [0, 1] of `T`. Usage: python3 crates/pdlang-control/testdata/fm13-cycle77/mk_events77.py"""
 from pathlib import Path
 

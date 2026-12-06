@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Regenerate hvcc_quotes.txt (cycle 75, w1-fm11, B77 (a) + B82): the hvcc facts the pending-slot proof rests on
-(design.txt [D1]-[D3], [M1]). Quoted BEFORE any implementation commit of this cycle (DoD a).
+"""Regenerate hvcc_quotes.txt: the hvcc facts the pending-slot proof rests on
+(design.txt [D1]-[D3], [M1]).
 
 Usage: python3 quotes.py [HVCC_ROOT] > hvcc_quotes.txt
 Blocks (tag, file, first, last, why, anchor): a block whose first line no longer holds its anchor is STALE (exit 1).

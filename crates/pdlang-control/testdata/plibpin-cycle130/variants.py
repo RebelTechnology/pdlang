@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cycle 130 (w3-plibpin): edited copies of the five library patches, to pin a cause by a variant render (plibpd.py).
+"""Edited copies of the five library patches, to pin a cause by a variant render (plibpd.py).
 
   python3 crates/pdlang-control/testdata/plibpin-cycle130/variants.py OUTDIR [NAME...]
 writes OUTDIR/<NAME>/<SEO>/ (every .pd file of the patch folder, the library never written; a row is named by its

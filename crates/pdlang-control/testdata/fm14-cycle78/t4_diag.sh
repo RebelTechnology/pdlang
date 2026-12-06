@@ -1,11 +1,10 @@
 #!/bin/bash
-# cycle 78 (w1-fm14): MEASUREMENT ONLY. The FULL flat bodies of every queue target that schedules FascinationMachine II's
+# MEASUREMENT ONLY. The FULL flat bodies of every queue target that schedules FascinationMachine II's
 # refused delay (pipe #2) or its feeder (phoreo's `del`, d7), or that d7 dispatches, through the diagnostic t4_diag.patch
-# (never committed to Project/src; applied to a DETACHED scratch worktree of master c0590ae, the cycle-76 range_diag /
-# cycle-77 t_diag precedent), plus every target that stores a cell d7's bodies load. Switch ON (Rule T is where it is).
+# (never committed to the source; applied to a DETACHED scratch worktree), plus every target that stores a cell d7's bodies load. Switch ON (Rule T is where it is).
 # Run INSIDE the image from this worktree root:
 #   bash crates/pdlang-control/testdata/fm14-cycle78/t4_diag.sh <DIAG_BIN> <SCRATCH>
-# Output: stdout (committed as logs/t4_diag_II.log).
+# Output: stdout.
 set -u
 B=$1; S=$2
 FM=${PDLANG_FM_SRC:-/work/crew/workspace/owl-patch-repos/FascinationMachine}

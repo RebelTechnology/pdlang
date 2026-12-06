@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""parityII78.py (cycle 78, w1-fm14): MEASUREMENT ONLY -- FascinationMachine II's parity row with the internal switch ON
+"""parityII78.py: MEASUREMENT ONLY -- FascinationMachine II's parity row with the internal switch ON
 (T4 admits its pipe #2), run exactly as harness/fm_report.py's `parity` runs a patch (param_vectors' functions,
 unchanged: hvcc native gcc HV_SIMD_NONE + emcc, pdlang native + wasm + ARM link, the same event list, every hook silent;
 aN / aW = snr_cluster, natH / wasmE = the print + send trace, descN = the parameter descriptor) EXCEPT for the noise

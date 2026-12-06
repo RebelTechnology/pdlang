@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""cycle 136 (w1-ctlexpr): the NaN lines hvcc prints for the 7 control_expr vectors pdlang leaves
+"""The NaN lines hvcc prints for the 7 control_expr vectors pdlang leaves
 out, per build: hvcc native (gcc, HV_SIMD_NONE, glibc), hvcc emcc (wasm, musl) and the goldens
 (x86 and, where hvcc ships one, `-arm`). Run in the container from the worktree root:
 

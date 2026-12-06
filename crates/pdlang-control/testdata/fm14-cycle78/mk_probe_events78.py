@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""cycle 78 (w1-fm14): writes the probes' event lists (probes/<stem>.events.txt). 48 kHz, one block = 480 samples
+"""Writes the probes' event lists (probes/<stem>.events.txt). 48 kHz, one block = 480 samples
 = 10 ms. Every host value is INSIDE its receiver's declared range [0, 1].
 Usage: python3 crates/pdlang-control/testdata/fm14-cycle78/mk_probe_events78.py"""
 from pathlib import Path

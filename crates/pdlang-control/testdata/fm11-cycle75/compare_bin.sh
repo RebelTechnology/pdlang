@@ -1,9 +1,9 @@
 #!/bin/bash
-# cycle 75 (w1-fm11): compare-bin (debug master 3ae8fe1 = the cycle-75 base, a DETACHED worktree under scratch) vs this
-# branch's debug build on the three corpora (corpus-errors = master's byte copy corpus-errors.master75.txt, sha256
-# 490f5db7...) + the rc scan (fm10-cycle74/compare_bin.sh's shape). Run INSIDE the image from the worktree root:
+# compare-bin (the base's debug build, from a DETACHED worktree under scratch) vs a branch's debug build on the three
+# corpora (corpus-errors = the base's byte copy corpus-errors.master75.txt) + the rc scan. Run INSIDE the image from
+# the worktree root:
 #   bash crates/pdlang-control/testdata/fm11-cycle75/compare_bin.sh <BASE_SRC_DIR> <NEW_BIN> <SCRATCH> <TAG>
-# Logs: 35ea9b65:harness/evidence/fm11-cycle75/logs/compare_bin<TAG>_*.log, rcscan<TAG>.log.
+# Logs: logs/compare_bin<TAG>_*.log, rcscan<TAG>.log beside this script.
 BASE_SRC=$1; NEW=$2; S=$3; TAG=${4:-1}
 E=crates/pdlang-control/testdata/fm11-cycle75
 mkdir -p "$E/logs" "$S"

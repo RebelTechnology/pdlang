@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""hvII77.py (cycle 77, w1-fm13): MEASUREMENT ONLY -- mainline hvcc's OWN FascinationMachine II (native gcc, HV_SIMD_NONE,
+"""hvII77.py: MEASUREMENT ONLY -- mainline hvcc's OWN FascinationMachine II (native gcc, HV_SIMD_NONE,
 param_vectors.py's hvcc build, no NDEBUG) on IN-RANGE host events at 48 kHz, with an instrumented HvControlDelay.c copy
 (scratch only; the reference build is untouched). Per __delay (keyed by order of first schedule): its peak occupancy, the
 number of schedules, the largest and the SMALLEST delay (samples) used at a schedule, how many schedules used a 0-sample
