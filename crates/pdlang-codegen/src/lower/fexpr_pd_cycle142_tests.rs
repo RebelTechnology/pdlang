@@ -1,4 +1,4 @@
-//! Cycle 142 (w1-pdfexpr, D4 step 5): `fexpr~` in libpd / pdlang mode with vanilla Pd's x_vexp semantics
+//! `fexpr~` in libpd / pdlang mode with vanilla Pd's x_vexp semantics
 //! (sigexpr.rs, its last section), checked in the JIT over several 64-sample blocks: `$y` feedback, `$x` history
 //! across a block boundary (`$x1[-1]`, `$x1[-63]`, `$x1[-64]`), two expressions reading each other's `$y`, control
 //! expr's int typing per sample, the state in both ABIs, and every pd-mode refusal with its named text.

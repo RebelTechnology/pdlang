@@ -190,7 +190,7 @@ fn a_bang_before_the_first_tick_reads_zero() {
 
 #[test]
 fn a_host_message_reads_the_previous_block_at_its_own_offset() {
-    // A host bang at sample 1100 (tick 17, offset 12). pdlang mode delivers it at its own sample (K4), so the index is
+    // A host bang at sample 1100 (tick 17, offset 12). pdlang mode delivers it at its own sample, so the index is
     // its offset and the value is tick 16's sample 12; libpd mode delivers it at the next tick start with `cur = A`,
     // so the index is 0 of the tick before (tick 17's block).
     let text = format!(

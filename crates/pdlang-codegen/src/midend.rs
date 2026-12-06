@@ -3,7 +3,7 @@
 //!
 //! Levels follow clang: `0` runs nothing, `1`..`3` run LLVM's `default<O1>`..`default<O3>`, with loop
 //! vectorisation at `2` and `3` only, as clang sets it. Unlike clang, no level runs the SLP vectoriser
-//! (cycle 142, B126): in a per-sample body with feedback it packs unrelated scalars into vector lanes
+//! : in a per-sample body with feedback it packs unrelated scalars into vector lanes
 //! that wait on their slowest lane across samples (FascinationMachineIV in pdlang mode, x86-64: 60.55
 //! vs 57.86 ns/sample, 35ea9b65:harness/evidence/fmivprof/ and noslp-cycle142/); Faust's LLVM backend leaves it
 //! off too. No fast-math flag is added (charter C4): without one LLVM keeps every float result
@@ -121,7 +121,7 @@ pub fn mark_nounwind(module: &Module) -> usize {
 /// may throw from a hook the object calls (`pdlang_host_print`, ...) through it. Then `0` runs no
 /// pipeline and the other levels the same pipeline on every target ([`pipeline`]).
 ///
-/// Cycle 122 (B115 part 2a): the 32-bit Arm search re-roll of cycle 116 (`reroll_searches`, which
+/// The 32-bit Arm search re-roll of cycle 116 (`reroll_searches`, which
 /// turned the run-time queue's straight-line first-free node searches into a loop) is gone: since
 /// cycle 121 (hvcc mode) and 122 (libpd / pdlang mode) every mode takes a node from a free list, so no
 /// search of 16 or more nodes (its threshold) is left to re-roll; the 8-slot per-delay searches it
@@ -878,7 +878,7 @@ mod tests {
     }
 
     /// -O0 has no pipeline; O1 has no vectoriser, O2 / O3 loop vectorisation (clang's levels); no
-    /// level has the SLP vectoriser (B126); every simplifycfg keeps loops and does not speculate
+    /// level has the SLP vectoriser; every simplifycfg keeps loops and does not speculate
     /// blocks (the module doc).
     ///
     /// `-Os` runs O2's text, as clang's `-Os` does in LLVM 23 (the module doc).
@@ -1254,7 +1254,7 @@ mod tests {
 
     /// hvcc's test-osc in hvcc mode on thumbv7em (cortex-m4 and cortex-m7) at `-Os` ([`run`], its default
     /// unroll 1): every defined function `optsize`, the sample loop rolled (two `dac~` stores), and a `.text` at
-    /// most hvcc's 1056 bytes of patch code (G4) and no larger than `-O2 -fsample-unroll=1`'s (docs/BENCH.md
+    /// most hvcc's 1056 bytes of patch code and no larger than `-O2 -fsample-unroll=1`'s (docs/BENCH.md
     /// "Cortex-M runtime unrolling" records the three sizes this prints). An `-Os` object with the unroll 2, 4 or 8
     /// is the same object: the cost model runtime-unrolls no `optsize` loop.
     #[test]

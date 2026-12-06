@@ -1,4 +1,4 @@
-//! Cycle 117 (w1-pdvd, D2): under `-fcompat=libpd` / `pdlang` (1) Pd's DSP sort order of a delay reader against its
+//! Under `-fcompat=libpd` / `pdlang` (1) Pd's DSP sort order of a delay reader against its
 //! `delwrite~` in ONE canvas at any depth (`pd_writer_first`, d_ugen.c `ugen_done_graph`, g_canvas.c
 //! `canvas_dodsp`), and (2) Pd 0.56-5's `vd~` / `delread4~` (`sigvd_perform`, d_delay.c:342-391, `pd_vd_ir`),
 //! checked bit for bit against a port of Pd's own block code (`pd_ref`). Measured vs libpd:
@@ -67,7 +67,7 @@ pub(super) fn pd_ref(x: &[f32], dms: &[f32], sr: f32, wms: f32, writer_first: bo
     pd_ref_in(x, dms, sr, wms, writer_first, CompatMode::Libpd)
 }
 
-/// Cycle 139 (w2-vdfloat): one sample of the interpolation, Pd's (double, libpd's GCC order), or in binary32 under
+/// One sample of the interpolation, Pd's (double, libpd's GCC order), or in binary32 under
 /// the pdlang-mode deviation `vd-float` (the same terms in the same order).
 pub(super) fn pd_interp(a: f32, b: f32, c: f32, d: f32, frac: f32, float: bool) -> f32 {
     let cminusb = c - b;

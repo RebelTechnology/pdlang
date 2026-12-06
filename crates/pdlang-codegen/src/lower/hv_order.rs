@@ -4,7 +4,7 @@ use super::pdparse;
 use super::{DelayPlan, Patch};
 use pdlang_control::control::warn;
 
-// ---- cycle 66 (w1-fm2, B74 (b)): hvcc's per-graph signal order for the delay family ----------
+// ---- cycle 66: hvcc's per-graph signal order for the delay family ----------
 //
 // Quotes `5d0d5ee1:harness/testdata/fm2-cycle66/hvcc_quotes.txt`. hvcc orders each GRAPH on its own [O1]:
 // for every LEAF (no outlet connection inside its graph, [O3]) in the graph's object-dict order, the
@@ -14,7 +14,7 @@ use pdlang_control::control::warn;
 // the end [D6]: kept = graphs (lib/pd classes, sub-canvases, abstractions, [K1]) and the IR lets
 // [K2] [K3]; replaced = dac~ / adc~ [K4] and the HLang binops [K5] [K6].
 
-/// One read or write of a delay line, in hvcc's order (cycle 66).
+/// One read or write of a delay line, in hvcc's order.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum DelOp {
     /// A `delread~` / `vd~` / `delread4~` node.
@@ -23,10 +23,10 @@ pub(super) enum DelOp {
     Write(usize),
 }
 
-/// Cycle 66: the order classes the delay order model does not cover (a patch with one AND a delay
+/// The order classes the delay order model does not cover (a patch with one AND a delay
 /// line inside a sub-patch is refused).
 pub(super) const HV_SEQ_OTHER_ORDER: &[&str] = &[
-    // Cycle 137 (w2-sigexpr): pd2hv's `__expr~` IR objects (one per expression, in place).
+    // pd2hv's `__expr~` IR objects (one per expression, in place).
     "expr~",
     "s~",
     "send~",
@@ -48,13 +48,13 @@ pub(super) const HV_SEQ_OTHER_ORDER: &[&str] = &[
 /// the two orders meet only where a signal path joins them.
 pub(super) const HV_TABLE_ORDER: &[&str] = &["tabwrite~", "tabread~", "tabread4~"];
 
-/// Cycle 66: Pd classes hvcc REPLACES in reduce (re-added at the end of their graph's dict):
+/// Pd classes hvcc REPLACES in reduce (re-added at the end of their graph's dict):
 /// `dac~` / `adc~` (HLangDac / HLangAdc, [K3] [K4]) and the HLang binops ([K5] [K6]).
 const HV_REPLACED: &[&str] = &[
     "dac~", "adc~", "+~", "-~", "*~", "/~", "max~", "min~", "pow~",
 ];
 
-/// Cycle 66: Pd `~` classes that are `libs/pd/<class>.pd` graphs (pd2hv [K1]: KEPT in place), from the
+/// Pd `~` classes that are `libs/pd/<class>.pd` graphs (pd2hv [K1]: KEPT in place), from the
 /// directory listing of mainline hvcc `interpreters/pd2hv/libs/pd/`.
 const HV_KEPT_LIB: &[&str] = &[
     "abs~",
@@ -104,7 +104,7 @@ const HV_KEPT_LIB: &[&str] = &[
     "wrap~",
 ];
 
-/// One object of an hvcc graph as pdlang's flattened patch holds it (cycle 66).
+/// One object of an hvcc graph as pdlang's flattened patch holds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 enum HvItem {
     Node(usize),
@@ -122,21 +122,21 @@ struct HvWhat {
     one: &'static str,
 }
 
-/// The nested-graph delay-line order (B-OP3 S5).
+/// The nested-graph delay-line order.
 const HV_WHAT_DELAY: HvWhat = HvWhat {
     path: "a delay-line read / write",
     pair: "a delay-line read and write in a signal sub-patch",
     one: "a delay-line read / write in a signal sub-patch",
 };
 
-/// The nested-graph run-time-queue `snapshot~` order (B-OP3 S5).
+/// The nested-graph run-time-queue `snapshot~` order.
 const HV_WHAT_SNAP: HvWhat = HvWhat {
     path: "a run-time-queue `snapshot~`",
     pair: "two run-time-queue `snapshot~`s in nested graphs",
     one: "a run-time-queue `snapshot~` in nested graphs",
 };
 
-/// The words for an hvcc-mode `tabwrite~` and its readers (D7 step 3).
+/// The words for an hvcc-mode `tabwrite~` and its readers.
 const HV_WHAT_TABLE: HvWhat = HvWhat {
     path: "a written table's `tabwrite~` and reader",
     pair: "a `tabwrite~` and a reader of its table",
@@ -150,7 +150,7 @@ const HV_WHAT_BUS: HvWhat = HvWhat {
     one: "a signal receive or a send of its name",
 };
 
-/// The order of `dac~` adds into a shared output buffer (B92).
+/// The order of `dac~` adds into a shared output buffer.
 const HV_WHAT_DAC: HvWhat = HvWhat {
     path: "a `dac~` that adds into a shared output buffer",
     pair: "two `dac~`s adding into one output buffer",
@@ -160,7 +160,7 @@ const HV_WHAT_DAC: HvWhat = HvWhat {
 /// The canvas tree of an S5-flattened patch (`Patch::canvases`) and the per-graph order queries.
 pub(super) struct HvGraphs<'p> {
     patch: &'p Patch,
-    /// Cycle 70 (w1-fm6): model each sub-canvas's CONTROL outlet (`Patch::hv_outlets`, dropped by the splice) as
+    /// Model each sub-canvas's CONTROL outlet (`Patch::hv_outlets`, dropped by the splice) as
     /// the `__outlet` leaf hvcc keeps at its ordinal ([O8] [O9] [O10]); an edge leaving a graph is then always
     /// explained by such an outlet (or a kept signal let), so the cycle-66 "spliced outlet" refusal does not
     /// arise. `false` (the delay-line caller): the cycle-66 model, unchanged.
@@ -183,7 +183,7 @@ impl<'p> HvGraphs<'p> {
             what: &HV_WHAT_SNAP,
         }
     }
-    /// Cycle 84 (B92): the order of the `__add~f` objects of several `dac~`s (quotes dac-cycle84 M07 M10 M11
+    /// The order of the `__add~f` objects of several `dac~`s (quotes dac-cycle84 M07 M10 M11
     /// M13): the snapshot~ model (control outlets modelled), with the dac~ words.
     pub(super) fn dac(patch: &'p Patch) -> Self {
         HvGraphs {
@@ -192,7 +192,7 @@ impl<'p> HvGraphs<'p> {
             what: &HV_WHAT_DAC,
         }
     }
-    /// Cycle 165 (w1-hvtabwrite): the order of an hvcc-mode `tabwrite~` and its table's readers (the cycle-66 model:
+    /// The order of an hvcc-mode `tabwrite~` and its table's readers (the cycle-66 model:
     /// control outlets not modelled). The writer and its readers may each be inside a signal sub-patch: the query
     /// compares them in their nearest common graph, where a sub-graph runs contiguously at its place.
     pub(super) fn table(patch: &'p Patch) -> Self {
@@ -215,7 +215,7 @@ impl<'p> HvGraphs<'p> {
     fn canvas_of(&self, node: usize) -> usize {
         node / pdparse::SUB_BASE
     }
-    /// The canvas tree: S5's `canvases` for the delay model (cycle 66), the tree of either flattening for the
+    /// The canvas tree: S5's `canvases` for the delay model, the tree of either flattening for the
     /// snapshot~ model (cycle 70, `Patch::hv_tree`).
     fn tree(&self) -> &'p std::collections::BTreeMap<usize, (usize, usize)> {
         if self.lets {
@@ -287,7 +287,7 @@ impl<'p> HvGraphs<'p> {
                 items.insert(it);
             }
         }
-        // Cycle 70: the modelled control outlets (kept `__outlet` leaves) and the edges into them.
+        // The modelled control outlets (kept `__outlet` leaves) and the edges into them.
         let mut outs: BTreeSet<usize> = BTreeSet::new();
         if self.lets {
             for (o, srcs) in &self.patch.hv_outlets {
@@ -317,7 +317,7 @@ impl<'p> HvGraphs<'p> {
                     preds.entry(d).or_default().insert(s);
                     has_out.insert(s);
                 }
-                // Cycle 70: with the outlets modelled, an edge leaving `g` is a spliced outlet's (already an
+                // With the outlets modelled, an edge leaving `g` is a spliced outlet's (already an
                 // edge into its `__outlet` above) or a kept signal let's.
                 (Some(_), None) if self.lets => {}
                 (Some(s), None) => {
@@ -392,7 +392,7 @@ impl<'p> HvGraphs<'p> {
             }
             let rank: u8 = match it {
                 HvItem::Graph(_) => 0,
-                // Cycle 70: a modelled control outlet is hvcc's kept `__outlet` ([O6] [O9]).
+                // A modelled control outlet is hvcc's kept `__outlet` ([O6] [O9]).
                 HvItem::Node(n) if outs.contains(&n) => 0,
                 // A connected signal send is removed by `remap_send_receive`, which `add_object`s its
                 // `__varwrite~f` (a leaf) at the end of the send's graph: after the kept objects, before the
@@ -444,7 +444,7 @@ impl<'p> HvGraphs<'p> {
         }
     }
 
-    /// Cycle 71 (w1-fm7, B-OP5 step 7): does hvcc run the `__varread~f` of `r~` node `r` BEFORE the
+    /// Does hvcc run the `__varread~f` of `r~` node `r` BEFORE the
     /// `__varwrite~f` of `s~` node `s` (both in ONE sub-canvas `g`)? Quotes fm7-cycle71: remap_send_receive
     /// [R5] (before reduce [R4]) removes the s~ / r~ and add_object's the var objects at the END of `g`'s dict
     /// [R8]: after every kept object ([R9]: graphs, IR objects incl. `outlet~` [R13]), before every object reduce
@@ -679,7 +679,7 @@ impl<'p> HvGraphs<'p> {
     }
 }
 
-/// Cycle 96 (w2-delsr): the classes of the leaves that reach a signal receive (see [`HvGraphs::var_reach`]).
+/// The classes of the leaves that reach a signal receive (see [`HvGraphs::var_reach`]).
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(super) struct VarReach {
     /// A kept leaf (delay-line writer, kept IR object, signal let, sub-patch graph) reaches the read: it runs BEFORE
@@ -805,11 +805,11 @@ fn pd_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>, String> {
     Ok(ord)
 }
 
-/// Cycle 84 (B92): hvcc's order of the `__add~f` objects that add into ONE output buffer, one per connected
+/// hvcc's order of the `__add~f` objects that add into ONE output buffer, one per connected
 /// `(dac~ node, inlet)` in `adds` (quotes dac-cycle84 M02 M07 M10-M13): each dac~ is replaced by its adds at the
 /// end of its graph's dict, the leaves run in dict order with their parents depth-first, a sub-graph runs at its
 /// place. Every pair is ordered by [`HvGraphs::before`] (Kahn, ties by position in `adds`); two adds of ONE
-/// dac~ (a repeated channel argument) are a Python set in hvcc (M02), so their order is not proven. A pair the
+/// dac~ (a repeated channel argument) are a Python set in hvcc, so their order is not proven. A pair the
 /// model does not prove, or a cycle, is refused with its cause (hvcc accepts the patch).
 pub(super) fn hv_dac_order(
     patch: &Patch,
@@ -871,7 +871,7 @@ pub(super) fn hv_dac_order(
     Ok(order)
 }
 
-/// Cycle 66 (B74 (b)): every read and write of the delay plan in an order hvcc's schedule
+/// Every read and write of the delay plan in an order hvcc's schedule
 /// produces: each reader before / after its own table's writer as `HvGraphs::before` says, and
 /// every reader in a writer's input chain (`anc`, all edges) before that writer (its value is
 /// pulled when the write evaluates its input). Kahn's algorithm, ties by (node index); a cycle
@@ -913,7 +913,7 @@ pub(super) fn hv_delay_seq(
         }
         let w = plan.tables[*t].writer;
         let (ri, wi) = (idx(DelOp::Read(*n)), idx(DelOp::Write(*t)));
-        // Cycle 117 (w1-pdvd, D2): a pd-mode reader takes Pd's DSP order against its writer (`pd_writer_first`).
+        // A pd-mode reader takes Pd's DSP order against its writer (`pd_writer_first`).
         if let Some(wf) = pd_wf.get(n) {
             if *wf {
                 edges.insert((wi, ri));
@@ -1015,7 +1015,7 @@ pub(super) fn hv_remap_order(patch: &Patch) -> Vec<usize> {
 
 pub(super) fn sendrecv_class(name: &str) -> Option<bool> {
     match name {
-        // Cycle 38: `throw~` / `catch~` are hvcc's SAME send/receive objects
+        // `throw~` / `catch~` are hvcc's SAME send/receive objects
         // (PdParser.py:819/824 -> PdSendObject / PdReceiveObject), only the
         // registered name prefix differs (`sendrecv_ns`).
         "s~" | "send~" | "throw~" => Some(true),
@@ -1024,7 +1024,7 @@ pub(super) fn sendrecv_class(name: &str) -> Option<bool> {
     }
 }
 
-/// hvcc's registered-name prefix of a signal send/receive (cycle 38):
+/// hvcc's registered-name prefix of a signal send/receive:
 /// `PdSendObject.to_hv` / `PdReceiveObject.to_hv` name `s~`/`send~`/`r~`/
 /// `receive~` `sndrcv_sig_<name>` and `throw~`/`catch~` `thrwctch_sig_<name>`,
 /// so `throw~ a` never meets `s~ a`: two namespaces of ONE `LocalVars` dict

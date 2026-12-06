@@ -1,6 +1,6 @@
 //! Cycle 146 (w2-tabsig, GOALS D5 step 2b, B-OP7): vanilla Pd 0.56-5's `tabread~` and `tabread4~` reading a
 //! READ-ONLY table, in libpd and pdlang mode (no pdlang-mode deviation: both pd modes are exact). Cycle 164
-//! (w1-hvtabread): hvcc mode's readers are hvcc's own graphs (resolve.rs `resolve_hv_tabread` over [`hv_table`]),
+//! : hvcc mode's readers are hvcc's own graphs (resolve.rs `resolve_hv_tabread` over [`hv_table`]),
 //! built from this file's `tabread~` kernel at an in-range integral index.
 //!
 //! Source: `src/d_array.c` at pure-data f009fd8d; the kernels as the image's `-ffast-math` `/opt/libpd/lib/libpd.a`
@@ -38,18 +38,18 @@ pub(in crate::lower) struct TabSig {
     pub(in crate::lower) name: String,
     /// The table's points, as Pd holds them after loading the patch.
     pub(in crate::lower) data: Rc<[f32]>,
-    /// Cycle 147 (w2-tabwrite): the filter slot (`FilterKind::PdTab`) of the table's run-time copy when a
+    /// The filter slot (`FilterKind::PdTab`) of the table's run-time copy when a
     /// `tabwrite~` writes it (the reader then reads [`TABW_BUF`] onwards of that slot), `None` for a read-only table.
     pub(in crate::lower) slot: Option<usize>,
-    /// Cycle 169 (w1-sigset): the other tables a `set NAME` into the reader's inlet 0 can point it at
+    /// The other tables a `set NAME` into the reader's inlet 0 can point it at
     /// (`pdlang_control::control::pd_tab_set_names_rt` order, the reader's own table excluded; each with no `alts` of its own).
     /// Empty for every reader no `set` re-targets. The reader's selector cell holds 0 (its own table) or `k + 1`.
-    /// Cycle 208 (w1-sigtabname): a reader a run-time `set $k` re-targets has one extra entry last, with empty `data`:
+    /// A reader a run-time `set $k` re-targets has one extra entry last, with empty `data`:
     /// the selector `names.len()` picks it for an id no declared table binds, and it reads 0 (Pd's unset array).
     pub(in crate::lower) alts: Vec<TabSig>,
 }
 
-/// Cycle 147 (w2-tabwrite, D5 step 2b): a libpd / pdlang-mode `tabwrite~` that takes messages, resolved: its node, its
+/// A libpd / pdlang-mode `tabwrite~` that takes messages, resolved: its node, its
 /// table's filter slot (`FilterKind::PdTab`), the table as Pd loads it and the signal it records.
 #[derive(Clone)]
 pub(in crate::lower) struct TabW {
@@ -57,7 +57,7 @@ pub(in crate::lower) struct TabW {
     pub(in crate::lower) slot: usize,
     pub(in crate::lower) data: Rc<[f32]>,
     pub(in crate::lower) input: Signal,
-    /// Cycle 165 (w1-hvtabwrite): an hvcc-mode writer (`hv_tabw_sample`): `Some(true)` when its table's readers run
+    /// An hvcc-mode writer (`hv_tabw_sample`): `Some(true)` when its table's readers run
     /// after it in hvcc's signal order (the writer is emitted before the sample's outputs), `Some(false)` when they run
     /// before it (emitted after them); `None` for a libpd / pdlang-mode writer (`tabw_sample`).
     pub(in crate::lower) hv: Option<bool>,
@@ -65,7 +65,7 @@ pub(in crate::lower) struct TabW {
     /// and stores run in a segment of the cut tick ahead of the one the readers are evaluated in (the first, or the one
     /// after the deepest block unit the input reads: `unit::build_plan`).
     pub(in crate::lower) early: bool,
-    /// Cycle 170 (w1-tabwset): the other tables a `set` into the writer's inlet 0 can re-target it at
+    /// The other tables a `set` into the writer's inlet 0 can re-target it at
     /// (`pdlang_control::control::pd_tab_set_names_rt` order, the writer's own table excluded: a constant `set NAME`
     /// names one, a run-time `set $k` every declared table). Each has its own `PdTab` run-time
     /// slot (`TabWAlt::slot`), keyed in `lops_order` by `(writer node, k + 1 as f32, PdTab)` and initialised to its
@@ -75,7 +75,7 @@ pub(in crate::lower) struct TabW {
     pub(in crate::lower) alts: Vec<TabWAlt>,
 }
 
-/// Cycle 170 (w1-tabwset): a `set`-re-targetable candidate table of a libpd / pdlang-mode `tabwrite~`: its name, its
+/// A `set`-re-targetable candidate table of a libpd / pdlang-mode `tabwrite~`: its name, its
 /// own run-time `PdTab` slot and the table as Pd loads it (its length bounds the write).
 #[derive(Clone)]
 pub(in crate::lower) struct TabWAlt {
@@ -84,7 +84,7 @@ pub(in crate::lower) struct TabWAlt {
     pub(in crate::lower) data: Rc<[f32]>,
 }
 
-/// Cycle 147: the words of a `FilterKind::PdTab` slot: 0 the writer's phase (f32, Pd's `d_phase`; any value >= the
+/// The words of a `FilterKind::PdTab` slot: 0 the writer's phase (f32, Pd's `d_phase`; any value >= the
 /// table's size is MAX_PHASE, not recording), 1 the sample's index in Pd's 64-sample tick (i32; for a writer the
 /// block loop steps by runs, the tick's mark instead: [`tabw_run_rec`]), then the tick's staged writes, 64 indices
 /// (i32, -1: none) and 64 values (f32), then the table's points.
@@ -94,16 +94,16 @@ pub(in crate::lower) const TABW_IDX: usize = 2;
 pub(in crate::lower) const TABW_VAL: usize = TABW_IDX + 64;
 pub(in crate::lower) const TABW_BUF: usize = TABW_VAL + 64;
 
-/// Cycle 147: the phase a stopped (or never started) writer holds (Pd's MAX_PHASE, here 2^31: above every size).
+/// The phase a stopped (or never started) writer holds (Pd's MAX_PHASE, here 2^31: above every size).
 pub(in crate::lower) const TABW_STOPPED: f32 = 2147483648.0;
 
-/// Cycle 147 (w2-tabwrite): the diagnostic prefix of every pd-mode `tabwrite~` refusal.
+/// The diagnostic prefix of every pd-mode `tabwrite~` refusal.
 pub(in crate::lower) const TABW_REFUSAL: &str =
     "pdlang lowers `tabwrite~` in libpd and pdlang mode only as the one writer of a table its readers read before it \
      in Pd's DSP order";
 
-/// The diagnostic prefix of every pd-mode signal-table reader refusal. Cycle 149 (w1-tabplay): it names every pd-mode
-/// table reader, and a table written by one message-driven `tabwrite~` after its readers (cycle 147) is read too.
+/// The diagnostic prefix of every pd-mode signal-table reader refusal. It names every pd-mode
+/// table reader, and a table written by one message-driven `tabwrite~` after its readers is read too.
 pub(in crate::lower) const TABSIG_REFUSAL: &str =
     "pdlang lowers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` in libpd and pdlang mode only over a patch \
      table that is read-only or written by one message-driven `tabwrite~` after its readers";
@@ -148,24 +148,24 @@ fn pd_int(f: f32) -> Option<i64> {
 }
 
 /// Resolve the table `reader` (a pd-mode `tabread~` / `tabread4~`) reads, as Pd sizes and fills it, and its
-/// message-driven `tabwrite~` (cycle 147) if one writes it, or refuse with the reason the table is not lowered.
-/// Cycle 160 (w1-mtabsig, B88): `mtabs` is the queue plan's run-time-written tables (`QueuePlan::mtabs`, empty
+/// message-driven `tabwrite~` if one writes it, or refuse with the reason the table is not lowered.
+/// `mtabs` is the queue plan's run-time-written tables (`QueuePlan::mtabs`, empty
 /// without a queue): a table a control `tabwrite` / `array set` writes is read from its queue cells.
-/// Cycle 169: a resolved reader table: its points, its message-driven `tabwrite~`'s node, the `set` candidates.
+/// A resolved reader table: its points, its message-driven `tabwrite~`'s node, the `set` candidates.
 pub(in crate::lower) type ReaderTable = (Rc<[f32]>, WriterSlot, Vec<TabSig>);
 
-/// Cycle 170 (w1-tabwset): a pd-mode reader's resolved writer slot: the writer node and its candidate-slot
+/// A pd-mode reader's resolved writer slot: the writer node and its candidate-slot
 /// discriminator (0.0 the writer's own table, `k + 1` the table it `set`-re-targets at as candidate `k`), or `None`
 /// for a read-only / control-written table. Threaded from [`tabw_writer`] to resolve the reader's `PdTab` slot.
 pub(in crate::lower) type WriterSlot = Option<(usize, f32)>;
 
-/// Cycle 170: a writer's `set`-re-targetable candidate tables: each name and its points.
+/// A writer's `set`-re-targetable candidate tables: each name and its points.
 pub(in crate::lower) type WriterAlts = Vec<(String, Rc<[f32]>)>;
 
-/// Cycle 170: a resolved table's points and its writer slot ([`WriterSlot`]).
+/// A resolved table's points and its writer slot ([`WriterSlot`]).
 pub(in crate::lower) type TableData = (Rc<[f32]>, WriterSlot);
 
-/// Cycle 210 (w1-tabset-narrow): the narrowed `set` candidate list the control layer computed for signal table box
+/// The narrowed `set` candidate list the control layer computed for signal table box
 /// `node` ([`pdlang_control::control::QueuePlan::tabsel_names`]), the single source of truth for codegen's `alts`
 /// order. Present for every `set`-re-targeted reader / writer the queue plans; absent means the queue has no plan
 /// (no pd-mode queue, or an earlier plan), and codegen falls back to the full declared-table list so the two still
@@ -208,7 +208,7 @@ pub(in crate::lower) fn pd_table_w(
             ))
         }
     };
-    // A message into the reader is not lowered, except (cycle 169, w1-sigset) a constant `set NAME` from a message box
+    // A message into the reader is not lowered, except a constant `set NAME` from a message box
     // wired to its inlet 0 alone ([`pdlang_control::control::pd_sigset_box`]): it re-targets the reader among the tables such
     // boxes name.
     let control_out = |s: &pdparse::Node| {
@@ -253,9 +253,9 @@ pub(in crate::lower) fn pd_table_w(
         ));
     }
     let (data, slot) = table_by_name(patch, reader, &name, mtabs, tabsel_names)?;
-    // Cycle 169 (w1-sigset): the other tables a `set` can point the reader at, the reader's own first, then each
+    // The other tables a `set` can point the reader at, the reader's own first, then each
     // candidate a `set` box wired to inlet 0 names, in `pd_tab_set_names_rt`' order. A constant `set NAME` names them
-    // directly; a run-time `set $k` (cycle 208, w1-sigtabname) names the declared tables its id analysis reaches
+    // directly; a run-time `set $k` names the declared tables its id analysis reaches
     // (cycle 210, w1-tabset-narrow: the narrowed list the control layer computed, `tabsel_candidates`), not every
     // declared table. The candidates are read-only tables or tables a control `tabwrite` / `array set` writes
     // (the queue's cells); one a `tabwrite~` writes is refused. (`pd_tab_set_names_rt` refuses a candidate that
@@ -303,7 +303,7 @@ pub(in crate::lower) fn pd_table_w(
                 alts: Vec::new(),
             });
         }
-        // Cycle 208 (w1-sigtabname): a run-time `set $k` can name a string no declared table binds (Pd's "no such
+        // A run-time `set $k` can name a string no declared table binds (Pd's "no such
         // array"): one sentinel candidate with no points reads 0, as Pd's unset array does.
         if rt {
             alts.push(TabSig {
@@ -318,7 +318,7 @@ pub(in crate::lower) fn pd_table_w(
     Ok((data, slot, alts))
 }
 
-/// Cycle 169 (w1-sigset): the table `name` a pd-mode signal reader reads: a run-time-written queue table's contents
+/// The table `name` a pd-mode signal reader reads: a run-time-written queue table's contents
 /// at load (`mtabs`) or a patch table as Pd sizes it ([`table_of`]), with its message-driven `tabwrite~` if any.
 fn table_by_name(
     patch: &Patch,
@@ -333,7 +333,7 @@ fn table_by_name(
     table_of(patch, reader, name, tabsel_names)
 }
 
-/// Cycle 160 (w1-mtabsig, D5 / B88): the table `name` that a control `tabwrite` / `array set` writes at run time
+/// The table `name` that a control `tabwrite` / `array set` writes at run time
 /// (`len` points in the queue cells), as Pd loads it (`pdlang_control::control::pd_mtab_init`, which refused every other
 /// writer or addresser of a written table first); a writer [`writer_of`] still finds that is not one of those control
 /// boxes (none should reach here) keeps its refusal.
@@ -362,7 +362,7 @@ fn mtab_table(
     }
 }
 
-/// Cycle 147 (w2-tabwrite): [`pd_table_w`]'s table contents only (a read-only table's, or a written one's at load).
+/// [`pd_table_w`]'s table contents only (a read-only table's, or a written one's at load).
 #[cfg(test)]
 pub(in crate::lower) fn pd_table(
     patch: &Patch,
@@ -371,7 +371,7 @@ pub(in crate::lower) fn pd_table(
     pd_table_w(patch, reader, &[], &[]).map(|(d, _, _)| d)
 }
 
-/// Cycle 164 (w1-hvtabread, D7 step 3): the diagnostic prefix of every hvcc-mode `tabread~` / `tabread4~` refusal.
+/// The diagnostic prefix of every hvcc-mode `tabread~` / `tabread4~` refusal.
 pub(in crate::lower) use pdlang_control::control::HV_TABREAD_REFUSAL as HV_TABSIG_REFUSAL;
 
 /// The diagnostic prefix of every hvcc-mode `tabosc4~` refusal (the control layer's copy is `control/msg.rs`
@@ -390,12 +390,12 @@ fn refuse_hv(src: &pdparse::Node, why: &str) -> String {
     format!("`{}` (node {}): {}: {}", src.name, src.index, prefix, why)
 }
 
-/// Cycle 164 (w1-hvtabread, D7 step 3): the table an hvcc-mode `tabread~` / `tabread4~` reads, as hvcc builds it
+/// The table an hvcc-mode `tabread~` / `tabread4~` reads, as hvcc builds it
 /// (`pdlang_control::control::table_defs`: hvcc's length and contents, docs/STATE-ABI.md 4s), or the reason it is refused.
 /// hvcc's readers are libs/pd/tabread~.pd and tabread4~.pd (35ea9b65:harness/evidence/hvtabread-cycle164/RESULTS.md): the
 /// table's size comes from a loadbang `table $1 size` query, so a table the patch writes or resizes at run time, a
 /// message into the reader (`set`, the onset "fake" inlet) and a host-visible `@hv_table` are refused this cycle.
-/// Cycle 165 (w1-hvtabwrite): except the one hvcc-mode `tabwrite~` [`hv_tabw_table`] accepts: the second value is
+/// Except the one hvcc-mode `tabwrite~` [`hv_tabw_table`] accepts: the second value is
 /// its node when messages drive it (the reader then reads its run-time slot), `None` for a read-only table.
 /// An hvcc-mode `tabosc4~` (after [`expand_hv_tabosc`], its `phasor~` the only edge into it) is checked here too, with
 /// its own refusal prefix ([`HV_TABOSC_REFUSAL`]) and at least 2 points.
@@ -481,7 +481,7 @@ fn hv_table_of(
     cells: bool,
 ) -> Result<(Rc<[f32]>, Option<usize>), String> {
     let name = name.to_string();
-    // Cycle 165 (w1-hvtabwrite): one hvcc-mode `tabwrite~` may write the table (checked by [`hv_tabw_table`]): a
+    // One hvcc-mode `tabwrite~` may write the table (checked by [`hv_tabw_table`]): a
     // message-driven one's run-time slot is read; one no message reaches never writes (the table is read-only).
     let tw = patch
         .nodes
@@ -592,7 +592,7 @@ fn hv_table_of(
     Ok((d.init.into(), writer))
 }
 
-/// Cycle 164 (w1-hvtabread): the scalar model of hvcc's readers under HV_SIMD_NONE (the unit tests' reference):
+/// The scalar model of hvcc's readers under HV_SIMD_NONE (the unit tests' reference):
 /// `tabread~` = `b[(int) fmaxf(fminf(x, n - 1), 0)]`; `tabread4~` = `c = fmaxf(fminf(x, n - 2), 0)`, `f = floorf(c)`,
 /// `i = (int) f`, `fmaf(b[i + 1] - b[i], c - f, b[i])` (hvcc's fma_replacement fuses the abstraction's `*~` into its
 /// `+~`), with `b[n]` = 0 (hTable_init's cleared extra float).
@@ -610,7 +610,7 @@ pub(in crate::lower) fn hv_tabsig_ref(data: &[f32], interp: bool, x: f32) -> f32
     (at(i + 1) - a).mul_add(c - f, a)
 }
 
-/// Cycle 165 (w1-hvtabwrite, D7 step 3): the diagnostic prefix of every hvcc-mode `tabwrite~` refusal.
+/// The diagnostic prefix of every hvcc-mode `tabwrite~` refusal.
 pub(in crate::lower) const HV_TABW_REFUSAL: &str =
     "pdlang lowers `tabwrite~` in hvcc mode only as the one writer of a patch table, at the top level, whose readers \
      all run before it or all after it in hvcc's signal order";
@@ -622,7 +622,7 @@ fn refuse_hvw(src: &pdparse::Node, why: &str) -> String {
     )
 }
 
-/// Cycle 165 (w1-hvtabwrite, D7 step 3): the table an hvcc-mode `tabwrite~` writes, as hvcc builds it
+/// The table an hvcc-mode `tabwrite~` writes, as hvcc builds it
 /// (`pdlang_control::control::table_defs`, docs/STATE-ABI.md 4s), and whether its readers run AFTER it in hvcc's signal order
 /// (`HvGraphs::before`: then the writer is emitted before the sample's outputs, else after them), or the reason it is
 /// refused. hvcc's writer is libs/pd/tabwrite~.pd (35ea9b65:harness/evidence/hvtabwrite-cycle165/RESULTS.md section 1); a writer
@@ -835,7 +835,7 @@ fn feeds_delay_line(patch: &Patch, r: usize) -> Option<usize> {
     None
 }
 
-/// Cycle 165 (w1-hvtabwrite, D7 step 3): one sample of an hvcc-mode `tabwrite~` (`__hv_tabwrite_stoppable_f`,
+/// One sample of an hvcc-mode `tabwrite~` (`__hv_tabwrite_stoppable_f`,
 /// HvSignalTabwrite.h:76-92 under HV_SIMD_NONE: while the head is not stopped, `b[head] = x; head += 1`; it never stops
 /// by itself, the abstraction's `__delay` does) over a table of `n` points in the slot at `base` (its head in word
 /// TABW_PH, f32, stopped: TABW_STOPPED; its points from TABW_BUF), recording `x`. `cmd` is the writer's queue cells
@@ -1005,7 +1005,7 @@ pub(in crate::lower) fn hv_tabw_decode<'ctx>(
         .into_float_value()
 }
 
-/// Cycle 165 (w1-hvtabwrite): the scalar model of [`hv_tabw_sample`] for the unit tests: the table `t` (written in
+/// The scalar model of [`hv_tabw_sample`] for the unit tests: the table `t` (written in
 /// place), the head (`None` = stopped) after this sample's command (`Some(Some(f))` a float into inlet 1, `Some(None)`
 /// a stop), one input sample.
 #[cfg(test)]
@@ -1028,7 +1028,7 @@ pub(in crate::lower) fn hv_tabw_ref(
     }
 }
 
-/// Cycle 165 (w1-hvtabwrite): the samples hvcc's tabwrite~ abstraction lets a start at `onset` write before its
+/// The samples hvcc's tabwrite~ abstraction lets a start at `onset` write before its
 /// `__delay` stops it: `(size - onset) * -1 ...` in f32 as the abstraction computes it (`-`, `* -1`, `/` by
 /// `samplerate / 1000`), then `hv_millisecondsToSamples` (HeavyContext.hpp:39: `(hv_uint32_t) (hv_max_f(0.0f, ms) *
 /// sampleRate / 1000.0)` in double). The unit tests' reference.
@@ -1057,7 +1057,7 @@ fn table_name(n: &pdparse::Node) -> Option<&str> {
     }
 }
 
-/// Cycle 147 (w2-tabwrite, D5 step 2b): the table a pd-mode message-driven `tabwrite~` writes, as Pd loads it, or
+/// The table a pd-mode message-driven `tabwrite~` writes, as Pd loads it, or
 /// the refusal naming why the writer is not lowered.
 pub(in crate::lower) fn tabw_table(
     patch: &Patch,
@@ -1082,7 +1082,7 @@ pub(in crate::lower) fn tabw_table(
     Ok(data)
 }
 
-/// Cycle 170 (w1-tabwset): the other tables a `set` into writer `writer`'s inlet 0 can re-target it at
+/// The other tables a `set` into writer `writer`'s inlet 0 can re-target it at
 /// (`pdlang_control::control::pd_tab_set_names_rt` order, the writer's own table excluded; a run-time `set $k` makes
 /// every declared table a candidate), each with the table as Pd loads it.
 /// Empty when no `set` box re-targets the writer. A candidate is lowered only when it is a read-only patch table:
@@ -1194,7 +1194,7 @@ pub(in crate::lower) fn tabw_early(patch: &Patch, w: &pdparse::Node) -> bool {
     }
 }
 
-/// Cycle 147 (w2-tabwrite): the message-driven `tabwrite~` that writes the table `name`, checked (one writer, top
+/// The message-driven `tabwrite~` that writes the table `name`, checked (one writer, top
 /// level, one inlet, its readers before it in Pd's DSP order), or `None` when no message-driven writer names it (a
 /// writer that takes no message never records: the table stays as loaded).
 fn tabw_writer(
@@ -1225,7 +1225,7 @@ fn tabw_writer(
         ));
     }
     let Some(w) = tw.first().copied() else {
-        // Cycle 170 (w1-tabwset): no `tabwrite~` names `name` directly, but a writer may `set`-re-target it. Find the
+        // No `tabwrite~` names `name` directly, but a writer may `set`-re-target it. Find the
         // unique such writer and return its candidate slot discriminator; the reader then reads that slot.
         return tabw_set_writer(patch, src, name, tabsel_names);
     };
@@ -1333,7 +1333,7 @@ fn tabw_writer(
     Ok(Some((w.index, 0.0)))
 }
 
-/// Cycle 170 (w1-tabwset): a reader reads table `name` that no `tabwrite~` names directly; find the unique writer a
+/// A reader reads table `name` that no `tabwrite~` names directly; find the unique writer a
 /// `set` re-targets at `name` (constant or run-time, so the reader must read that writer's candidate slot), its slot discriminator
 /// `k + 1` (its index in [`tabw_alts`]), or `None` when no writer `set`-targets `name`. Requires the reader to run
 /// before the writer in Pd's DSP order (the reader sees the write only from the next tick), the writer to be lowered
@@ -1354,7 +1354,7 @@ fn tabw_set_writer(
         }
         // Candidate slot index WITHOUT resolving each candidate's table: `tabw_alts` would call `table_of` ->
         // `tabw_writer` -> back into `tabw_set_writer` for a candidate this writer also `set`s, so use the candidate
-        // NAME list (own at position 0, each alt at `k + 1`) directly. Cycle 210 (w1-tabset-narrow): the narrowed
+        // NAME list (own at position 0, each alt at `k + 1`) directly. The narrowed
         // list the control layer computed (`tabsel_candidates`), so the position here matches `tabw_alts`'s
         // enumeration exactly and a reader of a table outside the writer's id range does not resolve to its slot. The
         // candidate set's validity (a control-written or two-writer candidate) is enforced when the writer itself is
@@ -1634,7 +1634,7 @@ fn table_of_skip(
 }
 
 /// The first object of `patch` that may write the table `name` at run time (or at load), with the reason; `skip` is
-/// the `tabwrite~` that names it (cycle 147: checked by [`tabw_writer`] instead). Cycle 160 (w1-mtabsig): `ctl`, the
+/// the `tabwrite~` that names it (cycle 147: checked by [`tabw_writer`] instead). `ctl`, the
 /// table is a run-time-written queue table, whose control `tabwrite` / `array` boxes naming it are the queue's.
 fn writer_of(patch: &Patch, name: &str, skip: Option<usize>, ctl: bool) -> Option<(usize, String)> {
     writer_of_skip(patch, name, &skip.into_iter().collect::<Vec<_>>(), ctl)
@@ -1779,7 +1779,7 @@ fn writer_of_fill(
 ) -> Option<(usize, String)> {
     let fill = fills && loadfill_of(patch, name).is_some();
     let names_it = |n: &pdparse::Node| n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name));
-    // Cycle 169 (w1-sigset): a message box of `set NAME` messages wired only to signal readers' inlet 0
+    // A message box of `set NAME` messages wired only to signal readers' inlet 0
     // (`pd_sigset_box`) re-targets those readers and writes no table. A `set` box whose messages reach no table object
     // (`set_box_may_retarget`) re-targets nothing either.
     let has_set_msg = patch.nodes.iter().any(|n| {
@@ -1858,7 +1858,7 @@ fn writer_of_fill(
             NodeKind::Placeholder
                 if n.name == "msg" && pdlang_control::control::pd_sigset_box(patch, n) => {}
             NodeKind::Placeholder if n.name == "msg" => {
-                // A local `symbol NAME` box feeds a `[symbol]` run-time re-target (cycle 208, w1-sigtabname); it is a
+                // A local `symbol NAME` box feeds a `[symbol]` run-time re-target; it is a
                 // name source, not a table addresser, so it does not make `NAME` a run-time-written candidate.
                 if matches!(n.body.first().map(|s| s.as_str()), Some("symbol")) {
                     continue;
@@ -2036,7 +2036,7 @@ fn load_at<'ctx>(
     builder.build_load(f32t, p, nm).unwrap().into_float_value()
 }
 
-/// Cycle 169 (w1-sigset): [`tabsig_sample`] of a reader a constant `set` can re-target: the read of its own table
+/// [`tabsig_sample`] of a reader a constant `set` can re-target: the read of its own table
 /// (`buf`), then each candidate's read (`TabSig::alts`, its queue cells), picked by the reader's selector cell
 /// (`QueueRt::tabo_words`, node `node`: 0 its own table, `k + 1` candidate `k`) with one `select` chain, no branch.
 /// Each read is clamped to its own table's length. Without candidates it is [`tabsig_sample`].
@@ -2079,7 +2079,7 @@ pub(in crate::lower) fn tabsig_read_sel<'ctx>(
         .into_float_value();
     let mut v = own;
     for (k, a) in t.alts.iter().enumerate() {
-        // Cycle 208 (w1-sigtabname): a run-time `set $k`'s "no such array" sentinel (empty `data`) reads 0.
+        // A run-time `set $k`'s "no such array" sentinel (empty `data`) reads 0.
         let vk = if a.data.is_empty() {
             f32t.const_zero()
         } else {
@@ -2376,7 +2376,7 @@ pub(in crate::lower) fn tabw_word<'ctx>(
     unsafe { builder.build_in_bounds_gep(i32t, base, &[w], nm) }.unwrap()
 }
 
-/// Cycle 160 (w1-mtabsig, D5 / B88): the first point's word of the table `t` when a control `tabwrite` / `array set`
+/// The first point's word of the table `t` when a control `tabwrite` / `array set`
 /// writes it at run time (the run of queue cells from `QueueRt::mtab_words`, cycle 158's `QueuePlan::mtabs`, or its
 /// own block's points from `QueueRt::mtab_blocks` when it has 1 KB or more), `None`
 /// for a read-only table (the reader then indexes the constant global). Its length is `t.data`'s (resolve checks).
@@ -2532,7 +2532,7 @@ pub(in crate::lower) fn tabw_sample_sel<'ctx>(
     builder.position_at_end(bend);
 }
 
-/// Cycle 147 (w2-tabwrite, D5 step 2b): one sample of a pd-mode `tabwrite~` (d_array.c `tabwrite_tilde_perform` and
+/// One sample of a pd-mode `tabwrite~` (d_array.c `tabwrite_tilde_perform` and
 /// its `bang` / `start` / `stop` methods) over a table of `n` points in the slot at `base`, recording `x`; `cmd` is
 /// its queue cell pair (onset, pending command). Pd applies a message at a tick start, then the perform writes
 /// `in[k]` (`PD_BIGORSMALL` -> 0) at `phase + k` for each sample `k` while `phase + k < n`, and `phase` becomes
@@ -2951,7 +2951,7 @@ pub(in crate::lower) fn tabw_commit<'ctx>(
     builder.position_at_end(bend);
 }
 
-/// Cycle 147 (w2-tabwrite): the scalar model of d_array.c's `tabwrite~` as Pd runs it, for the unit tests: a table
+/// The scalar model of d_array.c's `tabwrite~` as Pd runs it, for the unit tests: a table
 /// `t` (written in place), the phase `ph` (Pd's `d_phase`, `None` = MAX_PHASE), one tick's 64 input samples.
 #[cfg(test)]
 pub(in crate::lower) fn tabw_ref_tick(t: &mut [f32], ph: &mut Option<i64>, input: &[f32; 64]) {
@@ -2993,7 +2993,7 @@ pub(in crate::lower) fn tabw_ref_tick(t: &mut [f32], ph: &mut Option<i64>, input
 //   `x_phase = (y - UNITBIT32 * fnpoints) * (double)finvnpoints`.
 // * `x_phase` starts at 0 (`pd_new` zeroes the object); the float inlet (`ft1`) sets it, `set` re-targets the table
 //   (`set` is refused here: it needs a table named at run time).
-// * Cycle 151 (w1-taboscphase): `tabosc4_tilde_ft1(x, f)` is `x->x_phase = f` (cvtss2sd, movsd to 0x50:
+// * Cycle 151: `tabosc4_tilde_ft1(x, f)` is `x->x_phase = f` (cvtss2sd, movsd to 0x50:
 //   844c83ab:harness/testdata/taboscphase-cycle151/ft1.dis). The perform reads `x_phase` only at a tick start and rewrites it
 //   at the tick end, and Pd runs messages between ticks, so a phase set during the gap before tick k is the one tick
 //   k starts from (the last one wins) and overrides the tick end's renormalised value. The queue keeps it in two
@@ -3006,7 +3006,7 @@ pub(in crate::lower) fn tabw_ref_tick(t: &mut [f32], ph: &mut Option<i64>, input
 // tick index at the run's place in the tick, so a sample only steps `dphase`; every other loop tests the tick index
 // in each sample.
 
-/// Cycle 148: the words of a `FilterKind::PdTabOsc` slot: 0-1 Pd's `x_phase` (f64), 2-3 the running `dphase` (f64),
+/// The words of a `FilterKind::PdTabOsc` slot: 0-1 Pd's `x_phase` (f64), 2-3 the running `dphase` (f64),
 /// 4 the sample's index in Pd's 64-sample tick (i32), 5 `x_conv` (f32, `1.0f / sr`, set at init). Under
 /// `-fprecision=single` words 0 and 2 hold `x_phase` and `dphase` as f32 ([`tabosc_sample_single`]).
 pub(in crate::lower) const TABOSC_XPH: usize = 0;
@@ -3031,7 +3031,7 @@ pub(in crate::lower) fn tabosc_npoints(p: usize) -> Option<u32> {
     (n == 1i64 << ilog2(n)).then_some(n as u32)
 }
 
-/// Cycle 150 (w1-tabplaydone): the `sig~` nodes [`tabosc_scalar_inlets`] inserted. Cycle 153 (w1-taboscmark, B88):
+/// The `sig~` nodes [`tabosc_scalar_inlets`] inserted. Cycle 153:
 /// read from the explicit marker `Patch::tabosc_scalar_sigs` the insertion records (cycle 150 matched them by shape
 /// and by being the newest nodes, which took a user's own `sig~ 0` created last for an inserted one); a listed index
 /// whose node a later rewrite removed is skipped. Empty in hvcc mode.
@@ -3047,7 +3047,7 @@ pub(in crate::lower) fn tabosc_scalar_sigs(patch: &Patch) -> Vec<usize> {
         .collect()
 }
 
-/// Cycle 148 (w1-tabosc): the frequency inlet's Pd scalar (`CLASS_MAINSIGNALIN`, `x_f` = 0). A pd-mode `tabosc4~`
+/// The frequency inlet's Pd scalar (`CLASS_MAINSIGNALIN`, `x_f` = 0). A pd-mode `tabosc4~`
 /// whose inlet 0 takes control edges only gets a message-driven `sig~ 0` in front of it (the static plan and the
 /// run-time queue drive it as any `sig~`), its control edges re-pointed into the `sig~` in edge order. A `set`
 /// message box keeps its edge (refused by [`pd_tabosc`]), as does an inlet that also has a signal connection. Cycle
@@ -3073,7 +3073,7 @@ pub(in crate::lower) fn tabosc_scalar_inlets(patch: &Patch) -> Patch {
             })
             .unwrap_or(false)
     };
-    // Cycle 152 (w1-taboscwritten): a `tabosc4~` over a table a `tabwrite~` writes gets its `sig~` too (cycle 148
+    // A `tabosc4~` over a table a `tabwrite~` writes gets its `sig~` too (cycle 148
     // skipped it): Pd's DSP order drops the inserted node (lower/delay.rs, `tabosc_scalar_sigs`), so the writer's
     // readers-first check (`tabw_writer`) places the `tabosc4~` as Pd does, a source at its own place.
     let todo: Vec<usize> = patch
@@ -3103,7 +3103,7 @@ pub(in crate::lower) fn tabosc_scalar_inlets(patch: &Patch) -> Patch {
             args: vec![Arg::Num(0.0)],
             body: Vec::new(),
         });
-        // Cycle 153 (w1-taboscmark): the marker Pd's DSP-order model reads (`tabosc_scalar_sigs`).
+        // The marker Pd's DSP-order model reads (`tabosc_scalar_sigs`).
         p.tabosc_scalar_sigs.push(next);
         let moved: Vec<Edge> = p
             .edges
@@ -3382,7 +3382,7 @@ fn hv_tabosc_check(patch: &Patch, n: &pdparse::Node) -> Result<(), String> {
     Ok(())
 }
 
-/// Cycle 148 (w1-tabosc): the table a pd-mode `tabosc4~` reads, as Pd loads it, and its message-driven `tabwrite~`
+/// The table a pd-mode `tabosc4~` reads, as Pd loads it, and its message-driven `tabwrite~`
 /// if one writes it (readers first, cycle 147); or the refusal naming why it is not lowered. Cycle 161 (w1-mtabosc,
 /// B88): `mtabs` as [`pd_table_w`]'s.
 pub(in crate::lower) fn pd_tabosc(
@@ -3419,7 +3419,7 @@ pub(in crate::lower) fn pd_tabosc(
     };
     for e in patch.edges.iter().filter(|e| e.dst_node == src.index) {
         if e.dst_inlet == 1 {
-            // Cycle 151 (w1-taboscphase): a control connection (a message source or a tabplay~'s done outlet) drives
+            // A control connection (a message source or a tabplay~'s done outlet) drives
             // the phase inlet through the run-time queue (control/build_queue.rs `q_tabosc_target`); Pd's inlet 1 is
             // a float inlet, so a signal into it is refused as Pd refuses the connection.
             if pdlang_control::control::pd_ctl_edge(patch, e) {
@@ -3444,7 +3444,7 @@ pub(in crate::lower) fn pd_tabosc(
                     .map(|s| s.name == "msg" && s.body.first().map(|t| t == "set").unwrap_or(false))
                     .unwrap_or(false)
             };
-            // Cycle 152 (w1-taboscwritten): a float alone reaches inlet 0 through the inserted `sig~` now on a written
+            // A float alone reaches inlet 0 through the inserted `sig~` now on a written
             // table too (`tabosc_scalar_inlets`), so a message edge left here sits beside a `set` or a signal.
             let set = if is_set(e.src_node) {
                 Some(e.src_node)
@@ -3504,7 +3504,7 @@ pub(in crate::lower) fn pd_tabosc(
             "it is inside a sub-patch or abstraction (a tabosc4~ inside a signal sub-patch is not lowered)",
         ));
     }
-    // Cycle 161 (w1-mtabosc, B88): a table a control `tabwrite` / `array set` writes at run time is read from its
+    // A table a control `tabwrite` / `array set` writes at run time is read from its
     // queue cells, as `pd_table_w` does for `tabread~`.
     if let Some((_, _, len)) = mtabs.iter().find(|(t, _, _)| *t == name) {
         return mtab_table(patch, src, &name, *len as usize);
@@ -3512,7 +3512,7 @@ pub(in crate::lower) fn pd_tabosc(
     table_of(patch, src, &name, &[])
 }
 
-/// Cycle 161 (w1-mtabosc, B88): the tables a control `tabwrite` / `array set` writes at run time as
+/// The tables a control `tabwrite` / `array set` writes at run time as
 /// `QueuePlan::mtabs` will list them (name, 0, points), for a check that runs before the queue plan is built
 /// (build.rs's `tabosc4~` check); empty in hvcc mode and when `pdlang_control::control::pd_mtab_init` refuses (its own
 /// refusal is then named later, after the reader's).
@@ -3551,7 +3551,7 @@ fn bits_f64<'ctx>(
         .into_float_value()
 }
 
-/// Cycle 148 (w1-tabosc): one sample of a pd-mode `tabosc4~` over `t` (its slot at `st`, [`TABOSC_WORDS`] words),
+/// One sample of a pd-mode `tabosc4~` over `t` (its slot at `st`, [`TABOSC_WORDS`] words),
 /// frequency `freq`; `buf`: a written table's run-time points (cycle 147, the writer's slot from [`TABW_BUF`]), `None`
 /// reads the constant global. A table Pd does not accept ([`tabosc_npoints`]) outputs zeros. `len`: the current
 /// length of a table `array size` resizes at run time ([`mtab_len`]; `pdlang_control::control::pd_resize_lens` checked
@@ -4086,7 +4086,7 @@ fn tabosc_sample_single<'ctx>(
     out
 }
 
-/// Cycle 151 (w1-taboscphase): apply a queue-driven `tabosc4~`'s pending phase to its slot at `base` (before the
+/// Apply a queue-driven `tabosc4~`'s pending phase to its slot at `base` (before the
 /// sample's signal). `cells`: its two queue cells (the phase, an f32 as Pd's t_float, and the pending flag). At a tick
 /// start (the slot's tick index is 0) a pending phase becomes Pd's `x_phase` (f32 -> f64, `tabosc4_tilde_ft1`) and the
 /// flag is cleared; on any other sample the flag waits (Pd's perform reads `x_phase` only at the tick start).
@@ -4170,7 +4170,7 @@ pub(in crate::lower) fn tabosc_apply<'ctx>(
     builder.build_store(fp, flag1).unwrap();
 }
 
-/// Cycle 148 (w1-tabosc): the scalar model of d_osc.c's `tabosc4_tilde_perform` as libpd.a computes it, for the unit
+/// The scalar model of d_osc.c's `tabosc4_tilde_perform` as libpd.a computes it, for the unit
 /// tests: one tick of 64 frequency samples over table `data`, `x_conv` = `1.0f / sr`, the phase `xph` (Pd's
 /// `x_phase`, updated).
 #[cfg(test)]
@@ -4225,19 +4225,19 @@ pub(in crate::lower) fn tabosc_ref_tick(
 //   rest of the tick zeros.
 //
 // Per sample this is: play `buf[phase]` and step while `phase < min(npoints, x_limit)`, else 0 (the phase Pd sets to
-// 0x7fffffff at the end is never read before the next message overwrites it). A message runs between ticks (K4), so
+// 0x7fffffff at the end is never read before the next message overwrites it). A message runs between ticks, so
 // the queue's pending command is applied before the sample's signal ([`tabplay_apply`]).
 
-/// Cycle 149: the words of a `FilterKind::PdTabPlay` slot: 0 Pd's `d_phase` (i32, 0x7fffffff: not playing), 1 Pd's
+/// The words of a `FilterKind::PdTabPlay` slot: 0 Pd's `d_phase` (i32, 0x7fffffff: not playing), 1 Pd's
 /// `x_limit` (i32).
 pub(in crate::lower) const TABPLAY_PH: usize = 0;
 pub(in crate::lower) const TABPLAY_LIM: usize = 1;
 pub(in crate::lower) const TABPLAY_WORDS: usize = 2;
 
-/// Cycle 149: the phase of a `tabplay~` that is not playing (Pd's 0x7fffffff).
+/// The phase of a `tabplay~` that is not playing (Pd's 0x7fffffff).
 pub(in crate::lower) const TABPLAY_STOPPED: i32 = 0x7fff_ffff;
 
-/// Cycle 149 (w1-tabplay): the table a pd-mode `tabplay~` plays, as Pd loads it, and its message-driven `tabwrite~` if
+/// The table a pd-mode `tabplay~` plays, as Pd loads it, and its message-driven `tabwrite~` if
 /// one writes it (readers first, cycle 147); or the refusal naming why it is not lowered. Cycle 161 (w1-mtabosc,
 /// B88): `mtabs` as [`pd_table_w`]'s.
 pub(in crate::lower) fn pd_tabplay(
@@ -4282,7 +4282,7 @@ pub(in crate::lower) fn pd_tabplay(
                 ),
             ));
         }
-        // Cycle 150 (w1-tabplaydone): a done outlet (its own or another tabplay~'s) is a control connection.
+        // A done outlet (its own or another tabplay~'s) is a control connection.
         if !ctl(e.src_node) && !pdlang_control::control::pd_ctl_edge(patch, e) {
             return Err(refuse(
                 src,
@@ -4308,7 +4308,7 @@ pub(in crate::lower) fn pd_tabplay(
             ));
         }
     }
-    // Cycle 150 (w1-tabplaydone): the right (done) outlet is lowered (control/build_queue.rs `q_tabplay_done`); an
+    // The right (done) outlet is lowered (control/build_queue.rs `q_tabplay_done`); an
     // outlet past it is out of range.
     if let Some(e) = patch
         .edges
@@ -4338,7 +4338,7 @@ pub(in crate::lower) fn pd_tabplay(
         let (data, writer) = hv_table_of(patch, src, &name, cells)?;
         return Ok((data, writer.map(|w| (w, 0.0))));
     }
-    // Cycle 161 (w1-mtabosc, B88): a table a control `tabwrite` / `array set` writes at run time is played from its
+    // A table a control `tabwrite` / `array set` writes at run time is played from its
     // queue cells, as `pd_table_w` does for `tabread~`.
     if let Some((_, _, len)) = mtabs.iter().find(|(t, _, _)| *t == name) {
         return mtab_table(patch, src, &name, *len as usize);
@@ -4386,7 +4386,7 @@ fn cvtt_i64<'ctx>(
         .into_int_value()
 }
 
-/// Cycle 149 (w1-tabplay): apply a queue-driven `tabplay~`'s pending command to its slot at `base` (before the
+/// Apply a queue-driven `tabplay~`'s pending command to its slot at `base` (before the
 /// sample's signal). `cmd` is its three queue cells: the list's onset, its length and the command (0 none, 1 the list
 /// method, 2 `stop`; the last message of the sample wins, as each method overwrites the phase). The command is
 /// cleared. An onset of 2^31 or more (Pd's `(int)start` is out of the table's range: Pd reads outside the array) is
@@ -4522,7 +4522,7 @@ pub(in crate::lower) fn tabplay_apply<'ctx>(
     }
 }
 
-/// Cycle 150 (w1-tabplaydone): a pd-mode `tabplay~`'s phase word (Pd's `d_phase`) in its slot at `base`, now.
+/// A pd-mode `tabplay~`'s phase word (Pd's `d_phase`) in its slot at `base`, now.
 pub(in crate::lower) fn tabplay_phase<'ctx>(
     builder: &Builder<'ctx>,
     base: PointerValue<'ctx>,
@@ -4539,7 +4539,7 @@ pub(in crate::lower) fn tabplay_phase<'ctx>(
     builder.build_load(i32t, php, nm).unwrap().into_int_value()
 }
 
-/// Cycle 150 (w1-tabplaydone): 1.0 when this sample's [`tabplay_sample`] step reached the play's end, else 0.0: the
+/// 1.0 when this sample's [`tabplay_sample`] step reached the play's end, else 0.0: the
 /// phase moved (from `ph0`, read before the step) and is now at `min(npoints, x_limit)`. That is Pd's
 /// `phase + nxfer >= endphase` in the tick (d_array.c `tabplay_tilde_perform`, 0x149a), where it sets the done clock.
 /// A player that is not playing never moves, so it never fires: after `stop`, for an onset at or past the end, or one
@@ -4595,7 +4595,7 @@ pub(in crate::lower) fn tabplay_reached<'ctx>(
         .into_float_value()
 }
 
-/// Cycle 150 (w1-tabplaydone): the [`Signal::TabPlay`] of the pd-mode `tabplay~` `n` with its state slot (and its
+/// The [`Signal::TabPlay`] of the pd-mode `tabplay~` `n` with its state slot (and its
 /// written table's slot) found or added in `lops_order` as the resolver does (lower/resolve.rs), and its table's
 /// point count: a done-connected player is evaluated each sample even when its signal outlet reaches nothing.
 pub(in crate::lower) fn tabplay_signal(
@@ -4638,7 +4638,7 @@ pub(in crate::lower) fn tabplay_signal(
     ))
 }
 
-/// Cycle 149 (w1-tabplay): one sample of a pd-mode `tabplay~` over `t` with its state slot at `base`; `buf`: the
+/// One sample of a pd-mode `tabplay~` over `t` with its state slot at `base`; `buf`: the
 /// table's run-time points (a written table's slot from [`TABW_BUF`]), `None` reads the constant global.
 pub(in crate::lower) fn tabplay_sample<'ctx>(
     module: &Module<'ctx>,

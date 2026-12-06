@@ -1,4 +1,4 @@
-//! Cycle 150 (w1-tabplaydone, D5 step 2b): the pd-mode `tabplay~` right (done) outlet through the JIT of the ctx
+//! The pd-mode `tabplay~` right (done) outlet through the JIT of the ctx
 //! module in both pd modes against a scalar model of d_array.c's `tabplay_tilde_perform` / `_tick` as libpd.a
 //! computes them (35ea9b65:harness/evidence/tabplaydone-cycle150/RESULTS.md section 1): the tick in which a play reaches its
 //! end sets the clock, whose bang leaves the right outlet at the next tick start. Each patch counts the bangs

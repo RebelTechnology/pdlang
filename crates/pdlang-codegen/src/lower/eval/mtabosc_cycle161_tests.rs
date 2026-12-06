@@ -354,7 +354,7 @@ fn each_unbuilt_shape_keeps_its_refusal() {
             written("#X obj 0 0 soundfiler;\n#X msg 0 0 read x.wav tt;\n", "#X connect 9 0 8 0;\n"),
             "`soundfiler`".to_string(),
         ),
-        // Cycle 162 (w1-ctltr4): the control `tabread4` over a written table is built (ctltr4_cycle162_tests.rs).
+        // The control `tabread4` over a written table is built (ctltr4_cycle162_tests.rs).
         (
             written(
                 "#X obj 0 0 array size tt;\n#X msg 0 0 4;\n#X obj 0 0 tabplay~ tt;\n#X obj 0 0 dac~;\n",
@@ -396,7 +396,7 @@ fn each_unbuilt_shape_keeps_its_refusal() {
             "`tabplay~` (node 8): a `set` message into `tabplay~` (Pd's tabplay_tilde_set".to_string(),
         ),
         (
-            // Cycle 167 (w1-tabset): a constant `set` from a message box wired to the `tabwrite` is lowered (control
+            // A constant `set` from a message box wired to the `tabwrite` is lowered (control
             // tabset_cycle167_tests.rs); one relayed through a `t a` keeps the refusal.
             written(
                 "#X obj 0 0 tabosc4~ tt;\n#X obj 0 0 dac~;\n#X msg 0 0 set uu;\n#X obj 0 0 table uu 8;\n\

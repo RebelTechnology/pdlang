@@ -1,4 +1,4 @@
-//! Cycle 151 (w1-taboscphase, D5 step 2b): `tabosc4~`'s phase inlet (Pd 0.56-5's `tabosc4_tilde_ft1`, `x_phase = f`)
+//! `tabosc4~`'s phase inlet (Pd 0.56-5's `tabosc4_tilde_ft1`, `x_phase = f`)
 //! in both pd modes, through the JIT of the ctx module against the scalar model `tabosc_ref_tick` with the phase set
 //! at a tick start: at load, out of [0, 1), the last of several in one gap, a pdlang-mode host message mid-tick (the
 //! next tick start), its queue cells; the refusals that stay; hvcc mode unchanged.
@@ -232,7 +232,7 @@ fn queue_has_the_phase_cells() {
 }
 
 /// What stays refused, each with its own reason: a signal into inlet 1, a symbol message into it (Pd: bad arguments),
-/// `set`, a float frequency over a table written first (B112 (a), cycle 152), several names, a sub-patch; hvcc mode
+/// `set`, a float frequency over a table written first, several names, a sub-patch; hvcc mode
 /// lowers a message-driven phase inlet as libs/pd/tabosc4~.pd (its phasor's phase inlet, `hvtabosc_tests`).
 #[test]
 fn phase_refusals_and_hvcc() {
@@ -270,7 +270,7 @@ fn phase_refusals_and_hvcc() {
                  #X connect 0 0 4 0;\n#X connect 4 0 6 0;\n#X connect 5 0 6 0;\n#X connect 0 0 8 0;\n\
                  #X connect 8 0 2 1;\n"
             ),
-            // Cycle 152 (w1-taboscwritten): a float frequency over a written table lowers readers first now; this
+            // A float frequency over a written table lowers readers first now; this
             // patch is writer first in Pd's order (it was refused as "a table a `tabwrite~` writes").
             "Pd runs the writer before its reader (node 2) in the DSP chain",
         ),
@@ -296,7 +296,7 @@ fn phase_refusals_and_hvcc() {
         for (text, why) in &cases {
             let e = build(text, mode).expect_err("refused");
             assert!(e.contains(why), "{mode:?} {why}: {e}");
-            // Cycle 152: the writer-first refusal names the `tabwrite~` (its reader by node number).
+            // The writer-first refusal names the `tabwrite~` (its reader by node number).
             let who = if why.starts_with("Pd runs the writer") {
                 "`tabwrite~`"
             } else {

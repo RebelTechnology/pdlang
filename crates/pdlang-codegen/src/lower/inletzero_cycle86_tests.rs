@@ -1,4 +1,4 @@
-//! Cycle 86 (w1-delay, B78 BF-24 / BF-25 / BF-7): a message into a plain `[inlet~]` of `samphold~` `vd~`
+//! A message into a plain `[inlet~]` of `samphold~` `vd~`
 //! `delread4~` `vcf~` is dropped in hvcc mode (a control-only inlet reads hvcc's ZERO buffer; libpd / pdlang mode
 //! take a float there as the inlet's Pd scalar), an unconnected signal inlet of
 //! `samphold~` / `vd~` / `delread4~` / `vcf~`'s inlet 0 reads ZERO, `samphold~`'s creation arguments are unused, and
@@ -244,7 +244,7 @@ fn vcf_zero_input_renders_silence() {
 /// (still refused, vc21): the drop inserts a `sig~ 0`, and the render equals the patch with a real `[sig~ 0]`.
 #[test]
 fn vcf_control_only_centre_is_the_zero_buffer() {
-    // hvcc's rule (D112: pinned to -fcompat=hvcc; cycle 120: Pd's vcf~ has no 1e-05 centre clamp, below)
+    // hvcc's rule (D112: pinned to -fcompat=hvcc; Pd's vcf~ has no 1e-05 centre clamp, below)
     let mut p = load(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/testdata/delay-cycle86/probes/p86_vc01.pd"

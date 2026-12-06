@@ -1,4 +1,4 @@
-//! Cycle 124 (w3-pdcpole, D2): under -fcompat=libpd / pdlang, `cpole~` / `czero~` / `czero_rev~` / `rpole~` are
+//! Under -fcompat=libpd / pdlang, `cpole~` / `czero~` / `czero_rev~` / `rpole~` are
 //! Pd 0.56-5's `sigcpole_perform` / `sigczero_perform` / `sigczero_rev_perform` / `sigrpole_perform` (d_filter.c) as
 //! the -ffast-math libpd.a computes them (its `mulss` / `addss` / `subss` order, f32, no fma; the `PD_BIGORSMALL`
 //! state flush after each 64-sample block for cpole~ and rpole~; 35ea9b65:harness/evidence/pdcpole-cycle124/RESULTS.md), bit

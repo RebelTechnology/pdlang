@@ -1,4 +1,4 @@
-//! Cycle 92 (w1-binop, B78 BF-2 / BF-5 and B84 (f)): `+~` and `*~` get pd2hv's unconnected-left var 0, its k = 0 default for a
+//! `+~` and `*~` get pd2hv's unconnected-left var 0, its k = 0 default for a
 //! missing / non-number argument and its symbol-message drop, as `-~` `/~` `max~` `min~` did in cycle 83 (quotes
 //! `35ea9b65:harness/evidence/binop-cycle92/hvcc_quotes92.txt` BN01-BN16); a `*~` whose k is 0 with nothing on its right inlet is
 //! removed by hv2ir with its connections (BN05 BN08), so it is a `+0` source for a `dac~` or a right inlet and refused

@@ -1,4 +1,4 @@
-//! Cycle 160 (w1-mtabsig, D5 / B-OP10 step 3 part 3a, B88): the pd-mode `tabread~` / `tabread4~` over a table a
+//! The pd-mode `tabread~` / `tabread4~` over a table a
 //! control `tabwrite` / `array set` writes at run time read the table's queue cells (eval/tabsig.rs `mtab_buf`). The
 //! JIT of the ctx module against `tabsig_ref` on the table's contents at each sample as the queue's reference machine
 //! holds them (`QueuePlan::run_cell` of each point's cell), sample for sample in both pd modes; the contents by hand
@@ -215,10 +215,10 @@ fn each_unbuilt_shape_keeps_its_refusal() {
             written("#X obj 0 0 soundfiler;\n#X msg 0 0 read x.wav tt;\n", "#X connect 9 0 8 0;\n"),
             "`soundfiler`".to_string(),
         ),
-        // Cycle 162 (w1-ctltr4): the control `tabread4` over a written table is built (ctltr4_cycle162_tests.rs).
+        // The control `tabread4` over a written table is built (ctltr4_cycle162_tests.rs).
         // `tabread~` / `tabread4~` over a table `array size` resizes are built too (arrsizesig_tests.rs).
         (
-            // Cycle 167 (w1-tabset): a constant `set` from a message box wired to the `tabwrite` is lowered (control
+            // A constant `set` from a message box wired to the `tabwrite` is lowered (control
             // tabset_cycle167_tests.rs); one relayed through a `t a` keeps the refusal.
             written(
                 "#X obj 0 0 tabread~ tt;\n#X obj 0 0 dac~;\n#X msg 0 0 set uu;\n#X obj 0 0 table uu 8;\n\

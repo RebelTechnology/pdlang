@@ -8,7 +8,7 @@ use super::{
 };
 use std::rc::Rc;
 
-/// `bp~`'s creation args (cycle 22): `$1` = fc (default 22050, hvcc `@hv_arg $1
+/// `bp~`'s creation args: `$1` = fc (default 22050, hvcc `@hv_arg $1
 /// fc float 22050`), `$2` = q (default 1, `@hv_arg $2 q float 1`). hvcc's values
 /// are C `float`s (`cVar_init_f(.., 440.0f)`), so both round through f32. A
 /// non-numeric arg is an honest hard error (C6). Extra args are ignored, as
@@ -132,7 +132,7 @@ pub(super) fn pd_bp_coefs_ir<'ctx>(
     (gain, coef1, coef2)
 }
 
-/// `biquad~ <fb1> <fb2> <ff1> <ff2> <ff3>` creation args (cycle 31) folded to
+/// `biquad~ <fb1> <fb2> <ff1> <ff2> <ff3>` creation args folded to
 /// hvcc's `SignalBiquad_k` coefficients `(b0, b1, b2, a1, a2)`, each an f32:
 /// `b0 = $3` (default 1, `@hv_arg $3 x0 float 1`), `b1 = $4`, `b2 = $5`
 /// (default 0), and the loadbang chain's `a1 = $1 * -1.0f`, `a2 = $2 * -1.0f`
@@ -179,7 +179,7 @@ pub(super) fn biquad_args_mode(
     let (fb1, fb2) = (arg(0, 0.0)?, arg(1, 0.0)?);
     let ff1_default = if follows_pd { 0.0 } else { 1.0 };
     let (ff1, ff2, ff3) = (arg(2, ff1_default)?, arg(3, 0.0)?, arg(4, 0.0)?);
-    // Cycle 134 (w1-pdfiltcoef): Pd's sigbiquad_new runs sigbiquad_list on the args, whose stability test zeroes all
+    // Pd's sigbiquad_new runs sigbiquad_list on the args, whose stability test zeroes all
     // five coefficients of an unstable pole pair (libpd.a d_filter.o; 35ea9b65:harness/evidence/pdfiltcoef-cycle134).
     let [fb1, fb2, ff1, ff2, ff3] = if follows_pd {
         pdlang_control::control::pd_biquad_list([fb1, fb2, ff1, ff2, ff3])
@@ -190,7 +190,7 @@ pub(super) fn biquad_args_mode(
 }
 
 /// hvcc's `bp~` loadbang control chain, emitted at init in hvcc's f32 order from
-/// the RUNTIME sample rate (cycle 22, D46). Transcribed from hvcc's generated C
+/// the RUNTIME sample rate. Transcribed from hvcc's generated C
 /// for verbatim test-bp.pd (evidence section 1); every op is a C `float`
 /// control binop/unop (`HvControlBinop.c` `cBinop_perform_op`,
 /// `HvControlUnop.c`, `HvUtils.h`):
@@ -291,7 +291,7 @@ pub(super) fn bp_coeffs_ir<'ctx>(
     (b0, a1, a2)
 }
 
-/// Shapes of `ftom~` / `powtodb~` / `rmstodb~` (cycle 41) that pdlang still
+/// Shapes of `ftom~` / `powtodb~` / `rmstodb~` that pdlang still
 /// refuses, each under its own diagnostic (the compliance suite's `tests/cases/hvrefused.mk` rows check this text).
 /// The three bodies have ONE `inlet~` and read no `$N`; pdlang lowers only the
 /// bare object with a connected signal inlet 0:
@@ -398,7 +398,7 @@ pub(super) fn cos_expansion(cos_index: usize, input: Signal) -> Signal {
     Signal::Fma(node_key(cos_index), x9, sc(2.75573e-06_f32), sig(&s3))
 }
 
-/// Cycle 105 (B105 step 2): if `sig` is the root of a [`cos_expansion`] (its last `Fma`, keyed by
+/// If `sig` is the root of a [`cos_expansion`] (its last `Fma`, keyed by
 /// the cos~ node, whose `x9` operand carries that cos~'s inner key), the cos~'s own input: the
 /// left operand of the `wrap~` subtraction. `None` for every other node. `-fcompat=libpd` lowers
 /// such a root as Pd's table lookup of that input (`eval.rs`); the series nodes are not emitted.

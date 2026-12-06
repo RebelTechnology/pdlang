@@ -1,4 +1,4 @@
-//! Cycle 139 (w2-vdfloat, B125): the pdlang-mode deviation `vd-float`: a pdlang-mode `vd~` / `delread4~` runs
+//! The pdlang-mode deviation `vd-float`: a pdlang-mode `vd~` / `delread4~` runs
 //! Pd's interpolation in binary32 (the same terms in the same order as libpd's GCC build), libpd mode keeps Pd's
 //! double `1.-frac` term bit for bit. Measured vs libpd: `35ea9b65:harness/evidence/vdfloat-cycle139/RESULTS.md`.
 

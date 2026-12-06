@@ -80,7 +80,7 @@ fn step_lag(y: &[f32]) -> usize {
 
 #[test]
 fn pd_model_matches_the_measured_lags_at_48k() {
-    // models.txt (cycle 103), libpd 0.56-5 at 48 kHz on a `delwrite~ b 20` line.
+    // models.txt, libpd 0.56-5 at 48 kHz on a `delwrite~ b 20` line.
     assert_eq!(pd_cn_at(48000.0, 20.0), 1024);
     assert_eq!(pd_delay_samples(48000.0, 19.0, 20.0, false), 912);
     assert_eq!(pd_delay_samples(48000.0, 19.99, 20.0, false), 960);
@@ -287,7 +287,7 @@ fn pd_mode_refusals_name_their_shape() {
     if !PD_DELAY_LOWERED {
         return; // pd_mode_is_off_until_lowered
     }
-    // Cycle 117 (w1-pdvd): a sub-patch next to a root reader and writer is planned (the root's own sort decides,
+    // A sub-patch next to a root reader and writer is planned (the root's own sort decides,
     // pdvd_cycle117_tests has the sub-canvas cases)
     let t = "#N canvas 0 0 900 700 10;\n#X obj 20 20 sig~ 1;\n#X obj 20 60 delwrite~ a 20;\n\
              #X obj 200 20 delread~ a 0;\n#X obj 200 60 dac~;\n#N canvas 0 0 300 200 sub 0;\n\
@@ -295,7 +295,7 @@ fn pd_mode_refusals_name_their_shape() {
              #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
     let p = plan_in(t, CompatMode::Libpd).expect("plans");
     assert_eq!(p.readers[0].pd.map(|r| r.writer_first), Some(false));
-    // Cycle 117: a vd~ on the same line takes Pd's buffer too, and the delread~ Pd's rule (0 ms planned)
+    // A vd~ on the same line takes Pd's buffer too, and the delread~ Pd's rule (0 ms planned)
     let t = pd(
         &[
             "sig~ 1",

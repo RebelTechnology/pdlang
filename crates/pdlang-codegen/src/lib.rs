@@ -1,4 +1,4 @@
-//! pdlang codegen layer (cycle 186, M8 O23 step 3): the IR lowering ([`lower`]: the graph walk that
+//! pdlang codegen layer: the IR lowering ([`lower`]: the graph walk that
 //! lowers a parsed patch to LLVM IR, `pdlang_render` or the persistent-state ABI of docs/STATE-ABI.md),
 //! the LLVM IR mid-end pipeline run before every emit ([`midend`], cycle 113, B114), the
 //! load -> build -> verify sequence both CLI halves call ([`compile`]), and (this module) target setup
@@ -13,7 +13,7 @@ use inkwell::targets::{
 use inkwell::OptimizationLevel;
 use std::path::Path;
 
-/// Cycle 156 (M8 O4): the load -> build -> verify sequence and object emit both CLI halves call.
+/// The load -> build -> verify sequence and object emit both CLI halves call.
 pub mod compile;
 pub mod lower;
 pub mod midend;
@@ -30,7 +30,7 @@ pub fn init_all_targets() {
     Target::initialize_all(&InitializationConfig::default());
 }
 
-/// OWL / Cortex-M4F target triple (cycle 25, R17). Written in the short form;
+/// OWL / Cortex-M4F target triple. Written in the short form;
 /// [`emit_object_for_triple`] normalizes it to `thumbv7em-none-unknown-eabihf`
 /// before building the TargetMachine — WITHOUT that normalization LLVM's
 /// `Triple` constructor parses the 3-component string positionally
@@ -97,7 +97,7 @@ pub fn emit_arm_object_cpu(
 /// alignment are correct for the target (e.g. 32-bit pointers on wasm32). The
 /// SAME `module` (e.g. a `build_module_from_graph` result) can thus be emitted for native and
 /// wasm32 with only the triple/CPU/features changing — the one-IR-many-targets
-/// mechanism (G2). The triple is NORMALIZED first (as `llc -mtriple` does):
+/// mechanism. The triple is NORMALIZED first (as `llc -mtriple` does):
 /// the TargetMachine derives float ABI etc. from the parsed environment, which
 /// a non-normalized `arch-vendor-env` string loses (R17). Already-normalized
 /// triples (e.g. `wasm32-unknown-unknown`) are unchanged by this. Returns the
@@ -282,7 +282,7 @@ pub fn emit_native_object_cpu(
             &features,
             // cycle 6b (D24 option c): backend OptimizationLevel::Aggressive governs
             // SelectionDAG / instruction selection only. The IR mid-end is
-            // `midend::run` below (cycle 113, B114). Native emit path only; the
+            // `midend::run` below. Native emit path only; the
             // wasm/ARM path (emit_object_for_triple) stays at Default.
             OptimizationLevel::Aggressive,
             RelocMode::PIC,
@@ -364,7 +364,7 @@ mod tests {
         );
     }
 
-    /// Cycle 25 (R17): parse the `.ARM.attributes` "aeabi" File subsection of
+    /// Parse the `.ARM.attributes` "aeabi" File subsection of
     /// an ELF32-LE object into (tag, value) pairs (integer-valued tags only;
     /// string tags are skipped). In-process, no disassembler.
     fn arm_attributes(obj: &[u8]) -> Vec<(u64, u64)> {
@@ -419,7 +419,7 @@ mod tests {
         out
     }
 
-    /// Cycle 25 (R17): the ARM object must be executable on a Cortex-M4F.
+    /// The ARM object must be executable on a Cortex-M4F.
     /// Asserts the AAPCS build attributes LLVM records for the TargetMachine it
     /// actually used: Tag_ABI_VFP_args (28) = 1 "VFP registers" (hard-float CC),
     /// Tag_FP_arch (10) = 6 "VFPv4-D16", Tag_ABI_HardFP_use (27) = 1 "SP only".
@@ -494,7 +494,7 @@ mod tests {
         );
     }
 
-    /// Cycle 30 (B5): wasm32 and ARM keep `llvm.fma.f32` unchanged (the
+    /// wasm32 and ARM keep `llvm.fma.f32` unchanged (the
     /// cycle-27 helper is gone); the wasm32 object imports libc `fmaf`, and
     /// no fast-math flag appears (C2).
     #[test]

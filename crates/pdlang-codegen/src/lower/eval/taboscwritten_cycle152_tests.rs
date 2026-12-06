@@ -1,4 +1,4 @@
-//! Cycle 152 (w1-taboscwritten, D5 step 2b): a pd-mode `tabosc4~` whose frequency inlet takes only messages, over a
+//! A pd-mode `tabosc4~` whose frequency inlet takes only messages, over a
 //! table a message-driven `tabwrite~` writes, in Pd's readers-first DSP order: it lowers in both pd modes and reads
 //! the writer's run-time table (the JIT against the scalar models `tabosc_ref_tick` / `tabw_ref_tick`); Pd's DSP
 //! order places it as a source at its own place (the inserted `sig~ 0` is no Pd object); writer first stays refused

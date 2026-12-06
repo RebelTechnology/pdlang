@@ -1,4 +1,4 @@
-//! Cycle 98 (w2-fma, B-OP7): `FmaPlan` replays hvcc's `reduce` before it counts a `*~`'s outlet connections (quotes
+//! `FmaPlan` replays hvcc's `reduce` before it counts a `*~`'s outlet connections (quotes
 //! `35ea9b65:harness/evidence/fma-cycle98/hvcc_quotes98.txt` FM01-FM10; the C hvcc generates for each probe is measured in
 //! `hvcc_c98.txt`, probes in `crates/pdlang-codegen/testdata/fma-cycle98/probes/`):
 //!

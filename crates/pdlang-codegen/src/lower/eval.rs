@@ -45,7 +45,7 @@ pub(super) fn eval_node<'ctx>(
     let val = match sig {
         Signal::Osc(_, i) => {
             let o = &oscs[*i];
-            // Cycle 135 (K6): a constant pdlang-mode slot may be 1-word (kernels.rs PD_OSC1_MD).
+            // A constant pdlang-mode slot may be 1-word (kernels.rs PD_OSC1_MD).
             let ow = pd_osc_1word_node(module, o.node_index);
             let run = pd_osc_runs(module, cache, ow, o.node_index);
             let y = osc_sample(
@@ -225,7 +225,7 @@ pub(super) fn eval_node<'ctx>(
             build_fp_binop_intrinsic(module, builder, f32t, "llvm.maxnum.f32", l, r, "max")
         }
         Signal::Cmp(_, op, left, right) => {
-            // Cycle 56: HvMath.h HV_SIMD_NONE. Comparisons: `(bIn0 OP bIn1) ? 1.0f : 0.0f`
+            // HvMath.h HV_SIMD_NONE. Comparisons: `(bIn0 OP bIn1) ? 1.0f : 0.0f`
             // (C's `<` `<=` `>` `>=` `==` are ordered, `!=` is unordered-or-unequal). Bitwise:
             // `(float) ((int) bIn0 OP (int) bIn1)` = fptosi (C's truncating cast; out of the
             // i32 range it is C UB in hvcc, poison here: not modelled), the i32 op, sitofp.
@@ -272,7 +272,7 @@ pub(super) fn eval_node<'ctx>(
             }
         }
         Signal::BitNot(_, input) => {
-            // Cycle 56: `(float) hv_bit_not_i((int) bIn)` = `(float) ~((int) x)`.
+            // `(float) hv_bit_not_i((int) bIn)` = `(float) ~((int) x)`.
             let x = eval_node(
                 input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
@@ -336,7 +336,7 @@ pub(super) fn eval_node<'ctx>(
             v
         }
         Signal::Pow(_, left, right) => {
-            // Cycle 99 (w1-pow): `pow~` = hvcc's `__hv_pow_f` HV_SIMD_NONE `*bOut = hv_pow_f(bIn0, bIn1)` = `powf(base,
+            // `pow~` = hvcc's `__hv_pow_f` HV_SIMD_NONE `*bOut = hv_pow_f(bIn0, bIn1)` = `powf(base,
             // exponent)` (HvMath.h, HvUtils.h:258), no guard on either operand: a negative base with a fractional exponent
             // is NaN, 0 ^ negative is +-inf, x ^ 0 is 1 (also for NaN). `llvm.pow.f32` is the LLVM form of `powf` (D-OP1);
             // `l` = inlet 0 (the base), the argument / inlet 1 the exponent. 0 fast-math, no new kernel.
@@ -407,7 +407,7 @@ pub(super) fn eval_node<'ctx>(
             );
             let l = &lops[*slot];
             if l.kind == FilterKind::PdLop {
-                // Cycle 122 (w2-pdlop, D2): Pd's lop~. A queue-driven cutoff (the scalar inlet's value, which the
+                // Pd's lop~. A queue-driven cutoff (the scalar inlet's value, which the
                 // pd-mode queue changes only at tick starts) gives this block's coef; else the init-time constants.
                 let k = l.k.expect("pd lop~ slot has k");
                 let (coef, fb) = match cache.get(&lop_coef_key(*slot, 1)).copied() {
@@ -527,7 +527,7 @@ pub(super) fn eval_node<'ctx>(
             );
             let l = &lops[*slot];
             if l.kind == FilterKind::PdHip {
-                // Cycle 122 (w2-pdlop): Pd's hip~ on the raw input `z`. A queue-driven cutoff's coef is sighip_ft1's
+                // Pd's hip~ on the raw input `z`. A queue-driven cutoff's coef is sighip_ft1's
                 // from the cell (changed only at tick starts, so equal to the coef the block start read); else the
                 // init-time constants.
                 // libpd / pdlang mode: a lowered `ft1` / right-inlet cutoff (its `HipFc` carrier, whose value is the
@@ -670,7 +670,7 @@ pub(super) fn eval_node<'ctx>(
                 }
                 y
             } else {
-                // Cycle 63 (B70): a queue-driven bp~ reads b0 a1 a2 loaded this sample (emit_block_loop).
+                // A queue-driven bp~ reads b0 a1 a2 loaded this sample (emit_block_loop).
                 let (qb0, qa1, qa2) = match (
                     cache.get(&bp_coef_key(*ni, 0)),
                     cache.get(&bp_coef_key(*ni, 1)),
@@ -719,16 +719,16 @@ pub(super) fn eval_node<'ctx>(
             )
         }
         Signal::Adc(key, c) => {
-            // Cycle 61: loaded at the start of the sample and pre-seeded (emit_block_loop).
+            // Loaded at the start of the sample and pre-seeded (emit_block_loop).
             unreachable!(
                 "adc~ input {} (key {}) must be pre-seeded in the sample",
                 c, key
             )
         }
         Signal::VcfCoef(slot, j) => {
-            // Cycle 69: a queue-driven vcf~'s cells were pre-seeded under this key (memo hit above); otherwise
+            // A queue-driven vcf~'s cells were pre-seeded under this key (memo hit above); otherwise
             // the creation q's folded constant, or the init-time 6.28319 / sr.
-            // Cycle 120: a pd vcf~ slot's j = 0 is its creation q and j = 3 Pd's 6.28318f / sr.
+            // A pd vcf~ slot's j = 0 is its creation q and j = 3 Pd's 6.28318f / sr.
             let f = &lops[*slot];
             if *j == 3 {
                 f.k.expect("vcf~ slot has 6.28319 / sr")
@@ -737,7 +737,7 @@ pub(super) fn eval_node<'ctx>(
             }
         }
         Signal::OscSig(_, i, input) => {
-            // Cycle 42 (B38): osc~ with a signal frequency = hvcc's `__hv_phasor_f`
+            // osc~ with a signal frequency = hvcc's `__hv_phasor_f`
             // (HvSignalPhasor.h:102-107, HV_SIMD_NONE) followed by the osc~.pd
             // cosine stage, in hvcc's generated order (hvcc_quotes.txt sec. 5):
             //   p = bits((phase>>9)|0x3F800000) - 1.0f; phase += (int)(in * f2sc);
@@ -757,7 +757,7 @@ pub(super) fn eval_node<'ctx>(
                 // The step is on Pd's 2^-43-cycle grid (kernels.rs PD_OSC_WORDS): x43 = (in * f2sc)
                 // * 2^11, both scales exact; the split takes in * f2sc.
                 let xs = builder.build_float_mul(fin, f2sc, "pdoss_x").unwrap();
-                // Cycle 135 (K6): a signal-driven osc~ is always exact.
+                // A signal-driven osc~ is always exact.
                 let (inc, steplo) = pd_osc_split_sig(builder, f32t, i32t, xs);
                 let run = pd_osc_runs(module, cache, false, o.node_index);
                 let out = pd_osc_step(
@@ -844,7 +844,7 @@ pub(super) fn eval_node<'ctx>(
                     .into_int_value();
                 let out = pd_phase_out(builder, f32t, phase);
                 let xs = builder.build_float_mul(x, f2sc, "pdphs_x").unwrap();
-                // Cycle 109: any finite frequency, at or above sr/2 too (kernels.rs `pd_step`).
+                // Any finite frequency, at or above sr/2 too (kernels.rs `pd_step`).
                 let odd = builder
                     .build_int_truncate(phase, i32t.get_context().bool_type(), "pdphs_odd")
                     .unwrap();
@@ -880,7 +880,7 @@ pub(super) fn eval_node<'ctx>(
             out
         }
         Signal::Samphold(skey, slot, x, ctl) => {
-            // samphold~ (cycle 38), hvcc HV_SIMD_NONE in its generated order:
+            // samphold~, hvcc HV_SIMD_NONE in its generated order:
             //   d = del1.x; del1.x = c;            __hv_del1_f(c)
             //   lt = (c < d) ? 1.0f : 0.0f         __hv_lt_f(c, d)
             //   if (lt != 0.0f) s = x; out = s     __hv_samphold_f(x, lt)
@@ -938,14 +938,14 @@ pub(super) fn eval_node<'ctx>(
             s
         }
         Signal::VdRead(_, k, input) if vds[*k].pd.is_some() => {
-            // Cycle 117 (w1-pdvd, D2): a pd-mode vd~ is Pd's `sigvd_perform` (delay.rs `pd_vd_ir`).
+            // A pd-mode vd~ is Pd's `sigvd_perform` (delay.rs `pd_vd_ir`).
             let din = eval_node(
                 input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             pd_vd_ir(builder, f32t, i32t, vds[*k], din, *k)
         }
         Signal::VdRead(_, k, input) => {
-            // `vd~` / `delread4~` (cycle 33, B14) — hvcc's `libs/pd/vd~.pd` as
+            // `vd~` / `delread4~` — hvcc's `libs/pd/vd~.pd` as
             // its GENERATED process() runs it on HV_SIMD_NONE (evidence
             // 35ea9b65:harness/evidence/vd-cycle33.txt §1), op for op, f32 unless noted:
             //   H    = (float) table->head        __hv_tabhead_f (u32 -> f32)
@@ -1169,7 +1169,7 @@ pub(super) fn eval_node<'ctx>(
             if *op == UnOp::Log2 {
                 log2_f32(module, builder, f32t, x)
             } else if op.is_pd_acoustic() {
-                // Cycle 129: vanilla Pd's signal mtof~ family (libpd / pdlang mode).
+                // vanilla Pd's signal mtof~ family (libpd / pdlang mode).
                 pd_acoustic_f32(module, builder, f32t, *op, x)
             } else if op.is_libm() {
                 libm_call_f32(module, builder, f32t, op.intrinsic(), &[x])
@@ -1193,8 +1193,8 @@ pub(super) fn eval_node<'ctx>(
             }
         }
         Signal::Expr(_, e, ins, sem) => {
-            // Cycle 137 (w2-sigexpr): hvcc's expr~; every inlet evaluated first (hvcc fills each input buffer
-            // before the evaluator runs), then the expression (sigexpr.rs). Cycle 141 (w1-pdsigexpr): Pd's expr~
+            // hvcc's expr~; every inlet evaluated first (hvcc fills each input buffer
+            // before the evaluator runs), then the expression (sigexpr.rs). Pd's expr~
             // in the pd modes (its inlets are signal vectors, read the same way).
             let vals: Vec<FloatValue<'ctx>> = ins
                 .iter()
@@ -1210,7 +1210,7 @@ pub(super) fn eval_node<'ctx>(
             }
         }
         Signal::Fexpr(_, ni, slot, outlet, b, ins) => {
-            // Cycle 142 (w1-pdfexpr): Pd's fexpr~ (sigexpr.rs): every inlet first, then every expression of the box
+            // Pd's fexpr~ (sigexpr.rs): every inlet first, then every expression of the box
             // for this sample; the other outlets are memoised under their own keys (as CFilt's).
             let vals: Vec<FloatValue<'ctx>> = ins
                 .iter()
@@ -1240,11 +1240,11 @@ pub(super) fn eval_node<'ctx>(
             outs[*outlet]
         }
         Signal::TabRead(ni, t, x, onset) => {
-            // Cycle 146 (w2-tabsig, D5 step 2b): Pd's tabread~ / tabread4~ over a read-only table (eval/tabsig.rs).
+            // Pd's tabread~ / tabread4~ over a read-only table (eval/tabsig.rs).
             let xv = eval_node(
                 x, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
-            // Cycle 159 (w3-tr4float, B125): a constant +-0 onset (an unconnected inlet 1 is `Signal::Sig(_, 0.0)`)
+            // A constant +-0 onset (an unconnected inlet 1 is `Signal::Sig(_, 0.0)`)
             // is passed as no onset, which `tabsig_sample` splits in f32 (bit-exact); any other onset keeps the
             // double split. hvcc mode's tabread4~ reaches here only as its two integral reads (resolve.rs
             // `resolve_hv_tabread`, cycle 164), with no onset.
@@ -1263,7 +1263,7 @@ pub(super) fn eval_node<'ctx>(
                     i32t.const_int(lops[s].tabw_pts, false),
                     "tr_buf",
                 )),
-                // Cycle 160 (w1-mtabsig, B88): a table a control `tabwrite` / `array set` writes at run time is read
+                // A table a control `tabwrite` / `array set` writes at run time is read
                 // from its queue cells (one f32 word per point; resolve checked its length and that no `tabwrite~`
                 // writes it), so a write is seen from the sample after its delivery.
                 None => tabsig::mtab_buf(builder, qrt, t),
@@ -1271,7 +1271,7 @@ pub(super) fn eval_node<'ctx>(
             tabsig::tabsig_read_sel(module, builder, f32t, i32t, t, xv, ov, buf, qrt, *ni)
         }
         Signal::TabOsc(_, slot, t, freq) => {
-            // Cycle 148 (w1-tabosc, D5 step 2b): Pd's tabosc4~ (eval/tabsig.rs `tabosc_sample`).
+            // Pd's tabosc4~ (eval/tabsig.rs `tabosc_sample`).
             let fv = eval_node(
                 freq, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
@@ -1283,7 +1283,7 @@ pub(super) fn eval_node<'ctx>(
                     i32t.const_int(lops[s].tabw_pts, false),
                     "to_buf",
                 )),
-                // Cycle 161 (w1-mtabosc, B88): a table a control object writes at run time, from its queue cells.
+                // A table a control object writes at run time, from its queue cells.
                 None => tabsig::mtab_buf(builder, qrt, t),
             };
             // A table `array size` resizes at run time is read at its current length (its length cell).
@@ -1310,7 +1310,7 @@ pub(super) fn eval_node<'ctx>(
             y
         }
         Signal::TabPlay(_, slot, t) => {
-            // Cycle 149 (w1-tabplay, D5 step 2b): Pd's tabplay~ (eval/tabsig.rs `tabplay_sample`); its queue command
+            // Pd's tabplay~ (eval/tabsig.rs `tabplay_sample`); its queue command
             // was applied at the sample's start (abi.rs `emit_block_loop`).
             let buf = match t.slot {
                 Some(s) => Some(tabsig::tabw_word(
@@ -1320,7 +1320,7 @@ pub(super) fn eval_node<'ctx>(
                     i32t.const_int(lops[s].tabw_pts, false),
                     "tp_buf",
                 )),
-                // Cycle 161 (w1-mtabosc, B88): a table a control object writes at run time, from its queue cells.
+                // A table a control object writes at run time, from its queue cells.
                 None => tabsig::mtab_buf(builder, qrt, t),
             };
             tabsig::tabplay_sample(module, builder, t, lops[*slot].ym_ptr, buf)
@@ -1375,7 +1375,7 @@ pub(super) fn eval_node<'ctx>(
             }
         }
         Signal::Gate(_, g) => {
-            // Cycle 155 (w1-switch, D5): Pd's `block_prolog` skips a switched-off canvas (d_ugen.c:306-307) and its
+            // Pd's `block_prolog` skips a switched-off canvas (d_ugen.c:306-307) and its
             // outlet~s give zeros (g_io.c:671-676). The flag and the canvas's inputs first (they dominate the branch),
             // then every exit of the canvas in ONE branch (a node shared by two outlet~s advances once), each a phi with
             // 0.0. The canvas's own nodes leave the memo (their values do not dominate the merge); its exits stay.
@@ -1431,7 +1431,7 @@ pub(super) fn eval_node<'ctx>(
                 .expect("the gate's own exit is one of its exits")
         }
         Signal::Atan2(_, left, right) => {
-            // Cycle 57: hvcc __hv_atan2_f NONE = atan2f(bIn0, bIn1), the target libm's.
+            // hvcc __hv_atan2_f NONE = atan2f(bIn0, bIn1), the target libm's.
             let l = eval_node(
                 left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
@@ -1507,7 +1507,7 @@ pub(super) fn eval_node<'ctx>(
                 input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             if lops[*slot].kind == FilterKind::PdRPole {
-                // Cycle 124 (w3-pdcpole, D2): Pd 0.56-5's sigrpole_perform as the -ffast-math libpd.a computes it
+                // Pd 0.56-5's sigrpole_perform as the -ffast-math libpd.a computes it
                 // (`mulss` coef into last, `addss` in): `last = last * coef + in`, then the block-end flush.
                 let c = coef
                     .as_ref()
@@ -1600,7 +1600,7 @@ pub(super) fn eval_node<'ctx>(
             }
         }
         Signal::CFilt(_, ni, slot, kind, outlet, ins) => {
-            // cpole~ / czero~ / czero_rev~ (cycle 31), hvcc HV_SIMD_NONE, op for
+            // cpole~ / czero~ / czero_rev~, hvcc HV_SIMD_NONE, op for
             // op as in hvcc's generated C (evidence section 1). Both outlets are
             // computed here once per sample; the OTHER outlet's value is stored
             // in the memo under its own key so its consumers reuse it.
@@ -1631,7 +1631,7 @@ pub(super) fn eval_node<'ctx>(
             };
             let (re, im) = match kind {
                 FilterKind::PdVcf => {
-                    // Cycle 120 (w1-pdvcf, D2): Pd's sigvcf_perform; ins = [in1, in2 (centre), q, isr].
+                    // Pd's sigvcf_perform; ins = [in1, in2 (centre), q, isr].
                     let g = |j: usize| v[j].expect("pd vcf~ inputs are set (resolve)");
                     pd_vcf_step(module, builder, f32t, i32t, g(0), g(1), g(2), g(3), c0, run)
                 }
@@ -1684,7 +1684,7 @@ pub(super) fn eval_node<'ctx>(
                     (y, y)
                 }
                 FilterKind::PdCPole | FilterKind::PdCZero | FilterKind::PdCZeroRev => {
-                    // Cycle 124 (w3-pdcpole, D2): Pd 0.56-5's kernels (d_filter.c) as the -ffast-math libpd.a
+                    // Pd 0.56-5's kernels (d_filter.c) as the -ffast-math libpd.a
                     // computes them (`objdump -d d_filter.o`; 35ea9b65:harness/evidence/pdcpole-cycle124/RESULTS.md):
                     // ins = [nextre, nextim, coefre, coefim], all set in pd modes (resolve).
                     let g = |j: usize| v[j].expect("pd cpole~ / czero~ inputs are set (resolve)");
@@ -1726,7 +1726,7 @@ pub(super) fn eval_node<'ctx>(
                     // __hv_cpole_f (HvSignalCPole.h, NONE):
                     //   yr = xr - (b2*ymr - b3*ymi);  yi = xi - (b2*ymi + b3*ymr);
                     //   ymr = yr; ymi = yi;     (ymr = ymi = 0 at sCPole_init)
-                    // Cycle 69: vcf~'s inner `@hv_obj __cpole~f` takes its coefficients with NO neg
+                    // vcf~'s inner `@hv_obj __cpole~f` takes its coefficients with NO neg
                     // (quotes 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [V1] [V2]).
                     let zero = f32t.const_float(0.0);
                     let raw = *kind == FilterKind::Vcf;
@@ -1819,11 +1819,11 @@ pub(super) fn eval_node<'ctx>(
     val
 }
 
-/// Cycle 122 (w2-pdlop): Pd's `2 * 3.14159` (d_filter.c:43, 226), a C double.
+/// Pd's `2 * 3.14159` (d_filter.c:43, 226), a C double.
 #[allow(clippy::approx_constant)]
 pub(super) const PD_FILT_TWOPI: f64 = 2.0 * 3.14159;
 
-/// Cycle 122: Pd's DSP block (libpd's tick) in samples; the lop~ / hip~ state flush runs after its last sample.
+/// Pd's DSP block (libpd's tick) in samples; the lop~ / hip~ state flush runs after its last sample.
 const PD_FILT_BLOCK: u64 = 64;
 
 /// The per-sample memo key whose presence tells the pd filters with a block-end flush (lop~, hip~, slop~, rpole~,
@@ -1990,7 +1990,7 @@ fn mark_nnan_nsz(insts: &[Option<inkwell::values::InstructionValue<'_>>]) {
     }
 }
 
-/// Cycle 122 (w2-pdlop): `a > b ? a : b` (the reference's `maxss`: NaN or a tie gives `b`).
+/// `a > b ? a : b` (the reference's `maxss`: NaN or a tie gives `b`).
 fn pd_maxss<'ctx>(
     builder: &Builder<'ctx>,
     a: FloatValue<'ctx>,
@@ -2006,7 +2006,7 @@ fn pd_maxss<'ctx>(
         .into_float_value()
 }
 
-/// Cycle 122 (w2-pdlop): `a < b ? a : b` (the reference's `minss`).
+/// `a < b ? a : b` (the reference's `minss`).
 fn pd_minss<'ctx>(
     builder: &Builder<'ctx>,
     a: FloatValue<'ctx>,
@@ -2090,7 +2090,7 @@ pub(super) fn pd_slop_step<'ctx>(
     out
 }
 
-/// Cycle 122 (w2-pdlop): Pd's lop~ `x_conversion = (2*3.14159)/s_sr` (d_filter.c:226): a double divide by the
+/// Pd's lop~ `x_conversion = (2*3.14159)/s_sr` (d_filter.c:226): a double divide by the
 /// f32 sample rate, rounded to f32. `sr` is the runtime rate (f64).
 pub(super) fn pd_lop_conv<'ctx>(
     builder: &Builder<'ctx>,
@@ -2111,7 +2111,7 @@ pub(super) fn pd_lop_conv<'ctx>(
     builder.build_float_trunc(q, f32t, name).unwrap()
 }
 
-/// Cycle 122 (w2-pdlop): siglop_perf_scalar's `coef = newhz * x_conversion` clamped to [0, 1] (d_filter.c:181-185)
+/// siglop_perf_scalar's `coef = newhz * x_conversion` clamped to [0, 1] (d_filter.c:181-185)
 /// as the reference computes it: `mulss`, `maxss 0`, `minss 1`.
 pub(super) fn pd_lop_coef<'ctx>(
     builder: &Builder<'ctx>,
@@ -2127,7 +2127,7 @@ pub(super) fn pd_lop_coef<'ctx>(
     pd_minss(builder, c, f32t.const_float(1.0), name)
 }
 
-/// Cycle 122 (w2-pdlop): sighip_ft1's coefficient (d_filter.c:38-46) as the reference computes it: `f = maxss(f, 0)`,
+/// sighip_ft1's coefficient (d_filter.c:38-46) as the reference computes it: `f = maxss(f, 0)`,
 /// `c = (float)(1 - ((double)f * (2*3.14159)) / (double)x_sr)`, then `minss 1`, `maxss 0`. `srf` is Pd's `x_sr` (f32).
 /// Under `-fprecision=single` the same formula in binary32: `1.0f - (f * (float)(2*3.14159)) / x_sr`.
 pub(super) fn pd_hip_coef<'ctx>(
@@ -2178,7 +2178,7 @@ pub(super) fn pd_hip_coef<'ctx>(
     pd_maxss(builder, c, f32t.const_float(0.0), name)
 }
 
-/// Cycle 122 (w2-pdlop): sighip_perform's `normal = 0.5*(1+coef)` (d_filter.c:61), which the reference computes in
+/// sighip_perform's `normal = 0.5*(1+coef)` (d_filter.c:61), which the reference computes in
 /// f32 as `(1 + coef) * 0.5f`.
 pub(super) fn pd_hip_normal<'ctx>(
     builder: &Builder<'ctx>,
@@ -2194,7 +2194,7 @@ pub(super) fn pd_hip_normal<'ctx>(
         .unwrap()
 }
 
-/// Cycle 122 (w2-pdlop): the end of one sample of a pd-mode lop~ / hip~ slot ([`PD_FILT_WORDS`]): store `last`,
+/// The end of one sample of a pd-mode lop~ / hip~ slot ([`PD_FILT_WORDS`]): store `last`,
 /// flushed to 0 when this sample ends Pd's 64-sample block and `PD_BIGORSMALL(last)` (m_pd.h:940-945: bit 29 of the
 /// f32 bits equals bit 30), and advance the block count. In a tick-run loop (`run`, [`PD_TICK_RUN_KEY`]) only the
 /// store: the loop counts and flushes at its runs' ends.
@@ -2252,7 +2252,7 @@ fn pd_filt_store<'ctx>(
     builder.build_store(base, v).unwrap();
 }
 
-/// Cycle 122 (w2-pdlop, D2): one sample of Pd 0.56-5's lop~ (`siglop_perf_scalar`, d_filter.c:170-196) as the
+/// One sample of Pd 0.56-5's lop~ (`siglop_perf_scalar`, d_filter.c:170-196) as the
 /// reference libpd.a computes it: `last = last * (1 - coef) + in * coef` (two `mulss`, one `addss`, no fma), then
 /// the block-end flush. `coef` / `fb` are the block's coefficient and `1 - coef`.
 #[allow(clippy::too_many_arguments)]
@@ -2277,7 +2277,7 @@ pub(super) fn pd_lop_step<'ctx>(
     y
 }
 
-/// Cycle 122 (w2-pdlop): one sample of Pd 0.56-5's hip~ (`sighip_perform`, d_filter.c:49-111) as the reference
+/// One sample of Pd 0.56-5's hip~ (`sighip_perform`, d_filter.c:49-111) as the reference
 /// computes it: for `coef < 1`, `new = coef * last + in`, `out = (new - last) * normal`, `last = new`; otherwise
 /// `out = in` and `last = 0` (the block's `c_x = 0`). Then the block-end flush.
 #[allow(clippy::too_many_arguments)]
@@ -2319,7 +2319,7 @@ pub(super) fn pd_hip_step<'ctx>(
     out
 }
 
-/// Cycle 134 (w1-pdfiltcoef): one sample of Pd 0.56-5's `sigbiquad_perform` (d_filter.c) as the `-ffast-math` libpd.a
+/// One sample of Pd 0.56-5's `sigbiquad_perform` (d_filter.c) as the `-ffast-math` libpd.a
 /// computes it (35ea9b65:harness/evidence/pdfiltcoef-cycle134/RESULTS.md section 1; f32, no fma):
 ///   w = (in + fb1 * last) + fb2 * prev
 ///   PD_BIGORSMALL(w): out = ff2 * last + ff3 * prev, w = 0;  else: out = (ff3 * prev + ff2 * last) + ff1 * w
@@ -2761,7 +2761,7 @@ fn pd_bp_sample<'ctx>(
     out
 }
 
-/// Cycle 124 (w3-pdcpole): `PD_BIGORSMALL(f)` (m_pd.h:940-945) as an i1: bit 29 of the f32 bits equals bit 30, which
+/// `PD_BIGORSMALL(f)` (m_pd.h:940-945) as an i1: bit 29 of the f32 bits equals bit 30, which
 /// the reference tests as `((bits >> 1) ^ bits) & 0x20000000 == 0`.
 pub(super) fn pd_cfilt_bigorsmall<'ctx>(
     builder: &Builder<'ctx>,
@@ -2790,7 +2790,7 @@ pub(super) fn pd_cfilt_bigorsmall<'ctx>(
         .unwrap()
 }
 
-/// Cycle 124 (w3-pdcpole, D2): one sample of Pd 0.56-5's `sigcpole_perform` / `sigczero_perform` /
+/// One sample of Pd 0.56-5's `sigcpole_perform` / `sigczero_perform` /
 /// `sigczero_rev_perform` (d_filter.c) as the `-ffast-math` libpd.a computes it (its `mulss` / `addss` / `subss`
 /// order, f32, no fma; 35ea9b65:harness/evidence/pdcpole-cycle124/RESULTS.md). `x = [nextre, nextim, coefre, coefim]`,
 /// `lr` / `li` the state loaded from `c0` / `c1`. Returns (outre, outim):
@@ -2916,7 +2916,7 @@ mod sigmeth_tests;
 #[cfg(test)]
 mod pdover_tests;
 
-/// Cycle 146 (w2-tabsig): the pd-mode `tabread~` / `tabread4~` (its resolve-time table and per-sample kernel).
+/// The pd-mode `tabread~` / `tabread4~` (its resolve-time table and per-sample kernel).
 pub(super) mod tabsig;
 pub(super) mod vline;
 pub(super) use tabsig::TabSig;

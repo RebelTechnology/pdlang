@@ -1,4 +1,4 @@
-//! Cycle 159 (w3-tr4float, B125): the pd-mode `tabread4~` splits its read position in f32 when it has no onset
+//! The pd-mode `tabread4~` splits its read position in f32 when it has no onset
 //! (an unconnected inlet 1, or a constant +-0 one) and in f64 otherwise. Both equal the scalar model `tabsig_ref`
 //! (d_array.c as libpd.a computes it) bit for bit: through a JIT of `tabsig_sample` alone over every power-of-two band
 //! of x from 2^-30 to 2^31, the integers and half-integers near 1 and n - 3, +-inf and NaN, on tables of 4, 5 and

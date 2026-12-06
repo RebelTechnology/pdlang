@@ -327,7 +327,7 @@ fn channel_pointers_load_in_the_entry_block_only() {
 
 #[test]
 fn adc_with_static_control_part_lowers() {
-    // Cycle 61: adc~ left control.rs's host-input refusal list (it has no control let).
+    // adc~ left control.rs's host-input refusal list (it has no control let).
     let t = "#N canvas 0 0 1 1 10;\n#X obj 0 0 adc~;\n#X obj 0 0 dac~;\n#X obj 0 0 loadbang;\n#X obj 0 0 print P;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
     let c = Context::create();
     assert!(ctx_mod(&c, t).is_ok());

@@ -1,4 +1,4 @@
-//! Cycle 165 (w1-hvtabwrite, D7 step 3): hvcc-mode `tabwrite~` (libs/pd/tabwrite~.pd: its control part on the
+//! hvcc-mode `tabwrite~` (libs/pd/tabwrite~.pd: its control part on the
 //! run-time queue, `__tabwrite_stoppable~f` in the signal loop) through the JIT of the ctx module, against the scalar
 //! models `hv_tabw_ref` / `hv_tabw_len`: the head rules (a bang, a float onset, `start N`, a negative onset, `stop`, the
 //! end-of-table stop sample hvcc's float maths gives); a reader before the writer in hvcc's order; each new hvcc-mode

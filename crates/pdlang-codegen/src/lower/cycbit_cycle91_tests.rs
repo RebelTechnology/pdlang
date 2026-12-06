@@ -1,4 +1,4 @@
-//! Cycle 91 (w1-cycbit, B78 BF-7 / BF-24 / BF-25): the four cyclone bitwise objects `bitand~` `bitor~` `bitxor~` `bitnot~`.
+//! The four cyclone bitwise objects `bitand~` `bitor~` `bitxor~` `bitnot~`.
 //! Their libs/cyclone abstraction reads no creation argument (a `$n`-free body: a creation argument of any kind is
 //! unused), and an inlet with no signal connection (never connected, or fed only by a message, which is dropped) reads
 //! hvcc's ZERO buffer: `x OP 0`, `0 OP y`, `0 OP 0`, `~0 = -1`. Quotes

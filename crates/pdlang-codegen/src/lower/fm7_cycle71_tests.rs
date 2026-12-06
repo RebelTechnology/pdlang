@@ -130,7 +130,7 @@ fn fm_v_birds_read_first() {
         Ok(true)
     );
     // Cycle 71 measured SendRecvPlan::build stopping in DelayPlan on pingpong5~'s `line~` -> `delread~`
-    // (runtime delay-time messages). Cycle 72 (w1-fm8): that SIGNAL edge is dropped as hvcc drops it (quotes
+    // (runtime delay-time messages). That SIGNAL edge is dropped as hvcc drops it (quotes
     // fm8-cycle72 [D2]-[D7]), so the plan builds; the birds read stays the previous sample and both pingpong5~
     // reads keep their creation-argument 100 ms.
     let srp = SendRecvPlan::build(&p).expect("plans");

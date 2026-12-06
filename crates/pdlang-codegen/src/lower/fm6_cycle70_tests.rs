@@ -20,7 +20,7 @@ const B: usize = pdparse::SUB_BASE;
 #[test]
 fn hv_outlets_recorded() {
     let p = parse(P70A);
-    // snapshot~ and no outlet~: the historical (cycle 53) flattening, so `canvases` (S5-only) stays empty
+    // snapshot~ and no outlet~: the historical flattening, so `canvases` (S5-only) stays empty
     assert!(p.canvases.is_empty());
     assert_eq!(p.hv_tree.get(&1), Some(&(0, 1)));
     assert_eq!(p.hv_outlets.get(&(B + 5)), Some(&vec![B + 4]));

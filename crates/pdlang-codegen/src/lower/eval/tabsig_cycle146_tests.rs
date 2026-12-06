@@ -1,4 +1,4 @@
-//! Cycle 146 (w2-tabsig, D5 step 2b): the pd-mode `tabread~` / `tabread4~` against the scalar model `tabsig_ref`
+//! The pd-mode `tabread~` / `tabread4~` against the scalar model `tabsig_ref`
 //! (d_array.c as libpd.a computes it: 844c83ab:harness/testdata/tabsig-cycle146/perform.dis), bit for bit through the JIT of the
 //! ctx module in both pd modes; hand-computed values; wrong variants that must differ; Pd's table sizing; the
 //! read-only refusals; hvcc mode unchanged.
@@ -309,7 +309,7 @@ fn writable_or_unsized_tables_are_refused() {
         .unwrap(),
         TAB.to_vec()
     );
-    // A message into the reader: a float keeps the refusal; a constant `set` (cycle 169, w1-sigset) is lowered when it
+    // A message into the reader: a float keeps the refusal; a constant `set` is lowered when it
     // names a table of the patch, and also when it names none: the reader's candidates then hold the empty name, a
     // candidate with no points (Pd's reader with no array reads 0).
     let set = format!(
@@ -347,7 +347,7 @@ fn writable_or_unsized_tables_are_refused() {
     assert_eq!(reader_table(&ctl_same).unwrap(), TAB.to_vec());
 }
 
-/// Cycle 164 (w1-hvtabread): hvcc mode now lowers this patch with hvcc's readers (hvtabread_cycle164_tests.rs), not
+/// hvcc mode now lowers this patch with hvcc's readers (hvtabread_cycle164_tests.rs), not
 /// with Pd's: at index 1.5 hvcc's linear tabread4~ and Pd's 4-point one differ.
 #[test]
 fn hvcc_mode_lowers_hvccs_readers() {
