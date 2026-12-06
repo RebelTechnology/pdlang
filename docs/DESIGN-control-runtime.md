@@ -897,7 +897,9 @@ the module posts the bang as a host message after every call: the ctx ABI's expo
 with the `__hv_bang~` target and ts `t0` (`build.rs` `wrap_ctx_process_hv_bang`, `queue_init.rs` `emit_hv_bang_post`); the render ABI does the
 same after each block. Traces equal hvcc's on calls of 48 to 144 samples (`crates/pdlang-codegen/testdata/bang-cycle220/`). The post
 takes a host node until the next call dispatches it. A `bang~` beside a host parameter keeps the host-parameter
-refusal; the pd modes keep the class refused.
+refusal. The expansion's `__hv_bang~` stays a host target when the build exposes no plain receive (`host.rs`
+`plain_host_recvs_all`; the CLI's default without `--host-receive-all`), since the module posts it itself. The pd modes
+lower `bang~` as Pd's per-tick clock instead (`strict_tests.rs` `bang_tilde_lowered_in_every_mode_its_own_way`).
 
 **`pipe` under `-fcompat=libpd` (cycle 108).** A user `pipe`'s `__delay` takes Pd's `pipe_list` instead of hvcc's copy of
 the whole message (`qsim.rs` `pd_pipe_msg`; the rule and its Pd source lines are in `docs/DESIGN-pd-ticks.md`, "`pipe`
