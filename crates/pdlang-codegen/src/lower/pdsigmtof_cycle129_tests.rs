@@ -1,6 +1,6 @@
 //! Signal `mtof~`, `ftom~`, `dbtopow~`, `dbtorms~`, `powtodb~` and `rmstodb~` under
 //! -fcompat=libpd / pdlang are Pd 0.56-5's d_math.c perform routines as libpd.a's `d_math.o` computes them
-//! (35ea9b65:harness/evidence/pdsigmtof-cycle129/RESULTS.md section 1), bit for bit: Pd's formula written out in Rust here
+//! bit for bit: Pd's formula written out in Rust here
 //! (the double constants are Pd's decimal literals) against the JIT of the ctx module, both pd modes, constant
 //! inputs at every branch edge and a dense ramp. hvcc mode keeps hvcc's `libs/pd` bodies (IR shape below; values in
 //! `tests.rs` `mtof_family_jit_bit_exact` / `log2_family_jit_bit_exact`).

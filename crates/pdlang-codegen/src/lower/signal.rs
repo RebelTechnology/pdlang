@@ -408,7 +408,7 @@ pub(super) enum Signal {
     /// A `noise~` SOURCE — `(noise~ node index, noise slot
     /// index)`. hvcc's `noise~.pd` body is `var x (int) -> __mul~i (16807) ->
     /// __cast~if -> __mul~f (4.65661e-10) -> outlet~`, with the `__mul~i` output
-    /// also written back by `vario x`. HV_SIMD_NONE (generated C, evidence sec 1):
+    /// also written back by `vario x`. HV_SIMD_NONE (generated C):
     ///   s = varread(x); s = s * 16807 (int, wraps); out = (float)s * 4.65661e-10f;
     ///   varwrite(x, s)
     /// so the FIRST output sample already uses the post-multiply state. One i32

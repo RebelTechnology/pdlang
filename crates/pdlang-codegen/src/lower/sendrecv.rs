@@ -327,7 +327,7 @@ impl SendRecvPlan {
         out
     }
 
-    /// Library cause 8: under `-fcompat=libpd` / `pdlang`, an `r~` / `receive~` with ONE
+    /// Under `-fcompat=libpd` / `pdlang`, an `r~` / `receive~` with ONE
     /// connected `s~` and every `catch~` with a connected `throw~` follow Pd 0.56-5 instead of hvcc. Pd's `s~` copies
     /// its input into a per-name block buffer (`sigsend_perform`, d_global.c) and `r~` copies that buffer out
     /// (`sigreceive_perform`); `throw~` adds its input into the `catch~` buffer (`sigthrow_perform`) and `catch~` outputs
@@ -362,7 +362,7 @@ impl SendRecvPlan {
                 .or_else(|| nm.strip_prefix("thrwctch_sig_"))
                 .unwrap_or(nm);
             let is_catch = cls == "catch~";
-            // Cause B: a name with 2+ `s~` (for an `r~`) or 2+ `catch~` is "multiply
+            // A name with 2+ `s~` (for an `r~`) or 2+ `catch~` is "multiply
             // defined" in Pd, and `pd_findbyclass` (m_pd.c) binds the first-created object: the bind list runs newest
             // first and the last match wins. Creation order is node order inside one canvas.
             let dups: Vec<usize> = objs

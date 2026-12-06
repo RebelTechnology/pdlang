@@ -1,4 +1,4 @@
-//! Library cause 3: a message-driven `osc~` frequency on the run-time
+//! A message-driven `osc~` frequency on the run-time
 //! queue sets Pd's whole step in libpd mode, its low 11 bits included (`QueuePlan::pd_osc_lo`: a
 //! second queue cell after the increment cell). Before, the queue wrote only the bits above them and
 //! the low 11 stayed the init frequency's, so a float into `osc~` drifted from Pd (probe

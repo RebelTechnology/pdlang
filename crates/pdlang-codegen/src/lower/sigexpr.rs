@@ -1732,7 +1732,7 @@ impl<'a, 'ctx> VEm<'a, 'ctx> {
                 if let Some(ff) = pd_vec_float_fn(f) {
                     // libpd.a's fast-math build narrows `(t_float) func((double) x)` to the float function for a
                     // float operand (`cbrtf`, x_vexp_fun.o; the vector loop's libmvec `_ZGVbN4v_cbrtf` body is
-                    // not modelled: RESULTS.md).
+                    // not modelled).
                     let x = p.to_f32(vs[0]);
                     return VV::V(libm_call_f32(p.c.m, p.c.b, p.c.f32t(), ff, &[x]));
                 }

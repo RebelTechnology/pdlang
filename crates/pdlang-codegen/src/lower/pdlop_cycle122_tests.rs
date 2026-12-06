@@ -1,7 +1,7 @@
 //! `lop~` and `hip~` under -fcompat=libpd / pdlang are Pd 0.56-5's `siglop_perf_scalar`
 //! and `sighip_ft1` / `sighip_perform` (d_filter.c:38-196) as the reference libpd.a computes them (gcc -O3
 //! -ffast-math: maxss / minss clamps, `last * (1 - coef) + in * coef`, hip~'s coefficient in double and its normal in
-//! f32; 35ea9b65:harness/evidence/pdlop-cycle122/RESULTS.md), bit for bit: a Rust model of that code against the JIT of the
+//! f32), bit for bit: a Rust model of that code against the JIT of the
 //! ctx module, every mode that follows Pd, two sample rates and two host partitions.
 use super::*;
 

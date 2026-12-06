@@ -39,7 +39,7 @@ pub(super) enum ReadKind {
     Alias(usize),
     /// Exactly two connected `s~` with this name and the `r~` reached only after
     /// every write: hvcc's per-receive `__add~f(read(var0), read(var1))`
-    /// (generated C verified, evidence section 1). Payload: the two `s~` nodes in
+    /// (generated C verified). Payload: the two `s~` nodes in
     /// file order.
     Sum2(usize, usize),
     /// hvcc's `__varread~f` runs BEFORE the var's write in the same sample, so
@@ -72,7 +72,7 @@ pub(super) enum ReadKind {
 
 /// Signal `s~`/`r~` resolution plan, built ONCE per patch
 /// before the graph walk. It reproduces hvcc's semantics exactly as read from
-/// its sources AND its generated C (evidence section 1):
+/// its sources AND its generated C:
 ///
 /// * `PdSendObject`/`PdReceiveObject` give every `s~ N`/`r~ N` (and the
 ///   `send~`/`receive~` spellings) the registered name `sndrcv_sig_N`;

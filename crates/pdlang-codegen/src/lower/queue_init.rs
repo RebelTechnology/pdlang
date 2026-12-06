@@ -2435,7 +2435,7 @@ fn pd_env_base(q: &pdlang_control::control::QueuePlan, lay: &QLayout, k: usize) 
 }
 
 /// `pdlang_env_init<k>(base)` in libpd / pdlang mode, Pd 0.56-5's `env_tilde_new`
-/// (`d_ctl.c:621-650`) as libpd builds it (`-ffast-math -O3`, disassembled, RESULTS.md): `x_phase = 0`, `x_sumbuf` 0,
+/// (`d_ctl.c:621-650`) as libpd builds it (`-ffast-math -O3`, disassembled): `x_phase = 0`, `x_sumbuf` 0,
 /// `r = 1.0 / npoints`, `x_buf[i] = (float)((1.0 - cos((double) i * (6.28318 * r))) * r)` for i < npoints (the
 /// constant `2 * 3.14159` folded in double; gcc's reciprocal for `/ npoints`), then 64 zeros (INITVSTAKEN).
 /// `cos` is the target libm's (libpd on x86-64 calls glibc's vector `_ZGVbN2v_cos`). Under `-fprecision=single`

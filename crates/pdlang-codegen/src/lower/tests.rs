@@ -1632,7 +1632,7 @@ fn jit_render_blocks(m: &Module, bs: usize, nblk: usize) -> Vec<f32> {
     out
 }
 
-/// hvcc's lop~ control chain in f32, in hvcc's order (evidence §1):
+/// hvcc's lop~ control chain in f32, in hvcc's order:
 /// `w = 6.28319f / (float)sr; k = fmaxf(fminf(fc * w, 1), 0); b = k - 1`.
 #[allow(clippy::approx_constant, clippy::manual_clamp)]
 fn hvcc_lop_kb(fc: f32, sr: f64) -> (f32, f32) {
@@ -2036,7 +2036,7 @@ fn osc_hip_pd(hip_args: &str) -> String {
     osc_lop_pd(hip_args).replace("lop~", "hip~")
 }
 
-/// hvcc's hip~ control chain in f32, in hvcc's order (evidence §1):
+/// hvcc's hip~ control chain in f32, in hvcc's order:
 /// `w = (sr != 0) ? (fmaxf(fc,1) * 6.28319f) / sr : 0; c = fmaxf(fminf(1 - w, 1), 0);
 /// g = (c + 1) * 0.5; b = c * -1`. Returns `(c, g, b)`.
 // `c * -1.0` is hvcc's literal `* -1` (kept verbatim for provenance).
@@ -3074,7 +3074,7 @@ fn bp_anchors_untouched() {
 /// `phasor~ 100 -> s~ a; r~ a -> *~ 0.5 -> s~ b; r~ b -> dac~ L`. With
 /// `b_first` the s~ b / r~ b objects come first in the file, so hvcc
 /// registers name `b` first and reads var `a` BEFORE writing it (one-sample
-/// delay); otherwise it is a pure alias (generated C, evidence section 1).
+/// delay); otherwise it is a pure alias (generated C).
 fn chain_pd(b_first: bool) -> String {
     let a_part =
             "#X obj 10 10 phasor~ 100;\n#X obj 10 40 s~ a;\n#X obj 10 70 r~ a;\n#X obj 10 100 *~ 0.5;\n";
@@ -4845,7 +4845,7 @@ fn unop_pd(src: &str, obj: &str) -> String {
     )
 }
 
-/// hvcc's cos~.pd body op-for-op (generated C, evidence section 1), with
+/// hvcc's cos~.pd body op-for-op (generated C), with
 /// `mul_add` exactly where hvcc's `fma_replacement` fuses (x5 and x9 terms).
 #[allow(clippy::approx_constant)]
 fn hvcc_cos_ref(input: f32, c5: f32) -> f32 {

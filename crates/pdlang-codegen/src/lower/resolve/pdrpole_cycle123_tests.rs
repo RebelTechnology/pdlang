@@ -1,7 +1,7 @@
 //! The creation argument of `rpole~` / `rzero~` / `rzero_rev~` in the pd modes.
 //! Pd 0.56-5's sigrpole_new / sigrzero_new / sigrzero_rev_new (d_filter.c) `pd_float` the A_DEFFLOAT argument into the
 //! coefficient signal inlet's scalar, which a signal connection into inlet 1 replaces. hvcc has no `@hv_arg`, so in
-//! hvcc mode the argument is ignored (coefficient 0). Probes vs libpd: `35ea9b65:harness/evidence/pdrpole-cycle123/`.
+//! hvcc mode the argument is ignored (coefficient 0).
 
 use crate::lower::*;
 use inkwell::context::Context;
