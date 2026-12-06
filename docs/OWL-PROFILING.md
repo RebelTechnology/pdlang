@@ -138,7 +138,7 @@ from section 2.
 
 **Readings, run 2 (measurements only):**
 - **pdlang mode** dropped 47-83% on every `vd~` / `vcf~` patch.
-  - It is now the fastest build on Granular_Delay, Cloud_Delay, PD_Phaser, Margot Chorus and Wavefolder.
+  - It is the fastest build on Granular_Delay, Cloud_Delay, PD_Phaser, Margot Chorus and Wavefolder.
   - It is slower than hvcc mode on Kick_Drum (29 vs 20%, +45%), messydelay (44 vs 37%, +19%), Fascination_III (131 vs
     116%, +13%), Jet_Engine (47 vs 43%) and ACID_Groovebox (41 vs 39%).
   - Kick_Drum and messydelay have no `vd~` or `vcf~`, and barely moved between the runs. Their gap has another cause,
@@ -233,10 +233,8 @@ rows.
 OWL-PEDAL (OWL2: STM32F4, Cortex-M4F, 168 MHz, FPv4-SP-D16), OpenWare `OWL Modular v22.2.0`, 48 kHz. Build:
 `pdlang -c --target=thumbv7em-none-eabihf -O2 -fcompat=<mode>`, linked with OwlProgram (arm-none-eabi-gcc 14.3.1,
 `PLATFORM=OWL2`), via the operator's generic `PdlangPatch.hpp` wrapper and the OwlProgram `fix/ld-data-align` linker
-script. Tools in `~/scratch/pdlang/tools/` (`owlsend.py`, `owlrec.py`, `tc_compare.py`); the operator's two raw
-write-ups are committed at `35ea9b65:harness/evidence/owl-device-cycle171/` (`OWL-PEDAL-RESULTS.md`, `OWL-AUDIO-RESULTS.md`).
-This run supersedes the `docs/BENCH.md` "no hardware" caveats for the patches it covers. The numbers below are
-measured on real hardware, not llvm-mca estimates.
+script. Tools in `~/scratch/pdlang/tools/` (`owlsend.py`, `owlrec.py`, `tc_compare.py`).
+The numbers below are measured on real hardware, not llvm-mca estimates.
 
 ### 8.1 Cycles/sample (CPU % x 35; resolution 35 cycles, run-to-run spread about 3 points)
 
@@ -250,7 +248,7 @@ The pedal is a 48 kHz USB audio device; its USB TX is post-FX, so the Mac record
 digitally (16-bit transport: max difference 2^-15, so SNR is capped at about 84-93 dB depending on level). A seeded
 `noise~ x 0.5` timecode on one channel gives a single alignment; the test signal is compared on the other by median
 SNR over 50 ms windows (the whole-overlap SNR is pulled down by a USB packet glitch every 5-8 s and is not the
-figure to use). Method, tools and caveats: `35ea9b65:harness/evidence/owl-device-cycle171/OWL-AUDIO-RESULTS.md`.
+figure to use).
 
 Median 50 ms-window SNR vs the native pdlang render and vs libpd, both modes:
 
@@ -554,7 +552,7 @@ here (not 35; the device and its clock differ). Build: pdlang at project master 
 `-fmath=host -fprecision=single`, linked with OwlProgram `feature/pdlang` and its block-allocating `PdlangPatch.cpp`.
 RAM only. This is the first on-device measurement of the ctx-blocks ABI (blocks numbered by descending
 per-sample frequency, host `aligned_alloc` fills fast memory first) and the first with `-fmath=host -fprecision=single`
-on real patches. Raw write-up committed at `341f5f8e:harness/evidence/owl-device-cycle231/GENIUS-CTX-BLOCKS-RESULTS.md`.
+on real patches.
 Library and hvcc 0.17.3 columns are from `OWL-GENIUS-RESULTS.md` section 2 (same device, earlier firmware session).
 
 **"flat" is a non-default ablation flag (`-DPDLANG_FLAT_CTX`), not the shipping build.** What ships on
@@ -577,7 +575,7 @@ committed default, not against the flat-flag column.
   against flat: Fascination_III 53% -> 17% (pdlang mode), Cloud_Delay 15% -> 11%, the three 576 KB loopers 8-10% ->
   3-5%. The hot block stays in fast memory while the cold delay/sample buffers spill, which is the point of numbering
   the blocks by descending per-sample frequency.
-- **pdlang now beats the library and hvcc on the heaviest patches**, not just matches: Fascination_III 17% (pdlang
+- **pdlang beats the library and hvcc on the heaviest patches**, not just matches: Fascination_III 17% (pdlang
   blocks) vs 24% library, and it runs at all where **hvcc 0.17.3 trips the watchdog**; Granular_Delay 9% vs 17%
   library / 15% hvcc.
 - **No regression against the shipping build.** Lich_Margot_Chorus reads 13% under blocks and 13% under the committed
@@ -704,7 +702,7 @@ Patches `harness/testdata/extlib-cycle258/pextlib_a_avg_phasor.pd` and `pextlib_
 
 ### 12.2 The device kit (15 probes, both modes): CPU only
 
-All 30 builds load and run, 2-6% CPU, each registering 5 parameters (per-probe CPU and memory in the evidence file).
+All 30 builds load and run, 2-6% CPU, each registering 5 parameters.
 **No recordings:** USB audio capture on this firmware twice ended in "ADC start failed" on the device, so
 `compare_all.sh` was not run and section 8.5's audio check is still open on the Genius.
 
@@ -1138,7 +1136,7 @@ pdlang --spec libpd --probe ...`, the main files of `harness/plib/main-files.txt
 IR / pdlang's assembly, and the loop's calls per sample (`calls.tsv`). `PdMax` / `PdMin` changed no column: none of
 the five has a `max~` or `min~` in its signal path; their `fmaxf` / `fminf` calls were all constant `clip~`s
 (Wavefolder's ten, Kick Drum's `clip~ 50 10000`). The third column is pdlang `f652cee1` -> the `PdClip` change, both
-release builds (`census_m4.sh` in the evidence); it is the same as the experiment measured before that change.
+release builds; it is the same as the experiment measured before that change.
 
 | Patch | mode | IR / asm, before | calls / sample, before | with `PdClip` for every `clip~` |
 |---|---|---|---|---|
@@ -1381,7 +1379,7 @@ code (`pdvdguard_tests::pd_ref_n`) with a host message into the delay time at sa
 first, 1 ms and 10 ms lines swept through both clamps and across many ticks, on the root canvas and in `block~ 32` and
 `block~ 16` canvases, at host blocks of 64, 37 and 1 samples; a mutant that restarts `fn` at each block-loop run
 fails 3 of its 4 tests and no earlier one. Every earlier `vd~` test passes. `bash ci/gate.sh plibpd-gate`: 0 rows
-moved in both pd modes; `fmpd-gate`: 0 moved in both; the vanilla-object leg, the block-unit leg (now `tests/cases/blockunit.mk`), `pdref-gate` and `tests` pass.
+moved in both pd modes; `fmpd-gate`: 0 moved in both; the vanilla-object leg, the block-unit leg (`tests/cases/blockunit.mk`), `pdref-gate` and `tests` pass.
 hvcc mode's IR is identical on the irdiff's default rows (`differing=0`); libpd and pdlang mode differ on the same 33
 rows (131 comparisons each), every one holding a `vd~` or `delread4~` (29 in the row's file, the 4 FascinationMachine
 patches through an abstraction: `harness/irdiff_mode.sh --tag --sel 'vd~|delread4~'`).
@@ -2035,7 +2033,7 @@ mode's `vd~` against hvcc mode on the M7, 15,457 against 9,395 (1.65x; on M4 cod
 Per sample below, the device figures are divided by the 128-frame block (section 24). The probes are
 `harness/owl/devtest/probes/pdev_vcf.pd`, `pdev_hip.pd` and `pdev_vd.pd`; the last is a hand-shaped `vd~`
 probe (a `noise~` into `delwrite~ pdevvd 1000`, read by `vd~ pdevvd` at `osc~ 0.3` x 200 + 300 ms, x 0.7), not the
-operator's own, which the loop does not have. All three hold the kit's `noise~` timecode on the right channel.
+device run's own, which is not in this tree. All three hold the kit's `noise~` timecode on the right channel.
 
 **Method.** Each probe is built as OwlProgram's `pdlang.mk` (e4d9ccd) builds it: `pdlang -c -O2 -fcompat=<mode>
 -fmath=host -fprecision=single --host-receive=Channel-A,Channel-B,Channel-C,Channel-D,Channel-E,Channel-Push
