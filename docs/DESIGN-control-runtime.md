@@ -857,7 +857,7 @@ one pending message, a `clear` / `flush` empties, an `if` takes the larger arm, 
 pending messages per delay — `del` / `metro` clear before they schedule (bound 1), j12's `7 \, 8` into `pipe 3` has bound
 2 — or the patch is refused; the queue cannot overflow at run time.
 
-**Measured.** test_metro, test_line, probe t2 and judge probe j12 MATCH all 7
+**Measured.** test_metro, test_line, probe t2 and probe j12 MATCH all 7
 columns + ARM; probes q1, q1 at 44.1 kHz, q2, q4 MATCH (goldens hand-written first; model == golden), negative n46
 rejected; the retired rows r01 r02 r03 r05 MATCH; long renders (no golden) line-exact vs hvcc native + emcc: test-metro x
 1000, test-line x 200, t2 x 1000, j12 x 1000, q5 x 1000 (19131 lines: three free-running metros, a counter, a retargeted
@@ -2477,7 +2477,7 @@ unchanged (C3): `pd = None` takes every hvcc path as before, and every hvcc pool
    most 8 in pd mode too. The pipe's pool is unrolled in every `Clear` / `Sched` / `Flush` site, so code grows with the
    pool (64 at most). The bound needs the declared host ranges (Rule I's host contract, section 44).
 
-## 47. Vanilla Pd's `value` / `v` in libpd / pdlang mode (cycle 154, D5 / B-OP10 step 1)
+## 47. Vanilla Pd's `value` / `v` in libpd / pdlang mode
 
 Pd 0.56-5's rule (pure-data f009fd8d `src/x_connective.c:1572-1708`): every `value <name>` box points at ONE float per
 name, the `vcommon` that `value_get` creates at 0 for the name's first box and `pd_bind`s to the name. A float sets it
@@ -2514,7 +2514,7 @@ How pdlang lowers it (hvcc mode keeps its refusal: hvcc has no `value`):
 Evidence: `35ea9b65:harness/evidence/value-cycle154/RESULTS.md` (the p154 probes vs libpd, rows of `tests/cases/vanobj.mk`, its
 mutant, the unit tests `crates/pdlang-control/src/control/value_tests.rs`).
 
-## 48. Vanilla Pd's `switch~` without reblocking in libpd / pdlang mode (cycle 155, D5 / B-OP10 step 2)
+## 48. Vanilla Pd's `switch~` without reblocking in libpd / pdlang mode
 
 Pd 0.56-5's rule (pure-data f009fd8d, the archive of `docs/TOOLCHAIN.md`, sha256 checked):
 
@@ -2543,7 +2543,7 @@ Pd 0.56-5's rule (pure-data f009fd8d, the archive of `docs/TOOLCHAIN.md`, sha256
   (`sched_tick`, `m_sched.c:365-389`) is heard.
 - `set` (`block_set`, `d_ugen.c:169-221`) reblocks.
 
-How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode keeps its B50 refusal: hvcc has no `switch~`):
+How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode keeps its section 16 refusal: hvcc has no `switch~`):
 
 1. **Checks, then a hidden `sig~`** (`lower_switches`, the first step of `lower::build_graph_module`). Each `switch~`
    is checked (refusals below) and becomes a `sig~` with no argument, its incoming control edges kept: its cell is 0
@@ -2564,7 +2564,7 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
    mentions). A float-only source is accepted everywhere: a message box of one number, `f` / `int` / `tgl` / a control
    binop's outlet 0, a `trigger` `f` outlet, and `loadbang` (its bang comes during load).
 4. **Refused**, control layer first, each text naming `switch~`: reblocking arguments (a block size other than 0 / 64,
-   an overlap other than 0 / 1, resampling, an offset, a symbol; `SWITCH_ARGS_REFUSAL`, backlog B112 (c)); a `set`
+   an overlap other than 0 / 1, resampling, an offset, a symbol; `SWITCH_ARGS_REFUSAL`); a `set`
    message box into it (`SWITCH_SET_REFUSAL`); two `block~` / `switch~` in one canvas (`SWITCH_TWO_REFUSAL`); a
    `switch~` canvas inside another (`SWITCH_NESTED_REFUSAL`); any signal class inside a switched canvas (or its
    sub-canvases) other than `osc~` `phasor~` `noise~` `sig~` `*~` `+~` `-~` `/~` `max~` `min~`, the signal lets and, on
@@ -2603,7 +2603,7 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
 Evidence: `35ea9b65:harness/evidence/switch-cycle155/RESULTS.md` (the p155 probes vs libpd, rows of `tests/cases/vanobj.mk`, the
 always-on mutant, the unit tests `crates/pdlang-codegen/src/lower/switch_tests.rs`).
 
-## 49. Vanilla Pd's reading `array` subcommands in libpd / pdlang mode (cycle 157, D5 / B-OP10 step 3)
+## 49. Vanilla Pd's reading `array` subcommands in libpd / pdlang mode
 
 Pd 0.56-5's rule (pure-data f009fd8d `src/x_array.c`, the archive of `docs/TOOLCHAIN.md`, sha256 checked):
 
@@ -2638,8 +2638,8 @@ How pdlang lowers it (hvcc mode keeps its refusal: hvcc has no `array`):
 2. **The table** is read as Pd holds it after the load (`pd_array_data`): exactly one `#X array` (Pd's size: `(int)
    SIZE`, 100 when <= 0; its `#A` values from point 0, the rest 0), `table NAME [SIZE]` or `array define NAME [SIZE]`
    of the patch, that nothing writes or addresses: a `tabwrite` / `tabwrite~` / `tabsend~` / `soundfiler` naming it, a
-   message box naming it or a `send` to it refuses the box (a written table is the mutable queue table of B88, a later
-   step). The table is therefore a compile-time constant.
+   message box naming it or a `send` to it refuses the box (a written table is the mutable queue table of
+   section 50). The table is therefore a compile-time constant.
 3. **Each result is a constant** (`QSim::pd_array_q`, qsim.rs). `array define`: a bang (its outlet is unconnected)
    does nothing. `array size`: a bang emits the length. A range operation with no run-time onset or count folds its
    result (`pd_array_range`, `pd_array_sum`, `pd_array_extreme`; `array get` emits the list). A float that may reach
@@ -2666,7 +2666,7 @@ How pdlang lowers it (hvcc mode keeps its refusal: hvcc has no `array`):
 Evidence: `35ea9b65:harness/evidence/array-cycle157/RESULTS.md` (the p157 probes vs libpd, rows of `tests/cases/vanobj.mk`, its
 mutant, the unit tests `crates/pdlang-control/src/control/array_tests.rs`).
 
-## 50. Tables written at run time by control objects in libpd / pdlang mode (cycle 158, D5 / B-OP10 step 3, B88 part 1)
+## 50. Tables written at run time by control objects in libpd / pdlang mode
 
 Pd 0.56-5's rule (pure-data f009fd8d, the archive of `docs/TOOLCHAIN.md`, sha256 checked):
 
@@ -2688,7 +2688,7 @@ How pdlang lowers it (hvcc mode is unchanged: its static loadbang `__tabwrite`, 
 refusals):
 
 1. **Route.** A libpd / pdlang-mode patch with a control `tabwrite`, or with a control `tabread` in a patch that sends no
-   list to a table's name (cycle 122's loadbang `garray_list` fold keeps its route there), goes to the run-time queue
+   list to a table's name (the loadbang `garray_list` fold keeps its route there), goes to the run-time queue
    (`ControlPlan::build`, `tabw_queue_plan`, `pd_sends_to_table` in `crates/pdlang-control/src/control/plan.rs`); hvcc's spliced `__tabread`
    is not used in the pd modes (`queue_tabread` in build_queue.rs returns false there).
 2. **Storage** (`pd_mtab_init`, prims.rs; `QSim::mtab`, qsim.rs). Each table a control `tabwrite` / `array set` names
@@ -2712,22 +2712,22 @@ refusals):
    1e10 / NaN to the LAST point (`35ea9b65:harness/evidence/mtab-cycle158/parent-tests.log`); this follows Pd (point 0). No
    gated row moves with it (`plibpd moved: 0 row(s) changed` both pd modes). `array size NAME` (a bang) of a written
    table emits its length (a constant: the size never changes, a resize is refused).
-6. **Refused**, control layer first, each text naming the box (cycle 159: `array sum` / `get` / `max` / `min` over a
-   written table are built, section 51; cycle 160: `tabread~` / `tabread4~`, section 52; cycle 161: `tabosc4~` /
+6. **Refused**, control layer first, each text naming the box (`array sum` / `get` / `max` / `min` over a
+   written table are built, section 51; `tabread~` / `tabread4~`, section 52; `tabosc4~` /
    `tabplay~`, section 53; `tabreceive~`, below); a second writer `tabwrite~` / `tabsend~` / `soundfiler` of a written
    table (`PD_MTAB_UNBUILT_READERS`; the control writer's own check in `pd_array_data` names it first: "`tabwrite~`
    (node N) may write it (a second writer, ..."), and a control `tabread` / `tabread4` over a table a `tabsend~` /
    `tabwrite~` writes (the same text: those tables are no queue cells); a float
    into `array size` (a resize); a `set` naming another table into `tabwrite` /
-   `tabread` (`PD_TAB_SET_REFUSAL`; cycle 167: a constant `set` from a message box wired to the box's inlet 0 is
+   `tabread` (`PD_TAB_SET_REFUSAL`; a constant `set` from a message box wired to the box's inlet 0 is
    built, section 57, and `PD_TAB_SET_REFUSAL` is left for one relayed any other way) and a connection into an `array`
    box's name inlet (a re-target; a constant `symbol NAME` from a message box is built, section 60); two tables of one
    name (the table-namespace check); a `tabwrite` with no name, a `$` / quoted name, an extra argument, a connection
    from it or into an inlet past 1; a written table that a message box or a `send` also addresses; a table above the
    cap.
-7. **Limits.** A written table's size is fixed (no resize; cycle 166: a constant resize is built, section 56). A list into
+7. **Limits.** A written table's size is fixed (no resize; a constant resize is built, section 56). A list into
    `tabwrite` with a symbol element stores it as 0 where Pd posts an error for the float inlet. A table only a
-   loadbang list fills keeps cycle 122's folded contents for `tabread`.
+   loadbang list fills keeps the loadbang fold's contents for `tabread`.
 8. **Canvas.** A writer's canvas does not matter, nor an `array` box's: a control `tabwrite` / `array set` (and
    every `array` subcommand) inside a sub-patch or an abstraction of a patch that has a signal sub-patch is built as
    at the root (`pd_mtab_add`, `pd_array_specs_rt` have no nesting test). Pd runs a control write at message time,
@@ -2755,13 +2755,13 @@ refusals):
 Evidence: `35ea9b65:harness/evidence/mtab-cycle158/RESULTS.md` (the p158 probes vs libpd, rows of `tests/cases/vanobj.mk`, its
 mutant, the unit tests `crates/pdlang-control/src/control/mtab_tests.rs`, the tests that fail on f91522b6).
 
-## 51. `array sum` / `get` / `max` / `min` over a table written at run time in libpd / pdlang mode (cycle 159, D5 / B-OP10 step 3, B88 part 2)
+## 51. `array sum` / `get` / `max` / `min` over a table written at run time in libpd / pdlang mode
 
 Pd 0.56-5's rule (pure-data f009fd8d `src/x_array.c`, the archive of `docs/TOOLCHAIN.md`): the range operations read
 the table's CURRENT points each time they run (`array_rangeop_getrange`, `:553-593`, then `array_sum_bang` `:607-617`,
 `array_get_bang` `:638-650`, `array_max_bang` / `array_min_bang` `:778-840`); the onset / count rules are section 49's.
-libpd's `-O3 -ffast-math` x_array.o (`35ea9b65:harness/evidence/mtabrange-cycle159/x_array.dis`, `dis.sh`; its three functions
-are instruction-identical to cycle 157's `sum.dis` / `max.dis` / `min.dis`, `cmp157.sh`): `array_sum_bang` takes 1 .. 6 points in order
+libpd's `-O3 -ffast-math` x_array.o (its three functions
+are instruction-identical to the ones section 49 read): `array_sum_bang` takes 1 .. 6 points in order
 from 0.0 (`1823`-`18a2`: one `cvtss2sd` + `addsd` per point); more points run gcc's vector loop (`1607`-`1801`:
 `cvtps2pd` of points 0-1 and 2-3 of each group of 4, `addpd` of the two, then into the two-lane accumulator; the first
 group of a group count that is 3 mod 4 is taken as it is (`1636`, no add to 0.0), every other start adds to a `pxor`
@@ -2800,9 +2800,9 @@ How pdlang lowers it (hvcc mode is unchanged: hvcc has no `array`):
    (`PD_MTAB_MAX_LEN`, section 50).
 6. **Still refused**, control layer first: `array get` with a run-time onset or count (its list length varies);
    `tabreceive~` / `tabwrite~` / `tabsend~` / `soundfiler` and control `tabread4` over a
-   written table (section 50, `PD_MTAB_UNBUILT_READERS`; `tabread~` / `tabread4~` are built since cycle 160, section
-   52, `tabosc4~` / `tabplay~` since cycle 161, section 53); a float into
-   `array size` (a resize); `set` into `tabwrite` / `tabread` naming another table (built since cycle 167 from a
+   written table (section 50, `PD_MTAB_UNBUILT_READERS`; `tabread~` / `tabread4~` are built, section
+   52, `tabosc4~` / `tabplay~`, section 53); a float into
+   `array size` (a resize); `set` into `tabwrite` / `tabread` naming another table (built from a
    message box wired to inlet 0, section 57) and a connection into an `array`
    box's name inlet (re-targets; a constant `symbol NAME` from a message box is built, section 60); `array quantile` /
    `random`.
@@ -2814,68 +2814,67 @@ How pdlang lowers it (hvcc mode is unchanged: hvcc has no `array`):
 Evidence: `35ea9b65:harness/evidence/mtabrange-cycle159/RESULTS.md` (the p159 probes vs libpd, rows of `tests/cases/vanobj.mk`,
 its mutant, the unit tests `crates/pdlang-control/src/control/mtabrange_tests.rs`, the tests that fail on e7821f2c).
 
-## 52. `tabread~` / `tabread4~` over a table written at run time in libpd / pdlang mode (cycle 160, D5 / B-OP10 step 3 part 3a, B88)
+## 52. `tabread~` / `tabread4~` over a table written at run time in libpd / pdlang mode
 
 Pd 0.56-5's rule (pure-data f009fd8d, the archive of `docs/TOOLCHAIN.md`, sha256 checked):
 
 - `tabread~ NAME` (`src/d_array.c:423-509`): `tabread_tilde_perform` (`:441-467`) looks the table up each DSP tick
   (`dsparray_get_array`, `:449`) and reads `buf[index].w_float` (`:465`) with `int index = *in` clamped to `0 ..
   maxindex` (`:459-464`): it reads the table's CURRENT points, whatever wrote them. `tabread4~ NAME`
-  (`:511-622`, `tabread4_tilde_perform` `:530-577`) the same, with cycle 146's 4-point rule (eval/tabsig.rs header).
+  (`:511-622`, `tabread4_tilde_perform` `:530-577`) the same, with the 4-point rule of eval/tabsig.rs's header.
 - A control `tabwrite` stores `vec[n].w_float = f` at once (`:924-944`, `:941`); `array set` likewise (x_array.c
   `array_set_list`, section 50).
 - Order (`src/m_sched.c:365-390`, `sched_tick`): every clock due before the next tick's time runs, then
   `dsp_tick()`. So a write by a message (metro, delay, loadbang, host message) is seen by the readers from the next DSP
-  tick on; in pdlang mode a host message at an offset (K4) is delivered at that sample.
+  tick on; in pdlang mode a host message at an offset is delivered at that sample.
 
 How pdlang lowers it (hvcc mode is unchanged: hvcc's walk refuses the class there):
 
 1. **Which tables.** The queue plan's `QueuePlan::mtabs` (section 50): a table a control `tabwrite` / `array set` writes.
    `PD_MTAB_UNBUILT_READERS` (prims.rs) no longer holds `tabread~` / `tabread4~`. In lower, `resolve.rs` passes the
    plan's `mtabs` to `tabsig::pd_table_w`; for a table in it `mtab_table` checks with `writer_of(.., ctl = true)` (the
-   control `tabwrite` / `array` boxes naming it are the queue's; any other writer keeps cycle 146's refusal) and takes
+   control `tabwrite` / `array` boxes naming it are the queue's; any other writer keeps the read-only reader's refusal) and takes
    the load-time contents from `pd_mtab_init` (their length must equal the cells'). Reader shapes (one name, no message
-   into an inlet, inlets in range) are cycle 146's checks, unchanged.
+   into an inlet, inlets in range) are the read-only reader's checks.
 2. **The read.** `Signal::TabRead` (eval.rs) passes `tabsig::mtab_buf` as `tabsig_sample`'s `buf`: the queue word of the
    table's first point (`QueueRt::mtab_words`, `lay.cells + first`), so the kernel indexes the cells instead of the
-   constant global. The index rules (`cvttss2si` / `cvttsd2si`, both clamps, cycle 159's f32 split for a constant 0
-   onset) are cycle 146's / 159's, unchanged. `eval_node` takes the queue (`qrt`) for this; no other variant reads it.
+   constant global. The index rules (`cvttss2si` / `cvttsd2si`, both clamps, the f32 split for a constant 0
+   onset) are the read-only reader's. `eval_node` takes the queue (`qrt`) for this; no other variant reads it.
 3. **Timing.** The per-sample loop reads the cells after the sample's deliveries (as the queue's `sig~` cells,
-   abi.rs); the block loop (B111) delivers at run starts and reads them in the run. A write by a message is therefore
+   abi.rs); the block loop delivers at run starts and reads them in the run. A write by a message is therefore
    seen from the sample of its delivery: libpd mode delivers at tick starts (Pd's `sched_tick` order), pdlang mode a
-   host message at its offset (K4). The unit tests compare the JIT with `tabsig_ref` on the reference machine's cells
+   host message at its offset. The unit tests compare the JIT with `tabsig_ref` on the reference machine's cells
    (`QueuePlan::run_cell`) sample by sample; the p160 probes compare with libpd.
 4. **Layout and IR.** No new cell (docs/STATE-ABI.md "Tables written at run time"); a patch with no control-written
    table keeps its IR (release irdiff identical on every other default row in all three modes,
    `35ea9b65:harness/evidence/mtabsig-cycle160/RESULTS.md`). No fast-math flag (C4).
-5. **Still refused**, control layer first: (cycle 161: `tabosc4~` / `tabplay~` over a written table are built, section
-   53) `tabreceive~` / `tabsend~` / control `tabread4` (the class check); a second
+5. **Still refused**, control layer first (`tabosc4~` / `tabplay~` over a written table are built, section
+   53): `tabreceive~` / `tabsend~` / control `tabread4` (the class check); a second
    writer, `tabwrite~` / `soundfiler` / a message or `send` to the table (`pd_array_data`: "a second writer ... is not
    built yet"); a float into `array size`; a float into the reader (the queue's message-into-a-signal-object refusal,
-   plan.rs; cycle 169: a constant `set NAME` into the reader is built, section 58) or a `set` into `tabwrite` naming
-   another table (`PD_TAB_SET_REFUSAL`; cycle 167: built from a message box wired
-   to the `tabwrite`'s inlet 0, section 57, though a signal reader over a table such a `set` names was still refused by
-   lower until cycle 169, eval/tabsig.rs: "table `T`: a message box names it", `35ea9b65:harness/evidence/tabset-cycle167/sigreader/`).
+   plan.rs; a constant `set NAME` into the reader is built, section 58) or a `set` into `tabwrite` naming
+   another table (`PD_TAB_SET_REFUSAL`; built from a message box wired
+   to the `tabwrite`'s inlet 0, section 57).
 6. **Limits.** A table a control `tabwrite` names but the queue simulation never reaches is not in `mtabs`: its signal
-   reader keeps cycle 146's refusal (`` `tabwrite` writes it ``). The plan.rs text for a `set` into the reader
-   names a `value` box (the queue-coupling text cycle 158 reuses), which a later change to plan.rs should reword.
+   reader keeps the read-only reader's refusal (`` `tabwrite` writes it ``). The plan.rs text for a `set` into the reader
+   names a `value` box (the queue-coupling text section 50 reuses).
 
 Evidence: `35ea9b65:harness/evidence/mtabsig-cycle160/RESULTS.md` (the p160 probes vs libpd, rows of `tests/cases/vanobj.mk`,
 its mutant, the unit tests `crates/pdlang-codegen/src/lower/eval/mtabsig_tests.rs`, the tests that fail on fdecbc33).
 
-## 53. `tabosc4~` / `tabplay~` over a table written at run time in libpd / pdlang mode (cycle 161, D5 / B-OP10 step 3 part 3b first half, B88)
+## 53. `tabosc4~` / `tabplay~` over a table written at run time in libpd / pdlang mode
 
 Pd 0.56-5's rule (pure-data f009fd8d, sha256 checked as section 52):
 
 - `tabosc4~ NAME` (`src/d_osc.c`): `tabosc4_tilde_dsp` (`:540-547`) calls `tabosc4_tilde_set` (`:504-538`), which takes
   the array's vector `x_vec` and posts an error and keeps no vector unless the table has 2^k + 3 points (`:521-523`);
   `tabosc4_tilde_perform` (`:452-502`) reads `addr[0..3].w_float` from `x_vec` (`:478-481`) every sample, so it reads
-  the table's CURRENT points. Phase and frequency rules are cycle 148 / 151 / 152's (eval/tabsig.rs).
+  the table's CURRENT points. Phase and frequency rules are eval/tabsig.rs's.
 - `tabplay~ NAME` (`src/d_array.c`): `tabplay_tilde_perform` (`:313-353`) looks the array up each DSP tick
   (`dsparray_get_array`, `:320`) and copies `(wp++)->w_float` (`:331`): the CURRENT points. `tabplay_tilde_list`
-  (`:374-387`) / `stop` (`:389-394`) and the done clock are cycle 149 / 150's, unchanged.
+  (`:374-387`) / `stop` (`:389-394`) and the done clock are the read-only `tabplay~`'s.
 - A control `tabwrite` / `array set` writes the points at once and `sched_tick` runs a tick's messages before its DSP
-  (section 52), so both readers see a write from the next DSP tick on; in pdlang mode a host message at an offset (K4)
+  (section 52), so both readers see a write from the next DSP tick on; in pdlang mode a host message at an offset
   from that offset (the queue's delivery).
 
 How pdlang lowers it (hvcc mode is unchanged: hvcc's walk refuses the classes there):
@@ -2885,11 +2884,11 @@ How pdlang lowers it (hvcc mode is unchanged: hvcc's walk refuses the classes th
    control boxes skipped, the load-time contents from `pd_mtab_init`). Their callers pass the plan's `mtabs`
    (`resolve.rs`; `build.rs`'s done-connected `tabplay_signal`). The `tabosc4~` phase-inlet check in `build.rs` runs
    before the queue plan exists: it passes `tabsig::pre_queue_mtabs` (the written tables as `pd_mtab_init` finds them;
-   empty when `pd_mtab_init` refuses, so its refusal and the reader's keep cycle 160's order).
+   empty when `pd_mtab_init` refuses, so its refusal and the reader's keep section 52's order).
 2. **The read.** `Signal::TabOsc` / `Signal::TabPlay` (eval.rs) pass `tabsig::mtab_buf` as the kernel's `buf` when no
    `tabwrite~` slot writes the table (`t.slot` is None): the kernels index the cells (one f32 word per point) instead
    of the constant global, with Pd's interpolation, phase and play rules unchanged. A written table whose size
-   `tabosc4~` rejects keeps cycle 148's zeros (as a read-only one of that size; Pd posts its error).
+   `tabosc4~` rejects keeps the read-only reader's zeros (as a read-only one of that size; Pd posts its error).
 3. **Timing.** As section 52: the cells are read after the sample's deliveries. The unit tests
    (`crates/pdlang-codegen/src/lower/eval/mtabosc_tests.rs`) check that the reference machine's contents are constant inside each
    tick and compare the JIT with `tabosc_ref_tick` / tabplay's `ref_tick` on each tick's contents; the p161 probes
@@ -2900,16 +2899,16 @@ How pdlang lowers it (hvcc mode is unchanged: hvcc's walk refuses the classes th
 5. **Still refused**, control layer first: `tabreceive~` / `tabsend~` / control `tabread4` (the class check; a control
    `tabread4` over a written table is the next step); a second writer `tabwrite~` / `soundfiler` / a message or `send`
    to the table; a float into `array size`; a `set` into `tabosc4~` (plan.rs's queue-coupling text, which names a
-   `value`, as section 52's 6) or into `tabplay~` (`PD_TABPLAY_SET_REFUSAL`) stay refused (cycle 169: a `set` into
+   `value`, as section 52's 6) or into `tabplay~` (`PD_TABPLAY_SET_REFUSAL`) stay refused (a `set` into
    `tabread~` / `tabread4~` is built, section 58), or into `tabwrite` naming another table
-   (`PD_TAB_SET_REFUSAL`; cycle 167: built from a message box wired to its inlet 0, section 57). The
+   (`PD_TAB_SET_REFUSAL`; built from a message box wired to its inlet 0, section 57). The
    `PD_MTAB_UNBUILT_READERS` text lists `tabreceive~`, a control `tabread4` and the second
    writers.
 
 Evidence: `35ea9b65:harness/evidence/mtabosc-cycle161/RESULTS.md` (the p161 probes vs libpd, rows of `tests/cases/vanobj.mk`,
 its mutant, the unit tests, the tests that fail on bd1136a2, the gates and the release irdiff).
 
-## 54. The control `tabread4` in libpd / pdlang mode (cycle 162, D5 / B-OP10 step 3, B88)
+## 54. The control `tabread4` in libpd / pdlang mode
 
 Pd 0.56-5's rule (pure-data f009fd8d, the archive of `docs/TOOLCHAIN.md`, sha256 checked):
 
@@ -2931,9 +2930,9 @@ Pd 0.56-5's rule (pure-data f009fd8d, the archive of `docs/TOOLCHAIN.md`, sha256
 How pdlang lowers it (hvcc mode is unchanged: hvcc has no control `tabread4`, and its refusal texts are kept):
 
 1. **Route.** A libpd / pdlang-mode patch with a control `tabread4` goes to the run-time queue (`plan.rs`, beside
-   cycle 158's `tabwrite` / `tabread` rule); `check_lowered_classes` lets the class through in the pd modes
+   section 50's `tabwrite` / `tabread` rule); `check_lowered_classes` lets the class through in the pd modes
    (`classes.rs`); `QSim::pd_tab_q` (`qsim.rs`) takes it with `tabread`'s message rules (inlet 0, a float or a list's
-   first float, a `set` of its own table a no-op, another table refused (cycle 167: a constant one from a message box
+   first float, a `set` of its own table a no-op, another table refused (a constant one from a message box
    wired to its inlet 0 re-targets it, section 57), any other message nothing).
 2. **The read.** Over a table a control object writes at run time (`mtab_init`): `QE::Cell4(base, len, f)` on the
    table's cells. Over a read-only table: a constant float folds at build time (`pd_tabread4`), a run-time one is
@@ -2944,9 +2943,9 @@ How pdlang lowers it (hvcc mode is unchanged: hvcc has no control `tabread4`, an
    two ordered compares select point 1 / point `len - 2`; `x86_cvtt` then the clamp keeps every load inside the
    table. The reference machine (`queue.rs`) calls `pd_tabread4`; `range.rs` gives the value `Iv::TOP`; `t4.rs`
    treats `Cell4` as path-dependent (as `CellAt`).
-4. **Layout.** No new cell (a read-only table is a constant global, a written one is cycle 158's cells); a patch with
+4. **Layout.** No new cell (a read-only table is a constant global, a written one is section 50's cells); a patch with
    no control `tabread4` keeps its IR (hvcc-mode release irdiff identical on every default row).
-5. **A NaN index** (cycle 163, judge 162): Pd reads `vec[INT_MIN]` (outside the array: undefined behaviour, no defined
+5. **A NaN index**: Pd reads `vec[INT_MIN]` (outside the array: undefined behaviour, no defined
    output to match); pdlang clamps the point into the table and outputs NaN (`frac` is NaN). This is a deliberate
    deviation where Pd has no defined result, not a parity claim.
 
@@ -2954,7 +2953,7 @@ Evidence: `35ea9b65:harness/evidence/ctltr4-cycle162/RESULTS.md` (the p162 probe
 the unit tests `crates/pdlang-control/src/control/ctltr4_tests.rs` and the ones that fail on b63cd4d7, the gates and the release
 irdiff).
 
-## 55. `array quantile` / `array random` in libpd / pdlang mode (cycle 163, D5 / B-OP10 step 3)
+## 55. `array quantile` / `array random` in libpd / pdlang mode
 
 Pd 0.56-5's rule (pure-data f009fd8d `src/x_array.c`; the `-ffast-math` libpd.a's x_array.o,
 `35ea9b65:harness/evidence/arrq-cycle163/x_array.dis`, keeps the C's order):
@@ -3005,7 +3004,7 @@ Evidence: `35ea9b65:harness/evidence/arrq-cycle163/RESULTS.md` (the p163 probes 
 unit tests `crates/pdlang-control/src/control/arrq_tests.rs` and the two that fail on 5c27b418, the gates and the release
 irdiff).
 
-## 56. `array size` with a float resizes its table in libpd / pdlang mode (cycle 166, D5 / B-OP10 step 3c, first half)
+## 56. `array size` with a float resizes its table in libpd / pdlang mode
 
 Pd 0.56-5's rule (pure-data f009fd8d):
 
@@ -3051,7 +3050,7 @@ below 1, fractions, the same size twice, `array size` bangs, `tabread` / `tabrea
 `min` past the old end, `tabwrite` / `array set` cut at the length, an `#X array`, a `table`, an `array define`,
 resizes from a loadbang, a metro and host `[r pin]` / `[r pinb]`. Evidence: `35ea9b65:harness/evidence/arrsize-cycle166/RESULTS.md`.
 
-## 57. A constant `set` re-targets a control `tabread` / `tabread4` / `tabwrite` in libpd / pdlang mode (cycle 167, D5 / B-OP10 step 3d, first part)
+## 57. A constant `set` re-targets a control `tabread` / `tabread4` / `tabwrite` in libpd / pdlang mode
 
 Pd 0.56-5's rule (pure-data f009fd8d `src/d_array.c`):
 
@@ -3084,7 +3083,7 @@ How pdlang lowers it (hvcc mode is unchanged):
    naming another table that reaches the box other than from a message box wired to its inlet 0 (a relay such as `t a`,
    a `send`; `PD_TAB_SET_REFUSAL`, its text extended to say so). A signal reader (`tabread~` ...) over a table a `set`
    message box names keeps lower's own refusal ("a message box names it", eval/tabsig.rs, not changed here).
-5. **The cycle-122 route.** A `tabread` in a patch that sends a list to a table's name keeps its route (plan.rs); a
+5. **The loadbang-list route.** A `tabread` in a patch that sends a list to a table's name keeps its route (plan.rs); a
    `set` there matched libpd on master already and still does
    (`35ea9b65:harness/evidence/tabset-cycle167/route122/plibpd.log`: inf dB, 2/2 trace lines, both pd modes, both builds).
 6. **Layout.** New cells only for a box with a `set` naming another table. hvcc-mode release irdiff identical; in libpd /
@@ -3099,13 +3098,12 @@ switched between tables of different lengths and back, a `tabwrite` switched and
 re-targeted to each other's table, the `set` from a loadbang, a metro and host `[r pin]` / `[r pinb]`. Evidence:
 `35ea9b65:harness/evidence/tabset-cycle167/RESULTS.md`.
 
-## 58. A constant `set` re-targets `tabread~` / `tabread4~` in libpd / pdlang mode (cycle 169, D5 / B-OP10 step 3d, second part)
+## 58. A constant `set` re-targets `tabread~` / `tabread4~` in libpd / pdlang mode
 
 Pd 0.56-5 (pure-data f009fd8d `src/d_array.c`): `tabread_tilde_set` / `tabread4_tilde_set` store the name and look the
 table up at the `set` (`tabread_tilde_dsp` does the same at DSP start; no table: "no such array" and zeros). A float
-into the signal inlet is the index. Cycle 168 reworded the queue-coupling refusal (`PD_SIGOBJ_COUPLING_REFUSAL`,
-plan.rs: a message into a signal object that is not a queue target; a patch with a `value` / `v` box keeps its own
-text) and designed this section (`35ea9b65:harness/evidence/sigset-cycle168/RESULTS.md`); cycle 169 builds it. hvcc mode is
+into the signal inlet is the index. The queue-coupling refusal is `PD_SIGOBJ_COUPLING_REFUSAL` (plan.rs: a message
+into a signal object that is not a queue target; a patch with a `value` / `v` box keeps its own text). hvcc mode is
 unchanged.
 
 1. **Candidates** (`pd_tab_set_names`, section 57's rule): the reader's own table first, then every table a `set NAME`
@@ -3142,13 +3140,13 @@ over tables of 3 to 10 points switched and back from a loadbang, a metro and hos
 a control `tabwrite` fills, two readers, a box of two `set`s, a `set` of the reader's own table. Evidence:
 `35ea9b65:harness/evidence/sigset-cycle169/RESULTS.md`.
 
-**Writer note (cycle 170).** This section's reader `set` and section 59's writer `set` are the two halves of
-B-OP10 step 3d. The refusal in point 4 above ("a candidate a `tabwrite~` writes") is KEPT, not narrowed: a reader
+**Writer note.** This section's reader `set` and section 59's writer `set` are the two halves of
+one design. The refusal in point 4 above ("a candidate a `tabwrite~` writes") is KEPT, not narrowed: a reader
 whose OWN `set` candidate is a table a `tabwrite~` writes is still refused here. The separate case a reader reads a
 table a `tabwrite~` `set`-re-targets (so the reader resolves to the writer's candidate slot, section 59 point 3) is
 NEW and accepted; it is not this section's refusal.
 
-## 59. A constant `set` re-targets a signal `tabwrite~` in libpd / pdlang mode (cycle 170, D5 / B-OP10 step 3d, writer half)
+## 59. A constant `set` re-targets a signal `tabwrite~` in libpd / pdlang mode
 
 The writer parallel of section 58: a constant `set NAME` (a plain symbol, from a message box on any queue route) into
 inlet 0 of a `tabwrite~` re-targets the writer, so from the next block it records its input into table NAME. Pd 0.56-5
@@ -3176,9 +3174,9 @@ run-time slot the writer records into, and the write length follows the new tabl
    resolved array). A reader (`tabread~` / `tabread4~` / `tabosc4~` / `tabplay~`) of a table the writer `set`-re-targets
    resolves to the writer's slot for that candidate (`tabw_set_writer`), so it reads what the re-targeted writer wrote;
    this requires the reader to run before the writer in Pd's DSP order (the same bar as the own-table writer,
-   section 57 / cycle 147: the per-sample body cannot show the whole tick's writes to a reader Pd runs after it).
+   section 57: the per-sample body cannot show the whole tick's writes to a reader Pd runs after it).
 4. **Refused**, each naming the writer or the message box (the `pd_tab_set_names` refusals of point 1 are reused, not
-   restated): a `set` naming a table another `tabwrite~` or a control writer also writes (two writers, B88); a
+   restated): a `set` naming a table another `tabwrite~` or a control writer also writes (two writers); a
    candidate written at run time by any other object (another `tabwrite~`, a control `tabwrite` / `array`, a `send` /
    `qlist`) — a run-time-written candidate the writer would also record into is not built this cycle, only a read-only
    patch table is a candidate; a reader Pd runs after the writer (point 3). A `set` into `tabplay~` stays refused.
@@ -3196,7 +3194,7 @@ read back by a `tabread~` / `tabread4~` ordered before the writer; two independe
 length-clamp row. Each inf dB vs libpd with a line-exact trace in both pd modes, refused on master 8c492f12. Evidence:
 `35ea9b65:harness/evidence/tabwset-cycle170/RESULTS.md`.
 
-## 60. A constant `symbol` re-targets an `array` subcommand box in libpd / pdlang mode (cycle 190, D5 / B-OP10)
+## 60. A constant `symbol` re-targets an `array` subcommand box in libpd / pdlang mode
 
 Pd 0.56-5's rule (pure-data f009fd8d):
 
@@ -3248,9 +3246,9 @@ read back by `array get` and `tabread`), `quantile` and `random` switched betwee
 back; three candidates (`#X array`, `table`, `array define`) from a loadbang; the `symbol` from a metro and from host
 `[r pin]` / `[r pinb]`; a table a metro `tabwrite`s read through the re-target; two boxes re-targeted to each other's
 table. Each inf dB vs libpd with a line-exact trace in both pd modes. Unit tests:
-`crates/pdlang-control/src/control/arrname_tests.rs`. Evidence: the loop repo's `evidence/cycle190/` (w1-arrname).
+`crates/pdlang-control/src/control/arrname_tests.rs`.
 
-## 61. `tabread~` / `tabread4~` / `tabosc4~` over a table `array size` resizes in libpd / pdlang mode (cycle 191, D5 / B-OP10)
+## 61. `tabread~` / `tabread4~` / `tabosc4~` over a table `array size` resizes in libpd / pdlang mode
 
 Pd 0.56-5's rule (pure-data f009fd8d):
 
@@ -3302,7 +3300,7 @@ and an `array define`. Each inf dB vs libpd with a line-exact trace in both pd m
 `crates/pdlang-control/src/control/arrsizesig_tests.rs` (the refusals, the plan entry) and
 `crates/pdlang-codegen/src/lower/eval/arrsizesig_tests.rs` (the JIT against the scalar models at each tick's length).
 
-## 62. hvcc-mode `tabosc4~` (D7)
+## 62. hvcc-mode `tabosc4~`
 
 hvcc's `tabosc4~` is not Pd's 4-point oscillator. mainline hvcc 0.17.3's
 `interpreters/pd2hv/libs/pd/tabosc4~.pd` (read whole):
@@ -3350,7 +3348,7 @@ phase inlet, and a mix (a user's `*~` -> `+~` after two oscillators, an unconnec
 native build (`exact`); each was inf dB vs hvcc native and wasm when lowered. Unit tests: `crates/pdlang-codegen/src/lower/eval/hvtabosc_tests.rs` (the JIT against the model
 of hvcc's graph for both phasor forms and five table sizes, the fused interpolation, the split's shape, each refusal).
 
-## 63. Run-time symbol values in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S1 part 1)
+## 63. Run-time symbol values in libpd / pdlang mode (docs/DESIGN-symbols.md step S1 part 1)
 
 A symbol chosen at run time is an id into the plan's static symbol table (`QueuePlan::syms`, id 0 the empty symbol),
 carried as `QAtom::Id` (a payload word `QShape::I` when scheduled) and held as the id's f32 value. The pd-mode queue
@@ -3361,7 +3359,7 @@ dispatch, `QSim::takes_sym_id` refuses a message holding an id at every object t
 (`QUEUE_SYMID_REFUSAL`), so no other lowering sees one. Semantics, refusals and probes: `control/symvals.rs`'s module
 doc and docs/DESIGN-symbols.md section 5.
 
-## 64. Run-time symbol relays in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S1 part 2)
+## 64. Run-time symbol relays in libpd / pdlang mode (docs/DESIGN-symbols.md step S1 part 2)
 
 The pd-mode queue passes a run-time symbol through more of Pd's message objects; hvcc mode is unchanged (release
 irdiff, hvcc mode: 0 differing). In `QSim` (`control/qsim.rs`, the code in `control/symvals.rs`):
@@ -3385,7 +3383,7 @@ No new state kind: the cells are ordinary 4r cells holding an f32 (a float or an
 changes, since none of these objects schedules a message. Probes: the p194 rows of
 `tests/cases/vanobj.mk`; unit tests: `control/symvals_tests.rs`.
 
-## 65. Read-only `text` in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S2 part 1)
+## 65. Read-only `text` in libpd / pdlang mode (docs/DESIGN-symbols.md step S2 part 1)
 
 A libpd / pdlang-mode patch with a `text` box takes the run-time queue (`ControlPlan::build`, after the `array`
 route), once `text::pd_text_shape_refusal` has refused every shape it does not build by name; the class check
@@ -3406,7 +3404,7 @@ admits the class in the pd modes only, so hvcc mode is unchanged (release irdiff
 Semantics, refusals and Pd citations: `control/text.rs`'s module doc. Probes: the p195 rows of
 `tests/cases/vanobj.mk`; unit tests: `control/text_tests.rs`.
 
-## 66. Whole-text clients of a read-only `text` in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S2 part 2)
+## 66. Whole-text clients of a read-only `text` in libpd / pdlang mode (docs/DESIGN-symbols.md step S2 part 2)
 
 `text tolist`, `text search` and `text sequence` over a read-only text, on the same route as section 65 (hvcc mode
 unchanged: release irdiff, hvcc mode, 0 differing).
@@ -3438,7 +3436,7 @@ unchanged: release irdiff, hvcc mode, 0 differing).
 Semantics, refusals and Pd citations: `control/text.rs`'s module doc. Probes: the p196 rows of
 `tests/cases/vanobj.mk`; unit tests: `control/text2_tests.rs`.
 
-## 67. `makefilename` over finite input sets in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S5 part 1)
+## 67. `makefilename` over finite input sets in libpd / pdlang mode (docs/DESIGN-symbols.md step S5 part 1)
 
 A libpd / pdlang-mode patch with a `makefilename` goes to the run-time queue (plan.rs, as `text`): the static
 loadbang schedule carries floats and constant symbols only, and a made symbol is an id of the queue's symbol table
@@ -3468,7 +3466,7 @@ Semantics, refusals and Pd citations: `control/makefilename.rs`'s module doc. Pr
 the p197 rows of `tests/cases/vanobj.mk`; unit tests: `control/makefilename_tests.rs` and the
 glibc table `crates/pdlang-control/testdata/mkfn/glibc_rows.tsv` (made by `glibc_rows.c` beside it).
 
-## 68. Send-name switches and `makefilename`'s `set` in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S5 part 2a)
+## 68. Send-name switches and `makefilename`'s `set` in libpd / pdlang mode (docs/DESIGN-symbols.md step S5 part 2a)
 
 A libpd / pdlang-mode patch with a send-name switch (`symvals::pd_name_switches`: a nameless `s` / `send` with a
 connected right inlet, a message box with a `;` target `$k`, a nameless `value` with a connected name inlet) goes to
@@ -3503,7 +3501,7 @@ mode is unchanged (release irdiff, hvcc mode, 0 differing).
 Semantics, refusals and Pd citations: `control/symvals.rs` and `control/makefilename.rs`'s module docs. Probes:
 the p198 rows of `tests/cases/vanobj.mk`; unit tests: `control/sendname_tests.rs`.
 
-## 69. Written `text` in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S3)
+## 69. Written `text` in libpd / pdlang mode (docs/DESIGN-symbols.md step S3)
 
 A text that a `text set` / `insert` / `delete` names, or whose `text define` can receive `clear` / `set` / `addline`
 (`text::text_written`: an edge from a message box with such a message, or from any box that can send more than a
@@ -3536,7 +3534,7 @@ refused); a plan with no written text is unchanged (no cell, no table).
 Semantics, refusals and Pd citations: `control/text.rs`'s module doc. Probes: the p199 rows of
 `tests/cases/vanobj.mk`; unit tests: `control/text3_tests.rs`.
 
-## 70. Symbol separators in message boxes and the readers of a written `text` (D5, docs/DESIGN-symbols.md step S4)
+## 70. Symbol separators in message boxes and the readers of a written `text` (docs/DESIGN-symbols.md step S4)
 
 - **A message box's symbol atom `;` / `,`.** Pd 0.51+ saves a symbol atom `;` / `,` of a message box as `\\\;` /
   `\\\,`. `binbuf_text` (src/m_binbuf.c) reads it as ONE atom, the symbol `\;` (the third backslash escapes the
@@ -3581,11 +3579,11 @@ Semantics, refusals and Pd citations: `control/text.rs`'s module doc. Probes: th
   `receive` name of the patch by comparing the target symbol's id (a line written at run time can name any); a
   line whose shape has two symbols in a row (a run-time selector) or ends in `,` is refused
   (`PD_TEXT_SEQ_WRITTEN_G_REFUSAL`). `auto`, `tempo`, `-t` and a sequence whose output reaches itself keep their
-  refusals. `text tolist` stays refused (a list of run-time length, K8: `PD_TEXT_WRITTEN_READER_REFUSAL`).
+  refusals. `text tolist` stays refused (a list of run-time length: `PD_TEXT_WRITTEN_READER_REFUSAL`).
 
 Probes: the p200 rows of `tests/cases/vanobj.mk`; unit tests: `control/text4_tests.rs`, `pdlex.rs`, `pdtree/escsep_tests.rs`.
 
-## 71. Run-time table-name switches for the control readers in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S5 part 2b)
+## 71. Run-time table-name switches for the control readers in libpd / pdlang mode (docs/DESIGN-symbols.md step S5 part 2b)
 
 A run-time symbol id into a table-name consumer, generalising the constant re-targeting of sections 57-60 to an id
 the queue's domain analysis (section 67) bounds, as section 68's send-name switch does for a send name.
@@ -3654,13 +3652,13 @@ include an id no table binds (the `couldn't find named array` line); each inf dB
 modes. Unit tests: `control/arrname_tests.rs`. `vanilla-inv` is unchanged (the `array` objects were already lowered,
 209 of 241).
 
-**Built: class (3), the signal readers** `tabread~` and `tabread4~` (cycle 208, w1-sigtabname). A run-time `set $k`
+**Built: class (3), the signal readers** `tabread~` and `tabread4~`. A run-time `set $k`
 into their inlet 0 re-targets them, through the same candidate set and id analysis as the control readers.
 
 - **Candidates and switch.** The box's selector cell (its `tabosc4~`-style cell, `QueuePlan::tabo_cells`) holds 0
   (its own table), `k + 1` (candidate `k`) or `names.len()` (an id no declared table binds). The candidate list is
   computed once in the control layer (`QSim::pd_sig_tab_names`, symvals.rs) with the same id-range filter as the
-  control readers (cycle 210, w1-tabset-narrow), and carried to codegen on `QueuePlan::tabsel_names` (per node, the
+  control readers, and carried to codegen on `QueuePlan::tabsel_names` (per node, the
   ordered names, own at 0): a declared table whose symbol id lies outside the box's analysed range is not a
   candidate, so a run-time `set $k` no longer refuses when another object writes such a table. The codegen builds the
   per-sample read alts (`TabSig::alts`, eval/tabsig.rs) from that one list (not a second `pd_tab_set_names_rt` call),
@@ -3674,7 +3672,7 @@ into their inlet 0 re-targets them, through the same candidate set and id analys
 - **Refused.** An id range the analysis does not bound or wider than `MKFN_SET_CAP` (`PD_TAB_NAME_OPEN_REFUSAL`); a
   `set` that is not one constant plain symbol nor a run-time id (a `$1` fed a bang / number, several atoms); a
   candidate in the id range that a `tabwrite~` writes (a re-targeted reader over a written table is not built; a
-  table outside the range stops mattering, cycle 210); `pd_tab_set_names` (the constant-only helper) keeps its
+  table outside the range does not matter); `pd_tab_set_names` (the constant-only helper) keeps its
   `set $k` refusal.
 
 Probes (the p208 rows of `tests/cases/vanobj.mk`): p208a `tabread~`, b `tabread4~` with an
@@ -3690,7 +3688,7 @@ line-exact trace (including the `no such array` lines) in both pd modes. Unit te
 same candidate list and switch as the signal readers.
 
 - **Slots.** `tabw_alts` (eval/tabsig.rs) takes its candidates from the narrowed list the control layer computed
-  (`QueuePlan::tabsel_names`, cycle 210), so each candidate's `PdTab` slot (build.rs, keyed `(writer, k + 1, PdTab)`)
+  (`QueuePlan::tabsel_names`), so each candidate's `PdTab` slot (build.rs, keyed `(writer, k + 1, PdTab)`)
   has the index the queue's switch stores and a declared table outside the id range is not a slot. A reader of a
   candidate table finds the writer's slot from the same narrowed list (`tabw_set_writer`).
 - **Unknown names.** The `set` posts `error: NAME: no such array` once (`QSim::pd_sig_tab_set_rt`) and stores
@@ -3712,20 +3710,18 @@ separate metros, h `start 5`; each inf dB with a line-exact trace in both pd mod
 `control/tabsigname_tests.rs` (the queue) and `src/control_lowering_tests.rs` `tabwsetrt` (the whole
 lowering, and the open-range refusal).
 
-**Narrowed candidates (cycle 210, w1-tabset-narrow).** Before cycle 210 the signal reader's alts and the writer's
-slots recomputed their candidates with `pd_tab_set_names_rt(&|_| true, ...)` — every declared table — so a declared
-table outside the box's id range refused it when another object wrote or resized it (a control `tabwrite` on a table
-the counter never names). The candidate list is now computed once in the control layer, narrowed to the id range
-exactly as the control readers' `pd_tab_names_q` is (`QSim::pd_sig_tab_names`, the shared `tab_name_range` helper),
-and carried to codegen on `QueuePlan::tabsel_names`; the reader alts, the writer slots and `tabw_set_writer` all read
-that one list, so the queue's selector index and codegen's candidate never diverge. A box with only constant `set`s
-keeps every declared table (no id range to narrow by). An in-range candidate another `tabwrite~` writes, or that
-`array size` resizes, is still refused. Probes (the p210 rows of
+**Narrowed candidates.** The signal reader's alts and the writer's slots take their candidates from one list,
+computed once in the control layer, narrowed to the id range exactly as the control readers' `pd_tab_names_q` is
+(`QSim::pd_sig_tab_names`, the shared `tab_name_range` helper), and carried to codegen on `QueuePlan::tabsel_names`; the
+reader alts, the writer slots and `tabw_set_writer` all read that one list, so the queue's selector index and codegen's
+candidate never diverge, and a declared table outside the box's id range does not refuse it when another object writes
+or resizes it. A box with only constant `set`s keeps every declared table (no id range to narrow by). An in-range
+candidate another `tabwrite~` writes, or that `array size` resizes, is still refused. Probes (the p210 rows of
 `tests/cases/vanobj.mk`): p210a the writer with an out-of-range control `tabwrite`, b `tabread~` and c `tabread4~` likewise, d an
 in-range control-written table (still lowered), e / f ids over a 4-wide range read and written, g an unbound id with
 an out-of-range control `tabwrite`, h a `tabread4~`; each inf dB with a line-exact trace in both pd modes.
 
-## 72. A `text` client's name inlet from a run-time symbol id in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S5 part 2b)
+## 72. A `text` client's name inlet from a run-time symbol id in libpd / pdlang mode (docs/DESIGN-symbols.md step S5 part 2b)
 
 Pd's `text get`, `size`, `tolist`, `search`, `set`, `insert`, `delete` and `sequence` have a rightmost inlet
 (`symbolinlet_new`, src/x_text.c at f009fd8d) that stores the name of the text they act on; every operation looks the
@@ -3760,7 +3756,7 @@ beside the ids, j `size` and `get` of one id; each inf dB with a line-exact trac
 `control/textname_tests.rs` (three fail on the parent commit with the old refusal). `vanilla-inv` and `tabsig-pd` pass
 unchanged.
 
-## 73. The fed-name ordering trap in the plan routing (D5, docs/DESIGN-symbols.md step S5 part 2b)
+## 73. The fed-name ordering trap in the plan routing (docs/DESIGN-symbols.md step S5 part 2b)
 
 A libpd / pdlang-mode patch may carry more than one fed-name feature at once: a run-time name switch
 (`symvals::pd_name_switches`: a nameless `send` / `value`, a `;` target `$k`, an `array` or `text` client name inlet,
@@ -3791,7 +3787,7 @@ fails on the parent commit with `PD_MKFN_OPEN_REFUSAL`; a run-time text name bes
 `makefilename` input is still refused; a name switch with a bad `text` client names the `text`). hvcc keeps every
 fed-name feature refused.
 
-## 74. Control `tabwrite` over a plain-named table in hvcc mode (D7, B131 poly shape B step B1)
+## 74. Control `tabwrite` over a plain-named table in hvcc mode (poly shape B, step B1)
 
 hvcc's `tabwrite` / `tabread` (libs/pd/tabwrite.pd, tabread.pd) write and read a `table` at run time. In hvcc mode the
 queue now builds a patch whose control `tabwrite NAME` writes a table the top patch declares and whose `tabread NAME`
@@ -3807,7 +3803,7 @@ written or read from another canvas than its declaration was refused until secti
 pdlang mode IR is unchanged; the release irdiff over the default rows differs only on rows whose plan holds a control
 `tabwrite` in hvcc mode. Unit tests: `control/hvtabq_tests.rs`.
 
-## 75. The `$0-` table of an abstraction instance on the queue (D7, B131 poly shape B step B2)
+## 75. The `$0-` table of an abstraction instance on the queue (poly shape B, step B2)
 
 libs/pd/poly.pd keeps its voice state in `table $0-pitches $1` and writes and reads it with `tabwrite $0-pitches` /
 `tabread $0-pitches` inside the one abstraction. The loader resolves `\$0` per abstraction instance (1001 for the root,
@@ -3819,55 +3815,16 @@ owns its cells (`QSim::mtab`, one range per name), so two instances of one abstr
 hvcc's `$0` does. A name keeps its refusal when a `$` is still in the name and for the shapes of section 74. Probes:
 `crates/pdlang-control/testdata/hvtabqabs/`. Unit tests: `control/hvtabq_tests.rs`.
 
-## 76. poly.pd re-measured: the two shapes left (D7, B131 poly shapes C and D)
+## 76. poly.pd re-measured: the two shapes left (poly shapes C and D)
 
-(Section 82 supersedes this one: shape C needed no canvas ancestry and is lowered, and shape D does not reproduce once
-it is: the `@hv __if` refusal below was listed only after `queue-diag --all` had removed the twelve refused `tabwrite`
-boxes. What follows is the measurement as made.)
+Section 82 supersedes this section: shape C is lowered, and shape D does not reproduce once it is.
 
-With shape A (the `pd count` counting loop, `QStmt::Loop` / `Recur`) and shape B (same-canvas `$0-` control
-`tabwrite` / `tabread`, `bq_hv_mtab_init`) landed, poly.pd was re-spliced whole into test-poly.pd as a user
-abstraction (`polyx`) and its queue refusals re-listed with `pdlang dev queue-diag --all -fcompat=hvcc` (the loop
-repo's `evidence/cycle231-worker1-czc7ufhb/qd-hvcc.log`, `step1-poly-census.md`). The cycle-191 census predated A and
-B and stopped at the first loop refusal; this measure finds exactly two shapes left, each a design change comparable
-to A or B:
-
-- **Shape C — cross-canvas voice tables.** poly.pd declares `table $0-pitches`, `$0-used`, `$0-ids` in the `poly`
-  instance's top canvas and writes and reads them with control `tabwrite` / `tabread` inside its `pd NoteOn` /
-  `NoteOff` / `Stop` / `Clear` sub-patches. A sub-patch inherits its parent's `$0`, so all four sub-patches and the top
-  canvas name the one shared table instance. `bq_hv_mtab_init` (section 74) lowers a `$0-` table only when its
-  declaration and every `tabwrite` / `tabread` share ONE canvas (`decl_canvas`, `node.index / SUB_BASE`). Lifting this
-  needs the parent/child canvas ancestry on the CONTROL path, which is not modelled today: the control `Patch` carries
-  only `nesting` (depth + file serial); `canvases` / `hv_tree` (the parent trees) are filled ONLY by the signal-path
-  S5 flattening (`pdparse`), never for a control-only patch. So shape C needs new canvas-ancestry info on the control
-  path (front-end work) plus a same-instance `$0` match so that the shared cells back all four sub-patches' accesses.
-  Twelve `tabwrite` nodes refuse in poly.pd (`1002-pitches` x3, `1002-used` x5, `1002-ids` x4); the `tabread` nodes
-  are reached once the writes resolve.
-
-- **Shape D — the voice-scan spigot loop.** The per-voice scan fans a `spigot`-gated message loop across the N voices.
-  It was refused with the single size-or-loop text of then on the `spigot`'s `@hv __if`. With the causes split
-  (section 86) the poly probes that still meet it (`tests/patches/vanobj/` `p275g_clear`,
-  `p275m_fanout`, `p275n_makenote`, hvcc mode) show it is the depth cause, not `MAX_QUEUE_STMTS`: "the run-time control
-  queue's message chain is nested more than 256 boxes deep here: a synchronous message loop through `f` (node
-  5242885), entered 46 times, that the queue cannot bound (inside `spigot`, node 4194314)".
-  This is NOT the counting-loop shape the A3 loop path folds: `qsim.rs` `send_loop` is gated to the WIDENED `pd count`
-  shape only (`qloop_real_tests.rs`), where the count folds to constants and widens into a `QStmt::Loop`. poly's voice
-  scan is a different synchronous spigot fan-out that does not match that shape, so it inlines and blows past the cap.
-  Folding it needs a new loop / outline recognition for a spigot-gated fan-out across a bounded voice count (shape A's
-  machinery — `send_loop`, the active-key cycle detection, the flat-body loop analyses — is the starting point, but
-  the recognition and the widening are new).
-
-The two refusals are reported together by `queue-diag --all`, so shape D is present regardless of shape C. Neither is
-a small, independent, provable piece landable within one task without front-end changes (C) or a new loop shape (D);
-cycle 231 (w1-poly-splice) therefore landed only the sharpened `POLY_HV_REFUSAL` naming C and D exactly, keeping
-`poly` refused, and left both as design here and in `docs/HVCC-SCOPE.md` section 5.
-
-## 77. `tabplay~` in hvcc mode: Pd's class as an hvcc-mode vanilla row (D7, D124, B88)
+## 77. `tabplay~` in hvcc mode: Pd's class as an hvcc-mode vanilla row
 
 hvcc builds `tabplay~` from libs/pd/tabplay~.pd (a `__switchcase set bang stop` dispatch, an onset path, a `slice 1 2`
 length and `__tabread_stoppable~f`, whose outlet 2 is the done bang). pdlang does not rebuild those pieces: hvcc mode
 lowers `tabplay~` as Pd's class, the way libpd and pdlang mode do (`q_tabplay_target`, `pd_tabplay`,
-`tabplay_apply`), an hvcc-mode vanilla row judged against libpd (D124; `docs/DESIGN-compat.md`, "hvcc-mode vanilla rows").
+`tabplay_apply`), an hvcc-mode vanilla row judged against libpd (`docs/DESIGN-compat.md`, "hvcc-mode vanilla rows").
 The differences from the pd modes are the table and the queue:
 
 - The table is hvcc's own (`hv_table_of`, the tail of `hv_table`): a size-less `table`, and one message-driven `tabwrite~`
@@ -3878,7 +3835,7 @@ The differences from the pd modes are the table and the queue:
   connections are dropped (`bmc_classify_edge`).
 
 
-## 78. hvcc-mode `tabplay~`: tick-start delivery and the done clock (D7, D124, B88)
+## 78. hvcc-mode `tabplay~`: tick-start delivery and the done clock
 
 Pd runs a message due inside a 64-sample tick at the tick's start (measured: Pd plays from sample 1088 for a `metro`
 due at 1104), while hvcc's queue delivers a message at its own sample. In a patch with a queue-driven `tabplay~` (a
@@ -3890,13 +3847,13 @@ due at 1104), while hvcc's queue delivers a message at its own sample. In a patc
   with a `tabplay~` box).
 - The done bang is a control event, as in Pd (`tabplay_tilde_tick`): `build_pd_tabpdone_kernel` pushes the done target
   with `hv_q_push` at the first sample of the tick after the play ends (`!q.pd`), and `abi.rs` calls the done kernels
-  for an hvcc queue that has them. hvcc itself fires the bang inside `process()` from `__tabread_stoppable~f` (B97), so
+  for an hvcc queue that has them. hvcc itself fires the bang inside `process()` from `__tabread_stoppable~f`, so
   the two differ by the sample offset of the message and of the done bang (`docs/DESIGN-compat.md` lists the measured
   dB per row).
 - hvcc's pieces (`__tabread_stoppable~f`, `HvSignalTabread.c`, libs/pd/tabplay~.pd's control part) are not rebuilt:
   two earlier tries stopped on exactly that.
 
-## 79. `tabreceive~` over a read-only table in libpd / pdlang mode (D5, G6)
+## 79. `tabreceive~` over a read-only table in libpd / pdlang mode
 
 **Pd's rule** (pure-data f009fd8d `src/d_array.c`, `tabreceive_new` / `_perform` / `_set` / `_dsp`, `arrayvec_init`,
 `dsparray_get_array`; the libpd.a disassembly of `tabreceive_perform` agrees on every width and on the order:
@@ -3910,8 +3867,8 @@ several names make a multichannel outlet; no argument is one channel with the em
 no error (the "no such array" post is guarded by the name being non-empty). A number where a name belongs posts
 "expected symbolic array name, got number instead" and leaves the channel unset.
 
-**Where the tick position comes from.** pdlang mode splits a tick at each due host message (section on the block loop,
-K7), so a loop index inside a run is not the sample's place in Pd's tick. The object reads the position from the tick
+**Where the tick position comes from.** pdlang mode splits a tick at each due host message (section on the block loop),
+so a loop index inside a run is not the sample's place in Pd's tick. The object reads the position from the tick
 cell the pd modes already keep for the previous-block `r~` / `catch~` rings (`srblk_tick`, an i32 that
 the sample loop increments, wrapping at 64, at the end of every sample whether or not anything reads it). A patch with a
 `tabreceive~` and no previous-block ring allocates the cell too, and holds no ring; a patch with no `tabreceive~` keeps
@@ -3945,7 +3902,7 @@ patch counts). A `switch~` canvas is refused by the `switch~` lowering's own cla
 **Next step: `tabsend~ NAME`, built in section 80.** The claim that per-sample interleaving gives Pd's result for a
 `tabreceive~` over a table a `tabsend~` writes, and only for it, is measured there against libpd.
 
-## 80. `tabsend~` over a table only `tabreceive~` reads, in libpd / pdlang mode (D5, G6)
+## 80. `tabsend~` over a table only `tabreceive~` reads, in libpd / pdlang mode
 
 **Pd's rule** (pure-data f009fd8d `src/d_array.c`, `tabsend_new` / `_perform` / `_dsp` / `_set`, `arrayvec_init`,
 `dsparray_get_array`; the libpd.a disassembly of `tabsend_perform` agrees on every width and on the order: `n` and
@@ -4001,7 +3958,7 @@ shared tick advanced. Unlike a `catch~` ring the ring is seeded at init with the
 first store reads Pd's table as loaded. Each receiver's sample start loads `ring[tick]` into its own memo key
 (`tabrecv_ring_key`), as a previous-block `r~` is loaded. Ctx cells added: none for a patch without a `tabsend~` (its IR
 is unchanged), none for a pair whose sender runs first; one 64-word ring (the existing hot-block `srblk<I>_buf` class,
-no new D121 block-table entry) per sender some receiver precedes, plus the tick cell (`srblk_tick`) a `tabreceive~`
+no new block-table entry) per sender some receiver precedes, plus the tick cell (`srblk_tick`) a `tabreceive~`
 already adds; in the render ABI the ring is an internal global re-seeded at every call (docs/STATE-ABI.md).
 
 **Refused**, each with a diagnostic that names `tabsend~` and the reason, pinned in `eval/tabsend_tests.rs`,
@@ -4030,7 +3987,7 @@ stored sample, the receiver's place in the tick and the ring each stay at Pd's p
 buffer size. The vanilla census row `tabsend~ p145t` lowers (`tabsend~` over its `table p145t 64`, no reader):
 in-scope lowered 215 of 241 in libpd and pdlang mode, hvcc mode unchanged.
 
-## 81. `bag` in libpd / pdlang mode (D5, G6)
+## 81. `bag` in libpd / pdlang mode
 
 **Pd's rule** (pure-data f009fd8d `src/x_midi.c:1152-1309`, `bag_new` / `bag_float` / `bag_bang` / `bag_clear` /
 `bag_flush` / `bag_count` / `bag_unique`). A `bag` is a singly linked list of floats in insertion order with two inlets
@@ -4065,7 +4022,7 @@ next, exactly as Pd; `flush` is the loop and a store of 0 into `cnt`. `emit` int
 162, a float 539 (the velocity test, the duplicate search at 5 per slot, the append, the removal at 7 per slot and 4 per
 slot of shift).
 
-**The cap** is `BAG_CAP = 32` elements where Pd's list is unbounded (K8: every mode stays static). 32 is twice a
+**The cap** is `BAG_CAP = 32` elements where Pd's list is unbounded (every mode stays static). 32 is twice a
 16-voice `poly`'s voices and more than a hand holds; it is 36 words of queue state per box, and a search costs 5 to 11
 statements per slot, so 64 would put a float message at about 1000 statements per send site. An add on a full bag is
 dropped and the first one of the box posts `bag: capacity 32 full: element dropped` (the `error` print label, as the
@@ -4095,7 +4052,7 @@ two bags in a chain, a fraction / negative velocity, `-0` equal to 0, and one el
 next. The vanilla census row `bag` lowers in libpd and pdlang mode (in-scope lowered 221 of 241), refused in hvcc mode
 with the text it had.
 
-## 82. A control `tabwrite` / `tabread` of a table in another canvas, hvcc mode (D7, B131 poly shape C)
+## 82. A control `tabwrite` / `tabread` of a table in another canvas, hvcc mode (poly shape C)
 
 Section 76 read poly.pd's twelve `tabwrite` refusals as needing parent / child canvas ancestry on the control path. It
 did not: the same-canvas test of `bq_hv_mtab_init` (the declaration, every `tabwrite` and every `tabread` of a name in
@@ -4140,7 +4097,7 @@ prints nothing); `pdtree.rs` models this for a file whose `@hv_arg` lines are al
 Unit tests: `control/hvtabq_tests.rs` (one per shape (a)-(e), two instances across a sub-patch, a table declared twice),
 `control/poly_tests.rs`.
 
-## 83. `poly` in libpd / pdlang mode (D5, G6)
+## 83. `poly` in libpd / pdlang mode
 
 **Pd's rule** (pure-data f009fd8d `src/x_midi.c:981-1139`, `poly_new` / `poly_float` / `poly_flushvoice` / `poly_stop` /
 `poly_clear` / `poly_steal`; `poly_resize` is `:1101`). A `poly` has two inlets (left: float, `stop`, `clear`, `steal <f>`,
@@ -4188,7 +4145,7 @@ first float into the box after that posts once `error: poly: serial counter past
 notes a second with their offs that is about 23 hours of continuous playing; no gated row comes near it. Pd's own bound
 is 2^32 (the searches compare `unsigned int`, `:1040`, `:1049`).
 
-**The cap** is `POLY_CAP = 16` voices where Pd's count is unbounded (K8: every mode stays static). A larger count is a
+**The cap** is `POLY_CAP = 16` voices where Pd's count is unbounded (every mode stays static). A larger count is a
 creation constant, so it is refused when the plan is built (`PD_POLY_CAP_REFUSAL`) and no run-time overflow exists. 16
 holds the voices of a synth patch (hvcc's own test is 8, Pd's help 4); the searches cost about 14 statements per voice
 for a note on and 12 for a note off, and `stop` carries `n` copies of the three outlets' downstream, so 32 would double
@@ -4220,13 +4177,13 @@ cap, `poly 2 1` stealing, `poly 2 0` full, the same pitch twice and an off takin
 `stop`, `clear`, `steal` mid-stream, bare `poly`, a list `x v`, the right inlet's velocity (fraction, negative), a
 truncated count and a third creation argument, a fan-out of each outlet, and `makenote` into a stealing `poly`.
 `poly_tests.rs` also runs 60-message random streams on 1, 3, 5, 7 and 16 voices against a model of `poly_float` written
-from the source above. The 16 `ppoly270_*_x` rows of cycle 270, run through `harness/plibpd.py`: 14 are line-exact vs Pd
+from the source above. The 16 `ppoly270_*_x` rows, run through `harness/plibpd.py`: 14 are line-exact vs Pd
 in both pd modes, `poly 64` is refused by name (the cap), the host-fed row prints Pd's lines at other host times.
 Against hvcc, Pd's traces differ on five of the 16 rows, from two causes recorded in `docs/DESIGN-compat.md` (hvcc mode
-keeps hvcc's behaviour, D124): `stop` stamps each flushed voice with a new serial in Pd and, as measured, not in hvcc, and
+keeps hvcc's behaviour): `stop` stamps each flushed voice with a new serial in Pd and, as measured, not in hvcc, and
 a bare `poly` has one voice in Pd and none in hvcc.
 
-## 84. Creation time units of `delay` / `metro` / `timer` in libpd / pdlang mode (D5, G6)
+## 84. Creation time units of `delay` / `metro` / `timer` in libpd / pdlang mode
 
 **Pd's rule** (pure-data f009fd8d). `delay_new` / `metro_new` take `(time, tempo, unit)` and `timer_new` takes `(tempo,
 unit)` (`src/x_time.c:113-128`, `:196-210`, `:383-394`); when the tempo is not 0 they call `parsetimeunits`
@@ -4295,7 +4252,7 @@ float and a bang into a `delay`'s left inlet (`sec`, `min`), the right inlet the
 and by a second float (`msec`), `stop` before the firing, a host float 1 / 0 / 3 into a `metro` (`sec`) and its right inlet
 changing the period (`sec`, `msec`), a `timer`'s left and right bangs (`msec`, `persec`), and a row with no print.
 
-## 85. `list prepend <atoms>` in libpd / pdlang mode (D5, G6; the clone router's prerequisite)
+## 85. `list prepend <atoms>` in libpd / pdlang mode (the clone router's prerequisite)
 
 **Pd's rule** (pure-data f009fd8d, `src/x_list.c:278-330`). `list_prepend_new` stores its creation atoms (floats and
 symbols, any number) as the initial list; the right inlet replaces that list with the message it gets (a bang empties
@@ -4361,7 +4318,7 @@ unchanged hvcc-mode texts and the other `__list` types' queue refusal in hvcc mo
 measures that a host-fed `route all`, `t a a a` and `route 0 1 2` lower and run (design of `clone`, `docs/DESIGN-clone.md`
 3.1).
 
-## 86. The run-time control queue's size and loop refusals, by cause (G6)
+## 86. The run-time control queue's size and loop refusals, by cause
 
 **The causes.** The queue used to raise one text for every size or loop limit ("the run-time control queue dispatch
 program is too large (or a synchronous message loop)"). Each cause now has its own text (`host.rs`), raised at the box
@@ -4403,7 +4360,7 @@ Wall seconds are the minimum of 5 interleaved runs per binary; the branch adds n
 ends after a few rounds. The queue's loop path (`QSim::send_loop`) can turn a synchronous loop whose count is a run-time
 value into a `QStmt::Loop` (poly's counting loop), but only through a WIDENING retry after rolling the simulator back,
 and `loop_rollback` refuses when the first, unrolled attempt allocated anything. Instrumenting the attempts (a counter
-per header, printed at the trip; the patch and traces are in the loop repo's evidence for this section) shows why each
+per header, printed at the trip) shows why each
 loop stays unrolled:
 
 - **`PolySequer`** (three copies of one shape): `[t b b]` sends `0` into an `[i]` counter, then `8` into `[until]`;
@@ -4461,7 +4418,7 @@ constant count, a run-time count (clickstrings1's `random 5` -> `+ 3`) and a ban
 mode and the other shapes above (Chiptune's `select` loop, Karl's `sel` loop) are unchanged. `PolySequer` and poly's
 `Clear` were not re-measured.
 
-## 87. A queue `snapshot~` beside an `env~`, and Pd's `until` on the run-time queue, libpd / pdlang mode (G6)
+## 87. A queue `snapshot~` beside an `env~`, and Pd's `until` on the run-time queue, libpd / pdlang mode
 
 clickstrings1 (the FFT corpus, `metro`-driven, so only the run-time queue can take it) stopped at two queue refusals in
 both pd modes: its two `snapshot~` (objects 6 and 13 of `pd clix`) with `QUEUE_SNAP_ENV_REFUSAL`, then the depth cause
@@ -4537,7 +4494,7 @@ both sides go from `differs` (hvcc's error print) to line-exact, `f84_un15` from
 `un08` / `un09` from `differs` (Pd posts an inlet error / "no method") to refused. The other 18 rows
 with an `until` (three of them new) are identical (the same folded prints).
 
-## 88. `list append` / `split` / `trim` / `length` on the run-time queue, and `list` creation atoms, libpd / pdlang mode (G6)
+## 88. `list append` / `split` / `trim` / `length` on the run-time queue, and `list` creation atoms, libpd / pdlang mode
 
 **Pd's rules** (pure-data f009fd8d, `src/x_list.c`). A message's atoms are a list's (`list` stripped; a bang the empty
 list; `symbol s` and `float f` one atom) or, for any other selector, the selector then its arguments (the `_anything`
@@ -4582,7 +4539,7 @@ into a `sig~`, inf dB vs libpd and line-exact in its print trace in libpd and pd
 symbol creation atoms on both schedules, `list trim` / `list length` / `list split` with extra atoms, and hvcc mode's
 texts.
 
-## 89. Phase messages in the pd modes, and the time of a libpd-mode host send (G6)
+## 89. Phase messages in the pd modes, and the time of a libpd-mode host send
 
 1. **What Pd does.** `d_osc.c` (Pd 0.56-5): `phasor_ft1` stores any float, `x_phase = f`, and `osc_ft1` stores
    `x_phase = COSTABLESIZE * f`. The perform routines read the phase through `dphase = x_phase + UNITBIT32` (1.5 * 2^20,
@@ -4619,7 +4576,7 @@ texts.
    `host_output_reports_its_own_time`; rows `tests/patches/vanobj/p350*` (`tests/cases/vanobj.mk`: exact and line-exact vs
    libpd in both pd modes).
 
-## 90. A control `tabread` of a table one `tabsend~` writes, libpd / pdlang mode (G6, DEL5)
+## 90. A control `tabread` of a table one `tabsend~` writes, libpd / pdlang mode
 
 Pd 0.56-5 (`src/d_array.c` at f009fd8d, `tabsend_perform`): at each run of its canvas a `tabsend~` stores `n = min(N,
 points)` samples of its input into points 0 .. n - 1 (`N` the canvas's block length: 64 at the root, the `block~` length
@@ -4653,7 +4610,7 @@ the table's load-time points before the first run (a `loadbang` reader). The sig
    reading the cells before the first tick. hvcc mode is unchanged. A `const` sent to such a table is one more writer of
    its cells (section 91).
 
-## 91. Pd's array methods sent to a table's name, libpd / pdlang mode (G6, DEL5)
+## 91. Pd's array methods sent to a table's name, libpd / pdlang mode
 
 Pd 0.56-5 binds every `table` / `#X array` to its name, so a message sent there (a `;` part of a message box, `[s
 NAME]`, `[send NAME]`) runs the `garray` method of its selector at message time (`src/g_array.c` at f009fd8d
@@ -4692,7 +4649,7 @@ point to `g`, 0 with no argument. The signal side is `docs/DESIGN-block-unit.md`
    size` resizes (`pd_tabconst_runtime_refusal`). The second writers sections 50 and 90 refuse keep their texts (two
    `tabsend~`, a `tabwrite~`, a `soundfiler`). hvcc mode is unchanged.
 
-## 92. Run-time seed: a `seed` whose value is known only at run time, libpd / pdlang mode (G6)
+## 92. Run-time seed: a `seed` whose value is known only at run time, libpd / pdlang mode
 
 Pd's `random_seed` (`src/x_misc.c:86-89`) and `array_random_seed` (`src/x_array.c`) set `x_state = f`, a `t_float`
 into an `unsigned int`. gcc x86-64 converts it through a 64-bit `cvttss2si` and keeps the low 32 bits: `-1` gives
@@ -4744,7 +4701,7 @@ and `params.rs`'s coupling check call it again. Each build is not memoised; it i
    the patch and every per-thread setting the build reads (`text_line_cap`, `--max-pending-messages`,
    `--host-receive`, the test switches), for a saving smaller than the remaining rest of the compile.
 
-## 94. Message-box atoms: dollar symbols on the static schedule, libpd / pdlang mode (G6)
+## 94. Message-box atoms: dollar symbols on the static schedule, libpd / pdlang mode
 
 A message-box atom is a number, a symbol, `$N` (N >= 1: element N-1 of the incoming message) or, in Pd, a dollar
 symbol (`A_DOLLSYM`: a symbol holding `$N` among other text, `$1-tbl`, `pre$2`, `$1-$2`; Pd's `binbuf_text`,
@@ -4789,7 +4746,7 @@ loadbang schedule, at the loadbang instant and at the dispatches of the build th
    message whose destination is a dollar symbol (`$1-NAME`) is not supported on the run-time queue ..."). Item 4's
    constants are not dollar symbols there.
 6. **Not lowered.** A load-time `resize` of a table something reads stays refused as before (a constant `;` part's too:
-   `prims.rs`'s second-writer refusal of `array size` / `tabread` over it, B88), so a row cannot print the new size.
+   `prims.rs`'s second-writer refusal of `array size` / `tabread` over it), so a row cannot print the new size.
 7. **Tests.** `control/dollsym_tests.rs` (the rule, an argument, two dollars in one symbol, the float text, a
    destination, each refusal, hvcc mode); the compliance suite's `tests/cases/dollsym.mk` (`pdollsym_*`: the resize,
    arguments into `print`, a destination into `[r 7-x]`, two abstraction instances each resizing its `$0` table, one
@@ -4798,7 +4755,7 @@ loadbang schedule, at the loadbang instant and at the dispatches of the build th
    `$0-$1`, the `;` receiver, hvcc mode) and `tests/cases/msgdollar0.mk` (`pmd0_*`: at load, mixed with `$1`, from a
    `metro` on the queue, a `;` receiver).
 
-## 95. A control send at a scheduled dispatch, libpd / pdlang mode (G6, DEL5)
+## 95. A control send at a scheduled dispatch, libpd / pdlang mode
 
 In libpd and pdlang mode the build that models the lifted classes (`Sim::line_static`, section 2's dispatch rule) routes
 a control send that a scheduled dispatch reaches (a `del` bang, a modelled control `line`'s grain tick) as the loadbang
@@ -4826,7 +4783,7 @@ the loadbang instant routes control buses)" (C3), and a patch an earlier route b
    refusals); the compliance suite's `tests/cases/delsend.mk` (`pdelsend_*`: the same shapes), `exact` + `trace` vs libpd
    in both pd modes.
 
-## 96. Lists' stored lists set at run time: `list append` / `prepend` / `split`'s right inlet, libpd / pdlang mode (G6)
+## 96. Lists' stored lists set at run time: `list append` / `prepend` / `split`'s right inlet, libpd / pdlang mode
 
 **Pd's rule** (`src/x_list.c` at f009fd8d). `list append` / `prepend` keep a copy of the last message into the right
 inlet (`x_alist`: `alist_list` stores a list's atoms, a bang the empty list; `alist_anything` the selector and its
@@ -4865,7 +4822,7 @@ mode); `control/listq_tests.rs` and `control/listprep_cl0_tests.rs` keep the ref
 compliance suite's `tests/cases/listright.mk` (`plr_*`, 6 patches, metro-driven, audible): `exact` + `trace` vs libpd in
 both pd modes, 24 of 24 (each refused on the base).
 
-## 97. A bang into a class with no bang method, libpd / pdlang mode (G6)
+## 97. A bang into a class with no bang method, libpd / pdlang mode
 
 A Pd class with neither a bang, a list nor an anything method answers a bang with `pd_defaultanything`'s post
 (src/m_class.c at f009fd8d), `<class>: no method for 'bang'`, and sends nothing; the libpd trace holds the post as an
@@ -4911,7 +4868,7 @@ sub-patch, one trigger into `wrap`, `makenote` and a note; `text get`, `text del
 `pnmq_*` (the queue: `loadbang -> metro 300 -> [CLASS]` for the 22 classes, a host bang into `mtof`, `makenote`
 with a float between bangs), each `exact` + `trace` vs libpd in both pd modes (each trace fails on the base).
 
-## 98. `trace`, libpd / pdlang mode (G6, DEL5)
+## 98. `trace`, libpd / pdlang mode
 
 Pd's `trace` (src/x_interface.c at f009fd8d, `trace_new` / `trace_anything`) passes every message of its left inlet
 unchanged while its count (`x_f`, the right inlet's float, 0 at creation) converted to `int` is <= 0. A positive count
@@ -4937,7 +4894,7 @@ symbol-ready primitives (`sim::pd_sym_ready`: Pd's `spigot_anything` passes any 
 of message through an unconnected and a connected count, a count of 2, negative and fractional counts, a metro on
 the queue): `exact` + `trace` vs libpd in both pd modes, 20 of 20 (each row fails on the base).
 
-## 99. Load-time loadbang order, libpd / pdlang mode (G6, DEL2)
+## 99. Load-time loadbang order, libpd / pdlang mode
 
 Pd fires the loadbangs of a patch it opens by one walk of the canvas tree, `canvas_loadbang` (src/g_canvas.c
 1137-1180 at f009fd8d): `canvas_loadbangabstractions` walks a canvas's boxes in list (file) order, gives an
@@ -4967,27 +4924,25 @@ file than a deeper one in another branch, or an abstraction stands beside a sub-
   still rewritten into a loadbang in every mode (`hvinit::lower_hv_init`) and fires at its place in the walk
   (vanilla Pd sends nothing to that name: a known pd-mode difference). hvcc mode is unchanged.
 
-**Measured.** Release irdiffs `--all --base-tree` (the loop's evidence `cycle354-worker5-1fsbqfve/`): hvcc mode
+**Measured.** Release irdiffs `--all --base-tree`: hvcc mode
 `differing=0`; libpd and pdlang mode 7 old rows each, every one a row whose init order changes (`census-<mode>.txt`,
 from the opt-in test `lborder_census`: `f84_lb04` / `05` / `06` / `14`, two loadbangs one of which has an hvcc
 priority argument, now in file order; `n49_loadbang_root_first` and `q49a_loadbang_three_depths`, an abstraction
 beside a sub-patch; `g6_order_gap`, the gap docs/DESIGN-pd-ticks.md named), no lifted or moved row. **Tests.**
 `control/lborder_tests.rs` (the walk on canvas trees, nesting both ways, a library loadbang first, the jp348 shape
 loaded from files on the static schedule and the queue, hvcc's rule kept). The compliance suite's
-`tests/cases/lborder.mk` (6 patches: Curator 348's `jp_root` with its two abstractions and host floats, an abstraction
+`tests/cases/lborder.mk` (6 patches: `jp_root` with its two abstractions and host floats, an abstraction
 in a sub-patch, a sub-patch in an abstraction, two instances in reverse file order, a `tgl` init beside a loadbang,
 a `metro` in an instance on the queue): `exact` + `trace` (`jp_root`: `trace-value`, its printed `$0` numbers) vs
 libpd in both pd modes, 24 of 24, each row's trace failing on the base.
 
-## 100. Synchronous message loops of the OWL library (G6; a design, steps S1, S2, S3, S4, S4h, S5 and S6 built)
+## 100. Synchronous message loops of the OWL library (a design, steps S1, S2, S3, S4, S4h, S5 and S6 built)
 
 Five OWL PatchLibrary patches stop at a synchronous message loop: a box whose output reaches the same box again
 within one message, as Pd's nested method calls. This section says what each loop is, what Pd does with it, and how
 the run-time queue is to lower it or say what in the patch it cannot bound. Measured on a release build of 85567b14
 in the container: `pdlang -fcompat=<mode> --host-receive-all -c <patch>.pd` and `pdlang dev queue-diag <patch>.pd
--fcompat=<mode> --host-receive-all --all` in each patch's folder, under `ulimit -v 8000000` (the loop's evidence
-`cycle366-worker5-3nz8oo2r/`: `logs/full.log`, `logs/qd.log`; the hand-written probes and their libpd traces under
-`probes/`). `dev queue-diag` must get the build's receive flags: without `--host-receive-all` it reports `queue: OK`
+-fcompat=<mode> --host-receive-all --all` in each patch's folder, under `ulimit -v 8000000`. `dev queue-diag` must get the build's receive flags: without `--host-receive-all` it reports `queue: OK`
 for Karl, whose `r` boxes are then inert.
 
 ### 100.1 The five loops
@@ -5078,16 +5033,14 @@ iterations are not nested (`src/x_connective.c` :1235-1251 loop over `outlet_ban
     outlet calls). Measured (S4): `pdlang -fcompat=libpd --host-receive-all --target=thumbv7em-none-eabihf
     -mcpu=cortex-m4 -c msgloop-<row>.pd`, each procedure function's prologue read from `arm-none-eabi-objdump -d`
     (its `stmdb` / `push`, `vpush` and `sub sp`): 56 to 200 bytes a level over the four `msgloop` rows (Karl's 96
-    and 56, Karl with constant limits 112, the toggle 144 and 200, the `until` 168; the loop's evidence
-    `cycle370-worker1-b54fmd2i/arm/`). 500 levels of 200 bytes are 100 KB, more than OWL2's whole patch region
+    and 56, Karl with constant limits 112, the toggle 144 and 200, the `until` 168). 500 levels of 200 bytes are 100 KB, more than OWL2's whole patch region
     below its stack top (`owl2.ld`: `_estack` at `PATCHRAM` + 80K, the patch's code and data below it), so the
     arm target caps the levels lower, with the same post (built: `--max-message-depth=<n>`, 128 by default for
     thumbv7em, the `message-depth` row of `docs/DESIGN-compat.md`). Measured again by the same method once S5's
     counting was built (its count local and tests are more live values): 224 to 456 bytes a level (Karl 224-240,
     Karl with constant limits 352, the toggle 256-456, the `until` 368, `msgloop-deept` 272), the same at 128 and
     at 1000 (only the limit's constant differs); at 128 at most 64 levels (a level is at least two outlet calls),
-    so at most 64 x 456 B = 29 KB, and `msgloop-deept`'s 32 levels 8.7 KB (the loop's evidence
-    `cycle380-worker1-zbkufbrl/arm/`). hvcc mode builds the same procedure (S4h); hvcc's recursion is unbounded C
+    so at most 64 x 456 B = 29 KB, and `msgloop-deept`'s 32 levels 8.7 KB. hvcc mode builds the same procedure (S4h); hvcc's recursion is unbounded C
     recursion, so it is to take the level cap with no post (a difference only where hvcc would overflow its stack;
     not built: hvcc mode accepts `--max-message-depth` and ignores it).
 - **E (PolySequer): timing rules over a loop that writes cells.** The loop's count is a constant and its body
@@ -5133,8 +5086,7 @@ S4. Each is one task of about 100-150 Worker tool calls; the rows are a new `tes
   `msgloop-polyline`, `msgloop-polybare`: the probes `pmsgloop_poly` / `_polyline` / `_polybare` with
   `[r .. @hv_param]` receives) is exact with its trace line-exact in every mode, the `-hvcc` rows vs hvcc's own C.
   FmDronePoly builds in hvcc mode (`harness/blockers.py --queue`: `stop: compiles`, `queue: OK`) and matches hvcc
-  (`ci/run.sh plib`: MATCH, aN=inf, aW=inf); it is a plib gate patch with its inexact patch-level limits. Evidence:
-  the loop repo's `.10km/evidence/cycle367-worker2-doukul7n/`.
+  (`ci/run.sh plib`: MATCH, aN=inf, aW=inf); it is a plib gate patch with its inexact patch-level limits.
 - **S2 `loopcells`: the timing rules over a loop that writes cells. Built.** `bounds::loop_writes` lists, per
   outermost `QStmt::Loop`, the cells its body writes (E above) and marks a body with a timed statement (`Sched`,
   `Clear`, `Flush`, `SetMs`, `SetSamples`, `LineSet`, `LineStop`, `PdTimerSet`, `PdLineRamp` / `PdLineInv` /
@@ -5155,8 +5107,7 @@ S4. Each is one task of about 100-150 Worker tool calls; the rows are a new `tes
   `msgloop-until8-libpd` / `-pdlang` (`pmsgloop_until8`, `[r rd @hv_param 0 7 0]`): exact, trace line-exact vs
   libpd; its `[pipe 35]` keeps the capped pool it has without the loop (`[r ck]` restarts the metro, so no rule
   bounds it). PolySequer builds in both pd modes and renders vs libpd (`harness/plibpd.py`: silent on both sides
-  under the library's events, trace 5 / 5 line-exact). Evidence: the loop repo's
-  `.10km/evidence/cycle368-worker1-4u47s8ka/`.
+  under the library's events, trace 5 / 5 line-exact).
 - **S3 `selrange`: the interval fold. Built.** `control/qrange.rs` (module doc). The sets are not state the
   simulator updates: a question about a value (`qrange::ask`) is answered from the statements already generated on
   the current path, read backward. A local's set is that of its `Let` (`random N`'s draw `0 .. N - 1` when the
@@ -5180,9 +5131,7 @@ S4. Each is one task of about 100-150 Worker tool calls; the rows are a new `tes
   and matches libpd (`harness/plibpd.py`: 160.85 dB, trace 729 / 729 line-exact); hvcc mode stops before, at
   `tabwrite~` with a delay line in a signal sub-patch, and `adc~`. Elsewhere in the irdiff rows the fold changes
   only FascinationMachineI's code in the pd modes: `[int]`'s sign test (`libs/pd/int.pd`'s `[> 0]`) in
-  `pingpong2vd~`, fed 1 .. 8 by `[mod 8]` -> `[+ 1]`, always takes its `floor` branch (`fmpd-gate`: inf, unchanged).
-  Evidence: the loop repo's `.10km/evidence/cycle368-worker2-gmhl5mhn/` and
-  `.10km/evidence/cycle369-worker1-0ps29igt/`.
+  `pingpong2vd~`, fed 1 .. 8 by `[mod 8]` -> `[+ 1]`, always takes its `floor` branch (`fmpd-gate`: inf).
 - **S4 `reentry`: the re-entrant procedure. Built (the pd modes).** `QStmt::Reentrant { params, body }` runs
   `body` once with its parameters, and `QStmt::CallSelf { proc, args }` inside it runs it again, nested (`proc`
   counts the enclosing procedures out, 0 the innermost); `queue_gen.rs` lowers each procedure to an internal
@@ -5212,8 +5161,7 @@ S4. Each is one task of about 100-150 Worker tool calls; the rows are a new `tes
   through a `[t f]`, as a host receive into a one-argument `sel`'s right inlet takes any message): exact, trace
   line-exact vs libpd. Karl (`laserdave-karl.pd`) builds in both pd modes and matches libpd (`harness/plibpd.py`:
   inf dB, audible, trace 0 / 0); Randelope builds and renders silent on both sides under no events, trace 12 / 12
-  line-exact. The thumbv7em frame: 100.3's "Native stack". Evidence: the loop repo's
-  `.10km/evidence/cycle370-worker1-b54fmd2i/`.
+  line-exact. The thumbv7em frame: 100.3's "Native stack".
 - **S4h `hvloop`: the same in hvcc mode. Built.** hvcc mode expands the loops' boxes into hvcc's own abstractions
   (`libs/pd/metro.pd`, `tgl.pd`, `until.pd`, `random.pd`), and hvcc's C runs them as plain recursion, each outlet a
   direct call: the procedure S4 builds is what that C does. `QSim::send_loop` now runs S4's path in every mode: a
@@ -5239,7 +5187,6 @@ S4. Each is one task of about 100-150 Worker tool calls; the rows are a new `tes
   An unconditional re-entry (an `until` whose body always sends a float back into it) builds in hvcc mode as it does
   in the pd modes and recurses without end at run time, as hvcc's C does; S5's cap is to bound it. Unit tests
   `control/reentry_tests.rs` (the hvcc shapes; the Karl counter and the nested `until` on the reference machine).
-  Evidence: the loop repo's `.10km/evidence/cycle373-worker2-o3riuuby/`.
 - **S5 `stackiter`: Pd's 1000-call limit. Built (the pd modes).** The generation counts Pd's outlet calls: in the
   pd modes each `QSim::emit` from one user box into another (a library expansion's boxes are one box), or out of a
   user box's unconnected outlet, is one, and so is each sub-patch `inlet` / `outlet` box a connection passes (they
@@ -5270,15 +5217,14 @@ S4. Each is one task of about 100-150 Worker tool calls; the rows are a new `tes
   counter through a `[t b f f]` whose unconnected left outlet is called after each nested run: 252 posts, and the
   stored count 248 read back), `msgloop-deepn` (no stop: one post, the count 498) and `msgloop-subcnt` (hvcc's
   `poly.pd` count in a `[pd count]` sub-patch, a host count of 400 stopped at the limit, where its `inlet` and
-  `outlet` boxes move the stop by a step), `-libpd` / `-pdlang`: exact, trace line-exact vs libpd. Evidence: the loop repo's `.10km/evidence/cycle375-worker1-lcdqukh6/`. The
+  `outlet` boxes move the stop by a step), `-libpd` / `-pdlang`: exact, trace line-exact vs libpd. The
   limit is a build setting (built): `--max-message-depth=<n>`, 1..1000, a thread-local the public driver sets around
   each build (`with_max_message_depth`, read by `QSim::outlet_guard`; `ControlPlan::build` carries it onto its own
   thread), Pd's 1000 by default and 128 for thumbv7em (100.3 "Native stack"; the `message-depth` row of
   `docs/DESIGN-compat.md`); at a lower limit the same rule stops the loop at that count (`stackiter_tests.rs`
   `max_message_depth_moves_the_limit`, at 128 and 65), and the IR differs from the default's only in the test's
   constant (`driver/msgdepth_tests.rs`). The render commands and `dev queue-diag` build at 1000. Not built: hvcc
-  mode's cap with no post (hvcc mode accepts the flag and ignores it). Evidence: the loop repo's
-  `.10km/evidence/cycle380-worker1-zbkufbrl/`.
+  mode's cap with no post (hvcc mode accepts the flag and ignores it).
 - **S6 `loopdiag`: the refusal texts of 100.5. Built.** The loop texts name the patch's boxes. `QSim::loop_refusal`
   (`QUEUE_LOOP_REFUSAL`, hvcc mode's unbounded re-entry: `` `+` (node 3): its output reaches it again through `f`
   (node 2) before it has finished, a synchronous message loop the run-time control queue cannot build ... ``) names
@@ -5304,9 +5250,9 @@ S4. Each is one task of about 100-150 Worker tool calls; the rows are a new `tes
   `msgloop-pipe` (`-libpd` / `-pdlang`, `warned` on the warning's new text). The `QUEUE_LOOP_REFUSAL` text is
   pinned on an hvcc-mode shape only: no pd-mode shape was found that reaches it (the pd modes build every re-entry
   since S4 / S5); the depth text is reached in every mode. Not built: 100.5's PolySequer and FmDronePoly wanted
-  texts (both patches build; the first needs `QStmt::Loop` to carry its header's node) and 100.3's arm-target cap. Evidence: the loop repo's `.10km/evidence/cycle376-worker1-s7q73nhe/`.
+  texts (both patches build; the first needs `QStmt::Loop` to carry its header's node) and 100.3's arm-target cap.
 
-### 100.5 Refusal texts that name Rust files or internal nodes (backlog c143ac60)
+### 100.5 Refusal texts that name Rust files or internal nodes
 
 Each loop refusal of these patches, and the text it should have (an object is named by its ordinal, box text and
 canvas, as the driver's `note: object N is [...]` line already does; the cause first):
@@ -5327,7 +5273,7 @@ The "Today" column is what the texts read before S6. The depth text's "node" nam
 expansion pass added); since S6 it and the loop text name a library or value box's expansion by its user object, which
 the driver prints as `object N` in its canvas (a box a desugar pass adds, which has no user object, the driver prints
 as `a box the compiler adds`). The static-route preface (`` `float` (node 1): value computation is not
-modelled ... ``) came before the cause in Karl, the order c143ac60 asks to reverse; Karl now builds.
+modelled ... ``) came before the cause in Karl, the order the wanted texts reverse; Karl now builds.
 
 ### 100.6 41edaf8c's points
 
@@ -5341,7 +5287,7 @@ modelled ... ``) came before the cause in Karl, the order c143ac60 asks to rever
   Pd's about 2^32 iterations), not run. Settled by S6's refusal.
 - **hvcc mode's `until` internal error:** not touched here.
 
-## 101. A name bound by a table and receives, libpd / pdlang mode (G6)
+## 101. A name bound by a table and receives, libpd / pdlang mode
 
 Pd 0.56-5 keeps one bind list per name (`pd_bind`, `src/m_pd.c` at f009fd8d 129-158): a new binding goes at its
 head, and `bindlist_list` / `bindlist_anything` (101-115) deliver from the head, so the object bound last gets a
@@ -5380,7 +5326,7 @@ atoms; `pd_defaultfloat` / `pd_defaultbang` call it with one or none), so only t
    over a table only lists write is not lowered (the lowering's rule), so the rows that play the table make it cells
    with an unfed `[const 0(` into the same send.
 
-## 102. A run-time `normalize` of a table, libpd / pdlang mode (G6)
+## 102. A run-time `normalize` of a table, libpd / pdlang mode
 
 Pd's `garray_normalize` (`src/g_array.c` ~1036 at f009fd8d, registered with one `A_DEFFLOAT`): a factor `f <= 0` is 1;
 `maxv` is the largest `|point|`, each point read as a double (`if (v > maxv) maxv = v; if (-v > maxv) maxv = -v;`, so a
