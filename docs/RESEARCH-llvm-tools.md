@@ -65,7 +65,7 @@ Sections 2 and 3:
 | scan-build (clang static analyzer) | yes | no gate | one-off run: 24 reports, none a real defect |
 
 One finding cuts across both sections: **pdlang's `-S -emit-llvm` and `-c -emit-llvm` output is the IR after the
-code generator's IR passes have run once**, not the mid-end's output. `prepare_ir` (`src/driver/mod.rs`) runs the
+code generator's IR passes have run once**, not the mid-end's output. `prepare_ir` (`crates/pdlang-driver/src/driver/mod.rs`) runs the
 mid-end and then `write_to_memory_buffer(.., Object)` before printing, so the printed module carries the changes
 CodeGenPrepare and loop strength reduction make in place (`sunkaddr`, `splitgep`, `scevgep`, `lsr.iv` values: 1312
 `splitgep` in fm1 pdlang thumbv7em even at `-O0`; `s2_pipeline.txt`). clang prints the module before code generation.
@@ -223,18 +223,18 @@ gets no parameters here, and its last block's checksum is the same constant in b
 
 Each entry: what it does; targets; in the image; what was tried, on what, with the result; verdict. pdlang has no flag that passes options to its
 in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipeline text (`PIPELINE_O2` in
-`src/midend.rs`) with `opt` on pdlang's `-O0` IR, with pdlang's target and CPU (`-mtriple`, `-mcpu`).
+`crates/pdlang-codegen/src/midend.rs`) with `opt` on pdlang's `-O0` IR, with pdlang's target and CPU (`-mtriple`, `-mcpu`).
 
 **opt pipelines, `-print-pipeline-passes`** (`s2_pipeline.sh`, `s2_pipeline.txt`, `default.O2.x86_64-unknown-linux-gnu.txt`).
 - Does: prints the pass pipeline text a `-passes=default<On>` expands to; `opt -passes=<text>` runs any pipeline.
 - Targets: all three; the `default<O2>` text is the same for x86-64, thumbv7em and wasm32 (`cmp`, measured).
 - Image: yes.
 - Tried: `default<O2>` vs pdlang's O2, split into passes and counted: the only differences are the ones
-  `src/midend.rs` documents (no `slp-vectorizer`; every `simplifycfg` has `keep-loops` and `no-speculate-blocks`; 9
+  `crates/pdlang-codegen/src/midend.rs` documents (no `slp-vectorizer`; every `simplifycfg` has `keep-loops` and `no-speculate-blocks`; 9
   `simplifycfg` instances). Then opt with pdlang's O2 text on pdlang's `-O0` IR, against pdlang's `-O2` IR: all 5
   modules differ (osc14 pdlang host / thumbv7em / wasm32, fm1 pdlang thumbv7em, hypersaw hvcc host: 931 to 14612 diff
   lines), because pdlang's printed IR has been through the code generator's IR passes (the finding above).
-- Verdict: adopt, as now: the regeneration recipe for `src/midend.rs` (`crates/pdlang-codegen/testdata/midend/gen_pipelines.sh`).
+- Verdict: adopt, as now: the regeneration recipe for `crates/pdlang-codegen/src/midend.rs` (`crates/pdlang-codegen/testdata/midend/gen_pipelines.sh`).
   No new use.
 
 **Optimisation remarks: `-pass-remarks`, `-pass-remarks-missed`, `-pass-remarks-analysis`, `-pass-remarks-output`**
@@ -355,7 +355,7 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
 - Targets: target-independent IR.
 - Image: no (outside LLVM; `alive-tv` absent).
 - Tried: not tried: not in the image.
-- Verdict: no. pdlang runs only LLVM's own passes (`src/midend.rs`) and has no hand-written IR-to-IR transform for
+- Verdict: no. pdlang runs only LLVM's own passes (`crates/pdlang-codegen/src/midend.rs`) and has no hand-written IR-to-IR transform for
   Alive2 to check; its kernels are lowerings checked against libpd and hvcc by the SNR oracle. Reopen if pdlang ever
   adds its own IR pass.
 
@@ -391,7 +391,7 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
 - Image: no (not in the release tarball; no Python `filecheck` either).
 - Tried: not tried: not in the image.
 - Verdict: no. pdlang's IR tests are Rust unit tests that build a module and check its text or structure (e.g.
-  `src/midend.rs` tests); adding FileCheck would mean building it from LLVM source or pinning a Python port, for
+  `crates/pdlang-codegen/src/midend.rs` tests); adding FileCheck would mean building it from LLVM source or pinning a Python port, for
   no check that the unit tests cannot make.
 
 **llvm-size, llvm-nm `--size-sort`, llvm-objdump, llvm-readobj / llvm-readelf** (`s3_size.sh`, `s3_size.txt`).
@@ -482,7 +482,7 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
   the OWL library is proposed (backlog suggestion), not added. TSan: no (nothing to race). UBSan: no gate (the shims
   are test scaffolding, as section 3's clang-tidy verdict; a sanitized shim build is a harness change). Rust
   sanitizers: no, while the toolchain is stable (the compiler's `unsafe` blocks are few: JIT calls in tests and
-  `src/lower/rt.rs`, not counted here), and the fuzz trial below found no panic or crash.
+  `crates/pdlang-codegen/src/lower/rt.rs`, not counted here), and the fuzz trial below found no panic or crash.
 
 **Source-based coverage: llvm-cov and llvm-profdata, on the compiler and on emitted patches** (`s4_cov.sh`, `s4_cov.txt`).
 - Does: counters at every source region (Rust's `-C instrument-coverage`, clang's `-fcoverage-mapping`) plus a
@@ -494,7 +494,7 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
   patches x 2 modes x 3 targets (`-c -O2`, 18 compiles, 6 s), `llvm-profdata merge`, `llvm-cov report`: **32.6% of
   43574 lines, 36.3% of 3376 functions** (branch counts 0: none emitted). Per file, e.g.
   `lower/queue_init.rs` 57.8%, `lower/rt.rs` 23.4%, `lower/sigexpr.rs` 1.1%;
-  `llvm-cov show` lists the never-run lines (`src/midend.rs`: the `-O0`, `-O1` and `-O3` arms). The unit tests were
+  `llvm-cov show` lists the never-run lines (`crates/pdlang-codegen/src/midend.rs`: the `-O0`, `-O1` and `-O3` arms). The unit tests were
   not run under coverage (not tried; the gate's `cargo test` would need the flag in its own target dir).
   Emitted patches: `llvm-cov report` on s1_pgo.sh's IR-instrumented fm1: "no coverage data found": pdlang emits no
   coverage mapping (it has no source locations, as section 2's remarks show). The IR block counts stand in:

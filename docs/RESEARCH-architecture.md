@@ -3,6 +3,7 @@
 Status: part 1 done. Each section below keeps its brief as one line and then gives the findings. Every number in
 section 2 was measured on pdlang 6f845b86 (sections 1 and 2 cite that measurement as "measure.txt"); section 3 and
 part 2's brief use a re-run on e9e1e6d4 (which moved by a few files and lines: 183 files, 111,276 lines).
+Its `src/...` paths are files of pdlang fac293032's tree, before the workspace split (`git show fac293032:<path>`).
 
 The refactor is for separation of concerns, modularity and maintainability, on sound architecture, with output
 unchanged. It has three parts:

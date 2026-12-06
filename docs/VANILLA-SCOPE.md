@@ -1,6 +1,6 @@
 # Vanilla scope: the essential, compiled-in vanilla objects
 
-Which vanilla Pd 0.56-5 objects pdlang aims to compile (GOALS D5, set by the operator on 2026-11-12). The object list
+Which vanilla Pd 0.56-5 objects pdlang aims to compile. The object list
 is `harness/forms/vanilla-0.56-5.tsv`: every name vanilla Pd's object maker creates, 317 rows (aliases and subcommand
 forms such as `array get` are rows of their own). This page splits those rows into **in scope**, **deferred** and
 **excluded**.
@@ -16,7 +16,7 @@ system, drawing (data structures), the network or other processes, the host's cl
 libpd-internal hook.
 
 An object is **deferred** when it is an `extra/` external bundled with Pd rather than a core object: a future
-extension, to be supported once the in-scope core objects are (DEL5), and not counted in DEL5's in-scope rows.
+extension, to be supported once the in-scope core objects are, and not counted in the in-scope rows.
 
 Two overrides:
 
@@ -24,8 +24,8 @@ Two overrides:
   whatever its category. Nothing that has been built is excluded.
 - **Aliases follow their target.** `f` is in scope because `float` is; `hslider` because `hsl` is.
 
-Excluded objects are refused with a diagnostic, never miscompiled (C5: no door is closed; a later operator decision
-can widen the ABI and the scope).
+Excluded objects are refused with a diagnostic, never miscompiled; none is refused for good: a
+wider ABI widens the scope.
 
 ## Excluded (61 rows)
 
@@ -38,7 +38,7 @@ can widen the ABI and the scope).
 | libpd internal | libpd's own receive hook, not a Pd object | `libpd_receive` |
 | Multichannel signals | the ABI has fixed mono signal connections | `snake~` `snake~ in` `snake~ out` `snake_in~` `snake_out~` |
 
-None of these is lowered today, and every one is refused in every mode (since cycle 156 none is an unknown class).
+None of these is lowered today, and every one is refused in every mode (none is an unknown class).
 `text` and `array` stay in scope: their in-memory forms are patch state; only their
 file messages (`read` / `write`) are refused.
 `key` `keyup` `keyname` `openpanel` have moved into scope ("built stays in"): on a device with no GUI, keyboard or file
@@ -60,30 +60,26 @@ queue; `docs/DESIGN-externals.md`), hvcc mode refuses it.
 
 Every other row: 195 objects, their 25 aliases (two of them, `array d` and `text d`, are subcommand forms) and 27
 other subcommand rows (`list`, `array` and `text` forms). How many of them each mode lowers today is in the summary line
-of `make -C tests validate`: ``248 in scope (with a `compiles` row: hvcc N, libpd N, pdlang N)`` (below). On project master 8f9b2175
-(cycle 152), libpd and pdlang mode lowered 174 of the 241 in scope then; the 67 they did not lower then:
+of `make -C tests validate`: ``248 in scope (with a `compiles` row: hvcc N, libpd N, pdlang N)`` (below). Some
+in-scope rows have a rule of their own:
 
-- GUI aliases pdlang did not know by that name: `page` `my_canvas` `my_numbox` `rdb` `radiobut` `radiobutton` `hdl`
-  `vdl` `hslider` `vslider` `toggle`; and `vu`. libpd and pdlang mode now read each alias as its target (a `page`
-  sub-canvas as a `pd` one) and a bare `tgl` `hsl` `vsl` `nbx` `hradio` `vradio` `hdl` `vdl` box as Pd's defaults.
+- GUI aliases: libpd and pdlang mode read `page` `my_canvas` `my_numbox` `rdb` `radiobut` `radiobutton` `hdl` `vdl`
+  `hslider` `vslider` `toggle` each as its target (a `page` sub-canvas as a `pd` one) and a bare `tgl` `hsl` `vsl`
+  `nbx` `hradio` `vradio` `hdl` `vdl` box as Pd's defaults.
   `hdl` / `vdl`, Pd's old dial (its outputs are (index, 1) lists after an (old index, 0) list, not `hradio` /
   `vradio`'s floats), are lowered as a graph of vanilla boxes (`control/desugar/dial.rs`, `tests/cases/guidial.mk`);
   a dial with the same send and receive name, a number of cells Pd posts about or a record that is not the saved
   15-atom one stays refused.
-- Control: `value` `v` `makefilename` `trace` `fswap` `bag` `poly` `clone` `sysexin` `oscparse` `oscformat`
-  `fudiparse` `fudiformat`; `array` and its 10 subcommand rows; `text` and its 11 subcommand rows; `tabread4`.
-  (`fswap` is now read as `swap` in libpd and pdlang mode.)
-- Signal: `switch~` `samplerate~` `bang~` `vline~` `vsnapshot~` `tabsend~` `tabreceive~` `fft~` `ifft~` `rfft~`
-  `rifft~` `framp~` `lop~` (a signal cutoff) `slop~` `log~` `rsqrt~` `q8_rsqrt~` `print~`.
-  (`fft~` `ifft~` `rfft~` `rifft~` and `framp~` are lowered in libpd and pdlang mode as block units over the root's
-  64-point tick, refused in hvcc mode: `docs/DESIGN-block-unit.md`, `docs/DESIGN-compat.md` `fft-float`.)
+- Control: `fswap` is read as `swap` in libpd and pdlang mode.
+- Signal: `fft~` `ifft~` `rfft~` `rifft~` and `framp~` are lowered in libpd and pdlang mode as block units over the
+  root's 64-point tick, refused in hvcc mode: `docs/DESIGN-block-unit.md`, `docs/DESIGN-compat.md` `fft-float`.
 
 ## Classes outside vanilla Pd that the pd modes lower
 
-The tsv holds only what vanilla Pd 0.56-5 creates, and this page's counts and DEL5 (the in-scope vanilla rows) are
+The tsv holds only what vanilla Pd 0.56-5 creates, and this page's counts (the in-scope vanilla rows among them) are
 over it. libpd and pdlang mode also lower some boxes of two external libraries, each with that library's behaviour:
 
-- **cyclone** (DEL8b): the class's own C, run through the shim against a committed descriptor
+- **cyclone**: the class's own C, run through the shim against a committed descriptor
   (`docs/DESIGN-externals.md`).
 - **ELSE's `knob`** (also spelled `else/knob`). Pd 0.56-5 has no `knob` class: its `src/` names it only in a comment,
   `src/g_all_guis.c:1163` at f009fd8d ("for compatibility with pre-0.47 unofficial IEM GUIS like "knob""), so the
@@ -95,7 +91,7 @@ over it. libpd and pdlang mode also lower some boxes of two external libraries, 
   Unlike a cyclone class, it is pdlang's own model of ELSE's C, not that C run through the shim.
 
 `knob` has no libpd oracle: its pd-mode rows would need ELSE loaded into the suite's libpd. So it is not one of the
-317 tsv rows and is not counted in DEL5. Its suite rows are hvcc-mode rows (`tests/cases/hvfctl.mk`,
+317 tsv rows and is not counted in the in-scope rows. Its suite rows are hvcc-mode rows (`tests/cases/hvfctl.mk`,
 `tests/cases/hvscope.mk`, `ctlprobe`'s `g51e`) and one pd-mode refusal (`fbat-f85_kn13`: a bare `knob 50 0 127`
 with no host input is outside the static loadbang schedule). ELSE's other GUI value box, `popmenu` (`else/popmenu`),
 is lowered in hvcc mode only, as hvcc's `libs/else/popmenu.pd` builds it; the pd modes refuse it
@@ -103,9 +99,7 @@ is lowered in hvcc mode only, as hvcc's `libs/else/popmenu.pd` builds it; the pd
 
 ## Priority (recorded use)
 
-Measured use (2026-11-12) in the ELSE library's 275 abstractions (`35ea9b65:harness/evidence/libinv-2026-11-12/`) and, earlier,
-the OWL library and hvcc's tests (`35ea9b65:harness/evidence/vanilla-cycle145/RESULTS.md`). In scope and not lowered, by boxes
-in ELSE's abstractions:
+Use of in-scope rows in the ELSE library's 275 abstractions, by boxes:
 
 1. `value` / `v`: 642 boxes in at least 84 abstractions.
 2. `switch~`: 72 boxes, 19 abstractions.
@@ -165,8 +159,7 @@ These are scope work too: an in-scope object counts as done only where the patch
 
 Every probe of every tsv row is a row of the compliance test suite (`tests/cases/vanilla.mk`, `tests/README.md`
 "Vanilla Pd's boxes"), each `compiles` or `refused` per mode as the tsv says; its in-scope count is the 248 rows above
-(the excluded and deferred lists are on this page and must stay in step with the tsv). D5's acceptance check (GOALS)
-counts in-scope rows only.
+(the excluded and deferred lists are on this page and must stay in step with the tsv).
 
 `make -C tests validate` (`tests/tools/validate.py`, run by the tests leg of `full`) reads the excluded and deferred
 sets from this page: every backticked name in the Rows column of the "Excluded" and "Deferred" tables above
