@@ -19,7 +19,7 @@ echo "src $(git -C "$SRC" rev-parse HEAD) + qproof.patch"
 PDLANG_QPROOF=1,2,7 "$B" dev queue-diag "$FM/FascinationMachineII.pd" > "$E/logs/qproof_${TAG}_II.log" 2>&1
 echo "II rc=$? :: $(grep '^queue:' "$E/logs/qproof_${TAG}_II.log" | cut -c1-200)"
 # pi22 (B82): its queue-path view (the real compile takes the TIMED static path, see design.txt).
-PDLANG_QPROOF=0 "$B" dev queue-diag harness/forms/probes/f72_pi22.pd > "$E/logs/qproof_${TAG}_pi22.log" 2>&1
+PDLANG_QPROOF=0 "$B" dev queue-diag crates/pdlang-control/testdata/forms-probes/probes/f72_pi22.pd > "$E/logs/qproof_${TAG}_pi22.log" 2>&1
 echo "pi22 queue-diag rc=$? :: $(grep '^queue:' "$E/logs/qproof_${TAG}_pi22.log" | cut -c1-200)"
-"$B" render-emit-ctx harness/forms/probes/f72_pi22.pd "$S/pi22_$TAG.o" > "$E/logs/emit_${TAG}_pi22.log" 2>&1
+"$B" render-emit-ctx crates/pdlang-control/testdata/forms-probes/probes/f72_pi22.pd "$S/pi22_$TAG.o" > "$E/logs/emit_${TAG}_pi22.log" 2>&1
 echo "pi22 render-emit-ctx rc=$? :: $(tail -1 "$E/logs/emit_${TAG}_pi22.log" | cut -c1-300)"

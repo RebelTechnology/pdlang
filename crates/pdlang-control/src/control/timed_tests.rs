@@ -394,7 +394,7 @@ fn full_delay_drops_in_hvcc_and_keeps_in_pd() {
     let r04 = ev("ctltimed-cycle45/herr/r04_nine_pending_pipe.pd");
     let pi22 = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../harness/forms/probes/f72_pi22.pd"
+        "/testdata/forms-probes/probes/f72_pi22.pd"
     ))
     .expect("pi22 probe");
     let vals = |p: &TimedPlan| -> Vec<(u32, String)> {

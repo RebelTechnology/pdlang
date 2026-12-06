@@ -3,7 +3,7 @@
 //! `35ea9b65:harness/evidence/binop-cycle92/hvcc_quotes92.txt` BN01-BN16); a `*~` whose k is 0 with nothing on its right inlet is
 //! removed by hv2ir with its connections (BN05 BN08), so it is a `+0` source for a `dac~` or a right inlet and refused
 //! anywhere else; and the cyclone bitwise objects refuse a connection into / out of a let they do not have (BN17-BN22).
-//! Probes: batch 1 `harness/forms/probes/f70_{add,mul}*` (the ones named below; the batch's others are at
+//! Probes: batch 1 `crates/pdlang-codegen/testdata/forms-probes/probes/f70_{add,mul}*` (the ones named below; the batch's others are at
 //! `3539ec72:harness/forms/probes/`), batch 19 `f88_{ba,bo,bx,bn}{29,23}` and own
 //! `harness/testdata/binop-cycle92/probes/f92_*` (the refused ones, and the `f88_` ones, are the compliance suite's
 //! `tests/patches/hvrefused/`); each expected signal was also measured on hvcc native and emcc (`own/hvcc_check.txt`,
@@ -12,8 +12,10 @@
 use super::*;
 use pdlang_front::pdparse::CompatMode;
 
+/// A probe by its path relative to the repository root, or by an absolute path (the crate's own `testdata/`).
 fn load(rel: &str) -> Patch {
-    let path = format!("{}/{}", concat!(env!("CARGO_MANIFEST_DIR"), "/../.."), rel);
+    let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    let path = root.join(rel).to_string_lossy().into_owned();
     let text = std::fs::read_to_string(&path).expect("probe");
     pdlang_front::pdtree::load_patch_file(&path, &text).expect("loads")
 }
@@ -86,7 +88,14 @@ fn dac_ref(src: &str) -> Patch {
 /// The output is bit for bit `[phasor~ 7]` alone (`0 + y` = y for every finite y; the phasor is >= 0).
 #[test]
 fn add_unconnected_left_is_zero_plus_y() {
-    let (l, r) = render(&load("harness/forms/probes/f70_add13.pd"), BS, BLOCKS);
+    let (l, r) = render(
+        &load(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f70_add13.pd"
+        )),
+        BS,
+        BLOCKS,
+    );
     let (rl, rr) = render(&dac_ref("phasor~ 7"), BS, BLOCKS);
     assert!(rl.iter().any(|v| *v != 0.0), "the reference is not silent");
     assert_eq!(bits(&l), bits(&rl));
@@ -98,9 +107,18 @@ fn add_unconnected_left_is_zero_plus_y() {
 #[test]
 fn mul_zero_forms_are_silent() {
     for rel in [
-        "harness/forms/probes/f70_mul04.pd",
-        "harness/forms/probes/f70_mul13.pd",
-        "harness/forms/probes/f70_mul16.pd",
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f70_mul04.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f70_mul13.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f70_mul16.pd"
+        ),
         "harness/testdata/binop-cycle92/probes/f92_bs01.pd",
         "harness/testdata/binop-cycle92/probes/f92_bs10.pd",
     ] {
@@ -115,7 +133,14 @@ fn mul_zero_forms_are_silent() {
 /// BF-5 id 16 (add16): `+~ foo` (k = 0, an identity pass-through) is `[osc~ 300]` alone.
 #[test]
 fn add_symbol_argument_is_a_passthrough() {
-    let (l, r) = render(&load("harness/forms/probes/f70_add16.pd"), BS, BLOCKS);
+    let (l, r) = render(
+        &load(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f70_add16.pd"
+        )),
+        BS,
+        BLOCKS,
+    );
     let (rl, rr) = render(&dac_ref("osc~ 300"), BS, BLOCKS);
     assert!(rl.iter().any(|v| *v != 0.0));
     assert_eq!(bits(&l), bits(&rl));
@@ -126,11 +151,25 @@ fn add_symbol_argument_is_a_passthrough() {
 /// load stays. `+~` is `osc + 0.5`, `*~` is `osc * 0.5` (the same f32 values as `+~ 0.5` / `*~ 0.5`).
 #[test]
 fn non_float_messages_leave_the_var() {
-    let (l, _) = render(&load("harness/forms/probes/f70_add20.pd"), BS, BLOCKS);
+    let (l, _) = render(
+        &load(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f70_add20.pd"
+        )),
+        BS,
+        BLOCKS,
+    );
     let (rl, _) = render(&dac_ref_arg("+~ 0.5"), BS, BLOCKS);
     assert!(rl.iter().any(|v| *v != 0.0));
     assert_eq!(bits(&l), bits(&rl));
-    let (l, _) = render(&load("harness/forms/probes/f70_mul20.pd"), BS, BLOCKS);
+    let (l, _) = render(
+        &load(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f70_mul20.pd"
+        )),
+        BS,
+        BLOCKS,
+    );
     let (rl, _) = render(&dac_ref_arg("*~ 0.5"), BS, BLOCKS);
     assert!(rl.iter().any(|v| *v != 0.0));
     assert_eq!(bits(&l), bits(&rl));

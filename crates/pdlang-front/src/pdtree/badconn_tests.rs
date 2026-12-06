@@ -433,7 +433,7 @@ fn pd_modes_drop_with_a_warning_and_hvcc_mode_lists_refusals() {
 }
 
 /// hvcc mode checks an outlet / inlet of an hvcc library abstraction against hvcc's own file (`list` has 3
-/// outlets there): hvcc compiles such a patch (harness/forms/probes/f85_la18.pd: hvcc ok). The pd modes drop it (Pd's
+/// outlets there): hvcc compiles such a patch (crates/pdlang-front/testdata/forms-probes/probes/f85_la18.pd: hvcc ok). The pd modes drop it (Pd's
 /// `list append` has one outlet).
 #[test]
 fn hvcc_library_abstractions_are_not_refused_in_hvcc_mode() {

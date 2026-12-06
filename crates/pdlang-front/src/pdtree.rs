@@ -2837,7 +2837,7 @@ impl Expander {
         // "connection failed" and loads the patch (`canvas_connect`): the pd modes drop it with a warning. hvcc
         // reports an error and fails (crates/pdlang-front/testdata/badconn-cycle166/runs/hvcc_verdict*.txt): hvcc mode refuses,
         // with hvcc's own lets for an hvcc library abstraction (`list` has 3 outlets there, Pd's `list append` one:
-        // harness/forms/probes/f85_la18.pd compiles in hvcc).
+        // crates/pdlang-front/testdata/forms-probes/probes/f85_la18.pd compiles in hvcc).
         let bad = bad_connects(f, &|class| self.abs_ports(&local, class));
         let mut dropped = std::collections::HashSet::new();
         // the pd modes' warnings of this file, by source offset (bad and repeated connects, in parse order)

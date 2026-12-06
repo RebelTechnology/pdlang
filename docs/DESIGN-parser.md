@@ -728,7 +728,7 @@ probe: `crates/pdlang-front/testdata/badconn-cycle166/runs/hvcc_verdict*.txt`). 
 `compile::build` raises them only after the check and the lowering pass, so a patch some other diagnostic refused before keeps that
 diagnostic (`dac~ (object 1) has 2 inlet(s) but ...`, every `harness/corpus-errors.txt` text). An outlet / inlet of an hvcc library
 abstraction is checked against hvcc's own file (`libs/pd/<class>.pd`'s lets, the generated `HVCC_LIB_LETS`): hvcc's `list` has 3
-outlets and its `tabwrite` 1, so `harness/forms/probes/f85_la18.pd` and `tests/patches/hvfctl/hvfctl-f83_tw22.pd` keep compiling, as in hvcc.
+outlets and its `tabwrite` 1, so `crates/pdlang-front/testdata/forms-probes/probes/f85_la18.pd` and `tests/patches/hvfctl/hvfctl-f83_tw22.pd` keep compiling, as in hvcc.
 
 **Repeated connects (cycle 167, B57).** A `#X connect` record identical to an earlier one of its canvas (same source, outlet,
 destination and inlet; `pdtree::dup_connects`) is refused by Pd: `canvas_connect` finds the pair already connected
