@@ -821,8 +821,9 @@ fn parse_failure(file: &str, tree: &PdFile, record: usize, reason: &str) -> Diag
     }
 }
 
-/// A loader refusal (already `file:line:col: error: message`) as a diagnostic with its source line, its code the
-/// rule the message names ([`codes::assign`]).
+/// A loader refusal (already `file:line:col: error: message`) as a diagnostic with its source line (also of an
+/// abstraction's file) and, for a record of a sub-patch, a note naming its sub-patch path; its code the rule the
+/// message names ([`codes::assign`]).
 fn refusal(file: &str, tree: &PdFile, s: &str) -> Diagnostic {
     codes::assign(loader_refusal(file, tree, s))
 }
@@ -841,10 +842,15 @@ fn loader_refusal(file: &str, tree: &PdFile, s: &str) -> Diagnostic {
         (Some(m), Some(l), Some(c), Some(p)) => {
             let mut d = Diagnostic::error(p, "refused", m);
             d.pos = Some((l, c));
-            if p == file {
-                d.source_line = tree.source_line(l).map(|x| x.to_string());
+            d.source_line = if p == file {
+                tree.source_line(l).map(|x| x.to_string())
+            } else {
+                diag::file_source_line(p, l)
+            };
+            match diag::record_canvas_note(p, file, tree, l) {
+                Some(n) => d.note(n),
+                None => d,
             }
-            d
         }
         _ => Diagnostic::error(file, "refused", s),
     }
@@ -899,14 +905,15 @@ fn user_classes(info: &LoadInfo) -> Vec<String> {
     out
 }
 
-/// Where a box is, for a note: `object N at canvas position (x, y)`.
-fn box_at(ordinal: usize, canvas: usize, x: Option<f64>, y: Option<f64>) -> String {
+/// Where a box of canvas `canvas` of `tree` is, for a note: `object N at canvas position (x, y)`, then its sub-patch
+/// path for a box of a sub-patch (` in the sub-patch [pd a] / [pd b]`).
+fn box_at(tree: &PdFile, ordinal: usize, canvas: usize, x: Option<f64>, y: Option<f64>) -> String {
     format!(
-        "object {}{} at canvas position ({}, {})",
+        "object {} at canvas position ({}, {}){}",
         ordinal,
-        if canvas == 0 { "" } else { " of a sub-patch" },
         x.unwrap_or(0.0),
-        y.unwrap_or(0.0)
+        y.unwrap_or(0.0),
+        diag::in_path(&diag::canvas_path_of(tree, canvas))
     )
 }
 
@@ -961,7 +968,7 @@ fn class_diagnostics(
             if let Some(s) = &u.suggestion {
                 d = d.note(format!("did you mean '{}'?", s));
             }
-            d.note(box_at(u.ordinal, u.canvas, u.x, u.y))
+            d.note(box_at(tree, u.ordinal, u.canvas, u.x, u.y))
         })
         .collect()
 }
@@ -983,7 +990,7 @@ fn signal_diagnostics(file: &str, tree: &PdFile, user: &[String]) -> Vec<Diagnos
             .note(format!(
                 "[{}] takes messages, not signals: {}",
                 s.dst_text,
-                box_at(s.dst, s.canvas, s.dst_x, s.dst_y)
+                box_at(tree, s.dst, s.canvas, s.dst_x, s.dst_y)
             ))
             .note("convert the signal with [snapshot~] or [env~] first, or remove the connection")
         })

@@ -416,15 +416,81 @@ fn at_place(mut d: Diagnostic, w: &Where, p: &Place) -> Diagnostic {
 
 /// ` in the sub-patch [pd a] / [pd b]` for a box of a sub-patch, nothing for a box of a file's root canvas.
 fn in_canvas(p: &Place) -> String {
-    if p.canvas_path.is_empty() {
+    in_path(&p.canvas_path)
+}
+
+/// The sub-patch boxes from the root canvas of `tree` down to the canvas holding the record that starts on `line`
+/// (`pd fft-analysis`, `pd read-windows`), as [`Place::canvas_path`] gives them for a box; empty for a record of the
+/// root canvas or when no record starts on `line`.
+pub(crate) fn canvas_path_at(tree: &PdFile, line: u32) -> Vec<String> {
+    tree.records
+        .iter()
+        .find(|r| r.start.line == line)
+        .and_then(|r| r.canvas)
+        .map(|c| canvas_path_of(tree, c))
+        .unwrap_or_default()
+}
+
+/// The sub-patch boxes from the root canvas of `tree` down to its canvas `c`; empty for the root canvas.
+pub(crate) fn canvas_path_of(tree: &PdFile, mut c: usize) -> Vec<String> {
+    let mut path = Vec::new();
+    while let Some(parent) = tree.canvases.get(c).and_then(|k| k.parent) {
+        let words: Vec<&str> = tree.canvases[c]
+            .restore
+            .and_then(|ri| tree.records.get(ri))
+            .map(|r| r.atoms.iter().skip(4).map(|t| t.text.as_str()).collect())
+            .unwrap_or_default();
+        path.push(words.join(" "));
+        c = parent;
+    }
+    path.reverse();
+    path
+}
+
+/// Line `line` of `file`, read from disk.
+pub(crate) fn file_source_line(file: &str, line: u32) -> Option<String> {
+    std::fs::read_to_string(file).ok().and_then(|s| {
+        s.split('\n')
+            .nth((line as usize).saturating_sub(1))
+            .map(|l| l.trim_end_matches('\r').to_string())
+    })
+}
+
+/// [`canvas_path_at`] of `file`, read from disk; empty when it cannot be read.
+fn file_canvas_path_at(file: &str, line: u32) -> Vec<String> {
+    std::fs::read_to_string(file)
+        .map(|text| canvas_path_at(&PdFile::parse(file, &text), line))
+        .unwrap_or_default()
+}
+
+/// ` in the sub-patch [pd a] / [pd b]` for the sub-patch path `path`, nothing for an empty one.
+pub(crate) fn in_path(path: &[String]) -> String {
+    if path.is_empty() {
         return String::new();
     }
-    let path: Vec<String> = p.canvas_path.iter().map(|c| format!("[{}]", c)).collect();
+    let path: Vec<String> = path.iter().map(|c| format!("[{}]", c)).collect();
     format!(" in the sub-patch {}", path.join(" / "))
 }
 
+/// The note `in the sub-patch [pd a] / [pd b]` for a record of `file` (the root file, `tree`, or another read from
+/// disk) starting on `line` that is not in its file's root canvas; `None` for one that is.
+pub(crate) fn record_canvas_note(
+    file: &str,
+    root: &str,
+    tree: &PdFile,
+    line: u32,
+) -> Option<String> {
+    let path = if file == root {
+        canvas_path_at(tree, line)
+    } else {
+        file_canvas_path_at(file, line)
+    };
+    (!path.is_empty()).then(|| in_path(&path).trim_start().to_string())
+}
+
 /// The abstraction instances a box is inside, from the root file down: `in the abstraction instance [a] at
-/// main.pd:3:14` (`None` for a box of the root file).
+/// main.pd:3:14`, an instance box of a sub-patch with its sub-patch path (`[b] at a.pd:5:14 in the sub-patch
+/// [pd deep]`), read from the instance box's file (`None` for a box of the root file).
 fn instance_note(p: &Place) -> Option<String> {
     if p.instances.is_empty() {
         return None;
@@ -432,7 +498,16 @@ fn instance_note(p: &Place) -> Option<String> {
     let chain: Vec<String> = p
         .instances
         .iter()
-        .map(|i| format!("[{}] at {}:{}:{}", i.text, i.file, i.line, i.col))
+        .map(|i| {
+            format!(
+                "[{}] at {}:{}:{}{}",
+                i.text,
+                i.file,
+                i.line,
+                i.col,
+                in_path(&file_canvas_path_at(&i.file, i.line))
+            )
+        })
         .collect();
     Some(format!(
         "in the abstraction instance{} {}",
@@ -442,12 +517,18 @@ fn instance_note(p: &Place) -> Option<String> {
 }
 
 /// The notes under a diagnostic on box `p`: the box text, its canvas position and sub-patch path, then the
-/// abstraction instances it is inside.
+/// abstraction instances it is inside. An atom box (`floatatom`, `symbolatom`, `listbox`) is named by its record
+/// (its atoms are its width, limits and send / receive names, not a box text).
 fn box_notes(mut d: Diagnostic, p: &Place) -> Diagnostic {
+    let what = if ATOM_BOXES.contains(&p.class.as_str()) {
+        format!("a `{}` box", p.class)
+    } else {
+        format!("[{}]", p.text)
+    };
     d = d.note(format!(
-        "object {} is [{}] at canvas position ({}, {}){}",
+        "object {} is {} at canvas position ({}, {}){}",
         p.ordinal,
-        p.text,
+        what,
         p.x,
         p.y,
         in_canvas(p)
@@ -796,6 +877,8 @@ fn user_boxes(mut d: Diagnostic, w: &Where, at: Option<usize>) -> Diagnostic {
 
 /// The selectors a message or atom box's place has for its class ([`Place::class`]).
 const NON_OBJECT_BOXES: [&str; 4] = ["msg", "floatatom", "symbolatom", "listbox"];
+/// The atom boxes among [`NON_OBJECT_BOXES`].
+const ATOM_BOXES: [&str; 3] = ["floatatom", "symbolatom", "listbox"];
 
 /// Whether node `n` is placed at an `#X obj` box (not a message or atom box).
 pub(crate) fn is_object_box(w: &Where, n: usize) -> bool {
@@ -965,11 +1048,15 @@ fn lowering_at(msg: &str, w: &Where) -> Diagnostic {
                 }
             }
         }
-    } else if let Some(&n) = nodes.first() {
-        // A patch with sub-patches or abstractions: the box the message starts with, wherever it is, when the
-        // loader found it and its class is the one the message names (an inserted node has no place).
+    }
+    if let Some(&n) = nodes.first() {
+        // A patch with sub-patches or abstractions, or a message or atom box of a flat root canvas: the box the
+        // message starts with, wherever it is, when the loader found it and its class is the one the message names
+        // (an inserted node has no place).
         let named = first.split(" (node").next().unwrap_or("").trim_matches('`');
-        if let Some(p) = w.places.get(&n).filter(|p| p.class == named) {
+        if let Some(p) = w.places.get(&n).filter(|p| {
+            p.class == named && (!w.flat || NON_OBJECT_BOXES.contains(&p.class.as_str()))
+        }) {
             d.message = objects_for_places(first, w.places, n);
             d = at_place(d, w, p);
             d.node = Some(n);
@@ -1111,6 +1198,26 @@ fn queue_at(msg: &str, queue: Option<&str>, w: &Where) -> Diagnostic {
     lowering_at(msg, w)
 }
 
+/// `d`, a diagnostic at a record of the abstraction file `file`, with the note naming the abstraction instance(s)
+/// that file was loaded for ([`instance_note`] of a box of the file): one note per instance chain, in the loader's
+/// node order. Nothing is added for a record of the root file or of a file no placed box is in.
+fn file_instances(mut d: Diagnostic, file: &str, at: &Where) -> Diagnostic {
+    if file == at.file {
+        return d;
+    }
+    let mut seen: Vec<&[pdlang_front::pdtree::InstanceAt]> = Vec::new();
+    for p in at.places.values().filter(|p| p.file == file) {
+        if p.instances.is_empty() || seen.contains(&p.instances.as_slice()) {
+            continue;
+        }
+        seen.push(p.instances.as_slice());
+        if let Some(n) = instance_note(p) {
+            d = d.note(n);
+        }
+    }
+    d
+}
+
 /// `<file>:<line>:<col>: <rest>` at the start of a load warning's text.
 fn split_file_pos(text: &str) -> Option<(&str, u32, u32, &str)> {
     let (head, rest) = text.split_once(": ")?;
@@ -1148,13 +1255,12 @@ pub(crate) fn from_warning(
         d.source_line = if file == at.file {
             at.tree.source_line(line).map(str::to_string)
         } else {
-            std::fs::read_to_string(file).ok().and_then(|s| {
-                s.split('\n')
-                    .nth((line as usize).saturating_sub(1))
-                    .map(|l| l.trim_end_matches('\r').to_string())
-            })
+            file_source_line(file, line)
         };
-        return d;
+        if let Some(n) = record_canvas_note(file, at.file, at.tree, line) {
+            d = d.note(n);
+        }
+        return file_instances(d, file, at);
     }
     let raw = w.text.strip_prefix("control: ").unwrap_or(&w.text);
     let msg = user_nodes(raw, at);
