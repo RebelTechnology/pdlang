@@ -1156,8 +1156,8 @@ impl ControlPlan {
         {
             // A table the control layer writes at run time is refused here, naming the reader: this route holds no
             // cells for it. Only the run-time queue does, for a table control `tabwrite` boxes alone write
-            // (`bq_hv_mtab_init`), which lower's `tabread~` / `tabread4~` / `tabosc4~` then read: when another box of the patch
-            // needs the queue (a run-time-timed class this route refuses), that box's refusal is the route's, so
+            // (`bq_hv_mtab_init`), which lower's `tabread~` / `tabread4~` / `tabosc4~` then read: when another box of
+            // the patch needs the queue (a run-time-timed class this route refuses), that box's refusal is the route's, so
             // the patch reaches the queue whatever the boxes' order (lower refuses the reader if no cells hold it).
             // When no box needs it, this refusal is the static route's, and `build_static_family` takes the patch to
             // the queue for the table alone (`hv_mtab_entry`); a patch the queue does not take keeps this text.
@@ -1169,11 +1169,11 @@ impl ControlPlan {
             if let Some(Arg::Sym(t)) = n.args.first() {
                 let names_t = |w: &Node| w.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == t));
                 let tabwrite_only = patch.nodes.iter().all(|w| {
-                        w.kind != NodeKind::Object
-                            || !matches!(w.name.as_str(), "tabwrite" | "array" | "soundfiler")
-                            || !names_t(w)
-                            || w.name == "tabwrite"
-                    });
+                    w.kind != NodeKind::Object
+                        || !matches!(w.name.as_str(), "tabwrite" | "array" | "soundfiler")
+                        || !names_t(w)
+                        || w.name == "tabwrite"
+                });
                 let needs_queue = patch.nodes.iter().any(|m| {
                     matches!(refused_reason_m(m, timed), Some(r)
                         if r == STATIC_RUNTIME_TIMED_REFUSAL || r == TIMED_QUEUE_REFUSAL)
