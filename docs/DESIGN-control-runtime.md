@@ -878,8 +878,12 @@ outlet. hvcc's `process()` calls `sendBangToReceiver(0xDD21C0EB)` (`__hv_bang~`)
 call's drain moves it into the message queue, where its stamp (earlier than anything still pending) runs it first. The
 outlet therefore fires once at load and then once at the start of every call after the first, each with the previous
 call's start as its timestamp (a `del 1` behind it is already due in the call that runs it). A hvcc-mode patch holding
-one, whose every class is lowered, goes to the queue first (`plan.rs` `hv_bang_entry`); the expansion makes
-`__hv_bang~` a host target, and the module posts the bang as a host message after every call: the ctx ABI's exported
+one, whose every class is lowered, goes to the queue first (`plan.rs` `hv_bang_entry`), and only there: the static
+schedule holds no `bang~`, so the queue's refusal of such a patch is the patch's error (its text, located at the box the
+queue refuses), never a static plan that drops the `bang~`. libs/pd/bang~.pd writes no `\$k`, so hvcc ignores the box's
+creation args, and the queue drops them too (`queue_libs.rs` `QUEUE_LINE_EXTRA_ARGS_IGNORED`; `[bang~ 5]` bangs as
+`[bang~]`, rows `fbat-f85_bg09-hvcc` and `tests/cases/hvbangn.mk`). The expansion makes `__hv_bang~` a host target, and
+the module posts the bang as a host message after every call: the ctx ABI's exported
 `pdlang_process` reads the call's first sample `t0`, runs the body (`pdlang_process.body`), then calls `pdlang_q_push`
 with the `__hv_bang~` target and ts `t0` (`build.rs` `wrap_ctx_process_hv_bang`, `queue_init.rs` `emit_hv_bang_post`); the render ABI does the
 same after each block. Traces equal hvcc's on calls of 48 to 144 samples (`crates/pdlang-codegen/testdata/bang-cycle220/`). The post
