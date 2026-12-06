@@ -1,5 +1,4 @@
-//! B99 (b), host MIDI input / output in a patch whose control part touches the signal graph
-//! ( MS01-MS21). The audio parity is measured by
+//! Host MIDI input / output in a patch whose control part touches the signal graph. The audio parity is measured by
 //! the hvfmidi suite rows of the m88_ probes (tests/cases/hvfmidi.mk, vs hvcc's own C); these tests pin the
 //! plan the rule builds and the refusal texts.
 
@@ -186,7 +185,7 @@ fn midi_coupling_refusals_are_true() {
     }
 }
 
-/// Rule: a DECOUPLED MIDI patch keeps cycle 54's plan (no signal cells, no queue-driven phasors).
+/// Rule: a DECOUPLED MIDI patch keeps the MIDI-only plan (no signal cells, no queue-driven phasors).
 #[test]
 fn decoupled_midi_plan_unchanged() {
     let p = build(

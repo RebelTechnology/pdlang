@@ -156,7 +156,7 @@ fn two_dollars_and_float_text() {
     }
 }
 
-/// hvcc mode (C3) keeps the message-atom refusal.
+/// hvcc mode keeps the message-atom refusal.
 #[test]
 fn hvcc_mode_keeps_its_refusal() {
     let e = refusal(&into_print("7", "foo \\$1-x"), CompatMode::Hvcc);
@@ -191,7 +191,7 @@ fn dollar_zero_and_one_symbol_is_realised() {
     }
 }
 
-/// hvcc mode (C3) keeps the message-atom refusal of a whole `$0` and of `$0-x`.
+/// hvcc mode keeps the message-atom refusal of a whole `$0` and of `$0-x`.
 #[test]
 fn hvcc_mode_keeps_the_dollar_zero_refusal() {
     for (msg, tok) in [("\\$0 7", "\\$0"), ("foo \\$0-x", "\\$0-x")] {

@@ -1,6 +1,6 @@
 //! Pd's `metro` (`x_time.c:141-215`) and `timer` (`:350-405`) under `-fcompat=libpd` /
 //! `pdlang`, against the reference machine (`QMachine`, pd variant) and the timed plan. hvcc mode is pinned to hvcc's
-//! `libs/pd/metro.pd` rule. The renders against libpd are.
+//! `libs/pd/metro.pd` rule.
 
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};

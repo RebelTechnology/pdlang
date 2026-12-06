@@ -3,8 +3,7 @@
 //! 663-683) write a run of queue cells holding Pd's load-time contents; a control `tabread NAME` (d_array.c:793-859)
 //! and `array size NAME` read it (qsim.rs `QSim::pd_tab_q`, `pd_array_set_q`). Run here through `desugar_gui` and
 //! `ControlPlan::build` on the queue's reference machine and through the JIT of the ctx module. Every shape not built is
-//! refused with a text naming it; hvcc mode is unchanged. The renders against libpd:
-//! .
+//! refused with a text naming it; hvcc mode is unchanged.
 use super::*;
 use crate::pdparse::CompatMode;
 

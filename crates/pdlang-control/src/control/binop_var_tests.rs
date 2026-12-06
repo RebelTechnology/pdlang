@@ -75,7 +75,7 @@ fn untouched_shapes_return_the_same_patch() {
         "#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 *~ 0.5;\n#X connect 0 0 1 0;\n",
         "#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 *~ 2;\n#X msg 0 0 3;\n\
              #X connect 0 0 1 0;\n#X connect 2 0 1 0;\n",
-        // (cycle 92: `+~` / `*~` with an unconnected left inlet now get the var 0 too; `pow~` too)
+        // (`+~` / `*~` / `pow~` with an unconnected left inlet get the var 0 too)
     ] {
         let p = parse_patch(pd).unwrap();
         assert_eq!(insert_binop_vars(&p), p, "{}", pd);
@@ -141,7 +141,7 @@ fn a_parameter_into_osc_frequency_sets_the_increment() {
 
 #[test]
 fn other_couplings_keep_the_parameter_refusal_and_mixed_inlets_get_hvcc_cause() {
-    // snapshot~ (signal -> control): cycle 58's text.
+    // snapshot~ (signal -> control): the parameter refusal's text.
     let pd = format!("{}#X obj 0 0 r G @hv_param;\n#X obj 0 0 osc~ 2;\n#X obj 0 0 snapshot~;\n\
                      #X obj 0 0 print S;\n#X connect 0 0 3 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n", H);
     let e = ControlPlan::build(&insert_binop_vars(&parse_patch(&pd).unwrap())).unwrap_err();
@@ -416,7 +416,7 @@ fn a_parameter_armed_snapshot_runs_on_the_queue() {
     let p = parse_patch(&pd).unwrap();
     assert!(q_snap_node(&p, p.node(2).unwrap()));
     assert!(param_coupling_ok_c67(&p) && !param_coupling_ok(&p));
-    // hvcc mode: the armed cell; cycle 113's libpd / pdlang snapshot~ outputs at once (below).
+    // hvcc mode: the armed cell; the libpd / pdlang snapshot~ outputs at once (below).
     let q = ControlPlan::build(&insert_binop_vars(&crate::pdparse::hvcc_mode(
         parse_patch(&pd).unwrap(),
     )))
@@ -618,12 +618,12 @@ fn other_couplings_keep_their_refusal() {
              #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
         H
     );
-    // `line~` is now a queue target, so a metro into it LOWERS on the queue (the retired
-    // corpus-errors row herr35_h01_metro is this shape and MATCHES hvcc,).
+    // `line~` is a queue target, so a metro into it LOWERS on the queue (the retired
+    // corpus-errors row herr35_h01_metro is this shape and MATCHES hvcc).
     let q = plan(&line).unwrap().unwrap().queue.unwrap();
     assert_eq!(q.line_cells.len(), 1);
-    // A metro into an osc~'s PHASE inlet with a CONSTANT phase: cycle 68 (Rule E) lowers it on the queue
-    // (the retired corpus-errors row r60_01 is this shape and MATCHES hvcc,).
+    // A metro into an osc~'s PHASE inlet with a CONSTANT phase: Rule E lowers it on the queue
+    // (the retired corpus-errors row r60_01 is this shape and MATCHES hvcc).
     let ph = format!(
             "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X msg 0 0 0.5;\n#X obj 0 0 osc~ 100;\n#X obj 0 0 dac~;\n\
              #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 1;\n#X connect 3 0 4 0;\n",
@@ -638,8 +638,8 @@ fn other_couplings_keep_their_refusal() {
         .queue
         .unwrap();
     assert_eq!(q2.phase_cells.len(), 1);
-    // A metro into a `lop~` cutoff: cycle 83 makes lop~ / hip~ queue targets on every control route
-    // (as cycle 70's vcf~ q), so it LOWERS on the queue (probes, b82_a10 and the
+    // A metro into a `lop~` cutoff: lop~ / hip~ are queue targets on every control route
+    // (as a vcf~ q is), so it LOWERS on the queue (probes b82_a10 and the
     // b83 metro rows MATCH hvcc).
     let lp = format!(
             "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 noise~;\n#X obj 0 0 lop~ 100;\n\

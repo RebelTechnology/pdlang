@@ -1,6 +1,6 @@
 //! Pd 0.56-5's x_acoustics (`mtof ftom dbtopow dbtorms powtodb rmstodb`) under libpd /
 //! pdlang on the static and run-time-queue paths (`ops.rs` `pd_acoustic`); hvcc mode keeps hvcc's libs/pd
-//! abstractions (C3). The renders vs libpd (every probe inf in both modes) are  (its probe generator).
+//! abstractions.
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
 
@@ -199,7 +199,7 @@ fn queue_body(obj: &str) -> String {
 }
 
 /// The run-time queue in libpd and pdlang mode: the value is a `QE::Un(Pd..)`, and the reference machine
-/// (`rt_unop`) gives `pd_acoustic` of each input; hvcc mode builds none (C3).
+/// (`rt_unop`) gives `pd_acoustic` of each input; hvcc mode builds none.
 #[test]
 fn queue_follows_pd() {
     for (obj, op) in OBJS {
@@ -238,7 +238,7 @@ fn queue_follows_pd() {
     }
 }
 
-/// hvcc mode (C3): the static path keeps hvcc's libs/pd abstraction (mtof = `440 * powf(2, (m - 69) / 12)`).
+/// hvcc mode: the static path keeps hvcc's libs/pd abstraction (mtof = `440 * powf(2, (m - 69) / 12)`).
 #[test]
 fn hvcc_mode_unchanged() {
     let got = static_prints(&pp(&static_body("mtof", &[33.3, 69.5]), CompatMode::Hvcc));

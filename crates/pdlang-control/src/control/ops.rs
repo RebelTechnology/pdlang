@@ -85,7 +85,7 @@ pub enum BinOp {
 /// != % & | << >>` agree: `%` guards `n2 == 0` and `n2 == -1` with 0, which hvcc's `ik == 0 ? 0 : f % ik` gives
 /// too). `/` is kept as hvcc's: Pd's `binop1_div_bang` (`f2 == 0 or NaN ? f2 : f1 / f2`) differs only in giving
 /// -0 for a -0 divisor (hvcc +0), left as is so the range / bounds rules on `/` still apply. hvcc mode is
-/// unchanged (C3).
+/// unchanged.
 pub(crate) fn pd_binop(op: BinOp, pd: bool) -> BinOp {
     if !pd {
         return op;

@@ -1,4 +1,5 @@
-//! B98, BF-29 and B39's MIDI half.
+//! hvcc's MIDI receive names in a patch: a user receive of a MIDI name is a host receiver, the MIDI input objects'
+//! unread creation args, and a `;` remote send to a MIDI receive name.
 
 use super::midiin_tests::events;
 use super::*;
@@ -42,8 +43,8 @@ fn hash(n: &str) -> String {
     format!("{:08x}", hv_hash_str(n))
 }
 
-/// B98 (RV01-RV05): a user receive of each of the 8 names, with NO MIDI input object, is a host receiver (it was
-/// lowered on the static path with the receive inert: the host message was dropped). `r` and `receive` alike.
+/// A user receive of each of the 8 names, with NO MIDI input object, is a host receiver (inert on the static
+/// path, the host message would be dropped). `r` and `receive` alike.
 #[test]
 fn b98_every_midi_receiver_alone_is_a_host_receiver() {
     for (k, n) in MIDI_IN_RECEIVERS.iter().enumerate() {
@@ -61,7 +62,7 @@ fn b98_every_midi_receiver_alone_is_a_host_receiver() {
     }
 }
 
-/// B98: a receive of any OTHER name is not a MIDI receiver (the static path keeps it).
+/// A receive of any OTHER name is not a MIDI receiver (the static path keeps it).
 #[test]
 fn b98_other_names_are_not_midi_receivers() {
     for n in [
@@ -76,7 +77,7 @@ fn b98_other_names_are_not_midi_receivers() {
     }
 }
 
-/// B98: two receivers of one name fire in instantiation order; a sub-patch receiver (deeper) first (RV01).
+/// Two receivers of one name fire in instantiation order; a sub-patch receiver (deeper) first.
 #[test]
 fn b98_two_receivers_and_a_subpatch_receiver() {
     let q = plan(&format!(
@@ -100,7 +101,7 @@ fn b98_two_receivers_and_a_subpatch_receiver() {
     );
 }
 
-/// B98: a receiver beside an `[s __hv_notein]` sender gets both the sender's message and the host's.
+/// A receiver beside an `[s __hv_notein]` sender gets both the sender's message and the host's.
 #[test]
 fn b98_receiver_beside_a_sender() {
     let q = plan(&format!(
@@ -114,8 +115,8 @@ fn b98_receiver_beside_a_sender() {
     );
 }
 
-/// B98: a decoupled signal chain is fine; a receiver coupled to the signal graph is refused with a TRUE text (it
-/// names the receive, not a MIDI object), and a patch WITH a MIDI object keeps cycle 54's text.
+/// A decoupled signal chain is fine; a receiver coupled to the signal graph is refused with a TRUE text (it
+/// names the receive, not a MIDI object), and a patch WITH a MIDI object keeps the MIDI object's text.
 #[test]
 fn b98_signal_coupling() {
     let q = plan(&format!(
@@ -151,7 +152,7 @@ fn b98_signal_coupling() {
     );
 }
 
-/// BF-29 (RV09-RV18): a creation arg past an abstraction's highest `$k` is never read: `notein 2 5` = `notein 2`,
+/// A creation arg past an abstraction's highest `$k` is never read: `notein 2 5` = `notein 2`,
 /// `ctlin 7 2 5` = `ctlin 7 2`, `midiin 3` / `midiin foo` / `midirealtimein foo bar` = no arg.
 #[test]
 fn bf29_extra_args_of_the_midi_input_objects_are_ignored() {
@@ -187,7 +188,7 @@ fn bf29_extra_args_of_the_midi_input_objects_are_ignored() {
     }
 }
 
-/// BF-29: an arg the abstraction DOES read keeps its check (`notein foo`: hvcc rejects `[i foo]`).
+/// An arg the abstraction DOES read keeps its check (`notein foo`: hvcc rejects `[i foo]`).
 #[test]
 fn bf29_a_read_arg_is_still_checked() {
     let e = err(&format!(
@@ -210,7 +211,7 @@ fn bf29_a_read_arg_is_still_checked() {
     );
 }
 
-/// B39 MIDI half (RV19-RV21): `[loadbang] -> [bang \; __hv_notein 60 100 0(` beside `notein` = [msg] -> [s].
+/// A `;` remote send to a MIDI receive name: `[loadbang] -> [bang \; __hv_notein 60 100 0(` beside `notein` = [msg] -> [s].
 #[test]
 fn b39_remote_send_to_a_midi_receiver_name() {
     let pd = format!(
@@ -236,7 +237,7 @@ fn b39_remote_send_to_a_midi_receiver_name() {
     );
 }
 
-/// B39: every other `;` shape on the queue keeps its refusal: a non-MIDI receiver, a mix, an empty remote message.
+/// Every other `;` shape on the queue keeps its refusal: a non-MIDI receiver, a mix, an empty remote message.
 #[test]
 fn b39_other_remote_shapes_stay_refused() {
     for body in [
@@ -254,8 +255,8 @@ fn b39_other_remote_shapes_stay_refused() {
     }
 }
 
-/// B39: the rewrite itself: the new box is fed from the upstream's OUTLET 0 (pd2hv's add_parsed_connection(up, 0,
-/// ...), RV21) after the patch's own edges, and the original box keeps its local message.
+/// The rewrite itself: the new box is fed from the upstream's OUTLET 0 (pd2hv's add_parsed_connection(up, 0,
+/// ...)) after the patch's own edges, and the original box keeps its local message.
 #[test]
 fn b39_rewrite_shape() {
     let p = parse_patch(&format!(

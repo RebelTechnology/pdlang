@@ -1,7 +1,6 @@
 //! Control edges into signal objects of a host-parameter / queue patch -- a `lop~` signal
 //! inlet 0 (TralfamadorianDelay), a `sig~` var set by a `snapshot~` (_LICH_2LFO_GATER) and `line`'s surplus creation args
-//! (_LICH_Margot_Chorus). Quotes:  (HP01-HP05 line, HP10-HP19 sig~ / snapshot~,
-//! HP20-HP23 lop~, HP40 signal fan-in). Probes (hvcc native + emcc checked first, then pdlang): ,
+//! (_LICH_Margot_Chorus). Probes (hvcc native + emcc checked first, then pdlang):
 //! rows `hvfpar-hp97*-hvcc` of `tests/cases/hvfpar.mk`.
 
 use super::hvcc_test::parse_patch_file;
@@ -81,12 +80,12 @@ fn a_host_parameter_into_lop_inlet_0_builds_a_queue_plan() {
     assert!(plan.queue.is_some(), "the run-time queue carries the var");
 }
 
-// ---- cycle 222: a symbol-only message into a constant-argument biquad~ --------------
+// ---- a symbol-only message into a constant-argument biquad~ --------------
 //
 // hvcc builds `biquad~` from libs/pd/biquad~.pd, where inlet 0's message fans through five `__slice`s into the
 // coefficient inlets of `__biquad_k~f`; every receiver (`cBinop_k_onMessage`, `sBiquad_k_onMessage`) acts only
 // `if (msg_isFloat(m,0))`, so a non-float leaves the loadbang-seeded creation-arg coefficients unchanged (verified on
-// hilbert~'s `clear`, loop evidence cycle222-worker1). hvcc mode drops such an edge (the filter pdlang already folds
+// hilbert~'s `clear`). hvcc mode drops such an edge (the filter pdlang already folds
 // statically); a float / list message changes a coefficient at run time and stays refused; pd modes keep
 // PD_BIQUAD_SET_REFUSAL. hilbert~ itself is the `philbert_abs` rows' patch (tests/cases/hvhilbert.mk); here are the
 // top-level biquad~ shapes the same code paths see.

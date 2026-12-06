@@ -3507,7 +3507,7 @@ pub(crate) fn iemgui_init_value(n: &Node) -> Option<f32> {
 }
 
 /// libpd / pdlang mode only (hvcc's GUI libraries have no loadbang, so hvcc mode keeps
-/// dropping it, C3). An `hsl` `vsl` `tgl` `nbx` `hradio` `vradio` with the init flag sends its saved value
+/// dropping it). An `hsl` `vsl` `tgl` `nbx` `hradio` `vradio` with the init flag sends its saved value
 /// ([`iemgui_init_value`]) from its outlet when the patch loads, in Pd's `canvas_loadbang` order (`g_canvas.c:1138-1180`:
 /// the object is sent `loadbang` in its canvas's object loop, interleaved with that canvas's `[loadbang]`s in creation
 /// order). Pd sets the value when the GUI is created and at load sends its CURRENT value

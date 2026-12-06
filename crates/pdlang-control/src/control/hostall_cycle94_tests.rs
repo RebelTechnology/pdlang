@@ -1,6 +1,5 @@
-//! A wrong output on master: a connected plain `r NAME` that HAS an in-patch sender is a host
-//! receiver on the run-time queue too. Quotes:  (HA01-HA08) and
-//!  (HR04 HR10 HR13). Probes with hvcc's own traces:
+//! A connected plain `r NAME` that HAS an in-patch sender is a host
+//! receiver on the run-time queue too. Probes with hvcc's own traces:
 //! `crates/pdlang-codegen/testdata/hostall-cycle94/probes/` (their rows are the `hvfpar-h94*-hvcc` rows of `tests/cases/hvfpar.mk`).
 
 use super::hvcc_test::parse_patch_file;
@@ -111,7 +110,7 @@ fn a_remote_sender_keeps_the_static_plan_and_is_named() {
         "{}",
         cause
     );
-    // the static plan is the one it was: both prints in its schedule, no warning of D102 (the receive HAS a sender)
+    // the static plan is unchanged: both prints in its schedule, no never-fires warning (the receive HAS a sender)
     assert!(p.warnings.is_empty(), "{:?}", p.warnings);
 }
 
@@ -208,8 +207,8 @@ fn sent_receives_exposed_by_name_are_not_capped() {
 }
 
 /// A patch the queue could take only WITHOUT its sent receives (a queue bound: at most MAX_QUEUE_TARGETS = 256 targets; 51 unsent
-/// names need exactly 256 with the loadbang's, three sent ones would add 15) is built as it was before cycle 94: no patch that
-/// built is refused now, and the receives left out are named with the cause.
+/// names need exactly 256 with the loadbang's, three sent ones would add 15) is built without them: such a patch is
+/// not refused, and the receives left out are named with the cause.
 #[test]
 fn a_queue_bound_leaves_the_sent_names_out_not_the_patch() {
     let p = build(&pairs_patch(51, &plain_names(3))).unwrap().unwrap();

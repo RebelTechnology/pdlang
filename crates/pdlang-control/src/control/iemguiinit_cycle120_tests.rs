@@ -1,5 +1,5 @@
 //! An iemgui with the init flag sends its saved value at load in libpd / pdlang mode
-//! (`iemgui_init_value`, `lower_iemgui_init`); hvcc mode is unchanged (C3). The values and orders are the ones vanilla
+//! (`iemgui_init_value`, `lower_iemgui_init`); hvcc mode is unchanged. The values and orders are the ones vanilla
 //! Pd 0.56-5 printed for crates/pdlang-control/testdata/iemguiinit-cycle120/probes/*.pd (RESULTS.md there).
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
@@ -120,7 +120,7 @@ fn no_init_no_value() {
     );
 }
 
-/// hvcc mode (C3): desugar_gui adds nothing for an init iemgui.
+/// hvcc mode: desugar_gui adds nothing for an init iemgui.
 #[test]
 fn hvcc_mode_unchanged() {
     let body = format!(
@@ -225,7 +225,7 @@ const T2: &str = concat!(
     "/crates/pdlang-control/testdata/pdtglinit-cycle131/probes/t2_tgl_on.pd"
 );
 
-/// Plibpin-cycle130's t1 (a `[loadbang]` toggles an init tgl saved off, then the init sends the current 1,
+/// Probe t1 (a `[loadbang]` toggles an init tgl saved off, then the init sends the current 1,
 /// not the saved 0) and t2 (saved on: toggled to 0, then 0 again), the load-time lines vanilla Pd printed.
 #[test]
 fn tgl_sends_current_value() {
@@ -246,7 +246,7 @@ fn tgl_sends_current_value() {
     }
 }
 
-/// C3: hvcc mode adds no load source, mirror or inlined tgl for t1 / t2 (hvcc's tgl.pd has no loadbang).
+/// hvcc mode adds no load source, mirror or inlined tgl for t1 / t2 (hvcc's tgl.pd has no loadbang).
 #[test]
 fn tgl_hvcc_mode_unchanged() {
     for path in [T1, T2] {

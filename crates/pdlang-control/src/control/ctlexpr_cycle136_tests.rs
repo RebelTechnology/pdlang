@@ -134,8 +134,7 @@ fn cold_inlets_store_and_a_bang_or_list_into_inlet_0_outputs() {
 
 #[test]
 fn a_nan_result_is_output_and_copysign_from_a_nan_stays_refused() {
-    // C1's NaN rule: a NaN equals any NaN: a NaN result reaches any receiver (cycle 136-142
-    // refused one a receiver could observe). Its print is NaN whatever its sign.
+    // The oracle's NaN rule (a NaN equals any NaN): a NaN result reaches any receiver. Its print is NaN whatever its sign.
     let lb = "#X obj 30 20 loadbang;\n#X msg 30 50 -1;\n#X obj 30 90 expr sqrt($f1);\n";
     let to_print = format!(
         "{}#X obj 30 130 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
@@ -179,7 +178,7 @@ fn a_nan_result_is_output_and_copysign_from_a_nan_stays_refused() {
 #[test]
 fn what_the_static_fold_does_not_lower_is_refused_with_its_cause() {
     // An `expr` reached from a del dispatch or a metro is lowered on the run-time
-    // control queue now (src/control/ctlexpr_q_cycle138_tests.rs).
+    // control queue (src/control/ctlexpr_q_cycle138_tests.rs).
     let del = "#X obj 30 20 loadbang;\n#X obj 30 50 del 10;\n#X obj 30 90 expr $f1 + 1;\n\
                #X obj 30 130 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
     let metro = del.replace("del 10", "metro 10");

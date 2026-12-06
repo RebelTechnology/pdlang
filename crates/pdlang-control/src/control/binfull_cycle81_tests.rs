@@ -283,8 +283,8 @@ fn batch7_bf20_atan2_args_and_unread_inf_text() {
     }
     assert_eq!(out(&one("+ 2 inf")), vec!["o0: 9"]);
     assert_eq!(out(&one("div 2 nan")), vec!["o0: 3"]);
-    // B34's text check (pdparse::check_nonfinite_args, run by the graph build): an unread arg passes; the FIRST
-    // arg is converted by hvcc (`+ inf`: hv2ir fails, U14) and `min` / `max` are not opened: still refused.
+    // The `inf` / `nan` text check (pdparse::check_nonfinite_args, run by the graph build): an unread arg passes; the FIRST
+    // arg is converted by hvcc (`+ inf`: hv2ir fails) and `min` / `max` are not opened: still refused.
     use crate::pdparse::check_nonfinite_args;
     let chk = |obj: &str| check_nonfinite_args(&parse_patch(&one(obj)).expect("parses"));
     for obj in [

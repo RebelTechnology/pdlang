@@ -1222,7 +1222,7 @@ fn bq_stateful(g: &BqGraph) -> (HashSet<usize>, HashSet<usize>) {
         .collect();
     // libpd / pdlang mode, the binops whose left inlet may get a bang (Pd's
     // `binop1_bang` sends `f1 op f2`): a control edge into inlet 0 from anything but a binop or unop outlet (which
-    // only send floats). Only these keep an `x_f1` cell; hvcc mode has none (a bang is ignored, C3).
+    // only send floats). Only these keep an `x_f1` cell; hvcc mode has none (a bang is ignored).
     let pd_f1: HashSet<usize> = if p.compat.follows_pd() {
         out.iter()
             .filter(|((src, _), _)| {
