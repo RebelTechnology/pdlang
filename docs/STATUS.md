@@ -200,7 +200,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `floatatom` | number box; a receive name with no in-patch sender is host input | subset | trace | trace |
 | `symbolatom` | symbol box; a receive name nothing sends to never fires (the host sends floats only) | subset | trace | trace |
 | `listbox` | list box; a receive name nothing sends to never fires (the host sends floats only); dead / display chains dropped | subset | pd only | pd only |
-| `nbx` `hsl` `vsl` `hradio` `vradio` `knob` `popmenu` | GUI value; the IEM GUIs' non-editor messages (desugar/iemmeth.rs) | subset | trace | trace |
+| `nbx` `hsl` `vsl` `hradio` `vradio` `knob` `popmenu` | GUI value; IEM GUI messages (desugar/iemmeth.rs), send == receive (pd) | subset | trace | trace |
 | `vu` | VU meter | subset | pd only | pd only |
 | `cnv` | canvas (no lets) | full | trace | trace |
 | `toggle` `hslider` `vslider` `my_numbox` `my_canvas` `rdb` `radiobut` `radiobutton` `fswap` `page` | vanilla alias | subset | pd only | pd only |
@@ -512,6 +512,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A float, symbol or list into `samplerate~`; a `block~` / `switch~` around it with a symbol argument or a sampling that is no power of two | refused |
 | `hdl` / `vdl` as Pd's old dial: (old, 0) then (index, 1) lists, list input (its first atom), `set`, the change flag messages, init, names as `hradio`'s | PASS |
 | An `hdl` / `vdl` with send == receive name, cells outside 1..2048, or a record that is not the saved 15-atom one | refused |
+| A named float GUI (libpd / pdlang): send == receive (`hsl` `vsl` `nbx` radios, init clear, unfed) a float / `set` stores, a bang sends | PASS |
+| A GUI with a receive name, no send name and no connection out (libpd / pdlang): no effect, its receive name a host entry | PASS |
+| A send == receive GUI (libpd / pdlang) with its init flag or an input, a `tgl`, `bng`, `knob` or old dial | refused |
 | `trace` as Pd's x_interface.c: any message passes at an `int` count <= 0; a positive count posts Pd's error once, resets, sends nothing | PASS |
 | `trace` in libpd / pdlang mode: its count inlet connected in a patch with a `set-tracing` message (Pd's backtrace) | refused |
 | `stripnote` stores a list's velocity, 0 too (atoms past the second ignored) | PASS |
