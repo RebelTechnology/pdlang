@@ -35,7 +35,7 @@ The leg derives the kind from the spec, never from a list of rows: `inexact(spec
 
 ## 2. The tolerance comparison: `harness/inexact/tolerance.py`
 
-Per output channel of the candidate against the reference render (pdref's render format), it reports C1's SER
+Per output channel of the candidate against the reference render (pdref's render format), it reports the oracle's SER
 (`sweep.snr_x`), the largest absolute error, the largest relative error over the samples above a floor (default
 1e-3 of the channel's peak), the pitch error in cents over the tonal windows, the fundamental's phase difference,
 pdref's lag report and pdref's spectrum (third-octave band differences, harmonics and spurs); it reuses
@@ -72,13 +72,11 @@ by SER; an amplitude kernel by relative error and the spectrum.
 Checked on a real inexact pair, the `vd-float` deviation (pdlang mode's binary32 `vd~` against libpd), rows
 `v2_frac` and `v5_mix`: tolerance.py's SER is pdref's to the digit (161.3089 / 161.4754 dB on the moved channel,
 inf on the other), max absolute error 5.96e-8, max relative error 1.4e-6 / 4.0e-6, pitch 2e-8 cents (11 tonal
-windows), phase 3e-8 degrees, band difference 0.00 dB. Evidence: the loop repo's `evidence/cycle198/` (`dod4_vd.log`,
-the renders and their pdref logs; `kernel_err.tsv`, `build_owl_hostmath.log`, `pow_logf_probe.c`, `maths_rows.txt`
-for sections 3 and 4).
+windows), phase 3e-8 degrees, band difference 0.00 dB.
 
 ## 3. Kernel accuracy and the limits
 
-`harness/inexact/kernel_err.c` (built by `build_owl_hostmath.sh`) evaluates, for each object the operator measured
+`harness/inexact/kernel_err.c` (built by `build_owl_hostmath.sh`) evaluates, for each object measured on the pedal
 on the pedal, Pd 0.56-5's formula (`src/d_math.c`, `src/x_vexp_fun.c` at f009fd8d) at 2^22 inputs of its domain
 against Pd's double expression unrounded ("libm double"):
 
@@ -105,7 +103,7 @@ amplitude output.
 | `expr~ pow($v1, 1.5)` ([1e-6, 1]) | 5.2e-7 dB | 1.9e-3 dB, rel 2.18e-4 | 0.072 dB, rel 8.2e-3 | = pd |
 | `expr~ sin($v1)` ([-pi, pi]) | 3.0e-8 abs | 1.9e-5 abs | 1.9e-5 abs (no table) | 3.3e-8 abs |
 
-Against the operator's pedal measurement (OWL Genius, `--target=thumbv7em-none-eabihf -O2` pdlang mode with the libm
+Against the pedal measurement (OWL Genius, `--target=thumbv7em-none-eabihf -O2` pdlang mode with the libm
 calls renamed to OwlProgram's kernels): mtof~ 0.303 cents (0.30 measured), ftom~ 0.0534 cents (0.05),
 exp / dbtorms~ relative 1.75e-4 (1.7e-4), fallback mtof~ 9.39 (9.4) and ftom~ 3.38 cents (3.4), relative 5.4e-3
 (5.4e-3): all within 10%. `pow` is 2.18e-4, 28% above 1.7e-4: on the device `fast_powf`'s inner `logf` is itself
@@ -239,8 +237,7 @@ measures hold over the render: the magnitude-spectrum SER (section 2; FmPerc 20-
 modulator's) and the loud bands' level difference. They are what a regression breaks; the SER limits stay, as a
 bound for this render length and these events only.
 
-The negative control (the loop repo's `evidence/cycle200/`, w3-tolgate: `negctl1_<spec>_<perturbation>.log`, and
-`README.md` for the rest of 4.3 and 4.4): the leg on the committed limits with the
+The negative control: the leg on the committed limits with the
 fallback tables (`--owl-tables fallback`: exp / pow / log errors about 30 times the firmware tables', section 3)
 and with every kernel's error times 10 (`--err-scale 10`). Every library and FM row of the three specs FAILs at
 least one of the two on a phase-free measure, magnitude SER, cents or loud bands (e.g. pdlang+fmath=host
@@ -276,8 +273,6 @@ with `--libm exp` the right channel renders identically. The left channel's wors
 (2.2), SER -6 dB; both controls FAIL every `+fmath=host` spec on the magnitude SER and the loud bands (pdlang mode:
 fallback tables 4.91 / 6.13 dB and 10.4 dB, x10 10.3 / 15.5 dB and 3.53 dB; hvcc mode 5.07 / 2.58 and 10.6 / 15.5
 dB). The single-only specs' line (SER 49, magnitude SER 76) holds the binary32 change (56.5 / 82.6 dB measured).
-Evidence: `.10km/evidence/cycle301-worker3-wk1x6ihn/` (`diag/` the frequencies, `limits/` the proposing and
-control runs).
 
 Fascination_II and TralfamadorianDelay (gate rows of `harness/plib/gate-patches.txt`) have a line in all seven specs,
 from `leg.py --write-patch-limits` at pdlang 9f4b25a5 by the same rule. Their measures and the negative control
@@ -300,8 +295,6 @@ from `leg.py --write-patch-limits` at pdlang 9f4b25a5 by the same rule. Their me
 
 TralfamadorianDelay's trace differs from the reference's under every `+fmath=host` spec (a host send of a pow / exp
 result, `CV_OUT_2`, at its fourth line): the leg reports a trace difference and never judges it (section 4).
-Evidence: `.10km/evidence/cycle311-worker3-ci93p788/` (`limits/` the proposing runs, `negctl/` the control runs,
-`hvcc_fascII_firstdiff.txt` the frames hvcc mode's import moves, `inexact-gate.log` the gate).
 
 `-fprecision=single`. The four pd-mode specs, `pdlang+fprecision=single`, `libpd+fprecision=single` and both with
 `+fmath=host`, have lines of their own, by the same rule, from `leg.py --write-patch-limits` at pdlang c43594a3
@@ -331,11 +324,8 @@ REPORT_ONLY row), and `leg.py --gate` passes each. The probes are held to the `s
   mode also Flanjoe, PD_Phaser and Granular_Delay); their lines hold the precision change, as without
   `+fmath=host`.
 
-Evidence: the loop repo's `evidence/cycle201/` (w1-precgate: `first/` the proposing run, `negctl/` the control and
-`negtab.txt` its per-row table, `gate/` the seven specs under `--gate`, `objdiff.log` the objects the flag moves).
-
 References, in order of arrival: (1) the default build's render, native (this leg); (2) the pedal's own render of
-the same build (D6: the operator runs it); (3) OwlProgram's mainline-hvcc build of the patch, the device's current
+the same build (run on the pedal); (3) OwlProgram's mainline-hvcc build of the patch, the device's current
 maths (hvcc mode with OwlProgram's `-ffast-math` macros), compared with `hvcc+fmath=host`.
 
 ### 4.4 hvcc mode's vcf~ under `-fmath=host`
@@ -348,7 +338,7 @@ fall to 0.0002-0.0009 cents (SER 92-99 dB) and grstlzr, Jet_Engine, ACID_Grooveb
 identically. So control `mtof` through `pdlang_powf` explains most of Filtremolo's error and none of the 11-cent
 rows, and `cosf` explains the rest; windows near silence are ruled out by the probe below.
 
-The `cosf` is hvcc's `vcf~.pd` (hvcc mode keeps hvcc's graph, C3): the pole's cosine comes from `cos~` of the centre
+The `cosf` is hvcc's `vcf~.pd` (hvcc mode keeps hvcc's graph): the pole's cosine comes from `cos~` of the centre
 and its sine from `sqrt~(1 - cos^2)`, so an absolute cosine error `dc` moves the pole angle `w` (radians per
 sample) by `dc / sin w`, a relative error `dc / (w sin w)`: about `1731 dc / w^2` cents. arm_cos_f32 (CMSIS-DSP's
 512-point table with linear interpolation) errs by up to 1.9e-5, so the resonance moves by 46 cents at 100 Hz,
@@ -426,7 +416,7 @@ structure, Pd's double logical time). `pdlang` mode with the flag also keeps its
   `expr~` / `expr` double subtrees; probes.
 - S6. The census: every `__aeabi_d*` call site per object over the corpus, the library and FascinationMachine
   (thumbv7em `llvm-objdump`) in the default and the `fprecision=single` build, each traced to its object and
-  rate; the operator's pedal re-measure (D16).
+  rate; the pedal re-measure.
 
 Status. S2 is done: the driver parses `-fprecision=` (last one wins) and refuses as 5.1 says;
 `pdlang_front::pdparse::Precision` rides on the patch as `compat` does, and
@@ -464,8 +454,6 @@ symbols (`nm -u`) / relocations against them (`llvm-objdump -r`) per probe, with
 
 Under the flag `pdlang_process` calls no `__aeabi_d*` function; the two left (`__aeabi_ddiv`, `__aeabi_d2f`) are
 `pdlang_init`'s, once per init. The calls are `expf` / `logf` (`pdlang_expf` / `pdlang_logf` with `-fmath=host`).
-Evidence: the loop repo's `evidence/cycle199/w2-precflag/` (the irdiff logs, `precision_run.log`, `arm_perfn.log`,
-`single_sweep.c` / `.tsv`).
 
 S3's control half and S5 are done. Under the flag the pd modes compute in binary32: control mtof .. rmstodb
 (`queue_gen.rs` `pd_acoustic`: the signal objects' `pd_acoustic_single_f32`, x_acoustics.c's forms being
@@ -518,10 +506,9 @@ env~ in `pdlang_init` + `pdlang_process`):
 | ppreccl_sigexpr | 2 / 8 (6) | 2 / 2 (0) | 2 / 8 (6) | 2 / 2 (0) |
 
 What is left under the flag is time: in pdlang mode `pdlang_init`'s 12 (the sample rate's clock constants) and
-the host message input's one (its queueing, measured in ABI 1's `pdlang_send_message`, now `pdlang_q_push`); in libpd mode as well the queue's insert at a double Pd time (`pdlang_q_ins`, 7), the
+the host message input's one (its queueing, `pdlang_q_push`); in libpd mode as well the queue's insert at a double Pd time (`pdlang_q_ins`, 7), the
 metro's re-arm (`pdlang_q_p0`, 2) and `pdlang_process`'s tick clock (3); `line`'s 20 / 81 are its times (`pl_since`
-per tick, the done test, the re-arm's rounding up, the two conversions to float). Evidence: the loop repo's
-`evidence/cycle200/w1-precctl/` (`precision_ctl_run.log`, `ctl_kernel_err.c` / `.tsv`, the irdiff logs).
+per tick, the done test, the re-arm's rounding up, the two conversions to float).
 
 S4 is done. Under the flag, in both pd modes: `vd~` / `delread4~` take the binary32 interpolation (`PdVd::float`,
 `vd-float`'s kernel) in libpd mode too, and Pd's `x_sr = s_sr * 0.001` of `vd~` and `delread~` (`delay.rs`
@@ -584,9 +571,7 @@ Under the flag pdlang mode's `pdlang_process` calls no `__aeabi_d*` function. Wh
 queue's `pdlang_q_ins` / `pdlang_q_p0` in a probe with messages), `pdlang_init`'s double sample rate, and pdlang mode's
 sample clock at init. Not in section 5.2's table and left double: `lop~`'s `x_conversion = (2 * 3.14159) / sr`
 (`eval.rs` `pd_lop_conv`, once per init); nor is `x_sr`'s product (pprecds_vd's `__aeabi_dmul` and two
-relocations in `pdlang_init`, the default build's). Evidence: the loop repo's `evidence/cycle200/w2-precdsp/`
-(`precision_dsp_run.sh` / `.log`, `dsp_kernel_err.c` / `.tsv`, the irdiff logs) and, for `x_sr` and the vd~ row,
-`evidence/cycle201/` (w1-precgate: the same files re-run, `irdiff_libpd.log`, `irdiff_pdlang.log`).
+relocations in `pdlang_init`, the default build's).
 
 S6 is done (on project master 3e309732, where vd~ / delread~'s `x_sr` was still the float product; the double
 product in `pdlang_init` above adds at most `pdlang_init` relocations to the rows with a vd~ / delread~):
@@ -601,7 +586,7 @@ time is left (the queue's tick time, `queue_init.rs` `emit_queue_delivery_pd`, a
 times, `random`'s range, delay and pipe times, the queue's insert and the host message input's queueing (`pdlang_q_push`; the third kind),
 `line~`'s `(float) sr` per message and osc~ / phasor~'s `1. / sr` per frequency message (both a value fixed at init,
 recomputed). The tables, the attribution method and the pedal re-measure list are in `docs/OWL-PROFILING.md`
-section 9; evidence: the loop repo's `evidence/cycle201/w4-aeabi/`.
+section 9.
 
 The tolerance leg gates the four pd-mode `fprecision=single` specs (section 4.3). Left: the pedal's own numbers for
 the flag (`docs/OWL-PROFILING.md` 9.4).

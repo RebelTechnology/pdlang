@@ -1,7 +1,6 @@
-# DESIGN — hvcc's control layer for loadbang-driven patches (cycle 33, task 33.3, R26)
+# DESIGN — hvcc's control layer for loadbang-driven patches
 
-Status: design + executable model (cycle 33); **implemented in cycle 35 (section 8)**; cycle 36 additions in section 9. Model: `harness/control_model.py` (deleted with the `ci/run.sh model` tier; readable as `git show 3539ec72:harness/control_model.py`).
-Evidence: `35ea9b65:harness/evidence/control-model-cycle33.txt` (+ `control-model/`).
+Status: design and executable model; implemented (section 8), with the additions of section 9. Model: `harness/control_model.py` (deleted with the `ci/run.sh model` tier; readable as `git show 3539ec72:harness/control_model.py`).
 Paths are under `upstream/hvcc/hvcc/`; `static/` = `generators/ir2c/static/`. All on the `HV_SIMD_NONE`
 build both oracles use (`harness.py`, `emcc_oracle.py`), so `HV_N_SIMD = 1`.
 
@@ -65,7 +64,7 @@ enters at runtime, so the control layer is a pure function of **(patch, sr)**:
   dispatch makes block size invisible. E.g. test-line @48k: `(0, [0])`, `(0, [1 2000])`, `(24000, [1 500])`,
   `(36000, [1])`; @44.1k: 0, 0, 22050, 33075.
 - It is an **event list, not a closed form**: offsets are `Σ ms2samples(d_i)` along the `del` chain (double math, sr
-  dependent → computed in `pdlang_init(ctx, sr)` exactly like the cycle-32 delay sizing; compile-time only for a fixed
+  dependent → computed in `pdlang_init(ctx, sr)` exactly like the delay sizing (`docs/DESIGN-delay.md`); compile-time only for a fixed
   sr); the message *operands* are compile-time float32 literals; the line~ *slope* is runtime arithmetic on the
   accumulated `x` at the event sample (cheap, done by the event's state update — no queue).
 - Equal-`ts` order: synchronous events of one instant first, in depth-first order; then queued events by insertion
@@ -73,7 +72,7 @@ enters at runtime, so the control layer is a pure function of **(patch, sr)**:
   the compile-time depth-first order, so the order of a tie is sr-independent. Deeper chains (a `del` triggered by
   another `del`, probe p2) are still deterministic but their tie order depends on the parent's rank at the runtime sr.
 
-## 4. Minimal pdlang machinery (for cycle 34)
+## 4. Minimal pdlang machinery
 
 1. **Front end**: parse `#X msg`, `loadbang`, `t`, `del` into a control graph; at compile time walk it from the loadbang
    bang (depth-first, `t` right-to-left, `del` clear/set/schedule) into a static list of events
@@ -88,12 +87,12 @@ enters at runtime, so the control layer is a pure function of **(patch, sr)**:
    variant (run the vector loop up to the next `ev_ts`) is an optimisation for later; bit-identical either way.
 5. Every op in hvcc's type and order (float32 `(v - x) / (float)n`, IEEE inf/NaN on `0 ms`, `(int)` truncations).
 
-**ctx ABI impact: additive only** (D48/D62 precedent): the new cells are allocated only in patches that reach a
+**ctx ABI impact: additive only**: the new cells are allocated only in patches that reach a
 `line~`/message-driven `phasor~`, appended as new groups after the existing layout; patches without control keep a
 byte-identical IR and the same `pdlang_ctx_size()`. `now` wraps at 2^32 samples (~24.8 h at 48 kHz) exactly like hvcc's
 `hv_uint32_t` timestamps. `pdlang_render` (alloca path) gets the same cells as allocas.
 
-## 5. Out of a static schedule (hard errors in cycle 34)
+## 5. Out of a static schedule
 
 Runtime input (`hv_sendMessageToReceiver`, `r` from the host, `bng`/GUI with inputs, `adc~`, parameters); control that
 reads signal (`env~`, `snapshot~`, `threshold~`, `bang~`); control OUT (`print`, `s` to the host); tables (`table`,
@@ -110,30 +109,16 @@ unverified); deeper `del` chains with possible ties (until modelled, see §3).
   block-quantised for host input — irrelevant to loadbang graphs, not exercised.
 - Control fan-out order, multiple loadbangs (`priority` arg), `$0`, symbol atoms, `del` time units (`del 1 2 msec`):
   not verified. `__HV_DELAY_MAX_MESSAGES` overflow: not exercised.
-- ARM/Cortex-M hvcc build of these patches: not run this cycle (the model is target-independent; float32 ops only).
+- ARM/Cortex-M hvcc build of these patches: not run (the model is target-independent; float32 ops only).
 
-## 7. Proposed cycle-34 task (one worker, owns `src/`)
+## 7. Proposed task
 
-**Task: lower `line~` + `phasor~` frequency/phase inlets driven by a static loadbang event schedule.** Parse `msg`
-(floats, `$N`, `stop`), `loadbang`, `t a/b/f`, `del <ms>` (left float / right inlet), build the event table at compile
-time, offsets in `pdlang_init`, per-sample application in render + ctx on three targets; hard errors for §5.
+The task that built the static schedule; what it built is section 8.
 
-**Definition of Done:**
-- [ ] Verbatim `test-line.pd`, `test-phasor-signal.pd`, `test-phasor-control.pd` at ≥ 3 geometries (incl. 44100/37 and
-      a bs-1 row): native render + ctx 0 differing vs native hvcc; wasm render + ctx 0 differing vs emcc; ARM emit +
-      hard-float link (0 `.f64` in the per-sample loop; f64 only in `pdlang_init`'s ms→samples); fma == hvcc; 0 fast-math.
-- [ ] The 7 probes in `harness/testdata/control-model/` (or a stated, hard-erroring subset, e.g. p2's depth-2
-      chain) × the same geometries, same bar; and pdlang == `harness/control_model.py` on every row.
-- [ ] Discrimination: a `del` +1-sample and a `t`-order mutant of pdlang's output differ (< 90 dB) on ≥ 2 probes.
-- [ ] Hard errors of §5 unit-tested; ctx layout additive (every pre-existing anchor's IR byte-identical, `--compare-bin`
-      corpus all identical); `docs/STATE-ABI.md` updated; `ci/run.sh full` + `sweep` EXIT 0.
-- [ ] No runtime message queue, no host message input, no public CLI change.
-
-## 8. Implemented (cycle 35, task 35.1) — what landed, what still hard-errors
+## 8. Implemented — what landed, what still hard-errors
 
 `crates/pdlang-control/src/control/` (compile-time schedule) + `crates/pdlang-codegen/src/lower/` (`CtlRt`, `build_ctl_rt`,
-`emit_rt_ops`, `Signal::Ctl`, `Signal::PhasorSig`); layout in `docs/STATE-ABI.md` (cycle 35).
-Evidence: `35ea9b65:harness/evidence/line-cycle35.txt`.
+`emit_rt_ops`, `Signal::Ctl`, `Signal::PhasorSig`); layout in `docs/STATE-ABI.md`.
 
 - **Front end.** `pdparse` keeps a `msg` record's body tokens (`Node::body`). `ControlPlan::build`
   engages only for a patch with `msg` / `loadbang` / `t` / `trigger` / `del` / `delay` / `bng` / `line~`
@@ -168,21 +153,19 @@ Evidence: `35ea9b65:harness/evidence/line-cycle35.txt`.
   (self-retriggering / re-armed by a later `del`), `del` time units, `line~` creation args, `t` casts
   other than a/b/f, messages into a signal-rate `phasor~`'s frequency inlet, a signal into `line~` or
   a `phasor~` phase inlet, more than 64 scheduled bangs. (A phase that wraps to exactly 1.0, C UB, was refused here too;
-  hvcc mode now lowers it as phase 0, docs/HVCC-SCOPE.md "Phase messages".)
-- **Not changed:** `dac~` channel args are still ignored (inlet k = output channel k); a `dac~ 1`
-  patch renders hvcc's channel 0 on pdlang's L with R = +0.0 (the shims are fixed stereo). The SIMD
-  hvcc variants (section 6) remain unmodelled.
+  hvcc mode lowers it as phase 0, docs/HVCC-SCOPE.md "Phase messages".)
+- **Not modelled:** the SIMD hvcc variants (section 6). `dac~` channel args: section 9.
 
-## 9. Implemented (cycle 36, task 36.1) — `dac~` channel args + `sig~` / `osc~` messages
+## 9. Implemented — `dac~` channel args + `sig~` / `osc~` messages
 
-Evidence: `35ea9b65:harness/evidence/dacargs-cycle36.txt` (+ `dacargs/`). Layout: `docs/STATE-ABI.md` (cycle 36).
+Layout: `docs/STATE-ABI.md`.
 
-- **`dac~` args (B24).** hvcc: `PdAudioIoObject.py:47-51` (args parsed with `int()`; none = `[1, 2]`),
+- **`dac~` args.** hvcc: `PdAudioIoObject.py:47-51` (args parsed with `int()`; none = `[1, 2]`),
   `HLangDac.py:37` (one inlet per arg), `HLangDac.py:46-50` (inlet i → one `__add~f` into output buffer
   `args[i] - 1`, only for a connected inlet), `HeavyGraph.py:198-202,894` (`numOutputBuffers = max(channels)`).
   Generated C confirmed: `dac~ 2` → 2 buffers, `O0` only zeroed, inlet 0 added into `O1`; `dac~ 2 1` →
   inlet 0 into `O1`, inlet 1 into `O0`. pdlang (`lower::dac_channel_map`) feeds L / R from the inlet whose
-  arg is 1 / 2, keeping the cycle-34 `s + 0.0f` accumulation and the cascade fan-in order of that inlet.
+  arg is 1 / 2, keeping the `s + 0.0f` accumulation and the cascade fan-in order of that inlet.
   The no-arg, `dac~ 1` and `dac~ 1 2` maps are the identity (IR byte-identical). Several inlets on one
   channel (`dac~ 1 1`) each add into it, in every mode. hvcc mode: hard errors for a channel outside 1..2,
   a non-integer arg (`2.0`, `left`: hvcc's `int()` refuses them too), and an edge into an inlet the args do
@@ -203,19 +186,18 @@ Evidence: `35ea9b65:harness/evidence/dacargs-cycle36.txt` (+ `dacargs/`). Layout
 - **`osc~` messages.** hvcc: `libs/pd/osc~.pd` (inlet 0 `-~>` → `@hv_obj phasor $1` inlet 0, inlet `phase`
   → its inlet 1; with no signal on inlet 0 it is `__phasor_k~f`), `HvSignalPhasor.c:60-79`
   (`step.s = (hv_int32_t)(f * (2^32 / sr))`, f32 × double), `:117-141` (phase: wrap in float to [0, 1],
-  `(hv_uint32_t)(p * 2^32)`). So an osc~ message is exactly the cycle-35 control `phasor~` op
+  `(hv_uint32_t)(p * 2^32)`). So an osc~ message is exactly the control `phasor~` op of section 8
   (`CtlOp::PhasorFreq` / `PhasorPhase`) on the osc~'s phase slot, and its output is the unchanged osc~
-  kernel with the increment read from a mutable cell. Hard errors: a SIGNAL into either osc~ inlet (was
-  silently ignored before cycle 36), any other incoming edge on a non-schedule osc~, a message into
+  kernel with the increment read from a mutable cell. Hard errors: a SIGNAL into either osc~ inlet, any other incoming edge on a non-schedule osc~, a message into
   sig~ inlet ≥ 1 / osc~ inlet ≥ 2, a message-driven sig~ with a non-numeric / multi creation arg (and then an
-  osc~ phase that wraps to exactly 1.0, C UB, which hvcc mode now lowers as phase 0: docs/HVCC-SCOPE.md "Phase messages").
+  osc~ phase that wraps to exactly 1.0, C UB, which hvcc mode lowers as phase 0: docs/HVCC-SCOPE.md "Phase messages").
 - **Measured:** 5 dac~ probes + 7 sig~/osc~ probes × 48000/480/100, 44100/37/300, 48000/1/3000,
   96000/64/500, ctx partition 1,7,64,480,13: 48/48 rows inf / 0 differing (native render + ctx vs native
   hvcc, wasm render + ctx vs emcc), fma == hvcc, 0 fast-math, ARM link OK, 0 `.f64`; 2 `dac~ 1` mono
   probes × 4 geometries `VERBATIM EXACT` (R all +0.0). Mutants: dac~ args ignored fails 5 probes (20
   rows); osc~ frequency message dropped fails 5 probes (20 rows).
 - **Unchanged / still open:** a signal-rate osc~ or sig~ input, runtime messages, more than 2 output
-  channels. Found, NOT fixed (out of this task): a constant `osc~` arg that is not exactly representable in
+  channels. Not fixed: a constant `osc~` arg that is not exactly representable in
   f32 (e.g. `osc~ 440.1`) uses the f64 arg for its increment while hvcc uses the `440.1f` literal —
-  90.85 dB, 47 723 / 96 000 differing samples (`dacargs/f1_osc_fracarg_finding.txt`); a
+  90.85 dB, 47 723 / 96 000 differing samples; a
   message-driven osc~ starts from the same arg increment, so the same applies to its initial frequency.

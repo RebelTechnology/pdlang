@@ -1,8 +1,8 @@
-# DESIGN — delay lines (`delwrite~` / `delread~`), cycle 31 (R25)
+# DESIGN — delay lines (`delwrite~` / `delread~`)
 
-Status: **design + proven model, no compiler code.** Model: `harness/delay_model.py` (deleted with the `ci/run.sh
-model` tier; readable as `git show 3539ec72:harness/delay_model.py`); evidence:
-`35ea9b65:harness/evidence/delay-model-cycle31.txt` (+ `delay-model-cycle31/`). All hvcc paths below are under
+Status: the design and its proven model (sections 1-6), and the lowering as built (sections 8-14). Model:
+`harness/delay_model.py` (deleted with the `ci/run.sh model` tier; readable as `git show 3539ec72:harness/delay_model.py`).
+All hvcc paths below are under
 `../owl-hvcc-migration/upstream/hvcc/hvcc/`; `gen:` = the seed-pinned generated `Heavy_heavy.cpp` of the verbatim
 `tests/pd/signal/test-delwrite.pd` (`harness.hvcc_generate_c(pd, dir, 1)`, sha256 prefix `a16d9930e0914aeb`).
 Scope: the HV_SIMD_NONE build (HV_N_SIMD = 1, `generators/ir2c/static/HvUtils.h:109`), which is what both oracles
@@ -94,7 +94,7 @@ no float op beyond the init chain, so 0 fast-math and fma count trivially == hvc
 Today `pdlang_ctx_size(void)` has no `sr` (`docs/STATE-ABI.md:13`). Buffer bytes = `4·(size + HV_N_SIMD)` with
 `size ∝ sr` (this patch: 11 264 B @ 48 kHz, 10 352 B @ 44.1 kHz, 22 524 B @ 96 kHz, 5 180 B @ 22.05 kHz).
 - **Option A (recommended):** compile-time capacity for a declared max sr. New flag `-fmax-sample-rate=<hz>`
-  (clang-style; default 48000 for thumbv7em/OWL — OWL runs at 48 kHz — and 96000 for native/wasm, Curator to pick).
+  (clang-style; default 48000 for thumbv7em/OWL — OWL runs at 48 kHz — and 96000 for native/wasm).
   `pdlang_ctx_size()` keeps its signature and returns the size at max-sr (capacity is monotone in sr, so any
   `sr ≤ max` fits). `pdlang_init` stores the real `size`. Additive: no existing symbol changes; patches without
   delays are byte-identical (no new slots). Add `int32_t pdlang_ctx_max_sr(void)` so hosts can check.
@@ -104,7 +104,7 @@ Today `pdlang_ctx_size(void)` has no `sr` (`docs/STATE-ABI.md:13`). Buffer bytes
   needs an init-time capacity check (`pdlang_init` would need the byte count: another additive entry point).
   Recommend A now, B later if a host needs > max-sr without recompiling.
 - `pdlang_render(out, sr, bs, nblk)` (render path) allocates the same buffer on its own stack/static: capacity at
-  max-sr too (R23 alloca note applies: prefer a static/ctx buffer over an alloca of ~11 KB on Cortex-M).
+  max-sr too (prefer a static/ctx buffer over an alloca of ~11 KB on Cortex-M).
 
 ## 6. `vd~` / `delread4~` delta (from `libs/pd/vd~.pd`, not modelled)
 
@@ -114,26 +114,18 @@ wrap into the table with `__lt~f`/`__and~f`/`+~` (l.23-30), `__cast~fi` (l.34), 
 int casts, and the **mirror** slot (the i+1 read at `size` hits `buf[size]`, which is why hvcc mirrors). Exact
 min/max clamps, the HV_N_SIMD minimum and interpolation formula are unknown until its C is read like §1.
 
-## 7. Proposed cycle-32 task (for the Curator)
+## 7. Proposed task
 
-**32.x `delwrite~` / `delread~` (fixed delay, no inlet messages), Option A.** Lower both to §4's ring buffer;
-init chain in float32 exactly as §1; `-fmax-sample-rate` + `pdlang_ctx_max_sr()` additive; render + ctx, native +
-wasm32 + thumbv7em. Hard errors: any message into `delread~`'s inlet, `delread~` ms > `delwrite~` ms, a `delread~`
-whose table has no `delwrite~`, two `delwrite~` on one table, `vd~`/`delread4~`.
-**DoD:** verbatim `test-delwrite.pd` + ≥ 6 fresh probes (incl. the `trunc(D)==size` quirk, a 1-sample table,
-read < write ms, two readers on one table, a reader BEFORE the writer in signal order, sr 44.1/96 kHz): native
-render+ctx 0 differing vs native hvcc, wasm 0 differing vs the emcc oracle, `harness/delay_model.py` closed form
-agrees; ARM emit + hard-float link; 0 fast-math; ctx size == 4·(size_at_max_sr+1) + heads (pasted); 47 anchors
-`.ll`+`.o` byte-identical vs master; `ci/run.sh full` EXIT 0; `docs/STATE-ABI.md` updated additively.
+The task that built the hvcc-mode delay lines of sections 1-5.
 
-## 8. Cycle 96 (w2-delsr, B15): cascaded lines at the root, and `s~` / `r~` / `throw~` / `catch~` beside delay lines
+## 8. Cascaded lines at the root, and `s~` / `r~` / `throw~` / `catch~` beside delay lines
 
-Quotes: `35ea9b65:harness/evidence/delsr-cycle96/hvcc_quotes96.txt` (VS01-VS22). Own rows: `harness/forms/sweep-rows-delsr.txt` (28 rows,
+Own rows: `harness/forms/sweep-rows-delsr.txt` (28 rows,
 all inf native + wasm). Tests: `lower/delsr_tests.rs`.
 
-**Cascaded lines.** The cycle-95 fallback in `DelayPlan::build` (a cascade or cross-coupling the cycle-32 rules refuse is ordered by
-`hv_delay_seq`, hvcc's per-graph order) is no longer gated on a fan-in `delwrite~`; the two assertions that pinned plain cascades as
-refusals (`tests::delay_hard_errors`, `tests::vd_hard_errors`) assert the lowered shapes.
+**Cascaded lines.** The fallback in `DelayPlan::build` (a cascade or cross-coupling the rules of sections 1-5 refuse
+is ordered by `hv_delay_seq`, hvcc's per-graph order) is not gated on a fan-in `delwrite~`; `tests::delay_hard_errors`
+and `tests::vd_hard_errors` assert the lowered shapes.
 
 **What decides the order of a var against a delay line.** In one graph's dict hvcc has (VS06 VS07 VS18-VS20): every KEPT object in
 object order (the `delwrite~` / `delread~` / `vd~` graph instances among them), then the `__var~f` / `__varwrite~f` / `__varread~f`
@@ -161,17 +153,15 @@ VS16 VS17). `order_signal_objects` walks the LEAVES in dict order, each with its
 **Cascade + root `s~` / `r~`.** `DelayPlan::build_in(.., force_hv)` accepts root-level `s~` / `r~` / `throw~` / `catch~` when no delay
 line is inside a sub-patch (rows ds13 ds19-ds22). **Refused, with their cause:** a delay-line object in the input chain of an `s~` in a
 patch with cascaded lines (not proven: in the per-graph emission each read is evaluated at its place in the sequence and nothing
-orders it against the `s~`'s input; no hvcc row was run for the lowered shape; corpus-errors `herr96_ds14_*`); a delay line inside a sub-patch with an `s~` / `r~` at the root was refused too, and is now compiled in hvcc mode
-(section 13; ds24 is a corpus row);
-the cycle-71 sub-patch rules are unchanged (rows ds12 ds23 already lowered on master).
+orders it against the `s~`'s input; no hvcc row was run for the lowered shape; corpus-errors `herr96_ds14_*`); a delay line inside a sub-patch with an `s~` / `r~` at the root
+is compiled in hvcc mode (section 13; ds24 is a corpus row); the sub-patch rules lower rows ds12 ds23.
 
-## 9. Cycle 105 (w3-delread, B105 step 4): `delread~` under `-fcompat=libpd`
+## 9. `delread~` under `-fcompat=libpd`
 
 Under `-fcompat=libpd` (`patch.compat`, `docs/DESIGN-compat.md`) `delread~` follows Pd 0.56-5 (pure-data `f009fd8d`,
-`src/d_delay.c`, `src/d_ugen.c`). hvcc mode (the default) is unchanged: its IR equals master's on 71 rows
-(`35ea9b65:harness/evidence/pddelay-cycle105/irdiff-summary.hook.txt`). Code: `crates/pdlang-codegen/src/lower/delay.rs` (`pd_*`,
-`PdRead`, `DelayTable::pd`); the init IR is called from `build.rs` by `35ea9b65:harness/evidence/pddelay-cycle105/build-rs-hook.patch`,
-which also sets `PD_DELAY_LOWERED = true`. Until that patch is applied, libpd mode keeps hvcc's delay rules.
+`src/d_delay.c`, `src/d_ugen.c`). hvcc mode is unaffected. Code: `crates/pdlang-codegen/src/lower/delay.rs` (`pd_*`,
+`PdRead`, `DelayTable::pd`); the init IR is called from `build.rs`, and `PD_DELAY_LOWERED` (`delay.rs`, true) turns
+the rule on in the pd modes.
 
 **The rule.** With `n` = 64 (the root block):
 - Line length `c_n = round_up4(max(1, (int)(ms * sr * 0.001f))) + n` (`sigdelwrite_update`, `d_delay.c:41-44`, float32).
@@ -212,7 +202,7 @@ does. On thumbv7em that is `__aeabi_f2d` / `__aeabi_dmul` / `__aeabi_d2f` at ini
 line too, Pd's `sigvd_perform` over the guarded ring of section 14.
 Delay-time messages into `delread~`: section 10.
 
-**Measured** (`35ea9b65:harness/evidence/pddelay-cycle105/RESULTS.md`): inf dB against libpd on 16 probes × 2 rates (19 /
+**Measured**: inf dB against libpd on 16 probes × 2 rates (19 /
 19.99 / 20 / 0 ms in both orders, j103e 10.011 ms, two readers, feedback, longer, negative). The missing-argument form is
 unit-tested only: `pdref.py` needs an hvcc render, and hvcc refuses that patch. The corpus `delread~` rows
 with `phasor~` sources score >= 107 dB, 12 of 15 at inf; the other 3 are limited by `lop~` / `bp~`.
@@ -307,8 +297,8 @@ capacity 256 full: message dropped` (the cap in force; the compiled queue, `lowe
     into a full pool is dropped and posts `pipe: pending capacity 256 full: message dropped` once)
 
 A delay a rule bounds keeps its proven pool and no warning. The cap is the last resort (`build_queue`): the queue is
-first built as before, with the receives that have an in-patch sender as host receivers and then without them (the
-cycle-94 fallback); only when both refuse is it built again, the same two ways, with the cap allowed. So no patch that
+first built as before, with the receives that have an in-patch sender as host receivers and then without them;
+only when both refuse is it built again, the same two ways, with the cap allowed. So no patch that
 built before changes (FascinationMachine II keeps its plan without those host receivers rather than capping two
 `pipe`s; unit test `a_plan_without_host_receivers_wins_over_a_capped_pool`). Still refused, with their texts: a flushed delay no rule
 bounds (a flush dispatches every pending message, so a drop would change what it sends:
@@ -395,7 +385,7 @@ comparisons, on 845 rows, every one a plan with a delay (`dev queue-diag`: `dela
 those 845 rows with the base and the pool's binary: the same dB and trace columns on every row, in both pd modes.
 
 Through the flag (`--max-pending-messages=<n>`, one release build of the flag's branch, the base 893e1ff8 for no flag;
-the same patch, mode, targets and timing; the loop's `evidence/cycle297/`, `measure.sh`), object bytes
+the same patch, mode, targets and timing), object bytes
 and compile seconds; the four capped boxes' warnings name the cap. No flag and `=64` (that build's default) are byte-identical to
 the base's objects on both targets. Within noise of the constant-edit pool column above:
 
@@ -407,33 +397,33 @@ the base's objects on both targets. Within noise of the constant-edit pool colum
 | 1024 | 50656 | 0.32 | 36804 | 0.32 |
 | 4096 | 50912 | 0.49 | 36844 | 0.49 |
 
-The default is 256 (the operator's OWL Genius run of TralfamadorianDelay overflowed 64 after about 3 s and not 256 in
+The default is 256 (an OWL Genius run of TralfamadorianDelay overflowed 64 after about 3 s and not 256 in
 30 s; docs/DESIGN-compat.md `delay-pool-cap`). With it, no flag and `=256` are byte-identical (native `-c` of
 `p299g_spray`, both pd modes, `cmp`), and `=64` is byte-identical to a build whose default was 64.
 
 **2. Order-free table readers.** A delay-line object inside a signal sub-patch takes the per-graph order model
 (`DelayPlan::build_hv_mode`), which does not place the signal send / receive / table classes (`HV_SEQ_OTHER_ORDER`). In
-the pd modes a `tabreceive~`, `tabread~`, `tabread4~` or `tabosc4~` there is now admitted when the patch has no
+the pd modes a `tabreceive~`, `tabread~`, `tabread4~` or `tabosc4~` there is admitted when the patch has no
 `tabwrite~` and no `tabsend~`: inside a DSP tick only the control side writes a table, between ticks, so where the reader
 runs against the delay lines cannot change what it reads (Pd's `tabreceive_perform` copies the array at its place in the
-DSP chain, `src/d_array.c`). Still refused with the cycle-66 text: the same patch with a signal table writer, every send /
+DSP chain, `src/d_array.c`). Still refused, with its refusal text: the same patch with a signal table writer, every send /
 receive / throw / catch there, and hvcc mode. Measured: the p301 rows (each reader beside an abstraction's delay line,
 `tabreceive~` inside it, two lines, a reader indexed by the delay read), inf dB and line-exact in both pd modes.
 
 **3. Root `$0` delay-line names.** The front end held the `$` arguments of `delwrite~` / `delread~` / `delread4~` / `vd~`
 raw in the ROOT file (`pdtree.rs` `DOLLAR_HELD`; an abstraction's are resolved), so `delay.rs` `delay_args` refused the
-`$`. In the pd modes the root's `$0` is now resolved like any other atom (Pd's `$0` is the canvas's, `canvas_realizedollar`);
+`$`. In the pd modes the root's `$0` is resolved like any other atom (Pd's `$0` is the canvas's, `canvas_realizedollar`);
 hvcc mode keeps the hold and its text (`corpus-errors` rows `herr32_e_dollar`, `herr33_h4_dollar`, hvcc mode only).
 Measured: the p300 rows (each reader class, a reader and a writer in an abstraction fed the root's `$0-d` as `$1`, the
 root's line beside an abstraction's own `$0-d` line, two lines, `d$0x`, a message-set delay, a root `$1-d` with no root
 argument), inf dB and line-exact. The root's other `$N` resolve by the same rule as every root atom (`0` past the
-arguments), so the hvcc-only rows' shapes now build in the pd modes (irdiff `lifted`: the forms probe f82_dw08, now `tests/patches/fbat/fbat-f82_dw08.pd`,
+arguments), so the hvcc-only rows' shapes build in the pd modes (irdiff `lifted`: the forms probe f82_dw08, `tests/patches/fbat/fbat-f82_dw08.pd`,
 `clamp-ctl-probes/herr/h4_dollar.pd`).
 
 **The irdiffs** (`--sel 'pipe|delwrite~|delread~|vd~'`, base 71ad976f): hvcc `differing-outside-new=0`; libpd and pdlang
 `--allow-lift` each `new-rows=28 differing-new=68 lifted=32 differing-outside-new=0`. The 32 lifted comparisons are 8
 patches x 4 kinds, the same in both pd modes: the two `$` names above (base: `delwrite~ (object 1) table name ... contains
-`$``), and six probes whose `pipe` no rule bounds, now capped with one warning each (base: `pipe` (object 8 / 13 / 17):
+`$``), and six probes whose `pipe` no rule bounds, capped with one warning each (base: `pipe` (object 8 / 13 / 17):
 the queue's 64-message text, or `metro` (object 2): "needs hvcc's run-time message queue ..." with the queue's pipe text):
 `fm11/probes/n75_tempo_pipe_ten_periods.pd`, `p75c_runtime_tempo_pipe_metro.pd`,
 `fm13/probes/n77_pipe_feeder_no_clear.pd`, `p77b_timer_del_pipe.pd`,
@@ -441,7 +431,7 @@ the queue's 64-message text, or `metro` (object 2): "needs hvcc's run-time messa
 
 **Step 4, the box outlet ranks: done in section 12.** `pd_writer_first` decides a reader's `zerodel` by Pd's DSP sort of
 the lowest common canvas. A sub-patch box is one object there, its signal outlets walked in outlet order (`ugen_doit`);
-the S5 flattening now keeps each signal `outlet~`'s outlet number (`Patch::outlet_ranks`), so a box's outlets are walked
+the S5 flattening keeps each signal `outlet~`'s outlet number (`Patch::outlet_ranks`), so a box's outlets are walked
 in that order instead of every order being tried (sprayloops' `delread~` node 3 saw 5 boxes, more than the 720 orders
 the old enumeration took). Then step 5: `pd ifft`'s `rifft~` and `tabreceive~` in a `block~ 512 4` region, and the
 `block~ 1` canvas whose `vd~` takes three control `inlet`s (docs/DESIGN-block-unit.md section 6: a live control object
@@ -465,7 +455,7 @@ class``. Section 12 moves both patches on.
 ## 12. Pd's DSP order in the pd modes, not hvcc's per-graph schedule; a sub-patch box's outlet ranks
 
 **The rule.** In libpd / pdlang mode the reference is Pd, so a check that asks whether pdlang can prove hvcc's per-graph
-signal schedule (B-OP3 S5: hvcc runs a sub-graph at its own place in its parent's signal order) does not apply there. Each
+signal schedule (S5: hvcc runs a sub-graph at its own place in its parent's signal order) does not apply there. Each
 shape takes Pd's own DSP sort (d_ugen.c `ugen_done_graph` / `ugen_doit`), which pdlang already models per canvas
 (`pd_dsp_order`, `pd_dsp_order_tab`, `pd_writer_first`); where Pd's order is still not known, the pd-mode refusal says
 so and names no hvcc schedule. In hvcc mode every refusal below keeps its text, except the first two shapes, which hvcc mode
@@ -549,7 +539,7 @@ row, never a silent pass.
   line-exact) and are in `harness/plib/gate-patches.txt`; their pd-mode IR is unchanged.
 
 **The outlet rank.** Pd walks a box's signal outlets in outlet order (`ugen_doit`), its outlets numbered by x with the
-later of equal x first in the pd modes (`canvas_resortoutlets`, the `lets` closure in `pdtree.rs`). The S5 flattening now
+later of equal x first in the pd modes (`canvas_resortoutlets`, the `lets` closure in `pdtree.rs`). The S5 flattening
 records each kept signal `outlet~`'s outlet number in `Patch::outlet_ranks` (filled with `canvases`, nested canvases
 included), and `pd_dsp_order_nested` / `pd_writer_first` sort a box's outlet groups by it (`rank_box_groups`). A
 control `outlet` counts in the numbering, as in Pd.
@@ -584,19 +574,16 @@ inlet's scalar (`CLASS_MAINSIGNALIN`), so the `lop~` is a source of the sort at 
 as `tabosc4~`'s scalar `sig~` is; counted as a Pd object created last, it sorted a `lop~ -> vd~` chain as if created last
 (the reader first where Pd runs the writer first).
 
-Measured (`harness/plibpd.py` via `ci/gate.sh plibpd`, both pd modes; the loop's
-`.10km/evidence/cycle312-worker3-uj0mxqfy/plibpd/`): the p349 rows (now `tests/cases/vanobj.mk`) are inf and
-line-exact vs libpd in both modes (before: the reader-first loops 22.84-35.94 dB, the `delread~` loop a compiler panic,
-p349l 7.30 dB; the writer-first loops and p349m inf); the OWL library row TralfamadorianDelay (four lines, each closed
-through `send~ FB-xx` / `receive~ FB-xx`) rises from -2.61 dB to 165.38 dB in both modes, not inf: from frame 5250 the
-renders differ by one f32 ulp (1.46e-11 at 1.6e-4, `plibpd.py --first-diff`), no longer by a sample's lag; its
-libpd-mode host-send stamps still differ, a separate cause in `queue_gen.rs`. A loop with a `*~` gain and a delay below 2 samples (`vd~`'s 1.00001
+Measured (`harness/plibpd.py` via `ci/gate.sh plibpd`, both pd modes): the p349 rows (`tests/cases/vanobj.mk`) are
+inf and line-exact vs libpd in both modes; the OWL library row TralfamadorianDelay (four lines, each closed
+through `send~ FB-xx` / `receive~ FB-xx`) is 165.38 dB in both modes, not inf: from frame 5250 the
+renders differ by one f32 ulp (1.46e-11 at 1.6e-4, `plibpd.py --first-diff`); its
+libpd-mode host-send stamps differ, a separate cause in `queue_gen.rs`. A loop with a `*~` gain and a delay below 2 samples (`vd~`'s 1.00001
 clamp, an inexact interpolation) is 388.73 dB, not inf, with the `send~` / `receive~` pair as with a direct edge.
-The `--all` irdiffs vs the base (release builds): hvcc mode identical; in both pd modes only the new rows and the four
-comparisons of `5d0d5ee1:harness/testdata/hpsig-cycle97/probes/hp97k_lop_vd_host.pd` (a host-fed `lop~ 20 -> vd~` created before its `delwrite~`) differ,
-that row rising from 64.58 dB vs libpd to inf (libpd mode) and 164.19 dB (pdlang mode, `vd-float` on its gliding delay).
+The row `hp97k_lop_vd_host.pd` (a host-fed `lop~ 20 -> vd~` created before its `delwrite~`) is inf vs libpd in
+libpd mode and 164.19 dB in pdlang mode (`vd-float` on its gliding delay).
 
-**Measured** (release build; the loop's `.10km/evidence/cycle288-worker1-eewurg7l/`):
+**Measured** (release build):
 - probes p304 (rows of `tests/cases/vanobj.mk`; 10 rows, refusals 1-3 and 5) and p305 (9 rows, box
   outlet ranks: writer on outlet 0 / 1, ties in x, nested boxes, three outlets, five boxes of three, a control outlet,
   three throws of one catch): the vanilla-object leg PASS, every row inf dB and line-exact vs libpd in both pd modes.
@@ -608,7 +595,7 @@ that row rising from 64.58 dB vs libpd to inf (libpd mode) and 164.19 dB (pdlang
   hvcc mode identical outside the new probe rows. In both pd modes 2 rows are lifted (`delsr` ds24,
   `fm7` e71b; inf dB vs libpd) and 12 rows that compiled before move: FascinationMachine I-V (inf dB vs libpd,
   IV up from 146.53 dB; for I / II / V the box outlet ranks together with the desugared-var placement move them), the six
-  cycle-70 nested `snapshot~` probes (the plan order; driven by a `metro` they stay line-exact vs libpd before and after)
+  nested `snapshot~` probes (the plan order; driven by a `metro` they stay line-exact vs libpd before and after)
   and `tests/cases/vanobj.mk`'s p294g (inf dB before and after).
 
 **The patches** (`harness/plibpd.py`, 94 x 512 frames, both pd modes):
@@ -620,9 +607,9 @@ that row rising from 64.58 dB vs libpd to inf (libpd mode) and 164.19 dB (pdlang
 | quadsine/quadsine.pd | inf dB (trace: Pd's 2 console posts only) | 154.05 dB |
 | EggBeater/grindy-lich.pd | inf dB | inf dB |
 
-sprayloops (the FFT corpus) now passes every delay-order check and stops at a blocker outside this change: `block~ (node
+sprayloops (the FFT corpus) passes every delay-order check and stops at a blocker outside this change: `block~ (node
 4194316) is a block unit, and a patch with a block unit does not build a signal -> control object yet` (`pd ifft`, `block~
-512 4`, beside the `env~` couplings `dev queue-diag --all` lists). clickstrings1 now passes its `tabreceive~` and stops at
+512 4`, beside the `env~` couplings `dev queue-diag --all` lists). clickstrings1 passes its `tabreceive~` and stops at
 `` `tabsend~` (node 2097190): inside a signal sub-patch, under -fcompat=libpd or pdlang: its place in Pd's DSP sort against
 the patch's signal table writers (`tabwrite~` / `tabsend~`) is not modelled for this class`` (a `tabsend~` in a plain
 sub-patch; lifting it also moves `lower/eval/tabsend_tests.rs`).
@@ -630,18 +617,18 @@ sub-patch; lifting it also moves `lower/eval/tabsend_tests.rs`).
 clickstrings1's run-time-queue blockers, both pd modes: its two `snapshot~` beside an `env~` and its root `until` (an
 unrolled loop past the depth cap) are lifted (docs/DESIGN-control-runtime.md section 87); `dev queue-diag --all` gives
 `queue: OK`. Its table writers beside the sub-patch delay lines (the root `tabwrite~ $0sample2`, `pd pvoclooprandom`'s
-`tabwrite~ $0-sample`, `pd pddocpvoc`'s two `tabsend~`) now build in Pd's order (above), and its first rows, both pd
+`tabwrite~ $0-sample`, `pd pddocpvoc`'s two `tabsend~`) build in Pd's order (above), and its first rows, both pd
 modes, are the `vd~` of each `block~ 1` resonator (`pd reson-a` ... `reson-d`) in a cut tick: docs/DESIGN-block-unit.md
 "`vd~` in a cut tick".
 
 **Other "order not modelled" refusals reachable in the pd modes, not treated here:** `hv_dac_order` (3+ connections adding
 into one output channel, called from `lower/build.rs` in every mode), and the cross-canvas name rules of
-`sub_graph_reads` that `pd_reads` now overrides (no pd-mode text left).
+`sub_graph_reads` that `pd_reads` overrides (no pd-mode text left).
 
 ## 13. hvcc mode: a signal bus beside a sub-patch delay line, and a root-file `$0` delay-line name
 
 **The assumed order.** In hvcc mode a delay line inside a signal sub-patch takes hvcc's per-graph order (`hv_delay_seq`,
-`HvGraphs::before`); a signal send / receive / throw / catch anywhere in the patch no longer refuses it
+`HvGraphs::before`); a signal send / receive / throw / catch anywhere in the patch does not refuse it
 (`build_hv_mode`). Two orders are then combined without being proven together: the delay-line reads and writes run in
 their own graph's order, and each bus object in the order of its own model (`SendRecvPlan`: the root rules, or
 `sub_graph_reads` inside a sub-canvas). The bus object can only change what the delay lines compute, or the reverse, through
@@ -697,12 +684,12 @@ that object's input before the writer stores the sample"). ChiptuneGroovebox_v2 
 **`$0` in a root-file delay-line name.** hvcc's root graph is built with the args `[$0]` (PdParser.py `graph_from_file`:
 `__DOLLAR_ZERO` starts at 1000 and is incremented per graph file, so the root's is 1001) and a sub-canvas inherits its
 parent's args (`graph_from_canvas`), so `\$0-x` names one table, the same at the root and in its sub-patches. The front end
-(`pdtree.rs`, the `held` atoms of `DOLLAR_HELD` classes) now resolves a root-file delay-line name in hvcc mode when its only
+(`pdtree.rs`, the `held` atoms of `DOLLAR_HELD` classes) resolves a root-file delay-line name in hvcc mode when its only
 `$` form is `$0` (`only_dollar_zero`); `$1`, or `$0` beside `$1`, stays raw and the delay plan refuses it with its
 "dollar-argument names are not supported" text (`harness/corpus-errors.txt` rows `herr32_e_dollar`, `herr33_h4_dollar`).
 An abstraction's `\$0-x` was already resolved per instance: two instances keep two lines (`s6_guard_narrowed`).
 
-**Measured** (release builds, the loop's `.10km/evidence/cycle300-worker2-s5vdnra4/`):
+**Measured** (release builds):
 - probes `harness/testdata/hvorder/probes/` p325a-h (`gen_probes.py`): a sub-patch `delwrite~` / `vd~` with
   `catch~` feeding it and `throw~` fed by it, the same with `r~` / `s~`, the two creation orders of the bus objects and of
   the delay-line objects, a feedback loop through `throw~` / `catch~`, quadsine's unconnected pair, and a `$0` line at

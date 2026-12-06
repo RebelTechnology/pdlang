@@ -37,8 +37,8 @@ libm's. Because the device's kernels are not libm, such a build is checked with 
 (DESIGN-inexact.md); with the libm map (`examples/host-c/hostmath_libm.c`) it is the default build's output exactly
 (the `-fmathhost` rows of `tests/cases/hostmath.mk`).
 
-Every claim below is measured or cited; what is not known is marked **unknown**. The runs and scripts are in the loop's
-evidence dir `.10km/evidence/cycle190-worker3-fr5xfodc/` (cited as `EV/`; `EV/README.md` lists each file).
+Every claim below is measured or cited; what is not known is marked **unknown**. The runs and scripts are
+cited as `EV/<file>`, the measurement's files, kept outside this repository.
 **OwlProgram** below is RebelTechnology/OwlProgram master b995f4c, read with `git show master:<path>`; the OWL patch
 library is `$PDLANG_PLIB_SRC` (70 patches with a source file, `harness/plib/main-files.txt`).
 

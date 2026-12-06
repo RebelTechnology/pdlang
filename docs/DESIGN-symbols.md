@@ -7,10 +7,7 @@ steps S2 and S3 (`control/text.rs`), step S5 part 1 (`control/makefilename.rs`) 
 `control/symvals.rs`, `makefilename`'s `set`) and part 2b for the control table readers.
 
 Measured basis: a census of every `makefilename`, `text` and `symbolatom` box in ELSE's 275 abstractions, cyclone's
-abstractions, the OWL PatchLibrary, FascinationMachine, hvcc's `tests/pd` and pdlang's `harness/` patches. Its script,
-tables and the commit of every source it read are in the loop's evidence dir `.10km/evidence/cycle192-worker3-gfpb4k0g/`
-(`RESULTS.md`, `symcensus.py`, `run_census.sh`, `commits.txt`); the loop repo's `evidence/cycle192/` keeps the
-Curator's copy.
+abstractions, the OWL PatchLibrary, FascinationMachine, hvcc's `tests/pd` and pdlang's `harness/` patches.
 
 ## What the census found
 
@@ -175,9 +172,9 @@ byte-identical (checked by the release irdiff of each step).
 | the pool (S6, open producers only) | ctx after the 4r cells | `P * L / 4 + P` (e.g. P 256, L 64: 4352 words = 17 KiB, sized by option) |
 
 hvcc mode: no change. hvcc has no `makefilename` or `text` (docs/FORMS.md, both refused in every mode today), so they
-stay refused there (C3; C5 is met by the pd modes). hvcc DOES compile `symbolatom` (libs/pd/symbolatom.pd, a `__var`
-holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work with hvcc's hash representation
-(backlog B131 / B78 BF-16), not part of this design.
+stay refused there (the pd modes lower them). hvcc DOES compile `symbolatom` (libs/pd/symbolatom.pd, a `__var`
+holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work with hvcc's hash representation,
+not part of this design.
 
 ## 4. How each step is checked
 
@@ -228,7 +225,7 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     message (`route_list` with one symbol atom via `pd_defaultsymbol`: a `symbol` argument matches, otherwise the
     reject outlet); a pd-mode one-argument `sel` with its right inlet connected (`@hv __pd_sel1`: a cell holding the
     compared float or id that inlet sets, `select_new`'s `floatinlet_new` / `symbolinlet_new`). No lowered object
-    schedules a message holding an id: `del` / `metro` send bangs, a symbol `pipe` stays refused (backlog B105), so
+    schedules a message holding an id: `del` / `metro` send bangs, a symbol `pipe` stays refused, so
     `QShape::I` is still built only. Probes: the p194 rows of `tests/cases/vanobj.mk`. Left: a run-time id into `unpack`, `f` / `float`, a float `pack` slot, `list` objects, `value`, a send name
     or a table name (S5) stays refused (`QUEUE_SYMID_REFUSAL`); a run-time selector into `sel` or a `trigger` float
     or symbol outlet (Pd posts) is refused; a run-time symbol spelling `bang`, `float`, `symbol` or `list` used as a
@@ -269,7 +266,7 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     the p196 rows of `tests/cases/vanobj.mk`; unit tests: `control/text2_tests.rs`.
     Left: `auto` / `tempo` (a clock on the queue, as `del`'s, with `x_nextdelay`); a run-time `line` past the end
     moves to the end without Pd's post; every writer (S3 / S4).
-- **S3 written `text`, one shape set (done).** The operator's answer to Q1, Q3-Q5 and Q7 (2026-11-17): every mode
+- **S3 written `text`, one shape set (done).** The answers to Q1, Q3-Q5 and Q7 (section 6): every mode
   static; a per-text capacity in LINES, a write past it dropped and posted once; one cap each now; run-time-length
   lists and host symbols stay refused; recorded-use order. docs/DESIGN-control-runtime.md section 69;
   `control/text.rs`'s module doc ("Written texts"). A text a `text set` / `insert` / `delete` names, or whose `text
@@ -310,7 +307,7 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
   tests: `control/text4_tests.rs`. `text sequence` over a written text (with and without `-g`, `-w`, `line` /
   `step` / `bang`): the onset is an atom index in a cell, found in the line layout at run time; probes
   the p216 rows of `tests/cases/vanobj.mk`, tests `control/text5_tests.rs`. Left: `text tolist` over a written
-  text and a `text fromlist` list with a run-time symbol (run-time length, K8), `text sequence -g` over a written text whose line has two
+  text and a `text fromlist` list with a run-time symbol (run-time length), `text sequence -g` over a written text whose line has two
   symbols in a row or ends in `,` (`PD_TEXT_SEQ_WRITTEN_G_REFUSAL`), a run-time field number into `text set`,
   `sort`, and a `;` remote part whose receiver is the symbol `;` / `,`; each keeps its named refusal
   (`PD_TEXT_WRITTEN_READER_REFUSAL` now names `tolist` only).
@@ -368,8 +365,8 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     into their inlet 0 re-targets them among the declared tables the analysed id range names, the switch storing the
     candidate's index in the reader's selector cell (0 its own table, `k + 1` candidate `k`, `names.len()` an id no
     declared table binds). The candidate list is narrowed to that id range once in the control layer
-    (`QSim::pd_sig_tab_names`, cycle 210 w1-tabset-narrow) and carried to codegen on `QueuePlan::tabsel_names`, so a
-    declared table outside the range no longer refuses the reader when another object writes it; codegen's alts read
+    (`QSim::pd_sig_tab_names`) and carried to codegen on `QueuePlan::tabsel_names`, so a
+    declared table outside the range does not refuse the reader when another object writes it; codegen's alts read
     that one list. Unlike the control readers, the signal readers post `error: NAME: no such array` once at
     the `set` (Pd's `arrayvec_set` -> `arrayvec_testvec`, d_array.c) and then read 0, not on each sample. Probes:
     the eight p208 rows and the p210 rows (the narrowing) of `tests/cases/vanobj.mk`; unit tests: `control/tabsigname_tests.rs`. docs/DESIGN-control-runtime.md section 71.
@@ -385,8 +382,8 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     **Built too: the signal writer `tabwrite~`** (`eval/tabsig.rs` `tabw_alts` / `tabw_sample_sel`). A run-time
     `set $k` re-targets it the same way: one `PdTab` slot per declared table of the narrowed candidate list
     (`QueuePlan::tabsel_names`, the queue's selector indices), and the sentinel `names.len()` records nothing after
-    Pd's one `no such array` post at the `set`. A table outside the id range is not a candidate (cycle 210), so a
-    control `tabwrite` on such a table no longer refuses the writer; an in-range candidate another `tabwrite~` writes
+    Pd's one `no such array` post at the `set`. A table outside the id range is not a candidate, so a
+    control `tabwrite` on such a table does not refuse the writer; an in-range candidate another `tabwrite~` writes
     or `array size` resizes stays refused. Every `set` also stops the writer (Pd's `arrayvec_set` sets the phase to
     MAX_PHASE) until its next `bang` / `start`. Probes: the eight p209 rows and the p210 rows of
     `tests/cases/vanobj.mk`. `vanilla-inv` is unchanged:

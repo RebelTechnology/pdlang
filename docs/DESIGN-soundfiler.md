@@ -2,7 +2,7 @@
 
 `soundfiler read` loads a sound file into one or more tables. Four FFT corpus patches (I04.noisegate, I05.compressor,
 I06.timbre.stamp, I07.phase.vocoder) take their only signal from such a table, so none of them renders without it. This
-design follows the operator's requirements for this case (tolerant accept, strict warnings, D125):
+design follows these requirements (tolerant accept, strict warnings):
 
 - the object loads the file through a host function, `pdlang_host_load`;
 - embedding the file at compile time is opt-in only, through `--embed-file=<file>` or `-fembed-files`;
@@ -12,8 +12,7 @@ hvcc mode keeps its refusal: hvcc rejects `soundfiler` (ERROR_UNKNOWN_OBJECT). `
 is cited as `src/<file>.c` at f009fd8d (`sh harness/pd_src.sh`). The probes are the `psf_*` rows of the compliance test
 suite, `tests/cases/soundfiler.mk` (what each pins is in its comments; the patches `tests/patches/soundfiler/psf_*.pd`,
 committed, their generator kept outside this repository; the sound files from `tests/tools/gen_sounds.py` at build
-time). Their first libpd results are in the loop's `.10km/evidence/cycle293-worker3-lklr70jq/probes-libpd/` (`<row>.txt`
-is Pd's console, `<row>.f32` the render).
+time).
 
 ## 1. Pd's behaviour
 
@@ -29,7 +28,7 @@ The table is filled before the first DSP tick.
 **Flags** (1264-1338): `-skip <n>` (frames to skip, n >= 0), `-resize`, `-maxsize <n>` (sets the cap and implies
 `-resize`, 1325), `-ascii`, `-raw <header> <channels> <bytes> <b|l|n>`, and a type name (`-wave` `-aiff` `-caf`
 `-next`, through `soundfile_findtype`). Any other flag, a missing file name or more than 64 tables (`MAXSFCHANS`)
-goes to `usage:` (1493). The task's `-nframes` exists only for `write` (`soundfiler_dowrite`). A file name ending in
+goes to `usage:` (1493). `-nframes` exists only for `write` (`soundfiler_dowrite`). A file name ending in
 `.txt` (`ascii_hasextension`) makes an implicit `-ascii` read (1352).
 
 | # | Behaviour | Source | Probe: trace |
@@ -60,7 +59,7 @@ which needs Pd's `extra/` on the path).
 
 ## 2. The ABI: `pdlang_host_load`
 
-The operator's ABI (ESC38, 2026-11-25). The host allocates for a `-resize` read: there is no compile-time cap.
+The host allocates for a `-resize` read: there is no compile-time cap.
 
 ```c
 typedef struct {
@@ -109,7 +108,7 @@ The bullets below are the rest of the contract as built (step 2).
 - **Arguments.** `name` is the file name as Pd gets it after `$` expansion, folded at compile time (module rodata).
   `dir` is the soundfiler's canvas folder relative to the root patch's (`""` at the root), so a host can follow B15;
   a host that knows one folder joins `<base>/<dir><name>`, and the OWL host uses only the base name (section 8). A
-  soundfiler inside an abstraction is refused by name for now. `tables` is valid during the call only.
+  soundfiler inside an abstraction is refused by name. `tables` is valid during the call only.
 - **When it is called.** From `pdlang_init`, once per read in the load cascade's order (Pd's `canvas_loadbang`,
   `g_canvas.c:1138-1180`: the sub-patches' loadbangs first; DESIGN-pd-ticks.md rule G), after the ctx's cells are
   set and before the load cascade runs. The cascade then sends the result out of the soundfiler's outlets at its
@@ -129,9 +128,9 @@ The bullets below are the rest of the contract as built (step 2).
   (other run-time tables: 65536), and a zero table's block is cleared by a loop in `pdlang_init`. Each read has
   seven result cells (the return value, then `pdlang_load_result`'s fields, as f32).
 
-## 3. Table sizing under K8
+## 3. Table sizing: the module never allocates
 
-K8 (PLAN.md, as the operator reworded it): the module never allocates; the host allocates all memory, the
+The rule: the module never allocates; the host allocates all memory, the
 compile-time blocks at init (`pdlang_block_info` / `pdlang_init_blocks`) and the load-time buffers of `-resize`
 soundfiler reads. Pd's `-resize` can grow a table at load (B1), and every corpus read does (bell.aiff is 169735 frames
 into a 155944-point table, voice.wav 67569 into 62079), so the host sizes the table to the file:
@@ -197,15 +196,16 @@ them depends on the route:
 
 ## 5. Errors and warnings
 
-**Run time.** Pd posts each failure (B3-B6, B12-B14). Backlog `3350024b` adds `void pdlang_host_error(void *ctx, int
-code, int node, const char *what)`. Until it exists:
+**Run time.** Pd posts each failure (B3-B6, B12-B14). The module has no error hook
+(`pdlang_host_error`, below, is not built):
 
 - A host-loaded read: the host posts Pd's lines (B3-B5, B12, B13; section 2), the module sends both outlets from
   `result` and posts nothing. The reference host posts through `pdlang_host_print_str`, so the harness trace stays
   line-exact. The OWL host reports a failure with `error(CONFIGURATION_ERROR_STATUS, ...)` (section 8).
 - B8's `arrays have different lengths, resizing...` is posted by neither route (a console line with no label).
 
-Once `3350024b` lands, the module calls `pdlang_host_error` once per failed read. The `node` is the soundfiler's,
+With a hook `void pdlang_host_error(void *ctx, int code, int node, const char *what)`, the module would call it once
+per failed read. The `node` is the soundfiler's,
 `what` is the line Pd would post, after `error: ` (the hook adds it), and the codes are
 `PDLANG_ERR_SOUNDFILE_LOAD` (the status in the low byte), `PDLANG_ERR_SOUNDFILE_CAP`,
 `PDLANG_ERR_SOUNDFILE_SHORT` (B12, Pd's `warning:` line: the hook's code tells a warning from an error) and
@@ -321,13 +321,12 @@ OwlProgram (`$PDLANG_OWLPROG_SRC`, read only) holds resources by name (`LibSourc
   are pdlang's (host-placed by `pdlang_block_info`, in SDRAM for a 679 KB table).
 - `FaustSource/WaveReader.h` (`WaveResourceReader`, 235) reads only the canonical 44-byte WAVE header, then copies
   the data with `new char[]` and converts nothing. It shows the resource pattern but is not the decoder.
-- The OWL build is the operator's (D6): the design gives the wrapper's code to OwlProgram as a patch in step 3's
-  evidence; Workers do not change OwlProgram.
+- The OWL build is done outside this repository: the design gives the wrapper's code to OwlProgram as a patch;
+  this project does not change OwlProgram.
 
 ## 9. Census and build steps
 
-**Census** (counts only; box text is not committed; script and output in the loop's
-`.10km/evidence/cycle293-worker3-lklr70jq/census.py`, `census.txt`). A message box wired into a soundfiler is
+**Census** (counts only; box text is not committed). A message box wired into a soundfiler is
 classed by its `read` / `write` part.
 
 | Basis | .pd files | files with soundfiler (help files) | boxes | `read` messages | `read` forms |
@@ -350,33 +349,13 @@ The FFT corpus, read by hand with a wire lister in scratch:
 
 Each patch also has two more file messages that only a click sends (dead on a device), a `tabread4~` reader per
 table, and the dead recorder writers of section 4. Every read is a load-time `-resize` read that grows its table
-(section 3). The operator's survey count (77 patches with file input) is not reproduced from this basis:
+(section 3). A survey count of 77 patches with file input is not reproduced from this basis:
 `soundfiler` alone is in 17 library files (9 of them help files) and in no OWL patch. The 77 likely counts other file
 forms too (`openpanel`, `text define` / `qlist` reads, `readsf~`).
 
-**Ranking.** The corpus needs: load-time reads only, `-resize`, one table, fixed paths after the fold, mono 16-bit
-WAVE and AIFF, `tabread4~` readers. Embedding needs no ABI, no harness host and no route change, so it is the
-shortest way to a corpus render. It also gives the host path its bit-exact reference decoder. The host path is the
-operator's first requirement and the only one that serves the OWL with files the user changes without a rebuild.
-It comes second.
-
-**Step 1: embedded reads (seam, about 150 tool calls).** Owned: `crates/pdlang-driver/src/driver/soundfile.rs`
-(new, the decoder), `driver/opts.rs` (the two options), a new `crates/pdlang-control/src/control/soundfiler.rs`
-(parse the `read` message, fold the outlets as constants), the soundfiler hooks in `control/plan.rs` and
-`lower/eval/tabsig.rs` (`table_of` takes the decoded frames as the table's data), the soundfiler row in
-`docs/STATUS.md` (and `docs/OBJECTS.md` regenerated), the warning rows in `docs/CLI.md`, tests. DoD:
-(1) `--embed-file` / `-fembed-files` with search B15 and the `-MD` entries;
-(2) unit tests of the decoder on `gen_sounds.py`'s files: bit-exact with the probe values;
-(3) the `psf_*` rows except `psf_reread` compile with `-fembed-files` in both pd modes, and their traces are
-line-exact with libpd through `plibpd.py` (B4-B6 and B13-B14 as the section 5 refusals or warnings: name each);
-(4) I05L with fft-load's lifts and `-fembed-files` reaches its next refusal or renders, pinned in the report;
-(5) a patch with no soundfiler is unchanged (irdiff both pd modes `differing-outside-new=0`);
-(6) hvcc mode unchanged.
-
-As built, step 1 differs from the plan above in three points. The search is the root file's folder, then each `-I`
+**Step 1: embedded reads** (as built). The search is the root file's folder, then each `-I`
 folder in order; a `soundfiler` inside an abstraction instance is refused by name ("embedding a read inside an
-abstraction is not built"), and `declare -path` and the abstraction folders come with step 2. The `-MD` entries of
-embedded files move to step 2 too. And the read's name comes from a small model of the load cascade
+abstraction is not built"). The read's name comes from a small model of the load cascade
 (`control/soundfiler.rs`, `load_reads`: `loadbang`, message boxes with their `$N` and `;` parts, `trigger`, `route`,
 `pack`, `symbol`, `send` / `receive`), run on the loaded patch before the lowering, so a corpus chain resolves on
 either route. The compile then does Pd's read at compile time: each table the read writes becomes its `#X array`
@@ -384,53 +363,12 @@ with the read's size and points (so every reader sees a table nothing writes), t
 source of constants (Pd's posts as `print` lines, the info list, the frames), and a message box whose only targets
 are embedded soundfilers sends a bang. Neither route needs a change of its own beyond that source. Two limits
 follow: a control reader that reads the table at load before the read sees the read's points (Pd's sees the old
-ones; not checked yet), and a table another object writes keeps that writer's refusal (no ctx block filled from the
+ones; not checked), and a table another object writes keeps that writer's refusal (no ctx block filled from the
 constant yet). A soundfiler that
 may get a message after load (a receive the host can send to, a timing object, a GUI box with a receive name) is
 refused by name.
 
-**Step 1 result.** The `psf_*` probes through `harness/plibpd.py --pdlang-arg=-fembed-files`, in libpd and pdlang
-mode alike: `traces 16 line-exact, 2 differ`, 4 refused (evidence
-`.10km/evidence/cycle294-worker1-zw8emizm/plibpd_{libpd,pdlang}.log`). Line-exact: every row of B1-B5, B7, B9-B13
-and `psf_play` (inf dB). The two that differ are Pd's posts pdlang does not make: `psf_difflen`'s `arrays have
-different lengths, resizing...` (B8; a console line with no label, which a `print` line cannot be) and
-`psf_resize_up`'s `verbose(2)` line (B18, not modelled, section 5). Refused by name: `psf_nosuchtable` (B6),
-`psf_usage` (B14) and `psf_reread` (B16, a read at run time). `psf_corpus_shape` (B17, the corpus chain on the static
-schedule) is line-exact in both pd modes since the static schedule carries symbols at load (`symbol`, `pack s s`, the
-`[read -resize $1 $2(` box; DESIGN-control-runtime.md "Symbols at load"), and an embedded `soundfiler` is a target of
-that schedule: `info: 44100 44 1 2 l` / `hz: 44.1` / `size: 1000` (evidence
-`.10km/evidence/cycle306-worker2-q9yovy7v/dod3/`); its queue form `psf_play`, the same chain into a `tabread4~`,
-renders too. The audible probe
-`crates/pdlang-driver/testdata/soundfiler-embed/p317_play` is inf dB in both modes. I05L with `-fembed-files` and `-I` Pd's
-`extra/` (`blockers.py`, both pd modes, the same six rows): (1) `expr` (node 1048590) live control in the reblocked
-region; (2) `tabread4~` (node 2097156) over `1001-sample`, which `s 1001-sample` (node 11534359, the recorder's
-`resize`) sends a message to; (3)-(4) the Hann table's writer sorted before its reader (B112 (a)); (5) `tabwrite~`
-(node 11534358), the recorder; (6) `block~` (no `adc~` with a block unit). No `soundfiler` row: the read embeds
-`../sound/bell.aiff` (169735 frames, 678940 bytes). The first refusal after `expr` is the recorder's `resize`.
-The recorder chain (`samplerate~ -> [* 2] -> [resize $1( -> [s $0-sample]` and the `tabwrite~`, fed only by the
-root `bng` that nothing feeds) is not dropped by the `never-fires` pass: a chain is dropped only when it holds a box
-the class check refuses, and `tabwrite~`, `samplerate~` and `s` all pass it; `tabwrite~` and a send to a table name
-are not counted as reactive boxes either, so the fixpoint keeps them live. Step 2 (or a never-fires change) needs
-to count a table writer whose every control input is dead as dead, or make the writer checks of `control/prims.rs`
-and `lower/eval/tabsig.rs` skip it; step 3 then needs I04's and I06's two-table and I07's `; read-sample` reads,
-which the model already follows.
-
-**Step 2: host-loaded reads (seam, about 150).** Owned: the import and the `pdlang_load_result` in the ctx module
-(`lower/` host imports, `-emit-header`), the run-time table block and length word (`lower/rt.rs`, queue init),
-`tabread4~`'s length-word read, the dispatch targets of section 4 (`control/build_queue.rs`), the order refusal,
-`--max-soundfile-frames`, `examples/host-c/pdlang_soundfile.c` (new) and a stub, `harness/pdlang_param_shim.c` plus
-`harness/plibpd.py` (`PDLANG_FILE_DIR`, the link object), the rows `harness/testdata/soundfiler-pd/`, DESIGN-compat.md's
-`soundfile-cap` row, STATE-ABI.md's section. DoD:
-(0) from step 1: the `-MD` entries of embedded files, and the search's `declare -path` and abstraction folders;
-(1) the same rows without embedding, line-exact and inf dB with libpd (`psf_play`);
-(2) I05L renders on the host route at >= 90 dB with libpd, or its next refusal is named;
-(3) a module without a host read is byte-identical (no import);
-(4) the cap overflow probe posts once;
-(5) `--symbol-prefix` leaves the hook unprefixed (unit test).
-The operator's ABI (section 2) dropped the cap: `--max-soundfile-frames`, the `soundfile-cap` row and DoD (4) are
-gone, and the `soundfile-reread` warning is new.
-
-**Step 2 result** (as built). A load-time read the compile does not embed becomes a host read
+**Step 2: host-loaded reads** (as built). A load-time read the compile does not embed becomes a host read
 (`control/soundfiler.rs` `host_reads`, after `embed_reads`, the same load cascade model): the `soundfiler` box
 becomes `__soundfiler_host` with its reads, a patch holding one goes to the run-time queue (`control/plan.rs`), the
 queue's init target sends each read's result out of the box's outlets (`QSim::pd_host_load_q`; seven result cells per
@@ -440,63 +378,18 @@ is a block of its own with a length cell, and a 0 return stores the host's point
 host is `examples/host-c/pdlang_soundfile.c` (its decoder unit-tested against `driver/soundfile.rs`), linked by
 `harness/plibpd.py` when an object imports the hook, `PDLANG_FILE_DIR` the row's folder.
 
-The `psf_*` probes without embedding (copied to `$SCRATCH_DIR/psf/<row>/<row>.pd`, `gen_sounds.py
-$SCRATCH_DIR/psf/snd`, `ci/container.sh run python3 harness/plibpd.py --mode <mode> --bin <release pdlang> --rows
-<rows> --work $SCRATCH_DIR/psfw-<mode> --jobs 8`), libpd and pdlang mode alike (evidence
-`.10km/evidence/cycle315-worker2-hoz64nin/plibpd_{libpd,pdlang}.log`): 23 rows, `traces 6 line-exact, 0 differ`, 17
-refused, `psf_play` inf dB. Line-exact: `psf_noresize_short`, `psf_noresize_long` (B2: fixed tables written by the
-host), `psf_notable` (B9), `psf_corpus_shape` (B17's chain, the info list's run-time rate into `[swap] [/]`),
-`psf_play` (the same chain into a `tabread4~` over the host's buffer: inf dB) and `psf_loadtwice` (two load-time
-`-resize` reads of one table, which warns `soundfile-reread`). Refused by name: `psf_nosuchtable` (B6), `psf_usage`
-(B14), `psf_reread` (B16, a read after load), and the 14 other rows at a control reader of a table a host `-resize`
-read sizes: `a control reader or writer of table T, whose length and points a host-loaded soundfiler read -resize
-sets at load, is not built` (`array get` over `psf_resize_down`, `psf_skip`, `psf_stereo1`, `psf_mono2`,
-`psf_missing`, `psf_badheader`, `psf_empty`, `psf_difflen`), or the same reader's earlier check against the declared
-size, `array get over an empty range` (`psf_resize_up`, `psf_short`, `psf_maxsize`, `psf_aiff24`, `psf_float`,
-`psf_stereo2`: `array get t 997 3` over a 10-point declaration). With `-fembed-files` the rows are as step 1 left
-them (17 line-exact, 2 differ, 3 refused; `plibpd_embed_{libpd,pdlang}.log`). A module without a host read is
-unchanged: `irdiff_mode.sh` libpd and pdlang `--allow-lift` `differing-outside-new=0` (psf_play lifted, psf_reread's
-refusal moved), hvcc `differing-outside-new=0` (`irdiff_{libpd,pdlang,hvcc}.log`).
-
-**The next blocker** is a control reader (`array get`, control `tabread`, `array sum`, ...) of a table whose length a
-host `-resize` read sets: its output's length or its index clamp depends on the run-time length, which the queue's
-readers take as a compile-time constant (`QSim::mtab`; `pd_array_spec` checks `array get`'s range against the
-declared size first). Then: a host read inside an abstraction (`dir`), `tabosc4~` / `tabplay~` over a host-sized
-table, the render ABI's `-resize` (refused by name: no blocks), I05L on the host route, and gate rows: a `tests/` row
-needs the compliance suite's host to link the reference `pdlang_host_load` and to find `snd/`.
-
-**Step 3a result** (control readers of a host-sized table, as built). `array get` with a creation onset `o` and
+**Step 3a: control readers of a host-sized table** (as built). `array get` with a creation onset `o` and
 count `c >= 0` over a table a host `-resize` read sizes is built in both pd modes (section 3, "The length"): the
 `c + 1` lists of Pd's range (`array_rangeop_getrange`, `src/x_array.c:553-590`), one per length under a branch on
 the table's length cell, the empty list a bang; `pd_array_spec` skips its declared-size range check for such a table
 and refuses a count of -1 (`... with no count or a negative one (the list's length is then the table's run-time
-length)`), a count past 255 and a run-time onset or count by name. B13 now sets the length cells to 1 (section 3).
+length)`), a count past 255 and a run-time onset or count by name. B13 sets the length cells to 1 (section 3).
 Unit tests: `control/sfhost_get_tests.rs` (a file shorter than the range, an onset past or at the end, the exact
-fit, a 1-point table, two tables of one read, the refusals). The `psf_*` probes without embedding (as in step 2,
-the setup script `.10km/evidence/cycle316-worker2-2bdpyncx/psf.sh`; `psf_reread.events` left out), libpd and
-pdlang mode alike (evidence `.10km/evidence/cycle316-worker2-2bdpyncx/plibpd_{libpd,pdlang}.log`): 23 rows, `traces
-18 line-exact, 2 differ`, 3 refused, `psf_play` inf dB. Line-exact now also: `psf_resize_down`, `psf_skip`,
-`psf_stereo1`, `psf_mono2`, `psf_missing`, `psf_badheader`, `psf_empty` (B13: `size: 1`, `get-t-0: 7`),
-`psf_short`, `psf_maxsize`, `psf_aiff24`, `psf_float`, `psf_stereo2`. The two that differ are the Pd posts of step
-1: `psf_difflen`'s `arrays have different lengths, resizing...` (B8) and `psf_resize_up`'s `verbose(2)` line (B18).
-Refused by name: `psf_nosuchtable` (B6), `psf_usage` (B14), `psf_reread` (B16). With `-fembed-files`: 17
-line-exact, 2 differ (the same two), 4 refused (B6, B14, B16 and `psf_loadtwice`'s second read, "more than one
-load-time message into one `soundfiler` is not built (one read is embedded)"; `plibpd_embed_{libpd,pdlang}.log`).
-A module without a host read is unchanged: `irdiff_mode.sh` libpd and pdlang `--allow-lift`: the only differing row
-is `psf_play` (drv, ctx, arm), whose `pdlang_init` gains B13's length store (`psfplay_ctx.diff`); hvcc
-`differing-outside-new=0` (`irdiff_{libpd,pdlang,hvcc}.log`). The reference host's chunk walk stops at a chunk past
+fit, a 1-point table, two tables of one read, the refusals). The reference host's chunk walk stops at a chunk past
 the file's end, so a 32-bit `size_t` cannot wrap (`examples/host-c/sf_chunk_test.c`, run natively and on wasm32 by
-`examples/host-c/build.sh`; on wasm32 the old walk read one such file wrongly and looped on another,
-`chunk_{old,new}.log`).
+`examples/host-c/build.sh`).
 
-**The next blocker** is the other control readers of a host-sized table: `array sum` / `max` / `min` (a
-`CellRange` whose count `min(c, max(0, L - o))` is a run-time value, its constant `len` the bound `o + c`; a count of
--1 needs a run-time bound), control `tabread` / `tabread4` (an index clamped to the run-time `L - 1`), `array get`
-with a count of -1, and writers (`tabwrite`, `array set`). They take the table's length as a compile-time constant
-(`QSim::mtab`, which refuses them by name). Then the rest of step 2's list: a host read inside an abstraction,
-`tabosc4~` / `tabplay~` over a host-sized table, the render ABI's `-resize`, I05L on the host route, and gate rows.
-
-**Step 3b result** (the scalar control readers of a host-sized table, as built). `array sum` / `max` / `min` and
+**Step 3b: the scalar control readers of a host-sized table** (as built). `array sum` / `max` / `min` and
 the control `tabread` / `tabread4` over a table a host `-resize` read sizes are built in both pd modes. Three queue
 expressions take the table's length as a run-time operand, its length cell: `QE::CellRangeL` (the `CellRange` loop,
 the onset clamped to `0 .. L` and the count to `0 .. L - onset` in the IR, `array_rangeop_getrange`,
@@ -513,28 +406,7 @@ random`), whose index or range is clamped to a compile-time length, and `array g
 fraction, `tabread4` at its ends and over fewer than 4 points; the refusals; a declared table's plan has none of the
 three).
 
-New rows `psf_sum`, `psf_maxmin`, `psf_range_rt`, `psf_tabread` (`gen_probes.py` `readers_row`; Pd's console:
-`.10km/evidence/cycle317-worker2-n4w8d35v/pdref/`). The `psf_*` probes without embedding (setup script
-`.10km/evidence/cycle317-worker2-n4w8d35v/psf.sh`, `psf_reread` left out; `ci/container.sh run python3
-harness/plibpd.py --mode <mode> --bin <release pdlang> --rows <rows> --work <dir> --jobs 8`), libpd and pdlang mode
-alike (`plibpd-{libpd,pdlang}.log` there): `26 rows: 1 audible (1 >= 90 dB), 23 silent on both sides, 2 refused, 0
-error; traces 22 line-exact, 2 differ`. The four new rows are line-exact; the old 22 are as step 3a left them (18
-line-exact; `psf_difflen` B8 and `psf_resize_up` B18 differ; B6 and B14 refused). A module without a host read is
-unchanged: `irdiff_mode.sh` libpd and pdlang `--allow-lift` and hvcc, default rows, `differing-outside-new=0` with
-no differing row (`irdiff_{libpd,pdlang,hvcc}.log`); over `--sel 'soundfiler|tabread|tabread4|array'` the only
-differing rows are the four new ones (`irdiff_sel_{libpd,pdlang}.log`). `ci/gate.sh fmpd-gate` passes, 0 moved.
-The FFT corpus on the host route (`census_i.sh`, `census/`) stops where it did: I04, I05 and I06 at `__soundfiler_host`
-inside a signal sub-patch (a table written at run time is not built there), I07 at class `soundfiler` is not lowered
-(its read fed by `[r read-sample]`). None reaches a scalar reader.
-
-**The next blocker** (lifted by step 4, below) was the corpus's read inside a signal sub-patch: I04-I06's `[pd insample]` holds the
-`soundfiler` beside an `adc~` -> `tabwrite~` of the same table (the record path, dead on a device), which
-`control/prims.rs` `pd_mtab_add` refuses; then I07's send-fed read. The other control readers stay as listed above:
-writers and walks of a host-sized table, `array get` with a count of -1, `tabosc4~` / `tabplay~` over it, a host read
-inside an abstraction, the render ABI's `-resize`, and gate rows.
-
-**Step 4 result** (the FFT corpus's reads on the host route, as built). Two refusals are lifted, libpd and pdlang
-mode; hvcc mode is unchanged.
+**Step 4: the FFT corpus's reads on the host route** (as built). Libpd and pdlang mode; hvcc mode is unaffected.
 
 - A host-loaded read inside a sub-patch of a patch with a signal sub-patch is built: a `__soundfiler_host` box's tables
   the host writes during `pdlang_init`, before any DSP tick, so a nested canvas's place in Pd's DSP sort cannot order
@@ -542,13 +414,10 @@ mode; hvcc mode is unchanged.
   root (`control/prims.rs` `pd_mtab_add` has no nesting test: a control write runs between DSP ticks wherever its box
   sits, `DESIGN-control-runtime.md` section 50, `sfhost_sigsub_tests.rs` `another_writer_there_is_built`), and a live second
   writer of the same table (a `tabwrite~` a `loadbang` starts) keeps the second-writer refusal; I04's record chain (a
-  `bng` nothing feeds into `tabwrite~`, with `adc~ 1`) never fires and is dropped with its `never-fires` warning, as
-  before.
+  `bng` nothing feeds into `tabwrite~`, with `adc~ 1`) never fires and is dropped with its `never-fires` warning.
 - The load cascade reads a message box as Pd's `binbuf_eval` does (`control/soundfiler.rs` `pd_msg_parts`): the
   messages before the first `;` leave its outlet, and after each `;` the first atom names the receiver of the
-  messages up to the next one. hvcc's split (`split_msg`) read a box that starts with `;` (I07's
-  `[; read-sample ../sound/voice.wav(`) as a local message, so the read never reached `[r read-sample]` and the
-  `soundfiler` kept its class refusal. `runtime_feeder` takes the same receivers as the box's senders, so I07's root
+  messages up to the next one, so I07's `[; read-sample ../sound/voice.wav(` reaches `[r read-sample]`. `runtime_feeder` takes the same receivers as the box's senders, so I07's root
   `[../sound/*.aiff|wav( -> [s read-sample]` boxes, which nothing feeds, are no run-time source. A remote message the
   model cannot resolve leaves each read behind its receivers unresolved.
 
@@ -557,39 +426,23 @@ values, the never-firing `tabwrite~` dropped, a live `tabwrite~` of the table an
 a `;` send into `[r]` through `[t a b]` and `[pack s s]`, a second sender nothing feeds, a `metro`-fed sender's
 run-time refusal naming it; Pd's split of `,` and `;`). New rows `psf_sigsub` (a read in a sub-patch beside a signal
 sub-patch), `psf_sigsub_chain` (I04's shape: the name through `[pd insample]`'s inlet and `[route bang]`, its dead
-record inlet) and `psf_semi` (I07's shape), each audible through the signal sub-patch. The `psf_*` probes without
-embedding (setup `.10km/evidence/cycle318-worker2-gzmg87zl/psf.sh`, `psf_reread` left out), both pd modes alike
-(`psf_branch_{libpd,pdlang}.log` there): `29 rows: 4 audible (4 >= 90 dB), 23 silent on both sides, 2 refused, 0
-error; traces 25 line-exact, 2 differ`; the three new rows render at inf dB, line-exact; the old 26 are as step 3b
-left them. The base refuses the three (`psf_base_*.log`). A module without a host read is unchanged:
-`irdiff_mode.sh` libpd and pdlang over `--sel 'soundfiler|tabread|tabread4|array'` with `--allow-lift`
-(`new-rows=3 differing-new=12 lifted=0 moved=0 differing-outside-new=0`) and hvcc on the default rows (`differing=0`,
-`differing-outside-new=0`; `irdiff_{libpd,pdlang,hvcc}.log`); `ci/gate.sh fmpd-gate` passes, 0 moved.
+record inlet) and `psf_semi` (I07's shape), each audible through the signal sub-patch.
 
-The corpus on the host route (`census_i.sh` with this build, `census1/ceni_{libpd,pdlang}.txt`): I04, I05, I06 and
-I07 compile in both pd modes (`0 row(s) ... stop: compiles`). Through `harness/plibpd.py` without embedding
-(`outcome.sh`, `outcome_branch_{libpd,pdlang}.log`; the copies as section 7, `output~.pd` beside each row, `sound/`
-beside the rows): I04L's audible copy `vs1` 126.99 dB (libpd) / 122.95 dB (pdlang), I05L 128.85 / 117.27, I06L (its
-two appended connects renumbered) 126.71 / 119.81, the dB of the `-fembed-files` route; I07L (its appended
-`[loadbang] -> [level 1(` connects renumbered too: `fix_i07.py`, the copy script counted the root's `#X f` record as a
-box) under the default receive rule (plibpd's `<stem>.default-receive` marker, D102) 105.01 / 104.83 dB. Every
-trace is line-exact. I07L under `--host-receive-all` (plibpd's default) is refused at `block~` (node 1048600), the
-queue's `tabwrite~` coupling of its `window-size` receive (docs/DESIGN-region-control.md, BT5b14): a region
-refusal, not a read.
+On the host route the four FFT corpus patches I04-I07 compile in both pd modes. Through `harness/plibpd.py` without
+embedding I04L, I05L and I06L render above 117 dB against libpd and I07L above 104 dB under the default receive rule
+(plibpd's `<stem>.default-receive` marker), every trace line-exact; under `--host-receive-all` I07L is refused at
+`block~`, a region refusal (docs/DESIGN-region-control.md), not a read.
 
-**The next blocker** of the reads is no corpus patch: the four render. An `array` reader (`array size`, `array get`,
+An `array` reader (`array size`, `array get`,
 ...) inside a sub-patch of a patch with a signal sub-patch is built as at the root (`control/prims.rs` `pd_array_specs`
 has no nesting test, `DESIGN-control-runtime.md` section 50). Still refused, by name: the list of step 3b (writers and walks of a host-sized table, `array get` with a count of -1,
 `tabosc4~` / `tabplay~` over it, a host read inside an abstraction, the render ABI's `-resize`, gate rows).
 
-**Step 5 result** (one receive reached by several load-time reads). A `;` message box that names one `[r]` more than
+**Step 5: one receive reached by several load-time reads** (as built). A `;` message box that names one `[r]` more than
 once (`[; ra m16.wav; rb s16.wav; ra s16.wav(`, the same table read with `-resize` again through one chain) builds
-in libpd and pdlang mode; hvcc mode is unchanged. The run-time queue generates its program twice (`build_queue.rs`
+in libpd and pdlang mode; hvcc mode is unaffected. The run-time queue generates its program twice (`build_queue.rs`
 `bq_passes`): a flat pass, and a shared pass where each (node, inlet, message) send is generated once as a proc and
-called from every place that sends it. The second read reached a send of the chain under a key the first had
-already generated (the same file sent twice always does), so the shared pass called that body again: one host load
-where the flat pass made two, refused as `the shared run-time queue dispatch program allocated other cells / targets / delays than the
-flat one`. Now a proc whose body made a host load (`QSim::pd_host_load_q`, which takes the box's next read) is not
+called from every place that sends it. A proc whose body made a host load (`QSim::pd_host_load_q`, which takes the box's next read) is not
 kept under its key (`control/qsim.rs` `send`): the next equal send generates a body of its own, which makes the
 read after it, as the flat pass does; the enclosing sends' procs are not kept either, since their bodies made the
 load too. Each read is then one of the plan's host loads, in the box's order, and each run of the chain sends its
@@ -599,13 +452,7 @@ Unit tests: `control/sfhost_semi_tests.rs` (two reads of table `a` through `[r r
 loads' order and files, and both outlets' values per read; three reads; the same file twice is two loads; a `metro`
 into a `;` box naming `ra` keeps the run-time refusal, naming the `metro`). New rows `psf_semi_two` (the
 `[pd insample]` shape, `tA` played through the signal sub-patch) and `psf_semi_nosig` (a root `[*~ 0.5]` in its
-place). The `psf_*` probes without embedding (setup `.10km/evidence/cycle319-worker2-govate53/psf.sh`, `psf_reread`
-left out), both pd modes alike (`psf_br_{libpd,pdlang}.log` there): `31 rows: 6 audible (6 >= 90 dB), 23 silent on
-both sides, 2 refused, 0 error; traces 27 line-exact, 2 differ`; the two new rows render at inf dB, line-exact
-(`5/5 same`); the old 29 are as step 4 left them. A module without a second host read through one send is
-unchanged: `irdiff_mode.sh` libpd and pdlang over `--sel 'soundfiler|tabread|tabread4|array'` with `--allow-lift`
-(`new-rows=2 differing-new=8 lifted=0 moved=0 differing-outside-new=0`) and hvcc on the default rows (`differing=0`;
-`irdiff_sel_{libpd,pdlang}.log`, `irdiff_hvcc.log`); `ci/gate.sh fmpd-gate` and `plibpd-gate` pass, 0 moved.
+place).
 
 Still refused, by name: a read into such a receive that a run-time source may send (`SF_HOST_RUNTIME_REFUSAL`,
 naming the source), an unfed receive's `soundfiler` (class `soundfiler` is not lowered: no read reaches it), and the
@@ -618,28 +465,20 @@ on the host route in libpd and pdlang mode (`make -C tests check`, the `tests` g
 `verbose(2)` line too, into the golden trace as plibpd's driver does. The embedded route stays covered by the
 driver's unit tests.
 
-**Step 3: breadth (about 120).** I04L, I06L (two tables), I07L (a send-fed name) on both routes; the other readers
-over a length word (`tabread~`, `tabosc4~`, `tabplay~`, control `tabread`, `array size`); multi-table reads (B7,
-B8); `pdlang_host_error` once `3350024b` has landed; the OWL wrapper's code as a patch in the evidence for the
-operator; `docs/USER-GUIDE.md` "Sound files". DoD: each patch's outcome row, or its next refusal named.
-
-The scope change for `docs/VANILLA-SCOPE.md` (the Curator's or operator's file): move `soundfiler` out of
-"Files" into DEL5's (the vanilla scope deliverable's) lowered scope, as `soundfiler read` in libpd and pdlang
+The scope change this design proposes for `docs/VANILLA-SCOPE.md`: move `soundfiler` out of
+"Files" into the lowered scope, as `soundfiler read` in libpd and pdlang
 mode, with `write`, `-ascii` and `-raw` staying in "Files". `readsf~` / `writesf~` stay there too: they stream from
 disk while DSP runs, which no static host contract above covers.
 
 ## 10. Open questions for the operator
 
-- **Q1. The default cap of a host-loaded `-resize` table.** Recommended: the declared size, with `soundfile-cap`
-  warning at every such read and `--max-soundfile-frames=<n>` to raise it (section 3). K8 says the declared size is
-  what the patch's author fixed. The alternatives are a fixed default (say 2^18 points, 1 MB per table, silent for
-  the corpus but large on a 64-table patch) and reading the file's header at compile time when it is found. The
-  header option is a hidden dependence on build-host files, close to the implicit embedding the operator ruled out.
+- **Q1. The default cap of a host-loaded `-resize` table.** Decided: none; the host allocates for a `-resize` read
+  (section 2).
 - **Q2. One import or two.** Recommended: the one `pdlang_host_load` above, where the host decodes. The
   alternative is a byte-serving import (`pdlang_host_file(ctx, name, &bytes, &n)`) with the decoder inside the
   module. That puts the decoding in one place for every host, but it costs code and flash in every object that reads
   a file, and the OWL would copy a mapped resource through it anyway.
-- **Q3. Reads at run time (B16).** Recommended: refused by name for now. No corpus or OWL patch reads after load,
+- **Q3. Reads at run time (B16).** Recommended: refused by name. No corpus or OWL patch reads after load,
   and a read on the audio thread is a blocking call to the host. If a patch needs it, the same import could be
   allowed from `pdlang_process` with the host's promise that it does not block (OWL resources are mapped, so they
   are fast enough), and the table's cap would bound it.
