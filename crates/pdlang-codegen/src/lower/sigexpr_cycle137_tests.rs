@@ -365,7 +365,7 @@ fn refusals_name_their_cause() {
     let e = refusal(&p);
     assert!(e.contains(sigexpr::EXPR_SIG_MESSAGE_REFUSAL), "{}", e);
     assert!(e.contains("inlet 1"), "{}", e);
-    // `fexpr~` stays refused in hvcc mode with today's text; cycle 142 lowers it in the pd modes.
+    // `fexpr~` is refused in hvcc mode with this text; the pd modes lower it.
     for mode in [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang] {
         let mut p = from_text(
             "#N canvas 0 0 900 700 10;\n#X obj 20 20 sig~ 4;\n#X obj 20 100 fexpr~ $x1 * 2;\n#X obj 20 200 dac~;\n\

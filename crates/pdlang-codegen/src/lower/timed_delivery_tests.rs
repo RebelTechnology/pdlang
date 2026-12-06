@@ -500,8 +500,8 @@ fn render_right(pd: &str, mode: pdparse::CompatMode, total: usize, parts: &[usiz
 }
 
 /// A timed plan keeps the per-sample loop in every mode.
-/// A libpd / pdlang-mode `del 10` into `sig~` lands at the start of the tick that holds its time (448; until cycle 146
-/// at hvcc's own sample, 480, mid-tick), for every host partition.
+/// A libpd / pdlang-mode `del 10` into `sig~` lands at the start of the tick that holds its time (448, not
+/// hvcc's own sample, 480, mid-tick), for every host partition.
 #[test]
 fn pd_timed_plan_keeps_per_sample_delivery() {
     let pd = format!(
