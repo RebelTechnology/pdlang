@@ -10,7 +10,7 @@ use super::{
 use inkwell::values::PointerValue;
 
 /// Default compile-time maximum sample rate (Hz) for the delay-line capacity
-/// (cycle 32, ctx ABI Option A, Plan D62): native and wasm32. thumbv7em (OWL)
+/// (ctx ABI): native and wasm32. thumbv7em (OWL)
 /// uses `DEFAULT_MAX_SR_ARM`. Only patches with `delwrite~` are affected.
 pub const DEFAULT_MAX_SR: u32 = 96000;
 /// Default compile-time maximum sample rate for thumbv7em-none-eabihf (OWL runs
@@ -20,9 +20,8 @@ pub const DEFAULT_MAX_SR_ARM: u32 = 48000;
 /// Larger tables are a hard error (and would overflow `pdlang_ctx_size`'s i32).
 pub(super) const DELAY_MAX_CAP: u32 = 1 << 24;
 
-/// True once `build.rs` lowers a pd-mode table with `pd_cap_at` / `pd_size_ir` /
-/// `pd_head_ir` (`35ea9b65:harness/evidence/pddelay-cycle105/build-rs-hook.patch`, which also sets this; `build.rs` was
-/// another worker's file in cycle 105). While false, `-fcompat=libpd` keeps hvcc's delay rules (no half-on mode).
+/// True when `build.rs` lowers a pd-mode table with `pd_cap_at` / `pd_size_ir` /
+/// `pd_head_ir`. While false, `-fcompat=libpd` keeps hvcc's delay rules (no half-on mode).
 pub(super) const PD_DELAY_LOWERED: bool = true;
 
 /// One `delwrite~ <name> <ms>` table.
@@ -80,7 +79,7 @@ pub(super) struct DelayReader {
     pub(super) hv_queued: bool,
 }
 
-/// Fixed-delay `delwrite~` / `delread~` plan (cycle 32, R25, `docs/DESIGN-delay.md`),
+/// Fixed-delay `delwrite~` / `delread~` plan (`docs/DESIGN-delay.md`),
 /// built once per patch. hvcc's four `__delay` timers form a STATIC schedule
 /// (design §2): per table a ring buffer of `size` samples and a write head `w`
 /// (reset at k·size), per reader a read head `r` starting at `size - trunc(D)`
@@ -92,14 +91,14 @@ pub(super) struct DelayReader {
 /// the read head equals the write head): hvcc's `order_signal_objects` puts
 /// every `__tabwrite~f` (a leaf) with its not-yet-ordered input chain before the
 /// readers that are not in that chain. Measured in hvcc's GENERATED `process()`
-/// (evidence `35ea9b65:harness/evidence/delay-cycle32.txt` §1): write-then-read for the
+/// (`harness/testdata/delay-cycle32/`): write-then-read for the
 /// verbatim patch, for a `delread~` placed BEFORE the `delwrite~` in file order,
 /// for two readers, and read-then-write when the reader feeds its own writer
 /// (feedback). Shapes whose order was NOT verified are hard errors: a reader in
 /// the input chain of ANOTHER table's writer (cascaded delays; `build`
 /// retries that in hvcc's per-graph order). Signal `s~` / `r~` / `throw~` / `catch~` in the
-/// same patch (cycle 96, `SendRecvPlan`): hvcc puts the var objects after every kept graph in
-/// the root dict (quotes96 VS06-VS08), so the delay-line writes run before every var write and
+/// same patch (`SendRecvPlan`): hvcc puts the var objects after every kept graph in
+/// the root dict, so the delay-line writes run before every var write and
 /// a read of a table outside its own writer's chain runs after that write whichever var leaf
 /// reaches it; only the var reads' own order needs `HvGraphs::var_reach`.
 #[derive(Debug, Default)]
@@ -179,7 +178,7 @@ pub(super) fn pd_srms_ir<'ctx>(
 /// unverified form, as `delay_args`).
 pub(super) fn vd_name(n: &pdparse::Node) -> Result<String, String> {
     // hvcc's libs/pd/vd~.pd / delread4~.pd read only `$1` (`@hv_arg $1 table string "" true`,
-    // quotes 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [VD1] [VD2]): a creation arg after the name is unused by hvcc, so it is ignored here too
+    // in hvcc): a creation arg after the name is unused by hvcc, so it is ignored here too
     // (FascinationMachine's pingpong2vd~.pd: `vd~ $0-ping 100`). The name's own checks are unchanged.
     let args = match n.args.as_slice() {
         [first, _, ..] => std::slice::from_ref(first),
@@ -319,7 +318,7 @@ pub(super) fn delread_args_pd(n: &pdparse::Node) -> Result<(String, f32), String
 /// canvas is decided by that canvas's own sort alone, with each child box as one object whose signal inlets /
 /// outlets are its `inlet~` / `outlet~`.
 ///
-/// Cycle 105 modelled the root of a flat patch; cycle 117 any canvas tree (the S5
+/// Any canvas tree is modelled (the S5
 /// flattening's `Patch::canvases`): reader and writer in one canvas at any depth, and in different canvases through
 /// the sort of their lowest common canvas (the objects of it that hold them). Refused with their cause: an unknown
 /// canvas tree, a signal edge from a class pdlang does not know as signal-only, and a DSP loop. A child box's outlets
@@ -744,8 +743,7 @@ fn ctl_outlet(s: &str, o: usize) -> bool {
 }
 
 /// [`pd_dsp_order`] under the name the table-order callers use (the order is the same; the table readers' and
-/// `adc~`'s outlets were measured on the p147 probes and four OWL loopers vs libpd:
-/// 35ea9b65:harness/evidence/tabwrite-cycle147/RESULTS.md).
+/// `adc~`'s outlets were measured on the p147 probes and four OWL loopers vs libpd).
 pub(super) fn pd_dsp_order_tab(patch: &Patch) -> Option<Vec<usize>> {
     pd_dsp_order(patch)
 }
@@ -1090,7 +1088,7 @@ pub(super) fn pd_cn_bs(sr: f32, wms: f32, bs: u32) -> u64 {
 
 /// pd mode's table capacity at the compile-time max sample rate: the ring's `c_n + 2` samples (`PD_RING_EXTRA`), so a
 /// delay of the full `c_n` (a reader Pd runs before its writer) fits the per-sample ring, and so does a vd~'s 4-point
-/// window one sample short of it after this sample's write (cycle 132, cause A: `x[t - c_n - 1]`), plus the
+/// window one sample short of it after this sample's write (`x[t - c_n - 1]`), plus the
 /// `PD_VD_GUARD` words before the ring (`pd_ring_base`). `bs` is the block length of the line's objects (64, or `N`
 /// in a canvas below one tick).
 pub(super) fn pd_cap_at(sr: u32, wms: f32, bs: u32) -> u64 {
@@ -1638,9 +1636,9 @@ pub(super) fn hv_delread_apply<'ctx>(
 /// (`zerodel` 0), else before it (`zerodel` 64). In time, `bp[0]` is then `x[t + 1 - m]` with `m = idelsamps - fn +
 /// zerodel` (`x[t]` the delwrite~ input at this sample), so pdlang's per-sample ring (size `S = c_n + 2`, write head
 /// `w`) reads `b = x[t - m]` at `w - m - written` (mod S) and a / c / d next to it. At tick 0 with `delsamps` in
-/// `[limit - 1, limit]` Pd's window reaches past its `c_n`-sample ring and reads the slot's newer sample (cycle 132,
-/// cause A, below): exact with the reader first; with the writer first that sample lies 63 samples in the future of a
-/// per-sample body, which keeps the in-time sample there (`35ea9b65:harness/evidence/pdvdband-cycle132/RESULTS.md`).
+/// `[limit - 1, limit]` Pd's window reaches past its `c_n`-sample ring and reads the slot's newer sample
+/// (below): exact with the reader first; with the writer first that sample lies 63 samples in the future of a
+/// per-sample body, which keeps the in-time sample there.
 pub(super) fn pd_vd_ir<'ctx>(
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
@@ -1750,7 +1748,7 @@ pub(super) fn pd_vd_ir<'ctx>(
             .unwrap()
     };
     let (bi, ci, di) = (back(1, "bi"), back(2, "ci"), back(3, "di"));
-    // Cycle 132 (w4-pdvdband, cause A): Pd's ring holds `c_n = S - PD_RING_EXTRA` samples, so a window sample
+    // Pd's ring holds `c_n = S - PD_RING_EXTRA` samples, so a window sample
     // `idel + 1` (c) or `idel + 2` (d) behind Pd's write pointer, which is `c_n` or more, reads the slot's sample
     // `c_n` later in time: pdlang's ring slot `PD_RING_EXTRA` before it (still inside the guard: `a - 5` at most).
     // Reached only at tick 0 with `delsamps` in `[limit - 1, limit]`. With the reader first that sample is `x[t - 1]`
@@ -1793,8 +1791,8 @@ pub(super) fn pd_vd_ir<'ctx>(
         b.build_load(f32t, ptr, &nm(t)).unwrap().into_float_value()
     };
     let (va, vb, vc, vd) = (ld(ai, "a"), ld(bi, "b"), ld(ci, "c"), ld(di, "d"));
-    // The float part as libpd's GCC 13.3 `-O3 -ffast-math` build evaluates it (the reassociated `nh` = -h; evidence
-    // 35ea9b65:harness/evidence/pdvd-cycle117/libpd-sigvd_perform.objdump.txt): nh = ((3 * cminusb + (a - d)) * frac - (a +
+    // The float part as libpd's GCC 13.3 `-O3 -ffast-math` build evaluates it (the reassociated `nh` = -h;
+    // `objdump -d` of the image's libpd.a `sigvd_perform`): nh = ((3 * cminusb + (a - d)) * frac - (a +
     // a)) + (3 * b - d), then y = b + frac * (cminusb + k * nh), k = (1 - frac) * 0.1666667f, in double.
     let cmb = b.build_float_sub(vc, vb, &nm("cmb")).unwrap();
     let ad = b.build_float_sub(va, vd, &nm("ad")).unwrap();
@@ -1814,7 +1812,7 @@ pub(super) fn pd_vd_ir<'ctx>(
         // The pdlang-mode deviation `vd-float` (and either pd mode under
         // `-fprecision=single`): the same terms in the same order, in
         // binary32 (`1 - frac` is exact in binary32, the rest rounds once per operation; no soft-float double calls
-        // on Cortex-M4). 35ea9b65:harness/evidence/vdfloat-cycle139/RESULTS.md.
+        // on Cortex-M4).
         let om = b
             .build_float_sub(f32t.const_float(1.0), frac, &nm("om"))
             .unwrap();
@@ -1845,7 +1843,8 @@ pub(super) fn pd_vd_ir<'ctx>(
 
 /// An edge from a SIGNAL outlet into `delread~`'s inlet 0 (its
 /// `inlet delay-ms`, a control inlet in hvcc's libs/pd/delread~.pd) carries nothing in hvcc: the
-/// `__inlet` forwards control connections only (HIrInlet.get_ir_on_message, quotes fm8-cycle72 [D3]) and
+/// `__inlet` forwards control connections only (HIrInlet.get_ir_on_message, quotes
+/// `harness/testdata/fm8-cycle72/hvcc_quotes.txt`) and
 /// the signal buffer it is given is read by no object (the generated C computes the source and drops the
 /// buffer, measured on `d72a`). Vanilla Pd refuses to make a signal -> control connection (the edge is
 /// dropped at load), so both leave the delay at its creation argument. True only for a source pdlang knows
@@ -1900,8 +1899,7 @@ impl DelayPlan {
         }
     }
 
-    /// The phases below, in the order the one function ran them
-    /// (35ea9b65:harness/evidence/delayin-cycle163/RESULTS.md).
+    /// The phases below, in order.
     fn build_in(patch: &Patch, force_hv: bool) -> Result<DelayPlan, String> {
         use std::collections::HashSet;
         let mut plan = DelayPlan::default();
@@ -2200,8 +2198,8 @@ impl DelayPlan {
                             n.index
                         ));
                     }
-                    // (hvcc sums a repeated connection twice -- measured, `35ea9b65:harness/evidence/delfan-cycle95/logs/dup_check.log`
-                    // -- and the hv-mode path below has always lowered it that way; outside it the refusal stays because
+                    // (hvcc sums a repeated connection twice, measured, and the hv-mode path below lowers it that
+                    // way; outside it the refusal stays because
                     // `tests::delay_hard_errors` pins the repeated connection as an error.)
                     if let Some((i, e)) = patch
                         .edges
@@ -2669,8 +2667,8 @@ impl DelayPlan {
     ) -> Result<(), String> {
         use std::collections::HashSet;
         let ancestors = |start: usize| Self::build_ancestors(patch, start);
-        // vd~: hvcc's order verified (generated process(), evidence
-        // vd-cycle33.txt) for a vd~ outside every writer's input chain (read
+        // vd~: hvcc's order verified (generated process(),
+        // `harness/testdata/vd-cycle33/`) for a vd~ outside every writer's input chain (read
         // after all writes) and for a vd~ in ITS OWN writer's chain (feedback:
         // read before the write). A vd~ in another table's writer chain, or a
         // vd~ whose delay-time chain contains a delay-line read, is unverified.
@@ -2839,7 +2837,7 @@ mod pddelay_cycle105_tests;
 // Pd's delay-read order in sub-canvases and Pd's vd~ / delread4~.
 #[cfg(test)]
 mod pdvd_cycle117_tests;
-// Cycle 132 (w4-pdvdband, cause A): Pd's vd~ at the last sample below its clamp.
+// Pd's vd~ at the last sample below its clamp.
 #[cfg(test)]
 mod pdvdband_cycle132_tests;
 // A pd-mode vd~ over its guarded ring at the ring's edges (`PD_VD_GUARD`).
