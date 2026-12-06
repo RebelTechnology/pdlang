@@ -170,7 +170,7 @@ refusals are tried and slots, globals and instructions emitted in the old order)
 `BgmIr` (the module, builder, state allocator, `sr`, the scalar types), the resolved-signal structs `BgmFb`, `BgmSc`,
 `BgmTabs`, `BgmSigs` and `BgmDel`, `BgmOscSteps` and `BgmFilt` (what the filter families read). rca cog / cyc /
 lines of each (`build.rs`, same file): before the module `bgm_plan_prints` 1 / 13 / 20, `bgm_dac` (non-finite args,
-the dac~-less refusals) 5 / 16 / 32, `bgm_plans` (tabosc4~ pre-queue refusals, control plan and warnings, s~ / r~
+the dac~ lookup) 0 / 3 / 5, `bgm_plans` (tabosc4~ pre-queue refusals, control plan and warnings, s~ / r~
 plan) 21 / 17 / 80, `bgm_roots` (the output channels, several dac~s, root `switch~`) 27 / 30 / 114, `bgm_feedback`
 (s~ vars, block rings, delay writers until none grows) 12 / 16 / 104, `bgm_sc_input` (the old `sc_input` closure)
 12 / 18 / 104, `bgm_sigctl` (`snapshot~`, `threshold~`, queue `env~` / `snapshot~`) 6 / 27 / 116,
