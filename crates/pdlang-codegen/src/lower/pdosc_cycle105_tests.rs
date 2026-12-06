@@ -321,8 +321,8 @@ fn pd_mode_cos_constants() {
     }
 }
 
-/// Message-driven frequency on the static schedule (`loadbang -> [f( -> osc~`): Pd's table and,
-/// cycle 106, Pd's step (`rt.rs` `RtOp::OscFreq` stores the pd (inc, steplo)): bit-identical
+/// Message-driven frequency on the static schedule (`loadbang -> [f( -> osc~`): Pd's table and
+/// Pd's step (`rt.rs` `RtOp::OscFreq` stores the pd (inc, steplo)): bit-identical
 /// to Pd over 1 s.
 #[test]
 fn pd_mode_message_osc_reads_the_table() {
@@ -406,8 +406,8 @@ fn pd_mode_queue_osc_matches_pd() {
 }
 
 /// FM (`osc~ 3 -> *~ 200 -> +~ 440 -> osc~`, the shape of corpus row o2_fm): bit-identical to Pd's
-/// osc~ kernels and Pd's carrier input: cycle 127 dropped hvcc's `*~` -> `+~` fusion
-/// (plans.rs FmaPlan) in libpd mode, so the carrier is `m * 200` then `+ 440`, two roundings, as Pd.
+/// osc~ kernels and Pd's carrier input: libpd mode does not replay hvcc's `*~` -> `+~` fusion
+/// (plans.rs FmaPlan), so the carrier is `m * 200` then `+ 440`, two roundings, as Pd.
 #[test]
 fn pd_mode_fm_osc_matches_pd() {
     let text = to_dac(
@@ -420,7 +420,7 @@ fn pd_mode_fm_osc_matches_pd() {
     // Pd's `*~` then `+~`, two roundings (no hvcc fma_replacement in libpd mode).
     let want = pd_osc_ref(&|i| m[i] * 200.0 + 440.0, sr, n);
     assert_bits(&got, &want, "osc~ 3 FM");
-    // E3 answered, `fma-fuse` removed: pdlang mode splits too. both
+    // pdlang mode splits too. Both
     // oscillators are exact there (osc~ 3 is below sr/512, the carrier signal-driven), so pdlang mode
     // is Pd's bit for bit as well.
     let got = left(&jit(&text, CompatMode::Pdlang, sr, n / 64));
@@ -439,7 +439,7 @@ fn pd_mode_synthetic_fma_key_is_not_a_cos_root() {
     assert!(pd.contains(kernels::PD_COSTAB));
 }
 
-// ---- Cycle 108: the call-free fptosi(rint) of pd mode's phase grids ----
+// ---- the call-free fptosi(rint) of pd mode's phase grids ----
 
 /// Which emitted rounding a [`rint_jit`] runs.
 #[derive(Clone, Copy, Debug)]
@@ -849,7 +849,7 @@ fn signal_split_is_pds_rounded_step() {
     }
 }
 
-// ---- Cycle 113: pdlang mode's first deviation, osc-1word (E1 option B) ----
+// ---- pdlang mode's deviation osc-1word (docs/DESIGN-compat.md) ----
 
 /// The 1-word osc~ written out independently of the code under test: hvcc's uint32 phase and
 /// step `(int)(in * f2sc)` (f2sc = Pd's `(float)(1/sr) * 2^32`, truncation toward zero, mod 2^32),
@@ -934,7 +934,7 @@ fn osc1word_ir_is_per_slot() {
     assert!(!ir(&ph, CompatMode::Pdlang).contains(kernels::PD_OSC1_MD));
 }
 
-/// Cycle 135 (K6 (ii)): phase messages into a 1-word osc~'s right inlet (static schedule: loadbang and a
+/// Phase messages into a 1-word osc~'s right inlet (static schedule: loadbang and a
 /// `delay`) keep it libpd mode's bit for bit; the slot stays 1-word.
 #[test]
 fn osc1word_phase_message_is_libpd() {
@@ -1034,7 +1034,7 @@ fn osc_matches_pd_in_every_shape() {
 }
 
 /// pdlang mode's osc~ is libpd mode's bit for bit at every frequency and in every
-/// shape, the low ones included (cycles 113-134 drifted there: `osc-1word` was module-wide).
+/// shape, the low ones included.
 #[test]
 fn pdlang_osc_is_libpd_at_every_frequency() {
     let n = 64 * 750;

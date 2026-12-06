@@ -1,8 +1,6 @@
-//! Vanilla Pd computes `*~` then `+~` with two float roundings. libpd mode no longer
-//! replays hvcc's `fma_replacement` (plans.rs `FmaPlan`), nor its identity-binop reduce or its unverified-shape
-//! errors; hvcc mode still fuses. Cycle 128 kept the fusion in pdlang mode as the interim deviation
-//! `fma-fuse`; cycle 129 (E3 answered, K5 / D-OP5) removed it, so pdlang mode splits as libpd mode does. Evidence:
-//! `35ea9b65:harness/evidence/pdfma-cycle127/RESULTS.md`, `35ea9b65:harness/evidence/pdfmasplit-cycle129/RESULTS.md`.
+//! Vanilla Pd computes `*~` then `+~` with two float roundings. libpd mode does not
+//! replay hvcc's `fma_replacement` (plans.rs `FmaPlan`), nor its identity-binop reduce or its unverified-shape
+//! errors; hvcc mode fuses. pdlang mode splits as libpd mode does (the split is faster on Cortex-M4).
 
 use super::*;
 use inkwell::context::Context;

@@ -1,7 +1,7 @@
 //! `vcf~`'s tabfudge (d_osc.h:164-169) in integer maths ([`pd_vcf_tabfudge_int`]) gives
-//! the same (table index, fraction) as cycle 120's double form ([`pd_vcf_tabfudge_f64`], Pd's code as written) for
+//! the same (table index, fraction) as the double form ([`pd_vcf_tabfudge_f64`], Pd's code as written) for
 //! every non-negative non-NaN f32 `cfindx` (+inf included; the kernel's cfindx is never NaN). Checked three ways:
-//! a Rust model of each form, the JIT of each emitter, and whole `vcf~` patches against cycle 120's reference
+//! a Rust model of each form, the JIT of each emitter, and whole `vcf~` patches against the double form's reference
 //! model over a sweep of centre frequencies. The exhaustive runs (all 2^31 non-negative patterns, and every u32
 //! low word for the fraction's conversion) are `#[ignore]`d: run them in release
 //! (`ci/test.sh --release pdvcfint_cycle136 -- --ignored`); the log is in 35ea9b65:harness/evidence/pdvcfint-cycle136/.
@@ -13,7 +13,7 @@ const U: f64 = 1572864.0;
 /// The largest non-NaN non-negative f32 pattern (+inf).
 const INF_BITS: u32 = 0x7f80_0000;
 
-/// Pd's tabfudge as written (cycle 120's model): (index, low word, fraction).
+/// Pd's tabfudge as written (the double form's model): (index, low word, fraction).
 fn old_model(b: u32) -> (u32, u32, f32) {
     let normhi = U.to_bits() & 0xffff_ffff_0000_0000;
     let bits = (f32::from_bits(b) as f64 + U).to_bits();
@@ -266,7 +266,7 @@ fn pd_vcf_fraction_conversion_exhaustive() {
 
 /// Whole `vcf~` patches, both pd modes: in1 = phasor~ 300 * 0.2, in2 = sig~ A *~ B (a constant centre, B carrying
 /// it to +inf), q = 4 * the centre in radians per sample (r = 0.75). The JIT with the integer tabfudge equals the
-/// JIT with master's double one bit for bit, and cycle 120's reference model up to zero signs (see below).
+/// JIT with the double one bit for bit, and the reference model up to zero signs (see below).
 #[test]
 fn pd_vcf_centre_sweep_matches_reference() {
     let sr = 48000.0f64;
@@ -343,8 +343,8 @@ fn pd_vcf_centre_sweep_matches_reference() {
 }
 
 /// Bitwise equality except +0 against -0, which is counted: at a centre of exactly sr / 4 or sr / 2 a table
-/// value is 0 and the JIT's out2 and cycle 120's model disagree on a zero's sign at some samples, with the
-/// double tabfudge too (checked in a detached worktree of e3cf53b7; RESULTS.md).
+/// value is 0 and the JIT's out2 and the reference model disagree on a zero's sign at some samples, with the
+/// double tabfudge too.
 fn same_but_zero_sign(a: &[f32], b: &[f32], what: &str) -> usize {
     assert_eq!(a.len(), b.len(), "{}: length", what);
     let mut z = 0;

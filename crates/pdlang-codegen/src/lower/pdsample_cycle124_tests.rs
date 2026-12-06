@@ -1,5 +1,4 @@
-//! Cycle 124 (the `sample-clock` deviation) delivered every pdlang-mode message at its
-//! own sample. Cycle 129 (operator decision K4) keeps that for host messages only: a host message
+//! pdlang mode's `sample-clock` deviation delivers a host message at its own sample: a host message
 //! sent between process calls with `delay_ms` = k samples in ms lands at offset k of the next buffer, while what the
 //! patch schedules itself (`del`, `metro`, `pipe`, `line`, the static schedule) runs at the start of the 64-sample
 //! tick that holds its time, as in libpd mode, on the sample clock (`control::SClock`): no period drift, and `timer`
@@ -124,13 +123,13 @@ fn changes(v: &[f32]) -> Vec<(usize, f32)> {
         .collect()
 }
 
-/// The start of the tick that holds clock time `s` (units) at `sr`: `(s >> (k + 6)) << 6`; cycle 135: on Pd's own
-/// binary32 tick (`SClockTick::holding`).
+/// The start of the tick that holds clock time `s` (units) at `sr`, on Pd's own binary32 tick
+/// (`SClockTick::holding`).
 fn tick(s: i64, sr: f64) -> usize {
     (sclock_tick(sr, sclock_rule()).holding(s) * 64) as usize
 }
 
-/// The clock units of a delay of `ms` (cycle 135: exact, no `sr`).
+/// The clock units of a delay of `ms` (exact, no `sr`).
 fn units(ms: f32, _sr: f64) -> i64 {
     sclock_units(ms.max(0.0), sclock_rule())
 }
@@ -192,7 +191,7 @@ const DEL: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 d
 #X connect 4 0 3 0;\n#X connect 3 0 5 0;\n";
 
 /// `del 0.5` from loadbang (24 samples at 48 kHz, 22.05 at 44.1 kHz): both pd modes at tick start 0, the tick that
-/// holds it (cycle 124's pdlang mode: its own sample).
+/// holds it.
 #[test]
 fn delay_at_its_tick_start() {
     for sr in [48000.0, 44100.0] {
@@ -309,7 +308,7 @@ const FIFO: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 
 
 /// Equal times run FIFO and the loadbang first: the loadbang's `2`, a host 7 sent before the first process (offset 0)
 /// and the two `del 1` (48 samples, in tick 0) all run at tick start 0 in that order, so the cell shows 5 from 0, in
-/// both pd modes (cycle 124's pdlang mode: 7 at 0, then 5 at 48).
+/// both pd modes.
 #[test]
 fn equal_time_fifo_loadbang_first() {
     let ev = vec![send(0.0, 7.0), Err(256)];
@@ -371,7 +370,7 @@ const STATIC: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 
 
 /// The static schedule (no queue: no host input): `del 0.5` -> 1 and `del 1.37` -> 2 from loadbang, on the sample
 /// clock in pdlang mode, both pd modes at the tick starts that hold them (48 kHz: 0 and 64; 44.1 kHz: both at 0, so
-/// one change, to 2). Cycle 124's pdlang mode used their own samples (24 / 65, 22 / 60).
+/// one change, to 2).
 #[test]
 fn static_schedule_at_its_tick_start() {
     let cp = pdlang_control::control::ControlPlan::build(&patch(STATIC, CompatMode::Pdlang))
@@ -402,7 +401,7 @@ const HOSTLINE: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 r host;\n#X obj 0 
 #X connect 4 0 1 0;\n";
 
 /// Pd's `line~` model driven at the given samples: `Ok((v, ms))` a `v ms` message, `Err(())` a stop; mid-tick ones
-/// through cycle 129's [`PdLine::msg_mid`] / [`PdLine::stop_mid`] when `pdlang`.
+/// through [`PdLine::msg_mid`] / [`PdLine::stop_mid`] when `pdlang`.
 type LineMsg = (usize, Result<(f32, f32), ()>);
 
 fn line_model(n: usize, sr: f64, msgs: &[LineMsg], pdlang: bool) -> Vec<f32> {
@@ -581,7 +580,7 @@ fn host_output_reports_its_own_time() {
 
 #[test]
 fn print_eps_is_rule_p() {
-    // the slack a host message's due test uses (1/128 sample); cycle 135: of `us` units (48 kHz: 294 << 16)
+    // the slack a host message's due test uses (1/128 sample) of `us` units (48 kHz: 294 << 16)
     assert_eq!(sclock_us(48000.0, sclock_rule()), 294 << 16);
     assert_eq!(sclock_print_eps(294 << 16), (294 << 16) >> 7);
 }

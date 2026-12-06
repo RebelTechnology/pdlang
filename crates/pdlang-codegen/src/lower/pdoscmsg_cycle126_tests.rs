@@ -91,7 +91,7 @@ fn low_bit_cell_in_both_pd_modes() {
 }
 
 /// A queue-driven osc~ in pdlang mode takes Pd's whole step, as in libpd mode
-/// (cycles 113-134: the 1-word step drifted below sr/512).
+/// (a 1-word step would drift below sr/512).
 #[test]
 fn pdlang_queue_osc_is_pds_bits() {
     let sr = 48000.0;

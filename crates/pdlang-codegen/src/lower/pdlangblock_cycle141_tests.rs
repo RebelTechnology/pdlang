@@ -1,5 +1,5 @@
-//! Operator decision K7: pdlang mode's block loop. The ctx ABI's
-//! `pdlang_process` takes the block header `blk.hdr` in pdlang mode (as libpd mode since cycle 140), with the host
+//! pdlang mode's block loop. The ctx ABI's
+//! `pdlang_process` takes the block header `blk.hdr` in pdlang mode (as in libpd mode), with the host
 //! split `blk.hwait` (`queue_init::emit_pdlang_host_run`): a run ends at the tick end, the buffer end or the sample
 //! where a waiting host message is due, and the header delivers at every run start what the per-sample loop
 //! delivers at that sample. Host messages at offsets 0, 1, 37 and 63 of a block (sent at a block start and mid-tick)

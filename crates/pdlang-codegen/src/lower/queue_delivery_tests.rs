@@ -462,10 +462,9 @@ fn pd_list_store_send_same_tick() {
     assert!(build_ctx_module_from_graph_seeded(&ctx, "t", &p, None).is_err());
 }
 
-/// The block loop (IR block `blk.hdr`) was built in libpd mode only, for both ABIs: on a
-/// run-time queue plan (`metro` -> `snapshot~`) and on a static tick schedule (`del` -> `osc~`). Cycle 134's prototype
-/// (ported in a237ffc5) also took it in hvcc mode, where it delivered every message up to 63 samples early: the cause
-/// of the two snapshot~ test failures (their hvcc-mode assertions: the bang read the block start's sample, 449, not
+/// The block loop (IR block `blk.hdr`) is built in the pd modes only, for both ABIs: on a
+/// run-time queue plan (`metro` -> `snapshot~`) and on a static tick schedule (`del` -> `osc~`). In hvcc mode it
+/// would deliver every message up to 63 samples early (a snapshot~ bang would read the block start's sample, 449, not
 /// its own, 481). Gated on the mode passed in (`abi::block_loop_kind`, `CtlRt::mode`):
 /// libpd and pdlang mode take it, hvcc mode does not.
 #[test]

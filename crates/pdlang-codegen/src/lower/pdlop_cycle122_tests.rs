@@ -84,7 +84,7 @@ fn hip_coef(hz: f32, sr: f32) -> f32 {
     maxss(minss(c, 1.0), 0.0)
 }
 
-/// siglop_perf_scalar per 64-sample block with the cutoff `hz(sample)` (cycle 124: asked per sample, see `hip_model`);
+/// siglop_perf_scalar per 64-sample block with the cutoff `hz(sample)` (asked per sample, see `hip_model`);
 /// `flush` = the block-end flush.
 fn lop_model(x: &[f32], hz: impl Fn(usize) -> f32, sr: f32, flush: bool) -> Vec<f32> {
     let mut last = 0f32;
@@ -194,8 +194,7 @@ fn pd_lop_hip_queue_cutoff_from_its_block() {
                      #X connect 5 0 6 0;\n#X connect 6 0 1 1;\n",
                     a, b
                 );
-                // Both pd modes deliver the del at the start of the tick holding it (cycle 124's
-                // pdlang mode took its own sample, 4848 / 4454).
+                // Both pd modes deliver the del at the start of the tick holding it.
                 let at = 64 * blk;
                 let hz = |i: usize| if i >= at { b } else { a };
                 for part in PARTS {

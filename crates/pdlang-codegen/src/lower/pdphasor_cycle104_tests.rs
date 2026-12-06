@@ -295,10 +295,9 @@ fn pd_mode_queue_phasor_equals_pd() {
     }
 }
 
-// B105 step 2 moved osc~ to Pd's table in pd mode; its tests are in
-// pdosc_cycle105_tests.rs (the cycle-104 `pd_mode_leaves_osc_alone` asserted the old rule).
+// pd mode's osc~ (Pd's table) is tested in pdosc_cycle105_tests.rs.
 
-// ---- Cycle 109 (w2-phasorwide, B105 (y)): pd-mode phasor~ at any finite frequency ----
+// ---- pd-mode phasor~ at any finite frequency ----
 
 /// Pd 0.56's `phasor_perform` (`d_osc.c:87-112`) for a per-sample input, block by block (host block
 /// `blk`), in Pd's own double arithmetic and with NO per-sample wrap of `dphase`: per block `dphase

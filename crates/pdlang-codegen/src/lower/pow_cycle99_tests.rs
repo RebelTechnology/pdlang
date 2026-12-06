@@ -1,10 +1,10 @@
-//! BACKLOG B-OP7: `pow~`, the last vanilla signal binop, is lowered as hvcc lowers it (hvcc's generated C for every probe in `35ea9b65:harness/evidence/pow-cycle99/hvcc_c99.txt`): the base on inlet 0, the exponent a creation argument or a signal on inlet 1,
+//! `pow~` is lowered as hvcc lowers it (hvcc's generated C for every probe): the base on inlet 0, the exponent a creation argument or a signal on inlet 1,
 //! `llvm.pow.f32` (= libm `powf`, no guard on either operand), pd2hv's `var 0` for an unconnected left inlet, k = 0 for a
 //! missing / non-number argument (with hvcc's warning), a control message into either inlet through the message-driven
 //! `sig~`, a dead `pow~` removed by hv2ir, and a connection into a let `pow~` does not have refused.
 //! Probes: `crates/pdlang-codegen/testdata/pow-cycle99/probes/pw*.pd`, the refused ones (pw27, pw30-pw33) the compliance suite's
-//! `tests/patches/hvrefused/`; each expected signal was also measured against hvcc native and emcc by the sweep rows
-//! `7b0a12d8:harness/forms/sweep-rows-pow99.txt` (harness/sweep.py), this module checks the lowering itself in the JIT.
+//! `tests/patches/hvrefused/`; each expected signal is also measured against hvcc native and emcc by the suite rows
+//! `hvfsig-pw*` (`tests/cases/hvfsig.mk`), this module checks the lowering itself in the JIT.
 
 use super::*;
 use pdlang_front::pdparse::CompatMode;
