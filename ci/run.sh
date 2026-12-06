@@ -940,14 +940,9 @@ inexact_gate_run () {
   echo "inexact gate: PASS ($run_specs)"
 }
 
-inexact_gate () {  # the inexact-gate tier: cargo build + `full`'s inexact gate leg
+inexact_gate () {  # the inexact-gate tier: `full`'s inexact gate leg (it builds its release pdlang)
   versions
-  cd "$SRC" || fail "cannot cd to $SRC"
-  say "cargo build"
-  cargo build || fail "cargo build failed"
-  BIN="$CARGO_TARGET_DIR/debug/pdlang"
-  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
-  inexact_gate_run "$BIN"
+  inexact_gate_run
   say "inexact-gate tier: done"
 }
 

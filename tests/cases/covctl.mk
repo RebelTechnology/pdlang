@@ -5,11 +5,12 @@
 # the trace in libpd and pdlang mode vs libpd. Left out, as pdlang refuses them: `value`'s `send` / `symbol2`,
 # `float`'s `send` / `symbol`, `int`'s `send`, `text define`'s `sort` / `send`, `text sequence`'s `auto` and name
 # inlet, `text set`'s field inlet, `array define`'s `send`, `array get`'s onset inlet,
-# `poly`'s `resize`, `fexpr~`'s `set` / `clear` / `start` / `stop`, `tabplay~`'s / `tabosc4~`'s / `tabsend~`'s /
+# `poly`'s `resize`, `fexpr~`'s `set` and `clear x#` / `clear y#`, `tabplay~`'s / `tabosc4~`'s / `tabsend~`'s /
 # `tabreceive~`'s / `throw~`'s / `receive~`'s / `dac~`'s / `block~`'s `set`, `tabosc4~`'s `ft1`, `delwrite~`'s
 # `clear`, `fudiformat`, `fudiparse`, `oscformat`, `oscparse`. `threshold~`'s `set` / `ft1` and `noise~`'s `seed`:
 # `covsigm.mk`; `osc~`'s / `phasor~`'s `ft1`: `covsigin.mk`. `delay`'s / `metro`'s / `line`'s `ft1`, `timer`'s
-# `bang2`, `makenote`'s `stop` / `clear` and `line~`'s ramp-time inlet: `ctlmeth.mk`.
+# `bang2`, `makenote`'s `stop` / `clear` and `line~`'s ramp-time inlet: `ctlmeth.mk`. `fexpr~`'s `stop` / `start` /
+# `clear`: `fxmeth.mk`.
 
 # `list store 1 2 3`: `list`, `prepend`, `insert`, `delete`, `set`, `get`, `send` to a receive, then a bang.
 pcctl_a_liststore-libpd pcctl_a_liststore-pdlang: golden/libpd/pcctl_a_liststore.out
