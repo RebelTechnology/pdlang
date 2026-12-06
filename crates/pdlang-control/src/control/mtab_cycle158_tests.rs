@@ -1,10 +1,10 @@
-//! Cycle 158 (w1-mtab, D5 / B-OP10 step 3 second half, B88): tables written at run time in libpd / pdlang mode. A
+//! Tables written at run time in libpd / pdlang mode. A
 //! control `tabwrite NAME` (pure-data f009fd8d src/d_array.c:912-967) and `array set NAME [ONSET]` (src/x_array.c:
 //! 663-683) write a run of queue cells holding Pd's load-time contents; a control `tabread NAME` (d_array.c:793-859)
 //! and `array size NAME` read it (qsim.rs `QSim::pd_tab_q`, `pd_array_set_q`). Run here through `desugar_gui` and
 //! `ControlPlan::build` on the queue's reference machine and through the JIT of the ctx module. Every shape not built is
 //! refused with a text naming it; hvcc mode is unchanged. The renders against libpd:
-//! 35ea9b65:harness/evidence/mtab-cycle158/RESULTS.md.
+//! .
 use super::*;
 use crate::pdparse::CompatMode;
 
@@ -149,10 +149,10 @@ fn written(more: &str, edges: &str) -> String {
 
 #[test]
 fn each_unbuilt_shape_is_refused_by_name() {
-    // Cycle 159 (w1-mtabrange): `array sum` / `get` over a written table are built (mtabrange_cycle159_tests.rs).
-    // Cycle 160 (w1-mtabsig): `tabread~` / `tabread4~` over a written table are built (lower
-    // eval/mtabsig_cycle160_tests.rs). Cycle 161 (w1-mtabosc): `tabosc4~` is built too (lower
-    // eval/mtabosc_cycle161_tests.rs); a second writer `tabwrite~` keeps its refusal. Cycle 162 (w1-ctltr4): the
+    // `array sum` / `get` over a written table are built (mtabrange_cycle159_tests.rs).
+    // `tabread~` / `tabread4~` over a written table are built (lower
+    // eval/mtabsig_cycle160_tests.rs). `tabosc4~` is built too (lower
+    // eval/mtabosc_cycle161_tests.rs); a second writer `tabwrite~` keeps its refusal. The
     // control `tabread4` is built (ctltr4_cycle162_tests.rs).
     let cases: [(String, &str); 6] = [
         (
@@ -163,7 +163,7 @@ fn each_unbuilt_shape_is_refused_by_name() {
             "`tabwrite~` (node 8) may write it (a second writer",
         ),
         (
-            // Cycle 167 (w1-tabset): a constant `set` from a message box wired to inlet 0 is lowered
+            // A constant `set` from a message box wired to inlet 0 is lowered
             // (tabset_cycle167_tests.rs); one relayed through another box (here a `t a`) keeps the refusal.
             written(
                 "#X msg 0 0 set uu;\n#X obj 0 0 table uu 4;\n#X obj 0 0 t a;\n",
@@ -173,7 +173,7 @@ fn each_unbuilt_shape_is_refused_by_name() {
              message box wired to its inlet 0",
         ),
         (
-            // Cycle 166 (w1-arrsize): a constant resize is lowered (arrsize_cycle166_tests.rs); a run-time one is not.
+            // A constant resize is lowered (arrsize_cycle166_tests.rs); a run-time one is not.
             written(
                 "#X obj 0 0 array size tt;\n",
                 "#X connect 6 0 8 0;\n#X connect 8 0 7 0;\n",

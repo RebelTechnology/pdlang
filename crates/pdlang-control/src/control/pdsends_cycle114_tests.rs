@@ -1,4 +1,4 @@
-//! Cycle 114 (w2-sends, D2): `lower_pd_sends`, Pd's synchronous `;` and `list store` sends under libpd / pdlang
+//! `lower_pd_sends`, Pd's synchronous `;` and `list store` sends under libpd / pdlang
 //! (docs/RESEARCH-pd-host-timing.md section 1 'D'). The delivery itself is tested on the JIT
 //! (lower queue_delivery_tests / timed_delivery_tests); these check the rewrite and that hvcc mode is untouched.
 use super::*;

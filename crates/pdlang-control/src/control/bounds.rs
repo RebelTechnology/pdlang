@@ -13,7 +13,7 @@ mod bounds_slot_tests;
 #[path = "loopcells_tests.rs"]
 mod loopcells_tests;
 
-// ---- cycle 48 (w2-ctlstrict, B48): a timing bound for a metro-fed delay -------
+// ---- cycle 48: a timing bound for a metro-fed delay -------
 //
 // DESIGN-control-runtime §14a. The counting proof above has no notion of time: a
 // `pipe 2` behind a `metro 5` gains one pending message per tick in the abstraction
@@ -613,7 +613,7 @@ fn set_samples_lb(body: &[QStmt], cells: &[f32], m: u32) -> Option<Vec<(f64, f64
 }
 
 /// The timing bound on the pending messages of delay `x` (see above), if it holds.
-/// Cycle 75 (w1-fm11): c0 / c are Rule P's path-sensitive counts (never larger than sched_count's).
+/// c0 / c are Rule P's path-sensitive counts (never larger than sched_count's).
 pub(super) fn timing_bound(
     targets: &[QTarget],
     cells: &[f32],
@@ -737,7 +737,7 @@ pub(super) fn touches_delay(p: &[QTarget], body: &[QStmt], d: u32, depth: usize)
     })
 }
 
-// ---- cycle 75 (w1-fm11, B77 (a) + B82): exclusive gate pairs and a relational timing bound -----------------------
+// ---- cycle 75: exclusive gate pairs and a relational timing bound -----------------------
 //
 // docs/DESIGN-control-runtime.md section 40, crates/pdlang-control/testdata/fm11-cycle75/design.txt. Two additions to the pending
 // proof, consulted only where the count fixed point fails (pend_walk is unchanged):

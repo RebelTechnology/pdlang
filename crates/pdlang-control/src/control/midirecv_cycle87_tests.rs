@@ -1,4 +1,4 @@
-//! Cycle 87 (w1-midirecv): B98, BF-29 and B39's MIDI half (quotes 35ea9b65:harness/evidence/midirecv-cycle87/hvcc_quotes87.txt).
+//! B98, BF-29 and B39's MIDI half.
 
 use super::midiin_tests::events;
 use super::*;
@@ -76,7 +76,7 @@ fn b98_other_names_are_not_midi_receivers() {
     }
 }
 
-/// B98: two receivers of one name fire in instantiation order; a sub-patch receiver (deeper) first (G19, RV01).
+/// B98: two receivers of one name fire in instantiation order; a sub-patch receiver (deeper) first (RV01).
 #[test]
 fn b98_two_receivers_and_a_subpatch_receiver() {
     let q = plan(&format!(
@@ -115,7 +115,7 @@ fn b98_receiver_beside_a_sender() {
 }
 
 /// B98: a decoupled signal chain is fine; a receiver coupled to the signal graph is refused with a TRUE text (it
-/// names the receive, not a MIDI object), and a patch WITH a MIDI object keeps cycle 54's text (B26).
+/// names the receive, not a MIDI object), and a patch WITH a MIDI object keeps cycle 54's text.
 #[test]
 fn b98_signal_coupling() {
     let q = plan(&format!(
@@ -127,7 +127,7 @@ fn b98_signal_coupling() {
         trace(&q, "send 2e1ea03d 0 9 0\nprocess 1024\n"),
         ["[@ 0.000] oR: 9 0"]
     );
-    // Cycle 88 (B99 (b)): c87_sigc's chain (r -> unpack -> mtof -> osc~ -> dac~) now lowers; the refused shape below
+    // c87_sigc's chain (r -> unpack -> mtof -> osc~ -> dac~) now lowers; the refused shape below
     // adds an env~ -> print (a signal -> control edge the host-parameter coupling does not lower).
     let _ = plan(&format!(
         "{}#X obj 0 0 r __hv_notein;\n#X obj 0 30 unpack f f f;\n#X obj 0 60 mtof;\n#X obj 0 90 osc~;\n\

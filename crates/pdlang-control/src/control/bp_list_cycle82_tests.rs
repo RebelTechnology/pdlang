@@ -109,7 +109,7 @@ fn hip_fc_list_element_1_is_the_max_operand() {
         .any(|x| matches!(x, QStmt::Let(_, QE::Bin(BinOp::Max, QV::L(_), QV::K(v))) if *v == 1.0)));
 }
 
-/// B90 audit, updated cycle 83 (B91): a host parameter straight into lop~'s cutoff / vcf~'s q / bp~'s fc compiles
+/// B90 audit, updated cycle 83: a host parameter straight into lop~'s cutoff / vcf~'s q / bp~'s fc compiles
 /// all four host targets (1..4 floats); the reference machine takes a 1-float and a 2-float message (rc != 0).
 #[test]
 fn host_lists_into_lop_and_vcf_get_all_targets() {
@@ -144,5 +144,5 @@ fn host_lists_into_lop_and_vcf_get_all_targets() {
     }
 }
 
-// Cycle 83 (B91): cycle 82's `lop_and_vcf_lists_are_refused` is superseded (the lists are lowered):
+// Cycle 82's `lop_and_vcf_lists_are_refused` is superseded (the lists are lowered):
 // control/lop_vcf_list_cycle83_tests.rs.

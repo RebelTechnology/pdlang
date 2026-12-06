@@ -1,6 +1,6 @@
-//! Cycle 116 (w1-pdrandom, D2): the reference model of Pd 0.56-5's `random` under `-fcompat=libpd` / `pdlang`, a
+//! The reference model of Pd 0.56-5's `random` under `-fcompat=libpd` / `pdlang`, a
 //! copy of pure-data commit f009fd8d `src/x_misc.c:42-99` (cited per function; evidence
-//! `35ea9b65:harness/evidence/pdrandom-cycle116/RESULTS.md` section 1). hvcc mode keeps hvcc's `__random` (`plan.rs`
+//!  section 1). hvcc mode keeps hvcc's `__random` (`plan.rs`
 //! `random_step`) unchanged.
 //!
 //! One pd-mode `random` holds two words: `x_state` (an `unsigned int`) and `x_f` (the `t_float` range that the
@@ -56,11 +56,11 @@ pub(crate) fn pd_random_seed_of(f: f32) -> u32 {
     }
 }
 
-/// Cycle 163 (w1-arrq, D5): `array random`'s own `static unsigned int random_nextseed = 584926371`
+/// `array random`'s own `static unsigned int random_nextseed = 584926371`
 /// (`x_array.c:731`), not shared with `random`'s.
 pub(crate) const PD_ARRAY_RANDOM_SEED0: u32 = 584_926_371;
 
-/// Cycle 163: `array_random_new` (`x_array.c:725-734`): `random_nextseed = random_nextseed * 435898247 + 938284287`
+/// `array_random_new` (`x_array.c:725-734`): `random_nextseed = random_nextseed * 435898247 + 938284287`
 /// per `array random` created, and `x_state` is that value (no mask). The k-th `array random` created (0-based, Pd
 /// creation order) in a fresh process starts at the (k+1)-th value.
 pub fn pd_array_random_init_state(rank: usize) -> u32 {
@@ -71,7 +71,7 @@ pub fn pd_array_random_init_state(rank: usize) -> u32 {
     s
 }
 
-/// Cycle 163: `array_random_bang`'s draw (`x_array.c:742-752`): `x_state = x_state * 472940017 + 832416023`
+/// `array_random_bang`'s draw (`x_array.c:742-752`): `x_state = x_state * 472940017 + 832416023`
 /// (unsigned, wrapping), then `(1./4294967296.0) * (double) x_state` (exact) passed as a `t_floatarg`: rounded to the
 /// nearest f32 (`cvtsd2ss`, so a state near 2^32 gives 1.0). Returns (new state, the quantile's f). `array_random_seed`
 /// sets the state as [`pd_random_seed_of`] (the same 64-bit `cvttss2si`, x_array.dis).

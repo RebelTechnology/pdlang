@@ -1,5 +1,5 @@
-//! Cycle 137 (w1-pdline, D2): Pd 0.56-5's control `line` (`x_time.c`, from libpd.a's `x_time.o`:
-//! `35ea9b65:harness/evidence/fm3sr-cycle136/line_tick.dis`, constants `35ea9b65:harness/evidence/pdline-cycle137/rodata.txt`) under
+//! Pd 0.56-5's control `line` (`x_time.c`, from libpd.a's `x_time.o`:
+//! , constants) under
 //! `-fcompat=libpd` / `pdlang`, on the run-time queue. hvcc mode keeps hvcc's `libs/pd/line.pd` ([`super::LIB_LINE`],
 //! a float slope added once per grain) unchanged.
 //!

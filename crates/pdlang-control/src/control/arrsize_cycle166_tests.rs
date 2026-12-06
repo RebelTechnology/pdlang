@@ -1,9 +1,9 @@
-//! Cycle 166 (w1-arrsize, D5 / B-OP10 step 3c): a float into vanilla Pd 0.56-5's `array size` resizes its table
+//! A float into vanilla Pd 0.56-5's `array size` resizes its table
 //! (pure-data f009fd8d src/x_array.c:425 `array_size_float` -> src/g_array.c:1327 `garray_resize_long`) in libpd /
 //! pdlang mode when every resize value is a compile-time constant: the table's cells hold its capacity, its length is
 //! a queue cell, and every control reader / writer runs at that length (`QSim::pd_by_len`). Run here through
 //! `desugar_gui` and `ControlPlan::build` on the queue's reference machine. Each shape not built is refused with its
-//! own text. The renders against libpd: 35ea9b65:harness/evidence/arrsize-cycle166/RESULTS.md.
+//! own text. The renders against libpd:.
 use crate::control::*;
 use crate::pdparse::CompatMode;
 

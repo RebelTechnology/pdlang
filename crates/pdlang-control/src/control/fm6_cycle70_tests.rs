@@ -7,7 +7,7 @@ fn pp(body: &str) -> Patch {
     parse_patch(&format!("{}{}", H, body)).unwrap()
 }
 
-/// Rule H ([H1]): a queue plan marks a phasor~ whose inlet 0 takes only SIGNAL edges as `PhasorMode::Signal`;
+/// Rule H: a queue plan marks a phasor~ whose inlet 0 takes only SIGNAL edges as `PhasorMode::Signal`;
 /// a control-fed phasor~ (q_phasor_target), one with a phase edge, or one with no edge is not marked.
 #[test]
 fn queue_signal_phasor_modes() {
@@ -33,7 +33,7 @@ fn queue_signal_phasor_modes() {
     assert!(queue_signal_phasors(&unfed).is_empty());
 }
 
-/// Rule I ([C1]-[C7], j69b): a vcf~ q driven by a delay's msg (no host parameter) enters the queue; a vcf~
+/// Rule I (j69b): a vcf~ q driven by a delay's msg (no host parameter) enters the queue; a vcf~
 /// without a q edge does not; the vcf-only flag is false when a line~ / bp~ target also enters.
 #[test]
 fn vcf_q_any_route_enters_the_queue() {

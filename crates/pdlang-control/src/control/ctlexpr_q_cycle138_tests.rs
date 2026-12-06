@@ -1,4 +1,4 @@
-//! Cycle 138 (w1-qexpr, D4 step 3): control `expr` on the run-time control queue (QE::Expr): its inlet rules and
+//! Control `expr` on the run-time control queue (QE::Expr): its inlet rules and
 //! outlet order (hvcc mode: pd2hv's reversed split, each evaluated when the message reaches it; the pd modes: Pd's
 //! `expr_bang`), run on the queue's reference machine, the defined results of C's undefined cases at run time, the
 //! refusals of those cases on constants, and the routes that now take a patch to the queue. Every test here fails on

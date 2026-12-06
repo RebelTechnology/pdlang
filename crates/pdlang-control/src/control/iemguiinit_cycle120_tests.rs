@@ -1,4 +1,4 @@
-//! Cycle 120 (w2-iemguiinit, D2): an iemgui with the init flag sends its saved value at load in libpd / pdlang mode
+//! An iemgui with the init flag sends its saved value at load in libpd / pdlang mode
 //! (`iemgui_init_value`, `lower_iemgui_init`); hvcc mode is unchanged (C3). The values and orders are the ones vanilla
 //! Pd 0.56-5 printed for crates/pdlang-control/testdata/iemguiinit-cycle120/probes/*.pd (RESULTS.md there).
 use super::*;
@@ -178,7 +178,7 @@ fn h1_order() {
     );
 }
 
-/// Cycle 131 (w2-pdtglinit): Pd sets an init GUI's value at creation and at load sends its CURRENT value, so a
+/// Pd sets an init GUI's value at creation and at load sends its CURRENT value, so a
 /// `[loadbang]` created before it acts first and the init then repeats what the GUI holds (Pd printed these for
 /// crates/pdlang-control/testdata/pdtglinit-cycle131/probes/h2_float_init.pd: `H: 0.2`, `N: 7`, `H: 0.2`, `N: 7`, `I: 0.575758`).
 #[test]
@@ -225,7 +225,7 @@ const T2: &str = concat!(
     "/crates/pdlang-control/testdata/pdtglinit-cycle131/probes/t2_tgl_on.pd"
 );
 
-/// Cycle 131: plibpin-cycle130's t1 (a `[loadbang]` toggles an init tgl saved off, then the init sends the current 1,
+/// Plibpin-cycle130's t1 (a `[loadbang]` toggles an init tgl saved off, then the init sends the current 1,
 /// not the saved 0) and t2 (saved on: toggled to 0, then 0 again), the load-time lines vanilla Pd printed.
 #[test]
 fn tgl_sends_current_value() {
@@ -246,7 +246,7 @@ fn tgl_sends_current_value() {
     }
 }
 
-/// Cycle 131 (C3): hvcc mode adds no load source, mirror or inlined tgl for t1 / t2 (hvcc's tgl.pd has no loadbang).
+/// C3: hvcc mode adds no load source, mirror or inlined tgl for t1 / t2 (hvcc's tgl.pd has no loadbang).
 #[test]
 fn tgl_hvcc_mode_unchanged() {
     for path in [T1, T2] {

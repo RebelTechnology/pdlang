@@ -1,5 +1,5 @@
-//! Cycle 93 (w1-hostr, BACKLOG B-OP7 (c)): a plain `r NAME` that nothing in the patch sends to is a host receiver on the
-//! run-time queue. Quotes: `35ea9b65:harness/evidence/hostr-cycle93/hvcc_quotes93.txt` (HR01-HR18). Probes with hvcc's own traces:
+//! A plain `r NAME` that nothing in the patch sends to is a host receiver on the
+//! run-time queue. Quotes:  (HR01-HR18). Probes with hvcc's own traces:
 //! `crates/pdlang-codegen/testdata/hostr-cycle93/probes/` (their rows are the `hvfpar-p93*-hvcc` rows of `tests/cases/hvfpar.mk`).
 
 use super::hvcc_test::parse_patch_file;
@@ -100,7 +100,7 @@ fn queue_when_it_takes_the_patch_else_the_inert_lowering() {
         .unwrap()
         .unwrap();
     assert!(ok.queue.is_some() && ok.warnings.is_empty());
-    // a `;` remote send on the queue path is not lowered (B39): the queue refuses, the static path lowers
+    // a `;` remote send on the queue path is not lowered: the queue refuses, the static path lowers
     let fb = build(
         "#X obj 0 0 loadbang;\n#X msg 0 0 1 \\; bar 2;\n#X obj 0 0 print a;\n#X obj 0 0 r foo;\n#X obj 0 0 print f;\n\
          #X obj 0 0 r bar;\n#X obj 0 0 print b;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 5 0 6 0;\n",

@@ -13,7 +13,7 @@ fn class(p: &Patch, i: usize) -> (NodeKind, String, Vec<Arg>) {
 }
 
 /// floatatom -> `f`, the float-bodied IEM GUIs -> `float 0`; the generated sends come first,
-/// then the receives, each in object order, wired after every `#X connect` ([G4]).
+/// then the receives, each in object order, wired after every `#X connect`.
 #[test]
 fn floatatom_and_iem_become_their_library_body() {
     let p = pp(&format!(
@@ -106,7 +106,7 @@ fn unproven_shapes_are_left_alone() {
 }
 
 /// Inert: FED but its value never leaves -> a comment, its inputs dropped; an unconnected
-/// floatatom stays a lowered `f` (B50); an unconnected symbolatom is a comment.
+/// floatatom stays a lowered `f`; an unconnected symbolatom is a comment.
 #[test]
 fn dead_ends_and_unconnected_atoms() {
     let p = pp(&format!(

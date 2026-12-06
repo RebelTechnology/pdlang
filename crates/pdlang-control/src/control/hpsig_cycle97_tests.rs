@@ -1,8 +1,8 @@
-//! Cycle 97 (w2-hpsig, BACKLOG B70 / B-OP7): control edges into signal objects of a host-parameter / queue patch -- a `lop~` signal
+//! Control edges into signal objects of a host-parameter / queue patch -- a `lop~` signal
 //! inlet 0 (TralfamadorianDelay), a `sig~` var set by a `snapshot~` (_LICH_2LFO_GATER) and `line`'s surplus creation args
-//! (_LICH_Margot_Chorus). Quotes: `35ea9b65:harness/evidence/hpsig-cycle97/hvcc_quotes97.txt` (HP01-HP05 line, HP10-HP19 sig~ / snapshot~,
-//! HP20-HP23 lop~, HP40 signal fan-in). Probes (hvcc native + emcc checked first, then pdlang): `5d0d5ee1:harness/testdata/hpsig-cycle97/probes/`,
-//! rows `hvfpar-hp97*-hvcc` of `tests/cases/hvfpar.mk` and `7b0a12d8:harness/forms/sweep-rows-hpsig.txt`.
+//! (_LICH_Margot_Chorus). Quotes:  (HP01-HP05 line, HP10-HP19 sig~ / snapshot~,
+//! HP20-HP23 lop~, HP40 signal fan-in). Probes (hvcc native + emcc checked first, then pdlang): ,
+//! rows `hvfpar-hp97*-hvcc` of `tests/cases/hvfpar.mk`.
 
 use super::hvcc_test::parse_patch_file;
 use super::*;
@@ -81,13 +81,13 @@ fn a_host_parameter_into_lop_inlet_0_builds_a_queue_plan() {
     assert!(plan.queue.is_some(), "the run-time queue carries the var");
 }
 
-// ---- cycle 222 (w1-hilbert, D7 step 4 / B13): a symbol-only message into a constant-argument biquad~ --------------
+// ---- cycle 222: a symbol-only message into a constant-argument biquad~ --------------
 //
 // hvcc builds `biquad~` from libs/pd/biquad~.pd, where inlet 0's message fans through five `__slice`s into the
 // coefficient inlets of `__biquad_k~f`; every receiver (`cBinop_k_onMessage`, `sBiquad_k_onMessage`) acts only
 // `if (msg_isFloat(m,0))`, so a non-float leaves the loadbang-seeded creation-arg coefficients unchanged (verified on
 // hilbert~'s `clear`, loop evidence cycle222-worker1). hvcc mode drops such an edge (the filter pdlang already folds
-// statically); a float / list message changes a coefficient at run time and stays refused (B13); pd modes keep
+// statically); a float / list message changes a coefficient at run time and stays refused; pd modes keep
 // PD_BIQUAD_SET_REFUSAL. hilbert~ itself is the `philbert_abs` rows' patch (tests/cases/hvhilbert.mk); here are the
 // top-level biquad~ shapes the same code paths see.
 
@@ -129,7 +129,7 @@ fn hvcc_mode_drops_a_symbol_message_into_biquad_inlet_0() {
 }
 
 /// A float or a list message would change a coefficient at run time (hvcc's `__slice` + `sBiquad_k_onMessage` act on
-/// each float): hvcc mode keeps it refused (B13), with the signal-only-object text.
+/// each float): hvcc mode keeps it refused, with the signal-only-object text.
 #[test]
 fn hvcc_mode_refuses_a_float_or_list_message_into_biquad() {
     for body in ["0.5", "0.1 0.2 0.3 0.4 0.5"] {

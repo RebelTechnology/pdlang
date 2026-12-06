@@ -43,7 +43,7 @@
 //!
 //! Refused by name: an open input (a float the analysis does not bound, or that may be NaN or past the int range,
 //! an id it does not bound), a set above the cap, two conversions, a `set` whose format does not come from a
-//! constant `set <format>` box (a run-time format) or without one symbol, a float conversion or `%s` of a run-time float (S7 / Q6, S6), a pointer conversion (the
+//! constant `set <format>` box (a run-time format) or without one symbol, a float conversion or `%s` of a run-time float (S7 / Q6), a pointer conversion (the
 //! string would be an address), a format glibc reads differently from Pd's scan (`%5-d`, `%Ld`, a trailing `%`), a
 //! string past Pd's 1000-byte buffer or holding a byte past ASCII, a run-time string `print` would escape and
 //! every other selector (Pd posts "no method"). A list is its first atom's message (`obj_list`: the rest go to

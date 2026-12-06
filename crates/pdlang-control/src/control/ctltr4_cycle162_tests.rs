@@ -1,9 +1,9 @@
-//! Cycle 162 (w1-ctltr4, D5 / B-OP10 step 3, B88): Pd 0.56-5's control `tabread4 NAME` in libpd / pdlang mode
+//! Pd 0.56-5's control `tabread4 NAME` in libpd / pdlang mode
 //! (pure-data f009fd8d src/d_array.c:855-889 `tabread4_float`, in the order of the `-ffast-math` libpd.a:
-//! 35ea9b65:harness/evidence/ctltr4-cycle162/tabread4_float.dis), over a table nothing writes and over one a control `tabwrite`
+//! ), over a table nothing writes and over one a control `tabwrite`
 //! / `array set` writes at run time (the queue cells of cycle 158). [`pd_tabread4`] is the scalar model; the reference
 //! machine and the JIT of the ctx module are checked against it. hvcc mode keeps its refusal. The renders against
-//! libpd: 35ea9b65:harness/evidence/ctltr4-cycle162/RESULTS.md.
+//! libpd:.
 use crate::control::*;
 use crate::pdparse::CompatMode;
 
@@ -75,7 +75,7 @@ fn the_clamps_are_pds() {
 
 /// DoD 2: the 4-point formula in libpd.a's order, pinned as bits: the values `tabread4 p162tb` outputs at each
 /// metro tick of the p162b_rometro probe (index `(c % 31) * 0.37 - 1.3`), which render inf dB against libpd's
-/// (35ea9b65:harness/evidence/ctltr4-cycle162/RESULTS.md). The C as written (no fast-math) differs on some of them.
+/// . The C as written (no fast-math) differs on some of them.
 #[test]
 fn the_formula_is_libpds_order() {
     const TB: [f32; 10] = [1.5, -0.75, 2.25, 0.125, -3.5, 2.9, 0.3, -1.25, 4.75, 0.6];
@@ -133,7 +133,7 @@ fn idx(c: u32, m: f32, k: f32, o: f32) -> f32 {
 }
 
 /// DoD 2: hvcc mode keeps its refusal of the control `tabread4` (hvcc has none), with its old text (the same on
-/// master b63cd4d7: 35ea9b65:harness/evidence/ctltr4-cycle162/logs/parent-tests.log): a metro-driven reader and a
+/// master b63cd4d7:): a metro-driven reader and a
 /// loadbang-only one.
 #[test]
 fn hvcc_mode_keeps_its_refusal() {

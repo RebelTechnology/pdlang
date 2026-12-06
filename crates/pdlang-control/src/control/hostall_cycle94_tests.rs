@@ -1,6 +1,6 @@
-//! Cycle 94 (w1-hostall, BACKLOG B102, a wrong output on master): a connected plain `r NAME` that HAS an in-patch sender is a host
-//! receiver on the run-time queue too. Quotes: `35ea9b65:harness/evidence/hostall-cycle94/hvcc_quotes94.txt` (HA01-HA08) and
-//! `35ea9b65:harness/evidence/hostr-cycle93/hvcc_quotes93.txt` (HR04 HR10 HR13). Probes with hvcc's own traces:
+//! A wrong output on master: a connected plain `r NAME` that HAS an in-patch sender is a host
+//! receiver on the run-time queue too. Quotes:  (HA01-HA08) and
+//!  (HR04 HR10 HR13). Probes with hvcc's own traces:
 //! `crates/pdlang-codegen/testdata/hostall-cycle94/probes/` (their rows are the `hvfpar-h94*-hvcc` rows of `tests/cases/hvfpar.mk`).
 
 use super::hvcc_test::parse_patch_file;
@@ -92,7 +92,7 @@ fn a_send_with_a_connected_right_inlet_stays_refused() {
     assert!(e.contains("right inlet of a control send"), "{}", e);
 }
 
-/// A `;` remote send is not lowered on the queue (B39), so a receive whose sender is a `;` part stays on the static schedule: no
+/// A `;` remote send is not lowered on the queue, so a receive whose sender is a `;` part stays on the static schedule: no
 /// host input, and the plan names the receive and the queue's cause (the compiler warns once per name on the ctx ABI).
 #[test]
 fn a_remote_sender_keeps_the_static_plan_and_is_named() {

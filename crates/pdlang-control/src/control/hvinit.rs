@@ -1,4 +1,4 @@
-//! Cycle 85 (B95, B58): hvcc's `__hv_init` receivers -- every `loadbang` (libs/pd/loadbang.pd = `[r __hv_init $1]`),
+//! hvcc's `__hv_init` receivers -- every `loadbang` (libs/pd/loadbang.pd = `[r __hv_init $1]`),
 //! every user `[r __hv_init]` / `[receive __hv_init]` and every library loadbang -- and the order the init bang
 //! reaches them. Quotes: `crates/pdlang-codegen/testdata/init-cycle85/hvcc_quotes85.txt` (J01-J30).
 //!

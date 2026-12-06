@@ -1,4 +1,4 @@
-//! Cycle 139 (w1-pdctlexpr, D4 step 4a): control `expr` in libpd / pdlang mode computes what vanilla Pd 0.56-5's
+//! Control `expr` in libpd / pdlang mode computes what vanilla Pd 0.56-5's
 //! x_vexp computes (`crate::expr::pdfold`), on the static loadbang fold and on the run-time control queue (its
 //! reference machine, `QE::PdExpr`). Each expected value is libpd's own print (tests/patches/ctlexpr/p139*.pd,
 //! the p139 probes); every test here fails on the parent commit a40ecbae (hvcc's C semantics in the pd modes).

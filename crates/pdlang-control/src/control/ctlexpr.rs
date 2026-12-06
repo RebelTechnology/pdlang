@@ -1,4 +1,4 @@
-//! Cycle 136 (w1-ctlexpr, D4 step 1): control `expr` on the STATIC schedule (the loadbang instant),
+//! Control `expr` on the STATIC schedule (the loadbang instant),
 //! folded at compile time with hvcc's C semantics ([`crate::expr::cfold`]).
 //!
 //! hvcc (the oracle in hvcc mode):
@@ -12,15 +12,15 @@
 //!   `args[i]` (a bang stores nothing), then outputs `evaluate(args)`; inlets 1.. store a float in
 //!   `args[inlet]` and output nothing; `args` start at 0.0f (`cExpr_init`).
 //!
-//! libpd / pdlang mode (cycle 139, w1-pdctlexpr, D4 step 4a): vanilla Pd's x_vexp semantics
+//! libpd / pdlang mode: vanilla Pd's x_vexp semantics
 //! ([`crate::expr::pdfold`], docs/DESIGN-parser.md section 3.7) and Pd's `expr_bang` (expression n-1 evaluated and
-//! output first, outlet k = expression k); the same inlet rules. Cycle 136-138 kept hvcc's C typing there (K2).
+//! output first, outlet k = expression k); the same inlet rules. Cycle 136-138 kept hvcc's C typing there.
 //!
 //! A NaN result is output like any other value (cycle 143, w1-exprnan, C1's NaN rule: a NaN equals
 //! any NaN); cycle 136-142 refused one whose sign a receiver could observe. `copysign` whose sign
-//! source is a NaN stays refused by the fold. The control binops' NaN refusal (BF-19) is unchanged.
+//! source is a NaN stays refused by the fold. The control binops' NaN refusal is unchanged.
 //!
-//! Cycle 138 (w1-qexpr, D4 step 3): an `expr` reached from a `del` dispatch, on the timed schedule
+//! An `expr` reached from a `del` dispatch, on the timed schedule
 //! or in a patch the run-time control queue lowers is lowered THERE ([`QSim::expr_q`], `QE::Expr`,
 //! the IR in `src/lower/sigexpr.rs` `emit_ctl_expr`), with the same inlet rules and outlet orders;
 //! what C leaves undefined at run time gets the defined results of [`cfold::eval_rt`]
@@ -44,14 +44,14 @@ mod ctlexpr_q_cycle138_tests;
 #[path = "ctlexpr_pd_cycle139_tests.rs"]
 mod ctlexpr_pd_cycle139_tests;
 
-/// The refusal of an `expr` the static loadbang fold does not reach. Cycle 138 (w1-qexpr, D4 step 3): it is raised
+/// The refusal of an `expr` the static loadbang fold does not reach. It is raised
 /// with [`TIMED_QUEUE_REFUSAL`]'s text after it, so the timed path's caller takes the patch to the run-time control
 /// queue, which lowers `expr`.
 pub(crate) const EXPR_STATIC_ONLY: &str =
     "a control `expr` is folded at compile time only at the loadbang instant of the static schedule; one reached from \
      a del dispatch or on the timed schedule is lowered on the run-time control queue";
 
-/// Cycle 138 (w1-qexpr): the prefix of the run-time control queue's refusal of an `expr` it cannot lower (a C
+/// The prefix of the run-time control queue's refusal of an `expr` it cannot lower (a C
 /// undefined case on a constant operand, [`cfold::check_rt`]).
 pub(crate) const EXPR_QUEUE_REFUSAL: &str = "the run-time control queue refuses this `expr`";
 
@@ -59,7 +59,7 @@ pub(super) fn is_expr_obj(n: &Node) -> bool {
     n.kind == NodeKind::Object && n.name == "expr"
 }
 
-/// Cycle 138 (w1-qexpr): a control `expr` with an incoming connection (one a message can reach).
+/// A control `expr` with an incoming connection (one a message can reach).
 pub(super) fn expr_connected_in(patch: &Patch) -> impl Fn(&Node) -> bool + '_ {
     move |n: &Node| is_expr_obj(n) && patch.edges.iter().any(|e| e.dst_node == n.index)
 }
@@ -83,7 +83,7 @@ fn xerr(n: &Node, e: &expr::ExprError) -> String {
     cerr(n, &format!("expr: {}", e.render()))
 }
 
-/// Cycle 139 (w1-pdctlexpr, D4 step 4a): the box's atoms as vanilla Pd's expr reads them: `binbuf_gettext`, a
+/// The box's atoms as vanilla Pd's expr reads them: `binbuf_gettext`, a
 /// number atom written by `atom_string` (`%g` of the t_float: `16777217` is `1.67772e+07`, `2.0` is `2`).
 pub(super) fn expr_atoms_pd(n: &Node) -> Vec<String> {
     if !n.body.is_empty() {
@@ -105,9 +105,9 @@ pub(super) fn expr_atoms_pd(n: &Node) -> Vec<String> {
         .collect()
 }
 
-/// Cycle 139: parse and check a control `expr` box in its mode: hvcc's C typing ([`cfold::ty`]), or, in the pd
+/// Parse and check a control `expr` box in its mode: hvcc's C typing ([`cfold::ty`]), or, in the pd
 /// modes (`pd`), vanilla Pd's ([`pdfold::check`]: the constructs it builds, one type per inlet). `Err` = the
-/// diagnostic. Cycle 140: the class check (`classes.rs`) and [`check_expr_boxes`] both call it in the patch's mode.
+/// diagnostic. The class check (`classes.rs`) and [`check_expr_boxes`] both call it in the patch's mode.
 pub(crate) fn expr_box_in(n: &Node, pd: bool) -> Result<ExprBox, String> {
     if pd {
         let b = expr::parse_box(&expr_atoms_pd(n), Profile::Control)
@@ -155,7 +155,7 @@ pub(super) fn check_expr_boxes(patch: &Patch) -> Result<(), String> {
 }
 
 impl<'a> QSim<'a> {
-    /// Cycle 138 (w1-qexpr, D4 step 3): `cExpr_onMessage` on the run-time control queue (module doc): the box's args
+    /// `cExpr_onMessage` on the run-time control queue (module doc): the box's args
     /// are f32 state cells (one per inlet); each expression is a [`QE::Expr`] of [`QE::Load`]s of them, evaluated
     /// where the message reaches it.
     pub(super) fn expr_q(
@@ -210,7 +210,7 @@ impl<'a> QSim<'a> {
                 .collect()
         };
         if pd {
-            // Cycle 139 (w1-pdctlexpr): Pd's `expr_bang`: expression k-1 evaluated (Pd's semantics, QE::PdExpr) and
+            // Pd's `expr_bang`: expression k-1 evaluated (Pd's semantics, QE::PdExpr) and
             // output, then k-2 (its loads see what that output fed back), ...
             for o in (0..k).rev() {
                 let xs = load(self, out)?;
@@ -242,7 +242,7 @@ impl<'a> Sim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         if cur.is_some() || self.tq.is_some() {
-            // Cycle 138 (w1-qexpr): the timed path's caller takes a patch refused with TIMED_QUEUE_REFUSAL to the
+            // The timed path's caller takes a patch refused with TIMED_QUEUE_REFUSAL to the
             // run-time control queue, which lowers `expr` (QSim::expr_q).
             return Err(cerr(
                 n,
@@ -273,7 +273,7 @@ impl<'a> Sim<'a> {
         }
         let k = b.exprs.len();
         if self.patch.compat.follows_pd() {
-            // Cycle 139 (w1-pdctlexpr): Pd's `expr_bang` (x_vexp_if.c): expression k-1 is evaluated with Pd's
+            // Pd's `expr_bang` (x_vexp_if.c): expression k-1 is evaluated with Pd's
             // semantics (pdfold) and output on outlet k-1, then expression k-2 (which sees what that output fed
             // back into a cold inlet), ... A NaN is the value libpd computes (x86, the container's glibc).
             for o in (0..k).rev() {

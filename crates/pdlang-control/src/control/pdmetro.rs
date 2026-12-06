@@ -1,5 +1,5 @@
-//! Cycle 117 (w2-pdmetro, D2): Pd 0.56-5's `metro` and `timer` under `-fcompat=libpd` / `pdlang`, from pure-data
-//! commit f009fd8d `src/x_time.c` (cited per item; evidence `35ea9b65:harness/evidence/pdmetro-cycle117/RESULTS.md`). hvcc mode
+//! Pd 0.56-5's `metro` and `timer` under `-fcompat=libpd` / `pdlang`, from pure-data
+//! commit f009fd8d `src/x_time.c` (cited per item). hvcc mode
 //! keeps hvcc's `libs/pd/metro.pd` / `timer.pd` ([`super::libs`]) unchanged.
 //!
 //! `metro` (`x_time.c:141-215`): the period is a `double x_deltime` in ms, set from the creation argument and the right

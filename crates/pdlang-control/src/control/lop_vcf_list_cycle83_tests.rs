@@ -1,4 +1,4 @@
-//! Cycle 83 (B91, quotes83 L04 L05 L12-L21 L28): a list into `lop~`'s cutoff / `vcf~`'s q. hz2rad's right-connected
+//! A list into `lop~`'s cutoff / `vcf~`'s q. hz2rad's right-connected
 //! `[*]` is a cBinop: a float element 1 is STORED as its k (cell lop + 3) and kept for every later float / bang.
 //! In vcf~, moses' `[>= $1]` and `[+ 2]` are cBinop_k (moses' inlet 1 is pruned, L28): element 1 is their operand
 //! for that message only.
@@ -98,7 +98,7 @@ fn lop_float_and_symbol_element_1_read_the_stored_k() {
     }
 }
 
-/// hip~ keeps three cells and its per-message `[max 1]` operand (cycle 82): a lop~ has exactly one cell more.
+/// hip~ keeps three cells and its per-message `[max 1]` operand: a lop~ has exactly one cell more.
 #[test]
 fn hip_has_no_stored_k_cell() {
     let qh = build_queue(&pp(&metro_body("hip~ 100", 1, "500 2000"))).unwrap();
@@ -177,7 +177,7 @@ fn a_host_list_into_vcf_compares_with_its_own_element_1() {
         .any(|x| matches!(x, QStmt::Let(_, QE::Bin(BinOp::Add, QV::L(_), QV::L(_))))));
 }
 
-/// Cycle 83: a delayed message (the static loadbang route) or a `[metro]` into lop~ / hip~'s cutoff reaches the
+/// A delayed message (the static loadbang route) or a `[metro]` into lop~ / hip~'s cutoff reaches the
 /// run-time queue (as cycle 70's vcf~ q); before, the static path refused it ("a message edge into a signal-only
 /// object", "a periodic / runtime-timed control object").
 #[test]

@@ -16,38 +16,38 @@ use super::{
 
 // ---- the queue path: diagnostics ---------------------------------------------
 
-/// Cycle 46: a class the run-time queue path does not lower.
+/// A class the run-time queue path does not lower.
 pub(crate) const QUEUE_OBJ_REFUSAL: &str = "is not lowered by the run-time control queue";
-/// Cycle 46: a binop the run-time dispatch does not evaluate on a run-time value.
+/// A binop the run-time dispatch does not evaluate on a run-time value.
 pub(crate) const QUEUE_BINOP_REFUSAL: &str =
     "a control binop on a run-time value that the run-time \
      control queue does not evaluate (only + - * / max min and the comparisons)";
-/// Cycle 46: a unop on a run-time value.
+/// A unop on a run-time value.
 pub(crate) const QUEUE_UNOP_REFUSAL: &str =
     "a control unop on a run-time value is not lowered by the run-time control queue";
-/// Cycle 46: `;` remote sends from a dispatch (B39).
+/// `;` remote sends from a dispatch.
 pub(crate) const QUEUE_REMOTE_REFUSAL: &str =
     "a `;` remote send on the run-time control queue path is not lowered";
-/// Cycle 46: more than 8 pending messages cannot be excluded (hvcc's `__delay` has 8 slots; a 9th trips its
+/// More than 8 pending messages cannot be excluded (hvcc's `__delay` has 8 slots; a 9th trips its
 /// `hv_assert`, HvControlDelay.c:61).
 pub(crate) const QUEUE_SLOTS_REFUSAL: &str = "the run-time control queue cannot prove at most 8 \
      pending messages on this delay (hvcc's delay holds 8 pending messages; a 9th stops hvcc's run)";
-/// Cycle 125 (w2-pipebound, B77): libpd / pdlang mode, no finite bound proven (or one above the pool cap): the tail
+/// libpd / pdlang mode, no finite bound proven (or one above the pool cap): the tail
 /// of every such refusal, whose whole text ([`super::pipebound::queue_pd_slots_refusal`]) names the pool cap in
 /// force before it.
 pub(crate) const QUEUE_PD_SLOTS_REFUSAL: &str =
     "pending messages on this delay (Pd's `pipe` / `delay` keep any \
      number; the queue gives each delay a fixed pool sized to a proven bound)";
-/// Cycle 46: a flushed message that schedules on (or flushes) its own delay (hvcc's closing memclear orphans what it
+/// A flushed message that schedules on (or flushes) its own delay (hvcc's closing memclear orphans what it
 /// scheduled, HvControlDelay.c:37-41).
 pub(crate) const QUEUE_FLUSH_REFUSAL: &str =
     "a message flushed out of this delay can reach the same \
      delay during the flush (hvcc then drops the messages it scheduled during the flush)";
-/// Cycle 46: a delay in samples that is not a `hv_uint32_t` (`metro` period; the cast is C UB).
+/// A delay in samples that is not a `hv_uint32_t` (`metro` period; the cast is C UB).
 pub(crate) const QUEUE_PERIOD_REFUSAL: &str =
     "a delay period whose sample count is not representable \
      as hvcc's 32-bit unsigned sample count for some sample rate <= 192 kHz (hvcc's conversion is undefined there)";
-/// Cycle 46: host-fed receivers.
+/// Host-fed receivers.
 pub(crate) const QUEUE_HOST_REFUSAL: &str =
     "host / runtime input is outside the run-time control queue";
 // The run-time control queue's size and loop refusals, one per cause. Each keeps "run-time control queue" so a reader
@@ -85,15 +85,15 @@ pub(crate) const PD_UNTIL_UNSTOPPED_REFUSAL: &str =
 /// The library / value-object expansion of the queue path did not finish within `MAX_EXPAND_ROUNDS`.
 pub(crate) const QUEUE_EXPAND_REFUSAL: &str =
     "the run-time control queue expands more than 10000 library and value boxes (a self-expanding abstraction?)";
-/// Cycle 46: a symbol into `__var` / an abstraction arg pdlang does not verify.
+/// A symbol into `__var` / an abstraction arg pdlang does not verify.
 pub(crate) const QUEUE_VALUE_REFUSAL: &str =
     "a symbol stored by a value object (hvcc stores its hash) is not lowered by the run-time queue";
 /// libpd / pdlang mode: a `set` into an `nbx` whose first atom is no float (Pd's `my_numbox_set` takes one `A_FLOAT`).
 pub(crate) const PD_NBX_SET_REFUSAL: &str =
     "a `set` with no float into an `nbx`: Pd posts \"bad arguments for message 'set' to object 'nbx'\" and keeps the \
      value, and pdlang prints no console post";
-// Cycle 83 (B91): cycle 82's QUEUE_LOP_LIST_REFUSAL / QUEUE_VCF_LIST_REFUSAL are gone: a list into lop~'s cutoff /
-// vcf~'s q is lowered (hz2rad's stored cBinop k; moses' per-message threshold, quotes83 L04 L05 L12-L20 L28).
+// Cycle 82's QUEUE_LOP_LIST_REFUSAL / QUEUE_VCF_LIST_REFUSAL are gone: a list into lop~'s cutoff /
+// vcf~'s q is lowered (hz2rad's stored cBinop k; moses' per-message threshold).
 /// A pd-mode `list <ty>`'s right inlet (`append`, `prepend`: the stored list; `split`: the split point, a float) whose
 /// message the queue cannot store: one that is not a constant from a message box only a `loadbang` feeds, into a
 /// list kept as a compile-time value (`qsim.rs` `LStore::Static`).
@@ -112,11 +112,11 @@ pub(crate) fn queue_list_right_refusal_at(ty: &str, detail: &str) -> String {
 pub(crate) const QUEUE_ARGS_REFUSAL: &str =
     "creation args of a libs/pd abstraction that pdlang does not verify on the run-time queue path";
 
-/// Cycle 54: one step of a host event list: `Ok((hash, delay_ms, floats))` = a host message to the receiver of that
+/// One step of a host event list: `Ok((hash, delay_ms, floats))` = a host message to the receiver of that
 /// hvcc hash between blocks (a `pdlang_send` to its input entry's index), `Err(n)` = a `pdlang_process` of n samples.
 pub type HostEvent = Result<(u32, f64, Vec<f32>), u32>;
 
-/// Cycle 54 (B60 step 1): hvcc's MIDI input objects (libs/pd/<x>in.pd, quotes [L1]-[L8]).
+/// hvcc's MIDI input objects (libs/pd/<x>in.pd).
 pub(crate) const MIDI_IN_CLASSES: [&str; 8] = [
     "notein",
     "ctlin",
@@ -127,7 +127,7 @@ pub(crate) const MIDI_IN_CLASSES: [&str; 8] = [
     "midiin",
     "midirealtimein",
 ];
-/// Cycle 54: the receivers they listen on = hvcc's `count_midi_objects` list (quotes [C1]); in a
+/// The receivers they listen on = hvcc's `count_midi_objects` list; in a
 /// patch with a MIDI input object every receive of one of these names is a HOST receiver.
 pub(crate) const MIDI_IN_RECEIVERS: [&str; 8] = [
     "__hv_bendin",
@@ -157,51 +157,51 @@ pub const HOST_SEL_ID_MAX: u32 = 1 << 14;
 /// `hv_heavy_new_with_options(48000.0, 10, 11, 0)`); a send beyond them returns 0 (hvcc: false). `--max-host-pending`
 /// sets the build's count ([`HostOpts::max_pending`]).
 pub const HOST_NODES: u32 = 256;
-/// Cycle 54: a MIDI input object whose patch couples control and signal objects.
-/// Cycle 88 (B99 (b)): such a patch is lowered when every coupling is one the host-parameter path lowers
+/// A MIDI input object whose patch couples control and signal objects.
+/// Such a patch is lowered when every coupling is one the host-parameter path lowers
 /// (`control::plan::midi_signal_plan`); the text names the rest, and the failing coupling is appended.
 pub(crate) const MIDI_SIGNAL_REFUSAL: &str = "a MIDI input object in a patch whose control part meets the signal \
      graph through a coupling the run-time control queue does not lower (host MIDI input drives the signal \
      graph only through the couplings a host parameter does; hvcc accepts it)";
-/// Cycle 55: the same for a patch whose only MIDI objects are output objects (cycle 88: the same rule).
+/// The same for a patch whose only MIDI objects are output objects (cycle 88: the same rule).
 pub(crate) const MIDI_OUT_SIGNAL_REFUSAL: &str = "a MIDI output object in a patch whose control part meets the signal \
      graph through a coupling the run-time control queue does not lower (a patch with host MIDI output \
      drives the signal graph only through the couplings a host parameter does; hvcc accepts it)";
 
-/// Cycle 89 (B99 (c)): the same for a patch whose only MIDI object is a USER `s __hv_<x>out @hv_param` (no MIDI output
+/// The same for a patch whose only MIDI object is a USER `s __hv_<x>out @hv_param` (no MIDI output
 /// object, so the text above would be false for it). The same rule as cycle 88's.
 pub(crate) const MIDI_SEND_SIGNAL_REFUSAL: &str = "a user extern MIDI output send (`s __hv_<x>out @hv_param`) in a patch \
      whose control part meets the signal graph through a coupling the run-time control queue does not lower \
      (a patch with host MIDI output drives the signal graph only through the couplings a host parameter does; \
      hvcc accepts it)";
 
-/// Cycle 87 (B98): the same for a patch whose MIDI input is a user receive of one of the 8 receiver names and that
-/// has NO MIDI input object (the object's text above would be false for it). Cycle 88: the same rule.
+/// The same for a patch whose MIDI input is a user receive of one of the 8 receiver names and that
+/// has NO MIDI input object (the object's text above would be false for it). The same rule.
 pub(crate) const MIDI_RECV_SIGNAL_REFUSAL: &str = "a receive of a MIDI input receiver name (`r __hv_<x>in`, a host \
      receiver) in a patch whose control part meets the signal graph through a coupling the run-time control queue \
      does not lower (host MIDI input drives the signal graph only through the couplings a host parameter \
      does; hvcc accepts it)";
 
-/// Cycle 54: is `n` one of hvcc's MIDI input objects?
+/// Is `n` one of hvcc's MIDI input objects?
 pub(crate) fn is_midi_in_obj(n: &Node) -> bool {
     n.kind == NodeKind::Object && MIDI_IN_CLASSES.contains(&n.name.as_str())
 }
 
-/// Cycle 87 (B98): is `n` a receive (`r` / `receive`) of one of hvcc's 8 MIDI input receiver names? hvcc's receiver
-/// set is every `__receive` grouped by NAME (quotes 35ea9b65:harness/evidence/midirecv-cycle87/hvcc_quotes87.txt RV01 RV02), its MIDI inputs are the receivers of
+/// Is `n` a receive (`r` / `receive`) of one of hvcc's 8 MIDI input receiver names? hvcc's receiver
+/// set is every `__receive` grouped by NAME ( RV01 RV02), its MIDI inputs are the receivers of
 /// these names (RV03), and a host message reaches the receiver of its hash whatever objects the patch has (RV04 RV05):
 /// such a receive is a HOST receiver with or without a MIDI input object.
 pub(crate) fn is_midi_in_recv(n: &Node) -> bool {
     is_recv_obj(n) && matches!(qbus_name(n), Ok(nm) if MIDI_IN_RECEIVERS.contains(&nm.as_str()))
 }
 
-/// Cycle 93 (B-OP7 (c)): the text of a patch with a plain host receiver whose control part meets the signal graph through a
+/// The text of a patch with a plain host receiver whose control part meets the signal graph through a
 /// coupling the run-time queue does not lower (the cause is appended). Only ever the TAIL of another refusal.
 pub(crate) const HOST_RECV_SIGNAL_REFUSAL: &str = "a receive no object of the patch sends to (a plain `r NAME`, a host receiver) \
      in a patch whose control part meets the signal graph through a coupling the run-time control queue does not lower \
      (host messages run on the run-time control queue; hvcc accepts it)";
 
-/// Cycle 93 (B-OP7 (c)): D102's proof rule, the negative half: can anything in `p` send to a name chosen at run time? A
+/// D102's proof rule, the negative half: can anything in `p` send to a name chosen at run time? A
 /// `list store` object (its `send` message hashes a symbol into a receiver name, HvControlList.c cList_store_send), an `s` /
 /// `send` whose right inlet is connected (the name then comes from a message). Judged on the patch BEFORE the queue expands
 /// its libs (an expanded `list store` is no longer recognisable).
@@ -209,7 +209,7 @@ pub(super) fn runtime_named_sender(p: &Patch) -> bool {
     p.nodes.iter().any(is_list_store) || send_right_inlet(p)
 }
 
-/// Cycle 94 (B102): is any `s` / `send` of `p` fed on its right inlet? hvcc REJECTS that connection (quotes hostall-cycle94 HA05:
+/// Is any `s` / `send` of `p` fed on its right inlet? hvcc REJECTS that connection (quotes hostall-cycle94 HA05:
 /// "Connections to the right inlet of a send object are not supported"); the static path refuses it with its own text. A patch with
 /// one has no host receivers at all, so the run-time queue never takes it first and never accepts what hvcc rejects.
 pub(super) fn send_right_inlet(p: &Patch) -> bool {
@@ -221,10 +221,10 @@ pub(super) fn send_right_inlet(p: &Patch) -> bool {
     })
 }
 
-/// Cycle 93 (B-OP7 (c)): the plain host receivers of `p`, as (first receive node of each name in file order, name): a
+/// The plain host receivers of `p`, as (first receive node of each name in file order, name): a
 /// connected `r` / `receive` with a plain name, no extern declaration, no MIDI input receiver name (those are cycle 54 /
 /// 87's), whose name NO object of the patch sends to. hvcc keeps every receiver with an outgoing connection as a receiver
-/// the host addresses by the hash of its name, extern or not (quotes hostr-cycle93 HR03-HR05, HR09-HR10), and drops one
+/// the host addresses by the hash of its name, extern or not (HR09-HR10), and drops one
 /// with no outgoing connection (HR03), so an unconnected `r` is no host receiver.
 ///
 /// D102's proof rule is unchanged: "no in-patch sender" must be PROVEN. A sender is any `s` / `send` with an incoming
@@ -241,9 +241,9 @@ pub(super) fn plain_host_recvs(p: &Patch) -> Vec<(usize, String)> {
         .collect()
 }
 
-/// Cycle 94 (B102): EVERY plain host receiver of `p`, as (first receive node of each name in file order, name, sent), where `sent`
+/// EVERY plain host receiver of `p`, as (first receive node of each name in file order, name, sent), where `sent`
 /// = a connected `s` / `send` or a `;` part of the patch sends to the name. hvcc's receiver switch does not look at senders
-/// (quotes hostr-cycle93 HR04 HR10 HR13), so a connected `r NAME` WITH an in-patch sender is host-addressable too; an in-patch
+/// , so a connected `r NAME` WITH an in-patch sender is host-addressable too; an in-patch
 /// send is a synchronous call (hostall-cycle94 HA01 HA02), a host message a queued one (HR16 HR17), so the host target runs the
 /// receive's connections exactly as the in-patch send does, at the host message's own timestamp.
 ///
@@ -1046,29 +1046,29 @@ fn connected_plain_recvs(p: &Patch) -> Vec<(usize, String, bool)> {
     out
 }
 
-/// Cycle 94 (B102): how many receives that HAVE an in-patch sender one patch makes host receivers. Each costs five dispatch targets
+/// How many receives that HAVE an in-patch sender one patch makes host receivers. Each costs five dispatch targets
 /// (a bang and 1..4 floats) with the receive's whole downstream body in each, about 700 B of code per name (measured with
-/// `35ea9b65:harness/evidence/hostall-cycle94/cost94.sh`); making all of a large patch's internal buses addressable is not small
+/// ); making all of a large patch's internal buses addressable is not small
 /// (FascinationMachine V: 18 `$0` buses, ARM `.text` +29 %, from smaller than hvcc to larger: G4). The names over a limit are named
 /// in ONE warning and answered 0 by `pdlang_send`, like any name the plan cannot take. GLOBAL names (the buses a host is
 /// meant to address) get the larger share; a `$0`-derived name ("1002-vol": hvcc numbers `$0` from 1000, so it is private to its
 /// abstraction instance and the host must know the instance number) the smaller. A patch with up to this many of each (every probe,
 /// j93e, the corpus) is unaffected by the limits.
 pub(crate) const SENT_HOST_GLOBAL_MAX: usize = 8;
-/// Cycle 94 (B102): the share of `$0`-derived names, see [`SENT_HOST_GLOBAL_MAX`].
+/// The share of `$0`-derived names, see [`SENT_HOST_GLOBAL_MAX`].
 pub(crate) const SENT_HOST_LOCAL_MAX: usize = 2;
-/// Cycle 94 (B102): the cause recorded for a global receive over [`SENT_HOST_GLOBAL_MAX`].
+/// The cause recorded for a global receive over [`SENT_HOST_GLOBAL_MAX`].
 pub(crate) const SENT_HOST_GLOBAL_CAUSE: &str =
     "at most 8 receives that also have an in-patch sender are made host receivers per patch \
      (each costs five dispatch targets with the receive's whole body, about 700 bytes)";
-/// Cycle 94 (B102): the cause recorded for a `$0`-derived receive over [`SENT_HOST_LOCAL_MAX`].
+/// The cause recorded for a `$0`-derived receive over [`SENT_HOST_LOCAL_MAX`].
 pub(crate) const SENT_HOST_LOCAL_CAUSE: &str = "at most 2 `$0`-derived (instance-private) receives that also have an in-patch sender are \
      made host receivers per patch (each costs five dispatch targets with the receive's whole body, about 700 bytes)";
 
 /// [`split_sent_host`]'s answer: (admitted (node, name), left out (node, name, cause)).
 pub(super) type SentSplit = (Vec<(usize, String)>, Vec<(usize, String, &'static str)>);
 
-/// Cycle 94 (B102): which of the receives that have an in-patch sender, given in file order as (user node, name), are made host
+/// Which of the receives that have an in-patch sender, given in file order as (user node, name), are made host
 /// receivers: the first [`SENT_HOST_GLOBAL_MAX`] global names and the first [`SENT_HOST_LOCAL_MAX`] `$0`-derived ones (a leading digit:
 /// hvcc's "1002-x"). -> (admitted, left out with the cause). The caps hold only under `--host-receive-all` ([`host_receives`]
 /// `None`), where nobody chose the names; a name the user exposed by name (`--host-receive=NAME`, the only sent receives
@@ -1099,7 +1099,7 @@ pub(super) fn split_sent_host(sent: &[(usize, String)]) -> SentSplit {
 /// The separator before the run-time queue's own cause in a refusal that two paths share (cycles 46-93).
 pub(super) const QUEUE_REFUSES_IT: &str = "; the run-time control queue refuses it: ";
 
-/// Cycle 93 (B-OP7 (c)): how a receive is named in a diagnostic: (class, node). A GUI's generated receive names the GUI
+/// How a receive is named in a diagnostic: (class, node). A GUI's generated receive names the GUI
 /// box (desugar_gui's body tag), every other receive its own class and index.
 pub fn recv_label(patch: &Patch, i: usize) -> (String, String) {
     match patch.node(i) {
@@ -1111,9 +1111,9 @@ pub fn recv_label(patch: &Patch, i: usize) -> (String, String) {
     }
 }
 
-/// Cycle 55 (B60 step 2): hvcc's MIDI output objects pdlang lowers (libs/pd/<x>out.pd, quotes
-/// [L1]-[L6] of crates/pdlang-codegen/testdata/midiout-cycle55/hvcc_quotes.txt). Cycle 89 (B99 (a)): `midiout` is the seventh
-/// (libs/pd/midiout.pd, quotes89 MO02).
+/// hvcc's MIDI output objects pdlang lowers (libs/pd/<x>out.pd, quotes
+/// of crates/pdlang-codegen/testdata/midiout-cycle55/hvcc_quotes.txt). `midiout` is the seventh
+/// (libs/pd/midiout.pd).
 pub(crate) const MIDI_OUT_CLASSES: [&str; 7] = [
     "noteout",
     "ctlout",
@@ -1123,14 +1123,14 @@ pub(crate) const MIDI_OUT_CLASSES: [&str; 7] = [
     "polytouchout",
     "midiout",
 ];
-/// Cycle 89: the float count of a MIDI output send that takes ANY message (`__hv_midiout`, `__hv_midioutport`):
-/// the message passes to the host's send hook as it arrives (quotes89 MO02 MO10), not as a fixed `pack`.
+/// The float count of a MIDI output send that takes ANY message (`__hv_midiout`, `__hv_midioutport`):
+/// the message passes to the host's send hook as it arrives, not as a fixed `pack`.
 pub(crate) const HOST_SEND_ANY: u32 = 0;
-/// Cycle 55: the extern sends they end in (`s <name> @hv_param`, quotes [P1] [G1]) and the float
-/// count their `pack` always sends = the floats hvcc's test_midi_out.cpp send hook reads ([D4]).
+/// The extern sends they end in (`s <name> @hv_param`) and the float
+/// count their `pack` always sends = the floats hvcc's test_midi_out.cpp send hook reads.
 /// A send to one of these names is a HOST OUTPUT call (`QStmt::HostSend`, `pdlang_host_send`).
-/// Cycle 89 (B99 (a)): `__hv_midiout` and `__hv_midioutport` join them with [`HOST_SEND_ANY`]: hvcc filters both from
-/// its out parameters like the other six (quotes89 MO15), so neither is a host parameter any more.
+/// `__hv_midiout` and `__hv_midioutport` join them with [`HOST_SEND_ANY`]: hvcc filters both from
+/// its out parameters like the other six, so neither is a host parameter any more.
 pub(crate) const MIDI_OUT_SENDS: [(&str, u32); 8] = [
     ("__hv_noteout", 3),
     ("__hv_ctlout", 3),
@@ -1141,40 +1141,40 @@ pub(crate) const MIDI_OUT_SENDS: [(&str, u32); 8] = [
     ("__hv_midiout", HOST_SEND_ANY),
     ("__hv_midioutport", HOST_SEND_ANY),
 ];
-/// Cycle 55: a message into a host-output send that has fewer floats than its send hook reads.
-/// Cycle 89 (B99 (c)): a LIST of at least that many floats is lowered (the hook reads the first ones, quotes89 MO05
+/// A message into a host-output send that has fewer floats than its send hook reads.
+/// A LIST of at least that many floats is lowered (the hook reads the first ones, quotes89 MO05
 /// MO10); this text is only for what stays refused: a message that is not all floats, or too short (hvcc's hook
 /// reads fixed float indices, test_midi_out.cpp:66-117; a shorter message trips an `hv_assert` in `msg_getFloat`).
 pub(crate) const HOST_SEND_SHAPE_REFUSAL: &str = "a message into an extern MIDI output send (`s __hv_<x>out \
      @hv_param`) with fewer floats than its send hook reads, or with an element that is not a float, is not \
      lowered (hvcc's send hook reads the floats at fixed places: a shorter message stops hvcc's run; a symbol or a \
      mixed message cannot be passed, `pdlang_host_send` gives the host floats only)";
-/// Cycle 89: a message into `__hv_midiout` / `__hv_midioutport` that is neither a bang nor all floats.
+/// A message into `__hv_midiout` / `__hv_midioutport` that is neither a bang nor all floats.
 pub(crate) const HOST_SEND_ANY_SHAPE_REFUSAL: &str = "a message into an extern MIDI output send that takes any message \
      (`midiout`'s `s __hv_midiout @hv_param` / `s __hv_midioutport @hv_param`) that is not a bang or a list of \
      floats is not lowered (`pdlang_host_send` gives the host floats only; hvcc's hook reads element 0 as a float \
      whatever its type, and a symbol's bits are a pointer, so hvcc's own output is build dependent)";
-/// Cycle 55: the reference trace's label for a host-output call (`QMachine` / `QueuePlan::run_host`):
+/// The reference trace's label for a host-output call (`QMachine` / `QueuePlan::run_host`):
 /// this prefix + the send hash as 8 hex digits; never a `print` label (those are plain symbols).
 pub const HOST_SEND_LABEL: &str = "\u{1}pdlang_host_send:";
 
-/// Cycle 55: is `n` one of the MIDI output objects pdlang lowers?
+/// Is `n` one of the MIDI output objects pdlang lowers?
 pub(crate) fn is_midi_out_obj(n: &Node) -> bool {
     n.kind == NodeKind::Object && MIDI_OUT_CLASSES.contains(&n.name.as_str())
 }
 
-/// Cycle 89 (B99 (c)): does `patch` hold a user `s __hv_<x>out @hv_param` (a host output call, with or without a MIDI
+/// Does `patch` hold a user `s __hv_<x>out @hv_param` (a host output call, with or without a MIDI
 /// output object)?
 pub fn has_midi_out_send(patch: &Patch) -> bool {
     patch.nodes.iter().any(|n| host_send_of(n).is_some())
 }
 
-/// Cycle 55: a MIDI input or output object (a patch with one goes to the run-time queue path).
+/// A MIDI input or output object (a patch with one goes to the run-time queue path).
 pub fn is_midi_obj(n: &Node) -> bool {
     is_midi_in_obj(n) || is_midi_out_obj(n)
 }
 
-/// Cycle 55: `s <name> @hv_param` with `<name>` one of MIDI_OUT_SENDS: (hvcc hash, float count).
+/// `s <name> @hv_param` with `<name>` one of MIDI_OUT_SENDS: (hvcc hash, float count).
 pub(super) fn host_send_of(n: &Node) -> Option<(u32, u32)> {
     if !is_send_obj(n) {
         return None;

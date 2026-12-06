@@ -26,12 +26,12 @@ pub(super) const LIST_DEL_REFUSAL: &str =
     "a `list` object reached from a scheduled del bang is not \
      supported (only the loadbang instant folds hvcc's `__list`)";
 
-/// Cycle 85: why a `symbolatom` is refused (it is not host input: hvcc wires no send / receive for one).
+/// Why a `symbolatom` is refused (it is not host input: hvcc wires no send / receive for one).
 pub(crate) const SYMBOLATOM_REFUSAL: &str = "a `symbolatom` is libs/pd/symbolatom.pd = [symbol $1] with $1 = the \
      class name (hvcc wires no send / receive for it): a symbol-valued `__var` (it starts as hash(symbolatom)), \
      which pdlang does not lower";
 
-/// Cycle 164 (w1-hvtabread, D7 step 3): the diagnostic prefix of every hvcc-mode `tabread~` / `tabread4~` refusal (the
+/// The diagnostic prefix of every hvcc-mode `tabread~` / `tabread4~` refusal (the
 /// control layer's, `plan.rs`, and lower's, `lower/eval/tabsig.rs` `hv_table`), and of lower's hvcc-mode `tabplay~`
 /// refusals under hvcc's table rules (`pd_tabplay`). A table control `tabwrite` boxes alone write is no refused
 /// writer when the run-time queue holds it in cells, which the readers then read; the text names that table too.
@@ -55,16 +55,16 @@ pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
     if n.kind == NodeKind::Placeholder {
         return match nm {
             "floatatom" => Some("a GUI atom is runtime / host input"),
-            // Cycle 85: batch 15 found the shared text FALSE for a symbolatom (hvcc wires no send / receive for it,
-            // quotes init-cycle85 J26 / J27): it is libs/pd [symbol $1], a symbol `__var` (BF-16).
+            // Batch 15 found the shared text FALSE for a symbolatom (hvcc wires no send / receive for it,
+            // quotes init-cycle85 J26 / J27): it is libs/pd [symbol $1], a symbol `__var`.
             "symbolatom" => Some(SYMBOLATOM_REFUSAL),
             "msg" | "text" | "restore" => None,
             _ => Some("not part of the static loadbang schedule"),
         };
     }
     Some(match nm {
-        // Cycle 61 (B66): `adc~` left this list: it is a signal source (no control inlet or outlet in
-        // hvcc, quotes 5d0d5ee1:harness/testdata/adc-cycle61/hvcc_quotes.txt [P3]), lowered by lower on the ctx ABI; the render ABI refuses it
+        // `adc~` left this list: it is a signal source (no control inlet or outlet in
+        // hvcc), lowered by lower on the ctx ABI; the render ABI refuses it
         // there ("driven by `adc~`"), so a control patch containing one no longer fails here.
         "r" | "receive" | "inlet" | "notein" | "ctlin" | "bendin" | "pgmin" | "touchin" | "key"
         | "keyup" | "hslider" | "vslider" | "hsl" | "vsl" | "nbx" | "tgl" | "toggle" | "hradio"
@@ -84,9 +84,9 @@ pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
         "metro" | "pipe" | "timer" | "realtime" | "cputime" => {
             "a periodic / runtime-timed control object is outside the static loadbang schedule"
         }
-        // Cycle 42: the control binops / unops (`max min mod pow == != > < >= <= && ||
+        // The control binops / unops (`max min mod pow == != > < >= <= && ||
         // abs sqrt exp log wrap` ...) are lowered (binop_of / unop_of) and left
-        // this list; every remaining class keeps this exact text (B26).
+        // this list; every remaining class keeps this exact text.
         "f" | "float" | "i" | "int" | "sel" | "select" | "route" | "spigot" | "pack" | "unpack"
         | "random" | "moses" | "change" | "swap" | "list" | "value" | "v" | "line" | "vline~"
         | "clip" | "mtof" | "ftom" | "dbtorms" | "rmstodb" | "samplerate~" | "until"
@@ -169,7 +169,7 @@ pub(super) fn cerr(n: &Node, what: &str) -> String {
     )
 }
 
-/// A symbol token pdlang passes through verbatim (cycle 39): no backslash
+/// A symbol token pdlang passes through verbatim: no backslash
 /// escape, no `$`, no quote, and printable ASCII only — so hvcc's
 /// `msg_setSymbol(m, i, "<token>")` C literal and pdlang's rodata string agree.
 pub(super) fn plain_symbol(t: &str) -> bool {
@@ -178,7 +178,7 @@ pub(super) fn plain_symbol(t: &str) -> bool {
             .all(|b| (0x21..0x7f).contains(&b) && b != b'\\' && b != b'$' && b != b'"')
 }
 
-/// hvcc's `print` label (cycle 39): the RAW first argument token
+/// hvcc's `print` label: the RAW first argument token
 /// (`libs/pd/print.pd` `@hv_arg \$1 label string print false`; measured: `print 012`
 /// -> `012`, `print 1.50` -> `1.50`, `print x y` -> `x`), default `print`.
 pub(crate) fn print_label(n: &Node) -> Result<String, String> {
@@ -196,13 +196,13 @@ pub(crate) fn print_label(n: &Node) -> Result<String, String> {
     }
 }
 
-/// Cycle 48 (B51): hvcc writes the label token into a C string literal
+/// hvcc writes the label token into a C string literal
 /// (`ControlPrint.get_C_onMessage`: `cPrint_onMessage(_c, m, "<label>")`) after its
 /// `split_line` turned each `\ ` into a space, so what it PRINTS is the C reading of
-/// the token. Measured (35ea9b65:harness/evidence/ctlstrict-cycle48/logs/labels_hvcc.log):
+/// the token. Measured:
 /// `a\ b` -> `a b`, `a\ \ b` -> `a  b`, `\ ab` -> ` ab`, `a\\b` -> `a\b`; `a"b`, `a\,b`,
 /// `a\;b` do not compile (hvcc's C build fails); `a\$1` -> `a0` and `a\$0` -> `a1001`
-/// are hvcc's `$` resolution (front-end, B-OP3 S6). Lowered here: printable ASCII and
+/// are hvcc's `$` resolution (front-end). Lowered here: printable ASCII and
 /// spaces with every backslash part of a `\\` pair (printed as one `\`), not at the end
 /// (a token ending in `\\` was split differently by hvcc's `(?<!\\) ` rule), no `$`,
 /// no quote. Everything else keeps the refusal.
@@ -227,7 +227,7 @@ pub(super) fn c_literal_label(t: &str) -> Option<String> {
 }
 
 /// Parse a message-box body (the raw tokens after `#X msg x y`), with `allow_sym`
-/// (cycle 39): accept any other plain symbol
+/// Accept any other plain symbol
 /// token (`symbol`, `dog`) and a naked `$` as [`MAtom::Sym`] — for a message box
 /// whose every path reaches a `print` (hvcc: `msg_setSymbol(m, i, "<token>")`).
 /// Tokens with a backslash or an embedded `$` (other than `$N` / `\$N`) keep their
@@ -322,7 +322,7 @@ pub(super) fn parse_msg_tokens_pd(
     Ok(out)
 }
 
-/// Cycle 41: does this message box use hvcc's `,` sequencing or `;` remote
+/// Does this message box use hvcc's `,` sequencing or `;` remote
 /// sends (a body token containing `,` or `;` — Pd writes them as `\,` / `\;`)?
 pub(crate) fn is_seq_msg(n: &Node) -> bool {
     n.kind == NodeKind::Placeholder
@@ -330,7 +330,7 @@ pub(crate) fn is_seq_msg(n: &Node) -> bool {
         && n.body.iter().any(|t| t.contains(',') || t.contains(';'))
 }
 
-/// Cycle 41: hvcc's message-box split, op for op from
+/// hvcc's message-box split, op for op from
 /// `interpreters/pd2hv/PdMessageObject.py:__init__`:
 /// `semi_split = obj_args[0].replace(r"\$", "$").split(r"\;")`, empty strings
 /// removed; `local = [li.strip().split() for li in semi_split[0].split(r"\,") if
@@ -374,7 +374,7 @@ pub(crate) fn split_msg(n: &Node) -> Result<MsgSplit, String> {
     Ok(MsgSplit { local, remote })
 }
 
-/// Cycle 222 (w1-hilbert, D7 step 4 / B13): in hvcc mode, is `src` a `msg` box whose every atom is a non-float
+/// In hvcc mode, is `src` a `msg` box whose every atom is a non-float
 /// literal (a symbol, `bang` or `stop`; no float and no `$N`), wired into inlet 0 of a constant-argument `biquad~`?
 /// hvcc builds `biquad~` from libs/pd/biquad~.pd, where inlet 0's message fans through five `__slice`s into the five
 /// coefficient inlets of `__biquad_k~f`; both `cBinop_k_onMessage` (the `* -1` on a1/a2) and `sBiquad_k_onMessage`
@@ -382,7 +382,7 @@ pub(crate) fn split_msg(n: &Node) -> Result<MsgSplit, String> {
 /// creation-arg value (verified on hilbert~'s `clear`, loop evidence cycle222-worker1). Such an edge is a run-time
 /// no-op pdlang's static creation-arg fold already matches, so hvcc mode drops it (`plan.rs` accepts it; `resolve.rs`
 /// drops it from the biquad~ inlet-0 signal fold). A float / list message would change a coefficient at run time and
-/// stays refused (B13); the pd modes keep PD_BIQUAD_SET_REFUSAL.
+/// stays refused; the pd modes keep PD_BIQUAD_SET_REFUSAL.
 pub(crate) fn hv_biquad_drops_ctl_msg(p: &Patch, src: &Node, dst: &Node, dst_inlet: usize) -> bool {
     if p.compat.follows_pd()
         || dst_inlet != 0
@@ -464,7 +464,7 @@ pub(crate) fn split_msg_in(compat: CompatMode, n: &Node) -> Result<MsgSplit, Str
     Ok(sp)
 }
 
-/// Cycle 41: a control send / receive name (`s` / `send` / `r` / `receive`):
+/// A control send / receive name (`s` / `send` / `r` / `receive`):
 /// the first arg, `""` when there is none (`PdSendObject` / `PdReceiveObject`:
 /// "send objects don't necessarily need to have a name"; a bare `s` reaches a
 /// bare `r`, test-send_receive.pd). Only a plain symbol name is supported.
@@ -493,10 +493,10 @@ pub const MULTI_ARG_BUS_REFUSAL: &str =
     "a control send / receive with more than one argument (`@hv_param`, `@hv_event`, a \
      receiver priority) is not supported";
 
-/// Cycle 52: the `body` tag of a `send` / `receive` that desugar_gui generated for a GUI.
+/// The `body` tag of a `send` / `receive` that desugar_gui generated for a GUI.
 pub(super) const GUI_GEN_TAG: &str = "__gui";
 
-/// Cycle 52 (D102): the control receives of one plan that have no in-patch `s` sender
+/// The control receives of one plan that have no in-patch `s` sender
 /// (first node per name, file order) and the refusal the first of them had before cycle 52.
 #[derive(Default)]
 pub(super) struct HostLess {
@@ -504,16 +504,16 @@ pub(super) struct HostLess {
     pub(super) legacy: Option<String>,
 }
 
-/// Cycle 52: the diagnostics introduced by cycle 52 (reported as they are, never replaced by a
+/// The diagnostics introduced by cycle 52 (reported as they are, never replaced by a
 /// host-less receive's pre-cycle-52 refusal).
 pub(super) const C52_NEW: [&str; 2] = [LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL];
 
-/// Cycle 52: `list store` `send` with a name element that is not a symbol (HvControlList.c cList_store_send).
+/// `list store` `send` with a name element that is not a symbol (HvControlList.c cList_store_send).
 pub(crate) const LS_SEND_NAME_REFUSAL: &str =
     "a `list store` `send` whose name element is not a symbol \
      (hvcc hashes a symbol; any other atom gives hash 0) is not \
      supported";
-/// Cycle 52: a receiver of a `list store` `send` must feed only `print` inlets directly (HeavyContext.cpp
+/// A receiver of a `list store` `send` must feed only `print` inlets directly (HeavyContext.cpp
 /// sendMessageToReceiver).
 pub(crate) const LS_SEND_RECV_REFUSAL: &str =
     "a receive reached by `list store` `send` (delivered through \
@@ -521,7 +521,7 @@ pub(crate) const LS_SEND_RECV_REFUSAL: &str =
      start) must connect only to `print` inlets: any \
      other object would run at a host-block-dependent time, which pdlang does not model";
 
-/// Cycle 52 (D102): can a message out of `start` reach a signal object, following the raw
+/// Can a message out of `start` reach a signal object, following the raw
 /// patch's edges and its `s` / `send` buses (by name)?
 pub(super) fn raw_reaches_signal(patch: &Patch, start: usize) -> bool {
     let mut seen = HashSet::new();
@@ -550,7 +550,7 @@ pub(super) fn raw_reaches_signal(patch: &Patch, start: usize) -> bool {
     false
 }
 
-/// Cycle 52: the static path's refusal of a `list store` `send` (or of the hash atom a
+/// The static path's refusal of a `list store` `send` (or of the hash atom a
 /// HV_SYMHASH `symbol` sends into a `list store`): the timed path lowers or names the cause.
 pub(super) fn static_ls_artifact(patch: &Patch, e: &str) -> bool {
     patch.nodes.iter().any(is_list_store)
@@ -559,7 +559,7 @@ pub(super) fn static_ls_artifact(patch: &Patch, e: &str) -> bool {
                 && patch.nodes.iter().any(|n| symhash_ok(patch, n))))
 }
 
-/// Cycle 52: a `list store` object (`list store`, hvcc `__list` HV_LIST_STORE).
+/// A `list store` object (`list store`, hvcc `__list` HV_LIST_STORE).
 pub(super) fn is_list_store(n: &Node) -> bool {
     n.kind == NodeKind::Object
         && n.name == "list"
@@ -574,7 +574,7 @@ pub(super) fn is_recv_obj(n: &Node) -> bool {
     n.kind == NodeKind::Object && (n.name == "r" || n.name == "receive")
 }
 
-/// Cycle 41: hvcc's `PdParser.__create_send_recv` (pd2hv/PdParser.py): for every
+/// hvcc's `PdParser.__create_send_recv` (pd2hv/PdParser.py): for every
 /// message box with remote (`;`) parts, in graph order, and for each remote part
 /// in order, a NEW message box (the part's tokens) and a NEW `send <receiver>`
 /// are added, the new box is connected from every upstream object of the
@@ -672,7 +672,7 @@ pub(super) fn augment_remote(patch: &Patch) -> Result<(Patch, HashMap<usize, usi
     Ok((aug, origin))
 }
 
-/// The diagnostic for a `,` / `;` message box, kept verbatim (B26) for the shapes that
+/// The diagnostic for a `,` / `;` message box, kept verbatim for the shapes that
 /// stay refused: one reached from a scheduled dispatch an instant does not fold it at
 /// (`Sim::folds_at`: hvcc mode, and the pd modes' builds before the lifted one), or one
 /// whose output can reach a signal object (in the pd modes' lifted build, one other than
@@ -737,7 +737,7 @@ pub(super) fn ctl_succ(
     v
 }
 
-/// Cycle 41: can a message out of `start` reach a signal object?
+/// Can a message out of `start` reach a signal object?
 pub(super) fn reaches_signal(
     patch: &Patch,
     out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
@@ -767,24 +767,24 @@ pub(super) enum Cast {
     A,
     B,
     F,
-    /// Cycle 72 (w1-fm8, BF-10): hvcc's `__cast_s` (HLangSequence.reduce, cCast_onMessage HV_CAST_SYMBOL, quotes
-    /// fm8-cycle72 [C2] [C4]). Only from [`trigger_casts_s`], i.e. a trigger whose every edge goes to a `print`.
+    /// hvcc's `__cast_s` (HLangSequence.reduce, cCast_onMessage HV_CAST_SYMBOL, quotes
+    /// fm8-cycle72). Only from [`trigger_casts_s`], i.e. a trigger whose every edge goes to a `print`.
     S,
 }
 
-/// The refusal text of a `t s` pdlang does not lower (row herr35_h18, text kept, B26).
+/// The refusal text of a `t s` pdlang does not lower (row herr35_h18, text kept).
 pub(super) const TRIGGER_S_REFUSAL: &str = "trigger cast `s` is not supported (only a, b, f)";
 
 pub(super) fn trigger_casts(n: &Node) -> Result<Vec<Cast>, String> {
     trigger_casts_opt(n, false)
 }
 
-/// Cycle 72 (BF-10): [`trigger_casts`] with the `s` cast accepted ([`Cast::S`]).
+/// [`trigger_casts`] with the `s` cast accepted ([`Cast::S`]).
 pub(super) fn trigger_casts_s(n: &Node) -> Result<Vec<Cast>, String> {
     trigger_casts_opt(n, true)
 }
 
-/// Cycle 72 (BF-10): does trigger `n` have an `s` cast, and does every control edge out of it (at least one) go
+/// Does trigger `n` have an `s` cast, and does every control edge out of it (at least one) go
 /// straight to inlet 0 of a `print`? Only then is `s` lowered: the symbol messages `__cast_s` makes (`bang`,
 /// `float`, or the incoming symbol message) reach nothing but a print hook, as cycle 39's symbol atoms.
 pub(super) fn trigger_s_to_print(
@@ -813,7 +813,7 @@ pub(super) fn trigger_s_to_print(
         })
 }
 
-/// Cycle 72 (BF-10): cCast_onMessage HV_CAST_SYMBOL ([C4]) on a static-schedule message: element 0 a bang -> the
+/// cCast_onMessage HV_CAST_SYMBOL on a static-schedule message: element 0 a bang -> the
 /// symbol `bang`, a float -> the symbol `float`, a symbol -> the message as is; a hash (or nothing) -> no output.
 pub(super) fn cast_s(msg: &[MAtom]) -> Option<Vec<MAtom>> {
     match msg.first()? {
@@ -839,7 +839,7 @@ fn trigger_casts_opt(n: &Node, s_ok: bool) -> Result<Vec<Cast>, String> {
                 "s" if s_ok => Ok(Cast::S),
                 // `s` is a cast hvcc has and pdlang does not (row herr35_h18, text kept).
                 "s" => Err(cerr(n, TRIGGER_S_REFUSAL)),
-                // Cycle 47: any other cast is rejected by pd2hv too
+                // Any other cast is rejected by pd2hv too
                 // (PdTriggerObject: "Heavy only supports arguments 'a', 'f', 's', and 'b'.").
                 other => Err(cerr(
                     n,

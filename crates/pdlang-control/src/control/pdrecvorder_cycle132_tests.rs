@@ -1,8 +1,8 @@
-//! Cycle 132 (w3-pdrecvorder, D2): under libpd / pdlang a bus (a send, a `;` message, a host message) calls its
+//! Under libpd / pdlang a bus (a send, a `;` message, a host message) calls its
 //! receivers newest-created first, as Pd's `pd_bind` (m_pd.c: a new binding goes to the HEAD of the bind list), across
 //! sub-patches and abstraction instances: the reverse of the file's text order. hvcc mode keeps hvcc's order (deeper
 //! first, then instantiation; C3). The expected orders are vanilla Pd's prints in
-//! `35ea9b65:harness/evidence/pdrecvorder-cycle132/logs/` (probes r1-r4).
+//!  (probes r1-r4).
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
 

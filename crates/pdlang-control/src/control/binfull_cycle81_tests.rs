@@ -1,6 +1,6 @@
-//! Cycle 81 (w1-ctlbin, BACKLOG B78 BF-5 / BF-7 / BF-19): the control binops `+ - * / div mod % pow` and the six
-//! comparisons take every creation-arg form hvcc takes (quotes81 K01-K08), and a compile-time NaN folds into a
-//! comparison as C does (K09-K12). `min` / `max` keep their refusals (B41).
+//! The control binops `+ - * / div mod % pow` and the six
+//! comparisons take every creation-arg form hvcc takes, and a compile-time NaN folds into a
+//! comparison as C does. `min` / `max` keep their refusals.
 
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
@@ -55,7 +55,7 @@ const ARG_OPS: [&str; 13] = [
     "+", "-", "*", "/", "mod", "%", "pow", ">", "<", ">=", "<=", "==", "!=",
 ];
 
-/// BF-7: args after the first are dropped (K03 / K04; `div`: K07, only `$1`).
+/// BF-7: args after the first are dropped (`div`: K07, only `$1`).
 #[test]
 fn bf7_extra_args_are_dropped() {
     for op in ARG_OPS.iter().chain(["div"].iter()) {
@@ -74,7 +74,7 @@ fn bf7_extra_args_are_dropped() {
     assert_eq!(out(&one("* 2 foo")), vec!["o0: 14"]);
 }
 
-/// BF-5: a non-number first arg is k = 0 with hvcc's warning text (K03, K05), as a pdlang warning.
+/// BF-5: a non-number first arg is k = 0 with hvcc's warning text, as a pdlang warning.
 #[test]
 fn bf5_symbol_arg_is_zero_with_a_warning() {
     for op in ARG_OPS {
@@ -107,7 +107,7 @@ fn bf5_symbol_arg_is_zero_with_a_warning() {
 fn bf5_scope() {
     let refused =
         "a control binop needs no creation arg or one number (other args are not verified)";
-    // `div foo`: hvcc REJECTS it (K08, `__intdiv` cannot convert k): still refused.
+    // `div foo`: hvcc REJECTS it (`__intdiv` cannot convert k): still refused.
     for obj in ["div foo", "min foo", "max foo", "min 2 9", "max 2 9"] {
         let e = plan(&one(obj)).expect_err(obj);
         assert!(e.contains(refused), "{}: {}", obj, e);
@@ -124,7 +124,7 @@ fn bf5_scope() {
     assert_eq!(py_float_accepts("é"), None);
 }
 
-/// BF-19: `inf - inf` (NaN) into each comparison folds as C does (K10 / K11): `!=` 1, the other five 0.
+/// BF-19: `inf - inf` (NaN) into each comparison folds as C does: `!=` 1, the other five 0.
 #[test]
 fn bf19_nan_folds_into_each_comparison() {
     for (cmp, want) in [
@@ -142,7 +142,7 @@ fn bf19_nan_folds_into_each_comparison() {
             cmp
         );
     }
-    // NaN into a comparison's RIGHT inlet (stored as k, K12), then a left float: still C-defined.
+    // NaN into a comparison's RIGHT inlet (stored as k), then a left float: still C-defined.
     // [t b b] fires right to left: first 10 -> NaN stored as the comparison's k, then 5 OP NaN.
     for (cmp, want) in [("==", "0"), ("!=", "1"), ("<", "0")] {
         let pd = format!(
@@ -159,7 +159,7 @@ fn bf19_nan_folds_into_each_comparison() {
 }
 
 /// BF-19 scope: a NaN that reaches anything but a comparison stays refused with the unchanged text (mi24's print,
-/// `min` / `max` (B41), arithmetic).
+/// `min` / `max`, arithmetic).
 #[test]
 fn bf19_observable_nan_stays_refused() {
     let nan = "the control binop result Sub(inf, inf) is NaN: its sign / payload is target-defined";
@@ -215,7 +215,7 @@ fn bf19_observable_nan_stays_refused() {
 
 // ---- checkpoint 2: batch 7 (`& | && || << >>`, `atan2`) ----
 
-/// BF-5 / BF-7 for the batch-7 PdBinopObjects (K02 / K03), with the values of the batch-7 tables (rows 12 / 13).
+/// BF-5 / BF-7 for the batch-7 PdBinopObjects, with the values of the batch-7 tables (rows 12 / 13).
 #[test]
 fn batch7_bf5_bf7() {
     for (obj, want) in [
@@ -244,7 +244,7 @@ fn batch7_bf5_bf7() {
                 .to_string()
         ]
     );
-    // The shift count UB rule is unchanged (BF-21): still refused.
+    // The shift count UB rule is unchanged: still refused.
     for obj in ["<< 32", ">> -1"] {
         let e = plan(&one(obj)).expect_err(obj);
         assert!(

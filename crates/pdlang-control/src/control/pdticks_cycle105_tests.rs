@@ -1,8 +1,8 @@
-//! Cycle 105 (w2-ticks1, B105 step 3 part 1; docs/DESIGN-pd-ticks.md sections 1, 3 item 1 and 4): Pd's
+//! docs/DESIGN-pd-ticks.md sections 1, 3 item 1 and 4: Pd's
 //! 64-sample message tick on the static schedule under `-fcompat=libpd`. The reference functions `pd_tpt`,
 //! `pd_time`, `pd_effect` against the measured table of section 1 and Pd's own `SYSTIMEPERTICK`
 //! (`crates/pdlang-control/testdata/pdticks-cycle105/tpt.txt`, the output of cycle 104's `tpt.c`), and the plan's pd
-//! order. The renders are in `35ea9b65:harness/evidence/pdticks-cycle105/RESULTS.md`.
+//! order. The renders are.
 
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};

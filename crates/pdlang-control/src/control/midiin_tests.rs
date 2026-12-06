@@ -1,5 +1,5 @@
 use super::*;
-// Cycle 112 (D1, rule D112): these tests check hvcc's output, so they parse in hvcc mode explicitly.
+// These tests check hvcc's output, so they parse in hvcc mode explicitly.
 use crate::pdparse::parse_patch_hvcc as parse_patch;
 
 const MIDI: &str =
@@ -58,7 +58,7 @@ fn trace(q: &QueuePlan, ev: &str) -> Vec<String> {
         .collect()
 }
 
-/// The receiver identities = hvcc's test_midi.cpp hashes (quotes [D4]).
+/// The receiver identities = hvcc's test_midi.cpp hashes.
 #[test]
 fn midi_receiver_hashes_are_hvccs() {
     let want = [
@@ -155,7 +155,7 @@ fn int_and_pack_on_host_floats() {
 /// __hv_notein` without a MIDI object keeps D102 (never fires, no queue plan).
 #[test]
 fn midi_refusals_and_d102_unchanged() {
-    // Cycle 88 (B99 (b)): notein -> osc~'s frequency lowers (the host-parameter coupling); a control edge into a
+    // Notein -> osc~'s frequency lowers (the host-parameter coupling); a control edge into a
     // signal inlet that coupling does not drive (bp~'s q) is refused, the failing edge named.
     let _ = plan("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein;\n#X obj 0 30 osc~;\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n");
     let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein;\n#X obj 90 0 osc~ 500;\n#X obj 0 30 bp~ 1000 2;\n#X obj 0 60 dac~;\n#X connect 0 0 2 2;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n");
@@ -166,11 +166,11 @@ fn midi_refusals_and_d102_unchanged() {
         "{}",
         e
     );
-    // Cycle 87 (B78 BF-29): `notein 1 2` lowers (hvcc ignores the unread 2nd arg, quotes 35ea9b65:harness/evidence/midirecv-cycle87/hvcc_quotes87.txt RV09-RV11).
+    // `notein 1 2` lowers (hvcc ignores the unread 2nd arg RV09-RV11).
     let _ = plan("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein 1 2;\n#X obj 0 30 print n;\n#X connect 0 0 1 0;\n");
     let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 ctlin foo;\n#X obj 0 30 print n;\n#X connect 0 0 1 0;\n");
     assert!(e.contains(QUEUE_ARGS_REFUSAL), "{}", e);
-    // Cycle 87 (B98): a user [r __hv_notein] alone IS a host receiver on the queue (cycle 54 kept it off: a wrong
+    // A user [r __hv_notein] alone IS a host receiver on the queue (cycle 54 kept it off: a wrong
     // output, the host message was dropped).
     let p = plan("#N canvas 0 0 100 100 10;\n#X obj 0 0 r __hv_notein;\n#X obj 0 30 print n;\n#X connect 0 0 1 0;\n");
     assert_eq!(p.host_nodes, HOST_NODES);

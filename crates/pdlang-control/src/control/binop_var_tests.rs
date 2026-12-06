@@ -1,6 +1,6 @@
-//! Cycle 59 (w1-paramsig, B67 + B65 e): pd2hv's `var` insertion at a VANILLA signal binop inlet fed only by
+//! pd2hv's `var` insertion at a VANILLA signal binop inlet fed only by
 //! control, hv2ir's `fc` var, the arg-less `+~` / `-~` k = 0, and the run-time queue's sig~ / osc~ cells
-//! (`844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt` [P1] [P2] [V2] [S1] [S3] [S4]).
+//! .
 use super::*;
 use crate::pdparse::{parse_patch_hvcc as parse_patch, CompatMode};
 
@@ -15,7 +15,7 @@ fn e(s: usize, so: usize, d: usize, di: usize) -> Edge {
 
 #[test]
 fn control_only_left_inlet_gets_a_var_with_its_edges_appended() {
-    // r Osc1 -> *~ 2000 (left) and -> s Send1: the re-pointed edge goes LAST ([P2]).
+    // r Osc1 -> *~ 2000 (left) and -> s Send1: the re-pointed edge goes LAST.
     let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 *~ 2000;\n#X obj 0 0 r Osc1;\n#X obj 0 0 s Send1;\n\
                   #X obj 0 0 dac~;\n#X connect 1 0 0 0;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n";
     let p = parse_patch(pd).unwrap();
@@ -39,7 +39,7 @@ fn control_only_left_inlet_gets_a_var_with_its_edges_appended() {
 
 #[test]
 fn control_right_inlet_with_an_arg_is_hv2ir_fc() {
-    // osc~ -> *~ 3 (left signal), r K -> right: `sig~ 3` into inlet 1, the binop loses its arg ([V2]).
+    // osc~ -> *~ 3 (left signal), r K -> right: `sig~ 3` into inlet 1, the binop loses its arg.
     let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 *~ 3;\n#X obj 0 0 r K;\n\
                   #X connect 0 0 1 0;\n#X connect 2 0 1 1;\n";
     let q = insert_binop_vars(&parse_patch(pd).unwrap());
@@ -75,7 +75,7 @@ fn untouched_shapes_return_the_same_patch() {
         "#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 *~ 0.5;\n#X connect 0 0 1 0;\n",
         "#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 *~ 2;\n#X msg 0 0 3;\n\
              #X connect 0 0 1 0;\n#X connect 2 0 1 0;\n",
-        // (cycle 92: `+~` / `*~` with an unconnected left inlet now get the var 0 too; cycle 99: `pow~` too)
+        // (cycle 92: `+~` / `*~` with an unconnected left inlet now get the var 0 too; `pow~` too)
     ] {
         let p = parse_patch(pd).unwrap();
         assert_eq!(insert_binop_vars(&p), p, "{}", pd);
@@ -141,7 +141,7 @@ fn a_parameter_into_osc_frequency_sets_the_increment() {
 
 #[test]
 fn other_couplings_keep_the_parameter_refusal_and_mixed_inlets_get_hvcc_cause() {
-    // snapshot~ (signal -> control): cycle 58's text (B26).
+    // snapshot~ (signal -> control): cycle 58's text.
     let pd = format!("{}#X obj 0 0 r G @hv_param;\n#X obj 0 0 osc~ 2;\n#X obj 0 0 snapshot~;\n\
                      #X obj 0 0 print S;\n#X connect 0 0 3 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n", H);
     let e = ControlPlan::build(&insert_binop_vars(&parse_patch(&pd).unwrap())).unwrap_err();
@@ -166,7 +166,7 @@ fn other_couplings_keep_the_parameter_refusal_and_mixed_inlets_get_hvcc_cause() 
     );
 }
 
-/// Cycle 67 (w1-fm3, Rule B): a parameter into phasor~'s frequency inlet is a queue SetInc on its cell, and the
+/// Rule B: a parameter into phasor~'s frequency inlet is a queue SetInc on its cell, and the
 /// node is a phasor (no cosine stage); a phasor~ fed by a signal or with a phase edge is not a queue target.
 #[test]
 fn a_parameter_into_phasor_frequency_sets_its_increment() {
@@ -183,8 +183,8 @@ fn a_parameter_into_phasor_frequency_sets_its_increment() {
         .any(|s| matches!(s, QStmt::SetInc { cell, .. } if *cell == c))));
     let p = parse_patch(&pd).unwrap();
     assert!(q_phasor_target(&p, p.node(1).unwrap()));
-    // Cycle 95 (w1-ctlsig, B70): a control edge into the PHASE inlet 1 keeps the phasor~ a queue target (hvcc picks the form from
-    // inlet 0 alone, quotes 35ea9b65:harness/evidence/ctlsig-cycle95/hvcc_quotes95.txt CS02); it also has phase cells now.
+    // A control edge into the PHASE inlet 1 keeps the phasor~ a queue target (hvcc picks the form from
+    // inlet 0 alone CS02); it also has phase cells now.
     let ph = parse_patch(&pd.replace("connect 0 0 1 0", "connect 0 0 1 1")).unwrap();
     assert!(q_phasor_target(&ph, ph.node(1).unwrap()));
     assert!(q_has_phase_edge(&ph, ph.node(1).unwrap()));
@@ -196,7 +196,7 @@ fn a_parameter_into_phasor_frequency_sets_its_increment() {
     assert!(!q_phasor_target(&ps, ps.node(1).unwrap()));
 }
 
-/// Cycle 68 (w1-fm4, Rule D): a parameter into lop~'s cutoff inlet: three cells (k, b, fc = the creation arg),
+/// Rule D: a parameter into lop~'s cutoff inlet: three cells (k, b, fc = the creation arg),
 /// a dispatch that stores fc, then b, then k ([t a a]: outlet 1 first); hip~ stores fc, then g, then b; a SIGNAL
 /// into the cutoff inlet, a control edge into inlet 0, or an edge into inlet 2 is no target.
 #[test]
@@ -257,7 +257,7 @@ fn a_parameter_into_a_lop_or_hip_cutoff_runs_its_chain_on_the_queue() {
     }
 }
 
-/// Cycle 69 (w1-fm5): libs/pd vcf~.pd's q chain folded (quotes 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [V1] [V9] [V10]): moses 1e-05's two
+/// libs/pd vcf~.pd's q chain folded: moses 1e-05's two
 /// branches, the threshold itself, NaN and a negative q.
 #[test]
 fn vcf_q_values_folds_the_moses_chain() {
@@ -280,7 +280,7 @@ fn vcf_q_values_folds_the_moses_chain() {
     assert_eq!(r(q), b([q, 1.0f32 / q, amp]));
 }
 
-/// Cycle 69 (w1-fm5): a parameter into vcf~'s q inlet 2: four cells (the creation q's folded values, then q),
+/// A parameter into vcf~'s q inlet 2: four cells (the creation q's folded values, then q),
 /// a dispatch that stores q, then an If on q >= 1e-05f writing the three values in each arm; a signal into
 /// inlet 2, a control edge into inlet 0 / 1, or an edge into inlet 3 is no target.
 #[test]
@@ -342,7 +342,7 @@ fn a_parameter_into_a_vcf_q_runs_its_chain_on_the_queue() {
     }
 }
 
-/// Cycle 68 (w1-fm4, Rule E): a constant phase into a signal-frequency osc~ (bits from phasor_phase_bits + the
+/// Rule E: a constant phase into a signal-frequency osc~ (bits from phasor_phase_bits + the
 /// pending flag); a k-rate osc~ with a phase edge gets both its increment cell and phase cells; a run-time phase
 /// value is an `HvPhase` of the phase cells; a phase that wraps to 1.0 is phase 0 (bits 0).
 #[test]
@@ -403,7 +403,7 @@ fn a_constant_phase_message_sets_an_osc_phase_on_the_queue() {
         .any(|b| b.contains(&QStmt::SetBits { cell: c, bits: 0 })));
 }
 
-/// Cycle 67 (w1-fm3, Rule C): an armed snapshot~ (control + signal into inlet 0) is a queue node both ways: a
+/// Rule C: an armed snapshot~ (control + signal into inlet 0) is a queue node both ways: a
 /// Store into its armed cell, one target per snapshot~ in signal order; with an env~ it is refused, named.
 #[test]
 fn a_parameter_armed_snapshot_runs_on_the_queue() {
@@ -416,7 +416,7 @@ fn a_parameter_armed_snapshot_runs_on_the_queue() {
     let p = parse_patch(&pd).unwrap();
     assert!(q_snap_node(&p, p.node(2).unwrap()));
     assert!(param_coupling_ok_c67(&p) && !param_coupling_ok(&p));
-    // hvcc mode (rule D112): the armed cell; cycle 113's libpd / pdlang snapshot~ outputs at once (below).
+    // hvcc mode: the armed cell; cycle 113's libpd / pdlang snapshot~ outputs at once (below).
     let q = ControlPlan::build(&insert_binop_vars(&crate::pdparse::hvcc_mode(
         parse_patch(&pd).unwrap(),
     )))
@@ -442,7 +442,7 @@ fn a_parameter_armed_snapshot_runs_on_the_queue() {
     );
     let e = build_queue(&insert_binop_vars(&parse_patch(&env).unwrap())).unwrap_err();
     assert!(e.contains(QUEUE_SNAP_ENV_REFUSAL), "{}", e);
-    // Cycle 113 (w2-snapshot, D2): pdlang (the default) and libpd: no armed store; the message loads the value cell and
+    // pdlang (the default) and libpd: no armed store; the message loads the value cell and
     // prints it in the same body (Pd's bang outputs at once, `d_ctl.c:480-483`). The parameter's float is the main
     // signal inlet's scalar in Pd: no output and no store; a bang (a `b` in front) loads the cell. The parameter's own
     // bang arm (the pd modes give every host receiver one) is such a bang: it loads the cell, its float arms do not.
@@ -506,8 +506,8 @@ fn a_parameter_armed_snapshot_runs_on_the_queue() {
     }
 }
 
-/// Cycle 67 (w1-fm3, Rule A): a fed unnamed tgl is its libs/pd body on the queue; an unfed one keeps
-/// QUEUE_HOST_REFUSAL (B26).
+/// Rule A: a fed unnamed tgl is its libs/pd body on the queue; an unfed one keeps
+/// QUEUE_HOST_REFUSAL.
 #[test]
 fn a_fed_unnamed_tgl_runs_on_the_queue() {
     let tgl = "tgl 15 0 empty empty empty 17 7 0 10 -262144 -1 -1 0 1";
@@ -531,7 +531,7 @@ fn a_fed_unnamed_tgl_runs_on_the_queue() {
         H, tgl
     ))
     .unwrap();
-    // Cycle 68 (w1-fm4, Rule F): an UNFED unnamed tgl is expanded too (tgl.pd, inert: no loadbang) ...
+    // Rule F: an UNFED unnamed tgl is expanded too (tgl.pd, inert: no loadbang) ...
     let (xu, _, _) = expand_queue(&unfed).unwrap();
     assert!(
         !xu.nodes.iter().any(|n| n.name == "tgl"),
@@ -539,7 +539,7 @@ fn a_fed_unnamed_tgl_runs_on_the_queue() {
     );
     let qu = build_queue(&unfed).expect("an unfed unnamed tgl is inert on the queue");
     assert_eq!(qu.phasor_nodes.len(), 1);
-    // ... while a NAMED one keeps QUEUE_HOST_REFUSAL (B26).
+    // ... while a NAMED one keeps QUEUE_HOST_REFUSAL.
     let named = parse_patch(&format!(
         "{}#X obj 0 0 r F @hv_param;\n#X obj 0 0 {};\n#X obj 0 0 print T;\n#X obj 0 0 phasor~;\n\
              #X obj 0 0 dac~;\n#X connect 0 0 3 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n",
@@ -586,7 +586,7 @@ fn plan(pd: &str) -> Result<Option<ControlPlan>, String> {
     ControlPlan::build(&insert_binop_vars(&parse_patch(pd).unwrap()))
 }
 
-/// Cycle 60 (B69 a): j44's shape -- an in-patch `metro` counter into a binop var and an osc~ frequency, NO host
+/// j44's shape -- an in-patch `metro` counter into a binop var and an osc~ frequency, NO host
 /// parameter -- takes the run-time queue path (it was refused by the static path's runtime-timed text).
 #[test]
 fn metro_into_signal_without_a_host_parameter_takes_the_queue() {
@@ -608,7 +608,7 @@ fn metro_into_signal_without_a_host_parameter_takes_the_queue() {
     assert!(!has_host_param(&parse_patch(&pd).unwrap()));
 }
 
-/// Cycle 60 (B69 a): every other coupling keeps its refusal text (B26): a metro into `line~` (not a queue
+/// Every other coupling keeps its refusal text: a metro into `line~` (not a queue
 /// target) keeps the static runtime-timed text; a coupled patch the static path refuses for another reason is
 /// not retried; a coupled queue patch the queue refuses keeps the static text as the prefix.
 #[test]
@@ -618,12 +618,12 @@ fn other_couplings_keep_their_refusal() {
              #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
         H
     );
-    // Cycle 63 (B70): `line~` is now a queue target, so a metro into it LOWERS on the queue (the retired
-    // corpus-errors row herr35_h01_metro is this shape and MATCHES hvcc, 844c83ab:harness/testdata/fire1-cycle63/retired/).
+    // `line~` is now a queue target, so a metro into it LOWERS on the queue (the retired
+    // corpus-errors row herr35_h01_metro is this shape and MATCHES hvcc,).
     let q = plan(&line).unwrap().unwrap().queue.unwrap();
     assert_eq!(q.line_cells.len(), 1);
-    // A metro into an osc~'s PHASE inlet with a CONSTANT phase: cycle 68 (w1-fm4, Rule E) lowers it on the queue
-    // (the retired corpus-errors row r60_01 is this shape and MATCHES hvcc, 5d0d5ee1:harness/testdata/fm4-cycle68/retired/).
+    // A metro into an osc~'s PHASE inlet with a CONSTANT phase: cycle 68 (Rule E) lowers it on the queue
+    // (the retired corpus-errors row r60_01 is this shape and MATCHES hvcc,).
     let ph = format!(
             "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X msg 0 0 0.5;\n#X obj 0 0 osc~ 100;\n#X obj 0 0 dac~;\n\
              #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 1;\n#X connect 3 0 4 0;\n",
@@ -638,8 +638,8 @@ fn other_couplings_keep_their_refusal() {
         .queue
         .unwrap();
     assert_eq!(q2.phase_cells.len(), 1);
-    // A metro into a `lop~` cutoff: cycle 83 (w1-lists, B91) makes lop~ / hip~ queue targets on every control route
-    // (as cycle 70's vcf~ q), so it LOWERS on the queue (probes 5d0d5ee1:harness/testdata/lists-cycle83/, b82_a10 and the
+    // A metro into a `lop~` cutoff: cycle 83 makes lop~ / hip~ queue targets on every control route
+    // (as cycle 70's vcf~ q), so it LOWERS on the queue (probes, b82_a10 and the
     // b83 metro rows MATCH hvcc).
     let lp = format!(
             "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 noise~;\n#X obj 0 0 lop~ 100;\n\
@@ -650,7 +650,7 @@ fn other_couplings_keep_their_refusal() {
     assert_eq!(q.lop_cells.len(), 1);
 }
 
-/// Cycle 60 (B69 b): the run-time binops as hvcc's cBinop_perform_op (quotes queueops-cycle60 [B1]): negative
+/// The run-time binops as hvcc's cBinop_perform_op: negative
 /// operands, a 0 divisor, the unipolar `mod`, truncating `div` / `%`, shifts on the count's low 5 bits, and the
 /// C traps / out-of-range casts given a defined value (fptosi.sat: NaN -> 0, saturating).
 #[test]
@@ -716,7 +716,7 @@ fn run_time_binops_match_hvcc_c() {
     }
 }
 
-/// Cycle 60 (B69 b): the run-time unops as cUnop_onMessage ([U1]): domain edges give 0 (`sqrt`, `log*` of x <= 0),
+/// The run-time unops as cUnop_onMessage: domain edges give 0 (`sqrt`, `log*` of x <= 0),
 /// `wrap` of a negative is in [0, 1), and every value equals the static fold (unop_eval) where it is defined.
 #[test]
 fn run_time_unops_match_hvcc_c() {
@@ -739,7 +739,7 @@ fn run_time_unops_match_hvcc_c() {
     }
 }
 
-/// Cycle 60 (B69 b): a run-time `mod` / `sin` lowers on the queue (was QUEUE_BINOP_REFUSAL / QUEUE_UNOP_REFUSAL);
+/// A run-time `mod` / `sin` lowers on the queue (was QUEUE_BINOP_REFUSAL / QUEUE_UNOP_REFUSAL);
 /// a constant operand pair is still folded at compile time (no local).
 #[test]
 fn run_time_mod_and_sin_lower_on_the_queue() {

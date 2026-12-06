@@ -1,5 +1,5 @@
 use super::*;
-// Cycle 112 (D1, rule D112): these tests check hvcc's output, so they parse in hvcc mode explicitly.
+// These tests check hvcc's output, so they parse in hvcc mode explicitly.
 use crate::pdparse::parse_patch_hvcc as parse_patch;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
@@ -27,7 +27,7 @@ fn all_stmts(q: &QueuePlan) -> Vec<QStmt> {
     v
 }
 
-/// [R4] + [R5]: one seed per user `random` box in file order; 0 becomes 1; a negative C int wraps to u32; a longer
+/// +: one seed per user `random` box in file order; 0 becomes 1; a negative C int wraps to u32; a longer
 /// list or a non-int seed is an error; a missing seed is the default `pd_random_init_state(k)`.
 #[test]
 fn random_seed_map_follows_c_random_init() {
@@ -49,7 +49,7 @@ fn random_seed_map_follows_c_random_init() {
         .contains("not a C int"));
 }
 
-/// p63a's shape: a metro-driven `random` on the queue draws from the build seed ([R4]), a constant `seed` resets it
+/// p63a's shape: a metro-driven `random` on the queue draws from the build seed, a constant `seed` resets it
 /// by bits; the reference machine prints the transcribed draws. Without seeds the box starts at the default seed.
 #[test]
 fn random_on_the_queue_draws_from_the_build_seed() {
@@ -115,7 +115,7 @@ fn static_random_uses_the_build_seed() {
     );
 }
 
-/// [L1] [L4]: a control-driven line~ is a queue target (cells n x m t); `<v> <ms>` = a ramp, `<v>` = a jump,
+/// A control-driven line~ is a queue target (cells n x m t); `<v> <ms>` = a ramp, `<v>` = a jump,
 /// `stop`; the reference machine reproduces HV_SIMD_NONE's `x = (n > 0) ? x + m : t` on a new ramp.
 #[test]
 fn line_target_cells_and_messages() {
@@ -163,7 +163,7 @@ fn line_target_cells_and_messages() {
     );
 }
 
-/// [B1]: a bp~ with control on inlet 1 only is a queue target (b0 a1 a2 + the stored fc); a q edge keeps it off.
+/// A bp~ with control on inlet 1 only is a queue target (b0 a1 a2 + the stored fc); a q edge keeps it off.
 #[test]
 fn bp_target_cells_and_chain() {
     let body = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 5;\n#X msg 0 0 2000;\n#X obj 0 0 sig~ 1;\n\

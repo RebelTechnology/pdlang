@@ -8,9 +8,9 @@ fn build(text: &str) -> Result<Option<ControlPlan>, String> {
     ControlPlan::build(&desugar_gui(&pp(text)))
 }
 
-/// D102 (cycle 52), changed by cycle 93 (B-OP7 (c)): a CONNECTED receive with no in-patch sender is a HOST receiver on the
+/// D102, changed by cycle 93: a CONNECTED receive with no in-patch sender is a HOST receiver on the
 /// run-time queue (it used to be lowered as one that never fires, with a warning): one dispatch target per name taking five
-/// messages (a bang and 1..4 floats), the same hash as hvcc's, a type-4 descriptor entry, no warning; cycle 94 (B102): a bus WITH
+/// messages (a bang and 1..4 floats), the same hash as hvcc's, a type-4 descriptor entry, no warning; A bus WITH
 /// a sender gets the same target; the loadbang trace is target 0's.
 #[test]
 fn hostless_receive_is_a_host_receiver() {
@@ -46,7 +46,7 @@ fn hostless_receive_is_a_host_receiver() {
             .collect()
     };
     assert_eq!(takes(h), vec![vec![0, 1, 2, 3, 4]]);
-    // Cycle 94 (B102): `bus` HAS a sender and is a host receiver too (hvcc's switch ignores senders): the same five
+    // `bus` HAS a sender and is a host receiver too (hvcc's switch ignores senders): the same five
     // messages, but it is no entry of `plain_host` (that list is the receives nothing sends to).
     assert_eq!(takes(hv_hash_str("bus")), vec![vec![0, 1, 2, 3, 4]]);
     assert!(q.no_host_input.is_empty());
@@ -69,8 +69,8 @@ fn hostless_receive_is_a_host_receiver() {
     assert_eq!(prints(bang), ["B", "C"]);
 }
 
-/// Cycle 93 (B-OP7 (c)): a host-less receive into a signal object the queue drives (`osc~`'s frequency inlet) is lowered on the
-/// queue with the osc~ cell, and so is one into `osc~`'s PHASE inlet (its phase cells). Cycle 58 (B60 step 3): `@hv_param` / `@hv_event` receives are host receivers of a queue plan with a
+/// A host-less receive into a signal object the queue drives (`osc~`'s frequency inlet) is lowered on the
+/// queue with the osc~ cell, and so is one into `osc~`'s PHASE inlet (its phase cells). `@hv_param` / `@hv_event` receives are host receivers of a queue plan with a
 /// descriptor entry.
 #[test]
 fn hostless_receive_to_signal_and_extern_receives() {
@@ -220,7 +220,7 @@ fn symbol_hash_only_as_a_send_name() {
 }
 
 /// desugar_gui keeps a GUI whose receive name has no sender only if it has an outgoing edge
-/// and cannot reach a signal object. Cycle 93 (B-OP7 (c)): its generated `receive` (an ordinary one, quotes 5d0d5ee1:harness/testdata/gui-cycle51/hvcc_quotes.txt G4
+/// and cannot reach a signal object. Its generated `receive` (an ordinary one G4
 /// G7) is a host receiver on the queue; a diagnostic names the GUI box.
 #[test]
 fn gui_hostless_receive() {
