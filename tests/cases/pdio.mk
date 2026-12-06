@@ -76,6 +76,21 @@ pdio_p_loop-libpd pdio_p_loop-pdlang: golden/libpd/pdio_p_loop.out
 	exact $@ $^
 	trace $@ $^
 
+# The several-`dac~` probes whose pd-mode order moved off hvcc's (crates/pdlang-codegen/testdata/dac-cycle84/probes/):
+# `dac~`s in two instances of an abstraction (pdio_dacab) beside root ones, a sub-patch feeding a root `dac~` beside
+# the sub-patch's own, `dac~ 1` / `dac~ 2` / `dac~` / `dac~ 2 1` on one channel.
+pdio_q_abs-libpd pdio_q_abs-pdlang: golden/libpd/pdio_q_abs.out
+	exact $@ $^
+	trace $@ $^
+
+pdio_r_subout-libpd pdio_r_subout-pdlang: golden/libpd/pdio_r_subout.out
+	exact $@ $^
+	trace $@ $^
+
+pdio_s_mixed-libpd pdio_s_mixed-pdlang: golden/libpd/pdio_s_mixed.out
+	exact $@ $^
+	trace $@ $^
+
 # hvcc mode: `dac~ 1 1`, two adds into one output buffer (they commute bit for bit), vs hvcc's own C.
 e05_dac_dup-hvcc: golden/hvcc/e05_dac_dup.out
 	exact $@ $^
