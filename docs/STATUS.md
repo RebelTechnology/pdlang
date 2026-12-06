@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 384
+Last updated: cycle 385
 
 ## Legend
 
@@ -259,6 +259,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Several `snapshot~`s in one instant print in hvcc's signal (leaf post-order) order | PASS |
 | `snapshot~` armed on the run-time queue by a host parameter: samples at the message, sends at ts + 1 | PASS |
 | A run-time-queue `snapshot~` beside an `env~` (libpd / pdlang): the message loads its value, `env~`'s output a clock | PASS |
+| An `env~` beside a message-driven `tabwrite~` / `tabplay~` (libpd / pdlang): on the run-time queue, its output in Pd's clock order | PASS |
 | `until` (libpd / pdlang) as Pd's on the static schedule and the run-time queue: a count truncated (below 0: none), a bang until stopped | PASS |
 | `until`, every mode: a counted loop that writes cells (counter, `random` seed, table) beside timed delays | PASS |
 | A message loop re-entering a box before it has finished, every mode: a counter reset, a metro restart, a float into a running `until` | PASS |
@@ -589,6 +590,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A `block~ N` canvas with no `outlet~` over a table read elsewhere, or a message into it from a live source (`loadbang`, a named receive) | refused |
 | pd-mode `delread~` minimum delay with `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` feeding its `delwrite~` | PASS |
 | A timed-plan patch (`snapshot~` / `threshold~`): each `del` / `metro` / `pipe` event at the start of the tick holding its time | PASS |
+| An infinite `del` time on the timed path (libpd / pdlang): never fires, as Pd's clock; a later finite time re-arms it | PASS |
+| A timed timestamp reaching 2^32 samples, an infinite `pipe` time or a NaN `del` time on the timed path (libpd / pdlang) | refused |
 | `value` `v` as Pd's x_connective.c: one float per name (sub-patches, abstractions, `$0`), 0 first; `s` / `;` set it in bind order | PASS |
 | `value` `v` in libpd / pdlang mode: no name and no name inlet, a re-bind another object sees, `send`, a symbol, a name not one plain symbol | refused |
 | `bag` as Pd's x_midi.c: velocity add, first-match remove, `-u`, bang / count / flush / clear / unique, lists `x v`, at most 32 elements | PASS |
