@@ -56,7 +56,7 @@ fn table_defs_read_as_hvcc() {
     assert_eq!(table_defs(&q).unwrap()[0].init[0], -0.528575f32);
 }
 
-/// B59 (cycle 51): pd2hv finalizes an array only at its canvas's `#X restore` or at the next
+/// B59: pd2hv finalizes an array only at its canvas's `#X restore` or at the next
 /// `#X array` of the same canvas; a finalized array is extended by `max(d, n) - d` zeros and
 /// its length is then the number of values (j23: d 3 + 4 values -> length 5; d 5 + 2 -> 2). A
 /// ROOT-canvas array that is the last of its canvas is never finalized: length = n.

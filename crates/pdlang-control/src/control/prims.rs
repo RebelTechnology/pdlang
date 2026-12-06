@@ -5,7 +5,7 @@ use super::{
     HashMap, MAtom, Node, NodeKind, Patch, HVCC_REJECTS, SYMBOL_HASH_ARG_REFUSAL,
 };
 
-// ---- cycle 43 (w2-ctlvalue): value / routing / conversion objects --------
+// ---- value / routing / conversion objects --------
 //
 // docs/DESIGN-control-runtime.md section 11; hvcc quotes in
 // 35ea9b65:harness/evidence/ctlvalue-cycle43/hvcc_C_quotes.txt. Every Pd class below is
@@ -34,10 +34,10 @@ pub(super) const HV_CEIL: &str = "@hv __ceil";
 /// The unconnected right inlet of `select` / `route` (PdSelectObject /
 /// PdRouteObject `inlet_right`, nothing behind it): a message into it is dropped.
 pub(super) const HV_UNUSED_INLET: &str = "@hv __inlet_right";
-/// Cycle 44: hvcc's `__list` (`libs/pd/list.pd` -> `@hv_obj __list \$1`,
+/// hvcc's `__list` (`libs/pd/list.pd` -> `@hv_obj __list \$1`,
 /// `HvControlList.c`); its one arg is the `hvListType` name.
 pub(super) const HV_LIST: &str = "@hv __list";
-/// Cycle 52: a `symbol <word>` that only ever feeds `list store` messages (symhash_ok):
+/// A `symbol <word>` that only ever feeds `list store` messages (symhash_ok):
 /// hvcc's `__var` initialised with `cVar_init_s` (HV_MSG_HASH), banged.
 pub(super) const HV_SYMHASH: &str = "@hv __symhash";
 /// hvcc mode: a connected `symbolatom`, as hvcc builds it. libs/pd/symbolatom.pd is `inlet -> symbol $1 -> outlet`
@@ -46,11 +46,11 @@ pub(super) const HV_SYMHASH: &str = "@hv __symhash";
 /// the whole message is forwarded. The simulation keeps its stored value in `Sim::pack_vals` (a float, or the hash
 /// spelled `0x<HEX>`, the text hvcc's `print` gives it) and lowers a hash only toward print-only successors.
 pub(super) const HV_SYMATOM: &str = "@hv __symatom";
-/// Cycle 52: the in-simulation spelling of HV_SYMHASH's output, a HASH atom (never printed:
+/// The in-simulation spelling of HV_SYMHASH's output, a HASH atom (never printed:
 /// only `list store` `send` may consume it). `<tag><symbol node>:<word>`.
 pub(super) const HASH_TAG: &str = "\u{1}hvhash:";
 
-/// Cycle 52: a hash atom's (symbol node, word), if `a` is one.
+/// A hash atom's (symbol node, word), if `a` is one.
 pub(super) fn hash_atom(a: &MAtom) -> Option<(usize, &str)> {
     match a {
         MAtom::Sym(s) => {
@@ -62,7 +62,7 @@ pub(super) fn hash_atom(a: &MAtom) -> Option<(usize, &str)> {
     }
 }
 
-/// Cycle 52: the refusal a hash atom gives anywhere but a `list store` `send` name.
+/// The refusal a hash atom gives anywhere but a `list store` `send` name.
 pub(super) fn hash_refusal(node: usize) -> String {
     format!(
         "control: `symbol` (node {}): {}",
@@ -70,7 +70,7 @@ pub(super) fn hash_refusal(node: usize) -> String {
     )
 }
 
-/// Cycle 52: a `symbol <word>` (plain word, no inlet-1 edge) whose every outgoing edge goes to
+/// A `symbol <word>` (plain word, no inlet-1 edge) whose every outgoing edge goes to
 /// inlet 0 of a plain message box (no `,` / `;`) whose every outgoing edge goes to inlet 0 of a
 /// `list store`. Its hash can then reach only `list store` messages; the simulation refuses it
 /// in every one except as a `send` name (HvControlList.c cList_store_send: a hash names the
@@ -117,7 +117,7 @@ pub(super) fn symhash_ok(patch: &Patch, n: &Node) -> bool {
     })
 }
 
-/// Cycle 52: rewrite every symhash_ok `symbol` to HV_SYMHASH (the same node index).
+/// Rewrite every symhash_ok `symbol` to HV_SYMHASH (the same node index).
 pub(super) fn symhash_rewrite(mut p: Patch) -> Patch {
     let ok: Vec<usize> = p
         .nodes
@@ -130,10 +130,10 @@ pub(super) fn symhash_rewrite(mut p: Patch) -> Patch {
     }
     p
 }
-/// Cycle 47: hvcc's `__random` (HvControlRandom.c), from libs/pd/random.pd's
+/// hvcc's `__random` (HvControlRandom.c), from libs/pd/random.pd's
 /// `pd @hv_obj random`.
 pub(super) const HV_RANDOM: &str = "@hv __random";
-/// Cycle 116 (w1-pdrandom, D2): a user `random` under `-fcompat=libpd` / `pdlang`, Pd's object as one primitive
+/// A user `random` under `-fcompat=libpd` / `pdlang`, Pd's object as one primitive
 /// (x_misc.c:42-99, [`pd_random_step`]): inlet 0 bang / float / `seed f`, inlet 1 the range; arg 0 = the creation
 /// arg (`x_f`). Never built in hvcc mode.
 pub(super) const PD_RANDOM: &str = "@hv __pd_random";
@@ -157,7 +157,7 @@ pub(super) const PD_LIST_TOSYM: &str = "@hv __pd_list_tosymbol";
 pub(crate) const PD_LIST_SYM_QUEUE_REFUSAL: &str =
     "`list fromsymbol` / `list tosymbol` on the run-time queue (a list whose length is a run-time symbol's, or a \
      symbol made at run time) is not modelled; only the static loadbang schedule lowers them";
-/// Cycle 127 (w1-pdmtof, D2): a user `mtof` / `ftom` / `dbtopow` / `dbtorms` / `powtodb` / `rmstodb` under
+/// A user `mtof` / `ftom` / `dbtopow` / `dbtorms` / `powtodb` / `rmstodb` under
 /// `-fcompat=libpd` / `pdlang`, Pd 0.56-5's x_acoustics function as one control unop primitive
 /// ([`super::UnOp::PdMtof`] ..., [`super::pd_acoustic`]). Never built in hvcc mode. Named like the `@hv_obj log2`
 /// unop (a name no `.pd` box can spell: it holds a space), not `@hv ...`: every path lowers it as a control unop.
@@ -167,24 +167,24 @@ pub(super) const PD_DBTOPOW: &str = "@pd dbtopow";
 pub(super) const PD_DBTORMS: &str = "@pd dbtorms";
 pub(super) const PD_POWTODB: &str = "@pd powtodb";
 pub(super) const PD_RMSTODB: &str = "@pd rmstodb";
-/// Cycle 117 (w2-pdmetro, D2): a `timer` under `-fcompat=libpd` / `pdlang` on the run-time queue, Pd's object as one
+/// A `timer` under `-fcompat=libpd` / `pdlang` on the run-time queue, Pd's object as one
 /// primitive (`x_time.c:350-405`, [`super::pd_timer_value`]): inlet 0 `timer_bang`, inlet 1 `timer_bang2`.
 pub(super) const PD_TIMER: &str = "@hv __pd_timer";
-/// Cycle 137 (w1-pdline, D2): a control `line` under `-fcompat=libpd` / `pdlang` on the run-time queue, Pd's object as
+/// A control `line` under `-fcompat=libpd` / `pdlang` on the run-time queue, Pd's object as
 /// one primitive (`x_time.c`, [`super::pd_line_text`]): inlet 0 `line_float` / `stop` / `set`, inlet 1 `line_ft1`,
 /// inlet 2 the grain, inlet 3 `line_tick` (its `__delay` clock).
 pub(super) const PD_LINE: &str = "@hv __pd_line";
-/// Cycle 50 (B19 step 13): hvcc's `__tabread` / `__tabwrite` (HvControlTabread.c /
+/// hvcc's `__tabread` / `__tabwrite` (HvControlTabread.c /
 /// HvControlTabwrite.c) from libs/pd/tabread.pd / tabwrite.pd, and the length source
 /// standing for tabread.pd's `symbol $1` -> `table $1 length` -> `system` chain (it always
 /// names the creation-arg table and outputs `(float) hTable_getLength`); arg 0 = table name.
 pub(super) const HV_TABREAD: &str = "@hv __tabread";
 pub(super) const HV_TABWRITE: &str = "@hv __tabwrite";
 pub(super) const HV_TABLEN: &str = "@hv __tablen";
-/// Cycle 50: the largest control table pdlang lowers (floats); hvcc has no bound.
+/// The largest control table pdlang lowers (floats); hvcc has no bound.
 pub const MAX_TABLE_LEN: u64 = 1 << 20;
 
-/// Cycle 50 (B19 step 13): one control table as hvcc builds it (quotes
+/// One control table as hvcc builds it (quotes
 /// `844c83ab:harness/testdata/tables-cycle50/hvcc_quotes.txt` [P1]-[P8] [R1]-[R6] [C1]-[C5]): a `table NAME
 /// [SIZE [@hv_table]]` object or an `#X array` record. `init` holds exactly `len` binary32
 /// values: the `#A` values as hvcc's C literals (`{float(v)}f`), zero-padded to `len` (hvcc's
@@ -199,11 +199,11 @@ pub struct TableDef {
     pub is_extern: bool,
 }
 
-/// Cycle 50: the diagnostic prefix of a table shape pdlang refuses (hvcc's own verdict is named
+/// The diagnostic prefix of a table shape pdlang refuses (hvcc's own verdict is named
 /// after it where hvcc rejects the shape too).
 pub(super) const TABLE_REFUSAL: &str = "control table";
 
-/// Cycle 50: does `patch` use control tables (a `tabread` / `tabwrite` box or an `#X array`
+/// Does `patch` use control tables (a `tabread` / `tabwrite` box or an `#X array`
 /// record)? Only such a patch has its table declarations checked and stored (docs/STATE-ABI.md 4s).
 pub fn uses_control_tables(patch: &Patch) -> bool {
     !patch.arrays.is_empty() || patch.nodes.iter().any(is_table_obj)
@@ -240,7 +240,7 @@ fn array_size(text: &str) -> Option<u64> {
     Some(v.trunc() as u64)
 }
 
-/// Cycle 50: every control table of `patch` (the `#X array` records first, in file order, then
+/// Every control table of `patch` (the `#X array` records first, in file order, then
 /// the `table` objects in node order), as hvcc builds them; a shape hvcc rejects, or one whose
 /// hvcc reading is not verified, is refused (positioned, naming the cause).
 pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
@@ -306,7 +306,7 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
             }
             init.push(c_float_literal(x));
         }
-        // B59 (cycle 51, 5d0d5ee1:harness/testdata/gui-cycle51/hvcc_quotes.txt [B1] [B4]): finalize_array, when it runs,
+        // B59 (5d0d5ee1:harness/testdata/gui-cycle51/hvcc_quotes.txt [B1] [B4]): finalize_array, when it runs,
         // sets size = max(declared, n) but EXTENDS the values by `max(declared, n) - declared`
         // zeros (not up to the size); HLangTable then sets the length to the NUMBER OF VALUES when
         // there are any, else keeps the size. declared 3 + 4 values -> [v v v v 0] length 5;
@@ -412,7 +412,7 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
     Ok(defs)
 }
 
-/// Cycle 50: does the `tabread` / `tabwrite` `n` name a table of `defs` with at least one
+/// Does the `tabread` / `tabwrite` `n` name a table of `defs` with at least one
 /// element? (One that does not keeps its pre-cycle-50 refusal, B26; hvcc rejects a missing
 /// table too: "Cannot find table named ...".)
 pub(super) fn table_resolves(n: &Node, defs: &[TableDef]) -> bool {
@@ -422,7 +422,7 @@ pub(super) fn table_resolves(n: &Node, defs: &[TableDef]) -> bool {
     }
 }
 
-// ---- cycle 122 (w3-tablelist, D2 library cause 4): a list sent to a table's name ----
+// ---- a list sent to a table's name ----
 //
 // Pd binds every `table` / `#X array` to its name; `garray_list` (g_array.c, `class_addlist`) writes a list sent
 // there: the first atom is the start index (`int firstindex = atom_getfloat(argv)`), the rest go in from it, a
@@ -437,7 +437,7 @@ pub(super) fn table_resolves(n: &Node, defs: &[TableDef]) -> bool {
 // fewer than two atoms), so only the receives see it. docs/DESIGN-control-runtime.md, "A name bound by a table and
 // receives".
 
-/// Cycle 122: a list sent at run time to a table's name, refused in libpd / pdlang mode.
+/// A list sent at run time to a table's name, refused in libpd / pdlang mode.
 pub(crate) const PD_TABLIST_RUNTIME_REFUSAL: &str =
     "a list sent to a table's name at run time or with a run-time value \
      (Pd's garray_list) is not supported in libpd / pdlang mode (only a list of constants at load)";
@@ -447,16 +447,16 @@ pub(crate) const PD_TABLIST_RUNTIME_REFUSAL: &str =
 pub(crate) const PD_TABLIST_ORDER_REFUSAL: &str =
     "a list sent to a name that is both a table and a `receive` \
      (Pd's bind order) is not supported in libpd / pdlang mode";
-/// Cycle 122: a start index C's `(int)` conversion leaves undefined.
+/// A start index C's `(int)` conversion leaves undefined.
 pub(crate) const PD_TABLIST_INDEX_REFUSAL: &str =
     "a list sent to a table's name with a non-finite or out-of-range \
      start index (undefined in Pd's garray_list) is not supported";
-/// Cycle 122 (queue path): a load-time write after a run-time read of the same table at load.
+/// A load-time write after a run-time read of the same table at load.
 pub(crate) const PD_TABLIST_READ_REFUSAL: &str =
     "a list written to a table at load after a run-time read of that \
      table at load is not supported in libpd / pdlang mode";
 
-/// Cycle 122: Pd's `garray_list` on `tab`: `first` is the start index atom, `vals` the values after it. Writes
+/// Pd's `garray_list` on `tab`: `first` is the start index atom, `vals` the values after it. Writes
 /// nothing for a start past the end or a negative start that drops every value.
 pub(super) fn pd_garray_list(
     tab: &mut [f32],
@@ -486,7 +486,7 @@ pub(super) fn pd_garray_list(
     Ok(())
 }
 
-/// Cycle 122: the static / timed simulation's view of a message sent to a table's name: `Some((first, vals))`
+/// The static / timed simulation's view of a message sent to a table's name: `Some((first, vals))`
 /// when Pd's `garray_list` writes it (a list of at least two atoms, an explicit `list` selector dropped; a
 /// symbol element reads as 0, `atom_getfloat`). A bang, a single float or a message with another selector is
 /// `None`: a bang and a float write nothing, a selector is a `garray` method (`const`, or a refusal by name: the
@@ -512,11 +512,11 @@ pub(super) fn pd_table_list_atoms(msg: &[MAtom]) -> Option<(f32, Vec<f32>)> {
         .collect();
     Some((first, vals))
 }
-/// Cycle 44: the `hvListType` names (`HvControlList.h:26-33`) a `list` sub-selector
+/// The `hvListType` names (`HvControlList.h:26-33`) a `list` sub-selector
 /// may spell (`ControlList.get_C_init`: `HV_LIST_<type.upper()>`).
 pub(super) const LIST_TYPES: [&str; 6] = ["append", "prepend", "split", "store", "trim", "length"];
 
-// ---- cycle 44 (w1-ctllist): hvcc's `__list` (HvControlList.c), op for op ----
+// ---- hvcc's `__list` (HvControlList.c), op for op ----
 //
 // docs/DESIGN-control-runtime.md section 12; quotes in
 // 5d0d5ee1:harness/testdata/ctllist-cycle44/hvcc_C_quotes.txt. A message is a Vec<MAtom>
@@ -673,7 +673,7 @@ pub(super) fn is_hv_prim(n: &Node) -> bool {
     n.kind == NodeKind::Object && n.name.starts_with("@hv ")
 }
 
-/// Cycle 43: the Pd classes lowered by the value-object expansion.
+/// The Pd classes lowered by the value-object expansion.
 pub(crate) fn is_value_obj(n: &Node) -> bool {
     n.kind == NodeKind::Object
         && matches!(
@@ -698,10 +698,10 @@ pub(crate) fn is_value_obj(n: &Node) -> bool {
                 | "dbtorms"
                 | "powtodb"
                 | "rmstodb"
-                // Cycle 44: `libs/pd/list.pd` (`__list`) and `libs/pd/until.pd`.
+                // `libs/pd/list.pd` (`__list`) and `libs/pd/until.pd`.
                 | "list"
                 | "until"
-                // Cycle 47: libs/pd/stripnote.pd, random.pd, makenote.pd (verbatim text).
+                // libs/pd/stripnote.pd, random.pd, makenote.pd (verbatim text).
                 | "stripnote"
                 | "random"
                 | "makenote"
@@ -765,7 +765,7 @@ pub(crate) const SWITCH_LONE_SYMBOL_REFUSAL: &str =
     "a lone `symbol` atom into `sel` / `route` / `swap`: hvcc reads element 1 of a 1-element message \
      (past its end: undefined)";
 
-/// Cycle 71 (B79): the element hvcc's generated `__switchcase` switches on (ControlSwitchcase.get_C_impl, quotes
+/// The element hvcc's generated `__switchcase` switches on (ControlSwitchcase.get_C_impl, quotes
 /// fm7-cycle71 [W1]): element 1 when element 0 hashes to "symbol" (a `symbol` symbol, or a float whose bits are that
 /// hash), else element 0. `None` for an empty message; `Some(None)` for a lone `symbol` (hvcc asserts, [W2]).
 pub(crate) fn switchcase_key(msg: &[MAtom]) -> Option<Option<&MAtom>> {
@@ -777,7 +777,7 @@ pub(crate) fn switchcase_key(msg: &[MAtom]) -> Option<Option<&MAtom>> {
     }
 }
 
-/// Cycle 71 (B79): does a message into `del` / `delay` inlet 0 take delay.pd's `__switchcase stop` case
+/// Does a message into `del` / `delay` inlet 0 take delay.pd's `__switchcase stop` case
 /// (quotes [W1] [W5])? `Err` for a lone `symbol` (refused, hvcc asserts).
 pub(super) fn del_is_stop(n: &Node, msg: &[MAtom]) -> Result<bool, String> {
     match switchcase_key(msg) {
@@ -1016,16 +1016,16 @@ pub(crate) fn pd_route_types<A: PdRouteAtom>(
     })
 }
 
-// ---- cycle 157 (w1-arrayread, D5 / B-OP10 step 3): vanilla Pd's reading `array` subcommands ----
+// ---- vanilla Pd's reading `array` subcommands ----
 //
 // Pd 0.56-5's `array` (pure-data f009fd8d src/x_array.c, the archive of docs/TOOLCHAIN.md): `arrayobj_new` makes
 // `array define` (also `array d`, or `array` with no symbol first), `array size`, `array sum`, `array get`, `array set`,
 // `array quantile`, `array random`, `array max` or `array min`. In libpd / pdlang mode pdlang lowers the ones that READ
 // a table nothing writes (`array define` as a declaration, `size`, `sum`, `get`, `max`, `min`) on the run-time queue
 // (qsim.rs `QSim::pd_array_q`); docs/DESIGN-control-runtime.md section 49. hvcc mode keeps the class refused.
-// Cycle 163 (w1-arrq): `array quantile` / `array random` walk the table's cells (`QSim::pd_array_walk_q`, section 55).
+// `array quantile` / `array random` walk the table's cells (`QSim::pd_array_walk_q`, section 55).
 
-/// Cycle 157: an `array` subcommand pdlang lowers in libpd / pdlang mode.
+/// An `array` subcommand pdlang lowers in libpd / pdlang mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PdArrayOp {
     Define,
@@ -1034,12 +1034,12 @@ pub(crate) enum PdArrayOp {
     Get,
     Max,
     Min,
-    /// Cycle 158 (w1-mtab, B88): `array set` (x_array.c:663-683), which writes its table at run time.
+    /// `array set` (x_array.c:663-683), which writes its table at run time.
     Set,
-    /// Cycle 163 (w1-arrq, D5): `array quantile` (x_array.c:687-715): a float into inlet 0 outputs the index of the
+    /// `array quantile` (x_array.c:687-715): a float into inlet 0 outputs the index of the
     /// weighted quantile; inlet 1 the onset, inlet 2 the count.
     Quantile,
-    /// Cycle 163 (w1-arrq, D5): `array random` (x_array.c:717-756): a bang (or a float, which sets the onset first)
+    /// `array random` (x_array.c:717-756): a bang (or a float, which sets the onset first)
     /// draws a quantile with its own seeded state; `seed f` sets the state; inlet 1 the count.
     Random,
 }
@@ -1060,7 +1060,7 @@ impl PdArrayOp {
         }
     }
 
-    /// Cycle 163 (w1-arrq): the walks over the points at a run-time value (`array quantile`, `array random`), built
+    /// The walks over the points at a run-time value (`array quantile`, `array random`), built
     /// over the table's cells (a run-time-written table's, else a copy of the read-only one).
     pub(crate) fn is_walk(self) -> bool {
         matches!(self, PdArrayOp::Quantile | PdArrayOp::Random)
@@ -1075,7 +1075,7 @@ impl PdArrayOp {
     }
 }
 
-/// Cycle 157: a built `array` box, resolved: its subcommand, its table's name, the creation onset and count (a range
+/// A built `array` box, resolved: its subcommand, its table's name, the creation onset and count (a range
 /// operation's `x_onset` / `x_n`, 0 and -1 when absent) and the table's points as Pd holds them after the load.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PdArraySpec {
@@ -1086,44 +1086,44 @@ pub(crate) struct PdArraySpec {
     pub(crate) data: Vec<f32>,
 }
 
-/// Cycle 157: is `n` an `array` box?
+/// Is `n` an `array` box?
 pub(crate) fn is_pd_array_box(n: &Node) -> bool {
     n.kind == NodeKind::Object && n.name == "array"
 }
 
-/// Cycle 157: the common tail of every `array` refusal.
+/// The common tail of every `array` refusal.
 pub(crate) const PD_ARRAY_NOT_LOWERED: &str = "is not lowered in libpd / pdlang mode";
 
-/// Cycle 157: `array set` writes a table at run time. Cycle 158 (w1-mtab, B88): `array set` is lowered; this is now the
+/// `array set` writes a table at run time. `array set` is lowered; this is now the
 /// refusal of its one box shape that Pd itself does not build, a connection from its outlet.
 pub(crate) const PD_ARRAY_SET_REFUSAL: &str =
     "`array set` with a connection from its outlet (Pd's `array set` has no outlet: Pd fails the connection and posts \
      an error) is not lowered in libpd / pdlang mode";
-/// Cycle 163 (w1-arrq): a message into a pd-mode `array quantile` / `array random` that Pd does not take (or posts an
+/// A message into a pd-mode `array quantile` / `array random` that Pd does not take (or posts an
 /// error for): anything but a float into `quantile`'s inlet 0, a bang, a float or a constant `seed f` into `random`'s
 /// inlet 0, a float into an onset or count inlet.
 pub(crate) const PD_ARRAY_WALK_MSG_REFUSAL: &str = "a message other than a float into `array quantile`'s inlet 0, a bang, a \
      float or a constant `seed f` into `array random`'s inlet 0, or a float into an onset or count inlet";
-/// Cycle 157: a float into `array size` resizes its table. Cycle 166 (w1-arrsize): a constant one is lowered; this is
+/// A float into `array size` resizes its table. A constant one is lowered; this is
 /// now the refusal of a resize value that may not be a finite compile-time constant.
 pub(crate) const PD_ARRAY_RESIZE_REFUSAL: &str =
     "a float into `array size` that may not be a finite compile-time constant (it resizes its table, \
      `garray_resize_long`; only a message box of one number into inlet 0 is lowered) is not lowered in libpd / \
      pdlang mode";
-/// Cycle 157: `array define -k` keeps contents Pd saved after the box, which pdlang does not read.
+/// `array define -k` keeps contents Pd saved after the box, which pdlang does not read.
 pub(crate) const PD_ARRAY_KEEP_REFUSAL: &str =
     "`array define -k` (the contents Pd saves after the box are not read by pdlang) is not lowered in libpd / pdlang \
      mode";
-/// Cycle 157: a connection from `array define`'s outlet (a bang outputs a pointer to its table).
+/// A connection from `array define`'s outlet (a bang outputs a pointer to its table).
 pub(crate) const PD_ARRAY_POINTER_REFUSAL: &str =
     "a connection from `array define`'s outlet (a bang outputs a pointer to its table) is not lowered in libpd / \
      pdlang mode";
-/// Cycle 157: a message into `array define` other than a bang (Pd forwards it to the table, which it may write).
+/// A message into `array define` other than a bang (Pd forwards it to the table, which it may write).
 pub(crate) const PD_ARRAY_DEFINE_MSG_REFUSAL: &str =
     "a message into `array define` other than a bang (Pd forwards it to its table, which it may write or resize) is \
      not lowered in libpd / pdlang mode";
 
-/// Cycle 157: the subcommand text of `n` for diagnostics (`define` for a box with no symbol first).
+/// The subcommand text of `n` for diagnostics (`define` for a box with no symbol first).
 pub(crate) fn pd_array_sub_name(n: &Node) -> String {
     match n.args.first() {
         Some(Arg::Sym(s)) if s == "d" || s == "define" => "define".to_string(),
@@ -1132,7 +1132,7 @@ pub(crate) fn pd_array_sub_name(n: &Node) -> String {
     }
 }
 
-/// Cycle 157: a refusal naming `array <sub>`.
+/// A refusal naming `array <sub>`.
 pub(crate) fn pd_array_refusal(n: &Node, why: &str) -> String {
     format!(
         "`array {}` {} {}",
@@ -1142,7 +1142,7 @@ pub(crate) fn pd_array_refusal(n: &Node, why: &str) -> String {
     )
 }
 
-/// Cycle 157: Pd's `(int) f` of a t_float as libpd's x86-64 build computes it (`cvttss2si`): the truncation inside the
+/// Pd's `(int) f` of a t_float as libpd's x86-64 build computes it (`cvttss2si`): the truncation inside the
 /// int range, INT_MIN for NaN and every value outside it.
 pub(crate) fn pd_cvtt_i32(f: f32) -> i32 {
     if (-2147483648.0..2147483648.0).contains(&f) {
@@ -1152,7 +1152,7 @@ pub(crate) fn pd_cvtt_i32(f: f32) -> i32 {
     }
 }
 
-/// Cycle 157: `array_rangeop_getrange` (x_array.c:553-593) for a table of `len` points: the onset (`(int) x_onset`,
+/// `array_rangeop_getrange` (x_array.c:553-593) for a table of `len` points: the onset (`(int) x_onset`,
 /// clamped to 0 .. len) and the item count (`x_n < 0`: the rest; else `(int) x_n`, cut at the end; a negative count
 /// runs no item). Pd adds `nitem + arrayonset` in `int`; pdlang adds without overflow (a count within `len` of 2^31
 /// would wrap there and read past the table, undefined in Pd), so such a count reads to the end.
@@ -1172,7 +1172,7 @@ pub fn pd_array_range(len: usize, onset: f32, count: f32) -> (usize, usize) {
     (o as usize, k.max(0) as usize)
 }
 
-/// Cycle 157: `array_sum_bang` as libpd's `-ffast-math -O3` x_array.o computes it
+/// `array_sum_bang` as libpd's `-ffast-math -O3` x_array.o computes it
 /// (`35ea9b65:harness/evidence/array-cycle157/sum.dis`): a double sum of the `k` points from `o`, output as a float. Up to 6
 /// points: in order from 0.0. More: gcc's vector loop keeps two double lanes over groups of 4 points (lane 0 adds
 /// points 0 + 2 of each group, lane 1 points 1 + 3; the first group's sum is added to 0.0, except when the group count
@@ -1200,7 +1200,7 @@ pub fn pd_array_sum(d: &[f32], o: usize, k: usize) -> f32 {
     s as f32
 }
 
-/// Cycle 157: `array_max_bang` / `array_min_bang` (x_array.c:778-840) as libpd's x_array.o computes them: from
+/// `array_max_bang` / `array_min_bang` (x_array.c:778-840) as libpd's x_array.o computes them: from
 /// -1e30 (max) / 1e30 (min) and index -1, in order; the index moves on a strictly greater (smaller) point, the value
 /// is `maxss` / `minss` of it. Returns (value, index) as the floats Pd outputs.
 pub fn pd_array_extreme(d: &[f32], o: usize, k: usize, max: bool) -> (f32, f32) {
@@ -1223,7 +1223,7 @@ pub fn pd_array_extreme(d: &[f32], o: usize, k: usize, max: bool) -> (f32, f32) 
     (best, besti as f32)
 }
 
-/// Cycle 163 (w1-arrq, D5): `array_quantile_float` (x_array.c:697-715) as libpd's `-ffast-math -O3` x_array.o
+/// `array_quantile_float` (x_array.c:697-715) as libpd's `-ffast-math -O3` x_array.o
 /// computes it (`35ea9b65:harness/evidence/arrq-cycle163/x_array.dis`, the same order as the C): the double sum, in order, of
 /// the positive points of the `k` from `o` (a NaN point is not positive), times `(double) f`; then over the first
 /// `k - 1` points, each positive point subtracted, the walk stops at the first `i` where the sum is below 0 (a NaN
@@ -1251,7 +1251,7 @@ pub fn pd_array_quantile(d: &[f32], o: usize, k: usize, f: f32) -> f32 {
     i as f32
 }
 
-/// Cycle 163 (w1-arrq): the `array random` boxes of `patch` in Pd's creation order (file order, a sub-patch's
+/// The `array random` boxes of `patch` in Pd's creation order (file order, a sub-patch's
 /// contents where its `#N canvas` block is, as `random_boxes`).
 pub(crate) fn pd_array_random_boxes(patch: &Patch) -> Vec<usize> {
     let mut v: Vec<(usize, usize)> = patch
@@ -1271,21 +1271,21 @@ pub(crate) fn pd_array_random_boxes(patch: &Patch) -> Vec<usize> {
     v.into_iter().map(|x| x.1).collect()
 }
 
-/// Cycle 157: is `n` an `array` box of subcommand `op` that names `table`?
+/// Is `n` an `array` box of subcommand `op` that names `table`?
 fn names_table(n: &Node, table: &str) -> bool {
     n.args
         .iter()
         .any(|a| matches!(a, Arg::Sym(s) if s == table))
 }
 
-/// Cycle 157: Pd's `atom_getfloat` of a binbuf atom (`strtod`, then a t_float); `None` when not finite.
+/// Pd's `atom_getfloat` of a binbuf atom (`strtod`, then a t_float); `None` when not finite.
 fn pd_text_f32(text: &str) -> Option<f32> {
     let v: f64 = text.parse().ok()?;
     let f = v as f32;
     f.is_finite().then_some(f)
 }
 
-/// Cycle 157: the subcommand of `array` box `n` and its arguments after it, or the refusal.
+/// The subcommand of `array` box `n` and its arguments after it, or the refusal.
 fn pd_array_sub(n: &Node) -> Result<(PdArrayOp, &[Arg]), String> {
     let (op, rest) = match n.args.first() {
         Some(Arg::Sym(s)) => {
@@ -1313,7 +1313,7 @@ fn pd_array_sub(n: &Node) -> Result<(PdArrayOp, &[Arg]), String> {
     Ok((op, rest))
 }
 
-/// Cycle 157: the table name, creation onset and count of `array` box `n` as Pd's constructors read its arguments
+/// The table name, creation onset and count of `array` box `n` as Pd's constructors read its arguments
 /// (`array_define_new`, `array_size_new`, `array_rangeop_new`), or the refusal of a shape pdlang does not build: a
 /// `-s` / `-f` struct field, `-k`, no name, a `$` / quoted name, or an argument Pd ignores with a warning (its console
 /// post would enter the trace; in libpd / pdlang mode `desugar::drop_extra_bus_words` drops such an argument first,
@@ -1403,12 +1403,12 @@ pub(crate) fn pd_array_args(n: &Node) -> Result<(PdArrayOp, String, f32, f32), S
     Ok((op, name, nums[0], count))
 }
 
-/// Cycle 157: the table `name` as Pd holds it after loading the patch, read by `array` box `reader`, or the refusal:
+/// The table `name` as Pd holds it after loading the patch, read by `array` box `reader`, or the refusal:
 /// exactly one `#X array` (Pd's size: `(int)SIZE`, 100 when <= 0; its `#A` values from point 0, the rest 0), `table
 /// NAME [SIZE]` (`(int)SIZE` zeros, 100 when < 1 or absent) or `array define NAME [SIZE]` (the same rule) of the
 /// patch, that nothing writes or addresses (a `tabwrite` / `tabwrite~` / `tabsend~` / `soundfiler` naming it, a
 /// message box naming it, a `send` to it: a written table, B88, is a later step).
-/// Cycle 158 (w1-mtab, B88): a table a control `tabwrite` / `array set` writes ([`pd_ctl_writer_table`]) is accepted
+/// A table a control `tabwrite` / `array set` writes ([`pd_ctl_writer_table`]) is accepted
 /// when `writable` (the reader is `array define`, `array size` or `array set`; cycle 159 (w1-mtabrange): every
 /// `array` box, the range operations reading its cells); its contents are then the load-time ones the run-time cells
 /// start from.
@@ -1432,7 +1432,7 @@ fn pd_array_data_skip(
 ) -> Result<Vec<f32>, String> {
     let tref = |why: String| pd_reader_refusal(reader, &format!("over table `{}`: {}", name, why));
     for m in patch.nodes.iter().filter(|m| Some(m.index) != skip) {
-        // Cycle 167 (w1-tabset): a `tabwrite` a constant `set` points at the table writes it too.
+        // A `tabwrite` a constant `set` points at the table writes it too.
         if pd_ctl_writes(patch, m, name) {
             if writable {
                 continue;
@@ -1456,7 +1456,7 @@ fn pd_array_data_skip(
                         // A send of a table a `const` writes writes its run-time cells too (`QStmt::Fill`).
                         && !((writable || skip.is_some()) && pd_table_send_writes_cells(patch, m, name)))
             }
-            // Cycle 167 (w1-tabset): a `set NAME` message re-targets a box; it writes nothing.
+            // A `set NAME` message re-targets a box; it writes nothing.
             NodeKind::Placeholder => m.name == "msg" && pd_msg_may_write(patch, m, name),
         };
         if writes {
@@ -1551,12 +1551,12 @@ fn pd_array_data_skip(
             )))
         }
     };
-    // Cycle 158 (w1-mtab, B88): libpd / pdlang mode's control `tabread` reads Pd's contents too (`QSim::pd_tab_q`);
+    // libpd / pdlang mode's control `tabread` reads Pd's contents too (`QSim::pd_tab_q`);
     // the cycle-157 check against hvcc's contents (`table_defs`) is gone.
     Ok(data)
 }
 
-/// Cycle 158 (w1-mtab, B88): the load-time contents (Pd's) of table `name` that libpd / pdlang mode's control `tabread`
+/// The load-time contents (Pd's) of table `name` that libpd / pdlang mode's control `tabread`
 /// box `reader` reads when nothing writes it at run time, or the refusal naming the reader (as [`pd_array_data`]).
 pub(crate) fn pd_table_contents(
     patch: &Patch,
@@ -1566,7 +1566,7 @@ pub(crate) fn pd_table_contents(
     pd_array_data(patch, reader, name, false)
 }
 
-/// Cycle 158: is table `name` written by no object (`tabwrite`, `array set`, `tabwrite~`, `tabsend~`, `soundfiler`),
+/// Is table `name` written by no object (`tabwrite`, `array set`, `tabwrite~`, `tabsend~`, `soundfiler`),
 /// so that only a list sent to its name (a `send` or a message box, cycle 122's loadbang `garray_list` fold) fills it?
 pub(crate) fn pd_table_list_written_only(patch: &Patch, name: &str) -> bool {
     !patch.nodes.iter().any(|m| {
@@ -1579,7 +1579,7 @@ pub(crate) fn pd_table_list_written_only(patch: &Patch, name: &str) -> bool {
     })
 }
 
-/// Cycle 157: may the source of edge `e` send only bangs (so the `array` box it feeds never sets its onset)?
+/// May the source of edge `e` send only bangs (so the `array` box it feeds never sets its onset)?
 pub(crate) fn pd_bang_only_src(patch: &Patch, e: &Edge) -> bool {
     let Some(s) = patch.node(e.src_node) else {
         return false;
@@ -1599,12 +1599,12 @@ pub(crate) fn pd_bang_only_src(patch: &Patch, e: &Edge) -> bool {
     }
 }
 
-/// Cycle 157: may a float reach the onset (inlet 0) of range operation `n`? Then the queue keeps `x_onset` in a cell.
-/// Cycle 158: `array set`'s onset is its float inlet 1 (`array_set_new`: `onsetin` 1, x_array.c:665-666); any
+/// May a float reach the onset (inlet 0) of range operation `n`? Then the queue keeps `x_onset` in a cell.
+/// `array set`'s onset is its float inlet 1 (`array_set_new`: `onsetin` 1, x_array.c:665-666); any
 /// message into it.
 pub(crate) fn pd_array_onset_dyn(patch: &Patch, n: &Node) -> bool {
     let op = pd_array_sub(n).map(|(op, _)| op);
-    // Cycle 163 (w1-arrq): a list into inlet 0 of `array quantile` / `array random` sets its onset / count too
+    // A list into inlet 0 of `array quantile` / `array random` sets its onset / count too
     // (`obj_list` hands elements 1.. to the inlets after inlet 0): a float source into inlet 0 makes both run-time.
     let list0 = || {
         patch
@@ -1615,7 +1615,7 @@ pub(crate) fn pd_array_onset_dyn(patch: &Patch, n: &Node) -> bool {
     if op == Ok(PdArrayOp::Quantile) && list0() {
         return true;
     }
-    // Cycle 163 (w1-arrq): `array quantile`'s onset is its float inlet 1 too (`onsetin` 1, x_array.c:687-693).
+    // `array quantile`'s onset is its float inlet 1 too (`onsetin` 1, x_array.c:687-693).
     if op == Ok(PdArrayOp::Set) || op == Ok(PdArrayOp::Quantile) {
         return patch
             .edges
@@ -1628,14 +1628,14 @@ pub(crate) fn pd_array_onset_dyn(patch: &Patch, n: &Node) -> bool {
         .any(|e| e.dst_node == n.index && e.dst_inlet == 0 && !pd_bang_only_src(patch, e))
 }
 
-/// Cycle 157: does a message reach the count (inlet 1) of range operation `n`? Cycle 158: `array set` has no count
+/// Does a message reach the count (inlet 1) of range operation `n`? Cycle 158: `array set` has no count
 /// inlet (`nin` 0).
 pub(crate) fn pd_array_count_dyn(patch: &Patch, n: &Node) -> bool {
     let op = pd_array_sub(n).map(|(op, _)| op);
     if op == Ok(PdArrayOp::Set) {
         return false;
     }
-    // Cycle 163 (w1-arrq): `array quantile`'s count is inlet 2; a list into inlet 0 of a walk sets it too.
+    // `array quantile`'s count is inlet 2; a list into inlet 0 of a walk sets it too.
     let k = if op == Ok(PdArrayOp::Quantile) { 2 } else { 1 };
     let walk = matches!(op, Ok(o) if o.is_walk());
     patch.edges.iter().any(|e| {
@@ -1644,11 +1644,11 @@ pub(crate) fn pd_array_count_dyn(patch: &Patch, n: &Node) -> bool {
     })
 }
 
-/// Cycle 157: the most points of a table whose range operation takes a run-time count (its results are a
+/// The most points of a table whose range operation takes a run-time count (its results are a
 /// (len + 1)^2 constant table).
 pub(crate) const PD_ARRAY_RANGE_MAX_LEN: usize = 255;
 
-/// Cycle 157 (w1-arrayread): `array` box `n` resolved for libpd / pdlang mode, or the refusal naming its subcommand:
+/// `array` box `n` resolved for libpd / pdlang mode, or the refusal naming its subcommand:
 /// its arguments, its table (`pd_array_data`), its connections (into the name inlet other than the constant `symbol
 /// NAME` re-targets [`pd_array_names`] builds; from `array define`'s pointer outlet; out of range), `array get` with a
 /// run-time onset or count (its list length would vary), a run-time count over a table of more than
@@ -1734,16 +1734,16 @@ fn pd_array_spec_on(
     onset: f32,
     count: f32,
 ) -> Result<PdArraySpec, String> {
-    // Cycle 159 (w1-mtabrange, B88): the range operations read a table written at run time from its cells too.
+    // The range operations read a table written at run time from its cells too.
     let writable = true;
-    // Cycle 166 (w1-arrsize): a resizing `array size` names a signal object over its table first.
+    // A resizing `array size` names a signal object over its table first.
     if op == PdArrayOp::Size && pd_resizer_table(patch, n).is_some() {
         if let Some(w) = pd_resize_sig_refusal(patch, n, &table) {
             return Err(w);
         }
     }
     let data = pd_array_data(patch, n, &table, writable)?;
-    // Cycle 166 (w1-arrsize): a table `array size` resizes at run time is held in cells too, and so is one a
+    // A table `array size` resizes at run time is held in cells too, and so is one a
     // host-loaded `soundfiler read -resize` sizes (its block).
     let written = patch
         .nodes
@@ -1754,7 +1754,7 @@ fn pd_array_spec_on(
     if op == PdArrayOp::Set && data.len() > PD_MTAB_MAX_LEN {
         return Err(pd_array_refusal(n, &pd_mtab_cap_why(&table, data.len())));
     }
-    // Cycle 163 (w1-arrq): a walk over a read-only table reads a copy of it in queue cells.
+    // A walk over a read-only table reads a copy of it in queue cells.
     if op.is_walk() && !written && data.len() > PD_MTAB_MAX_LEN {
         return Err(pd_array_refusal(n, &pd_mtab_cap_why(&table, data.len())));
     }
@@ -1847,7 +1847,7 @@ fn pd_array_spec_on(
     })
 }
 
-/// Cycle 157: the first `array` box of `patch` pdlang does not lower in libpd / pdlang mode, with its refusal.
+/// The first `array` box of `patch` pdlang does not lower in libpd / pdlang mode, with its refusal.
 pub(crate) fn pd_array_shape_refusal(patch: &Patch) -> Option<(&Node, String)> {
     patch
         .nodes
@@ -2028,17 +2028,17 @@ fn pd_arrname_box(patch: &Patch, m: &Node) -> bool {
         })
 }
 
-// ---- cycle 158 (w1-mtab, D5 / B-OP10 step 3, B88): tables control objects write at run time ----
+// ---- tables control objects write at run time ----
 //
 // In libpd / pdlang mode a table that a control `tabwrite NAME` (pure-data f009fd8d src/d_array.c:912-967) or `array
 // set NAME` (src/x_array.c:663-683) writes is built as run-time queue state: a run of queue cells holding Pd's
 // load-time contents, written by `tabwrite` / `array set` and read by a control `tabread` and `array size`
 // (docs/DESIGN-control-runtime.md section 50). hvcc mode is unchanged.
 
-/// Cycle 158: the most points of a table written at run time (each point is one f32 word of the queue's state block).
+/// The most points of a table written at run time (each point is one f32 word of the queue's state block).
 pub(crate) const PD_MTAB_MAX_LEN: usize = 65536;
 
-/// Cycle 158: the cap's refusal reason.
+/// The cap's refusal reason.
 pub(crate) fn pd_mtab_cap_why(name: &str, len: usize) -> String {
     format!(
         "over table `{}`: {} points is more than the {} a table written at run time may hold (one state word each)",
@@ -2046,7 +2046,7 @@ pub(crate) fn pd_mtab_cap_why(name: &str, len: usize) -> String {
     )
 }
 
-/// Cycle 158: the table control box `n` writes at run time, if any: `tabwrite NAME` or `array set NAME ...` (a plain
+/// The table control box `n` writes at run time, if any: `tabwrite NAME` or `array set NAME...` (a plain
 /// name; any other shape is refused by [`pd_mtab_init`] / [`pd_array_spec`]).
 pub(crate) fn pd_ctl_writer_table(n: &Node) -> Option<&str> {
     if n.kind != NodeKind::Object {
@@ -2067,7 +2067,7 @@ pub(crate) fn pd_ctl_writer_table(n: &Node) -> Option<&str> {
     None
 }
 
-// ---- cycle 167 (w1-tabset, D5 / B-OP10 step 3d): a constant `set` re-targets a control table box ----
+// ---- a constant `set` re-targets a control table box ----
 //
 // Pd 0.56-5 (pure-data f009fd8d src/d_array.c): `tabread_set` (:823), `tabread4_set` (:891) and `tabwrite_set`
 // (:946) only store the new name (`A_SYMBOL`); `tabread_float` (:804), `tabread4_float` (:855) and `tabwrite_float`
@@ -2076,7 +2076,7 @@ pub(crate) fn pd_ctl_writer_table(n: &Node) -> Option<&str> {
 // in a message box wired to its inlet 0 names; a cell holds the current one and each float dispatches on it
 // (`QSim::pd_tab_q`). docs/DESIGN-control-runtime.md section 57.
 
-/// Cycle 167: is there a table (an `#X array`, a `table NAME` or an `array define NAME`) called `name` in the patch
+/// Is there a table (an `#X array`, a `table NAME` or an `array define NAME`) called `name` in the patch
 /// (one Pd's `pd_findbyclass(name, garray_class)` can find)?
 pub(crate) fn pd_table_defined(patch: &Patch, name: &str) -> bool {
     patch.arrays.iter().any(|a| a.name == name) || patch.nodes.iter().any(|t| {
@@ -2087,7 +2087,7 @@ pub(crate) fn pd_table_defined(patch: &Patch, name: &str) -> bool {
     })
 }
 
-/// Cycle 167: may message box `m` write table `name` (cycle 158's token rule: a body token is the name), other than
+/// May message box `m` write table `name` (cycle 158's token rule: a body token is the name), other than
 /// as the argument of a local `set NAME` message (which re-targets a table box and writes nothing) or of a box of
 /// `symbol` messages into `array` name inlets ([`pd_arrname_box`], which re-target those boxes)?
 fn pd_msg_may_write(patch: &Patch, m: &Node, name: &str) -> bool {
@@ -2110,9 +2110,9 @@ fn pd_msg_may_write(patch: &Patch, m: &Node, name: &str) -> bool {
     }
 }
 
-/// Cycle 169 (w1-sigset) / cycle 170 (w1-tabwset): is message box `m` a box of constant `set` messages (every local
+/// Cycle 169 / cycle 170: is message box `m` a box of constant `set` messages (every local
 /// message starts with `set`, no remote part) whose every connection goes into inlet 0 of a signal table object that
-/// a `set` re-targets — a `tabread~` / `tabread4~` reader (cycle 169) or a `tabwrite~` writer (cycle 170)? Such a box
+/// a `set` re-targets — a `tabread~` / `tabread4~` reader or a `tabwrite~` writer? Such a box
 /// re-targets those objects ([`pd_tab_set_names`] reads its names) and sends them nothing else. A box may target a
 /// mix (each edge checked), but every edge must reach a `set`-re-targeted signal object's inlet 0.
 pub fn pd_sigset_box(patch: &Patch, m: &Node) -> bool {
@@ -2149,7 +2149,7 @@ pub fn pd_sigset_box(patch: &Patch, m: &Node) -> bool {
         })
 }
 
-/// Cycle 167 (w1-tabset): the tables a libpd / pdlang-mode control `tabread` / `tabread4` / `tabwrite` box `n` can
+/// The tables a libpd / pdlang-mode control `tabread` / `tabread4` / `tabwrite` box `n` can
 /// read or write: its own (first) and, in order, every other table a `set NAME` message in a message box wired to its
 /// inlet 0 names. Empty when `n` names no table. The refusal, naming the box, of a `set` there with no argument, with
 /// an argument that is not one constant plain symbol, naming no table of the patch (Pd posts "no such array" on the
@@ -2302,7 +2302,7 @@ fn pd_tab_names_impl(
     Ok((out, rt))
 }
 
-/// Cycle 167: does control box `m` write table `name` at run time: its own table ([`pd_ctl_writer_table`]) or, for a
+/// Does control box `m` write table `name` at run time: its own table ([`pd_ctl_writer_table`]) or, for a
 /// `tabwrite`, one a constant `set` points it at ([`pd_tab_set_names`]); for an `array set`, one a constant `symbol`
 /// into its name inlet points it at ([`pd_array_names`])?
 pub(crate) fn pd_ctl_writes(patch: &Patch, m: &Node, name: &str) -> bool {
@@ -2319,7 +2319,7 @@ pub(crate) fn pd_ctl_writes(patch: &Patch, m: &Node, name: &str) -> bool {
                 .unwrap_or(false))
 }
 
-/// Cycle 158: a writer's label for diagnostics (`tabwrite`, `array set`).
+/// A writer's label for diagnostics (`tabwrite`, `array set`).
 pub(crate) fn pd_writer_label(n: &Node) -> String {
     if is_pd_array_box(n) {
         format!("array {}", pd_array_sub_name(n))
@@ -2328,7 +2328,7 @@ pub(crate) fn pd_writer_label(n: &Node) -> String {
     }
 }
 
-/// Cycle 158: a refusal naming reader / writer box `n` (`array <sub>` for an `array` box, else its class).
+/// A refusal naming reader / writer box `n` (`array <sub>` for an `array` box, else its class).
 pub(crate) fn pd_reader_refusal(n: &Node, why: &str) -> String {
     if is_pd_array_box(n) {
         pd_array_refusal(n, why)
@@ -2337,15 +2337,15 @@ pub(crate) fn pd_reader_refusal(n: &Node, why: &str) -> String {
     }
 }
 
-/// Cycle 158: the signal-rate and control classes that read a table by name and are not built over a table written
-/// at run time (the signal readers are part 2 of B88). Cycle 160 (w1-mtabsig): `tabread~` / `tabread4~` are built
-/// (they read the table's queue cells, lower eval/tabsig.rs `mtab_buf`). Cycle 161 (w1-mtabosc): `tabosc4~` /
-/// `tabplay~` too. Cycle 162 (w1-ctltr4): the control `tabread4` (it reads the cells, `QE::Cell4`). `tabreceive~`
+/// The signal-rate and control classes that read a table by name and are not built over a table written
+/// at run time (the signal readers are part 2 of B88). `tabread~` / `tabread4~` are built
+/// (they read the table's queue cells, lower eval/tabsig.rs `mtab_buf`). `tabosc4~` /
+/// `tabplay~` too. The control `tabread4` (it reads the cells, `QE::Cell4`). `tabreceive~`
 /// is built too: it copies the table's current points each tick of its canvas from the cells (lower eval/tabsig.rs
 /// `pd_tabrecv`). What is left are the second writers of a table a control object writes.
 const PD_MTAB_UNBUILT_READERS: &[&str] = &["tabwrite~", "tabsend~", "soundfiler"];
 
-/// Cycle 158 (w1-mtab, B88): every table a control `tabwrite` / `array set` writes at run time in libpd / pdlang mode,
+/// Every table a control `tabwrite` / `array set` writes at run time in libpd / pdlang mode,
 /// with its contents as Pd holds them after the load (`pd_array_data`: one `#X array` with its `#A` values, the rest
 /// 0; `table NAME [SIZE]` / `array define NAME [SIZE]` zeros, 100 points when SIZE is absent or < 1), or the refusal
 /// of the first shape that is not built, naming it: a `tabwrite` with no table name, a `$` / quoted name, an extra
@@ -2357,7 +2357,7 @@ const PD_MTAB_UNBUILT_READERS: &[&str] = &["tabwrite~", "tabsend~", "soundfiler"
 /// send the writer. (`array set`'s own shape is `pd_array_spec`'s, checked before the queue is built.)
 pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> {
     let mut out: HashMap<String, Vec<f32>> = HashMap::new();
-    // Cycle 166 (w1-arrsize): the tables `array size` resizes at run time, their constant sizes checked first.
+    // The tables `array size` resizes at run time, their constant sizes checked first.
     let rsz = pd_resize_lens(patch)?;
     for n in &patch.nodes {
         if n.kind != NodeKind::Object {
@@ -2389,7 +2389,7 @@ pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> 
                 }
             }
         }
-        // Cycle 167 (w1-tabset): a control `tabread` / `tabread4` / `tabwrite`'s `set` messages are checked here
+        // A control `tabread` / `tabread4` / `tabwrite`'s `set` messages are checked here
         // (`pd_tab_set_names`); a `tabwrite` writes every table a `set` points it at.
         if matches!(n.name.as_str(), "tabread" | "tabread4") {
             pd_tab_set_names_rt(patch, n, &|_| true, false)?;
@@ -2435,7 +2435,7 @@ pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> 
     Ok(out)
 }
 
-/// Cycle 158: [`pd_mtab_init`]'s entry for table `name`, written at run time by box `n` (cycle 167: split out).
+/// [`pd_mtab_init`]'s entry for table `name`, written at run time by box `n` (cycle 167: split out).
 fn pd_mtab_add(
     patch: &Patch,
     n: &Node,
@@ -2470,7 +2470,7 @@ fn pd_mtab_add(
                 &pd_reader_refusal(n, &pd_mtab_cap_why(&name, data.len())),
             ));
         }
-        // Cycle 166 (w1-arrsize): a resized table's cells hold its capacity (the largest size it can take); the
+        // A resized table's cells hold its capacity (the largest size it can take); the
         // points past its load length start at 0. A signal reader over it reads its length cell; `pd_resize_lens`
         // refused every other signal object over it.
         let mut data = data;
@@ -2896,7 +2896,7 @@ pub(crate) fn pd_tabconst_runtime_refusal(name: &str) -> String {
     )
 }
 
-// ---- cycle 166 (w1-arrsize, D5 / B-OP10 step 3c): `array size` with a float resizes its table ----
+// ---- `array size` with a float resizes its table ----
 //
 // Pd 0.56-5 (pure-data f009fd8d src/x_array.c:425 `array_size_float`): a float into a named `array size` calls
 // `garray_resize_long(y, f)` (src/g_array.c:1327): `n < 1` -> 1, the same size returns, else `array_resize` (:65)
@@ -2953,7 +2953,7 @@ fn pd_tabosc_len_ok(p: u32) -> bool {
     p > 3 && (p - 3).is_power_of_two()
 }
 
-/// Cycle 166: a table `array size` resizes at run time: the first resizing box, the load length and every length
+/// A table `array size` resizes at run time: the first resizing box, the load length and every length
 /// it can take (sorted, distinct, the load length among them).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PdResize {
@@ -2969,7 +2969,7 @@ impl PdResize {
     }
 }
 
-/// Cycle 166: the size `garray_resize_long` gives a table for the float `f` (finite): `(long) f` truncates toward
+/// The size `garray_resize_long` gives a table for the float `f` (finite): `(long) f` truncates toward
 /// zero (x86-64 `cvttss2si`), then `n < 1` -> 1. A value beyond the i64 range is far above every cap: it saturates.
 pub(crate) fn pd_resize_len(f: f32) -> u64 {
     let n = f as i64;
@@ -2980,7 +2980,7 @@ pub(crate) fn pd_resize_len(f: f32) -> u64 {
     }
 }
 
-/// Cycle 166: the table `array size` box `n` resizes at run time, if any: a plain-named `array size` with a
+/// The table `array size` box `n` resizes at run time, if any: a plain-named `array size` with a
 /// connection into inlet 0 from a source that may send something other than a bang.
 pub(crate) fn pd_resizer_table(patch: &Patch, n: &Node) -> Option<String> {
     if !is_pd_array_box(n) {
@@ -2997,7 +2997,7 @@ pub(crate) fn pd_resizer_table(patch: &Patch, n: &Node) -> Option<String> {
         .then_some(name)
 }
 
-/// Cycle 166: every table some `array size` resizes at run time.
+/// Every table some `array size` resizes at run time.
 pub(crate) fn pd_resizer_tables(patch: &Patch) -> std::collections::HashSet<String> {
     patch
         .nodes
@@ -3006,7 +3006,7 @@ pub(crate) fn pd_resizer_tables(patch: &Patch) -> std::collections::HashSet<Stri
         .collect()
 }
 
-/// Cycle 166: the constant float a message box `s` sends (one number, nothing else), if it is one.
+/// The constant float a message box `s` sends (one number, nothing else), if it is one.
 fn pd_const_msg_float(s: &Node) -> Option<f32> {
     if s.kind != NodeKind::Placeholder || s.name != "msg" {
         return None;
@@ -3079,7 +3079,7 @@ fn pd_resize_tabosc_refusal(patch: &Patch, name: &str, r: &PdResize) -> Option<S
     ))
 }
 
-/// Cycle 166 (w1-arrsize): every table `array size` resizes at run time in libpd / pdlang mode, with the lengths it
+/// Every table `array size` resizes at run time in libpd / pdlang mode, with the lengths it
 /// can take, or the refusal of the first shape not built, naming the resizing box: a source into its inlet 0 that is
 /// neither bang-only nor a message box of one finite number ([`PD_ARRAY_RESIZE_REFUSAL`]), a capacity above
 /// [`PD_MTAB_MAX_LEN`], or the table's own refusal ([`pd_array_spec`]'s).

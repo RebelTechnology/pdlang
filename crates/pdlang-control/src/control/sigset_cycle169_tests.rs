@@ -1,4 +1,4 @@
-//! Cycle 169 (w1-sigset, D5 / B-OP10 step 3d, second part): a constant `set NAME` from a message box wired to a signal
+//! A constant `set NAME` from a message box wired to a signal
 //! `tabread~` / `tabread4~`'s inlet 0 re-targets it in libpd / pdlang mode (pure-data f009fd8d src/d_array.c
 //! `tabread_tilde_set` / `tabread4_tilde_set` look the table up at the `set`). The reader's tables are its own and each
 //! table such a `set` names (`pd_tab_set_names`); the queue gives it one selector cell (`q_tabsel_target`, in

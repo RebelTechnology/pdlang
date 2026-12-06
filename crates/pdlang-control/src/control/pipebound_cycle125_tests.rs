@@ -1,4 +1,4 @@
-//! Cycle 125 (w2-pipebound, D2, B77): the pd-mode pending bound and pool size ([`super::pipebound`],
+//! The pd-mode pending bound and pool size ([`super::pipebound`],
 //! docs/DESIGN-control-runtime.md section 46). Each test below fails on master 83be8a6a: master refuses every delay
 //! whose bound is above 8 in every mode, reads no ms period in Rule I / T4, and has one refusal text.
 

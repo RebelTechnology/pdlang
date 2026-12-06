@@ -1,4 +1,4 @@
-//! Cycle 157 (w4-tests2, M8 O6): unit tests of T4 (`src/control/t4.rs`), the per-burst counting bound. Expected
+//! Unit tests of T4 (`src/control/t4.rs`), the per-burst counting bound. Expected
 //! values come from the documented rule: docs/DESIGN-control-runtime.md section 43 and
 //! crates/pdlang-control/testdata/fm14-cycle78/design.txt (T4.0-T4.5); the pd-mode window count from src/control/pipebound.rs's
 //! module doc (section 46). The whole-rule tests start from probe p78a's queue program (fm14-cycle78/probes, bound 3)
@@ -1234,7 +1234,7 @@ fn t4_p78a_window_refusals() {
     );
 }
 
-/// The pd modes (cycle 125, pipebound.rs): P's period in ms from its creation value (200) and its feasible writes
+/// The pd modes (pipebound.rs): P's period in ms from its creation value (200) and its feasible writes
 /// ([200, 300]); X's creation delay 50 ms, never written. libpd: floor(50 / 200) + 1 = 1 dispatch of P per window;
 /// pdlang (`sample-clock`): floor((50 * 8 + 2) / (200 * 8 - 1)) + 1 = 1. So N = (1 + 1) 5 = 10 -> ceil(10 / 4) = 3 as
 /// in hvcc mode; the floor is recorded only with the sample clock. The pd cap is PD_DELAY_SLOTS_MAX (256).

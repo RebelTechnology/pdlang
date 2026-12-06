@@ -1,4 +1,4 @@
-//! Cycle 154 (w1-value, D5 / B-OP10 step 1): vanilla Pd's `value` / `v` in libpd / pdlang mode (pure-data f009fd8d
+//! Vanilla Pd's `value` / `v` in libpd / pdlang mode (pure-data f009fd8d
 //! src/x_connective.c:1572-1708): one float per NAME shared by every box of that name (sub-patches and abstractions
 //! too; a `$0-` name per instance), 0 at creation; a float sets it, a bang outputs it, a list goes through Pd's default
 //! list method; a float sent to the name (`[s]`, a `;` part, a host message to a receive of the name) sets it, in Pd's

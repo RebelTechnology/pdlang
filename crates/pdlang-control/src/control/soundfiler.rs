@@ -45,7 +45,7 @@ mod sfhost_semi_tests;
 /// in a box this compile reads, and the lowering's own synthetic classes use the same prefix).
 pub const SF_EMBEDDED: &str = "__soundfiler_embedded";
 
-/// What a decoder read from a sound file: the header fields of Pd's info list (B11) and the samples.
+/// What a decoder read from a sound file: the header fields of Pd's info list and the samples.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Decoded {
     /// The file's own sample rate (Pd's `sf_samplerate`, an int; not converted).
@@ -56,10 +56,10 @@ pub struct Decoded {
     pub bytes_per_sample: u32,
     /// `b` (true) or `l` in the info list.
     pub big_endian: bool,
-    /// The frames the header promises after the skipped ones (`sf_bytelimit / sf_bytesperframe`, B9, B12).
+    /// The frames the header promises after the skipped ones (`sf_bytelimit / sf_bytesperframe`, B9).
     pub frames: u64,
     /// Per channel, the frames the file holds after the skipped ones, at most [`Decoded::frames`] (fewer for a
-    /// truncated file, B12), each converted to a float as Pd converts it (B11).
+    /// truncated file, B12), each converted to a float as Pd converts it.
     pub data: Vec<Vec<f32>>,
 }
 
@@ -118,7 +118,7 @@ pub struct EmbeddedRead {
     /// Pd's console lines (`pd_error`'s `error: ...`, `post`'s `warning: ...`), each a `print` label and its
     /// words.
     pub posts: Vec<(String, Vec<String>)>,
-    /// The info list: sample rate, header size, channels, bytes per sample (B11).
+    /// The info list: sample rate, header size, channels, bytes per sample.
     pub info: [f64; 4],
     /// `b` or `l`.
     pub endian: String,
@@ -1005,7 +1005,7 @@ fn pd_read(
     done(posts, framesread)
 }
 
-/// The file a read's name `name` finds (B15, the part this step builds): an absolute name itself, a relative one in
+/// The file a read's name `name` finds (the part this step builds): an absolute name itself, a relative one in
 /// the root file's folder, then in each `-I` folder in order. `None`: no such file.
 pub fn find_file(root_path: &str, include: &[String], name: &str) -> Option<PathBuf> {
     let p = Path::new(name);
@@ -1281,7 +1281,7 @@ const GUI_RECEIVE_ARG: &[(&str, usize)] = &[
     ("vradio", 5),
 ];
 
-/// A box whose message may reach `sf` after load (B16), walking back over connections and in-patch sends: a
+/// A box whose message may reach `sf` after load, walking back over connections and in-patch sends: a
 /// run-time source ([`RUNTIME_SOURCES`]), a receive the host can send to (no in-patch sender), a GUI box with a
 /// receive name or a GUI atom. A message box, GUI box or `loadbang` nothing feeds is a load-time or never-firing
 /// source.
@@ -1453,7 +1453,7 @@ pub fn host_reads(patch: &mut Patch, root_text: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The refusal of a host-loaded `soundfiler` that may get a message after load (B16).
+/// The refusal of a host-loaded `soundfiler` that may get a message after load.
 pub const SF_HOST_RUNTIME_REFUSAL: &str =
     "a `soundfiler read` at run time is not built (only a read the load cascade sends is loaded through the host, \
      during `pdlang_init`)";

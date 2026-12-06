@@ -1,4 +1,4 @@
-//! Cycle 83 (B78 BF-2 / BF-5, quotes83 L22-L27): pd2hv's control -> signal conversion at `-~` `/~` `max~` `min~`
+//! pd2hv's control -> signal conversion at `-~` `/~` `max~` `min~`
 //! for an unconnected left inlet, a missing / non-number argument, and a symbol-led message into the var.
 
 use super::*;
@@ -51,8 +51,8 @@ fn missing_or_non_number_args_are_zero() {
     };
     for o in [
         "/~", "max~", "min~", "-~ foo", "/~ foo", "max~ bar", "min~ x1",
-        // cycle 92: `+~` / `*~` too (quotes92 BN02)
-        "+~", "*~", "+~ foo", "*~ foo", // cycle 99: `pow~` too (quotes99 PW02)
+        // `+~` / `*~` too (quotes92 BN02)
+        "+~", "*~", "+~ foo", "*~ foo", // `pow~` too (quotes99 PW02)
         "pow~", "pow~ foo",
     ] {
         let q = insert_binop_vars(&pp(&body(o)));

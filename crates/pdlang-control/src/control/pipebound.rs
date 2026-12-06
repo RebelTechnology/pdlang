@@ -1,4 +1,4 @@
-//! Cycle 125 (w2-pipebound, D2, B77): the pending bound of a delay in `-fcompat=libpd` / `pdlang` mode
+//! The pending bound of a delay in `-fcompat=libpd` / `pdlang` mode
 //! (docs/DESIGN-control-runtime.md section 46, 35ea9b65:harness/evidence/pipebound-cycle125/RESULTS.md).
 //!
 //! Pd's `pipe` / `delay` keep any number of pending messages (`x_time.c`: `pipe` holds a list of `hang`s); the
@@ -32,7 +32,7 @@ use super::{
     QUEUE_PD_SLOTS_REFUSAL, QV, TIMED_SR_FLOOR_HZ,
 };
 
-/// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): REFUSES a plan body holding a [`QStmt::Loop`]. The pd-mode
+/// REFUSES a plan body holding a [`QStmt::Loop`]. The pd-mode
 /// pipe-bound walk assumes a finite branching body; a run-time-counted loop has no bounded dispatch count, so it
 /// refuses (never treating the body as run once). Test-only: a real plan reaches the pipe bound only through Rule I /
 /// Rule T / T4 in `bq_timing_bound`, on the copy of the plan in which the cells a loop writes are unknown

@@ -40,7 +40,7 @@ use super::{
     TIMED_TIMER_ARGS, VCF_Q_STATIC_REFUSAL,
 };
 
-/// Cycle 171 (w1-modecore): what `build_mode_core`'s prescan (the engagement gate, the class
+/// What `build_mode_core`'s prescan (the engagement gate, the class
 /// refusals and the value-object expansion) hands to the later phases. `exp` is the expanded patch
 /// the rest of the build reads (the original `patch` is not read after this).
 struct BmcPre {
@@ -91,9 +91,9 @@ impl ControlPlan {
     /// control at all (no msg / loadbang / t / del / bng / line~ and no edge into
     /// a phasor~) — every such patch is lowered exactly as before.
     pub fn build(patch: &Patch) -> Result<Option<ControlPlan>, String> {
-        // Cycle 50: deep (finite) synchronous message recursion is simulated on a thread with
+        // Deep (finite) synchronous message recursion is simulated on a thread with
         // a large stack (MAX_DEPTH_SIM); the result is the same as on the caller's thread.
-        // Cycle 76 (w1-fm12): a unit test's per-thread Rule I switch follows the build onto that thread.
+        // A unit test's per-thread Rule I switch follows the build onto that thread.
         // The synchronous-loop override follows the same way (`None` = the real default, loop on).
         #[cfg(test)]
         let sw = RANGE_SWITCH_TEST.with(|c| c.get());
@@ -154,7 +154,7 @@ impl ControlPlan {
         });
         started.and_then(|r| {
             r.map(|p| {
-                // Cycle 81 (B78 BF-5): hvcc's warning for each non-number binop arg
+                // hvcc's warning for each non-number binop arg
                 // (lowered with k = 0), first, in node order.
                 p.map(|mut p| {
                     let mut w: Vec<super::Warning> =
@@ -167,7 +167,7 @@ impl ControlPlan {
         })
     }
 
-    /// Cycle 122 (w3-tablelist, D2 library cause 4): under libpd / pdlang a list sent to a table's name is Pd's
+    /// Under libpd / pdlang a list sent to a table's name is Pd's
     /// `garray_list`. The run-time queue folds a list of constants at load and refuses every other form
     /// (PD_TABLIST_*), but several entries fall back to another path when the queue refuses (a host receiver
     /// then never fires, with a warning that does not name the cause). So a patch that sends to a table's name
@@ -245,7 +245,7 @@ impl ControlPlan {
     }
 
     fn build_on_stack_lift(patch: &Patch, lift: bool) -> Result<Option<ControlPlan>, String> {
-        // Cycle 85 (B95): a user `[r __hv_init]` is an init receiver. This rewrite into a marked
+        // A user `[r __hv_init]` is an init receiver. This rewrite into a marked
         // loadbang node (hvinit::lower_hv_init) is load-bearing here, NOT a no-op: `ControlPlan::build`
         // is also called on a raw parsed patch (control::tests, driver::diag), which has not been
         // through lower's `front_end_passes`; without this the receiver never fires (cycle 177
@@ -265,25 +265,25 @@ impl ControlPlan {
         {
             random_seed_map(patch)?;
         }
-        // Cycle 47: shapes hvcc itself rejects at generation (its expect-error
+        // Shapes hvcc itself rejects at generation (its expect-error
         // vectors) are refused first, naming hvcc's cause.
         check_hvcc_rejects(patch)?;
-        // Cycle 136 (w1-ctlexpr): every control `expr` box parses, type-checks and is connected
+        // Every control `expr` box parses, type-checks and is connected
         // within its inlets / outlets (its diagnostics come first, whatever path takes the patch).
         check_expr_boxes(patch)?;
-        // Cycle 138 (w2-pdctlfix, B105): libpd / pdlang mode refuses the Pd clock units it does not model (a
+        // libpd / pdlang mode refuses the Pd clock units it does not model (a
         // creation tempo / unit other than 1 ms, a `tempo` message) on every path, before any path drops them.
         check_pd_clock_units(patch)?;
-        // Cycle 62 (B72 = B-OP3 S5): the signal sub-patch shapes S5 does not lower, each with its cause.
+        // The signal sub-patch shapes S5 does not lower, each with its cause.
         check_sig_subpatch(patch)?;
-        // Cycle 53: a sub-patch `inlet~` the front end kept (pdparse::splice_child): a message into
+        // A sub-patch `inlet~` the front end kept (pdparse::splice_child): a message into
         // one with no signal connection and a connected left outlet.
         if let Some(n) = patch.nodes.iter().find(|n| {
             n.kind == NodeKind::Object && n.name == "inlet~" && patch.nesting.contains_key(&n.index)
         }) {
             return Err(cerr(n, SIGCTL_LET_ORDER_REFUSAL));
         }
-        // Cycle 50: in a patch that uses control tables, every table declaration is checked as
+        // In a patch that uses control tables, every table declaration is checked as
         // hvcc builds it (a second table of one name, an `@hv_table` name that is not
         // [A-Za-z0-9_]+, a non-finite `#A` value are refused even where nothing reads that
         // table). A patch without a `tabread` / `tabwrite` / `#X array` is unchanged (its
@@ -291,8 +291,8 @@ impl ControlPlan {
         if uses_control_tables(patch) {
             table_defs(patch)?;
         }
-        // Cycle 149 (w1-tabplay): a pd-mode `tabplay~`'s connected right outlet (Pd's done bang) is refused by name
-        // before any route reads its edge as a signal edge. Cycle 150 (w1-tabplaydone): the right outlet is lowered
+        // A pd-mode `tabplay~`'s connected right outlet (Pd's done bang) is refused by name
+        // before any route reads its edge as a signal edge. The right outlet is lowered
         // (a control outlet, `pd_ctl_outlet`); a connection from an outlet past it is refused.
         if patch.compat.follows_pd() {
             if let Some(e) = patch.edges.iter().find(|e| {
@@ -318,11 +318,11 @@ impl ControlPlan {
                 return Err(cerr(n, why));
             }
         }
-        // Cycle 147 (w2-tabwrite, D5 step 2b): a libpd / pdlang-mode patch whose `tabwrite~` takes messages goes to the
+        // A libpd / pdlang-mode patch whose `tabwrite~` takes messages goes to the
         // run-time queue on every control route (a loadbang chain is folded at load there, a `metro` / host receive
         // runs at run time): the static schedule has no `tabwrite~` target.
-        // Cycle 149 (w1-tabplay): a message-driven `tabplay~` too.
-        // Cycle 151 (w1-taboscphase): and a `tabosc4~` whose phase inlet takes messages.
+        // A message-driven `tabplay~` too.
+        // And a `tabosc4~` whose phase inlet takes messages.
         // And a `delread~` whose delay-time inlet takes messages (its delay and pending flag live in queue cells).
         if patch.compat.follows_pd()
             && patch.nodes.iter().any(|n| {
@@ -335,7 +335,7 @@ impl ControlPlan {
         {
             return tabw_queue_plan(patch);
         }
-        // Cycle 165 (w1-hvtabwrite, D7 step 3): an hvcc-mode patch whose `tabwrite~` takes messages goes to the
+        // An hvcc-mode patch whose `tabwrite~` takes messages goes to the
         // run-time queue on every control route too (hvcc's libs/pd/tabwrite~.pd is control objects, a `__delay` and
         // `__tabwrite_stoppable~f`, all run from hvcc's one message queue): no earlier hvcc-mode plan had one (the
         // class was refused).
@@ -347,7 +347,7 @@ impl ControlPlan {
         {
             return hv_tabw_queue_plan(patch);
         }
-        // Cycle 154 (w1-value, D5): a libpd / pdlang-mode patch with a `value` / `v` box (or its generated `vcommon`)
+        // A libpd / pdlang-mode patch with a `value` / `v` box (or its generated `vcommon`)
         // goes to the run-time queue on every control route too (its shared per-name cell lives there); a box's shape
         // refusal (no name, its arguments, inlet 1) comes first, naming `value`.
         if patch.compat.follows_pd()
@@ -366,7 +366,7 @@ impl ControlPlan {
             }
             return tabw_queue_plan(patch);
         }
-        // Cycle 157 (w1-arrayread, D5): a libpd / pdlang-mode patch with an `array` box goes to the run-time queue on
+        // A libpd / pdlang-mode patch with an `array` box goes to the run-time queue on
         // every control route too (its range operations keep `x_onset` / `x_n` there); each box's shape refusal (its
         // subcommand, arguments, table and connections) comes first, naming `array <subcommand>`.
         if patch.compat.follows_pd() && patch.nodes.iter().any(is_pd_array_box) {
@@ -485,11 +485,11 @@ impl ControlPlan {
         }) {
             return tabw_queue_plan(patch);
         }
-        // Cycle 158 (w1-mtab, D5 / B88): so does a libpd / pdlang-mode patch with a control `tabwrite` (`QSim::pd_tab_q`:
+        // So does a libpd / pdlang-mode patch with a control `tabwrite` (`QSim::pd_tab_q`:
         // a table written at run time lives in queue cells), or with a control `tabread` (Pd's index clamp,
         // `tabread_float`) in a patch that sends no list to a table's name: the static schedule has no table targets
         // ("tables are outside the static loadbang schedule"). A patch that does keeps its route (cycle 122's fold).
-        // Cycle 162 (w1-ctltr4, D5 / B88): a control `tabread4` always goes to the queue (`QSim::pd_tab_q`; no other
+        // A control `tabread4` always goes to the queue (`QSim::pd_tab_q`; no other
         // route builds it).
         // So does one that sends `const` to a table something reads (`pd_const_tables`: the table is queue cells the
         // `const` fills at message time).
@@ -503,24 +503,24 @@ impl ControlPlan {
         {
             return tabw_queue_plan(patch);
         }
-        // Cycle 54 (B60 step 1): a patch with a MIDI input object is lowered on the run-time queue
+        // A patch with a MIDI input object is lowered on the run-time queue
         // path (its receives are host receivers), when its control part is decoupled from the
         // signal graph; every other patch keeps its path (no such object in any earlier row).
-        // Cycle 55 (B60 step 2): so is a patch with a MIDI OUTPUT object (its extern sends are
+        // So is a patch with a MIDI OUTPUT object (its extern sends are
         // host output calls); no earlier row has one but r54_04.
-        // Cycle 87 (B98): so is a patch whose only MIDI input is a user receive of a MIDI input receiver name (hvcc's
+        // So is a patch whose only MIDI input is a user receive of a MIDI input receiver name (hvcc's
         // receiver set keys on the names, quotes 35ea9b65:harness/evidence/midirecv-cycle87/hvcc_quotes87.txt RV01-RV05): it was lowered on the static path with
         // the receive inert, which dropped the host's MIDI input.
         let m_in = patch.nodes.iter().find(|n| is_midi_in_obj(n));
         let r_in = patch.nodes.iter().find(|n| is_midi_in_recv(n));
-        // Cycle 89 (B99 (c)): so is a patch holding only a USER `[s __hv_<x>out @hv_param]` (no MIDI output object):
+        // So is a patch holding only a USER `[s __hv_<x>out @hv_param]` (no MIDI output object):
         // hvcc's generated function for that extern send calls the host's send hook first, whoever wrote the send
         // (quotes89 MO10), so it is the same host output call as an object's.
         let o_in = patch.nodes.iter().find(|n| is_midi_out_obj(n));
         let s_in = patch.nodes.iter().find(|n| host_send_of(n).is_some());
         if let Some(m) = m_in.or(r_in).or(o_in).or(s_in) {
             if !midi_decoupled(patch) {
-                // A patch with a MIDI input object keeps cycle 54's text (B26).
+                // A patch with a MIDI input object keeps cycle 54's text.
                 let why = if m_in.is_some() {
                     MIDI_SIGNAL_REFUSAL
                 } else if r_in.is_some() {
@@ -530,7 +530,7 @@ impl ControlPlan {
                 } else {
                     MIDI_SEND_SIGNAL_REFUSAL
                 };
-                // Cycle 88 (B99 (b)): host MIDI messages are run-time queue messages like host parameters (quotes
+                // Host MIDI messages are run-time queue messages like host parameters (quotes
                 // 35ea9b65:harness/evidence/midisig-cycle88/hvcc_quotes88.txt MS01-MS10: one scheduler queue, dispatched per sample before that sample's signal
                 // functions), so a MIDI patch whose control part meets the signal graph takes the host-parameter
                 // path's signal coupling; a coupling that path does not lower is refused with its cause.
@@ -543,14 +543,14 @@ impl ControlPlan {
                 })
             });
         }
-        // Cycle 58 (B60 step 3): a patch with a host parameter (an extern receive / send: `@hv_param`
+        // A patch with a host parameter (an extern receive / send: `@hv_param`
         // / `@hv_event` / `@raw` / `@owl`) goes to the run-time queue path too, when its control part
         // is decoupled from the signal graph. hvcc's own errors on the declarations come first.
         if has_host_param(patch) {
             host_params(patch)?;
-            // Cycle 59 (B67 = B60 step 4): a parameter (or any run-time queue value) may drive the
+            // A parameter (or any run-time queue value) may drive the
             // signal graph through a message-driven `sig~` (pd2hv's binop var, [P1]) or an `osc~`'s
-            // frequency inlet; every other coupling keeps cycle 58's refusal (B26).
+            // frequency inlet; every other coupling keeps cycle 58's refusal.
             if !param_coupling_ok_c67(patch) {
                 // hvcc's own error first: a signal binop inlet fed by a signal AND a control edge is
                 // HLangBinop's 'm' format (quotes 844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt [V2] lines 215-220: an ERROR).
@@ -558,7 +558,7 @@ impl ControlPlan {
                     return Err(binop_mix_refusal(patch, n));
                 }
                 let n = host_param_node(patch);
-                // Cycle 67 (w1-fm3): the text names the first extern, not the cause; append the first
+                // The text names the first extern, not the cause; append the first
                 // coupling the queue does not lower (B26: the prefix is unchanged).
                 let cause = param_coupling_failures(patch)
                     .into_iter()
@@ -566,11 +566,11 @@ impl ControlPlan {
                     .unwrap_or_else(|| "(no failing coupling found)".to_string());
                 return Err(param_signal_refusal_with(n, &cause));
             }
-            // Cycle 63 (B70): a coupling only the cycle-63 targets (`line~`, `bp~`'s centre frequency) allow:
-            // a queue refusal reports the cycle-58 / 59 text unchanged (B26).
+            // A coupling only the cycle-63 targets (`line~`, `bp~`'s centre frequency) allow:
+            // a queue refusal reports the cycle-58 / 59 text unchanged.
             if !param_coupling_ok_c62(patch) {
-                // Cycle 94 (B-OP7 (h)): `adc~` is lowered on the ctx ABI, the only ABI with host parameters, as in the plain-host
-                // receiver flow (cycle 93); lower runs the class check again with the ABI's own answer, so the render ABI
+                // `adc~` is lowered on the ctx ABI, the only ABI with host parameters, as in the plain-host
+                // receiver flow; lower runs the class check again with the ABI's own answer, so the render ABI
                 // still refuses an `adc~` with its text. It was `false` here: a host-parameter patch with an `adc~` was refused.
                 let q = match check_lowered_classes_opts(patch, true) {
                     Ok(()) => build_queue(patch),
@@ -583,14 +583,14 @@ impl ControlPlan {
                             return Err(binop_mix_refusal(patch, n));
                         }
                         let n = host_param_node(patch);
-                        // Cycle 67 (w1-fm3): append the class check's / queue's own refusal (B26 prefix kept).
+                        // Append the class check's / queue's own refusal (B26 prefix kept).
                         Err(param_signal_refusal_with(n, &qe))
                     }
                 };
             }
             return build_queue(patch).map(|q| Some(queue_plan_with_signal_cells(patch, q)));
         }
-        // Cycle 93 (B-OP7 (c)): a patch holding a plain `r NAME` that NOTHING in it sends to (D102's proof rule,
+        // A patch holding a plain `r NAME` that NOTHING in it sends to (D102's proof rule,
         // `plain_host_recvs`) goes to the run-time queue FIRST, like a MIDI or a host-parameter patch: hvcc keeps every
         // connected receiver and the host addresses it by the hash of its name, extern or not (quotes hostr-cycle93 HR03-HR10),
         // so the receive is a HOST receiver (`pdlang_send`), not one that never fires. A patch the queue does not take
@@ -618,8 +618,8 @@ impl ControlPlan {
                         Some(i) => qe[i + QUEUE_REFUSES_IT.len()..].to_string(),
                         None => qe,
                     };
-                    // Cycle 94 (B102): only a receive nothing sends to makes the old text say the queue's cause (cycle 93); a
-                    // patch whose host receivers all HAVE a sender keeps its refusal text exactly (B26), and a plan it still gets
+                    // Only a receive nothing sends to makes the old text say the queue's cause; a
+                    // patch whose host receivers all HAVE a sender keeps its refusal text exactly, and a plan it still gets
                     // from the static family has no host input: the receives are named in `no_host_input`.
                     let unsent = hostless.iter().any(|(_, _, sent)| !*sent);
                     return match Self::build_static_family(patch, lift) {
@@ -700,7 +700,7 @@ impl ControlPlan {
         // `[pd @hv_obj system]`, the run-time `(float) sr`), and only the run-time queue builds `system`: its
         // expansion (`queue_libs::expand_queue`, the verbatim `LIB_SAMPLERATE`) replaces the box before any edge is
         // classified, so its `~` never makes it a signal object there. A patch the queue does not take keeps the flow
-        // below and its text unchanged (B26). The pd modes keep the class refused (Pd's `samplerate~` is not
+        // below and its text unchanged. The pd modes keep the class refused (Pd's `samplerate~` is not
         // measured against libpd here).
         // libpd / pdlang mode: a patch with a `vline~` the run-time queue drives builds on the queue (vline.rs), its
         // load-time messages at logical time 0 as Pd's; the static schedule does not model `vline~`. A queue refusal
@@ -739,12 +739,12 @@ impl ControlPlan {
                 return Ok(Some(queue_plan_with_signal_cells(patch, q)));
             }
         }
-        // Cycle 64 (B70): a patch whose every `env~` is connected and whose couplings the run-time queue lowers
+        // A patch whose every `env~` is connected and whose couplings the run-time queue lowers
         // (c64_queue_entry) goes to the queue FIRST: no such patch had a plan before (the static path refused
         // its env~, or engaged nothing and the class check refused it). If the queue refuses it, the flow below
-        // runs unchanged and keeps its text (B26), with the queue's cause appended where the static path
+        // runs unchanged and keeps its text, with the queue's cause appended where the static path
         // names env~.
-        // Cycle 100 (w2-qin, B-OP7, quotes 35ea9b65:harness/evidence/qin-cycle100/hvcc_quotes100b.txt QI01-QI03): `adc~` is lowered on the ctx ABI, the only ABI with a run-time
+        // `adc~` is lowered on the ctx ABI, the only ABI with a run-time
         // queue input (as in the plain-host-receiver flow of cycle 93 and the host-parameter flow of cycle 94), and has no control side
         // at all, so the queue cannot change what it is. `adc_ok` was `false` here: jrp-encrypter and jrp-harm-reso (an `adc~` and a
         // control `env~`) were refused for the `adc~`. lower runs the class check again with the ABI's own answer, so the render ABI
@@ -754,7 +754,7 @@ impl ControlPlan {
                 return Ok(Some(queue_plan_with_signal_cells(patch, q)));
             }
         }
-        // Cycle 45: the static (cycle-35..44) path first, unchanged. Only a patch it
+        // The static (cycle-35..44) path first, unchanged. Only a patch it
         // refuses AND whose control part is timed and decoupled from the signal
         // graph tries the timed path; the static diagnostic is kept unless the
         // timed path refuses with one of its NEW diagnostics (B26: no row moves).
@@ -773,11 +773,11 @@ impl ControlPlan {
                     }
                 }
                 if !timed_eligible(patch) {
-                    // Cycle 60 (B69 a): a patch with NO host parameter whose run-time control (a `metro`, `del`,
+                    // A patch with NO host parameter whose run-time control (a `metro`, `del`,
                     // control `line`, ...) reaches the signal graph only through the cycle-59 queue targets is lowered
                     // on the run-time queue exactly as a host-parameter patch is (hvcc lowers both the same: quotes
                     // queueops-cycle60 [X1], hvcc_gen_C.txt j44 vs j44b). Only a patch the STATIC path refused for its
-                    // run-time timing; every other refusal keeps its text (B26).
+                    // run-time timing; every other refusal keeps its text.
                     if e.contains(STATIC_RUNTIME_TIMED_REFUSAL) && coupled_queue_eligible_c62(patch)
                     {
                         return match build_queue(patch) {
@@ -789,20 +789,20 @@ impl ControlPlan {
                             Err(_) => Err(e),
                         };
                     }
-                    // Cycle 63 (B54 / B70): a coupled patch the static path refused that the queue may now
+                    // A coupled patch the static path refused that the queue may now
                     // lower (a queue-driven `line~` / `bp~` centre frequency, or `random` with the build's
-                    // seeds); any queue error keeps the static text unchanged (B26).
+                    // seeds); any queue error keeps the static text unchanged.
                     if c63_queue_entry(patch) {
-                        // Cycle 70 (w1-fm6): a patch that enters ONLY for a queue-driven `vcf~` q (j69b) has the
+                        // A patch that enters ONLY for a queue-driven `vcf~` q (j69b) has the
                         // cycle-70 static text (VCF_Q_STATIC_REFUSAL), which names no cause of its own: the
                         // class check's / queue's true cause is appended. Every other entry keeps B26.
-                        // Cycle 134 (w1-pdfiltcoef): a pd-mode queue-driven `biquad~` too (its static text names no
+                        // A pd-mode queue-driven `biquad~` too (its static text names no
                         // cause of its own either; e.g. a `set` message's refusal is the queue's).
                         let vcf_only = c63_vcf_only_entry(patch)
                             || patch.nodes.iter().any(|n| q_biquad_target(patch, n));
-                        // A plan whose patch the class check (B50, run after the plan by lower) would refuse is
+                        // A plan whose patch the class check (run after the plan by lower) would refuse is
                         // not taken either: the static text stays (B26; an unconnected `env~` / `tabread` / named
-                        // `bng` beside a queue-driven line~). Cycle 100 (w2-qin): `adc~` counts as LOWERED here, as at the
+                        // `bng` beside a queue-driven line~). `adc~` counts as LOWERED here, as at the
                         // other queue entries (it was conservative: the render ABI refuses it with its own text, because
                         // lower runs the class check again with the ABI's answer; the ctx ABI lowers it, quotes QI01-QI03;
                         // row q100h: an `adc~` beside a host-less `metro` counter driving a `lop~` cutoff).
@@ -822,7 +822,7 @@ impl ControlPlan {
                             Err(_) => Err(e),
                         };
                     }
-                    // Cycle 64 (B70): `env~` (signal -> control) on the run-time queue. Only a patch with a
+                    // `env~` (signal -> control) on the run-time queue. Only a patch with a
                     // connected env~ whose every coupling the queue lowers reaches it; the static text stays the
                     // prefix and the queue's / class check's true cause is appended (the static text names env~,
                     // which is no longer the cause).
@@ -841,7 +841,7 @@ impl ControlPlan {
                             )),
                         };
                     }
-                    // Cycle 70 (w1-fm6): the vcf~ q text names no cause of its own; name why the queue does not
+                    // The vcf~ q text names no cause of its own; name why the queue does not
                     // take the patch (the first coupling it does not lower, as cycle 67's unmask).
                     if e.contains(VCF_Q_STATIC_REFUSAL) {
                         let cause = if midi_decoupled(patch) {
@@ -865,7 +865,7 @@ impl ControlPlan {
                 // them refused (no row measures the timed path with one).
                 match Self::build_mode_lift(patch, true, false) {
                     Ok(p) => Ok(p),
-                    // Cycle 46: the run-time queue for what needs it. Its own refusals
+                    // The run-time queue for what needs it. Its own refusals
                     // keep the cycle-45 text as the prefix (no corpus-errors row moves,
                     // B26) and name the new reason after it.
                     Err(te) if te.contains(TIMED_QUEUE_REFUSAL) => match build_queue(patch) {
@@ -877,7 +877,7 @@ impl ControlPlan {
                         Err(_) => Err(te),
                     },
                     Err(te) if is_new_timed_refusal(&te) => Err(te),
-                    // Cycle 52: a static refusal that only says the static path cannot run a
+                    // A static refusal that only says the static path cannot run a
                     // `list store` `send` (or its hash name) defers to the timed path's verdict.
                     Err(te) if static_ls_artifact(patch, &e) => Err(te),
                     Err(_) => Err(e),
@@ -886,10 +886,10 @@ impl ControlPlan {
         }
     }
 
-    /// One mode (static / timed) of the plan. Cycle 52 (D102): a control receive with no
+    /// One mode (static / timed) of the plan. A control receive with no
     /// in-patch sender is lowered as one that never fires (see [`HostLess`]); if the patch is
     /// refused anyway after such a receive was accepted, the receive's pre-cycle-52 refusal is
-    /// reported instead (no corpus-errors row moves, B26), unless the refusal is one of the
+    /// reported instead (no corpus-errors row moves), unless the refusal is one of the
     /// cycle-52 diagnostics ([`C52_NEW`]).
     #[cfg(test)]
     pub(super) fn build_mode(patch: &Patch, timed: bool) -> Result<Option<ControlPlan>, String> {
@@ -919,7 +919,7 @@ impl ControlPlan {
         hl: &mut HostLess,
         lift: bool,
     ) -> Result<Option<ControlPlan>, String> {
-        // Cycle 171 (w1-modecore, M8 O7): a dispatcher over the phase functions below. The prescan
+        // A dispatcher over the phase functions below. The prescan
         // works on the original `patch` and returns the expanded patch; every later phase reads it.
         let pre = match Self::bmc_prescan(patch, timed, hl, lift)? {
             Some(pre) => pre,
@@ -967,7 +967,7 @@ impl ControlPlan {
         )
     }
 
-    // Cycle 171 (w1-modecore, M8 O7): `build_mode_core` split into the phase functions below, each
+    // `build_mode_core` split into the phase functions below, each
     // moved verbatim, called by `build_mode_core` in the order it ran them. `BmcPre` carries the
     // locals the expansion produces that the later phases read; the other phases pass their results
     // on directly. The `node` closure (`patch.node(i).ok_or_else(..)`) is recreated in each phase
@@ -990,7 +990,7 @@ impl ControlPlan {
         if !engaged {
             return Ok(None);
         }
-        // Cycle 41: hvcc's `;` remote parts become new message boxes + sends
+        // hvcc's `;` remote parts become new message boxes + sends
         // (`augment_remote`); its error, if any, is reported after the class
         // refusals below so no pre-existing diagnostic moves.
         let aug_res = augment_remote(patch);
@@ -1003,14 +1003,14 @@ impl ControlPlan {
                 .filter_map(|n| bus_name(n).ok())
                 .collect()
         };
-        // Cycle 43: value objects observed only through `print` are lowered; the
-        // rest keep their refusal text (B26).
+        // Value objects observed only through `print` are lowered; the
+        // rest keep their refusal text.
         let defs = if uses_control_tables(patch) {
             table_defs(patch)?
         } else {
             Vec::new()
         };
-        // Cycle 53: on the timed path a patch with a signal -> control object lowers the messages
+        // On the timed path a patch with a signal -> control object lowers the messages
         // into `sig~` / `snapshot~` / `threshold~` (timed_eligible admitted only those couplings).
         let sigctl = timed && has_sigctl(patch);
         let (observable, lifted) = observable_values(
@@ -1019,7 +1019,7 @@ impl ControlPlan {
             sigctl,
             lift,
         );
-        // Refused classes anywhere in a control patch (section 5). Cycle 41: an
+        // Refused classes anywhere in a control patch (section 5). An
         // `r` / `receive` whose name has an internal sender is an internal control
         // bus (hvcc `group_control_receivers`); without one it stays host input.
         // The build that models the lifted classes also models, in the pd modes, a control `line` with Pd's creation
@@ -1040,11 +1040,11 @@ impl ControlPlan {
             Self::bmc_class_refusal(patch, n, timed, &senders, &observable, &aug_res, hl)?;
         }
         let (aug, origin) = aug_res?;
-        // Cycle 52: `symbol <word>` feeding only `list store` messages (the hash names a
+        // `symbol <word>` feeding only `list store` messages (the hash names a
         // `send` receiver, test_list_store2) is hvcc's hash-valued `__var` (see symhash_ok).
         // In every mode: the pd modes' `symbol` (Pd's object, `expansion_mode`) is used everywhere else.
         let aug = symhash_rewrite(aug);
-        // Cycle 43: splice in every lowered value object's expansion; the others
+        // Splice in every lowered value object's expansion; the others
         // (and every fed `bng` not observed through `print`) stay as they are, so
         // their pre-cycle-43 diagnostics fire below unchanged.
         let skip: HashSet<usize> = aug
@@ -1058,10 +1058,10 @@ impl ControlPlan {
             })
             .map(|n| n.index)
             .collect();
-        // Cycle 85 (B58): the receive-instance bound of the patch as pd2hv sees it (before the expansion).
+        // The receive-instance bound of the patch as pd2hv sees it (before the expansion).
         let init_bound0 = recv_bound(patch);
         let (exp, syn_origin) = expand_values(&aug, &skip)?;
-        // Cycle 63 (B54): the build seeds belong to the user `random` boxes, which the expansion replaces.
+        // The build seeds belong to the user `random` boxes, which the expansion replaces.
         let rand_init = random_seed_map(patch)?;
         Ok(Some(BmcPre {
             exp,
@@ -1097,7 +1097,7 @@ impl ControlPlan {
         if (is_value_obj(n) || is_table_obj(n)) && observable.contains(&n.index) {
             return Ok(());
         }
-        // Cycle 50: a named, unconnected `table` is a declaration (table_defs).
+        // A named, unconnected `table` is a declaration (table_defs).
         if n.kind == NodeKind::Object
             && n.name == "table"
             && !n.args.is_empty()
@@ -1105,7 +1105,7 @@ impl ControlPlan {
         {
             return Ok(());
         }
-        // Cycle 50: a `tabread` / `tabwrite` with no arg names hvcc's own verdict
+        // A `tabread` / `tabwrite` with no arg names hvcc's own verdict
         // (hvcc's expect-error vector test_tabread_no_args).
         if is_table_obj(n) && n.args.is_empty() {
             return Err(cerr(
@@ -1117,17 +1117,17 @@ impl ControlPlan {
                 ),
             ));
         }
-        // Cycle 47: a fed `tgl` without names, observed through `print`, is
-        // libs/pd/tgl.pd (an input-less one keeps the host-input refusal, B26).
+        // A fed `tgl` without names, observed through `print`, is
+        // libs/pd/tgl.pd (an input-less one keeps the host-input refusal).
         if n.name == "tgl" && observable.contains(&n.index) {
             return Ok(());
         }
         if is_recv_obj(n) && Self::bmc_recv_refusal(patch, n, timed, senders, aug_res, hl)? {
             return Ok(());
         }
-        // Cycle 146 (w2-tabsig, D5 step 2b): in libpd / pdlang mode a `tabread~` / `tabread4~` is a signal object
+        // In libpd / pdlang mode a `tabread~` / `tabread4~` is a signal object
         // lower lowers (or refuses with its cause, lower/eval/tabsig.rs); hvcc mode keeps its text.
-        // Cycle 148 (w1-tabosc): `tabosc4~` too. Cycle 149 (w1-tabplay): `tabplay~` too.
+        // `tabosc4~` too. `tabplay~` too.
         if patch.compat.follows_pd()
             && n.kind == NodeKind::Object
             && matches!(
@@ -1143,9 +1143,9 @@ impl ControlPlan {
         {
             return Ok(());
         }
-        // Cycle 164 (w1-hvtabread, D7 step 3): hvcc mode lowers `tabread~` / `tabread4~` in lower (or refuses them
+        // hvcc mode lowers `tabread~` / `tabread4~` in lower (or refuses them
         // with their cause, lower/eval/tabsig.rs `hv_table`).
-        // Cycle 165 (w1-hvtabwrite): a `tabwrite~` no message reaches never writes (libs/pd/tabwrite~.pd starts
+        // A `tabwrite~` no message reaches never writes (libs/pd/tabwrite~.pd starts
         // stopped): lower checks it (`hv_tabw_table`) and its table is read-only; a message-driven one takes the
         // queue above.
         if n.kind == NodeKind::Object && n.name == "tabwrite~" {
@@ -1224,12 +1224,12 @@ impl ControlPlan {
         if let Err(e) = &aug_res {
             return Err(e.clone());
         }
-        // Cycle 52 (D102): no in-patch `s` sender. hvcc keeps it as a receiver the host
+        // No in-patch `s` sender. hvcc keeps it as a receiver the host
         // may address by hash (scheduleMessageForReceiver); the only run-time-named
         // in-patch send is `list store`'s `send` (HvControlList.c cList_store_send),
         // whose names the compile-time simulation knows exactly (static path: a `send`
         // refuses; timed path: every name sent is recorded). So it never fires in any
-        // run pdlang can make (no host message input, B60). A receive whose output can
+        // run pdlang can make (no host message input). A receive whose output can
         // reach a signal object keeps its refusal (not measured).
         if !raw_reaches_signal(patch, n.index) {
             if hl.legacy.is_none() {
@@ -1318,11 +1318,11 @@ impl ControlPlan {
         }
         if !is_signal_obj(s) && e.src_node == e.dst_node && !(s.name == "del" || s.name == "delay")
         {
-            // B37 (cycle 41): hvcc fails at generation on a control object
+            // B37: hvcc fails at generation on a control object
             // connected to its own inlet (hv2ir `HeavyLangObject.py`
             // `replace_connection`: ValueError ... is not in list). A `del`
             // feeding itself keeps its pre-cycle-41 self-retrigger refusal
-            // (row herr35_h10_self_retrigger, B26).
+            // (row herr35_h10_self_retrigger).
             return Err(cerr(
                 s,
                 &format!(
@@ -1350,7 +1350,7 @@ impl ControlPlan {
                  (hvcc: a name should be given)",
             ));
         }
-        // Cycle 53: a signal -> control object's outlets are MESSAGE outlets; its left inlet
+        // A signal -> control object's outlets are MESSAGE outlets; its left inlet
         // takes a signal and messages, `threshold~`'s right inlet messages only.
         let s_sigctl = sigctl && crate::pdparse::is_sigctl_class(&s.name);
         let d_sigctl = sigctl && crate::pdparse::is_sigctl_class(&d.name);
@@ -1407,7 +1407,7 @@ impl ControlPlan {
             return Ok(());
         }
         if d.name == "sig~" || d.name == "osc~" {
-            // Cycle 36: sig~ (`__var~f`, one inlet) and osc~ (inlet 0 =
+            // sig~ (`__var~f`, one inlet) and osc~ (inlet 0 =
             // frequency, inlet 1 = phase of its `__phasor_k~f`).
             // A `bp~` method carrier (`desugar::pd_sigmeth_inlets`) takes the left inlet's methods on inlet 1.
             let bp_carrier = d.name == "sig~"
@@ -1430,17 +1430,17 @@ impl ControlPlan {
                 return Err(cerr(d, TIMED_INLET_REFUSAL));
             }
         } else if d.name == "vcf~" && e.dst_inlet == 2 {
-            // Cycle 70 (w1-fm6): vcf~ inlet 2 is libs/pd vcf~.pd's CONTROL `inlet q` ([C1]-[C3]), not a
+            // vcf~ inlet 2 is libs/pd vcf~.pd's CONTROL `inlet q` ([C1]-[C3]), not a
             // signal inlet: say so (the generic text below called vcf~ "signal-only", judge cycle 69).
             return Err(format!(
                 "control: message edge from `{}` (node {}) into `vcf~` (node {}) inlet 2: {}",
                 s.name, s.index, d.index, VCF_Q_STATIC_REFUSAL
             ));
         } else if d.name == "tabosc4~" && patch.compat.follows_pd() {
-            // Cycle 148 (w1-tabosc): in libpd / pdlang mode lower names why a message into `tabosc4~` (a `set`)
+            // In libpd / pdlang mode lower names why a message into `tabosc4~` (a `set`)
             // is not lowered (eval/tabsig.rs `pd_tabosc`); a float frequency arrives here through its inserted
             // `sig~` (`tabosc_scalar_inlets`; cycle 152: over a written table too, a queue signal target then).
-            // Cycle 151 (w1-taboscphase): a message into its phase inlet makes
+            // A message into its phase inlet makes
             // the patch take the run-time queue (`tabw_queue_plan`), so none reaches this schedule.
             return Ok(());
         } else if d.name == "tabreceive~" && patch.compat.follows_pd() {
@@ -1454,18 +1454,18 @@ impl ControlPlan {
                 s.name, s.index, d.index, e.dst_inlet, PD_TABSEND_MSG_REFUSAL
             ));
         } else if is_signal_obj(d) && d.name != "line~" && d.name != "phasor~" {
-            // Cycle 222 (w1-hilbert, DEL7 / B13): hvcc mode drops a symbol-only message into a constant-argument
+            // hvcc mode drops a symbol-only message into a constant-argument
             // `biquad~` inlet 0 (hilbert~'s internal `[msg clear]` into its four `biquad~`). hvcc builds biquad~ from
             // libs/pd/biquad~.pd, where that message fans through `__slice`s into the coefficient inlets, but every
             // receiver (`cBinop_k_onMessage`, `sBiquad_k_onMessage`) acts only on a float, so a non-float leaves the
             // loadbang-seeded creation-arg coefficients unchanged — the same filter pdlang already folds statically.
             // The edge is a run-time no-op: accept it with NO fan-out cell (nothing dispatches to biquad~, matching
             // hvcc's drop), and `resolve.rs` drops it from the biquad~ inlet-0 signal fold. A float / list message
-            // would change a coefficient at run time and stays refused below (B13); pd modes keep PD_BIQUAD_SET_REFUSAL.
+            // would change a coefficient at run time and stays refused below; pd modes keep PD_BIQUAD_SET_REFUSAL.
             if super::msg::hv_biquad_drops_ctl_msg(patch, s, d, e.dst_inlet) {
                 return Ok(());
             }
-            // Cycle 90 (quotes90 CY09): a message into a signal binop inlet that ALSO has a signal connection is the
+            // A message into a signal binop inlet that ALSO has a signal connection is the
             // shape hvcc rejects ("A binary operator cannot have both a signal and control connection to the same
             // inlet"); the generic text below ("signal-only object") named the wrong cause.
             if binop_inlet_is_mixed(patch, d, e.dst_inlet) {
@@ -1498,7 +1498,7 @@ impl ControlPlan {
                 "a loadbang / bng with an input (runtime input) is not supported",
             ));
         }
-        // Cycle 40: control fan-out in hvcc's order = `#X connect` file order
+        // Control fan-out in hvcc's order = `#X connect` file order
         // (pd2hv `PdGraph` appends each connection; hv2ir
         // `HeavyLangObject.add_connection` appends and `replace_connection`
         // keeps the outlet order through every reduction; ir2c emits one call
@@ -1520,7 +1520,7 @@ impl ControlPlan {
             .iter()
             .filter(|n| n.kind == NodeKind::Object && n.name == "loadbang")
             .collect();
-        // Cycle 47: a loadbang of a libs/pd expansion (makenote.pd's own) is not the
+        // A loadbang of a libs/pd expansion (makenote.pd's own) is not the
         // user's: the "more than one loadbang" rule counts the user's only, as before.
         let user_lbs: Vec<&Node> = loadbangs
             .iter()
@@ -1540,11 +1540,11 @@ impl ControlPlan {
             loadbangs.sort_by_key(|n| at[&n.index]);
             return Ok(loadbangs);
         }
-        // Cycle 49 (w1-abstractions2): several user loadbangs (sub-canvases, abstraction
+        // Several user loadbangs (sub-canvases, abstraction
         // instances) are lowered in hvcc's order. Each loadbang is libs/pd/loadbang.pd =
-        // `r __hv_init \$1` (+ `@hv_arg \$1 priority int 0`). Cycle 85 (B58): a creation arg
-        // SETS the receiver's priority (int() of its text, quotes init-cycle85 J02 / J06) and is
-        // ordered by hvinit::order_init below; (B95) a user `r __hv_init` is one more init
+        // `r __hv_init \$1` (+ `@hv_arg \$1 priority int 0`). A creation arg
+        // SETS the receiver's priority (int of its text, quotes init-cycle85 J02 / J06) and is
+        // ordered by hvinit::order_init below; a user `r __hv_init` is one more init
         // receiver (rewritten into a marked loadbang node by hvinit::lower_hv_init).
         if loadbangs.len() > 1 {
             // priority `depth * 1000 - instance` orders by depth first ONLY while two
@@ -1567,7 +1567,7 @@ impl ControlPlan {
         // PdReceiveObject construction counter, i.e. TEXT order with every sub-canvas and
         // every inlined abstraction instance read at its own position (PdParser builds a
         // sub-canvas / abstraction when it reaches it) = the nesting serial here. A
-        // library loadbang at the user loadbang's depth stays refused (cycle 47).
+        // library loadbang at the user loadbang's depth stays refused.
         let depth_of = |i: usize| patch.nesting.get(&i).map(|d| d.0).unwrap_or(1);
         let serial_of = |i: usize| patch.nesting.get(&i).map(|d| d.1).unwrap_or(i);
         let lb_depth = |n: &Node| match syn_origin.get(&n.index) {
@@ -1578,7 +1578,7 @@ impl ControlPlan {
             Some((org, _)) => serial_of(*org),
             None => serial_of(n.index),
         };
-        // Cycle 85: the depth of the canvas HOLDING each init receiver's `r` (J03 / J04): a
+        // The depth of the canvas HOLDING each init receiver's `r` (J03 / J04): a
         // loadbang's is one deeper than the loadbang (inside loadbang.pd), a user `r __hv_init`'s
         // is its own canvas. For loadbangs this is lb_depth + 1 everywhere (the cycle-47 / 49
         // comparisons below are unchanged).
@@ -1607,7 +1607,7 @@ impl ControlPlan {
         };
         let mut loadbangs = loadbangs;
         if loadbangs.len() > 1 {
-            // Cycle 85 (B95 / B58): hvcc's order (hvinit::order_init: descending priority).
+            // hvcc's order (hvinit::order_init: descending priority).
             let mut rx = Vec::new();
             for n in &loadbangs {
                 rx.push(InitRx {
@@ -1687,7 +1687,7 @@ impl ControlPlan {
                         binop_of_mode(nm, patch.compat.follows_pd()).expect("binop"),
                     )?;
                 }
-                // Cycle 42: hvcc's unop abstractions (`libs/pd/abs.pd` ...) have no
+                // hvcc's unop abstractions (`libs/pd/abs.pd`...) have no
                 // `\$1`, so an arg would be dropped silently: not verified, refused.
                 nm if unop_of_mode(nm, patch.compat.follows_pd()).is_some()
                     && !n.args.is_empty() =>
@@ -1726,7 +1726,7 @@ impl ControlPlan {
         };
         for v in bus.values_mut() {
             if patch.compat.follows_pd() {
-                // Cycle 132 (w3-pdrecvorder): Pd's bus order, newest-created receiver first.
+                // Pd's bus order, newest-created receiver first.
                 v.sort_by_key(|i| std::cmp::Reverse(pd_bind_serial(patch, *i)));
             } else {
                 v.sort_by_key(|i| rank(*i));
@@ -1751,7 +1751,7 @@ impl ControlPlan {
                 .node(i)
                 .ok_or_else(|| format!("control: edge endpoint node {} not found", i))
         };
-        // Cycle 45: an unbounded (self-rearming) timed stream is refused first.
+        // An unbounded (self-rearming) timed stream is refused first.
         if timed {
             check_self_rearming(patch, out, send_name, bus)?;
         }
@@ -1804,7 +1804,7 @@ impl ControlPlan {
             }
         }
         let mut print_only = print_only_nodes(patch, out, send_name, bus, &seq_origin, timed);
-        // Cycle 222 (w1-hilbert): a `msg` box every one of whose edges is a dropped symbol-message edge into a
+        // A `msg` box every one of whose edges is a dropped symbol-message edge into a
         // constant-argument hvcc-mode `biquad~` (`hv_biquad_drops_ctl_msg`) carries only the symbols hvcc's filter
         // receivers drop; nothing it sends reaches a real target, so it is print-only like a box every path of which
         // reaches a `print`. The edge is not in `out` (dropped in `bmc_edge`), so `print_only_nodes` cannot see it:
@@ -1890,7 +1890,7 @@ impl ControlPlan {
             .map(|(n, _)| n.index)
             .collect();
         let list_fed = list_fed_inlets(patch, out, send_name, bus);
-        // Cycle 53: at most one `snapshot~` and one `threshold~`; a `threshold~` bang reaches only
+        // At most one `snapshot~` and one `threshold~`; a `threshold~` bang reaches only
         // prints (directly or through bng's `__cast_b`), collected in hvcc's call order.
         let sigctl_plan = if sigctl {
             Self::bmc_sigctl_plan(patch, out)?
@@ -1913,9 +1913,9 @@ impl ControlPlan {
                 .collect()
         };
         let (snaps, thrs) = (of("snapshot~"), of("threshold~"));
-        // Cycle 56: several `snapshot~`s on the root canvas are ordered as hvcc's signal
+        // Several `snapshot~`s on the root canvas are ordered as hvcc's signal
         // functions (`snapshot_signal_order`); a nested one next to another, or a second
-        // `threshold~`, keeps the cycle-53 refusal (B26).
+        // `threshold~`, keeps the cycle-53 refusal.
         let nested = |n: &&Node| n.index >= NESTED_INDEX_BASE;
         if (snaps.len() > 1 && snaps.iter().any(nested)) || thrs.len() > 1 {
             return Err(cerr(
@@ -2076,11 +2076,11 @@ impl ControlPlan {
         let mut phasors: Vec<(usize, PhasorMode)> = phasor_mode.into_iter().collect();
         phasors.sort_unstable_by_key(|p| p.0);
         let (oscs, sigs) = Self::bmc_osc_sigs(patch)?;
-        // Cycle 105 (B105 step 3 part 1): pd mode delivers the static schedule on Pd's tick (only a plan
+        // pd mode delivers the static schedule on Pd's tick (only a plan
         // with no timed part: its prints and timers keep hvcc's timing, PLAN D110).
-        // Cycle 107 (step 3 part 3): also a plan with no dispatch (loadbang only), whose line~ takes rule L;
+        // Also a plan with no dispatch (loadbang only), whose line~ takes rule L;
         // with no dispatch there is no table and no A / TPT (lower/rt.rs `pd_tbl`).
-        // Cycle 124 (B115 part 2b-ii): in pdlang mode (`sample-clock`) on the sample clock. Cycle 129 (B122, K4): each
+        // In pdlang mode (`sample-clock`) on the sample clock. Each
         // dispatch at the start of the tick that holds its time (it was its own sample).
         let pd_ticks = (patch.compat.follows_pd() && timed_plan.is_none()).then(|| PdTicks {
             sclock: patch.compat.deviates("sample-clock"),
@@ -2103,7 +2103,7 @@ impl ControlPlan {
                 .iter()
                 .filter(|(_, name)| !ls_sent.contains(name))
                 .map(|(i, name)| {
-                    // Cycle 93 (B-OP7 (c)): a receive that is lowered as a HOST receiver never gets here (the run-time queue
+                    // A receive that is lowered as a HOST receiver never gets here (the run-time queue
                     // takes the patch). This plan keeps the receive inert only where the queue does not take it: the receive
                     // has no outgoing connection (hvcc removes it), or an object that can send to a run-time-chosen name keeps
                     // "no sender" unproven, or the queue refuses the patch for another reason (`pdlang dev queue-diag` lists it).
@@ -2220,7 +2220,7 @@ impl ControlPlan {
     /// The message-driven `osc~` / `sig~` lists (the oscs / sigs loop of `bmc_assemble`).
     #[allow(clippy::type_complexity)]
     fn bmc_osc_sigs(patch: &Patch) -> Result<(Vec<usize>, Vec<(usize, f32)>), String> {
-        // Cycle 36: message-driven sig~ / osc~ (a message edge from a firing
+        // Message-driven sig~ / osc~ (a message edge from a firing
         // control source; an input-less bng carries nothing).
         let msg_driven = |i: usize| {
             patch.edges.iter().any(|e| {
@@ -2314,7 +2314,7 @@ impl ControlPlan {
     }
 }
 
-/// Cycle 47: one `cRandom_onMessage` inlet-0 step (HvControlRandom.c:32-33):
+/// One `cRandom_onMessage` inlet-0 step (HvControlRandom.c:32-33):
 /// `state = (hv_uint32_t)(((unsigned long long) state * 279470273UL) % 4294967291UL)`,
 /// output `((float)(state >> 9)) * 0.00000011920929f` (the C literal rounded to
 /// binary32, one f32 multiply). Returns (new state, output).
@@ -2324,7 +2324,7 @@ pub(crate) fn random_step(state: u32) -> (u32, f32) {
     (s, f)
 }
 
-/// Cycle 47: `(hv_uint32_t) msg_getFloat(m, 0)` (HvControlRandom.c:40): truncation
+/// `(hv_uint32_t) msg_getFloat(m, 0)` (HvControlRandom.c:40): truncation
 /// toward zero; `None` where C leaves it undefined (NaN, integral part outside u32).
 pub(crate) fn random_seed_of(f: f32) -> Option<u32> {
     if f.is_nan() || f <= -1.0 || f >= 4_294_967_296.0 {
@@ -2395,17 +2395,17 @@ pub fn ms2samples(ms: f32, sr: f64) -> u32 {
     (m as f64 * sr / 1000.0) as u32
 }
 
-/// Cycle 105 (B105 step 3 part 1, docs/DESIGN-pd-ticks.md rule X): Pd's `TIMEUNITPERMSEC`
+/// Pd's `TIMEUNITPERMSEC`
 /// (`m_sched.c:21`: 32 * 441 Pd time units per ms).
 pub const PD_UNITS_PER_MS: f64 = 32.0 * 441.0;
 
-/// Cycle 105 (rule T): Pd's `SYSTIMEPERTICK` at sample rate `sr`, as `m_sched.c:21-24` computes it:
+/// Pd's `SYSTIMEPERTICK` at sample rate `sr`, as `m_sched.c:21-24` computes it:
 /// `(double)((float)64 / (float)sr) * 14112000` (the tick length is rounded to binary32 first).
 pub fn pd_tpt(sr: f64) -> f64 {
     (64.0f32 / sr as f32) as f64 * (PD_UNITS_PER_MS * 1000.0)
 }
 
-/// Cycle 105 (rule X): the Pd time of a `clock_delay(ms)` set at Pd time `parent`:
+/// The Pd time of a `clock_delay(ms)` set at Pd time `parent`:
 /// `parent + 14112 * (double) ms` (`m_sched.c:113-119`), with a negative / NaN delay as 0 (`x_time.c`
 /// `delay_ft` clamps at 0; pdlang's `ms2samples` maps NaN to 0 alike).
 pub fn pd_time(parent: f64, ms: f32) -> f64 {
@@ -2420,11 +2420,11 @@ pub fn pd_time_u(parent: f64, ms: f32, unit: f32) -> f64 {
     parent + (unit as f64 * PD_UNITS_PER_MS) * m as f64
 }
 
-/// Cycle 109 (rule P, docs/DESIGN-pd-ticks.md "`print` time as built"): the slack added before the floor of
+/// The slack added before the floor of
 /// [`pd_print_ts`], in samples (2^-7, below the `%.3f` ms rounding of the print shims, 0.024 samples at 48 kHz).
 pub const PD_PRINT_EPS: f64 = 1.0 / 128.0;
 
-/// Cycle 109 (rule P): the sample a pd-mode `print` reports for a message of Pd time `s` at sample rate `sr`:
+/// The sample a pd-mode `print` reports for a message of Pd time `s` at sample rate `sr`:
 /// `floor(s * 64 / TPT + PD_PRINT_EPS)`, saturated to u32. Pd's logical time while the print runs
 /// (`clock_getlogicaltime`, `m_sched.c:147-150`) is `s` (the clock's own `c_settime`, `m_sched.c:365-390`, or `A`
 /// for a host message); Pd computes 64 samples per `TPT` ([`pd_tpt`]), so `s * 64 / TPT` is the sample index that
@@ -2436,7 +2436,7 @@ pub fn pd_print_ts(s: f64, sr: f64) -> u32 {
     x.floor() as u32
 }
 
-/// Cycle 105 (rule T): the sample at which a message of Pd time `s` takes effect at sample rate `sr`:
+/// The sample at which a message of Pd time `s` takes effect at sample rate `sr`:
 /// `64 * k` for the tick k with `A_k <= s < A_(k+1)`, `A_0 = 0`, `A_(k+1) = A_k + TPT` accumulated in
 /// f64 exactly as `sched_tick` does (`m_sched.c:365-390`). A reference model (unit tests); the IR does
 /// the same accumulation at run time. Panics past 2^26 ticks (a test bound, never reached by a case).
@@ -2453,7 +2453,7 @@ pub fn pd_effect(s: f64, sr: f64) -> u32 {
     panic!("pd_effect: Pd time {} beyond the model's bound", s)
 }
 
-/// Cycle 105 (rules X + O): the pd-mode delivery order of a static schedule. Every dispatch's Pd time is
+/// The pd-mode delivery order of a static schedule. Every dispatch's Pd time is
 /// `pd_time(parent's, ms)` (the root at 0); dispatches run in `(s, set order)`, set order being the
 /// parent's own rank (the root first) and then the insertion rank `dfs` within the parent's propagation
 /// (`clock_set` inserts after every clock with the same or an earlier time, `m_sched.c:88-111`). The same
@@ -2530,12 +2530,12 @@ impl ControlPlan {
     }
 }
 
-/// Cycle 88 (B99 (b)): the plan of a MIDI patch (a MIDI input object, a user `[r __hv_<x>in]` or a MIDI output
+/// The plan of a MIDI patch (a MIDI input object, a user `[r __hv_<x>in]` or a MIDI output
 /// object; `m` is that node, `why` its refusal text) whose control part has an edge to or from a signal object. hvcc
 /// puts a host MIDI message on the one scheduler queue every control message uses and dispatches it per sample before
 /// that sample's signal functions (quotes 35ea9b65:harness/evidence/midisig-cycle88/hvcc_quotes88.txt MS02 MS04-MS09), exactly as a host parameter's message, and
 /// an extern MIDI output send calls the send hook inside that dispatch (MS20). So the patch takes the host-parameter
-/// path's coupling rules (plan.rs `has_host_param` branch, cycles 59-70): a coupling that path does not lower is
+/// path's coupling rules (plan.rs `has_host_param` branch): a coupling that path does not lower is
 /// refused with `why` and the first failing coupling (or the queue's own refusal) appended.
 pub(super) fn midi_signal_plan(
     patch: &Patch,
@@ -2563,7 +2563,7 @@ pub(super) fn midi_signal_plan(
     }
     if !param_coupling_ok_c62(patch) {
         // A coupling only the cycle-63..70 targets allow: the class check first, as the host-parameter path.
-        // Cycle 93: `adc_ok` is true for a plain host receiver (it only exists on the ctx ABI, which lowers `adc~`; lower runs
+        // `adc_ok` is true for a plain host receiver (it only exists on the ctx ABI, which lowers `adc~`; lower runs
         // the class check again with the ABI's own answer, so the render ABI still refuses an `adc~` with its text).
         return match check_lowered_classes_opts(patch, adc_ok).and_then(|_| build_queue(patch)) {
             Ok(q) => Ok(Some(queue_plan_with_signal_cells(patch, q))),
@@ -2573,7 +2573,7 @@ pub(super) fn midi_signal_plan(
     build_queue(patch).map(|q| Some(queue_plan_with_signal_cells(patch, q)))
 }
 
-/// Cycle 132 (w3-pdrecvorder): a receive's place in Pd's creation order, for the libpd / pdlang bus order. Pd's
+/// A receive's place in Pd's creation order, for the libpd / pdlang bus order. Pd's
 /// `pd_bind` puts a new binding at the HEAD of the name's bind list, so a send, a `;` message or a host message calls
 /// the receivers newest-created first: the REVERSE of creation order, whatever the canvas depth (probes r1-r4,
 /// `crates/pdlang-control/testdata/pdrecvorder-cycle132/`). Pd creates the objects in the file's text order, a sub-patch's and an
@@ -2665,14 +2665,14 @@ pub(crate) const PD_CLOCK_UNIT_REFUSAL: &str =
     "a creation tempo / time unit other than 1 millisecond (Pd's time units, \
      `parsetimeunits` / `clock_setunit`) is not supported in libpd / pdlang mode";
 
-/// Cycle 138 (w2-pdctlfix, B105 B): a libpd / pdlang-mode `tempo` message (Pd's `delay_tempo` / `metro_tempo` /
+/// A libpd / pdlang-mode `tempo` message (Pd's `delay_tempo` / `metro_tempo` /
 /// `timer_tempo`: a run-time clock unit, `clock_setunit`, which rescales a pending timeout). pdlang's clocks have no
 /// unit, so the message would act as a bang (delay.pd's / the pd metro's default arm).
 pub(crate) const PD_TEMPO_METHOD_REFUSAL: &str =
     "a `tempo` message (Pd's run-time time units, `clock_setunit`) is not \
      supported in libpd / pdlang mode";
 
-/// Cycle 138 (w2-pdctlfix, B105 C): a fed libpd / pdlang-mode `tgl` with the init flag, saved on, and a nonzero value
+/// A fed libpd / pdlang-mode `tgl` with the init flag, saved on, and a nonzero value
 /// other than 1. `lower_iemgui_init` (desugar.rs) inlines such a tgl as tgl.pd's `[f 0]` -> `[== 0]`, which toggles
 /// between 0 and 1, not Pd's nonzero.
 pub(crate) const PD_TGL_INIT_NONZERO_REFUSAL: &str =
@@ -2684,7 +2684,7 @@ pub(crate) const PD_TGL_INIT_NONZERO_REFUSAL: &str =
 /// the message is dropped; pdlang's pipe_list would read it as a list).
 const PD_CLOCK_CLASSES: [&str; 5] = ["delay", "del", "metro", "timer", "pipe"];
 
-/// Cycle 138 (w2-pdctlfix, B105 A/B/C): the libpd / pdlang-mode plan-time checks of Pd's clock units and tgl's init
+/// The libpd / pdlang-mode plan-time checks of Pd's clock units and tgl's init
 /// nonzero (every control path passes `build_on_stack`). hvcc mode: no check (C3).
 pub(super) fn check_pd_clock_units(patch: &Patch) -> Result<(), String> {
     if !patch.compat.follows_pd() {
@@ -2884,29 +2884,29 @@ pub(crate) const PD_TABSEND_MSG_REFUSAL: &str =
     "a message into `tabsend~` is not lowered: a `set` re-targets it at run time, and a float into its signal inlet \
      is the scalar it writes when no signal is connected";
 
-/// Cycle 147 (w2-tabwrite): why a pd-mode `tabwrite~` patch's message into a signal object is not lowered (the queue
+/// Why a pd-mode `tabwrite~` patch's message into a signal object is not lowered (the queue
 /// path it takes lowers the run-time queue's signal targets and `tabwrite~` commands only).
 pub(crate) const PD_TABW_COUPLING_REFUSAL: &str =
     "a patch with a message-driven `tabwrite~` is lowered on the run-time queue, which does not lower this message \
      into a signal object";
 
-/// Cycle 149 (w1-tabplay): [`PD_TABW_COUPLING_REFUSAL`] for a patch whose message-driven table object is a `tabplay~`.
+/// [`PD_TABW_COUPLING_REFUSAL`] for a patch whose message-driven table object is a `tabplay~`.
 pub(crate) const PD_TABP_COUPLING_REFUSAL: &str =
     "a patch with a message-driven `tabplay~` is lowered on the run-time queue, which does not lower this message \
      into a signal object";
 
-/// Cycle 151 (w1-taboscphase): [`PD_TABW_COUPLING_REFUSAL`] for a patch whose message-driven table object is a
+/// [`PD_TABW_COUPLING_REFUSAL`] for a patch whose message-driven table object is a
 /// `tabosc4~`'s phase inlet.
 pub(crate) const PD_TABO_COUPLING_REFUSAL: &str =
     "a patch with a message-driven `tabosc4~` phase inlet is lowered on the run-time queue, which does not lower \
      this message into a signal object";
 
-/// Cycle 154 (w1-value): [`PD_TABW_COUPLING_REFUSAL`] for a patch with a `value` / `v` box.
+/// [`PD_TABW_COUPLING_REFUSAL`] for a patch with a `value` / `v` box.
 pub(crate) const PD_VALUE_COUPLING_REFUSAL: &str =
     "a patch with a `value` is lowered on the run-time queue in libpd / pdlang mode, which does not lower this \
      message into a signal object";
 
-/// Cycle 168 (w1-sigset): [`PD_TABW_COUPLING_REFUSAL`] for a patch with none of those boxes: a control table box or a
+/// [`PD_TABW_COUPLING_REFUSAL`] for a patch with none of those boxes: a control table box or a
 /// message-driven signal reader puts the patch on the run-time queue, and a message into a signal object that is not a
 /// queue target (a `set` or a float into a signal table reader, say) is not lowered there. (Cycles 160-167 worded
 /// this as "a patch with a `value`" whatever the cause.)
@@ -2914,15 +2914,15 @@ pub(crate) const PD_SIGOBJ_COUPLING_REFUSAL: &str =
     "a message into this signal object (a `set` or a float into a signal table reader, say) is not lowered in a patch \
      the run-time queue lowers in libpd / pdlang mode";
 
-/// Cycle 157 (w1-arrayread): [`PD_TABW_COUPLING_REFUSAL`] for a patch with an `array` box.
+/// [`PD_TABW_COUPLING_REFUSAL`] for a patch with an `array` box.
 pub(crate) const PD_ARRAY_COUPLING_REFUSAL: &str =
     "a patch with an `array` box is lowered on the run-time queue in libpd / pdlang mode, which does not lower this \
      message into a signal object";
 
-/// Cycle 147 (w2-tabwrite, D5 step 2b): the plan of a libpd / pdlang-mode patch with a message-driven `tabwrite~`:
+/// The plan of a libpd / pdlang-mode patch with a message-driven `tabwrite~`:
 /// the run-time queue (its host parameters checked first, as the host-parameter entry does), when every message into
 /// a signal object reaches a queue signal target or a `tabwrite~`'s inlet 0.
-/// Cycle 158 (w1-mtab): does `patch` send to a table's name (a `send` or a message box's `; NAME ...`), cycle 122's
+/// Does `patch` send to a table's name (a `send` or a message box's `; NAME...`), cycle 122's
 /// `garray_list` form? (Moved here from `check_pd_table_lists`, unchanged.)
 fn pd_sends_to_table(patch: &Patch) -> bool {
     let names: HashSet<String> = match table_defs(patch) {
@@ -2994,13 +2994,13 @@ fn tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
     build_queue(patch).map(|q| Some(queue_plan_with_signal_cells(patch, q)))
 }
 
-/// Cycle 165 (w1-hvtabwrite): why an hvcc-mode `tabwrite~` patch's coupling between control and signal is not lowered
+/// Why an hvcc-mode `tabwrite~` patch's coupling between control and signal is not lowered
 /// (the queue path it takes lowers the run-time queue's signal targets and `tabwrite~` messages only).
 pub(crate) const HV_TABW_COUPLING_REFUSAL: &str =
     "a patch with a message-driven `tabwrite~` is lowered on the run-time queue in hvcc mode, which does not lower \
      this coupling between control and signal";
 
-/// Cycle 165 (w1-hvtabwrite, D7 step 3): the plan of an hvcc-mode patch with a message-driven `tabwrite~`: the run-time
+/// The plan of an hvcc-mode patch with a message-driven `tabwrite~`: the run-time
 /// queue (its host parameters checked first), when every control edge into a signal object reaches a `tabwrite~`'s
 /// inlet 0 or one of the queue's hvcc-mode signal targets, and every signal edge into a control object leaves a
 /// queue-lowered `snapshot~` (the couplings the host-parameter and coupled-queue routes lower).

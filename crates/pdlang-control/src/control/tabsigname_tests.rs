@@ -2,7 +2,7 @@
 //! libpd / pdlang mode (qsim.rs `send_sig_tabsel` / symvals.rs `pd_sig_tab_set_rt`; docs/DESIGN-control-runtime.md
 //! section 71). The queue side: the box is a `q_tabsel_target`, its candidate list is deterministic
 //! (`pd_tab_set_names_rt` with every table, narrowed to the id analysis's range by `pd_sig_tab_names` since cycle
-//! 210 (w1-tabset-narrow) and carried to codegen on `QueuePlan::tabsel_names`), the `set $k` switch stores the
+//! 210 and carried to codegen on `QueuePlan::tabsel_names`), the `set $k` switch stores the
 //! candidate's index in the selector cell,
 //! and an id no declared table binds posts `error: NAME: no such array` once at the `set` (not per sample, unlike
 //! the control reader) and then the object reads 0. The refusals that stay: an open id range
@@ -221,7 +221,7 @@ fn an_unbound_id_into_the_writer_posts_no_such_array_once_at_the_set() {
     }
 }
 
-// Cycle 210 (w1-tabset-narrow): the narrowed candidate list. A `set $k` box fed an id of a bounded range names only
+// The narrowed candidate list. A `set $k` box fed an id of a bounded range names only
 // the declared tables that range reaches; a declared table outside it (here one a control `tabwrite` writes) is not
 // a candidate, so the box no longer refuses for it. The narrowed list is `QueuePlan::tabsel_names`, the single
 // source of truth the queue's selector indices and codegen's `alts` both read.

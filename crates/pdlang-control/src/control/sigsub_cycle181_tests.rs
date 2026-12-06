@@ -1,4 +1,4 @@
-//! Cycle 181 (w1-fecrate, O23 crate-split prerequisite; M8 B-OP8 / G5): the two S5 signal-subpatch refusal tests
+//! The two S5 signal-subpatch refusal tests
 //! that exercise the control layer's `check_sig_subpatch` / `check_hvcc_rejects`. They lived in `crates/pdlang-front/src/pdtree.rs`'s
 //! test module, the last front-end code to name `crate::control`; moving them here lets the front end
 //! (`pdlex` / `pdtree` / `pdparse` / `expr`) name no control/lower item even in test code, so it can split into
@@ -54,10 +54,10 @@ fn s5_messages_order_classes_and_root_lets_refused() {
             #X obj 10 10 inlet~;\n#X obj 10 30 delwrite~ dl 10;\n#X obj 80 30 delread~ dl 1;\n\
             #X obj 80 60 outlet~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X restore 10 50 pd g;\n\
             #X obj 10 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
-    // Cycle 66 (B74 (b)): the delay family is lowered in hvcc's per-graph order (lower hv mode);
+    // The delay family is lowered in hvcc's per-graph order (lower hv mode);
     // a signal send inside the sub-patch keeps the S5 order-class refusal.
     assert!(check_sig_subpatch(&hv(d)).is_ok());
-    // Cycle 71 (B-OP5 step 7): `s~` / `r~` pass this check too (lower orders them per graph or refuses);
+    // `s~` / `r~` pass this check too (lower orders them per graph or refuses);
     // so does `throw~` in hvcc mode (hvcc's signal send under another name prefix, ordered as `s~` is).
     let s = d.replace("delwrite~ dl 10", "s~ dl");
     assert!(check_sig_subpatch(&hv(&s)).is_ok());

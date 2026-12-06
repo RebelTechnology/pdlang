@@ -1,5 +1,5 @@
 use super::*;
-// Cycle 112 (D1, rule D112): these tests check hvcc's output, so they parse in hvcc mode explicitly.
+// These tests check hvcc's output, so they parse in hvcc mode explicitly.
 use crate::pdparse::parse_patch_hvcc as parse_patch;
 
 const HV: &str =
@@ -68,7 +68,7 @@ fn lines(q: &QueuePlan, sr: f64, samples: u64) -> Vec<String> {
     q.run(sr, samples).iter().map(|e| fmt_line(e, sr)).collect()
 }
 
-// ---- cycle 74 (w1-fm10, B77 (b)): shared dispatch bodies (DESIGN-control-runtime section 39) ----------------
+// ---- shared dispatch bodies (DESIGN-control-runtime section 39) ----------------
 
 fn lines_flat(q: &QueuePlan, sr: f64, samples: u64) -> Vec<String> {
     q.run_flat(sr, samples)

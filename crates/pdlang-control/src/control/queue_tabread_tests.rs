@@ -23,7 +23,7 @@ fn floats(q: &QueuePlan, samples: u64) -> Vec<(u32, f32)> {
         .collect()
 }
 
-/// p73b's shape in one file: metro 10 -> counter -> `tabread tb` ([7 8 9 0], B59): the clamp
+/// p73b's shape in one file: metro 10 -> counter -> `tabread tb` ([7 8 9 0]): the clamp
 /// of tabread.pd, then buffer[x]; one read-only table in the plan, read at run time.
 #[test]
 fn metro_counter_reads_constant_table() {

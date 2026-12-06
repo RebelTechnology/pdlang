@@ -1,4 +1,4 @@
-//! Cycle 167 (w1-tabset, D5 / B-OP10 step 3d): a constant `set NAME` re-targets a libpd / pdlang-mode control
+//! A constant `set NAME` re-targets a libpd / pdlang-mode control
 //! `tabread` / `tabread4` / `tabwrite` (pure-data f009fd8d src/d_array.c:823 / :891 / :946 store the name; every float
 //! looks the table up again, :804 / :855 / :924). The tables a box can take are its own and every table a `set` in a
 //! message box wired to its inlet 0 names (`pd_tab_set_names`); a cell holds the current one and each float dispatches

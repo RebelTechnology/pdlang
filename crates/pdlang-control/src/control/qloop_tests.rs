@@ -1,4 +1,4 @@
-//! Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): the run-time queue's bounded tail-recursive LOOP statement
+//! The run-time queue's bounded tail-recursive LOOP statement
 //! at the PLAN level (no IR). poly.pd's `pd count` through a `spigot` runs as hvcc's C recursion, output 0 .. N-1
 //! ascending; the queue models it as a [`QStmt::Loop`] carrying the count as a message float, with the body
 //! re-entering itself through a [`QStmt::Recur`] in tail position (inside the `spigot`'s `If` then-arm). These tests

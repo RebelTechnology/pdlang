@@ -1,4 +1,4 @@
-//! Cycle 135 (w2-sclk441, operator decision K4): pdlang mode's sample clock follows Pd's tick rule at every rate. What
+//! pdlang mode's sample clock follows Pd's tick rule at every rate. What
 //! the patch schedules itself runs at the start of the 64-sample tick that holds its Pd time, and two Pd times that
 //! are equal stay equal (FIFO), as in libpd mode. Pd's clock (`m_sched.c`) is exact: 14112 units per ms in double, a
 //! tick `64 * 14112000 / sr` units. Cycles 123-134 counted 2^-24 samples from the f32 `ms * ((float)sr / 1000)`,

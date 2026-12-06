@@ -1,4 +1,4 @@
-//! Cycle 170 (w1-tabwset, D5 / B-OP10 step 3d, writer half): a constant `set NAME` into inlet 0 of a `tabwrite~`
+//! A constant `set NAME` into inlet 0 of a `tabwrite~`
 //! re-targets the writer in libpd / pdlang mode (pure-data f009fd8d src/d_array.c `tabwrite_tilde_set`, d_array.c:223,
 //! resolves the array at the `set`). The writer's tables are its own and each table such a `set` names
 //! (`pd_tab_set_names`, already generic over reader and writer nodes); the queue gives the writer one selector cell

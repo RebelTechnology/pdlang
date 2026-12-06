@@ -245,8 +245,8 @@ fn the_corpus_chain_is_resolved() {
     assert_eq!(read_of(&p).frames, 3.0);
 }
 
-/// Refused by name: `write`, `-ascii`, `-raw`, Pd's usage error (B14), a table the patch lacks (B6), a read that may
-/// come after load (B16).
+/// Refused by name: `write`, `-ascii`, `-raw`, Pd's usage error, a table the patch lacks (B6), a read that may
+/// come after load.
 #[test]
 fn refusals_name_their_cause() {
     let cases: [(&str, &str); 6] = [

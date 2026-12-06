@@ -26,7 +26,7 @@ thread_local! {
 
 // ---- the queue path: libs/pd abstractions -----------------------------------------
 
-/// Cycle 97 (w2-hpsig): the libs/pd abstractions on the run-time queue path whose creation args past the highest `\$k` /
+/// The libs/pd abstractions on the run-time queue path whose creation args past the highest `\$k` /
 /// `@hv_arg` the abstraction writes are ignored, as pd2hv does for every abstraction (PdParser `graph_args = [$0] + obj_args`,
 /// no count check; only a `\$x` written inside is replaced; quotes HP01-HP03). Only `line` and (cycle 100, w2-qin, jrp-harm-reso's
 /// `delay 80 1 msec`; quotes `35ea9b65:harness/evidence/qin-cycle100/hvcc_quotes100b.txt` QI11-QI13: libs/pd/delay.pd writes `\$1` only),
@@ -52,7 +52,7 @@ pub(super) fn lib_template(src: &str, n: &Node) -> Result<Tmpl, String> {
     lib_template_opts(src, n, false)
 }
 
-/// Cycle 54: `zero_default` = pd2hv's reading of a `\$k` that has neither a creation arg nor an
+/// `zero_default` = pd2hv's reading of a `\$k` that has neither a creation arg nor an
 /// `@hv_arg` default: "0" (`PdParser.__resolve_object_args`, quotes [A1]); the abstraction then
 /// takes as many args as its highest `\$k` (the MIDI input objects, which declare no `@hv_arg`).
 pub(super) fn lib_template_opts(src: &str, n: &Node, zero_default: bool) -> Result<Tmpl, String> {
@@ -127,11 +127,11 @@ pub(super) fn lib_template_opts(src: &str, n: &Node, zero_default: bool) -> Resu
             }
         }
     }
-    // Cycle 87 (B78 BF-29): an abstraction's graph args are ALL its creation args and only a `\$k` written inside it
+    // An abstraction's graph args are ALL its creation args and only a `\$k` written inside it
     // reads one (quotes 35ea9b65:harness/evidence/midirecv-cycle87/hvcc_quotes87.txt RV09 RV10): a MIDI input object's args past its highest `\$k` (notein's $1,
     // ctlin's $2, none in midiin / midirealtimein: RV11-RV18) are never read, so hvcc ignores them, whatever they are.
-    // Cycle 89 (B99 (a)): the same for `midiout`, whose only `\$k` is `\$1` (the port): `midiout 3 5` reads 3 (quotes89
-    // MO03; forms mo12 measured on hvcc native + emcc). The six other MIDI output objects keep BF-29's refusal (B78).
+    // The same for `midiout`, whose only `\$k` is `\$1` (the port): `midiout 3 5` reads 3 (quotes89
+    // MO03; forms mo12 measured on hvcc native + emcc). The six other MIDI output objects keep BF-29's refusal.
     // Cycle 97 (w2-hpsig, _LICH_Margot_Chorus's `line 0 1 500`, quotes `35ea9b65:harness/evidence/hpsig-cycle97/hvcc_quotes97.txt`
     // HP01-HP05): the same rule for libs/pd/line.pd on the run-time queue path -- its graph args are ALL the creation args, it
     // names `\$1` (initial value) and `\$2` (grain) only, so a third argument is never read. [`QUEUE_LINE_EXTRA_ARGS_IGNORED`]
@@ -348,7 +348,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
     let mut origin: SynOrigin = HashMap::new();
     let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
     let mut rounds = 0;
-    // Cycle 73 (w1-fm9): the tables a run-time `tabread` may read ([`queue_tabread`]).
+    // The tables a run-time `tabread` may read ([`queue_tabread`]).
     let tdefs = if uses_control_tables(patch) {
         table_defs(patch).unwrap_or_default()
     } else {
@@ -376,9 +376,9 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
                     None
                 };
             }
-            // Cycle 67 (w1-fm3, quotes 5d0d5ee1:harness/testdata/fm3-cycle67/hvcc_quotes.txt [T1]-[T3]): a fed, unnamed `tgl` = libs/pd tgl.pd, as the
-            // static path's expand_values (cycle 47); a named one keeps QUEUE_HOST_REFUSAL (B26).
-            // Cycle 68 (w1-fm4, Rule F): so is an UNFED unnamed tgl -- tgl.pd has no loadbang, so with nothing into
+            // A fed, unnamed `tgl` = libs/pd tgl.pd, as the
+            // static path's expand_values; a named one keeps QUEUE_HOST_REFUSAL.
+            // So is an UNFED unnamed tgl -- tgl.pd has no loadbang, so with nothing into
             // its inlet hvcc's graph never outputs (inert); e.g. chronos.pd's tgl behind an unconnected inlet.
             if n.name == "tgl" {
                 return tgl_names_empty(n).then(|| (n.clone(), has_input()));
@@ -398,11 +398,11 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
         if rounds > MAX_EXPAND_ROUNDS {
             return Err(cerr(&x, QUEUE_EXPAND_REFUSAL));
         }
-        // Cycle 117 (w2-pdmetro, D2): a pd-mode `metro` is Pd's (`pdmetro.rs`); a symbol period keeps hvcc's text.
+        // A pd-mode `metro` is Pd's (`pdmetro.rs`); a symbol period keeps hvcc's text.
         let pd_metro = (x.name == "metro" && p.compat.follows_pd())
             .then(|| pd_metro_creation_ms(&x))
             .flatten();
-        // Cycle 137 (w1-pdline, D2): a pd-mode `line` is Pd's (`pdctlline.rs`); a symbol argument keeps hvcc's text.
+        // A pd-mode `line` is Pd's (`pdctlline.rs`); a symbol argument keeps hvcc's text.
         let pd_line = (x.name == "line" && p.compat.follows_pd())
             .then(|| pd_line_creation(&x))
             .flatten();
@@ -444,7 +444,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
                 let (f, g) = pd_line.unwrap_or((0.0, 0.0));
                 lib_template(&pd_line_text(f, g), &x)?
             }
-            // Cycle 117 (w2-pdmetro, D2): a pd-mode `timer` is Pd's (`pdmetro.rs`, one primitive).
+            // A pd-mode `timer` is Pd's (`pdmetro.rs`, one primitive).
             (Some(_), _) if x.name == "timer" && p.compat.follows_pd() => {
                 let text = if unit == 1.0 {
                     PD_TIMER_TEXT.to_string()
@@ -501,7 +501,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             // A MIDI object = its libs/pd text (a pd-mode MIDI output: pdlang's text with Pd's value rule,
             // `midi_lib`), `\$k` defaulting to 0.
             (None, Some(src)) => lib_template_opts(src, &x, true)?,
-            // Cycle 68 (w1-fm4, Rule F): an unfed unnamed tgl gets the same tgl.pd template (the template does not
+            // An unfed unnamed tgl gets the same tgl.pd template (the template does not
             // depend on the input; the gate in `expansion` is the static path's).
             (None, None) => {
                 expansion_mode(&x, has_input || x.name == "tgl", p.compat.follows_pd())?

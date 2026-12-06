@@ -1,5 +1,5 @@
 use super::*;
-// Cycle 112 (D1, rule D112): these tests check hvcc's output, so they parse in hvcc mode explicitly.
+// These tests check hvcc's output, so they parse in hvcc mode explicitly.
 use crate::pdparse::parse_patch_hvcc as parse_patch;
 
 fn tplan(pd: &str) -> TimedPlan {
@@ -67,7 +67,7 @@ fn row(ts: u32, l: &str, a: &str) -> (u32, String, String) {
     (ts, l.to_string(), a.to_string())
 }
 
-/// Cycle 71 (B79): hvcc's switchcase key -- element 1 after a leading `symbol` (a symbol, or a float whose
+/// hvcc's switchcase key -- element 1 after a leading `symbol` (a symbol, or a float whose
 /// bits are its hash), else element 0; a lone `symbol` has none (hvcc asserts).
 #[test]
 fn b79_switchcase_key() {
@@ -100,7 +100,7 @@ fn b79_switchcase_key() {
     assert!(e.contains(DEL_LONE_SYMBOL_REFUSAL), "{}", e);
 }
 
-/// Cycle 71 (B79): `[symbol stop(` into a pending `delay` cancels it (stop case), on the timed table (del18's
+/// `[symbol stop(` into a pending `delay` cancels it (stop case), on the timed table (del18's
 /// shape, probe p71a) and the static schedule alike; `symbol dog` / `symbol 7` take the default (clear +
 /// reschedule, the time unchanged: element 0 is not a float), probe p71b.
 #[test]
@@ -287,7 +287,7 @@ fn decide_le_rules() {
 /// diagnostic; a timer into a binop and the other timed-only forms are refused.
 #[test]
 fn timed_refusals() {
-    // Cycle 46: what needs the run-time queue now lowers there (queue_tests).
+    // What needs the run-time queue now lowers there (queue_tests).
     for f in ["test-metro.pd", "test-line.pd"] {
         let p = ControlPlan::build(&parse_patch(&up(f)).unwrap())
             .unwrap()
