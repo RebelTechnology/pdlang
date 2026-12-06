@@ -338,7 +338,7 @@ pub(super) fn eval_node<'ctx>(
         Signal::Pow(_, left, right) => {
             // `pow~` = hvcc's `__hv_pow_f` HV_SIMD_NONE `*bOut = hv_pow_f(bIn0, bIn1)` = `powf(base,
             // exponent)` (HvMath.h, HvUtils.h:258), no guard on either operand: a negative base with a fractional exponent
-            // is NaN, 0 ^ negative is +-inf, x ^ 0 is 1 (also for NaN). `llvm.pow.f32` is the LLVM form of `powf` (D-OP1);
+            // is NaN, 0 ^ negative is +-inf, x ^ 0 is 1 (also for NaN). `llvm.pow.f32` is the LLVM form of `powf`;
             // `l` = inlet 0 (the base), the argument / inlet 1 the exponent. 0 fast-math, no new kernel.
             let l = eval_node(
                 left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,

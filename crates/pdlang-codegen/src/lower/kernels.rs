@@ -7,9 +7,9 @@ use super::{
 };
 
 /// The descriptor function. hvcc's `getParameterInfo(index, info)`
-/// (quotes [G4] [H1]) with the same field prefix {name, hash, type, min, max, default} and two
+/// with the same field prefix {name, hash, type, min, max, default} and two
 /// more strings {raw, type}; entries 0..k = hvcc's extern receivers in its order, then the out
-/// parameters, then the out events (hvcc lists those only in its header enums, [G5]). Returns
+/// parameters, then the out events (hvcc lists those only in its header enums). Returns
 /// the number of entries; `info == NULL` only counts; an index out of range fills hvcc's
 /// "invalid parameter index" entry.
 pub(super) fn build_param_info<'ctx>(
@@ -106,8 +106,8 @@ pub(super) fn build_param_info<'ctx>(
     store("invalid parameter index", 0, 0, [0.0; 3], "", "", "x");
 }
 
-/// A numeric creation arg / message float as hvcc's C sees it (B27,
-/// docs/DESIGN-args.md): hvcc prints `f"{float(text)}f"` (Python's shortest
+/// A numeric creation arg / message float as hvcc's C sees it
+/// (docs/DESIGN-args.md): hvcc prints `f"{float(text)}f"` (Python's shortest
 /// repr) and the C compiler rounds that DECIMAL once to binary32. Every site that
 /// turns an `Arg::Num` into f32 math goes through this, never `as f32` on the f64.
 pub(super) fn arg_f32(v: f64) -> f32 {
@@ -117,7 +117,7 @@ pub(super) fn arg_f32(v: f64) -> f32 {
 /// Does `osc~` node `node` have a SIGNAL edge into its
 /// frequency inlet 0 (hvcc's `__phasor~f` form, HLangPhasor.reduce)? A source
 /// whose class name ends in `~` carries a signal (the same test the osc~
-/// refusal used since cycle 36).
+/// refusal uses).
 pub(super) fn osc_signal_driven(patch: &pdparse::Patch, node: usize) -> bool {
     patch.node(node).map(|n| n.name == "osc~").unwrap_or(false)
         && patch.edges.iter().any(|e| {
@@ -171,7 +171,7 @@ pub(super) fn osc_sample<'ctx>(
     // every osc~ reads it: out = Pd's lerp at the phase, then phase += inc (Pd's d_osc.h order).
     // The slot has PD_OSC_WORDS words (build.rs); `inc` is the step above its low 11 bits.
     if module.get_global(PD_COSTAB).is_some() {
-        // Cycle 113 (osc-1word); a 1-word slot ([`pd_osc_1word_node`]) has no low bits.
+        // `osc-1word`: a 1-word slot ([`pd_osc_1word_node`]) has no low bits.
         if one_word {
             let z = i32t.const_zero();
             return pd_osc_step(
@@ -250,9 +250,9 @@ pub(super) fn osc_sample<'ctx>(
 /// phase += inc;` — output BEFORE advance, i32 add wrapping mod 2^32 like the
 /// C `hv_uint32_t += hv_int32_t`. Deliberately a SEPARATE emitter from
 /// `osc_sample` (same bit-trick, but factoring it out would rename/reorder
-/// osc~'s SSA values and break test-osc.pd byte-identity — D41). The value
+/// osc~'s SSA values and break test-osc.pd byte-identity). The value
 /// names carry a `ph_` prefix so a phasor~ ramp is distinguishable in the IR.
-/// No polynomial, no fma, 0 fast-math (C2).
+/// No polynomial, no fma, 0 fast-math.
 pub(super) fn phasor_sample<'ctx>(
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
@@ -282,8 +282,8 @@ pub(super) fn phasor_sample<'ctx>(
     out
 }
 
-/// Cycle 104 (B105 step 1, docs/DESIGN-compat.md): one sample of a `phasor~` with Pd 0.56's
-/// output rounding (`d_osc.c:106`, `tf.tf_d - UNITBIT32` stored to a float): the uint32 phase
+/// One sample of a `phasor~` with Pd 0.56's
+/// output rounding (docs/DESIGN-compat.md; `d_osc.c:106`, `tf.tf_d - UNITBIT32` stored to a float): the uint32 phase
 /// is a fraction on the 2^-32 grid, and `out = (float)phase * 2^-32` is that fraction rounded to
 /// the NEAREST float (uitofp, ties to even; the scale is exact), which can be 1.0f. Output
 /// before the advance, `phase += inc` wrapping mod 2^32, as hvcc's form. `pd == false` is
@@ -323,8 +323,8 @@ pub(super) fn pd_phase_out<'ctx>(
         .unwrap()
 }
 
-/// Cycle 105 (B105 step 2, docs/DESIGN-compat.md "Step 2"): the name of Pd's cosine table
-/// global. It is emitted only under `-fcompat=libpd` in a module whose patch has an `osc~` or a
+/// The name of Pd's cosine table
+/// global (docs/DESIGN-compat.md "Step 2"). It is emitted only under `-fcompat=libpd` in a module whose patch has an `osc~` or a
 /// `cos~` (`build.rs`), so its presence in the module is what selects Pd's table kernels in
 /// [`osc_sample`] and the `cos~` lowering; an hvcc-mode module never declares it.
 pub(super) const PD_COSTAB: &str = "pdlang.pd_costab";
@@ -369,7 +369,7 @@ pub(super) fn emit_pd_cos_table(module: &Module<'_>) {
 
 /// Pd's linear interpolation in its cosine table at integer index `idx` (0..2047)
 /// and fraction `frac` in [0, 1): `f1 + frac * (f2 - f1)` in float, unfused, as `d_osc.h`
-/// (`*out++ = f1 + frac * (f2 - f1)`). No fast-math (C2).
+/// (`*out++ = f1 + frac * (f2 - f1)`). No fast-math.
 fn pd_tab_lerp<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
@@ -403,8 +403,7 @@ fn pd_tab_lerp<'ctx>(
 
 /// The words of a pd-mode `vcf~` slot (`FilterKind::PdVcf`): 0 = re, 1 = im (f32,
 /// Pd's `c_re` / `c_im`), 2 = the sample count in Pd's 64-sample block (i32, 0..63; in a tick-run loop the run's end
-/// sets it, [`pd_vcf_step`]). Cycle 138 (w3-vcfamp,
-/// B123): 3 = the bits of the q the cache below was computed from (i32), 4 = that q's qinv (f32), 5 = its
+/// sets it, [`pd_vcf_step`]), 3 = the bits of the q the cache below was computed from (i32), 4 = that q's qinv (f32), 5 = its
 /// ampcorrect (f32) ([`pd_vcf_qcoefs`]). build.rs starts them at (+0's bits, 0, 1.0f): exactly what q = +0 gives,
 /// so the cache is always consistent and any other first q recomputes on the first sample.
 pub(super) const PD_VCF_WORDS: usize = 6;
@@ -416,7 +415,7 @@ const PD_VCF_BLOCK: u64 = 64;
 #[allow(clippy::approx_constant)]
 pub(super) const PD_VCF_TWOPI: f32 = 6.28318;
 
-/// Pd's `UNITBIT32` (d_osc.c:24), 3 * 2^19 (cycle 136: only the double tabfudge the tests keep uses it).
+/// Pd's `UNITBIT32` (d_osc.c:24), 3 * 2^19 (only the double tabfudge the tests keep uses it).
 #[cfg(test)]
 const PD_UNITBIT32: f64 = 1572864.0;
 
@@ -491,7 +490,7 @@ fn pd_rhe_shr_ir<'ctx>(
 /// 3 << min(58 - E, 51), or 0 when E > 58 (it is then below the rounding bit and cannot change D); D = S
 /// rounded to 53 bits (a carry to 2^53 gives the same index 0 and fraction 0 as the renormalised double). The
 /// fraction is `uitofp(lo) * 2^-32` (round to nearest even = the double's trunc; the scale is exact).
-/// 35ea9b65:harness/evidence/pdvcfint-cycle136/ holds the exhaustive check. Returns (index 0..2047, fraction).
+/// Checked against [`pd_vcf_tabfudge_f64`] in the tests. Returns (index 0..2047, fraction).
 pub(super) fn pd_vcf_tabfudge_int<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
@@ -587,8 +586,8 @@ pub(super) fn pd_vcf_tabfudge_int<'ctx>(
     (idx, frac)
 }
 
-/// Cycle 120's double tabfudge (d_osc.h:164-169 as written: `(double)cfindx + UNITBIT32`, the high word & 2047, the
-/// low word re-based on UNITBIT32's high word minus UNITBIT32, truncated to float), kept for the cycle-136 tests
+/// Pd's double tabfudge (d_osc.h:164-169 as written: `(double)cfindx + UNITBIT32`, the high word & 2047, the
+/// low word re-based on UNITBIT32's high word minus UNITBIT32, truncated to float), kept for the tests
 /// that check [`pd_vcf_tabfudge_int`] against it.
 #[cfg(test)]
 pub(super) fn pd_vcf_tabfudge_f64<'ctx>(
@@ -637,7 +636,7 @@ pub(super) fn pd_vcf_tabfudge_f64<'ctx>(
 
 #[cfg(test)]
 thread_local! {
-    /// Cycle 136 tests: emit `vcf~` with cycle 120's double tabfudge (master's kernel) instead of the integer one.
+    /// Tests: emit `vcf~` with the double tabfudge ([`pd_vcf_tabfudge_f64`]) instead of the integer one.
     pub(super) static PD_VCF_TABFUDGE_F64: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -731,7 +730,7 @@ pub(super) fn pd_vcf_tabfudge_split<'ctx>(
 
 #[cfg(test)]
 thread_local! {
-    /// Cycle 138 tests: emit `vcf~`'s qinv / ampcorrect on every sample (master's kernel) instead of cached.
+    /// Tests: emit `vcf~`'s qinv / ampcorrect on every sample instead of cached.
     pub(super) static PD_VCF_Q_PER_SAMPLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -845,18 +844,18 @@ pub(super) fn pd_vcf_qcoefs<'ctx>(
 /// One sample of Pd 0.56-5's `vcf~` (`sigvcf_perform`, d_osc.h:131-192, with
 /// COSTABLESIZE 2048 and `cos_newtable`), op for op in f32 (no fma, no fast-math in pdlang), in the order the
 /// reference libpd.a's code computes it (libpd's Makefile builds Pd with gcc -O3 -ffast-math; its
-/// `sigvcf_perform` disassembly is in 35ea9b65:harness/evidence/pdvcf-cycle120/RESULTS.md):
+/// `sigvcf_perform`, `objdump -d` of the image's libpd.a):
 ///   qinv = 1.0f / q;   ampcorrect = (float)(2. - 2. / ((double)q + 2.))                     (d_osc.h:144-145)
 ///   cf = in2 * isr, then `cf < 0 -> 0` as maxss (cf > 0 ? cf : 0);   cfindx = cf * (float)(2048 / 6.28318f)
 ///   r = 1 - cf * qinv as maxss (r > 0 ? r : 0);   oneminusr = 1.0f - r                       (158-163)
 ///   the tabfudge: dphase = (double)cfindx + UNITBIT32; tabindex = hi word & 2047; frac = the low word on the
-///   2^-32 grid (rounded to float), computed bit for bit in integer maths ([`pd_vcf_tabfudge_int`], cycle 136,
-///   B123: no per-sample double op); coefr = r * lerp(tab, tabindex, frac); coefi = r * lerp at
+///   2^-32 grid (rounded to float), computed bit for bit in integer maths ([`pd_vcf_tabfudge_int`]:
+///   no per-sample double op); coefr = r * lerp(tab, tabindex, frac); coefi = r * lerp at
 ///   (tabindex - 512) & 2047 (a quarter turn back: the sine)                                    (164-177)
 ///   re = (in1 * ampcorrect) * oneminusr + coefr * re2 - coefi * im;  im = coefi * re2 + coefr * im (179-183)
 /// and for q <= 0 (or NaN; qinv = 0 so r = 0) the reference's separate loop: re = in1 * ampcorrect, im = +0.
 /// `q` is Pd's `c_q` (read each sample: it changes only between blocks; qinv / ampcorrect come from
-/// [`pd_vcf_qcoefs`], recomputed only when q's bits change, cycle 138), `isr` its `c_isr`. `base` is the slot
+/// [`pd_vcf_qcoefs`], recomputed only when q's bits change), `isr` its `c_isr`. `base` is the slot
 /// ([`PD_VCF_WORDS`]); after the 64th sample of each block the stored re / im are flushed to 0 when
 /// PD_BIGORSMALL (d_osc.h:185-188); the outputs are the unflushed values. In a tick-run loop (`run`,
 /// `eval::PD_TICK_RUN_KEY`) the sample stores the unflushed re / im and leaves the block count and the flush to the
@@ -992,8 +991,7 @@ pub(super) fn pd_vcf_step<'ctx>(
 /// tick ([`PD_OSC_SUB_MD`]) counts and rounds per sample in every loop, its block the canvas's `N`.
 pub(super) const PD_OSC_WORDS: usize = 4;
 
-/// Cycle 113 (pdlang-mode deviation `osc-1word`, operator decision K1, E1 option B); cycle 135
-/// (operator decision K6, E5 answer (a)): module named metadata that build.rs adds only to a
+/// The pdlang-mode deviation `osc-1word` (docs/DESIGN-compat.md): module named metadata that build.rs adds only to a
 /// pdlang-mode module with at least one 1-word `osc~` slot. It holds one node per such slot, the
 /// slot's `osc~` node index as a string; [`pd_osc_1word_node`] reads it. A 1-word slot runs a
 /// 1-word (32-bit) phase and hvcc's step `(int)(in * f2sc)`, still reading Pd's table with Pd's
@@ -1103,7 +1101,7 @@ pub(super) fn pd_conv43<'ctx>(
 }
 
 /// Split a step `x43 = in * conv` in 2^-43-cycle units (f32) as Pd's double add rounds
-/// it (to the nearest unit, ties to even; call-free since cycle 108, [`lrint_f32`]) into (`inc` = the bits above the low
+/// it (to the nearest unit, ties to even; call-free, [`lrint_f32`]) into (`inc` = the bits above the low
 /// 11, mod 2^32; `steplo` = the low 11 bits), at init and message time (any frequency), through
 /// i64. The per-sample form is [`pd_osc_split_sig`].
 pub(super) fn pd_osc_split<'ctx>(
@@ -1193,7 +1191,7 @@ pub(super) fn pd_osc_split_sig<'ctx>(
     (inc, steplo)
 }
 
-/// Cycle 113 (osc-1word, [`PD_OSC1_MD`]): hvcc's osc~ step `(int)(in * f2sc)` in 2^-32 cycles,
+/// `osc-1word` ([`PD_OSC1_MD`]): hvcc's osc~ step `(int)(in * f2sc)` in 2^-32 cycles,
 /// from `x43 = in * f2sc * 2^11` (exact scales): truncation toward zero of `q = x43 / 2^11`
 /// through i64, mod 2^32. Only a constant slot's init calls it
 /// ([`freq_to_inc_pd_osc1`]); the cycle-113 per-sample form went with the signal-driven 1-word path.
@@ -1260,7 +1258,7 @@ pub(super) fn pd_osc_step<'ctx>(
     run: bool,
     period: u64,
 ) -> FloatValue<'ctx> {
-    // Cycle 113 (osc-1word, [`PD_OSC1_MD`]); a 1-word slot runs hvcc's 1-word
+    // `osc-1word` ([`PD_OSC1_MD`]): a 1-word slot runs hvcc's 1-word
     // phase (word 0 only, no block-end rounding): out = Pd's lerp at it, then phase += inc mod 2^32.
     if one_word {
         let _ = steplo;
@@ -1405,8 +1403,8 @@ pub(super) fn pd_osc_out<'ctx>(
     let ms = builder
         .build_left_shift(m, i32t.const_int(11, false), "pdosc_ms")
         .unwrap();
-    // Cycle 113 (osc-1word): a constant-zero `lo` (the 1-word phase) needs no `or` (no mid-end
-    // pass folds it); libpd's `lo` is a load, so its IR is unchanged.
+    // `osc-1word`: a constant-zero `lo` (the 1-word phase) needs no `or` (no mid-end
+    // pass folds it); libpd's `lo` is a load.
     let fr = if lo.is_const() && lo.get_zero_extended_constant() == Some(0) {
         ms
     } else {
@@ -1522,8 +1520,8 @@ fn copysign_f32<'ctx>(
         .into_float_value()
 }
 
-/// `fptosi(rint(v))` to `ity` (i32 or i64) with no libm call; cycle 104
-/// called `llvm.rint.f32`, which is a newlib `rintf` call on thumbv7em (Cortex-M4F has no
+/// `fptosi(rint(v))` to `ity` (i32 or i64) with no libm call; `llvm.rint.f32`
+/// is a newlib `rintf` call on thumbv7em (Cortex-M4F has no
 /// `vrint`; x86-64 already folds `fptosi(rint)` into one `cvtss2si`, wasm32 has `f32.nearest`).
 /// The float part equals `rint(v)` (round to nearest, ties to even, the default mode) for every
 /// f32 with a nonzero result: for `|v| < 2^23`, with `c = copysign(2^23, v)`, `v + c` has
@@ -1532,7 +1530,7 @@ fn copysign_f32<'ctx>(
 /// `(v + c) - c` is exact (two integers below 2^25 that differ by at most 2^23); `|v| >= 2^23`
 /// (already an integer) passes through. A zero result may be +0 where `rint` gives -0
 /// (`rint(-0.3)`); the conversion maps both to 0, so the integer equals `fptosi(rint(v))` wherever
-/// that is defined (|rint(v)| below 2^31 resp. 2^63). No fast-math flags (C2): LLVM must not
+/// that is defined (|rint(v)| below 2^31 resp. 2^63). No fast-math flags: LLVM must not
 /// reassociate the add and subtract. Proven on every f32 in pdosc_cycle105_tests.rs.
 pub(super) fn lrint_f32<'ctx>(
     module: &Module<'ctx>,
@@ -1636,8 +1634,8 @@ pub(super) fn pd_conv32<'ctx>(
 /// which is `phase + rint(x)` only for an even phase. A step at or above 2^23 units (|f| >= sr/512)
 /// is an integer and can be odd, so a signal-rate phasor~ reaches odd phases, and a later tie
 /// (`x` = k + 1/2, only below 2^23) from an odd phase takes the other neighbour, `rint(x) + 2 * (x -
-/// rint(x))` (measured: 35ea9b65:harness/evidence/pdphasor-cycle109/RESULTS.md, probe q4). `None` (init /
-/// message time) keeps cycle 104's `rint(x)`: those increments are added to a phase taken as even.
+/// rint(x))` (measured). `None` (init /
+/// message time) keeps `rint(x)`: those increments are added to a phase taken as even.
 pub(super) fn pd_step<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
@@ -1736,8 +1734,8 @@ pub(super) fn freq_to_inc_pd<'ctx>(
 /// Emit a call to a two-operand f32 LLVM intrinsic (`llvm.maxnum.f32` /
 /// `llvm.minnum.f32`), declaring it lazily the same way `llvm.fma.f32` /
 /// `llvm.fabs.f32` are declared. Used to lower `max~`/`min~` to the exact LLVM
-/// equivalent of hvcc's `fmaxf`/`fminf` (C1) — a real intrinsic call, NOT an
-/// `fcmp`+`select`. No fast-math flags (C2).
+/// equivalent of hvcc's `fmaxf`/`fminf` — a real intrinsic call, NOT an
+/// `fcmp`+`select`. No fast-math flags.
 pub(super) fn build_fp_binop_intrinsic<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
@@ -1802,7 +1800,7 @@ pub(super) fn fabs_f32<'ctx>(
         .into_float_value()
 }
 
-/// A unary f32 intrinsic call (cycle 27, `Signal::Unary`): `llvm.fabs.f32` /
+/// A unary f32 intrinsic call (`Signal::Unary`): `llvm.fabs.f32` /
 /// `llvm.exp.f32` / `llvm.sqrt.f32`, declared lazily (a module without the
 /// object declares nothing new, so existing IR is byte-identical). No flags.
 pub(super) fn unary_f32<'ctx>(
@@ -1829,13 +1827,13 @@ pub(super) fn unary_f32<'ctx>(
 /// binary32 = 0x3FB8AA3B (the `log2_family_ir_shape` test parses the literal).
 pub(super) const LOG2_K: f32 = f32::from_bits(0x3FB8_AA3B);
 
-/// hvcc's `__log2~f` HV_SIMD_NONE (cycle 41, B33, docs/DESIGN-log2.md §3):
+/// hvcc's `__log2~f` HV_SIMD_NONE (docs/DESIGN-log2.md §3):
 /// `1.442695040888963f * logf(x)`. A call to the external libm `logf` (the
 /// target libc resolves it at link time: glibc native, wasi-libc wasm, newlib
 /// thumbv7em), marked `nobuiltin` at the call site so LLVM neither constant-
 /// folds it with the host's math, nor vectorises it through a veclib, nor
 /// rewrites it to `llvm.log.f32`; then ONE plain `fmul` by the binary32
-/// constant 0x3FB8AA3B, constant first as in the C. No fast-math flag (C2).
+/// constant 0x3FB8AA3B, constant first as in the C. No fast-math flag.
 pub(super) fn log2_f32<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
@@ -1862,7 +1860,7 @@ pub(super) fn log2_f32<'ctx>(
         .unwrap()
 }
 
-/// Cycle 57 (w1-cyclone2, D-OP1): a call to the external libm float function `name`
+/// A call to the external libm float function `name`
 /// (`sinf` .. `atanhf`, `atan2f`) with `args`, resolved by the target libc at link time
 /// (glibc native, wasi-libc wasm, newlib thumbv7em) — the same functions hvcc's
 /// HV_SIMD_NONE C calls (HvUtils.h:238-250). Marked `nobuiltin` at the call site (as
@@ -1897,9 +1895,9 @@ pub(super) fn libm_call_f32<'ctx>(
 
 /// vanilla Pd 0.56-5's signal `mtof~` .. `rmstodb~` (d_math.c) on one sample,
 /// the libpd / pdlang mode kernel, as libpd.a's `d_math.o` computes it
-/// (`35ea9b65:harness/evidence/pdsigmtof-cycle129/logs/d_math.dis.txt`): float compares and clamps (`comiss`, `minss`,
-/// `maxss`), the arithmetic in double with the target libm's `exp` / `log` (`nobuiltin`, D-OP1), one `fptrunc`.
-/// Separate `fmul` / `fadd` / `fsub`, no flags (C4). The double constants are d_math.o's, the same bit patterns
+/// (`objdump -d d_math.o`): float compares and clamps (`comiss`, `minss`,
+/// `maxss`), the arithmetic in double with the target libm's `exp` / `log` (`nobuiltin`), one `fptrunc`.
+/// Separate `fmul` / `fadd` / `fsub`, no flags. The double constants are d_math.o's, the same bit patterns
 /// as x_acoustics.o's (`control::pd_acoustic_k`, checked by `consts.py`).
 /// - mtof~: `x <= -1500` -> 0; else `exp((double)(x < 1499 ? x : 1499) * A) * B`.
 /// - ftom~: `x > 0` ? `log((double)x * A) * B` : -1500.
@@ -1988,7 +1986,7 @@ pub(super) fn pd_acoustic_k_f32(bits: u64) -> f32 {
 
 /// `-fprecision=single`: [`pd_acoustic_f32`]'s d_math.c forms in binary32 throughout, Pd's formula with
 /// float constants, the float libm function (`expf` / `logf`, `nobuiltin`; `-fmath=host` makes them
-/// `pdlang_expf` / `pdlang_logf`) and float arithmetic in Pd's order, no flags (C4); the compares and
+/// `pdlang_expf` / `pdlang_logf`) and float arithmetic in Pd's order, no flags; the compares and
 /// clamps are the double kernel's:
 /// - mtof~: `x <= -1500` -> 0; else `B * expf(A * (x < 1499 ? x : 1499))`.
 /// - ftom~: `x > 0` ? `B * logf(A * x)` : -1500.
@@ -2084,7 +2082,7 @@ fn log_tilde_const_mult(k: f32, single: bool) -> f32 {
 
 /// Vanilla Pd 0.56-5's signal `log~` on one sample (`src/d_arithmetic.c` `log_tilde_perform` /
 /// `log_tilde_perform_scalar`), in libpd / pdlang mode. `x <= 0` gives -1000 (a NaN is not `<= 0` and reaches `log`).
-/// The arithmetic is in double with the target libm's `log` (a `nobuiltin` call, D-OP1) and one `fptrunc` to float:
+/// The arithmetic is in double with the target libm's `log` (a `nobuiltin` call) and one `fptrunc` to float:
 /// - [`LogBase::Vector`] (`log_tilde_perform`, `g` the base sample): `g == 1 || g <= 0` -> `logf(x)` (libpd.a's
 ///   `-ffast-math` build narrows that branch's `log(f)`, stored to a float, to the float function), else
 ///   `log(x) / log(g)` in double.
@@ -2094,7 +2092,7 @@ fn log_tilde_const_mult(k: f32, single: bool) -> f32 {
 /// A constant base's multiplier is computed at lowering ([`log_tilde_const_mult`]), so the `-fmath=host` import
 /// replaces only the per-sample `log`. Under `-fprecision=single` ([`crate::compile::lowering_precision`]) every
 /// step is binary32 with `logf` (Pd's formula, float arithmetic): `log(x) * multiplier` with `1.f / logf(g)`, and
-/// `logf(x) / logf(g)`. No flags (C4).
+/// `logf(x) / logf(g)`. No flags.
 pub(super) fn pd_log_tilde_f32<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
@@ -2181,8 +2179,8 @@ pub(super) fn pd_log_tilde_f32<'ctx>(
 /// comparison forms: `take = (0 <= f && (0 <= g || f != 0)) || (f < 0 && g - (int) g == 0)`, so a NaN base gives 0.
 /// `(int) g` is x86's `cvttss2si`: outside `[-2^31, 2^31)` and for a NaN it is `INT_MIN`, so a negative base to any
 /// power of magnitude above 2^31 (or exactly 2^31, or infinite) gives 0. `pow` is the target libm's double function
-/// on the operands' extensions (a `nobuiltin` call, D-OP1) rounded once to float; under `-fprecision=single` it is
-/// `powf` on the floats. No flags (C4).
+/// on the operands' extensions (a `nobuiltin` call) rounded once to float; under `-fprecision=single` it is
+/// `powf` on the floats. No flags.
 pub(super) fn pd_pow_tilde_f32<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
