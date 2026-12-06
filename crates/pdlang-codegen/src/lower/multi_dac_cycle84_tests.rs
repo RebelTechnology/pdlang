@@ -7,7 +7,7 @@ fn load(rel: &str) -> Patch {
     load_in("crates/pdlang-codegen/testdata/dac-cycle84", rel)
 }
 
-/// The probe `rel` in `dir` (relative to the repository root).
+/// The probe `rel` in `dir` (relative to the repository root), in hvcc mode (the pd modes add in Pd's DSP order).
 fn load_in(dir: &str, rel: &str) -> Patch {
     let path = format!(
         "{}/{}/{}",
@@ -16,7 +16,9 @@ fn load_in(dir: &str, rel: &str) -> Patch {
         rel
     );
     let text = std::fs::read_to_string(&path).expect("probe");
-    pdlang_front::pdtree::load_patch_file(&path, &text).expect("loads")
+    let mut p = pdlang_front::pdtree::load_patch_file(&path, &text).expect("loads");
+    p.compat = pdlang_front::pdparse::CompatMode::Hvcc;
+    p
 }
 
 /// `pdlang_render` of one block of `bs` samples (block-major `[bs L][bs R]`), JIT-executed.

@@ -346,6 +346,23 @@ fn adc_channel_lists() {
     }
 }
 
+/// libpd / pdlang mode: Pd's channel numbers (src/d_dac.c `adc_new`: each arg's float truncated toward 0, a symbol
+/// 0), a channel below 1 listed as 0 (an outlet Pd zeroes), above 64 and the multichannel `-m` refused.
+#[test]
+fn adc_channel_lists_pd_modes() {
+    let pd = |args: &str| adc_channels_mode(&adc_node(args), true);
+    assert_eq!(pd(""), Ok(vec![1, 2]));
+    assert_eq!(pd(" 2.0 1.5 2.9 1e0"), Ok(vec![2, 1, 2, 1]));
+    assert_eq!(pd(" -1 0 0.5 -0.5 left +2"), Ok(vec![0, 0, 0, 0, 0, 0]));
+    assert_eq!(pd(" 64 1"), Ok(vec![64, 1]));
+    assert_eq!(
+        pd(" 65"),
+        Err("adc~ (node 0) channel 65 is outside 1..64".to_string())
+    );
+    let e = pd(" -m 2").unwrap_err();
+    assert!(e.contains("`-m`") && !e.contains("hvcc"), "{}", e);
+}
+
 /// `adc_num_inputs`: `max(input_channel_set)` over every `adc~` of the patch, connected or not; 0 without one; the
 /// first bad channel list is the error.
 #[test]

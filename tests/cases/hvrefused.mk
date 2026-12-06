@@ -69,9 +69,6 @@ e03_dac_nonint-hvcc:
 e04_dac_symbol-hvcc:
 	refused $@ $^ 'dac~ (object 1) channel argument `left` is not an integer (hvcc parses it with int())'
 
-e05_dac_dup-hvcc:
-	refused $@ $^ 'dac~ (object 2) inlets 0 and 1 both write channel 1: two dac~ inlets on one channel are not verified against hvcc'
-
 e06_dac_inlet_beyond-hvcc:
 	refused $@ $^ 'dac~ (object 2) has 1 inlet(s) but object 1 connects to inlet 1'
 
@@ -89,9 +86,6 @@ e10_osc_inlet2-hvcc:
 
 e11_sig_symarg-hvcc:
 	refused $@ $^ '`sig~` (object 2): a message-driven sig~ needs no creation arg or one number'
-
-re1_dac_11-hvcc:
-	refused $@ $^ 'dac~ (object 2) inlets 0 and 1 both write channel 1: two dac~ inlets on one channel are not verified against hvcc'
 
 re2_dac_ch3-hvcc:
 	refused $@ $^ 'dac~ (object 1) channel 3 is outside 1..2: pdlang renders stereo only'

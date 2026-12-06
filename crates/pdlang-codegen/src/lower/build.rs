@@ -182,7 +182,12 @@ fn warn_sent_without_host_input(patch: &Patch, items: &[(usize, String, String)]
     }
 }
 
-fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Option<usize>; 2], String> {
+/// The inlets of `dac` that write each output channel (L = 0, R = 1), in inlet order. hvcc mode reads a channel
+/// argument with Python's `int()` (PdAudioIoObject.py:50; a non-integer is refused). libpd / pdlang mode reads it
+/// as Pd does ([`super::signal::pd_io_channel`]), and an inlet whose channel is below 1 writes nothing (src/d_dac.c
+/// `dac_dsp` skips a channel outside the device's outputs). A channel above 2 is refused in every mode (pdlang
+/// renders stereo). Several inlets may write one channel: each adds into it.
+fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Vec<usize>; 2], String> {
     if dac.body.is_empty() {
         // Cycle 84: a no-arg dac~ has two inlets (M01: channels [1, 2]); hvcc rejects an edge into a third
         // (its connection is out of range: `list index out of range`).
@@ -196,37 +201,34 @@ fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Option<usize>;
                 dac.index, e.src_node, e.dst_inlet
             ));
         }
-        return Ok([Some(0), Some(1)]);
+        return Ok([vec![0], vec![1]]);
     }
-    let mut chan: [Option<usize>; 2] = [None, None];
+    let pd = patch.compat.follows_pd();
+    let mut chan: [Vec<usize>; 2] = [Vec::new(), Vec::new()];
     for (i, tok) in dac.body.iter().enumerate() {
-        let digits = tok.strip_prefix('+').unwrap_or(tok);
-        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(format!(
-                "dac~ (node {}) channel argument `{}` is not an integer (hvcc parses it with \
-                 int())",
-                dac.index, tok
-            ));
+        let c: i64 = if pd {
+            super::signal::pd_io_channel(tok)
+        } else {
+            let digits = tok.strip_prefix('+').unwrap_or(tok);
+            if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(format!(
+                    "dac~ (node {}) channel argument `{}` is not an integer (hvcc parses it with \
+                     int())",
+                    dac.index, tok
+                ));
+            }
+            digits.parse().unwrap_or(i64::MAX)
+        };
+        if pd && c < 1 {
+            continue;
         }
-        let c: u64 = digits.parse().unwrap_or(u64::MAX);
         if !(1..=2).contains(&c) {
             return Err(format!(
                 "dac~ (node {}) channel {} is outside 1..2: pdlang renders stereo only",
                 dac.index, tok
             ));
         }
-        let c = (c - 1) as usize;
-        if let Some(j) = chan[c] {
-            return Err(format!(
-                "dac~ (node {}) inlets {} and {} both write channel {}: two dac~ inlets on one \
-                 channel are not verified against hvcc",
-                dac.index,
-                j,
-                i,
-                c + 1
-            ));
-        }
-        chan[c] = Some(i);
+        chan[(c - 1) as usize].push(i);
     }
     if let Some(e) = patch
         .edges
@@ -252,12 +254,13 @@ const DAC_SUM_INLET: usize = 5;
 /// order of their `__add~f` objects (quotes dac-cycle84 M02 M07 M10-M13). Two adds into one buffer commute
 /// bit for bit (`s2 + (s1 + 0)`, M15 M16), so their order is only decided (`hv_dac_order`, refused when not
 /// proven) for a channel with three or more. A dac~ with nothing connected adds nothing (M02).
+/// libpd / pdlang mode: Pd's order ([`pd_dac_order`]) instead of hvcc's.
 fn dac_adds(patch: &Patch, dacs: &[&pdparse::Node]) -> Result<[Vec<(usize, usize)>; 2], String> {
     let mut adds: [Vec<(usize, usize)>; 2] = [Vec::new(), Vec::new()];
     for d in dacs {
         let chan = dac_channel_map(patch, d)?;
-        for (c, inlet) in chan.iter().enumerate() {
-            if let Some(k) = *inlet {
+        for (c, inlets) in chan.iter().enumerate() {
+            for &k in inlets {
                 if patch
                     .edges
                     .iter()
@@ -270,10 +273,43 @@ fn dac_adds(patch: &Patch, dacs: &[&pdparse::Node]) -> Result<[Vec<(usize, usize
     }
     for (c, list) in adds.iter_mut().enumerate() {
         if list.len() >= 3 {
-            *list = hv_dac_order(patch, list, c)?;
+            *list = if patch.compat.follows_pd() {
+                pd_dac_order(patch, list, c)?
+            } else {
+                hv_dac_order(patch, list, c)?
+            };
         }
     }
     Ok(adds)
+}
+
+/// Vanilla Pd's order of the adds into one output channel (libpd / pdlang mode): each `dac~` adds its inlets in
+/// inlet order when its `dsp` method runs (src/d_dac.c `dac_dsp`, one `plus_perform` per inlet onto the channel's
+/// buffer, zeroed each tick), and the `dac~`s run in Pd's DSP chain order ([`super::delay::pd_dsp_order`]).
+/// `adds` holds each dac~'s inlets in inlet order. Refused where that order is not modelled for the patch.
+fn pd_dac_order(
+    patch: &Patch,
+    adds: &[(usize, usize)],
+    channel: usize,
+) -> Result<Vec<(usize, usize)>, String> {
+    let refuse = || {
+        format!(
+            "`dac~` (node {}): {} signal connections add into output channel {} and pdlang does not model Pd's \
+             DSP order for this patch, which decides the sum's rounding (the sum is not associative)",
+            adds[0].0,
+            adds.len(),
+            channel + 1
+        )
+    };
+    let order = super::delay::pd_dsp_order(patch).ok_or_else(refuse)?;
+    let mut pos = Vec::with_capacity(adds.len());
+    for &(d, _) in adds {
+        pos.push(order.iter().position(|n| *n == d).ok_or_else(refuse)?);
+    }
+    let mut sorted: Vec<(usize, (usize, usize))> =
+        pos.into_iter().zip(adds.iter().copied()).collect();
+    sorted.sort_by_key(|(p, _)| *p);
+    Ok(sorted.into_iter().map(|(_, a)| a).collect())
 }
 
 /// Cycle 158 (w2-passes, M8 part 3 step 3, O5): the front-end rewrite chain, written once. Every path that
@@ -954,8 +990,13 @@ fn bgm_roots(
     // Cycle 84 (B92): several `dac~` objects all add into the shared output buffers (quotes dac-cycle84 M01-M17):
     // channel c is the left fold of every connected dac~ inlet that hvcc routes to it, in hvcc's signal order.
     // A patch with ONE dac~ keeps the path below unchanged (byte-identical IR).
+    // One dac~ with several inlets on one channel (`dac~ 1 1`) adds them the same way.
     let dacs: Vec<&pdparse::Node> = patch.nodes.iter().filter(|n| n.name == "dac~").collect();
-    let (sig_l, sig_r) = if dacs.len() > 1 {
+    let shared_channel = match dacs.as_slice() {
+        [d] => dac_channel_map(patch, d)?.iter().any(|c| c.len() > 1),
+        _ => false,
+    };
+    let (sig_l, sig_r) = if dacs.len() > 1 || shared_channel {
         let adds = dac_adds(patch, &dacs)?;
         let mut sigs: [Option<Signal>; 2] = [None, None];
         for (c, list) in adds.iter().enumerate() {
@@ -981,7 +1022,13 @@ fn bgm_roots(
             }
         }
         let [sig_l, sig_r] = sigs;
-        if sig_l.is_none() && sig_r.is_none() && !has_print {
+        // libpd / pdlang mode: connected inlets whose channels are below 1 write nothing (`dac_channel_map`).
+        let writes_nothing = patch.compat.follows_pd()
+            && patch
+                .edges
+                .iter()
+                .any(|e| dacs.iter().any(|d| d.index == e.dst_node));
+        if sig_l.is_none() && sig_r.is_none() && !has_print && !writes_nothing {
             return Err(format!(
                 "no `dac~` of the patch (nodes {}) has a connected inlet",
                 dacs.iter()
@@ -1004,8 +1051,8 @@ fn bgm_roots(
         // (HLangDac.py:46-50; no args = [1, 2], PdAudioIoObject.py:47-51). `chan[c]`
         // is the dac~ inlet feeding pdlang's output channel c (L = 0, R = 1); the
         // no-arg / `dac~ 1 2` / `dac~ 1` maps are the identity, so their IR is unchanged.
-        let chan = match dac {
-            Some(d) => dac_channel_map(patch, d)?,
+        let chan: [Option<usize>; 2] = match dac {
+            Some(d) => dac_channel_map(patch, d)?.map(|c| c.first().copied()),
             None => [None, None],
         };
         let chan_connected = |c: usize| chan[c].map(dac_inlet_connected).unwrap_or(false);
@@ -1035,7 +1082,11 @@ fn bgm_roots(
         } else {
             None
         };
-        if dac.is_some() && sig_l.is_none() && sig_r.is_none() && !has_print {
+        // libpd / pdlang mode: a connected inlet whose channel is below 1 writes nothing, and the patch is silent as
+        // in Pd (`dac_channel_map`).
+        let writes_nothing =
+            patch.compat.follows_pd() && patch.edges.iter().any(|e| e.dst_node == dac_index);
+        if dac.is_some() && sig_l.is_none() && sig_r.is_none() && !has_print && !writes_nothing {
             return Err(format!("dac~ (node {}) has no connected inlet", dac_index));
         }
         (sig_l, sig_r)

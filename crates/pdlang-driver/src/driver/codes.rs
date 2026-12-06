@@ -275,7 +275,6 @@ pub(crate) const RULES: &[Rule] = &[
         texts: &[
             "is outside 1..",
             "channel argument `",
-            "both write channel",
             "pdlang renders stereo only",
         ],
     },
