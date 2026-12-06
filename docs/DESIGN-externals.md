@@ -441,22 +441,68 @@ function-pointer table of its own units.
 
 ### 2.2 The shim
 
-`externals/shim/pdshim.c` (new, hand-written, one file) implements `m_pd.h`'s declared API (1.3) against a `struct ext_shim`
-in the ctx: classes, symbols, the instance list, the callback table, the frame stack. Its entry points, called from the
-emitted IR (all `pdlang_ext_*`, prefixed with `--symbol-prefix`): `ext_setup_done`, `ext_new(inst, class, argc, atoms,
-expected_lets)`, `ext_dsp(inst, sig[])`, `ext_perform(inst)`, `ext_call(inst, method, argc, atoms)`, `ext_clock_fire(inst, c)`.
-It holds a **current-ctx pointer** (Pd's API has no ctx argument; libpd without `PDINSTANCE` has the same global), set by each
-entry; two threads must not run two ctxs of a patch with externals at once (section 3). A `frame` (the call site's `base`, the
-dispatch `ts`, a `jmp_buf`, the mode `METHOD` / `PERFORM` / `INIT`) is pushed by `ext_call` / `ext_perform` and popped on
-return, depth at most the instance count plus one (re-entrancy is refused at build time, 1.2).
+`externals/shim/pdshim.c` (hand-written, one file) implements `m_pd.h`'s declared API (1.3) over fixed pools: there is no
+`malloc`, every table (classes, symbols, the instances, the hooks, the frame stack) lives in one static `struct shim`
+(`pdshim.c:109-129`), and `getbytes` / `resizebytes` / `freebytes` are served from its fixed heap. Pd's API has no ctx
+argument (libpd without `PDINSTANCE` has the same global), so two threads must not run two ctxs of a patch with externals at
+once (section 3). A function `m_pd.h` declares that a class must not use here (GUI, files, threads, named state, `malloc`,
+stdio, the wall clock) is not defined, so a class that calls one fails to resolve it, and the descriptor generator names that
+symbol as its refusal cause: `harness/ext_descgen.py` reads `nm -u` of the class's object against the shim's defined symbols
+(`malloc` links natively, so a link error could not name it).
+
+Its entry points (all `pdlang_ext_*`, called from the emitted IR or a host): `reset` / `start` (the sample rate), `set_heap`,
+`hooks` (the print and outlet callbacks), `setup` (a class's setup function), `find_class`, `new` / `new_floats` (with the let
+kinds the caller compiled against: a difference leaves the instance inert, every later call a no-op and its outputs zero,
+counted by `failed`; `inert` asks), `dsp`, `perform`, `method_index`, `call` / `call_f` (a method with float arguments and the
+hooks of that one call), `send` (a message to an inlet by selector), `set_systime`, `clock_pending`, `clock_take`,
+`clock_fire` / `clock_fire_f`, `run_clocks`, and, compiled with `-DPDSHIM_DESCRIBE`, `describe` (the introspection the
+generator reads). A `frame` (a `jmp_buf`, the mode `SETUP` / `INIT` / `METHOD` / `PERFORM`, the instance) is pushed by each
+call into the external and popped on return (re-entrancy is refused at build time, 1.2). An allocation the heap cannot serve
+leaves the call by `longjmp` with one post naming the class (`heap full (N bytes requested)`, then `message dropped` in a
+method, `tick skipped` in `perform`, `call abandoned` otherwise).
+
+- **Tables.** 32 classes and 32 instances (`MAX_CLASSES`, `MAX_INST`), 64 inlets and 64 outlets; `ext_boxes`
+  (`control/ext_q.rs`) refuses a patch past any of them at build time (`shim_cap_refusal`: "the shim's table of C external
+  <what> holds <n> per patch").
+- **The heap** holds only what the external allocates (the object struct and the let records are fixed pools), so a
+  descriptor's `heap_ctor` may be `const 0` (`choice`: `const 16`, `getbytes(0)` is one 16-byte unit). `resizebytes` grows a
+  block in place when the free chunk right after it is big enough, and otherwise allocates the new block before it frees the
+  old one.
+- **The buffers of a call.** `pdlang_ext_call_f` copies its floats into a stack array of `PDLANG_EXT_CALL_MAX` (256) `t_atom`
+  and runs nothing for a longer call; the compiler refuses a message that would call a method with more floats
+  (`EXT_CALL_MAX_FLOATS`, `PD_EXT_LIST_REFUSAL`). The outlet hook passes at most `PDLANG_EXT_OUTLET_MAX` (64) floats of a
+  message, and passes its atoms, not whether the external called `outlet_float` or `outlet_list` (Pd's `pd_defaultlist`
+  treats a list of one float as a float downstream too).
+- **A write into an inlet.** A method index from `PDLANG_EXT_INLET_METHOD` (`1 << 30`) on is a write into inlet `method -
+  PDLANG_EXT_INLET_METHOD`: `pdlang_ext_call` sends the float to that inlet as a `float` message, so a `floatinlet_new` inlet
+  stores it in the object's slot (the queue's `EXT_INLET_METHOD` is the same number, 2.6).
 
 ### 2.3 The descriptor
 
 1.4. The compiler reads descriptors through `crates/pdlang-control/src/control/ext.rs` (new: parse, validate, the class table;
-no LLVM, so `harness/check_layers.py` is unaffected), builds the patch's `ExtInst` list (instance, class, constant creation
-atoms, the size rule evaluated), makes the front end know the class (the names join `user_classes`, `pdtree.rs:1266`, as
-abstraction stems do), and gives each node its let shape. A descriptor class is consulted in `libpd` / `pdlang` mode only; in
+no LLVM, so `harness/check_layers.py` is unaffected), builds the patch's list of external boxes (`ext_boxes`, `control/ext_q.rs`:
+instance, class, constant creation atoms, the size rule evaluated), makes the front end know the class (the driver leaves
+the descriptor classes out of its unknown-class diagnostics in libpd / pdlang mode, `driver/mod.rs` `class_diagnostics`),
+and gives each node its let shape. A descriptor class is consulted in `libpd` / `pdlang` mode only; in
 `hvcc` mode the class is refused as before.
+
+The parser refuses, with a text naming the class and the key, a missing, repeated or unknown key, a malformed value, a `pd`
+line other than `0.56-5 f009fd8d shim 1`, `alloc_in_perform yes` and a `variadic` other than `none`. `SizeRule::eval` refuses
+a size rule's argument that is missing, a symbol or negative, and a size that is negative or does not fit 32 bits.
+`ExtClass::check_creation` is Pd's `pd_typedmess` marshalling for the object maker: each argument of the type `class_new`
+listed, a required one present, a float where a symbol is wanted only as 0 (an unfilled `$`); a box that fails is refused with
+Pd's reason (Pd posts `bad arguments for message '<class>' to object 'objectmaker'` and does not create it). Arguments past
+the last type are never looked at, so they are accepted and dropped (`[peakamp~ 1 2]` drops the `2`, as Pd does); an
+`A_GIMME` constructor is handed every atom. A symbol creation argument the shim cannot take as a float is refused
+(`PD_EXT_ARGS_REFUSAL`: "a C external with a symbol creation argument is not lowered in libpd / pdlang mode").
+
+An outlet token is `c:<type>`, the type the constructor gave `outlet_new`; a `list` outlet carries its length, `c:list<N>`, 1
+to 64 (`LIST_OUTLET_MAX`, the shim's outlet hook): the generator (`ext_descgen.py` `list_outlets`) writes it from the atom
+count of every message the class sent out of the outlet while `measure_sends` probed it, and refuses the class, naming the
+outlet, when that count is not one constant; the reader refuses `c:list`, `c:list0`, `c:list65` and `c:list02` by name. An
+untyped outlet (`outlet_new(.., 0)`, `c:anything`) that sent one atom for every call whose message carried at most one is
+written `c:list1` (`scale`); a class with a `list` method and a `c:list1` outlet sends a list as long as the one it got
+(`ExtClass::sends_the_list_it_got`), so the queue refuses a list of two or more floats into it (`PD_EXT_LONG_LIST_REFUSAL`).
 
 ### 2.4 The handle and the state block
 
@@ -480,57 +526,84 @@ float that arrives replaces it as in Pd. The module keeps the rule that nothing 
 
 ### 2.5 The signal seam
 
-The unit-body-kind hook of `DESIGN-block-unit.md` 2.6 made concrete. `UnitClass` (`lower/unit.rs:63-67`) is today
-`{ n_in, n_out, body: fn }` found by name; it becomes `{ n_in, n_out, body: UnitBody }` with
-`UnitBody::Emitted(UnitBodyFn) | UnitBody::External(ExtId)`, and `unit_class(name)` (`unit.rs:71`) takes the patch's descriptor
-table. The callers are `lower/build.rs:998`, `lower/delay.rs:641,659`, `lower/resolve.rs:165,521-522` and `unit.rs:268`: all
-change in DE3. The body of an `External` unit is one call, `pdlang_ext_perform(inst)`, emitted at `unit.rs:496-508` where the
-emitted bodies are called; the cut, levels, taps, `UnitOut` seeds and the cycle check are unchanged and apply to the external as
-to `fft~`. Two additions the external needs and `fft~` did not:
+The unit-body-kind hook of `DESIGN-block-unit.md` 2.6 made concrete. `UnitClass` (`lower/unit.rs:96-100`) is `{ n_in, n_out,
+body: UnitBody }` with `UnitBody::Emitted(UnitBodyFn) | External | Region | Shift(i64)`, and `unit_class(patch, name)`
+(`unit.rs:105`) reads the patch's descriptor table. The body of an `External` unit is one call, `pdlang_ext_perform(inst)`,
+emitted where the emitted bodies are called; the cut, levels, taps, `UnitOut` seeds and the cycle check apply to the external as
+to `fft~`. The instance number of a box is its index among every external box of the patch in node order (`ext_boxes`, unit and
+control boxes alike), the number `UnitInst::ext_inst`, `QStmt::ExtCall::inst` and the init sequence read. `pdlang_init` runs
+`emit_init` (`lower/unit/ext.rs`): `pdlang_ext_start`, `pdlang_ext_set_heap` when the patch holds a control class (the sum of
+the instances' `heap_ctor + heap_msg`), `pdlang_ext_setup` per class, `pdlang_ext_new_floats` per box, then `pdlang_ext_dsp` per
+unit. Two additions the external needs and
+`fft~` did not:
 
 - **A unit with no signal outlet** (`avg~`, `peakamp~`) is never read by a tree, so the walk of `build_plan` never reaches it.
-  An external unit is a **sink unit**: always instantiated, its inputs fed in the segment of its level, called once per tick in
-  `pd_dsp_order`, and counted in `sinks` of the last segment's roots (its position among units follows `delay.rs`'s
-  `pd_order_src`, to which the ext classes are added, and the `pd_sigctl_src` skip of control sources that `params.rs:1041`
-  names: a signal object with a control outlet is not a control source).
-- **A unit that emits control messages from `perform`** (`avg~` does not; `peakamp~`'s `perform` calls `clock_delay`): see 2.7.
+  `bgm_feedback_close` (`lower/build.rs`) interns it as a **sink unit** whatever reads it: instantiated, its inlet fed in its
+  level's segment (the zero vector when nothing is connected), called once per tick, as Pd's DSP chain runs it; a segment that
+  holds an external runs its units in `delay::pd_dsp_order` (`unit.rs`), since no tree orders a sink.
+- **A unit that is also a call target** (mixed, 2.10: `avg~`'s `bang`, `peakamp~`'s clock and `ft1`) is a queue target only
+  when a message edge reaches it or its outlet is connected (`ext_q.rs` `is_pd_ext_target`); `ext_unit_inlets`
+  (`lower/unit/ext.rs`) leaves a bang and a message of a type the build cannot know (`[r x]`) as an edge into the box, a call
+  of its method, and turns a provable float into the inlet's constant signal as for any unit.
+- **A main inlet with a float method** (the descriptor's `methods` holds `float`: in Pd a float there is a call, not a
+  signal): `ext_unit_inlets` refuses any edge into inlet 0 of such a class that is not a signal ("the main inlet of `<class>`
+  has a float method, which a message would call, and the float method of a C external is not lowered yet"), and an edge
+  out of a control outlet of a unit class that only that float method sends from ("that outlet only sends from the float
+  method of `<class>`").
+- **A unit that emits control messages from `perform`** is not lowered (2.10, `ExtClass::kind`); a `perform` that sets a
+  clock (`peakamp~`) is 2.7's.
 
-A patch with a signal external takes the unit rules unchanged: the host call size `n % 64 == 0` until the staging queue lands,
-host messages at the tick start (section 3), no reblocked canvas around it (refused by name until the region unit exists), the DSP-loop
-check.
+A patch with a signal external takes the unit rules unchanged: a host call of any length (the staging of
+`docs/DESIGN-block-unit.md` 2.3), host messages at the tick start (section 3), the DSP-loop check; an external in a reblocked
+canvas is refused by the region's class rule (`region_signal_ok`), but `lrshift~`, which the region emits itself
+(`UnitBody::Shift`).
 
 ### 2.6 The control seam: the exact change
 
 In `crates/pdlang-control/src/control/queue.rs`:
 
 ```rust
-// QStmt, after Recur:
-/// Call method `method` of external instance `inst` ([`QueuePlan::exts`]) with the message's floats `args` (a bang has none).
-/// The shim's outlet calls re-enter the dispatch through [`QExtOut::proc`] depth first.
-ExtCall { inst: u32, method: u32, args: Vec<QV> },
-
-pub struct QueuePlan { ..., pub exts: Vec<QExt> }      // empty on every earlier plan: layout and IR unchanged
-
-pub struct QExt {
-    pub node: usize,                  // the patch node
-    pub class: String, pub setup: String, pub creation: Vec<QAtom>,   // constants
-    pub methods: Vec<QExtMethod>,     // { selector, shape: Vec<QShape> }, the resolved ones the patch calls
-    pub outs: Vec<QExtOut>,           // { outlet, shape: Vec<QShape>, proc: u32 }  one QProc per declared shape
-    pub clocks: u32, pub heap_msg: u32,
-}
-// QTarget gets: pub ext_clock: Option<(u32, u32)>   // (instance, clock): the target a clock's queue node runs
+ExtCall { inst: u32, method: u32, args: Vec<QV>, arms: Vec<QExtArm> },   // a QStmt
+pub struct QExtArm { pub outlet: u32, pub nfloats: u32, pub param: u32, pub body: Vec<QStmt> }
+pub struct QExt { pub node: usize, pub class: String, pub setup: String, pub creation: Vec<f64>,
+                  pub in_lets: String, pub out_lets: String, pub heap: u32 }
+pub struct QExtClock { pub inst: u32, pub clock: u32, pub cell: u32, pub target: u32 }   // 2.7
+// QueuePlan: pub exts: Vec<QExt>, pub ext_clocks: Vec<QExtClock>; both empty on a plan without an external
+pub const EXT_CLOCK_METHOD: u32 = 1 << 31;   // method - EXT_CLOCK_METHOD: a clock of the instance fires
+pub const EXT_INLET_METHOD: u32 = 1 << 30;   // method - EXT_INLET_METHOD: a write into that inlet (no method, no arms)
 ```
 
-`QueuePlan::capacity` (the queue-node count, `queue.rs:406`) gains one node per external clock and per `perform`-time outlet
-slot (2.7). The simulator arm is `send_inner`'s `if is_ext_box(n) { return self.ext_q(node, n, inlet, msg, out, depth); }`
-(`qsim.rs:1221`, after the `takes_sym_id` check), in a new `control/ext_q.rs`: it resolves the method, pushes
-`QStmt::ExtCall`, builds (once per outlet and shape) the shared `QProc` whose body is the downstream propagation the simulator
-already produces for a built-in object's outlet (`send` to each connection in Pd's order). The reference machine (`queue.rs`'s
-interpreter) takes an `ExtHost` trait object for `ExtCall` so unit tests run a scripted external without C. Lowering
-(`queue_gen.rs`): an `ExtCall` is a call of `pdlang_ext_call(frame{base, pctx, ts}, inst, method, argc, atoms)`; the callback
-table the init code stores holds the internal function `pdlang_q_ext_emit(base, pctx, ts, inst, outlet, shape, args...)`, a
-`switch` over `(inst, outlet, shape)` calling `pdlang_q_p<proc>` (`queue_gen.rs:54-100`). A function-pointer table is right
-here: the callee is an external's C, which cannot name an internal LLVM function.
+`ExtCall` carries the downstream of each connected outlet as an arm: the floats the external sends out of `outlet` are bound to
+the locals `param ..` (`nfloats` of them: one for a `c:float` outlet, N for `c:list<N>`) and `body` runs at once, depth first,
+as Pd's `outlet_float` does (`src/m_obj.c:601-610`). The arms are part of the statement, so every walker of a dispatch body (the
+delay bound, the cell analyses, the size count, the pending-slot count) sees what the external's outlets reach as it sees an
+`If` arm; the timing rules (Rule I / T / T4) do not walk arms, and `bounds::ext_arm_refusal` refuses a plan whose arm writes a
+cell or enqueues where one of them is consulted. Each arm is taken to run at most once per call. The arms run in the order the
+external sends. `QueuePlan::exts` holds the boxes in box order (2.5's numbering).
+
+The simulator side is `control/ext_q.rs`. `resolve_ext_msg` picks the method at build time with Pd's rules for a message the
+class has no exact method for (`src/m_class.c:298-415`): 0..=4 the class's bang / float / symbol / list / anything slot, `5 +
+i` the `i`-th entry of its method table; a bang into a class with a list method is the empty list, a float a one-atom list, a
+list of one float the float method when there is no list method. A message into an inlet past the first is a method call only
+where the inlet forwards a selector (`peakamp~`'s `ft1`: a float, or a list as its first float, calls `ft1`; a bang is
+dropped, as Pd's `inlet_wrong` drops it, minus the post); a `floatinlet_new` inlet (written `c:float`, the class's own `float`
+slot: `rdiv`'s right inlet) takes a float, or a list of one, as an `ExtCall` of `EXT_INLET_METHOD + k` with one argument and
+no arms (Pd's `floatinlet_class` `float` method, `*slot = f`, `src/m_obj.c:247-250`) and drops any other message as
+`inlet_wrong` does. Refused, naming the class: a message that is not a bang, a float, a list of floats or a class method with
+float arguments (`PD_EXT_MSG_REFUSAL`; also a list of two or more floats into the main inlet of a class with more than one
+inlet and no `list` method, which Pd's `obj_list` would spread over the inlets); a message into any other inlet
+(`PD_EXT_INLET_REFUSAL`); a feedback path from an outlet back into the same instance (`PD_EXT_REENTER_REFUSAL`: Pd recurses to
+its stack limit; the arms are generated with the instance marked busy); a call of more than 256 floats (2.2); a connected
+outlet that is neither `c:float` nor `c:list<N>` (`PD_EXT_OUTLET_REFUSAL`). A message with no method for it changes nothing
+(Pd posts `no method for ...`, pdlang does not). The reference machine (`queue.rs`'s interpreter) takes an `ExtHost`
+(`QueuePlan::run_ext`, `run_ext_ticks`) that answers a call with the messages the external sends, so a unit test runs a
+scripted external with no C (`ext_q_tests.rs`).
+
+Lowering (`lower/queue_gen/ext.rs`): an `ExtCall` is a call of `pdlang_ext_call_f(frame, outf, post, inst, method, argc,
+floats)`; `outf` and `post` are internal functions (`pdlang_q_xo<n>` per call site, `pdlang_q_xpost` per module) that read the
+frame (`base`, `pctx`, `ts`) and run the arm of `(outlet, argc)`, or hand the line to `pdlang_host_print` as a print labelled
+`pdlang_post` (`ext-post`). A function pointer is right here: the callee is an external's C, which cannot name an internal LLVM
+function.
 
 The files a statement change touches (`git grep -ln 'QStmt::StoreAt\|QE::CellAt' crates`): `lower/queue_gen.rs`,
 `control/{bounds,build_queue,qsim,queue,range,t4,text}.rs` and the test file `mtabrange_tests.rs`; with `QueuePlan`
@@ -541,28 +614,33 @@ fields, also `control.rs`, `lower/abi.rs`, `lower/build.rs`, `lower/queue_init.r
 Two contexts call `outlet_*` and `clock_*`: a message method or clock callback (**method context**, the queue is dispatching)
 and `perform` (**perform context**, inside a unit call).
 
-- **Method context.** `outlet_*` -> depth-first callback (1.2). `clock_delay(c, ms)` / `clock_set` / `clock_unset`: a queue node
-  of `QTarget { ext_clock: Some((inst, c)) }` is inserted at Pd time `cur + ms` (`cur` = the dispatched node's time), replacing a
-  pending node of the same clock (Pd's `clock_set` unsets first, `src/m_sched.c:88-95`); the node's body is
-  `ExtCall { method: clock c }`, which the shim runs as `clock->c_fn(owner)`. The node count is fixed (one per clock).
-- **Perform context.** `clock_delay(c, 0)` from `perform` is Pd's idiom for "emit after the DSP tick" (`peakamp~`; `tabplay~`
-  does the same, which pdlang already lowers: `build_pd_tabpdone_kernel`, `lower/queue_init.rs:2456-2480`: the clock is queued
-  at Pd's time `A`, the next tick start, in per-sample call order). The shim, seeing the `PERFORM` frame, calls the same
-  scheduling function with `A` as the time. An `outlet_*` called directly in `perform` is **scheduled, not run**: the
-  shim writes it as a queue node of the `(inst, outlet, shape)` target at time `A` through the `sched_out` entry of the
-  callback table (the way `env~` / `threshold~` queue their messages, `QEnv`, `queue.rs:321-340`). So a message from `perform`
-  is delivered at the next tick start, where Pd delivers it mid-tick (a deviation row: it matters only to a downstream signal
-  object that would read the new value later in the same tick). Per-instance cap `heap`-style: `emit_slots` nodes (default 8);
-  an overflow drops the message and posts once.
-- `clock_getlogicaltime` / `clock_gettimesince` read the queue's Pd time (the logical clock the queue keeps, `control::pd_tpt`).
+- **The clock.** Each `clock_new` of an instance is a `QExtClock` (`QueuePlan::ext_clocks`): one state cell (the pending
+  node's index plus one, 0 when the clock is not set), one dispatch target and two queue nodes of capacity (the running node
+  stays the head of the list while its callback sets the clock again). The target's body is `QStmt::ExtCall` with the method
+  `EXT_CLOCK_METHOD + clock`, whose arms are what the callback sends out of an outlet, so every walker of a body sees the
+  downstream as it does a method's; the IR runs it as `pdlang_ext_clock_fire_f`.
+- **The module owns the firing.** The shim only records what the external did to a clock (`clock_set` / `clock_delay` /
+  `clock_unset` mark it `touched`). After every `pdlang_ext_perform` of an instance with clocks (at Pd's tick end `A`) and after
+  every call or firing of one (at the dispatched node's time), the module asks `pdlang_ext_clock_take(inst, n)` (untouched,
+  unset, or the delay in Pd time units), and `ext_clock_sync` (`lower/queue_gen/ext.rs`) takes the clock's pending node off the
+  list (`pdlang_q_unlink`) and queues a new one with `pdlang_q_ins` at `time + delay`: Pd's `clock_set` and `clock_unset`
+  (`src/m_sched.c:88-95`), one function for both contexts. `pdlang_ext_set_systime` gives the shim the same logical time
+  before each entry, so `clock_getlogicaltime` and `clock_delay` read Pd's. A clock a `perform` sets with delay 0 is a node at
+  `A`: it runs at the next tick start before that tick's signal, ordered by time and then insertion among the other due nodes
+  (`tabplay~`'s done clock is queued the same way, `build_pd_tabpdone_kernel`). A host message at a clock's tick start runs
+  before the clock: `pdlang_q_ins_host` puts a host message before the equal-time nodes a signal-side clock queued.
+- **An outlet called from `perform`** is not built: a class whose descriptor says `emits_from_perform yes` is not lowered (its
+  load is an error, 2.10).
 
 ### 2.8 Build, link, header
 
-`externals/` (new directory): `shim/pdshim.c`, `include/m_pd.h` (Pd's, vendored with its licence), `src/<library>/<class>.c`
+`externals/`: `shim/pdshim.c`, `include/m_pd.h` (Pd's, vendored with its licence), `src/<library>/<class>.c`
 (vendored unmodified with licence and a `PROVENANCE` line: upstream path, commit, sha256), `descriptors/<class>.desc`,
 `build.sh`. `pdlang -c -emit-header` lists the setup symbols and the ext ABI version in the header (`driver/header.rs`);
 `examples/host-c/build.sh` is unchanged (`tone.pd` has no external) and the harness builds the classes it links itself
-(`harness/plibpd.py` `ext_link_objects`); a user's build is `externals/build.sh` (2.9).
+(`harness/plibpd.py` `ext_link_objects`: a class libpd.a also defines with libpd.a's own flags, `-O3 -ffast-math`, so both
+sides run the same code; any other with `EXT_LINKED_FLAGS`, IEEE `-O2`, as the oracle driver builds it, since a fast-math
+build may fold a NaN away); a user's build is `externals/build.sh` (2.9).
 
 ### 2.9 The built library, the header and what linking costs (measured)
 
