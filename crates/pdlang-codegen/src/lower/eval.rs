@@ -2913,6 +2913,8 @@ pub(super) use tabsig::TabW;
 #[cfg(test)]
 mod hvtabosc_tests;
 #[cfg(test)]
+mod hvtabplay_tests;
+#[cfg(test)]
 mod hvtabread_cycle164_tests;
 #[cfg(test)]
 mod hvtabwrite_cycle165_tests;

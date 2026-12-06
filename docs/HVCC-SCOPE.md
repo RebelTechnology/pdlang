@@ -75,7 +75,9 @@ writes; gated in `tests/cases/tabsighv.mk`, 35ea9b65:harness/evidence/hvtabwrite
 libs/pd/tabosc4~.pd builds it (a front-end split into the abstraction's `phasor~` and a reader of `phase * (n - 2)`
 with linear interpolation, `lower/eval/tabsig.rs` `expand_hv_tabosc`; over a table nothing writes or one top-level
 `tabwrite~` writes; the frequency as a message, a signal or a receive, the phase inlet; gated in `tests/cases/tabsighv.mk` by
-its `p192` rows, bit-identical to hvcc's own C natively; inf dB native and wasm when lowered). `bitsafe~` / `cyclone/bitsafe~`
+its `p192` rows, bit-identical to hvcc's own C natively; inf dB native and wasm when lowered); over a table control
+`tabwrite` boxes write on the run-time queue it reads the queue cells, as `tabread~` does, and so does `tabplay~`
+(`tests/cases/hvtabo.mk`: `tabosc4~` vs hvcc's C, `tabplay~` vs libpd). `bitsafe~` / `cyclone/bitsafe~`
 lower as their libs/cyclone/bitsafe~.pd body's one op, `__bitsafe~f` (`lower/resolve.rs` `cyclone_un`; hvcc mode only;
 gated by test_bitsafe and measured on the `5d0d5ee1:harness/testdata/bitsafe-cycle191/` probes, NaN / +-inf / denormal / after `/~ 0`, inf dB
 native and wasm). `popmenu` / `else/popmenu` lower as libs/else/popmenu.pd builds them (`inlet -> float 0 -> outlet`,
@@ -208,12 +210,14 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    place in its parent's order (`HvGraphs::before`; `tests/cases/tabsighv.mk` p358); beside a delay line inside a
    signal sub-patch too (docs/DESIGN-delay.md section 13; p359), but for a writer whose readers run after it and
    whose input reads a delay line while one of its readers feeds a delay-line object; a `set`, a second writer, an `@hv_table` and readers on both sides are
-   refused, each with its cause), and `tabosc4~` over the same tables (a `set`, a table a control object writes, a
+   refused, each with its cause), and `tabosc4~` over the same tables (a `set`, a table a control object other than
+   `tabwrite` writes, a table control `tabwrite` boxes write in a patch the run-time queue does not hold, a
    table of fewer than 2 points, a signal into the phase inlet and, as for `expr~`, a delay line inside a signal
    sub-patch in the same patch are refused, each with its cause). `tabplay~` is done as an
    hvcc-mode vanilla row (D124): hvcc mode reuses the pd modes' lowering (`q_tabplay_target`, `pd_tabplay`) over hvcc's
    own table rules, with a message into inlet 0 (`bang`, a float onset, `stop`) on the hvcc run-time queue plan
-   (`hv_tabw_queue_plan`) and its done outlet a control outlet as in Pd; it is judged against libpd in the compliance test
+   (`hv_tabw_queue_plan`) and its done outlet a control outlet as in Pd; over a table control `tabwrite` boxes write it
+   plays the hvcc queue's cells of the table (`tests/cases/hvtabo.mk`); it is judged against libpd in the compliance test
    suite (`tests/cases/tabsig.mk`, 12 rows, bit-identical but one at 133.36 dB), and its measured difference from hvcc and the six `p149` / `p150` rows hvcc mode does not pass
    are listed in `docs/DESIGN-compat.md`. B-OP7's `tabwrite~`
    loopers: the plib report in 35ea9b65:harness/evidence/hvtabwrite-cycle165/RESULTS.md section 4.
