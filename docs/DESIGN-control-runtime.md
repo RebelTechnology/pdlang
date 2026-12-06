@@ -5357,9 +5357,15 @@ iterations are not nested (`src/x_connective.c` :1235-1251 loop over `outlet_ban
     and 56, Karl with constant limits 112, the toggle 144 and 200, the `until` 168; the loop's evidence
     `cycle370-worker1-b54fmd2i/arm/`). 500 levels of 200 bytes are 100 KB, more than OWL2's whole patch region
     below its stack top (`owl2.ld`: `_estack` at `PATCHRAM` + 80K, the patch's code and data below it), so the
-    arm target is to cap the levels lower, with the same post and a `docs/DESIGN-compat.md` row (S5; S4 builds no
-    cap). hvcc mode builds the same procedure (S4h); hvcc's recursion is unbounded C recursion, so it is to take the
-    level cap with no post (a difference only where hvcc would overflow its stack).
+    arm target caps the levels lower, with the same post (built: `--max-message-depth=<n>`, 128 by default for
+    thumbv7em, the `message-depth` row of `docs/DESIGN-compat.md`). Measured again by the same method once S5's
+    counting was built (its count local and tests are more live values): 224 to 456 bytes a level (Karl 224-240,
+    Karl with constant limits 352, the toggle 256-456, the `until` 368, `msgloop-deept` 272), the same at 128 and
+    at 1000 (only the limit's constant differs); at 128 at most 64 levels (a level is at least two outlet calls),
+    so at most 64 x 456 B = 29 KB, and `msgloop-deept`'s 32 levels 8.7 KB (the loop's evidence
+    `cycle380-worker1-zbkufbrl/arm/`). hvcc mode builds the same procedure (S4h); hvcc's recursion is unbounded C
+    recursion, so it is to take the level cap with no post (a difference only where hvcc would overflow its stack;
+    not built: hvcc mode accepts `--max-message-depth` and ignores it).
 - **E (PolySequer): timing rules over a loop that writes cells.** The loop's count is a constant and its body
   schedules nothing, but it writes `[i]`'s cell, `random`'s seed and a table, and the timing rules were refused for
   every delay of the patch once any loop wrote any cell. Instead (built, S2): the cells a loop body writes (its
@@ -5540,10 +5546,15 @@ S4. Each is one task of about 100-150 Worker tool calls; the rows are a new `tes
   counter through a `[t b f f]` whose unconnected left outlet is called after each nested run: 252 posts, and the
   stored count 248 read back), `msgloop-deepn` (no stop: one post, the count 498) and `msgloop-subcnt` (hvcc's
   `poly.pd` count in a `[pd count]` sub-patch, a host count of 400 stopped at the limit, where its `inlet` and
-  `outlet` boxes move the stop by a step), `-libpd` / `-pdlang`: exact, trace line-exact vs libpd. Not built: the arm target's lower cap of 100.3 "Native stack" (500 levels of up to
-  200 bytes past OWL2's patch region): it needs the cap as a smaller limit on thumbv7em (the test's 1000 a
-  per-target constant the driver passes the control layer), its `docs/DESIGN-compat.md` row, and hvcc mode's cap
-  with no post. Evidence: the loop repo's `.10km/evidence/cycle375-worker1-lcdqukh6/`.
+  `outlet` boxes move the stop by a step), `-libpd` / `-pdlang`: exact, trace line-exact vs libpd. Evidence: the loop repo's `.10km/evidence/cycle375-worker1-lcdqukh6/`. The
+  limit is a build setting (built): `--max-message-depth=<n>`, 1..1000, a thread-local the public driver sets around
+  each build (`with_max_message_depth`, read by `QSim::outlet_guard`; `ControlPlan::build` carries it onto its own
+  thread), Pd's 1000 by default and 128 for thumbv7em (100.3 "Native stack"; the `message-depth` row of
+  `docs/DESIGN-compat.md`); at a lower limit the same rule stops the loop at that count (`stackiter_tests.rs`
+  `max_message_depth_moves_the_limit`, at 128 and 65), and the IR differs from the default's only in the test's
+  constant (`driver/msgdepth_tests.rs`). The render commands and `dev queue-diag` build at 1000. Not built: hvcc
+  mode's cap with no post (hvcc mode accepts the flag and ignores it). Evidence: the loop repo's
+  `.10km/evidence/cycle380-worker1-zbkufbrl/`.
 - **S6 `loopdiag`: the refusal texts of 100.5. Built.** The loop texts name the patch's boxes. `QSim::loop_refusal`
   (`QUEUE_LOOP_REFUSAL`, hvcc mode's unbounded re-entry: `` `+` (node 3): its output reaches it again through `f`
   (node 2) before it has finished, a synchronous message loop the run-time control queue cannot build ... ``) names

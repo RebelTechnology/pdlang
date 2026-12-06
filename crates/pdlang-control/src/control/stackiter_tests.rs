@@ -1,7 +1,8 @@
 //! Pd's limit on nested outlet calls (`STACKITER`, src/m_obj.c :357-387, :572-583) on the run-time queue's
 //! synchronous message loops in the pd modes (docs/DESIGN-control-runtime.md 100.3 "Pd's depth limit, exactly",
 //! 100.4 S5): the outlet call that would be an event's 1000th nested one sets Pd's `overflow`, and until the event's
-//! outermost outlet call returns every outlet call posts `error: stack overflow` and delivers nothing. Run on the
+//! outermost outlet call returns every outlet call posts `error: stack overflow` and delivers nothing; under
+//! `--max-message-depth=<n>` (`with_max_message_depth`) the same at the `n`-th. Run on the
 //! reference machine; the suite's rows `msgloop-deep` and `msgloop-deept` check the same patches' IR against libpd.
 use super::super::*;
 use crate::pdparse::CompatMode;
