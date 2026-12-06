@@ -5,9 +5,11 @@
 
 For each object it prints:
   * status     its row in docs/STATUS.md and docs/OBJECTS.md (support level, parity);
-  * source     the non-test Rust files that name it as a string ("lop~"), with the
-               line numbers of the first matches (a `"lop~" =>` match arm first);
-  * tests      the unit-test modules that mention it, with counts;
+  * source     the non-test Rust files under src/ and crates/*/src/ that name it as a
+               string ("lop~"), with the line numbers of the first matches (a
+               `"lop~" =>` match arm first);
+  * tests      the unit-test modules (`*_tests.rs`, `tests.rs`) under the same dirs
+               that mention it, with counts;
   * corpus     how many rows of corpus.txt use a patch that contains
                the object, and how many patches of hvcc mode's expected refusals
                (tests/patches/hvrefused/) contain it;
@@ -20,7 +22,8 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SRC = ROOT / "src"
+# The root crate's `src/` and each workspace member's `crates/<crate>/src/`.
+SRC_DIRS = [ROOT / "src"] + sorted(p for p in (ROOT / "crates").glob("*/src") if p.is_dir())
 
 
 def rel(p):
@@ -39,7 +42,7 @@ def source_hits(obj):
     quoted = f'"{obj}"'
     arm = re.compile(re.escape(quoted) + r"\s*(\||=>)")
     src, tests = [], []
-    for p in sorted(SRC.rglob("*.rs")):
+    for p in sorted(f for d in SRC_DIRS for f in d.rglob("*.rs")):
         lines = p.read_text(errors="replace").splitlines()
         nums = [i + 1 for i, ln in enumerate(lines) if quoted in ln]
         if not nums:
@@ -116,7 +119,7 @@ def report(obj):
     if len(src) > 8:
         print(f"source   ... {len(src) - 8} more files")
     if not src:
-        print(f'source   (no "{obj}" string in src)')
+        print(f'source   (no "{obj}" string in src/ or crates/*/src/)')
     if tests:
         shown = ", ".join(f"{p.rsplit('/', 1)[-1]} {n}" for n, p in tests[:6])
         print(f"tests    {shown}{f', +{len(tests) - 6} more' if len(tests) > 6 else ''}")
