@@ -1,4 +1,4 @@
-//! Judge 145: the timed plan's delivery sample. A patch whose control goes
+//! The timed plan's delivery sample. A patch whose control goes
 //! through the timed plan (here: an idle `snapshot~` on the `sig~`, `control::timed::has_sigctl`) delivers each event
 //! in libpd and pdlang mode at the start of the 64-sample tick that holds its Pd time (Pd's tick rule,
 //! `m_sched.c` `sched_tick`), and in hvcc mode at hvcc's own sample `(u32)(ms * sr / 1000)`, mid-tick.

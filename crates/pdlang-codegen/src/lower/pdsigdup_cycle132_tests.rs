@@ -1,4 +1,4 @@
-//! Pdref causes B and C: under `-fcompat=libpd` / `pdlang`, a duplicate `s~` / `catch~`
+//! Under `-fcompat=libpd` / `pdlang`, a duplicate `s~` / `catch~`
 //! name binds the first-created object (`ReadKind::Zero` for the reads left with nothing), and a signal fan-in is
 //! summed in Pd's DSP chain order (newest-created source first). hvcc mode keeps hvcc's rules. Results:
 //! `crates/pdlang-codegen/testdata/pdsigdup-cycle132/`.

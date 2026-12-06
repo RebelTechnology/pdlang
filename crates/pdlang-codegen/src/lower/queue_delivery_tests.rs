@@ -136,7 +136,7 @@ fn jit_equals_reference_across_partitions_and_rates() {
     assert_eq!(run(&m, 48000.0, 4801, &[64]).len(), 2);
 }
 
-/// The run-time binops / unops this cycle adds (mod % div << >> & | && || atan2, abs sin exp
+/// The run-time binops / unops (mod % div << >> & | && || atan2, abs sin exp
 /// log sqrt wrap ...): the JIT's IR equals the reference machine (`control::rt_binop` / `rt_unop`) for every
 /// host partition and two sample rates, on the cycle's own probes (each value a run-time counter).
 #[test]

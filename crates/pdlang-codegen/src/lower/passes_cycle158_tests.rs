@@ -2,7 +2,7 @@
 //! (`build::front_end_passes`). Its output equals the three chains it replaced (copied below verbatim from
 //! master f91522b6: `build_graph_module`'s, `queue_diag`'s and `queue_census`'s) on every loadable patch of
 //! harness/corpus.txt in all three modes, warnings included; the queue chains differ only on a `switch~` patch
-//! in a pd mode (they run `lower_switches` as the graph walk does). Plus a measurement:
+//! in a pd mode (they run `lower_switches` as the graph walk does). Plus the D1c measurement (docs/ARCHITECTURE.md):
 //! `control::lower_hv_init` on its own output, and on the chain's output, is a no-op. The hvcc-mode `tabosc4~`
 //! split (`expand_hv_tabosc`, added to the list later, after the checks) is added to the copies at its place.
 use super::*;

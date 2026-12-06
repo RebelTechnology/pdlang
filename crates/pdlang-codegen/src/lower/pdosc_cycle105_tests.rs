@@ -215,7 +215,7 @@ fn hvcc_mode_ir_has_no_table_and_the_default_has_it() {
     let osc = to_dac(&["osc~ 440", "dac~"], &[(0, 1)]);
     let cos = to_dac(&["phasor~ 110", "cos~", "dac~"], &[(0, 1), (1, 2)]);
     for text in [&osc, &cos] {
-        // The default is pdlang now, a vanilla-Pd mode, so the default carries Pd's
+        // The default is pdlang, a vanilla-Pd mode, so the default carries Pd's
         // table and hvcc mode does not. pdlang's osc~ is the 1-word deviation
         // (osc-1word), so only the cos~ patch's pdlang IR is libpd's.
         let p = pdparse::parse_patch(text).unwrap();
@@ -340,7 +340,7 @@ fn pd_mode_message_osc_reads_the_table() {
 }
 
 /// A frequency set after a `del` on the static schedule (`loadbang -> [f0( -> osc~`,
-/// `loadbang -> del 13.3 -> [f1( -> osc~`, judge probe j105c's shape): Pd delivers the clock
+/// `loadbang -> del 13.3 -> [f1( -> osc~`, probe j105c's shape): Pd delivers the clock
 /// before the DSP block it falls in (block `floor(t / 64)`), and the phase carries on (no reset).
 /// Bit-identical to Pd over 1 s.
 #[test]

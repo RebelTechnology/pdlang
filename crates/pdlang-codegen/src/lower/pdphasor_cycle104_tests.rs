@@ -149,7 +149,7 @@ const CASES: &[(f32, f64)] = &[
 fn compat_value_parses() {
     assert_eq!(CompatMode::parse("libpd"), Some(CompatMode::Libpd));
     assert_eq!(CompatMode::parse("hvcc"), Some(CompatMode::Hvcc));
-    // `pd` was renamed `libpd`.
+    // `pd` is not a mode name (the mode is `libpd`).
     assert_eq!(CompatMode::parse("pd"), None);
     assert_eq!(CompatMode::parse("Pd"), None);
     assert_eq!(CompatMode::parse(""), None);
