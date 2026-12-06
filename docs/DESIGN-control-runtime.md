@@ -992,9 +992,9 @@ WARNING_EMPTY_OBJECT (PdParser.py). An empty object with no connection now count
 too").** A top-level `inlet~` / `outlet~` (PdGraph.validate_configuration, ERROR_NO_TOPLEVEL_SIGNAL_LETS); two
 extern receivers of one kind (`r <name> @hv_param` input parameter, `@hv_event` input event) whose names are
 equal upper-cased (compiler.py check_extern_name_conflicts); a trigger cast other than `a b f s`
-(PdTriggerObject, ERROR_TRIGGER_ABFS; pdlang's `s` refusal keeps its pre-cycle-47 text, since hvcc has `s`). The
-dac~-less branch of `build_graph_module` now reports such a diagnostic instead of "patch has no dac~ node" (a lone
-`t f 1 2 b a e`). `pack s f` already named ERROR_PACK_FLOAT_ARGUMENTS (cycle 43).
+(PdTriggerObject, ERROR_TRIGGER_ABFS; pdlang's `s` refusal keeps its pre-cycle-47 text, since hvcc has `s`). A
+dac~-less patch reports such a diagnostic like any other (a lone `t f 1 2 b a e`): the lowering has no dac~-less
+refusal of its own (docs/STATE-ABI.md, "No dac~"). `pack s f` already named ERROR_PACK_FLOAT_ARGUMENTS (cycle 43).
 
 **The expect-* vectors (`tests/cases/ctlvec.mk`).** hvcc's `_test_control_patch_expect_error` / `_expect_warning`
 run only hvcc's generation (base_control.py:59-82). In the compliance suite an expect-error vector is a `refused` row:
@@ -1505,8 +1505,8 @@ written by hand. `s <name> @hv_param` with `<name>` in `MIDI_OUT_SENDS` becomes 
 the pack's float count, else refused), emitted before the bus receivers of the name; the reference machine records it in
 the same trace as prints (label `HOST_SEND_LABEL` + hash). Codegen: a stack `[n x float]` + `call @pdlang_host_send(ctx,
 hash, ts, arr, n)`, the import declared on first use. A dac~-less patch whose only output is host sends renders silence
-(`plan_prints` counts them); a dac~-less MIDI patch that fails its plan now reports the control diagnostic instead of
-"patch has no dac~ node" (rc unchanged; r55_01/03/04 are such patches).
+like any dac~-less patch; a dac~-less MIDI patch that fails its plan reports the control diagnostic (r55_01/03/04 are
+such patches).
 
 **Measured** (`35ea9b65:harness/evidence/midiout-cycle55.txt`). hvcc's own build: hvN = hvE = G on all 13 non-skipped vectors
 (`logs/hvcc_oracle_midi_out.log`). pdlang: all 13 MATCH natG natH wasmG wasmE wasmH + ARM link (`targets-match.txt`), on

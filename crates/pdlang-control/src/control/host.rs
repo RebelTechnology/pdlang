@@ -1074,7 +1074,7 @@ pub(crate) fn is_midi_out_obj(n: &Node) -> bool {
 }
 
 /// Cycle 89 (B99 (c)): does `patch` hold a user `s __hv_<x>out @hv_param` (a host output call, with or without a MIDI
-/// output object)? A dac~-less patch with one reports the control diagnostic, not "patch has no dac~ node".
+/// output object)?
 pub fn has_midi_out_send(patch: &Patch) -> bool {
     patch.nodes.iter().any(|n| host_send_of(n).is_some())
 }

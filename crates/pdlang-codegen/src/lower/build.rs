@@ -784,9 +784,8 @@ struct BgmFilt<'a, 'ctx> {
     one: FloatValue<'ctx>,
 }
 
-// Cycle 39: a patch with a `print` op may have no dac~ (hvcc's control tests:
-// test-print.pd); it renders silent stereo. Every other dac~-less patch keeps
-// the historical error, decided BEFORE the control plan so no diagnostic moves.
+/// Whether the control plan has an output of its own (a print, a host send, a displayed GUI value, a `threshold~`
+/// bang into a print): a `dac~` with no connected inlet is refused only when it has none.
 fn bgm_plan_prints(p: &Option<ControlPlan>) -> bool {
     p.as_ref()
         .map(|c| {
@@ -810,36 +809,27 @@ fn bgm_plan_prints(p: &Option<ControlPlan>) -> bool {
         .unwrap_or(false)
 }
 
-/// Phase 1: the non-finite argument refusal, then the dac~ and, for a dac~-less patch, the refusal unless it prints
-/// or is control only.
+/// Phase 1: the non-finite argument refusal, then the dac~. A dac~-less patch lowers as Pd runs it: its signal
+/// objects reach no output, so both channels render silence, and its control part (prints, host sends, MIDI) runs as
+/// usual; whatever refuses it (the control plan, the signal lowering) reports its own located text later.
 fn bgm_dac(patch: &Patch) -> Result<Option<&pdparse::Node>, String> {
     // Cycle 40 (B34): `inf` / `nan` creation-arg text is refused first.
     pdlang_front::pdparse::check_nonfinite_args(patch)?;
     let dac = patch.nodes.iter().find(|n| n.name == "dac~");
-    if dac.is_none() {
-        // A dac~-less patch that contains a `print` object reports its control
-        // diagnostic (the reason it cannot print); any other keeps the old text.
-        let has_print_obj = patch.nodes.iter().any(|n| n.name == "print")
-            // Cycle 55: a MIDI patch (hvcc's test_midi_out vectors have no dac~ and no print) reports
-            // its control diagnostic too, not "patch has no dac~ node".
-            || patch
-                .nodes
-                .iter()
-                .any(pdlang_control::control::is_midi_obj)
-            // Cycle 89 (B99 (c)): so does a patch whose only MIDI object is a user `s __hv_<x>out @hv_param`.
-            || pdlang_control::control::has_midi_out_send(patch)
-            // Cycle 58: so does a patch with a host parameter (an extern receive / send).
-            || pdlang_control::control::has_host_param(patch);
-        // Cycle 40: a dac~-less patch made ONLY of lowered control objects
-        // (hvcc's test-empty_patch / test-hanging_binop: no dac~, no print op)
-        // renders silent stereo too (docs/STATE-ABI.md).
-        match ControlPlan::build(patch) {
-            Ok(ref p) if bgm_plan_prints(p) || pdlang_control::control::is_control_only(patch) => {}
-            Err(e) if has_print_obj => return Err(e),
-            // Cycle 47: a shape hvcc rejects too (its expect-error vectors, e.g.
-            // test_trigger_invalid_args: a lone `t f 1 2 b a e`) names its cause.
-            Err(e) if e.contains(pdlang_control::control::HVCC_REJECTS) => return Err(e),
-            _ => return Err("patch has no dac~ node".to_string()),
+    // hvcc mode: only the run-time queue builds `bang~` (control/plan.rs `hv_bang_entry`); when the queue refuses
+    // the patch, the static schedule's plan holds no `bang~` at all, so a dac~-less patch whose only event source is
+    // a `bang~` would compile to a module that never fires it. Such a patch reports the queue's refusal instead.
+    if dac.is_none()
+        && !patch.compat.follows_pd()
+        && patch
+            .nodes
+            .iter()
+            .any(|n| n.kind == pdparse::NodeKind::Object && n.name == "bang~")
+    {
+        if let Ok(p) = ControlPlan::build(patch) {
+            if p.is_none_or(|p| p.queue.is_none()) {
+                pdlang_control::control::build_queue(patch)?;
+            }
         }
     }
     Ok(dac)

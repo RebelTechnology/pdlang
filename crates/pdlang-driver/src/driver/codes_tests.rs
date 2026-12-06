@@ -44,7 +44,8 @@ const SAMPLES: &[(&str, &str)] = &[
     ("message-into-signal", "message edge from `msg` (object 6) into the signal-only object `abs~` (object 0) inlet 0: a message edge into a signal-only object is not supported"),
     ("signal-into-control", "a signal -> control edge: `pd~` (object 4) outlet 0 -> `print` (object 5) inlet 0"),
     ("io-channel", "adc~ (object 0) channel 0 is outside 1..64"),
-    ("no-output", "patch has no dac~ node"),
+    ("no-output", "dac~ (object 3) has no connected inlet"),
+    ("no-output", "no `dac~` of the patch (objects 0, 1) has a connected inlet"),
     ("runtime-value", "`threshold~` (object 1): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events"),
     ("hvcc-graph", "rmstodb~ (object 0) has no signal into inlet 0: hvcc's zero-buffer input to its `__log2~f` chain (logf(+0) = -inf) is not verified in pdlang"),
     ("symbol-value", "`pack` (object 0): a symbol message into `pack` is not modelled by the static loadbang schedule"),
@@ -270,7 +271,8 @@ fn warnings_and_command_line_errors_print_as_before() {
 fn a_diagnostic_with_another_code_keeps_it() {
     let d = super::diag::Diagnostic::error("p.pd", "unknown-class", "unknown object class 'oscc~'");
     assert_eq!(codes::assign(d).code, "unknown-class");
-    let d = super::diag::Diagnostic::error("p.pd", "lowering", "patch has no dac~ node");
+    let d =
+        super::diag::Diagnostic::error("p.pd", "lowering", "dac~ (node 3) has no connected inlet");
     assert_eq!(codes::assign(d).code, "no-output");
     let d = super::diag::Diagnostic::error("p.pd", "refused", "something no rule names");
     assert_eq!(codes::assign(d).code, FALLBACK);

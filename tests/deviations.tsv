@@ -557,12 +557,6 @@ ptf_unterm-pdlang	refused	a `text fromlist` list whose last line has no `;` or `
 hvsignal-test-biquad-hvcc	refused	hvcc's test patch names `biquad 5`, a class neither hvcc (ERROR_UNKNOWN_OBJECT) nor Pd (only `biquad~`) has; every mode refuses the unknown class	src/d_filter.c:488 at f009fd8d
 hvsignal-test-biquad-libpd	refused	hvcc's test patch names `biquad 5`, a class neither hvcc (ERROR_UNKNOWN_OBJECT) nor Pd (only `biquad~`) has; every mode refuses the unknown class	src/d_filter.c:488 at f009fd8d
 hvsignal-test-biquad-pdlang	refused	hvcc's test patch names `biquad 5`, a class neither hvcc (ERROR_UNKNOWN_OBJECT) nor Pd (only `biquad~`) has; every mode refuses the unknown class	src/d_filter.c:488 at f009fd8d
-hvsignal-test-clip-hvcc	refused	a patch with no `dac~` and no control output (`sig~ -> clip~` only) has nothing to observe; pdlang builds no module for it, where Pd runs it silent	crates/pdlang-codegen/src/lower/build.rs
-hvsignal-test-clip-libpd	refused	a patch with no `dac~` and no control output (`sig~ -> clip~` only) has nothing to observe; pdlang builds no module for it, where Pd runs it silent	crates/pdlang-codegen/src/lower/build.rs
-hvsignal-test-clip-pdlang	refused	a patch with no `dac~` and no control output (`sig~ -> clip~` only) has nothing to observe; pdlang builds no module for it, where Pd runs it silent	crates/pdlang-codegen/src/lower/build.rs
-hvsignal-test-tabwrite-hvcc	refused	a patch with no `dac~` and no control output (`sig~ -> tabwrite~` into a table nothing reads) has nothing to observe; pdlang builds no module for it, where Pd runs it silent	crates/pdlang-codegen/src/lower/build.rs
-hvsignal-test-tabwrite-libpd	refused	a patch with no `dac~` and no control output (`sig~ -> tabwrite~` into a table nothing reads) has nothing to observe; pdlang builds no module for it, where Pd runs it silent	crates/pdlang-codegen/src/lower/build.rs
-hvsignal-test-tabwrite-pdlang	refused	a patch with no `dac~` and no control output (`sig~ -> tabwrite~` into a table nothing reads) has nothing to observe; pdlang builds no module for it, where Pd runs it silent	crates/pdlang-codegen/src/lower/build.rs
 hvsignal-test-vd-libpd	trace-except	`vd~ name` reads a delay line no `delwrite~` writes (the patch's `table del-name` is a table, not a delay line); Pd posts "delread4~: name: no such delwrite~" to its console and reads silence, pdlang posts nothing, the audio matches	src/d_delay.c:423 at f009fd8d
 hvsignal-test-vd-pdlang	trace-except	`vd~ name` reads a delay line no `delwrite~` writes (the patch's `table del-name` is a table, not a delay line); Pd posts "delread4~: name: no such delwrite~" to its console and reads silence, pdlang posts nothing, the audio matches	src/d_delay.c:423 at f009fd8d
 jp_root-libpd	trace-value	`[f $0]` prints pdlang's `$0` numbers (Pd's count from the root canvas 1001), Pd's plus a constant (1003 for the root in the suite's libpd host), so the numbers compare within 0.3 %; the order and every other atom exactly	docs/DESIGN-compat.md (`$0`), src/g_canvas.c:273 at f009fd8d
@@ -1719,6 +1713,12 @@ fbat-f70_phs14-pdlang	refused	the forms batches' probe f70_phs14 (`phasor~ 440`)
 fbat-f70_phs14-hvcc	refused	the forms batches' probe f70_phs14 (`phasor~ 440`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f83_tr11-libpd	trace-except	Pd posts "<class>: no method for '<selector>'" for a message the box has no method for, which it ignores; pdlang ignores it with no post; the print lines match	src/m_class.c:300 at f009fd8d
 fbat-f83_tr11-pdlang	trace-except	Pd posts "<class>: no method for '<selector>'" for a message the box has no method for, which it ignores; pdlang ignores it with no post; the print lines match	src/m_class.c:300 at f009fd8d
+fbat-f71_ln16-libpd	trace-except	Pd posts "line: no method for 'symbol'" for the `symbol foo` the loadbang sends, which it ignores; pdlang ignores it with no post; the patch has no `dac~`, so both render silence and print nothing	src/m_class.c:300 at f009fd8d
+fbat-f71_ln16-pdlang	trace-except	Pd posts "line: no method for 'symbol'" for the `symbol foo` the loadbang sends, which it ignores; pdlang ignores it with no post; the patch has no `dac~`, so both render silence and print nothing	src/m_class.c:300 at f009fd8d
+fbat-f87_ct24-libpd	trace-except	Pd posts "ctlout: no method for 'foo'" for the `foo` the loadbang sends, which it ignores; pdlang ignores it with no post; the patch has no `dac~`, so both render silence and send no MIDI	src/m_class.c:300 at f009fd8d
+fbat-f87_ct24-pdlang	trace-except	Pd posts "ctlout: no method for 'foo'" for the `foo` the loadbang sends, which it ignores; pdlang ignores it with no post; the patch has no `dac~`, so both render silence and send no MIDI	src/m_class.c:300 at f009fd8d
+fbat-f83_sn17-libpd	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for the wire into `snapshot~`'s missing inlet 1, and drops the wire; pdlang drops it with no post; the patch has no `dac~`, so both render silence and print nothing	src/g_editor.c:4618 at f009fd8d
+fbat-f83_sn17-pdlang	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for the wire into `snapshot~`'s missing inlet 1, and drops the wire; pdlang drops it with no post; the patch has no `dac~`, so both render silence and print nothing	src/g_editor.c:4618 at f009fd8d
 fbat-f72_pi12-libpd	refused	the forms batches' probe f72_pi12 (`pipe foo`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f72_pi12-pdlang	refused	the forms batches' probe f72_pi12 (`pipe foo`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f72_pi12-hvcc	refused	the forms batches' probe f72_pi12 (`pipe foo`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
@@ -1804,8 +1804,6 @@ fbat-f81_bq09-hvcc	refused	the forms batches' probe f81_bq09 (`biquad~ foo`): hv
 fbat-f70_lop10-libpd	refused	the forms batches' probe f70_lop10 (`lop~ foo`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f70_lop10-pdlang	refused	the forms batches' probe f70_lop10 (`lop~ foo`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f70_lop10-hvcc	refused	the forms batches' probe f70_lop10 (`lop~ foo`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
-fbat-f71_ln16-libpd	refused	the forms batches' probe f71_ln16 (`line`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
-fbat-f71_ln16-pdlang	refused	the forms batches' probe f71_ln16 (`line`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f72_hp11-libpd	refused	the forms batches' probe f72_hp11 (`hip~ foo`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f72_hp11-pdlang	refused	the forms batches' probe f72_hp11 (`hip~ foo`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f72_hp11-hvcc	refused	the forms batches' probe f72_hp11 (`hip~ foo`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
@@ -1868,12 +1866,8 @@ fbat-f81_cp07-hvcc	refused	the forms batches' probe f81_cp07 (`cpole~`): hvcc mo
 fbat-f83_da14-libpd	refused	the forms batches' probe f83_da14 (`dac~`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f83_da14-pdlang	refused	the forms batches' probe f83_da14 (`dac~`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f83_da14-hvcc	refused	the forms batches' probe f83_da14 (`dac~`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
-fbat-f83_sn05-libpd	refused	the forms batches' probe f83_sn05 (`sig~ 1`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
-fbat-f83_sn05-pdlang	refused	the forms batches' probe f83_sn05 (`sig~ 1`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f83_sn16-libpd	refused	the forms batches' probe f83_sn16 (`sig~ 1`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f83_sn16-pdlang	refused	the forms batches' probe f83_sn16 (`sig~ 1`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
-fbat-f83_sn17-libpd	refused	the forms batches' probe f83_sn17 (`sig~ 1`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
-fbat-f83_sn17-pdlang	refused	the forms batches' probe f83_sn17 (`sig~ 1`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f83_sn17-hvcc	refused	the forms batches' probe f83_sn17 (`sig~ 1`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f83_tb05-libpd	refused	the forms batches' probe f83_tb05 (`table t -5`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f83_tb05-pdlang	refused	the forms batches' probe f83_tb05 (`table t -5`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
@@ -1900,8 +1894,6 @@ fbat-f85_lx08-hvcc	refused	the forms batches' probe f85_lx08 (`list split`): hvc
 fbat-f86_bd21-libpd	refused	the forms batches' probe f86_bd21 (`bendin`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f86_bd21-pdlang	refused	the forms batches' probe f86_bd21 (`bendin`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f86_bd21-hvcc	refused	the forms batches' probe f86_bd21 (`bendin`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
-fbat-f87_ct24-libpd	refused	the forms batches' probe f87_ct24 (`ctlout`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
-fbat-f87_ct24-pdlang	refused	the forms batches' probe f87_ct24 (`ctlout`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f87_ct24-hvcc	refused	the forms batches' probe f87_ct24 (`ctlout`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f87_no25-libpd	trace-except	Pd posts "inlet: expected 'float' but got 'foo'" for the symbol into noteout's velocity inlet and keeps the velocity; pdlang drops the symbol with no post; both send the note 60 0 0 (the host's --sends trace, not this family's)	src/m_obj.c inlet_wrong at f009fd8d
 fbat-f87_no25-pdlang	trace-except	Pd posts "inlet: expected 'float' but got 'foo'" for the symbol into noteout's velocity inlet and keeps the velocity; pdlang drops the symbol with no post; both send the note 60 0 0 (the host's --sends trace, not this family's)	src/m_obj.c inlet_wrong at f009fd8d

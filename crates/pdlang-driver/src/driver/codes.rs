@@ -281,11 +281,7 @@ pub(crate) const RULES: &[Rule] = &[
     },
     Rule {
         code: "no-output",
-        texts: &[
-            "patch has no dac~ node",
-            "has no connected inlet",
-            "has a connected inlet",
-        ],
+        texts: &["has no connected inlet", "has a connected inlet"],
     },
     Rule {
         code: "runtime-value",

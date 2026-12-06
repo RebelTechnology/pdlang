@@ -32,7 +32,7 @@ is in [OBJECTS.md](OBJECTS.md).
 | `bad-connection` | A connection into an inlet or from an outlet the box does not have, or a box connected to itself. | Delete the connection or connect another inlet. |
 | `signal-into-control` | A signal outlet is connected to an inlet that takes messages, or control reads a signal where the mode does not lower it. | Convert the signal with `snapshot~` or `env~` first, or remove the connection. |
 | `toplevel-lets` | An `inlet~` / `outlet~` on the top-level patch, which no parent patch feeds or reads. | Use `adc~` / `dac~` on the top level. |
-| `no-output` | The patch has no `dac~`, or no `dac~` inlet is connected: it makes no sound. | Connect the signal to a `dac~`. |
+| `no-output` | The patch's `dac~` objects have no connected inlet and nothing else of the patch reaches the host (no print, host send or MIDI): it makes no sound. A patch with no `dac~` at all compiles and renders silence, as Pd runs it, unless something else refuses it (that refusal names its box). | Connect the signal to a `dac~`. |
 | `io-channel` | A `dac~` / `adc~` channel outside the channels pdlang builds, a channel that is not an integer, or two inlets onto one channel. | Use channels 1 and 2, as integers, one inlet each. |
 
 ## Arguments and messages
