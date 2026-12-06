@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 380
+Last updated: cycle 381
 
 ## Legend
 
@@ -283,6 +283,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | hvcc mode: `midiout` passes any float list or bang to the host hook unconverted; its port goes to `__hv_midioutport` at init | PASS |
 | hvcc mode: `bang~` ignores its creation arguments as hvcc's libs/pd/bang~.pd does; a queue refusal of a `bang~` patch is the patch's error | PASS |
 | The pd modes' MIDI outputs truncate and clamp each value as Pd (libpd's hooks); `midiout` sends each float atom with its port, skips symbol atoms | PASS |
+| The pd modes' `midiout` posts Pd's errors: `no method for` an unknown selector, `inlet_wrong` for a bang / symbol into its port (kept) | PASS |
 | A user `[s __hv_<x>out @hv_param]` of a float list reaches the host hook whole (the hook reads its first floats) | PASS |
 | Queue `snapshot~`s in nested sub-patches deliver in hvcc's per-graph order (control outlets are leaves) | PASS |
 | A signal-fed `phasor~` frequency on the run-time queue | PASS |
@@ -350,7 +351,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabwrite~` in hvcc mode: `set`, two writers, readers on both sides, control `tabread`, `@hv_table`, a delay-fed writer's reader into a delay line | refused |
 | A control `tabwrite` / `tabread` of a table declared in another canvas (sub-patch, abstraction, top) in hvcc mode: one table by name, as hvcc | PASS |
 | `tabosc4~` as libs/pd's graph: hvcc's phasor (message, signal or receive), phase × (n − 2), floor, linear and fused | PASS |
-| `tabosc4~` in hvcc mode: `set`, a control-written table, fewer than 2 points, a signal phase, a signal beside a message | refused |
+| `tabosc4~` `tabplay~` in hvcc mode over a table only control `tabwrite` boxes write, on the run-time queue: its cells, as hvcc | PASS |
+| `tabosc4~` in hvcc mode: `set`, an `array set` / `soundfiler` or static-route-only writer, < 2 points, a signal phase, a signal beside a message | refused |
 
 ## Vanilla Pd behaviours (`-fcompat=libpd` / `pdlang`)
 
