@@ -1,5 +1,0 @@
-[@ 0.021] print: E
-[@ 10.000] print: C
-[@ 10.000] print: B
-[@ 10.000] print: A
-[@ 10.000] print: D

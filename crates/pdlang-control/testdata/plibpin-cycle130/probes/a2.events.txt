@@ -1,4 +1,0 @@
-0 float up 1
-1024 bang pin
-2048 float up 0.5
-3072 float pin 0

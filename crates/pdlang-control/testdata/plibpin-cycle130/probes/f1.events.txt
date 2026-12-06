@@ -1,6 +1,0 @@
-0 float pin 5
-0 float pin2 5
-64 float pin2 3
-128 bang pin3
-192 float pin3 2
-256 bang pin3
