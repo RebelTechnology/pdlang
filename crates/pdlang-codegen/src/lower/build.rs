@@ -3551,7 +3551,8 @@ fn bgm_filt_tab<'ctx>(
                 .node(lops_order[i].0)
                 .expect("fexpr~ slot node exists (interned by resolve_pd_fexpr)");
             let fb = sigexpr::pd_fexpr_box(node).expect("fexpr~ box checked by resolve");
-            let w = fb.words();
+            // With a lowered method, one more word: the `clear` count last applied (`sigexpr::FxMeth`).
+            let w = sigexpr::pd_fexpr_slot_words(patch, node.index, &fb);
             let base = st.alloc_array(&builder, i32t, &format!("pdfexpr{}_st", i), w);
             builder
                 .build_memset(

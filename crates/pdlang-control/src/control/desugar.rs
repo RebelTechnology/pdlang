@@ -593,8 +593,9 @@ pub(crate) const SIGMETH_TAG: &str = "__sigmeth";
 /// `clear` of `rpole~` `rzero~` `rzero_rev~` (`src/d_filter.c` 643 715 788) and `cpole~` `czero~` `czero_rev~`
 /// (881 971 1063), `samphold~`'s `set` and `reset` (570 572), `bp~`'s `ft1` / `ft2` (370 372), `vcf~`'s `ft1`
 /// (`src/d_osc.c` 362), `hip~`'s `ft1` and `clear` (`src/d_filter.c` 134 136), `lop~`'s `clear` (239), and the
-/// `ft1` (the phase) of `osc~` and `phasor~` (`src/d_osc.c` 284 132). Each is (the class's Pd inlets, its carriers,
-/// the method names).
+/// `ft1` (the phase) of `osc~` and `phasor~` (`src/d_osc.c` 284 132), and `fexpr~`'s `stop`, `start` and `clear`
+/// (`src/x_vexp_if.c` 657 665 788; its inlet count is its largest `$x`, [`fexpr_meth_box`] the boxes lowered). Each
+/// is (the class's Pd inlets, its carriers, the method names).
 fn sigmeth_class(n: &Node) -> Option<(usize, usize, &'static [&'static str])> {
     if n.kind != NodeKind::Object {
         return None;
@@ -612,8 +613,26 @@ fn sigmeth_class(n: &Node) -> Option<(usize, usize, &'static [&'static str])> {
         "biquad~" => (1, 3, &["set", "clear"]),
         "slop~" => (6, 2, &["set"]),
         "noise~" => (1, 2, &["seed"]),
+        "fexpr~" => (
+            pdlang_front::expr::boxes::pd_fexpr_box(n).ok()?.inlets,
+            2,
+            &["stop", "start", "clear"],
+        ),
         _ => return None,
     })
+}
+
+/// The method a message box sends into an `fexpr~`'s left inlet when pdlang lowers it there: a box holding just
+/// `stop`, `start` or `clear` (Pd's `expr_stop`, `expr_start`, and `fexpr_tilde_clear` with no argument). Every
+/// other message into an `fexpr~` stays refused (`expr::boxes::FEXPR_PD_MESSAGE_REFUSAL`).
+pub(crate) fn fexpr_meth_box(n: &Node) -> Option<&'static str> {
+    if n.kind != NodeKind::Placeholder || n.name != "msg" {
+        return None;
+    }
+    match n.body.as_slice() {
+        [t] => ["stop", "start", "clear"].into_iter().find(|m| m == t),
+        _ => None,
+    }
 }
 
 /// What a carrier [`pd_sigmeth_inlets`] added to a filter holds; the carrier feeds the filter's inlet `nin + r`
@@ -627,7 +646,9 @@ fn sigmeth_class(n: &Node) -> Option<(usize, usize, &'static [&'static str])> {
 /// a float into the carrier's inlet 0 (from the `bp~`'s inlet 1 / 2) sets it, as a `sig~`'s; its inlet 1 takes the
 /// left inlet's messages, of which `ft1` / `ft2` set it ([`SigMethRole::takes_floats`]). `hip~`'s `HipFc` (r 0) holds
 /// its cutoff the same way (from inlet 1 and `ft1`). `hip~`'s / `lop~`'s `ClearGen` (`hip~` r 1, `lop~` r 0) counts
-/// its `clear` messages; the kernel zeroes its state (`c_x`) when the count changes.
+/// its `clear` messages; the kernel zeroes its state (`c_x`) when the count changes. `fexpr~`'s `FxStop` (r 0) holds
+/// its stop flag (`stop` 1, `start` 0; Pd's `EF_STOP`): while it is set the kernel outputs zeros and keeps its history
+/// as it was. Its `FxClear` (r 1) counts its `clear` messages; the kernel zeroes every history ring when it changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SigMethRole {
     RawGen(bool),
@@ -648,6 +669,8 @@ pub(crate) enum SigMethRole {
     SlopVal,
     SeedGen,
     SeedVal,
+    FxStop,
+    FxClear,
 }
 
 impl SigMethRole {
@@ -695,6 +718,8 @@ pub(crate) fn sigmeth_role(patch: &Patch, carrier: usize) -> Option<SigMethRole>
                 ("slop~", _) => SigMethRole::SlopVal,
                 ("noise~", 0) => SigMethRole::SeedGen,
                 ("noise~", _) => SigMethRole::SeedVal,
+                ("fexpr~", 0) => SigMethRole::FxStop,
+                ("fexpr~", _) => SigMethRole::FxClear,
                 ("vcf~" | "osc~" | "phasor~" | "threshold~", _) => return None,
                 (_, 0) => SigMethRole::RawGen(nc == 3),
                 (_, 1) => SigMethRole::RawRe(nc == 3),
@@ -796,6 +821,11 @@ pub(crate) fn sigmeth_act(
         (SlopVal, "set") | (SeedVal, "seed") => {
             (arg(1) == MethArg::Num).then_some(SigMethAct::Arg(1))
         }
+        // `fexpr~`'s `stop` / `start` take no argument (Pd drops any); `clear` with an argument clears one buffer,
+        // which is not lowered (no box sends it, [`fexpr_meth_box`]).
+        (FxStop, "stop") => Some(SigMethAct::Const(1.0)),
+        (FxStop, "start") => Some(SigMethAct::Const(0.0)),
+        (FxClear, "clear") => (arg(1) == MethArg::Missing).then_some(SigMethAct::Inc),
         _ => None,
     }
 }
@@ -1073,6 +1103,8 @@ pub(crate) fn names_meth(patch: &Patch, src: usize, m: &str) -> bool {
 /// * A `hip~` with a message box naming `ft1` keeps its cutoff in a carrier (`HipFc`, the creation cutoff, feeding
 ///   inlet 2), into whose inlet 0 every control edge into the cutoff inlet 1 is re-pointed and into whose inlet 1 each
 ///   such box is wired; a `hip~` / `lop~` with a box naming `clear` gets a count carrier (`ClearGen`, inlet 3 / 2).
+/// * An `fexpr~` with a box of [`fexpr_meth_box`] into its left inlet gets the carriers that box writes (`FxStop`,
+///   `FxClear`, past its `nin` inlets), and the box's edge into the inlet is re-pointed into them.
 ///
 /// Every other patch is returned unchanged.
 pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
@@ -1277,6 +1309,39 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                         p.edges.push(edge(e.src_node, e.src_outlet, c, 0));
                     }
                 }
+            }
+            "fexpr~" => {
+                // Only the boxes of [`fexpr_meth_box`], each re-pointed from the left inlet into the carriers its
+                // method writes: `FxStop` (inlet `nin`) for `stop` / `start`, `FxClear` (inlet `nin + 1`) for
+                // `clear`.
+                let boxes: Vec<(&Edge, &str)> = patch
+                    .edges
+                    .iter()
+                    .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
+                    .filter_map(|e| Some((e, fexpr_meth_box(patch.node(e.src_node)?)?)))
+                    .collect();
+                for (r, ms) in [(0, ["stop", "start"]), (1, ["clear", "clear"])] {
+                    let from: Vec<&Edge> = boxes
+                        .iter()
+                        .filter(|(_, m)| ms.contains(m))
+                        .map(|(e, _)| *e)
+                        .collect();
+                    if from.is_empty() {
+                        continue;
+                    }
+                    let c = add(
+                        &mut p,
+                        n.index,
+                        "sig~",
+                        vec![Arg::Num(0.0)],
+                        vec![SIGMETH_TAG.to_string()],
+                    );
+                    p.edges.push(edge(c, 0, n.index, nin + r));
+                    for e in from {
+                        p.edges.push(edge(e.src_node, e.src_outlet, c, 0));
+                    }
+                }
+                p.edges.retain(|f| !boxes.iter().any(|(e, _)| *e == f));
             }
             _ => {
                 if msrc.is_empty() {

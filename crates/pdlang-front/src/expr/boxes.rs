@@ -219,10 +219,11 @@ pub const FEXPR_PD_CONTROL_INLET: &str = "a `$f` / `$i` (control) inlet of an `f
      / pdlang mode";
 
 /// The refusal of a message connection into an `fexpr~` inlet in libpd / pdlang mode that this lowering does not
-/// build (a float into an inlet that takes no signal is that inlet's value, `lower/sigexpr/inlets.rs`).
-pub const FEXPR_PD_MESSAGE_REFUSAL: &str = "a message into an `fexpr~` inlet (its `set` / `clear` / `start` / \
-     `stop` methods, any message but a float, or a float into an inlet that also takes a signal) is not built in \
-     libpd / pdlang mode; feed values through `sig~`";
+/// build (a float into an inlet that takes no signal is that inlet's value, `lower/sigexpr/inlets.rs`; a message box
+/// of one bare `stop`, `start` or `clear` into the left inlet is Pd's method, `lower/sigexpr.rs` `FxMeth`).
+pub const FEXPR_PD_MESSAGE_REFUSAL: &str = "a message into an `fexpr~` inlet (its `set` method, `clear` with an \
+     argument, any other message but a float or a box of one bare `stop` / `start` / `clear` into the left inlet, or \
+     a float into an inlet that also takes a signal) is not built in libpd / pdlang mode; feed values through `sig~`";
 
 /// The refusal of a constant `$y` history index strictly between -1 and 0.
 pub const FEXPR_PD_Y_INDEX_CURRENT: &str = "a constant `$y` history index between -1 and 0 (vanilla Pd blends the \

@@ -28,6 +28,7 @@ fxctl_lb-libpd fxctl_lb-pdlang: golden/libpd/fxctl_lb.out
 	exact $@ $^
 	trace $@ $^
 
-# A `clear` into an fexpr~ is not built in the pd modes.
-fxctl_clear-libpd fxctl_clear-pdlang:
-	refused $@ $^ 'a message into an `fexpr~` inlet'
+# A host-fired `clear` into an fexpr~ zeroes its history (fxctl_clear.events; the methods: fxmeth.mk).
+fxctl_clear-libpd fxctl_clear-pdlang: golden/libpd/fxctl_clear.out
+	exact $@ $^
+	trace $@ $^

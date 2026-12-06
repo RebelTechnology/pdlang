@@ -885,3 +885,118 @@ fn delwrite_clear_is_refused_by_name() {
         assert_eq!(named, mode != CompatMode::Hvcc, "{:?}: {}", mode, e);
     }
 }
+
+/// `fexpr~`'s `stop` / `start` and bare `clear` (Pd's `expr_stop`, `expr_start`, `fexpr_tilde_clear`): a box of one
+/// of them into the left inlet is re-pointed into the carriers its method writes, past the box's inlets (its largest
+/// `$x`): `FxStop` for `stop` / `start`, `FxClear` for `clear`. Any other box (`clear x1`) keeps its edge (refused
+/// by the `fexpr~` checks); hvcc mode is unchanged. At load the static schedule writes the stop flag.
+#[test]
+fn fexpr_stop_start_clear_get_carriers() {
+    use SigMethRole::*;
+    // fexpr~ of two inlets (node 0) fed by osc~ (1), loadbang (2) -> [stop( (3) / [start( (4) / [clear( (5), each into
+    // inlet 0 as [clear x1( (6) is, fexpr~ -> dac~ (7).
+    let fx = |mode| {
+        pm(
+            &[
+                "fexpr~ \\$x1 + \\$x2 + \\$y1*0.5",
+                "osc~ 300",
+                "loadbang",
+                "msg stop",
+                "msg start",
+                "msg clear",
+                "msg clear x1",
+                "dac~",
+            ],
+            &[
+                (1, 0, 0, 0),
+                (2, 0, 3, 0),
+                (2, 0, 4, 0),
+                (2, 0, 5, 0),
+                (3, 0, 0, 0),
+                (4, 0, 0, 0),
+                (5, 0, 0, 0),
+                (6, 0, 0, 0),
+                (0, 0, 7, 0),
+            ],
+            mode,
+        )
+    };
+    for mode in PD_MODES {
+        let (q, w) = drop_plain_inlet_messages_named(&fx(mode));
+        assert!(w.is_empty(), "{:?}", w);
+        let cs = carriers(&q);
+        assert_eq!(cs.len(), 2, "{:?}", mode);
+        assert_eq!(sigmeth_role(&q, cs[0].index), Some(FxStop));
+        assert_eq!(sigmeth_role(&q, cs[1].index), Some(FxClear));
+        let has = |s: usize, d: usize, i: usize| {
+            q.edges
+                .iter()
+                .any(|e| e.src_node == s && e.dst_node == d && e.dst_inlet == i)
+        };
+        assert!(has(3, cs[0].index, 0) && has(4, cs[0].index, 0) && has(5, cs[1].index, 0));
+        assert!(!has(5, cs[0].index, 0) && !has(3, cs[1].index, 0) && !has(4, cs[1].index, 0));
+        assert!(has(cs[0].index, 0, 2) && has(cs[1].index, 0, 3));
+        assert!(!q
+            .edges
+            .iter()
+            .any(|e| e.dst_node == 0 && matches!(e.src_node, 3..=5)));
+        assert!(has(6, 0, 0) && has(1, 0, 0));
+        // `clear` alone: its carrier only, into the inlet past `FxStop`'s (none).
+        let (q, _) = drop_plain_inlet_messages_named(&pm(
+            &["fexpr~ \\$x1[-1]", "loadbang", "msg clear", "dac~"],
+            &[(1, 0, 2, 0), (2, 0, 0, 0), (0, 0, 3, 0)],
+            mode,
+        ));
+        let cs = carriers(&q);
+        assert_eq!(cs.len(), 1);
+        assert_eq!(sigmeth_role(&q, cs[0].index), Some(FxClear));
+        assert!(q
+            .edges
+            .iter()
+            .any(|e| e.src_node == cs[0].index && e.dst_node == 0 && e.dst_inlet == 2));
+        // A `stop` at load: the static schedule sets the stop flag to 1.
+        let (q, plan) = planned(&pm(
+            &[
+                "fexpr~ \\$x1 + \\$y1*0.5",
+                "osc~ 300",
+                "loadbang",
+                "msg stop",
+                "dac~",
+            ],
+            &[(1, 0, 0, 0), (2, 0, 3, 0), (3, 0, 0, 0), (0, 0, 4, 0)],
+            mode,
+        ));
+        assert!(plan.queue.is_none(), "{:?}", mode);
+        let c = carriers(&q)[0].index;
+        assert!(plan.root_ops.iter().any(
+            |o| matches!(o, super::super::CtlOp::SigSet { node, v } if *node == c && *v == 1.0)
+        ));
+    }
+    let (q, _) = drop_plain_inlet_messages_named(&fx(CompatMode::Hvcc));
+    assert!(carriers(&q).is_empty());
+    let arg = |none: bool| {
+        move |i: usize| {
+            if i == 1 && !none {
+                MethArg::Sym
+            } else {
+                MethArg::Missing
+            }
+        }
+    };
+    assert_eq!(
+        sigmeth_act(FxStop, "stop", arg(true)),
+        Some(SigMethAct::Const(1.0))
+    );
+    assert_eq!(
+        sigmeth_act(FxStop, "start", arg(true)),
+        Some(SigMethAct::Const(0.0))
+    );
+    assert_eq!(sigmeth_act(FxStop, "clear", arg(true)), None);
+    assert_eq!(
+        sigmeth_act(FxClear, "clear", arg(true)),
+        Some(SigMethAct::Inc)
+    );
+    assert_eq!(sigmeth_act(FxClear, "clear", arg(false)), None);
+    assert_eq!(sigmeth_act(FxClear, "stop", arg(true)), None);
+    assert!(!FxStop.takes_floats() && !FxClear.takes_floats());
+}
