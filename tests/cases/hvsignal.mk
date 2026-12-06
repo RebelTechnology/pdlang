@@ -6,9 +6,9 @@
 # mode's signal path does not depend on the host block. `osc~` (test-osc) is exact in pdlang mode too: its 1-word
 # kernel is chosen only where it is Pd's step exactly (docs/DESIGN-compat.md, `osc-1word`). `noise~` (test-noise) takes the seeds pdlang's hvcc mode
 # gives it, which oracle/hvcc_gen.py writes into hvcc's C. `vd~ name` (test-vd) reads a delay line no `delwrite~`
-# writes, silence on every side; Pd posts that to its console (`trace-except`). Three patches no mode compiles,
-# `refused` rows: test-biquad names `biquad`, a class neither hvcc nor Pd has, and test-clip and test-tabwrite have
-# no `dac~` and no print, nothing to observe. These rows replace the full gate's two `parity` legs (test-osc vs
+# writes, silence on every side; Pd posts that to its console (`trace-except`). test-clip and
+# test-tabwrite have no `dac~` and no print: every mode renders them silent, as Pd and hvcc's C do. One patch no
+# mode compiles, a `refused` row: test-biquad names `biquad`, a class neither hvcc nor Pd has. These rows replace the full gate's two `parity` legs (test-osc vs
 # hvcc's gcc build and its emcc build by SNR cluster); hvcc's emcc build is `make golden-wasm-check`'s.
 # test-osc is also built for the Cortex-M7 (OWL3), `-mcpu=cortex-m7` and linked with its FPv5-D16 flags: the derived
 # row hvsignal-test-osc-hvcc-thumbv7em-m7, every instruction decoded for that CPU (`decode`).
@@ -26,8 +26,13 @@ hvsignal-test-bp-libpd hvsignal-test-bp-pdlang: golden/libpd/hvsignal-test-bp.ou
 	exact $@ $^
 	trace $@ $^
 
-hvsignal-test-clip-hvcc hvsignal-test-clip-libpd hvsignal-test-clip-pdlang:
-	refused $@ $^ "patch has no dac~ node"
+hvsignal-test-clip-hvcc: golden/hvcc/hvsignal-test-clip.out
+	exact $@ $^
+	trace $@ $^
+
+hvsignal-test-clip-libpd hvsignal-test-clip-pdlang: golden/libpd/hvsignal-test-clip.out
+	exact $@ $^
+	trace $@ $^
 
 hvsignal-test-delwrite-hvcc: golden/hvcc/hvsignal-test-delwrite.out
 	exact $@ $^
@@ -109,8 +114,13 @@ hvsignal-test-send_receive-libpd hvsignal-test-send_receive-pdlang: golden/libpd
 	exact $@ $^
 	trace $@ $^
 
-hvsignal-test-tabwrite-hvcc hvsignal-test-tabwrite-libpd hvsignal-test-tabwrite-pdlang:
-	refused $@ $^ "patch has no dac~ node"
+hvsignal-test-tabwrite-hvcc: golden/hvcc/hvsignal-test-tabwrite.out
+	exact $@ $^
+	trace $@ $^
+
+hvsignal-test-tabwrite-libpd hvsignal-test-tabwrite-pdlang: golden/libpd/hvsignal-test-tabwrite.out
+	exact $@ $^
+	trace $@ $^
 
 hvsignal-test-vd-hvcc: golden/hvcc/hvsignal-test-vd.out
 	exact $@ $^

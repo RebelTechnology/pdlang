@@ -606,9 +606,10 @@ fn is_ctl_supported(n: &Node) -> bool {
     }
 }
 
-/// Cycle 40: a patch made only of lowered control objects (and comments): no
-/// signal object, no `dac~`, nothing hvcc would compute audio for. Such a patch
-/// (hvcc's test-empty_patch, test-hanging_binop) renders silent stereo.
+/// A patch made only of lowered control objects (and comments): no signal object,
+/// no `dac~`, nothing hvcc would compute audio for (hvcc's test-empty_patch,
+/// test-hanging_binop). The lowering no longer needs it: every `dac~`-less patch
+/// nothing refuses renders silent stereo.
 pub fn is_control_only(patch: &Patch) -> bool {
     let defs = table_defs(patch).unwrap_or_default();
     patch.nodes.iter().all(|n| match n.kind {

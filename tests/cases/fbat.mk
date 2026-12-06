@@ -75,10 +75,10 @@ fbat-f72_tm13-libpd fbat-f72_tm13-pdlang:
 
 # f83_ev12: [sig~ 1]
 fbat-f83_ev12-libpd fbat-f83_ev12-pdlang:
-	refused $@ $^ 'patch has no dac~ node'
+	refused $@ $^ '`env~` (object 1): class `env~` is not lowered by pdlang yet (a vanilla Pd class)'
 
 fbat-f83_ev12-hvcc:
-	refused $@ $^ 'patch has no dac~ node'
+	refused $@ $^ '`env~` (object 1): class `env~` is not lowered by pdlang; hvcc knows the class (libs/pd/env~.pd), pdlang does not lower it yet'
 
 # f70_add09: [+~ 0]
 fbat-f70_add09-libpd fbat-f70_add09-pdlang: golden/libpd/fbat-f70_add09.out
@@ -368,8 +368,9 @@ fbat-f70_lop10-hvcc:
 	refused $@ $^ 'lop~ (object 0) cutoff arg is not a number'
 
 # f71_ln16: [line]
-fbat-f71_ln16-libpd fbat-f71_ln16-pdlang:
-	refused $@ $^ 'patch has no dac~ node'
+fbat-f71_ln16-libpd fbat-f71_ln16-pdlang: golden/libpd/fbat-f71_ln16.out
+	exact $@ $^
+	trace-except $@ $^ 'no method for '
 
 # f72_hp11: [hip~ foo]
 fbat-f72_hp11-libpd fbat-f72_hp11-pdlang:
@@ -603,16 +604,18 @@ fbat-f83_ev19-libpd fbat-f83_ev19-pdlang: golden/libpd/fbat-f83_ev19.out
 	trace $@ $^
 
 # f83_sn05: [sig~ 1]
-fbat-f83_sn05-libpd fbat-f83_sn05-pdlang:
-	refused $@ $^ 'patch has no dac~ node'
+fbat-f83_sn05-libpd fbat-f83_sn05-pdlang: golden/libpd/fbat-f83_sn05.out
+	exact $@ $^
+	trace $@ $^
 
 # f83_sn16: [sig~ 1]
 fbat-f83_sn16-libpd fbat-f83_sn16-pdlang:
 	refused $@ $^ '`snapshot~` (object 2): a `snapshot~` output that reaches anything but a `print` inlet directly: its value is a run-time signal sample (like `timer`'"'"'s)'
 
 # f83_sn17: [sig~ 1]
-fbat-f83_sn17-libpd fbat-f83_sn17-pdlang:
-	refused $@ $^ 'patch has no dac~ node'
+fbat-f83_sn17-libpd fbat-f83_sn17-pdlang: golden/libpd/fbat-f83_sn17.out
+	exact $@ $^
+	trace-except $@ $^ 'connection failed$$'
 
 fbat-f83_sn17-hvcc:
 	refused $@ $^ '`snapshot~` (object 2): has no such inlet on the timed path'
@@ -673,7 +676,7 @@ fbat-f85_bg09-libpd fbat-f85_bg09-pdlang: golden/libpd/fbat-f85_bg09.out
 	trace $@ $^
 
 fbat-f85_bg09-hvcc:
-	refused $@ $^ 'patch has no dac~ node'
+	refused $@ $^ '`bang~` (object 0): creation args of a libs/pd abstraction that pdlang does not verify on the run-time queue path: `bang~` takes at most 0 creation arg(s) in hvcc'"'"'s libs/pd/bang~.pd'
 
 # f85_kn13: [knob 50 0 127]
 fbat-f85_kn13-libpd fbat-f85_kn13-pdlang:
@@ -695,8 +698,9 @@ fbat-f86_bd21-hvcc:
 	refused $@ $^ '`bendin` (object 0): has no inlet 0 in hvcc'
 
 # f87_ct24: [ctlout]
-fbat-f87_ct24-libpd fbat-f87_ct24-pdlang:
-	refused $@ $^ 'patch has no dac~ node'
+fbat-f87_ct24-libpd fbat-f87_ct24-pdlang: golden/libpd/fbat-f87_ct24.out
+	exact $@ $^
+	trace-except $@ $^ 'no method for '
 
 fbat-f87_ct24-hvcc:
 	refused $@ $^ '`ctlout` (object 0): a symbol stored by a value object (hvcc stores its hash) is not lowered by the run-time queue'

@@ -7824,11 +7824,76 @@ fn print_host_import_only_with_print() {
         .print_to_string()
         .to_string();
     assert!(!li.contains("pdlang_host_print") && !li.contains("pdlang_print_"));
-    // dac~-less, print-less: the historical error, not a control error
-    let nodac =
-        pdparse::parse_patch_hvcc(&line.replace("#X obj 0 0 dac~;\n", "#X obj 0 0 f;\n")).unwrap();
-    let e = build_module_from_graph(&ctx, "n", &nodac).unwrap_err();
-    assert_eq!(e, "patch has no dac~ node");
+}
+
+/// A `dac~`-less patch in `mode`, built on the ctx ABI (the driver's).
+fn nodac_build(text: &str, mode: pdlang_front::pdparse::CompatMode) -> Result<(), String> {
+    let ctx = Context::create();
+    let p = if mode == pdlang_front::pdparse::CompatMode::Hvcc {
+        pdparse::parse_patch_hvcc(text).unwrap()
+    } else {
+        let mut p = pdparse::parse_patch(text).unwrap();
+        p.compat = mode;
+        p
+    };
+    let m = build_ctx_module_from_graph_seeded(&ctx, "n", &p, None)?;
+    assert!(m.verify().is_ok());
+    Ok(())
+}
+
+const NODAC_MODES: [pdlang_front::pdparse::CompatMode; 3] = [
+    pdlang_front::pdparse::CompatMode::Hvcc,
+    pdlang_front::pdparse::CompatMode::Libpd,
+    pdlang_front::pdparse::CompatMode::Pdlang,
+];
+
+/// A `dac~`-less control patch with no print compiles in every mode (Pd runs it; its output is silence): a host
+/// receive into a `pipe` into a send, a lone `bang~`, a lone `tgl`.
+#[test]
+fn nodac_control_only_patch_compiles() {
+    let pipe =
+        "#N canvas 0 0 900 700 10;\n#X obj 20 20 r x;\n#X obj 20 60 pipe 10;\n#X obj 20 100 s y;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    let bang = "#N canvas 0 0 900 700 10;\n#X obj 20 20 bang~;\n";
+    let tgl = "#N canvas 0 0 900 700 10;\n\
+               #X obj 20 20 tgl 15 0 empty empty empty 17 7 0 10 #fcfcfc #000000 #000000 0 1;\n";
+    for m in NODAC_MODES {
+        for t in [pipe, bang, tgl] {
+            nodac_build(t, m).unwrap_or_else(|e| panic!("{:?} {}: {}", m, t, e));
+        }
+    }
+}
+
+/// A `dac~`-less patch the control plan refuses reports the plan's own located text, never "patch has no dac~ node".
+#[test]
+fn nodac_plan_refusal_is_the_error() {
+    let until = "#N canvas 0 0 900 700 10;\n#X obj 20 20 loadbang;\n#X obj 20 60 until;\n#X obj 20 100 s y;\n\
+                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    for m in NODAC_MODES {
+        let e = nodac_build(until, m).unwrap_err();
+        assert!(e.contains("`until` (node 1): "), "{:?}: {}", m, e);
+        assert!(!e.contains("dac~"), "{:?}: {}", m, e);
+    }
+    // hvcc mode: `bang~ 5` -> print, which only the run-time queue builds, reports the queue's refusal of the argument
+    // (the static schedule's plan would drop the `bang~` and never print).
+    let bang5 = "#N canvas 0 0 900 700 10;\n#X obj 20 20 bang~ 5;\n#X obj 150 20 print o0;\n#X connect 0 0 1 0;\n";
+    let e = nodac_build(bang5, pdlang_front::pdparse::CompatMode::Hvcc).unwrap_err();
+    assert!(
+        e.contains("`bang~` (node 0): creation args of a libs/pd abstraction"),
+        "{}",
+        e
+    );
+    nodac_build(bang5, pdlang_front::pdparse::CompatMode::Libpd).unwrap();
+}
+
+/// A `dac~`-less signal patch compiles in every mode: `osc~` -> `*~ 0.1` reaches no output, so both channels are
+/// silent, as in Pd.
+#[test]
+fn nodac_signal_patch_compiles() {
+    let sig = "#N canvas 0 0 900 700 10;\n#X obj 20 20 osc~ 440;\n#X obj 20 60 *~ 0.1;\n#X connect 0 0 1 0;\n";
+    for m in NODAC_MODES {
+        nodac_build(sig, m).unwrap_or_else(|e| panic!("{:?}: {}", m, e));
+    }
 }
 
 /// Cycle 116 (w1-pdrandom, D2): a metro-driven `random` on the run-time queue lowers to Pd's random_bang

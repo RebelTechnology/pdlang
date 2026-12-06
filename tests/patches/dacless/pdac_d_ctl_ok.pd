@@ -1,0 +1,6 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 r x;
+#X obj 20 60 pipe 10;
+#X obj 20 100 s y;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
