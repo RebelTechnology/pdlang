@@ -306,7 +306,7 @@ compile come before any error, in the order they were raised, each once; `-W<nam
 | `unused-embed-file` | an `--embed-file` names a file no load-time read uses | none (the patch file) |
 | `soundfile-reread` | libpd / pdlang mode: host-loaded `soundfiler read -resize`s write one table more than once at load: the host allocates for each read, and the earlier buffer stays allocated until the host releases the ctx (docs/STATE-ABI.md "Sound files") | the soundfiler |
 | `unused-host-receive` | a `--host-receive` names no receive of the patch (once per name) | none (the patch file) |
-| `unused-host-send` | a `--host-send` names no send of the patch (a plain or extern send, a `;` part; once per name) | none (the patch file) |
+| `unused-host-send` | a `--host-send` names no send of the patch (a plain send a connection enters, an extern send, a `;` part; once per name) | none (the patch file) |
 | `unused-command-line-argument` | a command-line argument has no effect (`-ffast-math` in the pd modes), clang's name | none (`pdlang:`) |
 | `unknown-warning-option` | a `-W` option names no warning, clang's name | none (`pdlang:`) |
 
