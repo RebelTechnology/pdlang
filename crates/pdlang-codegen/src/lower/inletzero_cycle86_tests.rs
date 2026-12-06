@@ -3,13 +3,15 @@
 //! take a float there as the inlet's Pd scalar), an unconnected signal inlet of
 //! `samphold~` / `vd~` / `delread4~` / `vcf~`'s inlet 0 reads ZERO, `samphold~`'s creation arguments are unused, and
 //! `else/knob` is `knob` (quotes `35ea9b65:harness/evidence/delay-cycle86/hvcc_quotes86.txt` DL01-DL35; probes batch 13
-//! `harness/forms/probes/f82_*`, batch 16 `f85_kn*` (the ones named below; the batches' others are at
+//! `crates/pdlang-codegen/testdata/forms-probes/probes/f82_*`, batch 16 `f85_kn*` (the ones named below; the batches' others are at
 //! `3539ec72:harness/forms/probes/`), own `harness/testdata/delay-cycle86/probes/p86_*`).
 
 use super::*;
 
+/// A probe by its path relative to the repository root, or by an absolute path (the crate's own `testdata/`).
 fn load(rel: &str) -> Patch {
-    let path = format!("{}/{}", concat!(env!("CARGO_MANIFEST_DIR"), "/../.."), rel);
+    let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    let path = root.join(rel).to_string_lossy().into_owned();
     let text = std::fs::read_to_string(&path).expect("probe");
     pdlang_front::pdtree::load_patch_file(&path, &text).expect("loads")
 }
@@ -53,10 +55,22 @@ const BLOCKS: usize = 12;
 #[test]
 fn samphold_zero_inlets_render_silence() {
     for rel in [
-        "harness/forms/probes/f82_sh04.pd",
-        "harness/forms/probes/f82_sh05.pd",
-        "harness/forms/probes/f82_sh07.pd",
-        "harness/forms/probes/f82_sh08.pd",
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f82_sh04.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f82_sh05.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f82_sh07.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f82_sh08.pd"
+        ),
         "harness/testdata/delay-cycle86/probes/p86_sh03.pd",
         "harness/testdata/delay-cycle86/probes/p86_sh04.pd",
     ] {
@@ -71,7 +85,10 @@ fn samphold_zero_inlets_render_silence() {
         pdlang_front::pdparse::CompatMode::Libpd,
         pdlang_front::pdparse::CompatMode::Pdlang,
     ] {
-        let mut p = load("harness/forms/probes/f82_sh07.pd");
+        let mut p = load(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f82_sh07.pd"
+        ));
         p.compat = mode;
         let (l, _) = render(&p, BS, BLOCKS);
         assert_eq!(l[2400], 0.0, "{:?}: 0 before the float", mode);
@@ -82,7 +99,10 @@ fn samphold_zero_inlets_render_silence() {
 /// BF-7 (DL14): samphold~.pd has no `$n`: `samphold~ 5` renders bit for bit as `samphold~` (batch-13 sh06).
 #[test]
 fn samphold_creation_args_are_unused() {
-    let with = load("harness/forms/probes/f82_sh06.pd");
+    let with = load(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/testdata/forms-probes/probes/f82_sh06.pd"
+    ));
     let mut without = with.clone();
     for n in without.nodes.iter_mut() {
         if n.name == "samphold~" {
@@ -104,8 +124,14 @@ fn samphold_creation_args_are_unused() {
 #[test]
 fn samphold_message_beside_a_signal_is_ignored() {
     for rel in [
-        "harness/forms/probes/f82_sh09.pd",
-        "harness/forms/probes/f82_sh10.pd",
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f82_sh09.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f82_sh10.pd"
+        ),
     ] {
         let p = pdparse::hvcc_mode(load(rel));
         let (with, _) = render(&p, BS, BLOCKS);
@@ -134,10 +160,22 @@ fn samphold_message_beside_a_signal_is_ignored() {
 #[test]
 fn vd_zero_delay_inlet_passes_the_input() {
     for rel in [
-        "harness/forms/probes/f82_vd08.pd",
-        "harness/forms/probes/f82_vd09.pd",
-        "harness/forms/probes/f82_d408.pd",
-        "harness/forms/probes/f82_d409.pd",
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f82_vd08.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f82_vd09.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f82_d408.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f82_d409.pd"
+        ),
     ] {
         // hvcc's rule (D112: pinned to -fcompat=hvcc; Pd's vd~ clamps the delay, pdvd_cycle117_tests)
         let mut p = load(rel);
@@ -153,7 +191,10 @@ fn vd_zero_delay_inlet_passes_the_input() {
 #[test]
 fn vcf_zero_input_renders_silence() {
     for rel in [
-        "harness/forms/probes/f82_vc20.pd",
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f82_vc20.pd"
+        ),
         "harness/testdata/delay-cycle86/probes/p86_vc03.pd",
         "harness/testdata/delay-cycle86/probes/p86_vc04.pd",
     ] {
@@ -167,7 +208,10 @@ fn vcf_zero_input_renders_silence() {
         pdlang_front::pdparse::CompatMode::Libpd,
         pdlang_front::pdparse::CompatMode::Pdlang,
     ] {
-        let mut p = load("harness/forms/probes/f82_vc20.pd");
+        let mut p = load(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f82_vc20.pd"
+        ));
         p.compat = mode;
         let (l, _) = render(&p, BS, BLOCKS);
         // Pd runs the 50 ms delay in the 64-sample tick that holds it, from sample 2368.
@@ -247,8 +291,14 @@ fn vcf_control_only_centre_is_the_zero_buffer() {
 #[test]
 fn else_knob_is_knob() {
     for rel in [
-        "harness/forms/probes/f85_kn17.pd",
-        "harness/forms/probes/f85_kn18.pd",
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f85_kn17.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f85_kn18.pd"
+        ),
     ] {
         let p = load(rel);
         let q = pdlang_control::control::else_knob_as_knob(&p);

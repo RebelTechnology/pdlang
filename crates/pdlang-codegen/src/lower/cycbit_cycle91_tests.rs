@@ -2,14 +2,16 @@
 //! Their libs/cyclone abstraction reads no creation argument (a `$n`-free body: a creation argument of any kind is
 //! unused), and an inlet with no signal connection (never connected, or fed only by a message, which is dropped) reads
 //! hvcc's ZERO buffer: `x OP 0`, `0 OP y`, `0 OP 0`, `~0 = -1`. Quotes
-//! `35ea9b65:harness/evidence/cycbit-cycle91/hvcc_quotes91.txt` BT01-BT23; probes batch 19 `harness/forms/probes/f88_b[aoxn]*` (the ones
+//! `35ea9b65:harness/evidence/cycbit-cycle91/hvcc_quotes91.txt` BT01-BT23; probes batch 19 `crates/pdlang-codegen/testdata/forms-probes/probes/f88_b[aoxn]*` (the ones
 //! named below; the batch's others are the compliance suite's `tests/patches/hvfsig/hvfsig-f88_b*.pd`) and own `harness/testdata/cycbit-cycle91/probes/f91_cb*`; every expected signal below was also measured on hvcc native and
 //! emcc (`own/hvcc_check.txt`, `forms/hvcc_check.txt`).
 
 use super::*;
 
+/// A probe by its path relative to the repository root, or by an absolute path (the crate's own `testdata/`).
 fn load(rel: &str) -> Patch {
-    let path = format!("{}/{}", concat!(env!("CARGO_MANIFEST_DIR"), "/../.."), rel);
+    let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    let path = root.join(rel).to_string_lossy().into_owned();
     let text = std::fs::read_to_string(&path).expect("probe");
     pdlang_front::pdtree::load_patch_file(&path, &text).expect("loads")
 }
@@ -79,16 +81,46 @@ fn left_const(rel: &str, v: f32) {
 #[test]
 fn creation_args_are_unused() {
     for rel in [
-        "harness/forms/probes/f88_ba03.pd",
-        "harness/forms/probes/f88_ba04.pd",
-        "harness/forms/probes/f88_ba30.pd",
-        "harness/forms/probes/f88_bo03.pd",
-        "harness/forms/probes/f88_bo04.pd",
-        "harness/forms/probes/f88_bo30.pd",
-        "harness/forms/probes/f88_bx03.pd",
-        "harness/forms/probes/f88_bx04.pd",
-        "harness/forms/probes/f88_bx30.pd",
-        "harness/forms/probes/f88_bn17.pd",
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_ba03.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_ba04.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_ba30.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_bo03.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_bo04.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_bo30.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_bx03.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_bx04.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_bx30.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_bn17.pd"
+        ),
         "harness/testdata/cycbit-cycle91/probes/f91_cb01.pd",
         "harness/testdata/cycbit-cycle91/probes/f91_cb02.pd",
         "harness/testdata/cycbit-cycle91/probes/f91_cb03.pd",
@@ -110,10 +142,20 @@ fn creation_args_are_unused() {
         assert_eq!(bits(&ar), bits(&br), "{}", rel);
     }
     // the values themselves (not only "same as without"): ba03 is x & 255, bo03 x | 1023-ish, bx03 x ^ 1023-ish, bn17 ~x
-    left_is("harness/forms/probes/f88_ba03.pd", |x| {
-        ((x as i32) & 255) as f32
-    });
-    left_is("harness/forms/probes/f88_bn17.pd", |x| (!(x as i32)) as f32);
+    left_is(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_ba03.pd"
+        ),
+        |x| ((x as i32) & 255) as f32,
+    );
+    left_is(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_bn17.pd"
+        ),
+        |x| (!(x as i32)) as f32,
+    );
 }
 
 /// BF-25 (BT13-BT16): an inlet with NO connection reads ZERO. Right inlet unconnected: `x & 0` is +0 (ba05), `x | 0` and
@@ -121,27 +163,111 @@ fn creation_args_are_unused() {
 /// `(float) (int) y` (bo06 bx06).
 #[test]
 fn unconnected_inlet_reads_zero() {
-    left_const("harness/forms/probes/f88_ba05.pd", 0.0);
-    left_const("harness/forms/probes/f88_ba06.pd", 0.0);
-    left_is("harness/forms/probes/f88_bo05.pd", trunc);
-    left_is("harness/forms/probes/f88_bx05.pd", trunc);
-    left_is("harness/forms/probes/f88_bo06.pd", trunc);
-    left_is("harness/forms/probes/f88_bx06.pd", trunc);
+    left_const(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_ba05.pd"
+        ),
+        0.0,
+    );
+    left_const(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_ba06.pd"
+        ),
+        0.0,
+    );
+    left_is(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_bo05.pd"
+        ),
+        trunc,
+    );
+    left_is(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_bx05.pd"
+        ),
+        trunc,
+    );
+    left_is(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_bo06.pd"
+        ),
+        trunc,
+    );
+    left_is(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_bx06.pd"
+        ),
+        trunc,
+    );
     // bitnot~ with nothing connected: (float) ~0 = -1 in every sample (bn13 bn14, own cb09 inside a [pd sub])
-    left_const("harness/forms/probes/f88_bn13.pd", -1.0);
-    left_const("harness/forms/probes/f88_bn14.pd", -1.0);
+    left_const(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_bn13.pd"
+        ),
+        -1.0,
+    );
+    left_const(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_bn14.pd"
+        ),
+        -1.0,
+    );
 }
 
 /// BF-24 (BT11 BT17): a message into an inlet goes nowhere, so a control-only inlet reads ZERO as well (ba07 bo07 bx07
 /// the right inlet, ba08 bo08 bx08 the left one: `0 OP 255`).
 #[test]
 fn control_only_inlet_reads_zero() {
-    left_const("harness/forms/probes/f88_ba07.pd", 0.0);
-    left_is("harness/forms/probes/f88_bo07.pd", trunc);
-    left_is("harness/forms/probes/f88_bx07.pd", trunc);
-    left_const("harness/forms/probes/f88_ba08.pd", 0.0);
-    left_const("harness/forms/probes/f88_bo08.pd", 255.0);
-    left_const("harness/forms/probes/f88_bx08.pd", 255.0);
+    left_const(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_ba07.pd"
+        ),
+        0.0,
+    );
+    left_is(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_bo07.pd"
+        ),
+        trunc,
+    );
+    left_is(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_bx07.pd"
+        ),
+        trunc,
+    );
+    left_const(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_ba08.pd"
+        ),
+        0.0,
+    );
+    left_const(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_bo08.pd"
+        ),
+        255.0,
+    );
+    left_const(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_bx08.pd"
+        ),
+        255.0,
+    );
     // own: `bitand~ 3` with a message-only right inlet (cb15), `bitor~ 3` with a message-only left one (cb16)
     left_const("harness/testdata/cycbit-cycle91/probes/f91_cb15.pd", 0.0);
     left_const("harness/testdata/cycbit-cycle91/probes/f91_cb16.pd", 255.0);
@@ -193,10 +319,22 @@ fn two_instances_with_zero_inlets_sum() {
 #[test]
 fn old_refusals_are_gone() {
     for rel in [
-        "harness/forms/probes/f88_ba03.pd",
-        "harness/forms/probes/f88_ba05.pd",
-        "harness/forms/probes/f88_bn13.pd",
-        "harness/forms/probes/f88_bn17.pd",
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_ba03.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_ba05.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_bn13.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/forms-probes/probes/f88_bn17.pd"
+        ),
     ] {
         let ctx = Context::create();
         let r = build_module_from_graph(&ctx, "m", &load(rel));

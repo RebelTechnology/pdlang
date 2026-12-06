@@ -36,7 +36,7 @@ logs/emit_master_pi22.log. FascinationMachine read in place at 786c347.
   from ONE local t = ((x / 20) * 300) + 250 (x = Load c299, Floor(f) or Ceil(f) of the host float: `int`), and no
   other body writes d0 / d1 after t0. So pipe #1's delay and the metro period always come from the same latest t.
 
-## pi22 (B82, harness/forms/probes/f72_pi22.pd)
+## pi22 (B82, crates/pdlang-control/testdata/forms-probes/probes/f72_pi22.pd)
   The real compile (render-emit-ctx) takes the TIMED STATIC path (no self-rearming delay), rc 15:
       GRAPH LOWERING FAILED: control: `pipe` (node 0): more than 8 messages pending on one delay (...) is not supported
   (TIMED_SLOTS_REFUSAL, `Sim::tschedule`: the sr-dependent exploration reaches a 9th pending on SOME ordering).

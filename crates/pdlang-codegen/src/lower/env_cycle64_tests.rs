@@ -184,7 +184,7 @@ fn env_args_ramp_and_sig_target() {
     assert_eq!(l[1099].to_bits(), v.to_bits());
 }
 
-/// Cycle 114 (w1-midend, B114): `env~ 0` (window clamped to 1, harness/forms/probes/f83_ev07.pd) makes the Hann
+/// Cycle 114 (w1-midend, B114): `env~ 0` (window clamped to 1, crates/pdlang-codegen/testdata/forms-probes/probes/f83_ev07.pd) makes the Hann
 /// weight 0.5 * (1 - cosf(0 / 0)): hvcc divides at run time and prints the target's default NaN (x86-64: sign set,
 /// `-nan`). The printed value is the same NaN at every mid-end level (LLVM folds a constant 0/0 to `+nan`).
 #[test]
