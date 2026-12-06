@@ -49,7 +49,7 @@ pub(super) struct SampleGraph<'a> {
     pub(super) srp: &'a SendRecvPlan,
     pub(super) var_sends: &'a [usize],
     pub(super) var_inputs: &'a [Signal],
-    /// Cycle 125 (pd modes): the writer of each block ring (`SendRecvPlan::blocks`) and its resolved input.
+    /// Pd modes: the writer of each block ring (`SendRecvPlan::blocks`) and its resolved input.
     pub(super) blk_sends: &'a [usize],
     pub(super) blk_inputs: &'a [Signal],
     pub(super) sig_l: &'a Option<Signal>,
@@ -60,9 +60,9 @@ pub(super) struct SampleGraph<'a> {
     pub(super) sig_thr: &'a Option<Signal>,
     /// The signal into each queue-lowered `env~` (QueuePlan::envs order); empty otherwise.
     pub(super) sig_env: &'a [Option<Signal>],
-    /// Cycle 67 (w1-fm3, Rule C): the signal into each queue-lowered `snapshot~` (QueuePlan::snaps order).
+    /// Rule C: the signal into each queue-lowered `snapshot~` (QueuePlan::snaps order).
     pub(super) sig_qsnap: &'a [Option<Signal>],
-    /// Cycle 70 (w1-fm6, Rule G): the order of the per-sample `pdlang_qsnap<k>` calls (indices into `sig_qsnap`):
+    /// Rule G: the order of the per-sample `pdlang_qsnap<k>` calls (indices into `sig_qsnap`):
     /// hvcc's per-graph signal order in a nested patch, else the identity.
     pub(super) qsnap_order: &'a [usize],
     /// The signal into each pd-mode queue-lowered `threshold~` (QueuePlan::thrs order).
@@ -71,14 +71,14 @@ pub(super) struct SampleGraph<'a> {
     /// index into thrs) kernels: Pd's DSP order where modelled, else the env~s then the threshold~s.
     /// And the done-connected `tabplay~`s' kernels ([`SigCtl::TabDone`]).
     pub(super) pd_sigctl_order: &'a [SigCtl],
-    /// Cycle 150 (w1-tabplaydone, pd modes): per done-connected queue-driven `tabplay~` (`QueuePlan::tabp_dones`
+    /// Pd modes: per done-connected queue-driven `tabplay~` (`QueuePlan::tabp_dones`
     /// order): its signal (evaluated each sample, memoised, so a player whose signal outlet reaches nothing still
     /// steps), its state slot and its table's point count.
     pub(super) sig_tabpd: &'a [(Signal, usize, usize)],
-    /// Cycle 147 (w2-tabwrite, pd modes): the message-driven `tabwrite~`s (their table slot and recorded signal),
+    /// Pd modes: the message-driven `tabwrite~`s (their table slot and recorded signal),
     /// emitted after everything else of the sample (their readers run first in Pd's tick); empty otherwise.
     pub(super) tab_ws: &'a [super::eval::TabW],
-    /// Cycle 149 (w1-tabplay, pd modes): the resolved `tabplay~`s as (node, state slot): each sample applies its queue
+    /// Pd modes: the resolved `tabplay~`s as (node, state slot): each sample applies its queue
     /// command before the signal (eval/tabsig.rs `tabplay_apply`); empty otherwise. And
     /// the resolved `tabosc4~`s, whose queue phase is applied at a tick start (`tabosc_apply`).
     pub(super) tab_ps: &'a [(usize, usize)],
@@ -124,7 +124,7 @@ impl SegRole {
     }
 }
 
-/// B111 step 1: the block loop's length, Pd's tick (fixed; no build setting yet).
+/// The block loop's length, Pd's tick (fixed; no build setting yet).
 const PD_BLOCK: u64 = 64;
 
 /// The sub-tree of `root` whose memo key is `key`, on a path the sample's evaluation of `root` takes: the search stops
@@ -161,7 +161,7 @@ pub(super) enum SigCtl {
     Bang(usize),
 }
 
-/// Which block loop `emit_block_loop` builds, by the patch's mode ([`CtlRt::mode`], cycle 141).
+/// Which block loop `emit_block_loop` builds, by the patch's mode ([`CtlRt::mode`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum BlkKind {
     /// Step 1: every delivery at a tick start; the header delivers only there.
@@ -174,13 +174,13 @@ enum BlkKind {
 /// The block loop for this control plan, or `None` for the per-sample loop. Gated on the mode
 /// passed in ([`CtlRt::mode`]), no longer on libpd mode read off the plan's shape; the shape still decides which plans
 /// of a mode can take it.
-/// - hvcc mode: never (it waits for B113).
-/// - libpd mode (cycle 140, unchanged): a pd queue (`q.pd`) and / or a static dispatch with its tick table (`cl.pd`),
+/// - hvcc mode: never.
+/// - libpd mode: a pd queue (`q.pd`) and / or a static dispatch with its tick table (`cl.pd`),
 ///  and no timed plan (`cl.timed`; the pd modes' timed path delivers at the start of the tick holding each
 ///   event's Pd time, but it is still excluded here: the block loop's header has no timed delivery (the per-sample one
-///   is skipped when `blk_on`), `35ea9b65:harness/evidence/timedtick-cycle146/RESULTS.md`).
+///   is skipped when `blk_on`)).
 /// - pdlang mode: a sample-clock queue (`q.pd` and `q.sc`) and / or a static dispatch on the sample clock (no `cl.pd`;
-///   each rank at the start of the tick that holds its time, `rt.rs` "Cycle 129"), and no timed plan, as libpd mode.
+///   each rank at the start of the tick that holds its time, `rt.rs`), and no timed plan, as libpd mode.
 fn block_loop_kind(cl: &CtlRt<'_>) -> Option<BlkKind> {
     use pdlang_front::pdparse::CompatMode;
     match cl.mode {
@@ -436,7 +436,7 @@ pub(super) fn emit_block_loop<'ctx>(
     } else {
         bs32
     };
-    // B111 step 1 (cycle 140, operator decision K7): block-rate control, then in libpd mode only. With a libpd-mode
+    // Block-rate control. With a libpd-mode
     // control plan, an outer loop over Pd's 64-sample ticks (absolute time 0, 64, 128, ...) delivers control only at a
     // tick start, and an inner loop of up to 64 samples runs the per-sample body with no delivery branch and the
     // message-written cells loaded once per run. hvcc mode keeps the per-sample loop (unchanged IR).
@@ -600,7 +600,7 @@ pub(super) fn emit_block_loop<'ctx>(
     // The run's first sample and, once known, its place in the tick and its end (`tr_on`).
     let i_hdr = i_cur;
     let mut run_pos_end: Option<(IntValue<'ctx>, IntValue<'ctx>)> = None;
-    // B111 prototype: the values the per-sample body reads from message-written cells, loaded once per block in
+    // The values the per-sample body reads from message-written cells, loaded once per block in
     // the block header (empty without a block loop).
     let mut h_qsig: Vec<FloatValue<'ctx>> = Vec::new();
     let mut h_qinc: Vec<(IntValue<'ctx>, Option<IntValue<'ctx>>)> = Vec::new();
@@ -632,7 +632,7 @@ pub(super) fn emit_block_loop<'ctx>(
             .into_int_value();
         // At an absolute tick start only, every delivery, as the per-sample loop's gate does: the libpd-mode queue
         // and static schedule gate on `now & 63 == 0` and pop by Pd time (`s < A`), so they take `now_h` itself.
-        // (No timed plan reaches here: `block_loop_kind`.) Cycle 141, pdlang mode: at every run start, ungated, what
+        // (No timed plan reaches here: `block_loop_kind`.) pdlang mode: at every run start, ungated, what
         // the per-sample loop does at that sample (the sample-clock queue steps `A` itself at a tick start only and
         // runs when `pmin < A`; the static schedule's ranks are at tick starts): a run starts at a tick start, at a
         // host message's sample (below) or at the host call's first sample.
@@ -830,7 +830,7 @@ pub(super) fn emit_block_loop<'ctx>(
         let rem = builder
             .build_int_sub(i32t.const_int(b, false), low, "blk.rem")
             .unwrap();
-        // Cycle 141 (pdlang mode, K4): the run also ends at the sample where the queue's waiting host message is due.
+        // pdlang mode: the run also ends at the sample where the queue's waiting host message is due.
         // A cut tick (a patch with a block unit) takes no split: a host message waits for the next tick start.
         let rem = match (&cl.queue, pdl && !cut) {
             (Some(q), true) => emit_pdlang_host_run(ctx, builder, func, q, low, rem),
@@ -877,7 +877,7 @@ pub(super) fn emit_block_loop<'ctx>(
     let mut copy_counters: Vec<IntValue<'ctx>> = Vec::new();
     for &(body_bb, latch_bb, idle_copy) in copies.iter() {
         builder.position_at_end(body_bb);
-        // B111 prototype: the inner loop's own counter (ibody is reached from the header and from i.inc).
+        // The inner loop's own counter (ibody is reached from the header and from i.inc).
         let i_cur = if blk_on || tr_hdr.is_some() {
             builder
                 .build_load(i32t, i_slot, "i.in")
@@ -903,7 +903,7 @@ pub(super) fn emit_block_loop<'ctx>(
         // Per `g.sig_tabpd` entry, the player's phase before this sample's step.
         let mut tabpd_ph0: Vec<IntValue> = Vec::new();
         // Every reached `adc~` outlet reads `in[c][i]` at the START of the sample, before any output
-        // store (hvcc's signal functions load their inputs first, quotes 5d0d5ee1:harness/testdata/adc-cycle61/hvcc_quotes.txt [C2]), so an
+        // store (hvcc's signal functions load their inputs first), so an
         // in-place host (in[c] == out[k]) is safe. A cut tick passes `inp` to its first segment only (`unit::emit_tick_loop`),
         // which reads the tick's sample at `block_base + i`; a later segment reads the value from the first's tap.
         if !inp.is_empty() {
@@ -925,7 +925,7 @@ pub(super) fn emit_block_loop<'ctx>(
                 cache.insert(*key, v);
             }
         }
-        // vd~ handles (cycle 33; empty without vd~). A pd-mode vd~ reads its place in the tick:
+        // vd~ handles (empty without vd~). A pd-mode vd~ reads its place in the tick:
         // off a cut tick `fn` from its slot (`vd_slot`). A cut tick advances the tick cell in its last segment only: an
         // earlier segment, whose loop starts at the tick's first sample, takes the index from its loop counter.
         let early_seg = cut && !seg.last();
@@ -1012,13 +1012,13 @@ pub(super) fn emit_block_loop<'ctx>(
                     if !blk_on {
                         emit_queue_delivery(ctx, builder, func, q, now_v);
                     }
-                    // Cycle 68 (w1-fm4, Rule E, quotes 5d0d5ee1:harness/testdata/fm4-cycle68/hvcc_quotes.txt [O4] [O5] [Q1]): a phase the queue set during this
-                    // sample's due messages lands in the oscillator's phase BEFORE the sample's phasor runs ([O6]: the output
+                    // Rule E: a phase the queue set during this
+                    // sample's due messages lands in the oscillator's phase BEFORE the sample's phasor runs (the output
                     // is the current phase); the pending flag is cleared. (Before the k-rate osc~ kernels below.)
                     for (slot, w, kind) in q.phase_words.iter().filter(|_| !blk_on) {
                         apply_queue_phase(builder, q.base, *w, *kind, oscs[*slot].phase_ptr);
                     }
-                    // Cycle 149 (w1-tabplay, pd modes): a command the queue left for a `tabplay~` during this sample's due
+                    // Pd modes: a command the queue left for a `tabplay~` during this sample's due
                     // messages sets its phase and limit before the sample's signal (Pd runs a message before the tick's DSP).
                     // hvcc mode's queue delivers a message at its own sample: a `tabplay~` command waits for the next tick
                     // start (a multiple of 64 samples), where Pd runs it.
@@ -1139,8 +1139,8 @@ pub(super) fn emit_block_loop<'ctx>(
                         ));
                     }
                     // The queue-driven signal cells, read AFTER this sample's due messages
-                    // (Heavy_NAME.cpp's per-sample loop, quotes 844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt [Q2]): a sig~ is
-                    // `__hv_varread_f` ([S2]), an osc~ the osc~ kernel with the cell's increment.
+                    // (Heavy_NAME.cpp's per-sample loop): a sig~ is
+                    // `__hv_varread_f`, an osc~ the osc~ kernel with the cell's increment.
                     for (k, (node, w)) in q.sig_words.iter().enumerate() {
                         let y = if blk_on {
                             h_qsig[k]
@@ -1213,8 +1213,8 @@ pub(super) fn emit_block_loop<'ctx>(
                         }
                         cache.insert(node_key(*node), y);
                     }
-                    // Cycle 67 (w1-fm3, quotes 5d0d5ee1:harness/testdata/fm3-cycle67/hvcc_quotes.txt [P5]): a queue-driven phasor~ = __hv_phasor_k_f with the
-                    // cell's increment (read after this sample's due messages, [Q1]); no cosine stage.
+                    // A queue-driven phasor~ = __hv_phasor_k_f with the
+                    // cell's increment (read after this sample's due messages); no cosine stage.
                     for (k, (node, slot, w)) in q.phasor_words.iter().enumerate() {
                         let inc = if blk_on {
                             h_qph[k]
@@ -1234,10 +1234,10 @@ pub(super) fn emit_block_loop<'ctx>(
                         );
                         cache.insert(node_key(*node), y);
                     }
-                    // __hv_line_f HV_SIMD_NONE (quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [L5]) on a queue-driven
+                    // __hv_line_f HV_SIMD_NONE on a queue-driven
                     // line~'s cells: out = (n < 0) ? t : x; n -= 1; x += m.
                     for (k, (node, w)) in q.line_words.iter().enumerate() {
-                        // Cycle 107 (B105 step 3 part 3, rule L): a pd-mode queue line~ is Pd's block ramp on
+                        // Rule L: a pd-mode queue line~ is Pd's block ramp on
                         // its seven cells (control::line_words).
                         if let Some((_, r)) = h_qlr.get(k) {
                             let y = emit_pd_line_run_sample(builder, f32t, r, "qpdln");
@@ -1399,7 +1399,7 @@ pub(super) fn emit_block_loop<'ctx>(
                             cache.insert(bp_coef_key(*node, j), v);
                         }
                     }
-                    // Cycle 68 (w1-fm4, Rule D, [V1] [R2] [Q1]): a queue-driven lop~ / hip~'s gain and rpole coefficient,
+                    // Rule D: a queue-driven lop~ / hip~'s gain and rpole coefficient,
                     // read after this sample's due messages (the __var~f values hvcc's signal reads every sample).
                     for (k, (slot, w)) in q.lop_words.iter().enumerate() {
                         for j in 0..2 {
@@ -1419,7 +1419,7 @@ pub(super) fn emit_block_loop<'ctx>(
                         }
                     }
                     // A queue-driven vcf~'s three k-rate values (the __var~f values its *~ / min~ read
-                    // every sample, quotes 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [V11]), after this sample's due messages ([Q1]).
+                    // every sample), after this sample's due messages.
                     for (k, (slot, w)) in q.vcf_words.iter().enumerate() {
                         for j in 0..3 {
                             let v = if blk_on {
@@ -1442,7 +1442,7 @@ pub(super) fn emit_block_loop<'ctx>(
                     emit_static_dispatch(ctx, builder, func, cl, oscs, now_v);
                 }
                 for (li, (node, [np, xp, mp, tp])) in cl.lines.iter().enumerate() {
-                    // Cycle 107 (B105 step 3 part 3, rule L): a pd-mode line~ is Pd's block ramp.
+                    // Rule L: a pd-mode line~ is Pd's block ramp.
                     if let Some(Some((_, r))) = h_klr.get(li) {
                         let y = emit_pd_line_run_sample(builder, f32t, r, &format!("pdline{}", li));
                         cache.insert(node_key(*node), y);
@@ -1615,7 +1615,7 @@ pub(super) fn emit_block_loop<'ctx>(
                 }
             }
         }
-        // Cycle 125 (pd modes): previous-block r~ / catch~ reads load ring[tick] (written 64 samples ago) at the sample
+        // Pd modes: previous-block r~ / catch~ reads load ring[tick] (written 64 samples ago) at the sample
         // start and seed the memo, like the one-sample vars above.
         let blk_t: Option<IntValue<'ctx>> = dl.blk_tick.map(|p| {
             let t = builder
@@ -1681,7 +1681,7 @@ pub(super) fn emit_block_loop<'ctx>(
         for (key, tap) in g.tap_seeds {
             cache.insert(*key, seg_vec_load(builder, f32t, dl.taps[*tap], i_w, "tap"));
         }
-        // Cycle 165 (w1-hvtabwrite, hvcc mode): each message-driven tabwrite~ whose readers run after it in hvcc's signal
+        // hvcc mode: each message-driven tabwrite~ whose readers run after it in hvcc's signal
         // order is stored before the sample's outputs (its input holds no reader of a written table: build.rs checks), so
         // they read this sample's write (eval/tabsig.rs `hv_tabw_sample`). One whose input reads no delay line is stored
         // before the delay-line block, so a reader of its table that feeds a delay-line object reads this sample's write
@@ -2110,7 +2110,7 @@ pub(super) fn emit_block_loop<'ctx>(
                         .unwrap()
                         .into_int_value();
                     builder.build_store(th.cnt, nc).unwrap();
-                    // Cycle 84 (B93, quotes dac-cycle84 M19 M23): hvcc SCHEDULES the bang stamped with this sample; it
+                    // hvcc SCHEDULES the bang stamped with this sample; it
                     // is sent before the next sample, i.e. at the start of the NEXT process() call when this is the
                     // call's last sample: held in `pend` / `pts` then (emit_thr_flush), printed now otherwise.
                     let last_i = builder
@@ -2119,7 +2119,7 @@ pub(super) fn emit_block_loop<'ctx>(
                     let is_last = builder
                         .build_int_compare(IntPredicate::EQ, i_cur, last_i, "thr.last")
                         .unwrap();
-                    // Cycle 109 (rule P): pd mode reports Pd's logical time, the end of this sample's tick
+                    // Rule P: pd mode reports Pd's logical time, the end of this sample's tick
                     // `(now & ~63) + 64` (ThrPlan::pd); hvcc mode this sample.
                     let rts = if th.pd {
                         let lo = builder
@@ -2201,9 +2201,9 @@ pub(super) fn emit_block_loop<'ctx>(
                 }
             }
         }
-        // Cycle 67 (w1-fm3, Rule C): each queue-lowered snapshot~ after this sample's signal (__hv_sample_f among
-        // the signal functions, quotes 5d0d5ee1:harness/testdata/fm3-cycle67/hvcc_quotes.txt [S2]), in hvcc's signal order: an armed one queues this sample's
-        // input at ts = this sample + 1 (delivered before the NEXT sample, [Q1]).
+        // Rule C: each queue-lowered snapshot~ after this sample's signal (__hv_sample_f among
+        // the signal functions), in hvcc's signal order: an armed one queues this sample's
+        // input at ts = this sample + 1 (delivered before the NEXT sample).
         if let (Some(cl), Some(now)) = (ctl, now_cur) {
             if let Some(q) = &cl.queue {
                 if !q.snap_fns.is_empty() {
@@ -2368,7 +2368,7 @@ pub(super) fn emit_block_loop<'ctx>(
             );
             builder.build_store(var_ptrs[i], v).unwrap();
         }
-        // Cycle 125 (pd modes): store each block ring's writer input at ring[tick] (read 64 samples later), then advance
+        // Pd modes: store each block ring's writer input at ring[tick] (read 64 samples later), then advance
         // the tick.
         if let (true, Some(p), Some(t)) = (seg.last(), dl.blk_tick, blk_t) {
             for (i, input) in g.blk_inputs.iter().enumerate() {
@@ -2428,7 +2428,7 @@ pub(super) fn emit_block_loop<'ctx>(
                 .into_float_value();
             builder.build_store(pm, nv).unwrap();
         }
-        // Cycle 147 (w2-tabwrite, pd modes): each message-driven tabwrite~ last (eval/tabsig.rs `tabw_sample`).
+        // Pd modes: each message-driven tabwrite~ last (eval/tabsig.rs `tabw_sample`).
         // A writer a `set` re-targets records into the selected candidate's slot only
         // (`tabw_sample_sel`); the command and input apply to that slot (Pd resolves the array at the `set`).
         for (i, tw) in g.tab_ws.iter().enumerate() {
@@ -2516,7 +2516,7 @@ pub(super) fn emit_block_loop<'ctx>(
                 );
             }
         }
-        // Cycle 165 (w1-hvtabwrite, hvcc mode): each message-driven tabwrite~ whose readers run before it in hvcc's
+        // hvcc mode: each message-driven tabwrite~ whose readers run before it in hvcc's
         // signal order, after the sample's outputs: every input first (a reader in one is read before any of these
         // writes), then the writes (eval/tabsig.rs `hv_tabw_sample`).
         let mut hv_late: Vec<(usize, FloatValue<'ctx>)> = Vec::new();
@@ -2822,7 +2822,7 @@ pub(super) fn emit_block_loop<'ctx>(
         }
     }
     if let Some(js) = jend_slot {
-        // B111 prototype: the inner loop runs to the block's end, then back to the header.
+        // The inner loop runs to the block's end, then back to the header.
         let jend = builder
             .build_load(i32t, js, "blk.jend.l")
             .unwrap()
@@ -2972,8 +2972,7 @@ fn emit_tick_run_end<'ctx>(
     builder.build_unconditional_branch(next).unwrap();
 }
 
-/// The static schedule's dispatches due at `now_v` (moved out of `emit_block_loop` unchanged for the B111
-/// prototype, which also calls it from its block header).
+/// The static schedule's dispatches due at `now_v` (`emit_block_loop` also calls it from its block header).
 fn emit_static_dispatch<'ctx>(
     ctx: &'ctx Context,
     builder: &Builder<'ctx>,
@@ -2989,7 +2988,7 @@ fn emit_static_dispatch<'ctx>(
     let bgo = ctx.append_basic_block(func, "ev.go");
     let bdone = ctx.append_basic_block(func, "ev.done");
     let nd = i32t.const_int(cl.ndisp as u64, false);
-    // Cycle 105 (B105 step 3 part 1, -fcompat=libpd; docs/DESIGN-pd-ticks.md section 3 item 1): Pd's
+    // -fcompat=libpd (docs/DESIGN-pd-ticks.md section 3 item 1): Pd's
     // sched_tick (m_sched.c:365-390). At a tick start (`now & 63 == 0`) A += TPT, then every pending
     // dispatch with Pd time s < A runs, in table order; at every other sample nothing is delivered.
     let pd_a = if let Some(pdr) = cl.pd {
@@ -3077,7 +3076,7 @@ fn emit_static_dispatch<'ctx>(
     builder.position_at_end(bdone);
 }
 
-/// Cycle 84 (B93, quotes dac-cycle84 M19 M23 M25): when `cond`, print the `threshold~` bang held from the previous
+/// When `cond`, print the `threshold~` bang held from the previous
 /// process() call's last sample (`pend` = outlet + 1) to each print of its outlet, stamped with the sample it was
 /// computed at (`pts`), and clear it. hvcc sends it before the first sample of the next call; a bang held at the
 /// end of the last call is never printed (no later call), as in hvcc.
@@ -4019,11 +4018,11 @@ pub(super) fn emit_ctx_process<'ctx>(
             .unwrap();
     };
 
-    // 3b. `int32_t pdlang_num_inputs(void)` = hvcc's getNumInputChannels (numInputBuffers, quotes 5d0d5ee1:harness/testdata/adc-cycle61/hvcc_quotes.txt
-    // [C6] [V4]): the patch's `adc~` channels, 0 without one.
+    // 3b. `int32_t pdlang_num_inputs(void)` = hvcc's getNumInputChannels (numInputBuffers): the patch's `adc~`
+    // channels, 0 without one.
     const_fn("pdlang_num_inputs", ni as u64);
 
-    // 4. `int32_t pdlang_ctx_max_sr(void)` (D62 Option A): the highest rate the delay buffers are sized for. A patch
+    // 4. `int32_t pdlang_ctx_max_sr(void)`: the highest rate the delay buffers are sized for. A patch
     // without delay lines has no buffer that bounds the rate: `INT32_MAX`, every rate fits.
     let max_sr = if dl.tables.is_empty() {
         i32::MAX as u64
