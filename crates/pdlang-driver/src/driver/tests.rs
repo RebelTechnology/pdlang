@@ -4042,6 +4042,50 @@ fn host_send_names_a_plain_send_and_an_unused_name_warns() {
     }
 }
 
+/// `--host-send` and a send nothing feeds, in each mode: an unfed `[s x]` is no use of `x` (it never sends), so the
+/// name warns `unused-host-send` once and the IR equals the build without the flag (no entry, hook or run-time
+/// queue); a `[loadbang] -> [s x]` calls the hook with no warning; a fed and an unfed `[s x]` together use the name.
+#[test]
+fn host_send_an_unfed_send_is_no_use() {
+    let d = Dir::new("hs_unfed");
+    let unfed = hr_patch("#X obj 30 30 s x;\n", 1);
+    let fed = hr_patch(
+        "#X obj 30 30 loadbang;\n#X obj 30 60 s x;\n#X connect 0 0 1 0;\n",
+        2,
+    );
+    let pair = hr_patch(
+        "#X obj 30 30 loadbang;\n#X obj 30 60 s x;\n#X obj 100 60 s x;\n#X connect 0 0 1 0;\n",
+        3,
+    );
+    let warn = "hr.pd: warning: --host-send 'x' is not used: no send of the patch has this name \
+                [-Wunused-host-send]"
+        .to_string();
+    for mode in ["-fcompat=pdlang", "-fcompat=libpd", "-fcompat=hvcc"] {
+        let (rc, err, plain) = hr_ir(&d, &unfed, &[mode]);
+        assert_eq!((rc, err.as_str()), (0, ""), "{}", mode);
+        let (rc, err, ir) = hr_ir(&d, &unfed, &[mode, "--host-send=x"]);
+        assert_eq!(rc, 0, "{}", mode);
+        assert_eq!(joined(&err), vec![warn.clone()], "{}", mode);
+        assert_eq!(
+            ir, plain,
+            "{}: the unfed send's IR moved with the flag",
+            mode
+        );
+        assert!(!ir.contains("@pdlang_host_send("), "{}", mode);
+        for text in [&fed, &pair] {
+            let (rc, err, ir) = hr_ir(&d, text, &[mode, "--host-send=x"]);
+            assert_eq!((rc, err.as_str()), (0, ""), "{}", mode);
+            assert!(
+                ir.contains("call void @pdlang_host_send("),
+                "{}: {}",
+                mode,
+                ir
+            );
+            assert!(ir.contains("c\"x\\00\""), "{}: the entry's name", mode);
+        }
+    }
+}
+
 /// A patch on the host-parameter route only through `--host-send` (no extern box) whose control part meets the
 /// signal graph in a way the queue does not lower is refused with the coupling's cause, not a compiler panic.
 #[test]

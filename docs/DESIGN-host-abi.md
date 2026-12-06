@@ -274,22 +274,26 @@ The mirror of `--host-receive`: each named plain `[s NAME]` / `[send NAME]` (and
 calls `pdlang_host_send` with its type-5 index before the in-patch receivers of the name, with the message as it
 leaves the box, exactly as an extern send does today (STATE-ABI.md "Host output": before the receivers, from the
 dispatch, at its ts). Unchanged: an extern send (`@hv_param`, `@hv_event`, `@raw`, `@owl`) is a host output whatever
-the flags; the MIDI output objects' sends are host outputs as they are today. A name no send of the patch uses warns
+the flags; the MIDI output objects' sends are host outputs as they are today. A plain send nothing connects into is
+no use of its name: it never sends (Pd has no message for it to pass on), so it gets no entry or hook and does not put
+the patch on the run-time queue; a fed and an unfed send of one name use it. A name no send of the patch uses warns
 (`unused-host-send`, as `unused-host-receive`); an empty name is the same error as `--host-receive`'s. A send whose
 messages the queue cannot represent at the hook (a run-time-length list longer than N) is refused at compile time
 with the send's name. `pdlang_host_send` passes the same atoms `pdlang_host_print` does (a symbol's `s` points into
 the plan's table or the pool).
 
 **Built (H4).** `--host-send=<name>,...` in every mode and the render commands, the names added up over repeats
-(`HostOpts::sends`). A plain send or a `;` part to a listed name that no extern send also uses (`control/host.rs`
-`named_host_sends`) is a type-5 entry (merged in byte order with the MIDI output sends', `build_queue.rs`
+(`HostOpts::sends`). A plain send a connection enters, or a `;` part, to a listed name that no extern send also uses
+(`control/host.rs` `named_host_sends`) is a type-5 entry (merged in byte order with the MIDI output sends', `build_queue.rs`
 `bq_recv_in_params`), and every message sent to the name calls the hook first (`QSim::send_to_name`, sharing the
 extern parameter send's shape rule `param_host_send`): a bang or 1..=4 floats, as an extern send's call passes today;
 any other message is refused at compile time, the text naming `--host-send=<name>`. Symbols and lists past 4 at the
 hook stay with the hook's atom types (H5 or later). Such a patch goes to the run-time queue as an extern send's does
 (`has_host_param`). Rows `phab_hsend` (libpd, pdlang: the libpd oracle binds the names, `libpd_render --sends`, and
-prints each message in `host.c --sends`'s form); hvcc mode by the unit test
-`host_send_flag_calls_the_hook_with_the_names_entry` (index, ts, atoms), no hvcc golden (hvcc has no such flag).
+prints each message in `host.c --sends`'s form), `phab_hsunfed` (an unfed `[s x]`: no hook, the warning) and
+`phab_hsfed` (`[loadbang] -> [s x]`, audio only: the oracle binds the names after the patch loads, so its golden
+misses a load-time send); hvcc mode by the unit tests `host_send_flag_calls_the_hook_with_the_names_entry` (index,
+ts, atoms) and `host_send_an_unfed_send_is_no_use` (every mode), no hvcc golden (hvcc has no such flag).
 
 ## 7. `SENT_HOST_GLOBAL_MAX` / `SENT_HOST_LOCAL_MAX`, re-evaluated
 

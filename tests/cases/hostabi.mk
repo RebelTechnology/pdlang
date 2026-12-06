@@ -233,3 +233,17 @@ HOST_SEND.phab_hsend := hout,hout2
 phab_hsend-libpd phab_hsend-pdlang: golden/libpd/phab_hsend.out
 	exact $@ $^
 	trace $@ $^
+
+# `--host-send=x` and a send nothing feeds: `[osc~ 440] -> [dac~]` beside an unconnected `[s x]`, which never sends
+# (no message enters it), so the build is the one without the flag (no hook, no run-time queue) and warns
+# `unused-host-send`; the golden is the tone. phab_hsfed is the same with `[loadbang] -> [s x]`, a fed send the name
+# uses. Its trace is not checked: pdlang's host gets the load-time bang (`send 0x<hash>: bang` at 0), but
+# oracle/libpd_render.c binds the --sends names after libpd_openfile, so libpd's golden misses every message sent
+# at load. Pd modes only, as phab_hsend (the driver unit test covers hvcc mode).
+HOST_SEND.phab_hsunfed := x
+phab_hsunfed-libpd phab_hsunfed-pdlang: golden/libpd/phab_hsunfed.out
+	exact $@ $^
+
+HOST_SEND.phab_hsfed := x
+phab_hsfed-libpd phab_hsfed-pdlang: golden/libpd/phab_hsfed.out
+	exact $@ $^

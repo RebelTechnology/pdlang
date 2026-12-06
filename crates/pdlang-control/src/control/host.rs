@@ -560,7 +560,7 @@ impl HostOpts {
 
 /// The `--host-send` names (the build's [`host_opts`]) that a plain send of `p` uses, each with its hvcc hash (the
 /// hash its type-5 entry and its `QStmt::HostSend` carry): a plain `[s NAME]` / `[send NAME]` (no extern attribute,
-/// no MIDI output send) or a message box's `;` part to `NAME`. A name an extern send of `p` also uses is left out: that
+/// no MIDI output send) that a connection enters, or a message box's `;` part to `NAME`. A name an extern send of `p` also uses is left out: that
 /// send's own entry and hook are its host output already.
 pub(super) fn named_host_sends(p: &Patch) -> std::collections::BTreeMap<String, u32> {
     let names = host_opts().sends;
@@ -578,7 +578,10 @@ pub(super) fn named_host_sends(p: &Patch) -> std::collections::BTreeMap<String, 
     out
 }
 
-/// The constant names `p` sends to: (the plain sends' and `;` parts', the extern and MIDI output sends').
+/// The constant names `p` sends to: (the plain sends' and `;` parts', the extern and MIDI output sends'). A plain
+/// send counts only when a connection enters it: an `[s NAME]` nothing feeds never sends (Pd has no message for it to
+/// pass on), so it neither gets a host-send entry nor puts the patch on the run-time queue, and a `--host-send` name
+/// only such sends match is unused.
 fn send_names(p: &Patch) -> (HashSet<String>, HashSet<String>) {
     let mut plain: HashSet<String> = HashSet::new();
     let mut ext: HashSet<String> = HashSet::new();
@@ -589,7 +592,7 @@ fn send_names(p: &Patch) -> (HashSet<String>, HashSet<String>) {
             };
             if host_send_of(n).is_some() || !matches!(extern_decl(n), Ok(None)) {
                 ext.insert(s.clone());
-            } else {
+            } else if p.edges.iter().any(|e| e.dst_node == n.index) {
                 plain.insert(s.clone());
             }
         } else if is_seq_msg(n) {
@@ -601,7 +604,7 @@ fn send_names(p: &Patch) -> (HashSet<String>, HashSet<String>) {
     (plain, ext)
 }
 
-/// The `--host-send` names `names` that no send of `p` uses (a plain or extern send, a `;` part), each once, in
+/// The `--host-send` names `names` that no send of `p` uses (a fed plain send, an extern send, a `;` part), each once, in
 /// command-line order: the `unused-host-send` warnings.
 pub fn unused_host_sends(p: &Patch, names: &[String]) -> Vec<String> {
     let (plain, ext) = send_names(p);
