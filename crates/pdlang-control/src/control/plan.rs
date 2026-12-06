@@ -722,11 +722,10 @@ impl ControlPlan {
         // its outlet; hvcc's process() sends `__hv_bang~` a bang after each call's inbound drain, so it is delivered
         // at the start of the next call with the earlier call's timestamp). Only the run-time queue builds it: the
         // expansion (the verbatim `LIB_BANG`) replaces the box before any edge is classified, and the queue posts the
-        // per-call bang (`QueuePlan::hv_bang`). A patch the queue does not take keeps the flow below and its text.
+        // per-call bang (`QueuePlan::hv_bang`). The static schedule holds no `bang~`, so a queue refusal is the
+        // patch's: its text is the error, never a static plan that drops the `bang~`.
         if hv_bang_entry(patch) {
-            if let Ok(q) = build_queue(patch) {
-                return Ok(Some(queue_plan_with_signal_cells(patch, q)));
-            }
+            return build_queue(patch).map(|q| Some(queue_plan_with_signal_cells(patch, q)));
         }
         // hvcc mode: a `delread~` whose delay-time inlet takes messages (a loadbang message, a metro chain, a host
         // parameter) re-seeks at the message's own sample, from the queue's cells (`q_delread_target`); the static

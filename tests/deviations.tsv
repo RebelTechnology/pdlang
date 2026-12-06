@@ -1886,7 +1886,6 @@ fbat-f84_tg18-libpd	refused	the forms batches' probe f84_tg18 (`tgl 15 0 empty e
 fbat-f84_tg18-pdlang	refused	the forms batches' probe f84_tg18 (`tgl 15 0 empty empty empty 17 7 0 10 -262144 -1 -1 0 1`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f84_un08-libpd	refused	the forms batches' probe f84_un08 (`until`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f84_un08-pdlang	refused	the forms batches' probe f84_un08 (`until`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
-fbat-f85_bg09-hvcc	refused	the forms batches' probe f85_bg09 (`bang~ 5`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f85_kn13-libpd	refused	the forms batches' probe f85_kn13 (`knob 50 0 127`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f85_kn13-pdlang	refused	the forms batches' probe f85_kn13 (`knob 50 0 127`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f85_lx08-libpd	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d

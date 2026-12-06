@@ -102,6 +102,28 @@ fn bang_tilde_bangs_at_load_and_after_each_process_call() {
     assert_eq!(one, ["CNT", "B2", "LB", "M", "DEL"]);
 }
 
+/// `bang~ 5` bangs as the argument-less `bang~`: hvcc's libs/pd/bang~.pd writes no `\$k`, so the argument is ignored
+/// (a bang at load, then one per call after the first, stamped with the previous call's start).
+#[test]
+fn bang_tilde_with_an_argument_bangs_as_without() {
+    let with_arg = |a: &str| {
+        format!(
+            "#N canvas 0 0 900 700 10;\n#X obj 20 20 bang~{};\n#X obj 150 20 print o0;\n#X connect 0 0 1 0;\n\
+             #X obj 300 250 sig~ 0;\n#X obj 300 300 dac~;\n#X connect 2 0 3 0;\n",
+            a
+        )
+    };
+    let calls = [64, 64, 128, 64];
+    let got = jit(&with_arg(" 5"), &calls);
+    let want: Vec<(u32, String)> = [0, 0, 64, 128]
+        .iter()
+        .map(|t| (*t, "o0".to_string()))
+        .collect();
+    assert_eq!(got, want);
+    assert_eq!(jit(&with_arg(""), &calls), want);
+    assert_eq!(jit(&with_arg(" 5 7"), &calls), want);
+}
+
 /// The per-call post is emitted only for a module with a `__hv_bang~` host target: a queue patch without `bang~` keeps
 /// its single exported `pdlang_process` (no `.body`).
 #[test]

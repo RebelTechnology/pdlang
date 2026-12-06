@@ -7874,15 +7874,10 @@ fn nodac_plan_refusal_is_the_error() {
         assert!(e.contains("`until` (node 1): "), "{:?}: {}", m, e);
         assert!(!e.contains("dac~"), "{:?}: {}", m, e);
     }
-    // hvcc mode: `bang~ 5` -> print, which only the run-time queue builds, reports the queue's refusal of the argument
-    // (the static schedule's plan would drop the `bang~` and never print).
+    // `bang~ 5` -> print builds in both modes: hvcc's libs/pd/bang~.pd ignores the argument, so the run-time queue
+    // drops it as hvcc does.
     let bang5 = "#N canvas 0 0 900 700 10;\n#X obj 20 20 bang~ 5;\n#X obj 150 20 print o0;\n#X connect 0 0 1 0;\n";
-    let e = nodac_build(bang5, pdlang_front::pdparse::CompatMode::Hvcc).unwrap_err();
-    assert!(
-        e.contains("`bang~` (node 0): creation args of a libs/pd abstraction"),
-        "{}",
-        e
-    );
+    nodac_build(bang5, pdlang_front::pdparse::CompatMode::Hvcc).unwrap();
     nodac_build(bang5, pdlang_front::pdparse::CompatMode::Libpd).unwrap();
 }
 
