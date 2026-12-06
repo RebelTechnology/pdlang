@@ -8,7 +8,6 @@
 //! readers and `tabwrite~` keep their refusals of the same `set`s, and hvcc mode is unchanged. The audio and traces vs
 //! libpd are the rows of tests/cases/tabset.mk, whose patches these bodies copy.
 use super::super::*;
-use super::*;
 use crate::pdparse::CompatMode;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
