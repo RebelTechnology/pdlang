@@ -1,7 +1,7 @@
 # pdlang — Research note: grammars (Pd patch + expr) and the Rust/LLVM parser-engine landscape
 
-> **Status:** research note, grounded. Feeds **Phase 3** (the `.pd` patch parser,
-> G3's parser half) and **Phase 5** (the `expr`/`expr~`/`fexpr~` language, D26).
+> **Status:** research note, grounded. Feeds the `.pd` patch parser
+> and the `expr`/`expr~`/`fexpr~` language.
 > **Provenance:** the two grammars below are extracted from the reference compiler
 > (hvcc) source read directly on 2026-10-27, not from memory —
 > `hvcc/interpreters/pd2hv/PdParser.py` for the `.pd` format and
@@ -101,7 +101,7 @@ parser must keep the same ordinal counter `pd2hv` does, or connections mis-wire.
 
 ---
 
-## Part B — The `expr` / `expr~` / `fexpr~` grammar (Phase 5, D26)
+## Part B — The `expr` / `expr~` / `fexpr~` grammar
 
 ### B.1 Ground truth (from `expr_arpeggio_grammar.py`)
 
@@ -159,14 +159,14 @@ per outlet — `PdParser` splits a box's arg string on `\;` and emits one logica
 expr object per expression. The highest `$fN/$iN/$vN` index across all expressions
 in the box sets the inlet count.
 
-### B.3 What Phase 5's expr compiler must do (D26 — native, NOT hvcc integration)
+### B.3 What the expr compiler must do (native, NOT hvcc integration)
 
 1. Lex + parse the grammar above to an AST (engine choice: Part C).
 2. Resolve typed slots to inlets (`$v` = signal vector inlet; `$f/$i` = control).
 3. Lower AST -> **inkwell LLVM IR**: scalar ops for `expr`/control-`expr`; per-sample
    vector ops for `expr~`; serial recurrence for `fexpr~` history refs.
    Transcendentals -> LLVM intrinsics or vector-libm bitcode, under opt-in-per-kernel
-   fast-math + SNR parity (C2/G1) — exactly the osc~ recipe, one layer down.
+   fast-math + SNR parity — exactly the osc~ recipe, one layer down.
 4. Parity-gate against hvcc's `tests/test_signal_expr.py` / `test_control_expr.py`.
 
 ---

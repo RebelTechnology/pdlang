@@ -8,7 +8,7 @@
 > **Headline finding: hvcc's `osc~` is NOT a wavetable.** It is an *integer-phase
 > phasor* + a *5th-order polynomial sine approximation* evaluated inline in the
 > signal graph. There is no sine table, no interpolation. This overturns the
-> cycle-1 plan risk R2 assumption ("static wavetable with a specific size/
+> early assumption ("static wavetable with a specific size/
 > interpolation"); pdlang must match the *phasor bit-trick + polynomial*, not a
 > table.
 
@@ -122,7 +122,7 @@ per block and `fwrite`s `nOut * blockSize` floats per block, **channel-major
 - Harness render params (`harness.py` argparse defaults): **sr=48000, bs=480,
   blocks=100**.
 - Per build: `nOut * blockSize * numBlocks = 2 * 480 * 100 = 96000` float32 =
-  **384000 bytes**. (Matches cycle-1 `render lens : {96000}`.)
+  **384000 bytes**.
 - On-disk layout is **block-major then channel-major within each block**:
   for each of 100 blocks, 480 L samples then 480 R samples. pdlang's renderer
   must reproduce this exact ordering, not channel-major-over-the-whole-render,
