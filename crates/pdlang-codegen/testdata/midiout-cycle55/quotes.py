@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Regenerate hvcc_quotes.txt (cycle 55, w1-midiout: the host OUTPUT hook + MIDI output objects,
-hvcc `tests/test_midi_out.py`, B60 step 2).
+"""Regenerate hvcc_quotes.txt (the host OUTPUT hook + MIDI output objects, hvcc `tests/test_midi_out.py`).
 
 Usage: python3 quotes.py [HVCC_ROOT] > hvcc_quotes.txt
-Prints the hvcc source lines the cycle-55 work relies on, verbatim with line numbers.
+Prints the hvcc source lines the MIDI output lowering relies on, verbatim with line numbers.
 Each block is (tag, file, first, last, why, anchor). A block whose first line no longer contains
 its anchor text is reported as STALE (a moved hvcc pin is caught); exit 1 then.
 (midiin-cycle54/quotes.py shape.) The GENERATED C of three vectors is in hvcc_gen_C.txt

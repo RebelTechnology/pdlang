@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cycle 52 (w1-hostrecv): what hvcc itself does with each new refusal row (herr/r52_*.pd):
+"""What hvcc itself does with each new refusal row (herr/r52_*.pd):
 its errors / warnings and whether it generated C (harness/control_vectors.run_hvcc); when it
 did, the hvcc native (gcc, HV_SIMD_NONE) trace of 3 blocks. Then pdlang's rc + diagnostic.
 Run inside the pinned container from the worktree root:

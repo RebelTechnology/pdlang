@@ -1,7 +1,0 @@
-# d84_par_three audio spot golden (hand-written from M07 M10 M15 M16 and adc_input_values before any run)
-val L 0 0.0
-val L 100 0.0
-val L 191 0.0
-val R 0 0.5
-val R 100 0.109375
-val R 191 -0.24609375

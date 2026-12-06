@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Regenerate hvcc_quotes.txt (cycle 52, w1-hostrecv: D102 receives with no in-patch sender,
-`list store` `send`, `poly` B52).
+"""Regenerate hvcc_quotes.txt (receives with no in-patch sender, `list store` `send`, `poly`).
 
 Usage: python3 quotes.py [HVCC_ROOT] > hvcc_quotes.txt
-Prints the hvcc source lines the cycle-52 work relies on, verbatim with line numbers.
+Prints the hvcc source lines these probes rely on, verbatim with line numbers.
 Each block is (tag, file, first, last, why, anchor). A block whose first line no longer contains
 its anchor text is reported as STALE (a moved hvcc pin is caught); exit 1 then.
 (gui-cycle51/quotes.py shape.) The GENERATED C of the target vectors is in hvcc_gen_C.txt
@@ -20,7 +19,7 @@ C = "hvcc/generators/ir2c/"
 L = P + "libs/pd/"
 
 BLOCKS = [
-    # --- D102: a receive, with or without an in-patch sender ---------------------------------
+    # --- a receive, with or without an in-patch sender ---------------------------------
     ("R1", P + "PdReceiveObject.py", 47, 62,
      "a control `r` / `receive`: arg 0 = name; arg 1 = `@hv_param` / `@hv_event` (extern) or an int "
      "priority. Nothing here looks for a sender: every receive is built the same way",
@@ -100,7 +99,7 @@ BLOCKS = [
     ("S13", L + "list.pd", 1, 19,
      "`list <op>` = `pd @hv_obj __list $1` (the HvControlList.c object above, type from $1)",
      "#N canvas"),
-    # --- B52: poly ------------------------------------------------------------------------------
+    # --- poly ------------------------------------------------------------------------------
     ("P1", L + "poly.pd", 1, 40,
      "libs/pd/poly.pd (head): the abstraction pdlang would have to expand (whole file in "
      "hvcc_poly_pd.txt, by gen_c.py's sibling poly_dump.py)",

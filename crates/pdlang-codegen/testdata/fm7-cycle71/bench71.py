@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""bench71.py (cycle 71, w1-fm7, TASKS 71.1 step 3; the fire2-cycle64/bench64.py method, unchanged, applied to
-FascinationMachine III): an informative ns/sample number, pdlang native vs hvcc native, plus the ARM `.text` size of
-both sides. REPORT-ONLY (D19): not a gate, not the bench harness.
+"""bench71.py (the fire2-cycle64/bench64.py method applied to FascinationMachine III): an informative ns/sample
+number, pdlang native vs hvcc native, plus the ARM `.text` size of both sides. Report-only: not a gate, not the
+bench harness.
 
 Inputs: the `parity` work dir of an fm_report.py run of III (`ci/run.sh fm-gate` leaves it at
 $SCRATCH_DIR/pdlang_fm_gate/fm_FascinationMachineIII/parity) and III's event file

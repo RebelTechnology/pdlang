@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate hvcc_gen_C.txt (cycle 55, w1-midiout): hvcc's GENERATED C for three test_midi_out
+"""Regenerate hvcc_gen_C.txt: hvcc's GENERATED C for three test_midi_out
 vectors (the message-function section of Heavy_heavy.cpp: the extern send that calls the send hook,
 the pack, the libs/pd chain), plus the diff of test_midi.cpp's and test_midi_out.cpp's `main`.
 

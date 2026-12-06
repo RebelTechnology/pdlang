@@ -1,5 +1,5 @@
 #!/bin/bash
-# cycle 71 (w1-fm7): compare-bin (debug master 614d017 = cycle-71 base, a DETACHED worktree under scratch) vs this
+# compare-bin (a debug build of the base commit, a DETACHED worktree under scratch) vs this
 # branch's debug build on the three corpora (corpus-errors = master's byte copy corpus-errors.master71.txt, sha256
 # 1faea297..) + the rc scan. Run INSIDE the image from the worktree root:
 #   bash crates/pdlang-codegen/testdata/fm7-cycle71/compare_bin.sh <BASE_SRC_DIR> <NEW_BIN> <SCRATCH> <TAG>

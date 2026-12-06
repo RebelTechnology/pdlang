@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""probes92.py -- cycle 92's OWN probes for `+~` and `*~` (w1-binop, BACKLOG B78 BF-2 / BF-5).
+"""probes92.py -- probes for `+~` and `*~`.
 
 Batch 1's 20 + 20 forms (harness/forms/forms.py, harness/forms/probes/f70_add*.pd / f70_mul*.pd) are re-run by sweep.py --patches
 (run_batch1_92.sh). This script adds shapes batch 1 did not have, each with an expected signal written from the quoted hvcc code
@@ -88,7 +88,7 @@ def in_sub_right_only(inner, outer_src="osc"):
 def build_all() -> None:
     FORMS92.clear()
     q = "BN02,BN03,BN05,BN08"
-    # ---- (1) the task's three probes
+    # ---- (1) three probes
     add("bs01", "*~", "1", "`*~` with no argument fed ONLY from the right inlet inside a [pd sub] ([inlet~] -> `*~` right, "
         "left unconnected); [osc~ 300] outside (tapped)", "the left inlet gets a var 0 (BN02) in the nested graph; `*~` is "
         "`0 * y` (ff, BN06) = 0 in every sample", q + ",BN06",
@@ -200,7 +200,7 @@ def build_all() -> None:
 
 
 def build_b84() -> None:
-    """B84 (f): connections into an inlet / from an outlet the cyclone bitwise abstraction does not have. Every probe predicts
+    """Connections into an inlet / from an outlet the cyclone bitwise abstraction does not have. Every probe predicts
     that hvcc REJECTS it (BN17-BN22: a graph has exactly the inlets / outlets its [inlet~] / [outlet~] objects declare, and
     add_connection raises on any index beyond them, for a signal or a control connection, reachable or not)."""
     q = "BN17,BN18,BN19,BN20,BN22"

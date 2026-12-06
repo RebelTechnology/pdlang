@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Cycle 52 (w1-hostrecv) PREDICTION input: the BASE binary's own rc + first diagnostic
-(render-emit-ctx) for every file the compare-bin / rc scan touches that holds what this cycle
-changes, by a TEXT scan of each file:
+"""PREDICTION input: the BASE binary's own rc + first diagnostic
+(render-emit-ctx) for every file the compare-bin / rc scan touches that holds a host receive,
+a `list store` or a `symbol` object, by a TEXT scan of each file:
   RECV  a control `r` / `receive` (or a GUI receive name: IEM args / floatatom record) with NO
         `s` / `send` of that name in the same file (not a sub-file of an abstraction: noted);
   LS    a `list store` object;  SYM  a `symbol <word>` object.

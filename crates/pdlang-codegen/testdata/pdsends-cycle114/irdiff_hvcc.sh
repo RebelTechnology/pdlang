@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# cycle 114 (w2-sends): hvcc mode (C3) must emit master's IR. Copied from
+# hvcc mode (C3) must emit the base commit's IR. Copied from
 # 35ea9b65:harness/evidence/pdsnapshot-cycle113/irdiff_hvcc.sh; the probe set is every committed probe under
 # harness/testdata/*/probes/ that holds a `;` message part or a `list store` (instead of a snapshot~).
 # Both binaries get -fcompat=hvcc on every emit (driver -S -emit-llvm, render-emit-mul, render-emit-mul with noise
