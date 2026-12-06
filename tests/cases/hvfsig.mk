@@ -2941,7 +2941,7 @@ hvfsig-b82_a11-hvcc: golden/hvcc/hvfsig-b82_a11.out
 	trace $@ $^
 	fma $@ $^
 
-# Several `dac~` summed into the shared output buffers in hvcc's order: batch 14's probes, its characterisation probes (c83_*) and the several-`dac~` probes (d84_*, harness/testdata/dac-cycle84/probes/; d84_abs loads the abstraction d84dacab.pd).
+# Several `dac~` summed into the shared output buffers in hvcc's order: batch 14's probes, its characterisation probes (c83_*) and the several-`dac~` probes (d84_*, crates/pdlang-codegen/testdata/dac-cycle84/probes/; d84_abs loads the abstraction d84dacab.pd).
 hvfsig-f83_da12-hvcc: golden/hvcc/hvfsig-f83_da12.out
 	exact $@ $^
 	trace $@ $^
@@ -3002,7 +3002,7 @@ hvfsig-d84_unconn_mid-hvcc: golden/hvcc/hvfsig-d84_unconn_mid.out
 	trace $@ $^
 	fma $@ $^
 
-# A message into a plain `inlet~` of `samphold~`, `vd~`, `delread4~`, `vcf~` (dropped: a control-only inlet reads hvcc's ZERO buffer), an unconnected signal inlet of `samphold~` / `vd~` / `delread4~` / `vcf~`'s inlet 0 (reads ZERO), `samphold~`'s unused creation arguments (f82_*, p86_*: harness/testdata/delay-cycle86/probes/; e*, h*, r70_*: harness/testdata/{fm6-cycle70,judge-probes-cycle33,sigbr-cycle38}/herr/).
+# A message into a plain `inlet~` of `samphold~`, `vd~`, `delread4~`, `vcf~` (dropped: a control-only inlet reads hvcc's ZERO buffer), an unconnected signal inlet of `samphold~` / `vd~` / `delread4~` / `vcf~`'s inlet 0 (reads ZERO), `samphold~`'s unused creation arguments (f82_*, p86_*: crates/pdlang-codegen/testdata/delay-cycle86/probes/; e*, h*, r70_*: harness/testdata/{fm6-cycle70,judge-probes-cycle33,sigbr-cycle38}/herr/).
 hvfsig-f82_sh04-hvcc: golden/hvcc/hvfsig-f82_sh04.out
 	exact $@ $^
 	trace $@ $^
@@ -4735,7 +4735,7 @@ hvfsig-f90_cy15-hvcc: golden/hvcc/hvfsig-f90_cy15.out
 	trace $@ $^
 	fma $@ $^
 
-# The batch-19 forms of the four cyclone bitwise objects with a creation argument hvcc's libs/cyclone abstraction ignores (ba03 ba04 ba30 bo03 bo04 bo30 bx03 bx04 bx30 bn17) or an unconnected or message-only plain `inlet~` that reads hvcc's ZERO buffer (ba05-08 bo05-08 bx05-08 bn13 bn14), then the own probes f91_cb01..cb16 (harness/testdata/cycbit-cycle91/probes/).
+# The batch-19 forms of the four cyclone bitwise objects with a creation argument hvcc's libs/cyclone abstraction ignores (ba03 ba04 ba30 bo03 bo04 bo30 bx03 bx04 bx30 bn17) or an unconnected or message-only plain `inlet~` that reads hvcc's ZERO buffer (ba05-08 bo05-08 bx05-08 bn13 bn14), then the own probes f91_cb01..cb16 (crates/pdlang-codegen/testdata/cycbit-cycle91/probes/).
 hvfsig-f88_ba03-hvcc: golden/hvcc/hvfsig-f88_ba03.out
 	exact $@ $^
 	trace $@ $^
@@ -5017,7 +5017,7 @@ hvfsig-j86b-hvcc: golden/hvcc/hvfsig-j86b.out
 	trace $@ $^
 	fma $@ $^
 
-# The batch-1 forms of `+~` / `*~` with an unconnected left inlet, a `foo` argument, no argument and the right inlet unconnected, or non-float messages into the right inlet (f70_add*, f70_mul*), then the own probes f92_bs*, f92_bm*, f92_bz* (harness/testdata/binop-cycle92/probes/).
+# The batch-1 forms of `+~` / `*~` with an unconnected left inlet, a `foo` argument, no argument and the right inlet unconnected, or non-float messages into the right inlet (f70_add*, f70_mul*), then the own probes f92_bs*, f92_bm*, f92_bz* (crates/pdlang-codegen/testdata/binop-cycle92/probes/).
 hvfsig-f70_add13-hvcc: golden/hvcc/hvfsig-f70_add13.out
 	exact $@ $^
 	trace $@ $^
@@ -5188,7 +5188,7 @@ hvfsig-f92_bz09-hvcc: golden/hvcc/hvfsig-f92_bz09.out
 	trace $@ $^
 	fma $@ $^
 
-# Signal fan-in into `delwrite~` (2 to 6 connections), lowered in hvcc's cascade order (df*: harness/testdata/delfan-cycle95/probes/; f82_dw*, batch 13's form).
+# Signal fan-in into `delwrite~` (2 to 6 connections), lowered in hvcc's cascade order (df*: crates/pdlang-codegen/testdata/delfan-cycle95/probes/; f82_dw*, batch 13's form).
 hvfsig-df01_osc_noise-hvcc: golden/hvcc/hvfsig-df01_osc_noise.out
 	exact $@ $^
 	trace $@ $^
@@ -5426,7 +5426,7 @@ hvfsig-hp97f_lop_in0_static-hvcc: golden/hvcc/hvfsig-hp97f_lop_in0_static.out
 	trace $@ $^
 	fma $@ $^
 
-# The fused multiply-add shapes of hvcc's reduce before fma_replacement: dead `snapshot~`, dead binop chains, identity binops (f[a-h]*: harness/testdata/fma-cycle98/probes/).
+# The fused multiply-add shapes of hvcc's reduce before fma_replacement: dead `snapshot~`, dead binop chains, identity binops (f[a-h]*: crates/pdlang-codegen/testdata/fma-cycle98/probes/).
 hvfsig-fa01_snap_dead_fanout-hvcc: golden/hvcc/hvfsig-fa01_snap_dead_fanout.out
 	exact $@ $^
 	trace $@ $^
@@ -5617,7 +5617,7 @@ hvfsig-fh03_lfo_gater_like-hvcc: golden/hvcc/hvfsig-fh03_lfo_gater_like.out
 	trace $@ $^
 	fma $@ $^
 
-# `pow~`: a signal, argument or control exponent, fan-in, an unconnected left inlet, a dead `pow~`, a library shape (pw*: harness/testdata/pow-cycle99/probes/).
+# `pow~`: a signal, argument or control exponent, fan-in, an unconnected left inlet, a dead `pow~`, a library shape (pw*: crates/pdlang-codegen/testdata/pow-cycle99/probes/).
 # pw03, pw08 and pw20 take `snr` (tests/deviations.tsv): hvcc's C calls libm `powf` on each sample with the exponent
 # in a signal buffer, while pdlang's constant exponent lets LLVM fold `pow` by 0.5 into `sqrt` and by 2 into a
 # multiply, and glibc's `powf` parts from those by an ulp on some samples. pw03's and pw08's WASM_GOLDEN argument:
@@ -5760,7 +5760,7 @@ hvfsig-pw35_two_args-hvcc: golden/hvcc/hvfsig-pw35_two_args.out
 	trace $@ $^
 	fma $@ $^
 
-# The shapes hvcc's graph really has at the inlets FmPerc, Kick_Drum and Dustbowl were once refused at (f99b_*: harness/testdata/binsc-cycle99/probes/).
+# The shapes hvcc's graph really has at the inlets FmPerc, Kick_Drum and Dustbowl were once refused at (f99b_*: crates/pdlang-control/testdata/binsc-cycle99/probes/).
 hvfsig-f99b_a03-hvcc: golden/hvcc/hvfsig-f99b_a03.out
 	exact $@ $^
 	trace $@ $^
@@ -5913,7 +5913,7 @@ hvfsig-q100f_hsl_dollar0_names-hvcc: golden/hvcc/hvfsig-q100f_hsl_dollar0_names.
 	trace $@ $^
 	fma $@ $^
 
-# Sub-canvases holding arrays, `#X coords` or a `graph` restore, flattened as hvcc does (s101_*: harness/testdata/sublets-cycle101/probes/; s101_e loads the abstraction s101e_abs.pd, s101_f s101f_sig.pd and s101f_vol.pd).
+# Sub-canvases holding arrays, `#X coords` or a `graph` restore, flattened as hvcc does (s101_*: crates/pdlang-front/testdata/sublets-cycle101/probes/; s101_e loads the abstraction s101e_abs.pd, s101_f s101f_sig.pd and s101f_vol.pd).
 hvfsig-s101_a-hvcc: golden/hvcc/hvfsig-s101_a.out
 	exact $@ $^
 	trace $@ $^

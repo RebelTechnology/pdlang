@@ -1,0 +1,15 @@
+# p92_a audio spot golden (hand-written from the quoted hvcc code, BN02 BN05 BN07 BN10; each message applies from its own sample):
+# L = A: 0.25 from sample 0, 0.5 from 64 + 24 = 88, -0.75 from 128.   R = var (k = 0.5): 0.5 until 76 = 64 + 12, 0.75 from 76,
+# -0.5 from 128.
+val L 0 0.25
+val L 87 0.25
+val L 88 0.5
+val L 127 0.5
+val L 128 -0.75
+val L 191 -0.75
+val R 0 0.5
+val R 75 0.5
+val R 76 0.75
+val R 127 0.75
+val R 128 -0.5
+val R 191 -0.5

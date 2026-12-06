@@ -1,0 +1,15 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 sig~ 1;
+#X obj 150 20 rpole~;
+#X obj 280 20 dac~;
+#X obj 410 20 threshold~ 100 0 0 0;
+#X obj 540 20 print ta;
+#X obj 410 70 threshold~ 1023 0 0 0;
+#X obj 540 70 print tb;
+#X connect 0 0 1 0;
+#X connect 0 0 1 1;
+#X connect 1 0 2 0;
+#X connect 1 0 3 0;
+#X connect 1 0 5 0;
+#X connect 3 0 4 0;
+#X connect 5 0 6 0;

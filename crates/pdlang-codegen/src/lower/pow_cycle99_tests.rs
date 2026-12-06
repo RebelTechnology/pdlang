@@ -4,7 +4,7 @@
 //! `llvm.pow.f32` (= libm `powf`, no guard on either operand), pd2hv's `var 0` for an unconnected left inlet, k = 0 for a
 //! missing / non-number argument (with hvcc's warning), a control message into either inlet through the message-driven
 //! `sig~`, a dead `pow~` removed by hv2ir, and a connection into a let `pow~` does not have refused.
-//! Probes: `harness/testdata/pow-cycle99/probes/pw*.pd`, the refused ones (pw27, pw30-pw33) the compliance suite's
+//! Probes: `crates/pdlang-codegen/testdata/pow-cycle99/probes/pw*.pd`, the refused ones (pw27, pw30-pw33) the compliance suite's
 //! `tests/patches/hvrefused/`; each expected signal was also measured against hvcc native and emcc by the sweep rows
 //! `7b0a12d8:harness/forms/sweep-rows-pow99.txt` (harness/sweep.py), this module checks the lowering itself in the JIT.
 
@@ -12,7 +12,7 @@ use super::*;
 use pdlang_front::pdparse::CompatMode;
 
 fn load(rel: &str) -> Patch {
-    load_in("harness/testdata/pow-cycle99/probes", rel)
+    load_in("crates/pdlang-codegen/testdata/pow-cycle99/probes", rel)
 }
 
 /// The compliance suite's hvcc-mode refusal patch `rel` (`tests/patches/hvrefused/`, also its `refused` rows).

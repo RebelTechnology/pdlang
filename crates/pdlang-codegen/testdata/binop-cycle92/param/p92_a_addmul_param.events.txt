@@ -1,0 +1,11 @@
+# p92_a (cycle 92): host parameters into `+~` with the LEFT inlet UNCONNECTED (pd2hv's var 0, quotes92 BN02 BN05).
+# A -> the right inlet of `+~` with no argument (a var 0 on each side: L = 0 + A = A).
+# B -> the right inlet of `+~ 0.5` (hv2ir `fc`, BN07: a __var~f with k = the argument 0.5, set by each message; R = 0 + var).
+send A 0 0.25
+process 64
+send B 0.25 0.75
+send A 0.5 0.5
+process 64
+send A 0 -0.75
+send B 0 -0.5
+process 64

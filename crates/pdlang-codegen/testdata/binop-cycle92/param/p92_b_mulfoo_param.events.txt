@@ -1,0 +1,11 @@
+# p92_b (cycle 92): host parameters into `*~` (no argument, left sig~ 0.5) and into `+~ foo` with the LEFT inlet unconnected.
+# C -> the right inlet of `*~` (a var 0, BN02): L = 0.5 * C.
+# D -> the right inlet of `+~ foo` (k = 0 with pd2hv's warning, `fc` with the var starting at 0, BN02 BN07; left var 0): R = D.
+send C 0 0.5
+process 64
+send D 0.25 0.75
+send C 0.5 -0.5
+process 64
+send C 0 0.25
+send D 0 -0.25
+process 64

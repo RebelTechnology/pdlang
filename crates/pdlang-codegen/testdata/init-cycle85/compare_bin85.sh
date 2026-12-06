@@ -3,7 +3,7 @@
 # worktree of master, removed after the comparisons) vs this branch's debug pdlang (built here), on harness/corpus.txt,
 # harness/corpus-errors.txt, harness/corpus-negative.txt (sweep.py --compare-bin: .o + .ll byte identity on the emit
 # subcommands, refusals by rc + diagnostic text) + the rc scan over hvcc tests/pd/** (paramsig-cycle59/rcscan.py,
-# read-only). The method of harness/testdata/dac-cycle84/compare_bin84.sh. Run INSIDE the image from the worktree root:
+# read-only). The method of crates/pdlang-codegen/testdata/dac-cycle84/compare_bin84.sh. Run INSIDE the image from the worktree root:
 #   bash crates/pdlang-codegen/testdata/init-cycle85/compare_bin85.sh <BASE_BIN> <SCRATCH>
 set -u
 BASE=$1; S=$2

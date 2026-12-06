@@ -2,7 +2,7 @@
 """quotes85.py -- the hvcc source quotes behind cycle 85's w1-init work (BACKLOG B95: a user [r __hv_init] gets the
 init bang as hvcc delivers it; B58: loadbang priority arguments; the batch-15 FALSE symbolatom text; `until <arg>`).
 
-Same method as harness/testdata/dac-cycle84/quotes84.py: each quote is a (file, first line, last line) range of
+Same method as crates/pdlang-codegen/testdata/dac-cycle84/quotes84.py: each quote is a (file, first line, last line) range of
 mainline hvcc plus a substring that MUST occur inside the range (a shifted line number fails loudly instead of quoting
 the wrong code). Ids Jxx (no other quote script uses J). Batch 15's G15-G22 (harness/forms/hvcc_quotes15.txt) quote
 some of the same lines for the form tables; this file re-quotes what the code change rests on, plus what they lack

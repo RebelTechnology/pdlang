@@ -1,5 +1,5 @@
 #!/bin/bash
-# cycle 85 (w1-init): explain fm85.sh's code differences (the method of harness/testdata/dac-cycle84/fmdiff84.sh).
+# cycle 85 (w1-init): explain fm85.sh's code differences (the method of crates/pdlang-codegen/testdata/dac-cycle84/fmdiff84.sh).
 # Per FascinationMachine and object: the line counts of the two disassemblies (master vs this branch, addresses
 # stripped), the number of changed lines, and the changed lines themselves (first 12); then the noise / random seeds
 # each side's fm_report passed to pdlang (hvcc bakes a fresh cRandom seed into every build). Inside the image, from the

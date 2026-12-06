@@ -5,7 +5,7 @@
 //! anywhere else; and the cyclone bitwise objects refuse a connection into / out of a let they do not have (BN17-BN22).
 //! Probes: batch 1 `crates/pdlang-codegen/testdata/forms-probes/probes/f70_{add,mul}*` (the ones named below; the batch's others are at
 //! `3539ec72:harness/forms/probes/`), batch 19 `f88_{ba,bo,bx,bn}{29,23}` and own
-//! `harness/testdata/binop-cycle92/probes/f92_*` (the refused ones, and the `f88_` ones, are the compliance suite's
+//! `crates/pdlang-codegen/testdata/binop-cycle92/probes/f92_*` (the refused ones, and the `f88_` ones, are the compliance suite's
 //! `tests/patches/hvrefused/`); each expected signal was also measured on hvcc native and emcc (`own/hvcc_check.txt`,
 //! `logs/`).
 
@@ -119,8 +119,14 @@ fn mul_zero_forms_are_silent() {
             env!("CARGO_MANIFEST_DIR"),
             "/testdata/forms-probes/probes/f70_mul16.pd"
         ),
-        "harness/testdata/binop-cycle92/probes/f92_bs01.pd",
-        "harness/testdata/binop-cycle92/probes/f92_bs10.pd",
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/binop-cycle92/probes/f92_bs01.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/binop-cycle92/probes/f92_bs10.pd"
+        ),
     ] {
         let (l, r) = render(&load(rel), BS, BLOCKS);
         assert!(l.iter().all(|x| x.to_bits() == 0), "{}: left not +0", rel);
@@ -191,8 +197,14 @@ fn dac_ref_arg(obj: &str) -> Patch {
 fn deleted_mul_is_plus_zero() {
     for mode in [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang] {
         for rel in [
-            "harness/testdata/binop-cycle92/probes/f92_bz05.pd",
-            "harness/testdata/binop-cycle92/probes/f92_bs15.pd",
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/testdata/binop-cycle92/probes/f92_bz05.pd"
+            ),
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/testdata/binop-cycle92/probes/f92_bs15.pd"
+            ),
         ] {
             let mut p = load(rel);
             p.compat = mode;

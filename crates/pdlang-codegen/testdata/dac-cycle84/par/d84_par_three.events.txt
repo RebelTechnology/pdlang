@@ -1,0 +1,5 @@
+# d84_par_three (cycle 84, w1-dac, B92): three root dac~ into L in file order 1e8, input 1, -1e8 (M07 M10): the
+# f32 sum (1e8 + in) - 1e8 = 0 for |in| <= 1 (another order would give `in`); R <- input 2 from the middle dac~
+process 64
+process 64
+process 64

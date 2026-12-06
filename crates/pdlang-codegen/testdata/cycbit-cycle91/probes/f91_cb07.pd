@@ -1,0 +1,9 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 osc~ 300;
+#X obj 150 20 greaterthan~ 0;
+#X obj 280 20 bitxor~ 4;
+#X obj 410 20 dac~;
+#X connect 0 0 1 0;
+#X connect 1 0 2 1;
+#X connect 2 0 3 0;
+#X connect 0 0 3 1;

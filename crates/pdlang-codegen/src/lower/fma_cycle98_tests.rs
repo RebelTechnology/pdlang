@@ -1,6 +1,6 @@
 //! Cycle 98 (w2-fma, B-OP7): `FmaPlan` replays hvcc's `reduce` before it counts a `*~`'s outlet connections (quotes
 //! `35ea9b65:harness/evidence/fma-cycle98/hvcc_quotes98.txt` FM01-FM10; the C hvcc generates for each probe is measured in
-//! `hvcc_c98.txt`, probes in `harness/testdata/fma-cycle98/probes/`):
+//! `hvcc_c98.txt`, probes in `crates/pdlang-codegen/testdata/fma-cycle98/probes/`):
 //!
 //! * a binop with no outlet connection when its reduce comes is removed with its connections, so a dead `*~` leaf beside a
 //!   live `+~` does not stop the fusion, a dead chain keeps the members reduced before their consumer was removed, and a
@@ -22,7 +22,10 @@ fn load(rel: &str) -> Patch {
 }
 
 fn probe(name: &str) -> Patch {
-    load(&format!("harness/testdata/fma-cycle98/probes/{}.pd", name))
+    load(&format!(
+        "crates/pdlang-codegen/testdata/fma-cycle98/probes/{}.pd",
+        name
+    ))
 }
 
 fn ir_of(p: &Patch) -> String {
@@ -122,10 +125,7 @@ fn probe_fma_counts_equal_hvccs() {
 /// Every count row is a probe file and every probe file has a count row.
 #[test]
 fn every_probe_has_a_count() {
-    let dir = format!(
-        "{}/harness/testdata/fma-cycle98/probes",
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../..")
-    );
+    let dir = format!("{}/testdata/fma-cycle98/probes", env!("CARGO_MANIFEST_DIR"));
     let mut files: Vec<String> = std::fs::read_dir(dir)
         .unwrap()
         .filter_map(|e| e.ok())
