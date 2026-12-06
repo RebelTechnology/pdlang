@@ -1,8 +1,10 @@
 //! A lowering error or warning on a box of a sub-patch or an abstraction, or on a root box of a patch with
 //! sub-patches, is placed at the box: its file, line and column, the line echoed with a caret, and notes giving
-//! the box text, its canvas position, its sub-patch path and the abstraction instances it is inside; in JSON the
-//! same file, line, column and notes. A node with no box (one the lowering inserts) is not placed and is named as a
-//! box the compiler adds.
+//! the box text, its canvas position, its sub-patch path and the abstraction instances it is inside (an instance box
+//! of a sub-patch with its sub-patch path); in JSON the same file, line, column and notes. A message or atom box is
+//! placed in a flat root canvas too. A load diagnostic at a record of a sub-patch (a bad `#X connect`) names its
+//! sub-patch, one in an abstraction's file the instances. A node with no box (one the lowering inserts) is not
+//! placed and is named as a box the compiler adds.
 
 use super::super::{run_io, tests::without_summary, tests::CWD, EXIT_ERROR};
 use super::{from_lowering, render_text, Where};
@@ -455,6 +457,35 @@ fn an_atom_box_is_placed_in_a_flat_root_and_in_a_sub_patch() {
             )
         );
     }
+}
+
+/// An unknown class in a sub-patch, connected (an error) and unconnected (a dropped box's warning): the note names
+/// its sub-patch path.
+#[test]
+fn an_unknown_class_in_a_sub_patch_names_its_sub_patch() {
+    let d = Dir::new("place_unknown");
+    d.write(
+        "p_unk.pd",
+        "#N canvas 0 0 450 300 10;\n#X obj 10 10 osc~ 440;\n#N canvas 0 0 450 300 sub 0;\n#X obj 10 10 inlet~;\n\
+         #X obj 10 40 pqnosuch;\n#X obj 90 40 pqnosuch2;\n#X obj 10 70 outlet~;\n#X connect 0 0 1 0;\n\
+         #X connect 1 0 3 0;\n#X restore 10 40 pd sub;\n#X obj 10 70 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+    );
+    let (rc, err) = compile(&d, &["-fcompat=libpd"], "p_unk.pd");
+    assert_eq!(rc, EXIT_ERROR, "{}", err);
+    assert!(
+        err.contains(
+            "p_unk.pd:5:14: note: object 1 at canvas position (10, 40) in the sub-patch [pd sub]\n"
+        ),
+        "{}",
+        err
+    );
+    assert!(
+        err.contains(
+            "p_unk.pd:6:14: note: object 2 at canvas position (90, 40) in the sub-patch [pd sub]\n"
+        ),
+        "{}",
+        err
+    );
 }
 
 /// The refused box is in `pdg_e`, an instance `[pdg_e foo]` in the sub-patch `[pd deep]` of `pdg_d`: the instance
