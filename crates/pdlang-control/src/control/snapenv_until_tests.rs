@@ -128,7 +128,9 @@ fn queue_in(body: &str, mode: CompatMode) -> Result<QueuePlan, String> {
 
 /// The hvcc-mode run-time queue's refusal of `body` (the public build reports the static / timed text first).
 fn hv_queue(body: &str) -> String {
-    queue_in(body, CompatMode::Hvcc).map(|_| ()).expect_err("refused")
+    queue_in(body, CompatMode::Hvcc)
+        .map(|_| ())
+        .expect_err("refused")
 }
 
 /// loadbang -> metro 50 -> [3( -> until -> print u; osc~ 440 -> dac~ (`pu3`).
