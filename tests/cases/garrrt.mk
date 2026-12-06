@@ -19,3 +19,13 @@ garrrt_pin-libpd garrrt_pin-pdlang: golden/libpd/garrrt_pin.out
 garrrt_twice-libpd garrrt_twice-pdlang: golden/libpd/garrrt_twice.out
 	exact $@ $^
 	trace $@ $^
+
+# A run-time factor: the host floats 0.5, 2, 0 and -3 into `[r nf] -> [t b f]`, its float to `[; tq normalize $1(`
+# (garrrt_host) or to `[normalize $1( -> [s tq]` (garrrt_relay), then point 40 printed; 0 and -3 are Pd's factor 1.
+garrrt_host-libpd garrrt_host-pdlang: golden/libpd/garrrt_host.out
+	exact $@ $^
+	trace $@ $^
+
+garrrt_relay-libpd garrrt_relay-pdlang: golden/libpd/garrrt_relay.out
+	exact $@ $^
+	trace $@ $^
