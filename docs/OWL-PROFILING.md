@@ -1511,7 +1511,7 @@ the count and, after a tick's last sample, flushes the two words (`abi.rs` `tr.e
 with a block unit) keeps the per-sample count (a `vcf~` in a `switch~` canvas is refused). hvcc mode's `vcf~` is
 another kernel and does not move.
 
-The output is unchanged: Pd's bit for bit (`lower/pdvcf_cycle120_tests.rs`, the sample loop, host calls of 64 and 37
+The output is unchanged: Pd's bit for bit (`lower/pdvcf_tests.rs`, the sample loop, host calls of 64 and 37
 frames; `lower/abi/vcftick_tests.rs`, the block loop, host calls of 1 to 100 frames, with a state the flush changes).
 
 The per-sample loop census, before -> after (`harness/loop_census.py`, section 14.1, `-mcpu=cortex-m7`; IR / asm
@@ -1562,7 +1562,7 @@ whose kernels are hvcc's.
 The output is unchanged: the per-sample kernels' prints line for line (`lower/abi/sctick_tests.rs`: both pd modes,
 host calls of 1 to 512 frames, env~ windows of one and several ticks and a period over a tick, threshold~ dead times
 and crossings at a tick's first and last samples beside an env~, against the same patch with a `bang~`, which keeps
-the per-sample kernels), a snapshot~ of an exact ramp banged inside ticks, and `envthr_cycle115_tests`' libpd values.
+the per-sample kernels), a snapshot~ of an exact ramp banged inside ticks, and `envthr_tests`' libpd values.
 
 The per-sample loop census, before -> after (`harness/loop_census.py`, section 14.1, `-mcpu=cortex-m7`; IR / asm
 instructions per sample, those on every iteration in brackets; the device-flag specs, `-fmath=host
@@ -1672,7 +1672,7 @@ run's own block); hvcc mode, whose `line~` is hvcc's and does not move.
 
 The output is unchanged: `lower/abi/linetick_tests.rs` renders the static schedule's and the queue's `line~` (a
 `metro 7` retargeting every 7 ms) in both pd modes in host calls of 64, 37, 1, 480 and 100 frames, bit for bit as
-`control::PdLine`, the model of `d_ctl.c`; `pdline_cycle107_tests.rs` (libpd mode, the JIT against the model on
+`control::PdLine`, the model of `d_ctl.c`; `pdline_tests.rs` (libpd mode, the JIT against the model on
 the static schedule and the queue) passes unchanged.
 
 The per-sample loop census, before -> after (`harness/loop_census.py`, section 14.1, `-mcpu=cortex-m7`; IR / asm

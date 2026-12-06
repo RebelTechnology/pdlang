@@ -654,7 +654,7 @@ changed is the bench (`pdlang-tools/bench/bench_pd.py`, `pdlang-tools/bench/benc
   compiler. All of them now build in hvcc mode.
 - `pdlang-tools/bench/bench_fm.py` runs the same row code on FascinationMachineI..V.pd (`$PDLANG_FM_SRC`). FascinationMachineV's
   host parameters (Birds, Tweetiness, Intensity) are driven by the full gate's event list
-  (`harness/testdata/fm8-cycle72/FascinationMachineV.events.txt`, 8 sends over 400 x 512 samples), replayed in every
+  (`harness/testdata/fm8/FascinationMachineV.events.txt`, 8 sends over 400 x 512 samples), replayed in every
   render: pdlang through `pdlang_send_message` and hvcc through `hv_sendMessageToReceiverV`, both with the event's
   delay, and libpd through `libpd_float` at the block its delay falls in (libpd has no sub-block delay). The V
   render is 3200 blocks long (the event list), the others 750 (1 s).
