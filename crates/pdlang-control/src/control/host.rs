@@ -708,12 +708,32 @@ pub fn with_host_opts<R>(o: HostOpts, f: impl FnOnce() -> R) -> R {
 }
 
 /// Is the plain receive `nm` (first node `i`, `sent` = it has an in-patch sender) a host entry under [`host_receives`]? A value
-/// GUI's generated receive with no in-patch sender always is (the GUI is the patch's control surface).
+/// GUI's receive name with no in-patch sender always is (the GUI is the patch's control surface): a GUI's generated receive of
+/// the name, the first or beside plain receives of it (libpd / pdlang mode's send == receive GUI), or the comment a GUI
+/// with no effect became (`desugar::GUI_DISPLAY_TAG`).
 fn recv_exposed(p: &Patch, i: usize, nm: &str, sent: bool) -> bool {
-    let gui = p
-        .node(i)
-        .is_some_and(|n| n.body.len() == 3 && n.body[0] == GUI_GEN_TAG);
+    let gen = |n: &Node| n.body.len() == 3 && n.body[0] == GUI_GEN_TAG;
+    let gui = p.node(i).is_some_and(gen)
+        || p.nodes.iter().any(|n| {
+            (is_recv_obj(n) && gen(n) && bus_name(n).is_ok_and(|b| b == nm))
+                || (n.kind == NodeKind::Placeholder
+                    && n.body.len() == 2
+                    && n.body[0] == super::desugar::GUI_DISPLAY_TAG
+                    && n.body[1] == nm)
+        });
     name_exposed(nm, sent, gui)
+}
+
+/// Is `n` the generated `send` of a libpd / pdlang mode GUI whose send name is its receive name (`desugar_gui`: its
+/// generated `receive` of the same name tagged with the same GUI)? It sends to the name only what a bang to the name makes
+/// it send, so it is no sender of its own for D102's rule.
+fn gui_echo_send(p: &Patch, n: &Node) -> bool {
+    n.name == "send"
+        && n.body.len() == 3
+        && n.body[0] == GUI_GEN_TAG
+        && p.nodes
+            .iter()
+            .any(|m| m.name == "receive" && m.body == n.body && m.args == n.args)
 }
 
 /// D102's receive rule on a name, under [`host_receives`]: can the host send to a receive of `nm` (`sent` = something in
@@ -988,7 +1008,7 @@ fn connected_plain_recvs(p: &Patch) -> Vec<(usize, String, bool)> {
     let mut senders: HashSet<String> = HashSet::new();
     for n in &p.nodes {
         if is_send_obj(n) {
-            if p.edges.iter().any(|e| e.dst_node == n.index) {
+            if p.edges.iter().any(|e| e.dst_node == n.index) && !gui_echo_send(p, n) {
                 match qbus_name(n) {
                     Ok(nm) => {
                         senders.insert(nm);

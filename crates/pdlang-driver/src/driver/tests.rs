@@ -3809,6 +3809,28 @@ fn attributed_midi_and_host_fed_gui_receives_are_host_entries() {
     let (rc, err, ir) = hr_ir(&d, &gui, &[]);
     assert_eq!((rc, err.as_str()), (0, ""));
     assert!(hr_target(&ir, "freq") && hr_entry(&ir, "freq"));
+    // The pd modes: an `hsl` whose send name is its receive name, or with no send name and no connection out, beside a
+    // plain `[r vol]` (rjlib's pd/soundoutput.pd): the GUI's receive name makes `vol` a host entry, with no warning.
+    for send in ["vol", "empty"] {
+        let gui = hr_patch(
+            &format!(
+                "#X obj 30 0 hsl 50 15 0 1 0 0 {} vol empty 0 -8 0 10 #fcfcfc #000000 #000000 0 1;\n\
+                 #X obj 30 30 r vol;\n#X obj 30 60 print got;\n#X connect 1 0 2 0;\n",
+                send
+            ),
+            3,
+        );
+        for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+            let (rc, err, ir) = hr_ir(&d, &gui, &[mode]);
+            assert_eq!((rc, err.as_str()), (0, ""), "{} {}", send, mode);
+            assert!(
+                hr_target(&ir, "vol") && hr_entry(&ir, "vol"),
+                "{} {}",
+                send,
+                mode
+            );
+        }
+    }
 }
 
 /// A named receive (`--host-receive`, a comma list or repeated) and every receive with `--host-receive-all` are host entries

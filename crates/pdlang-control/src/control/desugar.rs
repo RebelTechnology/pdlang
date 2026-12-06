@@ -2895,6 +2895,14 @@ pub fn binop_arg_warnings_named(patch: &Patch) -> Vec<Warning> {
 /// modelled); a GUI with a send name whose outlet also feeds a message box with `;` / `,` parts
 /// (pd2hv adds remote sends before the GUI sends, augment_remote after).
 ///
+/// libpd / pdlang mode lowers two of those shapes as Pd runs them (docs/DESIGN-host-gui.md section 7):
+/// * a GUI with no send name and no outgoing connection, its receive name sent to or not, has no effect (it outputs
+///   only to its outlet): a comment, whose receive name stays a host entry under the host-fed GUI rule;
+/// * an `hsl` `vsl` `nbx` `hradio` `vradio` whose send name is its receive name, its init flag clear and nothing wired
+///   into it ([`echo_start_value`]): its body `float <start>` behind a generated `receive NAME -> [route bang set]`
+///   (a bang outputs, a float or `set` only stores) and a generated `send NAME`, beside the name's plain receives
+///   (Pd's bind order orders them).
+///
 /// Cycle 114 (w2-sends, D2): in libpd / pdlang mode the result then goes through [`lower_pd_sends`] (Pd's synchronous
 /// `;` and `list store` sends); hvcc mode is unchanged.
 ///
@@ -3947,7 +3955,10 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
         send: Option<String>,
         recv: Option<String>,
         inert: bool,
+        /// libpd / pdlang mode: a float GUI whose send name is its receive name ([`echo_start_value`]).
+        echo: Option<f32>,
     }
+    let pd = patch.compat.follows_pd();
     let has_in = |i: usize| patch.edges.iter().any(|e| e.dst_node == i);
     let has_out = |i: usize| patch.edges.iter().any(|e| e.src_node == i);
     // `-fhost-gui`: the listed boxes whose value is reported (none without the flag); an old dial only with an outgoing
@@ -4007,6 +4018,7 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
                         send: None,
                         recv: None,
                         inert: true,
+                        echo: None,
                     });
                 }
                 continue;
@@ -4023,7 +4035,17 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
             (e.dst_node != n.index || e.dst_inlet == 0)
                 && (e.src_node != n.index || e.src_outlet == 0)
         });
-        if !ports_ok || (send.is_some() && send == recv) {
+        // send == receive: Pd's `iemgui_verify_snd_ne_rcv` (src/g_all_guis.c:201-209) clears `x_put_in2out`. Only the
+        // float GUIs [`echo_start_value`] reads, in libpd / pdlang mode, are lowered; every other one keeps its refusal.
+        let echo = if send.is_some() && send == recv {
+            match echo_start_value(n) {
+                Some(v) if pd && !has_in(n.index) && !listed.contains(&n.index) => Some(v),
+                _ => continue,
+            }
+        } else {
+            None
+        };
+        if !ports_ok {
             continue;
         }
         if send.is_some()
@@ -4046,6 +4068,7 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
             send,
             recv,
             inert,
+            echo,
         });
     }
     // A receive name needs an in-patch sender (an `s` / `send` with an input, or another lowered
@@ -4080,6 +4103,15 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
             // A display (an in-patch sender feeds it, its value never leaves) has no effect: it becomes a
             // comment whoever else receives the name.
             Some(r) if c.inert && senders.contains(r) => true,
+            // libpd / pdlang mode: so is one nothing sends to. Its only output is its outlet, which has no
+            // connection (`iemgui` / `gatom` send to their outlet and their send name only), so it has no effect
+            // whatever the host sends; its receive name stays a host entry ([`GUI_DISPLAY_TAG`]).
+            Some(_) if c.inert && pd => true,
+            // libpd / pdlang mode: a send == receive GUI binds where it is created, among the name's plain receives in
+            // Pd's bind order (`plan::pd_bind_serial`), so a plain receive of the name does not refuse it.
+            Some(r) if c.echo.is_some() => {
+                all_recv.iter().filter(|x| x.as_ref() == Some(r)).count() == 1
+            }
             Some(r) => {
                 // A receive name with no in-patch sender is kept too when the GUI's value leaves
                 // it (an outgoing connection or a send name), whatever its output reaches: every value GUI (an IEM GUI, `bng`,
@@ -4109,6 +4141,7 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
     let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
     let mut sends: Vec<(usize, String)> = Vec::new();
     let mut recvs: Vec<(usize, String)> = Vec::new();
+    let mut echoes: Vec<usize> = Vec::new();
     for c in &cands {
         let n = p
             .nodes
@@ -4120,7 +4153,19 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
             n.name = "text".to_string();
             n.args.clear();
             n.body.clear();
+            if let (true, Some(r)) = (pd, &c.recv) {
+                n.body = vec![GUI_DISPLAY_TAG.to_string(), r.clone()];
+            }
             p.edges.retain(|e| e.dst_node != c.idx);
+            continue;
+        }
+        if let Some(v) = c.echo {
+            n.name = "float".to_string();
+            n.args = vec![Arg::Num(v as f64)];
+            n.body.clear();
+            sends.push((c.idx, c.send.clone().expect("an echo GUI's name")));
+            recvs.push((c.idx, c.recv.clone().expect("an echo GUI's name")));
+            echoes.push(c.idx);
             continue;
         }
         match n.name.as_str() {
@@ -4193,7 +4238,107 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
     for (gui, name) in recvs {
         add(&mut p, gui, "receive", name, false);
     }
+    // A send == receive GUI's receive goes through a `[route bang set]`: with `x_put_in2out` clear a bang outputs the
+    // value (to the send name, so the GUI's own receive and the name's other receives get it; `slider_bang`,
+    // `my_numbox_bang`, `radio_bang`), while a float or `set` only stores it (`slider_float` / `slider_set`,
+    // `my_numbox_float` / `my_numbox_set`, `radio_float` / `radio_set`: no clip of the stored float at this
+    // compatibility level). Pd's other methods change nothing a bang sends.
+    for gui in echoes {
+        let r = next;
+        next += 1;
+        p.nodes.push(Node {
+            index: r,
+            kind: NodeKind::Object,
+            name: "route".to_string(),
+            args: vec![Arg::Sym("bang".into()), Arg::Sym("set".into())],
+            body: Vec::new(),
+        });
+        for e in p.edges.iter_mut().filter(|e| e.dst_node == gui) {
+            e.dst_node = r;
+        }
+        for (o, i) in [(0, 0), (1, 1), (2, 1)] {
+            p.edges.push(Edge {
+                src_node: r,
+                src_outlet: o,
+                dst_node: gui,
+                dst_inlet: i,
+            });
+        }
+        if let Some(m) = patch.nesting.get(&gui).cloned() {
+            p.nesting.insert(r, m);
+        }
+    }
     p
+}
+
+/// The comment a libpd / pdlang mode GUI with a receive name and no effect becomes ([`desugar_gui`]: no send name and
+/// no connection out) holds this tag and the receive name in its body, so the name stays a value GUI's receive for the
+/// host-fed GUI rule (`host::recv_exposed`).
+pub(crate) const GUI_DISPLAY_TAG: &str = "@gui display";
+
+/// The value a float GUI whose send name is its receive name (`hsl` `vsl` `nbx` `hradio` `vradio`) holds at creation
+/// with its init flag clear, the value its first bang sends, or `None` for a record the class's `_new` does not read
+/// whole, a GUI with its init flag set (it sends at load, `slider_loadbang` and the others) or another class:
+/// * `hsl` / `vsl` (src/g_slider.c `slider_new` :672-760): `x_val` 0, so `slider_getfval` (:345-360) is `x_min` after
+///   `slider_check_minmax`'s log fix (:292-315), 0 within 1e-10;
+/// * `nbx` (src/g_numbox.c `my_numbox_new` :675-750): `x_val` 0 clipped to min..max by `my_numbox_check_minmax`
+///   (:329-365, the same log fix);
+/// * `hradio` / `vradio` (src/g_radio.c `radio_donew` :606-670): `x_fval` is the record's value (argument 14) whatever
+///   the init flag.
+pub(crate) fn echo_start_value(n: &Node) -> Option<f32> {
+    if n.kind != NodeKind::Object {
+        return None;
+    }
+    let a = &n.args;
+    let num = |i: usize| match a.get(i) {
+        Some(Arg::Num(v)) => Some(*v),
+        _ => None,
+    };
+    let floats = |ix: &[usize]| ix.iter().all(|i| num(*i).is_some());
+    let init = |i: usize| (num(i).unwrap_or(0.0) as i64) & 1 == 1;
+    let log_fix = |mut min: f64, mut max: f64| {
+        if min == 0.0 && max == 0.0 {
+            max = 1.0;
+        }
+        if max > 0.0 {
+            if min <= 0.0 {
+                min = 0.01 * max;
+            }
+        } else if min > 0.0 {
+            max = 0.01 * min;
+        }
+        (min, max)
+    };
+    match n.name.as_str() {
+        "hsl" | "vsl" => {
+            if !(matches!(a.len(), 17 | 18) && floats(&[0, 1, 2, 3, 4, 5]) && !init(5)) {
+                return None;
+            }
+            let (mut min, max) = (num(2)?, num(3)?);
+            if num(4)? as i32 != 0 {
+                min = log_fix(min, max).0;
+            }
+            let v = min as f32;
+            Some(if v < 1.0e-10 && v > -1.0e-10 { 0.0 } else { v })
+        }
+        "nbx" => {
+            if !(a.len() >= 17 && floats(&[2, 3, 4, 5]) && !init(5)) {
+                return None;
+            }
+            let (mut min, mut max) = (num(2)?, num(3)?);
+            if num(4)? as i32 != 0 {
+                (min, max) = log_fix(min, max);
+            }
+            Some(0.0f64.max(min).min(max) as f32)
+        }
+        "hradio" | "vradio" => {
+            if !(a.len() == 15 && floats(&[2, 14]) && !init(2)) {
+                return None;
+            }
+            Some(num(14)? as f32)
+        }
+        _ => None,
+    }
 }
 
 /// Splice the expansions of every value object (and `bng` with an input) into

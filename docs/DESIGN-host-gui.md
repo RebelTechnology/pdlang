@@ -579,3 +579,36 @@ reports every value box; Q6: a named warning, not an error. Sections 2-4 follow 
   box), or the warning-and-drop of a build without it? The operator's answer: "NOT a compile error: a listed box pdlang
   cannot lower is a warning (named, -Werror=<name> for strict hosts) unless addressing the dead box would break the
   patch." Built in G4 as the `host-gui-box` warning (section 4, "`-Wdropped-box` and `-Wnever-fires` under the flag").
+
+## 7. Without the flag: named GUIs with no output of their own
+
+A build without `-fhost-gui` reads a GUI's send and receive names as boxes (`desugar_gui`,
+`crates/pdlang-control/src/control/desugar.rs`): its body behind a generated `receive` and before a generated `send`, and
+a value GUI's receive name nothing sends to is a host entry (the host-fed GUI rule, D102: `host::recv_exposed`). In
+libpd / pdlang mode two named shapes that hvcc mode refuses are lowered as Pd runs them, beside the name's plain
+`[r NAME]` boxes (Pd's bind order orders a GUI's receive among them where the GUI is created, `plan::pd_bind_serial`).
+rjlib's `pd/soundoutput.pd` (`hsl ... $0-vol $0-vol ...` beside `[r $0-vol]`) holds the first; the suite's
+`tests/cases/hslnm.mk` rows check both against libpd.
+
+- No send name and no connection out, any value GUI (`hsl` `vsl` `nbx` `hradio` `vradio` `tgl` `bng`, the atom boxes,
+  ...): an IEM GUI and a gatom output to their outlet and their send name only, so whatever reaches the box (its
+  receive name, an inlet) it has no effect. It becomes a comment holding `desugar::GUI_DISPLAY_TAG` and its receive
+  name, so the name stays a GUI's receive for the host-fed GUI rule: `[r NAME]` beside it is a host entry, not an
+  `unexposed-receive`.
+- Send name equal to the receive name, `hsl` `vsl` `nbx` `hradio` `vradio` with the init flag clear and no connection
+  into the box (`desugar::echo_start_value`). `iemgui_verify_snd_ne_rcv` (src/g_all_guis.c:201-209) clears
+  `x_put_in2out`: a float or `set` to the name only stores the value (`slider_float` / `slider_set`, src/g_slider.c:
+  515-553; `my_numbox_float` / `my_numbox_set`, src/g_numbox.c:489-519; `radio_float` / `radio_set`, src/g_radio.c,
+  none clipping the stored float), and a bang sends it to the name, so the GUI's own receive stores it again and the
+  name's other receives get it (`slider_bang` :362-370, `my_numbox_bang` :385-390, `radio_bang`). The GUI is its body
+  `float <start>` behind a generated `receive NAME -> [route bang set]` (outlet 0 into the body's inlet 0, outlets 1
+  and 2 into its inlet 1) and before a generated `send NAME`. The start is the value its first bang sends: a slider's
+  `x_min`, an `nbx`'s 0 clipped to its range, a radio's saved value (argument 14, read whatever the init flag). The
+  generated `send` sends only what a bang to the name makes the GUI send, so it is no in-patch sender for the
+  host-fed GUI rule (`host::gui_echo_send`): `[r NAME]` beside it is a host entry.
+
+Still refused: a send == receive GUI with its init flag set (at load it sends its value to the name) or with a
+connection into it, a `tgl` or `bng` (a bang toggles or flashes and outputs), an old dial or ELSE's `knob` (whose
+`knob_float` outputs whatever its names); and a GUI whose send name differs from its receive name beside a plain
+receive of that name (the receiver-order rule of `desugar_gui`, every mode). Pd turns a NaN or infinite float into a
+slider into 0 (`slider_set`'s `PD_BADFLOAT`); the body stores it as it is.
