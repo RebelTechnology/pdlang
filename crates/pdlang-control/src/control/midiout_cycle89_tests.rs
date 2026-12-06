@@ -228,7 +228,9 @@ fn two_midiouts_and_a_port_change_between_two_bytes() {
 }
 
 /// Refusals name the shape: a symbol (or a mixed message) into the data inlet, a symbol creation argument, a symbol
-/// into the port inlet; each text is the true cause (hvcc's hook reads element 0 as a float whatever its type).
+/// into the port inlet; each text is the true cause (hvcc's hook reads element 0 as a float whatever its type). These
+/// are hvcc mode's: the pd modes post Pd's errors for a symbol selector and a symbol into the port and build
+/// (`midiout_tests.rs`, `pd_midiout_posts_no_method_for_a_symbol_selector`, `pd_midiout_port_posts_inlet_wrong_...`).
 #[test]
 fn refusals_name_the_missing_shape() {
     let e = err("#X obj 0 0 midiout;\n#X obj 0 30 loadbang;\n#X msg 0 60 foo;\n#X connect 1 0 2 0;\n#X connect 2 0 0 0;\n");
