@@ -2261,8 +2261,11 @@ impl<'a> Sim<'a> {
         }
         // A further inlet's method sent by name into the left inlet (`[ft1 20(` into `delay`) is that inlet's message.
         if inlet == 0 && n.kind == NodeKind::Object && self.patch.compat.follows_pd() {
-            if let Some(m) = super::msg::pd_inlet_method_m(&n.name, msg) {
-                return self.send_inner(node, 1, &[m], cur, ops, depth);
+            match super::msg::pd_inlet_method_m(&n.name, msg) {
+                Some(Ok(m)) => return self.send_inner(node, 1, &[m], cur, ops, depth),
+                // A lone `ft1` or a symbol argument: Pd's "bad arguments" post, nothing sent.
+                Some(Err(words)) => return self.pd_badarg_post(n, words, cur, ops),
+                None => {}
             }
         }
         // A bang into a pd-mode class with no bang method whose expansion would pass it on (`moses`): Pd's post.
@@ -3238,6 +3241,51 @@ impl<'a> Sim<'a> {
             } else {
                 cerr(n, &pd_no_bang_dispatch_refusal(class))
             });
+        }
+        ops.push(CtlOp::Print {
+            label: "error".to_string(),
+            atoms: words.into_iter().map(MAtom::Sym).collect(),
+        });
+        Ok(())
+    }
+
+    /// Pd's `badarg` post for a further inlet's method sent by name into box `n`'s left inlet with no float argument
+    /// (`words`, [`super::msg::pd_badarg_words`]), as an `error` print; nothing is sent. On the timed path it is an
+    /// event at the current time, as a `print`'s is there; at the loadbang instant an op; from a scheduled dispatch
+    /// the static schedule refuses it.
+    fn pd_badarg_post(
+        &mut self,
+        n: &Node,
+        words: Vec<String>,
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+    ) -> Result<(), String> {
+        if self.tq.is_some() {
+            let now = self.tq().now.clone();
+            let npd = self.tq().now_pd;
+            self.tq().events.push(RawEv {
+                ts: now,
+                pd: npd,
+                label: "error".to_string(),
+                atoms: words
+                    .into_iter()
+                    .map(|w| RawAtom::C(MAtom::Sym(w)))
+                    .collect(),
+                deferred: false,
+                act: TAct::Print,
+            });
+            return Ok(());
+        }
+        if cur.is_some() && !(self.line_static && self.pd_static()) {
+            return Err(cerr(
+                n,
+                &format!(
+                    "a message into `{}` from a scheduled del bang that vanilla Pd answers with \"{}\" is not \
+                     modelled by the static schedule",
+                    n.name,
+                    words.join(" ")
+                ),
+            ));
         }
         ops.push(CtlOp::Print {
             label: "error".to_string(),

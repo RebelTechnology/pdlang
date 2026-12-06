@@ -292,3 +292,121 @@ fn makenote_clear_drops_both_note_offs() {
         assert!(pr.iter().all(|p| p.0 == 0), "{mode:?}: {pr:?}");
     }
 }
+
+/// Pd's `badarg` post for an `ft1` with no float argument into a box of `class`.
+fn badarg(class: &str) -> String {
+    format!("bad arguments for message 'ft1' to object '{class}'")
+}
+
+/// On the run-time queue: `[delay 30]` sent `[ft1(` and `[ft1 foo(` then a bang; a running `[metro 10]` sent
+/// `[ft1(` and `[ft1 foo(` after 25 ms, stopped after 45 ms; `[line]` sent `ft1 40`, `ft1`, `ft1 foo`, then `10`.
+const QUEUE_FT1_BAD: &str = "#X obj 0 0 loadbang;\n#X obj 0 0 t b b b b b b;\n#X msg 0 0 ft1;\n\
+     #X msg 0 0 ft1 foo;\n#X msg 0 0 bang;\n#X obj 0 0 delay 30;\n#X obj 0 0 print dly;\n#X obj 0 0 metro 10;\n\
+     #X obj 0 0 print met;\n#X obj 0 0 delay 25;\n#X msg 0 0 ft1 \\, ft1 foo;\n#X obj 0 0 delay 45;\n\
+     #X msg 0 0 stop;\n#X msg 0 0 ft1 40 \\, ft1 \\, ft1 foo \\, 10;\n#X obj 0 0 line;\n#X obj 0 0 print line;\n\
+     #X obj 0 0 osc~ 440;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 5 2 0;\n#X connect 1 4 3 0;\n\
+     #X connect 1 3 4 0;\n#X connect 2 0 5 0;\n#X connect 3 0 5 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n\
+     #X connect 1 2 7 0;\n#X connect 1 2 9 0;\n#X connect 1 2 11 0;\n#X connect 9 0 10 0;\n#X connect 10 0 7 0;\n\
+     #X connect 11 0 12 0;\n#X connect 12 0 7 0;\n#X connect 7 0 8 0;\n#X connect 1 0 13 0;\n\
+     #X connect 13 0 14 0;\n#X connect 14 0 15 0;\n#X connect 16 0 17 0;\n";
+
+#[test]
+fn ft1_without_a_float_posts_and_keeps_the_time_on_the_queue() {
+    for mode in MODES {
+        let q = plan(QUEUE_FT1_BAD, mode).queue.expect("a queue plan");
+        let tr: Vec<(u32, String, String)> = q
+            .run(48000.0, 48 * 60)
+            .into_iter()
+            .map(|(t, l, v)| {
+                let a: Vec<String> = v
+                    .iter()
+                    .map(|a| match a {
+                        TVal::Bang => "bang".to_string(),
+                        TVal::F(f) => format!("{f}"),
+                        TVal::S(s) => s.clone(),
+                    })
+                    .collect();
+                (t, l, a.join(" "))
+            })
+            .collect();
+        let pick = |l: &str| -> Vec<(u32, String, String)> {
+            tr.iter().filter(|r| r.1 == l).cloned().collect()
+        };
+        assert_eq!(
+            pick("error"),
+            [
+                row(0, "error", &badarg("delay")),
+                row(0, "error", &badarg("delay")),
+                row(0, "error", &badarg("line")),
+                row(0, "error", &badarg("line")),
+                row(1200, "error", &badarg("metro")),
+                row(1200, "error", &badarg("metro")),
+            ],
+            "{mode:?}: {tr:?}"
+        );
+        // the delay keeps its 30 ms, the metro its 10 ms period
+        assert_eq!(pick("dly"), [row(1440, "dly", "bang")], "{mode:?}");
+        let met: Vec<u32> = pick("met").iter().map(|r| r.0).collect();
+        assert_eq!(met, [0, 480, 960, 1440, 1920], "{mode:?}");
+        // the line keeps its 40 ms ramp time: the last output, 10, at 40 ms
+        let line = pick("line");
+        assert_eq!(line.len(), 3, "{mode:?} {line:?}");
+        assert_eq!(line[2], row(1920, "line", "10"), "{mode:?}");
+    }
+}
+
+#[test]
+fn ft1_without_a_float_posts_and_keeps_the_time_on_the_timed_path() {
+    // `[ft1 20(`, then `[ft1(` (Pd's post, the time stays 20 ms), then a bang: one bang at 20 ms. The static
+    // schedule refuses the symbol messages by its own rule.
+    let body = "#X obj 0 0 loadbang;\n#X obj 0 0 t b b b b;\n#X msg 0 0 ft1 20;\n#X msg 0 0 ft1;\n\
+                #X msg 0 0 ft1 foo;\n#X msg 0 0 bang;\n#X obj 0 0 delay 10;\n#X obj 0 0 print dly;\n\
+                #X obj 0 0 osc~ 440;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 3 2 0;\n\
+                #X connect 1 2 3 0;\n#X connect 1 1 4 0;\n#X connect 1 0 5 0;\n#X connect 2 0 6 0;\n\
+                #X connect 3 0 6 0;\n#X connect 4 0 6 0;\n#X connect 5 0 6 0;\n#X connect 6 0 7 0;\n\
+                #X connect 8 0 9 0;\n";
+    for mode in MODES {
+        let mut p = parse_patch(&format!("#N canvas 0 0 450 300 10;\n{body}")).expect("parses");
+        p.compat = mode;
+        let e = ControlPlan::build_mode_lift(&insert_binop_vars(&p), false, true).unwrap_err();
+        assert!(e.contains("symbol atom `ft1`"), "{mode:?}: {e}");
+        let pr = timed_prints(&plan(body, mode));
+        assert_eq!(
+            pr,
+            [
+                row(0, "error", &badarg("delay")),
+                row(0, "error", &badarg("delay")),
+                row(960, "dly", "bang"),
+            ],
+            "{mode:?}"
+        );
+    }
+}
+
+#[test]
+fn ft1_without_a_float_names_the_delay_class_for_a_del_box() {
+    use super::super::msg::{pd_inlet_method, pd_inlet_method_m, PdInletMethod};
+    for class in ["delay", "del", "metro", "line"] {
+        assert_eq!(
+            pd_inlet_method(class, "ft1", None),
+            Some(PdInletMethod::BadArgs)
+        );
+        assert_eq!(
+            pd_inlet_method(class, "ft1", Some(None)),
+            Some(PdInletMethod::BadArgs)
+        );
+        assert_eq!(
+            pd_inlet_method(class, "ft1", Some(Some(30.0))),
+            Some(PdInletMethod::Float(30.0))
+        );
+    }
+    let post = pd_inlet_method_m("del", &[MAtom::Sym("ft1".to_string())]).expect("a method");
+    assert_eq!(post.map_err(|w| w.join(" ")), Err(badarg("delay")));
+    // a float, then further atoms: the float (Pd drops the rest)
+    let m = [
+        MAtom::Sym("ft1".to_string()),
+        MAtom::F(30.0),
+        MAtom::Sym("foo".to_string()),
+    ];
+    assert_eq!(pd_inlet_method_m("metro", &m), Some(Ok(MAtom::F(30.0))));
+}
