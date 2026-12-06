@@ -377,7 +377,8 @@ pub(in crate::lower) use pdlang_control::control::HV_TABREAD_REFUSAL as HV_TABSI
 /// `HV_TABOSC_REFUSAL`, checked equal by a unit test).
 pub(in crate::lower) const HV_TABOSC_REFUSAL: &str =
     "pdlang lowers `tabosc4~` in hvcc mode only as libs/pd/tabosc4~.pd builds it, over a patch table of at least \
-     2 points that nothing writes or that one top-level `tabwrite~` writes, with no `set` into it";
+     2 points that nothing writes, that one top-level `tabwrite~` writes or that control `tabwrite` boxes alone \
+     write, with no `set` into it";
 
 fn refuse_hv(src: &pdparse::Node, why: &str) -> String {
     let prefix = if src.name == "tabosc4~" {

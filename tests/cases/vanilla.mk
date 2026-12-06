@@ -1404,7 +1404,7 @@ pvan_tabplay_t_a-hvcc pvan_tabplay_t_a-libpd pvan_tabplay_t_a-pdlang:
 
 # [tabread~]
 pvan_tabread_t-hvcc:
-	refused $@ $^ '`tabread~` (object 4): pdlang lowers `tabread~` / `tabread4~` in hvcc mode only over a patch table nothing writes, with no message into the reader: it names no table'
+	refused $@ $^ '`tabread~` (object 4): pdlang lowers `tabread~` / `tabread4~` in hvcc mode only over a patch table nothing writes or that control `tabwrite` boxes alone write, with no message into the reader: it names no table'
 pvan_tabread_t-libpd pvan_tabread_t-pdlang:
 	refused $@ $^ '`tabread~` (object 4): pdlang lowers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` in libpd and pdlang mode only over a patch table that is read-only or written by one message-driven `tabwrite~` after its readers: it names no table (Pd outputs zeros and reports no such array)'
 pvan_tabread_t_a-hvcc pvan_tabread_t_a-libpd pvan_tabread_t_a-pdlang:
@@ -1412,7 +1412,7 @@ pvan_tabread_t_a-hvcc pvan_tabread_t_a-libpd pvan_tabread_t_a-pdlang:
 
 # [tabread4~]
 pvan_tabread4_t-hvcc:
-	refused $@ $^ '`tabread4~` (object 4): pdlang lowers `tabread~` / `tabread4~` in hvcc mode only over a patch table nothing writes, with no message into the reader: it names no table'
+	refused $@ $^ '`tabread4~` (object 4): pdlang lowers `tabread~` / `tabread4~` in hvcc mode only over a patch table nothing writes or that control `tabwrite` boxes alone write, with no message into the reader: it names no table'
 pvan_tabread4_t-libpd pvan_tabread4_t-pdlang:
 	refused $@ $^ '`tabread4~` (object 4): pdlang lowers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` in libpd and pdlang mode only over a patch table that is read-only or written by one message-driven `tabwrite~` after its readers: it names no table (Pd outputs zeros and reports no such array)'
 pvan_tabread4_t_a-hvcc pvan_tabread4_t_a-libpd pvan_tabread4_t_a-pdlang:
@@ -1906,7 +1906,7 @@ pvan_noise_t_a-hvcc pvan_noise_t_a-libpd pvan_noise_t_a-pdlang:
 
 # [tabosc4~]
 pvan_tabosc4_t-hvcc:
-	refused $@ $^ '`tabosc4~` (object 4): pdlang lowers `tabosc4~` in hvcc mode only as libs/pd/tabosc4~.pd builds it, over a patch table of at least 2 points that nothing writes or that one top-level `tabwrite~` writes, with no `set` into it: it names no table (hvcc'"'"'s `$$1`, a required argument)'
+	refused $@ $^ '`tabosc4~` (object 4): pdlang lowers `tabosc4~` in hvcc mode only as libs/pd/tabosc4~.pd builds it, over a patch table of at least 2 points that nothing writes, that one top-level `tabwrite~` writes or that control `tabwrite` boxes alone write, with no `set` into it: it names no table (hvcc'"'"'s `$$1`, a required argument)'
 pvan_tabosc4_t-libpd pvan_tabosc4_t-pdlang:
 	refused $@ $^ '`tabosc4~` (object 4): pdlang lowers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` in libpd and pdlang mode only over a patch table that is read-only or written by one message-driven `tabwrite~` after its readers: it names no table (Pd outputs zeros and reports no such array)'
 pvan_tabosc4_t_a-hvcc pvan_tabosc4_t_a-libpd pvan_tabosc4_t_a-pdlang:

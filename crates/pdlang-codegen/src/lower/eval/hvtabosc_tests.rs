@@ -328,28 +328,30 @@ fn hv_tabosc_refusals_name_the_cause() {
     );
 }
 
-/// A table a control object writes, in a patch whose other boxes all build on the static route (a loadbang-only
-/// `tabwrite`, no timing class), is refused by the control layer, with the same prefix (its copy of the text in
-/// control/msg.rs must equal this one): the queue entry for a table's cells alone (plan.rs `build_static_family`)
-/// takes a `tabread~` / `tabread4~` refusal only. A patch the queue holds reads the cells
-/// (`hv_tabosc_reads_the_cells_a_control_tabwrite_writes`).
+/// A table a control object other than `tabwrite` writes (an `array set`) is refused by the control layer, with the
+/// same prefix (its copy of the text in control/msg.rs must equal this one). A table a loadbang-only control
+/// `tabwrite` writes, in a patch whose other boxes all build on the static route, takes the run-time queue for the
+/// table's cells alone (plan.rs `build_static_family`, `hv_mtab_entry`) and lowers.
 #[test]
 fn hv_tabosc_control_written_table_is_refused_with_the_same_text() {
-    let pd = format!(
-        "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 300;\n#X obj 0 0 tabosc4~ t;\n#X obj 0 0 dac~;\n\
-         #X obj 0 0 loadbang;\n#X msg 0 0 0.5 3;\n#X obj 0 0 tabwrite t;\n\
-         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n{}",
-        array_decl("t", &T11)
-    );
-    let e = refusal(&pd);
+    let pd = |writer: &str| {
+        format!(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 300;\n#X obj 0 0 tabosc4~ t;\n#X obj 0 0 dac~;\n\
+             #X obj 0 0 loadbang;\n#X msg 0 0 0.5 3;\n#X obj 0 0 {writer};\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n{}",
+            array_decl("t", &T11)
+        )
+    };
+    let e = refusal(&pd("array set t"));
     assert!(
         e.contains(&format!(
             "`tabosc4~` (node 1): {HV_TABOSC_REFUSAL}: table `t`: "
         )),
         "{e}"
     );
-    // the control layer's cause (plan.rs), not lower's (`writer_of`: "`tabwrite` writes it")
-    assert!(e.contains("a control `tabwrite` writes it (node 5)"), "{e}");
+    // the control layer's cause (plan.rs), not lower's (`writer_of`)
+    assert!(e.contains("a control `array` writes it (node 5)"), "{e}");
+    assert_eq!(lower(&pd("tabwrite t")), Ok(()));
 }
 
 /// hvcc mode: a `tabosc4~` over a table a control `tabwrite` writes reads the run-time queue's cells of the table, as
@@ -357,9 +359,9 @@ fn hv_tabosc_control_written_table_is_refused_with_the_same_text() {
 /// point 0 exactly (`fmaf(b[1] - b[0], 0, b[0])`). A metro (1 ms = 48 samples) counter `c` stores `0.25 c` at point
 /// 0: each write is read from its delivery on, and the load value 0.37 never (the loadbang's write of 0 comes first;
 /// rows tests/cases/hvtabo.mk vs hvcc's C), whichever of the metro and the reader comes first in box order. A
-/// `[loadbang] -> [delay 1] -> [0(` writer in place of the metro counter, with no message into a signal object, needs
-/// the queue for the table's cells alone, whose entry (plan.rs `build_static_family`) takes a `tabread~` /
-/// `tabread4~` refusal only: refused.
+/// `[loadbang] -> [delay 1] -> [0(` writer in place of the metro counter, with no message into a signal object, takes
+/// the queue for the table's cells alone (plan.rs `build_static_family`): one write of 0 at sample 48, 0.37 up to
+/// it, 0 from it on.
 #[test]
 fn hv_tabosc_reads_the_cells_a_control_tabwrite_writes() {
     let text = |timer: &str| {
@@ -380,13 +382,9 @@ fn hv_tabosc_reads_the_cells_a_control_tabwrite_writes() {
          #X connect 4 0 5 0;\n{}",
         array_decl("t", &[0.37, -0.81])
     );
-    let e = refusal(&del);
-    assert!(
-        e.contains(&format!(
-            "`tabosc4~` (node 4): {HV_TABOSC_REFUSAL}: table `t`: a control `tabwrite` writes it"
-        )),
-        "{e}"
-    );
+    let got = run(&del);
+    let want1: Vec<f32> = (0..N).map(|s| if s < 48 { 0.37 } else { 0.0 }).collect();
+    assert_bits(&got, &want1, "delay 1");
     let reader_first = format!(
         "#N canvas 0 0 1 1 10;\n#X obj 0 0 tabosc4~ t;\n#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 f;\n\
          #X obj 0 0 + 1;\n#X obj 0 0 * 0.25;\n#X obj 0 0 tabwrite t;\n#X obj 0 0 dac~;\n\

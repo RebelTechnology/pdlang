@@ -45,6 +45,16 @@ hvtabo_osclb-libpd: golden/libpd/hvtabo_osclb.out
 	exact $@ $^
 	trace $@ $^
 
+# No message into `[tabosc4~ tq]` (0 Hz, phase 0): `[t b b b b]` writes 0.7 at points 0 and 1 at load (hvcc's reader
+# reads point 0 there, Pd's point 1). Only the table's cells take the patch to the run-time queue.
+hvtabo_osc0-hvcc: golden/hvcc/hvtabo_osc0.out
+	exact $@ $^
+	trace $@ $^
+
+hvtabo_osc0-libpd: golden/libpd/hvtabo_osc0.out
+	exact $@ $^
+	trace $@ $^
+
 # The same counter, the table played by `[tabplay~ tq]`, which a loadbang `[metro 1]` restarts every millisecond.
 hvtabo_play-hvcc hvtabo_play-libpd: golden/libpd/hvtabo_play.out
 	exact $@ $^

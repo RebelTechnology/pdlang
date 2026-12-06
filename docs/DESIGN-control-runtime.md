@@ -3614,7 +3614,9 @@ pdlang mode keep Pd's `tabosc4~`, sections 53 and 61):
    past its two inlets and one outlet, a signal into the phase inlet, a signal beside a message on inlet 0, a `set`
    message box into inlet 0, a table of 1 point, every table `hv_table` refuses (none of that name, an `@hv_table`, no
    points, another writer); a table a control `tabwrite` / `array` / `soundfiler` writes is refused first by the
-   control layer (`plan.rs`, the same prefix from `control/msg.rs`). A `set` that a control object computes (not a message box)
+   control layer (`plan.rs`, the same prefix from `control/msg.rs`), but for a table control `tabwrite` boxes alone
+   write in a patch the run-time queue holds, which the reader reads from the queue's cells (`hv_mtab_entry` takes
+   such a patch to the queue when nothing else does); the prefix names that table too. A `set` that a control object computes (not a message box)
    goes to the phasor only, and the table is not re-pointed as hvcc's `__switchcase` would: not detected. A diagnostic of the phasor's
    own (e.g. the queue's) names a `phasor~` with a node number past the patch's boxes.
 

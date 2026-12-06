@@ -77,7 +77,10 @@ with linear interpolation, `lower/eval/tabsig.rs` `expand_hv_tabosc`; over a tab
 `tabwrite~` writes; the frequency as a message, a signal or a receive, the phase inlet; gated in `tests/cases/tabsighv.mk` by
 its `p192` rows, bit-identical to hvcc's own C natively; inf dB native and wasm when lowered); over a table control
 `tabwrite` boxes write on the run-time queue it reads the queue cells, as `tabread~` does, and so does `tabplay~`
-(`tests/cases/hvtabo.mk`: `tabosc4~` vs hvcc's C, `tabplay~` vs libpd). `bitsafe~` / `cyclone/bitsafe~`
+(`tests/cases/hvtabo.mk`: `tabosc4~` vs hvcc's C, `tabplay~` vs libpd). A `tabread~` / `tabread4~` / `tabosc4~`
+patch that needs the queue for nothing but such a table (a loadbang-only or `delay`-deferred `tabwrite`) goes to the
+queue for the table's cells alone (`control/plan.rs` `hv_mtab_entry`; `hvtabo_osc0`); a `tabplay~` no message
+reaches over such a table is still refused (lower's `pd_tabplay`). `bitsafe~` / `cyclone/bitsafe~`
 lower as their libs/cyclone/bitsafe~.pd body's one op, `__bitsafe~f` (`lower/resolve.rs` `cyclone_un`; hvcc mode only;
 gated by test_bitsafe and measured on the `5d0d5ee1:harness/testdata/bitsafe-cycle191/` probes, NaN / +-inf / denormal / after `/~ 0`, inf dB
 native and wasm). `popmenu` / `else/popmenu` lower as libs/else/popmenu.pd builds them (`inlet -> float 0 -> outlet`,
@@ -203,7 +206,8 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
 1. **The table objects in hvcc mode**: `tabread~` and `tabread4~` are done (cycle 164, D7 step 3 first part: over a
    table nothing writes, and over a table control `tabwrite` boxes write on the run-time queue, read from the
    queue's cells of the table as hvcc's `__tabread~if` reads the HvTable its `cTabwrite` writes (`tests/cases/hvtabw.mk`);
-   a table a loadbang-only `tabwrite`, an `array set` or a `soundfiler` writes, a `set` into a reader and an
+   a table a loadbang-only `tabwrite` writes is read from the queue's cells too; a table an `array set` or a
+   `soundfiler` writes, a `set` into a reader and an
    `@hv_table` are still refused, each with its cause), and `tabwrite~` with the readers over the table it writes (cycle 165, D7 step 3
    second part: one writer per table, its readers all before it or all after it in hvcc's signal order; the writer
    and the `tabread~` / `tabread4~` readers may each be in a signal sub-patch, which hvcc runs contiguously at its

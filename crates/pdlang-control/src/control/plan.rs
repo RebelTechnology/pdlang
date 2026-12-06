@@ -761,11 +761,13 @@ impl ControlPlan {
         match Self::build_mode_lift(patch, false, lift) {
             Ok(p) => Ok(p),
             Err(e) => {
-                // hvcc mode: the static schedule refused a `tabread~` / `tabread4~` whose table only control
-                // `tabwrite` boxes write (a loadbang write, or one a `delay` defers): only the run-time queue holds
-                // such a table in cells (`bq_hv_mtab_init`), which the reader then reads. A queue refusal keeps the
-                // static text.
-                if e.contains(HV_TABREAD_REFUSAL) && hv_mtab_entry(patch) {
+                // hvcc mode: the static schedule refused a `tabread~` / `tabread4~` / `tabosc4~` whose table only
+                // control `tabwrite` boxes write (a loadbang write, or one a `delay` defers): only the run-time queue
+                // holds such a table in cells (`bq_hv_mtab_init`), which the reader then reads. A queue refusal
+                // keeps the static text.
+                if (e.contains(HV_TABREAD_REFUSAL) || e.contains(super::msg::HV_TABOSC_REFUSAL))
+                    && hv_mtab_entry(patch)
+                {
                     if let Ok(q) = build_queue(patch) {
                         return Ok(Some(queue_plan_with_signal_cells(patch, q)));
                     }
