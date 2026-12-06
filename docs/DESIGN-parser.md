@@ -485,8 +485,8 @@ Quotes: `harness/testdata/fm9/hvcc_quotes.txt` (quotes.py, 30 blocks, stale 0: [
   owns only its header, `#X array` records, their `#A` rows and `#X coords` (no item, child canvas or connect; >= 1
   array). (2) `legacy::nested(.., array_graphs)`: with `true` (only from `flattened_with_arrays`, the S6 path) such a
   canvas is a CHILD like a `pd` one (its restore placeholder keeps its ordinal; it flattens to nothing) and its array /
-  coords / `#A` records no longer make the file unflattenable. `legacy::to_patch` passes `false`: an abstraction-free
-  file keeps its historical path (D3 flat parse) byte for byte. (3) Its tables reach `Patch::arrays` exactly as on the
+  coords / `#A` records do not make the file unflattenable. `legacy::to_patch` passes `false`: an abstraction-free
+  file takes its own path (§2.19). (3) Its tables reach `Patch::arrays` exactly as on the
   flat path (`array_decls` of the `$`-resolved file, §2.11, §2.12).
 
 ### 2.18 D3 narrowed: a control-only `pd` sub-patch beside root signal objects
@@ -591,7 +591,7 @@ ordinal, so a later `#X connect` past it is a `connect-range` error there. Pd's 
 **libpd / pdlang mode = Pd.** The loader (`Expander::expand`, every file: root, sub-patches, each abstraction instance) leaves the
 record out of the inlined text and adds one `LoadInfo::warnings` line `pdlang: warning: <file>:<line>:<col>: \`#X connect a b c d\`:
 <what is missing>; the connection is dropped, as vanilla Pd drops it ("connection failed")`, which the driver prints. An abstraction's
-own `connect-range` diagnostic no longer refuses it in these modes. A patch without such a connect takes exactly the old path.
+own `connect-range` diagnostic does not refuse it in these modes.
 
 **hvcc mode = hvcc refuses.** `PdGraph.add_parsed_connection` catches the error and calls `add_error("There was an error while
 connecting two objects ...")` (pd2hv), or hv2ir reports `connects to out-of-range let`; either fails the compile (measured on every
@@ -914,9 +914,9 @@ table.
   a variable-free subexpression the strict fold refuses (an int overflow, a conversion out of range, ...), an int `/` or
   `%` by a constant 0 and a shift by a constant count outside 0..31, whatever the other operand.
 * **Measured**: the control `expr` rows (hvcc's vectors, the `p136` probes and the `n136` negative, the 8 `p138`
-  probes: now the `-hvcc` rows of `tests/cases/ctlexpr.mk`) and the `expr~` rows (now the `-hvcc` rows of
+  probes: the `-hvcc` rows of `tests/cases/ctlexpr.mk`) and the `expr~` rows (the `-hvcc` rows of
   `tests/cases/sigexpr.mk`), each vs hvcc's own C, native, wasm32 and a thumbv7em link; no OWL library patch and no
-  `harness/corpus.txt` row holds an `expr`. Commands and rows: `35ea9b65:harness/evidence/qexpr-cycle138/RESULTS.md`.
+  `harness/corpus.txt` row holds an `expr`.
 
 ### 3.7 Built (S8 step 4a): control `expr` with vanilla Pd's x_vexp semantics in libpd / pdlang mode
 
