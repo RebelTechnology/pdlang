@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 382
+Last updated: cycle 383
 
 ## Legend
 
@@ -364,7 +364,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `metro` as Pd's: a missing or <= 0 period is 1 ms, exact ms, output before the re-arm (a period or `stop` from its own output applies at once) | PASS |
 | `timer` as Pd's: the logical time of the triggering clock | PASS |
 | `line~`'s right inlet as Pd's: the ramp time of the next float only, static and run-time | PASS |
-| A right inlet's method by name into the left inlet: `ft1` into `delay` / `metro` / `line`, `bang2` into `timer` | PASS |
+| A right inlet's method by name into the left inlet: `ft1` into `delay` / `metro` / `line` (no float argument: Pd's post), `bang2` into `timer` | PASS |
 | `makenote`'s `stop` (note-offs now, newest first) and `clear` (dropped) | PASS |
 | `makenote`'s `stop` on the run-time queue: Pd's order with one note pending only; a `metro`-fed one is refused | partial |
 | A message box's `$0` is Pd's 0: `[$0 7(`, `[symbol $0-x(`, a `;` receiver `$0-r`, static and run-time; `$0-$1` static only | PASS |
@@ -526,8 +526,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `fexpr~` as Pd's x_vexp: per sample in box order, control `expr` typing, `$x` / `$y` history across blocks, float libm | PASS |
 | `fexpr~` in libpd / pdlang mode: a fractional or run-time `$x` / `$y` index as Pd's eval_sigidx / cal_sigidx (128-sample history) | PASS |
 | `fexpr~` in libpd / pdlang mode: floats into `$x` / `$f` / `$i` inlets, read from the next block on (`$i` as a long), unfed ones 0 | PASS |
-| `fexpr~` in libpd / pdlang mode: a constant out-of-range index or `$y` index in (-1, 0), `$y` past the last expression, `set`, `clear x#` | refused |
-| `fexpr~` in libpd / pdlang mode: `stop` / `start` / bare `clear` into the left inlet, at load and from the run-time queue | PASS |
+| `fexpr~` in libpd / pdlang mode: a constant out-of-range index or `$y` index in (-1, 0), `$y` past the last expression, a method Pd posts about | refused |
+| `fexpr~` in libpd / pdlang mode: `stop` / `start` / `clear [x# / y#]` / `set` into the left inlet, at load and from the run-time queue | PASS |
 | `fexpr~` in libpd / pdlang mode: `$x1` after a bare `$y`, refused as vanilla Pd refuses it ("inlets can only have one type") | PASS |
 | `fexpr~` in libpd / pdlang mode: inlet 1 typed by a bare `$y` last, a `$x1[-k]` before the block start reads 0, as Pd's | PASS |
 | A box name vanilla Pd creates is its built-in class even beside a same-named `.pd` (libpd / pdlang; hvcc mode: the file) | PASS |

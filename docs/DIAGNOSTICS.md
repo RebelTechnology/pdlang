@@ -33,7 +33,7 @@ is in [OBJECTS.md](OBJECTS.md).
 | `signal-into-control` | A signal outlet is connected to an inlet that takes messages, or control reads a signal where the mode does not lower it. | Convert the signal with `snapshot~` or `env~` first, or remove the connection. |
 | `toplevel-lets` | An `inlet~` / `outlet~` on the top-level patch, which no parent patch feeds or reads. | Use `adc~` / `dac~` on the top level. |
 | `no-output` | The patch's `dac~` objects have no connected inlet and nothing else of the patch reaches the host (no print, host send or MIDI): it makes no sound. A patch with no `dac~` at all compiles and renders silence, as Pd runs it, unless something else refuses it (that refusal names its box). | Connect the signal to a `dac~`. |
-| `io-channel` | A `dac~` / `adc~` channel outside the channels pdlang builds, a channel that is not an integer, or two inlets onto one channel. | Use channels 1 and 2, as integers, one inlet each. |
+| `io-channel` | A `dac~` / `adc~` channel outside the channels pdlang builds, a channel argument that is not an integer (hvcc mode), or a multichannel `adc~ -m`. | Use `dac~` channels 1 and 2 (`adc~` 1 to 64), as integers in hvcc mode. |
 
 ## Arguments and messages
 
