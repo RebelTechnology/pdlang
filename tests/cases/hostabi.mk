@@ -247,3 +247,16 @@ phab_hsunfed-libpd phab_hsunfed-pdlang: golden/libpd/phab_hsunfed.out
 HOST_SEND.phab_hsfed := x
 phab_hsfed-libpd phab_hsfed-pdlang: golden/libpd/phab_hsfed.out
 	exact $@ $^
+
+# `--host-send=x` and a message box's `;` part: phab_hsmsgu is the tone beside an unconnected `[; x 1(`, which never
+# sends (nothing enters it, and without -fhost-gui the host cannot click it), so the build is the one without the
+# flag and warns `unused-host-send`; phab_hsmsgf is the same with `[loadbang] -> [; x 1(`, a fed `;` part the name
+# uses. Its trace is not checked, as phab_hsfed's (libpd's golden misses the load-time send). Pd modes only, as
+# phab_hsend (the driver unit test covers hvcc mode, where `[; x 1(` is hvcc's local message `x 1`).
+HOST_SEND.phab_hsmsgu := x
+phab_hsmsgu-libpd phab_hsmsgu-pdlang: golden/libpd/phab_hsmsgu.out
+	exact $@ $^
+
+HOST_SEND.phab_hsmsgf := x
+phab_hsmsgf-libpd phab_hsmsgf-pdlang: golden/libpd/phab_hsmsgf.out
+	exact $@ $^

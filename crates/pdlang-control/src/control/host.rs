@@ -560,8 +560,9 @@ impl HostOpts {
 
 /// The `--host-send` names (the build's [`host_opts`]) that a plain send of `p` uses, each with its hvcc hash (the
 /// hash its type-5 entry and its `QStmt::HostSend` carry): a plain `[s NAME]` / `[send NAME]` (no extern attribute,
-/// no MIDI output send) that a connection enters, or a message box's `;` part to `NAME`. A name an extern send of `p` also uses is left out: that
-/// send's own entry and hook are its host output already.
+/// no MIDI output send) that a message reaches, or a `;` part to `NAME` of a message box that can send
+/// ([`msg_box_sends`]). A name an extern send of `p` also uses is left out: that send's own entry and hook are its host
+/// output already.
 pub(super) fn named_host_sends(p: &Patch) -> std::collections::BTreeMap<String, u32> {
     let names = host_opts().sends;
     let mut out = std::collections::BTreeMap::new();
@@ -579,9 +580,12 @@ pub(super) fn named_host_sends(p: &Patch) -> std::collections::BTreeMap<String, 
 }
 
 /// The constant names `p` sends to: (the plain sends' and `;` parts', the extern and MIDI output sends'). A plain
-/// send counts only when a connection enters it: an `[s NAME]` nothing feeds never sends (Pd has no message for it to
-/// pass on), so it neither gets a host-send entry nor puts the patch on the run-time queue, and a `--host-send` name
-/// only such sends match is unused.
+/// send counts only when a message reaches it ([`node_fed`]): an `[s NAME]` nothing feeds, or only a message box
+/// nothing feeds, never sends (Pd has no message for it to pass on), so it neither gets a host-send entry nor puts
+/// the patch on the run-time queue, and a `--host-send` name only such sends match is unused. A message box's `;`
+/// parts count by the same rule, only when the box can send ([`msg_box_sends`]). A `;` part is one of the mode's split ([`super::msg::split_msg_in`]): in hvcc mode a box whose
+/// text starts with `;` (`[; x 1(`) has no remote part, as hvcc's `PdMessageObject` reads it (its first part is the
+/// local message), so it sends to no name.
 fn send_names(p: &Patch) -> (HashSet<String>, HashSet<String>) {
     let mut plain: HashSet<String> = HashSet::new();
     let mut ext: HashSet<String> = HashSet::new();
@@ -592,10 +596,10 @@ fn send_names(p: &Patch) -> (HashSet<String>, HashSet<String>) {
             };
             if host_send_of(n).is_some() || !matches!(extern_decl(n), Ok(None)) {
                 ext.insert(s.clone());
-            } else if p.edges.iter().any(|e| e.dst_node == n.index) {
+            } else if node_fed(p, n.index, &mut HashSet::new()) {
                 plain.insert(s.clone());
             }
-        } else if is_seq_msg(n) {
+        } else if is_seq_msg(n) && msg_box_sends(p, n) {
             if let Ok(sp) = super::msg::split_msg_in(p.compat, n) {
                 plain.extend(sp.remote.into_iter().map(|(r, _)| r));
             }
@@ -604,8 +608,50 @@ fn send_names(p: &Patch) -> (HashSet<String>, HashSet<String>) {
     (plain, ext)
 }
 
-/// The `--host-send` names `names` that no send of `p` uses (a fed plain send, an extern send, a `;` part), each once, in
-/// command-line order: the `unused-host-send` warnings.
+/// Does a message reach node `n` of `p`? When a connection enters it from a box that can send: any object, or a
+/// message box that can send itself ([`msg_box_sends`]). So in libpd / pdlang mode the `[<part>( -> [s NAME]` chain
+/// `desugar::lower_pd_sends` makes of an unfed box's `;` part is unfed too.
+fn node_fed(p: &Patch, n: usize, seen: &mut HashSet<usize>) -> bool {
+    if !seen.insert(n) {
+        return false;
+    }
+    p.edges
+        .iter()
+        .filter(|e| e.dst_node == n)
+        .any(|e| match p.node(e.src_node) {
+            Some(s) if is_msg_box(s) => msg_box_sends_in(p, s, seen),
+            _ => true,
+        })
+}
+
+fn is_msg_box(n: &super::Node) -> bool {
+    n.kind == super::NodeKind::Placeholder && n.name == "msg"
+}
+
+/// Can message box `n` of `p` send (its local message, its `;` parts)? When a message reaches it ([`node_fed`]), or,
+/// in libpd / pdlang mode under `-fhost-gui`, when the host can click it (`pdlang_box_click`,
+/// docs/DESIGN-host-gui.md): a listed `msg` box of the box table, or, before the lowering set the table
+/// ([`gui_table_pending`]: the driver's `unused-host-send` check), every message box. A box no message reaches and
+/// the host cannot click never runs its contents.
+fn msg_box_sends(p: &Patch, n: &super::Node) -> bool {
+    msg_box_sends_in(p, n, &mut HashSet::new())
+}
+
+fn msg_box_sends_in(p: &Patch, n: &super::Node, seen: &mut HashSet<usize>) -> bool {
+    if p.compat.follows_pd() && host_opts().host_gui {
+        let listed = gui_table_pending()
+            || listed_gui_boxes()
+                .iter()
+                .any(|b| b.cls == "msg" && b.node == Some(n.index));
+        if listed {
+            return true;
+        }
+    }
+    node_fed(p, n.index, seen)
+}
+
+/// The `--host-send` names `names` that no send of `p` uses (a fed plain send, an extern send, a `;` part of a box that
+/// can send), each once, in command-line order: the `unused-host-send` warnings.
 pub fn unused_host_sends(p: &Patch, names: &[String]) -> Vec<String> {
     let (plain, ext) = send_names(p);
     let mut out: Vec<String> = Vec::new();
