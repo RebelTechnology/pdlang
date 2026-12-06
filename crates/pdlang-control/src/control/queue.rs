@@ -1761,6 +1761,22 @@ impl QueuePlan {
     }
 }
 
+/// The reference machine's bound on the [`QStmt::Loop`] iterations of one dispatch (one queue node's message run to
+/// completion, with every delay it flushes). A plan may hold a loop nothing stops (hvcc mode builds a `[f]` x
+/// `[+ 1]` fed back into the `[f]`, or a host bang into an `until` nothing stops, as hvcc does; its C never leaves
+/// them either): past this many iterations the machine panics with [`REF_RUN_UNBOUNDED`] instead of running forever.
+/// Far above any finite loop a test runs.
+pub(super) const REF_LOOP_STEPS: u64 = 1 << 22;
+
+/// The reference machine's bound on the nesting of [`QStmt::CallSelf`] re-entries in one dispatch: past it the machine
+/// panics with [`REF_RUN_UNBOUNDED`] before the nested walks overflow the thread's stack.
+pub(super) const REF_CALL_DEPTH: u32 = 1 << 12;
+
+/// The panic message of a reference run past [`REF_LOOP_STEPS`] or [`REF_CALL_DEPTH`] (followed by the target).
+pub(super) const REF_RUN_UNBOUNDED: &str = "the queue's reference machine stopped an unbounded run: the patch loops \
+     without end in one message dispatch (a synchronous loop nothing stops, which the compiled code never leaves \
+     either)";
+
 /// The reference machine: the ctx state of docs/STATE-ABI.md 4r as Rust values.
 pub(super) struct QMachine<'a> {
     p: &'a QueuePlan,
@@ -1814,6 +1830,11 @@ pub(super) struct QMachine<'a> {
     ext: Option<&'a mut dyn ExtHost>,
     /// Per [`QueuePlan::ext_clocks`] entry the queue node holding the clock's pending firing.
     xnode: Vec<Option<usize>>,
+    /// The current dispatch's target, its [`QStmt::Loop`] iterations so far and its [`QStmt::CallSelf`] nesting
+    /// ([`REF_LOOP_STEPS`], [`REF_CALL_DEPTH`]).
+    dtarget: usize,
+    steps: u64,
+    depth: u32,
 }
 
 /// Cycle 106 (pd mode): a delay's ms as the IR holds it: `max(ms, 0)` (`llvm.maxnum`: NaN -> 0), as Pd's
@@ -1898,6 +1919,9 @@ impl<'a> QMachine<'a> {
             reent: Vec::new(),
             ext: None,
             xnode: vec![None; p.ext_clocks.len()],
+            dtarget: 0,
+            steps: 0,
+            depth: 0,
         };
         if m.sc.is_some() {
             // Cycle 129 (B122, K4): Pd's 64-sample tick again (cycle 124 stepped one sample). Cycle 135: Pd's own
@@ -2058,7 +2082,7 @@ impl<'a> QMachine<'a> {
             }
             self.pcur = self.ps[b];
             let pay = self.pay[b].clone();
-            self.exec(t, now, &pay);
+            self.dispatch(t, now, &pay);
             self.tgt[b] = -1;
             if self.p.targets[t].host.is_some() {
                 self.hcnt -= 1;
@@ -2102,7 +2126,7 @@ impl<'a> QMachine<'a> {
             }
             let ts = self.ts[b];
             let pay = self.pay[b].clone();
-            self.exec(t, ts, &pay);
+            self.dispatch(t, ts, &pay);
             self.tgt[b] = -1; // mq_pop after sendMessage
             if self.p.targets[t].host.is_some() {
                 self.hcnt -= 1;
@@ -2212,6 +2236,26 @@ impl<'a> QMachine<'a> {
             self.xnode[i] = Some(k);
             let used = self.tgt.iter().filter(|x| **x >= 0).count() as u32;
             self.max_used = self.max_used.max(used);
+        }
+    }
+
+    /// One queue node's message, run to completion: [`Self::exec`] with the run bounds reset.
+    fn dispatch(&mut self, t: usize, ts: u32, pay: &[f32]) {
+        self.dtarget = t;
+        self.steps = 0;
+        self.depth = 0;
+        self.exec(t, ts, pay);
+    }
+
+    /// Stop a run past [`REF_LOOP_STEPS`] or [`REF_CALL_DEPTH`] with [`REF_RUN_UNBOUNDED`].
+    fn unbounded(&self, what: &str) -> ! {
+        let t = &self.p.targets[self.dtarget];
+        match t.host {
+            Some(h) => panic!(
+                "{REF_RUN_UNBOUNDED}: {what} (queue target {}, the host receiver of hash {h:#010x})",
+                self.dtarget
+            ),
+            None => panic!("{REF_RUN_UNBOUNDED}: {what} (queue target {})", self.dtarget),
         }
     }
 
@@ -2713,7 +2757,12 @@ impl<'a> QMachine<'a> {
                 // runs). Rebind the carried locals and run the body again; a path with no `Recur` falls out (the
                 // body ends with `self.recur` None) and the loop ends. The carried values flow as locals, never
                 // cells, so the body's cell writes compose exactly as hvcc's C recursion down the chain.
+                // An endless loop (its every path recurs) stops past [`REF_LOOP_STEPS`] iterations of the dispatch.
                 QStmt::Loop { carried, body } => loop {
+                    self.steps += 1;
+                    if self.steps > REF_LOOP_STEPS {
+                        self.unbounded("a loop ran past REF_LOOP_STEPS iterations");
+                    }
                     self.walk(body, ts, pay, loc);
                     match self.recur.take() {
                         Some(vals) => {
@@ -2753,7 +2802,12 @@ impl<'a> QMachine<'a> {
                     for (p, v) in params.iter().zip(a) {
                         loc[*p as usize] = v;
                     }
+                    self.depth += 1;
+                    if self.depth > REF_CALL_DEPTH {
+                        self.unbounded("re-entries nested past REF_CALL_DEPTH");
+                    }
                     self.walk(pbody, ts, pay, loc);
+                    self.depth -= 1;
                     self.reent.extend(saved_reent);
                     *loc = saved_loc;
                 }
@@ -2845,6 +2899,11 @@ pub fn pd_tabread4(d: &[f32], f: f32) -> f32 {
     let w = (1.0 - frac as f64) * (0.1666667f32 as f64);
     ((((t as f64) * w + cmb as f64) * frac as f64) + b as f64) as f32
 }
+
+// The reference machine's run bounds on loops nothing stops.
+#[cfg(test)]
+#[path = "qrunbound_tests.rs"]
+mod qrunbound_tests;
 
 // Cycle 162 (w1-ctltr4, D5 / B88): the control `tabread4` (reference machine and IR).
 #[cfg(test)]
