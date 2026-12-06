@@ -1220,11 +1220,16 @@ pub(super) fn eval_node<'ctx>(
                     )
                 })
                 .collect();
-            // The lowered methods' carriers follow the inlets (`sigexpr::resolve_pd_fexpr`).
+            // The lowered methods' carriers follow the inlets (`sigexpr::resolve_pd_fexpr`): the two shared ones,
+            // then each other method's carrier and the constants that give its method (`sigexpr::pd_fexpr_acts`).
             let n = b.inlets;
             let meth = (vals.len() > n).then(|| sigexpr::FxMeth {
                 stop: vals[n],
                 clear: vals[n + 1],
+                acts: sigexpr::pd_fexpr_acts(&ins[n + 2..])
+                    .into_iter()
+                    .map(|(i, m)| (vals[n + 2 + i], m))
+                    .collect(),
             });
             let outs =
                 sigexpr::eval_pd_fexpr(b, lops[*slot].ym_ptr, &vals[..n], meth, module, builder);

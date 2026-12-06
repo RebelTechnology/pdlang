@@ -888,13 +888,14 @@ fn delwrite_clear_is_refused_by_name() {
 
 /// `fexpr~`'s `stop` / `start` and bare `clear` (Pd's `expr_stop`, `expr_start`, `fexpr_tilde_clear`): a box of one
 /// of them into the left inlet is re-pointed into the carriers its method writes, past the box's inlets (its largest
-/// `$x`): `FxStop` for `stop` / `start`, `FxClear` for `clear`. Any other box (`clear x1`) keeps its edge (refused
+/// `$x`): `FxStop` for `stop` / `start`, `FxClear` for `clear`. A method Pd only posts about (`clear x3`, no signal
+/// at inlet 3) keeps its edge (refused
 /// by the `fexpr~` checks); hvcc mode is unchanged. At load the static schedule writes the stop flag.
 #[test]
 fn fexpr_stop_start_clear_get_carriers() {
     use SigMethRole::*;
     // fexpr~ of two inlets (node 0) fed by osc~ (1), loadbang (2) -> [stop( (3) / [start( (4) / [clear( (5), each into
-    // inlet 0 as [clear x1( (6) is, fexpr~ -> dac~ (7).
+    // inlet 0 as [clear x3( (6) is, fexpr~ -> dac~ (7).
     let fx = |mode| {
         pm(
             &[
@@ -904,7 +905,7 @@ fn fexpr_stop_start_clear_get_carriers() {
                 "msg stop",
                 "msg start",
                 "msg clear",
-                "msg clear x1",
+                "msg clear x3",
                 "dac~",
             ],
             &[
@@ -999,4 +1000,79 @@ fn fexpr_stop_start_clear_get_carriers() {
     assert_eq!(sigmeth_act(FxClear, "clear", arg(false)), None);
     assert_eq!(sigmeth_act(FxClear, "stop", arg(true)), None);
     assert!(!FxStop.takes_floats() && !FxClear.takes_floats());
+}
+
+/// `fexpr~`'s `clear x#` / `clear y#` and `set` (Pd's `fexpr_tilde_clear` with an argument, `fexpr_tilde_set`): each
+/// distinct constant method gets an `FxAct` carrier of its own, past the two shared ones' inlets, in the order of the
+/// boxes' first edges, and every box of that method is wired into it alone; a bare `set` (Pd returns at once) loses
+/// its edge and gets none; a method Pd only posts about (`clear y2` on one expression) keeps its edge (refused by the
+/// `fexpr~` checks). An `FxAct` counts every `set` and every `clear` with an argument it is sent.
+#[test]
+fn fexpr_clear_and_set_get_act_carriers() {
+    use SigMethRole::*;
+    // fexpr~ of one inlet (node 0), loadbang (1) -> [clear y1( (2), [set y1 3( (3), [clear y1( (4), [set x1 2( (5),
+    // [set( (6), [clear y2( (7), each into inlet 0; fexpr~ -> dac~ (8).
+    let objs = [
+        "fexpr~ \\$x1[-1] + \\$y1*0.5",
+        "loadbang",
+        "msg clear y1",
+        "msg set y1 3",
+        "msg clear y1",
+        "msg set x1 2",
+        "msg set",
+        "msg clear y2",
+        "dac~",
+    ];
+    let mut conns: Vec<(usize, usize, usize, usize)> = (2..=7).map(|b| (1, 0, b, 0)).collect();
+    conns.extend((2..=7).map(|b| (b, 0, 0, 0)));
+    conns.push((0, 0, 8, 0));
+    for mode in PD_MODES {
+        let (q, w) = drop_plain_inlet_messages_named(&pm(&objs, &conns, mode));
+        assert!(w.is_empty(), "{:?}", w);
+        let cs = carriers(&q);
+        assert_eq!(cs.len(), 3, "{:?}", mode);
+        let has = |s: usize, d: usize, i: usize| {
+            q.edges
+                .iter()
+                .any(|e| e.src_node == s && e.dst_node == d && e.dst_inlet == i)
+        };
+        for (k, (c, boxes)) in cs.iter().zip([&[2, 4][..], &[3], &[5]]).enumerate() {
+            assert_eq!(
+                sigmeth_role(&q, c.index),
+                Some(FxAct(k)),
+                "{:?} {}",
+                mode,
+                k
+            );
+            assert!(has(c.index, 0, 3 + k), "{:?} {}", mode, k);
+            for b in 2..=7 {
+                assert_eq!(
+                    has(b, c.index, 0),
+                    boxes.contains(&b),
+                    "{:?} {} {}",
+                    mode,
+                    k,
+                    b
+                );
+            }
+        }
+        for b in 2..=6 {
+            assert!(!has(b, 0, 0), "{:?} {}", mode, b);
+        }
+        assert!(has(7, 0, 0), "{:?}", mode);
+    }
+    let (q, _) = drop_plain_inlet_messages_named(&pm(&objs, &conns, CompatMode::Hvcc));
+    assert!(carriers(&q).is_empty());
+    let arg = |a: MethArg| move |i: usize| if i == 1 { a } else { MethArg::Missing };
+    assert_eq!(
+        sigmeth_act(FxAct(0), "clear", arg(MethArg::Sym)),
+        Some(SigMethAct::Inc)
+    );
+    assert_eq!(sigmeth_act(FxAct(0), "clear", arg(MethArg::Missing)), None);
+    assert_eq!(
+        sigmeth_act(FxAct(1), "set", arg(MethArg::Num)),
+        Some(SigMethAct::Inc)
+    );
+    assert_eq!(sigmeth_act(FxAct(1), "stop", arg(MethArg::Missing)), None);
+    assert!(!FxAct(0).takes_floats());
 }
