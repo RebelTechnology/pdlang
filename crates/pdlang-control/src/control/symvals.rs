@@ -73,6 +73,10 @@ mod tabname_tests;
 mod tabsigname_tests;
 
 #[cfg(test)]
+#[path = "tabsetsig_tests.rs"]
+mod tabsetsig_tests;
+
+#[cfg(test)]
 #[path = "sendname_tests.rs"]
 mod sendname_tests;
 

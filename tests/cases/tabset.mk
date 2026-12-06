@@ -5,7 +5,8 @@
 # later `set` names a table. Each patch reads table `tsa` (8 points) from a `phasor~ 110`, scaled into both `dac~`
 # channels; each row checks the audio and the trace in libpd and pdlang mode vs libpd. Same row form as signal.mk.
 
-# The static loadbang schedule: the `set` at load, so the reader reads 0 from the start (the post at time 0).
+# A loadbang `set` (the reader, a `set` target, builds on the run-time queue): the `set` at load, so the reader reads 0
+# from the start (the post at time 0). A tabread~ and a tabread4~ row of each.
 ptset_a_unk-libpd ptset_a_unk-pdlang: golden/libpd/ptset_a_unk.out
 	exact $@ $^
 	trace $@ $^
