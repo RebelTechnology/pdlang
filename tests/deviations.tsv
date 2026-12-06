@@ -328,16 +328,14 @@ e01_dac_ch3-hvcc	refused	hvcc mode refuses a `dac~` channel pdlang does not rend
 e02_dac_ch0-hvcc	refused	hvcc mode refuses a `dac~` channel pdlang does not render or verify, or a message into an inlet hvcc's `sig~` / `osc~` lack	docs/HVCC-SCOPE.md
 e03_dac_nonint-hvcc	refused	hvcc mode refuses a `dac~` channel pdlang does not render or verify, or a message into an inlet hvcc's `sig~` / `osc~` lack	docs/HVCC-SCOPE.md
 e04_dac_symbol-hvcc	refused	hvcc mode refuses a `dac~` channel pdlang does not render or verify, or a message into an inlet hvcc's `sig~` / `osc~` lack	docs/HVCC-SCOPE.md
-e05_dac_dup-hvcc	refused	hvcc mode refuses a `dac~` channel pdlang does not render or verify, or a message into an inlet hvcc's `sig~` / `osc~` lack	docs/HVCC-SCOPE.md
 e06_dac_inlet_beyond-hvcc	refused	hvcc mode refuses a `dac~` channel pdlang does not render or verify, or a message into an inlet hvcc's `sig~` / `osc~` lack	docs/HVCC-SCOPE.md
 e01_sig_plus_msg_freq-hvcc	refused	hvcc mode refuses a signal `osc~` with a mixed or signal phase input, which hvcc compiles while ignoring one input	docs/HVCC-SCOPE.md
 e02_sig_into_phase-hvcc	refused	hvcc mode refuses a signal `osc~` with a mixed or signal phase input, which hvcc compiles while ignoring one input	docs/HVCC-SCOPE.md
 e09_sig_inlet1-hvcc	refused	hvcc mode refuses a `dac~` channel pdlang does not render or verify, or a message into an inlet hvcc's `sig~` / `osc~` lack	docs/HVCC-SCOPE.md
 e10_osc_inlet2-hvcc	refused	hvcc mode refuses a `dac~` channel pdlang does not render or verify, or a message into an inlet hvcc's `sig~` / `osc~` lack	docs/HVCC-SCOPE.md
 e11_sig_symarg-hvcc	refused	hvcc mode refuses a `dac~` channel pdlang does not render or verify, or a message into an inlet hvcc's `sig~` / `osc~` lack	docs/HVCC-SCOPE.md
-re1_dac_11-hvcc	refused	hvcc mode refuses two `dac~` inlets on one channel, a channel outside stereo, or a message into a signal-only object	docs/HVCC-SCOPE.md
-re2_dac_ch3-hvcc	refused	hvcc mode refuses two `dac~` inlets on one channel, a channel outside stereo, or a message into a signal-only object	docs/HVCC-SCOPE.md
-re3_msg_into_abs-hvcc	refused	hvcc mode refuses two `dac~` inlets on one channel, a channel outside stereo, or a message into a signal-only object	docs/HVCC-SCOPE.md
+re2_dac_ch3-hvcc	refused	hvcc mode refuses a `dac~` channel outside stereo, or a message into a signal-only object	docs/HVCC-SCOPE.md
+re3_msg_into_abs-hvcc	refused	hvcc mode refuses a `dac~` channel outside stereo, or a message into a signal-only object	docs/HVCC-SCOPE.md
 e01_catch_inlet-hvcc	refused	hvcc mode refuses a connection or argument hvcc's abstraction does not have (a `catch~` inlet, a lone `catch~`, `mtof~` / `dbtorms~` / `samphold~` extras)	docs/HVCC-SCOPE.md
 e02_catch_nothrow-hvcc	refused	hvcc mode refuses a connection or argument hvcc's abstraction does not have (a `catch~` inlet, a lone `catch~`, `mtof~` / `dbtorms~` / `samphold~` extras)	docs/HVCC-SCOPE.md
 e01_ftom_arg-hvcc	refused	hvcc mode refuses an argument, inlet or zero input of hvcc's `ftom~` / `powtodb~` / `rmstodb~` abstraction that pdlang does not verify	docs/DESIGN-log2.md
@@ -1767,8 +1765,6 @@ fbat-f82_dw16-hvcc	refused	the forms batches' probe f82_dw16 (`osc~ 300`): hvcc 
 fbat-f82_vc22-libpd	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
 fbat-f82_vc22-pdlang	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
 fbat-f82_vc22-hvcc	refused	the forms batches' probe f82_vc22 (`vcf~ 1`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
-fbat-f83_ad08-libpd	refused	the forms batches' probe f83_ad08 (`adc~ -1`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
-fbat-f83_ad08-pdlang	refused	the forms batches' probe f83_ad08 (`adc~ -1`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f83_ad08-hvcc	refused	the forms batches' probe f83_ad08 (`adc~ -1`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f83_tr14-libpd	refused	the forms batches' probe f83_tr14 (`tabread t`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f83_tr14-pdlang	refused	the forms batches' probe f83_tr14 (`tabread t`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
@@ -1782,8 +1778,6 @@ fbat-f82_d415-hvcc	refused	the forms batches' probe f82_d415 (`osc~ 300`): hvcc 
 fbat-f82_sr16-libpd	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
 fbat-f82_sr16-pdlang	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
 fbat-f82_sr16-hvcc	refused	the forms batches' probe f82_sr16 (`osc~ 300`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
-fbat-f83_ad07-libpd	refused	the forms batches' probe f83_ad07 (`adc~ 0`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
-fbat-f83_ad07-pdlang	refused	the forms batches' probe f83_ad07 (`adc~ 0`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f83_ad07-hvcc	refused	the forms batches' probe f83_ad07 (`adc~ 0`): hvcc mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f84_bn12-libpd	refused	the forms batches' probe f84_bn12 (`bng 15 250 50 0 empty br empty 17 7 0 10 -262144 -1 -1`): libpd mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md
 fbat-f84_bn12-pdlang	refused	the forms batches' probe f84_bn12 (`bng 15 250 50 0 empty br empty 17 7 0 10 -262144 -1 -1`): pdlang mode refuses the form (its diagnostic is the row's text)	docs/FORMS.md

@@ -660,13 +660,47 @@ pub(crate) enum ExprSem {
     Pd,
 }
 
+/// Vanilla Pd's channel number of a `dac~` / `adc~` creation argument (src/d_dac.c `dac_new` / `adc_new`): the
+/// atom's float (`atom_getfloatarg`, a `t_float`; a symbol atom is 0) stored in an int, so truncated toward 0.
+/// The token is read as Pd's file parser reads an atom ([`pdlang_front::expr::pdfold::pd_float_atom`]: `2.0`,
+/// `1e0`, `-1` are floats, `+2` and `left` symbols).
+pub(crate) fn pd_io_channel(tok: &str) -> i64 {
+    match pdlang_front::expr::pdfold::pd_float_atom(tok) {
+        Some(f) => (f as f32).trunc() as i64,
+        None => 0,
+    }
+}
+
 /// Cycle 61 (B66): hvcc's `adc~` channel list (pd2hv PdAudioIoObject.to_hv, quotes 5d0d5ee1:harness/testdata/adc-cycle61/hvcc_quotes.txt
 /// [P2]): no creation arg = `[1, 2]`, else Python `int()` of every arg. Outlet k reads channel
 /// `channels[k]` (one-indexed). Hard errors (C6): a non-integer arg (hvcc's int() raises), a
 /// channel outside 1..=64 (channel 0 makes hvcc index input buffer -1; > 64 is unverified).
-pub(crate) fn adc_channels(n: &pdparse::Node) -> Result<Vec<usize>, String> {
+/// `pd` (libpd / pdlang mode): each arg is Pd's channel number ([`pd_io_channel`]); a channel below 1 is `0` in the
+/// list, an outlet Pd zeroes (src/d_dac.c `adc_dsp`: a channel outside the device's inputs); above 64 is the hard
+/// error, and so is a first arg `-m` (`adc_new`'s multichannel form, one outlet of several channels).
+pub(crate) fn adc_channels(n: &pdparse::Node, pd: bool) -> Result<Vec<usize>, String> {
     if n.body.is_empty() {
         return Ok(vec![1, 2]);
+    }
+    if pd {
+        if n.body[0] == "-m" {
+            return Err(format!(
+                "adc~ (node {}) channel argument `-m` (Pd's multichannel adc~) is not lowered",
+                n.index
+            ));
+        }
+        return n
+            .body
+            .iter()
+            .map(|tok| match pd_io_channel(tok) {
+                c if c < 1 => Ok(0),
+                c if c <= 64 => Ok(c as usize),
+                _ => Err(format!(
+                    "adc~ (node {}) channel {} is outside 1..64",
+                    n.index, tok
+                )),
+            })
+            .collect();
     }
     n.body
         .iter()
@@ -737,7 +771,7 @@ pub fn queue_refusal_census(patch: &Patch) -> Vec<String> {
 pub fn adc_num_inputs(patch: &Patch) -> Result<usize, String> {
     let mut m = 0;
     for n in patch.nodes.iter().filter(|n| n.name == "adc~") {
-        for c in adc_channels(n)? {
+        for c in adc_channels(n, patch.compat.follows_pd())? {
             m = m.max(c);
         }
     }

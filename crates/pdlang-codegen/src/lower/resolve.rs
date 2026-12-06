@@ -1080,7 +1080,7 @@ fn resolve_adc(
             src.index, e.src_node, e.dst_inlet
         ));
     }
-    let chans = adc_channels(src)?;
+    let chans = adc_channels(src, patch.compat.follows_pd())?;
     let c = *chans.get(edge.src_outlet).ok_or_else(|| {
         format!(
             "adc~ (node {}) has {} outlet(s) but outlet {} is connected",
@@ -1090,6 +1090,10 @@ fn resolve_adc(
         )
     })?;
     let key = adc_out_key(src.index, edge.src_outlet);
+    if c == 0 {
+        // libpd / pdlang mode: a channel below 1 is no input of the device, an outlet Pd zeroes (`adc_channels`).
+        return Ok(Signal::Sig(key, 0.0));
+    }
     let mut used = srp.adc_used.borrow_mut();
     if !used.iter().any(|(k, _)| *k == key) {
         used.push((key, c - 1));

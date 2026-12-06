@@ -256,8 +256,9 @@ fbat-f82_vc22-hvcc:
 	refused $@ $^ 'vcf~ (object 0) inlet 3 is connected (from object 3); a q message (control inlet 2) is lowered only on the run-time control queue, and vcf~ has three inlets'
 
 # f83_ad08: [adc~ -1]
-fbat-f83_ad08-libpd fbat-f83_ad08-pdlang:
-	refused $@ $^ 'adc~ (object 0) channel argument `-1` is not an integer (hvcc parses it with int())'
+fbat-f83_ad08-libpd fbat-f83_ad08-pdlang: golden/libpd/fbat-f83_ad08.out
+	exact $@ $^
+	trace $@ $^
 
 fbat-f83_ad08-hvcc:
 	refused $@ $^ 'adc~ (object 0) channel argument `-1` is not an integer (hvcc parses it with int())'
@@ -308,8 +309,9 @@ fbat-f82_sr16-hvcc:
 	refused $@ $^ 's~ (object 1) inlet 1 is connected: signal sends have one inlet'
 
 # f83_ad07: [adc~ 0]
-fbat-f83_ad07-libpd fbat-f83_ad07-pdlang:
-	refused $@ $^ 'adc~ (object 0) channel 0 is outside 1..64'
+fbat-f83_ad07-libpd fbat-f83_ad07-pdlang: golden/libpd/fbat-f83_ad07.out
+	exact $@ $^
+	trace $@ $^
 
 fbat-f83_ad07-hvcc:
 	refused $@ $^ 'adc~ (object 0) channel 0 is outside 1..64'
