@@ -599,7 +599,7 @@ fn modes_that_build(
 /// Report a refused compile: the diagnostics `ds` (the refusals from `from` on) cut at `-ferror-limit=` with clang's
 /// fatal error, the `help:` lines naming an edit to the patch on the check's refusals ([`help::check_help`]; a lowering
 /// refusal's are added where it is made, [`lowering_diagnostic`]), and on the first error a `help:` line naming the
-/// other modes that build the patch.
+/// other modes that build the patch and one when `--host-receive-all` builds it ([`help::host_receive_help`]).
 #[allow(clippy::too_many_arguments)]
 fn refused_report(
     o: &Options,
@@ -638,6 +638,21 @@ fn refused_report(
         if let Some(d) = ds.iter_mut().find(|d| d.severity == "error") {
             d.help
                 .push(format!("this patch builds with {}", names.join(" or ")));
+        }
+    }
+    // The same mode with every plain receive a host entry (`--host-receive-all`).
+    let all = help::host_receive_help(&ds, o.host_receive_all, || {
+        let mut oa = o.clone();
+        oa.host_receive_all = true;
+        let ctx = Context::create();
+        let ok = attempt(&ctx, &oa, &request(&oa, text, oa.compat), tree, embed, &[])
+            .built
+            .is_ok();
+        ok
+    });
+    if let Some(h) = all {
+        if let Some(d) = ds.iter_mut().find(|d| d.severity == "error") {
+            d.help.push(h);
         }
     }
     report(&ds, cl, o.diag_json, err);
