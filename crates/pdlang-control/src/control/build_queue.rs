@@ -770,7 +770,7 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     // A host target costs code (five dispatch targets per name, ~700 B each name), so only `split_sent_host`'s share of these names
     // is admitted per patch under `--host-receive-all` (SENT_HOST_GLOBAL_MAX global names, SENT_HOST_LOCAL_MAX `$0`-derived ones, in
     // file order); the others are left out the same way (named, answered 0). A name exposed by `--host-receive=NAME` is not capped. Measured: FascinationMachine V grows by 29 % on ARM with every one of its 18
-    // internal `$0` buses admitted (harness/testdata/hostall-cycle94/).
+    // internal `$0` buses admitted (crates/pdlang-codegen/testdata/hostall-cycle94/).
     //
     // The capped delay pool (`delay-pool-cap`: the pool cap in the pd modes, hvcc's 8 in hvcc mode) is the last
     // resort: the plan is first built with every delay's pool proven, as above, so no patch that built without a
