@@ -1,7 +1,7 @@
 //! The two S5 signal-subpatch refusal tests
 //! that exercise the control layer's `check_sig_subpatch` / `check_hvcc_rejects`. They live here, not in
 //! the front end, so the front end (`pdlex` / `pdtree` / `pdparse` / `expr`) names no control/lower item even in test
-//! code and is its own crate; the `hv` / `named` helpers are local copies of the front end's.
+//! code and is its own crate; the `hv` / `named` helpers are local.
 use crate::control::{
     check_hvcc_rejects, check_sig_subpatch, SIGSUB_EMPTY_OUTLET_REFUSAL,
     SIGSUB_INNER_INLET_REFUSAL, SIGSUB_MESSAGE_REFUSAL, SIGSUB_ZERO_REFUSAL,

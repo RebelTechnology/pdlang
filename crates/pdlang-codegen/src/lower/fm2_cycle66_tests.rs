@@ -66,8 +66,8 @@ fn hv_order_cross_coupled() {
 }
 
 /// A delay line in a sub-patch AND a signal send in the patch: an unconnected `s~` builds (it shares no signal path
-/// with the delay line), so does a signal table writer; a `tabosc4~` is refused ("a delay line inside a signal sub-patch AND ..."). The S5
-/// check (`check_sig_subpatch`) passes a delay line inside a sub-patch.
+/// with the delay line), so does a signal table writer; a `tabosc4~` is refused ("a delay line inside a signal
+/// sub-patch AND ..."). The S5 check (`check_sig_subpatch`) passes a delay line inside a sub-patch.
 #[test]
 fn hv_mode_refusals() {
     let mixed = SUB_READ_FIRST.replace(

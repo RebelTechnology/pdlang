@@ -23,8 +23,8 @@ use pdlang_control::control::warn::{self, Warning};
 use std::rc::Rc;
 
 /// Build the `pdlang_render` module for an arbitrary (in-scope) patch by WALKING
-/// THE PARSED GRAPH — the single lowering pass. It finds the `dac~`, resolves the `Signal` feeding each of
-/// its inlets (0 = L, 1 = R) from the parsed edges, allocates one phase slot per
+/// THE PARSED GRAPH — the single lowering pass. It finds the `dac~`, resolves the
+/// `Signal` feeding each of its inlets (0 = L, 1 = R) from the parsed edges, allocates one phase slot per
 /// `osc~` in first-encounter order, and in the inner loop evaluates each inlet's
 /// signal and stores it. Scope: `osc~`/`sig~`/`*~`/`+~`/`-~`/`/~`/`dac~` (both
 /// scalar and two-signal binops; `sig~` a constant source); any other object or

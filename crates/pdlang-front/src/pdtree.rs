@@ -3461,7 +3461,7 @@ mod legacy {
     /// This S6 path also accepts an ARRAY GRAPH of the root canvas
     /// ([`is_root_array_graph`]): it is a child canvas like a `pd` one (one ordinal, its restore placeholder kept)
     /// that flattens to nothing; its `#X array` / `#A` / `#X coords` records do not make the file
-    /// unflattenable. The abstraction-free path ([`to_patch`], D3) does not take it.
+    /// unflattenable. This does not apply to the abstraction-free path ([`to_patch`], D3).
     ///
     /// `abs[c]`: canvas `c` of `f` is an inlined abstraction instance (`Patch::pd_canvases`, the pd modes).
     pub(super) fn flattened_with_arrays(
