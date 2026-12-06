@@ -30,18 +30,34 @@ Categories (each match fails the lint):
   doc     a planning document by name (`PLAN.md`, `GOALS.md`, `PROGRESS.md`, `BACKLOG.md`, `TASKS.md`), the
           planning repository, its evidence folders or its state folder
 
+Skipped (SKIP and FUNC_SKIP below, each entry with its reason):
+  whole files   the golden cache key's inputs under tests/ (a comment edit re-renders goldens), this lint and its
+                self-test, and the harness files the hvcc reference store keys by the hash of their whole text
+                (harness/refcache.py, the native and emcc routes' scripts and the C mains the routes link)
+  functions     in Python files, the module-level functions and classes the store keys by `inspect.getsource`
+                (each route's `code_key` / `refcache_code_inputs` / `gen_facts` list) and the functions that build
+                those keys: a finding inside such a definition (its decorators to its last line, the segment
+                `inspect.getsource` returns) is not reported. A comment edit there re-keys the store (every hvcc
+                reference is rebuilt), so those comments are cleaned together with a planned re-key.
+A FUNC_SKIP name that is no longer defined at module level in its file, or a listed file missing under a linted
+folder, is an error (exit 2), so the list follows renames instead of silently skipping nothing.
+
 Prints one `path:line: category: text` line per match (the comment text, cut to 160 characters), then
-`commentlint: files=<n> comment-lines=<c> hard=<h>`. Exit 0 iff h=0; 2 on a bad argument.
+`commentlint: files=<n> comment-lines=<c> hard=<h>`. Exit 0 iff h=0; 2 on a bad argument or a stale FUNC_SKIP.
 """
+import ast
 import io
 import os
 import re
 import sys
 import tokenize
 
-# The roots the quick tier checks. harness/ is the next root to add: some of its comments are part of the hvcc
-# reference store's keys, and editing them re-keys the store, so they are cleaned with that re-key.
-SCOPE = ["crates", "src", "ci", "examples", "tests"]
+# The roots the quick tier checks.
+SCOPE = ["crates", "src", "ci", "examples", "tests", "harness"]
+
+STORE_FILE = "in the hvcc reference store's keys as a whole file: a comment edit re-keys the store"
+STORE_FUNC = "in the hvcc reference store's keys by inspect.getsource: a comment edit re-keys the store"
+STORE_KEYFN = "builds an hvcc reference store key; cleaned with the keyed functions' re-key"
 
 # Files the lint does not read, each with its reason: (path or folder prefix ending in `/`, or a glob over one
 # folder's file names as `folder/*.ext`, reason).
@@ -52,6 +68,35 @@ SKIP = [
     ("tests/cases/*.mk", "the row files are in their goldens' cache keys"),
     ("ci/commentlint.py", "this lint: its own docstring and patterns spell out what it rejects"),
     ("ci/test_commentlint.py", "the lint's self-test: it describes the cases it plants"),
+    ("harness/refcache.py", STORE_FILE),
+    ("harness/harness.py", STORE_FILE),
+    ("harness/emcc_oracle.py", STORE_FILE),
+    ("harness/render_driver.c", STORE_FILE),
+    ("harness/param_hv_main.c", STORE_FILE),
+    ("harness/midi_hv_main.c", STORE_FILE),
+    ("harness/midi_out_hv_main.c", STORE_FILE),
+]
+
+# Module-level definitions the lint does not read, in Python files: (path, names, reason). The keyed names are
+# those the routes' key calls list (harness/fm_report.py `hvcc_probe_ref`, midi_vectors.py `midi_code_inputs`,
+# param_vectors.py `param_code_inputs` and `hvcc_desc_ref`, plib/plib_report.py `probe_ref`,
+# control_vectors.py `refcache_code_inputs`, sweep.py `gen_facts`).
+FUNC_SKIP = [
+    ("harness/control_vectors.py", ["run_hvcc", "judge_notifs", "TestCall", "_lines", "_no_core", "build_heavy",
+                                    "hvcc_emcc_trace", "_run", "hvcc_ctl_ref"], STORE_FUNC),
+    ("harness/control_vectors.py", ["refcache_code_inputs"], STORE_KEYFN),
+    ("harness/midi_vectors.py", ["run", "lines", "hvcc_c", "hvcc_native", "hvcc_emcc", "_midi_fresh",
+                                 "hvcc_midi_ref"], STORE_FUNC),
+    ("harness/midi_vectors.py", ["midi_code_inputs"], STORE_KEYFN),
+    ("harness/param_vectors.py", ["run_hvcc_pinned", "hvcc_build", "write_meta", "c_lit", "hvcc_emcc", "hvcc_seeds",
+                                  "seed_boxes_deep", "structural_seed_order", "pd_records", "_f32_nums", "f32",
+                                  "blocks_of", "decode_audio", "audio_raw", "pin_of", "_param_fresh", "hvcc_param_ref",
+                                  "_desc_fresh", "hvcc_desc_ref"], STORE_FUNC),
+    ("harness/param_vectors.py", ["param_code_inputs"], STORE_KEYFN),
+    ("harness/fm_report.py", ["hvcc_result", "_probe_fresh", "hvcc_probe_ref"], STORE_FUNC),
+    ("harness/plib/plib_report.py", ["_probe_fresh", "probe_ref"], STORE_FUNC),
+    ("harness/sweep.py", ["hvcc_dead_fmas", "hvcc_name_free"], STORE_FUNC),
+    ("harness/sweep.py", ["gen_facts"], STORE_KEYFN),
 ]
 
 # Folders never walked: build output and caches, by name anywhere, and the suite's output folders by path.
@@ -100,6 +145,30 @@ def skipped(path):
         elif path == pat:
             return True
     return False
+
+
+class StaleSkip(Exception):
+    """A FUNC_SKIP entry that no longer matches the tree."""
+
+
+def func_spans(path, src):
+    """(first, last) line of each module-level definition FUNC_SKIP lists for path, decorators included."""
+    names = {n for p, ns, _ in FUNC_SKIP if p == path for n in ns}
+    if not names:
+        return []
+    try:
+        tree = ast.parse(src)
+    except SyntaxError as e:
+        raise StaleSkip(f"commentlint: {path}: FUNC_SKIP lists it but it does not parse: {e}") from e
+    spans, found = [], set()
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name in names:
+            spans.append((min([d.lineno for d in node.decorator_list] + [node.lineno]), node.end_lineno))
+            found.add(node.name)
+    missing = sorted(names - found)
+    if missing:
+        raise StaleSkip(f"commentlint: {path}: FUNC_SKIP names not defined at module level: {', '.join(missing)}")
+    return spans
 
 
 def label_spans(path, text):
@@ -209,9 +278,12 @@ def comments(path, src):
 
 
 def findings(path, src):
-    """(line, category, text) of every match in the comments of one file's source."""
+    """(line, category, text) of every match in the comments of one file's source, outside FUNC_SKIP's spans."""
     out = []
+    spans = func_spans(path, src)
     for ln, text in comments(path, src):
+        if any(a <= ln <= b for a, b in spans):
+            continue
         labels = label_spans(path, text)
         for name, rx in HARD:
             for m in rx.finditer(text):
@@ -235,7 +307,12 @@ def files_under(root, paths):
 
 
 def run(root, paths, out=sys.stdout):
-    """Lint PATHs under root; print the findings and the summary, return the number of findings."""
+    """Lint PATHs under root; print the findings and the summary, return the number of findings.
+    Raises StaleSkip when a FUNC_SKIP name is gone or a FUNC_SKIP file under a linted PATH is missing."""
+    walked = [q.rstrip("/") for q in paths if os.path.exists(os.path.join(root, q))]
+    for p in sorted({p for p, _, _ in FUNC_SKIP}):
+        if any(p == q or p.startswith(q + "/") for q in walked) and not os.path.isfile(os.path.join(root, p)):
+            raise StaleSkip(f"commentlint: {p}: FUNC_SKIP lists it but it is not under {root}")
     nf = ncl = hard = 0
     for rel in files_under(root, paths):
         if skipped(rel) or rel.endswith(FORMATS_WITHOUT_COMMENTS):
@@ -273,7 +350,12 @@ def main(argv):
         if not os.path.exists(os.path.join(root, p)):
             print(f"commentlint: {p}: no such file or directory under {root}", file=sys.stderr)
             return 2
-    return 0 if run(root, paths or [p for p in SCOPE if os.path.exists(os.path.join(root, p))]) == 0 else 1
+    try:
+        hard = run(root, paths or [p for p in SCOPE if os.path.exists(os.path.join(root, p))])
+    except StaleSkip as e:
+        print(e, file=sys.stderr)
+        return 2
+    return 0 if hard == 0 else 1
 
 
 if __name__ == "__main__":

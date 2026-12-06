@@ -4,8 +4,10 @@
 Builds a small tree in a temporary directory (under $SCRATCH_DIR when set, never in the worktree), checks that the
 clean tree passes, then plants one rejected comment at a time in a copy and checks that the lint fails on that
 file and line with the expected category; and plants accepted text (a CPU name, a bracketed quote label, a string
-literal, a label the LABELS table gives the file, a rejected comment in a skipped file) and checks that it passes.
-Exit 0 when every case holds, 1 otherwise.
+literal, a label the LABELS table gives the file, a rejected comment in a skipped file or inside a FUNC_SKIP
+definition) and checks that it passes. The fake tree has its own FUNC_SKIP list (the real one names files the fake
+tree lacks); with it, a rejected comment in an unlisted function of a listed file fails, and a listed name or file
+missing from the tree exits 2. Exit 0 when every case holds, 1 otherwise.
 """
 
 import io
@@ -31,7 +33,38 @@ TREE = {
     "tests/rules.mk": "# The suite's rules.\nall:\n",
     "tests/oracle/render.c": "/* The oracle. */\n",
     "tests/cases/osc.mk": "# The osc rows.\n",
+    "harness/keyed.py": (
+        '"""Keyed helpers."""\n'
+        "import functools\n"
+        "\n"
+        "\n"
+        "@functools.lru_cache\n"
+        "def kept(x):\n"
+        '    """Returns x."""\n'
+        "    return x\n"
+        "\n"
+        "\n"
+        "def free(x):\n"
+        "    return x\n"
+        "\n"
+        "\n"
+        "class Kept:\n"
+        "    pass\n"
+    ),
 }
+
+# The fake tree's FUNC_SKIP: `kept` and `Kept` of harness/keyed.py, never `free`.
+FUNC_SKIP = [("harness/keyed.py", ["kept", "Kept"], "keyed in the fake tree")]
+
+# (file, old text, new text, line of the finding or None): the old text replaced once; each must give exactly that
+# finding (None: no finding).
+EDITS = [
+    ("harness/keyed.py", "@functools.lru_cache\n", "@functools.lru_cache  # cycle 12\n", None),
+    ("harness/keyed.py", "    return x\n\n\ndef free", "    # Worker 3 wrote this\n    return x\n\n\ndef free", None),
+    ("harness/keyed.py", "    pass\n", "    # see PLAN.md\n    pass\n", None),
+    ("harness/keyed.py", "def free(x):\n", "def free(x):\n    # Worker 3 wrote this\n", 12),
+    ("harness/keyed.py", "import functools\n", "import functools  # Worker 3 wrote this\n", 2),
+]
 
 # (file, appended text, line of the finding, category): each must fail.
 FAIL = [
@@ -76,9 +109,33 @@ def planted(work, rel, text):
     return root
 
 
+def edited(work, rel, old, new):
+    """A fresh copy of the clean tree with the first `old` of rel replaced by `new`; returns its root."""
+    root = planted(work, rel, "")
+    path = os.path.join(root, rel)
+    with open(path, encoding="utf-8") as fh:
+        src = fh.read()
+    if old not in src:
+        raise SystemExit(f"test_commentlint: {old!r} not in {rel}")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(src.replace(old, new, 1))
+    return root
+
+
+def exit_code(root):
+    """commentlint's exit code on root's default scope, its stderr dropped."""
+    err, sys.stderr = sys.stderr, io.StringIO()
+    try:
+        return commentlint.main(["--root", root])
+    finally:
+        sys.stderr = err
+
+
 def main():
+    commentlint.FUNC_SKIP = FUNC_SKIP
     work = tempfile.mkdtemp(prefix="test_commentlint_", dir=os.environ.get("SCRATCH_DIR") or None)
     bad = 0
+    ncases = 1 + len(FAIL) + len(PASS) + len(EDITS) + 2
     try:
         clean = os.path.join(work, "clean")
         make_tree(clean)
@@ -101,9 +158,27 @@ def main():
                 bad += 1
             else:
                 print(f"ok   passes: {rel}: {text.strip()!r}")
+        for rel, old, new, line in EDITS:
+            hard, out = lint(edited(work, rel, old, new))
+            what = "no finding" if line is None else f"one `{rel}:{line}: ` finding"
+            if (line is None and hard) or (line is not None and (hard != 1 or f"{rel}:{line}: " not in out)):
+                print(f"FAIL edited {new.strip()!r} in {rel}: want {what}, got hard={hard}\n{out}")
+                bad += 1
+            else:
+                print(f"ok   {what}: {rel}: {new.strip()!r}")
+        for what, gone in (("a listed name gone", False), ("a listed file gone", True)):
+            root = edited(work, "harness/keyed.py", "class Kept:", "class Renamed:")
+            if gone:
+                os.remove(os.path.join(root, "harness/keyed.py"))
+            rc = exit_code(root)
+            if rc != 2:
+                print(f"FAIL {what}: want exit 2, got {rc}")
+                bad += 1
+            else:
+                print(f"ok   exit 2: {what}")
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    print(f"test_commentlint: cases={1 + len(FAIL) + len(PASS)} failed={bad}")
+    print(f"test_commentlint: cases={ncases} failed={bad}")
     return 1 if bad else 0
 
 
