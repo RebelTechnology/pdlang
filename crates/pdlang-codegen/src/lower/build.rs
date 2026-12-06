@@ -306,7 +306,8 @@ fn pd_dac_order(
     for &(d, _) in adds {
         pos.push(order.iter().position(|n| *n == d).ok_or_else(refuse)?);
     }
-    let mut sorted: Vec<(usize, (usize, usize))> = pos.into_iter().zip(adds.iter().copied()).collect();
+    let mut sorted: Vec<(usize, (usize, usize))> =
+        pos.into_iter().zip(adds.iter().copied()).collect();
     sorted.sort_by_key(|(p, _)| *p);
     Ok(sorted.into_iter().map(|(_, a)| a).collect())
 }
@@ -1021,7 +1022,13 @@ fn bgm_roots(
             }
         }
         let [sig_l, sig_r] = sigs;
-        if sig_l.is_none() && sig_r.is_none() && !has_print {
+        // libpd / pdlang mode: connected inlets whose channels are below 1 write nothing (`dac_channel_map`).
+        let writes_nothing = patch.compat.follows_pd()
+            && patch
+                .edges
+                .iter()
+                .any(|e| dacs.iter().any(|d| d.index == e.dst_node));
+        if sig_l.is_none() && sig_r.is_none() && !has_print && !writes_nothing {
             return Err(format!(
                 "no `dac~` of the patch (nodes {}) has a connected inlet",
                 dacs.iter()
@@ -1075,7 +1082,11 @@ fn bgm_roots(
         } else {
             None
         };
-        if dac.is_some() && sig_l.is_none() && sig_r.is_none() && !has_print {
+        // libpd / pdlang mode: a connected inlet whose channel is below 1 writes nothing, and the patch is silent as
+        // in Pd (`dac_channel_map`).
+        let writes_nothing =
+            patch.compat.follows_pd() && patch.edges.iter().any(|e| e.dst_node == dac_index);
+        if dac.is_some() && sig_l.is_none() && sig_r.is_none() && !has_print && !writes_nothing {
             return Err(format!("dac~ (node {}) has no connected inlet", dac_index));
         }
         (sig_l, sig_r)

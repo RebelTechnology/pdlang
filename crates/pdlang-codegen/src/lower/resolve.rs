@@ -1,8 +1,8 @@
 //! Resolving a signal edge to the value it carries (`resolve_edge` and friends).
 
-use super::signal::TabFeed;
+use super::signal::{adc_channels_mode, TabFeed};
 use super::{
-    adc_channels, adc_out_key, arg_f32, biquad_args, bp_args_mode, catch_elem_key, cfilt_out1_key,
+    adc_out_key, arg_f32, biquad_args, bp_args_mode, catch_elem_key, cfilt_out1_key,
     clip_inner_key, cos_expansion, cyclone_binop, cyclone_unop, fanin_add_key, hip_inner_key,
     hv_tab_key, is_cyclone_bitnot, is_cyclone_trig2, log2_family_checks, node_key,
     osc_signal_driven, pd_coef_key, pd_slop_key, q_lop_driven, q_phase_driven, q_vcf_driven,
@@ -1080,7 +1080,7 @@ fn resolve_adc(
             src.index, e.src_node, e.dst_inlet
         ));
     }
-    let chans = adc_channels(src, patch.compat.follows_pd())?;
+    let chans = adc_channels_mode(src, patch.compat.follows_pd())?;
     let c = *chans.get(edge.src_outlet).ok_or_else(|| {
         format!(
             "adc~ (node {}) has {} outlet(s) but outlet {} is connected",
@@ -1091,7 +1091,7 @@ fn resolve_adc(
     })?;
     let key = adc_out_key(src.index, edge.src_outlet);
     if c == 0 {
-        // libpd / pdlang mode: a channel below 1 is no input of the device, an outlet Pd zeroes (`adc_channels`).
+        // libpd / pdlang mode: a channel below 1 is no input of the device, an outlet Pd zeroes (`adc_channels_mode`).
         return Ok(Signal::Sig(key, 0.0));
     }
     let mut used = srp.adc_used.borrow_mut();

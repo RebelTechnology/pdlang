@@ -288,7 +288,7 @@ impl InletOrder {
             // each connection at its destination inlet's end, outlet by outlet (quotes 5d0d5ee1:harness/testdata/adc-cycle61/hvcc_quotes.txt
             // [V1] [V6]; measured on a fan-in, hvcc_gen_C.txt g5).
             if n.name == "adc~" {
-                let outlets = adc_channels(n, patch.compat.follows_pd()).map(|c| c.len()).unwrap_or(0);
+                let outlets = adc_channels(n).map(|c| c.len()).unwrap_or(0);
                 for o in 0..outlets {
                     let es: Vec<usize> = out_edges(n.index)
                         .into_iter()

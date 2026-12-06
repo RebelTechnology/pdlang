@@ -675,10 +675,16 @@ pub(crate) fn pd_io_channel(tok: &str) -> i64 {
 /// [P2]): no creation arg = `[1, 2]`, else Python `int()` of every arg. Outlet k reads channel
 /// `channels[k]` (one-indexed). Hard errors (C6): a non-integer arg (hvcc's int() raises), a
 /// channel outside 1..=64 (channel 0 makes hvcc index input buffer -1; > 64 is unverified).
-/// `pd` (libpd / pdlang mode): each arg is Pd's channel number ([`pd_io_channel`]); a channel below 1 is `0` in the
-/// list, an outlet Pd zeroes (src/d_dac.c `adc_dsp`: a channel outside the device's inputs); above 64 is the hard
-/// error, and so is a first arg `-m` (`adc_new`'s multichannel form, one outlet of several channels).
-pub(crate) fn adc_channels(n: &pdparse::Node, pd: bool) -> Result<Vec<usize>, String> {
+/// The pd modes' list is [`adc_channels_mode`]'s.
+pub(crate) fn adc_channels(n: &pdparse::Node) -> Result<Vec<usize>, String> {
+    adc_channels_mode(n, false)
+}
+
+/// [`adc_channels`] in hvcc mode (`pd` false). `pd` (libpd / pdlang mode): each arg is Pd's channel number
+/// ([`pd_io_channel`]); a channel below 1 is `0` in the list, an outlet Pd zeroes (src/d_dac.c `adc_dsp`: a channel
+/// outside the device's inputs); above 64 is the hard error, and so is a first arg `-m` (`adc_new`'s multichannel
+/// form, one outlet of several channels).
+pub(super) fn adc_channels_mode(n: &pdparse::Node, pd: bool) -> Result<Vec<usize>, String> {
     if n.body.is_empty() {
         return Ok(vec![1, 2]);
     }
@@ -771,7 +777,7 @@ pub fn queue_refusal_census(patch: &Patch) -> Vec<String> {
 pub fn adc_num_inputs(patch: &Patch) -> Result<usize, String> {
     let mut m = 0;
     for n in patch.nodes.iter().filter(|n| n.name == "adc~") {
-        for c in adc_channels(n, patch.compat.follows_pd())? {
+        for c in adc_channels_mode(n, patch.compat.follows_pd())? {
             m = m.max(c);
         }
     }

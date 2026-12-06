@@ -7035,8 +7035,8 @@ fn dac_args_route_channels() {
     );
 }
 
-/// Every new dac~ refusal (rc 15 path): out of range, non-integer (hvcc's
-/// `int()`), two inlets on one channel, an edge into an inlet the args lack.
+/// Every dac~ refusal (rc 15 path): out of range, non-integer (hvcc mode: hvcc's
+/// `int()`), an edge into an inlet the args lack; what the pd modes build instead.
 #[test]
 fn dac_args_hard_errors() {
     let one = |dac: &str| pd36(&["osc~ 440", dac], &[(0, 0, 1, 0)]);
@@ -7054,14 +7054,39 @@ fn dac_args_hard_errors() {
             &[(0, 0, 2, 0), (1, 0, 2, 1)],
         )
     };
-    let e = lower_err(&both("dac~ 1 1"));
-    assert!(e.contains("inlets 0 and 1 both write channel 1"), "{}", e);
     let e = lower_err(&both("dac~ 2"));
     assert!(
         e.contains("has 1 inlet(s) but node 1 connects to inlet 1"),
         "{}",
         e
     );
+    // libpd / pdlang mode: Pd's channel numbers (src/d_dac.c `dac_new`: the float, truncated toward 0; a symbol 0),
+    // a channel below 1 written by nothing; above 2 is still refused, with no hvcc words.
+    let build = |pd: &str, m: pdparse::CompatMode| {
+        let ctx = Context::create();
+        let mut p = pdparse::parse_patch(pd).unwrap();
+        p.compat = m;
+        build_module_from_graph(&ctx, "d", &p).map(|_| ())
+    };
+    for m in [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang] {
+        for dac in [
+            "dac~ 2.0",
+            "dac~ 2.5",
+            "dac~ 1e0",
+            "dac~ left",
+            "dac~ -1",
+            "dac~ 0 2",
+        ] {
+            assert_eq!(build(&one(dac), m), Ok(()), "{} {:?}", dac, m);
+        }
+        let e = build(&one("dac~ 3"), m).unwrap_err();
+        assert!(e.contains("channel 3 is outside 1..2"), "{}", e);
+        assert!(!e.contains("hvcc"), "{}", e);
+        assert_eq!(build(&both("dac~ 1 1"), m), Ok(()), "{:?}", m);
+    }
+    // Two inlets on one channel build in every mode (two adds commute); hvcc mode keeps its `int()` refusals.
+    assert_eq!(build(&both("dac~ 1 1"), pdparse::CompatMode::Hvcc), Ok(()));
+    assert_eq!(build(&both("dac~ 2 2"), pdparse::CompatMode::Hvcc), Ok(()));
 }
 
 /// sig~ set at the loadbang instant and after `del 7.3` (sVarf_onMessage):
