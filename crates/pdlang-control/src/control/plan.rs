@@ -2984,25 +2984,13 @@ fn tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
             ));
         }
     }
-    // A patch with a `bang~` also admits `env~` (a clock of the same kind, ordered with it): the queue builds both.
-    // A `vsnapshot~` or a `print~` queues nothing, so its order against an `env~` is not a question: it admits `env~`
-    // too. So does a queue-driven `delread~` beside no message-driven `tabwrite~` / `tabplay~`: its re-seek is a tick
-    // start's, before every signal kernel, so an `env~`'s place in the sample does not touch it.
-    let delread_env = patch.nodes.iter().any(|n| q_delread_target(patch, n))
-        && !patch
-            .nodes
-            .iter()
-            .any(|n| q_tabw_target(patch, n) || q_tabplay_target(patch, n));
-    if delread_env
-        || patch
-            .nodes
-            .iter()
-            .any(|n| q_bang_node(patch, n) || q_vsnap_class(patch, n) || q_print_class(patch, n))
-    {
-        check_lowered_classes_env(patch, true, true)?;
-    } else {
-        check_lowered_classes_opts(patch, true)?;
-    }
+    // Every patch of this plan admits `env~`: the queue runs each one's output as Pd does, from the 0-delay clock its
+    // perform routine sets when a period ends (src/d_ctl.c `env_tilde_perform`, `env_tilde_tick`), so the output
+    // comes in the next scheduler pass, among that pass's other clocks (a `metro`'s, a `bang~`'s), before the pass's
+    // DSP applies the `tabwrite~` / `tabplay~` / `tabosc4~` / `delread~` commands it and they sent
+    // (src/m_sched.c `sched_tick`). That holds whether or not an output reaches one of those objects: the suite's
+    // envtabw family measures both (an `env~` that starts or stops a writer or starts a player, exact vs libpd).
+    check_lowered_classes_env(patch, true, true)?;
     build_queue(patch).map(|q| Some(queue_plan_with_signal_cells(patch, q)))
 }
 
