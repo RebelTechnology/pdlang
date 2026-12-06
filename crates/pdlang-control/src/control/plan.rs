@@ -2919,9 +2919,6 @@ pub(crate) const PD_ARRAY_COUPLING_REFUSAL: &str =
     "a patch with an `array` box is lowered on the run-time queue in libpd / pdlang mode, which does not lower this \
      message into a signal object";
 
-/// The plan of a libpd / pdlang-mode patch with a message-driven `tabwrite~`:
-/// the run-time queue (its host parameters checked first, as the host-parameter entry does), when every message into
-/// a signal object reaches a queue signal target or a `tabwrite~`'s inlet 0.
 /// Does `patch` send to a table's name (a `send` or a message box's `; NAME...`), the loadbang
 /// `garray_list` form?
 fn pd_sends_to_table(patch: &Patch) -> bool {
@@ -2940,6 +2937,9 @@ fn pd_sends_to_table(patch: &Patch) -> bool {
     })
 }
 
+/// The plan of a libpd / pdlang-mode patch with a message-driven `tabwrite~`:
+/// the run-time queue (its host parameters checked first, as the host-parameter entry does), when every message into
+/// a signal object reaches a queue signal target or a `tabwrite~`'s inlet 0.
 fn tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
     if has_host_param(patch) {
         host_params(patch)?;
