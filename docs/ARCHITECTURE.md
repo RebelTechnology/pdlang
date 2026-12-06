@@ -290,9 +290,9 @@ Each instance with its sites on 044c6bf6 (`P2/dup_sites.txt`, section named in b
   queue reports had drifted: they lacked `lower_switches`). The graph walk's three checks are its `checks` argument
   (`graph_checks`, run between `lower_hv_init` and the first message-edge drop; the queue reports pass `no_checks`),
   and the two warning outputs a `warn` callback called where the `eprintln!` loops were (the graph walk prints, the
-  queue reports drop). D1c measured (`lower_hv_init_is_idempotent_on_corpus`, `crates/pdlang-codegen/src/lower/passes_cycle158_tests.rs`;
+  queue reports drop). D1c measured (`lower_hv_init_is_idempotent_on_corpus`, `crates/pdlang-codegen/src/lower/passes_tests.rs`;
   every corpus.txt row and probe, three modes): `lower_hv_init` of its own output is always a no-op, but of the pass
-  list's output it is not on one probe, `crates/pdlang-codegen/testdata/init-cycle85/ctl/p85_hv15.pd` in libpd and pdlang mode:
+  list's output it is not on one probe, `crates/pdlang-codegen/testdata/init/ctl/p85_hv15.pd` in libpd and pdlang mode:
   `desugar_gui` turns the message box's `; __hv_init bang` into an `s` the first run never saw, and the re-run in
   `ControlPlan::build` is what refuses the patch (`control: \`s\` (node 5): a send to \`__hv_init\` ...`, rc 15;
   hvcc mode accepts it). So the re-run is load-bearing and stays; the plan.rs comment "a no-op there" is wrong
@@ -551,7 +551,7 @@ one cycle. None touches B111's `crates/pdlang-codegen/src/lower/abi.rs` / `crate
    point); moving the print out of the library stays O14. Release irdiff
    identical in hvcc, libpd and pdlang mode; `pdlang dev queue-diag` / `--all` moved only on the cycle-155
    `switch~` probes in the pd modes (the queue reports now lower `switch~` as the graph walk does). Tests:
-   `crates/pdlang-codegen/src/lower/passes_cycle158_tests.rs` (the old chains vs the pass list on every corpus row, three modes; the
+   `crates/pdlang-codegen/src/lower/passes_tests.rs` (the old chains vs the pass list on every corpus row, three modes; the
    D1c measurement). Evidence: `35ea9b65:harness/evidence/passes-cycle158/RESULTS.md`.
 
 Then O7, one function per step: `resolve_edge` **done in cycle 159** (1.3: a dispatcher and ten family functions),
