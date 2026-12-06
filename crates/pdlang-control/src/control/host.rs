@@ -253,10 +253,12 @@ pub(super) fn plain_host_recvs(p: &Patch) -> Vec<(usize, String)> {
 ///
 /// Only the receives the build exposes to the host ([`with_host_receives`]) are returned: every one by default, else the names
 /// listed and a value GUI's generated receive with no in-patch sender. The others are internal ([`unexposed_recvs`]).
+/// hvcc mode's `__hv_bang~` (the receive of libs/pd/bang~.pd) is always returned: the module itself posts it a bang after
+/// every process() call, whatever the host may send.
 pub(super) fn plain_host_recvs_all(p: &Patch) -> Vec<(usize, String, bool)> {
     connected_plain_recvs(p)
         .into_iter()
-        .filter(|(i, nm, sent)| recv_exposed(p, *i, nm, *sent))
+        .filter(|(i, nm, sent)| nm == "__hv_bang~" || recv_exposed(p, *i, nm, *sent))
         .collect()
 }
 

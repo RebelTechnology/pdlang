@@ -1511,3 +1511,28 @@ fn bang_tilde_patch_the_queue_refuses_reports_the_queue_text() {
     );
     assert_eq!(ControlPlan::build(&p).err(), Some(queue));
 }
+
+/// hvcc mode: a `bang~` patch builds on the run-time queue when the build exposes no plain receive to the host (the
+/// CLI's default without `--host-receive-all`): the expansion's `[r __hv_bang~]` is the module's own receive, posted
+/// after every process() call, so it stays a host target whatever the host may send.
+#[test]
+fn bang_tilde_builds_with_no_receive_exposed() {
+    for arg in ["", " 5", " 5 7"] {
+        let pd = format!(
+            "#N canvas 0 0 900 700 10;\n#X obj 20 20 bang~{arg};\n#X obj 20 60 print o0;\n#X connect 0 0 1 0;\n\
+             #X obj 300 250 sig~ 0;\n#X obj 300 300 dac~;\n#X connect 2 0 3 0;\n"
+        );
+        let p = parse_patch(&pd).expect("parses");
+        let plan = with_host_receives(Some(Vec::new()), || ControlPlan::build(&p))
+            .unwrap_or_else(|e| panic!("bang~{arg}: {e}"))
+            .expect("engaged");
+        let q = plan.queue.expect("a run-time queue plan");
+        let h = hv_hash_str("__hv_bang~");
+        assert!(
+            q.targets
+                .iter()
+                .any(|t| t.host == Some(h) && t.host_takes(0)),
+            "bang~{arg}: `__hv_bang~` is a host bang target"
+        );
+    }
+}
