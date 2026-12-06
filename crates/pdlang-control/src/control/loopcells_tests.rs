@@ -138,7 +138,7 @@ fn loop_writes_lists_every_written_cell() {
         QStmt::Normalize {
             base: 22,
             len: 2,
-            f: 1.0,
+            f: QV::K(1.0),
         },
         QStmt::SetBits { cell: 2, bits: 7 },
         QStmt::PdSeed {

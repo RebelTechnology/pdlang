@@ -5659,27 +5659,38 @@ complexoscV2/buchla_sweep_u.pd: `[loadbang] -> [delay 10] -> [; waveform1 normal
    `lower_pd_sends`) is a cell writer as a `[const ...(` box is (`pd_const_sender`, its first atom `const` or
    `normalize`): the table is in `pd_const_tables` and `pd_mtab_init` (its load-time points, the folded `sinesum`'s
    when the fold ran), and the patch builds on the run-time queue (section 91, item 1).
-2. **The statement.** `qsim.rs` `pd_normalize_q`, from `pd_garray_method_q`: with no argument or one constant float, into
-   cells, `QStmt::Normalize { base, len, f }`, `f` after Pd's `f <= 0` -> 1. `queue.rs` runs `pd_garray_normalize` on the
-   cells; `queue_gen.rs` `mtab_normalize` emits one loop that takes the max in double with Pd's two ordered compares
-   and, when it is above 0, a second loop that widens each point, multiplies it by the double `f / max` and truncates it
-   back (no fast-math flag; always double, `-fprecision=single` too). Every walker reads it as a `Fill` (a write of
-   the whole span: `bounds.rs` `body_writes` / `bad_stmt`, `range.rs` `store_at_cells`; `build_queue.rs` copies it).
+2. **The statement.** `qsim.rs` `pd_normalize_q`, from `pd_garray_method_q`: with no argument or one float, into cells,
+   `QStmt::Normalize { base, len, f }`, `f` a `QV` as `Fill`'s value: a constant after Pd's `f <= 0` -> 1, or a
+   run-time value (a `$1` from a host receive, `[r nf] -> [; tq normalize $1(` or `[normalize $1( -> [s tq]`) on which
+   that rule runs at message time. `queue.rs` reads the value and runs `pd_garray_normalize` on the cells;
+   `queue_gen.rs` `mtab_normalize` emits, for a run-time factor, an ordered `f <= 0` select of 1 (a NaN factor stays
+   NaN, as in Pd) widened to double, then one loop that takes the max in double with Pd's two ordered compares and,
+   when it is above 0, a second loop that widens each point, multiplies it by the double `f / max` and truncates it
+   back (no fast-math flag; always double, `-fprecision=single` too); a constant factor's IR is the one it always was.
+   Every walker reads it as a `Fill` (a write of the whole span: `bounds.rs` `body_writes` / `bad_stmt`, `range.rs`
+   `store_at_cells`; `build_queue.rs` maps its value as `Fill`'s).
+   Every plain host receive also takes a bang, which the queue passes on as one bang atom, so `[normalize $1(` sees a
+   bang as its factor: Pd's `binbuf_eval` (`src/m_binbuf.c` ~733) posts `$1: argument number out of range` and uses
+   0, so the queue pushes that `error` print and normalizes with factor 1. A literal `normalize bang` (Pd: "Bad
+   arguments", the points unchanged) reaches the method the same way, so a patch holding one keeps the refusal.
 3. **At load.** A `normalize` on the loadbang chain into a table that is no cells (a `[r x] -> [s NAME]` relay), before
-   any read of it, folds into the queue's copy of the table (`tab_defs`), as a load-time `const` does; the static
-   loadbang schedule (`sim.rs`) scales its own copy of the table so too.
-4. **What is refused**, by name, in both pd modes: a factor other than one constant float (a `$1`, a symbol, a second
-   atom: `pd_normalize_arg_refusal`, "a `normalize` message sent to table `tl` (Pd's garray method ...) with a factor
-   other than one constant float ..."); a run-time `normalize` into a table that is no cells (a relay), or that `array
-   size` or the host resizes (`pd_garray_method_refusal`). A table nothing reads takes it as nothing. A `sinesum` /
+   any read of it, folds into the queue's copy of the table (`tab_defs`), as a load-time `const` does (a constant
+   factor only); the static loadbang schedule (`sim.rs`) scales its own copy of the table so too.
+4. **What is refused**, by name, in both pd modes: a factor other than one float (a symbol, a second atom, a literal
+   `bang`: `pd_normalize_arg_refusal`, "a `normalize` message sent to table `tl` (Pd's garray method ...) with a factor
+   other than one float (a symbol, a second atom) ..."); a run-time `normalize` into a table that is no cells (a
+   relay), or that `array size` or the host resizes (`pd_garray_method_refusal`). A table nothing reads takes it as nothing. A `sinesum` /
    `cosinesum` keeps its refusal (Pd resizes the table to N + 3 at message time); one whose N is no power of two says
    why: Pd rounds N down and posts "rounding to M points" to the console, a line the print trace would hold
    (`pd_garray_refusal_of`, `pd_garray_round_refusal`). hvcc mode is unchanged.
 5. **Tests.** `control/constmsg_tests.rs` (the rule itself; a `Normalize` on the queue and the reads after it for
-   factors 0.5, none, 0, -2, 3; the load-time relay; the refused factors; the rounding text on the queue and the static
-   schedule), `lower/unit/loadfix_tests.rs` (a load-time `sinesum` and a clock- or host-fired `normalize`: the fold
-   keeps the box and the IR holds the scale loop; the load-time rounding refusal), `lower/eval/tabrecv_written_tests.rs`
+   factors 0.5, none, 0, -2, 3; a run-time factor through a `;` part and an `[s tq]` relay, the cells after host floats
+   0.5, 2, 0, -3 and after a host bang with its post; the load-time relay; the refused factors; the rounding text on
+   the queue and the static schedule), `lower/unit/loadfix_tests.rs` (a load-time `sinesum` and a clock- or
+   host-fired `normalize`: the fold keeps the box and the IR holds the scale loop; the load-time rounding refusal), `lower/eval/tabrecv_written_tests.rs`
    (a load-time `normalize` before a `const` into a `tabreceive~` table, in Pd's connection order). The suite's
    `tests/cases/garrrt.mk`: `normalize 0.5` 5 ms after load, `normalize` with no argument behind an `[r pin]`, and a
-   run-time `tabwrite` then two `normalize`s with a read after each, `exact` + `trace` vs libpd in both pd modes.
+   run-time `tabwrite` then two `normalize`s with a read after each, and the host floats 0.5, 2, 0, -3 as the factor
+   of a `;` part (`garrrt_host`) and of an `[s tq]` relay (`garrrt_relay`), a read after each, `exact` + `trace` vs
+   libpd in both pd modes.
    buchla_sweep_u.pd compiles in both pd modes and renders inf dB, its trace line-exact, vs libpd (`harness/plibpd.py`).

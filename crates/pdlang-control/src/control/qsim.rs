@@ -7290,10 +7290,45 @@ impl<'a> QSim<'a> {
         if !super::pd_table_read(self.p, nm) {
             return Ok(true);
         }
+        // The factor: none is Pd's `A_DEFFLOAT` 0; a constant or a run-time float (a `$1`) as given. Pd's `f <= 0` -> 1
+        // runs at message time on a run-time one (the reference machine, `mtab_normalize`).
+        //
+        // A bang atom is the `$1` of a bang into the `[normalize $1(` box (the queue passes a bang on as one bang atom;
+        // every plain host receive takes a bang, so `[r nf]` gets a bang arm). Pd's `binbuf_eval` (src/m_binbuf.c
+        // ~733) posts `$1: argument number out of range` and uses 0, so the factor is 1 after the post. A literal
+        // `bang` atom (`[normalize bang(`, Pd's "Bad arguments" with the points unchanged) reaches here the same way:
+        // a patch holding one keeps the refusal.
+        let literal_bang = || {
+            self.p.nodes.iter().any(|b| {
+                b.kind == NodeKind::Placeholder
+                    && b.name == "msg"
+                    && b.body
+                        .windows(2)
+                        .any(|w| w[0] == "normalize" && w[1] == "bang")
+            })
+        };
+        let mut dollar_post = false;
         let f = match args {
-            [] => 0.0,
-            [QAtom::F(QV::K(f))] => *f,
+            [] => QV::K(0.0),
+            [QAtom::F(qv)] => qv.clone(),
+            [QAtom::Bang] if !literal_bang() => {
+                dollar_post = true;
+                QV::K(0.0)
+            }
             _ => return Err(cerr(n, &super::pd_normalize_arg_refusal(nm))),
+        };
+        let post = |s: &mut Self, out: &mut Vec<QStmt>| -> Result<(), String> {
+            if dollar_post {
+                let text = "$1: argument number out of range";
+                s.push(
+                    out,
+                    QStmt::Print {
+                        label: "error".to_string(),
+                        atoms: text.split(' ').map(|w| QAtom::Sym(w.to_string())).collect(),
+                    },
+                )?;
+            }
+            Ok(())
         };
         if unordered {
             return Err(cerr(n, PD_TABLIST_ORDER_REFUSAL));
@@ -7301,17 +7336,25 @@ impl<'a> QSim<'a> {
         let mtab = self.mtab_init.contains_key(nm);
         if !mtab && self.init_gen && !self.tab_idx.contains_key(nm) {
             // A load-time `normalize` before any read, into a table that is no queue cells (a relay `[r x] -> [s NAME]`
-            // sends it): folded into the table's contents, as a load-time `const` is.
-            if let Some(t) = self.tab_defs.get_mut(nm) {
-                super::pd_garray_normalize(t, f);
+            // sends it): folded into the table's contents, as a load-time `const` is. Only a constant factor folds; a
+            // run-time one into such a table is refused below, as any method into a table that is no queue cells.
+            if let QV::K(k) = f {
+                post(self, out)?;
+                if let Some(t) = self.tab_defs.get_mut(nm) {
+                    super::pd_garray_normalize(t, k);
+                }
+                return Ok(true);
             }
-            return Ok(true);
         }
         if !mtab || self.resize_of(nm)?.is_some() || self.host_resized(nm) {
             return Err(cerr(n, &super::pd_garray_method_refusal("normalize", nm)));
         }
         let (base, len) = self.mtab(n, nm)?;
-        let f = if f <= 0.0 { 1.0 } else { f };
+        let f = match f {
+            QV::K(k) if k <= 0.0 => QV::K(1.0),
+            f => f,
+        };
+        post(self, out)?;
         self.push(out, QStmt::Normalize { base, len, f })?;
         Ok(true)
     }
