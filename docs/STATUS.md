@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 383
+Last updated: cycle 384
 
 ## Legend
 
@@ -606,6 +606,15 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `line~` in a region (libpd / pdlang): Pd's ramp in runs of the canvas, `sr * overlap / (1000 N)` ticks a ms, stepped once a run | PASS |
 | `tabread4~` in a region (libpd / pdlang): a signal index, a constant `set NAME`, an onset float, each from the next run | PASS |
 | A region `line~` read on both sides of a transform's unit | refused |
+| `lop~` `hip~` in a region (libpd / pdlang), overlap 1: Pd's loop over the canvas's N samples a run, the flush after its last sample | PASS |
+| `bp~` in a region (libpd / pdlang), overlap 1: Pd's coefficients at the patch's rate, the state flushed after each run | PASS |
+| `vcf~` in a region (libpd / pdlang), overlap 1: a signal centre, both outlets, the state flushed after each run | PASS |
+| `slop~` in a region (libpd / pdlang), overlap 1: Pd's slewing low-pass over the canvas's N samples, the flush after each run | PASS |
+| `rpole~` `rzero~` `rzero_rev~` in a region (libpd / pdlang), any overlap: Pd's loops over N samples, `rpole~`'s flush after each run | PASS |
+| `cpole~` `czero~` `czero_rev~` in a region (libpd / pdlang), any overlap: both outlets, `cpole~`'s flush after each run | PASS |
+| `biquad~` in a region (libpd / pdlang), any overlap: Pd's direct form II, its per-sample flush | PASS |
+| `samphold~` in a region (libpd / pdlang), any overlap: Pd's sample and hold over the canvas's N samples | PASS |
+| `lop~` `hip~` `bp~` `vcf~` `slop~` in a region of overlap above 1; a float or method into a region filter | refused |
 | `block~ N` below one tick (N 1 .. 32, 2^k): `lop~` `cos~` `wrap~` `samphold~` delay lines of block N, the `switch~` classes, no latency | PASS |
 | In a `block~ N` canvas below one tick: a plain sub-patch or abstraction (at N), a `block~ M` canvas with M <= N (at M) | PASS |
 | In a `block~ N` canvas below one tick: a `block~` larger than N, a `switch~` or another reblocking `block~` in a sub-patch | refused |
