@@ -261,7 +261,7 @@ full () {
   quick
   build_candidates
   example_run "$BIN"
-  inexact_gate_run "$BIN"  # -fmath=host / -fprecision=single vs the default build, within the tolerance limits
+  inexact_gate_run  # -fmath=host / -fprecision=single vs the default build, within the tolerance limits (release pdlang)
   sweep_quick
   local mode
   for mode in $PDREF_GATE_MODES; do  # per compat mode: pdcheck + the gated pdref leg
@@ -888,10 +888,20 @@ inexact_map () {  # build the OWL map into $SCRATCH_DIR/pdlang_inexact/owlmap; r
 # Without $PDLANG_OWLPROG_SRC there is no OWL map: says so and skips the -fmath=host specs, but still runs the
 # fprecision=single specs that need no map (leg.py accepts a missing --hostmath for a spec without fmath=host);
 # without $PDLANG_FM_SRC / $PDLANG_PLIB_SRC leg.py says so and runs the other rows.
+# The leg compiles every row two to three times per spec, about 80% of its time: it builds and uses the release pdlang
+# of this tree (cargo build --release, its time in the wall time below), whose objects are byte for byte the debug
+# build's and which compiles a library row about 6 times faster (the slowest, _Lich_Polysequencer: 37 s debug, 6 s
+# release). It takes no binary: an argument is ignored.
 INEXACT_GATE_SPECS="pdlang+fmath=host libpd+fmath=host hvcc+fmath=host pdlang+fprecision=single libpd+fprecision=single pdlang+fprecision=single+fmath=host libpd+fprecision=single+fmath=host"
 inexact_gate_run () {
-  local bin="$1" t0 rc=0 r spec have_map run_specs skip_specs
+  local bin t0 rc=0 r spec have_map run_specs skip_specs
   t0=$(date +%s)
+  say "inexact gate: cargo build --release (the leg's pdlang)"
+  cd "$SRC" || fail "cannot cd to $SRC"
+  cargo build --release -q || fail "inexact gate: cargo build --release failed"
+  bin="$CARGO_TARGET_DIR/release/pdlang"
+  [ -x "$bin" ] || fail "inexact gate: release pdlang not found at $bin"
+  echo "inexact gate: release build ready after $(( $(date +%s) - t0 )) s"
   cd "$ROOT" || fail "no repo root"
   # The fmath=host specs need the OWL map; the fprecision=single specs (without fmath=host) do not. When the map
   # cannot be built, skip the fmath=host specs and still run the rest (leg.py accepts a missing --hostmath there).

@@ -178,6 +178,9 @@ Tests, probes and evidence:
   receives goes in the compliance test suite, not `harness/testdata/`: its patch in `tests/patches/<family>/` (its host
   events in `tests/patches/<family>/<patch>.events`), its rows in `tests/cases/<family>.mk`, a check below exact with its
   `tests/deviations.tsv` line (`tests/README.md`).
+- An `-hvcc` suite row's host event goes to an `[r NAME @hv_param]` (or `@hv_event`) receive: the hvcc oracle takes an event
+  only for a receive hvcc lists, and an event to any other name fails the golden (exit 3; `tests/oracle/hvcc_render.c`
+  `receiver_hash`, `tests/README.md` "hvcc takes a host event by name only ...").
 - A runner under `harness/testdata/` that writes beside itself is not re-run by a later change: call the underlying runner
   with output in scratch.
 - Name a probe file with a prefix (`p<topic>_....pd`), never after an object: a probe dir is an abstraction search path
