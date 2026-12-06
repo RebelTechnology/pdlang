@@ -11,6 +11,8 @@
 
 #[cfg(test)]
 mod allerrs_tests;
+#[cfg(test)]
+mod bangrx_tests;
 pub(crate) mod codes;
 #[cfg(test)]
 mod codes_tests;
