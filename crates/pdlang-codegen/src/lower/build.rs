@@ -811,31 +811,14 @@ fn bgm_plan_prints(p: &Option<ControlPlan>) -> bool {
 
 /// Phase 1: the non-finite argument refusal, then the dac~. A dac~-less patch lowers as Pd runs it: its signal
 /// objects reach no output, so both channels render silence, and its control part (prints, host sends, MIDI) runs as
-/// usual; whatever refuses it (the control plan, the signal lowering) reports its own located text later, except an
-/// hvcc-mode dac~-less `bang~` patch the class check refuses, which reports the run-time queue's refusal here.
+/// usual; whatever refuses it (the control plan, the class check, the signal lowering) reports its own located text
+/// later. In hvcc mode too: a dac~-less `bang~` patch holding a box pdlang does not lower there (`v`, a root `outlet`)
+/// reports the class check's text for that box (`hvcc-unknown-class` / `class-not-lowered`), which names the root
+/// cause, not the run-time queue's `queue-class` refusal of a route the user never chose.
 fn bgm_dac(patch: &Patch) -> Result<Option<&pdparse::Node>, String> {
     // Cycle 40 (B34): `inf` / `nan` creation-arg text is refused first.
     pdlang_front::pdparse::check_nonfinite_args(patch)?;
-    let dac = patch.nodes.iter().find(|n| n.name == "dac~");
-    // hvcc mode: only the run-time queue builds `bang~`. A patch whose every class is lowered on the ctx ABI gets
-    // the queue's plan or its refusal from `ControlPlan::build` (control/plan.rs `hv_bang_entry`), so this is reached
-    // with a static plan only when the class check refuses a box. A dac~-less such patch reports the queue's refusal
-    // when the queue refuses it (`outlet` / `v`: "is not lowered by the run-time control queue", code `queue-class`),
-    // ahead of the class check's own text for that box, which the lowering would print otherwise.
-    if dac.is_none()
-        && !patch.compat.follows_pd()
-        && patch
-            .nodes
-            .iter()
-            .any(|n| n.kind == pdparse::NodeKind::Object && n.name == "bang~")
-    {
-        if let Ok(p) = ControlPlan::build(patch) {
-            if p.is_none_or(|p| p.queue.is_none()) {
-                pdlang_control::control::build_queue(patch)?;
-            }
-        }
-    }
-    Ok(dac)
+    Ok(patch.nodes.iter().find(|n| n.name == "dac~"))
 }
 
 /// Phase 2: the tabosc4~ pre-queue refusals, the control plan (its warnings on stderr) and the signal s~ / r~ plan.

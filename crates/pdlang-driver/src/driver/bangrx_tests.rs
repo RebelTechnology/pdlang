@@ -174,3 +174,60 @@ fn bangrx_finds_the_hvcc_rows_of_bang_patches() {
         "#N canvas 0 0 1 1 10;\n#X obj 20 20 bang;\n#X msg 0 0 bang~;\n"
     ));
 }
+
+/// A dac~-less hvcc-mode `bang~` patch holding a box pdlang does not lower in hvcc mode reports the class check's
+/// text and code for that box (the root cause), not the run-time queue's `queue-class` refusal: `[bang~] -> [v foo]`
+/// (a class hvcc rejects too; the `help:` line naming the pd modes stays) and `[bang~] -> [f] ... -> [outlet]` at the
+/// root (a class hvcc knows).
+#[test]
+fn bangrx_dacless_hvcc_refusal_is_the_class_checks() {
+    let cases: [(&str, &str, &[&str]); 2] = [
+        (
+            "pbangrx_vconn.pd",
+            "#N canvas 0 0 900 700 10;\n#X obj 20 20 bang~;\n#X obj 20 50 v foo;\n#X obj 20 80 print x;\n\
+             #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n",
+            &[
+                ":3:14: error: `v` (object 1): class `v` is not lowered by pdlang; hvcc rejects it too \
+                 (ERROR_UNKNOWN_OBJECT: Don't know how to parse object \"v\") [hvcc-unknown-class]",
+                ":3:14: help: this patch builds with -fcompat=libpd or -fcompat=pdlang",
+            ],
+        ),
+        (
+            "pbangrx_outlet.pd",
+            "#N canvas 0 0 900 700 10;\n#X obj 20 20 bang~;\n#X obj 20 50 f;\n#X obj 20 80 + 1;\n\
+             #X obj 20 110 print \\$1;\n#X obj 20 140 outlet;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+             #X connect 2 0 1 1;\n#X connect 1 0 3 0;\n#X connect 1 0 4 0;\n",
+            &[
+                ":6:15: error: `outlet` (object 4): class `outlet` is not lowered by pdlang; hvcc knows the class \
+                 (PdParser.__PD_CLASSES / PdBinopObject), pdlang does not lower it yet [class-not-lowered]",
+            ],
+        ),
+    ];
+    let base = std::env::var_os("SCRATCH_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let dir = base.join(format!("pdlang_driver_bangrx_cls_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut bad = Vec::new();
+    for (name, text, want) in cases {
+        let pd = dir.join(name);
+        std::fs::write(&pd, text).unwrap();
+        for extra in [&[][..], &["--host-receive-all"][..]] {
+            let (rc, err, obj) = compile(&pd, &dir.join("x.o"), extra);
+            let missing: Vec<&&str> = want.iter().filter(|w| !err.contains(**w)).collect();
+            if rc != 1 || obj.is_some() || !missing.is_empty() || err.contains("[queue-class]") {
+                bad.push(format!(
+                    "{} {:?}: exit {}, object {}, missing {:?}\n{}",
+                    name,
+                    extra,
+                    rc,
+                    obj.is_some(),
+                    missing,
+                    err
+                ));
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
