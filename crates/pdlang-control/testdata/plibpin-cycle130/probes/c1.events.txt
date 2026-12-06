@@ -1,3 +1,0 @@
-0 float per 1850
-12288 float per 850
-24576 float per 1350

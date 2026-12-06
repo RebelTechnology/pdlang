@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cycle 166 (B57): the inlet / outlet counts hvcc gives each of its library abstractions: the `inlet` / `inlet~` and
+"""The inlet / outlet counts hvcc gives each of its library abstractions: the `inlet` / `inlet~` and
 `outlet` / `outlet~` objects of the ROOT canvas of hvcc/interpreters/pd2hv/libs/pd/<class>.pd (pd2hv's PdGraph lets).
 Prints the Rust table `HVCC_LIB_LETS` of src/pdtree.rs (class, inlets, outlets), byte-sorted.
 

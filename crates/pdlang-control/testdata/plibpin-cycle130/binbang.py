@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cycle 130 (w3-plibpin): the `binbang` rewrite, Pd-equivalent, of every .pd file of a library patch folder.
+"""The `binbang` rewrite, Pd-equivalent, of every .pd file of a library patch folder.
 
   python3 crates/pdlang-control/testdata/plibpin-cycle130/binbang.py SRC_DIR OUT_DIR
 writes OUT_DIR/<file>.pd for every SRC_DIR/*.pd and prints one line per rewritten binop.

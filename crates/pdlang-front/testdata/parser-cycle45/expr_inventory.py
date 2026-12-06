@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""cycle 45 (w2-parser): measured inventory of the `expr` / `expr~` / `fexpr~` boxes in
+"""Measured inventory of the `expr` / `expr~` / `fexpr~` boxes in
 manifest.tsv (the expression-language half of DESIGN-parser §3), plus the `$N`-prefix
 hazard of hvcc's `str.replace` substitution (DESIGN-parser §2.4).
 

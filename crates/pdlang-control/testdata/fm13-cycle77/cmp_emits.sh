@@ -1,9 +1,9 @@
 #!/bin/bash
-# cycle 77 (w1-fm13): byte-compare the emitted objects of master (BASE) and this branch (NEW) for FascinationMachine I..V
+# byte-compare the emitted objects of a base (BASE) and a branch (NEW) build for FascinationMachine I..V
 # and the four Rule I rows (p76a / p76b / p76c / j76b, which compile only with the switch ON, so sweep.py's compare-bin
 # of an expect=error corpus reports them as EMIT_ERR instead of comparing bytes), three emits each, switch OFF and ON
 # (BOTH binaries in the same mode). Run INSIDE the image from this worktree root:
-#   bash crates/pdlang-control/testdata/fm13-cycle77/cmp_emits.sh <BASE_BIN> <NEW_BIN> <SCRATCH>   (stdout committed as logs/cmp_emits.log)
+#   bash crates/pdlang-control/testdata/fm13-cycle77/cmp_emits.sh <BASE_BIN> <NEW_BIN> <SCRATCH>
 set -u
 B=$1; N=$2; S=$3
 FM=${PDLANG_FM_SRC:-/work/crew/workspace/owl-patch-repos/FascinationMachine}
@@ -15,7 +15,7 @@ for mode in off on; do
   if [ $mode = on ]; then export PDLANG_ASSUME_PARAM_RANGE=1; else unset PDLANG_ASSUME_PARAM_RANGE; fi
   for pd in "${pds[@]}"; do
     st=$(basename "$pd" .pd)
-    # fixed seeds (judge-probes-cycle76/fm_emit_cmp.sh): equal for both binaries, a byte comparison needs equal inputs only
+    # fixed seeds: equal for both binaries, a byte comparison needs equal inputs only
     case "$st" in
       FascinationMachineIII|FascinationMachineIV) A=(--noise-seed 11) ;;
       FascinationMachineV) A=(--noise-seed 11 --random-seed 5) ;;

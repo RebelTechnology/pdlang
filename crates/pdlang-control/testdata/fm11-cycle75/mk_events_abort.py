@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""mk_events_abort.py (cycle 75, w1-fm11): MEASUREMENT ONLY -- two host event files for FascinationMachine II (hvII.py),
+"""mk_events_abort.py: MEASUREMENT ONLY -- two host event files for FascinationMachine II (hvII.py),
 10 s = 938 blocks of 512 at 48 kHz. The metro starts at ts 0 and, once Tempo = 1 is set, its period is
 t = 250 + 300 * (int(20 * (1 - Tempo)) / 20) = 250 ms, so its ticks stay on multiples of 250 ms as long as every tick sees
 t = 250. In every 250 ms interval Tempo is set to V at +10 ms and back to 1 at +240 ms: the metro ticks (at +0) always

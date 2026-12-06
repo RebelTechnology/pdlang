@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate hvcc's per-class `$0` cost table for pdlang (cycle 48, w1-abstractions).
+"""Generate hvcc's per-class `$0` cost table for pdlang.
 
 hvcc's pd2hv increments its `$0` counter once per `graph_from_file` call (hvcc_quotes.txt
 [A5]); a class that resolves to a library abstraction (libs/pd, libs/heavy, libs/else,

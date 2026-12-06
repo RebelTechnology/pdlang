@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""hvsearch78.py (cycle 78, w1-fm14): MEASUREMENT ONLY -- a seeded RANDOM SEARCH for an in-range host input that drives
+"""hvsearch78.py: MEASUREMENT ONLY -- a seeded RANDOM SEARCH for an in-range host input that drives
 swinger4 #2's `pipe` in mainline hvcc's OWN FascinationMachine II above 8 pending (a counter-example to T4), or as close
 to it as the search gets. hvcc's build has no NDEBUG, so a 9th pending message on ANY __delay aborts it (hv_assert,
 HvControlDelay.c:61; rc -6); an instrumented HvControlDelay.c copy (scratch only, hvII77.py's DELAYPEAK probe) also prints

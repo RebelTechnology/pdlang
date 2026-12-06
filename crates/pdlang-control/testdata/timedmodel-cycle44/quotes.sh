@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Regenerates hvcc_C_quotes.txt beside this script: verbatim file:line quotes of every
-# hvcc source rule harness/control_timed_model.py models (cycle 44, task 44.2 item 1),
+# hvcc source rule harness/control_timed_model.py models,
 # plus excerpts of the C hvcc generated for test-loadbang / test-metro (from a scratch
 # build dir given as $1, e.g. $SCRATCH_DIR/tm/run1, produced by
 # `control_timed_model.py --hvcc --scratch DIR`). Read-only on the hvcc checkout.

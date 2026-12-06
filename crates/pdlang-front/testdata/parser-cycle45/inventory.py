@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""cycle 45 (w2-parser) -- MEASURED construct inventory of every .pd the parser must read.
+"""MEASURED construct inventory of every .pd the parser must read.
 
 Read-only over its inputs. Writes into --out (default: the directory of this script):
   manifest.tsv     one row per distinct .pd file: path, sets, bytes, sha256 (the file

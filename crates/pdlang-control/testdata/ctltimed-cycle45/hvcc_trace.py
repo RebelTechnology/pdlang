@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""hvcc's own print trace for one patch (cycle 45, w1-ctltimed evidence helper).
+"""hvcc's own print trace for one patch.
 
 Builds the patch with mainline hvcc exactly as harness/control_vectors.py does (the
 upstream template main tests/src/test_control.c, HV_SIMD_NONE, gcc native and

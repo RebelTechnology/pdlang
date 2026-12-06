@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cycle 130 (w3-plibpin): the `rorder` rewrite, Pd-equivalent: every group of 2+ [r NAME] / [receive NAME] of
+"""The `rorder` rewrite, Pd-equivalent: every group of 2+ [r NAME] / [receive NAME] of
 one canvas becomes ONE receiver feeding a [t a a ...] that calls the group's targets in Pd's order.
 
 Pd delivers a message sent to NAME to its receivers newest first (m_pd.c pd_bind puts a new binding at the head of

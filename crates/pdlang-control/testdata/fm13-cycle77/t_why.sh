@@ -1,11 +1,11 @@
 #!/bin/bash
-# cycle 77 (w1-fm13): MEASUREMENT ONLY. Why Rule T refuses (or admits) a delay, through the diagnostic t_why.patch (never
-# committed to Project/src; applied to a DETACHED scratch worktree of this branch at the implementation commit b4679f1):
+# MEASUREMENT ONLY. Why Rule T refuses (or admits) a delay, through the diagnostic t_why.patch (never
+# committed to the source; applied to a DETACHED scratch worktree):
 # Rule T's first failing condition per call, and every target-0 `If` around a delay write / Sched with its operand's
 # pass-2 interval and the walk's decision.
 # Run INSIDE the image from this worktree root:
 #   bash crates/pdlang-control/testdata/fm13-cycle77/t_why.sh <WHY_BIN> <SCRATCH>
-# Output: stdout (committed as logs/t_why.log).
+# Output: stdout.
 set -u
 B=$1; S=$2
 E=crates/pdlang-control/testdata/fm13-cycle77

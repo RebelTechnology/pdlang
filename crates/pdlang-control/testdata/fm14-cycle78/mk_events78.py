@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""mk_events78.py (cycle 78, w1-fm14): MEASUREMENT ONLY -- an ADVERSARIAL but IN-RANGE host event file for
+"""mk_events78.py: MEASUREMENT ONLY -- an ADVERSARIAL but IN-RANGE host event file for
 FascinationMachine II (hvII78.py), 30 s = 2813 blocks of 512 at 48 kHz. Every value is inside the declared OWL range
-[0, 1] (ESCALATE E1's assumption). It is fm11-cycle75/mk_events_abort.py's in-range shape (Tempo 1 at ts 0, then per
+[0, 1]. It is crates/pdlang-control/testdata/fm11-cycle75/mk_events_abort.py's in-range shape (Tempo 1 at ts 0, then per
 250 ms: Tempo 0 at +10 ms and 1 at +240 ms, so the swing metro keeps its shortest period, 250 ms, while swinger4 #2's
 `pipe` gets its LONGEST delay, 137.5 ms, between the ticks) PLUS Intensity = 1 at ts 0 (phoreo's `repetitions` input
 = int(1 * 6 + 8) = 14, the largest in range: the longest bursts).

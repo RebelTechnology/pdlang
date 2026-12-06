@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cycle 130 (w3-plibpin): first difference of each row of a plibpd.py work dir (pd.f32 vs <mode>.ctx.f32).
+"""First difference of each row of a plibpd.py work dir (pd.f32 vs <mode>.ctx.f32).
 
   python3 crates/pdlang-control/testdata/plibpin-cycle130/firstdiff.py WORKDIR MODE [ROW...]
 WORKDIR is plibpd.py's --work (rows under WORKDIR/<mode>/<seo>/). Per row and channel: the first sample where

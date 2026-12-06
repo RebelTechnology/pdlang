@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cycle 130 (w3-plibpin): is a variant's Pd render byte-identical to the original's (so the edit kept Pd's behaviour)?
+"""Is a variant's Pd render byte-identical to the original's (so the edit kept Pd's behaviour)?
 
   python3 crates/pdlang-control/testdata/plibpin-cycle130/cmp_pd.py BASEWORK VARWORK MODE ROW
 Prints `pd identical` / `pd DIFFERS (snr X dB)` for <work>/<mode>/<row>/pd.f32, and the same for pd.trace.txt.

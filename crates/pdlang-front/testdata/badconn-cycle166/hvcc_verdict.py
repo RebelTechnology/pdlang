@@ -1,4 +1,4 @@
-"""Cycle 166 (B57): hvcc's verdict on each probe patch: does hvcc.compile_dataflow report an error, and which
+"""hvcc's verdict on each probe patch: does hvcc.compile_dataflow report an error, and which
 notifications (errors and warnings) does it give. Run in the image with hvcc's interpreter:
 
     ci/container.sh run sh -c '/opt/hvcc-venv/bin/python crates/pdlang-front/testdata/badconn-cycle166/hvcc_verdict.py \

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerates hvcc_C_quotes.txt beside this script (cycle 45, w1-ctltimed, task 45.1 item 1):
+# Regenerates hvcc_C_quotes.txt beside this script:
 # verbatim file:line quotes of the hvcc rules the timed lowering relies on that are NOT
 # already in crates/pdlang-control/testdata/timedmodel-cycle44/hvcc_C_quotes.txt (which quotes delay.pd,
 # pipe.pd, timer.pd, metro.pd, line.pd, HvControlDelay.c:19-92, HvControlSystem.c,

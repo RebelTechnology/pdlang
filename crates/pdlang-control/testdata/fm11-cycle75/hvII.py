@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""hvII.py (cycle 75, w1-fm11): MEASUREMENT ONLY -- run mainline hvcc's OWN build of FascinationMachine II (native gcc,
+"""hvII.py: MEASUREMENT ONLY -- run mainline hvcc's OWN build of FascinationMachine II (native gcc,
 HV_SIMD_NONE, harness/param_hv_main.c, no NDEBUG: exactly param_vectors.py's / fm_report.py's build) on host event
 files and report its exit status, the stderr tail (an hv_assert abort shows here) and its audio size. Used to check
 design.txt's claim about pipe #2 (swinger4 #2's `pipe`) under a host Tempo outside the declared [0, 1] OWL range.

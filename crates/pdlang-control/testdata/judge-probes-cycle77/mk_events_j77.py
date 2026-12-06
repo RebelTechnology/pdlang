@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""judge 77: write the judge probes' event files (send T 0 0 at ts 0, then N blocks of 480 samples)."""
+"""Write the probes' event files (send T 0 0 at ts 0, then N blocks of 480 samples)."""
 import sys
 from pathlib import Path
 
