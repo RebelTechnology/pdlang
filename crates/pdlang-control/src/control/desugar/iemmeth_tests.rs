@@ -782,7 +782,154 @@ fn rejected_parts_go_to_an_error_print_not_the_body() {
 /// hvcc mode builds its GUIs from hvcc's abstractions: the pass leaves the patch as it is.
 #[test]
 fn hvcc_mode_is_unchanged() {
-    let src = editor_patch("set foo", HRADIO, false);
-    let parsed = parse_patch_mode(&src, CompatMode::Hvcc).expect("parse");
-    assert_eq!(lower_pd_iemgui_methods(&parsed, &parsed), parsed);
+    for msg in ["set foo", "symbol foo \\, list 1 2 \\, float foo \\, list"] {
+        let src = editor_patch(msg, HRADIO, false);
+        let parsed = parse_patch_mode(&src, CompatMode::Hvcc).expect("parse");
+        assert_eq!(lower_pd_iemgui_methods(&parsed, &parsed), parsed, "{msg}");
+    }
+}
+
+/// The messages of the planner's probe zz-iemfs.pd (tests/patches/iemslot/iemslot_all.pd), with the value parts
+/// `a`, `b`, `c`: `symbol foo`, a float, `float foo`, `list <f>`, `list foo`, `list 1 2`, `symbol`, `list`.
+fn slots(a: &str, b: &str) -> String {
+    format!(
+        "symbol foo \\, {a} \\, float foo \\, list {b} \\, list foo \\, list 1 2 \\, symbol \\, list"
+    )
+}
+
+fn mess() -> String {
+    bad("float", "messresponder")
+}
+
+/// libpd's trace of tests/patches/iemslot/iemslot_all.pd and the per-class rows: `symbol` and `list <symbol>`
+/// post the class's "no method for 'symbol'" (an `nbx` nothing), `float <symbol>` the message box's responder's
+/// post, `list <f> ...` is the float, a bare `list` a bang (a `tgl` flips).
+#[test]
+fn fixed_slot_parts_are_pds() {
+    let vsl = "vsl 15 128 0 127 0 0 empty empty empty 0 -9 0 10 #fcfcfc #000000 #000000 0 1";
+    let vradio = "vradio 15 1 0 8 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0";
+    let hdl = "hdl 15 1 0 8 empty empty empty 0 -8 0 10 -262144 -1 -1 0";
+    let vdl = "vdl 15 1 0 8 empty empty empty 0 -8 0 10 -262144 -1 -1 0";
+    for (gui, class, a, b) in [
+        (HSL, "hsl", "0.5", "0.25"),
+        (vsl, "hsl", "0.5", "0.25"),
+        (HRADIO, "hradio", "3", "2"),
+        (vradio, "hradio", "3", "2"),
+    ] {
+        let p = queue_prints(gui, NBX, &[&slots(a, b)]);
+        let g = |v: &str| format!("G: {v}");
+        let nm = no_method("symbol", class);
+        let want = vec![
+            nm.clone(),
+            g(a),
+            mess(),
+            g(b),
+            nm.clone(),
+            g("1"),
+            nm,
+            g("1"),
+        ];
+        assert_eq!(p, want, "{gui}");
+    }
+    // An old dial sends the cell it leaves and the one it takes (tests/patches/iempost/iempost_dial.pd): the
+    // fixed-slot box prints as the box of the floats and the bang they are, with the posts in their places.
+    for gui in [hdl, vdl] {
+        let p = queue_prints(gui, NBX, &[&slots("3", "2")]);
+        let posts: Vec<usize> = (0..p.len()).filter(|&i| p[i].starts_with("error:")).collect();
+        let nm = no_method("symbol", "hradio");
+        let got: Vec<&String> = posts.iter().map(|&i| &p[i]).collect();
+        assert_eq!(got, vec![&nm, &mess(), &nm, &nm], "{gui}");
+        let rest: Vec<String> = p.iter().filter(|l| !l.starts_with("error:")).cloned().collect();
+        assert_eq!(rest, queue_prints(gui, NBX, &["3 \\, 2 \\, 1 \\, bang"]), "{gui}");
+        assert!(rest.len() > 4 && posts[0] == 0, "{gui}: {p:?}");
+    }
+    let p = queue_prints(TGL, NBX, &[&slots("1", "0"), &format!("2 {}", slots("12", "7"))]);
+    let nm = no_method("symbol", "tgl");
+    assert_eq!(
+        p,
+        vec![
+            nm.clone(),
+            "G: 1".to_string(),
+            mess(),
+            "G: 0".to_string(),
+            nm.clone(),
+            "G: 1".to_string(),
+            nm,
+            "G: 0".to_string(),
+            "H: 12".to_string(),
+            mess(),
+            "H: 7".to_string(),
+            "H: 1".to_string(),
+            "H: 1".to_string(),
+        ]
+    );
+}
+
+/// A bare `float` is 0 and `float <f> ...` / `list <f> <symbol>` the float; a box of fixed-slot posts only sends
+/// them into the error print, and one of `symbol` parts into an `nbx` is gone.
+#[test]
+fn fixed_slot_rewrites_and_drops() {
+    let p = queue_prints(HSL, NBX, &["7", "float", "float 3 x", "list 4 y", "2 symbol a \\, list b"]);
+    assert_eq!(p, vec!["G: 7", "G: 0", "G: 3", "G: 4"]);
+    let src = format!(
+        "{HEAD}#X msg 20 50 symbol foo \\, float x;\n#X obj 20 80 {HSL};\n#X obj 20 110 print G;\n\
+         #X msg 120 50 list foo \\, symbol;\n#X obj 120 80 {NBX};\n#X obj 120 110 print H;\n\
+         #X connect 0 0 1 0;\n#X connect 0 0 4 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+         #X connect 4 0 5 0;\n#X connect 5 0 6 0;\n"
+    );
+    let p = lowered(&src);
+    check_lowered_classes_env(&p, false, false).expect("lowered");
+    assert_eq!(
+        p.node(1).expect("msg").body.join(" "),
+        format!(
+            "{} \\, {}",
+            &no_method("symbol", "hsl")["error: ".len()..],
+            &mess()["error: ".len()..]
+        )
+    );
+    assert_eq!(p.node(4).expect("comment").name, "text");
+    assert!(p.edges.iter().all(|e| e.src_node != 4));
+}
+
+/// Left as it was: a fixed-slot part decided by a `$` argument, one of a box that also feeds another box, a `list`
+/// into an `nbx` whose float method may not send (its send name equal to its receive name), and a `bng`.
+#[test]
+fn fixed_slots_pdlang_cannot_read_are_kept() {
+    let nbx_same = "nbx 5 14 0 100 0 0 a a empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256";
+    let bng = "bng 15 250 50 0 empty empty empty 17 7 0 10 #fcfcfc #000000 #000000";
+    for (msg, gui, fan) in [
+        ("list \\$1 \\, float \\$1", HSL, false),
+        ("symbol foo \\, list 2", HSL, true),
+        ("list 3 \\, list 1 2", nbx_same, false),
+        ("symbol foo \\, list 2 \\, list", bng, false),
+    ] {
+        let src = editor_patch(msg, gui, fan);
+        let parsed = parse_patch_mode(&src, CompatMode::Libpd).expect("parse");
+        let p = lowered(&src);
+        let m = parsed
+            .nodes
+            .iter()
+            .find(|n| n.name == "msg")
+            .expect("msg")
+            .index;
+        assert_eq!(p.node(m).expect("msg").body, parsed.node(m).expect("msg").body, "{msg}");
+    }
+}
+
+/// `pd_slot`'s reading per token: `inf` and `$` decide nothing; any `symbol` part posts.
+#[test]
+fn pd_slot_reads_only_sure_tokens() {
+    let src = editor_patch("bang", HSL, false);
+    let parsed = parse_patch_mode(&src, CompatMode::Libpd).expect("parse");
+    let g = parsed.nodes.iter().find(|n| n.name == "hsl").expect("hsl");
+    let s = |t: &str| -> Vec<String> { t.split(' ').map(String::from).collect() };
+    let nm = Some(Slot::Post("hsl: no method for 'symbol'".to_string()));
+    assert_eq!(pd_slot(&parsed, g, &s("symbol \\$1")), nm);
+    assert_eq!(pd_slot(&parsed, g, &s("list foo 1")), nm);
+    assert_eq!(pd_slot(&parsed, g, &s("list inf")), None);
+    assert_eq!(pd_slot(&parsed, g, &s("float \\$2")), None);
+    assert_eq!(pd_slot(&parsed, g, &s("list")), Some(Slot::Send("bang".to_string())));
+    assert_eq!(pd_slot(&parsed, g, &s("float")), Some(Slot::Send("0".to_string())));
+    assert_eq!(pd_slot(&parsed, g, &s("bang 1")), None);
+    assert_eq!(pd_slot(&parsed, g, &s("set 1")), None);
 }
