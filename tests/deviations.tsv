@@ -1,7 +1,7 @@
 # row	check	reason	reference (tab-separated). Every check below exact in cases/*.mk needs a line here.
-osc-sweep-hvcc	snr	hvcc mode's osc~ is hvcc's sine approximation, not Pd's table	G1 (hvcc mode matches hvcc)
-osc-sweep-hvcc	level	hvcc mode's osc~ is hvcc's sine approximation, not Pd's table	G1 (hvcc mode matches hvcc)
-netreceive-pdlang	refused	netreceive is excluded from DEL5 (network objects)	docs/VANILLA-SCOPE.md
+osc-sweep-hvcc	snr	hvcc mode's osc~ is hvcc's sine approximation, not Pd's table	docs/HVCC-SCOPE.md (hvcc mode matches hvcc's output)
+osc-sweep-hvcc	level	hvcc mode's osc~ is hvcc's sine approximation, not Pd's table	docs/HVCC-SCOPE.md (hvcc mode matches hvcc's output)
+netreceive-pdlang	refused	netreceive is outside the vanilla compliance scope (network objects)	docs/VANILLA-SCOPE.md
 ctlvec-test-pack_wrong_args-hvcc	refused	hvcc refuses a `pack s` argument (ERROR_PACK_FLOAT_ARGUMENTS, hvcc's test_pack_wrong_args); hvcc mode refuses it too	docs/HVCC-SCOPE.md
 ctlvec-test-trigger_invalid_args-hvcc	refused	hvcc refuses a trigger cast other than a, f, s, b (ERROR_TRIGGER_ABFS, hvcc's test_trigger_invalid_args); hvcc mode refuses it too	docs/HVCC-SCOPE.md
 ctlvec-test-extern_names_capitals-hvcc	refused	hvcc refuses two parameter names that differ only in capitals (its extern enums are capitalised; hvcc's test_extern_names_capitals); hvcc mode refuses them too	docs/HVCC-SCOPE.md
@@ -23,20 +23,20 @@ sigexpr-test-div-libpd	trace-except	Pd posts "expr~ divide by zero detected - '<
 sigexpr-test-div-pdlang	trace-except	Pd posts "expr~ divide by zero detected - '<box>'" to its console once per box (ex_dzdetect); pdlang posts nothing, the print lines (the values Pd gives a division by zero) match	src/x_vexp.c:1079-1096 at f009fd8d
 p141f_dz-libpd	trace-except	Pd posts "expr~ divide by zero detected - '<box>'" to its console once per box (ex_dzdetect); pdlang posts nothing, the print lines (the values Pd gives a division by zero) match	src/x_vexp.c:1079-1096 at f009fd8d
 p141f_dz-pdlang	trace-except	Pd posts "expr~ divide by zero detected - '<box>'" to its console once per box (ex_dzdetect); pdlang posts nothing, the print lines (the values Pd gives a division by zero) match	src/x_vexp.c:1079-1096 at f009fd8d
-sigexpr-test-cbrt-libpd	trace-value	libpd's vector loop calls glibc libmvec _ZGVbN4v_cbrtf, pdlang the scalar cbrtf: cbrt(0.5) prints 0.7937 in Pd, 0.793701 in pdlang (1 ulp)	35ea9b65:harness/evidence/exprpddb-cycle143/RESULTS.md
-sigexpr-test-cbrt-pdlang	trace-value	libpd's vector loop calls glibc libmvec _ZGVbN4v_cbrtf, pdlang the scalar cbrtf: cbrt(0.5) prints 0.7937 in Pd, 0.793701 in pdlang (1 ulp)	35ea9b65:harness/evidence/exprpddb-cycle143/RESULTS.md
-sigexpr-test-tan-atan-tanh-atanh-libpd	trace-value	libpd's vector loop calls glibc libmvec _ZGVbN4v_tanf, pdlang the scalar tanf: tan(-3.1) prints 0.0416168 in Pd, 0.0416167 in pdlang (1 ulp)	35ea9b65:harness/evidence/exprpddb-cycle143/RESULTS.md
-sigexpr-test-tan-atan-tanh-atanh-pdlang	trace-value	libpd's vector loop calls glibc libmvec _ZGVbN4v_tanf, pdlang the scalar tanf: tan(-3.1) prints 0.0416168 in Pd, 0.0416167 in pdlang (1 ulp)	35ea9b65:harness/evidence/exprpddb-cycle143/RESULTS.md
-sigexpr-test-cbrt-libpd	snr	ulp-level sample differences vs libpd (not localised; its prints differ by the libmvec ulp of the trace-value line), held at 142.30 dB less 0.1	35ea9b65:harness/evidence/exprleg-cycle145/RESULTS.md
-sigexpr-test-cbrt-pdlang	snr	ulp-level sample differences vs libpd (not localised; its prints differ by the libmvec ulp of the trace-value line), held at 142.30 dB less 0.1	35ea9b65:harness/evidence/exprleg-cycle145/RESULTS.md
-sigexpr-test-exp-libpd	snr	ulp-level sample differences vs libpd (not localised), held at 219.15 dB less 0.1	35ea9b65:harness/evidence/exprleg-cycle145/RESULTS.md
-sigexpr-test-exp-pdlang	snr	ulp-level sample differences vs libpd (not localised), held at 219.15 dB less 0.1	35ea9b65:harness/evidence/exprleg-cycle145/RESULTS.md
-sigexpr-test-expm1-libpd	snr	ulp-level sample differences vs libpd (not localised), held at 146.82 dB less 0.1	35ea9b65:harness/evidence/exprleg-cycle145/RESULTS.md
-sigexpr-test-expm1-pdlang	snr	ulp-level sample differences vs libpd (not localised), held at 146.82 dB less 0.1	35ea9b65:harness/evidence/exprleg-cycle145/RESULTS.md
-sigexpr-test-log10-libpd	snr	ulp-level sample differences vs libpd (not localised), held at 159.69 dB less 0.1	35ea9b65:harness/evidence/exprleg-cycle145/RESULTS.md
-sigexpr-test-log10-pdlang	snr	ulp-level sample differences vs libpd (not localised), held at 159.69 dB less 0.1	35ea9b65:harness/evidence/exprleg-cycle145/RESULTS.md
-sigexpr-test-sqrt-libpd	snr	ulp-level sample differences vs libpd (not localised), held at 159.55 dB less 0.1	35ea9b65:harness/evidence/exprleg-cycle145/RESULTS.md
-sigexpr-test-sqrt-pdlang	snr	ulp-level sample differences vs libpd (not localised), held at 159.55 dB less 0.1	35ea9b65:harness/evidence/exprleg-cycle145/RESULTS.md
+sigexpr-test-cbrt-libpd	trace-value	libpd's vector loop calls glibc libmvec _ZGVbN4v_cbrtf, pdlang the scalar cbrtf: cbrt(0.5) prints 0.7937 in Pd, 0.793701 in pdlang (1 ulp)	/opt/libpd/lib/libpd.a x_vexp_fun.o (nm -u)
+sigexpr-test-cbrt-pdlang	trace-value	libpd's vector loop calls glibc libmvec _ZGVbN4v_cbrtf, pdlang the scalar cbrtf: cbrt(0.5) prints 0.7937 in Pd, 0.793701 in pdlang (1 ulp)	/opt/libpd/lib/libpd.a x_vexp_fun.o (nm -u)
+sigexpr-test-tan-atan-tanh-atanh-libpd	trace-value	libpd's vector loop calls glibc libmvec _ZGVbN4v_tanf, pdlang the scalar tanf: tan(-3.1) prints 0.0416168 in Pd, 0.0416167 in pdlang (1 ulp)	/opt/libpd/lib/libpd.a x_vexp_fun.o (nm -u)
+sigexpr-test-tan-atan-tanh-atanh-pdlang	trace-value	libpd's vector loop calls glibc libmvec _ZGVbN4v_tanf, pdlang the scalar tanf: tan(-3.1) prints 0.0416168 in Pd, 0.0416167 in pdlang (1 ulp)	/opt/libpd/lib/libpd.a x_vexp_fun.o (nm -u)
+sigexpr-test-cbrt-libpd	snr	ulp-level sample differences vs libpd (not localised; its prints differ by the libmvec ulp of the trace-value line), held at 142.30 dB less 0.1	tests/cases/sigexpr.mk:34
+sigexpr-test-cbrt-pdlang	snr	ulp-level sample differences vs libpd (not localised; its prints differ by the libmvec ulp of the trace-value line), held at 142.30 dB less 0.1	tests/cases/sigexpr.mk:34
+sigexpr-test-exp-libpd	snr	ulp-level sample differences vs libpd (not localised), held at 219.15 dB less 0.1	tests/cases/sigexpr.mk:70
+sigexpr-test-exp-pdlang	snr	ulp-level sample differences vs libpd (not localised), held at 219.15 dB less 0.1	tests/cases/sigexpr.mk:70
+sigexpr-test-expm1-libpd	snr	ulp-level sample differences vs libpd (not localised), held at 146.82 dB less 0.1	tests/cases/sigexpr.mk:74
+sigexpr-test-expm1-pdlang	snr	ulp-level sample differences vs libpd (not localised), held at 146.82 dB less 0.1	tests/cases/sigexpr.mk:74
+sigexpr-test-log10-libpd	snr	ulp-level sample differences vs libpd (not localised), held at 159.69 dB less 0.1	tests/cases/sigexpr.mk:130
+sigexpr-test-log10-pdlang	snr	ulp-level sample differences vs libpd (not localised), held at 159.69 dB less 0.1	tests/cases/sigexpr.mk:130
+sigexpr-test-sqrt-libpd	snr	ulp-level sample differences vs libpd (not localised), held at 159.55 dB less 0.1	tests/cases/sigexpr.mk:186
+sigexpr-test-sqrt-pdlang	snr	ulp-level sample differences vs libpd (not localised), held at 159.55 dB less 0.1	tests/cases/sigexpr.mk:186
 p148c_default-libpd	trace-except	Pd posts "number of points (100) not a power of 2 plus three" to its console for tabosc4~ over a 100-point table; pdlang posts nothing, the audio matches	src/d_osc.c:523 at f009fd8d
 p148c_default-pdlang	trace-except	Pd posts "number of points (100) not a power of 2 plus three" to its console for tabosc4~ over a 100-point table; pdlang posts nothing, the audio matches	src/d_osc.c:523 at f009fd8d
 p148g_sizes-libpd	trace-except	Pd posts "number of points (3|6) not a power of 2 plus three" to its console for tabosc4~ over a 3- and a 6-point table; pdlang posts nothing, the audio matches	src/d_osc.c:523 at f009fd8d
@@ -1884,74 +1884,74 @@ fbat-f87_ct24-hvcc	refused	the forms batches' probe f87_ct24 (`ctlout`): hvcc mo
 fbat-f87_no25-libpd	trace-except	Pd posts "inlet: expected 'float' but got 'foo'" for the symbol into noteout's velocity inlet and keeps the velocity; pdlang drops the symbol with no post; both send the note 60 0 0 (the host's --sends trace, not this family's)	src/m_obj.c inlet_wrong at f009fd8d
 fbat-f87_no25-pdlang	trace-except	Pd posts "inlet: expected 'float' but got 'foo'" for the symbol into noteout's velocity inlet and keeps the velocity; pdlang drops the symbol with no post; both send the note 60 0 0 (the host's --sends trace, not this family's)	src/m_obj.c inlet_wrong at f009fd8d
 fbat-f87_no25-hvcc	refused	the forms batches' probe f87_no25 (`noteout`): hvcc mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
-jbat-pbs_denorm-libpd	refused	the step-10 probe bitsafe-cycle191/pbs_denorm (`bitsafe~`): libpd mode does not lower the class (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jbat-pbs_denorm-pdlang	refused	the step-10 probe bitsafe-cycle191/pbs_denorm (`bitsafe~`): pdlang mode does not lower the class (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jbat-v3_sel_route_pack_unpack_mixed-libpd	refused	the step-10 probe ctlvalue-cycle43/v3_sel_route_pack_unpack_mixed (`pack`): libpd mode refuses a mistyped atom into a `pack` symbol slot (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jbat-v3_sel_route_pack_unpack_mixed-pdlang	refused	the step-10 probe ctlvalue-cycle43/v3_sel_route_pack_unpack_mixed (`pack`): pdlang mode refuses a mistyped atom into a `pack` symbol slot (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jbat-pexl145e_bng-libpd	refused	the step-10 probe exprleg-cycle145/pexl145e_bng (`bng`): libpd mode refuses a `bng` with an input (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jbat-pexl145e_bng-pdlang	refused	the step-10 probe exprleg-cycle145/pexl145e_bng (`bng`): pdlang mode refuses a `bng` with an input (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jbat-pexl145e_bng-hvcc	refused	the step-10 probe exprleg-cycle145/pexl145e_bng (`bng`): hvcc mode refuses a `bng` with an input (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jbat-pbs_denorm-libpd	refused	the probe pbs_denorm (`bitsafe~`): libpd mode does not lower the class (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jbat-pbs_denorm-pdlang	refused	the probe pbs_denorm (`bitsafe~`): pdlang mode does not lower the class (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jbat-v3_sel_route_pack_unpack_mixed-libpd	refused	the probe v3_sel_route_pack_unpack_mixed (`pack`): libpd mode refuses a mistyped atom into a `pack` symbol slot (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jbat-v3_sel_route_pack_unpack_mixed-pdlang	refused	the probe v3_sel_route_pack_unpack_mixed (`pack`): pdlang mode refuses a mistyped atom into a `pack` symbol slot (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jbat-pexl145e_bng-libpd	refused	the probe pexl145e_bng (`bng`): libpd mode refuses a `bng` with an input (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jbat-pexl145e_bng-pdlang	refused	the probe pexl145e_bng (`bng`): pdlang mode refuses a `bng` with an input (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jbat-pexl145e_bng-hvcc	refused	the probe pexl145e_bng (`bng`): hvcc mode refuses a `bng` with an input (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
 jbat-nj75_overlapping_gate_pair_pipe-hvcc	warned	a metro's count through two overlapping `spigot` gates into one `pipe`: hvcc's own C asserts (`__delay` cannot track more than 8 messages), so no hvcc golden exists; hvcc mode keeps 8 as hvcc's pool does and warns (`delay-pool-cap`)	docs/CLI.md
-jtop-h09_liststore-hvcc	refused	the step-11 probe pdhost-cycle107/probes/h09_liststore: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-prc_line_1024_4-libpd	refused	the step-11 probe regionctl-cycle294/prc_line_1024_4: libpd mode refuses its region's `block~` (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-prc_line_1024_4-pdlang	refused	the step-11 probe regionctl-cycle294/prc_line_1024_4: pdlang mode refuses its region's `block~` (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-prc_line_1024_4-hvcc	refused	the step-11 probe regionctl-cycle294/prc_line_1024_4: hvcc mode refuses `bang~` (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r148g_mixed-libpd	refused	the step-11 probe tabosc-cycle148/refusals/r148g_mixed: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r148g_mixed-pdlang	refused	the step-11 probe tabosc-cycle148/refusals/r148g_mixed: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r148g_mixed-hvcc	refused	the step-11 probe tabosc-cycle148/refusals/r148g_mixed: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r147c_two_writers-libpd	refused	the step-11 probe tabwrite-cycle147/refusals/r147c_two_writers: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r147c_two_writers-pdlang	refused	the step-11 probe tabwrite-cycle147/refusals/r147c_two_writers: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r147c_two_writers-hvcc	refused	the step-11 probe tabwrite-cycle147/refusals/r147c_two_writers: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r146k_ctl_tabread-libpd	refused	the step-11 probe tabsig-cycle146/refusals/r146k_ctl_tabread: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r146k_ctl_tabread-pdlang	refused	the step-11 probe tabsig-cycle146/refusals/r146k_ctl_tabread: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r146f_no_table-libpd	refused	the step-11 probe tabsig-cycle146/refusals/r146f_no_table: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r146f_no_table-pdlang	refused	the step-11 probe tabsig-cycle146/refusals/r146f_no_table: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r146f_no_table-hvcc	refused	the step-11 probe tabsig-cycle146/refusals/r146f_no_table: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r148d_float_written-libpd	refused	the step-11 probe tabosc-cycle148/refusals/r148d_float_written: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r148d_float_written-pdlang	refused	the step-11 probe tabosc-cycle148/refusals/r148d_float_written: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r146j_send-libpd	refused	the step-11 probe tabsig-cycle146/refusals/r146j_send: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r146j_send-pdlang	refused	the step-11 probe tabsig-cycle146/refusals/r146j_send: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r148f_subpatch-libpd	refused	the step-11 probe tabosc-cycle148/refusals/r148f_subpatch: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r148f_subpatch-pdlang	refused	the step-11 probe tabosc-cycle148/refusals/r148f_subpatch: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r148f_subpatch-hvcc	refused	the step-11 probe tabosc-cycle148/refusals/r148f_subpatch: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r147e_ctl_tabread-libpd	refused	the step-11 probe tabwrite-cycle147/refusals/r147e_ctl_tabread: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r147e_ctl_tabread-pdlang	refused	the step-11 probe tabwrite-cycle147/refusals/r147e_ctl_tabread: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r147e_ctl_tabread-hvcc	refused	the step-11 probe tabwrite-cycle147/refusals/r147e_ctl_tabread: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r148b_set-libpd	refused	the step-11 probe tabosc-cycle148/refusals/r148b_set: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r148b_set-pdlang	refused	the step-11 probe tabosc-cycle148/refusals/r148b_set: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r148b_set-hvcc	refused	the step-11 probe tabosc-cycle148/refusals/r148b_set: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-q100b_delay_numeric_extras-libpd	refused	the step-11 probe qin-cycle100/probes/q100b_delay_numeric_extras: libpd mode refuses its `delay` time unit (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-q100b_delay_numeric_extras-pdlang	refused	the step-11 probe qin-cycle100/probes/q100b_delay_numeric_extras: pdlang mode refuses its `delay` time unit (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r148h_two_tables-libpd	refused	the step-11 probe tabosc-cycle148/refusals/r148h_two_tables: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r148h_two_tables-pdlang	refused	the step-11 probe tabosc-cycle148/refusals/r148h_two_tables: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r148h_two_tables-hvcc	refused	the step-11 probe tabosc-cycle148/refusals/r148h_two_tables: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r149f_sigin-libpd	refused	the step-11 probe tabplay-cycle149/refusals/r149f_sigin: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r149f_sigin-pdlang	refused	the step-11 probe tabplay-cycle149/refusals/r149f_sigin: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r149f_sigin-hvcc	refused	the step-11 probe tabplay-cycle149/refusals/r149f_sigin: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r146g_two_names-libpd	refused	the step-11 probe tabsig-cycle146/refusals/r146g_two_names: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r146g_two_names-pdlang	refused	the step-11 probe tabsig-cycle146/refusals/r146g_two_names: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r146g_two_names-hvcc	refused	the step-11 probe tabsig-cycle146/refusals/r146g_two_names: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-ptextcap_a_get-hvcc	refused	the step-11 probe textcap-cycle217/probes/ptextcap_a_get: hvcc mode refuses its `text` on the run-time queue (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-prcab_i04-libpd	refused	the step-11 probe regionctl-cycle294/prc_bang_i04/prcab_i04, a region abstraction compiled as a root: libpd mode refuses its top-level `inlet~` (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-prcab_i04-pdlang	refused	the step-11 probe regionctl-cycle294/prc_bang_i04/prcab_i04, a region abstraction compiled as a root: pdlang mode refuses its top-level `inlet~` (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-prcab_i04-hvcc	refused	the step-11 probe regionctl-cycle294/prc_bang_i04/prcab_i04, a region abstraction compiled as a root: hvcc mode refuses its top-level `inlet~`, as hvcc does (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r149e_subpatch-libpd	refused	the step-11 probe tabplay-cycle149/refusals/r149e_subpatch: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r149e_subpatch-pdlang	refused	the step-11 probe tabplay-cycle149/refusals/r149e_subpatch: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r149e_subpatch-hvcc	refused	the step-11 probe tabplay-cycle149/refusals/r149e_subpatch: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r149g_two_tables-libpd	refused	the step-11 probe tabplay-cycle149/refusals/r149g_two_tables: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r149g_two_tables-pdlang	refused	the step-11 probe tabplay-cycle149/refusals/r149g_two_tables: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r149g_two_tables-hvcc	refused	the step-11 probe tabplay-cycle149/refusals/r149g_two_tables: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r147d_ctl_tabwrite-libpd	refused	the step-11 probe tabwrite-cycle147/refusals/r147d_ctl_tabwrite: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r147d_ctl_tabwrite-pdlang	refused	the step-11 probe tabwrite-cycle147/refusals/r147d_ctl_tabwrite: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r147d_ctl_tabwrite-hvcc	refused	the step-11 probe tabwrite-cycle147/refusals/r147d_ctl_tabwrite: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-h07_env-hvcc	refused	the step-11 probe pdhost-cycle107/probes/h07_env: hvcc mode refuses its `sig~` on the run-time queue (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-ppm_e_names_print-libpd	refused	the step-11 probe popmenu-cycle194/probes/ppm_e_names_print: libpd mode does not lower ELSE's `popmenu` (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-ppm_e_names_print-pdlang	refused	the step-11 probe popmenu-cycle194/probes/ppm_e_names_print: pdlang mode does not lower ELSE's `popmenu` (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r149h_start-libpd	refused	the step-11 probe tabplay-cycle149/refusals/r149h_start: libpd mode refuses its `start` message (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r149h_start-pdlang	refused	the step-11 probe tabplay-cycle149/refusals/r149h_start: pdlang mode refuses its `start` message (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r149h_start-hvcc	refused	the step-11 probe tabplay-cycle149/refusals/r149h_start: hvcc mode refuses its `start` message (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r147f_float_in-libpd	refused	the step-11 probe tabwrite-cycle147/refusals/r147f_float_in: libpd mode refuses a float into `tabwrite~`'s signal inlet (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r147f_float_in-pdlang	refused	the step-11 probe tabwrite-cycle147/refusals/r147f_float_in: pdlang mode refuses a float into `tabwrite~`'s signal inlet (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-h09_liststore-hvcc	refused	the probe h09_liststore: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-prc_line_1024_4-libpd	refused	the probe prc_line_1024_4: libpd mode refuses its region's `block~` (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-prc_line_1024_4-pdlang	refused	the probe prc_line_1024_4: pdlang mode refuses its region's `block~` (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-prc_line_1024_4-hvcc	refused	the probe prc_line_1024_4: hvcc mode refuses `bang~` (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r148g_mixed-libpd	refused	the probe r148g_mixed: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r148g_mixed-pdlang	refused	the probe r148g_mixed: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r148g_mixed-hvcc	refused	the probe r148g_mixed: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r147c_two_writers-libpd	refused	the probe r147c_two_writers: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r147c_two_writers-pdlang	refused	the probe r147c_two_writers: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r147c_two_writers-hvcc	refused	the probe r147c_two_writers: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r146k_ctl_tabread-libpd	refused	the probe r146k_ctl_tabread: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r146k_ctl_tabread-pdlang	refused	the probe r146k_ctl_tabread: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r146f_no_table-libpd	refused	the probe r146f_no_table: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r146f_no_table-pdlang	refused	the probe r146f_no_table: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r146f_no_table-hvcc	refused	the probe r146f_no_table: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r148d_float_written-libpd	refused	the probe r148d_float_written: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r148d_float_written-pdlang	refused	the probe r148d_float_written: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r146j_send-libpd	refused	the probe r146j_send: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r146j_send-pdlang	refused	the probe r146j_send: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r148f_subpatch-libpd	refused	the probe r148f_subpatch: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r148f_subpatch-pdlang	refused	the probe r148f_subpatch: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r148f_subpatch-hvcc	refused	the probe r148f_subpatch: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r147e_ctl_tabread-libpd	refused	the probe r147e_ctl_tabread: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r147e_ctl_tabread-pdlang	refused	the probe r147e_ctl_tabread: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r147e_ctl_tabread-hvcc	refused	the probe r147e_ctl_tabread: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r148b_set-libpd	refused	the probe r148b_set: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r148b_set-pdlang	refused	the probe r148b_set: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r148b_set-hvcc	refused	the probe r148b_set: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-q100b_delay_numeric_extras-libpd	refused	the probe q100b_delay_numeric_extras: libpd mode refuses its `delay` time unit (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-q100b_delay_numeric_extras-pdlang	refused	the probe q100b_delay_numeric_extras: pdlang mode refuses its `delay` time unit (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r148h_two_tables-libpd	refused	the probe r148h_two_tables: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r148h_two_tables-pdlang	refused	the probe r148h_two_tables: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r148h_two_tables-hvcc	refused	the probe r148h_two_tables: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r149f_sigin-libpd	refused	the probe r149f_sigin: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r149f_sigin-pdlang	refused	the probe r149f_sigin: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r149f_sigin-hvcc	refused	the probe r149f_sigin: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r146g_two_names-libpd	refused	the probe r146g_two_names: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r146g_two_names-pdlang	refused	the probe r146g_two_names: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r146g_two_names-hvcc	refused	the probe r146g_two_names: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-ptextcap_a_get-hvcc	refused	the probe ptextcap_a_get: hvcc mode refuses its `text` on the run-time queue (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-prcab_i04-libpd	refused	the probe prcab_i04, a region abstraction compiled as a root: libpd mode refuses its top-level `inlet~` (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-prcab_i04-pdlang	refused	the probe prcab_i04, a region abstraction compiled as a root: pdlang mode refuses its top-level `inlet~` (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-prcab_i04-hvcc	refused	the probe prcab_i04, a region abstraction compiled as a root: hvcc mode refuses its top-level `inlet~`, as hvcc does (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r149e_subpatch-libpd	refused	the probe r149e_subpatch: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r149e_subpatch-pdlang	refused	the probe r149e_subpatch: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r149e_subpatch-hvcc	refused	the probe r149e_subpatch: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r149g_two_tables-libpd	refused	the probe r149g_two_tables: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r149g_two_tables-pdlang	refused	the probe r149g_two_tables: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r149g_two_tables-hvcc	refused	the probe r149g_two_tables: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r147d_ctl_tabwrite-libpd	refused	the probe r147d_ctl_tabwrite: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r147d_ctl_tabwrite-pdlang	refused	the probe r147d_ctl_tabwrite: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r147d_ctl_tabwrite-hvcc	refused	the probe r147d_ctl_tabwrite: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-h07_env-hvcc	refused	the probe h07_env: hvcc mode refuses its `sig~` on the run-time queue (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-ppm_e_names_print-libpd	refused	the probe ppm_e_names_print: libpd mode does not lower ELSE's `popmenu` (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-ppm_e_names_print-pdlang	refused	the probe ppm_e_names_print: pdlang mode does not lower ELSE's `popmenu` (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r149h_start-libpd	refused	the probe r149h_start: libpd mode refuses its `start` message (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r149h_start-pdlang	refused	the probe r149h_start: pdlang mode refuses its `start` message (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r149h_start-hvcc	refused	the probe r149h_start: hvcc mode refuses its `start` message (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r147f_float_in-libpd	refused	the probe r147f_float_in: libpd mode refuses a float into `tabwrite~`'s signal inlet (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-r147f_float_in-pdlang	refused	the probe r147f_float_in: pdlang mode refuses a float into `tabwrite~`'s signal inlet (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
 msgloop-unstop-libpd	warned	a bang into an `until` nothing stops loops about 4 billion times in Pd, which never returns (no golden); the run-time queue refuses it, so the patch keeps its `r go` inert with an unsent-receive warning naming the refusal	docs/DESIGN-control-runtime.md (100.5)
 msgloop-unstop-pdlang	warned	a bang into an `until` nothing stops loops about 4 billion times in Pd, which never returns (no golden); the run-time queue refuses it, so the patch keeps its `r go` inert with an unsent-receive warning naming the refusal	docs/DESIGN-control-runtime.md (100.5)
 msgloop-pipe-libpd	warned	the run-time queue refuses a counted loop whose body sends into a `pipe` (its pending messages are not bounded in a loop), so the patch keeps its `r go` inert with an unsent-receive warning naming the refusal	docs/DESIGN-control-runtime.md (100.5)
