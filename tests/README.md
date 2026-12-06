@@ -61,7 +61,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   below). `trace-trim` is `trace` with the spaces at the end of each line not compared
   (Pd's `binbuf_eval` post `NAME: no such object ` ends in one, pdlang's does not); it fails when no golden line
   ends in a space. The trace checks compare each line atom for atom as text, except that a NaN
-  atom (`nan`, `-nan`, any case or payload) equals any NaN atom (C1). `trace-value <tol>` is `trace` with two number
+  atom (`nan`, `-nan`, any case or payload) equals any NaN atom (the NaN rule). `trace-value <tol>` is `trace` with two number
   atoms equal when they differ by at most `<tol>` of the larger (relative), for a print one binary32 ulp from Pd's
   (Pd prints 6 significant digits, so an ulp can move the last digit: `1e-5`). The audio checks `exact` and `snr`
   hold the same NaN rule: a NaN sample equals any NaN sample, an infinity only itself (`snr` is taken over the
@@ -83,7 +83,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   object; `t_delays.pd` / `t_delays_long.pd`, hvcc's abstractions, keep their names because the `sigexpr-` and
   `hvcyclone-` patches name them (in `patches/shared/`), as do `variable_args.pd` and the sub-folder `patches/ctlvec/abs/` the `ctlvec-` patches load (hvcc's
   own layout: `declare -path abs`, a box `abs/load_another`). A new patch goes in its family's folder; `python3 tests/tools/relocate.py` moves a file that is not
-  there (a flat file, or an abstraction a second family now loads) with `git mv` and rewrites the `tests/patches/`
+  there (a flat file, or an abstraction a second family also loads) with `git mv` and rewrites the `tests/patches/`
   paths that name it in the tracked files; `--check` lists both and exits 1, and exits 2 on a file of no kind it knows
   (`relocate.py`'s docstring: a row's patch, an `.events` file beside its patch, a sub-folder of abstractions, an
   abstraction; any other file beside a patch, as a patch's attributes are arguments in its row file, below). `make
@@ -317,7 +317,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
     pdlang's, `<row>.info` (the module's `pdlang_param_info`, `host.c --info`, native and wasm32) and `<row>.devinfo`
     (`pdlang dev param-info`, the front end's). The check `param-info` compares both with hvcc's line for line:
     `<row>.info` after pdlang's own type-4 entries are dropped (the plain receives a `--host-receive-all` build
-    exposes, listed after hvcc's entries; decision D122), `<row>.devinfo` as it is; a refused compile fails it.
+    exposes, listed after hvcc's entries), `<row>.devinfo` as it is; a refused compile fails it.
     `make validate` fails on such a patch with a row that is not a `-hvcc` row against its hvcc golden with a
     `param-info` check, or a `param-info` check on a row whose golden has no `-info`.
 - Golden cache: with `GOLDEN_CACHE=<folder>` (the gate's `PDLANG_GOLDEN_CACHE`, `ci/README.md` "Inputs"), a golden
@@ -400,11 +400,11 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `exact`; the `-hvcc` rows of `cases/hostmath.mk`: pdlang's
   own probes of the maths objects and kernels `-fmath=host` changes, below):
   its prerequisite is then `golden/hvcc<qualifiers>/<patch>.out` (+ `.trace`; below), and
-  `rules.mk` builds its patch with `--host-receive-all`, as every hvcc parity run builds (decision D102); a `-hvcc`
+  `rules.mk` builds its patch with `--host-receive-all`, as every hvcc parity run builds; a `-hvcc`
   row against libpd keeps the build it had. The hvcc oracle is `oracle/hvcc_gen.py` (runs hvcc on the patch with the
   hvcc venv's Python, `$PDLANG_HVCC_PY`, which the CI image sets; standard library otherwise; hvcc draws a fresh seed
   per build for each `random` and `noise~`, so it writes into hvcc's C the seeds pdlang's hvcc mode gives the k-th of
-  each without seed options, decision D120, each matched to its box by the range its output is multiplied by),
+  each without seed options, each matched to its box by the range its output is multiplied by),
   `oracle/hvcc_render.c`
   (the host linked with hvcc's generated C: hv_processInline in 64-frame calls, the input, output, trace and
   `.events` formats of `libpd_render.c`; a print line is `<ms>\t<name>: <text>`, hvcc's `hv_msg_toString`, `<ms>` the
@@ -429,19 +429,19 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `--target=wasm32`, links it with `host.c` by wasi-sdk's clang (`wasm32-wasip1`), runs it under wasmtime and is
   judged by the row's own checks against the same golden. `<patch>-hvcc-thumbv7em` builds it with
   `--target=thumbv7em-none-eabihf` and links it with `host.c` by `arm-none-eabi-gcc` for the Cortex-M4 with its FPU
-  (`-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs -lm`); it is never run (the operator
-  runs the pedal, decision D16), and its check `link` fails on a refused compile or a failed link (its `.log`); a
+  (`-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs -lm`); it is never run (the suite
+  has no Cortex-M device), and its check `link` fails on a refused compile or a failed link (its `.log`); a
   row with the `fma` check gives it to its thumbv7em row too, which there also reads the object.
   `make validate` and the report count them (`ROWS='%-hvcc-*'` selects them). A C external is linked for the native
   target only (`tools/render.sh` fails the wasm32 or thumbv7em render of a patch hosting one: hvcc hosts none),
   except in an `EXT_LIB` patch's rows, which link `externals/build.sh`'s library for each target (above). The
-  native hvcc golden stands for the wasm oracle of decision D54 (hvcc's C built with emscripten and run under
+  native hvcc golden stands for the wasm oracle (hvcc's C built with emscripten and run under
   wasmtime): `make golden-wasm-check` builds hvcc's C with `em++ -O2 -sSTANDALONE_WASM` (`oracle/hvcc_render.sh` with
   `HVCC_TARGET=wasm32`; `oracle/hvcc_wasm_stdio.h` gives its renderer the standard streams for files, which
   STANDALONE_WASM's libc cannot open), runs it under wasmtime and fails on any golden it does not reproduce, the audio
   as `exact` compares it and the trace as `trace` does (a NaN sample equals any NaN sample, a NaN atom any NaN atom,
-  C1), and on any descriptor (`.info`) it does not write byte for byte. The counts below are the reading of a whole
-  run of 2026-12-03, when the rows held 4313 hvcc goldens; they hold 4499 now (`make validate`'s `hvcc goldens`
+  the NaN rule), and on any descriptor (`.info`) it does not write byte for byte. The counts below are the reading of a whole
+  run over 4313 hvcc goldens; the rows hold 4499 (`make validate`'s `hvcc goldens`
   count, 9 with an emcc golden): 169 of 18 families the list does not name (92 of `cases/vanobj.mk`, 10 of
   `cases/hvphase.mk`, 8 of `cases/msgloop.mk`, 7 of `cases/inexact.mk`, ...) and 17 more of three it names
   (`tabsighv.mk` 59, `ctlprobe.mk` 155, `hvsignal.mk` 15), not read by a whole run since. All 4313 hvcc goldens (45 of
@@ -462,7 +462,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   patches) differ only in NaN samples' signs. Each wasm32 render of a `ctlvec.mk`, `ctlprobe.mk`, `ctlabs.mk`, `hvcyclone.mk`, `hvmidi.mk` or `hvfmidi.mk` row equals its
   native one byte for byte, and so do 1748 of the 1749 of `hvfctl.mk`, 43 of the 45 of `hvparam.mk`, all 149 of `hvctl.mk`, 69 of the 70 of
   `hvfpar.mk`, both of `hvhilbert.mk`, 2 of the 4 of `hostmath.mk`, all 202 of `hvscope.mk`, the one of `selbang.mk`, all 1181 of `hvfsig.mk` and all 13 of `hvsignal.mk`. A patch whose emcc build differs from its native
-  golden beyond C1's NaN rule has the argument `WASM_GOLDEN.<patch> := 1`: its wasm32 row is judged against
+  golden beyond the NaN rule has the argument `WASM_GOLDEN.<patch> := 1`: its wasm32 row is judged against
   `golden/hvcc-wasm32<qualifiers>/<patch>.out` (+ `.trace`, `.info`; its native golden's qualifiers), the render of
   hvcc's emcc build, made as a golden is (twice, kept only when the two are identical; it depends on the native golden,
   so it is made again with it), in place of the native golden (`tools/cases.py` `derived_rows`), and `golden-wasm-check`
@@ -552,7 +552,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   check name that is no script of `tests/checks/`; its summary counts the `-fmathhost` rows, and `ROWS='%-fmathhost'`
   selects them.
 - Inexact builds (`cases/inexact.mk`, `patches/inexact/`, docs/DESIGN-inexact.md): the 7 inexact probes, each a
-  maths object the operator measured on the pedal on two channels (written by `harness/mkprobe.py`; `pinx_pow` and
+  maths object measured on the OWL pedal on two channels (written by `harness/mkprobe.py`; `pinx_pow` and
   `pinx_sin` with their `expr~`'s `$v1` unescaped, which hvcc's parser needs and Pd reads either way), are libpd /
   pdlang rows vs libpd (`exact`, or the libmvec `snr` bar of `pinx_exp` and `pinx_sin`, and `trace`) and hvcc rows vs
   hvcc (`exact`, `trace`; `pinx_sin`'s wasm32 row against hvcc's emcc build, `WASM_GOLDEN`, wasi-libc's `sinf`
@@ -628,7 +628,7 @@ The forms gate's last leg, `sig` (`harness/sweep.py --quick` over the form inven
 row lists are gone. Each bar sweep.py held on a row, and what holds it here:
 
 - Native renders >= 90 dB vs native hvcc, on the ctx ABI: `exact` on the `-hvcc` row vs hvcc's golden, a stronger
-  bar (every sample equal, but for C1's NaN rule). sweep.py renders 100 host blocks of 480 frames; the suite's host
+  bar (every sample equal, but for the NaN rule). sweep.py renders 100 host blocks of 480 frames; the suite's host
   calls the module in blocks of 64 frames for FRAMES frames, and hvcc's in calls of 64 too: hvcc mode's signal path
   does not depend on the host block (every moved row is exact at 64, as the leg passed it at 480, but for three
   `pow~` rows, `snr` as the leg held them, below).
@@ -637,7 +637,7 @@ row lists are gone. Each bar sweep.py held on a row, and what holds it here:
   lowering lines (the render block loop, `entry_alloca`'s state slots) are the covdiff's gap; the corpus sweep and
   pdref still build it.
 - wasm32 renders >= 90 dB vs hvcc's emcc build: the derived `-hvcc-wasm32` row, `exact` vs the native golden, with
-  `golden-wasm-check` holding that hvcc's emcc build reproduces that golden (in the run of 2026-12-03 above, whose
+  `golden-wasm-check` holding that hvcc's emcc build reproduces that golden (in the whole run above, whose
   1181 `hvfsig` goldens are the tree's: 1177 of the 1181 byte for byte,
   `hvfsig-f81_cp19` and `-f83_da18` but for their NaN samples' signs, `hvfsig-pw03_k_frac` and `-pw08_neg_base` by
   their own emcc goldens, above, and each of pdlang's wasm32 renders equals its native one byte for byte).
@@ -646,26 +646,26 @@ row lists are gone. Each bar sweep.py held on a row, and what holds it here:
 - The fma count, on every target: `fma` on the `-hvcc` row, its `-hvcc-wasm32` row and its `-hvcc-thumbv7em` row
   (each target's own build): the `llvm.fma.f32` calls of the build's -O0 IR equal hvcc's `__hv_fma_f` calls in its
   C, or lie in [live, all] where hvcc keeps fmas on signal chains that reach no output (`checks/_fma.py`
-  `hvcc_dead_fmas`, sweep.py's B31 rule).
+  `hvcc_dead_fmas`, sweep.py's dead-fma rule).
 - The ARM fusions: `fma` on the thumbv7em row, the object's `vfma.f32` count vs the fmas left in its -O2 IR after
-  `opt -passes=function(early-cse,instsimplify,dce)` minus those with a +-1.0 multiplicand (sweep.py's B89 rule).
+  `opt -passes=function(early-cse,instsimplify,dce)` minus those with a +-1.0 multiplicand (sweep.py's rule too).
 - No `.f64` instruction on ARM: `fma` on the thumbv7em row, the object disassembled for the Cortex-M7 (a superset of
   the M4F's encodings: with the object's own M4F attributes llvm-objdump prints a double-precision instruction as
   `<unknown>`, so any `<unknown>` fails too). The ARM link itself: `link`.
 - No `pdlang.fmaf.cr` helper call on wasm32: `fma` on the wasm32 row.
-- No fast-math (D113, C4): `fma` on every target, no fast-math flag or unsafe-fp attribute in the -O0 IR, none of
+- No fast-math: `fma` on every target, no fast-math flag or unsafe-fp attribute in the -O0 IR, none of
   reassoc / contract / afn / arcp / fast in the -O2 IR.
 - sweep.py's non-gating reports: its `# inexact rows` (a passing row with differing samples) is a FAIL of `exact`
   here. Two of the moved rows were in it, `f81_cp19` and `f83_da18`: their every sample is a NaN whose sign differs
   between hvcc's native build and pdlang's renders (and hvcc's emcc build), so sweep.py counted them differing and its SNR was inf; both are
-  `exact` (C1's NaN rule). Three were rows of `pow~` with a constant exponent, `pw03_k_frac`, `pw08_neg_base` and
+  `exact` (the NaN rule). Three were rows of `pow~` with a constant exponent, `pw03_k_frac`, `pw08_neg_base` and
   `pw20_ctl_symbol` (174.09 to 171.85 dB vs hvcc's gcc build): hvcc's C calls libm `powf` on every sample, while
   LLVM folds pdlang's `pow` by 0.5 into `sqrt` and by 2 into a multiply, which glibc's `powf` parts from by an ulp
   on 16 to 37 samples. They take `snr` at their measure (`deviations.tsv`, libm), pw03 and pw08 a `WASM_GOLDEN`
   argument (wasm's `powf` equals the folded `sqrt` there). Its `nonfinite` count: `exact`'s NaN rule is sweep.py's (a
   NaN sample equals any NaN sample, an infinity only itself); 125 of the rows' goldens hold non-finite samples.
 - `noise~`: sweep.py seeds hvcc with seed 1 and gives pdlang hvcc's seeds (`--noise-seed`); the suite builds pdlang
-  with its default seeds and writes those into hvcc's C (decision D120).
+  with its default seeds and writes those into hvcc's C.
 
 What the `fma` check reads: `tools/render.sh` writes each build's IR at -O0 and -O2 (`<row>.O0.ll`, `<row>.ll`,
 `-S -emit-llvm` with the row's flags) for a patch with an `fma` row (`FMA_PATCHES` in `derived.mk`, its `IR_FACTS`),
