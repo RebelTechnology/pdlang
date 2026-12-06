@@ -35,11 +35,11 @@ reads these too) and the OwlProgram / owl-patches `.pd` files (3, from a scratch
 | escapes `\$` / `\,` / `\;` / `\ ` / `\\` / other | 293 / 70 / 16 / 6 / 0 / 0 | 88 / 31 / 10 / 2 / 0 / 0 | `\ `: `test-extern_table`, `test-tabwrite_hv_table` |
 | `$0` in obj args / msg / array name | 62 / 1 / 1 | 8 / 1 / 1 | |
 | `$N` in obj args / msg / obj CLASS / restore / text | 66 / 37 / 6 / 54 / 64 | 46 / 30 / 2 / 29 / 47 | class: `libs/pd/poly.pd`, `control/abs/abs_float.pd` |
-| UNESCAPED `$1` | 2 | 1 | `judge-probes-cycle32/herr/e_dollar.pd` (an intended error probe) |
+| UNESCAPED `$1` | 2 | 1 | `clamp-line-probes/herr/e_dollar.pd` (an intended error probe) |
 | abstraction refs: local dir / `declare -path` | 306 / 5 | 119 / 5 | hvcc-tests alone: 79 local (`016-osc`, `t_delays*`, `gg_snapshot`, `abs/*`, …) |
 | refs that resolve into hvcc `libs/` (`pd`/`.`/`else`) | 2770 / 24 / 1 | 615 / 10 / 1 | hvcc implements `osc~`, `print`, `loadbang`, … as `libs/pd/*.pd` abstractions |
 | floats with an exponent | 50 | 31 | |
-| `inf` / `nan` TEXT | 7 | 7 | the B34 refusal rows `ctlbinop-cycle40/herr/e06`–`e12` |
+| `inf` / `nan` TEXT | 7 | 7 | the B34 refusal rows `ctlbinop/herr/e06`–`e12` |
 | records spanning physical lines | 76 | 43 | |
 | CRLF files / tabs / non-ASCII / 2 records on one line / double spaces | 2 / 0 / 0 / 0 / 0 | | CRLF: `guerilla/016-osc.pd`, `guerilla/016_delay.pd` |
 | `expr` / `expr~` / `fexpr~` boxes | 76 / 79 / 0 | | `expr_inventory.txt`; no `$s`, tables, `$x`/`$y`, `?:`, exponent or hex literals |
@@ -84,7 +84,7 @@ The tokenizer implements Pd's own `binbuf_text` [P1] plus the dollar / separator
 
 `files=764 records=18035 tokens=133232 (semis=18035) panics=0 py_lex_mismatch=0`: every file tokenizes; records / atoms /
 semis / commas equal, per file, an independent Python port of `binbuf_text` (`inventory.py`). Lexical diagnostics: 2, both
-`unescaped-dollar` warnings in `judge-probes-cycle32/herr/e_dollar.pd` (3:22, 4:21) — a deliberately malformed probe (its
+`unescaped-dollar` warnings in `clamp-line-probes/herr/e_dollar.pd` (3:22, 4:21) — a deliberately malformed probe (its
 corpus-errors row expects pdlang to refuse it). No file is otherwise malformed at the lexical level. Unit tests: 21, one per
 token class and per escape (`unit_tests.log`).
 
@@ -362,7 +362,7 @@ predicted); `ci/run.sh full` EXIT 0 on the merge code.
 **`print` left `DOLLAR_HELD` (B56 first half).** A `print` box's args are resolved like any `#X obj` arg ([D2] of
 `5d0d5ee1:harness/testdata/abstractions2-cycle49/hvcc_quotes.txt`: class AND args go through `__resolve_object_args`), so its RAW first token, the
 label control.rs reads (`print_label`), is hvcc's: `print a\$0` at the root -> `a1001`, `print a\$1` -> `a0`
-(measured by hvcc, `ctlstrict-cycle48/logs/labels_hvcc.log`), and in an abstraction instance `a<its $0>` (probe q49c:
+(measured by hvcc, `ctlstrict/logs/labels_hvcc.log`), and in an abstraction instance `a<its $0>` (probe q49c:
 two instances print `a1003` / `a1005`, = hvcc's counter after `loadbang` (+1) and each instance's own `print` (+1)). The
 delay-line names stay held (what hvcc names that table: not measured). Row `herr39_e04_print_label_dollar` is retired:
 its patch, copied with a golden (`probes/e04c49_print_label_dollar0`), MATCHES (`1001-x: bang`).
@@ -416,7 +416,7 @@ number (`844c83ab:harness/testdata/tables-cycle50/hvcc_quotes.txt` [P3] [P5]) �
 
 ### 2.14 S5: signal sub-patches (cycle 62, B72 = B-OP3 S5, as built and measured)
 
-Quotes: `harness/testdata/sigsub-cycle62/hvcc_quotes.txt` [P1]–[V15]; hvcc's generated C: `hvcc_gen_C.txt`.
+Quotes: `harness/testdata/sigsub/hvcc_quotes.txt` [P1]–[V15]; hvcc's generated C: `hvcc_gen_C.txt`.
 
 * **What hvcc does.** pd2hv gives every canvas its own ordinal counter and the whole sub-canvas ONE ordinal in its parent
   [P1] [P2]; `inlet` + `inlet~` are x-ranked in one list, `outlet` + `outlet~` in another (stable sort) [P5]; only the
@@ -456,7 +456,7 @@ Quotes: `harness/testdata/sigsub-cycle62/hvcc_quotes.txt` [P1]–[V15]; hvcc's g
 
 ### 2.15 FascinationMachine step 1: graph-on-parent in an abstraction, `$N` classes (cycle 65, B-OP5, as built and measured)
 
-Quotes: `harness/testdata/fm1-cycle65/hvcc_quotes.txt` [G1]–[D8] (quotes.py, stale 0). Census: `census.txt` (census.py:
+Quotes: `harness/testdata/fm1/hvcc_quotes.txt` [G1]–[D8] (quotes.py, stale 0). Census: `census.txt` (census.py:
 static walk + one-box wrappers per abstraction instance shape + the top-level refusals).
 
 * **What hvcc does.** `#X coords` is `pass` in every canvas [G1] (graph-on-parent is display-only); a `#N canvas` inside
@@ -519,7 +519,7 @@ Quotes: `5d0d5ee1:harness/testdata/fm2-cycle66/hvcc_quotes.txt` [O1]-[Y3] (quote
   in a sub-patch), p66d (two abstraction instances, `$0` tables), p66e (cross-coupled pingpong), p66f (delread~ in a
   sub-patch) + the retired row r62_04 PASS, aN / aW inf; n66 (wrong golden) rejected (`logs/probes_run3.log`).
   compare-bin vs debug `d34296d`: corpus 2436 / 0 differing, master's corpus-errors 1092 identical / 0 differing / 6
-  emits = r62_04 rc 15 -> 0 (predicted), negative 336 / 0; rc scan 0 of 293. Unit tests `lower::fm2_cycle66_tests` (5).
+  emits = r62_04 rc 15 -> 0 (predicted), negative 336 / 0; rc scan 0 of 293. Unit tests `lower::fm2_tests` (5).
   FascinationMachine (`ci/run.sh fm`): I, II, III move past `delwrite~` / `vd~` to a host-parameter receive in a patch
   with control <-> signal edges (B60 step 3); V stops at `s~` in `birds`; IV unchanged (tonic, arrays). Still 0 of 5.
 * **Left.** `s~` / `r~` (and throw~ / catch~ / tab*~) inside a signal sub-patch: the same `HvGraphs` model applies
@@ -529,7 +529,7 @@ Quotes: `5d0d5ee1:harness/testdata/fm2-cycle66/hvcc_quotes.txt` [O1]-[Y3] (quote
 
 ### 2.17 FascinationMachine step 9: root `#X array` graphs in a patch with a user abstraction (cycle 73, B-OP5, as built and measured)
 
-Quotes: `harness/testdata/fm9-cycle73/hvcc_quotes.txt` (quotes.py, 30 blocks, stale 0: [A1]-[A8] pd2hv, [B1]-[B7] hv2ir,
+Quotes: `harness/testdata/fm9/hvcc_quotes.txt` (quotes.py, 30 blocks, stale 0: [A1]-[A8] pd2hv, [B1]-[B7] hv2ir,
 [C1]-[C5] the C, [S1]-[S4] a `set NAME`, [F1]-[F6] the corpus).
 
 * **What hvcc does.** A `#N canvas` inside a canvas is a sub-graph, ONE object (one ordinal) of its parent, whatever its
@@ -724,7 +724,7 @@ own `connect-range` diagnostic no longer refuses it in these modes. A patch with
 
 **hvcc mode = hvcc refuses.** `PdGraph.add_parsed_connection` catches the error and calls `add_error("There was an error while
 connecting two objects ...")` (pd2hv), or hv2ir reports `connects to out-of-range let`; either fails the compile (measured on every
-probe: `crates/pdlang-front/testdata/badconn-cycle166/runs/hvcc_verdict*.txt`). The refusals go to `LoadInfo::hvcc_refusals` and
+probe: `crates/pdlang-front/testdata/badconn/runs/hvcc_verdict*.txt`). The refusals go to `LoadInfo::hvcc_refusals` and
 `compile::build` raises them only after the check and the lowering pass, so a patch some other diagnostic refused before keeps that
 diagnostic (`dac~ (object 1) has 2 inlet(s) but ...`, every `harness/corpus-errors.txt` text). An outlet / inlet of an hvcc library
 abstraction is checked against hvcc's own file (`libs/pd/<class>.pd`'s lets, the generated `HVCC_LIB_LETS`): hvcc's `list` has 3
@@ -829,7 +829,7 @@ files of the other corpora into scratch first. Measured (2026-12-01, the commit 
 
 | Corpus | Files | Connections | Invalid endpoints |
 |---|---|---|---|
-| this repository's `.pd` files | 8321 | 65410 | 8, in 7 files: the 6 deliberate bad-connection probes of `crates/pdlang-front/testdata/badconn-cycle166/` (`pbh_comment`, `pbcabs_half`, `pbc_box`, `pbc_boxsrc`, `pbc_j165c`, `pbc_sub`) and `crates/pdlang-control/testdata/pdpipe-cycle108/probes/p1_bang_2slot.pd` (2: it connects its last box, box 7, as box 8; Pd drops both: "connection failed") |
+| this repository's `.pd` files | 8321 | 65410 | 8, in 7 files: the 6 deliberate bad-connection probes of `crates/pdlang-front/testdata/badconn/` (`pbh_comment`, `pbcabs_half`, `pbc_box`, `pbc_boxsrc`, `pbc_j165c`, `pbc_sub`) and `crates/pdlang-control/testdata/pdpipe/probes/p1_bang_2slot.pd` (2: it connects its last box, box 7, as box 8; Pd drops both: "connection failed") |
 | Pd 0.56-5's tree (`sh harness/pd_src.sh`: 348 in `doc/`, 26 in `extra/`; 571 `#X scalar`, 140 `#X declare`, 49 `#N struct`, 2 `#X xlabel` / `ylabel`) | 377 | 15599 | 0 |
 | cyclone + ELSE (`pd-libs`; 588 `#X declare`, 75 `#X f`, 29 `#X scalar`) | 1793 | 94739 | 0 |
 | the OWL patch library (`$PDLANG_PLIB_SRC`) | 120 | 15586 | 0 |
@@ -962,7 +962,7 @@ table.
   and comma operator. The 47 function names with their arity; more than 100 variables (hvcc's `MAX_EXPR_ARGS`) refused.
   Unit tests (`expr::tests`): every adjacent level pair of both profiles, associativity, `a < b <= c` per profile, every
   function and its arity error, every error class with its position, and all 155 corpus boxes
-  (`crates/pdlang-front/testdata/ctlexpr-cycle136/expr_boxes.txt`: 76 `expr`, 79 `expr~`) parse.
+  (`crates/pdlang-front/testdata/ctlexpr/expr_boxes.txt`: 76 `expr`, 79 `expr~`) parse.
 * **Control `expr`, hvcc mode** (`crates/pdlang-front/src/expr/cfold.rs`, `crates/pdlang-control/src/control/ctlexpr.rs`): hvcc compiles the box as ONE C++
   expression returning `float` [H24], so the compile-time fold reproduces C's typing: `int` / `float` / `double` values,
   the usual arithmetic conversions, integer `/` and `%`, `int`-valued comparisons and logic, short-circuit `&&` / `||`,
@@ -972,7 +972,7 @@ table.
   0..31), an int-only operator on a float (hvcc's C build fails), `fmaxf` / `fminf` of a +0 / -0 pair, `copysign` from a
   NaN, and a NaN result a receiver could observe (only another `expr`, a comparison / `&&` / `||` binop or a `__var`
   passing on to one may receive it; hvcc's own native and emcc builds print `-nan` / `nan` differently on 4 of hvcc's 7
-  NaN vectors: `crates/pdlang-front/testdata/ctlexpr-cycle136/nan_signs.txt`). Inlets and outlets as pd2hv: the inlet count is the
+  NaN vectors: `crates/pdlang-front/testdata/ctlexpr/nan_signs.txt`). Inlets and outlets as pd2hv: the inlet count is the
   largest variable (at least 1), a `\;` box is split into one object per expression in REVERSED order (outlet j carries
   expression n-1-j; the split objects fire j = 0, 1, ...), `cExpr_onMessage`'s inlet rules. Only the static loadbang
   instant folds an `expr`: one reached from a `del` dispatch, on the timed schedule or in a patch only the run-time

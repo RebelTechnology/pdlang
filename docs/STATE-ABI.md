@@ -1162,7 +1162,7 @@ int32_t pdlang_send(void *ctx, int32_t receiver, double delay_ms,
 ```
 
 hvcc's `hv_sendMessageToReceiver(c, hash, delayMs, m)` for a message of `n` floats (quotes:
-`crates/pdlang-codegen/testdata/midiin-cycle54/hvcc_quotes.txt` [Q1]-[Q7]), addressed by the receiver's index in `pdlang_param_info`'s
+`crates/pdlang-codegen/testdata/midiin/hvcc_quotes.txt` [Q1]-[Q7]), addressed by the receiver's index in `pdlang_param_info`'s
 table instead of hvcc's hash (docs/DESIGN-host-abi.md sections 4, 5 and 9). The hash-addressed, float-only
 `pdlang_send_message` of ABI 1 is no ABI symbol: no module exports it, and `include/pdlang.h` keeps only a source-compatibility
 `static inline` wrapper of that name over `pdlang_send` that takes the INDEX and up to `PDLANG_SEND_MESSAGE_MAX` (16)
@@ -1261,8 +1261,8 @@ dispatch targets (the loadbang + `__hv_notein`), `pdlang_ctx_size()` = **8304** 
 P = 4). hvcc mode (cycle 121) adds `q_free` as the block's last word; libpd / pdlang mode
 (cycle 122) keep their block size (`q_free` and `q_hint` reuse two words); the 256 host nodes are still reserved in N
 and `q_hcnt` still bounds them (the
-257th pending send returns 0; unit tests `hvqueue_cycle121_tests::host_limit_and_pool_reuse` and
-`pdqueue_cycle122_tests::host_limit_and_pool_reuse`). libpd / pdlang mode's direct insert is `pdlang_q_ins` at Pd's
+257th pending send returns 0; unit tests `hvqueue_tests::host_limit_and_pool_reuse` and
+`pdqueue_tests::host_limit_and_pool_reuse`). libpd / pdlang mode's direct insert is `pdlang_q_ins` at Pd's
 time `A + 14112 * max(0, delay_ms)`; the limits (1-4 floats or a bang, 256 pending, the host receivers) are unchanged.
 pdlang mode (cycle 123) inserts at the sample-clock time `A + units(max((float)delay_ms, 0) * per)` ("libpd mode: the
 run-time queue" below, its pdlang-mode item; cycle 135: `units(max((float)delay_ms, 0))`, the exact ms); the API and its
@@ -1285,7 +1285,7 @@ order). A host `line~` ramp starts at its offset (`control::PdLine::msg_mid`: fr
 target at the end of its `nticks`-th tick); a `line~` message delivered at a tick start keeps rule L. So with offsets
 of zero on tick-aligned buffers pdlang mode's timing is libpd mode's: a host that wants libpd's timing passes, as each
 message's offset, libpd mode's delivery sample relative to the buffer (the start of the tick that holds the message's
-time). Unit tests `pdsample_cycle124_tests` (cycle 129: host offsets k = 0, 1, 63, 64, 100 of a 256-sample buffer,
+time). Unit tests `pdsample_tests` (cycle 129: host offsets k = 0, 1, 63, 64, 100 of a 256-sample buffer,
 `del`, `metro` over 1100 periods, `pipe`, `line`, `timer`, the static schedule, what a host body schedules, the
 `line~` ramp; 48 and 44.1 kHz, every host block size 256 / 64 / 37 / 1). libpd mode keeps Pd's rule: `A` is the last
 tick end and delivery is at tick starts (a message at k lands at the start of the tick holding `A + k`). hvcc mode:
@@ -1320,7 +1320,7 @@ saying so (stderr only; the bytes are the same without it).
 Probes with hvcc's own traces and audio: the `hvfpar-p93*-hvcc` rows of `tests/cases/hvfpar.mk` (11 rows); 11 of the 16 OWL library patches that had
 this receive as their only run-time-queue blocker now MATCH hvcc (`35ea9b65:harness/evidence/hostr-cycle93/plib/`).
 
-**Receives that HAVE an in-patch sender (cycle 94, B102).** hvcc's receiver switch ignores senders (quotes `hostr-cycle93`
+**Receives that HAVE an in-patch sender (cycle 94, B102).** hvcc's receiver switch ignores senders (quotes `hostr`
 HR04 HR10 HR13), so a host message to `r NAME` reaches it although an `s NAME` or a `;` part of the patch also sends to it:
 judge 93's j93e (`loadbang -> 4 -> s hostM`, `r hostM -> print P`, a host 2 to `hostM`) prints `P: 4`, `P: 2` in hvcc and printed
 only `P: 4` in pdlang before cycle 94, with the host call reporting success. Now every exposed connected `r` (plain name,
@@ -1356,7 +1356,7 @@ void pdlang_host_send(void *ctx, int32_t send, uint32_t ts_samples, const pdlang
 ```
 
 hvcc's send hook (`hv_setSendHook`, `HvSendHook_t(context, sendName, sendHash, msg)`; quotes:
-`crates/pdlang-codegen/testdata/midiout-cycle55/hvcc_quotes.txt` [G1] [G4] [G5]) for the EXTERN sends of the MIDI output objects. Like
+`crates/pdlang-codegen/testdata/midiout/hvcc_quotes.txt` [G1] [G4] [G5]) for the EXTERN sends of the MIDI output objects. Like
 `pdlang_host_print` it is an import the host defines (native: the host object; wasm32: the shim, linked by wasi-sdk;
 thumbv7em: the firmware).
 
@@ -1478,7 +1478,7 @@ typedef struct {
 int32_t pdlang_param_info(int32_t index, pdlang_param_info_t *info);  /* returns the entry count */
 ```
 
-hvcc's `hv_getParameterInfo(c, index, info)` (quotes: `crates/pdlang-codegen/testdata/hvparam-cycle58/hvcc_quotes.txt` [G4] [H1] [H5])
+hvcc's `hv_getParameterInfo(c, index, info)` (quotes: `crates/pdlang-codegen/testdata/hvparam/hvcc_quotes.txt` [G4] [H1] [H5])
 extended: the first six fields are `HvParameterInfo`'s, in its order; `raw` and `vtype` are added (hvcc keeps them only in its IR
 json / generator metadata). Defined by every ctx module (never by the render ABI); a patch has entries when it has an
 extern receive or send of the parameter path, a host receiver (type 4) or a MIDI output or `--host-send` send (type 5);
@@ -1857,7 +1857,7 @@ control plan is the cycle-35 static schedule with at least one `del` dispatch (D
   `ctl_sts[ev] <= now`. Cycle 135: `s = s(parent) + units(max(ms, 0))` (the exact ms, compile-time constants) and the
   tick start `64 * n`, `n` the tick holding `s` on Pd's binary32 tick (`control::SClockTick::holding`: two i64
   divisions per rank in `pdlang_init`). The ctx is hvcc mode's size (2 x D words for 4g / 4h). `line~` keeps rule L (Pd's block
-  ramp). Unit test `pdsample_cycle124_tests::static_schedule_at_its_tick_start`.
+  ramp). Unit test `pdsample_tests::static_schedule_at_its_tick_start`.
 
 ## libpd mode (`-fcompat=libpd`): the run-time queue on Pd's 64-sample tick (cycle 106, B105 step 3 part 2)
 
@@ -1889,7 +1889,7 @@ with `-fcompat=libpd` (`QueuePlan::pd`) changes; hvcc mode keeps the 4r layout a
   is still pending and its `s' <= s` (every node before it is then `<= s` too), else at the head: K messages at one
   time cost O(K), not O(K^2). `pdlang_q_unlink(block, k)` walks from the head to `k`, unlinks it, pushes it on the
   free list and drops `q_hint` when it is `k`; it serves a delay's `stop` / retrigger, a flushed node after its body
-  and the dispatched node. Both are `noinline` (as in hvcc mode). Unit tests `pdqueue_cycle122_tests` (JIT against
+  and the dispatched node. Both are `noinline` (as in hvcc mode). Unit tests `pdqueue_tests` (JIT against
   `QueuePlan::run_host` in both pd modes). Measured: `35ea9b65:harness/evidence/pdqueue-cycle122/RESULTS.md`.
 - **Scheduling.** A delay's message is set at `s = cur + 14112 * (double) ms` (Pd's `clock_delay`, never truncated);
   a host message (`pdlang_send`) and an `env~` / `snapshot~` message at `s = A` (+ `14112 * ms` for a host
