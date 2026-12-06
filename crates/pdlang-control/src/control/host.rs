@@ -638,16 +638,19 @@ fn msg_box_sends(p: &Patch, n: &super::Node) -> bool {
 }
 
 fn msg_box_sends_in(p: &Patch, n: &super::Node, seen: &mut HashSet<usize>) -> bool {
-    if p.compat.follows_pd() && host_opts().host_gui {
-        let listed = gui_table_pending()
-            || listed_gui_boxes()
-                .iter()
-                .any(|b| b.cls == "msg" && b.node == Some(n.index));
-        if listed {
-            return true;
-        }
+    if p.compat.follows_pd() && (gui_table_pending() || clickable_msg_box(n.index)) {
+        return true;
     }
     node_fed(p, n.index, seen)
+}
+
+/// `-fhost-gui`: is node `node` a message box of the box table the host can click (`pdlang_box_click`)? Never without
+/// the flag or before the lowering set the table.
+pub(crate) fn clickable_msg_box(node: usize) -> bool {
+    host_opts().host_gui
+        && listed_gui_boxes()
+            .iter()
+            .any(|b| b.cls == "msg" && b.node == Some(node))
 }
 
 /// The `--host-send` names `names` that no send of `p` uses (a fed plain send, an extern send, a `;` part of a box that

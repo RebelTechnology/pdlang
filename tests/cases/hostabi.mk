@@ -260,3 +260,13 @@ phab_hsmsgu-libpd phab_hsmsgu-pdlang: golden/libpd/phab_hsmsgu.out
 HOST_SEND.phab_hsmsgf := x
 phab_hsmsgf-libpd phab_hsmsgf-pdlang: golden/libpd/phab_hsmsgf.out
 	exact $@ $^
+
+# `--host-send=x -fhost-gui` and a box nothing feeds that the host clicks (`click 2` twice, phab_hsgui.gui): the tone
+# beside `[0 \; x 1 \; x 2(` into `[print L]`, and `[r x] -> [print X]`. Each click runs the box as Pd's
+# `message_click` does: `L: 0`, then each `;` part to `x` in order, a `send 0x<hash>:` trace line before its print
+# (`1`, `2`), as libpd's GUI oracle binds x (oracle/libpd_gui.c --sends). Pd modes only, as phab_hsend.
+HOST_SEND.phab_hsgui := x
+HOST_GUI.phab_hsgui := 1
+phab_hsgui-libpd phab_hsgui-pdlang: golden/libpd-gui/phab_hsgui.out
+	exact $@ $^
+	trace $@ $^
