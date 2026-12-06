@@ -1156,7 +1156,7 @@ impl ControlPlan {
         {
             // A table the control layer writes at run time is refused here, naming the reader: this route holds no
             // cells for it. Only the run-time queue does, for a table control `tabwrite` boxes alone write
-            // (`bq_hv_mtab_init`), which lower's `tabread~` / `tabread4~` then read: when another box of the patch
+            // (`bq_hv_mtab_init`), which lower's `tabread~` / `tabread4~` / `tabosc4~` then read: when another box of the patch
             // needs the queue (a run-time-timed class this route refuses), that box's refusal is the route's, so
             // the patch reaches the queue whatever the boxes' order (lower refuses the reader if no cells hold it).
             // When no box needs it, this refusal is the static route's, and `build_static_family` takes the patch to
@@ -1168,8 +1168,7 @@ impl ControlPlan {
             };
             if let Some(Arg::Sym(t)) = n.args.first() {
                 let names_t = |w: &Node| w.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == t));
-                let tabwrite_only = n.name != "tabosc4~"
-                    && patch.nodes.iter().all(|w| {
+                let tabwrite_only = patch.nodes.iter().all(|w| {
                         w.kind != NodeKind::Object
                             || !matches!(w.name.as_str(), "tabwrite" | "array" | "soundfiler")
                             || !names_t(w)
@@ -3089,9 +3088,9 @@ fn hv_bang_entry(patch: &Patch) -> bool {
         && check_lowered_classes_opts(patch, true).is_ok()
 }
 
-/// hvcc mode, a patch with a `tabread~` / `tabread4~` whose table at least one control `tabwrite` writes and no
-/// other writer (`array`, `soundfiler`) names, and whose every class pdlang lowers on the ctx ABI: the run-time-queue
-/// entry of [`ControlPlan::build_static_family`] for a table the static schedule holds no cells for.
+/// hvcc mode, a patch with a `tabread~` / `tabread4~` / `tabosc4~` whose table at least one control `tabwrite` writes
+/// and no other writer (`array`, `soundfiler`) names, and whose every class pdlang lowers on the ctx ABI: the
+/// run-time-queue entry of [`ControlPlan::build_static_family`] for a table the static schedule holds no cells for.
 fn hv_mtab_entry(patch: &Patch) -> bool {
     let tabwrite_only = |t: &str| {
         let writers: Vec<&Node> = patch
@@ -3108,7 +3107,7 @@ fn hv_mtab_entry(patch: &Patch) -> bool {
     !patch.compat.follows_pd()
         && patch.nodes.iter().any(|n| {
             n.kind == NodeKind::Object
-                && matches!(n.name.as_str(), "tabread~" | "tabread4~")
+                && matches!(n.name.as_str(), "tabread~" | "tabread4~" | "tabosc4~")
                 && matches!(n.args.first(), Some(Arg::Sym(t)) if tabwrite_only(t))
         })
         && check_lowered_classes_opts(patch, true).is_ok()

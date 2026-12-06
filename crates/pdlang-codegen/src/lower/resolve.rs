@@ -1871,7 +1871,7 @@ fn resolve_hv_tabread(
     // One constant global per table (`table_global` keys it by name), apart from any pd-mode name; a cell table keeps
     // its own name, the key `mtab_buf` finds its cells by.
     let gname = match src.args.first() {
-        Some(pdparse::Arg::Sym(s)) if cells && src.name != "tabosc4~" => s.clone(),
+        Some(pdparse::Arg::Sym(s)) if cells => s.clone(),
         Some(pdparse::Arg::Sym(s)) => format!("hv.{}", s),
         _ => String::new(),
     };
