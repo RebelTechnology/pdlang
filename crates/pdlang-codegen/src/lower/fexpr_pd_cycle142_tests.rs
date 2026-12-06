@@ -216,8 +216,9 @@ fn pd_mode_refusals_name_their_cause() {
             ("\\$y1[0]", s::FEXPR_PD_INDEX_RANGE),
             ("\\$y1[-65]", s::FEXPR_PD_INDEX_RANGE),
             ("\\$x1 + \\$y2", s::FEXPR_PD_Y_RANGE),
-            ("\\$x1 + \\$f2", s::FEXPR_PD_CONTROL_INLET),
-            ("\\$x1 + \\$i2", s::FEXPR_PD_CONTROL_INLET),
+            // A `$f` / `$i` whose number the box also reads as `$x` / `$y` (an unfed one alone reads 0: below).
+            ("\\$x1 + \\$f2 * \\$x2", s::FEXPR_PD_CONTROL_INLET),
+            ("\\$x1 + \\$i2 + \\$y2", s::FEXPR_PD_CONTROL_INLET),
             ("\\$v1", pdlang_front::expr::FEXPR_NO_V),
         ];
         for (body, want) in cases {
@@ -225,18 +226,75 @@ fn pd_mode_refusals_name_their_cause() {
             assert!(e.contains(want), "{:?} {}: {}", mode, body, e);
             assert!(e.contains("`fexpr~` (node 2)"), "{}", e);
         }
-        // A message into an inlet (a float, or a method such as `clear`).
-        for msg in ["4", "clear"] {
+        // A message into an inlet: a method such as `clear`, a bang, or a float into an inlet that also takes a
+        // signal (a float alone is the inlet's value: sigexpr/inlets_tests.rs).
+        for (msg, sig) in [("clear", false), ("bang", false), ("4", true)] {
             let p = from_text(
                 &format!(
-                    "#N canvas 0 0 900 700 10;\n#X msg 20 20 {};\n#X obj 20 100 fexpr~ \\$x1 * 2;\n\
-                     #X obj 20 200 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
-                    msg
+                    "#N canvas 0 0 900 700 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 {};\n\
+                     #X obj 20 100 fexpr~ \\$x1 * 2;\n#X obj 20 200 dac~;\n#X obj 120 20 osc~ 3;\n\
+                     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n{}",
+                    msg,
+                    if sig { "#X connect 4 0 2 0;\n" } else { "" }
                 ),
                 mode,
             );
             let e = refusal(&p);
-            assert!(e.contains(s::FEXPR_PD_MESSAGE_REFUSAL), "{:?}: {}", mode, e);
+            assert!(
+                e.contains(s::FEXPR_PD_MESSAGE_REFUSAL),
+                "{:?} {}: {}",
+                mode,
+                msg,
+                e
+            );
         }
+        // A signal into a `$f` / `$i` inlet (Pd does not connect it), or a symbol message into one.
+        for (body, src) in [("\\$x1 + \\$f2", "osc~ 3"), ("\\$x1 + \\$i2", "msg set")] {
+            let p = from_text(
+                &format!(
+                    "#N canvas 0 0 900 700 10;\n#X obj 20 20 loadbang;\n#X obj 120 20 {};\n\
+                     #X obj 20 100 fexpr~ {};\n#X obj 20 200 dac~;\n\
+                     #X connect 0 0 1 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n",
+                    src, body
+                ),
+                mode,
+            );
+            let e = refusal(&p);
+            let want = if src.starts_with("msg") {
+                s::FEXPR_PD_MESSAGE_REFUSAL
+            } else {
+                s::FEXPR_PD_CONTROL_INLET
+            };
+            assert!(e.contains(want), "{:?} {}: {}", mode, body, e);
+        }
+    }
+}
+
+/// `loadbang -> msg V -> inlet 1` of `fexpr~ BODY`, the counter into inlet 0, outlet 0 into `dac~` left.
+fn fed(body: &str, v: &str, mode: CompatMode) -> Patch {
+    from_text(
+        &format!(
+            "#N canvas 0 0 900 700 10;\n#X obj 20 20 fexpr~ \\$y1 + 1;\n#X obj 120 20 loadbang;\n\
+             #X msg 120 50 {};\n#X obj 20 100 fexpr~ {};\n#X obj 20 200 dac~;\n\
+             #X connect 0 0 3 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 1;\n#X connect 3 0 4 0;\n",
+            v, body
+        ),
+        mode,
+    )
+}
+
+#[test]
+fn f_and_i_inlets_read_the_float_sent_and_zero_unfed() {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        // Unfed: `$f2` / `$i3` read 0 (the box has 3 inlets).
+        let (l, _) = render(&patch("\\$x1 + \\$f2 + \\$i3", false, false, mode));
+        assert_eq!(&l[..3], &[c(0), c(1), c(2)], "{:?}", mode);
+        // `$f2` is the float; `$i2` its truncation toward zero, typed int: `-2 / 2` is a long division.
+        let (l, _) = render(&fed("\\$x1 * \\$f2", "2.5", mode));
+        assert_eq!(l[100], c(100) * 2.5, "{:?}", mode);
+        let (l, _) = render(&fed("\\$x1 + \\$i2 / 2", "-2.6", mode));
+        assert_eq!(l[7], c(7) - 1.0, "{:?}", mode);
+        let (l, _) = render(&fed("\\$x1 + \\$i2 / 2", "3.7", mode));
+        assert_eq!(l[7], c(7) + 1.0, "{:?}", mode);
     }
 }

@@ -1,0 +1,11 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 r m;
+#X obj 200 20 r n;
+#X obj 20 80 fexpr~ $x1 * 2 + $x2;
+#X obj 300 80 fexpr~ $x1 + $y1 * 0.5;
+#X obj 20 140 dac~;
+#X connect 0 0 2 0;
+#X connect 1 0 2 1;
+#X connect 1 0 3 0;
+#X connect 2 0 4 0;
+#X connect 3 0 4 1;

@@ -92,6 +92,107 @@ fn hvcc_mode_and_a_scalar_f_are_unchanged() {
     }
 }
 
+/// The `sig~` nodes `q` has in front of inlets of node 1 (inlet, the `sig~`), checking each takes the message edges
+/// that went into that inlet and is listed in `tabosc_scalar_sigs`.
+fn sigs_into(p: &Patch, q: &Patch) -> Vec<usize> {
+    let mut out = Vec::new();
+    for e in q.edges.iter().filter(|e| e.dst_node == 1) {
+        let s = q.node(e.src_node).expect("source");
+        if s.name != "sig~" || p.node(e.src_node).is_some() {
+            continue;
+        }
+        assert!(q.tabosc_scalar_sigs.contains(&s.index));
+        let before: Vec<usize> = p
+            .edges
+            .iter()
+            .filter(|x| x.dst_node == 1 && x.dst_inlet == e.dst_inlet)
+            .map(|x| x.src_node)
+            .collect();
+        let now: Vec<usize> = q
+            .edges
+            .iter()
+            .filter(|x| x.dst_node == s.index)
+            .map(|x| x.src_node)
+            .collect();
+        assert_eq!(before, now, "inlet {}", e.dst_inlet);
+        out.push(e.dst_inlet);
+    }
+    out.sort_unstable();
+    out
+}
+
+#[test]
+fn fexpr_f_i_and_x_inlets_fed_floats_get_a_sig_and_keep_their_text() {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for (b, want) in [
+            ("fexpr~ \\$x1 * \\$f2 + \\$i3", vec![1usize, 2]),
+            ("fexpr~ \\$x1 + \\$x2 - \\$y1 * 0.5", vec![1]),
+            ("fexpr~ \\$x1 * \\$f3", vec![2]),
+        ] {
+            let p = patch(b, mode);
+            let q = pd_sig_expr_inlets(&p);
+            assert_eq!(sigs_into(&p, &q), want, "{:?} {}", mode, b);
+            assert_eq!(text_of(&q, 1), text_of(&p, 1), "{}", b);
+        }
+        // A float into the main inlet (nothing else there).
+        let p = parsed(
+            "#N canvas 0 0 450 300 12;\n#X msg 10 10 0.5;\n#X obj 10 40 fexpr~ \\$x1 + \\$y1 * 0.5;\n\
+             #X obj 10 70 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+            mode,
+        );
+        assert_eq!(sigs_into(&p, &pd_sig_expr_inlets(&p)), vec![0]);
+    }
+}
+
+#[test]
+fn fexpr_boxes_kept_as_they_are() {
+    // Each box below keeps its nodes, edges and text (the `fexpr~` checks then refuse it).
+    let same = |p: &Patch, b: &str| {
+        let q = pd_sig_expr_inlets(p);
+        assert_eq!(
+            (q.nodes.len(), q.edges.len()),
+            (p.nodes.len(), p.edges.len()),
+            "{}",
+            b
+        );
+        assert_eq!(text_of(&q, 1), text_of(p, 1), "{}", b);
+    };
+    // A `$f` / `$i` whose number the box also reads as `$x` / `$y`; hvcc mode.
+    for b in [
+        "fexpr~ \\$x1 + \\$f2 * \\$x2",
+        "fexpr~ \\$x1 + \\$i2 + \\$y2",
+    ] {
+        same(&patch(b, CompatMode::Libpd), b);
+    }
+    same(
+        &patch("fexpr~ \\$x1 * \\$f2 + \\$i3", CompatMode::Hvcc),
+        "hvcc",
+    );
+    // A `$f` inlet a non-float message or a signal reaches.
+    for (src, b) in [
+        ("msg clear", "fexpr~ \\$x1 * \\$f2"),
+        ("osc~ 2", "fexpr~ \\$x1 * \\$f2"),
+        ("osc~ 2", "fexpr~ \\$x1 * \\$i2"),
+    ] {
+        let p = parsed(
+            &format!(
+                "#N canvas 0 0 450 300 12;\n#X obj 10 10 osc~ 1;\n#X obj 10 40 {};\n#X obj 10 70 dac~;\n\
+                 #X obj 100 10 {};\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 1 1;\n",
+                b, src
+            ),
+            CompatMode::Libpd,
+        );
+        same(&p, src);
+    }
+    // An `$x` inlet that takes a signal and a float gets no `sig~` (the `fexpr~` check refuses the message).
+    let p = parsed(
+        "#N canvas 0 0 450 300 12;\n#X obj 10 10 osc~ 1;\n#X obj 10 40 fexpr~ \\$x1 * 2;\n#X obj 10 70 dac~;\n\
+         #X msg 100 10 0.5;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 1 0;\n",
+        CompatMode::Libpd,
+    );
+    same(&p, "signal and float");
+}
+
 #[test]
 fn f_to_v_spells_only_the_inlet_named() {
     assert_eq!(f_to_v("\\$f3+\\$f30*$f3", 3), "\\$v3+\\$f30*$v3");
