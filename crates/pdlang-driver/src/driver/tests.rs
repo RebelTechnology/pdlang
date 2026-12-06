@@ -4086,6 +4086,79 @@ fn host_send_an_unfed_send_is_no_use() {
     }
 }
 
+/// `--host-send` and a message box nothing feeds, in each mode: its `;` part to `x` never sends, so the name warns
+/// `unused-host-send` once and the IR equals the build without the flag; the same for an `[s x]` only such a box
+/// feeds (`[1( -> [s x]`). A box starting with `;` (`[; x 1(`) and one with a local part (`[0 \; x 1(`) both: hvcc
+/// mode reads the first as a local message `x 1`, so only the second has a `;` part there. In libpd / pdlang mode
+/// under `-fhost-gui` the host can click the box (`pdlang_box_click`), so its `;` part is a use and calls the hook.
+/// The fed forms are uses.
+#[test]
+fn host_send_a_message_box_counts_only_when_it_can_send() {
+    let d = Dir::new("hs_msgunfed");
+    let semi = hr_patch("#X msg 30 30 \\; x 1;\n", 1);
+    let local = hr_patch("#X msg 30 30 0 \\; x 1;\n", 1);
+    let chain = hr_patch(
+        "#X msg 30 30 1;\n#X obj 30 60 s x;\n#X connect 0 0 1 0;\n",
+        2,
+    );
+    let warn = "hr.pd: warning: --host-send 'x' is not used: no send of the patch has this name \
+                [-Wunused-host-send]"
+        .to_string();
+    for mode in ["-fcompat=pdlang", "-fcompat=libpd", "-fcompat=hvcc"] {
+        for text in [&semi, &local, &chain] {
+            let (rc, err, plain) = hr_ir(&d, text, &[mode]);
+            assert_eq!((rc, err.as_str()), (0, ""), "{}", mode);
+            let (rc, err, ir) = hr_ir(&d, text, &[mode, "--host-send=x"]);
+            assert_eq!(rc, 0, "{}", mode);
+            assert_eq!(joined(&err), vec![warn.clone()], "{}: {}", mode, text);
+            assert_eq!(ir, plain, "{}: the IR moved with the flag: {}", mode, text);
+        }
+    }
+    for mode in ["-fcompat=pdlang", "-fcompat=libpd"] {
+        let (rc, err, ir) = hr_ir(&d, &semi, &[mode, "--host-send=x", "-fhost-gui"]);
+        assert_eq!((rc, err.as_str()), (0, ""), "{}", mode);
+        assert!(
+            ir.contains("call void @pdlang_host_send("),
+            "{}: {}",
+            mode,
+            ir
+        );
+        assert!(ir.contains("c\"x\\00\""), "{}: the entry's name", mode);
+    }
+    // A message box a connection enters: its `;` part to `x`, and an `[s x]` it feeds, are uses (the hook is called,
+    // no warning): `[loadbang] -> [; x 1(` and `[loadbang] -> [1( -> [s x]` in every mode but the first in hvcc mode,
+    // where hvcc reads `[; x 1(` as the local message `x 1` (its `PdMessageObject` drops the empty part before the
+    // `;`), which sends to no name, so the name warns there.
+    let semi = hr_patch(
+        "#X obj 30 30 loadbang;\n#X msg 30 60 \\; x 1;\n#X connect 0 0 1 0;\n",
+        2,
+    );
+    let chain = hr_patch(
+        "#X obj 30 30 loadbang;\n#X msg 30 60 1;\n#X obj 30 90 s x;\n#X connect 0 0 1 0;\n\
+         #X connect 1 0 2 0;\n",
+        3,
+    );
+    for mode in ["-fcompat=pdlang", "-fcompat=libpd", "-fcompat=hvcc"] {
+        for text in [&semi, &chain] {
+            let (rc, err, ir) = hr_ir(&d, text, &[mode, "--host-send=x"]);
+            if mode == "-fcompat=hvcc" && text == &semi {
+                assert_eq!(rc, 0);
+                assert!(err.contains("[-Wunused-host-send]"), "{}", err);
+                assert!(!ir.contains("@pdlang_host_send("));
+                continue;
+            }
+            assert_eq!((rc, err.as_str()), (0, ""), "{}: {}", mode, text);
+            assert!(
+                ir.contains("call void @pdlang_host_send("),
+                "{}: {}",
+                mode,
+                ir
+            );
+            assert!(ir.contains("c\"x\\00\""), "{}: the entry's name", mode);
+        }
+    }
+}
+
 /// A patch on the host-parameter route only through `--host-send` (no extern box) whose control part meets the
 /// signal graph in a way the queue does not lower is refused with the coupling's cause, not a compiler panic.
 #[test]
