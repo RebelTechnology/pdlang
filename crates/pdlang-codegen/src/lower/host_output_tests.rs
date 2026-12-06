@@ -343,7 +343,7 @@ fn host_send_import_only_when_needed() {
     );
 }
 
-/// Cycle 89 (w2-midiout, B99 (a) + (c); quotes 35ea9b65:harness/evidence/midiout-cycle89/hvcc_quotes89.txt MO02 MO05 MO10): the
+/// The
 /// JIT's host output calls of `midiout` (a float, a list of 3 bytes, a bang; a port argument and a port inlet; a MIDI thru)
 /// and of a USER send of a LONGER list equal the reference machine's, for block partitions 1024 and 1,7,64,480,13; and the
 /// calls themselves are the ones each mode's rule names.

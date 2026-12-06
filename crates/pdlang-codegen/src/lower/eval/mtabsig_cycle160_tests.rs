@@ -193,7 +193,7 @@ fn refusal(text: &str, mode: pdparse::CompatMode) -> String {
     e.unwrap_or_else(|| panic!("lowered: {text}"))
 }
 
-/// DoD 2: every shape still not built over a table written at run time is refused, its text naming it.
+/// Every shape still not built over a table written at run time is refused, its text naming it.
 #[test]
 fn each_unbuilt_shape_keeps_its_refusal() {
     let sig = "#X obj 0 0 dac~;\n#X obj 0 0 sig~ 1;\n";

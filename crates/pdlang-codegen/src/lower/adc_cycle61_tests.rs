@@ -120,7 +120,7 @@ fn adc_ctx_exports_process_in_and_render_keeps_its_refusal() {
 
 #[test]
 fn adc_passthrough_bits_and_minus_zero() {
-    // L = in ch 0, R = in ch 1, through the dac~'s `x + 0.0` (-0.0 -> +0.0, [C2]); 3 blocks of 5.
+    // L = in ch 0, R = in ch 1, through the dac~'s `x + 0.0` (-0.0 -> +0.0); 3 blocks of 5.
     let v = |ch: usize, i: usize| {
         if i == 3 {
             -0.0

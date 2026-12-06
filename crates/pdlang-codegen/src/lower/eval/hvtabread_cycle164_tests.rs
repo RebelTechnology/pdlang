@@ -86,7 +86,7 @@ fn num(s: &str) -> f32 {
     s.parse::<f64>().unwrap() as f32
 }
 
-/// DoD 2: constant indices at every edge, both readers: the JIT equals hvcc's model bit for bit.
+/// Constant indices at every edge, both readers: the JIT equals hvcc's model bit for bit.
 #[test]
 fn hv_tabread_jit_equals_hvcc_model() {
     for x in IDX {

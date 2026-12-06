@@ -183,7 +183,7 @@ fn vd_zero_delay_inlet_passes_the_input() {
             "/testdata/forms-probes/probes/f82_d409.pd"
         ),
     ] {
-        // hvcc's rule (D112: pinned to -fcompat=hvcc; Pd's vd~ clamps the delay, pdvd_cycle117_tests)
+        // hvcc's rule (pinned to -fcompat=hvcc; Pd's vd~ clamps the delay, pdvd_cycle117_tests)
         let mut p = load(rel);
         p.compat = pdlang_front::pdparse::CompatMode::Hvcc;
         let (l, r) = render(&p, BS, BLOCKS);
@@ -244,7 +244,7 @@ fn vcf_zero_input_renders_silence() {
 /// (still refused, vc21): the drop inserts a `sig~ 0`, and the render equals the patch with a real `[sig~ 0]`.
 #[test]
 fn vcf_control_only_centre_is_the_zero_buffer() {
-    // hvcc's rule (D112: pinned to -fcompat=hvcc; Pd's vcf~ has no 1e-05 centre clamp, below)
+    // hvcc's rule (pinned to -fcompat=hvcc; Pd's vcf~ has no 1e-05 centre clamp, below)
     let mut p = load(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/testdata/delay-cycle86/probes/p86_vc01.pd"

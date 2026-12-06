@@ -95,7 +95,7 @@ fn num(s: &str) -> f32 {
     s.parse::<f64>().unwrap() as f32
 }
 
-/// DoD 2: constant indices (and onsets) at every branch edge, both objects, both pd modes: the JIT equals the model.
+/// Constant indices (and onsets) at every branch edge, both objects, both pd modes: the JIT equals the model.
 #[test]
 fn tabread_jit_equals_pd_model() {
     for mode in MODES {
@@ -145,7 +145,7 @@ fn pd_model_hand_values() {
     assert!((tabsig_ref(&[9.0, 0.0, 1.0, 0.0, 1.0], true, 2.0, 0.75) - 0.21875).abs() < 1e-6);
 }
 
-/// Wrong variants (DoD 2): each differs from the JIT on the constant indices, so `tabread_jit_equals_pd_model` would
+/// Wrong variants: each differs from the JIT on the constant indices, so `tabread_jit_equals_pd_model` would
 /// fail if the kernel were one of them.
 #[test]
 fn wrong_variants_differ_from_the_jit() {
@@ -266,7 +266,7 @@ fn tables_are_sized_as_pd_sizes_them() {
     assert!(tb(" 6 x").unwrap_err().contains("takes NAME [SIZE]"));
 }
 
-/// DoD 1: every out-of-scope shape keeps a refusal naming its reason.
+/// Every out-of-scope shape keeps a refusal naming its reason.
 #[test]
 fn writable_or_unsized_tables_are_refused() {
     let decl = array_decl("7", TAB_A);

@@ -134,7 +134,7 @@ fn play_patch(msg: &str) -> String {
     )
 }
 
-/// DoD 2: `tabosc4~` (a signal and a float frequency) over a 19-point table (2^4 + 3) a metro `tabwrite` and a
+/// `tabosc4~` (a signal and a float frequency) over a 19-point table (2^4 + 3) a metro `tabwrite` and a
 /// load-time `array set` write, against `tabosc_ref_tick` on each tick's contents, bit for bit, both pd modes.
 #[test]
 fn tabosc4_over_a_written_table_equals_the_model() {
@@ -242,7 +242,7 @@ fn bits(v: &[f32]) -> Vec<u32> {
     v.iter().map(|x| x.to_bits()).collect()
 }
 
-/// DoD 2: `tabplay~` (bang, a float start, a (start, length) list, a negative start) over a 400-point table a metro
+/// `tabplay~` (bang, a float start, a (start, length) list, a negative start) over a 400-point table a metro
 /// `tabwrite` and a load-time `array set` write while it plays, against the model on each tick's contents, both pd
 /// modes.
 #[test]

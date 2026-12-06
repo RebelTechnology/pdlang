@@ -330,9 +330,9 @@ fn a_host_receiver_has_pdlang_send_and_no_hash_dispatch() {
     assert!(r.get_function("pdlang_q_push").is_some());
 }
 
-/// Cycle 93 (B-OP7 (c), quotes 35ea9b65:harness/evidence/hostr-cycle93/hvcc_quotes93.txt): a plain `r NAME` that nothing in the patch
+/// A plain `r NAME` that nothing in the patch
 /// sends to is a host receiver. The JIT equals the reference machine on the three trace probes (p93a-c, the goldens hvcc's own
-/// build agrees with) for two block partitions, and the result codes are cycle 54's: 1 queued, 0 for five floats; a hash with
+/// build agrees with) for two block partitions, and the result codes are `pdlang_send`'s: 1 queued, 0 for five floats; a hash with
 /// no receiver has no input entry to send to (the reference answers 1: hvcc queues and drops it).
 #[test]
 fn jit_equals_reference_plain_host_receivers() {
@@ -456,7 +456,7 @@ fn plain_host_receiver_entry_point_only_when_connected() {
     assert!(m.get_function("pdlang_param_info").is_none());
 }
 
-// ---- cycle 94 (w1-hostall, BACKLOG B102) ----------------------------------------------------------------------------------
+// ---- host messages to receives with in-patch senders --------------------------------------------------------------------
 
 /// Events of a probe's `.events.txt` (`send NAME delay_ms f...` / `process N`; `#` comments), the name hashed as hvcc does.
 fn events_by_name(text: &str) -> Vec<Ev> {
@@ -503,7 +503,7 @@ fn golden_lines(text: &str) -> Vec<(u32, String, String)> {
         .collect()
 }
 
-/// The B102 probes (goldens hvcc's own native and emcc builds agree with; the `hvfpar-h94*-hvcc` rows of `tests/cases/hvfpar.mk`): a host message
+/// The probes (goldens hvcc's own native and emcc builds agree with; the `hvfpar-h94*-hvcc` rows of `tests/cases/hvfpar.mk`): a host message
 /// to a receive that HAS an in-patch sender (a: j93e's shape with a float, a list, a bang and two later floats; b: two senders and
 /// two receives of the name; e / f: the order against an in-patch `del` output of the same timestamp, both ways; the `$0`
 /// (abstraction), signal, `;` and GUI probes c / d / g / h run in the rows file only). The JIT equals the reference
@@ -603,7 +603,7 @@ fn a_dropped_sent_receive_has_no_input_entry() {
     // n2 printed twice (the loadbang's 1 and the host's 3), n9 once (the loadbang's only), u0 once (the host's 4)
     let count = |l: &str| prints.iter().filter(|p| p.1 == l).count();
     assert_eq!((count("n2"), count("n9"), count("u0")), (2, 1, 1));
-    // (2) a queue bound: the pairs are out, the patch still builds as before cycle 94
+    // (2) a queue bound: the pairs are out, the patch still builds
     let ev: Vec<Ev> = vec![
         Ok((h("n1"), 0.0, vec![1.0])),
         Ok((h("u50"), 0.0, vec![3.0])),

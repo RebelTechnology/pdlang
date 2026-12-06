@@ -116,7 +116,7 @@ fn with_jit(
     check(&|x, o| unsafe { jf.call(x, o) });
 }
 
-/// DoD 1: the float split (no onset) equals the model with onset 0 bit for bit, at -O0 and -O2, on every x and table.
+/// The float split (no onset) equals the model with onset 0 bit for bit, at -O0 and -O2, on every x and table.
 #[test]
 fn float_split_equals_pd_model_bit_for_bit() {
     for n in SIZES {
@@ -302,7 +302,7 @@ fn noise_patch(onset: &str) -> String {
     )
 }
 
-/// DoD 1: the shipped -O2 IR of a no-onset (or `[sig~ 0]`-onset) `tabread4~` has no double operation in its render
+/// The shipped -O2 IR of a no-onset (or `[sig~ 0]`-onset) `tabread4~` has no double operation in its render
 /// code; a signal onset keeps its fpext (and so its double split).
 #[test]
 fn o2_ir_of_a_zero_onset_reader_has_no_double() {
