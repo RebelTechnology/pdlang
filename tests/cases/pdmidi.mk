@@ -41,6 +41,12 @@
 #   with none: no post), then a float that still sends, on the load and on the run-time queue.
 # - pmido_psym: a `symbol foo` and a `bang` into the port inlet between two bytes: Pd's float inlet posts `inlet:
 #   expected 'float' but got 'symbol'` (and `'bang'`) and keeps the port (port 2 is 1 for both bytes).
+# - pmido_pany: anythings into the port inlet between two bytes, `foo` and `foo 2` on the load, `bar` and `bar 3 x`
+#   on the run-time queue: Pd posts `inlet: expected 'float' but got 'foo'` (`'bar'`) and keeps the port.
+# - pmido_plist: lists into the port inlet: `list 3 4`, `3 4`, `list 8 9 10` and `list foo bar` post `... but got
+#   'list'` and keep the port; `list 7` and `list 4`, one float, set it (port 6, then 3). The empty list is not a
+#   row: pdlang posts `'bang'` for it where Pd posts `'list'` (crates/pdlang-control/src/control/libs.rs
+#   `PD_LIB_MIDIOUT`).
 
 HOST_MIDI.pmido_note := 1
 pmido_note-libpd pmido_note-pdlang: golden/libpd-midi/pmido_note.out
@@ -94,5 +100,15 @@ pmido_sym-libpd pmido_sym-pdlang: golden/libpd-midi/pmido_sym.out
 
 HOST_MIDI.pmido_psym := 1
 pmido_psym-libpd pmido_psym-pdlang: golden/libpd-midi/pmido_psym.out
+	exact $@ $^
+	trace $@ $^
+
+HOST_MIDI.pmido_pany := 1
+pmido_pany-libpd pmido_pany-pdlang: golden/libpd-midi/pmido_pany.out
+	exact $@ $^
+	trace $@ $^
+
+HOST_MIDI.pmido_plist := 1
+pmido_plist-libpd pmido_plist-pdlang: golden/libpd-midi/pmido_plist.out
 	exact $@ $^
 	trace $@ $^

@@ -524,3 +524,80 @@ fn pd_midiout_port_posts_inlet_wrong_and_keeps_the_port() {
         ]
     );
 }
+
+/// An anything into the pd modes' midiout port inlet reaches the float inlet's anything method, `inlet_wrong`
+/// (src/m_obj.c): Pd posts `inlet: expected 'float' but got '<selector>'` and keeps the port.
+#[test]
+fn pd_midiout_port_posts_an_anythings_selector_and_keeps_the_port() {
+    let pd = at_load(
+        "midiout",
+        &[
+            (1, "2"),
+            (0, "60"),
+            (1, "foo"),
+            (1, "foo 2"),
+            (1, "bar 3 x"),
+            (0, "61"),
+        ],
+    );
+    assert_eq!(
+        pd_lines(&pd),
+        [
+            "6511de55: 60 1",
+            "error: inlet: expected 'float' but got 'foo'",
+            "error: inlet: expected 'float' but got 'foo'",
+            "error: inlet: expected 'float' but got 'bar'",
+            "6511de55: 61 1"
+        ]
+    );
+}
+
+/// A list of two or more atoms into the pd modes' midiout port inlet has no float method to take it
+/// (`pd_defaultlist`, src/m_class.c): Pd posts `inlet: expected 'float' but got 'list'` and keeps the port. A list of
+/// one float is the float method, and sets the port (`list 7` is port 6).
+#[test]
+fn pd_midiout_port_posts_list_for_a_list_and_takes_a_one_float_list() {
+    let pd = at_load(
+        "midiout",
+        &[
+            (1, "2"),
+            (0, "60"),
+            (1, "list 3 4"),
+            (1, "3 4"),
+            (1, "list foo bar"),
+            (0, "61"),
+            (1, "list 7"),
+            (0, "62"),
+        ],
+    );
+    assert_eq!(
+        pd_lines(&pd),
+        [
+            "6511de55: 60 1",
+            "error: inlet: expected 'float' but got 'list'",
+            "error: inlet: expected 'float' but got 'list'",
+            "error: inlet: expected 'float' but got 'list'",
+            "6511de55: 61 1",
+            "6511de55: 62 6"
+        ]
+    );
+}
+
+/// What the pd modes' midiout port inlet posts where it differs from Pd: the lowering's `route` reads the empty
+/// list as a bang and a one-symbol list as a symbol (as Pd's `route` does), so they post `'bang'` and `'symbol'`
+/// where Pd's float inlet posts `'list'` for both. The port is kept either way.
+#[test]
+fn pd_midiout_port_empty_and_one_symbol_lists_post_bang_and_symbol() {
+    let pd = at_load(
+        "midiout",
+        &[(1, "2"), (1, "list"), (1, "list foo"), (0, "61")],
+    );
+    assert_eq!(
+        pd_lines(&pd),
+        [
+            "error: inlet: expected 'float' but got 'bang'",
+            "error: inlet: expected 'float' but got 'symbol'",
+            "6511de55: 61 1"
+        ]
+    );
+}

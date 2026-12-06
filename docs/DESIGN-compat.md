@@ -474,14 +474,22 @@ bits). `midiout` sends one `__hv_midiout` message `<byte> <port>` per float atom
 port with each byte: the port is `(int)(port - 1)`, 0 below 1, clamped to 0..4095 (the argument, or the last float
 into the port inlet, which sends nothing); a symbol atom of a list is skipped, and a bang or a `symbol foo` sends
 nothing, with no post. A message with another selector (`foo 1`, `foo`) sends nothing and posts Pd's error `midiout: no
-method for 'foo'` (`pd_defaultanything`, src/m_class.c), a `symbol foo` or a bang into the port inlet posts `inlet:
-expected 'float' but got 'symbol'` (or `'bang'`; `inlet_wrong`, src/m_obj.c) and keeps the port, each the console's
-`error: ...` line, from the lib's `[print error]`; a host bang into a receive feeding the port inlet posts too. hvcc mode keeps hvcc's port send, `__hv_midioutport`, and refuses a symbol into
+method for 'foo'` (`pd_defaultanything`, src/m_class.c). The port inlet is Pd's float inlet: a float or a one-float
+list (`list 7`) sets the port, and any other message posts `inlet: expected 'float' but got '<sel>'` (`inlet_wrong`,
+src/m_obj.c) and keeps the port, `<sel>` being `symbol` for a `symbol foo`, `bang` for a bang, `list` for a list of two
+or more atoms (`list 3 4`, `3 4`, `list foo bar`; `pd_defaultlist`, src/m_class.c) and the selector of an anything
+(`foo`, `foo 2`). Each post is the console's `error: ...` line, from the lib's `[print error]`; a host bang into a
+receive feeding the port inlet posts too. Two shapes differ: the lib's `route` reads the empty list (`[list(`) as a bang
+and a one-symbol list (`list foo`) as a symbol, as Pd's `route` does, so they post `'bang'` and `'symbol'` where Pd's
+float inlet posts `'list'`. hvcc mode keeps hvcc's port send, `__hv_midioutport`, and refuses a symbol into
 the port. Pinned by rows `pmido_*` (`tests/cases/pdmidi.mk`, against the MIDI oracle, which prints the midibyte hook's
-port and Pd's posts; `pmido_sym`, `pmido_psym` the error posts), `control/midiout_tests.rs`
+port and Pd's posts; `pmido_sym`, `pmido_psym`, `pmido_pany`, `pmido_plist` the error posts), `control/midiout_tests.rs`
 `pd_<class>_truncates_and_clamps`, `pd_midiout_sends_bytes_truncated_and_clamped`,
 `pd_midiout_sends_the_port_with_each_byte`, `pd_midiout_skips_a_symbol_atom`,
-`pd_midiout_posts_no_method_for_a_symbol_selector` and `pd_midiout_port_posts_inlet_wrong_and_keeps_the_port`, and
+`pd_midiout_posts_no_method_for_a_symbol_selector`, `pd_midiout_port_posts_inlet_wrong_and_keeps_the_port`,
+`pd_midiout_port_posts_an_anythings_selector_and_keeps_the_port`,
+`pd_midiout_port_posts_list_for_a_list_and_takes_a_one_float_list` and
+`pd_midiout_port_empty_and_one_symbol_lists_post_bang_and_symbol`, and
 `lower/host_output_tests.rs` `jit_equals_reference_midiout_and_user_sends`.
 
 ## A float into the main inlet of a signal class with no float method (both pd modes)
