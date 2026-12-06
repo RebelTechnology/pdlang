@@ -26,7 +26,7 @@ use super::{
     q_tabw_target, q_vcf_target, q_vsnap_class, queue_plan_with_signal_cells, random_seed_map,
     raw_reaches_signal, reaches_signal, recv_bound, recv_label, refused_reason_m,
     snapshot_signal_order, split_msg, static_ls_artifact, symhash_rewrite, table_defs,
-    tabplay_done_outlet, thr_args, timed_eligible, timed_ms_ok, trigger_casts, trigger_casts_s,
+    tabplay_done_outlet, thr_args, timed_eligible, timed_ms_ok_m, trigger_casts, trigger_casts_s,
     trigger_s_to_print, unop_of_mode, uses_control_tables, Arg, ControlPlan, CtlOp, Dispatch, Edge,
     HashMap, HashSet, HostLess, InitRx, MAtom, Node, NodeKind, Patch, PdTicks, PhasorMode, SigCtl,
     Sim, TState, TableDef, ThrPlan, C52_NEW, CTL_STACK_BYTES, GUI_GEN_TAG,
@@ -1664,12 +1664,12 @@ impl ControlPlan {
                 "del" | "delay" => {
                     let (ms, _) = del_args(patch, n)?;
                     if timed {
-                        timed_ms_ok(n, ms)?;
+                        timed_ms_ok_m(patch, n, ms)?;
                     }
                 }
                 "pipe" if timed => {
                     let ms = pipe_arg_ms(n)?;
-                    timed_ms_ok(n, ms)?;
+                    timed_ms_ok_m(patch, n, ms)?;
                 }
                 // A pd-mode timer's args are its tempo and unit, read by `check_pd_clock_units` (hvcc drops them).
                 "timer" if timed && !n.args.is_empty() && !patch.compat.follows_pd() => {

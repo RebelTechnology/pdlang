@@ -175,7 +175,7 @@ pub use timed::TVal;
 pub use timed::ThrPlan;
 pub(in crate::control) use timed::{
     check_self_rearming, explore_timed, has_sigctl, is_ctl_supported_m, is_new_timed_refusal,
-    pipe_arg_ms, refused_reason_m, snapshot_signal_order, thr_args, timed_eligible, timed_ms_ok,
+    pipe_arg_ms, refused_reason_m, snapshot_signal_order, thr_args, timed_eligible, timed_ms_ok_m,
     RawAtom, RawEv, TState, NESTED_INDEX_BASE,
 };
 pub use timed::{timer_value, ts_eval};

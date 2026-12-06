@@ -496,7 +496,16 @@ fn timed_delay_limits_by_mode() {
             .map(|(t, l)| (*t, l.to_string()))
             .collect();
         assert_eq!(got, want, "{:?}", m);
+        // A `1e+39` creation time: the bangs at 5 and 10 ms never fire; the `7` at 40 ms fires at 47 ms.
+        let p = tplan_in(&pdtimed("pdtimed_delinfarg.pd"), m);
+        let got: Vec<(u32, String)> = tr(&p, 48000.0, 48000)
+            .into_iter()
+            .map(|(t, l, _)| (t, l))
+            .collect();
+        assert_eq!(got, want, "{:?}", m);
     }
+    let e = build_in(&pdtimed("pdtimed_delinfarg.pd"), CompatMode::Hvcc).unwrap_err();
+    assert!(e.contains(TIMED_MS_REFUSAL), "{}", e);
     let pd = crate::pdparse::parse_patch(&inf).unwrap();
     let mut hv = pd.clone();
     hv.compat = CompatMode::Hvcc;

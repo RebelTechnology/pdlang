@@ -11,6 +11,11 @@ pdtimed_delinfmsg-libpd pdtimed_delinfmsg-pdlang: golden/libpd/pdtimed_delinfmsg
 	exact $@ $^
 	trace $@ $^
 
+# The same with the `del`'s creation time `1e+39`: its two bangs never fire, the `7` fires 7 ms later.
+pdtimed_delinfarg-libpd pdtimed_delinfarg-pdlang: golden/libpd/pdtimed_delinfarg.out
+	exact $@ $^
+	trace $@ $^
+
 # A timed message 30000000 ms after a `del` bang: Pd fires it after about 8.3 hours; the static timed table's
 # delivery samples are 32-bit, so a timestamp that can reach 2^32 samples (at 192 kHz) is refused with that reason.
 pdtimed_tsbound-libpd pdtimed_tsbound-pdlang:
