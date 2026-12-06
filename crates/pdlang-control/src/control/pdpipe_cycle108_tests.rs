@@ -2,8 +2,7 @@
 //! (`x_time.c:563-616`): a bang sends the stored float (`pd_defaultbang` calls the list method with no atoms,
 //! `m_class.c:303-308`), a float or an all-float list stores atom 0 (atom 1 sets the delay first), `flush` sends
 //! the newest pending message first (`:618-621`), and the delay inlet takes a float only (`m_obj.c:247`, any other
-//! message is `inlet_wrong`). hvcc mode is unchanged (its `__delay` schedules a copy of the whole message). The
-//! renders against libpd are.
+//! message is `inlet_wrong`). hvcc mode is unchanged (its `__delay` schedules a copy of the whole message).
 
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};

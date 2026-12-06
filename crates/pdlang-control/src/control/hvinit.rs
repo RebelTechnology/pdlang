@@ -347,7 +347,7 @@ fn sends_to_hv_init(patch: &Patch, n: &Node) -> bool {
     false
 }
 
-/// The front-end rewrite of B95: every user control `[r __hv_init ...]` / `[receive __hv_init ...]` with an
+/// The front-end rewrite of a user init receiver: every user control `[r __hv_init ...]` / `[receive __hv_init ...]` with an
 /// outgoing connection (and none into it) becomes a `loadbang` node marked [`HV_INIT_RECV_MARK`] (its raw tokens
 /// kept after the mark), so every control path fires it with the init bang; the order is [`order_init`]'s. A
 /// patch with none is returned unchanged. Refused first: a send to `__hv_init`, an extern init receiver, a GUI

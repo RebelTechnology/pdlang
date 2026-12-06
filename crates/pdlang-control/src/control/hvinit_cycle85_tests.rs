@@ -1,6 +1,5 @@
-//! B95 (a user `[r __hv_init]` is an init receiver), B58 (loadbang priority arguments), the
-//! symbolatom text and `until <arg>`. Quotes: crates/pdlang-codegen/testdata/init-cycle85/hvcc_quotes85.txt (J01-J30); the
-//! hvcc-measured.
+//! hvcc's init order: a user `[r __hv_init]` is an init receiver, loadbang priority arguments, the
+//! symbolatom text and `until <arg>`. Quotes: crates/pdlang-codegen/testdata/init-cycle85/hvcc_quotes85.txt.
 
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
@@ -88,7 +87,7 @@ fn hv_init_receive_priorities() {
     assert_eq!(prints(&z), vec!["o0: bang", "oR: bang"]);
 }
 
-/// B58: loadbang priority args as hvcc orders them (f84_lb04 / lb05 / lb06 / lb07 / lb08 / lb09 / lb14, p85_lb21).
+/// Loadbang priority args as hvcc orders them (f84_lb04 / lb05 / lb06 / lb07 / lb08 / lb09 / lb14, p85_lb21).
 #[test]
 fn loadbang_priority_args() {
     let two = |a: &str, b: &str| {

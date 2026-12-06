@@ -152,7 +152,7 @@ fn int_and_pack_on_host_floats() {
 }
 
 /// Refusals: coupled to a signal object, too many / non-number creation args; a plain `r
-/// __hv_notein` without a MIDI object keeps D102 (never fires, no queue plan).
+/// __hv_notein` without a MIDI object stays a plain receive (never fires, no queue plan).
 #[test]
 fn midi_refusals_and_d102_unchanged() {
     // Notein -> osc~'s frequency lowers (the host-parameter coupling); a control edge into a
@@ -166,12 +166,11 @@ fn midi_refusals_and_d102_unchanged() {
         "{}",
         e
     );
-    // `notein 1 2` lowers (hvcc ignores the unread 2nd arg RV09-RV11).
+    // `notein 1 2` lowers (hvcc ignores the unread 2nd arg).
     let _ = plan("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein 1 2;\n#X obj 0 30 print n;\n#X connect 0 0 1 0;\n");
     let e = err("#N canvas 0 0 100 100 10;\n#X obj 0 0 ctlin foo;\n#X obj 0 30 print n;\n#X connect 0 0 1 0;\n");
     assert!(e.contains(QUEUE_ARGS_REFUSAL), "{}", e);
-    // A user [r __hv_notein] alone IS a host receiver on the queue (cycle 54 kept it off: a wrong
-    // output, the host message was dropped).
+    // A user [r __hv_notein] alone IS a host receiver on the queue (off it, the host message would be dropped).
     let p = plan("#N canvas 0 0 100 100 10;\n#X obj 0 0 r __hv_notein;\n#X obj 0 30 print n;\n#X connect 0 0 1 0;\n");
     assert_eq!(p.host_nodes, HOST_NODES);
 }

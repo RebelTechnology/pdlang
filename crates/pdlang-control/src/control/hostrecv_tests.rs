@@ -8,9 +8,9 @@ fn build(text: &str) -> Result<Option<ControlPlan>, String> {
     ControlPlan::build(&desugar_gui(&pp(text)))
 }
 
-/// D102, changed by cycle 93: a CONNECTED receive with no in-patch sender is a HOST receiver on the
-/// run-time queue (it used to be lowered as one that never fires, with a warning): one dispatch target per name taking five
-/// messages (a bang and 1..4 floats), the same hash as hvcc's, a type-4 descriptor entry, no warning; A bus WITH
+/// A CONNECTED receive with no in-patch sender is a HOST receiver on the
+/// run-time queue: one dispatch target per name taking five
+/// messages (a bang and 1..4 floats), the same hash as hvcc's, a type-4 descriptor entry, no warning; a bus WITH
 /// a sender gets the same target; the loadbang trace is target 0's.
 #[test]
 fn hostless_receive_is_a_host_receiver() {
@@ -116,7 +116,7 @@ fn hostless_receive_to_signal_and_extern_receives() {
 }
 
 /// A patch refused later (after a host-less receive was accepted) still names the receive's
-/// pre-cycle-52 refusal (B26: no corpus-errors text moves).
+/// static-path refusal (no corpus-errors text moves).
 #[test]
 fn later_refusal_reports_the_receive_as_before() {
     let e = build(
@@ -220,8 +220,8 @@ fn symbol_hash_only_as_a_send_name() {
 }
 
 /// desugar_gui keeps a GUI whose receive name has no sender only if it has an outgoing edge
-/// and cannot reach a signal object. Its generated `receive` (an ordinary one G4
-/// G7) is a host receiver on the queue; a diagnostic names the GUI box.
+/// and cannot reach a signal object. Its generated `receive` (an ordinary one) is a host receiver on the queue; a
+/// diagnostic names the GUI box.
 #[test]
 fn gui_hostless_receive() {
     let tail = "empty -2 -8 0 10 #fcfcfc #000000 #000000 0 1";

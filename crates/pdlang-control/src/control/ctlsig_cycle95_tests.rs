@@ -1,6 +1,6 @@
 //! A control `phasor~` on the run-time queue takes control edges into its PHASE inlet 1 as well
-//! as its frequency inlet 0, from any queue route. Quotes:  (CS02: the form is
-//! chosen from inlet 0 alone; CS05: `sPhasor_k_onMessage` inlet 1 sets the phase after hvcc's wrap loops). Probes (hvcc native +
+//! as its frequency inlet 0, from any queue route (hvcc: the form is
+//! chosen from inlet 0 alone; `sPhasor_k_onMessage` inlet 1 sets the phase after hvcc's wrap loops). Probes (hvcc native +
 //! emcc checked first, then pdlang): the `hvfpar-c95*-hvcc` rows of `tests/cases/hvfpar.mk` (`tests/patches/hvfpar/`).
 
 use super::hvcc_test::parse_patch_file;

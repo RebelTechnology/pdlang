@@ -1,8 +1,7 @@
 //! docs/DESIGN-pd-ticks.md section 3 item 2, "Step 2 as built": Pd's
 //! 64-sample message tick on the RUN-TIME QUEUE under `-fcompat=libpd`. The queue's reference machine (`QMachine`, pd
 //! variant: Pd time `s` per node, `(s, insertion)` order, delivery only at tick starts) against the effect samples
-//! that cycle 105's reference functions predict (`pd_time` chains for rule X, `pd_effect` for rule T). The renders
-//! are.
+//! that the static schedule's reference functions predict (`pd_time` chains for rule X, `pd_effect` for rule T).
 
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};

@@ -1,6 +1,5 @@
 //! Pd's `random` under libpd / pdlang on the static, timed and run-time-queue paths
-//! (`pdrandom.rs`, x_misc.c:42-99); hvcc mode keeps hvcc's `__random` (C3). The renders vs
-//! libpd are.
+//! (`pdrandom.rs`, x_misc.c:42-99); hvcc mode keeps hvcc's `__random`.
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
 

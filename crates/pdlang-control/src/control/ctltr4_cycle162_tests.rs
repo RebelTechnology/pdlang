@@ -1,9 +1,8 @@
 //! Pd 0.56-5's control `tabread4 NAME` in libpd / pdlang mode
-//! (pure-data f009fd8d src/d_array.c:855-889 `tabread4_float`, in the order of the `-ffast-math` libpd.a:
-//! ), over a table nothing writes and over one a control `tabwrite`
-//! / `array set` writes at run time (the queue cells of cycle 158). [`pd_tabread4`] is the scalar model; the reference
-//! machine and the JIT of the ctx module are checked against it. hvcc mode keeps its refusal. The renders against
-//! libpd:.
+//! (pure-data f009fd8d src/d_array.c:855-889 `tabread4_float`, in the order of the `-ffast-math` libpd.a), over a
+//! table nothing writes and over one a control `tabwrite`
+//! / `array set` writes at run time (the table's queue cells). [`pd_tabread4`] is the scalar model; the reference
+//! machine and the JIT of the ctx module are checked against it. hvcc mode keeps its refusal.
 use crate::control::*;
 use crate::pdparse::CompatMode;
 
@@ -132,9 +131,8 @@ fn idx(c: u32, m: f32, k: f32, o: f32) -> f32 {
     (c as f32 % m) * k - o
 }
 
-/// DoD 2: hvcc mode keeps its refusal of the control `tabread4` (hvcc has none), with its old text (the same on
-/// master b63cd4d7:): a metro-driven reader and a
-/// loadbang-only one.
+/// hvcc mode keeps its refusal of the control `tabread4` (hvcc has none), with its refusal text: a metro-driven
+/// reader and a loadbang-only one.
 #[test]
 fn hvcc_mode_keeps_its_refusal() {
     let lb = "#X obj 0 0 table tt 8;\n#X obj 0 0 loadbang;\n#X msg 0 0 2.5;\n#X obj 0 0 tabread4 tt;\n\

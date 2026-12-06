@@ -26,7 +26,7 @@ fn env_args_follow_senv_init() {
     assert!(a("env~ foo").is_err());
 }
 
-/// c64_queue_entry: only a patch whose every env~ has only signal inputs (none since cycle 84) AND an output edge;
+/// c64_queue_entry: only a patch whose every env~ has only signal inputs (or none) AND an output edge;
 /// an env~ with no output (corpus-errors herr35_h05_env's shape) or no env~ at all keeps every earlier route.
 #[test]
 fn c64_entry_needs_connected_env() {

@@ -1,5 +1,4 @@
-//! Pd 0.56-5's control `line` (`x_time.c`, from libpd.a's `x_time.o`:
-//! , constants) under
+//! Pd 0.56-5's control `line` (`x_time.c`, from libpd.a's `x_time.o`: its code and constants) under
 //! `-fcompat=libpd` / `pdlang`, on the run-time queue. hvcc mode keeps hvcc's `libs/pd/line.pd` ([`super::LIB_LINE`],
 //! a float slope added once per grain) unchanged.
 //!

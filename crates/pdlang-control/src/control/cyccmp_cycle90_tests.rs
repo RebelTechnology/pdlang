@@ -1,8 +1,7 @@
 //! pd2hv's control -> signal conversion at the six cyclone comparison
 //! signal binops (`lessthan~` `greaterthan~` `lessthaneq~` `greaterthaneq~` `equals~` `notequals~`, their `<~` ...
 //! aliases and `cyclone/` spellings): an unconnected left inlet, a missing / non-number argument, an argument plus
-//! messages into the right inlet (hv2ir's `fc`), and a symbol-led message into the var. Quotes:
-//!  (CY01-CY19).
+//! messages into the right inlet (hv2ir's `fc`), and a symbol-led message into the var.
 
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
@@ -27,7 +26,8 @@ const CMPS: [&str; 10] = [
     "cyclone/equals~",
 ];
 
-/// What the front end hands the signal walk for a comparison: cycle 57's var, then cycle 59 / 83 / 90's.
+/// What the front end hands the signal walk for a comparison: the cyclone comparison var, then the other
+/// control -> signal conversions.
 fn rewrite(p: &Patch) -> Patch {
     insert_binop_vars(&insert_cyclone_cmp_vars(p))
 }

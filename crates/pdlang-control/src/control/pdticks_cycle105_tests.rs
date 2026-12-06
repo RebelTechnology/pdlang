@@ -1,8 +1,7 @@
 //! docs/DESIGN-pd-ticks.md sections 1, 3 item 1 and 4: Pd's
 //! 64-sample message tick on the static schedule under `-fcompat=libpd`. The reference functions `pd_tpt`,
 //! `pd_time`, `pd_effect` against the measured table of section 1 and Pd's own `SYSTIMEPERTICK`
-//! (`crates/pdlang-control/testdata/pdticks-cycle105/tpt.txt`, the output of cycle 104's `tpt.c`), and the plan's pd
-//! order. The renders are.
+//! (`crates/pdlang-control/testdata/pdticks-cycle105/tpt.txt`, per sample rate), and the plan's pd order.
 
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
@@ -32,7 +31,7 @@ fn pdticks_cycle105_section1_table() {
     assert_eq!(one(16.0, 32000.0), 448);
     assert_eq!(one(16.0, 16000.0), 192);
     assert_eq!(one(16.0, 8000.0), 64);
-    // f03 (cycle 105 probe): del 640 @44.1k is exactly tick 441 (28224 samples); the f32 tick is short, so it stays.
+    // f03: del 640 @44.1k is exactly tick 441 (28224 samples); the f32 tick is short, so it stays.
     assert_eq!(one(640.0, 44100.0), 28224);
     // t12 / t14 are t01's time (one del 10 each). t05 (pipe 10) is too, but pipe is on the run-time queue
     // (path 3), which keeps hvcc's rule this cycle.

@@ -1,8 +1,8 @@
-//! D2 library cause 4: under libpd / pdlang a list sent to a `table` / `#X array` name is
+//! Under libpd / pdlang a list sent to a `table` / `#X array` name is
 //! Pd's `garray_list` (g_array.c, `class_addlist`): the first atom is the start index, the rest are written from
 //! there, a negative start drops that many values, the end of the array clips. A list of constants in the loadbang
 //! chain is folded into the table; a run-time form is refused (never a silent drop). hvcc mode is unchanged (hvcc's
-//! `table` has no receiver). Renders against libpd:.
+//! `table` has no receiver).
 
 use super::*;
 use crate::pdparse::CompatMode;

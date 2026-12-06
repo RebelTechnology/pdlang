@@ -3,7 +3,7 @@
 //! pdlang mode when every resize value is a compile-time constant: the table's cells hold its capacity, its length is
 //! a queue cell, and every control reader / writer runs at that length (`QSim::pd_by_len`). Run here through
 //! `desugar_gui` and `ControlPlan::build` on the queue's reference machine. Each shape not built is refused with its
-//! own text. The renders against libpd:.
+//! own text.
 use crate::control::*;
 use crate::pdparse::CompatMode;
 

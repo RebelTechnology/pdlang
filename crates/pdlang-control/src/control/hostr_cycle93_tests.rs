@@ -1,5 +1,5 @@
 //! A plain `r NAME` that nothing in the patch sends to is a host receiver on the
-//! run-time queue. Quotes:  (HR01-HR18). Probes with hvcc's own traces:
+//! run-time queue. Probes with hvcc's own traces:
 //! `crates/pdlang-codegen/testdata/hostr-cycle93/probes/` (their rows are the `hvfpar-p93*-hvcc` rows of `tests/cases/hvfpar.mk`).
 
 use super::hvcc_test::parse_patch_file;
@@ -40,7 +40,7 @@ fn which_receives_are_host_receivers() {
         "#X obj 0 0 loadbang;\n#X msg 0 0 1 \\; a 2;\n#X obj 0 0 r a;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n",
     );
     assert!(names(&p).is_empty());
-    // an extern receive is the parameter path's, a MIDI input name is cycle 54 / 87's
+    // an extern receive is the parameter path's, a MIDI input name is the MIDI input path's
     let p = pp(
         "#X obj 0 0 r a @hv_param 0 1 0.5;\n#X obj 0 0 print;\n#X obj 0 0 r __hv_notein;\n#X obj 0 0 print;\n\
          #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n",
@@ -70,8 +70,8 @@ fn an_unconnected_receive_is_inert_on_the_queue() {
     assert!(q.plain_host.is_empty() && q.targets.iter().all(|t| t.host.is_none()));
 }
 
-/// D102's proof rule is unchanged: anything that can send to a name chosen at run time keeps every receive unproven (it stays
-/// refused on the queue, with the old text).
+/// The run-time-sender proof rule: anything that can send to a name chosen at run time keeps every receive unproven (it
+/// stays refused on the queue, with the host-receiver refusal text).
 #[test]
 fn a_run_time_named_sender_keeps_every_receive_unproven() {
     // `list store` (its `send` message)

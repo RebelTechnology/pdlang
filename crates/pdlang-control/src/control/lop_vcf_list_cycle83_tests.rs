@@ -128,7 +128,7 @@ fn assert_vcf_stores(m: &str, want: [f32; 3]) {
 
 /// L05 L20 L28: in vcf~, moses' `[>= $1]` is a cBinop_k (its inlet 1 is pruned): `5 2` uses threshold 2 and
 /// `[+ 2]`'s operand 2 for THIS message (folded: right, ampcorrect 2 - 2 / 7); `5 9` goes left (ampcorrect 1, bound
-/// -1); `20 9` right with 2 - 2 / 29. Nothing is stored: the block keeps cycle 69's four cells.
+/// -1); `20 9` right with 2 - 2 / 29. Nothing is stored: the block keeps the float form's four cells.
 #[test]
 fn vcf_list_element_1_is_this_messages_threshold_and_plus_operand() {
     let amp = |s: f32| rt_binop(BinOp::Sub, 2.0, rt_binop(BinOp::Div, 2.0, s));
@@ -140,7 +140,7 @@ fn vcf_list_element_1_is_this_messages_threshold_and_plus_operand() {
     assert_eq!(qa.cells.len(), qb.cells.len());
 }
 
-/// A float into vcf~'s q is folded exactly as cycle 69 did (vcf_q_values: threshold 1e-05, `[+ 2]` adds 2), and a
+/// A float into vcf~'s q is folded as before (vcf_q_values: threshold 1e-05, `[+ 2]` adds 2), and a
 /// list with a SYMBOL element 1 is the same as its float element 0.
 #[test]
 fn vcf_float_and_symbol_element_1_fold_as_cycle_69() {
@@ -178,7 +178,7 @@ fn a_host_list_into_vcf_compares_with_its_own_element_1() {
 }
 
 /// A delayed message (the static loadbang route) or a `[metro]` into lop~ / hip~'s cutoff reaches the
-/// run-time queue (as cycle 70's vcf~ q); before, the static path refused it ("a message edge into a signal-only
+/// run-time queue (as a vcf~ q does); the static path refuses it ("a message edge into a signal-only
 /// object", "a periodic / runtime-timed control object").
 #[test]
 fn a_delayed_or_metro_message_into_lop_or_hip_takes_the_queue() {

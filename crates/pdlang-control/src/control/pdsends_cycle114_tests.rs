@@ -19,7 +19,7 @@ fn edges(p: &Patch) -> Vec<(usize, usize, usize, usize)> {
         .collect()
 }
 
-/// hvcc mode (C3): desugar_gui leaves every `;` box and `list store` exactly as it was.
+/// hvcc mode: desugar_gui leaves every `;` box and `list store` exactly as it was.
 #[test]
 fn hvcc_mode_unchanged() {
     let body = "#X obj 0 0 loadbang;\n#X obj 0 0 t b b;\n#X msg 0 0 1 \\; ra 2 \\; rb 3;\n\

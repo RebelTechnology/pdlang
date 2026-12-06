@@ -27,7 +27,7 @@ fn all_stmts(q: &QueuePlan) -> Vec<QStmt> {
     v
 }
 
-/// +: one seed per user `random` box in file order; 0 becomes 1; a negative C int wraps to u32; a longer
+/// One seed per user `random` box in file order; 0 becomes 1; a negative C int wraps to u32; a longer
 /// list or a non-int seed is an error; a missing seed is the default `pd_random_init_state(k)`.
 #[test]
 fn random_seed_map_follows_c_random_init() {

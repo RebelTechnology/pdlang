@@ -3,8 +3,7 @@
 //! at run time in libpd / pdlang mode: read from the table's queue cells (`QE::CellRange` loops, `QE::CellAt` for
 //! `get`; qsim.rs `QSim::pd_array_cells_q`). Run here through `desugar_gui` and `ControlPlan::build` on the queue's
 //! reference machine and through the JIT of the ctx module (reference == JIT sample for sample). libpd.a's summation
-//! order:. The renders against libpd:
-//! .
+//! order.
 use super::*;
 use crate::pdparse::CompatMode;
 
@@ -200,7 +199,7 @@ fn each_unbuilt_shape_is_refused_by_name() {
 
 #[test]
 fn a_read_only_table_keeps_its_constant_results() {
-    // Nothing writes `tt`: no queue cells for it and no loop (cycle 157's folded constants, section 49).
+    // Nothing writes `tt`: no queue cells for it and no loop (the folded constants, section 49).
     let body = "#N canvas 0 0 450 300 (subpatch) 0;\n#X array tt 4 float 1;\n#A 0 1 2 3 4;\n\
                 #X coords 0 1 4 -1 200 140 1 0 0;\n#X restore 0 0 graph;\n#X obj 0 0 loadbang;\n\
                 #X obj 0 0 metro 10;\n#X obj 0 0 array sum tt;\n#X obj 0 0 print s;\n\

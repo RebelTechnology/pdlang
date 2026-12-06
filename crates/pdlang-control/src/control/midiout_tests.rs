@@ -119,7 +119,7 @@ fn host_send_order_vs_receive_and_print() {
     );
 }
 
-/// Refusals: `midiout`, a MIDI output object coupled to the signal graph (and cycle 54's text
+/// Refusals: `midiout`, a MIDI output object coupled to the signal graph (and the MIDI input refusal's text
 /// kept when a MIDI input object is present), extra creation args, a wrong-shape extern send;
 /// a plain `s x @hv_param` keeps its old refusal.
 #[test]
