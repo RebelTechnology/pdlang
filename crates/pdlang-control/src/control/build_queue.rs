@@ -760,7 +760,7 @@ fn share_plan(s0: &QSim, s1: &QSim, o0: PassSide, o1: PassSide) -> Result<Shared
 }
 
 /// Build the run-time queue plan of a control-only timed patch that the
-/// cycle-45 static timed path refused with TIMED_QUEUE_REFUSAL.
+/// static timed path refused with TIMED_QUEUE_REFUSAL.
 pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     // A control `expr` is lowered on the queue (QE::Expr).
     // The receives that HAVE an in-patch sender are host receivers too. If that makes the build fail (more
@@ -1928,7 +1928,7 @@ fn bq_filter_cells(sim: &mut QSim, n: &Node) -> Result<bool, String> {
     }
     if q_lop_target(p, n) {
         // Rule D: gain / b placeholders (init writes the loadbang chain's values) and the
-        // stored cutoff: `[f $1]` holds the creation fc ( `@hv_arg $1 fc float 22050`, `... fc float 0`).
+        // stored cutoff: `[f $1]` holds the creation fc (`@hv_arg $1 fc float 22050`, `... fc float 0`).
         let dflt = if n.name == "lop~" { 22050.0 } else { 0.0 };
         let fc = match n.args.first() {
             None => dflt,
@@ -2138,7 +2138,7 @@ fn host_kind_seqs(len: usize, of: &[u32]) -> Vec<Vec<u32>> {
 
 /// hvcc mode: are the first-hop boxes of the receives `rs` all `[print]`s? Only such a receiver gets the typed-element
 /// arms: each is one print. Into any other box an arm compiles the box's continuation once more per element list
-/// (a `route` or a message box into a `trigger`, ...): on the 54 gated OWL patches the summed hvcc-mode M4 `.text`
+/// (a `route` or a message box into a `trigger`, ...): on the 54 gated OWL patches the summed hvcc-mode thumbv7em `.text`
 /// grew by 47.6% with arms for every receiver whose boxes take a run-time symbol, and by 21.4% with them for
 /// `[print]`, `route` / `select` and message-box receivers (docs/OWL-PROFILING.md section 26, "H3b").
 fn bq_hv_reads_whole(sim: &QSim, rs: &[usize]) -> bool {
@@ -2580,7 +2580,7 @@ fn bq_env_targets(sim: &mut QSim) -> Result<Vec<QEnv>, String> {
 /// Targets 3: one target per queue-lowered `snapshot~`, in hvcc's signal order; returns the plan's snapshot~ entries.
 fn bq_snap_targets(sim: &mut QSim, snap_nodes: &[&Node]) -> Result<Vec<QSnap>, String> {
     let p = sim.p;
-    // Rule C: one target per queue-lowered snapshot~ (: its float leaves the outlet into
+    // Rule C: one target per queue-lowered snapshot~ (its float leaves the outlet into
     // every receiver), in hvcc's signal order (snapshot_signal_order; equal-stamp FIFO). Nested patches: the
     // order across sub-graphs is checked by lower (HvGraphs) or refused there.
     let mut snaps: Vec<QSnap> = Vec::new();

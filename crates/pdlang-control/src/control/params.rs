@@ -30,7 +30,7 @@ use super::{
 // and the module exports a descriptor (`pdlang_param_info`, docs/STATE-ABI.md "Host
 // parameters") with the values hvcc's metadata carries.
 
-/// The kind of an extern receive / send (: `@hv_param` -> "param",
+/// The kind of an extern receive / send (`@hv_param` -> "param",
 /// `@hv_event` -> "event"; `@raw` / `@owl` force "param").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExternKind {
@@ -113,7 +113,7 @@ fn ext_err(n: &Node, why: &str) -> String {
     cerr(n, &format!("{}: {}", PARAM_SHAPE_REFUSAL, why))
 }
 
-/// hvcc's `[A-Za-z0-9_]` rule for an extern name (: `re.search(r"\W", name)`
+/// hvcc's `[A-Za-z0-9_]` rule for an extern name (`re.search(r"\W", name)`
 /// is an ERROR; Python's `\w` also takes non-ASCII letters, which pdlang refuses).
 fn extern_name_ok(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
@@ -397,7 +397,7 @@ fn parse_pd_raw_args(n: &Node) -> Result<ExternAttrs, String> {
     Ok(at)
 }
 
-/// hvcc's code key of an extern name (: a leading `_` before a digit).
+/// hvcc's code key of an extern name (a leading `_` before a digit).
 fn extern_key(name: &str) -> String {
     if name.as_bytes().first().is_some_and(|b| b.is_ascii_digit()) {
         format!("_{}", name)
@@ -411,8 +411,8 @@ fn extern_key(name: &str) -> String {
 /// from its out parameters). `Ok(None)`: no extern at all. Grouping: every receive
 /// of a name is one receiver whose extern is the group's one non-None kind (two kinds: hvcc's
 /// ERROR) and whose attributes are its first non-empty dict (another, different, non-empty one:
-/// hvcc's ERROR). Sends of one name must agree too (hvcc keeps one of them in its metadata,
-/// ; pdlang does not model which). Returns (descriptor, in-receiver names + kinds, extern
+/// hvcc's ERROR). Sends of one name must agree too (hvcc keeps one of them in its metadata;
+/// pdlang does not model which). Returns (descriptor, in-receiver names + kinds, extern
 /// send nodes + hash). Each declaration is hvcc's reading ([`extern_decl`]).
 #[allow(clippy::type_complexity)]
 pub fn host_params(
@@ -559,7 +559,7 @@ pub fn host_params(
         outs.insert(key, (nm.clone(), a.clone()));
     }
     // for every list (the in-parameter / in-event pair of the receives is checked first, with
-    // its cycle-47 text, by check_hvcc_rejects; `@raw` / `@owl` receives and the sends here).
+    // its own text, by check_hvcc_rejects; `@raw` / `@owl` receives and the sends here).
     let lists: [(&str, Vec<String>); 4] = [
         (
             "input parameter",
@@ -1310,7 +1310,7 @@ pub(super) fn c63_queue_entry(patch: &Patch) -> bool {
             || patch.nodes.iter().any(|n| q_biquad_target(patch, n))
             // A `phasor~` driven on ANY control route (a `metro`, a `del`, a host-less
             // receive chain, ...) and/or with a constant phase message into its inlet 1: hvcc runs the same
-            // `sPhasor_k_onMessage` whatever sends the message ( CS02 CS05). A queue error keeps
+            // `sPhasor_k_onMessage` whatever sends the message. A queue error keeps
             // the static text, as for the other entries.
             || patch.nodes.iter().any(|n| q_phasor_target(patch, n))
             // A `lop~` whose inlet 0 is fed by a message-driven `sig~`

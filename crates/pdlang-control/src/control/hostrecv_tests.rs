@@ -183,7 +183,7 @@ fn list_store_send_refusals() {
 }
 
 /// `symbol <word>` -> `send $1` -> `list store`: the hash names the receiver; the same hash
-/// stored by `append` is refused with the cycle-49 text; `symbol <word>` -> print is refused
+/// stored by `append` is refused with its refusal text; `symbol <word>` -> print is refused
 /// at expansion as before (r49_02).
 #[test]
 fn symbol_hash_only_as_a_send_name() {

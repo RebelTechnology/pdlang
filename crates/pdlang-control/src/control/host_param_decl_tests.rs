@@ -135,7 +135,7 @@ fn descriptor_rules() {
     let d = desc(&h("#X obj 0 0 r Z @hv_param;\n#X obj 0 0 print Z;\n#X obj 0 0 r Z @hv_param 0 2 1;\n#X obj 0 0 s Gone @hv_param;\n#X connect 0 0 1 0;\n"));
     assert_eq!(d.len(), 1);
     assert_eq!((d[0].name.as_str(), d[0].max), ("Z", 1.0));
-    // ... and its name is never checked (: HIrReceive is built for connected ones only)
+    // ... and its name is never checked (HIrReceive is built for connected ones only)
     assert!(host_params(&parse_patch(&h("#X obj 0 0 r a-b @hv_param;\n#X obj 0 0 r X @hv_param;\n#X obj 0 0 print p;\n#X connect 1 0 2 0;\n")).unwrap()).is_ok());
     // a plain `r Z` grouped with an extern `r Z @hv_param` is a host receiver; attrs of the extern
     let p = parse_patch(&h("#X obj 0 0 r Z;\n#X obj 0 0 r Z @hv_param 0 4 2;\n#X obj 0 0 print p;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n")).unwrap();
@@ -153,7 +153,7 @@ fn descriptor_rules() {
         "{}",
         e
     );
-    // no extern at all, or only cycle 55's MIDI output sends: None (every earlier patch unchanged)
+    // no extern at all, or only the MIDI output sends: None (every other patch unchanged)
     assert!(
         host_params(&parse_patch(&h("#X obj 0 0 r X;\n#X obj 0 0 s X;\n")).unwrap())
             .unwrap()

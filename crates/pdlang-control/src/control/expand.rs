@@ -724,13 +724,13 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Strin
             )
         }
         // libs/pd/bng.pd: inlet -> `@hv_obj __cast_b` -> outlet (an input-less bng
-        // stays the inert cycle-35 source).
+        // stays the inert static source).
         "bng" if has_input => tmpl(
             vec![TObj::Inlet(0), o(HV_CAST_B, &[]), TObj::Outlet(0)],
             &[(0, 0, 1, 0), (1, 0, 2, 0)],
         ),
         // libs/pd/stripnote.pd, random.pd, makenote.pd, expanded from their
-        // VERBATIM text (`lib_template`, as the cycle-46 queue path does): `\$k` takes
+        // VERBATIM text (`lib_template`, as the queue path does): `\$k` takes
         // the creation arg, else the `@hv_arg` default.
         "stripnote" | "random" | "makenote" => {
             let (src, defaults) = static_lib(&n.name).expect("a static lib");

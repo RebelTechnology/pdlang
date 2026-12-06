@@ -86,7 +86,7 @@ fn unproven_shapes_are_left_alone() {
         "#X obj 0 0 loadbang;\n#X obj 0 0 s x;\n#X obj 0 0 {} x x {};\n#X connect 0 0 1 0;\n",
         HSL, TAIL
     ));
-    // an unnamed bng / tgl keeps its cycle-43 / cycle-47 path untouched
+    // an unnamed bng / tgl keeps its library path untouched
     same(
         "#X obj 0 0 loadbang;\n#X obj 0 0 bng 15 250 50 0 empty empty empty 17 7 0 10 -1 -1 -1;\n\
               #X obj 0 0 print p;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",

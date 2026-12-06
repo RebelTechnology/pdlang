@@ -1,6 +1,5 @@
 //! pd2hv's `var` insertion at a VANILLA signal binop inlet fed only by
-//! control, hv2ir's `fc` var, the arg-less `+~` / `-~` k = 0, and the run-time queue's sig~ / osc~ cells
-//! .
+//! control, hv2ir's `fc` var, the arg-less `+~` / `-~` k = 0, and the run-time queue's sig~ / osc~ cells.
 use super::*;
 use crate::pdparse::{parse_patch_hvcc as parse_patch, CompatMode};
 

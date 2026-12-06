@@ -213,7 +213,7 @@ fn bf19_observable_nan_stays_refused() {
     assert!(e.contains(nan), "{}", e);
 }
 
-// ---- checkpoint 2: batch 7 (`& | && || << >>`, `atan2`) ----
+// ---- `& | && || << >>`, `atan2` ----
 
 /// BF-5 / BF-7 for the batch-7 PdBinopObjects, with the values of the batch-7 tables (rows 12 / 13).
 #[test]

@@ -241,7 +241,7 @@ pub(crate) fn parse_msg_body_pd(
     parse_msg_tokens_pd(n, &n.body, allow_sym, dollsym)
 }
 
-/// The atoms of one message (part): the cycle-35 / 39 token rules.
+/// The atoms of one message (part): the static path's token rules.
 pub(super) fn parse_msg_tokens(
     n: &Node,
     toks: &[String],

@@ -808,7 +808,7 @@ mod hvtabq_tests;
 mod binfull_cycle81_tests;
 
 /// A list into bp~'s fc (element 1 = the cBinop_k's operand), hip~'s fc, and the refused
-/// lop~ / vcf~ lists ( P01-P22).
+/// lop~ / vcf~ lists.
 #[cfg(test)]
 mod bp_list_cycle82_tests;
 
@@ -818,7 +818,7 @@ mod bp_list_cycle82_tests;
 mod bf24_cycle82_tests;
 
 /// A list into lop~'s cutoff / vcf~'s q (the stored cBinop k / moses threshold), and the
-/// static / `[metro]` routes into lop~ / hip~ ( L01-L21).
+/// static / `[metro]` routes into lop~ / hip~.
 #[cfg(test)]
 mod lop_vcf_list_cycle83_tests;
 

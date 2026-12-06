@@ -7,7 +7,7 @@
 // own C by the `ctlprobe-*-hvcc` rows, tests/cases/ctlprobe.mk); docs/DESIGN-control-runtime.md section 14;
 // docs/STATE-ABI.md 4r. A control-only patch with a SELF-REARMING delay (`metro`,
 // control `line`, a `del` / `pipe` re-arming its own left inlet) has an unbounded
-// message history, so the cycle-45 compile-time simulation cannot tabulate it. Here
+// message history, so the compile-time simulation of the timed path cannot tabulate it. Here
 // hvcc's own algorithm runs at run time: a fixed-capacity queue in ctx (by ts, FIFO
 // on equal ts), per-sample head dispatch in `pdlang_process`, and per dispatch
 // target a compiled BODY that evaluates the graph exactly as hvcc's generated C
@@ -15,8 +15,8 @@
 // (state cells, `samplerate`, `currentTime`), branches on run-time floats are real
 // branches. `metro`, `line`, `del` / `delay`, `pipe`, `timer`, `samplerate~` are
 // expanded from the VERBATIM text of hvcc's libs/pd abstractions (no hand-written
-// `metro` / `line` semantics); the value objects reuse the cycle-43/44 expansion.
-// Only a patch that the cycle-45 timed path refuses with TIMED_QUEUE_REFUSAL comes
+// `metro` / `line` semantics); the value objects reuse the static path's expansion.
+// Only a patch that the timed path refuses with TIMED_QUEUE_REFUSAL comes
 // here, so every patch an earlier path lowers keeps its plan, IR and bytes.
 // ===========================================================================
 
@@ -994,8 +994,8 @@ pub(super) const LIB_POLYTOUCHOUT: &str = r#"#N canvas 259 393 278 331 10;
 #X connect 9 2 2 0;
 "#;
 
-// hvcc's libs/pd/midiout.pd, VERBATIM (
-// MO02). Its data inlet reaches `s __hv_midiout @hv_param` DIRECTLY (any message, unchanged); its port goes through
+// hvcc's libs/pd/midiout.pd, VERBATIM. Its data inlet reaches `s __hv_midiout @hv_param` DIRECTLY (any message,
+// unchanged); its port goes through
 // `[f \$1]` (also fed by the loadbang) to `s __hv_midioutport @hv_param`. Both sends are EXTERN sends, so on the
 // run-time queue path they are HOST OUTPUT calls (`QStmt::HostSend`, `pdlang_host_send`).
 /// `hvcc/interpreters/pd2hv/libs/pd/midiout.pd`, verbatim.

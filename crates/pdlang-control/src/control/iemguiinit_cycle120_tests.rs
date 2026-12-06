@@ -1,6 +1,6 @@
 //! An iemgui with the init flag sends its saved value at load in libpd / pdlang mode
 //! (`iemgui_init_value`, `lower_iemgui_init`); hvcc mode is unchanged. The values and orders are the ones vanilla
-//! Pd 0.56-5 printed for crates/pdlang-control/testdata/iemguiinit-cycle120/probes/*.pd (RESULTS.md there).
+//! Pd 0.56-5 printed for crates/pdlang-control/testdata/iemguiinit-cycle120/probes/*.pd.
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
 

@@ -341,7 +341,7 @@ fn hvcc_rejects_are_named() {
         "{}",
         e
     );
-    // `s` keeps its pre-cycle-47 text (hvcc has it; pdlang does not)
+    // `s` keeps its refusal text (hvcc has it; pdlang does not)
     let s = "#N canvas 0 0 100 100 10;\n#X obj 10 10 t s;\n";
     let e = build(s).unwrap_err();
     assert!(

@@ -9,8 +9,7 @@ use super::{
 };
 
 // ---------------------------------------------------------------------------------------------
-// hvcc's GUI value objects, desugared the way pd2hv builds them
-// .
+// hvcc's GUI value objects, desugared the way pd2hv builds them.
 // ---------------------------------------------------------------------------------------------
 
 /// PdParser.py `arg_index`: (class, send arg index, receive arg index) of the GUIs pd2hv
@@ -416,7 +415,7 @@ fn after_file_serial(patch: &Patch) -> usize {
 }
 
 /// Its MIDI half: a message box's `;` remote messages to one of hvcc's 8 MIDI input receiver names,
-/// as pd2hv builds them ( RV19-RV21): each remote part becomes a NEW message box (the part's
+/// as pd2hv builds them: each remote part becomes a NEW message box (the part's
 /// atoms) -> a NEW `[s <receiver>]`, and every connection into the ORIGINAL box's inlet 0 is copied, from its source's
 /// OUTLET 0, into the new box's inlet 0, after all the patch's own connections (they fire after them: RV22). The
 /// original box keeps its local message. Only a box whose remote parts ALL name a MIDI input receiver with a
@@ -2048,7 +2047,7 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
     };
     // (binop node, inlet, the var's init value, clear the binop's arg)
     let mut todo: Vec<(usize, usize, f64, bool)> = Vec::new();
-    // pd2hv's k of an arg-less binop is 0.0 ( lines 126-133): an arg-less `+~` / `-~` with NOTHING
+    // pd2hv's k of an arg-less binop is 0.0: an arg-less `+~` / `-~` with NOTHING
     // on its right inlet is hv2ir's `f_` identity (k = 0, lines 101-126: one left connection
     // passes through, several become `__add~f(c0, rest)`), i.e. exactly `+~ 0` / `-~ 0`.
     let mut zero_k: Vec<usize> = Vec::new();
@@ -2218,7 +2217,7 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
 
 /// A `clip~` whose CONTROL inlets 1 (lower) / 2 (upper) take message edges. In libpd / pdlang mode each such inlet gets a
 /// message-driven `sig~` ([`pd_clip_cells`]) and the `clip~` stays, lowered as Pd's `CLIP_DO`, which takes its bounds in
-/// either order. In hvcc mode ( CS20-CS23) it is
+/// either order. In hvcc mode it is
 /// hvcc's libs/pd/clip~.pd taken literally:
 /// `inlet~ -> [min~ $2] -> [max~ $1] -> outlet~`, inlet 1 into the RIGHT inlet of the `max~`, inlet 2 into the right inlet of the
 /// `min~`, `$1` = lower (default 0), `$2` = upper (default 1). Each of the two binops then has a creation argument AND control
@@ -2868,12 +2867,12 @@ pub fn binop_arg_warnings_named(patch: &Patch) -> Vec<Warning> {
 
 /// hvcc's GUI value objects, as pd2hv builds them, BEFORE the control layer sees the
 /// patch. A GUI whose hvcc reading is proven is rewritten; every other GUI is left exactly as it
-/// was, so its pre-cycle-51 refusal fires unchanged.
-/// * `floatatom` (: libs/pd/floatatom.pd `inlet -> f $1 -> outlet`; hvcc's generated C
+/// was, so its refusal fires unchanged.
+/// * `floatatom` (libs/pd/floatatom.pd `inlet -> f $1 -> outlet`; hvcc's generated C
 ///   initialises that `__var` to 0.0, measured) -> `f` (init 0).
-/// * `nbx` `hsl` `vsl` `hradio` `vradio` `knob`, and `popmenu` in hvcc mode (:
+/// * `nbx` `hsl` `vsl` `hradio` `vradio` `knob`, and `popmenu` in hvcc mode (
 ///   `inlet -> float 0 -> outlet`; no limits, no init flag, no clamping) -> `float 0`.
-/// * `bng` / `tgl` keep their cycle-43 / cycle-47 library expansions; only their names are
+/// * `bng` / `tgl` keep their library expansions; only their names are
 ///   cleared here (the names become the `send` / `receive` below). So do the old dials `hdl` /
 ///   `vdl` in libpd / pdlang mode, whose body [`dial::lower_pd_dials`] lowers next.
 /// * a send name -> a NEW `send NAME` fed from the GUI's outlet 0, a receive name -> a NEW
@@ -2881,7 +2880,7 @@ pub fn binop_arg_warnings_named(patch: &Patch) -> Vec<Warning> {
 ///   of the canvas, all sends first, then all receives, each in object order). `empty` / `-` =
 ///   no name; a symbolatom's names are IGNORED by pd2hv.
 /// * a GUI that is fed (an edge or a receive name) but has no outgoing connection and no send
-///   name is inert (its value is never read), and an unconnected `symbolatom` is inert (:
+///   name is inert (its value is never read), and an unconnected `symbolatom` is inert (
 ///   `symbol $1` = `symbol symbolatom`, a var nothing reads) -> a comment. A fully unconnected
 ///   floatatom / IEM GUI is not inert: it becomes its library body (`f` / `float 0`).
 ///
@@ -4024,7 +4023,7 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
             _ => continue,
         };
         let (send, recv) = names;
-        // An unnamed `bng` / `tgl` is not touched at all: its cycle-43 / cycle-47 path is kept
+        // An unnamed `bng` / `tgl` is not touched at all: its library path is kept
         // exactly (every already-passing vector holding one keeps its bytes).
         if matches!(n.name.as_str(), "bng" | "tgl") && send.is_none() && recv.is_none() {
             continue;
@@ -4114,8 +4113,7 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
                 // A receive name with no in-patch sender is kept too when the GUI's value leaves
                 // it (an outgoing connection or a send name), whatever its output reaches: every value GUI (an IEM GUI, `bng`,
                 // `tgl`, `floatatom`) is then a host receiver. pd2hv adds the GUI's `receive`
-                // unconditionally (
-                // QI10), and a receive nothing sends to is a host receiver on the run-time queue
+                // unconditionally, and a receive nothing sends to is a host receiver on the run-time queue
                 // (`plain_host_recvs_all`): the host value sets the GUI and outputs it as Pd
                 // does (`floatatom` stores and outputs it, src/g_text.c `gatom_float`; `tgl`
                 // outputs the float it is sent and toggles on a bang, src/g_toggle.c; `bng`

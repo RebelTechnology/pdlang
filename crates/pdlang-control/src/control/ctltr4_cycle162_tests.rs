@@ -72,9 +72,9 @@ fn the_clamps_are_pds() {
     assert_eq!(pd_tabread4(&d4, 1.5).to_bits(), 2.8125f32.to_bits());
 }
 
-/// DoD 2: the 4-point formula in libpd.a's order, pinned as bits: the values `tabread4 p162tb` outputs at each
-/// metro tick of the p162b_rometro probe (index `(c % 31) * 0.37 - 1.3`), which render inf dB against libpd's
-/// . The C as written (no fast-math) differs on some of them.
+/// The 4-point formula in libpd.a's order, pinned as bits: the values `tabread4 p162tb` outputs at each
+/// metro tick of the p162b_rometro probe (index `(c % 31) * 0.37 - 1.3`), which render inf dB against libpd.
+/// The C as written (no fast-math) differs on some of them.
 #[test]
 fn the_formula_is_libpds_order() {
     const TB: [f32; 10] = [1.5, -0.75, 2.25, 0.125, -3.5, 2.9, 0.3, -1.25, 4.75, 0.6];
