@@ -176,7 +176,7 @@ enum BlkKind {
 /// of a mode can take it.
 /// - hvcc mode: never.
 /// - libpd mode: a pd queue (`q.pd`) and / or a static dispatch with its tick table (`cl.pd`),
-///  and no timed plan (`cl.timed`; the pd modes' timed path delivers at the start of the tick holding each
+///   and no timed plan (`cl.timed`; the pd modes' timed path delivers at the start of the tick holding each
 ///   event's Pd time, but it is still excluded here: the block loop's header has no timed delivery (the per-sample one
 ///   is skipped when `blk_on`)).
 /// - pdlang mode: a sample-clock queue (`q.pd` and `q.sc`) and / or a static dispatch on the sample clock (no `cl.pd`;
