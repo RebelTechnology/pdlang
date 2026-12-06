@@ -53,7 +53,7 @@ const NBX: &str =
     "nbx 5 14 -1e+37 1e+37 0 0 empty knob100 empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256";
 const HRADIO: &str = "hradio 15 1 0 8 empty knob100 empty 0 -8 0 10 #fcfcfc #000000 #000000 0";
 
-/// quadsine's sliders: a value GUI with a receive name nothing sends to, whose output reaches a signal object, is no longer kept as a
+/// quadsine's sliders: a value GUI with a receive name nothing sends to, whose output reaches a signal object, is not kept as a
 /// refused `hsl` (desugar_gui; docs/DESIGN-control-runtime.md section 20): it is `float 0` plus the `receive` pd2hv adds, and that receive is a
 /// host receiver on the run-time queue (a bang and 1..4 floats, hvcc's hash of the name).
 #[test]

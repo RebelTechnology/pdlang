@@ -35,7 +35,7 @@
 //! [pack 0 0], [pack 0 1] -> [t a] -> every connection of the dial's outlet
 //! ```
 //!
-//! With the init flag a NEW `[loadbang]` takes the dial's index and nesting (the init receivers' order places it where
+//! With the init flag a new `[loadbang]` takes the dial's index and nesting (the init receivers' order places it where
 //! the dial is, as [`super::lower_iemgui_init`] does) and bangs T; the route moves to a new index. A dial with no
 //! outgoing connection is left as it is (an unconnected one is dropped by [`super::drop_inert_boxes`]; a fed one with
 //! no output became a comment in the name pass), and so is every dial [`dial_record`] does not read or whose names

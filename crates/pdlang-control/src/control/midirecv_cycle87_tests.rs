@@ -128,7 +128,7 @@ fn b98_signal_coupling() {
         trace(&q, "send 2e1ea03d 0 9 0\nprocess 1024\n"),
         ["[@ 0.000] oR: 9 0"]
     );
-    // c87_sigc's chain (r -> unpack -> mtof -> osc~ -> dac~) now lowers; the refused shape below
+    // c87_sigc's chain (r -> unpack -> mtof -> osc~ -> dac~) lowers; the refused shape below
     // adds an env~ -> print (a signal -> control edge the host-parameter coupling does not lower).
     let _ = plan(&format!(
         "{}#X obj 0 0 r __hv_notein;\n#X obj 0 30 unpack f f f;\n#X obj 0 60 mtof;\n#X obj 0 90 osc~;\n\

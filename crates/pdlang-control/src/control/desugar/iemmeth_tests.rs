@@ -714,8 +714,8 @@ fn a_rejected_part_posts_in_its_place_in_the_box() {
     );
 }
 
-/// The graph: a box of rejected parts only sends the posts into a NEW `[print error]` and no longer feeds the
-/// body; a mixed box sends a marker for each rejected part, which the GUI's route sends to a NEW box holding the
+/// The graph: a box of rejected parts only sends the posts into a new `[print error]` and does not feed the
+/// body; a mixed box sends a marker for each rejected part, which the GUI's route sends to a new box holding the
 /// post, into the print.
 #[test]
 fn rejected_parts_go_to_an_error_print_not_the_body() {

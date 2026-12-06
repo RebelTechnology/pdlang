@@ -277,7 +277,7 @@ fn pass_list_warnings_match_old_chain() {
     }
 }
 
-/// A `switch~` patch in a pd mode: the queue chain now runs `lower_switches` (the hidden `sig~`), and a refused
+/// A `switch~` patch in a pd mode: the queue chain runs `lower_switches` (the hidden `sig~`), and a refused
 /// `switch~` is the queue reports' refusal (`queue_diag` Err, `queue_refusal_census` its one line).
 #[test]
 fn queue_chain_lowers_switch_in_pd_modes() {

@@ -91,8 +91,8 @@ fn a_run_time_named_sender_keeps_every_receive_unproven() {
     assert!(names(&p).is_empty());
 }
 
-/// A static-eligible patch with a host receiver goes to the queue (the receive is no longer inert); a patch the queue does not
-/// take keeps its old static lowering and its warning, whose text no longer claims that host input is unimplemented.
+/// A static-eligible patch with a host receiver goes to the queue (the receive is a host entry, not inert); a patch the queue does
+/// not take keeps its static lowering and its warning, whose text does not claim that host input is unimplemented.
 #[test]
 fn queue_when_it_takes_the_patch_else_the_inert_lowering() {
     let build = |t: &str| ControlPlan::build(&desugar_gui(&pp(t)));

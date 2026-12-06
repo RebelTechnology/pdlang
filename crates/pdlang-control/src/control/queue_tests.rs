@@ -145,8 +145,8 @@ fn doubling_chain(levels: usize) -> String {
     s
 }
 
-/// A program over the old 50 000-statement bound flat (2 ticks' bodies of 2^16 = 65 536 prints each) but small
-/// shared now lowers, and runs exactly as the flat one: 65 536 `D: bang` at 0 ms.
+/// A program over a 50 000-statement bound flat (2 ticks' bodies of 2^16 = 65 536 prints each) but small
+/// shared lowers, and runs exactly as the flat one: 65 536 `D: bang` at 0 ms.
 #[test]
 fn share74_flat_over_old_bound_lowers_shared() {
     let q = qplan(&doubling_chain(16));

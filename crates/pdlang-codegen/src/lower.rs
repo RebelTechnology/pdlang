@@ -398,7 +398,7 @@ const TEST_CLIP_PD: &str = "#N canvas 0 0 300 200 10;\n\
     #X connect 1 0 2 0;\n\
     #X connect 1 0 2 1;\n";
 
-/// NEW osc~-driven clip~: the ±1 cosine crosses BOTH rails of [-0.5, 0.5].
+/// An osc~-driven clip~: the ±1 cosine crosses BOTH rails of [-0.5, 0.5].
 #[cfg(test)]
 const TEST_CLIP_OSC_PD: &str = "#N canvas 0 0 300 200 10;\n\
     #X obj 23 21 osc~ 440;\n\

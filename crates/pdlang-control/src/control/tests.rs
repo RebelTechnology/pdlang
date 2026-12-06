@@ -5,8 +5,8 @@ fn plan(pd: &str) -> Result<Option<ControlPlan>, String> {
     ControlPlan::build(&parse_patch(pd).expect("parses"))
 }
 
-/// The STATIC path alone (its diagnostics are unchanged; shapes the
-/// timed path now lowers keep them only there).
+/// The STATIC path alone (it gives its own diagnostics, also for shapes the
+/// timed path lowers).
 fn plan_static(pd: &str) -> Result<Option<ControlPlan>, String> {
     ControlPlan::build_mode(&parse_patch(pd).expect("parses"), false)
 }
@@ -1024,9 +1024,9 @@ fn ctlmath_refusals() {
         "{}",
         e
     );
-    // the remaining value-computation classes keep their old text;
+    // the remaining value-computation classes keep their text;
     // `f` into a print is lowered, `list` stays refused. `random` is
-    // libs/pd/random.pd now; an output before any `seed` draws from the box's default seed
+    // libs/pd/random.pd; an output before any `seed` draws from the box's default seed
     // (`pd_random_init_state(0)` through `cRandom_init`).
     let (_, f) = random_step(pd_random_init_state(0));
     assert_eq!(

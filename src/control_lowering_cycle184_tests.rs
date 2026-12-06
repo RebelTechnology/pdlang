@@ -1541,11 +1541,11 @@ mod tabwset_cycle170 {
             .map(|_| ())
     }
 
-    /// Regression: a `tabread~` reads a table (`tb`) that the `tabwrite~` `set`-re-targets, so resolving the
-    /// reader's table walks back to the writer's own candidate list. Before the fix `tabw_set_writer` called `tabw_alts`,
-    /// which called `table_of` -> `tabw_writer` -> `tabw_set_writer` for the same candidate and overflowed the stack. The
-    /// reader is created after the writer (its own `phasor~` source), so Pd runs it before the writer in the DSP chain;
-    /// the patch must now LOWER, in both pd modes.
+    /// A `tabread~` reads a table (`tb`) that the `tabwrite~` `set`-re-targets, so resolving the reader's table walks
+    /// back to the writer's own candidate list: `tabw_set_writer` must not recurse through `tabw_alts` -> `table_of` ->
+    /// `tabw_writer` -> `tabw_set_writer` for the same candidate (that overflows the stack). The reader is created after
+    /// the writer (its own `phasor~` source), so Pd runs it before the writer in the DSP chain; the patch must LOWER,
+    /// in both pd modes.
     #[test]
     fn reader_over_retargeted_table_lowers_no_recursion() {
         // node 0 sig~ -> 1 tabwrite~ ta (the writer); 2 loadbang -> 3 "set tb" and 4 "bang" into the writer;

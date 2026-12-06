@@ -3460,8 +3460,8 @@ mod legacy {
     ///
     /// This S6 path also accepts an ARRAY GRAPH of the root canvas
     /// ([`is_root_array_graph`]): it is a child canvas like a `pd` one (one ordinal, its restore placeholder kept)
-    /// that flattens to nothing; its `#X array` / `#A` / `#X coords` records no longer make the file
-    /// unflattenable. The abstraction-free path ([`to_patch`], D3) is unchanged.
+    /// that flattens to nothing; its `#X array` / `#A` / `#X coords` records do not make the file
+    /// unflattenable. The abstraction-free path ([`to_patch`], D3) does not take it.
     ///
     /// `abs[c]`: canvas `c` of `f` is an inlined abstraction instance (`Patch::pd_canvases`, the pd modes).
     pub(super) fn flattened_with_arrays(
@@ -5786,7 +5786,7 @@ mod tests {
         // sub-patch, flattened by the historical rule).
         let mut d3n_labels: Vec<String> = Vec::new();
         // Files Compat::Pdparse parses flat that Compat::Hvcc flattens because `#X coords`, an
-        // array or a `graph` canvas no longer stops the flattening ([`g101_carrier`]).
+        // array or a `graph` canvas does not stop the flattening ([`g101_carrier`]).
         let mut g101_labels: Vec<String> = Vec::new();
         // load_patch_file per file
         let mut s6_loaded: Vec<String> = Vec::new();
@@ -6679,7 +6679,7 @@ mod d3_cycle100_tests {
     }
 
     /// The abstraction path (`load_patch_file`, the S6 entry) asks the SAME `nested` (quote PE06): a control-only
-    /// abstraction beside root signal objects is inlined and flattened, where it used to be refused at the first instance.
+    /// abstraction beside root signal objects is inlined and flattened, not refused.
     #[test]
     fn a_control_abstraction_beside_root_signal_objects_is_inlined_and_flattened() {
         let root = "#N canvas 0 0 600 400 10;\n#X obj 10 10 loadbang;\n#X msg 10 40 0.3;\n#X obj 10 90 osc~ 300;\n\

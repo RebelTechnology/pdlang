@@ -1297,7 +1297,7 @@ fn phasor_jit_bit_exact_vs_hvcc_formula() {
 
 /// Out-of-scope phasor~ inputs are honest hard errors: a SIGNAL into
 /// inlet 1 (phase reset) and a non-numeric frequency arg. A signal
-/// into inlet 0 is now hvcc's signal-rate `__phasor~f` (`Signal::PhasorSig`),
+/// into inlet 0 is hvcc's signal-rate `__phasor~f` (`Signal::PhasorSig`),
 /// so that shape lowers.
 #[test]
 fn phasor_out_of_scope_is_error() {
@@ -6881,7 +6881,7 @@ fn ctl_hard_errors_through_lowering() {
     // herr35_h01_metro, this very shape, MATCH hvcc native + emcc).
     assert!(lower(&metro).is_ok());
     // Control fan-out is lowered (hvcc's #X connect order), so this
-    // shape (t outlet 0 -> msg AND line~) now compiles.
+    // shape (t outlet 0 -> msg AND line~) compiles.
     let fanout = format!("{}#X connect 5 0 1 0;\n", CTL_TEST_LINE);
     assert!(lower(&fanout).is_ok());
     let sym = CTL_TEST_LINE.replace("#X msg 147 95 1;", "#X msg 147 95 set 1;");
@@ -7191,10 +7191,10 @@ fn osc_signal_freq_ir_shape() {
     }
 }
 
-/// Every new sig~ / osc~ refusal through the lowering entry (rc 15 path).
-/// `sig~ -> osc~` and a signal freq + a loadbang phase now
+/// Every sig~ / osc~ refusal through the lowering entry (rc 15 path).
+/// `sig~ -> osc~` and a signal freq + a loadbang phase
 /// LOWER (`osc_signal_freq_*` tests); the two signal-osc~ shapes that stay
-/// refused replace them (herr42_e01 / herr42_e02).
+/// refused are checked here (herr42_e01 / herr42_e02).
 #[test]
 fn ctl_sig_osc_hard_errors() {
     let e = lower_err(&pd36(
@@ -7474,7 +7474,7 @@ fn throwcatch_feedback_mixes_current_and_delayed() {
 }
 
 /// throw~/catch~ shapes hvcc rejects or pdlang does not reproduce are hard
-/// errors with NEW messages; s~/r~ refusals (3 sends) are unchanged.
+/// errors with their own messages; s~/r~ refusals (3 sends) keep theirs.
 #[test]
 fn throwcatch_out_of_scope_is_error() {
     let h = "#N canvas 0 0 1 1 10;\n";

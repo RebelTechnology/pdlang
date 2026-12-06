@@ -338,7 +338,7 @@ fn tabplay_refusals_are_named() {
     }
 }
 
-/// The reworded TABSIG_REFUSAL names every pd-mode table reader and no longer says read-only only.
+/// TABSIG_REFUSAL names every pd-mode table reader, not the read-only ones only.
 #[test]
 fn tabsig_refusal_names_every_reader() {
     for r in ["`tabread~`", "`tabread4~`", "`tabosc4~`", "`tabplay~`"] {

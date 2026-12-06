@@ -1,9 +1,7 @@
 //! The two S5 signal-subpatch refusal tests
-//! that exercise the control layer's `check_sig_subpatch` / `check_hvcc_rejects`. They lived in `crates/pdlang-front/src/pdtree.rs`'s
-//! test module, the last front-end code to name `crate::control`; moving them here lets the front end
-//! (`pdlex` / `pdtree` / `pdparse` / `expr`) name no control/lower item even in test code, so it can split into
-//! its own crate. The tests are unchanged except for dropping the `crate::control::` prefixes (now direct `use`);
-//! the `hv` / `named` helpers are re-created locally with the same bodies.
+//! that exercise the control layer's `check_sig_subpatch` / `check_hvcc_rejects`. They live here, not in
+//! the front end, so the front end (`pdlex` / `pdtree` / `pdparse` / `expr`) names no control/lower item even in test
+//! code and is its own crate; the `hv` / `named` helpers are local copies of the front end's.
 use crate::control::{
     check_hvcc_rejects, check_sig_subpatch, SIGSUB_EMPTY_OUTLET_REFUSAL,
     SIGSUB_INNER_INLET_REFUSAL, SIGSUB_MESSAGE_REFUSAL, SIGSUB_ZERO_REFUSAL,

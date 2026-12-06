@@ -132,7 +132,7 @@ fn a_true_mix_in_a_faithful_graph_still_names_hvccs_rejection() {
 
 #[test]
 fn the_gate_is_unchanged_only_the_text_moves() {
-    // pdlang's reading still flags all three; nothing the queue path refused is accepted now.
+    // pdlang's reading flags all three; the queue path accepts none of them.
     // (FLAT_SUB itself is flattened, so the flat read is stood in by the `graph`-closed variant)
     for t in [flat_sub_graph().as_str(), IR_BOX, TRUE_MIX] {
         let p = lowered(t);

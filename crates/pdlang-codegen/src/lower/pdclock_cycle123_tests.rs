@@ -247,7 +247,7 @@ fn sub_sample_metro_period() {
 }
 
 /// A host message with a delay is at `A + delay`. Sent after 100 samples, `A` is 100 (the
-/// samples processed, no longer the tick end 128) and each message is delivered at its own sample: 0.5 ms (24 samples)
+/// samples processed, not the tick end 128) and each message is delivered at its own sample: 0.5 ms (24 samples)
 /// at 124, 1.5 ms (72) at 172, 1.3333 ms (64.0 samples to f32 rounding, a hair off the boundary) at 164.
 #[test]
 fn host_delay_crosses_a_tick() {

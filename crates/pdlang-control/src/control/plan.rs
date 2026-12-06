@@ -596,7 +596,7 @@ impl ControlPlan {
         // connected receiver and the host addresses it by the hash of its name, extern or not (quotes hostr-cycle93 HR03-HR10),
         // so the receive is a HOST receiver (`pdlang_send`), not one that never fires. A patch the queue does not take
         // keeps the flow below unchanged (its inert lowering, or its refusal) and, if that is a refusal, names the
-        // queue's cause after it (the old text blamed the receive, which is no longer the whole story).
+        // queue's cause after it (the receive alone is not the whole story).
         let hostless = plain_host_recvs_all(patch);
         if let Some((first, _, _)) = hostless.first() {
             let attempt = if midi_decoupled(patch) {
@@ -755,10 +755,10 @@ impl ControlPlan {
                 return Ok(Some(queue_plan_with_signal_cells(patch, q)));
             }
         }
-        // The static path first, unchanged. Only a patch it
+        // The static path first. Only a patch it
         // refuses AND whose control part is timed and decoupled from the signal
         // graph tries the timed path; the static diagnostic is kept unless the
-        // timed path refuses with one of its NEW diagnostics (no corpus-errors row moves).
+        // timed path refuses with one of its own diagnostics (`is_new_timed_refusal`).
         match Self::build_mode_lift(patch, false, lift) {
             Ok(p) => Ok(p),
             Err(e) => {
@@ -826,7 +826,7 @@ impl ControlPlan {
                     // `env~` (signal -> control) on the run-time queue. Only a patch with a
                     // connected env~ whose every coupling the queue lowers reaches it; the static text stays the
                     // prefix and the queue's / class check's true cause is appended (the static text names env~,
-                    // which is no longer the cause).
+                    // which is not the cause).
                     if c64_queue_entry(patch) {
                         if let Err(ce) = check_lowered_classes_env(patch, true, true) {
                             return Err(format!(

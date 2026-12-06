@@ -161,7 +161,7 @@ const LIST_LEFT: &str = "#N canvas 0 0 450 300 12;\n#X obj 30 20 loadbang;\n#X m
 #X connect 5 0 2 0;\n";
 
 /// A list `4 20` into the left inlet: Pd sets the delay to 20 (`x_time.c:571-578`), stores 4 and schedules 4 at
-/// 20 ms; a later bang (40 ms) sends the stored 4 after the NEW delay (60 ms).
+/// 20 ms; a later bang (40 ms) sends the stored 4 after the new delay (60 ms).
 #[test]
 fn pdpipe_list_sets_delay_and_store() {
     for sr in [48000.0, 44100.0] {

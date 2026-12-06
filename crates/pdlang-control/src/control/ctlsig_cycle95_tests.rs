@@ -129,7 +129,7 @@ fn a_phase_that_wraps_to_one_is_phase_zero() {
         .any(|b| b.contains(&QStmt::SetBits { cell: c, bits: 0 })));
 }
 
-/// The retired corpus-errors row r60_02 (a metro counter into the frequency, no host input) now takes the queue: the entry
+/// The shape of r60_02 (a metro counter into the frequency, no host input) takes the queue: the entry
 /// `c63_queue_entry` admits a patch with a queue-driven phasor~.
 #[test]
 fn a_metro_counter_into_a_phasor_takes_the_queue() {

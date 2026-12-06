@@ -1284,7 +1284,7 @@ pub(super) fn coupled_queue_eligible_c62(patch: &Patch) -> bool {
     !midi_decoupled(patch) && param_coupling_ok_c62(patch) && mixed_binop_inlet(patch).is_none()
 }
 
-/// A coupled patch the static path refused that the run-time queue may now lower: it
+/// A coupled patch the static path refused that the run-time queue may lower: it
 /// is queue-eligible with the full target set ([`q_sig_target`]) and has a queue-driven `line~` / `bp~` centre frequency, or
 /// a `random` (every box has a seed, supplied or default: [`random_seed_map`]). A queue error keeps the static
 /// text unchanged.

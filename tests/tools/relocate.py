@@ -12,7 +12,7 @@ abstraction loads it when one of its atoms is the abstraction's name, as a box c
 <name>`), and an abstraction loaded by an abstraction belongs to the families that load the first.
 
 Without --check, moves every file that is not in its folder with `git mv` (a flat file, or an abstraction a second
-family now loads), adds the missing links with `git add`, and rewrites each `tests/patches/<file>` reference in the
+family loads), adds the missing links with `git add`, and rewrites each `tests/patches/<file>` reference in the
 tracked text files outside tests/patches/ to `tests/patches/<folder>/<file>`. A reference may be a glob
 (`tests/patches/p330*`, `tests/patches/p279{a,b}_*.pd`): it is rewritten when every file it matches is in one folder.
 A second run changes nothing.
