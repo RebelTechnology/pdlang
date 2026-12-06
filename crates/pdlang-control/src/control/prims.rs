@@ -7,8 +7,7 @@ use super::{
 
 // ---- value / routing / conversion objects --------
 //
-// docs/DESIGN-control-runtime.md section 11; hvcc quotes in
-// 35ea9b65:harness/evidence/ctlvalue-cycle43/hvcc_C_quotes.txt. Every Pd class below is
+// docs/DESIGN-control-runtime.md section 11. Every Pd class below is
 // lowered the way pd2hv lowers it: an abstraction of `libs/pd/<name>.pd`
 // (`int change moses spigot swap clip mtof ftom dbtopow dbtorms powtodb
 // rmstodb`, transcribed object for object and connection for connection
@@ -184,8 +183,7 @@ pub(super) const HV_TABLEN: &str = "@hv __tablen";
 /// The largest control table pdlang lowers (floats); hvcc has no bound.
 pub const MAX_TABLE_LEN: u64 = 1 << 20;
 
-/// One control table as hvcc builds it (quotes
-/// `844c83ab:harness/testdata/tables-cycle50/hvcc_quotes.txt` [P1]-[P8] [R1]-[R6] [C1]-[C5]): a `table NAME
+/// One control table as hvcc builds it: a `table NAME
 /// [SIZE [@hv_table]]` object or an `#X array` record. `init` holds exactly `len` binary32
 /// values: the `#A` values as hvcc's C literals (`{float(v)}f`), zero-padded to `len` (hvcc's
 /// `hTable_init` / `hTable_initWithData` zero the buffer first). Under HV_SIMD_NONE (every oracle
@@ -214,7 +212,7 @@ pub(super) fn is_table_obj(n: &Node) -> bool {
 }
 
 /// The table a `tabread` / `tabwrite` names (hvcc: `args["table"].split(" ")[0]`, after
-/// `HeavyObject` cut a `NAME @hv_table` atom to NAME, [P7] [R2] [R3]); `None` when it has no
+/// `HeavyObject` cut a `NAME @hv_table` atom to NAME); `None` when it has no
 /// single symbol arg or a space that is not exactly ` @hv_table` (its `symbol $1` would then
 /// hold a different string than the name the table is found by — not modelled).
 pub(super) fn table_ref(n: &Node) -> Option<String> {
@@ -518,8 +516,7 @@ pub(super) const LIST_TYPES: [&str; 6] = ["append", "prepend", "split", "store",
 
 // ---- hvcc's `__list` (HvControlList.c), op for op ----
 //
-// docs/DESIGN-control-runtime.md section 12; quotes in
-// 5d0d5ee1:harness/testdata/ctllist-cycle44/hvcc_C_quotes.txt. A message is a Vec<MAtom>
+// docs/DESIGN-control-runtime.md section 12. A message is a Vec<MAtom>
 // (HvMessage elements: F = HV_MSG_FLOAT, Bang = HV_MSG_BANG, Sym / Stop =
 // HV_MSG_SYMBOL; HV_MSG_HASH never reaches a list here: `__var` / `__pack`
 // refuse symbols that would become hashes). Timestamps are irrelevant (the
@@ -1173,7 +1170,7 @@ pub fn pd_array_range(len: usize, onset: f32, count: f32) -> (usize, usize) {
 }
 
 /// `array_sum_bang` as libpd's `-ffast-math -O3` x_array.o computes it
-/// (`35ea9b65:harness/evidence/array-cycle157/sum.dis`): a double sum of the `k` points from `o`, output as a float. Up to 6
+/// (its disassembly): a double sum of the `k` points from `o`, output as a float. Up to 6
 /// points: in order from 0.0. More: gcc's vector loop keeps two double lanes over groups of 4 points (lane 0 adds
 /// points 0 + 2 of each group, lane 1 points 1 + 3; the first group's sum is added to 0.0, except when the group count
 /// is 3 mod 4, where it is taken as it is), then lane 1 + lane 0, then the remaining 0-3 points in order.
@@ -1224,7 +1221,7 @@ pub fn pd_array_extreme(d: &[f32], o: usize, k: usize, max: bool) -> (f32, f32) 
 }
 
 /// `array_quantile_float` (x_array.c:697-715) as libpd's `-ffast-math -O3` x_array.o
-/// computes it (`35ea9b65:harness/evidence/arrq-cycle163/x_array.dis`, the same order as the C): the double sum, in order, of
+/// computes it (its disassembly, the same order as the C): the double sum, in order, of
 /// the positive points of the `k` from `o` (a NaN point is not positive), times `(double) f`; then over the first
 /// `k - 1` points, each positive point subtracted, the walk stops at the first `i` where the sum is below 0 (a NaN
 /// sum never is). Returns `i` as the float Pd outputs: relative to the onset, `k - 1` when the walk does not stop, 0

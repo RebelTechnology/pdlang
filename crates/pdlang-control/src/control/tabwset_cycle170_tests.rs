@@ -5,8 +5,7 @@
 //! (`q_tabsel_target`, in `QueuePlan::tabo_cells`) holding 0 (its own table) or the candidate's position, and the
 //! sample loop records into the selected candidate's run-time slot (lower eval/tabsig.rs `tabw_sample_sel`). Here:
 //! the control plan accepts a valid writer-`set` patch and gives it a selector cell, `pd_tab_set_names` / `tabw_alts`
-//! return the candidates, and every shape not built is refused with a text naming the box. hvcc mode: never. The
-//! renders against libpd: 35ea9b65:harness/evidence/tabwset-cycle170/RESULTS.md.
+//! return the candidates, and every shape not built is refused with a text naming the box. hvcc mode: never.
 use super::*;
 use crate::control::*;
 use crate::pdparse::CompatMode;
@@ -74,7 +73,7 @@ fn writer_set_accepted_and_candidates() {
     }
 }
 
-/// hvcc mode never makes a `tabwrite~` a `set`-re-target (C3): the `set` is hvcc's own, not a re-target.
+/// hvcc mode never makes a `tabwrite~` a `set`-re-target: the `set` is hvcc's own, not a re-target.
 #[test]
 fn hvcc_never_tabsel() {
     let p = desugar_gui(&pp(&patch("tabwrite~", "", ""), CompatMode::Hvcc));

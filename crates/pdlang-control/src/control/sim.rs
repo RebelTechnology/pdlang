@@ -674,7 +674,7 @@ impl<'a> Sim<'a> {
             msg
         };
         // Pd's `binop1_bang` (x_arithmetic.c) sends `f1 op f2`, f1 the last float
-        // the left inlet got (0 at creation). hvcc ignores the bang (C3: hvcc mode unchanged).
+        // the left inlet got (0 at creation). hvcc ignores the bang.
         if pd && inlet == 0 && matches!(msg.first(), Some(MAtom::Bang)) {
             let f1 = self.pd_binop_f1.get(&node).copied().unwrap_or(0.0);
             let (a, b) = if super::ops::pd_bang_swaps(op) {
@@ -1541,8 +1541,8 @@ impl<'a> Sim<'a> {
     /// instant only. `Ok(false)`: not a primitive.
     #[allow(clippy::too_many_arguments)]
     /// `__tabread` / `__tabwrite` op for op (HvControlTabread.c /
-    /// HvControlTabwrite.c, quotes [C6] [C7]) and tabread.pd's length source ([P9] [C8]),
-    /// folded on the compile-time copy of the tables (HV_SIMD_NONE: size == length, [C5]).
+    /// HvControlTabwrite.c) and tabread.pd's length source,
+    /// folded on the compile-time copy of the tables (HV_SIMD_NONE: size == length).
     #[allow(clippy::too_many_arguments)]
     fn table_prim(
         &mut self,
@@ -2928,8 +2928,7 @@ pub(super) fn print_only_nodes(
 /// What a libpd / pdlang-mode `[trigger]`'s `f` outlet sends for `msg` (Pd 0.56-5
 /// x_connective.c). A bang, a float, a `symbol` or a `list` message goes to `trigger_list`, whose float outlet
 /// sends `argc ? atom_getfloat(argv) : 0` (a symbol atom gives 0); any other selector goes to
-/// `trigger_anything`, which sends nothing from a float outlet (`None`). Checked by probe
-/// (35ea9b65:harness/evidence/pdbinop-cycle131/probes/).
+/// `trigger_anything`, which sends nothing from a float outlet (`None`).
 /// The static-path twin of `qsim::pd_binop_qmsg`: a message into a pd-mode binop as Pd's
 /// binop methods see it (`list a b ..` -> `a b ..`, an empty list a bang, `float a ..` -> `a`, `bang` a bang).
 pub(super) fn pd_binop_msg(msg: &[MAtom]) -> Option<Vec<MAtom>> {

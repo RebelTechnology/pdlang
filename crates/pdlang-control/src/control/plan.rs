@@ -510,8 +510,8 @@ impl ControlPlan {
         // So is a patch with a MIDI OUTPUT object (its extern sends are
         // host output calls); no earlier row has one but r54_04.
         // So is a patch whose only MIDI input is a user receive of a MIDI input receiver name (hvcc's
-        // receiver set keys on the names, quotes 35ea9b65:harness/evidence/midirecv-cycle87/hvcc_quotes87.txt RV01-RV05): it was lowered on the static path with
-        // the receive inert, which dropped the host's MIDI input.
+        // receiver set keys on the names): on the static path the receive would be inert, which drops the host's
+        // MIDI input.
         let m_in = patch.nodes.iter().find(|n| is_midi_in_obj(n));
         let r_in = patch.nodes.iter().find(|n| is_midi_in_recv(n));
         // So is a patch holding only a USER `[s __hv_<x>out @hv_param]` (no MIDI output object):
@@ -531,8 +531,8 @@ impl ControlPlan {
                 } else {
                     MIDI_SEND_SIGNAL_REFUSAL
                 };
-                // Host MIDI messages are run-time queue messages like host parameters (quotes
-                // 35ea9b65:harness/evidence/midisig-cycle88/hvcc_quotes88.txt MS01-MS10: one scheduler queue, dispatched per sample before that sample's signal
+                // Host MIDI messages are run-time queue messages like host parameters (hvcc has one scheduler
+                // queue, dispatched per sample before that sample's signal
                 // functions), so a MIDI patch whose control part meets the signal graph takes the host-parameter
                 // path's signal coupling; a coupling that path does not lower is refused with its cause.
                 return midi_signal_plan(patch, m, why, false);
@@ -554,7 +554,7 @@ impl ControlPlan {
             // frequency inlet; every other coupling keeps the host-parameter coupling refusal.
             if !param_coupling_ok_c67(patch) {
                 // hvcc's own error first: a signal binop inlet fed by a signal AND a control edge is
-                // HLangBinop's 'm' format (quotes 844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt [V2] lines 215-220: an ERROR).
+                // HLangBinop's 'm' format (an ERROR).
                 if let Some(n) = mixed_binop_inlet(patch) {
                     return Err(binop_mix_refusal(patch, n));
                 }
@@ -2534,8 +2534,8 @@ impl ControlPlan {
 /// The plan of a MIDI patch (a MIDI input object, a user `[r __hv_<x>in]` or a MIDI output
 /// object; `m` is that node, `why` its refusal text) whose control part has an edge to or from a signal object. hvcc
 /// puts a host MIDI message on the one scheduler queue every control message uses and dispatches it per sample before
-/// that sample's signal functions (quotes 35ea9b65:harness/evidence/midisig-cycle88/hvcc_quotes88.txt MS02 MS04-MS09), exactly as a host parameter's message, and
-/// an extern MIDI output send calls the send hook inside that dispatch (MS20). So the patch takes the host-parameter
+/// that sample's signal functions, exactly as a host parameter's message, and
+/// an extern MIDI output send calls the send hook inside that dispatch. So the patch takes the host-parameter
 /// path's coupling rules (plan.rs `has_host_param` branch): a coupling that path does not lower is
 /// refused with `why` and the first failing coupling (or the queue's own refusal) appended.
 pub(super) fn midi_signal_plan(
@@ -2552,7 +2552,7 @@ pub(super) fn midi_signal_plan(
         )
     };
     if !param_coupling_ok_c67(patch) {
-        // hvcc's own error first (HLangBinop's 'm' format, quotes 844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt [V2]).
+        // hvcc's own error first (HLangBinop's 'm' format).
         if let Some(n) = mixed_binop_inlet(patch) {
             return Err(binop_mix_refusal(patch, n));
         }
@@ -2660,8 +2660,8 @@ pub(super) fn pd_table_bind_split(
 /// A libpd / pdlang-mode `delay` / `metro` / `timer` whose creation tempo and unit are not a fixed multiple of a
 /// millisecond: a sample unit (`samp`, `persamp`: Pd's `clock_setunit` makes the clock count samples, which depend on
 /// the run-time sample rate), an empty or unknown unit name (Pd posts an error and uses 1 ms). Pd's `delay_new` /
-/// `metro_new` / `timer_new` call `parsetimeunits` and `clock_setunit` when the tempo arg is not 0 (libpd.a x_time.o,
-/// `35ea9b65:harness/evidence/pdctlfix-cycle138/dis/`). The units that are a ms multiple are [`pd_creation_unit`].
+/// `metro_new` / `timer_new` call `parsetimeunits` and `clock_setunit` when the tempo arg is not 0 (libpd.a x_time.o).
+/// The units that are a ms multiple are [`pd_creation_unit`].
 pub(crate) const PD_CLOCK_UNIT_REFUSAL: &str =
     "a creation tempo / time unit other than 1 millisecond (Pd's time units, \
      `parsetimeunits` / `clock_setunit`) is not supported in libpd / pdlang mode";
@@ -2686,7 +2686,7 @@ pub(crate) const PD_TGL_INIT_NONZERO_REFUSAL: &str =
 const PD_CLOCK_CLASSES: [&str; 5] = ["delay", "del", "metro", "timer", "pipe"];
 
 /// The libpd / pdlang-mode plan-time checks of Pd's clock units and tgl's init
-/// nonzero (every control path passes `build_on_stack`). hvcc mode: no check (C3).
+/// nonzero (every control path passes `build_on_stack`). hvcc mode: no check.
 pub(super) fn check_pd_clock_units(patch: &Patch) -> Result<(), String> {
     if !patch.compat.follows_pd() {
         return Ok(());

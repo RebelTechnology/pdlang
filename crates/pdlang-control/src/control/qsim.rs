@@ -1180,7 +1180,7 @@ impl<'a> QSim<'a> {
         self.let_(out, QE::Bin(op, a, b))
     }
 
-    /// libs/pd/bp~.pd's coefficient chain (quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [B1]) on a run-time fc, in
+    /// libs/pd/bp~.pd's coefficient chain on a run-time fc, in
     /// hvcc's message order and f32 ops (the same formulas lower's `bp_coeffs_ir` folds at init; `pow 2`
     /// is the queue's run-time `pow`, hvcc's `powf` call [B1]):
     ///   omega = (fc * 6.28319f) / sr;  c2 = cosf(omega) * 2;  onemr = fminf(omega / qq, 1);
@@ -1219,8 +1219,8 @@ impl<'a> QSim<'a> {
         Ok((b0, a1, a2))
     }
 
-    /// libs/pd lop~.pd / hip~.pd's cutoff chain (quotes 5d0d5ee1:harness/testdata/fm4-cycle68/hvcc_quotes.txt [L1] [L2] [L3], the
-    /// queue's cBinop ops [B1]-[B3]) on a run-time fc, in hvcc's f32 order -- the same ops lower folds at init for a
+    /// libs/pd lop~.pd / hip~.pd's cutoff chain (the
+    /// queue's cBinop ops) on a run-time fc, in hvcc's f32 order -- the same ops lower folds at init for a
     /// constant lop~ / hip~. Returns (gain, b):
     ///   lop~: w = 6.28319 / sr;  k = max(min(fc * w, 1), 0);  (k, k - 1)
     ///   hip~: w = (max(fc, 1) * 6.28319) / sr;  c = max(min(1 - w, 1), 0);  ((c + 1) * 0.5, c * -1)
@@ -3510,7 +3510,7 @@ impl<'a> QSim<'a> {
                 QAtom::Bang => Ok(()),
             };
         }
-        // `__random` (cRandom_onMessage, quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [R4]) with its box's seeded state (supplied or
+        // `__random` (cRandom_onMessage) with its box's seeded state (supplied or
         // default, `random_seed_map`) in a cell (as bits). A `__random` with no user box behind it has no seed
         // and is refused (QUEUE_OBJ_REFUSAL).
         if nm == HV_RANDOM {
@@ -4205,8 +4205,8 @@ impl<'a> QSim<'a> {
         }
         // A message into a queue-driven `lop~` / `hip~`'s cutoff inlet: the abstraction's
         // `[f $1]` (a float stores and continues, a bang continues with the stored fc), then its coefficient chain
-        // (quotes 5d0d5ee1:harness/testdata/fm4-cycle68/hvcc_quotes.txt [L1] [L2]) in hvcc's f32 order; the gain (lop~ k / hip~ g) and the rpole coefficient
-        // land in their cells (the __var~f values [V1] the filter reads every sample [R2]).
+        // in hvcc's f32 order; the gain (lop~ k / hip~ g) and the rpole coefficient
+        // land in their cells (the __var~f values the filter reads every sample).
         if let Some(c) = self.lop_cell.get(&node).cloned() {
             if inlet != 1 {
                 return Err(cerr(
@@ -4248,7 +4248,7 @@ impl<'a> QSim<'a> {
     }
 
     /// A message into an hvcc-mode queue-driven `tabwrite~`: the control part of
-    /// hvcc's libs/pd/tabwrite~.pd (quotes in 35ea9b65:harness/evidence/hvtabwrite-cycle165/RESULTS.md section 1). Inlet 0
+    /// hvcc's libs/pd/tabwrite~.pd. Inlet 0
     /// (the `inlet~ -~>`) goes to `__switchcase start stop set`: `start` with no argument (`slice 1 1`'s right outlet,
     /// `[0(`) or `start F` (its left outlet, F) and every other message (the default case, `[0(`: a bang, a float, a
     /// `clear`, ...) give the onset; `stop` is `[stop(`; `set` is refused. The onset goes to `__tabwrite_stoppable~f`'s
@@ -4663,7 +4663,7 @@ impl<'a> QSim<'a> {
             self.push(&mut hi, QStmt::If(QCond::NonZero(e), s2, z2))?;
             return self.push(out, QStmt::If(QCond::NonZero(neg), lo, hi));
         }
-        // A message into a queue-driven `vcf~`'s q inlet 2 (quotes 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [V1]): its `[f $1]`
+        // A message into a queue-driven `vcf~`'s q inlet 2: its `[f $1]`
         // (a float stores and continues, a bang continues with the stored q, a symbol is refused), then `[moses
         // 1e-05]` and the invq / ampcorrect chains in hvcc's f32 order (`vcf_q_values`, here as queue ops); the
         // three values land in their cells (the __var~f values [V11] the signal reads every sample).
@@ -4979,8 +4979,8 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         first_f: Option<QV>,
     ) -> Result<(), String> {
-        // A message into a queue-driven `line~` (sLine_onMessage ignores the inlet, quotes
-        // 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [L1] [L4]): `<v> <ms>` a ramp, `<v>` (or a float and a non-float) a jump, `stop`.
+        // A message into a queue-driven `line~` (sLine_onMessage ignores the inlet): `<v> <ms>` a ramp, `<v>` (or a
+        // float and a non-float) a jump, `stop`.
         if let Some(c) = self.line_cell.get(&node).cloned() {
             if inlet > 1 {
                 return Err(cerr(n, &format!("line~ has no inlet {}", inlet)));
@@ -5200,7 +5200,7 @@ impl<'a> QSim<'a> {
                         Cast::S => return Err(cerr(n, TRIGGER_S_REFUSAL)),
                         Cast::F => {
                             // libpd / pdlang mode, Pd's `trigger_list` float outlet
-                            // (`pd_trigger_qf`); hvcc mode sends only a float (C3).
+                            // (`pd_trigger_qf`); hvcc mode sends only a float.
                             let f = if self.p.compat.follows_pd() {
                                 pd_trigger_qf(msg)
                             } else {
@@ -5430,7 +5430,7 @@ impl<'a> QSim<'a> {
         };
         // libpd / pdlang mode, Pd's `binop1_bang` (x_arithmetic.c): a bang into the
         // left inlet sends `f1 op f2`; `binop1_float` stores f1 first. Only `pd_f1` binops (a bang can reach
-        // them) keep the f1 cell; hvcc mode ignores the bang (C3).
+        // them) keep the f1 cell; hvcc mode ignores the bang.
         let pdf1 = self.pd_f1.contains(&node);
         if inlet == 0 && matches!(msg[0], QAtom::Bang) && self.p.compat.follows_pd() {
             if !pdf1 {

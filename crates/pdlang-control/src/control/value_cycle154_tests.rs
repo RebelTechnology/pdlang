@@ -4,8 +4,7 @@
 //! list method; a float sent to the name (`[s]`, a `;` part, a host message to a receive of the name) sets it, in Pd's
 //! bind order among the name's receivers. Built by `lower_pd_values` (desugar.rs) and the run-time queue (qsim.rs),
 //! run here through `desugar_gui` and `ControlPlan::build` on the queue's reference machine. Every shape pdlang does not
-//! build is refused with its own text naming `value`; hvcc mode keeps its refusal. The renders against libpd:
-//! 35ea9b65:harness/evidence/value-cycle154/RESULTS.md.
+//! build is refused with its own text naming `value`; hvcc mode keeps its refusal.
 use super::*;
 use crate::pdparse::CompatMode;
 
@@ -110,7 +109,7 @@ fn a_longer_list_sets_its_first_float_and_a_non_float_to_the_name_changes_nothin
 
 #[test]
 fn the_probes_print_what_libpd_prints() {
-    // Each expected line is libpd's own print (35ea9b65:harness/evidence/value-cycle154/RESULTS.md, pd.trace.txt).
+    // Each expected line is libpd's own print.
     let cases: [(&str, &[&str]); 5] = [
         ("p154a_load", &["@0 va: 220"]),
         ("p154d_subs", &["@0 vd: 330"]),

@@ -67,7 +67,7 @@ pub enum QE {
     /// Any other control unop on a run-time value ([`rt_unop`]).
     Un(UnOp, QV),
     /// One `cRandom_onMessage` inlet-0 step on the u32 state held (as bits) in state cell
-    /// `c` (quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [R4]): `state = (u32)((u64 state * 279470273) % 4294967291)`, stored
+    /// `c`: `state = (u32)((u64 state * 279470273) % 4294967291)`, stored
     /// back; the value is `(float)(state >> 9) * 0.00000011920929f`. Side-effecting: evaluated exactly
     /// once, where the dispatch reaches it (as every `Let`).
     Rand(u32),
@@ -230,14 +230,14 @@ pub enum QStmt {
         v: QV,
     },
     /// A float into the frequency inlet of a message-driven `osc~` (its inner
-    /// `__phasor_k~f`, quotes 844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt [S3] [S4]): the i32 increment held in state cell `cell`
+    /// `__phasor_k~f`): the i32 increment held in state cell `cell`
     /// becomes `(hv_int32_t)(f * (2^32 / sr))` with the product in DOUBLE and the run-time sr; the phase
     /// is kept. (A float into a message-driven `sig~` is a plain [`QStmt::Store`] into its cell, [S1].)
     SetInc {
         cell: u32,
         f: QV,
     },
-    /// `sLine_onMessage` HV_SIMD_NONE (quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [L4]) on a queue-driven
+    /// `sLine_onMessage` HV_SIMD_NONE on a queue-driven
     /// `line~` whose state is the four cells `cell..cell+3` = n (i32 bits), x, m, t. `ms: Some` = a ramp:
     /// `x = (n > 0) ? x + m : t; n = (int) hv_millisecondsToSamples(ms); m = (v - x) / (float) n; t = v`;
     /// `ms: None` = a jump: `n = 0; x = v; m = 0; t = v`.
@@ -492,7 +492,7 @@ pub struct QTarget {
     pub(crate) nlocals: u32,
     pub body: Vec<QStmt>,
     /// An `env~` OUTLET target: the index into [`QueuePlan::envs`] whose message
-    /// (one float, the dB value, quotes 844c83ab:harness/testdata/fire2-cycle64/hvcc_quotes.txt [E6]) the signal loop schedules.
+    /// (one float, the dB value) the signal loop schedules.
     pub(crate) env: Option<u32>,
     /// The SHARED form of `body` (with [`QStmt::Call`]s into [`QueuePlan::procs`]) and
     /// its local count; what the IR and the reference machine run. None = no shared body is used by this plan
@@ -629,7 +629,7 @@ impl QTarget {
     }
 }
 
-/// One `env~` (libs/pd/env~.pd = heavy `__env~f`, quotes 844c83ab:harness/testdata/fire2-cycle64/hvcc_quotes.txt [E1]-[E7]) whose
+/// One `env~` (libs/pd/env~.pd = heavy `__env~f`) whose
 /// output message enters the run-time queue: its window / period after sEnv_init's HV_SIMD_NONE clamps
 /// ([E5]) and its dispatch target (the outlet's propagation, [Q4]). The signal loop owns its state
 /// (`n`, the hanning weights, the 2 * window buffer, in the queue block after every other word).
@@ -641,7 +641,7 @@ pub struct QEnv {
     pub target: u32,
 }
 
-/// One queue-lowered `snapshot~` (quotes 5d0d5ee1:harness/testdata/fm3-cycle67/hvcc_quotes.txt [S2]), in hvcc's signal order:
+/// One queue-lowered `snapshot~`, in hvcc's signal order:
 /// its armed cell (f32 word, 0 = __HV_SAMPLE_NULL) and the target its queued float runs.
 #[derive(Clone, Debug, PartialEq)]
 pub struct QSnap {
@@ -2875,7 +2875,7 @@ pub(crate) fn pd_tab_index(len: u32, f: f32) -> u32 {
 
 /// Pd 0.56-5's control `tabread4` at `f` over the points `d` (pure-data f009fd8d
 /// `src/d_array.c:855-889` `tabread4_float`), in the order and types of the `-ffast-math` libpd.a
-/// (`35ea9b65:harness/evidence/ctltr4-cycle162/tabread4_float.dis`): fewer than 4 points output 0; `f <= 1` (ordered) outputs
+/// (its disassembly): fewer than 4 points output 0; `f <= 1` (ordered) outputs
 /// point 1; `f >= (float)(n - 2)` point `n - 2`; else `i = (int)f` (`cvttss2si`), `frac = f - (float)i`, `a b c d` =
 /// points `i - 1 .. i + 2`, `cminusb = c - b` and, in f32, `t = (((a - d) + cminusb * 3) * frac - (a + a)) + (b * 3 -
 /// d)` (fast-math moved the C's minus inside), then in f64 `w = (1 - frac) * (double)0.1666667f` and the value

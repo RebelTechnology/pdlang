@@ -1,4 +1,4 @@
-//! The control side of hvcc-mode `tabwrite~` (quotes `35ea9b65:harness/evidence/tabw-cycle101/hvcc_quotes101b.txt`),
+//! The control side of hvcc-mode `tabwrite~`,
 //! and the control table objects keep their text unchanged.
 use super::hvcc_test::parse_patch_file;
 use super::*;

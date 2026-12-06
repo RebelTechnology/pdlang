@@ -134,7 +134,7 @@ fn seq(head: &str, first: usize, steps: &[(&str, usize, usize)]) -> String {
     s
 }
 
-/// cTabread + tabread.pd ([C6] [P9]): clamp to [0, len-1] of the CREATION-ARG table, then
+/// cTabread + tabread.pd: clamp to [0, len-1] of the CREATION-ARG table, then
 /// `x < size` of the current one; `set` retargets (an unknown name -> NULL, no output).
 #[test]
 fn tabread_clamp_set_and_null() {
@@ -164,7 +164,7 @@ fn tabread_clamp_set_and_null() {
     assert_eq!(prints(&p), ["d: 1", "d: 2", "d: 3", "d: 8", "d: 1"]);
 }
 
-/// cTabwrite ([C7]): x starts at 0; an index >= size (or < 0) leaves x; a fractional one
+/// cTabwrite: x starts at 0; an index >= size (or < 0) leaves x; a fractional one
 /// truncates; `set` keeps x; the writes are visible to a tabread of the same table.
 #[test]
 fn tabwrite_index_rules_and_read_back() {

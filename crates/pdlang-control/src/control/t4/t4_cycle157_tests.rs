@@ -1304,7 +1304,7 @@ fn t4_p78a_pd_modes() {
     }
 }
 
-// ---- tests added for the branch run's missed mutants (35ea9b65:harness/evidence/tests-cycle157/RESULTS.md) -----------------
+// ---- edge cases of the T4 walk ---------------------------------------------------------------------------------------
 
 /// `Bool == k` for k != 0 is not the literal's negation: a 0 / 1 of unknown truth (only `== 0` negates).
 #[test]
@@ -1527,7 +1527,7 @@ fn t4_p78a_target0_period_write() {
     assert_eq!(err_of(&b, &r), want);
 }
 
-/// T4.4's margins (35ea9b65:harness/evidence/tests-cycle157/margin_search.py): P's period 0.25 ms gives den = 2 (1 - 1e-5) - 1
+/// T4.4's margins: P's period 0.25 ms gives den = 2 (1 - 1e-5) - 1
 /// < 1 (refused); lo_b = f32(0.3), hi_x = f32 0.5249910354614258: rho = hi_x 8 (1 + 1e-9) / (lo_b 8 (1 - 1e-5) - 1)
 /// is just above 3 (n_e = 4 -> N = 25 -> ceil(25 / 4) = 7), the numerator's margin decides it.
 #[test]

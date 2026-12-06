@@ -1073,7 +1073,7 @@ fn hv_hash_matches_hvcc() {
     assert_eq!(atom_hash(&MAtom::F(1.0)), 0x3F80_0000);
     assert_eq!(atom_hash(&MAtom::F(-0.0)), 0x8000_0000);
     assert_eq!(hv_hash_str(""), 0);
-    // case labels hvcc generated (35ea9b65:harness/evidence/ctlvalue-cycle43/hvcc_C_quotes.txt)
+    // case labels hvcc generated
     assert_eq!(hv_hash_str("symbol"), 0x06D6_0E6E);
     assert_eq!(hv_hash_str("set"), 0x3E00_4DAB);
     assert_eq!(hv_hash_str("stop"), 0x7A5B_032D);
