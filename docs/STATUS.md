@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 377
+Last updated: cycle 378
 
 ## Legend
 
@@ -281,7 +281,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Host MIDI input drives `osc~` / `line~` / `lop~` / `phasor~` / `sig~` / a binop var through the host-parameter coupling | PASS |
 | A MIDI output object beside a signal path sends to the host hook while the patch renders audio | PASS |
 | hvcc mode: `midiout` passes any float list or bang to the host hook unconverted; its port goes to `__hv_midioutport` at init | PASS |
-| The pd modes' MIDI outputs truncate and clamp each value as Pd (libpd's hooks); `midiout` sends a list byte by byte | PASS |
+| hvcc mode: `bang~` ignores its creation arguments as hvcc's libs/pd/bang~.pd does; a queue refusal of a `bang~` patch is the patch's error | PASS |
+| The pd modes' MIDI outputs truncate and clamp each value as Pd (libpd's hooks); `midiout` sends each float atom with its port, skips symbol atoms | PASS |
 | A user `[s __hv_<x>out @hv_param]` of a float list reaches the host hook whole (the hook reads its first floats) | PASS |
 | Queue `snapshot~`s in nested sub-patches deliver in hvcc's per-graph order (control outlets are leaves) | PASS |
 | A signal-fed `phasor~` frequency on the run-time queue | PASS |
