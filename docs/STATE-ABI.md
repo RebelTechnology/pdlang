@@ -1390,7 +1390,9 @@ thumbv7em: the firmware).
   In the pd modes `midiout` calls `__hv_midiout` once per float atom of its data with `n = 2`, `<byte> <port>`, what libpd's
   midibyte hook gets (src/x_midi.c `midiout_list`, src/s_libpdmidi.c `outmidi_byte` at f009fd8d): the byte `(int)` and
   0..255, the port `(int)(port - 1)`, 0 below 1, clamped to 0..4095; a bang, a symbol atom and a message with a symbol
-  selector send nothing, and there is no `__hv_midioutport` call or entry.
+  selector send nothing, and there is no `__hv_midioutport` call or entry. A selector midiout has no method for
+  (`foo 1`) is a `print` call instead, Pd's post `midiout: no method for 'foo'` with label `error`, and a `symbol` or
+  a bang into the port inlet one of `inlet: expected 'float' but got 'symbol'` (or `'bang'`), the port kept.
 - **When called.** Synchronously from the dispatch, at the point hvcc's generated `cSend_*_sendMessage` calls the hook:
   BEFORE the in-patch receivers of the same name ([G1], probe p55d) and in dispatch order relative to `print` calls
   (probe p55c), from `pdlang_process` (or `pdlang_init` for the loadbang instant, as a print would).
@@ -1406,7 +1408,7 @@ thumbv7em: the firmware).
   extra arguments are, BF-29; a non-number creation argument stays refused); a message into a `s __hv_<x>out @hv_param` with fewer
   floats than the hook reads or a non-float element (r55_04; cycle 89: HOST_SEND_SHAPE_REFUSAL), a symbol or a mixed message into
   `__hv_midiout` / `__hv_midioutport` (HOST_SEND_ANY_SHAPE_REFUSAL), a symbol stored by `midiout`'s `[f $1]` (a symbol into the
-  port inlet: QUEUE_VALUE_REFUSAL). *Cycle 89:* `midiout` and both sends are LOWERED (MIDIOUT_REFUSAL and r55_01 are gone), and
+  port inlet: QUEUE_VALUE_REFUSAL, hvcc mode only; the pd modes post Pd's error and keep the port). *Cycle 89:* `midiout` and both sends are LOWERED (MIDIOUT_REFUSAL and r55_01 are gone), and
   neither `__hv_midiout` nor `__hv_midioutport` is a host parameter any more (hvcc filters them from its out parameters like the
   other six, MO15): like them, each has a type-5 entry, never a type-1 one. Any other `s <name> @hv_param` is a host
   parameter send (until cycle 58 it kept an earlier refusal; "Host parameters" below).
